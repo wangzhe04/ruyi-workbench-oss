@@ -592,8 +592,9 @@ try {
   ok(Boolean(stopped), 'D5 回合结束后表自己停了(零后台活动)');
   // 137x:回合真结束、气泡换成落盘消息之后,「本轮记录」索引卡与左下角运行中动效各自走向相反的一次
   // 状态变化 —— 索引卡这时候该出现了(B15 钉的是运行中不出),运行中动效该消失了(B18 钉的是运行中要有)。
-  ok(Boolean(settled && settled.realAssistantTurnRecords >= 1),
-    `D6 回合结束后「本轮记录」索引卡出现在落盘消息上(实测 ${settled && settled.realAssistantTurnRecords} 张)`);
+  // 3.1 收尾走查:只用了一两步的回合,那几步就在上面看得见,不再另列一张索引(四步起才列,ux-walkthrough.browser 的 T 段钉)。
+  ok(Boolean(settled && settled.realAssistantTurnRecords === 0),
+    `D6 回合结束后气泡换成落盘消息;只有一两步时不另出「本轮记录」索引卡(实测 ${settled && settled.realAssistantTurnRecords} 张)`);
   ok(Boolean(settled && settled.realAssistantDot === 'none'),
     `D7 回合结束后左下角运行中动效消失(实测 content=${settled && settled.realAssistantDot})`);
 

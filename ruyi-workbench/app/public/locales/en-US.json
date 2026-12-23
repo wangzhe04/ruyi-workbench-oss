@@ -175,6 +175,7 @@
   "changes.revert.failed": "Could not revert: {{reason}}",
   "changes.revert.reason.tooLarge": "no earlier copy was kept (too large, or changed by a command)",
   "changes.revert.reason.peerChanged": "Another thread is editing this file or has updated it since the checkpoint. The current file and checkpoint were kept. Review the diff to merge the changes.",
+  "changes.revert.reason.moveKept": "The original place could not be restored, so the file at its new place was left alone. Otherwise it would be gone from both.",
   "changes.revert.partial.one": "Reverted {{reverted}} file; {{failed}} could not be reverted: {{reason}}",
   "changes.revert.partial.other": "Reverted {{reverted}} files; {{failed}} could not be reverted: {{reason}}",
   "changes.revertTitle": "Revert to previous state",
@@ -194,6 +195,7 @@
   "changes.lineDelta": "+{{added}} lines / −{{removed}} lines",
   "changes.skippedLabel": "No earlier copy, cannot be reverted",
   "changes.title": "Changes in this turn",
+  "changes.tool.agent_merge": "Merged from a helper's folder",
   "changes.tool.archive_unzip": "Extract",
   "changes.tool.archive_zip": "Archive",
   "changes.tool.chart_image": "Chart",
@@ -235,6 +237,13 @@
   "chat.loadNewer": "Load {{count}} newer messages ({{remaining}} remaining)",
   "chat.placeholder": "Say what you want done",
   "chat.result.collapse": "Collapse",
+  "chat.image.missing": "(Picture not shown: file {{name}} was not found)",
+  "chat.image.outside": "This picture is outside the work folder, so the page cannot show it: {{name}}",
+  "chat.image.tooBig": "The picture is too large. Click to open {{name}}",
+  "chat.image.failed": "The picture could not be shown. Click to open {{name}}",
+  "chat.image.remote": "(Pictures from the web are not loaded automatically. Use the link.)",
+  "chat.image.remoteInLink": "(Pictures from the web are not loaded automatically)",
+  "chat.image.unsupported": "(Picture not shown: the page does not support this kind of source)",
   "chat.result.imageMissing": "(screenshot no longer available)",
   "chat.result.imageTooBig": "{{name}}: image too large to show inline",
   "chat.result.showAll": "Show all ({{lines}} lines)",
@@ -354,12 +363,12 @@
   "emptyState.configureClaude": "Configure Agent CLI path",
   "emptyState.configureProviderKey": "Configure a key for {{provider}}",
   "emptyState.currentEngine": "Current engine: {{engine}} · {{model}}",
-  "emptyState.description": "Send a request, drop in files, or choose a project folder. The current engine handles the conversation and local tools.",
+  "emptyState.description": "Just say it, or drop files here.",
   "emptyState.starter.projectSummary": "Read this project and summarize its structure",
   "emptyState.starter.reviewChanges": "Review uncommitted changes",
   "emptyState.starter.unitTests": "Write unit tests for this code",
   "emptyState.starter.windowsStartup": "Fix the Windows startup issue",
-  "emptyState.title": "Start working right away",
+  "emptyState.title": "What do you want to do?",
   "error.api.actionUnknown": "The requested action is invalid.",
   "error.api.agentRunRequired": "Provide both the thread and workflow-run identifiers",
   "error.api.authToken": "The workbench session token is missing or invalid",
@@ -398,6 +407,8 @@
   "error.permissionDenied.next": "Allow it in the prompt, or adjust the mode in Safety and permissions",
   "error.providerError": "The model provider returned an error",
   "error.providerError.next": "Usually a temporary server fault or a rejected request: retry shortly. If it keeps happening, check the error details, or open Settings → Models & Services → Model providers and check the model name and URL",
+  "error.providerNoCredit": "Your account with the model provider is out of credit or quota",
+  "error.providerNoCredit.next": "Add credit or raise the quota with the provider, then send again, or pick another one under Settings → Models & Services → Model providers. Waiting will not help",
   "error.providerMisconfigured": "The model endpoint is not configured or unavailable",
   "error.providerMisconfigured.next": "Open Settings → Models & Services → Model providers and check the URL and API key",
   "error.toolFailed": "Tool execution failed",
@@ -487,7 +498,7 @@
   "help.anchor.power": "6. Skills, memories, usage, and workflows",
   "help.anchor.settings": "5. Settings",
   "help.answerQuestion": "Submit the answer on a question card",
-  "help.commandPalette": "Command palette",
+  "help.commandPalette": "Quick switcher: threads, actions, settings",
   "help.doc.langLabel": "Manual language",
   "help.doc.lang.en-US": "English",
   "help.doc.lang.zh-CN": "Chinese",
@@ -529,15 +540,15 @@
   "help.title": "Keyboard shortcuts",
   "mcp.copyOk": "Copied ✓",
   "mcp.missing.title": "Missing MCP manifest",
-  "memory.check.disabled": "Memory=disabled for this thread",
-  "memory.check.done": "Memory=checked {{candidates}} candidates, matched {{matches}} (project {{project}} / global {{global}})",
+  "memory.check.disabled": "Memory is off for this thread",
+  "memory.check.done": "Checked {{candidates}} candidates, matched {{matches}} (project {{project}} / global {{global}})",
   "memory.check.fill": "; default rules added: {{fill}}",
   "memory.check.core": "; core memories: {{core}}",
   "memory.check.semanticPreparing": "Memory semantic search is getting ready. This turn uses keyword recall.",
   "memory.check.semanticFallback": "Memory semantic reranking did not finish. This turn used keyword recall.",
   "memory.check.semanticUnavailable": "Memory semantic search is unavailable right now. This turn used keyword recall.",
   "memory.check.staleRecovered": "Memory retrieval did not finish this turn (the memory library changed meanwhile). The basic result was used.",
-  "memory.check.unavailable": "Memory=preflight unavailable (safely degraded for this turn)",
+  "memory.check.unavailable": "Memories could not be checked this turn. The answer is not affected",
   "memory.createNew": "＋ Write a new memory",
   "memory.defaultPolicyHint": "Core summaries load every turn; other project and global memories participate in lightweight relevance retrieval, adding at most {{count}} matches per turn.",
   "memory.deleteConfirm": "Delete memory \"{{name}}\"? This cannot be undone.",
@@ -676,6 +687,7 @@
   "modelMenu.deleteFailed": "Could not remove model: {{error}}",
   "modelMenu.effortChanged": "Thinking effort: {{effort}}",
   "modelMenu.effortChangedNextTurn": "Thinking effort: {{effort}} (takes effect next turn)",
+  "modelMenu.effortRebillHint": "Changing the effort in the middle of a thread makes some providers charge the earlier messages at full price once more.",
   "modelMenu.manageProviders": "Manage providers",
   "modelMenu.modelWithEffort": "{{model}} · thinking {{effort}}",
   "modelMenu.modelCount.one": "{{count}} model",
@@ -745,9 +757,9 @@
   "onboarding.wizard.engine.cli.hint": "The tool path and endpoint live in Settings. Configure them there, then come back here.",
   "onboarding.wizard.engine.cli.summary": "For users who already have a command-line tool",
   "onboarding.wizard.engine.cli.title": "I already have a command-line tool",
-  "onboarding.wizard.engine.cloud.description": "Pick a vendor and fill in one API key.",
+  "onboarding.wizard.engine.cloud.description": "Enter the base URL, API key and model name from your vendor. You usually find them on its API or developer page.",
   "onboarding.wizard.engine.cloud.title": "Cloud API (recommended)",
-  "onboarding.wizard.engine.hint": "Pick one. If unsure, take the first: sign up with a cloud vendor and paste one key.",
+  "onboarding.wizard.engine.hint": "Pick one. If unsure, take the first: sign up with a cloud vendor, then enter the base URL, key and model name it gives you.",
   "onboarding.wizard.engine.local.description": "Local services such as Ollama or LM Studio go here too, and the key can stay empty.",
   "onboarding.wizard.engine.local.title": "Custom / local endpoint",
   "onboarding.wizard.engine.title": "Choose an AI engine",
@@ -779,7 +791,7 @@
   "onboarding.wizard.provider.showKey": "Show or hide the key",
   "onboarding.wizard.provider.skipStep": "Skip this step",
   "onboarding.wizard.provider.test": "Test connection",
-  "onboarding.wizard.provider.testSuccess": "Connected. Found {{count}} models; pick one under Advanced.",
+  "onboarding.wizard.provider.testSuccess": "Connected. Found {{count}} models; you can choose another one under Advanced",
   "onboarding.wizard.provider.testSuccessNoModels": "Connected. The endpoint returned no model list, so type a model name under Advanced.",
   "onboarding.wizard.provider.testing": "Testing...",
   "onboarding.wizard.provider.title": "Fill in the API key",
@@ -787,21 +799,21 @@
   "onboarding.wizard.provider.whatNow": "What to do: {{next}}",
   "onboarding.wizard.reopen": "Reopen the setup guide",
   "onboarding.wizard.reopenHint": "Forgot how to configure something? You can walk through the guide again at any time.",
-  "onboarding.wizard.safety.acceptEdits.description": "File edits happen directly; running commands still asks first. File changes can be rolled back.",
+  "onboarding.wizard.safety.acceptEdits.description": "Edits files directly and asks before running commands. File changes can be undone.",
   "onboarding.wizard.safety.acceptEdits.title": "Edit files without asking",
-  "onboarding.wizard.safety.auto.description": "Low-risk work runs and reports back; the common forms of deleting data, installing software, pushing and sending anything outside still stop and ask you (matched by rules on the command text, not a sandbox).",
+  "onboarding.wizard.safety.auto.description": "Everyday work just runs and it tells you afterwards. The common forms of deleting data, installing software, pushing and sending things out still stop to ask you (recognised by the command text, not a sandbox).",
   "onboarding.wizard.safety.auto.title": "Smart auto (new-install default)",
   "onboarding.wizard.safety.autoConfirm.title": "Use \"Smart auto\"?",
   "onboarding.wizard.safety.autoConfirm.body": "With it, AI edits files and runs commands on its own while you are away, without asking step by step. You can switch back any time under Settings → General → Permissions & safety.",
   "onboarding.wizard.safety.autoConfirm.ok": "Yes, use Smart auto",
   "onboarding.wizard.safety.autoConfirm.cancel": "Not now",
-  "onboarding.wizard.safety.default.description": "Asks before every change. Safest, and the most clicking.",
+  "onboarding.wizard.safety.default.description": "It asks you before every change. Safest, and the most clicks.",
   "onboarding.wizard.safety.default.title": "Ask me every step",
-  "onboarding.wizard.safety.hint": "This decides whether the AI asks before it acts. New installs start in Smart auto; pick Ask me every step if you want it to ask before each step. You can change it later.",
+  "onboarding.wizard.safety.hint": "Should the AI ask before it acts? If unsure, keep the first one. You can change it at any time.",
   "onboarding.wizard.safety.plan.description": "Writes a plan without touching anything. Good for seeing what it intends to do.",
   "onboarding.wizard.safety.plan.title": "Plan only",
   "onboarding.wizard.safety.saved": "Switched to: {{name}}",
-  "onboarding.wizard.safety.stewardDelegation": "One exception: in Smart auto, when a thread you are not watching stops to ask about one of these actions, the steward may approve it under its rules (bottom-line actions such as shutdown, formatting, registry changes and email still wait for you); to turn this off, go to Settings → Steward → What the steward may do on its own.",
+  "onboarding.wizard.safety.stewardDelegation": "When a thread you are not watching stops to ask, the steward may approve it under its rules. Shutdown, formatting, registry changes and email always wait for you. Turn this off under Settings → Steward → What the steward may do on its own.",
   "onboarding.wizard.safety.title": "Choose a safety profile",
   "onboarding.wizard.saveFailed": "Could not save: {{reason}}",
   "onboarding.wizard.settingsLabel": "Setup guide",
@@ -820,7 +832,7 @@
   "onboarding.wizard.stepCounter": "Step {{current}} of {{total}} - {{title}}",
   "onboarding.wizard.steward.title": "Which model runs the steward",
   "onboarding.wizard.steward.hint": "Ruyi uses this while it watches your threads in the background. Following the main model is simplest; a small cheap model costs less.",
-  "onboarding.wizard.steward.contractHint": "Do not go too small, though: Ruyi has to call tools and answer in a fixed format, and fast lightweight models often fail to hold it — they reply with prose only and take no action at all, which reads as done but is not. When in doubt, pick the stronger tier.",
+  "onboarding.wizard.steward.contractHint": "Do not go too small: small models often talk without acting. If unsure, pick a stronger one.",
   "onboarding.wizard.steward.follow": "Follow the main model",
   "onboarding.wizard.steward.followHint": "No separate pick — use the one you just set up.",
   "onboarding.wizard.steward.custom": "Pick another one",
@@ -866,9 +878,9 @@
   "palette.memories": "Workbench memories (across threads)",
   "palette.newSession": "New thread",
   "palette.openDataDirectory": "Open data directory",
-  "palette.openProviders": "Open Provider settings",
+  "palette.openProviders": "Change keys and model providers",
   "palette.openSettings": "Open Settings",
-  "palette.placeholder": "Search commands",
+  "palette.placeholder": "Go to a thread, or find an action",
   "palette.refreshDiagnostics": "Refresh diagnostics",
   "palette.saveInputAsTemplate": "Save current input as template",
   "palette.session": "Thread → {{title}}",
@@ -880,8 +892,8 @@
   "permission.activeCount": "{{count}} active grants",
   "permission.allow": "Allow",
   "permission.allowNetwork": "Allow network access",
-  "permission.allowPersistent": "Always allow (save to settings)",
-  "permission.allowSession": "Auto-allow this tool for this thread",
+  "permission.allowPersistent": "Do not ask again in any thread",
+  "permission.allowSession": "Do not ask again for this in this thread",
   "permission.request.gone": "This request is no longer waiting (it timed out and was denied, or was handled elsewhere).",
   "permission.alwaysAllowed": "Always allowed: {{tool}}",
   "permission.deny": "Deny",
@@ -932,8 +944,7 @@
   "permission.remaining": "{{duration}} remaining",
   "permission.request.cancelled": "Cancelled by user",
   "permission.request.denied": "Denied by user",
-  "permission.request.intent": "{{engine}} wants to run:",
-  "permission.request.title": "Tool permission request · {{engine}}",
+  "permission.request.title": "Needs your OK",
   "permission.revertible": "✓ This action can be reverted with one click",
   "permission.plain.write": "Write the file “{{file}}” ({{lines}} lines)",
   "permission.plain.edit": "Change part of the file “{{file}}” to:",
@@ -941,11 +952,18 @@
   "permission.plain.move": "Move “{{from}}” to {{to}}",
   "permission.plain.copy": "Copy “{{from}}” to {{to}}",
   "permission.plain.retryNode": "Retry {{node}} ({{from}} → {{to}}). The selected engine will receive the task context and may charge for it. Blocked steps can resume after success.",
+  "permission.plain.helperProvider": "Hand sub-agent work to the provider {{provider}}. It receives the task text and may charge for it.",
   "permission.plain.command": "Run this command in a terminal:",
   "permission.plain.script": "Run a {{language}} script:",
   "permission.plain.download": "Download from {{url}} and save it as “{{file}}”",
   "permission.plain.onFile": "{{verb}}: “{{file}}”",
   "permission.plain.more": "…{{count}} more lines",
+  "permission.plain.folder": "In folder: {{folder}}",
+  "permission.plain.shellRun": "Open a terminal and run in the background:",
+  "permission.plain.shellStart": "Open a terminal",
+  "permission.plain.shellSend": "Type into terminal {{shell}}:",
+  "promptQueue.row.settled": "Settled",
+  "promptQueue.dock.new": "{{count}} more",
   "permission.plain.techDetails": "Technical details",
   "permission.revoke": "Revoke",
   "permission.revoke.failed": "Could not revoke: {{reason}}",
@@ -1863,6 +1881,7 @@
   "storage.store.agentRuns": "Workflow runs",
   "storage.store.agentWorkflows": "Workflow templates",
   "storage.store.agentWorktrees": "Isolated worktrees",
+  "storage.store.components": "Files of built-in components, such as voices",
   "storage.store.checkpoints": "Checkpoints",
   "storage.store.generated": "Generated",
   "storage.store.logs": "Logs",
@@ -2236,7 +2255,7 @@
   "hl.briefReason.timing_unavailable": "No stop adjustment is available. The source and its verdict are unchanged.",
   "hl.briefReason.time_map_reverted": "The timing change did not clear the checks. The output keeps the original motion.",
   "hl.localTiming": "Local edits",
-  "hl.mapEdit": "Preflight an edit in this range",
+  "hl.mapEdit": "Change its speed",
   "hl.mapOff": "Off · regular preflight",
   "hl.mapManual": "Set timing keys",
   "hl.mapSuggest": "Estimate a stop adjustment",
@@ -2332,7 +2351,7 @@
   "hl.beatReplace": "Replace timed cue draft",
   "hl.beatHandoff": "Defaults to inventory only, at most one audition. This step runs no job and leaves the timeline unchanged.",
   "hl.beatOrigins": "View original timing",
-  "hl.beatSourceNote": "From track {{track}}. These are the original timings. Check them again after editing the shot.",
+  "hl.beatSourceNote": "From timeline {{track}}. These are the times it was brought in with. Check them again after changing the shot.",
   "hl.beatIssue.short": "This phase is shorter than 1 second. Space beats farther apart or extend the last beat.",
   "hl.beatIssue.long": "This phase exceeds 10 seconds. Move beats closer or shorten the last beat.",
   "hl.beatIssue.order": "Beats overlap or are out of order. Check boundaries and offsets.",
@@ -2340,7 +2359,7 @@
   "hl.beatIssue.duration": "Including any idle lead-in, the limit is 8 phases and 30 seconds. Adjust the range or remove a beat.",
   "hl.beatAdjust": "Adjust timing",
   "hl.pointConflict": "The best fit still leaves {{ms}} ms of error. The limit is {{limit}} ms.",
-  "hl.pointUnchanged": "Estimates only. The tolerance and track are unchanged.",
+  "hl.pointUnchanged": "Estimates only. The timeline is unchanged.",
   "hl.pointLock.none": "Free to shift",
   "hl.pointLock.manual": "Manual sync protected",
   "hl.pointLock.dependency": "Dependent layer protected",
@@ -2705,7 +2724,7 @@
   "hl.cueReason.support_uncertain": "Uncertain support",
   "hl.cueReason.weak_cues": "Weak movement cues",
   "hl.cueReason.missing_evidence": "Missing measurements",
-  "hl.quickBrief": "Use in preflight",
+  "hl.quickBrief": "Make another like it",
   "hl.effort": "Compute plan",
   "hl.effort.custom": "Custom limits",
   "hl.effort.stock": "Existing clips only",
@@ -2794,7 +2813,7 @@
   "hl.briefTrial": "Open audition results",
   "hl.briefChosen": "Inspect suggested take",
   "hl.briefAsset": "Asset {{n}}",
-  "hl.briefDraftBtn": "Draft a review request",
+  "hl.briefDraftBtn": "Ask AI to review",
   "hl.briefLifetime": "The brief can be retrieved in this thread for 15 minutes. Progress persists after the first authorized submission.",
   "hl.briefDraft": "Use HyperLink action=brief with brief.id={{id}} to retrieve this preflight. Review reusable clips, constraints, spent budget and the next step. If expired, ask for a new preflight. Report recommendations only and wait for my explicit authorization before submitting any job.",
   "hl.briefReason.intent_conflict": "Motion requirements conflict. Check duration, speed, distance limits and foot locking.",
@@ -2930,7 +2949,7 @@
   "hl.pairScoreNote": "Preferences depend on activity, style and settings. Partial analyses cover only their marked ranges.",
   "hl.motion_audition": "Motion audition",
   "hl.trialCount": "Ready for review {{hits}} / {{total}}",
-  "hl.trialScope": "Auditions keep their original input numbers. Review the suggested clip before selection. Auditions leave tracks unchanged.",
+  "hl.trialScope": "Trials keep their original numbers. Watch the suggested clip yourself before choosing. A trial never changes a timeline.",
   "hl.trialSource": "Input {{n}}",
   "hl.trialFirst": "Review first",
   "hl.trialOpen": "Open source",
@@ -2952,8 +2971,8 @@
   "hl.trial.sparse_evidence": "Sparse samples",
   "hl.trialIssue": "Review motion criteria",
   "error.code.rlinkBrief": "Unsupported preflight parameters. Check motion settings, constraints and budget limits.",
-  "hl.brief": "Preflight",
-  "hl.briefTitle": "Check existing motions first",
+  "hl.brief": "New motion",
+  "hl.briefTitle": "See what is already there",
   "hl.briefIntro": "Find reusable clips and conflicting constraints. Check again after edits.",
   "hl.briefFooter": "Read only. No automatic model call.",
   "hl.briefReport": "Preflight result",
@@ -3099,11 +3118,11 @@
   "hl.sourceCue": "Segment {{n}} · {{start}}–{{end}} ms",
   "hl.pauseLength": "Pause {{ms}} ms",
   "hl.previewHint": "Unsaved preview. Publishing creates a timeline revision and preserves existing layers and history.",
-  "hl.noEventSpace": "This track has reached its 48-layer limit. No event slots remain.",
+  "hl.noEventSpace": "The timeline has reached 48 layers. There is no room for more markers.",
   "hl.noNewEvents": "No new events or position changes here. Adjust the window or pause threshold.",
   "hl.bringIntoPreview": "Preview this plan",
   "hl.publishSuggestion": "Publish as revision {{n}}",
-  "hl.draftSuggestion": "Draft plan request",
+  "hl.draftSuggestion": "Ask AI to arrange it",
   "hl.suggestionDraft": "Please recheck the HyperLink plan for track {{track}} revision {{n}} with suggest and settings {{params}}. Verify the original digest, event count, precision, motion shift and dependencies. Use hyperlink_select to preserve layers and publish a new revision only with authorization and an unchanged proposal.",
   "hl.dismissSuggestion": "Discard preview",
   "hl.publishedEvents": "Planned {{n}} events from revision {{base}}",
@@ -3112,31 +3131,31 @@
   "hl.undoProposal": "Undo this plan",
   "hl.useHistorical": "Restore revision {{n}}",
   "hl.confirmHistory": "Confirm revision {{n}}",
-  "hl.draftHistory": "Draft restore request",
+  "hl.draftHistory": "Ask AI to restore it",
   "hl.historyDraft": "Review HyperLink track {{track}} at current revision {{n}} and past revision {{source}}. With authorization and verified original files and dependencies, use restoreRevision to create a new revision and keep history.",
   "hl.confirmHistoryHint": "Copy the primary motion and all layers from revision {{from}} into revision {{next}}. Current revision {{now}} stays in history.",
   "hl.keepVersion": "Keep current revision",
   "hl.jumpFrame": "Jump to frame",
-  "hl.downloadMaster": "Save master · NPZ",
-  "hl.verifyMaster": "Checking master size and digest…",
-  "hl.masterRequested": "Master verified. Check your browser downloads for {{filename}}.",
-  "hl.downloadFailed": "Could not save the master. Refresh to recheck, copy the reference or draft a delivery request.",
-  "hl.masterTooLarge": "This master exceeds 128 MiB. Copy the reference or draft a delivery request.",
+  "hl.downloadMaster": "Save motion file",
+  "hl.verifyMaster": "Checking the motion file…",
+  "hl.masterRequested": "Checked and saved as {{filename}}. Look in your downloads folder.",
+  "hl.downloadFailed": "It was not saved. Refresh and try again, or ask AI to hand over the file.",
+  "hl.masterTooLarge": "The file is larger than 128 MiB and cannot be saved here. Ask AI to put it in a folder.",
   "hl.copyRef": "Copy reference",
-  "hl.refCopied": "Master reference copied.",
-  "hl.manualCopy": "Copy the selected master reference.",
-  "hl.draftDelivery": "Draft delivery",
+  "hl.refCopied": "Reference copied.",
+  "hl.manualCopy": "Copy the selected reference by hand.",
+  "hl.draftDelivery": "Ask AI to use it in a project",
   "hl.deliveryDraft": "Check master {{ref}} against SHA-256 {{sha256}} in the project. Report file availability, verification scope and delivery formats. Provide a local handoff option. If missing, check the original job first. Do not resubmit, modify files or import into an editor.",
   "hl.masterReceipt": "Masters only",
   "hl.statusMasterDraft": "Check the masters again using kimodo_status with the original job ID {{job}} and scope=masters. List any unverified secondary outputs separately. Do not resubmit the job.",
   "hl.goAlign": "Align on timeline",
   "hl.useTake": "Use {{role}} · {{name}}",
-  "hl.chooseHelp": "Choose A or B to open that motion, save its NPZ or select a track version.",
-  "hl.otherTrack": "Save to new track",
+  "hl.chooseHelp": "Pick one to save it or put it on the timeline.",
+  "hl.otherTrack": "Use another timeline",
   "hl.viewPlan": "View saved plan",
   "hl.allPlans": "All rebuild plans",
-  "hl.chooseFrameTrack": "Source frame {{frame}} retained. Choose a track containing this motion or return to the library to save a track version.",
-  "hl.noMotionHere": "No motion layer is available in this range. Expand the time range or switch tracks.",
+  "hl.chooseFrameTrack": "Frame {{frame}} is remembered. Switch to a timeline with this motion, or put the motion on one first.",
+  "hl.noMotionHere": "There is no motion layer in this part. Widen the time range or open another timeline.",
   "hl.supportEvidence": "Contact evidence",
   "hl.support.estimated": "Foot support is estimated from motion.",
   "hl.support.sparse": "Sustained support is sparse. Use drift measurements only to locate frames.",
@@ -3180,17 +3199,17 @@
   "hl.actorScale": "Character scale · {{n}} × the reference",
   "hl.heightP95": "P95 support height {{value}} mm",
   "hl.anchorTimes": "Motion at {{motion}} ms · cue boundary at {{cue}} ms",
-  "hl.exportTrack": "Export selection",
+  "hl.exportTrack": "Export timeline",
   "hl.transferHint": "Up to 60 KiB of revision data, file fingerprints, relative Studio references and timing. Import matches records in this project. Media and permissions stay in their original locations.",
-  "hl.exported": "Requested a selection download with {{n}} media records.",
-  "hl.restoreTrack": "Restore a selection",
+  "hl.exported": "Timeline exported with records of {{n}} media files.",
+  "hl.restoreTrack": "Restore a timeline from a file",
   "hl.chooseManifest": "Choose a HyperLink selection (JSON)",
   "hl.restoreSource": "Source {{track}} · revision {{n}} · {{assets}} assets · {{layers}} layers",
-  "hl.restoreTarget": "Destination track",
-  "hl.restoreNew": "Create track {{track}} with the layers and verified anchor from the selection.",
+  "hl.restoreTarget": "Restore to which timeline",
+  "hl.restoreNew": "This makes timeline {{track}} with the layers of the file.",
   "hl.restoreExisting": "Track {{track}} is on revision {{n}}. Saving makes the entire imported timeline the new revision and retains the previous history.",
   "hl.restoreSave": "Recheck and save revision",
-  "hl.restoreDraftBtn": "Draft a restore request",
+  "hl.restoreDraftBtn": "Ask AI to restore it",
   "hl.restoreDraft": "Confirm which HyperLink selection file to use. Check the registered media and revision {{n}} of track {{track}}. Preview matches using rebind and ask me to resolve ambiguities. Preserve history and save a new revision only when approved.",
   "hl.binding.bound": "Matched",
   "hl.binding.missing": "Missing media",
@@ -3200,7 +3219,7 @@
   "hl.exactBinding": "Exact local reference",
   "hl.retryBinding": "Recheck matches",
   "hl.missingBindings": "Register missing files or verify delivered outputs using their original job IDs, then check the matches again.",
-  "hl.locateBindings": "Draft a media recovery request",
+  "hl.locateBindings": "Ask AI to find the media",
   "hl.locateDraft": "Help identify missing media for this project. Check existing Motion outputs with kimodo_status and their original job IDs. Register confirmed local files using file_read. Do not regenerate, import into editors or change tracks automatically.",
   "error.code.rlinkManifest": "This selection file is incomplete, unsupported or damaged. Export it from the original project again.",
   "error.code.rlinkBinding": "Some media is missing, changed or ambiguous. Register it or choose the matching reference and retry.",
@@ -3231,7 +3250,7 @@
   "hl.playbackCoverage": "{{n}} frames checked · {{transitions}} transitions · {{blend}} blend frames · {{meshes}} skinned meshes",
   "hl.playbackLimit": "Checks cover the recorded actions and transitions. Review appearance, collisions and character fit in the target scene.",
   "hl.transitionEvidence": "Transition checks",
-  "hl.frameHeld": "Source frame {{frame}} is ready to pair with a cue on the timeline.",
+  "hl.frameHeld": "Frame {{frame}} is remembered. Line it up with sound or speech on the timeline.",
   "hl.precision.cue": "Subtitle timing",
   "hl.precision.chunk": "Transcription chunk",
   "hl.precision.declared": "Declared timing",
@@ -3241,13 +3260,13 @@
   "hl.shift": "{{what}} · start {{from}} → {{to}} ms ({{by}} ms)",
   "hl.alignmentSaved": "Alignment saved",
   "hl.addMedia": "Add subtitles, transcripts or media",
-  "hl.registerMedia": "Draft a media request",
+  "hl.registerMedia": "Ask AI to register media",
   "hl.registerDraft": "Confirm which audio, video, SRT or WebVTT file to use in this project. Register it with file_read using hyperlinkAsset and transcribe it only when needed and authorized. Check the source and timing precision. Keep transcript chunks distinct from word timestamps.",
   "hl.mediaSource": "Registered media",
   "hl.cueCount": "{{n}} cues",
   "hl.mediaDuration": "Declared duration (ms)",
   "hl.saveMedia": "Save as a new layer",
-  "hl.draftMedia": "Draft a layer request",
+  "hl.draftMedia": "Ask AI to add this layer",
   "hl.mediaDraft": "Check media {{ref}} against revision {{n}} of HyperLink track {{track}}. Preserve the existing layers, place the new layer at {{atMs}} ms and use {{outMs}} ms as its exclusive source end. Save a new revision only when authorized.",
   "hl.noMedia": "No subtitles, transcripts, audio or video are registered for this project.",
   "hl.motionLane": "Motion layer",
@@ -3266,14 +3285,14 @@
   "hl.movedLayers": "Affected layers {{layers}}",
   "hl.alignedAlready": "Both points already align. Saving records their relationship.",
   "hl.saveAlignment": "Save aligned revision",
-  "hl.draftAlignment": "Draft an alignment request",
+  "hl.draftAlignment": "Ask AI to align it",
   "hl.alignmentDraft": "Use HyperLink align to inspect track {{track}} revision {{n}} with motionIndex={{motionIndex}}, sourceFrame={{sourceFrame}}, cueLayer={{cueLayer}}, cueIndex={{cueIndex}}, edge={{edge}}, move={{move}}, offsetMs={{offsetMs}}. Review timing precision and dependencies. Keep existing layers and obtain approval before saving a new revision.",
   "hl.alignCue": "Align motion",
   "hl.alignCueAt": "Align motion with the {{start}}–{{end}} ms cue",
   "hl.clear": "Clear filters",
   "hl.jobClips": "Job {{run}}",
-  "hl.searchHint": "Search categories, tags, skeletons, seeds or job IDs",
-  "hl.searchLibrary": "Search the motion library",
+  "hl.searchHint": "Search categories, tags, seeds or numbers",
+  "hl.searchLibrary": "Find by name, tag or number",
   "hl.search": "Search",
   "hl.filter": "Filters",
   "hl.framesMin": "Min frames",
@@ -3332,8 +3351,8 @@
   "hl.rig": "Target rig verification",
   "hl.rigInfo": "{{mapped}} mapped bones · {{n}} skinned meshes · scale {{scale}} · {{mode}}",
   "hl.rigError": "Peak position error {{position}} mm · peak rotation error {{rotation}}°",
-  "hl.askAnalysis": "Draft an analysis request",
-  "hl.askLoop": "Draft a loop request",
+  "hl.askAnalysis": "Ask AI to check it",
+  "hl.askLoop": "Ask AI for a loop",
   "hl.analysisDraft": "Verify the source hash for HyperLink {{ref}}. With approval, use motion_analyze on source frames [{{startFrame}}, {{endFrame}}) at the original frame rate. Report speed, foot contact, drift, penetration, problem frames and missing evidence. Do not overwrite files or select a revision.",
   "hl.loopDraft": "Review source frames [{{startFrame}}, {{endFrame}}) in HyperLink clip {{ref}}. Check support and endpoint velocity gaps. Recommend a traveling or in-place loop. Wait for my confirmation before using motion_loop to create a separate version and report closure errors before and after.",
   "error.code.rlinkAction": "This project operation is unsupported. Refresh the workbench and try again.",
@@ -3362,16 +3381,16 @@
   "error.code.rlinkUnpublished": "The selection could not be confirmed. Check the latest revision before retrying.",
   "hl.openResult": "View result",
   "hl.reason.editorial": "Check editorial dependency",
-  "hl.planVersions": "Track {{track}} · original revision {{n}}",
+  "hl.planVersions": "Timeline {{track}} · from version {{n}}",
   "hl.planSource": "Original {{ref}}",
   "hl.planReplacement": "Replacement {{ref}}",
   "hl.parents": "Depends on {{runs}}",
   "hl.createPlan": "Create a rebuild plan",
-  "hl.wrongBase": "The current revision does not match A. Check the track or enter a new name.",
-  "hl.planTarget": "For track {{track}}, record a plan against revision {{n}}.",
+  "hl.wrongBase": "This timeline does not use A right now. Check it or enter another name.",
+  "hl.planTarget": "Timeline {{track}} · plan based on version {{n}}.",
   "hl.savePlan": "Save plan only",
   "hl.planSaved": "Saved plan {{id}}.",
-  "hl.planInfo": "Select a track that uses A or enter a new name. Saving leaves the track and editor unchanged and starts no jobs.",
+  "hl.planInfo": "Choose a timeline that uses A. Saving a plan changes no timeline and starts no job.",
   "hl.motion_analyze": "Motion analysis",
   "hl.motion_loop": "Motion loop",
   "hl.motion_keyframe": "Key poses",
@@ -3380,22 +3399,22 @@
   "hl.state.review": "Review",
   "hl.state.reuse": "Reusable",
   "hl.state.stale": "Stale",
-  "hl.pin": "Pin as A",
-  "hl.unpin": "Unpin A",
-  "hl.pinned": "Pinned as A. Select another clip to compare measurements and previews.",
-  "hl.compare": "Compare A / B",
-  "hl.pickFrame": "Select this frame",
-  "hl.comparison": "Measure",
+  "hl.pin": "Compare this",
+  "hl.unpin": "Stop comparing",
+  "hl.pinned": "This is A. Click another one on the left to see both side by side.",
+  "hl.compare": "Compare A and B",
+  "hl.pickFrame": "Remember this frame",
+  "hl.comparison": "Compared",
   "hl.structure": "Skeleton and duration",
   "hl.cosine": "Semantic similarity",
   "hl.differentScores": "Scores came from different jobs and may use different prompts.",
   "hl.overlap": "In sync · frames {{start}}–{{end}}",
   "hl.noOverlap": "No shared playback range",
   "hl.needAligned": "Synchronized playback needs frame-aligned previews with matching frame rates and overlapping ranges. Measurements remain available below.",
-  "hl.pairReview": "Draft a preview request",
+  "hl.pairReview": "Ask AI to render both films",
   "hl.pairDraft": "Check the source clips and preview coverage for HyperLink candidates {{a}} and {{b}}. Explain the work needed to produce overlapping, frame-aligned previews before generating them.",
   "hl.incompatible": "Rebuilding requires two 30 fps master clips with equal frame and joint counts.",
-  "hl.rebuild": "Replace A with B and plan a rebuild",
+  "hl.rebuild": "Use B wherever A is used",
   "hl.replaceDirection": "Check existing jobs when replacing {{from}} with {{to}}.",
   "hl.recompose": "Recompose",
   "hl.reviewNeeded": "Review needed",
@@ -3403,31 +3422,31 @@
   "hl.noRebuild": "No rebuilds found in the recorded dependencies.",
   "hl.recheck": "Estimate based on recorded dependencies. Check inputs and outputs before reuse or execution.",
   "hl.partialList": "Only part of the available history is shown.",
-  "hl.draftPlan": "Draft a rebuild request",
+  "hl.draftPlan": "Ask AI for an update plan",
   "hl.planDraft": "Review the impact of replacing HyperLink {{a}} with {{b}}. Check track {{track}} at revision {{n}}. Use hyperlink_select with the new run, digest and ref, the old ref as planFrom, track and expectedRevision to save a rebuild plan. Do not change selections, run jobs or write to the editor.",
   "hl.inspectRebuild": "Estimate affected jobs",
-  "hl.track": "Track name",
-  "hl.selectVersion": "Save as track version",
-  "hl.checkVersion": "Check revision",
-  "hl.tracks": "Existing tracks",
-  "hl.knownTracks": "Choose an existing track",
+  "hl.track": "Timeline name",
+  "hl.selectVersion": "Put on the timeline",
+  "hl.checkVersion": "Check",
+  "hl.tracks": "Existing timelines",
+  "hl.knownTracks": "Choose an existing one",
   "hl.revision": "Revision {{n}}",
   "hl.trackHint": "Start with a lowercase letter. Use up to 40 lowercase letters, digits, hyphens or underscores.",
-  "hl.alreadySelected": "This clip is already selected on the track.",
-  "hl.replaceVersion": "Track {{track}} is on revision {{n}} with {{layers}} layers. Saving revalidates the existing timeline.",
-  "hl.newTrack": "Create track {{track}} with this clip as its first layer.",
+  "hl.alreadySelected": "This timeline already uses this motion.",
+  "hl.replaceVersion": "Timeline {{track}} is at version {{n}} with {{layers}} layers. This motion replaces its main motion. The other layers stay.",
+  "hl.newTrack": "This makes timeline {{track}} and puts the motion on it.",
   "hl.selectionDraft": "Check HyperLink track {{track}} at revision {{n}} and clip {{ref}}. Preserve the existing timeline and dependencies. List any layers that need adjustment. Save a new revision only when authorized.",
   "hl.editNeeded": "Saving requires approval through the agent.",
-  "hl.selectDraft": "Draft a selection request",
-  "hl.commitSelection": "Save new revision",
-  "hl.saved": "Saved revision {{n}} of {{track}}.",
-  "hl.openTrack": "Open track",
+  "hl.selectDraft": "Ask AI to put it there",
+  "hl.commitSelection": "Put it there",
+  "hl.saved": "It is on timeline {{track}} now (version {{n}}).",
+  "hl.openTrack": "Open timeline",
   "hl.checkBeforeRetry": "Check the latest revision before trying to save again.",
-  "hl.selectionInfo": "Saves the project selection and its history. Source clips and editor assets stay unchanged.",
+  "hl.selectionInfo": "This only makes a note. The motion file stays as it is and you can always switch back.",
   "hl.repair": "Repair needed",
-  "hl.trackDependency": "Affected track revision",
+  "hl.trackDependency": "Affected timeline version",
   "hl.affected": "Affected job",
-  "hl.interval": "Frame range and impact",
+  "hl.interval": "Change only a part",
   "hl.first": "First frame",
   "hl.last": "Last frame",
   "hl.rangeError": "Enter valid frame numbers with the first at or before the last.",
@@ -3435,16 +3454,16 @@
   "hl.noImpact": "No affected jobs found in the recorded dependencies.",
   "hl.rangeDraft": "Review HyperLink clip {{ref}} over [{{startFrame}}, {{endFrame}}) in zero-based frames with an exclusive end. Inspect seam and contact quality and downstream impact. Recommend a local fix or recomposition, leaving the original files and revisions unchanged.",
   "hl.seek": "Go to start",
-  "hl.impact": "Check impact",
-  "hl.askRange": "Draft a range request",
-  "hl.rangeHint": "Frame numbers start at 0. Both endpoints are included. Select a peak to inspect the two adjacent frames.",
+  "hl.impact": "See what it affects",
+  "hl.askRange": "Ask AI to change it",
+  "hl.rangeHint": "Frames count from 0. The first and the last frame are both included.",
   "hl.seam": "Seam {{start}}–{{end}}",
   "hl.peakPair": "Step peak · {{frame}}",
   "hl.rotationPeakPair": "Rotation peak · {{frame}}",
   "hl.contactPeakPair": "Contact peak · {{frame}}",
   "hl.seams": "Seams · {{n}}",
   "hl.timeline": "Timeline",
-  "hl.plans": "Rebuilds",
+  "hl.plans": "Updates",
   "hl.times": "{{start}}–{{end}} ms",
   "hl.layer": "Layer",
   "hl.layerMotion": "Motion",
@@ -3462,18 +3481,18 @@
   "hl.event": "Event name",
   "hl.atMs": "Time (ms)",
   "hl.saveMarker": "Save new revision",
-  "hl.draftMarker": "Draft a marker request",
+  "hl.draftMarker": "Ask AI to add the marker",
   "hl.badEvent": "Check the event name and time.",
   "hl.markerDraft": "Check revision {{n}} of HyperLink track {{track}}. Once authorized, preserve all layers, add event {{event}} at {{atMs}} ms and save a new revision.",
   "hl.markerHint": "Mark an event in this window and keep all layers. Start with a lowercase letter and use up to 48 lowercase letters, digits, periods, hyphens or underscores.",
-  "hl.noTrack": "This track has no saved revision. Choose a clip in the library to create it.",
+  "hl.noTrack": "There is no timeline with this name.",
   "hl.revisionLabel": "Revision",
   "hl.readRevision": "View revision",
   "hl.latestRevision": "Latest · {{n}}",
   "hl.oldRevision": "Past revision · read only",
   "hl.selectionId": "Primary clip {{ref}}",
   "hl.noLayers": "This revision stores a selection without a timeline.",
-  "hl.draftLayers": "Draft a timeline request",
+  "hl.draftLayers": "Ask AI to split the layers",
   "hl.layersDraft": "Inspect HyperLink track {{track}} at revision {{n}}. Suggest timeline layers that retain its primary clip. Wait for my confirmation before saving a new revision.",
   "hl.msFrom": "Start (ms)",
   "hl.msTo": "End (exclusive)",
@@ -3482,11 +3501,11 @@
   "hl.resetWindow": "Full timeline",
   "hl.duration": "Total {{ms}} ms",
   "hl.noLayerInWindow": "No layers or events in this window.",
-  "hl.askSync": "Draft an alignment request",
+  "hl.askSync": "Ask AI to check the sync",
   "hl.syncDraft": "Inspect revision {{n}} of HyperLink track {{track}} over [{{start}}, {{end}}) ms. Check how events, motion seams, audio, video and subtitles align. Identify missing evidence and suggest adjustments first.",
-  "hl.noTracks": "No named tracks available. Choose a clip in the library or enter a track name from an older project.",
+  "hl.noTracks": "No timeline yet",
   "hl.planHint": "Expand a plan for step details. Review inputs, approvals and outputs with the agent before continuing.",
-  "hl.emptyPlans": "No rebuild plans saved. Compare two library clips to estimate the impact of a replacement.",
+  "hl.emptyPlans": "Nothing to update",
   "hl.completed": "{{done}} / {{n}} done",
   "hl.blocked": "{{n}} blocked",
   "hl.reason.delivery_unavailable": "Output unavailable",
@@ -3497,19 +3516,19 @@
   "hl.reason.unverified": "Verification pending",
   "hl.reason.failed": "Previous attempt failed",
   "hl.planId": "Plan {{id}}",
-  "hl.reviewPlan": "Draft a review request",
-  "hl.resumePlan": "Draft a resume request",
+  "hl.reviewPlan": "Ask AI to review the result",
+  "hl.resumePlan": "Ask AI to go on",
   "hl.planCheckDraft": "Use the hyperlink plan action to review results, reuse evidence and unresolved checks for plan {{id}}. Keep existing files and selections intact.",
   "hl.planResumeDraft": "Read plan {{id}} using the hyperlink plan action. Verify dependencies and check submitted jobs by their original IDs. Continue only ready steps with approval. Do not write to the editor or change track revisions automatically.",
-  "hl.title": "HyperLink motion project",
+  "hl.title": "HyperLink project",
   "hl.openReceipt": "View in project",
   "hl.needSession": "Open a thread first.",
-  "hl.studio": "Studio",
+  "hl.studio": "Setup",
   "hl.motion_follow": "Video follow",
   "hl.motion_asset_inspect": "Animation file check",
   "hl.motion_asset_import": "Animation import",
   "hl.motion_asset_ue": "UE sequence reading",
-  "hl.connection": "Motion engine and reference worker",
+  "hl.connection": "Motion engine",
   "hl.engineVersion": "Engine {{version}} · Registered worker {{worker}}",
   "hl.workerReady": "Bundled worker active",
   "hl.workerCheck": "Reference worker separate, disabled or missing. Check paths.",
@@ -3521,35 +3540,36 @@
   "hl.readGrant": "Read only",
   "hl.checkProject": "Inspect project",
   "hl.inspectProject": "Use motion_editor_inspect to check version, character, scale and limitations for {{project}}. Do not import.",
-  "hl.scanJobs": "Scan previous jobs",
-  "hl.checkSelected": "Draft verification and import",
+  "hl.scanJobs": "Find earlier work",
+  "hl.checkSelected": "Ask AI to check and add them",
   "hl.importDraft": "Call kimodo_status for each job to verify files and record receipts in this HyperLink project. Flag failed checks. Do not regenerate or import into editors. Job IDs are {{ids}}.",
-  "hl.followVideo": "Draft video follow request",
+  "hl.followVideo": "Follow a video",
   "hl.followDraft": "Use kimodo_info sections identity and inbox, confirm my readings NPZ, then run motion_follow. A 15-joint preview cannot verify hand shapes.",
   "hl.noMasters": "No recorded motion masters on this page.",
   "hl.scanError": "Scan failed. Check the engine and studio path.",
-  "hl.historyHint": "Select jobs. Hashes come from past records. Send the draft to verify the files before reuse.",
+  "hl.historyHint": "Tick the jobs to add. AI checks the files before they are added.",
   "hl.qualityFail": "Execution finished · Quality failed",
+  "hl.checkFailed": "Check failed: {{name}}",
   "hl.needsVerification": "Engine finished, files need verification",
   "hl.conflictPhase": "Phase {{n}}",
-  "hl.localOnly": "Local registrations and job records only",
-  "hl.library": "Motion library",
-  "hl.history": "Job history",
+  "hl.localOnly": "This page only reads from this computer",
+  "hl.library": "Library",
+  "hl.history": "Jobs",
   "hl.loading": "Reading project…",
-  "hl.cached": "Recorded history. Recheck files before use.",
+  "hl.cached": "From the project records",
   "hl.unreadable": "Unreadable records · {{n}}",
-  "hl.emptyLibrary": "No motion candidates in this project yet",
-  "hl.planFirst": "Plan a motion",
+  "hl.emptyLibrary": "No motions here yet",
+  "hl.planFirst": "Make the first motion",
   "hl.emptyHistory": "No jobs recorded in this folder yet",
-  "hl.emptyHelp": "Motions appear here after you generate, compose or review them in this folder. Check your setup if you are unsure whether the engine is available.",
-  "hl.checkSetup": "Draft a setup check",
+  "hl.emptyHelp": "Ask Ruyi for a motion in this folder. It shows up here when it is done.",
+  "hl.checkSetup": "Check that it works",
   "hl.setupDraft": "Check HyperLink capabilities and local Motion Engine models for this project. Report available operations without generating or importing anything.",
   "hl.draftBusy": "The composer is busy. Try again shortly.",
   "hl.unavailable": "The project is unavailable. Refresh to try again.",
   "hl.denied": "This thread cannot access these records.",
   "hl.disabled": "HyperLink is unavailable. Check privacy mode and Toolbox discovery.",
   "hl.protected": "Plaintext history is unavailable while work data is protected.",
-  "hl.conflict": "The track changed. Check its latest revision before choosing again.",
+  "hl.conflict": "The timeline has just changed. Open it again before choosing.",
   "hl.damaged": "This revision cannot be read. Check the original job.",
   "hl.missing": "This record is unavailable in the current project.",
   "hl.stale": "Files changed or went missing. Verify them before reuse.",
@@ -3585,9 +3605,9 @@
   "hl.retargeted": "Retargeted",
   "hl.seed": "Seed {{seed}}",
   "hl.sample": "Batch {{batch}} · Sample {{n}}",
-  "hl.unreviewed": "No matching preview",
-  "hl.noPreview": "This take has no verifiable preview. Ask the agent to render it separately.",
-  "hl.askReview": "Draft review request",
+  "hl.unreviewed": "No film yet",
+  "hl.noPreview": "Ask AI to render one when you need a video with the scene.",
+  "hl.askReview": "Ask AI to render a film",
   "hl.reviewDraft": "Verify the master and frame range for HyperLink motion {{ref}}. Render only this take for review, report frame coverage and leave the editor project unchanged.",
   "hl.coverage": "Source frames {{start}}–{{end}}",
   "hl.aligned": "Frame aligned",
@@ -3622,15 +3642,325 @@
   "hl.samples": "Sampled frames {{frames}}",
   "hl.checkLimit": "The reload checked recorded tracks and poses. Inspect skinning and runtime behavior in the project.",
   "hl.recoveryHint": "A file may already exist. Verify the original job before creating anything else.",
-  "hl.verifyDraftBtn": "Draft a verification",
+  "hl.verifyDraftBtn": "Ask AI to verify the reload",
   "hl.verifyDraft": "Use motion_editor_import with verifyOnlyId={{job}} to verify the existing HyperLink asset once authorized. Do not reimport, create, overwrite or delete any assets.",
   "hl.openCandidates": "View motions ({{n}})",
-  "hl.askStatus": "Draft a status check",
+  "hl.askStatus": "Ask AI for the status",
   "hl.statusDraft": "Check HyperLink status and verify files using the original job ID {{job}}. Do not resubmit the job.",
   "hl.asrLimit": "Transcript times locate decoding windows, not individual words.",
   "hl.notPassed": "This batch failed its numerical checks.",
   "hl.state.partial": "Partial",
   "hl.shortfall": "{{accepted}} / {{target}} accepted · target not met",
+  "hl.openFailed": "The panel did not load. Check that the workbench is still running, then try again.",
+  "hl.emptyShelf": "Nothing here yet",
+  "hl.emptyShelfHelp": "Files made by this component show up here.",
+  "hl.look.how": "How to watch",
+  "hl.look.stage": "3D",
+  "hl.look.film": "Film",
+  "hl.look.opening": "Opening the 3D view…",
+  "hl.look.noDrawing": "This browser cannot draw 3D. The rendered film is below.",
+  "hl.look.failed": "The motion file cannot be read right now. The film is below.",
+  "hl.look.pickHint": "Something wrong? Select that part and ask AI to change only that.",
+  "hl.look.pickHere": "Select this spot",
+  "hl.look.picked": "Frames {{start}}–{{end}} selected · {{seconds}} s",
+  "hl.look.askEdit": "Ask AI to change it",
+  "hl.look.timing": "Change speed",
+  "hl.look.clearPick": "Clear selection",
+  "hl.look.editDraft": "Change HyperLink motion {{ref}} from frame {{startFrame}} up to but not including frame {{endFrame}} (counting from 0). Keep the rest as it is and save a new version. What I want to change: ",
+  "hl.run.working": "Working",
+  "hl.run.waiting": "Waiting",
+  "hl.run.ahead": "Waiting, {{n}} ahead",
+  "hl.run.next": "Waiting, next in line",
+  "hl.run.stopping": "Stopping",
+  "hl.run.stage.starting": "getting ready",
+  "hl.run.stage.loading": "loading the model",
+  "hl.run.stage.generating": "generating",
+  "hl.run.stage.analyzing": "checking",
+  "hl.run.stage.rendering": "rendering",
+  "hl.run.stage.exporting": "exporting",
+  "hl.run.stage.checking": "checking the files",
+  "hl.run.leave": "You can close this window. The job goes on.",
+  "hl.run.noReason": "The component gave no reason.",
+  "hl.run.askContinue": "Ask AI to wait for it",
+  "hl.run.askWhy": "Ask AI what went wrong",
+  "hl.run.askContinueDraft": "Follow job {{job}} with {{tool}} and tell me the result when it is done. Do not submit it again.",
+  "hl.run.askWhyDraft": "Job {{job}} did not work. Use {{tool}} to find out why and tell me what to do. Do not submit it again yet.",
+  "hl.kind.audio": "Sound",
+  "hl.kind.video": "Video",
+  "hl.kind.image": "Picture",
+  "hl.kind.text": "Text",
+  "hl.kind.model": "3D file",
+  "hl.kind.data": "File",
+  "hl.file.loading": "Opening…",
+  "hl.file.big": "This file is large. Save it to look at it.",
+  "hl.file.cut": "Only the first part is shown. Save it to read everything.",
+  "hl.file.cannotShow": "The browser cannot open this format. Save it to look at it.",
+  "hl.file.failed": "The file did not open. It may have been changed or moved.",
+  "hl.file.save": "Save as",
+  "hl.file.checking": "Checking the file…",
+  "hl.file.saved": "Saved as {{name}}. Look in your downloads folder.",
+  "hl.file.where": "Show in folder",
+  "hl.file.opened": "The folder is open.",
+  "hl.file.use": "Ask AI to use it",
+  "hl.file.useDraft": "Use HyperLink file {{ref}}: ",
+  "hl.file.openShelf": "Open in the library",
+  "hl.file.others": "Other files",
+  "hl.file.show": "Open",
+  "hl.file.search": "Find by name or number",
+  "hl.file.flagged": "A check failed",
+  "hl.place": "Put on the timeline",
+  "hl.place.where": "Where to put it",
+  "hl.place.new": "A new timeline",
+  "hl.place.at": "Start at (ms)",
+  "hl.place.save": "Put it there",
+  "hl.place.done": "It is on timeline {{track}} now.",
+  "hl.place.draft": "Put HyperLink file {{ref}} on timeline {{track}}, starting at {{atMs}} ms.",
+  "hl.module.motion": "Motion",
+  "hl.module.reference": "Reference motion",
+  "hl.module.asr": "Transcripts",
+  "hl.module.asset": "Project files",
+  "hl.module.generated": "Generated pictures and videos",
+  "hl.module.shelf": "Which results to show",
+  "hl.module.title": "Connected components",
+  "hl.module.ready": "Ready",
+  "hl.module.off": "Off",
+  "hl.module.wrong": "Declaration has a mistake",
+  "hl.generated": "Generated media",
+  "hl.precision.word": "Word by word",
+  "hl.stage.camera.cut": "As in the film",
+  "hl.file.position": "Playback position",
+  "hl.briefMode.ask": "Describe it",
+  "hl.ask.what": "What should the character do?",
+  "hl.ask.placeholder": "For example: get up from a chair, turn to the door, wave over the shoulder while walking.",
+  "hl.ask.ideas": "Not sure? Try one of these:",
+  "hl.ask.example.chair": "Get up from a chair and stretch",
+  "hl.ask.example.car": "Open the car door, sit in the driver's seat, close the door",
+  "hl.ask.example.sword": "Draw a sword from the back, cut twice, return to guard",
+  "hl.ask.example.wave": "Walk slowly, look back halfway and wave",
+  "hl.ask.length": "About how many seconds (optional)",
+  "hl.ask.anyLength": "AI decides",
+  "hl.ask.like": "Use “{{name}}” as a reference",
+  "hl.ask.go": "Put it in the message box",
+  "hl.ask.hint": "This only fills the message box. You read it and send it.",
+  "hl.ask.draft": "Make a character motion in this folder: {{what}}",
+  "hl.ask.draftLength": "About {{n}} seconds long.",
+  "hl.ask.draftLike": "The existing HyperLink motion {{ref}} can serve as a reference.",
+  "hl.trackOther": "Open by name",
+  "hl.noTracksHelp": "A timeline brings motion, sound and subtitles together. Pick a motion or a sound and choose “Put on the timeline”.",
+  "hl.noTracksGo": "Go to the library",
+  "hl.emptyPlansHelp": "When a new motion replaces an old one, the parts that must be redone are listed here. Compare two motions in the library first.",
+  "hl.card.files": "Files · {{n}}",
+  "hl.watch": "The timeline in 3D",
+  "hl.watch.go": "Watch with sound",
+  "hl.watch.silent": "Sounds that could not be read · {{n}}",
+  "hl.watch.failed": "The files on this timeline cannot be read right now.",
+  "hl.versionNow": "Version {{n}} of {{total}}",
+  "hl.downloadGlb": "Save GLB (Blender, game engines)",
+  "hl.precision.segment": "Exact sentence times",
+  "hl.stage.ended": "ended",
+  "hl.stage.picture.save": "Save as picture",
+  "hl.stage.picture.now": "What you see now",
+  "hl.look.play": "Watch “{{name}}” here",
+  "hl.file.noSound": "The sound this transcript was made from was not found. It may have been changed or moved.",
+  "hl.stage.say.floor": "{{a}} below the floor",
+  "hl.stage.say.inside": "{{a}} inside {{b}}",
+  "hl.stage.say.near": "{{a}} too close to {{b}}",
+  "hl.stage.say.bent": "{{a}} bent too far",
+  "hl.stage.say.angle": "{{a}} not at the angle asked for",
+  "hl.stage.say.aim": "{{a}} points the wrong way",
+  "hl.stage.say.place": "{{a}} misses its place",
+  "hl.stage.say.sudden": "{{a}} turns too suddenly",
+  "hl.stage.say.skips": "{{a}} jumps",
+  "hl.stage.say.stiff": "{{a}} stays stiff",
+  "hl.stage.say.balance": "Out of balance",
+  "hl.stage.say.floats": "Body in the air",
+  "hl.stage.say.lowered": "Hips lowered",
+  "hl.stage.say.seatRise": "Gets up without support",
+  "hl.stage.say.seatDrop": "Sits down too hard",
+  "hl.stage.say.join": "Rough join",
+  "hl.stage.say.slides": "{{a}} slides",
+  "hl.stage.say.stride": "{{a}} steps too far",
+  "hl.stage.say.knee": "{{a}} turns back",
+  "hl.stage.say.alone": "{{a}} moves by itself",
+  "hl.stage.say.stops": "{{a}} stops too suddenly",
+  "hl.stage.say.fast": "{{a}} moves too fast",
+  "hl.stage.say.heavy": "{{a}} needs too much force",
+  "hl.stage.say.armAlone": "Only the {{a}} pulls",
+  "hl.stage.say.brace": "No foot stands firm",
+  "hl.stage.say.grip": "{{a}} not gripped well",
+  "hl.stage.say.askew": "{{a}} held askew",
+  "hl.stage.say.eyes": "Eyes do not follow",
+  "hl.stage.say.headTurn": "Head not turned far enough",
+  "hl.stage.say.blow": "Weak blow",
+  "hl.stage.say.accent": "Accent misses the motion",
+  "hl.stage.say.swing": "{{a}} slows in mid-swing",
+  "hl.stage.say.together": "Everything starts or stops at once",
+  "hl.stage.say.rest": "Props move only in one part",
+  "hl.stage.say.clip": "Clip {{n}} joins here",
+  "hl.stage.say.taken": "{{a}} goes to the {{b}}",
+  "hl.stage.say.release": "{{a}} is let go",
+  "hl.stage.say.touch": "{{a}} touches {{b}}",
+  "hl.stage.sided": "{{side}} {{part}}",
+  "hl.stage.whose": "{{who}}'s {{part}}",
+  "hl.stage.side.left": "left",
+  "hl.stage.side.right": "right",
+  "hl.stage.part.forearm": "forearm",
+  "hl.stage.part.upperArm": "upper arm",
+  "hl.stage.part.arm": "arm",
+  "hl.stage.part.hand": "hand",
+  "hl.stage.part.wrist": "wrist",
+  "hl.stage.part.palm": "palm",
+  "hl.stage.part.thumb": "thumb",
+  "hl.stage.part.fingers": "fingers",
+  "hl.stage.part.elbow": "elbow",
+  "hl.stage.part.shoulder": "shoulder",
+  "hl.stage.part.thigh": "thigh",
+  "hl.stage.part.shin": "shin",
+  "hl.stage.part.leg": "leg",
+  "hl.stage.part.knee": "knee",
+  "hl.stage.part.foot": "foot",
+  "hl.stage.part.ankle": "ankle",
+  "hl.stage.part.heel": "heel",
+  "hl.stage.part.toes": "toes",
+  "hl.stage.part.head": "head",
+  "hl.stage.part.neck": "neck",
+  "hl.stage.part.cheek": "cheek",
+  "hl.stage.part.jaw": "jaw",
+  "hl.stage.part.torso": "torso",
+  "hl.stage.part.chest": "chest",
+  "hl.stage.part.belly": "belly",
+  "hl.stage.part.hips": "hips",
+  "hl.stage.part.body": "body",
+  "hl.look.noDrawingAlone": "This browser cannot draw 3D, so it cannot be played here.",
+  "hl.look.failedAlone": "The motion file cannot be read right now.",
+  "hl.look.pickedOne": "Frame {{start}} selected",
+  "hl.watch.someMotions": "Too many motions. Playing the first {{n}} of {{total}}.",
+  "hl.watch.someSounds": "Too many sounds. Playing the first {{n}} of {{total}}.",
+  "hl.watch.short": "This timeline is long. Only the first {{minutes}} minutes are played.",
+  "hl.card.more": "{{n}} more in the project",
+  "hl.stage.say.range": "{{a}} beyond its range",
+  "hl.stage.say.reach": "{{a}} cannot reach",
+  "hl.stage.say.sideways": "Walks sideways",
+  "hl.stage.say.even": "Rhythm too even",
+  "hl.stage.say.early": "{{a}} moves too early",
+  "hl.stage.thing.door": "door",
+  "hl.stage.thing.rearDoor": "rear door",
+  "hl.stage.thing.farDoor": "far door",
+  "hl.stage.thing.doorLeaf": "door leaf",
+  "hl.stage.thing.doorFrame": "door frame",
+  "hl.stage.thing.doorFrameTop": "top of the door frame",
+  "hl.stage.thing.doorFrameFront": "front of the door frame",
+  "hl.stage.thing.doorHandle": "door handle",
+  "hl.stage.thing.handle": "handle",
+  "hl.stage.thing.insidePull": "inside pull",
+  "hl.stage.thing.armrest": "armrest",
+  "hl.stage.thing.doorArmrest": "door armrest",
+  "hl.stage.thing.steeringWheel": "steering wheel",
+  "hl.stage.thing.wheel": "wheel",
+  "hl.stage.thing.sill": "sill",
+  "hl.stage.thing.step": "step",
+  "hl.stage.thing.roof": "roof",
+  "hl.stage.thing.roofEdge": "roof edge",
+  "hl.stage.thing.aPillar": "A pillar",
+  "hl.stage.thing.aPost": "A pillar",
+  "hl.stage.thing.bPillar": "B pillar",
+  "hl.stage.thing.hingePillar": "hinge pillar",
+  "hl.stage.thing.windowTop": "top of the window",
+  "hl.stage.thing.seat": "seat",
+  "hl.stage.thing.seatBack": "seat back",
+  "hl.stage.thing.farSeat": "far seat",
+  "hl.stage.thing.farSeatBack": "far seat back",
+  "hl.stage.thing.dashboard": "dashboard",
+  "hl.stage.thing.console": "console",
+  "hl.stage.thing.bonnet": "bonnet",
+  "hl.stage.thing.boot": "boot",
+  "hl.stage.thing.sidePanel": "side panel",
+  "hl.stage.thing.floor": "floor",
+  "hl.stage.thing.ground": "ground",
+  "hl.stage.thing.bench": "bench",
+  "hl.stage.thing.chair": "chair",
+  "hl.stage.thing.table": "table",
+  "hl.stage.thing.sword": "sword",
+  "hl.stage.thing.cup": "cup",
+  "hl.stage.thing.crate": "crate",
+  "hl.stage.thing.ball": "ball",
+  "hl.performer": "Character {{name}}",
+  "hl.castCount": "Scene with {{n}} people",
+  "hl.fitFailed": "Does not fit",
+  "hl.downloadSceneGlb": "Save GLB (everybody)",
+  "hl.holdsGpu": "This job holds the graphics card",
+  "hl.release": "Release the graphics card",
+  "hl.releaseHint": "Other jobs wait for it. It may still be running, and two jobs at once may not fit on the card.",
+  "hl.motion_scene": "Scene with several people",
+  "hl.motion_fit": "Fit to a car or door",
+  "hl.motion_perform": "Added performance",
+  "hl.motion_listen": "Beats of a sound",
+  "hl.module.voice": "Local voice",
+  "hl.noMotion": "The motion component is not installed",
+  "hl.noMotionHelp": "Everything else works as usual. Install Ruyi Motion, and motions appear here by themselves. If it is installed already, check that it is switched on under Add-ons in Settings.",
+  "hl.stage.picture": "3D view of the motion",
+  "hl.stage.lost": "The 3D view was interrupted and is recovering. Reopen it if it does not come back.",
+  "hl.stage.wheel": "Click the picture first, then scroll to zoom",
+  "hl.stage.angle": "Camera angle",
+  "hl.stage.angle.corner": "3/4",
+  "hl.stage.angle.front": "Front",
+  "hl.stage.angle.side": "Side",
+  "hl.stage.angle.top": "Top",
+  "hl.stage.angleFull.corner": "Three-quarter view",
+  "hl.stage.angleFull.front": "Front view",
+  "hl.stage.angleFull.side": "Side view",
+  "hl.stage.angleFull.top": "View from above",
+  "hl.stage.follow": "Follow the character",
+  "hl.stage.show": "Display options",
+  "hl.stage.full": "Full screen",
+  "hl.stage.layout": "How to place the two takes",
+  "hl.stage.layout.side": "Side by side",
+  "hl.stage.layout.over": "Overlay",
+  "hl.stage.layoutFull.side": "Watch both side by side",
+  "hl.stage.layoutFull.over": "Lay one over the other",
+  "hl.stage.play": "Play",
+  "hl.stage.pause": "Pause",
+  "hl.stage.space": "Space",
+  "hl.stage.previous": "Previous frame",
+  "hl.stage.next": "Next frame",
+  "hl.stage.frameSlider": "Playback position",
+  "hl.stage.frameAt": "Frame {{frame}}",
+  "hl.stage.loopStart": "Loop start, drag to move",
+  "hl.stage.loopEnd": "Loop end, drag to move",
+  "hl.stage.speed": "Playback speed",
+  "hl.stage.loop": "Loop",
+  "hl.stage.lookAt": "Worth a look",
+  "hl.stage.poses": "Key poses",
+  "hl.stage.goTo": "Go to frame {{frame}}",
+  "hl.stage.more": "{{n}} more",
+  "hl.stage.shape": "Figure",
+  "hl.stage.shape.body": "Body",
+  "hl.stage.shape.bones": "Skeleton",
+  "hl.stage.shape.both": "See-through",
+  "hl.stage.trails": "Motion trails",
+  "hl.stage.trail.hands": "Hands",
+  "hl.stage.trail.feet": "Feet",
+  "hl.stage.trail.hips": "Hips",
+  "hl.stage.trail.head": "Head",
+  "hl.stage.extras": "Also show",
+  "hl.stage.ghosts": "Poses before and after",
+  "hl.stage.contacts": "Foot contacts",
+  "hl.stage.things": "Props and scene",
+  "hl.stage.grid": "Ground grid",
+  "hl.stage.align": "Line up the starts",
+  "hl.stage.camera": "Camera",
+  "hl.stage.camera.free": "Free view",
+  "hl.stage.camera.n": "Camera {{n}}",
+  "hl.stage.person": "Character {{n}}",
+  "hl.stage.mark.key": "Key pose",
+  "hl.stage.mark.warning": "Needs attention",
+  "hl.stage.mark.review": "Worth a look",
+  "hl.stage.mark.seam": "Join",
+  "hl.stage.mark.event": "Event",
+  "hl.stage.mark.takeoff": "Take-off",
+  "hl.stage.mark.landing": "Landing",
+  "hl.stage.mark.contact": "Contact change",
+  "hl.stage.keys": "Drag to turn, right-drag or Shift-drag to move. Space plays, left and right step one frame (ten with Shift), up and down jump between key poses, [ and ] set the loop, 1–4 change the angle, F follows, WASD turns, + and − zoom, 0 resets.",
   "hl.layers": "The timeline has linked layers that need review. The original revision is intact. Ask the agent to list the full timeline.",
   "tools.verb.motion_search": "Search motion library",
   "permission.plain.motionBuild": "Run local pose extraction and Blender rendering to create a project and comparison in {{file}}.",
@@ -3650,7 +3980,14 @@
   "media.modelDraft": "Read {{path}} with file_read (as=image, videoMode=window, startSeconds={{seconds}}, frameCount=1), then inspect other views with overview. Model from the selected pose, checking silhouette, proportions and occlusion. Flag uncertain dimensions.",
   "media.motionDraft": "Use file_read to inspect {{path}} in overview and around {{seconds}} s. At {{fps}} fps starting at frame 1, this is about F{{frame}}. Identify poses, contacts, weight shifts and easing, then keyframe and check sliding and intersections.",
   "media.cueDraft": "Mark {{seconds}} s in {{path}} as a sync cue. Analyze nearby beats or dialogue and suggest motion or lip sync timing.",
+  "tools.verb.voice_cancel": "Stop voice-over",
+  "tools.verb.voice_generate": "Voice-over",
+  "tools.verb.voice_status": "Check voice-over",
+  "tools.verb.voice_voices": "List voices",
   "tools.verb.media_generate": "Generate media",
+  "permission.plain.voice.one": "Speak {{count}} line with the voices of this computer and save it as a sound file. Files in your project stay unchanged.",
+  "permission.plain.voice.other": "Speak {{count}} lines with the voices of this computer and save them as sound files. Files in your project stay unchanged.",
+  "permission.plain.voiceStop": "Stop a voice-over that is not finished.",
   "permission.plain.generateMedia": "Send text to a media service and save {{file}}. Charges may apply.",
   "tools.verb.http_download": "Download file",
   "tools.verb.http_request": "HTTP request",
@@ -3663,7 +4000,7 @@
   "tools.verb.mission_update": "Update mission",
   "tools.verb.observation_recall": "Recall full output",
   "tools.verb.office_open": "Open document",
-  "tools.verb.orchestrate_agents": "Delegate to agents",
+  "tools.verb.orchestrate_agents": "Ask helpers",
   "tools.verb.permission_prompt": "Ask for permission",
   "tools.verb.playbook_list": "List playbooks",
   "tools.verb.playbook_read": "Read playbook",
@@ -3673,7 +4010,7 @@
   "tools.verb.shell": "Terminal operation",
   "tools.verb.skill_list": "List skills",
   "tools.verb.skill_read": "Read skill",
-  "tools.verb.spawn_agent": "Delegate to an agent (legacy)",
+  "tools.verb.spawn_agent": "Ask a helper",
   "tools.verb.steward": "Steward action",
   "tools.verb.todo_write": "Update to-dos",
   "tools.verb.tool_invoke": "Use a tool",
@@ -3681,8 +4018,8 @@
   "tools.verb.tool_open": "Look up tools",
   "tools.verb.tool_search": "Search tools",
   "tools.verb.unknown": "Unknown operation",
-  "tools.verb.wait_agents": "Wait for agents",
-  "tools.verb.agent_result": "Read agent output",
+  "tools.verb.wait_agents": "Wait for the helpers",
+  "tools.verb.agent_result": "Read a helper's result",
   "tools.verb.web_fetch": "Read web page",
   "tools.verb.web_search": "Search the web",
   "tools.verb.workbench_self_status": "Workbench status",
@@ -3800,9 +4137,8 @@
   "workflow.empty.runTemplate": "Run from template",
   "workflow.empty.subtitle": "Assign a multi-agent task and their collaboration graph will be drawn here in real time — who's running, how far, and where they're stuck.",
   "workflow.empty.title": "No Agent workflows in this thread",
-  "workflow.isolation.apply": "Apply to current workspace",
-  "workflow.isolation.applyAria": "Apply node {{node}}'s isolated worktree",
-  "workflow.isolation.status": "Isolated worktree: {{status}}",
+  "workflow.isolation.apply": "Merge into the project",
+  "workflow.isolation.applyAria": "Merge the changes of node {{node}} into the project",
   "workflow.loadFailed": "Load failed: {{err}}",
   "workflow.mail.delivered": "Delivered · {{time}}",
   "workflow.mail.dropped": "Dropped",
@@ -3887,8 +4223,8 @@
   "workflow.retry.cascadeAria": "Retry node {{nodeId}} and its downstream nodes",
   "workflow.retry.node": "Retry only this node",
   "workflow.retry.nodeAria": "Retry node {{nodeId}} only",
-  "workflow.run.description": "The dependency graph is saved. Nodes unlock automatically as dependencies complete.",
-  "workflow.run.heartbeat": "Still running · {{done}}/{{total}} · {{seconds}}s · active: {{active}}",
+  "workflow.run.description": "They work in order; later ones wait for earlier ones.",
+  "workflow.run.heartbeat": "{{done}}/{{total}} done · {{seconds}}s so far",
   "workflow.run.wrapUpRequested": "Node {{nodeId}} has run long and was asked to wrap up now",
   "workflow.run.wrapUpForced": "Node {{nodeId}} missed the wrap-up deadline; only that node was stopped",
   "workflow.run.wrapUpForcedCap": "Node {{nodeId}} reached its total-runtime hard cap (about twice the auto wrap-up time); only that node was stopped. Raise \"Auto wrap-up per node\" in Settings to allow more",
@@ -3899,7 +4235,7 @@
   "workflow.run.progress": "{{done}}/{{total}} complete · {{nodeId}} {{status}}",
   "workflow.run.retry": "{{nodeId}} retry {{attempt}}/{{maxRetries}}",
   "workflow.run.running": "Running · parallelism {{count}}",
-  "workflow.run.title": "Agent workflow · {{count}} nodes",
+  "workflow.run.title": "Helpers at work · {{count}}",
   "workflow.run.background": "Running in background · {{count}} in parallel · this turn continues",
   "workflow.runTemplate": "Run template",
   "workflow.runbar.selectHistory": "Select run history ({{count}} runs)",
@@ -4038,11 +4374,11 @@
   "chat.conversationAria": "Conversation history",
   "chat.assistantTurnAria": "Ruyi's reply for this turn",
   "narrative.permission": "Permission decision",
-  "narrative.workflow": "Workflow",
+  "narrative.workflow": "Helpers",
   "narrative.status.background": "In background",
   "narrative.mission": "Mission progress",
   "narrative.event": "Process event",
-  "narrative.workflowNodes": "{{count}} nodes",
+  "narrative.workflowNodes": "{{count}} helpers",
   "narrative.missionProgress": "{{done}} / {{total}} milestones",
   "narrative.status.pending": "Awaiting decision",
   "narrative.status.paused": "Paused",
@@ -4351,7 +4687,7 @@
   "role.permSmart": "Smart auto",
   "role.permSkip": "Skip permissions",
   "role.clampedBadge": " (project role, effective under the thread's permissions: {{tier}} / {{mode}})",
-  "role.noIsolation": "No isolation",
+  "role.noIsolation": "Follow the setting",
   "chat.roleUser": "You",
   "chat.thinkingProcessCount": "Reasoning · {{count}} chars",
   "workflow.nodeLabel": "Node: {{id}}",
@@ -4427,20 +4763,29 @@
   "settings.mcp.source.desktop": "Built-in desktop",
   "settings.mcp.source.config": "User config",
   "settings.mcp.source.dropIn": "Drop-in folder",
+  "settings.mcp.source.bundled": "Comes with the workbench",
   "settings.mcp.source.toolbox": "Add-on (ruyi-toolbox)",
   "settings.toolbox.title": "Add-ons (ruyi-toolbox)",
-  "settings.toolbox.hint": "ruyi-toolbox components installed on this computer are discovered and connected automatically: local services are started and configured for you, and MCP tools join the connector list above. You can see what is connected here and turn components off. To uninstall a component, follow its own instructions.",
+  "settings.toolbox.hint": "Some components come with the workbench. The ruyi-toolbox components installed on this computer are discovered and connected automatically: local services are started and configured for you, and MCP tools join the connector list above. You can see what is connected here and turn components off. To uninstall a component, follow its own instructions.",
   "settings.toolbox.autoDiscover": "Discover and connect add-ons automatically",
   "settings.toolbox.enable": "Enable {{name}}",
   "settings.toolbox.kind.asr": "Local speech recognition",
   "settings.toolbox.kind.mcp": "MCP tools",
+  "settings.toolbox.kind.bundled": "Comes with the workbench",
   "settings.toolbox.kind.service": "Local service",
   "settings.toolbox.state.running": "Running",
   "settings.toolbox.state.starting": "Starting…",
   "settings.toolbox.state.failed": "Did not start",
   "settings.toolbox.state.stopped": "Stopped",
   "settings.toolbox.state.disabled": "Turned off",
+  "settings.toolbox.state.withheld": "Not offered now",
   "settings.toolbox.state.registered": "Added to the connector list",
+  "settings.toolbox.withheld.encryption": "Not offered while work-data encryption is on, because it keeps the text of your lines unencrypted on this computer. It comes back when you turn encryption off. Voice files made earlier are still there, also unencrypted.",
+  "settings.toolbox.withheld.privacy": "Not offered while privacy protection is on, because it keeps the text of your lines unencrypted on this computer. It comes back when you turn protection off. Voice files made earlier are still there, also unencrypted.",
+  "settings.toolbox.folder": "Its files are in: {{path}}",
+  "settings.toolbox.openFolder": "Open folder",
+  "settings.toolbox.withheld.declaration": "Not available now: the description of this component did not pass the check, so Ruyi cannot tell which project a voice belongs to. Installing Ruyi again usually repairs it.",
+  "settings.toolbox.withheld.place": "Not offered while the data folder is the root of a drive, because there is no place beside it for the voice files. It comes back when you choose a folder as data folder.",
   "settings.toolbox.failedDetail": "Reason: {{reason}}",
   "settings.toolbox.discovered": "Found and connected an add-on: {{name}}",
   "settings.mcp.status.enabled": "Enabled",
@@ -4464,6 +4809,13 @@
   "settings.mcp.action.disable": "Disable",
   "settings.mcp.action.remove": "Remove",
   "settings.mcp.retestDisabledHint": "Enable the connector before retesting",
+  "settings.mcp.turns.label": "One agent at a time",
+  "settings.mcp.turns.hint": "When several agents work at the same time and this connector drives a program that is open only once, they take turns.",
+  "settings.mcp.turns.autoYes": "Automatic (yes)",
+  "settings.mcp.turns.autoNo": "Automatic (no)",
+  "settings.mcp.turns.yes": "Yes",
+  "settings.mcp.turns.no": "No",
+  "settings.mcp.turns.saved": "Saved: {{p1}}",
   "settings.mcp.retestOk": "\"{{p1}}\" is healthy, {{p2}} tools available",
   "settings.mcp.enabledOk": "Connector \"{{p1}}\" enabled",
   "settings.mcp.disabledOk": "Connector \"{{p1}}\" disabled",
@@ -4562,12 +4914,15 @@
   ,"turnActivity.action.tool": "{{p1}}"
   ,"turnActivity.compact.running": "summarising and compacting history"
   ,"turnActivity.compact.applied": "summary applied, wrapping up"
-  ,"turnActivity.waiting.permission": "allow {{p1}}?"
+  ,"turnActivity.waiting.permission": "allow “{{p1}}”?"
   ,"turnActivity.waiting.someTool": "this action"
   ,"turnActivity.waiting.plan": "a plan needs your approval"
   ,"turnActivity.waiting.question": "a question needs your answer"
   ,"turnActivity.waiting.resource": "waiting for {{p1}}"
   ,"turnActivity.waiting.resourceBlocked": "waiting for {{p1}}; held by {{p2}}"
+  ,"turnActivity.waiting.turn": "waiting for a turn with {{p1}}; {{p2}} is using it"
+  ,"turnActivity.holder.agent": "agent “{{p1}}”"
+  ,"turnActivity.holder.other": "another agent or conversation"
   ,"turnActivity.orchestrating.partialWait": "{{p1}} running, {{p3}} waiting for resources, {{p2}} total"
   ,"turnActivity.orchestrating.detail": "{{p1}}/{{p2}} members running"
   ,"turnActivity.part.toolElapsed": "this call {{p1}}"
@@ -4579,6 +4934,7 @@
   ,"turnActivity.notice.toolBudget": "Tool-step limit raised from {{p1}} to {{p2}}"
   ,"turnActivity.notice.loopRecovery": "{{p1}} is looping; correction {{p2}}/{{p3}} injected"
   ,"turnActivity.notice.failover": "Primary endpoint failed, switched to {{p1}}"
+  ,"turnActivity.notice.subagentRoute": "Sub-agents cannot use {{p1}}, {{p2}} is used instead"
   ,"turnActivity.notice.resumeRecovery": "The engine session expired and is being reopened"
   ,"turnActivity.notice.subagentStalled": "A member has made no move for {{p1}} rounds"
   ,"turnActivity.notice.adaptiveToolBudget": "Member tool steps changed from {{p1}} to {{p2}}"
@@ -4622,9 +4978,10 @@
   ,"stewardShell.chat.openThread": "Open this thread"
   ,"stewardShell.chat.gotIt": "Got it"
   ,"stewardShell.chat.intro": "I'm Ruyi. Tell me what you want done and I'll work out which thread should pick it up, or start a new one."
-  ,"stewardShell.chat.example1": "Show me the threads I have"
+  ,"stewardShell.chat.example1": "Write a summary of my week"
   ,"stewardShell.chat.example2": "Remind me at 9 tomorrow to file the weekly report"
   ,"stewardShell.chat.example3": "Tidy up my downloads folder"
+  ,"stewardShell.chat.unreadable": "(This answer was not finished and cannot be read)"
   ,"stewardShell.chat.whyLabel": "Grounds and scope"
   ,"stewardShell.chat.whyLabelCount": "{{label}} ({{n}})"
   ,"stewardShell.chat.whyEmpty": "Nothing further recorded for this one."
@@ -4690,8 +5047,52 @@
   ,"stewardShell.acts.change": "Change it"
   ,"stewardShell.acts.dismiss": "Got it"
   ,"stewardShell.acts.open": "Open"
+  ,"stewardShell.acts.decideTitle": "Let this step run?"
+  ,"stewardShell.acts.decideBody": "The task is waiting on the step below. It runs as soon as you allow it:"
+  ,"stewardShell.acts.decideOk": "Allow"
+  ,"stewardShell.acts.decideField.tool": "Tool"
+  ,"stewardShell.acts.decideField.command": "Command"
+  ,"stewardShell.acts.decideField.args": "Arguments"
+  ,"stewardShell.acts.decideField.folder": "Folder"
+  ,"stewardShell.acts.decideField.path": "File"
+  ,"stewardShell.acts.decideField.to": "Destination"
+  ,"stewardShell.acts.decideField.content": "Content"
+  ,"stewardShell.acts.decideField.oldText": "Text before"
+  ,"stewardShell.acts.decideField.newText": "Text after"
+  ,"stewardShell.acts.decideField.url": "Address"
+  ,"stewardShell.acts.decideField.method": "Method"
+  ,"stewardShell.acts.decideField.headers": "Headers"
+  ,"stewardShell.acts.decideField.body": "Data sent"
+  ,"stewardShell.acts.decideField.query": "Query"
+  ,"stewardShell.acts.decideField.sql": "Database statement"
+  ,"stewardShell.acts.decideField.other": "Other"
+  ,"stewardShell.acts.decideField.question": "It asks"
+  ,"stewardShell.acts.decideField.answer": "Answer",
+"stewardShell.acts.decideField.note": "Note"
+  ,"stewardShell.acts.answerTitle": "Send this answer?"
+  ,"stewardShell.acts.answerBody": "This answer goes to the task, and it carries on:"
+  ,"stewardShell.acts.answerOk": "Send this answer"
+  ,"stewardShell.acts.permission.mode": "Switch it to {{mode}}"
+  ,"stewardShell.acts.permission.modeLine": "Change its permission to {{mode}}"
+  ,"stewardShell.acts.permission.desktop": "Let it control the desktop"
+  ,"stewardShell.acts.permission.desktopLine": "Allow it to use the mouse, the keyboard and windows"
+  ,"stewardShell.acts.permission.watch": "Hand it to the steward"
+  ,"stewardShell.acts.permission.watchLine": "The steward watches it and keeps it moving"
+  ,"stewardShell.acts.permission.unwatch": "Stop watching it"
+  ,"stewardShell.acts.permission.unwatchLine": "The steward stops watching. The task itself goes on"
+  ,"stewardShell.acts.permission.task": "Task: {{title}}"
   ,"stewardShell.acts.confirmTitle": "Apply this change?"
   ,"stewardShell.acts.confirmBody": "Ruyi wants to change the following for you. Nothing happens until you confirm:"
+  ,"stewardShell.acts.need.confirm_required": "This takes effect once you press it."
+  ,"stewardShell.acts.need.self_serve_off": "Settings do not let the steward do this by itself, so it needs your press."
+  ,"stewardShell.acts.need.target_permission": "This task’s permission level needs you to press it."
+  ,"stewardShell.acts.need.permission_mode": "This task’s permission level needs you to press it."
+  ,"stewardShell.acts.need.steward_turn_tainted": "The steward read outside content this turn. Check this before you press it."
+  ,"stewardShell.acts.need.target_stopped": "It was stopped, so starting it again is up to you."
+  ,"stewardShell.acts.need.not_handed_over": "This task was not handed to the steward, so it needs your press."
+  ,"stewardShell.acts.need.no_basis": "The steward is not sure how to answer for you. Look before you press."
+  ,"stewardShell.acts.need.note_not_from_user": "This note goes to the task together with the approval. Look before you press."
+  ,"stewardShell.acts.need.check_unanswered": "I could not check just now whether you asked for this, so please press to confirm."
   ,"stewardShell.chat.openInWorkbench": "Open in the workbench"
   ,"stewardShell.channels.label": "Thread channels"
   ,"stewardShell.channels.only": "Only"
@@ -4844,7 +5245,7 @@
   ,"stewardShell.permission.confirmTitle": "Switch this thread to smart auto?"
   ,"stewardShell.permission.confirm1": "It can change files and run commands while you are away."
   ,"stewardShell.permission.confirm2": "Ruyi will answer its questions on your behalf."
-  ,"stewardShell.permission.confirm3": "The permanently exempt actions still stop: payments, shutting down or formatting, changing system settings, sending mail and spliced or encoded commands whose real intent cannot be read always wait for you; deleting files, installing software, pushing and outbound requests may be approved by the steward under its rules with a stated reason, but never pushing or sending out after the thread read web content."
+  ,"stewardShell.permission.confirm3": "The permanently exempt actions still stop: payments, shutting down or formatting, changing system settings, sending mail and spliced or encoded commands whose real intent cannot be read always wait for you; deleting files, closing programs by name, installing software, pushing and outbound requests may be approved by the steward under its rules with a stated reason, but never pushing or sending out after the thread read web content."
   ,"stewardShell.permission.confirm4": "Every action is booked and can be undone."
   ,"stewardShell.permission.confirm5": "The stop switch stays there, always one click away."
   ,"stewardShell.permission.confirmCancel": "Not for now"
@@ -4894,9 +5295,9 @@
   ,"settings.steward.auto.newThread": "Open a new thread when needed"
   ,"settings.steward.auto.newThreadHint": "When a scheduled task fires or a hand-off needs a fresh thread, the steward opens one instead of waiting for you."
   ,"settings.steward.auto.answer": "Answer a thread's question for you while you are away"
-  ,"settings.steward.auto.answerHint": "Only when the answer has a source: either an entry in the steward's memory or your own wording in the brief, each one checked on the server. No source, a turn that read the web, or a thread that is not on full autonomy — it still comes to you. Every answer-on-behalf is written to the action log and can be undone."
+  ,"settings.steward.auto.answerHint": "When the answer is in the steward’s memory or in your brief, it uses your words. When the question is only how to do something, the steward decides and tells the thread that it was its own call. Questions about money, deletion, sending things out, accounts or passwords always come to you. Every answer is in the activity log."
   ,"settings.steward.auto.exemptDelegation": "When a thread stops to ask about a permanently exempt action, the steward may approve it for me under its rules"
-  ,"settings.steward.auto.exemptDelegationHint": "Only for threads running in smart auto that you are not looking at right now (except threads you told the steward to leave alone). Payments, shutting down or formatting, registry changes and sending mail always wait for you; after a thread reads web content it will not push or send out for you; at most 6 an hour, each with a stated reason, a receipt and a line in the action log. The steward cannot change this setting itself."
+  ,"settings.steward.auto.exemptDelegationHint": "Only for threads running in smart auto that you are not looking at right now (except threads you told the steward to leave alone). Payments, shutting down or formatting, registry changes and sending mail always wait for you; after a thread reads web content it will not push or send out for you; at most 20 an hour, each with a stated reason, a receipt and a line in the action log. The steward cannot change this setting itself."
   ,"settings.steward.group.budget": "Model and budget"
   ,"settings.steward.group.budgetHint": "The steward's own turns cost money too. It follows your main endpoint by default, and you can give it a cheaper model."
   ,"settings.steward.group.rhythm": "Pace & context"
@@ -4989,7 +5390,8 @@
   ,"settings.steward.schedule.kind.cron": "Advanced (cron)"
   ,"settings.steward.schedule.payload.reminder": "Just remind me (no model call)"
   ,"settings.steward.schedule.payload.prompt": "Let Ruyi run one turn"
-  ,"settings.steward.schedule.target.new": "Start a new thread each time"
+  ,"settings.steward.schedule.target.new": "The steward decides, usually a new thread",
+  "settings.steward.schedule.target.always": "Always a new thread"
   ,"settings.steward.schedule.target.existing": "Inside an existing thread"
   ,"settings.steward.schedule.permission.global": "Follow the global setting"
   ,"settings.steward.schedule.tier.global": "Follow the main model"
@@ -5081,6 +5483,7 @@
   ,"settings.steward.decisions.exemptCategory.install": "installing software"
   ,"settings.steward.decisions.exemptCategory.outboundSend": "sending out"
   ,"settings.steward.decisions.exemptCategory.pushRemote": "pushing to a remote"
+  ,"settings.steward.decisions.exemptCategory.closeProgram": "closing programs"
   ,"settings.steward.tool.threadNew": "Opened a thread"
   ,"settings.steward.tool.threadContinue": "Carried on"
   ,"settings.steward.tool.threadRename": "Renamed it"
@@ -5221,7 +5624,7 @@
   ,"threadHead.backToSteward": "Back to Ruyi"
   ,"threadHead.steward.seeing": "Ruyi can see this one but will not step in"
   ,"threadHead.steward.watching": "Ruyi is watching this one"
-  ,"threadHead.steward.watchingSeated": "Ruyi is watching, but stays hands-off while you are here"
+  ,"threadHead.steward.watchingSeated": "Ruyi is watching and will keep it moving. Interject or stop any time"
   ,"stewardShell.chips.setAsDefault": "Make this the default for new tasks"
   ,"stewardShell.chips.defaultSaved": "Saved as the default for new tasks"
   ,"quietCard.go": "Open"
@@ -5267,7 +5670,7 @@
   ,"composer.voice.learned": "Learned: {{heard}} → {{term}}{{more}} (manage it in Settings → Models & Services → Speech recognition → Voice vocabulary)"
   ,"composer.voice.learnedTerm": "Learned: {{term}}{{more}} (manage it in Settings → Models & Services → Speech recognition → Voice vocabulary)"
   ,"composer.voice.learnedMore": " (+{{count}} more)"
-  ,"promptQueue.dock.title": "Questions and permissions waiting for you"
+  ,"promptQueue.dock.title": "Waiting for you"
   ,"promptQueue.dock.label": "Waiting for you"
   ,"promptQueue.dock.longest": "oldest {{time}}"
   ,"promptQueue.dock.collapse": "Collapse"
@@ -5283,15 +5686,15 @@
   ,"promptQueue.modal.minimize": "Later"
   ,"promptQueue.modal.minimizeHint": "Tuck it into the corner without deciding; the timeout still applies"
   ,"promptQueue.modal.queued": "{{count}} more waiting after this"
-  ,"promptQueue.modal.fromThread": "From thread \"{{title}}\""
+  ,"promptQueue.modal.fromThread": "Thread “{{title}}”"
   ,"promptQueue.thread.unknown": "Untitled thread"
-  ,"bgTray.title": "Background tasks in this thread"
+  ,"bgTray.title": "Working in the background"
   ,"bgTray.collapse": "Collapse"
   ,"bgTray.chip.count": "{{count}} running"
   ,"bgTray.chip.longest": "{{time}}"
   ,"bgTray.chip.label": "{{count}} background tasks running in this thread, open the list"
   ,"bgTray.kind.shell": "Command"
-  ,"bgTray.kind.agent": "Agent"
+  ,"bgTray.kind.agent": "Helper"
   ,"bgTray.kind.run": "Crew"
   ,"bgTray.row.elapsed": "running {{time}}"
   ,"bgTray.row.steps": "{{done}}/{{total}} steps"
@@ -5313,6 +5716,22 @@
   ,"bgTray.stale": "Disconnected; status as of {{time}}"
   ,"stewardShell.chat.errInvalidAct": "This action needs valid details. Please clarify what should happen."
   ,"stewardShell.chat.errUnavailableAct": "This action is unavailable. Please tell me what you need done."
+  ,"stewardShell.chat.errSeated": "This request is already open in front of you. Please allow or refuse it there."
+  ,"stewardShell.chat.errCancelled": "It was stopped, so this was not done."
+  ,"stewardShell.chat.errOff": "This feature is off. Turn it on in Settings first."
+  ,"stewardShell.chat.errLimit": "The limit has been reached, so this was not done."
+  ,"stewardShell.chat.errFolder": "That folder is not one of your workspaces. Nothing was changed."
+  ,"stewardShell.chat.errAlreadySent": "This message has already arrived and was not sent again."
+  ,"stewardShell.chat.errUnsureSent": "It is not clear whether this message arrived. Please check the thread first."
+  ,"stewardShell.chat.errNotRunning": "It is not running now, so this step does not apply."
+  ,"stewardShell.chat.errNoChange": "It is already like this. Nothing was changed."
+  ,"stewardShell.chat.errVetoed": "You rejected this one before, so it was not saved again."
+  ,"stewardShell.chat.errSecret": "This looks like a password or key, so it was not saved."
+  ,"stewardShell.chat.errRevoked": "The permission of the external bot was withdrawn, so this was not done."
+  ,"stewardShell.chat.errAttachment": "The attachment was not passed on. Please upload it again and retry."
+  ,"stewardShell.chat.errNoReason": "The reason is not clear. Try again, or look at the thread."
+  ,"stewardShell.chat.errHandled": "This request has already been handled."
+  ,"stewardShell.chat.errNotSaved": "It could not be saved, so nothing took effect. You can try again."
   ,"stewardShell.chat.actUnconfirmed": "No execution receipt was received. Check the result before trying again to avoid duplicates."
   ,"stewardShell.chat.handOffUnknown": "Delivery is unconfirmed: the network failed or timed out, so the Steward may already have received “{{title}}”. Your text is kept — check the receipt first, then decide whether to send again."
   ,"stewardShell.chat.handOffCheck": "Check whether it arrived"
@@ -5500,6 +5919,8 @@
   ,"settings.catalog.toolTimeBudgetHardMsV1.hint": "0 = never force-stop."
   ,"settings.catalog.autoCompactThreshold": "Auto-compact at"
   ,"settings.catalog.autoCompactThreshold.hint": "When the conversation fills this share of the context window, earlier content is compacted into a summary."
+  ,"settings.catalog.autoCompactMaxTokens": "Auto-compact at this many tokens"
+  ,"settings.catalog.autoCompactMaxTokens.hint": "0 = use only the percentage above. With a number, the thread is compacted as soon as it reaches that many tokens and each message costs less. Complex tasks will then compact more often, may lose earlier details and may give worse results. Applies to main threads only."
   ,"settings.catalog.shellSessionMax": "Persistent shells"
   ,"settings.catalog.shellSessionMax.hint": "Each thread can run 1–24 persistent shells. The default is 6, with a total of 32 across the workbench."
   ,"settings.catalog.agentTaskPoolPolicy": "Approval for new tasks"
@@ -5555,9 +5976,11 @@
   ,"settings.catalog.runtimeSummaryRefineV1": "Refine small chunk sets"
   ,"settings.catalog.runtimeSummaryRefineV1.hint": "With 4 or fewer chunks, refine sequentially: better quality, slower."
   ,"settings.catalog.runtimeSummaryEntityCheckV1": "Check key names in summaries"
-  ,"settings.catalog.runtimeSummaryEntityCheckV1.hint": "Checks that summaries keep key names (files, people, …) and patches once if missing."
+  ,"settings.catalog.runtimeSummaryEntityCheckV1.hint": "Checks that summaries keep key names (files, people, …) and adds the missing ones at the end of the summary."
   ,"settings.catalog.runtimeSummaryPromptI18nV1": "Summaries follow UI language"
   ,"settings.catalog.runtimeSummaryPromptI18nV1.hint": "Summaries are written in the UI language instead of always in English."
+  ,"settings.catalog.runtimeCompactPrefixReuseV1": "Compaction summaries reuse the cache"
+  ,"settings.catalog.runtimeCompactPrefixReuseV1.hint": "Automatic compaction asks for the summary as a continuation of the last request, so the provider bills the earlier content at its cache price. Falls back to a separate request when that is not possible."
   ,"settings.catalog.runtimeSessionNotesV1": "Thread notes"
   ,"settings.catalog.runtimeSessionNotesV1.hint": "Keeps important points as notes during compaction so later turns don't forget them."
   ,"settings.catalog.runtimeSessionNotesInjectV1": "Include notes in each turn"
@@ -5632,7 +6055,7 @@
   ,"provider.anthropicThinking.auto": "Model default (on for newer Claude models)"
   ,"provider.anthropicThinking.adaptive": "On"
   ,"provider.anthropicThinking.off": "Off (think as little as possible)"
-  ,"provider.anthropicThinking.hint": "Models behind a gateway (DeepSeek, Kimi, GLM and others) think only when this is On; newer Claude models think either way. The reasoning effort under \"Capabilities & options\" applies only when this is not Off."
+  ,"provider.anthropicThinking.hint": "With \"Model default\" the model decides: DeepSeek, many other models and newer Claude models all think. \"Off\" asks the model not to think; a model that cannot turn thinking off thinks as little as possible. The reasoning effort under \"Capabilities & options\" applies only when this is not Off."
   ,"provider.anthropicFallbacks": "Re-route automatically when a request is refused"
   ,"provider.anthropicFallbacks.hint": "Only applies to some newer models on the official Anthropic host (api.anthropic.com): when a model refuses, the server retries with another model. Untick to keep the model fixed."
   ,"role.color": "Color"
@@ -5691,6 +6114,8 @@
   ,"settings.skills.templates.deleteTitle": "Delete template"
   ,"settings.skills.templates.deleteBody": "Delete the template “{{name}}”? This cannot be undone."
   ,"settings.skills.templates.deleted": "Deleted template “{{name}}”"
+  ,"settings.steward.auto.schedule": "Let the steward decide where a scheduled task runs"
+  ,"settings.steward.auto.scheduleHint": "When a task is due, the steward looks at it and at the last runs, then continues an existing thread or opens a new one. Tasks you tied to a thread stay there. If the steward is off or does not answer, a new thread is opened as before, so nothing is missed."
   ,"settings.steward.auto.continueUnfinished": "Keep an unfinished thread going on its own"
   ,"settings.steward.auto.continueUnfinishedHint": "When a thread ends a turn but its plan still has open steps, or the \"previous task is unfinished\" banner is showing, the steward presses Continue for you. A thread is continued only a few times in a row and stops when the plan makes no progress; every continuation is logged in the action log."
   ,"settings.steward.tool.continueStopped": "Unfinished, no more auto-continue"
@@ -5719,7 +6144,7 @@
   ,"migration.import.sensitiveSkipped.other": "{{count}} sections that look like they hold passwords or keys were skipped"
   ,"provider.anthropic.more": "Connection details (rarely needed)"
   ,"provider.apiStyle.urlHint.chat": "OpenAI-compatible: enter the base URL up to /v1 (for example https://api.example.com/v1); Ruyi adds the endpoint path itself."
-  ,"provider.apiStyle.urlHint.responses": "Responses API: enter the provider's root address (for example https://api.example.com); Ruyi adds /responses itself."
+  ,"provider.apiStyle.urlHint.responses": "Responses API: enter the address the provider's docs give for the SDK, exactly as written (for example https://api.openai.com/v1 or https://api.deepseek.com); Ruyi only adds /responses to it."
   ,"provider.apiStyle.urlHint.anthropic": "Anthropic: use https://api.anthropic.com for Anthropic itself; for a compatible gateway enter the address up to /anthropic (for example https://api.deepseek.com/anthropic), without /v1/messages. Many gateways do not list their models, so type the model name under \"Model\" below."
   ,"provider.baseUrlPlaceholder.chat": "https://api.example.com/v1"
   ,"provider.baseUrlPlaceholder.responses": "https://api.example.com"
@@ -5733,6 +6158,9 @@
   ,"provider.testError.unreachable": "Cannot reach the endpoint: check the network and the base URL, and that an internal endpoint is reachable ({{detail}})"
   ,"provider.testError.needsModel": "This endpoint does not list its models: enter one of this provider's model names under \"Model\" first, then test again."
   ,"provider.testError.failed": "Connection failed ({{detail}})"
+  ,"provider.testError.wrongProtocol": "Wrong protocol: this address answers on \"{{working}}\" but not on \"{{current}}\". Change the protocol above to \"{{working}}\", then save."
+  ,"provider.testError.noCredit": "Your account is out of credit or quota: add credit or raise the quota with the provider ({{detail}})"
+  ,"provider.testSuccessSlow": "However, \"{{model}}\" did not answer within 15 seconds. It may still be loading; try sending a message a little later."
   ,"chat.subagent.note.init": "Initializing sub-agent…"
   ,"chat.subagent.note.streaming": "Model is streaming a reply"
   ,"chat.subagent.note.generating": "Generating · {{chars}} chars"
@@ -6289,7 +6717,7 @@
   "workData.unknownHelp": "Connect to the service to read its current state.",
   "workData.scopeTitle": "Protection scope and retained copies",
   "workData.scopeIncluded": "Encryption covers managed records in the migration inventory: threads and runs, memory, usage and logs, indexes, managed attachments, and skill import records and retained backups. The completion receipt records the actual migration result.",
-  "workData.scopeExcluded": "Workspace source files and external CLI configuration and transcripts are outside this scope. Encryption does not isolate running processes.",
+  "workData.scopeExcluded": "Workspace source files and external CLI configuration and transcripts are outside this scope. Files kept by components that come with the workbench, such as the lines and sounds of local voice, are not encrypted either, so these components are not offered while encryption is on. Encryption does not isolate running processes.",
   "workData.retainedPlaintext": "Initial setup retains the original data root, which may still contain plaintext. Encryption does not erase old copies. Verify recovery before handling them under your retention policy.",
   "workData.operationLabel": "Operation",
   "workData.operation.enable": "Enable encryption",
@@ -6491,6 +6919,8 @@
   ,"settings.steward.schedule.recovery.providerConfig": "Check the provider URL, model and API key in Settings before running again."
   ,"settings.steward.schedule.recovery.failedRun": "This run did not succeed. After checking and correcting missing inputs, permissions or errors, you can start a new run."
   ,"settings.steward.schedule.recovery.targetBusy": "The destination was busy, so this run was skipped. The next scheduled time is unchanged."
+  ,"settings.steward.schedule.recovery.notStarted": "Ruyi closed before this run began, so nothing was done. It was handled by the catch-up setting after restart."
+  ,"settings.steward.schedule.recovery.withdrawn": "You paused or removed it, or turned scheduled tasks off, before it began. This run did not happen."
   ,"settings.steward.schedule.recovery.targetMissing": "The destination thread is missing. Edit the schedule to choose another thread."
   ,"settings.steward.schedule.recovery.unknown": "The result is unknown and will not replay automatically. Check the thread before starting a new run."
   ,"settings.steward.schedule.savedCopy": "Saved copy"
@@ -6873,14 +7303,14 @@
   ,"maintenance.composer.uncertain": "The maintenance result is not confirmed ({{operation}}), so messages cannot be sent. Quit and restart Ruyi completely."
   ,"maintenance.composer.failed": "Maintenance did not finish ({{operation}}) and this maintenance process will not continue, so messages cannot be sent. Quit and restart Ruyi completely."
   ,"maintenance.composer.unknownOperation": "work data maintenance"
-  ,"memory.badge.summary": "Memory: {{matches}} matched · {{core}} core · {{fill}} filled"
-  ,"memory.badge.keywordFallback": "keyword fallback"
-  ,"memory.badge.semanticPreparing": "semantic warming up"
-  ,"memory.badge.semanticUnavailable": "semantic unavailable"
+  ,"memory.badge.summary": "{{count}} memories used"
+  ,"memory.badge.keywordFallback": "found by keywords"
+  ,"memory.badge.semanticPreparing": "found by keywords"
+  ,"memory.badge.semanticUnavailable": "found by keywords"
   ,"memory.badge.staleRecovered": "basic result"
   ,"memory.badge.disabled": "Memory: off for this thread"
-  ,"memory.badge.unavailable": "Memory: check unavailable this turn"
-  ,"memory.badge.title": "Memory check details for this turn"
+  ,"memory.badge.unavailable": "Memories were not checked this turn"
+  ,"memory.badge.title": "Open to see where these memories came from"
   ,"privacy.previewNeedFile": "Choose a recovery package file to preview first."
   ,"privacy.previewNeedPassword": "Enter the recovery package password (at least 12 characters) before unlocking."
   ,"privacy.previewFileTooLarge": "The selected file is larger than 2 MiB and is not a valid recovery package. Choose another file."
@@ -6954,4 +7384,151 @@
   ,"settings.catalog.workDataEncryptionExperimentalV1": "Work data encryption (experimental)"
   ,"settings.catalog.workDataEncryptionExperimentalV1.hint": "When on, \"Enable encryption\" appears in the work data section of the Permissions & safety tab. Try it only on data roots under about 50 MB with few files: it is slow with many files (each step can take tens of minutes with tens of thousands of files). After enabling, the encrypted copy is about 1.4 times the original data, and with the retained plaintext the whole data root is about 2.4 times its original size; exporting and switching to plaintext count the whole root against the 120 MiB limit and are refused above it without changing any data. On an already encrypted root, switching to plaintext, exporting and restoring do not depend on this switch."
   ,"error.code.workDataSetupExperimentalDisabled": "Work data encryption is experimental and off by default, so it was not turned on and no data was changed. If you need it, turn it on in Settings → Advanced → Experimental features, then try again. Switching to plaintext, exporting and restoring are not affected."
+  ,"workflow.isolation.applyAgain": "Merge again"
+  ,"workflow.isolation.open": "Open folder"
+  ,"workflow.isolation.discard": "Discard changes"
+  ,"workflow.isolation.discardConfirm": "Discard the changes of node {{node}} that are not in the project? Its folder is deleted and cannot be restored."
+  ,"workflow.isolation.running": "Working in its own folder. Its changes are merged into the project when it is done."
+  ,"workflow.isolation.runningAsk": "Working in its own folder. When it is done, you decide whether its changes go into the project."
+  ,"workflow.isolation.merging": "Merging its changes into the project."
+  ,"workflow.isolation.resolving": "The project changed in the same places. It is combining both versions."
+  ,"workflow.isolation.merged": "Done in its own folder. Files merged into the project: {{count}}."
+  ,"workflow.isolation.mergedOver": "The project changed in the meantime. The combined result has not been tested yet."
+  ,"workflow.isolation.mergedBefore": "Files merged into the project earlier: {{count}}."
+  ,"workflow.isolation.clean": "Done in its own folder. No files changed."
+  ,"workflow.isolation.partial": "Files merged into the project: {{count}}. The files below were not merged. They are still in its folder."
+  ,"workflow.isolation.conflict": "Its changes are not in the project yet, because the project changed in the same places. Nothing was written to the project. Press “Merge again” to put both versions into its folder, so that you can choose."
+  ,"workflow.isolation.blockedNow": "Its changes are not in the project yet, because files in the project keep changing, or the repository has an unfinished merge or rebase or unresolved conflicts. Merge again when that is settled."
+  ,"workflow.isolation.blocked": "Its changes are not in the project yet, because the file below could not be written."
+  ,"workflow.isolation.stopped": "Stopped before its changes were merged. Changes not in the project: {{count}}."
+  ,"workflow.isolation.interrupted": "It was interrupted. Its changes are not in the project yet."
+  ,"workflow.isolation.failed": "It did not finish. Changes not in the project: {{count}}."
+  ,"workflow.isolation.error": "Merging failed. Its changes are not in the project yet: {{error}}"
+  ,"workflow.isolation.ready": "Files changed: {{count}}. You decide whether they go into the project."
+  ,"workflow.isolation.applied": "Its changes are in the project."
+  ,"workflow.isolation.discarded": "Its changes were discarded."
+  ,"workflow.isolation.expired": "Changes that were not merged were removed 7 days after the last use."
+  ,"workflow.isolation.ownCommits": "Its own commits were not carried over, only the files."
+  ,"workflow.isolation.installed": "Packages it installed are only in its own folder. Install them in the project if you need them."
+  ,"workflow.isolation.stoppedCommands": "Background commands it had left running were stopped: {{count}}."
+  ,"workflow.isolation.outputsLeft": "The build output was rebuilt on both sides. The project kept its own. Build again if you need to."
+  ,"workflow.isolation.shared": "Worked directly in the project folder: {{why}}"
+  ,"workflow.isolation.why.noGit": "Git is not installed or too old (2.38 or later is needed)."
+  ,"workflow.isolation.why.noRepository": "the project is not in a Git repository with a commit."
+  ,"workflow.isolation.why.gitBusy": "the repository is in the middle of a merge or rebase."
+  ,"workflow.isolation.why.gitFeature": "the repository uses submodules, links, filters or a sparse checkout, which cannot be copied safely."
+  ,"workflow.isolation.why.tooLarge": "the project is too large to copy."
+  ,"workflow.isolation.why.tiedToPlace": "the project contains something that only works in its place, such as a Python environment, a build folder or a reference to files outside the repository."
+  ,"workflow.isolation.why.editor": "this is an Unreal or Unity project, and the editor has the original open."
+  ,"workflow.isolation.why.disk": "there is not enough disk space, or there are too many folders already."
+  ,"workflow.isolation.why.task": "this task belongs in the project folder."
+  ,"workflow.isolation.why.privacy": "privacy protection or work-data encryption is on."
+  ,"workflow.isolation.why.other": "its own folder could not be prepared."
+  ,"workflow.isolation.file.protected": "protected place"
+  ,"workflow.isolation.file.link": "link"
+  ,"workflow.isolation.file.repository": "another repository inside the project"
+  ,"workflow.isolation.file.exists": "a file of that name is in the project"
+  ,"workflow.isolation.file.both_changed": "also changed in the project"
+  ,"workflow.isolation.file.large": "too much ignored output"
+  ,"workflow.isolation.file.tied": "only works in its place"
+  ,"workflow.isolation.file.in_use": "open in another program"
+  ,"workflow.isolation.file.read_only": "read-only"
+  ,"workflow.isolation.file.no_undo": "too large, replacing it cannot be undone"
+  ,"workflow.isolation.file.half_written": "could not be restored after the merge failed, please check this file"
+  ,"workflow.isolation.file.write_failed": "could not be written"
+  ,"workflow.isolation.file.busy": "being restored"
+  ,"workflow.isolation.file.changing": "kept changing"
+  ,"workflow.isolation.file.database": "a database, not replaced by itself, please decide yourself"
+  ,"workflow.isolation.file.user_work": "would undo or delete your uncommitted work"
+  ,"workflow.isolation.overWork": "It also changed files in which you already had uncommitted work; this can be undone: {{files}}."
+  ,"workflow.isolation.stashLeft": "A script it ran left {{count}} entry in the stash list of the repository, marked \"(no branch)\"."
+  ,"workflow.isolation.conflictMarked": "Its changes are not in the project yet, because both sides changed the files below. Open the folder. Between “<<<<<<< this copy” and “>>>>>>> project now”, the upper part is from the helper and the lower part is from the project. Keep what you want, delete the marker lines, then press “Merge again”."
+  ,"workflow.isolation.overWorkOnly": "It also changed files in which you already had uncommitted work: {{files}}."
+  ,"workflow.isolation.noUndo": "These files were too large to keep the previous contents, so this cannot be undone: {{files}}."
+  ,"workflow.isolation.undoUnsure": "Not all previous contents were kept, so this merge perhaps cannot be undone."
+  ,"workflow.isolation.repos": "The repository it made inside the project was copied as a whole; undo does not remove it: {{files}}."
+  ,"workflow.isolation.branchNow": "The project was on branch {{from}} at the start and is on {{to}} now. The changes are on {{to}}."
+  ,"workflow.isolation.keptUntil": "Its folder is kept until {{date}}. Changes that are not in the project by then are deleted with it."
+  ,"workflow.isolation.applying": "Merging into the project. If a command is using the project folder, this waits until it has finished."
+  ,"workflow.isolation.file.newRepository": "a repository it made, not copied automatically, still in its folder"
+  ,"workflow.isolation.file.folder": "in the project this is a folder with other files in it"
+  ,"workflow.isolation.file.twoVersions": "both sides changed it and the two versions cannot be put together; to use this one, make the change in the project"
+  ,"workflow.isolation.file.together": "goes together with the folder or file of the same name, which was not merged"
+  ,"workflow.isolation.ask.title": "These files need your decision"
+  ,"workflow.isolation.ask.body": "Please look at them before the merge. There are also other changes to merge."
+  ,"workflow.isolation.ask.only": "Everything else is done. Only these are left."
+  ,"workflow.isolation.ask.rest": "Merge only the others"
+  ,"workflow.isolation.ask.all": "Merge these too"
+  ,"error.code.agentFolderMerging": "The changes of this helper are being merged, or wait for the project folder. There is no need to press again."
+  ,"settings.catalog.agentSubWorkspacesV1": "Separate folders for helpers"
+  ,"settings.catalog.agentSubWorkspacesV1.hint": "When several helpers run commands in one Git project at the same time, each works in its own copy and does not wait for the others. The changes are then merged into the project by themselves. Your commits and your index stay as they are. Changes that would undo your uncommitted work are held back and listed for you to decide. When this is off, helpers take turns in the project folder."
+  ,"error.code.agentFolderRunning": "This helper is still running. Try again when it has stopped."
+  ,"error.code.agentFolderGone": "The folder of this helper no longer exists."
+  ,"error.code.agentFolderOpenFailed": "The folder could not be opened. It may have been moved or deleted."
+  ,"error.turn.key.title": "{{provider}} does not accept this key"
+  ,"error.turn.key.next": "The key may be wrong or expired, or it may not be allowed to use this model. Change it, then try again."
+  ,"error.turn.notFound.title": "{{provider}} cannot find this model"
+  ,"error.turn.notFound.next": "Check the model name and the address in Settings, then try again."
+  ,"error.turn.webpage.title": "This address is not a model endpoint"
+  ,"error.turn.webpage.next": "It answered with a web page, so this is probably the website. Enter the API address in Settings."
+  ,"error.turn.local.title": "The model service on this computer is not answering"
+  ,"error.turn.local.next": "Open it on this computer first (for example Ollama or LM Studio), then try again."
+  ,"error.turn.cut.title": "The connection was cut off"
+  ,"error.turn.cut.next": "Only part of the answer arrived. You can try again."
+  ,"error.turn.timeout.title": "{{provider}} took too long to answer"
+  ,"error.turn.timeout.next": "Wait a moment and try again. If it keeps happening, use another model."
+  ,"error.turn.network.title": "Cannot reach {{provider}}"
+  ,"error.turn.network.next": "Check your network, then try again."
+  ,"error.turn.rate.title": "{{provider}} says there are too many requests"
+  ,"error.turn.rate.next": "Wait a minute or two, then try again."
+  ,"error.turn.credit.title": "{{provider}} has no credit left"
+  ,"error.turn.credit.next": "Top up at the provider, or choose another one in Settings. Waiting does not help."
+  ,"error.turn.server.title": "{{provider}} had a problem"
+  ,"error.turn.server.next": "It is usually temporary. Try again in a moment."
+  ,"error.turn.rejected.title": "{{provider}} returned an error"
+  ,"error.turn.rejected.next": "Try again or use another model. The reason is in the original message below."
+  ,"error.turn.idle.title": "Nothing happened for a long time, so it was stopped"
+  ,"error.turn.idle.next": "You can try again. If it keeps happening, make the task smaller."
+  ,"error.turn.thisProvider": "The provider"
+  ,"error.turn.detail": "Original message"
+  ,"error.turn.fixKey": "Change key"
+  ,"error.turn.openProviders": "Open model settings"
+  ,"error.turn.resume": "Continue"
+  ,"chat.stoppedByYou": "This turn was stopped here."
+  ,"changes.noneTouched": "No files were changed"
+  ,"memory.badge.summary.one": "1 memory used"
+  ,"chat.processDone.one": "1 step"
+  ,"chat.processDone.other": "{{count}} steps"
+  ,"chat.processDone.failed.one": "1 did not work"
+  ,"chat.processDone.failed.other": "{{count}} did not work"
+  ,"turnActivity.phase.writing": "Writing the answer"
+  ,"promptQueue.row.answer": "Answer"
+  ,"promptQueue.row.details": "Details"
+  ,"emptyState.descriptionIn": "Just say it, or drop files here. Results go into the folder “{{folder}}”."
+  ,"emptyState.moreTasks": "{{count}} more tasks"
+  ,"emptyState.fewerTasks": "Show fewer"
+  ,"bgTray.chip.helpers.one": "1 helper working"
+  ,"bgTray.chip.helpers.other": "{{count}} helpers working"
+  ,"bgTray.note": "The thread goes on by itself when this is done. You can do something else."
+  ,"bgTray.helper.writing": "writing"
+  ,"bgTray.helper.thinking": "thinking"
+  ,"bgTray.helper.waiting": "waiting for the others"
+  ,"bgTray.helper.waitingTurn": "waiting for its turn"
+  ,"bgTray.helper.done": "done"
+  ,"bgTray.helper.failed": "did not work"
+  ,"bgTray.helper.stopped": "stopped"
+  ,"stewardShell.drawer.actingAgo": "output {{ago}}"
+  ,"common.sentenceStop": ". "
+  ,"palette.group.waiting": "Waiting for you"
+  ,"palette.group.threads": "Threads"
+  ,"palette.group.actions": "Actions"
+  ,"palette.group.settings": "Settings"
+  ,"palette.group.models": "Change model"
+  ,"palette.group.search": "Not here?"
+  ,"palette.searchAll": "Search “{{query}}” inside all threads"
+  ,"palette.settingsPage": "Settings · {{page}}"
+  ,"palette.switchToSteward": "Switch to the steward"
+  ,"palette.switchToWorkbench": "Switch to the workbench"
+  ,"palette.empty": "Nothing matches"
+  ,"onboarding.wizard.provider.localDown.other": "No model service is answering at this address on your computer. Open it first, then test again."
 }

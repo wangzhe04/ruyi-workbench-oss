@@ -5,10 +5,11 @@
 // 三个面板都遵循「打开时懒加载、手动刷新、缓存重绘、无轮询」的生命周期，
 // 由同一模块持有加载状态，避免组合根直接读写各面板的内部状态。
 import { $, bindKeyboardClick, el, fmtBytes, toast } from './util.js';
-import { api, apiErrText as fallbackApiErrText } from './net.js';
+import { api, apiErrText as fallbackApiErrText, openPlace } from './net.js';
 import { getLocale, hasTranslation, t, tCount } from './i18n.js';
 
 const STORAGE_STORE_KEYS = [
+  'components',   // work of the components that come with the workbench, beside the data folder
   'logs',
   'sessions',
   'checkpoints',
@@ -230,6 +231,11 @@ export function createOperationsObservabilityDomain({
       row.appendChild(el('span', 'storage-name', t('storage.store.' + key)));
       row.appendChild(el('span', 'storage-bytes', fmtBytes(store.bytes) + (store.truncated ? '+' : '')));
       row.appendChild(el('span', 'storage-files muted', tCount('storage.fileCount', Number(store.files) || 0)));
+      if (key === 'components' && Number(store.files) > 0) {
+        const open = el('button', 'mini', t('settings.toolbox.openFolder')); open.type = 'button';
+        open.onclick = () => openPlace('components').catch(error => toast(t('file.open.failed', { reason: fallbackApiErrText(error) }), 'err'));
+        row.appendChild(open);
+      }
       table.appendChild(row);
     }
     host.appendChild(table);

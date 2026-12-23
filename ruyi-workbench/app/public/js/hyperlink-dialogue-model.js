@@ -1,4 +1,4 @@
-import { count, positive, frameRange, timedLayer } from './hyperlink-model.js';
+import { count, positive, frameRange, timedLayer } from './hyperlink-core.js';
 import { gestures } from './hyperlink-sequence-model.js';
 
 const maxMs=86400000;

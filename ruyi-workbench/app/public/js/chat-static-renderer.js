@@ -3,11 +3,13 @@
 // 33 号文 §4：子代理卡摘要的截短走 util.js 的【唯一口径】（按码点数，不再 slice 切半代理对）。
 // 本模块此前零 import（一切靠 deps 注入，为 vm 直跑留门）；这里只引一个无状态纯字符串函数 ——
 // 它是 util.js 里的叶子实现，注入路线需要动 app.js 的 deps 对象，而组合根已无行余量。
+import { createPressGuard } from './prompt-press.js';
 import { stewardShortTitle } from './util.js';
 // 151 阶段 1E：历史消息的记忆尾标与实时回合同一个纯模块（同一样式、同一份文案），同样不经组合根注入。
 import { appendStaticMemoryBadge } from './memory-check-badge.js';
 // A failed tool_call card names the tool that was meant (pure leaf function, no deps).
 import { toolCardName } from './chat-render-primitives.js';
+import { turnErrorView } from './turn-error.js';
 
 export function createChatStaticRenderer(deps = {}) {
   const {
@@ -31,10 +33,11 @@ export function createChatStaticRenderer(deps = {}) {
     usageLine,
     wrapPreWithCopy,
     humanizeToolName = name => name,   // 走查 #5/#12:待决权限卡说人话动词、就地给「允许／拒绝」
-    decidePermission = null,
+    decidePermission = null, permissionView = () => null, openPrompt = null,
     bindMermaidDocument = () => {},
     privacyFailure = () => null,
     errorCard = () => null,
+    resumeTurn = () => {},
     bindDisclosureSource = () => {},
   } = deps;
   // Formatting is synchronous in marked/sanitizer/highlight.js. Beyond this bounded size, keep the raw
@@ -169,7 +172,8 @@ export function createChatStaticRenderer(deps = {}) {
   }
   function narrativeSemanticCard(segment) {
     const type = String(segment.type || 'note');
-    const card = el('div', `narrative-state-card narrative-${type}`);
+    const settledPermission = type === 'permission' && ['allowed', 'approved'].includes(String(segment.status || ''));
+    const card = el('div', `narrative-state-card narrative-${type}${settledPermission ? ' is-settled' : ''}`);
     card.dataset.segmentKey = String(segment.requestId || segment.workflowId || segment.missionId || segment.id || '');
     const titleKey = {
       permission: 'narrative.permission',
@@ -192,22 +196,39 @@ export function createChatStaticRenderer(deps = {}) {
     // 走查 #5：弹窗被关掉之后，对话里只剩一张「等待决定」的折叠卡，要自己去找右下角的小胶囊。待决时就地给两枚按钮，
     // 与弹窗走同一条 decide（结果事件到了，这张卡会被整张重画成「已允许／已拒绝」，按钮随之消失）。
     if (type === 'permission' && String(segment.status || '') === 'pending' && segment.requestId && typeof decidePermission === 'function') {
-      const actions = el('div', 'narrative-perm-actions');
-      const allow = el('button', 'primary', t('permission.allow'));
-      const deny = el('button', '', t('permission.deny'));
-      for (const [btn, behavior] of [[allow, 'allow'], [deny, 'deny']]) {
-        btn.type = 'button';
-        btn.addEventListener('click', async () => {
+      const id = String(segment.requestId), box = el('div', 'narrative-perm'), press = createPressGuard();
+      card.append(box);
+      // 与小窗同一条判据：整件事都写在这张卡上才给「允许」，否则先点开看。
+      const paint = view => {
+        const actions = el('div', 'narrative-perm-actions'), allow = el('button', 'primary', t(view?.complete ? 'permission.allow' : 'promptQueue.row.details')), deny = el('button', '', t('permission.deny'));
+        allow.type = deny.type = 'button';
+        press.watch(allow, id); press.watch(deny, id);
+        const decide = behavior => async event => {
+          if (!press.accepts(id, event)) return;   // 「看详情」刚换成「允许」的那一下不算
           allow.disabled = true; deny.disabled = true;
           // decidePermission 返回 false = 请求没送达(网络 / 落盘失败),申请还在等:恢复按钮让用户再点。
           // 成功(或已了结)时保持禁用 —— 结果事件到了这张卡会被整张重画。老形状(无返回值)按成功算。
           let ok = true;
-          try { ok = await decidePermission(String(segment.requestId), behavior); } catch { ok = false; }
+          try { ok = await decidePermission(id, behavior); } catch { ok = false; }
           if (ok === false) { allow.disabled = false; deny.disabled = false; }
-        });
+        };
+        allow.addEventListener('click', view?.complete ? decide('allow') : () => { void openPrompt?.(id); });
+        deny.addEventListener('click', decide('deny'));
+        actions.append(allow, deny);
+        box.replaceChildren(...(view ? [view.text, view.folder, view.note] : []).filter(Boolean).map(line => el('div', 'narrative-state-note', line)), actions);
+      };
+      const known = permissionView(id);
+      paint(known);
+      // 这张卡常常比队列先画出来：队列知道了再把话说全。
+      if (!known) {
+        const learn = event => {
+          if (String(event.detail?.id || '') !== id) return;
+          document.removeEventListener('ruyi:prompt-offered', learn);
+          paint(permissionView(id));
+          press.changed();
+        };
+        document.addEventListener('ruyi:prompt-offered', learn);
       }
-      actions.append(allow, deny);
-      card.append(actions);
     }
     return card;
   }
@@ -229,10 +250,15 @@ export function createChatStaticRenderer(deps = {}) {
   function narrativeWorkflowCard(segment, tools) {
     const card = narrativeSemanticCard(segment);
     const runId = String(segment.workflowId || '');
-    let envelope = null;
+    let envelope = null, asked = new Map();
     for (const tc of (tools ? tools.values() : [])) {
       const r = tc && tc.result;
-      if (r && typeof r === 'object' && r.kind === 'agent_envelope' && String(r.runId || '') === runId) { envelope = r; break; }
+      if (r && typeof r === 'object' && r.kind === 'agent_envelope' && String(r.runId || '') === runId) {
+        envelope = r;
+        const input = Array.isArray(tc.input?.nodes) ? tc.input : tc.input?.arguments;   // 派活时写的任务：信封里只有编号
+        asked = new Map((Array.isArray(input?.nodes) ? input.nodes : []).map(n => [String(n?.id || ''), n]));
+        break;
+      }
     }
     if (!envelope || !Array.isArray(envelope.nodes) || !envelope.nodes.length) return card;
     const list = el('div', 'subagent-body');
@@ -242,10 +268,12 @@ export function createChatStaticRenderer(deps = {}) {
       const d = el('details', `subagent-card ${ok ? 'sa-ok' : (bad ? 'sa-err' : '')}`);
       d.open = bad;
       const sum = el('summary', 'subagent-head');
-      const role = node.role ? ` · ${node.role}` : '';
+      // 说人：角色名，没有就用任务的开头；内部编号留在悬停提示里。
+      const task = String(asked.get(String(node.nodeId || ''))?.task || '').replace(/\s+/g, ' ').trim();
+      d.title = String(node.nodeId || node.agentKey || '');
       sum.append(
         el('span', 'sa-icon', '🤖'),
-        el('span', 'sa-title', `[${node.nodeId || node.agentKey || ''}]${role}`),
+        el('span', 'sa-title', (task.length > 40 ? task.slice(0, 40) + '…' : task) || String(node.role || node.nodeId || node.agentKey || '')),
         el('span', `sa-status ${ok ? 'ok' : (bad ? 'err' : '')}`, ok ? t('status.done') : (bad ? t('status.error') : String(node.status || ''))),
       );
       d.appendChild(sum);
@@ -288,6 +316,7 @@ export function createChatStaticRenderer(deps = {}) {
       && !node.querySelector('.thinking-live')
       && !node.querySelector('.tc-statusbar.running');
   }
+  const isSettledPermission = node => Boolean(node && node.classList?.contains('narrative-permission') && node.classList.contains('is-settled'));
   function narrativeProcessStats(nodes) {
     let tools = 0, thinking = 0;
     for (const node of nodes || []) {
@@ -296,13 +325,16 @@ export function createChatStaticRenderer(deps = {}) {
     }
     return { tools, thinking };
   }
-  function refreshNarrativeProcessGroup(group) {
+  function refreshNarrativeProcessGroup(group, finished = false) {
     if (!group) return;
     const body = group._processBody || group.querySelector('.narrative-process-body');
     const label = group._processLabel || group.querySelector('.narrative-process-label');
     if (!body || !label) return;
     const stats = narrativeProcessStats(Array.from(body.children));
-    label.textContent = t('chat.processStage', stats);
+    if (finished) {
+      const failed = body.querySelectorAll('.tool-card .tc-status.err').length;
+      label.textContent = tCount('chat.processDone', stats.tools) + (failed ? ' · ' + tCount('chat.processDone.failed', failed) : '');
+    } else label.textContent = t('chat.processStage', stats);
   }
   function buildNarrativeProcessGroup(nodes) {
     if (!Array.isArray(nodes) || !nodes.length) return null;
@@ -323,34 +355,37 @@ export function createChatStaticRenderer(deps = {}) {
   // A model may alternate reasoning and one or two tools for a long time without emitting prose. Keep the
   // current running step visible, but fold settled process-only stretches into one chronological stage row.
   // This rule is engine-neutral, so Claude CLI and OpenAI-compatible streams converge on the same density.
-  function compactNarrativeProcessRuns(narrative) {
+  // finished：这一轮已经说完。连着三步以上的过程（连同中间已答过的权限）收成一行「做了 N 步」，留下的是结论；
+  // 还在跑的时候不这么收 —— 那时人要看的正是它在做什么。
+  function compactNarrativeProcessRuns(narrative, { finished = false } = {}) {
     if (!narrative) return;
     const flush = block => {
       if (!block.length) return;
       const existing = block.find(node => node.classList.contains('narrative-process-group'));
       const settled = block.filter(node => !node.classList.contains('narrative-process-group')
-        && isSettledNarrativeProcessNode(node));
+        && (isSettledNarrativeProcessNode(node) || (finished && isSettledPermission(node))));
       if (existing) {
         const body = existing._processBody || existing.querySelector('.narrative-process-body');
         for (const node of settled) body.appendChild(node);
-        refreshNarrativeProcessGroup(existing);
+        refreshNarrativeProcessGroup(existing, finished);
         return;
       }
       const stats = narrativeProcessStats(settled);
-      if (settled.length < 5 || stats.tools + stats.thinking < 6 || stats.thinking < 2) return;
+      if (finished ? stats.tools < 3 : (settled.length < 5 || stats.tools + stats.thinking < 6 || stats.thinking < 2)) return;
       const marker = document.createComment('narrative-process-stage');
       settled[0].before(marker);
       const group = buildNarrativeProcessGroup(settled);
       marker.replaceWith(group);
+      if (finished) refreshNarrativeProcessGroup(group, true);
     };
     let block = [];
     for (const node of Array.from(narrative.children)) {
-      if (isNarrativeProcessNode(node)) block.push(node);
+      if (isNarrativeProcessNode(node) || (finished && isSettledPermission(node))) block.push(node);
       else { flush(block); block = []; }
     }
     flush(block);
   }
-  function renderStaticTurnNarrative(msg, host, idScope = '', sourceLocator = null) {
+  function renderStaticTurnNarrative(msg, host, idScope = '', sourceLocator = null, finished = true) {
     const rawSegments = validTurnSegments(msg);
     if (!rawSegments.length) return null;
     const tools = new Map((Array.isArray(msg.toolCalls) ? msg.toolCalls : []).filter(Boolean).map(tc => [String(tc.id || ''), tc]));
@@ -426,15 +461,21 @@ export function createChatStaticRenderer(deps = {}) {
       else if (segment.type === 'workflow') narrative.append(narrativeWorkflowCard(segment, tools)); // 代理模式 v2:工作流卡 + 信封摘要
       else if (segment.type === 'permission' || segment.type === 'mission') narrative.append(narrativeSemanticCard(segment));
       else if (segment.type === 'note') narrative.append(el('div', 'msg-note', segment.text || ''));
-      else if (segment.type === 'error') { const card = privacyFailure(segment) ? errorCard(segment.errorClass, segment, false) : null; narrative.append(card || el('div', 'msg-error', segment.text || '')); }
+      else if (segment.type === 'error') { const card = turnFailureCard(segment, msg); narrative.append(card || el('div', 'msg-error', segment.text || '')); }
       else if (segment.type === 'subagent') {
         const record = nativeAgents.get(String(segment.toolCallId || ''));
         if (record) { narrative.append(renderStaticNativeAgent(record)); renderedNative.add(String(segment.toolCallId || '')); }
       }
     }
-    compactNarrativeProcessRuns(narrative);
+    compactNarrativeProcessRuns(narrative, { finished });
     host.append(narrative);
     return { toolIndex, renderedNative };
+  }
+  // 落盘的失败与实时那一次画同一张卡：说清出了什么事、给下一步。认不出类别的仍按原文画。
+  function turnFailureCard(segment, msg) {
+    if (privacyFailure(segment)) return errorCard(segment.errorClass, segment, false);
+    if (!turnErrorView({ errorClass: segment.errorClass, raw: segment.text })) return null;
+    return errorCard(segment.errorClass, segment.text, false, { providerId: msg.providerId, progressed: Array.isArray(msg.toolCalls) && msg.toolCalls.length > 0 });
   }
   function revealNarrativeTarget(target) {
     if (!target) return;
@@ -454,7 +495,8 @@ export function createChatStaticRenderer(deps = {}) {
     });
   }
   function turnToolIndexCard(items, scopeHost) {
-    if (!Array.isArray(items) || !items.length) return null;
+    // 一两步就在上面看得见，不再另列一张索引。
+    if (!Array.isArray(items) || items.length < 4) return null;
     const details = el('details', 'turn-record');
     const summary = el('summary', 'turn-record-head', t('chat.turnRecord', { count: items.length }));
     details.append(summary);
@@ -590,6 +632,17 @@ export function createChatStaticRenderer(deps = {}) {
     return details;
   }
 
+  // 停下来的那一轮在原地说一句，最后一条上带「接着做」（修前只有一闪而过的提示，之后看不出这段话没说完）。
+  function stoppedNote() {
+    const note = el('div', 'msg-note turn-stopped', t('chat.stoppedByYou') + ' ');
+    const resume = el('button', 'turn-stopped-resume', t('error.turn.resume'));
+    resume.type = 'button';
+    resume.dataset.act = 'resume';
+    resume.onclick = () => resumeTurn();
+    note.append(resume);
+    return note;
+  }
+
   function renderStaticMessage(msg, messageKey, renderSignature, options = {}) {
     const sourceLocator = options.sessionId && Number.isSafeInteger(options.messageIndex) && !options.running ? {
       sessionId: options.sessionId, messageIndex: options.messageIndex,
@@ -625,7 +678,7 @@ export function createChatStaticRenderer(deps = {}) {
       ? msg.toolCalls.filter(tc => !nativeAgents.length || !['Agent', 'Task', 'TaskOutput'].includes(tc && tc.name))
       : [];
     let narrativeResult = null;
-    if (msg.role === 'assistant' && segments.length) narrativeResult = renderStaticTurnNarrative(msg, main, options.idScope || '', sourceLocator);
+    if (msg.role === 'assistant' && segments.length) narrativeResult = renderStaticTurnNarrative(msg, main, options.idScope || '', sourceLocator, !options.running);
     else {
       if (msg.thinking) { const { d } = thinkingPanel(msg.thinking); main.appendChild(d); }
       const attachmentStrip = msg.role === 'user' ? messageAttachmentStrip(msg) : null;
@@ -662,8 +715,10 @@ export function createChatStaticRenderer(deps = {}) {
       if (record) main.appendChild(record);
     }
     if (msg.turnSummary && !options.readonly) {
-      main.appendChild(turnSummaryCard(msg.turnSummary,options.sessionId,visibleToolCalls));
+      const changes = turnSummaryCard(msg.turnSummary,options.sessionId,visibleToolCalls);
+      if (changes) main.appendChild(changes);
     }
+    if (msg.role === 'assistant' && msg.source === 'aborted' && !options.running) main.appendChild(stoppedNote());
     // 151 阶段 1E：记忆尾标随消息落盘（message.memoryCheck），重载与切语言后的静态重绘照样画出来。
     const usageRow = msg.usage ? usageLine(msg.usage, meta) : null;
     if (usageRow) main.appendChild(usageRow);
@@ -676,6 +731,7 @@ export function createChatStaticRenderer(deps = {}) {
 
 
   return {
+    stoppedNote,
     messageAttachmentStrip,
     compactNarrativeProcessRuns,
     narrativeQuestionCard,

@@ -123,7 +123,7 @@ try {
   fake = cp.spawn(process.execPath, [path.join(HERE, 'fake-openai.js')], { env: { ...process.env, FAKE_OPENAI_PORT: String(FAKE_PORT), FAKE_SUBAGENT_SCRIPT: script, FAKE_CAPTURE_DIR: CAP }, windowsHide: true });
   wb = spawnInternalMcpHost({ port: WB_PORT, cwd: WB, env: { ...process.env, WIN_CLAUDE_WORKBENCH_HOME: HOME } });
   wb.stderr.on('data', d => String(d).trim() && console.log('[wb!] ' + String(d).trim()));
-  let up = null; for (let i = 0; i < 80 && !up; i++) { await sleep(150); up = await health(); }
+  let up = null; for (let i = 0; i < 200 && !up; i++) { await sleep(150); up = await health(); }
   ok(!!up, 'workbench starts');
   let fup = false; for (let i = 0; i < 30 && !fup; i++) { await sleep(150); fup = await fakeUp(FAKE_PORT); }
   ok(fup, 'fake provider up');

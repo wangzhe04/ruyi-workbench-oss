@@ -9,12 +9,13 @@
 // 思考块与签名(本协议改动面最大的一块):
 //   - 解码时把本次回复的内容块按原顺序收进 providerBlocks({ protocol:'anthropic', model, requestModel, blocks }),只在回复里真有
 //     thinking / redacted_thinking 块时才带;thinking 的文字照旧进 reasoning 供界面显示。
-//   - 编码时只回放「最后一条 user 消息之后」那一段 assistant 的 providerBlocks,且协议与模型都对得上、tool_use 的 id 与历史里的
-//     tool_calls 一一对应时才原样回放;更早的一律只发文本与 tool_use。理由:最新模型会校验思考块产生时的前缀没被改过,
-//     而如意每次请求都会在最后一条 user 上追加非持久的提示(易变层尾部布局、recall、session notes),新 user 消息一来,
-//     上一条 user 的追加就没了 —— 它之后的思考块必然失效。只丢「从最早开始的一段」思考块是 API 明文允许的(leading run),
-//     保留的那段的前缀在同一回合里是稳定的。
-//   - 真碰上签名校验 400(工具循环中途被 L1 蒸发等改了前缀),retryOn400 去掉全部思考块重打一次(官方文档给的无 beta 恢复路径)。
+//   - 编码时每条对得上的 assistant 都原样回放(协议与模型对得上、tool_use 的 id 与历史里的 tool_calls 一一对应),不只当前回合。
+//     修前更早的回合只发文本与 tool_use:上一回合是带着思考块发出去的,新 user 消息一来同一段前缀就变了样,提供方得把整个上一回合
+//     按未缓存重读一遍(实测第 2 回合第一发 16K 未缓存,另两种协议约 150)。当初不回放的理由是 user 上的临时提示会撤走、前缀必然
+//     失效;回合提示现在留在原处(06z),那个理由不在了。
+//   - 最新模型会校验思考块产生时的前缀没被改过(压缩、蒸发、回退、换了系统提示都会改):官方主机带 drop_block,由 API 丢掉失效的块;
+//     网关上的 Claude 会回签名 400,retryOn400 去掉全部思考块重打一次,并经 ctx.dropped 告诉调用方把它们从历史里去掉 —— 否则之后
+//     每一发都先吃一次同样的 400。
 //
 // 用量口径:Anthropic 的 input_tokens 不含缓存读写,这里在解码器里合并 message_start 与 message_delta 的 usage,
 // 在 message_stop 只报一次,并归一成 OpenAI 口径(prompt_tokens = input + cache_read + cache_creation),原字段保留。
@@ -33,8 +34,8 @@ const ANTHROPIC_BETA_THINKING_BINDING = 'thinking-binding-controls-2026-08-01';
 const ANTHROPIC_BETA_FALLBACK = 'server-side-fallback-2026-07-01';
 // provider.anthropicAuth:'x-api-key' / 'bearer';缺省(auto)= 官方主机只发 x-api-key,其它主机两个都发(与 CLI 的 claudeAuthMode 同义)。
 const ANTHROPIC_AUTH_MODES = new Set(['x-api-key', 'bearer']);
-// provider.anthropicThinking:'adaptive' 总是发自适应思考;'off' 尽量少想(Sonnet 5.5 发 between_tools;思考关不掉的模型如
-// Opus 5.5 就不发 thinking 字段、由 effort 控制);缺省(auto)按模型名判断。
+// provider.anthropicThinking:'adaptive' 总是发自适应思考;'off' 尽量少想(见 anthropicModelTraits.off;网关上的非 Claude 模型发
+// disabled;思考关不掉的模型如 Opus 5.5 就不发 thinking 字段、由 effort 控制);缺省(auto)按模型名判断。
 const ANTHROPIC_THINKING_MODES = new Set(['adaptive', 'off']);
 // provider.anthropicFallbacks:'off' 关掉官方主机上的服务端拒答改派;缺省开(见 anthropicModelTraits.fallbacks)。
 const ANTHROPIC_FALLBACK_MODES = new Set(['off']);
@@ -90,27 +91,32 @@ function anthropicLearnedCapKey(endpoint, model) {
   return anthropicApiBase(endpoint).toLowerCase() + '\n' + String(model || '');
 }
 // 按模型名认 Claude 家族的请求面差异(claude-api 技能 2026-09 的迁移指南;网关上的非 Claude 模型一律 false,走最保守的请求):
-//   adaptive        自适应思考:4.6 起的 opus / sonnet / fable / mythos(更早的与 haiku 走 budget_tokens,发 adaptive 会 400)
+//   adaptive        自适应思考:4.6 起的 opus / sonnet、haiku 5 起、fable / mythos 全系(更早的走 budget_tokens,发 adaptive 会 400;
+//                   反过来 haiku 5.5 收到 budget_tokens 那种 enabled 也是 400)
 //   noSampling      temperature / top_p / top_k 一律 400:opus 4.7 起、sonnet 5 起、haiku 5 起(Haiku 5.5:非缺省值 400,思考开不开都一样)、
 //                   fable / mythos 全系
-//   betweenTools    thinking:{type:'between_tools'} 是最低思考档(关思考的正确写法;disabled 在这些模型上 400):sonnet 5.5 起
-//   fallbacks       官方 API 认 fallbacks:'default'(拒答时服务端改派):opus 5 / 5.5、sonnet 5.5、fable 5.1
+//   off             「思考:关」在这个模型上怎么写:between_tools 只有 sonnet 5.5 认(5.6 起又回 400);缺省就会思考、又收得下 disabled 的是
+//                   opus 5、sonnet 5、haiku 5.x;空串 = 不发(opus 4.8 及更早本来就不想;opus 5.5 / sonnet 5.6 / fable / mythos 关不掉)
+//   offHighest      off 那种写法只到 high 档:再高要换回自适应思考(sonnet 5 不受限)
+//   fallbacks       官方 API 认 fallbacks:'default'(拒答时服务端改派):opus 5 起、sonnet 5.5 起、fable 全系、mythos 5.1 起
 //   effort          认 output_config.effort:opus 4.5 起、sonnet 4.6 起、haiku 5 起、fable / mythos 全系(sonnet 4.5 / haiku 4.5 等
 //                   发了会 400 —— 31 版摘要 / 辅助调用的 Claude 行按最低档发 effort,这些旧型号上改走经典思考的预算)
 function anthropicModelTraits(model) {
   const m = /(?:^|[^a-z])claude-(opus|sonnet|fable|mythos|haiku)-(\d{1,2})(?:[-.](\d{1,2}))?(?![\d])/i.exec(String(model || ''));
-  if (!m) return { claude: false, adaptive: false, noSampling: false, betweenTools: false, fallbacks: false, effort: false };
+  if (!m) return { claude: false, adaptive: false, noSampling: false, off: 'disabled', offHighest: false, fallbacks: false, effort: false };
   const family = m[1].toLowerCase();
   const version = Number(m[2]) + (m[3] != null ? Number(m[3]) / 10 : 0);
   const atLeast = v => version >= v - 1e-9;
   const is = v => Math.abs(version - v) < 1e-9;
   const frontier = family === 'fable' || family === 'mythos';
+  const off = family === 'sonnet' && is(5.5) ? 'between_tools'
+    : ((family === 'opus' || family === 'sonnet') && is(5)) || (family === 'haiku' && atLeast(5)) ? 'disabled' : '';
   return {
     claude: true,
-    adaptive: family !== 'haiku' && atLeast(4.6),
+    adaptive: frontier || (family === 'haiku' ? atLeast(5) : atLeast(4.6)),
     noSampling: frontier || (family === 'opus' && atLeast(4.7)) || (family === 'sonnet' && atLeast(5)) || (family === 'haiku' && atLeast(5)),
-    betweenTools: family === 'sonnet' && atLeast(5.5),
-    fallbacks: (family === 'opus' && (is(5) || is(5.5))) || (family === 'sonnet' && is(5.5)) || (family === 'fable' && is(5.1)),
+    off, offHighest: Boolean(off) && !(family === 'sonnet' && is(5)),
+    fallbacks: (family === 'opus' && atLeast(5)) || (family === 'sonnet' && atLeast(5.5)) || family === 'fable' || (family === 'mythos' && atLeast(5.1)),
     effort: frontier || (family === 'opus' && atLeast(4.5)) || (family === 'sonnet' && atLeast(4.6)) || (family === 'haiku' && atLeast(5)),
   };
 }
@@ -154,7 +160,8 @@ function anthropicThinkingFor(provider, model, maxTokens) {
   if (anthropicLearnedNoThinking.has(anthropicLearnedCapKey(provider && provider.baseUrl, model))) return null;
   const mode = normalizeAnthropicThinking(provider && provider.anthropicThinking);
   const traits = anthropicModelTraits(model);
-  if (mode === 'off') return traits.betweenTools ? { type: 'between_tools' } : null;
+  // 网关上的 DeepSeek / Kimi 等缺省就会思考:什么都不发等于没关(实测「关」与「缺省」思考量一样)。不认的端点由 retryOn400 去掉并记住。
+  if (mode === 'off') return traits.off ? { type: traits.off } : null;
   if (mode !== 'adaptive' && !traits.adaptive) return null;
   if (!traits.adaptive) return anthropicClassicThinking(maxTokens == null ? ANTHROPIC_STREAM_MAX_TOKENS : maxTokens);
   const thinking = { type: 'adaptive', display: 'summarized' };
@@ -217,7 +224,7 @@ function anthropicToolResultContent(content) {
 // 能否原样回放这条 assistant 的内容块:协议对、模型对(回体里的 model 或当初请求的 model)、块里的 tool_use id 与历史 tool_calls 一一对应。
 function anthropicReplayableBlocks(m, model) {
   const pb = m && m.providerBlocks;
-  if (!pb || pb.protocol !== 'anthropic' || !Array.isArray(pb.blocks) || !pb.blocks.length) return null;
+  if (!pb || pb.protocol !== 'anthropic' || pb.retired || !Array.isArray(pb.blocks) || !pb.blocks.length) return null;
   if (model && pb.model !== model && pb.requestModel !== model) return null;
   const blockIds = pb.blocks.filter(b => b && b.type === 'tool_use').map(b => String(b.id));
   const callIds = (Array.isArray(m.tool_calls) ? m.tool_calls : []).filter(tc => tc && tc.id != null).map(tc => anthropicToolId(tc.id));
@@ -271,7 +278,9 @@ function anthropicMessagesFromHistory(history, model, hasTools, cacheUserPrefix,
       return;
     }
     if (m.role === 'assistant') {
-      const replay = hasTools && i > lastUser && (!cacheOptions || cacheOptions.replayThinking !== false) ? anthropicReplayableBlocks(m, model) : null;
+      // replayThinking:false = 已经发过的前缀变了(09 逐发比对):整段一起丢 —— 思考块只许从头或从尾连着少,中间缺一段会被拒收。
+      // 旧一代模型只验签名,而且开着思考时正在进行的工具循环必须带着它:前缀变了也照带最后一条 user 之后的那几块。
+      const replay = hasTools && (!cacheOptions || cacheOptions.replayThinking !== false || cacheOptions.replayLoop && i > lastUser) ? anthropicReplayableBlocks(m, model) : null;
       push('assistant', replay || anthropicAssistantBlocks(m, hasTools));
       return;
     }
@@ -348,7 +357,7 @@ function encodeAnthropicMessages({ model, messages, stream, instructions, provid
   }
   let stableUserBlock = null;
   body.messages = anthropicMessagesFromHistory(rest, model, hasTools === true, cache ? cacheUserPrefix : undefined,
-    cache ? { userIndex: cachePrompt?.userIndex, replayThinking: !(cachePrompt && cachePrompt.replayThinking === false), captureStableUser: block => { stableUserBlock = block; } } : undefined);
+    cache ? { userIndex: cachePrompt?.userIndex, replayThinking: !(cachePrompt && cachePrompt.replayThinking === false), replayLoop: !anthropicModelTraits(model).adaptive, captureStableUser: block => { stableUserBlock = block; } } : undefined);
   if (cache) {
     // Four boundaries: base system, current user-data reference prefix, actual stable user content, request tail.
     // References are rebuilt from current sources, never persisted or promoted into system instructions.
@@ -388,18 +397,22 @@ function applyAnthropicEffort(body, effort) {
   if (!e) return body;
   const mapped = (e === 'none' || e === 'minimal') ? 'low' : e;
   if (!ANTHROPIC_EFFORTS.has(mapped)) return body;
-  // 网关上的非 Claude 模型与不认 effort 的旧 Claude(sonnet 4.5 / haiku 4.5 …)不收 output_config.effort:
-  // 强度只折算成经典思考的预算(开着思考时才有意义)。
-  if (!anthropicModelTraits(body && body.model).effort) {
-    if (body.thinking && body.thinking.type === 'enabled') {
-      const thinking = anthropicClassicThinking(body.max_tokens, mapped);
-      if (thinking) body.thinking = thinking;
-    }
+  const traits = anthropicModelTraits(body && body.model);
+  // 经典思考的强度折算成预算(网关上的非 Claude 模型与旧 Claude)。
+  if (!traits.effort && body.thinking && body.thinking.type === 'enabled') {
+    const thinking = anthropicClassicThinking(body.max_tokens, mapped);
+    if (thinking) body.thinking = thinking;
+  }
+  if (!traits.claude) {
+    // 网关上的非 Claude 模型:修前菜单选什么都发同一份请求。none = 不想;其余档位照发(DeepSeek 收),不认的端点由 retryOn400 去掉并记住。
+    if (e === 'none') body.thinking = { type: 'disabled' };
+    if (!body.thinking || body.thinking.type !== 'disabled') body.output_config = Object.assign({}, body.output_config, { effort: mapped });
     return body;
   }
+  if (!traits.effort) return body;   // 旧 Claude(sonnet 4.5 / haiku 4.5 …)发 output_config.effort 必 400
   body.output_config = Object.assign({}, body.output_config, { effort: mapped });
-  // between_tools 只接受 high 及以下;更高的档位要自适应思考(否则 400)。
-  if (body.thinking && body.thinking.type === 'between_tools' && (mapped === 'xhigh' || mapped === 'max')) body.thinking = { type: 'adaptive', display: 'summarized' };
+  // between_tools / disabled 只接受 high 及以下;更高的档位要自适应思考(否则 400)。
+  if (body.thinking && traits.offHighest && body.thinking.type === traits.off && (mapped === 'xhigh' || mapped === 'max')) body.thinking = { type: 'adaptive', display: 'summarized' };
   return body;
 }
 // 调用策略的输出上限档位(10 摘要的 map/reduce/…、06 辅助调用的 aux):非流式请求体缺省只给 8192(网关上的非 Claude 模型),
@@ -426,7 +439,38 @@ function applyAnthropicTemperature(body, temperature) {
   if (!thinkingOn && !anthropicModelTraits(body.model).noSampling) body.temperature = temperature;
   return body;
 }
-// chat 形函数工具 → { name, description, input_schema };tool_choice 只发 auto(新模型对 any / tool 回 400)。
+// Messages 只收英文字母、数字、_ . - 组成的参数名(最长 64);连接器里一个中文参数名就让整份请求被拒。这样的参数从字段表里拿掉、写进说明,
+// 模型照样按原名填(工具自己收得到)。没有这种名字的原样返回同一个对象。
+const ANTHROPIC_PROPERTY_KEY_RE = /^[a-zA-Z0-9_.-]{1,64}$/;
+function anthropicInputSchema(schema, depth = 0) {
+  if (!schema || typeof schema !== 'object' || depth > 24) return schema;
+  if (Array.isArray(schema)) { const rows = schema.map(row => anthropicInputSchema(row, depth + 1)); return rows.some((row, i) => row !== schema[i]) ? rows : schema; }
+  let out = schema;
+  const put = (key, value) => { if (value !== schema[key]) out = { ...out, [key]: value }; };
+  for (const key of ['items', 'prefixItems', 'anyOf', 'oneOf', 'allOf', 'additionalProperties', 'not', 'if', 'then', 'else']) if (schema[key] && typeof schema[key] === 'object') put(key, anthropicInputSchema(schema[key], depth + 1));
+  for (const key of ['$defs', 'definitions', 'patternProperties', 'properties']) {
+    const table = schema[key];
+    if (!table || typeof table !== 'object' || Array.isArray(table)) continue;
+    const next = Object.entries(table).map(([name, child]) => [name, anthropicInputSchema(child, depth + 1)]);
+    if (next.some(([name, child]) => child !== table[name])) put(key, Object.fromEntries(next));
+  }
+  const odd = Object.keys(out.properties && typeof out.properties === 'object' ? out.properties : {}).filter(name => !ANTHROPIC_PROPERTY_KEY_RE.test(name));
+  if (!odd.length) return out;
+  const required = new Set(Array.isArray(out.required) ? out.required : []);
+  const said = odd.slice(0, 40).map(name => {
+    const { description, type, enum: values } = out.properties[name] || {};
+    return JSON.stringify(name) + ' (' + [[].concat(type || 'any').join('|'), required.has(name) ? 'required' : '', Array.isArray(values) ? 'one of ' + JSON.stringify(values).slice(0, 200) : '', String(description || '').slice(0, 200)].filter(Boolean).join('; ') + ')';
+  });
+  const { additionalProperties, ...rest } = out;
+  const left = [...required].filter(name => !odd.includes(name));
+  out = { ...rest, ...(additionalProperties && typeof additionalProperties === 'object' ? { additionalProperties } : {}),
+    properties: Object.fromEntries(Object.entries(out.properties).filter(([name]) => !odd.includes(name))),
+    description: [out.description, 'Also takes these fields, under exactly these names: ' + said.join(', ') + '.'].filter(Boolean).join(' ') };
+  if (left.length) out.required = left; else delete out.required;
+  return out;
+}
+// chat 形函数工具 → { name, description, input_schema };tool_choice 不发:给了 tools 时缺省就是 auto,而有的兼容网关不认
+// 这个字段,报文里又带着 tool 字样 —— rc.13 因此把整回合的工具全撤了,也不说一声(2026-12-22 走查)。
 function anthropicTools(tools) {
   const out = [];
   for (const t of (Array.isArray(tools) ? tools : [])) {
@@ -434,13 +478,12 @@ function anthropicTools(tools) {
     const fn = t.type === 'function' && t.function && typeof t.function === 'object' ? t.function : t;
     const name = String(fn.name || '');
     if (!name) continue;
-    out.push({ name, description: String(fn.description || ''), input_schema: fn.parameters || fn.input_schema || { type: 'object', properties: {} } });
+    out.push({ name, description: String(fn.description || ''), input_schema: anthropicInputSchema(fn.parameters || fn.input_schema || { type: 'object', properties: {} }) });
   }
   return out;
 }
 function applyAnthropicTools(body, tools) {
   body.tools = anthropicTools(tools);
-  body.tool_choice = { type: 'auto' };
   return body;
 }
 function encodeAnthropicQuick({ model, messages, plain, provider }) {
@@ -487,14 +530,14 @@ function anthropicReplayBlock(block) {
   if (block.type === 'redacted_thinking') return { type: 'redacted_thinking', data: String(block.data || '') };
   // 空 / 纯空白文本块 API 拒收(回放路径绕过了 anthropicAssistantBlocks 的 trim 过滤);它也不属于思考前缀校验的范围,丢掉即可。
   if (block.type === 'text') return String(block.text || '').trim() ? { type: 'text', text: String(block.text || ''), ...(Array.isArray(block.citations) ? { citations: block.citations } : {}) } : null;
-  if (block.type === 'tool_use') return { type: 'tool_use', id: String(block.id || ''), name: String(block.name || ''), input: block.input && typeof block.input === 'object' ? block.input : {} };
+  if (block.type === 'tool_use') return { type: 'tool_use', id: String(block.id || ''), name: String(block.name || ''), input: block.input && typeof block.input === 'object' ? block.input : {}, ...toolCallExtras(block) };
   // 其余块(服务端改派留下的 fallback 块、服务端工具块等)原样留着:回放时少一块就改了后面思考块的前缀。只去掉解码器自己的中间字段。
   if (typeof block.type === 'string' && block.type) { const { partial, ...rest } = block; return rest; }
   return null;
 }
 function anthropicProviderBlocks(blocks, model, requestModel) {
   const kept = blocks.map(anthropicReplayBlock).filter(Boolean);
-  if (!kept.some(b => b.type === 'thinking' || b.type === 'redacted_thinking')) return null;
+  if (!kept.some(b => b.type === 'thinking' || b.type === 'redacted_thinking' || toolCallExtras(b))) return null;
   return { protocol: 'anthropic', model: String(model || ''), ...(requestModel ? { requestModel: String(requestModel) } : {}), blocks: kept };
 }
 function decodeAnthropicCompletion(j, opts) {
@@ -567,13 +610,14 @@ function createAnthropicStreamDecoder({ onEvent, onProgress, markUsage, requestM
         return false;
       }
       if (t === 'content_block_start') {
-        if (evt.content_block) onProgress?.();
+        // 思考块的开头不算输出:它一到就算「已开始」的话,之后只有 ping 的长思考会被空闲看门狗在 10 分钟时掐掉(见 07 heartbeatUntil)。
+        if (evt.content_block && !/^(?:redacted_)?thinking$/.test(String(evt.content_block.type || ''))) onProgress?.();
         const idx = Number.isInteger(evt.index) ? evt.index : blocks.length;
         const cb = evt.content_block && typeof evt.content_block === 'object' ? evt.content_block : {};
         const block = { ...cb };
         if (block.type === 'tool_use') { block.partial = ''; if (!block.id) block.id = newId ? newId('call') : 'toolu_missing'; }
         if (block.type === 'text' && typeof block.text === 'string' && block.text) { outText += block.text; emitted = true; onEvent({ type: 'assistant_delta', text: block.text }); }
-        if (block.type === 'thinking' && typeof block.thinking === 'string' && block.thinking) { reasoning += block.thinking; onEvent({ type: 'thinking_delta', text: block.thinking }); }
+        if (block.type === 'thinking' && typeof block.thinking === 'string' && block.thinking) { reasoning += block.thinking; emitted = true; onEvent({ type: 'thinking_delta', text: block.thinking }); }
         blocks[idx] = block;
         return false;
       }
@@ -587,7 +631,7 @@ function createAnthropicStreamDecoder({ onEvent, onProgress, markUsage, requestM
           if (d.text) onEvent({ type: 'assistant_delta', text: d.text });
         } else if (d.type === 'thinking_delta' && typeof d.thinking === 'string') {
           block.thinking = String(block.thinking || '') + d.thinking; reasoning += d.thinking;
-          if (d.thinking) onEvent({ type: 'thinking_delta', text: d.thinking });
+          if (d.thinking) { emitted = true; onEvent({ type: 'thinking_delta', text: d.thinking }); }   // 思考已经显示给用户,之后出错不再重打
         } else if (d.type === 'signature_delta' && typeof d.signature === 'string') {
           block.signature = String(block.signature || '') + d.signature;
         } else if (d.type === 'input_json_delta' && typeof d.partial_json === 'string') {
@@ -680,7 +724,7 @@ function anthropicRetryBodyOn400(body, errText, ctx) {
   const stripBinding = /block_binding/i.test(msg) && body.thinking && typeof body.thinking === 'object' && body.thinking.block_binding !== undefined;
   if ((stripBetweenTools || stripBinding) && !/invalid\W{0,3}signature/i.test(msg) && /extra inputs|not permitted|unknown|unsupported|not\s*support|invalid/i.test(msg)) {
     const copy = { ...body };
-    if (stripBetweenTools) delete copy.thinking;
+    if (stripBetweenTools) { delete copy.thinking; ctx?.dropped?.push({ field: 'thinking', value: body.thinking }); }
     else { const { block_binding, ...rest } = body.thinking; copy.thinking = rest; }
     return copy;
   }
@@ -689,13 +733,18 @@ function anthropicRetryBodyOn400(body, errText, ctx) {
     const messages = body.messages.map(m => (Array.isArray(m && m.content)
       ? { ...m, content: m.content.filter(b => !(b && (b.type === 'thinking' || b.type === 'redacted_thinking'))) }
       : m)).filter(m => !Array.isArray(m.content) || m.content.length);
+    ctx?.dropped?.push({ replay: true });
     return { ...body, messages };
   }
-  const named = ['thinking', 'output_config', 'temperature', 'top_p', 'top_k', 'fallbacks'].filter(k => body[k] !== undefined && new RegExp('\\b' + k + '\\b', 'i').test(msg));
-  if (named.length && /extra inputs|not permitted|unknown|unsupported|not\s*support|unrecognized|invalid|not allowed/i.test(msg)) {
+  const mentioned = ['thinking', 'output_config', 'temperature', 'top_p', 'top_k', 'fallbacks'].filter(k => body[k] !== undefined && new RegExp('\\b' + k + '\\b', 'i').test(msg));
+  // 「output_config.effort 'xhigh' is not supported when thinking is disabled」说的是 effort,thinking 只是顺带提到:不能把用户关掉的思考又放开。
+  const named = mentioned.includes('output_config') ? ['output_config'] : mentioned;
+  if (named.length && /extra inputs|not permitted|unknown|unsupported|not\s*support|unrecognized|invalid|not allowed|(?:should|must) be|expected|missing/i.test(msg)) {
     const copy = { ...body };
-    for (const k of named) delete copy[k];
-    if (named.includes('thinking') && ctx && ctx.url && ANTHROPIC_TOP_LEVEL_THINKING_RE.test(msg) && ANTHROPIC_FIELD_UNKNOWN_RE.test(msg)) {
+    // 「messages.3.content.0.type: Expected `thinking`…」说的是这段历史,不是这家不认思考:只在这一发去掉,不记住(否则所有对话从此没有思考)。
+    const aboutHistory = /messages?(?:\.|\[)\d|final [`'"]?assistant|start with a thinking|assistant tool call message|passed back/i.test(msg);
+    for (const k of named) { delete copy[k]; ctx?.dropped?.push({ field: k, value: body[k], ...(k === 'thinking' && aboutHistory ? { once: true, only: [{ key: ctx.turn, fit: 'no_thinking' }] } : {}) }); }
+    if (named.includes('thinking') && !aboutHistory && ctx && ctx.url && ANTHROPIC_TOP_LEVEL_THINKING_RE.test(msg) && ANTHROPIC_FIELD_UNKNOWN_RE.test(msg)) {
       anthropicLearnedNoThinking.set(anthropicLearnedCapKey(ctx.url, body.model), true);
       if (anthropicLearnedNoThinking.size > 256) anthropicLearnedNoThinking.delete(anthropicLearnedNoThinking.keys().next().value);
     }

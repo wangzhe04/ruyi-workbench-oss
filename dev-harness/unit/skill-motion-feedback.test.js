@@ -2,11 +2,10 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
-const {functionBlock}=require('../lib/source-slice');
-const src=fs.readFileSync(path.join(__dirname,'../../ruyi-workbench/app/src/04k-hyperlink.js'),'utf8');
-const {outcome,verdict,localTerminal}=Function('fsp','path','idPattern',
-  ['outcome','verdict','studioJson','localTerminal'].map(n=>functionBlock(src,n)).join('\n')+
-  '\nreturn {outcome,verdict,localTerminal}')(fs.promises,path,/^[a-f0-9]{32}$/);
+require('../lib/self-isolate-home');
+const {loadServerInternals}=require('../lib/server-internals');
+const {outcome,verdict,localState}=loadServerInternals(['RuyiHyperLinkModules']).RuyiHyperLinkModules.builtin('motion');
+const localTerminal=({cwd},row)=>localState(path.join(cwd,'studio'),row);
 const base={profile:'motion',state:'done'};
 test('a high numerical score cannot hide a phase conflict',()=>{
   const row={...base,audition:{status:'passed',candidates:[

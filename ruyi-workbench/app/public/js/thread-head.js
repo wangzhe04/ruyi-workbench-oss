@@ -42,8 +42,8 @@ export const THREAD_ORIGIN_KEYS = Object.freeze({
 });
 
 // 管家条的三句话（§2.5／§4.5）。判据只有两个布尔：管家盯没盯（row.watched）、用户此刻坐没坐在
-// 这条线程上（row.seatedBy === 'user'）。第三句不是新状态，是「盯着」的一个诚实补充：按 §2.1
-// 第 12 条，你坐着的时候它看得见但不动手。
+// 这条线程上（row.seatedBy === 'user'）。第三句不是新状态，是「盯着」的一个诚实补充：你在这条里的时候
+// 它照样会递话、续跑（2026-12-22 用户改的口径），所以把「你随时可以插话或叫停」说在明处。
 export function stewardBandKey(watched, seatedByUser) {
   if (!watched) return 'threadHead.steward.seeing';
   return seatedByUser ? 'threadHead.steward.watchingSeated' : 'threadHead.steward.watching';
@@ -149,7 +149,7 @@ export function createThreadHead({
       clear: () => {
         if (input.value !== original) return;
         input.value = '';
-        try { input.dispatchEvent(new Event('input', { bubbles: true })); } catch { /* 缺 Event 构造器的环境不致命 */ }
+        try { input.dispatchEvent(new Event('input', { bubbles: true })); document_.dispatchEvent(new CustomEvent('ruyi:composer-taken')); } catch { /* 缺 Event 构造器的环境不致命 */ }
         try { globalThis.localStorage?.removeItem('wcw.draft'); } catch { /* 本机偏好不可用不影响本次交接 */ }
       },
     };

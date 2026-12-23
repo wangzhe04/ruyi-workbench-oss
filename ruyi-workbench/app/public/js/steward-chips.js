@@ -1244,5 +1244,14 @@ export function stewardSayFromPartial(raw) {
   }
   // 尾部可能停在半个 unicode 转义上，JSON.parse 会炸 —— 先丢掉那半截。
   const safe = body.replace(new RegExp('\\\\u[0-9a-fA-F]{0,3}$'), '');
-  try { return JSON.parse('"' + safe + '"'); } catch { return ''; }
+  // 路径里没转义的反斜杠（C:\work\new）会让整段解析失败；终态由服务端修好，这里只保证边写边看得见。
+  const fixed = body.replace(/[A-Za-z]:(?:\\(?!\\)[^\s"\\]*)+/g, part => part.replace(/\\/g, '\\\\')).replace(/\\\\|\\(?!["\\/bfnrtu])/g, '\\\\');
+  for (const text of [safe, fixed]) { try { return JSON.parse('"' + text + '"'); } catch { /* next */ } }
+  return '';
+}
+// 历史里没有盖章的回答（停止、崩溃、旧版本留下的）只有模型的原始文本。是内部信封就取 say，取不到就回空串，绝不把 JSON 端给用户。
+export function stewardReadableContent(raw) {
+  const text = String(raw == null ? '' : raw);
+  if (!/^\s*(?:```\w*\s*)?[{[]/.test(text) && !/"(?:say|acts)"\s*:/.test(text)) return text;
+  return stewardSayFromPartial(text);
 }

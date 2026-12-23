@@ -229,14 +229,15 @@ for (const [group, commands] of Object.entries(HIT)) {
     ['winget install Git.Git', 'install'],
     ['curl -X POST https://x.example -d a=1', 'outbound_send'],
     ['git push origin main', 'push_remote'],
+    ['taskkill /IM chrome.exe', 'close_program'],
   ];
   const catWrong = CAT.filter(([cmd, category]) => {
     const r = stewardExemptReason('script_run', { command: cmd });
     return !(r && r.by === 'command_text' && r.category === category && typeof STEWARD_EXEMPT_CATEGORY_LABELS[category] === 'string');
   }).map(([cmd]) => cmd);
-  ok(catWrong.length === 0, '⑥ ④ 五组各报自己的类别键，且每个键都有人话标签' + (catWrong.length ? ' → 不符: ' + catWrong.join(' | ') : ''));
-  ok(JSON.stringify(Object.values(STEWARD_EXEMPT_CATEGORY_LABELS)) === JSON.stringify(['删数据', '改系统', '装卸载', '对外发送', '推送远端']),
-    '⑥ ④ 类别人话恰好五个（删数据/改系统/装卸载/对外发送/推送远端）');
+  ok(catWrong.length === 0, '⑥ ④ 六组各报自己的类别键，且每个键都有人话标签' + (catWrong.length ? ' → 不符: ' + catWrong.join(' | ') : ''));
+  ok(JSON.stringify(Object.values(STEWARD_EXEMPT_CATEGORY_LABELS)) === JSON.stringify(['删数据', '改系统', '装卸载', '对外发送', '推送远端', '访问外部网络', '关程序']),
+    '⑥ ④ 类别人话恰好七个（访问外部网络不属豁免，只走代批那几道闸）');
   const sw = stewardExemptReason('http_request', { method: 'POST', url: 'https://x.example' });
   ok(sw && sw.by === 'structured_write' && sw.category === 'outbound_send', '⑥ ④ 结构化对外写 -> structured_write / outbound_send');
   ok(stewardExemptReason('script_run', { command: 'npm test' }) === null && stewardExemptReason('script_run') === null,
@@ -339,8 +340,8 @@ for (const [group, commands] of Object.entries(HIT)) {
     return JSON.stringify(first) !== JSON.stringify(r) || (h.hits.length > 0) !== stewardToolPermanentlyExempt(name, input);
   });
   ok(eqDrift.length === 0, `⑦ ${shapes.length} 个样本上 hits[0] ≡ stewardExemptReason、hits 非空 ≡ 布尔判据` + (eqDrift.length ? ' → 漂移: ' + brief(eqDrift.slice(0, 3)) : ''));
-  ok(JSON.stringify(LABELS) === JSON.stringify({ delete_data: '删数据', system_change: '改系统', install: '装卸载', outbound_send: '对外发送', push_remote: '推送远端' }),
-    '⑦ 五个类别键与人话标签逐字节不变');
+  ok(JSON.stringify(LABELS) === JSON.stringify({ delete_data: '删数据', system_change: '改系统', install: '装卸载', outbound_send: '对外发送', push_remote: '推送远端', network: '访问外部网络', close_program: '关程序' }),
+    '⑦ 七个类别键与人话标签逐字节不变');
 
   // tier 口径单点：read/edit 只看名字，其余带 input。
   const probe = { command: 'git push' };
@@ -500,9 +501,9 @@ for (const [group, commands] of Object.entries(HIT)) {
   ok(JSON.stringify(STEWARD_EXEMPT_DELEGATION_GATES) === JSON.stringify(['switch_off', 'mode', 'not_watched', 'floor', 'scan_limit', 'indirect_command', 'absolute_target', 'tainted', 'risk_note', 'hourly_cap'])
     && Object.isFrozen(STEWARD_EXEMPT_DELEGATION_GATES),
     `⑧ 闸名表十项、顺序固定、冻结（实得 ${brief(STEWARD_EXEMPT_DELEGATION_GATES)}）`);
-  ok(STEWARD_EXEMPT_DELEGATIONS_PER_HOUR === 6 && STEWARD_EXEMPT_DELEGATION_TEXT_MAX === 300
+  ok(STEWARD_EXEMPT_DELEGATIONS_PER_HOUR === 20 && STEWARD_EXEMPT_DELEGATION_TEXT_MAX === 300
     && STEWARD_EXEMPT_DELEGATION_TEXT_MAX === STEWARD_EXEMPT_EXCERPT_CHARS,
-    `⑧ 每小时 6 次；全文上限【就是摘录长度】（实得 ${brief([STEWARD_EXEMPT_DELEGATIONS_PER_HOUR, STEWARD_EXEMPT_DELEGATION_TEXT_MAX, STEWARD_EXEMPT_EXCERPT_CHARS])}）`);
+    `⑧ 每小时 20 次；全文上限【就是摘录长度】（实得 ${brief([STEWARD_EXEMPT_DELEGATIONS_PER_HOUR, STEWARD_EXEMPT_DELEGATION_TEXT_MAX, STEWARD_EXEMPT_EXCERPT_CHARS])}）`);
 
   const pass = verdictOf(facts(DEL));
   ok(pass.delegable === true && pass.blockedBy === null && JSON.stringify(pass.categories) === '["delete_data"]',
@@ -724,6 +725,10 @@ for (const [group, commands] of Object.entries(HIT)) {
     ok(verdictOf(facts('curl -X POST https://h -d x', { taint: tainted })).blockedBy === 'tainted', '⑧ 闸 8：读过网页后 curl POST（对外发送）→ tainted');
     ok(verdictOf(facts(DEL, { taint: tainted })).delegable === true, '⑧ 闸 8：同样的污染，删文件类仍可代批（拍板 3）');
     ok(verdictOf(facts('winget install x', { taint: tainted })).delegable === true, '⑧ 闸 8：同样的污染，装卸软件类仍可代批');
+    const close = verdictOf(facts('Get-Process WINWORD | Stop-Process -Force', { taint: tainted }));
+    ok(close.delegable === true && JSON.stringify(close.categories) === '["close_program"]', `⑧ 关程序类可代批（实得 ${brief(close)}）`);
+    ok(verdictOf(facts('git reset --hard')).delegable === true && verdictOf(facts('git -C D:\\repo reset --hard')).blockedBy === 'absolute_target', '⑧ git 丢改动按删数据算：相对目标可代批，写了盘符的不行');
+    ok(verdictOf(facts('Format-Volume -DriveLetter D')).blockedBy === 'floor', '⑧ 清盘永远不代批');
     ok(verdictOf(facts(PUSH, { taint: undefined })).blockedBy === 'tainted' && verdictOf(facts(PUSH, { taint: { tainted: 'no' } })).blockedBy === 'tainted',
       '⑧ 闸 8：污染事实缺席 / 不是严格 false → 按污染算');
     const mixedPushDel = verdictOf(facts('Remove-Item .\\a -Recurse; git push', { taint: tainted }));
@@ -731,8 +736,8 @@ for (const [group, commands] of Object.entries(HIT)) {
   }
   // 闸 9 理由 / 闸 10 窗口。
   ok(verdictOf(facts(DEL, { riskNote: '' })).blockedBy === 'risk_note' && verdictOf(facts(DEL, { riskNote: '   ' })).blockedBy === 'risk_note', '⑧ 闸 9：没写理由 / 只有空白 → risk_note');
-  ok(verdictOf(facts(DEL, { recentCount: 5 })).delegable === true && verdictOf(facts(DEL, { recentCount: 6 })).blockedBy === 'hourly_cap'
-    && verdictOf(facts(DEL, { recentCount: 'x' })).blockedBy === 'hourly_cap', '⑧ 闸 10：窗口里已有 5 次 → 第 6 次过；已有 6 次 → hourly_cap；计数读不懂按满算');
+  ok(verdictOf(facts(DEL, { recentCount: 19 })).delegable === true && verdictOf(facts(DEL, { recentCount: 20 })).blockedBy === 'hourly_cap'
+    && verdictOf(facts(DEL, { recentCount: 'x' })).blockedBy === 'hourly_cap', '⑧ 闸 10：窗口里已有 19 次 → 第 20 次过；已有 20 次 → hourly_cap；计数读不懂按满算');
 
   // riskNote 清洗。
   ok(stewardExemptRiskNote('  <b>删掉临时目录</b>\n只动工作文件夹  ') === '＜b＞删掉临时目录＜/b＞ 只动工作文件夹', `⑧ riskNote 折行＋中和尖括号＋去首尾空白（实得 ${brief(stewardExemptRiskNote('  <b>删掉临时目录</b>\n只动工作文件夹  '))}）`);

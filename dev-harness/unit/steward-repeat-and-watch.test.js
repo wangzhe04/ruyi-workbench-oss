@@ -111,11 +111,11 @@ test('看管:已经是那样就直接说好;用户亲口要求就办;管家自�
   assert.deepEqual(act.confirmItems, ['任务 ' + id, '交给管家看管']);
 });
 
-test('自带技能由管家自己挑,不再要按钮(项目里的技能仍要,见 steward-thread-resources.e2e)', async () => {
+test('技能由管家自己挑、自己开,不再要按钮', async () => {
   const made = await s.StewardHooks.threadNew({ brief: { userText: '把销售表按月份拆开' }, skills: ['spreadsheet-analysis'] }, turn('把销售表按月份拆开'));
   assert.equal(made.ok, true, JSON.stringify(made)); assert.deepEqual(made.skills, ['spreadsheet-analysis']); await idle(made.sessionId);
   const toggled = await s.StewardHooks.skillToggle({ sessionId: made.sessionId, skills: [] }, turn('看看'));
-  assert.equal(toggled.error, 'propose_required', '改已有线程的技能照旧要用户按');
+  assert.deepEqual([toggled.ok, toggled.skills], [true, []], '改已有线程的技能也直接生效');
 });
 
 test('能力目录:定时任务关着就列在做不了里,并说怎么打开', async () => {

@@ -47,12 +47,23 @@ test('a turn starts small and the words of the user bring only the front tools o
 });
 
 test('the directory stays the same while tools load and while a server is away', () => {
+  // Set up, but not connected right now. One that is no longer set up leaves the list (protocol-review-fixes [R4]).
+  const setUp = { ...base, externalMcpServers: ['toolbox-kimodo', 'crm', 'shop'].map(id => ({ id, label: id, command: 'node', args: ['x.js'], enabled: true })) };
   const s = state('hello', {}, 'stable-1'), text = s.directory();
   s.open({ names: ['git_status'] }, { cheap: true });
   assert.equal(s.directory(), text);
-  const later = srv.createToolLoadingState(base, 'git', null, srv.buildOpenAiTools(base, null, {}), {}, 'stable-1');
+  const later = srv.createToolLoadingState(setUp, 'git', null, srv.buildOpenAiTools(base, null, {}), {}, 'stable-1');
   assert.equal(later.directory(), text);
   assert.ok(!later.resolve('crm__export').item, 'a listed tool that is away does not run');
+  // Right after a start git and network are not probed yet.
+  const cold = srv.createToolLoadingState(setUp, 'hello', null, srv.buildOpenAiTools(base, { gitCli: false, network: { online: null }, provisional: true }, {}), {}, 'stable-1');
+  assert.ok(!cold.catalog.some(x => x.name === 'git_status'));
+  assert.equal(cold.directory(), text);
+  // After a restart it comes from the session.
+  const saved = later.savedDirectory();
+  const restarted = opts => { const config = { ...setUp, ...opts }; return srv.createToolLoadingState(config, 'hello', null, srv.buildOpenAiTools(config, null, {}), {}, 'stable-' + JSON.stringify(opts), { restoredDirectory: JSON.parse(JSON.stringify(saved)) }).directory(); };
+  assert.equal(restarted({}), text);
+  assert.doesNotMatch(restarted({ allowCommandTools: false }), /script_run|shell_kill/, 'what was switched off leaves it');
 });
 
 test('names are found without prefix and in another spelling, and never guessed between two', () => {
@@ -83,13 +94,11 @@ test('tool_open answers in one step, by names, by need and by server', () => {
   assert.equal(s.open({}).ok, false);
 });
 
-test('a tool gets its own schema when that is cheap, when it keeps being used, or after a compaction', () => {
-  const s = state();
-  assert.deepEqual(s.used('git_status'), []);
-  assert.deepEqual(s.used('git_status'), []);
-  assert.deepEqual(s.used('git_status'), ['git_status']);
-  for (let i = 0; i < 5; i++) assert.deepEqual(s.used('crm__export'), []);
-  assert.deepEqual(s.settle(), ['crm__export']);
+test('a tool gets its own schema when that is cheap or after a compaction, not in the middle of a long conversation', () => {
+  const s = state(), before = names(s);
+  for (let i = 0; i < 5; i++) for (const name of ['git_status', 'crm__export']) assert.deepEqual(s.used(name), []);
+  assert.deepEqual(names(s), before, 'the schemas in front of the conversation stay the same');
+  assert.deepEqual(s.settle().sort(), ['crm__export', 'git_status']);
   assert.deepEqual(s.settle(), []);
   assert.deepEqual(state().used('crm__export', { cheap: true }), ['crm__export']);
 });
@@ -119,12 +128,44 @@ test('a valid call is not taken for a guess', () => {
   assert.match(run({ properties: { q: { type: 'string' } } }, { q: 'a', z: 1 }).error, /Unknown: z/);
 });
 
+test('a parameter a built-in tool does not have is renamed or named, never dropped without a word', async () => {
+  const { routeToolCall } = srv.dispatchTestHooks, s = state();
+  const call = (name, args) => { const tc = routeToolCall({ id: '1', name, rawArgs: JSON.stringify(args) }, s); return [JSON.parse(tc.rawArgs), tc.ignoredArguments]; };
+  assert.deepEqual(call('file_search', { pattern: 'x', path: 'src' }), [{ pattern: 'x', root: 'src' }, undefined]);
+  assert.deepEqual(call('tool_call', { name: 'file_search', arguments: { pattern: 'x', path: 'src' } }), [{ pattern: 'x', root: 'src' }, undefined]);
+  assert.deepEqual(call('script_run', { code: '1', lang: 'python', force: true }), [{ code: '1', force: true, language: 'python' }, undefined]);
+  assert.deepEqual(call('file_search', { pattern: 'x', root: 'a', path: 'b', fuzzy: 1 }), [{ pattern: 'x', root: 'a' }, ['path', 'fuzzy']]);
+  assert.deepEqual(call('file_read', { path: 'a.txt', lineOffset: 1 }), [{ path: 'a.txt', lineOffset: 1 }, undefined]);
+  const kept = JSON.stringify({ path: 'x', extra: 1 });
+  assert.equal(routeToolCall({ id: '1', name: 'crm__find_customer', rawArgs: kept }, state('hello', { toolLoadingMode: 'full' })).rawArgs, kept, 'a connector checks its own parameters');
+});
+
+test('tool_open says so when nothing fits, and a real match still comes first', () => {
+  const s = state(), need = text => s.open({ need: text });
+  for (const text of ['渲染或预览 Excel 图表为图片或 PDF', '创建 Word docx 文档', 'create a Word document']) {
+    const r = need(text);
+    assert.deepEqual(r.tools, [], text); assert.match(r.note, /^No built-in tool does this: .*script_run.*python-docx.*office-automation/, text);
+  }
+  const mail = need('发送邮件');
+  assert.deepEqual(mail.tools, []); assert.ok(mail.maybe.length); assert.match(mail.note, /No tool matches well.*script_run/);
+  assert.doesNotMatch(state('hello', { allowCommandTools: false }).open({ need: '发送邮件' }).note, /script_run/);
+  const first = r => (r.direct || []).concat((r.tools || []).map(t => t.name));
+  for (const [text, name] of [['复制文件', 'file_copy'], ['把 PDF 转成文字', 'file_read'], ['打开 Word 文档', 'office_open'], ['take a screenshot', 'desktop_screenshot'], ['unzip an archive', 'archive_unzip']])
+    assert.ok(first(need(text)).includes(name), text);
+});
+
 test('an MCP tool named like a built-in one is shown and reached by its full name', () => {
   const same = [tool('fs__git_status'), tool('fs__stat')], r = { fs__git_status: { serverId: 'fs', toolName: 'git_status' }, fs__stat: { serverId: 'fs', toolName: 'stat' } };
   const s = srv.createToolLoadingState(base, 'hello', null, srv.buildOpenAiTools(base, null, {}).concat(same), r);
   assert.match(s.directory(), /^- MCP fs: fs__git_status stat$/m);
   assert.equal(s.resolve('git_status').item.bridged, false);
   assert.deepEqual(s.open({ server: 'fs' }).tools.map(t => t.name), ['fs__git_status', 'stat']);
+  // Another spelling of a built-in name would run the built-in tool as well.
+  const spelled = ['web-search', 'file.read', 'Git-Diff', 'tool-call', 'web-lookup'], r2 = Object.fromEntries(spelled.map(n => ['fs__' + n, { serverId: 'fs', toolName: n }]));
+  const other = srv.createToolLoadingState(base, 'hello', null, srv.buildOpenAiTools(base, null, {}).concat(spelled.map(n => tool('fs__' + n))), r2);
+  const shown = other.open({ server: 'fs' }).tools.map(t => t.name);
+  assert.deepEqual([...shown].sort(), ['fs__Git-Diff', 'fs__file.read', 'fs__tool-call', 'fs__web-search', 'web-lookup']);
+  for (const name of shown) assert.equal(other.resolve(name).item.bridged, true, name);
 });
 
 test('a longer conversation keeps its tools whatever the next message says', () => {
@@ -257,6 +298,22 @@ test('tool_call runs the real tool, shows its name and keeps the call of the mod
   assert.equal(replies[2].closest[0].name, 'file_copy');
   assert.equal(replies[3].ok, false);
   assert.match(replies[3].argsGuide, /\*:/);
+});
+
+test('the working folder note says when it is not a Git repository, and an ignored parameter is named in the reply', async () => {
+  const note = r => JSON.stringify(r.last.messages).match(/(?:工作目录：|Current working directory: )[^\n]*?(?=\\n|"|<)/)[0];
+  const plain = await turn([['file_search', { pattern: 'one', path: '.', fuzzy: true }, 'c1']]);
+  assert.match(note(plain), /不是 Git 仓库|not a Git repository/);
+  assert.doesNotMatch(plain.last.messages[0].content, /绝对 Windows 路径|absolute Windows path/, 'the folder is known, so names are relative');
+  assert.deepEqual([plain.replies[0].matches.length > 0, plain.replies[0].ignoredArguments], [true, ['fuzzy']], JSON.stringify(plain.replies[0]).slice(0, 300));
+  fs.mkdirSync(path.join(ws, '.git'));
+  try { assert.doesNotMatch(note(await turn([])), /Git/); } finally { fs.rmdirSync(path.join(ws, '.git')); }
+});
+
+test('no tool schema offers or asks for absolute paths where relative ones work', () => {
+  const tools = Object.fromEntries(srv.buildOpenAiTools(base, null, {}).map(t => [t.function.name, t.function]));
+  for (const name of ['file_list', 'glob', 'project_snapshot']) assert.ok(!tools[name].parameters.properties.absolute, name);
+  assert.doesNotMatch(JSON.stringify([tools.archive_zip, tools.archive_unzip, tools.data_profile, tools.http_download].map(t => t.parameters)), /绝对路径|absolute path/);
 });
 
 test('storing the interface language between two messages leaves everything that was sent as it was', async () => {

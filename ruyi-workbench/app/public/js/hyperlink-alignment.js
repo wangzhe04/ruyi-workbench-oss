@@ -1,10 +1,10 @@
 import { el } from './util.js';
 import { text, button, label, numberField, note, badge, group, date, progress, feedback } from './hyperlink-controls.js';
-import { rows, positive, count, refRun, digest, cuePlacement, alignedEdit, timedLayer } from './hyperlink-model.js';
+import { rows, positive, count, refRun, digest, cuePlacement, timedLayer, alignedEdit, mediaKind, cuePrecisions } from './hyperlink-core.js';
 import { pointEditor } from './hyperlink-anchors.js';
 
-const kinds={subtitle:'layerSubtitle',transcript:'layerTranscript',audio:'layerAudio',video:'layerVideo'};
-const precision=p=>text('precision.'+(['cue','chunk','energy','declared'].includes(p)?p:'unknown'));
+const kinds={subtitle:'layerSubtitle',transcript:'layerTranscript',audio:'layerAudio',video:'layerVideo',image:'kind.image',text:'kind.text'};
+const precision=p=>text('precision.'+([...cuePrecisions,'declared'].includes(p)?p:'unknown'));
 const signed=n=>(n>0?'+':'')+n;
 const active=(ctx,host)=>!ctx.signal.aborted && host.isConnected;
 const moving=(move,p)=>text(move==='motion'?'moveMotion':p==='energy'?'moveSound':'moveCue');
@@ -12,7 +12,7 @@ const shiftText=a=>text('shift',{what:moving(a.move,a.precision),from:a.fromMs,t
 
 export function anchorEvidence(host,anchor) {
   if (!anchor || !['motion','cue'].includes(anchor.move) || !count(anchor.fromMs) || !count(anchor.toMs) ||
-      anchor.toMs-anchor.fromMs!==anchor.deltaMs || !['cue','chunk','energy'].includes(anchor.precision)) return;
+      anchor.toMs-anchor.fromMs!==anchor.deltaMs || !cuePrecisions.includes(anchor.precision)) return;
   const summary=el('div','hl-tools hl-anchor');
   summary.append(badge(text('alignmentSaved')),note(shiftText(anchor)),badge(precision(anchor.precision)));
   if (count(anchor.sourceFrame)) summary.append(badge(text('frame',{frame:anchor.sourceFrame})));
@@ -50,7 +50,7 @@ export function trackEditor(head,track,ctx,reload) {
 }
 
 function mediaTitle(item) {
-  return [text(kinds[item.type]),date(item.updated),item.sha256.slice(0,8)].filter(Boolean).join(' · ');
+  return [text(kinds[mediaKind(item.type)]),date(item.updated),item.sha256.slice(0,8)].filter(Boolean).join(' · ');
 }
 
 // Existing media is registered through the normal file_read tool. The browser
@@ -66,7 +66,7 @@ export function mountMedia(host,ctx) {
     try {
       const data=await query('media',{offset},signal);
       if (!active(ctx,panel)) return;
-      const items=rows(data.items,20).filter(i=>refRun(i?.ref) && digest(i.sha256) && Object.hasOwn(kinds,i.type));
+      const items=rows(data.items,20).filter(i=>refRun(i?.ref) && digest(i.sha256) && Object.hasOwn(kinds,mediaKind(i.type)));
       panel.replaceChildren();
       if (items.length) {
         const picker=el('select');
@@ -80,7 +80,7 @@ export function mountMedia(host,ctx) {
           const form=el('form','hl-tools');
           const facts=el('div','hl-tools');
           facts.append(badge(precision(item.precision)));
-          const sound=item.precision==='energy' && item.type==='audio';
+          const sound=item.precision==='energy' && mediaKind(item.type)==='audio';
           if (positive(item.cueCount)) facts.append(badge(text(sound?'soundCount':'cueCount',{n:item.cueCount})));
           if (known) facts.append(badge(text('duration',{ms:item.durationMs})));
           const at=numberField('atMs',0,0,86399999);
@@ -100,7 +100,7 @@ export function mountMedia(host,ctx) {
             if (!count(atMs) || !positive(outMs) || atMs+outMs>86400000) {
               status.replaceChildren(progress(text('windowError')));return;
             }
-            const addLayer={ref:item.ref,atMs,lane:item.type,...(!known ? {outMs} : {})};
+            const addLayer={ref:item.ref,atMs,lane:mediaKind(item.type),...(!known ? {outMs} : {})};
             commit(status,submit,{addLayer},text('mediaDraft',{track,n:head.revision,ref:item.ref,atMs,outMs}));
           };
           details.replaceChildren(facts,form,status);

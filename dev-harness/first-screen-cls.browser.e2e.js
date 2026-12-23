@@ -49,7 +49,7 @@ const BOOT_WATCH = `
       window.__bootFrames.push({ boot: shell.hasAttribute('data-boot'),
         composerVisible: !!composer && getComputedStyle(composer).visibility === 'visible' });
     }
-    if (window.__bootFrames.length < 400) requestAnimationFrame(tick);
+    if (window.__bootFrames.length < 3000) requestAnimationFrame(tick);   // 3.1 起从第一帧就在管家视角（配置没到也不翻走），慢机器上要多记一会儿
   };
   requestAnimationFrame(tick);`;
 

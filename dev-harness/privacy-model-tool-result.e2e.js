@@ -128,7 +128,7 @@ async function check(label, work) { try { await work(); t.ok(true, label); } cat
       const secret = 'synthetic-rejected-argument@example.test';
       const target = path.join(work, 'never-write.txt');
       const session = await app.createSession({ cwd: work, title: 'Synthetic rejected argument' });
-      step = { name: 'file_write', args: { path: target, content: 'do not write', extra: JSON.parse(deepJson(secret)) }, id: 'call-rejected-argument', requests: [] };
+      step = { name: 'file_write', args: { path: target, content: JSON.parse(deepJson(secret)) }, id: 'call-rejected-argument', requests: [] };
       const before = state.executions.length, events = [];
       await app.runSessionTurn({ sessionId: session.id, message: 'Evaluate the synthetic tool proposal and finish.', source: 'user', onEvent: event => events.push(event) });
       assert.equal(events.findLast(event => event.type === 'result')?.ok, true);

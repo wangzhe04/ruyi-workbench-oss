@@ -21,6 +21,13 @@
 //   · error.401.no-failover:状态 401、报文含 "tool" 字样,修前 toolsRejected:true(整回合去掉工具重打),现在只有 400 / 422 才判工具被拒 → false。
 //   新增:200 回体里装着 error(chat)、content_filter、Responses incomplete 的 content_filter、500 报文含 function、422 工具被拒、429 带 Retry-After、
 //   流中途断线(undici 的 TypeError('terminated') + cause)。
+//
+// 2026-12 协议修复(三协议走查)【有意】改变的金样:
+//   · error.400.plain.responses-with-tools-function-text:「function name invalid」只是报文里有 function 字样,修前 toolsRejected:true
+//     (整回合悄悄失去全部工具),现在 false、把 400 如实报出来;
+//   · error.400.stream-options-retry:结果多一个 dropped(去掉了哪个字段,07 据它按「端点 + 模型」记住),模型名换成 m-strict;
+//   · error.400.plain.responses-with-tools-function-text:多了 toolsRejected / toolsUnclear —— 说的是工具又看不出哪一件,这一回合不带工具答完(2026-12-22);
+//   · nonstream.responses:回体里的 refusal 段修前被丢掉,现在并进正文、finishReason 记 content_filter。
 // 金样:dev-harness/fixtures/provider-wire-stream.golden.json。只有在【有意】改变流式解码行为时才重录:
 //   RUYI_RECORD_GOLDEN=1 node --test dev-harness/unit/provider-wire-stream.test.js
 // 重录必须在 PR 里说明改了哪条语料的哪个字段、为什么。
@@ -282,7 +289,8 @@ const CASES = {
   'error.400.tools-rejected': { body: CHAT_BODY_TOOLS, steps: [{ status: 400, text: '{"error":{"message":"tools are not supported for this model"}}' }] },
   'error.400.context-overflow': { body: CHAT_BODY_TOOLS, steps: [{ status: 400, text: '{"error":{"message":"This model\'s maximum context length is 8192 tokens"}}' }] },
   'error.400.context-overflow.no-tools': { body: CHAT_BODY, steps: [{ status: 400, text: 'prompt is too long: 250000 tokens > 200000 maximum' }] },
-  'error.400.stream-options-retry': { body: CHAT_BODY, steps: [
+  // 单独一个模型名:拒收记在「端点 + 模型」名下,之后同模型的请求不再带 stream_options,会改掉后面语料的请求体。
+  'error.400.stream-options-retry': { body: { ...CHAT_BODY, model: 'm-strict' }, steps: [
     { status: 400, text: '{"error":"unknown field stream_options"}' },
     { chunk: 64, sse: sse({ choices: [{ delta: { content: '重试成功' } }] }, '[DONE]') }] },
   'error.400.stream-options-retry-fails-again': { body: CHAT_BODY, steps: [
@@ -488,6 +496,140 @@ test('w1-provider:200 回体里的失败 / content_filter / Retry-After / toolsR
     assert.equal(r.thrown.message, 'The operation was aborted', 'AbortError 的 message 不动');
   } finally { global.fetch = realFetch; }
 });
+
+// 2026-12 协议修复:每条先在修前的实现上看过红。模型名各用各的 —— 拒收按「端点 + 模型」记在进程里。
+const bodyOf = fetch => JSON.parse(fetch.body);
+const okChat = { sse: sse({ choices: [{ delta: { content: 'ok' }, finish_reason: 'stop' }] }, '[DONE]') };
+const okResp = { sse: sse({ type: 'response.output_text.delta', delta: 'ok' }, { type: 'response.completed', response: {} }) };
+async function withFetch(work) { const real = global.fetch; try { await work(); } finally { global.fetch = real; } }
+
+test('400 只去掉点名的字段、工具留着;报文真说不支持工具才算 toolsRejected', () => withFetch(async () => {
+  const cases = [
+    ['reasoning_effort', { ...CHAT_BODY_TOOLS, model: 'e1', reasoning_effort: 'max' }, "Invalid value: 'max'. Supported values are: 'low', 'medium', and 'high'.", okChat],
+    ['reasoning_effort', { ...CHAT_BODY_TOOLS, model: 'e2', reasoning_effort: 'none' }, 'Function tools with reasoning_effort are not supported for this model in /v1/chat/completions.', okChat],
+    ['tool_choice', { ...CHAT_BODY_TOOLS, model: 'e3' }, '{"error":{"message":"deepseek-reasoner does not support this tool_choice"}}', okChat],
+    ['reasoning', { ...RESP_BODY_TOOLS, model: 'e4', reasoning: { effort: 'max' } }, '{"error":{"message":"Unsupported value","param":"reasoning.effort"}}', okResp],
+  ];
+  for (const [field, body, said, ok] of cases) {
+    const r = await runCase({ body, steps: [{ status: 400, text: said }, ok] });
+    assert.equal(r.result.text, 'ok', said);
+    assert.deepEqual(bodyOf(r.fetches[1]), (({ [field]: gone, ...rest }) => rest)(body), field + ':只少这一个字段');
+    assert.deepEqual(r.result.dropped, [{ field, value: body[field] }]);
+    const next = await runCase({ body, steps: [ok] });
+    assert.ok(!(field in bodyOf(next.fetches[0])), field + ':同一端点 + 模型记住了,不再每发先吃一次 400');
+    assert.equal(next.result.dropped, undefined, '记住之后不再重复提示');
+  }
+  // 记的是「字段 + 取值」:只拒 max 的端点,改选 high 照发
+  const high = await runCase({ body: { ...CHAT_BODY_TOOLS, model: 'e1', reasoning_effort: 'high' }, steps: [okChat] });
+  assert.equal(bodyOf(high.fetches[0]).reasoning_effort, 'high');
+  // 先后拒两样:各去一样,仍在一发里救回来
+  const both = await runCase({ body: { ...CHAT_BODY_TOOLS, model: 'e5', reasoning_effort: 'max' }, steps: [{ status: 400, text: 'unknown field stream_options' }, { status: 400, text: 'reasoning_effort: not supported' }, okChat] });
+  assert.deepEqual([both.result.text, both.fetches.length, bodyOf(both.fetches[2]).tools.length], ['ok', 3, 1]);
+  // 没有可去的字段:如实报出来,工具不撤
+  for (const [i, said] of ["Invalid 'tools[3].function.name': string does not match pattern", 'function name invalid', 'messages with role \'tool\' must be a response to a preceding message with \'tool_calls\'', 'thinking.type.between_tools is not supported for this model'].entries()) {
+    const r = await runCase({ body: { ...CHAT_BODY_TOOLS, model: 'n' + i }, steps: [{ status: 400, text: said }] });
+    // 2026-12-22 独立复审:说的是工具、又看不出是哪一件的,这一回合不带工具把话答完(toolsUnclear:明说、不记住),不让整个回合失败。
+    assert.deepEqual([r.result.toolsRejected, r.result.toolsUnclear === true, r.fetches.length], [i < 2, i < 2, 1], said);
+  }
+  for (const [i, said] of ['registry.ollama.ai/library/gemma:2b does not support tools', 'No endpoints found that support tool use: this model does not support tool use', '{"detail":"tools: Extra inputs are not permitted"}', 'Unsupported parameter: tools', '当前模型不支持工具调用', 'Function calling is not enabled for models/gemma-3'].entries()) {
+    const r = await runCase({ body: { ...CHAT_BODY_TOOLS, model: 'u' + i }, steps: [{ status: 400, text: said }] });
+    assert.equal(r.result.toolsRejected, true, said);
+  }
+  // vLLM 没开自动工具解析:先去掉 tool_choice 试一次,还不行才算不支持工具
+  const vllm = '"auto" tool choice requires --enable-auto-tool-choice and --tool-call-parser to be set';
+  const r = await runCase({ body: { ...CHAT_BODY_TOOLS, model: 'v1' }, steps: [{ status: 400, text: vllm }, { status: 400, text: vllm }] });
+  assert.deepEqual([r.result.toolsRejected, r.fetches.length, 'tool_choice' in bodyOf(r.fetches[1])], [true, 2, false]);
+}));
+
+test('400 点名某一个工具的定义:只去掉那一个,其余照发并记住', () => withFetch(async () => {
+  const chatTool = name => ({ type: 'function', function: { name, parameters: { type: 'object' } } });
+  const flatTool = name => ({ type: 'function', name, parameters: { type: 'object' } });
+  const messagesTool = name => ({ name, input_schema: { type: 'object' } });
+  const okMessages = { sse: sse({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }, { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'ok' } }, { type: 'message_delta', delta: { stop_reason: 'end_turn' } }, { type: 'message_stop' }) };
+  const { chat, responses, anthropic } = srv.PROVIDER_WIRE_PROTOCOLS;
+  const cases = [
+    [chat, 'one1', chatTool, "Invalid 'tools[1].function.name': string does not match pattern. Expected a string that matches the pattern '^[a-zA-Z0-9_-]+$'.", okChat],
+    [responses, 'one2', flatTool, "Invalid schema for function 'bad.tool': In context=(), 'required' is required to be supplied", okResp],
+    [anthropic, 'one3', messagesTool, "tools.1.custom.name: String should match pattern '^[a-zA-Z0-9_-]{1,128}$'", okMessages],
+  ];
+  for (const [protocol, model, tool, said, ok] of cases) {
+    const body = { model, messages: [], stream: true, tools: ['file_read', 'bad.tool', 'file_write'].map(tool) };
+    const r = await runCase({ body, protocol, steps: [{ status: 400, text: said }, ok] });
+    assert.equal(r.result.text, 'ok', said);
+    const names = fetch => bodyOf(fetch).tools.map(row => row.name || row.function.name).join();
+    assert.equal(names(r.fetches[1]), 'file_read,file_write');
+    assert.deepEqual(r.result.dropped.map(({ field, value }) => ({ field, value })), [{ field: 'tool', value: 'bad.tool' }]);
+    assert.equal(names((await runCase({ body, protocol, steps: [ok] })).fetches[0]), 'file_read,file_write', '之后不再带它');
+  }
+}));
+
+test('多包了一层的工具参数拆一次;拆不出对象的原样留给调用方拒绝', () => withFetch(async () => {
+  const plain = '{"path":"a \\"b\\" 中文"}', fenced = '```json\n' + plain + '\n```';
+  for (const [raw, want] of [[plain, plain], [JSON.stringify(plain), plain], [fenced, plain], ['', '{}'], ['{"path":"a', '{"path":"a'], ['"a"', '"a"'], [JSON.stringify('[1]'), JSON.stringify('[1]')], ['[1]', '[1]']]) {
+    const call = { index: 0, id: 'c1', type: 'function', function: { name: 'file_read', arguments: raw } };
+    const streamed = await runCase({ body: CHAT_BODY_TOOLS, steps: [{ sse: sse({ choices: [{ delta: { tool_calls: [call] }, finish_reason: 'tool_calls' }] }, '[DONE]') }] });
+    const whole = await runCase({ body: CHAT_BODY_TOOLS, steps: [{ jsonResponse: { choices: [{ finish_reason: 'tool_calls', message: { content: '', tool_calls: [call] } }] } }] });
+    assert.deepEqual([streamed.result.toolCalls[0].rawArgs, whole.result.toolCalls[0].rawArgs], [want, want], raw);
+  }
+}));
+
+test('还没有任何输出就断的流可以重试;网页 / 标错类型的 JSON 认得出', () => withFetch(async () => {
+  for (const [body, name] of [[CHAT_BODY, 'chat'], [RESP_BODY, 'responses']]) {
+    const empty = await runCase({ body, steps: [{ sse: ': keepalive\n\n' }] });
+    assert.equal(srv.providerCallIsTransient(empty.result), true, name + ':空流');
+  }
+  const cut = await runCase({ body: CHAT_BODY, steps: [CASES['chat.truncated.no-done-no-finish'].steps[0]] });
+  assert.equal(srv.providerCallIsTransient(cut.result), false, '已经吐过字:不重放');
+  const thought = await runCase({ body: CHAT_BODY, steps: [{ sse: sse({ choices: [{ delta: { reasoning_content: '想' } }] }, { error: { type: 'rate_limit_exceeded', message: 'slow' } }) }] });
+  assert.equal(srv.providerCallIsTransient(thought.result), false, '思考已经显示:不重放');
+  const html = '<!DOCTYPE html><html><body>portal</body></html>';
+  for (const step of [{ status: 200, text: html, headers: { 'content-type': 'text/html; charset=utf-8' } }, { status: 200, text: html, headers: { 'content-type': 'text/plain' } }]) {
+    const page = await runCase({ body: CHAT_BODY, steps: [step] });
+    assert.match(page.result.httpError, /returned a web page .*check the Base URL/);
+    assert.equal(srv.providerCallIsTransient(page.result), false);
+  }
+  const plain = await runCase({ body: CHAT_BODY, steps: [{ status: 200, text: JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: '正文' } }] }), headers: { 'content-type': 'text/plain' } }] });
+  assert.deepEqual([plain.result.text, plain.result.httpError], ['正文', undefined], 'content-type 标错的 JSON 照样读');
+}));
+
+test('拒答与正文开头的 <think> 段', () => withFetch(async () => {
+  const streams = [
+    [CHAT_BODY, sse({ choices: [{ delta: { refusal: '不能' } }] }, { choices: [{ delta: { refusal: '帮你' }, finish_reason: 'stop' }] }, '[DONE]')],
+    [RESP_BODY, sse({ type: 'response.refusal.delta', delta: '不能' }, { type: 'response.refusal.delta', delta: '帮你' }, { type: 'response.completed', response: {} })],
+  ];
+  for (const [body, payload] of streams) {
+    const r = await runCase({ body, steps: [{ sse: payload }] });
+    assert.deepEqual([r.result.text, r.result.finishReason], ['不能帮你', 'content_filter']);
+  }
+  const refused = await runCase({ body: CHAT_BODY, steps: [{ jsonResponse: { choices: [{ finish_reason: 'stop', message: { content: null, refusal: '不能' } }] } }] });
+  assert.deepEqual([refused.result.text, refused.result.finishReason], ['不能', 'content_filter']);
+  const parts = list => sse(...list.map(content => ({ choices: [{ delta: { content } }] })), { choices: [{ delta: {}, finish_reason: 'stop' }] }, '[DONE]');
+  for (const list of [['<think>想一想</think>\n\n答'], ['<th', 'ink>想', '一想</thi', 'nk>\n', '\n答'], [...'<think>想一想</think>\n\n答']]) {
+    const r = await runCase({ body: CHAT_BODY, steps: [{ sse: parts(list) }] });
+    assert.deepEqual([r.result.reasoning, r.result.text], ['想一想', '答'], JSON.stringify(list));
+    assert.deepEqual(srv.PROVIDER_WIRE_PROTOCOLS.chat.assistantHistoryFields(r.result), { reasoning_content: '想一想', reasoningInline: true }, '记着它原来写在正文里,下一次照原样放回正文(MiniMax 等在工具循环里要看到)');
+  }
+  const cutThought = await runCase({ body: CHAT_BODY, steps: [{ sse: parts(['<think>还没想完']) }] });
+  assert.deepEqual([cutThought.result.reasoning, cutThought.result.text], ['还没想完', '']);
+  for (const said of ['用 <think> 标签包住', '<thinner>', '<th', '先说 <think>x</think>']) {
+    const r = await runCase({ body: CHAT_BODY, steps: [{ sse: parts([said]) }] });
+    assert.deepEqual([r.result.reasoning, r.result.text], ['', said], '只认开头那一段');
+  }
+  const whole = await runCase({ body: CHAT_BODY, steps: [{ jsonResponse: { choices: [{ finish_reason: 'stop', message: { content: '<think>想</think>答' } }] } }] });
+  assert.deepEqual([whole.result.reasoning, whole.result.text], ['想', '答']);
+}));
+
+test('打开思考项不算输出:之后只有心跳的长思考不会被空闲看门狗掐掉', () => withFetch(async () => {
+  const beat = ': ping\n\n'.repeat(4);
+  const cases = [
+    [RESP_BODY, undefined, { type: 'response.output_item.added', item: { type: 'reasoning', id: 'rs_1' } }, { type: 'response.output_item.added', item: { type: 'message', id: 'm_1' } }],
+    [{ model: 'm', messages: [], stream: true }, srv.PROVIDER_WIRE_PROTOCOLS.anthropic, { type: 'content_block_start', index: 0, content_block: { type: 'thinking', thinking: '' } }, { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }],
+  ];
+  for (const [body, protocol, thinking, output] of cases) {
+    const count = opening => runCase({ body, protocol, countTouches: true, steps: [{ chunk: 4, sse: sse(opening) + beat }] });
+    assert.ok(await count(thinking) > await count(output) + 4, JSON.stringify(thinking));
+  }
+}));
 
 test('an attempt carrying protected media can prohibit internal HTTP 400 compatibility replay', async () => {
   const realFetch = global.fetch;

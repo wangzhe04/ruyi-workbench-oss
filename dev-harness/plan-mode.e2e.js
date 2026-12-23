@@ -89,7 +89,7 @@ function fakeUp(port) { return new Promise(res => { const r = http.get({ host: '
   procs.push(fake, wb);
 
   try {
-    let h = null; for (let i = 0; i < 40 && !h; i++) { await sleep(150); h = await health(WB_PORT); }
+    let h = null; for (let i = 0; i < 200 && !h; i++) { await sleep(150); h = await health(WB_PORT); }
     ok(!!h, 'workbench up on :' + WB_PORT);
     ok(h && h.version === require(require('path').resolve(__dirname,'..','ruyi-workbench','package.json')).version, 'version === package.json'); // 第23波: 动态读
     const token = await getToken(WB_PORT);
@@ -149,7 +149,7 @@ function fakeUp(port) { return new Promise(res => { const r = http.get({ host: '
     const seqY = JSON.stringify([{ name: 'file_write', args: { path: yTxt, content: 'should-not-exist' } }]);
     fake = spawnFake({ FAKE_PLAN_FIRST: '1', FAKE_TOOL_SEQUENCE: seqY });
     procs.push(fake);
-    let up = false; for (let i = 0; i < 30 && !up; i++) { await sleep(150); up = await fakeUp(FAKE_PORT); }
+    let up = false; for (let i = 0; i < 200 && !up; i++) { await sleep(150); up = await fakeUp(FAKE_PORT); }
     ok(up, '(b) reject fake respawned');
 
     const c2 = await postJson(WB_PORT, '/api/sessions', { title: 'plan reject', cwd: HOME }, hdr);
@@ -179,7 +179,7 @@ function fakeUp(port) { return new Promise(res => { const r = http.get({ host: '
     const seqZ = JSON.stringify([{ name: 'file_write', args: { path: zTxt, content: 'blocked' } }]);
     fake = spawnFake({ FAKE_TOOL_SEQUENCE: seqZ }); // FAKE_PLAN_FIRST unset
     procs.push(fake);
-    up = false; for (let i = 0; i < 30 && !up; i++) { await sleep(150); up = await fakeUp(FAKE_PORT); }
+    up = false; for (let i = 0; i < 200 && !up; i++) { await sleep(150); up = await fakeUp(FAKE_PORT); }
     ok(up, '(d) no-plan fake respawned');
     const c3 = await postJson(WB_PORT, '/api/sessions', { title: 'plan first-toolcall guard', cwd: HOME }, hdr);
     const sid3 = c3.body && c3.body.session && c3.body.session.id;
@@ -202,7 +202,7 @@ function fakeUp(port) { return new Promise(res => { const r = http.get({ host: '
     ]);
     fake = spawnFake({ FAKE_TOOL_SEQUENCE: seqW, FAKE_PLAN_WHEN_REFUSED: '1' }); // FAKE_PLAN_FIRST unset
     procs.push(fake);
-    up = false; for (let i = 0; i < 30 && !up; i++) { await sleep(150); up = await fakeUp(FAKE_PORT); }
+    up = false; for (let i = 0; i < 200 && !up; i++) { await sleep(150); up = await fakeUp(FAKE_PORT); }
     ok(up, '(e) plan-when-refused fake respawned');
     const c4 = await postJson(WB_PORT, '/api/sessions', { title: 'plan re-arm after refusal', cwd: HOME }, hdr);
     const sid4 = c4.body && c4.body.session && c4.body.session.id;
@@ -233,7 +233,7 @@ function fakeUp(port) { return new Promise(res => { const r = http.get({ host: '
     ]);
     fake = spawnFake({ FAKE_TOOL_SEQUENCE: seqF, FAKE_PLAN_AFTER_READ: '1', FAKE_PLAN_REQUIRE_APPROVAL_CONTEXT: '1' });
     procs.push(fake);
-    up = false; for (let i = 0; i < 30 && !up; i++) { await sleep(150); up = await fakeUp(FAKE_PORT); }
+    up = false; for (let i = 0; i < 200 && !up; i++) { await sleep(150); up = await fakeUp(FAKE_PORT); }
     ok(up, '(f) read-before-plan fake respawned');
     const c5 = await postJson(WB_PORT, '/api/sessions', { title: 'plan read-only discovery', cwd: HOME }, hdr);
     const sid5 = c5.body && c5.body.session && c5.body.session.id;

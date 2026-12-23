@@ -1,4 +1,4 @@
-import { count, digest } from './hyperlink-model.js';
+import { count, digest } from './hyperlink-core.js';
 import { budgetMax } from './hyperlink-brief-model.js';
 import { setMax } from './hyperlink-set-model.js';
 

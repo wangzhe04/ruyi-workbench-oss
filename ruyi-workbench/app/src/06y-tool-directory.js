@@ -9,8 +9,6 @@ const TOOL_CALL_NAME = 'tool_call';
 const TOOL_OPEN_NAME = 'tool_open';
 // Tokens of conversation behind the schemas. Below this, reading them again costs less than the detour through tool_call.
 const TOOL_LOAD_CHEAP_TOKENS = 4000;
-// A built-in tool used this often through tool_call gets its own schema. Fewer mistakes are worth one re-read.
-const TOOL_CALL_SETTLE_USES = 3;
 const TOOL_OPEN_MAX = 8;
 const TOOL_OPEN_SCHEMA_CHARS = 6000;
 const TOOL_DIRECTORY_SERVER_NAMES = 200;
@@ -60,11 +58,15 @@ function toolDirectoryMetaSchemas() {
   ];
 }
 
+// file-read, file.read and File_Read are one name to resolveToolName.
+const flatToolName = v => String(v).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+
 function toolShortName(item, bridgedRoute) {
   const bridge = item && item.bridged ? ToolDirectoryHooks.resolveBridge(bridgedRoute || {}, item.name) : null;
-  // A built-in tool of the same name would answer to the short one.
-  return bridge && bridge.toolName && item.name.endsWith(bridge.toolName) && bridge.toolName !== TOOL_CALL_NAME && bridge.toolName !== TOOL_OPEN_NAME
-    && !ToolDirectoryHooks.isNativeToolName(bridge.toolName) ? bridge.toolName : String(item && item.name || '');
+  // A built-in tool of the same name, in any spelling, would answer to the short one.
+  const flat = bridge && bridge.toolName ? flatToolName(bridge.toolName) : '';
+  return flat && item.name.endsWith(bridge.toolName) && flat !== TOOL_CALL_NAME && flat !== TOOL_OPEN_NAME
+    && !ToolDirectoryHooks.isNativeToolName(flat) ? bridge.toolName : String(item && item.name || '');
 }
 
 // Exact name, the name without its server prefix, or the same name in another spelling.
@@ -75,8 +77,7 @@ function resolveToolName(catalog, bridgedRoute, wanted) {
   const rows = catalog || [];
   const exact = rows.find(x => x.name === name);
   if (exact) return { item: exact };
-  const flat = v => String(v).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
-  const key = flat(name.replace(/^mcp__/, ''));
+  const flat = flatToolName, key = flat(name.replace(/^mcp__/, ''));
   if (key) {
     const same = rows.filter(x => flat(x.name) === key);
     if (same.length === 1) return { item: same[0] };
@@ -157,6 +158,41 @@ function toolOpenEntry(item, bridgedRoute, mode) {
 // Everything after this (permission, leases, ledger, display) sees the real tool. The wire field keeps what the
 // model wrote, for the history: a provider may refuse a history that names a tool missing from the request.
 function routeToolCall(tc, state) {
+  const routed = resolveRoutedCall(tc, state);
+  return routed && !routed.problem ? fitNativeArgs(routed, state) : routed;
+}
+
+// A built-in tool used to drop a parameter it does not know without a word: file_search {path} searched the whole
+// workspace and script_run {lang:'python'} ran PowerShell, and both looked like real answers. Clear aliases are
+// renamed before the permission check sees them, the rest is taken out and named in the result.
+const NATIVE_ARG_PACKS = new Set(['files_read', 'files_write', 'code', 'shell', 'web', 'archive', 'desktop', 'office']);
+const NATIVE_ARG_ALIASES = Object.freeze({ path: 'root', directory: 'root', cwd: 'root', lang: 'language', file_path: 'path', cmd: 'command', query: 'q' });
+const NATIVE_ARGS_UNLISTED = Object.freeze({ script_run: ['force'] });   // named by its own refusal, not by the schema
+function fitNativeArgs(tc, state) {
+  const item = state && Array.isArray(state.catalog) ? state.catalog.find(x => x && x.name === tc.name) : null;
+  const renameOnly = ['memory', 'steward'].includes(item && item.pack);   // 这两包自己会拒不认识的参数,这里只改明显的别名(query → q)
+  if (!item || item.bridged || !(renameOnly || NATIVE_ARG_PACKS.has(item.pack))) return tc;
+  const schema = item.tool && item.tool.function && item.tool.function.parameters || {}, known = schema.properties;
+  if (!known || schema.additionalProperties === false && !renameOnly) return tc;   // these refuse on their own
+  let args;
+  try { args = PrivacyGateway.executionArgs(tc); } catch { return tc; }
+  if (!args || typeof args !== 'object' || Array.isArray(args)) return tc;
+  const keep = k => Object.hasOwn(known, k) || (NATIVE_ARGS_UNLISTED[tc.name] || []).includes(k);
+  if (Object.keys(args).every(keep)) return tc;
+  const next = Object.fromEntries(Object.entries(args).filter(([k]) => keep(k))), ignored = [];
+  for (const key of Object.keys(args).filter(k => !keep(k))) {
+    const to = Object.hasOwn(NATIVE_ARG_ALIASES, key) ? NATIVE_ARG_ALIASES[key] : '';
+    if (to && Object.hasOwn(known, to) && next[to] === undefined) next[to] = args[key];
+    else if (renameOnly) next[key] = args[key];
+    else ignored.push(key.slice(0, 40));
+  }
+  return { ...tc, rawArgs: JSON.stringify(next), ...(ignored.length ? { ignoredArguments: ignored.slice(0, 8) } : {}) };
+}
+function withIgnoredArguments(tc, result) {
+  return tc.ignoredArguments && result && typeof result === 'object' && !Array.isArray(result) ? { ...result, ignoredArguments: tc.ignoredArguments } : result;
+}
+
+function resolveRoutedCall(tc, state) {
   if (!tc || typeof tc.name !== 'string' || !state || typeof state.resolve !== 'function') return tc;
   const viaCall = tc.name === TOOL_CALL_NAME;
   if (!viaCall && (tc.name.startsWith('tool_invoke_') || state.has(tc.name) || state.isOldMeta(tc.name))) return tc;

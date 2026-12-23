@@ -30,7 +30,7 @@ async function fixture(t, type='permission', options={}) {
  pendingPermissions:new Map(),pendingQuestions:new Map(),pendingPlans:new Map(),activeAgentRuns:new Map(),activeChildren:new Map([[head.id,reg]]),turnSettlers:new Map([[head.id,owner]]),
  interventionWriteChains:new Map(),interventionTransitionLocks:new Map(),interventionRecordCache:new Map(),interventionAppendCounts:new Map(),schedulerAskWaitSessions:new Map(),
  agentRunWriteChains:new Map(),agentRunLastSavedStatus:new Map(),agentRunSaveFailures:new Map(),agentRunDigestCache:new Map(),agentRunDigestWriteSeq:0,
- AGENT_RUN_PERSIST_DEGRADED_AFTER:3,AGENT_RUN_PERSIST_PAUSE_AFTER:5,BRIDGED_WRITE_PATH_ARGS:{},unprefixedBridgedName:x=>x,
+ AGENT_RUN_PERSIST_DEGRADED_AFTER:3,AGENT_RUN_PERSIST_PAUSE_AFTER:5,BRIDGED_WRITE_PATH_ARGS:{},unprefixedBridgedName:x=>x,permissionExemptCategories:()=>({}),permissionCardFacts:()=>({}), permissionOwnFolder: () => false,
  readConfig:async()=>plain(config),readSessionHeadResilient:async()=>plain(head),loadSession:async()=>plain(head),safeSessionId:x=>/^sess_[A-Za-z0-9_-]+$/.test(x)?x:null,
  normalizeCwd:x=>x,sessionDiskWriteSeqOf:()=>0,configReadFence:()=>{const v=generation;return()=>{if(v!==generation)throw Error('config changed');};},
  sessionJournalAppendStates:new Map(),encodeSessionJournalReplacement:async(_f,_s,_k,text)=>text,appendProtectedSessionJournal:async()=>false,repairMissionChangeTornTail:async()=>{},noteSessionJournalAppend:async()=>{},decodeSessionJournalText:async(_s,_k,text)=>{if(decodeError)throw Object.assign(Error('decode'),{code:decodeError});return text;},

@@ -44,7 +44,7 @@ const blk = src.match(/const NODE_SUMMARY_MAX = 2000;[\s\S]*?\nfunction buildUps
 ok(!!blk, 'P 源抽取 28b/28c 块');
 // estimateContentTokens 注入桩:~1 token / 4 字符(测预算/分级逻辑,非精确 token)。
 const estimateContentTokens = s => Math.ceil(String(s || '').length / 4);
-const g = new Function('estimateContentTokens', blk[0] + '\nreturn { deriveNodeOutputs, buildUpstreamContext, NODE_WRITE_FAMILY };')(estimateContentTokens);
+const g = new Function('estimateContentTokens', 'SubWorkspaceHooks', blk[0] + '\nreturn { deriveNodeOutputs, buildUpstreamContext, NODE_WRITE_FAMILY };')(estimateContentTokens, {});
 
 // deriveNodeOutputs:结构化 summary/verdict 优先;findings→evidence;续点写族步骤→artifacts。
 {
@@ -236,12 +236,13 @@ const prov = { id: '__context_governance_fixture__', model: 'm', contextWindow: 
   {
     const sub = [
       { role: 'user', content: 'TASK0' },
-      { role: 'assistant', content: '旧上下文 '.repeat(800) },
+      { role: 'assistant', content: '旧上下文 '.repeat(1200) },
       { role: 'user', content: 'RECENT_TAIL' },
       { role: 'assistant', content: '', tool_calls: [{ id: 'tail-1', type: 'function', function: { name: 'file_read', arguments: '{}' } }] },
       { role: 'tool', tool_call_id: 'tail-1', content: '近期工具结果' },
     ];
-    const changed = await maybeCompactSubHistory({ subHistory: sub, sys: 'sys', provider: prov, subModel: 'm', config: cfg, onEvent: () => {} });
+    // 窗口取 2000:摘要与重播种的固定文字先占一份,剩下的才给尾部,1000 的窗口放不下整个回合。
+    const changed = await maybeCompactSubHistory({ subHistory: sub, sys: 'sys', provider: { ...prov, contextWindow: 2000 }, subModel: 'm', config: cfg, onEvent: () => {} });
     ok(changed === true && sub[0].role === 'user' && /TASK0/.test(sub[0].content) && sub[2] && sub[2].role === 'user' && sub[2].content === 'RECENT_TAIL',
       'A(5) L2 保留固定预算内的近期完整 user 尾部');
     const ids = new Set(sub.filter(m => m.role === 'tool').map(m => m.tool_call_id));

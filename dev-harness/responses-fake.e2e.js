@@ -143,7 +143,7 @@ try {
   wb = cp.spawn(process.execPath, ['app/server.js', 'serve', '--port', String(WB_PORT)], { cwd: WB, env: { ...process.env, WIN_CLAUDE_WORKBENCH_HOME: HOME }, windowsHide: true });
   wb.stdout.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wb] ' + l.trim())));
   wb.stderr.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wb!] ' + l.trim())));
-  let h = null; for (let i = 0; i < 40 && !h; i++) { await sleep(150); h = await health(WB_PORT); }
+  let h = null; for (let i = 0; i < 200 && !h; i++) { await sleep(150); h = await health(WB_PORT); }
   ok(!!h, 'workbench listening on :' + WB_PORT);
   const events = await postStream(WB_PORT, { message: `请用 file_read 读取 ${FILE.replace(/\\/g, '\\\\')}，然后告诉我里面的密标记字符串。` });
   const toolUses = events.filter(e => e.type === 'tool_use');

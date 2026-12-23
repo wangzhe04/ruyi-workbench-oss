@@ -205,6 +205,8 @@ const PARALLEL_EXCLUSIVE = new Set([
 // 第46波46b: 按件超时表(默认 120s 之外的特例)。只收"实测稳定超过默认 60%"的件,
 // 每条附实测依据 —— 表不是兜底借口,能优化掉的慢件应优化而非加薪。
 const TIMEOUT_OVERRIDES = {
+  // 十段各起真 git、真命令,命令自己要睡够时间才证得了「同时跑」;单跑 60–100 s,两路并行时贴近 120 s。
+  'agent-sub-workspaces.e2e.js': 300000,
   // Complete native representation is a whole-file hang guard: multiple
   // transitions/cancellations/undo and a cold verifier, including two real24s
   // alias windows. User-approved240s contract on2026-11-02; keep every native
@@ -288,6 +290,7 @@ const TIMEOUT_OVERRIDES = {
   'work-data-cold-operations.e2e.js': 490000,
   'work-data-bound-directory-deep-path.e2e.js': 900000,
   'desktop-lifetime.e2e.js': 210000,
+  'desktop-close.e2e.js': 210000,          // 六个场景并行起真服务,忙机上单就绪就要几十秒
   // 3.1 production restore: four real handoffs in two journeys (plain restore, then
   // enable/export/restore on an encrypted source), each with a real cold worker,
   // actual DPAPI/NTFS/package work, the product's own cold verifier child, a
@@ -724,6 +727,11 @@ async function main() {
         console.log(`--- 末 25 行 ---`);
       }
       console.log(lines.slice(-25).join('\n'));
+    }
+    // On GitHub the logs need a sign-in, annotations do not. One line per failed suite says where to look.
+    if (process.env.GITHUB_ACTIONS) {
+      const what = failed.map(r => r.file + (r.timedOut ? ' TIMEOUT' : ' exit=' + r.status) + String(r.out || '').split(/\r?\n/).filter(line => /^\s*FAIL\b/.test(line)).slice(0, 5).map(line => '\n    ' + line.trim().slice(0, 300)).join(''));
+      console.log('::error title=e2e::' + what.join('\n').replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A'));
     }
   }
   // 紧凑日志(供 CI artifact 上传;失败 tail 见 step 输出)

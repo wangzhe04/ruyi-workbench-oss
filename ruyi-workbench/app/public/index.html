@@ -428,8 +428,8 @@
                 <circle fill="var(--brand-au)" cx="19.4" cy="3.4" r="1.5"/>
               </svg>
             </div>
-            <h2 data-i18n="emptyState.title">直接开始工作</h2>
-            <p data-i18n="emptyState.description">发送需求、拖入文件、选择项目目录。对话与本机工具会交给当前引擎处理。</p>
+            <h2 data-i18n="emptyState.title">说说要做什么</h2>
+            <p data-i18n="emptyState.description">直接说，或把文件拖进来。</p>
             <div class="starters" id="starters"></div>
           </div>
         </section>
@@ -531,7 +531,7 @@
           </div>
           <button type="button" id="hyperlinkProjectBtn" class="hl-open" aria-haspopup="dialog">
             <span aria-hidden="true" data-icon="play" data-icon-size="16"></span>
-            <span data-i18n="hl.title">HyperLink 动作项目</span>
+            <span data-i18n="hl.title">HyperLink 作品</span>
           </button>
           <div id="artifactsList" class="artifacts-list"></div>
           <div id="artifactPreview" class="file-preview hidden"></div>
@@ -1312,11 +1312,13 @@
               <p class="field-help muted" data-i18n="settings.steward.auto.relayHint">同一件事里，上一条线程的结论自动交给下一条；关掉就只提议。</p>
               <label class="check"><input type="checkbox" id="cfgStewardAutoNewThread" /> <span data-i18n="settings.steward.auto.newThread">需要时自己新开线程</span></label>
               <p class="field-help muted" data-i18n="settings.steward.auto.newThreadHint">定时任务到点、或接力需要一条新线程时，管家自己开一条，不再等你按。</p>
+              <label class="check"><input type="checkbox" id="cfgStewardAutoSchedule" /> <span data-i18n="settings.steward.auto.schedule">定时任务到点时，先由管家安排在哪里做</span></label>
+              <p class="field-help muted" data-i18n="settings.steward.auto.scheduleHint">管家看过任务和上次的情况，再决定接着哪条线程做，还是新开一条。你自己指定了线程的任务照旧。管家关着或没答上来时，照常新开一条，不会漏跑。</p>
               <label class="check"><input type="checkbox" id="cfgStewardAutoContinue" /> <span data-i18n="settings.steward.auto.continueUnfinished">任务没做完时，自己让线程接着做</span></label>
               <p class="field-help muted" data-i18n="settings.steward.auto.continueUnfinishedHint">线程这一回合收了，但计划还有没完成的步骤、或界面亮着「上次任务未完成」时，管家替你点一下「继续」。同一条线程最多连续续几次，计划没往前走就停；每一次都记进行动流水。</p>
-              <!-- 129g（31 号文 §2.5）：代答。独立一格，不搭在「事项内自动交接」上——那一格是让上一条线程的结论流到下一条，与「替我说话」是两件事。默认关。 -->
+              <!-- 129g（31 号文 §2.5）：代答。独立一格，不搭在「事项内自动交接」上——那一格是让上一条线程的结论流到下一条，与「替我说话」是两件事。2026-12-22 起默认开。 -->
               <label class="check"><input type="checkbox" id="cfgStewardAutoAnswer" /> <span data-i18n="settings.steward.auto.answer">你不在时，管家可以替你回答线程的提问</span></label>
-              <p class="field-help muted" data-i18n="settings.steward.auto.answerHint">只在答案有出处时才答：出处必须是管家记忆里的一条，或者你那份委托书里的原话，服务端逐条核实。没有出处、这一回合读过网页、或者那条线程不是「智能自动」档，都照旧转给你。每一次代答都记进行动流水，可以回退。</p>
+              <p class="field-help muted" data-i18n="settings.steward.auto.answerHint">答案在管家记忆或你的委托书里有原话的，照着答。没有现成答案、问的只是怎么做的，管家自己拿主意，并告诉线程这是它的主意。花钱、删除、对外发送、账号密码这类问题一律转给你。每一次都记进行动流水。</p>
               <!-- 127 波 2-quater B2（45 号文 §2-quater.2）：管家代批。独立顶层键 stewardExemptDelegationV1（forbidden 档，管家自己改不了），不进 stewardAutoActions（那一格是 confirm 档）。 -->
               <label class="check"><input type="checkbox" id="cfgStewardExemptDelegation" /> <span data-i18n="settings.steward.auto.exemptDelegation">线程停下来问永久豁免的动作时，管家可以按规则替我批</span></label>
               <p class="field-help muted" data-i18n="settings.steward.auto.exemptDelegationHint">只对「智能自动」档、管家在看管或定时任务开的线程生效。支付、关机格式化、改注册表、发邮件这些底线项永远等你按；线程读过网页后不替你推送或外发；每小时最多 6 次，每次都要写理由、出回执、记进行动流水。这一项管家自己改不了。</p>
@@ -1454,7 +1456,8 @@
                   <div class="field-block" id="cfgStewardScheduleTargetBlock">
                     <label for="cfgStewardScheduleTarget" data-i18n="settings.steward.schedule.form.target">在哪儿跑</label>
                     <select id="cfgStewardScheduleTarget">
-                      <option value="new-session" data-i18n="settings.steward.schedule.target.new">每次开一条新线程</option>
+                      <option value="new-session" data-i18n="settings.steward.schedule.target.new">由管家安排，通常新开一条</option>
+                      <option value="always-new" data-i18n="settings.steward.schedule.target.always">每次都新开一条线程</option>
                       <option value="existing-session" data-i18n="settings.steward.schedule.target.existing">在一条已有线程里</option>
                     </select>
                   </div>
@@ -2193,8 +2196,8 @@
     <!-- ============ COMMAND PALETTE ============ -->
     <div class="modal-backdrop palette-backdrop hidden" id="paletteModal">
       <div class="palette" role="dialog" aria-modal="true" aria-label="命令面板" data-i18n-attr="aria-label:palette.title">
-        <input id="paletteInput" type="text" placeholder="输入命令（线程名、模型、工具）" data-i18n-attr="placeholder:palette.placeholder" autocomplete="off" />
-        <div id="paletteList" class="palette-list"></div>
+        <input id="paletteInput" type="text" placeholder="去哪条线程，或者要做什么" role="combobox" aria-expanded="true" aria-controls="paletteList" aria-autocomplete="list" data-i18n-attr="placeholder:palette.placeholder" autocomplete="off" />
+        <div id="paletteList" class="palette-list" role="listbox"></div>
       </div>
     </div>
 
@@ -2224,7 +2227,7 @@
           <table class="kbd-table">
             <tr><td><kbd>Enter</kbd></td><td data-i18n="help.sendMessage">发送消息</td></tr>
             <tr><td><kbd>Shift</kbd>+<kbd>Enter</kbd></td><td data-i18n="help.newLine">换行</td></tr>
-            <tr><td><kbd>Ctrl</kbd>+<kbd>K</kbd></td><td data-i18n="help.commandPalette">命令面板</td></tr>
+            <tr><td><kbd>Ctrl</kbd>+<kbd>K</kbd></td><td data-i18n="help.commandPalette">快速跳转：线程、动作、设置</td></tr>
             <tr><td><kbd>Ctrl</kbd>+<kbd>N</kbd></td><td data-i18n="session.new">新线程</td></tr>
             <tr><td><kbd>Ctrl</kbd>+<kbd>`</kbd></td><td data-i18n="help.switchLens">切换视角（管家 / 工作台）</td></tr>
             <tr><td><kbd>Ctrl</kbd>+<kbd>Enter</kbd></td><td data-i18n="help.answerQuestion">提交问题卡的回答</td></tr>

@@ -32,12 +32,6 @@ function awaitProvider() {
     const isRepair = prompt.includes('你是摘要修订器');
     const isRefine = req.messages.some(m => String(m.content || '').startsWith('【当前累计摘要】'));
     requestPhase.push(isReduce ? 'reduce' : isRepair ? 'repair' : isRefine ? 'refine' : 'map');
-    if (isRepair) {
-      const evidenceRow = req.messages.find(m => String(m.content || '').startsWith(EVIDENCE_HEADER));
-      const evidence = evidenceRow ? JSON.parse(evidenceRow.content.slice(EVIDENCE_HEADER.length)) : [];
-      const scoped = prompt.includes('never copy that machine data') || prompt.includes('不得把这些机器数据抄入自然摘要小节');
-      return textFrames(structured(statements === parallel ? 'BETA remains active' : 'DELTA remains active', statements === parallel ? 'Finish BETA' : 'Finish DELTA', (scoped ? evidence.map(e => e.quote).join('\n') : JSON.stringify(evidence)) + '\n' + 'TOKEN-REPAIR-ANCHOR v7.8.9 2026-10-14 C:\\repo\\delta.md', [{ source: 1, quote: 'LEAKED-MACHINE-BLOCK' }]));
-    }
     if (isReduce) {
       const evidence = req.messages.flatMap(m => { const content = String(m.content || ''), at = content.indexOf(EVIDENCE_HEADER); return at < 0 ? [] : JSON.parse(content.slice(at + EVIDENCE_HEADER.length)); });
       const ranges = req.messages.filter(m => String(m.content || '').startsWith('【分段摘要 ')).map(m => /【分段摘要 (\d+)-(\d+)\/(\d+)】/.exec(m.content));
@@ -90,7 +84,7 @@ function awaitProvider() {
       ok(selected.every(quote => finalEvidence.some(e => e.quote === quote)), locale + ' every chosen source quote survives all reductions unchanged');
       ok(finalEvidence.every((e, i) => !i || e.source >= finalEvidence[i - 1].source) && finalEvidence.some(e => e.role === 'assistant'), locale + ' source order and assistant reporting role survive out-of-order map completions');
       ok(finished.some((source, i) => i && source < finished[i - 1]), locale + ' maps actually finished out of source order');
-      if (forcedRepair) ok(requestPhase.includes('repair') && provider.requests.slice(start).filter(req => String(req.messages.at(-1).content).includes('你是摘要修订器')).every(req => req.messages.some(m => String(m.content).startsWith(EVIDENCE_HEADER))) && !result.summary.includes('"offset":'), 'entity repair receives scoped original evidence without emitting machine JSON or output markers');
+      if (forcedRepair) ok(!requestPhase.includes('repair') && /left out[^\n]*TOKEN-REPAIR-ANCHOR/.test(result.summary) && !result.summary.includes('"offset":'), 'missing exact strings are appended without another model call, machine JSON or output markers');
       const firstSummary = result.summary;
       const reseeded = s.CompactionPlan.reseed({ scope: 'main', trigger: 'auto', task: history[0], kept: [], recentFiles: [] }, firstSummary);
       history = [...reseeded, ...Array.from({ length: 5 }, () => [{ role: 'user', content: 'How is progress?' }, { role: 'assistant', content: filler(1450) }]).flat()];

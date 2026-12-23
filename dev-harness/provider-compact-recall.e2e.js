@@ -56,8 +56,9 @@ function handleChat(req) {
   if (userText.includes('CMD_READ1')) return toolCallFrames('file_read', { path: path.join(WS, 'big1.txt') }, 'call_read1', FRAME_ID);
   if (userText.includes('CMD_READ2')) return toolCallFrames('file_read', { path: path.join(WS, 'big2.txt') }, 'call_read2', FRAME_ID);
   if (userText.includes('CMD_RECALL')) {
-    const idx = userText.indexOf('[Ruyi recovery index');
-    const refs = idx >= 0 ? (userText.slice(idx).match(new RegExp(RAWREF.source, 'g')) || []) : [];
+    // 索引内容没变就留在第一次带上它的那条消息上(06z 随条说明),不一定在最新一条:整段对话里找最后一份。
+    const said = messages.filter(m => m.role === 'user').map(textOf).join('\n'), idx = said.lastIndexOf('[Ruyi recovery index');
+    const refs = idx >= 0 ? (said.slice(idx).match(new RegExp(RAWREF.source, 'g')) || []) : [];
     recallRef = refs[0] || '';
     if (recallRef) return toolCallFrames('observation_recall', { rawRef: recallRef, maxChars: 60000 }, 'call_recall', FRAME_ID);
     return textFrames('NO_INDEX', FRAME_ID);
@@ -163,7 +164,7 @@ function streamChat(body) {
     // ── M3 下一回合:恢复索引不空,模型捞回原文 ──
     const ev3 = await streamChat({ sessionId: sid, message: 'CMD_RECALL 刚才第一个文件里的关键值是多少?', cwd: WS });
     ok(ev3.some(e => e.type === 'result' && e.ok === true), 'M3 recall turn ok');
-    ok(RAWREF.test(recallRef), 'M3 the recovery index next to the newest user message lists a rawRef after L2');
+    ok(RAWREF.test(recallRef), 'M3 the recovery index in the conversation lists a rawRef after L2');
     const recallResult = fake.requests.map(r => (r.messages || []).find(m => m.role === 'tool' && m.tool_call_id === 'call_recall')).filter(Boolean).pop();
     ok(!!recallResult && textOf(recallResult).includes(NEEDLE), 'M3 observation_recall returned the original output with the needle');
 

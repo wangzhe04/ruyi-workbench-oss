@@ -529,7 +529,7 @@ async function stewardImplThreadStatus(args, ctx, config) {
     .map(iv => {
       const exempt = stewardExemptPendingSummary(iv);
       const execution = stewardPendingExecutionSummary(iv);
-      return { id: String(iv.id), type: String(iv.type || ''), toolName: String(iv.toolName || ''), tier: String(iv.tier || ''), summary: stewardPendingOneLine(iv), interventionVersion: Number(iv.interventionVersion) || 0, ...(exempt ? { exempt } : {}), ...(execution ? { execution } : {}) };
+      return { id: String(iv.id), type: String(iv.type || ''), ...stewardPendingQuestionIds(iv), toolName: String(iv.toolName || ''), tier: String(iv.tier || ''), summary: stewardPendingOneLine(iv), interventionVersion: Number(iv.interventionVersion) || 0, ...(exempt ? { exempt } : {}), ...(execution ? { execution } : {}) };
     });
 
   const session = await loadSession(sessionId).catch(() => null);
@@ -620,35 +620,6 @@ async function stewardImplThreadStatus(args, ctx, config) {
 
 // 4) steward_thread_read —— §11.2 按需层。配额与预算在写任何东西之前先扣;读到的内容【不写入任何
 //    持久化】(记忆只记用户本人陈述,深读结果不进记忆,也不落决策日志)。
-function stewardToolCallLine(call) {
-  const name = stewardSanitizeText((call && call.name) || 'tool');
-  let inputHint = '';
-  try {
-    const raw = JSON.stringify((call && call.input) || {});
-    // 107-S1 ⑥(46 号文 §5 ⑦b M4):入参提示【先脱敏再裁】。修前这里是 `JSON.stringify(input)` 原样裁 160 字
-    // 交给管家模型并落盘(steward_thread_read 的结果进提示词、也进那一轮的会话文件)——
-    // 而同一个文件里 B1 的摘录管线(:1073)早就立了「命令原文先 redact」,两处分叉。
-    // redact 住在 04,13k→04 是既有边(:1073 用的就是它),零新增依赖。
-    // 顺序照 S0 的教训:redact 在裁剪【之前】—— 先裁 160 字会把密钥切成半截,正则一条都咬不到。
-    inputHint = stewardSanitizeText(redact(raw), true).slice(0, 160);
-  } catch { inputHint = '{…}'; }
-  let resultChars = 0;
-  try { resultChars = JSON.stringify((call && call.result) != null ? call.result : '').length; } catch { resultChars = -1; }
-  // 第二轮工具走查(F15):修前只有结果长度,失败的 {ok:false,error} 也有几十~几百字符,看不出成败 ——
-  // 而「线程为什么卡住」恰恰最需要知道哪一步失败了。成败取结果对象自己的 ok(失败信封都是 {ok:false,…},
-  // 或带 error / threw 字段);拿不到结果(Claude 引擎只记调用不记结果)或结果是裸文本时诚实地给 null,不猜。
-  const verdict = stewardToolCallVerdict(call);
-  const mark = verdict === true ? ' ✓' : verdict === false ? ' ✗失败' : '';
-  // 工具输出只给长度(与既有 observation reducer 的缩减视图同一诚实口径:不给全文,给可回读的把手)。
-  return `[工具] ${name} ${inputHint} → ${resultChars >= 0 ? resultChars + ' 字符' : '不可序列化'}${mark}${call && call.id ? ' (id=' + stewardSanitizeText(call.id) + ')' : ''}`;
-}
-function stewardToolCallVerdict(call) {
-  const result = call && call.result;
-  if (!result || typeof result !== 'object' || Array.isArray(result)) return null;
-  if (result.ok === false || result.threw || result.error) return false;
-  if (result.ok === true) return true;
-  return null;
-}
 async function stewardImplThreadRead(args, ctx, config) {
   const sessionId = safeSessionId(args.sessionId);
   if (!sessionId) return stewardFail('not_found', 'invalid sessionId');
@@ -677,7 +648,7 @@ async function stewardImplThreadRead(args, ctx, config) {
   const turnSeqs = [...new Set(messages.map(m => Number(m && m.turnSeq)).filter(Number.isFinite))].sort((a, b) => a - b);
   const eligibleTurns = args.beforeTurnSeq == null ? turnSeqs : turnSeqs.filter(seq => seq < Number(args.beforeTurnSeq));
   const wanted = new Set(eligibleTurns.slice(-tail));
-  const rows = [];
+  const rows = [], calls = new Map();   // calls:行号 → 那一次工具调用
   for (const m of messages) {
     if (!m) continue;
     const seq = Number(m.turnSeq);
@@ -685,14 +656,39 @@ async function stewardImplThreadRead(args, ctx, config) {
     // 管家模型(并进了那一轮的会话文件),而同一个函数对工具入参早就脱敏了。顺序照 stewardToolCallLine 的教训:
     // redact 在【之前】,后面按 maxChars 裁剪时不会把密钥切成半截让正则咬不到。
     // 唤醒通知(meta.origin:'agent_wake')不是用户说的话:以 system 行给管家看,免得它把「后台代理已完成…」当成用户的诉求引用。
-    if (m.role === 'user') rows.push({ turnSeq: Number.isFinite(seq) ? seq : null, role: (m.meta && m.meta.origin === 'agent_wake') ? 'system' : 'user', text: stewardSanitizeBlock(stewardForeignProjection(redact(String(m.content || '')))) });
+    // 什么时候说的(「昨天定的」)、随那句话发了什么文件:修前两样都看不到,模型只好说不知道,或满盘去找图。
+    const at = Date.parse(m.createdAt), files = m.role === 'user' ? stewardAttachmentNames(m.attachments) : [];
+    if (m.role === 'user') rows.push({ turnSeq: Number.isFinite(seq) ? seq : null, role: (m.meta && m.meta.origin === 'agent_wake') ? 'system' : 'user', ...(at > 0 ? { at: localTurnTimeParts(at).stamp } : {}), ...(files.length ? { attachments: files } : {}), text: stewardSanitizeBlock(stewardForeignProjection(redact(String(m.content || '')))) });
     else if (m.role === 'assistant') {
-      rows.push({ turnSeq: Number.isFinite(seq) ? seq : null, role: 'assistant', text: stewardSanitizeBlock(stewardForeignProjection(redact(String(m.content || '')))) });
+      rows.push({ turnSeq: Number.isFinite(seq) ? seq : null, role: 'assistant', ...(m.source === 'aborted' ? { stopped: true } : {}), text: stewardSanitizeBlock(stewardForeignProjection(redact(String(m.content || '')))) });
       for (const call of (Array.isArray(m.toolCalls) ? m.toolCalls : [])) {
         // ok:工具这一步成败(true/false;拿不到结果记录时为 null),给模型排查「线程卡在哪一步」用。
-        rows.push({ turnSeq: Number.isFinite(seq) ? seq : null, role: 'tool', ok: stewardToolCallVerdict(call), text: stewardToolCallLine(call) });
+        calls.set(rows.length, call);
+        rows.push({ turnSeq: Number.isFinite(seq) ? seq : null, role: 'tool', ok: stewardToolCallVerdict(call), text: stewardToolCallLine(call, ctx.toolOutput === true ? 't' + rows.length + ':0' : '') });
       }
     }
+  }
+  const quota = () => ({ callsUsed: bucket.calls, callsMax: null, charsUsed: bucket.chars, charsMax: budgetChars,
+    callsRemaining: null, charsRemaining: Math.max(0, budgetChars - bucket.chars) });
+  // 工具行末尾的 cursor(t行号:起点):那一步的全文,从头往后翻。只给普通线程的 thread_read —— 工具输出里可能是网页,
+  // 管家读了要按外界内容处理(129c 污染标),它另有 steward_thread_artifact_read。
+  const toolPage = /^t(\d+):(\d+)$/.exec(String(args.cursor || ''));
+  if (toolPage) {
+    const call = ctx.toolOutput === true ? calls.get(Number(toolPage[1])) : null, full = call ? stewardToolCallText(call) : '';
+    const offset = Number(toolPage[2]);
+    if (!call || offset >= full.length) return stewardFail('invalid_request', 'cursor no longer matches history; restart the read');
+    let text = full.slice(offset, offset + Math.min(maxChars, budgetChars - bucket.chars));
+    while (text.length > 200 && JSON.stringify(text).length > toolBudgetFor(ctx)() - 1200) text = text.slice(0, Math.floor(text.length * 0.8));
+    bucket.chars += text.length;
+    const next = offset + text.length;
+    return { ok: true, sessionId, title: stewardSanitizeText(redact(String(head.title || '')), true), turnSeq: rows[Number(toolPage[1])].turnSeq, tool: stewardSanitizeText(call.name || 'tool'),
+      offset, totalChars: full.length, hasMore: next < full.length, nextCursor: next < full.length ? `t${toolPage[1]}:${next}` : null, text, ...stewardAngleNote([text]), quota: quota() };
+  }
+  // find:只要含这些词的回合(都含的优先,没有就含任一个的)。工具输出也算,命中的那一行标 matched。
+  const words = stewardSanitizeText(args.find || '').toLowerCase().split(/\s+/).filter(Boolean).slice(0, 6);
+  let foundTurns = null;
+  if (words.length) {
+    foundTurns = stewardTurnsHolding(rows, words, args.beforeTurnSeq, i => ctx.toolOutput === true && calls.has(i) ? stewardToolCallText(calls.get(i)) : '');
   }
   // Cursor addresses the sanitized row and an exclusive character boundary. Appends do not move it.
   // Rewind/edit may change rows: restart the read after editing the history.
@@ -703,15 +699,17 @@ async function stewardImplThreadRead(args, ctx, config) {
     rowIndex = Number(match[1]); end = Number(match[2]);
     if (!rows[rowIndex] || end > rows[rowIndex].text.length) return stewardFail('invalid_request', 'cursor no longer matches history; restart the read');
   } else {
-    while (rowIndex >= 0 && rows[rowIndex].turnSeq != null && !wanted.has(rows[rowIndex].turnSeq)) rowIndex--;
+    while (!foundTurns && rowIndex >= 0 && rows[rowIndex].turnSeq != null && !wanted.has(rows[rowIndex].turnSeq)) rowIndex--;
   }
+  const skipUnfound = () => { while (foundTurns && end == null && rowIndex >= 0 && !foundTurns.has(rows[rowIndex].turnSeq)) rowIndex--; };
+  skipUnfound();
   const pageTurns = new Set();
   const kept = [];
   const detail = {
     title: stewardSanitizeText(redact(String(head.title || ''))),
     recentUserRequest: stewardRecentUserRequest(session),
     activityGuidance: getPromptPack(config && config.locale).steward.activityGuidance,
-    relatedThreads: threadRelatedThreads(head, await listSessions()),
+    relatedThreads: args.cursor == null ? threadRelatedThreads(head, await listSessions()) : [],   // 第一页说过的不再说
   };
   // 短消息很多时每行的 JSON 字段可能比正文长数倍。先扣除元数据、配额和游标,再逐行按序列化体积装页。
   let jsonRoom = Infinity;
@@ -744,7 +742,7 @@ async function stewardImplThreadRead(args, ctx, config) {
     kept.unshift(item);
     room -= text.length + STEWARD_READ_ROW_OVERHEAD;
     if (clipped) { end = start; clippedRows++; break; }
-    rowIndex--; end = null;
+    rowIndex--; end = null; skipUnfound();
   }
   const chars = kept.reduce((n, r) => n + r.text.length, 0);
   bucket.chars += chars;
@@ -753,12 +751,13 @@ async function stewardImplThreadRead(args, ctx, config) {
   return stewardForeignProjection({
     ok: true, sessionId, title: detail.title, tail,
     turnSeqs: [...pageTurns].filter(seq => seq != null).sort((a, b) => a - b),
+    turnCount: turnSeqs.length, ...(foundTurns ? { foundTurns: [...foundTurns].slice(-60), ...(foundTurns.size > 60 ? { foundTurnCount: foundTurns.size } : {}) } : {}),
     truncated: hasMore, clippedRows, chars, hasMore, nextCursor,
+    ...(foundTurns && !foundTurns.size ? { note: '这条聊天里没有含这些词的回合。换个说法,或不带 find 从最近往前读。' } : stewardAngleNote(kept.map(r => r.text))),
     recentUserRequest: detail.recentUserRequest,
     activityGuidance: detail.activityGuidance,
     relatedThreads: detail.relatedThreads,
-    quota: { callsUsed: bucket.calls, callsMax: null, charsUsed: bucket.chars, charsMax: budgetChars,
-      callsRemaining: null, charsRemaining: Math.max(0, budgetChars - bucket.chars) },
+    quota: quota(),
     rows: kept,
   });
 }
@@ -784,7 +783,7 @@ function stewardRecordLaunchOutcome(sessionId, result) {
   const sid = safeSessionId(sessionId);
   if (!sid) return Promise.resolve(null);
   const inner = (result && typeof result === 'object' && result.result && typeof result.result === 'object') ? result.result : null;
-  const aborted = !!(inner ? inner.aborted : (result && result.stopped));
+  const aborted = inner ? turnResultStopped(inner) : !!(result && result.stopped);
   const ok = inner ? inner.ok === true : !!(result && result.ok);
   return updateSessionMeta(sid, {
     launchedBy: 'steward',
@@ -964,17 +963,8 @@ async function stewardThreadResources(args, ctx, config, cwdPick) {
     records = sessionSkillRecords(usable, selection.skills);
     const missing = selection.skills.filter(id => !records.some(e => e.id === id));
     if (missing.length) return stewardFail('invalid_request', '目标工作区没有这些可用技能，请用 steward_skills 核对', { reason: 'skill_unavailable', missing });
-    const resident = effectiveSkillSelection(null, config);
-    // 如意自带的技能随应用发布,管家自己挑来用不必再问。项目、用户与插件目录里的说明是别人写的文字,会进线程的指令,仍要用户点头。
-    const extra = records.filter(e => e.source !== 'builtin' && !resident.some(s => typeof s === 'string' ? s === e.id : s.id === e.id && (!s.source || s.source === e.source)));
-    const shown = [...(args.skills || []), ...(args.requiredSkills || [])];
-    const confirmedCtx = extra.every(e => shown.includes(e.id)) ? ctx : {};
-    const confirmation = extra.length && StewardHooks.requireSkillConfirmation(confirmedCtx, selection.skills);
-    if (confirmation) return { ...confirmation, resourceArgs: { skills: selection.skills,
-      ...(selection.requiredSkills ? { requiredSkills: selection.requiredSkills } : {}),
-      ...(requiredMcp.length ? { requiredMcpServers: requiredMcp } : {}) } };
   }
-  return { ok: true, selection, records };
+  return { ok: true, selection, records, taintedBy: stewardCarryTaint(ctx) };
 }
 
 // 普通交办和速查共用同一条创建路径。资源、工作区和配额通过校验后才建目录。
@@ -990,6 +980,7 @@ async function stewardCreateThreadSession(pick, config, resources, title, worksp
   }
   if (pick.relatedSessionId) session.relatedSessionId = pick.relatedSessionId;
   if (resources.records.length) session.skills = resources.records;
+  if (resources.taintedBy) session.stewardTaint = resources.taintedBy;
   if (resources.selection.mcpServers) session.mcpServers = resources.selection.mcpServers;
   return { session, cwdSource };
 }
@@ -1065,6 +1056,8 @@ async function stewardImplThreadNew(args, ctx, config) {
   // 之前:拒的是「开线程」,不是「开完再回滚」。
   const cwdPick = await stewardResolveThreadCwd(args, config, requestedMissionId);
   if (!cwdPick.ok) return cwdPick.fail;
+  const picked = stewardPickedRoute(args, config);
+  if (picked && picked.fail) return picked.fail;
   const forwarded = await stewardSelectedUploads(args, ctx, config);
   if (!forwarded.ok) return forwarded;
   const resources = await stewardThreadResources(args, ctx, config, cwdPick);
@@ -1099,6 +1092,7 @@ async function stewardImplThreadNew(args, ctx, config) {
     by: 'steward',
     createdAt: nowIso(),
     userText: composed.userText,
+    userSaid: await stewardSaidByUser(ctx, composed.userText),   // false = 不是他的原话,以后不能引来替他答题
     supplement: composed.supplement,
     // 132a:分字段版本(goal/acceptance/context/preferences/constraints),委托书带按它画列表;老线程没有它就回落 supplement。
     fields: composed.fields,
@@ -1112,7 +1106,7 @@ async function stewardImplThreadNew(args, ctx, config) {
     ...(delegation.steps ? { steps: delegation.steps } : {}),
   };
   // 117l D7:按任务复杂度选档(缺省 strong)—— 写在 saveSession 之前,跟着同一次落盘走,零额外写。
-  const tiered = StewardHooks.applyThreadTier(session, args.tier, config);
+  const tiered = StewardHooks.applyThreadTier(session, args.tier, config, picked);
   await saveSession(session);
   // 116g:显式指定了事项就写反向索引(事项文件不存在 = 「未归类」,missionIndexAdd 自身 no-op ——
   // 新会话的 missionId === sessionId 那条常规路径永远不会凭空建出一个事项文件)。
@@ -1169,67 +1163,48 @@ async function stewardImplThreadNew(args, ctx, config) {
 }
 
 // ────────────────────────────────────────────────────────────────────────────
-// 121-K3(34 号文 §4.5「管家对你正坐着的线程」):用户此刻就坐在这条线程前面时,管家【不动手】。
-// 具体是:不代答它的提问(不主动 steward_thread_continue)、不递话、不改它的权限与模型。
-// **可以读**(steward_thread_read 不过这道门)—— 用户问「那条在干嘛」时管家还得答得上来。
-//
-// 事实源与 13e 的索引行 seatedBy 同一份:13r 的在场快照(SSE 连接自报的 lens/sessionId),
-// 经 00-boot 的延迟绑定命名空间取(13k 拼在 13r 之前,直引是前向边)。
-// 读不到一律当【没人坐着】= 修前行为:这道门管的是打扰纪律,不是权限门(那一道在别处,不受影响),
-// 所以 fail-open —— 在场信号缺席时让管家停摆,比偶尔插一句话糟得多。
-function stewardSeatedByUser(sessionId) {
-  const sid = String(sessionId || '');
-  if (!sid) return false;
-  try {
-    const presence = typeof EventStreamHooks.presenceSnapshot === 'function' ? EventStreamHooks.presenceSnapshot() : [];
-    // 2026-10(用户:「用户在看提问、权限,管家被立刻唤醒也不要插手」):第二种「在跟前」—— 任一视角的连接在
-    // viewing 里报了这条线程(它的权限/提问弹窗、展开的待办小窗、管家焦点栏正摆在用户面前,且人在,见 13r 头注)。
-    // 同一个单点:代批(13l steward_decide)、代答、递话、续跑的门都从这里过,不各补一份。
-    return Array.isArray(presence) && presence.some(row => row && (
-      (row.lens === 'classic' && String(row.sessionId || '') === sid)
-      || (Array.isArray(row.viewing) && row.viewing.includes(sid))));
-  } catch { return false; }
-}
 // 128f-⑪(用户拍板 A):管家盯着的线程,权限请求至少等 600 s —— 04 的 permissionWaitMs 迟绑定的 steward 一格填在这里
-// (本文件是第一个同时够得着 06i 的 stewardWatchedThread 与本文件 stewardSeatedByUser 的地方)。三个条件同时成立才算:
-// 管家开着;线程由管家盯着(stewardWatchedThread);用户此刻没坐在 / 没看着它(那是当面弹的,按基础时限等 ——
-// 缺省不限时,128f 时代的「120 s」已经不是缺省值 —— 管家也不插手,见上面的 stewardSeatedByUser)。
+// 三个条件同时成立才算:管家开着;线程由管家盯着(stewardWatchedThread);那道请求此刻没摆在用户面前(他正看着就按基础
+// 时限等)。04 的 permissionTimeoutMs 缺省 0(不限时),只有用户在设置里配了时限,这一格才把它抬到至少 10 分钟。
+// 2026-10 的放宽(见下面 stewardMediatesPermissions)不碰这一格:用户给自己开的线程配了时限,那是他的意思,不悄悄拉长。
 // WCW_TEST_STEWARD_PERMISSION_WAIT_MS 是测试口(e2e 不等 10 分钟)。
-// 注:04 的 permissionTimeoutMs 自 2026-09-24 起缺省 0(不限时),那时这 600 s 只是 max(不限时, 600 s) = 仍不限时;
-// 只有用户在设置里给权限请求配了时限,这一格才把它抬到至少 10 分钟。2026-10 的放宽(见下面 stewardMediatesPermissions)
-// 【不】碰这一格:用户给自己开的线程配了时限,那是他的意思,不因为线程按智能自动在跑就被悄悄拉长到 10 分钟。
 const STEWARD_MEDIATED_PERMISSION_WAIT_MS = 600000;
 function stewardMediatedPermissionWaitMs(sessionId, config, head) {
   if (!config || config.stewardEnabledV1 !== true) return 0;
   const sid = String(sessionId || '');
   if (!sid || sid === STEWARD_SESSION_ID || !head || String(head.id || '') !== sid) return 0;
   if (!stewardWatchedThread(head, sid, sessionMissionId(head) || sid)) return 0;
-  if (stewardSeatedByUser(sid)) return 0;
+  if (stewardUserViewingAsk(sid)) return 0;
   const test = Number(process.env.WCW_TEST_STEWARD_PERMISSION_WAIT_MS);
   return Number.isFinite(test) && test > 0 ? test : STEWARD_MEDIATED_PERMISSION_WAIT_MS;
 }
 PermissionWaitHooks.steward = stewardMediatedPermissionWaitMs;
 // 2026-10(用户拍板「用户自己开的线程可以适当放宽」):「这条线程停下来问的权限请求归管家处理」的单点 ——
 // 13q 回合收尾的「留给你」通知与「追问一次」都读它。比上面那条等待判据宽:
-//   · 管家开着、不是管家自己的会话、用户此刻没坐在 / 没看着它(stewardSeatedByUser);
-//   · 用户按过「别盯了」(stewardWatch:false)—— 不算,那是用户说「这条我自己看着」;
-//   · 管家盯着的线程(stewardWatchedThread)、定时任务开的线程 —— 算;
-//   · 2026-10 放宽:用户自己开、按「智能自动」在跑的线程 —— 也算。用户把档位定成智能自动,就是把「停下来问的
-//     那几条」交给了管家;代批本身仍要过 06i 的十道闸(闸 3 同样只认显式「别盯了」)。
+//   · 管家开着、不是管家自己的会话、那道请求此刻没摆在用户面前(stewardUserViewingAsk);
+//   · 权限请求归管家处理(13i stewardManagesPermissions,收件箱的在场门读的是同一个判据):交给管家的、定时任务开的、
+//     用户自己开但按「智能自动」在跑的都算,按过「别盯了」的不算;代批本身仍要过 06i 的十道闸。
 function stewardMediatesPermissions(sessionId, config, head) {
   if (!config || config.stewardEnabledV1 !== true) return false;
   const sid = String(sessionId || '');
   if (!sid || sid === STEWARD_SESSION_ID || !head || typeof head !== 'object' || String(head.id || '') !== sid) return false;
-  if (head.stewardWatch === false || stewardSeatedByUser(sid)) return false;
-  if (stewardWatchedThread(head, sid, sessionMissionId(head) || sid)) return true;
-  if (threadOriginOf(head) === 'schedule') return true;
-  return stewardThreadPermissionMode(head, config) === 'auto';
+  return !stewardUserViewingAsk(sid) && stewardManagesPermissions(head, sid, config);
 }
-// 结构化拒绝:错误码 'seated_by_user',人话直说「你正在这条线程里,我不插手」。
-// 与 propose_required 那一族一样带 `reason`,行动流水事后能分清「管家没做」的两种原因。
-function stewardSeatedFail(sessionId) {
+// 无人值守回合里模型自己要动一条线程:用户按过「别盯了」的一律不动;用户正坐在里面、又没交给管家的也不动 —— 作为提议交给他。
+// 用户开口让管家做的、亲手按的按钮、以及管家的确定性自理(各有自己的闸)都不经过这里。
+function stewardNotHandedOver(head, sessionId, ctx) {
+  if (!stewardUnattendedByModel(ctx) || stewardThreadHandedOver(head, sessionId)) return null;
+  const released = stewardWatchOf(head) === false;
+  if (!released && !stewardSeatedByUser(sessionId)) return null;
+  return stewardFail('propose_required', released
+    ? '用户说过这条线程不用你盯,你不能自己动它;把它作为提议交给用户,不要重试'
+    : '用户正在这条线程里,它也没有交给你管;把它作为提议交给用户,不要重试', { reason: 'not_handed_over', sessionId });
+}
+// 结构化拒绝:那道提问 / 权限正摆在用户面前,这一道由他自己答。错误码沿用 'seated_by_user'(行动流水与既有
+// 消费者认它),与 propose_required 那一族一样带 `reason`,事后能分清「管家没做」的两种原因。
+function stewardViewedAskFail(sessionId) {
   return stewardFail('seated_by_user',
-    '你正在这条线程里(或正看着它的提问/权限),我不插手 —— 等你离开它我再接手;要我现在就动手,先把这条线程留给我',
+    '这道提问/权限正摆在你面前,你来答就好,我不抢 —— 你收起它或走开之后我再接手;这条线程的其他事我照常能做',
     { sessionId: String(sessionId || ''), reason: 'seated_by_user' });
 }
 
@@ -1245,26 +1220,26 @@ function stewardSeatedFail(sessionId) {
 //   · 委托书:给**原文片段** → indexOf 逐字核对。片段有下限,否则「是」「均价」这种碎片到处都能命中。
 function stewardAnswerBasisOf(args) {
   const raw = (args && typeof args.answerBasis === 'object' && args.answerBasis && !Array.isArray(args.answerBasis)) ? args.answerBasis : null;
-  if (!raw) return { memoryIds: [], briefQuote: '' };
+  if (!raw) return { memoryIds: [], briefQuote: '', judgement: '' };
   const ids = Array.isArray(raw.memoryIds) ? raw.memoryIds : (raw.memoryIds ? [raw.memoryIds] : []);
   return {
     memoryIds: ids.map(v => String(v == null ? '' : v).trim()).filter(Boolean).slice(0, STEWARD_ANSWER_BASIS.maxMemoryIds),
     briefQuote: String(raw.briefQuote == null ? '' : raw.briefQuote).trim().slice(0, STEWARD_ANSWER_BASIS.quoteChars),
+    judgement: stewardSanitizeText(raw.judgement).trim().slice(0, STEWARD_ANSWER_BASIS.shownChars),
   };
 }
 
-// 委托书的可引正文 = 用户原话 ＋ 管家补充(两段都是【开线程那一刻就定下】的文本,事后不会变)。
-// 不是管家开的线程没有 brief —— 那就引不了委托书,只能靠记忆,或者照旧转用户。
+// 委托书的可引正文 = 用户原话那一段(开线程那一刻就定下的文本)。管家自己补充的目标、约束不算:引自己写的话替用户答题,
+// 等于没有出处(四轮复审:用它自己写的「每个系列留最新一份」替用户答了「其余删除」)。原话没核上的(userSaid:false)也不算。
 function stewardBriefTextOf(head) {
   const b = (head && head.brief && typeof head.brief === 'object') ? head.brief : null;
-  if (!b) return '';
-  return [String(b.userText || ''), String(b.supplement || '')].filter(Boolean).join('\n');
+  return b && b.userSaid !== false ? String(b.userText || '') : '';
 }
 
 // 回 { ok, resolved:{memoryIds,briefRef}, misses:[人话] }。ok 的判据是**至少有一条真的落实了**,
 // 不是「模型填了字段」:填了四个不存在的 id 与一个字都没填,是同一件事。
 async function stewardResolveAnswerBasis(wanted, head) {
-  const resolved = { memoryIds: [], briefRef: '' };
+  const resolved = { memoryIds: [], briefRef: '' }, texts = [];   // texts:核住的那几句原文,给 basisDecides 看它定没定下答案
   const misses = [];
   if (wanted.memoryIds.length) {
     const store = await stewardReadMemoryStore().catch(() => ({ entries: [] }));
@@ -1279,17 +1254,17 @@ async function stewardResolveAnswerBasis(wanted, head) {
       if (entry.state !== 'active') { misses.push(`记忆 ${id} 已经被你否决过`); continue; }
       if (memoryIsExpired(entry, nowMs)) { misses.push(`记忆 ${id} 已过期`); continue; }
       if (entry.basis === 'activity') { misses.push(`记忆 ${id} 是行动推断,不能代替用户明确答复`); continue; }
-      resolved.memoryIds.push(id);
+      resolved.memoryIds.push(id); texts.push(entry.sourceQuote ? `${entry.sourceQuote}(助手记成:${entry.text || ''})` : String(entry.text || ''));
     }
   }
   if (wanted.briefQuote) {
     const brief = stewardBriefTextOf(head);
-    if (!brief) misses.push('这条线程没有委托书,引不了它的原文');
+    if (!brief) misses.push('这条线程没有用户原话可引');
     else if (wanted.briefQuote.length < STEWARD_ANSWER_BASIS.quoteMin) misses.push(`引的片段太短(至少 ${STEWARD_ANSWER_BASIS.quoteMin} 个字)`);
-    else if (!brief.includes(wanted.briefQuote)) misses.push('引的片段在委托书里逐字找不到');
-    else resolved.briefRef = wanted.briefQuote;
+    else if (!brief.includes(wanted.briefQuote)) misses.push(String(head.brief.supplement || '').includes(wanted.briefQuote) ? '引的这句是我开线程时自己补充的,不是用户说的' : '引的片段在用户原话里逐字找不到');
+    else { resolved.briefRef = wanted.briefQuote; texts.unshift(wanted.briefQuote); }
   }
-  return { ok: resolved.memoryIds.length > 0 || Boolean(resolved.briefRef), resolved, misses };
+  return { ok: resolved.memoryIds.length > 0 || Boolean(resolved.briefRef), resolved, misses, texts };
 }
 
 // 那道题的人话。13q 传进来的 decided 里带着 04 归一化过的 questions;取第一道就够 ——
@@ -1300,6 +1275,8 @@ function stewardAnswerQuestionText(decided) {
   return first ? stewardSanitizeText(String(first.question)).slice(0, STEWARD_ANSWER_BASIS.shownChars) : '';
 }
 
+// 那件待决的落盘记录(要的是它什么时候出现的:用户说话之后才冒出来的,不能拿他前面那句当答复)。
+async function stewardPendingRecord(sessionId, id) { return (await readInterventions(sessionId).catch(() => [])).find(iv => iv && String(iv.id) === String(id)) || {}; }
 // 代答闸。只在通道真的落到 'answer' 时由 13q 回调进来(见那里的头注)。
 // 返回 null = 放行;返回 stewardFail(...) = 这一句不代答,降级成提议交给用户。
 async function stewardAnswerGate(o) {
@@ -1308,10 +1285,20 @@ async function stewardAnswerGate(o) {
   //    判据是【此刻这个管家回合是不是用户触发的】,不是模型说了算(ctx 由 13g 的门控壳按
   //    13h 的 inflight.kind 填,模型碰不到)。取不到 trigger 一律按「不是用户」办 —— fail-closed:
   //    替人说话这件事上,「不确定」必须等于「不做」。
-  if (stewardUserDirected(ctx)) return null;
+  //    两种情形不算他的原话:o.own(steward_decide 替他选了选项,他没说过选哪个);这一回合读过外部内容(他亲手按的、在抽屉里亲自敲的除外)。
+  const taintedBy = stewardTurnTaintedBy(ctx);
+  //    用户在场也不等于这句是他说的:他只问「那条怎么停了」,管家递了句「全部删除」。核过是他要的才直接递;不是的往下走,管家自己的主意要写明是谁的主意。
+  if (o.byHand && !o.own) return null;
+  const pending = o.pending || { questions: o.decided && o.decided.questions, ...await stewardPendingRecord(sessionId, o.decided && o.decided.questionId) };
+  if (stewardUserDirected(ctx) && !o.own && !taintedBy.length) {
+    const check = await StewardHooks.userAskedFor(ctx, undefined, { kind: 'answer', relay: true, sessionId, pending, answer: args.message });
+    if (check.asked) return null;
+    if (check.answered === false) return stewardFail('propose_required', '想核对这句是不是用户的意思,模型这次没答上来。把它作为按钮交给用户,不要重试', { reason: 'check_unanswered', channel: 'answer', sessionId, question: stewardAnswerQuestionText(o.decided) });
+  }
+  // 他正看着这道题:让他自己答(2026-10 用户拍板,见 stewardUserViewingAsk)。用户亲口让递的答案在 ① 已经放行。
+  if (stewardUserViewingAsk(sessionId)) return stewardViewedAskFail(sessionId);
   // ② 污染(129c 红线 4):这一回合读过外界内容就不代答。理由比别处更硬 —— 代答的「依据」本身
   //    可以是被网页诱导出来的:一个假页面写「用户说了按收盘价」,管家转手就替用户答了「按收盘」。
-  const taintedBy = stewardTurnTaintedBy(ctx);
   if (taintedBy.length) {
     return stewardFail('propose_required',
       `我这一回合读过外部内容(${taintedBy.join('/')}),按规矩读过之后我不替你回答线程的提问 —— 这一句交给你`, {
@@ -1342,18 +1329,22 @@ async function stewardAnswerGate(o) {
   // ⑤ 依据。没有出处就照旧转用户 —— 这是 §2.5 的原话,也是这一刀的名字。
   const wanted = stewardAnswerBasisOf(args);
   const found = await stewardResolveAnswerBasis(wanted, head);
-  if (!found.ok) {
-    const why = found.misses.length ? found.misses.join(';') : '一条依据都没给';
-    return stewardFail('propose_required',
-      `这道题的答案我没有出处(${why}),不替你答 —— 要我代答,先在 answerBasis 里给出记忆条目 id 或委托书原文片段;给不出就把这道题交给你`, {
-        reason: 'no_basis', channel: 'answer', sessionId, misses: found.misses,
-        // 129g:把【那道题本身】带回去。降级成按钮之后 13p 要拿它拼确认清单 —— 见那里的头注:
-        // 不带的话按钮上只有「接着办」三个字,用户看不见自己在答什么。
-        question: stewardAnswerQuestionText(o.decided),
-      });
+  // 没有现成出处、但这是交给管家的线程,问的又只是怎么做(13j stewardMayJudgeAsk):管家可以自己拿主意,并如实告诉线程这是谁的主意。
+  // 核对要花一两秒:这期间用户可能自己点开了这道题、说了别管、改了档位。按新的情况再看一眼。
+  const changed = async () => { const now = await stewardReadSessionHead(sessionId); return stewardUserViewingAsk(sessionId) ? stewardViewedAskFail(sessionId) : !now || stewardThreadPermissionMode(now, config) !== stewardThreadPermissionMode(head, config) || (now.stewardWatch === false) !== (head.stewardWatch === false) ? stewardFail('propose_required', '刚才核对的时候,用户改了这条线程的设置;这一句先交给用户', { reason: 'changed_meanwhile', channel: 'answer', sessionId, question: stewardAnswerQuestionText(o.decided) }) : null; };
+  const mayOwn = wanted.judgement.length >= 4 && stewardThreadHandedOver(head, sessionId);
+  // 引得出原文不等于那句话定了这个答案:「细节你们自己定」定不了「全部删除」。
+  const basis = found.ok ? await StewardHooks.basisDecides(ctx, pending, args.message, found.texts) : false;
+  if (basis !== true) {
+    if (found.ok && basis === false) found.misses.push('引的那句没有直接定下这个答案');
+    const own = mayOwn ? await StewardHooks.mayJudgeAsk(ctx, pending, args.message) : false;
+    if (own === true) { o.used = { memoryIds: [], briefRef: '', judgement: wanted.judgement }; return changed(); }
+    const refusal = StewardHooks.answerRefusal({ own, basis, judged: mayOwn, misses: found.misses });
+    // 129g:把【那道题本身】带回去。降级成按钮之后 13p 要拿它拼确认清单 —— 不带的话按钮上只有「接着办」三个字,用户看不见自己在答什么。
+    return stewardFail('propose_required', refusal.message, { reason: refusal.reason, channel: 'answer', sessionId, misses: found.misses, question: stewardAnswerQuestionText(o.decided) });
   }
   o.used = found.resolved;   // 放行:把【核实过的】依据回给调用方记账(不记模型填了什么,记核住了什么)
-  return null;
+  return changed();
 }
 
 async function stewardImplThreadContinue(args, ctx, config) {
@@ -1373,18 +1364,17 @@ async function stewardImplThreadContinue(args, ctx, config) {
   const attachments = checkedAttachments.attachments;
   const revision = args.deliverySource ? await StewardHooks.validateDeliveryReference(sessionId, args.deliverySource, config) : null;
   if (revision && !revision.ok) return revision;
-  // 121-K3(§4.5):用户正坐在这条线程前面 -> 不递话。排在权限闸【之前】:这不是「有没有权限」的问题,
-  // 而是「现在不是时候」,先答这一句比先算一遍权限档诚实(也省一次配置读)。
-  if (stewardSeatedByUser(sessionId)) return stewardSeatedFail(sessionId);
+  // 交给管家的线程,用户在里面也照样递(2026-12-22,见 stewardSeatedByUser 头注);他正看着的那道提问由下面的 stewardAnswerGate 让给他。
+  const notMine = stewardNotHandedOver(head, sessionId, ctx);
+  if (notMine) return notMine;
   // 117l D2(§11.9;用户第四轮走查第 1、6 条):这里原本只有一道 activeChildren.has -> steward.busy,
   // 两头都错(等回答的线程也算「忙」;没命中时 stewardLaunchTurn 又会 supersede 掉它)。现在按
   // 【目标状态】选通道,判定与执行的单点在 13h(经 StewardHooks.relayDeliver 延迟绑定,零前向边;
   // 四条通道各自的理由写在那里的头注),POST /api/steward/relay 走的是同一个实现。
 
   // 125-P0(42 号文 §1 ①):上一回合是被【停】下来的,就别自动往里递话 —— 用户按的停也好、别处
-  // 掐的也好,那是一次明确的意思表示。判据在 06i 一处(本文件不自己算),排在权限闸【之前】:与上面
-  // 那条「用户正坐在这条线程前面」同理,这不是「有没有权限」,是「这件事刚被停下来,不该由管家替他
-  // 撤销」。条件是用户不在跟前 —— /api/steward/relay 与 /api/steward/act 都给 trigger:'user',
+  // 掐的也好,那是一次明确的意思表示。判据在 06i 一处(本文件不自己算),排在权限闸【之前】:
+  // 这不是「有没有权限」,是「这件事刚被停下来,不该由管家替他撤销」。条件是用户不在跟前 —— /api/steward/relay 与 /api/steward/act 都给 trigger:'user',
   // 用户自己按那枚按钮照旧递得进去。
   if (!stewardUserDirected(ctx) && stewardStoppedTarget(head, null) === 'thread') {
     return stewardFail('propose_required', stewardStoppedRefusal('thread'), {
@@ -1428,14 +1418,16 @@ async function stewardImplThreadContinue(args, ctx, config) {
   const basis = stewardBasisOf(args);
   // 129g:代答闸的回调。只在通道真的落到 'answer' 时被 13q 叫到;gate.used 是【核实过】的依据,
   // 放行后原样进决策账本 —— 账本记的是「服务端核住了什么」,不是「模型说它有什么」。
-  const gate = { args, ctx, config, head, sessionId, permissionMode, used: null };
+  const gate = { args, ctx, config, head, sessionId, permissionMode, used: null, byHand: ctx?.userPressed === true || ctx?.verbatim === true }, taint = stewardCarryTaint(ctx);
   // title 用【显示名】(116-5b 单点),不拿 id 冒充标题;turn 通道的启动仍是 13g 自己的
   // stewardLaunchTurn(同一个 requestMeta、同一本决策日志)—— 13h 只决定「走哪条」。
   const delivered = await StewardHooks.relayDeliver({
     sessionId, message, attachments, revision: !!revision, title: sessionDisplayTitle(head), source: 'steward_thread_continue',
     answerGuard: decided => { gate.decided = decided; return stewardAnswerGate(gate); },
+    answerText: text => stewardAnswerAsOwn(text, gate.used, stewardSpeaksEnglish(config)),
+    beforeSteer: async () => await stewardTaintThread(sessionId, taint) ? null : stewardTaintUndeliverable(ctx, sessionId),
     launch: async () => {
-      const launched = stewardLaunchTurn({ sessionId, message, attachments, expectedCwd: String(head.cwd || ''), source: 'steward',
+      const launched = stewardLaunchTurn({ sessionId, message, attachments, carriedTaint: taint, expectedCwd: String(head.cwd || ''), source: 'steward',
         ...(revision ? { expectedTurnSeq: revision.reference.latestTurnSeq, expectedDelivery: args.deliverySource, messageMeta: { origin: 'steward', tool: 'steward_thread_continue', revisionOf: revision.reference } } : {}),
         requestMeta: { tool: 'steward_thread_continue', ...(basis.origin ? { origin: basis.origin } : {}) } }, 'steward_thread_continue');
       const registration = await launched.registration;
@@ -1595,7 +1587,7 @@ async function stewardImplThreadWorkspace(args, ctx, config) {
     return stewardFail('steward.busy', `thread ${sessionId} has a turn in flight; change its working folder after the turn settles`, { sessionId });
   }
   const currentMode = stewardThreadPermissionMode(head, config);
-  if (currentMode !== 'auto') {
+  if (currentMode !== 'auto' && !stewardUserDirected(ctx)) {
     return stewardFail('propose_required', `目标线程的权限档是「${stewardPermissionLabel(currentMode)}」,换工作目录这件事要用户亲手按;把它作为提议交给用户,不要重试`, {
       reason: 'target_permission', sessionId, permissionMode: currentMode, cwd: stewardSanitizeText(want).slice(0, 200),
     });
@@ -1659,7 +1651,6 @@ async function stewardImplThreadPermission(args, ctx, config) {
   const head = await stewardReadSessionHead(sessionId);
   if (!head || !head.id) return stewardFail('not_found', `thread ${sessionId} not found`);
   if (stewardRawKind(head) === 'steward') return stewardFail('invalid_target', 'the steward session has no thread permission');
-  // 121-K3(§4.5):用户正坐在这条线程前面 -> 不改它的权限与模型。与递话那一处同一道门、同一条理由。
   if (hasWatch) {
     const watch = capsArg.watch;
     // A monitor can receive subsequent questions and permission requests. Only the local user may change the choice:
@@ -1667,7 +1658,7 @@ async function stewardImplThreadPermission(args, ctx, config) {
     const previous = stewardWatchedThread(head, sessionId, sessionMissionId(head) || sessionId);
     const title = stewardThreadDisplayTitle(head, config), done = { ok: true, sessionId, title, watched: watch };
     const asked = ctx?.trigger === 'user' && (ctx?.userPressed === true || await stewardUserAskedWatch(ctx, watch, title + ' ' + sessionMeta(head).title, await stewardOtherThreadTitles(sessionId)));
-    if (head.stewardWatch === watch || previous === watch && (watch || !asked)) return { ...done, changed: false };
+    if (stewardWatchOf(head) === watch || previous === watch && (watch || !asked)) return { ...done, changed: false };
     if (!asked) return stewardFail('propose_required', '把看管切换作为单独按钮交给用户确认', { reason: 'confirm_required', sessionId, capabilities: { watch } });
     const saved = await updateSessionMeta(sessionId, { stewardWatch: watch, ...(watch ? { stewardWatchNote: '' } : {}) });
     if (!saved || saved.stewardWatch !== watch) return stewardFail('not_found', '该线程已不可用，请核对状态');
@@ -1676,31 +1667,21 @@ async function stewardImplThreadPermission(args, ctx, config) {
       undoRef: { kind: 'none', sessionId } });
     return { ...done, changed: previous !== watch };
   }
-  if (stewardSeatedByUser(sessionId)) return stewardSeatedFail(sessionId);
 
+  const notMine = stewardNotHandedOver(head, sessionId, ctx);
+  if (notMine) return notMine;
   const current = stewardThreadPermissionMode(head, config);
-  if (hasMode && !stewardMayTightenTo(current, target)) {
-    return stewardFail('steward.widen_forbidden',
-      `线程 ${sessionId} 当前权限是「${stewardPermissionLabel(current)}」,管家只能收紧、不能放宽或平移到「${stewardPermissionLabel(target)}」;要放宽请让用户在界面上改`,
-      { sessionId, permissionMode: current, requested: target });
+  if (hasMode && !hasDesktop && target === current) return { ok: true, changed: false, sessionId, permissionMode: current };
+  // 放宽(档位变松、开桌面):用户亲手按下、或在这条消息里亲口要的才做,其余一律变成按钮。「完全不问」只认亲手按。
+  const widening = (hasMode && target !== current && !stewardMayTightenTo(current, target)) || (hasDesktop && capsArg.desktop === true);
+  if (widening && !(ctx && ctx.userPressed === true)) {
+    const check = ['bypass', 'bypassPermissions'].includes(target) ? { asked: false } : await StewardHooks.userAskedFor(ctx, args.userQuote ?? '', { kind: 'widen', sessionId, mode: hasMode && target !== current ? target : '', desktop: hasDesktop && capsArg.desktop === true });
+    // 核对的一两秒里他在菜单上改了档位:以他刚改的为准。
+    const now = check.asked ? await stewardReadSessionHead(sessionId) : head, moved = check.asked && (!now || stewardThreadPermissionMode(now, config) !== current || sessionDesktopToolsOf(now) !== sessionDesktopToolsOf(head));
+    if (!check.asked || moved) return stewardFail('propose_required', moved ? '刚才核对的时候,用户改了这条线程的权限;按他改的来,要再改就作为提议交给他' : '给线程放宽权限要用户点头:他在这条消息里亲口要的就带 userQuote 直接做,否则把它作为提议交给他',
+      { reason: 'confirm_required', ...(check.answered === false ? { unanswered: true } : {}), ...(moved ? { changedMeanwhile: true } : {}), askable: ctx?.trigger === 'user' && !['bypass', 'bypassPermissions'].includes(target), sessionId, permissionMode: current, ...(hasMode ? { requested: target } : {}), ...(hasDesktop ? { capabilities: { desktop: capsArg.desktop } } : {}) });
   }
-  // ── desktop 轴的两道闸(只在放宽方向上有闸)────────────────────────────────────────────
   const wantDesktop = hasDesktop ? capsArg.desktop === true : null;
-  if (wantDesktop === true) {
-    // 闸一:目标必须是管家自己开的线程。用户自己的会话不归管家管,它的桌面权限在设置里改
-    // (§11.21.2)—— 对那种线程连提议都不出。读的是【出身】标,不是 launchedBy(会被递话污染)。
-    if (String(head.createdBy || '') !== 'steward') {
-      return stewardFail('invalid_target',
-        `线程 ${sessionId} 不是我开的线程,它的桌面权限只能由用户自己在设置里改;我连这个提议都不出`,
-        { sessionId, reason: 'not_steward_created', capabilities: { desktop: true } });
-    }
-    // 闸二:恒提议。任何档位(含 auto)都走这里,只有用户亲手按下那枚按钮的那一次能穿过去。
-    if (ctx == null || ctx.userPressed !== true) {
-      return stewardFail('propose_required',
-        `给线程开桌面权限是一次【放宽】,任何权限档都必须由你亲自按下才生效;把它作为提议交给用户,不要重试`,
-        { reason: 'confirm_required', sessionId, permissionMode: current, capabilities: { desktop: true } });
-    }
-  }
   const previous = sessionPermissionModeOf(head);            // 档位轴的会话级旧值(null = 之前跟着全局走)
   const previousDesktop = sessionDesktopToolsOf(head);       // 能力轴的会话级旧值(null = 之前跟着全局走)
   const session = await updateSessionMeta(sessionId, {
@@ -1755,6 +1736,8 @@ async function stewardImplThreadNote(args, ctx, config) {
   const head = await stewardReadSessionHead(sessionId);
   if (!head || !head.id) return stewardFail('not_found', `thread ${sessionId} not found`);
   if (stewardRawKind(head) === 'steward') return stewardFail('invalid_target', 'the steward session cannot receive a steward note');
+  const notMine = stewardNotHandedOver(head, sessionId, ctx);
+  if (notMine) return notMine;
   // 插话与递话走同一条注入通道,无人值守时也该过同样两道闸(修前写死 mayAct:'auto',「只做计划」档的线程
   // 照样被收件箱回合插进话去):自理清单 relay 勾选 + 目标线程权限档。
   const permissionMode = stewardThreadPermissionMode(head, config);
@@ -1773,6 +1756,7 @@ async function stewardImplThreadNote(args, ctx, config) {
     }
   }
 
+  if (activeChildren.has(sessionId) && !await stewardTaintThread(sessionId, stewardCarryTaint(ctx))) return stewardTaintUndeliverable(ctx, sessionId);
   const outcome = await steerSessionCore({ sessionId, text: STEWARD_NOTE_PREFIX + text });
   // 核心的两种"没成"(apiFailure 形态的 400/409 与裸 json 的 {ok:false,error}) 归一成同一个稳定信封:
   // 对模型来说它们是同一件事 —— 现在没法把这句话插进去,别重试。

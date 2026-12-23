@@ -404,6 +404,7 @@ export function createStewardShellDomain({
 
   // 组合根在 refreshStatus() 之后调用一次：config 到达前谁也不知道开关开没开，所以 bind 期的
   // 准入判断一律不落盘（persist:false，只把画面钉在经典）；真正把本机偏好改回 classic 的是这里。
+  let availabilityKnown = false;
   function syncStewardShellAvailability() {
     syncSettingOption();
     // 117b：avatar 的 enabled 输入跟 config refresh 同一节拍——config 到达前一律 sleeping(fail-closed)。
@@ -428,10 +429,17 @@ export function createStewardShellDomain({
       // （本处的写回调排在 View Transitions 队列里，用户那一次却走同步支，落地次序反过来 →
       // 刚点好的工作台被翻回管家）。真根在 shell-mode.js 的 applyShellMode，已由那里的意图
       // 序号（`intentSeq`）收口：**最后一次意图赢**。本处判据一个字不动 —— 它没错。
+      const firstKnown = !availabilityKnown;
+      availabilityKnown = true;
       const prefersClassic = storedMode() === 'classic';
+      // 配置头一次到手时已经在管家视角（预绘写的）：视角不动，但「进壳」要补走一遍 —— 各子域都看着这个属性开工。
+      // （用户趁配置没到点了「工作台」、过渡还在飞时属性仍是旧值：他的选择已经存下，不许这一拍盖掉。）
+      if (firstKnown && !prefersClassic && isStewardMode()) return applyShellMode('steward', { persist: false, focus: false, announce: true });
       if (!prefersClassic && !isStewardMode()) return applyShellMode('steward', { persist: false, focus: false });
       return isStewardMode() ? 'steward' : 'classic';
     }
+    // 配置头一次到手、管家本来就关着：预绘先摆了管家视角，这里安静地换成工作台，不弹「已回到经典」、不写偏好。
+    if (isStewardMode() && !availabilityKnown && storedMode() !== 'steward') { availabilityKnown = true; return applyShellMode('classic', { persist: false, focus: false }); }
     if (isStewardMode() || storedMode() === 'steward') return recoverStewardShell();
     return 'classic';
   }
@@ -455,7 +463,7 @@ export function createStewardShellDomain({
     // （js/shell-mode.js 一处实现：切视角 ＋ openSession，不再有返回标记与返回带）。
     openClassicWindow: sessionId => openInWorkbench(sessionId),
     // 117s-C：转注入渲染器。对话区自己不 import 它（A2 锁：本域内相对路径），缺席时回落纯文本。
-    renderMarkdownInto, highlightIn,
+    renderMarkdownInto, highlightIn, humanizeToolName,
     renderFilePreviewInto,
     prepareDeliveryRevision: source => composer.beginDeliveryRevision(source),
     openOnboardingWizard,   // 122-L1b（36 号文 §2.13）：管家问候行下那枚「开始引导」，与工作台空态同一个入口

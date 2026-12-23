@@ -106,6 +106,8 @@ const startServer = async () => {
   wb = cp.spawn(process.execPath, ['app/server.js', 'serve', '--port', String(WP)], { cwd: WB, windowsHide: true, stdio: 'ignore', env: { ...process.env, RUYI_HOME: HOME, WIN_CLAUDE_WORKBENCH_HOME: HOME } });
   let up = false;
   for (let i = 0; i < 300 && !up; i++) { try { up = (await requestStatus('GET', '/health')) === 200; } catch { /* not yet */ } if (!up) await sleep(120); }
+  // The network probe has an answer first: a turn sent before that carries the provisional capability note, replaced once afterwards (unit turn-start-latency [G4]).
+  if (up) await requestStatus('GET', '/api/capabilities').catch(() => null);
   return up;
 };
 const stopServer = async () => {

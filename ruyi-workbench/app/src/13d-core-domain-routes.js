@@ -1847,6 +1847,7 @@ function pendingInterventionItem(slice, iv) {
     toolName: iv.toolName || '', tier: iv.tier || '', revertible: iv.revertible === true,
     runId: iv.runId || '', proposedBy: iv.proposedBy || '', task: iv.task || '',
     displayTarget: iv.type === 'permission' ? permissionDisplayTarget(iv.toolName, iv.input) : undefined,
+    ...(iv.type === 'permission' ? { ...permissionExemptCategories(iv.toolName, iv.tier, iv.input), ...(pendingPermissions.get(String(iv.id))?.ownFolder === true ? { ownFolder: true } : {}) } : {}),
     input: iv.type === 'permission' && iv.input && typeof iv.input === 'object' && !Array.isArray(iv.input) ? iv.input : undefined,
     questionSummary: iv.type === 'question' ? String(iv.questionSummary || '') : '',
     questions: iv.type === 'question' && Array.isArray(iv.questions) ? iv.questions : [],
@@ -1947,13 +1948,6 @@ async function handleInterventionApiRoutes(req, res, pathname) {
         const text = typeof detail === 'string' ? detail : detail ? JSON.stringify(detail, null, 2) : '';
         p.detailsText = text.slice(0, 32000);
         p.detailsComplete = !!detail && text.length <= 32000;
-        // 3.1 走查（事项待决）：工作台权限弹窗之外，这里也要说得出「是哪一类高风险」。判据只有 06i 那一份
-        // （与 steward_decide、原生闸门同源），这里只读它的结论：机器键给前端按两份语言包取人话，不在前端另写正则。
-        if (p.type === 'permission') {
-          const target = p.displayTarget || { name: p.toolName, input: p.input };
-          const { hits } = stewardExemptHits(target.name, stewardExemptScanInput(p.tier, target.input));
-          p.exemptCategories = [...new Set(hits.map(hit => hit.category).filter(Boolean))];
-        }
       }
     }
     // 150 P6:弹窗的「来自哪条线程」与列表同一套显示还原(标题本来就不进 ETag,见上)。
@@ -2149,12 +2143,26 @@ function sessionBackgroundRunRows(sessionId) {
       startedAt: run.createdAt || '',
       status: live.stopRequested ? 'stopping' : live.paused ? 'paused' : String(run.status || 'running'),
       progress: { done: nodes.filter(n => n && BACKGROUND_RUN_DONE.has(n.status)).length, total: nodes.length },
+      // 每个助手此刻在做什么：工具名单独给(界面换成人话)，别的进度原句照旧；没有就不带。
+      helpers: nodes.slice(0, 12).filter(Boolean).map(node => {
+        const log = Array.isArray(node.progressLog) ? node.progressLog : [];
+        const last = node.status === 'running' && log.length ? log[log.length - 1] : null;
+        // 工具跑着的时候流式心跳也往里写一行：看最近一条【不是】心跳的，才知道手上那个工具完没完。
+        const step = last ? log.findLast(entry => entry && entry.kind !== 'gen') : null;
+        const tool = /^调用工具 (\S+)$/.exec(String((step && step.text) || ''));
+        return {
+          id: String(node.id || ''), label: redact(String(node.roleLabel || node.task || node.id || '').replace(/\s+/g, ' ')).slice(0, 60),
+          status: String(node.status || ''), startedAt: String(node.startedAt || ''),
+          ...(tool ? { tool: tool[1] } : last && last.kind === 'gen' ? { writing: true } : {}),
+        };
+      }),
       tail: tail ? redact(tail.replace(/\s+/g, ' ')).slice(0, 160) : '',
     });
   }
   return rows;
 }
 
+EventStreamHooks.agentRunAction = input => agentRunActionCommand(input);   // 09 的 orchestrate_agents{action:'stop'}
 async function agentRunActionCommand(input) {
   const o = (input && typeof input === 'object') ? input : {};
   const sessionId = safeSessionId(o.sessionId);
@@ -2309,6 +2317,14 @@ async function handleAgentRunApiRoutes(req, res, pathname) {
       const cmd = await agentRunActionCommand({ sessionId, runId, action, nodeId: body.nodeId, text: body.text, cascade: body.cascade === true,
         ...(scoped ? { retry: body, signal: controller.signal } : {}) });
       if (cmd) return send(res, json(cmd.body, cmd.status));
+    }
+    // 助手自己的文件夹(12b):再合一次、丢掉、打开看看。旧版记录没有 v2,应用走下面的老路。
+    if (['apply_isolation', 'discard_isolation', 'open_isolation'].includes(action)) {
+      const out = await SubWorkspaceHooks.action({ sessionId, runId, nodeId: String(body.nodeId || '').trim(), action: { apply_isolation: 'merge', discard_isolation: 'discard', open_isolation: 'open' }[action],
+        config: await readConfig(), byUser: true, include: (Array.isArray(body.include) ? body.include : []).filter(file => typeof file === 'string').slice(0, 200) }).catch(error => { if (String(error && error.code || '').startsWith('work_data')) throw error; return { message: String(error && (error.gitStderr || error.message) || error) }; });
+      if (out.status && out.code !== 'gone') return send(res, json({ ...out, ok: true, ...(out.ok ? {} : { notMerged: true }) }));   // 试过了，结果写在卡片上
+      if (out.ok) return send(res, json(out));
+      if (out.code !== 'old_record' || action !== 'apply_isolation') return send(res, out.code ? apiFailure({ running: 'agent_folder.running', merging: 'agent_folder.merging', open_failed: 'agent_folder.open_failed' }[out.code] || 'agent_folder.gone', {}, '', 409) : apiFailure('api.request_failed', {}, out.message, 409));
     }
     if (action === 'apply_isolation') {
       if (live) return send(res, json({ ok: false, error: '请先等待当前运行结束' }, 409));

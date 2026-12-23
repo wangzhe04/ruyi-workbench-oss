@@ -101,6 +101,8 @@ const ERROR_CLASSES = {
   launch_error: { zh: '这一回合根本没起来', next: '重发一次;仍然不行就看工作台日志' },
   // hunt2:主回合 429 已自动退避重试过几次仍被限流(09 runOpenAiTurn)。修前归 tool_error,把人引去查工具。
   rate_limited: { zh: '模型服务商限流(请求太频繁或额度用尽)', next: '稍等一会儿再发;频繁出现就到 设置 → 模型与服务 → 模型服务商 检查额度或换备用端点' },
+  // 余额 / 额度用尽(402、insufficient_quota …,04h providerOutOfCredit):等多久都不会好,不重试,也不混进「限流,稍等再发」。
+  provider_no_credit: { zh: '模型服务商账户余额不足或额度用尽', next: '到服务商那里充值或提高额度后再发;或到 设置 → 模型与服务 → 模型服务商 换一个' },
   // 服务商自己报的错(HTTP 5xx / 其它 4xx、流内错误帧、Responses failed、Anthropic 拒答)。修前这些全落成 tool_error「工具执行出错」,
   // 把人引去查工具;它不是工具的错,也不一定是配置的错(404 / 401 / 403 另有 provider_misconfigured),多半是服务端暂时故障或请求被拒。
   provider_error: { zh: '模型服务商返回了错误', next: '多为服务端暂时故障或请求被拒:稍后重试;反复出现就看错误详情,或到 设置 → 模型与服务 → 模型服务商 检查模型名与地址' },
@@ -636,6 +638,7 @@ async function collectStorageStats(config) {
     ['usage', paths.usage], ['memory', paths.memory], ['playbooks', paths.playbooks],
     ['skills', paths.skills], ['generated', paths.generated], ['agentWorkflows', paths.agentWorkflows],
     ['agentWorktrees', paths.agentWorktrees],
+    ['components', componentWorkRoot()],   // 数据目录旁边:随包组件的作品(例如配音的声音文件)
   ];
   const stores = {}; let totalBytes = 0;
   for (const [key, dir] of defs) { const s = await dirStat(dir); stores[key] = s; totalBytes += s.bytes; }
@@ -1945,7 +1948,7 @@ const PROJECT_MEMORY_CAP = 16 * 1024; // 16KB cap on CLAUDE.md/AGENTS.md before 
 // The workbench's internal instructions, tool output, and project files can be in a different language
 // from the user's conversation. Keep a final, engine-neutral policy separate from those product prompts.
 function buildResponseLanguagePolicy(config) {
-  const locale = String((config && config.locale) || '').trim();
+  const locale = String((config && (config.uiLocale || config.locale)) || '').trim(); // uiLocale:见 09 promptConfig
   const fallback = locale === 'zh-CN'
     ? 'Chinese'
     : (locale === 'en-US' ? 'English' : 'the interface language when it is known; otherwise English');

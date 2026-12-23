@@ -109,6 +109,7 @@ async function main() {
     const child = bodies.find(b => JSON.stringify(b).includes('[节点 parent 消息]'));
     ok(!!child, 'worker receives server-bound parent message at model boundary');
     ok(JSON.stringify(child).includes('本次运行节点：worker'), 'worker can discover its node id and peer roster');
+    ok(/\n\n你的节点 id：worker；本次运行节点：worker。$/.test(child.messages[0].content), 'the node id ends the system prompt, so helpers of one run share the text before it');
     ok(!child.tools.some(tool => tool.function.name === 'thread_title_update'), 'child cannot offer a tool that changes parent title');
     const parentMailBodies = bodies.filter(b => JSON.stringify(b).includes('代理参考消息；来源会话') && JSON.stringify(b).includes('CHILD_QUESTION'));
     ok(parentMailBodies.length > 0 && JSON.stringify(parentMailBodies).includes(`run ${runId}，节点 worker`), 'parent mail binds actual run and node source');

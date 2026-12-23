@@ -176,9 +176,12 @@ async function cliAgentLaunchService(body, { method = 'POST', trusted = false, o
     if (!sessionId) return (apiSessionIdInvalid());
     const session = await loadSession(sessionId); ownerCheck();
     if (!session) return (apiSessionNotFound());
-    const config = await readConfig(); ownerCheck();
+    let config = await readConfig(); ownerCheck();
+    // 面板里启动的也跟着这条对话自己的服务商和模型走(回合里起的本来如此);修前用的是全局默认那家。
+    const ownRoute = inferSessionEngineRoute(session);
+    if (ownRoute && ownRoute.engine === 'openai' && resolveProvider(config, ownRoute.providerId)) config = configForSessionEngineRoute(config, session);
     const reg = ownerReg || activeChildren.get(sessionId);
-    const provider = resolveProvider(config, body.providerId)
+    const provider = findChatProvider(config, body.providerId).provider
       || activeOpenAiProvider(config)
       || (config.providers || []).find(p => p && p.baseUrl && (p.model || (p.models && p.models.length)));
     // A direct UI/MCP launch has no active parent registry. In a Claude-only installation, defaulting such
@@ -213,6 +216,17 @@ async function cliAgentLaunchService(body, { method = 'POST', trusted = false, o
     const resolved = await resolveOrchestrateNodes(body, normalizeCwd(session.cwd, config.defaultWorkspace)); ownerCheck();
     if (resolved.error) return (json({ ok: false, error: resolved.error, startedCount: 0 }));
     const wantEnvelope = body.envelope === true;
+    const roles = await getAgentRoleLibrary(normalizeCwd(session.cwd, config.defaultWorkspace), config, { parentMode: launchPermissionMode }); ownerCheck();
+    // 明说的 providerId 归它管:修前设了子代理首选服务商就盖过它,写错的名字也不报,照样在别家跑完。
+    const plan = planNodeProviders(resolved.nodes, { config, current: provider, providerId: body.providerId, roles, userChose: !wantEnvelope || resolved.userChose === true });
+    if (plan.error) return (json({ ok: false, reason: 'provider_unavailable', error: plan.error, startedCount: 0 }));
+    resolved.nodes = plan.nodes;
+    if (wantEnvelope) {   // 模型起的(CLI 回环),与 09 launchOrchestrateFromTurn 同一道
+      const modeProblem = orchestrateModeProblem(resolved.nodes, roles, launchPermissionMode);
+      if (modeProblem) return (json({ ok: false, reason: 'permission_mode', error: modeProblem, startedCount: 0 }));
+    }
+    const refused = await confirmNodeProviders(plan, session, config, launchPermissionMode, onEvent, undefined, { reg }); ownerCheck();
+    if (refused) return (json(refused));
     // v1.4.4: a persisted DAG's node-count ceiling is agentWorkflowMaxNodes, NOT subagentMaxPerTurn (that's
     // an ad hoc, single-CHAT-TURN spawn_agent/orchestrate_agents fan-out budget — a 4-node default there
     // used to reject any real pipeline with 5+ nodes outright here, even though resuming the same run used
@@ -241,7 +255,7 @@ async function cliAgentLaunchService(body, { method = 'POST', trusted = false, o
       });
       const first = await Promise.race([registered.then(() => null), finished]); ownerCheck();
       if (first && first.ok === false && !first.reported) return (json({ ok: false, error: first.error || '工作流未能启动', startedCount: 0 }));
-      return (json({ ok: true, accepted: true, background: true, status: 'running', runId, nodes: resolved.nodes.map(n => n && n.id).filter(Boolean), note: '代理已在后台运行;完成后交付信封会自动送达一次(也可 wait_agents 收件);全文用 agent_result 取。' }));
+      return (json({ ok: true, accepted: true, background: true, status: 'running', runId, nodes: resolved.nodes.map(n => n && n.id).filter(Boolean), note: '代理已在后台运行;完成后交付信封会自动送达一次(也可 wait_agents 收件);全文用 agent_result 取。', ...(plan.notes ? { notes: plan.notes } : {}) }));
     }
     // 同步:MCP 回环(envelope:true)拿信封,并登记已读(它就是投递本身);UI/管理面(不带 envelope)照旧拿整份结果,
     // 且当没有活回合时把信封投进账本,让模型下一回合知道这件事。
@@ -255,7 +269,7 @@ async function cliAgentLaunchService(body, { method = 'POST', trusted = false, o
         if (liveReg && liveReg.session) EventStreamHooks.markAgentEnvelopeDelivered(liveReg.session, completedRun.id);
         else await mutateSession(sessionId, fresh => { ownerCheck(); EventStreamHooks.markAgentEnvelopeDelivered(fresh, completedRun.id); }, { writer: 'agent_envelope_delivered' }).catch(() => {}); // 读-改-写走 mutateSession
       }
-      return (json(buildAgentRunEnvelope(completedRun)));
+      return (json({ ...buildAgentRunEnvelope(completedRun), ...(plan.notes ? { notes: plan.notes } : {}) }));
     }
     if (completedRun && !activeChildren.has(session.id)) await completion(completedRun).catch(() => {});
     return (json(result));
@@ -348,7 +362,7 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
       // 裸 {behavior:'allow'} 会被 CLI 判 invalid_union 拒掉 → 回显原始输入。
       if (grantHit) return (json({ behavior: 'allow', updatedInput: body.input || {} }));
     }
-    ownerCheck(); reg.onEvent({ type: 'permission_request', requestId, toolName: body.toolName, input: body.input, tier: bridgeTier, revertible: toolIsRevertible(body.toolName) });
+    ownerCheck(); reg.onEvent({ type: 'permission_request', requestId, toolName: body.toolName, input: body.input, tier: bridgeTier, revertible: toolIsRevertible(body.toolName), ...permissionExemptCategories(body.toolName, bridgeTier, body.input) });
     registerIntervention(sessionId, 'permission', requestId, {
       toolName: String(body.toolName || ''), tier: bridgeTier, revertible: toolIsRevertible(body.toolName),
       input: body.input && typeof body.input === 'object' && !Array.isArray(body.input) ? body.input : {},

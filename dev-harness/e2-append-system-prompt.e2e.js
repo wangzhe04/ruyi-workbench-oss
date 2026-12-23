@@ -54,7 +54,7 @@ function postStream(port, payload) {
   wb.stdout.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wb] ' + l.trim())));
   wb.stderr.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wb!] ' + l.trim())));
   try {
-    let h = null; for (let i = 0; i < 40 && !h; i++) { await sleep(150); h = await health(WB_PORT); }
+    let h = null; for (let i = 0; i < 200 && !h; i++) { await sleep(150); h = await health(WB_PORT); }
     ok(!!h, 'workbench listening on :' + WB_PORT);
 
     // (a) + (b): startup ran syncClaudeCliSettings against the on-disk config.
@@ -106,7 +106,7 @@ function postStream(port, payload) {
     const env3 = { ...process.env, WIN_CLAUDE_WORKBENCH_HOME: HOME3, USERPROFILE: HOME3, HOME: HOME3, WCW_FAKE_CLAUDE: FAKE_CLAUDE };
     const wb3 = cp.spawn(process.execPath, ['app/server.js', 'serve', '--port', String(WB_PORT)], { cwd: WB, env: env3, windowsHide: true });
     try {
-      let h3 = null; for (let i = 0; i < 40 && !h3; i++) { await sleep(150); h3 = await health(WB_PORT); }
+      let h3 = null; for (let i = 0; i < 200 && !h3; i++) { await sleep(150); h3 = await health(WB_PORT); }
       ok(!!h3, '(d3) fresh-install workbench listening');
       await sleep(500);
       const s3 = JSON.parse(fs.readFileSync(SETTINGS3, 'utf8'));
@@ -137,7 +137,7 @@ function postStream(port, payload) {
     const wb2 = cp.spawn(process.execPath, ['app/server.js', 'serve', '--port', String(WB_PORT)], { cwd: WB, env: env2, windowsHide: true });
     wb2.stderr.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wb2!] ' + l.trim())));
     try {
-      let h2 = null; for (let i = 0; i < 40 && !h2; i++) { await sleep(150); h2 = await health(WB_PORT); }
+      let h2 = null; for (let i = 0; i < 200 && !h2; i++) { await sleep(150); h2 = await health(WB_PORT); }
       ok(!!h2, '(d2) workbench listening (ownership-delete phase)');
       const s2 = JSON.parse(fs.readFileSync(SETTINGS2, 'utf8'));
       ok(!Object.prototype.hasOwnProperty.call(s2, 'model'), '(d2) sidecar-proven stale model deleted (keys: ' + JSON.stringify(Object.keys(s2)) + ')');

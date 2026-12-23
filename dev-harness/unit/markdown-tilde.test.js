@@ -44,3 +44,15 @@ test('建不出来时返回 null(调用方回落全局 marked.parse)', async () 
   assert.equal(createMarkdownParser(null), null);
   assert.equal(createMarkdownParser({}), null);
 });
+
+test('Windows 路径里的反斜杠不当转义:文件夹以 _ . - 开头,图和链接照样指对地方', async () => {
+  const p = await parser();
+  const target = html => decodeURIComponent(/(?:src|href)="([^"]*)"/.exec(html)[1]);
+  assert.equal(target(p.parse('![图](D:\\a\\_temp\\x.png)')), 'D:\\a\\_temp\\x.png');
+  assert.equal(target(p.parse('[记录](C:\\p\\.cfg\\-x\\y.txt "标题")')), 'C:\\p\\.cfg\\-x\\y.txt');
+  assert.equal(target(p.parse('![图](<D:\\a b\\_t\\x y.png>)')), 'D:\\a b\\_t\\x y.png');
+  assert.equal(target(p.parse('[![小](s.png)](C:\\p\\_big\\b.png)')), 'C:\\p\\_big\\b.png', '外层链接也按原文取');
+  assert.equal(target(p.parse('[写成双反斜杠](C:\\\\p\\\\_x\\\\y.txt)')), 'C:\\p\\_x\\y.txt', '作者自己转义过的照旧');
+  assert.equal(target(p.parse('[网页](https://a.example/b\\_c)')), 'https://a.example/b_c', '网址照 Markdown 的规矩');
+  assert.ok(!/javascript/i.test(p.parse('[x](javascript:C:\\_a)').replace(/javascript:C/i, '')), '只认盘符开头');
+});

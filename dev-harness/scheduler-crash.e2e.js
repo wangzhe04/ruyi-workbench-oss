@@ -8,6 +8,7 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 //   ② 当它没跑过、原样重发 -> 上一次可能已经真的动过文件/发过东西了,重放不可撤销。
 // 正解(J11):记 **unknown**「结果未知,先核对」,把那一个 occurrence 消费掉,nextFireAt 推过它。
 //
+// 例外(2026-12-22):只登记、还没派出去(after-register)的那次什么都没做过,按「错过」照任务的补跑策略处理,见 K[after-register]。
 // 判据(§3.2 逐条):
 //   K 四段    —— WCW_SCHEDULER_CRASH_AT ∈ {after-register, after-dispatch, mid-run, before-reconcile}
 //               让服务在该点 process.exit(3);每一段重启后:
@@ -162,6 +163,23 @@ const DAILY_BODY = title => ({ title, schedule: { kind: 'daily', at: '09:00' }, 
       children.push(revived);
       ok(await waitHealth(PORT_B), `K[${point}] 重启起来了`);
       const token2 = await waitToken(revived);
+      if (point === 'after-register') {
+        // 只登记、还没派出去:什么都没做过,不是「结果未知」。收掉那条登记,按「错过」照策略补一次(默认补)—— 而且只补一次。
+        const rows = await waitFires(r => reconciledOf(r, task.id).length >= 2);
+        const [closed, late] = reconciledOf(rows, task.id);
+        ok(closed && closed.outcome === 'skipped' && closed.error === 'not_started' && late && late.outcome === 'succeeded' && late.mode === 'late' && late.occurrenceKey === closed.occurrenceKey,
+          `K[${point}] 没派出去的那次记 skipped/not_started,同一个时点补跑一次(实测 ${closed && closed.outcome}/${closed && closed.error} → ${late && late.outcome}/${late && late.mode})`);
+        await sleep(TICK_MS * 6);
+        const dispatched = firesRows().filter(r => r.taskId === task.id && r.phase === 'dispatched');
+        ok(dispatched.length === 1 && registeredOf(firesRows(), task.id).length === 2, `K[${point}] 真正派出去的只有一次(dispatched ${dispatched.length} 条),又跑了几拍也没有第二次`);
+        const after = (await request(PORT_B, 'GET', '/api/scheduler/tasks', null, token2)).json.tasks.find(t => t.id === task.id);
+        ok(!!after && after.state.inFlightRunId === '' && after.state.lastResult === 'succeeded' && Date.parse(after.nextRunAt) > dueMs && after.state.runsToday.count === 1,
+          `K[${point}] 在飞标记已清、下次已往后排、当日只计一次(${after && after.nextRunAt} · ${after && after.state.runsToday.count})`);
+        await request(PORT_B, 'DELETE', '/api/scheduler/tasks/' + task.id, null, token2);
+        kill(revived); await waitExit(revived, 8000);
+        clock = dueMs + 2 * HOUR;
+        continue;
+      }
       const rows = await waitFires(r => reconciledOf(r, task.id).length >= 1);
       const settled = reconciledOf(rows, task.id)[0];
       ok(!!settled && settled.outcome === 'unknown' && settled.error === 'interrupted',

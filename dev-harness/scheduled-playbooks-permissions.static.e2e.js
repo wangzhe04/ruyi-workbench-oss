@@ -18,7 +18,8 @@ const provider = read('09-workflow.js'), tools = read('12-tool-dispatch.js'), au
 const effectKinds = read('02f-turn-effect-kinds.js');
 const fire = functionBlock(sched, 'schedulerFireOnce');
 const bindingStart = fire.indexOf('    const task = executionTask;');
-const bindingEnd = fire.indexOf('    const config = await readConfig();', bindingStart) + '    const config = await readConfig();'.length;
+const configLine = `    ${baseline ? 'const' : 'let'} config = await readConfig();`;   // 等管家选线程之后要重读一次,所以是 let
+const bindingEnd = fire.indexOf(configLine, bindingStart) + configLine.length;
 assert.ok(bindingStart > 0 && bindingEnd > bindingStart);
 const binding = fire.slice(bindingStart, bindingEnd);
 const callStart = fire.indexOf('result = await runSessionTurn({'), callEnd = fire.indexOf('\n        });', callStart) + '\n        });'.length;
@@ -37,11 +38,11 @@ function fixture(snapshotMode = 'auto', liveMode = snapshotMode, globalMode = 'a
   const context = vm.createContext({ console: { log() {} }, AbortController, schedulerRuntime: { tasks: [live] },
     readConfig: async () => ({ ...config }), schedulerLoad: async () => { if (storageFailure) throw storageFailure; },
     runSessionTurn: async body => { captured = body; return { captureOnly: true }; },
-    sessionId: 'sess_control', session: { id: 'sess_control', cwd: 'C:/synthetic-unused' }, runId: 'run_control', schedMode: 'late', schedTask: live,
+    sessionId: 'sess_control', session: { id: 'sess_control', cwd: 'C:/synthetic-unused' }, runId: 'run_control', schedMode: 'late', schedTask: live, route: null, within: mode => mode,   // 没有管家挑的线程,档位原样
     onEvent: () => { eventCount++; },
     activeChildren: new Map(), stopSession: () => { throw Error('no actual engine capability'); },
     executionAbort: new AbortController(), settleResolve: null, driverRunId: 'driver_control', turnStopped: false,
-    makeId: () => 'permission_control', toolIsRevertible: () => true,
+    makeId: () => 'permission_control', toolIsRevertible: () => true, permissionExemptCategories: () => ({}),permissionCardFacts: () => ({}), permissionOwnFolder: () => false,
     registerIntervention() {}, settleIntervention() {}, pendingPermissions: new Map(),
     setTimeout: fn => ({ callbackOnly: fn }), clearTimeout() {}, schedulerAskWaitOverrideMs: () => 1000, promptWaitMs: () => 1000,
     TOOL_HANDLERS: { file_write: { handler: () => { effects++; return { captureOnly: true }; } } },
@@ -75,7 +76,7 @@ function fixture(snapshotMode = 'auto', liveMode = snapshotMode, globalMode = 'a
     authority = captured.executionAuthority;
     if (!baseline) {
       context.body = captured; context.source = 'scheduler';
-      const ownerSource = constBlock(governance, 'settleEntry');
+      const ownerSource = 'const overtaken = [], userWords = [];\n' + constBlock(governance, 'settleEntry');
       const owner = vm.runInContext('(function(){' + ownerSource + '\nreturn settleEntry;})()', context, { timeout: 1000 });
       api.turnSettlers.set(context.sessionId, owner);
       context.owner = owner;

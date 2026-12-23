@@ -244,7 +244,7 @@ imports.push({run:'12'.repeat(16),state:'done',operation:'motion_audition',audit
       const items = ${JSON.stringify(takes)}, history = ${JSON.stringify(imports)};
       const transfer = ${JSON.stringify(transfer)};
       const media=Uint8Array.from(atob('${video.toString('base64')}'), c=>c.charCodeAt(0));
-      window.hlTest={calls:[],urls:new Set(),corrupt:false,chosen:0,rev:1,edit:true,events:[{event:'beat',atMs:440}],masters:0};
+      window.hlTest={calls:[],views:[],urls:new Set(),corrupt:false,chosen:0,rev:1,edit:true,events:[{event:'beat',atMs:440}],masters:0};
       Object.defineProperty(navigator,'clipboard',{configurable:true,value:{async write(entries){
         if (hlTest.copyBlocked) throw Error('blocked');
         if (entries.length!==1 || entries[0].types.join()!=='text/plain') throw Error('unexpected clipboard type');
@@ -269,7 +269,8 @@ imports.push({run:'12'.repeat(16),state:'done',operation:'motion_audition',audit
         if (!String(url).startsWith('/api/hyperlink/')) return request(url,opts);
         const data=JSON.parse(opts.body);
         if (opts.method!=='POST' || !opts.headers['x-wcw-token'] || data.sessionId!==state.currentSession.id) throw Error('authentication');
-        hlTest.calls.push(data);
+        // The 3D view reads the file of the take that is shown. Those reads are kept apart from what a person asks for.
+        if (url==='/api/hyperlink/master' && !hlTest.download) hlTest.views.push(data.ref); else hlTest.calls.push(data);
         if (url==='/api/hyperlink/master') {
           if (hlTest.download==='stale') return Response.json({ok:false,code:'rlink.stale'},{status:409});
           if (hlTest.download==='hold') {
@@ -287,6 +288,7 @@ imports.push({run:'12'.repeat(16),state:'done',operation:'motion_audition',audit
         }
         const json=details=>Response.json({ok:true,...details});
         if (hlTest.reject) return json({ok:false,code:hlTest.reject});
+        if (data.action==='modules') return json({modules:[{id:'motion',name:'Motion Engine',source:'builtin',available:true,panel:'motion',halves:['tasks','files']}]});
         if (data.action==='brief' && data.brief.costs) {
           const ids=data.brief.costs;
           if (hlTest.slowCosts) await new Promise(resolve=>hlTest.endCosts=resolve);
@@ -609,13 +611,15 @@ imports.push({run:'12'.repeat(16),state:'done',operation:'motion_audition',audit
       'the candidate header identifies partial analysis coverage and opens its failing evidence directly');
     await click('[data-group=body] summary');
     await click('[data-group=analysis] summary');
-    ok(await evaluate("hlTest.calls.length===1 && hlTest.calls[0].action==='library'"), 'opening does not load previews or dispatch tools');
+    ok(await evaluate("hlTest.calls[0].action==='library' && hlTest.calls.every(c=>['library','modules'].includes(c.action)) && hlTest.views.every(ref=>ref==="+JSON.stringify(takes[0].ref)+")"),
+      'opening only reads: the list, the modules and the file of the take that is shown, never a film and never a tool');
     for (const error of ['wrongHash','long','large','mime','stale']) {
       await evaluate('hlTest.download='+JSON.stringify(error));
       await click('[data-download=master]');
       ok(await wait("!!document.querySelector('.hl-download [role=alert]') && !hlTest.masters && hlTest.calls.at(-1).sha256==='1'.repeat(64) && hlTest.calls.at(-1).ref.endsWith(':1')"),
         'no master download URL after '+error);
     }
+    await evaluate("hlTest.download=''");
     await click('[data-copy=ref]');
     ok(await wait("hlTest.copied==="+JSON.stringify(takes[0].ref)),'copy button writes only the selected reference');
     await evaluate("hlTest.copyBlocked=true");
@@ -724,7 +728,7 @@ imports.push({run:'12'.repeat(16),state:'done',operation:'motion_audition',audit
     await click('.hl-search button:nth-of-type(3)');
     if (!await wait("document.querySelectorAll('.hl-entry').length===3")) throw Error('reset filters');
     await click('.hl-entry:nth-child(3)');
-    ok(await evaluate("hlTest.urls.size===0 && !document.querySelector('.hl-player') && document.querySelector('.hl-pane').textContent.includes('暂无匹配')"), 'switch revokes the blob and mismatched candidate is unavailable');
+    ok(await evaluate("hlTest.urls.size===0 && !document.querySelector('.hl-player') && document.querySelector('.hl-pane').textContent.includes('还没有成片')"), 'switch revokes the blob and mismatched candidate is unavailable');
     ok(await evaluate("document.querySelector('.hl-pane').textContent.includes('主动作可用，预览生成失败') && !document.querySelector('.hl-pane').textContent.includes('未达目标')"),
       'a rendering failure does not turn an accepted master into an insufficient batch');
     ok(await evaluate("document.querySelector('[data-download=master]').disabled && document.querySelector('.hl-download').textContent.includes('128 MiB')"),
@@ -808,7 +812,7 @@ imports.push({run:'12'.repeat(16),state:'done',operation:'motion_audition',audit
     ok(await wait("!!document.querySelector('.hl-jobs li')"),'a listed plan can be manually expanded');
     await click('[data-section=studio]');
     ok(await wait("document.querySelector('.hl-content')?.textContent.includes('test_project') && document.querySelector('.hl-content')?.textContent.includes('0.1.0')"),'studio shows engine mapping and granted alias');
-    await evaluate("Array.from(document.querySelectorAll('.hl-content button')).find(b=>b.textContent.includes('扫描'))?.click()");
+    await evaluate("Array.from(document.querySelectorAll('.hl-content button')).find(b=>b.dataset.go==='scan')?.click()");
     ok(await wait("document.querySelector('.hl-content')?.textContent.includes('质量未通过') && document.querySelector('.hl-content input')?.checked===false"),'a failed master is marked and never checked automatically');
     await click('[data-section=library]');
     if (!await wait("document.querySelectorAll('.hl-entry').length===3")) throw Error('missing candidates');
@@ -1160,7 +1164,7 @@ imports.push({run:'12'.repeat(16),state:'done',operation:'motion_audition',audit
     await click('[data-group=orchestrate] summary');
     if (!await wait("!!document.querySelector('[data-preview=suggestion]')")) throw Error('missing ASR suggestions');
     await click('[data-preview=suggestion]');
-    ok(await evaluate("document.querySelector('.hl-proposals .primary').textContent.includes('Draft') && [...document.querySelectorAll('.hl-proposals, .hl-suggest, .hl-event-preview, .hl-proposal-lane')].every(n=>n.scrollWidth<=n.clientWidth+1)"),
+    ok(await evaluate("document.querySelector('.hl-proposals .primary').textContent.includes('Ask AI') && [...document.querySelectorAll('.hl-proposals, .hl-suggest, .hl-event-preview, .hl-proposal-lane')].every(n=>n.scrollWidth<=n.clientWidth+1)"),
       'read-only English proposal preview fits narrow screens and offers a draft');
     await click('.hl-proposals .primary');
     ok(await wait("!document.querySelector('.hl-dialog') && document.querySelector('#promptInput').value.includes('proposalId') && hlTest.rev===5"),
@@ -1176,7 +1180,7 @@ imports.push({run:'12'.repeat(16),state:'done',operation:'motion_audition',audit
     await click('[data-group=restoreTrack] summary');
     await click('.hl-cues [aria-pressed]');
     await click('.hl-pair button');
-    ok(await wait("document.querySelector('[data-group=cueIntervals] .primary')?.textContent.includes('Draft')"),
+    ok(await wait("document.querySelector('[data-group=cueIntervals] .primary')?.textContent.includes('Ask AI')"),
       'read-only timeline projects the timing but offers a draft only');
     ok(await evaluate("[...document.querySelectorAll('.hl-timeline, .hl-channel, .hl-pair, .hl-cues, .hl-window')].every(n=>n.scrollWidth<=n.clientWidth+1)"),
       'narrow English timeline and anchor fields fit');
@@ -1203,7 +1207,7 @@ imports.push({run:'12'.repeat(16),state:'done',operation:'motion_audition',audit
     await click('.hl-suggest button');
     if (!await wait("!!document.querySelector('[data-preview=suggestion]')")) throw Error('missing sound preview');
     await click('[data-preview=suggestion]');
-    ok(await evaluate("['Estimated sound activity','Sound starts','Sound ends','Gesture'].every(t=>document.querySelector('[data-group=orchestrate]').innerText.includes(t)) && !/speech|voice|dialogue|transcript/i.test(document.querySelector('[data-group=orchestrate]').innerText) && document.querySelector('.hl-proposals .primary').innerText.includes('Draft') && hlTest.rev===5"),
+    ok(await evaluate("['Estimated sound activity','Sound starts','Sound ends','Gesture'].every(t=>document.querySelector('[data-group=orchestrate]').innerText.includes(t)) && !/speech|voice|dialogue|transcript/i.test(document.querySelector('[data-group=orchestrate]').innerText) && document.querySelector('.hl-proposals .primary').innerText.includes('Ask AI') && hlTest.rev===5"),
       'English energy suggestions use sound labels, preserve read-only permissions and avoid speech claims');
     await click('.hl-cues [aria-pressed]');
     ok(await evaluate("document.querySelector('.hl-pair').innerText.includes('Sound boundary') && [...document.querySelectorAll('.hl-pair option')].some(o=>o.textContent==='Move audio layer') && [...document.querySelectorAll('.hl-proposals,.hl-suggest,.hl-pair,.hl-channel')].every(n=>n.scrollWidth<=n.clientWidth+1)"),
@@ -1254,7 +1258,7 @@ imports.push({run:'12'.repeat(16),state:'done',operation:'motion_audition',audit
     ok(await evaluate("!document.querySelector('.hl-points .primary') && !document.querySelector('.hl-points .hl-proposal-preview')"),
       'a response for an outdated tolerance cannot be acted on');
     await click('.hl-points form button');
-    ok(await wait("document.querySelector('.hl-points .primary')?.innerText.includes('Draft') && [...document.querySelectorAll('.hl-points,.hl-points .hl-line,.hl-points .hl-proposal-preview,.hl-points .hl-group')].every(n=>n.scrollWidth<=n.clientWidth+1)"),
+    ok(await wait("document.querySelector('.hl-points .primary')?.innerText.includes('Ask AI') && [...document.querySelectorAll('.hl-points,.hl-points .hl-line,.hl-points .hl-proposal-preview,.hl-points .hl-group')].every(n=>n.scrollWidth<=n.clientWidth+1)"),
       'multi-point sync fits the narrow English view and respects read-only mode');
     await evaluate("hlTest.previousPrompt=document.querySelector('#promptInput').value;hlTest.before=hlTest.calls.length");
     await click('.hl-points .primary');
@@ -1301,6 +1305,8 @@ imports.push({run:'12'.repeat(16),state:'done',operation:'motion_audition',audit
       'speed, loop mode, favorite and tag filters are applied in the same request');
     await evaluate("hlTest.previousPrompt=document.querySelector('#promptInput').value;hlTest.before=hlTest.calls.length;");
     await click('[data-section=brief]');
+    if (!await wait("!!document.querySelector('.hl-ask textarea') && document.querySelector('.hl-ask .primary').disabled")) throw Error('describing the motion comes first');
+    await click('[data-mode=single]');
     ok(await evaluate("hlTest.calls.length===hlTest.before && !document.querySelector('.hl-brief [name=reuse]').checked && !document.querySelector('.hl-brief [name=query]').value"),
       'opening the preflight neither runs tools nor silently preselects the viewed motion or its private tags');
     await type('.hl-brief [name=effort]','stock');
@@ -1495,7 +1501,7 @@ imports.push({run:'12'.repeat(16),state:'done',operation:'motion_audition',audit
     }
     await fx.resize(320,568);
     await click('.hl-empty [data-go=brief]');
-    ok(await wait("!!document.querySelector('.hl-brief') && !document.querySelector('.hl-estimate') && !document.querySelector('[name=reuse]') && hlTest.calls.length===hlTest.before+1"),
+    ok(await wait("!!document.querySelector('.hl-brief') && !document.querySelector('.hl-estimate') && !document.querySelector('[name=reuse]') && hlTest.calls.length>hlTest.before && hlTest.calls.slice(hlTest.before).every(c=>['library','modules'].includes(c.action))"),
       'an empty project can plan its first motion without a model call or automatic check');
     await evaluate("hlTest.before=hlTest.calls.length;hlTest.previousPrompt=document.querySelector('#promptInput').value");
     await click('[data-mode=set]');

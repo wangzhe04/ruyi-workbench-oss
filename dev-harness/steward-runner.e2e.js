@@ -145,6 +145,16 @@ function writeConfig(patch) {
   fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify(config, null, 2), 'utf8');
   return config;
 }
+// 直接写文件会和「读旧配置、规范化、写回」撞上:写回晚到就把这一份盖掉(实测 60 次里 32 次)。隔一会儿再读还在才算写上。
+async function settleConfig(patch) {
+  const kept = config => Object.keys(patch).every(k => JSON.stringify(config[k]) === JSON.stringify(patch[k]));
+  for (let i = 0; i < 20; i++) {
+    writeConfig(patch);
+    const first = kept(await srv.readConfig());
+    await sleep(150);
+    if (first && kept(await srv.readConfig())) return;
+  }
+}
 fs.mkdirSync(HOME, { recursive: true });
 writeConfig({ stewardEnabledV1: false });
 
@@ -243,6 +253,8 @@ try {
     ok(!/工具协议守则：/.test(sys) && !/当前能力：/.test(sys), 'B8b 稳定层【整段替换】普通包(不含工具协议层与能力层)');
     const firstUser = stewardBody ? String((stewardBody.messages.find(m => m.role === 'user') || {}).content || '') : '';
     ok(/我记得的关于用户的事|还没有记下/.test(firstUser), 'B9 半稳定层:记忆块在第一条 user 消息前缀里(易变内容后置)');
+    // 不随消息变的纪律在系统提示里吃前缀缓存;修前它和记忆、总览拼在一起,每条消息按原价重发约 1.8k token。
+    ok(/补充纪律/.test(sys) && /隐私识别模式/.test(sys) && !/补充纪律|隐私识别模式/.test(firstUser), 'B9b 固定规则在稳定层,不在 user 消息里');
     ok(/线程总览|当前没有线程/.test(firstUser) && /steward_thread_read/.test(firstUser), 'B10 到访层:线程总览 + 「更多细节用 steward_thread_read」尾句');
   }
 
@@ -251,7 +263,7 @@ try {
   {
     ok(firstReply && firstReply.say === '有三条线程在跑,一条在等你。', 'C1 say 解析正确');
     ok(firstReply && firstReply.why === '来自收件箱事件与线程总览', 'C2 why 解析正确');
-    ok(firstReply && Array.isArray(firstReply.acts) && firstReply.acts.length === 3, `C3 acts 归一到 ≤3 个(got ${firstReply && firstReply.acts.length})`);
+    ok(firstReply && Array.isArray(firstReply.acts) && firstReply.acts.length === 4, `C3 按得动的一枚不丢,按不动的不画(got ${firstReply && firstReply.acts.length})`);
     ok(firstReply && firstReply.acts.every(a => a.kind !== 'tool' || String(a.tool).startsWith('steward_')), 'C4 acts 里的 tool 只认 steward_*(file_write 那条被丢弃)');
     ok(firstReply && firstReply.acts.filter(a => a.primary).length === 1, 'C5 主动作只有一个(第一个 primary 胜出)');
     ok(firstReply && firstReply.parsed === true, 'C6 parsed:true');
@@ -410,8 +422,10 @@ try {
     const executed = (r.actions || [])[0];
     ok(executed && executed.tool === 'steward_decide' && executed.result && executed.result.error === 'propose_required',
       `D5 default 权限线程的 decide -> propose_required(got ${executed && executed.result && executed.result.error})`);
-    ok(r.acts.some(a => a.kind === 'tool' && a.tool === 'steward_decide' && a.label === '允许'),
-      'D6 propose_required 自动降级成一条 act(label 由工具与 args 派生:允许)');
+    // 2026-12-22:这里原来是一枚「允许」按钮。它走 /api/steward/act,与模型直调过同一套闸,在「每步都问」的线程上按下去还是
+    // propose_required —— 按不动的按钮。现在换成「去线程里看」,用户到线程里亲自按。
+    ok(r.acts.some(a => a.kind === 'open_thread' && a.sessionId === FIXED_THREAD) && !r.acts.some(a => a.tool === 'steward_decide'),
+      `D6 propose_required 降级成一条按得动的 act:去线程里看(got ${JSON.stringify(r.acts).slice(0, 160)})`);
     ok(r.ok === true, 'D7 降级不算失败(回合照常返回 ok)');
     ok(readDecisions().length === before, 'D8 propose_required 不落决策日志');
   }
@@ -483,7 +497,10 @@ try {
   {
     // 136:relay 的【默认值】翻成开了(01-config 默认表;用户 2026-09-23 拍板「更省心」),但「没勾就只
     // 提议」这道闸本身一字未变 —— 本段显式把 relay 关上,钉的仍是那道闸。跑完复位,不污染后面的段。
-    writeConfig({ stewardAutoActions: { retry: true, resume: null, relay: false, newThread: true, answer: false } });
+    // 2026-12-22:失败重试在 default 档也自动做了,它起的回合会吃掉假模型的下一条剧本;这一段只钉 relay 与 retry 两个勾,所以把 retry 也关上。
+    await settleConfig({ stewardAutoActions: { retry: false, resume: null, relay: false, newThread: true, answer: false, continueUnfinished: true, schedule: true } });   // 写全:少一格就等不到「配置已生效」,白等几秒,剧本次序会被收件箱排空挤乱
+    // 失败自动重试只碰交给管家的线程(13p ③a)。
+    await srv.updateSessionMeta(FIXED_THREAD, { stewardWatch: true });
     const events = [{ inboxSeq: 20, kind: 'failed', sessionId: FIXED_THREAD, missionId: FIXED_THREAD, seq: 20, at: new Date().toISOString(), payload: { summary: '又失败了' }, count: 1 }];
     const r = await srv.runStewardTurn({ trigger: 'inbox', events });
     // 116-2b 重钉:自理动作(确定性处置)排在【模型 actions 之前】,故不能再按下标 0 取模型那条。
@@ -491,11 +508,11 @@ try {
     const executed = (r.actions || []).find(a => a && a.result && a.result.reason === 'self_serve_off');
     ok(executed && executed.tool === 'steward_thread_continue' && executed.result && executed.result.error === 'propose_required' && executed.result.reason === 'self_serve_off',
       `D11 自理清单里 relay 未勾选 -> 无人值守回合的递话只提议(got ${executed && executed.result && executed.result.error})`);
-    // 116-2b 追加:同一批里工作台自己那条确定性重试,被【目标线程权限】那道闸挡下(全局档 default)。
+    // 116-2b 追加:同一批里工作台自己那条确定性重试,被「失败自动重试」没勾选挡下。
     const selfServed = (r.actions || []).find(a => a && a.auto === true);
     ok(selfServed && selfServed.tool === 'steward_thread_continue' && selfServed.args.message === '继续'
       && selfServed.result && selfServed.result.reason === 'self_serve_gate',
-      `D11b 自理重试在 default 档线程上只提议(got ${selfServed && selfServed.result && selfServed.result.reason})`);
+      `D11b 「失败自动重试」没勾选 -> 自理重试只提议(got ${selfServed && selfServed.result && selfServed.result.reason})`);
     ok(r.acts.some(a => a.tool === 'steward_thread_continue' && a.label === '接着办'), 'D12 自理清单挡下的 action 同样降级成一条按钮');
     writeConfig({});
   }
@@ -530,7 +547,7 @@ try {
   {
     // 前面的相位已经跑掉十几个回合,先把每小时上限抬高 —— 否则「回合上限」会抢在「无进展」之前命中,
     // 这一相位测的就不再是无进展那条闸了。此后的相位都不测回合上限,故不再调回 12。
-    writeConfig({ stewardMaxTurnsPerHour: 100 });
+    await settleConfig({ stewardMaxTurnsPerHour: 100 });
     // 剧本已钳到末条 CONTRACT_MIN(零 acts 零 actions)= 连续零进展。第 5 次之后退避。
     let lastResult = null;
     for (let i = 0; i < 6; i++) {
@@ -689,6 +706,19 @@ try {
     const retried = await srv.stewardVisit({ force: true });
     ok(retried && retried.newVisit === true && retried.archive && !retried.archive.error && retried.archive.archived > 0,
       `G21 故障排除后立刻重试成功(归档 ${retried && retried.archive && retried.archive.archived} 条)`);
+  }
+
+  /* ═════════ (B-2) 定时任务关着:工具照带 —— 用户开口要排一件事,管家当场打开开关就能接着建(2026-12-22 真模型走查:不带的话它打开了也建不成)═════════ */
+  {
+    await settleConfig({ schedulerEnabledV1: false, stewardMaxTurnsPerHour: 100 });
+    const from = new Set(fs.readdirSync(CAPTURE));
+    await srv.runStewardTurn({ trigger: 'user', message: '在吗' });
+    const body = fs.readdirSync(CAPTURE).filter(f => f.endsWith('.json') && !from.has(f)).map(f => JSON.parse(fs.readFileSync(path.join(CAPTURE, f), 'utf8'))).find(b => Array.isArray(b.tools) && b.tools.length);
+    const names = (body ? body.tools : []).map(t => t.function.name);
+    ok(names.length === 44 && names.includes('steward_schedule_create'), `B11 关着时工具一件不少(got ${names.length})`);
+    ok(body && /定时任务和提醒功能现在关着/.test(body.messages[0].content), 'B12 系统提示照样说明它关着、怎么打开');
+    const catalog = await srv.StewardHooks.selfStatus({ section: 'capabilities', tool: 'steward_schedule_create' }, { session: { id: 'steward', kind: 'steward' } });
+    ok(/定时任务功能关着/.test(JSON.stringify(catalog)), `B13 能力目录仍给出原因(got ${JSON.stringify(catalog).slice(0, 200)})`);
   }
 
   /* ═════════ (A-2) 开关关时回合入口零副作用 ═════════ */

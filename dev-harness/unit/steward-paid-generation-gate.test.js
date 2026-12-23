@@ -57,7 +57,7 @@ test('[S] steward_decide:新的付费生成在 auto / bypass 线程都交回用�
       const r = await decide(id);
       assert.ok(r && r.ok === false && r.error === 'propose_required' && r.blockedBy === 'paid_generation' && r.reason === 'paid_generation' && r.delegable === false,
         `${mode} ${id}:${brief(r)}`);
-      assert.match(String(r.message || ''), /付费生成.*必须你亲自决定/, `${mode} ${id} 人话说清缘由`);
+      assert.match(String(r.message || ''), /付费生成.*必须由用户在线程里亲自决定/, `${mode} ${id} 人话说清缘由`);
     }
     const resume = await decide('iv_resume');
     assert.ok(!(resume && resume.blockedBy === 'paid_generation'), `${mode} 续取不受付费闸影响:${brief(resume)}`);

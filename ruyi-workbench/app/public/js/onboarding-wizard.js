@@ -26,7 +26,7 @@ export const ONBOARDING_STEP_IDS = Object.freeze(['language', 'engine', 'provide
 // LM Studio / an intranet gateway), 'cli' = an already installed Claude Code / Kimi Code binary.
 export const ONBOARDING_ENGINE_CHOICES = Object.freeze(['cloud', 'local', 'cli']);
 // Human-worded safety profiles on step 5, mapped 1:1 to config.permissionMode values.
-export const ONBOARDING_SAFETY_MODES = Object.freeze(['default', 'acceptEdits', 'plan', 'auto']);
+export const ONBOARDING_SAFETY_MODES = Object.freeze(['auto', 'default', 'acceptEdits', 'plan']);   // 新装默认的那一档排第一
 // The three most universal built-in playbooks offered on the completion page.
 export const ONBOARDING_PLAYBOOK_IDS = Object.freeze(['clean-downloads', 'meeting-minutes', 'translate-document']);
 // Example only. The wizard prefills it for the local choice but the user must confirm/edit it before saving.
@@ -81,9 +81,11 @@ export function providerKeyOptional(provider) {
 // of the local presets, because for a hosted endpoint the server's own error sentence is the right answer.
 // Deliberately NO command line and NO download link: the product rule is that Ruyi never hands the user a
 // command to run. The wizard pairs this sentence with an in-app manual button instead.
-export function localEndpointDownKey(presetId) {
+export function localEndpointDownKey(presetId, baseUrl = '') {
   const id = String(presetId || '');
-  return KEY_OPTIONAL_PRESET_IDS.includes(id) ? 'onboarding.wizard.provider.localDown.' + id : '';
+  if (KEY_OPTIONAL_PRESET_IDS.includes(id)) return 'onboarding.wizard.provider.localDown.' + id;
+  // 自己填的本机地址同样不是「联网后重试」能解决的。
+  return isLocalEndpointUrl(baseUrl) ? 'onboarding.wizard.provider.localDown.other' : '';
 }
 
 // 118d: 全应用共用的向导实例登记处(与 help-viewer.js 的 registerHelpViewer 完全同一口径)。
@@ -802,6 +804,7 @@ export function createOnboardingWizardDomain({
       if (!draft) return null;
       draft.baseUrl = wiz.baseUrl;
       if (typeof normalizeProviderDraftEndpoint === 'function') normalizeProviderDraftEndpoint(draft);
+      if (wiz.answered && wiz.answered.baseUrl === wiz.baseUrl) draft.apiStyle = wiz.answered.apiStyle;
       if (!reuse || wiz.apiKey) draft.apiKey = wiz.apiKey;
       if (wiz.model) draft.model = wiz.model;
       if (wiz.models.length) {
@@ -831,6 +834,11 @@ export function createOnboardingWizardDomain({
       render();
       try {
         const result = await api('/api/provider/test', { method: 'POST', body: JSON.stringify({ provider: draft }) });
+        // 向导里没有「协议」可选:服务端试出这个地址说的是哪种协议,就直接换上再测一遍(同一个地址只换一次)。
+        if (result && result.workingApiStyle && !(wiz.answered && wiz.answered.baseUrl === wiz.baseUrl)) {
+          wiz.answered = { baseUrl: wiz.baseUrl, apiStyle: result.workingApiStyle };
+          return await testConnection();
+        }
         if (result && result.ok) {
           wiz.tested = true;
           wiz.models = asArray(result.models).map(m => ({ id: String((m && m.id) || ''), label: String((m && (m.label || m.id)) || '') })).filter(m => m.id);
@@ -854,7 +862,7 @@ export function createOnboardingWizardDomain({
         // 118e: for a LOCAL preset an unreachable endpoint has exactly one plain-language meaning -- the
         // model server is not running on this machine. Say that instead of a transport-level sentence, and
         // offer the in-app manual chapter (no command line, no download link, no leaving Ruyi).
-        const downKey = localEndpointDownKey(currentPresetKey());
+        const downKey = localEndpointDownKey(currentPresetKey(), wiz.baseUrl);
         if (downKey && result && result.errorClass === 'network_down') {
           setMessage(t(downKey), 'err', manualAction());
           return;
@@ -864,7 +872,7 @@ export function createOnboardingWizardDomain({
       } catch (error) {
         wiz.testing = false;
         render();
-        setMessage(apiErrText(error), 'err', localEndpointDownKey(currentPresetKey()) ? manualAction() : null);
+        setMessage(apiErrText(error), 'err', localEndpointDownKey(currentPresetKey(), wiz.baseUrl) ? manualAction() : null);
       }
     }
 

@@ -13,15 +13,10 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 //      tool/function sniff AND the stream_options sniff) → the turn still completes ok:true, the stream
 //      notes "tools rejected", and the 2nd captured request has NO tools field (retry dropped tools).
 //   ②  DEFAULT wording (no override) → same tools-rejected behavior (regression of the existing shape).
-//   ③  No-tools request path unaffected: a source-level assertion that the stream_options branch is still
-//      guarded to fire only when the request is NOT a tools/function 400 (the `requestHasTools` guard
-//      leaves the stream_options retry intact for tool-less requests). The live no-tools 400 is not
-//      reproducible offline (the fake only rejects tools-bearing requests), so §0.9-S0 permits
-//      code-review coverage here — this asserts the exact guard text.
+//   ③  No-tools request: a stream_options 400 drops that one field and retries; it is never read as a
+//      tools rejection (real openAiStreamOnce against an in-process endpoint).
 'use strict';
 const { killOwnTree } = require('./lib/kill-own-tree'); // 128c:只杀自己的树(核创建时间),取代 taskkill /T
-const { readServerSource } = require('./src-reader');
-const { functionBlock, bracedBlock } = require('./lib/source-slice');
 const cp = require('child_process');
 const http = require('http');
 const path = require('path');
@@ -86,7 +81,7 @@ async function runRejectScenario({ label, wording, ok }) {
   wb.stdout.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wb] ' + l.trim())));
   wb.stderr.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wb!] ' + l.trim())));
   try {
-    let h = null; for (let i = 0; i < 40 && !h; i++) { await sleep(150); h = await health(WB_PORT); }
+    let h = null; for (let i = 0; i < 200 && !h; i++) { await sleep(150); h = await health(WB_PORT); }
     ok(!!h, '(' + label + ') workbench listening');
     const events = await postStream(WB_PORT, { message: 'hello there' });
     const meta = events.find(e => e.type === 'meta');
@@ -94,7 +89,7 @@ async function runRejectScenario({ label, wording, ok }) {
     const result = events.find(e => e.type === 'result');
     ok(result && result.ok === true, '(' + label + ') turn completes ok:true after tools-rejected retry');
     const text = events.filter(e => e.type === 'assistant_delta').map(e => e.text).join('');
-    ok(text.trim().length > 0, '(' + label + ') streamed a reply on the retry ("' + text.slice(0, 24).replace(/\n/g, ' ') + '")');
+    ok(/fake streamed reply/.test(text) && /不支持工具调用/.test(text), '(' + label + ') streamed a reply on the retry and told the user that tools are off ("' + text.slice(0, 24).replace(/\n/g, ' ') + '")');
     const stderrTexts = events.filter(e => e.type === 'stderr').map(e => e.text).join(' | ');
     ok(/tools rejected/i.test(stderrTexts), '(' + label + ') tools-rejected retry note observed (NOT a stream_options loop)');
     const caps = readCaptures(CAP_DIR);
@@ -123,24 +118,25 @@ async function runRejectScenario({ label, wording, ok }) {
   // ② DEFAULT wording (no override) — regression of the existing tools-rejected shape.
   await runRejectScenario({ label: 'default-wording', wording: '', ok });
 
-  // ③ No-tools path unaffected — source-level guard assertion (§0.9-S0 allows code-review coverage; a
-  // no-tools 400 is not reproducible offline). Assert the fix keeps the stream_options retry reachable
-  // ONLY when the 400 is not a tools/function rejection, guarded by `requestHasTools`.
+  // ③ 不带工具的请求被拒收 stream_options:只去掉这一个字段重打,不会被当成「不支持工具」。直接调真的 openAiStreamOnce。
   {
-    const src = functionBlock(readServerSource(), 'openAiStreamOnce');
-    ok(Boolean(src), '(no-tools) guard inspection binds the actual openAiStreamOnce function');
-    // String.raw keeps the single backslash in `not\s*support` exact (a regex literal here is brittle).
-    ok(src.includes('const requestHasTools = Array.isArray(body.tools) && body.tools.length > 0;'),
-      '(no-tools) requestHasTools guard present (tools-first branch cannot fire for tool-less requests)');
-    ok(src.includes('if (requestHasTools && toolsSemantics) {'),
-      '(no-tools) tools-rejected priority is gated on requestHasTools (no-tools 400 skips it)');
-    // hunt2-turnloop:嗅探正则不再认裸 invalid(OpenAI 系所有 400 的 type 都是 invalid_request_error),多认 include_usage。
-    const retryCondition = String.raw`else if (allowCompatibilityRetry && body.stream_options && /stream_options|include_usage|unsupported|unknown|not\s*support/i.test(t))`;
-    const retry = bracedBlock(src, retryCondition);
-    ok(src.includes('allowCompatibilityRetry = true') && Boolean(retry)
-      && retry.includes('const b2 = Object.assign({}, body); delete b2.stream_options; res = await doFetch(b2);')
-      && src.indexOf(retryCondition) > src.indexOf('if (requestHasTools && toolsSemantics) {'),
-      '(no-tools) default compatibility retry strips stream_options only after the tools-first guard');
+    const { openAiStreamOnce } = require(path.join(WB, 'app', 'server.js'));
+    const bodies = [];
+    const server = http.createServer((req, res) => {
+      let raw = ''; req.on('data', c => (raw += c)); req.on('end', () => {
+        const body = JSON.parse(raw); bodies.push(body);
+        if (body.stream_options) { res.writeHead(400, { 'content-type': 'application/json' }); return res.end('{"error":{"message":"Unknown parameter: stream_options is not supported"}}'); }
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.end('data: {"choices":[{"index":0,"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
+      });
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const call = await openAiStreamOnce({ chatUrl: 'http://127.0.0.1:' + server.address().port + '/v1/chat/completions', headers: { 'content-type': 'application/json' },
+      body: { model: 'plain', messages: [{ role: 'user', content: 'hi' }], stream: true, stream_options: { include_usage: true } },
+      ctrl: new AbortController(), onEvent() {}, markUsage() {}, rawSeqRef: { n: 0 }, touch() {} });
+    await new Promise(resolve => server.close(resolve));
+    ok(call.text === 'ok' && !call.toolsRejected && bodies.length === 2 && !bodies[1].stream_options && bodies[1].messages.length === 1,
+      '(no-tools) stream_options 被拒:去掉它重打一次就成功,没有归成工具被拒');
   }
 
   console.log('\nREJECT-ATTRIBUTION E2E: ' + (fail ? 'FAIL (' + fail + ')' : 'ALL PASS'));

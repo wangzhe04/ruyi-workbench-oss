@@ -3,14 +3,14 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib �
 // E2E(全离线):真工作台的「模型服务商」引擎经 Anthropic Messages 协议(apiStyle:'anthropic',58 号方案批 2)跑工具循环。
 // 假端点是 lib/fake-anthropic-provider.js,挂在 /anthropic 前缀下(兼容网关的常见形状)。
 //   M1 端点与头:POST /anthropic/v1/messages;x-api-key + anthropic-version(非官方主机 auto 模式同时带 Bearer);
-//      请求体是 Messages 形:顶层 system、max_tokens、adaptive thinking(claude-opus-5-5)、tools 的 input_schema、tool_choice auto,
+//      请求体是 Messages 形:顶层 system、max_tokens、adaptive thinking(claude-opus-5-5)、tools 的 input_schema(不带 tool_choice),
 //      没有 OpenAI 的 stream_options / messages[].role:'system';
 //   M2 并行 tool_use:两个工具都真跑了,第二发里【一条】user 消息装两个 tool_result,排在最前;
 //   M3 思考块 + 签名在同一段工具循环的下一发里【逐字节】回放(thinking / text / tool_use 原顺序);
 //   M4 最终回答流进 assistant_delta、思考流进 thinking_delta;用量按 Anthropic 口径归一(input + cache_read + cache_creation)进 usage 事件;
 //   M5 会话历史落了 providerBlocks(签名在),reasoning_content 照旧;
-//   M6 第二个用户回合:上一回合的思考块不再回放(只丢最早的一段,API 明文允许),文本与 tool_use 照发;
-//   M7 工具循环里遇到签名校验 400:去掉思考块重打一次就过,回合成功;
+//   M6 第二个用户回合:上一回合的思考块照旧回放,新 user 消息之前的内容与上一回合最后一发逐字节相同(前缀缓存接得上);
+//   M7 工具循环里遇到签名校验 400:去掉思考块重打一次就过,回合成功;历史里那几块也去掉,之后的请求不再先吃一次 400;
 //   M8 子代理(08)走同一协议:请求形状对、结果成功;
 //   M9 非流式(06 providerRawCompletion):后插的 system 规则以 <system-reminder> 留在对话里,回体取字正确;不带 tools 时工具块改写成文字;
 //   M10 模型清单:GET /anthropic/v1/models 带 x-api-key,max_input_tokens 读成上下文窗口。
@@ -153,6 +153,8 @@ async function waitFor(fn, tries = 150, gap = 100) {
     const html = await new Promise(resolve => http.get({ host: '127.0.0.1', port, path: '/' }, res => { let b = ''; res.on('data', c => { b += c; }); res.on('end', () => resolve(b)); }));
     const token = (html.match(/name="wcw-token"\s+content="([a-f0-9]+)"/) || [])[1];
     const headers = { 'x-wcw-token': token };
+    // The network probe has an answer first: a turn sent before that carries the provisional capability note, replaced once afterwards (unit turn-start-latency [G4]).
+    await request(port, 'GET', '/api/capabilities').catch(() => null);
     const created = await request(port, 'POST', '/api/sessions', { title: 'anthropic', cwd: WORK }, headers);
     const sessionId = created.session.id;
 
@@ -172,8 +174,8 @@ async function waitFor(fn, tries = 150, gap = 100) {
     ok(!systemText(b1).includes('REFERENCE_A') && blocksOf(b1).some(b => b.text?.startsWith('<ruyi-reference-context>') && b.text.includes('REFERENCE_A')), 'M1 项目引用保持 user 数据，不提升为 system');
     ok(b1.thinking && b1.thinking.type === 'adaptive', 'M1 claude-opus-5-5 发 adaptive thinking');
     ok(!('stream_options' in b1) && !(b1.messages || []).some(m => m.role === 'system'), 'M1 没有 OpenAI 的 stream_options / system 角色消息');
-    ok(Array.isArray(b1.tools) && b1.tools.length > 3 && b1.tools.every(x => x.name && x.input_schema && !x.function) && b1.tool_choice && b1.tool_choice.type === 'auto',
-      'M1 工具是 { name, description, input_schema },tool_choice auto');
+    ok(Array.isArray(b1.tools) && b1.tools.length > 3 && b1.tools.every(x => x.name && x.input_schema && !x.function) && !('tool_choice' in b1),
+      'M1 工具是 { name, description, input_schema },不带 tool_choice(缺省就是 auto,有的网关不认)');
     const toolResults = ev1.filter(e => e.type === 'tool_result');
     ok(ev1.filter(e => e.type === 'tool_use').length === 2 && toolResults.length === 2 && toolResults.every(r => r.isError !== true), 'M2 两个 tool_use 都真跑了');
     const lastUser = second.messages[second.messages.length - 1];
@@ -208,7 +210,7 @@ async function waitFor(fn, tries = 150, gap = 100) {
     ok(withBlocks.length === 1 && withBlocks[0].providerBlocks.protocol === 'anthropic' && withBlocks[0].providerBlocks.blocks[0].signature === 'SIG-T1' && withBlocks[0].reasoning_content === '两个文件一起读',
       `M5 历史落了 providerBlocks(签名在)与 reasoning_content(${withBlocks.length} 条)`);
 
-    // ── 第二回合:旧思考块不回放;循环中途的签名失配 → 去块重打 ────────────────────────────────
+    // ── 第二回合:旧思考块照发、前缀不变;循环中途的签名失配 → 去块重打 ────────────────────────────────
     const before = fake.requests.length;
     const ev2 = await chatStream(port, { sessionId, cwd: WORK, message: 'TURN_TWO 再读一次 a.txt' }, headers);
     const turn2 = fake.requests.slice(before);
@@ -218,14 +220,18 @@ async function waitFor(fn, tries = 150, gap = 100) {
     const sameUser = originalUser(t2first.body)?.text === originalUser(b1)?.text;
     ok(sameSystem && sameUser, `M6 新回合保留系统与第一条用户正文缓存前缀，不再前插动态提示(system=${sameSystem}, user=${sameUser})`);
     const oldAssistant = (t2first.messages || []).find(m => m.role === 'assistant' && JSON.stringify(m.content).includes('toolu_a'));
-    ok(!hasThinking(t2first) && oldAssistant && oldAssistant.content.some(b => b.type === 'text') && oldAssistant.content.some(b => b.type === 'tool_use'),
-      'M6 上一回合的思考块不回放,文本与 tool_use 照发');
+    const sentRows = r => JSON.stringify(r.body.messages, (k, v) => (k === 'cache_control' ? undefined : v));
+    const lastOfTurn1 = sentRows(fake.requests[before - 1]);
+    ok(hasThinking(t2first) && oldAssistant && oldAssistant.content.some(b => b.type === 'text') && oldAssistant.content.some(b => b.type === 'tool_use')
+      && sentRows(t2first).startsWith(lastOfTurn1.slice(0, -1)),
+      'M6 上一回合的思考块照发,新消息之前的内容与上一回合最后一发逐字节相同');
     ok(hasThinking(turn2[1]) && !hasThinking(turn2[2]) && signatureRejects === 1, 'M7 签名失配 400 → 去掉思考块重打一次');
     ok((ev2.find(e => e.type === 'result') || {}).ok === true && ev2.filter(e => e.type === 'assistant_delta').map(e => e.text).join('').includes('turn two done'), 'M7 重打之后回合成功');
 
     const beforeCache = fake.requests.length;
     const evCache = await chatStream(port, { sessionId, cwd: WORK, message: 'CACHE_REJECT 检查兼容网关' }, headers);
     const cacheRequests = fake.requests.slice(beforeCache);
+    ok(!cacheRequests.some(r => JSON.stringify(r.body).includes('SIG-T1')), 'M7 被拒过的思考块不再出现在之后的请求里');
     ok(cacheRequests.length === 2 && cacheBlocks(cacheRequests[0].body).length > 0 && cacheBlocks(cacheRequests[1].body).length === 0,
       'M7b 网关拒收 cache_control 后仅移除断点重打');
     ok(JSON.stringify(cacheRequests[1].body.tools) === JSON.stringify(cacheRequests[0].body.tools), 'M7b tool_result路径拒收缓存字段不会去掉工具');

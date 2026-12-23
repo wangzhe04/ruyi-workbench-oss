@@ -182,6 +182,9 @@ function install(scope) {
       }
       return original.apply(this, withRealHomeEnv(methodName, withBrowserDefaults(argv), process.env));
     };
+    // promisify(execFile) resolves to { stdout, stderr } only through this adapter (same as in fixture-home-guard).
+    const custom = require('node:util').promisify.custom;
+    if (typeof original[custom] === 'function') Object.defineProperty(cp[methodName], custom, { value: (...argv) => original[custom].apply(original, argv) });
   }
 }
 

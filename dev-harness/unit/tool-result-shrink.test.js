@@ -269,6 +269,13 @@ test('N3 图片:附件先写 tmp 再 rename;带会话标签的目录名;同一�
   } finally { fs.rmSync(uploads, { recursive: true, force: true }); }
 });
 
+test('a shortened list of finished changes does not ask to do them again', () => {
+  const big = JSON.stringify({ ok: true, names: Array.from({ length: 9000 }, (_, i) => 'folder/file-' + i + '.txt') });
+  const moved = T.truncateToolResult('file_move', big), listed = T.truncateToolResult('glob', big);
+  assert.match(moved, /不要重做/); assert.doesNotMatch(moved, /重新获取/);
+  assert.match(listed, /重新获取/);
+});
+
 test('high-density tool output has a smaller budget without punching holes in a read page', () => {
   const data = 'x8Y1'.repeat(10000);
   assert.equal(T.toolResultCharCap(data), 24000);

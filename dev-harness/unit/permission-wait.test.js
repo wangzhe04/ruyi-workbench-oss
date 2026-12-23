@@ -59,11 +59,14 @@ describe('权限请求等多久:permissionWaitMs', () => {
     assert.strictEqual(srv.permissionWaitMs('steward', on, { id: 'steward', stewardWatch: true }), 120000);
   });
 
-  it('[W5] 用户此刻坐在这条线程上 → 缺省(请求是当面弹的)', () => {
+  // 2026-12-22 用户拍板「用户在对应线程的时候,管家也能管理那个线程」:只有弹窗正摆在他面前才按基础时限等;人在线程里、弹窗收起了,归管家。
+  it('[W5] 弹窗此刻摆在用户面前 → 缺省;只是坐在线程里 → 600 s', () => {
     const original = srv.EventStreamHooks.presenceSnapshot;
     try {
-      srv.EventStreamHooks.presenceSnapshot = () => [{ lens: 'classic', sessionId: SID }];
+      srv.EventStreamHooks.presenceSnapshot = () => [{ lens: 'classic', sessionId: SID, viewing: [SID] }];
       assert.strictEqual(srv.permissionWaitMs(SID, on, watchedHead), 120000);
+      srv.EventStreamHooks.presenceSnapshot = () => [{ lens: 'classic', sessionId: SID, viewing: [] }];
+      assert.strictEqual(srv.permissionWaitMs(SID, on, watchedHead), 600000);
       srv.EventStreamHooks.presenceSnapshot = () => [{ lens: 'steward', sessionId: '' }, { lens: 'classic', sessionId: 'sess_else' }];
       assert.strictEqual(srv.permissionWaitMs(SID, on, watchedHead), 600000, '坐在别的线程 / 在管家视角 不算坐着');
     } finally { srv.EventStreamHooks.presenceSnapshot = original; }

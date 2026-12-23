@@ -44,6 +44,10 @@
 //                            { tier, workdir:'reused'|'derived'|'fallback'|'', fallbackReason? },
 //                            13s 据此决定要不要补写任务表、记一条回落日志。13s 直调 13k 会把 13k 拉进环,
 //                            所以走这个口(13t → 13k/06i 都是既有的后向边)。
+//   · chooseDispatch(row) —— 2026-12-22 用户拍板「定时任务改成先唤醒管家,由管家看任务和情况派发(已有线程/新开线程)」。会调模型的
+//                            任务到点、没有指名线程时,13s 开线程之前问一次。row = { task, live, config, occurrenceKey }。填充方(13t)叫醒
+//                            管家等它用 steward_schedule_run_now 定下来,返回 { sessionId?, note?, skills?, tier?, taintedBy? };
+//                            管家关着、忙不过来、没答上来一律返回 null = 照原来的办法新开一条,绝不漏跑。登记、权限天花板、超时与记账不变。
 // 口都是【旁路】:未填充时调用是无操作,填充方抛错也绝不反噬触发本身(13s 里整段 try 包住)——
 // prepareThread 未填充 = 这一次既不套档位也不换文件夹,与修前逐字节同路;填充方把两件各自包住,
 // 哪件出错哪件回落,不连累另一件。
@@ -61,6 +65,8 @@ const SCHEDULER_ON_MISSED = Object.freeze(['run-once-late', 'skip']);
 const SCHEDULER_ON_FAILURE = Object.freeze(['notify']);
 const SCHEDULER_FIRE_MODES = Object.freeze(['ontime', 'late', 'manual']);
 const SCHEDULER_PHASES = Object.freeze(['registered', 'dispatched', 'running', 'reconciled']);
+// 收尾行的两个原因码(outcome 都是 skipped):登记了没来得及开始、如意就关掉了;等管家选线程时用户把它撤了(暂停 / 删除 / 关掉调度器)。
+const SCHEDULER_NOT_STARTED = 'not_started', SCHEDULER_WITHDRAWN = 'withdrawn';
 const SCHEDULER_OUTCOMES = Object.freeze(['succeeded', 'failed', 'needs_you', 'skipped', 'unknown']);
 // needs_you 的第二种原因(第一种是等你批准 permission_denied):回合没有正常收尾(09 result.incompleteReason),
 // 但此前已经成功执行过有副作用的操作(09 result.effectsApplied)。错误码 = 本前缀 + 原因,例如 may_have_executed:empty_reply;
@@ -642,6 +648,8 @@ function normalizeSchedulerTask(schedRawTask, schedNowMs) {
     }
     target.sessionId = sessionId;
   }
+  // 「每次都新开」是用户自己选的:到点不问管家,直接新开。不带它的 new-session = 由管家安排(通常新开一条)。
+  if (payloadKind !== 'reminder' && targetMode === 'new-session' && rawTarget.fresh === true) target.fresh = true;
   // 档位只在「prompt 载荷 + 每次开新线程」时有意义:既有线程有它自己的引擎,reminder 不起回合。
   // 其余情形【静默丢】,空值与值域外的值同样不落字段 —— 不带 tier 的任务与修前逐字节同形
   // (判据 ③:没有 tier 键,13s 也就不会去碰 engineRoute)。与权限档「越界回落跟随全局」同一口径。

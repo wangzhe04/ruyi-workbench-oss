@@ -1,5 +1,72 @@
 # 发行说明 · Changelog
 
+## [3.1.0-rc.14](docs/release-notes/v3.1.0-rc.14.md) · Windows x64 · 2026-12-23
+
+**升级后默认会变的地方**
+
+- 你不在时，管家可以替你回答线程问的「怎么做」；定时任务到点先由管家安排在哪里做；「智能自动」的线程停下来问时，管家可以批准访问外部网络的命令，每小时上限从 6 次提到 20 次。三项都在「设置 → 管家 → 管家可以自己做的事」里关闭。改过这组设置的，第一项保持原来的选择。
+- 几个助手同时跑命令时各用一份项目副本，在「设置 → 通用 → 用量与限额」关闭。
+- 多了一个随如意安装的本地配音组件，在「设置 → 工具与集成 → 扩展组件」关闭。
+
+**管家**
+
+- 你在话里明确要的，它直接做，不再请你按一次：改设置、放宽一条线程的权限、批准请求、打开定时任务。是不是你要的，由一次单独的小请求核对，每次大约 700 token；没有得到答复就改成按钮。用量预算、连接器清单、默认权限、管家开关，以及把线程切到「全自动」，仍要你亲手按。
+- 技能由管家自己挑、自己开，不再请你确认。
+- 读过网页或文件之后，它仍能照你的意思开线程、递话。那条线程要对外发送、推送远端或访问外部网络时，仍要你批。
+- 你不在时，线程问的是「怎么做」，管家可以自己拿主意，并告诉线程这是它的主意。花钱、删除、对外发送、账号密码一律留给你。
+- 按钮按线程分组，写明是哪条线程、按下去会做什么；定时任务和设置的按钮按它们要改的那一样分开。以前第三枚起会悄悄不见，按下一枚会让别的按钮一起消失。
+- 「放行」按钮按下去先逐项列出要执行的内容，替你答提问的按钮先摆出题目和答案。把线程改成更宽的权限后，已经停着的请求不用再点一次。
+- 你正待在一条线程里时，管家也能看着它、递话和接着推进，你随时可以插话或停止。
+
+**定时任务**
+
+- 新建时有三种选择：由管家安排、每次都新开一条线程、在一条已有线程里。以前选「每次开一条新线程」的任务，升级后由管家安排。管家关着或没答上来时照常新开，不会漏跑。
+- 可以让管家把任务安排在某个工作区里做。
+
+**多代理**
+
+- 助手要跑命令、又可能和别人撞上时，会在自己的文件夹里干活，做完自动合回来。拿不准就留在原处。会冲掉你没提交的内容时，合并停下来，点名列出文件，由你决定。
+- 几个助手共用一个程序或设备时自动轮流，例如 Unreal 编辑器、手机或测试数据库。也可以在连接器设置或项目文件里自己登记。
+- 每个助手开工时会知道别人在做什么，两个助手都要写同一个文件时会先提醒。
+- 主会话和管家可以自己重跑失败的步骤，换服务商跑助手也更稳。主会话先结束时，后台助手出错同样会叫醒它。
+
+**本地配音**
+
+- 新增随如意安装的本地配音：用 Windows 已有的语音离线念台词，每个角色一个声音，给出每个词的起止（误差通常在 20 毫秒以内）、口型和字幕，动作可以落在某个词上。见[本地配音](docs/architecture/ruyi-voice.md)。
+- 台词和声音存在数据目录旁边的 `-components` 文件夹，没有加密，只有做它的项目能读。工作数据加密或隐私保护开着时不提供。
+
+**HyperLink 作品与动作**
+
+- 动作可以直接用 3D 看，不必先渲染视频：换视角、逐帧、循环一段、并排比较，也能连同声音一起看。
+- 配音、转写、参考视频和生成的图片视频也收在同一个页面。排队中的任务写明前面还有几个，失败的写明原因。
+- 自己做的本地组件写一份说明就能接进来，得到排队、续查、比较和时间轴，见[组件指南](docs/architecture/ruyi-hyperlink-components.md)。收费的组件工具每次提交都会先问。
+- 与如意动作引擎 2.1.0 同时发布。请先更新工作台，再更新引擎。顺序反了，以前的动作记录会暂时看不到，更新工作台后就回来。
+
+**界面**
+
+- 别的线程来要权限时不再盖住整个屏幕，可以在右下角直接允许、拒绝或回答。每条线程记着自己没发出去的话。`Ctrl+K` 先列等你的线程，并能在全部线程里找。
+- 模型服务出错时说明原因和下一步，例如余额用完、密钥不对、协议选错。「测试连接」会真的发一次很小的请求。
+- 新设置：连接器「一次只给一个代理用」，「对话到多少 token 自动压缩」（默认不启用）。
+
+**修复**
+
+- 同一条线程可以在不同服务商、三种协议之间随时来回切，不再报 invalid argument。每家的签名和思考只还给它自己，别家留下的工具记录换成它收得下的写法，内容不少。用 DeepSeek 真实测过，其余用模拟服务测过。
+- 可以直接填 Google 的 OpenAI 兼容地址，以前会多拼一段路径。
+- 前一条消息还没开始处理就又发一条时，前一条不会再从对话里消失。
+- 把线程切到更宽的权限又马上改回来，等着的请求不会再被自动放行。
+- AI 删掉或移动整个文件夹之后，撤销能把里面的文件恢复回来。以前会失败，撤销移动时还可能两处都没有了。现在恢复不了原处的，新位置的文件会留着。
+- 用 Anthropic Messages 协议时，只要有一个连接器工具的参数定义不规范，模型就看不到任何工具。
+- 往刚起步的线程递话，整个如意最多会卡住 5 秒，那句话还会被退回来。
+- 管家有时只回一句「自检通过。」，或者把内部格式、工具名显示出来。
+- 对话里代理给的图片不显示，显示不了时也不说原因。
+- 自动压缩写摘要时可以用上服务商的缓存价；小窗口模型压缩后不再比压缩前更大。
+- 如意有时关不掉。关闭时，助手替你打开的程序会留着，收进托盘的也一样；没有窗口的后台命令随如意一起结束。
+- 查找和读取别的对话时，能找到只写在工具输出里的内容，也能直接跳到相关的那几轮。
+
+- **On by default after an upgrade:** while you are away the steward may answer a thread's questions about how to do something, it decides where a due scheduled task runs, and it may approve commands that reach the internet in Smart auto threads (up to 20 an hour). Turn these off under Settings → Steward → What the steward may do on its own.
+- The steward does directly what you ask for in your message; a small separate request checks that you really asked. Helpers work in their own copies of a Git project when they could collide, and take turns with programs that exist only once. A thread can move between providers and all three protocols without “invalid argument” errors (tested for real with DeepSeek, otherwise with simulated services).
+- New: local voice from the voices Windows already has, motion in 3D without rendering, voice-overs, transcripts and generated media in the same place, and a simple way to connect your own local component. Released together with Ruyi Motion Engine 2.1.0; update the workbench first. See the [notes](docs/release-notes/v3.1.0-rc.14_EN.md) for known limitations.
+
 ## [3.1.0-rc.13](docs/release-notes/v3.1.0-rc.13.md) · Windows x64 · 2026-12-22
 
 - 说过的内容不再反复计费。用 DeepSeek Flash 对比，13 个日常任务的费用低约 46%，成功率相同。

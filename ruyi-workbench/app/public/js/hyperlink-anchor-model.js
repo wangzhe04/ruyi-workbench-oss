@@ -1,6 +1,6 @@
 // A batch moves each motion as one rigid clip. Every point is tied to the
 // original source frame and cue boundary, independent of display rounding.
-import { count, positive, digest, refRun, timedLayer, cuePlacement } from './hyperlink-model.js';
+import { count, positive, digest, refRun, timedLayer, cuePlacement, cuePrecisions } from './hyperlink-core.js';
 
 const maxMs=86400000;
 const layerNumber=n=>count(n) && n<48;
@@ -47,7 +47,7 @@ export function measurePoints(layer,lanes,anchors) {
 export function pointConflicts(error,head,layer,lanes,options) {
   const p=error?.params;
   if (!p || !positive(head?.revision) || p.revision!==head.revision || p.latestRevision!==head.revision ||
-      !['cue','chunk','energy'].includes(p.precision) || p.precision!==layer?.precision ||
+      !cuePrecisions.includes(p.precision) || p.precision!==layer?.precision ||
       options?.mode!=='anchors' || options.cueLayer!==layer.index || !Array.isArray(options.anchors) ||
       options.anchors.length<2 || !count(p.toleranceMs) || p.toleranceMs>1000 || p.toleranceMs!==options.toleranceMs ||
       !positive(p.minimumErrorMs) || p.minimumErrorMs<=p.toleranceMs ||
@@ -88,7 +88,7 @@ export function pointConflicts(error,head,layer,lanes,options) {
 // inspection window no longer contains every layer.
 export function anchorEvidenceValid(p) {
   if (p?.mode!=='anchors' || !digest(p.proposalId) || !layerNumber(p.cueLayer) || !refRun(p.cueRef) ||
-      !digest(p.cueSha256) || !['cue','chunk','energy'].includes(p.precision) ||
+      !digest(p.cueSha256) || !cuePrecisions.includes(p.precision) ||
       !count(p.toleranceMs) || p.toleranceMs>1000 || !count(p.maxErrorMs) || p.maxErrorMs>p.toleranceMs ||
       p.total!==0 || p.partial!==false || p.shift!=null ||
       !Array.isArray(p.anchors) || p.anchors.length<2 || p.anchors.length>24 ||

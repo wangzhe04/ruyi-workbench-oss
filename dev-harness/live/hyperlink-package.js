@@ -57,7 +57,7 @@ async function launch(program,args) {
     const page=await fetch(endpoint+'/');
     assert(page.ok && (await page.text()).includes('/css/views/hyperlink.css'));
     const shell=await fetch(endpoint+'/app.js');
-    assert(shell.ok && (await shell.text()).includes('./js/hyperlink-project.js'));
+    assert(shell.ok && (await shell.text()).includes('./js/hyperlink-open.js'));
     const panel=await fetch(endpoint+'/js/hyperlink-project.js');
     assert(panel.ok && digest(Buffer.from(await panel.arrayBuffer()))===
       digest(fs.readFileSync(path.join(base,'app/public/js/hyperlink-project.js'))));

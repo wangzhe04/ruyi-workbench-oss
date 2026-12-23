@@ -521,6 +521,7 @@ export function createArtifactChangesDomain({
         };
         box.append(open);
       }
+      offerReview();
       return;
     }
     const diff = crudeLineDiff(diffData.before || '', diffData.after || '');
@@ -542,6 +543,8 @@ export function createArtifactChangesDomain({
       body.append(unchanged);
     }
     box.append(body);
+    offerReview();
+    function offerReview() {
     if (!diffData.reviewToken) return;
     const openReview = el('button','mini',t('changes.reviewRestore.open'));
     openReview.dataset.checkpointRestore = 'review';
@@ -555,7 +558,8 @@ export function createArtifactChangesDomain({
         const state = diffData[side+'State'], bytes = diffData[side+'Bytes'];
         if (state === 'missing') review.append(el('p','muted',t('changes.reviewRestore.missing')));
         else {
-          review.append(el('p','muted',t('changes.reviewRestore.bytes',{bytes})),el('pre','cdiff-review-text',diffData[side]));
+          review.append(el('p','muted',t('changes.reviewRestore.bytes',{bytes})));
+          if (diffData.isText) review.append(el('pre','cdiff-review-text',diffData[side]));
         }
       }
       const confirm = el('button','danger',t(diffData.beforeState === 'missing' ? 'changes.reviewRestore.delete' : 'changes.reviewRestore.confirm'));
@@ -576,6 +580,7 @@ export function createArtifactChangesDomain({
         }
       };
     };
+    }
   }
 
   function confirmRollbackEntry(entry, fullPath, button) {
@@ -621,7 +626,7 @@ export function createArtifactChangesDomain({
         }
         const failure = result?.failed?.[0]?.reason;
         const reason = apiErrText(result && result.error)
-          || (String(failure || '').startsWith('workspace_file_changed') ? t('changes.revert.reason.peerChanged') : failure)
+          || (String(failure || '').startsWith('workspace_file_changed') ? t('changes.revert.reason.peerChanged') : String(failure || '').startsWith('move_kept') ? t('changes.revert.reason.moveKept') : failure)
           || t('common.unknownError');
         toast(t('toast.rollbackFail', { p1: reason }), 'err');
         return;

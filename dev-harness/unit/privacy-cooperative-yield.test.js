@@ -101,7 +101,7 @@ test('the real streaming error and transient-retry adapters do not classify canc
   const post = boundary(api, async () => { sends++; });
   const autonomy = fs.readFileSync(path.join(repo, 'ruyi-workbench/app/src/07-autonomy.js'), 'utf8'), http = source('04h-provider-http.js');
   const transport = vm.runInNewContext(functionBlock(autonomy, 'openAiStreamOnce') + '\n' + functionBlock(http, 'withTransientRetry') + '\n({ openAiStreamOnce, withTransientRetry });', {
-    providerModelPostOnce: post, providerWireProtocolForBody: () => ({}), failoverConnectReason: () => { failovers++; return 'connect'; }, abortableDelay: async () => {},
+    providerModelPostOnce: post, providerBodyWithoutRejected: body => body, conversationKeys: () => ({}), providerWireProtocolForBody: () => ({}), failoverConnectReason: () => { failovers++; return 'connect'; }, abortableDelay: async () => {},
   });
   await api.run('no-replay', policy(), () => assert.rejects(transport.withTransientRetry({
     attempt: () => transport.openAiStreamOnce({ chatUrl: 'http://invalid.local/model', headers: {}, body: protocols[0], ctrl }),

@@ -1,11 +1,9 @@
 import { el } from './util.js';
-import { text, note, heading, button, opName, statusText, badge, feedback, numberField, date, label, group, progress } from './hyperlink-controls.js';
-import { runId, trackName, rows, count, positive, digest, refRun, frameRange, cueEvents, soundEvents, timedLayer } from './hyperlink-model.js';
-import { trackInput } from './hyperlink-actions.js';
+import { text, note, heading, button, opName, statusText, badge, feedback, numberField, date, label, group, progress, trackInput } from './hyperlink-controls.js';
+import { runId, trackName, rows, count, positive, digest, refRun, frameRange, cueEvents, soundEvents, timedLayer, mediaKind } from './hyperlink-core.js';
 import { trackEditor, mountMedia, motionLanes, cueButtons, anchorEvidence } from './hyperlink-alignment.js';
 import { mountTransfer, exportButton } from './hyperlink-transfer.js';
 import { mountSuggestions, suggestionEvidence, eventName } from './hyperlink-orchestration.js';
-import { mountBeatPlanner } from './hyperlink-dialogue.js';
 
 const identifier = value => typeof value === 'string' && /^[a-z][a-z0-9_.-]{0,47}$/.test(value);
 const times = (start,end) => text('times',{start,end});
@@ -13,7 +11,8 @@ const seconds = ms => (ms/1000).toFixed(3)+' s';
 const reasons = new Set(['delivery_unavailable','authorization_required','parameters_missing',
   'upstream_changed','blocked','unverified','failed','editorial']);
 const layers = {'motion.clip':'layerMotion','motion.proxy':'layerProxy','video':'layerVideo','audio':'layerAudio',
-  'subtitle':'layerSubtitle','transcript':'layerTranscript'};
+  'subtitle':'layerSubtitle','transcript':'layerTranscript','image':'kind.image','text':'kind.text'};
+const layerName = type => Object.hasOwn(layers,type) ? text(layers[type]) : Object.hasOwn(layers,mediaKind(type)) ? text(layers[mediaKind(type)]) : text('asset');
 
 function meter(band,start,end,lo,hi,cls) {
   if (!count(start) || !positive(end) || start>=hi || end<=lo || end<=start) return;
@@ -28,7 +27,7 @@ function showLayer(host,layer,lo,hi,narrow,openClip,lanes,editor) {
   const row = el('div','hl-channel');
   const info = el('div','hl-line');
   const name = identifier(layer.lane) ? layer.lane : text('layer');
-  const type = Object.hasOwn(layers,layer.type) ? text(layers[layer.type]) : text('asset');
+  const type = layerName(layer.type);
   const anchor = el('strong','',(count(layer.index) ? text('laneIndex',{n:layer.index+1})+' · ' : '')+name+' · '+type);
   info.append(anchor,el('span','hl-id',times(Math.max(lo,layer.atMs),Math.min(hi,layer.endMs))));
   const band = el('div','hl-band');
@@ -58,7 +57,7 @@ function showLayer(host,layer,lo,hi,narrow,openClip,lanes,editor) {
     row.append(wrap);
   }
   if (layer.precision === 'chunk') row.append(note(text('asrLimit')));
-  if (layer.type==='audio' && layer.precision==='energy') {
+  if (mediaKind(layer.type)==='audio' && layer.precision==='energy') {
     const hint=el('div','hl-tools');
     hint.append(badge(text('precision.energy')),note(text(timedLayer(layer)?'soundHint':'soundWindowEmpty')));
     row.append(hint);
@@ -127,17 +126,29 @@ export async function renderTimeline(host,ctx) {
   }
   const open = button(text('openTrack'));
   open.type = 'submit';
-  form.append(label('track',name),open);
+  const called=label('track',name);
+  form.append(called,open);
   const details = el('div','hl-stack');
+  // With a list to choose from, the name is only typed for a timeline that is not in it.
+  const typed=on=>{ called.hidden=open.hidden=!on; };
+  if (picker.options.length>1) {
+    const other=button(text('trackOther'),()=>{ typed(called.hidden); if (!called.hidden) name.focus(); });
+    form.append(other);
+    typed(false);
+  } else form.hidden=true;
   wrap.append(form);
   if (total>80) wrap.append(pager(total,80));
   if (positive(unreadable)) wrap.append(note(text('unreadable',{n:unreadable})));
-  mountTransfer(wrap,{...ctx,tracks,editAllowed:editAllowed===true});
   wrap.append(details);
+  mountTransfer(wrap,{...ctx,tracks,editAllowed:editAllowed===true});
   host.append(wrap);
-  let ticket = 0;
+  let ticket = 0, playing=null;
+  // The player ends with the version it shows, not with the page.
+  const endWatch=()=>{ playing?.abort(); playing=null; };
+  signal.addEventListener('abort',endWatch,{once:true});
   async function inspect(track,revision) {
     const token=++ticket;
+    endWatch();
     if (!trackName(track)) { details.replaceChildren(progress(text('trackHint'))); return; }
     const valid = () => !signal.aborted && token===ticket;
     ctx.rememberTrack(track);
@@ -161,14 +172,18 @@ export async function renderTimeline(host,ctx) {
         button(text('latestRevision',{n:head.latestRevision}),()=>inspect(track)));
       controls.onsubmit = e => { e.preventDefault(); inspect(track,number.valueAsNumber); };
       if (head.revision!==head.latestRevision) controls.append(badge(text('oldRevision'),'warn'));
-      details.replaceChildren(controls);
+      // Older versions and the export are there when they are needed, the picture comes first.
+      const versions=el('details','hl-meta hl-versions'), summary=el('summary','',text('versionNow',{n:head.revision,total:head.latestRevision}));
+      versions.open=head.revision!==head.latestRevision;
+      versions.append(summary,controls);
+      details.replaceChildren(versions);
       if (!['done','partial'].includes(head.state)) {
         details.append(note(text('stale'))); return;
       }
       if (runId(head.run) && head.run===refRun(head.ref)) {
         const source=el('details','hl-meta');
         source.append(el('summary','',text('selectionId',{ref:head.run.slice(0,8)+'…'})),el('code','',head.ref));
-        details.append(source);
+        versions.append(source);
       }
       if (!positive(head.layers)) {
         details.append(note(text('noLayers')),
@@ -177,8 +192,9 @@ export async function renderTimeline(host,ctx) {
       }
       exportButton(track,head.revision,controls,ctx);
       let request = 0;
-      const pane = el('div','hl-stack');
-      details.append(pane);
+      const pane = el('div','hl-stack'), watch=el('div','hl-look hl-watch');
+      let shown=false;
+      details.append(watch,pane);
       async function show(startMs,endMs) {
         const next=++request;
         pane.replaceChildren(progress());
@@ -201,6 +217,22 @@ export async function renderTimeline(host,ctx) {
           const header = el('div','hl-head');
           header.append(heading(seconds(lo)+' – '+seconds(hi)),badge(text('duration',{ms:data.durationMs})));
           pane.replaceChildren(header,range);
+          if (!shown && rows(data.tracks,48).some(l=>l?.type==='motion.clip')) {
+            shown=true;
+            const start=async()=>{
+              endWatch();
+              const life=playing=new AbortController();
+              go.disabled=true;
+              const {mountWatch}=await import('./hyperlink-watch.js');
+              // The whole timeline, whatever part of it is listed below.
+              const all=lo===0 && hi===data.durationMs?data:await query('timeline',{track,revision:head.revision},signal).catch(()=>data);
+              if (valid() && !life.signal.aborted) await mountWatch(watch,all,{...ctx,signal:life.signal,again:start});
+              go.disabled=false;
+            };
+            const go=button(text('watch.go'),start,'primary');
+            go.dataset.go='watch';
+            watch.replaceChildren(go);
+          }
           const events=el('div','hl-tools hl-events'), marks=el('div','hl-band hl-event-band');
           const visible=rows(data.events,48).filter(e=>identifier(e?.event) && count(e.atMs) && e.atMs>=lo && e.atMs<hi);
           for (const e of visible.sort((a,b)=>a.atMs-b.atMs)) {
@@ -220,7 +252,11 @@ export async function renderTimeline(host,ctx) {
           anchorEvidence(pane,data.anchor);
           suggestionEvidence(pane,data,head,track,editCtx,n=>inspect(track,n));
           if (editor) mountSuggestions(pane,data,lanes,editor);
-          if (editor) mountBeatPlanner(pane,data,editor);
+          if (editor && ctx.openBeats && lanes.length) {
+            const {mountBeatPlanner}=await import('./hyperlink-dialogue.js');
+            if (!valid() || next!==request) return;
+            mountBeatPlanner(pane,data,editor);
+          }
           for (const layer of rows(data.tracks,48)) showLayer(pane,layer,lo,hi,show,openClip,lanes,editor);
           if (!events.childElementCount && !data.tracks?.length) pane.append(note(text('noLayerInWindow')));
           if (editor) {
@@ -235,11 +271,15 @@ export async function renderTimeline(host,ctx) {
   }
   form.onsubmit = e => { e.preventDefault(); inspect(name.value.trim()); };
   picker.onchange = () => { name.value=picker.value; if (picker.value) inspect(picker.value); };
-  name.oninput = () => { ticket++; picker.value=''; details.replaceChildren(); };
+  name.oninput = () => { ticket++; endWatch(); picker.value=''; details.replaceChildren(); };
   if (name.value) await inspect(name.value);
   else if (ctx.pickedFrame) details.append(note(text('chooseFrameTrack',{frame:ctx.pickedFrame.frame})),
     button(text('viewMotion'),()=>openClip(ctx.pickedFrame.ref)));
-  else details.append(note(text('noTracks')));
+  else {
+    const empty=el('div','hl-empty'), byName=button(text('trackOther'),()=>{ form.hidden=false; typed(true); name.focus(); });
+    empty.append(heading(text('noTracks')),note(text('noTracksHelp')),button(text('noTracksGo'),()=>ctx.openLibrary(),'primary'),byName);
+    details.append(empty);
+  }
 }
 
 export async function renderPlans(host,ctx) {
@@ -254,7 +294,11 @@ export async function renderPlans(host,ctx) {
   }
   list.append(note(text('planHint')));
   const plans = focused ? [data.plan] : rows(data.items,20).filter(p=>runId(p?.id));
-  if (!plans.length) list.append(note(text('emptyPlans')));
+  if (!plans.length) {
+    const empty=el('div','hl-empty');
+    empty.append(heading(text('emptyPlans')),note(text('emptyPlansHelp')),button(text('noTracksGo'),()=>ctx.openLibrary(),'primary'));
+    list.replaceChildren(...(focused?list.children:[]),empty);
+  }
   for (const p of plans) {
     const {wrap,panel} = group('plans');
     const summary = wrap.querySelector('summary');

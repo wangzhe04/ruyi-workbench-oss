@@ -20,7 +20,7 @@ import { activeTurnUserIsPersisted, captureScrollAnchor, messageDomKey, messageR
 import { createChatScrollController, enableSmoothWheelScroll } from './js/chat-scroll.js';
 import { createSettingsOperationsDomain } from './js/settings-operations.js';
 import { mountReference } from './js/reference-player.js';
-import { openHyperLinkProject } from './js/hyperlink-project.js';
+import { openHyperLinkProject, warmHyperLink } from './js/hyperlink-open.js'; // the panel itself loads when it is opened
 import { createFileBrowserDomain } from './js/file-browser.js';
 import { ARTIFACT_KIND_ICON, createArtifactChangesDomain } from './js/artifact-changes.js';
 import { createOperationsObservabilityDomain } from './js/operations-observability.js';
@@ -52,7 +52,7 @@ import { createShellModeController } from './js/shell-mode.js'; // 121-K1
 import { createAppFrame } from './js/app-frame.js'; // 121-K4
 import { createBootFailure } from './js/boot-failure.js';
 import { createEventStream } from './js/event-stream.js'; // 121-K2b
-import { createBackgroundTray } from './js/background-tray.js'; // 135c:线程内后台任务条
+import { createBackgroundTray } from './js/background-tray.js'; import { createComposerDrafts } from './js/composer-drafts.js'; // 135c:线程内后台任务条；每条线程自己的草稿
 import { confirmDanger } from './js/confirm-panel.js';
 import { STEWARD_NEW_THREAD_EVENT } from './js/steward-board.js'; // 121-K4：左栏「＋ 新任务」派的那一条
 import { isProtectedImage } from './js/protected-image-state.js';
@@ -270,7 +270,7 @@ const {
   usageLine,
   wrapPreWithCopy,
 } = createChatRenderPrimitives({
-  openHyperLinkProject,
+  openHyperLinkProject, warmHyperLink,
   bindDisclosureSource, copyDisclosure: (node, options) => copyDisclosureSource(node, { ...options, renderMarkdownInto }),
   $,
   api,
@@ -410,7 +410,7 @@ const {
   toolGroupSummaryText,
   turnSummaryCard: (...args) => turnSummaryCard(...args),
   turnToolIndexCard: (...args) => turnToolIndexCard(...args),
-  messageAttachmentStrip: (...args) => messageAttachmentStrip(...args),
+  messageAttachmentStrip: (...args) => messageAttachmentStrip(...args), stoppedNote: () => stoppedNote(),
   updateContextMeter,
   updateJumpLatest,
   usageLine,
@@ -480,7 +480,7 @@ const {
   apiErrText,
   fillSettings: () => fillSettings(), // 118b: 补上 openModal('settingsModal') 里一直缺的注入(原为自由标识符,每次开设置都抛错)
   buildModal: (...args) => buildModal(...args), // 118d: 帮助菜单的应用内日志面板
-  newSession: startFromRail,
+  newSession: startFromRail, refreshSessions: () => refreshSessions(),
   runTool: (...args) => runTool(...args),
   stopTurn: () => stopTurn(),
   exportSession: format => exportSession(format),
@@ -533,7 +533,7 @@ const {
 const {
   buildModal,
   decide,
-  decidePermission,
+  decidePermission, permissionView, openPrompt,
   decidePlan,
   focusFirstInteractive,
   handleAgentWorkflowEvent,
@@ -605,9 +605,9 @@ const {
   narrativeToolAnchor,
   renderStaticMessage,
   turnToolIndexCard,
-  messageAttachmentStrip,
+  messageAttachmentStrip, stoppedNote,
 } = createChatStaticRenderer({
-  privacyFailure, errorCard: (...args) => errorCard(...args),
+  privacyFailure, errorCard: (...args) => errorCard(...args), resumeTurn: () => sendPrompt(t('chat.resume.prompt')),
   bindDisclosureSource,
   bindMermaidDocument,
   attachmentImageUrl,
@@ -630,7 +630,7 @@ const {
   usageLine,
   wrapPreWithCopy,
   humanizeToolName: name => humanizeToolName(name),
-  decidePermission: (requestId, behavior) => decidePermission(requestId, behavior),   // 走查 #5：卡上就地决定;返回成败,失败不出队、卡上按钮恢复
+  permissionView: id => permissionView(id), openPrompt: id => openPrompt(id), decidePermission: (requestId, behavior) => decidePermission(requestId, behavior),   // 走查 #5：卡上就地决定;返回成败,失败不出队、卡上按钮恢复
 });
 
 window.addEventListener('i18n:change', event => {   // detail.changed:语言真的换了(开机第二发同语言不重画会话正文)
@@ -823,7 +823,7 @@ setAgentRunsEventStream(eventStream);
 bindPromptQueueEvents(eventStream); // 135:有线程在等你的推送一到,「等你处理」队列立刻对账
 // 135c:当前线程的后台任务条(输入框上沿)＋别的线程在左栏的「⟳N」标记。「去班组看」切到班组画布。
 const backgroundTray = createBackgroundTray({
-  api, t, el, toast, confirmDanger,
+  api, t, el, toast, confirmDanger, toolLabel: name => humanizeToolName(name),
   currentSessionId: () => String((state.currentSession && state.currentSession.id) || ''),
   openCrew: () => { const tab = document.getElementById('mainViewTabCanvas'); if (tab) tab.click(); },
 });
@@ -924,7 +924,7 @@ const shellModeController = createShellModeController({
   preferInstantSwitch: () => state.sessions.length >= MSG_WINDOW_THRESHOLD
     || (state.currentSession?.messages?.length || 0) >= MSG_WINDOW_THRESHOLD,
   markSharedThread: () => (appFrame ? appFrame.markSharedThread() : () => {}),
-  canEnterSteward: () => Boolean(stewardShellGuard && stewardShellGuard.canEnterSteward()),
+  canEnterSteward: () => Boolean(stewardShellGuard && stewardShellGuard.canEnterSteward()), configPending: () => !state.status,
   recoverStewardShell: options => (stewardShellGuard ? stewardShellGuard.recoverStewardShell(options) : ''),
   closeSettings: () => closeModal('settingsModal'),
   // 121-K5（§2.7）：「在工作台打开」的第二步（openSession）。第一步是 applyShellMode 自己。
@@ -1087,7 +1087,7 @@ function bindEvents() {
 
   // composer
   const ta = $('promptInput');
-  ta.addEventListener('input', () => { composerEditSequence++; autoGrow(ta); try { localStorage.setItem('wcw.draft', ta.value); } catch { /* ignore */ } updateSendBtn(); }); // 50-fix:输入变化即时切「插话/停止」
+  ta.addEventListener('input', () => { composerEditSequence++; autoGrow(ta); try { localStorage.setItem('wcw.draft', ta.value); } catch { /* ignore */ } updateSendBtn(); }); createComposerDrafts({ input: ta, currentId: () => state.currentSession?.id || '' }); // 50-fix:输入变化即时切「插话/停止」；草稿跟着线程走
   ta.addEventListener('keydown', e => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendPrompt(); }
   });
@@ -1138,7 +1138,7 @@ function bindEvents() {
   bindWorkbench(); // 第60波:主视图 Tab 与窄屏右板 backdrop 由 Workbench 域自持
   bindFileBrowser(); // 第59波:文件树刷新按钮由领域模块自持
   bindArtifactChanges(); // 第59波:产物与变更中心按钮接线由领域模块自持
-  $('hyperlinkProjectBtn').onclick = () => openHyperLinkProject();
+  $('hyperlinkProjectBtn').onclick = () => openHyperLinkProject(); warmHyperLink($('hyperlinkProjectBtn'));
   // 29a 对抗轮 P2(#14): 手动刷新必须【强制全量】。旧写法 `ar.onclick = loadAgentRuns` 把 MouseEvent 当首参传入,
   // loadAgentRuns(force) 的 `force !== true` 判定 MouseEvent≠true → 走增量路径,退化成又一次普通 tick;用户面对缓存
   // 陈旧(如冷路径 apply_isolation 后)点"刷新"得到同一份 digest 对比结论,无法恢复。显式传 true = 设计承诺的手动 force。
@@ -1259,7 +1259,7 @@ async function boot() {
 // (会重复绑 addEventListener)的前提下重试。任何一步抛错都冒泡给调用方(boot().catch / 重试处理)渲染故障卡。
 async function bootData() {
   // 每一步贴上步骤名（诊断里的「出错的那一步」）；不改次序、不改哪几步 await —— 没 await 的两发照旧不 await。
-  await bootStep('refreshStatus · GET /api/status', () => refreshStatus());
+  await bootStep('refreshStatus · GET /api/status', () => refreshStatus()); if (state.config?.locale && state.config.locale !== 'auto') await setLocale(state.config.locale); // 先换语言再画别的：修前左栏、右栏先按浏览器语言画一遍，有几处之后不再换
   await bootStep('refreshSessions · GET /api/sessions', () => refreshSessions());
   loadAgentWorkflows();
   refreshPlaybooks(); // v0.9-S2: load playbook cards for the empty state (best-effort, non-blocking)

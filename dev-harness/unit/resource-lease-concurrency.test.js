@@ -34,7 +34,7 @@ process.env.WCW_BRIEF_LEASE_WAIT_MS = '2500';
 for (const dir of ['data', 'home', 'appdata', 'localappdata', 'proj/sub']) fs.mkdirSync(path.join(root, dir), { recursive: true });
 after(() => { try { fs.rmSync(root, { recursive: true, force: true }); } catch { /* a file still open on Windows; tmp cleanup is best effort */ } });
 
-const I = require('../lib/server-internals').loadServerInternals([
+const I = require('../lib/server-internals').loadServerInternals(['workflowNodeResourceSpecs',
   'toolCall', 'readConfig', 'realpathForContainment', 'joinAgentWorkspace', 'parentWorkspaceReceipts',
   'inferToolResources', 'nativeToolTier', 'MCP_TOOLS',
   'acquireResourceLease', 'acquireToolResourceLease', 'releaseResourceLease', 'normalizeAgentResources',
@@ -61,10 +61,10 @@ async function startTurn(id, cwd, createdAt = '2026-12-15T00:00:00.000Z') {
   const workspace = I.joinAgentWorkspace({ id, createdAt }, await I.realpathForContainment(cwd));
   const member = await I.ThreadWorkspace.membership({ id, createdAt, cwd }, cwd);
   const files = I.parentWorkspaceReceipts(workspace.files('parent'), I.ThreadWorkspace.fileReceipts(member), id);
-  const call = async (name, args) => {
+  const call = async (name, args, modelCall = false) => {
     const resources = I.inferToolResources(name, args, null, cwd, I.nativeToolTier(name));
-    const lease = await I.acquireToolResourceLease('turn:' + id + ':1', resources, null, null);
-    try { return await I.toolCall(name, args, { sessionId: id, session: { id, cwd }, config, workingDir: cwd, workspaceFiles: files, mainTurn: true }); }
+    const lease = await I.acquireToolResourceLease('turn:' + id + ':1', resources, null, null, {}, undefined, modelCall);
+    try { return await I.toolCall(name, args, { sessionId: id, turnSeq: 1, session: { id, cwd }, config, workingDir: cwd, workspaceFiles: files, mainTurn: true, resourceLease: lease }); }
     finally { I.releaseResourceLease(lease); }
   };
   return { call, workspace, release: () => workspace.release() };
@@ -546,6 +546,63 @@ test('writes and commands wait inside the app, the stop button ends the wait, an
   I.releaseResourceLease(a); I.releaseResourceLease(b); assert.equal(I.resourceLeases.size, 0);
 });
 
+// 走查 crew-1:两个并行帮手各自声明了自己的目录(workspace:code1 / workspace:code2),一个命令「可能碰整个会话目录」只是猜测,
+// 修前却与对方整段任务的声明相撞,两边的命令都被拒到对方收工为止。
+test('a command does not wait for what a sibling merely reserved, unless it starts inside it; the short leases around writes and CLI folders still hold', async () => {
+  const now = (group, specs) => I.acquireResourceLease(group, specs, null, null, null, null, { yieldOnBusy: true });
+  const task = (group, ...raw) => I.acquireResourceLease(group, res(...raw), null, null, 0, undefined, { lifetime: true });
+  const run = input => infer('powershell_run', input || {}, 'exec'), held = [];
+  const hold = async promise => { const token = await promise; held.push(token); return token; };
+  const busy = (promise, text) => assert.rejects(promise, error => error.code === 'resource_busy' && (!text || text.test(error.resourceBusy.error)));
+  try {
+    await hold(task('crew:one', 'workspace:code1', 'file:out/report.md')); await hold(task('crew:two', 'workspace:code2'));
+    for (const [group, input] of [['crew:one', {}], ['crew:two', {}], ['crew:two', { cwd: path.join(proj, 'code2') }], ['turn:other:1', {}]]) I.releaseResourceLease(await now(group, run(input)));
+    // 只有事后会清点改动的命令才放行;连接器与 git 提交改了什么没人记,别人占着就照旧拒。
+    for (const spec of [infer('third__mutate', {}, 'exec', { serverId: 'third', toolName: 'mutate' }), infer('git_commit', { message: 'x' }, 'exec')]) await busy(now('crew:two', spec), /reserved/);
+    // 命令就从别人占着的目录里起步、或(下一段)别人占的正是整个工作目录:仍然拒。
+    await busy(now('crew:two', run({ cwd: path.join(proj, 'code1', 'sub') })), /reserved/);
+    await assert.rejects(now('crew:two', run({ cwd: path.join(proj, 'code1') })), error => /when that task ends/.test(error.resourceBusy.hint) && !/three tries/.test(error.resourceBusy.hint));
+  } finally { for (const token of held.splice(0)) I.releaseResourceLease(token); }
+  try {
+    await hold(task('crew:all', 'workspace:.'));
+    await busy(now('crew:two', run()), /reserved/); await busy(now('crew:two', run({ cwd: path.join(proj, 'sub') })), /reserved/);
+  } finally { for (const token of held.splice(0)) I.releaseResourceLease(token); }
+  try {
+    // 指名道姓写别人占着的文件:照旧拒。写文件那一刻的短租约与命令照旧互斥(两边都不许插队)。
+    await hold(task('crew:one', 'file:a.txt'));
+    await busy(now('crew:two', infer('file_edit', { path: 'a.txt' }, 'edit')), /reserved/);
+    const writing = await now('crew:one', infer('file_write', { path: 'a.txt' }, 'edit'));
+    await busy(now('crew:two', run()), /is working on this file/); I.releaseResourceLease(writing);
+    const command = await now('crew:two', run());
+    await busy(now('crew:one', infer('file_write', { path: 'a.txt' }, 'edit')), /running a command/);
+    await busy(now('crew:one', run()), /running a command/); I.releaseResourceLease(command);
+  } finally { for (const token of held.splice(0)) I.releaseResourceLease(token); }
+  try {
+    // Claude CLI 节点自己写盘,既不逐次取锁也不留回执:它占着的目录里谁的命令都不许跑,从上级目录起步的也不行。
+    const cli = I.__eval('workflowNodeResourceSpecs');
+    for (const node of [{ engine: 'claude' }, { engine: 'claude', resources: ['workspace:sub'] }]) {
+      await hold(I.acquireResourceLease('crew:cli', cli(node, path.join(proj, 'sub'), 'write'), null, null, 0, undefined, { lifetime: true }));
+      await busy(now('crew:two', run()), /reserved/); I.releaseResourceLease(held.pop());
+    }
+  } finally { for (const token of held.splice(0)) I.releaseResourceLease(token); assert.equal(I.resourceLeases.size, 0); }
+});
+
+test('a whole-file write from an old read is refused after a sibling\'s command changed the reserved file', { skip: process.platform !== 'win32' && 'powershell_run' }, async () => {
+  const file = path.join(proj, 'reserved.txt');
+  fs.writeFileSync(file, 'one\n');
+  const owner = await startTurn('sess_reserve_a', proj), other = await startTurn('sess_reserve_b', proj);
+  const lease = await I.acquireResourceLease('turn:sess_reserve_a:1', res('file:reserved.txt'), null, null, 0, undefined, { lifetime: true });
+  try {
+    assert.equal((await owner.call('file_read', { path: 'reserved.txt' })).ok, true);
+    const ran = await other.call('powershell_run', { command: "Add-Content -LiteralPath reserved.txt -Value 'two'" }, true);
+    assert.equal(ran.ok, true, JSON.stringify(ran).slice(0, 400));
+    const stale = await owner.call('file_write', { path: 'reserved.txt', content: 'mine\n' });
+    assert.equal(stale.code, 'workspace_file_changed'); assert.match(fs.readFileSync(file, 'utf8'), /two/);
+    assert.equal((await owner.call('file_read', { path: 'reserved.txt' })).ok, true);
+    assert.equal((await owner.call('file_write', { path: 'reserved.txt', content: 'mine\n' })).ok, true);
+  } finally { I.releaseResourceLease(lease); owner.release(); other.release(); }
+});
+
 test('model leases yield before enqueue, expose only the conflicting owner, and respect pre-cancel without a slot',async()=>{
   const owner=await I.acquireResourceLease('run_ABC:reader',res('file:busy.txt','file:private.txt'));
   const ctrl=new AbortController(); ctrl.abort();
@@ -584,7 +641,7 @@ test('scoped Node analysis locks only the input and enforces the same list in th
   try {
     assert.deepEqual(infer(input),res('read:file:scoped.txt'));
     assert.deepEqual(infer({...input,readFiles:[]}),[]);
-    assert.deepEqual(infer({language:'node',code:input.code}),wholeFolder);
+    assert.deepEqual(infer({language:'node',code:input.code}),wholeFolder.map(spec=>({...spec,guess:'watched'})));
     assert.deepEqual(I.inferToolResources('tool_invoke_exec',{name:'script_run',arguments:JSON.stringify(input)},null,proj,'exec'),infer(input));
     if (!process.allowedNodeEnvironmentFlags.has('--permission')) {
       assert.equal((await a.call('script_run',input)).code,'invalid_read_scope');
@@ -643,4 +700,29 @@ test('a task that waits for brief looks alone goes before the next look; one tha
   for (const row of [task, second, third]) I.releaseResourceLease(row.token);
   await other.done; I.releaseResourceLease(other.token);
   await both.done; I.releaseResourceLease(both.token); await last.done; I.releaseResourceLease(last.token); assert.equal(I.resourceLeases.size, 0);
+});
+
+// 2026-12-22 并行压力走查(agent-parallel-tools.e2e):两个节点各占一个小文件夹,别的节点在整个项目里搜索、看 git 状态、提交自己的文件全被拒。
+test('a reserved subfolder does not keep others from looking around or committing their own files', async () => {
+  const now = (group, specs) => I.acquireResourceLease(group, specs, null, null, null, null, { yieldOnBusy: true });
+  const kept = await I.acquireResourceLease('crew:one', I.workflowNodeResourceSpecs({ resources: ['workspace:sub'] }, proj, ''), null, null, null, null, { lifetime: true });
+  try {
+    for (const name of ['file_list', 'file_search', 'glob', 'project_snapshot', 'git_status', 'git_diff', 'git_log', 'dependency_inventory', 'code_review_scan', 'codebase_symbol_search']) I.releaseResourceLease(await now('crew:two', infer(name, {}, 'read')));
+    const commit = await now('crew:two', infer('git_commit', { message: 'x', paths: ['other/a.md'] }, 'exec'));
+    // 两个提交仍然一前一后(同一个索引);提交占着的文件夹里的、或整夹提交,照旧要等。
+    await assert.rejects(now('crew:three', infer('git_commit', { message: 'y', paths: ['more/b.md'] }, 'exec')), error => error.code === 'resource_busy' && error.brief === true);
+    I.releaseResourceLease(commit);
+    for (const paths of [['sub/a.md'], undefined]) await assert.rejects(now('crew:two', infer('git_commit', { message: 'x', paths }, 'exec')), error => error.code === 'resource_busy');
+    await assert.rejects(now('crew:two', infer('file_write', { path: 'sub/a.md' }, 'edit')), error => error.code === 'resource_busy');
+  } finally { I.releaseResourceLease(kept); }
+  assert.equal(I.resourceLeases.size, 0);
+});
+
+test('asking again for what another task keeps waits for it instead of being turned away at once', async () => {
+  const spec = infer('file_write', { path: 'sub/a.md' }, 'edit');
+  const kept = await I.acquireResourceLease('crew:one', I.workflowNodeResourceSpecs({ resources: ['workspace:sub'] }, proj, ''), null, null, null, null, { lifetime: true });
+  const started = Date.now();
+  await assert.rejects(brief('crew:two', spec), error => error.code === 'resource_busy'); assert.ok(Date.now() - started < 1000, 'the first time the model hears it at once and can do something else');
+  later(400, () => I.releaseResourceLease(kept));
+  I.releaseResourceLease(await brief('crew:two', spec)); assert.ok(Date.now() - started >= 350); assert.equal(I.resourceLeases.size, 0);
 });

@@ -31,8 +31,10 @@ const { stewardMayAct, buildStewardDigestLine, STEWARD_EVENT_KINDS, STEWARD_DIGE
 // 非 permission 的九类 kind,按 §3.3 分成三组字面量(直接抄文档,不复用生产代码的判断顺序)。
 const AUTO_MODE_AUTO_KINDS = ['question', 'plan', 'pool', 'failed', 'relay'];       // auto/bypass 下 -> auto
 const AUTO_MODE_PROPOSE_KINDS = ['done', 'stalled', 'budget', 'unknown_kind'];       // auto/bypass 下 -> propose
-const ACCEPT_PROPOSE_KINDS = ['question', 'plan', 'pool'];                          // acceptEdits 下 -> propose
-const ACCEPT_AUTO_KINDS = ['failed', 'relay'];                                      // acceptEdits 下 -> auto
+// 2026-12-22 用户拍板「全面扩充管家的权限」:acceptEdits 的 question、以及每步都问 / 只做计划下的 failed / relay 放宽。
+const ACCEPT_PROPOSE_KINDS = ['plan', 'pool'];                                      // acceptEdits 下 -> propose
+const ACCEPT_AUTO_KINDS = ['question', 'failed', 'relay'];                          // acceptEdits 下 -> auto
+const ASK_AUTO_KINDS = ['failed', 'relay'];                                         // default / plan / dontAsk 下 -> auto(它每一步照样会停下来问)
 const ALL_OTHER_KINDS = [...AUTO_MODE_AUTO_KINDS, ...AUTO_MODE_PROPOSE_KINDS];        // 9 个非 permission kind 全集
 const PERMISSION_TIERS = ['read', 'edit', 'exec', undefined];                        // undefined = 缺失
 
@@ -69,7 +71,8 @@ for (const mode of ['default', 'plan']) {
     ok(stewardMayAct(mode, 'permission', tier) === 'propose', `${mode} × permission(tier=${tier}) -> propose(只提议)`);
   }
   for (const kind of ALL_OTHER_KINDS) {
-    ok(stewardMayAct(mode, kind) === 'propose', `${mode} × ${kind} -> propose(只提议)`);
+    const want = ASK_AUTO_KINDS.includes(kind) ? 'auto' : 'propose';
+    ok(stewardMayAct(mode, kind) === want, `${mode} × ${kind} -> ${want}`);
   }
 }
 

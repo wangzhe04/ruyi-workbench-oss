@@ -14,7 +14,7 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 //   A 建两条 → 口袋角标 2、焦点栏「接下来」两行且【按时间升序】、设置块两行；
 //   B 假时钟拨过第一条 → schedule.changed 帧到达之后口袋角标变 1（**零轮询**：本件全程不等
 //     任何定时刷新，只等那一帧带来的重画），展开「最近几次」出一行且徽标是「准时」；
-//   C J11 —— 崩溃钩子（WCW_SCHEDULER_CRASH_AT=after-register）让服务在登记之后死掉，重启后
+//   C J11 —— 崩溃钩子（WCW_SCHEDULER_CRASH_AT=after-dispatch）让服务在登记之后死掉，重启后
 //     那一条的徽标是「结果未知，先核对」，**且逐字不等于「成功」那一句**；
 //   D J10 —— 错过一个时点之后重启，补跑那一次的徽标带「补跑」，**且不是「准时」**。
 //   E 127 波 2-ter S-a —— 新建表单的档位下拉只在「跑一个回合 + 每次开新线程」时出现；真表单提交选「快速模型」
@@ -435,7 +435,7 @@ try {
   await waitExit(server);
   // ① 带崩溃钩子重启，时钟停在 U 到点【之前】—— 让它走正常的 ontime 那一支，登记完就死。
   setClock(uDue - 2 * MINUTE);
-  server = spawnWb('after-register');
+  server = spawnWb('after-dispatch');   // 只登记、还没派出去的那种算「错过」，照补跑策略处理（scheduler-crash.e2e.js）；这里要的是派出去之后死掉
   ok(Boolean(await waitForHttp(appPort, 'GET', '/health', result => result.status === 200)), 'C1a 带崩溃钩子的服务起来了');
   setClock(uDue + 1 * MINUTE);
   ok((await waitExit(server)) === 3, 'C1b 服务在【登记之后】被钩子打死（exit 3）');

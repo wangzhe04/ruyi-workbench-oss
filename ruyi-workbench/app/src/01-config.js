@@ -212,9 +212,12 @@ function defaultConfig() {
     // 显式 false = 105b 整体重写语义逐字节不变。
     runtimeSessionNotesMergeV1: true,
     // 105c: 摘要实体确定性抽检 —— L2 摘要产出后对路径/版本/带量级数字/日期/代号做确定性抽检,
-    // 缺失时给出缺失清单并【恰好一次】定向修补(不无界重试)。真实历史+DeepSeek 门通过后默认开启;
-    // 显式 false 可回退到零检查、零修补、零事件的旧行为。
+    // 摘要漏掉的原文由代码在末尾补一行(不再付第二次模型调用)。真实历史+DeepSeek 门通过后默认开启;
+    // 显式 false 可回退到零检查、零追加、零事件的旧行为。
     runtimeSummaryEntityCheckV1: true,
+    // 自动压缩写摘要时接着上一次请求往下问:工具表、系统提示、历史都不变,只在末尾多一条指令,前面那一大截按缓存价计。
+    // 拼不出同一个前缀、模型不照做时自动退回另起一次请求的摘要。显式 false = 始终另起。
+    runtimeCompactPrefixReuseV1: true,
     // 105e: 估算因子分桶 —— 开关开时 estimateTextTokens 先按 JSON/代码/散文分类再套桶因子
     // (json ÷2.8、code ÷3.2、text 维持 ÷3.6;CJK 各桶恒 ÷1.5),因子与阈值由
     // context-governance-rules.json 的 estimation 块持有。A/B 回放 + 夹具修复后默认开启;
@@ -360,6 +363,8 @@ function defaultConfig() {
     // v0.8-S5: auto-compaction trigger — when est(history) >= autoCompactThreshold × provider.contextWindow
     // at an iteration boundary, the two-level compactor runs (evaporate → summary). Clamped 0.5..0.95.
     autoCompactThreshold: 0.85,
+    // 历史到这么多 token 也压缩,不等占满窗口的比例(0 = 不另设)。1M 窗口下按比例要到 85 万才压,每次请求都带着整段历史。
+    autoCompactMaxTokens: 0,
     // v0.8-S6: network-probe target for the capability matrix (§7.2). '' = probe the active provider's
     // baseUrl (HEAD, 3s, cached 60s). A non-empty value overrides it (useful when no provider is set, or
     // for an air-gapped intranet health endpoint). normalizeConfig trims + length-caps it.
@@ -406,6 +411,8 @@ function defaultConfig() {
     // 后台代理(orchestrate_agents{background:true})跑完时主回合已经结束 → 工作台自己起一个回合把交付信封送给模型
     // (10 scheduleAgentWake)。false = 旧行为:信封等用户下一句话时才随回合开头送达。
     agentAutoWake: true,
+    // 会话里几个助手同时要跑命令时各用一份自己的项目文件夹，做完自动合回(12b)。关掉就照旧共用一个文件夹、排队跑。
+    agentSubWorkspacesV1: true,
     // 52x: 子 agent 优先端点+模型。spawn_agent/orchestrate 的 openai 节点默认用此 provider+model(可跨 provider);
     //   模型仍可经 spawn_agent.model 参数选同端点下别的模型(如 Pro 版),或 omit 继承默认。未配置 -> fallback 主 provider + provider.subagentModel。
     subagentPreferredProvider: '',
@@ -461,7 +468,7 @@ function defaultConfig() {
     // 不迁移存量:config.json 里已显式落 relay:false 的老用户原样保留(与 117m-A1 同一条纪律)。
     // continueUnfinished(用户 2026-10「像这种情况,管家要能自主让线程恢复啊」):回合正常收了、但任务没做完
     // (「上次任务未完成」横幅同一判据 / 计划还有没勾完的步骤)时,管家自己给线程续一轮;默认开,有上限(13m)。
-    stewardAutoActions: { retry: true, resume: null, relay: true, newThread: true, answer: false, continueUnfinished: true },
+    stewardAutoActions: { retry: true, resume: null, relay: true, newThread: true, answer: true, continueUnfinished: true, schedule: true },
     // 第 116 波 116a(27 号文 §11.3):一次到访内管家上下文预算(token),clamp [16000,2000000]。
     stewardContextBudgetTokens: 1000000,
     // 136(同上「上下文太紧」):预算的几成触发 L2 压缩,clamp [0.3,0.95],非法回默认 0.6。
@@ -1127,7 +1134,7 @@ function normalizeConfig(raw, opts = {}) {
   if (!['auto', 'full'].includes(config.toolLoadingMode)) { config.toolLoadingMode = 'auto'; changed = true; }
   // Runtime-optimization flags accept only JSON booleans. A truthy string such as "true" must not silently
   // enable either shadow telemetry or active behavior in a hand-edited config file.
-  for (const key of ['runtimeOptimizationShadowV1', 'runtimeToolRetrievalV1', 'runtimeObservationReducerV1', 'runtimeEvaporateBudgetBoundaryV1', 'runtimeHistoryReadDedupV1', 'runtimeSummaryPromptI18nV1', 'runtimeReseedTailUnitsV1', 'runtimeReseedReattachFilesV1', 'runtimeObservationRecallV1', 'runtimeSessionNotesV1', 'runtimeSummaryEntityCheckV1', 'runtimeSessionNotesInjectV1', 'runtimeSessionNotesMergeV1', 'runtimeEstimateBucketsV1', 'runtimeSummarySingleShotV1', 'runtimeSummaryFactTableV1', 'runtimeSummaryRefineV1', 'runtimeBudgetGuardV1', 'runtimeToolTimeBudgetShadowV1', 'runtimeToolTimeBudgetV1', 'runtimeVolatileTailLayoutV1', 'runtimeAppendOnlyToolSchemasV1', 'runtimeExecResultCacheV1', 'runtimeFailureTelemetryV1', 'runtimeMemoryVectorRecallV1', 'memoryAutoSemanticAdditionsV1', 'semanticRetrievalV1', 'sessionSearchIndexV1', 'boundedReadSchedulerV1', 'metaToolHintsV1', 'actionArgumentModelViewV1', 'workDataEncryptionV1']) {
+  for (const key of ['runtimeOptimizationShadowV1', 'runtimeToolRetrievalV1', 'runtimeObservationReducerV1', 'runtimeEvaporateBudgetBoundaryV1', 'runtimeHistoryReadDedupV1', 'runtimeSummaryPromptI18nV1', 'runtimeReseedTailUnitsV1', 'runtimeReseedReattachFilesV1', 'runtimeCompactPrefixReuseV1', 'runtimeObservationRecallV1', 'runtimeSessionNotesV1', 'runtimeSummaryEntityCheckV1', 'runtimeSessionNotesInjectV1', 'runtimeSessionNotesMergeV1', 'runtimeEstimateBucketsV1', 'runtimeSummarySingleShotV1', 'runtimeSummaryFactTableV1', 'runtimeSummaryRefineV1', 'runtimeBudgetGuardV1', 'runtimeToolTimeBudgetShadowV1', 'runtimeToolTimeBudgetV1', 'runtimeVolatileTailLayoutV1', 'runtimeAppendOnlyToolSchemasV1', 'runtimeExecResultCacheV1', 'runtimeFailureTelemetryV1', 'runtimeMemoryVectorRecallV1', 'memoryAutoSemanticAdditionsV1', 'semanticRetrievalV1', 'sessionSearchIndexV1', 'boundedReadSchedulerV1', 'metaToolHintsV1', 'actionArgumentModelViewV1', 'workDataEncryptionV1']) {
     const b = config[key] === true;
     if (b !== config[key]) { config[key] = b; changed = true; }
   }
@@ -1267,6 +1274,10 @@ function normalizeConfig(raw, opts = {}) {
     const at = config.autoCompactThreshold == null ? NaN : Number(config.autoCompactThreshold);
     const clamped = Number.isFinite(at) ? Math.min(0.95, Math.max(0.5, at)) : base.autoCompactThreshold;
     if (clamped !== config.autoCompactThreshold) { config.autoCompactThreshold = clamped; changed = true; }
+    // 下限两万:再低连系统提示和工具表都装不下,只会空转。
+    const cap = Math.round(Number(config.autoCompactMaxTokens));
+    const capped = cap > 0 ? Math.min(2000000, Math.max(20000, cap)) : 0;
+    if (capped !== config.autoCompactMaxTokens) { config.autoCompactMaxTokens = capped; changed = true; }
   }
   // Persist the meter's manual limits for server-side auto-compaction. Zero explicitly selects Auto.
   {
@@ -1422,6 +1433,8 @@ function normalizeConfig(raw, opts = {}) {
     // 后台代理完成自动唤醒:只有显式 false 才关(缺省 / 非布尔一律按开)。
     const aw = config.agentAutoWake !== false;
     if (aw !== config.agentAutoWake) { config.agentAutoWake = aw; changed = true; }
+    const sw = config.agentSubWorkspacesV1 !== false;
+    if (sw !== config.agentSubWorkspacesV1) { config.agentSubWorkspacesV1 = sw; changed = true; }
   }
   {
     const sc = Number(config.subagentMaxConcurrent);
@@ -1517,11 +1530,11 @@ function normalizeConfig(raw, opts = {}) {
   // 第 116 波 116a(27 号文 §11.3):管家「可以自己做的事」自理清单——retry/relay/newThread/answer 严格布尔
   // (非布尔值回该键自身默认);resume 三态 true/false/null(null=跟随 autonomyAutoResume,非三态值回 null);
   // 未知键丢弃;整体非对象回全部默认。
-  // 129g(31 号文 §2.5):answer =「线程停下来问用户话时,管家替他答」。**默认关**,而且是独立一格 ——
+  // 129g(31 号文 §2.5):answer =「线程停下来问用户话时,管家替他答」。2026-12-22 起默认开(用户拍板「给它足够的自主权」),仍是独立一格 ——
   // 修前它搭在 relay 上:用户勾「事项内自动交接」是要让上一条线程的结论流到下一条,顺带却把
   // 「替我回答」也给了出去。一格两权,用户按的时候看不出第二个。
   {
-    const DEF_AA = { retry: true, resume: null, relay: true, newThread: true, answer: false, continueUnfinished: true };   // 136:relay 默认开,与默认表同值(两处必须同值,否则缺省与填垃圾落到不同行为)
+    const DEF_AA = { retry: true, resume: null, relay: true, newThread: true, answer: true, continueUnfinished: true, schedule: true };   // 136:relay 默认开,与默认表同值(两处必须同值,否则缺省与填垃圾落到不同行为)
     const raw0 = (config.stewardAutoActions && typeof config.stewardAutoActions === 'object' && !Array.isArray(config.stewardAutoActions)) ? config.stewardAutoActions : null;
     const aa = raw0 ? {
       retry: typeof raw0.retry === 'boolean' ? raw0.retry : DEF_AA.retry,
@@ -1530,6 +1543,7 @@ function normalizeConfig(raw, opts = {}) {
       newThread: typeof raw0.newThread === 'boolean' ? raw0.newThread : DEF_AA.newThread,
       answer: typeof raw0.answer === 'boolean' ? raw0.answer : DEF_AA.answer,
       continueUnfinished: typeof raw0.continueUnfinished === 'boolean' ? raw0.continueUnfinished : DEF_AA.continueUnfinished,
+      schedule: typeof raw0.schedule === 'boolean' ? raw0.schedule : DEF_AA.schedule,   // 到点的定时任务先叫醒管家,由它定在哪条线程做
     } : { ...DEF_AA };
     if (JSON.stringify(aa) !== JSON.stringify(config.stewardAutoActions)) { config.stewardAutoActions = aa; changed = true; }
     else config.stewardAutoActions = aa;
@@ -2852,7 +2866,7 @@ function classifyAgentMcpCandidate(raw, origin, view, managedKimi) {
   //   ruyi(3.0 前叫 win-claude-workbench)= 工作台自有权限桥(generateMcpConfig 永远单独注入,不在 externalMcpServers);
   //   ai-computer-control   = 桌面控制内置连接器(detectDesktopMcp 单独探测,mcpConnectorMutateError 视为 builtin)。
   if (isRuyiMcpServerId(id) || id === 'ai-computer-control') return { status: 'skipped', reason: 'reserved' };
-  if (id.startsWith('toolbox-')) return { status: 'skipped', reason: 'toolbox' }; // toolbox- 前缀归自动发现所有:老版本同步过去的残留不导回来
+  if (isToolboxServerId(id)) return { status: 'skipped', reason: 'toolbox' }; // toolbox- 前缀归自动发现所有:老版本同步过去的残留不导回来
   if (origin === 'kimi' && managedKimi && managedKimi.has(id)) return { status: 'skipped', reason: 'ruyi-managed' };
   const list = view && Array.isArray(view.externalMcpServers) ? view.externalMcpServers : [];
   if (list.some(s => s && s.id === id)) return { status: 'imported', reason: '' }; // 已在 config -> 不覆盖
@@ -3940,6 +3954,8 @@ function addExternalMcpServersToMap(mcpServers, config, opts) {
   try {
     for (const entry of resolveExternalMcpServers(config)) {
       if (mcpServers[entry.id]) continue;    // never clobber Ruyi's own server (id 'ruyi') or an earlier entry
+      // 有付费工具的组件不交给命令行引擎自己起:它在智能自动下不来问人。模型照样能经如意的 tool_invoke_exec 调到它,那里会问(13af)。
+      if (RuyiHyperLink.paidComponent?.(entry.id)) continue;
       let server;
       if (entry.transport === 'sse' || entry.transport === 'http') {
         server = { type: entry.transport, url: entry.url };

@@ -63,7 +63,7 @@ const STEWARD_ACT_LABEL_MAX = 12;             // 按钮文字 ≤12 字
 // 只对这一族生效:其余 act 的标签口径与预算逐字节不变。
 const STEWARD_ACT_CONFIRM_LABEL_MAX = 32;     // confirm 族按钮文字 ≤32 字(要写得下「键=值」)
 const STEWARD_ACT_CONFIRM_VALUE_CHARS = 40;   // 确认面板里每个值的裁剪长度
-const STEWARD_ACTS_MAX = 3;                   // 一次回合按钮 ≤3 个
+const STEWARD_ACTS_MAX = 6;                   // 一次回合按钮 ≤6 个(前端同一个数,按线程分组画);修前这里 3、前端 2,第三枚被悄悄丢掉
 const STEWARD_DEBOUNCE_MS = 5000;             // 收件箱去抖窗口
 // 116-4(27 号文 §11.7 第 2 项「速查闭环」):速查线程的答案是【用户正在等的那一句】。让它也压满
 // 5 秒去抖,用户的体感就是「问一次要等两趟」。带 quick:true 的 done 行把本次去抖压到 0,其余事件
@@ -92,6 +92,7 @@ const STEWARD_SELF_SERVE_ATTEMPT_MAX = 2;    // 同一目标连续 2 次自理�
 const STEWARD_SELF_SERVE_RETRY_WINDOW_MS = 60 * 60 * 1000; // 同一目标本小时只自动重试一次
 // 自动续跑不设连续次数上限；计划与工具结果连续无变化才停。停止、权限、用户预算仍有效。
 const STEWARD_CONTINUE_FRESH_MS = 6 * 60 * 60 * 1000;   // 上次自动续跑过去这么久,再遇到没做完就当全新的一次,账从 0 数
+const STEWARD_INTERRUPTED_PROMPT = '工作台重启过,你派出的子代理被打断了。请先看它们各自做到哪一步,再接着把任务做完。';
 const STEWARD_CONTINUE_PROMPT = '请继续完成上一个未完成的任务。';   // 与前端「继续」横幅发的那一句同文(chat.resume.prompt)
 
 // ── 到访摘要的五类人话(确定性归纳,不调模型;§8.9「每次打开只汇报」)──────────────────────────
@@ -102,7 +103,7 @@ const STEWARD_DIGEST_KIND_TEXT = Object.freeze({
   stalled: n => `${n} 条线程停住了`,
   budget: n => `${n} 条线程用完了预算`,
   // 121-K3(34 号文 §4.4「交接」):第六类。措辞用「交给你盯」而不是「交给你」—— 交接的是注意力,
-  // 不是所有权:用户随时可以再坐回那条线程,那时 §4.5 的在场门会让管家自动松手。
+  // 不是所有权:用户随时可以再坐回那条线程,管家照常管,他插话或叫停就以他为准。
   adopted: n => `${n} 条线程刚交给你盯`,
   // 123-M2(37 号文 §3.5):第七类。措辞是「到点了」而不是「有 N 条提醒」—— 这一类不需要用户
   // 回答任何东西,它只是把「你自己排的那件事发生了」说一遍(到点提醒、错过跳过、连败熔断三件
@@ -152,6 +153,7 @@ const STEWARD_ACTION_HOOKS = Object.freeze({
   steward_thread_stop: 'threadStop',               // 117m-A4:线程级停止(不在表里 = 按钮按下去 4xx)
   // 2026-10 工具走查:插话补充在无人值守时也过 relay + 权限档两道闸,会回 propose_required → 进表(①e)。
   steward_thread_note: 'threadNote',
+  steward_quick_ask: 'quickAsk',   // 模型常把「先看一眼」写进 actions 而不是直接调用;修前这一步没办成,屏上还露出工具内部名
   steward_memory_write: 'memoryWrite',
   steward_memory_veto: 'memoryVeto',
   // 116-2e:两个「须确认」的写工具。它们在模型回合里一定回 propose_required(ctx 里没有
@@ -180,6 +182,16 @@ const STEWARD_ACTION_HOOKS = Object.freeze({
   steward_schedule_run_now: 'scheduleRunNow',
   steward_schedule_delete: 'scheduleDelete',
 });
+
+// 话里提到工具时的叫法(中 / 英):13p stewardPlainToolNames。
+const STEWARD_PLAIN_TOOL_NAMES = Object.freeze({
+  steward_thread_status: ['线程状态', 'thread status'], thread_read: ['线程原文', 'the thread text'], threads_search: ['线程搜索', 'thread search'],
+  steward_runs_status: ['班组进度', 'crew progress'], steward_thread_new: ['新开线程', 'a new thread'], steward_thread_continue: ['递话', 'a message to the thread'],
+  steward_quick_ask: ['速查', 'a quick check'], steward_decide: ['代你答复', 'an answer for you'], steward_self_status: ['自查', 'a self-check'],
+  steward_config_get: ['查看设置', 'the settings'], steward_config_set: ['改设置', 'a settings change'], steward_memory_search: ['记忆', 'memory'],
+  steward_schedule_list: ['定时任务清单', 'the schedule list'], orchestrate_agents: ['子代理编排', 'helper agents'],
+});
+const STEWARD_PLAIN_STATES = Object.freeze({ succeeded: '成功', failed: '失败', stopped: '已停', running: '运行中', interrupted: '已中断', partial: '部分完成', pending: '等待中' });
 
 // 降级成按钮时的人话标签(§8.4「话＋一行按钮」:按钮上写用户要做的那件事,不写工具名)。
 const STEWARD_DECIDE_LABELS = Object.freeze({ allow: '允许', deny: '拒绝', approve: '批准', reject: '驳回', answer: '回答' });

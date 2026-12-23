@@ -430,9 +430,10 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
   findOne(backdrop, 'onboard-wiz-next').onclick();
   await flush();
   const safetyCards = findAll(backdrop, 'onboard-wiz-card');
-  ok(safetyCards.length === 4 && safetyCards[0].getAttribute('aria-checked') === 'true',
+  const cardOf = mode => safetyCards[mod.ONBOARDING_SAFETY_MODES.indexOf(mode)];
+  ok(safetyCards.length === 4 && mod.ONBOARDING_SAFETY_MODES[0] === 'auto' && cardOf('default').getAttribute('aria-checked') === 'true',
     'D14 第 5 步是四档安全单选,默认「每步都问」');
-  await safetyCards[1].onclick();
+  await cardOf('acceptEdits').onclick();
   await flush();
   ok(host1.state.config.permissionMode === 'acceptEdits', 'D15 选安全档立即落 permissionMode');
   // W6（缺陷②）：选「智能自动」先在本步就地确认，确认之后才带 confirm:true 落盘；取消 = 什么都不写。

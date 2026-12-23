@@ -10,14 +10,95 @@
 | `subagentMaxPerTurn` | 64 | 0–256 | Number of nodes dispatched cumulatively in one conversational turn; 0 disables model orchestration |
 | `agentWorkflowMaxNodes` | 128 | 1–256 | Total nodes in one workflow, including nodes appended by the task pool |
 | `agentTaskPoolAutoCap` | 3 | 0–64 | Effective only when automatic approval is enabled; each workflow accepts at most 64 proposals |
+| `agentSubWorkspacesV1` | on | on, off | Helpers that run commands at the same time each work in their own copy of the project; the copies are merged automatically |
 
 Concurrency is counted per workflow. When multiple background workflows run at the same time, the total number of requests may exceed the concurrency value of a single workflow. Adjust settings according to the provider's rate limits and machine load. When the tool result budget is exceeded, the delivered result is marked `compact:true` and retains each node's ID and status. Use `agent_result({runId,nodeId})` to read the specific content and artifact paths.
 
 ## Division of work in the same workspace
 
-In the same session, the main conversation and active workflows with the same working directory share the change records of native file tools. Records are distinguished by workflow and node; two workflows can use the same node ID. Reminders contain only privacy-checked relative paths and operation information. After the last workflow or main turn ends, the temporary records are released. Independent sessions must still explicitly join a shared group; isolated Git worktrees work separately.
+In the same session, the main conversation and active workflows with the same working directory share the change records of native file tools. Records are distinguished by workflow and node; two workflows can use the same node ID. Reminders contain only privacy-checked relative paths and operation information. After the last workflow or main turn ends, the temporary records are released. Independent sessions must still explicitly join a shared group; the next section covers helpers that work in their own folder.
 
-When editing different files, declare `resources` separately, for example `file:src/server.js` and `file:src/client.js`. Use `dependsOn` when the same file must be modified in sequence. After receiving `workspace_file_changed`, first use `file_read` to read the complete file before merging, or use `file_edit` to match the current original text and make a local modification. Writes from external scripts and the CLI have no per-file receipt; when a whole directory is involved, declare a `workspace:directory` resource.
+When editing different files, declare `resources` separately, for example `file:src/server.js` and `file:src/client.js`. Use `dependsOn` when the same file must be modified in sequence. After receiving `workspace_file_changed`, first use `file_read` to read the complete file before merging, or use `file_edit` to match the current original text and make a local modification. Writes from external scripts and the CLI have no per-file receipt; when a whole directory is involved, declare a `workspace:directory` resource. A helper that declares a file or folder resource stays in the project folder.
+
+## Separate folders for helpers
+
+When several helpers run commands in one project at the same time, Ruyi gives each of them its own copy of the project. They do not wait for each other, and their tests do not see the half-finished code of the others. The copy includes your uncommitted changes, and Git shows the helper the same state as in the project.
+
+**How changes are merged**
+
+- When a helper is done, its changes are merged into the project automatically. What you changed in the meantime is kept.
+- Your commits, branches, index and stash stay as they are. No commit is added.
+- The changes can be undone like any other file change.
+- Each helper has only tested its own copy. Test the whole once more after the merge. The main conversation is reminded of this too.
+
+**When both sides changed the same place**
+
+Nothing is written to the project. The helper first tries to settle it in its own folder, at most twice. After that the main conversation takes over. The node card says why and offers "Merge again", "Open folder" and "Discard changes". To settle it yourself, press "Merge again" first: both versions are put into its folder. Open the files, keep what you want, delete the marker lines and merge again.
+
+**When a helper stops early**
+
+Its changes are not merged. The folder is kept for 7 days after its last use, and the card shows the date. Until then you can merge the changes or discard them. Result files that Git ignores count as changes too.
+
+**When no copy is made**
+
+| Situation | Reason |
+| --- | --- |
+| Only one helper writes, or it runs no commands | Not needed |
+| Not a Git repository, or Git is older than 2.38 | Cannot be merged safely |
+| A merge or rebase is not finished; submodules, LFS or a sparse checkout | The copy could be incomplete |
+| More than 20,000 files or 1 GB, or too little disk space | Copying takes too long |
+| A Python environment, a CMake or Rust build folder, or references to files outside the repository | They only work in their original place |
+| An Unreal or Unity project | The editor has the original open |
+| The task asks for a commit, a push, a branch, restoring files, a long-running service, or work on a database in the project | It belongs in the project |
+| Privacy protection or work-data encryption is on | No second copy of the content is kept |
+
+In these cases helpers take turns running commands in the project folder, as before. The card gives the reason.
+
+**Good to know**
+
+- `node_modules` is linked, not copied. Packages that a helper installs in its copy are not brought back.
+- Database files are never replaced by the ones in a copy. Steps that change a database are done in the project.
+- Changes that would undo or delete your uncommitted work are not merged by themselves, for example when a script of the helper ran `git checkout`. The card names these files, and they are merged only if you agree. The same applies to files over 5 MB, which cannot be restored by undo.
+- Files that another program has open are not written. Logs and similar files are skipped; a code file stops the merge until you try again.
+- Connectors (editors, databases and so on) always work on the original project. The helper's changes are merged before it uses them.
+- In a copy, pushing, creating branches and `git stash` are refused.
+- A node with `isolation: "worktree"` always uses its own folder and is merged only after you confirm on the card. While its changes wait, the node cannot be retried.
+- To turn this off, open Settings → Usage & limits and switch off "Separate folders for helpers".
+
+## Several agents, one program
+
+There is usually only one of an editor, a test phone, a fixed port or a test database. When several agents need it, Ruyi lets them take turns:
+
+- The first agent that uses it keeps it for a whole series of steps. The others wait, and waiting costs no tokens.
+- When that agent ends, the next one starts at once. While somebody waits, it also changes hands after one minute without use, and after ten minutes in a row before the next step.
+- The new user gets one reminder to check what is open before it goes on.
+- An agent that has waited five minutes does other parts of its task first.
+
+Common editors are recognized automatically, for example Unreal, Unity, Godot, Blender and Photoshop, and phones connected through `adb`. Connectors that look things up are not affected. If Ruyi gets it wrong, there are three ways to change it:
+
+1. **Connector.** In Settings → Integrations and MCP, set "One agent at a time" for the connector to Yes or No.
+2. **Project.** Create `.ruyi/workspace.json` in the project and name the commands and connectors that use the same thing.
+3. **This time only.** Say so when you hand out the work, for example: "Both tasks need the test account, write shared:test-account in their resources." Choose any name. Tasks with the same name run one after the other.
+
+```json
+{
+  "shared": [
+    { "name": "test-db", "commands": ["npm run test:e2e"] },
+    { "name": "blender", "commands": ["blender"], "copies": 3 },
+    { "name": "board", "connectors": ["flash-tool"], "machine": true }
+  ]
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `commands` | Commands that begin with these words |
+| `connectors` | Connector ids |
+| `copies` | How many agents may use it at the same time, 1 by default |
+| `hold` | Whether it stays taken between two steps. Yes by default with `connectors`, otherwise no |
+| `machine` | With true, all projects on this computer share one queue |
+
+This file can only make steps wait. Ruyi never runs the commands in it. The connectors that Claude Code and Kimi Code bring along do not pass through Ruyi, so only the third way works for them. Ruyi also cannot see whether you are using the program yourself.
 
 ## Queries and communication
 

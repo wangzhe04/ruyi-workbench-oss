@@ -144,7 +144,7 @@ function typeExpressionLiterals(text) {
   // 紧跟 13e 之后),故只是把这五个补进同一条链里;族从六个变成十一个,判得更严不更松。
   const STEWARD_FAMILY = ['13i-steward-inbox.js', '13j-steward-tool-base.js', '13aa-steward-delivery.js', '13k-steward-threads.js',
     '13l-steward-ops.js', '13g-steward.js', '13m-steward-runner-base.js', '13n-steward-arbiter.js',
-    '13o-steward-runner-prompt.js', '13p-steward-runner-actions.js', '13q-steward-runner-turn.js',
+    '13o-steward-runner-prompt.js', '13p-steward-runner-actions.js', '13p1-steward-checks.js', '13q-steward-runner-turn.js',
     '13h-steward-runner.js'];
   const famAt = files.indexOf(STEWARD_FAMILY[0]);
   ok(famAt > 0 && STEWARD_FAMILY.every((f, k) => files[famAt + k] === f),
@@ -159,8 +159,8 @@ function typeExpressionLiterals(text) {
   // 117 波 T2 重钉:13g 与 13h 之间插进了 T2 拆出的五个文件,故「13g 之后紧挨着 13h」这个下标探针
   // 不再成立。上面那条整族连续链已经把顺序钉死了;这里改钉它原本要表达的另一半 ——
   // 运行器族以 13h 收尾,而 13h 仍在组合根 14-main 之前。
-  ok(files[i + 1] === '13m-steward-runner-base.js' && files[i + 5] === '13q-steward-runner-turn.js'
-    && files[i + 6] === '13h-steward-runner.js',
+  ok(files[i + 1] === '13m-steward-runner-base.js' && files[i + 5] === '13p1-steward-checks.js' && files[i + 6] === '13q-steward-runner-turn.js'
+    && files[i + 7] === '13h-steward-runner.js',
   'D4 13g 之后是 T2 的运行器族、以 13h 收尾(116f/T2 重钉)');
   ok(files[files.length - 1] === '14-main.js', 'D4 14-main.js 仍是组合根(最后一个模块)');
   ok(fs.existsSync(path.join(SRC, '13g-steward.js')), 'D4 13g-steward.js 文件存在');
@@ -267,10 +267,11 @@ function typeExpressionLiterals(text) {
   // 121-K3(34 号文 §4.1/§4.4)补钉:三条判据之前【多了两条显式开关】,它们是用户刚按下的意愿,
   // 必须排在原三条之前 —— 尤其 false 那条:排到后面的话,管家自己开的线程(launchedBy 命中)
   // 就永远收不回来,「用户接手」这半条功能会静默失效而任何既有断言都看不出来。
-  ok(src06i.includes('if (head.stewardWatch === true) return true;')
-    && src06i.includes('if (head.stewardWatch === false) return false;'),
+  // 2026-12-22:读的是 02d 的 stewardWatchOf(内存副本优先),线程跑着时点下的开关也立即生效。
+  ok(src06i.includes('const explicit = stewardWatchOf(head);')
+    && src06i.includes("if (typeof explicit === 'boolean') return explicit;"),
     'D7 121-K3:stewardWatch 两个方向都认(true 恒盯 / false 恒不盯,对管家自己开的线程也生效)');
-  ok(src06i.indexOf('if (head.stewardWatch === false) return false;')
+  ok(src06i.indexOf("if (typeof explicit === 'boolean') return explicit;")
     < src06i.indexOf('if (head.launchedBy === ' + Q + 'steward' + Q + ') return true;'),
     'D7 121-K3:显式开关排在原三条判据【之前】(否则写 false 收不回管家开的线程)');
   ok(!src13i.includes('function stewardWatchedThread(') && src13i.includes('stewardWatchedThread(head, sid, missionId)'),

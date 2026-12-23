@@ -100,13 +100,14 @@ ok(!/\bd:\s*'/.test(composerCode) && !/createElementNS/.test(composerCode)
   && /from '\.\/icons\.js'/.test(composerCode),
   'A3d steward-composer.js 零 SVG path 字面量、零 createElementNS：两枚圆键字形走 icons.js 的 ICONS 表（F5a 漏网图标收编）');
 
-// ─── B 按钮行契约：≤3 且主动作唯一 ───────────────────────────────────────────────
+// ─── B 按钮行契约：前后端同一个上限，主动作唯一 ───────────────────────────────────────────────
 const mod = await import(pathToFileURL(path.join(PUBLIC, 'js', 'steward-conversation.js')).href);
-// 121-K6b 重钉：3 → 2（34 号文 §2.4 文字预算「按钮 ≤2（主动作金色）」）。收的是**渲染层**
-// 那一处 slice —— 提示词层与后端照旧可以给三枚，多的那一枚在 renderActs 里被切掉。
-ok(mod.STEWARD_ACTS_MAX === 2, `B1 STEWARD_ACTS_MAX === 2（§2.4 文字预算；实测 ${mod.STEWARD_ACTS_MAX}）`);
+// 2026-12-22 重钉：2 → 6（用户「给出的按钮似乎和说的不对，尤其按钮多的时候」）。121-K6b 只收了**渲染层**
+// 那一处 slice，后端照旧给三枚，多的那一枚在 renderActs 里被切掉 —— 正是病根。
+ok(mod.STEWARD_ACTS_MAX === 6, `B1 STEWARD_ACTS_MAX === 6（与后端 13m 同一个数；修前这里 2、后端 3，第三枚被悄悄丢掉；实测 ${mod.STEWARD_ACTS_MAX}）`);
 ok(/const list = \(Array\.isArray\(acts\) \? acts : \[\]\)\.slice\(0, STEWARD_ACTS_MAX\);/.test(conversation),
-  'B2 渲染 acts 时按 STEWARD_ACTS_MAX 截断（一行按钮永远 ≤3）');
+  'B2 渲染 acts 时按 STEWARD_ACTS_MAX 截断');
+ok(fs.readFileSync(path.join(ROOT, 'ruyi-workbench', 'app', 'src', '13m-steward-runner-base.js'), 'utf8').includes('const STEWARD_ACTS_MAX = 6;'), 'B2a 前后端是同一个上限');
 const primarySites = (conversation.match(/'is-primary'/g) || []).length;   // 只该出现在常量声明那一行
 ok(primarySites === 1 && !/is-primary/.test(composer),
   `B3 主动作类名全文件恰好一处，且只在对话模块里（实测 conversation=${primarySites}）`);
@@ -303,15 +304,30 @@ ok(mod.stewardErrorCode({ code: 'steward.busy' }) === 'steward.busy'
   && mod.stewardErrorCode({ error: 'version_conflict' }) === 'version_conflict'
   && mod.stewardActErrorKey({ code: 'version_conflict', message: '版本冲突' }) === 'stewardShell.chat.errConflict',
   'K3 结构化 error 也能查到人话键（stewardActErrorKey 走 stewardErrorCode，不走 String）');
-// 源码锚：errGeneric 的每一处调用都必须把 error 值交给 stewardErrorText。
+// 源码锚：errGeneric 的每一处调用都必须把 error 值交给 stewardErrorText，再过 stewardPlainReason（内部代号不给用户看）。
 const errGenericArgs = [...conversationCode.matchAll(/t\('stewardShell\.chat\.errGeneric', \{ error: ([^}]+)\}\)/g)]
   .map(match => match[1].trim());
-ok(errGenericArgs.length >= 5 && errGenericArgs.every(arg => arg.startsWith('stewardErrorText(')),
-  `K4 errGeneric 的每一处调用都过 stewardErrorText（实测 ${JSON.stringify(errGenericArgs)}）`);
+ok(errGenericArgs.length >= 5 && errGenericArgs.every(arg => arg.startsWith('stewardPlainReason(stewardErrorText(') || arg.startsWith('stewardResultReason(')),
+  `K4 errGeneric 的每一处调用都过 stewardErrorText 与 stewardPlainReason（实测 ${JSON.stringify(errGenericArgs)}）`);
 // 两个纯函数之外（它们内部本来就要 String 兜底非对象值），全模块零 `String(<含 error 的表达式>)`。
 const afterHelpers = conversationCode.slice(conversationCode.indexOf('export function stewardActErrorKey'));
 ok(!/String\([^)]*\berror\b/.test(afterHelpers),
   'K5 两个纯函数之外零 String(<error 值>)（结构化对象绝不直落文案）');
+
+// 2026-12-22 走查：按「放行」后屏上是「没做成：seated_by_user」。后端给过的每一个码 —— 登记过的有自己的一句，没登记的说「原因不清楚」，
+// 都不许原样上屏；人话照旧原样带出去。码从后端源码里数，后端新增一个这里自动多看一个。
+{
+  const serverDir = path.join(ROOT, 'ruyi-workbench', 'app', 'src');
+  const codes = [...new Set(fs.readdirSync(serverDir).filter(name => /^13/.test(name)).flatMap(name =>
+    [...fs.readFileSync(path.join(serverDir, name), 'utf8').matchAll(/stewardFail\('([a-z_.]+)'/g)].map(match => match[1])))];
+  const say = key => zh[key] || '[' + key + ']';
+  const shown = code => mod.stewardActErrorMessage(code, say) || mod.stewardPlainReason(mod.stewardErrorText(code), say);
+  const leaks = codes.filter(code => shown(code).includes(code) || !/[\u4e00-\u9fff]/.test(shown(code)));
+  ok(codes.length > 30 && leaks.length === 0, `K6 后端给过的 ${codes.length} 个原因码没有一个原样上屏（漏: ${leaks.join(',') || '无'}）`);
+  ok(mod.stewardActErrorKey('seated_by_user') === 'stewardShell.chat.errSeated' && mod.stewardPlainReason('线程正在等你', say) === '线程正在等你'
+    && mod.stewardPlainReason('Failed to fetch', say) === 'Failed to fetch' && mod.stewardPlainReason('', say) === say('stewardShell.chat.errNoReason'),
+  'K7 人话原样带出去，空的与内部代号换成同一句');
+}
 
 // ─── L 117l：连发队列（D3）与 ※ 的两个小标题（D5）────────────────────────────────
 // 修前 sendToSteward 的第一行是 `if (!message || streaming) return null;` —— 管家还在流的时候
@@ -649,7 +665,7 @@ ok(/deliverableCache\.set\(key, task\);/.test(conversationCode)
 // 78: tab-local unresolved-delivery cache is a storage leaf, with no network or domain dependency.
 // 151 阶段 1E：工作数据维护闸门（work-data-maintenance-gate.js）是零 import、零顶层副作用的纯叶子；管家输入框的 disabled
 // 与闸门共管（setComposerDisabled）、发送失败时让闸门复查（reportMaintenanceFailure 只派 window 事件），不借别的域的实现。
-const CONVERSATION_IMPORTS = ['./confirm-panel.js', './icons.js', './net.js', './popover.js', './steward-chips.js', './steward-delivery.js', './steward-handoff-recovery.js', './steward-settings-receipt.js', './thread-facts.js', './util.js', './work-data-maintenance-gate.js'];
+const CONVERSATION_IMPORTS = ['./confirm-panel.js', './icons.js', './net.js', './popover.js', './steward-chips.js', './steward-delivery.js', './steward-handoff-recovery.js', './steward-settings-receipt.js', './thread-facts.js', './turn-error.js', './util.js', './work-data-maintenance-gate.js'];
 const conversationImports = [...conversation.matchAll(/^import .* from '([^']+)';/gm)].map(match => match[1]);
 ok(JSON.stringify([...new Set(conversationImports)].sort()) === JSON.stringify(CONVERSATION_IMPORTS),
   `P10 import 仅登记的本域内相对路径，含共享设置回执和递话恢复叶子（实测 ${JSON.stringify([...new Set(conversationImports)].sort())}）`);
@@ -823,7 +839,7 @@ const factsEnd = conversationCode.indexOf('export function stewardAgoParts');
 const factsSlice = conversationCode.slice(factsStart, factsEnd);
 ok(factsStart > 0 && factsEnd > factsStart
   && ['resumable', 'relay', 'engineRoute', 'stewardLastTurn'].every(field =>
-    count(conversationCode, new RegExp(field, 'g')) === count(factsSlice, new RegExp(field, 'g'))),
+    count(conversationCode, new RegExp('\\b' + field + '\\b', 'g')) === count(factsSlice, new RegExp('\\b' + field + '\\b', 'g'))),   // 整词：relay_failed 这个原因码不算读 relay
   'Q7 信封上那四个字段（resumable/relay/engineRoute/stewardLastTurn）只在 stewardThreadFacts 一处读 —— 卡头的事实不许散落在渲染代码里');
 ok(/const got = await loadDeliverable\(source\.sessionId, source\.turnSeq\); facts = stewardThreadFacts\(got && got\.envelope\);/.test(conversationCode)
   && /return \{ envelope: payload, hasArtifacts, deliverable: stewardDeliverableFrom\(\{ messages \}, turnSeq\) \}/.test(conversationCode),
@@ -948,7 +964,7 @@ ok(/undoBtn\.classList\.add\('steward-act-switch'\);/.test(conversationCode)
 ok(/function settleRow\(actsRow, text, glyph\) \{/.test(conversationCode)
   && /const mark = glyph \? icon\(glyph, 12\) : null;/.test(conversationCode)
   && /settleRow\(actsRow, filesReverted > 0 \? t\('stewardShell\.chat\.undone'\) : t\('stewardShell\.chat\.undoneFilesKept'\), 'done'\);/.test(conversationCode)
-  && /settleRow\(actsRow, stopReceipt \? stewardStopReceiptText\(stopReceipt, t\) : receiptFor\(act\)\);/.test(conversationCode)
+  && /settleAct\(actsRow, btn, stopReceipt \? stewardStopReceiptText\(stopReceipt, t\) : receiptFor\(act\)\);/.test(conversationCode)
   && /settleRow\(actsRow, t\('stewardShell\.chat\.providerSwitched', \{ provider: candidate\.id \}\)\);/.test(conversationCode),
   'Y8 第三态「✓ 已撤回」：字形是 settleRow 的【可选】第三参，只有撤回这一处传 —— 另两处回执（dismiss／换 Provider）仍是两个参数，一个字没动');
 {
@@ -997,13 +1013,13 @@ ok(count(conversation, /setInterval\(/g) === 1 && !/\.innerHTML/.test(conversati
     conversationCode.indexOf('async function runAct('));
   const runActRule = conversationCode.slice(conversationCode.indexOf('async function runAct('),
     conversationCode.indexOf('function engineProblemInfo'));
-  const settleInRunAct = (runActRule.match(/settleRow\(/g) || []).length;
+  const settleInRunAct = (runActRule.match(/settleAct\(actsRow, btn, stopReceipt/g) || []).length;   // 另有一处：这条请求别处已经答过了，把它的按钮收起
   ok(navRule.length > 0 && runActRule.length > 0
     && /act\.kind === 'open_thread'/.test(navRule) && !/label/.test(navRule)
     && /if \(isNavigationAct\(act\)\) \{/.test(runActRule)
     && settleInRunAct === 1
-    && /\} else \{\s*settleRow\(actsRow, stopReceipt \? stewardStopReceiptText\(stopReceipt, t\) : receiptFor\(act\)\);\s*\}/.test(runActRule),
-    `Z1 ② 导航 ≠ 表态：「点完要不要落回执」按 act.kind 判（不看按钮上的字），runAct 里唯一那处 settleRow`
+    && /\} else \{\s*settleAct\(actsRow, btn, stopReceipt \? stewardStopReceiptText\(stopReceipt, t\) : receiptFor\(act\)\);\s*\}/.test(runActRule),
+    `Z1 ② 导航 ≠ 表态：「点完要不要落回执」按 act.kind 判（不看按钮上的字），runAct 里办成之后唯一那处 settleAct`
     + `（实测 ${settleInRunAct} 处）落在【非导航】那一支 —— open_thread 点完按钮行原样留着，从 2.0 回来还能再点`);
   const navBranch = runActRule.slice(runActRule.indexOf('if (isNavigationAct(act))'));
   ok(/if \(btn\) btn\.disabled = false;/.test(navBranch) && /openThread\(act\.sessionId\)/.test(navBranch),

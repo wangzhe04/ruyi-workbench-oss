@@ -4,7 +4,7 @@
 import { state } from './state.js';
 import { api } from './net.js';
 import { $, el, toast } from './util.js';
-import { permissionPlainSummary, permissionPreviewText, permissionTier, permissionTierMeta } from './permission-summary.js';
+import { bundledToolName, describePermission as describeRequest, isCommandTool, permissionVerb, permissionPlainSummary, permissionPreviewText, permissionTier, permissionTierMeta, stewardExemptCategoryLabel } from './permission-summary.js';
 import { icon } from './icons.js';
 import { t } from './i18n.js';
 // 32 号文 §4（M2-a）：模态原语（背影／焦点陷阱／焦点归还／__cancel）落在叶子 js/modal.js，
@@ -12,6 +12,7 @@ import { t } from './i18n.js';
 import { buildModal as openModal, focusFirstInteractive, installFocusTrap } from './modal.js';
 // 135：多条提问／权限排队 + 右下角「等你处理」小窗（排队、计时、对账都在叶子里，弹窗长相仍归本域）。
 import { createPromptQueue } from './prompt-queue.js';
+import { createPressGuard, PRESS_SETTLE_MS } from './prompt-press.js';
 import { createViewingTracker } from './presence-viewing.js';
 
 export function createInteractionPromptsDomain({
@@ -42,9 +43,14 @@ const askDrafts = new Map();   // qid -> { [questionId]: { selected: [optionId],
 const promptQueue = createPromptQueue({
   api, t, el,
   onSettled: id => { askDrafts.delete(String(id || '')); },
+  onOffered: id => { globalThis.document?.dispatchEvent(new CustomEvent('ruyi:prompt-offered', { detail: { id } })); },
   humanizeToolName: name => humanizeToolName(name),
   sessionTitle: sessionTitleOf,
   onViewChange: () => viewingTracker.check(),
+  inView: item => shellIsClassic() && item.sessionId === String(state.currentSession?.id || ''),
+  shownInPlace: item => !shellIsClassic() && openDrawerSession() === item.sessionId,
+  describe: item => (item.type === 'permission' ? describePermission(item) : null),
+  decideItem: (item, behavior) => decidePermission(item.id, behavior),
   openItem: (item, ctx) => (item.type === 'question' ? renderAskModal(item, ctx) : renderPermissionModal(item, ctx)),
   // 批量「都允许」:返回【成功(或已了结)】的 requestId 清单 —— 队列只对这些出队。修前 Promise.all 之后无条件全部出队,
   // 请求失败(网络、503)的那几条也被撤掉,申请永久丢失。
@@ -59,6 +65,41 @@ setTimeout(() => promptQueue.start(), 1500);   // 首拍对账：刷新前就挂
 // 经事件流的在场信号 viewing 报给服务端（13i 在场门扣住它们的待决、13k 代批工具拒绝动手）。候选三处：开着的
 // 权限／提问弹窗、展开的待办小窗（promptQueue 给），以及管家视角里开着的焦点栏 —— 它那条线程正有待决时。
 // 「人在不在跟前」归 js/presence-viewing.js 判；接到事件流上在 bindPromptQueueEvents（组合根一行不加）。
+const shellIsClassic = () => document.documentElement.getAttribute('data-shell-mode') !== 'steward';
+function openDrawerSession() {
+  const drawer = document.getElementById('stewardDrawer');
+  return drawer && !drawer.hidden && drawer.getClientRects().length ? String(drawer.dataset.sessionId || '') : '';
+}
+// 小窗、弹窗、对话里的卡说的是同一句（判据住 permission-summary.js describePermission）。
+// 页面打开以后才有的线程不在手上的名单里：去问一次它在哪个文件夹，问到之前先照说文件夹。
+const learnedFolders = new Map();
+let learning = false;
+function learnFolder(id) {
+  if (!id || learning || learnedFolders.has(id)) return;
+  learning = true;
+  api('/api/sessions').then(r => { for (const s of r?.sessions || []) learnedFolders.set(String(s.id), String(s.cwd || '')); }).catch(() => {})
+    .finally(() => { learning = false; if (!learnedFolders.has(id)) learnedFolders.set(id, ''); promptQueue.refresh(); });
+}
+function threadFolderOf(sessionId) {
+  const id = String(sessionId || '');
+  const hit = state.currentSession && String(state.currentSession.id) === id ? state.currentSession : (state.sessions || []).find(s => s && String(s.id) === id);
+  if (!hit) learnFolder(id);
+  return String(hit ? hit.cwd || '' : learnedFolders.get(id) || '');
+}
+const describePermission = item => describeRequest(item.payload, { t, humanizeToolName, threadFolder: threadFolderOf(item.sessionId) });
+// 别处（对话里的卡、管家右栏）只有编号：问队列这一条是什么、看得全不全；要看全就打开同一个弹窗。
+function permissionView(requestId) {
+  const item = promptQueue.list().find(row => row.id === String(requestId || ''));
+  return item && item.type === 'permission' ? describePermission(item) : null;
+}
+async function openPrompt(requestId, raw = null) {
+  const id = String(requestId || '');
+  if (raw && !promptQueue.has(id)) promptQueue.offer({ ...raw, id });
+  for (let i = 0; i < 2 && !promptQueue.has(id); i++) await promptQueue.reconcile();   // 正在跑的那一次可能早于这条申请
+  if (!promptQueue.has(id)) { toast(t('permission.request.gone'), 'err'); return; }
+  promptQueue.openById(id);
+}
+globalThis.document?.addEventListener('ruyi:open-prompt', event => { void openPrompt(event.detail?.id, event.detail?.raw); });
 function viewingCandidates() {
   // 模态覆盖了小窗和焦点栏；只报眼前展开的这一项，避免后台候选挤占既有 viewing 上限。
   const decisionList = document.querySelector('.steward-decisions-modal');
@@ -391,11 +432,14 @@ const TOOL_VERB_MAP = {
   tool_load: 'tools.verb.tool_load', tool_open: 'tools.verb.tool_open', tool_call: 'tools.verb.tool_invoke', tool_search: 'tools.verb.tool_search', wait_agents: 'tools.verb.wait_agents', web_fetch: 'tools.verb.web_fetch',
   web_search: 'tools.verb.web_search', workbench_self_status: 'tools.verb.workbench_self_status',
 };
+// 随工作台一起装的组件（本地配音）。
+const BUNDLED_VERB_MAP = { voice_generate: 'tools.verb.voice_generate', voice_status: 'tools.verb.voice_status', voice_cancel: 'tools.verb.voice_cancel', voice_voices: 'tools.verb.voice_voices' };
 function humanizeToolName(name) {
   const n = String(name || '');
   if (!n) return t('tools.verb.unknown');
   if (TOOL_VERB_MAP[n]) return t(TOOL_VERB_MAP[n]);
   if (n.startsWith('shell_')) return t('tools.verb.shell');
+  if (BUNDLED_VERB_MAP[bundledToolName(n)]) return t(BUNDLED_VERB_MAP[bundledToolName(n)]);
   if (n.startsWith('workbench_memory_')) return t('tools.verb.memory');
   if (n.startsWith('steward_')) return t('tools.verb.steward');
   if (n.startsWith('ai_computer_control__')) return t('tools.verb.desktop', { name: n.slice('ai_computer_control__'.length) });
@@ -469,24 +513,28 @@ function renderPermissionModal(item, ctx) {
   const threadTitle = sessionTitleOf(sid) || item.title || '';
   if (threadTitle && sid !== String(state.currentSession?.id || '')) body.appendChild(el('div', 'perm-thread', t('promptQueue.modal.fromThread', { title: threadTitle })));
   // Humanized title + raw tool name (mono, secondary) so power users still see exactly what runs.
-  body.appendChild(el('p', '', t('permission.request.intent', { engine: engineLabel() })));
   const titleRow = el('div', 'perm-title-row');
-  titleRow.append(el('span', 'perm-verb', humanizeToolName(display.name)));
+  const own = evt.ownFolder === true, verb = permissionVerb(display.name, { humanizeToolName, ownFolder: own });
+  titleRow.append(el('span', 'perm-verb', verb));
   const badge = el('span', `perm-tier ${tierMeta.cls}`);
   badge.append(el('span', 'perm-tier-dot'), el('span', '', tierMeta.label));
-  titleRow.append(badge);
+  if (!own) titleRow.append(badge);   // 「修改」说的是项目里的文件，这次一个都不碰
+  // 为什么停下来问(删数据 / 关程序 …),与管家「事项待决」同一份说法。
+  if (evt.exemptCategories?.length) titleRow.append(el('span', 'steward-decision-category', evt.exemptCategories.map(key => stewardExemptCategoryLabel(key, t)).join(' · ')));
   body.append(titleRow);
-  const plain = permissionPlainSummary(display.name, display.input, { t, humanizeToolName });
+  const plain = permissionPlainSummary(display.name, display.input, { t, humanizeToolName, ownFolder: own });
+  const view = describePermission(item);
   if (plain) body.appendChild(el('p', 'perm-plain', plain.text));
+  if (view.folder) body.appendChild(el('p', 'perm-folder', view.folder));
   // Revertibility line — the decision-moment trust signal (B3). Uses the event's `revertible` field
   // (server truth); the front-end does NOT re-implement the tier→revertible table.
   const revLine = el('div', `perm-revert ${revertible ? 'yes' : 'no'}`,
     revertible ? t('permission.revertible') : t('permission.notRevertible'));
-  body.append(revLine);
+  if (!own) body.append(revLine);   // 只写组件自己的文件夹：没有要撤销的改动
   const preStyle = 'background:var(--code-bg);border-radius:6px;padding:8px;max-height:200px;overflow:auto;font-family:var(--mono);font-size:var(--fs-sm);white-space:pre-wrap;word-break:break-word';
   if (plain && plain.preview) {
     const preview = el('pre', 'perm-preview'); preview.style.cssText = preStyle;
-    preview.textContent = permissionPreviewText(plain.preview, t);
+    preview.textContent = permissionPreviewText(plain.preview, t, { whole: isCommandTool(display.name) });
     body.appendChild(preview);
   }
   const tech = document.createElement('details');
@@ -522,7 +570,7 @@ function renderPermissionModal(item, ctx) {
   foot.append(minimizeButton(ctx, modalRef), deny, allow);
   // 135：Esc／✕／点背影 = 收进右下角小窗。修前是「取消即拒绝」,叠着几个弹窗时一次 Esc 全部拒掉。
   // 拒绝只剩那枚明确的「拒绝」按钮;没人管的申请仍按后端超时自动拒绝(小窗里有倒计时)。
-  const modal = buildModal(t('permission.request.title', { engine: engineLabel() }), body, foot, () => ctx.minimize());
+  const modal = buildModal(t('permission.request.title', { action: verb }), body, foot, () => ctx.minimize());
   modalRef.current = modal;
   modal.backdrop.classList.add('permission-modal', 'prompt-queue-modal');
   modal.backdrop.dataset.sessionId = sid;
@@ -531,6 +579,9 @@ function renderPermissionModal(item, ctx) {
   // 等后端回话再关:修前点了就关,申请其实已超时(404)也像是成功了。已经不在等待 → 说清楚再关;
   // 其它失败(网络、落盘失败 503)→ 弹窗留着、按钮恢复,可以再点。
   let deciding = false;
+  // 弹窗是自己冒出来的，可能正好顶在手底下：刚打开的那一小会儿按了不算。
+  const press = createPressGuard(); press.changed();
+  press.watch(allow, item.id); press.watch(deny, item.id);
   const submit = async (behavior, extra) => {
     if (deciding) return false;
     deciding = true; deny.disabled = true; allow.disabled = true;
@@ -545,8 +596,9 @@ function renderPermissionModal(item, ctx) {
       return false;
     }
   };
-  deny.onclick = () => { void submit('deny', { message: t('permission.request.denied') }); };
-  allow.onclick = async () => {
+  deny.onclick = event => { if (press.accepts(item.id, event)) void submit('deny', { message: t('permission.request.denied') }); };
+  allow.onclick = async event => {
+    if (!press.accepts(item.id, event)) return;
     if (!await submit('allow', sessBox.checked ? { scope: 'session' } : undefined)) return;
     if (sessBox.checked) {
       sessionAllowAdd(sid, tool);
@@ -640,7 +692,10 @@ function handleAgentWorkflowEvent(evt, live) {
     const background = evt.background === true; // 代理模式 v2:后台 run —— 本回合不等待,卡片标后台样式
     sum.append(el('span', 'sa-icon', '🕸️'), el('span', 'sa-title', t('workflow.run.title', { count: evt.nodeCount || 0 })), el('span', 'sa-status', background ? t('workflow.run.background', { count: evt.concurrency || 1 }) : t('workflow.run.running', { count: evt.concurrency || 1 })));
     if (background) { d.classList.add('sa-background'); d.open = false; }
-    d.appendChild(sum); const body = el('div', 'subagent-body', t('workflow.run.description')); d.appendChild(body);
+    d.appendChild(sum);
+    // 正文先放一句说明；background-tray.js paintCrewCards 按 runId 认出这张卡，把它换成「一人一行：在做什么」。
+    const body = el('div', 'subagent-body'); body.append(el('span', 'workflow-note', t('workflow.run.description'))); d.appendChild(body);
+    if (id) d.dataset.crewRun = String(id);
     live.toolsWrap.appendChild(d);
     live.workflowCards.set(id, { d, status: sum.querySelector('.sa-status'), done: 0, total: Number(evt.nodeCount) || 0 });
     return;
@@ -648,10 +703,9 @@ function handleAgentWorkflowEvent(evt, live) {
   const host = live.workflowCards.get(id); if (!host) return;
   if (evt.state === 'heartbeat') {
     host.done = Math.max(host.done, Number(evt.completedNodes) || 0);
-    const active = (Array.isArray(evt.activeNodes) ? evt.activeNodes : []).map(node => node && node.id).filter(Boolean).join(', ') || '—';
     host.status.textContent = t('workflow.run.heartbeat', {
       done: host.done, total: Number(evt.totalNodes) || host.total,
-      seconds: Math.max(1, Math.round((Number(evt.elapsedMs) || 0) / 1000)), active,
+      seconds: Math.max(1, Math.round((Number(evt.elapsedMs) || 0) / 1000)),   // 谁在做什么由正文那几行说
     });
   } else if (evt.state === 'node_wrapup_requested') {
     host.status.textContent = t('workflow.run.wrapUpRequested', { nodeId: evt.nodeId || '' });
@@ -676,6 +730,8 @@ function handleAgentWorkflowEvent(evt, live) {
     buildModal,
     decide,
     decidePermission,
+    permissionView,
+    openPrompt,
     decidePlan,
     focusFirstInteractive,
     handleAgentWorkflowEvent,

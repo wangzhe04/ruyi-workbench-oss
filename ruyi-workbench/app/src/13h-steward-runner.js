@@ -376,7 +376,7 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
         // 了 fetch、直接喂带 createdAt 的回执，够不着这一帧。缺省不写，与上面两个同口径。
         ...(reply.createdAt ? { createdAt: String(reply.createdAt) } : {}),
         circuit: reply.circuit || null,
-        ...(reply.ok === false && reply.error ? { error: reply.error, message: reply.message || '' } : {}),
+        ...(reply.ok === false && reply.error ? { error: reply.error, message: reply.message || '', ...(reply.errorClass ? { errorClass: reply.errorClass } : {}) } : {}),
       });
     } finally {
       try {
@@ -470,7 +470,8 @@ Object.assign(StewardHooks, {
   },
   currentTurnContext: () => {
     const entry = stewardRunnerRuntime.inflight;
-    return entry ? { trigger: String(entry.kind || ''), ...(entry.kind === 'external' ? { externalActor: entry.externalActor } : {}) } : null;
+    const due = entry && entry.kind === 'inbox' && (entry.events || []).find(evt => evt?.payload?.notice === 'dispatch');   // 13t:这一回合是来安排哪条到点的定时任务
+    return entry ? { trigger: String(entry.kind || ''), ...(due ? { dispatch: String(due.payload.taskId || '') } : {}), ...(entry.kind === 'external' ? { externalActor: entry.externalActor } : {}) } : null;
   },
   // 117l D7:同理住 13h —— 它要 02 的 normalizeSessionEngineRoute 与 04 的 logEvent,06i 够不着那两个。
   applyThreadTier: stewardApplyThreadTier,

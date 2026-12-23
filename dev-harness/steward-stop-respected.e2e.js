@@ -127,6 +127,10 @@ craftThread(SID_STALE, { turnSeq: 5, stewardLastTurn: { seq: 2, ok: false, abort
 
 craftRun(SID_FAILED, 'run_stopped', { status: 'stopped' });          // 被停的班组(线程本身没被停)
 craftRun(SID_FAILED, 'run_failed', { status: 'failed' });            // 自己挂了的班组
+// 收件箱自理那两组(E / F)用的线程:交给了管家,而且此刻空着 —— 2026-12-22 起管家不替没交给它的、正在跑的线程自动重试。
+const SID_IDLE = 'sess_idle0000000001';
+craftThread(SID_IDLE, { turnSeq: 3, stewardWatch: true, stewardLastTurn: { seq: 3, ok: false, aborted: false, errorClass: 'tool_error', at: new Date().toISOString() } });
+craftRun(SID_IDLE, 'run_stopped', { status: 'stopped' });
 craftRun(SID_FAILED, 'run_press', { status: 'stopped' });            // 给「用户亲手按」那一条用
 
 let turnFail = 0;
@@ -191,7 +195,7 @@ try {
   console.log('── (E) 自理预闸 ──');
   {
     const events = [{
-      inboxSeq: 1, kind: 'failed', sessionId: SID_FAILED, missionId: SID_FAILED, runId: 'run_stopped',
+      inboxSeq: 1, kind: 'failed', sessionId: SID_IDLE, missionId: SID_IDLE, runId: 'run_stopped',
       seq: 3, at: new Date().toISOString(), payload: { summary: '节点 n1 失败', nodeId: 'n1' }, count: 1,
     }];
     const reply = await srv.runStewardTurn({ trigger: 'inbox', events });
@@ -200,7 +204,7 @@ try {
     ok(row && row.result && row.result.error === 'propose_required',
       `E1 自理没有动手,降级成提议(got ${row && row.result && (row.result.reason || row.result.error || 'ok')})`);
     ok(row && row.acted !== true, 'E2 被停的目标不白占一个小时窗名额(acted 没有被置 true)');
-    ok(runStatusOf(SID_FAILED, 'run_stopped') === 'stopped', 'E3 走完一整个收件箱回合,班组快照仍然是 stopped');
+    ok(runStatusOf(SID_IDLE, 'run_stopped') === 'stopped', 'E3 走完一整个收件箱回合,班组快照仍然是 stopped');
     ok((reply && Array.isArray(reply.acts) ? reply.acts : []).some(a => a && a.tool === 'steward_run_action'),
       'E4 降级成的那枚按钮还在(用户自己按得到 —— 这一刀不夺走用户的选择)');
     ok((reply && Array.isArray(reply.actions) ? reply.actions : []).every(r => !(r && r.result && r.result.ok === true && r.tool === 'steward_run_action')),
@@ -211,7 +215,7 @@ try {
   console.log('── (F) 对照 ──');
   {
     const events = [{
-      inboxSeq: 2, kind: 'failed', sessionId: SID_FAILED, missionId: SID_FAILED,
+      inboxSeq: 2, kind: 'failed', sessionId: SID_IDLE, missionId: SID_IDLE,
       seq: 4, at: new Date().toISOString(), payload: { summary: '会话第 4 回合失败' }, count: 1,
     }];
     const reply = await srv.runStewardTurn({ trigger: 'inbox', events });
@@ -241,7 +245,11 @@ try {
     ok(exhausted.error === 'propose_required' && exhausted.reason === 'retry_unavailable' &&
       resumed.error === 'propose_required' && runStatusOf(sid, 'run_exhausted') === 'failed',
       'G1 自动重试额度用尽，不能用伪造按键或整组续跑绕过');
-    make('run_confirm', { toolTier: 'exec' });
+    // 能写能跑的节点:管家与主线程在这一档本来就能直接新开,重跑也不再另要一次确认(2026-12-22 用户拍板)。因为没拿到权限而失败的仍然先问。
+    make('run_free', { toolTier: 'exec' });
+    const free = await retry('run_free', inbox); await finish('run_free');
+    ok(free.ok === true && runStatusOf(sid, 'run_free') === 'succeeded', 'G2 管家自己就能重跑一个跑命令的失败节点 ' + JSON.stringify(free).slice(0, 200));
+    make('run_confirm', { toolTier: 'exec', errorClass: 'permission_denied', error: '子代理无权执行' });
     const present = await retry('run_confirm', user);
     ok(present.error === 'propose_required' && present.reason === 'confirmation_required' &&
       runStatusOf(sid, 'run_confirm') === 'failed', 'G2 用户在场时模型调用仍只能提议需要确认的重试');

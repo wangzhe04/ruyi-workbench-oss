@@ -178,7 +178,7 @@ async function main() {
   const repeated = await run('always', 0, 1);
   ok(!repeated.result?.ok && hits === 2 && repeated.compact.length === 2, 'second overflow stops');
   const silent = await run('silent', 0, 2);
-  ok(!silent.result?.ok && hits === 1 && !silent.compact.length, 'low occupancy disconnect leaves history alone');
+  ok(silent.result?.ok && hits === 2 && !silent.compact.length, 'low occupancy disconnect before any output is retried and leaves history alone');
   const usage = await run('usage', 0, 1);
   ok(usage.result?.ok && usage.compact.some(e => e.trigger === 'auto' && e.phase === 'started' && e.beforeTokens === 90001), 'actual occupancy triggers before estimator calibration');
   const large = [{ role: 'user', content: 'old task' }, { role: 'assistant', content: 'z'.repeat(300000) }];

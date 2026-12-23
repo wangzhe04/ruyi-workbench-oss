@@ -25,7 +25,7 @@ async function probe({ source = 'thread_relay', background = false, delegation =
     syncRunEventSeq: async () => {}, sanitizeAgentOutputSchema: () => null, normalizeAgentGate: () => null, normalizeWaitSpec: () => null,
     normalizeWorkflowCondition: () => null, normalizeWorkflowLoop: () => null, purgeNodeEvidence() {}, appendAgentRunEvent() {},
     agentRunEventsJournal: () => ({ preflight: async () => {} }), resolveAgentTeamRoute: async (config, provider) => ({ engine: 'openai', provider, model: 'inert', preferenceUsed: false, fallbackReason: '' }),
-    resolveNodeModel: () => 'inert', orchestrateArgsProblem: () => '', orchestrateTierProblem: () => '', connectorsBeyondRead: () => [], bridgedRoute: {}, resolveOrchestrateNodes: async () => ({ nodes: [{ id: 'child', task: 'Approved child material', engine: 'openai', resources: [], dependsOn: [] }] }), orchestrateModelNotes: () => [],
+    resolveNodeModel: () => 'inert', orchestrateArgsProblem: () => '', orchestrateTierProblem: () => '', orchestrateModeProblem: () => null, planNodeProviders: nodes => ({ nodes, others: [] }), confirmNodeProviders: async () => null, defaultAgentIsolation: () => 'none', effectivePermissionModeNow: () => 'auto', executionOwner: null, connectorsBeyondRead: () => [], bridgedRoute: {}, resolveOrchestrateNodes: async () => ({ nodes: [{ id: 'child', task: 'Approved child material', engine: 'openai', resources: [], dependsOn: [] }] }), orchestrateModelNotes: () => [],
     readAgentRunRecord: async () => null, deliverAgentRunEnvelope: async () => { cleanup.resolve(); }, agentRunCapabilities: () => ({}),
     fetch: url => { if (url === 'inert-child-provider') nestedFetches++; else parentFetches++; return { ok: true }; },
   });
@@ -35,7 +35,7 @@ async function probe({ source = 'thread_relay', background = false, delegation =
   // runAgentWorkflow 新建运行时调同文件的 deriveRunTitleFromText 定标题：一并取真函数进同一 VM（基线源码没有它时 functionBlock 回空串）。
   vm.runInNewContext(constBlock(read('00-boot.js'), 'AGENT_LIMITS') + '\n' + constBlock(read('08-agent-runs.js'), 'AGENT_INSTRUCTION_MAX') + '\n' + functionBlock(read('09-workflow.js'), 'deriveRunTitleFromText') + '\n' + functionBlock(read('09-workflow.js'), 'runAgentWorkflow') + '\n'
     + constBlock(read('04h-provider-http.js'), 'ProviderMediaHooks') + '\n' + functionBlock(read('04h-provider-http.js'), 'providerModelPostOnce')
-    + '\nfunction nestedLaunch(session,provider,config,delegationPlan){const model="inert",isProviderPlanMode=false,planApproved=false,subagentTurnCap=4,ctrl=null,reg={};'
+    + '\nfunction nestedLaunch(session,provider,config,delegationPlan){const model="inert",agentRoles=[],isProviderPlanMode=false,planApproved=false,subagentTurnCap=4,ctrl=null,reg={};'
     + sliceBlock(read('09-workflow.js'), '  let subagentTotal =', ';', {inclusive:true}) + '\nconst backgroundAgentRunIds=new Set();' + launch
     + '\nreturn launchOrchestrateFromTurn;}\nSessionExecutionHooks.nestedLaunch=nestedLaunch;SessionExecutionHooks.nestedPost=providerModelPostOnce;', box);
   const assertDispatch = box.SessionExecutionHooks.assertDispatch;

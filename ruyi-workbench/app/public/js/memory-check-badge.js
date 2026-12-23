@@ -22,12 +22,19 @@ export function memoryCheckBadgeModel(check) {
   };
 }
 
+const usedMemories = model => model.matches + model.core + model.fill;
+const tCount = (t, count) => t(count === 1 ? 'memory.badge.summary.one' : 'memory.badge.summary', { count });
+// 没带上任何记忆、检索也没出岔子（或这条线程本来就关着记忆）：没有要说的，不占一行。
+const nothingToSay = model => model.state === 'disabled' || (model.state === 'done' && !usedMemories(model) && !model.fallback);
+
 export function memoryCheckSummaryText(model, t) {
   if (!model) return '';
   if (model.state === 'disabled') return t('memory.badge.disabled');
   if (model.state === 'unavailable') return t('memory.badge.unavailable');
-  const head = t('memory.badge.summary', { matches: model.matches, core: model.core, fill: model.fill });
-  return SUMMARY_TAG[model.fallback] ? head + ' · ' + t(SUMMARY_TAG[model.fallback]) : head;
+  // 一行只说「带上了几条」；匹配／核心／默认规则各几条在点开的那一段里。
+  const used = usedMemories(model);
+  const tag = SUMMARY_TAG[model.fallback] ? t(SUMMARY_TAG[model.fallback]) : '';
+  return [used ? tCount(t, used) : '', tag].filter(Boolean).join(' · ');
 }
 
 export function memoryCheckDetailLines(model, t) {
@@ -61,7 +68,7 @@ function paintMemoryCheckBadge(badge, model, t, doc) {
 
 export function renderMemoryCheckBadge(check, { t, doc = globalThis.document } = {}) {
   const model = memoryCheckBadgeModel(check);
-  if (!model || !doc) return null;
+  if (!model || !doc || nothingToSay(model)) return null;
   const badge = doc.createElement('details');
   badge.className = 'memory-check-badge';
   badge.dataset.state = model.state;

@@ -78,7 +78,7 @@ safety); set a single thread from the **permission chip** in its header.
 | Ask me every step | Asks before editing files or running commands (reads never ask). | First use and important files. |
 | Edit files without asking | File edits proceed; commands and outbound actions still ask. | Trusted editing tasks. |
 | Plan only | Ruyi writes a plan and does not act. | Complex work you want to review first. |
-| Smart auto | Stops asking and reports back. Deleting data, installing software, pushing, sending outbound, network access started from a command or script (curl, Invoke-WebRequest, Python or Node requests, … — plain reads count too), reading secret files in the Ruyi data folder, and spliced or encoded commands whose real intent cannot be read stop (rule-based, not a sandbox); the steward may approve the non-floor ones under its rules, but never the network and secret-file ones (see section 9). | Handing the work to the steward without step-by-step interruptions. |
+| Smart auto | Stops asking and reports back. Deleting data (including Git discarding uncommitted changes), closing programs by name, installing software, pushing, sending outbound, network access started from a command or script (curl, Invoke-WebRequest, Python or Node requests, … — plain reads count too), reading secret files in the Ruyi data folder, and spliced or encoded commands whose real intent cannot be read stop (rule-based, not a sandbox). The steward may approve some of them under its rules, but never payments, shutdowns, sending mail or reading secret files (see section 9). | Handing the work to the steward without step-by-step interruptions. |
 | Fully automatic | Never asks and nothing is vetted - even floor actions such as payments, shutdown, or sending mail run straight away; only system folders stay write-protected (red warning style). | Only in an isolated environment or when you fully trust the task. Scheduled tasks never use it. |
 
 Switching to Smart auto or Fully automatic asks you to confirm first, each with its own explanation. When unsure, use
@@ -104,19 +104,19 @@ Ruyi separates recovery points, execution records and rollback controls. **Autom
 
 Renames, outbound messages, payments and arbitrary script side effects cannot all be undone. An audit entry shows what happened; it does not guarantee a recovery point.
 
-### Privacy before sending (merged, unreleased)
+### Privacy before sending
 
-The following capabilities were merged in PR #58 and have not shipped in a new formal release; do not assume the 3.0.1 release package includes them. Open Local privacy protection in settings, or More → Privacy protection in the composer. Redaction and credential encryption default to off on a new install; upgrades keep existing choices.
+The following is part of the 3.1 release candidates. The 3.0 packages do not include it. Open Local privacy protection in settings, or More → Privacy protection in the composer. Redaction and credential encryption default to off on a new install; upgrades keep existing choices.
 
 - **Credential encryption** protects credentials such as model keys in local configuration. **Redaction before sending** replaces recognized sensitive text with tokens for the model; tools restore values only for supported purposes and fields under existing permissions. Redaction requires explicit opt-in to credential encryption. It does not encrypt all work data.
 - Supported local file, text-search and session tools add no routine password or repeated confirmation. Original-value restoration into scripts, arbitrary HTTP, unadapted MCP inputs and network drives may be refused. Follow the explanation and use a supported structured local tool; repeatedly copying the same token does not grant authorization. Calls without references and redaction-off behavior retain their normal semantics. This is not script or operating-system isolation.
 - The three profiles are Key protection (basic), Personal information protection (enhanced), and Confidential content protection (strict, adding explicitly marked confidential content). Technical information has a separate switch. Add confidential terms, fields or regex rules and try synthetic samples locally. Trials use the current draft without calling a cloud model; save to apply it. Detection can miss content or hide too much.
 - A credential recovery package has its own password and restores supported provider, connector and related credential settings. It **does not restore chats, privacy rules or token mappings**, and is not a complete backup.
-- M2-7 covers managed MCP text results, resources and bounded notifications in native turns; original-value inputs still require purpose adapters. M2-8 independent MCP passed this batch’s runtime validation: only a local connection explicitly created for a named app, limited to granted workspace file tools and safe summary resources, with no OS isolation. Direct access without issued credentials, protected CLI execution and original media remain unsupported. Encryption of all work data, including chats, attachments and indexes, is not complete.
+- M2-7 covers managed MCP text results, resources and bounded notifications in native turns; original-value inputs still require purpose adapters. M2-8 independent MCP passed this batch’s runtime validation: only a local connection explicitly created for a named app, limited to granted workspace file tools and safe summary resources, with no OS isolation. Direct access without issued credentials, protected CLI execution and original media remain unsupported. Encryption of all work data, including chats, attachments and indexes, is an experimental feature, hidden by default; try it on a backup copy first.
 - App copy buttons use a protected copy bound to its source. For content without a verifiable source, literal copying requires the host to confirm protection is currently off; aliases are never restored by this fallback. The startup-failure diagnostic-copy button always produces a safe summary. Manual text selection and Ctrl+C remain under your control.
 - Review settings and Choose engine in a privacy error only open the relevant page; they do not disable protection or resend. Explicitly save recovered settings or select a native engine, then start a fresh request. If a result was withheld, check local changes or delivery status before repeating any operation.
 
-3.1 remains unreleased. See the [completion roadmap](../../../docs/optimization-plan/86-3.1-completion-and-privacy-roadmap.md) for the additional channels and work-data encryption; planned support is not current behavior.
+While privacy protection or work-data encryption is on, two things are not offered: local voice, and separate project copies for helpers. Both would leave one more unencrypted copy of the content on this computer.
 
 ## 3. Common tasks
 
@@ -161,7 +161,7 @@ top bar and the left rail are shared by both views, while the middle and the rig
 - **"N running · M waiting on you"**: a global status pill counting running threads and items waiting for you;
   click it and the rail scrolls to the matching group. It is hidden while there are no threads.
 - **The shield**: the default permission level for new threads; open it to pick one of the five levels (section 2).
-  A single thread can be tightened from its own permission chip.
+  A single thread can be changed from its own permission chip without affecting others.
 - **The power button, "Stop the steward"**: halts the steward's own polling and in-flight turns (threads already
   running carry on); once stopped, the same button reads "Wake the steward".
 - **The gear**: Settings, Help (user manual, administrator manual, reopen the setup guide, view logs), keyboard
@@ -184,7 +184,8 @@ Describe the result, inputs and acceptance criteria in one message. The steward 
 
 - Ask what this installation can do. The steward can check its own tools and those offered to provider threads. Execution still depends on permissions, connectivity and the target engine.
 - The steward can pass selected uploads from this turn to a new thread, a quick check or a follow-up. Confirm protected images in the destination thread. Ordinary images exceeding 8,192 pixels on either side are scaled locally with their aspect ratio preserved. Originals remain unchanged. Unsupported or excessively large images produce a text notice if conversion fails.
-- Ask the steward to monitor a task or stop monitoring it, then confirm the target. Stopping monitoring leaves the task intact. A checked-off task stays active while a turn, queue entry or team is live. Pending decisions take priority. A dispatch receipt confirms acceptance. Ask for results and verification separately.
+- What you clearly ask for is done directly, for example "switch the monthly report to Smart auto", "approve that request" or "set the hourly turn limit to 60". Section 9, "What the steward does directly and what needs your click", lists what still waits for you.
+- Name a task and say "keep an eye on it" or "stop watching it", and it takes effect. When watching is the steward's idea, you confirm it with a button. Stopping monitoring leaves the task intact. A checked-off task stays active while a turn, queue entry or team is live. Pending decisions take priority. A dispatch receipt confirms acceptance. Ask for results and verification separately.
 
 If a direct delivery loses its response or the page reloads while sending, this tab recovers the text, attachments, target and receipt check. Check whether it arrived first; recovered records never resend automatically. A missing receipt, service restart or expired window does not prove non-execution. Restore the draft and inspect the target task before deciding to send separately; a newer draft is kept. If recovery storage is unavailable or full, sending stops before clearing the draft. Remove a recovery record only when you no longer need it.
 
@@ -202,7 +203,8 @@ Deny buttons you can press right there, its permission / model / engine, a box t
 
 The steward speaks up only when it should: trouble in another thread shows a **quiet card** at the bottom right that
 does not steal focus, question pop-ups never interrupt you while you are typing, and every pending decision gathers
-in the "Waiting for you" tray at the bottom right.
+in the "Waiting for you" tray at the bottom right. A permission request from another thread is answered there too, with
+Allow, Deny or Answer, and does not cover the whole screen. If a command is too long to show, open the details first.
 
 ### The workbench view
 
@@ -218,7 +220,8 @@ The seven tabs on the right:
 - **Files**: the workspace tree. Click a text file to preview it; ask Ruyi in chat when you need to search content or
   read a specific path.
 - **Artifacts**: the files generated in this thread, grouped by turn, which you can preview and open. The easiest
-  place to collect the result of a job.
+  place to collect the result of a job. "HyperLink project" on this tab holds motion, voice-overs, transcripts and
+  generated media, see section 10.
 - **Changes**: reversible file edits grouped by turn; undo one at a time or roll back a whole turn.
 - **Memory**: workbench memory (section 6).
 - **Workflows**: run summaries, pending approvals and issues. Expand details for member tasks, logs and handled items, or launch a template. The **Crew** tab in the middle shows the collaboration canvas.
@@ -237,6 +240,8 @@ The right tool panel can be closed and reopened; its category tabs remain at the
 
 The composer supports attachments, task cards, slash commands, and ordinary natural-language requests, and it
 exists in both views (with a microphone beside Send; until speech recognition is configured it is a grey "set up" button).
+Each thread keeps the text and files you have not sent; they do not follow you to another thread. Text survives a reload, attached files do not. **Ctrl+K** jumps quickly: threads
+that wait for you come first, then recent ones, and typing a few letters searches all threads, actions and settings.
 Switch between simple and pro mode from the gear menu, under "Interface" (also under Settings → General →
 General).
 
@@ -262,11 +267,16 @@ address whose path ends in `/anthropic` (or `/anthropic/vN`) or in `/messages` m
 by hand the address stops changing it, and when the address box loses focus a pasted `/v1/messages`,
 `/chat/completions` or `/responses` suffix is stripped. For an Anthropic-compatible gateway, for example, add a
 "custom" card and paste `https://api.example.com/anthropic`; the protocol switches by itself. "Test connection" reads the
-endpoint's model list; when the endpoint has none (404 / 405 / 501, or an empty list) it falls back to one minimal
-completion with the configured model, and asks you to fill in a model if none is set. Finally press "Save providers"); one configured
+model list and then really sends one very small request with the model you entered. If the protocol is wrong, it names the
+one that works. If the endpoint has no model list and you entered no model, it asks for one. Finally press "Save providers"); one configured
 engine is enough to start. Ruyi ships **no vendor presets**. Once configured, choose it from the engine chip in a
 thread's header, or decide who uses which model under Models & Services → Model assignment. Provider keys are
 stored locally and masked in UI responses.
+
+**You can change the provider or protocol in the middle of a thread** and change back at any time; the earlier content
+stays. A running turn finishes with its model, the next turn uses the new one. Google's OpenAI-compatible address can be
+entered as it is. This was tested for real with DeepSeek; Google, OpenAI, Mistral and Kimi were tested only with simulated
+services.
 
 Choose **Task decisions** in the Steward header to review pending items by task group. Expand an item to see its source and effects, then allow or deny that call, decide on its plan, or send its answers. Identical questions remain separate. Failed refreshes preserve answer drafts and disable decisions until a successful read.
 
@@ -329,9 +339,10 @@ has eight groups from top to bottom:
   discipline.
 - **What the steward may do on its own**: retry once after a failure, resume after a restart, hand off within a
   task, open a new thread when needed, keep an unfinished thread going on its own, answer a thread's question for you
-  while you are away (only with a source), and approve a permanently exempt action under its rules (section 9).
-  This list only applies to threads at "Edit files without asking" or above; threads that ask every step only ever
-  get a suggestion, and anything left unticked is only ever suggested.
+  while you are away, decide where a due scheduled task runs, and approve a permanently exempt action under its rules (the
+  last three: section 9). This list covers what the steward does on its own initiative; anything left unticked is only
+  suggested. What you clearly ask for in your message is not limited by it. Since RC14, answering for you and arranging
+  scheduled tasks are on by default.
 - **Pace & context**: how often to check the inbox, the idle time that starts a new visit, how long to keep the
   steward conversation, the steward's context budget and the compaction trigger. **"Name each thread
   automatically" is in this group too**: for each new thread it spends one small call to produce a short name and a
@@ -352,8 +363,8 @@ Model assignment; its hourly turn cap, daily spending cap and how many threads m
 General → Usage & limits; and the default permission level for new threads is under Settings → General →
 Permissions & safety (the top-bar shield is the same setting). **Switching to Smart auto or Fully automatic always
 asks you to confirm again** (each with its own explanation); Settings, the top-bar shield and a thread header's
-permission chip go through the same gate. A single thread can be tightened from its own chip, but only tightened,
-never loosened.
+permission chip go through the same gate. A single thread can be changed from its own chip, which
+affects only that thread.
 
 Keyboard: in the steward view **Esc closes one layer at a time**: the topmost layer first (menu, candidate list,
 evidence pop-over), and the thread drawer on the right only once they are all closed.
@@ -398,6 +409,20 @@ budget warning. Provider settings support default input, cache-hit, and output r
 within the same provider. Blank model fields inherit provider defaults, and a blank cache-hit rate conservatively
 uses the normal input rate. The Usage page also reports cache-hit tokens.
 
+### Several helpers at once
+
+Ruyi can split a job among several helpers (sub-agents) that work at the same time. The card shows what each helper is doing and how many are finished.
+
+- **Separate folders.** When several helpers run commands in the same Git project, each works in its own copy and they do not wait for each other. The copy contains your uncommitted changes. When a helper finishes, its work is merged into the project, and you can undo it like any other change.
+- **When in doubt, it stops.** If both sides changed the same place, or merging would lose your uncommitted work, nothing is written there and the card names the files. You can merge into the project, open the folder or discard the changes. Unmerged folders are kept for 7 days.
+- **Test once more after merging.** Each helper has tested only its own copy.
+- **Some projects get no copies**, for example folders without Git, very large projects, and Unreal or Unity projects. Helpers then run commands in turn in the original folder, and the card says why.
+- **Programs that exist only once are used in turns.** An editor, a phone or a test database is used by one helper at a time, and waiting costs no tokens. Common ones are recognized automatically. If Ruyi gets it wrong, change "One agent at a time" in the connector list under Settings → Tools & integrations → Integrations and MCP.
+
+To turn copies off, switch off "Separate folders for helpers" under Settings → General → Usage & limits. See [agent coordination](../../../docs/agent-coordination_EN.md) for more.
+
+### Workflows: steering a member and approving tasks
+
 In a multi-agent workflow, the middle **Crew** tab shows members and dependencies, while **Workflows** in the right panel shows run summaries. Select a member for details or use the run selector to inspect earlier runs. Open a running member to send a directed instruction; the interface states when it can be delivered. A proposed task card identifies the proposed work and its budget; choose Add task or No thanks.
 
 Crew and Workflows distinguish run faults from failed reads. Persistence failures, idle aborts and resource waits can appear together. If a refresh fails, the last result stays visible with a warning; unavailable details are not presented as an empty crew. A successful refresh clears the read warning. An older snapshot does not establish that the task is now complete.
@@ -424,11 +449,17 @@ before-snapshot are explicitly marked as not automatically reversible and are ne
 
 **Does Ruyi work offline?** Yes, with an available model: a local model or a reachable intranet model can work without public internet, while a model endpoint that needs public internet cannot answer. File tools, scripts, desktop control, Office work, PDF export and OCR can run locally; individual tasks that access remote services still need a network. Web search reports offline failures, and existing cached material may remain available.
 
+**A turn failed and an error card appeared.** The card states the reason and the next step, for example a wrong key, used-up
+credit, an unknown model or too many requests. Waiting does not help when the credit is used up: top it up at the provider
+or choose another one. Expand "Original message" to see the exact text.
+
 **The conversation is long.** Open the context meter in the thread header and use Compact now. Manual compaction runs in
 the same order as automatic compaction: it saves a snapshot, then folds old tool results (free, and the originals stay
 recoverable); if that is enough it stops there, and only if it is not does it summarise earlier context. A summary is
 followed by an index of the tool calls already made, and the AI can fetch the originals by that index with
-`observation_recall`, so the chat carries on.
+`observation_recall`, so the chat carries on. To compact earlier and save money, enter a number for "Auto-compact at this
+many tokens" under Settings → General → Usage & limits. 0, the default, leaves it off. A smaller number makes each message
+cheaper, but early details are lost more easily.
 
 **The AI handed work to background agents and then went quiet.** By default, when background agents finish the
 workbench starts a turn by itself and hands the results to the AI, so you do not have to say anything (each delivered result wakes
@@ -468,7 +499,7 @@ analysis. Configuring both and switching in the top bar is the least painful set
 
 ## 9. Voice input, scheduled tasks, service entry, and steward delegation
 
-All four arrived in 2.8.0. Each part is written the same way: **how to do it, what you will see, and what to do
+These arrived step by step since 2.8.0. Each part is written the same way: **how to do it, what you will see, and what to do
 when it does not work.**
 
 ### Voice input: speak instead of typing
@@ -543,7 +574,11 @@ model with the file. A failed transcription never blocks the upload, and the ori
   cron is five fields (minute hour day month weekday) in this machine's local time.
 - **What happens then** — **Just remind me** (**no model call, no cost**: a reminder appears in the inbox at the
   appointed time) or **Let Ruyi run one turn** (real work).
-- **Where it runs** — a fresh thread each time, or pinned to one existing thread.
+- **Where it runs** — three choices:
+  - **The steward decides, usually a new thread** (default): the steward is woken first, looks at the task and at the last
+    runs, then continues an existing thread or opens a new one.
+  - **Always a new thread**: opened directly, without asking the steward.
+  - **Inside an existing thread**: tied to the thread you pick.
 - **How far it may go on its own** — this task's own permission profile, capped by your global profile and never
   including full automation. **Ask-every-step approves nothing while you are away**: an unanswered prompt waits
   for `schedulerAskWaitMinutes` (30 minutes by default) and is then rejected, the run is recorded as **Waiting
@@ -567,14 +602,23 @@ model with the file. A failed transcription never blocks the upload, and the ori
 **New in 2.8.0: each task gets its own working folder.** Previously every scheduled task landed in the default
 working folder, so two tasks firing at the same time queued on one folder lock and the waiting one looked as if
 it had never fired. Ruyi now opens a folder per task, named from its title, and adds it to the workspace
-candidates, so simultaneous tasks run side by side. **A task cannot be given a hand-typed working directory** —
-that is a safety line kept on purpose.
+candidates, so simultaneous tasks run side by side. The form has no field for a path. To run a task in one of your workspaces, tell the steward, for
+example "run the checks in project A every morning at 9"; it uses one of the workspaces you registered.
+
+**Please note after an upgrade to RC14**: tasks that used to open a fresh thread each time are now arranged by the steward,
+which may continue an existing thread instead. To keep a new thread every time, press Edit next to the task and choose
+"Always a new thread". To stop the steward from arranging any task, untick "Let the steward decide where a scheduled task
+runs" under "What the steward may do on its own". If the steward is off, or has not decided within three minutes, a new
+thread is opened as before, so nothing is missed. A task that repeats within the hour keeps the same arrangement for a day
+as long as its last run succeeded.
 
 **Missed firings and crashes are by design, not accidents:**
 
 - **Missed the time** (the machine slept or was off): the task is re-run **once** inside the grace window (12
   hours out of the box, changeable when you create the task) and that row is labelled **Caught up**. Past the
   window it is labelled **Skipped** and you are told. **Once only — it never chases several missed runs.**
+- **Ruyi was closed after the due time but before the task started**: nothing has been done yet; at the next start the task
+  is caught up or skipped as described above.
 - **The process died mid-turn**: at the next start the run has no terminal state, so it is recorded as **Result
   unknown — please check**. It is **neither counted as success nor blindly resent** — whether to re-run it is
   yours to decide.
@@ -620,10 +664,47 @@ this card needs have not been checked".
 application). **Unclassified does not mean unavailable** — it runs perfectly well, it simply never appears in a
 service row.
 
+### What the steward does directly and what needs your click
+
+| Action | You clearly asked for it in your message | The steward's own idea |
+|---|---|---|
+| Open threads, pass on messages, tighten permission, pick skills | Done directly | As ticked under "What the steward may do on its own" |
+| Loosen a thread's permission, let it use the desktop | Done directly | You get a button |
+| Deny a request | Done directly | Allowed, except while you are looking at the request |
+| Approve an ordinary request or a plan | Done directly | Depends on the permission level of the thread |
+| Approve deleting, installing, pushing, reaching the internet and similar | By the rules in the next part | By the rules in the next part |
+| Approve payments, shutdowns, paid generation, or a command that cannot be shown in full | Press it in that thread | Press it in that thread |
+| Change endpoints, models, context, concurrency or the scheduler switch | Done directly | You get a button |
+| Switch a thread to Fully automatic | You get a button | You get a button |
+| Usage budgets, the connector list, the default permission, the steward switch, "What the steward may do on its own" | You get a button | You get a button |
+| Keys, the data folder, workspace limits, and the switch for approving under its rules | Change it in Settings | Change it in Settings |
+
+**How Ruyi tells whether you asked for it.** It sends a separate small request to the steward's model. The check sees your
+words, the planned action and the background it needs (for example which tasks wait for you), but not the content of web
+pages or files. It takes about 700 tokens each time and counts towards the steward's usage. Without an answer, or when the
+check says no, you get a button. The check can be wrong, so sometimes you still have to press a button for something you
+clearly asked for.
+
+**After the steward read external content.** In that turn, changing settings, writing memory and approving requests become
+buttons. Opening threads and passing on messages go on as usual, but when such a thread wants to send something out, push to
+a remote or reach the internet, it still waits for you.
+
+**When a thread asks a question while you are away**, the steward answers only in two cases:
+
+- Something you said in your brief, or a rule you set, directly settles the answer. A general remark such as "decide the
+  details yourselves" does not count.
+- The question is only about how to do something, such as which format to use or which folder to save in, and the thread was
+  handed to the steward. Then the steward makes its own choice.
+
+Money, deletion, sending things out, accounts, and decisions about other people are always left to you. Every such answer
+says that it came from the steward, so the thread does not take it for your own words, and every one is in the action log.
+The steward does not answer for threads that ask at every step or only plan. To switch this off, untick "Answer a thread's
+question for you while you are away" under "What the steward may do on its own".
+
 ### The steward can approve some of it for you, and what it will never approve
 
-**What this is for.** Some actions stop and ask you no matter what profile the thread is on — deleting data,
-installing or uninstalling software, `git push`, sending something outbound. From 2.8.0 the steward **may press
+**What this is for.** Some actions stop and ask you even in smart auto — deleting data, closing programs by name,
+installing or uninstalling software, `git push`, reaching the internet. From 2.8.0 the steward **may press
 that button for you within the rules**, so a scheduled task does not sit blocked while you are away.
 
 **The conditions for it to approve on your behalf — all ten must hold; one missing and it still waits for you:**
@@ -632,10 +713,9 @@ that button for you within the rules**, so a scheduled task does not sit blocked
 2. The **effective** permission profile of this turn is **smart auto** ("ask every step" and "plan only" do not
    count; full automation never stops to ask in the first place).
 3. You have not told the steward to leave this thread alone (from 2026-10, a thread you opened yourself is in
-   scope as long as it runs in smart auto; one you marked "stop watching" still asks you). And **while you are
-   sitting in that thread, or its permission dialog, the pending-items panel, or its focus pane is in front of
-   you, the steward stays out of it** — that one waits for your own hand until you minimize it or have been away
-   for more than a minute.
+   scope as long as it runs in smart auto; one you marked "stop watching" still asks you). And **while this request is in front
+   of you (the permission dialog, the pending-items tray or the right pane), the steward stays out of it** — that one
+   waits for your own hand until you minimize it or have been away for more than a minute.
 4. **Not one** of the matched rules is a floor item (floor items are listed below).
 5. The command text was **scanned in full** and is no longer than **the 300 characters the steward can actually
    see** — what it receives is a 300-character excerpt of the command, so a command that is too long, a scan that
@@ -648,14 +728,18 @@ that button for you within the rules**, so a scheduled task does not sit blocked
    leading `/`, `~`, `$env:`, or `%VARIABLE%` all send it to you.
 8. The steward **wrote down a reason** (no reason, no approval).
 9. When the thread **read a web page** this turn (or last turn, with no message from you since), anything
-   **outbound** or **push-to-remote** is never delegated — deleting files or installing software still can be,
-   under the same conditions.
-10. **At most 6 times per hour** (the count resets on restart).
+   **outbound**, **push-to-remote** or **reaching the internet** is never delegated — deleting files or installing
+   software still can be, under the same conditions. When the steward itself read external content in its turn, it
+   approves none of them.
+10. **At most 20 times per hour** (the count resets on restart).
 
 **What it will never approve for you** (floor items; any profile, any condition): payments, purchases, and
 transfers; formatting and partitioning; shutdown, restart, and boot-entry changes; registry and firewall changes;
 scheduled tasks, system services, execution-policy and Defender-exclusion changes (system changes that "stay once installed"); registering an MCP server; tools whose very name means sending a message, plus `sendmail`; and any command that
-takes `/`, `C:\`, or your home directory as its deletion target. In addition, network access started from a command or script (plain reads included) and reading secret files in the Ruyi data folder also stop to ask in Smart auto, and the steward never approves those either; a networked request that looks like it carries a payload (a very long query string, a long encoded run) asks first at every level except Fully automatic, and sub-agents are refused.
+takes `/`, `C:\`, or your home directory as its deletion target. It also never approves reading secret files in the Ruyi data folder, a network tool that
+addresses this computer or the intranet, or a paid generation job. A networked request that looks like it carries a payload
+(a very long query string, a long encoded run) asks first at every level except Fully automatic; the steward does not
+approve it, and sub-agents are refused.
 
 **What you will see:**
 
@@ -663,20 +747,19 @@ takes `/`, `C:\`, or your home directory as its deletion target. In addition, ne
 - Settings → **Steward** → **Action log** lists every one: which category of action, the reason, and a redacted
   excerpt of the command. **The record says it was the steward who approved it, not you.**
 - When the ten conditions are not met you see **the same button as before** — except that the steward can now
-  name which category of rule caught it (deleting data / changing the system / installing or uninstalling /
-  sending outbound / pushing to a remote).
+  name which category of rule caught it (deleting data / closing programs / changing the system / installing or
+  uninstalling / sending outbound / pushing to a remote).
 
 **Where the switch is.** Settings → **Steward** → **What the steward may do on its own** → the entry reading
 "when a thread stops to ask about a permanently exempt action, the steward may approve it for me under its
 rules". **Untick it to go back to "everything waits for your own hand".** **The steward cannot change this
 setting itself** — only you can.
 
-**When something the steward proposes changes a setting, you confirm it.** Buttons the steward offers that would
-change a setting, turn a skill on or off, or grant a thread desktop control now open a confirmation panel first:
-the panel is titled "Apply this change?" and lists each change as `key = value`, and **nothing is sent until you
-press confirm**. Cancelling sends nothing at all. The wording on those buttons and in the panel is derived by the
-workbench from the arguments — the model does not get to name them — and any secret in a value is masked before
-it is shown.
+**Every button of the steward shows you what it will do before it does it.** Buttons that change a setting or grant a thread
+desktop control open a confirmation panel that lists each change; an approval lists the command and its arguments; a button
+that answers a question lists the question and the answer. **Nothing is sent until you press confirm**, and cancelling sends
+nothing at all. Buttons are grouped by thread and name the thread they belong to. The wording is written by the workbench —
+the model does not get to name them — and any secret in a value is masked before it is shown.
 
 **Will the steward just say "left for you"?** A permission request from a smart-auto thread is the steward's to
 handle: it approves, denies, or hands it to you saying what is blocking. If it takes no position in a turn, the
@@ -687,3 +770,46 @@ press by hand was never restricted**. Permission requests on ordinary threads **
 default** until you answer (you can set one in Settings); an unattended scheduled-task thread waits 30 minutes
 (configurable) and then rejects automatically — it never approves on your behalf by timing out — so go back and
 press **Run now** to run it again.
+
+---
+
+## 10. Local voice and HyperLink project
+
+### Local voice: lines spoken with the voices of Windows
+
+It comes with Ruyi, works completely offline, downloads no model and uses no graphics card. Just say what you want:
+
+> **You can say**: "Anna and Ben talk beside a car. Anna: Hello, please close the door. Ben: Fine, let's go! Voice these two
+> lines and stress 'go'."
+
+- **What you can set**: who speaks, speed, pitch, volume, the pause between lines, and which word is stressed. The voices do
+  not express emotions.
+- **What you get**: one sound file with everything, one file per line, subtitles and mouth shapes. You also get the start and
+  end of every word, usually within 20 ms, so that a character can raise a hand or turn on a certain word.
+- **Which voices**: ask Ruyi "which voices are there". To add one, open Windows Settings → Time & language → Speech; the
+  installation needs the internet once.
+- **Where it is stored**: lines and sounds stay on this computer, without encryption, and only the project they were made for
+  can read them. Old jobs are not deleted by themselves.
+- **Not offered while work-data encryption or privacy protection is on.** It comes back when you turn them off.
+- **If you do not want it**: switch it off under Settings → Tools & integrations → Add-on components.
+
+See [local voice](../../../docs/architecture/ruyi-voice_EN.md) for everything else.
+
+### HyperLink project: watch motion, listen, compare and line up
+
+Open a thread of the project in the workbench view and go to **Artifacts → HyperLink project** in the right pane.
+
+- **Library**: motion, voice-overs, transcripts, reference videos and generated pictures and films, one kind at a time. Sound
+  can be played, and pictures, films and text open directly.
+- **Watch motion in 3D**, without rendering a film first. Drag to turn the view, press Space to play, use the left and right
+  arrow keys to go frame by frame, and `[` and `]` to loop a part. Select a part and press "Ask AI to change it": the request
+  is written into the message box, and you read it before you send it. If the browser cannot draw 3D, the rendered film is
+  shown.
+- **Compare**: press "Compare this" and pick a second one to see both side by side.
+- **Timeline**: put motion, sound and subtitles together and press "Watch with sound".
+- **Jobs**: whether a job is waiting, how far it is, or why it failed.
+- **Setup**: which components are connected, and what is wrong with a description that does not work.
+
+Making motion needs Ruyi Motion Engine, which is installed separately, and speech recognition needs its own component.
+Without them, voice-overs, material and the other works still open. See the
+[panel guide](../../../docs/architecture/ruyi-hyperlink-project_EN.md).

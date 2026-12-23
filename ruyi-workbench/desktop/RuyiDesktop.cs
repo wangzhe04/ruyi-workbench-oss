@@ -390,7 +390,60 @@ namespace RuyiDesktop
         }
         public bool Start(string baseDir) { return lifetime.Start(baseDir, DesktopIsolation.ExplicitDataRoot()); }
         public System.Threading.Tasks.Task<bool> StopAsync() { return lifetime.StopAsync(); }
+        public System.Threading.Tasks.Task<bool> ForceStopAsync() { return lifetime.ForceStopAsync(); }
+        public bool MaintenanceRunning { get { return lifetime.MaintenanceRunning; } }
         public void Dispose() { lifetime.Dispose(); }
+    }
+
+    /* ============================ 「再等等 / 强制关闭」 ============================ */
+
+    // 外壳手动排版、不跟 WinForms 的自动缩放走,所以这里自己按缩放倍数算,文字要多高就给多高。
+    // 修前写死像素,缩放 150% 以上时后半句「已经保存的对话和文件不受影响」被切掉。
+    internal sealed class ForceCloseDialog : Form
+    {
+        internal readonly Label Message = new Label();
+        internal readonly Button Force = new Button(), Wait = new Button();
+        private readonly Font font;
+        internal ForceCloseDialog(bool waiting, double scale)
+        {
+            Func<int, int> px = delegate(int value) { return (int)Math.Round(value * scale); };
+            font = new Font("Microsoft YaHei UI", (float)(12 * scale), FontStyle.Regular, GraphicsUnit.Pixel);
+            AutoScaleMode = AutoScaleMode.None;
+            Font = font;
+            Text = "如意工作台";
+            FormBorderStyle = FormBorderStyle.FixedDialog;
+            StartPosition = FormStartPosition.CenterParent;
+            MinimizeBox = MaximizeBox = ShowInTaskbar = false;
+            Message.Text = waiting
+                ? "后台收尾还没做完，可能有任务或工具停得慢。\n\n强制关闭会中断它们，已经保存的对话和文件不受影响。"
+                : "后台收尾没有完成。\n\n强制关闭会中断仍在运行的任务，已经保存的对话和文件不受影响。";
+            Message.UseCompatibleTextRendering = Force.UseCompatibleTextRendering = Wait.UseCompatibleTextRendering = false;   // 量和画用同一套,算出来的高度才准
+            Message.Font = Force.Font = Wait.Font = font;   // 放进窗口之前就要量,还继承不到窗口的字体
+            Message.AutoSize = false;
+            Message.SetBounds(px(16), px(16), px(408), Message.GetPreferredSize(new Size(px(408), 0)).Height);
+            Force.Text = "强制关闭";
+            Force.DialogResult = DialogResult.OK;
+            Wait.Text = waiting ? "再等等" : "先不关";
+            Wait.DialogResult = DialogResult.Cancel;
+            int right = px(424), top = Message.Bottom + px(16);
+            foreach (Button button in new[] { Wait, Force })
+            {
+                int width = Math.Max(px(110), TextRenderer.MeasureText(button.Text, font).Width + px(20));
+                button.SetBounds(right - width, top, width, px(30));
+                right -= width + px(8);
+            }
+            ClientSize = new Size(px(440), top + px(30) + px(14));
+            Controls.Add(Message);
+            Controls.Add(Force);
+            Controls.Add(Wait);
+            AcceptButton = Wait;
+            CancelButton = Wait;
+        }
+        protected override void Dispose(bool disposing)
+        {
+            base.Dispose(disposing);
+            if (disposing) font.Dispose();
+        }
     }
 
     /* ============================ 原生标题栏（三键 / 拖动 / 双击最大化） ============================ */
@@ -1309,6 +1362,7 @@ namespace RuyiDesktop
         // HTTRANSPARENT 而非 HTCLIENT，依赖其结果会让边带判定永远走不到。
         protected override void WndProc(ref Message m)
         {
+            if (m.Msg == 0x0016 && m.WParam != IntPtr.Zero) EndSession(); // WM_ENDSESSION; WParam 0 means the shutdown was cancelled
             // Retain the custom title bar while exposing a normal resizable window to Windows.
             if (m.Msg == 0x0083) // WM_NCCALCSIZE
             {
@@ -1451,25 +1505,109 @@ namespace RuyiDesktop
             bootFailureShown=true;
             titlePanel.SetStatus("启动未完成，数据已保留。请保留窗口并查看诊断。", false);
         }
+        // 收尾超过这么久还没完,就把选择交给用户(再等等 / 强制关闭),不再让人只能去任务管理器。
+        private const int CloseAskMs = 15000;
+        // Windows 关机 / 注销时只有几秒:在这个时限内尽量收完,收不完也不拦关机(结果与断电恢复相同)。
+        private const int SessionEndMs = 4000;
+        // 收尾期间再点一次关闭 = 不想等了,马上问(头 3 秒不算,免得双击就弹)。
+        private const int CloseAgainMs = 3000;
+        private System.Threading.Tasks.TaskCompletionSource<bool> closeAgain;
+
         protected override async void OnFormClosing(FormClosingEventArgs e)
         {
+            // Windows 在问「能不能关机」:这时只回答,不动手 —— 别的程序可能把关机取消掉,服务先停了就只剩一个空壳。
+            // 真的要关了会再发 WM_ENDSESSION,收尾在 EndSession。
+            if(!closeCompleted&&e.CloseReason==CloseReason.WindowsShutDown&&!server.MaintenanceRunning){base.OnFormClosing(e);return;}
             if(!closeCompleted)
             {
                 e.Cancel=true;
-                if(closePending)return;
+                if(closePending){ if(closeAgain!=null)closeAgain.TrySetResult(true);return; }
                 closePending=true;
-                titlePanel.SetStatus("正在完成后台收尾，请稍候…", false);
                 bool completed=false;
-                try { completed=await server.StopAsync(); } catch { /* Keep the window and lifetime owner. */ }
+                try { completed=await StopServiceForClose(); } catch { /* Keep the window and lifetime owner. */ }
                 closePending=false;
                 if(completed) { closeCompleted=true; Close(); }
-                else titlePanel.SetStatus("关闭未完成，数据已保留。请保留窗口并查看诊断。", false);
+                else titlePanel.SetStatus("关闭未完成，数据已保留。再点一次关闭可以重试或强制关闭。", false);
                 return;
             }
+            ReleaseWindow();
+            base.OnFormClosing(e);
+        }
+        private void ReleaseWindow()
+        {
             bootTimer.Dispose();
             if (trayIcon != null) { trayIcon.Visible = false; trayIcon.Dispose(); }
             if (controller != null) { try { controller.Close(); } catch { /* ignore */ } }
-            base.OnFormClosing(e);
+        }
+        // 关机 / 注销已成定局。在线程池上收尾,续体不回到这条被阻塞的界面线程。
+        private void EndSession()
+        {
+            if(closeCompleted)return;
+            closeCompleted=true;
+            try { System.Threading.Tasks.Task.Run(() => server.StopAsync()).Wait(SessionEndMs); } catch { /* 不拦关机 */ }
+            ReleaseWindow();
+        }
+
+        private async System.Threading.Tasks.Task<bool> StopServiceForClose()
+        {
+            titlePanel.SetStatus("正在完成后台收尾，请稍候…", false);
+            var stopping=server.StopAsync();
+            var waited=Stopwatch.StartNew();
+            while(true)
+            {
+                closeAgain=new System.Threading.Tasks.TaskCompletionSource<bool>();
+                var first=await System.Threading.Tasks.Task.WhenAny(stopping,closeAgain.Task,System.Threading.Tasks.Task.Delay(CloseAskMs));
+                if(first==closeAgain.Task&&!stopping.IsCompleted&&waited.ElapsedMilliseconds<CloseAgainMs)continue;
+                if(stopping.IsCompleted)
+                {
+                    if(await stopping)return true;
+                    if(server.MaintenanceRunning)return false;   // 还在动工作数据:不提供强制关闭
+                    // 收尾失败,服务还在:没有别的可等了。
+                    return AskForceClose(null)&&await ForceStop();
+                }
+                if(server.MaintenanceRunning)
+                {
+                    titlePanel.SetStatus("正在完成工作数据维护，做完会自动关闭…", false);
+                    continue;
+                }
+                if(AskForceClose(stopping))return await ForceStop();
+            }
+        }
+        private System.Threading.Tasks.Task<bool> ForceStop()
+        {
+            titlePanel.SetStatus("正在强制关闭…", false);
+            return server.ForceStopAsync();
+        }
+
+        // stopping 非空 = 还在收尾(可以再等);等待期间收尾自己完成了,对话框跟着关掉。
+        private double DpiScale()
+        {
+            try { uint dpi = Native.GetDpiForWindow(Handle); if (dpi > 0) return dpi / 96.0; }
+            catch (EntryPointNotFoundException) { /* Windows 10 1607 之前没有这个接口 */ }
+            using (var graphics = CreateGraphics()) return graphics.DpiX / 96.0;
+        }
+        private bool AskForceClose(System.Threading.Tasks.Task<bool> stopping)
+        {
+            if (!browserFallback)
+            {
+                if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+                Activate();
+            }
+            using (var dialog = new ForceCloseDialog(stopping != null, DpiScale()))
+            {
+                if (stopping != null)
+                {
+                    dialog.Shown += delegate
+                    {
+                        stopping.ContinueWith(delegate
+                        {
+                            try { dialog.BeginInvoke((Action)delegate { if (dialog.DialogResult == DialogResult.None) dialog.DialogResult = DialogResult.Cancel; }); }
+                            catch { /* 对话框已经关了 */ }
+                        });
+                    };
+                }
+                return dialog.ShowDialog(this) == DialogResult.OK;
+            }
         }
 
         /* ---------- COM 回调桥 ---------- */

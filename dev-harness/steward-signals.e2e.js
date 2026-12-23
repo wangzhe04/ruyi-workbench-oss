@@ -296,16 +296,19 @@ const stewardCtx = () => ({ session: { id: 'steward', kind: 'steward', providerH
 const failedEvent = (sid, seq) => ({ inboxSeq: seq, kind: 'failed', sessionId: sid, missionId: sid, seq, at: new Date().toISOString(), payload: { source: 'mission_change', changeType: 'failure', summary: '回合失败' }, count: 1 });
 
 try {
-  /* ═════════ (E) retry 开但线程 default -> 只提议 ═════════ */
+  /* ═════════ (E) retry 没勾 -> 只提议(2026-12-22 起线程档位不再挡重试)═════════ */
   {
+    await srv.updateSessionMeta(SID_LOOP, { stewardWatch: true });   // 失败自动重试只碰交给管家的线程(13p ③a)
+    writeConfig3({ stewardAutoActions: { ...srv.normalizeConfig(null).config.stewardAutoActions, retry: false } });
     const before = readDecisions().length;
     const r = await srv.runStewardTurn({ trigger: 'inbox', events: [failedEvent(SID_LOOP, 501)] });
     const self = (r.actions || []).find(a => a && a.auto === true) || null;
     ok(!!self && self.result && self.result.error === 'propose_required' && self.result.reason === 'self_serve_gate',
-      `E1 线程档为「每步都问」-> 自理重试只提议(got ${self && self.result && self.result.error})`);
+      `E1 「失败自动重试」没勾选 -> 只提议(got ${self && self.result && self.result.error})`);
     ok((r.acts || []).some(a => a.label === '重试' && a.tool === 'steward_thread_continue'),
       'E2 提议降级成一条 act「重试」(按意图给标签,不叫「接着办」)');
     ok(readDecisions().length === before, 'E3 只提议 -> 零决策日志');
+    writeConfig3();
   }
 
   /* ═════════ (D) 线程 acceptEdits + retry 开 -> 真执行 ═════════ */
@@ -328,6 +331,7 @@ try {
   {
     // 同一目标本小时第二次失败:不再自动(小时窗 + 无进展熔断两道闸中的第一道)。
     const before = readDecisions().length;
+    for (let i = 0; i < 900 && srv.StewardHooks.relayChannel(SID_LOOP).channel !== 'turn'; i++) await sleep(50);   // 上一次重试还在跑时,失败事件不归自理管(13p ③a)
     const r = await srv.runStewardTurn({ trigger: 'inbox', events: [failedEvent(SID_LOOP, 503)] });
     const self = (r.actions || []).find(a => a && a.auto === true) || null;
     ok(!!self && self.result && self.result.error === 'propose_required' && /本小时/.test(String(self.result.message || '')),

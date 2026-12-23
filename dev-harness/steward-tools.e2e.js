@@ -460,7 +460,7 @@ try {
     const d3 = await decide('perm_edit');
     ok(d3 && d3.error !== 'propose_required', 'G3 acceptEdits:edit 级 permission 通过档位门(进入命令核心)');
     const d4 = await decide('perm_exec');
-    ok(d4 && d4.error === 'propose_required' && d4.reason === 'permission_mode', 'G4 acceptEdits:exec 级 permission -> propose_required');
+    ok(d4 && d4.error !== 'propose_required', 'G4 acceptEdits:交给管家的线程停在「智能自动」本来就不会问的命令上 -> 通过档位门(2026-12-22 放宽;没交给它的、每步都问的、推送远端的见 steward-autonomy F5)');
 
     writeConfig({ permissionMode: 'auto' });
     const d5 = await decide('perm_exec');
@@ -489,12 +489,12 @@ try {
       `H1 改文件不问档:resume(失败处置类)过档位门,由核心判定(got ${advance && advance.error})`);
     writeConfig({ permissionMode: 'default' });
     const advanceDefault = await call('steward_run_action', { sessionId: threadId, runId: 'run_nope', action: 'resume' }, stewardCtx());
-    ok(advanceDefault && advanceDefault.error === 'propose_required' && advanceDefault.reason === 'permission_mode',
-      'H1b 每步都问档:resume -> propose_required');
+    ok(advanceDefault && advanceDefault.error === 'run_action_failed',
+      'H1b 每步都问档:resume 也过档位门(2026-12-22 放宽:接着跑不放宽权限,节点每一步照样停下来问)');
     writeConfig({ permissionMode: 'acceptEdits' });
     const steer = await call('steward_run_action', { sessionId: threadId, runId: 'run_nope', action: 'steer_node', nodeId: 'n1', message: 'x' }, stewardCtx());
-    ok(steer && steer.error === 'propose_required' && steer.reason === 'permission_mode',
-      'H1c 改文件不问档:steer_node(改指令类)仍需全自动 -> propose_required');
+    ok(steer && steer.error === 'run_action_failed',
+      'H1c 改文件不问档:给节点插话与给线程递话同一口径,过档位门(2026-12-22 放宽)');
     const tighten = await call('steward_run_action', { sessionId: threadId, runId: 'run_nope', action: 'pause' }, stewardCtx());
     ok(tighten && tighten.error === 'run_action_failed', 'H2 pause(收紧类)任何档都放行到核心(run 不存在 -> run_action_failed)');
     writeConfig({ permissionMode: 'auto' });

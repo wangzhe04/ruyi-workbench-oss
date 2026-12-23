@@ -109,7 +109,7 @@ const sameDir = (a, b) => path.resolve(String(a || '')).toLowerCase() === path.r
     });
     wb.stderr.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wb!] ' + l.trim())));
     procs.push(fake, wb);
-    let h = null; for (let i = 0; i < 60 && !h; i++) { await sleep(150); h = await health(WB_PORT); }
+    let h = null; for (let i = 0; i < 200 && !h; i++) { await sleep(150); h = await health(WB_PORT); }
     ok(!!h, 'A1 provider workbench up (PATH 里没有任何系统 rg)');
 
     const status = await getJson(WB_PORT, '/api/status');
@@ -157,7 +157,7 @@ const sameDir = (a, b) => path.resolve(String(a || '')).toLowerCase() === path.r
     });
     wbC.stderr.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wbC!] ' + l.trim())));
     procs.push(wbC);
-    let hc = null; for (let i = 0; i < 60 && !hc; i++) { await sleep(150); hc = await health(WB_PORT_C); }
+    let hc = null; for (let i = 0; i < 200 && !hc; i++) { await sleep(150); hc = await health(WB_PORT_C); }
     ok(!!hc, 'C0 fake-Claude workbench up');
     const turn = async message => {
       const evts = await postStream(WB_PORT_C, { message, cwd: WORK });

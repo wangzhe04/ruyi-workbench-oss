@@ -5,7 +5,7 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib �
 //   ① 打开会话【后发先至】:开机那一发 openSession(B) 在负载下晚到,用户已经点了 C;C 先回来画成 C,B 晚到又把
 //      state.currentSession 与标题写回 B —— 线程头与 chip 从此绑在 B 上,用户以为在改 C 的模型,PATCH 落在 B(C1),
 //      面包屑是 B 那件事的(D1)。修:session-experience.js openSession 取序号,晚到的回包整个丢掉。
-//   ② 管家条那句「你坐着时它不动手」跟不上在场:行上的 seatedBy 是服务端按在场现算的,在场只在事件流连上那一刻登记;
+//   ② 管家条「你坐着」那一句(watchingSeated)跟不上在场:行上的 seatedBy 是服务端按在场现算的,在场只在事件流连上那一刻登记;
 //      在那之前取回来的行说「没人坐着」,而工作台视角没有兜底节拍、在场变了服务端也不推 —— 那一句就一直错(E3 的 DIAG:
 //      服务端行 seatedBy='user',界面仍是「如意盯着这条」)。修:steward-board.js 收到 presence.ack 补一发 ETag 化的行,
 //      且 refreshRows 行变了要告诉宿主(线程头读的也是这批行,修前推送那一路只重画左栏)。
@@ -13,7 +13,7 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib �
 //   T1 扣住 GET /api/sessions/B,点 B、再点 C;C 画出来之后放行 B —— 页面仍是 C(会话、标题)。
 //   S1 B 先由测试从服务端交给管家盯(页面坐在 C 上、推送当场到);扣住事件流再点 B —— 此刻服务端不知道你坐在 B
 //      (行上 seatedBy 空),管家条是「如意盯着这条」(前置成形);放行事件流 —— 服务端记下在场,管家条换成
-//      「如意盯着这条，你坐着时它不动手」。
+//      watchingSeated 那一句。
 //   W1 取行在【回包】阶段扣住,点开关(别盯了)、再点一下(再交给它盯):第二下必须发出 PATCH(修前「忙」占到写完之后那一发读回来,
 //      第二下被静默吞掉 —— 负载复现里 E4c 的 DIAG:零 PATCH、开关弹回);W1e 再放行那几发带旧数据的取行,管家条一次都不许被盖回去
 //      (steward-board.js loadMissions 只认最后发出的那一发)。

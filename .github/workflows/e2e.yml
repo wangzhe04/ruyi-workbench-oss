@@ -1,8 +1,9 @@
 name: e2e
 
 on:
+  # Release branches get the same checks before anybody opens the pull request.
   push:
-    branches: [master]
+    branches: [master, 'release/**']
   pull_request:
     branches: [master]
 
@@ -44,6 +45,10 @@ jobs:
           TEMP: ${{ runner.temp }}
           TMP: ${{ runner.temp }}
         run: node --test "dev-harness/unit/*.test.js"
+      - name: Name the failed unit tests
+        if: failure()
+        working-directory: ${{ github.workspace }}
+        run: node dev-harness/lib/annotate-unit-failures.js
 
   # 第46波46b: run-all 自带失败重试一次 + [flaky] 标记。
   # 注:hosted Windows runner 仅 2 vCPU,单机内串行是刻意选择(并行实测会被静默杀进程,见第38波);
@@ -145,6 +150,10 @@ jobs:
       - name: Unit tests (node --test)
         working-directory: ${{ github.workspace }}
         run: node --test "dev-harness/unit/*.test.js"
+      - name: Name the failed unit tests
+        if: failure()
+        working-directory: ${{ github.workspace }}
+        run: node dev-harness/lib/annotate-unit-failures.js
       - name: In-process static pieces (platform-free subset)
         working-directory: ${{ github.workspace }}
         run: |

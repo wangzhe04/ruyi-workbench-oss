@@ -107,6 +107,7 @@ async function waitAck(stream) {
   const WS = ['w', 'y', 'z'];
   for (const name of WS) fs.mkdirSync(path.join(home, 'ws-' + name), { recursive: true });
   let fake = null, server = null, seat = null;
+  let modelDecides = null, modelDecided = '';   // V2:这一轮让管家模型自己调 steward_decide;它拿到的回执
   const stewardInputs = [];   // 每次管家回合的最后一条用户消息(收件箱回合就是那段事件文字)
   try {
     fake = await startFakeProvider({
@@ -114,6 +115,9 @@ async function waitAck(stream) {
         const sys = req.messages.filter(m => m && m.role === 'system').map(m => String(m.content || '')).join('\n');
         if (/我是如意/.test(sys)) {
           const lastUser = [...req.messages].reverse().find(m => m && m.role === 'user');
+          const last = req.messages.at(-1);
+          if (modelDecides && last.role === 'tool') { modelDecided = String(last.content || ''); modelDecides = null; }
+          else if (modelDecides && /替我看看 Y/.test(String((lastUser && lastUser.content) || ''))) return toolCallFrames('steward_decide', modelDecides, 'call_v2');
           stewardInputs.push({ at: Date.now(), text: String((lastUser && lastUser.content) || '') });
           return textFrames(JSON.stringify({ say: '看过了。', why: '总览', acts: [], actions: [] }));
         }
@@ -197,13 +201,20 @@ async function waitAck(stream) {
     ok(await inboxHas(Y), 'V1a Y 的 needs_you 照常进了收件箱(安静卡、到访摘要读它,用户看着也不该让它消失)');
     ok(!stewardSawY(0), `V1 用户正看着 Y 的提问:管家没有为它起回合(管家回合 ${stewardInputs.length} 次,没有一次提到 Y)`);
     const iv = (await pendingOf(Y))[0] || null;
-    const decided = await request(appPort, 'POST', '/api/steward/act', {
-      act: { kind: 'tool', tool: 'steward_decide', args: { missionId: Y, interventionId: iv && iv.id, action: 'answer', answer: 'React' } },
-    }, token);
-    const decidedResult = decided && decided.json && decided.json.result;
-    ok(Boolean(decidedResult && decidedResult.error === 'seated_by_user'),
-      `V2 管家此刻替用户答 Y 的提问 → seated_by_user(实得 ${JSON.stringify(decidedResult && decidedResult.error)})`);
+    // 管家模型自己拿主意替用户答(用户没亲手按、也没说选哪个)→ 让给用户。用户亲手按的那一路不在此列(unit/steward-review-fixes 钉着)。
+    const q = iv && iv.questions && iv.questions[0];
+    modelDecides = { missionId: Y, interventionId: iv && iv.id, action: 'answer', payload: { answer: { answers: [{ questionId: q && q.id, selectedOptionIds: [q && q.options[0].id] }] } } };
+    await request(appPort, 'POST', '/api/steward/message', { message: '替我看看 Y 怎么样了' }, token);
+    ok(/seated_by_user/.test(modelDecided), `V2 管家此刻替用户答 Y 的提问 → seated_by_user(实得 ${modelDecided.slice(0, 200)})`);
     ok((await pendingOf(Y)).length === 1, 'V2b 那条待决原样还挂着(没被替用户答掉)');
+
+    // 2026-12-22:让给用户的只有【这一道提问】。同一条线程的其他事照常能管(收紧权限在这里当证据)。
+    const tightened = await request(appPort, 'POST', '/api/steward/act', {
+      act: { kind: 'tool', tool: 'steward_thread_permission', args: { sessionId: Y, permissionMode: 'plan' } },
+    }, token);
+    const tightenedResult = tightened && tightened.json && tightened.json.result;
+    ok(Boolean(tightenedResult && tightenedResult.ok === true),
+      `V2c 他正看着 Y 的提问时,Y 的其他事管家照常能做(实得 ${JSON.stringify(tightenedResult && (tightenedResult.error || tightenedResult.ok))})`);
 
     const leftAt = Date.now();
     seat.close();
@@ -232,6 +243,6 @@ async function waitAck(stream) {
 // REVERSE VERIFICATION
 //   1. W2:把 13i 的 `RUYI_EVENTS.subscribe` 里 thread.needs_you 那一段删掉 -> W2 必须 FAIL(只能等 120 s 轮询)。
 //   2. V1:把 13q 排空器里的 stewardHoldViewedEvents(...) 拆掉(直接用 splice 出来的那一批)-> V1 必须 FAIL。
-//   3. V2:把 13k stewardSeatedByUser 里 viewing 那一支删掉 -> V2 必须 FAIL。
+//   3. V2:把 13l stewardDecideWithin 里 stewardUserViewingAsk 那一行删掉 -> V2 必须 FAIL。
 //   4. V3:把 13q stewardRecheckViewHeld 里排回队头那一段删掉 -> V3 必须 FAIL(扣住变成丢掉)。
 // 每改一次都要 `node ruyi-workbench/app/build.js` 再单跑本件;跑完照原样改回来。

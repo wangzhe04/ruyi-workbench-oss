@@ -12,6 +12,7 @@ const RuyiMotionSet=(()=>{
     example:{action:'brief',brief:{actions:[{activity:'idle',seconds:2},{activity:'walk',seconds:2},{activity:'run',seconds:2},
       {activity:'stop',seconds:2.5},{activity:'turn',seconds:2}],budget:{generations:1,candidates:5,auditions:10},returnNext:true}},
     supported:shape.intents,maximum:maxima,
+    settings:'Beside actions: steps 1 to 1000 (default 24), seed (42), device auto, cuda or cpu (auto), skeleton (somaskel77), refs and budget. Nothing else.',
     budget:'Place budget inside brief. Supply generations (0 or 1) and candidates (one per missing action, 7 maximum). If omitted the default is one batch and at most one new sample per requested activity. Use zero for both to check only existing clips.',
     use:'Use refs for a known pool (up to 12); otherwise scan matching local stock. One audition per activity with eligible stock. Generate missing actions together only if all fit, one sample per gap. Audition drafts separately. A shortlist still needs review. Check each selection with a single brief using its ref. No repair, preview or import in this budget.'
   };
@@ -22,18 +23,26 @@ const RuyiMotionSet=(()=>{
     stop:'A person runs forward for a few steps, brakes quickly and comes to a standstill.',
     turn:'A standing person turns ninety degrees in place and comes to a stop.'
   };
-  function compile(raw,quality,sha) {
-    if (!shape.fields(raw,['actions','steps','seed','device','skeleton','budget','refs']) ||
-        !shape.list(raw.actions,7) || raw.actions.length<2 || !shape.fields(raw.budget??{},Object.keys(maxima)) ||
-        Object.entries(raw.budget||{}).some(([k,v])=>!shape.integer(v,0,maxima[k]))) return;
+  function compile(raw,quality,sha,wrong=()=>{}) {
+    const shared=['steps','seed','device','skeleton','budget','refs'];
+    const own=['activity','seconds','style','criteria','limits','groundMetres','loopMode','biomechanics'];
+    if (!shape.fields(raw,['actions',...shared])) return wrong('actions','used only with '+shared.join(', '));
+    if (!shape.list(raw.actions,7) || raw.actions.length<2) return wrong('actions','a list of 2 to 7 actions. For one action use activity and seconds instead');
+    if (!shape.fields(raw.budget??{},Object.keys(maxima))) return wrong('budget','an object with only '+Object.keys(maxima).join(', '));
+    const over=Object.entries(raw.budget||{}).find(([k,v])=>!shape.integer(v,0,maxima[k]));
+    if (over) return wrong('budget.'+over[0],shape.whole(0,maxima[over[0]])+' for a set');
     const {actions,steps=24,seed=42,device='auto',skeleton='somaskel77',refs=[]}=raw;
     const rows=[];
-    for (const item of actions) {
-      if (!shape.fields(item,['activity','seconds','style','criteria','limits','groundMetres','loopMode','biomechanics']) ||
-          !shape.intents.includes(item.activity) || rows.some(r=>r.activity===item.activity) ||
-          !shape.finite(item.seconds,1,10) || item.criteria?.trajectoryXZ || item.criteria?.grip ||
-          item.criteria?.carriedBox || item.criteria?.framesMin!==undefined || item.criteria?.framesMax!==undefined) return;
-      const p=intent.compile({...item,steps,seed,device,skeleton,refs,samples:1,budget:{repairs:0,reviews:0}},undefined,quality,sha);
+    for (const [i,item] of actions.entries()) {
+      const at='actions['+i+']', apart=['trajectoryXZ','grip','carriedBox','framesMin','framesMax'].find(k=>item?.criteria?.[k]!==undefined);
+      if (!shape.fields(item,own)) return wrong(at,'an object with only '+own.join(', '));
+      if (!shape.intents.includes(item.activity)) return wrong(at+'.activity',shape.oneOf(shape.intents)+' in a set');
+      if (rows.some(r=>r.activity===item.activity)) return wrong(at+'.activity','different from the other actions');
+      if (!shape.finite(item.seconds,1,10)) return wrong(at+'.seconds',shape.number(1,10));
+      if (apart) return wrong(at+'.criteria.'+apart,'left out in a set. Use a single brief for it');
+      const shares=new Set(['steps','seed','device','skeleton','refs']);
+      const p=intent.compile({...item,steps,seed,device,skeleton,refs,samples:1,budget:{repairs:0,reviews:0}},undefined,quality,sha,undefined,
+        (field,limit)=>wrong(shares.has(field.split('[')[0])?field:at+'.'+field,limit));
       if (!p) return;
       rows.push({activity:p.activity,style:p.style,frames:p.frames,seconds:p.seconds,checks:p.checks});
     }
@@ -153,7 +162,7 @@ const RuyiMotionSet=(()=>{
       const describe=async(label,ref)=>{
         const short=await shortfall(ref);
         if (await unclear(ref)) vague.push(label);
-        if (short.codes.length) flawed.push([label,short.misses]);
+        if (short.misses.length) flawed.push([label,short.misses]);
         for (const code of short.codes) codes.add(code);
         return short.codes[0];
       };
@@ -186,7 +195,11 @@ const RuyiMotionSet=(()=>{
       if (!delivered(row) || row.operation!==tool) return {halt:await conclude('stop','retry_blocked')};
       return {row};
     };
-    const enough=cost=>Object.entries(cost).every(([key,n])=>used[key]+n<=p.budget[key]);
+    const enough=cost=>{
+      const names=Object.keys(cost).filter(key=>used[key]+cost[key]>p.budget[key]);
+      if (names.length) output.budget.exhausted=names;
+      return !names.length;
+    };
     const audition=async(r,pool,source)=>{
       const item=items.find(i=>i.activity===r.activity);
       const pinSpec=r.checks.criteria?.pinTargets;

@@ -7,7 +7,7 @@
 // 由组合根注入，避免反向依赖 app.js。
 import { $, el, toast } from './util.js';
 import { api, apiErrText as fallbackApiErrText } from './net.js';
-import { getLocale, hasTranslation, t, tCount } from './i18n.js';
+import { getLocale, hasTranslation, ownName, t, tCount } from './i18n.js';
 
 export function createSettingsOperationsDomain({
   apiErrText = fallbackApiErrText,
@@ -189,7 +189,7 @@ export function createSettingsOperationsDomain({
   }
 
   /* ---------------- MCP 运维页签 ---------------- */
-  const MCP_SOURCE_KEYS = { desktop: 'settings.mcp.source.desktop', config: 'settings.mcp.source.config', 'drop-in': 'settings.mcp.source.dropIn', toolbox: 'settings.mcp.source.toolbox' };
+  const MCP_SOURCE_KEYS = { desktop: 'settings.mcp.source.desktop', config: 'settings.mcp.source.config', 'drop-in': 'settings.mcp.source.dropIn', toolbox: 'settings.mcp.source.toolbox', bundled: 'settings.mcp.source.bundled' };
   const MCP_HEALTH_KEYS = { ok: 'settings.mcp.health.ok', degraded: 'settings.mcp.health.degraded', failed: 'settings.mcp.health.failed', disabled: 'settings.mcp.health.disabled' };
   const MCP_CAT_KEYS = { auth: 'settings.mcp.cat.auth', startup: 'settings.mcp.cat.startup', network: 'settings.mcp.cat.network', timeout: 'settings.mcp.cat.timeout', security: 'settings.mcp.cat.security', tool_registration: 'settings.mcp.cat.toolRegistration', protocol: 'settings.mcp.cat.protocol', unknown: 'settings.mcp.cat.unknown' };
 
@@ -280,7 +280,7 @@ export function createSettingsOperationsDomain({
     title.append(
       el('span', ('mcp-lamp ' + mcpHealthLampClass(item)).trim()),
       // 内置桌面控制的 label 是服务端中文('桌面控制 (ai-computer-control)'):按 id 走本地化键。
-      el('strong', '', item.id === 'ai-computer-control' ? t('settings.mcp.desktopControl.label') : String(item.label || item.id || '')),
+      el('strong', '', item.id === 'ai-computer-control' ? t('settings.mcp.desktopControl.label') : (ownName({ name: item.label, nameEn: item.labelEn }) || String(item.id || ''))),
       el('span', 'mcp-badge ' + badgeClass, t(MCP_SOURCE_KEYS[item.source] || 'settings.mcp.source.config')),
       el('code', 'mcp-transport', String(item.transport || 'stdio')),
       el('span', 'muted', item.enabled === false ? t('settings.mcp.status.disabled') : t('settings.mcp.status.enabled')),
@@ -296,6 +296,7 @@ export function createSettingsOperationsDomain({
           : healthData.status === 'failed' ? 'mcp-health-failed' : '';
     const health = el('div', 'mcp-conn-health'); health.append(el('span', healthClass, mcpHealthText(item)));
     main.append(title, sub, health);
+    if (item.source === 'config') main.append(oneAtATimeEl(item));
 
     const actions = el('div', 'mcp-conn-actions');
     const retest = el('button', 'mini', t('settings.mcp.action.retest')); retest.type = 'button';
@@ -316,6 +317,26 @@ export function createSettingsOperationsDomain({
     actions.append(toggle, remove);
     root.append(main, actions);
     return root;
+  }
+
+  // 几个代理同时干活时,这个连接器背后的程序是不是一次只能给一个用。自动会认出常见的编辑器。
+  function oneAtATimeEl(item) {
+    const row = el('label', 'mcp-conn-turns muted', t('settings.mcp.turns.label'));
+    row.title = t('settings.mcp.turns.hint');
+    const select = document.createElement('select');
+    for (const [value, key] of [['', item.oneAtATimeAuto ? 'settings.mcp.turns.autoYes' : 'settings.mcp.turns.autoNo'], ['true', 'settings.mcp.turns.yes'], ['false', 'settings.mcp.turns.no']]) {
+      const option = el('option', '', t(key)); option.value = value; select.append(option);
+    }
+    select.value = item.oneAtATime == null ? '' : String(item.oneAtATime);
+    select.onchange = async () => {
+      try {
+        await api('/api/mcp/connectors/toggle', { method: 'POST', body: JSON.stringify({ id: item.id, oneAtATime: select.value === '' ? null : select.value === 'true' }) });
+        toast(t('settings.mcp.turns.saved', { p1: item.id }), 'ok');
+      } catch (error) { toast(apiErrText(error), 'err'); }
+      await refreshMcpOps(false);
+    };
+    row.append(select);
+    return row;
   }
 
   async function mcpRetest(id) {

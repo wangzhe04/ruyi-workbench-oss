@@ -73,10 +73,10 @@ ok(keyOptionalIds.length === 2 && declaredIds.join(',') === keyOptionalIds.join(
 ok(/export function presetAllowsEmptyKey\(presetId\)/.test(wizardSrc)
   && /const allowsEmpty = presetAllowsEmptyKey\(preset\);/.test(wizardSrc),
   '② validateApiKeyShape 认「本预设免 Key」(走同一个纯函数,不各写一份判定)');
-ok(/export function localEndpointDownKey\(presetId\)/.test(wizardSrc)
+ok(/export function localEndpointDownKey\(presetId, baseUrl = ''\)/.test(wizardSrc)
   && /'onboarding\.wizard\.provider\.localDown\.' \+ id/.test(wizardSrc),
   '② 探测失败的人话按预设 id 取键(localDown.<id>)');
-ok(/const downKey = localEndpointDownKey\(currentPresetKey\(\)\);/.test(wizardSrc)
+ok(/const downKey = localEndpointDownKey\(currentPresetKey\(\), wiz\.baseUrl\);/.test(wizardSrc)
   && /if \(downKey && result && result\.errorClass === 'network_down'\)/.test(wizardSrc),
   '② 本地预设连不上时改说人话,而不是把传输层错误直接甩给用户');
 ok(/openHelpViewer\(\{ docId: ONBOARDING_MANUAL_DOC_ID, anchor: t\(LOCAL_MODELS_ANCHOR_KEY\) \}\)/.test(wizardSrc),

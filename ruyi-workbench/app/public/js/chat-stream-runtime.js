@@ -65,6 +65,7 @@ export function createChatStreamRuntime(deps = {}) {
     el,
     engineLabel,
     errorCard,
+    stoppedNote = () => el('div', 'msg-note', t('chat.stoppedByYou')),
     activeTurnUserIsPersisted = () => false,
     emitSessionStream = () => {},
     fmtTokens,
@@ -240,6 +241,16 @@ export function createChatStreamRuntime(deps = {}) {
       bubble.classList.remove('plain'); bubble.innerHTML = renderMarkdown(text); highlightIn(bubble);
     } else { bubble.classList.add('plain'); bubble.textContent = text; }
     live.bubble = null; live.textNode = null; live.bufferText = ''; live.renderedChars = 0;
+  }
+  // 服务端把失败文案也当正文流了一份（「[X 请求失败] HTTP 401: …」），紧接着的 result 又画一张错误卡 —— 同一件事说三遍。
+  // 正文里的那一份收走，错误卡上的「服务商的原话」就是它。返回收走的那一段。
+  const FAILURE_NOTE = /(?:^|\n)\s*(\[[^\]\n]{1,120} (?:请求失败|空闲超时)\] [\s\S]*)$/;
+  function takeFailureNote(live) {
+    const hit = live ? FAILURE_NOTE.exec(String(live.bufferText || '')) : null;
+    if (!hit) return '';
+    live.bufferText = live.bufferText.slice(0, hit.index).trimEnd();
+    sealLiveTextSegment(live);
+    return hit[1];
   }
   function registerNarrativeTool(live, evt, card) {
     if (!live || !card) return;
@@ -613,7 +624,7 @@ export function createChatStreamRuntime(deps = {}) {
     const snapshot = turnActivity.snapshot();
     const bar = ensureActivityBar();
     if (!bar) return;
-    const view = describeTurnActivity(snapshot, t);
+    const view = describeTurnActivity(snapshot, t, { toolLabel: humanizeToolName });
     const visible = snapshot.phase !== 'idle' && Boolean(view.text);
     bar.classList.toggle('hidden', !visible);
     if (!visible) {
@@ -707,6 +718,8 @@ export function createChatStreamRuntime(deps = {}) {
     const btn = $('sendBtn');
     if (btn && document.activeElement === btn) { const input = $('promptInput'); if (input && typeof input.focus === 'function') input.focus(); }
   }
+  // 这句话正在发给眼前这条线程：若同时有一条新线程在建，它不该跟过去（composer-drafts.js）。
+  function announceComposerTaken() { try { document.dispatchEvent(new CustomEvent('ruyi:composer-taken')); } catch { /* 没有文档事件的宿主 */ } }
   function clearSentComposerDraft(value, text) {
     const input = $('promptInput');
     input.dispatchEvent(new CustomEvent('ruyi:composer-sent', { bubbles: true, detail: { text } }));
@@ -896,7 +909,7 @@ export function createChatStreamRuntime(deps = {}) {
       // 闭包里的 live/main 可能还指着那只已脱离文档的旧壳,「已停止」会画到看不见的地方。
       live = turnState.live; main = turnState.main;
       turnEndedBadly = true;
-      if (err.name === 'AbortError') { appendMsgNote(main, live, t('status.stopped')); toast(t("toast.turnStopped")); }
+      if (err.name === 'AbortError') { appendStoppedNote(main, live); toast(t("toast.turnStopped")); }
       else if (/"session\.turn_busy_elsewhere"/.test(String(err && err.message || ''))) { /* 线程正被别处起的回合占着(后台代理唤醒 / 管家 / 定时任务)而本页的插话快照还没跟上:服务端 409、这句没发出 —— 放回输入框,不吞 */ appendMsgNote(main, live, t('chat.turnBusyElsewhere')); const box = $('promptInput'); if (box && !box.value.trim()) { box.value = message; autoGrow(box); updateSendBtn(); } toast(t('chat.turnBusyElsewhere')); } else { if (privacyFailure(err)) main.appendChild(errorCard('', err, false)); else appendMsgError(main, live, apiErrText(err)); toast(t("toast.error", { p1: apiErrText(err) }), 'err'); noteMaintenanceFailure(err, message); }
       finalizeLive(live);
       // 失败/中止路径没有成功路径的回合末重取 —— 单独拉一次,把乐观行的操作条重绑到持久化真身。
@@ -1059,6 +1072,7 @@ export function createChatStreamRuntime(deps = {}) {
     const pendingKey = JSON.stringify([sessionId, selectionSeq, mode, rawText, steerAttachmentKey(sentAttachments)]);
     if (pendingSteers.has(pendingKey)) return;
     pendingSteers.add(pendingKey);
+    if (composerDraft != null) announceComposerTaken();
     try {
       await prepareProtectedImages(sentAttachments, sessionId);
       if (!sameSelection()) return;
@@ -1244,7 +1258,7 @@ export function createChatStreamRuntime(deps = {}) {
       if (card.resPre && !card.resPre.textContent) card.resPre.textContent = t('chat.toolResultMissing');
       settleNarrativeTool(live, id, true);
     }
-    compactNarrativeProcessRuns(live && live.narrative); attachMemoryBadge(live, null);
+    compactNarrativeProcessRuns(live && live.narrative, { finished: true }); attachMemoryBadge(live, null);
     if (live.bubble && !live.bufferText && (live.errorShown || live.noteShown || live.narrative.childElementCount > 1)) sealLiveTextSegment(live);
     else if (live.bubble) {
       if (!live.bufferText) live.bufferText = t('chat.noTextOutput');
@@ -1261,6 +1275,11 @@ export function createChatStreamRuntime(deps = {}) {
     const box = el('div', 'msg-error'); box.textContent = text;
     (container || main).appendChild(box);
     if (live) live.errorShown = true;
+    maybeScrollToBottom();
+  }
+  function appendStoppedNote(main, live) {
+    if (live) { if (live.stoppedShown) return; live.stoppedShown = true; sealLiveTextSegment(live); live.noteShown = true; }
+    main.appendChild(stoppedNote());
     maybeScrollToBottom();
   }
   // C6: a neutral, muted variant for benign notes ("已停止"). Same structure, no alarm coloring.
@@ -1599,11 +1618,11 @@ export function createChatStreamRuntime(deps = {}) {
         // the streamed markdown bubble intact; this card sits after the tools wrap.
         {
           const card = turnSummaryCard(evt,streamSessionId);
-          if (live?.summaryCard?.parentNode === main) live.summaryCard.replaceWith(card);
+          if (live?.summaryCard?.parentNode === main) { if (card) live.summaryCard.replaceWith(card); else live.summaryCard.remove(); }
           else {
             const record = turnToolIndexCard(live && live.toolIndex ? live.toolIndex : [], main);
             if (record) main.appendChild(record);
-            main.appendChild(card);
+            if (card) main.appendChild(card);
           }
           if (live) live.summaryCard = card;
         }
@@ -1622,12 +1641,15 @@ export function createChatStreamRuntime(deps = {}) {
         // language card with the zh copy + one 「下一步」 action (from ERROR_CLASSES). A clean turn has no
         // errorClass and ok:true → nothing renders. noFilesChanged reassurance shows only when the turn_summary
         // was empty (live.filesTouched is falsy) — a failure that touched nothing shouldn't leave the user guessing.
-        if (evt.errorClass || evt.ok === false) {
+        if (evt.errorClass || (evt.ok === false && !evt.aborted)) {
           // v1.0.2 (F6c): CLI 缺失 → 友好引导卡(向后兼容:无 code 字段走原 errorCard)。
           const noFiles = !(live && live.filesTouched);
-          (live && live.narrative ? live.narrative : main).appendChild(evt.code === 'cli-missing' ? cliMissingCard() : errorCard(evt.errorClass, privacyFailure(evt) ? evt : evt.error, noFiles));
+          const note = takeFailureNote(live);
+          (live && live.narrative ? live.narrative : main).appendChild(evt.code === 'cli-missing' ? cliMissingCard()
+            : errorCard(evt.errorClass, privacyFailure(evt) ? evt : (note || evt.error), noFiles, { progressed: Boolean(live && live.toolIndex && live.toolIndex.length) }));
+          if (live) live.errorShown = true;
           maybeScrollToBottom();
-        }
+        } else if (evt.aborted) appendStoppedNote(main, live);
         // v2.7.2: 每轮对话结束自动刷新工具面板(已打开页签;files/artifacts/changes/audit/usage/agent-runs)。
         refreshToolPane();
         break;
@@ -1741,7 +1763,7 @@ export function createChatStreamRuntime(deps = {}) {
         // v1.0-S6 (B4): the provider's primary endpoint failed pre-first-byte and the turn switched to a backup.
         // Surface a warn-level toast so the user knows the request is now going elsewhere. The raw event is also
         // visible in the 调试 (debug) 原始事件流 automatically — no extra work needed there.
-        if (!replayingStream) toast(t("toast.failoverSwitched", { p1: evt.to || '' }), 'warn');
+        if (!replayingStream) toast(evt.scope === 'subagent' ? t('turnActivity.notice.subagentRoute', { p1: evt.from || '', p2: evt.to || '' }) : t("toast.failoverSwitched", { p1: evt.to || '' }), 'warn');
         break;
       case 'error':
         // v1.0.2 (F6c): CLI 缺失 → 友好引导卡(向后兼容:无 code 字段走原始 .msg-error 文本块)。
@@ -1799,12 +1821,15 @@ export function createChatStreamRuntime(deps = {}) {
       const task = String(evt.task || '').replace(/\s+/g, ' ').trim();
       const taskShort = task.length > 40 ? task.slice(0, 40) + '…' : task;
       // 安全走查 S3:项目角色被线程权限夹过时,卡片显示的是夹后的档位(evt.toolTier 已是夹后值),并如实注明。
-      const tierTag = (evt.toolTier ? ` · ${evt.toolTier}` : '') + (evt.roleClamped ? t('chat.subagent.roleClamped') : '');
+      const tierTag = evt.agentKey ? (evt.roleClamped ? t('chat.subagent.roleClamped') : '') : (evt.toolTier ? ` · ${evt.toolTier}` : '') + (evt.roleClamped ? t('chat.subagent.roleClamped') : '');
       const roleTag = (evt.roleLabel || evt.roleId) ? ` · ${evt.roleLabel || evt.roleId}` : '';
       const modelTag = evt.model ? ` · ${evt.model}` : '';
       const driverTag = evt.native && evt.engine === 'claude' ? t('chat.claudeNative') : '';
-      const keyTag = evt.agentKey ? `[${evt.agentKey}] ` : '';
-      const dependencyTag = Array.isArray(evt.dependsOn) && evt.dependsOn.length ? t('chat.subagent.dependsOn', { deps: evt.dependsOn.join(', ') }) : '';
+      // 有角色名就说角色名；编号（[api]）和档位（exec）是内部的词，留在悬停提示里。
+      const keyTag = '';
+      if (evt.agentKey) { d.dataset.agentKey = String(evt.agentKey); d.title = [evt.agentKey, evt.toolTier].filter(Boolean).join(' · '); }
+      const nameOf = key => [...live.subCards.values()].find(card => card.d.dataset.agentKey === String(key))?.name || String(key);
+      const dependencyTag = Array.isArray(evt.dependsOn) && evt.dependsOn.length ? t('chat.subagent.dependsOn', { deps: evt.dependsOn.map(nameOf).join(', ') }) : '';
       sum.append(
         el('span', 'sa-icon', '🤖'),
         el('span', 'sa-title', `${keyTag}${t('chat.subtask',{desc:taskShort||t('chat.noDescription')})}`),
@@ -1814,7 +1839,7 @@ export function createChatStreamRuntime(deps = {}) {
       const body = el('div', 'subagent-body');
       d.appendChild(body);
       live.toolsWrap.appendChild(d);
-      live.subCards.set(id, { d, body, status: sum.querySelector('.sa-status'), tierTag, roleTag, modelTag, driverTag, dependencyTag });
+      live.subCards.set(id, { d, body, status: sum.querySelector('.sa-status'), tierTag, roleTag, modelTag, driverTag, dependencyTag, name: String(evt.roleLabel || '') || taskShort.slice(0, 20) });
       if (evt.background === true) {
         // 代理模式 v2:后台 run 的节点 —— 卡片标成后台样式;回合结束它照跑,结果经后台任务条/信封送达。
         d.classList.add('sa-background');

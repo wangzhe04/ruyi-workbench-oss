@@ -272,6 +272,7 @@ function reconcileToolbox() {
   const run = toolboxReconcileChain.then(async () => {
     const config = await readConfig();
     invalidateToolboxCache();
+    dropStrayToolboxClients(config);
     const enabled = enabledToolboxComponents(config).filter(c => c.kind === 'service');
     const keep = new Set(enabled.map(c => c.id));
     for (const [id, entry] of toolboxServices) {
@@ -354,12 +355,13 @@ function toolboxStatusView(config) {
   const disabled = new Set(Array.isArray(tb.disabled) ? tb.disabled : []);
   const components = scanToolboxComponents().map(c => {
     const entry = toolboxServices.get(c.id);
-    const off = tb.autoDiscover === false || disabled.has(c.id);
+    const off = tb.autoDiscover === false || disabled.has(c.id), withheld = off ? '' : componentWithheld(c, config);
     return {
-      id: c.id, kind: c.kind, name: c.name, version: c.version, enabled: !off,
+      id: c.id, kind: c.kind, name: c.name, ...(c.nameEn ? { nameEn: c.nameEn } : {}), version: c.version, enabled: !off, ...(c.bundled ? { bundled: true } : {}), ...(withheld ? { withheld } : {}), ...(c.bundled && fs.existsSync(componentWorkDir(c.id)) ? { folder: componentWorkDir(c.id) } : {}),
       provides: c.kind === 'service' ? c.provides.map(p => p.type) : [c.kind === 'worker' ? 'motion' : 'mcp'],
-      state: off ? 'disabled' : (c.kind !== 'service' ? 'registered' : (entry ? entry.state : 'idle')),
+      state: off ? 'disabled' : withheld ? 'withheld' : (c.kind !== 'service' ? 'registered' : (entry ? entry.state : 'idle')),
       ...(c.kind === 'service' ? { port: entry ? entry.port : c.service.port, owned: Boolean(entry && entry.owned) } : {}),
+      ...(RuyiHyperLink.declaration(c) ? { hyperlink: RuyiHyperLink.declaration(c) } : {}),
       ...(entry && entry.error ? { error: entry.error, stderrTail: redact(entry.stderrTail).slice(-600) } : {}),
     };
   });

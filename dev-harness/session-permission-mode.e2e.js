@@ -19,7 +19,7 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 //  ⑤ 清除(permissionMode:null)→ 回落全局,会话头文件里该键被删掉。
 //  ⑥ 竞态防护【延后落盘】策略:活回合期间 PATCH 立刻返回(不被回合阻塞)、对读者立即生效,
 //     回合结束后档位落到磁盘,且【回合刚写的消息一条不少】(这正是 116c 登记的既有根因)。
-//  ⑦ 管家工具 steward_thread_permission:收紧成功 + 决策日志一行;放宽 → steward.widen_forbidden;
+//  ⑦ 管家工具 steward_thread_permission:收紧成功 + 决策日志一行;放宽 → 变成按钮,或用户在这条消息里亲口要的(userQuote)才直接做;
 //     普通会话 ctx → steward.forbidden。
 //  ⑧ steward_thread_status 的 effectivePermissionMode / sessionPermissionMode 与 PATCH 后一致。
 // 117m-A1 追加(用户第六轮走查②「我已经默认线程全自动了,还是会有很多要求权限」):
@@ -54,7 +54,7 @@ const WB_PORT = await getFreePort();
 // 【exec 档】工具在各档下到底放不放行。不置 = 逐字节走原来的 file_write 剧本。
 let toolTargetPath = path.join(HOME, 'unused.txt');
 let nextTool = null;
-let providerDelayMs = 0;
+let providerDelayMs = 0, providerWaiting = 0;
 const providerServer = http.createServer(async (req, res) => {
   let raw = '';
   req.on('data', c => { raw += c; });
@@ -63,7 +63,7 @@ const providerServer = http.createServer(async (req, res) => {
     res.writeHead(200, { 'content-type': 'application/json' });
     return res.end(JSON.stringify({ data: [{ id: 'fake-model' }] }));
   }
-  if (providerDelayMs) await sleep(providerDelayMs);
+  if (providerDelayMs) { providerWaiting += 1; await sleep(providerDelayMs); }
   let body = null; try { body = JSON.parse(raw); } catch { body = null; }
   // 【只看最后一条】:整段历史里往往留着上一回合的 tool 结果,用 some() 判会让第二个回合起再也不发工具调用。
   const msgs = Array.isArray(body && body.messages) ? body.messages : [];
@@ -176,7 +176,7 @@ let wb = null;
 try {
   wb = cp.spawn(process.execPath, ['app/server.js', 'serve', '--port', String(WB_PORT)], { cwd: WB, env: { ...process.env, WIN_CLAUDE_WORKBENCH_HOME: HOME, RUYI_HOME: HOME }, windowsHide: true });
   wb.stderr.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wb!] ' + l.trim())));
-  let up = null; for (let i = 0; i < 60 && !up; i++) { await sleep(150); up = await health(WB_PORT); }
+  let up = null; for (let i = 0; i < 200 && !up; i++) { await sleep(150); up = await health(WB_PORT); }
   ok(!!up, '00 workbench 起来了');
 
   const mk = async title => (await reqJson('POST', '/api/sessions', { title, cwd: HOME })).json.session.id;
@@ -253,10 +253,10 @@ try {
   {
     const C = await mk('线程C');
     const before = messageLines(C);
-    providerDelayMs = 2500;
+    providerDelayMs = 2500; const waiting = providerWaiting;
     toolTargetPath = path.join(HOME, 'race-probe.txt');
     const turn = runTurn({ sessionId: C, message: '慢慢来', cwd: HOME }); // 不 await:回合在飞
-    await sleep(900); // 落在「回合已登记 turnSettlers、provider 还没回」的窗口里
+    for (let i = 0; i < 1200 && providerWaiting === waiting; i++) await sleep(25); // 端点已经收到这一回合的请求:回合真的在飞 // 落在「回合已登记 turnSettlers、provider 还没回」的窗口里
     const t0 = Date.now();
     const patched = await reqJson('PATCH', '/api/sessions/' + C, { permissionMode: 'plan' });
     const elapsed = Date.now() - t0;
@@ -309,9 +309,9 @@ try {
     const marker = path.join(HOME, 'live-widen.txt');
     try { fs.unlinkSync(marker); } catch { /* not there */ }
     nextTool = { name: 'script_run', args: { language: 'node', code: `require('fs').writeFileSync(${JSON.stringify(marker)}, 'ran');` } };
-    providerDelayMs = 2500;
+    providerDelayMs = 2500; const waiting = providerWaiting;
     const turn = runTurn({ sessionId: E, message: '跑一句', cwd: HOME }); // 不 await:回合在飞
-    await sleep(900);
+    for (let i = 0; i < 1200 && providerWaiting === waiting; i++) await sleep(25); // 端点已经收到这一回合的请求:回合真的在飞
     const widen = await reqJson('PATCH', '/api/sessions/' + E, { permissionMode: 'auto', confirm: true });
     ok(widen.status === 200, '⑫ 回合在飞时把 E 切成 auto(PATCH 照常 200)');
     const events = await turn;
@@ -330,9 +330,9 @@ try {
     const marker = path.join(HOME, 'live-tighten.txt');
     try { fs.unlinkSync(marker); } catch { /* not there */ }
     nextTool = { name: 'script_run', args: { language: 'node', code: `require('fs').writeFileSync(${JSON.stringify(marker)}, 'ran');` } };
-    providerDelayMs = 2500;
+    providerDelayMs = 2500; const waiting = providerWaiting;
     const turn = runTurn({ sessionId: F, message: '跑一句', cwd: HOME });
-    await sleep(900);
+    for (let i = 0; i < 1200 && providerWaiting === waiting; i++) await sleep(25); // 端点已经收到这一回合的请求:回合真的在飞
     const tighten = await reqJson('PATCH', '/api/sessions/' + F, { permissionMode: 'default' });
     ok(tighten.status === 200, '⑫ 回合在飞时把 F 从 auto 收紧成 default(PATCH 照常 200)');
     const events = await turn;
@@ -354,9 +354,9 @@ try {
     const marker = path.join(HOME, 'live-request-lock.txt');
     try { fs.unlinkSync(marker); } catch { /* not there */ }
     nextTool = { name: 'script_run', args: { language: 'node', code: `require('fs').writeFileSync(${JSON.stringify(marker)}, 'ran');` } };
-    providerDelayMs = 2500;
+    providerDelayMs = 2500; const waiting = providerWaiting;
     const turn = runTurn({ sessionId: G, message: '跑一句', cwd: HOME, permissionMode: 'plan' });
-    await sleep(900);
+    for (let i = 0; i < 1200 && providerWaiting === waiting; i++) await sleep(25); // 端点已经收到这一回合的请求:回合真的在飞
     const widen = await reqJson('PATCH', '/api/sessions/' + G, { permissionMode: 'auto', confirm: true });
     ok(widen.status === 200, '╭ 回合在飞时把 G 的会话级档改成 auto(PATCH 照常 200)');
     const events = await turn;
@@ -401,16 +401,16 @@ try {
       && row.permissionMode === 'default' && row.undoRef && typeof row.basis === 'object',
       '⑦ 决策日志恰好多一行,字段齐整(tool/targetSessionId/permissionMode/undoRef/basis)');
 
-    // 放宽:B 现在是 default,想改成 acceptEdits / auto 都必须被拒。
+    // 放宽:B 现在是 default,用户没开口就不能自己放宽 —— 变成按钮(2026-12-22 起;修前连按钮都不给)。
     const widen1 = await call('steward_thread_permission', { sessionId: B, permissionMode: 'acceptEdits' });
-    ok(widen1 && widen1.ok === false && widen1.error === 'steward.widen_forbidden', '⑦ 放宽 default → acceptEdits 被拒(steward.widen_forbidden)');
+    ok(widen1 && widen1.ok === false && widen1.error === 'propose_required' && widen1.reason === 'confirm_required', '⑦ 放宽 default → acceptEdits 要用户点头');
     const widen2 = await call('steward_thread_permission', { sessionId: B, permissionMode: 'auto' });
-    ok(widen2 && widen2.ok === false && widen2.error === 'steward.widen_forbidden', '⑦ 放宽 default → auto 被拒(永久豁免第 2 条:管家不得自我扩权)');
+    ok(widen2 && widen2.ok === false && widen2.error === 'propose_required', '⑦ 放宽 default → auto 要用户点头(管家不得自我扩权)');
     const same = await call('steward_thread_permission', { sessionId: B, permissionMode: 'default' });
-    ok(same && same.ok === false && same.error === 'steward.widen_forbidden', '⑦ 平移到同一档也被拒(不是收紧)');
-    ok(readHead(B) && readHead(B).permissionMode === 'default', '⑦ 三次被拒之后会话头一个字节都没变');
+    ok(same && same.ok === true && same.changed === false, '⑦ 已经是这一档:如实说没有变化');
+    ok(readHead(B) && readHead(B).permissionMode === 'default', '⑦ 三次之后会话头一个字节都没变');
     await sleep(300);
-    ok(decisionRows().length === before + 1, '⑦ 被拒的三次都【不落】决策日志(没做决定就没有决定可记)');
+    ok(decisionRows().length === before + 1, '⑦ 这三次都【不落】决策日志(没做决定就没有决定可记)');
 
     // 收紧到最紧的 plan 仍然可以。
     const toPlan = await call('steward_thread_permission', { sessionId: B, permissionMode: 'plan' });

@@ -6,7 +6,7 @@ import { getLocale } from './i18n.js';
 import { runFaults, validProjectedRunHealth, validExecutionSnapshot, appendResourceReadHealth } from './run-health.js';
 // 注（走查 S-14）：elapsedLabel 自此本模块不再直接调用（左栏在跑行改说「3 分钟前」，不印 `2s` 缩写）；import 保留，
 // 因为 steward-board.static B3 逐字钉着「时长文案是 import 复用、不是复制」。
-import { acceptanceRecorded, dockToneForMissionState, elapsedLabel, focusThreadFor, missionDisplayState, missionStateSettled, stewardAskText, stewardWaitBlockerId, stewardWaitText, threadIsBlank, threadLastTurnFailed, threadShownTitle } from './thread-facts.js';
+import { acceptanceRecorded, dockToneForMissionState, elapsedLabel, focusThreadFor, missionDisplayState, missionStateSettled, stewardAskText, stewardAskWhat, stewardWaitBlockerId, stewardWaitText, threadIsBlank, threadLastTurnFailed, threadShownTitle } from './thread-facts.js';
 // 117u-G2 B3 →（117u-G3 搬家）：「这一行的权限与模型跟全局一样吗」这条判据 G2 是写在本模块闭包里的，
 // G3 把它原样搬进 steward-chips.js 给【看板与线程详情栏】共用（抽屉不能反过来 import 看板，见那边的
 // 注释）。所以这里接过来的是 chipsWorthPrinting 本身，而不再是 resolveEngineRoute —— 本模块自此
@@ -18,7 +18,7 @@ import { createQuickSwitchChips, doc, byId, el, clear, chipsWorthPrinting, write
 import { icon, missionStateIcon } from './icons.js';
 import { stewardThreadRunAction, stewardThreadStop } from './steward-drawer.js';
 import { stewardStopControl } from './steward-drawer.js';
-import { stewardStopReceiptText } from './steward-conversation.js';
+import { stewardPlainReason, stewardStopReceiptText } from './steward-conversation.js';
 // 32 号文 §4（M2-b）：暂停／继续的判据（runCanPause/runCanResume + 批量名单 + 文案键）搬进叶子
 // js/run-state.js —— 2.0 顶栏的 run 卡、本看板的行键与「全部暂停」、抽屉底部三处同一份。
 import { runControlAction, runIsLive, runTextKeys, pausableRunsOf, hasPausableRun } from './run-state.js';
@@ -267,7 +267,7 @@ export function createStewardBoard({
       note(label ? t('stewardShell.chat.errQueued', { wait: label }) : t('stewardShell.chat.errQueuedPlain'));
       return;
     }
-    note(t('stewardShell.board.failed', { error: stewardErrorText(error) || 'failed' }));
+    note(t('stewardShell.board.failed', { error: stewardPlainReason(stewardErrorText(error), t) }));
   }
 
   // ── 五态与聚合态：只读，不判 ────────────────────────────────────────────────────
@@ -682,7 +682,7 @@ export function createStewardBoard({
     }
     if (state === 'needs_you') {
       const asks = (row && row.asksYou && typeof row.asksYou === 'object') ? row.asksYou : null;
-      const text = stewardAskText(asks, t).trim();   // 第三波 M4：权限一支按界面语言重拼（见 thread-facts.js）
+      const text = (stewardAskWhat(asks, t) || stewardAskText(asks, t)).trim();   // 同一行已有「它等你放行」那枚药丸，这里只说要做什么；第三波 M4：权限一支按界面语言重拼（见 thread-facts.js）
       if (!text) return '';
       return text.length > RAIL_ASK_PREVIEW_CHARS ? `${text.slice(0, RAIL_ASK_PREVIEW_CHARS)}…` : text;
     }
@@ -1930,6 +1930,9 @@ export function createStewardBoard({
     // 150 号文 U1:搜索时按 id 补取进左栏的那几行(searchExtraRows,不在 rows 那一页里)同样是「行核实过」的线程 ——
     // 修前点了它,钉子立刻被上面那道门否掉、焦点回落到别的线程,管家视角下搜到的较早线程点不开。上面那条原判据一字不动。
     if (pinnedId && searchExtraHas(pinnedId)) return pinnedId;
+    // 右栏正摆着一件要你决定的事：没人点别处就不自己换线程 —— 换了，「允许」就在手底下变成别人的。
+    const shown = drawer && drawer.asksDecision?.() ? drawer.currentSessionId() : '';
+    if (shown && rows.some(row => String(row.sessionId) === shown)) return shown;
     const focus = focusThreadFor(threadViews());
     return focus ? String(focus.sessionId) : '';
   }

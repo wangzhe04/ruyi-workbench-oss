@@ -1,7 +1,8 @@
 // Versioned, user-authored labels are separate from producer evidence. A
 // successful master-only verification may refer to the same bytes as a full
 // delivery. Two candidates with identical bytes but different paths stay distinct.
-function createHyperLinkCatalog({schema,dir,ctx,lookup,visible,read,resolveRef,sha,bounded,problem,damaged,trackChains}) {
+function createHyperLinkCatalog({dir,ctx,lookup,visible,read,trackChains,of}) {
+  const {schema,sha,bounded,problem,damaged}=HyperLinkReceipts, {resolveRef}=HyperLinkTimeline;
   const label=v=>typeof v==='string' && /^[\p{L}\p{N}][\p{L}\p{M}\p{N}_ -]{0,23}$/u.test(v) && v===v.trim();
   const valid=v=>v && typeof v==='object' && !Array.isArray(v) &&
     Object.keys(v).every(k=>['category','tags','favorite'].includes(k)) &&
@@ -53,7 +54,7 @@ function createHyperLinkCatalog({schema,dir,ctx,lookup,visible,read,resolveRef,s
       return problem('range','Use one category, up to eight distinct short tags and a favorite flag.');
     const selected=await resolveRef(lookup,args.ref);
     const {row,a}=selected||{};
-    if (row?.profile!=='motion' || row.run!==args.run || a.type!=='motion.clip' || a.role!=='master' || !a.path)
+    if (!row || row.run!==args.run || !of(row.profile).isMain(a) || !a.path)
       return problem('candidate','Select a visible master first.');
     if (args.digest!==row.digest) return problem('stale','Master digest changed.');
     const k=key(row,a), stem=prefix(k);

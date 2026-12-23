@@ -35,8 +35,33 @@ export function rowProgressText(item, t) {
   }
   if (item && item.status === 'paused') parts.push(t('bgTray.row.paused'));
   if (item && item.status === 'stopping') parts.push(t('bgTray.row.stopping'));
-  if (item && item.tail) parts.push(String(item.tail));
+  if (item && item.tail && !(Array.isArray(item.helpers) && item.helpers.length)) parts.push(String(item.tail));   // 有逐个助手的那几行就不再重复最近一条原始进度
   return parts.join(' · ');
+}
+
+// 纯函数：一个助手此刻的一句话 —— 谁、在做什么。toolLabel 把工具名换成人话（「执行命令」）。
+const HELPER_WORDS = Object.freeze({
+  succeeded: ['done', 'bgTray.helper.done'], partial: ['done', 'bgTray.helper.done'],
+  failed: ['failed', 'bgTray.helper.failed'], rejected: ['failed', 'bgTray.helper.failed'], blocked: ['failed', 'bgTray.helper.failed'], timed_out: ['failed', 'bgTray.helper.failed'],
+  cancelled: ['idle', 'bgTray.helper.stopped'], stopped: ['idle', 'bgTray.helper.stopped'], skipped: ['idle', 'bgTray.helper.stopped'], interrupted: ['idle', 'bgTray.helper.stopped'],
+  waiting_resource: ['idle', 'bgTray.helper.waitingTurn'], queued: ['idle', 'bgTray.helper.waiting'],
+});
+export function helperLine(helper, t, { toolLabel = name => name } = {}) {
+  const status = String(helper && helper.status || '');
+  const known = HELPER_WORDS[status];
+  if (known) return { tone: known[0], text: t(known[1]) };
+  if (status !== 'running') return { tone: 'idle', text: t('bgTray.helper.waiting') };
+  if (helper.tool) return { tone: 'running', text: String(toolLabel(helper.tool) || helper.tool) };
+  return { tone: 'running', text: t(helper.writing ? 'bgTray.helper.writing' : 'bgTray.helper.thinking') };
+}
+// 胶囊上数的是人，不是「后台任务」：全是助手时说「2 个助手在干活」；混着命令就照旧「后台 N」。
+export function workingHelpers(items) {
+  let count = 0;
+  for (const item of items || []) {
+    if (!item || item.kind === 'shell' || !Array.isArray(item.helpers)) return 0;
+    count += item.helpers.filter(helper => helper && (helper.status === 'running' || helper.status === 'waiting_resource')).length;
+  }
+  return count;
 }
 
 // 纯函数：左栏标记要画成什么。自己这条线程不画（输入框上沿已经有那一条了）。
@@ -57,6 +82,7 @@ export function createBackgroundTray({
   currentSessionId = () => '',
   openCrew = () => {},
   toast = () => {},
+  toolLabel = name => name,
   shellMode = () => document.documentElement.dataset.shellMode || 'classic',
   now = () => Date.now(),
   doc = () => document,
@@ -169,7 +195,7 @@ export function createBackgroundTray({
       collapse.onclick = () => { expanded = false; closeAllOutputs(); render(); try { chip.focus(); } catch { /* ignore */ } };
       head.append(collapse);
       list = el('div', 'bg-tray-list');
-      panel.append(head, list);
+      panel.append(head, list, el('div', 'bg-tray-note', t('bgTray.note')));
       tray.append(panel, chip);
     }
     host.appendChild(tray);
@@ -229,6 +255,46 @@ export function createBackgroundTray({
     kick();
   }
 
+  // ── 每个助手一行：谁 · 在做什么 · 多久 ─────────────────────────────────────────────
+  // 同一份数据画两处：展开的面板里，和对话里那张「助手分头做」的卡上（跑着的时候不用点开就看得见）。
+  function paintHelpers(host, item) {
+    const helpers = Array.isArray(item.helpers) ? item.helpers : [];
+    let box = host.querySelector(':scope > .bg-helpers');
+    if (!helpers.length) { if (box) box.remove(); return; }
+    if (!box) { box = el('ul', 'bg-helpers'); host.appendChild(box); }
+    while (box.children.length > helpers.length) box.lastElementChild.remove();
+    helpers.forEach((helper, index) => {
+      let row = box.children[index];
+      if (!row) {
+        row = el('li', 'bg-helper');
+        row.append(el('span', 'bg-helper-dot'), el('span', 'bg-helper-name'), el('span', 'bg-helper-doing'), el('span', 'bg-helper-time'));
+        row.firstElementChild.setAttribute('aria-hidden', 'true');
+        box.appendChild(row);
+      }
+      const line = helperLine(helper, t, { toolLabel });
+      const started = Date.parse(helper.startedAt);
+      const cells = [String(helper.label || helper.id || ''), line.text, line.tone === 'running' && Number.isFinite(started) ? formatElapsed(now() - started) : ''];
+      if (row.dataset.tone !== line.tone) row.dataset.tone = line.tone;
+      cells.forEach((text, cell) => { const node = row.children[cell + 1]; if (node.textContent !== text) node.textContent = text; });
+    });
+  }
+  function paintCrewCards() {
+    let cards = [];
+    try { cards = doc().querySelectorAll('#messages .narrative-workflow[data-segment-key], #messages .subagent-card[data-crew-run]'); } catch { return; }
+    for (const card of cards) {
+      // 刷新后／别处起的回合是叙事卡，自己刚发出去的那一轮是实时卡（interaction-prompts.js），人看到的是同一份。
+      const live = card.dataset.crewRun, host = live ? card.querySelector(':scope > .subagent-body') : card;
+      const item = items.find(entry => entry.runId && entry.runId === (live || card.dataset.segmentKey));
+      if (item && shellMode() === 'classic') paintHelpers(host, item);
+      else host.querySelector(':scope > .bg-helpers')?.remove();
+      const note = host.querySelector(':scope > .workflow-note');
+      if (note) note.hidden = Boolean(host.querySelector(':scope > .bg-helpers'));
+      // 这张卡已经一人一行说着在做什么：同一批人的单张卡先收起来，免得两处各说各的。这一轮跑完再露出来（细节在里面）。
+      const told = new Set(item && host.querySelector(':scope > .bg-helpers') ? (item.helpers || []).map(helper => String(helper.id || '')) : []);
+      for (const one of live ? card.parentElement.querySelectorAll(':scope > .subagent-card[data-agent-key]') : []) one.hidden = told.has(one.dataset.agentKey);
+    }
+  }
+
   function buildRows() {
     const restoreFocus = preserveListFocus(list, chip);
     list.textContent = '';
@@ -245,6 +311,7 @@ export function createBackgroundTray({
       const progress = el('span', 'bg-tray-progress', '');
       meta.append(time, progress);
       row.append(meta);
+      if (item.kind !== 'shell') row.append(el('div', 'bg-tray-helpers'));
       const actions = el('div', 'bg-tray-actions');
       if (item.kind === 'shell') {
         const out = el('button', 'bg-tray-btn', t('bgTray.action.output'));
@@ -273,6 +340,7 @@ export function createBackgroundTray({
   }
 
   function render() {
+    paintCrewCards();
     const show = items.length > 0 && shellMode() === 'classic' && !!sessionId && sessionId === String(currentSessionId() || '');
     if (!show) {
       if (tray?.contains(doc().activeElement)) composerHost()?.querySelector('textarea, input, button')?.focus();
@@ -282,10 +350,19 @@ export function createBackgroundTray({
       return;
     }
     if (!ensureTray()) return;
+    const title = t('bgTray.title');
+    if (tray.getAttribute('aria-label') !== title) {   // 换了语言：建好的那几处字跟着换，行也重画
+      tray.setAttribute('aria-label', title);
+      tray.querySelector('.bg-tray-head-title').textContent = title;
+      tray.querySelector('.bg-tray-collapse').textContent = t('bgTray.collapse');
+      tray.querySelector('.bg-tray-note').textContent = t('bgTray.note');
+      structureSig = '';
+    }
     tray.hidden = false;
     const nowMs = stale && lastSuccessAt ? lastSuccessAt : now();
     const oldest = Math.min(...items.map(i => Date.parse(i.startedAt) || nowMs));
-    chipCount.textContent = t('bgTray.chip.count', { count: items.length });
+    const helping = workingHelpers(items);
+    chipCount.textContent = helping ? t(helping === 1 ? 'bgTray.chip.helpers.one' : 'bgTray.chip.helpers.other', { count: helping }) : t('bgTray.chip.count', { count: items.length });
     chipTime.textContent = stale ? t('bgTray.stale', { time: new Date(lastSuccessAt).toLocaleTimeString(doc()?.documentElement?.lang || undefined) })
       : t('bgTray.chip.longest', { time: formatElapsed(nowMs - oldest) });
     tray.classList.toggle('is-stale', stale);
@@ -312,6 +389,8 @@ export function createBackgroundTray({
       if (!cell) continue;
       cell.time.textContent = t('bgTray.row.elapsed', { time: formatElapsed(nowMs - (Date.parse(item.startedAt) || nowMs)) });
       cell.progress.textContent = rowProgressText(item, t);
+      const helpersBox = list.querySelector(`[data-task-id="${CSS.escape(item.id)}"] > .bg-tray-helpers`);
+      if (helpersBox) paintHelpers(helpersBox, item);
     }
   }
 

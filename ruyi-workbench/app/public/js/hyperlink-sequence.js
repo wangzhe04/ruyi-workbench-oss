@@ -1,7 +1,7 @@
 import { el } from './util.js';
-import { text, note, heading, label, numberField, group, button, clipTitle, badge,
-  coverageDetails, stepDetails, soleLimitField, soleDetails, shortlistDetails, versionDetails } from './hyperlink-controls.js';
-import { runId, refRun } from './hyperlink-model.js';
+import { text, note, heading, label, numberField, group, button, badge } from './hyperlink-controls.js';
+import { clipTitle, coverageDetails, stepDetails, soleLimitField, soleDetails, shortlistDetails, versionDetails } from './hyperlink-evidence.js';
+import { runId, refRun } from './hyperlink-core.js';
 import { styles, skeletons, inventorySource, budgetMax, reasonCodes } from './hyperlink-brief-model.js';
 import { phaseActivities, sequencePresets, sequenceLayout, sequenceRequest, sampleLimit, measuredSource } from './hyperlink-sequence-model.js';
 import { beatEvidence, gestureInput, gestureChoice } from './hyperlink-dialogue.js';

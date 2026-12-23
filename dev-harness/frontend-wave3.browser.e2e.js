@@ -409,7 +409,7 @@ const TOPBAR_PROBE = `(() => {
       await sleep(300);
       // ③ 左栏「等你放行」按语言重拼（真实一条权限待决；预览行只留前 22 字，全句在药丸的悬停提示里）
       await fx.setLens('steward');
-      const asks = await waitFor(`(() => { const li = document.querySelector('${rowSel(ids.P)}'); if (!li) return null; const sub = li.querySelector('.steward-board-sub'); const pill = li.querySelector('.is-asks-you'); return sub && pill && /^Waiting for your/.test(sub.textContent) ? { sub: sub.textContent, title: pill.title } : null; })()`, 500);
+      const asks = await waitFor(`(() => { const li = document.querySelector('${rowSel(ids.P)}'); if (!li) return null; const sub = li.querySelector('.steward-board-sub'); const pill = li.querySelector('.is-asks-you'); return sub && pill && /^Write/.test(sub.textContent) ? { sub: sub.textContent, title: pill.title } : null; })()`, 500);
       ok(Boolean(asks) && !CJK.test(asks.sub), `M4.2 英文界面左栏「等你放行」那一行是英文（「${asks && asks.sub}」；修前「等你放行:写入文件…」）`);
       ok(Boolean(asks) && /report\.md/.test(asks.title) && !CJK.test(asks.title.replace(/report\.md/g, '')), `M4.3 药丸悬停提示是整句英文并点名 report.md（「${asks && asks.title}」）`);
       // ④ 纯函数口径：缺字段退回服务端原句

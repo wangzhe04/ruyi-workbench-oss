@@ -30,6 +30,10 @@ async function exerciseNavigation() {
   const draft = () => [$('promptInput').value, localStorage.getItem('wcw.draft')];
   const original = window.fetch;
   let failCreate = true, releaseCreate, delayUpload = '', releaseUpload, completedCreates = 0;
+  // The composer changes hands in a task of its own, after the current thread has changed: look only once that has run.
+  let shown = 0;
+  document.addEventListener('ruyi:thread-shown', () => { shown++; });
+  const settled = async (before, predicate) => { await wait(() => predicate() && shown > before); };
   const requests = [];
   window.fetch = async (...args) => {
     const url = new URL(args[0].url || args[0], location.href);
@@ -65,8 +69,9 @@ async function exerciseNavigation() {
     await wait(() => names().includes('already-uploading.txt') && window.state.uploading === 0);
     edit('continue typing'); delayUpload = 'new-upload.txt'; upload(delayUpload);
     await wait(() => releaseUpload);
+    const beforeCreated = shown;
     releaseCreate();
-    await wait(() => current() !== initial);
+    await settled(beforeCreated, () => current() !== initial);
     const selected = { draft: draft(), names: names(), uploading: window.state.uploading };
     releaseUpload();
     await wait(() => names().includes('new-upload.txt'));
@@ -77,8 +82,9 @@ async function exerciseNavigation() {
     requests.length = 0;
     const row = document.querySelector('#railList [data-session-id="' + initial + '"] .steward-board-thread-title');
     if (!row) throw Error('prior thread is missing from rail');
+    const beforeSwitch = shown;
     row.click();
-    await wait(() => current() === initial && requests.some(url => url.includes('view=conversation')));
+    await settled(beforeSwitch, () => current() === initial && requests.some(url => url.includes('view=conversation')));
     const switchReads = requests.filter(url => url.startsWith('/api/status'));
     releaseCreate();
     // The superseded POST completes against the real server. Wait until its response reaches the browser.
@@ -127,7 +133,8 @@ async function exerciseDoctor() {
     assert.deepEqual(result.failure, { sameSession:true, draft:['original','original'], names:['attached.txt'], uploading:1 });
     assert.deepEqual(result.selected, { draft:['continue typing','continue typing'], names:[], uploading:1 });
     assert.deepEqual(result.selectedNames, ['new-upload.txt']);
-    assert.deepEqual(result.superseded, { sameSession:true, draft:['continue typing','continue typing'], names:['new-upload.txt'] });
+    // Words and attachments stay with their own thread: back in the first one are the draft it had when "new" was pressed and its own two files.
+    assert.deepEqual(result.superseded, { sameSession:true, draft:['original','original'], names:['attached.txt','already-uploading.txt'] });
     assert.equal(result.switchReads.length, 1);
     const lite = await fx.request('GET', result.switchReads[0]);
     assert.deepEqual(Object.keys(lite.json).sort(), ['contextWindowResolved','models','ok']);

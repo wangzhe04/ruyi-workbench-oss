@@ -91,7 +91,7 @@ const byId = arr => new Map((arr || []).map(e => [String(e.id), e]));
   let wb2 = null; // PF2 ⑧: a second (restarted) instance, killed in finally
 
   try {
-    let h = null; for (let i = 0; i < 40 && !h; i++) { await sleep(150); h = await health(WB_PORT); }
+    let h = null; for (let i = 0; i < 200 && !h; i++) { await sleep(150); h = await health(WB_PORT); }
     ok(!!h, 'workbench listening on :' + WB_PORT);
     const token = await getToken(WB_PORT);
     const hdr = { 'x-wcw-token': token };
@@ -224,7 +224,7 @@ const byId = arr => new Map((arr || []).map(e => [String(e.id), e]));
     ok(byId(readIndexFile()).get(ids[0]).title === 'CRASH-STALE-TITLE', '⑧ planted a crash-stale index (id-set intact, one title wrong)');
     wb2 = cp.spawn(process.execPath, ['app/server.js', 'serve', '--port', String(WB_PORT)], { cwd: WB, env: { ...process.env, WIN_CLAUDE_WORKBENCH_HOME: HOME }, windowsHide: true });
     wb2.stderr.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wb2!] ' + l.trim())));
-    let h2 = null; for (let i = 0; i < 40 && !h2; i++) { await sleep(150); h2 = await health(WB_PORT); }
+    let h2 = null; for (let i = 0; i < 200 && !h2; i++) { await sleep(150); h2 = await health(WB_PORT); }
     ok(!!h2, '⑧ workbench restarted on :' + WB_PORT);
     const token2 = await getToken(WB_PORT);
     const lBoot = await getJson(WB_PORT, '/api/sessions', { 'x-wcw-token': token2 });

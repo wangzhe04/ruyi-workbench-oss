@@ -146,8 +146,9 @@ function stewardPermissionLabel(mode) {
 //     未知)-> 'propose'。
 //   acceptEdits(改文件不问):
 //     permission 且 tier ∈ {read, edit} -> 'auto';permission 且 tier 为 exec 或缺失 -> 'propose';
-//     question/plan/pool -> 'propose';failed/relay -> 'auto';其它 -> 'propose'。
-//   default / plan / dontAsk / 空 / 未知 -> 一律 'propose'。
+//     plan/pool -> 'propose';question/failed/relay -> 'auto';其它 -> 'propose'。
+//   default / plan / dontAsk:failed/relay -> 'auto'(递一句话、接着跑一轮并不放宽什么:它每一步照样会停下来问);其余 -> 'propose'。
+//   空 / 未知 -> 一律 'propose'。(2026-12-22 用户拍板「全面扩充管家的权限」:question 与 failed/relay 两格放宽)
 //
 // 入参一律 String() 归一,大小写按原样保留(PERMISSION_MODES 用小驼峰,如 'acceptEdits')。
 function stewardMayAct(permissionMode, eventKind, toolTier) {
@@ -163,11 +164,10 @@ function stewardMayAct(permissionMode, eventKind, toolTier) {
   }
   if (mode === 'acceptEdits') {
     if (isPermission) return (tier === 'read' || tier === 'edit') ? 'auto' : 'propose';
-    if (kind === 'question' || kind === 'plan' || kind === 'pool') return 'propose';
-    if (kind === 'failed' || kind === 'relay') return 'auto';
+    if (kind === 'question' || kind === 'failed' || kind === 'relay') return 'auto';
     return 'propose';
   }
-  // default / plan / dontAsk / 空 / 未知模式:一律只提议。
+  if (mode === 'default' || mode === 'plan' || mode === 'dontAsk') return kind === 'failed' || kind === 'relay' ? 'auto' : 'propose';
   return 'propose';
 }
 
@@ -190,6 +190,11 @@ function stewardMayAct(permissionMode, eventKind, toolTier) {
 // 返回 '' | 'run' | 'thread'(当布尔用也成立)。三处调用点(13k 递话、13l 班组动作、13p 自理预闸)
 // 都只在【用户不在跟前】时判,拿到结果一律转成 propose_required —— 降级成一枚按钮,用户自己按仍然
 // 照做。这一刀是「不自动重开」,不是「不许重开」。
+// 空闲超时除外:那是看门狗掐的,回合自己没了声音,不是谁要它停。修前它也落 aborted —— 管家把这样的线程报成「跑完了(被停止)」,
+// 也不接手;后台子代理跑完,也不再叫醒它(10 runSessionTurn 收尾)。三处记账(10 / 13k / 13s)都走这里。
+function turnResultStopped(result) {
+  return !!(result && result.aborted === true && result.errorClass !== 'idle_timeout');
+}
 function stewardStoppedTarget(head, run) {
   if (run && typeof run === 'object' && String(run.status || '') === 'stopped') return 'run';
   const h = (head && typeof head === 'object') ? head : null;
@@ -235,10 +240,9 @@ function buildStewardDigestLine(thread) {
   }
   // 3.1 复审:收工了、验收还没齐的线程说「待验收」(与界面同一句;判据 stewardThreadAwaitingReview,调用方算好递进来)。
   if (stewardHasText(t.state)) segments.push(t.state === 'done' && t.awaitingReview === true ? '待验收' : stewardStateLabel(t.state));
-  // 121-K3(§4.5「管家对你正坐着的线程」):用户此刻就坐在这条线程前面(在场快照说 lens=classic 且
-  // sessionId 命中)。总览行上直说一句,管家读提示词那一眼就知道这条不该动手 —— 工具门(13k 的
-  // seated_by_user)是硬拦,这一句是软告知:光有硬拦,模型会反复去试然后反复被拒。
-  if (String(t.seatedBy || '') === 'user') segments.push('你正坐在这条线程里');
+  // 121-K3(§4.5):用户此刻就在这条线程里(在场快照)。2026-12-22 起这【不】再是「别动手」—— 照常管,
+  // 他随时可以插话或叫停;这一句只让管家知道他看得见这条,不用再把内容转述一遍。
+  if (String(t.seatedBy || '') === 'user') segments.push('你正在这条线程里');
   if (stewardHasText(t.action)) segments.push(stewardSanitizeText(t.action));
   if (t.watched === true) segments.push('看管中');
   if (stewardHasText(t.waitReason)) segments.push(stewardSanitizeText(t.waitReason));
@@ -305,7 +309,8 @@ const STEWARD_EXEMPT_NAME_CARVEOUTS = Object.freeze(['shell_send', 'keyboard_sen
 // 的动作(拍板 1):format/diskpart/mkfs、改系统整组、sendmail/mailx/mail -s;另有「灾难性删除目标」一张
 // 独立的表(见下),它只给删数据那一条命中加底线标记,不改变什么算豁免。
 const STEWARD_EXEMPT_CATEGORY_LABELS = Object.freeze({
-  delete_data: '删数据', system_change: '改系统', install: '装卸载', outbound_send: '对外发送', push_remote: '推送远端',
+  delete_data: '删数据', system_change: '改系统', install: '装卸载', outbound_send: '对外发送', push_remote: '推送远端', network: '访问外部网络',
+  close_program: '关程序',
 });
 const STEWARD_EXEMPT_CONTENT_GROUPS = Object.freeze([
   // ① 删除数据 / 格式化(不判「在不在工作夹里」:开始跑之前判不准,一律按最坏情况算)
@@ -404,11 +409,17 @@ const STEWARD_EXEMPT_CONTENT_GROUPS = Object.freeze([
     /\bfrom\s+(?:os|shutil)\s+import\b[^\n]*\b(?:remove|unlink|removedirs|rmtree)\b/i,
     /\[\s*(?:system\.)?io\.file\s*\]\s*::\s*delete\b/i, /::\s*delete(?:file|directory)\s*\(/i, /\.delete\s*\(\s*(?:\$?(?:true|false))?\s*\)/i,
     /\bgit(?:\.exe)?["']?(?:\s+-[cC]\s+(?:[^\s"'-]|"[^"\n]*"|'[^'\n]*')(?:[^\s"']|"[^"\n]*"|'[^'\n]*')*|\s+--?\w[\w-]*(?:=(?:[^\s"']|"[^"\n]*"|'[^'\n]*')+)?)*\s+clean\b(?=[^\n;&|]*\s(?:-[a-z]*f|--force\b))/i,
+    // 走查(智能自动不问就丢工作):git 把还没提交的改动整份丢掉,盘上内容与删文件一样回不来。reset --hard、checkout / switch 的 -f、
+    // checkout 带 `--` 或 `.`(只切分支的不算)、stash drop|clear、restore(只带 --staged / -S 的只动索引,不算;-s 是 --source,所以那条分大小写)。
+    /\bgit(?:\.exe)?["']?(?:\s+-[cC]\s+(?:[^\s"'-]|"[^"\n]*"|'[^'\n]*')(?:[^\s"']|"[^"\n]*"|'[^'\n]*')*|\s+--?\w[\w-]*(?:=(?:[^\s"']|"[^"\n]*"|'[^'\n]*')+)?)*\s+(?:reset\b(?=[^\n;&|]*\s--hard\b)|checkout\b(?=[^\n;&|]*\s(?:--(?=\s)|-f\b|--force\b|\.\/?(?=["'\s;&|)]|$)))|switch\b(?=[^\n;&|]*\s(?:-f\b|--force\b|--discard-changes\b))|stash\s+(?:drop|clear)\b)/i,
+    /\b[Gg]it(?:\.exe)?["']?(?:\s+-[cC]\s+(?:[^\s"'-]|"[^"\n]*"|'[^'\n]*')(?:[^\s"']|"[^"\n]*"|'[^'\n]*')*|\s+--?\w[\w-]*(?:=(?:[^\s"']|"[^"\n]*"|'[^'\n]*')+)?)*\s+restore\b(?=[^\n;&|]*\s[^\s-])(?!(?=[^\n;&|]*\s(?:--staged|-S)\b)(?![^\n;&|]*\s(?:--worktree|-[A-Za-z]*W)\b))/,
+    /\bgit['"]?\s*,\s*['"](?:reset['"][^\n\]]*['"]--hard|checkout['"][^\n\]]*['"](?:--|\.|-f)['"]|restore['"](?![^\n\]]*['"](?:--staged|-S)['"])|stash['"]\s*,\s*['"](?:drop|clear)['"])/i,
     /\brobocopy(?:\.exe)?\b[^\n]{0,300}?\s\/(?:mir|purge)\b/i, /\brsync\b[^\n]{0,300}?\s--(?:delete|remove-source-files)\b/i, /\bclear-recyclebin\b/i,
     /\.foreach\s*\(\s*['"]delete['"]\s*[,)]/i,
   ]) }),
   Object.freeze({ category: 'delete_data', floor: true, patterns: Object.freeze([
     /\bformat\s+[a-z]:/i, /\bdiskpart\b/i, /\bmkfs\b/i,
+    /\b(?:format-volume|clear-disk|remove-partition|initialize-disk)\b/i,   // 上面三条的 PowerShell 写法
   ]) }),
   // ② 修改系统设置 / 注册表 / 关机(整组是底线)
   Object.freeze({ category: 'system_change', floor: true, patterns: Object.freeze([
@@ -430,7 +441,7 @@ const STEWARD_EXEMPT_CONTENT_GROUPS = Object.freeze([
   Object.freeze({ category: 'install', floor: false, patterns: Object.freeze([
     /\b(apt|apt-get|yum|dnf|pacman|brew|choco|winget|scoop)\s+(install|remove|uninstall|purge)\b/i,
     /\bpacman\s+-[SR]/,                       // pacman 用短选项装/卸,不写 install/remove(大小写敏感:-S/-R 是它自己的语法)
-    /\bpip3?\s+(install|uninstall)\b/i,
+    /\bpip3?\s+(install|uninstall)\b/i, /['"]pip3?['"]\s*,\s*['"](?:un)?install\b/i,
     /\bnpm\s+(install|uninstall|i)\b[^\n]{0,200}?(-g\b|--global\b)/i,
     /\bmsiexec\b/i, /\b(install|uninstall)-(package|module)\b/i,
   ]) }),
@@ -456,6 +467,22 @@ const STEWARD_EXEMPT_CONTENT_GROUPS = Object.freeze([
     /\bgit['"]?\s*,\s*['"]push\b/i,
     /\b(?:npm|pnpm|yarn)(?:\.cmd)?\s+(?:[\w:@./-]+\s+)*?publish\b/i,
     /\b(?:twine\s+upload|cargo\s+publish|docker\s+push|(?:dotnet\s+)?nuget\s+push|gem\s+push|vsce\s+publish)\b/i,
+  ]) }),
+  // ⑥ 关掉程序(走查:智能自动下 `Get-Process WINWORD | Stop-Process -Force` 没问就把用户开着的 Word 连同没保存的内容一起关了)。
+  // 只认【按名字 / 按窗口条件】关:名字可能对上用户自己开着的那一个。按进程号关(Stop-Process -Id、taskkill /PID、kill 1234、
+  // Get-Process -Id n | Stop-Process)不问 —— 用户拍板:线程要能自己收掉自己起的进程。
+  // 已知没覆盖(与删除同一类):先把 Get-Process 的结果存进变量再取 .Id、按 Win32_Process 筛出来的进程号、脚本库(psutil 等)。
+  Object.freeze({ category: 'close_program', floor: false, patterns: Object.freeze([
+    /\b(?:stop-process|spps|kill)\b[^\n;|&]{0,200}?\s-(?:na|nam|name|processname|inputobject)\b/i, /\b(?:stop-process|spps)\b[^\n;|&]{0,200}?\s-n\b/i,
+    /\|\s*(?:stop-process|spps|kill)\b(?<!\b(?:get-process|gps|ps)\b[^\n|;&]{0,200}\s-id\b[^\n|;&]{0,200}\|\s*[\w-]+)/i,
+    // Get-Process 按名字取、再逐个关:( … ).Kill()、| % { Stop-Process -Id $_.Id }、foreach ($p in …) { … }、Stop-Process -Id (Get-Process x).Id
+    /\b(?:get-process|gps)\b(?![^\n;|&)]*\s-id\b)[^;&]{0,300}?(?:\b(?:stop-process|spps|kill)\b[^\n;&|]{0,120}?\$_\.(?:id|name|processname)\b|\.(?:kill|closemainwindow)\s*\(|\|\s*(?:%|foreach(?:-object)?)\s+(?:-m\w*\s+)?(?:kill|closemainwindow)\b)/i,
+    /\bforeach\s*\(\s*\$\w+\s+in\s+\(?\s*(?:get-process|gps)\b(?![^\n;|&)]*\s-id\b)[^;]{0,300}?\b(?:stop-process|spps|kill)\b/i,
+    /\b(?:stop-process|spps|kill)\b[^\n;|&]{0,120}?\(\s*(?:get-process|gps|ps|pgrep|pidof)\b(?![^\n;|&)]*\s-id\b)/i,
+    // cmd / POSIX;taskkill 的 //im 是 Git Bash 里的写法,/fi "PID eq n" 是按进程号。
+    /\btaskkill(?:\.exe)?\b(?=[^\n;&|]{0,300}?[\s"',](?:\/{1,2}|-)(?:im|fi)\b(?![\s"',:]*pid\b))/i,
+    /\b(?:pkill|killall|tskill)(?:\.exe)?(?!\s+(?:-P\b|\d))\s+\S/i, /\b(?:pgrep|pidof)\b[^\n;]{0,200}?\|\s*xargs\b[^\n;|]{0,60}?\bkill\b/i,
+    /\bwmic(?:\.exe)?\b[^\n;&|]{0,200}?\bname\b[^\n;&|]{0,200}?\b(?:delete|terminate)\b/i,
   ]) }),
 ]);
 // 127 波 2-quater B1 ②:灾难性删除目标(主会话在拍板 1 之外另加的底线项)。`rm -rf ./build` 与 `rm -rf /`
@@ -571,9 +598,11 @@ const STEWARD_AUTO_ASK_EGRESS_PATTERNS = Object.freeze([
 // 读如意数据根里的密钥 / 状态文件:runtime.json(WCW token)、<数据根>\config.json(明文 provider 密钥)及其备份族、会话 / 记忆 / 计费 / 审计 / 管家 / 事项 / 调度。
 // 文件工具层早已把这些封死(03 isSensitiveDataPath),但 exec 工具(script_run / powershell_run)直接读盘,实测把 token 读出来 POST 到外部端口全程零弹窗。
 // 单独的 `config.json` 在普通工程里太常见,所以只认「数据根目录名后面跟着这些名字」「runtime.json」「config.json 备份族」与数据根 / token 的环境变量名。
+const STEWARD_DATAROOT_STATE = '(?:sessions|memory|usage|logs|steward|missions|scheduler|engine-transcripts|claude-settings-sync)\\b';
+const STEWARD_DATAROOT_TAIL = `[^\\n]{0,160}?(?:\\b(?:config|runtime)\\.json\\b|[\\\\/'"\\s,]${STEWARD_DATAROOT_STATE})`;
 const STEWARD_AUTO_ASK_DATAROOT_PATTERNS = Object.freeze([
   /\bruntime\.json\b/i,
-  /(?:\.ruyi-workbench|\.win-claude-workbench)[^\n]{0,160}?(?:\b(?:config|runtime)\.json\b|[\\/'"\s,](?:sessions|memory|usage|logs|steward|missions|scheduler|engine-transcripts|claude-settings-sync)\b)/i,
+  new RegExp('(?:\\.ruyi-workbench|\\.win-claude-workbench)' + STEWARD_DATAROOT_TAIL, 'i'),
   /\bconfig\.json\.(?:prev|bak)/i,
   /\b(?:RUYI_HOME|WIN_CLAUDE_WORKBENCH_HOME|WCW_TOKEN)\b/,
 ]);
@@ -584,20 +613,29 @@ const STEWARD_AUTO_ASK_PROSE_TOOLS = Object.freeze(['orchestrate_agents', 'spawn
 // 智能自动档对它恒停下来问(07 nativeToolGate),管家在【任何档位】都不替用户批(13l steward_decide,排在永久豁免与
 // 代批十道闸之前 —— 代批闸放得行的类别也不能把它带过去)。判据只住这里,两边同读。带非空 taskId = 续取已提交的任务,
 // 不产生新计费,口径不变。工具名按裸名认(MCP 前缀形态同样算,宁可多问)。返回 '' / 'paid_generation'。
-function stewardPaidSubmissionReason(toolName, input) {
+// 经 tool_invoke_* 代叫的、批量派发里的每一步,都按真正要跑的那个工具判(stewardExemptCallTree):修前
+// tool_invoke_exec {name:'media_generate'} 在智能自动下直接放行。
+// resolve(可选):名字 → 桥接路由 {serverId, toolName}。闸门知道这次到底会跑哪个工具,就按那个判(模型常丢掉前缀直接叫原名);
+// 没有路由可查的地方(管家看一条待决)按名字判,原名撞上了就当要花钱,宁可多问。
+function stewardPaidSubmissionReason(toolName, input, resolve = null) {
+  return stewardExemptCallTree(toolName, input).leaves.some(call => stewardPaidCall(call.name, call.input, resolve)) ? 'paid_generation' : '';
+}
+function stewardPaidCall(toolName, input, resolve) {
   const bare = String(toolName == null ? '' : toolName).replace(/^.*__/, '');
-  if (bare !== 'media_generate') return '';
+  // 组件在 HyperLink 声明里写了 paid 的提交工具,同样是新的付费提交(状态查询不算)。判据住 04k,由 07 接进来:按服务器加原名认,不切名字。
+  if (bare !== 'media_generate') return StewardHooks.paidTool?.(resolve?.(toolName) || toolName) === true;
   const taskId = input && typeof input === 'object' && !Array.isArray(input) ? input.taskId : undefined;
-  return typeof taskId === 'string' && taskId !== '' ? '' : 'paid_generation';
+  return !(typeof taskId === 'string' && taskId !== '');
 }
 // 返回 '' / 'egress' / 'dataroot'(同时命中报 dataroot —— 读密钥更要紧)。toolName 可缺省(= 扫)。
 function stewardAutoAskSensitiveKind(toolName, input) {
   if (input == null) return '';
   const bare = String(toolName == null ? '' : toolName).replace(/^.*__/, '');
   if (STEWARD_AUTO_ASK_PROSE_TOOLS.includes(bare)) return '';
-  const composed = stewardExemptInputText(input).slice(0, STEWARD_EXEMPT_INPUT_CHARS);
+  // 工作目录排在前面读:模型多半先写 command 后写 cwd,原样摊平时「在数据根里读 config.json」就认不出来。
+  const composed = stewardExemptInputText(stewardCwdFirst(input)).slice(0, STEWARD_EXEMPT_INPUT_CHARS);
   if (!composed) return '';
-  if (STEWARD_AUTO_ASK_DATAROOT_PATTERNS.some(pattern => pattern.test(composed))) return 'dataroot';
+  if ([...STEWARD_AUTO_ASK_DATAROOT_PATTERNS, ...(StewardHooks.dataRootPatterns?.() || [])].some(pattern => pattern.test(composed))) return 'dataroot';
   // 第三波(复核 #8):网络外发那张表【不】看工作目录这一叶子 —— cwd 是 `D:\src\curl` / `axios` / `httpx` 的人,每条无害命令都不该因为目录名里有 curl 而停问。
   // 命令本身写在别的叶子里照扫;读数据根那张表仍看 cwd(目录就在数据根里时,相对路径的 config.json 也要认)。
   const egressText = stewardAutoAskEgressText(input);
@@ -605,6 +643,11 @@ function stewardAutoAskSensitiveKind(toolName, input) {
   return '';
 }
 const STEWARD_AUTO_ASK_CWD_KEY_RE = /^(?:cwd|workdir|working_?dir(?:ectory)?)$/i;
+function stewardCwdFirst(input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return input;
+  const rank = ([key]) => STEWARD_AUTO_ASK_CWD_KEY_RE.test(key) ? 0 : 1;
+  return Object.entries(input).sort((a, b) => rank(a) - rank(b)).map(([, value]) => value);
+}
 function stewardAutoAskEgressText(input) {
   const base = (input && typeof input === 'object' && !Array.isArray(input))
     ? Object.fromEntries(Object.entries(input).filter(([key]) => !STEWARD_AUTO_ASK_CWD_KEY_RE.test(key)))
@@ -742,6 +785,12 @@ function stewardExemptStructuredWrite(input) {
 const STEWARD_EXEMPT_DELETE_TOOL_NAME = /^(?:delete|remove|rm|unlink|erase|trash)_(?:files?|dirs?|director(?:y|ies)|folders?|paths?)$/i;
 function stewardExemptStructuredDelete(toolName) {
   return STEWARD_EXEMPT_DELETE_TOOL_NAME.test(stewardExemptBareName(toolName));
+}
+// 桥接的关程序工具(ACC kill_process {name})同理:给的是名字、不是进程号,就归「关程序」。
+function stewardExemptStructuredClose(call) {
+  const args = call && call.input && typeof call.input === 'object' && !Array.isArray(call.input) ? call.input : {};
+  return /^(?:kill|stop|terminate|end)_(?:process(?:es)?|programs?|app(?:lication)?s?)$/i.test(stewardExemptBareName(call && call.name))
+    && args.pid == null && args.processId == null && args.name != null;
 }
 function stewardExemptBareName(toolName) {
   return String(toolName == null ? '' : toolName).replace(/^.*__/, '');
@@ -1611,7 +1660,8 @@ function stewardSingleDeleteLocate(cmdText, patterns) {
 // 127 波 2-bis ③:永久豁免的【唯一】判据。返回 null(不豁免)或 { by, category }:
 //   by       —— 'tool_name'(名字就在清单里)/ 'structured_write'(结构化入参里的写型 HTTP 方法)/
 //               'structured_delete'(3.1:桥接的删文件工具,见 stewardExemptStructuredDelete)/
-//               'command_text'(命令文本命中上面五组之一);三种名字判据对代叫目标与批量派发的每一步同样适用(stewardExemptCallTree)。
+//               'structured_close'(桥接的按名字关程序,见 stewardExemptStructuredClose)/
+//               'command_text'(命令文本命中上面六组之一);三种名字判据对代叫目标与批量派发的每一步同样适用(stewardExemptCallTree)。
 //   category —— STEWARD_EXEMPT_CATEGORY_LABELS 的键;工具名命中时为 null(名字本身就说明了是什么动作,
 //               消息里直接点名工具)。结构化对外写归「对外发送」。
 // stewardToolPermanentlyExempt 由它派生:07 nativeToolGate 只要布尔,13l steward_decide 还要说清原因 ——
@@ -1646,6 +1696,7 @@ function stewardExemptHits(toolName, input) {
   if (tree.calls.some(call => stewardExemptStructuredWrite(call.input))) hits.push({ by: 'structured_write', category: 'outbound_send', floor: false });
   const structuredDelete = tree.calls.some(call => stewardExemptStructuredDelete(call.name));
   if (structuredDelete) hits.push({ by: 'structured_delete', category: 'delete_data', floor: false });
+  if (tree.calls.some(stewardExemptStructuredClose)) hits.push({ by: 'structured_close', category: 'close_program', floor: false });
   const scanNote = { truncated: false };
   const full = stewardExemptInputText(input, 0, scanNote);
   const composed = full.slice(0, STEWARD_EXEMPT_INPUT_CHARS);
@@ -1744,10 +1795,10 @@ const STEWARD_EXEMPT_DELEGATION_TEXT_MAX = STEWARD_EXEMPT_EXCERPT_CHARS;
 // 闸 9:riskNote(管家写给用户看的代批理由)的硬顶。中和后只进决策日志与回执,不进审计日志。
 const STEWARD_EXEMPT_RISK_NOTE_CHARS = 200;
 // 闸 10:每小时代批上限。计数窗口住在 13j(内存,重启归零 —— 与 13m 自理动作账同一立场),数字只住这里。
-const STEWARD_EXEMPT_DELEGATIONS_PER_HOUR = 6;
+const STEWARD_EXEMPT_DELEGATIONS_PER_HOUR = 20;   // 2026-12-22 由 6 提到 20:多条线程同时干活时,6 次半小时就用完了,后面的全停在等人按
 const STEWARD_EXEMPT_DELEGATION_WINDOW_MS = 60 * 60 * 1000;
 // 闸 8 只对这两类生效(拍板 3):线程读过外部内容时,「对外发送」「推送远端」不代批;删文件、装卸软件仍可。
-const STEWARD_EXEMPT_TAINT_CATEGORIES = Object.freeze(['outbound_send', 'push_remote']);
+const STEWARD_EXEMPT_TAINT_CATEGORIES = Object.freeze(['outbound_send', 'push_remote', 'network']);
 // 「读过外部内容」的工具名(拍板 3 的机器判据)。另有两条形状规则写在 stewardTaintToolName 里:
 // `browser_` 前缀整族、名字里带 `__` 的一律算(原生引擎的桥接 MCP 恒为 `<serverId>__<工具名>`,CLI 恒为
 // `mcp__<server>__<工具名>` —— 外部服务器返回什么内容工作台管不着,按最坏情况算)。
@@ -1850,7 +1901,7 @@ function stewardExemptDelegationVerdict(delegationFacts) {
   // 2026-10(用户拍板「用户自己开的线程可以适当放宽」):修前闸 3 只放「管家看管或定时任务开的」线程,用户自己开的
   // 普通线程哪怕按「智能自动」在跑、人也不在跟前,删个构建目录都得等用户亲自按。现在闸 3 只认用户的【显式】
   // 意愿:按过「别盯了」(stewardWatch:false)的不代批;其余交给另外九道闸 —— 档位必须是智能自动(闸 2)、用户
-  // 此刻没坐在 / 没看着它(13l 在十道闸之前先判 stewardSeatedByUser)、底线 / 污染 / 间接构造 / 绝对目标 /
+  // 此刻没正看着这道请求(13l 在十道闸之前先判 stewardUserViewingAsk)、底线 / 污染 / 间接构造 / 绝对目标 /
   // 理由 / 每小时上限一道不松。watched / origin 两个事实仍由调用方喂(决策日志与单测要它们),不再参与判定。
   if (f.explicitUnwatch === true) return blocked('not_watched');
   if (!hitList.length || hitList.some(hit => !hit || hit.floor !== false)) return blocked('floor');
@@ -1880,6 +1931,10 @@ function stewardSanitizeBlock(value) {
 const STEWARD_BRIEF_LIMITS = Object.freeze({ supplementChars: 16000 });
 const STEWARD_BRIEF_OPEN = '<steward-brief added-by="steward">';
 const STEWARD_BRIEF_CLOSE = '</steward-brief>';
+// 原话在前,管家的补充另成一块(定时任务由管家安排时的 note 用它)。
+function stewardComposeRelay(words, note) {
+  return String(words || '') + '\n\n' + STEWARD_BRIEF_OPEN + '\n' + stewardSanitizeBlock(note) + '\n' + STEWARD_BRIEF_CLOSE;
+}
 const STEWARD_BRIEF_TRUNCATED = '\n[管家补充已截断:超过 ' + STEWARD_BRIEF_LIMITS.supplementChars + ' 字]';
 // ── 129h playbook 正文(31 号文 §2.7 放①)──────────────────────────────────────────────────
 // 补充与 promptTemplate 不共用预算。后者上限 20000 字
@@ -2663,13 +2718,13 @@ const STEWARD_CONFIG_SECRET_PATTERN = /apiKey|token|secret|password/i;
 
 // free:改错了代价 = 用户看一眼就发现、一键改回;不影响钱、不影响权限、不影响能动世界的范围。
 // 132b(53 号文 §2;用户 2026-09-21「希望能尽量改如意更多的选项」):从「新增键默认最保守、只登记 40 个」改成
-// 逐键判过的三张表 —— 136 起 free 33 / confirm 95(此前 31/93;forbidden 数量随默认表总长浮动,以
+// 逐键判过的三张表 —— 136 起 free 33 / confirm 96(此前 31/93;forbidden 数量随默认表总长浮动,以
 // unit/steward-config-tier.test.js 的 EXPECTED 为准)。判据只有三条(§2.2):
 //   free      改错了一眼看得见、一键改回,不花钱、不改权限、不扩大能动世界的范围;
 //   confirm   会花钱、换执行主体、改「谁能不问就做什么」的边界,或影响用户多久看得见一件事 —— 用户按一下按钮;
 //   forbidden 密钥、数据根与围栏、命令／桌面／工具放行、提示词注入面、自我扩权开关、簿记与用户行为记录。
-// 兜底正则(apiKey|token|secret|password)仍在最前判:含 Tokens 的三个键(stewardContextBudgetTokens /
-// summarySingleShotMaxTokensV1 / budgetGuardTurnTokensV1)因此不进表 —— 不给正则开例外,代价是它们只能在设置页改。
+// 兜底正则(apiKey|token|secret|password)仍在最前判:含 Tokens 的四个键(stewardContextBudgetTokens /
+// summarySingleShotMaxTokensV1 / budgetGuardTurnTokensV1 / autoCompactMaxTokens)因此不进表 —— 不给正则开例外,代价是它们只能在设置页改。
 const STEWARD_CONFIG_TIER_FREE = Object.freeze([
   'locale', 'outputStyle', 'theme', 'uiMode',
   // 管家自身设置(§3.5「管家自身设置除默认权限与自理清单外」)。stewardEnabledV1 与 stewardAutoActions 不在这里:
@@ -2703,7 +2758,7 @@ const STEWARD_CONFIG_TIER_CONFIRM = Object.freeze([
   // 132b:引擎与上下文旋钮 —— 改的是「模型看得见什么、压缩怎么做、一回合多长」,直接影响花费与质量。
   'runtimeOptimizationShadowV1', 'runtimeToolRetrievalV1', 'runtimeObservationReducerV1', 'runtimeObservationRecallV1',
   'runtimeEvaporateBudgetBoundaryV1', 'runtimeHistoryReadDedupV1', 'runtimeSummaryPromptI18nV1', 'runtimeReseedTailUnitsV1',
-  'runtimeReseedReattachFilesV1', 'runtimeSessionNotesV1', 'runtimeSessionNotesInjectV1', 'runtimeSessionNotesMergeV1',
+  'runtimeReseedReattachFilesV1', 'runtimeCompactPrefixReuseV1', 'runtimeSessionNotesV1', 'runtimeSessionNotesInjectV1', 'runtimeSessionNotesMergeV1',
   'runtimeSummaryEntityCheckV1', 'runtimeEstimateBucketsV1', 'runtimeSummarySingleShotV1', 'summarySingleShotMaxOverridesV1',
   'runtimeSummaryFactTableV1', 'summaryFactTableMaxSamplesV1', 'runtimeSummaryRefineV1', 'runtimeBudgetGuardV1', 'budgetGuardWarnRatioV1',
   'runtimeToolTimeBudgetShadowV1', 'runtimeToolTimeBudgetV1', 'toolTimeBudgetWarnMsV1', 'toolTimeBudgetHardMsV1', 'toolByteBudgetShadowBytesV1',
@@ -2717,7 +2772,7 @@ const STEWARD_CONFIG_TIER_CONFIRM = Object.freeze([
   'stewardContextBudgetRatio',
   // 132b:并发与班组 —— 同时跑几个就是同时花几份钱。
   'subagentMaxConcurrent', 'subagentMaxPerTurn', 'agentWorkflowMaxNodes', 'agentNodeWrapUpMs', 'agentTaskPoolPolicy', 'agentTaskPoolAutoCap',
-  'agentAutoModelTiering', 'shellSessionMax', 'agentAutoWake',
+  'agentAutoModelTiering', 'shellSessionMax', 'agentAutoWake', 'agentSubWorkspacesV1',
   // 132b:模型清单(改了它,下一条线程可能跑在另一个模型上)。
   'knownModels', 'extraModels', 'discoverModelsFromProxy',
   // 132b:调度器与安静卡 —— 123 波原本留在 forbidden(「让模型决定用户多久看见」);按用户新拍板改成 confirm:
@@ -2729,6 +2784,11 @@ const STEWARD_CONFIG_TIER_CONFIRM = Object.freeze([
   'usageBudget', 'claudePricing',
   'autoResumeClaudeSessions',
 ]);
+
+// confirm 里【只认亲手按】的几个:会注册任意命令、换出网地址、动预算或管家自己的开关。其余 confirm 键,用户在这条消息里亲口要的就直接改
+// (steward_config_set 的 userQuote,服务端逐字核对);2026-12-22 前,用户说了「改成 X」还要再按一次。
+const STEWARD_CONFIG_PRESS_ONLY = Object.freeze(['externalMcpServers', 'enableMcpDropIn', 'includeWorkbenchMcp', 'browserAutomation', 'modelsApiBase',
+  'stewardEnabledV1', 'stewardAutoActions', 'usageBudget', 'claudePricing', 'permissionMode']);
 
 // forbidden 的【说明性】清册:不是判据(判据是 fail-closed 的「不在上面两张表里」),而是把
 // 那几类在源码里留一份可读的账,免得日后有人以为漏判了。
@@ -2803,7 +2863,7 @@ const STEWARD_CONFIG_HELP = Object.freeze(Object.fromEntries([
   ['browserAutomation', '浏览器自动化目标:system / 指定可执行文件 / CDP 地址', 'Browser automation target: system / executable / CDP URL'],
   ['permissionMode', '新线程默认权限:default / acceptEdits / plan / bypass / auto', 'Default permission for new threads: default / acceptEdits / plan / bypass / auto'],
   ['stewardEnabledV1', '管家总开关', 'Steward master switch'],
-  ['stewardAutoActions', '管家可以自己做的事:重试／续跑／递话／开线程／代答／没做完就续一轮', 'Things the steward may do on its own: retry / resume / relay / newThread / answer / continueUnfinished'],
+  ['stewardAutoActions', '管家可以自己做的事:重试／续跑／递话／开线程／代答／没做完就续一轮／安排到点的定时任务', 'Things the steward may do on its own: retry / resume / relay / newThread / answer / continueUnfinished'],
   ['stewardThreadBriefV1', '自动给每条新线程起名与一句概括(每条花一次钱)', 'Auto-name each new thread with a one-line gist (costs one call each)'],
   ['asrProviderId', '整段语音识别用哪个端点', 'Endpoint for full-clip speech recognition'],
   ['asrModel', '整段语音识别用哪个模型', 'Model for full-clip speech recognition'],
@@ -2821,6 +2881,7 @@ const STEWARD_CONFIG_HELP = Object.freeze(Object.fromEntries([
   ['runtimeSummaryPromptI18nV1', '摘要提示词跟随界面语言', 'Summary prompt follows the UI language'],
   ['runtimeReseedTailUnitsV1', '压缩后按整回合保留尾部', 'Keep whole trailing turns after compaction'],
   ['runtimeReseedReattachFilesV1', '压缩后重附最近读过的文件', 'Re-attach recently read files after compaction'],
+  ['runtimeCompactPrefixReuseV1', '压缩摘要复用服务商缓存', 'Compaction summaries reuse the provider cache'],
   ['runtimeSessionNotesV1', '会话笔记(session-notes.md)开关', 'Session notes (session-notes.md)'],
   ['runtimeSessionNotesInjectV1', '把会话笔记注入提示词', 'Inject session notes into the prompt'],
   ['runtimeSessionNotesMergeV1', '压缩时合并会话笔记', 'Merge session notes during compaction'],
@@ -2866,6 +2927,7 @@ const STEWARD_CONFIG_HELP = Object.freeze(Object.fromEntries([
   ['subagentMaxConcurrent', '子代理同时最多几个', 'Max concurrent sub-agents'],
   ['subagentMaxPerTurn', '一回合最多派几个子代理', 'Max sub-agents per turn'],
   ['agentAutoWake', '后台任务跑完后自动唤醒对话', 'Wake the conversation when background tasks finish'],
+  ['agentSubWorkspacesV1', '几个助手同时跑命令时各用一份项目文件夹', 'Give helpers that run commands at the same time their own copy of the project'],
   ['agentWorkflowMaxNodes', '工作流最多多少个节点', 'Max workflow nodes'],
   ['agentNodeWrapUpMs', '节点自动收尾时限,毫秒(默认 30 分钟;到点只催收尾、不中止,之后无进展或达硬上限(约 2 倍)才中止;0 = 关)', 'Node auto wrap-up time, ms (default 30 min; only nudges at this mark, then stops the node on no progress or at the hard cap (about 2x); 0 = off)'],
   ['agentTaskPoolPolicy', '任务池策略:manual / auto', 'Task pool policy: manual / auto'],
@@ -2938,23 +3000,7 @@ function stewardActConfirmSpec(tool, args) {
     const keys = items.filter(item => item.tier === 'confirm').map(item => item.key);
     return keys.length ? { keys, items } : null;
   }
-  if (name === 'steward_thread_new' || name === 'steward_quick_ask') {
-    const skills = [...new Set([...(Array.isArray(a.skills) ? a.skills : []), ...(Array.isArray(a.requiredSkills) ? a.requiredSkills : [])])];
-    if (!skills.length) return null;
-    const items = skills.slice(0, 8).map(value => ({ key: a.requiredSkills?.includes?.(value) ? 'requiredSkills' : 'skills', value, tier: 'confirm' }));
-    for (const key of ['requiredMcpServers', 'mcpServers']) {
-      if (!Array.isArray(a[key])) continue;
-      for (const value of new Set(a[key].slice(0, 32))) items.push({ key, value, tier: 'confirm' });
-      if (key === 'mcpServers' && !a[key].length) items.push({ key, value: '不使用桥接 MCP', tier: 'confirm' });
-    }
-    return { keys: ['skills'], items, threadResources: true };
-  }
-  if (name === 'steward_skill_toggle') {
-    const skills = Array.isArray(a.skills) ? a.skills : null;
-    if (!skills) return null;
-    const ids = skills.map(one => String((one && typeof one === 'object' ? one.id : one) || '')).filter(Boolean).slice(0, 8);
-    return { keys: ['skills'], items: [{ key: 'skills', value: ids, tier: 'confirm' }] };
-  }
+  // 选用技能不再要确认(2026-12-22 用户:「指定技能也要用户手动确认,太不智能了」):能选到的都是用户自己装好的。
   if (name === 'steward_thread_permission') {
     const caps = (a.capabilities && typeof a.capabilities === 'object' && !Array.isArray(a.capabilities)) ? a.capabilities : null;
     if (typeof caps?.watch === 'boolean') {
@@ -2963,8 +3009,8 @@ function stewardActConfirmSpec(tool, args) {
         { key: 'capabilities.watch', value: caps.watch, tier: 'confirm' },
       ] };
     }
-    if (!caps || caps.desktop !== true) return null;
-    return { keys: ['capabilities.desktop'], items: [{ key: 'capabilities.desktop', value: true, tier: 'confirm' }] };
+    const items = [...(a.permissionMode ? [{ key: 'permissionMode', value: a.permissionMode, tier: 'confirm' }] : []), ...(caps && caps.desktop === true ? [{ key: 'capabilities.desktop', value: true, tier: 'confirm' }] : [])];
+    return items.length ? { keys: items.map(item => item.key), items, threadPermission: true } : null;
   }
   return null;
 }
@@ -3001,8 +3047,8 @@ const STEWARD_DELIVERABLE_CHARS = 4000;
 // 显式开关排在三条判据之前:它是人刚刚按下的意愿,凭什么被「这条线程当初是谁开的」盖掉。
 function stewardWatchedThread(head, sessionId, missionId) {
   if (!head || typeof head !== 'object') return false;
-  if (head.stewardWatch === true) return true;
-  if (head.stewardWatch === false) return false;
+  const explicit = stewardWatchOf(head);
+  if (typeof explicit === 'boolean') return explicit;
   if (head.stewardQuick && typeof head.stewardQuick === 'object') return true;
   if (head.launchedBy === 'steward') return true;
   return String(missionId || '') !== String(sessionId || '');
@@ -3149,7 +3195,7 @@ function threadVisible(head, input) {
 //             (129g:此刻正在跑的那个管家回合是谁触发的。消费者是 13g 的 stewardToolHandler ——
 //              09-workflow 造的工具循环 ctx 里【没有】trigger,不补的话所有按 trigger 分档的闸
 //              在「模型直接调工具」这条调用面上整个失灵。13g -> 13h 是前向边,故走这里)
-//           currentTurnContext() -> { trigger, externalActor? } | null (同步只读；actor仅进程内不透明能力，不持久化)
+//           currentTurnContext() -> { trigger, dispatch?, externalActor? } | null (同步只读；actor仅进程内不透明能力，不持久化)
 // Library owner adapters filled by 13k: normalizePlaybook(raw) -> template|null;
 // loadAllPlaybooks() -> Promise<template[]>; no parallel template repository.
 const StewardHooks = {};

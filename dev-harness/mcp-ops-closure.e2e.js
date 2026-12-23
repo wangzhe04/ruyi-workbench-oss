@@ -356,6 +356,18 @@ function startLegacySseMcp(port, state) {
     let goodPid = 0;
     try { goodPid = Number((fs.readFileSync(path.join(HOME, 'good-pids.txt'), 'utf8').trim().split('\n').pop() || '').trim()) || 0; } catch { /* ignore */ }
     ok(goodPid > 0 && pidAlive(goodPid), 'H0 前置:A 段探针后 stdio-good 活客户端在 (pid ' + goodPid + ')');
+    // 一次只给一个代理用(06ga):是 / 否 / 自动,落盘、回显,正开着的连接不断。
+    const turns = async value => {
+      const r = await post(WP, '/api/mcp/connectors/toggle', { id: 'stdio-good', oneAtATime: value }, hdr);
+      const row = (await get(WP, '/api/mcp/connectors', hdr)).json.connectors.find(c => c.id === 'stdio-good');
+      const saved = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8')).externalMcpServers.find(c => c.id === 'stdio-good');
+      return [r.status, row.oneAtATime, row.oneAtATimeAuto, saved.oneAtATime, saved.enabled].map(String).join(' ');
+    };
+    const answers = [await turns(true), await turns(false), await turns(null)];
+    ok(answers.join('; ') === '200 true false true true; 200 false false false true; 200 null false undefined true', 'H0a 一次只给一个代理用:是 / 否 / 自动都落盘并回显 (' + answers.join('; ') + ')');
+    ok(pidAlive(goodPid), 'H0b 改这一项不断开正开着的连接');
+    const tBadTurns = await post(WP, '/api/mcp/connectors/toggle', { id: 'stdio-good', oneAtATime: 'maybe' }, hdr);
+    ok(tBadTurns && tBadTurns.status === 400, 'H0c 认不出的值 -> 400');
     const t1 = await post(WP, '/api/mcp/connectors/toggle', { id: 'stdio-good', enabled: false }, hdr);
     ok(t1 && t1.status === 200 && t1.json && t1.json.ok === true && t1.json.enabled === false, 'H1 停用 -> 200 ok enabled:false');
     const cfgOff = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));

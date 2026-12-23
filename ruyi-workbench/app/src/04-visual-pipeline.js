@@ -167,14 +167,30 @@ const VisualPipeline = (() => {
         "$stream=New-Object IO.MemoryStream", "[Console]::OpenStandardInput().CopyTo($stream)", "$stream.Position=0",
         "$decoder=[Windows.Media.Imaging.BitmapDecoder]::Create($stream,'IgnoreColorProfile','OnLoad')",
         "if($decoder.Frames.Count -ne 1){exit 2}", "$frame=$decoder.Frames[0]",
+        "$photo=$decoder -is [Windows.Media.Imaging.JpegBitmapDecoder]",
         "$scale=" + MAX_IMAGE_EDGE + ".0 / [Math]::Max($frame.PixelWidth,$frame.PixelHeight)",
-        "$transform=[Windows.Media.ScaleTransform]::new($scale,$scale)",
+        // Phone photos carry their rotation in EXIF, and the new picture has no EXIF.
+        "$o=1", "try{$o=[int]$frame.Metadata.GetQuery('System.Photo.Orientation')}catch{}",
+        "$turn=@{3=180;4=180;5=270;6=90;7=90;8=270}[$o]", "$flip=if(2,4,5,7 -contains $o){-1}else{1}",
+        // Same rule as the Python path: a photo is JPEG at once, the rest when PNG does not fit; then smaller and smaller.
+        "for($i=0;$i -lt 5;$i++){",
+        "$transform=[Windows.Media.TransformGroup]::new()",
+        "$transform.Children.Add([Windows.Media.ScaleTransform]::new($scale*$flip,$scale))",
+        "if($turn){$transform.Children.Add([Windows.Media.RotateTransform]::new($turn))}",
         "$scaled=[Windows.Media.Imaging.TransformedBitmap]::new($frame,$transform)",
-        "$encoder=[Windows.Media.Imaging.PngBitmapEncoder]::new()",
+        "if($photo -or $i){$encoder=[Windows.Media.Imaging.JpegBitmapEncoder]::new(); $encoder.QualityLevel=90}else{$encoder=[Windows.Media.Imaging.PngBitmapEncoder]::new()}",
+        "if($i -and !$photo){",   // JPEG has no transparency: put it on white
+        "$visual=[Windows.Media.DrawingVisual]::new(); $draw=$visual.RenderOpen()",
+        "$box=[Windows.Rect]::new(0,0,$scaled.PixelWidth,$scaled.PixelHeight)",
+        "$draw.DrawRectangle([Windows.Media.Brushes]::White,$null,$box); $draw.DrawImage($scaled,$box); $draw.Close()",
+        "$scaled=[Windows.Media.Imaging.RenderTargetBitmap]::new($scaled.PixelWidth,$scaled.PixelHeight,96,96,[Windows.Media.PixelFormats]::Pbgra32); $scaled.Render($visual)",
+        "}",
         "$encoder.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($scaled))",
         "$out=New-Object IO.MemoryStream", "$encoder.Save($out)",
-        "$out.WriteTo([Console]::OpenStandardOutput())",
-      ].join(';');
+        "if($out.Length -le " + IMAGE_ATTACH_MAX + "){$out.WriteTo([Console]::OpenStandardOutput()); break}",
+        "if($photo -or $i){$scale*=0.7}",
+        "}",
+      ].join('\n');
       out = await runScaler(nodePath.join(process.env.SystemRoot, 'System32','WindowsPowerShell','v1.0','powershell.exe'),
         ['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')]);
     } else {

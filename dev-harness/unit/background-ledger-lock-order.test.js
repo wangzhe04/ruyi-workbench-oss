@@ -7,7 +7,7 @@ const fs = require('node:fs'), path = require('node:path'), crypto = require('no
 const { functionBlock, constBlock } = require('../lib/source-slice');
 const { backgroundLedgerFixture } = require('../lib/background-ledger-fixture');
 const source = fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/src/02-session-store.js'), 'utf8');
-const functions = ['withJournalWriteLock', 'journalRollback', 'journalRollbackContents', 'rewindSessionArtifactContents',
+const functions = ['withJournalWriteLock', 'journalRollback', 'journalRollbackContents', 'journalUndoOrder', 'journalRemoveEmptyTree', 'rewindSessionArtifactContents',
   'workspaceBaselinePathKey', 'reserveWorkspaceJournalFiles', 'journalPhysicalTarget', 'journalCurrentFileImage', 'journalImagesMatch'];
 const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
 async function bounded(promise, label) {

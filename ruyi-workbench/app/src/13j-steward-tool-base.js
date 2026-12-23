@@ -544,7 +544,25 @@ function stewardMarkTurnTainted(ctx, by) {
 // 返回这一回合读过外界内容的来源(工具名,去重保序);空数组 = 干净。
 function stewardTurnTaintedBy(ctx) {
   const set = _stewardTurnTaint.get(stewardTaintKeyOf(ctx));
-  return set ? [...set] : [];
+  return [...new Set([...(ctx?.actTaint || []), ...(set || [])])];   // actTaint:用户按的那枚按钮是哪一回合提的,那一回合读过什么(13q)
+}
+
+// 这一回合读过线程正文 / 搜索结果没有(同一把钥匙,另一本账)。它不是外部内容,照常能派活;只影响「用户没点名时,他说的是哪一条」(stewardUserAskedFor)。
+const _stewardTurnThreadReads = new Map();
+function stewardMarkTurnReadThreads(ctx) {
+  _stewardTurnThreadReads.set(stewardTaintKeyOf(ctx), true);
+  while (_stewardTurnThreadReads.size > 64) _stewardTurnThreadReads.delete(_stewardTurnThreadReads.keys().next().value);
+}
+function stewardTurnReadThreads(ctx) { return _stewardTurnThreadReads.has(stewardTaintKeyOf(ctx)); }
+
+// 管家读过外部内容之后派出去的活:标记跟着线程走(与 10 的粘性污染位同一格、同一形状),代批闸据此把那条线程的对外发送、推送远端交回给用户。
+// 用户在抽屉里亲自敲给线程的(ctx.verbatim)是他的原话,管家读过什么与它无关,不带。
+function stewardCarryTaint(ctx) {
+  if (ctx?.verbatim === true) return null;
+  // 管家上一条回复里读过网页、文件,用户接着回一句「好」:这一回合派的活多半就是那些内容引出来的,标记接着带。
+  const last = (ctx?.session?.messages || []).findLast(m => m?.role === 'assistant' && Number(m.turnSeq) < Number(ctx.session.turnSeq));
+  const by = [...new Set([...stewardTurnTaintedBy(ctx), ...(last?.steward?.taintedBy || [])])];
+  return by.length ? { by: ('steward:' + by.join('/')).slice(0, 80), at: nowIso(), turnSeq: 0 } : null;
 }
 
 // 129f:管家主动叫人的滚动一小时窗口。与代批那个窗口同一个模具(只在内存、进程重启重新开始数),
@@ -659,6 +677,77 @@ function stewardExemptDelegatedLog(delegatedMeta) {
   } catch { /* 审计旁路:写不进去不反噬已经落定的决定 */ }
 }
 
+// ── 线程深读(13k stewardImplThreadRead)的行文字:工具一行、工具全文、附件名、按词找回合 ──
+function stewardToolCallLine(call, cursor = '') {
+  const name = stewardSanitizeText((call && call.name) || 'tool');
+  let inputHint = '';
+  try {
+    const raw = JSON.stringify((call && call.input) || {});
+    // 107-S1 ⑥(46 号文 §5 ⑦b M4):入参提示【先脱敏再裁】。修前这里是 `JSON.stringify(input)` 原样裁 160 字
+    // 交给管家模型并落盘(steward_thread_read 的结果进提示词、也进那一轮的会话文件)——
+    // 而同一个文件里 B1 的摘录管线(:1073)早就立了「命令原文先 redact」,两处分叉。
+    // redact 住在 04,13k→04 是既有边(:1073 用的就是它),零新增依赖。
+    // 顺序照 S0 的教训:redact 在裁剪【之前】—— 先裁 160 字会把密钥切成半截,正则一条都咬不到。
+    inputHint = stewardSanitizeText(redact(raw), true).slice(0, 160);
+  } catch { inputHint = '{…}'; }
+  let resultChars = 0;
+  try { resultChars = JSON.stringify((call && call.result) != null ? call.result : '').length; } catch { resultChars = -1; }
+  // 第二轮工具走查(F15):修前只有结果长度,失败的 {ok:false,error} 也有几十~几百字符,看不出成败 ——
+  // 而「线程为什么卡住」恰恰最需要知道哪一步失败了。成败取结果对象自己的 ok(失败信封都是 {ok:false,…},
+  // 或带 error / threw 字段);拿不到结果(Claude 引擎只记调用不记结果)或结果是裸文本时诚实地给 null,不猜。
+  const verdict = stewardToolCallVerdict(call);
+  const mark = verdict === true ? ' ✓' : verdict === false ? ' ✗失败' : '';
+  // 工具输出只给长度(与既有 observation reducer 的缩减视图同一诚实口径:不给全文,给可回读的把手)。
+  return `[工具] ${name} ${inputHint} → ${resultChars >= 0 ? resultChars + ' 字符' : '不可序列化'}${mark}${call && call.id ? ' (id=' + stewardSanitizeText(call.id) + ')' : ''}${cursor && resultChars > 2 ? ' (全文 cursor=' + cursor + ')' : ''}`;
+}
+// 这一步的完整参数与结果(先脱敏再中和)。字符串字段直接铺开,不再套一层 JSON 转义。
+function stewardToolCallText(call) {
+  const plain = value => typeof value === 'string' ? value : value && typeof value === 'object' && !Array.isArray(value)
+    ? Object.entries(value).map(([k, v]) => k + ': ' + (typeof v === 'string' ? v : JSON.stringify(v))).join('\n') : JSON.stringify(value ?? null);
+  return stewardSanitizeBlock(stewardForeignProjection(redact('[参数]\n' + plain(call.input || {}) + '\n[结果]\n' + plain(call.result))));
+}
+function stewardToolCallVerdict(call) {
+  const result = call && call.result;
+  if (!result || typeof result !== 'object' || Array.isArray(result)) return null;
+  if (result.ok === false || result.threw || result.error) return false;
+  if (result.ok === true) return true;
+  return null;
+}
+// 随消息发的文件:名字、大小,还在不在。受保护的图片不给名字(隐私模式)。
+function stewardAttachmentNames(list) {
+  return (Array.isArray(list) ? list : []).slice(0, 12).filter(Boolean).map(file => file.protectedImage || !file.path ? '[受保护的附件]'
+    : stewardSanitizeText(redact(String(file.name || 'file')), true) + (Number(file.size) > 0 ? ` (${Math.max(1, Math.round(file.size / 1024))} KB` : ' (') + (fs.existsSync(file.path) ? ', 原件 ' + stewardSanitizeText(file.path, true) + ')' : ', 原件已不在)'));
+}
+// 尖括号中和成了全角:抄代码、命令、HTML 的时候要换回来,不说模型就得自己猜原文是哪一种。
+function stewardAngleNote(texts) {
+  return texts.some(text => /[＜＞]/.test(text)) ? { note: '正文里的 < > 显示成了全角 ＜＞。要抄代码、命令或 HTML 时换回 < >。' } : {};
+}
+// 含这些词的回合(行 → 回合号的集合)。outputOf(行号):这一行工具输出的全文 —— 已经脱敏,不能拿 find 去试密钥。
+function stewardTurnsHolding(rows, words, beforeTurnSeq, outputOf) {
+  const said = new Map();
+  rows.forEach((row, i) => {
+    if (beforeTurnSeq != null && !(row.turnSeq < Number(beforeTurnSeq))) return;
+    const output = outputOf(i).toLowerCase();
+    if (output && words.some(word => output.includes(word))) row.matched = true;
+    said.set(row.turnSeq, (said.get(row.turnSeq) || '') + '\n' + row.text.toLowerCase() + (row.matched ? '\n' + output : ''));
+  });
+  const having = how => [...said].filter(([, text]) => words[how](word => text.includes(word))).map(([seq]) => seq);
+  const all = having('every');
+  return new Set(all.length ? all : having('some'));
+}
+
+// steward_thread_new 点名的服务商与模型(名字或 id)。没点名 → null;认不出 → { fail },排在建会话之前。
+function stewardPickedRoute(args, config) {
+  // 用户点名了服务商:修前没有这个参数,管家照样把线程开在默认那家,活没人做,还要用户自己去切。
+  const asked = String(args.provider || '').trim() ? findChatProvider(config, args.provider) : null;
+  if (asked && !asked.provider) return { fail: stewardFail('invalid_request', `没有叫「${stewardSanitizeText(args.provider).slice(0, 80)}」的服务商。可用的:${asked.list.map(p => stewardSanitizeText(providerName(p))).join('、').slice(0, 600)}`, { reason: 'provider_unavailable' }) };
+  const askedModel = String(args.model || '').trim(), offered = asked ? (asked.provider.models || []).map(m => m && typeof m === 'object' ? m : { id: String(m) }) : [];
+  const pickedModel = askedModel ? offered.find(m => m.id === askedModel || m.label === askedModel) : null;
+  if (askedModel && !asked) return { fail: stewardFail('invalid_request', 'model 要和 provider 一起填') };
+  if (askedModel && offered.length && !pickedModel) return { fail: stewardFail('invalid_request', `「${stewardSanitizeText(providerName(asked.provider))}」没有这个模型。可用的:${offered.map(m => stewardSanitizeText(m.id)).join('、').slice(0, 400)}`, { reason: 'model_unavailable' }) };
+  return asked && { providerId: asked.provider.id, model: String(pickedModel && pickedModel.id || askedModel || asked.provider.model || offered[0] && offered[0].id || '') };
+}
+
 // 转交只接受仍存在的上传件。以 id/name 在 uploads 内重新定位,不相信客户端的 path/size。
 // An id is a selector, never a path or permission. A pressed proposal belongs to the
 // turn that made it: the stored reply supplies that turn, never the client.
@@ -749,6 +838,28 @@ async function stewardCurrentUserMessage(ctx) {
   const row = find(ctx.session) || find(await loadSession(ctx.session.id, 0, 0, SESSION_LOAD_OMIT_PROVIDER).catch(() => null));
   return row && !row.meta?.origin ? row : null;
 }
+// 这段话是不是他自己说过的:逐行对着他在这条对话里说过的话找(管家转述、改写的不算)。
+async function stewardSaidByUser(ctx, text) {
+  const flat = value => String(value == null ? '' : value).replace(/\s+/g, ' ').trim(), lines = String(text || '').split(/\n+/).map(flat).filter(Boolean);
+  const rows = [await stewardCurrentUserMessage(ctx), ...(ctx?.session?.messages || []).filter(m => m?.role === 'user' && (!m.meta?.origin || m.meta.origin === 'external-owner'))];
+  const said = rows.filter(Boolean).map(m => flat(m.content)).filter(Boolean);
+  return lines.length > 0 && lines.every(line => said.some(one => one.includes(line)));
+}
+// 提问的内层编号与选项:管家要替用户答题,steward_decide 认的是这几个编号,不是外层那一个。
+function stewardPendingQuestionIds(iv) {
+  if (iv?.type !== 'question' || !Array.isArray(iv.questions)) return {};
+  return { questions: iv.questions.filter(Boolean).slice(0, 3).map(one => ({ questionId: String(one.id || ''), question: stewardSanitizeText(String(one.question || one.header || '')).slice(0, 400),
+    options: (one.options || []).filter(Boolean).slice(0, 8).map(option => ({ id: String(option.id || ''), label: stewardSanitizeText(String(option.label || '')).slice(0, 120) })) })) };
+}
+// 只有一道题时,编号写成了外层那个、选项写成了标签原文,照样知道他指的是哪一个。对不上的一个都不猜。
+function stewardFillQuestionIds(payload, questions, interventionId) {
+  const rows = payload?.answer?.answers, only = questions.length === 1 ? questions[0] : null;
+  if (!only || !Array.isArray(rows) || rows.length !== 1 || !rows[0] || typeof rows[0] !== 'object') return payload;
+  const row = { ...rows[0] }, options = (only.options || []).filter(Boolean);
+  if (['', String(interventionId || '')].includes(String(row.questionId || ''))) row.questionId = only.id;
+  if (Array.isArray(row.selectedOptionIds)) row.selectedOptionIds = row.selectedOptionIds.map(id => { const same = options.filter(one => String(one.label || '').trim() === String(id).trim()); return !options.some(one => one.id === id) && same.length === 1 ? same[0].id : id; });
+  return { ...payload, answer: { ...payload.answer, answers: [row] } };
+}
 // 「名字叫 X」「叫做「X」」「call it X」:任务名是用户起的。只是从原话里摘出来的一段不算。
 function stewardUserNamed(said, title) {
   const name = String(title || '').trim();
@@ -781,6 +892,52 @@ async function stewardUserAskedWatch(ctx, watch, title, otherTitles = []) {
 // 其它任务的名字:用户那句话同样说得通另一条时,看管就不直接切。读不到清单按「说不准」办。
 async function stewardOtherThreadTitles(sessionId) {
   return (await listSessions()).filter(meta => meta.id !== sessionId && meta.kind !== 'steward').map(meta => String(meta.title || ''));
+}
+
+// 用户在线程里时,交给管家的线程照管(2026-12-22 用户拍板,改掉 121-K3 的「坐着就不动手」):他随时可以插话或停止。
+//   · stewardSeatedByUser   —— 用户在这条线程里。只用来不重复叫人,以及没交给管家的线程不自己动(stewardNotHandedOver)。
+//   · stewardUserViewingAsk —— 它的提问 / 权限弹窗正摆在用户面前(2026-10 用户:这时不要插手)。只拦替他答这一道:
+//                              代批(13l steward_decide)与代答(stewardAnswerGate);收起或走开一分钟就放开。
+// 插话与停止优先靠别处的判据:stewardStoppedTarget、13q 的递话通道(只插话不顶替)、stewardWatch:false。
+// 事实源是 13r 的在场快照(经 EventStreamHooks,13k 拼在 13r 之前)。读不到当没人在:这是打扰纪律,不是权限门。
+function stewardPresenceHas(sessionId, match) {
+  const sid = String(sessionId || '');
+  return Boolean(sid) && stewardPresenceRows().some(row => Boolean(row) && match(row, sid));
+}
+function stewardUserViewingAsk(sessionId) {
+  return stewardPresenceHas(sessionId, (row, sid) => Array.isArray(row.viewing) && row.viewing.includes(sid));
+}
+function stewardSeatedByUser(sessionId) {
+  return stewardUserViewingAsk(sessionId)
+    || stewardPresenceHas(sessionId, (row, sid) => row.lens === 'classic' && String(row.sessionId || '') === sid);
+}
+
+// 这句是谁的主意,写在答案里一起递过去:线程分不出那句话是用户说的还是管家定的。
+function stewardSpeaksEnglish(config) { return String(config && config.locale || '').startsWith('en'); }
+function stewardAnswerAsOwn(message, used, english) {
+  const quoted = used && !used.judgement && (used.briefRef || (used.memoryIds || []).length);
+  if (english && quoted) return `${message}\n\n[The steward gave this answer ${used.briefRef ? `from what the user said when handing over the task: "${used.briefRef}"` : 'from a rule the user has set'}. The user did not say it just now. If it does not fit, stop and ask the user.]`;
+  if (english && used && used.judgement) return `${message}\n\n[The steward decided this for the user, who has not said it. Reason: ${used.judgement}. If it conflicts with the brief, stop and ask the user.]`;
+  if (quoted) return `${message}\n\n[这是管家按用户${used.briefRef ? `交办时说过的「${used.briefRef}」` : '定过的规矩'}代答的,不是用户现在说的。如果对不上,先停下来问用户。]`;
+  return used && used.judgement ? `${message}\n\n[这是管家替用户拿的主意,用户没有亲口说过。理由:${used.judgement}。如果与委托相冲突,先停下来问用户。]` : message;
+}
+
+// ── 文字进线程,标记跟着进 ──
+// 管家读过外部内容(网页、文件、交付)之后写给线程的话:目标会话落 stewardTaint(与 10 的粘性污染位同一格),代批闸据此把那条线程的
+// 对外发送、推送远端交回给用户。活回合写登记表里那一份(引擎收尾时随它落盘),空闲的走会话的读改写。返回 false = 落不上,这句话不能自己递。
+async function stewardTaintThread(sessionId, taint) {
+  if (!taint) return true;
+  const live = activeChildren.get(String(sessionId || ''));
+  if (live) {
+    if (!live.session || typeof live.session !== 'object') return false;
+    if (!live.session.stewardTaint) live.session.stewardTaint = taint;
+    return true;
+  }
+  const written = await mutateSession(sessionId, fresh => fresh.stewardTaint ? { abort: true } : void (fresh.stewardTaint = taint), { writer: 'steward_taint' }).catch(() => null);
+  return Boolean(written && (written.ok || written.value === true));
+}
+function stewardTaintUndeliverable(ctx, sessionId) {
+  return stewardFail('propose_required', `我这一回合读过外部内容(${stewardTurnTaintedBy(ctx).join('/')}),这条线程现在记不下「读过外部内容」的标记,这句话先交给用户`, { reason: 'steward_turn_tainted', selfTaintBy: stewardTurnTaintedBy(ctx), sessionId });
 }
 
 // ── 同一句话不递第二遍 ──

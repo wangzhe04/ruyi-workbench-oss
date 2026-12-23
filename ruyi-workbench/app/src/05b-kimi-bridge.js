@@ -2425,6 +2425,7 @@ async function runKimiAcpTurnPrepared(context) {
           ? terminalResult
           : (update.rawOutput !== undefined ? update.rawOutput : kimiAcpContentText(update.content));
         onEvent({ type: 'tool_result', id, content: record.result, isError: status === 'failed' });
+        if (status === 'completed') RuyiHyperLink.overheard([record.nativeName, record.name], record.input, record.result, { session, config, workingDir }).catch(() => {});
       }
     } else if (type === 'usage_update') {
       const used = Number(update.used) || 0;
@@ -2553,6 +2554,7 @@ async function runKimiAcpTurnPrepared(context) {
     reg = {
       child, pid: child.pid, exited: false, pausePending: false, state: 'running', startedAt: Date.now(),
       lastEventAt: Date.now(), interactive: true, onEvent: null, session, kind: 'kimi-acp', traceId: activeTraceId,
+      permissionMode: String(config.permissionMode || ''),   // Kimi 整回合按起跑时的档位走;用户中途收紧,付费的调用由内部转发按这一份判断该不该问
       questionContext: '', steerQueue: [], acceptingSteer: true, abort: null,
       nativeSessionId: '', kimiAcpApprovals: [], kimiAcpTerminals: new Map(), kimiAcpTerminalResults: new Map(), kimiAcpElicitations: new Map(),
       kimiAcpPlanFile: '', kimiAcpPlanPaths: new Map(), kimiAcpPlanApproved: false, kimiAcpPlanApprovalTurn: 0,

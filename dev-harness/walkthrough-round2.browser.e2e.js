@@ -587,10 +587,10 @@ try {
     try { stored = localStorage.getItem(${JSON.stringify(SHELL_MODE_KEY)}) || ''; } catch { stored = ''; }
     return { mode: document.documentElement.getAttribute('data-shell-mode') || '', stored };
   })()`);
-  ok(duringHold.mode === 'classic',
-    `E1 扣住期间画面停在【工作台】（预绘写 steward → bind 期 canEnterSteward() 恒 false 回落 classic；实得 ${duringHold.mode}）—— 这就是「同值」的由来`);
+  ok(duringHold.mode === 'steward',
+    `E1 扣住期间画面停在预绘的【管家】，不先闪一屏工作台（3.1 收尾走查；实得 ${duringHold.mode}）`);
   ok(duringHold.stored === '',
-    `E1b 此刻本机偏好还是空的（实得「${duringHold.stored}」）—— 默认落点因此会在 config 到达后把画面翻成管家`);
+    `E1b 此刻本机偏好还是空的（实得「${duringHold.stored}」）—— 用户没选过，默认落点照旧由 config 到达后那一处定`);
 
   await cdp.evaluate(`(() => {
     const b = document.querySelector('#lensSeg [data-lens="classic"]');
@@ -605,7 +605,7 @@ try {
   })()`);
   ok(held.releasedAt === 0, 'E2a 这一下点击确实发生在延迟窗里（/api/status 还扣着）');
   ok(clicked.stored === 'classic',
-    `E2 点「工作台」这一下【没有被同值早退吞掉】：本机偏好当场写成 classic（实得「${clicked.stored}」）`);
+    `E2 点「工作台」这一下当场算数：本机偏好写成 classic（实得「${clicked.stored}」）`);
 
   ok(Boolean(await waitForEval(cdp, READY, 600)), 'E3a 放行后首屏就绪（config 到了、boot 走完）');
   ok(held.releasedAt > 0 && (held.releasedAt - held.firstAt) >= HOLD_MS - 50,

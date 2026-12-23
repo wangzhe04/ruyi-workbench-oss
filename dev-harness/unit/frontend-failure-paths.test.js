@@ -758,6 +758,7 @@ test('⑭ 首页任务卡：能力没定先画、隔一会儿再取、定了就�
   const calls = () => apiCalls.filter(c => c.url.endsWith('/api/playbooks')).length;
   apiHandler = url => (url.endsWith('/api/playbooks') ? reply() : { ok: true });
   state.currentSession = null;
+  state.status = state.status || {};   // 起始页在配置到手之前只画「正在加载」；清单总是在那之后才取
   state.sessions = [{ id: 'sess_pb' }];
   const shared = document.getElementById('messages');   // ⑬ 留下的那一个先摘下,收尾再挂回去
   if (shared) shared.remove();

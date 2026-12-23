@@ -56,6 +56,19 @@ When `warnings` indicates that the body walks sideways or that the rhythm may be
 
 `motion_plan` and `motion_guide` can be used directly in read-only and plan modes. This allowance applies only to registered motion components; if another server provides a tool with the same name, it is still treated under execution permission. `motion_keyframe` submits a task and always requires execution permission.
 
+### Several performers, several cars, performance and sound
+
+When the engine has these four tools, the workbench waits for them, records them and resumes them like any other job:
+
+| Tool | What you get | In the workbench |
+|---|---|---|
+| `motion_scene` | A scene of people who touch each other, one master per person with a common start | One row per person in the library, with the name of the performer. The viewer file, the GLB and the films of the whole scene stand on every row |
+| `motion_fit` | One performance carried to other cars, doors or chairs, up to 12 at once | One row per car, with its name and whether this take fits. If one take does not fit, the workbench picks none of them by itself |
+| `motion_perform` | Another style, life in the holds, face, hair or beat on a finished take | A new master, the source stays. If a contact of a hand or foot moved, it is marked as not passed |
+| `motion_listen` | Beats, accents and pauses of a sound | A report without a master. Give the beats to `tempo` of `motion_keyframe` |
+
+To put a scene on a timeline, give all performers the same `atMs` and a track each. Film the whole scene with `kimodo_review` and the `scene.json` of the job. To look at one person, use their own `motion.npz`.
+
 When the scene has objects, check `placement` in the `motion_editor_import` result (`xMetres`, `zMetres`, Y axis up, same origin as the object) and place the character at that position. The panel displays “Character position”. When `yawDegrees` is present, also rotate the character around the Y axis by that angle. If there is no `placement`, the character stays at the origin.
 
 The import result and `motion_editor_inspect` may include `characterScale`, which indicates the character's scale as a multiple of the standard skeleton. The panel displays “Character scale”. When the motion must touch an object of fixed size, pass it to `motion_keyframe` to re-create the motion; still write coordinates as real meters in the scene.
@@ -416,6 +429,8 @@ Use `startMs` and `endMs` to specify the start and end on the project timeline; 
 Pass the returned `brief` unchanged to `action=brief` to check inventory only; this grants at most one local audition allowance. The draft itself does not change the timeline, start generation, or submit media content. If no stock of equal length exists, check the filter conditions first. When a new shot is needed, explicitly authorize the candidate count, generation count, frame step, and review allowance, then run a pre-check once. Only after measuring the actual performance points should you use the multi-anchor alignment in the next section to confirm the error.
 
 ## Align multiple motion moments to the same voice recording
+
+When the lines come from the [local voice](ruyi-voice_EN.md) of Ruyi, the start and end of every word are known, usually within 20 ms. Neither subtitles nor a transcription are needed. `12:door@4020-4550` in the result means sync point 12 (`cueIndex:12`) from 4020 to 4550 ms. Put the reference of type `audio.speech` on the timeline, use the number of its layer as `cueLayer` and go on with step 3 below. `precision` is then `word`. A single line (type `audio.line`) keeps the numbers of its words, and its times count from the start of that line. Put the stroke of a gesture on the start of the word or at most 0.1 s before it.
 
 1. Confirm that `file_read` uses `hyperlinkAsset:true` for audio, SRT, or WebVTT in the project. `precision:chunk` from `audio_transcribe` is a decoding window. Do not divide a whole window evenly among several spoken lines. Subtitle boundaries are times provided by the creator and still require listening verification.
 2. First use `hyperlink_select` to save the timeline with layers. For example, layer 0 is the main motion, layer 1 is timed subtitles, layer 2 is the original audio, and layer 3 is the transcription result and depends on layer 2. Use `hyperlink` with `action:timeline` to confirm the track numbers, revision, and each layer's `index`. Source frames and subtitle numbers start at 0. When outside the preview window, look up the original time using `sourceStartMs`.

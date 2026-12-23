@@ -343,6 +343,8 @@ const render = (described, lang) => TEXT[lang][described.key](described.params);
   const none = normalizeSchedulerTask({ ...base, target: { mode: 'new-session' } }, now);
   ok(none.ok === true && !('tier' in none.task.target) && JSON.stringify(none.task.target) === '{"mode":"new-session"}',
     '⑧ 判据 ③:不带 tier -> target 里【没有】tier 键(与修前逐字节同形;实得 ' + JSON.stringify(none.task && none.task.target) + ')');
+  const fresh = normalizeSchedulerTask({ ...base, target: { mode: 'new-session', fresh: true } }, now), odd = normalizeSchedulerTask({ ...base, target: { mode: 'new-session', fresh: 'yes' } }, now);
+  ok(JSON.stringify(fresh.task.target) === '{"mode":"new-session","fresh":true}' && !('fresh' in odd.task.target), '⑧ 「每次都新开」只认 true');
   const empty = normalizeSchedulerTask({ ...base, target: { mode: 'new-session', tier: '' } }, now);
   ok(empty.ok === true && !('tier' in empty.task.target), '⑧ 空串 tier 不落字段');
   const bogus = normalizeSchedulerTask({ ...base, target: { mode: 'new-session', tier: 'deepseek' } }, now);

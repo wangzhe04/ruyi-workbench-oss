@@ -24,7 +24,7 @@ function fixture() {
     proxyModelsCacheMemo: null, proxyModelsCacheMemoState: null, proxyModelsCacheChains: new Map(),
     readConfig: async () => { if (state.switchError) throw new Error('unknown switch'); return { workDataEncryptionV1: state.enabled }; },
     atomicWriteJson: async (...args) => { state.writes++; if (state.writeGate) await state.writeGate; if (state.failWrite) throw Object.assign(new Error('full'), { code: 'ENOSPC' }); return fx.atomicWriteJson(...args); },
-    fetchProxyModels: async () => state.proxy };
+    fetchProxyModels: async () => state.proxy, findChatProvider: () => ({ list: [], provider: null }), providerName: p => p.id };
   const constants = ['MODEL_PRESETS', 'MODEL_TIER_LABEL', 'MODEL_TIER_USE', 'CLAUDE_ALIAS_IDS'];
   const names = ['proxyModelsCacheFailure', 'proxyModelsCacheStore', 'readProxyModelsCache', 'getProxyModelsCache', 'setProxyModelsCache', 'offlineModelList', 'modelCapabilityTier', 'buildModelHint', 'tierModelForNode', 'resolveNodeModel', 'discoverModels'];
   const code = chain + '\n' + sliceBlock(source, 'const PROXY_MODELS_CACHE_PATH', 'let proxyModelsCacheMemo') + '\n' + constants.map(name => constBlock(source, name)).join('\n') + '\n' + names.map(name => functionBlock(source, name)).join('\n');

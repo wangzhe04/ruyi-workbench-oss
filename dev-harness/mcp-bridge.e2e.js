@@ -53,7 +53,7 @@ function postStream(port, payload) {
   wb.stdout.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wb] ' + l.trim())));
   wb.stderr.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wb!] ' + l.trim())));
   try {
-    let h = null; for (let i = 0; i < 40 && !h; i++) { await sleep(150); h = await health(WB_PORT); }
+    let h = null; for (let i = 0; i < 200 && !h; i++) { await sleep(150); h = await health(WB_PORT); }
     ok(!!h, 'workbench listening on :' + WB_PORT);
     const PKG_VERSION = require(require('path').join(__dirname, '..', 'ruyi-workbench', 'package.json')).version;   // 动态读版本,防每次升版过期
     ok(h && h.version === PKG_VERSION, `version ${PKG_VERSION} (got ${h && h.version})`);

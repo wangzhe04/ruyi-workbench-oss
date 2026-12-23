@@ -114,6 +114,8 @@
   /* 2026-09-24：头部下沿多留一档 —— 名字＋一行状态之后紧跟对话流的第一句，修前两者贴得只有 8px。 */
   padding: var(--sp-5) 0 var(--sp-3);
 }
+/* 头部那两枚钮不许被压窄（英文下被齐腰切成「Task decisio」）：要让的是旁边那行状态字 */
+.steward-header > .steward-act { flex: none; }
 .steward-header-text {
   display: flex;
   flex-wrap: wrap;

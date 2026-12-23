@@ -24,6 +24,9 @@ assert.match(navigation, /await setProviderReasoningEffort\(provider\.id, select
 // 一起没了消费者），改钉它现在真正的读面 —— 菜单里那个下拉的每一项都查目录，两套键各一条。
 assert.match(navigation, /thinkingEffort\.\$\{value \|\| .default.\}/);
 assert.match(navigation, /provider\.reasoningEffort\.\$\{value \|\| .default.\}/);
+// 中途改强度会让服务商把前文按原价重算一次:选的地方就说清楚。
+assert.match(navigation, /t\('modelMenu\.effortRebillHint'\)/);
+for (const locale of ['zh-CN', 'en-US']) assert.ok(JSON.parse(fs.readFileSync(path.join(root, '..', 'locales', `${locale}.json`), 'utf8'))['modelMenu.effortRebillHint']);
 assert.doesNotMatch(providers, /provider\.reasoningEffortHint/);
 assert.doesNotMatch(providers, /const effort = el\('label', 'check prov-reason'\)/);
 // 2026-10：卡片里的下拉走协议表导出的候选、写同一个 p.reasoningEffort，且随「推理链」开关置灰（不隐藏）。

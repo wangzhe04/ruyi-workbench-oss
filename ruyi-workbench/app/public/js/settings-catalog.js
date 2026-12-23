@@ -92,6 +92,7 @@ export const SETTINGS_CATALOG = Object.freeze([
     id: 'setcatContext', tab: 'limits', titleKey: 'settings.catalog.context.title',
     fields: [
       { key: 'autoCompactThreshold', type: 'number', scale: PCT, min: 50, max: 95, unitKey: 'settings.catalog.unit.percent', fallback: 0.85 },
+      { key: 'autoCompactMaxTokens', type: 'number', min: 20000, max: 2000000, zeroOff: true, unitKey: 'settings.catalog.unit.tokens', fallback: 0 },
       { key: 'shellSessionMax', type: 'number', min: 1, max: 24, fallback: 6 },
     ],
   },
@@ -101,6 +102,7 @@ export const SETTINGS_CATALOG = Object.freeze([
       { key: 'agentTaskPoolPolicy', type: 'select', options: ['manual', 'auto-capped', 'off'], optionKeyPrefix: 'settings.catalog.taskPool.', fallback: 'manual' },
       { key: 'agentTaskPoolAutoCap', type: 'number', min: 0, max: 64, fallback: 3, dependsOn: { key: 'agentTaskPoolPolicy', equals: 'auto-capped' } },
       { key: 'agentAutoModelTiering', type: 'toggle', fallback: false },
+      { key: 'agentSubWorkspacesV1', type: 'toggle', fallback: true },
     ],
   },
   {
@@ -182,6 +184,7 @@ export const SETTINGS_CATALOG = Object.freeze([
       { key: 'runtimeSummaryRefineV1', type: 'toggle', fallback: false },
       { key: 'runtimeSummaryEntityCheckV1', type: 'toggle', fallback: true },
       { key: 'runtimeSummaryPromptI18nV1', type: 'toggle', fallback: true },
+      { key: 'runtimeCompactPrefixReuseV1', type: 'toggle', fallback: true },
       { key: 'runtimeSessionNotesV1', type: 'toggle', fallback: true },
       { key: 'runtimeSessionNotesInjectV1', type: 'toggle', fallback: true, dependsOn: { key: 'runtimeSessionNotesV1', equals: true } },
       { key: 'runtimeSessionNotesMergeV1', type: 'toggle', fallback: true, dependsOn: { key: 'runtimeSessionNotesV1', equals: true } },

@@ -189,7 +189,7 @@ try {
   const r1 = await decide('w2steward', 'iv_payload');
   ok(r1 && r1.ok === false && r1.error === 'propose_required' && r1.blockedBy === 'web_payload', `P1 S1:带载荷的 web_fetch 待决,管家不代批(实得 ${brief(r1)})`);
   const r2 = await decide('w2steward', 'iv_egress');
-  ok(r2 && r2.ok === false && r2.error === 'propose_required' && r2.blockedBy === 'network_egress', `P2 S2:网络外发的脚本待决,管家不代批(实得 ${brief(r2)})`);
+  ok(r2 && r2.ok === false && r2.error === 'propose_required' && r2.exemptCategory === 'network', `P2 S2:网络外发的脚本待决:走代批的那几道闸(2026-12-22),这里线程没在跑,仍交回用户(实得 ${brief(r2)})`);
   const r3 = await decide('w2steward', 'iv_dataroot');
   ok(r3 && r3.ok === false && r3.error === 'propose_required' && r3.blockedBy === 'dataroot_read', `P3 S2:读数据根密钥的脚本待决,管家不代批(实得 ${brief(r3)})`);
   const r4 = await decide('w2steward', 'iv_plain');

@@ -55,10 +55,11 @@ ok(/stewardMaxCostPerDay:\s*5,/.test(configSrc), '默认值: stewardMaxCostPerDa
 // 把「替我回答线程的提问」也给出去(一格两权,用户按的时候看不见第二个)。
 // 136(用户 2026-09-23「管家不够省心」):relay 默认 false → true —— 递话是管家本职,默认只提议
 // 等于每句话都多问一遍。answer 仍默认关。不迁移存量(117m-A1 同一条纪律:显式落过 false 的原样保留)。
+// 2026-12-22(用户拍板「全面的,扩充管家的权限」):answer 默认开;第七格 schedule = 到点的定时任务先由管家安排,默认开。
 // 第六格 continueUnfinished(2026-10「像这种情况,管家要能自主让线程恢复啊」):回合收了但任务没做完就自己续一轮,**默认开**
 // (有上限、记流水、受每小时回合数与日费用约束,见 13m 的 STEWARD_CONTINUE_*);关掉就退回只提议。
-ok(/stewardAutoActions:\s*\{\s*retry:\s*true,\s*resume:\s*null,\s*relay:\s*true,\s*newThread:\s*true,\s*answer:\s*false,\s*continueUnfinished:\s*true\s*\},/.test(configSrc),
-  "默认值: stewardAutoActions={retry:true,resume:null,relay:true,newThread:true,answer:false,continueUnfinished:true}(136:relay 翻默认;continueUnfinished 默认开)");
+ok(/stewardAutoActions:\s*\{\s*retry:\s*true,\s*resume:\s*null,\s*relay:\s*true,\s*newThread:\s*true,\s*answer:\s*true,\s*continueUnfinished:\s*true,\s*schedule:\s*true\s*\},/.test(configSrc),
+  "默认值: stewardAutoActions={retry:true,resume:null,relay:true,newThread:true,answer:true,continueUnfinished:true,schedule:true}(2026-12-22:answer 翻默认、加第七格 schedule)");
 ok(/stewardContextBudgetTokens:\s*1000000,/.test(configSrc), '默认值: stewardContextBudgetTokens=1000000');
 // 136:触发线系数(0.6)与人设两键(空串)的默认值字面量。
 ok(/stewardContextBudgetRatio:\s*0\.6,/.test(configSrc), '默认值: stewardContextBudgetRatio=0.6(136 新增)');
@@ -132,7 +133,7 @@ ok(/String\(config\.stewardPersonaStyle \|\| ''\)\.trim\(\)\.slice\(0, 200\)/.te
   const m = configSrc.match(/const DEF_AA = \{([^}]*)\}/);
   ok(Boolean(m), '129g-lock0 扫得到 DEF_AA(扫不到 = 本条静默失效)');
   const keys = m ? [...m[1].matchAll(/(\w+):/g)].map(x => x[1]) : [];
-  ok(keys.length === 6, `129g-lock1 自理清单当前 6 格(实得 ${keys.length}: ${keys.join('/')})`);
+  ok(keys.length === 7, `129g-lock1 自理清单当前 7 格(实得 ${keys.length}: ${keys.join('/')})`);
   const settingsSrc = fs.readFileSync(path.join(ROOT, 'ruyi-workbench', 'app', 'public', 'js', 'steward-settings.js'), 'utf8');
   const patchAt = settingsSrc.indexOf('const autoPatch = ()');
   const patch = patchAt < 0 ? '' : settingsSrc.slice(patchAt, patchAt + 1400);

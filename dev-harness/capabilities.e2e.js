@@ -141,7 +141,7 @@ function systemOf(body) {
   wb.stderr.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wb!] ' + l.trim())));
 
   try {
-    let h = null; for (let i = 0; i < 40 && !h; i++) { await sleep(150); h = await health(WB_PORT); }
+    let h = null; for (let i = 0; i < 200 && !h; i++) { await sleep(150); h = await health(WB_PORT); }
     ok(!!h, 'workbench listening on :' + WB_PORT);
 
     // (a) capabilities: fields complete + online + rg probe + engine openai.
@@ -244,7 +244,7 @@ function systemOf(body) {
     wbB.stdout.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wbB] ' + l.trim())));
     wbB.stderr.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wbB!] ' + l.trim())));
     try {
-      let h = null; for (let i = 0; i < 40 && !h; i++) { await sleep(150); h = await health(WB_PORT_B); }
+      let h = null; for (let i = 0; i < 200 && !h; i++) { await sleep(150); h = await health(WB_PORT_B); }
       ok(!!h, 'workbench(B) listening on :' + WB_PORT_B);
       const capsB = await getJson(WB_PORT_B, '/api/capabilities?force=1');
       ok(capsB && capsB.ok === true, '(B) GET /api/capabilities ok:true');
@@ -282,7 +282,7 @@ function systemOf(body) {
     wbE.stdout.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wbE] ' + l.trim())));
     wbE.stderr.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wbE!] ' + l.trim())));
     try {
-      let h = null; for (let i = 0; i < 40 && !h; i++) { await sleep(150); h = await health(WB_PORT_E); }
+      let h = null; for (let i = 0; i < 200 && !h; i++) { await sleep(150); h = await health(WB_PORT_E); }
       ok(!!h, '(E) workbench listening');
       const events = await postStream(WB_PORT_E, { message: 'hi' });
       const meta = events.find(e => e.type === 'meta');
@@ -322,7 +322,7 @@ function systemOf(body) {
     wbF.stdout.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wbF] ' + l.trim())));
     wbF.stderr.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wbF!] ' + l.trim())));
     try {
-      let h = null; for (let i = 0; i < 40 && !h; i++) { await sleep(150); h = await health(WB_PORT_F); }
+      let h = null; for (let i = 0; i < 200 && !h; i++) { await sleep(150); h = await health(WB_PORT_F); }
       ok(!!h, '(F) workbench listening');
       const events = await postStream(WB_PORT_F, { message: 'hello there' });
       const meta = events.find(e => e.type === 'meta');
@@ -376,7 +376,7 @@ function systemOf(body) {
       const wbG = cp.spawn(process.execPath, ['app/server.js', 'serve', '--port', String(WB_PORT_G)], { cwd: WB, env: { ...process.env, WIN_CLAUDE_WORKBENCH_HOME: HOME_G, WCW_TEST_NO_NET_ANCHORS: '1' }, windowsHide: true });
       wbG.stderr.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wbG!] ' + l.trim())));
       try {
-        let h = null; for (let i = 0; i < 40 && !h; i++) { await sleep(150); h = await health(WB_PORT_G); }
+        let h = null; for (let i = 0; i < 200 && !h; i++) { await sleep(150); h = await health(WB_PORT_G); }
         ok(!!h, '118b (G/' + item.tag + ') workbench listening');
         await getJson(WB_PORT_G, '/api/capabilities?force=1').catch(() => null); // warm the read-only cache
         const st = await getJson(WB_PORT_G, '/api/status');

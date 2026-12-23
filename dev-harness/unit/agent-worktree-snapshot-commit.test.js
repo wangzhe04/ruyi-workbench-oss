@@ -1,10 +1,10 @@
 'use strict';
-// Unit(走查 W1·F5):finalizeAgentWorktree 的内部快照提交不受用户仓库的钩子与签名配置牵连。
+// Unit(走查 W1·F5):隔离节点的内部快照提交不受用户仓库的钩子与签名配置牵连。3.1 起快照与合并在 12b(子工作区),判据不变。
 // 修前是裸 `git commit`:用户仓库里有 pre-commit(lint / 测试)、commit-msg、prepare-commit-msg 钩子,
 // 或 commit.gpgsign=true 而本机没有可用的 gpg 时,快照提交失败 → finalize 抛错 → 整个隔离节点失败。
-//   [W1] 四种钩子都「会失败 / 会留痕」+ gpgsign 指向不存在的 gpg:finalize 仍成功(status ready、有 40 位提交号),
-//        钩子一个都没跑(留痕文件不存在),提交作者是 Ruyi Agent。
-//   [W2] 干净的隔离树(没改动)路径不变:status clean、worktree 被清掉。
+//   [W1] 四种钩子都「会失败 / 会留痕」+ gpgsign 指向不存在的 gpg:照样能开、能收、能合回项目,
+//        钩子一个都没跑(留痕文件不存在),快照提交的作者是 Ruyi Agent。
+//   [W2] 没有改动的文件夹:status clean、被清掉。
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
 const cp = require('child_process');
@@ -17,8 +17,8 @@ process.env.RUYI_HOME = path.join(root, 'data');
 process.env.WIN_CLAUDE_WORKBENCH_HOME = process.env.RUYI_HOME;
 process.env.HOME = root;
 process.env.USERPROFILE = root;
-const srv = require(path.resolve(__dirname, '../../ruyi-workbench/app/server.js'));
-after(() => { try { srv.killAllMcpClients && srv.killAllMcpClients(); } catch { /* ignore */ } try { fs.rmSync(root, { recursive: true, force: true }); } catch { /* ignore */ } });
+const { SubWorkspaceHooks, joinAgentWorkspace, activeAgentRuns } = require('../lib/server-internals').loadServerInternals(['SubWorkspaceHooks', 'joinAgentWorkspace', 'activeAgentRuns']);
+after(() => { try { fs.rmSync(root, { recursive: true, force: true }); } catch { /* ignore */ } });
 
 const repo = path.join(root, 'repo');
 fs.mkdirSync(repo, { recursive: true });
@@ -38,7 +38,13 @@ for (const name of ['pre-commit', 'commit-msg', 'prepare-commit-msg', 'post-comm
 git(['config', 'commit.gpgsign', 'true']);
 git(['config', 'gpg.program', path.join(root, 'no-such-gpg-binary')]);
 
-test('[W1] 钩子会失败 + gpgsign 要签名而 gpg 不存在:finalizeAgentWorktree 仍成功,钩子一个没跑', async () => {
+function helper() {
+  const session = { id: 'ses_w1', createdAt: 'x', cwd: repo, turnSeq: 1 }, config = { permissionMode: 'bypass' };
+  const node = { id: 'writer', task: 'work', toolTier: 'exec', isolationMode: 'worktree', status: 'succeeded' }, run = { id: 'run_w1', sessionId: session.id, nodes: [node] };
+  return { session, config, node, run, place: SubWorkspaceHooks.helper({ run, node, parentSession: session, config, cwd: repo, files: joinAgentWorkspace(session, repo, run.id).files(node.id), group: 'g' }) };
+}
+
+test('[W1] 钩子会失败 + gpgsign 要签名而 gpg 不存在:开文件夹、收尾、合回都成功,钩子一个没跑', async () => {
   // 前提自检:这套仓库配置下裸 git commit 确实会失败(否则这条测试什么也没证明)
   fs.writeFileSync(path.join(repo, 'probe.txt'), 'probe\n');
   git(['add', '-A']);
@@ -46,23 +52,29 @@ test('[W1] 钩子会失败 + gpgsign 要签名而 gpg 不存在:finalizeAgentWor
   git(['reset', '--hard', 'HEAD']);
   try { fs.unlinkSync(TRACE); } catch { /* ignore */ }
 
-  const iso = await srv.createAgentWorktree(repo, 'run_w1snap01', 'writer', 1);
-  fs.writeFileSync(path.join(iso.path, 'value.txt'), 'isolated\n');
-  fs.writeFileSync(path.join(iso.path, 'new.txt'), 'new\n');
-  const out = await srv.finalizeAgentWorktree(iso, 'run_w1snap01', 'writer');
-  assert.equal(out.status, 'ready', JSON.stringify(out));
-  assert.match(out.commit || '', /^[a-f0-9]{40}$/i);
+  const { place, node, run, session, config } = helper();
+  await place.start();
+  const folder = place.dir;
+  assert.equal(git(['log', '-1', '--format=%an <%ae>', 'refs/worktree/ruyi-' + path.basename(folder)], folder), 'Ruyi Agent <agent@ruyi.local>');
+  assert.equal(git(['rev-parse', 'HEAD'], folder), git(['rev-parse', 'HEAD']), 'git shows the helper the commit of the user');
+  fs.writeFileSync(path.join(folder, 'value.txt'), 'isolated\n');
+  fs.writeFileSync(path.join(folder, 'new.txt'), 'new\n');
+  await place.finish({});
+  assert.equal(node.isolation.status, 'ready', JSON.stringify(node.isolation));
+  assert.equal(fs.readFileSync(path.join(repo, 'value.txt'), 'utf8').trim(), 'main', '主工作区没被动');
+  activeAgentRuns.set(run.id, { run });
+  const out = await SubWorkspaceHooks.action({ sessionId: session.id, runId: run.id, nodeId: node.id, action: 'merge', session, config, byUser: true }).finally(() => activeAgentRuns.delete(run.id));
+  assert.equal(out.status, 'merged', JSON.stringify(out));
+  assert.equal(fs.readFileSync(path.join(repo, 'value.txt'), 'utf8'), 'isolated\n');
+  assert.equal(fs.readFileSync(path.join(repo, 'new.txt'), 'utf8'), 'new\n');
   assert.equal(fs.existsSync(TRACE), false, '用户的任何钩子都不该为内部快照提交运行' + (fs.existsSync(TRACE) ? ':' + fs.readFileSync(TRACE, 'utf8') : ''));
-  assert.equal(git(['log', '-1', '--format=%an <%ae>', out.commit]), 'Ruyi Agent <agent@ruyi.local>');
-  assert.equal(git(['show', out.commit + ':value.txt']), 'isolated');
-  assert.equal(git(['show', out.commit + ':new.txt']), 'new');
-  assert.equal(fs.readFileSync(path.join(repo, 'value.txt'), 'utf8'), 'main\n', '主工作区没被动');
-  try { git(['worktree', 'remove', '--force', iso.path]); } catch { /* ignore */ }
 });
 
-test('[W2] 没有改动的隔离树:clean,worktree 被清掉(路径不变)', async () => {
-  const iso = await srv.createAgentWorktree(repo, 'run_w1snap02', 'writer', 1);
-  const out = await srv.finalizeAgentWorktree(iso, 'run_w1snap02', 'writer');
-  assert.equal(out.status, 'clean');
-  assert.equal(out.path, '');
+test('[W2] 没有改动的文件夹:clean,被清掉', async () => {
+  const { place, node } = helper();
+  await place.start();
+  const folder = place.dir;
+  await place.finish({});
+  assert.equal(node.isolation.status, 'clean');
+  assert.equal(fs.existsSync(folder), false);
 });

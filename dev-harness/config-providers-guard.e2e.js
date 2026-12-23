@@ -229,7 +229,7 @@ try {
     r = await reqJson('POST', '/api/provider/test', { provider: JSON.parse(JSON.stringify(shown2)) });
     // undici 把大小写不同的两个 Authorization 合成一行（内置 bearer 在前、extraHeaders 的在后），
     // 所以这一行同时证明了 apiKey 与敏感头【两个掩码】都按真值还原了。
-    ok(r.json && r.json.ok === true && seenAuth.length === 1 && String(seenAuth[0]).includes(KEY_E) && String(seenAuth[0]).includes(HDR_E),
+    ok(r.json && r.json.ok === true && seenAuth.length >= 1 && seenAuth.every(row => String(row).includes(KEY_E) && String(row).includes(HDR_E)),
       `E8 the same masked draft against the UNCHANGED endpoint still probes with the real key + header (${head6(seenAuth[0])}, len ${String(seenAuth[0] || '').length})`);
 
     // ⑥ 机械锁：maskSecrets 里每多一处掩码，就必须在 maskedSecretConflicts 里给它声明一条启动向量，

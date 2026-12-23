@@ -65,6 +65,7 @@ async function startWorkbench(home, extraEnv) {
   if (!up) { stop(); throw new Error('workbench did not start: ' + log.slice(-800)); }
   const html = await new Promise(resolve => http.get({ host: '127.0.0.1', port, path: '/' }, res => { let b = ''; res.on('data', c => { b += c; }); res.on('end', () => resolve(b)); }));
   const token = (html.match(/name="wcw-token"\s+content="([a-f0-9]+)"/) || [])[1];
+  await request(port, 'GET', '/api/capabilities').catch(() => null);   // the network probe has an answer: before that the first turn goes without web tools (06 capabilitiesForTurn)
   return { port, stop, headers: { 'x-wcw-token': token } };
 }
 // 同一批记忆夹具(经 API 落盘):1 条核心偏好 + 2 条教训 + 1 条惯例(惯例用来造「零命中规则补位」)。

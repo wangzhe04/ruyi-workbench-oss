@@ -65,7 +65,7 @@ ok(/kind: 'tool_byte_budget_shadow'/.test(src), 'S 13a-t 字节轴只计数不�
 ok(/runtimeVolatileTailLayoutV1: true/.test(src) && /runtimeAppendOnlyToolSchemasV1: true/.test(src), 'S #1 默认使用尾部布局和追加式工具顺序');
 ok(/function volatileTailLayoutEnabled\(config\)/.test(src) && /function appendOnlyToolSchemasEnabled\(config\)/.test(src), 'S #1 两开关唯一判定点存在');
 ok(/if \(turnVolatile && volatileTail\) appendPromptToLastUserMessage\(msgs, turnVolatile\)/.test(src), 'S G1 尾部布局复用 appendPromptToLastUserMessage(与 recall/notes 同位)');
-ok(/const buildBodyWithLayout = async \(withTools, layoutOverride, includePreparedMedia = false, workspaceNotice = '', cacheEndpoint, anchors\) =>/.test(src)
+ok(/const buildBodyWithLayout = async \(withTools, layoutOverride, includePreparedMedia = false, workspaceNotice = '', cacheEndpoint, anchors, summary\) =>/.test(src)
   && /const altJson = JSON\.stringify\(await buildBodyWithLayout\(useTools, altLayout, false, '', undefined, turnPromptAnchors\)\)/.test(src),
   'S G1 shadow 双布局构建只用于计量，默认不带受保护媒体和工作区通知');
 ok(/econLog\('layout_shadow',/.test(src) && /stablePrefixCharsSent/.test(src) && /stablePrefixCharsAlt/.test(src), 'S G1 layout_shadow 事件含双布局 stablePrefixChars(E4 §7.3)');

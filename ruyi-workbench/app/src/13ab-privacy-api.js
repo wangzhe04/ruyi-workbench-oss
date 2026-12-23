@@ -67,6 +67,8 @@ const PrivacySettings = (() => {
       savedVersion = PrivacyGateway.ruleVersion(current);
       return {};
     }, { credentialEncryptionDisable: body.encryption === false && body.confirmPlaintext === true });
+    // A component that keeps plain text is not offered while protection is on. Its process ends with this change, too.
+    void ToolboxHooks.reconcile?.().catch(() => {});
     return { ok: true, ruleVersion: savedVersion };
   }
   const inspect = config => ({ mode: config.privacyModeV1, technical: config.privacyTechnicalV1 === true,

@@ -64,6 +64,17 @@
   background: var(--accent); color: var(--accent-ink); border: 1px solid var(--accent); border-radius: var(--radius-sm); }
 .error-card-btn:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
 .error-card-noop { font-size: var(--fs-sm); color: var(--muted); }
+.error-card-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.error-card-btn.is-secondary { background: transparent; color: var(--ink); border-color: var(--line); font-weight: 500; }
+.error-card-btn.is-secondary:hover { background: var(--panel); border-color: var(--line-strong, var(--line)); }
+.error-card-detail { width: 100%; font-size: var(--fs-sm); color: var(--muted); }
+.error-card-detail > summary { cursor: pointer; }
+.error-card-raw { margin-top: 6px; max-height: 160px; overflow: auto; padding: 8px 10px; font-family: var(--mono); white-space: pre-wrap; overflow-wrap: anywhere;
+  background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-sm); }
+/* 服务商没答上来不是用户做错了：不铺满红底，只留左边一道 */
+.turn-error-card { background: var(--panel-2); border-color: var(--line); border-left-color: var(--danger); }
+.turn-error-card .error-card-head { border-bottom: 0; padding-bottom: 0; }
+.turn-error-card .error-card-body { padding-top: 6px; }
 /* v1.0.2 (F6c): CLI 缺失引导卡 —— 友好而非告警,改用 accent 描边;次要「或」链接式按钮。 */
 .cli-missing-card { border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); border-left-color: var(--accent);
   background: color-mix(in srgb, var(--accent) 7%, var(--panel-2)); }

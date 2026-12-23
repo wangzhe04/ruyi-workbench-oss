@@ -86,6 +86,14 @@ try {
     ok(!('providers' in all.values) && !('searchBackend' in all.values), 'A9 全量读也不含任何 forbidden 键');
     ok(Object.keys(all.values).every(k => srv.stewardConfigTierFor(k) !== 'forbidden'),
       'A10 返回的每一个键都不是 forbidden 级(判据与 06i 单点一致)');
+    ok(!('help' in all) && !('settings' in all) && !('tiers' in all) && /keys/.test(all.note || ''),
+      'A11 总览不逐键带说明,只提示点名再读');
+    ok(all.confirmKeys.includes('permissionMode') && all.confirmKeys.every(k => srv.stewardConfigTierFor(k) === 'confirm'),
+      'A12 总览仍说清哪些键要用户按按钮');
+    const named = await call('steward_config_get', { keys: ['permissionMode'] });
+    ok(named.help.permissionMode && named.tiers.permissionMode === 'confirm' && named.settings.permissionMode.effective === 'next_turn',
+      'A13 点名读仍带说明、分级和生效时机');
+    ok(JSON.stringify(all).length < 8800, `A14 总览不超过 8800 字符(got ${JSON.stringify(all).length})`);
   }
 
   /* ═════════ (B) set free ═════════ */

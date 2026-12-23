@@ -1,31 +1,22 @@
-// Every reader (library, player and selection import) must agree which
-// candidate a preview shows. Delivery state and access are checked by callers.
-function hyperlinkPreviewMatches(producer,video,parent,master) {
-  if (producer?.profile!=='motion' || parent?.profile!=='motion' || producer.identity!==parent.identity ||
-      video?.type!=='video' || video.role!=='preview' || video.path!=='motions/'+producer.jobId+'/review.mp4' ||
-      master?.role!=='master' || master.type!=='motion.clip' || !master.path || !master.sha256 ||
-      video.sourceSha256!==master.sha256 || video.sourceFps!==master.fps || !(master.fps>0) ||
-      !Number.isInteger(video.sourceStart) || !Number.isInteger(video.sourceEnd) || video.sourceStart<0 ||
-      video.sourceEnd<=video.sourceStart || !(video.sourceEnd<=master.frames)) return false;
-  if (producer.operation==='kimodo_generate')
-    return producer.run===parent.run && video.candidate!==undefined && video.candidate===master.candidate;
-  return producer.operation==='kimodo_review' && producer.sources?.length===1 && producer.sources[0]===master.path &&
-    producer.sourceHashes?.[master.path]===master.sha256 &&
-    (video.candidate===undefined || video.candidate===master.candidate);
-}
-
 // A portable selection contains timing and file fingerprints only. It can
 // describe a cut but cannot grant a component, name a local root, or install
 // receipts. Resolve against the receiving project's own authorized ledger.
-function createHyperLinkTransfer({ctx,lookup,resolveRef,problem,timeline,sha,bounded,token,safePath,parseRef,delivered,align,inventory}) {
+// of(profile) gives the module of a file. timeline and align are the functions of the open project.
+function createHyperLinkTransfer({ctx,lookup,timeline,align,inventory,jobRun,of}) {
+  const {sha,bounded,token,problem,delivered}=HyperLinkReceipts, {resolveRef,parseRef,ownClock}=HyperLinkTimeline;
   const schema='ruyi.hyperlink.selection.v1', limit=60*1024;
   const plain=v=>!!v && typeof v==='object' && !Array.isArray(v);
   const exact=(o,fields)=>plain(o) && Object.keys(o).every(k=>fields.includes(k));
   const validHash=h=>typeof h==='string' && /^[0-9a-f]{64}$/.test(h);
   const invalid=()=>problem('manifest','Invalid selection manifest, unsupported field or checksum mismatch.');
   const keyName=i=>'a'+(i+1);
-  const review=a=>a?.profile==='motion' && a.type==='video' && a.role==='preview';
-  const master=a=>a?.profile==='motion' && a.type==='motion.clip' && a.role==='master';
+  const shows=(film,main)=>of(film.row.profile).shows(film.row,film.a,main.row,main.a);
+  // A component with a declaration that is not installed here. Its files are missing, and the manifest is not wrong.
+  const absent=module=>module===HyperLinkReceipts.general;
+  const plainPath=p=>typeof p==='string' && p.length<=240 && /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}(?:\/[^\\/:*?"<>|\u0000-\u001f]{1,80}){2,7}$/.test(p) && !p.split('/').some(part=>/^\.+$/.test(part));
+  // A film of a main file is only worth something together with the proof which file it shows.
+  const review=a=>!!a && of(a.profile).isFilm(a);
+  const common=['fps','frames'];
   function encode(v,depth=0) {
     if (depth>12) throw Error('excessive nesting');
     if (Array.isArray(v)) return '['+v.map(x=>encode(x,depth+1)).join(',')+']';
@@ -35,40 +26,21 @@ function createHyperLinkTransfer({ctx,lookup,resolveRef,problem,timeline,sha,bou
   }
   function signature(row,a) {
     if (!delivered(row) || row.legacy || !validHash(a?.sha256) || !a.ref || !a.type || !a.role ||
-        !token.test(a.type) || !token.test(a.role) || !bounded(a.bytes,2**40) || !a.bytes ||
-        !['motion','asr','reference','asset'].includes(row.profile)) return;
-    if (row.profile==='motion' && !(a.role==='master' && a.type==='motion.clip' ||
-        a.type==='video' && a.role==='preview' && a.sourceSha256 && a.sourceEnd)) return;
-    if (row.profile==='asset' && !['audio','subtitle','video','animation'].includes(a.type)) return;
+        !token.test(a.type) || !token.test(a.role) || !bounded(a.bytes,2**40) || !a.bytes) return;
+    const module=of(row.profile);
+    if (!module.portable(row,a)) return;
     const info={profile:row.profile,type:a.type,role:a.role,sha256:a.sha256,bytes:a.bytes};
-    for (const k of ['fps','frames','skeleton','joints','fidelity','sourceSha256','sourceStart','sourceEnd','sourceFps','frameAligned'])
-      if (a[k]!==undefined) info[k]=a[k];
-    if (row.profile==='asr' || row.profile==='asset' && row.timeline?.segments) {
-      if (row.profile==='asr') info.audioSha256=row.sources?.[0];
-      info.timingSha256=sha(encode(row.timeline));
-    }
-    return info;
+    for (const k of [...common,...module.portableFields]) if (a[k]!==undefined) info[k]=a[k];
+    return Object.assign(info,module.portableTiming(row,t=>sha(encode(t))));
   }
   function params(v) {
     if (!v) return;
     const {motionIndex,sourceFrame,cueLayer,cueIndex,edge,offsetMs,move}=v;
     return {motionIndex,sourceFrame,cueLayer,cueIndex,edge,offsetMs,move};
   }
-  async function sourceFor({row,a}) {
-    const find=parent=>{
-      if (!delivered(parent) || parent.legacy) return;
-      const clip=parent.artifacts?.find(m=>hyperlinkPreviewMatches(row,a,parent,m));
-      return clip && {row:parent,a:clip};
-    };
-    if (row.operation==='kimodo_generate') return find(row);
-    const source=row.sources?.[0];
-    if (row.operation!=='kimodo_review' || !safePath(source)) return;
-    const id=row.identity+'/'+source.split('/')[1];
-    return find(await lookup(sha(id).slice(0,32))) || find(await lookup(sha(id+'/masters').slice(0,32)));
-  }
   async function exportSelection(head,track,revision) {
     if (!head?.ref || !head.layers?.length) return problem('layers','Save a selection with a timeline first.');
-    const checked=await timeline(head.layers,lookup,{},true);
+    const checked=await timeline(head.layers,{},true);
     if (!checked.ok) return checked;
     const ids=new Map(),assets=[],layers=[],local=new Map();
     function register(found) {
@@ -77,8 +49,8 @@ function createHyperLinkTransfer({ctx,lookup,resolveRef,problem,timeline,sha,bou
       const key=keyName(assets.length);
       local.set(key,found);
       ids.set(found.a.ref,key);
-      assets.push({key,...info,...(info.profile==='motion' && found.a.candidate?{candidate:found.a.candidate}:{}),
-        ...(safePath(found.a.path)?{studioPath:found.a.path}:{})});
+      assets.push({key,...info,...(found.a.candidate?{candidate:found.a.candidate}:{}),
+        ...(of(info.profile).path(found.a.path)?{studioPath:found.a.path}:{})});
       return key;
     }
     for (const l of checked.layers) {
@@ -92,8 +64,7 @@ function createHyperLinkTransfer({ctx,lookup,resolveRef,problem,timeline,sha,bou
       const video=local.get(item.key);
       // A standalone review still needs its parent proof on the receiving
       // project. Include it as a dependency without placing an extra layer.
-      const parent=[...local.values()].find(m=>hyperlinkPreviewMatches(video.row,video.a,m.row,m.a)) ||
-        await sourceFor(video);
+      const parent=[...local.values()].find(m=>shows(video,m)) || await of(item.profile).filmSource(video,{lookup,jobRun});
       const sourceKey=parent && (ids.get(parent.a.ref) || register(parent));
       if (!sourceKey) return problem('binding','Register the exact reviewed master before exporting.');
       item.sourceKey=sourceKey;
@@ -115,18 +86,17 @@ function createHyperLinkTransfer({ctx,lookup,resolveRef,problem,timeline,sha,bou
     if (Buffer.byteLength(JSON.stringify(v))>limit || sha(encode(body))!==checksum) return false;
     const keys=new Set();
     for (const [i,a] of v.assets.entries()) {
-      if (!exact(a,['key','profile','type','role','sha256','bytes','fps','frames','skeleton','joints','fidelity','candidate','sourceKey',
-          'sourceSha256','sourceStart','sourceEnd','sourceFps','frameAligned','studioPath','audioSha256','timingSha256']) ||
+      // The component of a file need not be installed here. Its file is then missing, not the manifest wrong.
+      const module=typeof a?.profile==='string' && /^[a-z0-9][a-z0-9-]{0,39}$/.test(a.profile) && of(a.profile);
+      if (!module || !exact(a,['key','profile','type','role','sha256','bytes',...common,'candidate','sourceKey','studioPath','audioSha256','timingSha256',
+          ...module.portableFields]) ||
           a.key!==keyName(i) || !validHash(a.sha256) || !bounded(a.bytes,2**40) || !a.bytes ||
-          !['motion','asr','reference','asset'].includes(a.profile) || typeof a.type!=='string' || !token.test(a.type) ||
-          a.candidate!==undefined && (a.profile!=='motion' || !bounded(a.candidate,8) || !a.candidate) ||
+          typeof a.type!=='string' || !token.test(a.type) ||
+          a.candidate!==undefined && (!module.batches || !bounded(a.candidate,12) || !a.candidate) ||
           a.sourceKey!==undefined && (!review(a) || typeof a.sourceKey!=='string') ||
-          typeof a.role!=='string' || !token.test(a.role) || a.studioPath!==undefined && !safePath(a.studioPath) ||
-          ['sourceSha256','audioSha256','timingSha256'].some(k=>a[k]!==undefined && !validHash(a[k])) ||
-          ['fps','frames','joints','sourceStart','sourceEnd','sourceFps'].some(k=>a[k]!==undefined && !bounded(a[k],2**40)) ||
-          a.skeleton!==undefined && (typeof a.skeleton!=='string' || !/^[a-zA-Z0-9_.-]{1,48}$/.test(a.skeleton)) ||
-          a.fidelity!==undefined && (typeof a.fidelity!=='string' || !token.test(a.fidelity)) ||
-          a.frameAligned!==undefined && typeof a.frameAligned!=='boolean') return false;
+          typeof a.role!=='string' || !token.test(a.role) || a.studioPath!==undefined && !(absent(module)?plainPath(a.studioPath):module.path(a.studioPath)) ||
+          ['audioSha256','timingSha256'].some(k=>a[k]!==undefined && !validHash(a[k])) ||
+          common.some(k=>a[k]!==undefined && !bounded(a[k],2**40)) || !module.portableValid(a)) return false;
       keys.add(a.key);
     }
     const used=new Set();
@@ -150,7 +120,7 @@ function createHyperLinkTransfer({ctx,lookup,resolveRef,problem,timeline,sha,bou
         continue;
       }
       const clip=v.assets.find(a=>a.key===video.sourceKey);
-      if (!master(clip) || clip.sha256!==video.sourceSha256 || clip.fps!==video.sourceFps ||
+      if (!clip || clip.profile!==video.profile || !of(clip.profile).isMain(clip) || clip.sha256!==video.sourceSha256 || clip.fps!==video.sourceFps ||
           video.sourceEnd>clip.frames || video.candidate!==undefined && video.candidate!==clip.candidate) return false;
       used.add(video.sourceKey);
     }
@@ -165,10 +135,11 @@ function createHyperLinkTransfer({ctx,lookup,resolveRef,problem,timeline,sha,bou
     const needed=new Set(v.assets.map(a=>a.sha256)), local=new Map(), assigned=new Map(), items=new Map();
     // Candidate discovery is read-only. Always re-read the final binding
     // directly before preparing a revision, even after a cached lookup.
-    for (const row of await inventory()) {
+    for (const stored of await inventory()) {
       ctx.signal?.throwIfAborted();
-      for (const a of row.artifacts||[]) {
+      for (const a of stored.artifacts||[]) {
         if (!needed.has(a.sha256)) continue;
+        const row=ownClock(stored,a);
         const info=signature(row,a);
         if (!info) continue;
         const key=encode(info);
@@ -184,7 +155,7 @@ function createHyperLinkTransfer({ctx,lookup,resolveRef,problem,timeline,sha,bou
         else {
           // Old manifests lacked an explicit relationship. Only the same
           // registered jobs with a unique matching master can prove that pair.
-          const possible=v.assets.filter(a=>master(a) && a.sha256===info.sourceSha256);
+          const possible=v.assets.filter(a=>a.profile===info.profile && of(a.profile).isMain(a) && a.sha256===info.sourceSha256);
           if (possible.length!==1 || !studioPath || !possible[0].studioPath)
             return problem('binding','Re-export this review with its verified master.');
           parent=assigned.get(possible[0].key);
@@ -193,7 +164,7 @@ function createHyperLinkTransfer({ctx,lookup,resolveRef,problem,timeline,sha,bou
         }
       }
       const matches=({row,a})=>(candidate===undefined || candidate===a.candidate) &&
-        (!review(info) || (!parent || hyperlinkPreviewMatches(row,a,parent.row,parent.a)) &&
+        (!review(info) || (!parent || shows({row,a},parent)) &&
           (sourceKey!==undefined || studioPath===a.path));
       const choices=(local.get(encode(info))||[]).filter(matches).map(({row,a})=>({ref:a.ref,run:row.run}))
         .sort((a,b)=>a.ref.localeCompare(b.ref));
@@ -203,7 +174,7 @@ function createHyperLinkTransfer({ctx,lookup,resolveRef,problem,timeline,sha,bou
       if (choice && (!current || !matches(current) || encode(signature(current.row,current.a))!==encode(info)))
         return problem('binding','A selected file changed. Refresh the binding.');
       if (current) assigned.set(key,current);
-      items.set(key,{key,type:info.type,sha256:info.sha256,state:choice?'bound':choices.length?'ambiguous':'missing',
+      items.set(key,{key,type:info.type,sha256:info.sha256,...(absent(of(info.profile))?{missingComponent:info.profile}:{}),state:choice?'bound':choices.length?'ambiguous':'missing',
         ref:choice?.ref,choices:choices.slice(0,16),choiceCount:choices.length});
     }
     const results=v.assets.map(a=>items.get(a.key));
@@ -212,7 +183,7 @@ function createHyperLinkTransfer({ctx,lookup,resolveRef,problem,timeline,sha,bou
     const primary=assigned.get(v.primary);
     const selection={run:primary.row.run,digest:primary.row.digest,ref:primary.a.ref};
     const layers=v.layers.map(({key,...l})=>key?{ref:assigned.get(key).a.ref,...l}:l);
-    const checked=await timeline(layers,lookup,{},true);
+    const checked=await timeline(layers,{},true);
     if (!checked.ok) return checked;
     let anchor;
     if (v.anchor) {

@@ -696,7 +696,10 @@ function stewardQueueThreadAdopted(data) {
 // 当「没人在壳里」= 今天的行为:这道门管的是【打扰纪律】,不是权限,fail-open 才对。
 //
 // 四种情形(§4.3 逐条):
-//   ① 用户在工作台、且正坐在这条线程上 -> 事件【不入箱】(索引与徽标照常更新,他自己看得见);
+//   ① 用户在工作台、且正坐在这条线程上 -> 交给管家的线程(stewardThreadHandedOver)照进箱,管家照常处理
+//                                        (2026-12-22 用户:「用户在对应线程的时候,管家也能管理那个线程」);
+//                                        没交给它的【不入箱】(索引与徽标照常更新,他自己看得见),只有按
+//                                        「智能自动」在跑的线程的权限请求例外(stewardManagesPermissions);
 //   ② 用户在工作台、但坐在别的线程     -> needs_you/failed/stalled/budget 照进箱并打 quiet:true
 //                                        (前端安静卡读它);done 不进(§4.3 明说「done 只更新左栏」);
 //   ③ 用户在管家视角                   -> 今天的行为,一个字不改;
@@ -708,7 +711,7 @@ function stewardQueueThreadAdopted(data) {
 //
 // 2026-10(用户:「如果用户在看提问、权限,管家被立刻唤醒也不要插手」):viewing(13r 头注)【不】在这道门里处理 ——
 // 入箱的是事实与通知(安静卡、到访摘要都读它),用户正看着一道提问不该让那张安静卡消失。「管家不插手」落在两处:
-// 13q 的回合排空器把被看着的待决扣在回合队列外(不为它起回合),13k stewardSeatedByUser 让代批 / 代答工具拒绝。
+// 13q 的回合排空器把被看着的待决扣在回合队列外(不为它起回合),13k stewardUserViewingAsk 让代批 / 代答工具拒绝。
 // 下面两个小工具给 13q 用(它们读的是本文件同一份在场快照)。
 // ────────────────────────────────────────────────────────────────────────────
 function stewardViewingSessionIds(presence) {
@@ -733,7 +736,30 @@ function stewardPresenceRows() {
     return Array.isArray(rows) ? rows : [];
   } catch { return []; }
 }
-function stewardApplyPresenceGate(events) {
+// 「这条线程交给管家了吗」的单点:管家盯着的(stewardWatchedThread)、定时任务开的算;用户按过「别盯了」
+// (stewardWatch:false)不算,那是用户说「这条我自己看着」。用户坐在线程里时,管家只主动管交给它的(13k 的递话 / 改权限也读它)。
+function stewardThreadHandedOver(head, sessionId) {
+  if (!head || typeof head !== 'object' || stewardWatchOf(head) === false) return false;
+  return Boolean(stewardWatchedThread(head, sessionId, sessionMissionId(head) || sessionId)) || threadOriginOf(head) === 'schedule';
+}
+// 「这条线程停下来问的权限请求归管家处理吗」:交给它的之外,用户自己开、按「智能自动」在跑的也算(2026-10 用户拍板
+// 「可以适当放宽」)。智能自动是出厂默认档,所以这一格【只】管权限请求 —— 用来判别的事,等于每条线程都归管家。
+function stewardManagesPermissions(head, sessionId, config) {
+  if (stewardThreadHandedOver(head, sessionId)) return true;
+  return Boolean(head && typeof head === 'object' && stewardWatchOf(head) !== false) && resolvePermissionMode({ session: head, config }) === 'auto';
+}
+// 用户此刻坐着的线程里,哪几条的事件归管家:sessionId -> 'all'(交给它的)/ 'permission'(只有权限请求)。
+// 只读有事件的那几条的会话头(通常 0–1 条);读不到按「不归」= 不打扰。
+async function stewardManagedSeats(events) {
+  const seated = new Set(stewardPresenceRows().filter(row => row && row.lens === 'classic').map(row => String(row.sessionId || '')));
+  const wanted = [...new Set((Array.isArray(events) ? events : []).map(evt => String((evt && evt.sessionId) || '')))].filter(sid => sid && seated.has(sid));
+  if (!wanted.length) return new Map();
+  const config = await readConfig().catch(() => null);
+  const heads = await Promise.all(wanted.map(sid => readSessionHeadResilient(sid).then(applySessionPermissionModeOverride).catch(() => null)));
+  return new Map(wanted.map((sid, i) => [sid, stewardThreadHandedOver(heads[i], sid) ? 'all' : stewardManagesPermissions(heads[i], sid, config) ? 'permission' : ''])
+    .filter(([, scope]) => scope));
+}
+function stewardApplyPresenceGate(events, managedSeats = new Map()) {
   const list = Array.isArray(events) ? events : [];
   const presence = stewardPresenceRows();
   if (!presence.length) return list;                       // ④
@@ -745,15 +771,19 @@ function stewardApplyPresenceGate(events) {
     if (lens !== 'classic') continue;
     classicPresent = true;
     const sid = String((row && row.sessionId) || '');
-    if (sid) seated.add(sid);
+    if (sid && managedSeats.get(sid) !== 'all') seated.add(sid);
   }
+  // 坐着的这条没交给管家:它的事他自己看得见。例外只有归管家处理的权限请求 —— 弹窗还摆在面前时 13q 会扣住它,他收起或走开才轮到管家。
+  const his = evt => {
+    const sid = String((evt && evt.sessionId) || '');
+    return seated.has(sid) && !(managedSeats.get(sid) === 'permission' && evt?.kind === 'needs_you' && evt.payload?.interventionType === 'permission');
+  };
   if (stewardPresent || !classicPresent) {                 // ③ 与「只有别的 lens 连着」
-    return list.filter(evt => !seated.has(String((evt && evt.sessionId) || '')) || String((evt && evt.kind) || '') === 'adopted'
+    return list.filter(evt => !his(evt) || String((evt && evt.kind) || '') === 'adopted'
       || (evt?.kind === 'done' && evt.payload?.source === 'session_turn'));
   }
   const out = [];
   for (const evt of list) {
-    const sid = String((evt && evt.sessionId) || '');
     const kind = String((evt && evt.kind) || '');
     if (kind === 'adopted') { out.push(evt); continue; }
     // 监工执行不能被通知的在场门吞掉。第四源已只收被看管线程；选中别的线程时仍要检查是否做完。
@@ -761,7 +791,7 @@ function stewardApplyPresenceGate(events) {
       out.push({ ...evt, payload: { ...evt.payload, quiet: true } });
       continue;
     }
-    if (seated.has(sid)) continue;                         // ①
+    if (his(evt)) continue;                                // ①
     if (kind === 'done') continue;                         // ②:收工只更新左栏
     out.push({ ...evt, payload: { ...((evt && evt.payload && typeof evt.payload === 'object') ? evt.payload : {}), quiet: true } });
   }
@@ -1107,6 +1137,7 @@ async function stewardReadTurnHead(sessionId) {
 // 读的是进程内真值(11 的后台 shell 表经 EventStreamHooks 延迟绑定、07 的 activeAgentRuns),不读盘。
 const STEWARD_RUN_TERMINAL = new Set(['succeeded', 'failed', 'partial', 'stopped', 'cancelled', 'skipped']);
 function stewardThreadBackgroundBusy(sid) {
+  try { if (EventStreamHooks.agentWakePending?.(sid)) return true; } catch { /* 同下 */ }
   try {
     const shells = EventStreamHooks.backgroundShells;
     if (shells && typeof shells.rows === 'function' && shells.rows(sid).length) return true;
@@ -1311,6 +1342,9 @@ async function stewardCollectEvents() {
 
     // ── ② agent run 事件增量(只看活跃会话里的活跃 run) ──
     if (!active) continue;
+    // 用户自己的线程里跑的班组:失败 / 停滞照报(安静卡),收工不叫醒管家 —— 那是他自己等着看的结果。只在真有收工事件时读一次会话头。
+    let watchedHere = null;
+    const watched = async () => (watchedHere ??= await readSessionHeadResilient(sid).then(head => !head || stewardWatchedThread(head, sid, missionId), () => true));   // 读不到头:宁可多报一次
 const runs = await listAgentRuns(sid).catch(error => { if (String(error && error.code || '').startsWith('work_data')) throw error; return []; });
     for (const run of runs) {
       const runId = run && safeSessionId(run.id);
@@ -1339,7 +1373,7 @@ const runs = await listAgentRuns(sid).catch(error => { if (String(error && error
         const normalized = stewardNormalizeRunEvent(sid, missionId, runId, evt);
         // 班组收工与本线程的回合报告是同一件事:回合报告这一轮就在箱里(turnEvt)或正被按住等后台落地时,
         // done 不再单独叫醒管家(游标照推,事件视为已消费)。failed/budget 不受影响。
-        if (normalized && normalized.kind === 'done' && (turnEvt || stewardHeldTurnSessions.has(sid))) continue;
+        if (normalized && normalized.kind === 'done' && (turnEvt || stewardHeldTurnSessions.has(sid) || !(await watched()))) continue;
         if (normalized) events.push(normalized);
       }
       stewardRuntime.cursor.agentRuns[runId] = maxSeq;
@@ -1373,7 +1407,8 @@ async function stewardTickInboxWithin(operation) {
   stewardRuntime.carry = [];
   // 121-K3(§4.3):在场门只作用于【本轮新收的】事件。结转下来的那批上一轮已经过过门了,
   // 再过一次会拿【此刻】的在场状态去重判一件几分钟前发生的事,那是两个时刻的事实相互污染。
-  const gated = stewardApplyPresenceGate(events);
+  const gated = stewardApplyPresenceGate(events, await stewardManagedSeats(events));
+  if (generation !== stewardRuntime.generation) return { written: 0, aborted: true };
   const fresh = carried.concat(gated)
     .filter(evt => !stewardRuntime.seen.has(stewardEventDedupeKey(evt)))
     .sort((a, b) => String(a.at).localeCompare(String(b.at)));

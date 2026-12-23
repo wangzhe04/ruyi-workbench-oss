@@ -21,7 +21,7 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib �
 //      B4 回合被工具次数上限截断(横幅判据 dangling,没有计划)→ 续一轮,续完横幅判据翻回 false;
 //      B5 一直被截断 → 最多连续续 STEWARD_CONTINUE_NOPLAN_MAX 次,之后停下(降级成提议 + 行动流水 steward_continue_stopped);
 //      B6 有计划但续一轮计划纹丝不动 → 停(no_progress),落流水;
-//      B7 开关关 → 只提议、零执行;          B8 线程「每步都问」档 → 只提议;
+//      B7 开关关 → 只提议、零执行;          B8 线程「每步都问」档 → 照样续(2026-12-22 放宽:续一轮不放宽权限,它每一步照样停下来问);
 //      B9 小时回合数到顶 → 熔断,线程不动;   B10 管家总开关关 → 整个到访不跑;
 //      B11 计划是之前回合留下的、上一回合(用户换了话题)没碰它 → 不续(旧计划不算「没做完」);
 //      B12 同一批里同一线程既有收工(续跑候选被 silent)又有失败 → 失败那条照样自理重试(收工那条不占位);
@@ -214,7 +214,8 @@ try {
   ok(retryRows.length === 1 && retryRows[0].basis && retryRows[0].basis.origin === 'steward-retry' && retryRows[0].basis.auto === true,
     `A2.5 行动流水:一行自理重试(origin=steward-retry;got ${JSON.stringify(retryRows.map(r => r.basis && r.basis.origin))})`);
   ok(continueRows(sid2).length === 0, 'A2.6 同一事件只走一条路:没有「没做完就续」的流水');
-  const rec = (await request('GET', '/api/sessions/' + sid2)).json || {};
+  let rec = {};
+  for (let i = 0; i < 100; i++) { rec = (await request('GET', '/api/sessions/' + sid2)).json || {}; if (rec.session?.stewardLastTurn?.seq >= 2) break; await sleep(100); }   // 账在回合收尾时落,起来不等于收完
   ok(rec.session && rec.session.stewardLastTurn && rec.session.stewardLastTurn.ok === true && rec.session.stewardLastTurn.seq >= 2, 'A2.7 重试回合成功,成败账翻成 ok:true');
 } finally {
   kill(wb); wb = null;
@@ -298,6 +299,39 @@ try {
     ok(r2 && r2.ok === true && !autoRow(r2) && (await srv.loadSession(th.sid)).turnSeq === 2, 'B3d 做完之后的下一次到访不再续(账清零)');
   }
   {
+    // B3e 你正坐在这条线程里也照样续(2026-12-22 用户拍板:随时能插话或停止,所以无妨)。修前坐着就不续。
+    const th = await mkThread('B3e 你坐着');
+    await runTurn(th, '[S1] 做五步');
+    const snapshot = srv.EventStreamHooks.presenceSnapshot;
+    srv.EventStreamHooks.presenceSnapshot = () => [{ lens: 'classic', sessionId: th.sid }];
+    try {
+      const a = autoRow(await visit(th.sid, 1));
+      ok(!!a && a.result && a.result.ok === true, `B3e 用户坐在线程里,计划 1/5 → 照样递「继续」(got ${a && JSON.stringify(a.result && (a.result.error || a.result.ok))})`);
+      ok(doneCount(await waitTurn(th.sid, 2)) === 5, 'B3f 线程真的做完了计划(5/5)');
+    } finally { srv.EventStreamHooks.presenceSnapshot = snapshot; }
+  }
+  {
+    // B3g 子任务失败的自动重试只碰交给管家的线程(2026-12-22 走查:用户自己的线程里 4 次冒出一句他没说过的「继续」)。
+    const failedRun = (sid, at, errorClass) => ({ inboxSeq: ++evtSeq, kind: 'failed', sessionId: sid, missionId: sid, runId: 'run_b3g' + evtSeq, seq: 3, at,
+      payload: { source: 'agent_run', eventType: 'run_end', nodeIds: ['a', 'b'], errorClass, summary: '班组失败' }, count: 1 });
+    const retry = async (th, at, errorClass) => ((await srv.runStewardTurn({ trigger: 'inbox', events: [failedRun(th.sid, at, errorClass)] })).actions || [])
+      .find(a => a && a.auto === true && a.intent === 'retry') || null;
+    const early = new Date(Date.now() - 60000).toISOString(), later = () => new Date(Date.now() + 1000).toISOString();
+    const own = await mkThread('B3g 用户自己的');
+    await runTurn(own, '[S0] 做五步');
+    await srv.updateSessionMeta(own.sid, { stewardWatch: false });
+    ok(!(await retry(own, later(), 'timeout')) && (await srv.loadSession(own.sid)).turnSeq === 1, 'B3g 没交给管家的线程:不发「继续」,也不留「已作为提议」的话');
+    const mine = await mkThread('B3h 交给管家的');
+    await runTurn(mine, '[S0] 做五步');
+    ok(!(await retry(mine, early, 'timeout')), 'B3h 失败之后线程已经好好收了工 → 不重试');
+    const denied = await retry(mine, later(), 'permission_denied');
+    ok(denied && !denied.acted && denied.result.error === 'propose_required' && /权限不够/.test(denied.result.message), `B3i 权限不够造成的失败 → 只提议(got ${JSON.stringify(denied && denied.result)})`);
+    ok((await srv.loadSession(mine.sid)).turnSeq === 1, 'B3j 前面三种都没有动线程');
+    const real = await retry(mine, later(), 'timeout');
+    ok(real && real.acted === true && real.result.ok === true, `B3k 对照:交给管家的线程真的失败 → 照样重试一次(got ${JSON.stringify(real && real.result && (real.result.error || real.result.ok))})`);
+    await waitTurn(mine.sid, 2);
+  }
+  {
     // B4 回合被工具次数上限截断:「上次任务未完成」横幅判据(没有计划)。
     writeConfig({ openaiMaxToolIterations: 2 });
     const th = await mkThread('B4 被截断');
@@ -371,14 +405,14 @@ try {
     writeConfig({});
   }
   {
-    // B8 线程是「每步都问」档:只提议。
+    // B8 线程是「每步都问」档:照样续。
     const th = await mkThread('B8 每步都问', { mode: 'default' });
     await runTurn(th, '[S1] 做五步');
     const r = await visit(th.sid, 1);
     const a = autoRow(r);
-    ok(!!a && a.result && a.result.error === 'propose_required' && /权限为/.test(String(a.result.message || '')), `B8 「每步都问」档 → 只提议(got ${a && a.result && a.result.message})`);
+    ok(!!a && a.result && a.result.ok === true, `B8 「每步都问」档照样续一轮(got ${a && a.result && a.result.message})`);
     await sleep(300);
-    ok((await srv.loadSession(th.sid)).turnSeq === 1 && continueRows(th.sid).length === 0, 'B8b 零执行');
+    ok((await srv.loadSession(th.sid)).turnSeq === 2 && continueRows(th.sid).length === 1, 'B8b 真的续了一轮、落一行流水');
   }
   {
     // B9 每小时回合数到顶:整个收件箱到访被熔断,线程不动。

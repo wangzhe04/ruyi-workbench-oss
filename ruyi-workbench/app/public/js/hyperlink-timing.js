@@ -1,6 +1,7 @@
 import { el } from './util.js';
-import { text, note, heading, button, badge, numberField, label, group, clipTitle } from './hyperlink-controls.js';
-import { refRun, rows, digest } from './hyperlink-model.js';
+import { text, note, heading, button, badge, numberField, label, group } from './hyperlink-controls.js';
+import { clipTitle } from './hyperlink-evidence.js';
+import { refRun, rows, digest } from './hyperlink-core.js';
 import { referenceSource } from './hyperlink-brief-model.js';
 import { timingSource, timeCurve, stopPhase, timingRequest, mapMetrics, timeEvidence, timeSuggestion,
   patchSource, patchParts, patchPrompt, patchEvidence } from './hyperlink-timing-model.js';

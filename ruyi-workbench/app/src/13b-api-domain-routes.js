@@ -53,7 +53,7 @@ async function handleHyperLinkProject(req,res,media) {
   if (!id) return send(res,apiSessionIdInvalid());
   const select=!media && body.action==='select';
   if (!media && !['studio','capabilities','list','library','inspect','compare','observe','timeline','tracks','selected',
-      'graph','impact','rebuild','plans','plan','select','media','align','suggest','brief','export','rebind'].includes(body.action))
+      'graph','impact','rebuild','plans','plan','select','media','align','suggest','brief','export','rebind','modules','file','release'].includes(body.action))
     return send(res,apiFailure('rlink.action',{},'Unsupported project operation.'));
   if (Buffer.byteLength(JSON.stringify(body))>65536) return send(res,apiFailure('rlink.limit',{},'Request too large.',413));
   const state=async()=>{
@@ -73,14 +73,13 @@ async function handleHyperLinkProject(req,res,media) {
       const now=await state();
       return !res.destroyed && now?.stamp===stamp && before.real===now.real && (!select||now.editAllowed);
     };
-    const result=media==='master'?await RuyiHyperLink.master(body,ctx,config):
-      media==='preview'?await RuyiHyperLink.preview(body,ctx,config):
+    const result=media?await RuyiHyperLink.artifactBytes(body,ctx,config,media==='master'):
       await RuyiHyperLink.inspect(body,ctx,config,select);
     if (!await ctx.recheckProject()) return send(res,apiFailure('rlink.changed',{},'Project access changed.',403));
     if (media) {
       if (!result) return send(res,apiFailure('rlink.stale',{},'The file could not be verified.',409));
-      const master=media==='master',bytes=master?result.bytes:result;
-      return send(res,{status:200,headers:{'content-type':master?'application/octet-stream':'video/mp4','content-length':bytes.length,
+      const master=media==='master',{bytes}=result;
+      return send(res,{status:200,headers:{'content-type':master?'application/octet-stream':result.type,'content-length':bytes.length,
         ...(master?{'content-disposition':'attachment; filename="'+result.name+'"'}:{}),
         'cache-control':'no-store','x-content-type-options':'nosniff','cross-origin-resource-policy':'same-origin'},body:bytes});
     }
@@ -134,6 +133,7 @@ async function handleMcpApiRoutes(req, res, pathname) {
       let updated = false;
       if (existingIdx >= 0) { list[existingIdx] = cleaned; updated = true; }
       else {
+        if (isToolboxServerId(cleaned.id)) return { abort: 'reserved' };
         if (list.length >= 10) return { abort: 'limit' };
         list.push(cleaned);
       }
@@ -142,7 +142,7 @@ async function handleMcpApiRoutes(req, res, pathname) {
       config.dismissedMcpIds = (Array.isArray(config.dismissedMcpIds) ? config.dismissedMcpIds : []).filter(x => x !== cleaned.id);
       return { value: updated };
     });
-    if (!imp.ok) return send(res, json({ ok: false, error: '外部 MCP 数量已达上限(最多 10 个),请先移除一个再导入' }));
+    if (!imp.ok) return send(res, json({ ok: false, error: imp.value === 'reserved' ? 'toolbox- 开头的 id 留给扩展组件，请在清单里换一个 id' : '外部 MCP 数量已达上限(最多 10 个),请先移除一个再导入' }));
     const next = imp.config; const updated = imp.value;
     // hunt2-mcp:同 id 覆盖导入 = 用户修好了这条连接器;旧进程 / 在途启动 / 失败冷却按 id 记账,不作废就还是旧的。
     invalidateMcpRuntime(cleaned.id);
@@ -183,6 +183,7 @@ async function handleMcpApiRoutes(req, res, pathname) {
         if (!srv) { skipped.push({ id: String(raw && raw.id || ''), reason: '无效条目(缺 id/command/url)' }); continue; }
         const idx = list.findIndex(s => s && s.id === srv.id);
         if (idx >= 0) { list[idx] = srv; updated.push(srv.id); }
+        else if (isToolboxServerId(srv.id)) skipped.push({ id: srv.id, reason: 'toolbox- 开头的 id 留给扩展组件，请换一个 id' });
         else {
           if (list.length >= 10) { skipped.push({ id: srv.id, reason: '外部 MCP 数量已达上限(10)' }); continue; }
           list.push(srv); added.push(srv.id);
@@ -236,11 +237,15 @@ async function handleMcpApiRoutes(req, res, pathname) {
   //   mcpConnectorMutateError(id, config):可 mutate 返回 null;否则 {status, error} 人话原因。
   //   117n-M2:守卫与整套副作用已下沉到 04 的 mutateMcpConnector(工具面 mcp_configure 与这两条路由
   //   共用同一个内核;04 -> 13b 是前向边,所以是函数下沉到 04,不是路由上提)。下面只剩 HTTP 形状。
-  // POST /api/mcp/connectors/toggle {id, enabled:boolean} -> 启停用户连接器。
+  // POST /api/mcp/connectors/toggle {id, enabled:boolean} -> 启停用户连接器;{id, oneAtATime:true|false|null} -> 一次只给一个代理用(null = 自动)。
   if (req.method === 'POST' && pathname === '/api/mcp/connectors/toggle') {
     const body = await readJsonBody(req);
     const id = String((body && body.id) || '').trim();
     if (!id) return send(res, json({ ok: false, error: 'id is required' }, 400));
+    if (body.oneAtATime !== undefined && body.enabled === undefined && [true, false, null].includes(body.oneAtATime)) {   // 一次只给一个代理用:是 / 否 / 自动
+      const r = await mutateMcpConnector({ op: 'set-one-at-a-time', id, oneAtATime: body.oneAtATime });
+      return send(res, r.ok ? json({ ok: true, id, oneAtATime: body.oneAtATime }) : json({ ok: false, error: r.error }, r.status));
+    }
     if (typeof (body && body.enabled) !== 'boolean') return send(res, json({ ok: false, error: 'enabled 必须是布尔值(true=启用 / false=停用)' }, 400));
     const enabled = body.enabled;
     // 117n-M2:源守卫 / 改 list / 落盘 / invalidateMcpRuntime / 重生成 .mcp.json / drop-in 遮蔽警告 /

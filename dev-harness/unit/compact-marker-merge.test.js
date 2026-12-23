@@ -132,7 +132,7 @@ function autoCompactHarness(estimates, { overhead = 3000, failures = new Map() }
     providerConversationContextWindow: () => 131072,
     CompactionPlan: {
       ...srv.CompactionPlan,
-      create: ({ config }) => ({ window: 131072, budget: (Number(config && config.autoCompactThreshold) || 0.8) * 131072 }),
+      create: ({ config }) => ({ window: 131072, budget: (Number(config && config.autoCompactThreshold) || 0.8) * 131072, summaryTokens: 6144 }),
       reseed: () => [],
     },
     // 只有系统提示那一条(runAutoCompaction 算固定开销、预估重播种下限时各问一次)→ 固定 3000,不占用下面排好的估算序列
@@ -144,6 +144,7 @@ function autoCompactHarness(estimates, { overhead = 3000, failures = new Map() }
     // 「没压缩」,于是本文件两条断言红成「该触发却没触发」(实测就是这么红的)。
     evaporateBudgetBoundaryEnabled: srv.evaporateBudgetBoundaryEnabled,
     historyReadDedupEnabled: srv.historyReadDedupEnabled, // 126-111e:同上,注真函数
+    compactPrefixReuseEnabled: () => false, // 本件只测滞回与合并;复用前缀写摘要那条路在 compaction-economy.test.js
     // L1「够了」的低水位(compactionPlan.l1SufficientRatio)同样注真规则(规则 JSON 是唯一可审计输入)。
     CONTEXT_GOVERNANCE_RULES: require('../../ruyi-workbench/app/src/context-governance-rules.json'),
     sessionObjectIsStale: srv.sessionObjectIsStale, // 128b:历史快照前判「是不是撤回之前的对象」—— 同上,注真函数(沙箱里缺了它照样红成「没压缩」)
@@ -159,6 +160,7 @@ function autoCompactHarness(estimates, { overhead = 3000, failures = new Map() }
     resolveCompactionProvider: () => ({ provider: null, model: '', isDefault: true }),
     recordCompactUsage: () => {},
     recentTurnsBoundary: () => 0,
+    buildCompactionToolIndex: () => '', // 付费前预估重播种大小时也要用到工具索引
     estimateHistoryTokens: () => 12345,
     saveSession: async s => saves.push(s),
     logEvent: () => {},

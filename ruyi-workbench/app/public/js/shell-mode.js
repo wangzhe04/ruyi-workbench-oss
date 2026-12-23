@@ -62,6 +62,8 @@ export function viewTransitionsSupported(doc = globalThis.document) {
 export function createShellModeController({
   // 117a 起的准入契约原样搬过来：缺省值即 fail-closed（准入恒 false，永远进不去管家视角）。
   canEnterSteward = () => false,
+  // 配置还没到手：这时「进不进得去管家视角」没有答案，不是「进不去」。
+  configPending = () => false,
   recoverStewardShell = () => '',
   closeSettings = () => {},
   // 121-K5（34 号文 §2.7／§3.2）：「在工作台打开」＝切视角 ＋ 打开那条线程。修前这两步住在
@@ -154,11 +156,14 @@ export function createShellModeController({
   // 最后停在管家，而不是回到原处。写回调落地（属性已是新值）就清空，之后照旧以属性为准。
   let pendingIntent = '';
 
-  function applyShellMode(value, { persist = true, focus = true, focusAnchors = SHELL_FOCUS_ANCHORS } = {}) {
+  // announce：值没变也照写一遍属性。各子域（到访、左栏、接下来、停机键……）都是看着这个属性「进壳」的，
+  // 开机时视角本来就在管家、配置后到，那一拍要让它们照样走一遍进壳（steward-shell.js syncStewardShellAvailability）。
+  function applyShellMode(value, { persist = true, focus = true, focusAnchors = SHELL_FOCUS_ANCHORS, announce = false } = {}) {
     const mode = normalizeShellMode(value);
     // 准入不过时直接把控制权交出去（recoverStewardShell 内部走 recoverClassicShell → 本函数，
     // 那一趟自己会领新序号）：这一支没有写回调，故意【不】领号，免得白白作废一次在飞的意图。
-    if (mode === 'steward' && !canEnterSteward()) return recoverStewardShell({ persist }) || 'classic';
+    // 配置还没到时点「管家」：先照办、记下这个选择；进不去的话配置到了那一拍会退回并说明（steward-shell.js syncStewardShellAvailability）。
+    if (mode === 'steward' && !canEnterSteward() && !configPending()) return recoverStewardShell({ persist }) || 'classic';
     const seq = ++intentSeq;
     pendingIntent = mode;
     const write = () => {
@@ -166,7 +171,7 @@ export function createShellModeController({
       if (seq !== intentSeq) return;
       pendingIntent = '';
       try {
-        if (documentRef.documentElement.getAttribute('data-shell-mode') !== mode) documentRef.documentElement.setAttribute('data-shell-mode', mode);
+        if (announce || documentRef.documentElement.getAttribute('data-shell-mode') !== mode) documentRef.documentElement.setAttribute('data-shell-mode', mode);
       } catch { /* pre-DOM failure */ }
       syncModeControl(mode);
       // 落焦【必须】排在写完属性之后：要落焦的那个容器是刚刚才变成可见的那一个。
@@ -236,8 +241,12 @@ export function createShellModeController({
     // 首屏：预绘脚本已经写下属性，这里按本机偏好再过一次准入。config 还没到时 canEnterSteward()
     // 恒 false，于是 fail-closed 到工作台；config 到达后由 steward-shell.js 的
     // syncStewardShellAvailability() 补判一次真正进哪个视角（34 号文 §13.1 记过这条时序）。
+    // 3.1 收尾走查：配置没到之前先不动预绘写下的管家视角 —— 修前每次打开都是「管家 → 工作台 → 管家」闪两下，
+    // 中间那一屏还是空配置画出来的。配置到了照样由上面那一处补判（管家关着就退到工作台）。
+    const stored = readStoredShellMode(storage);
+    if (stored !== 'classic' && currentShellMode() === 'steward' && configPending()) { syncModeControl('steward'); return 'steward'; }
     // persist:false —— 这一拍的判定不许改写用户的本机偏好。
-    return applyShellMode(readStoredShellMode(storage), { persist: false, focus: false });
+    return applyShellMode(stored, { persist: false, focus: false });
   }
 
   return Object.freeze({

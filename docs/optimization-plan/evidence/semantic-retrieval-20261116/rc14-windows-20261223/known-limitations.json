@@ -1,0 +1,75 @@
+{
+  "schema": 1,
+  "kind": "semantic-rc-release-exception",
+  "version": "3.1.0-rc.14",
+  "date": "2026-12-23",
+  "scope": "windows-x64-slim-and-full",
+  "decision": "maintainer-accepted-known-limitations",
+  "gates": [
+    "SR2",
+    "SR5"
+  ],
+  "serverSha256": "6c8380df7ca9db0f37af8c74fa2b5e05d3232ccbe74a0d3f4f014b256bb4ac69",
+  "packages": {
+    "full": "21053dcc571f18144967cc757c5e2a0e0ae855ec6758542d9e290a43bfb6b993",
+    "slim": "465397b3ef0240350ced22ee51774cff3c472d577e8e2dc9d949ae0c8d3b4004"
+  },
+  "basis": "On 2026-12-20 the maintainer decided to accept SR2, session search quality, as a known limitation for 3.1 instead of delaying the release. On 2026-12-23 the maintainer accepted it again for the Slim and Full packages of 3.1.0-rc.14 and approved their release. This receipt applies only to the bound build and packages. The code of session search and of automatic memory is the same as in rc.13. SR5, automatic memory additions, is listed because the release check accepts only receipts that name both gates; it is not waived for failing: its one-time run on a new frozen question set passed every limit, on a build made before one later correction described below. Historical SR2 and SR5 failures remain recorded.",
+  "knownLimitations": {
+    "SR2": {
+      "status": "failed",
+      "formalRun": {
+        "date": "2026-12-02",
+        "questions": 224,
+        "zhZh": "30/32",
+        "enEn": "30/32",
+        "zhEn": "29/32",
+        "enZh": "2/32",
+        "mrr": 0.6702,
+        "noAnswerFalsePositives": "67/96",
+        "searchP95Ms": 827.3,
+        "queryEncodeP95Ms": 200.3,
+        "evidence": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr2-ten-field-20261202/summary.json"
+      },
+      "developmentMeasurement": {
+        "date": "2026-12-20",
+        "notes": "Development questions, not an acceptance run. No threshold of the current model and rules met the goals, so no new formal run was made.",
+        "questions": 760,
+        "zhZh": "82/100",
+        "enEn": "73/100",
+        "zhEn": "71/100",
+        "enZh": "58/100",
+        "mrr": 0.66,
+        "noAnswerFalsePositives": "250/360",
+        "searchP95Ms": [
+          356,
+          497
+        ],
+        "queryEncodeP95Ms": [
+          73,
+          94
+        ],
+        "timingNotes": "Another computer, limited to two logical processors; fast and slow cores.",
+        "evidence": "docs/optimization-plan/153-semantic-gates-sr2-sr5-20261220.md"
+      },
+      "userVisibleEffect": "A search can show a result from the same topic although no session contains the answer, and it can miss an answer written in the other language."
+    },
+    "SR5": {
+      "status": "pass",
+      "formalRun": {
+        "date": "2026-12-20",
+        "questions": 152,
+        "sends": 2432,
+        "passed": true,
+        "serverSha256": "72e4b8689f7fb40c9006b6499c6eebc8342a368003608952a2ed2bdc093c3281",
+        "answerableHits": "270/320",
+        "noAnswerFalseAdditions": "10/288",
+        "wrongAdditions": "0/320",
+        "displacedMemories": "0/320",
+        "evidence": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr5-top1-wire-20261220/summary.json"
+      },
+      "changedAfterFormalRun": "An older version of a memory is no longer added when its confirmed newer version is in use but was not admitted. The formal question set has no such relations.",
+      "regressionOnFinalBuild": "docs/optimization-plan/evidence/semantic-retrieval-20261116/rc14-windows-20261223/sr5-regression.json"
+    }
+  }
+}

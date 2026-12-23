@@ -376,6 +376,14 @@ describe('turn-activity: 渲染层', () => {
     assert.match(blocked.text, /waiting\.resourceBlocked\(workspace,node-2\)/);
     assert.equal(blocked.severity, 'warn');
 
+    // 几个代理轮流用的程序:说程序名和代理名,不露内部编号。
+    const turns = createTurnActivity({ now: clock().now });
+    turns.consume({ type: 'meta' });
+    turns.consume({ type: 'agent_resource', state: 'waiting', resources: ['shared:unreal/farm'], blockers: [{ group: 'run_12ab:build' }, { group: 'turn:s1:3' }, { group: 'turn:s2:1' }] });
+    const said = describeTurnActivity(turns.snapshot(), t).text;
+    assert.match(said, /waiting\.turn\(unreal\/farm,.*holder\.agent\(build\).*holder\.other/);
+    assert.doesNotMatch(said, /run_12ab|turn:s|shared:/);
+
     const other = createTurnActivity({ now: clock().now });
     other.consume({ type: 'meta' });
     other.consume({ type: 'tool_use', id: 'a', name: 'powershell_run' });

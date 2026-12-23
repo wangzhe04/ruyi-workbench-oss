@@ -7,16 +7,20 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 // K2a 已经让每条 SSE 连接自报 `?lens=&sessionId=`(在场信号),但**没有任何人读它** ——
 // 13r 的注释原话是「本刀只产出这份事实,不接任何门」。K3 把它接上两处:
 //   ① 收件箱的打扰纪律(§4.3):用户就坐在这条线程前面时,它的 needs_you 不该再变成一张卡片去戳他;
-//   ② 管家的工具门(§4.5):不代答你正在看的那条线程的提问、不往里递话、不改它的权限。
+//   ② 管家的工具(§4.5)。
 //
-// 本件用【真 SSE 连接建在场 + 真线程 + 真待决】证伪四条在场情形与工具门:
-//   P1 坐在 X 上:X 的 needs_you【不】生成收件箱行(索引与 /api/missions 照常有它);
-//   P2 坐在 Y 上:X 的 needs_you 进收件箱,并且打上 quiet:true(前端安静卡读它);
-//   P3 在管家视角:今天的行为,一个字不改(needs_you 照常进箱,且【不】打 quiet);
-//   P4 没有连接:今天的行为(累积);
+// 2026-12-22 用户改了 §4.5 的口径:「用户在对应线程的时候,管家也能管理那个线程,因为用户可以随时插话或者停止」。
+// 所以「坐在线程里」不再让管家停手;只有正摆在用户面前的那道提问 / 权限仍留给他答(viewing,见 steward-viewing-gate)。
+//
+// 本件用【真 SSE 连接建在场 + 真线程 + 真待决】证伪这几条:
+//   P1 坐在归管家照看的 X 上:X 的 needs_you 照样进箱(管家照常处理),带 quiet:true(不弹安静卡打扰);
+//   P1u 坐在自己开的、没交给管家的 U 上:U 的 needs_you【不】进箱(它的事他自己看得见)—— 出厂默认的「智能自动」档也一样;
+//      (无人值守回合里管家的工具对这种线程同样不自己动手,见 steward-answer 的 C9–C12);
+//   P2 坐在 Y 上:X2 的 needs_you 进收件箱,并且打上 quiet:true(前端安静卡读它);
+//   P3 在管家视角:needs_you 照常进箱,且【不】打 quiet;
+//   P4 没有连接:累积;
 //   S  seatedBy:/api/missions 行上的 seatedBy 随在场变化('user' / null);
-//   T  工具门:steward_thread_continue / steward_thread_permission / steward_decide 对 X 一律
-//      返回结构化拒绝 `seated_by_user`;拔掉在场(断连)之后同一次调用不再被拒。
+//   T  用户坐在 X 里,改权限(收紧)与递话都照常生效 —— 递过去的那句真的答掉了 X 的提问。
 //
 // 夹具:temp HOME + 假 OpenAI 兼容 provider(同 event-stream.e2e.js 那一套),不开浏览器。
 // 判定行:`STEWARD PRESENCE GATE E2E: ALL PASS`。
@@ -212,9 +216,9 @@ const providerPort = await getFreePort();
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-presence-gate-'));
 const home = path.join(root, 'home');
 fs.mkdirSync(home);
-// 五条线程各自的工作目录。必须【先建好、并登记进 workspaces[]】—— steward_thread_new 的 cwd 只认
+// 每条线程各自的工作目录。必须【先建好、并登记进 workspaces[]】—— steward_thread_new 的 cwd 只认
 // 表里那几行(13k stewardCwdCheck,cwd_not_in_workspaces),不在表里的目录连线程都开不出来。
-const WS_NAMES = ['x', 'x2', 'y', 'z', 'w'];
+const WS_NAMES = ['x', 'x2', 'y', 'z', 'w', 'u', 'u2'];
 for (const name of WS_NAMES) fs.mkdirSync(path.join(home, 'ws-' + name), { recursive: true });
 fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({
   configSchema: 9,
@@ -265,7 +269,7 @@ try {
   }
   ok(Boolean(token), 'A0b runtime token 可读');
 
-  /* ═════════ P1 坐在 X 上 -> X 的 needs_you 不进箱 ═════════ */
+  /* ═════════ P1 坐在 X 上(归管家照看)-> 照样进箱、带 quiet ═════════ */
   // 先把在场建起来【再】起线程:门是在收件箱那一拍读在场的,顺序反了就测不到。
   // sessionId 此刻还不知道(线程还没开),所以先连一条 lens=classic 的空座,等拿到 X 再换座。
   const X = await newThread(appPort, token, '我正坐着的那条线程', threadCwd(home, 'x'));
@@ -277,38 +281,31 @@ try {
   ok(await waitPending(appPort, token, X), 'P1a 线程 X 真的挂上了一条待决(question)');
   await sleep(TICK_WAIT);
   let rows = await inboxRows(appPort, token);
-  ok(!rows.some(r => r && r.sessionId === X && r.kind === 'needs_you'),
-    `P1b 【在场门】用户就坐在 X 上,X 的 needs_you 不生成收件箱行(实得 ${rows.filter(r => r && r.sessionId === X).map(r => r.kind).join(',') || '零行'})`);
-  // 索引仍然照常有它 —— 门挡的是【打扰】,不是【可见】。
+  const xSeated = rows.find(r => r && r.sessionId === X && r.kind === 'needs_you') || null;
+  ok(Boolean(xSeated), 'P1b 用户就坐在 X 上,归管家照看的 X 的 needs_you 照样进收件箱(管家照常处理)');
+  ok(Boolean(xSeated && xSeated.payload && xSeated.payload.quiet === true),
+    `P1b2 它带着 quiet:true —— 不为他眼前的事再弹一张卡(实得 ${JSON.stringify(xSeated && xSeated.payload && xSeated.payload.quiet)})`);
   const seatedRow = await missionRow(appPort, token, X);
-  ok(Boolean(seatedRow), 'P1c 同一时刻 X 仍然在 /api/missions 里(门挡打扰,不挡可见)');
+  ok(Boolean(seatedRow), 'P1c 同一时刻 X 在 /api/missions 里');
   ok(Boolean(seatedRow && seatedRow.seatedBy === 'user'),
     `S1 索引行上 seatedBy==='user'(实得 ${JSON.stringify(seatedRow && seatedRow.seatedBy)})`);
 
-  /* ═════════ T 工具门:管家对 X 一律 seated_by_user ═════════ */
-  const relay = await request(appPort, 'POST', '/api/steward/act', {
-    act: { kind: 'tool', tool: 'steward_thread_continue', args: { sessionId: X, message: '继续' } },
-  }, token);
-  const relayResult = relay && relay.json && relay.json.result;
-  ok(Boolean(relayResult && relayResult.ok === false && relayResult.error === 'seated_by_user'),
-    `T1 steward_thread_continue 对 X 返回 seated_by_user(实得 ${JSON.stringify(relayResult && relayResult.error)})`);
-  ok(Boolean(relayResult && relayResult.reason === 'seated_by_user' && relayResult.sessionId === X),
-    'T1b 拒绝信封是结构化的(带 reason 与 sessionId,行动流水事后分得清)');
-  ok(Boolean(relayResult && /你正在这条线程里/.test(String(relayResult.message || ''))),
-    `T1c 拒绝理由是人话(实得 ${JSON.stringify(relayResult && relayResult.message)})`);
+  /* ═════════ T 用户坐在 X 里,管家照样能管 ═════════ */
   const perm = await request(appPort, 'POST', '/api/steward/act', {
     act: { kind: 'tool', tool: 'steward_thread_permission', args: { sessionId: X, permissionMode: 'plan' } },
   }, token);
-  ok(Boolean(perm && perm.json && perm.json.result && perm.json.result.error === 'seated_by_user'),
-    `T2 steward_thread_permission 对 X 返回 seated_by_user(实得 ${JSON.stringify(perm && perm.json && perm.json.result && perm.json.result.error)})`);
-  // 代答路径:steward_decide 拿 X 上那条真待决去答。
-  const pendingIv = (await pendingOf(appPort, token, X))[0] || null;
-  ok(Boolean(pendingIv && pendingIv.id), `T3a X 上取到那条待决(${pendingIv && pendingIv.id})`);
-  const decided = await request(appPort, 'POST', '/api/steward/act', {
-    act: { kind: 'tool', tool: 'steward_decide', args: { missionId: X, interventionId: pendingIv && pendingIv.id, action: 'answer', answer: 'React' } },
+  ok(Boolean(perm && perm.json && perm.json.result && perm.json.result.ok === true),
+    `T1 steward_thread_permission 对用户正坐着的 X 照常生效(实得 ${JSON.stringify(perm && perm.json && perm.json.result && (perm.json.result.error || perm.json.result.ok))})`);
+  const relay = await request(appPort, 'POST', '/api/steward/act', {
+    act: { kind: 'tool', tool: 'steward_thread_continue', args: { sessionId: X, message: 'React' } },
   }, token);
-  ok(Boolean(decided && decided.json && decided.json.result && decided.json.result.error === 'seated_by_user'),
-    `T3 代答路径 steward_decide 对 X 返回 seated_by_user(实得 ${JSON.stringify(decided && decided.json && decided.json.result && decided.json.result.error)})`);
+  const relayResult = relay && relay.json && relay.json.result;
+  ok(Boolean(relayResult && relayResult.ok === true && relayResult.channel === 'answer'),
+    `T2 用户坐在 X 里时递话照常送到(实得 ${JSON.stringify(relayResult && (relayResult.error || relayResult.channel))})`);
+  let answered = false;
+  for (let i = 0; i < 100 && !answered; i++) { answered = (await pendingOf(appPort, token, X)).length === 0; if (!answered) await sleep(100); }
+  ok(answered, 'T3 X 的那道提问真的被这句话答掉了');
+  ok((await missionRow(appPort, token, X) || {}).seatedBy === 'user', 'T3b 整个过程里用户一直坐在 X 上(前提没有悄悄变)');
   // 读【不】过门:用户问「那条在干嘛」时管家还得答得上来(§4.5 明说可以读)。
   // 这一条只能静态钉:`/api/steward/act` 的白名单(STEWARD_ACTION_HOOKS)只收【写】工具,
   // 读类工具根本走不到那条路由上,拿它来跑一次「没被拒」是假绿(它压根没被执行)。
@@ -333,16 +330,36 @@ try {
   const leftRow = await missionRow(appPort, token, X);
   ok(Boolean(leftRow && leftRow.seatedBy === null),
     `S2 断连之后 seatedBy 回到 null(实得 ${JSON.stringify(leftRow && leftRow.seatedBy)})`);
-  const relayAgain = await request(appPort, 'POST', '/api/steward/act', {
-    act: { kind: 'tool', tool: 'steward_thread_permission', args: { sessionId: X, permissionMode: 'plan' } },
-  }, token);
-  ok(Boolean(relayAgain && relayAgain.json && relayAgain.json.result && relayAgain.json.result.error !== 'seated_by_user'),
-    `T5 【反向验证】人一走,同一次 steward_thread_permission 不再被这道门拒(实得 ${JSON.stringify(relayAgain && relayAgain.json && relayAgain.json.result && relayAgain.json.result.error)})`);
+
+  /* ═════════ P1u 自己开的、没交给管家的线程 -> 坐着时不进箱 ═════════ */
+  const made = await request(appPort, 'POST', '/api/sessions', { title: '我自己开的线程', cwd: threadCwd(home, 'u') }, token);
+  const U = (made && made.json && made.json.session && made.json.session.id) || '';
+  ok(Boolean(U), `P1u-a 用户自己开了线程 U(${U || '失败'})`);
+  seat = openPresence(appPort, token, 'classic', U);
+  ok(await waitAck(seat), 'P1u-b 在场连接坐在 U 上');
+  void request(appPort, 'POST', '/api/chat/stream', { sessionId: U, message: '问我一个问题' }, token);
+  ok(await waitPending(appPort, token, U), 'P1u-c 线程 U 挂上了一条待决');
+  await sleep(TICK_WAIT);
+  rows = await inboxRows(appPort, token);
+  ok(!rows.some(r => r && r.sessionId === U && r.kind === 'needs_you'),
+    'P1u 没交给管家的线程,用户坐着时它的 needs_you 不进箱(他自己看得见)');
+  seat.close(); seat = null;
+  const made2 = await request(appPort, 'POST', '/api/sessions', { title: '我自己开的线程(智能自动)', cwd: threadCwd(home, 'u2') }, token);
+  const U2 = (made2 && made2.json && made2.json.session && made2.json.session.id) || '';
+  await request(appPort, 'PATCH', '/api/sessions/' + U2, { permissionMode: 'auto' }, token);
+  seat = openPresence(appPort, token, 'classic', U2);
+  ok(Boolean(U2) && await waitAck(seat), 'P1u2-a 换坐到按「智能自动」在跑的 U2 上');
+  void request(appPort, 'POST', '/api/chat/stream', { sessionId: U2, message: '问我一个问题' }, token);
+  ok(await waitPending(appPort, token, U2), 'P1u2-b 线程 U2 挂上了一条待决');
+  await sleep(TICK_WAIT);
+  rows = await inboxRows(appPort, token);
+  ok((await missionRow(appPort, token, U2) || {}).permissionMode !== 'default' && !rows.some(r => r && r.sessionId === U2 && r.kind === 'needs_you'),
+    'P1u2 出厂默认档(智能自动)也一样:没交给管家的线程,他坐着时提问不进箱');
+  seat.close(); seat = null;
+  await sleep(500);
 
   /* ═════════ P2 坐在 Y 上 -> 别的线程的 needs_you 进箱且带 quiet:true ═════════ */
-  // 用一条【新】线程 X2 而不是复用 X:待决的去重游标(13i cursor.pendingIds)在 P1 那一拍已经
-  // 越过了 X 的那条待决 —— 被门挡下【不】等于没被看见,同一条待决此后不会再被产出一次。
-  // 这正是 §4.3 ① 支的语义(「只更新索引与徽标」),拿它来测 ② 支会永远红,而那是夹具的错不是产品的错。
+  // 用一条【新】线程 X2 而不是复用 X:X 的那条待决在上面已经答掉了。
   const Y = await newThread(appPort, token, '我坐在的另一条线程', threadCwd(home, 'y'));
   ok(Boolean(Y), `P2a 开出线程 Y(${Y || '失败'})`);
   seat = openPresence(appPort, token, 'classic', Y);
@@ -357,8 +374,8 @@ try {
   ok(Boolean(xQuiet), 'P2d 坐在 Y 上时,别的线程(X2)的 needs_you 进了收件箱');
   ok(Boolean(xQuiet && xQuiet.payload && xQuiet.payload.quiet === true),
     `P2e 它带着 quiet:true(前端安静卡读这一格;实得 ${JSON.stringify(xQuiet && xQuiet.payload && xQuiet.payload.quiet)})`);
-  ok(!rows.some(r => r && r.sessionId === Y && r.kind === 'needs_you'),
-    'P2f 同一拍里,他正坐着的 Y 自己的 needs_you 仍然不进箱(①②两支同时成立)');
+  ok(rows.some(r => r && r.sessionId === Y && r.kind === 'needs_you' && r.payload && r.payload.quiet === true),
+    'P2f 同一拍里,他正坐着的 Y(归管家照看)也进箱、同样带 quiet');
   seat.close(); seat = null;
   await sleep(500);
 
@@ -391,12 +408,13 @@ try {
 
   /* ═════════ 静态锁 ═════════ */
   const src = readServerSource();
-  ok(/function stewardApplyPresenceGate\(events\)/.test(src), 'S3 在场门单点在编译产物里(13i)');
-  ok(/function stewardSeatedByUser\(sessionId\)/.test(src), 'S4 工具门的在场判据单点在编译产物里(13k)');
+  ok(/function stewardApplyPresenceGate\(events, managedSeats/.test(src), 'S3 在场门单点在编译产物里(13i)');
+  ok(/function stewardSeatedByUser\(sessionId\)/.test(src), 'S4 在场判据单点在编译产物里(13k)');
   ok(/EventStreamHooks\.presenceSnapshot/.test(src) && !/13r[^\n]*stewardPresenceSnapshot\(\)[^\n]*13i/.test(src),
     'S5 三个消费面都经 EventStreamHooks 延迟绑定取在场(不直引 13r 的符号 = 零前向边)');
-  ok((src.match(/typeof EventStreamHooks\.presenceSnapshot === 'function'/g) || []).length >= 4,
-    'S6 四个消费面各自带 typeof 守卫(钩子未填充时 fail-open,不反噬)');
+  // 管家这一侧的在场判据全经 13i stewardPresenceRows 一个读口;另外两处是 13e 的索引行与 13r 自己的填充面。
+  ok((src.match(/typeof EventStreamHooks\.presenceSnapshot === 'function'/g) || []).length >= 2,
+    'S6 每个读口自带 typeof 守卫(钩子未填充时 fail-open,不反噬)');
 } finally {
   try { if (seat) seat.close(); } catch { /* ignore */ }
   killTree(server);
@@ -418,8 +436,7 @@ process.exitCode = fail ? 1 : 0;
 //      (坐在别的线程上就把所有事件都吞了 = 把「安静」做成了「静默」)。
 //   4. P3e:把 ③ 那一支(stewardPresent)删掉 -> P3e 必须 FAIL(管家视角下也打了 quiet)。
 //   5. S1/S2:把 13e overlayMissionCard 里的 seatedBy 改成恒 null -> S1 必须 FAIL。
-//   6. T1/T2/T3:分别把 13k 两处与 13l 一处的 `if (stewardSeatedByUser(...)) return ...` 删掉
-//      -> 对应那条必须 FAIL。T5 是它们的天然反向面(人一走就不该再拒),不用改源码。
+//   6. P1u2:把 13i stewardManagedSeats 里的 'permission' 改成 'all' -> P1u2 必须 FAIL(智能自动 = 每条线程都归管家)。
 //   7. T4:给 steward_thread_read 也加上同一道门 -> T4 必须 FAIL(§4.5 明说读不过门)。
 // 每改一次都要 `node ruyi-workbench/app/build.js` 再单跑本件;跑完照原样改回来。
 // ────────────────────────────────────────────────────────────────────────────

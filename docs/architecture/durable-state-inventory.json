@@ -951,7 +951,7 @@
     {
       "id": "hyperlink-receipts",
       "pattern": "<data>/hyperlink/<sha256(workspace realpath)>/<32hex run>.json, track-<sha256(track)>-<revision>.json, plan-<32hex>.json, catalog revisions and brief-<64hex>-<step>.json",
-      "owner": "04k-hyperlink.js",
+      "owner": "04jc-hyperlink-receipts.js",
       "anchor": "path.join(paths.data, 'hyperlink')",
       "schema": "schema ruyi.hyperlink.v1 receipts: SHA-256 digests, byte lengths, frame/cue/chunk timings, relative engine job paths, an editor project alias and immutable numbered selection heads, catalog labels, plans and scoped motion budget slots; no prompts, transcript text, media or absolute paths",
       "writePrimitive": "receipts: runKeyedChain per file -> atomicWriteJson (a terminal state wins); selection heads: exclusive wx claim of the revision, then atomicWriteJson with fsync over that claim (never a hard link); a controlled action claims a unique wx slot with fsync before dispatch",

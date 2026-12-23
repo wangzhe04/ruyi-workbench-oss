@@ -50,7 +50,8 @@ for (const locale of ['zh-CN', 'en-US']) {
   const solo = promptFor(tools.slice(0, 1));
   ok((locale === 'en-US' ? /read short files in full.*follow truncation hints/ : /短文件可全文读取.*截断提示/).test(solo)
     && !/600 lines|Delegate long tasks|长任务交子代理|orchestrate_agents|file:src\/a.js/.test(solo), locale + ' 无编排能力时不提示派生代理');
-  ok(/file:src\/a.js.*file:src\/b.js.*dependsOn.*(保留同伴改动|preserve peer changes).*partial\/failed/.test(team), locale + ' 同工作区并写、冲突和交付状态');
+  // 2026-12-22:修前这里教模型「分别声明 file:src/a.js 和 file:src/b.js」,与 orchestrate_agents 的 schema(通常不写)相反;真模型照着声明,同组节点互相锁死。
+  ok(/(通常不写 resources|Usually leave resources out).*dependsOn.*(保留同伴改动|preserve peer changes).*partial\/failed/.test(team) && !/file:src\//.test(team), locale + ' 分工写进 task、不教模型声明占用,冲突和交付状态');
   ok(/Fake端点 \/ fake-model.*(工作流节点或角色|workflow nodes or roles)/.test(team)
     && !/带 Pro 的版本|Pro variant/.test(team), locale + ' 工作流与角色的明确选择优先于默认端点');
 }
@@ -126,7 +127,7 @@ ok(typeof srv.PROMPT_PACK_VERSION === 'string' && /^20\d\d-w\d+-\d+$/.test(srv.P
 // Run the production renderer rather than locking a former one-line initializer.
 const renderBudget = require('./lib/source-slice').bracedBlock(src, 'const renderPromptLayers =');
 const budgetRows = [false, true].map(useCachePromptLayers => {
-  const context = { provider, initialTools: tools, caps, config, currentProjectMemory: { text: 'PROJECT BUDGET MARKER' },
+  const context = { provider, initialTools: tools, caps, config, promptConfig: () => config, currentProjectMemory: { text: 'PROJECT BUDGET MARKER' },
     skillChars: 12000, currentSkillEntries: skillEntries, promptMemoryEntries: [], session: {}, promptMemoryConflicts: null,
     promptMemoryStatus: null, currentPlaybookEntries: [], buildVolatileParts: srv.buildVolatileParts,
     stewardVolatile: false, keepsNotes: false, useCachePromptLayers, cachePrompt: null, catalogReferences: 'CATALOG BUDGET MARKER',
@@ -142,7 +143,8 @@ ok(budgetRows[0].budgetPrompt === stable + '\n\n' + legacyBudget + '\n\nTURN POL
   'D9 可失效更新的上下文预算提示包含 stable+volatile，分层路径也包含全部规则与引用');
 // 走查 #9:随每条消息变化的记忆回执 + 相关索引改投末条 user 尾部,不再在 turnVolatile 里;它们仍要计预算,所以上下文治理的几处调用
 // 改用 budgetPromptFull(= budgetPrompt + 记忆回合尾部)。D10 的意图(自动压缩与 fallback 估算都用「完整」预算提示)不变,只是完整的含义多了这一段。
-ok(/maybeAutoCompact\(session, requestProvider, budgetPromptFull,/.test(src) && /estimateHistoryTokens\(session\.providerHistory, budgetPromptFull\)/.test(src), 'D10 自动压缩与 fallback 估算均使用完整预算提示(含记忆回合尾部)');
+ok(/maybeAutoCompact\(session, requestProvider, budgetPromptFull,/.test(src) && /const budgetHistory = \[\{ role: 'system', content: String\(budgetPromptFull \|\| ''\) \}, \.\.\.session\.providerHistory\];/.test(src)
+  && /inputTokens: \(\) => calibratedEstimate\(requestProvider, model, budgetHistory,/.test(src), 'D10 自动压缩与没有用量帧时的逐发估算均使用完整预算提示(含记忆回合尾部)');
 ok(budgetRows.every(row => row.budgetPromptFull === row.budgetPrompt + '\n\nMEMORY BUDGET MARKER'), 'D10b 可失效更新的完整预算提示 = stable + volatile + 记忆回合尾部');
 // 108a 运行时身份层:产品名/版本/启动模式进 stable(自我认知),且必须逐字节稳定、identityOnly 不注入。
 // 108a-fix2: stable 层渲染文字必须跨进程恒定:address(随机端口)与 instanceId(每进程随机 OVERLAY_ID)

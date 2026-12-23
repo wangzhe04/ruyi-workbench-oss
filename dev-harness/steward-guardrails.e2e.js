@@ -560,13 +560,13 @@ try {
     ok(offRelay && offRelay.ok === false && offRelay.error === 'propose_required' && offRelay.reason === 'self_serve_off',
       `B1 relay 未勾选 + inbox 触发 -> propose_required(self_serve_off;got ${offRelay && (offRelay.reason || offRelay.error)})`);
 
-    // ② relay 勾了但目标线程是「每步都问」:仍然只提议(§3.5 线程族按目标线程权限)。
+    // ② relay 勾了、目标线程是「每步都问」:照递(2026-12-22 用户拍板放宽:递一句话不放宽它的权限,它每一步照样停下来问)。
     writeConfig({ permissionMode: 'default', stewardAutoActions: { relay: true, newThread: true, retry: false, resume: false } });
     const strictTarget = await call('steward_thread_continue', { sessionId: SID_DEFAULT, message: '接着办' }, inbox);
-    ok(strictTarget && strictTarget.error === 'propose_required' && strictTarget.reason === 'target_permission',
-      `B2 目标线程「每步都问」+ inbox 触发 -> propose_required(target_permission;got ${strictTarget && (strictTarget.reason || strictTarget.error)})`);
-    ok(!readDecisions().some(r => r.tool === 'steward_thread_continue' && r.targetSessionId === SID_DEFAULT),
-      'B3 被挡下的递话零决策日志(没做决定就没有决定可记)');
+    ok(strictTarget && strictTarget.ok === true, `B2 目标线程「每步都问」+ inbox 触发 -> 照递(got ${strictTarget && (strictTarget.reason || strictTarget.error || 'ok')})`);
+    for (let i = 0; i < 400 && srv.StewardHooks.relayChannel(SID_DEFAULT).channel !== 'turn'; i++) await sleep(25);
+    ok(readDecisions().filter(r => r.tool === 'steward_thread_continue' && r.targetSessionId === SID_DEFAULT).length === 1,
+      'B3 这一次递话记了一行决策日志(B1 被挡下的那次没有)');
 
     // ③ 目标线程「改文件不问」:relay 档真值表判 auto -> 真执行,决策日志写真实 mayAct。
     const beforeRows = readDecisions().length;
@@ -591,8 +591,8 @@ try {
       await sleep(25);
     }
     const renameBlocked = await call('steward_thread_rename', { sessionId: SID_DEFAULT, title: '管家改的名字' }, inbox);
-    ok(renameBlocked && renameBlocked.error === 'propose_required' && renameBlocked.reason === 'target_permission',
-      `B7 inbox 触发的改名对「每步都问」线程 -> propose_required(got ${renameBlocked && (renameBlocked.reason || renameBlocked.error)})`);
+    ok(renameBlocked && renameBlocked.ok === true,
+      `B7 inbox 触发的改名对「每步都问」线程照做(可一键改回;got ${renameBlocked && (renameBlocked.reason || renameBlocked.error)})`);
     const renameOk = await call('steward_thread_rename', { sessionId: SID_AUTO, title: '全自动线程 · 新名' }, inbox);
     ok(renameOk && renameOk.ok === true && renameOk.title === '全自动线程 · 新名',
       `B8 全自动线程照常改名(got ${renameOk && (renameOk.error || 'ok')})`);
@@ -889,10 +889,10 @@ try {
       `M1b 既不是 propose_required 也不是 invalid_request(修前用户看到的就是那个 invalid;got ${stop && stop.error})`);
     ok(stop && /没有在跑/.test(String(stop.message || '')), `M1c 人话原样可端给用户(got ${stop && stop.message})`);
 
-    // M2 伴随断言:只放开了【收紧】。同一条线程的推进类动作(递话)在「每步都问」下仍是提议。
+    // M2:递话在「每步都问」下也照做(2026-12-22 放宽);替它批准动作仍不行(unit/steward-core 的真值表钉着)。
     const cont = await call('steward_thread_continue', { sessionId: SID_STRICT, message: '接着办' }, inbox);
-    ok(cont && cont.ok === false && cont.error === 'propose_required' && cont.reason === 'target_permission',
-      `M2 同一条线程的 thread_continue 在「每步都问」下仍只提议(没有顺手放开推进;got ${cont && (cont.reason || cont.error || 'ok')})`);
+    ok(cont && cont.ok === true,
+      `M2 同一条线程的 thread_continue 在「每步都问」下照递(got ${cont && (cont.reason || cont.error || 'ok')})`);
 
     // M3:not_running 是【零副作用】的信封 —— 不写决策日志(也就不会在「行动流水」里凭空多一行
     // 「暂停这条线程」,而其实什么都没停)。
@@ -1085,25 +1085,28 @@ try {
       `P3 锁 1:desktop:false(收紧)不需要用户按,直接做(got ${p3 && (p3.error || JSON.stringify({ d: p3.desktopTools, p: p3.previousDesktopTools }))})`);
     ok(headOf(SID_SDESK) && headOf(SID_SDESK).desktopTools === false, 'P3b 收紧也落盘');
 
-    /* ── 锁 2:目标必须是管家自己开的线程 ── */
+    /* ── 锁 2:用户自己开的线程,他亲手按了就开(2026-12-22 放宽;修前连按了也不行)── */
     ok(headOf(SID_DEFAULT) && headOf(SID_DEFAULT).createdBy === undefined, 'P4 前置:SID_DEFAULT 不是管家开的');
+    const p4x = await perm({ sessionId: SID_DEFAULT, capabilities: { desktop: false } }, user), p4y = await perm({ sessionId: SID_DEFAULT, capabilities: { desktop: true } }, inbox);
+    ok(p4x.ok === true && p4y.error === 'propose_required' && headOf(SID_DEFAULT).desktopTools === false, `P4a 用户没按、也没在话里要,管家自己开不了桌面(got ${p4y && (p4y.reason || p4y.error || 'ok')})`);
     const p4 = await perm({ sessionId: SID_DEFAULT, capabilities: { desktop: true } }, pressed);
-    ok(p4 && p4.ok === false && p4.error === 'invalid_target' && p4.reason === 'not_steward_created',
-      `P4b 锁 2:对非管家开的线程放宽 -> invalid_target(【连用户按了按钮也不行】,目标闸在按钮闸之前;got ${p4 && (p4.reason || p4.error || 'ok')})`);
-    ok(headOf(SID_DEFAULT) && headOf(SID_DEFAULT).desktopTools === undefined, 'P4c 零写入');
+    ok(p4 && p4.ok === true && p4.desktopTools === true,
+      `P4b 锁 2:用户亲手按下,用户自己开的线程也照开(got ${p4 && (p4.reason || p4.error || 'ok')})`);
     const p5 = await perm({ sessionId: SID_DEFAULT, capabilities: { desktop: false } }, inbox);
     ok(p5 && p5.ok === true && p5.desktopTools === false,
       `P4d 锁 2 的另一半:desktop:false 对同一条线程照常(收紧总是允许的;got ${p5 && (p5.error || 'ok')})`);
 
-    /* ── 锁 7:档位轴一个字没松 ── */
+    /* ── 锁 7:档位放宽要用户亲手按、或在这条消息里亲口要 ── */
+    const p6x = await perm({ sessionId: SID_DEFAULT, permissionMode: 'auto' }, inbox);
+    ok(p6x && p6x.error === 'propose_required' && headOf(SID_DEFAULT).permissionMode === 'default', `P5a 用户没点头:变成按钮、零写入(got ${p6x && p6x.error})`);
     const p6 = await perm({ sessionId: SID_DEFAULT, permissionMode: 'auto' }, pressed);
-    ok(p6 && p6.ok === false && p6.error === 'steward.widen_forbidden',
-      `P5 锁 7:档位放宽仍然当场拒(用户按了按钮也不给 —— 那把闸从来不读 userPressed;got ${p6 && p6.error})`);
-    const p7 = await perm({ sessionId: SID_DEFAULT, permissionMode: 'auto', capabilities: { desktop: false } }, pressed);
-    ok(p7 && p7.ok === false && p7.error === 'steward.widen_forbidden',
-      `P5b 交叉用例:同一次调用里档位放宽 + 能力收紧 -> 整份拒(档位闸在写之前;got ${p7 && p7.error})`);
+    ok(p6 && p6.ok === true && p6.permissionMode === 'auto', `P5 用户亲手按下:照放宽(got ${p6 && (p6.error || p6.permissionMode)})`);
+    await perm({ sessionId: SID_DEFAULT, permissionMode: 'default' }, inbox);
+    const p7 = await perm({ sessionId: SID_DEFAULT, permissionMode: 'auto', capabilities: { desktop: false } }, inbox);
+    ok(p7 && p7.error === 'propose_required',
+      `P5b 交叉用例:同一次调用里档位放宽 + 能力收紧 -> 整份按放宽算(got ${p7 && p7.error})`);
     ok(headOf(SID_DEFAULT) && headOf(SID_DEFAULT).permissionMode === 'default',
-      `P5c 被拒的那次零写入,档位还是 default(got ${headOf(SID_DEFAULT) && headOf(SID_DEFAULT).permissionMode})`);
+      `P5c 那次零写入,档位还是 default(got ${headOf(SID_DEFAULT) && headOf(SID_DEFAULT).permissionMode})`);
     // 既有调用形状零回归:只给 permissionMode 的收紧,信封与 undoRef 逐字同修前。
     const p8 = await perm({ sessionId: SID_SDESK, permissionMode: 'acceptEdits' }, user);
     ok(p8 && p8.ok === true && p8.permissionMode === 'acceptEdits' && p8.undoRef && p8.undoRef.kind === 'permission'

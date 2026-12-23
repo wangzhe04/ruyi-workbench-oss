@@ -100,6 +100,37 @@ test('GPU queue progress survives receipt updates and yields only an implicit wa
   await call('kimodo_cancel',{id});
 });
 
+test('a place in the queue of the engine itself is reported and ends the implicit wait too', async()=>{
+  const id = 'f'.repeat(32), calls = [];
+  let stage = 'queued (3 ahead)';
+  client.callTool = async name => { calls.push(name); return {...queued(id),stage}; };
+  const result = await call('kimodo_generate');
+  assert.deepEqual([result.pending,result.rlink.reason,result.rlink.queue],[true,'queued',{lane:'studio',ahead:3}]);
+  assert.deepEqual([result.rlink.stage,calls],['queued',['kimodo_generate']]);
+  // The other stages of the engine are passed on, free text and paths are not.
+  for (const [said,shown] of [['diffusion 6/10','diffusion 6/10'],['loading Kimodo-SOMA-RP-v1.2 / cpu','loading'],
+    ['queued (3 ahead) C:/secret','running'],['reading C:/secret','running']]) {
+    stage = said;
+    const row = (await call('kimodo_status',{id})).rlink;
+    assert.deepEqual([row.stage,row.queue],[shown,undefined],said);
+  }
+  client.callTool = async()=>cancelled(id);
+  await call('kimodo_cancel',{id});
+});
+
+test('an unfinished job is listed with the tool that started it', async()=>{
+  const ids = ['a1','a2'].map(x=>x.repeat(16)), ends = [cancelled(ids[0]),{ok:true,id:ids[1],state:'failed',stage:'loading',error:'no model'}];
+  for (const [i,id] of ids.entries()) {
+    client.callTool = async()=>queued(id);
+    assert.equal((await call('kimodo_generate',{rlinkWait:0})).rlink.operation,'kimodo_generate');
+    client.callTool = async()=>ends[i];
+    const last = await call('kimodo_status',{id});
+    assert.deepEqual([last.rlink.state,last.rlink.operation],[ends[i].state,'kimodo_generate']);
+  }
+  const {items} = await link.inspect({action:'list',profile:'motion'},ctx,config);
+  assert.deepEqual(ids.map(id=>items.find(r=>r.jobId===id)?.operation),['kimodo_generate','kimodo_generate'],JSON.stringify(items).slice(0,400));
+});
+
 test('stopping an in-flight call keeps the submit slot until the RPC actually settles',async()=>{
   const id = 'd'.repeat(32), entered = gate(), finish = gate(), controller = new AbortController();
   client.callTool = async name => {

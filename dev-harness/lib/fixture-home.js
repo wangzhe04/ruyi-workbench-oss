@@ -116,6 +116,8 @@ function fixtureChildEnv(opts) {
     // 夹具与它起的服务照旧只看见假的那一对。
     RUYI_REAL_LOCALAPPDATA: base.RUYI_REAL_LOCALAPPDATA || base.LOCALAPPDATA || '',
     RUYI_REAL_APPDATA: base.RUYI_REAL_APPDATA || base.APPDATA || '',
+    // 随包组件(本地配音)每台服务都会多起一个进程。回归默认不带,要测它的件自己把目录设上(unit/bundled-components.test.js)。
+    RUYI_BUNDLED_COMPONENTS: base.RUYI_BUNDLED_COMPONENTS || '0',
   };
   return options.perTest ? { env, home } : env;
 }

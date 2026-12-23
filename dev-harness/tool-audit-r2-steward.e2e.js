@@ -305,13 +305,17 @@ try {
   putIv('perm_exempt_a', { toolName: 'send_email', tier: 'read' });
   putIv('perm_exempt_b', { toolName: 'send_email', tier: 'read' });
   putIv('perm_exec_a', { toolName: 'powershell_run', tier: 'exec' });
+  putIv('perm_exec_b', { toolName: 'powershell_run', tier: 'exec' });
   const allowExempt = await S('steward_decide', { missionId: dTarget, interventionId: 'perm_exempt_a', action: 'allow' });
   ok(allowExempt.error === 'propose_required' && allowExempt.reason === 'permanently_exempt', `R13a allow 命中永久豁免仍 propose_required(got ${allowExempt.error}/${allowExempt.reason})`);
   const denyExempt = await S('steward_decide', { missionId: dTarget, interventionId: 'perm_exempt_b', action: 'deny' });
   ok(denyExempt.error !== 'propose_required', `R13b deny 命中永久豁免不再被挡(修前 propose_required「必须用户亲自决定」;got ${denyExempt.error}/${denyExempt.reason})`);
   const allowExec = await S('steward_decide', { missionId: dTarget, interventionId: 'perm_exec_a', action: 'allow' });
   ok(allowExec.error === 'propose_required' && allowExec.reason === 'permission_mode', `R13c default 档下 allow 仍 propose_required(got ${allowExec.error}/${allowExec.reason})`);
-  const denyExec = await S('steward_decide', { missionId: dTarget, interventionId: 'perm_exec_a', action: 'deny' });
+  // 2026-12-22 走查:放行被挡回来的那一条,管家不许转手替用户拒掉(「批不了」不等于「该拒」)。
+  const turned = await S('steward_decide', { missionId: dTarget, interventionId: 'perm_exec_a', action: 'deny' });
+  ok(turned.error === 'propose_required' && turned.reason === 'allow_refused', `R13d0 刚被挡回放行的那一条不能转手拒绝(got ${turned.error}/${turned.reason})`);
+  const denyExec = await S('steward_decide', { missionId: dTarget, interventionId: 'perm_exec_b', action: 'deny' });
   ok(denyExec.error !== 'propose_required', `R13d default 档下 deny 不再被挡(got ${denyExec.error}/${denyExec.reason})`);
   const denyMissing = await S('steward_decide', { missionId: dTarget, interventionId: 'iv_nope', action: 'deny' });
   ok(denyMissing.error === 'not_found', `R13e 目标待决不存在仍 not_found(got ${denyMissing.error})`);

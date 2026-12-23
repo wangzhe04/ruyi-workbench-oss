@@ -1,0 +1,367 @@
+// Ruyi HyperLink: the ledger of one project and the shape of a receipt.
+// It holds bounded receipts only. No prompts, recordings, transcript text, arbitrary paths or credentials.
+const HyperLinkReceipts=(()=>{
+  const {schema,token,kindOf}=RuyiHyperLinkModules;
+  const idPattern = /^[a-f0-9]{32}$/;
+  const digestPattern = /^[a-f0-9]{64}$/;
+  const sha = value => crypto.createHash('sha256').update(value).digest('hex');
+  const short = value => sha(value).slice(0, 32);
+  const bounded = (n, max) => Number.isSafeInteger(n) && n >= 0 && n <= max;
+  const problem = (code, error, extra) => ({ ok: false, code: 'rlink.' + code, error, ...extra });
+  const maxMs = 86400000;
+
+  async function project(ctx) {
+    const home = ctx?.projectDir || ctx?.workingDir || ctx?.session?.cwd;   // projectDir:子代理在自己的文件夹里干活时,账仍按项目算(12b route)
+    if (!home || !path.isAbsolute(home)) throw Error('missing project');
+    // realpath already returns the on-disk spelling (8.3, \\?\ and junction
+    // forms resolve to it). Case folding would only merge distinct folders of
+    // a case-sensitive directory, or names that only Unicode folding equates.
+    const real = await fsp.realpath(home);
+    const parent = path.join(paths.data, 'hyperlink');
+    const dir = path.join(parent, sha(real));
+    for (const p of [parent, dir]) {
+      if (p === dir) await adoptFolded(parent, dir, real);
+      try { await fsp.mkdir(p, { mode: 0o700 }); } catch (e) { if (e.code !== 'EEXIST') throw e; }
+      const st = await fsp.lstat(p);
+      if (st.isSymbolicLink() || !st.isDirectory()) throw Error('invalid project');
+    }
+    return dir;
+  }
+  // Pre-release builds keyed Windows projects by the lower-cased real path.
+  // Adopt such a directory only while this project has none and both folded
+  // spellings resolve to this very folder: the path is case-insensitive, so
+  // the old key named this workspace alone. Under a case-sensitive folder it
+  // may mix two workspaces' histories, so it is left untouched.
+  async function adoptFolded(parent, dir, real) {
+    if (process.platform !== 'win32' || real.toLowerCase() === real) return;
+    try {
+      await fsp.lstat(dir);
+      return;
+    } catch (e) { if (e.code !== 'ENOENT') return; }
+    try {
+      for (const spelling of [real.toLowerCase(), real.toUpperCase()]) if (await fsp.realpath(spelling) !== real) return;
+      const legacy = path.join(parent, sha(real.toLowerCase()));
+      const st = await fsp.lstat(legacy);
+      if (st.isDirectory() && !st.isSymbolicLink()) await fsp.rename(legacy, dir);
+    } catch { /* absent, adopted concurrently or no longer resolvable */ }
+  }
+  // Settled damage is a miss for that file only, as in DurableJsonStore: one
+  // bad receipt never disables the project. Bad JSON within the size limit is
+  // copied once to <name>.corrupt (a data-root hygiene leftover). Links,
+  // non-files, oversized files and empty revision claims are never copied.
+  // Transient I/O errors still propagate.
+  const damaged = Object.freeze({ damaged: true });
+  async function read(dir, name, known) {
+    const file = path.join(dir, name);
+    let text;
+    let handle;
+    try {
+      const st=known||await fsp.lstat(file,{bigint:true});
+      if (!st.isFile() || st.nlink!==1n || st.size<1n || st.size>131072n) return damaged;
+      handle=await fsp.open(file,'r');
+      const compare=s=>s.isFile() && s.nlink===1n && s.dev===st.dev && s.ino===st.ino && s.size===st.size &&
+        s.mtimeNs===st.mtimeNs && s.ctimeNs===st.ctimeNs;
+      if (!compare(await handle.stat({bigint:true}))) return damaged;
+      const buf=Buffer.alloc(Number(st.size));
+      let pos=0;
+      while (pos<buf.length) {
+        const count=(await handle.read(buf,pos,buf.length-pos,pos)).bytesRead;
+        if (!count) return damaged;
+        pos+=count;
+      }
+      if (!compare(await handle.stat({bigint:true}))) return damaged;
+      text=buf.toString('utf8');
+    } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
+    finally { if (handle) await handle.close(); }
+    let value = null;
+    try { value = JSON.parse(text); } catch { /* settled damage */ }
+    if (value?.schema === schema && idPattern.test(value.run)) return value;
+    await fsp.writeFile(file+'.corrupt',text,{flag:'wx',mode:0o600}).catch(()=>{});
+    return damaged;
+  }
+  // Serialize writes in this process. A terminal receipt always wins over a
+  // late progress response. A changed content digest invalidates the run.
+  const writers = new Map();
+  // The reader, index and writer share one byte limit. Write the checked
+  // representation verbatim, including on a later integrity refresh.
+  async function saveReceipt(file,item) {
+    const payload=JSON.stringify(item);
+    if (Buffer.byteLength(payload)>131072) throw Error('receipt too large');
+    await atomicWriteJson(file,payload);
+    HyperLinkIndex.forget(file);
+  }
+  const moduleOf = profile => RuyiHyperLinkModules.builtin(profile) || general;
+  const delivered = row => row?.state==='done' || row?.state==='partial' && !!moduleOf(row.profile).partial(row);
+  // Whether an answer describes other files, or another request, than the recorded delivery.
+  // An invalid receipt keeps what it recorded before.
+  // A field that an older build did not record yet is no difference (module.digestBefore).
+  // `module.words`: a component that is known by its declaration. After an update it may describe the same files in more
+  // detail or name more of them. Its delivery is the bytes: every recorded file has to be there again with the same name,
+  // size and digest. The record stays as it was written.
+  const bytesOf = a => JSON.stringify([a.role,a.type,a.path,a.bytes,a.sha256]);
+  const again = (rows, now) => { const all = new Set((now||[]).map(bytesOf)); return !!rows?.length && rows.every(a => all.has(bytesOf(a))); };
+  const sameFiles = (module, old, item) => item.digest === old.digest || !!old.digest && (module.digestBefore(item) === old.digest ||
+    !!module.words && again(old.state === 'invalid' ? old.invalidated : old.artifacts, item.artifacts));
+  const differs = (module, old, item) => !delivered(item) || !sameFiles(module, old, item) ||
+    (old.state === 'invalid' ? old.execution_state || item.state : old.state) !== item.state || !module.words &&
+    ['operation','sources','sourceHashes','timeline','replaceRange','originDigest','scope'].some(k=>
+      old[k]!==undefined && JSON.stringify(old[k])!==JSON.stringify(item[k])) ||
+    !!old.settings && !moduleOf(old.profile).agrees(old.settings,item.settings);
+  async function put(module, dir, item, masterFailure=false, asked=0) {
+    const file = path.join(dir, item.run + '.json');
+    return runKeyedChain(writers, file, async () => {
+      let old = await read(dir, item.run + '.json');
+      if (old === damaged) old = null;
+      if (old && (old.identity !== item.identity || old.profile !== item.profile)) throw Error('receipt identity changed');
+      // A master-only probe of an editor report or a review has no masters to
+      // verify and must not revoke the independent delivery.
+      if (masterFailure && (!delivered(old) || !old.artifacts?.some(a=>module.isMain(a)))) return old;
+      if (old?.state === 'invalid') {
+        // The component compares every file with its own seal before it answers. An answer requested after the damage
+        // was seen that names the recorded files again shows that they are back. A late answer shows nothing, and
+        // two different accounts of the same files are never settled by repeating one of them.
+        if (!item.verifiedAt || asked < old.updated || old.contradicted || old.digest && differs(module, old, item)) return old;
+        // Choices name the recorded digest, so the recorded list comes back as it was.
+        if (old.digest && item.digest !== old.digest && old.invalidated) Object.assign(item, { artifacts: old.invalidated, digest: old.digest });
+      } else if (delivered(old) && (['invalid','failed','cancelled'].includes(item.state) || delivered(item) && differs(module, old, item))) {
+        item = { ...old, state: 'invalid', invalidated: old.artifacts, artifacts: [], checks: [{ name: 'artifact_integrity', status: 'failed' }],
+          ...(delivered(item) && item.digest === old.digest ? { contradicted: true } : {}) };
+      } else if (old && ['done', 'partial', 'failed', 'cancelled'].includes(old.state)) {
+        // A plan may only rely on a cached side branch after the component
+        // rehashed it. Never advance the watermark for a late progress packet.
+        if (delivered(old) && delivered(item)) {
+          const fresh=item.verifiedAt>(old.verifiedAt||0);
+          // The digest matches, so this is the same report read by a host that understands all of it.
+          const learned=old.settings?.incomplete && item.settings && !item.settings.incomplete;
+          if (fresh) old.verifiedAt=item.verifiedAt;
+          if (learned) old.settings=item.settings;
+          const assessed = item.quality_gate && (!old.quality_gate || old.quality_gate!=='fail' && item.quality_gate==='fail');
+          if (assessed) Object.assign(old,{execution_state:item.state,quality_gate:item.quality_gate,conflicts:item.conflicts,warnings:item.warnings});
+          if (fresh || learned || assessed) await saveReceipt(file,old);
+        }
+        return old;
+      }
+      if (old && old.state === item.state && old.stage === item.stage && old.jobId === item.jobId && old.progress === item.progress &&
+          old.queue?.lane === item.queue?.lane && old.queue?.ahead === item.queue?.ahead) return old;
+      // Only the submission names the operation. A later answer about the same unfinished job does not.
+      if (old?.operation && !item.operation) item.operation = old.operation;
+      item.created = old?.created || Date.now();
+      item.updated = Date.now();
+      await saveReceipt(file,item);
+      return item;
+    });
+  }
+  // Crash leftovers only: atomicWriteJson stages (<name>.<pid>.<8hex>.tmp) and
+  // the hard-link stages of pre-release selection writers (<32hex>.tmp).
+  const staging = /^(?:(?:(?:plan-)?[a-f0-9]{32}|track-[a-f0-9]{64}-\d{1,9})\.json\.\d{1,10}\.[a-f0-9]{8}|[a-f0-9]{32})\.tmp$/;
+  async function sweep(dir, names) {
+    for (const name of names) {
+      if (!staging.test(name)) continue;
+      try {
+        const st = await fsp.lstat(path.join(dir, name));
+        if (st.isFile() && Date.now() - st.mtimeMs > 600000) await fsp.unlink(path.join(dir, name));
+      } catch { /* in use, already gone or replaced */ }
+    }
+  }
+
+  // ---- the shape of a receipt ----
+  // Order matters: the digest of a receipt covers its artifacts as they are written here.
+  function baseArtifact(a, i, run) {
+    return { ref: 'rlink:' + run + ':' + i, type: typeof a?.type === 'string' && token.test(a.type) ? a.type : 'file',
+      role: typeof a?.role === 'string' && token.test(a.role) ? a.role : 'unknown' };
+  }
+  function fileFields(module, row, a) {
+    if (module.path(a?.path)) row.path = a.path;
+    if (digestPattern.test(a?.sha256)) row.sha256 = a.sha256;
+    return row;
+  }
+  function sizes(row, a, names) {
+    for (const name of names) if (bounded(a?.[name], 2 ** 40)) row[name] = a[name];
+    return row;
+  }
+  // One plain line of a component: no control or direction characters, not longer than max.
+  function sentence(value, max) {
+    const text = typeof value === 'string' ? value.slice(0, 4096).replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u2028-\u202e\u2066-\u2069\s]+/g, ' ').trim() : '';
+    return [...text].length > max ? [...text].slice(0, max - 1).join('') + '\u2026' : text;
+  }
+  function compact(module, link, run, identity) {
+    const artifacts = (Array.isArray(link.artifacts) ? link.artifacts : []).slice(0, 128)
+      .map((a,i) => module.artifact(baseArtifact(a, i, run), a, link));
+    const checks = (Array.isArray(link.checks) ? link.checks : []).slice(0, 24)
+      .filter(c => typeof c?.name === 'string' && token.test(c.name) && typeof c.status === 'string' && token.test(c.status))
+      .map(c => ({ name: c.name, status: c.status, ...(module.words && c.status !== 'passed' && sentence(c.reason, 300) ? { reason: sentence(c.reason, 300) } : {}) }));
+    // The digest is about files. Another title for the same file is not another delivery.
+    const item = { schema, run, identity, profile: link.profile, state: 'done', artifacts, checks,
+      digest: sha(JSON.stringify(module.words ? artifacts.map(({ name, ...a }) => a) : artifacts)) };
+    if (Array.isArray(link.sources)) item.sources = link.sources.slice(0, 128)
+      .map(s => module.path(s) ? s : digestPattern.test(s?.sha256) ? s.sha256 : null).filter(Boolean);
+    module.receipt(item, link);
+    // A negative result is valid diagnostic evidence. Keep the measured
+    // issue, never turn a failed constraint into a positive delivery check.
+    if (module.broken(checks, link.operation, link).length) item.state = 'invalid';
+    return item;
+  }
+  // A timeline in milliseconds, as a component reports it. Text and speakers are not kept.
+  function spans(t, precisions) {
+    const durationMs = bounded(t?.durationMs, maxMs) ? t.durationMs : null;
+    const segments = (Array.isArray(t?.segments) ? t.segments : []).slice(0, 1024)
+      .filter(s => bounded(s?.startMs, maxMs) && bounded(s?.endMs, maxMs) && s.startMs < s.endMs && (durationMs === null || s.endMs <= durationMs))
+      .map(s => ({ startMs: s.startMs, endMs: s.endMs }));
+    return { unit: 'ms', precision: precisions.includes(t?.precision) ? t.precision : segments.length ? precisions[0] : 'unavailable', durationMs, segments };
+  }
+  // A component says in words what a check found and what to try. That goes out with this answer only.
+  function advice(link) {
+    const notes=new Map();
+    for (const c of Array.isArray(link?.checks)?link.checks.slice(0,24):[]) {
+      const text=typeof c?.reason==='string' && c.status!=='passed' ? c.reason.replace(/[\u0000-\u001f\u007f\s]+/g,' ').trim() : '';
+      if (text && !notes.has(c.name)) notes.set(c.name,text.length>300?text.slice(0,299)+'\u2026':text);
+    }
+    return notes;
+  }
+  function view({ identity, invalidated, contradicted, ...row }) { return row; }
+
+  // ---- what every module does unless it says otherwise ----
+  const failing = c => ['failed','invalid'].includes(c?.status);
+  const jobName = /^[A-Za-z0-9](?:[A-Za-z0-9_-]|\.(?=[A-Za-z0-9_-])){0,63}$/;
+  const fileName = /^[\p{L}\p{N}_-](?:[\p{L}\p{N}_-]|\.(?=[\p{L}\p{N}_-])){0,79}$/u;
+  const cuePrecisions = ['segment','word','cue','chunk'];
+  const general = {
+    jobId: id => typeof id === 'string' && jobName.test(id),
+    // The id of the job that a component starts for this request key.
+    keyed(key) { return short(schema + '/' + this.id + '/' + key); },
+    keyOf(tool, properties) { return tool?.key && properties?.[tool.key] ? tool.key : ''; },
+    // <root>/<job id>/…/<file>, as the component writes it in its own studio.
+    path(p) {
+      if (!this.files || typeof p !== 'string' || p.length > 240) return false;
+      const parts = p.split('/');
+      return parts.length > 2 && parts.length < 8 && this.files.roots.includes(parts[0]) && this.jobId(parts[1]) &&
+        parts.slice(2).every(part => fileName.test(part));
+    },
+    isMain(a) { return a?.role === 'master' && (!this.files?.master?.length || this.files.master.includes(a.type)); },
+    // What a list shows of a job. Usually that is what the job was for.
+    onShelf(a) { return this.isMain(a); },
+    partial: row => row.artifacts?.some(a => a.role === 'master'),
+    agrees: (old, now) => JSON.stringify(old) === JSON.stringify(now),
+    // The digest that a build before the last change of artifact() would have written for these files, or nothing.
+    digestBefore: () => undefined,
+    // The digest of a receipt covers these fields. Whoever adds one here or in a module also needs digestBefore, or the
+    // next status call turns every recorded job into a changed one.
+    artifact(row, a) {
+      fileFields(this, row, a);
+      sizes(row, a, ['bytes','fps','frames','startMs','durationMs','width','height']);
+      row.kind = kindOf(this, a);
+      const name = this.words && sentence(a?.name, 80);
+      if (name) row.name = name;
+      return row;
+    },
+    // Why a job ended without a result, in the words of the component.
+    failed(row, result) {
+      const reason = this.words && row.state === 'failed' && sentence(result.error, 300);
+      if (reason) row.reason = reason;
+    },
+    receipt(item, link) {
+      if (this.clock?.unit === 'ms' && link.timeline) item.timeline = spans(link.timeline, cuePrecisions);
+    },
+    // Names of the checks that end a receipt. Any other failed check stays a finding for the user.
+    broken(checks) { return checks.filter(c => failing(c) && (!this.integrity || this.integrity.includes(c.name))).map(c => c.name); },
+    // The report of a finished job, or a sentence that says what is wrong with it.
+    manifest(status) {
+      const link = status.rlink;
+      if (link === undefined && !this.files) return { profile: this.id, artifacts: [], checks: [] };
+      if (link?.schema !== schema || link.profile !== this.id) return 'rlink needs schema ' + schema + ' and profile ' + this.id + '.';
+      if (!Array.isArray(link.artifacts) || link.artifacts.length > 128) return 'rlink.artifacts must be a list of at most 128 files.';
+      if (!Array.isArray(link.checks) || link.checks.length > 24 || !link.checks.every(c => typeof c?.name === 'string' && token.test(c.name) &&
+          typeof c.status === 'string' && token.test(c.status))) return 'rlink.checks must be a list of at most 24 entries with name and status.';
+      const seen = new Set();
+      for (const [i, a] of link.artifacts.entries()) {
+        const at = 'rlink.artifacts[' + i + ']';
+        if (!this.path(a?.path) || a.path.split('/')[1] !== status.id || seen.has(a.path)) return at + '.path must be one file under ' +
+          (this.files ? this.files.roots.map(r => r + '/' + status.id + '/').join(' or ') : 'a declared folder') + '.';
+        seen.add(a.path);
+        if (!bounded(a.bytes, 2 ** 40) || !a.bytes || typeof a.sha256 !== 'string' || !digestPattern.test(a.sha256)) return at + ' needs bytes and a lower-case sha256.';
+        if (typeof a.type !== 'string' || !token.test(a.type) || typeof a.role !== 'string' || !token.test(a.role)) return at + ' needs a type and a role.';
+      }
+      if (link.artifacts.length && !link.checks.some(c => this.integrity.includes(c.name) && c.status === 'passed'))
+        return 'rlink.checks needs a passed check called ' + this.integrity.join(' or ') + '.';
+      return link;
+    },
+    // Facts about the finished job beside its files. `about` is {name,args,id,result}.
+    finish(row, link) {
+      if (link.sourceHashes && typeof link.sourceHashes === 'object') {
+        const hashes = Object.entries(link.sourceHashes).slice(0, 128).filter(([, h]) => typeof h === 'string' && digestPattern.test(h));
+        const own = hashes.filter(([p]) => this.path(p));
+        if (own.length) row.sourceHashes = Object.fromEntries(own);
+        const sources = [...new Set([...(row.sources||[]), ...own.map(([p]) => p), ...hashes.filter(([p]) => !this.path(p)).map(([, h]) => h)])].slice(0, 128);
+        if (sources.length) row.sources = sources;
+      }
+    },
+    // A short status text without file names, or nothing.
+    stage: text => typeof text === 'string' && /^[a-z][a-z0-9 _-]{0,47}$/i.test(text) ? text : undefined,
+    queue: () => undefined,
+    refused: result => result?.ok === false && result.executed === false,
+    // Another request for part of a job, such as a check of the main files alone.
+    scoped: () => null,
+    verdict(row) {
+      const checks = row.checks || [];
+      const conflicts = checks.filter(failing).map(c => ({ kind: c.name }));
+      const warnings = checks.filter(c => ['inconclusive','not_verified'].includes(c.status)).map(c => ({ kind: c.name }));
+      const judged = checks.some(c => c.status === 'passed' && !this.integrity?.includes(c.name));
+      return { execution_state: row.state, quality_gate: conflicts.length ? 'fail' : row.state === 'done' && judged && !warnings.length ? 'pass' : 'not_evaluated',
+        conflicts: conflicts.slice(0, 32), warnings: warnings.slice(0, 24) };
+    },
+    outcome(answer, row, notes = new Map()) {
+      if (!row || !this.tools?.size || this.source !== 'declared') return answer;
+      const fields = row.quality_gate ? { execution_state: row.state, quality_gate: row.quality_gate, conflicts: row.conflicts||[], warnings: row.warnings||[] } : this.verdict(row);
+      for (const key of ['conflicts','warnings']) fields[key] = fields[key].map(x => notes.has(x.kind) ? { ...x, reason: notes.get(x.kind) } : x);
+      // What the component itself wants to say, such as a voice that was replaced. For this answer only, records never hold it.
+      const said = (Array.isArray(answer.warnings) ? answer.warnings : []).map(w => sentence(w, 300)).filter(Boolean);
+      fields.warnings = [...fields.warnings, ...said.slice(0, 24).map(reason => ({ kind: 'component', reason })),
+        ...(said.length > 24 ? [{ kind: 'component', reason: 'And ' + (said.length - 24) + ' more.' }] : [])];
+      return { ...answer, ...fields };
+    },
+    // The part of an answer that its receipt does not already repeat.
+    unrepeated: result => { const { files, ...rest } = result; return rest; },
+    // The answer to a model. The receipt keeps every time and every file. Long lists of them are read when they are needed.
+    enrich(rlink) {
+      const segments = rlink.timeline?.segments;
+      if (segments?.length > 24) rlink.timeline = { ...rlink.timeline, segments: [], segmentCount: segments.length };
+      if (rlink.artifacts?.length > 8) {
+        const full = new Set([...rlink.artifacts].sort((a, b) => Number(this.isMain(b)) - Number(this.isMain(a))).slice(0, 8));
+        rlink.artifacts = rlink.artifacts.map(a => full.has(a) ? a : { ref: a.ref, role: a.role, type: a.type });
+      }
+    },
+    // Why this file may no longer be placed or chosen.
+    retired: () => '',
+    // Whether the file can be laid beside another layer: sound, pictures or timed text.
+    media: (row, a) => ['audio','video','image','text'].includes(a.kind || kindOf(moduleOf(row.profile), a)),
+    // How exact the times inside this file are, or nothing when it has none.
+    precision: row => row.timeline?.segments?.length && cuePrecisions.includes(row.timeline.precision) ? row.timeline.precision : undefined,
+    // Places in a layer worth a closer look, on the clock of the layer.
+    marks: () => null,
+    layerFields: () => null,
+    // A film that shows one main file. It counts only together with that file.
+    isFilm: () => false,
+    shows: () => false,
+    filmSource: () => undefined,
+    // Moving a choice to another project: which files can go, and what identifies them there.
+    portable(row, a) { return this.isMain(a) || this.media(row, a); },
+    portableFields: ['durationMs','width','height'],
+    portableValid(a) { return this.portableFields.every(k => a[k] === undefined || bounded(a[k], 2 ** 40)); },
+    portableTiming: (row, stamp) => row.timeline?.segments ? { timingSha256: stamp(row.timeline) } : {},
+    // Whether one main file can take the place of another without a change to what was built from it.
+    interchangeable: () => false,
+    replacementHint: 'Select two matching files of one component.',
+    provenEdit: () => null,
+    influence: row => row.timeline?.ranges,
+    untouched: () => false,
+    reusable: row => row?.state === 'done' && row.quality_gate !== 'fail' && row.artifacts?.length > 0,
+    viewable(parts) { return this.path(parts.join('/')); },
+    leases: () => [],
+    detail(receipt, row, args) {
+      const topic = typeof args.query === 'string' ? args.query.split(':')[0] : '';
+      if (RuyiHyperLinkModules.ids().includes(topic)) return problem('unavailable','Only delivered '+topic+' evidence has a summary.');
+    },
+  };
+  return Object.freeze({schema,token,idPattern,digestPattern,sha,short,bounded,problem,maxMs,project,read,put,sweep,damaged,delivered,
+    fileFields,sizes,compact,advice,view,general});
+})();

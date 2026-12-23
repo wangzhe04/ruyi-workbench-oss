@@ -111,7 +111,7 @@ test('the actual turn entry refuses admission while guarded rewind awaits storag
     readConfig: async () => ({}), loadSession: async () => ({ id: 's', todos: [] }),
     AGENT_WAKE_SOURCE: 'agent_wake', EXCLUSIVE_TURN_SOURCES: new Set(),
     sessionTodosSignature: () => '', resolvePermissionMode: () => 'default', permissionModeFrom: () => '',
-    configForSessionEngineRoute: config => config, agentWakeChain: new Map(), commandWakeChain: new Map(), COMMAND_WAKE_MAX: 3, agentWakeSuppressed: new Set(),
+    configForSessionEngineRoute: config => config, agentWakeChain: new Map(), commandWakeChain: new Map(), COMMAND_WAKE_MAX: 3, agentWakeSuppressed: new Set(), dropAgentWakeRetry() {}, agentWakeSettled() {},
     sessionEngineRouteScopeOverrides: new Map(),
     makeId: () => { registered++; return 'B'; }, bindDriverRun: () => { registered++; },
   });
@@ -278,7 +278,7 @@ function undoFixture(response = { ok: true, filesReverted: [] }) {
     api: async (url, options) => { calls.push({ url, body: JSON.parse(options.body) }); return response; },
     showActProblem: (_row, text) => problems.push(text), t: (key, params) => params?.error || key,
     stewardActErrorMessage: () => '',
-    stewardErrorText: value => typeof value === 'object' ? value?.code : value,
+    stewardErrorText: value => typeof value === 'object' ? value?.code : value, stewardPlainReason: value => String(value || ''),
     settleRow: (...args) => settled.push(args), appendSteward() {}, pickTarget() {},
   });
   vm.runInContext(functionBlock(conversation, 'handOffRewindTarget') + '\n' + functionBlock(conversation, 'undoHandOff') + '\nthis.undo = undoHandOff;', ctx);

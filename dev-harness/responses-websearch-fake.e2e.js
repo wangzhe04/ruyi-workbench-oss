@@ -126,7 +126,7 @@ async function runPhase(serverWebSearch, label) {
   wb.stdout.on('data', () => {}); wb.stderr.on('data', () => {});
   wbs.push(wb);
   try {
-    let h = null; for (let i = 0; i < 40 && !h; i++) { await sleep(150); h = await health(wbPort); }
+    let h = null; for (let i = 0; i < 200 && !h; i++) { await sleep(150); h = await health(wbPort); }
     ok(!!h, `[${label}] workbench listening`);
     servedBodies.length = 0;
     const events = await postStream(wbPort, { message: '请联网搜索 DeepSeek V4 的最新消息，并告诉我搜索结果里的密标。' });

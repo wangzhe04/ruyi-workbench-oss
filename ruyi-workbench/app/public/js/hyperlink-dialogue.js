@@ -1,6 +1,6 @@
 import { el } from './util.js';
 import { apiErrorInfo } from './net.js';
-import { rows, count, timedLayer } from './hyperlink-model.js';
+import { rows, count, timedLayer } from './hyperlink-core.js';
 import { text, note, heading, button, badge, group, numberField, label, progress, feedback } from './hyperlink-controls.js';
 import { gestures } from './hyperlink-sequence-model.js';
 import { beatEdges, beatIssues, checkedBeats } from './hyperlink-dialogue-model.js';
@@ -131,7 +131,7 @@ function beatForm(layer,ctx) {
   const source=el('div','hl-tools');
   source.append(badge(lane(layer.index)+' · '+text('precision.'+layer.precision)),note(text('beatHint')));
   form.append(source);
-  if (layer.precision!=='cue') form.append(note(text('beatUncertain')));
+  if (!['cue','word','segment'].includes(layer.precision)) form.append(note(text('beatUncertain')));
   if (layer.partial) form.append(note(text('zoomHint')));
   const edges=beatEdges(layer);
   const starts=edges.map((e,i)=>e.edge==='start'?i:-1).filter(n=>n>=0);

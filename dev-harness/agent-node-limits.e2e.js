@@ -37,24 +37,25 @@ function isSub(req) { return String((req.messages.find(m => m && m.role === 'sys
 // 脚本化假 provider:按子代理任务里的标记分支。父回合不参与(工作流经 /api/agent-workflow/launch 直接起)。
 async function handleChat(req) {
   if (!isSub(req)) return textFrames('parent', FRAME);
-  const all = JSON.stringify(req.messages);
+  // A node is also told what its siblings work on, so only the start of its own task says who is asking.
+  const task = String((req.messages.find(m => m && m.role === 'user') || {}).content || '');
   const tools = req.messages.filter(m => m && m.role === 'tool').length;
-  if (all.includes('ACTIVE_LONG')) {
+  if (task.startsWith('ACTIVE_LONG')) {
     if (tools >= STEPS) return textFrames('long task finished', FRAME);
     await sleep(600);
     return toolCallFrames('file_read', { path: `f${tools}.txt` }, `call_long_${tools}`, FRAME);
   }
-  if (all.includes('ACTIVE_FOREVER')) {
+  if (task.startsWith('ACTIVE_FOREVER')) {
     req.open();
     const timer = setInterval(() => { req.sse({ id: 'limits', choices: [{ index: 0, delta: { content: '.' }, finish_reason: null }] }); }, 100);
     req.res.on('close', () => clearInterval(timer));
     return undefined;   // 自己接管:一直吐字,永远不收尾
   }
-  if (all.includes('SILENT_AFTER_NUDGE')) {
+  if (task.startsWith('SILENT_AFTER_NUDGE')) {
     if (tools === 0) return toolCallFrames('file_read', { path: 'f0.txt' }, 'call_quiet_0', FRAME);
     return undefined;   // 第二发起一个字节都不回:催过收尾之后彻底没了动静
   }
-  if (all.includes('HANG_NODE')) return undefined;   // 从头到尾没有动静
+  if (task.startsWith('HANG_NODE')) return undefined;   // 从头到尾没有动静
   return textFrames('fast sibling complete', FRAME);
 }
 function get(port, route, headers = {}) {

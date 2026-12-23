@@ -81,6 +81,18 @@ test('tool_invoke_* cards resolve the inner tool; ordinary cards keep their own 
   assert.deepEqual(hyperlinkSummary(hyperlinkToolName('tool_invoke_exec', { name: 'ai_computer_control__screenshot' }), status(), t, tCount), []);
 });
 
+test('a failed check without a label of its own is shown by name in both languages', async () => {
+  const { hyperlinkSummary, failedChecks } = await load('chat-render-primitives.js');
+  const checks = [{ name: 'artifact_integrity', status: 'passed' }, { name: 'grip_strength', status: 'failed' }, { name: '<img src=x>', status: 'failed' }];
+  assert.deepEqual(failedChecks({ checks }), ['grip_strength']);
+  for (const [locale, line] of [['zh-CN', '检查未通过：grip_strength'], ['en-US', 'Check failed: grip_strength']]) {
+    const { t, tCount } = translator(locale);
+    const lines = hyperlinkSummary('toolbox_kimodo__kimodo_status', { ...status(), rlink: { ...status().rlink, checks } }, t, tCount);
+    assert.ok(lines.includes(line), JSON.stringify(lines));
+    assert.ok(!lines.join().includes('<img'));
+  }
+});
+
 test('count-bearing labels use tCount and the plural keys exist in all four catalogs', async () => {
   const { hyperlinkSummary } = await load('chat-render-primitives.js');
   const plural = ['hyperlink.frames', 'hyperlink.asr', 'hyperlink.timeline', 'hyperlink.rebuild', 'hyperlink.editor', 'hl.reportedTracks', 'hyperlink.quality', 'hyperlink.patch'];

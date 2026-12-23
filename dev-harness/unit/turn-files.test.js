@@ -156,6 +156,15 @@ test('text files keep their former content when the turn began with a baseline',
   assert.equal((await I.journalRollback('sess_code', 1)).ok, true); assert.equal(fs.readFileSync(path.join(cwd, 'a.js'), 'utf8'), 'old');
 });
 
+test('a command that deletes a folder does not cost the turn its undo', async () => {
+  const cwd = folder('gone'); fs.mkdirSync(path.join(cwd, 'lib', 'deep'), { recursive: true });
+  for (const [name, text] of [['a.js', 'old'], ['lib/x.js', 'x'], ['lib/deep/y.js', 'y']]) fs.writeFileSync(path.join(cwd, name), text);
+  const summary = await turn('sess_gone', cwd, async ({ node, end }) => { const baseline = await I.captureWorkspaceTurnBaseline(cwd); await node("fs.writeFileSync('a.js','new');fs.rmSync('lib',{recursive:true})"); return end(baseline); });
+  assert.deepEqual(list(summary), [['a.js', 'modify', true], ['x.js', 'delete', true], ['y.js', 'delete', true]]);
+  assert.deepEqual((await I.journalRollback('sess_gone', 1)).failed, []);
+  assert.deepEqual(['a.js', 'lib/x.js', 'lib/deep/y.js'].map(name => fs.readFileSync(path.join(cwd, name), 'utf8')), ['old', 'x', 'y']);
+});
+
 test('a very large folder is skipped quickly and silently', async () => {
   const cwd = folder('large');
   for (let n = 0; n < 45; n++) { fs.mkdirSync(path.join(cwd, 'd' + n)); for (let m = 0; m < 100; m++) fs.writeFileSync(path.join(cwd, 'd' + n, m + '.txt'), ''); }
@@ -187,6 +196,26 @@ test('data of the app never counts as the work of a turn and is never written by
   const undone = await I.journalRollback('sess_steward', 7);
   assert.equal(undone.ok, false); assert.equal(undone.failed.length, 3); assert.ok(undone.failed.every(row => /^path-denied/.test(row.reason)));
   assert.equal(fs.readFileSync(other, 'utf8'), '{"v":2}'); assert.equal(fs.readFileSync(path.join(data, 'webcache', 'x.json'), 'utf8'), '{"v":2}');
+});
+
+test('an attached file, a skill and a playbook that a file tool changed are in the list and can be undone', async () => {
+  const kept = ['uploads/u1/sales.csv', 'skills/weekly/SKILL.md', 'playbooks/mine.json'].map(name => path.join(data, name)), made = path.join(data, 'uploads', 'u1', 'sales-summary.csv');
+  for (const file of kept) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, 'ORIGINAL'); }
+  const summary = await turn('sess_attached', folder('attached'), async ({ call, end }) => {
+    for (const file of kept) assert.equal((await call('file_edit', { path: file, oldText: 'ORIGINAL', newText: 'CHANGED' })).ok, true, file);
+    assert.equal((await call('file_write', { path: made, content: 'total,11' })).ok, true);
+    return end();
+  });
+  assert.deepEqual(list(summary), [['SKILL.md', 'modify', true], ['mine.json', 'modify', true], ['sales-summary.csv', 'create', true], ['sales.csv', 'modify', true]]);
+  assert.deepEqual(summary.artifacts.map(row => path.basename(row.path)).sort(), ['SKILL.md', 'sales-summary.csv', 'sales.csv']);
+  const undone = await I.journalRollback('sess_attached', 1);
+  assert.deepEqual([undone.ok, undone.failed], [true, []]);
+  for (const file of kept) assert.equal(fs.readFileSync(file, 'utf8'), 'ORIGINAL', file);
+  assert.equal(fs.existsSync(made), false);
+  // A folder scan of an earlier version may name an attachment of another conversation: neither listed nor written.
+  await I.__eval('journalRecordMany')('sess_attached', 7, [{ tool: 'turn_baseline', filePath: kept[0], op: 'modify', beforeContent: Buffer.from('OTHER'), confirmed: true, afterImage: { state: 'file', sha256: require('crypto').createHash('sha256').update('ORIGINAL').digest('hex') } }]);
+  assert.deepEqual(I.buildTurnSummary(7, [], 'openai', (await I.journalReadIndex('sess_attached')).filter(row => row.turnSeq === 7), work).filesChanged, []);
+  assert.match((await I.journalRollback('sess_attached', 7)).failed[0].reason, /^path-denied/); assert.equal(fs.readFileSync(kept[0], 'utf8'), 'ORIGINAL');
 });
 
 test('an undo does not follow a network name to a local file', { skip: process.platform !== 'win32' }, async () => {

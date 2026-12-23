@@ -63,7 +63,7 @@ for (const refresh of ['refreshLiveTurn', 'reloadCurrentSessionAfterAway']) test
     steerPendingList: [], steeredSeen: [], currentChangedWhileAway: false, localStorage: { setItem() {} }, $: () => null,
     resetStickyScroll: noop, updateEngineDependentUI: noop, renderSessions: noop, renderCurrentSession: () => renders++,
     renderResumeBanner: noop, syncStreamingUi: noop, mountActiveTurn: noop, syncOwnTurnLiveIndicator: noop,
-    syncEventStreamPresence: noop, scrollMessagesToBottom: noop, latestUsage: noop, renderContextMeter: noop,
+    syncEventStreamPresence: noop, announceThreadShown: noop, scrollMessagesToBottom: noop, latestUsage: noop, renderContextMeter: noop,
     liveTurnVisible: () => false, captureLiveTurn: noop, rememberMessagesStamp: noop,
   });
   c.response = new Promise(resolve => { c.resolveSelection = resolve; });

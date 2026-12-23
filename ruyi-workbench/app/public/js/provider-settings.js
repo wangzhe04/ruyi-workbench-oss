@@ -8,10 +8,10 @@ import { mountWorkDataSettings } from './work-data-settings.js';
 import { bindModelSelect, providerModels, agentModels, publishProviderModels, publishAgentModels, refreshModelSelects } from './model-catalog.js';
 import { fillProviderSelect } from './model-catalog.js';   // W6：「模型分配」每一行服务商下拉的唯一选项构建器
 
-import { api, apiErrorInfo } from './net.js';   // 107-S2：掩码闸的拒绝要按【码】分支，不按中文（否则又是一句「请求失败。」）
+import { api, apiErrorInfo, openPlace } from './net.js';   // 107-S2：掩码闸的拒绝要按【码】分支，不按中文（否则又是一句「请求失败。」）
 import { $, el, escapeHtml, autoGrow, setStatus, setStatusDetail, toast, chatProviders, presetDisplayLabel, stripWrappingQuotes, looksAbsolutePath, workspaceKey } from './util.js';
 import { canonicalJson, rebaseProvidersDraft, parseContextWindow, announceConfigChanged, pathMiddleEllipsis } from './util.js';   // 走查 P0：配置换新的那一个事件（管家「先接模型」闸听它）；走查 P1：长路径中间省略
-import { getLocale, setLocale, t, tCount } from './i18n.js';
+import { getLocale, ownName, setLocale, t, tCount } from './i18n.js';
 // 118b: 体检项 id -> 人话(label/hint/next/severity)的唯一映射表,以及「怎么办」的落点定义。
 import { describeHealthItem, healthSummaryText, HEALTH_ACTIONS, HEALTH_ALIAS_IDS } from './health-i18n.js';
 // 118b: 「怎么办」跳手册时复用经典壳登记的那一个阅读器实例(见 help-viewer.js 的登记处说明)。
@@ -75,12 +75,13 @@ export function normalizeProviderDraftEndpoint(draft) {
 const PROVIDER_TEST_ERROR_KEYS = Object.freeze({
   'provider.test_unauthorized': 'unauthorized', 'provider.test_not_found': 'notFound', 'provider.test_model_rejected': 'modelRejected',
   'provider.test_unreachable': 'unreachable', 'provider.test_needs_model': 'needsModel', 'provider.test_failed': 'failed',
+  'provider.test_wrong_protocol': 'wrongProtocol', 'provider.test_no_credit': 'noCredit',
 });
 // 住在模块顶层并导出:设置页(下面工厂里的 paintProviderTestFailure)与向导(session-experience.js 注入)「测试连接」的失败文案同一张表、同一个函数,不各写一份。
 export function providerTestErrorText(payload) {
   const coded = payload && PROVIDER_TEST_ERROR_KEYS[payload.code];
   if (coded) {
-    const line = t('provider.testError.' + coded, { detail: String(payload.detail || '') });
+    const line = t('provider.testError.' + coded, { detail: String(payload.detail || ''), current: t(providerApiStyleMeta(payload.apiStyle).labelKey), working: t(providerApiStyleMeta(payload.workingApiStyle).labelKey) });
     return coded === 'notFound' ? line + ' ' + t('provider.apiStyle.urlHint.' + normalizeProviderApiStyle(payload.apiStyle)) : line;
   }
   const raw = payload && payload.error;
@@ -1626,7 +1627,8 @@ function renderAsrSettings() {
 // index.html 零静态标记,节点全由本函数动态建;一个组件都没登记时整块不渲染(没装 toolbox 的人设置页逐字节不变)。
 // 命令行不在这里出现 —— /api/status 的视图本来就不带,能改的只有「接不接」。
 let toolboxSettingsBlock = null;
-const TOOLBOX_STATE_KEYS = { running: 'settings.toolbox.state.running', starting: 'settings.toolbox.state.starting', failed: 'settings.toolbox.state.failed', exited: 'settings.toolbox.state.failed', stopped: 'settings.toolbox.state.stopped', idle: 'settings.toolbox.state.starting', disabled: 'settings.toolbox.state.disabled', registered: 'settings.toolbox.state.registered' };
+const TOOLBOX_WITHHELD_KEYS = { encryption: 'settings.toolbox.withheld.encryption', privacy: 'settings.toolbox.withheld.privacy', place: 'settings.toolbox.withheld.place', declaration: 'settings.toolbox.withheld.declaration' };
+const TOOLBOX_STATE_KEYS = { running: 'settings.toolbox.state.running', starting: 'settings.toolbox.state.starting', failed: 'settings.toolbox.state.failed', exited: 'settings.toolbox.state.failed', stopped: 'settings.toolbox.state.stopped', idle: 'settings.toolbox.state.starting', disabled: 'settings.toolbox.state.disabled', registered: 'settings.toolbox.state.registered', withheld: 'settings.toolbox.state.withheld' };
 async function saveToolboxPatch(patch) {
   const current = (state.config && state.config.toolbox) || {};
   const next = { autoDiscover: current.autoDiscover !== false, disabled: Array.isArray(current.disabled) ? current.disabled.slice() : [], seen: Array.isArray(current.seen) ? current.seen.slice() : [], ...patch };
@@ -1655,7 +1657,7 @@ function renderToolboxSettings() {
   for (const c of components) {
     const row = el('div', 'toolbox-row'); row.dataset.state = String(c.state || '');
     const toggle = el('input'); toggle.type = 'checkbox'; toggle.checked = c.enabled !== false; toggle.disabled = view.autoDiscover === false;
-    toggle.setAttribute('aria-label', t('settings.toolbox.enable', { name: c.name || c.id }));
+    toggle.setAttribute('aria-label', t('settings.toolbox.enable', { name: ownName(c) || c.id }));
     toggle.onchange = async () => {
       const disabled = new Set(((state.config && state.config.toolbox && state.config.toolbox.disabled) || []));
       if (toggle.checked) disabled.delete(c.id); else disabled.add(c.id);
@@ -1665,11 +1667,18 @@ function renderToolboxSettings() {
       if (!okSaved) toggle.checked = !toggle.checked;
     };
     const provides = c.provides || [];
-    const kind = provides.includes('motion') ? t('settings.toolbox.kind.motion') : provides.includes('mcp') ? t('settings.toolbox.kind.mcp')
+    const kind = c.bundled ? t('settings.toolbox.kind.bundled') : provides.includes('motion') ? t('settings.toolbox.kind.motion') : provides.includes('mcp') ? t('settings.toolbox.kind.mcp')
       : (provides.includes('asr') ? t('settings.toolbox.kind.asr') : (provides.includes('asr-stream') ? t('settings.toolbox.kind.asrStream') : t('settings.toolbox.kind.service')));
-    const name = el('span', 'toolbox-name', (c.name || c.id) + (c.version ? ' · ' + c.version : ''));
+    const name = el('span', 'toolbox-name', (ownName(c) || c.id) + (c.version ? ' · ' + c.version : ''));
     const meta = el('span', 'toolbox-meta muted', kind + ' · ' + t(TOOLBOX_STATE_KEYS[c.state] || 'settings.toolbox.state.starting'));
     row.append(toggle, name, meta);
+    if (c.withheld) row.appendChild(el('p', 'field-help muted', t(TOOLBOX_WITHHELD_KEYS[c.withheld] || TOOLBOX_WITHHELD_KEYS.declaration)));
+    if (c.folder) {   // 随包组件做过的东西在哪：停用、加密、隐私保护开着时也打得开
+      const line = el('p', 'field-help muted toolbox-folder', t('settings.toolbox.folder', { path: c.folder }) + ' ');
+      const open = el('button', 'mini', t('settings.toolbox.openFolder')); open.type = 'button';
+      open.onclick = () => openPlace('components/' + c.id).catch(error => toast(t('file.open.failed', { reason: apiErrText(error) }), 'err'));
+      line.appendChild(open); row.appendChild(line);
+    }
     if (c.error) row.appendChild(el('p', 'field-help toolbox-error', t('settings.toolbox.failedDetail', { reason: c.error }) + (c.stderrTail ? '\n' + c.stderrTail : '')));
     list.appendChild(row);
   }
@@ -1682,9 +1691,10 @@ function announceNewToolboxComponents() {
   let told = [];
   try { told = JSON.parse(localStorage.getItem('wcw.toolbox.announced') || '[]'); } catch { told = []; }
   if (!Array.isArray(told)) told = [];
-  const fresh = components.filter(c => c.enabled !== false && (c.state === 'running' || c.state === 'registered') && !told.includes(c.id));
+  // 随工作台一起装的组件不是「新发现」,不打招呼。
+  const fresh = components.filter(c => c.enabled !== false && !c.bundled && (c.state === 'running' || c.state === 'registered') && !told.includes(c.id));
   if (!fresh.length) return;
-  for (const c of fresh) toast(t('settings.toolbox.discovered', { name: c.name || c.id }), 'ok');
+  for (const c of fresh) toast(t('settings.toolbox.discovered', { name: ownName(c) || c.id }), 'ok');
   try { localStorage.setItem('wcw.toolbox.announced', JSON.stringify([...told, ...fresh.map(c => c.id)].slice(-50))); } catch { /* 隐私模式：下次再说一遍也无妨 */ }
 }
 // v1.0-S3 (B1): 按搜索服务类型联动显隐相关字段。searxng/custom → 显 Base URL；bing/brave → 显 API 密钥；
@@ -2617,7 +2627,7 @@ function contextResolvedHint(p) {
 function paintProviderTestFailure(status, provider, payload) {
   status.classList.remove('good');
   status.classList.add('bad');
-  const downKey = localEndpointDownKey(String((provider && provider.id) || '').replace(/-\d+$/, ''));
+  const downKey = localEndpointDownKey(String((provider && provider.id) || '').replace(/-\d+$/, ''), provider && provider.baseUrl);
   const local = downKey && payload && payload.errorClass === 'network_down';
   const line = el('span', '', '✗ ' + (local ? t(downKey) : providerTestErrorText(payload)));
   if (!downKey) { status.replaceChildren(line); return; }
@@ -2648,7 +2658,8 @@ async function testProvider(idx, btn) {
       // 走查 W1-7：renderProviders 整张重画，旧的状态节点连同刚写的绿字一起被擦掉 —— 重画之后在新节点上写。
       renderProviders();
       const fresh = $(`provStatus_${idx}`);
-      const okText = r.modelsUnavailable ? t('provider.testSuccessNoList', { model: String(r.model || '') }) : tCount('provider.testSuccess', r.models ? r.models.length : 0);
+      const okText = r.modelsUnavailable ? t('provider.testSuccessNoList', { model: String(r.model || '') })
+        : tCount('provider.testSuccess', r.models ? r.models.length : 0) + (r.modelSlow ? ' ' + t('provider.testSuccessSlow', { model: String(r.model || '') }) : '');
       if (fresh) { fresh.textContent = okText; fresh.classList.remove('bad'); fresh.classList.add('good'); }
     } else if (status) { paintProviderTestFailure(status, p, r); }
   } catch (e) { if (status) { status.textContent = `✗ ${apiErrText(e)}`; status.classList.add('bad'); } }

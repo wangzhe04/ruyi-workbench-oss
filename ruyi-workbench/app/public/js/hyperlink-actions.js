@@ -1,11 +1,11 @@
 import { el } from './util.js';
 import { revertedTime } from './hyperlink-timing-model.js';
-import { runId, rows, positive, count,
-  markers, metricRanges, editRange, bestPair, candidateMetrics, semanticScore, trackName, selection,
-  contactSignal, copyTrackName } from './hyperlink-model.js';
-import { text, note, heading, button, opName, statusText, badge, feedback, clipTitle, clipKind,
-  numberField, label, group, progress, partialStatus } from './hyperlink-controls.js';
+import { markers, metricRanges, editRange, bestPair, candidateMetrics, semanticScore, selection, contactSignal } from './hyperlink-model.js';
+import { runId, rows, positive, count, trackName, copyTrackName } from './hyperlink-core.js';
+import { text, note, heading, button, opName, statusText, badge, feedback, numberField, label, group, progress, trackInput } from './hyperlink-controls.js';
+import { clipTitle, clipKind, partialStatus } from './hyperlink-evidence.js';
 import { mountPlayback } from './hyperlink-playback.js';
+import { mountLook } from './hyperlink-look.js';
 import { pairEvidence, compareBody, constraintWarnings } from './hyperlink-body.js';
 
 const title = item => clipTitle(item) + ' · ' + item.run.slice(0,6);
@@ -67,6 +67,9 @@ function comparisons(first,second) {
 export function showComparison(host,a,b,ctx) {
   const {signal, draft, query} = ctx;
   const pair = bestPair(a,b);
+  const head=el('div','hl-head'), tabs=el('div','ms-group hl-look-tabs');
+  head.append(heading(text('compare')),tabs);
+  host.append(head);
   const choices=el('div','hl-stack');
   const buttons=el('div','hl-tools');
   choices.append(buttons,note(text('chooseHelp')));
@@ -78,10 +81,14 @@ export function showComparison(host,a,b,ctx) {
     for (const warning of constraintWarnings(item)) choices.append(badge(role+' · '+warning,'warn'));
     if (item.state==='partial') choices.append(note(role+' · '+partialStatus(item)));
   }
-  host.append(choices);
-  const stage = el('section','hl-media');
-  host.append(stage);
+  const stage = el('section','hl-media'), peaks=el('div','hl-stack');
   let playback;
+  // Both takes on one clock, side by side or laid over each other. The two films stand in when 3D is not possible.
+  const look=mountLook(host,[{item:a,label:'A · '+title(a)},{item:b,label:'B · '+title(b)}],{...ctx,film:stage,hasFilm:!!pair,tabs,onReady:()=>paintPeaks(),seekFilm:frame=>playback?.seek(frame)});
+  const watch={seek:frame=>look.stage?look.seek(frame):playback?.seek(frame) || false,
+    get span() { return look.stage?{start:0,end:Math.max(a.frames,b.frames)}:playback?.span; }};
+  const paintPeaks=()=>{ peaks.replaceChildren(); pairEvidence(peaks,watch.span?watch:null,look.stage?look.root:stage,[a,b]); };
+  host.append(choices);
   if (pair) {
     stage.append(heading(text('overlap',{start:pair.span.start,end:pair.span.end-1})));
     const player = el('div','hl-player');
@@ -91,7 +98,8 @@ export function showComparison(host,a,b,ctx) {
     stage.append(heading(text('noOverlap')), note(text('needAligned')),
       button(text('pairReview'),()=>draft(text('pairDraft',{a:a.ref,b:b.ref}))));
   }
-  pairEvidence(host,playback,stage,[a,b]);
+  host.append(peaks);
+  paintPeaks();
   const table=comparisons(a,b);
   // Revision A remains the baseline. Never substitute a take with a different
   // source length or skeleton in a downstream composition.
@@ -121,15 +129,6 @@ export function showComparison(host,a,b,ctx) {
   host.append(wrap,table);
 }
 
-export function trackInput(value='') {
-  const field = el('input');
-  field.type = 'text'; field.maxLength = 40; field.placeholder = 'walk';
-  field.autocomplete = 'off'; field.spellcheck = false;
-  field.value = value;
-  field.setAttribute('aria-label',text('track'));
-  return field;
-}
-
 export function mountSelection(host,item,ctx,original) {
   if (revertedTime(item) || revertedTime(original)) return;
   const {signal,query,draft,editAllowed,openTrack} = ctx;
@@ -155,16 +154,19 @@ export function mountSelection(host,item,ctx,original) {
   wrap.ontoggle = async () => {
     if (listed || !wrap.open) return;
     listed=true;
+    // The usual wish needs no typing: the timeline that exists, or a first one called main, checked at once.
+    const suggest=()=>{ if (!original && !signal.aborted && !name.value && !read) { pick.value=name.value=tracks[0]?.track || 'main'; if (!pick.value) pick.value=''; form.requestSubmit(); } };
     try {
       const data = await query('tracks',{},signal);
       if (signal.aborted) return;
       tracks = rows(data.tracks,80).filter(r=>trackName(r?.track));
-      if (!tracks.length) return;
+      if (!tracks.length) { suggest(); return; }
       pick.add(new Option(text('knownTracks'),''));
       for (const r of tracks) pick.add(new Option(r.track+' · '+text('revision',{n:r.revision}),r.track));
       const matches=original && tracks.filter(r=>r.ref===original.ref);
       if (matches?.length===1 && data.total<=80 && !name.value && !read) pick.value=name.value=matches[0].track;
       pick.hidden = false;
+      suggest();
     } catch { /* Manual entry also supports projects from before track names were stored. */ }
   };
   form.onsubmit = async event => {
@@ -284,7 +286,7 @@ export function mountIntervals(host,item,ctx,seek) {
   function select(start,end) {
     from.value = String(start); to.value = String(end-1);
     update();
-    if (!seek(start)) { hint.hidden=false; hint.textContent=text('missingFrame'); }
+    if (!seek(start,end)) { hint.hidden=false; hint.textContent=text('missingFrame'); }
   }
   function setFrame(frame) {
     if (!count(frame) || frame>=item.frames) return;
@@ -356,7 +358,13 @@ export function mountIntervals(host,item,ctx,seek) {
   panel.append(requests,result);
   host.append(wrap);
   update();
-  return {setFrame, open:()=>{wrap.open=true;}, select:(start,end)=>{
+  // The same range picked on the player's track. No seek: the player is already there.
+  function setRange(bounds) {
+    from.value=String(bounds?bounds.startFrame:0);
+    to.value=String((bounds?bounds.endFrame:item.frames)-1);
+    update();
+  }
+  return {setFrame, setRange, open:()=>{wrap.open=true;}, select:(start,end)=>{
     wrap.open=true;
     select(start,end);
     wrap.scrollIntoView({block:'center'});

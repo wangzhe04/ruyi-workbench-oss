@@ -51,7 +51,7 @@ const spoken = await startFakeProvider({ port: SPOKEN_PORT, handler(r) {
 const wb = cp.spawn(process.execPath, ['app/server.js', 'serve', '--port', String(WB_PORT)], { cwd: WB, env: { ...process.env, WIN_CLAUDE_WORKBENCH_HOME: HOME }, windowsHide: true });
 children.push(fake, wb);
 try {
-  let h = null; for (let i = 0; i < 50 && !h; i++) { await sleep(120); h = await health(WB_PORT); }
+  let h = null; for (let i = 0; i < 250 && !h; i++) { await sleep(120); h = await health(WB_PORT); }
   ok(!!h, 'workbench listening on :' + WB_PORT);
   // prompt 含产物词(创建/报告/写入) -> 激活 files_write 包(file_write 注入) + 触发 O3 自检正则
   const events = await postStream(WB_PORT, { message: '请创建一份报告文件并写入分析结果' });

@@ -1,5 +1,5 @@
 'use strict';
-import { permissionPlainSummary, permissionPreviewText, permissionHeadline, permissionTierMeta, stewardExemptCategoryLabel, clipText } from './permission-summary.js';
+import { permissionPlainSummary, permissionPreviewText, permissionHeadline, permissionFolder, isCommandTool, permissionTierMeta, stewardExemptCategoryLabel, clipText } from './permission-summary.js';
 import { el } from './util.js';
 import { buildModal } from './modal.js';
 import { apiErrorInfo } from './net.js';
@@ -68,6 +68,7 @@ export function createStewardDecisions({ api, t, humanizeToolName, isStewardMode
       r.badge.hidden = r.phase === 'pending';
       text(r.badge, ['success', 'settled'].includes(r.phase) ? 'decisions.status.' + (r.status || 'unknown') : 'decisions.phase.' + r.phase);
     }
+    r.receipt.hidden = r.phase === 'pending';   // 还没动过就不必写「待你决定」，整张清单都是
     r.check.hidden = !['unknown', 'changed', 'missing'].includes(r.phase);
     r.check.disabled = r.checking === true;
   }
@@ -156,17 +157,19 @@ export function createStewardDecisions({ api, t, humanizeToolName, isStewardMode
       source.textContent = current.title || t('session.untitled');
       headline.textContent = clipText(current.questionSummary || current.planSummary || current.replanSummary || current.task || '', 160);
       if (current.type !== 'permission' || !current.toolName) return;
-      const opts = { t, humanizeToolName };
+      const opts = { t, humanizeToolName, ownFolder: current.ownFolder === true };
       const display = current.displayTarget || { name: current.toolName, input: current.input };
       headline.textContent = permissionHeadline(display.name, display.input, opts);
       const tier = permissionTierMeta(current.tier, t);
       const categories = (current.exemptCategories || []).map(key => stewardExemptCategoryLabel(key, t));
-      risk.replaceChildren(el('span', 'perm-tier ' + tier.cls, tier.label),
+      risk.replaceChildren(...(opts.ownFolder ? [] : [el('span', 'perm-tier ' + tier.cls, tier.label)]),
         el('span', 'steward-decision-category', categories.join(' · ')),
-        el('div', 'perm-revert ' + (current.revertible ? 'yes' : 'no'), t(current.revertible ? 'permission.revertible' : 'permission.notRevertible')));
+        ...(opts.ownFolder ? [] : [el('div', 'perm-revert ' + (current.revertible ? 'yes' : 'no'), t(current.revertible ? 'permission.revertible' : 'permission.notRevertible'))]));
       const plain = permissionPlainSummary(display.name, display.input, opts);
       if (plain) risk.append(el('p', 'perm-plain', plain.text));
-      if (plain?.preview) risk.append(el('pre', 'steward-decision-context', permissionPreviewText(plain.preview, t)));
+      const folder = opts.ownFolder ? '' : permissionFolder(display.name, display.input, current.cwd || '');
+      if (folder) risk.append(el('p', 'perm-folder', t('permission.plain.folder', { folder })));
+      if (plain?.preview) risk.append(el('pre', 'steward-decision-context', permissionPreviewText(plain.preview, t, { whole: isCommandTool(display.name) })));
     };
     r.describe();
     summary.append(copy('span', 'steward-decision-type', 'decisions.type.' + iv.type), headline, source);
@@ -178,9 +181,9 @@ export function createStewardDecisions({ api, t, humanizeToolName, isStewardMode
     if (iv.type !== 'plan') {
       if (iv.detailsText) tech.append(el('pre', 'steward-decision-context', iv.detailsText));
     }
-    body.append(tech);
-    body.append(copy('p', 'steward-decision-effect', 'decisions.effect.' + iv.type));
-    const open = button('decisions.openSource', () => { close(); openThread(iv.sessionId); }); body.append(open);
+    // 权限与提问自己就说清了后果；计划、任务池、重规划才需要多一句「批准之后会怎样」。
+    if (!['permission', 'question'].includes(iv.type)) body.append(copy('p', 'steward-decision-effect', 'decisions.effect.' + iv.type));
+    const open = button('decisions.openSource', () => { close(); openThread(iv.sessionId); }, 'mini steward-decision-source-link');
     r.controls = []; r.receipt = el('p', 'steward-decision-receipt'); r.receipt.setAttribute('role', 'status');
     if (iv.type === 'question') {
       if (iv.context) body.append(el('pre', 'steward-decision-context', iv.context));
@@ -200,6 +203,8 @@ export function createStewardDecisions({ api, t, humanizeToolName, isStewardMode
       }
       body.append(actions);
     }
+    (body.querySelector('.steward-decision-actions') || body).append(open);
+    body.append(tech);
     if (iv.deliverable === false) body.append(copy('p', 'muted', 'decisions.unavailable'));
     r.check = button('decisions.check', () => { void checkReceipt(r); });
     body.append(r.receipt, r.check); row.append(summary, body); r.node = row;
@@ -224,7 +229,10 @@ export function createStewardDecisions({ api, t, humanizeToolName, isStewardMode
       const title = group.title || t('session.untitled');
       const peers = groups.filter(other => (other.title || t('session.untitled')) === title);
       section.append(el('h4', '', peers.length > 1 ? title + ' (' + (peers.indexOf(group) + 1) + ')' : title));
-      for (const iv of group.items) { const r = records.get(keyOf(iv)); section.append(r.node || buildRow(r)); update(r); }
+      for (const iv of group.items) {
+        const r = records.get(keyOf(iv)); section.append(r.node || buildRow(r)); update(r);
+        r.node.querySelector(':scope > summary > .steward-decision-source').hidden = (iv.title || t('session.untitled')) === title;   // 组头已经写着同一个名字
+      }
       sections.push(section);
     }
     if (!pending.length && !stale) sections.push(copy('p', 'muted', 'decisions.empty'));
@@ -241,6 +249,11 @@ export function createStewardDecisions({ api, t, humanizeToolName, isStewardMode
       sections.push(history);
     }
     list.replaceChildren(...sections);
+    // 打开就停在第一条上，答完一条自动到下一条：不用逐条点开才看得见按钮。
+    if (!stale && !list.querySelector('.steward-decision-group .steward-decision[open]')) {
+      const next = list.querySelector('.steward-decision-group .steward-decision[data-phase="pending"]');
+      if (next) next.open = true;
+    }
     if (restore?.isConnected) restore.focus({ preventScroll: true });
     viewingChanged();
   }
@@ -270,12 +283,13 @@ export function createStewardDecisions({ api, t, humanizeToolName, isStewardMode
         for (const [key] of oldReceipts.slice(0, Math.max(0, oldReceipts.length - 100))) records.delete(key);
         stale = false;
         text(notice, cursor ? 'decisions.truncated' : 'decisions.current');
+        notice.hidden = !cursor; refreshButton.hidden = true;   // 清单自己跟着推送更新；读不到时才露出「刷新」
         text(counter, 'decisions.count', { count: total });
         paint();
         for (const r of records.values()) if (['unknown', 'missing', 'changed'].includes(r.phase)) void checkReceipt(r);
       } catch {
         if (seq !== readSeq || !modal) return;
-        stale = true; text(notice, 'decisions.readFailed'); for (const r of records.values()) update(r);
+        stale = true; text(notice, 'decisions.readFailed'); notice.hidden = false; refreshButton.hidden = false; for (const r of records.values()) update(r);
       } finally {
         refreshFlight = null;
         if (modal && seq === readSeq) refreshButton.disabled = false;
@@ -302,7 +316,7 @@ export function createStewardDecisions({ api, t, humanizeToolName, isStewardMode
   function bind() {
     const control = document.getElementById('stewardDecisionsBtn'); if (control) control.onclick = open;
     for (const name of EVENT_STREAM_ROW_EVENTS) eventStream?.on(name, scheduleRefresh);
-    eventStream?.on('server.instance', () => { readSeq++; stale = true; if (notice) text(notice, 'decisions.loading'); for (const r of records.values()) update(r); scheduleRefresh(); });
+    eventStream?.on('server.instance', () => { readSeq++; stale = true; if (notice) { text(notice, 'decisions.loading'); notice.hidden = false; } for (const r of records.values()) update(r); scheduleRefresh(); });
     eventStream?.on('connection', data => { if (data?.connected) scheduleRefresh(); });
     globalThis.addEventListener('i18n:change', () => {
       if (!modal) return;

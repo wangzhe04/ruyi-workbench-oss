@@ -102,14 +102,24 @@ function blockedRetryBranch(nodes, nodeId) {
   }
   return [...reset];
 }
+const AGENT_STOP_WAIT_MS = 20000;   // 停下来只差收尾:在飞的请求与命令都已中断
 function retryNodeProblem(reason, error) { return { ok: false, reason, error, startedCount: 0 }; }
+// 明说要自己文件夹(isolation:"worktree")的节点，重跑会重新开一份：旧的里面还有东西时不能替用户扔掉。
+const pendingIsolationText = node => `节点 ${node.id} 自己的文件夹里还有没合进项目的改动,重跑会丢掉它们${node.isolation?.path ? `(${node.isolation.path})` : ''}。请用户先在这个节点的卡片上点「合进项目」或「丢弃改动」,再重试。`;
 function workflowNodeIsTerminal(node) {
   return ['succeeded', 'failed', 'cancelled', 'blocked', 'skipped', 'rejected'].includes(node?.status);
+}
+// 重跑、续跑不比新开更严(2026-12-22 用户:「管家和主线程不能自主重开节点」):这一档下模型本来就能直接新开的节点,也能直接重跑。
+// 每个工具自己的确认(删数据、推送、付费生成……)一条不少。修前智能自动下新开一组不问,重跑其中一个却要等用户点,人不在就一直停着。
+function modelMayRunNodes(mode, routes) {
+  const tier = { auto: 'exec', bypass: 'exec', acceptEdits: 'edit' }[mode];
+  return !!tier && routes.every(r => AGENT_ROLE_TIER_ORDER[r.toolTier || 'read'] <= AGENT_ROLE_TIER_ORDER[tier] && (r.engine !== 'claude' || tier === 'exec'));
 }
 function planFailedNodeRetry(run, args, config, session) {
   const { sessionId, runId, nodeId, engine, provider, model, taskAmend, expectedAttempt } = args;
   if (!run || run.id !== runId || run.sessionId !== sessionId || !session || session.id !== sessionId)
     return retryNodeProblem('not_found', '当前会话没有此运行。');
+  if (run.status === 'stopped') return retryNodeProblem('not_retryable', '这个运行是被停止的,不能重试其中的节点。要接着做用 followup{previousRunId, previousNodeId, task},旧结果会一起带过去。');
   if (!['failed', 'partial'].includes(run.status) || ['thread_relay', 'existing_thread_relay'].includes(run.kind) || run.cancelledByRewind)
     return retryNodeProblem('not_retryable', '只能重试已结束工作流中的失败节点。');
   // An exception can mark the run failed before every node settles. Cold resume would
@@ -121,6 +131,7 @@ function planFailedNodeRetry(run, args, config, session) {
   const failure = agentNodeFailure(node);
   if (expectedAttempt !== undefined && expectedAttempt !== failure.attempt) return retryNodeProblem('stale_attempt', '该节点已重跑，请先查看最新结果。');
   if (!failure.remaining) return retryNodeProblem('retry_unavailable', '此节点不支持模型重跑或已用完重试次数。');
+  const named = typeof provider === 'string' && findChatProvider(config, provider).provider;   // 名字也认,不只 id
   if ((engine !== undefined && !['openai', 'claude'].includes(engine)) ||
       [provider, model].some(v => v !== undefined && (typeof v !== 'string' || !v.trim() || v.length > 160 || /[\u0000-\u001f]/.test(v))) ||
       (taskAmend !== undefined && (typeof taskAmend !== 'string' || taskAmend.length > 2000)))
@@ -131,12 +142,12 @@ function planFailedNodeRetry(run, args, config, session) {
   if (!config.agentWorkflowMaxNodes || !config.subagentMaxPerTurn || mode === 'plan')
     return retryNodeProblem('agent_delegation_disabled', '当前设置不允许重启代理。');
   const reset = blockedRetryBranch(run.nodes, nodeId);
-  if (run.nodes.some(n => reset.includes(n.id) && n.isolation?.status === 'ready'))
-    return retryNodeProblem('pending_isolation', '请先处理待应用的隔离提交。');
+  const waiting = run.nodes.find(n => reset.includes(n.id) && (n.isolation?.status === 'ready' || SubWorkspaceHooks.waiting(n.isolation)));
+  if (waiting) return retryNodeProblem('pending_isolation', pendingIsolationText(waiting));
   const from = { engine: node.engine || 'openai', provider: node.engine === 'claude' ? '' : node.providerId || run.providerId || '', model: node.attemptModel || node.model || '' };
   const nextEngine = engine || (provider ? 'openai' : from.engine);
   if (nextEngine === 'claude' && provider) return retryNodeProblem('invalid_retry', 'Claude CLI 不能指定 OpenAI 服务商。');
-  const providerId = nextEngine === 'openai' ? provider?.trim() || from.provider || run.providerId || (from.engine === 'claude' ? config.activeProvider : '') : '';
+  const providerId = nextEngine === 'openai' ? (named && named.id) || provider?.trim() || from.provider || run.providerId || (from.engine === 'claude' ? config.activeProvider : '') : '';
   const endpoint = resolveProvider(config, providerId);
   if (nextEngine === 'openai' && !providerBaseWithV1(endpoint?.baseUrl))
     return retryNodeProblem('provider_unavailable', '重试指定的服务商不可用。');
@@ -149,9 +160,11 @@ function planFailedNodeRetry(run, args, config, session) {
   const amendment = taskAmend?.trim() || '';
   // Pricing is optional. Unknown cost cannot be treated as free. A new endpoint
   // also receives the node's context, which requires an explicit user choice.
-  let confirmed = switched || !from.model || !!model || !!amendment || !!node.retryHistory?.length ||
+  // Main turns in the automatic modes may start the same agents anew without asking, so their retry does not ask either.
+  const alone = !!args.origin && PERMISSION_MODES_REQUIRING_CONFIRM.includes(mode);
+  let confirmed = !alone && (switched || !from.model || !!model || !!amendment || !!node.retryHistory?.length ||
     failure.kind === 'permission' || run.kind === 'steward_delegation' ||
-    (!!run.permissionModeAtLaunch && mode !== run.permissionModeAtLaunch);
+    (!!run.permissionModeAtLaunch && mode !== run.permissionModeAtLaunch));
   // The confirmation covers every node that can now run, including previously
   // blocked CLI or write-capable dependants. Pin their original provider too.
   const routes = [], endpoints = new Map();
@@ -165,9 +178,11 @@ function planFailedNodeRetry(run, args, config, session) {
       if (!route.model) return retryNodeProblem('model_required', '节点 ' + n.id + ' 没有可用的默认模型。');
       endpoints.set(route.provider, p);
     }
-    if (route.engine === 'claude' || n.toolTier !== 'read' || !classifyNodeResumeRisk(n).safe) confirmed = true;
+    if (!alone && (route.engine === 'claude' || n.toolTier !== 'read' || !classifyNodeResumeRisk(n).safe)) confirmed = true;
     routes.push({ nodeId: n.id, toolTier: n.toolTier, ...route });
   }
+  // 因为没拿到权限而失败的例外:有人说过不行,再来一次之前先问。
+  if (failure.kind !== 'permission' && modelMayRunNodes(mode, routes)) confirmed = false;
   const scope = { runId, nodeId, attempt: failure.attempt, from, to: next, reset, routes, permissionMode: mode, toolTier: node.toolTier, taskAmend: amendment };
   // Local comparison only. No endpoint URLs, credentials or in-process authority reach the prompt or run ledger.
   const fingerprint = crypto.createHash('sha256').update(JSON.stringify([scope, run.updatedAt, confirmed, session.cwd, [...endpoints],
@@ -175,6 +190,21 @@ function planFailedNodeRetry(run, args, config, session) {
   return { ok: true, scope, fingerprint, confirmed, failure };
 }
 const pendingAgentNodeRetries = new Set();
+// 被重启打断的运行:做完的节点和断点都还在,主线程自己就能接着跑,不必整组重派。用户暂停、停止的不在此列。
+async function resumeAgentRunByModel({ sessionId, runId, getPermissionMode, origin }) {
+  if (safeSessionId(runId) !== runId || !runId) return retryNodeProblem('invalid_resume', '续跑需要 runId。');
+  if (pendingAgentNodeRetries.has(runId) || activeAgentRuns.has(runId) || resumeInFlight.has(runId)) return retryNodeProblem('run_busy', '这个运行正在跑,不用续。');
+  const run = (await readAgentRunRecord(sessionId, runId))?.run, session = await loadSession(sessionId), config = await readConfig();
+  if (!run || run.sessionId !== sessionId) return retryNodeProblem('not_found', '当前会话没有此运行。');
+  const cutOff = run.status === 'interrupted' || run.status === 'paused' && run.resumeTier === 'manual_resume_required';
+  if (!cutOff || ['thread_relay', 'existing_thread_relay'].includes(run.kind) || run.cancelledByRewind)
+    return retryNodeProblem('not_resumable', '只能续跑被重启打断的运行。节点失败用 retry_node,停掉或做完的接着做用 followup。');
+  const own = agentRoleParentMode(resolvePermissionMode({ session, config })), turn = agentRoleParentMode(getPermissionMode?.() ?? own);
+  const mode = AGENT_ROLE_MODE_RANK[turn] <= AGENT_ROLE_MODE_RANK[own] ? turn : own;
+  if (!modelMayRunNodes(mode, (run.nodes || []).filter(n => n.status !== 'succeeded' && !n.wait))) return retryNodeProblem('needs_user', '当前权限档下,这个运行要由用户在「班组」里点继续。');
+  if (origin?.owner?.authority) await revalidateSessionExecutionPermission(sessionId, origin.owner);
+  return launchPersistedAgentRun({ sessionId, runId, interventionKind: 'resume', byModel: true });
+}
 async function retryFailedAgentNode(args) {
   const { sessionId, runId, nodeId, signal, onEvent, origin } = args;
   if (safeSessionId(sessionId) !== sessionId || safeSessionId(runId) !== runId || !sessionId || !runId || typeof nodeId !== 'string' || !nodeId.trim())
@@ -194,11 +224,15 @@ async function retryFailedAgentNode(args) {
       const decision = await requestDelegationPermission(session, config, 'retry_node', plan.scope, 'exec', onEvent || (() => {}), signal, origin);
       if (decision?.behavior !== 'allow' || signal?.aborted) return retryNodeProblem('permission_denied', '未获准重试该节点。');
     }
+    // 不问用户就能重跑的档位里换了服务商:和新开时同一道(08 confirmNodeProviders)。用户没选过的那家,逐步问的档先问,自动档在回执里说明。
+    const { from, to } = plan.scope, moved = planNodeProviders(!plan.confirmed && to.provider && to.provider !== from.provider ? [{ id: nodeId, providerId: to.provider, model: to.model, task: record.run.nodes.find(n => n.id === nodeId)?.task }] : [], { config, current: args.current || activeOpenAiProvider(config) });
+    const refused = moved.others?.length ? await confirmNodeProviders(moved, session, config, plan.scope.permissionMode, onEvent, signal, origin) : null;
+    if (refused) return refused;
     // Re-read the run, current permission mode and the exact route after the user responds.
     if (origin?.owner?.authority) await revalidateSessionExecutionPermission(sessionId, origin.owner);
     const result = await launchPersistedAgentRun({ sessionId, runId, retryNodeId: nodeId, interventionKind: 'retry_node',
       retryRequest: { args, fingerprint: plan.fingerprint } });
-    return result.ok ? { ...result, nodeId, background: true, remaining: plan.failure.remaining - 1 } : result;
+    return result.ok ? { ...result, nodeId, background: true, remaining: plan.failure.remaining - 1, ...(moved.notes ? { notes: moved.notes } : {}) } : result;
   } finally { pendingAgentNodeRetries.delete(runId); }
 }
 async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNodes, onEvent, ctrl: parentCtrl, permModeOverride, maxNodes, existingRun, retryNodeId, retryCascade, retryPlan, contextText, runIdOverride, onComplete, poolPolicy: poolPolicyParam, parentEngine, parentModel, runKind, runTitle, runWorkflowId, background, launchedByModel, onRegistered, admitPoolNode, poolDecisionBudget, originTurnAgentCap, followup }) {
@@ -266,8 +300,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
     // 对抗轮 P3(第28e波):崩溃/续跑遗留的 waiting 节点(targeted retry 未把它转 queued 的幸存者),等待窗从 resume 起算——
     // 否则沿用崩溃前 waitStartedAt 会把宕机时长算进去,resume 即被误判超时。full-retry 已把 waiting 转 queued,不受影响。
     for (const n of nodes) if (n.status === 'waiting') n.waitStartedAt = nowIso();
-    const pendingIsolation = nodes.find(n => reset.has(n.id) && n.isolation && n.isolation.status === 'ready');
-    if (pendingIsolation) return { ok: false, error: `节点 ${pendingIsolation.id} 有尚未应用的隔离提交，请先应用或删除该工作流记录`, startedCount: 0 };
+    for (const n of nodes) if (reset.has(n.id) && n.isolation && (n.isolation.status === 'ready' || await SubWorkspaceHooks.holdsWork(n.isolation))) return { ok: false, reason: 'pending_isolation', error: pendingIsolationText(n), startedCount: 0 };
     if (retryPlan) {
       if (retryPlan.signal?.aborted) return retryNodeProblem('stopped', '重试已取消。');
       if (retryPlan.owner) assertSessionExecutionOwner(run.sessionId, retryPlan.owner);
@@ -303,7 +336,8 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
       if (n.engine !== 'claude' && n.engine !== 'openai') n.engine = 'openai';
     }
     for (const n of nodes) if (reset.has(n.id)) {
-      if (n.isolation && n.isolation.path) await cleanupAgentWorktree(n.isolation);
+      if (n.isolation && n.isolation.path && !SubWorkspaceHooks.keeps(n.isolation)) await cleanupAgentWorktree(n.isolation);
+      delete n.sharedReason;
       delete n.mailboxClosedReason; n.status = 'queued'; archiveAgentNodeResult(n, ''); n.error = ''; n.startedAt = null; n.completedAt = null; n.loopIteration = 0; n.noProgressCount = 0; n.progressFingerprint = ''; n.progressLog = [];
       n.waitingForResources = [];
       // 对抗轮 P3(第28波):重跑清场须一并清 §28 新字段 —— 否则 degradedRetried 残留使重跑不再享有降级重试(与全新跑发散);
@@ -357,6 +391,8 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
     if (!defaultRoute.preferenceUsed) routeConfig = { ...config, subagentPreferredProvider: '', subagentPreferredModel: '' };
     if (defaultRoute.fallbackReason && typeof onEvent === 'function') {
       onEvent({ type: 'stderr', text: `[Agent team] ${defaultRoute.fallbackReason}` });
+      const missed = resolveProvider(config, config.subagentPreferredProvider);
+      onEvent({ type: 'failover', scope: 'subagent', from: (missed && (missed.label || missed.id)) || config.subagentPreferredProvider || '', to: defaultRoute.provider ? defaultRoute.provider.label || defaultRoute.provider.id : 'Claude CLI' });
     }
     const proxyModelsCache = routeConfig.agentAutoModelTiering ? await getProxyModelsCache() : { models: [] };
     const ids = new Set(); nodes = [];
@@ -388,10 +424,15 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
       // just to run the DAG. role.models.claude/openai are each read for their OWN engine — previously
       // this only ever read role.models.openai, so a Claude-side per-role model was silently ignored.
       const engine = raw.engine === 'claude' || raw.engine === 'openai' ? raw.engine : defaultRoute.engine;
+      const own = engine === 'openai' && raw.providerId ? resolveProvider(config, raw.providerId) : null;   // 起跑前定好的服务商(08 planNodeProviders)
       const roleModel = role && role.models && (engine === 'claude' ? (role.models.claude !== 'inherit' && role.models.claude) : role.models.openai);
       // 52x: openai 节点用子 agent 优先端点(跨 provider)挑模型,与运行时 subProvider 一致,防 tier 用主 provider 池挑模型送 subProvider 跑 404
-      const matProvider = engine === 'openai' ? (defaultRoute.provider || provider) : provider;
-      nodes.push({ id, task, wait, roleId, roleLabel: role && role.label || '', roleSnapshot: role || null, dependsOn: [...new Set((Array.isArray(raw.dependsOn) ? raw.dependsOn : []).map(v => String(v || '').trim()).filter(Boolean))], reportedDependsOn: [...new Set((Array.isArray(raw.reportedDependsOn) ? raw.reportedDependsOn : []).map(v => String(v || '').trim()).filter(Boolean))], resources: resourceSpecs.map(r => (r.mode === 'read' ? 'read:' : '') + r.label), isolationMode: (!wait && (raw.isolation === 'worktree' || (!raw.isolation && role && role.isolation === 'worktree'))) ? 'worktree' : 'none', toolTier: explicitTier || (role && role.toolTier) || 'read', engine, model: resolveNodeModel(raw.model, roleModel, explicitTier || (role && role.toolTier) || 'read', engine, routeConfig, matProvider, proxyModelsCache), adaptiveIters: engine === 'openai' && (raw.maxIters == null || raw.maxIters === ''), maxIters: engine === 'claude' && raw.maxIters == null ? claudeSubAgentTurnBudget(undefined, role) : engine === 'claude' && Number(raw.maxIters) === 0 ? 0 : Math.min(1000, Math.max(1, Number(raw.maxIters || (role && role.budgets && role.budgets[engine])) || 100)), outputSchema, gate, failurePolicy, dependencyPolicy: raw.dependencyPolicy === 'all_settled' ? 'all_settled' : 'all_success', degradedPolicy, maxRetries: Math.max(0, Math.min(5, Math.round(Number(raw.maxRetries) || 0))), retryFallback: raw.retryFallback === 'continue' ? 'continue' : 'block', minSuccessfulToolCalls: Math.max(0, Math.min(20, Math.round(Number(raw.minSuccessfulToolCalls) || 0))), condition: normalizeWorkflowCondition(raw.condition), loop: normalizeWorkflowLoop(raw.loop), position: raw.position && typeof raw.position === 'object' ? { x: Number(raw.position.x) || 0, y: Number(raw.position.y) || 0 } : null, context: nodeContext, replan: raw.replan === true, status: 'queued', attempts: 0, loopIteration: 0, noProgressCount: 0, progressFingerprint: '', result: '', structuredResult: null, schemaErrors: [], confidence: null, error: '', startedAt: null, completedAt: null, waitingForResources: [], progressLog: [] });
+      const matProvider = own || (engine === 'openai' ? (defaultRoute.provider || provider) : provider);
+      let nodeModel = resolveNodeModel(raw.model, roleModel, explicitTier || (role && role.toolTier) || 'read', engine, own && own.id !== config.subagentPreferredProvider ? { ...routeConfig, subagentPreferredModel: '' } : routeConfig, matProvider, proxyModelsCache);
+      // 首选服务商用不了、换回了对话自己的那家:只有首选那家才有的模型名也跟着作废,不能发给这一家。
+      if (!own && engine === 'openai' && defaultRoute.fallbackReason && !providerListsModel(matProvider, nodeModel) && providerListsModel(resolveProvider(config, config.subagentPreferredProvider), nodeModel)) nodeModel = '';
+      if (own && !nodeModel) nodeModel = String(own.subagentModel || own.model || (own.models && own.models[0] && (own.models[0].id || own.models[0])) || '');
+      nodes.push({ id, task, wait, roleId, roleLabel: role && role.label || '', roleSnapshot: role || null, dependsOn: [...new Set((Array.isArray(raw.dependsOn) ? raw.dependsOn : []).map(v => String(v || '').trim()).filter(Boolean))], reportedDependsOn: [...new Set((Array.isArray(raw.reportedDependsOn) ? raw.reportedDependsOn : []).map(v => String(v || '').trim()).filter(Boolean))], resources: resourceSpecs.map(r => (r.mode === 'read' ? 'read:' : '') + r.label), isolationMode: wait || raw.isolation === 'none' ? 'none' : (raw.isolation === 'worktree' || (!raw.isolation && role && role.isolation === 'worktree')) ? 'worktree' : defaultAgentIsolation(config), toolTier: explicitTier || (role && role.toolTier) || 'read', engine, ...(own ? { providerId: own.id } : {}), model: nodeModel, adaptiveIters: engine === 'openai' && (raw.maxIters == null || raw.maxIters === ''), maxIters: engine === 'claude' && raw.maxIters == null ? claudeSubAgentTurnBudget(undefined, role) : engine === 'claude' && Number(raw.maxIters) === 0 ? 0 : Math.min(1000, Math.max(1, Number(raw.maxIters || (role && role.budgets && role.budgets[engine])) || 100)), outputSchema, gate, failurePolicy, dependencyPolicy: raw.dependencyPolicy === 'all_settled' ? 'all_settled' : 'all_success', degradedPolicy, maxRetries: Math.max(0, Math.min(5, Math.round(Number(raw.maxRetries) || 0))), retryFallback: raw.retryFallback === 'continue' ? 'continue' : 'block', minSuccessfulToolCalls: Math.max(0, Math.min(20, Math.round(Number(raw.minSuccessfulToolCalls) || 0))), condition: normalizeWorkflowCondition(raw.condition), loop: normalizeWorkflowLoop(raw.loop), position: raw.position && typeof raw.position === 'object' ? { x: Number(raw.position.x) || 0, y: Number(raw.position.y) || 0 } : null, context: nodeContext, replan: raw.replan === true, status: 'queued', attempts: 0, loopIteration: 0, noProgressCount: 0, progressFingerprint: '', result: '', structuredResult: null, schemaErrors: [], confidence: null, error: '', startedAt: null, completedAt: null, waitingForResources: [], progressLog: [] });
     }
     for (const node of nodes) {
       const missing = node.dependsOn.filter(id => !ids.has(id));
@@ -409,7 +450,10 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
     const resolvedPoolPolicy = ['manual', 'auto-capped', 'off'].includes(rp0) ? rp0 : 'manual';
     const resolvedAutoCap = Number.isFinite(Number(config.agentTaskPoolAutoCap)) ? Math.min(AGENT_LIMITS.proposals, Math.max(0, Math.round(Number(config.agentTaskPoolAutoCap)))) : 3;
     const runProvider = defaultRoute.engine === 'openai' ? defaultRoute.provider : provider;
-    run = { schemaVersion: 4, id: runId, sessionId: parentSession.id, turnSeq: parentSession.turnSeq, providerId: runProvider && runProvider.id || '', status: 'running', createdAt: nowIso(), updatedAt: nowIso(), concurrency: Math.min(AGENT_LIMITS.concurrency, Math.max(1, Number(config.subagentMaxConcurrent) || AGENT_LIMITS.defaultConcurrency)), taskPool: [], messages: [], poolPolicy: resolvedPoolPolicy, poolAutoCap: resolvedAutoCap,
+    run = { schemaVersion: 4, id: runId, sessionId: parentSession.id, turnSeq: parentSession.turnSeq, providerId: runProvider && runProvider.id || '',
+      // 没点名模型的节点用哪个,起跑时就定下来:修前执行时再去读一遍设置,回退之后(或重启续跑时设置已经改过)会把别家的模型名发给这一家。
+      model: String(runProvider && (defaultRoute.preferenceUsed ? defaultRoute.model : runProvider.subagentModel || (defaultRoute.engine === 'openai' ? defaultRoute.model : '') || runProvider.model || (runProvider.models && runProvider.models[0] && (runProvider.models[0].id || runProvider.models[0]))) || ''),
+      ...(defaultRoute.fallbackReason ? { routeNote: `${defaultRoute.fallbackReason}${defaultRoute.engine === 'openai' && defaultRoute.provider ? `（${providerName(defaultRoute.provider)}）` : ''}。请告诉用户。` } : {}), status: 'running', createdAt: nowIso(), updatedAt: nowIso(), concurrency: Math.min(AGENT_LIMITS.concurrency, Math.max(1, Number(config.subagentMaxConcurrent) || AGENT_LIMITS.defaultConcurrency)), taskPool: [], messages: [], poolPolicy: resolvedPoolPolicy, poolAutoCap: resolvedAutoCap,
       // R1 对抗轮修:工作流真实工作目录写入 run,供 runWorkspaceHash 做按工作区隔离(此前 run 无 cwd,
       // hash 恒等于服务器进程启动目录,跨工作区引用不拒,fail-open)。与 wfCwd 同源(normalizeCwd)。
       cwd: normalizeCwd(parentSession.cwd, config.defaultWorkspace),
@@ -480,11 +524,12 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
   const terminal = workflowNodeIsTerminal;
   const providerForNode = n => {
     if (n.engine === 'claude') return provider;
-    if (!n.providerId) return resolveProvider(config, run.providerId) || provider;
-    const pinned = resolveProvider(config, n.providerId);
+    const pinned = n.providerId ? resolveProvider(config, n.providerId) : resolveProvider(config, run.providerId) || provider;
     // Auxiliary calls (JSON repair) read provider.model directly.
-    return pinned && n.model ? { ...pinned, model: n.model } : pinned;
+    const model = modelForNode(n);
+    return pinned && model ? { ...pinned, model } : pinned;
   };
+  const modelForNode = n => n.model || (n.engine !== 'claude' && !n.providerId && resolveProvider(config, run.providerId) ? run.model : '') || '';
   const failureContinues = node => node && (node.failurePolicy === 'continue' || (node.failurePolicy === 'retry' && node.retryFallback === 'continue' && node.attempts > node.maxRetries));
 
   // v1.4.6 (A): throttled mid-execution persistence. saveAgentRun otherwise only fires on node status
@@ -1039,9 +1084,9 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
           `\n请先核对现状，然后从下一步继续，不要从头开始。无法判定是否已生效的不可逆操作，请在结论中标注「需人工确认」，不要自行重做。`
         : '';
       // HyperLink jobs a failed attempt left running: the retry resumes them by ID (hex only, never tool text).
-      const rlinkJobs = Array.isArray(node.rlinkPendingJobs) ? node.rlinkPendingJobs.filter(id => /^[a-f0-9]{32}$/.test(String(id))) : [];
+      const rlinkJobs = Array.isArray(node.rlinkPendingJobs) ? node.rlinkPendingJobs.filter(rlinkJobId) : [];
       const rlinkPendingText = rlinkJobs.length
-        ? `\n\n【未完成的 HyperLink 作业】之前的尝试已提交以下作业，尚未确认完成：${rlinkJobs.join('、')}。请先用 kimodo_status 按这些 ID 续查结果，不要重新提交同一作业。`
+        ? `\n\n【未完成的 HyperLink 作业】之前的尝试已提交以下作业，尚未确认完成：${rlinkJobs.join('、')}。请先用 ${RuyiHyperLink.statusTools().join(' 或 ')} 按这些 ID 续查结果，不要重新提交同一作业。`
         : '';
       // A template's node tasks are often generic placeholders ("分析议题…") with no actual subject — a
       // launch-time context string (from the quick-run prompt, or from the model's own orchestrate_agents
@@ -1066,9 +1111,8 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
         buildMemoryPromptSection(nodeMemoryEntries, node.engine === 'claude' ? 'claude' : 'openai', config, nodeMemoryConflicts, node.engine === 'claude' ? { readTool: config.workDataEncryptionV1 === true ? MemoryCliHooks.readerTool(config) : undefined } : { part: 'related' }),
       ].filter(Boolean).join('\n');
       const effectiveTask = contextPrefix + nodeContextPrefix + (priorText ? `${node.task}\n\n以下是前序节点结果，请基于它们继续：\n\n${priorText}` : node.task) + iterationText + continuationText + rlinkPendingText + reliabilityInstruction + throttlingInstruction + toolEvidenceInstruction + qualityInstruction + evidenceInstruction + (memoryInstruction ? '\n\n' + memoryInstruction : '') + schemaInstruction;
-      let agentSession = parentSession;
-      let isolated = false;
-      let effectiveResources = node.resources;
+      let place = null;        // 这个助手的子工作区(12b);null = 就在项目文件夹里干活
+      let runHelper = null;
       try {
         // Deterministic quality nodes never call a model, so their results are reproducible.
         if (node.gate && node.gate.mode === 'vote') {
@@ -1105,12 +1149,14 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
           node.error = node.structuredResult.cycle ? '传播依赖边存在环' : (node.status === 'rejected' ? `传播质量门未通过: ${node.structuredResult.unpropagated.join(', ')}` : '');
           if (node.structuredResult.cycle) node.errorClass = 'propagate_cycle'; else if (node.status === 'rejected') node.errorClass = 'gate_unpropagated'; else delete node.errorClass;
         } else {
-          if (node.isolationMode === 'worktree') {
-            node.isolation = await createAgentWorktree(normalizeCwd(parentSession.cwd, config.defaultWorkspace), runId, node.id, node.attempts);
-            isolated = true;
-            agentSession = { ...parentSession, cwd: node.isolation.path };
-            effectiveResources = remapAgentResources(node.resources, normalizeCwd(parentSession.cwd, config.defaultWorkspace), node.isolation.path);
-            await saveAgentRun(run).catch(() => {});   // 对抗轮修: 非致命
+          const onResourceWait = (resources, blockers) => { node.status = 'waiting_resource'; node.waitingForResources = resources.map(r => r.label); node.resourceBlockers = blockers; saveAgentRun(run).catch(() => {}); };
+          const onResourceAcquired = resources => { node.status = 'running'; node.waitingForResources = []; node.resourceBlockers = []; node.acquiredResources = resources.map(r => r.label); saveAgentRun(run).catch(() => {}); };
+          const projectFiles = agentWorkspace.files(node.id);
+          if (node.isolationMode === 'worktree' || node.isolationMode === 'auto') {
+            place = SubWorkspaceHooks.helper({ run, node, parentSession, config, cwd: wfCwd, files: projectFiles, group: `${runId}:${node.id}`, slot: resourceSlot,
+              signal: localCtrl && localCtrl.signal, onWait: blockers => onResourceWait([], blockers), save: () => saveAgentRun(run).catch(() => {}) });
+            await place.start();
+            if (place.dir) onResourceAcquired([]);
           }
           const nodeEvent = evt => {
             runtime.lastActivityAt = Date.now();
@@ -1134,6 +1180,8 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
             if (evt && evt.type === 'subagent' && evt.state === 'start' && !node.modelStartedAt) node.modelStartedAt = nowIso();
             try { onEvent(evt); } finally { if (evt && evt.type === 'subagent_usage') accumulateRunUsage(run, evt); recordAgentNodeProgress(run, node, evt); recordNodeContinuation(node, evt); throttledSaveRun(); }
           };
+          // 同一个助手跑一趟;合并撞车时 place.finish 还会再叫它一次。
+          runHelper = async helperTask => {
           const nodeCtrl = typeof AbortController === 'function' ? new AbortController() : localCtrl;
           const abortNodeFromRun = () => { try { if (nodeCtrl && nodeCtrl !== localCtrl && !nodeCtrl.signal.aborted) nodeCtrl.abort('workflow_stopped'); } catch {} };
           if (nodeCtrl && nodeCtrl !== localCtrl && localCtrl && localCtrl.signal) {
@@ -1142,18 +1190,17 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
           }
           node.lastActivityAt = Date.now(); // A3: 节点级看门狗时钟起点(派发即活跃)
           runtime.nodeControls.set(node.id, nodeCtrl);
-          let sub;
           try {
-            sub = run.kind === 'existing_thread_relay'
+            return run.kind === 'existing_thread_relay'
               ? await ThreadRelayHooks.execute(run, node, nodeCtrl && nodeCtrl.signal, nodeEvent)
               : await runSubAgent({
-              parentSession: agentSession, provider: subProvider, config, engine: node.engine || 'openai',
-              task: isolated ? `${effectiveTask}\n\n你正在隔离的 Git worktree 中工作。只修改当前工作目录，不要操作原工作区；完成后系统会生成待用户手动应用的提交。` : effectiveTask,
+              parentSession: place ? place.session : parentSession, provider: subProvider, config, engine: node.engine || 'openai',
+              task: helperTask, subWorkspace: place || undefined,
               displayTask: node.task, agentKey: node.id,
-              workspaceFiles: isolated ? undefined : agentWorkspace.files(node.id),
-              dependsOn: (Array.isArray(node.reportedDependsOn) && node.reportedDependsOn.length) ? node.reportedDependsOn : node.dependsOn, toolTier: node.toolTier, maxIters: node.adaptiveIters ? undefined : node.maxIters, model: node.model,
+              workspaceFiles: place ? place.files : projectFiles,
+              dependsOn: (Array.isArray(node.reportedDependsOn) && node.reportedDependsOn.length) ? node.reportedDependsOn : node.dependsOn, toolTier: node.toolTier, maxIters: node.adaptiveIters ? undefined : node.maxIters, model: modelForNode(node),
               onEvent: nodeEvent, subagentId: makeId('sub'), depth: 1, ctrl: nodeCtrl, permModeOverride, runId,
-              memoryCliContext: { runtime, runId, node, attempt: node.attempts, ctrl: nodeCtrl, session: parentSession, workingDir: wfCwd },
+              memoryCliContext: { runtime, runId, node, attempt: node.attempts, ctrl: nodeCtrl, session: parentSession, workingDir: wfCwd, ...(place && place.dir ? { place } : {}) },
               // 116-2b:节点的工具迭代预算耗尽 → run_budget_tripped(收件箱的 budget 类)。
               onBudgetTripped: info => recordRunBudgetTrippedEvent(run, { ...info, nodeId: node.id }),
               interactivePermissions: run.kind === 'steward_delegation',
@@ -1167,22 +1214,24 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
               // 团队模式 v2 (A/B): 按本节点 id 绑定的投递闭包。propose 仅在池策略非 off 时注入(否则工具不注册);mail 恒注入。
               closeInbox: reason => { if (!node.mailboxClosedReason) node.mailboxClosedReason = reason; dropNodeMail(node.id, node.mailboxClosedReason); },
               getMail: () => { const q = runtime.mailQueues.get(node.id); return q && q.length ? q.splice(0, q.length) : []; },
-              teamRoster: run.nodes.map(n => n.id), poolPolicy, originTurnAgentCap: run.originTurnAgentCap,
+              teamRoster: run.nodes.map(n => n.id), teamBrief: agentPeerBrief(run.nodes, node), poolPolicy, originTurnAgentCap: run.originTurnAgentCap,
               onToolsReady: tools => runtime.registeredAgentTools.set(node.id, tools),
               proposeTask: poolPolicy === 'off' ? undefined : (args => proposeTaskImpl(node.id, args)),
               sendToAgent: args => sendToAgentImpl(node.id, args),
               // 有 outputSchema 或 gate 需要模型输出结构化裁决（非 vote/dedupe，那两种是确定性短路，见上）时，
               // effectiveSchema 已经把两种情况合一；插话文本追加一句提醒，防止模型把插话当自由格式对话而忘了收尾仍要出严格 JSON。
               steerReminder: effectiveSchema ? '\n（注意：最终输出仍必须只有符合原任务 JSON Schema 的严格 JSON）' : '',
-              resources: effectiveResources, resourceSlot, resourceGroup: `${runId}:${node.id}`,
+              projectRoot: place ? wfCwd : undefined,
+              resources: place && place.dir ? remapAgentResources(node.resources, wfCwd, place.dir) : node.resources, resourceSlot, resourceGroup: `${runId}:${node.id}`,
               roleDefinition: node.roleSnapshot || (node.roleId ? roleLibrary.get(node.roleId) : null),
-              onResourceWait: (resources, blockers) => { node.status = 'waiting_resource'; node.waitingForResources = resources.map(r => r.label); node.resourceBlockers = blockers; saveAgentRun(run).catch(() => {}); },
-              onResourceAcquired: resources => { node.status = 'running'; node.waitingForResources = []; node.resourceBlockers = []; node.acquiredResources = resources.map(r => r.label); saveAgentRun(run).catch(() => {}); },
+              onResourceWait, onResourceAcquired,
             });
           } finally {
             if (runtime.nodeControls.get(node.id) === nodeCtrl) runtime.nodeControls.delete(node.id);
             if (nodeCtrl && nodeCtrl !== localCtrl && localCtrl && localCtrl.signal) localCtrl.signal.removeEventListener('abort', abortNodeFromRun);
           }
+          };
+          const sub = await runHelper(place ? place.task(effectiveTask) : effectiveTask);
           node.status = sub.ok ? 'succeeded' : 'failed';
           archiveAgentNodeResult(node, sub.result);
           node.error = sub.ok ? '' : String(node.wrapUpForcedAt ? wrapUpStopMessage(node) : (node.idleAborted ? nodeIdleStopMessage() : (node.noProgressAborted ? `节点连续 ${node.toolNoProgressCount} 次工具结果无新进展（语义死循环），已中止该节点` : (sub.error || '子代理失败')))).slice(0, 4000);
@@ -1255,13 +1304,8 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
       } catch (e) {
         node.status = 'failed'; node.error = String(e && e.message || e).slice(0, 4000); node.errorClass = 'node_exception';
       } finally {
-        if (isolated && node.isolation) {
-          try { await finalizeAgentWorktree(node.isolation, runId, node.id); }
-          catch (e) {
-            node.isolation.status = 'error'; node.isolation.error = String(e && (e.gitStderr || e.message) || e).slice(0, 4000);
-            if (node.status === 'succeeded') { node.status = 'failed'; node.error = '隔离工作树收尾失败：' + node.isolation.error; node.errorClass = 'worktree_error'; }
-          }
-        }
+        // 合回项目(或留着等用户)。冲突时同一个助手在同一个文件夹里再改一小步。
+        if (place) await place.finish({ stopped: !!(runtime.stopRequested || (localCtrl && localCtrl.signal && localCtrl.signal.aborted)), again: text => runHelper(text) });
       }
       // 第28波(§28b):节点完成即派生 summary/evidence/artifacts(下游默认吃 summary,rawTranscript 留 node.result 存档)。
       deriveNodeOutputs(node);
@@ -1311,8 +1355,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
           // The degraded attempt was already indexed above; invalidate it before re-queueing.
           purgeNodeEvidence(run, node.id);
           node.degradedRetried = true; node.degraded = false; node.warning = ''; delete node.mailboxClosedReason; node.status = 'queued'; node.completedAt = null;
-          if (node.isolation && node.isolation.path) await cleanupAgentWorktree(node.isolation).catch(() => {});
-          if (node.isolation) node.isolation = null;
+          if (!SubWorkspaceHooks.keeps(node.isolation)) { if (node.isolation && node.isolation.path) await cleanupAgentWorktree(node.isolation).catch(() => {}); node.isolation = null; }
           onEvent({ type: 'agent_workflow', state: 'node_degraded_retry', id: runId, nodeId: node.id });
         } else if (pol === 'request_review') {
           runtime.paused = true; run.pendingReview = { nodeId: node.id, warning: String(node.warning || '').slice(0, 500), at: nowIso() };
@@ -1344,8 +1387,8 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
         // A HyperLink job still running is not a failed step: the retry resumes it instead of resubmitting.
         const rlinkJobs = rlinkPendingJobIds(node);
         if (rlinkJobs.length) node.rlinkPendingJobs = rlinkJobs; else delete node.rlinkPendingJobs;
-        if (node.isolation && node.isolation.path) await cleanupAgentWorktree(node.isolation).catch(() => {});
-        node.isolation = null; delete node.mailboxClosedReason; node.status = 'queued'; node.completedAt = null;
+        if (!SubWorkspaceHooks.keeps(node.isolation)) { if (node.isolation && node.isolation.path) await cleanupAgentWorktree(node.isolation).catch(() => {}); node.isolation = null; }
+        delete node.mailboxClosedReason; node.status = 'queued'; node.completedAt = null;
         // 团队模式 v2 (P3-2/设计 B1): 本 attempt 内已投递给本节点的消息随作废的 subHistory 一起失效,回标 dropped(v2 不
         // 重投)。以本 attempt 起始时刻(node.startedAt,dispatch 时置)为界,ISO 串同格式可字典序比较。异常降级为不回标。
         try { const as = String(node.startedAt || ''); for (const m of (Array.isArray(run.messages) ? run.messages : [])) { if (m && m.target === node.id && m.deliveredAt && !m.dropped && String(m.deliveredAt) >= as) { m.dropped = true; m.dropReason = 'attempt_invalidated'; m.droppedAt = nowIso(); } } } catch {}
@@ -1590,7 +1633,7 @@ async function unmarkAgentEnvelopeDelivered(sessionId, runId) {
   const reg = activeChildren.get(sessionId);
   if (reg && reg.session) drop(reg.session);
 }
-async function launchPersistedAgentRun({ sessionId, runId, retryNodeId, retryCascade, retryRequest, interventionKind, configOverride, relayAdmission }) {
+async function launchPersistedAgentRun({ sessionId, runId, retryNodeId, retryCascade, retryRequest, interventionKind, configOverride, relayAdmission, byModel }) {
   if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run && !WorkDataMaintenanceHooks.entered('agent-resume')) return WorkDataMaintenanceHooks.run('agent-resume', () => launchPersistedAgentRun(...arguments));
   if (activeAgentRuns.has(runId)) return { ok: false, error: '该工作流已在运行' };
   if (!retryRequest && pendingAgentNodeRetries.has(runId)) return retryNodeProblem('run_busy', '运行正在等待重试确认。');
@@ -1634,8 +1677,9 @@ async function launchPersistedAgentRun({ sessionId, runId, retryNodeId, retryCas
   const registered = new Promise(resolve => { markRegistered = resolve; });
   // 后台 run 续跑 / 重试后照样要送达一份交付信封(修前续跑不传 onComplete,重启打断后自动续跑、用户重试的后台 run 跑完
   // 模型永远收不到完成通知)。人工干预的那次先把「已送达」登记撤掉:上一轮失败的信封可能已经被读过,新结果要再送一次。
+  if (byModel) { run.background = true; run.launchedByModel = true; }   // 模型自己续的:跑完照样叫醒它
   const background = run.background === true || !!retryPlan;
-  if (background && interventionKind && !retryPlan) await unmarkAgentEnvelopeDelivered(sessionId, runId);
+  if (background && interventionKind && !retryPlan && !byModel) await unmarkAgentEnvelopeDelivered(sessionId, runId);
   if (!retryRequest && pendingAgentNodeRetries.has(runId)) return retryNodeProblem('run_busy', '运行正在等待重试确认。');
   let admitted = false;
   const liveMode = agentRoleParentMode(resolvePermissionMode({ session: parentSession, config }));
@@ -1644,7 +1688,8 @@ async function launchPersistedAgentRun({ sessionId, runId, retryNodeId, retryCas
     parentSession, provider, config, onEvent, existingRun: run, retryNodeId, retryCascade, retryPlan,
     ...(background ? { onComplete: async r => {
       // Do not re-expose the previous failure while the replacement attempt is still running.
-      if (retryPlan) await unmarkAgentEnvelopeDelivered(sessionId, runId);
+      // 模型自己续跑时也一样:先撤登记,旧的「被打断」通知会在下一步再送一遍,它以为没续成又续一次。
+      if (retryPlan || byModel) await unmarkAgentEnvelopeDelivered(sessionId, runId);
       await deliverAgentRunEnvelope(sessionId, r);
     } } : {}),
     // maxNodes is unused on the existingRun path (only the fresh-run branch checks it against rawNodes.length)
@@ -1666,6 +1711,10 @@ async function launchPersistedAgentRun({ sessionId, runId, retryNodeId, retryCas
   return { ok: true, accepted: true, runId };
 }
 
+// 停止或掉线时没写完的回答进历史时带的记号。修前这一段根本不进历史:用户说「接着写」,模型看到的是两条连着的提问,只好从头另写一份。
+const INTERRUPTED_ANSWER_NOTE = '[interrupted here]';
+const UNANSWERED_NOTE = '[stopped before answering]';
+
 // Mirror display messages that were created outside the Provider engine (Claude turns and workflow
 // summaries) into its stateless API history exactly once. Provider-native tool traces stay intact; the cursor
 // only accounts for the shared display stream and therefore survives tool calls and context compaction.
@@ -1680,7 +1729,7 @@ function appendDisplayMessagesToProviderHistory(session, start) {
       // earlier turn would make an engine switch unexpectedly huge and bypass the live image cap.
       session.providerHistory.push({ role: 'user', content: m.content + buildAttachmentPrompt(m.attachments) + buildDeliveryRevisionPrompt(m.meta) + stewardAssignmentReceipt(session, m.turnSeq), ...(m.meta ? { meta: m.meta } : {}) });
     } else if (m.role === 'assistant') {
-      session.providerHistory.push({ role: 'assistant', content: m.content });
+      session.providerHistory.push({ role: 'assistant', content: m.source === 'aborted' ? m.content + '\n\n' + INTERRUPTED_ANSWER_NOTE : m.content });
     }
   }
   session.providerHistoryCursor = messages.length;
@@ -1864,6 +1913,8 @@ const layoutShadowPrevBySessionMap = new Map();
 // 结束后落一条 tool_schema_changed(不抽样),带上那一发的输入 / 命中缓存 token,配合冻结表追加日志的 addedBy 就能按原因
 // 算出每次变化的代价。进程内、上限 200 会话;重启后第一发不记(没有可比的上一发)。
 const toolSchemaNamesSentBySession = new Map();
+// 每条「线程 + 路由」最近一发的请求前缀指纹(只给分层提示的 Claude 用,见 buildBodyWithLayout):{ messageCount, fingerprint }。
+const sentPromptPrefixByRoute = new Map();
 ToolDirectoryHooks.getPromptPack = getPromptPack;
 function sampleLayoutPrefix(previous, layout, json) {
   const hashes = [], prior = previous[layout] || [];
@@ -1893,6 +1944,17 @@ function emptyReplyNotice(locale, afterText) {
   return afterText
     ? '\n\n[模型没有给出最终回答就结束了本轮(空回复);可以发送「继续」或再问一次]'
     : '[模型这次返回了空回复(没有文字,也没有调用工具);可以重发一次,或换个说法、换个模型再试]';
+}
+
+// 模型 / 端点不支持工具:修前只有一行工具面板里的 stderr,用户以为它能动文件。每条线程每条路由说一次。
+const noToolsToldRoutes = new Set();
+function toolsUnavailableNotice(locale, unclear) {
+  if (unclear) return getPromptPack(locale) === PROMPT_EN
+    ? '[This provider rejected the tool definitions of this request and did not say which one. This turn is answered in text only, without tools.]\n\n'
+    : '[服务商没有接受这次请求里的工具定义,也没说是哪一件。这一回合先不带工具,只用文字回答]\n\n';
+  return getPromptPack(locale) === PROMPT_EN
+    ? '[This model or endpoint does not support tool calls. It can only answer in text here: it cannot read or write files, run commands or go online. Pick a model that supports tools if you need that.]\n\n'
+    : '[这个模型或服务端点不支持工具调用,在这里只能用文字回答:不能读写文件、执行命令或联网。需要这些请换一个支持工具的模型]\n\n';
 }
 
 async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, provider, config, driverAuto, agentTeam, messageMeta, executionOwner, delegationPlan }) {
@@ -1945,6 +2007,12 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   };
   config = config || await readConfig();
   const workingDir = normalizeCwd(cwd || session.cwd, config.defaultWorkspace);
+  // 不在 Git 仓库里就写在工作目录旁边,模型不必先试一次 git 再从报错里知道。每回合只查一次。
+  let inGit = false;
+  for (let dir = workingDir; ; dir = path.dirname(dir)) {
+    if (fs.existsSync(path.join(dir, '.git'))) { inGit = true; break; }
+    if (dir === path.dirname(dir)) break;
+  }
   const workspaceMember = await ThreadWorkspace.membership(session, workingDir);
   const workspaceScope = PrivacyGateway.active()?.scopeId || String(session.id);
   let agentWorkspace, parentFiles, workspaceFiles;
@@ -2192,7 +2260,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // 是 'steward',上面那一支只给它 steward_* 工具面,桌面工具压根不在候选里。
   // C2(61 号文):会话草稿本 scratchpad_write 只发给普通会话的主回合(管家会话不传 scratchpadEnabled;子代理走 08,也不传)。
   const skillPageOwner = {}; // 仅用于校验本回合续读的说明版本。
-  const ownTools = buildOpenAiTools(config, caps, { skillsEnabled: enabledSkillEntries.length > 0, desktopOverride: sessionDesktopToolsOf(session), ...(isStewardTurn ? { stewardSession: true } : { scratchpadEnabled: true, sendToAgentEnabled: true }) });
+  const ownTools = buildOpenAiTools(config, caps, { skillsEnabled: enabledSkillEntries.length > 0 || !isStewardTurn && config.toolLoadingMode !== 'full', desktopOverride: sessionDesktopToolsOf(session), ...(isStewardTurn ? { stewardSession: true } : { scratchpadEnabled: true, sendToAgentEnabled: true }) });
   // v0.7d line 2: also expose external/desktop MCP tools (bridged via in-process MCP stdio clients).
   // Done ONCE per turn (not per iteration). route maps bridgedName -> {serverId,toolName}.
   let bridged = { tools: [], route: {} };
@@ -2229,24 +2297,25 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   const routes = Array.isArray(session.toolSchemaRoutes) ? session.toolSchemaRoutes.slice(0, 8) : [];
   // 推理和签名只能回放给生成它们的路由。旧会话用上次冻结工具表的路由补记归属。
   // 原文保留，切回原模型时仍可恢复推理链。meta 不会写进协议请求体。
-  const bindReplayRoute = (row, key) => {
-    if ((row.reasoning_content || row.providerBlocks) && !row.meta?.replayRoute) {
+  const bindReplayRoute = (row, key, calls) => {   // calls:这一条回复的工具调用,写进历史时还没并进 row
+    if ((historyRowNeedsRoute(row) || calls?.some(tc => tc.extra || !PORTABLE_CALL_ID_RE.test(String(tc.id)))) && !row.meta?.replayRoute) {
       row.meta = { ...row.meta, replayRoute: key };
     }
     return row;
   };
-  const replayFields = call => bindReplayRoute(wire.assistantHistoryFields(call), freezeRoute);
+  const replayFields = call => bindReplayRoute(wire.assistantHistoryFields(call), freezeRoute, call.toolCalls);
   const previousRoute = routes[0]?.key;
   if (/^[a-f0-9]{64}$/.test(previousRoute || '')) {
     for (const row of session.providerHistory) if (row?.role === 'assistant') bindReplayRoute(row, previousRoute);
   }
+  if (!session.prefixCache) setSessionPrefixCache(session);
   const restoredNames = routes.length ? routes.find(row => row?.key === freezeRoute)?.names : session.toolSchemaNames;
   const toolLoading = createToolLoadingState(config, fullPrompt, attachments, allTools, bridgedRoute, session.id, {
     wide: providerConversationContextWindow(config, provider, model) >= 48000,
     historyTokens: estimateHistoryTokens(session.providerHistory.slice(0, -1), ''),
-    freezeRoute, restoredNames, desktopOverride: sessionDesktopOverride,
+    freezeRoute, restoredNames, restoredDirectory: session.prefixCache.directory, desktopOverride: sessionDesktopOverride,
     priorityMcp: resourcePlan?.requiredMcpServers?.length ? resourcePlan.requiredMcpServers : resourcePlan?.preferredMcpServers,
-    selectedMcp: Array.isArray(session.mcpServers), selectedSkills: enabledSkillEntries.some(entry => entry.sessionSelected),
+    selectedMcp: Array.isArray(session.mcpServers), selectedSkills: enabledSkillEntries.some(entry => entry.sessionSelected), noSkills: !enabledSkillEntries.length,
   });
   const syncSessionToolSchemaNames = () => {
     const names = toolLoading.frozenNames();
@@ -2296,7 +2365,11 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   const enabledMemoryConflicts = enabledMemoryEntries.length ? await buildMemoryConflictMap(workingDir).catch(() => new Map()) : null;
   // The folder differs per session. In front, it would keep new sessions from reusing the cached prompt and tools.
   const keepsNotes = !isStewardTurn && (volatileTailLayoutEnabled(config) || wire.preferVolatileTail(model));
-  let sys = buildStableSystemPrompt(provider, model, keepsNotes ? '' : workingDir, initialTools, false, config); // 51d C1b: 只稳定层(prefix-cache 友好),易变层走 turnVolatile
+  // 内置提示词用哪种语言,会话第一次发送时定下,之后切界面语言不换:换一次,系统提示和工具名录变了,整段会话按原价重读。
+  // 回答用什么语言不靠它:<response-language-policy> 让模型跟着用户的话走,界面语言只是判不出来时的后备,那一条(uiLocale)照常更新。
+  const promptLocale = isStewardTurn ? config.locale : (session.promptLocale = String(session.promptLocale || config.locale || 'auto'));
+  const promptConfig = () => ({ ...config, locale: promptLocale, uiLocale: config.locale });
+  let sys = buildStableSystemPrompt(provider, model, keepsNotes ? '' : workingDir, initialTools, false, promptConfig()); // 51d C1b: 只稳定层(prefix-cache 友好),易变层走 turnVolatile
   let catalogReferences = '', parallelRules = '';
   let volatileExtras = ''; // 52c(51d C2): 920-945 附加提示移 user 侧(与 turnVolatile 合并),sys 纯稳定(prefix-cache 完整命中)
   if (agentRoleMap.size && initialTools.some(t => t.function && t.function.name === 'orchestrate_agents')) {
@@ -2316,7 +2389,11 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   if (initialTools.some(t => t.function && t.function.name === 'orchestrate_agents')) {
     volatileExtras += await buildModelHint(config, provider); // 引擎分组:provider 供 openai 组模型
     // 代理模式 v2:后台规则 + 信封契约(只改这段子代理/后台文字)。
-    parallelRules = '\n\n代理并行规则：当主线还有不依赖代理结果的工作可做时，orchestrate_agents 设置 background:true 立即拿到 runId 继续主线；代理完成后交付信封会自动注入一次（也可 wait_agents 收件，可省略 runIds）；届时本对话若已空闲，工作台会自己起一个新回合把信封送来，所以主线做完就可以结束本回合（告诉用户代理还在后台跑），不必空等。只有必须立刻取得结果时才同步等待。你收到的只是信封（每节点摘要与产物路径），需要全文时用 agent_result({runId, nodeId?})。单个代理直接写顶层 {task, role?, toolTier?, background?}。send_to_agent({action:"list",runId?}) 查询本会话活组或指定组的节点实时资格；queued 表示可排队，名单不保证随后送达。协作任务放在同一组，按文件拆分 resources，有依赖时用 dependsOn。跨节点同步接口或阻塞信息可用 send_to_agent({action:"broadcast",runId,targetNodeKeys?,message})，省略名单则发全组。消息是参考通信，不会重启终态节点；明确续派用 orchestrate_agents({followup:{previousRunId,previousNodeId,task}}) 新建独立 run。任务池默认 off；显式 poolPolicy:"manual" 仅开放待审批提案，审批物化仍受原发起回合预算约束，不会自动扩展。节点失败时核实原因与已有副作用。可在运行结束后用 orchestrate_agents({action:"retry_node",runId,nodeId,expectedAttempt:failure.attempt,provider?,model?}) 重跑失败节点与被阻塞分支。切换服务商、模型或 CLI 要等用户确认；拒绝后不要再次请求。';
+    parallelRules = '\n\n代理并行规则：当主线还有不依赖代理结果的工作可做时，orchestrate_agents 设置 background:true 立即拿到 runId 继续主线；代理完成后交付信封会自动注入一次（也可 wait_agents 收件，可省略 runIds）；届时本对话若已空闲，工作台会自己起一个新回合把信封送来，所以主线做完就可以结束本回合（告诉用户代理还在后台跑），不必空等。只有必须立刻取得结果时才同步等待。你收到的只是信封（每节点摘要与产物路径），需要全文时用 agent_result({runId, nodeId?})。单个代理直接写顶层 {task, role?, toolTier?, background?}。send_to_agent({action:"list",runId?}) 查询本会话活组或指定组的节点实时资格；queued 表示可排队，名单不保证随后送达。协作任务放在同一组，在各自的 task 里写清负责哪些文件，有依赖时用 dependsOn。跨节点同步接口或阻塞信息可用 send_to_agent({action:"broadcast",runId,targetNodeKeys?,message})，省略名单则发全组。消息是参考通信，不会重启终态节点；明确续派用 orchestrate_agents({followup:{previousRunId,previousNodeId,task}}) 新建独立 run。任务池默认 off；显式 poolPolicy:"manual" 仅开放待审批提案，审批物化仍受原发起回合预算约束，不会自动扩展。节点失败时核实原因与已有副作用。可在运行结束后用 orchestrate_agents({action:"retry_node",runId,nodeId,expectedAttempt:failure.attempt,provider?,model?}) 重跑失败节点与被阻塞分支。智能自动和全自动下直接重跑，换到用户没选过的服务商时回执的 notes 会写明，答复里要说一句；其他权限档可能先问用户，被拒绝后不要再次请求。';
+    // 接着只开一份的程序时才加这一句(06ga);别的会话一个字也不多。
+    await SharedResources.loadProject(workingDir);
+    const programs = SharedResources.programsOf(bridgedRoute, config, workingDir);
+    if (programs.length) parallelRules += '\n' + getPromptPack(config.locale).capability.sharedPrograms({ list: programs.join(', ') });
     volatileExtras += parallelRules;
   }
   catalogReferences = parallelRules ? volatileExtras.slice(0, -parallelRules.length) : volatileExtras;
@@ -2326,7 +2403,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // for THIS turn only. If the model ignores the format, the turn falls back to the legacy hard-block behavior.
   const planMode = config.permissionMode === 'plan';
   if (planMode) {
-    volatileExtras += '\n\n' + getPromptPack(config && config.locale).planMode;
+    volatileExtras += '\n\n' + getPromptPack(promptLocale).planMode;
   }
   // Keep this final: dynamic role/workflow/model/plan layers may be in Chinese, but must not decide
   // the language of an English (or otherwise non-Chinese) user conversation.
@@ -2344,8 +2421,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     currentResourceNote = resourceNote;
     const suffix = resourceNote ? '\n\n' + resourceNote : '';
     volatileExtras = beforeResourcePolicy + suffix;
-    volatileExtras = appendTurnPolicies(volatileExtras, config, agentTeam, 0, false, promptTaskContext);
-    turnPolicyExtras = appendTurnPolicies((planMode ? '\n\n' + getPromptPack(config && config.locale).planMode : '') + suffix, config, agentTeam, 0, false, promptTaskContext);
+    volatileExtras = appendTurnPolicies(volatileExtras, promptConfig(), agentTeam, 0, false, promptTaskContext);
+    turnPolicyExtras = appendTurnPolicies((planMode ? '\n\n' + getPromptPack(promptLocale).planMode : '') + suffix, promptConfig(), agentTeam, 0, false, promptTaskContext);
     return true;
   }
   refreshResourcePolicy();
@@ -2364,7 +2441,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     try { stewardPrompt = await StewardHooks.buildSystemPrompt(session, config, { tools: initialTools, provider, model, workingDir, attachments, task: messageMeta?.origin === 'inbox' ? '' : message }); } catch { stewardPrompt = null; }
   }
   if (stewardPrompt && typeof stewardPrompt.stable === 'string' && stewardPrompt.stable) sys = stewardPrompt.stable;
-  else { const directory = toolLoading.directory(); if (directory) sys += '\n' + directory; }
+  else { const directory = toolLoading.directory(promptLocale); if (directory) sys += '\n' + directory; session.prefixCache.directory = toolLoading.savedDirectory(); }
   // #9: 随每条消息变化的那一半记忆(检索回执 + 相关索引)不再前插首条 user —— 召回一变,首条 user 就变,provider 的前缀缓存从 messages[1]
   // 起整段作废(实测两回合 matches="1"→"2"、related 列表一变,其后全部历史按未缓存计)。它改投末条 user 尾部(buildBody 里,与 recall/notes 同位);
   // 前插的这一层只留跨回合稳定的核心胶囊 + 指南。管家回合整段换了提示词(不用工作台记忆),不拆。
@@ -2382,7 +2459,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     budgetPromptFull = [own, keptTurnNotesText(session.id, session.providerHistory, own)].filter(Boolean).join('\n\n');
   };
   const renderPromptLayers = () => {
-    const parts = stewardVolatile ? null : buildVolatileParts(provider, initialTools, caps, config, currentProjectMemory,
+    const parts = stewardVolatile ? null : buildVolatileParts(provider, initialTools, caps, promptConfig(), currentProjectMemory,
       currentSkillEntries, promptMemoryEntries, session.mission, promptMemoryConflicts, promptMemoryStatus,
       currentPlaybookEntries, { session }, { memoryTurnTail: true, cacheLayers: useCachePromptLayers, skillChars, notes: true });
     if (useCachePromptLayers) {
@@ -2395,12 +2472,13 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       + ((useCachePromptLayers ? turnPolicyExtras : volatileExtras) ? '\n\n' + (useCachePromptLayers ? turnPolicyExtras : volatileExtras) : '');
     // Only applies to work on code. It stays where it was sent.
     const passing = text => text.startsWith('<software-engineering-policy>') && {};
-    stateNotes = keepsNotes && parts ? [getPromptPack(config && config.locale).toolProtocol.turnFolder + workingDir, ...parts.notes,
+    stateNotes = keepsNotes && parts ? [getPromptPack(promptLocale).toolProtocol.turnFolder + workingDir + (inGit ? '' : getPromptPack(promptLocale).toolProtocol.turnFolderNoGit), ...parts.notes,
       ...String(useCachePromptLayers ? turnPolicyExtras : volatileExtras).split(/\n{2,}/)].map(text => turnNote(text, passing(text), turnNoteSubject(text))) : [];
     budgetPrompt = [sys, cachePrompt && cachePrompt.rules, cachePrompt && cachePrompt.references, turnVolatile].filter(Boolean).join('\n\n');
     budgetPromptFull = memoryTurnTail ? budgetPrompt + '\n\n' + memoryTurnTail : budgetPrompt;
     if (keepsNotes) countKeptNotes();
   };
+  if (keepsNotes) restoreTurnNotes(session);
   renderPromptLayers();
   // Capture one current reference generation per iteration, before compaction and budget gates.
   // Budget, media preview, send and transport retries share it; never refresh to a larger body after budgeting.
@@ -2474,12 +2552,11 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // 开关关 = 零文件读取;读取失败得 null 即跳过(notes 是旁车副本,缺文件不是错误)。
   // 子代理不走 runOpenAiTurn(独立 runSubAgentCore 回合),天然不注入(子会话无持久化权属,同 105b 纪律)。
   let sessionNotesText = sessionNotesInjectEnabled(config) ? await readSessionNotes(session.id) : null;
-  // C2(61 号文):会话草稿本回注 —— 与 session notes 同一个通道、同一个断点:贴末条 user 尾部,只改本次请求体副本,
+  // C2(61 号文):会话草稿本回注 —— 与 session notes 同一个通道:贴在 user 消息尾部,只改本次请求体副本,
   // 不写 providerHistory(落盘历史里没有它),有界(10 buildSessionScratchpadInjectPrompt 硬顶),空草稿本零注入。
   // 缓存账:
-  //   · 跨回合:注入块跟着「末条 user」走,上一回合那条 user 下一回合就不再带尾巴 —— 提供方前缀缓存在它那里断一次,上一回合
-  //     从那条 user 起的内容在下一回合第一发按未缓存计。这与 session notes / recall 索引 / 易变层尾部布局是同一个断点:
-  //     它们在场时草稿本不新增断点;只有草稿本非空的会话才付这份代价,从没写过草稿本的会话请求体逐字节不变。
+  //   · 跨回合:走随条说明(06z)。没变就留在第一次发送的那条消息上;变了就在新消息上发新的一份,注明取代旧的。
+  //     没有随条说明的布局(前插首条 user)照旧贴末条 user。
   //   · 回合内:快照在回合开头读一次,只在本回合发生压缩之后重读(L2 整段重播种;L1 蒸发最早的工具结果,通常紧跟在末条 user
   //     之后 —— 缓存本来就从那附近断开,这时换快照几乎不多花)。回合中途的写入【不】立刻
   //     刷新注入块:否则每写一次末条 user 就变一次,本回合已累积的工具往返整段重新按未缓存计。模型在本回合里看得到自己那次
@@ -2543,7 +2620,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // 106 #1 G1: layoutOverride 仅供 shadow 计量('first'|'tail')强制某一布局构建候选请求体,
   // 正常调用恒传 undefined(走开关或协议缓存布局)。Claude 的 Anthropic 请求默认使用尾部；开关开时其它模型也从「前插历史首条 user」
   // 改为追加在本轮发起请求的 user 末尾。中途插话和工具截图不移动已发送的提示。
-  const buildBodyWithLayout = async (withTools, layoutOverride, includePreparedMedia = false, workspaceNotice = '', cacheEndpoint, anchors) => {
+  // summary({ instruction, upto }):压缩摘要接着这条会话往下问的那一发(见下面 summaryRequestBuilders)。
+  const buildBodyWithLayout = async (withTools, layoutOverride, includePreparedMedia = false, workspaceNotice = '', cacheEndpoint, anchors, summary) => {
     const volatileTail = layoutOverride ? layoutOverride === 'tail' : useVolatileTail;
     // 21-E3 (actionArgumentModelViewV1): model view 投影 —— 开关开时,构建请求前把命中 audit 的已成功
     // 大参数动作投影为紧凑 envelope(原始 arguments 仍在 providerHistory 原消息,仅发送端换视图)。
@@ -2592,11 +2670,16 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       const scope = memoryNoteScope(), turn = `${session.turnSeq}:${Number(session.rewindGen) || 0}`;
       const memoryNote = turnNote(memoryTurnTail, { scope,
         once: memoryTurnTail.length > TURN_NOTE_KEEP_CHARS || providerConversationContextWindow(config, provider, model) < 48000 ? turn : '',
-        sources: enabledMemoryEntries.length && !memorySnapshotInvalid ? { entries: enabledMemoryEntries, relations: memorySnapshotRelations } : null });
-      const rows = placeTurnNotes({ sessionId: session.id, history: layoutOverride ? session.providerHistory.map(m => ({ ...m })) : session.providerHistory,
-        view: viewHistory, at, notes: [...stateNotes, memoryNote], scope, turn,
+        // 只有回执(条数)、没有引用任何记忆正文时没有来源可失效,重启后也能原样接上(06z saveTurnNotes)。
+        sources: enabledMemoryEntries.length && !memorySnapshotInvalid && !/<\/workbench-memory-check>\s*$/.test(memoryTurnTail) ? { entries: enabledMemoryEntries, relations: memorySnapshotRelations } : null });
+      const rows = placeTurnNotes({ sessionId: session.id, history: layoutOverride || summary ? session.providerHistory.map(m => ({ ...m })) : session.providerHistory,
+        view: viewHistory, at, scope, turn,
+        // 回捞索引、会话笔记、草稿本也走随条说明:内容没变就留在第一次发送的那条消息上。修前它们跟着末条 user 走,每发一条新消息,
+        // 上一条就少了尾巴,整个上一回合按未缓存重读(实测一句「谢谢」多付 1.9 万 token,草稿本自己才 270)。
+        notes: [...stateNotes, memoryNote, ...[buildObservationRecallPrompt(viewHistory, config), notesView, scratchpadView].map(text => turnNote(text, null, turnNoteSubject(text)))],
         valid: n => !n.sources?.entries.some(e => memoryIsExpired(e)), append: appendPromptToLastUserMessage });
       msgs.splice(1, limit, ...rows.slice(0, limit));
+      if (!layoutOverride && !summary) saveTurnNotes(session);
     } else if (turnVolatile && volatileTail) appendPromptToLastUserMessage(msgs, turnVolatile);
     else if (turnVolatile && !volatileTail) {
       const firstUserIndex = msgs.findIndex((entry, index) => index > 0 && entry && entry.role === 'user');
@@ -2616,9 +2699,11 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     }
     const keptUserPrefix = placed ? msgs.findLast(m => m?.role === 'user')?.content : undefined;
     if (memoryTurnTail && !placed) appendPromptToLastUserMessage(msgs, memoryTurnTail); // #9: 每回合变化的记忆回执 + 相关索引,贴末条 user,非持久
-    appendRecallPrompt(msgs, viewHistory);
-    if (notesView) appendPromptToLastUserMessage(msgs, notesView); // 105d-A: 贴最后一条 user,非持久
-    if (scratchpadView) appendPromptToLastUserMessage(msgs, scratchpadView); // C2: 会话草稿本快照,贴在最末(缓存账见 refreshScratchpadPrompt 头注)
+    if (!placed) {
+      appendRecallPrompt(msgs, viewHistory);
+      if (notesView) appendPromptToLastUserMessage(msgs, notesView); // 105d-A: 贴最后一条 user,非持久
+      if (scratchpadView) appendPromptToLastUserMessage(msgs, scratchpadView); // C2: 会话草稿本快照,贴在最末
+    }
     // Keep assistant calls, their complete result batches and subsequent user input in wire order.
     let cacheUserOffset = 0;
     for (let i = limit; i < viewHistory.length; i++) {
@@ -2626,38 +2711,41 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       msgs.push(viewHistory[i]);
     }
     // 只处理最终请求副本，保留审计视图中的参数及工具配对。
-    for (let i = 1; i < msgs.length; i++) {
-      const row = msgs[i];
-      if (row?.role !== 'assistant' || !row.meta?.replayRoute || row.meta.replayRoute === freezeRoute) continue;
-      const { reasoning_content, providerBlocks, ...visible } = row;
-      msgs[i] = visible;
-    }
+    fitHistoryRows(msgs, freezeRoute, typeof PrivacyGateway !== 'undefined' && !!PrivacyGateway.active());   // 别家的签名、思考、怪编号不带到这一家(04ha)
     if (includePreparedMedia) preparedToolMedia.append(msgs);
     if (workspaceNotice) appendPromptToLastUserMessage(msgs, workspaceNotice);
+    if (summary) msgs.splice(1 + summary.upto, msgs.length, { role: 'user', content: summary.instruction });
     const loadedTools = toolLoading.current();
     const hasTools = Boolean(withTools && loadedTools.length);
-    if (useCachePromptLayers && !layoutOverride) {
+    if (useCachePromptLayers && !layoutOverride && !summary) {
       // Compare the entire previous request prefix after every user-tail sidecar
       // is applied. Appending normal assistant/tool replies preserves it; edits
       // to mission/notes/recall/scratchpad, tools or earlier tool results do not.
       // Shadow layouts are candidates, so they cannot change the real baseline.
       // Check the old prefix while hashing the new request once. Each message
       // is framed separately so we don't materialize a second copy of history.
+      // 新回合第一发拿上一回合最后一发比:草稿本、召回这类贴在上一条 user 上的临时内容撤走了,前缀一样是变了。
+      cachePromptPrefix ||= sentPromptPrefixByRoute.get(routeScope) || null;
       const hash = crypto.createHash('sha256').update(JSON.stringify([
         cachePrompt.rules, cachePrompt.references, hasTools ? loadedTools : [],
       ]));
       if (cachePromptPrefix && msgs.length < cachePromptPrefix.messageCount) cachePrompt.replayThinking = false;
       for (let i = 0; i < msgs.length; i++) {
         // meta is not sent. The ids of turn notes appear there after the first request.
-        hash.update('\n').update(JSON.stringify(msgs[i] && { ...msgs[i], meta: undefined }) ?? 'null');
+        hash.update('\n').update(JSON.stringify(msgs[i] && { ...msgs[i], meta: undefined, providerBlocks: undefined }) ?? 'null');
         if (i + 1 === cachePromptPrefix?.messageCount && hash.copy().digest('hex') !== cachePromptPrefix.fingerprint) {
           cachePrompt.replayThinking = false;
         }
       }
       cachePromptPrefix = { messageCount: msgs.length, fingerprint: hash.digest('hex') };
+      sentPromptPrefixByRoute.delete(routeScope);
+      sentPromptPrefixByRoute.set(routeScope, cachePromptPrefix);
+      if (sentPromptPrefixByRoute.size > 200) sentPromptPrefixByRoute.delete(sentPromptPrefixByRoute.keys().next().value);
     }
     const cacheUserPrefix = keptUserPrefix !== undefined ? keptUserPrefix : (anchorIndex < 0 ? viewHistory.findLast(m => m?.role === 'user') : viewHistory[anchorIndex])?.content;
-    const b = wire.encodeMessages({ model, messages: msgs, stream: true, instructions: sys, serverItems: serverToolItems, provider, hasTools, cacheUserPrefix, cacheUserOffset, cachePrompt: cachePrompt && { ...cachePrompt, userIndex: anchorIndex }, cacheEndpoint, cacheScope: cacheEndpoint && routeScope });
+    const b = wire.encodeMessages({ model, messages: msgs, stream: !summary, instructions: sys, serverItems: serverToolItems, provider, hasTools, cacheUserPrefix, cacheUserOffset, cachePrompt: cachePrompt && { ...cachePrompt, userIndex: anchorIndex }, cacheEndpoint, cacheScope: cacheEndpoint && routeScope });
+    // 旧前缀上的思考块这一发没带,历史里也一起去掉;从下一条回复起的思考块绑定的是新前缀,照常回放。摘要请求不动历史。
+    if (cachePrompt && !cachePrompt.replayThinking && !layoutOverride && !summary) { forgetReplayBlocks(session.providerHistory, !wire.thinkingBoundToPrefix(model), freezeRoute); cachePrompt.replayThinking = true; }
     // url:这一发实际的端点 —— 推理模型拒收采样参数是按「端点 + 模型」记住的(04i)。failover 候选会传进来;媒体路径为了不带缓存提示
     // 不传,它钉的是上一次成功的端点(preparedToolMedia 的 endpoint 同一个 lastModelEndpoint),而且不做兼容重打 —— 学到的拒收必须在这里就生效。
     wire.applyTemperature(b, temp, { url: cacheEndpoint || lastModelEndpoint });
@@ -2666,6 +2754,10 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     if (hasTools) wire.applyTools(b, loadedTools, { serverWebSearch: provider.serverWebSearch === true });
     return b;
   };
+  // 自动压缩要写摘要时,接着上一次请求往下问:工具表、系统提示、历史、推理档都不变,只在末尾多一条指令,服务商按缓存价计前面那一大截
+  // (10 prefixSummaryCall)。服务端搜索项、单独提交的媒体不在历史里,拼不出同一个前缀,返回 null 走原来的摘要。
+  summaryRequestBuilders.set(session, async summary => (serverToolItems.length || preparedToolMedia.endpoint() ? null
+    : { url: lastModelEndpoint, headers, body: await buildBodyWithLayout(useTools, undefined, false, '', lastModelEndpoint, turnPromptAnchors, summary) }));
 
   // 工作区基线(上面与其它发送前步骤同时起跑):第一次模型请求之前取回,本回合的任何工具都还没跑。
   if (workspaceTurnBaselinePending) workspaceTurnBaseline = await workspaceTurnBaselinePending;
@@ -2721,6 +2813,9 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     assistantText += gap; onEvent({ type: 'assistant_delta', text: gap });
   };
   let thinkingText = '';
+  // 正在写的这一步已经流给用户看的文字与思考。停止、掉线时这一步没有返回值(流是抛出来的),收尾靠它把写到一半的回答留下来;
+  // 这一步正常结束就清掉。shown = 已经并进 assistantText。
+  let stepInFlight = null;
   let usageObj = null;
   // 只消费最近一发服务商实报。手动压缩标记、换模型和路由切换均使旧用量失效。
   let previousUsage = session.messages.findLast(row => row.role === 'assistant' || row.source === 'compact')?.usage;
@@ -2731,6 +2826,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   let ok = true, errorMsg = '', aborted = false;
   let incompleteReason = '';
   let privacyFailureInfo = null;
+  const droppedNotices = [];            // 兼容重打去掉了用户选的东西(思考强度等),收尾时各说一行
   const toolCalls = [];                 // for the display message (session.messages)
   // 本回合与会话历史里【已经用过】的 tool_call id。有的服务商每次迭代都从 call_1 起编(甚至同一批里重复):同 id 的第二次 tool_use
   // 在叙事账本里不建段(02c 以 id 为键),tool_result 回写第一张卡;Anthropic 还要求 tool_use id 唯一,重复会 400。
@@ -2929,12 +3025,14 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // directory lease) is waiting, not idle. While the wait lasts, feed the watchdog and tick the tool card the
   // way a running tool does; the agent_resource waiting event already names the blocker. The lease's own
   // backstop (RESOURCE_TIMEOUT) still bounds the wait, and a Stop still aborts it through the turn signal.
-  const acquireTurnToolLease = (tc, toolResources) => {
+  const turnGroup = `turn:${session.id}:${session.turnSeq}`;
+  const beatWhileWaiting = async (tc, start, onWaiting) => {
     const startedAt = Date.now();
     let beat = null;
     const forward = evt => {
       if (evt && evt.type === 'agent_resource' && evt.state === 'waiting' && !beat) {
         touch();
+        onWaiting?.();
         beat = setInterval(() => {
           if (reg.exited || reg.state !== 'running') return;
           touch();
@@ -2944,9 +3042,37 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       }
       onEvent(evt);
     };
-    return acquireToolResourceLease(`turn:${session.id}:${session.turnSeq}`, toolResources, ctrl && ctrl.signal, forward, {}, undefined, true)
-      .finally(() => { if (beat) { clearInterval(beat); touch(); } });
+    try { return await start(forward); }
+    finally { if (beat) { clearInterval(beat); touch(); } }
   };
+  // 等别人用完一个程序(06ga)或让出一个文件夹(06g)可能要几分钟:停止照旧立刻生效,用户插话也不必等它轮到。几个只读调用可以同时在等。
+  // 正在排队的、正在跑又能中断的(shell_poll、命令)登记在一处:用户插话时一起叫醒,谁也不会因为后登记的那个而漏掉。
+  const wakers = new Set(), wakeAll = () => { for (const wake of [...wakers]) wake(); };
+  const onInterject = wake => { wakers.add(wake); reg.interruptToolWait = wakeAll; };
+  const offInterject = wake => { wakers.delete(wake); if (!wakers.size && reg.interruptToolWait === wakeAll) reg.interruptToolWait = null; };
+  const queueForTurn = async (tc, types, begin) => {
+    const wait = new AbortController(), turnSignal = ctrl && ctrl.signal;
+    const stop = () => wait.abort();
+    let steered = false;
+    const steer = () => { steered = true; stop(); };
+    turnSignal?.addEventListener('abort', stop, { once: true });
+    if (turnSignal?.aborted) stop();
+    try {
+      return await beatWhileWaiting(tc, forward => begin(wait.signal, forward),
+        () => { onInterject(steer); if (hasInterruptingSteer(reg)) steer(); });
+    } catch (error) {
+      if (!steered || error?.name !== 'AbortError' || turnSignal?.aborted) throw error;
+      const answer = { ok: false, code: 'resource_busy', executed: false, retryable: true, resourceTypes: types, steerInterrupted: true, error: '轮到它之前用户插话了,这次调用没有发出' };
+      throw Object.assign(new Error(answer.error), { code: 'resource_busy', resourceBusy: answer });
+    } finally {
+      offInterject(steer);
+      turnSignal?.removeEventListener('abort', stop);
+    }
+  };
+  const acquireTurnToolLease = (tc, toolResources) => queueForTurn(tc, [...new Set(toolResources.map(spec => spec.type))], (signal, forward) =>
+    acquireToolResourceLease(turnGroup, toolResources, signal, forward, {}, undefined, true));
+  const enterShared = (tc, name, input, bridge, recheck) => queueForTurn(tc, ['shared'], (signal, forward) =>
+    SharedResources.enter({ group: turnGroup, name, args: input, bridge, config, cwd: workingDir, signal, onEvent: forward, recheck }));
   // shell_poll 的长轮询必须能被插话和停止打断。
   const INTERRUPTIBLE_NATIVE_TOOLS = new Set(['powershell_run', 'script_run', 'shell_poll']);
   const stoppedBeforeDispatch = () => ({ ok: false, aborted: true, error: '回合已被停止，工具未执行' });
@@ -2976,7 +3102,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       interrupted = true;
       toolAbort.abort('user_steer');
     };
-    if (interruptible) reg.interruptToolWait = interrupt;
+    if (interruptible) onInterject(interrupt);
     if (toolAbort && turnSignal) {
       turnAbortHandler = () => toolAbort.abort('turn_stopped');
       turnSignal.addEventListener('abort', turnAbortHandler, { once: true });
@@ -3072,7 +3198,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     } finally {
       clearInterval(heartbeat);
       if (ttbHardTimer) clearTimeout(ttbHardTimer);
-      if (reg.interruptToolWait === interrupt) reg.interruptToolWait = null;
+      offInterject(interrupt);
       if (turnSignal && turnAbortHandler) turnSignal.removeEventListener('abort', turnAbortHandler);
       touch();
     }
@@ -3092,7 +3218,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // Independent of per-iteration sampling. Missing provider counters are unknown,
   // not cache misses. A write is not a discounted read.
   const cacheUsage = { calls: 0, input: 0, read: 0, writes: 0, writeReports: 0 };
-  let usageCalls = 0;
+  let usageCalls = 0, usageEstimated = false;
   const markUsage = u => {
     if (!u || typeof u !== 'object') return;
     // E4(a): accept the Anthropic-style aliases input_tokens/output_tokens in addition to the OpenAI names
@@ -3123,6 +3249,29 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       contextTokens: total || undefined, contextWindow: providerConversationContextWindow(config, requestProvider, model), calls: usageCalls,
       contextEngine: 'openai', contextProviderId: provider.id, contextModel: model,
       contextRoute: contextObservationKey(requestProvider, model),
+      ...(usageEstimated ? { estimated: true } : {}),
+    };
+    previousUsage = { ...usageObj, estimated: false };   // 这一发是实报,之前几发的估算不影响下一发的占用判断
+  };
+  // 这一发没有用量帧(Ollama 缺省、部分 vLLM;用户停止、流被掐断)就按这一发的请求体(含工具)与已经流出的文字估一笔,标 estimated。
+  // 修前整回合只在收尾时估一次:四发记成一发、不算工具定义、停下的长回答记 0 输出;连被拒的 401 / 402 也记了几千 token。
+  // 没有产出就失败的那一发不记:没收钱。
+  let callInFlight = null;   // { usageCalls, inputTokens() }
+  const settleCallUsage = call => {
+    const sentCall = callInFlight; callInFlight = null;
+    if (!sentCall || usageCalls > sentCall.usageCalls) return;
+    const calledTools = (call?.toolCalls || []).map(tc => String(tc.name || '') + String(tc.rawArgs || '')).join('');
+    const outTok = Math.round(estStreamText.tokens() + estimateTextTokens(calledTools));
+    if (!outTok && (!call || call.httpError)) return;
+    const inTok = Math.round(sentCall.inputTokens());
+    turnUsage.input_tokens += inTok;
+    turnUsage.output_tokens += outTok;
+    usageEstimated = true;
+    usageObj = {
+      ...usageObj,
+      usage: { ...usageObj?.usage, input_tokens: turnUsage.input_tokens, output_tokens: turnUsage.output_tokens },
+      contextTokens: inTok + outTok, contextWindow: providerConversationContextWindow(config, requestProvider, model), calls: usageCalls, estimated: true,
+      contextEngine: 'openai', contextProviderId: provider.id, contextModel: model,
     };
     previousUsage = usageObj;
   };
@@ -3147,6 +3296,13 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   const ttbByteShadowBytes = toolByteBudgetShadowBytes(config);
   const iterations = createToolIterationTracker(toolBudget);
   const markToolProgress = iterations.record;
+  const tellToolsUnavailable = unclear => {
+    if (!unclear && noToolsToldRoutes.has(routeScope)) return;
+    if (!unclear) noToolsToldRoutes.add(routeScope);
+    if (noToolsToldRoutes.size > 500) noToolsToldRoutes.delete(noToolsToldRoutes.values().next().value);
+    const note = toolsUnavailableNotice(config && config.locale, unclear);
+    assistantText += note; onEvent({ type: 'assistant_delta', text: note });
+  };
   let useTools = initialTools.length > 0;
   let toolsRetried = false;
   let contextRetried = false; // 45b:context 类 400 强制压缩重试,每回合仅一次
@@ -3231,12 +3387,12 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // 本来就不经这道闸问人,45 号文 §2-quater.1 取证 10)。
   reg.effectivePermissionMode = effectivePermissionModeNow;
   const gateWithLiveMode = (gateTier, gateToolName, gateInput) => {
-    const snapshotGate = nativeToolGate(config.permissionMode, gateTier, gateToolName, gateInput);
+    const snapshotGate = nativeToolGate(config.permissionMode, gateTier, gateToolName, gateInput, name => resolveBridge(bridgedRoute, name));
     const effectiveMode = effectivePermissionModeNow();
     // 实效档与快照档相同 = 判定必然相同(同一个纯函数同一组入参),直接用快照的判定 —— 与修前
     // 「请求级 / 没改过 → 快照」以及「改过但改回同一档 → 判定不变、不记事件」两条路逐字等价。
     if (effectiveMode === config.permissionMode) return snapshotGate;
-    const liveGate = nativeToolGate(effectiveMode, gateTier, gateToolName, gateInput);
+    const liveGate = nativeToolGate(effectiveMode, gateTier, gateToolName, gateInput, name => resolveBridge(bridgedRoute, name));
     // 只在换档【真的改变了这一步的判定】时记一条观测事件,每回合最多一条(方便下次对账,不刷屏)。
     if (liveGate !== snapshotGate && !permissionModeLiveLogged) {
       permissionModeLiveLogged = true;
@@ -3272,13 +3428,35 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     retryTurnTotal++;
     try {
       const result = await retryFailedAgentNode({ sessionId:session.id, runId, nodeId, engine, provider, model, taskAmend,
-        expectedAttempt, onEvent, getPermissionMode:effectivePermissionModeNow, origin:{ reg, owner:executionOwner }, signal:ctrl.signal });
+        expectedAttempt, onEvent, current:provider, getPermissionMode:effectivePermissionModeNow, origin:{ reg, owner:executionOwner }, signal:ctrl.signal });
       if (result.ok && result.accepted) { admitted = true; backgroundAgentRunIds.add(runId); }
       return result;
     } catch (error) {
       if (ctrl.signal.aborted) return retryNodeProblem('stopped','已停止。');
       return retryNodeProblem('retry_not_started','重试失败，请检查运行记录。');
     } finally { if (!admitted) retryTurnTotal--; }
+  }
+  async function resumeFromTurn(args) {
+    if (!subagentTurnCap || isStewardTurn || delegationPlan || (isProviderPlanMode && !planApproved)) return retryNodeProblem('agent_delegation_disabled', '当前回合不能续跑代理。');
+    const result = await resumeAgentRunByModel({ sessionId: session.id, runId: args.runId, getPermissionMode: effectivePermissionModeNow, origin: { reg, owner: executionOwner } });
+    if (result.ok) backgroundAgentRunIds.add(args.runId);
+    return result.ok ? { ...result, background: true, note: '从断点接着跑;完成后交付信封会自动送达。' } : result;
+  }
+  // 停一个后台运行:与面板的停止同一条路。随后等它真正收尾、把信封当场交回 —— 不等的话,本回合结束后还会为自己停掉的运行再被叫醒一次。
+  async function stopFromTurn(args) {
+    const stopped = await EventStreamHooks.agentRunAction({ sessionId: session.id, runId: args.runId, action: 'stop' });
+    if (stopped.status === 400) return retryNodeProblem('invalid_stop', '停止运行需要 runId(启动回执里的那个)。');
+    const out = settleWaitEnvelopes(session, await waitForAgentRunResults(session.id, [args.runId], AGENT_STOP_WAIT_MS, ctrl.signal, touch));
+    if (!out.ok) return out;
+    return { ...out, stopped: stopped.body.ok === true, ...(stopped.body.ok ? out.settled ? {} : { note: '已要求停止,它还在收尾;结束后信封会照常送到。' } : { note: '它此前已经结束,没有什么要停的。' }) };
+  }
+  // 助手留在自己文件夹里、没合进项目的改动:再合一次,或者丢掉。会改项目里的文件,所以和编辑类工具过同一道权限。
+  async function keptChangesFromTurn(args) {
+    if (!subagentTurnCap || isStewardTurn || (isProviderPlanMode && !planApproved)) return retryNodeProblem('agent_delegation_disabled', '当前回合不能处理代理的改动。');
+    const gate = nativeToolGate(effectivePermissionModeNow(), 'edit', 'file_write', {});
+    if (gate !== 'allow') return retryNodeProblem('permission_denied', '当前权限模式下请用户在代理卡片上处理。');
+    try { return await SubWorkspaceHooks.action({ sessionId: session.id, runId: safeSessionId(args.runId), nodeId: String(args.nodeId || ''), action: args.action, session, config, signal: ctrl.signal }); }
+    catch (error) { if (ctrl.signal.aborted) return retryNodeProblem('stopped', '已停止。'); return { ok: false, error: String(error && (error.gitStderr || error.message) || error).slice(0, 1000) }; }
   }
   // 代理模式 v2:回合内的单一启动入口。同步 → 阻塞到 run 结束,返回交付信封;background:true → 立即回执,run 与本
   // 回合 abort 解耦(不传 ctrl)、事件只在本回合仍活着时转发(run 自己的事件日志始终落盘),完成信封经后台任务账本
@@ -3290,17 +3468,25 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     if (args.poolPolicy != null && !['off', 'manual'].includes(args.poolPolicy)) return { ok: false, reason: 'pool_policy_invalid', error: 'poolPolicy must be off or manual', startedCount: 0 };
     const problem = orchestrateArgsProblem(args);
     if (problem) return { ok: false, error: problem, startedCount: 0 };
+    const cwd = normalizeCwd(session.cwd, config.defaultWorkspace);
+    const resolved = args.followup != null ? await resolveOrchestrateFollowup(args, session, cwd, config) : await resolveOrchestrateNodes(args, cwd);
+    if (resolved.error) return { ok: false, error: resolved.error, startedCount: 0 };
+    const plan = planNodeProviders(resolved.nodes, { config, current: provider, providerId: args.providerId || args.provider, roles: agentRoles, userChose: resolved.userChose === true || fromDelegation || (!!resolved.followup && !args.providerId && !args.provider) });
+    if (plan.error) return { ok: false, reason: 'provider_unavailable', error: plan.error, startedCount: 0 };
+    resolved.nodes = plan.nodes;
+    // 先看用不用得上、再问 toolTier 写没写:反过来模型会照着补上 exec,然后再被拒一次。交办节点能走协调方的权限通道问人,不在此列。
+    const modeProblem = fromDelegation ? null : orchestrateModeProblem(resolved.nodes, agentRoles, subPermMode);
+    if (modeProblem) return { ok: false, reason: 'permission_mode', error: modeProblem, startedCount: 0 };
     const tierProblem = args.followup == null && !args.workflowId ? orchestrateTierProblem(args, connectorsBeyondRead(bridgedRoute, config)) : null;
     if (tierProblem) return { ok: false, reason: 'tool_tier_missing', error: tierProblem, startedCount: 0 };
-    const cwd = normalizeCwd(session.cwd, config.defaultWorkspace);
-    const resolved = args.followup != null ? await resolveOrchestrateFollowup(args, session, cwd) : await resolveOrchestrateNodes(args, cwd);
-    if (resolved.error) return { ok: false, error: resolved.error, startedCount: 0 };
     const nodeCount = Array.isArray(resolved.nodes) ? resolved.nodes.length : 0;
     if (subagentTurnCap > 0 && subagentTotal + nodeCount > subagentTurnCap) {
       return { ok: false, error: `本回合代理数已达上限(${subagentTurnCap}):已启动 ${subagentTotal},本次请求 ${nodeCount}`, startedCount: 0 };
     }
+    const refused = await confirmNodeProviders(plan, session, config, isProviderPlanMode && planApproved ? subPermMode : effectivePermissionModeNow(), onNestedEvent, ctrl && ctrl.signal, { reg, owner: executionOwner });
+    if (refused) return refused;
     const background = args.background === true;
-    const modelNotes = orchestrateModelNotes(resolved.nodes, provider);   // model 不在服务商清单里:只提示,不拒绝
+    const modelNotes = [...(plan.notes || []), ...orchestrateModelNotes(resolved.nodes, plan.home || provider)];   // model 不在服务商清单里:只提示,不拒绝
     const runId = makeId('run');
     let registered = false, refunded = false;
     const refundAdmission = () => { if (!registered && !refunded) { subagentTotal -= nodeCount; subagentBudgetRevision++; refunded = true; } };
@@ -3377,6 +3563,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // candidate is tried AT MOST once per logical call;全失败 → the last failure object is returned (its
   // httpError/transportError drives the caller's existing error path). Single-candidate providers: the loop
   // runs once and this is a transparent pass-through (行为与现状完全一致).
+  let triedUrl = chatUrl;   // 最近一发真正打到的端点:「不支持工具」记在它名下
   const streamWithFailover = async (buildRequestBody, mediaEndpoint) => {
     // Order the candidates for THIS call: sticky base first (if it's in the sequence), then the rest in
     // declared order, so a proven endpoint is tried first but the full sequence remains a fallback.
@@ -3409,7 +3596,15 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         const body = await buildRequestBody([ThreadWorkspace.notice(changes), notice].filter(Boolean).join('\n'), assertRequest ? undefined : cand.chatUrl);
         const guard = changes || updates ? () => { changes?.assert(); updates?.assert?.(); assertRequest?.(); } : assertRequest;
         requestProvider = cand.provider;
-        return openAiStreamOnce({ chatUrl: cand.chatUrl, headers, body, ctrl, onEvent: selfCheckRound ? selfCheckEvents() : onEvent, markUsage, rawSeqRef, touch,
+        const deliver = selfCheckRound ? selfCheckEvents() : onEvent;
+        const step = stepInFlight = { text: '', thinking: '', shown: false };
+        const onStepEvent = evt => {
+          if (evt.type === 'assistant_delta') step.text += evt.text;
+          else if (evt.type === 'thinking_delta') step.thinking += evt.text;
+          deliver(evt);
+        };
+        triedUrl = cand.chatUrl;
+        return openAiStreamOnce({ chatUrl: cand.chatUrl, headers, body, ctrl, onEvent: onStepEvent, markUsage, rawSeqRef, touch,
           recordings: preparedToolMedia.recordings,
           protocol: wire, allowCompatibilityRetry: !assertRequest, assertRequest: guard });
       },
@@ -3474,6 +3669,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       await saveSession(session, turnSaveOpts);
     }
     await preparedToolMedia.recordings?.attachments(attachments);
+    const firstEndpoint = failoverCandidates.find(candidate => candidate.base === failoverStickyBase.get(provider.id))?.chatUrl || chatUrl;
+    if (useTools && toolsKnownUnsupported(firstEndpoint, model)) { useTools = false; tellToolsUnavailable(); }
     for (let iter = 0; ; iter++) {
       if (reg.state !== 'running' || ctrl.signal.aborted) { aborted = true; ok = false; break; }
       const maxIters = iterations.limit;
@@ -3624,6 +3821,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         return body;
       };
       const usageSnapshot = { input: turnUsage.input_tokens, output: turnUsage.output_tokens, cached: turnUsage.cached_input_tokens, calls: usageCalls };
+      callInFlight = { usageCalls, inputTokens: () => calibratedEstimate(requestProvider, model, budgetHistory, useTools ? toolLoading.current() : []) };
       const sentToolNames = useTools ? toolLoading.current().map(t => t && t.function && t.function.name).filter(Boolean) : [];
       const prevSentToolNames = toolSchemaNamesSentBySession.get(routeScope);
       toolSchemaNamesSentBySession.delete(routeScope);
@@ -3665,6 +3863,9 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       const call = sent.result;
       const recovery = contextRecoveryReason(call, requestProvider, model, config, calibratedRequest, observedTokens);
       if (recovery && !call.httpError) call.httpError = 'Provider error: context_exceeded';
+      settleCallUsage(call);
+      if (call.dropped?.some(row => row.replay)) forgetReplayBlocks(session.providerHistory, false, freezeRoute);   // 网关按签名拒收过:不再每发先吃一次 400
+      droppedNotices.push(...providerDroppedNotices(call.dropped, getPromptPack(config && config.locale) === PROMPT_EN ? 'en' : 'zh'));
       const llmMs = Date.now() - tLlm0;
       if (toolSchemaChanged && econOn) {
         try {
@@ -3692,7 +3893,12 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       const tTools0 = Date.now();
       if (call.httpError) {
         // If the server rejected tools, retry the turn once WITHOUT tools (chat-only) before failing.
-        if (!mediaEndpoint && useTools && call.toolsRejected && !toolsRetried) { toolsRetried = true; useTools = false; onEvent({ type: 'stderr', text: '[provider] tools rejected — retrying without tools' }); iter--; continue; }
+        if (!mediaEndpoint && useTools && call.toolsRejected && !toolsRetried) {
+          toolsRetried = true; useTools = false; if (!call.toolsUnclear) rememberToolsUnsupported(triedUrl, model);
+          onEvent({ type: 'stderr', text: '[provider] tools rejected — retrying without tools' });
+          tellToolsUnavailable(call.toolsUnclear === true);
+          iter--; continue;
+        }
         // 第45波 45b:context 类 400 → 强制压缩重试一次(回合的最后防线)。
         // 场景:估窗失效(真实窗口 < 估算,maybeAutoCompact 的预算判定没触发)或单条巨型载荷,
         // provider 直接 400 —— 旧行为是回合慢性死亡(L2 失败照样 400)。现在:快照 → L1 蒸发 →
@@ -3768,18 +3974,20 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         }
         pendingOvershootLearn = null;
       }
-      if (call.reasoning) thinkingText += call.reasoning;
+      if (call.reasoning) { thinkingText += call.reasoning; if (stepInFlight) stepInFlight.thinking = ''; }
       const selfCheckPassed = selfCheckRound && selfCheckHeld && !selfCheckHeld.open && /^自检通过。?$/.test(String(call.text || '').trim());
       if (selfCheckRound && selfCheckHeld && !selfCheckPassed) selfCheckHeld.release();
       if (call.text && !selfCheckPassed) {
         assistantText += iterationTextGap(assistantText, call.text) + call.text;
         if (call.text.trim() && !selfCheckRound) lastIterationText = call.text;
         reg.questionContext = assistantText;
+        if (stepInFlight) stepInFlight.shown = true;
       }
       claimUniqueToolCallIds(call.toolCalls, iter);   // 先于计划相位 / 本地批 / 历史写入:后面所有读 tc.id 的地方看到的都是唯一 id
       activeProviderBatchId = call.toolCalls && call.toolCalls.length ? turnSegments.createBatchId('openai') : '';
-      // Aborted while streaming → discard this (possibly partial) step, keep history valid.
+      // Aborted while streaming → drop the step's tool calls; its text is kept by the turn finish (stepInFlight).
       if (reg.state !== 'running') { aborted = true; ok = false; break; }
+      stepInFlight = null;
       // v0.9-S5 (真流程 plan mode): a final PLAN: message with NO tool_call pauses the turn for approval.
       // Before that final plan, observational tool batches may run and re-arm this phase for the next iteration.
       // Any modifying/execution/delegation batch is refused with paired tool results. When the final plan arrives,
@@ -3954,6 +4162,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                     signal => toolCall(tc.name, pargs, preparedToolMedia.bind({ resourceLease: lease, sessionId: session.id, turnSeq: session.turnSeq, session, config, provider, execution, workingDir, signal, mainTurn: true, executionOwner, workspaceFiles, textReadMax, contextWindow, skillPageOwner })),
                     INTERRUPTIBLE_NATIVE_TOOLS.has(tc.name),
                   );
+                  if (tc.name === 'shell_poll') res = (await SharedResources.enter({ group: turnGroup, name: tc.name, args: pargs })).leave(res);   // 与串行路径同一句说明(06ga)
                 } catch (e) { res = toolFailureResult(e); }
                 parallelReadResults.set(tc, res);
               }
@@ -3975,6 +4184,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           const loopBare = String(tc.name || '').replace(/^.+?__/, '');
           // HyperLink 续查先照常计数;结果表明工作台确实在调用内等满预算时,下方恢复到计数前(07 loopRlinkResume)。
           const loopResume = loopRlinkResume(loopBare, args) ? [loopSig, loopCount] : null;
+          const beforeCall = [loopSig, loopCount];
           if (loopAbortExempt(loopBare, args)) { /* 轮询原语: 豁免同签名连击,不累计不重置 */ }
           else if (sig === loopSig) loopCount += 1; else { loopSig = sig; loopCount = 1; }
           if (loopCount >= LOOP_ABORT_AT && !loopAbortExempt(loopBare, args) && !loopWarnOnly(loopBare)) {
@@ -4102,6 +4312,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           // wait_agents 收后台信封;agent_result 按需取全文(有界)。被拒的调用同样发 tool_result(保持配对)。
           let resultObj; // declared here so the agent branch and the normal dispatch share it
           if (tc.name === 'send_to_agent' || tc.name === 'spawn_agent' || tc.name === 'orchestrate_agents' || tc.name === 'wait_agents' || tc.name === 'agent_result') {
+            // 活交给了代理,主线自己站着等:它占着的程序马上让出来,代理不必先等上一分钟。
+            if (tc.name === 'spawn_agent' || tc.name === 'orchestrate_agents' || tc.name === 'wait_agents') SharedResources.release(turnGroup);
             if (tc.name === 'send_to_agent') {
               const address = resolveAgentMailAddress(args, session.id);
               if (address.ok) args = address.args;
@@ -4140,8 +4352,9 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                   : { ok: false, status: 'undeliverable', reason: 'run_unavailable', error: '请用 action:list 查看当前会话的运行，并填写同一行的 runId 和 targetNodeKey。已结束的任务可另行续派。' };
               }
             } else if (tc.name === 'orchestrate_agents' && args.action != null) {
-              resultObj = args.action === 'retry_node' ? await retryFromTurn(args)
-                : retryNodeProblem('unknown_action', '不支持该编排动作。');
+              resultObj = args.action === 'retry_node' ? await retryFromTurn(args) : args.action === 'stop' ? await stopFromTurn(args) : args.action === 'resume' ? await resumeFromTurn(args)
+                : ['merge', 'discard'].includes(args.action) ? await keptChangesFromTurn(args)
+                : retryNodeProblem('unknown_action', 'action 只有 stop(停止一个后台运行,给 runId)、resume(续跑被重启打断的运行,给 runId)、retry_node(重试失败的节点)、merge 和 discard(处理一个助手没合进项目的改动,给 runId 和 nodeId)。要启动代理就不要写 action。');
             } else if (tc.name === 'wait_agents') {
               const requestedRunIds = Array.isArray(args.runIds) && args.runIds.length ? args.runIds : [...backgroundAgentRunIds];
               resultObj = settleWaitEnvelopes(session, await waitForAgentRunResults(session.id, requestedRunIds, resolveWaitAgentsMs(args.timeoutMs), ctrl && ctrl.signal, touch));
@@ -4182,6 +4395,14 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           let gate = isStewardTurn
             ? (isStewardToolName(tc.name) ? 'allow' : 'block')
             : gateWithLiveMode(tier, tc.name, args);
+          // 等共用的程序可能等上几分钟:这期间档位收紧了,就不能照等之前的判定执行。
+          const gateBefore = gate;
+          let shared;
+          const recheckAfterWait = () => {
+            const now = gateWithLiveMode(tier, tc.name, args);
+            if (now === 'block' && !(isProviderPlanMode && planApproved) || now === 'ask' && gateBefore === 'allow')
+              throw new Error(`等待期间权限模式变成了 '${effectivePermissionModeNow()}',这次调用没有发出;仍然需要就再调用一次`);
+          };
           // v0.9-S5 (真流程 plan mode): once the user APPROVED this turn's plan, plan mode's blanket block on
           // mutating tools is lifted for THIS turn only (planApproved is a turn-local closure flag — it does
           // NOT change config.permissionMode, so the next turn re-blocks until a fresh plan is approved). We
@@ -4227,7 +4448,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                 // 存档暂停开始:置 reg.pausePending 令 idle 看门狗豁免(否则 TTL 内先杀回合)。onPause 闭包持 reg(runOpenAiTurn 作用域)。
                 onPause: rid => { reg.pausePending = true; try { logEvent({ kind: 'permission_paused', sessionId: session.id, tool: tc.name, tier, requestId: rid }); } catch { /* ignore */ } saveSession(session, turnSaveOpts).catch(() => {}); },
               } : null;
-              const decision = await requestNativePermission(session.id, tc.name, args, onEvent, permissionWaitMs(session.id, config, session), tier, pauseOpts, { reg, owner: executionOwner, signal: ctrl?.signal });   // 128f-⑪
+              const decision = await requestNativePermission(session.id, tc.name, args, onEvent, permissionWaitMs(session.id, config, session), tier, pauseOpts, { reg, owner: executionOwner, signal: ctrl?.signal, bridge: resolveBridge(bridgedRoute, unwrapToolInvokeCall({ name: tc.name, input: args }).name),
+                stillAsks: () => gateWithLiveMode(tier, tc.name, args) !== 'allow' });   // 128f-⑪
               reg.pausePending = false; // 决定/TTL-deny/clearPending 任一使 await 返回 → 解除暂停豁免;并把看门狗时钟重置(暂停不算空闲)
               reg.lastEventAt = Date.now();
               if (!decision || decision.behavior !== 'allow') resultObj = { ok: false, error: (decision && decision.message) || 'denied by user' };
@@ -4248,8 +4470,10 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                     // v1.5-W1.5 (T3): ACC 写族工具动文件之前先存 before 快照进 checkpoint journal —— 分发执行
                     // 之前(callTool 之前)插入。失败静默(不阻断工具)。gate 已通过 → 快照 gate 通过后、真正调用前。
                     try {
-                      const toolResources = inferToolResources(tc.name, args, bridge, workingDir, tier);
+                      shared = await enterShared(tc, tc.name, args, bridge, recheckAfterWait);
+                      const toolResources = inferToolResources(tc.name, args, bridge, workingDir, tier).concat(shared.specs);
                       const toolLease = await acquireTurnToolLease(tc, toolResources);
+                      shared.begin();
                       resultObj = await awaitProviderTool(
                         tc, toolLease,
                         async signal => {
@@ -4258,13 +4482,13 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                             if (typeof PrivacyGateway !== 'undefined') args = await PrivacyGateway.revalidateExecution(tc.name, args, { bridge, session, config, workingDir, signal });
                             if (executionOwner && executionOwner.authority) await revalidateSessionExecutionPermission(session.id, executionOwner);
                             if (ctrl?.signal?.aborted) return stoppedBeforeDispatch();
-                            const result = client.toolboxKimodo ? await RuyiHyperLink.call(client, bridge, args, {
+                            const result = await RuyiHyperLink.call(client, bridge, args, {
                               session, config, workingDir, signal,
-                              canPoll: (cfg = config) => TOOL_TIER_RANK[tier] >= TOOL_TIER_RANK[bridgedToolTier('kimodo_status', cfg, {})],
+                              canPoll: (cfg = config) => TOOL_TIER_RANK[tier] >= TOOL_TIER_RANK[bridgedToolTier({ ...bridge, toolName: RuyiHyperLink.statusToolOf(bridge.serverId) || bridge.toolName }, cfg, {})],
                               recheck: async () => {
                                 if (executionOwner?.authority) await revalidateSessionExecutionPermission(session.id, executionOwner);
                               }
-                            }) : await client.callTool(bridge.toolName, args, undefined, { signal });
+                            });
                             recordThreadResource(session, 'mcpServers', bridge.serverId, result);
                             await checkpoint?.complete(result);
                             return result;
@@ -4273,6 +4497,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                         true,
                       );
                     } catch (e) { resultObj = toolFailureResult(e); }
+                    finally { if (shared) resultObj = shared.leave(resultObj); }
                   }
                 }
               } else if (tc.name === 'request_user_input') {
@@ -4337,22 +4562,25 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                 // v1.1-W2 (T1): also thread session+config so http_download can guard its落盘 dest against the
                 // session's allowed workspace roots (guardDownloadDest → guardFileToolPath write guard).
                 try {
-                  // A tool_invoke_* proxy to a bridged tool takes that tool's own leases. A Motion Engine target
+                  // A tool_invoke_* proxy to a bridged tool takes that tool's own leases. A HyperLink component
                   // also gets the direct route's interruptible wait: a HyperLink resume may wait minutes, so it
                   // never holds the workspace and steer/stop end it. RuyiHyperLink.call only stops waiting on that
                   // signal and never ends the engine process; other proxied bridged targets keep their behaviour.
                   const target = providerToolLease(tc.name, args, bridgedRoute, workingDir, tier, config);
-                  const toolLease = await acquireTurnToolLease(tc, target.resources);
+                  shared = await enterShared(tc, target.name, target.args, target.bridge, recheckAfterWait);
+                  const toolLease = await acquireTurnToolLease(tc, target.resources.concat(shared.specs));
+                  shared.begin();
                   resultObj = await awaitProviderTool(
                     tc, toolLease,
                     // mainTurn:会话自己的主回合标记(08 子代理、MCP 子进程、/api/tools 都不带)。只写本会话旁车的工具(C2 scratchpad_write)
                     // 据此 fail-closed;代理 tool_invoke_* 把同一个 ctx 原样转给目标(12 invokeAdaptiveMcpTool)。
                     signal => toolCall(tc.name, args, preparedToolMedia.bind({ resourceLease: toolLease, sessionId: session.id, turnSeq: session.turnSeq, session, config, provider, execution, workingDir, signal, mainTurn: true, executionOwner, workspaceFiles, textReadMax, contextWindow, skillPageOwner })),
                     // 审计 N1:tool_invoke_* 代理的目标是 powershell_run/script_run 时同样可被 steer/stop 中断(信号经 ctx 一路转发到目标)。
-                    INTERRUPTIBLE_NATIVE_TOOLS.has(target.name) || target.bridge?.serverId === 'toolbox-kimodo',
+                    INTERRUPTIBLE_NATIVE_TOOLS.has(target.name) || RuyiHyperLink.speaks(target.bridge?.serverId),
                   ); // P3-4: workingDir 单一真源(skill_read 优先用它)
                 }
                 catch (e) { resultObj = toolFailureResult(e, allTools.map(t => t.function && t.function.name)); } // 审计 N5:未知工具附 did-you-mean
+                finally { if (shared) resultObj = shared.leave(resultObj); }
                 }
                 if (tc.name.startsWith('tool_invoke_')) resultObj = preparedToolMedia.transfer(resultObj, promoteProxiedNativeTool(args, resultObj));   // 代理到原生工具 → 装进下一发的工具表
               }
@@ -4363,6 +4591,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           // here). Applied whether the call succeeded or failed — a succeeding-but-repeating loop is still a loop.
           // A HyperLink resume that really waited its budget in this call is throttled polling: not counted.
           if (loopResume && loopRlinkWaited(resultObj)) { loopSig = loopResume[0]; loopCount = loopResume[1]; }
+          // 资源正被别的代理占着、照提示再要一次,不是死循环(06g 会替它等得更久):不计入同签名连击。修前第 5 次就把整个回合停掉。
+          if (resultObj && resultObj.code === 'resource_busy') { loopSig = beforeCall[0]; loopCount = beforeCall[1]; }
           const polling = loopAbortExempt(loopBare, args) || (loopResume && loopRlinkWaited(resultObj));
           const rfp = polling ? null : resultFingerprint(resultObj, tc.name);
           if (loopCount === LOOP_WARN_AT && !polling && resultObj && typeof resultObj === 'object'
@@ -4386,6 +4616,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
               noProgressRun = 0; lastResultFp = null;
             }
           }
+          if (tc.ignoredArguments) resultObj = preparedToolMedia.transfer(resultObj, withIgnoredArguments(tc, resultObj));
           if (tc.wire) resultObj = preparedToolMedia.transfer(resultObj, afterToolCall(tc.name, resultObj));
           const isErr = !!(resultObj && resultObj.ok === false);
           // N3: 只有 providerHistory 那份是有界的;SSE 事件与落盘的 toolCalls[].result 原先是完整的 240KB–2MB
@@ -4536,7 +4767,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       }
       // O3 (hb360): 产物类任务完成前自检 -- 对照任务要求逐项核对产物覆盖/数值自洽,漏项补全(只跑一次)。
       // 标 073(漏 gap 类别)/077(大小写当重复)/091(金额归位)/092(drift 标识错) 类「框架对、细节失守」。
-      if (!selfCheckDone && toolCalls.length > 0 && /生成|输出|创建|写出|列出|csv|报告|清单|manifest|核对|修复|审计|对账|reconciliation|report|list|generate/i.test(fullPrompt)) {
+      // 管家不产出文件,也不做这一问:它的回答是一份 JSON,自检那一轮的「自检通过。」会把真正的答复顶掉,用户只看到这四个字(2026-12-22 真模型走查)。
+      if (!isStewardTurn && !selfCheckDone && toolCalls.length > 0 && /生成|输出|创建|写出|列出|csv|报告|清单|manifest|核对|修复|审计|对账|reconciliation|report|list|generate/i.test(fullPrompt)) {
         const wroteProduct = toolCalls.some(tc => {
           const n = String((tc && tc.name) || '');
           return /^(file_write|file_edit|archive_zip|archive_unzip|http_download)/.test(n)
@@ -4600,6 +4832,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     if (detachedToolRuns.size) void Promise.allSettled([...detachedToolRuns]).then(() => agentWorkspace?.release());
     else agentWorkspace?.release();
     clearInterval(watchdog);
+    SharedResources.release(turnGroup);
     await preparedToolMedia.close().catch(error => {
       if (ok && !aborted) { ok = false; errorMsg = error.message; privacyFailureInfo = { code: error.code }; }
       try { logEvent({ kind: 'media_cleanup_failed', sessionId: session.id, code: error.code }); } catch { /* preserve turn outcome */ }
@@ -4626,26 +4859,19 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   }
 
   const wasStopped = reg.state !== 'running' || aborted;
-  if (usageObj) {
-    onEvent({ type: 'usage', ...usageObj });
-  } else {
-    // E4(b): the provider never sent a usage frame this whole turn (Ollama's default, some vLLM builds).
-    // Fall back to an ESTIMATE from the built request history + system prompt so the UI can still show
-    // approximate context occupancy. Flagged estimated:true so the client renders it as approximate; calls:0
-    // records that no real usage frame arrived. This branch only runs when NO real usage frame was seen, so
-    // it never clobbers a provider-reported figure.
-    const estTotal = estimateHistoryTokens(session.providerHistory, budgetPromptFull);
-    if (estTotal > 0) {
-      const lastMsg = session.providerHistory[session.providerHistory.length - 1];
-      const estOut = (lastMsg && lastMsg.role === 'assistant') ? Math.round(estimateContentTokens(lastMsg.content)) : 0;
-      const estIn = Math.max(0, estTotal - estOut);
-      usageObj = {
-        usage: { input_tokens: estIn, output_tokens: estOut }, contextTokens: estTotal,
-        contextWindow: providerConversationContextWindow(config, requestProvider, model), calls: 0, estimated: true,
-        contextEngine: 'openai', contextProviderId: provider.id, contextModel: model,
-      };
-      onEvent({ type: 'usage', ...usageObj });
-    }
+  settleCallUsage(null);   // 流到一半被停止 / 掐断的那一发(正常返回的已在循环里结算)
+  if (usageObj) onEvent({ type: 'usage', ...usageObj });
+  // 写到一半的回答:用户已经看到了,就留进正文与历史(带记号),下一条「接着写」才接得上。没跑的工具调用不留;自检那一轮扣着没显示的话也不留。
+  if (stepInFlight && stepInFlight.text.trim() && !(selfCheckRound && selfCheckHeld && !selfCheckHeld.open)) {
+    const { text, shown } = stepInFlight;
+    if (!shown) assistantText += iterationTextGap(assistantText, text) + text;
+    if (!shown && !selfCheckRound) lastIterationText = text;
+    session.providerHistory.push({ role: 'assistant', content: text.trimEnd() + '\n\n' + INTERRUPTED_ANSWER_NOTE });
+  }
+  thinkingText += stepInFlight?.thinking || '';
+  if (droppedNotices.length) {
+    const note = [...new Set(droppedNotices)].map(line => iterationTextGap(assistantText, line) + line).join('\n');
+    assistantText += note; onEvent({ type: 'assistant_delta', text: note });
   }
   // v0.8-S6: best-effort errorClass (§C6 seed, additive). idle-timeout abort → idle_timeout; a transport-
   // level failure (fetch/DNS/ECONN/timeout in errorMsg) → network_down; any other HTTP error → provider_error / tool_error.
@@ -4671,7 +4897,10 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     // 且可能含响应体首段)。对抗轮收紧:锚定 401/403 状态码 + unauthorized/api-key 短语,不再匹配裸 'authentication'
     // (否则代理 'HTTP 407: Proxy Authentication Required' 或 502 正文含该词会被误导向「改密钥」)。再区分 network/tool。
     // 限流在重试用尽后仍是限流,不是「工具执行出错」:单独归 rate_limited(人话「稍等再发」,而不是让用户去查工具)。
-    if (/^HTTP 429\b/.test(errorMsg)) errorClass = 'rate_limited';
+    // 没有余额先认出来(402 / 429 insufficient_quota 等):等多久都不会好,不能说「稍等再发」;地址填成网页的也不是断网。
+    if (providerOutOfCredit(errorMsg)) errorClass = 'provider_no_credit';
+    else if (/returned a web page/.test(errorMsg)) errorClass = 'provider_misconfigured';
+    else if (/^HTTP 429\b/.test(errorMsg)) errorClass = 'rate_limited';
     else if (/\bHTTP 40[13]\b|unauthorized|invalid.{0,16}api.?key|api.?key.{0,20}(invalid|无效|错误)|无效.{0,6}(密钥|api ?key)/i.test(errorMsg)) errorClass = 'provider_misconfigured';
     // 掉线:除了 fetch / DNS / 超时,还认流中途被掐断的写法 —— undici 的 'terminated'(真因在 cause:other side closed / UND_ERR_SOCKET)、
     // ECONNRESET、「流在没有终止信号时关闭」(07 openAiStreamOnce 的截断流判据)。修前这些全落成 tool_error「工具执行出错」。
@@ -4705,11 +4934,12 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   }
 
   const finalText = assistantText.trim();
-  // The loop already pushed assistant/tool messages into providerHistory. Only guard against a dangling
-  // user turn if we aborted before any assistant reply (keeps the next request valid).
-  if (wasStopped && session.providerHistory.length &&
-      session.providerHistory[session.providerHistory.length - 1].role === 'user') {
-    session.providerHistory.pop();
+  // The loop already pushed assistant/tool messages into providerHistory. Close a dangling user turn when we
+  // stopped before any assistant reply (keeps the next request valid for endpoints that insist on alternation).
+  // 用户的话留着:修前是把它弹掉,「先停一下」之后再说「继续」,模型根本不知道刚才问了什么。产物自检那条提示是程序加的,仍然去掉。
+  if (wasStopped && session.providerHistory.at(-1)?.role === 'user') {
+    if (selfCheckRound) session.providerHistory.pop();
+    else session.providerHistory.push({ role: 'assistant', content: UNANSWERED_NOTE });
   }
   // 停止(或异常)落在一批工具中途:批里后面的调用既没执行也没回复,落盘的历史留下孤儿 tool_call。下一回合开头的
   // 配对自愈会补上,但措辞是「上次回会在执行该工具时中断,结果未保存」并发一条 🛠 系统消息 —— 对一次正常的停止是误导。

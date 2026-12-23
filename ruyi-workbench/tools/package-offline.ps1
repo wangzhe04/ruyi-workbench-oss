@@ -327,6 +327,19 @@ foreach ($optionalVendor in @("app\public\vendor\mermaid.min.js", "app\vendor-bi
 }
 Copy-Item (Join-Path $root "resources") (Join-Path $stage "resources") -Recurse
 & (Join-Path $root "tools/build-fbx.ps1") -Destination (Join-Path $stage "resources/native-fbx")
+# Components that ship with the workbench (04 bundledComponents): each folder has its own component.json.
+# Only the kinds of files a component consists of. A run on this computer may have left a cache or a sound file beside them.
+$componentsRoot = (Resolve-Path -LiteralPath (Join-Path $root "components")).ProviderPath.TrimEnd('\')
+foreach ($componentFile in Get-ChildItem -LiteralPath $componentsRoot -Recurse -File) {
+  $componentPath = $componentFile.FullName.Substring($componentsRoot.Length + 1)
+  if ($componentPath -cnotmatch '^[a-z0-9-]+\\(component\.json|README\.md|([a-z0-9-]+\\)*[a-z0-9-]+\.(js|ps1))$') {
+    Write-Warning "Not packaged, it does not belong to a component: components\$componentPath"
+    continue
+  }
+  $componentTarget = Join-Path (Join-Path $stage "components") $componentPath
+  New-Item -ItemType Directory -Force -Path (Split-Path -Parent $componentTarget) | Out-Null
+  Copy-Item -LiteralPath $componentFile.FullName -Destination $componentTarget -Force
+}
 Copy-Item (Join-Path $root "config") (Join-Path $stage "config") -Recurse
 Copy-Item (Join-Path $root "docs") (Join-Path $stage "docs") -Recurse
 Copy-Item (Join-Path $root "package.json") (Join-Path $stage "package.json")

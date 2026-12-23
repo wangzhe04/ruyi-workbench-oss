@@ -3,9 +3,11 @@ import { actorLabels } from './chat-render-primitives.js';
 import { revisionEvidence } from './hyperlink-timing.js';
 import { catalogFilters } from './hyperlink-catalog.js';
 import { bodyDetails, spaceDetails, shortDetails } from './hyperlink-body.js';
-import { text, note, heading, button, badge, group, label, metricList, numberField, soleDetails } from './hyperlink-controls.js';
-import { count, positive, rows, digest, checkedAnalysis, issueRange, supportPhases, libraryFilter,
-  candidateMetrics, playbackVerified, sceneEvidence, rigEvidence, footLockEvidence, cycleEvidence } from './hyperlink-model.js';
+import { text, note, heading, button, badge, group, label, numberField } from './hyperlink-controls.js';
+import { metricList, soleDetails } from './hyperlink-evidence.js';
+import { checkedAnalysis, issueRange, supportPhases, libraryFilter, candidateMetrics, playbackVerified,
+  sceneEvidence, rigEvidence, footLockEvidence, cycleEvidence } from './hyperlink-model.js';
+import { count, positive, rows, digest } from './hyperlink-core.js';
 
 export function mountSearch(host,filters,apply,run) {
   const form=el('form','hl-search hl-tools');

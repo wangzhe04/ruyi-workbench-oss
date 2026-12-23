@@ -133,8 +133,8 @@ const src = readServerSource();
   const claudeRegion = claudeStart >= 0 && claudeEnd > claudeStart ? src.slice(claudeStart, claudeEnd) : '';
   ok(/buildMissionPromptSection\(session\.mission/.test(claudeRegion), 'F Claude 引擎(runClaudeTurn)注入账本 digest');
   ok(/append-system-prompt/.test(claudeRegion) && /appendMemorySection\(appendSys, misSec/.test(claudeRegion), 'F Claude 侧走 --append-system-prompt 且 fits-or-drop 合并(同记忆契约)');
-  const openaiRegion = claudeEnd >= 0 ? src.slice(claudeEnd, claudeEnd + 60000) : '';
-  ok(/(buildProviderSystemPrompt|buildVolatileParts)\([^)]*session\.mission/.test(openaiRegion), 'F Provider 引擎(runOpenAiTurn)也传 session.mission 注入(对称;51d C1b 后走 buildVolatileParts)');
+  const openaiRegion = claudeEnd >= 0 ? require('./lib/source-slice').functionBlock(src, 'runOpenAiTurn') : '';   // 按函数边界取:固定字数的窗口会随函数变长而够不着
+  ok(/(buildProviderSystemPrompt|buildVolatileParts)\([^;]*?session\.mission/.test(openaiRegion), 'F Provider 引擎(runOpenAiTurn)也传 session.mission 注入(对称;51d C1b 后走 buildVolatileParts)');
 }
 
 // ── G) 两引擎能力对称(117w-T2):【结论先行】必须两条路都拿得到。117v-V3 只把它接到 provider 引擎的

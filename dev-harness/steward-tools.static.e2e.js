@@ -129,7 +129,7 @@ const src13h = read('13h-steward-runner.js');
 // 与 STEWARD_TOOL_LABELS)随共享常量块搬进 13m;⑦ 的 userPressed 三处分落 13m(注释)/13q(唯一置 true)
 // /13h(act 路由那段「不置」的注释)。故这两组判据改读确切的那个文件与整族,期望值一字未改。
 const STEWARD_RUNNER_FAMILY = ['13m-steward-runner-base.js', '13n-steward-arbiter.js', '13o-steward-runner-prompt.js',
-  '13p-steward-runner-actions.js', '13q-steward-runner-turn.js', '13h-steward-runner.js'];
+  '13p-steward-runner-actions.js', '13p1-steward-checks.js', '13q-steward-runner-turn.js', '13h-steward-runner.js'];
 
 /* ═════════════ ① 四处登记一致(真实产物内省,不靠 grep 形状) ═════════════ */
 
@@ -428,11 +428,15 @@ for (const name of ['file_read', 'git_status', 'todo_write']) {
   const readerLines = STEWARD_TOOL_FAMILY.flatMap(f => read(f).split(NEWLINE_RE)
     .filter(line => line.includes('ctx.userPressed') && !COMMENT_RE.test(line)).map(() => f));
   // 3.1 第四处只用于区分明确点击的手动重跑和管家提出的自动重试。后者走节点预算与确认检查。
-  ok(readerLines.length === 4, `⑦ 13g 族里恰好四处读 ctx.userPressed(设置、技能、桌面放宽和手动重跑;got ${readerLines.length})`);
+  // 3.1 第五处在 stewardImplDecide:放行被挡回的那一条,管家不许转手替用户拒绝,用户亲手按的「拒绝」照做 ——
+  // 只读在拒绝方向上,不会因此多放行任何东西。
+  // 2026-12-22:选技能不再要确认,少一处;13k 那一处从「只管开桌面」改成「一切放宽」(换宽档位、开桌面)。
+  // 同日第五处:用户亲手按下管家给的「放行」是他自己的决定(按钮先摆出命令原文);只在付费、豁免、外发这几道闸都过了之后读。
+  ok(readerLines.length === 5, `⑦ 13g 族里恰好五处读 ctx.userPressed(设置、线程放宽、手动重跑、亲手拒绝和亲手放行;got ${readerLines.length})`);
   const readerTally = readerLines.reduce((acc, f) => { acc[f] = (acc[f] || 0) + 1; return acc; }, {});
-  ok(readerTally['13l-steward-ops.js'] === 3 && readerTally['13k-steward-threads.js'] === 1
+  ok(readerTally['13l-steward-ops.js'] === 4 && readerTally['13k-steward-threads.js'] === 1
     && Object.keys(readerTally).length === 2,
-    `⑦ 落点逐名对账:13l 三处(设置、内容管理和手动重跑)+ 13k 一处(桌面放宽);got ${JSON.stringify(readerTally)}`);
+    `⑦ 落点逐名对账:13l 四处(设置、手动重跑、亲手拒绝和亲手放行)+ 13k 一处(线程放宽);got ${JSON.stringify(readerTally)}`);
   {
     const body = functionBlock(read('13l-steward-ops.js'), 'stewardImplRunAction');
     ok(body.includes("(action === 'retry_node' || action === 'resume') && ctx.userPressed === true")
@@ -441,14 +445,20 @@ for (const name of ['file_read', 'git_status', 'todo_write']) {
       '⑦ 手动重跑判定仅在目标权限检查之后生效，自动重试无权代用户确认');
   }
   {
+    const body = functionBlock(read('13l-steward-ops.js'), 'stewardImplDecide');
+    ok(body.includes('if (!probe && refusing && interventionId && !(ctx && ctx.userPressed === true)')
+      && (() => { const within = functionBlock(read('13l-steward-ops.js'), 'stewardDecideWithin'); return within.split('ctx.userPressed === true').length === 2 && within.indexOf('ctx.userPressed === true') > within.indexOf("reason: 'permanently_exempt'") && within.indexOf('ctx.userPressed === true') > within.indexOf("reason: 'paid_generation'"); })(),
+      '⑦ 放行判定里读 userPressed 的那一处排在付费、永久豁免、外发各道闸【之后】:按钮放宽不了它们');
+  }
+  {
     const src13k = read('13k-steward-threads.js');
     const body = functionBlock(src13k, 'stewardImplThreadPermission');
-    ok(/ctx\.userPressed !== true/.test(body),
+    ok(/ctx\.userPressed === true/.test(body),
       '⑦ 13k 那一处就写在 stewardImplThreadPermission 的函数体里(不是散在别的线程族工具上)');
-    ok(/if \(wantDesktop === true\) \{/.test(body) && body.indexOf('wantDesktop === true') < body.indexOf('ctx.userPressed'),
-      '⑦ 而且它【只在放宽方向上】读:userPressed 那道闸整个住在 `wantDesktop === true` 的分支里面');
-    ok(!/stewardMayTightenTo[\s\S]{0,400}ctx\.userPressed/.test(body),
-      '⑦ 反向:档位轴的只降不升判定(stewardMayTightenTo)与 userPressed 之间没有任何耦合');
+    ok(/if \(widening && !\(ctx && ctx\.userPressed === true\)/.test(body) && /const widening = .*stewardMayTightenTo\(current, target\)/.test(body),
+      '⑦ 而且它【只在放宽方向上】读:收紧不经过这道闸');
+    ok(/\['bypass', 'bypassPermissions'\]\.includes\(target\) \? \{ asked: false \} : await StewardHooks\.userAskedFor\(ctx, args\.userQuote \?\? '', \{ kind: 'widen'/.test(body),
+      '⑦ 「完全不问」只认亲手按;其余放宽还认用户在这条消息里的原话');
   }
   // 伴随:门控壳剥字段那一处仍在 13g —— 它是「args 里的同名字段一概不作数」的唯一执行点。
   ok(/for \(const key of Object\.keys\(raw\)\) \{ if \(key !== 'userPressed'\)/.test(src13g),

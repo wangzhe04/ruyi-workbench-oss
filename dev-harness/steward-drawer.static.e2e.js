@@ -542,7 +542,7 @@ ok(/function askOptionReplies\(\) \{[\s\S]{0,320}return quickRepliesFor\(\{ pend
 const openForFocus = functionBlock(drawerCode, 'openThread');
 const paintForFocus = functionBlock(drawerCode, 'renderAll');
 ok(openForFocus.includes("pendingAskFocus = wantFocus ? id : '';")
-  && /renderAsk\(\);\s*if \(pendingAskFocus === sessionId && sessionId && drawerReadQuality\.session\.state === 'ok'\s*&& drawerReadQuality\.pending\.state === 'ok'\) \{\s*const active = doc\(\)\.activeElement;\s*if \(\(active !== byId\('stewardDrawerTitle'\) && active !== doc\(\)\.body\) \|\| focusAsk\(\)\) pendingAskFocus = '';/.test(paintForFocus)
+  && /renderAsk\(\);\s*if \(pendingAskFocus === sessionId && sessionId && drawerReadQuality\.session\.state === 'ok'\s*&& drawerReadQuality\.pending\.state === 'ok'\) \{\s*const active = doc\(\)\.activeElement;[\s\S]{0,240}?const idle = \[byId\('stewardDrawerTitle'\), byId\('stewardShell'\), doc\(\)\.body\]\.includes\(active\);\s*if \(!idle \|\| focusAsk\(\)\) pendingAskFocus = '';/.test(paintForFocus)
   && /function userIsTyping\(\)/.test(drawer)
   && /return active\.isContentEditable === true;/.test(drawer)
   && /const wantFocus = opts && opts\.focus === true \? true : \(opts && opts\.focus === false \? false : !userIsTyping\(\) && !focusInOtherDialog\(\)\);/.test(drawer),
@@ -660,7 +660,7 @@ ok(renderHeadBody.length > 0
   && count(drawerCode, /missionStateIcon\(/g) === 1
   && count(renderHeadBody, /stateLabel\(/g) === 1
   && /stateNode\.appendChild\(doc\(\)\.createTextNode\(stateLabel\(stateValue\)\)\);/.test(renderHeadBody)
-  && /const stateValue = threadStateOf\(missionRow\);/.test(renderHeadBody),
+  && /const stateValue = threadStateOf\(facts\);/.test(renderHeadBody) && /const facts = missionRow && pendingForThread \?/.test(renderHeadBody),
   'L5 状态药丸 = 一枚派生字形 ＋ 原来那句 stateLabel（药丸里恰好一处文案来源，不是两处），五态仍然只由 threadStateOf → mission-state.js 判一次');
 ok(/\.steward-drawer-state \{[\s\S]{0,200}?gap: var\(--sp-1\);/.test(cssCode)
   && /\.steward-drawer-link\[hidden\] \{ display: none; \}/.test(cssCode)

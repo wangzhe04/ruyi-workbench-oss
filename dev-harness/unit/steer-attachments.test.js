@@ -199,3 +199,14 @@ test('真实 HTTP 回合的下一次 provider 请求包含插话图片,会话保
   const stored = fs.readFileSync(path.join(home, 'sessions', sid + '.messages.ndjson'), 'utf8');
   assert.match(stored, /"steered":true/); assert.match(stored, /picture.png/);
 });
+
+test('附件预览就是整份原文时标明,截断、改写过或转过码的不标', () => {
+  const { buildAttachmentPrompt } = require('../lib/server-internals').loadServerInternals(['buildAttachmentPrompt']);
+  const shown = (textPreview, size) => buildAttachmentPrompt([{ name: 'a.txt', path: 'C:\\u\\a.txt', size, textPreview }]);
+  const whole = /<preview whole-file="true">/;
+  assert.match(shown('数量 12,单价 3.5\n', Buffer.byteLength('数量 12,单价 3.5\n')), whole);
+  assert.doesNotMatch(shown('a'.repeat(12000), 90000), whole);
+  assert.doesNotMatch(shown('a'.repeat(4000), 4000), whole, '管家那份裁到 4000 字,长度本身说明不了什么');
+  assert.doesNotMatch(shown('if (a < b) return;', 18), whole, '尖括号被换掉了,不是原文');
+  assert.doesNotMatch(shown('中文', 4), whole, 'GBK 文件的字节数对不上');
+});

@@ -22,10 +22,13 @@ import { openSharedHelpDoc } from './help-viewer.js';
 import { openSharedOnboarding } from './onboarding-wizard.js';
 // 每个 Agent CLI 的思考强度档位、压缩缺省项文案、原生用量接口只问这一张登记表（ENGINEERING-SPEC §11.1）。
 import { AGENT_CLI_DEFAULT_ID, AGENT_CLI_THINKING_EFFORT_VALUES, agentCliMeta, normalizeAgentCliType } from './agent-cli-registry.js';
+import { rankPalette } from './command-palette.js';
+import { stewardAgoLabel, stewardThreadMissionOf, stewardThreadStateKey } from './steward-conversation.js';
+import { threadShownTitle } from './thread-facts.js';
 
 export function createNavigationControlsDomain({
   apiErrText = error => String(error && error.message || error || ''),
-  newSession = async () => {},
+  newSession = async () => {}, refreshSessions = async () => {},
   runTool = async () => {},
   stopTurn = () => {},
   exportSession = () => {},
@@ -112,8 +115,10 @@ function initHelpEntries() {
   const logsBtn = $('settingsViewLogsBtn'); if (logsBtn) logsBtn.onclick = () => helpMenu.openLogPanel();
 }
 function paletteActions() {
+  const steward = document.documentElement.getAttribute('data-shell-mode') === 'steward';
   const acts = [
     { label: t('palette.newSession'), hint: 'Ctrl+N', run: newSession },
+    { label: t(steward ? 'palette.switchToWorkbench' : 'palette.switchToSteward'), hint: 'Ctrl+`', run: () => document.querySelector(`#lensSeg [data-lens="${steward ? 'classic' : 'steward'}"]`)?.click() },
     { label: t('palette.toggleTheme'), hint: '', run: toggleTheme },
     { label: t('palette.compactContext'), hint: '', run: compactContext },
     { label: t('palette.openSettings'), hint: '', run: () => openModal('settingsModal') },
@@ -121,15 +126,20 @@ function paletteActions() {
     { label: t('palette.openDataDirectory'), hint: '', run: () => helpMenu.openWorkbenchFolder('data') }, // 118g: 走 /api/open-path 枚举,前端不再经手路径串
     { label: t('palette.refreshDiagnostics'), hint: '', run: () => { openModal('settingsModal'); switchSettingsTab('doctor', true); } },
     { label: t('palette.stopCurrentTurn'), hint: 'Esc', run: stopTurn },
-    { label: t('palette.exportMarkdown'), hint: 'export', run: () => exportSession('md') },
-    { label: t('palette.exportJson'), hint: 'export', run: () => exportSession('json') },
-    { label: t('palette.exportHtml'), hint: 'export', run: () => exportSession('html') },
-    { label: t('palette.importJson'), hint: 'import', run: importSession },
-    { label: t('palette.saveInputAsTemplate'), hint: 'template', run: addTemplateFromPrompt },
+    { label: t('palette.exportMarkdown'), hint: '', run: () => exportSession('md') },
+    { label: t('palette.exportJson'), hint: '', run: () => exportSession('json') },
+    { label: t('palette.exportHtml'), hint: '', run: () => exportSession('html') },
+    { label: t('palette.importJson'), hint: '', run: importSession },
+    { label: t('palette.saveInputAsTemplate'), hint: '', run: addTemplateFromPrompt },
     { label: t('palette.skills'), hint: '/', run: openSkillPanel },
-    { label: t('palette.memories'), hint: 'memory', run: openMemoryPanel },
+    { label: t('palette.memories'), hint: '', run: openMemoryPanel },
   ];
-  for (const template of getTemplates()) acts.push({ label: t('palette.template', { name: template.name }), hint: 'template', run: () => insertTemplate(template.text) });
+  for (const template of getTemplates()) acts.push({ label: t('palette.template', { name: template.name }), hint: '', run: () => insertTemplate(template.text) });
+  for (const act of acts) act.group = 'actions';
+  // 设置里的每一页：名字直接读设置页自己的页签，页签增减、换语言都不用再改这里。
+  for (const tab of document.querySelectorAll('#settingsTabs button[data-stab]')) {
+    acts.push({ group: 'settings', label: t('palette.settingsPage', { page: tab.textContent.trim() }), hint: '', run: () => { openModal('settingsModal'); switchSettingsTab(tab.dataset.stab, tab.dataset.stab === 'doctor'); } });
+  }
   // Engine/model actions across ALL engines (C4): Claude CLI group + every provider. Each row switches
   // engine AND model in one setEngineModel call. Label reads "引擎 → {engineLabel} · {model}".
   // 124（用户 2026-09-14 走查「前后端还没完全对上」的第三处，与前两处同族）：这一组列的【永远】是
@@ -147,32 +157,60 @@ function paletteActions() {
   for (const m of claudeModels) {
     // /api/status.models[0] 是 {id:'',label:'默认 (CLI 配置)'}(服务端中文):id 为空就是「默认」,名字走本地化键,别用服务端的 label。
     const isCur = curPid === '' && (m.id || '') === (curModel || '');
-    acts.push({ label: t('palette.engine', { engine: cliGroupLabel, model: m.id ? (m.label || m.id) : t('palette.defaultModel') }), hint: isCur ? t('palette.current') : 'engine', run: () => setEngineModel('', m.id || '') });
+    acts.push({ label: t('palette.engine', { engine: cliGroupLabel, model: m.id ? (m.label || m.id) : t('palette.defaultModel') }), hint: isCur ? t('palette.current') : '', group: 'models', run: () => setEngineModel('', m.id || '') });
   }
   for (const { provider: p, model: m } of providerModelChoices(chatProviders(state.config))) {
     const isCur = curPid === p.id && m.id === curModel;
-    acts.push({ label: t('palette.engine', { engine: p.label || p.id, model: m.label || m.id }), hint: isCur ? t('palette.current') : 'engine', run: () => setEngineModel(p.id, m.id) });
+    acts.push({ label: t('palette.engine', { engine: p.label || p.id, model: m.label || m.id }), hint: isCur ? t('palette.current') : '', group: 'models', run: () => setEngineModel(p.id, m.id) });
   }
-  for (const s of state.sessions.slice(0, 12)) acts.push({ label: t('palette.session', { title: s.title }), hint: 'session', run: () => openSession(s.id) });
+  // 线程：全部都找得到；左栏那份状态（等你／在跑／已停工）跟着名字一起列，管家视角里打开的是同一条线程的工作台。
+  const current = String(state.currentSession?.id || '');
+  for (const s of state.sessions) {
+    const status = String(stewardThreadMissionOf(s.id)?.state || '');
+    const key = ['needs_you', 'running', 'stopped'].includes(status) ? stewardThreadStateKey(status) : '';
+    acts.push({
+      group: status === 'needs_you' && String(s.id) !== current ? 'waiting' : 'threads', state: status, current: !steward && String(s.id) === current,
+      label: threadShownTitle({ title: s.title, displayTitle: state.displayTitles.get(String(s.id)) || s.displayTitle }, t('session.untitled')),
+      keywords: s.cwd || '', hint: String(s.id) === current ? t('palette.current') : key ? t(key) : stewardAgoLabel(s.updatedAt, document.documentElement.lang || ''),
+      run: () => { if (steward) document.querySelector('#lensSeg [data-lens="classic"]')?.click(); openSession(s.id); },
+    });
+  }
   return acts;
 }
 function openPalette() {
   openModal('paletteModal');
   const input = $('paletteInput'); input.value = ''; state.paletteIndex = 0;
   renderPalette(); input.focus();
+  // 页面打开以后才有的线程（管家开的、定时任务开的、另一个窗口开的）不在这份名单里：先画手上的，再补一次。
+  Promise.resolve(refreshSessions()).then(() => { if (!$('paletteModal').classList.contains('hidden')) renderPalette(); }).catch(() => {});
 }
 function renderPalette() {
-  const q = $('paletteInput').value.trim().toLowerCase();
-  const acts = paletteActions().filter(a => !q || a.label.toLowerCase().includes(q));
+  const query = $('paletteInput').value.trim();
+  const all = paletteActions();
+  // 名字里没有就去内容里找：把这个词交给左栏那个搜索框（同一条搜索）。
+  all.push({ group: 'search', label: t('palette.searchAll', { query }), hint: '', run: () => {
+    const box = $('sessionSearch'); if (!box) return;
+    box.value = query; box.dispatchEvent(new Event('input', { bubbles: true })); box.focus();
+  } });
+  const acts = rankPalette(all, query);
   state._paletteActs = acts;
   if (state.paletteIndex >= acts.length) state.paletteIndex = 0;
   const list = $('paletteList'); list.innerHTML = '';
+  let group = '';
   acts.forEach((a, i) => {
-    const item = el('div', `palette-item ${i === state.paletteIndex ? 'sel' : ''}`);
-    item.append(el('span', '', a.label), el('span', 'p-hint', a.hint));
+    if (a.group !== group) { group = a.group; list.appendChild(el('div', 'palette-group', t('palette.group.' + group))).setAttribute('role', 'presentation'); }
+    const selected = i === state.paletteIndex;
+    const item = el('div', `palette-item ${selected ? 'sel' : ''}`);
+    item.id = 'paletteItem' + i; item.setAttribute('role', 'option'); item.setAttribute('aria-selected', String(selected));
+    if (a.state) item.dataset.state = a.state;
+    item.append(el('span', 'p-label', a.label), el('span', 'p-hint', a.hint));
     item.onclick = () => { closeModal('paletteModal'); a.run(); };
     list.appendChild(item);
   });
+  const chosen = list.querySelector('.palette-item.sel');
+  $('paletteInput').setAttribute('aria-activedescendant', chosen ? chosen.id : '');
+  // 用方向键往下走时跟着滚（修前选中项会走出可见范围）；第一项连同它的组名一起露出来。
+  if (chosen) { if (state.paletteIndex === 0) list.scrollTop = 0; else chosen.scrollIntoView({ block: 'nearest' }); }
 }
 
 /* ---------------- popover primitive (§4.2) ---------------- */
@@ -433,6 +471,7 @@ function appendEffortControl(container, close) {
   };
   control.appendChild(select);
   container.appendChild(control);
+  container.appendChild(el('div', 'mc-effort-hint', t('modelMenu.effortRebillHint')));
 }
 // 尾部动作用的是 chips 自己的行类名（.steward-chip-option）——它们因此天然进那张菜单的 ↑↓ 行序
 // （steward-chips.js 的 stewardVisibleOptions 只认这一个类名），不必在 chips 那边为它们开第二条键盘路。
@@ -1033,6 +1072,17 @@ function refreshToolPane() {
     else if (tab === 'agent-runs') loadAgentRuns(true);
   }
 }
+// 换了线程：只重读正开着的那一页（别的页打开时自己会重读）。修前「文件」页停在上一条线程的文件夹，点开的是别处的文件。
+const THREAD_TABS = new Set(['files', 'artifacts', 'changes', 'agent-runs']);
+globalThis.document?.addEventListener('ruyi:thread-shown', () => {
+  const active = document.querySelector('.tool-pane .tool-tabs button.active')?.dataset.tab;
+  if (!THREAD_TABS.has(active)) return;
+  if (active === 'files') { if (!fileTreeIsCurrent()) loadFileTree(); }
+  else if (active === 'artifacts') renderArtifactsGallery();
+  else if (active === 'changes') loadChanges();
+  else loadAgentRuns(true);
+});
+const fileTreeIsCurrent = () => ($('fileTreeRoot')?.title || '') === String((state.currentSession && state.currentSession.cwd) || (state.config && state.config.defaultWorkspace) || '');
 function noteToolTabOpened(tab) { if (tab) toolTabsOpened.add(tab); }
 function switchTab(tab) {
   // Old saved developer-tab ids are normalized to the safe workspace default.
@@ -1053,7 +1103,7 @@ function switchTab(tab) {
   // v0.8-S2: only poll the shell-session list while its tab is showing.
   updateShellPolling();
   // v0.9-S3 (C3): (re)load the file tree when the files tab is opened, if empty.
-  if (tab === 'files' && $('fileTree') && !$('fileTree').childElementCount) loadFileTree();
+  if (tab === 'files' && $('fileTree') && (!$('fileTree').childElementCount || !fileTreeIsCurrent())) loadFileTree();
   // v0.9-S4 (C4): render the artifacts gallery from this session's turn summaries when its tab opens.
   if (tab === 'artifacts') renderArtifactsGallery();
   // v1.0.2 (G1): (re)load the checkpoint change list when the 变更 tab opens.

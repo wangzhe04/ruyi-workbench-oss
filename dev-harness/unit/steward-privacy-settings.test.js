@@ -26,7 +26,7 @@ function setup(preflight = async () => {}) {
   const api = vm.runInNewContext(constBlock(source, 'PrivacySettings') + '\nPrivacySettings', { PrivacyCore: core, PrivacyRegex: f.PrivacyRegex,
     PrivacyGateway: { ruleVersion: version, preview }, structuredClone, Buffer, process: { platform: 'win32' }, turnSettlers: turns,
     readConfig: async () => structuredClone(config), mutateConfig: async fn => { const next = structuredClone(config); fn(next); config = next; writes++; },
-    StewardHooks: {preflightDecision: preflight}, stewardAppendDecision: row => decisions.push(structuredClone(row)) });
+    ToolboxHooks: {}, StewardHooks: {preflightDecision: preflight}, stewardAppendDecision: row => decisions.push(structuredClone(row)) });
   const current = () => structuredClone(config), request = extras => ({ op: 'update', expectedRuleVersion: version(config), ...extras });
   const owner = { sessionId: 'steward', turnSeq: 1 };
   return { api, turns, decisions, current, request, owner, writes: () => writes, mutate: fn => fn(config) };

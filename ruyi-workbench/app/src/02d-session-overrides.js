@@ -40,6 +40,14 @@ function liveSessionPermissionMode(id) {
   return mode ? mode : null;
 }
 
+// 「帮我盯着 / 别盯了」(stewardWatch)的此刻值。线程停下来等人时回合还活着,会话头要等收尾才落盘 —— 而用户多半正是在
+// 这时候把它交给管家的(2026-12-22)。读这个标志一律走 stewardWatchOf,不直接读 head.stewardWatch。
+const sessionWatchOverrides = new Map();   // id -> true | false
+function stewardWatchOf(head) {
+  const id = head && head.id;
+  return id && sessionWatchOverrides.has(id) ? sessionWatchOverrides.get(id) : (head ? head.stewardWatch : undefined);
+}
+
 // ── 117z-E2 提交①(27 号文 §11.21.3):会话级【桌面工具】覆盖 ───────────────────────────────
 // 修前 `allowDesktopTools` 是【全局唯一】的一把闸(07-autonomy:99),在 buildOpenAiTools 的注册层
 // 决定桌面工具要不要提供给模型;没有任何会话级覆盖。本波加的是【另一把钥匙】,不动那把全局闸:

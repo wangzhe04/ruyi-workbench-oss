@@ -1,7 +1,10 @@
 import { el } from './util.js';
 import { auditionTiming } from './hyperlink-timing.js';
-import { count, positive, rows, refRun, checkedAnalysis, sceneEvidence } from './hyperlink-model.js';
-import { text, note, heading, label, group, badge, button, stepDetails, soleDetails } from './hyperlink-controls.js';
+import { checkedAnalysis, sceneEvidence } from './hyperlink-model.js';
+import { count, positive, rows, refRun } from './hyperlink-core.js';
+import { failedChecks } from './chat-render-primitives.js';
+import { text, note, heading, label, group, badge, button } from './hyperlink-controls.js';
+import { stepDetails, soleDetails } from './hyperlink-evidence.js';
 import { angleMetrics, cueBounds } from './hyperlink-brief-model.js';
 import { bodyEvidence, bodyRank, supportInfo, spaceEvidence, compactCheck, auditionEvidence, referenceEvidence,
   styleComparison, styleReasons, styleComponents, propEvidence, cueSignals, trajectoryEvidence, gripEvidence,
@@ -292,7 +295,7 @@ export function constraintWarnings(item) {
     if (item?.delivery===delivery || problem(status) || problem(item?.[name]?.status) ||
         problem(item?.[name+'Summary']?.status)) labels.push(text(unmet));
   }
-  return labels;
+  return [...labels,...failedChecks(item).map(name=>text('checkFailed',{name}))];
 }
 
 export function evidenceShortcut(hints,pane,item) {

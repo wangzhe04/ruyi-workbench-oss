@@ -78,9 +78,11 @@ function ok(condition, label) {
   releaseResourceLease(independent);
   // A colleague that reserved one document for its whole task does not close the folder to everybody who looks into it.
   const list = inferToolResources('file_list', { root: cwd }, null, cwd, 'read'), shellRun = inferToolResources('powershell_run', {}, null, cwd, 'exec');
+  // Nor to its commands: what they changed is looked up afterwards (12 toolCall). Nobody looks up what a commit took along.
+  const commit = inferToolResources('git_commit', {}, null, cwd, 'exec');
   const task = await acquireResourceLease('crew:one', write('mine.txt'), undefined, undefined, undefined, undefined, { lifetime: true });
-  ok(!resourceBlockers('crew:two', list).length && resourceBlockers('crew:two', shellRun).length === 1 && resourceBlockers('crew:two', read('mine.txt')).length === 1,
-    'a whole-task document lease lets others list the folder, not run commands in it or read that document');
+  ok(!resourceBlockers('crew:two', list).length && !resourceBlockers('crew:two', shellRun).length && resourceBlockers('crew:two', commit).length === 1 && resourceBlockers('crew:two', read('mine.txt')).length === 1,
+    'a whole-task document lease lets others list the folder and run commands in it, not commit it or read that document');
   const look = await acquireResourceLease('crew:two', list, undefined, undefined, undefined, undefined, { yieldOnBusy: true });
   ok(!!look, 'listing the folder goes ahead at once'); releaseResourceLease(look);
   const writing = await acquireResourceLease('crew:one', write('mine.txt'));

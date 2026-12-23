@@ -80,6 +80,12 @@ export function getLocale() {
   return activeLocale;
 }
 
+// 组件自己带的名字：{ name, nameEn }。英文界面优先用 nameEn，没有就用 name。
+export function ownName(row, locale = activeLocale) {
+  const text = value => typeof value === 'string' ? value.trim() : '';
+  return (/^en/i.test(String(locale || '')) && text(row?.nameEn)) || text(row?.name);
+}
+
 export function t(key, params = {}) {
   const value = translate(catalogs, activeLocale, key, params);
   if (value !== undefined) return value;
@@ -147,6 +153,7 @@ export async function setLocale(preferredLocale = 'auto') {
     const previousLocale = localeDispatched ? activeLocale : null;
     activeLocale = catalogs.has(target) ? target : FALLBACK_LOCALE;
     document.documentElement.lang = activeLocale;
+    try { localStorage.setItem(LAST_LOCALE_KEY, activeLocale); } catch { /* 本机偏好不可用 */ }
     applyTranslations();
     localeDispatched = true;
     window.dispatchEvent(new CustomEvent('i18n:change', { detail: { locale: activeLocale, changed: previousLocale !== activeLocale } }));
@@ -156,6 +163,10 @@ export async function setLocale(preferredLocale = 'auto') {
   return run;
 }
 
+// 开机时配置还没到：先用上一次的语言，不按浏览器猜（选了英文的中文系统，修前每次打开都先闪一屏中文）。
+const LAST_LOCALE_KEY = 'wcw.locale';
 export function initI18n(preferredLocale = 'auto') {
-  return setLocale(preferredLocale);
+  let last = '';
+  if (preferredLocale === 'auto') { try { last = localStorage.getItem(LAST_LOCALE_KEY) || ''; } catch { last = ''; } }
+  return setLocale(last || preferredLocale);
 }

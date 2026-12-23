@@ -32,7 +32,7 @@ import { missionStateIcon, icon } from './icons.js';
 // 33 号文 §4「抽屉 failNote 对齐看板」：错误信封的三处判据（稳定码 / wait.label / 人话文本）同样
 // 只留 conversation 那一份，抽屉不再自写弱化版 —— 同一条理由，同一行加三个名字。
 import { stewardThreadHueFor, stewardThreadStateKey, stewardAgoLabel, stewardDeliverableText,
-  stewardErrorCode, stewardErrorText, stewardQueuedWaitLabel, stewardStopReceiptOf, stewardStopReceiptText } from './steward-conversation.js';
+  stewardErrorCode, stewardErrorText, stewardPlainReason, stewardQueuedWaitLabel, stewardStopReceiptOf, stewardStopReceiptText } from './steward-conversation.js';
 // 32 号文 §4（M2-b）：暂停／继续的判据（含 pausableRunOf）搬到叶子 js/run-state.js，2.0 的 run 卡
 // 与 3.0 的看板行同一份。本文件原来那一处 export function pausableRunOf 就地改成 re-export ——
 // 看板/抽屉的既有 import 面（`{ stewardThreadRunAction, stewardThreadStop }` + pausableRunOf）
@@ -43,6 +43,8 @@ export { pausableRunOf };
 // （不跟主题、不跟语言、焦点不归壳管），现在走 js/confirm-panel.js 那一套（建在 js/modal.js 上，
 // 与本文件底部的抽屉浮层共用同一份焦点陷阱/焦点归还语义）。
 import { confirmDanger } from './confirm-panel.js';
+import { describePermission, stewardExemptCategoryLabel } from './permission-summary.js';
+import { createPressGuard } from './prompt-press.js';
 // 121-K7（§2.6 末条「接下来：定时任务最近两条」）：读口与排序判据只有 js/rail-pocket.js 那一份
 // —— 口袋上的那个计数与这里的两行读同一发 GET /api/scheduler/tasks、按同一条规则排序。抽屉
 // 【不自己拼那条请求】，也不写第二份「哪两条才算接下来」（同一件事一处判据的老规矩）。
@@ -226,6 +228,21 @@ export const STEWARD_THREAD_TOOL_LABEL_KEYS = Object.freeze({
   WebSearch: 'stewardShell.drawer.tool.web',
   WebFetch: 'stewardShell.drawer.tool.web',
   TodoWrite: 'stewardShell.drawer.tool.todo',
+  // 如意自己的工具（接服务商的线程用的都是这一批）。修前这张表只认 Claude CLI 的名字，左栏和右栏一律写「用一个工具」。
+  file_read: 'stewardShell.drawer.tool.read', file_list: 'tools.verb.file_list',
+  file_write: 'stewardShell.drawer.tool.write', file_edit: 'stewardShell.drawer.tool.edit',
+  file_delete: 'tools.verb.file_delete', file_move: 'tools.verb.file_move', file_copy: 'tools.verb.file_copy',
+  powershell_run: 'stewardShell.drawer.tool.bash', script_run: 'stewardShell.drawer.tool.bash',
+  shell_start: 'stewardShell.drawer.tool.bash', shell_send: 'stewardShell.drawer.tool.bash', shell_poll: 'stewardShell.drawer.tool.bash',
+  glob: 'stewardShell.drawer.tool.search', file_search: 'stewardShell.drawer.tool.search', codebase_symbol_search: 'stewardShell.drawer.tool.search',
+  spawn_agent: 'stewardShell.drawer.tool.subagent', orchestrate_agents: 'stewardShell.drawer.tool.subagent', wait_agents: 'tools.verb.wait_agents',
+  web_search: 'stewardShell.drawer.tool.web', web_fetch: 'stewardShell.drawer.tool.web', browser_open: 'tools.verb.browser_open',
+  todo_write: 'stewardShell.drawer.tool.todo', mission_update: 'tools.verb.mission_update',
+  git_status: 'tools.verb.git_status', git_diff: 'tools.verb.git_diff', git_log: 'tools.verb.git_log', git_commit: 'tools.verb.git_commit',
+  http_download: 'tools.verb.http_download', media_generate: 'tools.verb.media_generate', motion_build: 'tools.verb.motion_build',
+  desktop_screenshot: 'tools.verb.desktop_screenshot', office_open: 'tools.verb.office_open',
+  toolbox_voice__voice_generate: 'tools.verb.voice_generate', toolbox_voice__voice_status: 'tools.verb.voice_status',
+  toolbox_voice__voice_cancel: 'tools.verb.voice_cancel', toolbox_voice__voice_voices: 'tools.verb.voice_voices',
   // 挂在提问上时 liveTail.tool 就是这个 —— 说「正在用一个工具」是假话，它在【等你】。
   request_user_input: 'stewardShell.drawer.tool.askYou',
 });
@@ -463,6 +480,8 @@ export function createStewardDrawer({
   let missionRows = [];           // GET /api/missions 里与本线程同事项的行（线程行）
   let missionRow = null;          // 其中本线程自己那一行
   let snapshot = null;            // GET /api/missions/:id 的 snapshot（验收项与控制面）
+  const press = createPressGuard();   // 按得准：换了一条的那一小会儿按了不算
+  let askSignature = '';
   let pendingForThread = null;    // GET /api/interventions 里本线程最早的一条未决
   // 117g/117h 的三条迟绑定接线（与 117c 的 setPickTargetHandler 同一纪律：不让抽屉 import 那两个
   // 模块，也不动 steward-shell.js 里被静态锁逐字钉住的那一行构造调用）。
@@ -557,7 +576,7 @@ export function createStewardDrawer({
       note(label ? t('stewardShell.chat.errQueued', { wait: label }) : t('stewardShell.chat.errQueuedPlain'));
       return;
     }
-    note(t('stewardShell.drawer.failed', { error: stewardErrorText(info) || 'failed' }));
+    note(t('stewardShell.drawer.failed', { error: stewardPlainReason(stewardErrorText(info), t) }));
   }
 
   // ── 五态：只经 mission-state.js（全仓唯一判据），人话走 i18n（LABELS 是中文单语） ──────
@@ -917,7 +936,9 @@ export function createStewardDrawer({
     // F5a：状态药丸 = 一枚字形 ＋ 原来那句人话。文字一个字没动（textContent 仍逐字等于
     // stateLabel(...)，既有断言读的就是它），图标只是让扫一眼就分得出在跑／等你／已收工。
     if (stateNode) {
-      const stateValue = threadStateOf(missionRow);
+      // 待决清单与左栏那一行是两趟取数：待决先到时，下面已经摆着「它在问你」，药丸却还说「进行中」。手上有待决就按同一张判定表一起算。
+      const facts = missionRow && pendingForThread ? { ...missionRow, pending: { ...(missionRow.pending || {}), questions: Math.max(1, Number(missionRow.pending && missionRow.pending.questions) || 0) } } : missionRow;
+      const stateValue = threadStateOf(facts);
       clear(stateNode);
       // 117u-G1：药丸的【色】由共享基元按 data-state 说（.steward-tcard-state[data-state=…]，
       // 与对话流卡头同一张表）。这里只把 threadStateOf 的返回值原样写上去 —— 仍然不认字面量。
@@ -973,7 +994,8 @@ export function createStewardDrawer({
     const at = since ? Date.parse(since) : NaN;
     if (Number.isFinite(at)) {
       const seconds = Math.max(0, Math.round((Date.now() - at) / 1000));
-      parts.push(t('stewardShell.drawer.actingSince', { n: seconds }));
+      // 一分钟以上换成「28分钟前」：修前停着等你的线程会写成「1722 秒前有输出」。
+      parts.push(seconds < 60 ? t('stewardShell.drawer.actingSince', { n: seconds }) : t('stewardShell.drawer.actingAgo', { ago: agoLabel(since) }));
     }
     return parts.join(' · ');
   }
@@ -1100,13 +1122,19 @@ export function createStewardDrawer({
     if (!section || !list || !options) return;
     const ask = asksYouNow();
     section.hidden = !ask;
+    if (!ask) askSignature = '';
     const meta = clear(byId('stewardDrawerAskMeta'));
     const answer = byId('stewardDrawerAskAnswer');
     const head = byId('stewardDrawerAskHead');
     if (!ask) return;
     const kind = String(ask.kind || '');
     if (head) head.textContent = t(ASK_HEAD_KEYS[kind] || ASK_HEAD_KEYS.soft);
-    for (const text of ask.texts) list.appendChild(el('li', 'steward-drawer-ask-line', text));
+    // 权限：手上有这条待决的原件就把要做的事说全（命令原文、对哪个文件），不只说「执行命令」—— 看不见内容没法决定。
+    const request = kind === 'permission' && pendingForThread && pendingForThread.type === 'permission' && pendingForThread.input ? pendingForThread : null;
+    const target = request && (request.displayTarget || { name: request.toolName, input: request.input });
+    const view = target ? describePermission({ ...request, displayTarget: target }, { t, humanizeToolName: threadToolLabel, threadFolder: String((session && session.cwd) || (missionRow && missionRow.cwd) || '') }) : null;
+    const lines = view ? [view.text, view.folder].filter(Boolean) : ask.texts;
+    for (const text of lines) list.appendChild(el('li', 'steward-drawer-ask-line', text));
     // permission 多两行：「这一步要动：⟨工具人话⟩（⟨档⟩）」＋ 一枚能不能撤回的徽章。
     // 徽章只说【真的知道】的事：revertible 为真才说「可以撤回」，否则如实说「无法自动撤销」——
     // 两句都由服务端那一位落盘的事实决定（07 的 toolIsRevertible），不许编第三种说法。
@@ -1115,20 +1143,39 @@ export function createStewardDrawer({
         tool: threadToolLabel(ask.toolName),
         tier: t(ASK_TIER_KEYS[String(ask.tier || '')] || ASK_TIER_KEYS.exec),
       })));
-      const badge = el('li', 'steward-drawer-ask-meta-line',
-        t(ask.revertible === true ? 'stewardShell.drawer.askRevertible' : 'stewardShell.drawer.askIrreversible'));
-      badge.dataset.revertible = ask.revertible === true ? '1' : '0';
-      meta.appendChild(badge);
+      const reasons = ((request && request.exemptCategories) || []).map(key => stewardExemptCategoryLabel(key, t)).join(' · ');
+      if (reasons) meta.firstElementChild.textContent = reasons;   // 为什么停下来问（删数据 · 推送远端）比「会动系统」具体
+      if (request?.ownFolder !== true) {   // 只写组件自己的文件夹时没有要撤销的改动
+        const badge = el('li', 'steward-drawer-ask-meta-line',
+          t(ask.revertible === true ? 'stewardShell.drawer.askRevertible' : 'stewardShell.drawer.askIrreversible'));
+        badge.dataset.revertible = ask.revertible === true ? '1' : '0';
+        meta.appendChild(badge);
+      }
     }
     if (meta) meta.hidden = !meta.firstChild;
     // 自由输入只对「答一句话」有意义。permission／plan／pool 是按一下的事，留着输入框只会让人
     // 以为要打完字才算数（真机上那两枚「允许／拒绝」就是这么被当成背景的）。
     if (answer) answer.hidden = kind === 'permission' || kind === 'plan' || kind === 'pool';
+    // 换了一条要你决定的事，或同一条的说法变了：那一小会儿按了不算（prompt-press.js）。
+    const signature = [kind, String(pendingForThread && pendingForThread.id || ''), lines.join('\n'), Boolean(view && view.complete)].join('|');
+    if (kind === 'permission' && signature !== askSignature) press.changed();
+    askSignature = signature;
     for (const reply of askOptionReplies()) {
+      // 屏上没写全就不给「允许」：换成「看详情」，打开工作台那一个弹窗。
+      if (reply.kind === 'permission' && reply.behavior === 'allow' && !(view && view.complete)) {
+        const details = el('button', 'steward-drawer-reply', t('promptQueue.row.details'));
+        details.type = 'button';
+        details.dataset.replyKind = 'details';
+        const raw = request && { type: 'permission', sessionId, title: request.title, requestedAt: Date.parse(request.requestedAt) || 0, deadlineAt: Number(request.deadlineAt) || 0, payload: { ...request, requestId: reply.interventionId } };
+        details.onclick = () => doc().dispatchEvent(new CustomEvent('ruyi:open-prompt', { detail: { id: reply.interventionId, raw } }));
+        options.appendChild(details);
+        continue;
+      }
       const button = el('button', 'steward-drawer-reply', reply.label);
       button.type = 'button';
       button.dataset.replyKind = reply.kind;
-      button.onclick = () => runQuickReply(reply);
+      if (reply.kind === 'permission') press.watch(button, reply.interventionId);
+      button.onclick = event => { if (reply.kind !== 'permission' || press.accepts(reply.interventionId, event)) runQuickReply(reply); };
       options.appendChild(button);
     }
   }
@@ -1509,7 +1556,9 @@ export function createStewardDrawer({
     if (pendingAskFocus === sessionId && sessionId && drawerReadQuality.session.state === 'ok'
       && drawerReadQuality.pending.state === 'ok') {
       const active = doc().activeElement;
-      if ((active !== byId('stewardDrawerTitle') && active !== doc().body) || focusAsk()) pendingAskFocus = '';
+      // The frame takes the focus when the view changes (shell-mode focusAnchors); nobody is typing in it.
+      const idle = [byId('stewardDrawerTitle'), byId('stewardShell'), doc().body].includes(active);
+      if (!idle || focusAsk()) pendingAskFocus = '';
     }
     renderLastSay();
     renderQuickReplies();
@@ -2200,6 +2249,8 @@ export function createStewardDrawer({
     isOpen,
     // 117h「现在这一件」与 117g 顶栏复用：当前线程与 chip 控件本体（同一份数据，不复制状态）。
     currentSessionId: () => sessionId,
+    // 正摆着一件要你决定的事：看板不替你换线程。
+    asksDecision: () => Boolean(sessionId && isOpen() && ['permission', 'question', 'plan', 'pool'].includes(String((pendingForThread && pendingForThread.type) || ''))),
     // 117g/117h：三条迟绑定接线 + 挂法开关（构造调用那一行被 steward-drawer.static I3 逐字钉住，
     // 新依赖一律走 setter，不加构造参数）。
     setClassicWindow: handler => { openClassicWindow = typeof handler === 'function' ? handler : null; },
