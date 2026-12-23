@@ -5643,6 +5643,8 @@ async function streamChat(req, res) {
   // 抛回路由由 sendError 写标准信封,这里不能抢先 res.end() 把它变成一个空的 200。
   let started = false;
   const onStart = () => {
+    // 13br:页面在线程装载的这一会儿里走了(关掉、按了停止),它手里还留着这句话。回合还没登记,到此为止。
+    if (body.stillThere && !body.stillThere()) throw Object.assign(new Error('the page has gone'), { code: 'thread.page_gone' });
     started = true;
     // Lowest-latency streaming on loopback: no Nagle batching, flush headers immediately.
     try { req.socket.setNoDelay(true); } catch { /* ignore */ }

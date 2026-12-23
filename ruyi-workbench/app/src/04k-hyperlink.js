@@ -89,7 +89,7 @@ Object.assign(RuyiHyperLink, (() => {
       const late = waiting.includes(component);
       if (module.server) {
         entry = component && entryFor(module, config, ctx);
-        // The person at the page sees what a component made also when this thread may not use it (13bk). Without entry
+        // The person at the page sees what a component made also when this thread may not use it (13bq). Without entry
         // nothing is asked, called or offered.
         const known = entry || ctx?.viewer && component && (late ? toolboxMcpEntry(component) : entryFor(module, config, {...ctx, session:null}));
         if (known && (!module.statusTool || mcpToolAllowed(known, module.statusTool))) {
@@ -1346,7 +1346,7 @@ Object.assign(RuyiHyperLink, (() => {
     const rows=[...access(config,ctx).rows.values()];
     return {ids:new Set(rows.filter(row=>row.limited).map(row=>row.module.id)),shelf:rows.find(row=>row.module.actions?.library)?.module.id};
   }
-  // For the window of a person (13bk): where the records of a folder lie, and the jobs behind some runs in it. Both only read.
+  // For the window of a person (13bq): where the records of a folder lie, and the jobs behind some runs in it. Both only read.
   const ledger=real=>{ const key=sha(real); return {id:key.slice(0,16),dir:path.join(paths.data,'hyperlink',key)}; };
   async function family(dir,runs) {
     const only=new Set(runs);

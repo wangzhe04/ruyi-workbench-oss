@@ -4,7 +4,7 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 194,
-    "providedSymbols": 5710,
+    "providedSymbols": 5712,
     "requiredSymbols": 5492,
     "edges": 1236,
     "forwardEdges": 74,
@@ -24618,7 +24618,7 @@
       ]
     },
     {
-      "file": "13bk-hyperlink-page.js",
+      "file": "13bq-hyperlink-page.js",
       "order": 129,
       "layer": "unclassified",
       "note": "The HyperLink window of a person: looks at the works of a thread, also those of components it may not call and of folders it worked in before; no model path (155, 3.2)",
@@ -34242,12 +34242,14 @@
       ]
     },
     {
-      "file": "13bl-thread-say.js",
+      "file": "13br-thread-say.js",
       "order": 147,
       "layer": "unclassified",
       "note": "The one entry for the words of a person to a thread, from both views: decides between answer, running turn and new turn (155, 3.2; called only through ThreadHooks)",
       "provides": [
+        "DECIDE_AGAIN",
         "SAY_REFUSED",
+        "sayRefusedAs",
         "sayToThread"
       ],
       "requires": [
@@ -55413,142 +55415,10 @@
       "direction": "backward"
     },
     {
-      "from": "13bk-hyperlink-page.js",
-      "to": "00-boot.js",
-      "symbols": [
-        "RuyiHyperLink",
-        "apiFailure",
-        "apiSessionIdInvalid",
-        "apiSessionNotFound",
-        "fsp",
-        "json",
-        "path"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "13bk-hyperlink-page.js",
-      "to": "01-config.js",
-      "symbols": [
-        "readConfig",
-        "readJsonBody",
-        "safeSessionId",
-        "send"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "13bk-hyperlink-page.js",
-      "to": "01e-permission-modes.js",
-      "symbols": [
-        "resolvePermissionMode"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "13bk-hyperlink-page.js",
-      "to": "02-session-store.js",
-      "symbols": [
-        "SESSION_LOAD_OMIT_PROVIDER",
-        "loadSession"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "13bk-hyperlink-page.js",
-      "to": "03-bridge-guard.js",
-      "symbols": [
-        "remoteUncDenialResolved"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "13bk-hyperlink-page.js",
-      "to": "07-autonomy.js",
-      "symbols": [
-        "nativeToolGate"
-      ],
-      "direction": "backward"
-    },
-    {
       "from": "13bl-data-folders.js",
       "to": "13bk-data-backup-format.js",
       "symbols": [
         "DataBackupFormat"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "13bl-thread-say.js",
-      "to": "00-boot.js",
-      "symbols": [
-        "apiFailure",
-        "apiSessionIdInvalid",
-        "apiSessionNotFound",
-        "json"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "13bl-thread-say.js",
-      "to": "01-config.js",
-      "symbols": [
-        "keepJsonBody",
-        "readJsonBody",
-        "safeSessionId",
-        "send"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "13bl-thread-say.js",
-      "to": "02-session-store.js",
-      "symbols": [
-        "ThreadHooks"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "13bl-thread-say.js",
-      "to": "04-permission-runtime.js",
-      "symbols": [
-        "redact"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "13bl-thread-say.js",
-      "to": "06i-steward-core.js",
-      "symbols": [
-        "StewardHooks",
-        "stewardSanitizeText"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "13bl-thread-say.js",
-      "to": "10-context-governance.js",
-      "symbols": [
-        "streamChat"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "13bl-thread-say.js",
-      "to": "13j-steward-tool-base.js",
-      "symbols": [
-        "stewardFail",
-        "stewardRawKind",
-        "stewardReadSessionHead"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "13bl-thread-say.js",
-      "to": "13k-steward-threads.js",
-      "symbols": [
-        "stewardLaunchTurn",
-        "stewardLaunchingTurns"
       ],
       "direction": "backward"
     },
@@ -55737,6 +55607,138 @@
       "to": "13y-external-bot-credentials.js",
       "symbols": [
         "ExternalBotCredentials"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bq-hyperlink-page.js",
+      "to": "00-boot.js",
+      "symbols": [
+        "RuyiHyperLink",
+        "apiFailure",
+        "apiSessionIdInvalid",
+        "apiSessionNotFound",
+        "fsp",
+        "json",
+        "path"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bq-hyperlink-page.js",
+      "to": "01-config.js",
+      "symbols": [
+        "readConfig",
+        "readJsonBody",
+        "safeSessionId",
+        "send"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bq-hyperlink-page.js",
+      "to": "01e-permission-modes.js",
+      "symbols": [
+        "resolvePermissionMode"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bq-hyperlink-page.js",
+      "to": "02-session-store.js",
+      "symbols": [
+        "SESSION_LOAD_OMIT_PROVIDER",
+        "loadSession"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bq-hyperlink-page.js",
+      "to": "03-bridge-guard.js",
+      "symbols": [
+        "remoteUncDenialResolved"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bq-hyperlink-page.js",
+      "to": "07-autonomy.js",
+      "symbols": [
+        "nativeToolGate"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13br-thread-say.js",
+      "to": "00-boot.js",
+      "symbols": [
+        "apiFailure",
+        "apiSessionIdInvalid",
+        "apiSessionNotFound",
+        "json"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13br-thread-say.js",
+      "to": "01-config.js",
+      "symbols": [
+        "keepJsonBody",
+        "readJsonBody",
+        "safeSessionId",
+        "send"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13br-thread-say.js",
+      "to": "02-session-store.js",
+      "symbols": [
+        "ThreadHooks"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13br-thread-say.js",
+      "to": "04-permission-runtime.js",
+      "symbols": [
+        "redact"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13br-thread-say.js",
+      "to": "06i-steward-core.js",
+      "symbols": [
+        "StewardHooks",
+        "stewardSanitizeText"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13br-thread-say.js",
+      "to": "10-context-governance.js",
+      "symbols": [
+        "streamChat"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13br-thread-say.js",
+      "to": "13j-steward-tool-base.js",
+      "symbols": [
+        "stewardFail",
+        "stewardRawKind",
+        "stewardReadSessionHead"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13br-thread-say.js",
+      "to": "13k-steward-threads.js",
+      "symbols": [
+        "stewardLaunchTurn",
+        "stewardLaunchingTurns"
       ],
       "direction": "backward"
     },

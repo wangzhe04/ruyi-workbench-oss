@@ -742,7 +742,7 @@ function stewardRecordFailedLaunch(sessionId, result, outcomeMeta) {
 const stewardLaunchingTurns = new Set();
 function stewardLaunchTurn(input, tool) {
   const launchSid = String(input.sessionId || '');
-  // byUser:用户亲手打给这条线程的话(13bl,管家右栏那一种)。它是用户自己说的 —— 不盖管家的出身标、不写 launchedBy,
+  // byUser:用户亲手打给这条线程的话(13br,管家右栏那一种)。它是用户自己说的 —— 不盖管家的出身标、不写 launchedBy,
   // 「读过外部内容」的标记也按用户亲发清掉(10)。别的都是管家转述或自己写的,照旧盖。
   const outcomeMeta = input.byUser === true ? null : STEWARD_LAUNCH_META;
   if (launchSid) stewardLaunchingTurns.add(launchSid);
@@ -1326,7 +1326,7 @@ async function stewardImplThreadContinue(args, ctx, config) {
   // 117l D2(§11.9;用户第四轮走查第 1、6 条):这里原本只有一道 activeChildren.has -> steward.busy,
   // 两头都错(等回答的线程也算「忙」;没命中时 stewardLaunchTurn 又会 supersede 掉它)。现在按
   // 【目标状态】选通道,判定与执行的单点在 13h(经 StewardHooks.relayDeliver 延迟绑定,零前向边;
-  // 四条通道各自的理由写在那里的头注),用户亲手打的话(13bl)走的是同一个实现。
+  // 四条通道各自的理由写在那里的头注),用户亲手打的话(13br)走的是同一个实现。
 
   // 125-P0(42 号文 §1 ①):上一回合是被【停】下来的,就别自动往里递话 —— 用户按的停也好、别处
   // 掐的也好,那是一次明确的意思表示。判据在 06i 一处(本文件不自己算),排在权限闸【之前】:

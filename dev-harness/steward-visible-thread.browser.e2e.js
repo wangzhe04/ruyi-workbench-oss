@@ -79,7 +79,9 @@ function png(w, h) {
     await ev(`document.querySelector('#railList [data-session-id="${ids.hidden}"] .steward-board-thread-title').click(), true`);
     await until(`window.state.currentSession?.id === '${ids.hidden}' ? 1 : null`);
     await ev(`(() => { const i = document.getElementById('promptInput'); i.focus(); i.value = 'LONG 一直写'; i.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('sendBtn').click(); return true; })()`);
-    ok(Boolean(await until(`window.state.streaming ? 1 : null`)) && await running(), 'V0b 工作台那条在跑');
+    // 页面先画「在跑」，服务端那边随后才登记上
+    let live = false; if (await until(`window.state.streaming ? 1 : null`)) for (let i = 0; i < 100 && !(live = await running()); i++) await sleep(50);
+    ok(live, 'V0b 工作台那条在跑');
 
     /* ── V1 图与读法 ── */
     await clear();

@@ -5103,7 +5103,7 @@ function isUntitledSessionTitle(title) {
 }
 
 // Where the thread worked before, newest first. Its HyperLink works stay in the ledger of that folder, and the window finds them
-// there (13bk). Only a folder change writes this, and the folder it is in now is never on the list.
+// there (13bq). Only a folder change writes this, and the folder it is in now is never on the list.
 const FORMER_FOLDERS_MAX = 8;
 function rememberFormerFolder(session, next) {
   const key = dir => process.platform === 'win32' ? dir.toLowerCase() : dir, before = String(session.cwd || '');
@@ -5197,7 +5197,7 @@ async function createSession({ title, cwd, origin, engineRoute, identity }) {
   return session;
 }
 
-// ThreadHooks.say(req, res)  人对线程说话的唯一入口,由 13bl 填(它要够到引擎、待决与仲裁器,路由在它前面)。
+// ThreadHooks.say(req, res)  人对线程说话的唯一入口,由 13br 填(它要够到引擎、待决与仲裁器,路由在它前面)。
 const ThreadHooks = {};
 
 // 3.2(155 号文 §3.2 第 3 条):开线程的唯一入口。线程是谁开的只决定下面这张表里的几格(谁替你做决定、收件箱管不管它),

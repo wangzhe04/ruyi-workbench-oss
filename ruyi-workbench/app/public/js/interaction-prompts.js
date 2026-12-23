@@ -12,8 +12,15 @@ import { t } from './i18n.js';
 import { buildModal as openModal, focusFirstInteractive, installFocusTrap } from './modal.js';
 // 135：多条提问／权限排队 + 右下角「等你处理」小窗（排队、计时、对账都在叶子里，弹窗长相仍归本域）。
 import { createPromptQueue } from './prompt-queue.js';
+import { questions } from './thread-say.js';
 import { createPressGuard, PRESS_SETTLE_MS } from './prompt-press.js';
 import { createViewingTracker } from './presence-viewing.js';
+
+// 打的字能不能当回答，看动笔之前这一页有没有摆出那道题（thread-say.js）。题摆出来不到一秒就动笔的也不算：那句话是写给上一刻的。
+function shownQuestions(queue) {
+  questions.shown = (id, begun) => queue.list().filter(item => item.type === 'question' && item.sessionId === id && begun - item.addedAt > 800).map(item => item.id);
+  questions.look = () => { void queue.reconcile(); };
+}
 
 export function createInteractionPromptsDomain({
   apiErrText = error => String(error && error.message || error || ''),
@@ -60,7 +67,7 @@ const promptQueue = createPromptQueue({
     return results.filter(r => r.ok).map(r => r.id);
   },
 });
-setTimeout(() => promptQueue.start(), 1500);   // 首拍对账：刷新前就挂着的、别的页面发起的申请
+shownQuestions(promptQueue); setTimeout(() => promptQueue.start(), 1500);   // 首拍对账：刷新前就挂着的、别的页面发起的申请
 // 2026-10（用户：「如果用户在看提问、权限，管家被立刻唤醒也不要插手」）：此刻摆在用户面前、而且人在跟前的线程，
 // 经事件流的在场信号 viewing 报给服务端（13i 在场门扣住它们的待决、13k 代批工具拒绝动手）。候选三处：开着的
 // 权限／提问弹窗、展开的待办小窗（promptQueue 给），以及管家视角里开着的焦点栏 —— 它那条线程正有待决时。

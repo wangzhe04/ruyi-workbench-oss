@@ -1,25 +1,31 @@
-// What a person says to a thread, sent from either view (155, 3.2). The page does not choose the way: src/13bl-thread-say.js
+// What a person says to a thread, sent from either view (155, 3.2). The page does not choose the way: src/13br-thread-say.js
 // looks at the thread at that moment and answers what became of the words.
 //
-//   words     { sessionId, message, attachments?, mode?, whenIdle, ... }
+//   words     { sessionId, message, attachments?, mode?, typed?, whenIdle, ... }
+//   begun     when the person began to write this sentence. Left out: the words of a button, they never answer a question.
+//             Typed words answer only a question that stood on this page before that (`questions`): the server gets its number
+//             in `asked`. Otherwise it refuses once and says which question it is; then the person knows, and the same words count
 //   whenIdle  'stream'  an idle thread answers on this response (the workbench draws the turn as it comes)
 //             'run'     the turn runs by itself (the column reads the thread)
 //             'tell'    nothing is started, the answer says that the thread is idle
 //
 // -> { channel:'turn', stream? } | { channel:'steer', queued, injected } | { channel:'answer' }
-// Thrown when the words reached nobody: the caller keeps them in the box, and apiErrText has the sentence for the reason.
-import { apiRaw, apiErrorInfo } from './net.js';
+// Thrown with a `status` when the server answered no: then the words reached nobody. They go back to the draft of their thread,
+// and apiErrText has the sentence for the reason. Thrown without one when no answer came: nobody knows.
+import { apiRaw } from './net.js';
 
-export async function sayToThread(words, { signal } = {}) {
-  const res = await apiRaw('/api/chat/say', { method: 'POST', signal, body: JSON.stringify(words) });
+// The questions of a thread that this page showed before a moment, and "look again". Filled by interaction-prompts.js.
+export const questions = { shown: () => [], look: () => {} };
+const told = new Map();   // question -> its thread: the person was sent to look at it
+
+export async function sayToThread({ begun, ...words }, { signal } = {}) {
+  const asked = begun === undefined ? [] : [...questions.shown(words.sessionId, begun), ...[...told].filter(([, thread]) => thread === words.sessionId).map(([question]) => question)];
+  const res = await apiRaw('/api/chat/say', { method: 'POST', signal, body: JSON.stringify({ ...words, asked }) });
+  if (res.status === 409) {
+    questions.look();   // perhaps for something this page has not seen yet
+    const refused = await res.clone().json().catch(() => null);
+    if (refused?.error?.params?.question) told.set(refused.error.params.question, words.sessionId);
+  }
   if (!res.ok) throw Object.assign(new Error((await res.text()) || `HTTP ${res.status}`), { status: res.status });
   return /ndjson/.test(res.headers.get('content-type') || '') ? { channel: 'turn', stream: res } : res.json();
-}
-
-// The server looked and did not take the words. Anything else that goes wrong is a failure of the turn itself.
-// While the program is paused (a backup, a move of the data, closing) it refuses before anything happens. The words go back
-// only into an empty box; otherwise they stay in the chat, with the reason below them.
-export function saidToNobody(error, boxFree = true) {
-  const code = String(apiErrorInfo(error).code || '');
-  return /^(?:thread|steer)\./.test(code) || boxFree && ['work_data.maintenance_busy', 'work_data_setup.busy', 'desktop_lifetime.closing'].includes(code);
 }

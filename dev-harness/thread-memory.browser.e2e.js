@@ -74,9 +74,13 @@ const memory = (name, body) => ({ name, description: name + '的时候用', type
     await bench(b); await open(a);
     await fx.request('POST', '/api/chat/say', { sessionId: a.id, message: '请记住第三条', whenIdle: 'run' });
     ok(Boolean(await until(`${seen} && ${card}.textContent.includes('先说结论') ? 1 : null`, 500)), 'M3.1 又做完一轮:新的一张自己出现');
+    // 工作台也开着同一条、同一张卡也摆着:在右栏里处理掉,工作台那张不能留着(再点只会「应用失败」)。
+    const inBench = `document.querySelector('#messages .memory-proposal-card')`; await bench(a);
+    ok(Boolean(await until(`${inBench} ? 1 : null`)), 'M3.1b 工作台打开同一条:同一张卡也在'); await open(a); await until(`${seen} ? 1 : null`);
     await ev(`${card}.querySelector('.memory-proposal-actions .mini:not(.primary)').click(), true`);
     await until(`${card} ? null : 1`); await sleep(400);
     ok((await fx.request('POST', '/api/memory/proposal', { sessionId: a.id, replay: true })).json?.proposal == null && q(await kept(a)) === q(['报价保留两位小数']), 'M3.2 忽略:没有存,也不再等着');
+    ok(!await ev(`Boolean(${inBench})`), 'M3.3 工作台里那张同时没了');
     ok(fx.exceptions.length === 0, `M9 页面没有报错(got ${q(fx.exceptions).slice(0, 300)})`);
   } catch (error) { ok(false, 'fixture failure: ' + (error.stack || error)); }
   finally { if (fx) await fx.close(); }

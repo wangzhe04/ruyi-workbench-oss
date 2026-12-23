@@ -327,7 +327,7 @@ const routes = [...new Set([
 // 输入框（全仓唯一一处并发上限控件），写值仍然只有看板那一条 saveConfigPartial。
 // 155 F20 再重钉：多两条既有的压缩端点。命令面板「压缩上下文」在管家视角里压的是本栏这条线程（修前压的是工作台里看不见的那条），
 // 走哪一条按这条线程的引擎定，与工作台那一份（chat-stream-runtime compactContext）同一对端点，后端零新增面。
-// 155 §3.2 再重钉：发话移出本文件 —— steward-thread-composer.js → thread-say.js → POST /api/chat/say，两个视角同一个入口（13bl 判通道）。
+// 155 §3.2 再重钉：发话移出本文件 —— steward-thread-composer.js → thread-say.js → POST /api/chat/say，两个视角同一个入口（13br 判通道）。
 // 抽屉自己的路由面因此少一条；那一条由 F4 钉在 thread-say.js 里，全前端恰好一处。
 const ALLOWED = [
   '/api/agent-runs/', '/api/agent/compact', '/api/chat/answer', '/api/config', '/api/interventions',

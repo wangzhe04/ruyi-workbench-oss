@@ -65,6 +65,14 @@ async function exerciseNavigation() {
     await settled(shownBefore, () => current() !== initial);
     await wait(() => chats.length > 0);
     const made = current();
+    // The service refused it (503): the words come back to the thread they were written for.
+    await wait(() => $('promptInput').value === 'for the new thread');
+    // Pressed twice before the thread is there: the words in the box are for the new one, the old draft stays.
+    edit('half a sentence here'); $('newSessionBtn').click(); await wait(() => releaseCreate); const firstRelease = releaseCreate; releaseCreate = null;
+    edit('for the newest thread'); $('newSessionBtn').click(); await wait(() => releaseCreate); const twice = shown, secondRelease = releaseCreate; firstRelease(); await frame(); secondRelease();
+    await settled(twice, () => current() !== made);
+    const newest = current();
+    const pressedTwice = [$('promptInput').value, JSON.parse(localStorage.getItem('wcw.drafts') || '{}')[made]];
     // A creation that fails sends nothing and leaves the words where they are.
     await wait(() => !$('sendBtn').disabled);
     const kept = JSON.parse(localStorage.getItem('wcw.drafts') || '{}')[initial];
@@ -74,7 +82,7 @@ async function exerciseNavigation() {
     edit('not lost'); $('sendBtn').click();
     releaseCreate();
     await frame(); await frame(); await frame();
-    return { early, count: chats.length, toNew: chats[0].sessionId === made, message: chats[0].message, kept, afterFailure: [current() === made, $('promptInput').value] };
+    return { early, pressedTwice, count: chats.length, toNew: chats[0].sessionId === made, message: chats[0].message, kept, afterFailure: [current() === newest, $('promptInput').value] };
   }
   try {
     const initial = current();
@@ -161,7 +169,7 @@ async function exerciseDoctor() {
     assert.deepEqual(result.selectedNames, ['new-upload.txt']);
     // Words and attachments stay with their own thread: back in the first one are the draft it had when "new" was pressed and its own two files.
     assert.deepEqual(result.superseded, { sameSession:true, draft:['original','original'], names:['attached.txt','already-uploading.txt'] });
-    assert.deepEqual(result.sent, { early:0, count:1, toNew:true, message:'for the new thread', kept:'draft of the old thread', afterFailure:[true, 'not lost'] });
+    assert.deepEqual(result.sent, { early:0, pressedTwice:['for the newest thread', 'half a sentence here'], count:1, toNew:true, message:'for the new thread', kept:'draft of the old thread', afterFailure:[true, 'not lost'] });
     assert.equal(result.switchReads.length, 1);
     const lite = await fx.request('GET', result.switchReads[0]);
     assert.deepEqual(Object.keys(lite.json).sort(), ['contextWindowResolved','models','ok']);

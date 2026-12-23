@@ -67,7 +67,7 @@ flowchart LR
 - `POST /api/provider/test`:测试某 provider 连接 / 拉模型(需 UI token)。
 - `GET/POST /api/sessions`、`/api/sessions/<id>`:会话列表、创建、改名/删除/置顶。
 - `POST /api/upload`:保存附件到本地数据目录。
-- `POST /api/chat/say`:人对一条线程说话的唯一入口(3.2,`src/13bl-thread-say.js`),工作台与管家右栏都用它。话往哪儿走由服务端看线程此刻的状态定:在等回答 → 就是回答;在等批准 / 排队 → 不收;在跑 → 插话;空闲 → 新回合(`whenIdle`:`stream` 就在这个响应上流、`run` 自己跑、`tell` 只说它空着)。
+- `POST /api/chat/say`:人对一条线程说话的唯一入口(3.2,`src/13br-thread-say.js`),工作台与管家右栏都用它。话往哪儿走由服务端看线程此刻的状态定:在等回答 → 就是回答,前提是请求的 `asked` 里有那道题的编号(页面摆出过它),没看见题就说的话、按钮替他说的话都不收;在等批准 / 排队 → 不收;在跑 → 插话;空闲 → 新回合(`whenIdle`:`stream` 就在这个响应上流、`run` 自己跑、`tell` 只说它空着)。
 - `POST /api/chat/stream`:在这条线程上跑一个回合,返回 NDJSON 事件流(`say` 的下半截;页面不直接用它发话)。
 - `POST /api/chat/answer`:回传 AskUserQuestion 的回答(interactive 引擎)。
 - `POST /api/stop`:停止当前回合。
