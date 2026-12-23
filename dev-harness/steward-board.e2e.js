@@ -593,6 +593,8 @@ try {
 
   // ── ② 左栏：分组、验收 a/b、等待原因、chip ─────────────────────────────────────
   // 121-K4-2：不再需要「点开」这一步 —— 左栏常开。这里只等它把两件任务都画出来。
+  // 权限与模型两枚 chip 读的是线程清单，它在开机里比左栏晚到一拍：等它到了、画上了再拍。
+  await waitForEval(cdp, `window.state.sessions.length && document.querySelector('#railList .steward-board-thread[data-session-id="${created.C}"] .steward-chip') ? 1 : null`, 200);
   const opened = await waitForEval(cdp, `(() => {
     const snapshot = ${BOARD};
     return snapshot.groups.length >= 2 ? snapshot : null;
