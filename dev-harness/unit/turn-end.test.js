@@ -275,6 +275,18 @@ test('a woken turn goes on with the plan of the turn before it, and the next wor
   assert.equal(app.SessionExecutionHooks.planAtStart({ turnSeq: 5, todos: plan, stewardLastTurn: { seq: 4, todosStartSig: 'x' } }, true), app.sessionTodosSignature(plan));
 });
 
+test('words that a running turn has taken in are not lost when it is stopped or fails', async () => {
+  for (const end of ['stop', 'fail']) {
+    const turn = await engines.run('provider', { end, atGate: async id => { app.activeChildren.get(id).steerQueue.push({ text: 'Also add a table.', mode: 'queue' }, 'And a title.'); } });
+    const said = turn.session.messages.filter(row => row.role === 'user').map(row => [row.content, row.steered === true]);
+    assert.deepEqual(said, [['Write the report.', false], ['Also add a table.', true], ['And a title.', true]], end);
+    assert.deepEqual(turn.events.filter(event => event.type === 'steered').map(event => event.text), ['Also add a table.', 'And a title.'], end);
+    const next = await engines.run('provider', { session: turn.session, message: 'Go on.', script: { file: false } });
+    const sent = engines.state.requests[0].messages.filter(row => row.role !== 'system').map(row => row.role + ':' + JSON.stringify(row.content));
+    assert.ok(next.result, end); assert.ok(sent.some(row => row.includes('Also add a table.')) && sent.some(row => row.includes('And a title.')), end + ': the next answer knows them ' + sent.join(' | '));
+  }
+});
+
 test('what is worth remembering is looked for once at the end of a turn, and only in what the user said', async () => {
   const judged = [], card = { decision: 'propose', confidence: 0.95, durability: 'durable', name: 'Reports as Markdown', description: 'When a report is written', type: 'preference', scope: 'project', body: 'Reports are written as Markdown files with a short summary first.', reason: 'The user said so.' };
   const { textFrames } = require('../lib/fake-openai-provider');

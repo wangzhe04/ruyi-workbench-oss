@@ -3622,12 +3622,11 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     return lastCall || { httpError: 'no endpoint available', text: '', reasoning: '', toolCalls: [] };
   };
 
-  // 硬停(工具轮次上限 / 预算保护)时队列里还有插话:这一回合不能再发模型调用了,但也不许把已接受的插话静默丢掉 ——
+  // 回合不再发模型调用了(工具轮次上限 / 预算保护 / 用户停止 / 出错),队列里还有插话:已经接受的话不许静默丢掉 ——
   // 在边界把它记进会话(providerHistory + 带 steered 标记的正文,与平常的注入同一条路),下一条消息时模型就能看到。
-  const recordSteersAtHardStop = async () => {
-    if (!Array.isArray(reg.steerQueue) || !reg.steerQueue.length) return;
-    const n = await drainSteerQueue(reg, session, onEvent);
-    if (n) onEvent({ type: 'stderr', text: `[插话] 本回合已停止新增模型调用,${n} 条插话已记入会话,下一条消息时模型会看到` });
+  const recordSteersAtHardStop = async save => {
+    const n = await drainSteerQueue(reg, session, onEvent, save);
+    if (n) onEvent({ type: 'stderr', text: `[插话] 这一回合不再调用模型了,${n} 条插话已记入会话,下一条消息时模型会看到` });
   };
 
   try {
@@ -4910,10 +4909,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // The loop already pushed assistant/tool messages into providerHistory. Close a dangling user turn when we
   // stopped before any assistant reply (keeps the next request valid for endpoints that insist on alternation).
   // 用户的话留着:修前是把它弹掉,「先停一下」之后再说「继续」,模型根本不知道刚才问了什么。产物自检那条提示是程序加的,仍然去掉。
-  if (wasStopped && session.providerHistory.at(-1)?.role === 'user') {
-    if (selfCheckRound) session.providerHistory.pop();
-    else session.providerHistory.push({ role: 'assistant', content: UNANSWERED_NOTE });
-  }
+  if (wasStopped && selfCheckRound && session.providerHistory.at(-1)?.role === 'user') session.providerHistory.pop();
   // 停止(或异常)落在一批工具中途:批里后面的调用既没执行也没回复,落盘的历史留下孤儿 tool_call。下一回合开头的
   // 配对自愈会补上,但措辞是「上次回会在执行该工具时中断,结果未保存」并发一条 🛠 系统消息 —— 对一次正常的停止是误导。
   // 这里在收尾时就把末尾那批补齐,说清楚是回合停了、调用没执行(与批内 loop/steer 跳过的逐条配对同形)。
@@ -4931,6 +4927,9 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       }
     }
   }
+  // 停止或出错前已经收下的插话(页面说过「已递到」):排在上面那批的回应之后,不能插进工具调用与它的回应之间。
+  await recordSteersAtHardStop(false).catch(() => {});
+  if (wasStopped && session.providerHistory.at(-1)?.role === 'user') session.providerHistory.push({ role: 'assistant', content: UNANSWERED_NOTE });
   // v1.4-OSS 用量看板: this turn's row of the monthly cost ledger (zero-token turns have none).
   // Cost comes from the provider's optional pricing (null when unpriced); estimated turns are flagged.
   const ledger = [];

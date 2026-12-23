@@ -4993,7 +4993,9 @@ async function runSessionTurn(input) {
   // 位置在两道 4xx 闸门(STEWARD_SESSION_FORBIDDEN / SESSION_TURN_BUSY_ELSEWHERE)之后:被挡回去的
   // 那一发没有跑成任何回合,不该留下「上次用的」。旁路记账,不 await、失败静默。
   const engineRouteScope = sessionEngineRouteScopeOverrides.has(session.id) ? sessionEngineRouteScopeOverrides.get(session.id) : session.engineRouteScope;
-  if (source === 'http' && engineRouteScope !== 'thread') {
+  // 同一个道理:引擎是管家挑的,用户只是在里面说了一句话 —— 管家右栏里打的字(13bl,byUser)和管家开的线程(createdBy)都不记。
+  // 用户自己在那条线程上换引擎,走的是线程头那条 PATCH(写入点①),照旧记。
+  if (source === 'http' && body.byUser !== true && session.createdBy !== 'steward' && engineRouteScope !== 'thread') {
     void rememberLastUsedEngineRoute(inferSessionEngineRoute(routeSource) || sessionEngineRouteFromConfig(config), storedConfig);
   }
   // 127 波 2-quater B2(45 号文 §2-quater.2 闸 6(b)「会话级粘性污染位」)清除点:用户【亲发】的下一条消息。
@@ -5003,8 +5005,7 @@ async function runSessionTurn(input) {
   // 位置:两道 4xx 闸门之后(被挡回去的那一发没有跑成任何回合),引擎分派之前 —— 清的是内存里这一份会话,
   // 随回合起手那一次 saveSession 落盘(09 runOpenAiTurn 推入用户消息之后、第一次调模型之前),所以这一回合里任何一条权限待决
   // 出现时,盘上与活回合里读到的都已经是清过的。插话(/api/steer)不清:它进的是正在跑的那一回合。
-  // 用户在管家右栏亲手打给这条线程的话(13k 的 ctx.verbatim → body.byUser)也是他亲口说的,同样清。来源仍是 'steward':撞上别处正跑的回合
-  // 照旧 409,不顶替。body.byUser 只由进程内的 13k 给,HTTP 壳不转这个字段。
+  // 用户在管家右栏亲手打给这条线程的话(13bl → body.byUser)也是他亲口说的,同样清;它的来源也是 'http'。body.byUser 只由进程内给,HTTP 壳不转。
   if ((source === 'http' || source === 'steward' && body.byUser === true) && session.stewardTaint) delete session.stewardTaint;
   if (source === 'steward' && input.carriedTaint && !session.stewardTaint) session.stewardTaint = input.carriedTaint;   // 13j stewardCarryTaint
   // 后台代理唤醒的连续计数(见 scheduleAgentWake):不是唤醒自己起的回合(用户亲发、管家派、定时任务)都清零 —— 上限防的是

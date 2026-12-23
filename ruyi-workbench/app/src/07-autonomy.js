@@ -2538,7 +2538,8 @@ function hasInterruptingSteer(reg) {
   return !!(reg && Array.isArray(reg.steerQueue) && reg.steerQueue.some(item => typeof item === 'string' || item.mode === 'interrupt'));
 }
 
-async function drainSteerQueue(reg, session, onEvent) {
+// save: false = the end of the turn saves right after this, and it knows whether a newer turn owns the conversation by now.
+async function drainSteerQueue(reg, session, onEvent, save = true) {
   if (!reg || !Array.isArray(reg.steerQueue) || reg.steerQueue.length === 0) return 0;
   const items = reg.steerQueue.splice(0, reg.steerQueue.length);
   const imageBatchStart = session.providerHistory.length;
@@ -2554,7 +2555,7 @@ async function drainSteerQueue(reg, session, onEvent) {
     try { onEvent({ type: 'steered', text: t, ...(attachments.length ? { attachments } : {}) }); } catch { /* stream gone */ }
   }
   if (reg.vision === true) VisualPipeline.pruneOldImages(session.providerHistory, imageBatchStart, reg.visionHistoryBudget);
-  await saveSession(session);
+  if (save) await saveSession(session);
   return items.length;
 }
 
