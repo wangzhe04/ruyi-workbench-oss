@@ -4494,6 +4494,19 @@ async function evictWebCacheOverCap() {
   return n;
 }
 
+// Does an answer of the DNS lead to this computer or into the local network?
+function isPrivateAddress(row) {
+  const addr = String(row.address || '').toLowerCase();
+  if (row.family === 4) return isPrivateIpv4(addr);
+  // family 6: loopback / ULA / link-local, plus any embedded-v4 that is private.
+  if (addr === '::1' || addr === '::' || /^f[cd][0-9a-f]{0,2}:/.test(addr) || /^fe80:/.test(addr)) return true;
+  const v4 = embeddedIpv4FromV6(addr);
+  return !!v4 && isPrivateIpv4(v4);
+}
+// The `lookup` of a request that may reach only the addresses that were checked before.
+function pinnedLookup(pin) {
+  return (host, opts, done) => { if (opts && opts.all) done(null, pin); else done(null, pin[0].address, pin[0].family); };
+}
 // v0.9 F2: resolve a hostname and refuse if ANY resolved address is private/loopback (DNS-rebinding /
 // nip.io-style names that pass the literal ssrfCheck but resolve to internal IPs). Returns { blocked, host }
 // when a private address is found, else null. A lookup failure (ENOTFOUND, etc.) returns null — we do NOT
@@ -4505,15 +4518,7 @@ async function dnsResolvesToPrivate(hostname) {
   let addrs;
   try { addrs = await require('dns').promises.lookup(bare, { all: true }); }
   catch { return null; } // ENOTFOUND / no network → let the real fetch fail
-  for (const a of (addrs || [])) {
-    const addr = String(a.address || '').toLowerCase();
-    if (a.family === 4) { if (isPrivateIpv4(addr)) return { blocked: addr, host: bare }; continue; }
-    // family 6: loopback / ULA / link-local, plus any embedded-v4 that is private.
-    if (addr === '::1' || addr === '::') return { blocked: addr, host: bare };
-    if (/^f[cd][0-9a-f]{0,2}:/.test(addr) || /^fe80:/.test(addr)) return { blocked: addr, host: bare };
-    const v4 = embeddedIpv4FromV6(addr);
-    if (v4 && isPrivateIpv4(v4)) return { blocked: addr, host: bare };
-  }
+  for (const a of (addrs || [])) if (isPrivateAddress(a)) return { blocked: String(a.address || '').toLowerCase(), host: bare };
   // v1.4.1 (audit #2):全部解析地址均为公网 → 回传这批地址,供 httpGetGuarded【锁定】连接到它们(避免 DNS
   // 重绑定 TOCTOU:http/https 各自独立二次 getaddrinfo,第二次可换成内网/元数据 IP)。
   return (addrs && addrs.length) ? { pin: addrs } : null;
@@ -4825,7 +4830,7 @@ function httpGetGuarded(rawUrl, { maxRedirects = 3, timeoutMs = 10000, totalTime
       const pin = !proxy && dnsRes && dnsRes.pin;
       if (pin && pin.length) {
         // 锁定到已验证公网地址(literal IP / 解析失败 → dnsRes 为 null → 不 pin,literal 已被 ssrfCheck 判过)。
-        reqOpts.lookup = (h, opts, cb) => { if (opts && opts.all) cb(null, pin); else cb(null, pin[0].address, pin[0].family); };
+        reqOpts.lookup = pinnedLookup(pin);
       }
       let req = null;
       const onRes = res => {
@@ -5642,7 +5647,18 @@ async function httpRequest(args = {}, opts = {}) {
       if (proxy && (failClass === 'dns' || failClass === 'connect')) { fail(`无法连接代理 ${proxy.display}: ${(e && e.message) || 'request error'}`, 'proxy'); return; }
       fail((e && e.message) || 'request error', failClass);
     };
-    openHttpRequest(u, { method, headers, timeout: timeoutMs }, onRes, proxy, pending => { req = pending; }).then(r => {
+    // opts.addressesFor(u, proxy): the caller looks the name up and says which addresses may be reached (http_request: 12 httpRequestAddresses).
+    // The connection then goes to those only, and it is a new one: one that is still open from before may lead somewhere else.
+    const open = async () => {
+      const reqOpts = { method, headers, timeout: timeoutMs };
+      const allowed = opts && opts.addressesFor ? await opts.addressesFor(u, proxy) : {};
+      if (allowed.refused) finish(allowed.refused);
+      if (done) return null;
+      if (allowed.pin) Object.assign(reqOpts, { agent: false, lookup: pinnedLookup(allowed.pin) });
+      return openHttpRequest(u, reqOpts, onRes, proxy, pending => { req = pending; });
+    };
+    open().then(r => {
+      if (!r) return;
       req = r;
       if (done) { try { req.destroy(); } catch { /* ignore */ } return; }
       req.on('timeout', () => { req.destroy(new Error(`timeout after ${timeoutMs}ms`)); });

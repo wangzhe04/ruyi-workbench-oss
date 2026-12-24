@@ -1916,11 +1916,21 @@ function webPayloadReason(toolName, input) {
 // http_request 是「调本机 / 内网 API」用的,不做 SSRF 拦截(那是 web_fetch / http_download 的事);修前它在智能自动档只要不像载荷就
 // 免确认,被网页注入的模型可以 GET 本机其它服务、元数据端点,乃至如意自己的会话接口(token-browser 对无 Origin 的回环请求免 token)。
 // 判据:先用 WHATWG URL 规范化主机(0x7f.1 / 2130706433 / 0177.0.0.1 / ::ffff:7f00:1 都还原成标准写法),再交 04h 的本机 / 局域网判据。
+// 3.2.1:只看得见写着的名字。名字解析到内网时,工具自己先拒一次并请模型带 internal:true 重发(12 httpRequestAddresses),这个标记在这里等同于内网地址;
+// 另写一个 Host 头(名字与要去的地方不一致)同样要问;经 tool_invoke_* 代叫的按真正要跑的那个工具判(同 webPayloadReason)。
 function httpRequestInternalTargetReason(toolName, input) {
   const bare = String(toolName == null ? '' : toolName).replace(/^.*__/, '');
-  if (bare !== 'http_request' || !input || typeof input !== 'object' || Array.isArray(input)) return '';
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return '';
+  if (bare.startsWith('tool_invoke_')) {
+    const target = unwrapToolInvokeCall({ name: bare, input });
+    return target.name === bare ? '' : httpRequestInternalTargetReason(target.name, target.input);
+  }
+  if (bare !== 'http_request') return '';
+  if (input.internal) return 'internal_target';
   let host = '';
   try { host = new URL(String(input.url == null ? '' : input.url).trim()).host; } catch { return ''; }
+  const said = Object.entries(input.headers && typeof input.headers === 'object' ? input.headers : {}).find(([name]) => name.trim().toLowerCase() === 'host');
+  if (said && String(said[1]).trim().toLowerCase() !== host) return 'internal_target';
   return host && providerBaseIsLocalOrLan('http://' + host) ? 'internal_target' : '';
 }
 // 数据目录可以叫别的名字(RUYI_HOME、便携版、用户自己选的位置),06i 那张表按默认名认就全漏了:走查里 Get-Content <数据根>\config.json 一声不问就读了。

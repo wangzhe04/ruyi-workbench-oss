@@ -73730,11 +73730,21 @@ function webPayloadReason(toolName, input) {
 // http_request 是「调本机 / 内网 API」用的,不做 SSRF 拦截(那是 web_fetch / http_download 的事);修前它在智能自动档只要不像载荷就
 // 免确认,被网页注入的模型可以 GET 本机其它服务、元数据端点,乃至如意自己的会话接口(token-browser 对无 Origin 的回环请求免 token)。
 // 判据:先用 WHATWG URL 规范化主机(0x7f.1 / 2130706433 / 0177.0.0.1 / ::ffff:7f00:1 都还原成标准写法),再交 04h 的本机 / 局域网判据。
+// 3.2.1:只看得见写着的名字。名字解析到内网时,工具自己先拒一次并请模型带 internal:true 重发(12 httpRequestAddresses),这个标记在这里等同于内网地址;
+// 另写一个 Host 头(名字与要去的地方不一致)同样要问;经 tool_invoke_* 代叫的按真正要跑的那个工具判(同 webPayloadReason)。
 function httpRequestInternalTargetReason(toolName, input) {
   const bare = String(toolName == null ? '' : toolName).replace(/^.*__/, '');
-  if (bare !== 'http_request' || !input || typeof input !== 'object' || Array.isArray(input)) return '';
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return '';
+  if (bare.startsWith('tool_invoke_')) {
+    const target = unwrapToolInvokeCall({ name: bare, input });
+    return target.name === bare ? '' : httpRequestInternalTargetReason(target.name, target.input);
+  }
+  if (bare !== 'http_request') return '';
+  if (input.internal) return 'internal_target';
   let host = '';
   try { host = new URL(String(input.url == null ? '' : input.url).trim()).host; } catch { return ''; }
+  const said = Object.entries(input.headers && typeof input.headers === 'object' ? input.headers : {}).find(([name]) => name.trim().toLowerCase() === 'host');
+  if (said && String(said[1]).trim().toLowerCase() !== host) return 'internal_target';
   return host && providerBaseIsLocalOrLan('http://' + host) ? 'internal_target' : '';
 }
 // 数据目录可以叫别的名字(RUYI_HOME、便携版、用户自己选的位置),06i 那张表按默认名认就全漏了:走查里 Get-Content <数据根>\config.json 一声不问就读了。
@@ -95289,6 +95299,19 @@ async function evictWebCacheOverCap() {
   return n;
 }
 
+// Does an answer of the DNS lead to this computer or into the local network?
+function isPrivateAddress(row) {
+  const addr = String(row.address || '').toLowerCase();
+  if (row.family === 4) return isPrivateIpv4(addr);
+  // family 6: loopback / ULA / link-local, plus any embedded-v4 that is private.
+  if (addr === '::1' || addr === '::' || /^f[cd][0-9a-f]{0,2}:/.test(addr) || /^fe80:/.test(addr)) return true;
+  const v4 = embeddedIpv4FromV6(addr);
+  return !!v4 && isPrivateIpv4(v4);
+}
+// The `lookup` of a request that may reach only the addresses that were checked before.
+function pinnedLookup(pin) {
+  return (host, opts, done) => { if (opts && opts.all) done(null, pin); else done(null, pin[0].address, pin[0].family); };
+}
 // v0.9 F2: resolve a hostname and refuse if ANY resolved address is private/loopback (DNS-rebinding /
 // nip.io-style names that pass the literal ssrfCheck but resolve to internal IPs). Returns { blocked, host }
 // when a private address is found, else null. A lookup failure (ENOTFOUND, etc.) returns null — we do NOT
@@ -95300,15 +95323,7 @@ async function dnsResolvesToPrivate(hostname) {
   let addrs;
   try { addrs = await require('dns').promises.lookup(bare, { all: true }); }
   catch { return null; } // ENOTFOUND / no network → let the real fetch fail
-  for (const a of (addrs || [])) {
-    const addr = String(a.address || '').toLowerCase();
-    if (a.family === 4) { if (isPrivateIpv4(addr)) return { blocked: addr, host: bare }; continue; }
-    // family 6: loopback / ULA / link-local, plus any embedded-v4 that is private.
-    if (addr === '::1' || addr === '::') return { blocked: addr, host: bare };
-    if (/^f[cd][0-9a-f]{0,2}:/.test(addr) || /^fe80:/.test(addr)) return { blocked: addr, host: bare };
-    const v4 = embeddedIpv4FromV6(addr);
-    if (v4 && isPrivateIpv4(v4)) return { blocked: addr, host: bare };
-  }
+  for (const a of (addrs || [])) if (isPrivateAddress(a)) return { blocked: String(a.address || '').toLowerCase(), host: bare };
   // v1.4.1 (audit #2):全部解析地址均为公网 → 回传这批地址,供 httpGetGuarded【锁定】连接到它们(避免 DNS
   // 重绑定 TOCTOU:http/https 各自独立二次 getaddrinfo,第二次可换成内网/元数据 IP)。
   return (addrs && addrs.length) ? { pin: addrs } : null;
@@ -95620,7 +95635,7 @@ function httpGetGuarded(rawUrl, { maxRedirects = 3, timeoutMs = 10000, totalTime
       const pin = !proxy && dnsRes && dnsRes.pin;
       if (pin && pin.length) {
         // 锁定到已验证公网地址(literal IP / 解析失败 → dnsRes 为 null → 不 pin,literal 已被 ssrfCheck 判过)。
-        reqOpts.lookup = (h, opts, cb) => { if (opts && opts.all) cb(null, pin); else cb(null, pin[0].address, pin[0].family); };
+        reqOpts.lookup = pinnedLookup(pin);
       }
       let req = null;
       const onRes = res => {
@@ -96437,7 +96452,18 @@ async function httpRequest(args = {}, opts = {}) {
       if (proxy && (failClass === 'dns' || failClass === 'connect')) { fail(`无法连接代理 ${proxy.display}: ${(e && e.message) || 'request error'}`, 'proxy'); return; }
       fail((e && e.message) || 'request error', failClass);
     };
-    openHttpRequest(u, { method, headers, timeout: timeoutMs }, onRes, proxy, pending => { req = pending; }).then(r => {
+    // opts.addressesFor(u, proxy): the caller looks the name up and says which addresses may be reached (http_request: 12 httpRequestAddresses).
+    // The connection then goes to those only, and it is a new one: one that is still open from before may lead somewhere else.
+    const open = async () => {
+      const reqOpts = { method, headers, timeout: timeoutMs };
+      const allowed = opts && opts.addressesFor ? await opts.addressesFor(u, proxy) : {};
+      if (allowed.refused) finish(allowed.refused);
+      if (done) return null;
+      if (allowed.pin) Object.assign(reqOpts, { agent: false, lookup: pinnedLookup(allowed.pin) });
+      return openHttpRequest(u, reqOpts, onRes, proxy, pending => { req = pending; });
+    };
+    open().then(r => {
+      if (!r) return;
       req = r;
       if (done) { try { req.destroy(); } catch { /* ignore */ } return; }
       req.on('timeout', () => { req.destroy(new Error(`timeout after ${timeoutMs}ms`)); });
@@ -102677,11 +102703,13 @@ const NETWORK_TOOL_HANDLERS = {
       // 3.0 收口走查(第四波):不许经这个工具调如意【自己】的本机接口 —— 那里有 /api/permission/decision、/api/tools/*、会话与记忆读接口,
       // 模型经它就能自己批自己的权限、绕开文件闸读别的线程(token-browser 对无 Origin 的回环请求免 token)。与 04 剥掉桥接 MCP 的
       // WCW_TOKEN 是同一条线。工作台内部的回环调用(agentToolLoopback 等)直接用 httpRequest,不经这个工具,不受影响。
-      if (httpRequestTargetsWorkbench(args && args.url)) {
-        return { ok: false, error: '不能用 http_request 调用如意自己的本机接口', failClass: 'blocked', hint: '要查看或操作如意自身的状态,请用对应的如意工具(例如 workbench_self_status),或请用户在界面上操作' };
-      }
+      if (httpRequestTargetsWorkbench(args && args.url)) return httpRequestOwnServer();
+      // The length of the body is counted by httpRequest. With a length of the model's own choice the body could carry a second request,
+      // one that no gate has seen.
+      const headers = Object.fromEntries(Object.entries(args.headers && typeof args.headers === 'object' ? args.headers : {}).filter(([name]) => !/^\s*(?:content-length|transfer-encoding)\s*$/i.test(name)));
+      const internal = args.internal === true || args.internal === 'true';
       // 缺省 4 万字符:排查接口够看;整页 20 万字符一次就占掉半个上下文。要更多由 maxBodyChars 指定。
-      return httpRequest({ ...args, maxBodyChars: args.maxBodyChars ?? 40000 }, { signal: ctx && ctx.signal });
+      return httpRequest({ ...args, headers, maxBodyChars: args.maxBodyChars ?? 40000 }, { signal: ctx && ctx.signal, addressesFor: (u, proxy) => httpRequestAddresses(u, proxy, internal) });
   } },
   http_download: { paths: "write", guardNote: '', handler: async (args, ctx) => {
     // v1.1-W2 (T1) http_download(url, dest, maxBytes=100MB,上限即 100MB): 下载文件到工作区。复用 web_fetch 的 SSRF 全套护栏
@@ -102958,22 +102986,44 @@ async function openToolUncDenied(rawTarget, ctx) {
 function httpRequestTargetsWorkbench(rawUrl) {
   let u;
   try { u = new URL(String(rawUrl == null ? '' : rawUrl).trim()); } catch { return false; }
-  if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
-  const port = Number(u.port || (u.protocol === 'https:' ? 443 : 80));
-  const own = [Number(process.env.WCW_PORT) || 0, Number(RUNTIME && RUNTIME.port) || 0].filter(Boolean);
-  if (!own.includes(port)) return false;
+  if (u.protocol !== 'http:' && u.protocol !== 'https:' || !isWorkbenchPort(u)) return false;
   const host = u.hostname.replace(/^\[|\]$/g, '').replace(/\.+$/, '').toLowerCase();
   if (!host) return false;
-  if (host === 'localhost' || host.endsWith('.localhost') || host === '::1' || host === '::' || host === '0.0.0.0' || /^127\./.test(host)) return true;
-  const v4 = embeddedIpv4FromV6(host);
-  if (v4 && (/^127\./.test(v4) || v4 === '0.0.0.0')) return true;
-  try { if (host === String(os.hostname() || '').toLowerCase()) return true; } catch { /* 取不到主机名就不按名字认 */ }
-  try {
-    for (const list of Object.values(os.networkInterfaces() || {})) {
-      for (const a of (list || [])) if (String(a && a.address || '').toLowerCase() === host) return true;
-    }
-  } catch { /* 取不到网卡表就只认回环 */ }
-  return false;
+  if (host === 'localhost' || host.endsWith('.localhost') || addressOfThisComputer(host)) return true;
+  try { return host === String(os.hostname() || '').toLowerCase(); } catch { return false; /* 取不到主机名就不按名字认 */ }
+}
+const httpRequestOwnServer = () => ({ ok: false, error: '不能用 http_request 调用如意自己的本机接口', failClass: 'blocked', hint: '要查看或操作如意自身的状态,请用对应的如意工具(例如 workbench_self_status),或请用户在界面上操作' });   // a new object each time: callers add to a result
+function isWorkbenchPort(u) {
+  return [Number(process.env.WCW_PORT), Number(RUNTIME && RUNTIME.port)].filter(Boolean).includes(Number(u.port || (u.protocol === 'https:' ? 443 : 80)));
+}
+function addressOfThisComputer(address) {
+  const host = String(address || '').toLowerCase().replace(/%.*$/, ''), v4 = embeddedIpv4FromV6(host);
+  if (host === '::1' || host === '::' || [host, v4].some(ip => ip === '0.0.0.0' || /^127\./.test(ip || ''))) return true;
+  try { return Object.values(os.networkInterfaces() || {}).flat().some(card => [host, v4].includes(String(card && card.address || '').toLowerCase())); }
+  catch { return false; /* 取不到网卡表就只认回环 */ }
+}
+// 3.2.1: the URL says only a name. localtest.me and 127-0-0-1.nip.io lead to this computer, router.example to 192.168.1.1, and any name may.
+// So http_request looks the name up here, once, and the connection goes to the addresses found and to no others (as httpGetGuarded does):
+//   · an address of this computer with the port of Ruyi is refused, whatever the name and in every mode;
+//   · a name that does not look like this network but leads into it is refused with the way to ask for it: with internal:true the
+//     permission gate treats the call like one to the address itself (07 httpRequestInternalTargetReason).
+// Redirects are not followed by the tool, so the next address comes back here as a call of its own.
+// Behind a proxy the proxy looks the name up again and nothing can be pinned. The answer of this computer is still judged; a name that
+// only the proxy knows is let through, but not with the port of Ruyi.
+async function httpRequestAddresses(u, proxy, internal) {
+  const host = u.hostname.replace(/^\[|\]$/g, '');
+  if (require('net').isIP(host)) return {};   // an address says itself where it leads: judged by the gate and httpRequestTargetsWorkbench
+  let found = [];
+  try { found = await require('dns').promises.lookup(host, { all: true }); } catch (error) { if (!proxy) throw error; }
+  // 198.18.0.0/15 stands for "the proxy program on this computer will know" (fake IP): where that leads cannot be seen here.
+  const own = row => addressOfThisComputer(row.address) || /^198\.1[89]\./.test(row.address);
+  if (isWorkbenchPort(u) && (found.some(own) || (proxy && u.port))) return { refused: httpRequestOwnServer() };
+  const inside = found.find(isPrivateAddress);
+  if (inside && !internal && !providerBaseIsLocalOrLan('http://' + u.host)) {
+    return { refused: { ok: false, code: 'internal_target', failClass: 'blocked', error: `${host} 指向本机或内网的地址 ${inside.address},这次没有发送`,
+      hint: '确实要访问这个本机 / 内网服务,就原样再调一次并加 internal:true(需要确认的模式下会先问用户)' } };
+  }
+  return proxy ? {} : { pin: found };
 }
 
 // 代理模式 v2:四个代理工具在 provider 回合内由 runOpenAiTurn 特判(需要活闭包);这里只处理【无回合上下文】的
@@ -106707,7 +106757,7 @@ const MCP_TOOLS = [
     description: 'HTTP request to a local/intranet endpoint for API debugging. Object body is sent as JSON; timeoutMs is a hard total deadline; 4xx/5xx return ok:false with statusCode/body. Redirects are not followed (3xx returns `location`); binary responses return binary:true, no body (use http_download). Honors HTTPS_PROXY/NO_PROXY (loopback/private bypass the proxy).',
     inputSchema: {
       type: 'object',
-      properties: { url: { type: 'string', description: 'http(s) URL' }, method: { type: 'string', description: 'default GET' }, headers: { type: 'object', description: 'name/value map' }, body: { description: 'string as-is; object as JSON' }, timeoutMs: { type: 'number', description: 'hard deadline' }, maxBodyChars: { type: 'number', description: 'default 40000' } },
+      properties: { url: { type: 'string', description: 'http(s) URL' }, method: { type: 'string', description: 'default GET' }, headers: { type: 'object', description: 'name/value map' }, body: { description: 'string as-is; object as JSON' }, timeoutMs: { type: 'number', description: 'hard deadline' }, maxBodyChars: { type: 'number', description: 'default 40000' }, internal: { type: 'boolean', description: 'only after code internal_target' } },
       required: ['url'],
     },
   },

@@ -3460,11 +3460,13 @@ const NETWORK_TOOL_HANDLERS = {
       // 3.0 收口走查(第四波):不许经这个工具调如意【自己】的本机接口 —— 那里有 /api/permission/decision、/api/tools/*、会话与记忆读接口,
       // 模型经它就能自己批自己的权限、绕开文件闸读别的线程(token-browser 对无 Origin 的回环请求免 token)。与 04 剥掉桥接 MCP 的
       // WCW_TOKEN 是同一条线。工作台内部的回环调用(agentToolLoopback 等)直接用 httpRequest,不经这个工具,不受影响。
-      if (httpRequestTargetsWorkbench(args && args.url)) {
-        return { ok: false, error: '不能用 http_request 调用如意自己的本机接口', failClass: 'blocked', hint: '要查看或操作如意自身的状态,请用对应的如意工具(例如 workbench_self_status),或请用户在界面上操作' };
-      }
+      if (httpRequestTargetsWorkbench(args && args.url)) return httpRequestOwnServer();
+      // The length of the body is counted by httpRequest. With a length of the model's own choice the body could carry a second request,
+      // one that no gate has seen.
+      const headers = Object.fromEntries(Object.entries(args.headers && typeof args.headers === 'object' ? args.headers : {}).filter(([name]) => !/^\s*(?:content-length|transfer-encoding)\s*$/i.test(name)));
+      const internal = args.internal === true || args.internal === 'true';
       // 缺省 4 万字符:排查接口够看;整页 20 万字符一次就占掉半个上下文。要更多由 maxBodyChars 指定。
-      return httpRequest({ ...args, maxBodyChars: args.maxBodyChars ?? 40000 }, { signal: ctx && ctx.signal });
+      return httpRequest({ ...args, headers, maxBodyChars: args.maxBodyChars ?? 40000 }, { signal: ctx && ctx.signal, addressesFor: (u, proxy) => httpRequestAddresses(u, proxy, internal) });
   } },
   http_download: { paths: "write", guardNote: '', handler: async (args, ctx) => {
     // v1.1-W2 (T1) http_download(url, dest, maxBytes=100MB,上限即 100MB): 下载文件到工作区。复用 web_fetch 的 SSRF 全套护栏
@@ -3741,22 +3743,44 @@ async function openToolUncDenied(rawTarget, ctx) {
 function httpRequestTargetsWorkbench(rawUrl) {
   let u;
   try { u = new URL(String(rawUrl == null ? '' : rawUrl).trim()); } catch { return false; }
-  if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
-  const port = Number(u.port || (u.protocol === 'https:' ? 443 : 80));
-  const own = [Number(process.env.WCW_PORT) || 0, Number(RUNTIME && RUNTIME.port) || 0].filter(Boolean);
-  if (!own.includes(port)) return false;
+  if (u.protocol !== 'http:' && u.protocol !== 'https:' || !isWorkbenchPort(u)) return false;
   const host = u.hostname.replace(/^\[|\]$/g, '').replace(/\.+$/, '').toLowerCase();
   if (!host) return false;
-  if (host === 'localhost' || host.endsWith('.localhost') || host === '::1' || host === '::' || host === '0.0.0.0' || /^127\./.test(host)) return true;
-  const v4 = embeddedIpv4FromV6(host);
-  if (v4 && (/^127\./.test(v4) || v4 === '0.0.0.0')) return true;
-  try { if (host === String(os.hostname() || '').toLowerCase()) return true; } catch { /* 取不到主机名就不按名字认 */ }
-  try {
-    for (const list of Object.values(os.networkInterfaces() || {})) {
-      for (const a of (list || [])) if (String(a && a.address || '').toLowerCase() === host) return true;
-    }
-  } catch { /* 取不到网卡表就只认回环 */ }
-  return false;
+  if (host === 'localhost' || host.endsWith('.localhost') || addressOfThisComputer(host)) return true;
+  try { return host === String(os.hostname() || '').toLowerCase(); } catch { return false; /* 取不到主机名就不按名字认 */ }
+}
+const httpRequestOwnServer = () => ({ ok: false, error: '不能用 http_request 调用如意自己的本机接口', failClass: 'blocked', hint: '要查看或操作如意自身的状态,请用对应的如意工具(例如 workbench_self_status),或请用户在界面上操作' });   // a new object each time: callers add to a result
+function isWorkbenchPort(u) {
+  return [Number(process.env.WCW_PORT), Number(RUNTIME && RUNTIME.port)].filter(Boolean).includes(Number(u.port || (u.protocol === 'https:' ? 443 : 80)));
+}
+function addressOfThisComputer(address) {
+  const host = String(address || '').toLowerCase().replace(/%.*$/, ''), v4 = embeddedIpv4FromV6(host);
+  if (host === '::1' || host === '::' || [host, v4].some(ip => ip === '0.0.0.0' || /^127\./.test(ip || ''))) return true;
+  try { return Object.values(os.networkInterfaces() || {}).flat().some(card => [host, v4].includes(String(card && card.address || '').toLowerCase())); }
+  catch { return false; /* 取不到网卡表就只认回环 */ }
+}
+// 3.2.1: the URL says only a name. localtest.me and 127-0-0-1.nip.io lead to this computer, router.example to 192.168.1.1, and any name may.
+// So http_request looks the name up here, once, and the connection goes to the addresses found and to no others (as httpGetGuarded does):
+//   · an address of this computer with the port of Ruyi is refused, whatever the name and in every mode;
+//   · a name that does not look like this network but leads into it is refused with the way to ask for it: with internal:true the
+//     permission gate treats the call like one to the address itself (07 httpRequestInternalTargetReason).
+// Redirects are not followed by the tool, so the next address comes back here as a call of its own.
+// Behind a proxy the proxy looks the name up again and nothing can be pinned. The answer of this computer is still judged; a name that
+// only the proxy knows is let through, but not with the port of Ruyi.
+async function httpRequestAddresses(u, proxy, internal) {
+  const host = u.hostname.replace(/^\[|\]$/g, '');
+  if (require('net').isIP(host)) return {};   // an address says itself where it leads: judged by the gate and httpRequestTargetsWorkbench
+  let found = [];
+  try { found = await require('dns').promises.lookup(host, { all: true }); } catch (error) { if (!proxy) throw error; }
+  // 198.18.0.0/15 stands for "the proxy program on this computer will know" (fake IP): where that leads cannot be seen here.
+  const own = row => addressOfThisComputer(row.address) || /^198\.1[89]\./.test(row.address);
+  if (isWorkbenchPort(u) && (found.some(own) || (proxy && u.port))) return { refused: httpRequestOwnServer() };
+  const inside = found.find(isPrivateAddress);
+  if (inside && !internal && !providerBaseIsLocalOrLan('http://' + u.host)) {
+    return { refused: { ok: false, code: 'internal_target', failClass: 'blocked', error: `${host} 指向本机或内网的地址 ${inside.address},这次没有发送`,
+      hint: '确实要访问这个本机 / 内网服务,就原样再调一次并加 internal:true(需要确认的模式下会先问用户)' } };
+  }
+  return proxy ? {} : { pin: found };
 }
 
 // 代理模式 v2:四个代理工具在 provider 回合内由 runOpenAiTurn 特判(需要活闭包);这里只处理【无回合上下文】的

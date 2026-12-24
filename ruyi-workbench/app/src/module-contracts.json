@@ -18973,6 +18973,7 @@
         "isBinaryReadPath",
         "isHighSurrogate",
         "isLowSurrogate",
+        "isPrivateAddress",
         "isPrivateIpv4",
         "isStrictUtf8",
         "judgeSecretValue",
@@ -18996,6 +18997,7 @@
         "patternMayMatchNonAscii",
         "peekRgProbe",
         "persistBackgroundJob",
+        "pinnedLookup",
         "powershellMissingOr",
         "powershellUnavailable",
         "privacyProfileSamples",
@@ -19881,6 +19883,7 @@
         "accCpCategory",
         "accCpName",
         "adaptiveSessionOptions",
+        "addressOfThisComputer",
         "agentToolLoopback",
         "attachScreenshotImage",
         "binaryFormatHead",
@@ -19935,10 +19938,13 @@
         "foldLookalikes",
         "guardedWalkRoot",
         "hasTextLineBreak",
+        "httpRequestAddresses",
+        "httpRequestOwnServer",
         "httpRequestTargetsWorkbench",
         "invalidNameFailure",
         "invokeAdaptiveMcpTool",
         "isControlPlaneToolName",
+        "isWorkbenchPort",
         "journalCheckpointWarn",
         "jsonSchemaCoerceObject",
         "jsonSchemaCoerceValue",
@@ -20883,6 +20889,13 @@
         },
         {
           "provider": "04h-provider-http.js",
+          "symbol": "providerBaseIsLocalOrLan",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
           "symbol": "providerBaseWithV1",
           "kinds": [
             "call"
@@ -21532,6 +21545,13 @@
           "symbol": "isBinaryReadPath",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "11-native-tools.js",
+          "symbol": "isPrivateAddress",
+          "kinds": [
+            "read"
           ]
         },
         {
