@@ -512,12 +512,6 @@ const NATIVE_READERS_MAX = 200, NATIVE_READ_FILES_MAX = 400;
 const nativeReadKey = file => process.platform === 'win32' ? file.toLowerCase() : file;
 // Only size and time: the file number of a network drive may change by itself.
 const nativeReadStamp = async file => { const stamp = await readStamp(file); return stamp.includes(':') ? stamp.split(':').slice(0, 2).join(':') : stamp; };
-// fileReader null: this caller reads in another way that is not seen here (Kimi's own reading, a check of the program), so nothing is kept for it.
-function nativeReaderOf(ctx) {
-  if (ctx?.fileReader === null) return '';
-  const id = safeSessionId(ctx?.sessionId || ctx?.session?.id);
-  return id ? id + '\0' + String(ctx.fileReader || '') : '';
-}
 const nativeReadStampOf = (reader, file) => nativeReadStamps.get(reader)?.get(nativeReadKey(file)) || '';
 // A read of a part does not renew what an earlier complete one saw. After a refusal any new read counts: a long file can only be read in
 // pages, and must not be refused for ever.

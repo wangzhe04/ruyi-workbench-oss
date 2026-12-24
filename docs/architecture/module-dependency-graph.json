@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 194,
-    "providedSymbols": 5834,
-    "requiredSymbols": 5599,
-    "edges": 1240,
+    "providedSymbols": 5835,
+    "requiredSymbols": 5597,
+    "edges": 1239,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -11277,7 +11277,6 @@
         "nativeReadStamp",
         "nativeReadStampOf",
         "nativeReadStamps",
-        "nativeReaderOf",
         "nodeScriptReadFiles",
         "normalizeAgentResource",
         "normalizeAgentResources",
@@ -11360,13 +11359,6 @@
           "symbol": "SharedResources",
           "kinds": [
             "read"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "safeSessionId",
-          "kinds": [
-            "call"
           ]
         },
         {
@@ -20488,6 +20480,7 @@
         "FILE_READ_CHAR_MAX",
         "FILE_READ_JSON_BUDGET",
         "FILE_READ_LINE_DEFAULT",
+        "FILE_READ_OPTION_ERRORS",
         "FILE_TOOL_HANDLERS",
         "INTEGRATION_TOOL_HANDLERS",
         "LAUNCH_MODE",
@@ -20596,6 +20589,7 @@
         "motionSemanticRetrieval",
         "naClassify",
         "naIsCjkish",
+        "nativeReaderOf",
         "nearestGitignore",
         "normalizeTextLineEndings",
         "observationRecallError",
@@ -21704,13 +21698,6 @@
         {
           "provider": "06g-resource-leases.js",
           "symbol": "nativeReadChanged",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06g-resource-leases.js",
-          "symbol": "nativeReaderOf",
           "kinds": [
             "call"
           ]
@@ -50396,14 +50383,6 @@
     },
     {
       "from": "06g-resource-leases.js",
-      "to": "01-config.js",
-      "symbols": [
-        "safeSessionId"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "06g-resource-leases.js",
       "to": "02-session-store.js",
       "symbols": [
         "TURN_FILE_COMMAND_TOOLS",
@@ -53143,7 +53122,6 @@
         "nativeReadChanged",
         "nativeReadStamp",
         "nativeReadStampOf",
-        "nativeReaderOf",
         "nodeScriptReadFiles",
         "noteReadPastCommand",
         "rememberNativeRead"
@@ -61427,7 +61405,6 @@
     "06f-autonomy-grants.js->07-autonomy.js",
     "06f-autonomy-grants.js->11-native-tools.js",
     "06g-resource-leases.js->00-boot.js",
-    "06g-resource-leases.js->01-config.js",
     "06g-resource-leases.js->02-session-store.js",
     "06g-resource-leases.js->03-bridge-guard.js",
     "07-autonomy.js->00-boot.js",

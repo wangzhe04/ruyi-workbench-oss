@@ -11057,7 +11057,6 @@
         "nativeReadStamp",
         "nativeReadStampOf",
         "nativeReadStamps",
-        "nativeReaderOf",
         "nodeScriptReadFiles",
         "normalizeAgentResource",
         "normalizeAgentResources",
@@ -11140,13 +11139,6 @@
           "symbol": "SharedResources",
           "kinds": [
             "read"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "safeSessionId",
-          "kinds": [
-            "call"
           ]
         },
         {
@@ -20226,6 +20218,7 @@
         "FILE_READ_CHAR_MAX",
         "FILE_READ_JSON_BUDGET",
         "FILE_READ_LINE_DEFAULT",
+        "FILE_READ_OPTION_ERRORS",
         "FILE_TOOL_HANDLERS",
         "INTEGRATION_TOOL_HANDLERS",
         "LAUNCH_MODE",
@@ -20334,6 +20327,7 @@
         "motionSemanticRetrieval",
         "naClassify",
         "naIsCjkish",
+        "nativeReaderOf",
         "nearestGitignore",
         "normalizeTextLineEndings",
         "observationRecallError",
@@ -21442,13 +21436,6 @@
         {
           "provider": "06g-resource-leases.js",
           "symbol": "nativeReadChanged",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06g-resource-leases.js",
-          "symbol": "nativeReaderOf",
           "kinds": [
             "call"
           ]

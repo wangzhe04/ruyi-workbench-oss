@@ -58,6 +58,18 @@ test('a file that file_read refuses, such as a ZIP, can be written again after t
   fine(await write('zwei')); assert.ok(fs.readFileSync(t.at('paket.zip')).equals(zip('zwei')));
 });
 
+test('a file_read that failed only because of a wrong option has shown nothing: the file still has to be read', async () => {
+  const t = thread({ 'c.md': 'eins\n' }), write = () => t.tool('file_write', { path: 'c.md', content: 'x' }); fine(await t.tool('file_read', { path: 'c.md' })); t.save('c.md', 'eins\nmeins\n'); refused(t, await write(), 'c.md', 'eins\nmeins\n');
+  for (const [option, code] of [[{ encoding: 'nonsense' }, 'bad_encoding'], [{ as: 'image' }, 'not_image'], [{ videoMode: 'native' }, 'video_options_invalid'], [{ hyperlinkAsset: true }]]) {
+    const out = await t.tool('file_read', { path: 'c.md', ...option }); assert.equal(out.ok, false, JSON.stringify(out)); if (code) assert.equal(out.code, code);
+    refused(t, await write(), 'c.md', 'eins\nmeins\n');
+  }
+  fine(await t.tool('file_read', { path: 'c.md' })); fine(await write());
+  const png = n => Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==' + (n ? 'AAAA' : ''), 'base64'), paint = () => t.tool('file_write', { path: 'bild.png', content: png(0).toString('base64'), encoding: 'base64' });
+  fine(await paint()); t.save('bild.png', png(1)); assert.equal((await paint()).code, 'workspace_file_changed'); assert.equal((await t.tool('file_read', { path: 'bild.png', as: 'text' })).code, 'not_text');
+  assert.equal((await paint()).code, 'workspace_file_changed'); fine(await t.tool('file_read', { path: 'bild.png' })); fine(await paint());
+});
+
 // ---- deleting without a question is allowed because it can be undone
 
 test('a folder larger than all that can be kept for undoing is not deleted without a question, although each file is small; a smaller one comes back after another thread has written', async () => {

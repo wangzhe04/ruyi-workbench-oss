@@ -70109,12 +70109,6 @@ const NATIVE_READERS_MAX = 200, NATIVE_READ_FILES_MAX = 400;
 const nativeReadKey = file => process.platform === 'win32' ? file.toLowerCase() : file;
 // Only size and time: the file number of a network drive may change by itself.
 const nativeReadStamp = async file => { const stamp = await readStamp(file); return stamp.includes(':') ? stamp.split(':').slice(0, 2).join(':') : stamp; };
-// fileReader null: this caller reads in another way that is not seen here (Kimi's own reading, a check of the program), so nothing is kept for it.
-function nativeReaderOf(ctx) {
-  if (ctx?.fileReader === null) return '';
-  const id = safeSessionId(ctx?.sessionId || ctx?.session?.id);
-  return id ? id + '\0' + String(ctx.fileReader || '') : '';
-}
 const nativeReadStampOf = (reader, file) => nativeReadStamps.get(reader)?.get(nativeReadKey(file)) || '';
 // A read of a part does not renew what an earlier complete one saw. After a refusal any new read counts: a long file can only be read in
 // pages, and must not be refused for ever.
@@ -100259,6 +100253,12 @@ async function confirmFileCheckpoints(results) {
   } catch {}
   return '文件已更改，但新版本未能写入检查点。恢复前请查看当前差异。';
 }
+// fileReader null: this caller reads in another way that is not seen here (Kimi's own reading, a check of the program), so nothing is kept for it.
+function nativeReaderOf(ctx) {
+  if (ctx?.fileReader === null) return '';
+  const id = safeSessionId(ctx?.sessionId || ctx?.session?.id);
+  return id ? id + '\0' + String(ctx.fileReader || '') : '';
+}
 async function withNativeFileChange(ctx, name, paths, work) {
   const sessionId = safeSessionId(ctx?.sessionId || ctx?.session?.id);
   if (!ctx?.workspaceFiles && !sessionId) return withFileToolWriteLock(paths, work);
@@ -104298,6 +104298,8 @@ function validateNativeToolArgs(name, args) {
   return { ok: false, code: 'invalid-arguments', tool: name, error: `${name}: ${problems.join('; ')}`, expected, hint: `fix the argument(s) and call ${name} again; required fields: ${Object.keys(expected).join(', ') || '(none)'}` };
 }
 
+// file_read 只因参数用错而失败(或只登记素材、不读内容):这次什么也没看到,改对参数就能读,不算读过。
+const FILE_READ_OPTION_ERRORS = new Set(['bad_encoding', 'not_image', 'not_text', 'video_options_invalid']);
 async function toolCall(name, args = {}, ctx = null) {
   if (typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx)) {
     const refusal = InternalMcpHooks.resourceRefusal(ctx, name); if (refusal) return refusal;
@@ -104372,8 +104374,8 @@ async function toolCall(name, args = {}, ctx = null) {
       if (tracker?.readFile) tracker.readFile(await realpathForContainment(result.path), version, result.code === 'not_found', complete);
       rememberNativeRead(reader, asked, stamp, complete || result.code === 'not_found');
       if (pastCommand) pastCommand(complete || result.code === 'not_found');
-    // 读不出正文的文件(压缩包等):写入被拒之后照提示读过一次就算,不然永远写不了。只是被占用、没权限(errno)的不算,正文还没见过。
-    } else if (asked && !result?.errno && nativeReadStampOf(reader, asked) === 'refused') rememberNativeRead(reader, asked, stamp, true);
+    // 读不出正文的文件(压缩包等):写入被拒之后照提示读过一次就算,不然永远写不了。只是被占用、没权限(errno)的不算,正文还没见过;参数用错的同理。
+    } else if (asked && !result?.errno && !FILE_READ_OPTION_ERRORS.has(result?.code) && checked.hyperlinkAsset !== true && nativeReadStampOf(reader, asked) === 'refused') rememberNativeRead(reader, asked, stamp, true);
     return result;
   };
   try {
