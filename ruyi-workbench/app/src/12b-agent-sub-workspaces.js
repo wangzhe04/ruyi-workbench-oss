@@ -74,7 +74,7 @@ const subwsGapFile = folder => folder + '.incomplete';
 // ── 副本的 .git ───────────────────────────────────────────────────────────────────────────────────────
 // 副本里的 .git 是一个文件，写着 git 的数据在哪里。把它改指别处，我们自己的 git 就会照那里的配置跑过滤器。文件工具不写它(03 AUTOEXEC_DENYLIST)，
 // 命令写得到；这里是第二道。开的时候记下它的内容(iso.git，在运行记录里)。之后每次调用先核对，再把数据的位置直接交给 git，它不再去读这个文件。
-const subwsCopies = new Map();                     // 文件夹 → { file: .git 的内容, dir: git 数据的位置 }；没有记录、也认不出来的，一次 git 也不跑
+const subwsCopies = new Map();                     // 文件夹 → { file: .git 的内容, dir: git 数据的位置, project: 项目 }；没有记录、也认不出来的，一次 git 也不跑
 const subwsSmall = async file => { const stat = await fsp.lstat(file).catch(() => null); return stat?.isFile() && stat.size < 32768 ? fsp.readFile(file, 'utf8').catch(() => '') : ''; };
 const subwsCommon = at => path.resolve(at.dir, '..', '..');
 async function subwsGitFile(folder) {
@@ -93,6 +93,17 @@ async function subwsGitState(folder, at) {
 const subwsGitStateError = (folder, state) => subwsFail(state, state === 'unreachable'
   ? `The Git data of the project cannot be reached from this copy (${folder}). The project may have been moved or renamed, or its drive is not connected. Nothing was taken over from the copy; its files are still there. Try again when the project is back in its place.`
   : `The .git file of this copy (${folder}) is not the one the program made: Git would take its data and settings from another place. So nothing was taken over from the copy. Its files are still there.`);
+// 用户配的过滤器可以是项目里的一个脚本(node tools/strip.js)，git 在副本里跑它，用的就是助手改得动的那一份。
+// 让它们从项目文件夹里起：内容照样从管道进出，跑的是项目自己的脚本。
+// git 给过滤器的 GIT_WORK_TREE 是「.」，所以脚本自己问仓库在哪，得到的也是项目。git-lfs 不从当前文件夹找程序，照原样。
+const SUBWS_FILTERING = /^(?:add|hash-object|update-index|cat-file --filters)\b/;
+async function subwsProjectFilters(folder, project, signal) {
+  const rows = await subwsList(folder, ['config', '-z', '--get-regexp', '^(filter\\..*\\.(clean|smudge|process)|lfs\\.extension\\..*)$'], { ok: [0, 1], signal });
+  const extended = rows.some(row => /^lfs\./i.test(row)), said = new Map();
+  for (const row of rows) { const at = row.indexOf('\n'); if (at > 0 && !/^lfs\./i.test(row)) said.set(row.slice(0, at), row.slice(at + 1)); }
+  const from = `cd '${subwsSlash(path.resolve(project)).replace(/'/g, "'\\''").replace(/%/g, '%%')}' || exit 1; `;
+  return [...said].filter(([, run]) => run.trim() && (extended || !/^\s*git[- ]lfs(?:\.exe)?(?:\s[^;&|<>`$()\r\n]*)?$/.test(run))).map(([key, run]) => [key, from + run]);
+}
 
 // ── git ─────────────────────────────────────────────────────────────────────────────────────────────
 // 钩子、签名、文件监视、自动回收都关掉：这些是如意自己的调用，不受仓库配置牵连，也不替用户触发任何东西。
@@ -101,12 +112,16 @@ async function subwsGit(cwd, args, { index, input, ok = [0], signal, timeout = 3
   const key = subwsKey(cwd), copy = subwsCopies.get(key);
   const state = copy || pathWithinRoot(key, subwsKey(paths.agentWorktrees)) ? await subwsGitState(cwd, copy) : '';
   if (state) throw subwsGitStateError(cwd, state);
+  const filters = copy && SUBWS_FILTERING.test(args.filter(arg => arg !== '--literal-pathspecs').join(' ')) ? await subwsProjectFilters(cwd, copy.project, signal) : [];
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(Object.assign(new Error('stopped'), { name: 'AbortError' }));
     const env = { ...process.env, LC_ALL: 'C', GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', GIT_EDITOR: 'true',
       GIT_AUTHOR_NAME: 'Ruyi Agent', GIT_AUTHOR_EMAIL: 'agent@ruyi.local', GIT_COMMITTER_NAME: 'Ruyi Agent', GIT_COMMITTER_EMAIL: 'agent@ruyi.local' };
     for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_COMMON_DIR', 'GIT_NAMESPACE', 'GIT_PREFIX']) delete env[key];
     if (copy) Object.assign(env, { GIT_DIR: copy.dir, GIT_COMMON_DIR: subwsCommon(copy), GIT_WORK_TREE: path.resolve(cwd) });
+    // 经环境变量给，不用 -c：过滤器的名字里可以有等号。
+    const given = Number(env.GIT_CONFIG_COUNT) || 0;
+    filters.forEach(([key, run], i) => Object.assign(env, { ['GIT_CONFIG_KEY_' + (given + i)]: key, ['GIT_CONFIG_VALUE_' + (given + i)]: run, GIT_CONFIG_COUNT: String(given + i + 1) }));
     if (index) env.GIT_INDEX_FILE = index;
     // 只取了一部分内容的克隆：核对时缺什么就当不知道，不去连用户的服务器。检出和合并真要用到的照取。
     if (!args.includes('worktree') && !args.includes('merge-tree')) env.GIT_NO_LAZY_FETCH = '1';
@@ -524,7 +539,7 @@ async function subwsOpen({ cwd, auto, sessionId, runId, nodeId, encrypted, signa
         if (!encrypted) await fsp.writeFile(subwsMetaFile(folder), JSON.stringify({ v: 1, auto, sessionId, runId, nodeId, repoRoot: repo.root, createdAt: iso.createdAt }));
         await subwsGit(repo.root, ['worktree', 'add', '--detach', folder, snap.commit], { signal });
         iso.git = await subwsGitFile(folder);
-        subwsCopies.set(subwsKey(folder), iso.git);
+        subwsCopies.set(subwsKey(folder), { ...iso.git, project: repo.root });
         // 检出会按仓库设置转换换行；项目里那份不是这个样子的，逐字节换成项目里的。
         const eol = async (dir, index) => new Map((await subwsList(dir, ['ls-files', '--eol', '-z'], { index, signal })).map(row => [row.slice(row.indexOf('\t') + 1), /w\/(\S*)/.exec(row)?.[1]]));
         const mine = await eol(folder), theirs = await eol(repo.root, snap.index), files = tree.filter(row => row[1].startsWith('100'));
@@ -1736,7 +1751,7 @@ async function subwsKnown(iso) {
     const same = subwsKey(now.dir) === subwsKey(dir) || path.parse(now.dir).root.toLowerCase() === path.parse(dir).root.toLowerCase() && await realpathForContainment(now.dir) === await realpathForContainment(dir);
     if (same) iso.git = now;
   }
-  subwsCopies.set(subwsKey(iso.path), iso.git);
+  subwsCopies.set(subwsKey(iso.path), { ...iso.git, project: iso.repoRoot });
 }
 const subwsWaiting = iso => subwsHere(iso)?.v === 2 && iso.auto !== true && !!iso.path && !['clean', 'merged', 'discarded', 'expired'].includes(iso.status) && fs.existsSync(iso.path);
 // 工作台中途退出时停在半路的，状态说明不了什么，看过文件夹才知道；看不成就当有。

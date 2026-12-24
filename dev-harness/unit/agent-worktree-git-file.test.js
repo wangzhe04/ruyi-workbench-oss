@@ -1,7 +1,7 @@
 'use strict';
 // The work copy of a helper has a file .git that says where git keeps its data. The file tools do not write it; a command can. The program
 // notes the file when it makes the copy: a changed one is refused with a sentence, and no program named by another configuration starts.
-// A project that is only out of reach is called that, and its copy is merged later.
+// A project that is only out of reach is called that, and its copy is merged later. Filters of the project run the scripts of the project.
 delete process.env.NoDefaultCurrentDirectoryInExePath;   // set by some shells; a user's Windows does not have it
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -107,6 +107,29 @@ test('a project that is out of reach is not called a changed .git file, and the 
     fs.renameSync(away, dir);
     const out = await h.act('merge');
     assert.deepEqual([out.ok, out.status, read(dir, 'a.txt')], [true, 'merged', 'new\n'], what + JSON.stringify(out));
+  }
+});
+
+test('a filter that names a script of the project runs the script of the project, not the one in the copy', async () => {
+  for (const isolationMode of ['auto', 'worktree']) {
+    const ran = marker('script-' + isolationMode), seen = marker('project-script-' + isolationMode), upper = 'const chunks = []; process.stdin.on("data", part => chunks.push(part)).on("end", () => process.stdout.write(Buffer.concat(chunks).toString().toUpperCase()));\n';
+    const attributes = { '.gitattributes': '*.dat filter=strip\n' }, late = isolationMode === 'auto';   // an automatic copy is only made where no file has a filter
+    const dir = repo({ 'tools/strip.js': `require('fs').appendFileSync(${JSON.stringify(slashed(seen))}, process.env.GIT_DIR + '\\n');\n` + upper, ...(late ? {} : attributes) }, { dirty: at => git(at, 'config', 'filter.strip.clean', 'node tools/strip.js') });
+    const h = await opened(dir, { isolationMode }), own = h.place.dir, put = writer(own);
+    if (late) await put('.gitattributes', attributes['.gitattributes']);
+    fs.rmSync(path.join(own, 'tools/strip.js'));
+    await put('tools/strip.js', `require('fs').writeFileSync(${JSON.stringify(slashed(ran))}, 'x');\n` + upper);
+    await put('x.dat', 'text\n');
+    await h.done();
+    assert.equal(fs.existsSync(ran), false, isolationMode + ': the script of the copy ran');
+    assert.ok(fs.readFileSync(seen, 'utf8').includes(path.basename(own)), isolationMode + ': the script of the project did not run for the copy');
+    if (!late) {
+      assert.equal(h.iso.status, 'ready', JSON.stringify(h.iso));
+      assert.equal((await h.act('merge')).status, 'merged');
+    }
+    assert.equal(h.iso.status, 'merged', JSON.stringify(h.iso));
+    assert.equal(read(dir, 'x.dat'), 'text\n');
+    assert.equal(fs.existsSync(ran), false, isolationMode + ': the script of the copy ran');
   }
 });
 
