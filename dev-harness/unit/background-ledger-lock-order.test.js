@@ -38,7 +38,7 @@ async function fixture(t, transform = value => value) {
     },
     withJournalArtifactOperation: (work, operation) => work(operation || {}), journalDir: () => f.root,
     journalReadIndex: async () => index.slice(),
-    journalPreflightMutation: async () => new Map([...before].map(([key, bytes]) => [key, crypto.createHash('sha256').update(bytes).digest('hex')])),
+    dropSessionNotesFrom: async () => {}, journalPreflightMutation: async () => new Map([...before].map(([key, bytes]) => [key, crypto.createHash('sha256').update(bytes).digest('hex')])),
     journalReadBefore: async (id, turnSeq, entrySeq) => before.get(turnSeq + '-' + entrySeq),
     journalWriteIndex: async (id, rows) => { index = rows; },
     realpathForContainment: file => fs.promises.realpath(file),

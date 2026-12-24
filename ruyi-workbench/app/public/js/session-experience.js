@@ -869,7 +869,7 @@ const ERROR_CLASS_I18N = {
   permission_denied: { title: 'error.permissionDenied', next: 'error.permissionDenied.next' },
   tool_error: { title: 'error.toolFailed' }, idle_timeout: { title: 'error.idleTimeout' }, tool_loop: { title: 'error.toolLoop' },
   // 命令行程序没有正常结束：说不出类别以外的话，它自己的那句（没有权限、额度用完）才要紧，直接摆出来。
-  claude_cli_error: { title: 'error.generic.title' }, kimi_acp_error: { title: 'error.generic.title' },
+  claude_cli_error: { title: 'error.generic.title' }, kimi_acp_error: { title: 'error.generic.title' }, 'may_have_executed:answer_not_saved': { title: 'error.answerNotSaved', next: 'error.answerNotSaved.next' },
 };
 const ERROR_CLASSES_LEGACY = {
   provider_misconfigured: { zh: () => t('error.providerMisconfigured'), next: () => t('error.providerMisconfigured.next') },

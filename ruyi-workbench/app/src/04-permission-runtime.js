@@ -706,6 +706,11 @@ function killPosixChildTree(pid) {
     try { process.kill(d.pid, 'SIGKILL'); } catch { /* already gone */ }
   }
 }
+// 手里的程序也许早就结束了(收尾、空闲清理、关闭如意时),它的进程号可能已经归了用户的别的程序:只结束还活着的。
+// 根没了时脚本本来就什么也找不到(ROOT-GONE),所以不会因此漏收谁。
+function endLiveChild(child) {
+  if (child && child.pid && child.exitCode == null && child.signalCode == null) killChildTree(child.pid);
+}
 // 发出去就算(修前的调用形状,14 处调用点零改动):不等它。怎么「发出去」是 128i 取证定的:
 //   · Node 的 detached(DETACHED_PROCESS,没有控制台)起 powershell.exe:退出码 0、**脚本一行都没跑**(实测 3/3);
 //   · 直接 spawn(不 detached)能跑,但它在本进程的 libuv job 里 —— 服务收尸完马上退出时,job 一关它也被杀,
@@ -1785,7 +1790,7 @@ class McpStdioClient {
     this.dead = true;
     this._failAllPending(new Error('mcp client killed'));
     try { if (this.child && this.child.stdin) this.child.stdin.end(); } catch { /* ignore */ }
-    if (this.pid) killChildTree(this.pid);
+    endLiveChild(this.child);
     this.child = null;
   }
 }

@@ -591,7 +591,7 @@ function classifyNodeResumeRisk(node) {
   }
   // OpenAI 引擎:tier 运行时硬enforce,edit 有 journal+幂等兜底 —— 保留证据逻辑。
   if (tier === 'edit') {
-    const steps = (node.continuation && Array.isArray(node.continuation.steps)) ? node.continuation.steps : [];
+    const steps = [...(node.continuation?.earlier || []), ...((node.continuation && Array.isArray(node.continuation.steps)) ? node.continuation.steps : [])];
     const pend = (node.continuation && node.continuation.pending && typeof node.continuation.pending === 'object') ? Object.values(node.continuation.pending) : [];
     // 对抗轮 P2(#18): 也扫 continuation.pending —— 崩溃瞬间在途的写(tool_use 已发、tool_result 未回,未晋升 steps)
     // 停在 pending,只扫 steps 会把"正在写"的 edit 节点误判 safe。pending 步无 ok 字段(尚未落定),命中写族即算已写。
@@ -754,8 +754,7 @@ async function markInterruptedAgentRuns() {
       for (const node of (run.nodes || [])) {
         if (node.status === 'running') {
           node.status = 'interrupted'; node.error = '应用在节点运行期间退出'; node.errorClass = 'interrupted'; node.completedAt = nowIso();
-          // 25.4: 记下被中断的 attempt —— 恢复重跑时,仅当 continuation 属于这个 attempt 才注入【断点续跑】
-          // (区别于 retry/loop 的常规重排,那些不该带"上次已完成勿重复"语义)。
+          // 25.4: 记下被中断的 attempt。只作记录:重跑时说不说「上次已做过这些」,看的是 continuation(09b nodeResumeNote)。
           if (Number(node.attempts) > 0) node.interruptedAttempt = Number(node.attempts);
         }
         else if (node.status === 'queued' || node.status === 'waiting_resource') { node.status = 'blocked'; node.error = '工作流已中断，尚未执行'; node.errorClass = 'blocked'; node.waitingForResources = []; }
@@ -901,7 +900,8 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   // 【这个】子回合生效。只有在本子回合期间【被改过】才接管;没改过返回 '' → 下面的 effMode 逐字节
   // 走原来的优先级。角色自带的档(roleMode)与工作流下发的 permModeOverride 都排在它前面 —— 那两个
   // 是节点级的授权约束,不能被会话级快切放宽。
-  const parentPermissionModeAtStart = liveSessionPermissionMode(parentSession && parentSession.id);
+  // 改严是例外:permModeOverride 是派它时的档,线程之后改严了要跟(helperPermissionMode)。
+  const parentPermissionModeAtStart = liveSessionPermissionMode(parentSession && parentSession.id), overrideNow = helperPermissionMode(parentSession && parentSession.id, config, permModeOverride);
   const liveParentPermissionMode = () => {
     // 117m-A6（审查报回 P0-1，与 09 同一条判据）：父回合带了请求级档时，会话级中途改动不得接管。
     if (config && config.permissionModeFromRequest === true) return '';
@@ -1577,28 +1577,29 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
             // 安全走查 S3:角色自带档(项目来源的先夹到不高于父档)排在 permModeOverride / 父线程实时档前面的优先级逐字不变 —— 只是项目角色那一档不再能比父档宽。
             const currentParentMode = () => interactivePermissions && config.permissionModeFromRequest !== true
               ? (liveSessionPermissionMode(parentSession && parentSession.id) || permModeOverride || config.permissionMode)
-              : (permModeOverride || liveParentPermissionMode() || config.permissionMode);
-            const parentModeNow = currentParentMode();
-            const roleMode = clampAgentRoleToParent(role, tier, parentModeNow).permissionMode;
-            let effMode = parentModeNow === 'plan' ? 'plan' : (roleMode || parentModeNow);
+              : (overrideNow() || liveParentPermissionMode() || config.permissionMode);
+            const modeNow = () => { const now = currentParentMode(); return now === 'plan' ? 'plan' : (clampAgentRoleToParent(role, tier, now).permissionMode || now); };
+            let effMode = modeNow();
             const routeOf = name => resolveBridge(bridgedRoute, name);
             let gate = nativeToolGate(effMode, ntier, tc.name, args, routeOf);
             let permissionApproved = false;
             const recheckDelegationPermission = () => {
               if (!interactivePermissions) return;
               if (ctrl && ctrl.signal.aborted) { delegationBlocked = true; throw Object.assign(new Error('delegation stopped'), { name: 'AbortError' }); }
-              const currentMode = currentParentMode();
-              effMode = currentMode === 'plan' ? 'plan' : (clampAgentRoleToParent(role, tier, currentMode).permissionMode || currentMode);
+              effMode = modeNow();
               const currentGate = nativeToolGate(effMode, ntier, tc.name, args, routeOf);
               if (currentGate === 'block' || (currentGate === 'ask' && !permissionApproved)) { delegationBlocked = true; throw new Error('delegation permission changed before execution'); }
             };
-            // 几个代理共用的程序、设备、端口(06ga):轮到了才往下走。等的时候档位可能变了,轮到时再判一次。
+            // 等的时候档位可能变了,轮到时再判一次;还放行的也按新档执行(effMode 随调用交给工具)。
+            const recheckAfterWait = () => {
+              recheckDelegationPermission();
+              const now = modeNow();
+              if (!permissionApproved && now !== effMode && nativeToolGate(now, ntier, tc.name, args, routeOf) !== 'allow') throw new Error(`子代理无权执行 ${ntier} 级工具(等待期间权限模式变成了 '${now}')`);
+              effMode = now;
+            };
+            // 几个代理共用的程序、设备、端口(06ga):轮到了才往下走。
             const enterShared = (name, input, target) => SharedResources.enter({ group: resourceGroup || subagentId, name, args: input, bridge: target, config, cwd: workingDir, projectRoot, beforeHold: subWorkspace && mergeBeforeShared,
-              signal: ctrl && ctrl.signal, slot: resourceSlot, actor: { subagentId, agentKey }, onEvent, recheck: () => {
-                recheckDelegationPermission();
-                const modeNow = currentParentMode(), modeForRole = modeNow === 'plan' ? 'plan' : (clampAgentRoleToParent(role, tier, modeNow).permissionMode || modeNow);
-                if (!permissionApproved && nativeToolGate(modeForRole, ntier, tc.name, args, routeOf) !== 'allow') throw new Error(`子代理无权执行 ${ntier} 级工具(等待期间权限模式变成了 '${modeForRole}')`);
-              } });
+              signal: ctrl && ctrl.signal, slot: resourceSlot, actor: { subagentId, agentKey }, onEvent, recheck: recheckAfterWait });
             // 2026-10 能力总闸补桥接面:内置桌面 MCP 里被设置关掉的工具在分发点拒绝(原生工具由下面的 toolCall 按 ctx 判,
             // 会话覆盖取 parentSession —— 这里取同一个,两边同口径)。
             const bridgedPolicyOff = bridge || interactivePermissions ? toolDisabledByPolicy(tc.name, config, sessionDesktopToolsOf(parentSession), bridge) : '';
@@ -1607,10 +1608,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
               if (boundary) throw new Error('delegation permission denied: ' + String(boundary.error?.message || boundary.error || 'write boundary'));
               let decision;
               if (typeof onPermissionWait === 'function') onPermissionWait(true);
-              try { decision = await requestDelegationPermission(parentSession, config, tc.name, args, ntier, evt => onEvent({ ...evt, subagentId }), ctrl && ctrl.signal, { alwaysAsk: !bridge && await nativeWriteAlwaysAsks(tc.name, args, { session: parentSession, config, workingDir }), canUndo: await toolCallCanUndo(tc.name, args, { session: parentSession, config, workingDir }), bridge: resolveBridge(bridgedRoute, unwrapToolInvokeCall({ name: tc.name, input: args }).name), stillAsks: () => {
-                const now = currentParentMode();
-                return nativeToolGate(now === 'plan' ? 'plan' : (clampAgentRoleToParent(role, tier, now).permissionMode || now), ntier, tc.name, args, routeOf) !== 'allow';
-              } }); }
+              try { decision = await requestDelegationPermission(parentSession, config, tc.name, args, ntier, evt => onEvent({ ...evt, subagentId }), ctrl && ctrl.signal, { alwaysAsk: !bridge && await nativeWriteAlwaysAsks(tc.name, args, { session: parentSession, config, workingDir }), canUndo: await toolCallCanUndo(tc.name, args, { session: parentSession, config, workingDir }), bridge: resolveBridge(bridgedRoute, unwrapToolInvokeCall({ name: tc.name, input: args }).name), stillAsks: () => nativeToolGate(modeNow(), ntier, tc.name, args, routeOf) !== 'allow' }); }
               finally { if (typeof onPermissionWait === 'function') onPermissionWait(false); }
               if (ctrl && ctrl.signal.aborted) throw Object.assign(new Error('delegation stopped'), { name: 'AbortError' });
               if (decision && decision.behavior === 'allow') {
@@ -1659,7 +1657,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
                     shared = await enterShared(tc.name, args, bridge);
                     const toolResources = inferToolResources(tc.name, args, bridge, place.dir, ntier).concat(shared.specs);
                     toolLease = await acquireToolResourceLease(resourceGroup || subagentId, toolResources, ctrl && ctrl.signal, onEvent, { subagentId, agentKey }, resourceSlot, true);
-                    recheckDelegationPermission();
+                    recheckAfterWait();
                     shared.begin();
                     checkpoint = await journalBridgedWrite(tc.name, args, place.session, config, { sessionId: parentSession.id, turnSeq: parentSession.turnSeq });
                     recheckDelegationPermission();
@@ -1684,7 +1682,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
                 const target = providerToolLease(tc.name, args, bridgedRoute, place.dir, ntier, config);
                 shared = await enterShared(target.name, target.args, target.bridge);
                 toolLease = await acquireToolResourceLease(resourceGroup || subagentId, target.resources.concat(shared.specs), ctrl && ctrl.signal, onEvent, { subagentId, agentKey }, resourceSlot, true);
-                recheckDelegationPermission();
+                recheckAfterWait();
                 shared.begin();
                 // 代理模式 v2:把节点的 abort 信号交给工具 —— 显式停止(后台任务条/stop 动作)能中断在跑的长命令,而不是等它自然结束。
                 resultObj = await toolCall(tc.name, args, preparedToolMedia.bind({ resourceLease: toolLease, rlinkDenied, sessionId: parentSession.id, turnSeq: parentSession.turnSeq, session: place.session, config, provider, execution, workingDir: place.dir, projectDir: place.project, effectivePermissionMode: effMode, signal: ctrl && ctrl.signal, workspaceFiles, workspaceScope, textReadMax, contextWindow }));
@@ -2965,6 +2963,8 @@ function agentResultBoundary(text, index) {
 // 对抗轮 P3:含【两引擎】写族工具名 —— OpenAI 引擎原生名 + Claude CLI 原生名(Write/Edit/MultiEdit/NotebookEdit)。
 // 此前只列 OpenAI 名,Claude 引擎节点的 artifacts 恒空(续点 step.tool 直取 evt.name,不做引擎归一)。Bash 无法可靠归类,不列。
 const NODE_WRITE_FAMILY = new Set(['file_write', 'file_edit', 'file_delete', 'file_move', 'file_copy', 'archive_zip', 'archive_unzip', 'http_download', 'media_generate', 'motion_build', 'hyperlink_select', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
+// 只是看的工具(两个引擎的叫法都认)。连接器的工具和没见过的名字一律当会改动东西的。
+const nodeToolOnlyLooks = name => LOOKING_TOOLS.has(name) || nativeToolTier(name) === 'read';
 // 节点跑完后派生四分:summary(精简结论,下游默认吃它)· evidence(结构化证据 findings)· artifacts(写族工具动过的
 // 产物引用,best-effort 自续点步骤)· rawTranscript(=node.result 全文,完整留档,【不】默认灌下游)。纯函数,幂等。
 function deriveNodeOutputs(node) {
@@ -2984,7 +2984,7 @@ function deriveNodeOutputs(node) {
   // 产物:续点里写族工具动过的引用(argsPreview 已扁平化;honest 引用而非强解析路径)。
   const cont = node.continuation;
   node.artifacts = (cont && Array.isArray(cont.steps))
-    ? cont.steps.filter(s => s && NODE_WRITE_FAMILY.has(s.tool)).map(s => ({ tool: s.tool, ref: String(s.argsPreview || s.argsHash || '').slice(0, 120) })).slice(0, 20)
+    ? [...cont.steps, ...(cont.earlier || []).filter(s => s?.ok !== false)].filter(s => s && NODE_WRITE_FAMILY.has(s.tool)).map(s => ({ tool: s.tool, ref: String(s.argsPreview || s.argsHash || '').slice(0, 120) })).slice(0, 20)
     : [];
 }
 // R1(13-r1-evidence-graph.md): evidence 索引与 claim 引用校验。把节点 continuation.steps 升级为可校验证据

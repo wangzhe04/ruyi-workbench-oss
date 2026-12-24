@@ -97,6 +97,14 @@ test('a large file with uncommitted work is replaced only after a yes, and nobod
   assert.deepEqual(asked.iso.withheld, [{ path: 'big.csv', reason: 'no_undo' }]);
 });
 
+test('a helper that was cancelled or blocked has ended: its changes can be merged and thrown away', async () => {
+  for (const status of ['cancelled', 'blocked']) for (const action of ['merge', 'discard']) {
+    const dir = repo({ 'b.txt': 'b\n' }), h = helper(dir); await h.command('npm test'); write(h.place.dir, 'b.txt', 'two hours of work\n'); await h.stop();
+    h.node.status = status; const done = await h.act(action);
+    assert.equal(done.ok, true, status + '/' + action + ' ' + JSON.stringify(done)); assert.equal(read(dir, 'b.txt'), action === 'merge' ? 'two hours of work\n' : 'b\n');
+  }
+});
+
 test('unmerged changes are kept for seven days after the last use, and the card knows until when', async () => {
   const dir = repo({ 'b.txt': 'b\n' }), h = helper(dir); await h.command('npm test'); const own = h.iso.path; write(own, 'b.txt', 'first\n'); await h.fail(); const day = 24 * 3600 * 1000;
   assert.ok(Math.abs(Date.parse(h.iso.keptUntil) - Date.now() - 7 * day) < day / 24, h.iso.keptUntil); assert.match(h.told(), /kept until \d{4}-\d\d-\d\d/);

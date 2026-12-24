@@ -426,6 +426,8 @@
   "error.cliMissing.description": "We recommend configuring an API engine. You can get started without installing {{engine}}.",
   "error.cliMissing.title": "{{engine}} was not found",
   "error.generic.description": "The operation could not be completed. Review the details and try again.",
+  "error.answerNotSaved": "The answer could not be saved to this thread",
+  "error.answerNotSaved.next": "Another program (a backup, a sync or a virus scanner, for example) kept this thread’s file open, or the disk is full. The answer is still on the screen: copy it first, then close that program or free some space. It will be gone when you open the thread again. What this turn did has already happened, so check it before you go on.",
   "error.generic.title": "Something went wrong",
   "error.idleTimeout": "The turn was stopped after being idle for too long",
   "error.networkDown": "Network unavailable (currently offline)",

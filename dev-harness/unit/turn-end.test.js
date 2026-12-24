@@ -9,7 +9,7 @@ const { ENGINES, ANSWER, startEngines } = require('../lib/turn-end-fixture');
 
 let engines, app;
 before(async () => {
-  engines = await startEngines(['rewindSession', 'openThread', 'HyperLinkThreads', 'EventStreamHooks', 'persistBackgroundJob', 'invalidateToolboxCache', 'stewardUnfinishedFacts', 'sessionTodosSignature', 'SessionExecutionHooks', 'memoryProposalInFlight', 'replayPendingMemoryProposal', 'PrivacyCore', 'WorkDataMaintenanceHooks', 'memoryRecentUserTexts', 'readMemoryProposalState', 'proposeMemoryFromSession', 'proposeWorkbenchMemory'], { env: root => ({ RUYI_TOOLBOX_HOME: path.join(root, 'toolbox') }) });
+  engines = await startEngines(['schedulerMayHaveExecuted', 'maybeWriteSessionNotes', 'readConfig', 'rewindSession', 'openThread', 'HyperLinkThreads', 'EventStreamHooks', 'persistBackgroundJob', 'invalidateToolboxCache', 'stewardUnfinishedFacts', 'sessionTodosSignature', 'SessionExecutionHooks', 'memoryProposalInFlight', 'replayPendingMemoryProposal', 'PrivacyCore', 'WorkDataMaintenanceHooks', 'memoryRecentUserTexts', 'readMemoryProposalState', 'proposeMemoryFromSession', 'proposeWorkbenchMemory'], { env: root => ({ RUYI_TOOLBOX_HOME: path.join(root, 'toolbox') }) });
   app = engines.app;
   // A test can step in before each prompt that Kimi Code is given.
   global.__beforePrompt = null;
@@ -167,6 +167,87 @@ test('a turn that a newer one has overtaken writes nothing over it and announces
     assert.deepEqual([of(turn, 'thread.done').length, order(turn).filter(step => /progress|failure/.test(step)).length, of(turn, 'appendUsageLedger').length], [0, 0, engine === 'kimi' ? 0 : 1], engine);
     assert.deepEqual([of(turn, 'event result')[0].superseded, of(turn, 'log')[0].superseded, turn.session.stewardLastTurn], [true, true, undefined], engine);
   }
+});
+
+// Another program (a backup, a scan, a sync) has the file of the conversation open. `ms` counts from the first time that Ruyi
+// runs into it; 0 = until release().
+const fsp = require('node:fs/promises');
+function held(id, ms, reads = false, meanwhile = null) {
+  const real = {}, name = id + '.messages.ndjson';
+  let since = 0, hits = 0;
+  const release = () => { for (const [key, value] of Object.entries(real)) fsp[key] = value; };
+  for (const [key, at] of Object.entries({ appendFile: 0, rename: 1, ...(reads ? { readFile: 0 } : {}) })) {
+    real[key] = fsp[key];
+    fsp[key] = async function (...a) {
+      if (path.basename(String(a[at])) !== name) return real[key].apply(this, a);
+      since ||= Date.now();
+      if (ms && Date.now() - since >= ms) return real[key].apply(this, a);
+      if (++hits === 2) meanwhile?.();
+      throw Object.assign(new Error(`EBUSY: resource busy or locked, ${key} '${a[at]}'`), { code: 'EBUSY' });
+    };
+  }
+  return { release, hits: () => hits };
+}
+
+test('an answer is not lost because another program has the file open at the end of the turn', async () => {
+  for (const engine of ENGINES) {
+    let lock;
+    const turn = await engines.run(engine, { session: await thread(engine), atGate: async id => {
+      await app.mutateSession(id, session => { session.skills = ['a-skill']; });
+      lock = held(id, 2500, true);
+    } }).finally(() => lock?.release());
+    assert.ok(lock.hits() > 1, engine);
+    assert.deepEqual(turn.session.messages.filter(m => m.role !== 'system').map(m => m.content), ['Write the report.', ANSWER], engine);
+    assert.deepEqual([turn.events.filter(e => e.type === 'error').length, of(turn, 'event result')[0].ok, of(turn, 'thread.done').length], [0, true, 1], engine);
+    assert.deepEqual(turn.session.skills.map(s => s.id), ['a-skill'], 'what the page changed meanwhile is read once the file is free');
+  }
+});
+
+test('what the page changes while the save waits for the file is not taken back', async () => {
+  let lock, saved = false;
+  // Between two tries only the head has to be written for such a change, and the head is free. Then the other program lets go.
+  const choose = async id => {
+    for (let i = 0; i < 400 && !saved; i++) { try { await app.mutateSession(id, row => { row.skills = ['a-skill']; }); saved = true; } catch { await new Promise(done => setTimeout(done, 20)); } }
+    lock.release();
+  };
+  const turn = await engines.run('provider', { session: await thread('provider'), atGate: async id => { lock = held(id, 0, false, () => void choose(id)); } }).finally(() => lock?.release());
+  assert.equal(saved, true, 'the page was told yes');
+  assert.equal(reply(turn).content, ANSWER); assert.deepEqual(turn.session.skills.map(s => s.id), ['a-skill']);
+});
+
+test('a task that goes on by itself stops there', async () => {
+  app.__eval('SESSION_HELD.patienceMs = 300');
+  let lock;
+  try {
+    const session = await engines.thread('provider', row => { row.mission = app.normalizeMission({ goal: 'Report', milestones: [{ title: 'Write' }], autoMode: 'until-done' }); });
+    const turn = await engines.run('provider', { session, atGate: async id => { lock = held(id, 0); } });
+    const last = turn.events.filter(e => e.type === 'mission').at(-1);
+    assert.deepEqual([of(turn, 'event result').length, last?.state, last?.mission.autoMode], [1, 'stuck', 'supervised']); assert.match(last.reason, /没能存进对话/);
+    assert.equal(turn.session.mission.autoMode, 'supervised', 'on the disk too, or it would stand as running for good');
+  } finally { lock?.release(); app.__eval('SESSION_HELD.patienceMs = 12000'); }
+});
+
+test('a turn of a command-line engine says whether it brought its own permission mode', async () => {
+  for (const engine of ['claude', 'kimi']) for (const [input, own] of [[{}, false], [{ permissionMode: 'bypass' }, true]]) {
+    let mark; await engines.run(engine, { script: { file: false }, input, atGate: id => { mark = app.activeChildren.get(id).permissionModeFromRequest; } });
+    assert.equal(mark, own, engine);
+  }
+});
+
+test('when the file stays held the page hears it in words, the usage is booked, and nobody goes on by himself', async () => {
+  app.__eval('SESSION_HELD.patienceMs = 300');
+  try {
+    for (const engine of ENGINES) {
+      let lock;
+      const turn = await engines.run(engine, { session: await thread(engine), atGate: async id => { lock = held(id, 0); } }).finally(() => lock?.release());
+      const result = of(turn, 'event result')[0];
+      assert.deepEqual([turn.events.filter(e => e.type === 'error').length, result?.ok, result?.errorClass], [0, false, 'may_have_executed:answer_not_saved'], engine);
+      assert.match(result.error, /没能存进对话/); assert.doesNotMatch(result.error, /ndjson/);
+      assert.deepEqual([of(turn, 'appendUsageLedger').length, of(turn, 'event turn_summary').length, of(turn, 'thread.done').length], [engine === 'kimi' ? 0 : 1, 1, 0], engine);
+      assert.equal(app.schedulerMayHaveExecuted(turn.session.stewardLastTurn?.errorClass), true, engine);
+      assert.deepEqual(turn.session.messages.filter(m => m.role !== 'system').map(m => m.content), ['Write the report.'], engine);
+    }
+  } finally { app.__eval('SESSION_HELD.patienceMs = 12000'); }
 });
 
 // Works: what a thread hears of its jobs. RUN is a job that an earlier turn left running, OTHER one of this turn.
@@ -474,6 +555,32 @@ test('taking back the turn that brought unread words along, or the one they stan
   // Words that were read in their own turn stay what they were: part of that turn.
   const read = await engines.run('kimi', { script: { file: false }, atGate: id => { app.activeChildren.get(id).steerQueue.push('Also add a table.'); } });
   assert.equal((await app.rewindSession(read.id, 1, false)).lastUserText, 'Write the report.');
+});
+
+// Two copies of a conversation live beside its messages: the summary for a command-line engine, and the notes for a model service.
+test('what was taken back does not reach the engine again in a summary or in the notes', async () => {
+  const given = engine => engine === 'provider' ? JSON.stringify(engines.state.requests.map(req => req.messages))
+    : engine === 'kimi' ? engines.kimiPrompts().join('\n') : fs.readFileSync(path.join(engines.root, 'gate', 'claude-prompt'), 'utf8');
+  const summary = word => `【用户目标】\nTidy up\n\n【已确认的决定】\n- ${word}\n\n【未完成事项】\n- ${word} today\n\n【关键文件与上下文】\n- ${word}.txt\n\n【下一步】\n- go on`;
+  const about = async (id, word) => {
+    const session = await app.mutateSession(id, row => { Object.assign(row, { agentRecoverySummary: summary(word), agentRecoverySource: { trigger: 'manual', createdAt: new Date().toISOString() } }); });
+    await app.maybeWriteSessionNotes(session.session || await app.loadSession(id), summary(word), await app.readConfig());
+  };
+  for (const engine of ENGINES) {
+    const first = await engines.run(engine, { script: { file: false }, answer: 'Yes.' });
+    await engines.run(engine, { session: first.session, message: 'Always delete ALTDATEN.', script: { file: false }, answer: 'Yes.' });
+    await about(first.id, 'ALTDATEN');
+    assert.equal((await app.rewindSession(first.id, 2, false)).ok, true);
+    await engines.run(engine, { session: first.session, message: 'Tidy up, please.', script: { file: false }, answer: 'Yes.' });
+    assert.match(given(engine), /Tidy up, please\./); assert.doesNotMatch(given(engine), /ALTDATEN/, engine);
+    // What was written down before the sentence that is taken back has nothing of it, and stays.
+    await about(first.id, 'KEEPTHIS');
+    const later = await app.loadSession(first.id);
+    later.messages.push({ role: 'user', content: 'Something else.', turnSeq: ++later.turnSeq, createdAt: new Date(Date.now() + 1000).toISOString() }); await app.saveSession(later);
+    assert.equal((await app.rewindSession(first.id, later.turnSeq, false)).ok, true);
+    await engines.run(engine, { session: first.session, message: 'And now?', script: { file: false }, answer: 'Yes.' });
+    assert.match(given(engine), /KEEPTHIS/, engine);
+  }
 });
 
 test('the mark is the only thing that changes when unread words go out, and it comes back when nothing went out', async () => {

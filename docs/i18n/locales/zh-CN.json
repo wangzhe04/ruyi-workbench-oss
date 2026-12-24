@@ -426,6 +426,8 @@
   "error.cliMissing.description": "推荐直接配置 API 引擎，无需安装 {{engine}} 即可开始。",
   "error.cliMissing.title": "未找到 {{engine}}",
   "error.generic.description": "操作未能完成，请检查信息后重试。",
+  "error.answerNotSaved": "回答没能存进对话",
+  "error.answerNotSaved.next": "另一个程序(例如备份、同步或杀毒软件)一直开着这条对话的文件，也可能是磁盘满了。回答还在屏幕上，请先把它复制下来，再关掉那个程序或腾出空间；重新打开对话后它就不在了。这一轮做过的事都已经做了，接着做之前请先核对。",
   "error.generic.title": "出现了一个问题",
   "error.idleTimeout": "回合空闲超时，已中止",
   "error.networkDown": "网络不可用（当前离线）",
