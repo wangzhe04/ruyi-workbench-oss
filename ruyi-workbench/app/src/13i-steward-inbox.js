@@ -346,7 +346,7 @@ function stewardNormalizePendingIntervention(sessionId, missionId, iv) {
   // 只在【单问、有选项】这一种最常见形状下再加「候选答案按钮」要的两个 id 与选项表 —— 多问(≤3)
   // 或纯文本题不带,安静卡那时只画「去看」。answerQuestionId 是子问题自己的 id(与外层 interventionId
   // 不同,POST /api/chat/answer 的 answers[].questionId 要它)。
-  if (type === 'question' && Array.isArray(v.questions) && v.questions.length === 1) {
+  if (type === 'question' && Array.isArray(v.questions) && v.questions.length === 1 && !v.questions[0]?.from) {   // from:只有写明交给谁的那扇窗口能答(04),快答按钮按下去只会被退回
     const q0 = v.questions[0] && typeof v.questions[0] === 'object' ? v.questions[0] : null;
     const opts = q0 && Array.isArray(q0.options) ? q0.options : [];
     if (q0 && opts.length) {

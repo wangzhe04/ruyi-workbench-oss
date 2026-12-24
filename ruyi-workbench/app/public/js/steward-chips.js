@@ -532,7 +532,6 @@ export function stewardModelMenuView({
 // 不出常用段、不出副行。这不是轮询：它只在【第一次打开模型菜单】时发生一次，chip 仍然零计时器。
 let usageRowsMemo = null;
 let usageRowsPending = null;
-export function stewardModelUsageRows() { return usageRowsMemo; }
 function loadUsageRows(api) {
   if (usageRowsMemo) return Promise.resolve(usageRowsMemo);
   if (!usageRowsPending) {

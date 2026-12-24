@@ -649,7 +649,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
     }
     // G2: 节点级语义死循环兜底 —— 子代理持续产出工具结果但内容指纹不变(subagent_no_progress 上报计数),
     // warn 注入 tool_result 后模型仍不自救(有事件、非 idle,idle watchdog 抓不到)时,abort 该节点。
-    // 阈值 = warn 阈值的倍数(warn 在 SUB_SEMANTIC_WARN_AT=4,此处 3 倍=12 次无进展),给足自救机会后兜底。
+    // 提醒每 4 次一回(06x NO_PROGRESS_WARN_AT),给足自救机会后才兜底。
     // 归因 node.noProgressAborted → 失败归类 semantic_stall(区别于 idle_timeout / 常规失败)。
     const NODE_NO_PROGRESS_ABORT_AT = 40;  // 10 倍 warn(非 3 倍):合法长跑(轮询/保活)结果可能固定,阈值需 > 典型长跑轮数(如 keeper 30 轮)避免误杀;warn 后真实模型自救,fake/固执节点 40 兜底
     if (!runtime.paused && !runtime.inPoolGrace && !(runtime.stopRequested || (localCtrl && localCtrl.signal && localCtrl.signal.aborted))) {
@@ -1870,26 +1870,6 @@ function isParallelNativeRead(tc, bridgedRoute) {
     && nativeToolTier(target.name) === 'read';
 }
 
-// N9: 并行只读「岛」规划(纯函数,可独立测试)。修前「整批全是安全只读」才并发,批里混进一个 todo_write / tool_search
-// (模型几乎总这么发)或一次编辑,整批就退回串行 —— [web_search ×3, todo_write] 耗时是 4 倍。
-// 现在:岛 = 批里【排在第一个有副作用/阻塞调用之前】的安全只读调用,它们并发预执行;之后的调用照旧按原顺序串行,
-// 结果仍按原顺序消费(预执行结果按 id 存表,串行循环取用 —— 配对/历史/hook/事件顺序不变)。
-// 为什么只取「第一个阻塞调用之前」:串行语义里排在编辑之后的读要看见编辑的结果([file_read A, file_edit A, file_read A]
-// 的第二次读必须读到改后内容),把它提前并发执行就读到旧内容 —— 所以阻塞调用一出现岛就关门,其后的读不入岛。
-// 中性调用(不影响后面的读、也不被读影响:todo_write / tool_search / list_tools / tool_load,以及参数坏了、串行路径会直接拒绝
-// 的调用)不关门。岛不足 2 个时返回 []:单个只读没有并发收益,保持原串行路径(hook/事件时序逐字节不变)。
-// isSafeRead(tc):原生、read 档、非控制面/非桥接、参数有效;isRefused(tc):串行路径会按参数错误直接拒绝它。
-// C2 scratchpad_write 也是中性的(只动会话草稿,与文件读互不影响);它本身不预执行(PARALLEL_UNSAFE),同批多次写按原顺序串行。
-const PARALLEL_READ_NEUTRAL = new Set(['todo_write', 'tool_search', 'list_tools', 'tool_load', 'tool_open', 'scratchpad_write']);
-function planParallelReadIsland(calls, isSafeRead, isRefused) {
-  const island = [];
-  for (const tc of (Array.isArray(calls) ? calls : [])) {
-    if (isSafeRead(tc)) { island.push(tc); continue; }
-    if (tc && tc.name && (PARALLEL_READ_NEUTRAL.has(tc.name) || isRefused(tc))) continue;   // 中性:不关门
-    break;                                                                                   // 阻塞:岛到此为止
-  }
-  return island.length >= 2 ? island : [];
-}
 
 // One native turn against an OpenAI-compatible provider. v0.6: agent loop — the model may call the
 // workbench's tools (executed in-process via toolCall(), permission-gated) and we loop until it stops.
@@ -1946,6 +1926,21 @@ function toolsUnavailableNotice(locale, unclear) {
     : '[这个模型或服务端点不支持工具调用,在这里只能用文字回答:不能读写文件、执行命令或联网。需要这些请换一个支持工具的模型]\n\n';
 }
 
+// A connector may ask the user something in the middle of its call (04 connectorQuestions). The folder that the call holds is free
+// meanwhile and is taken again before the answer goes out: whoever thinks overnight keeps nobody from writing. hold.token is the
+// lease. A call that keeps a copy of a file from before holds on to it (03 journalBridgedWrite), and a program that serves one at a
+// time stays taken (06ga), for it is in the middle of something.
+function leaseAside(hold, checkpoint, again, work) {
+  if (checkpoint && !checkpoint.aside) return work();
+  const free = async () => {
+    releaseResourceLease(hold.token); hold.token = '';
+    const result = await work();
+    try { hold.token = await again(); }
+    catch (error) { throw error?.name === 'AbortError' ? error : new Error('这一问已经结束,但这次调用没有继续:' + (error?.message || error) + '。没有再发东西给服务,调用没有完成;再调用一次会重新问用户'); }
+    return result;
+  };
+  return checkpoint ? checkpoint.aside(free) : free();
+}
 async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, provider, config, driverAuto, agentTeam, messageMeta, executionOwner, delegationPlan }) {
   if (typeof ManagedMcp !== 'undefined' && ManagedMcp.active()?.owner !== arguments[0]) return ManagedMcp.runTurn(arguments[0], () => runOpenAiTurn(arguments[0]));
   if (typeof PrivacyGateway !== 'undefined' && PrivacyGateway.enabled(config) && !PrivacyGateway.active()) return PrivacyGateway.run(session.id, config, () => runOpenAiTurn(arguments[0]));
@@ -2802,20 +2797,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // 在叙事账本里不建段(02c 以 id 为键),tool_result 回写第一张卡;Anthropic 还要求 tool_use id 唯一,重复会 400。
   // 新到的调用 id 撞了就规范成唯一(id + '_' + 迭代序号):下游 —— providerHistory 的 assistant.tool_calls[].id、role:'tool' 的
   // tool_call_id、界面事件、回合账、并行预执行表 —— 全部读同一个改过的 tc.id,配对不会断。
-  const usedToolCallIds = new Set();
-  for (const m of session.providerHistory) {
-    if (m && m.role === 'assistant' && Array.isArray(m.tool_calls)) for (const tc of m.tool_calls) if (tc && tc.id != null) usedToolCallIds.add(String(tc.id));
-  }
-  const claimUniqueToolCallIds = (calls, iterNo) => {
-    for (const tc of (Array.isArray(calls) ? calls : [])) {
-      if (!tc || tc.serverSide) continue;   // 服务端工具项(web_search_call)原样回传给服务商,id 不动
-      const id = String(tc.id == null ? '' : tc.id);
-      if (id && !usedToolCallIds.has(id)) { usedToolCallIds.add(id); continue; }
-      let next = `${id || 'call'}_${iterNo}`;
-      for (let n = 2; usedToolCallIds.has(next); n++) next = `${id || 'call'}_${iterNo}_${n}`;
-      tc.id = next; usedToolCallIds.add(next);
-    }
-  };
+  const claimUniqueToolCallIds = createToolCallIds(session.providerHistory);   // 06x
   const toolHookStartedAt = new Map();  // observational hooks only; never changes dispatch/permission semantics
   // 21-E0/E1: 三层调用账本 shadow(默认开、带采样与每回合事件上限)。只追加脱敏观测事件,不改
   // prompt/调度/history;任何异常都不影响工具分发。modelCallId 每 iter 生成,贯穿 started/completed
@@ -2981,6 +2963,15 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       } catch { /* economics shadow must never affect dispatch */ }
     }
   };
+  // 一次工具调用的回应只从这里出去:页面、消息里的卡片、观测钩子、历史里配对的那一行,说的是同一份结果。
+  // fresh = 这次调用从没开始过(整批被拒的计划、批中断后剩下的),页面与钩子都还没见过它;shown = 展示副本,kept = 进历史的那份。
+  const settleToolCall = async (batch, tc, input, result, iter, how, { fresh = false, shown = result, kept = result, sizes = [] } = {}) => {
+    if (fresh) { await notifyToolHookStart(tc, input, iter, how); onEvent({ type: 'tool_use', id: tc.id, name: tc.name, input }); }
+    onEvent({ type: 'tool_result', id: tc.id, content: shown, isError: !!(result && result.ok === false) });
+    toolCalls.push({ id: tc.id, name: tc.name, input, result: shown });
+    await notifyToolHookEnd(tc, result, iter, how);
+    return batch.answer(tc, await encodeModelToolResult(tc.name, kept, ...sizes));
+  };
   let turnTodos = null;                 // v0.8-S3: last todo_write items this turn (null = none written)
   const rawSeqRef = { n: 0 };
   const touch = () => { reg.lastEventAt = Date.now(); };
@@ -3048,16 +3039,16 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   const stoppedBeforeDispatch = () => ({ ok: false, aborted: true, error: '回合已被停止，工具未执行' });
   // Stop ends the conversation's wait, not an already running file operation. Transfer ownership only
   // on that path. Normal completion, a failed permission recheck and a pre-cancelled call all release here.
-  const awaitProviderTool = async (tc, lease, runner, interruptible = false) => {
-    let detached;
+  const awaitProviderTool = async (tc, lease, runner, interruptible = false) => {   // lease: a token, or the one that a call holds and may give away for a while (leaseAside)
+    let detached; const held = () => lease && typeof lease === 'object' ? lease.token : lease, owns = Boolean(held());
     try {
       return await observeProviderTool(tc, runner, interruptible, running => { detached = running; });
     } finally {
-      if (lease && detached) {
+      if (owns && detached) {
         detachedToolRuns.add(detached);
-        const release = () => { detachedToolRuns.delete(detached); releaseResourceLease(lease); };
+        const release = () => { detachedToolRuns.delete(detached); releaseResourceLease(held()); };
         void detached.then(release, release);
-      } else releaseResourceLease(lease);
+      } else releaseResourceLease(held());
     }
   };
   const observeProviderTool = async (tc, runner, interruptible, detach) => {
@@ -3065,8 +3056,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     const startedAt = Date.now();
     const toolAbort = interruptible ? new AbortController() : null;
     const turnSignal = ctrl && ctrl.signal;
-    let turnAbortHandler = null;
-    let interrupted = false;
+    let turnAbortHandler = null, interrupted = false;
     const interrupt = () => {
       if (!toolAbort || toolAbort.signal.aborted) return;
       interrupted = true;
@@ -3082,8 +3072,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     // 用独立计时器保证精度,沿既有 steer/turn 取消路径杀树(toolAbort),配对 tool_result 照常写,
     // 回合继续。shadow 模式只落脱敏「本应触发」事件,不动作。双双关闭时零定时器、零事件。
     const ttbActive = interruptible && (ttbEnforce || ttbShadow);
-    let ttbWarned = false;
-    let ttbHardTimer = null;
+    let ttbWarned = false, ttbHardTimer = null;
     if (ttbActive && ttbHardMs > 0) {
       ttbHardTimer = setTimeout(() => {
         const elapsedMs = Date.now() - startedAt;
@@ -3279,12 +3268,9 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   let lastEstBeforeCall = 0; // 45d(a) 采样对:最近一次发送前估算(markUsage 闭包可读)
   let skipAutoCompactOnce = false; // 45f P2-5:L1-only 强压重试后,下一迭代跳过 maybeAutoCompact
   let pendingOvershootLearn = null; // 45f P1-1:重试成功才落窗口学习的待决值
-  // v0.8-S7 loop detection (§4 A3): per-turn signature run-length counter. `sig = name + ' ' + JSON(args)`.
-  // CONSECUTIVE identical sigs accumulate; a different sig resets the run. At the 3rd consecutive hit we
-  // annotate that tool_result with `loopWarning`; at the 5th we DON'T execute — we abort the turn with a
-  // SELF-CONTAINED message (distinct from the 「已达工具调用上限」 iteration-cap message above). Lives with
-  // the turn (declared here, not module-level) so counters never leak across turns.
-  let loopSig = null, loopCount = 0, loopAborted = false, steerAborted = false, loopRecoveryAttempts = 0;
+  // 死循环守卫(06x):同一调用连着来、结果没有新信息。计数只在本回合内;恢复机会用完仍原样重试 → loopAborted,回合以自己的一句话收尾。
+  const loopGuard = createLoopGuard('turn');
+  let loopAborted = false, steerAborted = false;
   let resourceReminderSent = false;
   // 本回合把活派给了子代理(管家提交的委派计划,或模型自己调起的 orchestrate_agents / spawn_agent):Claude CLI 等节点直接
   // 调用的 MCP 不经 recordThreadResource 记账。这时再催协调者「请实际使用」,只会让它把可能带副作用的调用重做一遍 ——
@@ -3311,18 +3297,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   let selfCheckDone = false; // O3 (hb360): 产物完成前自检只跑一次,防无限循环
   // 本回合已经给过一次完整的最终回答,之后才被产物自检 / 插话续了一轮。续的那一轮回空不是「没有最终回答」(见回合收尾处)。
   let finalAnswerGiven = false;
-  // P2-14: 数值单一事实源见 07-autonomy.js 的 LOOP_GUARD_LIMITS(与 08-agent-runs.js 的 SUB_LOOP_* 对称)。
-  const LOOP_WARN_AT = LOOP_GUARD_LIMITS.WARN_AT, LOOP_ABORT_AT = LOOP_GUARD_LIMITS.ABORT_AT, LOOP_RECOVERY_MAX = LOOP_GUARD_LIMITS.RECOVERY_MAX; // v2.7.1 opt#2: 5x 中止后自主恢复预算(注入恢复指令+重置签名计数,最多 N 轮,仍死循环才硬停)
-  // 04 Phase D 语义 loop-guard(§04-D1): 结果指纹无进展判定 -- 与"同签名连击"(loopSig/loopCount)互补。
-  // 同签名连击抓"完全相同调用(name+rawArgs)";结果指纹抓"换参数但结果无新信息"(如换路径反复读同类文件,
-  // 或 grep 不同 pattern 都返回空 -- sig 每次不同但结果内容摘要不变)。连续 N 次结果指纹相同 -> loopWarning
-  // nudge(warn 先行【不】abort,与同签名连击第5次 abort 不同--语义死循环证据弱于签名死循环,只 nudge 让模型自救)。
-  // 误报防护:探索类工具(read/search/glob/grep/web_search/ocr/ui_find)宽阈值--换路径读不同内容是正常进展
-  // (结果内容变->指纹变->reset),只有真反复得到相同结果才 warn。计数 turn-local(同 loopSig,不跨回合泄漏)。
-  let lastResultFp = null, noProgressRun = 0;
-  // 压缩后重取守卫(10 createCompactionRefetchGuard):抓工作集装不下预算时的交替重读抖动 —— 上面两条守卫都只看相邻调用。
-  const compactionRefetch = createCompactionRefetchGuard();
-  const NO_PROGRESS_WARN_AT = 4, EXPLORATORY_WARN_AT = 8;
+  // 执行前的把关(06x):参数读得全不全;结果被压缩掉后又来重取的抖动 —— 死循环守卫只看相邻的调用,看不出这一种。
+  const checkToolCall = createToolCallCheck('turn');
   // v0.9-S5 (真流程 plan mode) turn-local state. `planApproved` is the CLOSURE approval flag — set true only
   // after the user approves this turn's plan. It NEVER touches config.permissionMode (防止一次批准永久放权):
   // approval is scoped to this single turn's closure and vanishes when the turn ends. `planPhase` guards the
@@ -3630,7 +3606,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       if (reg.state !== 'running' || ctrl.signal.aborted) throw Object.assign(new Error('delegation stopped'), { name: 'AbortError' });
       onEvent({ type: 'tool_use', id, name: 'orchestrate_agents', input: args });
       const envelope = await launchOrchestrateFromTurn(args, evt => { touch(); onEvent(evt); }, true);
-      session.providerHistory.push({ role: 'tool', tool_call_id: id, content: await encodeModelToolResult('orchestrate_agents', envelope) });
+      session.providerHistory.push(toolResultRow(id, await encodeModelToolResult('orchestrate_agents', envelope)));
       toolCalls.push({ id, name: 'orchestrate_agents', input: args, result: envelope });
       onEvent({ type: 'tool_result', id, content: envelope, isError: envelope.ok === false });
       delegatedRunId = envelope.runId || '';
@@ -3974,7 +3950,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           touch(); // feed the idle watchdog at the pause boundary (the plan's own permissionTimeoutMs governs the wait)
           let decision;
           reg.planPending = true;
-          try { decision = await requestPlanApproval(session.id, call.text, onEvent, config.permissionTimeoutMs, { reg, owner: executionOwner, signal: ctrl?.signal }); }
+          try { decision = await requestPlanApproval(session.id, call.text, onEvent, config.permissionTimeoutMs); }
           finally { reg.planPending = false; reg.lastEventAt = Date.now(); } // 等待审批不算空闲:决定落定后看门狗从此刻重新计时
           // A stop/abort during the pause settles the promise as reject via clearPendingPlans → reg.state
           // will already be non-running; treat that as an aborted turn (not a plan_rejected result).
@@ -4007,15 +3983,10 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           // A mixed batch is refused as a unit: executing its reads could leak partial evidence into a request
           // whose modifying half was never authorized, and one paired result per call keeps history valid.
           session.providerHistory.push({ role: 'assistant', content: call.text || '', ...replayFields(call), tool_calls: providerHistoryToolCalls(call.toolCalls.map(wireToolCall), { sessionId: session.id }) });
+          const refusedBatch = createToolBatchLedger(session.providerHistory, call.toolCalls);
           for (const tc of call.toolCalls) {
             let pargs = {}; try { pargs = (typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.executionArgs(tc) : JSON.parse(tc.rawArgs || '{}')); } catch { pargs = {}; }
-            const refuse = { ok: false, error: '计划模式:请先提交 PLAN: 开头的计划' };
-            await notifyToolHookStart(tc, pargs, iter, 'plan_refused');
-            onEvent({ type: 'tool_use', id: tc.id, name: tc.name, input: pargs });
-            onEvent({ type: 'tool_result', id: tc.id, content: refuse, isError: true });
-            toolCalls.push({ id: tc.id, name: tc.name, input: pargs, result: refuse });
-            session.providerHistory.push({ role: 'tool', tool_call_id: tc.id, content: await encodeModelToolResult(tc.name, refuse) });
-            await notifyToolHookEnd(tc, refuse, iter, 'plan_refused');
+            await settleToolCall(refusedBatch, tc, pargs, { ok: false, error: '计划模式:请先提交 PLAN: 开头的计划' }, iter, 'plan_refused', { fresh: true });
           }
           await saveSession(session, turnSaveOpts);
           touch();
@@ -4055,19 +4026,9 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         const serverToolCalls = call.toolCalls.filter(tc => tc && tc.serverSide);
         routeCalls(call);
         let localToolCalls = call.toolCalls.filter(tc => tc && !tc.serverSide);
-        const outputLimited = providerWireOutputLimited(call.finishReason);
         const textReadMax = modelTextReadMax(config, requestProvider, model, localToolCalls.length);
         // 本批工具结果的预算口径 = 这次请求实际生效的窗口(本机小窗口模型 < 128K 时各站点同比例缩,见 10 toolResultBudgetChars)。
         const contextWindow = providerConversationContextWindow(config, requestProvider, model);
-        const contextLimited = providerWireContextExceeded(call.finishReason);   // 上下文窗口满了而被截断:同样不执行,但建议不同
-        const toolArgsRefusal = tc => tc.privacyError || (isProviderToolArgsObject(tc.rawArgs) ? null : {
-          ok: false, argsInvalid: true,
-          error: outputLimited
-            ? '工具调用参数被截断(模型输出达到上限),该调用未执行;请把内容拆小(分几次写入)后重试'
-            : (contextLimited
-              ? '工具调用参数被截断(上下文窗口已满),该调用未执行;请先压缩上下文或新开线程后重试'
-              : '工具调用参数不是完整的 JSON 对象,该调用未执行;请按工具的参数格式给出完整参数后重试'),
-        });
         // 21-E0: 一次模型响应 = 一个 assistant batch(serverToolCalls 不参与本地工具批,只占 batch 总宽度)。
         if (econThisIter && localToolCalls.length) {
           if (econLog('assistant_tool_batch', {
@@ -4086,152 +4047,70 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         // image messages here and FLUSH them after the for-loop, once every role:'tool' reply has been pushed.
         if (typeof PrivacyGateway !== 'undefined') localToolCalls = await privacyMapBounded(localToolCalls, tc => PrivacyGateway.prepareExecution(tc, { sessionId: session.id, session, config, workingDir, signal: ctrl && ctrl.signal, mainTurn: true , resolveBridge: name => resolveBridge(bridgedRoute, name) }));
         const pendingToolImages = []; // [{ toolCallId, note, parts:[{text},{image_url}…] }]
-        // hb360 C1: read-tier 并行批 —— 整批全部是【原生只读工具】(无桥接/控制面/spawn/todo/mission/
-        // 交互类)时入口并发预执行(单线程事件循环下的 I/O 并发),结果按 id 存表;下方串行循环走到通用
-        // 分发时直接取预执行结果,事件/历史/hook/配对顺序与串行路径【逐字节一致】。
-        // Honor the configured worker count on small and large batches alike. When disabled,
-        // preserve the legacy fast path for up to eight independent reads.
-        // 安全约束:① 预扫描 loop-guard 签名序列,命中 LOOP_ABORT_AT 不并行(让串行路径照常拒绝,
-        //    不白跑将被拒的调用);② read tier 恒 auto-allow(无权限弹窗/grant 消耗时序问题);
-        //    ③ loopWarning/语义指纹在下方取结果后按原顺序照常应用。任一条件不满足 → null → 走原串行。
-        let parallelReadResults = null;
-        let poolStrategy = null, parallelWorkers = 1;
-        let poolQueueWaitMs = 0;   // 21-E2: pool 内资源锁排队总时长(串行/全量路径恒 0)
-        if (localToolCalls.length > 1) {
-          // 要先问用户(网址带着大段数据)或被挡住的读不能提前跑:修前两个这样的 web_fetch 同批,问题还没出现,请求就已经发出去了。
-          const isSafeRead = tc => Boolean(tc && !toolArgsRefusal(tc) && isParallelNativeRead(tc, bridgedRoute) && (isStewardTurn ? isStewardToolName(tc.name) : gateWithLiveMode('read', tc.name, PrivacyGateway.executionArgs(tc)) === 'allow'));
-          // N9: 只读岛(见 planParallelReadIsland):整批全是安全只读时 = 整批(与修前逐字节等价);混批时 = 第一个阻塞调用之前的只读。
-          const islandCalls = planParallelReadIsland(localToolCalls, isSafeRead, tc => toolArgsRefusal(tc));
-          let simSig = loopSig, simCount = loopCount, loopTrip = false;
-          for (const tc0 of localToolCalls) {
-            const s0 = tc0.name + ' ' + tc0.rawArgs;
-            const b0 = String(tc0.name || '').replace(/^.+?__/, '');
-            if (loopAbortExempt(b0, tc0.rawArgs)) { /* 轮询原语: 不参与连击 */ }
-            else if (s0 === simSig) simCount += 1; else { simSig = s0; simCount = 1; }
-            if (simCount >= LOOP_ABORT_AT && !loopAbortExempt(b0, tc0.rawArgs) && !loopWarnOnly(b0)) { loopTrip = true; break; }
+        // 只读调用不互相等(06x readAhead):排在第一个会改东西 / 要问人的调用之前的读先并发跑完,下面照原顺序取用,事件、历史、hook、配对的顺序不变。
+        // 要先问用户(网址带着大段数据)或被挡住的读不能提前跑:修前两个这样的 web_fetch 同批,问题还没出现,请求就已经发出去了。
+        let poolQueueWaitMs = 0;   // 21-E2: 提前跑的读排队等资源锁的总时长
+        const early = await readAhead(localToolCalls, {
+          config, guard: loopGuard, wontRun: tc => tc.problem || toolArgsRefusal(tc),
+          safe: tc => isParallelNativeRead(tc, bridgedRoute) && (isStewardTurn ? isStewardToolName(tc.name) : gateWithLiveMode('read', tc.name, PrivacyGateway.executionArgs(tc)) === 'allow'),
+          read: async tc => {
+            const pargs = PrivacyGateway.executionArgs(tc), waitedFrom = Date.now();
+            if (econOn && econSampledIter(iter) && tc.id) econToolStartAt.set(String(tc.id), waitedFrom); // 21-E0: 预执行真实起点
+            try {
+              const lease = await acquireTurnToolLease(tc, inferToolResources(tc.name, pargs, null, workingDir, 'read', config));
+              poolQueueWaitMs += Date.now() - waitedFrom;
+              return await awaitProviderTool(
+                tc, lease,
+                signal => toolCall(tc.name, pargs, preparedToolMedia.bind({ resourceLease: lease, sessionId: session.id, turnSeq: session.turnSeq, session, config, provider, execution, workingDir, signal, mainTurn: true, executionOwner, workspaceFiles, textReadMax, contextWindow, skillPageOwner })),
+                INTERRUPTIBLE_NATIVE_TOOLS.has(tc.name),
+              );
+            } catch (e) { return toolFailureResult(e); }
+          },
+        });
+        // 每个调用恰好一条回应(06x)。中断后剩下的也要补:严格 provider(DeepSeek / DashScope-qwen)对未配对的 tool_call_id 报 400 并【永久卡死会话】。
+        const batch = createToolBatchLedger(session.providerHistory, localToolCalls);
+        const skipRest = async (error, how) => {
+          for (const rem of batch.rest()) {
+            let rargs = {}; try { rargs = JSON.parse(rem.rawArgs || '{}'); } catch { /* 坏参数按空显示 */ }
+            await settleToolCall(batch, rem, rargs, { ok: false, error }, iter, how, { fresh: true });
           }
-          const usePool = config.boundedReadSchedulerV1 === true;
-          const width = islandCalls.length;
-          const limit = usePool ? config.boundedReadConcurrencyV1 : 8;
-          if (width >= 2 && limit > 1 && !loopTrip && (usePool || width <= 8)) {
-            parallelWorkers = Math.min(width, limit);
-            poolStrategy = width > parallelWorkers ? 'pool_read' : 'parallel';
-            parallelReadResults = new Map();
-            let poolNext = 0;
-            await Promise.all(Array.from({ length: parallelWorkers }, async () => {
-              while (poolNext < width) {
-                const tc = islandCalls[poolNext++]; if (!isSafeRead(tc)) { poolNext = width; break; }   // 排队时用户收紧了档位:剩下的不再提前跑,交给下面照常问
-                let pargs = {}; try { pargs = (typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.executionArgs(tc) : JSON.parse(tc.rawArgs || '{}')); } catch { pargs = {}; }
-                let res, tWait0 = Date.now();
-                if (econOn && econSampledIter(iter) && tc && tc.id) econToolStartAt.set(String(tc.id), Date.now()); // 21-E0: 预执行真实起点
-                try {
-                  const toolResources = inferToolResources(tc.name, pargs, null, workingDir, 'read', config);
-                  const lease = await acquireTurnToolLease(tc, toolResources);
-                  poolQueueWaitMs += Date.now() - tWait0; // 21-E2: 资源锁排队时长计量
-                  res = await awaitProviderTool(
-                    tc, lease,
-                    signal => toolCall(tc.name, pargs, preparedToolMedia.bind({ resourceLease: lease, sessionId: session.id, turnSeq: session.turnSeq, session, config, provider, execution, workingDir, signal, mainTurn: true, executionOwner, workspaceFiles, textReadMax, contextWindow, skillPageOwner })),
-                    INTERRUPTIBLE_NATIVE_TOOLS.has(tc.name),
-                  );
-                  if (tc.name === 'shell_poll') res = (await SharedResources.enter({ group: turnGroup, name: tc.name, args: pargs })).leave(res);   // 与串行路径同一句说明(06ga)
-                } catch (e) { res = toolFailureResult(e); }
-                parallelReadResults.set(tc, res);
-              }
-            }));
-          }
-        }
-        // 本批已应答的 id 只看【本批】的记录:toolCalls 是整回合的,服务商跨迭代复用 id(call_1 每轮都有)时,
-        // 按整回合判会把本批还没应答的 call_1 当成「已答」而漏补配对,留下孤儿 tool_call。
-        const batchToolCallsStart = toolCalls.length;
+        };
+        const stoppedMeanwhile = () => { touch(); if (reg.state === 'running') return false; aborted = true; ok = false; return true; };
         const offeredToolNames = new Set(allTools.map(t => t && t.function && t.function.name).filter(Boolean));
         for (const tc0 of localToolCalls) {
           if (executionOwner && executionOwner.authority) await revalidateSessionExecutionPermission(session.id, executionOwner);
           const tc = unwrapProxiedControlCall(tc0, offeredToolNames);   // tool_invoke_* → 引擎特判工具时解开成直调(见该函数头注)
           let args = {}; try { args = (typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.executionArgs(tc) : JSON.parse(tc.rawArgs || '{}')); } catch { args = {}; }
           await notifyToolHookStart(tc, args, iter);
-          // v0.8-S7 loop detection (§4 A3): update the consecutive-signature run BEFORE executing so we
-          // can (a) inject loopWarning on the 3rd hit's result and (b) refuse to run the 5th hit at all.
-          const sig = tc.name + ' ' + tc.rawArgs;
-          const loopBare = String(tc.name || '').replace(/^.+?__/, '');
-          // HyperLink 续查先照常计数;结果表明工作台确实在调用内等满预算时,下方恢复到计数前(07 loopRlinkResume)。
-          const loopResume = loopRlinkResume(loopBare, args) ? [loopSig, loopCount] : null;
-          const beforeCall = [loopSig, loopCount];
-          if (loopAbortExempt(loopBare, args)) { /* 轮询原语: 豁免同签名连击,不累计不重置 */ }
-          else if (sig === loopSig) loopCount += 1; else { loopSig = sig; loopCount = 1; }
-          if (loopCount >= LOOP_ABORT_AT && !loopAbortExempt(loopBare, args) && !loopWarnOnly(loopBare)) {
-            // 5th consecutive identical call: DON'T execute. Emit a self-contained aborted tool_result,
-            // push it (keeps the assistant.tool_calls pairing valid), then break out of the whole turn.
-            const resultObj = { ok: false, error: '连续 5 次相同工具调用，已停止本轮以避免死循环', loopAborted: true };
+          // 连着第 5 次同样的调用:不执行,本批剩下的也不执行(06x)。还有恢复机会就把话说给模型、换个干净的计数续跑;用完了才停回合。
+          const loopStep = loopGuard.before(tc, args);
+          if (loopStep.refusal) {
             onEvent({ type: 'tool_use', id: tc.id, name: tc.name, input: args });
-            onEvent({ type: 'tool_result', id: tc.id, content: resultObj, isError: true });
-            toolCalls.push({ id: tc.id, name: tc.name, input: args, result: resultObj });
-            session.providerHistory.push({ role: 'tool', tool_call_id: tc.id, content: await encodeModelToolResult(tc.name, resultObj) });
-            await notifyToolHookEnd(tc, resultObj, iter, 'loop_refused');
-            // v1.4.1 (audit #1 配对铁律):若这是【并行批】,break 会漏答本批其后的 tool_call —— 严格 provider
-            // (DeepSeek/DashScope-qwen)对未配对的 tool_call_id 报 400 并【永久卡死会话】(每回合重发孤儿历史)。
-            // 因此 break 前,给本批每个尚未回复的 tool_call 补一条配对 role:'tool'(镜像计划相位拒绝的逐条配对)。
-            const answeredIds = new Set(toolCalls.slice(batchToolCallsStart).map(t => t && t.id));
-            for (const rem of localToolCalls) {
-              if (!rem || answeredIds.has(rem.id)) continue;
-              let rargs = {}; try { rargs = JSON.parse(rem.rawArgs || '{}'); } catch { rargs = {}; }
-              const skip = { ok: false, error: '本轮已因重复调用停止,该调用未执行' };
-              await notifyToolHookStart(rem, rargs, iter, 'loop_skipped');
-              onEvent({ type: 'tool_use', id: rem.id, name: rem.name, input: rargs });
-              onEvent({ type: 'tool_result', id: rem.id, content: skip, isError: true });
-              toolCalls.push({ id: rem.id, name: rem.name, input: rargs, result: skip });
-              session.providerHistory.push({ role: 'tool', tool_call_id: rem.id, content: await encodeModelToolResult(rem.name, skip) });
-              await notifyToolHookEnd(rem, skip, iter, 'loop_skipped');
+            await settleToolCall(batch, tc, args, loopStep.refusal, iter, 'loop_refused');
+            await skipRest(loopGuard.skipped, 'loop_skipped');
+            if (!loopStep.recovery) { loopAborted = true; break; }
+            const { message, ...recovery } = loopStep.recovery;
+            session.providerHistory.push({ role: 'user', content: message });
+            onEvent({ type: 'loop_recovery', state: 'injected', ...recovery });
+            // 116-2b:主回合的死循环纠偏 = 停滞信号,落账本(change type 'stalled')。同一会话
+            // 五分钟一条的频控在 02 的写入端 —— 一次卡死能连续纠偏多轮,不控会把账本刷成噪声。
+            if (session.mission) {
+              recordMissionStalledChange(session.id, {
+                turnSeq: session.turnSeq, engine: 'openai', reason: 'loop_recovery',
+                tool: recovery.tool, count: recovery.attempt, remaining: recovery.remaining,
+              });
             }
-            // v2.7.1 (opt#2): 5x 中止后自主恢复 -- 还有恢复预算时,不硬停:注入恢复指令(user 角色)要求模型换策略,
-            // 重置签名连击计数,仅 break 内层 for 循环(不设 loopAborted)-> 外层迭代循环带着恢复指令重新请求模型。
-            // 预算耗尽(LOOP_RECOVERY_MAX 轮后仍死循环)才硬停。与 3x loopWarning(轻推)互补:3x 提示、5x 拒绝+恢复、耗尽硬停。
-            if (loopRecoveryAttempts < LOOP_RECOVERY_MAX) {
-              loopRecoveryAttempts += 1;
-              const remaining = LOOP_RECOVERY_MAX - loopRecoveryAttempts;
-              const recoveryMsg = `⚠ 你已连续 ${LOOP_ABORT_AT} 次以相同参数调用同一工具(${loopBare}),本轮已拒绝执行该调用。这通常是死循环信号。请改变策略:换用其它工具、调整参数、或说明为何需要重复执行。继续原样重试将被终止(剩余 ${remaining} 次恢复机会)。`;
-              session.providerHistory.push({ role: 'user', content: recoveryMsg });
-              loopSig = null; loopCount = 0; // 重置签名连击,给模型一个干净的恢复窗口(下一次同签名从 1 重新计)
-              onEvent({ type: 'loop_recovery', state: 'injected', attempt: loopRecoveryAttempts, max: LOOP_RECOVERY_MAX, tool: loopBare, remaining });
-              // 116-2b:主回合的死循环纠偏 = 停滞信号,落账本(change type 'stalled')。同一会话
-              // 五分钟一条的频控在 02 的写入端 —— 一次卡死能连续纠偏多轮,不控会把账本刷成噪声。
-              if (session.mission) {
-                recordMissionStalledChange(session.id, {
-                  turnSeq: session.turnSeq, engine: 'openai', reason: 'loop_recovery',
-                  tool: loopBare, count: loopRecoveryAttempts, remaining,
-                });
-              }
-              const note = `\n\n[已注入恢复指令并重置重复计数,剩余 ${remaining} 次恢复机会]`;
-              assistantText += note; onEvent({ type: 'assistant_delta', text: note });
-              break; // 仅 break 内层 for;不设 loopAborted -> 外层 continue 带恢复指令续跑
-            }
-            loopAborted = true;
-            break;
+            const note = `\n\n[已注入恢复指令并重置重复计数,剩余 ${recovery.remaining} 次恢复机会]`;
+            assistantText += note; onEvent({ type: 'assistant_delta', text: note });
+            break; // 只结束本批:外层带着恢复指令续跑
           }
           onEvent({ type: 'tool_use', id: tc.id, name: tc.name, input: args });
-          // 参数不是完整的 JSON 对象(多半是输出触顶、流被截断):不执行,回一条配对的失败结果让模型重来。
-          // 修前按 {} 执行 —— todo_write({}) 当场清空任务清单、file_write 之类拿空参数乱跑。
-          const argsRefused = toolArgsRefusal(tc);
-          if (argsRefused) {
-            onEvent({ type: 'tool_result', id: tc.id, content: argsRefused, isError: true });
-            toolCalls.push({ id: tc.id, name: tc.name, input: args, result: argsRefused });
-            session.providerHistory.push({ role: 'tool', tool_call_id: tc.id, content: await encodeModelToolResult(tc.name, argsRefused) });
-            await notifyToolHookEnd(tc, argsRefused, iter, 'args_invalid');
-            touch();
-            if (reg.state !== 'running') { aborted = true; ok = false; break; }
-            continue;
-          }
-          // 同一调用本回合被压缩省略后又重取:第 2 次在结果上附提醒(见下方 compactionWarning),第 3 次起不执行。
-          // 轮询原语(loopAbortExempt)本来就是反复调、结果被压掉也无妨,不计。
-          const refetch = loopAbortExempt(loopBare, args) || loopResume ? null : compactionRefetch(session.providerHistory, tc.name, tc.rawArgs, tc.wire);
-          if (refetch && refetch.action) logEvent({ kind: 'compaction_refetch', action: refetch.action, sessionId: session.id, turnSeq: session.turnSeq, tool: loopBare, count: refetch.count });
-          if (refetch && refetch.action === 'refuse') {
-            const refused = compactionRefetchRefusal(refetch.count);
-            onEvent({ type: 'tool_result', id: tc.id, content: refused, isError: true });
-            toolCalls.push({ id: tc.id, name: tc.name, input: args, result: refused });
-            session.providerHistory.push({ role: 'tool', tool_call_id: tc.id, content: await encodeModelToolResult(tc.name, refused) });
-            await notifyToolHookEnd(tc, refused, iter, 'compaction_refetch_refused');
-            touch();
-            if (reg.state !== 'running') { aborted = true; ok = false; break; }
+          // 参数读不全、或结果被压缩掉后反复整份重取:不执行,回一条配对的失败结果让模型换做法(06x)。
+          const check = checkToolCall(tc, loopStep, session.providerHistory, call.finishReason);
+          if (check.refetch) logEvent({ kind: 'compaction_refetch', ...check.refetch, sessionId: session.id, turnSeq: session.turnSeq, tool: loopStep.bare });
+          if (check.refusal) {
+            await settleToolCall(batch, tc, args, check.refusal, iter, check.how);
+            if (stoppedMeanwhile()) break;
             continue;
           }
           // Adaptive discovery tools are turn-local control-plane operations. They never cross the
@@ -4240,14 +4119,11 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             // tool_call only arrives here when its target or its arguments could not be read (06y routeToolCall).
             const cheap = cheapToLoad();
             const resultObj = tc.problem ? afterToolCall(tc.name, tc.problem) : tc.name === TOOL_OPEN_NAME ? toolLoading.open(args, { cheap }) : unresolvedToolCall(args, toolLoading, bridgedRoute);
-            onEvent({ type: 'tool_result', id: tc.id, content: resultObj, isError: resultObj.ok === false });
+            await settleToolCall(batch, tc, args, resultObj, iter, 'control_plane');
             syncSessionToolSchemaNames();
             onEvent({ type: 'tool_catalog', state: 'loaded', source: tc.name, loaded: resultObj.direct || [], toolSchemaTokens: estimateToolSchemaTokens(toolLoading.current()) });
-            toolCalls.push({ id: tc.id, name: tc.name, input: args, result: resultObj });
-            session.providerHistory.push({ role: 'tool', tool_call_id: tc.id, content: await encodeModelToolResult(tc.name, resultObj) });
             markToolProgress(tc, resultObj, iter);
-            await notifyToolHookEnd(tc, resultObj, iter, 'control_plane');
-            touch();
+            if (stoppedMeanwhile()) break;
             continue;
           }
           if (tc.name === 'list_tools' || tc.name === 'tool_search' || tc.name === 'tool_load') {
@@ -4255,7 +4131,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             const resultObj = tc.name === 'list_tools'
               ? toolLoading.list(args)
               : (tc.name === 'tool_search' ? toolLoading.search(args.query, args.limit) : toolLoading.load(args));
-            onEvent({ type: 'tool_result', id: tc.id, content: resultObj, isError: false });
+            await settleToolCall(batch, tc, args, resultObj, iter, 'control_plane');
             if (tc.name === 'tool_load') { onEvent({ type: 'tool_catalog', state: 'loaded', ...resultObj, toolSchemaTokens: estimateToolSchemaTokens(toolLoading.current()) }); syncSessionToolSchemaNames(); }
             if (tc.name === 'tool_search' && resultObj.retrievalVersion) {
               const retrievalEvent = { type: 'tool_catalog', state: 'searched', retrievalVersion: resultObj.retrievalVersion, queryHash: resultObj.queryHash, resultCount: resultObj.matches.length, topTools: resultObj.matches.slice(0, 5).map(m => m.name), elapsedMs: resultObj.elapsedMs };
@@ -4271,11 +4147,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                 logEvent({ kind: 'tool_retrieval_shadow', traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, ...comparison });
               } catch { /* shadow comparison must never affect the legacy tool result */ }
             }
-            toolCalls.push({ id: tc.id, name: tc.name, input: args, result: resultObj });
-            session.providerHistory.push({ role: 'tool', tool_call_id: tc.id, content: await encodeModelToolResult(tc.name, resultObj) });
             markToolProgress(tc, resultObj, iter);
-            await notifyToolHookEnd(tc, resultObj, iter, 'control_plane');
-            touch();
+            if (stoppedMeanwhile()) break;
             continue;
           }
           // 代理模式 v2:四个代理工具在这里特判(像 todo_write/bridge 一样需要活的 provider/session/onEvent 闭包),
@@ -4342,16 +4215,12 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                 resultObj.note = lead + (resultObj.note ? ' ' + resultObj.note : '');
               }
             }
-            // Share the normal tool-result tail (event + records + history push) via the block below.
-            const isErr = !!(resultObj && resultObj.ok === false);
-            const shownAgentResult = await boundToolResultForDisplay(tc.name, resultObj, { sessionId: session.id }); // N3: 展示副本(agent_result 等可能很大)
-            onEvent({ type: 'tool_result', id: tc.id, content: shownAgentResult, isError: isErr });
-            toolCalls.push({ id: tc.id, name: tc.name, input: args, result: shownAgentResult });
-            session.providerHistory.push({ role: 'tool', tool_call_id: tc.id, content: await encodeModelToolResult(tc.name, resultObj, 0, contextWindow) });   // 与普通工具同一窗口口径(agent_result 的页已按 resultCap 缩,不会被挖洞)
+            await settleToolCall(batch, tc, args, resultObj, iter, 'agent_orchestration', {
+              shown: await boundToolResultForDisplay(tc.name, resultObj, { sessionId: session.id }),   // N3: 展示副本(agent_result 等可能很大)
+              sizes: [0, contextWindow],   // 与普通工具同一窗口口径(agent_result 的页已按 resultCap 缩,不会被挖洞)
+            });
             markToolProgress(tc, resultObj, iter);
-            await notifyToolHookEnd(tc, resultObj, iter, 'agent_orchestration');
-            touch();
-            if (reg.state !== 'running') { aborted = true; ok = false; break; }
+            if (stoppedMeanwhile()) break;
             continue; // agent orchestration done — skip generic tool dispatch
           }
           // v0.7d: bridged (external/desktop MCP) tools carry a serverId__tool prefix; route them to the
@@ -4368,12 +4237,14 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             : gateWithLiveMode(tier, tc.name, args);
           // 等共用的程序可能等上几分钟:这期间档位收紧了,就不能照等之前的判定执行。
           const gateBefore = gate;
-          let shared;
+          let shared; const hold = {}, stopped = () => Boolean(ctrl?.signal?.aborted);
           const recheckAfterWait = () => {
             const now = gateWithLiveMode(tier, tc.name, args);
             if (now === 'block' && !(isProviderPlanMode && planApproved) || now === 'ask' && gateBefore === 'allow')
               throw new Error(`等待期间权限模式变成了 '${effectivePermissionModeNow()}',这次调用没有发出;仍然需要就再调用一次`);
           };
+          const asksFor = (resources, signal = ctrl?.signal) => (client, checkpoint) => connectorQuestions(client, { session, config, owner: executionOwner, attended: !driverAuto, signal, onEvent, context: assistantText, id: tc.id, open: openWebAddress,
+            meanwhile: work => leaseAside(hold, checkpoint, async () => { const token = await acquireToolResourceLease(turnGroup, resources, signal, onEvent); try { recheckAfterWait(); return token; } catch (error) { releaseResourceLease(token); throw error; } }, work) });
           // v0.9-S5 (真流程 plan mode): once the user APPROVED this turn's plan, plan mode's blanket block on
           // mutating tools is lifted for THIS turn only (planApproved is a turn-local closure flag — it does
           // NOT change config.permissionMode, so the next turn re-blocks until a fresh plan is approved). We
@@ -4419,7 +4290,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                 // 存档暂停开始:置 reg.pausePending 令 idle 看门狗豁免(否则 TTL 内先杀回合)。onPause 闭包持 reg(runOpenAiTurn 作用域)。
                 onPause: rid => { reg.pausePending = true; try { logEvent({ kind: 'permission_paused', sessionId: session.id, tool: tc.name, tier, requestId: rid }); } catch { /* ignore */ } saveSession(session, turnSaveOpts).catch(() => {}); },
               } : null;
-              const decision = await requestNativePermission(session.id, tc.name, args, onEvent, permissionWaitMs(session.id, config, session), tier, pauseOpts, { alwaysAsk: !bridge && await nativeWriteAlwaysAsks(tc.name, args, { session, config, workingDir }), reg, owner: executionOwner, signal: ctrl?.signal, canUndo: await toolCallCanUndo(tc.name, args, { session, config, workingDir }), bridge: resolveBridge(bridgedRoute, unwrapToolInvokeCall({ name: tc.name, input: args }).name),
+              const decision = await requestNativePermission(session.id, tc.name, args, onEvent, permissionWaitMs(session.id, config, session), tier, pauseOpts, { alwaysAsk: !bridge && await nativeWriteAlwaysAsks(tc.name, args, { session, config, workingDir }), owner: executionOwner, canUndo: await toolCallCanUndo(tc.name, args, { session, config, workingDir }), bridge: resolveBridge(bridgedRoute, unwrapToolInvokeCall({ name: tc.name, input: args }).name),
                 stillAsks: () => gateWithLiveMode(tier, tc.name, args) !== 'allow' });   // 128f-⑪
               reg.pausePending = false; // 决定/TTL-deny/clearPending 任一使 await 返回 → 解除暂停豁免;并把看门狗时钟重置(暂停不算空闲)
               reg.lastEventAt = Date.now();
@@ -4443,10 +4314,10 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                     try {
                       shared = await enterShared(tc, tc.name, args, bridge, recheckAfterWait);
                       const toolResources = inferToolResources(tc.name, args, bridge, workingDir, tier).concat(shared.specs);
-                      const toolLease = await acquireTurnToolLease(tc, toolResources);
+                      hold.token = await acquireTurnToolLease(tc, toolResources);
                       shared.begin();
                       resultObj = await awaitProviderTool(
-                        tc, toolLease,
+                        tc, hold,
                         async signal => {
                           const checkpoint = await journalBridgedWrite(tc.name, args, session, config, { sessionId: session.id, turnSeq: session.turnSeq });
                           try {
@@ -4454,7 +4325,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                             if (executionOwner && executionOwner.authority) await revalidateSessionExecutionPermission(session.id, executionOwner);
                             if (ctrl?.signal?.aborted) return stoppedBeforeDispatch();
                             const result = await RuyiHyperLink.call(client, bridge, args, {
-                              session, config, workingDir, signal,
+                              session, config, workingDir, signal, stopped, ask: asksFor(toolResources, signal)(client, checkpoint),
                               canPoll: (cfg = config) => TOOL_TIER_RANK[tier] >= TOOL_TIER_RANK[bridgedToolTier({ ...bridge, toolName: RuyiHyperLink.statusToolOf(bridge.serverId) || bridge.toolName }, cfg, {})],
                               recheck: async () => {
                                 if (executionOwner?.authority) await revalidateSessionExecutionPermission(session.id, executionOwner);
@@ -4478,7 +4349,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                 // A Provider function call pauses this tool iteration until the matching UI answer arrives.
                 // Its structured result is appended as the normal role:'tool' reply below, so every
                 // OpenAI-compatible backend sees the choice in the protocol shape it already understands.
-                const answer = await requestUserQuestion(session.id, tc.id, args.questions, onEvent, config.questionTimeoutMs, assistantText, { reg, owner: executionOwner, signal: ctrl?.signal });
+                const answer = await requestUserQuestion(session.id, tc.id, args.questions, onEvent, config.questionTimeoutMs, assistantText);
                 resultObj = answer && answer.ok
                   ? { ok: true, answers: answer.answers, content: answer.content }
                   : { ok: false, error: (answer && (answer.error || answer.content)) || 'question cancelled' };
@@ -4525,8 +4396,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                 }
               } else {
                 // hb360 C1: read-tier 并行批命中 → 直接取预执行结果(等价于原 toolCall 路径,见上方并行块)
-                if (parallelReadResults && parallelReadResults.has(tc)) {
-                  resultObj = parallelReadResults.get(tc);
+                if (early.results.has(tc)) {
+                  resultObj = early.results.get(tc);
                 } else {
                 // v0.8-S4a: pass the live checkpoint-journal context so file_write/file_edit/file_delete
                 // record a `before` snapshot under this session's current turnSeq (serve process path).
@@ -4539,13 +4410,13 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                   // signal and never ends the engine process; other proxied bridged targets keep their behaviour.
                   const target = providerToolLease(tc.name, args, bridgedRoute, workingDir, tier, config);
                   shared = await enterShared(tc, target.name, target.args, target.bridge, recheckAfterWait);
-                  const toolLease = await acquireTurnToolLease(tc, target.resources.concat(shared.specs));
+                  const resources = target.resources.concat(shared.specs); hold.token = await acquireTurnToolLease(tc, resources);
                   shared.begin();
                   resultObj = await awaitProviderTool(
-                    tc, toolLease,
+                    tc, hold,
                     // mainTurn:会话自己的主回合标记(08 子代理、MCP 子进程、/api/tools 都不带)。只写本会话旁车的工具(C2 scratchpad_write)
                     // 据此 fail-closed;代理 tool_invoke_* 把同一个 ctx 原样转给目标(12 invokeAdaptiveMcpTool)。
-                    signal => toolCall(tc.name, args, preparedToolMedia.bind({ resourceLease: toolLease, sessionId: session.id, turnSeq: session.turnSeq, session, config, provider, execution, workingDir, signal, mainTurn: true, executionOwner, workspaceFiles, textReadMax, contextWindow, skillPageOwner })),
+                    signal => toolCall(tc.name, args, preparedToolMedia.bind({ resourceLease: hold.token, stopped, asks: asksFor(resources, signal || undefined), sessionId: session.id, turnSeq: session.turnSeq, session, config, provider, execution, workingDir, signal, mainTurn: true, executionOwner, workspaceFiles, textReadMax, contextWindow, skillPageOwner })),
                     // 审计 N1:tool_invoke_* 代理的目标是 powershell_run/script_run 时同样可被 steer/stop 中断(信号经 ctx 一路转发到目标)。
                     INTERRUPTIBLE_NATIVE_TOOLS.has(target.name) || RuyiHyperLink.speaks(target.bridge?.serverId),
                   ); // P3-4: workingDir 单一真源(skill_read 优先用它)
@@ -4557,46 +4428,26 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
               }
             }
           }
-          // v0.8-S7: 3rd consecutive identical call → nudge the model to change tack (additive field on
-          // the resultObj; the 5th-hit refusal is handled above before execution, so loopCount is 3 or 4
-          // here). Applied whether the call succeeded or failed — a succeeding-but-repeating loop is still a loop.
-          // A HyperLink resume that really waited its budget in this call is throttled polling: not counted.
-          if (loopResume && loopRlinkWaited(resultObj)) { loopSig = loopResume[0]; loopCount = loopResume[1]; }
-          // 资源正被别的代理占着、照提示再要一次,不是死循环(06g 会替它等得更久):不计入同签名连击。修前第 5 次就把整个回合停掉。
-          if (resultObj && resultObj.code === 'resource_busy') { loopSig = beforeCall[0]; loopCount = beforeCall[1]; }
-          const polling = loopAbortExempt(loopBare, args) || (loopResume && loopRlinkWaited(resultObj));
-          const rfp = polling ? null : resultFingerprint(resultObj, tc.name);
-          if (loopCount === LOOP_WARN_AT && !polling && resultObj && typeof resultObj === 'object'
-              && (!loopWarnOnly(loopBare) || !rfp || rfp === lastResultFp)) {
-            try { resultObj.loopWarning = '检测到连续第 3 次相同调用;若结果不符合预期,请改变参数或换用其它工具,不要原样重试。'; } catch { /* frozen */ }
-          }
-          if (refetch && refetch.action === 'warn' && resultObj && typeof resultObj === 'object') {
-            try { resultObj.compactionWarning = compactionRefetchWarning(refetch.count); } catch { /* frozen result */ }
-          }
-          // 即使已经发过同参数提醒，也要跟踪真实进展。轮询与实际等待不累计。
-          {
-            if (rfp !== null) {
-              if (rfp === lastResultFp) noProgressRun += 1; else { lastResultFp = rfp; noProgressRun = 0; }
-              const baseName = String(tc.name).replace(/^.+?__/, ''); // 去桥接前缀 <serverId>__ 后匹配探索工具集
-              const warnAt = EXPLORATORY_TOOLS.has(baseName) ? EXPLORATORY_WARN_AT : NO_PROGRESS_WARN_AT;
-              if (noProgressRun >= warnAt && noProgressRun % warnAt === 0 && !resultObj.loopWarning) {
-                try { resultObj.loopWarning = `检测到连续 ${noProgressRun} 次工具结果无新信息;若在反复检查同一状态,请改变策略或换用其它工具,不要原样重试。`; } catch { /* frozen */ }
-              }
-            } else {
-              // 错误/空结果 = 有新信息(错误本身是信息)-> reset,不累积。
-              noProgressRun = 0; lastResultFp = null;
-            }
-          }
+          // 连着第 3 次同样的调用、或连着几次没有新信息:在结果里提醒模型换做法(06x)。成功但原样重复也是循环。
+          remindInResult(resultObj, { loopWarning: loopGuard.after(loopStep, resultObj).warning, compactionWarning: check.reminder });
           if (tc.ignoredArguments) resultObj = preparedToolMedia.transfer(resultObj, withIgnoredArguments(tc, resultObj));
           if (tc.wire) resultObj = preparedToolMedia.transfer(resultObj, afterToolCall(tc.name, resultObj));
-          const isErr = !!(resultObj && resultObj.ok === false);
-          // N3: 只有 providerHistory 那份是有界的;SSE 事件与落盘的 toolCalls[].result 原先是完整的 240KB–2MB
-          // (含 image_base64 截图)。这里算一份【展示副本】(结构感知收缩 + 大图落附件),事件与落盘共用同一个对象。
-          // 历史/hook/指纹仍用完整 resultObj。小结果原样返回(同一引用)。
-          const shownResult = await boundToolResultForDisplay(tc.name, resultObj, { sessionId: session.id });
-          onEvent({ type: 'tool_result', id: tc.id, content: shownResult, isError: isErr });
-          toolCalls.push({ id: tc.id, name: tc.name, input: args, result: shownResult });
-          await notifyToolHookEnd(tc, resultObj, iter);
+          // v0.9-S7 视觉回路: a screenshot in the result (image/image_base64/screenshot.image, or an image of a native file or document
+          // tool) leaves the role:'tool' row (占位) and is QUEUED as a user image message, flushed after the batch (连续性铁律 — never wedged
+          // in the tool block). 审计 N7: a model without vision only gets the placeholder, not 40 KB of base64 as text.
+          const imgs = VisualPipeline.extractToolImages(resultObj);
+          const toolReply = await settleToolCall(batch, tc, args, resultObj, iter, 'executed', {
+            // N3: 只有 providerHistory 那份是有界的;SSE 事件与落盘的 toolCalls[].result 原先是完整的 240KB–2MB
+            // (含 image_base64 截图)。这里算一份【展示副本】(结构感知收缩 + 大图落附件),事件与落盘共用同一个对象。
+            // 历史/hook/指纹仍用完整 resultObj。小结果原样返回(同一引用)。
+            shown: await boundToolResultForDisplay(tc.name, resultObj, { sessionId: session.id }),
+            kept: imgs.length ? VisualPipeline.stripToolImageFields(resultObj, visionOn ? undefined : 'no-vision') : resultObj,
+            sizes: [textReadMax, contextWindow],
+          });
+          if (visionOn && imgs.length) {
+            const note = `[以下是工具 ${tc.name} 返回的图像（来源与页码见工具结果）]`;
+            pendingToolImages.push({ toolCallId: tc.id, note, parts: [{ type: 'text', text: note }, ...await VisualPipeline.modelImageParts(imgs)] });
+          }
           // 21-E3 (actionArgumentModelViewV1): 大参数写动作执行后落 audit —— 执行与审计视图。
           // 原始 arguments 保留在 providerHistory 原消息(可还原),audit 只存元数据 + 校验哈希;失败/中断
           // 记 status=failed,投影时跳过(不瘦身)。仅开关开时写入,防无界(上限 200 条)。
@@ -4612,7 +4463,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                   toolCallId: String(tc.id), toolName: tc.name, turnSeq: session.turnSeq,
                   sha256: crypto.createHash('sha256').update(e3Raw).digest('hex'),
                   chars: Buffer.byteLength(e3Raw, 'utf8'),
-                  status: isErr ? 'failed' : 'completed',
+                  status: resultObj?.ok === false ? 'failed' : 'completed',
                   target: { ...e3Target, pathHash: crypto.createHash('sha1').update(String(e3Target.basename || '')).digest('hex').slice(0, 12) },
                 };
                 const e3Idx = session.actionAudit.findIndex(e => e && e.toolCallId === String(tc.id));
@@ -4621,49 +4472,14 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
               }
             } catch { /* E3 audit must never break dispatch */ }
           }
-          // v0.9-S7 视觉回路: if THIS provider has vision开 AND the tool result carries a screenshot
-          // (image/image_base64/screenshot.image), STRIP the heavy pixel field(s) out of the role:'tool'
-          // message (占位 → keeps the tool JSON精简) and QUEUE a user image message to be flushed after the
-          // batch (连续性铁律 — never wedged in the tool block). vision=false: the image fields stay in the
-          // tool result as compact no-vision placeholders instead of base64 text. Native file/document images
-          // use this same channel. extractToolImages ignores non-image results.
-          let toolResultForHistory = resultObj;
-          if (visionOn) {
-            const imgs = VisualPipeline.extractToolImages(resultObj);
-            if (imgs.length) {
-              toolResultForHistory = VisualPipeline.stripToolImageFields(resultObj);
-              const note = `[以下是工具 ${tc.name} 返回的图像（来源与页码见工具结果）]`;
-              pendingToolImages.push({ toolCallId: tc.id, note, parts: [{ type: 'text', text: note }, ...await VisualPipeline.modelImageParts(imgs)] });
-            }
-          } else if (VisualPipeline.extractToolImages(resultObj).length) {
-            // 审计 N7:非视觉模型看不了图 —— 历史里换成一行占位,不再把 40 KB 的 base64 当文字塞进上下文(UI 事件仍用原 resultObj)。
-            toolResultForHistory = VisualPipeline.stripToolImageFields(resultObj, 'no-vision');
-          }
-          const toolReply = { role: 'tool', tool_call_id: tc.id, content: await encodeModelToolResult(tc.name, toolResultForHistory, textReadMax, contextWindow) };
-          session.providerHistory.push(toolReply);
           preparedToolMedia.queue(resultObj, toolReply);
           markToolProgress(tc, resultObj, iter);
-          touch();
-          if (reg.state !== 'running') { aborted = true; ok = false; break; }
+          if (stoppedMeanwhile()) break;
           // 51b 02 Phase B: between-tools steer 检查(单个工具完成后、下一个前)。有插话则配对安全中断剩余
-          // 批次,外层 continue 回 line 1162 drainSteerQueue 注入插话(Codex 级立即生效,替代整批跑完才注入)。
-          // 配对铁律:复用 loop_abort(line 1390-1399)的 answeredIds 逐条补配对模式,给本批剩余未执行 tool_call
-          // 各补一条 refusal role:'tool' -- 保证 assistant.tool_calls(N ids) -> 连续 N 条 role:'tool' 不劈块
-          // (strict provider 对未配对 tool_call_id 报 400 永久卡死会话)。中断后 steerAborted=true break,图片
-          // flush 跳过(部分批次纪律,同 aborted),reset 后走 saveSession+continue 回 drainSteerQueue。
+          // 批次,外层 continue 回到 drainSteerQueue 注入插话(Codex 级立即生效,替代整批跑完才注入)。
+          // 中断后 steerAborted=true break,图片 flush 跳过(部分批次纪律,同 aborted),reset 后走 saveSession+continue 回 drainSteerQueue。
           if (!steerAborted && hasInterruptingSteer(reg)) {
-            const answeredIds = new Set(toolCalls.slice(batchToolCallsStart).map(t => t && t.id));
-            for (const rem of localToolCalls) {
-              if (!rem || answeredIds.has(rem.id)) continue;
-              let rargs = {}; try { rargs = JSON.parse(rem.rawArgs || '{}'); } catch { rargs = {}; }
-              const skip = { ok: false, error: '本轮已因用户插话中断,该调用未执行' };
-              await notifyToolHookStart(rem, rargs, iter, 'steer_skipped');
-              onEvent({ type: 'tool_use', id: rem.id, name: rem.name, input: rargs });
-              onEvent({ type: 'tool_result', id: rem.id, content: skip, isError: true });
-              toolCalls.push({ id: rem.id, name: rem.name, input: rargs, result: skip });
-              session.providerHistory.push({ role: 'tool', tool_call_id: rem.id, content: await encodeModelToolResult(rem.name, skip) });
-              await notifyToolHookEnd(rem, skip, iter, 'steer_skipped');
-            }
+            await skipRest('本轮已因用户插话中断,该调用未执行', 'steer_skipped');
             steerAborted = true;
             break;
           }
@@ -4687,7 +4503,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         if (loopAborted) break;       // v0.8-S7: repeated-call guard tripped → end the turn (self-contained note below)
         if (steerAborted) steerAborted = false;  // 51b 02 Phase B: 插话中断 reset(不结束回合,走 saveSession+continue 回 drainSteerQueue 注入插话)
         // hb360 C2: 每轮耗时分解埋点(LLM 流式/工具执行/并行批规模),定位回合延迟去向
-        try { logEvent({ kind: 'iter_timing', traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, iter, llmMs, toolsMs: Date.now() - tTools0, nTools: localToolCalls.length, parallelBatch: !!(parallelReadResults && parallelReadResults.size) }); } catch { /* ignore */ }
+        try { logEvent({ kind: 'iter_timing', traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, iter, llmMs, toolsMs: Date.now() - tTools0, nTools: localToolCalls.length, parallelBatch: early.results.size > 0 }); } catch { /* ignore */ }
         // 21-E0: tool_phase_completed —— 一批工具从可执行到结果全部配对完成的阶段账目。toolsMs 为阶段墙钟
         // 时长;criticalPathMs=批内单工具耗时最大值(并行批≈关键路径),serialEstimateMs=批内耗时总和
         // (串行执行的理论时长)。strategy 区分并行 read 批与串行/混合批,不改变任何调度行为。
@@ -4697,8 +4513,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           const econSum = econBatchToolMs.reduce((s, v) => s + v, 0);
           if (econLog('tool_phase_completed', {
             assistantBatchId: activeProviderBatchId,
-            strategy: poolStrategy || 'serial',
-            maxConcurrency: parallelWorkers,
+            strategy: early.strategy,
+            maxConcurrency: early.workers,
             toolsMs: econToolsMs,
             criticalPathMs: econMax,
             serialEstimateMs: econSum,
@@ -4898,20 +4714,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // 停止(或异常)落在一批工具中途:批里后面的调用既没执行也没回复,落盘的历史留下孤儿 tool_call。下一回合开头的
   // 配对自愈会补上,但措辞是「上次回会在执行该工具时中断,结果未保存」并发一条 🛠 系统消息 —— 对一次正常的停止是误导。
   // 这里在收尾时就把末尾那批补齐,说清楚是回合停了、调用没执行(与批内 loop/steer 跳过的逐条配对同形)。
-  if (!ok || wasStopped) {
-    const hist = session.providerHistory;
-    let blockEnd = hist.length;
-    while (blockEnd > 0 && hist[blockEnd - 1] && hist[blockEnd - 1].role === 'tool') blockEnd -= 1;
-    const lastAsst = hist[blockEnd - 1];
-    if (lastAsst && lastAsst.role === 'assistant' && Array.isArray(lastAsst.tool_calls) && lastAsst.tool_calls.length) {
-      const answered = new Set(hist.slice(blockEnd).map(m => String(m.tool_call_id)));
-      const skip = { ok: false, error: wasStopped ? '回合已被停止,该调用未执行' : '回合异常结束,该调用未执行' };
-      for (const tcall of lastAsst.tool_calls) {
-        if (!tcall || tcall.id == null || answered.has(String(tcall.id))) continue;
-        hist.push({ role: 'tool', tool_call_id: tcall.id, content: JSON.stringify(skip) });
-      }
-    }
-  }
+  if (!ok || wasStopped) closeLastToolBatch(session.providerHistory, JSON.stringify({ ok: false, error: wasStopped ? '回合已被停止,该调用未执行' : '回合异常结束,该调用未执行' }));
   // 停止或出错前已经收下的插话(页面说过「已递到」):排在上面那批的回应之后,不能插进工具调用与它的回应之间。
   await recordSteersAtHardStop(false).catch(() => {});
   if (wasStopped && session.providerHistory.at(-1)?.role === 'user') session.providerHistory.push({ role: 'assistant', content: UNANSWERED_NOTE });

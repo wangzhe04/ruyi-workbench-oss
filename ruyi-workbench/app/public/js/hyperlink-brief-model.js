@@ -47,9 +47,9 @@ export const reasonCodes=['missing_contact','missing_space','window_outside_moti
   'verify_edit','confirmed_preview','scope_changed','intent_conflict','unsupported_rig',
   'reference_unavailable','skeleton_mismatch','duplicate_reference','angle_domain','route_step_conflict',
   'sequence_requires_local_edit','preview_incomplete','local_edit','timing_suggested','timing_unavailable','time_map_reverted','show_all',
-  'versions_unseen','preview_failed','targets_unmet','clearance_unmet','reach_unmet','scene_unmet','space_unmet','biomechanics_unmet'];
+  'versions_unseen','preview_failed','targets_unmet','clearance_unmet','reach_unmet','scene_unmet','space_unmet','biomechanics_unmet','draft_unchecked','models_missing'];
 // A check the job that made a take has missed. Shown with the take, never a verdict of the brief.
-export const unmetLabels={targets_unmet:'targetsUnmet',clearance_unmet:'clearanceUnmet',reach_unmet:'reachUnmet',scene_unmet:'sceneUnmet',space_unmet:'spaceUnmet',biomechanics_unmet:'bodyUnmet'};
+export const unmetLabels={targets_unmet:'targetsUnmet',clearance_unmet:'clearanceUnmet',reach_unmet:'reachUnmet',scene_unmet:'sceneUnmet',space_unmet:'spaceUnmet',biomechanics_unmet:'bodyUnmet',draft_unchecked:'draftUnchecked'};
 
 const exact=(entry,allowed)=>entry && typeof entry==='object' && !Array.isArray(entry) &&
   Object.keys(entry).every(k=>allowed.includes(k));

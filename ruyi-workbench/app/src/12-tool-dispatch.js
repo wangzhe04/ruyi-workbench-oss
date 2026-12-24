@@ -354,7 +354,7 @@ async function invokeAdaptiveMcpTool(proxyTier, targetName, targetArgs, ctx) {
       if (typeof PrivacyGateway !== 'undefined') targetArgs = await PrivacyGateway.revalidateExecution(targetName, targetArgs || {}, { ...(ctx || {}), bridge });
       if (typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx)) InternalMcpHooks.assertTool(ctx, targetName);
       const res = await RuyiHyperLink.call(client, bridge, targetArgs || {}, {
-        ...ctx, session, config, restricted: typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx),
+        ...ctx, session, config, ask: ctx?.asks?.(client, checkpoint), restricted: typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx),
         canPoll: (cfg = config) => toolInvokeTierCovers(proxyTier, bridgedToolTier({ ...bridge, toolName: RuyiHyperLink.statusToolOf(bridge.serverId) || bridge.toolName }, cfg, {})),
         // Same session execution recheck as the direct bridged route, at every wait boundary.
         recheck: ctx?.recheck || (ctx?.executionOwner?.authority ? () => revalidateSessionExecutionPermission(ctx.sessionId, ctx.executionOwner) : undefined),
@@ -452,29 +452,35 @@ async function searchDocuments(documents, pattern, opts, signal) {
   const picked = documents.slice(0, SEARCH_DOCUMENTS_MAX);
   const helper = path.join(externalRoot(), 'resources', 'native-file-read.py');
   const texts = await FileVisualIo.documentTexts(picked.map(d => d.path), helper, signal, opts.seconds || SEARCH_DOCUMENTS_SECONDS);
-  const read = [], unread = documents.slice(SEARCH_DOCUMENTS_MAX).map(d => ({ relativePath: d.relativePath, reason: 'too_many_documents' }));
+  const tells = name => !['links', 'open-action', 'additional-actions'].includes(name);   // 这几样里没有人写的字
+  const read = [], partly = [], unread = documents.slice(SEARCH_DOCUMENTS_MAX).map(d => ({ relativePath: d.relativePath, reason: 'too_many_documents' }));
   for (const d of picked) {
     const got = texts.get(d.path);
     if (got && typeof got.text === 'string') {
       const body = got.text.split(/\r?\n/).map(line => (DOCUMENT_HEADING_RE.test(line) ? '' : line)).join('\n');
       // 扫描件、纯图片的文稿:读得开,但没有字可搜。算「搜过了没有」就是在骗人。
-      if (!/\S/.test(body)) { unread.push({ relativePath: d.relativePath, reason: got.partial ? 'time_limit' : /\.pdf$/i.test(d.relativePath) ? 'no_text_only_images' : 'no_text' }); continue; }
-      read.push({ ...d, text: got.text, body });
+      // 字可能只写在表单、批注里:那不是「只有图片」,要说出哪些没读。
+      if (!/\S/.test(body)) { unread.push({ relativePath: d.relativePath, reason: got.partial ? 'time_limit' : /\.pdf$/i.test(d.relativePath) && !got.notRead?.some(tells) ? 'no_text_only_images' : 'no_text', ...(got.notRead?.length ? { notRead: got.notRead } : {}) }); continue; }
+      read.push({ ...d, text: got.text, body, headings: got.headings || [] });
+      if (got.notRead?.length) partly.push({ relativePath: d.relativePath, notRead: got.notRead });
       if (got.partial) unread.push({ relativePath: d.relativePath, reason: 'only_the_first_part_was_read' });
     } else unread.push({ relativePath: d.relativePath, reason: got ? got.code : 'time_limit' });
   }
   const flags = (opts.ignoreCase === false ? 'g' : 'gi') + (norm.extraFlags || '');
   const scan = await regexScanFilesBounded(read.map(d => ({ path: d.path, relativePath: d.relativePath, content: Buffer.from(d.body, 'utf8') })),
     norm.pattern, flags, { context: opts.context, maxResults: opts.maxResults + 1 });
-  const byPath = new Map(read.map(d => [d.path, d.text.split(/\r?\n/)]));
+  const byPath = new Map(read.map(d => [d.path, d.text.split(/\r?\n/)])), headings = new Map(read.map(d => [d.path, d.headings]));
   for (const hit of scan.results) {
     // 行号数的是抽出来的正文;人要的是第几页、哪张表。
     const lines = byPath.get(hit.path) || [];
     let at = hit.line - 1;
     while (at >= 0 && !DOCUMENT_HEADING_RE.test(lines[at] || '')) at -= 1;
-    hit.document = at >= 0 && !/\.xml$/.test(lines[at]) ? lines[at].slice(3).replace(/ \(xl\/[^)]*\)$/, '') : true;
+    // Word 没有页码,说得出的位置是它上面最近的标题。
+    const heading = (headings.get(hit.path) || []).findLast(([line]) => line <= hit.line && line - 1 > at);
+    hit.document = /^## (?:word|ppt|xl)\/(?:diagrams|charts|drawings)\//.test(lines[at] || '') ? 'drawing' : at >= 0 && !/\.xml$/.test(lines[at]) ? lines[at].slice(3).replace(/ \(xl\/[^)]*\)$/, '') : heading ? String(lines[heading[0] - 1] || '').trim().slice(0, 120) : true;
   }
-  return { results: scan.results, unread, searched: read.length, timedOut: scan.timedOut === true };
+  // 只有链接、打开动作没读的排在后面:它们最多,也最不要紧。
+  return { results: scan.results, unread, partly: partly.sort((a, b) => b.notRead.some(tells) - a.notRead.some(tells)), searched: read.length, timedOut: scan.timedOut === true };
 }
 
 async function checkpointListResult(sessionId, args) {
@@ -986,7 +992,6 @@ const STEWARD_TOOL_HANDLERS = {
   // 116-2e:设置族两个 + 内容管理三个。与上面 21 个同一纪律 —— 只写一行 StewardHooks.<键>(args, ctx),
   // handler 体里零 require、零 13g 内部符号(steward-tools.static ② 的机器判据)。
   steward_config_get: { paths: null, guardNote: STEWARD_GUARD_NOTE, handler: async (args, ctx) => StewardHooks.configGet(args, ctx) },
-  steward_bot_setup: { paths: null, guardNote: STEWARD_GUARD_NOTE, handler: async (args, ctx) => StewardHooks.botSetup(args, ctx) },
   steward_config_set: { paths: null, guardNote: STEWARD_GUARD_NOTE, handler: async (args, ctx) => StewardHooks.configSet(args, ctx) },
   steward_playbook_draft: { paths: null, guardNote: STEWARD_GUARD_NOTE, handler: async (args, ctx) => StewardHooks.playbookDraft(args, ctx) },
   steward_skill_toggle: { paths: null, guardNote: STEWARD_GUARD_NOTE, handler: async (args, ctx) => StewardHooks.skillToggle(args, ctx) },
@@ -1108,7 +1113,8 @@ async function execCacheStore(c, result) {
   }
   const sess = execCacheSessionMap(c.sessionId, true);
   while (sess.size >= c.maxEntries && sess.size > 0) sess.delete(sess.keys().next().value);
-  sess.set(c.key, { version: statAfter, result, cachedAt: Date.now(), bytes });
+  // 存一份副本:交出去的那个对象后面还会被写上这一次的提醒(06x remindInResult),那些话不能留给下一个来读的。
+  sess.set(c.key, { version: statAfter, result: { ...result }, cachedAt: Date.now(), bytes });
   logEvent({ kind: 'exec_result_cache', outcome: 'store', tool: c.tool, sessionId: c.sessionId, bytes });
 }
 
@@ -2757,11 +2763,16 @@ const FILE_TOOL_HANDLERS = {
           respellWalkPaths(found.results, walkRoot, root);
           matches.push(...maybeGroup(found.results, args.group));
           resp.documentsSearched = found.searched;
-          if (found.results.length) resp.documentNote = 'Hits marked document are in the text of Word/Excel/PowerPoint/PDF files; line counts lines of that extracted text. file_read shows the text around it.';
+          if (found.partly.length) {
+            resp.documentsPartlySearched = found.partly.slice(0, 20); resp.documentsPartlySearchedCount = found.partly.length;
+            resp.documentsPartlyHint = 'In these documents, what notRead names was not searched (comments, form fields, attachments, link addresses, drawings, …): a word that stands only there is not found. file_read refuses most of these files as they are.';
+          }
+          if (found.results.length) resp.documentNote = 'Hits marked document are in the text of Word/Excel/PowerPoint/PDF files; line counts lines of that extracted text. file_read shows the text around it' + (found.partly.length ? '; for files in documentsPartlySearched search again with context (up to 5) instead.' : '.')
+            + (found.results.some(hit => hit.document === 'drawing') ? ' Hits with document "drawing" stand in SmartArt, a chart or a text box, which file_read does not show: search again with context (up to 5).' : '');
         }
         if (unread.length) {
           resp.documentsNotSearched = unread.slice(0, 20); resp.documentsNotSearchedCount = unread.length;
-          resp.documentsHint = 'These documents were NOT searched (completely); no hit there proves nothing. Narrow root or glob, or file_read them (as:"image" for a scanned PDF). Searching again goes on where the time ran out.';
+          resp.documentsHint = 'These documents were NOT searched (completely); no hit there proves nothing. Narrow root or glob, or file_read them (as:"image" for a scanned PDF; it refuses most rows that have notRead). Searching again goes on where the time ran out.';
         }
       }
       if (Array.isArray(matches) && !matches.length && /\n|(?:^|[^\\])(?:\\\\)*\\n/.test(String(args.pattern || ''))) resp.patternNote = '逐行匹配:含换行的模式不会命中。先搜其中一行,再用 file_read 看上下文。';

@@ -196,10 +196,10 @@ console.log('\n── [E2] bounded read scheduler wiring (21) ──');
 ok(/boundedReadSchedulerV1: true/.test(src), 'E2 active scheduler defaults true');
 ok(/boundedReadConcurrencyV1: 8/.test(src), 'E2 default concurrency 8');
 ok(/config\.boundedReadSchedulerV1 === true/.test(src), 'E2 strict boolean gate in the tool loop');
-ok(src.includes('usePool ? config.boundedReadConcurrencyV1 : 8') && src.includes('parallelWorkers = Math.min(width, limit)'), 'E2 honors configured concurrency for every batch width');
-ok(/strategy: poolStrategy/.test(src) && /'pool_read'/.test(src), 'E2 phase event exposes pool_read strategy');
+ok(src.includes('Math.min(island.length, pooled ? config.boundedReadConcurrencyV1 : 8)'), 'E2 honors configured concurrency for every batch width');
+ok(/strategy: early\.strategy/.test(src) && /'pool_read'/.test(src), 'E2 phase event exposes pool_read strategy');
 ok(/queueWaitMs/.test(src), 'E2 resource-queue wait measured');
-ok(src.includes('maxConcurrency: parallelWorkers'), 'E2 phase telemetry uses the actual worker count');
+ok(src.includes('maxConcurrency: early.workers'), 'E2 phase telemetry uses the actual worker count');
 
 console.log('\n── [E5] meta-tool convergence wiring (21) ──');
 ok(/metaToolHintsV1: false/.test(src), 'E5 meta hints default false');
@@ -218,7 +218,7 @@ ok(/const privacyHistory = typeof PrivacyGateway !== 'undefined' \? PrivacyGatew
   && /const actionHistory = actionAuditMap\.size \? projectActionModelView\(referenceHistory, actionAuditMap\)\.history : referenceHistory;\n\s*const viewHistory = visionOn \? actionHistory : VisualPipeline\.textOnlyHistory\(actionHistory\);/.test(src), 'E3 buildBody consumes the privacy history projection followed by the action view, without images for a text model');
 ok(/crypto\.createHash\('sha256'\)\.update\(rawArgs\)\.digest\('hex'\) !== entry\.sha256/.test(src), 'E3 sha256 tamper gate on projection');
 ok(/session\.actionAudit\.length > 200/.test(src), 'E3 audit capped (no unbounded growth)');
-ok(/status: isErr \? 'failed' : 'completed'/.test(src), 'E3 failed actions never projected');
+ok(/status: resultObj\?\.ok === false \? 'failed' : 'completed'/.test(src), 'E3 failed actions never projected');
 ok(!/actionArgumentModelViewV1: true/.test(src), 'E3 action model view is not defaulted on');
 
 console.log('\n── [F1] 126-111a · L1 蒸发边界改 token 预算 ──');

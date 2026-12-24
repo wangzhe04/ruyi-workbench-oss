@@ -42,6 +42,7 @@ class Element extends Events {
   append(...nodes) { for (const node of nodes) this.insertBefore(node, null); }
   appendChild(node) { return this.insertBefore(node, null); }
   before(node) { this.parentNode.insertBefore(node, this); }
+  after(node) { this.parentNode.insertBefore(node, this.parentNode.childNodes[this.parentNode.childNodes.indexOf(this) + 1] || null); }
   replaceWith(node) { this.before(node); this.remove(); }
   remove() { this.parentNode?.take(this); }
   get firstChild() { return this.childNodes[0] || null; }

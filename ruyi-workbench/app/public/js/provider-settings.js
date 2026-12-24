@@ -10,7 +10,7 @@ import { bindModelSelect, providerModels, agentModels, publishProviderModels, pu
 import { fillProviderSelect } from './model-catalog.js';   // W6：「模型分配」每一行服务商下拉的唯一选项构建器
 
 import { api, apiErrorInfo, openPlace } from './net.js';   // 107-S2：掩码闸的拒绝要按【码】分支，不按中文（否则又是一句「请求失败。」）
-import { $, el, escapeHtml, autoGrow, setStatus, setStatusDetail, toast, chatProviders, presetDisplayLabel, stripWrappingQuotes, looksAbsolutePath, workspaceKey } from './util.js';
+import { $, el, autoGrow, setStatus, setStatusDetail, toast, chatProviders, presetDisplayLabel, stripWrappingQuotes, looksAbsolutePath, workspaceKey } from './util.js';
 import { visibleText } from './permission-summary.js';
 import { tellMcpRest } from './settings-operations.js';
 import { REBASED_SETTINGS, newestConfig, rebaseSettings, canonicalJson, rebaseProvidersDraft, parseContextWindow, announceConfigChanged, pathMiddleEllipsis } from './util.js';   // 走查 P0：配置换新的那一个事件（管家「先接模型」闸听它）；走查 P1：长路径中间省略
@@ -29,7 +29,8 @@ import { AGENT_CLI_DEFAULT_ID, AGENT_CLI_IDS, agentCliMeta, knownAgentCliMeta, n
 import { PROVIDER_API_STYLE_DEFAULT, PROVIDER_API_STYLES, normalizeProviderApiStyle, providerApiStyleMeta, providerDisplayLabel, PROVIDER_REASONING_EFFORT_CHOICES, ANTHROPIC_AUTH_CHOICES, ANTHROPIC_THINKING_CHOICES } from './provider-api-styles.js';
 import { stripProviderEndpointSuffix, inferProviderApiStyleFromUrl, isAnthropicOfficialUrl, stepAutoProviderStyle, providerBaseIsLocalOrLan } from './provider-api-styles.js';
 // 2026-10 设置补全：修前没有任何控件的约 70 个 config 键，由这一张目录统一渲染、回填、即存。
-import { mountSettingsCatalog, fillSettingsCatalog, catalogPatch } from './settings-catalog.js';
+import { mountSettingsCatalog, fillSettingsCatalog, catalogPatch, showComponentEntryGap } from './settings-catalog.js';
+import { mountReadAloudSettings } from './read-aloud.js';
 
 export function renderPrivacyIndicators(onOpen) {
   renderSavedPrivacyIndicators(state.config, onOpen);
@@ -109,6 +110,19 @@ function whenManualListIsLeft(card, work) {
 // 数据不在平时的位置(13bp startNotice):设置页「备份与恢复」有同一句话;要带用户去别处看的两句,条上另有说法。
 const START_NOTICE_DATA = Object.freeze({ 'place-missing': 'dataBackup.noticeBar.place-missing', 'move-unreadable': 'dataBackup.noticeBar.move-unreadable',
   'move-cancelled': 'dataBackup.notice.move-cancelled', 'move-waits': 'dataBackup.notice.move-waits' });
+// 3.3：QQ 与飞书机器人去掉了。配置过的人在启动条里读到一次：消息和密钥还在哪里。关掉那条就不再说（按浏览器记）。
+const FORMER_BOTS_READ = 'wcw.formerBotsRead';
+export function formerBotsEntry(bots) {
+  if (!bots || typeof bots !== 'object') return null;
+  try { if (localStorage.getItem(FORMER_BOTS_READ) === '1') return null; } catch { /* storage unavailable */ }
+  const parts = [t('startNotice.formerBots')], connections = Number(bots.connections) || 0, messages = Number(bots.messages) || 0;
+  if (connections) parts.push(tCount('startNotice.formerBotsConnections', connections));
+  if (messages) parts.push(tCount('startNotice.formerBotsMessages', messages));
+  if (bots.file) parts.push(...(connections || messages ? [] : [t('startNotice.formerBotsPlain')]), t('startNotice.formerBotsFile', { file: String(bots.file) }));   // 数不出来就不说数目
+  if (bots.keys) parts.push(t('startNotice.formerBotsKeys'));
+  return { text: parts.join(' '), next: t('startNotice.formerBotsNext') };
+}
+function rememberFormerBots(bots) { if (bots) try { localStorage.setItem(FORMER_BOTS_READ, '1'); } catch { /* said again next time */ } }
 // 上一次没启动起来时的第二句:怎么办。文件里那句(13 startErrorNextText)只有中文,而且说的是「再启动一次」,看到这条时已经启动好了。
 const START_NOTICE_NEXT = Object.freeze({ 'port-unavailable': 'startNotice.next.portUnavailable', 'data-dir-unwritable': 'startNotice.next.dataDirUnwritable', 'startup-failed': 'startNotice.next.startupFailed' });
 // 导入一个连接器（从文件夹、从缺清单那张卡）。同一个 id 已经有了：先把新旧两条命令摆出来问，点了头才换；回 null = 不换。问的这会儿哪一份变了，服务端会再问一次。
@@ -608,7 +622,7 @@ function startNoticeEntries() {
     // 未知 kind(旧版本写的文件/手工改过)时退回服务端写在文件里的那句话 -- 它本来就是给用户看的人话。
     out.push({ text: key ? t(key, { path: String(failure.path || '') }) : String(failure.message || ''), next: START_NOTICE_NEXT[failure.kind] ? t(START_NOTICE_NEXT[failure.kind]) : String(failure.next || '') });
   }
-  return out.filter(entry => entry.text);
+  return out.concat(formerBotsEntry(notice.formerBots) || []).filter(entry => entry.text);
 }
 function renderStartNotice() {
   const bar = $('startNoticeBar');
@@ -623,7 +637,7 @@ function renderStartNotice() {
     return row;
   }));
   const dismiss = $('startNoticeDismiss');
-  if (dismiss) dismiss.onclick = () => { startNoticeDismissed = true; renderStartNotice(); };
+  if (dismiss) dismiss.onclick = () => { rememberFormerBots(state.status?.startNotice?.formerBots); startNoticeDismissed = true; renderStartNotice(); };
 }
 // 121-K5（§13.7 登记⑦）：这一行从「服务商 · 模型」改回它本来该说的那件事 —— 【连上了没有】。
 // 它现在落在线程头第二行右端那个真看得见的位置（K4 之前它是侧栏底部、K4 之后是顶栏里一个 sr-only
@@ -2016,11 +2030,11 @@ async function saveCatalogField(field, stored, drawn) {
   if (stored === undefined) { refreshSettingsCatalog(); return false; }
   const saved = await saveConfigPartial(catalogPatch(field, stored, state.config), drawn && { [field.key]: drawn });
   if (saved && field.key === 'theme') applyTheme(stored);
-  refreshSettingsCatalog();
+  refreshSettingsCatalog(); if (saved && ['allowCommandTools', 'allowDesktopTools'].includes(field.key)) void showComponentEntryGap({ t, tCount, api, toast, errText: apiErrText });
   return saved;
 }
 function refreshSettingsCatalog() {
-  mountSettingsCatalog({ t, onSave: saveCatalogField });
+  mountSettingsCatalog({ t, onSave: saveCatalogField }); mountReadAloudSettings();
   fillSettingsCatalog({ t, config: state.config || {}, onSave: saveCatalogField, status: state.status || null });   // 150 U10：语义模型状态句读 status.semanticRuntime
 }
 let instantSettingsBound = false;

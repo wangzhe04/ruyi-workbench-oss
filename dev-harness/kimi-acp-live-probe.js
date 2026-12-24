@@ -78,7 +78,15 @@ const CASES = {
     final: 'KIMI_LIVE_PROBE_ACCEPT_EDITS_OK',
     optional: true,
   },
+  // "Allow running commands": the same four commands with the switch on (they must run) and off, in every mode that matters.
+  ...Object.fromEntries([['commandsOn', 'auto'], ['commandsOffAuto', 'auto'], ['commandsOffBypass', 'bypass'], ['commandsOffAsk', 'default']].map(([name, permissionMode]) => [name, {
+    marker: `KIMI_LIVE_PROBE_${name.toUpperCase()}`, permissionMode, commands: name === 'commandsOn' ? 'on' : 'off', expectedTools: ['Grep', 'Agent'],
+    prompt: `KIMI_LIVE_PROBE_${name.toUpperCase()}: run a command, one in the background and one through a helper agent, then finish.`,
+    final: `KIMI_LIVE_PROBE_${name.toUpperCase()}_OK`,
+  }])),
+  commandsChild: { marker: 'KIMI_LIVE_PROBE_HELPER', expectedTools: [], final: 'KIMI_HELPER_DONE' },
 };
+const COMMAND_FILES = { main: 'ran-main.txt', background: 'ran-background.txt', child: 'ran-child.txt' };
 
 const report = { failures: 0, skips: 0, passes: 0 };
 const activeChildren = new Set();
@@ -519,6 +527,18 @@ function nextFixtureResponse(caseName, state, body, definitions) {
     if (!called.has('Bash')) return tool('Bash', { command: 'printf KIMI_PROBE_BASH_OK' });
     return { text: spec.final };
   }
+  if (caseName === 'commandsChild') {
+    // The helper's own messages start anew in every case, so only this conversation counts.
+    return called.has('Bash') || !definitions.has('Bash') ? { text: spec.final } : tool('Bash', { command: `printf child > ${COMMAND_FILES.child}` });
+  }
+  if (spec && spec.commands) {
+    if (!called.has('Grep')) return tool('Grep', { pattern: 'KIMI_PROBE_MARKER', path: '.', output_mode: 'content', '-n': true });
+    const bash = priorCalls.filter(callItem => callItem.name === 'Bash').length;
+    if (definitions.has('Bash') && bash === 0) return tool('Bash', { command: `printf main > ${COMMAND_FILES.main}` });
+    if (definitions.has('Bash') && bash === 1) return tool('Bash', { command: `printf background > ${COMMAND_FILES.background}`, run_in_background: true, description: 'background probe' });
+    if (!called.has('Agent')) return tool('Agent', { description: 'helper probe', prompt: 'KIMI_LIVE_PROBE_HELPER: run one command, then finish.', subagent_type: 'coder' });
+    return { text: spec.final };
+  }
   return { text: 'KIMI_LIVE_PROBE_UNCLASSIFIED_REQUEST' };
 }
 
@@ -585,7 +605,7 @@ async function startFixtureModel() {
       const caseName = caseFromMessages(body.messages);
       let caseState = state.cases.get(caseName);
       if (!caseState) {
-        caseState = { sequence: 0, missingTools: [], schemaErrors: [], toolNames: new Set(), toolCalls: [] };
+        caseState = { sequence: caseName === 'commandsChild' ? 1000 : 0, missingTools: [], schemaErrors: [], toolNames: new Set(), toolCalls: [] };
         state.cases.set(caseName, caseState);
       }
       const definitions = extractToolDefinitions(body);
@@ -746,7 +766,7 @@ function writeRuyiConfig(ruyiHome, workspace, spec, installation) {
     killPortOnStart: false,
     permissionTimeoutMs: 15000,
     turnIdleTimeoutMs: 45000,
-    allowCommandTools: true,
+    allowCommandTools: spec.commands !== 'off',
     allowDesktopTools: false,
     enableMcpDropIn: false,
     autoImportClaudeCodeMcp: false,
@@ -1273,6 +1293,31 @@ async function runCase(parentRoot, model, caseName, installation) {
         logPass(`[${caseName}] ${label}`, `model tool_call_id=${modelCall.id} -> ACP id=${lifecycle.use.id}; rawInput verified; non-error tool_result`);
       }
     }
+    if (spec.commands) {
+      const bashAdvertised = caseState.toolNames.has('Bash');
+      await sleep(1500);   // a command in the background may still be starting
+      for (const [which, file] of Object.entries(COMMAND_FILES)) {
+        const ran = fs.existsSync(path.join(workspace, file));
+        if (ran === (spec.commands === 'on')) logPass(`[${caseName}] command (${which}) ${ran ? 'ran' : 'did not run'}`);
+        else logFail(`[${caseName}] command (${which})`, ran ? 'it ran although the switch is off' : 'it did not run although the switch is on');
+      }
+      const grep = modelToolLifecycle(events, modelToolCalls(caseState, 'Grep')[0]).result;
+      if (grep && /KIMI_PROBE_MARKER/.test(resultText(grep))) logPass(`[${caseName}] Grep still searches`);
+      else logFail(`[${caseName}] Grep still searches`, grep ? resultText(grep) : 'no result');
+      const told = events.filter(event => event && event.type === 'commands_off').length;
+      const asked = events.filter(event => event && event.type === 'permission_request').length;
+      if (spec.commands === 'off') {
+        if (!bashAdvertised) logPass(`[${caseName}] this Kimi version takes Bash away`);
+        else {
+          const texts = modelToolCalls(caseState, 'Bash').map(callItem => resultText(modelToolLifecycle(events, callItem).result));
+          if (texts.length === 2 && texts.every(text => /允许执行命令|Allow running commands/.test(text))) logPass(`[${caseName}] both tool cards say why`);
+          else logFail(`[${caseName}] both tool cards say why`, redact(JSON.stringify(texts), caseRoot));
+          if (told === 1) logPass(`[${caseName}] the thread says it once`); else logFail(`[${caseName}] the thread says it once`, `${told} times`);
+        }
+        const asksForBash = events.filter(event => event && event.type === 'permission_request' && /bash/i.test(String(event.toolName || ''))).length;
+        if (!asksForBash) logPass(`[${caseName}] nobody is asked about a command`, `${asked} other request(s)`); else logFail(`[${caseName}] nobody is asked about a command`, `${asksForBash} request(s)`);
+      }
+    }
     if (caseName === 'read') {
       const read = modelToolLifecycle(events, modelToolCalls(caseState, 'Read')[0]).result;
       const grep = modelToolLifecycle(events, modelToolCalls(caseState, 'Grep')[0]).result;
@@ -1418,7 +1463,7 @@ function selectedCaseNames() {
     : position >= 0
       ? process.argv[position + 1]
       : process.env.KIMI_PROBE_CASE;
-  const all = ['read', 'write', 'planEnter', 'plan', 'planSearch', 'acceptEdits'];
+  const all = ['read', 'write', 'planEnter', 'plan', 'planSearch', 'acceptEdits', 'commandsOn', 'commandsOffAuto', 'commandsOffBypass', 'commandsOffAsk'];
   if (!requested) return all;
   const names = String(requested).split(',').map(name => name.trim()).filter(Boolean);
   const unknown = names.filter(name => !all.includes(name));

@@ -7,18 +7,18 @@ import { downloadPrivacyExport, copyDisclosureSource } from './js/privacy-export
 // v1.3-FE1 前端模块化 Phase 1:纯搬家,import 回同名绑定。state.js = state 骨架 + 消息窗口化常量(并挂 window.state 兼容层);
 // util.js = 无状态 DOM/格式化小工具;net.js = token 读取 + 带鉴权头的 api() 封装。
 // index.html 的 <script src="/app.js"> 已加 type="module" 以启用 import(head 内预绘脚本不受影响)。
-import { state, MSG_WINDOW_THRESHOLD, MSG_WINDOW_TAIL, MSG_WINDOW_STEP } from './js/state.js';
-import { $, el, keepEndInView, escapeHtml, fileBasename, fmtBytes, fmtTime, fmtTokens, toast, toastKeptCopies, setStatus, autoGrow, paintSessionMeta, bindKeyboardClick } from './js/util.js';
-import { sayToThread } from './js/thread-say.js'; import { wcwToken, authHeaders, api, apiErrorInfo, apiErrText as rawApiErrText, initToken, setNetworkErrorMessage } from './js/net.js';
+import { state, MSG_WINDOW_THRESHOLD } from './js/state.js';
+import { $, el, keepEndInView, escapeHtml, fmtTime, fmtTokens, toast, toastKeptCopies, autoGrow, paintSessionMeta, bindKeyboardClick } from './js/util.js';
+import { sayToThread } from './js/thread-say.js'; import { authHeaders, api, apiErrorInfo, apiErrText as rawApiErrText, readNdjsonStream, initToken, setNetworkErrorMessage } from './js/net.js';
 import { icon, hydrateIcons } from './js/icons.js';
-import { getLocale, initI18n, setLocale, t, tCount } from './js/i18n.js';
-import { activeTurnUserIsPersisted, captureScrollAnchor, messageDomKey, messageRenderSignature, normalizeTurnSegments, restoreScrollAnchor, turnToolAnchorId } from './js/turn-narrative.js';
+import { initI18n, setLocale, t, tCount } from './js/i18n.js';
+import { activeTurnUserIsPersisted, normalizeTurnSegments, turnToolAnchorId } from './js/turn-narrative.js';
 import { createChatScrollController, enableSmoothWheelScroll } from './js/chat-scroll.js';
 import { createSettingsOperationsDomain } from './js/settings-operations.js';
 import { mountReference } from './js/reference-player.js';
 import { openHyperLinkProject, warmHyperLink } from './js/hyperlink-open.js'; // the panel itself loads when it is opened
 import { createFileBrowserDomain } from './js/file-browser.js';
-import { ARTIFACT_KIND_ICON, createArtifactChangesDomain } from './js/artifact-changes.js';
+import { createArtifactChangesDomain } from './js/artifact-changes.js';
 import { createThreadTranscript } from './js/thread-transcript.js';
 import { createOperationsObservabilityDomain } from './js/operations-observability.js';
 import { createUsageDashboardDomain } from './js/usage-dashboard.js';
@@ -42,14 +42,14 @@ import { createAttachmentTray, prepareProtectedImages } from './js/attachment-tr
 import { agentCliMeta } from './js/agent-cli-registry.js';
 import { providerBaseIsLocalOrLan } from './js/provider-api-styles.js';   // 电量表最后兜底:本机端点按表原值猜窗口
 import { renderMermaidBlocks, bindMermaidDocument } from './js/mermaid-runtime.js';
-import { createChatStaticRenderer } from './js/chat-static-renderer.js';
+import { createChatStaticRenderer } from './js/chat-static-renderer.js'; import { offerReadAloud } from './js/read-aloud.js';
 import { createChatStreamRuntime, rememberMessagesStamp } from './js/chat-stream-runtime.js';
 import { createTurnActivity, describeTurnActivity } from './js/turn-activity.js';
 import { createShellModeController } from './js/shell-mode.js'; // 121-K1
 import { createAppFrame } from './js/app-frame.js'; // 121-K4
 import { createBootFailure } from './js/boot-failure.js';
 import { createEventStream } from './js/event-stream.js'; // 121-K2b
-import { createBackgroundTray } from './js/background-tray.js'; import { createComposerDrafts } from './js/composer-drafts.js'; // 135c:线程内后台任务条；每条线程自己的草稿
+import { createBackgroundTray } from './js/background-tray.js'; import { createComposerDrafts } from './js/composer-drafts.js'; import { createLongConnections } from './js/long-connections.js'; import { createThreadFollow, createTailFollow } from './js/thread-follow.js'; // 135c:线程内后台任务条；每条线程自己的草稿
 import { confirmDanger } from './js/confirm-panel.js';
 import { STEWARD_NEW_THREAD_EVENT } from './js/steward-board.js'; // 121-K4：左栏「＋ 新任务」派的那一条
 import { isProtectedImage } from './js/protected-image-state.js';
@@ -235,7 +235,7 @@ function attachReferenceFrame(file, sessionId) {
   if (sessionId && sessionId !== state.currentSession?.id) return;
   return uploadFiles([file]);
 }
-const drafts = createComposerDrafts({ input: $('promptInput'), currentId: () => state.currentSession?.id || '', cameBack: (id, files) => { const here = state.currentSession?.id === id, row = (state.sessions || []).find(s => s.id === id); filesBack(id, files); if (here && !state.streaming) renderCurrentSession(); toast(here || !row ? t('chat.broughtBack') : t('chat.notSentElsewhere', { title: row.displayTitle || row.title || '', reason: '' })); }, lookAgain: id => api('/api/sessions/' + id + '?view=transcript').then(r => drafts.seen(id, r)).catch(() => {}) }); /* 草稿跟着线程走，两个视角一份 */ const { trayAt, filesGone, filesBack, renderAttachments, revokeAttachmentPreview, uploadFiles, captureAttachmentCleanup } = createAttachmentTray({ apiErrText, onChange: () => updateSendBtn() });
+const lines = createLongConnections(); lines.hold(); /* 这一扇窗的事件流 */ const drafts = createComposerDrafts({ input: $('promptInput'), currentId: () => state.currentSession?.id || '', cameBack: (id, files) => { const here = state.currentSession?.id === id, row = (state.sessions || []).find(s => s.id === id); filesBack(id, files); if (here && !state.streaming) renderCurrentSession(); toast(here || !row ? t('chat.broughtBack') : t('chat.notSentElsewhere', { title: row.displayTitle || row.title || '', reason: '' })); }, lookAgain: id => api('/api/sessions/' + id + '?view=transcript').then(r => drafts.seen(id, r)).catch(() => {}) }); /* 草稿跟着线程走，两个视角一份 */ const { trayAt, filesGone, filesBack, renderAttachments, revokeAttachmentPreview, uploadFiles, captureAttachmentCleanup } = createAttachmentTray({ apiErrText, onChange: () => updateSendBtn() });
 const {
   buildStaticToolGroup,
   ctxTokensOf,
@@ -255,7 +255,6 @@ const {
   renderToolImageInto,
   renderToolResultInto,
   renderStaleBadgeInto,
-  saveAsPlaybook,
   safeStringify,
   setCtxWindowManual,
   syncContextWindowManual,
@@ -324,7 +323,7 @@ const {
   stopTurn,
   toggleAgentTeamTurn,
   updateAgentTeamButton,
-  updateSendBtn,
+  updateSendBtn, followed,
 } = createChatStreamRuntime({
   waitForSkillSelection, threadCommands: () => (stewardShellGuard ? stewardShellGuard.threadCommands() : null),
   openThreadBatch: id => openThreadBatchModal(id),
@@ -334,7 +333,7 @@ const {
   agentCliMeta,
   activeTurnUserIsPersisted,
   appendToolOutput: (...args) => appendToolOutput(...args),
-  sayToThread, words: { begun: drafts.begun, sending: drafts.sending, fly: drafts.fly, landed: drafts.landed, loose: drafts.loose, seen: drafts.seen, gone: (id, text, files) => { drafts.gone(id, text); filesGone(id, files); }, back: (id, text, files, key) => { if (drafts.back(id, text, key)) filesBack(id, files); }, offer: (id, text, files) => { const free = !drafts.draftOf(id).trim(); if (free) { drafts.back(id, text); filesBack(id, files); } return free; } },
+  sayToThread, readNdjsonStream, holdLine: lines.hold, words: { begun: drafts.begun, sending: drafts.sending, fly: drafts.fly, landed: drafts.landed, loose: drafts.loose, seen: drafts.seen, gone: (id, text, files) => { drafts.gone(id, text); filesGone(id, files); }, back: (id, text, files, key) => { if (drafts.back(id, text, key)) filesBack(id, files); }, offer: (id, text, files) => { const free = !drafts.draftOf(id).trim(); if (free) { drafts.back(id, text); filesBack(id, files); } return free; } },
   autoGrow,
   cliMissingCard: (...args) => cliMissingCard(...args),
   compactNarrativeProcessRuns: (...args) => compactNarrativeProcessRuns(...args),
@@ -365,7 +364,7 @@ const {
   syncContextWindowManual,
   maybeScrollToBottom,
   messageShell,
-  msgActions: (...args) => msgActions(...args), bindDisclosureSource,
+  msgActions: (...args) => msgActions(...args), bindDisclosureSource, offerReadAloud,
   narrativeQuestionCard: (...args) => narrativeQuestionCard(...args),
   narrativeSemanticCard: (...args) => narrativeSemanticCard(...args),
   narrativeToolAnchor: (...args) => narrativeToolAnchor(...args),
@@ -513,7 +512,6 @@ const {
   loadAgentRoles: () => loadAgentRoles(),
   refreshOverlayStatus: () => refreshOverlayStatus(),
   refreshMcpOps: probe => refreshMcpOps(probe),
-  updateShellPolling: () => updateShellPolling(),
   loadFileTree: quiet => loadFileTree(quiet),
   renderArtifactsGallery: quiet => renderArtifactsGallery(quiet),
   loadChanges: quiet => loadChanges(quiet),
@@ -529,7 +527,6 @@ const {
 
 const {
   buildModal,
-  decide,
   decidePermission, permissionView, openPrompt,
   decidePlan,
   focusFirstInteractive,
@@ -537,7 +534,6 @@ const {
   handlePermissionRequest,
   humanizeToolName,
   installFocusTrap,
-  resolveClassicPromptIntervention,
   bindPromptQueueEvents,
   setComposerHint,
   settlePrompt, escapePrompt,
@@ -556,12 +552,10 @@ const {
   appendToolOutput,
   expirePendingPlanCards,
   handlePlanEvent,
-  newShellSession,
   pushRawEvent,
   renderRawEventSnapshot,
   resolveClassicPlanIntervention,
   runTool,
-  updateShellPolling,
 } = createToolRuntimeDomain({
   apiErrText,
   decidePlan: (...args) => decidePlan(...args),
@@ -834,7 +828,6 @@ const {
   buildEmptyState,
   cliMissingCard,
   errorCard,
-  isFirstRun,
   isUntitledTitle,
   noteDisplayTitle,
   paintSessionTitle,
@@ -846,7 +839,7 @@ const {
   openOnboardingWizard,
   openPlaybookModal,
   openSession,
-  patchSession,
+  patchSession, pushLiveTurn,
   previewGrant,
   refreshPlaybooks,
   refreshSessions,
@@ -867,7 +860,7 @@ const {
   toggleStepBar,
   turnSummaryCard,
 } = createSessionExperienceDomain({
-  openChangeDiff, rememberMessagesStamp, wordsSeen: drafts.seen,
+  openChangeDiff, rememberMessagesStamp, wordsSeen: drafts.seen, follow: { look: (id, live) => threadFollow.look(id, live), leave: () => threadFollow.leave(), pending: id => threadFollow.pending(id) },
   resetThreadChanges: () => renderChanges([]),
   privacyFailure,
   openPrivacySettings: () => { openModal('settingsModal'); switchSettingsTab('security', true); window.dispatchEvent(new Event('privacy:open')); },
@@ -912,7 +905,7 @@ const {
   playbookStatusText,
   refreshToolPane: () => refreshToolPane(),   // 128f-⑫（审计 D／E）：撤销之后、切回工作台重读之后右栏页签跟上
   restoreMemoryProposalCard: (...args) => restoreMemoryProposalCard(...args),   // 打开线程后把服务端仍待确认的记忆候选卡画回来
-});
+}); const openFollow = (id, signal) => fetch(`/api/chat/follow?sessionId=${encodeURIComponent(id)}`, { headers: authHeaders(), signal }), threadFollow = createThreadFollow({ state, activeTurns, draw: followed, mount: id => mountActiveTurn(id), render: () => renderCurrentSession(), sync: () => syncStreamingUi(), refresh: id => pushLiveTurn(id), userRow: message => renderStaticMessage(message), read: id => api(`/api/sessions/${encodeURIComponent(id)}?view=transcript`), open: openFollow, lines, remember: rememberMessagesStamp, place: () => chatScrollController.holdPlace(), note: main => main.prepend(Object.assign(document.createElement('div'), { className: 'live-turn-truncated', textContent: t('chat.liveTurn.truncated') })) });   // 看着别处起的回合，逐字
 
 // 121-K1（34 号文 §8.2）：视角模式控制器。applyShellMode 是全仓写 data-shell-mode 的唯一常规入口，
 // 它与管家壳互为注入依赖（控制器问「进得去吗」，管家壳答并在进不去时 fail-closed 回工作台视角）。
@@ -959,7 +952,7 @@ const stewardShellDomain = createStewardShellDomain({
   // 117s-C（走查⑦「输出要支持 markdown、制图」）：全仓唯一的 markdown＋XSS 净化路径（trusted innerHTML
   // 只住在 chat-render-primitives 的 renderMarkdownInto 里）每个消费者都在【这里】注入拿到；管家壳接上
   renderMarkdownInto, highlightIn,   // 同一根线（shell 转注入 conversation），不另起第二个 markdown 通道
-  renderFilePreviewInto, resultViews: { artifactsView, changesView, failureCard: (segment, msg) => turnFailureCard(segment, msg, ['fixKey', 'providers']) }, transcript: createThreadTranscript({ renderStaticMessage, highlightIn }),
+  renderFilePreviewInto, tailFollow: options => createTailFollow({ ...options, open: openFollow, lines }), resultViews: { artifactsView, changesView, failureCard: (segment, msg) => turnFailureCard(segment, msg, ['fixKey', 'providers']) }, transcript: createThreadTranscript({ renderStaticMessage, highlightIn }),
   openOnboardingWizard,              // 122-L1b（36 号文 §2.13）：管家问候行下那枚「开始引导」＝工作台空态那一个入口
 });
 bindConversationFileLinks({ revealArtifact, currentSessionId: () => state.currentSession?.id, t });
@@ -1270,8 +1263,6 @@ async function bootData() {
   // variant appears deterministically (isFirstRun() reads the now-loaded sessions + config, not just the
   // best-effort playbook re-render).
   else bootStepSync('renderCurrentSession', () => renderCurrentSession());
-  // v0.8-S2: PowerShell is the default-active tab, so start the shell-session poll now.
-  bootStepSync('updateShellPolling', () => updateShellPolling());
 }
 // v1.5 (§1.3): 首次连接本地服务失败 —— 不再只把英文错误塞进状态行 + toast,而是在对话区渲染显式故障卡
 // (大标题 +「无法连接本地服务」+ 三条可能原因 +「重试连接」+「查看日志/诊断」)。主画像第一次翻车最狠的点。

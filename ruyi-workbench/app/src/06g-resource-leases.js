@@ -832,7 +832,7 @@ const WORKSPACE_FREE_NATIVE_TOOLS = new Set([
   'permission_prompt', 'mcp_configure', 'orchestrate_agents', 'spawn_agent',
   'steward_thread_new', 'steward_thread_continue', 'steward_thread_rename', 'steward_thread_permission', 'steward_thread_note',
   'steward_thread_prioritize', 'steward_thread_workspace', 'steward_thread_stop', 'steward_decide', 'steward_run_action',
-  'steward_memory_write', 'steward_memory_veto', 'steward_memory_search', 'steward_bot_setup', 'steward_config_set',
+  'steward_memory_write', 'steward_memory_veto', 'steward_memory_search', 'steward_config_set',
   'steward_playbook_draft', 'steward_skill_toggle', 'steward_quick_ask',
   'steward_schedule_create', 'steward_schedule_pause', 'steward_schedule_resume', 'steward_schedule_run_now', 'steward_schedule_delete',
   // HyperLink project selection history lives under <dataRoot>/hyperlink, not in the workspace tree;

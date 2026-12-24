@@ -29,7 +29,6 @@ export const HEALTH_ID_LABELS = Object.freeze({
   'search-ripgrep': 'health.item.search-ripgrep.label',
   'diagram-renderer': 'health.item.diagram-renderer.label',
 });
-export const HEALTH_KNOWN_IDS = Object.freeze(Object.keys(HEALTH_ID_LABELS));
 
 // claude-cli 与 agent-cli 是同一次探测的两条记录(后者是给旧 overlay/诊断留的别名)。两行一模一样的
 // 中文会让人以为界面出了 bug,所以别名只进「技术详情」,不单独占一行。

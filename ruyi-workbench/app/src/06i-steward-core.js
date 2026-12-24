@@ -78,7 +78,7 @@ const STEWARD_STATE_LABELS = Object.freeze({
 });
 // auto 的措辞必须与 locale 的 permission.mode.auto.short 同词(「智能自动」):修前 auto 与 bypass 都印
 // 「全自动」,界面上分不出自己在哪一档(locale 早已把 auto 改成「智能自动」,只有这里还留着旧词)。
-// bypass 仍叫「全自动」—— 它的 locale 键 permission.mode.bypass.short 就是这四个字,别顺手一起改。
+// bypass 仍叫「全自动」—— 与界面上那一档同一个词,别顺手一起改。
 const STEWARD_PERMISSION_LABELS = Object.freeze({
   default: '每步都问',
   acceptEdits: '改文件不问',
@@ -3277,11 +3277,11 @@ function threadVisible(head, input) {
 //           relayChannel(sessionId) -> { channel, wait?, questionId?, onCard?, pendingId? }(同步只读,零文件读;onCard = 只能在卡片上答)
 //             (117s-G:通道判定本身也上命名空间 —— 13d 的 GET /api/sessions/:id 要把 channel 投影成
 //              信封上的 relay 键,经典壳据此决定「发送 / 插话 / 先别发」。递话判据全仓仍只有这一份)
-//           currentTurnTrigger() -> 'user' | 'inbox' | 'external' | ''(同步只读,零文件读)
+//           currentTurnTrigger() -> 'user' | 'inbox' | ''(同步只读,零文件读)
 //             (129g:此刻正在跑的那个管家回合是谁触发的。消费者是 13g 的 stewardToolHandler ——
 //              09-workflow 造的工具循环 ctx 里【没有】trigger,不补的话所有按 trigger 分档的闸
 //              在「模型直接调工具」这条调用面上整个失灵。13g -> 13h 是前向边,故走这里)
-//           currentTurnContext() -> { trigger, dispatch?, externalActor? } | null (同步只读；actor仅进程内不透明能力，不持久化)
+//           currentTurnContext() -> { trigger, dispatch? } | null (同步只读)
 // Library owner adapters filled by 13k: normalizePlaybook(raw) -> template|null;
 // loadAllPlaybooks() -> Promise<template[]>; no parallel template repository.
 const StewardHooks = {};

@@ -133,7 +133,7 @@ const workDataMaintenance = WorkDataMaintenance.create({
       interventionWriteChains, missionChangeWriteChains, sessionMetaDeferChains, sessionMutateChains,
       journalWriteChains, journalRevertChains, missionContainerChains, voiceLexiconChains,
       memoryProposalStateChains, memoryItemWriteChains, memoryRelationChains, projectWorkflowChains, agentRunWriteChains, agentRunEventChains, backgroundJobChains,
-      fileToolWriteChains, proxyModelsCacheChains, stewardArchiveChains, externalBotChains];
+      fileToolWriteChains, proxyModelsCacheChains, stewardArchiveChains];
     const consumers = McpConsumers.maintenanceState();
     const fulltext = SessionFullTextHooks.maintenanceState ? SessionFullTextHooks.maintenanceState() : { pending: [], active: 0 };
     return { pending: [...scalar, ...maps.flatMap(map => [...map.values()]), ...consumers.pending, ...fulltext.pending], dirty: pendingSessionIndex.size + Number(!!sessionIndexFlushTimer) + Number(!!pretenderIndexRuntime.persistTimer) + Number(!!pretenderIndexRuntime.value && !pretenderIndexRuntime.persisted && !pretenderIndexRuntime.writeFailed && fs.existsSync(paths.sessions)) + (logStream?.writableLength || 0), busy: {
@@ -142,8 +142,6 @@ const workDataMaintenance = WorkDataMaintenance.create({
       scheduler: Number(schedulerRuntime.ticking) + schedulerRuntime.inFlightTaskIds.size,
       steward: Number(stewardRuntime.ticking) + Number(!!stewardRunnerRuntime.inflight) + stewardUserWaiters.length + Number(stewardArbiter.draining)
         + (stewardRuntime.running ? stewardRuntime.carry.length + stewardRuntime.adopted.length : 0) + stewardQueuedWork() + stewardRunnerRuntime.viewHeld.length,
-      externalBots: externalBotInflight + Number(externalBotWorkerBusy) + Number(externalBotDiscoveryBusy)
-        + externalBotActiveActors.size + externalBotUnsettled.size + externalBotDeliveries.size,
       consumers: consumers.active, internalMcp: InternalMcpHooks.maintenanceState().active,
       index: fulltext.active + inflightSessionIndex.size + sessionIndexRebuildsActive + Number(!!pretenderIndexRuntime.building) + pretenderIndexRuntime.writers,
       shells: [...shellSessions.values()].filter(row => row.running).length,
@@ -152,7 +150,7 @@ const workDataMaintenance = WorkDataMaintenance.create({
     } };
   },
   pause() {
-    const saved = { schedulerTimer: !!schedulerRuntime.timer, stewardTimer: !!stewardRuntime.timer, externalWorker: externalBotWorkerBusy || externalBotWorkerAgain,
+    const saved = { schedulerTimer: !!schedulerRuntime.timer, stewardTimer: !!stewardRuntime.timer,
       fulltext: SessionFullTextHooks.maintenancePause ? SessionFullTextHooks.maintenancePause() : null,
       projectionVerify: !!pretenderIndexRuntime.verifyTimer, projectionPersist: !!pretenderIndexRuntime.persistTimer };
     if (schedulerRuntime.timer) { clearInterval(schedulerRuntime.timer); schedulerRuntime.timer = null; }
@@ -187,7 +185,6 @@ const workDataMaintenance = WorkDataMaintenance.create({
     if (saved.projectionPersist || pretenderIndexRuntime.value && !pretenderIndexRuntime.persisted) schedulePretenderPersist();
     for (const [sessionId, reason] of workDataDeferredAgentWakes) scheduleAgentWake(sessionId, reason);
     workDataDeferredAgentWakes.clear();
-    if (saved.externalWorker || externalBotWorkerAgain) externalBotWakeWorker();
     if(workDataDeferredBootWarmup){const work=workDataDeferredBootWarmup;workDataDeferredBootWarmup=null;queueMicrotask(()=>{
       if(workDataMaintenance.accepting())void workDataMaintenance.fresh('boot-warmup',work).catch(()=>{});
       else workDataDeferredBootWarmup=work;

@@ -276,6 +276,10 @@ test('a late capability report upgrades only this connection; a legacy recheck s
   await call('kimodo_info');
   link.admit('asr-shim',ctx,true,link.computeSnapshot(idle)).release();
   assert.equal(link.admit('asr-shim',ctx,true).busy.code,'resource_busy');
+  // An answer without a word about the card changes nothing.
+  compute = undefined;
+  await call('kimodo_info');
+  link.admit('asr-shim',ctx,true,link.computeSnapshot(idle)).release();
   compute = {schema:'ruyi.compute.v1',state:'unavailable'};
   await call('kimodo_info');
   assert.equal(link.admit('asr-shim',ctx,true,link.computeSnapshot(idle)).busy.code,'resource_busy');

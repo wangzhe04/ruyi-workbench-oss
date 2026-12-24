@@ -6,7 +6,7 @@ const args={};for(let i=2;i<process.argv.length;i+=2){assert(['--output','--scen
 const repo=path.resolve(__dirname,'..'),scenario=args['--scenario']||'provider-save';assert(['wizard','provider-save'].includes(scenario));const evidenceRoot=args['--output']?null:fs.mkdtempSync(path.join(require('node:os').tmpdir(),'ruyi-first-provider-evidence-'));const out=path.resolve(args['--output']||path.join(evidenceRoot,'evidence'));if(args['--output'])assert(path.isAbsolute(args['--output']));assert(!fs.existsSync(out));fs.mkdirSync(out);
 const {createRunner}=require('./lib/harness');
 const {startBrowserFixture,sleep}=require('./lib/browser-fixture');
-const {observeHeldChild,knownClosed}=require('./lib/external-bots-c2/actual-http-fixture.cjs');
+const {observeHeldChild,knownClosed}=require('./lib/held-child.cjs');
 const {killOwnTree}=require('./lib/kill-own-tree');
 const {retainUnknownOwners}=require('./lib/offline-package-retention.cjs');
 const t=createRunner('FIRST CHAT PROVIDER DEFAULT BROWSER'),{ok}=t,actors=[];let fx=null,providerClosed=false,providerSeen=false,providerOwner=null;

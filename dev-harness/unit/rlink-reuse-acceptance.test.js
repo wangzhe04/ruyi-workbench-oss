@@ -293,10 +293,17 @@ test('downstream jobs in invalid, failed, cancelled or partial states are never 
         // A delivered receipt whose producer check now fails.
         const failed = complete(down.value.id, down.rlink.artifacts[0].sha256);
         failed.rlink.checks = [{ name:'artifact_integrity', status:'passed' },
-          { name:'scene_constraints', status:'failed' }];
+          { name:'outside_unchanged', status:'failed' }];
         const reply = await status(failed, context);
         assert.equal(reply.ok, false, JSON.stringify(reply).slice(0, 400));
         assert.equal(reply.rlink.state, 'invalid');
+      } },
+    { state:'unmet', storedState:'done', produce: async (context, down) => {
+        // The files are as they were, and a later report has a check that failed.
+        const later = structuredClone(down.value);
+        later.rlink.checks.push({ name:'space_constraints', status:'failed' });
+        const reply = await status(later, context);
+        assert.deepEqual([reply.ok, reply.rlink.state, reply.quality_gate], [true, 'done', 'fail']);
       } },
     { state:'failed', storedState:'invalid', produce: async (context, down) => {
         const reply = await status({ ok:true, id:down.value.id, state:'failed', error:'Worker stopped' }, context);

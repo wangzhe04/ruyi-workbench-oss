@@ -254,6 +254,17 @@ function accPolicyHiddenToolNames(config, desktopOverride = null) {
   const names = [...ACC_POLICY_TOOL_FAMILIES.command, ...ACC_POLICY_TOOL_FAMILIES.desktop, ...ACC_POLICY_TOOL_FAMILIES.dispatcher];
   return names.filter(n => bridgedToolDisabledByPolicy({ serverId: DESKTOP_MCP_SERVER_ID, toolName: n }, config, desktopOverride)).sort();
 }
+// 3.3:如意起的 Claude 线程与节点,把关掉的工具放进自己的启动参数(--disallowedTools)。ACC_HIDE_TOOLS 到不了那里:Claude 从用户级配置
+// (~/.claude.json)加载 ACC,而 `claude mcp add-json` 不改已有的同名条目;那份配置归用户,如意不去动它。
+//   · 「允许执行命令」关着:Claude 自己能起命令的内建工具也拒 —— 设置里写的就是「不能跑命令」;
+//   · 组件关着、这条线程或这个角色没选它(servers)、节点本来就不挂桥接面(component:false):拒整个服务。
+const CLAUDE_COMMAND_TOOLS = ['Bash', 'PowerShell', 'Monitor'];
+function claudeSwitchedOffTools(config, desktopOverride = null, { component = true, servers = [] } = {}) {
+  const own = () => { try { return resolveExternalMcpServers(config).some(entry => entry.id === DESKTOP_MCP_SERVER_ID); } catch { return false; } };   // 用户自己配的同名连接器照用
+  const wanted = component && servers.every(list => !Array.isArray(list) || list.includes(DESKTOP_MCP_SERVER_ID)) && (config?.desktopMcp?.enabled !== false || own());
+  return [...(config?.allowCommandTools === false ? CLAUDE_COMMAND_TOOLS : []),
+    ...(wanted ? accPolicyHiddenToolNames(config, desktopOverride).map(name => `mcp__${DESKTOP_MCP_SERVER_ID}__${name}`) : ['mcp__' + DESKTOP_MCP_SERVER_ID])];
+}
 // offer 面:从 [openai fn schema] 里去掉被设置关掉的【桥接】工具(原生工具由 buildOpenAiTools 自己滤)。route 不动 ——
 // 分发面要靠它认出「这是被关掉的 ACC 工具」,回 tool-disabled 而不是 unknown-tool。
 function dropPolicyDisabledBridgedTools(tools, bridgedRoute, config, desktopOverride = null) {
@@ -483,7 +494,6 @@ const NATIVE_TOOL_TIER = {
   // read(与观察族同档);config_set 真的改工作台的行为,exec。内容管理:playbook 起草只出草稿不落盘,
   // 归 edit;技能启停改的是那条线程下一回合的工具面与提示词、速查开的是一条真会动世界的线程,两者 exec。
   steward_config_get: 'read', steward_config_set: 'exec',
-  steward_bot_setup: 'edit', // inspect or prepare a disabled inbox only; activation is a separate local UI operation
   steward_playbook_draft: 'edit', steward_skill_toggle: 'exec', steward_quick_ask: 'exec',
   // 123-M2(37 号文 §3.5):定时任务六件归「如意设置」族 —— list 只读、零副作用,归 read;
   // 另五件都改的是【如意自己账面上的一张表】(任务定义),不动文件、不动外部世界,归 edit。
@@ -551,13 +561,8 @@ function loopRlinkWaited(result) {
 }
 function loopWarnOnly(name) { return nativeToolTier(String(name || '').replace(/^.+?__/, '')) === 'read'; } // 无副作用只读: 只 warn 不 abort
 
-// P2-14(30号文§3 总表): 死循环护栏数值 —— 主回合(09-workflow.js 的 LOOP_WARN_AT/LOOP_ABORT_AT/
-// LOOP_RECOVERY_MAX)与子代理(08-agent-runs.js 的 SUB_LOOP_WARN_AT/SUB_LOOP_ABORT_AT/SUB_LOOP_RECOVERY_MAX)
-// 各写一份完全相同的数值(3/5/2),两处注释互相点名「对称」。只抽这三个数值,不抽判定逻辑 —— 两边命中之后
-// 的「配对铁律补答」各有必要差异(主回合数 toolCalls 数组、子代理数 subHistory 消息数组;主回合额外记
-// mission 停滞账本、子代理不记;子代理事件带 subagentId/scope:'subagent'),强行合并成参数化大函数收益
-// 不抵风险,明确不做。09/08 两处保留各自的局部变量名(LOOP_*/SUB_LOOP_*),只把右侧字面量改成引用这里。
-const LOOP_GUARD_LIMITS = Object.freeze({ WARN_AT: 3, ABORT_AT: 5, RECOVERY_MAX: 2 });
+// 护栏本身(连击计数、无新信息计数、两边各自的措辞)在 06x createLoopGuard,主回合与子代理共用。
+Object.assign(ToolBatchHooks, { loopAbortExempt, loopRlinkResume, loopRlinkWaited, loopWarnOnly, resultFingerprint, EXPLORATORY_TOOLS, isProviderToolArgsObject });
 
 // v0.8-S0: risk tiers for BRIDGED (external/desktop MCP) tools, keyed by the UNPREFIXED tool name
 // (the bridged name is `serverId__tool`; look up bridge.toolName). Replaces the old flat 'exec' so ACC's
@@ -617,6 +622,7 @@ function bridgedCallTierFloor(unprefixedName, args) {
 // (登记发现写的,见 04 buildBridgedCatalog),不认工具名:别的服务器报同名工具,仍按未知工具落 exec。
 const TOOLBOX_TOOL_TIERS = Object.freeze({
   kimodo: new Map([['motion_plan', 'read'], ['motion_guide', 'read']]),
+  'scan-text': new Map([['scan_status', 'read'], ['scan_text', 'read']]),   // 看进度(断过的接着做,那是已经同意过的)、取已经读好的文字;交文件(scan_read)和停止照旧要问
   'bundled/voice': new Map([['voice_status', 'read'], ['voice_voices', 'read'], ['voice_generate', 'edit'], ['voice_cancel', 'edit']]),
 });
 // Resolve a bridged tool's tier: user override (config.bridgedToolTiers) wins, then the built-in table,
@@ -720,7 +726,6 @@ const NATIVE_TOOL_PACKS = Object.freeze({
   steward_thread_stop: 'steward',                                            // 117m-A4
   steward_memory_write: 'steward', steward_memory_veto: 'steward', steward_memory_search: 'steward',
   steward_config_get: 'steward', steward_config_set: 'steward',              // 116-2e
-  steward_bot_setup: 'steward',
   steward_playbook_draft: 'steward', steward_skill_toggle: 'steward', steward_quick_ask: 'steward',
   // 123-M2:定时任务六件同归 steward 包(与上面 27 个同一条理由 —— 包只是目录归属的一致性声明)。
   steward_schedule_create: 'steward', steward_schedule_list: 'steward', steward_schedule_pause: 'steward',
@@ -1564,6 +1569,9 @@ function createToolLoadingState(config, message, attachments, tools, bridgedRout
   // Lines to be spoken: the bundled voice component begins with the tool that speaks and the one that lists the voices.
   if (!full && !settled && /配音|旁白|台词|对白|朗读|口型|(?:念|读|说)(?:出来|一遍)|开口说话|会说话|voice[ -]?over|text[ -]to[ -]speech|\btts\b|lip[ -]?sync|narrat(?:e|ion|or)|\bdialogue\b/i.test(String(message || '')))
     for (const item of catalog) if (item.bridged && /^toolbox_voice__voice_(?:generate|voices)$/.test(item.name)) activeNames.add(item.name);
+  // Scans and photos with text: the optional component reads them. Without its tools in the table a model takes it for not installed.
+  if (!full && !settled && /扫描件|扫描版|扫描的|识字|(?:图片|照片|截图)里的(?:文?字|内容)|\bocr\b|\bscann?ed\b|\bscans\b|text (?:in|from) (?:the |a |this |these )?(?:photo|picture|image)/i.test(String(message || '')))
+    for (const item of catalog) if (item.bridged && /^toolbox_scan_text__scan_(?:read|status|text)$/.test(item.name)) activeNames.add(item.name);
   // Load generation and inspection together for reference work, without adding the whole web pack.
   if (!full && !settled && catalog.some(x => !x.bridged && x.name === 'media_generate')
       && /参考图|生图|生成.{0,8}图|画一|banana|veo|generate.{0,18}image|reference image|视频|音频|台词|配音|音效|文生|转台|建模参考|动作参考|K\s*动画|关键帧|media_generate|video|audio|voiceover|sound effect|text.to.speech|turntable|keyfram/i.test(String(message || ''))) {
@@ -2122,8 +2130,7 @@ function requestNativePermission(sessionId, toolName, input, onEvent, timeoutMs,
   const canUndo = !!origin && origin.canUndo === true;
   const stillAsks = origin && origin.stillAsks, bridge = origin && origin.bridge;   // bridge:这次调用真要走的那条桥接路由(没有 = 不是桥接工具)
   const alwaysAsk = !!origin && origin.alwaysAsk === true;   // 写到工作文件夹外面(03 cliWriteTarget):每一次都由人来答
-  origin = captureInterventionConsumer(sessionId, origin);
-  const owner = origin.owner;
+  const owner = { owner: turnSettlers.get(sessionId) || null, ...origin }.owner;   // whoever asks may name another one, or none
   if (owner && owner.authority) assertSessionExecutionOwner(sessionId, owner);
   return new Promise(resolve => {
     const requestId = makeId('perm'), facts = { ...permissionCardFacts(toolName, tier, input, bridge), ...(alwaysAsk ? { alwaysAsk: true } : {}) };
@@ -2152,7 +2159,6 @@ function requestNativePermission(sessionId, toolName, input, onEvent, timeoutMs,
     const entry = { resolve: settle, sessionId, timer: null, deadlineAt: Date.now() + baseMs, stillAsks, ownFolder: facts.ownFolder === true, carriesData: facts.carriesData === true, alwaysAsk,
       revalidateAuthority: owner && owner.authority ? () => revalidateSessionExecutionPermission(sessionId, owner) : null,
       assertAuthority: owner && owner.authority ? () => assertSessionExecutionOwner(sessionId, owner) : null };
-    registerInterventionConsumer(entry, sessionId, { ...origin, input });
     if (pause && pause.enabled) {
       entry.timer = setTimeout(() => {
         try { if (pause.onPause) pause.onPause(requestId); } catch { /* 检查点失败不阻断 */ }
@@ -2207,8 +2213,7 @@ function looksLikePlan(text) {
 // requestNativePermission but on the plan channel. Resolves { decision:'approve'|'reject', note? }. The
 // timeout is REJECT (per spec: 超时=permissionTimeoutMs → 视为 reject). clearPendingPlans (abort/stop/turn-end)
 // also settles the promise as reject so the awaiting loop can never hang.
-function requestPlanApproval(sessionId, markdown, onEvent, timeoutMs, origin = {}) {
-  origin = captureInterventionConsumer(sessionId, origin);
+function requestPlanApproval(sessionId, markdown, onEvent, timeoutMs) {
   return new Promise(resolve => {
     const planId = makeId('plan');
     onEvent({ type: 'plan', planId, markdown: String(markdown || '') });
@@ -2237,7 +2242,6 @@ function requestPlanApproval(sessionId, markdown, onEvent, timeoutMs, origin = {
       // 123-M1:计划审批与权限请求同一条口径 —— 无人值守回合等 schedulerAskWaitMinutes,到时仍是【拒】。
     }, schedulerAskWaitOverrideMs(sessionId) || promptWaitMs(timeoutMs));   // 0 = 不限时(04 promptWaitMs)
     const entry = { resolve: settle, sessionId, timer, markdown: String(markdown || '') };
-    registerInterventionConsumer(entry, sessionId, origin);
     pendingPlans.set(planId, entry);
   });
 }
@@ -2796,32 +2800,8 @@ async function cleanupAgentWorktree(isolation) {
 }
 
 function projectAgentRoleFile(cwd) { return path.join(path.resolve(cwd), '.ruyi', 'agents.json'); }
-function strictAgentRoleSource(file, directory = false) {
-  const capture = () => {
-    try {
-      const st = fs.lstatSync(file, { bigint: true });
-      if (st.isSymbolicLink() || (directory ? !st.isDirectory() : !st.isFile())) throw new Error('invalid role source');
-      const bytes = directory ? null : fs.readFileSync(file);
-      const value = directory ? fs.readdirSync(file).sort() : new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-      if (!directory && Buffer.byteLength(value) > 512 * 1024) throw new Error('role source too large');
-      return { identity: [st.dev, st.ino, st.size, st.mtimeNs, st.ctimeNs].join(':'), value, bytesHash: bytes ? crypto.createHash('sha256').update(bytes).digest('hex') : '' };
-    } catch (error) { if (error.code === 'ENOENT') return { identity: 'absent', value: directory ? [] : null }; throw error; }
-  };
-  const before = capture(), material = JSON.stringify(before);
-  return { value: before.value, assert: () => { if (JSON.stringify(capture()) !== material) throw Object.assign(new Error('role source changed'), { code: 'intervention.role_source_changed' }); } };
-}
 async function readProjectAgentRoles(cwd, opts = {}) {
   const file = projectAgentRoleFile(cwd);
-  if (opts.strict) {
-    const proof = strictAgentRoleSource(file); opts.sources.push(proof);
-    if (proof.value === null) return [];
-    const parsed = JSON.parse(proof.value);
-    const roles = Array.isArray(parsed) ? parsed : parsed && Array.isArray(parsed.roles) ? parsed.roles : null;
-    if (!roles || roles.length > 32) throw new Error('invalid role source');
-    const normalized = roles.map(role => normalizeAgentRole(role, { source: 'project' }));
-    if (normalized.some(role => !role)) throw new Error('invalid role source');
-    return normalized;
-  }
   try {
     const st = await fsp.stat(file); if (!st.isFile() || st.size > 512 * 1024) return [];
     const parsed = opts.forEdit ? await readJsonForUpdate(file, projectRolesShape, { damaged: 'refuse' }) || null : safeJsonParse(await readForUpdate(file), null);
@@ -2840,19 +2820,15 @@ function parseSimpleYamlValue(value) {
   if (/^\d+$/.test(s)) return Number(s);
   return s.replace(/^['"]|['"]$/g, '');
 }
-async function readClaudeProjectAgentRoles(cwd, opts = {}) {
+async function readClaudeProjectAgentRoles(cwd) {
   const dir = path.join(path.resolve(cwd), '.claude', 'agents');
   let files = [];
-  if (opts.strict) { const proof = strictAgentRoleSource(dir, true); opts.sources.push(proof); files = proof.value; }
-  else try { files = await fsp.readdir(dir); } catch { return []; }
+  try { files = await fsp.readdir(dir); } catch { return []; }
   const out = [];
   for (const file of files.filter(f => /\.md$/i.test(f)).slice(0, 32)) {
     try {
-      const proof = opts.strict ? strictAgentRoleSource(path.join(dir, file)) : null;
-      if (proof) opts.sources.push(proof);
-      const raw = proof ? proof.value : await fsp.readFile(path.join(dir, file), 'utf8');
-      if (raw === null || raw.length > 128 * 1024) { if (opts.strict) throw new Error('invalid role source'); continue; }
-      const m = /^---\s*\r?\n([\s\S]*?)\r?\n---\s*\r?\n([\s\S]*)$/m.exec(raw); if (!m) { if (opts.strict) throw new Error('malformed role source'); continue; }
+      const raw = await fsp.readFile(path.join(dir, file), 'utf8'); if (raw.length > 128 * 1024) continue;
+      const m = /^---\s*\r?\n([\s\S]*?)\r?\n---\s*\r?\n([\s\S]*)$/m.exec(raw); if (!m) continue;
       const fm = {};
       for (const line of m[1].split(/\r?\n/)) { const hit = /^([A-Za-z][A-Za-z0-9_-]*):\s*(.*)$/.exec(line); if (hit) fm[hit[1]] = parseSimpleYamlValue(hit[2]); }
       const role = normalizeAgentRole({
@@ -2861,8 +2837,7 @@ async function readClaudeProjectAgentRoles(cwd, opts = {}) {
         permissionMode: fm.permissionMode === 'bypassPermissions' ? 'bypass' : fm.permissionMode, maxTurns: fm.maxTurns, mcpServers: Array.isArray(fm.mcpServers) ? fm.mcpServers : [], isolation: fm.isolation,
       }, { source: 'claude-project' });
       if (role) { role.nativeClaude = true; role.file = path.join(dir, file); out.push(role); }
-      else if (opts.strict) throw new Error('invalid role source');
-    } catch (error) { if (opts.strict) throw error; /* malformed native agent stays Claude's concern */ }
+    } catch { /* malformed native agent stays Claude's concern */ }
   }
   return out;
 }
@@ -2875,10 +2850,10 @@ async function getAgentRoleLibrary(cwd, config, opts = {}) {
   for (const role of (Array.isArray(config.agentRoleOverrides) ? config.agentRoleOverrides : [])) {
     const current = merged.get(role.id); merged.set(role.id, current ? mergeAgentRole(current, role, 'global') : normalizeAgentRole(role, { source: 'global' }));
   }
-  for (const role of await readProjectAgentRoles(cwd, opts)) {
+  for (const role of await readProjectAgentRoles(cwd)) {
     const current = merged.get(role.id); merged.set(role.id, current ? mergeAgentRole(current, role, 'project') : role);
   }
-  const claudeNative = await readClaudeProjectAgentRoles(cwd, opts);
+  const claudeNative = await readClaudeProjectAgentRoles(cwd);
   for (const role of claudeNative) if (!merged.has(role.id)) merged.set(role.id, role);
   const parentMode = (opts && opts.parentMode) || (config && config.permissionMode) || 'default';
   return [...merged.values()].filter(Boolean).map(role => annotateAgentRoleEffective(role, parentMode));
@@ -3079,7 +3054,9 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
   const cliTools = config.workDataEncryptionV1 === true
     ? [...new Set([...grant.tools, MemoryCliHooks.readerTool(config).replace(/workbench_memory_read$/, 'workbench_memory_list'), MemoryCliHooks.readerTool(config)])] : grant.tools;
   if (cliTools.length) args.push('--allowed-tools', cliTools.join(','));
-  if (grant.deny.length) args.push('--disallowed-tools', grant.deny.join(',')); // 节点档位硬上限,下面的命令行阶梯永不丢它
+  // read / edit 节点与按档收紧的节点不挂桥接面(下面 nodeFullMcpPath 的安全裁定),而 CLI 照样从用户级配置加载 ACC、照样认用户自己的放行规则:明着拒。
+  const denied = [...new Set([...grant.deny, ...claudeSwitchedOffTools(config, sessionDesktopToolsOf(parentSession), { component: tier === 'exec' && !grant.capped, servers: [role?.mcpServers?.length ? role.mcpServers : null, parentSession?.mcpServers] })])];
+  if (denied.length) args.push('--disallowed-tools', denied.join(',')); // 节点档位硬上限,下面的命令行阶梯永不丢它
   // 内置角色的 100/150 是旧的工具检查点，不能偷偷变成 CLI 的强制停机回合数。
   const turnBudget = claudeSubAgentTurnBudget(maxIters, role);
   if (turnBudget > 0) args.push('--max-turns', String(Math.round(turnBudget)));

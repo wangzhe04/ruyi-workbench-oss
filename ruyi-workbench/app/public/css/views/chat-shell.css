@@ -106,9 +106,6 @@
 .topbar-title strong { font-size: var(--fs-base); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .topbar-title span { color: var(--muted); font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .topbar-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; row-gap: 6px; }
-.topbar-field { display: flex; align-items: center; gap: 5px; }
-.topbar-field > span { color: var(--muted); font-size: var(--fs-xs); }
-.topbar-field select { width: auto; min-width: 92px; padding: 5px 8px; font-size: var(--fs-sm); background: var(--panel-2); }
 @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.35} }
 
 /* ── 121-K5（34 号文 §2.5）：工作台线程头 ─────────────────────────────────────────
@@ -343,7 +340,6 @@
 .more-menu .mm-item { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left;
   padding: 8px 10px; border: 1px solid transparent; background: transparent; border-radius: var(--radius-sm); font-size: var(--fs-md); color: var(--ink); cursor: pointer; }
 .more-menu .mm-item:hover, .more-menu .mm-item:focus-visible { background: var(--panel-2); }
-.more-menu .mm-sep { height: 1px; background: var(--line); margin: 4px 2px; }
 
 /* popover primitive (§4.2): fixed-position, anchored panel shared by the chip + context meter */
 .popover { position: fixed; z-index: 55; background: var(--glass-bg-2); border: 1px solid var(--glass-border);
@@ -406,7 +402,6 @@
 .ctx-meter.crit .ctx-batt .batt-cap { fill: var(--danger); }
 .ctx-meter.warn, .ctx-meter.crit { color: var(--ink); }
 .ctx-meter .ctx-text { font-variant-numeric: tabular-nums; }
-.settings-sep { border: none; border-top: 1px solid var(--line); margin: 12px 0 8px; }
 .settings-subhead { margin: 4px 0 8px; font-size: var(--fs-md); font-weight: 600; color: var(--ink-2); }
 /* settings tabs (§4.5): reuse .tool-tabs look; panels toggle via .settings-tab.active */
 .settings-tabs { margin-bottom: 14px; }

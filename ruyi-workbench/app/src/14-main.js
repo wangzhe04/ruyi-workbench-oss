@@ -561,7 +561,7 @@ async function runWorkDataKeyRewrap() {
     console.log(result.changed
       ? '已用完整恢复包重新包裹密钥，现在可以照常启动如意。 / Key rewrapped from the full recovery package; start Ruyi normally.'
       : '当前密钥可以正常解开，无需重新包裹。 / The current key unlocks normally; no rewrap was needed.');
-    if (result.externalBotCredentials === 'locked') console.log('外部机器人凭据无法从这个恢复包恢复（导出后有改动或不在包里），请在「设置 → 外部渠道」重新填写机器人密钥。 / External bot secrets could not be restored from this package; re-enter them in Settings.');
+    if (result.externalBotCredentials === 'locked') console.log('旧机器人的密钥没能从这个恢复包恢复。机器人已经从如意里去掉，这不影响使用。 / The keys of the former bots could not be restored from this package. The bots were removed from Ruyi, so nothing depends on them.');
     if (result.unreadableRecords) console.log(`有 ${result.unreadableRecords} 条加密记录本身已损坏、读不出；其余记录已核对与恢复包一致。 / ${result.unreadableRecords} sealed record(s) are themselves unreadable; the rest match the package.`);
     if (result.proof === 'instance-id') console.log('没有可核对的加密记录，仅按密钥标识核对；原密钥头已另存到数据目录的 key-rewrap-backups 文件夹。 / No sealed record to verify against; the previous header was kept in key-rewrap-backups.');
     if (options['--password-file']) console.log('请删除口令文件：' + options['--password-file'] + ' / Delete the password file now.');

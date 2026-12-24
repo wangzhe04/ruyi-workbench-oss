@@ -132,7 +132,13 @@ While privacy protection or work-data encryption is on, three things are not off
 
 ### Combine Excel workbooks
 
-Ask Ruyi to align columns, combine files, add a source-file column, and remove exact duplicates. Example:
+Ruyi joins the Excel and CSV files of a folder into one table. Columns with different names for the same thing are
+brought together, amounts in thousands or ten-thousands (万元) are converted, subtotals, totals and unrelated tables are
+left out, and the same slip submitted twice counts once. A source-file column shows where each row comes from.
+Columns that only a few files have (such as remarks) are left out and named at the end; say so first if you want them. At the end Ruyi says how many
+rows and what sums there are, what was left out and why, and where it is not sure. **Please read the points it is not sure
+about**: whether two columns mean the same, or whether amounts include tax, is sometimes known only to you. Say which
+columns and rules you want in the same sentence for a steadier result. Save old .xls files as .xlsx first. Example:
 Combine all Excel files in D:\Reports\October and save the result as Summary.xlsx.
 
 ### Rename a group of files
@@ -142,8 +148,12 @@ renamed.
 
 ### Summarize PDFs or run OCR
 
-Ruyi can extract text from PDFs and write a Markdown summary. For scans or image-based PDFs, enable desktop control
-through Settings; if it is unavailable, Ruyi reports that fact instead of claiming success.
+Ruyi can extract text from PDFs and write a Markdown summary. The optional component **Scan text** reads the
+printed text in scanned PDFs, scans and photos, on your own PC. On our drawn test pages it read figures far more
+accurately than the recognition built into Windows; it has not been measured on real scans. Without it, pictures go through desktop control, which you enable in
+Settings, and scanned PDFs through a model that can see. If neither is available, Ruyi says so instead of claiming
+success. Handwriting cannot be read, and tables come as lines of text, without cells. Places marked `[?]` are uncertain, and others can be wrong too:
+**compare figures and names with the original**.
 
 ### Draft a report or export a PDF
 
@@ -244,7 +254,7 @@ governed by permissions rather than manual runners. Connector management lives i
 integrations → Integrations and MCP; diagnostics, storage, metrics, and raw logs live in Settings → System →
 Diagnostics.
 
-The right tool panel can be closed and reopened; its category tabs remain at the top while long content scrolls. Optional ruyi-toolbox components are managed separately under **Settings → Tools & integrations → Add-on components**.
+The right tool panel can be closed and reopened; its category tabs remain at the top while long content scrolls. Optional components such as local speech recognition, long recordings to text and text from scans are installed with the Ruyi component manager: download it from the [ruyi-toolbox releases](https://github.com/wangzhe04/ruyi-toolbox/releases), extract the whole archive, double-click `组件管理器.cmd`, then reopen Ruyi. **Settings → Tools & integrations → Add-on components** shows what is installed and turns components off.
 
 ### Composer
 
@@ -324,18 +334,6 @@ while permission is denied, are not replayed later, and restarting the workbench
 shell uses a tray balloon.
 
 ### The Steward tab
-
-**External bots and remote control:** ask the Steward to connect a QQ or Feishu bot and provide its app details. The Steward checks missing information, prepares a disabled connection and offers a setup entry. QQ requires the AppID; Feishu requires the App ID and, in this iteration, the tenant key and bot open_id. If you only have the Feishu App ID and App Secret, use "Discover from app credentials" in the External bots panel: Ruyi probes the fixed official Feishu endpoints once, fills in the tenant key and bot open_id and prepares the connection. Existing Feishu connections can re-check that tenant and bot still match. A Feishu custom group webhook is a different integration.
-
-Use the dedicated password fields for credentials instead of ordinary chat. On Windows, the current user's system protection stores them across restarts. Start pairing, configure the callback in the platform console as instructed, and send the pairing code to the bot. Ruyi identifies your sender and conversation automatically; review the identity and shared-context scope, then authorize remote control locally. Group replies are visible to members. Pairing, actual task execution and accepted platform replies are separate facts. App creation, platform permissions and an HTTPS entrance still require the indicated external setup steps.
-
-Advanced users can retain manual sender/conversation allowlists and `RUYI_BOT_` environment references. Enter names, never secret values, in environment-reference fields. Other platforms continue to use environment references in this iteration; there is no unprotected plaintext credential fallback.
-
-Choose **Remote control**, bind your account, conversation and direct/group type, and confirm locally. You can then delegate, continue, query progress/results and stop specified tasks from QQ or Feishu, with the current reply returned to the same conversation. This is the same Steward as on your computer: it shares context and existing task permissions without raising the permission level. In a group, only the bound account mentioning the bot can control it; other members can see replies. Required confirmations and failures remain explicit.
-
-Choose **Inbox only** to receive material without automatic execution or replies. Review its source, add it to a draft, then send manually. Existing drafts, attachments and selected targets are protected. Read state, execution outcome and delivery outcome are separate: an uncertain reply does not mean the task failed, so do not blindly repeat the work. Failed refreshes retain previous contents with a notice.
-
-An administrator must configure the platform application, sending permission and HTTPS callback entry point. Local readiness does not prove platform connectivity. See the administrator guide for credentials and allowlists. Proactive progress subscriptions, complete remote decision handling and attachments are later stages; for now, send another message to query progress or results.
 
 **Settings → Steward.** The steward is a conversational view (section 4): you say one sentence and it dispatches the
 work to threads and reports back. **It is on from the factory** (a new install lands in the steward view). The page
@@ -571,6 +569,19 @@ model with the file. A failed transcription never blocks the upload, and the ori
 **Names and jargon keep coming out wrong? Use the voice vocabulary.** Settings → Models & Services → Speech recognition, the last card: one term per line for words you say often that keep getting misrecognized (names, projects, jargon), optionally followed by how they tend to be misheard, e.g. `Kubernetes = 酷伯奈提斯`; then click "Save vocabulary". These are **hints, never blind replacements**: live recognition uses them as hotwords, and the end-of-sentence re-listening (local Qwen3-ASR or a Whisper-style cloud endpoint) and LLM correction switch to a term only when both the sound and the context fit. A built-in list of 472 common Chinese/English terms (tech, office, AI, game engines) is on by default and is only hinted when a sentence looks like a mishearing of one; you can turn it off. Conversational cloud recognizers (e.g. MiMo) don't get the list yet.
 
 **It remembers what you fix.** After dictating, the words you correct by hand before sending (say, `张伟` → `张玮`, or `刀客` → `Docker`) are checked when you send: if the change sounds alike and looks like a name or a term that was misheard, it goes into this vocabulary so recognition leans that way next time. A term is learned after you make the same fix twice (once is enough for terms on the built-in list or words you have typed yourself); if LLM correction is configured, that model is also asked to double-check, and when it agrees the term is learned at once, with names learned in full. A short notice ("Learned: 刀客 → Docker") tells you when a new word is learned. English proper nouns you type yourself without dictating (such as `useState` or `GitHub Actions`) are collected too once they show up in three messages. Learned words appear in the vocabulary text box; delete one and it will never be learned again, and one you keep changing back is retired on its own after two reversals. To stop learning, untick "Learn from my edits" on the card. It all stays on this machine: the edited text never goes into the logs, and only when LLM double-checking is configured are the edited sentences sent to that model.
+
+### Read an answer aloud
+
+In the **Workbench view**, point at an answer and choose **Read aloud** at its top right. **Stop reading** stops at once.
+Opening another thread, switching the view or pressing the microphone stops it too.
+
+- Only the answer you see is read. Reasoning, tool cards and folded parts are left out. For code it only says that there
+  is a code block, and for a table of more than eight rows it reads the headings and the number of rows.
+- The voice belongs to Windows on this computer. No text leaves the computer and no recording is kept, so it also works
+  while privacy protection is on.
+- No sound? This computer may lack a local voice for that language. Add one in Windows Settings under
+  **Time & language > Speech**.
+- Voice and speed: **Settings → General → General → Read aloud**.
 
 ### Scheduled tasks: handing a job to the clock
 
@@ -841,7 +852,7 @@ Ruyi does not make backups by itself. Make one from time to time, and keep the f
 | In the backup | Not in the backup |
 |---|---|
 | Threads, memory, uploaded attachments | Files in your project folders (working folders) |
-| Settings, saved model keys, bot settings | The records that Claude Code and Kimi Code keep themselves |
+| Settings, saved model keys | The records that Claude Code and Kimi Code keep themselves |
 | Scheduled tasks, playbooks, skills | Ruyi itself; components you installed separately, and works that they keep in their own folders (for example the motion engine) |
 | Works made by components, for example local voice-overs; the HyperLink job records | Links to other places. The backup names them but does not take the files behind them |
 
@@ -870,8 +881,8 @@ keys. On your own disk that may be fine. For a USB stick, cloud storage or anoth
 with a password".
 
 - The password needs at least 8 characters. Ruyi does not store it. **If you forget it, nobody can open the backup.**
-- For a new computer or a new Windows installation, use a backup with a password. If you turned on credential encryption or
-  connected a bot, their keys are locked to the present Windows account, and only a backup with a password takes them along.
+- For a new computer or a new Windows installation, use a backup with a password. If you turned on credential encryption,
+  the model keys are locked to the present Windows account, and only a backup with a password takes them along.
 - Files with a password end in `.ruyi-backup`, files without one in `.tar.gz`.
 
 ### Restore
@@ -886,7 +897,7 @@ Restoring does not touch your present data. The backup is unpacked into a **new 
 
 After switching you see the state of the backup. Threads made since then stay in the old copy; the two are not merged.
 
-In the restored data, scheduled tasks and bots are switched off at first, so that nothing is done twice. Turn them on in the
+In the restored data, scheduled tasks are switched off at first, so that nothing is done twice. Turn them on in the
 settings after switching. Tasks that were due since the backup are not made up; set a one-time task whose time has passed
 again if you still need it. Connections to Ruyi that you set up in other programs, for example in Claude Code, have to be set
 up again.
@@ -915,7 +926,7 @@ After a switch or a move, the earlier data is not deleted. "Old copies of the da
 is and how much space it takes.
 
 - **What you can tick** can be removed here. The program put it aside itself, and its threads, memory, attachments and
-  other content are in your present data too. **Settings, model keys and bot keys are not compared**: check that your present
+  other content are in your present data too. **Settings, model keys and the keys of former bots are not compared**: check that your present
   ones are complete before you remove a copy.
 - **What you cannot tick** has the reason next to it, for example a thread that exists only there, or something that cannot be
   read now.

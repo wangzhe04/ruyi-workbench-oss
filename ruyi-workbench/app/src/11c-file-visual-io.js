@@ -152,7 +152,7 @@ const FileVisualIo = (() => {
         let row; try { row = JSON.parse(line); } catch { continue; }   // 到时被停下时最后一行可能是半截
         if (!row || !keys.has(row.path)) continue;
         const before = begun.get(row.path);
-        if (before && typeof row.text === 'string') row.text = before.text + '\n\n' + row.text;
+        if (before && typeof row.text === 'string') { row.text = before.text + '\n\n' + row.text; row.notRead = [...new Set([...(before.notRead || []), ...(row.notRead || [])])].sort(); }
         if (before && typeof row.text !== 'string') continue;
         found.set(row.path, row);
         if ((!row.partial || row.nextPage) && row.code !== 'reader_unavailable') rememberText(keys.get(row.path), row);

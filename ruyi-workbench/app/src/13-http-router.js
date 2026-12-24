@@ -157,7 +157,17 @@ const PORT_FALLBACK_SPAN = 9;
 const PORT_FALLBACK_FAR = Object.freeze([18765, 28765, 38765]);
 // 只认这三类:端口拿不到 / 数据目录写不进 / 其它启动异常。文件里出现别的 kind 一律当作损坏丢弃。
 const START_ERROR_KINDS = Object.freeze(['port-unavailable', 'data-dir-unwritable', 'startup-failed']);
-const START_NOTICE = { lastError: null, portFallback: null };
+const START_NOTICE = { lastError: null, portFallback: null, formerBots: null };
+
+// 3.3: the QQ and Feishu bots are gone. Nothing of them is deleted: whoever had one reads in the same bar where the messages and
+// the keys lie, until the bar is closed there (the page remembers that). null = there never was a bot.
+async function formerBots() {
+  const read = async file => { try { return safeJsonParse(await fsp.readFile(file, 'utf8'), {}) || {}; } catch (error) { return error?.code === 'ENOENT' ? null : {}; } };
+  const file = path.join(paths.data, 'external-bots', 'state-v1.json'), state = await read(file), kept = await read(path.join(paths.data, 'external-bot-credentials.json'));
+  const plain = Array.isArray(state?.connections), messages = plain && Array.isArray(state.items) ? state.items.length : 0;
+  const had = state !== null && (!plain || state.connections.length + messages > 0), keys = kept !== null && (!Array.isArray(kept.records) || kept.records.some(row => row?.present?.length));   // 清空过的记录还在,present 是空的
+  return had || keys ? { file: had ? file : '', keys, ...(plain ? { connections: state.connections.length, messages } : {}) } : null;
+}
 
 // 「怎么办」一句话。刻意不给命令行、不给要用户自己去开的路径:能在如意里做的事就指向如意里的入口。
 function startErrorNextText(kind) {
@@ -342,10 +352,6 @@ async function handleApi(req, res, pathname) {
   if (req.method === 'POST' && pathname === '/api/memory-cli' && typeof MemoryCliHooks.handle === 'function'
     && await MemoryCliHooks.handle(req, res, pathname)) return;
   if (typeof PrivacyCore !== 'undefined' && typeof PrivacyCore.configHooks.handleApiRoutes === 'function' && await PrivacyCore.configHooks.handleApiRoutes(req, res, pathname)) return;
-  if (typeof ExternalBotHooks.handleApiRoutes === 'function') {
-    const handled = await ExternalBotHooks.handleApiRoutes(req, res, pathname);
-    if (handled || res.writableEnded || res.destroyed) return;
-  }
 
   if (req.method === 'POST' && pathname === '/api/bootstrap') {
     // 47c(S1):浏览器拿 token 的【唯一】通道(HTML 不再明文下发)。auth=open -> 顶层 host 门已挡 rebinding
@@ -1626,8 +1632,7 @@ async function handleApi(req, res, pathname) {
   // 再造一个 Hooks 只会让清册多一个看不见的入口(13g/13r 走 Hooks 是因为它们【必须】,不是偏好)。
   await handleSchedulerApiRoutes(req, res, pathname); if (res.writableEnded) return;
   if (req.method === 'POST' && pathname === '/api/upload') {
-    const body = await readJsonBody(req);
-    const uploadConfig = await readConfig();
+    const body = await readJsonBody(req), uploadConfig = await readConfig();
     if (uploadConfig.workDataEncryptionV1 === true) {
       // Encryption is on: the attachment must never touch the disk as plaintext.
       // The sealed writer lives in a transport module loaded after this one
@@ -1717,6 +1722,7 @@ async function handleApi(req, res, pathname) {
   }
   if (req.method === 'POST' && pathname === '/api/chat/stream') return openTurn(res, () => streamChat(req, res));
   if (req.method === 'POST' && pathname === '/api/chat/say') return openTurn(res, () => ThreadHooks.say(req, res));   // 3.2:人对线程说话的唯一入口(13br)
+  if (req.method === 'GET' && pathname === '/api/chat/follow') return ThreadHooks.follow(req, res);   // 3.3:看着别处起的回合,一个事件一行(13bs)
   if (req.method === 'POST' && pathname === '/api/steward/relay') return openTurn(res, () => ThreadHooks.say(req, res, { whenIdle: 'run' }));   // 3.1 的右栏发话口:更新后没刷新的旧网页还往这里发,只留 3.2 这一版
   if (req.method === 'POST' && pathname.startsWith('/api/tools/')) {
     const body = await readJsonBody(req), name = pathname.split('/').pop();
@@ -2070,6 +2076,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts), maintena
   if (START_NOTICE.lastError) console.log(`[start] previous launch failed (${START_NOTICE.lastError.kind}): ${START_NOTICE.lastError.message}`);
   // 3.2:数据搬到一半、登记的磁盘没接上,也用同一条提示说(没有失败记录时才说)。
   else if ((START_NOTICE.lastError = DataBackupHooks.startNotice?.() || null)) console.log(`[start] ${START_NOTICE.lastError.message}`);
+  START_NOTICE.formerBots = await formerBots();
   // 3.0 数据目录改名(00-boot migrateLegacyDataRoot):搬了、或该搬没搬成,都在启动行与日志里留一笔。
   if (DATA_ROOT_MIGRATION && (DATA_ROOT_MIGRATION.moved || !['next-exists', 'no-legacy', 'env', 'boot-root-preference'].includes(DATA_ROOT_MIGRATION.reason))) {
     console.log(`[start] data dir ${DATA_ROOT_MIGRATION.moved ? `migrated ${DATA_ROOT_MIGRATION.from} -> ${DATA_ROOT_MIGRATION.to}${DATA_ROOT_MIGRATION.junction ? ' (old path kept as a junction)' : ''}` : `migration skipped (${DATA_ROOT_MIGRATION.reason}); still using ${paths.data}`}`);
@@ -2203,7 +2210,6 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts), maintena
   // user query/cache is involved, and HTTP/UI readiness does not await loading.
   if (typeof SemanticRuntimeHooks.prewarm === 'function') setImmediate(() => { void SemanticRuntimeHooks.prewarm().then(result => { if (result?.available) MemorySemanticHooks.prewarmGlobal?.(); }).catch(() => {}); });
   logEvent({ kind: 'server_start', port, launchMode: LAUNCH_MODE, version: VERSION });
-  if (typeof ExternalBotHooks.start === 'function') ExternalBotHooks.start();
   // 122-§2.5:启动探针一律排在 listen 之后的 setImmediate 里(挪家详情见上面 autoImport 前那段注释)。
   //   · syncMcpServersToClaude / syncMcpServersToKimi:同步前缀 resolveExternalMcpServers → detectDesktopMcp
   //     → pickPython(三候选各一发 spawnSync,冷缓存实测 ~2 s);
@@ -2239,7 +2245,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts), maintena
   // 第123波 M1:关服收尾一并停掉调度器 tick(clearInterval + 代际自增,在途 tick 尽快退出)——
   // 与上面那条管家收件箱同款。直调(前向边 13 → 13s 已登记);开关关时它从未起过 timer,调用是无操作。
   // 走查 2026-10-08:在途的 Agent CLI 回合子进程一并收掉(stopAllActiveTurnsSync,见其头注),修前它们在这条路上变孤儿。
-  const cleanupMcp = () => { if (cleanedUp) return; cleanedUp = true; try { PrivacyLocalDriveProbe.stopSync(); } catch { /* ignore */ } try { if (typeof ExternalBotHooks.stop === 'function') ExternalBotHooks.stop(); } catch { /* ignore */ } try { if (typeof StewardHooks.stopInbox === 'function') StewardHooks.stopInbox(); } catch { /* ignore */ } try { stopScheduler(); } catch { /* ignore */ } try { stopAllActiveTurnsSync('shutdown'); } catch { /* ignore */ } try { killAllMcpClients(); } catch { /* ignore */ } try { killAllShellSessions(); } catch { /* ignore */ } try { if (typeof ToolboxHooks.stopAllSync === 'function') ToolboxHooks.stopAllSync(); } catch { /* ignore */ } };
+  const cleanupMcp = () => { if (cleanedUp) return; cleanedUp = true; try { PrivacyLocalDriveProbe.stopSync(); } catch { /* ignore */ } try { if (typeof StewardHooks.stopInbox === 'function') StewardHooks.stopInbox(); } catch { /* ignore */ } try { stopScheduler(); } catch { /* ignore */ } try { stopAllActiveTurnsSync('shutdown'); } catch { /* ignore */ } try { killAllMcpClients(); } catch { /* ignore */ } try { killAllShellSessions(); } catch { /* ignore */ } try { if (typeof ToolboxHooks.stopAllSync === 'function') ToolboxHooks.stopAllSync(); } catch { /* ignore */ } };
   let semanticShutdown = null;
   const shutdownSemanticRuntime = () => { if (!semanticShutdown) semanticShutdown = Promise.resolve().then(() => SemanticRuntimeHooks.shutdown?.()); return semanticShutdown; };
   // 语义引擎的退出确认不了(抛错、没观察到、一直不回)也要在限时内退。修前只设退出码就返回,还连着的页面会让进程永远不退、

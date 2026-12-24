@@ -86,7 +86,21 @@ export function createThreadPages({ byId, thread, moved = () => {} }) {
     }
     paint();
   }
-  return Object.freeze({ bind, show, sync, set: (name, page) => { pages.set(name, page); }, current: () => shown });
+  // What the running turn says at this moment, under the messages of "process": the words and the tool, as text. When the turn
+  // ends the finished message stands there instead. Somebody who reads further up keeps the place.
+  function live(now) {
+    const list = byId('stewardProcessList'); let row = list?.parentElement?.querySelector('.thread-live');
+    if (!list || !now) { row?.remove(); return; }
+    if (!row) {
+      row = document.createElement('div'); row.className = 'message assistant thread-live';
+      for (const cls of ['steward-drawer-acting', 'bubble live-plain']) row.appendChild(document.createElement('div')).className = cls;
+      list.after(row);
+    }
+    const box = scroller(), atEnd = shown === 'process' && box && box.scrollHeight - box.scrollTop - box.clientHeight < 48;
+    row.firstChild.textContent = now.acting; row.lastChild.textContent = now.text;
+    if (atEnd) box.scrollTop = box.scrollHeight;
+  }
+  return Object.freeze({ bind, show, sync, live, set: (name, page) => { pages.set(name, page); }, current: () => shown });
 }
 
 // The result panel of the workbench (artifact-changes.js) in the column: `views` makes one for the nodes and the thread it is

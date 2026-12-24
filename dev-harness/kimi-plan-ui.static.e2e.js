@@ -216,7 +216,7 @@ function staticRenderer() {
       return { row, main };
     },
     metaFromMessage: () => null,
-    msgActions: () => new FakeElement('div'),
+    msgActions: () => new FakeElement('div'), withReadAloud: bar => bar,
     normalizeTurnSegments: message => message.segments || [],
     renderMarkdown: value => {
       markdownCalls += 1;

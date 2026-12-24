@@ -7,9 +7,11 @@ import { createPressGuard } from './prompt-press.js';
 import { stewardShortTitle } from './util.js';
 // 151 阶段 1E：历史消息的记忆尾标与实时回合同一个纯模块（同一样式、同一份文案），同样不经组合根注入。
 import { appendStaticMemoryBadge } from './memory-check-badge.js';
+import { withReadAloud } from './read-aloud.js';
 // A failed tool_call card names the tool that was meant (pure leaf function, no deps).
 import { toolCardName } from './chat-render-primitives.js';
 import { splitTurnFailure, turnErrorView } from './turn-error.js';
+import { givenTo, questionText } from './direct-question.js';
 
 export function createChatStaticRenderer(deps = {}) {
   const {
@@ -146,11 +148,11 @@ export function createChatStaticRenderer(deps = {}) {
     const card = el('div', 'msg-note narrative-question narrative-state-card');
     card.dataset.segmentKey = String(segment.questionId || segment.id || '');
     const questions = Array.isArray(segment.questions) ? segment.questions : [];
-    const labels = questions.map(q => q && (q.question || q.prompt || q.label)).filter(Boolean);
+    const labels = questions.map(q => q && (questionText(q) || q.prompt || q.label)).filter(Boolean);
     const title = el('div', 'narrative-state-head');
     title.append(el('span', '', labels.length ? t('chat.questionSegmentLabeled', { label: t('chat.questionSegment'), questions: labels.join(' / ') }) : t('chat.questionSegment')), narrativeStatePill(segment.status));
     card.append(title);
-    if (segment.answerSummary) card.append(el('div', 'narrative-state-note', segment.answerSummary));
+    if (segment.answerSummary || segment.answeredTo) card.append(el('div', 'narrative-state-note', segment.answerSummary || givenTo(segment.answeredTo)));
     return card;
   }
   function narrativeStateLabel(status) {
@@ -725,7 +727,7 @@ export function createChatStaticRenderer(deps = {}) {
     const usageRow = msg.usage ? usageLine(msg.usage, meta) : null;
     if (usageRow) main.appendChild(usageRow);
     if (msg.role === 'assistant' && msg.memoryCheck) appendStaticMemoryBadge(main, msg, usageRow, { t });
-    if (!options.readonly) main.appendChild(msgActions(msg));
+    if (!options.readonly) main.appendChild(msg.role === 'assistant' && messageKey && !options.running ? withReadAloud(msgActions(msg), messageKey) : msgActions(msg));
     if (messageKey) row.dataset.messageKey = messageKey;
     if (renderSignature) row.dataset.renderSignature = renderSignature;
     return row;

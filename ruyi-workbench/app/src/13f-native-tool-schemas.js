@@ -538,7 +538,7 @@ const MCP_TOOLS = [
   },
   {
       name: 'file_search',
-      description: 'Per-line regex, case-insensitive (200 hits, 5000 files, unlimited depth). Excludes hidden and dependency/build/cache paths unless named or includeHidden/includeIgnored. Also reads Word/Excel/PPT/PDF; skips other binaries and files >20MB. Check truncated, hint, prunedDirs, skippedLargeFiles, documentsNotSearched.',
+      description: 'Per-line regex, case-insensitive (200 hits, 5000 files, unlimited depth). Excludes hidden and dependency/build/cache paths unless named or includeHidden/includeIgnored. Also reads Word/Excel/PPT/PDF; skips other binaries and files >20MB. Check truncated, hint, prunedDirs, skippedLargeFiles, documentsNotSearched, documentsPartlySearched.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -1465,21 +1465,6 @@ const MCP_TOOLS = [
       properties: {
         keys: { type: 'array', items: { type: 'string' }, description: '只读这几个键(最多 64 个),附分级、说明和生效时机。知道键名就点名;省略则返回全部可读键的值(很长,只在不知道键名时用),confirmKeys 列出要用户按按钮的键。' },
         privacy: { type: 'boolean', description: 'true 查询隐私脱敏档位、技术标识开关、自定义规则和 ruleVersion；literal 规则只返回已配置标记，不返回私密原值；与设置页共用，修改走 config_set 的 privacy 专用操作。' },
-      },
-    },
-  },
-  {
-    name: 'steward_bot_setup',
-    description: '检查或准备 QQ/飞书机器人接入。inspect 只读：分别报告本机配置、凭据是否存在和真实收发证据，不代表已联通。evidence.scope=retained_bodies：收件/平台确认数只含当前保留正文，不是历史总数；回收后的0不表示从未受理或撤销已确认的平台回复，不能凭此重跑或重发。prepare 仅可信本机用户回合可调用：根据完整应用身份创建或复用 disabled inbox 连接，不启用、不改 owner、不自动发送。QQ 需要 appId；飞书需要 appId、tenantId、机器人 botUserId(open_id)，缺少就先向用户索取获取这些非秘密标识，绝不猜测。任何 secret/token/key 或 enabled/owner/确认字段都不能传入；密钥仅在本机专用安全输入框填，随后本机配对并确认启用。不要让用户把密钥发进聊天，不要读取环境变量或凭据文件。真实 prepare 成功会由服务端给出配置导航按钮，不要自己编造完成或联通状态。',
-    inputSchema: {
-      type: 'object', additionalProperties: false, required: ['op'],
-      properties: {
-        op: { type: 'string', enum: ['inspect', 'prepare'] },
-        connectionId: { type: 'string', description: '可选。inspect指定连接，prepare仅复用该完整身份的disabled inbox连接；新建不用提供。' },
-        platform: { type: 'string', enum: ['qq', 'feishu'] },
-        appId: { type: 'string' }, tenantId: { type: 'string' },
-        botUserId: { type: 'string', description: '飞书机器人open_id，不能用user_id或union_id。' },
-        label: { type: 'string', maxLength: 120 },
       },
     },
   },

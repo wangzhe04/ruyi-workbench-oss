@@ -44,7 +44,7 @@ For motions involving props, furniture, vehicles, or an opponent, motions that r
 |---|---|
 | `text` | Follow `action=brief` in this manual |
 | `keys` | `motion_keyframe` sets the poses; check each one with `kimodo_review`. When a more natural blend is needed, pass them to `kimodo_generate` |
-| `hybrid` | Same as above; after checking, pass the returned `result.keys.pins` and `result.keys.segments` to `kimodo_generate`, adding one English sentence for each segment |
+| `hybrid` | Same as above; after checking, pass the returned `result.keys.fewerPins` (`result.keys.pins` if an older engine has none) and `result.keys.segments` to `kimodo_generate`, adding one English sentence for each segment |
 
 The output of `motion_keyframe` is a complete 30 fps master that can be pre-checked, joined, previewed, selected into a track, and imported like a join result. When `effector_targets` fails, the panel shows the message “Some effector targets are unmet”; the motion can still be viewed. By default it does not generate Blender and UE files; on the run when you are ready to import, set `blender:true` or `unreal:true`. When an older engine lacks these three tools, this step does not appear in instructions or prompts.
 

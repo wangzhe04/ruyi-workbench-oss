@@ -278,7 +278,9 @@ async function main() {
     const outOfBounds = await classify({ command: trustedFakeRg, args: nativeGlobArgs('*.js'), cwd: outside }, context);
     assert.ok(resultIsDenied(outOfBounds, 'path-denied') || resultIsDenied(outOfBounds, 'guard'), 'out-of-workspace search root is rejected by the normal read guard');
     const ancestorRoot = await classify({ command: trustedFakeRg, args: nativeGlobArgs('*.json'), cwd: root }, { ...context, session: { cwd: root }, config: { ...context.config, defaultWorkspace: root } });
-    assert.ok(resultIsDenied(ancestorRoot, 'sensitive-root'), 'search root ancestor containing Ruyi dataRoot is rejected');
+    // The home folder is the usual folder of a thread, and the data folder lies in it: searched, but without that folder, after every glob of the model.
+    const hidden = '!/' + path.relative(ancestorRoot.cwd || root, fs.realpathSync(dataRoot)).split(path.sep).join('/');
+    assert.ok(ancestorRoot.ok && ancestorRoot.args.lastIndexOf('--iglob') > ancestorRoot.args.lastIndexOf('--glob') && ancestorRoot.args.includes(hidden), 'a folder that contains Ruyi dataRoot is searched without it: ' + JSON.stringify(ancestorRoot).slice(0, 300));
     const traversal = await classify({ command: trustedFakeRg, args: nativeGlobArgs('*.js'), cwd: path.join(workspace, '..', 'workspace') }, context);
     assert.strictEqual(traversal.ok, true, 'normal lexical path normalization remains compatible with a guarded workspace');
 

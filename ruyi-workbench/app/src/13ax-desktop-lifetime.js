@@ -152,7 +152,6 @@ async function desktopLifetimeStopInfrastructure() {
     const semantic = await SemanticRuntimeHooks.shutdown();
     if (semantic?.cleanupStatus !== 'observed' || semantic?.workerExited !== true) throw Error('desktop_lifetime.semantic_uncertain');
   }
-  if (typeof ExternalBotHooks.stop === 'function') ExternalBotHooks.stop();
   if (typeof StewardHooks.stopInbox === 'function') StewardHooks.stopInbox();
   stopScheduler();
   const ticket=WorkDataMaintenanceHooks.prepareInfrastructure({normalClose:true});

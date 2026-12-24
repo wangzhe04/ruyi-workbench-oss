@@ -207,6 +207,14 @@
       "note": "Original owner prepare/assert callback context for final model IO only; no authority, persistence, IO or timers"
     },
     {
+      "file": "04l-mcp-protocol.js",
+      "note": "3.3(155 号文 EXT-16): MCP 的两种说法(握手＋会话 / 2026-07-28 每次请求自带说明)与怎么认出服务器会哪一种;零出边,两个客户端在 04"
+    },
+    {
+      "file": "04m-question-form.js",
+      "note": "3.3(155 号文 EXT-16 第二步): 别人(Kimi Code、连接器)要用户填的表和要打开的网址 → 窗口里的题,答案 → 值;连接器那边的三道保护也在这里;零出边"
+    },
+    {
       "file": "04-permission-runtime.js",
       "note": "pendingPermissions/plan 批准/原生权限请求"
     },
@@ -439,6 +447,10 @@
       "note": "架构还债批 2 B2: 从 13-http-router.js 搬出 applyConfigPatch(配置补丁落盘与副作用;纯搬家,零行为变更),经 01 的 ConfigPatchHooks 调用、零入边"
     },
     {
+      "file": "06x-tool-batch.js",
+      "note": "A batch of tool calls: unique ids, exactly one answer per call, loop guard. Plain state shared by the main conversation (09) and the sub-agents (08)"
+    },
+    {
       "file": "06y-tool-directory.js",
       "note": "Tool directory of a provider turn: names in the stable prompt, tool_open for usage, tool_call to run (pure functions)"
     },
@@ -598,6 +610,10 @@
       "note": "The one entry for the words of a person to a thread, from both views: decides between answer, running turn and new turn (155, 3.2; called only through ThreadHooks)"
     },
     {
+      "file": "13bs-thread-follow.js",
+      "note": "A running turn event by event for every page that looks at the thread: log in memory, GET /api/chat/follow (155, 3.3; called only through ThreadHooks)"
+    },
+    {
       "file": "13l1-steward-resource-scope.js",
       "note": "管家交办资源的文字推断(stewardResourceMatch + StewardHooks.planResources;只收窄、必用只认明确义务),零行为搬家自 13l;排在 13h 之后不打断管家族连续段,经 StewardHooks 延迟绑定由 13k 调用"
     },
@@ -618,32 +634,12 @@
       "note": "W2 迁移中心(56 号文 §3):从 Claude Code / Codex / Kimi 导入(指令文件→核心记忆、MCP、技能)与老版本如意→当前包(登记表+各处配置里的绝对路径认老包、备份后改写、按日志撤销、只移进回收站)。零入边(13b 路由经 00-boot 的 MigrationHooks 迟绑定),故不进任何环"
     },
     {
-      "file": "13v-external-channel-protocols.js",
-      "note": "External QQ/Feishu signed protocol normalization; pure built-in crypto helpers"
-    },
-    {
-      "file": "13x-external-channel-delivery.js",
-      "note": "Single bounded official QQ/Feishu reply delivery, explicit sent/failed/unknown outcomes"
-    },
-    {
       "file": "13y-external-bot-credentials.js",
       "note": "Bounded Windows DPAPI bot credential vault with explicit env precedence and credential revision CAS"
     },
     {
-      "file": "13z-external-bot-discovery.js",
-      "note": "Owner-initiated fixed official-host Feishu identity probe, bounded and never persisted"
-    },
-    {
       "file": "13ab-privacy-api.js",
       "note": "81-P2: token-authenticated security settings and recovery API"
-    },
-    {
-      "file": "13w-external-bots.js",
-      "note": "Opt-in owner remote control with durable inbox, execution and reply delivery worker"
-    },
-    {
-      "file": "13w1-external-remote-views.js",
-      "note": "C1 private typed source/protected view and volatile offer preparation; no public ingress or decision authority"
     },
     {
       "file": "13ac-mcp-consumer.js",

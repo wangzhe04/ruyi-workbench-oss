@@ -15,7 +15,7 @@ async function world(t, { password, secrets = null, prepare, locks, idle } = {})
   const lease = { idle: async () => { idle?.(base); }, assertIdle() {}, resume() {} }, maintenance = { status: () => ({ busy: {} }), accepting: () => true, begin: () => lease };
   const ctx = { signal, phase() {}, total() {}, progress() {} };
   const backup = await DataBackup.create({ where, maintenance, version: '1', now: Date.now, alive: () => false, secrets: async () => secrets }).run({ directory: path.join(dir, 'out'), password }, ctx);
-  const calls = [], api = DataRestore.create({ where, alive: pid => pid === 4, locks: { vaultOpens: async () => true, relockVault: async (state, key) => { calls.push(['vault', key.toString()]); return { ...state, again: true }; }, botsOpen: async () => true, relockBots: async () => null, ...locks } });
+  const calls = [], api = DataRestore.create({ where, alive: pid => pid === 4, locks: { vaultOpens: async () => true, relockVault: async (state, key) => { calls.push(['vault', key.toString()]); return { ...state, again: true }; }, ...locks } });
   const target = path.join(dir, '新 位置'), run = args => api.run({ file: backup.file, password, target, ...args }, ctx);
   return { dir, base, backup, api, target, run, ctx, calls, before: census(base), beforeWorks: census(base + '-components') };
 }
@@ -85,18 +85,18 @@ const vaultFiles = base => { const put = (rel, value) => { fs.mkdirSync(path.dir
   put('config.json', { credentialEncryptionV1: true, credentialRefsV1: { version: 1 }, credentialWithheldRefsV1: [1], providers: [{ id: 'p', apiKey: '' }] }); };
 
 test('locked secrets are locked again with the password, or set aside so that the program can start', async t => {
-  const w = await world(t, { password: PASSWORD, secrets: { vault: Buffer.from('master').toString('base64'), bots: null }, prepare: vaultFiles, locks: { botsOpen: async () => false } }), result = await w.run();
-  assert.deepEqual(w.calls, [['vault', 'master']]); assert.equal(result.relocked, true); assert.deepEqual(result.aside, ['external-bot-credentials.json']); assert.equal(JSON.parse(fs.readFileSync(path.join(w.target, 'credential-vault-v1.json'))).again, true); assert.ok(JSON.parse(fs.readFileSync(path.join(w.target, 'config.json'))).credentialRefsV1);
+  const w = await world(t, { password: PASSWORD, secrets: { vault: Buffer.from('master').toString('base64') }, prepare: vaultFiles }), result = await w.run();
+  assert.deepEqual(w.calls, [['vault', 'master']]); assert.equal(result.relocked, true); assert.deepEqual(result.aside, []); assert.equal(JSON.parse(fs.readFileSync(path.join(w.target, 'credential-vault-v1.json'))).again, true); assert.ok(JSON.parse(fs.readFileSync(path.join(w.target, 'config.json'))).credentialRefsV1);
   const v = await world(t, { prepare: vaultFiles, locks: { vaultOpens: async () => false } }), other = await v.run(), config = JSON.parse(fs.readFileSync(path.join(v.target, 'config.json')));
   assert.deepEqual(other.aside.sort(), ['config.json.bak-1', 'config.json.prev', 'credential-import-v1.json', 'credential-vault-v1.json', 'privacy-scopes']); assert.deepEqual(Object.keys(config).sort(), ['credentialEncryptionV1', 'providers']);
   assert.equal(fs.readFileSync(path.join(v.target, DataRestore.LOCKED, 'config.json.prev'), 'utf8'), '{"credentialRefsV1":{}}');
   const same = await world(t, { prepare: vaultFiles }), kept = await same.run(); assert.deepEqual(kept.aside, []); // the same account on the same computer
 });
 
-test('scheduled tasks and robots rest after a restore unless the user declines', async t => {
+test('scheduled tasks rest after a restore unless the user declines; what is left of the former bots stays as it is', async t => {
   const prepare = base => { fs.writeFileSync(path.join(base, 'config.json'), JSON.stringify({ configExplicitKeysV1: ['locale'], locale: 'zh-CN' })); fs.writeFileSync(path.join(base, 'scheduler', 'tasks-v1.json'), JSON.stringify({ schema: 1, tasks: { a: {} } })); fs.writeFileSync(path.join(base, 'external-bots', 'state-v1.json'), JSON.stringify({ connections: [{ id: 'x', enabled: true }] })); };
-  const w = await world(t, { prepare }), result = await w.run(); assert.deepEqual(result.paused, ['tasks', 'robots']);
-  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(w.target, 'config.json'))), { configExplicitKeysV1: ['locale', 'schedulerEnabledV1'], locale: 'zh-CN', schedulerEnabledV1: false }); assert.equal(JSON.parse(fs.readFileSync(path.join(w.target, 'external-bots', 'state-v1.json'))).connections[0].enabled, false);
+  const w = await world(t, { prepare }), result = await w.run(); assert.deepEqual(result.paused, ['tasks']);
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(w.target, 'config.json'))), { configExplicitKeysV1: ['locale', 'schedulerEnabledV1'], locale: 'zh-CN', schedulerEnabledV1: false }); assert.equal(JSON.parse(fs.readFileSync(path.join(w.target, 'external-bots', 'state-v1.json'))).connections[0].enabled, true);
   const second = path.join(w.dir, 'second'); assert.deepEqual((await w.run({ target: second, pauseAutomation: false })).paused, []); same(w, second);
 });
 

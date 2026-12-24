@@ -116,6 +116,9 @@ def ooxml_structure_layers(root, ext):
             break
     return sorted(found)
 
+# 搜索时(--search)其余几层不挡路:正文照交,在 notRead 里写明没读什么。这几层会让正文本身缺字或读错,仍然拒绝。
+TEXT_UNSAFE = {'tracked-changes', 'tracked-changes-unchecked', 'catalog-unreadable', 'pages-unreadable', 'dynamic-form'}
+
 LAYER_REMEDIES = {
     'tracked-changes': 'accept or reject the tracked changes',
     'tracked-changes-unchecked': 'check the document for tracked changes and accept or reject them',
@@ -142,6 +145,80 @@ def hidden_refusal(found):
             'hint': 'This reader only returns paragraph text. To read this file: '
                     + '; '.join(steps) + ' (Save As a new copy, then read it again), '
                     + 'or open it in an editor to inspect those layers yourself.'}
+
+
+# 画出来的字不在正文部件里:SmartArt、Excel 的文本框和图形、图表的标题和分类。只有搜索读它们。
+DRAWN = re.compile(r'(?:word|ppt|xl)/(?:diagrams/data\d*|charts/chart(?:Ex)?\d+)\.xml|xl/drawings/drawing\d+\.xml')
+
+
+def drawn_text(root, sheet):
+    """一段一行。图表里存着的分类和系列名在 Excel 里就是单元格,不重复交;在 Word 和 PowerPoint 里只有这一处。"""
+    local = lambda node: node.tag.rsplit('}', 1)[-1] if isinstance(node.tag, str) else ''
+    for parent in list(root.iter()):   # 给旧版 Office 看的替身:同一段字再写一遍,或者一句「此图表不可用」
+        for child in [c for c in parent if local(c) == 'Fallback']:
+            parent.remove(child)
+    lines = [''.join(t.text or '' for t in node.iter() if local(t) == 't') for node in root.iter() if local(node) == 'p']
+    if not sheet:
+        stores = (n for n in root.iter() if local(n) in ('strCache', 'strLit', 'multiLvlStrCache', 'strDim'))
+        lines += dict.fromkeys(''.join(n.itertext()) for store in stores for n in store.iter() if local(n) == 'pt')   # 每个系列都存着一遍分类
+    return [line for line in lines if line.strip()]
+
+
+def drop_annotations(root):
+    """ODF 的批注就写在句子中间(连同作者和时间),不拿掉的话批注的字会混进正文。跟在它后面的正文要留下。"""
+    for parent in list(root.iter()):
+        previous = None
+        for child in list(parent):
+            if child.tag != ODF_OFFICE_NS + 'annotation':
+                previous = child
+                continue
+            if previous is not None:
+                previous.tail = (previous.tail or '') + (child.tail or '')
+            else:
+                parent.text = (parent.text or '') + (child.tail or '')
+            parent.remove(child)
+
+
+def named(node, name):
+    """属性按本名取:Word 的属性带命名空间,过渡版与 Strict 版的地址不同。"""
+    return next((v for k, v in node.attrib.items() if k.rsplit('}', 1)[-1] == name), None)
+
+
+def outline_level(value, first=0):
+    """None:没有写;0:写明是正文(Word 的 9);1 到 9:第几级标题。没写的去问样式,写明是正文的不问。"""
+    if value is None or not value.isdigit():
+        return None
+    level = int(value) + 1 - first
+    return level if 1 <= level <= 9 else 0
+
+
+def word_heading_levels(root):
+    """样式编号 → 第几级标题。中文版 Word 里编号是「1」「2」,名字才是 heading 1;用户自己的样式看它从谁派生。"""
+    styles = {}
+    for style in root.iter():
+        if style.tag.rsplit('}', 1)[-1] != 'style':
+            continue
+        level, by_name, base = None, None, None
+        for node in style.iter():
+            kind, value = node.tag.rsplit('}', 1)[-1], named(node, 'val')
+            built_in = re.fullmatch(r'heading ([1-9])', value or '', re.I) if kind == 'name' else None
+            if built_in:
+                by_name = int(built_in[1])
+            elif kind == 'outlineLvl':
+                level = outline_level(value)
+            elif kind == 'basedOn':
+                base = value
+        if named(style, 'styleId'):
+            styles[named(style, 'styleId')] = (by_name if level is None else level, base)
+    levels = {}
+    for name in styles:
+        at, steps = name, 0
+        while at in styles and styles[at][0] is None and steps < 12:
+            at, steps = styles[at][1], steps + 1
+        if at in styles and styles[at][0]:
+            levels[name] = styles[at][0]
+    return levels
+
 
 def is_date_format(code):
     """数字格式里去掉引号文字、转义字符与 [颜色/区域] 之后还有 y/m/d/h/s,就是日期或时间。[h]:mm 是时长,不算。"""
@@ -324,7 +401,12 @@ def read_zip(filename, opts):
                 raise ValueError('XML entities are not supported')
             return ET.fromstring(data)
 
-        hidden = ooxml_hidden_parts(names)
+        hidden, search = ooxml_hidden_parts(names), opts.get('search')
+        not_read = set()
+        if search and any(name.lower().startswith('xl/comments/') for name in names):   # openpyxl 把批注写在这里
+            hidden = sorted({*hidden, 'comments'})
+        if search and not TEXT_UNSAFE & set(hidden):   # 修订在下面逐个部件时认,不为它把正文先整个解析一遍
+            not_read, hidden = set(hidden), []
         if hidden and required == 'word/document.xml':
             # 修订只有解析正文才看得出来。部件名已经够拒绝时也要查:只报「有批注」,读的人会换一个漏掉修订里新增文字的工具
             # 接着读,还以为只少了批注。正文解析不了就明说没查成,不当作没有。
@@ -346,31 +428,65 @@ def read_zip(filename, opts):
             if not picked:
                 return {'ok': False, 'code': 'sheet_not_found', 'error': f'No sheet named {wanted!r}.' if wanted else 'The workbook has no readable sheet.', 'sheets': listed}
             return {'ok': True, 'sheets': listed, 'sheet': picked['name'] or picked['part'], **sheet_table(tree(picked['part']), book, local, opts['table'])}
-        pieces = []
+        pieces, headings, at = [], [], 1   # at:下一个部件的小标题在第几行(headings 用)
         titles = {s['part']: f'Sheet "{s["name"]}"' + (' (hidden)' if s['hidden'] else '') + f' ({s["part"]})' for s in book['sheets'] if s['name']} if book else {}
         order = [s['part'] for s in book['sheets']] if book else sorted(xmls, key=lambda n: re.sub(r'\d+', lambda m: m[0].zfill(9), n))
         for name in order:
             root = tree(name)
             # 修订/批注只在这一遍解析里认(不再为了判据把同一部件读第二遍,也不绕过 MAX_XML 预算)。
             layered = ooxml_structure_layers(root, ext)
-            if layered:
+            if search and any(local(n) == 'tracked-changes' for n in root.iter()):   # 表格的修订在 table: 名下,旧值就写在里面
+                return hidden_refusal(['tracked-changes'])
+            if search and layered == ['comments']:
+                not_read.add('comments')
+                drop_annotations(root)
+            elif layered:
                 return hidden_refusal(layered)
-            lines = []
+            lines, used = [], 0   # used:这个部件已经写了几行
             if ext in ('.xlsx', '.xlsm'):
                 for row in (n for n in root.iter() if local(n) == 'row'):
                     cells = [f'{ref}: {value}' + (f' [={formula}' + (']' if saved else '; value not saved in the file]') if formula else '')
                              for ref, value, formula, saved in sheet_cells(row, book, local)]
                     lines.append('\t'.join(cells))
+                    used += 1 + lines[-1].count('\n')
             else:
                 for node in root.iter():
                     if local(node) in ('p', 'h'):
                         value = ''.join(node.itertext())
                         if value:
+                            if search and value.strip():
+                                style = next((n for n in node if local(n) == 'pPr'), ())
+                                marks = {local(n): named(n, 'val') for n in style}
+                                own = outline_level(named(node, 'outline-level'), 1) if local(node) == 'h' else outline_level(marks.get('outlineLvl'))
+                                # 排过版的 XML 段落前面有空行:指到真的有字的那一行。
+                                headings.append((at + 1 + used + value[:len(value) - len(value.lstrip())].count('\n'), marks.get('pStyle'), own))
                             lines.append(value)
+                            used += 1 + value.count('\n')
+            at += 2 + max(1, used)
             pieces.append(f'## {titles.get(name, name)}\n' + '\n'.join(lines))
         if not xmls:
             raise ValueError('document contains no readable parts')
+        if search:   # 放在正文后面:读取额度先给正文。一个读不出来,就说图形里的字没有搜全
+            for name in sorted((n for n in names if DRAWN.fullmatch(n)), key=lambda n: re.sub(r'\d+', lambda m: m[0].zfill(9), n)):
+                try:
+                    lines = drawn_text(tree(name), bool(book))
+                except Exception:
+                    not_read.add('drawings')
+                    continue
+                if lines:
+                    pieces.append(f'## {name}\n' + '\n'.join(lines))
         result = {'ok': True, 'mode': 'document', **text_window('\n\n'.join(pieces), opts)}
+        if search:
+            levels = {}
+            # 放在最后读:样式表读不出来、或者读取额度已经用完,只是少了标题,正文照交。
+            if any(style for _, style, _ in headings) and 'word/styles.xml' in names and z.getinfo('word/styles.xml').file_size <= MAX_XML // 8:
+                try:
+                    levels = word_heading_levels(tree('word/styles.xml'))
+                except Exception:
+                    pass
+            found = ((line, levels.get(style, 0) if level is None else level) for line, style, level in headings)
+            result['headings'] = [[line, level] for line, level in found if level]
+            return {**result, 'notRead': sorted(not_read)}
         media = [n for n in names if n.startswith(media_prefix) and not n.endswith('/')]
         result.update(totalImages=len(media), images=[], imageWarnings=[])
         if opts['includeImages']:
@@ -399,7 +515,10 @@ def read_zip(filename, opts):
         return result
 
 
-def pdf_hidden_layers(doc):
+NO_CATALOG = ['catalog-unreadable']
+
+
+def pdf_catalog_layers(doc):
     """PDF 的隐藏层不在「抽取出来的正文」里:嵌入文件/脚本/表单/打开动作/批注。
     这份读取器只交正文,所以只要发现这些结构就拒绝,而不是让调用方以为整份文档都读过了。
     判据走真实解析器(catalog 与页面 annots),不是原始字节里的字面名 —— 后者既能被 #XX 转义与
@@ -409,10 +528,10 @@ def pdf_hidden_layers(doc):
     try:
         catalog = doc.doc.catalog
     except Exception:
-        return ['catalog-unreadable']
+        return NO_CATALOG
     # 读不出 catalog(悬空 /Root、空 dict)时不能当成「什么都没发现」——那等于对整份文档放行。
     if not catalog or not hasattr(catalog, 'keys') or not len(catalog):
-        return ['catalog-unreadable']
+        return NO_CATALOG
     def resolve(value):
         try:
             return value.resolve() if hasattr(value, 'resolve') else value
@@ -433,21 +552,42 @@ def pdf_hidden_layers(doc):
                 found.add('javascript')
     except Exception:
         found.add('names-unreadable')
+    return sorted(found)
+
+
+def pdf_page_layers(page, kinds=False):
+    """一页上的批注与附加动作。kinds:搜索时要分清是网页链接、表单的格子,还是真的批注。"""
+    found = set()
+    try:
+        annots = page.annots
+        if annots and not kinds:
+            found.add('annotations')
+        elif annots:
+            for annot in annots:
+                kind = annot['data'].get('Subtype')
+                kind = getattr(kind, 'name', kind)
+                found.add({'Link': 'links', 'Widget': 'form', 'FileAttachment': 'embedded-files'}.get(kind.decode('latin-1') if isinstance(kind, bytes) else str(kind), 'comments'))
+    except Exception:
+        found.add('annotations-unreadable')
+    # 页面级附加动作(/AA)不在 catalog 上,漏了它照样能藏脚本。
+    # pdfminer 的 PDFPage 把键放在 .attrs 里,dict 的 `in` 看不到它们。
+    try:
+        attrs = getattr(page.page_obj, 'attrs', None)
+        if attrs is not None and 'AA' in attrs:
+            found.add('additional-actions')
+    except Exception:
+        pass
+    return found
+
+
+def pdf_hidden_layers(doc):
+    layers = pdf_catalog_layers(doc)
+    if layers is NO_CATALOG:
+        return layers
+    found = set(layers)
     try:
         for page in doc.pages:
-            try:
-                if page.annots:
-                    found.add('annotations')
-            except Exception:
-                found.add('annotations-unreadable')
-            # 页面级附加动作(/AA)不在 catalog 上,漏了它照样能藏脚本。
-            # pdfminer 的 PDFPage 把键放在 .attrs 里,dict 的 `in` 看不到它们。
-            try:
-                attrs = getattr(page.page_obj, 'attrs', None)
-                if attrs is not None and 'AA' in attrs:
-                    found.add('additional-actions')
-            except Exception:
-                pass
+            found |= pdf_page_layers(page)
     except Exception:
         found.add('pages-unreadable')
     return sorted(found)
@@ -456,8 +596,15 @@ def pdf_hidden_layers(doc):
 def read_pdf(filename, opts):
     import pdfplumber
     with pdfplumber.open(filename) as doc:
-        hidden = pdf_hidden_layers(doc)
-        if hidden:
+        search = opts.get('search')
+        hidden = pdf_catalog_layers(doc) if search else pdf_hidden_layers(doc)
+        if search and hidden is not NO_CATALOG:
+            if not doc.pages:   # 目录在、页面找不到:一个字没有不等于「搜过了没有」
+                hidden = ['pages-unreadable']
+            elif doc.doc.catalog.get('NeedsRendering') is True:   # 要 Adobe 现画的表单:页面上只有一句「请稍候」
+                hidden = ['dynamic-form']
+        not_read = set(hidden) if search and not TEXT_UNSAFE & set(hidden) else set()   # 搜索:每页的批注轮到那一页时才看
+        if hidden and not not_read:
             return {'ok': False, 'code': 'document_hidden_content', 'found': hidden,
                     'error': 'PDF contains layers this reader does not extract: ' + ', '.join(hidden),
                     'hint': 'This reader only returns page text. Flatten or clean the PDF (print/save as a new PDF, remove annotations, forms, embedded files and actions) and read it again, or open it in a viewer to inspect those layers yourself.'}
@@ -487,10 +634,15 @@ def read_pdf(filename, opts):
                 except Exception as exc:
                     result['imageWarnings'].append({'page': i + 1, 'error': str(exc)[:200]})
             pieces.append(f'## Page {i + 1}\n' + (page.extract_text() or ''))
+            if search:
+                not_read |= pdf_page_layers(page, True)
+            getattr(page, 'close', page.flush_cache)()   # 放掉这一页解析出来的字形和线条:600 页的 PDF 全留着要 3 GB,放掉只要 82 MB(2026-12-24 实测)
             next_page = i + 1
         result.update(text_window('\n\n'.join(pieces), opts))
         if next_page < len(doc.pages):
             result['nextPageOffset'] = next_page + 1
+        if search:
+            result['notRead'] = sorted(not_read)
         result['note'] = 'PDF images are page renders (including scans/charts). offset/nextOffset apply within this page window; nextPageOffset advances pages. No OCR text is invented.'
         return result
 
@@ -1254,11 +1406,12 @@ def protected_main():
 
 
 def search_main():
-    """file_search 用:标准输入是 [路径, 从第几页起] 的列表,一份文档出一行 JSON(正文,或读不了的原因码)。到时限就停,已经交出去的照用。"""
+    """file_search 用:标准输入是 [路径, 从第几页起] 的列表,一份文档出一行 JSON(正文,或读不了的原因码)。到时限就停,已经交出去的照用。
+    有链接、批注、表单、附件、宏的文档也交正文,没读的写在 notRead;headings 是 Word 标题所在的行和级别。"""
     opts = json.loads(sys.argv[2])
     deadline = time.monotonic() + float(opts['seconds'])
     paths = json.loads(sys.stdin.buffer.read().decode('utf-8'))
-    read = {'offset': 0, 'limit': 4000000, 'includeImages': False, 'imageOffset': 0, 'imageLimit': 1, 'pageLimit': 1000, 'deadline': deadline}
+    read = {'offset': 0, 'limit': 4000000, 'includeImages': False, 'imageOffset': 0, 'imageLimit': 1, 'pageLimit': 1000, 'deadline': deadline, 'search': True}
     for filename, first in paths:
         if time.monotonic() > deadline:
             break
@@ -1272,7 +1425,7 @@ def search_main():
                 part = read_zip(filename, read)
             if 'code' not in out:
                 out = {'code': part['code']} if not part['ok'] else {
-                    'text': part['content'], **({'partial': True} if part['truncated'] or part.get('nextPageOffset') else {}),
+                    'text': part['content'], **{key: part[key] for key in ('notRead', 'headings') if part.get(key)}, **({'partial': True} if part['truncated'] or part.get('nextPageOffset') else {}),
                     **({'nextPage': part['nextPageOffset']} if part.get('nextPageOffset') and not part['truncated'] else {})}
         except ImportError:
             out = {'code': 'reader_unavailable'}

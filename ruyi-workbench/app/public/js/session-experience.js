@@ -6,7 +6,7 @@ import { state, MSG_WINDOW_STEP, MSG_WINDOW_TAIL, MSG_WINDOW_THRESHOLD } from '.
 import { api } from './net.js';
 import { invalidateImageOperations } from './protected-image-state.js';
 import { validExecutionSnapshot } from './run-health.js';
-import { $, el, autoGrow, fileBasename, toast, toastKeptCopies, chatProviders, paintSessionMeta, workspaceKey, announceConfigChanged } from './util.js';
+import { $, el, fileBasename, toast, toastKeptCopies, chatProviders, paintSessionMeta, workspaceKey, announceConfigChanged } from './util.js';
 // 每个 Agent CLI 的品牌名、路径键、原生用量接口只问这一张登记表（ENGINEERING-SPEC §11.1）。
 import { agentCliMeta } from './agent-cli-registry.js';
 import { icon } from './icons.js';
@@ -56,7 +56,7 @@ export function backgroundToastOutcome(status) {
 }
 export function createSessionExperienceDomain({
   openChangeDiff = null,
-  rememberMessagesStamp = () => {}, wordsSeen = () => {},   // wordsSeen：读到了线程，还在路上的话由它说了算（words-in-flight.js）
+  rememberMessagesStamp = () => {}, wordsSeen = () => {}, follow = { look() {}, leave: () => false, pending: () => false },   // follow：看着别处起的回合（thread-follow.js）。 wordsSeen：读到了线程，还在路上的话由它说了算（words-in-flight.js）
   resetThreadChanges = () => {},
   // 121-K2b（34 号文 §6.2）：组合根那【一条】事件流。工作台视角用它两件事：①「它正在跑」那张卡
   // 改吃 thread.live（3 s 轮询降为断连兜底）；②换会话时报一次新的在场信号（§4.3 —— 服务端只在
@@ -445,7 +445,7 @@ function renderStepBar(todos) {
   // No turn runs and the list is not all done: the model stopped updating it. Say so instead of showing
   // "已完成 0/4" with a "current" step as if work went on.
   const id = state.currentSession && state.currentSession.id;
-  const idle = !state.streaming && !(id && activeTurns.has(id)) && !liveTurnVisible();
+  const idle = !state.streaming && !(id && activeTurns.has(id)) && !liveTurnRuns();
   const stale = idle && done < items.length;
   bar.classList.toggle('stale', stale);
   const sum = $('stepBarSummary');
@@ -1361,7 +1361,7 @@ function captureLiveTurn(sessionId, res, executionRead) {
   state.sessionRelay = res && res.relay && typeof res.relay === 'object'
     ? { sessionId: String(sessionId || ''), live: liveTurnLive, channel: String(res.relay.channel || ''), wait: res.relay.wait || null }
     : liveTurnLive ? { sessionId: String(sessionId || ''), live: true, channel: '' } : null;
-  updateSendBtn();
+  updateSendBtn(); follow.look(liveTurnSessionId, liveTurnRuns());
 }
 // 该不该画这张气泡。四条都为真才画 —— 任一为否，renderCurrentSession 就当它不存在。
 function liveTurnVisible() {
@@ -1371,6 +1371,8 @@ function liveTurnVisible() {
   if (activeTurns.has(id)) return false;             // 自己的流正在跑：实时那一张已经在画了
   return true;
 }
+// 有没有一个还会说话的回合。只有后台代理在干活时服务端也说 live，可上一回合的回答已经完整（execution === null：服务端明说没有回合）。
+function liveTurnRuns() { return liveTurnVisible() && Boolean(liveTurnTail || liveTurnNarrative || state.sessionExecution?.execution !== null); }
 // 该不该开表。在 liveTurnVisible 之上再加两道「零后台活动」的门：页面不可见不轮询；不在经典壳里
 // 不轮询（管家壳有它自己的节拍，这张气泡那时根本不在屏幕上）。
 // 121-K2b（§6.2）：第四道门 —— 事件流连着就【不开表】。这张卡的每一次变化都有一帧 thread.live
@@ -1468,7 +1470,7 @@ function bindLiveEventStream() {
   const docEl = globalThis.document && globalThis.document.documentElement;
   if (docEl && typeof globalThis.MutationObserver === 'function') {
     new globalThis.MutationObserver(() => {
-      if (docEl.getAttribute('data-shell-mode') !== 'classic' || !currentChangedWhileAway) return;
+      if (docEl.getAttribute('data-shell-mode') !== 'classic') { if (follow.leave()) currentChangedWhileAway = true; return; } if (!currentChangedWhileAway) return;
       currentChangedWhileAway = false;
       void reloadCurrentSessionAfterAway();
     }).observe(docEl, { attributes: true, attributeFilter: ['data-shell-mode'] });
@@ -1517,12 +1519,12 @@ async function refreshLiveTurn() {
   // ?view=live:回合还在跑时服务端只回在跑部分(不带历史);回合已收尾就回整份会话,下面「换上来」那一支正好用它。
   try { res = await (typeof api.conditional === 'function' ? api.conditional : api)(`/api/sessions/${encodeURIComponent(id)}?view=live`); } catch { res = null; }
   if (executionRead !== sessionExecutionReadSeq || !res || !res.ok || res.session?.id !== id || state.currentSession?.id !== id) { syncLivePolling(); return; }
-  const wasLive = liveTurnVisible();
+  const wasLive = liveTurnRuns(), wasThere = liveTurnVisible();
   if (rememberDisplayTitle(state.displayTitles, id, res.displayTitle)) paintSessionTitle();
   captureLiveTurn(id, res, executionRead);
-  if (liveTurnVisible()) {
-    if (!paintLiveTurnCard()) renderCurrentSession(); // 气泡不在 DOM 上（刚切回来）才重绘一次
-  } else if (wasLive && !state.streaming && !activeTurns.has(id)) {
+  if (liveTurnRuns()) {
+    if (!follow.pending(id) && !paintLiveTurnCard()) renderCurrentSession(); // 气泡不在 DOM 上（刚切回来）才重绘一次；马上要逐字看着它的（follow）先不画
+  } else if ((wasLive || wasThere && !liveTurnVisible()) && !state.streaming && !activeTurns.has(id)) {   // 回合完了读一次；代理也都完了再读一次（「上次没做完」、记忆卡、第一次没读到的）
     // 要把整份会话换上来的这一支必须拿【刚读的】那份:304 回的 res.session 是上一拍的旧引用(期间可能被本地改过/换过),
     // 与信封无关,信封才是 304 保证「没变」的那部分。所以撞上 304 就无条件重读一发;轻量信封(view:'live')里没有会话本身,同理。
     if (res.notModified || res.view === 'live') {
@@ -1708,7 +1710,7 @@ function renderCurrentSession() {
   const liveForSession = session ? activeTurns.get(session.id) : null;
   // 117m-A5：一条【别处起的】回合可能一条落盘消息都没有（管家新建线程 → 交办书还没写完就开跑），
   // 那时也不能落空态 —— 空态会把「它正在跑」这张气泡整个吞掉。
-  if (!session || (!session.messages?.length && !liveForSession && !liveTurnVisible())) {
+  if (!session || (!session.messages?.length && !liveForSession && !liveTurnRuns())) {
     box.replaceChildren(buildEmptyState());
     releaseSticky(); box.scrollTop = 0;   // 起始页从头看起；「跟着最新一条」只属于有消息的线程（修前新线程一开就停在任务卡中间）
     settleLog();
@@ -1760,8 +1762,8 @@ function renderCurrentSession() {
   const activeRow = activeTurns.get(session.id)?.live?.narrative?.closest('.message');
   if (activeRow && activeRow.isConnected) nodes.push(activeRow);
   // 117m-A5：在途回合的临时气泡挂在会话末尾。它不是消息，上面那一圈窗口化／签名复用逻辑一个字没改，
-  // state.currentSession.messages 也一个字没多 —— 回合结束后 liveTurnVisible() 转假，它就自己不见了。
-  if (liveTurnVisible()) nodes.push(buildLiveTurnCard());
+  // state.currentSession.messages 也一个字没多 —— 回合结束后 liveTurnRuns() 转假，它就自己不见了。
+  if (liveTurnRuns() && !follow.pending(session.id)) nodes.push(buildLiveTurnCard());
   else liveTurnCardEls = null;
   reconcileMessageChildren(box, nodes);
   settleLog();
@@ -1773,7 +1775,7 @@ function renderCurrentSession() {
   // 不只在 openSession 回放：开机语言随后切换、外部回合收尾或离开视角后返回，都会重建消息行。
   // 候选仍在服务端 pending 时，重画完也要把卡恢复；同一 proposalId 已在页面上时恢复器会去重。
   // 自己或别处的回合仍在跑时不画，等最终正文落到这个渲染入口再恢复。
-  if (session.id && !activeTurns.has(session.id) && !state.streaming && !liveTurnVisible()) {
+  if (session.id && !activeTurns.has(session.id) && !state.streaming && !liveTurnRuns()) {
     Promise.resolve(restoreMemoryProposalCard(session.id)).catch(() => {});
   }
 }
@@ -1790,20 +1792,16 @@ function windowStartFor(msgs) {
   if (state.msgWindowStart == null) return tailStart; // fresh open → show the tail window
   return Math.max(0, Math.min(state.msgWindowStart, tailStart));
 }
-// v1.0-S7 (perf): the「加载更早」control. Shows how many earlier messages are hidden; clicking reveals
-// MSG_WINDOW_STEP more (or all remaining, whichever is smaller) by moving the window cursor up and
-// re-rendering. Preserves the reading position by anchoring scroll to the previously-first row.
+// v1.0-S7 (perf): the「加载更早」control. Shows how many earlier messages are hidden; clicking reveals MSG_WINDOW_STEP more
+// (or all remaining, whichever is smaller) by moving the window cursor up and re-rendering, and shows them from their start.
 function buildLoadEarlierButton(start, history) {
   const wrap = el('div', 'load-earlier-wrap');
   const step = Math.min(MSG_WINDOW_STEP, start);
   const btn = el('button', 'load-earlier', t('chat.loadEarlier', { count: step, remaining: start }));
   btn.type = 'button';
-  // v1.0 收官(对抗复核·视图):流式回合期间禁止窗口重绘。renderCurrentSession 会 innerHTML='' 抹掉在途的
-  // 流式 row/live.bubble,导致「回答正在生成、点侧栏它就凭空消失」的信任观感事故(数据本身无损,已磁盘验证)。
-  // 与 rewind/compact 同款守卫:流式中提示稍候,不重绘。
+  // 回合在跑时也行：重画会留着正在说的那一张（activeRow）。先松开「跟着最新一条」，不然下一个字一到又被拉回底部。
   btn.onclick = () => {
-    if (state.streaming) { toast(t('chat.waitCurrentTurn'), ''); return; }
-    if (history) history.start = start - step;
+    releaseSticky(); if (history) history.start = start - step;
     else state.msgWindowStart = start - step;
     renderCurrentSession();
     // Anchor to the top so the newly-revealed batch reads from its start (don't jump to bottom).
@@ -1815,7 +1813,7 @@ function buildLoadEarlierButton(start, history) {
   // designated fallback for any future jump-to-message/search flow that must reach an off-screen message).
   const all = el('button', 'load-earlier load-all', t('chat.expandAll'));
   all.type = 'button';
-  all.onclick = () => { if (state.streaming) { toast(t('chat.waitCurrentTurn'), ''); return; } expandMessageWindowFully(); const box = $('messages'); if (box) box.scrollTop = 0; };
+  all.onclick = () => { releaseSticky(); expandMessageWindowFully(); const box = $('messages'); if (box) box.scrollTop = 0; };
   wrap.appendChild(all);
   return wrap;
 }
@@ -2239,7 +2237,7 @@ function buildEmptyCTA() {
     openOnboardingWizard,
     openPlaybookModal,
     openSession,
-    patchSession,
+    patchSession, pushLiveTurn,
     previewGrant,
     refreshPlaybooks,
     refreshSessions,

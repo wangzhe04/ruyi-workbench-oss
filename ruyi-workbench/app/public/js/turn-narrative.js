@@ -47,7 +47,8 @@ export function activeTurnUserIsPersisted(messages, turn) {
   for (let index = messages.length - 1; index >= 0; index--) {
     const message = messages[index];
     if (!message || message.role !== 'user' || message.steered) continue;
-    if (String(message.content || '') !== String(turn.message || '')) return false;
+    // A turn that was started elsewhere has no text of its own here: its number decides.
+    if (!turn.following && String(message.content || '') !== String(turn.message || '')) return false;
     const persistedSeq = Number(message.turnSeq), initialSeq = Number(turn.initialTurnSeq);
     if (Number.isFinite(persistedSeq) && Number.isFinite(initialSeq)) return persistedSeq > initialSeq;
     const created = Date.parse(message.createdAt || '');

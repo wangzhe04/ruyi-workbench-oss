@@ -92,8 +92,8 @@ const placeholders = value => [...String(value).matchAll(/{{\s*([\w.-]+)\s*}}/g)
   // 122 波 §2.10:en-US.json 的 session.new 从「New chat」归一成「New thread」(线程只叫 thread)。
   assert.strictEqual(translatedNode.textContent, 'New thread');
   assert.deepStrictEqual(attributes, { title: 'Settings', 'aria-label': 'Settings' });
-  assert.strictEqual(i18n.tCount('session.messageCount', 1), '1 message');
-  assert.strictEqual(i18n.tCount('session.messageCount', 2), '2 messages');
+  assert.strictEqual(i18n.tCount('changes.fileCount', 1), '1 file');
+  assert.strictEqual(i18n.tCount('changes.fileCount', 2), '2 files');
   console.log('PASS runtime: locale normalization, fallback, DOM attributes, pluralization, and named interpolation');
 
   const netPath = path.join(PUBLIC, 'js', 'net.js');
@@ -141,7 +141,6 @@ const placeholders = value => [...String(value).matchAll(/{{\s*([\w.-]+)\s*}}/g)
     'brand.name': 'Ruyi Workbench',
     'provider.testConnection': 'Test connection',
     'modelMenu.refreshModels': 'Refresh model list',
-    'permission.mode.title': 'Security / permission mode',
     'capability.networkAndEngine': 'Network and engine',
     'tool.artifacts.turn': 'Turn {{turn}}',
     'help.title': 'Keyboard shortcuts',
@@ -152,7 +151,6 @@ const placeholders = value => [...String(value).matchAll(/{{\s*([\w.-]+)\s*}}/g)
     'skills.playbook.pickerUnavailable': 'Could not open the folder picker: {{reason}}',
     'playbook.create.modalTitle': 'Save as one-click task',
     'onboarding.title': 'Welcome to Ruyi Workbench',
-    'emptyState.starter.projectSummary': 'Read this project and summarize its structure',
   };
   for (const [key, value] of Object.entries(englishDynamicUi)) {
     assert.strictEqual(en[key], value, `English catalog must translate ${key}`);
@@ -179,7 +177,6 @@ const placeholders = value => [...String(value).matchAll(/{{\s*([\w.-]+)\s*}}/g)
   // 121-K4（34 号文 §2.3）：2.0 的会话项（带「N 条消息」那一行）随会话列表退役，左栏行的第二行
   // 只印「有话可说」的那一句（在跑正在调什么／等你问的是什么）。这条断言跟着搬到左栏自己的
   // 计数上：组头计数、顶栏胶囊与「N 条线程」都走目录，界面上没有一处裸拼的数字加单位。
-  // （session.messageCount.* 两个键自此零引用，随 K8 的 locale 清扫一并处理。）
   assert.ok(app.includes("t('rail.chip.running'") && app.includes("t('rail.chip.needsYou'")
     && app.includes("t('stewardShell.board.threadCount'"), 'rail counters must use the catalog');
   assert.ok(app.includes("t('workspace.switch.success'"), 'workspace success feedback must use the catalog');

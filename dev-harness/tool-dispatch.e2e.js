@@ -42,7 +42,7 @@ for (const n of names) {
     if (!/guardFileToolPath\(|guardDownloadDest\(/.test(src)) l3Bad.push(n);
   }
 }
-ok(names.length === 128, `L1 注册表 128 个工具(新增两个 HyperLink、两个动作工具和媒体生成，实得 ${names.length})`);
+ok(names.length === 127, `L1 注册表 127 个工具(3.3 去掉机器人那一个;新增两个 HyperLink、两个动作工具和媒体生成，实得 ${names.length})`);
 ok(['threads_search', 'thread_read'].every(name => names.includes(name) && TIER[name] === 'read' && REG[name].paths === null),
   'L1c 两个新增跨线程工具真实入册且只读,沿用无文件路径的声明');
 const mediaDeclarations = [

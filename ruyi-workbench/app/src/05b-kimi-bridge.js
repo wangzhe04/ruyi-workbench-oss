@@ -1098,7 +1098,7 @@ async function handleKimiAcpPermissionRequest(params, context) {
         }],
         context.onEvent,
         context.config.questionTimeoutMs,
-        context.state.assistantText, { reg: context.reg, owner: context.reg?.executionOwner, signal: context.requestSignal },
+        context.state.assistantText,
       );
       const selected = answer && answer.ok !== false && answer.answers && answer.answers[0]
         && answer.answers[0].selectedOptionIds && answer.answers[0].selectedOptionIds[0];
@@ -1139,7 +1139,7 @@ async function handleKimiAcpPermissionRequest(params, context) {
     let decision = acceptEditsAuto
       ? { behavior: 'allow', scope: 'once', kimiAutoEdit: true }
       : await requestNativePermission(
-        context.session.id, title, shown, context.onEvent, permissionWaitMs(context.session.id, context.config, context.session), tier, undefined, { alwaysAsk, reg: context.reg, owner: context.reg?.executionOwner, signal: context.requestSignal }   // 128f-⑪
+        context.session.id, title, shown, context.onEvent, permissionWaitMs(context.session.id, context.config, context.session), tier, undefined, { alwaysAsk, owner: context.reg?.executionOwner }   // 128f-⑪
       );
     // A native agent that omits allow_once cannot be safely auto-approved: selecting allow_always would
     // widen the scope beyond Ruyi's acceptEdits policy. Fall back to the ordinary UI permission request.
@@ -1148,7 +1148,7 @@ async function handleKimiAcpPermissionRequest(params, context) {
     if (autoEditFallback) {
       acceptEditsAuto = false;
       decision = await requestNativePermission(
-        context.session.id, title, shown, context.onEvent, permissionWaitMs(context.session.id, context.config, context.session), tier, undefined, { alwaysAsk, reg: context.reg, owner: context.reg?.executionOwner, signal: context.requestSignal }   // 128f-⑪
+        context.session.id, title, shown, context.onEvent, permissionWaitMs(context.session.id, context.config, context.session), tier, undefined, { alwaysAsk, owner: context.reg?.executionOwner }   // 128f-⑪
       );
     }
     if (!decision || decision.behavior !== 'allow') {
@@ -1519,7 +1519,7 @@ async function ensureKimiAcpOperationPermission(context, kind, input) {
   const alwaysAsk = kind !== 'terminal' && Object.keys(await cliWriteTarget({ path: input.path }, context, 'kimi_acp_ask')).length > 0;
   const decision = await requestNativePermission(
     context.session.id, kind === 'terminal' ? 'Bash' : 'Write', visibleInput,
-    context.onEvent, permissionWaitMs(context.session.id, context.config, context.session), kind === 'terminal' ? 'exec' : 'edit', undefined, { alwaysAsk, reg: context.reg, owner: context.reg?.executionOwner, signal: context.requestSignal }   // 128f-⑪
+    context.onEvent, permissionWaitMs(context.session.id, context.config, context.session), kind === 'terminal' ? 'exec' : 'edit', undefined, { alwaysAsk, owner: context.reg?.executionOwner }   // 128f-⑪
   );
   if (!decision || decision.behavior !== 'allow') throw kimiAcpRequestError(-32000, 'Operation denied by user');
   if (decision.scope === 'session') {
@@ -1630,6 +1630,48 @@ function awaitKimiAcpWithSignal(promise, signal) {
   });
 }
 
+// 「允许执行命令」关着的 Kimi 线程,任何权限档都不跑命令。三道:
+//   · 2.11.0 起 Kimi 认一个环境变量,工具真的被拿掉(kimiToolsOffEnv);那个变量会【顶掉】用户自己在 config.toml 里关掉的工具,所以要一起带上;
+//   · 更早的版本没有办法拿掉。Bash(它自己起的子代理也一样)经 terminal/create 交给如意来跑:在那里拒,全自动档也一样;
+//   · 会先来问的档位在问的那一步就拒,不拿一个本来就关着的东西去问人。
+const kimiAccTool = title => (title.startsWith(`mcp__${DESKTOP_MCP_SERVER_ID}__`) ? title.slice(DESKTOP_MCP_SERVER_ID.length + 7) : '');
+// {} = nothing to add: every switch is on, or the user's own list cannot be read for certain, and then theirs must stay as it is.
+async function kimiToolsOffEnv(config, session, env = process.env) {
+  const off = [...(config.allowCommandTools === false ? ['Bash'] : []),
+    ...accPolicyHiddenToolNames(config, sessionDesktopToolsOf(session)).map(name => `mcp__${DESKTOP_MCP_SERVER_ID}__${name}`)];
+  if (!off.length) return {};
+  const names = text => text.split(',').map(name => name.trim()).filter(Boolean);
+  let own = names(String(env.KIMI_CODE_TOOLS_DISABLED || ''));
+  if (!own.length) {
+    try { own = tomlToolsDisabled(await fsp.readFile(path.join(kimiCodeHome(), 'config.toml'), 'utf8')); }
+    catch (error) { if (error?.code !== 'ENOENT') return {}; }
+  }
+  // Kimi splits the variable at every comma, also inside mcp__x__{a,b}: such a list can only stay in the file.
+  return own && !own.some(name => name.includes(',')) ? { KIMI_CODE_TOOLS_DISABLED: [...new Set([...own, ...off])].join(',') } : {};
+}
+// The settings of this moment count, not those of the start of the turn.
+async function kimiSwitchedOff(title, context) {
+  const config = await readConfig().catch(() => context.config), tool = kimiAccTool(title);
+  if (tool) return toolDisabledByPolicy(title, config, sessionDesktopToolsOf(context.session), { serverId: DESKTOP_MCP_SERVER_ID, toolName: tool });
+  return title === 'Bash' && config.allowCommandTools === false ? 'allowCommandTools=false' : '';
+}
+// What the model and the tool card read. The line above the thread comes once per turn.
+function kimiRefusal(title, reason, context, toolCallId = '') {
+  const said = title === 'Bash' ? kimiCommandRefusedText(context.config) : toolDisabledResult(title, reason).error;
+  if (toolCallId) (context.reg.kimiRefused ||= new Map()).set(toolCallId, said);
+  if (title === 'Bash' && !context.reg.kimiCommandsOffTold) { context.reg.kimiCommandsOffTold = true; context.onEvent({ type: 'commands_off', agentCliType: 'kimi' }); }
+  return said;
+}
+async function refuseKimiPermission(params, context) {
+  if (kimiAcpQuestionKind(params) !== 'permission') return null;
+  const toolCall = kimiAcpPermissionToolCall(params, context), asked = String(toolCall.title || '').trim();
+  const title = /^bash$/i.test(asked) || String(toolCall.kind || '').toLowerCase() === 'execute' ? 'Bash' : asked;
+  const reason = await kimiSwitchedOff(title, context);
+  if (!reason) return null;
+  kimiRefusal(title, reason, context, String(toolCall.toolCallId || ''));
+  const reject = (params.options || []).find(option => String(option?.kind || '').startsWith('reject') || option?.optionId === 'reject');
+  return { outcome: reject ? { outcome: 'selected', optionId: reject.optionId } : { outcome: 'cancelled' } };
+}
 async function handleKimiAcpTerminalCreate(params, context, requestMeta) {
   kimiAcpAssertSession(params, context);
   let command = String(params && params.command || '');
@@ -1644,7 +1686,7 @@ async function handleKimiAcpTerminalCreate(params, context, requestMeta) {
   }
   let cwd = params && params.cwd ? String(params.cwd) : String(context.session.cwd || context.config.defaultWorkspace || os.homedir());
   if (!path.isAbsolute(cwd)) throw kimiAcpRequestError(-32602, 'terminal cwd must be an absolute path');
-  let readonlySearch = null;
+  let readonlySearch = null, searchRefused = '';
   if (typeof classifyKimiAcpReadonlySearch === 'function') {
     let classified;
     try {
@@ -1664,7 +1706,8 @@ async function handleKimiAcpTerminalCreate(params, context, requestMeta) {
     } else if (classified && classified.reason
       && (command === 'rg' || command.toLowerCase() === 'rg'
         || (path.isAbsolute(command) && path.basename(command).toLowerCase() === (process.platform === 'win32' ? 'rg.exe' : 'rg')))) {
-      context.onEvent({ type: 'stderr', text: `[Kimi ACP 搜索策略] ${redact(String(classified.reason))}` });
+      searchRefused = redact(String(classified.reason));
+      context.onEvent({ type: 'stderr', text: `[Kimi ACP 搜索策略] ${searchRefused}` });
     }
   }
   const stat = await fsp.stat(cwd).catch(() => null);
@@ -1675,13 +1718,20 @@ async function handleKimiAcpTerminalCreate(params, context, requestMeta) {
   if (!execGuard.ok) throw kimiAcpRequestError(-32000, execGuard.error);
   const shellCommand = args.length === 2 && args[0] === '-c' ? args[1] : [command, ...args].join(' ');
   const nativeBashWrapper = kimiAcpNativeBashWrapperCandidate({ command, args, cwd, env: params && params.env }, context);
-  if (!readonlySearch) {
+  if (!readonlySearch || readonlySearch.ask) {
+    // Only a command of the model is one: a search that Ruyi cannot check, or the git that Kimi starts for itself, is refused with its own words.
+    const refuseWhenOff = async () => {
+      const off = !readonlySearch && await kimiSwitchedOff('Bash', context);
+      if (off) throw kimiAcpRequestError(-32000, searchRefused ? `Ruyi did not run this search: ${searchRefused}` : args[0] === '-c' && args.length === 2 ? kimiRefusal('Bash', off, context) : kimiCommandRefusedText(context.config));
+    };
+    await refuseWhenOff();
     await awaitKimiAcpWithSignal(
       ensureKimiAcpOperationPermission(context, 'terminal', {
         command: shellCommand, cwd, ...(nativeBashWrapper ? { __kimiAcpNativeBashWrapper: nativeBashWrapper } : {}),
       }),
       requestMeta && requestMeta.signal,
     );
+    await refuseWhenOff();   // the question may have been open for an hour
   }
   let env;
   if (readonlySearch) {
@@ -1812,90 +1862,7 @@ async function handleKimiAcpFsRequest(method, params, context) {
   return {};
 }
 
-function kimiAcpElicitationOptions(schema) {
-  if (!schema || typeof schema !== 'object') return [];
-  if (Array.isArray(schema.oneOf)) return schema.oneOf.map(row => ({ value: String(row && row.const || ''), label: String(row && row.title || row && row.const || ''), description: String(row && row.description || '') }));
-  if (Array.isArray(schema.enum)) return schema.enum.map(value => ({ value: String(value), label: String(value), description: '' }));
-  const items = schema.items && typeof schema.items === 'object' ? schema.items : {};
-  if (Array.isArray(items.anyOf)) return items.anyOf.map(row => ({ value: String(row && row.const || ''), label: String(row && row.title || row && row.const || ''), description: String(row && row.description || '') }));
-  if (Array.isArray(items.enum)) return items.enum.map(value => ({ value: String(value), label: String(value), description: '' }));
-  return [];
-}
-
-function kimiAcpElicitationQuestion(key, schema, required, message, fieldIndex) {
-  const type = String(schema && schema.type || 'string');
-  const title = String(schema && schema.title || key);
-  const description = [String(schema && schema.description || ''), schema && schema.default != null ? `默认值：${JSON.stringify(schema.default)}` : ''].filter(Boolean).join('\n');
-  const row = { key, type, schema, required, values: new Map(), skipId: `kimi_skip_${key}` };
-  let choices = kimiAcpElicitationOptions(schema);
-  if (type === 'boolean') choices = [{ value: true, label: '是', description: '' }, { value: false, label: '否', description: '' }];
-  const options = choices.slice(0, 11).map((choice, index) => {
-    const id = `kimi_${key}_${index}`.slice(0, 80);
-    row.values.set(id, choice.value);
-    return { id, label: choice.label, description: choice.description };
-  });
-  if (!required) options.push({ id: row.skipId.slice(0, 80), label: '跳过此项', description: '不提交这个可选字段' });
-  const hasChoices = options.length > (required ? 0 : 1);
-  row.ui = {
-    id: `kimi_field_${fieldIndex}`.slice(0, 80), header: title.slice(0, 80),
-    question: [message, title, description].filter(Boolean).join('\n').slice(0, 1000),
-    answerMode: type === 'array' ? 'multiple' : (hasChoices || !required ? 'single' : 'text'),
-    allowOther: !hasChoices && !required, options,
-  };
-  return row;
-}
-
-function kimiAcpElicitationValue(row, answers) {
-  const answer = (answers || []).find(item => item && item.questionId === row.ui.id);
-  // need / limit: the rule that the value breaks. The person reads it in plain words (question.value_invalid).
-  const wrong = (text, need, limit) => Object.assign(kimiAcpRequestError(-32602, `${row.key} ${text}`), { need, limit });
-  if (!answer || typeof answer !== 'object') {
-    if (!row.required) return { present: false };
-    throw wrong('is required', 'required');
-  }
-  const selected = Array.isArray(answer && answer.selectedOptionIds) ? answer.selectedOptionIds : [];
-  if (selected.includes(row.skipId.slice(0, 80))) return { present: false };
-  let value;
-  if (row.type === 'array') value = selected.filter(id => row.values.has(id)).map(id => row.values.get(id));
-  else if (selected.length && row.values.has(selected[0])) value = row.values.get(selected[0]);
-  else value = String(answer && answer.otherText || (answer && answer.answer && answer.answer[0]) || '');
-  if (row.type !== 'array' && row.values.size && !selected.some(id => row.values.has(id))) {
-    throw wrong('must use one of the offered values', 'choice');
-  }
-  const schema = row.schema || {};
-  if (row.type === 'number' || row.type === 'integer') {
-    const number = Number(value);
-    if (!Number.isFinite(number) || (row.type === 'integer' && !Number.isInteger(number))) throw wrong(`must be a valid ${row.type}`, row.type);
-    if (schema.minimum != null && number < Number(schema.minimum)) throw wrong('is below its minimum', 'min', schema.minimum);
-    if (schema.maximum != null && number > Number(schema.maximum)) throw wrong('exceeds its maximum', 'max', schema.maximum);
-    value = number;
-  } else if (row.type === 'string') {
-    value = String(value);
-    if (schema.minLength != null && value.length < Number(schema.minLength)) throw wrong('is shorter than minLength', 'minLength', schema.minLength);
-    if (schema.maxLength != null && value.length > Number(schema.maxLength)) throw wrong('exceeds maxLength', 'maxLength', schema.maxLength);
-    if (schema.pattern) { let pattern; try { pattern = new RegExp(String(schema.pattern)); } catch { pattern = null; } if (pattern && !pattern.test(value)) throw wrong('does not match the requested pattern', 'pattern', String(schema.pattern).slice(0, 80)); }
-    if (schema.format === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) throw wrong('must be an email address', 'email');
-    if (schema.format === 'uri') { try { new URL(value); } catch { throw wrong('must be a URI', 'uri'); } }
-    if (schema.format === 'date' && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(`${value}T00:00:00Z`)))) throw wrong('must be a date', 'date');
-    if (schema.format === 'date-time' && Number.isNaN(Date.parse(value))) throw wrong('must be a date-time', 'datetime');
-  } else if (row.type === 'boolean') {
-    if (value !== true && value !== false) throw wrong('must be a boolean', 'choice');
-  } else if (row.type === 'array') {
-    if (schema.minItems != null && value.length < Number(schema.minItems)) throw wrong('has too few selections', 'minItems', schema.minItems);
-    if (schema.maxItems != null && value.length > Number(schema.maxItems)) throw wrong('has too many selections', 'maxItems', schema.maxItems);
-  }
-  return { present: true, value };
-}
-
-// Asked before the answer is settled (04 `check`): a wrong value used to end the whole form while the page said that it was answered.
-function kimiAcpFormRefusal(rows, answers) {
-  for (const row of rows) {
-    try { kimiAcpElicitationValue(row, answers); }
-    catch (error) { return { ok: false, reason: 'value_invalid', message: error.message, params: { field: row.ui.header, need: error.need, ...(error.limit == null ? {} : { limit: error.limit }) } }; }
-  }
-  return null;
-}
-
+const KIMI_FORM_WORDS = Object.freeze({ id: 'kimi', yes: '是', no: '否', skip: '跳过此项', skipAbout: '不提交这个可选字段', default: '默认值：', oneOf: '从这些里选，打字填写：', several: '可以写几个：一行一个，或者用逗号隔开' });
 async function handleKimiAcpElicitation(params, context, requestMeta) {
   const mode = String(params && params.mode || 'form');
   const message = String(params && params.message || 'Kimi 需要你的输入。');
@@ -1912,14 +1879,13 @@ async function handleKimiAcpElicitation(params, context, requestMeta) {
         context.session.id, String(params.elicitationId || makeId('kimi_elicitation')),
         [{ id: 'kimi_url_elicitation', header: 'Kimi 外部授权', question: `${message}\n\n完整地址：${url.href}`, answerMode: 'single', allowOther: false,
           options: [{ id: 'open', label: '同意并打开', description: `将在系统浏览器打开 ${url.hostname}` }, { id: 'decline', label: '拒绝', description: '不打开此地址' }] }],
-        context.onEvent, context.config.questionTimeoutMs, context.state.assistantText, { reg: context.reg, owner: context.reg?.executionOwner, signal: requestMeta?.signal }
+        context.onEvent, context.config.questionTimeoutMs, context.state.assistantText
       ), requestMeta && requestMeta.signal);
       const selected = answer && answer.ok !== false && answer.answers && answer.answers[0] && answer.answers[0].selectedOptionIds && answer.answers[0].selectedOptionIds[0];
       if (selected !== 'open') return { action: selected === 'decline' ? 'decline' : 'cancel' };
       try {
         // 异步启动失败(ENOENT/EPERM)也要落进下面的 catch 回 -32000,而不是成为 uncaughtException 带崩服务。
-        const open = buildOpenSpawn(url.href);
-        const started = await spawnDetachedChecked(open.command, open.args, { detached: true, windowsHide: false, stdio: 'ignore' });
+        const started = await openWebAddress(url.href);
         if (!started.ok) throw new Error(started.error);
       }
       catch (error) { throw kimiAcpRequestError(-32000, `Unable to open elicitation URL: ${error && error.message || error}`); }
@@ -1927,21 +1893,19 @@ async function handleKimiAcpElicitation(params, context, requestMeta) {
       return { action: 'accept' };
     }
     if (mode !== 'form') throw kimiAcpRequestError(-32602, `Unsupported elicitation mode: ${mode}`);
-    const requested = params && params.requestedSchema && typeof params.requestedSchema === 'object' ? params.requestedSchema : {};
-    const required = new Set(Array.isArray(requested.required) ? requested.required.map(String) : []);
-    const properties = Object.entries(requested.properties && typeof requested.properties === 'object' ? requested.properties : {});
-    if (properties.length > 60) throw kimiAcpRequestError(-32602, 'Elicitation form exceeds the 60-field Ruyi limit');
-    const rows = properties.map(([key, schema], index) => kimiAcpElicitationQuestion(key, schema || {}, required.has(key), message, index));
+    const rows = QuestionForm.read(params && params.requestedSchema, message, KIMI_FORM_WORDS);
+    if (rows.length > 60) throw kimiAcpRequestError(-32602, 'Elicitation form exceeds the 60-field Ruyi limit');
     const content = Object.create(null);
     for (let start = 0; start < rows.length; start += 3) {
       const batch = rows.slice(start, start + 3);
       const answer = await awaitKimiAcpWithSignal(requestUserQuestion(
         context.session.id, String(params.toolCallId || makeId('kimi_elicitation')), batch.map(row => row.ui),
-        context.onEvent, context.config.questionTimeoutMs, context.state.assistantText, { reg: context.reg, owner: context.reg?.executionOwner, signal: requestMeta?.signal, check: answer => kimiAcpFormRefusal(batch, answer.answers) }
+        context.onEvent, context.config.questionTimeoutMs, context.state.assistantText, { check: answer => QuestionForm.refusal(batch, answer.answers) }
       ), requestMeta && requestMeta.signal);
       if (!answer || answer.ok === false) return { action: 'cancel' };
       for (const row of batch) {
-        const result = kimiAcpElicitationValue(row, answer.answers);
+        let result;
+        try { result = QuestionForm.value(row, answer.answers); } catch (error) { throw kimiAcpRequestError(-32602, error.message); }
         if (result.present) content[row.key] = result.value;
       }
     }
@@ -2414,6 +2378,7 @@ async function runKimiAcpTurnPrepared(context) {
   else for (const key of ['WCW_SESSION_ID', 'WCW_PORT', 'WCW_HOST', 'WCW_TOKEN', 'RUYI_INTERNAL_MCP_CAP', 'RUYI_INTERNAL_MCP_PORT']) delete env[key];
   const spawn = prepareKimiAcpSpawn(claude, { cwd: workingDir, env });
   if (spawn.kimiAcpCompat) env.RUYI_KIMI_ACP_COMPAT = '1';
+  Object.assign(env, await kimiToolsOffEnv(config, session));
   const cwdWarn = cwdWarning(workingDir);
   const state = {
     assistantText: '', gapAfterTools: createToolGap(), thinkingText: '', usage: null, model: String(session.claudeSessionModel || ''),
@@ -2479,9 +2444,8 @@ async function runKimiAcpTurnPrepared(context) {
         if (kimiAcpSuccessfulEnterPlanMode(record, update)) contextResetKimiAcpPlanApproval(reg);
         const terminalId = kimiAcpTerminalRef(update.rawOutput) || kimiAcpTerminalRef(update.content);
         const terminalResult = terminalId ? kimiAcpTerminalDisplayResult(reg, terminalId) : null;
-        record.result = terminalResult != null
-          ? terminalResult
-          : (update.rawOutput !== undefined ? update.rawOutput : kimiAcpContentText(update.content));
+        record.result = terminalResult ?? reg?.kimiRefused?.get(id)
+          ?? (update.rawOutput !== undefined ? update.rawOutput : kimiAcpContentText(update.content));
         onEvent({ type: 'tool_result', id, content: record.result, isError: status === 'failed' });
         if (status === 'completed') RuyiHyperLink.overheard([record.nativeName, record.name], record.input, record.result, { session, config, workingDir });
       }
@@ -2658,7 +2622,6 @@ async function runKimiAcpTurnPrepared(context) {
         key,
         context: {
           ...reverseContext,
-          requestSignal: requestMeta?.signal,
           onEvent: event => {
             let opened = null;
             if (event && event.type === 'permission_request' && event.requestId) opened = [String(event.requestId), 'permission'];
@@ -2708,7 +2671,7 @@ async function runKimiAcpTurnPrepared(context) {
         }
         const scoped = reverseRequestContext(requestMeta);
         try {
-          if (method === 'session/request_permission') return await handleKimiAcpPermissionRequest(params, scoped.context);
+          if (method === 'session/request_permission') return await refuseKimiPermission(params, scoped.context) || await handleKimiAcpPermissionRequest(params, scoped.context);
           if (method === 'fs/read_text_file' || method === 'fs/write_text_file') return await handleKimiAcpFsRequest(method, params, scoped.context);
           if (method.startsWith('terminal/')) return await handleKimiAcpTerminalRequest(method, params, scoped.context, requestMeta);
           if (method === 'elicitation/create') return await handleKimiAcpElicitation(params, scoped.context, requestMeta);

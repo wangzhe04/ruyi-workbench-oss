@@ -62,15 +62,6 @@ export function stewardCandidateRows(threads, limit = STEWARD_PICKER_MAX) {
   return tailed.map(row => tailCounts.get(row.label) > 1 ? { ...row, label: row.label + ' · ' + row.sessionId } : row);
 }
 
-export function externalBotReferenceText(item, translate) {
-  const t = typeof translate === 'function' ? translate : key => key;
-  const source = [t(item.platform === 'qq' ? 'externalBots.qq' : 'externalBots.feishu'), item.connectionLabel || item.connectionId].filter(Boolean).join(' / ');
-  const lines = [t('externalBots.referenceSource', { source }),
-    t('externalBots.referenceIdentity', { sender: item.senderId || '', conversation: item.conversationId || '' }),
-    t('externalBots.referenceMessage', { id: item.messageId || item.eventId || item.id || '' }), '', item.text];
-  return t('externalBots.referenceIntro') + '\n\n' + lines.join('\n').replace(/\r\n?/g, '\n').split('\n').map(line => '> ' + line).join('\n');
-}
-
 export function createStewardComposer({
   isProtectedImage = () => true,
   api = async () => null,
@@ -390,24 +381,6 @@ export function createStewardComposer({
     if (isStewardMode()) input.focus();
   }
 
-  // An explicit local draft action only. Never dispatch input, submit, handOff or sendToSteward.
-  function importExternalReference(item) {
-    const input = byId('stewardComposerInput');
-    if (!input || !isStewardMode()) return { ok: false, reason: 'unavailable' };
-    if (String(input.value || '').length || attachments.length || pendingUploads || picked || creatingNew()
-        || ['starting', 'warming', 'recording', 'transcribing'].includes(voice.phase())) return { ok: false, reason: 'draftBusy' };
-    if (!item || !['qq', 'feishu'].includes(item.platform) || typeof item.text !== 'string' || !item.text.trim()) return { ok: false, reason: 'invalid' };
-    targetGeneration += 1;
-    newTarget = false;
-    closePicker();
-    picked = null; routeKind = 'steward';
-    input.value = externalBotReferenceText(item, t);
-    input.style.height = 'auto';
-    input.style.height = Math.min(input.scrollHeight || 100, 240) + 'px';
-    input.focus({ preventScroll: true });
-    renderChip(); note(t('externalBots.draftAdded'));
-    return { ok: true };
-  }
   function beginDeliveryRevision(source) {
     const input = byId('stewardComposerInput');
     if (!input || !isStewardMode()) return { ok: false };
@@ -612,7 +585,6 @@ export function createStewardComposer({
     bindStewardComposer,
     addFiles,
     resetComposer,
-    importExternalReference,
     beginDeliveryRevision,
     restoreHandOffDraft,
     giveBack,

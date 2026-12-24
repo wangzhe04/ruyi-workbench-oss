@@ -1,7 +1,8 @@
 'use strict';
 // Model keys and robot keys are locked to the Windows account that stored them, apart from the data's own key. On a new
 // computer they do not open. The recovery package carries what is needed: then they are locked again to this account.
-// Otherwise they are set aside, because the program refuses to start with a key store that it cannot open.
+// Otherwise the model keys are set aside, because the program refuses to start with a key store that it cannot open. The
+// robots are gone since 3.3 and nothing opens their file: it stays where it is.
 const VAULT = 'credential-vault-v1.json', BOTS = 'external-bot-credentials.json', FOLDER = 'locked-from-backup';
 const parse = text => { try { return JSON.parse(String(text).replace(/^\uFEFF/, '')); } catch { return null; } };
 const vaultDomain = id => Buffer.from('ruyi.credential-vault.v1:' + id), botDomain = binding => Buffer.from('ruyi.external-bot-credentials.v1:' + JSON.stringify(binding));
@@ -9,7 +10,7 @@ const vaultDomain = id => Buffer.from('ruyi.credential-vault.v1:' + id), botDoma
 const refused = error => error?.code === 'converter.key_locked';
 async function opens(unprotect, cipher, domain) { try { (await unprotect(Buffer.from(cipher, 'base64'), domain)).fill(0); return true; } catch (error) { if (refused(error)) return false; return null; } }
 
-// Returns { vault, bots }: null = nothing to do, a text = the file as it has to be written, false = set it aside.
+// Returns { vault, bots }: null = nothing to do, a text = the file as it has to be written, false (only the vault) = set it aside.
 async function look({ vault, bots, keys = [], extras = [], unprotect, protect }) {
   const out = { vault: null, bots: null }, box = parse(vault), robots = parse(bots);
   if (box?.instanceId && typeof box.protectedKey === 'string' && await opens(unprotect, box.protectedKey, vaultDomain(box.instanceId)) === false) {
@@ -18,14 +19,14 @@ async function look({ vault, bots, keys = [], extras = [], unprotect, protect })
   }
   const first = Array.isArray(robots?.records) ? robots.records.find(row => row?.present?.length && typeof row.cipher === 'string') : null;
   if (first && await opens(unprotect, first.cipher, botDomain(first.binding)) === false) {
-    out.bots = false; const spare = parse(extras.find(row => row.type === 'external-bot-credentials')?.data?.toString('utf8') || '');
+    const spare = parse(extras.find(row => row.type === 'external-bot-credentials')?.data?.toString('utf8') || '');
     if (Array.isArray(spare?.records) && spare.records.length === robots.records.length) try {
       const records = []; for (const [n, row] of robots.records.entries()) {
         const mine = spare.records[n]; if (JSON.stringify(mine.binding) !== JSON.stringify(row.binding) || mine.revision !== row.revision || JSON.stringify(mine.present) !== JSON.stringify(row.present)) throw Error('other robots');
         const values = {}; for (const slot of Object.keys(mine.values)) values[slot] = mine.values[slot]; records.push({ ...row, cipher: row.present.length ? (await protect(Buffer.from(JSON.stringify(values)), botDomain(row.binding))).toString('base64') : '' });
       }
       out.bots = JSON.stringify({ ...robots, records });
-    } catch { /* set aside */ }
+    } catch { /* stays as it is */ }
   }
   return out;
 }

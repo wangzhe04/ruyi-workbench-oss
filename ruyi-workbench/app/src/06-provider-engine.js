@@ -2357,17 +2357,19 @@ function engineBriefFacts({ engine, config, session, rg } = {}) {
     orchestrate: Number(cfg.subagentMaxPerTurn) > 0,
     desktop: !!(cfg.desktopMcp && cfg.desktopMcp.enabled) && allowDesk,
     rgShell,
+    commandsOff: cfg.allowCommandTools === false,
     permissionMode: PERMISSION_MODES.includes(cfg.permissionMode) ? cfg.permissionMode : 'default',
     stewardOpened: !!(session && (session.createdBy === 'steward' || session.origin === 'steward')),
   };
 }
+const kimiCommandRefusedText = cfg => getPromptPack(cfg.locale).engineBrief.kimiCommandRefused;   // 05b 的拒绝说的是同一件事
 function renderCliEnvBrief(f) {
   const askNative = agentCliAdapter(f.engine).nativeAskUserQuestion;   // 原生提问是否落到如意提问卡(适配器能力)
   const pack = getPromptPack(f.locale);
   const b = pack.engineBrief;
   const lines = [ENGINE_BRIEF_OPEN];
   lines.push(b.cliIdentity({ appName: APP_NAME, version: f.version, launchMode: f.launchMode, engineName: b.engineName[f.engine] }));
-  lines.push(b.nativeTools[f.engine]);
+  lines.push((f.commandsOff ? b.nativeToolsNoCommands : b.nativeTools)[f.engine]);   // 「允许执行命令」关着:07 claudeSwitchedOffTools、05b kimiSwitchedOff
   if (f.mcp) {
     lines.push(b.mcpIntro({ prefix: RUYI_MCP_TOOL_PREFIX }));
     lines.push(b.mcpMemory);
@@ -2380,7 +2382,7 @@ function renderCliEnvBrief(f) {
     lines.push(b.askNative);
   }
   lines.push(f.desktop ? b.desktopOn : b.desktopOff);
-  lines.push(b.rgShell[f.rgShell || 'none']);
+  if (!f.commandsOff) lines.push(b.rgShell[f.rgShell || 'none']);   // 没有命令行,就谈不上在里面用 rg
   lines.push([b.renderMarkdown, b.renderDiagram].join(f.locale === 'en-US' ? ' ' : ''));
   lines.push(b.workspace);
   lines.push(b.permission(b.permissionModes[f.permissionMode] || b.permissionModes.default) + b.permissionRefusal);

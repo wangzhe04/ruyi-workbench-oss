@@ -54,7 +54,7 @@ async function stewardSelfServeAllows(tool, args, config, trigger, ctx) {
   if (taintedBy.length && stewardTaintGateApplies(tool, args, ctx)) {
     return { allowed: false, reason: `我这一回合读过外部内容(${taintedBy.join('/')}),按规矩读过之后我只提议、不自己动手` };
   }
-  if (trigger === 'user' || (trigger === 'external' && stewardExternalOwnerDirected(ctx))) return { allowed: true };
+  if (trigger === 'user') return { allowed: true };
   if (tool === 'steward_memory_write' || tool === 'steward_memory_veto') return { allowed: true }; // 管家记忆自由(§3.5)
   if (tool === 'steward_thread_continue') {
     // 129g:目标此刻挂着一道给用户的提问时,这不是「递话」,是【代答】—— 归 answer 那一格管,
@@ -102,7 +102,7 @@ async function stewardSelfServeAllows(tool, args, config, trigger, ctx) {
 }
 
 // 每条动作按目标权限独立执行；不因同批线程多就把剩余动作转交用户。
-async function stewardExecuteActions(actions, session, config, trigger, priorTargets, externalActor, directReceipts = []) {
+async function stewardExecuteActions(actions, session, config, trigger, priorTargets, directReceipts = []) {
   const out = [];
   const touched = new Set((Array.isArray(priorTargets) ? priorTargets : []).filter(Boolean));
   for (const action of actions) {
@@ -122,9 +122,7 @@ async function stewardExecuteActions(actions, session, config, trigger, priorTar
       continue;
     }
     const target = args && (args.sessionId || args.missionId) ? safeSessionId(args.sessionId || args.missionId) : '';
-    let actionCtx;
-    try { actionCtx = await stewardAuthorizeExternalContext({ session, sessionId: session.id, config, trigger, ...(trigger === 'external' ? { externalActor } : {}) }); }
-    catch { out.push({ tool, label, args, result: stewardFail('external_channel.control_revoked', 'external owner authorization was revoked') }); continue; }
+    const actionCtx = { session, sessionId: session.id, config, trigger };
     const gate = await stewardSelfServeAllows(tool, args, config, trigger, actionCtx);
     if (!gate.allowed) {
       out.push({ tool, label, args, result: stewardFail('propose_required', gate.reason, { reason: 'self_serve_off' }) });
@@ -981,7 +979,6 @@ async function stewardInboxMessage(events, config, selfServeNotes) {
 // 壳层的状态轮询(public/js/steward-shell.js:277 `lastReply.trigger === 'inbox'`)靠它决定要不要
 // 把新回复追进对话流,改了它就是一个静默的功能回归。两处是两个消费者,不必也不该同形。
 async function stewardTriggerStamp(trigger, events) {
-  if (trigger === 'external') return { kind: 'external' };
   if (trigger !== 'inbox') return { kind: 'user' };
   const rows = (Array.isArray(events) ? events : []).filter(r => r && safeSessionId(r.sessionId));
   const sessionIds = [...new Set(rows.map(r => safeSessionId(r.sessionId)))];

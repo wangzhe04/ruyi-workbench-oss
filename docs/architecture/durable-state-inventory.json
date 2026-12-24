@@ -2,9 +2,9 @@
   "schema": 1,
   "generatedBy": "dev-harness/durable-state-inventory.js",
   "scope": "workbench-managed JSON, JSONL/NDJSON and ownership sidecars plus consumed external state",
-  "count": 86,
+  "count": 87,
   "lifecycleCounts": {
-    "dedicated-exemption": 30,
+    "dedicated-exemption": 31,
     "external-exemption": 10,
     "regenerable-exemption": 13,
     "shared-lifecycle": 33
@@ -181,16 +181,16 @@
     {
       "id": "external-bots",
       "pattern": "<data>/external-bots/state-v1.json",
-      "owner": "13w-external-bots.js",
-      "anchor": "externalBotStore",
-      "schema": "object / Store schema and AAD 1; business payload 1–7 (optional payload7 private remoteActions/remoteActionReceipts data foundation, hash-only codes/commands, readonly remoteCommand hashes and remoteView protected-page markers; verified human admission stores only immutable command/claim hashes; raw code/answer/feedback and one-use witnesses remain volatile; canonical answer/feedback stays in the original intervention work-data journal; payload6 bounded progress/query intents, fixed QQ final sequence and durable send reservations; connections, retiredConnectionIds, body items with control/execution/delivery and replyHistory; payload5 bounded body-free retentionReceipts and retentionRequests; optional bounded setupReceipts hashes)",
-      "writePrimitive": "strict cacheless WorkDataStore.createText + atomicWriteJson; one runKeyedChain shared by configuration, pairing, admission, original-worker C views and private five-type decisions, worker transitions and explicit retention preview/commit; payload7 monotonic write check preserves bindings, claims and permanent receipts",
-      "corruption": "missing file is an unwritten initial state; malformed, schema-less, unknown, oversized or integrity-invalid ledgers reject the entire read and all writes; no fallback permissions or dedupe",
-      "capacity": "16 connections; 4096 permanent retired ids; 4096 setup-only receipts; 1000 active body rows; payload7 up to 256 remote records and 4096 permanent body-free remote receipts; payload5 up to 4096 permanent dedup/terminal receipts and 4096 request receipts; manual batches <=100; legacy disk and sealed compact business JSON capped at 40MiB; never evict receipts",
-      "cache": "none: every transaction reads authoritative disk",
-      "recovery": "queued work rechecks authority; old running/sending/progress or uncommitted completion projects unknown without replay; explicit retention preserves source/content hashes, terminal facts, stable retry/cancel receipts and progress/sequence metadata across restart; unresolved progress and all bodies linked to active remote records are not reclaimable; claimed/applying/unknown metadata grants no authority; lost ACK, reboot or lost volatile payload permits strict original-journal reconciliation only, never decision replay; unclaimed offers expire under the original worker",
-      "lifecycle": "shared-lifecycle",
-      "exemptionReason": "owner authorization, setup-only evidence and physical body removal/receipts share the existing strict durable lifecycle"
+      "owner": "13-http-router.js",
+      "anchor": "'external-bots', 'state-v1.json'",
+      "schema": "object as 3.2 left it: connections, items (messages) and receipts",
+      "writePrimitive": "none since 3.3",
+      "corruption": "a file that cannot be read counts as \"there was a bot\" and is left alone",
+      "capacity": "as 3.2 left it (at most 40MiB)",
+      "cache": "none",
+      "recovery": "stays until the user deletes it",
+      "lifecycle": "dedicated-exemption",
+      "exemptionReason": "the former owner was removed with the bots; the messages belong to the user"
     },
     {
       "id": "external-bot-credentials",
@@ -373,6 +373,20 @@
       "recovery": "generateMcpConfig",
       "lifecycle": "regenerable-exemption",
       "exemptionReason": "derived launcher input"
+    },
+    {
+      "id": "claude-component-entry",
+      "pattern": "<data>/generated/claude-component-entry.json",
+      "owner": "01-config.js",
+      "anchor": "'claude-component-entry.json'",
+      "schema": "generated object: the entry that is being written into ~/.claude.json",
+      "writePrimitive": "atomicWriteJson before the old entry is removed",
+      "corruption": "unparsable or missing means nothing was interrupted",
+      "capacity": "one record",
+      "cache": "none",
+      "recovery": "the next hand-over to Claude Code writes the entry if none is there, then deletes the file",
+      "lifecycle": "shared-lifecycle",
+      "exemptionReason": "exists only while the settings page writes the component entry again, or after that was interrupted"
     },
     {
       "id": "session-head",

@@ -3,13 +3,13 @@
   "generatedBy": "dev-harness/encrypted-storage-freeze.js",
   "scope": "M3-1 freeze: every durable-state-inventory surface classified for the work-data envelope; no product change and no user-data migration",
   "encryptionImplemented": false,
-  "count": 85,
+  "count": 87,
   "classCounts": {
     "required": 49,
-    "excluded": 36
+    "excluded": 38
   },
   "batchCounts": {
-    "not-migrated": 36,
+    "not-migrated": 38,
     "sessions": 14,
     "index-cache": 11,
     "memory-queue": 13,
@@ -872,6 +872,15 @@
       "adapter": "pending"
     },
     {
+      "id": "claude-mcp-sidecar",
+      "encryption": "excluded",
+      "keyPurpose": null,
+      "migrationBatch": "not-migrated",
+      "plaintextMetadata": [],
+      "reason": "ownership sidecar recording only digests of the connector entries this workbench wrote, no values",
+      "adapter": "pending"
+    },
+    {
       "id": "kimi-mcp-sidecar",
       "encryption": "excluded",
       "keyPurpose": null,
@@ -986,6 +995,15 @@
       "migrationBatch": "not-migrated",
       "plaintextMetadata": [],
       "reason": "regenerable launcher input",
+      "adapter": "pending"
+    },
+    {
+      "id": "claude-component-entry",
+      "encryption": "excluded",
+      "keyPurpose": null,
+      "migrationBatch": "not-migrated",
+      "plaintextMetadata": [],
+      "reason": "copy of the entry that is being written into the external CLI config, where it stands in plain text as well; deleted as soon as the CLI has it",
       "adapter": "pending"
     },
     {

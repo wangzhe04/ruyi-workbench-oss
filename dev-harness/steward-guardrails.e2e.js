@@ -850,19 +850,6 @@ try {
     ok(tighten && tighten.error === 'propose_required' && tighten.reason === 'confirm_required',
       `J8 收紧到 plan 走通用 confirm(不套 §8.6 那段吓人的话;got ${tighten && (tighten.reason || tighten.error)})`);
 
-    // A4:主页卡片签名要覆盖它真的画出来的每一样事实。117h 给行加了 missionTitle/goal,
-    // acceptance.done/total 早就在画了 —— 修前一个都不在签名里,改事项标题/目标/勾验收项都不重绘。
-    // 121-K1（34 号文 §8.2）：missionCardSignature 随交办台退役从 preview-dock-home.js 搬进
-    // 叶子 js/thread-facts.js。下面这张真值表一个字未变，只换了它住在哪。
-    const dock = await import(require('url').pathToFileURL(path.join(WB, 'app', 'public', 'js', 'thread-facts.js')).href);
-    const base = { missionId: 'm1', updatedAt: 'T', runCount: 1, activeTurn: false, mission: { done: 1 }, pending: {}, missionTitle: '事项甲', goal: '把周报写完', acceptance: { done: 1, total: 3 } };
-    const sig = card => dock.missionCardSignature(card, {});
-    ok(sig(base) === sig({ ...base }), 'A4-0 同一张卡片签名稳定');
-    ok(sig(base) !== sig({ ...base, missionTitle: '事项乙' }), 'A4-1 改事项标题 -> 签名变(修前不变,主页不重绘)');
-    ok(sig(base) !== sig({ ...base, goal: '把周报写完并发给老板' }), 'A4-2 改目标 -> 签名变');
-    ok(sig(base) !== sig({ ...base, acceptance: { done: 2, total: 3 } }), 'A4-3 勾掉一条验收项 -> 签名变');
-    ok(sig(base) !== sig({ ...base, acceptance: { done: 1, total: 4 } }), 'A4-4 加一条验收项 -> 签名变');
-    ok(sig({ missionId: 'm1' }) === sig({ missionId: 'm1' }), 'A4-5 字段缺失时不炸(缺省当空)');
   }
 
   /* ═════════ (M) 117m-A4:停止的权限口径与 run_action 的自纠正信封(进程内) ═════════ */

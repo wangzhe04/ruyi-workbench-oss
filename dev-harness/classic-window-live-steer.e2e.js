@@ -357,6 +357,8 @@ try {
   cdp = new CdpClient(target.webSocketDebuggerUrl);
   await cdp.connect();
   await cdp.send('Page.enable');
+  // 3.3:这一件测的是「只有快照」时的那张卡与发送门;逐字看着它的那一半在 thread-follow.browser.e2e.js。
+  await require('./lib/no-follow').noFollow(cdp); await cdp.send('Page.reload'); await sleep(800);
   await cdp.send('Runtime.enable');
   ok(Boolean(await waitForEval(cdp, READY)), 'A5 应用就绪');
   // 先把浏览器备好再开线程 —— 那个回合只挂 25 秒,别把它耗在冷启动上。

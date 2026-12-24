@@ -394,6 +394,8 @@ try {
   cdp = new CdpClient(target.webSocketDebuggerUrl);
   await cdp.connect();
   await cdp.send('Page.enable');
+  // 3.3:D 组量的是推送驱动的那张快照卡;逐字看着别处回合的那一半在 thread-follow.browser.e2e.js。
+  await require('./lib/no-follow').noFollow(cdp);
   await cdp.send('Runtime.enable');
   await cdp.send('Network.enable');
   // 页面侧的三件仪器。都在【预绘之前】装好：

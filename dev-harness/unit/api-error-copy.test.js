@@ -134,10 +134,10 @@ test('provider reasons wrapped as "HTTP <status>: {json}" reach the user instead
   }
 });
 
-// A value that breaks a rule of a form (05b kimiAcpFormRefusal): every rule that the bridge can name has its own words.
+// A value that breaks a rule of a form (04m QuestionForm): every rule that a form can name has its own words.
 test('a refused value names the field and what it wants, in both languages', async () => {
-  const bridge = fs.readFileSync(path.join(root, 'ruyi-workbench/app/src/05b-kimi-bridge.js'), 'utf8'), from = bridge.indexOf('function kimiAcpElicitationValue(');
-  const needs = new Set([...bridge.slice(from, bridge.indexOf('function kimiAcpFormRefusal(', from)).matchAll(/wrong\([^,]+, '([a-zA-Z]+)'/g)].map(m => m[1]).concat('number', 'integer'));   // these two are the type of the field
+  const bridge = fs.readFileSync(path.join(root, 'ruyi-workbench/app/src/04m-question-form.js'), 'utf8'), from = bridge.indexOf('  function value(row, answers) {');
+  const needs = new Set([...bridge.slice(from, bridge.indexOf('  function refusal(rows, answers) {', from)).matchAll(/wrong\([^,]+, '([a-zA-Z]+)'/g)].map(m => m[1]).concat('number', 'integer', 'date', 'datetime'));   // these four come from the type and the format of the field
   assert.ok(needs.size >= 15, [...needs].join());
   for (const lang of ['zh', 'en']) {
     const present = await presenterFor(lang), seen = new Set();

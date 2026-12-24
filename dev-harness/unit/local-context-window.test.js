@@ -477,16 +477,16 @@ test('[L6] 主回合里带真实结果的编码点都传本批窗口(普通工�
   const src = fs.readFileSync(path.join(REPO, 'ruyi-workbench/app/src/09-workflow.js'), 'utf8');
   const turn = functionBlock(src, 'runOpenAiTurn');
   assert.ok(turn.length > 10000, 'runOpenAiTurn sliced');
-  assert.match(turn, /encodeModelToolResult\(tc\.name, toolResultForHistory, textReadMax, contextWindow\)/, 'native tool results');
-  const laneEncode = lane => {
-    const hook = turn.indexOf(`notifyToolHookEnd(tc, resultObj, iter, '${lane}')`);
-    assert.ok(hook > 0, lane + ' hook found');
-    const encode = turn.lastIndexOf('encodeModelToolResult(', hook);
-    assert.ok(encode > 0 && hook - encode < 400, lane + ' encode is next to its hook');
-    return turn.slice(encode, hook);
+  // 每条结果都从 settleToolCall 出去,sizes 就是编码的后两个参数(单页上限, 窗口)。
+  assert.match(turn, /encodeModelToolResult\(tc\.name, kept, \.\.\.sizes\)/, 'settleToolCall encodes with the sizes it is given');
+  const lane = how => {
+    const calls = turn.split('await settleToolCall(').slice(1).filter(text => text.slice(0, 200).includes(`iter, '${how}'`)).map(text => text.slice(0, text.indexOf('\n          ', text.indexOf(');'))));
+    assert.ok(calls.length, how + ' lane found');
+    return calls;
   };
-  assert.match(laneEncode('agent_orchestration'), /^encodeModelToolResult\(tc\.name, resultObj, 0, contextWindow\)/, 'agent_orchestration');
-  assert.match(laneEncode('control_plane'), /^encodeModelToolResult\(tc\.name, resultObj\) \}\);/, 'control_plane keeps the flat cap');
+  assert.ok(lane('executed').every(text => text.includes('sizes: [textReadMax, contextWindow]')), 'native tool results');
+  assert.ok(lane('agent_orchestration').every(text => text.includes('sizes: [0, contextWindow]')), 'agent_orchestration');
+  assert.ok(lane('control_plane').every(text => !text.includes('sizes')), 'control_plane keeps the flat cap');
   // [L3] 的重探要真接在迭代边界上:主回合与子代理都在判压缩预算【之前】问一次(修前两处都不探,TTL 一过就回 1M)。
   const probeBefore = (body, probe, compact, label) => {
     const at = body.indexOf(probe), compactAt = body.indexOf(compact);

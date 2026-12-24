@@ -65,7 +65,11 @@ async function journalBridgedWrite(bridgedName, args, session, config, ctx) {
   const changed = bridgedToolMayLeaveFiles(unprefixedBridgedName(bridgedName), args)
     ? await watchTurnFiles(ctx?.sessionId, ctx?.turnSeq, session?.cwd) : null;
   if (!changed) return checkpoint;
-  return { complete: async result => { await checkpoint?.complete(result); await changed(); }, release: () => checkpoint?.release() };
+  // aside(work): the folder is free while a connector waits for the user, and what others leave in it then is not of this call.
+  // Not with a copy of a file from before: an undo would then take back what others wrote.
+  let look = changed;
+  return { complete: async result => { await checkpoint?.complete(result); await look?.(); }, release: () => checkpoint?.release(),
+    ...(checkpoint ? {} : { aside: async work => { await look?.(); look = null; const result = await work(); look = await watchTurnFiles(ctx?.sessionId, ctx?.turnSeq, session?.cwd); return result; } }) };
 }
 async function journalBridgedTargets(bridgedName, args, session, config, ctx) {
   let release;
@@ -1716,6 +1720,9 @@ function buildRevealSpawn(mode, absPath) {
 // explorer.exe directly (Node CreateProcess passes argv verbatim — no shell) hands the URL/path to the
 // default browser/handler and never interprets shell metacharacters. Pure (no spawn); exposed for e2e argv
 // assertions. NB: the caller must still spawn with {detached, windowsHide, stdio:'ignore'}.unref().
+// A web address that somebody else has sent and the user has just agreed to. { ok, error }. Not through explorer.exe: it splits its
+// line at commas and may show a folder for an address with a query. No shell reads the address, and a parsed one has no spaces.
+const openWebAddress = address => spawnDetachedChecked('rundll32.exe', ['url.dll,FileProtocolHandler', address], { detached: true, windowsHide: false, stdio: 'ignore' });
 function buildOpenSpawn(target) {
   return { command: 'explorer.exe', args: [String(target || '')] };
 }

@@ -251,8 +251,9 @@ const InternalMcpRelay = (() => {
           const view = maskProviders(resourceConfig);
           return ({ contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(view, null, 2) }] });
         }
-        if (msg.id !== undefined) return ({});
-
+        // A client may ask first whether we speak a newer version (server/discover). An empty success would be no answer to that.
+        if (msg.method !== 'ping' && Object.hasOwn(msg, 'id')) throw Object.assign(new Error('internal_mcp.method_not_supported'), { rpcCode: -32601 });
+        return ({});
   }
   const validId = id => id === null || typeof id === 'string' && id.length <= 128 || typeof id === 'number' && Number.isFinite(id);
   function messageOf(value) {
@@ -305,7 +306,7 @@ const InternalMcpRelay = (() => {
           check(); let message = String(error?.message || error);
           try { PrivacyGateway.assertSupported(await readConfig(), 'external-error'); check(); }
           catch (policyError) { check(); message = policyError?.code === 'privacy.engine_not_supported' ? policyError.code : 'privacy.policy_unavailable'; }
-          if (Object.hasOwn(msg, 'id')) emit({ jsonrpc: '2.0', id: msg.id, error: { code: -32000, message } });
+          if (Object.hasOwn(msg, 'id')) emit({ jsonrpc: '2.0', id: msg.id, error: { code: error?.rpcCode === -32601 ? -32601 : -32000, message } });
         } finally { if (ctx) contexts.delete(ctx); }
       }, grant.executionOwner || grant.nodeContext?.runtime);
       if (!res.destroyed) res.end();

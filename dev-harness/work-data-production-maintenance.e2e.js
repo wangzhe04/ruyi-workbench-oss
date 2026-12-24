@@ -84,7 +84,7 @@ function capturePackageSnapshot(f,when,onFailure,source=core){
 // before capturing a strict filesystem snapshot; this is no filesystem retry.
 function maintenanceIsQuiet(value){
  const m=value?.maintenance,busy=m?.busy;
- const known=['turns','agentRuns','scheduler','steward','externalBots','consumers','internalMcp','index','shells','services'];
+ const known=['turns','agentRuns','scheduler','steward','consumers','internalMcp','index','shells','services'];
  return !!m&&m.phase==='open'&&m.processExitRequired===true
   &&['admitted','writers','dirty'].every(key=>m[key]===0)
   &&!!busy&&typeof busy==='object'&&!Array.isArray(busy)&&known.every(key=>busy[key]===0)

@@ -412,7 +412,7 @@ test('[R9] a process tree is ended by the PowerShell of Windows, also when Ruyi 
 test('[L1] parts of Windows come from %SystemRoot%, and a missing program is never a bare name', onlyWindows, () => {
   const cwd = at('ws'), same = (name, file) => assert.equal(lookup(name, { cwd }).toLowerCase(), file.toLowerCase());
   same('powershell.exe', POWERSHELL); same('PowerShell', POWERSHELL); same('explorer.exe', path.join(path.dirname(SYSTEM), 'explorer.exe'));
-  for (const name of ['cmd', 'reg', 'tasklist', 'taskkill', 'where']) same(name + '.exe', path.join(SYSTEM, name + '.exe'));
+  for (const name of ['cmd', 'reg', 'tasklist', 'taskkill', 'where', 'rundll32']) same(name + '.exe', path.join(SYSTEM, name + '.exe'));
   const missing = lookup('ruyi-no-such-program', { cwd });
   assert.ok(path.isAbsolute(missing) && !fs.existsSync(path.dirname(missing)), missing);
   assert.equal(path.basename(missing), 'ruyi-no-such-program', 'the message of the failed start names it');

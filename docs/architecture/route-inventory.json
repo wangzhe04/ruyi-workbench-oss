@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-24T18:26:37.271Z",
+  "generatedAt": "2026-12-24T19:29:11.374Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -14,7 +14,6 @@
       "ruyi-workbench/app/src/13h-steward-runner.js",
       "ruyi-workbench/app/src/13r-event-stream.js",
       "ruyi-workbench/app/src/13s-scheduler.js",
-      "ruyi-workbench/app/src/13w-external-bots.js",
       "ruyi-workbench/app/src/13ab-privacy-api.js",
       "ruyi-workbench/app/src/13ac-mcp-consumer.js",
       "ruyi-workbench/app/src/13ah-work-data-setup.js",
@@ -23,16 +22,15 @@
     ]
   },
   "summary": {
-    "routeAuthEntries": 201,
-    "decisionPoints": 214,
+    "routeAuthEntries": 188,
+    "decisionPoints": 201,
     "byKind": {
-      "exact": 187,
+      "exact": 174,
       "prefix": 15,
       "regex": 12
     },
     "authLevels": [
       "body-token",
-      "external-callback",
       "host-gate",
       "internal-mcp",
       "mcp-consumer",
@@ -240,102 +238,6 @@
     },
     {
       "m": "GET",
-      "p": "/api/external-bots/connections",
-      "auth": "token",
-      "prefix": false
-    },
-    {
-      "m": "POST",
-      "p": "/api/external-bots/connections",
-      "auth": "token",
-      "prefix": false
-    },
-    {
-      "m": "GET",
-      "p": "/api/external-bots/setup",
-      "auth": "token",
-      "prefix": false
-    },
-    {
-      "m": "POST",
-      "p": "/api/external-bots/setup",
-      "auth": "token",
-      "prefix": false
-    },
-    {
-      "m": "POST",
-      "p": "/api/external-bots/credentials",
-      "auth": "token",
-      "prefix": false
-    },
-    {
-      "m": "POST",
-      "p": "/api/external-bots/discover",
-      "auth": "token",
-      "prefix": false
-    },
-    {
-      "m": "GET",
-      "p": "/api/external-bots/inbox",
-      "auth": "token",
-      "prefix": false
-    },
-    {
-      "m": "POST",
-      "p": "/api/external-bots/inbox/read",
-      "auth": "token",
-      "prefix": false
-    },
-    {
-      "m": "GET",
-      "p": "/api/external-bots/deliveries",
-      "auth": "token",
-      "prefix": false
-    },
-    {
-      "m": "POST",
-      "p": "/api/external-bots/deliveries/archive",
-      "auth": "token",
-      "prefix": false
-    },
-    {
-      "m": "POST",
-      "p": "/api/external-bots/deliveries/cancel",
-      "auth": "token",
-      "prefix": false
-    },
-    {
-      "m": "POST",
-      "p": "/api/external-bots/deliveries/retry",
-      "auth": "token",
-      "prefix": false
-    },
-    {
-      "m": "POST",
-      "p": "/api/external-bots/retention/preview",
-      "auth": "token",
-      "prefix": false
-    },
-    {
-      "m": "POST",
-      "p": "/api/external-bots/retention/commit",
-      "auth": "token",
-      "prefix": false
-    },
-    {
-      "m": "POST",
-      "p": "/api/external-bots/callback/qq",
-      "auth": "external-callback",
-      "prefix": false
-    },
-    {
-      "m": "POST",
-      "p": "/api/external-bots/callback/feishu",
-      "auth": "external-callback",
-      "prefix": false
-    },
-    {
-      "m": "GET",
       "p": "/api/status",
       "auth": "open",
       "prefix": false
@@ -506,6 +408,12 @@
       "m": "POST",
       "p": "/api/chat/say",
       "auth": "token",
+      "prefix": false
+    },
+    {
+      "m": "GET",
+      "p": "/api/chat/follow",
+      "auth": "token-browser",
       "prefix": false
     },
     {
@@ -847,6 +755,18 @@
     {
       "m": "DELETE",
       "p": "/api/mcp/connectors",
+      "auth": "token",
+      "prefix": false
+    },
+    {
+      "m": "GET",
+      "p": "/api/mcp/claude-component",
+      "auth": "token",
+      "prefix": false
+    },
+    {
+      "m": "POST",
+      "p": "/api/mcp/claude-component",
       "auth": "token",
       "prefix": false
     },
@@ -1309,7 +1229,6 @@
         "dev-harness\\checkpoint-visibility.e2e.js",
         "dev-harness\\context-compact-v2.e2e.js",
         "dev-harness\\dom-smoke.e2e.js",
-        "dev-harness\\external-bot-gateway.e2e.js",
         "dev-harness\\external-code-diff.e2e.js",
         "dev-harness\\facts.static.e2e.js",
         "dev-harness\\help-menu.e2e.js",
@@ -1776,6 +1695,7 @@
         "dev-harness\\theme-default.browser.e2e.js",
         "dev-harness\\thread-arbiter.e2e.js",
         "dev-harness\\thread-batch.e2e.js",
+        "dev-harness\\thread-follow.browser.e2e.js",
         "dev-harness\\thread-say-in-flight.browser.e2e.js",
         "dev-harness\\thread-say.browser.e2e.js",
         "dev-harness\\thread-say.e2e.js",
@@ -2690,8 +2610,7 @@
       "coveredBy": [
         "dev-harness\\thread-relay-nested.e2e.js",
         "dev-harness\\thread-relay.browser.e2e.js",
-        "dev-harness\\thread-relay.e2e.js",
-        "dev-harness\\unit\\external-bots-retry-api.test.js"
+        "dev-harness\\thread-relay.e2e.js"
       ]
     },
     {
@@ -2709,8 +2628,7 @@
       "coveredBy": [
         "dev-harness\\thread-relay-nested.e2e.js",
         "dev-harness\\thread-relay.browser.e2e.js",
-        "dev-harness\\thread-relay.e2e.js",
-        "dev-harness\\unit\\external-bots-retry-api.test.js"
+        "dev-harness\\thread-relay.e2e.js"
       ]
     },
     {
@@ -3043,7 +2961,6 @@
       "coveredBy": [
         "dev-harness\\attachment-http-roundtrip.e2e.js",
         "dev-harness\\chat-ux-wave1.browser.e2e.js",
-        "dev-harness\\external-bots.browser.e2e.js",
         "dev-harness\\file-text-encoding.e2e.js",
         "dev-harness\\frontend-wave2.browser.e2e.js",
         "dev-harness\\media-image-http-lifecycle.e2e.js",
@@ -3170,7 +3087,6 @@
         "dev-harness\\event-stream-replay.browser.e2e.js",
         "dev-harness\\event-stream.e2e.js",
         "dev-harness\\exec-result-cache.e2e.js",
-        "dev-harness\\external-bots.browser.e2e.js",
         "dev-harness\\failover.e2e.js",
         "dev-harness\\fake-mcp-contract.e2e.js",
         "dev-harness\\focus-rail.browser.e2e.js",
@@ -3364,6 +3280,24 @@
         "dev-harness\\thread-say.e2e.js",
         "dev-harness\\tool-audit-r2-steward.e2e.js",
         "dev-harness\\turn-undo.browser.e2e.js"
+      ]
+    },
+    {
+      "kind": "exact",
+      "path": "/api/chat/follow",
+      "file": "13-http-router.js",
+      "handler": "handleApi",
+      "methods": [
+        "GET"
+      ],
+      "selfChecksToken": false,
+      "methodOverride": false,
+      "domain": "core-inline",
+      "auth": "token-browser",
+      "coveredBy": [
+        "dev-harness\\live-full-text.browser.e2e.js",
+        "dev-harness\\thread-follow.browser.e2e.js",
+        "dev-harness\\unit\\thread-follow.test.js"
       ]
     },
     {
@@ -3857,7 +3791,6 @@
       "domain": "work-data",
       "auth": "token",
       "coveredBy": [
-        "dev-harness\\unit\\external-bots-retry-api.test.js",
         "dev-harness\\unit\\net-errors.test.js",
         "dev-harness\\unit\\work-data-hygiene-http.test.js",
         "dev-harness\\unit\\work-data-production-browser.test.js",
@@ -3994,7 +3927,6 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\hyperlink-playback.browser.e2e.js",
-        "dev-harness\\unit\\external-bots-retry-api.test.js",
         "dev-harness\\unit\\hyperlink-window.test.js"
       ]
     },
@@ -4011,8 +3943,7 @@
       "domain": "mcp",
       "auth": "token",
       "coveredBy": [
-        "dev-harness\\hyperlink-project.browser.e2e.js",
-        "dev-harness\\unit\\external-bots-retry-api.test.js"
+        "dev-harness\\hyperlink-project.browser.e2e.js"
       ]
     },
     {
@@ -4028,8 +3959,7 @@
       "domain": "mcp",
       "auth": "token",
       "coveredBy": [
-        "dev-harness\\hyperlink-project.browser.e2e.js",
-        "dev-harness\\unit\\external-bots-retry-api.test.js"
+        "dev-harness\\hyperlink-project.browser.e2e.js"
       ]
     },
     {
@@ -4161,6 +4091,38 @@
         "dev-harness\\mcp-ops-gui.static.e2e.js",
         "dev-harness\\repo-hygiene.e2e.js",
         "dev-harness\\toolbox-discovery.e2e.js"
+      ]
+    },
+    {
+      "kind": "exact",
+      "path": "/api/mcp/claude-component",
+      "file": "13b-api-domain-routes.js",
+      "handler": "handleMcpApiRoutes",
+      "methods": [
+        "GET"
+      ],
+      "selfChecksToken": false,
+      "methodOverride": false,
+      "domain": "mcp",
+      "auth": "token",
+      "coveredBy": [
+        "dev-harness\\unit\\claude-component-entry.test.js"
+      ]
+    },
+    {
+      "kind": "exact",
+      "path": "/api/mcp/claude-component",
+      "file": "13b-api-domain-routes.js",
+      "handler": "handleMcpApiRoutes",
+      "methods": [
+        "POST"
+      ],
+      "selfChecksToken": false,
+      "methodOverride": false,
+      "domain": "mcp",
+      "auth": "token",
+      "coveredBy": [
+        "dev-harness\\unit\\claude-component-entry.test.js"
       ]
     },
     {
@@ -4860,9 +4822,6 @@
         "dev-harness\\event-stream-client.browser.e2e.js",
         "dev-harness\\event-stream-replay.browser.e2e.js",
         "dev-harness\\event-stream.e2e.js",
-        "dev-harness\\external-bot-setup.browser.e2e.js",
-        "dev-harness\\external-bots-control.e2e.js",
-        "dev-harness\\external-bots.browser.e2e.js",
         "dev-harness\\external-code-diff.e2e.js",
         "dev-harness\\fake-mcp-contract.e2e.js",
         "dev-harness\\file-guard.e2e.js",
@@ -4872,6 +4831,7 @@
         "dev-harness\\fixture-home.static.e2e.js",
         "dev-harness\\focus-rail.browser.e2e.js",
         "dev-harness\\foreign-turn-busy-guard.e2e.js",
+        "dev-harness\\former-bots.browser.e2e.js",
         "dev-harness\\frontend-domains.static.e2e.js",
         "dev-harness\\frontend-wave2.browser.e2e.js",
         "dev-harness\\frontend-wave3.browser.e2e.js",
@@ -5049,6 +5009,7 @@
         "dev-harness\\thread-batch.e2e.js",
         "dev-harness\\thread-brief.static.e2e.js",
         "dev-harness\\thread-commission.browser.e2e.js",
+        "dev-harness\\thread-follow.browser.e2e.js",
         "dev-harness\\thread-index-visibility.e2e.js",
         "dev-harness\\thread-memory.browser.e2e.js",
         "dev-harness\\thread-pages.browser.e2e.js",
@@ -5238,9 +5199,6 @@
         "dev-harness\\event-stream-client.browser.e2e.js",
         "dev-harness\\event-stream-replay.browser.e2e.js",
         "dev-harness\\event-stream.e2e.js",
-        "dev-harness\\external-bot-setup.browser.e2e.js",
-        "dev-harness\\external-bots-control.e2e.js",
-        "dev-harness\\external-bots.browser.e2e.js",
         "dev-harness\\external-code-diff.e2e.js",
         "dev-harness\\fake-mcp-contract.e2e.js",
         "dev-harness\\file-guard.e2e.js",
@@ -5250,6 +5208,7 @@
         "dev-harness\\fixture-home.static.e2e.js",
         "dev-harness\\focus-rail.browser.e2e.js",
         "dev-harness\\foreign-turn-busy-guard.e2e.js",
+        "dev-harness\\former-bots.browser.e2e.js",
         "dev-harness\\frontend-domains.static.e2e.js",
         "dev-harness\\frontend-wave2.browser.e2e.js",
         "dev-harness\\frontend-wave3.browser.e2e.js",
@@ -5427,6 +5386,7 @@
         "dev-harness\\thread-batch.e2e.js",
         "dev-harness\\thread-brief.static.e2e.js",
         "dev-harness\\thread-commission.browser.e2e.js",
+        "dev-harness\\thread-follow.browser.e2e.js",
         "dev-harness\\thread-index-visibility.e2e.js",
         "dev-harness\\thread-memory.browser.e2e.js",
         "dev-harness\\thread-pages.browser.e2e.js",
@@ -5508,8 +5468,7 @@
       "domain": "session",
       "auth": "token",
       "coveredBy": [
-        "dev-harness\\thread-workspace-group.browser.e2e.js",
-        "dev-harness\\unit\\external-bots-retry-api.test.js"
+        "dev-harness\\thread-workspace-group.browser.e2e.js"
       ]
     },
     {
@@ -5526,7 +5485,6 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\thread-batch.e2e.js",
-        "dev-harness\\unit\\external-bots-retry-api.test.js",
         "dev-harness\\unit\\frontend-failure-paths.test.js"
       ]
     },
@@ -5615,12 +5573,11 @@
         "dev-harness\\event-stream-client.browser.e2e.js",
         "dev-harness\\event-stream-replay.browser.e2e.js",
         "dev-harness\\event-stream.e2e.js",
-        "dev-harness\\external-bot-setup.browser.e2e.js",
-        "dev-harness\\external-bots-control.e2e.js",
         "dev-harness\\first-chat-provider-default.browser.e2e.js",
         "dev-harness\\fixture-home.static.e2e.js",
         "dev-harness\\focus-rail.browser.e2e.js",
         "dev-harness\\foreign-turn-busy-guard.e2e.js",
+        "dev-harness\\former-bots.browser.e2e.js",
         "dev-harness\\frontend-domains.static.e2e.js",
         "dev-harness\\frontend-wave2.browser.e2e.js",
         "dev-harness\\harness-friction.e2e.js",
@@ -6326,6 +6283,7 @@
       "domain": "intervention",
       "auth": "token-browser",
       "coveredBy": [
+        "dev-harness\\connector-questions.browser.e2e.js",
         "dev-harness\\event-stream-client.browser.e2e.js",
         "dev-harness\\event-stream-replay.browser.e2e.js",
         "dev-harness\\event-stream.e2e.js",
@@ -6345,6 +6303,7 @@
         "dev-harness\\steward-drawer.static.e2e.js",
         "dev-harness\\steward-shell-wave1.browser.e2e.js",
         "dev-harness\\thread-say.browser.e2e.js",
+        "dev-harness\\unit\\connector-questions.test.js",
         "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\net-errors.test.js",
         "dev-harness\\unit\\thread-one-entry.test.js",
@@ -7105,7 +7064,6 @@
       "domain": "steward",
       "auth": "token",
       "coveredBy": [
-        "dev-harness\\external-bot-setup.browser.e2e.js",
         "dev-harness\\first-screen-cls.browser.e2e.js",
         "dev-harness\\hyperlink-works.browser.e2e.js",
         "dev-harness\\steward-conversation.e2e.js",
@@ -7137,8 +7095,6 @@
         "dev-harness\\event-stream-client.browser.e2e.js",
         "dev-harness\\event-stream-pageshow.browser.e2e.js",
         "dev-harness\\event-stream.e2e.js",
-        "dev-harness\\external-bot-setup.browser.e2e.js",
-        "dev-harness\\external-bots.browser.e2e.js",
         "dev-harness\\foreign-turn-busy-guard.e2e.js",
         "dev-harness\\new-thread-engine-default.e2e.js",
         "dev-harness\\one-workbench-frame.browser.e2e.js",
@@ -7190,8 +7146,6 @@
       "coveredBy": [
         "dev-harness\\classic-window-live-steer.e2e.js",
         "dev-harness\\event-stream.e2e.js",
-        "dev-harness\\external-bot-setup.e2e.js",
-        "dev-harness\\external-bots.browser.e2e.js",
         "dev-harness\\foreign-turn-busy-guard.e2e.js",
         "dev-harness\\new-thread-engine-default.e2e.js",
         "dev-harness\\session-scratchpad.e2e.js",
@@ -7209,7 +7163,6 @@
         "dev-harness\\steward-runner.static.e2e.js",
         "dev-harness\\steward-viewing-gate.e2e.js",
         "dev-harness\\thread-batch.e2e.js",
-        "dev-harness\\unit\\external-owner-runner.test.js",
         "dev-harness\\unit\\privacy-display-http.test.js",
         "dev-harness\\unit\\steward-say-stream.test.js"
       ]
@@ -7471,324 +7424,6 @@
         "dev-harness\\unit\\scheduler-review-fixes.test.js",
         "dev-harness\\unit\\scheduler-tasks-work-data.test.js",
         "dev-harness\\unit\\steward-settings-kept.test.js"
-      ]
-    },
-    {
-      "kind": "exact",
-      "path": "/api/external-bots/callback/qq",
-      "file": "13w-external-bots.js",
-      "handler": "handleExternalBotApiRoutes",
-      "methods": [
-        "POST"
-      ],
-      "selfChecksToken": true,
-      "methodOverride": false,
-      "domain": "external-bots",
-      "auth": "external-callback",
-      "coveredBy": [
-        "dev-harness\\data-backup-locks.e2e.js",
-        "dev-harness\\external-bot-gateway.e2e.js",
-        "dev-harness\\external-bot-setup.e2e.js",
-        "dev-harness\\external-bots-retention.e2e.js",
-        "dev-harness\\external-bots.browser.e2e.js",
-        "dev-harness\\external-bots.e2e.js"
-      ]
-    },
-    {
-      "kind": "exact",
-      "path": "/api/external-bots/callback/feishu",
-      "file": "13w-external-bots.js",
-      "handler": "handleExternalBotApiRoutes",
-      "methods": [
-        "POST"
-      ],
-      "selfChecksToken": true,
-      "methodOverride": false,
-      "domain": "external-bots",
-      "auth": "external-callback",
-      "coveredBy": [
-        "dev-harness\\external-bot-gateway.e2e.js",
-        "dev-harness\\external-bot-setup.browser.e2e.js",
-        "dev-harness\\external-bots-control.e2e.js",
-        "dev-harness\\external-bots-retry.browser.e2e.js",
-        "dev-harness\\external-bots.browser.e2e.js",
-        "dev-harness\\external-bots.e2e.js"
-      ]
-    },
-    {
-      "kind": "exact",
-      "path": "/api/external-bots/setup",
-      "file": "13w-external-bots.js",
-      "handler": "handleExternalBotApiRoutes",
-      "methods": [
-        "GET"
-      ],
-      "selfChecksToken": false,
-      "methodOverride": false,
-      "domain": "external-bots",
-      "auth": "token",
-      "coveredBy": [
-        "dev-harness\\data-backup-locks.e2e.js",
-        "dev-harness\\external-bot-discovery.e2e.js",
-        "dev-harness\\external-bot-setup.browser.e2e.js",
-        "dev-harness\\external-bot-setup.e2e.js",
-        "dev-harness\\unit\\external-bots-ui.test.js"
-      ]
-    },
-    {
-      "kind": "exact",
-      "path": "/api/external-bots/setup",
-      "file": "13w-external-bots.js",
-      "handler": "handleExternalBotApiRoutes",
-      "methods": [
-        "POST"
-      ],
-      "selfChecksToken": false,
-      "methodOverride": false,
-      "domain": "external-bots",
-      "auth": "token",
-      "coveredBy": [
-        "dev-harness\\data-backup-locks.e2e.js",
-        "dev-harness\\external-bot-discovery.e2e.js",
-        "dev-harness\\external-bot-setup.browser.e2e.js",
-        "dev-harness\\external-bot-setup.e2e.js",
-        "dev-harness\\unit\\external-bots-ui.test.js"
-      ]
-    },
-    {
-      "kind": "exact",
-      "path": "/api/external-bots/credentials",
-      "file": "13w-external-bots.js",
-      "handler": "handleExternalBotApiRoutes",
-      "methods": [
-        "POST"
-      ],
-      "selfChecksToken": false,
-      "methodOverride": false,
-      "domain": "external-bots",
-      "auth": "token",
-      "coveredBy": [
-        "dev-harness\\data-backup-locks.e2e.js",
-        "dev-harness\\external-bot-setup.e2e.js",
-        "dev-harness\\unit\\external-bot-setup-ui.test.js"
-      ]
-    },
-    {
-      "kind": "exact",
-      "path": "/api/external-bots/discover",
-      "file": "13w-external-bots.js",
-      "handler": "handleExternalBotApiRoutes",
-      "methods": [
-        "POST"
-      ],
-      "selfChecksToken": false,
-      "methodOverride": false,
-      "domain": "external-bots",
-      "auth": "token",
-      "coveredBy": [
-        "dev-harness\\external-bot-discovery.e2e.js",
-        "dev-harness\\unit\\external-bots-ui.test.js"
-      ]
-    },
-    {
-      "kind": "exact",
-      "path": "/api/external-bots/connections",
-      "file": "13w-external-bots.js",
-      "handler": "handleExternalBotApiRoutes",
-      "methods": [
-        "GET"
-      ],
-      "selfChecksToken": false,
-      "methodOverride": false,
-      "domain": "external-bots",
-      "auth": "token",
-      "coveredBy": [
-        "dev-harness\\data-backup-locks.e2e.js",
-        "dev-harness\\external-bot-discovery.e2e.js",
-        "dev-harness\\external-bot-gateway.e2e.js",
-        "dev-harness\\external-bot-setup.browser.e2e.js",
-        "dev-harness\\external-bot-setup.e2e.js",
-        "dev-harness\\external-bots-control.e2e.js",
-        "dev-harness\\external-bots-retry.browser.e2e.js",
-        "dev-harness\\external-bots.browser.e2e.js",
-        "dev-harness\\external-bots.e2e.js"
-      ]
-    },
-    {
-      "kind": "exact",
-      "path": "/api/external-bots/connections",
-      "file": "13w-external-bots.js",
-      "handler": "handleExternalBotApiRoutes",
-      "methods": [
-        "POST"
-      ],
-      "selfChecksToken": false,
-      "methodOverride": false,
-      "domain": "external-bots",
-      "auth": "token",
-      "coveredBy": [
-        "dev-harness\\data-backup-locks.e2e.js",
-        "dev-harness\\external-bot-discovery.e2e.js",
-        "dev-harness\\external-bot-gateway.e2e.js",
-        "dev-harness\\external-bot-setup.browser.e2e.js",
-        "dev-harness\\external-bot-setup.e2e.js",
-        "dev-harness\\external-bots-control.e2e.js",
-        "dev-harness\\external-bots-retry.browser.e2e.js",
-        "dev-harness\\external-bots.browser.e2e.js",
-        "dev-harness\\external-bots.e2e.js"
-      ]
-    },
-    {
-      "kind": "exact",
-      "path": "/api/external-bots/deliveries",
-      "file": "13w-external-bots.js",
-      "handler": "handleExternalBotApiRoutes",
-      "methods": [
-        "GET"
-      ],
-      "selfChecksToken": false,
-      "methodOverride": false,
-      "domain": "external-bots",
-      "auth": "token",
-      "coveredBy": [
-        "dev-harness\\external-bots-control.e2e.js",
-        "dev-harness\\external-bots-retention.e2e.js",
-        "dev-harness\\external-bots-retry.browser.e2e.js",
-        "dev-harness\\external-bots.browser.e2e.js",
-        "dev-harness\\unit\\external-bots-retry-api.test.js",
-        "dev-harness\\unit\\external-bots-ui.test.js"
-      ]
-    },
-    {
-      "kind": "exact",
-      "path": "/api/external-bots/deliveries/archive",
-      "file": "13w-external-bots.js",
-      "handler": "handleExternalBotApiRoutes",
-      "methods": [
-        "POST"
-      ],
-      "selfChecksToken": false,
-      "methodOverride": false,
-      "domain": "external-bots",
-      "auth": "token",
-      "coveredBy": [
-        "dev-harness\\external-bots-control.e2e.js",
-        "dev-harness\\unit\\external-bots-ui.test.js"
-      ]
-    },
-    {
-      "kind": "exact",
-      "path": "/api/external-bots/deliveries/retry",
-      "file": "13w-external-bots.js",
-      "handler": "handleExternalBotApiRoutes",
-      "methods": [
-        "POST"
-      ],
-      "selfChecksToken": false,
-      "methodOverride": false,
-      "domain": "external-bots",
-      "auth": "token",
-      "coveredBy": [
-        "dev-harness\\external-bots-control.e2e.js",
-        "dev-harness\\external-bots-retention.e2e.js",
-        "dev-harness\\external-bots-retry.browser.e2e.js",
-        "dev-harness\\unit\\external-bots-retry-api.test.js",
-        "dev-harness\\unit\\external-bots-ui.test.js"
-      ]
-    },
-    {
-      "kind": "exact",
-      "path": "/api/external-bots/deliveries/cancel",
-      "file": "13w-external-bots.js",
-      "handler": "handleExternalBotApiRoutes",
-      "methods": [
-        "POST"
-      ],
-      "selfChecksToken": false,
-      "methodOverride": false,
-      "domain": "external-bots",
-      "auth": "token",
-      "coveredBy": [
-        "dev-harness\\external-bots-control.e2e.js",
-        "dev-harness\\external-bots-retention.e2e.js",
-        "dev-harness\\external-bots.browser.e2e.js",
-        "dev-harness\\unit\\external-bots-retry-api.test.js",
-        "dev-harness\\unit\\external-bots-ui.test.js"
-      ]
-    },
-    {
-      "kind": "exact",
-      "path": "/api/external-bots/retention/preview",
-      "file": "13w-external-bots.js",
-      "handler": "handleExternalBotApiRoutes",
-      "methods": [
-        "POST"
-      ],
-      "selfChecksToken": false,
-      "methodOverride": false,
-      "domain": "external-bots",
-      "auth": "token",
-      "coveredBy": [
-        "dev-harness\\external-bots-retention.e2e.js",
-        "dev-harness\\unit\\external-bots-retention-api.test.js",
-        "dev-harness\\unit\\external-bots-ui.test.js"
-      ]
-    },
-    {
-      "kind": "exact",
-      "path": "/api/external-bots/retention/commit",
-      "file": "13w-external-bots.js",
-      "handler": "handleExternalBotApiRoutes",
-      "methods": [
-        "POST"
-      ],
-      "selfChecksToken": false,
-      "methodOverride": false,
-      "domain": "external-bots",
-      "auth": "token",
-      "coveredBy": [
-        "dev-harness\\external-bots-retention.browser.e2e.js",
-        "dev-harness\\external-bots-retention.e2e.js",
-        "dev-harness\\unit\\external-bots-retention-api.test.js",
-        "dev-harness\\unit\\external-bots-ui.test.js"
-      ]
-    },
-    {
-      "kind": "exact",
-      "path": "/api/external-bots/inbox",
-      "file": "13w-external-bots.js",
-      "handler": "handleExternalBotApiRoutes",
-      "methods": [
-        "GET"
-      ],
-      "selfChecksToken": false,
-      "methodOverride": false,
-      "domain": "external-bots",
-      "auth": "token",
-      "coveredBy": [
-        "dev-harness\\external-bot-setup.browser.e2e.js",
-        "dev-harness\\external-bot-setup.e2e.js",
-        "dev-harness\\external-bots-control.e2e.js",
-        "dev-harness\\external-bots-retry.browser.e2e.js",
-        "dev-harness\\external-bots.browser.e2e.js",
-        "dev-harness\\external-bots.e2e.js",
-        "dev-harness\\unit\\external-bots-ui.test.js"
-      ]
-    },
-    {
-      "kind": "exact",
-      "path": "/api/external-bots/inbox/read",
-      "file": "13w-external-bots.js",
-      "handler": "handleExternalBotApiRoutes",
-      "methods": [
-        "POST"
-      ],
-      "selfChecksToken": false,
-      "methodOverride": false,
-      "domain": "external-bots",
-      "auth": "token",
-      "coveredBy": [
-        "dev-harness\\external-bots.e2e.js"
       ]
     }
   ],

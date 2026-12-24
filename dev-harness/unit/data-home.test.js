@@ -230,6 +230,15 @@ test('a record of the move that is busy stops the start, a damaged one shows the
   { const { w, file } = await half('restored'); fs.writeFileSync(file, 'x'); const me = await w.serve(); assert.equal(which(me.root), CURRENT); assert.ok((await me.api.oldCopies()).some(row => /workbench-old-[\d-]+$/.test(row.path) && row.why === 'kind')); }
 });
 
+// 3.3: the program does not rewrite the messages of the former bots any more, so an old folder can hold the only copy.
+test('messages of the former bots count when folders are compared, their keys do not', async t => {
+  for (const [changed, removable] of [['external-bots/state-v1.json', false], ['external-bot-credentials.json', true]]) {
+    const w = world(t), other = path.join(w.user, 'zweites'); for (const name of ['external-bots/state-v1.json', 'external-bot-credentials.json']) put(path.join(w.start, ...name.split('/')), '{"seit":"Dienstag"}');
+    copy(w.start, other); put(path.join(other, ...changed.split('/')), '{"seit":"Montag"}'); const me = await w.serve(); assert.equal(me.root, w.start); await me.api.switchTo({ target: other }, ctx()); me.end();
+    const row = (await (await w.serve()).api.oldCopies({ measure: true })).find(item => item.path === w.start); assert.deepEqual([row.removable, row.only], removable ? [true, undefined] : [false, changed], changed);
+  }
+});
+
 test('a registered folder on a disk that is away is still known after a switch', async t => {
   const w = world(t), away = w.start + ' weg'; fs.renameSync(w.start, away); const other = path.join(w.user, 'anderes'); put(path.join(other, 'config.json'), '{"which":"other"}'); const me = await w.serve(); assert.equal(me.root, w.usual); await me.api.switchTo({ target: other }, ctx()); me.end(); fs.renameSync(away, w.start);
   const row = (await (await w.serve()).api.oldCopies({ measure: true })).find(item => item.path === w.start); assert.deepEqual([row.reason, row.removable, row.why], ['switched', false, 'only']);
@@ -277,4 +286,23 @@ test('files that chats name below a former place are found below the present one
   assert.equal(await me.api.current('C:\\Früher\\data\\uploads\\file_1\\bild.png'), here); assert.equal(await me.api.current('C:\\Früher\\data\\.work-data\\generations\\' + 'b'.repeat(48) + '\\uploads\\file_1\\bild.png'), here); for (const other of ['C:\\Früher\\data\\config.json', 'C:\\Anderes\\uploads\\file_1\\bild.png', 'C:\\Früher\\data\\uploads\\..\\config.json', 'C:\\Früher\\data2\\uploads\\file_1\\bild.png', 'uploads\\file_1\\bild.png']) assert.equal(await me.api.current(other), null, other);
   // Windows does not tell apart letters and slashes, on the computer where the chat was written; and a former place of this one.
   assert.equal(await me.api.current('c:/früher/DATA/uploads/file_1/bild.png'), here); assert.equal(await me.api.current(path.join(w.dir, 'weg', 'uploads', 'file_1', 'bild.png')), here);
+});
+
+// Every start takes the lock of its data folder for a few milliseconds before it does anything else. Two starts at the same moment
+// after a kill saw each other's, and both passed over the move. held(): the lock of a folder is somebody else's for so many looks.
+const held = (w, dir, looks) => { const key = path.resolve(dir).toLowerCase(), has = w.locked.has.bind(w.locked); w.locked.has = root => root === key && looks-- > 0 || has(root); };
+const killedMove = async (t, setup, hit) => { const w = world(t, { setup }), me = await w.serve(); assert.equal(await killedAt(1, () => me.api.bringHome({}, ctx()), hit(w)), 'killed'); me.end(); return w; };
+const atRecord = w => (name, file) => name === 'unlink' && file === w.record, between = w => (name, from, to) => name === 'rename' && to === w.usual;
+
+test('two starts at the same moment after a kill: the move is finished, not passed over', async t => {
+  for (const [setup, hit] of [['restored', atRecord], ['restored', between], ['generation', between]]) {
+    const w = await killedMove(t, setup, hit); assert.equal(fs.existsSync(w.usual), hit === atRecord); held(w, w.away ? w.start : w.usual, 1);
+    const me = await w.serve(), at = setup + ' ' + hit.name; assert.equal(me.root, w.usual, at); assert.equal(which(me.root), CURRENT, at + ': no empty folder'); assert.equal(read(path.join(activeOf(me.root), 'sessions', 'chat.json')), 'chat', at);
+    assert.ok(!fs.readdirSync(path.join(w.user, '.ruyi')).some(name => name.startsWith('data-move')), at + ': finished'); me.end();
+  }
+});
+
+test('a folder that stays in use: the start goes on with the former data, but makes no folder where the data is only missing for the moment', async t => {
+  const there = await killedMove(t, 'restored', atRecord); held(there, there.start, Infinity); assert.equal(await there.boot().api.finishAtStart(), null); assert.equal(which(there.start), CURRENT);
+  const gone = await killedMove(t, 'generation', between), before = names(gone); held(gone, gone.usual, Infinity); await assert.rejects(gone.boot().api.finishAtStart(), code('move_unfinished')); assert.equal(names(gone), before);
 });
