@@ -178,13 +178,13 @@ for (const how of ['is switched off', 'has no status tool']) test('a component t
   await use(engine, other)('kimodo_status', { id: 'ab'.repeat(16) });
 });
 
-test('after work data was encrypted, the late end of a job is not written down', async () => {
+test('after privacy protection was switched on, the late end of a job is not written down', async () => {
   const engine = motion(), ctx = thread('singer'), other = thread('dancer');
   register('songs', gpu);
   const answers = { song_make: running('song-5'), song_status: { ok: true, id: 'song-5', state: 'failed', error: 'Private words.' }, song_cancel: running('song-5') }, songs = connect('songs', answers);
   await use(songs, ctx)('song_make', { rlinkWait: 0 });
   const folder = path.join(data, 'hyperlink'), all = () => fs.readdirSync(folder).flatMap(d => fs.readdirSync(path.join(folder, d)).map(f => fs.readFileSync(path.join(folder, d, f), 'utf8'))).join();
-  fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ ...config, workDataEncryptionV1: true }));
+  fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ ...config, privacyModeV1: 'strict' }));
   try { await later(3000, () => link.askHolders()); assert.doesNotMatch(all(), /Private words/); }
   finally { fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify(config)); }
   const slot = link.admit('asr-shim', { sessionId: 'x' }, true);
@@ -394,8 +394,8 @@ test('a job that was stopped before the component answered still gets its record
   assert.deepEqual([row?.state, !!row?.holdsGpu], ['running', true], 'so the user finds it and can free the card');
   assert.match((await use(engine, other)('kimodo_generate', { rlinkWait: 0 })).hint, /user can free/);
   await link.inspect({ action: 'release', run: row.run }, { ...ctx, recheckProject: async () => true }, config);
-  // With encrypted work data there is no record, so nobody is sent to look for one.
-  const locked = { ...config, workDataEncryptionV1: true }, quiet = connect('songs', { song_make: running('song-12'), song_status: running('song-12'), song_cancel: running('song-12') });
+  // With privacy protection there is no record, so nobody is sent to look for one.
+  const locked = { ...config, privacyModeV1: 'strict' }, quiet = connect('songs', { song_make: running('song-12'), song_status: running('song-12'), song_cancel: running('song-12') });
   await link.call(quiet.client, { serverId: quiet.server, toolName: 'song_make' }, { rlinkWait: 0 }, { ...ctx, config: locked });
   const busy = await use(engine, other)('kimodo_generate', { rlinkWait: 0 });
   assert.equal(busy.code, 'resource_busy');

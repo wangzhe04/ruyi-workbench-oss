@@ -128,7 +128,7 @@ RuyiHyperLink.page = async function handleHyperLinkProject(req,res,media) {
     const before=await state();
     if (!before) return send(res,apiSessionNotFound());
     const {ctx,config,editAllowed,stamp}=before;
-    if (!stamp) return send(res,apiFailure(config.workDataEncryptionV1?'rlink.protected':'rlink.disabled',{},'Project history unavailable.',403));
+    if (!stamp) return send(res,apiFailure('rlink.disabled',{},'Project history unavailable.',403));
     if (before.gone) return send(res,apiFailure('rlink.home',{},'This folder has no works of this thread that can be shown.',404));
     if (select && !editAllowed) return send(res,apiFailure('rlink.denied',{},'Use the authorized selection tool in this session.',403));
     ctx.recheckProject=async()=>{

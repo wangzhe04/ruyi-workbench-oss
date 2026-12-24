@@ -46760,7 +46760,7 @@ Object.assign(RuyiHyperLink, (() => {
     if (!enabled(config) || link?.schema !== schema) return undefined;
     try {
       const row = access(config, ctx).get(link.profile), identity = row?.identity;
-      if (!identity || config.workDataEncryptionV1) return { ...link, recorded: false };
+      if (!identity) return { ...link, recorded: false };
       const run = short(JSON.stringify([identity, link]));
       const item = await put(row.module, await project(ctx), compact(row.module, link, run, identity));
       const heard = (link.sources||link.artifacts)?.[0]?.sha256;
@@ -46800,7 +46800,7 @@ Object.assign(RuyiHyperLink, (() => {
   async function note({module,entry,toolRow,name,args,result,ctx,config,asked=0,own=false}) {
     try {
       const spec = toolRow(name), id = result?.id ?? (result?.ok === false && args?.[spec?.id]);
-      if (!enabled(config) || config.workDataEncryptionV1 || !['submit','status','cancel'].includes(spec?.role) || !module.jobId(id)) return;
+      if (!enabled(config) || !['submit','status','cancel'].includes(spec?.role) || !module.jobId(id)) return;
       if (spec.role !== 'submit' && args?.[spec.id] !== id) return;
       const answer = ending(module, settled(result)), studio = studioOf(module, entry), lost = !answer.ok && own && await unknownJob(module, studio.root, id, answer);
       if (!answer.ok && !lost) return;
@@ -46857,7 +46857,7 @@ Object.assign(RuyiHyperLink, (() => {
   // answered. names: how the tool may be called there (mcp__<server>__<tool>).
   const overheard=(names,input,content,ctx)=>HyperLinkThreads.hear(ctx.session?.id,writeOverheard(names,input,content,ctx));
   async function writeOverheard(names, input, content, {session, config, workingDir}) {
-    if (!session || !enabled(config) || config.workDataEncryptionV1) return;
+    if (!session || !enabled(config)) return;
     const m = names.map(name => /^mcp__(toolbox-[a-z0-9-]{1,40})__([A-Za-z0-9_.-]{1,64})$/.exec(String(name||''))).find(Boolean);
     const found = m && moduleFor(m[1], config), ctx = {session, workingDir}, entry = found && entryFor(found.module, config, ctx);
     if (!entry || !mcpToolAllowed(entry, m[2])) return;
@@ -47045,11 +47045,11 @@ Object.assign(RuyiHyperLink, (() => {
   // so, {gone} when this thread may not know any more, and {} for no answer. Without a connection only the state file of
   // the component tells, so there is an end without a checked record.
   async function lookAfter(job, config) {
-    const found = enabled(config) && !config.workDataEncryptionV1 ? moduleFor(job.server, config) : null, entry = found && entryFor(found.module, config, job.ctx);
+    const found = enabled(config) ? moduleFor(job.server, config) : null, entry = found && entryFor(found.module, config, job.ctx);
     if (!entry) {
       // Its component was replaced by a version that waits for an update: nobody can be asked now, but the job is not forgotten,
       // and its own state file can still tell the end.
-      const late = enabled(config) && !config.workDataEncryptionV1 && componentsWaiting(config).find(c => c.id === job.module.component), known = late && toolboxMcpEntry(late);
+      const late = enabled(config) && componentsWaiting(config).find(c => c.id === job.module.component), known = late && toolboxMcpEntry(late);
       if (!known) return {gone:true};
       const {ended} = await filesSay(job.module, studioOf(job.module, known).root, job.id);
       return {waits:componentUpdateNote(late.id, config), ...(ended ? {state:ended} : {})};
@@ -47186,7 +47186,7 @@ Object.assign(RuyiHyperLink, (() => {
                 // The history learns the end too, whoever asked.
                 tell: (answer, config) => note({module,entry,toolRow,name:statusTool,args:about(result.id),result:answer,ctx,config,asked:Date.now(),own:true}) });
               reserve(key, slot.owner);
-              slot.owner.listed = !!ctx.session && enabled(ctx.config) && !ctx.config.workDataEncryptionV1;
+              slot.owner.listed = !!ctx.session && enabled(ctx.config);
             }
             // Stop was pressed before the component answered, so nobody wrote the job down. note checks the settings of now.
             if (left && spec.role === 'submit' && ctx.session) {
@@ -47248,7 +47248,7 @@ Object.assign(RuyiHyperLink, (() => {
     // A component that takes a request key gives the job an id that is known before anything is sent.
     const keyName = submits ? module.keyOf(toolRow(name), properties) : '';
     let dir;
-    try { if (!ctx.config.workDataEncryptionV1) dir = await project(ctx); } catch { /* the actual component is still usable */ }
+    try { dir = await project(ctx); } catch { /* the actual component is still usable */ }
     if (rlinkBrief!==undefined) {
       if (!dir || !ctx.canPoll?.(ctx.config) || !mcpToolAllowed(entry,statusTool) || !mcpToolAllowed(client,statusTool) ||
           !module.brief.ready(client) || name!==statusTool && !keyName)
@@ -47291,8 +47291,6 @@ Object.assign(RuyiHyperLink, (() => {
       replaced = false;
       try { if (ctx.recheck) await ctx.recheck(); } catch (error) { denied = { error }; }
       const current = await readConfig();
-      // Before any receipt of a refusal, too.
-      if (current.workDataEncryptionV1) dir = null;
       if (denied) throw denied.error;
       if (active(current) && (!managed || dir && ctx.canPoll(current)) && (!polling || ctx.canPoll(current))) return true;
       const now = entryFor(module, current, ctx);
@@ -47484,7 +47482,7 @@ Object.assign(RuyiHyperLink, (() => {
     return waiting.length?{waitingForUpdate:waiting}:{};
   }
   function capabilities(args,open,config) {
-    const persistence=!config.workDataEncryptionV1, version='2.0.0';
+    const persistence=true, version='2.0.0';
     const profiles=[...open.rows.values()].filter(row=>row.identity && !row.module.quiet?.(config)).map(row=>row.module.id);
     const about={schema,version,persistence,profiles,help,open,offered};
     const all=[...open.rows.values()].filter(row=>row.module.guides), guides=all.filter(row=>row.identity);
@@ -47517,13 +47515,14 @@ Object.assign(RuyiHyperLink, (() => {
     })};
   }
   async function inspect(args, ctx, config, select = false) {
-    if (!enabled(config) || config?.workDataEncryptionV1) { HyperLinkIndex.clear(); HyperLinkTickets.clear(); }
-    if (!enabled(config)) return problem('disabled', 'HyperLink unavailable for this context.');
+    if (!enabled(config)) {
+      HyperLinkIndex.clear(); HyperLinkTickets.clear();
+      return problem('disabled', 'HyperLink unavailable for this context.');
+    }
     ctx?.signal?.throwIfAborted();
     const open = access(config, ctx), {of} = open;
     if (!select && args.action==='capabilities') return capabilities(args,open,config);
     if (!select && args.action==='modules') return modules(open);
-    if (config.workDataEncryptionV1) return problem('protected', 'HyperLink receipt history is disabled for encrypted work data.');
     // An action that only one module has. A named profile decides, otherwise the first module that has it.
     const special = (action, profile) => {
       for (const row of open.rows.values()) if (row.module.actions && Object.hasOwn(row.module.actions,action) && (!profile || row.module.id===profile)) return row;
@@ -47912,7 +47911,7 @@ Object.assign(RuyiHyperLink, (() => {
   // cannot choose a root, path, file extension, arbitrary MCP server or command.
   async function artifactBytes(args,ctx,config,download) {
     const parsed=parseRef(args.ref);
-    if (!enabled(config)||config.workDataEncryptionV1||!parsed||typeof args.sha256!=='string'||!digestPattern.test(args.sha256)) return null;
+    if (!enabled(config)||!parsed||typeof args.sha256!=='string'||!digestPattern.test(args.sha256)) return null;
     const open=access(config,ctx), dir=await project(ctx);
     const lookup=async id=>{
       const row=await open.read(dir,id+'.json');
@@ -47942,7 +47941,7 @@ Object.assign(RuyiHyperLink, (() => {
   // Pictures, films and sound of an enabled component, for the ordinary file preview (chat, Artifacts tab). A component
   // keeps them in its own studio, outside every workspace. `real` is a resolved path; nothing else there is readable.
   async function studioMedia(real, config) {
-    if (config.workDataEncryptionV1 || !HyperLinkFiles.playable(real)) return false;
+    if (!HyperLinkFiles.playable(real)) return false;
     const waiting = componentsWaiting(config);
     for (const {module,component} of RuyiHyperLinkModules.list([...enabledToolboxComponents(config), ...waiting])) {
       const entry = module?.files && (waiting.includes(component) ? toolboxMcpEntry(component) : entryFor(module, config));   // whatever the thread may call: the file is there and belongs to the person
@@ -47960,7 +47959,7 @@ Object.assign(RuyiHyperLink, (() => {
   const preview=async(args,ctx,config)=>(await artifactBytes(args,ctx,config,false))?.bytes||null;
   const master=(args,ctx,config)=>artifactBytes(args,ctx,config,true);
   function scopeStamp(config,ctx) {
-    return enabled(config) && !config.workDataEncryptionV1 ? sha(JSON.stringify([ctx.session.cwd,
+    return enabled(config) ? sha(JSON.stringify([ctx.session.cwd,
       ...[...access(config,ctx).rows.values()].map(row=>row.module.id+row.identity+(row.limited?'!':''))])) : '';
   }
   // The components a person may look at and this thread may not call, and the one whose library answers when none is named.
@@ -48055,7 +48054,7 @@ Object.assign(RuyiHyperLink, (() => {
   // asks this before it opens the files of such a component: what was made for a project belongs to that project.
   async function made({id,jobId}, ctx, config) {
     try {
-      if (process.env.RUYI_HYPERLINK==='0' || config.workDataEncryptionV1) return false;
+      if (process.env.RUYI_HYPERLINK==='0') return false;
       // Reading a finished file needs no running program: it does not matter whether the component is switched on now.
       const component=bundledComponentOf(id), module=component && RuyiHyperLinkModules.declared(component)?.module;
       if (!module?.studio?.(null)) return false;
@@ -48076,7 +48075,7 @@ Object.assign(RuyiHyperLink, (() => {
   // have been changed. What cannot be looked up stays as it was written.
   async function worksNow(works, ctx, config) {
     const list = (Array.isArray(works) ? works : []).filter(work => idPattern.test(work?.run)).slice(0, 12);
-    if (!list.length || !enabled(config) || config.workDataEncryptionV1) return list;
+    if (!list.length || !enabled(config)) return list;
     try {
       const open = access(config, ctx), dir = await project(ctx);
       return await Promise.all(list.map(async work => {
@@ -49593,7 +49592,7 @@ Object.assign(RuyiHyperLink,{
     // file_read has already applied its normal path and role guards. Hash a
     // bounded local snapshot. Never store file names, subtitles or raw bytes.
     async record(file,ctx,config) {
-      if (!enabled(config) || config.workDataEncryptionV1) return problem('disabled', 'Local asset receipts disabled.');
+      if (!enabled(config)) return problem('disabled', 'Local asset receipts disabled.');
       // Same containers as MediaInspection's video formats (11d).
       const type = /\.(mp4|m4v|mov|mkv|webm|avi)$/i.test(file) ? 'video' :
         /\.(wav|mp3|m4a|flac|ogg|aac|opus)$/i.test(file) ? 'audio' :
@@ -49618,7 +49617,7 @@ Object.assign(RuyiHyperLink,{
         link.timeline=cues;
       }
       const latest = await readConfig();
-      if (!enabled(latest) || latest.workDataEncryptionV1) return problem('changed','Project access changed.');
+      if (!enabled(latest)) return problem('changed','Project access changed.');
       const rlink = await capture(link, ctx, latest, real);
       return rlink?.run ? { ok:true, rlink, contentReadByModel:false } : problem('unavailable','Asset was not recorded.');
     }
@@ -110911,7 +110910,7 @@ RuyiHyperLink.page = async function handleHyperLinkProject(req,res,media) {
     const before=await state();
     if (!before) return send(res,apiSessionNotFound());
     const {ctx,config,editAllowed,stamp}=before;
-    if (!stamp) return send(res,apiFailure(config.workDataEncryptionV1?'rlink.protected':'rlink.disabled',{},'Project history unavailable.',403));
+    if (!stamp) return send(res,apiFailure('rlink.disabled',{},'Project history unavailable.',403));
     if (before.gone) return send(res,apiFailure('rlink.home',{},'This folder has no works of this thread that can be shown.',404));
     if (select && !editAllowed) return send(res,apiFailure('rlink.denied',{},'Use the authorized selection tool in this session.',403));
     ctx.recheckProject=async()=>{

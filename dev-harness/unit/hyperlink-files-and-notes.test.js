@@ -176,7 +176,7 @@ test('when the command-line engine runs the component itself, only what the stud
   const forged = structuredClone(answer); forged.rlink.artifacts[0].sha256 = hash('something else');
   await say('kimodo_status', { id: job }, forged);
   assert.deepEqual(await jobs(ctx), []);
-  await say('kimodo_status', { id: job }, answer, { ...config, workDataEncryptionV1: true });
+  await say('kimodo_status', { id: job }, answer, { ...config, privacyModeV1: 'strict' });
   await say('kimodo_status', { id: 'cd'.repeat(16) }, answer);
   await link.overheard(['Bash', 'mcp__other__kimodo_status'], { id: job }, JSON.stringify(answer), { session: ctx.session, workingDir: ctx.workingDir, config });
   assert.deepEqual(await jobs(ctx), []);
