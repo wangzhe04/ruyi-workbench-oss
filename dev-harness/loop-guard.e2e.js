@@ -60,7 +60,7 @@ function writeConfig(home, fakePort) {
   fs.writeFileSync(target, 'loop guard fixture content');
   writeConfig(HOME, FAKE_PORT);
   // Same file_write call 16 times (edit tier). v2.7.1 opt#2: 5x 不再立即硬停 -- 先注入恢复指令+重置计数,最多 2 轮恢复
-  // (LOOP_RECOVERY_MAX=2),第 3 次 5x 命中才硬停。故 4+1+4+1+4+1 = 15 次调用后 hard abort,第 16 条留给 turn2。
+  // (06x LOOP_GUARD_LIMITS.RECOVERY_MAX = 2),第 3 次 5x 命中才硬停。故 4+1+4+1+4+1 = 15 次调用后 hard abort,第 16 条留给 turn2。
   const step = { name: 'file_write', args: { path: target, content: 'loop guard fixture content' } };
   const seq = JSON.stringify(Array.from({ length: 16 }, () => step));
   const fake = cp.spawn(process.execPath, [path.join(HERE, 'fake-openai.js')], { env: { ...process.env, FAKE_OPENAI_PORT: String(FAKE_PORT), FAKE_TOOL_SEQUENCE: seq }, windowsHide: true });

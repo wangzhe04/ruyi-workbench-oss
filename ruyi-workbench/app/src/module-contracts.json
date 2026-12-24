@@ -11217,6 +11217,44 @@
       ]
     },
     {
+      "file": "06x-tool-batch.js",
+      "layer": "engine",
+      "provides": [
+        "LOOP_GUARD_KINDS",
+        "LOOP_GUARD_LIMITS",
+        "NO_PROGRESS_WARN_AT",
+        "PARALLEL_READ_NEUTRAL",
+        "TOOL_ARGS_CONTEXT_FULL",
+        "ToolBatchHooks",
+        "closeLastToolBatch",
+        "createLoopGuard",
+        "createToolBatchLedger",
+        "createToolCallCheck",
+        "createToolCallIds",
+        "planParallelReadIsland",
+        "readAhead",
+        "remindInResult",
+        "toolArgsRefusal",
+        "toolResultRow"
+      ],
+      "requires": [
+        {
+          "provider": "04i-provider-wire.js",
+          "symbol": "providerWireContextExceeded",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04i-provider-wire.js",
+          "symbol": "providerWireOutputLimited",
+          "kinds": [
+            "call"
+          ]
+        }
+      ]
+    },
+    {
       "file": "06y-tool-directory.js",
       "layer": "engine",
       "provides": [
@@ -11326,7 +11364,6 @@
         "DESKTOP_MCP_SERVER_ID",
         "FAILOVER_CONNECT_CODES",
         "FAILOVER_HTTP_STATUSES",
-        "LOOP_GUARD_LIMITS",
         "LOOP_POLLING_TOOLS",
         "MAIL_GLOBAL_MAX",
         "MAIL_PER_SENDER_MAX",
@@ -11833,6 +11870,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "isProviderToolArgsObject",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "registerIntervention",
           "kinds": [
             "call"
@@ -12240,6 +12284,20 @@
         },
         {
           "provider": "06-provider-engine.js",
+          "symbol": "EXPLORATORY_TOOLS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
+          "symbol": "resultFingerprint",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
           "symbol": "TOOL_REQUIRES",
           "kinds": [
             "read"
@@ -12327,6 +12385,13 @@
           "symbol": "stewardToolPermanentlyExempt",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "06x-tool-batch.js",
+          "symbol": "ToolBatchHooks",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -12636,6 +12701,7 @@
         "stewardThreadLastRunIncomplete",
         "structuredJsonCandidates",
         "structuredOfNode",
+        "subAgentGateRefusal",
         "summarizeAgentWorkflowRun",
         "syncRunEventSeq",
         "syncRunEventSeqWithin",
@@ -12921,13 +12987,6 @@
         {
           "provider": "02-session-store.js",
           "symbol": "bridgedWriteRelativePathArg",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "isProviderToolArgsObject",
           "kinds": [
             "call"
           ]
@@ -13270,13 +13329,6 @@
         },
         {
           "provider": "04i-provider-wire.js",
-          "symbol": "providerWireOutputLimited",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04i-provider-wire.js",
           "symbol": "providerWireProtocol",
           "kinds": [
             "call"
@@ -13354,13 +13406,6 @@
         },
         {
           "provider": "06-provider-engine.js",
-          "symbol": "resultFingerprint",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06-provider-engine.js",
           "symbol": "TOOL_ITERATION_BUDGETS",
           "kinds": [
             "read"
@@ -13432,6 +13477,69 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "stewardSanitizeText",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06x-tool-batch.js",
+          "symbol": "createLoopGuard",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06x-tool-batch.js",
+          "symbol": "createToolBatchLedger",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06x-tool-batch.js",
+          "symbol": "createToolCallCheck",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06x-tool-batch.js",
+          "symbol": "createToolCallIds",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06x-tool-batch.js",
+          "symbol": "LOOP_GUARD_LIMITS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06x-tool-batch.js",
+          "symbol": "NO_PROGRESS_WARN_AT",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06x-tool-batch.js",
+          "symbol": "readAhead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06x-tool-batch.js",
+          "symbol": "remindInResult",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06x-tool-batch.js",
+          "symbol": "toolArgsRefusal",
           "kinds": [
             "call"
           ]
@@ -13592,41 +13700,6 @@
         },
         {
           "provider": "07-autonomy.js",
-          "symbol": "LOOP_GUARD_LIMITS",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "loopAbortExempt",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "loopRlinkResume",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "loopRlinkWaited",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "loopWarnOnly",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
           "symbol": "MAIL_QUEUE_MAX",
           "kinds": [
             "read"
@@ -13718,6 +13791,13 @@
         },
         {
           "provider": "09-workflow.js",
+          "symbol": "isParallelNativeRead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "09-workflow.js",
           "symbol": "launchPersistedAgentRun",
           "kinds": [
             "call"
@@ -13767,28 +13847,7 @@
         },
         {
           "provider": "10-context-governance.js",
-          "symbol": "compactionRefetchRefusal",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "10-context-governance.js",
-          "symbol": "compactionRefetchWarning",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "10-context-governance.js",
           "symbol": "contextRecoveryReason",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "10-context-governance.js",
-          "symbol": "createCompactionRefetchGuard",
           "kinds": [
             "call"
           ]
@@ -14043,7 +14102,6 @@
         "AGENT_STOP_WAIT_MS",
         "INTERRUPTED_ANSWER_NOTE",
         "LEGACY_SPAWN_NOTE",
-        "PARALLEL_READ_NEUTRAL",
         "PARALLEL_UNSAFE",
         "PLAN_DISCOVERY_BLOCKED_TOOLS",
         "PROXY_UNWRAP_AGENT_TARGETS",
@@ -14070,7 +14128,6 @@
         "pendingIsolationText",
         "planDiscoveryToolBatchAllowed",
         "planFailedNodeRetry",
-        "planParallelReadIsland",
         "providerTurnIncompleteReason",
         "resolveAgentMailAddress",
         "resolveWaitAgentsMs",
@@ -14446,13 +14503,6 @@
         {
           "provider": "02-session-store.js",
           "symbol": "captureWorkspaceTurnBaseline",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "isProviderToolArgsObject",
           "kinds": [
             "call"
           ]
@@ -15145,13 +15195,6 @@
         },
         {
           "provider": "06-provider-engine.js",
-          "symbol": "EXPLORATORY_TOOLS",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "06-provider-engine.js",
           "symbol": "loadAllPlaybooks",
           "kinds": [
             "call"
@@ -15181,13 +15224,6 @@
         {
           "provider": "06-provider-engine.js",
           "symbol": "resolveToolIterationBudget",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06-provider-engine.js",
-          "symbol": "resultFingerprint",
           "kinds": [
             "call"
           ]
@@ -15401,6 +15437,69 @@
           "symbol": "StewardHooks",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "06x-tool-batch.js",
+          "symbol": "closeLastToolBatch",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06x-tool-batch.js",
+          "symbol": "createLoopGuard",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06x-tool-batch.js",
+          "symbol": "createToolBatchLedger",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06x-tool-batch.js",
+          "symbol": "createToolCallCheck",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06x-tool-batch.js",
+          "symbol": "createToolCallIds",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06x-tool-batch.js",
+          "symbol": "readAhead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06x-tool-batch.js",
+          "symbol": "remindInResult",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06x-tool-batch.js",
+          "symbol": "toolArgsRefusal",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06x-tool-batch.js",
+          "symbol": "toolResultRow",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -15665,41 +15764,6 @@
         {
           "provider": "07-autonomy.js",
           "symbol": "looksLikePlan",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "LOOP_GUARD_LIMITS",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "loopAbortExempt",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "loopRlinkResume",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "loopRlinkWaited",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "loopWarnOnly",
           "kinds": [
             "call"
           ]
@@ -16443,20 +16507,6 @@
         },
         {
           "provider": "10-context-governance.js",
-          "symbol": "compactionRefetchRefusal",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "10-context-governance.js",
-          "symbol": "compactionRefetchWarning",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "10-context-governance.js",
           "symbol": "contextObservationKey",
           "kinds": [
             "call"
@@ -16465,13 +16515,6 @@
         {
           "provider": "10-context-governance.js",
           "symbol": "contextRecoveryReason",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "10-context-governance.js",
-          "symbol": "createCompactionRefetchGuard",
           "kinds": [
             "call"
           ]
@@ -18232,6 +18275,13 @@
         {
           "provider": "06j-scheduler-core.js",
           "symbol": "SchedulerHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06x-tool-batch.js",
+          "symbol": "ToolBatchHooks",
           "kinds": [
             "read"
           ]

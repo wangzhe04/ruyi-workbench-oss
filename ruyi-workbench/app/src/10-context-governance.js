@@ -2315,6 +2315,7 @@ function summaryEscalatedBody(body, policy, ctx) {
   out.tierIndex += 1;
   return next;
 }
+Object.assign(ToolBatchHooks, { createCompactionRefetchGuard, compactionRefetchRefusal, compactionRefetchWarning });
 Object.assign(ProviderCallPolicyHooks, {
   resolveAux: (provider, model, apiStyle) => resolveSummaryCallPolicy(provider, model, apiStyle, 'aux'),
   apply: applySummaryCallPolicy,

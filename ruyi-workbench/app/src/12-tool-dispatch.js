@@ -1095,7 +1095,8 @@ async function execCacheStore(c, result) {
   }
   const sess = execCacheSessionMap(c.sessionId, true);
   while (sess.size >= c.maxEntries && sess.size > 0) sess.delete(sess.keys().next().value);
-  sess.set(c.key, { version: statAfter, result, cachedAt: Date.now(), bytes });
+  // 存一份副本:交出去的那个对象后面还会被写上这一次的提醒(06x remindInResult),那些话不能留给下一个来读的。
+  sess.set(c.key, { version: statAfter, result: { ...result }, cachedAt: Date.now(), bytes });
   logEvent({ kind: 'exec_result_cache', outcome: 'store', tool: c.tool, sessionId: c.sessionId, bytes });
 }
 
