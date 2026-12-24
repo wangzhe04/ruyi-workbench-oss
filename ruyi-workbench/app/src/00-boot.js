@@ -58,7 +58,6 @@ const ProxyModelHooks = {};
 const DeliveryHooks = {};
 const MediaImageHooks = {};
 const RuyiHyperLink = {};
-const ExternalBotHooks = {};
 const WorkDataMaintenanceHooks = {};
 const WorkDataSetupHooks = {};
 const DataBackupHooks = {}; // 3.2: 13bp (backup, restore, moving) → 13 routes, 13ax closing, 14 start

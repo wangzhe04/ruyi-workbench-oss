@@ -96,6 +96,19 @@ export function providerTestErrorText(payload) {
 // 数据不在平时的位置(13bp startNotice):设置页「备份与恢复」有同一句话;要带用户去别处看的两句,条上另有说法。
 const START_NOTICE_DATA = Object.freeze({ 'place-missing': 'dataBackup.noticeBar.place-missing', 'move-unreadable': 'dataBackup.noticeBar.move-unreadable',
   'move-cancelled': 'dataBackup.notice.move-cancelled', 'move-waits': 'dataBackup.notice.move-waits' });
+// 3.3：QQ 与飞书机器人去掉了。配置过的人在启动条里读到一次：消息和密钥还在哪里。关掉那条就不再说（按浏览器记）。
+const FORMER_BOTS_READ = 'wcw.formerBotsRead';
+export function formerBotsEntry(bots) {
+  if (!bots || typeof bots !== 'object') return null;
+  try { if (localStorage.getItem(FORMER_BOTS_READ) === '1') return null; } catch { /* storage unavailable */ }
+  const parts = [t('startNotice.formerBots')], connections = Number(bots.connections) || 0, messages = Number(bots.messages) || 0;
+  if (connections) parts.push(tCount('startNotice.formerBotsConnections', connections));
+  if (messages) parts.push(tCount('startNotice.formerBotsMessages', messages));
+  if (bots.file) parts.push(...(connections || messages ? [] : [t('startNotice.formerBotsPlain')]), t('startNotice.formerBotsFile', { file: String(bots.file) }));   // 数不出来就不说数目
+  if (bots.keys) parts.push(t('startNotice.formerBotsKeys'));
+  return { text: parts.join(' '), next: t('startNotice.formerBotsNext') };
+}
+function rememberFormerBots(bots) { if (bots) try { localStorage.setItem(FORMER_BOTS_READ, '1'); } catch { /* said again next time */ } }
 export function createProviderSettingsDomain({
   visibleThreadId = () => String(state.currentSession?.id || ''),
   apiErrText = error => String(error && error.message || error || ''),
@@ -570,7 +583,7 @@ function startNoticeEntries() {
     // 未知 kind(旧版本写的文件/手工改过)时退回服务端写在文件里的那句话 -- 它本来就是给用户看的人话。
     out.push({ text: key ? t(key, { path: String(failure.path || '') }) : String(failure.message || ''), next: String(failure.next || '') });
   }
-  return out.filter(entry => entry.text);
+  return out.concat(formerBotsEntry(notice.formerBots) || []).filter(entry => entry.text);
 }
 function renderStartNotice() {
   const bar = $('startNoticeBar');
@@ -585,7 +598,7 @@ function renderStartNotice() {
     return row;
   }));
   const dismiss = $('startNoticeDismiss');
-  if (dismiss) dismiss.onclick = () => { startNoticeDismissed = true; renderStartNotice(); };
+  if (dismiss) dismiss.onclick = () => { rememberFormerBots(state.status?.startNotice?.formerBots); startNoticeDismissed = true; renderStartNotice(); };
 }
 // 121-K5（§13.7 登记⑦）：这一行从「服务商 · 模型」改回它本来该说的那件事 —— 【连上了没有】。
 // 它现在落在线程头第二行右端那个真看得见的位置（K4 之前它是侧栏底部、K4 之后是顶栏里一个 sr-only

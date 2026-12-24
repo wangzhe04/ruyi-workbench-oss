@@ -98,7 +98,11 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 3.2 合并：上面三条（设置页的备份卡片、右栏的几页、过程页）来自两条分支，合到一起后统一重钉一次。
 // 3.3 连接器提问（前值 15c9b00f…）：css/components/tool-pane.css 加 .ask-direct-*（服务的网页地址、密码类拒填、隐私保护二次确认），.ask-question-text 保留换行。其余层未动。
 // 将该层替回 v3.2.0 复现前值 15c9b00f…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
-const LEGACY_STYLES_SHA256 = '62421d169b2859bcff122da583a55f1bcd4e834ca0d67f02957d14734e8dd2ac';
+// 3.3 去掉机器人（前值 62421d16…）：views/steward-settings.css 删去机器人的卡片与向导；layout.css 在两个视角上方留一行给启动提示条（没有提示时高 0），components/onboarding.css 只改注释。
+// 将这三层替回 int/3.3（621c46557）复现前值 62421d16…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
+// 同一刀的复核：components/onboarding.css 给启动提示条的正文封顶 40vh，views/migration.css 让「发现旧版本」那张卡在提示条收起以后才出来。
+// 将这两层替回 c9d077d4e 复现前值 4ddee203…（算法自证已做）。
+const LEGACY_STYLES_SHA256 = '95f3cef1859b826526bb573a7ea97349be7502ea5f37cbb94e6837503d50ccbd';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));

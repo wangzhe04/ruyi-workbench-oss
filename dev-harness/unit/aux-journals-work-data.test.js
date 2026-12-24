@@ -222,7 +222,7 @@ test('actual tick rebuilds committed partial batch seq/seen before retrying the 
 test('actual decision producer tool gate blocks effects but completed user stop remains a truthful receipt', async t => {
   const f = fixture(t), g = source('13g-steward.js'), h = source('13h-steward-runner.js'); let effects = 0;
   Object.assign(f.context, { stewardCtxIsSteward: () => true, stewardArgTypeProblems: () => [],
-    stewardAuthorizeExternalContext: async value => value, stewardWithTurnTrigger: value => value, stewardTaintGateApplies: () => false,
+    stewardWithTurnTrigger: value => value, stewardTaintGateApplies: () => false,
     stewardFail: (error, message) => ({ ok: false, error, message }), stewardReadSessionHead: async id => ({ id, kind: 'task' }),
     stewardRawKind: head => head.kind, stewardThreadPermissionMode: () => 'auto',
     stewardArbiterPrioritize: () => { effects++; return { ok: true, prioritized: true }; },

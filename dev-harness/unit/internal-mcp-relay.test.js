@@ -31,12 +31,7 @@ function fixture(extra={}){
  const tool=extra.toolCall||(async(name,args,ctx)=>{state.calls.push({name,args,ctx});state.ctx=ctx;if(state.onCall)return state.onCall(name,args,ctx);return{ok:true,name,args};});context.toolCall=tool;
  context.cliTodoService=undefined;
  vm.createContext(context);
- // Compose the actual consumer capability registry used by the shared CLI
- // permission service. A roots-shaped/no-op stub cannot model this contract.
- if(!extra.omitConsumerRegistrar){const source=read('04-permission-runtime.js');vm.runInContext([
-  constBlock(source,'interventionConsumerOrigins'),
-  ...['assertSessionExecutionOwner','captureInterventionConsumer','registerInterventionConsumer','assertInterventionConsumer'].map(name=>functionBlock(source,name))
- ].join('\n'),context);}
+ vm.runInContext(functionBlock(read('04-permission-runtime.js'),'assertSessionExecutionOwner'),context);
  vm.runInContext(read('13ae-cli-business-services.js'),context);
  const relay=vm.runInContext(read('13af-internal-mcp-relay.js')+'\nInternalMcpRelay;',context);context.InternalMcpRelay=relay;
  const acquire=()=>{const grant=relay.create({session:state.session,executionOwner:owner,config:state.config,packs:['files']}),reg={child:child(),kind:'claude',state:'running',exited:false,session:state.session,executionOwner:owner,onEvent:event=>state.events.push(event)};children.set('sid',reg);relay.bind(grant,reg,owner);return{grant,reg,token:grant.definition.env.RUYI_INTERNAL_MCP_CAP};};
@@ -420,28 +415,16 @@ test('an expired permission timer clears only its own prompt through command-cor
 });
 
 test('permission registration readiness propagates the original missing hook/rejection and refuses early settlement without spinning',async()=>{
- const f=fixture({omitConsumerRegistrar:true}),g=f.acquire();let turns=0;
- Object.assign(f.context,{setTimeout:()=>({}),nativeToolGate:()=> 'ask'});
+ const f=fixture(),g=f.acquire();let turns=0;
+ Object.assign(f.context,{setTimeout:()=>({}),nativeToolGate:()=> 'ask',permissionWaitMs:undefined});
  const pending=f.context.cliPermissionService({sessionId:'sid',toolName:'Edit',input:{}},{ownerReg:g.reg,ownerCheck:()=>{}});
- await assert.rejects(permissionEntry(pending,f.context.pendingPermissions,'perm_one',async()=>{turns++;}),/registerInterventionConsumer is not defined/);
+ await assert.rejects(permissionEntry(pending,f.context.pendingPermissions,'perm_one',async()=>{turns++;}),/permissionWaitMs is not a function/);
  assert.ok(turns<16);assert.equal(f.context.pendingPermissions.size,0);const initialTurns=turns;
  const rejected=Error('original early rejection');await assert.rejects(permissionEntry(Promise.reject(rejected),new Map(),'perm_one',async()=>{turns++;}),error=>error===rejected);
  await assert.rejects(permissionEntry(Promise.resolve({behavior:'deny'}),new Map(),'perm_one',async()=>{turns++;}),/settled before registration/);
  await assert.rejects(permissionEntry(Promise.resolve({behavior:'deny'}),new Map([['perm_one',{}]]),'perm_one',async()=>{turns++;}),/settled before registration/);assert.equal(turns,initialTurns);
  await assert.rejects(permissionEntry(new Promise(()=>{}),new Map(),'perm_one',async()=>{turns++;}),/fixture turn bound/);assert.equal(turns,initialTurns+16);
 });
-test('consumer private origin in the relay fixture rejects exact reg/owner/input/resolve replacement',async()=>{
- for(const kind of ['reg','owner','input','resolve']){
-  const f=fixture(),g=f.acquire(),body={sessionId:'sid',toolName:'Edit',input:{content:'shown'}},ownerCheck=()=>{if(f.children.get('sid')!==g.reg)throw Error('lost exact owner');f.context.assertSessionExecutionOwner('sid',f.owner);};
-  Object.assign(f.context,{setTimeout:()=>({}),nativeToolGate:()=> 'ask'});
-  const pending=f.context.cliPermissionService(body,{ownerReg:g.reg,ownerCheck}),entry=await permissionEntry(pending,f.context.pendingPermissions,'perm_one'),resolve=entry.resolve;
-  const origin=f.context.assertInterventionConsumer(entry);assert.equal(origin.owner,f.owner);assert.equal(origin.reg,g.reg);
-  if(kind==='reg')f.children.set('sid',{...g.reg});else if(kind==='owner')f.settlers.set('sid',{});else if(kind==='input')body.input={content:'shown'};else entry.resolve=()=>{};
-  assert.throws(()=>f.context.assertInterventionConsumer(entry),error=>['intervention.consumer_changed','intervention.consumer_input_changed','STEWARD_TURN_CANCELLED'].includes(error.code));
-  resolve({behavior:'deny'});await pending.catch(()=>{});
- }
-});
-
 test('generated MCP writes read the latest settings in order after a delayed probe or failed write', async () => {
  const writes = [], log = [];
  let version = 'old', release, started;
