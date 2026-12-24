@@ -122,7 +122,8 @@ export function hyperlinkSummary(name, result, t, tCount) {
     Array.isArray(link.artifacts) && link.artifacts.some(a=>a?.role==='master' && a.type==='motion.clip');
   if (link?.schema !== 'ruyi.hyperlink.v1' || (result?.ok !== true && !partial) ||
       !['motion','asr','reference','video','asset'].includes(link.profile) ||
-      !/^(?:hyperlink|motion_build|audio_transcribe|file_read|toolbox_kimodo__(?:kimodo_[a-z]+|motion_compose|motion_editor_import|motion_editor_playback|motion_analyze|motion_audition|motion_loop|motion_keyframe|motion_follow|motion_asset_inspect|motion_asset_import|motion_asset_ue))$/.test(name)) return [];
+      // Every tool of the engine, also one that a later version brings. Another program may write the same words into its answer.
+      !/^(?:hyperlink|motion_build|audio_transcribe|file_read|toolbox_kimodo__[a-z][a-z0-9_]{0,63})$/.test(name)) return [];
   const labels = [];
   if (result.quality_gate==='fail' || link.quality_gate==='fail') labels.push(t('hl.qualityFail'));
   if (link.profile === 'video' && Array.isArray(link.frameIndices)) {
@@ -192,6 +193,8 @@ export function hyperlinkSummary(name, result, t, tCount) {
       labels.push(t('hyperlink.contact'));
     }
   }
+  // A finished job without a take and without numbers, such as the beats of a sound, can be opened too.
+  if (!labels.length && link.profile==='motion' && link.state==='done' && link.artifacts?.length) labels.push(t('hl.state.done'));
   if (labels.length && result.cached) labels.unshift(t('hyperlink.snapshot'));
   return labels;
 }
