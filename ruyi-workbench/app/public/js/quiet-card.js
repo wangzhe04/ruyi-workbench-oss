@@ -3,6 +3,7 @@
 import { byId, doc, el, clear } from './steward-chips.js';
 import { icon } from './icons.js';
 import { stewardThreadHueFor } from './steward-conversation.js';
+import { composerClearance } from './prompt-queue.js';
 import { isQuietSuppressed, readNotifySettings } from './notify-policy.js';
 import { apiErrorSentence } from './api-error-i18n.js';
 import { apiErrorInfo, NETWORK_ERROR_CODE } from './net.js';   // 走查 S-10：候选答案失败要分「断网（卡留着可重试）」与「那件事已经过去了（撤卡）」
@@ -16,12 +17,14 @@ import { apiErrorInfo, NETWORK_ERROR_CODE } from './net.js';   // 走查 S-10：
 //
 // 数据源：src/13i-steward-inbox.js 的在场门已经把「要不要出卡」判完（②情形打 payload.quiet:true），
 // 本文件【只消费】事件流的 inbox.appended 帧（quiet／ask／options／interventionId／answerQuestionId），
-// 不重新判一次在场——但仍在客户端补两条属于渲染层、不属于在场门的规则：
+// 不重新判一次在场——但仍在客户端补两条属于渲染层、不属于在场门的规则（定时任务的 reminder 那一类除外，见下）：
 //   · 视角必须是工作台（data-shell-mode==='classic'）——管家视角下服务端在场门③已经不会给这类
 //     事件打 quiet，这里只是双保险，不新起第二套判据；
 //   · 静默时段（js/notify-policy.js 的 quietStart／quietEnd）——不出卡，只让左栏（已经在吃
 //     thread.needs_you／thread.state 那几路推送）照常更新。走查 S-15：时段只在用户【开启了本机通知】时才生效
 //     （isQuietSuppressed）；默认 enabled:false 而时段默认 22:00–08:00，不这样限定，没动过设置的人夜里就收不到卡。
+// reminder 那一类（3.2.1）：两个视角都出；静默时段里先收着、时段过了再出（createQuietHold）。其中到点提醒（notice
+// `due`）是用户自己下的单，出来之后只由人收起；定时任务的通知（要批准、失败、结果不明……）事情了了就照别的卡撤。
 //
 // 去重／基线／静默三件事全部问 notify-policy.js 要（isQuietTime 直接复用）；系统通知的「去重」
 // 没有套用它的 reconcileNotifications——那份 API 是为轮询快照设计的（每一拍给「当前完整待决集合」，
@@ -37,20 +40,69 @@ export const QUIET_CARD_HOST_ID = 'quietCardHost';
 // 双保险——反向验证（拔掉这道过滤）在 quiet-card.browser.e2e.js 里钉。
 // 123-M2（37 号文 §3.5）：第五类 reminder —— 定时任务到点／错过跳过／连败熔断。它与前四类的
 // 不同在于**它可以不属于任何一条线程**：「明天九点提醒我交周报」那条 reminder 没有 sessionId，
-// 而前四类恒有（它们都在说某条线程怎么样了）。所以下面 isEligible 对它松一格，卡的身份改用
-// quietCardIdentity（无线程时退到 taskId）。
+// 而前四类恒有（它们都在说某条线程怎么样了）。所以下面 quietCardEligible 对它松一格，卡的身份改用
+// quietCardIdentity（按定时任务认）。
 export const QUIET_CARD_KINDS = Object.freeze(['needs_you', 'failed', 'stalled', 'budget', 'reminder']);
 
 export function quietCardKey(sessionId, kind) {
   return `${String(sessionId || '')}|${String(kind || '')}`;
 }
-// 一张卡的身份：有线程就是线程，没有线程（只可能是 reminder）就是那条定时任务。
+// 到点提醒：同一类 reminder 里只有它是用户自己下的单。
+const isDueReminder = frame => Boolean(frame) && frame.kind === 'reminder' && frame.notice === 'due';
+// 一张卡的身份：有线程就是线程；reminder 那一类按定时任务认，有线程的再带上线程。
 // **不能只用 kind**：那样两条不同的提醒会互相合并成一张，第二条的正文把第一条顶掉。
 export function quietCardIdentity(frame) {
   const sessionId = String((frame && frame.sessionId) || '');
-  if (sessionId) return sessionId;
   const taskId = String((frame && frame.taskId) || '');
-  return taskId ? `task:${taskId}` : '';
+  // 同一条线程上的两条提醒是两件事；同一条任务的两次运行各开各的线程，并成一张的话「去看」开的还是前一次那条。
+  // 到点提醒与任务的通知也不并成一张（并了就按后来那条撤，提醒跟着没了）。
+  if (taskId && frame.kind === 'reminder') return `${isDueReminder(frame) ? 'due' : 'task'}:${taskId}|${sessionId}`;
+  return sessionId || (taskId ? `task:${taskId}` : '');
+}
+
+// 这一帧该不该出卡。提醒：两个视角都出、坐在哪条线程上都出，也可以不属于任何线程（认得出是哪一条定时任务就行）。
+// 其余四类讲的是某条线程的事：只在工作台、且不是当前坐着的那条。
+export function quietCardEligible(frame, { shellMode = '', currentSessionId = '' } = {}) {
+  if (!frame || frame.quiet !== true) return false;
+  const kind = String(frame.kind || '');
+  if (!QUIET_CARD_KINDS.includes(kind) || !quietCardIdentity(frame)) return false;
+  if (kind === 'reminder') return true;
+  const sessionId = String(frame.sessionId || '');
+  return Boolean(sessionId) && shellMode === 'classic' && sessionId !== currentSessionId;
+}
+
+// 静默时段里到点的提醒：先收着，时段过了再出（其余几类照旧不补，它们说的是「此刻」的事）。
+// 隔一会儿看一眼，而不是算好时刻睡一觉：电脑睡眠、改时钟、用户改了时段或关掉本机通知都跟得上。
+export const QUIET_CARD_HOLD_CHECK_MS = 30 * 1000;
+export function createQuietHold({ suppressed, show, setTimer = (fn, ms) => globalThis.setTimeout(fn, ms) }) {
+  const held = [];
+  function check() {
+    if (suppressed()) { setTimer(check, QUIET_CARD_HOLD_CHECK_MS); return; }
+    for (const frame of held.splice(0)) show(frame);
+  }
+  return frame => { if (held.push(frame) === 1) setTimer(check, QUIET_CARD_HOLD_CHECK_MS); };
+}
+
+// 挂点的摆放。右下角也是各处发送键的位置：屏上有卡就一直让到输入框之上（输入框会长高、右栏会开合、视角会换，
+// 所以隔一会儿再量一次；卡收完就停）。新的那张放在最下面（column-reverse：第一个孩子在最下）：卡多到一屏放不下时
+// 挂点自己滚，看得见的是最新的。
+function createQuietPlacement({ host, hasCards }) {
+  let placing = null;
+  function place() {
+    const h = host();
+    if (!h || !hasCards()) { clearInterval(placing); placing = null; return; }
+    const d = doc();
+    const bottom = d ? composerClearance(d, globalThis.innerHeight) : 0;
+    h.style.setProperty('--quiet-card-bottom', bottom ? `${bottom}px` : 'var(--sp-5)');
+    if (!placing) { placing = setInterval(place, 500); placing?.unref?.(); }
+  }
+  return node => {
+    const h = host();
+    if (!h) return;
+    h.prepend(node);
+    h.scrollTop = 0;
+    place();
+  };
 }
 
 // needs_you 印问句前 22 字；failed/stalled/budget 印一句事实（同一个 ask 字段，见 13i 头注）。
@@ -90,7 +142,7 @@ export function createQuietCard({
   // 左栏已经取回来的那一行（GET /api/missions）——问它要任务名与色号，不裸发第二份（thread-head.js
   // 同一手法：missionRowOf 由 steward-shell.js 迟绑定到 board.missionRowFor）。
   missionRowOf = () => null,
-  // 「去看」＝换焦点／选中该会话，不切视角（安静卡只在工作台出现，本来就不需要切）。
+  // 「去看」＝换焦点／选中该会话；从管家视角点的（提醒两个视角都出），组合根那一头顺带切到工作台。
   openSession = async () => {},
   notifySettingsOf = () => readNotifySettings(),
   notificationApi = globalThis.Notification,
@@ -102,6 +154,7 @@ export function createQuietCard({
   function host() {
     return byId(QUIET_CARD_HOST_ID);
   }
+  const toFront = createQuietPlacement({ host, hasCards: () => cards.size > 0 });
   function currentSessionId() {
     return state && state.currentSession ? String(state.currentSession.id || '') : '';
   }
@@ -116,19 +169,6 @@ export function createQuietCard({
   function notificationPermission() {
     if (desktopBridge()) return 'granted';
     return notificationApi && typeof notificationApi.permission === 'string' ? notificationApi.permission : 'unsupported';
-  }
-
-  function isEligible(frame) {
-    if (!frame || frame.quiet !== true) return false;
-    if (!QUIET_CARD_KINDS.includes(String(frame.kind || ''))) return false;
-    const sessionId = String(frame.sessionId || '');
-    // 123-M2：reminder 允许没有线程（「九点提醒我交周报」不属于任何线程），但仍要有一个身份
-    // ——否则两条提醒会合并成一张。其余四类必须有 sessionId（它们讲的就是某条线程的事）。
-    if (!quietCardIdentity(frame)) return false;
-    if (!sessionId && String(frame.kind || '') !== 'reminder') return false;
-    if (shellModeOf() !== 'classic') return false;          // 只在工作台
-    if (sessionId && sessionId === currentSessionId()) return false; // 不是当前坐着的那条（双保险）
-    return true;
   }
 
   function removeCard(key) {
@@ -147,7 +187,7 @@ export function createQuietCard({
     if (!sid) return 0;
     let removed = 0;
     for (const [key, entry] of [...cards]) {
-      if (entry.sessionId !== sid) continue;
+      if (entry.sessionId !== sid || isDueReminder(entry.frame)) continue;   // 到点提醒只由人收起
       if (kinds && !kinds.includes(entry.kind)) continue;
       if (removeCard(key)) removed += 1;
     }
@@ -167,10 +207,16 @@ export function createQuietCard({
   function onThreadGone(frame) {
     removeCardsOf(frame && frame.sessionId);
   }
+  // 线程删了：到点提醒照样留着（人还没看过），只撤掉指向那条线程的「去看」。
+  function onThreadRemoved(frame) {
+    onThreadGone(frame);
+    const sid = String((frame && frame.sessionId) || '');
+    for (const entry of cards.values()) if (sid && entry.sessionId === sid) { entry.sessionId = ''; renderInto(entry); }
+  }
 
   function dismissStale() {
     const cutoff = now() - QUIET_CARD_MERGE_WINDOW_MS;
-    for (const [key, entry] of cards) if (entry.updatedAt < cutoff) removeCard(key);
+    for (const [key, entry] of cards) if (!isDueReminder(entry.frame) && entry.updatedAt < cutoff) removeCard(key);
   }
 
   async function answerOption(entry, option) {
@@ -339,24 +385,26 @@ export function createQuietCard({
       existing.updatedAt = nowMs;
       existing.frame = frame;
       renderInto(existing);
+      toFront(existing.node);
       return existing;
     }
     if (existing) removeCard(key);
     const entry = { key, sessionId: String(frame.sessionId || ''), kind: String(frame.kind || ''), count: 1, updatedAt: nowMs, frame, node: null };
     buildCard(entry);
     renderInto(entry);
-    const h = host();
-    if (h) h.appendChild(entry.node);
     cards.set(key, entry);
+    toFront(entry.node);
     maybeNotify(entry);
     return entry;
   }
 
+  const quietNow = () => isQuietSuppressed(new Date(now()), notifySettingsOf());
+  const holdReminder = createQuietHold({ suppressed: quietNow, show: upsert });
   function onFrame(frame) {
-    if (!isEligible(frame)) return;
+    if (!quietCardEligible(frame, { shellMode: shellModeOf(), currentSessionId: currentSessionId() })) return;
     // 静默时段（§4.3）：不出卡，只更新左栏——左栏已经在吃 thread.needs_you／thread.state 那几路
-    // 推送（K2b 交付），本文件什么都不用做就是「只更新左栏」。
-    if (isQuietSuppressed(new Date(now()), notifySettingsOf())) return;
+    // 推送（K2b 交付）。只有提醒另记一笔，时段过了补上。
+    if (quietNow()) { if (frame.kind === 'reminder') holdReminder(frame); return; }
     upsert(frame);
   }
 
@@ -419,7 +467,7 @@ export function createQuietCard({
     // 走查 S-10：线程状态一变就核对卡片（答完／收工／删除 → 撤）；事件名见 event-stream.js 的 EVENT_STREAM_ROW_EVENTS。
     eventStream.on('thread.state', onThreadState);
     eventStream.on('thread.done', onThreadGone);
-    eventStream.on('thread.removed', onThreadGone);
+    eventStream.on('thread.removed', onThreadRemoved);
     // 打开某条会话时撤它的卡：#sessionTitle 由 session-experience 的 renderCurrentSession 单点写入，
     // 观察它就知道「换了一条线程」（thread-head.js 的先例；MutationObserver 不是计时器）。
     const title = byId('sessionTitle');

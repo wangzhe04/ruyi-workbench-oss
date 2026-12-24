@@ -51,13 +51,16 @@ function withBackgroundJobOperation(sessionId, work) {
       writeJson: atomicWriteJson, validateSealedText: validate,
     });
     const operation = {
-      read: async () => {
+      // update: the rows go back into the file. Then a read that fails is an error (01 readJsonForUpdate), never "no rows".
+      read: async ({ update = false } = {}) => {
         // An absent sidecar has no receipt to disclose or mutate. Do not turn every
         // legacy session read/save into configuration recovery merely to merge nothing.
         // A later write always admits the switch/key before mkdir or any receipt effect.
         try { await fsp.stat(file); } catch (error) { if (error?.code === 'ENOENT') return []; }
-        try { await admit(); const rows = safeJsonParse(await store.read(), null); return Array.isArray(rows) ? rows.slice(-100) : []; }
-        catch (error) { if (String(error?.code || '').startsWith('work_data')) throw error; return []; }
+        try {
+          await admit(); if (update) return (await readJsonForUpdate(file, Array.isArray, { read: () => store.read() }) || []).slice(-100);
+          const rows = safeJsonParse(await store.read(), null); return Array.isArray(rows) ? rows.slice(-100) : [];
+        } catch (error) { if (update || String(error?.code || '').startsWith('work_data')) throw error; return []; }
       },
       write: async rows => {
         if (sessionDeleteTombstones.has(sessionId)) throw backgroundJobError('session_deleted');
@@ -109,7 +112,7 @@ async function persistBackgroundJob(input) {
   let persisted = false;
   try {
     await withBackgroundJobOperation(job.sessionId, async operation => {
-      const rows = (await operation.read()).filter(row => row.id !== job.id);
+      const rows = (await operation.read({ update: true })).filter(row => row.id !== job.id);
       rows.push(job);
       await operation.write(rows);
       persisted = true;
@@ -146,7 +149,7 @@ EventStreamHooks.forgetBackgroundJobs = (sessionId, jobIds) => withBackgroundJob
   const file = backgroundJobFile(sessionId);
   const drop = new Set((jobIds || []).filter(Boolean));
   if (!file || !drop.size) return 0;
-  const rows = await operation.read();
+  const rows = await operation.read({ update: true });
   const kept = rows.filter(row => !drop.has(row.id));
   if (kept.length === rows.length) return 0;
   await operation.write(kept);
@@ -158,7 +161,7 @@ EventStreamHooks.forgetBackgroundJobs = (sessionId, jobIds) => withBackgroundJob
 // stands in the conversation. When that turn stays, the row stays: the next save puts it back and the next turn tells it (again), so its id
 // comes back to be taken out of the ones already told.
 EventStreamHooks.rewindBackgroundJobs = (sessionId, jobIds, rollback, discarded = null) => withBackgroundJobOperation(sessionId, async operation => {
-  const rows = await operation.read(), drop = new Set(jobIds), stays = [];
+  const rows = await operation.read({ update: true }), drop = new Set(jobIds), stays = [];   // before any file goes back: a list that cannot be read refuses the rewind
   if (discarded) for (const row of rows) if (drop.has(row.id) && row.kind === 'component' && Number(row.work?.turn) > 0 && !discarded.has(Number(row.work.turn))) { drop.delete(row.id); stays.push(row.id); }
   const kept = rows.filter(row => !drop.has(row.id));
   if (kept.length !== rows.length) await operation.assertWritable();
@@ -169,6 +172,7 @@ EventStreamHooks.rewindBackgroundJobs = (sessionId, jobIds, rollback, discarded 
 EventStreamHooks.deleteBackgroundJobs = sessionId => runKeyedChain(backgroundJobChains, sessionId, async () => {
   const file = backgroundJobFile(sessionId);
   if (file) await fsp.unlink(file).catch(error => { if (error?.code !== 'ENOENT') throw error; });
+  if (file) await dropDamagedCopies(file);
 });
 // 135c(真机走查):PowerShell 把进度流序列化成 CLIXML 写进 stderr —— 一行 `#< CLIXML` 加一大行 `<Objs …>…</Objs>`
 // (里面还常是乱码的本地化进度文字)。它原样进了完成回执(对话里、模型下一轮都看得到)和「看输出」。

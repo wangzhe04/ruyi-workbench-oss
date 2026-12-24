@@ -31,8 +31,8 @@ ThreadHooks.say = async function sayToThread(req, res, preset) {
   if (!message.trim() && !attachments.length) return send(res, apiFailure('request.field_required', { field: 'message' }, 'message or attachments is required', 400));
   const head = await stewardReadSessionHead(sid);
   if (stewardRawKind(head) === 'steward') return send(res, apiFailure('steward.forbidden', {}, 'the steward has its own entry', 403));
-  // A thread whose file is gone is made anew by the stream (a damaged one was put aside, the person talks on). Nobody waits
-  // for that in the other two forms.
+  // A thread whose file is gone is made anew by the stream (a damaged one was put aside, the person talks on), unless it
+  // was deleted (10). Nobody waits for that in the other two forms.
   if (!head && body.whenIdle !== 'stream') return send(res, apiSessionNotFound());
 
   // Marked before anything is awaited: a second sentence in the same moment waits and then goes into this turn (13q).

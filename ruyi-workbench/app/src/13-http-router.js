@@ -224,8 +224,15 @@ async function setSessionSkillsCore(sessionId, skills) {
   if (!session) return { ok: false, error: 'session not found' };
   const config = await readConfig();
   const cwd = normalizeCwd(session.cwd, config.defaultWorkspace);
-  const registry = await loadSkillRegistry(cwd, config).catch(error => { if (String(error?.code || '').startsWith('work_data')) throw error; return []; });
-  const requested = sessionSkillRecords(registry, skills);
+  // 技能库读不出来就不改这条会话:修前当成「一个技能也没有」,用户勾上的全被清空,还回 ok:true。
+  const unreadable = new Set();
+  const registry = await loadSkillRegistry(cwd, config, undefined, false, unreadable).catch(error => {
+    throw /^(?:work_data|privacy\.)/.test(String(error?.code || '')) ? error
+      : Object.assign(new Error('技能列表现在读不出来，这条线程选的技能没有改动；请过一会儿再试。'), { code: 'skills.list_unreadable', apiCode: 'skills.list_unreadable', statusCode: 503, cause: error });
+  });
+  // 早已选上、此刻只是文件被占着的技能照样算在:页面把它一起送来了,漏掉它就等于替用户取消。
+  const held = (session.skills || []).filter(s => s?.id && (unreadable.has(s.id) || unreadable.has('*')) && !registry.some(e => e.kind === 'skill' && e.id === s.id)).map(s => ({ kind: 'skill', id: s.id, source: s.source }));
+  const requested = sessionSkillRecords([...registry, ...held], skills);
   // 在 mutateSession 的最新快照上应用更新，避免撤回期间静默丢失选择。
   // 已启用的 id 保留服务端记录的来源。勾选另一项不能同时授权同名覆盖项，须先取消再启用。
   let written;
@@ -611,7 +618,9 @@ async function handleApi(req, res, pathname) {
     const roles = await getAgentRoleLibrary(cwd, config);
     const builtinRoles = BUILTIN_AGENT_ROLES.map(r => normalizeAgentRole(r, { source: 'builtin', builtin: true }));
     const globalRoles = (config.agentRoleOverrides || []).map(r => normalizeAgentRole(r, { source: 'global' })).filter(Boolean);
-    const projectRoles = await readProjectAgentRoles(cwd);
+    // 角色编辑器会整份存回:读不了就报错;写坏了就说明白(projectRolesError),页面不许把空名单存回去,全局角色照常能改。只拿来挑选的页面照旧。
+    let projectRolesError = null;
+    const projectRoles = await readProjectAgentRoles(cwd, { forEdit: /[?&]edit=1\b/.test(req.url) }).catch(error => { if (error.code !== 'storage.file_damaged') throw error; projectRolesError = { code: error.code, params: error.apiParams, message: error.message }; return []; });
     const nativeClaudeRoles = await readClaudeProjectAgentRoles(cwd);
     const claudeDefs = await buildClaudeAgentDefinitions(cwd, config);
     const mcpServers = [{ id: RUYI_MCP_SERVER_ID, label: 'Ruyi Workbench' }, ...resolveExternalMcpServers(config).map(s => ({ id: s.id, label: s.label || s.id }))];
@@ -620,7 +629,7 @@ async function handleApi(req, res, pathname) {
     const parentModeForRoles = config.permissionMode;
     const projectRolesView = projectRoles.map(r => annotateAgentRoleEffective(r, parentModeForRoles));
     const nativeClaudeRolesView = nativeClaudeRoles.map(r => annotateAgentRoleEffective(r, parentModeForRoles));
-    return send(res, json({ ok: true, cwd, roles, builtinRoles, globalRoles, projectRoles: projectRolesView, nativeClaudeRoles: nativeClaudeRolesView, mcpServers, drivers: { openai: { mode: 'workbench-native' }, claude: { mode: 'claude-native', flag: '--agents', synced: Object.keys(claudeDefs.definitions), omitted: claudeDefs.omitted } } }));
+    return send(res, json({ ok: true, cwd, roles, builtinRoles, globalRoles, projectRoles: projectRolesView, ...(projectRolesError ? { projectRolesError } : {}), nativeClaudeRoles: nativeClaudeRolesView, mcpServers, drivers: { openai: { mode: 'workbench-native' }, claude: { mode: 'claude-native', flag: '--agents', synced: Object.keys(claudeDefs.definitions), omitted: claudeDefs.omitted } } }));
   }
   if (req.method === 'POST' && pathname === '/api/agent-roles') {
     const body = await readJsonBody(req);
@@ -947,16 +956,9 @@ async function handleApi(req, res, pathname) {
     const cwd = normalizeCwd((body && body.cwd) || config.defaultWorkspace, config.defaultWorkspace);
     const scope = body && body.scope === 'global' ? 'global' : 'project';
     if (scope === 'project' && !pathWithinAnyRoot(path.resolve(cwd), fileAllowedRoots(null, config))) return send(res, json({ ok: false, error: 'cwd 不在允许的工作区内' }, 400));
-    const item = await readMemoryItem(String(body && body.id || ''), scope, cwd);
-    if (!item.ok) return send(res, json(item, 404));
     const patch = body && body.patch && typeof body.patch === 'object' ? body.patch : {};
-    const memory = { ...item.memory };
-    if (Object.prototype.hasOwnProperty.call(patch, 'core')) memory.core = patch.core === true;
-    if (Object.prototype.hasOwnProperty.call(patch, 'importance')) memory.importance = patch.importance === 'important' ? 'important' : 'normal';
-    if (Object.prototype.hasOwnProperty.call(patch, 'reviewAfter')) memory.reviewAfter = patch.reviewAfter;
-    if (Object.prototype.hasOwnProperty.call(patch, 'expiresAt')) memory.expiresAt = patch.expiresAt;
-    const r = await saveMemory(memory, cwd);
-    return send(res, json(r, r.ok ? 200 : 400));
+    const { notFound, ...r } = await patchMemoryMetadata(String(body && body.id || ''), scope, cwd, patch);
+    return send(res, json(r, r.ok ? 200 : notFound ? 404 : 400));
   }
   // POST /api/memory {memory:{id?,scope,name,description,type,body}, cwd} —— 保存(id 缺省合成,原子写)。
   if (req.method === 'POST' && pathname === '/api/memory') {

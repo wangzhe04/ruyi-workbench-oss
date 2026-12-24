@@ -86,6 +86,25 @@ export function bulkAllowCandidates(rows) {
   return [...byTool.entries()].filter(([, list]) => list.length >= 2).map(([tool, list]) => ({ tool, items: list }));
 }
 
+// 右下角正好是各处输入框的发送键(真机走查:小窗压住了「发送」):回出浮层底边要让开多高 —— 此刻在屏上的那个
+// 输入框(或它上沿挂着的那一枚)之上 8px;没有就是 0。安静卡也用这一份。
+export function composerClearance(d, viewportHeight) {
+  try {
+    // 135c:输入框上沿若挂着「后台任务」那一枚,就再浮到它之上 —— 两枚都在右边,不许叠在一起。
+    // (量整个 .bg-tray:它展开时面板也在里面,小窗得浮到面板之上。)
+    // 管家视角没有 .chat-pane(藏着,量出来是 0),改量管家自己的输入框;右侧线程抽屉开着时它的底栏
+    // (「直接对这条线程说」)正好在小窗底下,先让它。取第一个真在屏上的。
+    const candidates = ['.chat-pane .bg-tray:not([hidden])', '.chat-pane .composer-box',
+      '.steward-drawer:not([hidden]) .steward-drawer-foot', '#stewardComposer'];
+    for (const selector of candidates) {
+      const box = d.querySelector(selector);
+      const r = box && box.getBoundingClientRect();
+      if (r && r.height > 0 && r.width > 0) return Math.max(0, Math.round(viewportHeight - r.top + 8));
+    }
+  } catch { /* ignore */ }
+  return 0;
+}
+
 export function createPromptQueue({
   api,
   t,
@@ -414,23 +433,10 @@ export function createPromptQueue({
     collapseBtn.textContent = t('promptQueue.dock.collapse');
   }
 
-  // 右下角正好是输入框的发送键(真机走查:小窗压住了「发送」)。有可见的输入框就浮到它上沿之上 8px;
-  // 没有(设置页、管家视角之外的别的视图)就贴底。只写一个 CSS 变量,安静卡与 toast 跟着它让位。
+  // 有可见的输入框就浮到它上沿之上;没有(设置页、管家视角之外的别的视图)就贴底。
+  // 只写一个 CSS 变量,安静卡与 toast 在小窗露着时跟着它让位。
   function placeAboveComposer() {
-    let bottom = 0;
-    try {
-      // 135c:输入框上沿若挂着「后台任务」那一枚,就再浮到它之上 —— 两枚都在右边,不许叠在一起。
-      // (量整个 .bg-tray:它展开时面板也在里面,小窗得浮到面板之上。)
-      // 管家视角没有 .chat-pane(藏着,量出来是 0),改量管家自己的输入框;右侧线程抽屉开着时它的底栏
-      // (「直接对这条线程说」)正好在小窗底下,先让它。取第一个真在屏上的。
-      const candidates = ['.chat-pane .bg-tray:not([hidden])', '.chat-pane .composer-box',
-        '.steward-drawer:not([hidden]) .steward-drawer-foot', '#stewardComposer'];
-      for (const selector of candidates) {
-        const box = doc().querySelector(selector);
-        const r = box && box.getBoundingClientRect();
-        if (r && r.height > 0 && r.width > 0) { bottom = Math.max(0, Math.round(window.innerHeight - r.top + 8)); break; }
-      }
-    } catch { /* ignore */ }
+    const bottom = composerClearance(doc(), globalThis.innerHeight);
     const value = bottom ? bottom + 'px' : '';
     if (doc().body.style.getPropertyValue('--prompt-dock-bottom') !== value) {
       if (value) doc().body.style.setProperty('--prompt-dock-bottom', value);

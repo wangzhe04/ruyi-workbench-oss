@@ -52,6 +52,15 @@ ok(/\/platform:x64/.test(fs.readFileSync(path.join(__dirname, '..', 'ruyi-workbe
   ok(/webViewReady = true;\s*\r?\n\s*MaybeNavigate\(\);/.test(source), 'WebView2 就绪之后补调一次 MaybeNavigate（服务先到的那一路靠它导航）');
 }
 
+// 3.2.1:没有 WebView2 运行时的机器。InitWebView 跑在窗口句柄创建途中,在里面直接降级会递归到栈溢出;降级一律排进消息循环,
+// 降级之后重建句柄也不再起网页控件(真编译、真运行:unit/desktop-no-webview-runtime.test.js)。
+{
+  const init = bracedBlock(source, 'private void InitWebView()');
+  ok(/^[^{]*\{\s*if \(browserFallback\) return;/.test(init), 'InitWebView 在已经降级时直接返回');
+  ok((init.match(/EnterBrowserFallback\(/g) || []).length === 1 && /BeginInvoke\(\(Action\)delegate \{ EnterBrowserFallback\(code, "env-create"\); \}\)/.test(init),
+    'InitWebView 里没有直接调降级(只有排进消息循环的那一发)');
+}
+
 // 114e（26 号文；用户 2026-09-19 拍板提前）：桌面窗口里输入框麦克风能用 —— 挂 PermissionRequested，【只】放行
 // 「麦克风 ＋ 本服务自己的源」。桌面壳跑不了 e2e（26 号文原定：静态锁 ＋ 人工走查），这里把处理器的形状逐项钉住：
 // 真接口（不是 IntPtr 空挂）、注册了、只认 kind == 1、源判定逐项比协议／主机／端口、Allow 只出现在源判定通过的那一支。

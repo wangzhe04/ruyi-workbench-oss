@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs'), fsp = require('node:fs/promises'), path = require('node:path');
 const os = require('node:os'), vm = require('node:vm'), crypto = require('node:crypto');
 const { functionBlock, constBlock } = require('../lib/source-slice');
+const { storageReadSource } = require('../lib/storage-read-source');
 const repo = process.env.RUYI_SCHEDULER_REPO || path.resolve(__dirname, '../..');
 const candidate = process.env.RUYI_SCHEDULER_SOURCE || path.join(repo, 'ruyi-workbench/app/src');
 const { loadWorkDataChunks } = require(path.join(repo, 'dev-harness/lib/work-data-chunks-fixture'));
@@ -67,6 +68,7 @@ function fixture(options = {}) {
   } };
   const context = vm.createContext({ require, Buffer, console, crypto, fs, fsp: testFs, path,
     setTimeout, clearTimeout, setInterval, clearInterval, setImmediate, process: { env: {} },
+    safeJsonParse: (text, fallback = null) => { try { return JSON.parse(String(text).replace(/^\uFEFF/, '')); } catch { return fallback; } },
     WorkDataStore: fx.store, WorkDataJournals: observedJournals, paths: { data: dir }, atomicWriteJson: async (file, data, options) => { if (state.failSaves && String(file).endsWith('tasks-v1.json')) throw Object.assign(Error('synthetic disk full'), { code: 'ENOSPC' }); return fx.atomicWriteJson(file, data, options); },
     __clockNow: Date.parse('2026-10-23T12:00:00Z'),
     readConfig: async () => ({ schedulerEnabledV1: true, workDataEncryptionV1: state.enabled, permissionMode: 'default' }),
@@ -106,6 +108,7 @@ function fixture(options = {}) {
     + ['normalizePlaybookReuse', 'playbookReuseTemplate', 'normalizePlaybook'].map(name => functionBlock(providerSource, name)).join('\n') + '\n'
     + functionBlock(fs.readFileSync(path.join(repo, 'ruyi-workbench/app/src/06i-steward-core.js'), 'utf8'), 'stewardAssemblePlaybookPrompt') + '\n'
     + functionBlock(fs.readFileSync(path.join(repo, 'ruyi-workbench/app/src/01-config.js'), 'utf8'), 'readFileTail') + '\n'
+    + storageReadSource(fs.readFileSync(path.join(repo, 'ruyi-workbench/app/src/01-config.js'), 'utf8')) + '\n'
     + functionBlock(fs.readFileSync(path.join(repo, 'ruyi-workbench/app/src/02-session-store.js'), 'utf8'), 'repairMissionChangeTornTail') + '\n'
     + functionBlock(fs.readFileSync(path.join(repo, 'ruyi-workbench/app/src/02-session-store.js'), 'utf8'), 'sessionSchedulerTurnReceipt') + '\n'
     + fs.readFileSync(path.join(repo, 'ruyi-workbench/app/src/06j-scheduler-core.js'), 'utf8') + '\n'
@@ -370,8 +373,8 @@ test('incomplete scheduled turns after successful side effects need review: no b
   assert.equal(classify({ ok: true, result: { ok: false, errorClass: 'provider_error', effectsApplied: true } }).outcome, 'failed');
   assert.equal(classify({ ok: true, result: { ok: true, incompleteReason: 'empty_reply', effectsApplied: 'yes' } }).outcome, 'failed');
   assert.equal(classify({ ok: true, result: { ok: true, incompleteReason: 'empty_reply', effectsApplied: true } }, { permissionDenied: 1 }).error, 'permission_denied');
-  // 等你批准那一种的回合账口径不变:回合自带的 errorClass 仍优先(只有「可能已经执行」盖过它)。
-  assert.equal(classify({ ok: true, result: { ok: true, errorClass: 'tool_loop', incompleteReason: 'tool_loop', effectsApplied: true } }, { permissionDenied: 1 }).patch.errorClass, 'tool_loop');
+  // 等你批准的也一样优先:修前回合自带的 tool_loop 盖过它,管家读到 tool_loop 就可能自己接着做,把已经做过的事再做一遍。
+  assert.equal(classify({ ok: true, result: { ok: true, errorClass: 'tool_loop', incompleteReason: 'tool_loop', effectsApplied: true } }, { permissionDenied: 1 }).patch.errorClass, 'permission_denied');
   assert.equal(classify({ ok: true, result: { ok: true } }, { permissionDenied: 1 }).patch.errorClass, 'permission_denied');
 
   // 真触发:「把日报发给我」—— 发送成功、模型最后只回了推理没有正文。两次真失败之后接三次这样的回合:

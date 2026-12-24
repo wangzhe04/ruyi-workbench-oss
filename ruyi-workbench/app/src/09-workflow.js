@@ -274,7 +274,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
     if (!nodes.length) return { ok: false, error: '运行记录没有节点', startedCount: 0 };
     resumeInFlight.add(runId);
     try {
-    await syncRunEventSeq(run); // Authenticate events before changing nodes or launching work.
+    await syncRunEventSeq(run, { unpack: true }); // Authenticate events before changing nodes or launching work.
     const reset = new Set();
     if (retryNodeId) {
       const target = nodes.find(n => n.id === retryNodeId);
@@ -1642,7 +1642,7 @@ async function launchPersistedAgentRun({ sessionId, runId, retryNodeId, retryCas
   if (!run) return { ok: false, error: 'agent run not found' };
   if (run.kind === 'thread_relay') return { ok: false, error: 'thread_relay.contract_not_executable' };
   if (run.kind === 'existing_thread_relay') ThreadRelayHooks.admit(run, relayAdmission);
-  await syncRunEventSeq(run);   // 对抗轮修: 磁盘装载点快进 eventSeq(见 syncRunEventSeq 注释)
+  await syncRunEventSeq(run, { unpack: true });   // 对抗轮修: 磁盘装载点快进 eventSeq(见 syncRunEventSeq 注释)
   if (interventionKind) bumpRunIntervention(run, interventionKind); // 29c: 冷 resume/retry_node 是人工干预(boot 自动续跑不传,不计)
   // 第40波: boot 自动续跑扫到 N 个 run 时,逐个 readConfig 是 N 次盘 IO;调用方(boot sweep)已持有刚读的
   // config,直接传入。人工 HTTP resume 不传 —— 用户可能刚改完 permissionMode,必须读新鲜值。

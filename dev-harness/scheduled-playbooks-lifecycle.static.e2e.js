@@ -171,14 +171,17 @@ async function outcomeControls() {
     t.ok(true, (flag ? 'expected RED: cursor consumes engine completion before ' : 'owner/pending barrier holds cursor until actual commit: ') + name);
   }
   if (flag) return;
-  for (const failure of ['store rejected', 'missing key', 'missing session', 'deleted during write']) {
+  for (const failure of ['store rejected', 'missing key', 'missing session']) {
     const f = publication({ loadError: failure === 'missing key' ? 'work_data.key_missing' : null, missing: failure === 'missing session' }), p = f.start(); await flush();
     if (failure === 'store rejected') f.writes[0].d.reject(new Error('disk unavailable'));
-    if (failure === 'deleted during write') { f.context.deleted = true; await f.commit(); }
     await assert.rejects(p, error => error.code === 'SCHEDULER_OUTCOME_UNCERTAIN');
     assert.equal(f.context.turnOutcomePending.get('sess_existing'), f.owner); assert.equal(await f.poll(), null); assert.equal(f.runtime.cursor.sessionTurns.sess_existing.turnSeq, 1);
     t.ok(true, failure + ': uncertain publication retains matching pending owner/cursor');
   }
+  // A deleted thread has no record to be uncertain about: the task gets its own (13s) and is free again (unit/delete-thread-waiting [S1]).
+  const gone = publication(), was = gone.head(), goneRun = gone.start(); await flush(); gone.context.deleted = true; await gone.commit(); await goneRun;
+  assert.equal(gone.context.turnOutcomePending.size, 0); assert.deepEqual(gone.head(), was, 'nothing is written back');
+  t.ok(true, 'thread deleted during write: nothing is written back and nothing stays pending');
   const deferred = publication({ holdWake: true }), p = deferred.start(); await flush();
   const next = defer(), newOwner = { promise: next.promise, driverRunId: 'new' }; deferred.context.turnSettlers.set('sess_existing', newOwner); deferred.wake.resolve([]); await flush();
   assert.equal(deferred.writes.length, 0); let returned = false; p.then(() => { returned = true; }); await flush(); assert.equal(returned, false);

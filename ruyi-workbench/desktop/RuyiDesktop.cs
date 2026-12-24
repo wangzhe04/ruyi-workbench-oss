@@ -770,6 +770,7 @@ namespace RuyiDesktop
 
         private void InitWebView()
         {
+            if (browserFallback) return;   // 已经改用默认浏览器:收掉任务栏按钮会重建窗口句柄、又走到这里,不再起一遍
             string userData = DesktopIsolation.WebViewUserData();
             try { Directory.CreateDirectory(userData); } catch { /* 创建失败时交给运行时自身报错 */ }
 
@@ -783,7 +784,9 @@ namespace RuyiDesktop
             {
                 hr = unchecked((int)0x8007007E); // 找不到 WebView2Loader.dll → 按运行时缺失降级
             }
-            if (hr < 0) EnterBrowserFallback(hr, "env-create");
+            // 这里还在创建窗口句柄的途中:当场降级,收掉任务栏按钮时建到一半的句柄就重建,一路递归到栈溢出 —— 没有运行时的
+            // 机器每次启动都在提示框之后直接消失。排进消息循环再降级。
+            if (hr < 0) { int code = hr; BeginInvoke((Action)delegate { EnterBrowserFallback(code, "env-create"); }); }
         }
 
         internal void OnEnvironmentReady(int errorCode, ICoreWebView2Environment env)

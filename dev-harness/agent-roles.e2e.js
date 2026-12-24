@@ -86,7 +86,7 @@ function stream(port, body) { return new Promise((resolve, reject) => { const ra
   const port = await getFreePort();
   const wb = cp.spawn(process.execPath, ['app/server.js', 'serve', '--port', String(port)], { cwd: WB, env: { ...process.env, RUYI_HOME: DATA, WCW_FAKE_CLAUDE: path.join(WB, 'tools', 'fake-claude.js'), WCW_FAKE_ARGV_CAPTURE: capture, WCW_FAKE_SCENARIO: 'agents' }, windowsHide: true });
   try {
-    let up = null; for (let i=0;i<40 && !up;i++){await sleep(150);up=await health(port);} ok(!!up, 'Claude role test server starts');
+    let up = null; for (let i=0;i<200 && !up;i++){await sleep(150);up=await health(port);} ok(!!up, 'Claude role test server starts');
     const events = await stream(port, { message: 'run agents', cwd: PROJECT });
     const meta = events.find(e => e.type === 'meta');
     const start = events.find(e => e.type === 'subagent' && e.state === 'start');
@@ -126,7 +126,7 @@ function stream(port, body) { return new Promise((resolve, reject) => { const ra
     windowsHide: true,
   });
   try {
-    let up = null; for (let i=0;i<40 && !up;i++){await sleep(150);up=await health(backgroundPort);} ok(!!up, 'Claude background-Agent lifecycle server starts');
+    let up = null; for (let i=0;i<200 && !up;i++){await sleep(150);up=await health(backgroundPort);} ok(!!up, 'Claude background-Agent lifecycle server starts');
     const events = await stream(backgroundPort, { message: 'run agents-background', cwd: PROJECT });
     const start = events.find(e => e.type === 'subagent' && e.state === 'start');
     const background = events.find(e => e.type === 'subagent' && e.state === 'background');

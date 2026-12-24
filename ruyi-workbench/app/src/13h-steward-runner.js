@@ -228,7 +228,7 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
   if (req.method === 'POST' && pathname === '/api/steward/reset') {
     if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403));
     const result = await stewardResetConversation();
-    if (!result.ok) return send(res, apiFailure(result.error, {}, result.message || result.error, 409));
+    if (!result.ok) return send(res, apiFailure(result.error, result.params || {}, result.message || result.error, 409));
     return send(res, json(result));
   }
 

@@ -285,7 +285,36 @@ const WorkDataRootPreference = ((io, p, c) => {
         throw fail('remove_failed', error);
       } finally { mutating = false; }
     }
-    return Object.freeze({ inspect, write, remove, validate: value => codec().validate(value) });
+    // A record that nobody can read any more (half written in a power cut): no start uses it, and nothing else may touch it. Only the command
+    // `doctor --clear-boot-root` calls this. The bytes are kept beside it first; a link, a folder or a file that is sound after all is refused.
+    async function discardDamaged() {
+      if (mutating) throw fail('busy');
+      mutating = true;
+      try {
+        const loc = location(), look = () => io.lstat(loc.file, { bigint: true });
+        await homeDirectory(loc.home);
+        if (!await recordDirectory(loc, true)) throw fail('record_changed');
+        await sweep(loc, await io.readdir(loc.dir));
+        const before = await look();
+        if (!before.isFile() || alias(before) || before.nlink !== 1n || before.size > BigInt(64 * LIMIT)) throw fail('record_invalid');
+        const bytes = await io.readFile(loc.file);
+        if (codec().decode(bytes)) throw fail('record_changed');
+        let kept = loc.file + '.corrupt';
+        for (let turn = 1; ; turn++) {
+          try { await io.writeFile(kept, bytes, { flag: 'wx', mode: 0o600 }); break; }
+          catch (error) { if (error.code !== 'EEXIST' || turn > 99) throw error; if (hash(await io.readFile(kept)) === hash(bytes)) break; kept = loc.file + '.corrupt-' + turn; }
+        }
+        const now = await look();
+        if (!sameIdentity(identity(now), identity(before)) || now.size !== before.size || now.mtimeNs !== before.mtimeNs) throw fail('record_changed');
+        await io.unlink(loc.file);
+        await flush([loc.dir, loc.home]);
+        return kept;
+      } catch (error) {
+        if (String(error && error.code || '').startsWith('work_data_boot_root.')) throw error;
+        throw fail('remove_failed', error);
+      } finally { mutating = false; }
+    }
+    return Object.freeze({ inspect, write, remove, discardDamaged, validate: value => codec().validate(value) });
   }
   return Object.freeze({ DIR, NAME, STAGE, LIMIT, validate: value => codec().validate(value),
     decode: bytes => codec().decode(bytes), create });

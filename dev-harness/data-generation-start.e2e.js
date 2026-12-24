@@ -1,0 +1,66 @@
+'use strict';
+// Who switched the encryption of 3.1 off has plain data in .work-data/generations/<id>; a short list beside it names the
+// folder that counts, and older data still lies around it. Whoever passes over that list shows the user old chats. The
+// real program on such a folder, made by hand: it shows the present chats, lets no second Ruyi in, stops before it writes
+// anything when the list cannot be followed, and moves everything to the usual place.
+require('./lib/self-isolate-home');
+const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto'), cp = require('node:child_process');
+const { createRunner } = require('./lib/harness'), { home, serve, job, SERVER } = require('./lib/data-backup-server'), { releaseEnvironment } = require('./lib/release-checks'), { getFreePort } = require('./free-port');
+const t = createRunner('DATA GENERATION START'), { ok } = t, ID = 'c3'.repeat(24), CHAT = 'mein echtes Gespräch', OLD = 'ein altes Gespräch';
+// Exactly these five fields, as every 3.1 version wrote them.
+const LIST = JSON.stringify({ schema: 1, generation: 2, id: ID, mode: 'plain', activeRoot: 'generations/' + ID }) + '\n';
+
+const put = (file, body) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, body); }, settings = root => JSON.parse(fs.readFileSync(path.join(root, 'config.json'), 'utf8'));
+const conf = name => JSON.stringify({ locale: 'zh-CN', providers: [{ id: name, name, baseUrl: 'https://' + name + '.invalid/v1', apiKey: 'test-' + name, model: 'm' }] });
+const chat = (root, id, title) => {
+  const now = new Date().toISOString(), row = JSON.stringify({ role: 'user', content: 'Inhalt von ' + title, createdAt: now }) + '\n', file = end => path.join(root, 'sessions', id + end);
+  put(file('.json'), JSON.stringify({ schemaVersion: 1, storageVersion: 2, id, title, createdAt: now, updatedAt: now, cwd: '', engineType: 'openai', messageCount: 1, providerHistoryCount: 1 })); for (const end of ['.messages.ndjson', '.provider.ndjson']) put(file(end), row);
+};
+const titles = async rt => (await rt.call('GET', '/api/sessions')).value.sessions.map(row => row.title).sort(), page = async rt => (await rt.call('GET', '/api/data-backup/status')).value.place;
+// Everything below a folder with its times: a file that was made and removed again still shows in the time of its folder.
+const census = (root, skip) => { const rows = new Map(), walk = rel => { for (const entry of fs.readdirSync(path.join(root, rel), { withFileTypes: true })) { const name = path.join(rel, entry.name), file = path.join(root, name), { mtimeMs } = fs.statSync(file); if (skip.includes(name)) continue; rows.set(name, mtimeMs + (entry.isDirectory() ? '' : ' ' + crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex'))); if (entry.isDirectory()) walk(name); } }; walk(''); return rows; };
+const changes = (a, b) => [...new Set([...a.keys(), ...b.keys()])].filter(name => a.get(name) !== b.get(name));
+// `serve` fails in the same way for a program that refuses and for one that hangs. Here a code only comes from a program
+// that ended by itself; one that still runs after a minute is stopped and has another code.
+const refusal = async place => {
+  const env = releaseEnvironment(place.user, place.usual); delete env.RUYI_HOME; delete env.WIN_CLAUDE_WORKBENCH_HOME;
+  const run = cp.spawnSync(process.execPath, [SERVER, 'serve', '--host', '127.0.0.1', '--port', String(await getFreePort())], { cwd: path.dirname(SERVER), env, encoding: 'utf8', windowsHide: true, timeout: 60000 }); return { code: run.status, said: run.stdout + run.stderr };
+};
+
+(async () => {
+  const places = [], servers = [], up = async place => { const rt = await serve(place); servers.push(rt); return rt; };
+  const make = () => {
+    const place = home('ruyi 旧版 e2e-'); place.dir = fs.realpathSync.native(place.dir); place.user = path.join(place.dir, 'user'); place.usual = path.join(place.user, '.ruyi-workbench'); places.push(place);
+    place.list = path.join(place.usual, '.work-data', 'active-v1.json'); place.active = path.join(place.usual, '.work-data', 'generations', ID); put(place.list, LIST);
+    put(path.join(place.usual, 'config.json'), conf('alt')); chat(place.usual, 'sess_alt', OLD); put(path.join(place.active, 'config.json'), conf('neu')); chat(place.active, 'sess_neu', CHAT); put(path.join(place.usual + '-components', 'neu.wav'), 'new'); return place;
+  };
+  try {
+    const place = make(), around = census(place.usual, ['.work-data']); let rt = await up(place);
+    ok(fs.realpathSync.native(rt.data) === place.active && (await titles(rt)).join() === CHAT && (await rt.call('GET', '/api/sessions/sess_neu')).value.session?.messages?.[0]?.content === 'Inhalt von ' + CHAT, 'A1 the program works in the folder that the list names, with its chats and without the older ones: ' + rt.data + ' ' + await titles(rt));
+    const saved = await rt.call('POST', '/api/config', { agentAutoWake: false }), made = (await rt.call('POST', '/api/sessions', { title: 'danach' })).value, now = settings(place.active), names = now.providers.map(row => row.id);
+    ok(saved.status === 200 && now.agentAutoWake === false && names.includes('neu') && !names.includes('alt') && fs.existsSync(path.join(place.active, 'sessions', made.session?.id + '.json')), 'A2 its settings are in use, and what is changed or new is saved there: ' + saved.status + ' ' + names);
+    // Other programs of this user look for the running Ruyi in the outer folder.
+    const touched = changes(around, census(place.usual, ['.work-data', 'runtime.json', 'mcp-host-v1.json'])); ok(!touched.length, 'A3 the older data around it is left alone: ' + touched);
+
+    const second = await refusal(place); ok(second.code === 1 && /正在使用|already/.test(second.said) && ![place.usual, place.active].some(root => fs.existsSync(path.join(root, 'last-start-error.json'))) && (await titles(rt)).length === 2, 'B1 a second start on this data is refused and ends, and the first one works on: ' + second.code + ' ' + second.said.slice(0, 300));
+
+    // What the settings page goes by (data-backup-settings.js, needHome): "Move back", or with the key file "Turn into normal data".
+    let where = await page(rt); ok(where.active === place.active && where.mode === 'plain' && !where.atHome && !where.leftovers && !where.unfinished && where.obstacle === null, 'C1 the page offers to move the data back: ' + JSON.stringify(where)); await rt.stop();
+    // 3.1 left its key file behind. This one holds no key.
+    put(path.join(place.active, 'work-data-key-v1.json'), '{"instanceId":""}'); rt = await up(place); where = await page(rt); ok(where.leftovers && where.mode === 'plain' && where.obstacle === null, 'C2 with the key file of 3.1 it offers to turn it into normal data: ' + JSON.stringify(where));
+    const moved = await job(rt, { kind: 'home' }); if (moved.state !== 'done') throw Error('move: ' + JSON.stringify(moved.error)); await rt.call('POST', '/api/data-backup/exit', {}); await rt.closed;
+    rt = await up(place); where = await page(rt); ok(rt.data === place.usual && (await titles(rt)).join() === 'danach,' + CHAT && settings(place.usual).agentAutoWake === false && fs.existsSync(path.join(place.usual + '-components', 'neu.wav')) && where.atHome && !where.leftovers, 'D1 after that the present chats, settings and works are in the usual place, and nothing is offered any more: ' + rt.data + ' ' + await titles(rt) + ' ' + JSON.stringify(where));
+    const aside = path.join(place.user, fs.readdirSync(place.user).find(name => /^\.ruyi-workbench-old-[\d-]+$/.test(name)) || 'none'); ok([path.join('sessions', 'sess_alt.json'), path.relative(place.usual, path.join(place.active, 'sessions', 'sess_neu.json'))].every(name => fs.existsSync(path.join(aside, name))), 'D2 the former folder is kept beside it, older chats included: ' + path.basename(aside)); await rt.stop();
+
+    // Slice 3 of 3.3 brings the stop page: the program then shows it instead of ending, and E1 and E2 move to
+    // encrypted-data-stop.e2e.js.
+    for (const [what, spoil] of [['a half written list', broken => fs.writeFileSync(broken.list, LIST.slice(0, 60))], ['a list whose folder is gone', broken => fs.renameSync(broken.active, path.join(broken.user, 'weg'))]]) {
+      // Temp and AppData belong to the system; the helper that starts the program makes them.
+      const broken = make(), look = () => census(broken.user, ['Temp', 'AppData']); spoil(broken); const before = look(), { code, said } = await refusal(broken), written = changes(before, look());
+      ok(code === 1 && /\bwork_data_(?:manifest|root)\.[a-z_]+/.test(said) && !written.length, `E1 ${what}: the start refuses because of the list and ends before anything is written: ${code} ${written} ${said.slice(0, 300)}`);
+      if (what === 'a half written list') ok(said.includes(broken.usual) && /没有改动/.test(said) && /did not change|nothing was changed/i.test(said), `E2 ${what}: it names the folder and says in both languages that nothing was changed: ${said.slice(-700)}`);
+    }
+  } catch (error) { t.fail('fatal: ' + (error?.stack || error)); }
+  for (const rt of servers) if (rt.child.exitCode === null) await rt.stop().catch(() => {});
+  for (const place of places) fs.rmSync(place.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); t.done({ exit: true });
+})();

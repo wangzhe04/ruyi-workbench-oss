@@ -178,7 +178,7 @@ function spawnFake(seq, extraEnv) {
     const rtSrc = fs.readFileSync(path.join(WB, 'app', 'public', 'js', 'chat-stream-runtime.js'), 'utf8');
     const appSrc = fs.readFileSync(path.join(WB, 'app', 'public', 'app.js'), 'utf8');
     ok(/const optimisticUserRow = renderStaticMessage\(/.test(rtSrc), '(e) 乐观 user 行引用被捕获(optimisticUserRow)');
-    ok(/rebindOptimisticUserRow = sess =>/.test(rtSrc) && /bar\.replaceWith\(msgActions\(real\)\)/.test(rtSrc), '(e) rebindOptimisticUserRow 用真身重建 msgActions');
+    ok(/rebindOptimisticUserRow = sess =>/.test(rtSrc) && /actions = msg => sourcedActions\(msgActions\(msg\)/.test(rtSrc) && /\.replaceWith\(actions\(real\)\)/.test(rtSrc), '(e) rebindOptimisticUserRow 用真身重建 msgActions');
     ok((rtSrc.match(/rebindOptimisticUserRow\(/g) || []).length >= 2, '(e) 成功路径与失败路径都调重绑(>=2 处调用)');
     ok(/msgActions: \(\.\.\.args\) => msgActions\(\.\.\.args\),/.test(appSrc), '(e) app.js 把 msgActions 注入 stream runtime deps');
   } catch (e) { console.log('ERROR ' + (e && e.stack || e.message || e)); fail++; }
