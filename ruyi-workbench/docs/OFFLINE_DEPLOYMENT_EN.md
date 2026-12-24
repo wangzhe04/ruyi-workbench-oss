@@ -39,7 +39,8 @@ from being released or activated. After installation, ACC `diagnostics` must rep
 The installer attempts to register the workbench MCP server. If JSON registration fails under PowerShell because a
 cmd.exe layer strips JSON quotes, use the non-JSON Claude MCP add command or run
 `./runtime/node/node.exe ./app/server.js mcp-config` from the extracted package root and add the
-generated ruyi server entry to the Claude CLI configuration manually. Detailed steps, including a third-party
+generated ruyi server entry to the Claude CLI configuration manually (the command writes a file and prints its path).
+This entry works only in CLI sessions that Ruyi starts; a separate program needs its own connection from Settings → Integrations and MCP. Detailed steps, including a third-party
 Anthropic-compatible endpoint, are in the administrator guide
 ([Connecting a third-party Anthropic-compatible endpoint](manuals/ADMIN-GUIDE_EN.md#connecting-a-third-party-anthropic-compatible-endpoint)).
 
@@ -60,8 +61,9 @@ Run one `serve` instance per data root. Since 3.1 a second instance is refused a
 
 ## Verify
 
-From the extracted package root, run `./runtime/node/node.exe ./app/server.js doctor`. If `Ruyi.exe` is included, `./Ruyi.exe doctor` is also available. In Claude CLI, ask the ruyi MCP server to run project_snapshot, then try
-dependency_inventory or code_review_scan against a workspace.
+From the extracted package root, run `./runtime/node/node.exe ./app/server.js doctor`. If `Ruyi.exe` is included, `./Ruyi.exe doctor` is also available. In Ruyi, open a thread with the Claude Code engine and ask it to run project_snapshot, then try
+dependency_inventory or code_review_scan against a workspace. A separate Claude program that you start yourself is
+refused with "setup_required"; it needs its own connection, created under Settings → Integrations and MCP.
 
 ## Boundaries
 

@@ -241,7 +241,7 @@ $env:ANTHROPIC_MODEL = "厂商给出的模型名"
 
 以上 `setx` 步骤现在是可选的。打开工作台 → 设置 → 模型与服务 → Agent CLI →「第三方 Anthropic 兼容端点（Coding Plan）」，预设选「自定义」→ 按厂商文档填 Base URL、鉴权方式（多为 Bearer Token）、可选的模型清单 → 填入密钥 → 保存。
 
-这三个字段（`modelsApiBase` / `modelsApiKey` / `claudeAuthMode`）会直接覆盖下一轮对话时 `claude` 子进程收到的 `ANTHROPIC_BASE_URL` / `ANTHROPIC_AUTH_TOKEN`（或 `ANTHROPIC_API_KEY`），无需重启工作台或终端，也不再依赖继承的 OS 环境变量——**这修复了「改了模型/端点、实际对话还是老值」的已知问题**：只要在顶栏「模型」里选或输入一个具体模型名，保存后立即对下一轮生效；留空则沿用端点的默认模型（通常由厂商控制台管理）。
+这三个字段（`modelsApiBase` / `modelsApiKey` / `claudeAuthMode`）会直接覆盖下一轮对话时 `claude` 子进程收到的 `ANTHROPIC_BASE_URL` / `ANTHROPIC_AUTH_TOKEN`（或 `ANTHROPIC_API_KEY`），无需重启工作台或终端，也不再依赖继承的 OS 环境变量——**这修复了「改了模型/端点、实际对话还是老值」的已知问题**：只要在线程头的模型 chip 里选或输入一个具体模型名，保存后立即对下一轮生效；留空则沿用端点的默认模型（通常由厂商控制台管理）。
 
 无 UI 的无人值守部署（如后台服务）仍可继续用下面的 `setx` 手动方式，两者本质等价——工作台配置项优先于继承的 OS 环境变量（细节见下方「环境变量干扰与优先级」）。
 
@@ -288,7 +288,7 @@ claude mcp list                    # 仅检查登记；独立进程可能提示�
 node app\server.js doctor          # 应显示: claudeWorks: true
 ```
 
-在工作台 UI 顶栏点击「引擎」切到 Claude CLI 即可使用。模型可直接在顶栏「模型」下拉里热切（也可在设置 → 模型与服务 → Agent CLI → 第三方端点里指定具体模型名）——两者保存后立即对下一轮生效。若不指定具体模型，则由端点厂商的控制台决定当前实际使用的模型。
+在线程头点引擎 chip 切到 Claude CLI 即可使用。模型可直接在线程头的模型 chip 里热切（也可在设置 → 模型与服务 → Agent CLI → 第三方端点里指定具体模型名）——两者保存后立即对下一轮生效。若不指定具体模型，则由端点厂商的控制台决定当前实际使用的模型。
 
 **排障速查**
 
@@ -404,7 +404,7 @@ foreach ($v in $vars) {
 
 **ACC 传输与工具面（49c/49d）**：ACC server 只有 `stdio` 一种传输（`server.py` 里是 `mcp.run(transport="stdio")`），工作台把它当本地子进程拉起；工作台自己作为 MCP 客户端接**外部**连接器时才认 `stdio` / `sse` / `http` 三种形态（见 §2.3 末尾的 MCP 配置导入器）。按场景裁剪 ACC 工具面靠 ACC 进程的环境变量 `ACC_TOOLSETS`：逗号分隔的能力名（`desktop` / `office` / `browser` / `filesystem` / `shell` / `uia` / `ocr` / `vision` / `macro` / `memory` / `web` / `thinking` / `observe` / `audio` / `sync`），例如 `filesystem,shell,office`；不设就是全开，`audit` 与 `diagnostics` 永远注册，不认识的名字忽略并在 stderr 给一行提示。工作台的 MCP 配置里**没有** `toolset` 字段；工作台这一侧收紧桌面工具靠权限分级（`BRIDGED_TOOL_TIERS` / `config.bridgedToolTiers`）与角色的工具白名单。
 
-**MCP 配置导入器（48c）**：工作台设置 → 工具与集成 → 集成与 MCP 页支持直接粘贴或导入外部 `mcp.json` 片段，自动校验 schema、合并到现有配置并即时生效（无需手动编辑 `~/.ruyi-workbench/generated/.mcp.json`）。导入时会做去重——同名 server id 按「保留本地、提示冲突」处理。
+**从文件夹导入 MCP**：工作台设置 → 工具与集成 → 集成与 MCP 页的「从文件夹导入 MCP」读取所选文件夹里的 `ruyi-mcp.json`，校验后写入配置并即时生效（无需手动编辑 `~/.ruyi-workbench/generated/.mcp.json`）。页面上没有粘贴 `mcp.json` 片段的输入框。同名 server id 会用新导入的内容覆盖原条目。
 
 **offline wheels 安装**：ACC 支持离线部署——`python installer/build_offline_package.py`（需联网一次）生成含 CPython 3.12 + 全部 wheels + Playwright Chromium 的 zip，目标机解压跑 `install.bat` 即可，无需公网。默认 OCR 调用 Windows.Media.Ocr（`winsdk`），不使用 Tesseract；构建、安装与导入探针都会验证 `winsdk`，且 CPython 3.12 是因为其提供 cp312 wheel。旧安装做 overlay 时先运行 `update.bat --deps`（安装 uiautomation / comtypes / winsdk）再运行 `update.bat --code`。可选依赖缺失时对应工具优雅降级，不崩服务；`write_pdf` 的中文字体按「微软雅黑 → 宋体 → 内置 STSong-Light CID → Helvetica」顺序注册。
 
@@ -502,7 +502,7 @@ v2.0 起 token 不再明文嵌入 HTML：浏览器在页面加载后经 `POST /a
 
 ### 3.7 零遥测 / 全离线 / clean-room
 
-无产品遥测 / 分析 / 埋点出站调用；全部日志本地化到数据目录。离线使用需配本机模型，或在断开公网时仍可达的内网模型。模型请求、搜索及其他联网工具会按配置和任务访问对应服务；内置搜索默认可用，不需要密钥，可在设置中关闭。能力矩阵还可发送一次 HEAD（对 `config.capabilityProbeUrl` 或 provider baseUrl，用于判在线 / 离线，非遥测；默认 `capabilityProbeUrl` 为空）。clean-room：不含 Anthropic 泄露源码、不分发官方 Claude CLI、不复制第三方插件源码；本体 Apache-2.0，前端静态库许可见根 `THIRD-PARTY-NOTICES.md`。
+无产品遥测 / 分析 / 埋点出站调用；全部日志本地化到数据目录。离线使用需配本机模型，或在断开公网时仍可达的内网模型。模型请求、搜索及其他联网工具会按配置和任务访问对应服务；内置搜索默认可用，不需要密钥，可在设置中关闭。能力矩阵在启动时和使用中发 HEAD 请求判在线 / 离线（不带内容，非遥测）：`config.capabilityProbeUrl` 为空（默认）时探测 `https://www.baidu.com`、`https://cn.bing.com` 和当前服务商 baseUrl（本机和局域网地址除外）；填了就用它代替全部这些地址。clean-room：不含 Anthropic 泄露源码、不分发官方 Claude CLI、不复制第三方插件源码；本体 Apache-2.0，前端静态库许可见根 `THIRD-PARTY-NOTICES.md`。
 
 ### 3.8 Skills / 记忆 / 编排的不可信输入边界（v1.5）
 
@@ -529,7 +529,7 @@ v1.5 新增的技能、工作台记忆、节点间消息都可能来自**不可�
 - **git 族工具缺省 `cwd` 仍是家目录**（它们不过执行闸，不属于上面那一类「判的与跑的不一致」）。
 - **管家决策日志不回溯清洗**：2.8.0 之前若管家用 `steward_config_set` 改过 `externalMcpServers`，`steward/decisions-v1.ndjson` 里已有明文，`GET /api/steward/decisions` 原样下发 `undoRef`。需要的话手工清理那个文件。
 - **界面上今天没有 MCP `env`／`headers` 的编辑器**：设置页的运维面板只显示 `commandOrUrl`。「看见键名、换掉值」目前只能经 `POST /api/config`、管家 `steward_config_set` 或模型的 `mcp_configure`。
-- **混淆命令只拦代批，不拦执行。** 间接构造（字符串拼接、`-enc`、`FromBase64String`、`iex`）会让管家不代你批，但并不改变「什么算永久豁免动作」的判定，所以智能自动档下一条纯混淆的命令仍然**根本不会停下来问**。
+- **混淆命令的识别有限。** 智能自动档下，`iex`、`FromBase64String`、`-enc`、把拼出来的名字直接调用等强信号写法会停下来问你，管家也不代批；先把拼好的串存进变量、隔几行再 `& $x` 这类写法认不出来。
 - **管家提议的改设置按钮，确认面板只在前端。** 服务端仍把 `act` 路由当作「用户按下了」的唯一判据，所以一个不经浏览器的本机进程仍可直接 POST 这样的 act。该路由有路由鉴权表与 UI token 兜着，但 confirm 档在服务端再加一道独立凭据，不在本版范围内。
 
 ---

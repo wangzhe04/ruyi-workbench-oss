@@ -62,7 +62,7 @@ claude mcp add-json ruyi "{...}" -s user
 .\runtime\node\node.exe .\app\server.js mcp-config
 ```
 
-以上命令在离线包根目录执行；若包内含 `Ruyi.exe`，也可用 `./Ruyi.exe mcp-config`。该命令会打印生成的 MCP JSON 文件路径。把其中 `mcpServers.ruyi` 配置加入 Claude CLI 的 MCP 配置即可(3.0 之前的服务名是 `win-claude-workbench`,旧登记用 `claude mcp remove win-claude-workbench` 删掉,安装脚本会自动做)。
+以上命令在离线包根目录执行；若包内含 `Ruyi.exe`，也可用 `./Ruyi.exe mcp-config`。该命令会打印生成的 MCP JSON 文件路径。把其中 `mcpServers.ruyi` 配置加入 Claude CLI 的 MCP 配置即可；这一条只在如意发起的回合里可用，独立程序要在「设置 → 集成与 MCP」另行生成连接配置(3.0 之前的服务名是 `win-claude-workbench`,旧登记用 `claude mcp remove win-claude-workbench` 删掉,安装脚本会自动做)。
 
 ## 插件/技能
 
@@ -103,7 +103,7 @@ claude plugin install offline-toolkit@ruyi-offline --scope user
 .\runtime\node\node.exe .\app\server.js doctor
 ```
 
-在 Claude CLI 中可让它调用 MCP 工具，例如：
+在如意里开一条用 Claude Code 引擎的线程，让它调用 MCP 工具（你自己另开的 Claude 程序会被拒绝并返回 "setup_required"，它要在「设置 → 集成与 MCP」另行生成连接配置），例如：
 
 ```text
 请使用 ruyi 的 project_snapshot 查看当前项目结构。
