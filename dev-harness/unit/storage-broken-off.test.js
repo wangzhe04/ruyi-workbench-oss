@@ -202,7 +202,8 @@ test('after a power cut in the middle of a run the scheduler starts again, also 
   // The same when the end of the history was cut off: that half row may have said "given out".
   for (const half of ['{"seq":2,"pha', '\0'.repeat(300)]) { assert.equal(await boot(during(), row(1, 'registered') + half), true); assert.deepEqual(runs().filter(entry => entry.runId === 'srun_1').map(entry => [entry.phase, entry.outcome]).at(-1), ['reconciled', 'unknown']); assert.equal(api.schedulerRuntime.lateQueue.length, 0, 'not once more'); }
   // The half row is not cut off before "unknown" is written, so a start that stops in between does not make the next one believe that nothing had begun.
-  { const was = fsp.appendFile; fsp.appendFile = async (file, ...rest) => { if (String(file) === RUNS) fails('EBUSY'); return was(file, ...rest); }; try { await boot(during(), row(1, 'registered') + '{"seq":2,"pha'); } catch { /* it may say so */ } finally { fsp.appendFile = was; } start(); assert.equal(await again(), true); assert.deepEqual([runs().at(-1).outcome, api.schedulerRuntime.lateQueue.length], ['unknown', 0]); }
+  { const was = { appendFile: fsp.appendFile, truncate: fsp.truncate }; for (const name of Object.keys(was)) fsp[name] = async (file, ...rest) => { if (String(file) === RUNS) fails('EBUSY'); return was[name](file, ...rest); };     // somebody holds the file: it can neither be cut nor written
+    try { await boot(during(), row(1, 'registered') + '{"seq":2,"pha'); } catch { /* it may say so */ } finally { Object.assign(fsp, was); } start(); assert.equal(await again(), true); assert.deepEqual([runs().at(-1).outcome, api.schedulerRuntime.lateQueue.length], ['unknown', 0]); }
   assert.equal(await boot(during(), row(1, 'registered')), true); assert.equal(runs().find(entry => entry.phase === 'reconciled').outcome, 'skipped', 'a whole history proves that nothing had begun');
 });
 

@@ -8076,7 +8076,7 @@ function createSessionFullTextSource() {
     try{await rootOwned();bodyCheck=owned(sessionBodyPaths(id).messages,async()=>{}).then(stat=>({stat}),error=>({error}));await owned(sessionPath(id),rootReal);raw=await sessionHeadStore(id,metadata).read();}
     catch(error){if(bodyCheck)await bodyCheck;if(error.code==='ENOENT')return null;throw error;}
     const checkedBody=await bodyCheck;
-    if(Buffer.byteLength(raw)>maximum)throw fail('capacity');const head=safeJsonParse(raw,undefined);if(head===undefined)throw fail('source_invalid');
+    if(Buffer.byteLength(raw)>maximum)throw fail('capacity');let head;try{head=JSON.parse(raw);}catch{throw fail('source_invalid');}
     if(!head||typeof head!=='object'||Array.isArray(head)||head.id!==id)throw fail('session_owner_required');
     const modern=head.storageVersion===SESSION_STORAGE_VERSION,count=modern?head.messageCount:head.messages?.length;
     if(!Number.isSafeInteger(count)||count<0||!modern&&!Array.isArray(head.messages))throw fail('source_invalid');

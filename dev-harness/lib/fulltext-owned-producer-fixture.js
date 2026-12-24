@@ -16,7 +16,7 @@ async function fixture(options={}){
     sessionDiskWriteSeq:new Map(),sessionWriteChains:new Map(),sessionDeleteTombstones:new Map(),sessionPermissionModeOverrides:new Map(),sessionDesktopToolsOverrides:new Map()};
   const store=fs.readFileSync(selected('02-session-store.js'),'utf8'),config=actual('01-config.js');
   const names=['sessionBodyPaths','sessionHeadStore','readSessionHeadText','writeSessionHead','sessionDiskWriteSeqOf','sessionFullTextSequence','createSessionFullTextSource'];
-  const parts=[constBlock(config,'RESERVED_SESSION_FILE_IDS'),functionBlock(config,'safeSessionId'),functionBlock(actual('00-boot.js'),'safeJsonParse'),
+  const parts=[constBlock(config,'RESERVED_SESSION_FILE_IDS'),functionBlock(config,'safeSessionId'),
     constBlock(store,'SESSION_STORAGE_VERSION'),constBlock(store,'SESSION_HEAD_ADAPTER_SCHEMA'),constBlock(store,'sessionFullTextHeadWriteSeq'),constBlock(store,'sessionFullTextHeadWrites'),
     ...names.map(name=>functionBlock(store,name)),functionBlock(actual('13d-core-domain-routes.js'),'sessionSearchRowIsNoise'),
     constBlock(actual('06h-retrieval-index.js'),'RETRIEVAL_TEXT_CAP'),functionBlock(actual('06h-retrieval-index.js'),'retrievalTerms')];
