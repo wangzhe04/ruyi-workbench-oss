@@ -5,7 +5,7 @@
 // 这两个视图共享「从当前会话读取文件结果、按轮次组织、预览或回撤」的边界。
 // 文件预览、工具调用和确认弹层仍由组合根注入，避免本模块反向依赖 app.js。
 import { state } from './state.js';
-import { $, el, fileBasename, fmtBytes, toast } from './util.js';
+import { $, el, fileBasename, fmtBytes, toast, toastKeptCopies } from './util.js';
 import { api, apiErrText as fallbackApiErrText } from './net.js';
 import { getLocale, t, tCount, hasTranslation } from './i18n.js';
 import { confirmDanger } from './confirm-panel.js';
@@ -470,6 +470,7 @@ function createChangesView(services, { list: listOf, preview: previewOf, thread 
         return;
       }
       toast(t('toast.rollbackDone', { p1: fileBasename(fullPath) }), 'ok');
+      toastKeptCopies(result.reverted);
       load();
     } catch (error) {
       if (button) {
@@ -676,6 +677,7 @@ function createDiffs({ apiErrText, runTool, onRestored }) {
           })});
           if (!result?.ok || result.failed?.length) throw Error();
           review.replaceChildren(el('p','',t('toast.rollbackDone',{p1:fileBasename(entry.path)})));
+          toastKeptCopies(result.reverted);
           onRestored(sessionId);
         } catch {
           review.append(el('p','',t('changes.reviewRestore.reload')));

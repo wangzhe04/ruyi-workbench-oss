@@ -6,7 +6,7 @@ import { state, MSG_WINDOW_STEP, MSG_WINDOW_TAIL, MSG_WINDOW_THRESHOLD } from '.
 import { api } from './net.js';
 import { invalidateImageOperations } from './protected-image-state.js';
 import { validExecutionSnapshot } from './run-health.js';
-import { $, el, autoGrow, fileBasename, toast, chatProviders, paintSessionMeta, workspaceKey, announceConfigChanged } from './util.js';
+import { $, el, autoGrow, fileBasename, toast, toastKeptCopies, chatProviders, paintSessionMeta, workspaceKey, announceConfigChanged } from './util.js';
 // 每个 Agent CLI 的品牌名、路径键、原生用量接口只问这一张登记表（ENGINEERING-SPEC §11.1）。
 import { agentCliMeta } from './agent-cli-registry.js';
 import { icon } from './icons.js';
@@ -1034,7 +1034,7 @@ async function rollbackTurn(turnSeq, entrySeq, btn, label, sessionId) {
     // 代码走查 C6：撤回了一部分（比如改前内容太大没留底）时服务端仍回 ok:true ＋ failed[]。修前只看 ok，
     // 按钮写「已撤销」、提示也说成功；整轮撤完后逐个文件的「撤销」按钮也还在，再点就报「撤销失败」。
     const failed = Array.isArray(r.failed) ? r.failed : [];
-    const n = (r.reverted || []).length;
+    const n = (r.reverted || []).length; toastKeptCopies(r.reverted);
     markSummaryRowsReverted(btn && btn.closest ? btn.closest('.turn-summary') : null, r.reverted || []);
     if (btn) { setSummaryButtonLabel(btn,failed.length ? t('changes.revert.partialDone') : t('changes.revert.done')); btn.classList.add('done'); btn.disabled = true; }
     try { refreshToolPane(); } catch { /* 128f-⑫：右栏「变更」页签开着的话，刚撤掉的那几处要当场消失 */ }

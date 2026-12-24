@@ -165,6 +165,7 @@
   "changes.openingExternal": "正在打开…",
   "changes.openTurnExternalDiff": "本机查看本轮",
   "changes.localEditor": "本机编辑器",
+  "changes.keptCopies": "撤销拿走的内容留了一份，在这个文件夹里：{{place}}",
   "changes.revert": "撤销",
   "changes.revert.confirm": "撤销对“{{path}}”的修改？它会恢复到这一轮改动前的内容，当前内容会被覆盖。",
   "changes.revert.confirm.create": "“{{path}}”是这一轮新建的。撤销会把它删除，删除后不能再找回。",
