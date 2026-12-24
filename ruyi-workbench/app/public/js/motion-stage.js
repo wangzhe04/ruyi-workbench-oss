@@ -533,11 +533,13 @@ export function mountStage(host,{takes,marks=[],signal,onFrame,onRange,onClock,a
     const past=now?Math.min(.1,(at-now)/1000):0;
     if (playing) {
       time+=past*speed*fps;
-      if (time>=range[1]+(loop?1:0)) {
-        if (loop) time=range[0]+(time-range[0])%Math.max(1,range[1]-range[0]+1);
+      // The last pose is held for a moment before it starts over. Behind the last frame of the file there is only half a frame:
+      // up to there it still rounds to the last one. A whole frame was never reached, because time is held back below.
+      if (time>=range[1]+(loop?(range[1]<last?1:.49):0)) {
+        if (loop) time=range[0];
         else { time=range[1]; playing=false; paintButtons(); tell(); }
       }
-      time=clamp(time,0,last);
+      time=clamp(time,0,last+.49);
       judge(past);
     }
     now=playing || eased?at:0;

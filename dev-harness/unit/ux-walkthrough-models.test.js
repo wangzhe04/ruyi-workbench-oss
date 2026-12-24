@@ -296,6 +296,25 @@ describe('D 每条线程自己的草稿', () => {
     f.go('B'); assert.equal(f.input.value, '给 B 的'); f.go('C'); f.type('给 C 的半句'); gone('C'); f.creating(); f.created('N'); assert.equal(f.input.value, '', '新线程是空的');
     f.go('D'); f.type('半句'); gone('D'); f.type('删了以后写的'); f.go('B'); assert.equal(f.input.value, '给 B 的\n删了以后写的'); gone('X'); assert.equal(f.input.value, '给 B 的\n删了以后写的', '删的是别的线程：不动');
   });
+  it('眼前的线程被删了：附件同此。之后加的归接下来打开的那一条，它自己的不带过去', async () => {
+    const had = {}, set = (key, value) => { had[key] = Object.getOwnPropertyDescriptor(globalThis, key); Object.defineProperty(globalThis, key, { configurable: true, writable: true, value }); };
+    const doc = new EventTarget(), node = () => ({ children: [], classList: { add() {} }, dataset: {}, style: {}, append() {}, appendChild() {}, setAttribute() {} });
+    set('document', Object.assign(doc, { createElement: node, createElementNS: node, getElementById: () => null, querySelector: () => null, querySelectorAll: () => [] }));
+    set('window', globalThis); set('localStorage', { getItem: () => null, setItem() {}, removeItem() {} });
+    set('FileReader', class { readAsDataURL() { this.result = 'data:'; setTimeout(() => this.onload(), 0); } });
+    let hold = null; set('fetch', async (url, options) => { if (hold) await hold; return new Response(JSON.stringify({ ok: true, file: { id: 'f', name: JSON.parse(options.body).name, size: 3 } })); });
+    try {
+      const { state } = await js('state.js'), { createAttachmentTray } = await js('attachment-tray.js');
+      Object.assign(state, { config: {}, currentSession: null, attachments: [], uploading: 0 });
+      const tray = createAttachmentTray(), tell = (type, detail) => doc.dispatchEvent(new CustomEvent(type, { detail })), names = () => state.attachments.map(file => file.name);
+      const show = id => { state.currentSession = { id }; tell('ruyi:thread-shown', {}); }, add = name => tray.uploadFiles([{ name, size: 3 }]), gone = id => { if (state.currentSession?.id === id) state.currentSession = null; tell('ruyi:thread-gone', { id }); };
+      show('B'); await add('给B.pdf'); show('A'); await add('给A.pdf'); gone('A');
+      assert.deepEqual(names(), ['给A.pdf'], '开始页上还看得见'); await add('合同.pdf');
+      show('NEW'); assert.deepEqual(names(), ['合同.pdf']); show('B'); assert.deepEqual(names(), ['给B.pdf']); show('NEW'); assert.deepEqual(names(), ['合同.pdf']);
+      let open; hold = new Promise(resolve => { open = resolve; }); const late = add('还在传.pdf'); gone('NEW'); show('C'); assert.equal(state.uploading, 0, '被删的那条还在传的，不拦住这条的发送');
+      open(); await late; assert.deepEqual(names(), []); gone('B'); show('B'); assert.deepEqual(names(), [], '删的是没开着的那条：它的附件也不留');
+    } finally { for (const [key, was] of Object.entries(had)) if (was) Object.defineProperty(globalThis, key, was); else delete globalThis[key]; }
+  });
   it('开机恢复的字只有整扇窗的一份：线程自己存的有就用它的，它是别的线程的就留在那边', async () => {
     const { createComposerDrafts } = await js('composer-drafts.js');
     const boot = (drafts, draft, box = draft) => { const f = make(createComposerDrafts, { 'wcw.drafts': JSON.stringify(drafts), 'wcw.draft': draft }); f.input.value = box; return f; };

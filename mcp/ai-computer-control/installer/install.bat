@@ -9,7 +9,8 @@ echo.
 if not exist "%~dp0install.py" (
     echo ERROR: package is incomplete; install.py is missing.
     echo Do not run this file from inside the ZIP preview.
-    echo Extract the entire ZIP to a short path such as C:\Ruyi and try again.
+    echo Extract the entire ZIP to a short path in your own user folder and try again, such as
+    echo "%USERPROFILE%\RuyiApp"
     echo.
     pause
     exit /b 2

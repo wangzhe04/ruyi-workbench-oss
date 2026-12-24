@@ -52,8 +52,9 @@ export function openHyperLinkProject({run,history=false,thread=workbenchThread()
   const closers=[];
   let done=false;
   const end=()=>{ if (done) return; done=true; if (active===frame) active=null; closers.splice(0).forEach(fn=>fn()); };
-  const modal=buildModal({title:t('hl.title'),body,foot,size:'hl-dialog',extraClass:'dynamic hl-backdrop',onCancel:end});
-  const frame={sessionId,thread,body,foot,backdrop:modal.backdrop,get closed() { return done; },onClose:fn=>{ if (done) fn(); else closers.push(fn); },
+  const modal=buildModal({title:t('hl.title'),body,foot,size:'hl-dialog',extraClass:'dynamic hl-backdrop',onCancel:end,dirty:()=>frame.unsaved});
+  // `unsaved`: something was written on the planning page. It is kept nowhere else, so a slip beside the window asks first.
+  const frame={unsaved:false,sessionId,thread,body,foot,backdrop:modal.backdrop,get closed() { return done; },onClose:fn=>{ if (done) fn(); else closers.push(fn); },
     close() { end(); modal.close(); }};
   active=frame;
   const page=document.documentElement, view=page.dataset.shellMode, watch=new MutationObserver(()=>{ if (page.dataset.shellMode!==view) frame.close(); });

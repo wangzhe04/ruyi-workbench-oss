@@ -264,7 +264,7 @@ async function readWorkbenchLogFile(file, { tailBytes = Infinity, stable = false
     catch (error) { if (String(error?.code || '').startsWith('work_data')) throw auditLogError(error); throw error; }
   };
   const snapshot = await protect(() => stable ? journal.readProof(tailBytes, tailBytes) : journal.readWindow(tailBytes, tailBytes));
-  if (snapshot.check) { const check = snapshot.check; snapshot.check = () => protect(check); }
+  if (snapshot.check) { const check = snapshot.check; snapshot.check = options => protect(() => check(options)); }
   return snapshot;
 }
 
@@ -1790,6 +1790,18 @@ class McpStdioClient {
   }
 }
 
+// The address a service of the older kind names for the messages. Every message carries the keys of the connector, so it goes only to the
+// connector's own address: the same scheme, host and port. The names of this computer count as one host (a service often names localhost
+// or the address it listens on, 0.0.0.0); the messages then go to the host that the user entered.
+const MCP_THIS_COMPUTER = /^(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\])$/;
+function mcpSseMessageAddress(raw, own) {
+  let to = null; try { to = new URL(raw.trim(), own); } catch { /* not an address */ }
+  const said = to && to.host ? `${to.protocol}//${to.host}`.slice(0, 100) : '-';
+  if (to && MCP_THIS_COMPUTER.test(to.hostname) && MCP_THIS_COMPUTER.test(own.hostname)) to.hostname = own.hostname;
+  if (to && to.protocol === own.protocol && to.host === own.host) return to.toString();
+  throw new Error(`mcp sse: 服务让消息发到 ${said},连接器的地址却是 ${own.origin},所以没有发送。两边的协议、主机和端口要一致:把连接器的地址改成服务报出的那个,或者让服务(或它前面的代理)报出你填的那个 / the service wants the messages at ${said}, on another origin than the connector (${own.origin}), so nothing was sent. Scheme, host and port must be the same: enter the connector with the address that the service names, or let the service, or the proxy in front of it, name the address you entered`);
+}
+
 // ===================================================================================================
 // 49c — zero-dependency remote MCP client (03 §4.2). Two transports:
 //   * 'http'  — streamable HTTP (2025-03-26): POST JSON-RPC to one endpoint; the response is either
@@ -1827,6 +1839,7 @@ class McpHttpClient {
     this._sseReq = null;           // legacy-sse GET stream (http.ClientRequest)
     this._ssePostUrl = null;       // legacy-sse endpoint uri
     this._sseBuf = '';
+    this._lineMax = MCP_STDIO_LINE_MAX_CHARS;   // sse: what one event may hold before its end
     this._toolsStale = false;      // tools/list_changed 通知标记
   }
 
@@ -2028,15 +2041,24 @@ class McpHttpClient {
         this._sseReq = req;
         res.setEncoding('utf8');
         // 干净的事件累积器:event:/data: 逐行累积,空行派发(多行 data 以 \n 连接 —— e5-multiline-sse 教训)。
-        let evtName = 'message', evtData = [];
+        let evtName = 'message', evtData = [], evtSize = 0;
+        // Whatever is wrong with the stream ends this connector only.
+        const drop = error => {
+          clearTimeout(openTimer);
+          reject(error);   // 已 open 时是空操作
+          this.dead = true; this._sseBuf = ''; evtData = [];
+          this._failAllPending(error);
+          req.destroy();
+        };
         const dispatch = () => {
+          evtSize = 0;
           if (!evtData.length) { evtName = 'message'; return; }
           const raw = evtData.join('\n');
           const name = evtName;
           evtName = 'message'; evtData = [];
           if (name === 'endpoint' && !opened) {
+            this._ssePostUrl = mcpSseMessageAddress(raw, u);   // throws for a foreign address: ends this connector
             opened = true; clearTimeout(openTimer);
-            this._ssePostUrl = new URL(raw.trim(), this.url).toString();
             resolve();
             return;
           }
@@ -2058,18 +2080,21 @@ class McpHttpClient {
             ManagedMcp.notify(this, msgObj.method, msgObj.params);
           }
         };
-        res.on('data', chunk => {
+        const read = chunk => {
           this._sseBuf += chunk;
           let nl;
-          while ((nl = this._sseBuf.indexOf('\n')) >= 0) {
+          while (!this.dead && chunk.includes('\n') && (nl = this._sseBuf.indexOf('\n')) >= 0) {
             const line = this._sseBuf.slice(0, nl).replace(/\r$/, '');
             this._sseBuf = this._sseBuf.slice(nl + 1);
             if (line === '') { dispatch(); continue; }
+            evtSize += line.length + 1;   // every line: a kept line of data holds the whole piece it came in
             if (line.startsWith(':')) continue; // heartbeat/comment
             const em = line.match(/^event:\s?(.*)$/); if (em) { evtName = em[1].trim() || 'message'; continue; }
             const dm = line.match(/^data:\s?(.*)$/); if (dm) { evtData.push(dm[1]); continue; }
           }
-        });
+          if (this._sseBuf.length + evtSize > this._lineMax) throw new Error('mcp sse: 单条事件超过上限 / one event is larger than the limit');
+        };
+        res.on('data', chunk => { if (!this.dead) try { read(chunk); } catch (error) { drop(error); } });
         res.on('end', () => { this.dead = true; this._failAllPending(new Error('mcp sse: 事件流断开')); });
         res.on('error', e => { this.dead = true; this._failAllPending(new Error('mcp sse: ' + (e && e.message))); });
       });
@@ -3568,8 +3593,8 @@ function classifyMcpError(err, entry) {
   if (/cancelled|canceled|aborted by user steer/.test(msg)) return { category: 'cancelled', message: raw };
   // timeout:rpc/请求/探针超时
   if (/timed out|timeout/.test(msg)) return { category: 'timeout', message: raw };
-  // security:SSRF / sanitize 拒绝 / 非 http(s) url
-  if (/ssrf|内网|sanitize|invalid entry|non-http|ftp:/.test(msg)) return { category: 'security', message: raw };
+  // security:SSRF / sanitize 拒绝 / 非 http(s) url / 消息地址不是连接器自己的
+  if (/ssrf|内网|sanitize|invalid entry|non-http|ftp:|another origin/.test(msg)) return { category: 'security', message: raw };
   // tool_registration:tools/list 失败或空目录
   if (/tools\/list|no tools|empty tools/.test(msg)) return { category: 'tool_registration', message: raw };
   // protocol:握手失败 / 非 MCP 响应 / JSON-RPC 错误 / initialize 被拒
@@ -4112,19 +4137,24 @@ function isClaudeResumeMissingError(text) {
 
 // 停下来的回合没有回答:给模型看的历史里要说一声,不然那句话读起来还等着它去做。
 const UNANSWERED_NOTE = '[stopped before answering]';
-function buildClaudeRecoveryHistory(messages) {
+// filesOf(attachments):这一行带过的文件写成什么样,由调用方给(05)。接在截短之后的正文后面,长句子也不会把它挤掉。
+// 文件最多占总长的四分之一,从最近的往前给:名字再多也不能把对话本身挤出去。
+function buildClaudeRecoveryHistory(messages, filesOf = files => files.map(file => `[file: ${file?.name || ''}]`).join('\n')) {
   const source = (Array.isArray(messages) ? messages : []).filter(m => m && (
     m.role === 'user' || m.role === 'assistant' || (m.role === 'system' && m.source === 'compact')
   ));
   if (!source.length) return '';
   const rows = [];
-  let chars = 0;
+  let chars = 0, fileChars = 0;
   let omitted = false;
   for (let i = source.length - 1; i >= 0; i--) {
-    const m = source[i];
-    let content = String(m.content || '').trim() || (m.role === 'user' ? (m.attachments || []).map(file => `[file: ${file?.name || ''}]`).join('\n') : m.source === 'aborted' ? UNANSWERED_NOTE : '');
-    if (!content) continue;
+    const m = source[i], said = String(m.content || '').trim();
+    const files = m.role === 'user' && Array.isArray(m.attachments) && m.attachments.length && (!said || fileChars < CLAUDE_RECOVERY_HISTORY_CHARS / 4) ? filesOf(m.attachments).trim() : '';
+    fileChars += files.length;
+    let content = said || (m.role === 'assistant' && m.source === 'aborted' ? UNANSWERED_NOTE : '');
+    if (!content && !files) continue;
     if (content.length > CLAUDE_RECOVERY_MESSAGE_CHARS) content = content.slice(0, CLAUDE_RECOVERY_MESSAGE_CHARS) + '\n[message truncated]';
+    content = [content, files].filter(Boolean).join('\n');
     const label = m.role === 'assistant' ? 'assistant' : (m.role === 'system' ? 'system-context-management' : 'user');
     const row = `<${label}>\n${content}\n</${label}>`;
     if (chars + row.length > CLAUDE_RECOVERY_HISTORY_CHARS) { omitted = true; break; }

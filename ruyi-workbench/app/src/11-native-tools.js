@@ -51,13 +51,16 @@ function withBackgroundJobOperation(sessionId, work) {
       writeJson: atomicWriteJson, validateSealedText: validate,
     });
     const operation = {
-      read: async () => {
+      // update: the rows go back into the file. Then a read that fails is an error (01 readJsonForUpdate), never "no rows".
+      read: async ({ update = false } = {}) => {
         // An absent sidecar has no receipt to disclose or mutate. Do not turn every
         // legacy session read/save into configuration recovery merely to merge nothing.
         // A later write always admits the switch/key before mkdir or any receipt effect.
         try { await fsp.stat(file); } catch (error) { if (error?.code === 'ENOENT') return []; }
-        try { await admit(); const rows = safeJsonParse(await store.read(), null); return Array.isArray(rows) ? rows.slice(-100) : []; }
-        catch (error) { if (String(error?.code || '').startsWith('work_data')) throw error; return []; }
+        try {
+          await admit(); if (update) return (await readJsonForUpdate(file, Array.isArray, { read: () => store.read() }) || []).slice(-100);
+          const rows = safeJsonParse(await store.read(), null); return Array.isArray(rows) ? rows.slice(-100) : [];
+        } catch (error) { if (update || String(error?.code || '').startsWith('work_data')) throw error; return []; }
       },
       write: async rows => {
         if (sessionDeleteTombstones.has(sessionId)) throw backgroundJobError('session_deleted');
@@ -109,7 +112,7 @@ async function persistBackgroundJob(input) {
   let persisted = false;
   try {
     await withBackgroundJobOperation(job.sessionId, async operation => {
-      const rows = (await operation.read()).filter(row => row.id !== job.id);
+      const rows = (await operation.read({ update: true })).filter(row => row.id !== job.id);
       rows.push(job);
       await operation.write(rows);
       persisted = true;
@@ -146,7 +149,7 @@ EventStreamHooks.forgetBackgroundJobs = (sessionId, jobIds) => withBackgroundJob
   const file = backgroundJobFile(sessionId);
   const drop = new Set((jobIds || []).filter(Boolean));
   if (!file || !drop.size) return 0;
-  const rows = await operation.read();
+  const rows = await operation.read({ update: true });
   const kept = rows.filter(row => !drop.has(row.id));
   if (kept.length === rows.length) return 0;
   await operation.write(kept);
@@ -158,7 +161,7 @@ EventStreamHooks.forgetBackgroundJobs = (sessionId, jobIds) => withBackgroundJob
 // stands in the conversation. When that turn stays, the row stays: the next save puts it back and the next turn tells it (again), so its id
 // comes back to be taken out of the ones already told.
 EventStreamHooks.rewindBackgroundJobs = (sessionId, jobIds, rollback, discarded = null) => withBackgroundJobOperation(sessionId, async operation => {
-  const rows = await operation.read(), drop = new Set(jobIds), stays = [];
+  const rows = await operation.read({ update: true }), drop = new Set(jobIds), stays = [];   // before any file goes back: a list that cannot be read refuses the rewind
   if (discarded) for (const row of rows) if (drop.has(row.id) && row.kind === 'component' && Number(row.work?.turn) > 0 && !discarded.has(Number(row.work.turn))) { drop.delete(row.id); stays.push(row.id); }
   const kept = rows.filter(row => !drop.has(row.id));
   if (kept.length !== rows.length) await operation.assertWritable();
@@ -169,6 +172,7 @@ EventStreamHooks.rewindBackgroundJobs = (sessionId, jobIds, rollback, discarded 
 EventStreamHooks.deleteBackgroundJobs = sessionId => runKeyedChain(backgroundJobChains, sessionId, async () => {
   const file = backgroundJobFile(sessionId);
   if (file) await fsp.unlink(file).catch(error => { if (error?.code !== 'ENOENT') throw error; });
+  if (file) await dropDamagedCopies(file);
 });
 // 135c(真机走查):PowerShell 把进度流序列化成 CLIXML 写进 stderr —— 一行 `#< CLIXML` 加一大行 `<Objs …>…</Objs>`
 // (里面还常是乱码的本地化进度文字)。它原样进了完成回执(对话里、模型下一轮都看得到)和「看输出」。
@@ -1940,7 +1944,7 @@ function sensitiveGlobsForRg(base) {
     const roots = [...new Set([dataRoot(), ...(_dataRootReal ? [_dataRootReal] : []), ...dataRootAliases(),
       ...(typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guardRoots ? WorkDataRootHooks.guardRoots() : [])])];
     for (const r of roots) {
-      for (const n of ['config.json', 'runtime.json', 'sessions', 'memory', 'usage', 'logs', 'generated', 'agent-runs', 'hyperlink', 'steward', 'missions', 'scheduler', 'migrations', 'engine-transcripts.json', 'credential-vault-v1.json', 'credential-import-v1.json', 'mcp-consumers-v1.json', 'privacy-scopes', 'external-bot-credentials.json', 'external-bots', 'desktop', 'gemma2-resident-owners', 'work-data-key-v1.json', 'key-rewrap-backups', 'locked-from-backup', 'locked-from-backup-2', 'locked-from-backup-3', 'not-converted']) {
+      for (const n of ['config.json', 'runtime.json', 'sessions', 'memory', 'usage', 'logs', 'generated', 'agent-runs', 'hyperlink', 'steward', 'missions', 'scheduler', 'migrations', 'engine-transcripts.json', 'credential-vault-v1.json', 'credential-import-v1.json', 'mcp-consumers-v1.json', 'privacy-scopes', 'external-bot-credentials.json', 'external-bots', 'desktop', 'gemma2-resident-owners', 'work-data-key-v1.json', 'key-rewrap-backups', 'locked-from-backup', 'locked-from-backup-2', 'locked-from-backup-3', 'not-converted', 'kimi-mcp-sync.json']) {
         const rel = path.relative(base, path.join(r, n));
         if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) globs.push('!/' + rel.split(path.sep).join('/'));
         const generationRel = path.relative(base, path.join(r, '.work-data', 'generations'));
@@ -5870,9 +5874,10 @@ async function zipCollectEntries(rootPaths, opts = {}) {
   entries.skippedDest = false;
   entries.dedupedInputs = [];
   entries.renamedInputs = [];
-  const addFile = async (absPath, zipName, relFromTop) => {
+  // realPath: the same place in its one resolved spelling (opts.realPaths, from the guard). The app's own data is known by it.
+  const addFile = async (absPath, zipName, relFromTop, realPath) => {
     if (skipSet.has(foldP(path.resolve(absPath)))) { entries.skippedDest = true; return; }
-    if (isSensitiveDataPath(absPath)) { entries.skippedSensitive += 1; return; }
+    if (isSensitiveDataPath(absPath) || isSensitiveDataPath(realPath)) { entries.skippedSensitive += 1; return; }
     const st = await fsp.lstat(absPath);
     if (st.isSymbolicLink()) { entries.skippedLinks += 1; return; } // 安全：符号链接不入包（避免打进包外内容）
     if (st.isFile() && st.nlink > 1 && await isSensitiveHardlinkAlias(absPath)) { entries.skippedSensitive += 1; return; } // 安全走查 S7:config.json / runtime.json 的硬链接别名不入包
@@ -5888,7 +5893,7 @@ async function zipCollectEntries(rootPaths, opts = {}) {
           if (entries.excludedDirs.length < 12 && !entries.excludedDirs.includes(kidRel)) entries.excludedDirs.push(kidRel);
           continue;
         }
-        await addFile(path.join(absPath, kid.name), zipName + '/' + kid.name, kidRel);
+        await addFile(path.join(absPath, kid.name), zipName + '/' + kid.name, kidRel, path.join(realPath, kid.name));
       }
       return;
     }
@@ -5915,7 +5920,7 @@ async function zipCollectEntries(rootPaths, opts = {}) {
     const st = await fsp.lstat(abs).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
     if (!st) throw new Error(`路径不存在：${abs}`);
     if (topNames[i] !== path.win32.basename(abs)) entries.renamedInputs.push({ path: abs, zipName: topNames[i] });
-    await addFile(abs, topNames[i], '');
+    await addFile(abs, topNames[i], '', opts.realPaths?.get(abs) || abs);
   }
   // 兜底:仍有重名条目(例如 ['d1', 'd1/n.txt'] 被改名后撞上 d1 里的 n.txt)—— 一个包里两个同名条目解压时后者静默覆盖前者,宁可拒绝。
   const seenNames = new Map();
@@ -6175,7 +6180,7 @@ function describeFsWriteError(e, target) {
     EISDIR: '目标路径是一个文件夹,不能当文件写',
     ENAMETOOLONG: '文件名或路径太长(单个名字上限 255 个字符,Windows 整条路径通常上限约 260)',
     EACCES: '没有写入权限',
-    EPERM: '没有写入权限(文件可能是只读,或被系统保护)',
+    EPERM: '写不进去:文件可能正被其它程序打开(关掉它再试),也可能是只读,或被系统保护',
     ENOENT: '目标路径的某一级不存在或无法创建',
     ENOTDIR: '目标路径中有一段是文件而不是文件夹',
     ENOSPC: '磁盘空间不足',

@@ -142,6 +142,12 @@ const ok = (condition, label) => {
     && mod.scheduleWhenParts(now + 1800000, now).value === 30
     && mod.scheduleWhenParts(now - 3600000, now) === null,
     'G4 scheduleWhenParts 只说未来（过去一律 null——它是 stewardAgoParts 够不着的那一半）');
+  // 「明天／后天」是日历上的哪一天，不是隔了几个 24 小时（修前周一晚上十点看周三早上八点是「明天」，周二晚上九点却是「后天」）。
+  const at = (day, hour, minute = 0) => new Date(2026, 11, day, hour, minute).getTime();
+  const days = [[at(28, 22), at(30, 8), 2], [at(25, 22), at(28, 9), 3], [at(28, 8), at(29, 21), 1], [at(28, 8), at(29, 8), 1], [at(28, 0), at(28, 23, 45), 0]]
+    .map(([from, to, want]) => [mod.scheduleWhenParts(to, from), want]);
+  ok(days.every(([got, want]) => got.unit === 'day' && got.value === want) && mod.scheduleWhenLabel(at(30, 8), 'zh-CN', at(28, 22)) === '后天',
+    `G4b 隔了一天以上时按日历数日子（实测 ${JSON.stringify(days)}）`);
   ok(mod.memoryIsNewCount({ counts: { isNew: 3 } }) === 3
     && mod.memoryIsNewCount({ counts: { isNew: 0 } }) === 0
     && mod.memoryIsNewCount(null) === 0,

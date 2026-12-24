@@ -43,6 +43,8 @@ function fixture(overrides = {}) {
     logEvent: () => {}, setTimeout, clearTimeout,
     journalRollbackContents: async () => { calls.push(['rollback']); return { ok: true, reverted: [], failed: [] }; },
     journalRevertLogPrune: async () => {}, bumpMissionChangeSeq: async () => {},
+    // Which added sentences count as unread again is tried with real turns in turn-end.test.js.
+    turnOnlyLooked: () => false, wordsWereNotRead: () => {},
     cancelModelRunsOfDiscardedTurns: () => {}, EventStreamHooks: {}, RUYI_EVENTS: { emit() {} },
     ...overrides,
   });
@@ -115,6 +117,7 @@ test('the actual turn entry refuses admission while guarded rewind awaits storag
     sessionEngineRouteScopeOverrides: new Map(), presentAttachments: async rows => rows || [],
     makeId: () => { registered++; return 'B'; }, bindDriverRun: () => { registered++; },
   });
+  f.ctx.sessionSaveIsTombstoned = () => false;   // 02: this thread is not deleted
   f.ctx.SessionExecutionHooks.planAtStart = () => '';   // 10b: the plan as it stood, asked for before the admission
   vm.runInContext(functionBlock(read('src/10-context-governance.js'), 'runSessionTurn') + '\nthis.startTurn = runSessionTurn;', f.ctx);
   await assert.rejects(f.ctx.startTurn({ sessionId: 's', source: 'steward' }), error => error.code === 'SESSION_EXECUTION_LOCKED');
@@ -273,26 +276,29 @@ test('completed A can rewind using bounded admission evidence; completed B inval
   }
 });
 
-function undoFixture(response = { ok: true, filesReverted: [] }) {
-  const calls = [], problems = [], settled = [];
+function undoFixture(response = { ok: true, filesReverted: [{ keptCopy: 'k' }] }) {
+  const calls = [], problems = [], settled = [], returned = [], kept = [];
   const ctx = vm.createContext({
-    api: async (url, options) => { calls.push({ url, body: JSON.parse(options.body) }); return response; },
+    api: async (url, options) => { calls.push({ url, body: JSON.parse(options.body) }); return response; }, giveBack: words => returned.push(words),
     showActProblem: (_row, text) => problems.push(text), t: (key, params) => params?.error || key,
     stewardActErrorMessage: () => '',
     stewardErrorText: value => typeof value === 'object' ? value?.code : value, stewardPlainReason: value => String(value || ''),
     settleRow: (...args) => settled.push(args), appendSteward() {}, pickTarget() {},
+    toastKeptCopies: rows => kept.push(rows),
   });
   vm.runInContext(functionBlock(conversation, 'handOffRewindTarget') + '\n' + functionBlock(conversation, 'undoHandOff') + '\nthis.undo = undoHandOff;', ctx);
-  return { undo: ctx.undo, calls, problems, settled };
+  return { undo: ctx.undo, calls, problems, settled, returned, kept };
 }
 
 test('hand-off undo sends one guarded rewind with captured identity and anchor, never a separate stop', async () => {
   const f = undoFixture();
   const identity = execution('A');
-  assert.equal(await f.undo({ sessionId: 's', undoRef: { kind: 'turn', rewindTargetTurnSeq: 2, execution: identity }, actsRow: {} }), true);
+  assert.equal(await f.undo({ sessionId: 's', undoRef: { kind: 'turn', rewindTargetTurnSeq: 2, execution: identity }, actsRow: {}, attempt: { text: 'words', attachments: [] } }), true);
+  assert.deepEqual(f.returned.map(words => words.text), ['words'], 'the words come back for another thread');
   assert.deepEqual(f.calls, [{ url: '/api/session/rewind', body: {
     sessionId: 's', targetTurnSeq: 2, rollbackFiles: true, guardExecution: true, expectedExecution: identity,
   } }]);
+  assert.deepEqual(f.kept, [[{ keptCopy: 'k' }]], 'what the undo took away and kept is named');
   const missing = undoFixture();
   assert.equal(await missing.undo({ sessionId: 's', undoRef: { rewindTargetTurnSeq: 2 }, actsRow: {} }), false);
   assert.equal(missing.calls.length, 0);
@@ -302,8 +308,9 @@ test('hand-off undo sends one guarded rewind with captured identity and anchor, 
 test('rejected or malformed guarded undo never reports success or sends a fallback request', async () => {
   for (const response of [null, {}, { ok: false, error: 'execution_changed' }, { ok: false, error: 'rewind_settle_timeout' }]) {
     const f = undoFixture(response);
-    assert.equal(await f.undo({ sessionId: 's', undoRef: { rewindTargetTurnSeq: 2, execution: execution('A') }, actsRow: {} }), false);
+    assert.equal(await f.undo({ sessionId: 's', undoRef: { rewindTargetTurnSeq: 2, execution: execution('A') }, actsRow: {}, attempt: { text: 'words', attachments: [] } }), false);
     assert.equal(f.calls.length, 1);
+    assert.equal(f.returned.length, 0);
     assert.equal(f.settled.length, 0);
   }
 });
@@ -405,14 +412,14 @@ test('words the user typed in the drawer are launched without the steward marks;
 async function decisionFixture(response) {
   const source = read('public/js/steward-settings.js');
   const { validExecutionSnapshot } = await import('../../ruyi-workbench/app/public/js/run-health.js');
-  const calls = [], notes = []; let reloaded = 0;
+  const calls = [], notes = [], kept = []; let reloaded = 0;
   const ctx = vm.createContext({ validExecutionSnapshot,
     call: async (url, options) => { calls.push({ url, body: JSON.parse(options.body) }); return response; },
-    note: (...args) => notes.push(args), t: key => key, loadDecisions: async () => { reloaded++; },
+    note: (...args) => notes.push(args), t: key => key, loadDecisions: async () => { reloaded++; }, toastKeptCopies: rows => { if (rows) kept.push(rows); },
   });
   vm.runInContext(functionBlock(source, 'undoTarget') + '\n' + functionBlock(source, 'undoDecision')
     + '\nthis.target = undoTarget; this.undo = undoDecision;', ctx);
-  return { target: ctx.target, undo: ctx.undo, calls, notes, reloads: () => reloaded };
+  return { target: ctx.target, undo: ctx.undo, calls, notes, kept, reloads: () => reloaded };
 }
 
 test('decision history offers only detail for old, idle or malformed undo identities', async () => {
@@ -427,7 +434,7 @@ test('decision history offers only detail for old, idle or malformed undo identi
 });
 
 test('decision history undo sends the persisted execution and original anchor in one guarded request', async () => {
-  const f = await decisionFixture({ ok: true });
+  const f = await decisionFixture({ ok: true, filesReverted: ['row'] });
   const identity = execution('captured-A');
   const row = { undoRef: { kind: 'turn', sessionId: 's', rewindTargetTurnSeq: 3, execution: identity } };
   const target = f.target(row); identity.driverRunId = 'changed-row';
@@ -438,6 +445,7 @@ test('decision history undo sends the persisted execution and original anchor in
     rollbackFiles: true, guardExecution: true, expectedExecution: identity } }]);
   assert.equal(f.notes[0][0], 'settings.steward.decisions.undone');
   assert.equal(f.reloads(), 1);
+  assert.deepEqual(f.kept, [['row']]);
 });
 
 test('decision history failed or malformed rewind never announces success or reloads as if undone', async () => {

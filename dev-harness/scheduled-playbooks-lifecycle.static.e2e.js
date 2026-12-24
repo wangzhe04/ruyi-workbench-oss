@@ -32,6 +32,7 @@ function editor() {
   const nodes = {};
   nodes.settingsModal = node('div');
   for (const name of ['Form', 'Title', 'Kind', 'At', 'Date', 'Dom', 'Cron', 'Timezone', 'PayloadKind', 'Text', 'Target', 'Permission', 'Tier', 'OnMissed', 'Grace', 'SessionId', 'Playbook', 'Inputs', 'Checks', 'Preview', 'SubmitBtn', 'FormError', 'DaysBlock']) nodes['cfgStewardSchedule' + name] = node(['SessionId', 'Playbook'].includes(name) ? 'select' : 'input');
+  nodes.cfgStewardScheduleForm.reset = () => {};   // 回到页面写着的样子：unit/steward-settings-kept.test.js 用真的表单钉着
   nodes.cfgStewardScheduleDate.value = '2026-11-01'; nodes.cfgStewardScheduleKind.value = 'daily';
   const templates = ['A', 'B'].map(x => normalize({ id: 'pb_' + x, title: 'Template ' + x, promptTemplate: 'Read {material} for ' + x, requires: [], inputs: [{ key: 'material', label: 'Material', type: 'file', required: true }] }));
   const tasks = templates.map((template, i) => { const x = ['A', 'B'][i]; return { id: 'sch_' + x, title: 'Task ' + x, schedule: { kind: 'daily', at: '09:00', tz: 'UTC' }, payload: { kind: 'playbook', template, playbookId: template.id, revision: template.revision, values: { material: 'C:/synthetic/' + x + '.txt' }, checks: ['Check ' + x] }, target: { mode: 'existing-session', sessionId: 'sess_' + x }, autonomy: { permissionMode: 'plan' }, policy: { onMissed: 'run-once-late', graceMinutes: 720 } }; });
@@ -170,14 +171,17 @@ async function outcomeControls() {
     t.ok(true, (flag ? 'expected RED: cursor consumes engine completion before ' : 'owner/pending barrier holds cursor until actual commit: ') + name);
   }
   if (flag) return;
-  for (const failure of ['store rejected', 'missing key', 'missing session', 'deleted during write']) {
+  for (const failure of ['store rejected', 'missing key', 'missing session']) {
     const f = publication({ loadError: failure === 'missing key' ? 'work_data.key_missing' : null, missing: failure === 'missing session' }), p = f.start(); await flush();
     if (failure === 'store rejected') f.writes[0].d.reject(new Error('disk unavailable'));
-    if (failure === 'deleted during write') { f.context.deleted = true; await f.commit(); }
     await assert.rejects(p, error => error.code === 'SCHEDULER_OUTCOME_UNCERTAIN');
     assert.equal(f.context.turnOutcomePending.get('sess_existing'), f.owner); assert.equal(await f.poll(), null); assert.equal(f.runtime.cursor.sessionTurns.sess_existing.turnSeq, 1);
     t.ok(true, failure + ': uncertain publication retains matching pending owner/cursor');
   }
+  // A deleted thread has no record to be uncertain about: the task gets its own (13s) and is free again (unit/delete-thread-waiting [S1]).
+  const gone = publication(), was = gone.head(), goneRun = gone.start(); await flush(); gone.context.deleted = true; await gone.commit(); await goneRun;
+  assert.equal(gone.context.turnOutcomePending.size, 0); assert.deepEqual(gone.head(), was, 'nothing is written back');
+  t.ok(true, 'thread deleted during write: nothing is written back and nothing stays pending');
   const deferred = publication({ holdWake: true }), p = deferred.start(); await flush();
   const next = defer(), newOwner = { promise: next.promise, driverRunId: 'new' }; deferred.context.turnSettlers.set('sess_existing', newOwner); deferred.wake.resolve([]); await flush();
   assert.equal(deferred.writes.length, 0); let returned = false; p.then(() => { returned = true; }); await flush(); assert.equal(returned, false);

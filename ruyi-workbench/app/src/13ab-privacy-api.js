@@ -254,7 +254,8 @@ const PrivacyTextExports = (() => {
       const id = safeSessionId(body.sessionId), index = body.messageIndex, identity = body.messageIdentity;
       if (!id || !Number.isSafeInteger(index) || index < 0 || typeof body.expectedDocumentHash !== 'string') fail('privacy.export_source_missing');
       const session = await loadSession(id), message = session?.messages?.[index];
-      if (!message || !['user', 'assistant'].includes(message.role) || !identity || identity.role !== message.role
+      // 「系统」行（引擎的错误输出、修复与压缩的说明）也有「复制」钮，只有正文可复制。
+      if (!message || !(['user', 'assistant'].includes(message.role) || message.role === 'system' && body.slot === 'content') || !identity || identity.role !== message.role
         || identity.id !== (message.id || '') || identity.createdAt !== (message.createdAt || '') || identity.turnSeq !== (message.turnSeq ?? null)) fail('privacy.export_source_changed');
       const select = row => {
         if (body.slot === 'content') return row.content;

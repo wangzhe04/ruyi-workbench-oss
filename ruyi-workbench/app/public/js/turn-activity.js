@@ -40,7 +40,6 @@ export const TURN_ACTIVITY_CONSUMED = Object.freeze([
   'error',
   'failover',
   'kimi_plan_decision',
-  'kimi_plan_snapshot',
   'loop_recovery',
   'meta',
   'permission_decision',
@@ -70,6 +69,7 @@ export const TURN_ACTIVITY_CONSUMED = Object.freeze([
 export const TURN_ACTIVITY_IGNORED = Object.freeze([
   'autonomy_grant',
   'autonomy_grant_consumed',
+  'kimi_plan_snapshot',   // Kimi 自己的计划清单，只读：没有要人批准的。真的要批准时来的是一个提问（ask_user）
   'mission',
   'observation_reduced',
   'observation_reduction_shadow',
@@ -395,9 +395,6 @@ export function createTurnActivity({ now = () => Date.now() } = {}) {
         break;
 
       case 'plan':
-        setPending(state, 'plan', 'plan', evt.planId, '');
-        break;
-      case 'kimi_plan_snapshot':
         setPending(state, 'plan', 'plan', evt.planId, '');
         break;
       case 'plan_decision':

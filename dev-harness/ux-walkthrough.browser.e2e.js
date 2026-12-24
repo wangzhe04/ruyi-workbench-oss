@@ -98,7 +98,7 @@ function provider(port) {
     // ── E 失败说人话；普通回答下面不挂空卡 ───────────────────────────────────────
     await open('a'); await send('随便说一句'); await idle();
     ok(await until(`document.querySelector('#messages .message:last-child')?.innerText.includes('好的。') ? 1 : null`)
-      && await ev(`!document.querySelector('#messages .turn-summary') && !/记忆/.test(document.getElementById('messages').innerText)`), 'E1 没改文件、没带记忆的回答下面什么都不挂');
+      && await ev(`!document.querySelector('#messages .turn-summary') && [...document.querySelectorAll('#messages .message.assistant')].at(-1).querySelector('.msg-actions') && ![...document.querySelectorAll('#messages .msg-main > :not(.msg-actions)')].some(n => /记忆/.test(n.innerText))`), 'E1 没改文件、没带记忆的回答下面什么都不挂，只有它的操作条（里面有「存为记忆」那枚钮）');
     await send('BADKEY 看看价格'); await until(seen('.turn-error-card'));  await idle();
     const card = `(() => { const c = [...document.querySelectorAll('.turn-error-card')].at(-1); if (!c) return null; const row = c.closest('.message'); return { title: c.querySelector('.error-card-title').textContent, buttons: [...c.querySelectorAll('button')].filter(b => b.offsetParent).map(b => b.textContent), raw: /\\{"error"/.test(row.innerText), banner: !document.getElementById('resumeBanner').classList.contains('hidden') }; })()`;
     const live = await ev(card);

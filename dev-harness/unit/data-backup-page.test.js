@@ -1,0 +1,62 @@
+'use strict';
+// The backup card while a job runs and while somebody types: Cancel stays under the finger, a box can be emptied.
+// The real page module runs in a small page (lib/page-dom-modules.js).
+require('../lib/self-isolate-home.js');
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const { openPage } = require('../lib/page-dom-modules');
+
+const page = openPage(), { document } = page, node = id => document.getElementById(id);
+const suggested = { directory: 'C:\\Users\\me\\Documents\\Backup', target: 'C:\\Users\\me\\Restored', plain: 'C:\\Users\\me\\Plain' };
+let job = null, panel, t;
+before(async () => {
+  page.add('div', 'dataBackupSettings');
+  page.api = () => ({ ok: true, place: { mode: 'plain', atHome: true, start: 'C:\\Data', usual: 'C:\\Data' }, suggested, oldCopies: [], converter: true, job });
+  const i18n = await page.load('i18n.js');
+  await i18n.setLocale('zh-CN');
+  t = i18n.t;
+  panel = (await page.load('data-backup-settings.js')).mountDataBackupSettings();
+  await page.wait(20);
+});
+after(async () => { job = null; await panel.refresh(); });   // a running job is asked for again and again
+const running = (id, files, more = {}) => ({ id, kind: 'backup', state: 'running', phase: 'copy', cancellable: true, progress: { files, totalFiles: 10 }, ...more });
+const said = () => node('dataBackupProgress').textContent;
+
+test('Cancel keeps the focus while the job goes on, and the numbers go on too', async () => {
+  job = running('job1', 1);
+  await panel.refresh();
+  const cancel = node('dataBackupCancel'), box = cancel.parentNode;
+  cancel.focus();
+  const first = said();
+  for (const files of [4, 9]) {
+    job = running('job1', files);
+    await panel.refresh();
+    assert.ok(document.activeElement === cancel && cancel.parentNode === box, 'still the same button in the same place');
+  }
+  assert.notEqual(said(), first);
+  assert.equal(document.querySelector('#dataBackupProgress progress').value, String(.9));
+  job = running('job1', 9, { cancellable: false, progress: {} });
+  await panel.refresh();
+  assert.deepEqual([cancel.disabled, document.querySelector('#dataBackupProgress progress').hasAttribute('value')], [true, false]);
+  job = { id: 'job1', kind: 'backup', state: 'cancelled', error: { code: 'data_backup.cancelled' } };
+  await panel.refresh();
+  assert.deepEqual([cancel.isConnected, document.querySelectorAll('#dataBackupProgress p').length], [false, 1]);
+  job = running('job2', 2);
+  await panel.refresh();
+  assert.ok(cancel.isConnected && said().includes(t('dataBackup.job.backup')));
+  job = null;
+  await panel.refresh();
+  assert.deepEqual([said(), node('dataBackupProgress').hidden], ['', true]);
+});
+
+for (const [id, start, text] of [['dataBackupDirectory', suggested.directory, 'D:\\Backup'], ['dataBackupTarget', suggested.target, 'D:\\Restored']]) test(`${id} starts with a suggestion and can be emptied and typed anew`, async () => {
+  const box = node(id);
+  assert.equal(box.value, start);
+  page.type(box, '');
+  assert.equal(box.value, '');
+  if (id === 'dataBackupDirectory') assert.equal(node('dataBackupGo').disabled, true, 'without a folder there is nothing to start');
+  await panel.refresh();
+  assert.equal(box.value, '');
+  page.type(box, text);
+  assert.equal(box.value, text);
+});

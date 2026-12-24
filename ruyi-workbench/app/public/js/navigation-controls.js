@@ -179,6 +179,9 @@ function paletteActions() {
   return acts;
 }
 function openPalette() {
+  // 窄窗口（≤980）里左栏的搜索框不在屏上：上回「在所有线程里找」留下的词看不见也清不掉，左栏就一直少着线程。再开面板时放掉它。
+  const box = $('sessionSearch');
+  if (box?.value && !box.getClientRects().length) { box.value = ''; box.dispatchEvent(new Event('input', { bubbles: true })); }
   openModal('paletteModal');
   const input = $('paletteInput'); input.value = ''; state.paletteIndex = 0;
   renderPalette(); input.focus();
@@ -249,15 +252,15 @@ async function setClaudeThinkingEffort(value) {
     : t('modelMenu.effortChanged', { effort: t(`thinkingEffort.${effort || 'default'}`) }), 'ok');
   return true;
 }
+// 改一家服务商的几个字段一律送 providerChange（06k）：本页手里那张清单可能是旧的，整张送回去会把别的窗口刚加的一家连同密钥抹掉。
 async function setProviderReasoningEffort(providerId, value) {
   const effort = PROVIDER_REASONING_EFFORTS_UI.includes(value) ? value : '';
   const previousProviders = state.config?.providers || [];
   const current = previousProviders.find(p => p.id === providerId);
   if (!current || String(current.reasoningEffort || '') === effort) return true;
-  const providers = previousProviders.map(p => p.id === providerId ? { ...p, reasoningEffort: effort } : p);
-  state.config.providers = providers;
+  state.config.providers = previousProviders.map(p => p.id === providerId ? { ...p, reasoningEffort: effort } : p);
   onEngineConfigChanged();
-  const saved = await saveConfigPartial({ providers });
+  const saved = await saveConfigPartial({ providerChange: { id: providerId, fields: { reasoningEffort: effort } } });
   if (!saved) {
     state.config.providers = previousProviders;
     onEngineConfigChanged();
@@ -318,7 +321,8 @@ async function setEngineModel(providerId, modelId, opts = {}) {
   // the numerator remains useful and ctxWindow now rejects a route-mismatched usage limit.
   if (state.status) state.status.contextWindowResolved = null;
   updateContextMeter();
-  const saved = scope === 'global' ? await saveConfigPartial(patch) : false;
+  const sent = patch?.providers ? { activeProvider: pid, providerChange: { id: pid, fields: { model: modelId || '' } } } : patch;
+  const saved = scope === 'global' ? await saveConfigPartial(sent) : false;
   onEngineConfigChanged();
   updateEngineDependentUI();
   updateContextMeter();
@@ -385,18 +389,17 @@ async function deleteProviderModel(providerId, modelId) {
     ...(Array.isArray(current.hiddenModels) ? current.hiddenModels : []).map(v => String(v || '').trim()).filter(Boolean),
     id,
   ])];
-  const next = {
-    ...current,
+  const fields = {
     models,
     hiddenModels: hidden,
-    model: String(current.model || '') === id ? (models.length ? modelIdOf(models[0]) : '') : String(current.model || ''),
+    ...(String(current.model || '') === id ? { model: models.length ? modelIdOf(models[0]) : '' } : {}),
   };
-  const patch = { providers: (state.config.providers || []).map(p => (p && p.id === pid ? next : p)) };
+  const patch = { providers: (state.config.providers || []).map(p => (p && p.id === pid ? { ...current, ...fields } : p)) };
   // 乐观更新；存不进去（saveConfigPartial 返回 false）就把整张 providers 退回原样，不报「已移除」。
   const previousProviders = state.config.providers;
   Object.assign(state.config, patch);
   let saved = false;
-  try { saved = await saveConfigPartial(patch); }
+  try { saved = await saveConfigPartial({ providerChange: { id: pid, fields } }); }
   catch (e) { toast(t('modelMenu.deleteFailed', { error: apiErrText(e) }), 'err'); }
   if (!saved) {
     state.config.providers = previousProviders;
@@ -763,14 +766,15 @@ function openCapPopover(anchorOverride) {
 function openRenamePopover(anchorEl, s) {
   popover(anchorEl, close => {
     const wrap = el('div', 'rename-pop');
-    const inp = el('input', 'rename-input'); inp.type = 'text'; inp.value = s.title || ''; inp.placeholder = t('session.name');
+    const shown = threadShownTitle({ title: s.title, displayTitle: state.displayTitles.get(String(s.id)) || s.displayTitle }, '');   // 左栏上看到的那个名字，不是原话
+    const inp = el('input', 'rename-input'); inp.type = 'text'; inp.value = shown; inp.placeholder = t('session.name');
     // 改名失败要说出来、并且把浮层留着：修前先关浮层再发一个没人接的 patchSession —— 失败是一条未处理的
     // rejection，没有提示，刚敲的名字也跟着浮层一起没了。成功（或没改）才关；在飞时锁住两枚控件防连击。
     let saving = false;
     const commit = async () => {
       if (saving) return;
       const title = inp.value.trim();
-      if (!title || title === s.title) { close(); return; }
+      if (!title || title === shown) { close(); return; }
       saving = true; inp.disabled = true; ok.disabled = true;
       try { await patchSession(s.id, { title }); close(); }
       catch (e) {

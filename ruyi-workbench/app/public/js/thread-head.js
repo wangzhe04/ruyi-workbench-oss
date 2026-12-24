@@ -9,7 +9,7 @@ import { icon } from './icons.js';
 // 121 走查1-⑤：工作台里「改好了」这句回执的落点。管家两处宿主写 #stewardDrawerNote（那块面
 // 在工作台视角是 display:none 的），工作台这一侧走全站那一份 toast —— 与退役前 2.0 模型弹层
 // 的收尾（navigation-controls.js setEngineModel 末尾那一发 toast）是同一个位置、同一种材质。
-import { toast } from './util.js';
+import { elementById, toast } from './util.js';
 import { apiErrText } from './net.js';   // 走查 S-05：交接写失败要说人话（请求抛的是整段 JSON／「Failed to fetch」）
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -140,7 +140,7 @@ export function createThreadHead({
   // 不留在输入框里变成「发了一半的话」。关开关（next!==true）不读、不清——那不是交接动作。
   function takeComposerDraftNote() {
     const document_ = doc();
-    const input = document_ ? document_.getElementById('promptInput') : null;
+    const input = document_ ? elementById(document_, 'promptInput') : null;
     const original = input && typeof input.value === 'string' ? input.value : '';
     const value = original.trim();
     if (!value) return { note: '', clear: () => {} };

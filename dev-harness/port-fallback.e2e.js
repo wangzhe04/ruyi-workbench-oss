@@ -66,6 +66,25 @@ async function ready(child, root) {
     ok(rtOther.port > innocentPort && rtOther.port <= innocentPort + 9 && (await health(rtOther.port))?.ok, 'workbench uses a fallback port beside an unrelated service');
     ok(innocent.exitCode === null, 'the unrelated process is still alive');
     ok(await health(innocentPort, false) === 'hello', 'the original port still serves the unrelated application');
+
+    // A program that holds the port on all addresses for itself alone, as Windows services do: the answer is EACCES,
+    // not "in use". The holder is our own PowerShell, which lets go when its input ends.
+    if (process.platform === 'win32') {
+      const script = '$l=New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Any,0);$l.ExclusiveAddressUse=$true;$l.Start();'
+        + '[Console]::Out.WriteLine($l.LocalEndpoint.Port);[Console]::Out.Flush();[void][Console]::In.ReadLine();$l.Stop()';
+      const holder = cp.spawn(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+        ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, env: baseEnv });
+      holder.completed = new Promise(resolve => holder.once('close', resolve)); children.push(holder);
+      let said = ''; holder.stdout.on('data', d => { said += d; });
+      const held = await until(() => /\n/.test(said) && Number(said.trim()));
+      if (!held) throw new Error('the exclusive listener did not start');
+      const refusal = await new Promise(resolve => { const s = require('net').createServer(); s.once('error', e => resolve(e.code)); s.listen(held, '127.0.0.1', () => s.close(() => resolve('free'))); });
+      ok(refusal === 'EACCES', 'fixture: Windows refuses the held port with EACCES (' + refusal + ')');
+      const heldRoot = path.join(ROOT, 'exclusive-holder'); const beside = spawn(heldRoot, held); const rtBeside = await ready(beside, heldRoot);
+      ok(rtBeside.port !== held && (await health(rtBeside.port))?.ok, 'workbench starts beside a program that holds the port exclusively on all addresses (:' + rtBeside.port + ')');
+      ok(holder.exitCode === null, 'the holder is still alive');
+      holder.stdin.end('\n');
+    }
   } catch (error) { t.fail(error.stack || String(error)); }
   finally {
     for (const child of children) { if (child.exitCode === null) killOwnTree(child); await child.completed; }

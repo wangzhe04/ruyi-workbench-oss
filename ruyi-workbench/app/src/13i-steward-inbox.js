@@ -1035,6 +1035,7 @@ function stewardAppendInboxRows(rows, operation = null) {
       // 两个都是 id/序号,不是正文(§6.1 红线挡的是工具输出原文)。
       if (Number(row && row.inboxSeq) > 0) frame.inboxSeq = Number(row.inboxSeq);
       if (payload.taskId) frame.taskId = String(payload.taskId);
+      if (payload.notice) frame.notice = String(payload.notice);   // 定时任务的哪一句：到点提醒只由人收起
       if (payload.quiet === true) frame.quiet = true;
       const ask = payload.ask || payload.summary || '';
       if (ask) frame.ask = String(ask).slice(0, 200);

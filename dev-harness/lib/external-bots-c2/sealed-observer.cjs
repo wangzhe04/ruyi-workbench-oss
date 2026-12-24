@@ -6,17 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { assertRunCoordinates, assertRunIdentity } = require('./sealed-run-contract.cjs');
-
-function assertSameDirectory(left, right) {
-  // RootAuthority canonicalizes Windows names; a manifest may preserve the
-  // original spelling. Compare real directories, not caller spelling alone.
-  const real = value => fs.realpathSync.native(value);
-  const fold = value => process.platform === 'win32' ? value.toLowerCase() : value;
-  assert.equal(fold(real(left)), fold(real(right)), 'different physical root path');
-  const a = fs.lstatSync(left, { bigint: true }), b = fs.lstatSync(right, { bigint: true });
-  assert.ok(a.isDirectory() && b.isDirectory() && !a.isSymbolicLink() && !b.isSymbolicLink(), 'real directory identities required');
-  assert.ok(a.ino > 0n && b.ino > 0n && a.dev === b.dev && a.ino === b.ino, 'different physical directory identity');
-}
+const { assertSameDirectory } = require('../same-directory');
 
 function requestShape(message) {
   assert.ok(message && typeof message === 'object' && !Array.isArray(message));
@@ -114,4 +104,4 @@ if (require.main === module) {
   assert.equal(process.argv.length, 3, 'observer receives only its isolated home');
   serve(process.argv[2]).catch(error => { console.error(error.stack || error); process.exitCode = 1; if (process.connected) process.disconnect(); });
 }
-module.exports = { requestShape, readObservation, assertSameDirectory };
+module.exports = { requestShape, readObservation };

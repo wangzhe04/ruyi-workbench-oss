@@ -385,7 +385,7 @@ function search(host,filters,apply,run) {
   const form=el('form','hl-search hl-tools'), size=el('span','hl-sub');
   form.setAttribute('role','search');
   size.setAttribute('role','status');
-  if (run) form.append(button(text('allClips'),()=>apply({})),badge(text('jobClips',{run:run.slice(0,8)})),size);
+  if (run) form.append(button(text('clear'),()=>apply({})),badge(text('jobClips',{run:run.slice(0,8)})),size);
   else {
     const input=el('input'), go=button(text('search'));
     input.type='search';

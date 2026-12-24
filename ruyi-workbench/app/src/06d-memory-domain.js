@@ -53,7 +53,7 @@ const memoryUsageStore = WorkDataStore.createJson({
     return { ...(value && typeof value === 'object' ? value : {}), schema: 1, entries };
   },
   validate: value => value.schema === 1 && Boolean(value.entries) && typeof value.entries === 'object' && !Array.isArray(value.entries),
-  quarantine: false,
+  quarantine: keepDamagedCopy,   // 坏文件先另存一份,下一次记账才能盖掉它
   purpose: 'memory', scopeId: 'global', recordId: 'memory-usage',
   keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
   writeJson: atomicWriteJson,
@@ -82,11 +82,12 @@ function memoryReviewDue(entry, nowMs = Date.now()) {
   return Number.isFinite(ms) && ms <= nowMs;
 }
 
-async function readMemoryUsageState() {
-  try { return await memoryUsageStore.read(); }
+// update:读完要写回去(记一次使用、删一条、换键)。这时读不了是错误,不是空账 —— 修前一次读不了,全部条目的使用次数都归零。
+async function readMemoryUsageState({ update = false } = {}) {
+  try { return await (update ? readForUpdate(memoryUsageFile(), () => memoryUsageStore.read()) : memoryUsageStore.read()); }
   catch (error) {
     // 明文坏文件沿用旧契约（当空 + 诊断由适配器记）；加密类错误一律冒泡，绝不回空。
-    if (!String((error && error.code) || '').startsWith('work_data')) return { schema: 1, entries: {} };
+    if (!update && !String((error && error.code) || '').startsWith('work_data')) return { schema: 1, entries: {} };
     throw error;
   }
 }
@@ -96,7 +97,7 @@ async function touchMemoryUsage(entries, cwd, reason = 'relevant') {
   const items = (Array.isArray(entries) ? entries : []).filter(e => e && e.id);
   if (!items.length) return;
   const job = memoryUsageWriteChain.then(async () => {
-    const state = await readMemoryUsageState();
+    const state = await readMemoryUsageState({ update: true });
     const nowMs = Date.now(), now = new Date(nowMs).toISOString();
     let changed = false;
     for (const entry of items) {
@@ -121,7 +122,7 @@ async function touchMemoryUsage(entries, cwd, reason = 'relevant') {
 }
 async function mutateMemoryUsageState(mutator) {
   const job = memoryUsageWriteChain.then(async () => {
-    const state = await readMemoryUsageState();
+    const state = await readMemoryUsageState({ update: true });
     if (mutator(state.entries) === false) return;
     memoryUsageWriteGeneration++; try { await memoryUsageStore.write({ schema: 1, updatedAt: nowIso(), entries: state.entries }); } finally { memoryUsageWriteGeneration++; }
   }).catch(() => {});
@@ -158,7 +159,7 @@ async function writeMemoryMeta(dir, cwd) {
   try {
     const abs = path.resolve(String(cwd || ''));
     let createdAt = nowIso();
-    const prev = await readMemoryProjectMeta(dir);
+    const prev = safeJsonParse(await readForUpdate(path.join(dir, 'meta.json'), () => memoryProjectMetaStore(dir).read()), null);
     if (prev && prev.createdAt) createdAt = prev.createdAt;
     const meta = { path: abs, label: path.basename(abs) || abs, createdAt };
     await memoryProjectMetaStore(dir).write(JSON.stringify(meta, null, 2));
@@ -399,10 +400,11 @@ async function readMemoryItem(id, scope, cwd, opts = {}) {
   if (!SKILL_ID_RE.test(safe)) return { ok: false, error: 'invalid memory id' };
   const dir = scope === 'global' ? memoryGlobalDir() : memoryProjectDir(cwd);
   const file = path.join(dir, safe + '.md');
-  let raw = '';
-  try { raw = await memoryBodyStore(dir, safe).read(); } catch (error) { if (memoryBodyIsWorkDataError(error)) throw error; return { ok: false, missing: error.code === 'ENOENT', error: 'memory not found' }; }
+  // 读不了 ≠ 没有:别的程序正开着这条记忆时抛 storage.read_failed(01 readForUpdate),不回「记忆不存在」。
+  const raw = await readForUpdate(file, () => memoryBodyStore(dir, safe).read());
+  if (raw === undefined) return { ok: false, missing: true, error: 'memory not found' };
   const fm = parseFrontmatter(raw);
-  const body = raw.replace(/^---\s*\r?\n[\s\S]*?\r?\n---\s*\r?\n?/, '');
+  const body = raw.replace(/^\uFEFF/, '').replace(/^---\s*\r?\n[\s\S]*?\r?\n---\s*\r?\n?/, '');   // 记事本存过的开头带 BOM:修前整段头部都留在正文里
   const type = MEMORY_TYPES.has(fm.type) ? fm.type : 'reference';
   return { ok: true, memory: { id: safe, scope, name: fm.name || safe, description: fm.description || '', type, body,
     createdAt: fm.createdat || '', updatedAt: fm.updatedat || fm.createdat || '',
@@ -442,7 +444,9 @@ async function saveMemoryUnlocked(mem, cwd, opts = {}) {
   let createdAt = nowIso();
   let prevFm = {};
   let hadPrev = false;
-  try { const prev = await memoryBodyStore(dir, id).read(); prevFm = parseFrontmatter(prev); hadPrev = true; if (prevFm.createdat) createdAt = prevFm.createdat; } catch (error) { if (memoryBodyIsWorkDataError(error)) throw error; /* 新建 */ }
+  // 只有「文件不存在」才算新建。读不了就拒绝这次保存:修前当成新建,创建时间、核心、重要、过期日全部丢掉。
+  const prev = await readForUpdate(dest, () => memoryBodyStore(dir, id).read());
+  if (prev !== undefined) { prevFm = parseFrontmatter(prev); hadPrev = true; if (prevFm.createdat) createdAt = prevFm.createdat; }
   if (hadPrev && opts.createOnly) {
     const prior = await readMemoryItem(id, scope, cwd);
     if (prior.ok && prior.memory.sourceSessionId === m.sourceSessionId && prior.memory.name === name &&
@@ -485,6 +489,22 @@ async function saveMemoryUnlocked(mem, cwd, opts = {}) {
   return { ok: true, memory: { id, scope, name, description, type, file: dest, createdAt, updatedAt, core, coreSummary, importance, reviewAfter, expiresAt } };
 }
 
+// 「核心」「重要」、复核日、过期日的快捷操作:读原条目、只改这几项、正文原样存回,整段排在这条记忆的写链里。
+// 修前读在链外:点一下「核心」会把同一刻刚存下的正文盖回旧的。
+function patchMemoryMetadata(id, scope, cwd, patch) {
+  return runKeyedChain(memoryItemWriteChains, String(id || ''), async () => {
+    const item = await readMemoryItem(id, scope, cwd);
+    if (!item.ok) return { ...item, notFound: true };
+    const memory = { ...item.memory }, has = key => Object.prototype.hasOwnProperty.call(patch, key);
+    if (has('core')) memory.core = patch.core === true;
+    if (has('importance')) memory.importance = patch.importance === 'important' ? 'important' : 'normal';
+    if (has('reviewAfter')) memory.reviewAfter = patch.reviewAfter;
+    if (has('expiresAt')) memory.expiresAt = patch.expiresAt;
+    return saveMemoryUnlocked(memory, cwd);
+  });
+}
+
+const memoryUnlinkFailedText = error => `记忆文件删除失败(${(error && error.code) || 'UNKNOWN'}):文件可能正被其它程序占用或没有删除权限,请关闭占用它的程序后重试`;
 function deleteMemory(id, scope, cwd) {
   return runKeyedChain(memoryItemWriteChains, id, () => deleteMemoryUnlocked(id, scope, cwd));
 }
@@ -502,10 +522,7 @@ async function deleteMemoryUnlocked(id, scope, cwd) {
   try { await fsp.unlink(file); memoryLibraryWriteGeneration++; }
   catch (error) {
     memoryLibraryWriteGeneration++;
-    if (!(error && error.code === 'ENOENT')) {
-      const code = (error && error.code) || 'UNKNOWN';
-      return { ok: false, unlinkFailed: true, error: `记忆文件删除失败(${code}):文件可能正被其它程序占用或没有删除权限,请关闭占用它的程序后重试` };
-    }
+    if (!(error && error.code === 'ENOENT')) return { ok: false, unlinkFailed: true, error: memoryUnlinkFailedText(error) };
   }
   if (typeof MemorySemanticHooks !== 'undefined') MemorySemanticHooks.changed?.(cwd, memoryRetrievalKey({scope,id:safe}));
   await mutateMemoryUsageState(entries => { const key = scope === 'global' ? 'global:' + safe : 'project:' + projectKeyForCwd(cwd) + ':' + safe; if (!entries[key]) return false; delete entries[key]; });
@@ -543,7 +560,7 @@ async function moveMemoryScopeUnlocked(mem, fromScope, cwd, opts = {}) {
       error: `目标作用域(${toScope === 'global' ? '全局' : '当前项目'})里已经有同 id 的记忆(${id}),未移动` };
   }
   const oldKey = memoryUsageKey({ scope: from, id }, cwd), newKey = memoryUsageKey({ scope: toScope, id }, cwd);
-  const prevUsage = (await readMemoryUsageState()).entries[oldKey] || null;   // deleteMemory 会清掉旧键,先取走
+  const prevUsage = (await readMemoryUsageState({ update: true })).entries[oldKey] || null;   // deleteMemory 会清掉旧键,先取走
   const saved = resume ? dup : await saveMemoryUnlocked({ ...m, id, scope: toScope }, cwd, { ...opts, createdAt: src.memory.createdAt });
   if (!saved.ok) return saved;
   const removed = await deleteMemoryUnlocked(id, from, cwd);
@@ -554,10 +571,12 @@ async function moveMemoryScopeUnlocked(mem, fromScope, cwd, opts = {}) {
   if (prevUsage) await mutateMemoryUsageState(entries => { if (entries[newKey]) return false; entries[newKey] = prevUsage; });
   let relationsDropped = 0;
   try {
-    const rels = await readMemoryRelations(from, cwd);
-    const kept = rels.filter(r => r.from !== id && r.to !== id);
-    relationsDropped = rels.length - kept.length;
-    if (relationsDropped) await writeMemoryRelations(from, cwd, kept);
+    await updateMemoryRelations(from, cwd, async rels => {
+      const kept = rels.filter(r => r.from !== id && r.to !== id);
+      if (kept.length === rels.length) return;
+      await writeMemoryRelations(from, cwd, kept);
+      relationsDropped = rels.length - kept.length;
+    });
   } catch { /* 关系文件读写失败不阻断移动;残留的边会在维护建议里作为孤边列出 */ }
   return { ok: true, memory: saved.memory, moved: { from, to: toScope, relationsDropped, usageMoved: !!prevUsage } };
 }
@@ -676,8 +695,8 @@ function agentInstructionSources() {
 }
 function agentInstructionImportFile() { return path.join(paths.memory, '.agent-instructions-import-v1.json'); }
 // 架构还债批 2 B3:所有权 sidecar 走 DurableJsonStore(01),盘上字节与恢复口径与手写版逐字节相同:
-//   · 缺失 / 读不动 / 不是 JSON / 根不是对象 / schema 不是 1(含缺 schema)/ sources 不是普通对象 = 空表
-//     { schema:1, sources:{} };坏文件原样留着、不复制成 .corrupt(quarantine:false),不记事件;
+//   · 缺失 / 不是 JSON / 根不是对象 / schema 不是 1(含缺 schema)/ sources 不是普通对象 = 空表
+//     { schema:1, sources:{} };坏文件先另存一份(keepDamagedCopy),下一次写才能盖掉它;
 //   · 合格的文件原样读回(含 updatedAt 与任何多余的键),不缓存(每次同步都重读盘);
 //   · 写:mkdir memory 目录 + atomicWriteJson,形状固定 { schema, updatedAt, sources }。
 //   读-改-写的串行仍由 agentInstructionChain 负责(整段同步是一个临界区),store 自己的写链只是再串一层。
@@ -685,7 +704,7 @@ const agentInstructionImportStore = WorkDataStore.createJson({
   id: 'agent-instructions-import',
   file: () => agentInstructionImportFile(),
   schemaVersion: AGENT_INSTRUCTION_IMPORT_SCHEMA,
-  quarantine: false,
+  quarantine: keepDamagedCopy,
   defaultValue: () => ({ schema: AGENT_INSTRUCTION_IMPORT_SCHEMA, sources: {} }),
   sanitize: value => (value.schema === AGENT_INSTRUCTION_IMPORT_SCHEMA && value.sources && typeof value.sources === 'object' && !Array.isArray(value.sources)
     ? value : { schema: AGENT_INSTRUCTION_IMPORT_SCHEMA, sources: {} }),
@@ -711,8 +730,8 @@ function filterMemoryForNativeCli(entries, cliType) {
 }
 function sha256Hex(text) { return crypto.createHash('sha256').update(String(text), 'utf8').digest('hex'); }
 
-async function readAgentInstructionState() {
-  return agentInstructionImportStore.read();
+async function readAgentInstructionState() {   // 读完要写回去:读不了就抛,绝不拿空表盖掉「哪几条是导入来的」
+  return readForUpdate(agentInstructionImportFile(), () => agentInstructionImportStore.read());
 }
 async function writeAgentInstructionState(state) {
   await agentInstructionImportStore.write({ schema: AGENT_INSTRUCTION_IMPORT_SCHEMA, updatedAt: nowIso(), sources: state.sources });
@@ -849,11 +868,13 @@ async function removeAgentInstructionEntries(key, record, keepIds = []) {
   // 兜底:按 id 前缀把同来源的残留(上次写到一半的)也清掉。只动 agentmd-<key>- 开头的全局条目。
   try { for (const f of await fsp.readdir(memoryGlobalDir())) { const id = f.replace(/\.md$/i, ''); if (f.toLowerCase().endsWith('.md') && agentInstructionSourceKeyOf(id) === key) ids.add(id); } } catch { /* 目录还没有 */ }
   const keep = new Set(keepIds);
-  for (const id of ids) if (!keep.has(id)) await deleteMemory(id, 'global', '').catch(error => { if (memoryBodyIsWorkDataError(error)) throw error; });
+  let held = '';   // 正被别的程序占着、删不掉的:其余照删,最后报出来。当成删好了的话,那条记忆还在,却再也没有人管它
+  for (const id of ids) if (!keep.has(id)) { const done = await deleteMemory(id, 'global', '').catch(error => { if (memoryBodyIsWorkDataError(error)) throw error; }); if (done && done.unlinkFailed) held = held || id; }
+  if (held) throw storageFailure('storage.delete_failed', held + '.md');
   return ids.size;
 }
 
-async function writeAgentInstructionEntries(src, read, displayPath) {
+async function writeAgentInstructionEntries(src, read, displayPath, written = () => {}) {
   const importedAt = nowIso();
   const plan = planAgentInstructionEntries(src, read, displayPath);
   await fsp.mkdir(memoryGlobalDir(), { recursive: true });
@@ -861,7 +882,7 @@ async function writeAgentInstructionEntries(src, read, displayPath) {
   for (const entry of plan) {
     const content = renderAgentInstructionMemory(entry, src, read, importedAt);
     memoryLibraryWriteGeneration++; try { await memoryBodyStore(memoryGlobalDir(), entry.id).write(content); } finally { memoryLibraryWriteGeneration++; }
-    entries.push({ id: entry.id, hash: sha256Hex(content).slice(0, 32), core: entry.core });
+    entries.push({ id: entry.id, hash: sha256Hex(content).slice(0, 32), core: entry.core }); written(entries[entries.length - 1]);
   }
   return { importedAt, entries, skippedSensitive: plan.skippedSensitive || 0 };
 }
@@ -870,8 +891,9 @@ async function writeAgentInstructionEntries(src, read, displayPath) {
 async function inspectAgentInstructionEntries(record) {
   let missing = 0, modified = 0;
   for (const e of (record && Array.isArray(record.entries) ? record.entries : [])) {
-    let content = null;
-    try { content = await memoryBodyStore(memoryGlobalDir(), String(e.id)).read(); } catch (error) { if (memoryBodyIsWorkDataError(error)) throw error; missing++; continue; }
+    // 只有文件不在才算用户删了它;读不了就抛,这一次不判断 —— 修前一次占用就把整个来源记成「不要了」,名单也清空。
+    const content = await readForUpdate(path.join(memoryGlobalDir(), String(e.id) + '.md'), () => memoryBodyStore(memoryGlobalDir(), String(e.id)).read());
+    if (content === undefined) { missing++; continue; }
     if (sha256Hex(content).slice(0, 32) !== e.hash) modified++;
   }
   return { missing, modified };
@@ -895,7 +917,9 @@ async function syncAgentInstructionImportsUnlocked(opts) {
   const state = await readAgentInstructionState();
   let dirty = false;
   const out = [];
-  for (const src of agentInstructionSources()) {
+  const syncOne = async src => {
+    // 写到一半停下的来源:已经换成新内容的条目当场记账,否则下一次会把我们自己写的当成「用户改过」。
+    const noteEntry = entry => { const had = state.sources[src.key]; if (!had || had.dismissed || !Array.isArray(had.entries)) return; state.sources[src.key] = { ...had, entries: [...had.entries.filter(e => e.id !== entry.id), entry] }; dirty = true; };
     let record = state.sources[src.key] || null;
     const read = await readAgentInstructionSource(src);
     const file = read ? read.file : src.files[src.files.length - 1];
@@ -907,14 +931,14 @@ async function syncAgentInstructionImportsUnlocked(opts) {
       dirty = true;
       logEvent({ kind: 'agent_instructions_dismiss', source: src.key });
       out.push({ ...row, status: 'dismissed' });
-      continue;
+      return;
     }
     if (read && read.error) {
       out.push({ ...row, status: read.error === 'too-large' ? 'too-large' : 'absent', error: read.error });
-      continue;
+      return;
     }
     const forced = importKeys.has(src.key);
-    if (record && record.dismissed && !forced) { out.push({ ...row, status: read ? 'dismissed' : 'absent' }); continue; }
+    if (record && record.dismissed && !forced) { out.push({ ...row, status: read ? 'dismissed' : 'absent' }); return; }
     if (record && !record.dismissed && Array.isArray(record.entries) && record.entries.length && !forced) {
       const inspect = await inspectAgentInstructionEntries(record);
       if (inspect.missing) {
@@ -923,7 +947,7 @@ async function syncAgentInstructionImportsUnlocked(opts) {
         dirty = true;
         logEvent({ kind: 'agent_instructions_dismiss', source: src.key, reason: 'entry-deleted' });
         out.push({ ...row, status: read ? 'dismissed' : 'absent' });
-        continue;
+        return;
       }
       const userModified = inspect.modified > 0;
       const sourceChanged = Boolean(read && read.hash !== record.sourceHash);
@@ -935,13 +959,13 @@ async function syncAgentInstructionImportsUnlocked(opts) {
         if (!needsRescan) { record = { ...record, scanVersion: AGENT_INSTRUCTION_SCAN_VERSION }; state.sources[src.key] = record; dirty = true; }
       }
       if ((sourceChanged || needsRescan) && !userModified && auto) {
-        const written = await writeAgentInstructionEntries(src, read, displayPath);
+        const written = await writeAgentInstructionEntries(src, read, displayPath, noteEntry);
         await removeAgentInstructionEntries(src.key, record, written.entries.map(entry => entry.id));
         state.sources[src.key] = { key: src.key, file: read.file, sourceHash: read.hash, importedAt: written.importedAt, entries: written.entries, dismissed: false, skippedSensitive: written.skippedSensitive, scanVersion: AGENT_INSTRUCTION_SCAN_VERSION };
         dirty = true;
         logEvent({ kind: 'agent_instructions_import', source: src.key, entries: written.entries.length, reason: sourceChanged ? 'source-updated' : 'sensitive-rescan', skippedSensitive: written.skippedSensitive });
         out.push({ ...row, status: 'imported', entries: written.entries.length, coreEntries: written.entries.filter(e => e.core).length, importedAt: written.importedAt, sensitiveSkipped: written.skippedSensitive });
-        continue;
+        return;
       }
       if (Boolean(record.sourceChanged) !== sourceChanged || Boolean(record.userModified) !== userModified) {
         state.sources[src.key] = { ...record, sourceChanged, userModified };
@@ -950,18 +974,32 @@ async function syncAgentInstructionImportsUnlocked(opts) {
       out.push({ ...row, status: sourceChanged ? 'source-updated' : 'imported', entries: record.entries.length,
         coreEntries: record.entries.filter(e => e && e.core).length, importedAt: record.importedAt || '', userModified, sourceChanged, sourceMissing: !read,
         sensitiveSkipped: Math.max(0, Math.floor(Number(record.skippedSensitive) || 0)) });
-      continue;
+      return;
     }
-    if (!read) { out.push(row); continue; }
-    if ((!auto || src.autoImport === false) && !forced) { out.push({ ...row, status: 'importable', sensitiveSkipped: planAgentInstructionEntries(src, read, displayPath).skippedSensitive }); continue; }
-    const written = await writeAgentInstructionEntries(src, read, displayPath);
+    if (!read) { out.push(row); return; }
+    if ((!auto || src.autoImport === false) && !forced) { out.push({ ...row, status: 'importable', sensitiveSkipped: planAgentInstructionEntries(src, read, displayPath).skippedSensitive }); return; }
+    const written = await writeAgentInstructionEntries(src, read, displayPath, noteEntry);
     await removeAgentInstructionEntries(src.key, record, written.entries.map(entry => entry.id));
     state.sources[src.key] = { key: src.key, file: read.file, sourceHash: read.hash, importedAt: written.importedAt, entries: written.entries, dismissed: false, skippedSensitive: written.skippedSensitive, scanVersion: AGENT_INSTRUCTION_SCAN_VERSION };
     dirty = true;
     logEvent({ kind: 'agent_instructions_import', source: src.key, entries: written.entries.length, reason: forced ? 'explicit' : 'auto', skippedSensitive: written.skippedSensitive });
     out.push({ ...row, status: 'imported', entries: written.entries.length, coreEntries: written.entries.filter(e => e.core).length, importedAt: written.importedAt, sensitiveSkipped: written.skippedSensitive });
+  };
+  // 一个来源的条目此刻读不了:只有它这一次不动,别的照做,名单照样写回。修前一处读不了就整段停下,前面已经改好的来源没有记账,
+  // 下一次启动拿新条目对旧账,就把它当成「用户删了」或「用户改过」,从此不再跟着源文件更新。
+  let failed = null;   // 点了「导入 / 移除」的那一个没做成:别的照做、名单写回之后再报出来,不能让页面说「已导入」
+  for (const src of agentInstructionSources()) {
+    try { await syncOne(src); }
+    catch (error) {
+      if (String(error?.code || '').startsWith('work_data')) throw error;
+      if (importKeys.has(src.key) || dismissKeys.has(src.key)) failed = failed || error;
+      const record = state.sources[src.key], had = Boolean(record && !record.dismissed && Array.isArray(record.entries) && record.entries.length);
+      out.push({ key: src.key, tool: src.tool, label: src.label, nativeCli: src.nativeCli, file: src.files[src.files.length - 1], displayPath: tildePath(src.files[src.files.length - 1]), status: had ? 'imported' : 'importable', entries: had ? record.entries.length : 0, coreEntries: 0, importedAt: had ? record.importedAt || '' : '', userModified: false, sourceChanged: false, error: 'unreadable' });
+      logEvent({ kind: 'agent_instructions_unreadable', source: src.key, file: String(error?.apiParams?.file || ''), code: String(error?.cause?.code || error?.code || '') });
+    }
   }
   if (dirty) await writeAgentInstructionState(state);
+  if (failed) throw failed;
   return { ok: true, sources: out };
 }
 
@@ -1727,15 +1765,18 @@ async function proposeMemoryRelationRevoke(args, ctx) {
 }
 
 // 迁移一条项目记忆到当前 cwd 的项目组(C1:项目移动/改名后 projectKey 变,旧组记忆搬到新组)。移动文件。
-async function migrateMemory(id, fromKey, targetCwd) {
+function migrateMemory(id, fromKey, targetCwd) {
+  return runKeyedChain(memoryItemWriteChains, String(id || ''), () => migrateMemoryUnlocked(id, fromKey, targetCwd));
+}
+async function migrateMemoryUnlocked(id, fromKey, targetCwd) {
   const safe = String(id || '');
   if (!SKILL_ID_RE.test(safe)) return { ok: false, error: 'invalid memory id' };
   if (!/^[a-f0-9]{16}$/.test(String(fromKey || ''))) return { ok: false, error: 'invalid source project key' };
   const targetKey = projectKeyForCwd(targetCwd);
   if (targetKey === fromKey) return { ok: false, error: '该记忆已在当前项目组' };
   const srcFile = path.join(paths.memory, 'project', fromKey, safe + '.md');
-  let content = '';
-  try { content = await memoryBodyStore(path.dirname(srcFile), safe).read(); } catch (error) { if (memoryBodyIsWorkDataError(error)) throw error; return { ok: false, error: 'source memory not found' }; }
+  const content = await readForUpdate(srcFile, () => memoryBodyStore(path.dirname(srcFile), safe).read());
+  if (content === undefined) return { ok: false, error: 'source memory not found' };
   const destDir = memoryProjectDir(targetCwd);
   const dest = path.join(destDir, safe + '.md');
   // P2-4: 目标项目组已存在同名记忆 → 拒绝迁移(不覆盖、不删源),让用户先重命名或删除。探测在建目录前做,避免为
@@ -1744,7 +1785,13 @@ async function migrateMemory(id, fromKey, targetCwd) {
   try { await fsp.mkdir(destDir, { recursive: true }); } catch { /* 已存在 */ }
   await writeMemoryMeta(destDir, targetCwd);
   memoryLibraryWriteGeneration++; try { await memoryBodyStore(destDir, safe).write(content); } finally { memoryLibraryWriteGeneration++; }   // authenticate source, then rebind to the destination project
-  await fsp.unlink(srcFile).catch(() => {}).finally(() => { memoryLibraryWriteGeneration++; });
+  // 原件删不掉就把刚写的那份撤回(同 moveMemoryScope),如实回失败:修前照样回 ok:true,同一条记忆从此两处各一份。
+  const held = await fsp.unlink(srcFile).then(() => null, error => (error.code === 'ENOENT' ? null : error)).finally(() => { memoryLibraryWriteGeneration++; });
+  if (held) {
+    memoryLibraryWriteGeneration++;
+    await fsp.unlink(dest).catch(() => {}).finally(() => { memoryLibraryWriteGeneration++; });
+    return { ok: false, error: memoryUnlinkFailedText(held) };
+  }
   await mutateMemoryUsageState(entries => {
     const from = 'project:' + fromKey + ':' + safe, to = 'project:' + targetKey + ':' + safe;
     if (!entries[from]) return false;
@@ -1981,14 +2028,16 @@ async function readMemoryProposalState(sessionId) {
       // 密文的 base64 膨胀不计入明文容量；确认是容器后解封，再核对明文大小。
       if (!(await WorkDataStore.hasContainerMarker(file))) return { schema: 1, history: [] };
     }
-    const text = await memoryProposalStateStore(sessionId).read();
-    if (Buffer.byteLength(text, 'utf8') > MEMORY_PROPOSAL_STATE_MAX_BYTES) return { schema: 1, history: [] };
+    // 几乎每个读它的都要写回去,所以读不了就抛(01 readForUpdate):修前当成「没有卡片」,等着确认的那张卡和去重历史一起没了。
+    const text = await readForUpdate(file, () => memoryProposalStateStore(sessionId).read());
+    if (text === undefined || Buffer.byteLength(text, 'utf8') > MEMORY_PROPOSAL_STATE_MAX_BYTES) return { schema: 1, history: [] };
     const raw = safeJsonParse(text, null);
     if (!raw || typeof raw !== 'object') return { schema: 1, history: [] };
     return { schema: 1, lastEvaluatedTurn: Math.max(0, Number(raw.lastEvaluatedTurn) || 0), lastShownTurn: Math.max(0, Number(raw.lastShownTurn) || 0), current: raw.current && typeof raw.current === 'object' ? raw.current : null, history: Array.isArray(raw.history) ? raw.history.slice(-MEMORY_PROPOSAL_HISTORY_MAX) : [] };
   } catch (error) {
-    if (String(error && error.code || '').startsWith('work_data')) throw error;
-    return { schema: 1, history: [] };
+    if (memoryBodyIsWorkDataError(error) || isStorageFailure(error)) throw error;
+    if (error && error.code === 'ENOENT') return { schema: 1, history: [] };
+    throw storageFailure('storage.read_failed', file, error);
   }
 }
 
@@ -2101,6 +2150,7 @@ async function proposeMemoryFromSessionUnlocked(sessionId, judge) {
   // A new user turn can start while the auxiliary check is being prepared. Never
   // surface a proposal against a conversation that has already moved on.
   if (activeChildren.has(session.id)) return { ok: true, proposal: null, reason: 'turn_active' };
+  if (sessionSaveIsTombstoned(session)) return { ok: true, proposal: null, reason: 'session_deleted' };
   const sc = await providerRawCompletion(provider, [{ role: 'system', content: judgeSystem }, { role: 'user', content: judgeInput }]);
   recordMemoryProposalUsage(sc, provider, session);
   if (activeChildren.has(session.id)) return { ok: true, proposal: null, reason: 'turn_started_during_judge' };
@@ -2168,7 +2218,8 @@ async function replayPendingMemoryProposal(sessionId) {
   const sid = safeSessionId(sessionId);
   if (!sid) return { ok: true, proposal: null, reason: 'invalid_session' };
   if (activeChildren.has(sid)) return { ok: true, proposal: null, reason: 'turn_active' };
-  const state = await readMemoryProposalState(sid);
+  // 只是把等着确认的卡片拿来看:这一刻读不了就先不显示,下次打开这条会话再拿。
+  const state = await readMemoryProposalState(sid).catch(error => { if (isStorageFailure(error)) return { current: null }; throw error; });
   const cur = state.current;
   if (!cur || cur.status !== 'pending' || !cur.proposal || typeof cur.proposal !== 'object') return { ok: true, proposal: null, reason: 'none_pending' };
   const session = await readSessionRouteHead(sid);
@@ -2238,7 +2289,7 @@ async function applyMemoryBatchProposal(sid, proposalId, cwd, accept, overrides)
     }
     await writeMemoryProposalState(sid, state);
   }
-  const failed = [];
+  const failed = [], notNow = error => { if (isStorageFailure(error)) return { ok: false, error: error.message }; throw error; };   // 这一条的文件此刻读不了:留在卡上,其余照做
   for (let index = 0; index < items.length; index++) {
     const item = items[index];
     if (!item || item.status !== 'pending' || !picked.has(index)) continue;
@@ -2246,7 +2297,7 @@ async function applyMemoryBatchProposal(sid, proposalId, cwd, accept, overrides)
     // 修前偏好/惯例默认进核心 = 每条新记忆默认每轮注入(150 号文 U13,用户确认非有意)。用户事后可在工具箱改。
     // 卡上每条都有作用域下拉与「加入核心」开关(overrides),前端只在用户改过时才传,所以这里的兜底必须与卡上画的默认相同。
     if (item.kind === 'memory_revise' || item.kind === 'memory_delete') {
-      const applied = await applyMemoryMaintenanceItem(item, cwd, sid, () => writeMemoryProposalState(sid, state));
+      const applied = await applyMemoryMaintenanceItem(item, cwd, sid, () => writeMemoryProposalState(sid, state)).catch(notNow);
       if (applied?.ok) {
         Object.assign(item, { status: 'saved', memoryId: item.targetId, memoryScope: item.newScope || item.targetScope, decidedAt: nowIso() });
         await writeMemoryProposalState(sid, state);
@@ -2256,7 +2307,8 @@ async function applyMemoryBatchProposal(sid, proposalId, cwd, accept, overrides)
     const scope = item.confirmedScope, core = item.confirmedCore;
     const id = 'mem_' + crypto.createHash('sha256').update(proposalId + '/' + index).digest('hex').slice(0, 24);
     const r = await saveMemory({ id, name: item.name, description: item.description, type: item.type, body: item.body,
-      scope, core, sourceSessionId: p.sourceSessionId || sid }, cwd, { createOnly: true });
+      scope, core, sourceSessionId: p.sourceSessionId || sid }, cwd, { createOnly: true })
+      .catch(notNow);
     if (r && r.ok) {
       Object.assign(item, { status: 'saved', memoryId: id, memoryScope: scope, savedCore: core, decidedAt: nowIso() });
       await writeMemoryProposalState(sid, state);
@@ -2654,17 +2706,23 @@ function memoryRelationsStore(scope, cwd) {
 }
 
 // 读一个 scope 的关系数组(空文件/不存在 -> [])。不做过滤,过滤由 listMemoryRelations 按 confirmed 分桶。
-async function readMemoryRelations(scope, cwd) {
+// update:读完要写回去(只由 updateMemoryRelations 用)。读不了就抛,坏文件先另存一份(01 readJsonForUpdate)。
+async function readMemoryRelations(scope, cwd, { update = false } = {}) {
   try {
-    const raw = await memoryRelationsStore(scope, cwd).read();
-    const arr = safeJsonParse(raw, null);
+    const read = () => memoryRelationsStore(scope, cwd).read();
+    const arr = update ? await readJsonForUpdate(memoryRelationsFile(scope, cwd), Array.isArray, { read }) : safeJsonParse(await read(), null);
     if (!Array.isArray(arr)) return [];
     return arr.filter(r => r && typeof r === 'object' && SKILL_ID_RE.test(r.id)
       && MEMORY_RELATION_TYPES.has(r.type) && SKILL_ID_RE.test(String(r.from)) && SKILL_ID_RE.test(String(r.to)));
   } catch (error) {
-    if (String(error && error.code || '').startsWith('work_data')) throw error;
+    if (update || memoryBodyIsWorkDataError(error)) throw error;
     return [];
   }
+}
+// 改关系边的唯一入口:同一份文件的「读 → 改 → 写回」一个接一个做。修前同时来三条,最后只剩一条。
+const memoryRelationChains = new Map();
+function updateMemoryRelations(scope, cwd, work) {
+  return runKeyedChain(memoryRelationChains, memoryRelationsFile(scope, cwd), async () => work(await readMemoryRelations(scope, cwd, { update: true })));
 }
 
 async function writeMemoryRelations(scope, cwd, arr) {
@@ -2701,7 +2759,10 @@ async function proposeMemoryRelation(rel, cwd, opts = {}) {
   const dir = scope === 'global' ? memoryGlobalDir() : memoryProjectDir(cwd);
   const reg = await readMemoryDir(dir, scope);
   if (!reg.has(from) || !reg.has(to)) return { ok: false, error: 'from 或 to 在目标 scope 内不存在(拒绝跨 scope 建边)' };
-  const all = await readMemoryRelations(scope, cwd);
+  return updateMemoryRelations(scope, cwd, all => addMemoryRelation(all, { ...r, type, from, to, scope }, cwd, opts));
+}
+async function addMemoryRelation(all, r, cwd, opts) {
+  const { type, from, to, scope } = r;
   if (all.length >= MEMORY_RELATION_CAP) return { ok: false, error: '该 scope 关系边已达上限 ' + MEMORY_RELATION_CAP + '(清理 pending 后重试)' };
   const dup = all.find(x => x.from === from && x.to === to && x.type === type);
   if (dup) return { ok: false, error: dup.confirmed ? '同形关系已确认,无需重复' : '同形关系已处于 pending', relation: dup };
@@ -2737,14 +2798,16 @@ async function proposeMemoryRelation(rel, cwd, opts = {}) {
 async function confirmMemoryRelation(id, cwd) {
   if (!SKILL_ID_RE.test(String(id || ''))) return { ok: false, error: '无效的关系 id' };
   for (const scope of ['project', 'global']) {
-    const all = await readMemoryRelations(scope, cwd);
-    const idx = all.findIndex(x => x.id === id);
-    if (idx < 0) continue;
-    if (all[idx].confirmed === true) return { ok: false, error: '该关系已确认', relation: all[idx] };
-    all[idx].confirmed = true; // 仅此一字段;其余忽略(防偷换)
-    await writeMemoryRelations(scope, cwd, all);
-    try { logEvent({ kind: 'memory_relation_confirm', id, scope }); } catch { /* 审计失败不阻断 */ }
-    return { ok: true, relation: all[idx] };
+    const done = await updateMemoryRelations(scope, cwd, async all => {
+      const idx = all.findIndex(x => x.id === id);
+      if (idx < 0) return null;
+      if (all[idx].confirmed === true) return { ok: false, error: '该关系已确认', relation: all[idx] };
+      all[idx].confirmed = true; // 仅此一字段;其余忽略(防偷换)
+      await writeMemoryRelations(scope, cwd, all);
+      try { logEvent({ kind: 'memory_relation_confirm', id, scope }); } catch { /* 审计失败不阻断 */ }
+      return { ok: true, relation: all[idx] };
+    });
+    if (done) return done;
   }
   return { ok: false, error: '关系不存在' };
 }
@@ -2753,13 +2816,15 @@ async function confirmMemoryRelation(id, cwd) {
 async function deleteMemoryRelation(id, cwd) {
   if (!SKILL_ID_RE.test(String(id || ''))) return { ok: false, error: '无效的关系 id' };
   for (const scope of ['project', 'global']) {
-    const all = await readMemoryRelations(scope, cwd);
-    const idx = all.findIndex(x => x.id === id);
-    if (idx < 0) continue;
-    const removed = all.splice(idx, 1)[0];
-    await writeMemoryRelations(scope, cwd, all);
-    try { logEvent({ kind: 'memory_relation_delete', id, scope, type: removed.type }); } catch { /* 审计失败不阻断 */ }
-    return { ok: true, relation: removed };
+    const done = await updateMemoryRelations(scope, cwd, async all => {
+      const idx = all.findIndex(x => x.id === id);
+      if (idx < 0) return null;
+      const removed = all.splice(idx, 1)[0];
+      await writeMemoryRelations(scope, cwd, all);
+      try { logEvent({ kind: 'memory_relation_delete', id, scope, type: removed.type }); } catch { /* 审计失败不阻断 */ }
+      return { ok: true, relation: removed };
+    });
+    if (done) return done;
   }
   return { ok: false, error: '关系不存在' };
 }

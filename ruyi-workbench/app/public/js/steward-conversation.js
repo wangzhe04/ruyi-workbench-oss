@@ -20,7 +20,7 @@ import { icon } from './icons.js';
 import { attachStewardDeliveryPanel, invalidateStewardDeliveryPanels } from './steward-delivery.js';
 // 33 号文 §4：stewardShortTitle 与 STEWARD_TITLE_MAX 搬去 util.js（无状态格式化叶子）—— 两个壳
 // 共用同一份截短口径，且 2.0 侧不必为了一个纯字符串函数 import 本模块（1481 行）。函数体逐字未改。
-import { stewardShortTitle, chatProviders, CONFIG_CHANGED_EVENT } from './util.js';   // chatProviders:兜底取端点时不把只做语音的服务商当对话端点
+import { stewardShortTitle, chatProviders, toastKeptCopies, CONFIG_CHANGED_EVENT } from './util.js';   // chatProviders:兜底取端点时不把只做语音的服务商当对话端点
 // 121-K6b（34 号文 §13.3 ①）：新任务的验收里程碑生产者。全仓只有这一份（thread-facts.js 是纯函数
 // 叶子，零 DOM 零 fetch），本文件只在「这一回合真开出了一条新线程」那一刻调它一次。
 import { dispatchAcceptanceMilestones, focusThreadFor, threadShownTitle } from './thread-facts.js';   // 124 还债④：焦点线程的判据与看板同一份（§8.5 ④）
@@ -664,7 +664,8 @@ export function stewardPlainReason(text, translate) {
 }
 // 一次没办成的结果 → 填进「没做成：…」的那半句：表外的码先用服务端给的那句话。
 export function stewardResultReason(result, translate) {
-  return stewardPlainReason(stewardErrorText((result && result.message) || (result && result.error)), translate);
+  const code = stewardErrorCode(result && result.error);   // 文件被别的程序占着：有自己的一句，两种语言都有
+  return (code.startsWith('storage.') && result.params && apiErrorSentence({ code, params: result.params }, translate)) || stewardPlainReason(stewardErrorText((result && result.message) || (result && result.error)), translate);
 }
 
 export function stewardActErrorKey(error) {
@@ -903,6 +904,24 @@ export function createStewardConversation({
     return null;
   }
 
+  // 人在不在末尾，只听对话流自己的滚动（同 chat-scroll.js）：往上挪一点就是要往上读，回到末尾附近又跟着走。不在改动之前去量 ——
+  // 输入框长高几行，对话流就矮了几行，这时没有滚动事件，量出来却像是人往上翻过，此后的话与按钮全落在看不见的地方。
+  let atEnd = true, placeSeen = 0;
+  function toEnd() {
+    const feed = feedEl();
+    if (!feed) return;
+    feed.scrollTop = feed.scrollHeight;
+    atEnd = true;
+    placeSeen = feed.scrollTop;
+  }
+  function follow() { if (atEnd) toEnd(); }
+  function noteScroll() {
+    const feed = feedEl(), left = feed.scrollHeight - feed.scrollTop - feed.clientHeight;
+    if (feed.scrollTop < placeSeen && left > 1) atEnd = false;
+    else if (left < 40) atEnd = true;
+    placeSeen = feed.scrollTop;
+  }
+
   let feedRowRevision = 0;
   function appendRow(kind) {
     const feed = feedEl();
@@ -915,7 +934,7 @@ export function createStewardConversation({
     feed.appendChild(row);
     feedRowRevision += 1;
     markGroup(row, kind);
-    feed.scrollTop = feed.scrollHeight;
+    toEnd();
     return row;
   }
 
@@ -1027,8 +1046,7 @@ export function createStewardConversation({
     paintSay(sayNode, say);   // 117s-C：先渲染再挂 ※（renderMarkdownInto 会整段重写这个节点）
     finishSay(row, sayNode);   // F4：首句抬成引子（在挂 ※ 之前，※ 仍在句尾）；117y-S3 之后不再折叠
     row.appendChild(attachWhy(sayNode, why, doneLines, extraWhyLines));
-    const feed = feedEl();
-    if (feed) feed.scrollTop = feed.scrollHeight;
+    toEnd();
     return row;
   }
 
@@ -1100,6 +1118,32 @@ export function createStewardConversation({
     if (!left().some(node => actButtons.get(node).need)) [...box.children].find(node => node.classList.contains('steward-act-need'))?.remove();
     box.insertBefore(el('p', 'steward-receipt', text), actsRow);
   }
+  // 落盘的回复里没有「哪一枚按过」，所以由本机记：回复的时刻 → 已经按过、答过的是第几枚（跟着它收起的另一个答案也算）。
+  // 切一次视角、刷新一次页面，没按过的还在，按过的不回来。记不下来就照旧只画「去看线程」那一类 —— 宁可少一枚，
+  // 也不让同一件事被按出第二遍。
+  const PRESSED_ACTS_KEY = 'wcw.stewardPressedActs', PRESSED_REPLIES_MAX = 60;
+  let pressedLost = false;
+  function pressedActs() {
+    if (pressedLost) return null;
+    try { return JSON.parse(globalThis.localStorage.getItem(PRESSED_ACTS_KEY)) || {}; } catch { return null; }
+  }
+  // 同一条回复也可能画在另一个窗口里：按下去的这一刻再看一眼记录，在那边按过的，这里不再办第二遍。
+  function pressedElsewhere(row, btn) {
+    const pressed = pressedActs()?.[row.dataset.createdAt] || [];
+    for (const other of row.querySelectorAll('.steward-act')) {
+      if (actButtons.has(other) && pressed.includes(actButtons.get(other).at)) { other.disabled = true; other.classList.remove(STEWARD_PRIMARY_CLASS); }
+    }
+    return btn.disabled;
+  }
+  function notePressed(row, drawn) {
+    const at = row.dataset.createdAt, all = at ? pressedActs() : null;
+    if (!all) return;
+    const open = [...row.querySelectorAll('.steward-act')].filter(btn => !btn.disabled && actButtons.has(btn)).map(btn => actButtons.get(btn).at);
+    all[at] = [...(all[at] || []).filter(index => !drawn.includes(index)), ...drawn.filter(index => !open.includes(index))];
+    if (!all[at].length) delete all[at];
+    for (const old of Object.keys(all).sort().slice(0, -PRESSED_REPLIES_MAX)) delete all[old];
+    try { globalThis.localStorage.setItem(PRESSED_ACTS_KEY, JSON.stringify(all)); } catch { pressedLost = true; }
+  }
   // 改线程权限的那几枚：服务端给的是中文，这里按真正要执行的参数写成界面的语言。认不出就用服务端那句。
   function permissionActText(act) {
     const args = act && act.tool === 'steward_thread_permission' && act.args ? act.args : null, caps = (args && args.capabilities) || {};
@@ -1115,9 +1159,10 @@ export function createStewardConversation({
     return { label: rows[0][0], items: [...(words.title ? [t('stewardShell.acts.permission.task', words)] : []), ...rows.map(row => row[1])] };
   }
   const actLabel = act => { const own = permissionActText(act); return own ? own.label : String((act && act.label) || ''); };
-  function renderActs(row, acts, onSettled) {
-    const list = (Array.isArray(acts) ? acts : []).slice(0, STEWARD_ACTS_MAX);
+  function renderActs(row, acts, onSettled, shown = () => true) {
+    const said = Array.isArray(acts) ? acts : [], list = said.filter(shown).slice(0, STEWARD_ACTS_MAX);
     if (!row || !list.length) return null;
+    const drawn = list.filter(act => act && act.kind === 'tool').map(act => said.indexOf(act));
     // 每样东西一组：线程的组头写明是哪条，按下一枚只落定这一组，别的组留着。只有一枚、又只是去看线程时不加组头。
     const groups = new Map();
     list.forEach((act, index) => { const key = actSubject(act, index); groups.set(key, [...(groups.get(key) || []), act]); });
@@ -1140,8 +1185,13 @@ export function createStewardConversation({
     for (const original of group) {
       const act = captureStopAct(original);
       const label = act?.kind === 'external_bot_setup' ? t('botSetup.open') : actLabel(act) || t('stewardShell.acts.open');
-      const btn = button('steward-act', label, () => runAct(act, actsRow, btn, onSettled));
-      actButtons.set(btn, { choice: choices.get(original), need: act && act.need, stays: stays(act), dismiss: act?.kind === 'dismiss' });
+      const btn = button('steward-act', label, () => {
+        if (pressedElsewhere(row, btn)) { showActProblem(actsRow, t('stewardShell.chat.errHandled')); return; }
+        const pressed = runAct(act, actsRow, btn, onSettled);
+        notePressed(row, drawn);
+        void pressed.finally(() => notePressed(row, drawn));
+      });
+      actButtons.set(btn, { at: said.indexOf(original), choice: choices.get(original), need: act && act.need, stays: stays(act), dismiss: act?.kind === 'dismiss' });
       // 主动作只有一个（后端已归一过 primary；这里再守一道，防手工构造的 acts 出现第二个金色按钮）。
       if (act && act.primary === true && !primaryTaken) { btn.classList.add(STEWARD_PRIMARY_CLASS); primaryTaken = true; }
       if (act && act.about) btn.title = act.about;
@@ -1408,8 +1458,9 @@ export function createStewardConversation({
     return id;
   }
   // auto：不是人点的，是管家这一轮开／续了它。人正在别的线程里写字或做决定时，右栏不跟过去（steward-drawer.js yields），卡头上有「打开」。
-  function focusThread(sessionId, auto = false) {
-    const detail = { sessionId: String(sessionId || ''), auto };
+  // asked：人点了要看这一条，右栏是滑出层的宽度（1000–1180）里看板替他滑出来；把话交给线程也走这里，那不是要看它，不带。
+  function focusThread(sessionId, auto = false, asked = false) {
+    const detail = { sessionId: String(sessionId || ''), auto, asked };
     try { doc().dispatchEvent(new CustomEvent(STEWARD_FOCUS_THREAD_EVENT, { detail })); } catch { /* 同上 */ }
   }
 
@@ -1419,7 +1470,7 @@ export function createStewardConversation({
   function attachSource(row, source) {
     if (!row || !source || !source.sessionId) return null;
     const label = t('stewardShell.chat.fromThread', { title: stewardShortTitle(source.title || source.sessionId) });
-    const chip = button('steward-source', label, () => focusThread(source.sessionId));
+    const chip = button('steward-source', label, () => focusThread(source.sessionId, false, true));
     chip.setAttribute('aria-label', label);
     chip.dataset.sessionId = source.sessionId;
     const say = row.querySelector('.steward-say');
@@ -1781,8 +1832,13 @@ export function createStewardConversation({
     // 离开壳时正在跑的那条流仍会走到 finally，于是清队列恰好发生在它收尾的那一刻。
     if (!isStewardMode()) {
       // 连同还排在后面的那几行一起摘掉「排队中」—— 它们永远不会被发出去了，留着那枚小标是撒谎。
+      const unsent = [next, ...sendQueue];
       for (const row of [next, ...sendQueue]) markQueued(row.row, false);
       sendQueue.length = 0;
+      // 也不留在对话里装作发过：话和附件回到输入框，回来看得见、改得了、发得出去。
+      for (const item of unsent) item.row?.remove();
+      resealGroups();
+      giveBack({ text: unsent.map(item => item.message).join('\n'), attachments: unsent.flatMap(item => item.opts.attachments || []), note: t('chat.notSent') });
       return;
     }
     markQueued(next.row, false);
@@ -1818,6 +1874,7 @@ export function createStewardConversation({
     setPresence({ streaming: true, phase: 'thinking' });
     const row = appendTyping();
     activeStreamRow = row;
+    toEnd();   // 自己刚说完一句：连附件那一行和「···」一起露出来
     let sayNode = null;
     const tools = [];
     let reply = null;
@@ -1837,14 +1894,13 @@ export function createStewardConversation({
       // 整段重写：半截信封里的 say 是会长的。117s-C：这里也走 markdown（分片渲染的结果就是
       // 用户边看边成形的标题与列表），但高亮／mermaid 留到 finishReply 的终态跑一次。
       paintSay(sayNode, say, { highlight: false });
-      const feed = feedEl();
-      if (feed) feed.scrollTop = feed.scrollHeight;
+      follow();
     };
     try {
       // 133e：附件（/api/upload 的记录）随这句话一起走，服务端交给管家回合（与工作台 /api/chat/stream 的 attachments 同一条管线）。
       const atts = (opts && Array.isArray(opts.attachments) && opts.attachments.length) ? opts.attachments : null;
       const res = await fetch('/api/steward/message', {
-        signal: controller.signal, method: 'POST', headers: authHeaders(), body: JSON.stringify({ message, ...(atts ? { attachments: atts } : {}) }),
+        signal: controller.signal, method: 'POST', headers: authHeaders(), body: JSON.stringify({ message, ...(atts ? { attachments: atts } : {}), ...(opts && opts.startNew ? { startNew: opts.startNew } : {}) }),
       });
       if (!res.ok || !res.body) throw new Error(await res.text());
       const takeLine = line => {
@@ -1865,7 +1921,8 @@ export function createStewardConversation({
       await readNdjsonStream(res.body, takeLine);
       if (generation !== conversationGeneration) return null;
       if (!reply) throw new Error('stream ended without steward_reply');
-      finishReply(row, sayNode, reply, tools, message);
+      finishReply(row, sayNode, reply, tools, message, opts);
+      follow();   // 回执与按钮排在话的后面，也要看得见
       return reply;
     } catch (error) {
       if (generation !== conversationGeneration) return null;
@@ -1904,7 +1961,7 @@ export function createStewardConversation({
     }
   }
 
-  function finishReply(row, sayNode, reply, tools, sourceMessage) {
+  function finishReply(row, sayNode, reply, tools, sourceMessage, opts) {   // opts：这句话带的附件与「＋ 线程」，重试时照样带上
     if (!row) return;
     // 123-N1 ①（34 号文；用户 2026-09-13 真机走查「同一段对话出现两遍」）：**用户自己发的回合
     // 也要推水位**。修前水位只在 renderHistorySince（进壳画历史）里推高，runSend → appendUser /
@@ -1948,13 +2005,13 @@ export function createStewardConversation({
         parkAvatar();   // W2-3 陷阱：同上
         if (row.parentNode) { row.parentNode.removeChild(row); resealGroups(); }
         // 回合层的失败走的是 200 流，不是抛出来的信封 —— 自己拼一个同形的 info 喂给同一处文案。
-        showEngineProblem(() => sendToSteward(sourceMessage),
+        showEngineProblem(() => sendToSteward(sourceMessage, opts),
           { code: 'steward.unsupported_engine', params: {}, message: String(reply.message || '') });
         return;
       }
       const failure = turnErrorView({ errorClass: reply.errorClass, raw: reply.message });
-      if (failure) { paintFailure(row, node, failure, () => sendToSteward(sourceMessage)); return; }
-      if (!say && node) { const said = stewardErrorText(reply.message || reply.error); node.textContent = said ? stewardPlainReason(said, t) : t('stewardShell.chat.streamFailed'); }
+      if (failure) { paintFailure(row, node, failure, () => sendToSteward(sourceMessage, opts)); return; }
+      if (!say && node) { const said = stewardErrorText(reply.message || reply.error); node.textContent = said ? stewardResultReason(reply, t) : t('stewardShell.chat.streamFailed'); }
       return;
     }
     setPresence({ lastError: '' });
@@ -2119,9 +2176,11 @@ export function createStewardConversation({
   const handoffRecovery = createHandoffRecoveryStore();
   let restoreHandoffDraft = () => ({ ok: false });
   function setHandOffDraftHandler(handler) { if (typeof handler === 'function') restoreHandoffDraft = handler; }
+  let giveBack = () => false;   // 没递给任何人的话放回输入框（那一侧的 giveBack）；框里正写着别的，它就先等着，回 false
+  function setGiveBackHandler(handler) { if (typeof handler === 'function') giveBack = handler; }
   function forgetHandOff(attempt) { try { handoffRecovery.remove(attempt.attemptId); } catch { /* A retained row can still be checked, never automatically replayed. */ } }
-  function prepareHandOff({ sessionId, title, message, attachments, deliverySource }) {
-    const attempt = { attemptId: handOffAttemptId(), sessionId: String(sessionId || ''), title, text: String(message || '').trim(), attachments: (attachments || []).map(file => ({ ...file })), deliverySource, createdAt: Date.now() };
+  function prepareHandOff({ sessionId, title, message, attachments, deliverySource, asked = [] }) {
+    const attempt = { attemptId: handOffAttemptId(), sessionId: String(sessionId || ''), title, text: String(message || '').trim(), attachments: (attachments || []).map(file => ({ ...file })), deliverySource, asked, createdAt: Date.now() };
     try { handoffRecovery.put(attempt); return attempt; }
     catch { return { error: t('stewardShell.chat.handOffCacheFailed') }; }
   }
@@ -2203,7 +2262,7 @@ export function createStewardConversation({
         handoffRecovery.put(attempt); // Persist the server window before the first executable request.
       }
       response = await api('/api/steward/act', { method: 'POST', body: JSON.stringify({
-        act: { kind: 'tool', tool: 'steward_thread_continue', args: { sessionId: sid, message: attempt.text, ...(attempt.attachments.length ? { attachments: attempt.attachments } : {}), ...(attempt.deliverySource ? { deliverySource: attempt.deliverySource } : {}) } },
+        act: { kind: 'tool', tool: 'steward_thread_continue', typed: true, asked: attempt.asked || [], args: { sessionId: sid, message: attempt.text, ...(attempt.attachments.length ? { attachments: attempt.attachments } : {}), ...(attempt.deliverySource ? { deliverySource: attempt.deliverySource } : {}) } },
         attemptId: attempt.attemptId, attemptWindow: attempt.window }) });
     } catch (error) {
       // HTTP 给了明确回应时不是「未知」：4xx 是服务端明确拒绝（这一发没有执行），照旧显示真实错误；
@@ -2221,8 +2280,12 @@ export function createStewardConversation({
     }
     const result = response && response.result;
     if (result && result.ok === false) {
-      const known = stewardActErrorMessage(result, t);   // 带上「在等什么」;修前直接 t(key),用户看到的是 {{wait}} 这个占位符
+      // 它正等着回答，而那道题这一页还没摆出来过：话没有递，也没有丢。看过之后再发同一句，就算是回答。
+      const waits = stewardErrorCode(result.error) === 'thread.waits_answer';
+      if (waits) attempt.asked = [...(attempt.asked || []), String(result.questionId || '')];
+      const known = waits ? apiErrorSentence({ code: 'thread.waits_answer' }, t) : stewardActErrorMessage(result, t);   // 带上「在等什么」;修前直接 t(key),用户看到的是 {{wait}} 这个占位符
       attempt.failure = known || stewardResultReason(result, t); try { handoffRecovery.put(attempt); } catch { /* Keep the earlier recovery record. */ }
+      if (waits && !options.silentPending) { const kept = pending(attempt.failure); kept.actsRow?.append(launchLink(sid)); toEnd(); return { ...kept, waits }; }
       if ((attempt.attachments.length || attempt.deliverySource) && !options.silentPending) return pending(attempt.failure);
       reportFailure(known || t('stewardShell.chat.errGeneric', { error: stewardResultReason(result, t) }));
       return null;
@@ -2247,12 +2310,17 @@ export function createStewardConversation({
       return { sessionId: sid, undoRef, row, actsRow: null };
     }
     const actsRow = el('div', 'steward-acts');
-    const undoBtn = button('steward-act', t('stewardShell.chat.undo'), () => {
+    const handedAt = Date.now();
+    const undoBtn = button('steward-act', t('stewardShell.chat.undo'), async () => {
+      // 过了那十秒，它可能已经答完、改过文件：撤回会把这些一起收走，先问一声。看钟，不看倒计时走没走完 —— 又递了一句、离开过这个视角，
+      // 倒计时都会半路停下。
+      if (Date.now() - handedAt >= STEWARD_UNDO_WINDOW_MS && !await confirmDanger({ titleKey: 'chat.rewindModalTitle', bodyKey: 'chat.rewindConfirm.one', bodyParams: { turns: 1 }, listKeys: ['changes.revertTurn.confirm'], okKey: 'stewardShell.chat.undo' })) return;
       stopUndoCountdown();
-      undoHandOff({ sessionId: sid, undoRef, actsRow });
+      undoHandOff({ sessionId: sid, undoRef, actsRow, attempt });
     });
     actsRow.appendChild(undoBtn);
     if (row) row.appendChild(actsRow);
+    toEnd();
     // 10 秒到点：同一个按钮改称「换一条」。行为仍是「先回退再递」——点它 = 撤回 + 追问
     // 「那递给谁？」+ 就地打开候选列表（§8.12 第 3 条）。候选列表就是输入区 chip 的那一份
     // 手选列表沿用到访时已有的线程，输入内容不参与排序。
@@ -2326,6 +2394,7 @@ export function createStewardConversation({
     actsRow.append(restore);
     if (attempt.recovered) actsRow.append(button('steward-act', t('stewardShell.chat.handOffForget'), () => { forgetHandOff(attempt); row?.remove(); }));
     if (row) row.appendChild(actsRow);
+    toEnd();
     return { sessionId: attempt.sessionId, undoRef: null, row, actsRow, pending: true };
   }
 
@@ -2348,7 +2417,7 @@ export function createStewardConversation({
   }
 
   // One guarded request owns stop, settlement and rewind, so a new execution cannot enter between them.
-  async function undoHandOff({ sessionId, undoRef, actsRow }) {
+  async function undoHandOff({ sessionId, undoRef, actsRow, attempt }) {
     const sid = String(sessionId || '');
     let filesReverted = 0;
     const target = handOffRewindTarget(undoRef);
@@ -2368,7 +2437,7 @@ export function createStewardConversation({
           || t('stewardShell.chat.errGeneric', { error: stewardPlainReason(stewardErrorText(rewound && rewound.error), t) }));
         return false;
       }
-      filesReverted = Array.isArray(rewound.filesReverted) ? rewound.filesReverted.length : 0;
+      filesReverted = Array.isArray(rewound.filesReverted) ? rewound.filesReverted.length : 0; toastKeptCopies(rewound.filesReverted);
     } catch (error) {
       showActProblem(actsRow, stewardActErrorMessage(error, t) || t('stewardShell.chat.errGeneric', { error: stewardPlainReason(stewardErrorText(error), t) }));
       return false;
@@ -2376,6 +2445,8 @@ export function createStewardConversation({
     // 引擎没有检查点时 rewind 只回消息不回文件——如实标注，不假装全撤了（§8.1 原则 2「诚实优先」）。
     // F5b 第三态：整行按钮退成一句安静的「✓ 已撤回」（设计稿「图标集」画板第二行末格）。
     settleRow(actsRow, filesReverted > 0 ? t('stewardShell.chat.undone') : t('stewardShell.chat.undoneFilesKept'), 'done');
+    // 递给别人的就是这句：连同附件回到框里，不用重打。框里正写着别的，它就等那份发走再来，也不问递给谁 —— 那张列表改的是框里那份的去处。
+    if (!giveBack({ text: attempt.text, attachments: attempt.attachments.map(file => ({ ...file })) })) { composerNote(t('stewardShell.chat.handOffDraftBusy')); return true; }
     appendSteward(t('stewardShell.chat.whoInstead'), '');
     try { pickTarget(); } catch { /* 候选列表打不开不影响撤回本身已经完成 */ }
     return true;
@@ -2622,12 +2693,17 @@ export function createStewardConversation({
       // —— open_thread 没有任何副作用、从 2.0 视窗回来还要再点同一枚，它本来就该反复点；
       // dismiss／tool 是一次性的，点完这一枚就该消失。同一条裁决在 runAct 里管「点完落不落回执」，
       // 在这里管「回放要不要重画」，判据是同一个 isNavigationAct，不新造第二张表。
-      if (stamp) renderActs(row, (Array.isArray(stamp.acts) ? stamp.acts : []).filter(isNavigationAct));
+      // 3.2.1：要你按一下才办的那几枚（tool）也回来 —— 管家先开口的那条、离开看了一眼工作台再回来的那条，字还写着「按一下」，
+      // 按钮却没了。按过没有由 pressedActs 记着；「知道了」这类表态照旧不重画。
+      const pressed = stamp ? pressedActs() : null;
+      if (stamp) renderActs(row, stamp.acts, null, (act, index) => isNavigationAct(act)
+        || Boolean(pressed && act && act.kind === 'tool' && !(pressed[stampAt] || []).includes(index)));
       // 123-P1 ①：契约不完整那一轮的灰字系统回执，回放这条路也要有（live 在 finishReply 里）。
       // 用户刷新一次页面就看不见「这一轮它什么都没做」，等于兜底只兜了一半。
       if (stamp && stamp.contractIncomplete === true) appendContractReceipt(row);
       rendered += 1;
     }
+    if (rendered) toEnd();   // 最后一行的回执与按钮是滚到底之后才排上去的
     return rendered;
   }
 
@@ -2872,6 +2948,7 @@ export function createStewardConversation({
 
   function bindStewardConversation() {
     byId('stewardNewConversation')?.addEventListener('click', startNewConversation);
+    feedEl()?.addEventListener('scroll', noteScroll, { passive: true });
     const avatar = byId('stewardAvatar');
     if (avatar) {
       const menu = el('div', 'steward-menu');
@@ -2991,12 +3068,14 @@ export function createStewardConversation({
     setWorksThread,
     setVisitSettledHandler,   // 150 U8：首屏定形闸（steward-shell.js armStewardBoot）
     setHandOffDraftHandler,
+    setGiveBackHandler,
     prepareHandOff,
     enterVisit,
     ensureVisit,
     syncEngineGate,   // 走查 #1：config 每次刷新由 steward-shell 先调它，再调 ensureVisit
     resetConversation,
     sendToSteward,
+    streaming: () => streaming,   // 这一页自己正画着一条回话：steward-shell.js 就不再从记录里补
     sendQueueFull,   // 走查 S-13
     handOff,
     appendUser,

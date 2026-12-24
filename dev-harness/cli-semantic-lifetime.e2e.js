@@ -11,7 +11,7 @@ const readline = require('node:readline');
 const { setTimeout: delay } = require('node:timers/promises');
 const { createRunner } = require('./lib/harness.js');
 const { releaseEnvironment } = require('./lib/release-checks.js');
-const { fixedSpawnCommandLine } = require('./lib/work-data-production-upload-process.js');
+const { fixedSpawnCommandLine } = require('./lib/windows-owned-processes.js');
 const { processRows, sameProcess, processIdentity } = require('./lib/windows-lifetime-processes.cjs');
 const { requestJson } = require('./lib/lifetime-loopback-json.cjs');
 

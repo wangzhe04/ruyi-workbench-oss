@@ -52,6 +52,7 @@ for(const action of ['approve','reject'])test('original pool '+action+' journey 
   async callback(id,_text,_platform,options={}){if(options.badSignature||options.senderId)return{status:403};events.push('legitimate-callback');const item=await f.decide(action,(await f.f.api.read()).remoteActions[0]&&idMap.get('code'));idMap.set(id,item.id);await f.perform();ledger=await f.f.api.read();return{status:200};},
   async delivered(id){const item=ledger.items.find(row=>row.id===idMap.get(id));a.ok(item);f.f.advance(1001);const job=await f.f.api.next(true);a.ok(job&&job.kind==='send');await f.f.api.finish(job,{status:'sent',messageId:'original-inert-transport-receipt'});ledger=await f.f.api.read();sends++;events.push('strict-sent');return ledger.items.find(row=>row.id===item.id);},
   sent:()=>Array(sends),async command(){events.push('reuse');await f.decide(action,idMap.get('code'));ledger=await f.f.api.read();},
+  async assertColdRun(sid,runId){a.equal(sid,f.head.id);a.equal(runId,run.id);events.push('cold-run');return{inertHostOnly:true};},
  };
  const offer=fx.offer;fx.offer=async(...args)=>{const value=await offer(...args);idMap.set('code',value.code);return value;};
  const release=model.release;model.release=kind=>{events.push('release');const row=ledger.remoteActions[0],terminal=inspectTerminal(fx.journal(),f.iv,'pool');a.equal(row.status,'applied');a.equal(row.claim.idempotencyKey,terminal.idempotencyKey);a.equal(row.claim.decisionFingerprint,terminal.decisionFingerprint);return release(kind);};
@@ -60,6 +61,7 @@ for(const action of ['approve','reject'])test('original pool '+action+' journey 
  vm.createContext(context);vm.runInContext(functionBlock(journeys,'workflowPending')+'\n'+functionBlock(journeys,'assertEffect')+'\n'+functionBlock(journeys,'oneJourney')+'\nglobalThis.execute=oneJourney;',context);
  const result=await context.execute(fx,'pool',action,6,{ok:value=>a.ok(value)},h.output);
  a.equal(result.status,action==='approve'?'approved':'rejected');a.ok(events.indexOf('forge-before-callback')<events.indexOf('legitimate-callback'));a.ok(events.indexOf('strict-sent')<events.indexOf('release'));
+ a.deepEqual(events.filter(row=>row==='cold-run'),action==='approve'?['cold-run']:[],'only a finished helper run is checked over a restart, on ordinary data too');
  a.equal(h.dispatched,action==='approve'?1:0);a.equal(fx.journal().length,3);if(action==='approve')a.equal(run.nodes[1].result,'C2_POOL_HELPER_ACTUAL_CONSUMED');
 });
 test('effect oracle accepts only original succeeded status and exact helper result',async t=>{

@@ -71,7 +71,7 @@ test('words that never got in are reported as not sent, and the last turn keeps 
   assert.deepEqual([now.stewardLastTurn, stateOf(now)], [before.stewardLastTurn, 'done']);
 });
 
-test('words that were accepted into the queue and then never ran leave a trace', async () => {
+test('words that were accepted into the queue and then never ran stand in the thread as stopped', async () => {
   const id = await finished('three'), busy = await finished('busy');
   const slow = app.runSessionTurn({ sessionId: busy, message: 'SLOW', source: 'http', onEvent() {} });
   for (let i = 0; i < 200 && !app.sessionExecutionSnapshot(busy); i++) await sleep(25);
@@ -81,7 +81,7 @@ test('words that were accepted into the queue and then never ran leave a trace',
   assert.ok(app.stewardArbiterWait(id), 'the thread waits for its turn');
   app.requestSessionExecutionStop(id, app.sessionExecutionSnapshot(id), 'stopped');
   const now = await quiet(id);
-  assert.equal(has(now, 'waiting words'), false);
+  assert.deepEqual(now.messages.slice(-2).map(m => [m.role, m.content, m.source]), [['user', 'waiting words', undefined], ['assistant', '', 'aborted']]);   // 3.3: accepted words are kept (13br keepWords)
   assert.deepEqual([now.stewardLastTurn?.ok, now.launchedBy, stateOf(now)], [false, undefined, 'stopped']);
   app.requestSessionExecutionStop(busy, app.sessionExecutionSnapshot(busy), 'stopped');
   await slow;
