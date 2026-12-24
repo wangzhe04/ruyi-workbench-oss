@@ -572,6 +572,19 @@ model with the file. A failed transcription never blocks the upload, and the ori
 
 **It remembers what you fix.** After dictating, the words you correct by hand before sending (say, `张伟` → `张玮`, or `刀客` → `Docker`) are checked when you send: if the change sounds alike and looks like a name or a term that was misheard, it goes into this vocabulary so recognition leans that way next time. A term is learned after you make the same fix twice (once is enough for terms on the built-in list or words you have typed yourself); if LLM correction is configured, that model is also asked to double-check, and when it agrees the term is learned at once, with names learned in full. A short notice ("Learned: 刀客 → Docker") tells you when a new word is learned. English proper nouns you type yourself without dictating (such as `useState` or `GitHub Actions`) are collected too once they show up in three messages. Learned words appear in the vocabulary text box; delete one and it will never be learned again, and one you keep changing back is retired on its own after two reversals. To stop learning, untick "Learn from my edits" on the card. It all stays on this machine: the edited text never goes into the logs, and only when LLM double-checking is configured are the edited sentences sent to that model.
 
+### Read an answer aloud
+
+In the **Workbench view**, point at an answer and choose **Read aloud** at its top right. **Stop reading** stops at once.
+Opening another thread, switching the view or pressing the microphone stops it too.
+
+- Only the answer you see is read. Reasoning, tool cards and folded parts are left out. For code it only says that there
+  is a code block, and for a table of more than eight rows it reads the headings and the number of rows.
+- The voice belongs to Windows on this computer. No text leaves the computer and no recording is kept, so it also works
+  while privacy protection is on.
+- No sound? This computer may lack a local voice for that language. Add one in Windows Settings under
+  **Time & language > Speech**.
+- Voice and speed: **Settings → General → General → Read aloud**.
+
 ### Scheduled tasks: handing a job to the clock
 
 **Where.** Settings → **Steward** tab → **Scheduled tasks** → **New**.

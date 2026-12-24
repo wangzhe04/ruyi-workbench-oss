@@ -42,7 +42,7 @@ import { createAttachmentTray, prepareProtectedImages } from './js/attachment-tr
 import { agentCliMeta } from './js/agent-cli-registry.js';
 import { providerBaseIsLocalOrLan } from './js/provider-api-styles.js';   // 电量表最后兜底:本机端点按表原值猜窗口
 import { renderMermaidBlocks, bindMermaidDocument } from './js/mermaid-runtime.js';
-import { createChatStaticRenderer } from './js/chat-static-renderer.js';
+import { createChatStaticRenderer } from './js/chat-static-renderer.js'; import { offerReadAloud } from './js/read-aloud.js';
 import { createChatStreamRuntime, rememberMessagesStamp } from './js/chat-stream-runtime.js';
 import { createTurnActivity, describeTurnActivity } from './js/turn-activity.js';
 import { createShellModeController } from './js/shell-mode.js'; // 121-K1
@@ -366,7 +366,7 @@ const {
   syncContextWindowManual,
   maybeScrollToBottom,
   messageShell,
-  msgActions: (...args) => msgActions(...args),
+  msgActions: (...args) => msgActions(...args), offerReadAloud,
   narrativeQuestionCard: (...args) => narrativeQuestionCard(...args),
   narrativeSemanticCard: (...args) => narrativeSemanticCard(...args),
   narrativeToolAnchor: (...args) => narrativeToolAnchor(...args),
