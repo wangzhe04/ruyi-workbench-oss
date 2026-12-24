@@ -903,11 +903,22 @@ export function createStewardConversation({
     return null;
   }
 
-  function toEnd() { const feed = feedEl(); if (feed) feed.scrollTop = feed.scrollHeight; }
-  // 改动之前先看人在不在末尾，改完在末尾的才跟着走：正往上读的人不被拽回来。
-  function followEnd() {
+  // 人在不在末尾，只听对话流自己的滚动（同 chat-scroll.js）：往上挪一点就是要往上读，回到末尾附近又跟着走。不在改动之前去量 ——
+  // 输入框长高几行，对话流就矮了几行，这时没有滚动事件，量出来却像是人往上翻过，此后的话与按钮全落在看不见的地方。
+  let atEnd = true, placeSeen = 0;
+  function toEnd() {
     const feed = feedEl();
-    return feed && feed.scrollHeight - feed.scrollTop - feed.clientHeight < 40 ? toEnd : () => {};
+    if (!feed) return;
+    feed.scrollTop = feed.scrollHeight;
+    atEnd = true;
+    placeSeen = feed.scrollTop;
+  }
+  function follow() { if (atEnd) toEnd(); }
+  function noteScroll() {
+    const feed = feedEl(), left = feed.scrollHeight - feed.scrollTop - feed.clientHeight;
+    if (feed.scrollTop < placeSeen && left > 1) atEnd = false;
+    else if (left < 40) atEnd = true;
+    placeSeen = feed.scrollTop;
   }
 
   let feedRowRevision = 0;
@@ -922,7 +933,7 @@ export function createStewardConversation({
     feed.appendChild(row);
     feedRowRevision += 1;
     markGroup(row, kind);
-    feed.scrollTop = feed.scrollHeight;
+    toEnd();
     return row;
   }
 
@@ -1034,8 +1045,7 @@ export function createStewardConversation({
     paintSay(sayNode, say);   // 117s-C：先渲染再挂 ※（renderMarkdownInto 会整段重写这个节点）
     finishSay(row, sayNode);   // F4：首句抬成引子（在挂 ※ 之前，※ 仍在句尾）；117y-S3 之后不再折叠
     row.appendChild(attachWhy(sayNode, why, doneLines, extraWhyLines));
-    const feed = feedEl();
-    if (feed) feed.scrollTop = feed.scrollHeight;
+    toEnd();
     return row;
   }
 
@@ -1864,7 +1874,6 @@ export function createStewardConversation({
       rawEnvelope += chunk;
       const say = stewardSayFromPartial(rawEnvelope);
       if (!say) return;                       // 还没吐到 say：停在「···」，不端半截 JSON 给用户
-      const follow = followEnd();
       if (!sayNode) {
         const dots = row.querySelector('.steward-typing');
         if (dots) row.removeChild(dots);
@@ -1901,8 +1910,7 @@ export function createStewardConversation({
       await readNdjsonStream(res.body, takeLine);
       if (generation !== conversationGeneration) return null;
       if (!reply) throw new Error('stream ended without steward_reply');
-      const follow = followEnd();
-      finishReply(row, sayNode, reply, tools, message);
+      finishReply(row, sayNode, reply, tools, message, opts);
       follow();   // 回执与按钮排在话的后面，也要看得见
       return reply;
     } catch (error) {
@@ -2928,6 +2936,7 @@ export function createStewardConversation({
 
   function bindStewardConversation() {
     byId('stewardNewConversation')?.addEventListener('click', startNewConversation);
+    feedEl()?.addEventListener('scroll', noteScroll, { passive: true });
     const avatar = byId('stewardAvatar');
     if (avatar) {
       const menu = el('div', 'steward-menu');

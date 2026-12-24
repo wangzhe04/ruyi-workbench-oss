@@ -1,6 +1,9 @@
 'use strict';
 // A small document for unit tests that import a page module and press its buttons: elements, simple selectors, events with
-// capture and bubbling, selects, focus and a made-up layout (every element 20 px high). No styles, no parser, no browser.
+// capture and bubbling, selects, focus and a made-up layout: every element is 20 px high, a box shows 200 px of what is in it
+// (set clientHeight for another height) and says by a scroll event, a moment later, that its place has changed. As in a browser
+// a box that only gets higher or lower says nothing, and one with the height 0 (not shown) has no place and takes none.
+// No styles, no parser, no browser.
 //
 //   const { install, make, markup, tick } = require('../lib/page-dom');
 //   install();                                  // document, window, localStorage and so on, for this process
@@ -71,7 +74,7 @@ class ClassList {
 class Element extends Listeners {
   constructor(tag) {
     super();
-    Object.assign(this, { nodeType: 1, tagName: String(tag).toUpperCase(), childNodes: [], parentNode: null, classList: new ClassList(), attributes: {}, id: '', hidden: false, disabled: false, checked: false, title: '', placeholder: '', text: '', top: 0 });
+    Object.assign(this, { nodeType: 1, tagName: String(tag).toUpperCase(), childNodes: [], parentNode: null, classList: new ClassList(), attributes: {}, id: '', hidden: false, disabled: false, checked: false, title: '', placeholder: '', text: '', top: 0, clientHeight: 200 });
     this.style = { setProperty(name, value) { this[name] = value; }, removeProperty(name) { delete this[name]; } };
     this.dataset = new Proxy({}, {
       get: (_, name) => this.attributes[kebab(String(name))],
@@ -166,10 +169,16 @@ class Element extends Listeners {
   getBoundingClientRect() { return { left: 0, top: 0, right: 10, bottom: 10, width: 10, height: 10 }; }
   get offsetWidth() { return 10; }
   get offsetHeight() { return 20; }
-  get clientHeight() { return 200; }
-  get scrollHeight() { return this.below().length * 20; }
-  get scrollTop() { return this.top; }
-  set scrollTop(value) { this.top = Math.max(0, Math.min(value, this.scrollHeight - this.clientHeight)); }
+  get scrollHeight() { return this.clientHeight ? this.below().length * 20 : 0; }
+  get scrollTop() { return this.clientHeight ? this.top : 0; }
+  set scrollTop(value) {
+    const from = this.top;
+    if (!this.clientHeight) return;
+    this.top = Math.max(0, Math.min(value, this.scrollHeight - this.clientHeight));
+    if (this.top === from || this.moved) return;
+    this.moved = true;
+    setTimeout(() => { this.moved = false; this.dispatchEvent(new PageEvent('scroll')); }, 0);
+  }
 }
 class Document extends Listeners {
   constructor() { super(); this.nodeType = 9; this.hidden = false; this.activeElement = null; }

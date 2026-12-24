@@ -263,11 +263,54 @@ test('the end of an answer, its buttons too, is in sight; a person who reads fur
   assert.equal(feed.scrollTop, end(), 'and shows the buttons');
   await say('and more');
   page.streams[1].delta('{"say":"A long'); await tick();
-  feed.scrollTop = 40;
+  feed.scrollTop = 40; await tick(1);
   page.streams[1].delta(' answer'); await tick();
   assert.equal(feed.scrollTop, 40, 'he reads further up');
   page.streams[1].reply({ acts: [AUTO] }); await tick();
   assert.equal(feed.scrollTop, 40);
+});
+
+test('who has not scrolled is at the end, also when the box he types in grows and the conversation gets lower', async () => {
+  const { feed } = page, end = () => feed.scrollHeight - feed.clientHeight;
+  for (let i = 0; i < 12; i++) page.conversation.appendSteward('line ' + i, '');
+  await say('go on');
+  feed.clientHeight = 120;   // a pasted paragraph
+  page.streams[0].delta('{"say":"A long'); await tick();
+  assert.equal(feed.scrollTop, end(), 'the text is followed');
+  feed.clientHeight = 60;
+  page.streams[0].reply({ acts: [OPEN, AUTO] }); await tick();
+  assert.equal(feed.scrollTop, end(), 'and the buttons');
+  feed.clientHeight = 200;
+  await say('and more');
+  page.streams[1].delta('{"say":"A long'); await tick();
+  const place = feed.scrollTop - 12;
+  feed.scrollTop = place; await tick(1);
+  page.streams[1].delta(' answer'); await tick();
+  assert.equal(feed.scrollTop, place, 'a slow move up is a move up');
+  feed.scrollTop = end(); await tick(1);
+  page.streams[1].reply({ acts: [AUTO] }); await tick();
+  assert.equal(feed.scrollTop, end(), 'back at the end he is followed again');
+  await say('and the rest');
+  page.streams[2].delta('{"say":"A long'); await tick();
+  feed.clientHeight = 0;     // a look at the workbench while it writes; app-frame.js puts the old place back
+  page.streams[2].delta(' answer'); await tick();
+  for (let i = 0; i < 5; i++) make('p', { into: feed.lastElementChild });   // the new lines
+  feed.clientHeight = 200; feed.dispatchEvent(new Event('scroll'));
+  assert.ok(feed.scrollTop < end() - 40);
+  page.streams[2].delta(' and more'); await tick();
+  assert.equal(feed.scrollTop, end(), 'he did not scroll, so the text is followed after it');
+});
+
+test('the end is in sight after a hand-over with its Undo, and after answers that are drawn from the record', async () => {
+  const { feed } = page, end = () => feed.scrollHeight - feed.clientHeight;
+  for (let i = 0; i < 12; i++) page.conversation.appendSteward('line ' + i, '');
+  await pick('Weekly'); await say('shorten paragraph 2');
+  assert.ok(page.buttons().includes(t('stewardShell.chat.undo')));
+  assert.ok(end() - feed.scrollTop <= 20, 'only the ring inside the button came later');
+  page.history.push(stored('2026-12-24T01:00:00.000Z', { acts: [OPEN, AUTO], trigger: { kind: 'inbox' } }));
+  await page.conversation.appendSince(''); await tick();
+  assert.deepEqual(page.buttons(), ['Open Weekly', 'Run it again']);
+  assert.equal(feed.scrollTop, end());
 });
 
 // The poll of steward-shell.js alone: the module around it builds the whole view.
