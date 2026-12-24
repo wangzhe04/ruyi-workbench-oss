@@ -44,7 +44,7 @@ function fixture({ imageApi, waitForSkillSelection, ...more } = {}) {
   const calls = [], streams = [], toasts = [], rows = [], store = new Map();
   const win = {};
   const context = {
-    document: { activeElement: null, querySelector: () => null, createTextNode: () => new Element() }, window: win,
+    document: { activeElement: null, querySelector: () => null, createTextNode: () => Object.assign(new Element(), { data: '', appendData(text) { this.data += text; } }) }, window: win,
     Event: class { constructor(type, options) { this.type = type; Object.assign(this, options); } },
     CustomEvent: class { constructor(type, options) { this.type = type; Object.assign(this, options); } },
     localStorage: { removeItem: key => store.delete(key) },
