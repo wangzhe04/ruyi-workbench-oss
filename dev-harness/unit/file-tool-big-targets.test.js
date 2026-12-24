@@ -5,6 +5,7 @@
 //   [B3] http_download 覆盖已存在的大文件:同上。
 //   [B4] archive_unzip overwrite:true 覆盖已存在的大文件:同上,批内体积记账不出 NaN。
 //   [B5] 小文件(≤5MB)的旧内容仍整份进检查点(回滚可用)—— 行为不退化。
+//   [B7] 智能自动 / 改文件不问:archive_zip、archive_unzip、http_download 碰到存不下检查点的旧文件先停住,什么都不写(B2–B4 是 bypass 档)。
 //   [B6] http_download:maxBytes 只能调低、不能超过 100MB;超限的 hint 按「是否已到硬上限」给不同的话;描述不再说「可调」。
 // 判据是「readFile 有没有被调用在这个路径上」:在 fs/promises 上装卡子(服务里 fsp.readFile 是属性访问,卡子照样命中)。
 const { test, before, after } = require('node:test');
@@ -166,3 +167,50 @@ test('[B6] http_download 的 schema 不再说 maxBytes「可调」', () => {
   assert.match(t.function.description, /maxBytes 只能调低/);
   assert.match(t.function.parameters.properties.maxBytes.description, /最多 100MB/);
 });
+
+// 不逐个询问的两档:旧内容存不下、换掉就撤不回来,所以不写,旧文件原样。
+for (const mode of ['auto', 'acceptEdits']) {
+  const unasked = { ...ctx, config: { permissionMode: mode } };
+  const seed = name => {
+    const dir = path.join(ws, `b7-${mode}-${name}`), target = path.join(dir, 'report.pdf');
+    fs.mkdirSync(dir); fs.writeFileSync(target, Buffer.alloc(6 * MB, 5));
+    return { dir, target };
+  };
+  const refused = (r, target) => {
+    assert.equal(r.ok, false, JSON.stringify(r).slice(0, 300));
+    assert.equal(r.code, 'overwrite_not_undoable');
+    assert.equal(r.path, target);
+    assert.equal(fs.statSync(target).size, 6 * MB, '旧文件原样');
+  };
+
+  test(`[B7] ${mode}:archive_zip 不换掉大文件`, async () => {
+    const { dir, target } = seed('zip'), src = path.join(dir, 'a.txt'); fs.writeFileSync(src, 'today');
+    refused(await toolCall('archive_zip', { paths: [src], dest: target }, unasked), target);
+  });
+
+  test(`[B7] ${mode}:archive_unzip 整包先看一遍,一个文件都不写`, async () => {
+    const { dir, target } = seed('unzip'), src = path.join(ws, `b7-${mode}.zip`);
+    fs.writeFileSync(src, srv.zipWrite([{ name: 'first/new.txt', data: Buffer.from('new'), isDir: false }, { name: 'report.pdf', data: Buffer.from('from zip'), isDir: false }]));
+    const r = await toolCall('archive_unzip', { src, destDir: dir, overwrite: true }, unasked);
+    refused(r, target);
+    assert.equal(r.entry, 'report.pdf'); assert.equal(r.filesExtracted, 0);
+    assert.deepEqual(fs.readdirSync(dir), ['report.pdf']);
+  });
+
+  test(`[B7] ${mode}:http_download 不换掉大文件;写明了文件名的连下载都不开始`, async () => {
+    const { dir, target } = seed('download');
+    let asked = 0;
+    const s = await serve((req, res) => { asked += 1; res.end('new body'); });
+    try {
+      const url = `http://127.0.0.1:${s.address().port}/report.pdf`;
+      refused(await toolCall('http_download', { url, dest: target }, unasked), target);
+      assert.equal(asked, 0);
+      refused(await toolCall('http_download', { url, dest: dir }, unasked), target);
+      assert.equal(asked, 1, '存进文件夹时名字要等服务器回话才知道');
+      fs.writeFileSync(target, 'small');
+      const small = await toolCall('http_download', { url, dest: target }, unasked);
+      assert.equal(small.ok, true, JSON.stringify(small).slice(0, 300));
+      assert.equal(small.checkpointWarn, undefined);
+    } finally { s.closeAllConnections(); s.close(); }
+  });
+}

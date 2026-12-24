@@ -1375,7 +1375,7 @@ function fileOverwriteNotUndoableRefusal(mode, file, size) {
     error: `原文件 ${mb(size)}MB 超过检查点快照上限(${mb(JOURNAL_MAX_BEFORE_BYTES)}MB),整份覆写后无法一键撤销;当前权限档不逐个询问,所以没有写入(原文件不变)。`,
     hint: '确实要换掉整份,先用 file_move 把原文件改名留作备份,再写新文件。只改其中一部分可以用 file_edit,但这么大的文件改了同样不能一键撤销。' };
 }
-// 复制、移动盖掉一个大文件,和整份覆写它是同一件事:目标的旧内容没有快照。
+// 复制、移动、打包、解压、下载盖掉一个大文件,和整份覆写它是同一件事:目标的旧内容没有快照。
 async function fileOverwriteRefusal(ctx, file, size) {
   const unasked = size > JOURNAL_MAX_BEFORE_BYTES ? await fileDeleteUnaskedMode(ctx) : '';
   return unasked ? fileOverwriteNotUndoableRefusal(unasked, file, size) : null;
@@ -2878,6 +2878,8 @@ const ARCHIVE_TOOL_HANDLERS = {
       // 走查 W1·F8:已存在的旧 zip 先 stat、按检查点上限决定读不读(超限只记 skippedBytes 标记),不再不看大小整份读进内存。
       const destSt = await fsp.stat(dest).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
       const destExists = !!destSt;
+      const refused = destExists && await fileOverwriteRefusal(ctx, dest, destSt.size);
+      if (refused) return refused;
       let destBefore = null;
       if (destSt) {
         try { destBefore = await fileToolBeforeForCheckpoint(dest, destSt.size); }
@@ -2992,6 +2994,12 @@ const ARCHIVE_TOOL_HANDLERS = {
             return { ok: false, error: `压缩包内的条目落点被拒绝,已整包拒绝(未解压任何文件):${ge.error}`, code: ge.code, entry: rec.name, path: absPath, filesExtracted: 0 };
           }
         }
+      }
+      // 换掉就撤不回来的大文件:动手之前整包看一遍,有一个就一个文件都不写。
+      if (args.overwrite) for (const { rec, absPath } of plan) {
+        const old = await fsp.stat(absPath).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
+        const refused = old && old.isFile() && await fileOverwriteRefusal(ctx, absPath, old.size);
+        if (refused) return { ...refused, error: refused.error + '整个压缩包都没有解压。', entry: rec.name, filesExtracted: 0 };
       }
       // ---- 第二遍：逐条解压 + 检查点。累计字节卡 500MB（zip 炸弹二次防御，inflate 后累加）----
       const jctx = await journalSessionCtx(ctx);
@@ -3513,6 +3521,9 @@ const NETWORK_TOOL_HANDLERS = {
       if (intoDir && destStat && !destStat.isDirectory()) {
         return { ok: false, code: 'ENOTDIR', error: `dest 以 / 结尾表示文件夹,但 ${dest} 是一个已存在的文件`, hint: '去掉结尾的分隔符,或换一个文件夹路径' };
       }
+      // 换掉就撤不回来的大文件:文件名已经写明的,下载之前就停住(存进文件夹的,名字要等响应头,④ 再判一次)。
+      const refusedEarly = !intoDir && destStat && await fileOverwriteRefusal(ctx, dest, destStat.size);
+      if (refusedEarly) return refusedEarly;
       // ③ 下载（httpGetGuarded 逐跳 SSRF + DNS 重绑定防御 + Content-Length 预拒 + maxBytes 实收截断）。
       // timeoutMs:空闲超时(多久没收到数据就放弃)。修前只有这一道 —— 对端每秒滴一个字节能把下载拖到天荒地老(timeoutMs:1500 实测跑了 9 秒以上);
       // 现在显式给了 timeoutMs 就同时是整个下载的总期限,没给则空闲 30s、总期限 30 分钟(大文件慢网也够用)。ctx.signal = 用户 Stop,取消下载。
@@ -3542,6 +3553,8 @@ const NETWORK_TOOL_HANDLERS = {
         const st2 = await fsp.stat(dest).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
         if (st2 && st2.isDirectory()) return { ok: false, code: 'EISDIR', error: `${dest} 是一个文件夹,不能当文件写`, hint: '给 dest 一个文件名,或以 / 结尾表示存进该文件夹' };
         exists = !!st2;
+        const refused = exists && await fileOverwriteRefusal(ctx, dest, st2.size);
+        if (refused) return refused;
         before = exists ? await fileToolBeforeForCheckpoint(dest, st2.size) : null;   // 走查 W1·F8:先 stat,超检查点上限的旧文件不整份读进内存
         jctx = await journalSessionCtx(ctx);
         jr = await journalRecord(jctx.sessionId, jctx.turnSeq, 'http_download', pathForJournal, exists ? 'modify' : 'create', exists ? before : null, journalBytesImage(got.body));
