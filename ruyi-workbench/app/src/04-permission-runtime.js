@@ -1190,17 +1190,88 @@ function normalizeMcpToolResult(res) {
   return { ok: !isError, content: (res && res.content) || [] };
 }
 // 跟 nextCursor 翻完 tools/list(MCP 2025-03-26 起工具目录可分页;修前只取第一页,后面的工具凭空消失)。
-async function mcpListAllTools(rpc, timeoutMs) {
+async function mcpListAllTools(rpc, timeoutMs, onPage) {
   const tools = [];
   let cursor = '';
   for (let page = 0; page < MCP_TOOLS_LIST_MAX_PAGES; page++) {
     const listed = await rpc('tools/list', cursor ? { cursor } : {}, timeoutMs);
     if (listed && Array.isArray(listed.tools)) tools.push(...listed.tools);
+    onPage?.(listed);
     const next = (listed && typeof listed.nextCursor === 'string') ? listed.nextCursor : '';
     if (!next || next === cursor) break;
     cursor = next;
   }
   return tools;
+}
+// Both clients: which of the two ways the server speaks (04l), and what it says about itself. The old handshake first, always.
+// The way of the client changes only when the answer is there, because other calls may be using it.
+async function mcpOpen(client, timeoutMs, signal) {
+  const askMs = Math.min(timeoutMs, client.child ? 3000 : 8000);   // it has just answered, so it will not need long
+  const found = await McpProtocol.open({ identity: { name: RUYI_MCP_SERVER_ID, version: VERSION }, initialize: () => client._initialize(timeoutMs, signal),
+    ask: wire => client._rpc('server/discover', {}, askMs, { wire, signal }) });
+  if (found) Object.assign(client, { wire: found.wire, protocolVersion: found.wire.version, serverInfo: found.serverInfo, capabilities: found.capabilities, _sessionId: null });
+}
+// Work that several calls share goes on when one of them is stopped; only that one stops waiting.
+function mcpUnlessStopped(work, signal) {
+  return new Promise((resolve, reject) => {
+    const stop = () => reject(mcpBridgeError('mcp call aborted by user steer', 'abort'));
+    work.then(resolve, reject).finally(() => signal?.removeEventListener('abort', stop));
+    if (signal?.aborted) stop(); else signal?.addEventListener('abort', stop, { once: true });
+  });
+}
+async function mcpListTools(client, timeoutMs) {
+  let good = Infinity;
+  const tools = await mcpListAllTools((method, params, limit) => client._rpc(method, params, limit), timeoutMs, page => { good = Math.min(good, client.wire.goodFor(page)); });
+  client._toolsUntil = Date.now() + good;
+  return tools;
+}
+// In the new way nobody tells us that the list of tools has changed, the server only says how long it is good for. Read again
+// behind the back of whoever asks: they get the list that is there, the next one gets the new one.
+function mcpKeepToolsFresh(client) {
+  if (client.dead || client._reading || !(Date.now() > client._toolsUntil)) return;
+  client._reading = client._listAllTools(8000).then(tools => {
+    if (JSON.stringify(tools) === JSON.stringify(client.tools)) return;
+    client.tools = tools; bridgedCatalogCache.value = null; invalidateBridgedTurnCatalogs();
+  }).catch(() => { client._toolsUntil = Date.now() + 300000; }).finally(() => { client._reading = null; });
+}
+// Reads an event stream piece by piece. onEvent(name, data) for every complete event, data of several lines joined with \n.
+function mcpEventReader(onEvent) {
+  let rest = '', name = 'message', data = [];
+  const line = said => {
+    if (!said) {
+      const event = [name, data.join('\n')], full = data.length > 0;
+      name = 'message'; data = [];
+      if (full) try { onEvent(...event); } catch { /* one bad event ends neither the stream nor the process */ }
+      return;
+    }
+    const value = field => said.slice(field.length).replace(/^\s/, '');
+    if (said.startsWith('data:')) data.push(value('data:'));
+    else if (said.startsWith('event:')) name = value('event:').trim() || 'message';
+  };
+  return {
+    push(chunk) {
+      let from = 0;
+      for (let at; (at = chunk.indexOf('\n', from)) >= 0; from = at + 1) { const whole = rest + chunk.slice(from, at); rest = ''; line(whole.endsWith('\r') ? whole.slice(0, -1) : whole); }
+      rest += chunk.slice(from);
+    },
+    end() { if (rest) line(rest.endsWith('\r') ? rest.slice(0, -1) : rest); rest = ''; line(''); },
+  };
+}
+// New way: the stream belongs to one request. The answer is taken as soon as it is there, whatever the server does with the
+// connection afterwards. done(messages, tooLarge) is called once.
+const MCP_REMOTE_ANSWER_MAX = 8 * 1024 * 1024;
+function mcpReadAnswer(client, res, id, done) {
+  let size = 0;
+  const reader = mcpEventReader((name, data) => {
+    size = 0;
+    const message = safeJsonParse(data, null);
+    if (!message || typeof message !== 'object') return;
+    if (message.method != null) { if (message.id == null) ManagedMcp.notify(client, message.method, message.params); return; }
+    if (message.id === id || message.id == null && message.error) done([message]);
+  });
+  res.setEncoding('utf8');
+  res.on('data', chunk => { size += chunk.length; reader.push(chunk); if (size > MCP_REMOTE_ANSWER_MAX) done([], true); });
+  res.on('end', () => { reader.end(); done([]); });
 }
 // 对端发来的【请求】(同时带 id 与 method,如 ping)。修前被当成响应:用它的 id 去结我们自己同号的 pending,
 // 于是一次真正的 tools/call 被 undefined「成功」提前结掉。现在按 JSON-RPC 回话:ping 回 {},其余 -32601。
@@ -1338,7 +1409,7 @@ const ManagedMcp = (() => {
       || mcpClientFingerprints.get(client.id) !== fingerprint || (mcpClientGen.get(client.id) || 0) !== clientGeneration) fail('privacy.mcp_recipient_changed');
   }
   function connectionIdentity(client) {
-    return hash([client.transport || 'stdio', client.command || '', client.args || [], client.cwd || '', client.env || {}, client.url || '', client.headers || {}, client._ssePostUrl || '', client._sessionId || '']);
+    return hash([client.transport || 'stdio', client.command || '', client.args || [], client.cwd || '', client.env || {}, client.url || '', client.headers || {}, client._ssePostUrl || '']);
   }
   function assertTeardown(subscription) {
     // Release only an already-attempted subscription on its exact old connection.
@@ -1350,6 +1421,9 @@ const ManagedMcp = (() => {
       || (subscription.child && client.child !== subscription.child) || (subscription.sseRequest && client._sseReq !== subscription.sseRequest)) {
       client.kill(); fail('privacy.mcp_recipient_changed');
     }
+    // Only the session is another one: the old one ended together with what was watched in it. Nothing to release, and the
+    // connection is in use.
+    if (client._sessionId !== subscription.session) fail('privacy.mcp_recipient_changed');
   }
 
   function offer(state, value) {
@@ -1445,7 +1519,7 @@ const ManagedMcp = (() => {
       if (!Array.isArray(result?.contents)) fail('privacy.mcp_resource_invalid');
       const contents = result.contents.map(textResource);
       if (client.capabilities.resources.subscribe === true && ![...state.subscriptions].some(item => item.client === client && item.uri === source.uri)) {
-        const subscription = { client, uri: source.uri, resourceId: args.resourceId, state, identity: prepared.identity, connection: connectionIdentity(client), child: client.child, sseRequest: client._sseReq };
+        const subscription = { client, uri: source.uri, resourceId: args.resourceId, state, identity: prepared.identity, connection: connectionIdentity(client), session: client._sessionId, child: client.child, sseRequest: client._sseReq };
         let set = listeners.get(client); if (!set) listeners.set(client, set = new Set());
         set.add(subscription); state.subscriptions.add(subscription);
         let sub;
@@ -1481,6 +1555,7 @@ const ManagedMcp = (() => {
 
 
 const MCP_RETIRE_LIMIT_MS = 600000;
+const MCP_CALL_LIMIT_MS = 1800000;   // new way: progress keeps a call alive, but not for ever
 class McpStdioClient {
   constructor({ id, command, args, cwd, env, startupTimeoutMs, toolTimeoutMs, enabledTools, disabledTools }) {
     this.id = id;
@@ -1507,6 +1582,7 @@ class McpStdioClient {
     this._calls = 0;             // 进行中的 callTool,含收到答复后的复核
     this._heardAt = 0;           // 最近一次收到对端完整一行的时刻
     this._stderr = '';
+    this.wire = McpProtocol.session;
   }
 
   // Send one JSON-RPC request and await its result (by id). Rejects on timeout/child death.
@@ -1564,7 +1640,7 @@ class McpStdioClient {
         if (signal.aborted) { abortHandler(); return; }
       }
       try {
-        const bytes = JSON.stringify({ jsonrpc: '2.0', id, method, params: params || {} }) + '\n';
+        const bytes = JSON.stringify({ jsonrpc: '2.0', id, method, params: (options.wire || this.wire).params(params) }) + '\n';
         if (options.managedAssert) options.managedAssert();
         this.child.stdin.write(bytes, 'utf8');
         written = true;
@@ -1596,7 +1672,7 @@ class McpStdioClient {
     if (!p) return;
     if (p.cleanup) p.cleanup(); else clearTimeout(p.timer);
     this._pending.delete(msg.id);
-    if (msg.error) p.reject(new Error(msg.error.message || 'mcp error'));
+    if (msg.error) p.reject(McpProtocol.refusal(msg.error));
     else p.resolve(msg.result);
     // callTool 自己收尾;这里只管没有工具调用、只剩读资源一类请求的情形,留一秒给它复核。
     if (this._retiring && !this._calls) { const timer = setTimeout(() => this._retireWhenIdle(), 1000); timer.unref?.(); }
@@ -1606,7 +1682,7 @@ class McpStdioClient {
   //   · 有 → 取消通知已发,等别的调用都答复后再杀;对端先答复了被取消的那次,就不必杀;
   //     等过 10 分钟就不再接新的调用(新调用得到「稍后再试」),已经在跑的照常做完再杀:别的会话一个接一个不停地调用时,
   //     被停掉的那次也不能一直跑下去;
-  //   · 超时、这段时间对端一行都没回、它前面又没有更早的调用 → 可能整个卡死了:发一个 ping,3 秒没有任何回音就杀。
+  //   · 超时、这段时间对端一行都没回、它前面又没有更早的调用 → 可能整个卡死了:发一个 ping(新协议里是 server/discover),3 秒没有任何回音就杀。
   //     前面还有更早的调用时不问:一次只做一件事的服务器可能正忙着那一件。
   //   · 组件里还有已经收下、没做完的作业(openJobs,04k 按组件自己的回答记)→ 同样只发取消,不杀:那可能是别的线程付了钱的活。
   //     作业都结束以后,被停掉的那次仍没答复才杀(04k endWhenFree 会去问)。
@@ -1627,7 +1703,8 @@ class McpStdioClient {
   }
   async _endIfSilent(waitMs = 3000) {
     const asked = Date.now();
-    try { this.child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: this._nextId++, method: 'ping' }) + '\n', 'utf8'); } catch { /* a closed pipe stays silent */ }
+    const question = this.wire.stateless ? { method: 'server/discover', params: this.wire.params() } : { method: 'ping' };
+    try { this.child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: this._nextId++, ...question }) + '\n', 'utf8'); } catch { /* a closed pipe stays silent */ }
     while (!this.dead && this._heardAt < asked && Date.now() - asked < waitMs) await new Promise(resolve => setTimeout(resolve, 50));
     if (this._heardAt >= asked) return false;
     if (!this.dead) this.kill();
@@ -1717,14 +1794,7 @@ class McpStdioClient {
     child.stderr.on('data', d => { if (this._stderr.length < 8000) this._stderr += d; this._stderrTail = (String(this._stderrTail || '') + d).slice(-800); });
 
     try {
-      const init = await this._rpc('initialize', {
-        protocolVersion: this.hyperlink && process.env.RUYI_HYPERLINK !== '0' ? '2025-11-25' : '2024-11-05',
-        capabilities: {},
-        clientInfo: { name: RUYI_MCP_SERVER_ID, version: VERSION }, // MCP 客户端标识名与 server id 一致
-      }, mcpStartupRpcMs(this, 8000));
-      this.serverInfo = (init && init.serverInfo) || {};
-      this.capabilities = (init && init.capabilities) || {};
-      this._notify('notifications/initialized', {});
+      await mcpOpen(this, mcpStartupRpcMs(this, 8000));
       this.tools = await this._listAllTools(mcpStartupRpcMs(this, 8000));
     } catch (e) {
       this.kill();
@@ -1734,8 +1804,19 @@ class McpStdioClient {
     return this;
   }
 
-  listTools() { return this.tools; }
-  _listAllTools(timeoutMs) { return mcpListAllTools((m, p, t) => this._rpc(m, p, t), timeoutMs); }
+  async _initialize(timeoutMs, signal) {
+    const init = await this._rpc('initialize', {
+      protocolVersion: this.hyperlink && process.env.RUYI_HYPERLINK !== '0' ? '2025-11-25' : '2024-11-05',
+      capabilities: {},
+      clientInfo: { name: RUYI_MCP_SERVER_ID, version: VERSION }, // MCP 客户端标识名与 server id 一致
+    }, timeoutMs, { wire: McpProtocol.session, signal });
+    this.protocolVersion = init?.protocolVersion;
+    this.serverInfo = (init && init.serverInfo) || {};
+    this.capabilities = (init && init.capabilities) || {};
+    this._notify('notifications/initialized', {});
+  }
+  listTools() { mcpKeepToolsFresh(this); return this.tools; }
+  _listAllTools(timeoutMs) { return mcpListTools(this, timeoutMs); }
   // 探针用:真发一次 tools/list(修前 probe 读的是握手时缓存的目录,卡死的服务器照样报「正常」)。
   async refreshTools(timeoutMs) { this.tools = await this._listAllTools(timeoutMs); return this.tools; }
 
@@ -1793,7 +1874,7 @@ class McpStdioClient {
 // 49c — zero-dependency remote MCP client (03 §4.2). Two transports:
 //   * 'http'  — streamable HTTP (2025-03-26): POST JSON-RPC to one endpoint; the response is either
 //               application/json or text/event-stream (we parse both). Mcp-Session-Id is captured at
-//               initialize and echoed on every later request.
+//               initialize and echoed on every later request. A server of 2026-07-28 has no session: see 04l.
 //   * 'sse'   — legacy SSE transport (2024-11-05): GET opens an event stream whose first `endpoint`
 //               event yields the POST uri; responses arrive back on the stream as `message` events.
 // headers 值里的 ${VAR}/%VAR% 在【连接时】从 process.env 展开(配置里只存引用,密钥不落盘明文)。
@@ -1825,8 +1906,8 @@ class McpHttpClient {
     this._sessionId = null;
     this._sseReq = null;           // legacy-sse GET stream (http.ClientRequest)
     this._ssePostUrl = null;       // legacy-sse endpoint uri
-    this._sseBuf = '';
     this._toolsStale = false;      // tools/list_changed 通知标记
+    this.wire = McpProtocol.session;
   }
 
   _failAllPending(err) {
@@ -1834,48 +1915,58 @@ class McpHttpClient {
     this._pending.clear();
   }
 
-  _baseHeaders(extra) {
+  _baseHeaders(extra, own) {
     return {
       'Content-Type': 'application/json',
       'Accept': 'application/json, text/event-stream',
-      ...(this._sessionId ? { 'Mcp-Session-Id': this._sessionId } : {}),
+      ...(this._sessionId && !own ? { 'Mcp-Session-Id': this._sessionId } : {}),
       ...this.headers,
       ...(extra || {}),
     };
   }
 
-  // One HTTP request. Returns { status, headers, body } (body = Buffer, capped at 8MB). Never throws.
+  // One HTTP request. Returns { status, headers, body, tooLarge } (body = Buffer, capped at 8MB). Never throws.
+  // options.own = { id, limitMs }: the connection belongs to this one request (new way). An event stream then gives { messages }
+  // as soon as the answer is there. timeoutMs counts from the last byte, so that progress keeps a call alive, limitMs from the start.
   _request(method, urlStr, payload, timeoutMs, extraHeaders, options = {}) {
     return new Promise(resolve => {
       let u; try { u = new URL(urlStr); } catch { return resolve({ error: 'bad url: ' + urlStr }); }
       const lib = u.protocol === 'https:' ? require('https') : http;
       const bodyBuf = payload ? Buffer.from(JSON.stringify(payload), 'utf8') : null;
-      const signal = options && options.signal;
+      const signal = options && options.signal, own = options && options.own;
       let settled = false;
       let abortHandler = null;
       let why = '';   // 'timeout' / 'abort':这次失败是我们自己的超时 / 用户中断(不是对端的错误),随 error 一起交出去
+      let limit = null;
       const finish = value => {
         if (settled) return;
         settled = true;
+        clearTimeout(limit);
         if (signal && abortHandler) signal.removeEventListener('abort', abortHandler);
         resolve(why && value && value.error ? { ...value, why } : value);
       };
       try { if (options.managedAssert) options.managedAssert(); } catch (error) { finish({ error: error.code || 'privacy.mcp_dispatch_changed' }); return; }
       const req = lib.request(u, {
         method,
-        headers: { ...this._baseHeaders(extraHeaders), ...(bodyBuf ? { 'Content-Length': bodyBuf.length } : {}) },
+        headers: { ...this._baseHeaders(extraHeaders, own), ...(bodyBuf ? { 'Content-Length': bodyBuf.length } : {}) },
         timeout: Math.max(1000, timeoutMs || 10000),
       }, res => {
+        res.on('error', e => finish({ error: (e && e.message) || String(e) }));
+        if (own && String(res.headers['content-type']).includes('text/event-stream')) {
+          mcpReadAnswer(this, res, own.id, (messages, tooLarge) => { finish({ status: res.statusCode, headers: res.headers, messages, tooLarge }); req.destroy(); });
+          return;
+        }
         const chunks = [];
         let size = 0;
         res.on('data', c => {
           size += c.length;
-          if (size <= 8 * 1024 * 1024) chunks.push(c); // cap runaway bodies
+          if (size <= MCP_REMOTE_ANSWER_MAX) chunks.push(c); // cap runaway bodies
         });
-        res.on('end', () => finish({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) }));
-        res.on('error', e => finish({ error: (e && e.message) || String(e) }));
+        res.on('end', () => finish({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks), tooLarge: size > MCP_REMOTE_ANSWER_MAX }));
       });
-      req.on('timeout', () => { why = 'timeout'; req.destroy(new Error('request timed out')); });
+      const late = () => { why = 'timeout'; req.destroy(new Error('request timed out')); };
+      req.on('timeout', late);
+      if (own) limit = setTimeout(late, own.limitMs);
       req.on('error', e => finish({ error: (e && e.message) || String(e) }));
       abortHandler = () => { why = 'abort'; req.destroy(new Error('request aborted by user steer')); };
       if (signal) {
@@ -1892,29 +1983,18 @@ class McpHttpClient {
   // multi-line per event — the e5-multiline-sse lesson: join data lines with \n before JSON.parse).
   static _parseSseMessages(text) {
     const out = [];
-    let dataLines = [];
-    const flush = () => {
-      if (!dataLines.length) return;
-      const raw = dataLines.join('\n');
-      dataLines = [];
-      const msg = safeJsonParse(raw, null);
-      if (msg && typeof msg === 'object') out.push(msg);
-    };
-    for (const line of String(text).split(/\r?\n/)) {
-      if (line === '') { flush(); continue; }
-      if (line.startsWith(':')) continue;                 // comment/heartbeat
-      const m = line.match(/^data:\s?(.*)$/);
-      if (m) dataLines.push(m[1]);
-    }
-    flush();
+    const reader = mcpEventReader((name, data) => { const msg = safeJsonParse(data, null); if (msg && typeof msg === 'object') out.push(msg); });
+    reader.push(String(text)); reader.end();
     return out;
   }
 
   // streamable-HTTP round trip: POST one JSON-RPC message, resolve with the matching-id result.
   async _rpcHttp(method, params, timeoutMs, options = {}) {
     if (this.dead) throw new Error('mcp client not running');
-    const id = this._nextId++;
-    const resp = await this._request('POST', this.url, { jsonrpc: '2.0', id, method, params: params || {} }, timeoutMs, null, options);
+    const id = this._nextId++, wire = options.wire || this.wire;
+    const tool = method === 'tools/call' ? this.tools.find(t => t?.name === params?.name) : null;
+    const resp = await this._request('POST', this.url, { jsonrpc: '2.0', id, method, params: wire.params(params) }, timeoutMs, wire.headers(method, params, tool),
+      wire.stateless ? { ...options, own: { id, limitMs: method === 'tools/call' ? Math.max(timeoutMs, MCP_CALL_LIMIT_MS) : timeoutMs } } : options);
     if (resp.error) {
       // 49c 对抗验证修(第50波):_rpcHttp 超时也发 notifications/cancelled(与 _rpcSse/stdio _rpc 一致--
       //   对端若实现协作式取消可收手,不留无主处理)。连接可能已断,_notify 静默失败 best-effort。
@@ -1922,30 +2002,70 @@ class McpHttpClient {
       throw mcpBridgeError('mcp http: ' + resp.error, resp.why);
     }
     const sid = resp.headers && (resp.headers['mcp-session-id'] || resp.headers['Mcp-Session-Id']);
-    if (sid && !this._sessionId) this._sessionId = String(sid);
+    if (sid && !this._sessionId && !wire.stateless) this._sessionId = String(sid);
     const ctype = String((resp.headers && resp.headers['content-type']) || '');
-    let msgs = [];
-    if (ctype.includes('text/event-stream')) msgs = McpHttpClient._parseSseMessages(resp.body.toString('utf8'));
-    else { const j = safeJsonParse(resp.body.toString('utf8'), null); if (j) msgs = [j]; }
+    const msgs = resp.messages || (ctype.includes('text/event-stream') ? McpHttpClient._parseSseMessages(resp.body.toString('utf8'))
+      : [safeJsonParse(resp.body.toString('utf8'), null)].filter(Boolean));
     // 带 method 的是对端发来的请求(同 id 撞号也不是给我们的响应)。
     for (const item of msgs) if (item && item.id == null && item.method) ManagedMcp.notify(this, item.method, item.params);
-    const mine = msgs.find(m => m && m.id === id && m.method == null);
-    if (!mine && this._sessionId && (resp.status === 404 || resp.status === 400 || resp.status === 401) && method !== 'initialize') {
+    const nobodys = msgs.find(m => m && m.id == null && m.method == null && m.error);   // refused before the server had read our id
+    const mine = msgs.find(m => m && m.id === id && m.method == null) || (wire.stateless ? nobodys : undefined);
+    if (!mine && !wire.stateless && !options.wire && this._sessionId && (resp.status === 404 || resp.status === 400 || resp.status === 401) && method !== 'initialize') {
       // 服务端会话失效(对端重启 / 会话过期:规范要求回 404,客户端须不带旧 Mcp-Session-Id 重新 initialize)。
       // 修前客户端既不重握手也不标 dead,之后每一次调用都 404,直到进程重启。现在就地重握手后重发一次
       // (对端没认这个会话,原请求不会被执行过);重握手或重发仍失败 -> 标 dead,下次 getMcpClient 整个重建。
       if (!options._sessionRetried) {
+        const before = this._sessionId;
         this._sessionId = null;
-        try { await this._initialize(timeoutMs); }
-        catch (e) { this.kill(); throw new Error('mcp http: 会话已失效(HTTP ' + resp.status + '),重新握手失败: ' + ((e && e.message) || e)); }
+        try { await mcpOpen(this, Math.min(timeoutMs, mcpStartupRpcMs(this, 10000)), options.signal); }
+        catch (e) { if (e.mcpAborted) { this._sessionId = before; throw e; } this.kill(); throw new Error('mcp http: 会话已失效(HTTP ' + resp.status + '),重新握手失败: ' + ((e && e.message) || e)); }
         return this._rpcHttp(method, params, timeoutMs, { ...options, _sessionRetried: true });
       }
       this.kill();
       throw new Error('mcp http: 会话已失效(HTTP ' + resp.status + '),连接已重置,下次调用将重新握手');
     }
-    if (!mine) throw new Error('mcp http: 响应中无匹配 id(状态 ' + resp.status + ')');
-    if (mine.error) throw new Error(mine.error.message || 'mcp error');
+    const refusal = (mine || nobodys)?.error;
+    if (!options.wire && !options._renewed && McpProtocol.doubtful(wire, resp.status, refusal) && await mcpUnlessStopped(this._renewWay(wire), options.signal)) {
+      // In the old way these refusals say that nothing was carried out, so the call may be sent again. In the new way they do not.
+      if (!wire.stateless) return this._rpcHttp(method, params, timeoutMs, { ...options, _renewed: true });
+      throw new Error('mcp http: 服务换了协议版本,连接已重新建立(状态 ' + resp.status + ')。先确认这次操作有没有执行,再决定要不要重试');
+    }
+    // The headers do not fit the tool as the server knows it now. It says so before it does anything, but only with status 400:
+    // with 200 it is the error of a tool that has run. Read the list again, and once more if that changes the headers.
+    if (wire.stateless && method === 'tools/call' && resp.status === 400 && refusal?.code === McpProtocol.HEADERS_DIFFER && !options._listedAgain) {
+      const now = await mcpUnlessStopped(this.refreshTools(8000).then(tools => tools.find(t => t?.name === params?.name), () => tool), options.signal);
+      if (JSON.stringify(wire.headers(method, params, now)) !== JSON.stringify(wire.headers(method, params, tool))) return this._rpcHttp(method, params, timeoutMs, { ...options, _listedAgain: true });
+    }
+    if (!mine) {
+      const error = new Error('mcp http: ' + (resp.tooLarge ? '回答超过 8 MB,没有收下;这次操作可能已经执行' : '响应中无匹配 id(状态 ' + resp.status + ')'));
+      throw Object.assign(error, { httpStatus: resp.status }, refusal ? { rpcCode: McpProtocol.refusal(refusal).rpcCode, rpcData: refusal.data } : {});
+    }
+    if (refusal) throw McpProtocol.refusal(refusal, resp.status);
     return mine.result;
+  }
+
+  // A refusal that a server of another version could have given. Asks for the list of tools in the way of that call, which every
+  // server of that way understands. Refused too (not: in trouble): the connection is opened again, old way first.
+  // true = the way has changed. Calls that come here together share one question of 30 s at most. If all is well, nobody asks
+  // again for a minute. The client stays alive whatever comes out, because other calls may be running on it.
+  async _renewWay(wire) {
+    if (this.wire !== wire) return true;
+    if (Date.now() < this._fitsUntil) return false;
+    const enough = new AbortController();
+    this._renewing ||= (async () => {
+      const timer = setTimeout(() => enough.abort(), 30000);
+      try {
+        try { await this._rpc('tools/list', {}, 8000, { wire, signal: enough.signal }); this._fitsUntil = Date.now() + 60000; return false; }
+        catch (error) { if (!McpProtocol.refused(error) || !(error.httpStatus >= 400 && error.httpStatus < 500)) return false; }
+        const before = this._sessionId;
+        this._sessionId = null;
+        try { await mcpOpen(this, 8000, enough.signal); }
+        catch (error) { this._sessionId = before; if (error.tooNew) throw error; return false; }   // otherwise the refusal itself says more
+        this._toolsUntil = 0;
+        return this.wire !== wire;
+      } finally { clearTimeout(timer); this._renewing = null; }
+    })();
+    return this._renewing;
   }
 
   // legacy-SSE round trip: POST to the endpoint uri (202 ack), the result arrives on the GET stream.
@@ -1999,8 +2119,9 @@ class McpHttpClient {
     return this.transport === 'sse' ? this._rpcSse(method, params, timeoutMs, options) : this._rpcHttp(method, params, timeoutMs, options);
   }
 
+  // The new way knows no message from us without an answer. Closing the connection says what `cancelled` said.
   _notify(method, params) {
-    if (this.dead) return;
+    if (this.dead || this.wire.stateless) return;
     const url = this.transport === 'sse' ? this._ssePostUrl : this.url;
     if (!url) return;
     this._request('POST', url, { jsonrpc: '2.0', method, params: params || {} }, 5000).catch(() => {});
@@ -2026,16 +2147,10 @@ class McpHttpClient {
         if (res.statusCode >= 400) { clearTimeout(openTimer); reject(new Error('mcp sse: HTTP ' + res.statusCode)); res.resume(); return; }
         this._sseReq = req;
         res.setEncoding('utf8');
-        // 干净的事件累积器:event:/data: 逐行累积,空行派发(多行 data 以 \n 连接 —— e5-multiline-sse 教训)。
-        let evtName = 'message', evtData = [];
-        const dispatch = () => {
-          if (!evtData.length) { evtName = 'message'; return; }
-          const raw = evtData.join('\n');
-          const name = evtName;
-          evtName = 'message'; evtData = [];
+        const reader = mcpEventReader((name, raw) => {
           if (name === 'endpoint' && !opened) {
+            this._ssePostUrl = new URL(raw.trim(), this.url).toString();   // not an address: the start ends with the time limit
             opened = true; clearTimeout(openTimer);
-            this._ssePostUrl = new URL(raw.trim(), this.url).toString();
             resolve();
             return;
           }
@@ -2050,25 +2165,14 @@ class McpHttpClient {
             const p = this._pending.get(msgObj.id);
             if (p) {
               if (p.cleanup) p.cleanup(); else clearTimeout(p.timer); this._pending.delete(msgObj.id);
-              if (msgObj.error) p.reject(new Error(msgObj.error.message || 'mcp error'));
+              if (msgObj.error) p.reject(McpProtocol.refusal(msgObj.error));
               else p.resolve(msgObj.result);
             }
           } else if (msgObj.method) {
             ManagedMcp.notify(this, msgObj.method, msgObj.params);
           }
-        };
-        res.on('data', chunk => {
-          this._sseBuf += chunk;
-          let nl;
-          while ((nl = this._sseBuf.indexOf('\n')) >= 0) {
-            const line = this._sseBuf.slice(0, nl).replace(/\r$/, '');
-            this._sseBuf = this._sseBuf.slice(nl + 1);
-            if (line === '') { dispatch(); continue; }
-            if (line.startsWith(':')) continue; // heartbeat/comment
-            const em = line.match(/^event:\s?(.*)$/); if (em) { evtName = em[1].trim() || 'message'; continue; }
-            const dm = line.match(/^data:\s?(.*)$/); if (dm) { evtData.push(dm[1]); continue; }
-          }
         });
+        res.on('data', chunk => reader.push(chunk));
         res.on('end', () => { this.dead = true; this._failAllPending(new Error('mcp sse: 事件流断开')); });
         res.on('error', e => { this.dead = true; this._failAllPending(new Error('mcp sse: ' + (e && e.message))); });
       });
@@ -2087,7 +2191,9 @@ class McpHttpClient {
     this.started = true;
     try {
       if (this.transport === 'sse') await this._openSseStream();
-      await this._initialize(mcpStartupRpcMs(this, 10000));
+      // The event stream is the oldest way of all: a server that has it does not speak the new one.
+      if (this.transport === 'sse') await this._initialize(mcpStartupRpcMs(this, 10000));
+      else await mcpOpen(this, mcpStartupRpcMs(this, 10000));
       this.tools = await this._listAllTools(mcpStartupRpcMs(this, 10000));
     } catch (e) {
       this.kill();
@@ -2097,19 +2203,28 @@ class McpHttpClient {
     return this;
   }
 
-  // initialize + notifications/initialized。start 与「会话失效就地重握手」共用。
-  async _initialize(timeoutMs) {
+  // initialize + notifications/initialized。start 与「会话失效就地重握手」共用(都经 mcpOpen)。
+  async _initialize(timeoutMs, signal) {
     const init = await this._rpc('initialize', {
       protocolVersion: '2025-03-26',
       capabilities: {},
       clientInfo: { name: RUYI_MCP_SERVER_ID, version: VERSION },
-    }, timeoutMs);
+    }, timeoutMs, { wire: McpProtocol.session, signal });
+    this.wire = McpProtocol.session;
+    this.protocolVersion = init?.protocolVersion;
     this.serverInfo = (init && init.serverInfo) || {};
     this.capabilities = (init && init.capabilities) || {};
     this._notify('notifications/initialized', {});
     return init;
   }
-  _listAllTools(timeoutMs) { return mcpListAllTools((m, p, t) => this._rpc(m, p, t), timeoutMs); }
+  async _listAllTools(timeoutMs) {
+    const tools = await mcpListTools(this, timeoutMs);
+    if (!this.wire.stateless) { this.toolsLeftOut = null; return tools; }
+    const { usable, left } = McpProtocol.sortOut(tools);
+    if (left.length && String(left) !== String(this.toolsLeftOut || '')) logEvent({ kind: 'mcp_tools_left_out', serverId: this.id, tools: left.slice(0, 20), reason: 'x-mcp-header' });
+    this.toolsLeftOut = left;
+    return usable;
+  }
   // 探针用:真发一次 tools/list,不读缓存(同 McpStdioClient.refreshTools)。
   async refreshTools(timeoutMs) { this.tools = await this._listAllTools(timeoutMs); this._toolsStale = false; return this.tools; }
 
@@ -2121,6 +2236,7 @@ class McpHttpClient {
       } catch { /* 保留旧目录,下次再试 */ }
       this._toolsStale = false;
     }
+    mcpKeepToolsFresh(this);
     return this.tools;
   }
 
@@ -2137,7 +2253,7 @@ class McpHttpClient {
       if (String(e && e.code || '').startsWith('privacy.')) return ManagedMcp.rejected(e);
       const m = (e && e.message) ? e.message : String(e);
       if (e && e.mcpAborted) {
-        const shared = this._calls > 1;
+        const shared = this.wire.stateless || this._calls > 1;   // new way: only this one connection was closed, that is the message
         if (!shared) { try { this.kill(); } catch { /* already dead */ } }
         return { ok: false, error: shared ? '工具已因用户插话中断；已通知远程服务取消，模型将立即处理新指令'
           : '工具已因用户插话中断；远程 MCP 连接已重置，模型将立即处理新指令', steerInterrupted: true };
@@ -2145,7 +2261,7 @@ class McpHttpClient {
       if (e && e.mcpTimeout) {
         // 远程无进程树可杀 —— 断连接 + 下次调用惰性重建(sse 流 / session 重新握手)。
         // streamable HTTP 的每次调用是独立请求,别的会话还在用时不断它;sse 共用一条流,超时多半是流坏了,照旧重置。
-        const shared = this.transport === 'http' && this._calls > 1;
+        const shared = this.wire.stateless || this.transport === 'http' && this._calls > 1;
         if (!shared) { try { this.kill(); } catch { /* already dead */ } }
         return { ok: false, error: `tool timed out after ${Math.round(limit / 1000)}s; ` + (shared ? '已通知远程服务取消' : '远程连接已重置,下次调用将自动重连') };
       }
@@ -3537,8 +3653,8 @@ const MCP_COMPAT_MATRIX = {
     supportsListChanged: false,
   },
   http: {
-    transport: 'http (streamable-HTTP 2025-03-26)',
-    capabilities: ['initialize', 'tools/list', 'tools/call', 'Mcp-Session-Id 会话', 'tools/list_changed 推送'],
+    transport: 'http (streamable-HTTP 2025-03-26, 2026-07-28)',
+    capabilities: ['initialize', 'tools/list', 'tools/call', 'Mcp-Session-Id 会话', 'tools/list_changed 推送', '无握手的新版服务(2026-07-28)'],
     limitations: ['需可访问 URL;密钥引用连接时才展开(不落盘明文)'],
     supportsListChanged: true,
   },
@@ -3556,6 +3672,8 @@ function classifyMcpError(err, entry) {
   const raw = (err && err.message) ? err.message : String(err == null ? '' : err);
   const msg = raw.toLowerCase();
   const transport = entry && entry.transport;
+  // version:服务只会更新的协议版本(04l tooNew),那句话自己说清了两边的版本。
+  if (/speaks mcp protocol version/.test(msg)) return { category: 'version', message: raw };
   // auth:HTTP 401/403(远程 transport 鉴权失败)。锚定 HTTP 上下文(HTTP/状态/status/code + 数字),
   // 避免误匹配端口号(如 ECONNREFUSED 127.0.0.1:401 -> 应归 network,非 auth)。
   if (/(?:HTTP|状态|status|code)\s*(401|403)\b|unauthorized|forbidden/i.test(msg)) return { category: 'auth', message: raw };
@@ -3622,6 +3740,8 @@ async function probeMcpConnector(entry, opts = {}) {
       toolCount,
       latencyMs: Date.now() - startedAt,
       serverInfo: client.serverInfo || null,
+      ...(/^\d{4}-\d{2}-\d{2}$/.test(client.protocolVersion) ? { protocol: client.protocolVersion } : {}),
+      ...(client.toolsLeftOut?.length ? { toolsLeftOut: client.toolsLeftOut.length } : {}),
       transport: entry.transport || 'stdio',
       probedAt,
     };

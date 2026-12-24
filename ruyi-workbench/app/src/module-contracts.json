@@ -3693,6 +3693,14 @@
       "requires": []
     },
     {
+      "file": "04l-mcp-protocol.js",
+      "layer": "foundation",
+      "provides": [
+        "McpProtocol"
+      ],
+      "requires": []
+    },
+    {
       "file": "04-permission-runtime.js",
       "layer": "foundation",
       "provides": [
@@ -3715,6 +3723,7 @@
         "LOG_TAIL_DEFAULT_LINES",
         "LOG_TAIL_MAX_BYTES",
         "LOG_TAIL_MAX_LINES",
+        "MCP_CALL_LIMIT_MS",
         "MCP_COMPAT_MATRIX",
         "MCP_CONFIG_JSON_MAX_BYTES",
         "MCP_CONFIG_OTHER_MAX_BYTES",
@@ -3723,6 +3732,7 @@
         "MCP_DROPIN_MAX",
         "MCP_DROPIN_SHADOW_WARNING",
         "MCP_FAILURE_COOLDOWN_MS",
+        "MCP_REMOTE_ANSWER_MAX",
         "MCP_RETIRE_LIMIT_MS",
         "MCP_STDIO_LINE_MAX_CHARS",
         "MCP_TOOLS_LIST_MAX_PAGES",
@@ -3857,13 +3867,19 @@
         "mcpConnectorMutateError",
         "mcpDropInDirs",
         "mcpEntryFingerprint",
+        "mcpEventReader",
+        "mcpKeepToolsFresh",
         "mcpListAllTools",
+        "mcpListTools",
+        "mcpOpen",
+        "mcpReadAnswer",
         "mcpRuntimeCommon",
         "mcpServerRequestReply",
         "mcpShortHash",
         "mcpStartingClients",
         "mcpStartupRpcMs",
         "mcpToolAllowed",
+        "mcpUnlessStopped",
         "mutateMcpConnector",
         "nativeClaudeAgentResultInfo",
         "normalizeMcpToolResult",
@@ -4322,6 +4338,13 @@
         {
           "provider": "03c-model-dispatch-context.js",
           "symbol": "ModelDispatchContext",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04l-mcp-protocol.js",
+          "symbol": "McpProtocol",
           "kinds": [
             "read"
           ]
