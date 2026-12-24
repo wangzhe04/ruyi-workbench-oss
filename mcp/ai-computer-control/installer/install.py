@@ -284,6 +284,7 @@ def install_bundled_runtime(source_python):
     os.makedirs(runtime_parent, exist_ok=True)
     staging = os.path.join(runtime_parent, f"python.new-{os.getpid()}-{int(time.time())}")
     backup = os.path.join(runtime_parent, "python.previous")
+    unverified = os.path.join(runtime_parent, "python.unverified")
     if os.path.exists(staging):
         shutil.rmtree(staging)
     shutil.copytree(_native_path(PYTHON_EMBED_DIR), _native_path(staging))
@@ -296,26 +297,36 @@ def install_bundled_runtime(source_python):
 
     # The old copy goes only once the new one stands in its place and works. A copy that lies under "previous" while the
     # runtime itself is missing comes from an installation that was cut off between the two renames: it is the old copy.
+    # It is so too while the note "unverified" stands: the copy in place then never passed its check, and could not be
+    # removed because a file in it was in use.
     moved_old = activated = False
     try:
         if os.path.exists(RUNTIME_DIR):
-            if os.path.exists(backup):
-                shutil.rmtree(backup)
-            os.replace(RUNTIME_DIR, backup)
+            if os.path.exists(backup) and os.path.exists(unverified):
+                shutil.rmtree(RUNTIME_DIR)
+            else:
+                if os.path.exists(backup):
+                    shutil.rmtree(backup)
+                os.replace(RUNTIME_DIR, backup)
         moved_old = os.path.exists(backup)
+        if moved_old:
+            open(unverified, "w").close()
         os.replace(staging, RUNTIME_DIR)
         activated = True
         final_python = os.path.join(RUNTIME_DIR, "python.exe")
         _require_cold_runtime(final_python, "first-activation")
         if moved_old:
+            os.remove(unverified)
             shutil.rmtree(backup, ignore_errors=True)
         print(f"  -> Runtime installed at {RUNTIME_DIR}")
         return final_python
     except Exception:
         if activated:
             shutil.rmtree(RUNTIME_DIR, ignore_errors=True)
-        if moved_old and os.path.exists(backup):
+        if moved_old and os.path.exists(backup) and not os.path.exists(RUNTIME_DIR):
             os.replace(backup, RUNTIME_DIR)
+            if os.path.exists(unverified):
+                os.remove(unverified)
         shutil.rmtree(staging, ignore_errors=True)
         raise
 

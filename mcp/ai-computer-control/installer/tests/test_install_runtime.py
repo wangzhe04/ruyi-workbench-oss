@@ -306,6 +306,34 @@ class InstallerRuntimeTests(unittest.TestCase):
         self.assertEqual(self.snapshot(runtime), before)
         self.assert_no_staging()
 
+    def test_old_runtime_outlives_new_copies_that_cannot_be_removed(self):
+        before = self.old_runtime()
+        m, runtime = self.module, Path(self.module.RUNTIME_DIR)
+        # An open file keeps the new copy in its place, as on Windows; made here, so that it holds on every system.
+        real_rmtree = m.shutil.rmtree
+        def rmtree(path, ignore_errors=False, **options):
+            if Path(path) == runtime and held:
+                if ignore_errors:
+                    return None
+                raise PermissionError(13, "in use")
+            return real_rmtree(path, ignore_errors=ignore_errors, **options)
+        def install(*outcomes):
+            with mock.patch.object(m.subprocess, "run", side_effect=outcomes), mock.patch.object(m.shutil, "rmtree", side_effect=rmtree):
+                return m.install_bundled_runtime(str(self.source / "python.exe"))
+        bad = types.SimpleNamespace(returncode=11)
+        held = True
+        with self.assertRaises(m._RuntimeProbeFailure):  # the real reason, not the refused rename
+            install(self.success(), bad)
+        with self.assertRaises(PermissionError):
+            install(self.success(), bad)
+        self.assertEqual(self.snapshot(runtime.parent / "python.previous"), before)
+        held = False
+        with self.assertRaises(m._RuntimeProbeFailure):
+            install(self.success(), bad)
+        self.assertEqual(self.snapshot(runtime.parent), {"python/" + name: data for name, data in before.items()})
+        install(self.success(), self.success())
+        self.assertEqual(self.snapshot(runtime.parent), {"python/" + name: data for name, data in self.snapshot(self.source).items()})
+
     def test_final_spawn_failure_restores_old_runtime(self):
         self.final_failure(FileNotFoundError(2, SECRET), "spawn")
 
