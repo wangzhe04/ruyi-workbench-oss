@@ -1593,7 +1593,7 @@
   "migration.error.no_recycle_bin": "Not moved: Ruyi could not confirm that this drive has a Recycle Bin (network and removable drives have none, and moving there would delete for good). If you no longer need this version, delete its folder yourself.",
   "migration.error.not_an_old_package": "This is not a detected older package.",
   "migration.error.running": "This version is still running. Close it first.",
-  "migration.error.referenced": "Some settings still point at this version. Point them at this version first.",
+  "migration.error.referenced": "Some settings still use this older version. Press “Point all at this version” under “Settings still pointing at an older version” first.",
   "migration.error.recycle_failed": "Could not move it to the Recycle Bin (a file may be in use).",
   "migration.error.unsupported_platform": "Moving to the Recycle Bin is only supported on Windows.",
   "migration.error.nothing_applied": "No settings were changed (they may have changed already).",

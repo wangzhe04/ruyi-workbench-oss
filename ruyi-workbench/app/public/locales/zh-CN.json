@@ -1593,7 +1593,7 @@
   "migration.error.no_recycle_bin": "没有移动：没能确认这个磁盘有回收站（网络盘和可移动磁盘没有，移过去就是永久删除）。不需要这个版本的话，请自己删除它的文件夹。",
   "migration.error.not_an_old_package": "这不是检测到的老版本安装包。",
   "migration.error.running": "这个版本还在运行，请先关掉它。",
-  "migration.error.referenced": "还有配置指着这个版本，请先「全部改到新版」。",
+  "migration.error.referenced": "还有配置在用这个旧版本。请先在「还指着老版本的配置」下面点「全部改到新版」。",
   "migration.error.recycle_failed": "没能移进回收站（可能有文件被占用）。",
   "migration.error.unsupported_platform": "只有 Windows 支持移到回收站。",
   "migration.error.nothing_applied": "没有改动任何配置（它们可能已经被改过）。",

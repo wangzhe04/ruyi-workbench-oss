@@ -54,5 +54,7 @@ test('a button that another text tells people to press has that name', () => {
   for (const words of [zh, en]) {
     assert.ok(words['settings.skills.playbooks.empty'].includes(words['playbook.create.action']), words['playbook.create.action']);
     assert.equal(words['playbook.create.modalTitle'], words['playbook.create.action']);
+    const list = words['migration.refs.title'].replace(/\s*[（(]\{\{count\}\}[）)]/, '');
+    for (const name of [words['migration.action.applyAll'], list]) assert.ok(words['migration.error.referenced'].includes(name), name);
   }
 });
