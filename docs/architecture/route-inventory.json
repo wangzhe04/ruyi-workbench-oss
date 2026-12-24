@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-24T05:34:55.609Z",
+  "generatedAt": "2026-12-24T06:06:20.227Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -3303,7 +3303,8 @@
         "dev-harness\\thread-say-in-flight.browser.e2e.js",
         "dev-harness\\thread-say.e2e.js",
         "dev-harness\\tool-audit-r2-steward.e2e.js",
-        "dev-harness\\turn-undo.browser.e2e.js"
+        "dev-harness\\turn-undo.browser.e2e.js",
+        "dev-harness\\unit\\data-switch-message-box.test.js"
       ]
     },
     {
@@ -3710,11 +3711,9 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\cli-semantic-lifetime.e2e.js",
-        "dev-harness\\data-backup.e2e.js",
         "dev-harness\\desktop-lifetime.e2e.js",
         "dev-harness\\surface-hardening-w2.e2e.js",
         "dev-harness\\unit\\work-data-handoff-status-race.test.js",
-        "dev-harness\\unit\\work-data-maintenance-gate.test.js",
         "dev-harness\\unit\\work-data-maintenance-http.test.js",
         "dev-harness\\unit\\work-data-settings-hygiene.test.js",
         "dev-harness\\unit\\work-data-settings.test.js",
@@ -4519,7 +4518,9 @@
         "dev-harness\\data-backup.browser.e2e.js",
         "dev-harness\\data-backup.e2e.js",
         "dev-harness\\data-home-starts.e2e.js",
-        "dev-harness\\unit\\http-admission.test.js"
+        "dev-harness\\unit\\data-switch-message-box.test.js",
+        "dev-harness\\unit\\http-admission.test.js",
+        "dev-harness\\unit\\work-data-maintenance-gate.test.js"
       ]
     },
     {
@@ -4569,6 +4570,7 @@
       "coveredBy": [
         "dev-harness\\data-backup.browser.e2e.js",
         "dev-harness\\data-home-starts.e2e.js",
+        "dev-harness\\unit\\data-switch-message-box.test.js",
         "dev-harness\\unit\\http-admission.test.js"
       ]
     },
@@ -4600,7 +4602,8 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\data-backup.e2e.js",
-        "dev-harness\\data-home-starts.e2e.js"
+        "dev-harness\\data-home-starts.e2e.js",
+        "dev-harness\\unit\\data-switch-message-box.test.js"
       ]
     },
     {

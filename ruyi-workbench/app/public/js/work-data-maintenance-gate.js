@@ -1,11 +1,13 @@
-// 151 阶段 1 · U3：工作数据维护期的输入框闸门。
-// 维护（启用/停用加密、导出、恢复）期间后台不接新回合：修前输入框照常可用，发出去的话得到原始 JSON；
-// 交接给冷端维护进程后更是只剩 403/409。现在：维护期禁用 #promptInput 与管家壳的 #stewardComposerInput（151 阶段 1E），
+// 151 阶段 1 · U3：停收新活期间的输入框闸门。
+// 备份收尾那几秒、切换或搬动过数据之后，后台不接新回合。这时禁用 #promptInput 与管家壳的 #stewardComposerInput（151 阶段 1E），
 // 并在各自输入框上方说明为什么、该怎么做。
-// 状态来源只有 /api/work-data/status（与加密面板同一个接口、同一份已校验字段）：
-//   - 加密面板每次读到状态就派 workdata:status 事件，这里直接用，不另起一路轮询；
-//   - 发消息失败且码属于维护族时主动查一次；闸门关着时每 pollMs 复查（面板刚报过就跳过），恢复 open 即放开。
-// 不在开机时查（151 阶段 3B 起 status 只观察回执、不再读取备份包，但开机仍不必多一次请求）；不改发送按钮（维护期仍要能停止进行中的回合）。
+// 状态来源是 /api/data-backup/status?brief=1（13bp：现在收不收新活、在做什么、要不要重新打开；停收时也答，不读盘）：
+//   - 发消息失败且码属于维护族时主动查一次；闸门关着时每 pollMs 复查，恢复 open 即放开；
+//   - 设置页的面板读到「要重新打开」时派 workdata:status 事件，这里直接用；面板刚报过就跳过一次复查。
+// 不在开机时查；不改发送按钮（停收期间仍要能停止进行中的回合）。
+const STATUS = '/api/data-backup/status?brief=1';
+// 13bp 的作业收尾时：备份一类做完就放开；切换、搬动、转换做完要重新打开如意，不能说「会自动恢复」。
+const BACKUP_JOBS = Object.freeze({ backup: 'backup', restore: 'backup', remove: 'backup', switch: 'moving', home: 'moving', convert: 'moving' });
 const OPERATIONS = new Set(['enable', 'disable', 'export', 'restore']);
 const MAINTENANCE_CODE = /^(?:work_data\.maintenance_[a-z_]+|work_data_setup\.(?:busy|takeover_committed|job_not_found|status_unavailable)|work_data_store\.switch_unavailable)$/;
 
@@ -15,6 +17,7 @@ export function maintenanceGateState(status) {
   // 切换或搬动过数据之后,这个进程不会再收新活:只有重新打开如意才行(13bp restart)。
   if (['switched', 'moved', 'moving', 'set-place'].includes(status.restart?.reason)) return { reason: 'restart', operation: '', restart: status.restart };
   const job = status.job && typeof status.job === 'object' ? status.job : null;
+  if (job && job.state === 'running' && Object.hasOwn(BACKUP_JOBS, job.kind)) return { reason: BACKUP_JOBS[job.kind], operation: job.kind };
   const operation = job && OPERATIONS.has(job.operation) ? job.operation : '';
   const state = job ? job.state : '';
   if (phase === 'retired') return { reason: state === 'uncertain' ? 'uncertain' : state === 'failed' ? 'failed' : 'handoff', operation };
@@ -25,6 +28,7 @@ export function maintenanceGateState(status) {
 export function maintenanceGateText(gate, t) {
   if (!gate) return '';
   if (gate.restart) return t('dataBackup.restart.' + gate.restart.reason, { target: gate.restart.target, variable: gate.restart.variable }) + ' ' + t(gate.restart.desktop ? 'dataBackup.restartWindow' : 'maintenance.composer.restartBrowser');
+  if (gate.reason === 'backup' || gate.reason === 'moving') return t('maintenance.composer.' + gate.reason, { operation: t('dataBackup.job.' + gate.operation) });
   const operation = gate.operation ? t('workData.operation.' + gate.operation) : t('maintenance.composer.unknownOperation');
   return t('maintenance.composer.' + gate.reason, { operation });
 }
@@ -101,7 +105,7 @@ export function createMaintenanceGate({ api, apiErrorInfo, t, doc = globalThis.d
     if (fromTimer && now() - lastEventAt < pollMs) { schedule(); return gate; }
     if (checking) return checking;
     checking = (async () => {
-      try { return apply(await api('/api/work-data/status')); }
+      try { return apply(await api(STATUS)); }
       catch { schedule(); return gate; } // 交接期间连接会断一下：保持当前判断，闸门关着就继续复查
       finally { checking = null; }
     })();

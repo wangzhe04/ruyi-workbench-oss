@@ -106,6 +106,16 @@ test('the page can say why a request was refused, in both languages, and locks t
   assert.ok(isMaintenanceFailureCode(code), `the message box does not know "${code}" and stays open`);
 });
 
+test('during a pause the page can ask whether new work is taken in, and that neither counts as work nor holds the pause up', async () => {
+  const ask = async (options = {}) => call('GET', '/api/data-backup/status?brief=1', undefined, options), open = { phase: 'open', accepting: true }; assert.deepEqual((await ask()).value, { ok: true, maintenance: open, job: null, restart: null });
+  await paused(async ({ quiet }) => {
+    const admitted = count(); assert.deepEqual((await ask()).value.maintenance, { phase: 'waiting', accepting: false }); await quiet(); assert.deepEqual((await ask()).value, { ok: true, maintenance: { phase: 'idle', accepting: false }, job: null, restart: null });
+    const whole = await call('GET', '/api/data-backup/status'); assert.equal(whole.status, 200, whole.raw); assert.deepEqual(whole.value.maintenance, { phase: 'idle', accepting: false }); assert.ok(whole.value.place.start, 'the settings page needs the rest as well');
+    assert.equal((await ask({ token: 'guessed' })).status, 403); assert.equal(count(), admitted, 'asking counts as work');
+  });
+  assert.deepEqual((await ask()).value.maintenance, open);
+});
+
 test('a page without the token is turned away as always, also during a pause, and is never counted as work', async () => {
   const question = askToWrite(await runningTurn('Fremd')), stranger = { token: 'guessed', headers: { origin: 'http://127.0.0.1:' + app.RUNTIME.port } };
   const knock = async () => {

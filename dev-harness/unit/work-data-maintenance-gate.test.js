@@ -53,7 +53,7 @@ test('gate disables the input with a reason, keeps it across a dropped connectio
   assert.match(notice.textContent, /正在交接给新进程（启用加密）/); assert.match(notice.textContent, /重启如意/);
   await gate.check(); assert.equal(input.disabled, true, 'a dropped connection during handoff keeps the gate closed');
   await gate.check(); assert.equal(input.disabled, false); assert.equal(input.dataset.maintenance, undefined); assert.equal(notice.hidden, true);
-  assert.deepEqual(calls, ['/api/work-data/status', '/api/work-data/status', '/api/work-data/status']);
+  assert.deepEqual(calls, Array(3).fill('/api/data-backup/status?brief=1'));
 });
 
 test('panel status events drive the gate without extra polling; internal_error carrying a maintenance code also triggers a check', async () => {
@@ -123,7 +123,7 @@ test('a steward send failure with a maintenance code makes the gate check status
   w.emit('workdata:failure', { error: { code: 'session.not_found' } }); assert.equal(calls.length, 0);
   w.emit('workdata:failure', { error: { code: 'api.internal_error', message: 'work_data.maintenance_busy' } });
   await new Promise(setImmediate);
-  assert.deepEqual(calls, ['/api/work-data/status']); assert.equal(s.steward.disabled, true); assert.equal(s.steward.dataset.maintenance, 'handoff');
+  assert.deepEqual(calls, ['/api/data-backup/status?brief=1']); assert.equal(s.steward.disabled, true); assert.equal(s.steward.dataset.maintenance, 'handoff');
   assert.ok(!/[㐀-鿿]/.test(s.stewardComposer.children[0].textContent));
   w.emit('workdata:status', { maintenance: { phase: 'open' }, job: null }); // 放开闸门,清掉复查计时器
   assert.equal(s.steward.disabled, false);
@@ -141,4 +141,19 @@ test('after a switch or a move the message box says that Ruyi has to be opened a
     assert.equal(gate.reason, 'restart'); assert.match(text, lang === 'en-US' ? /open(ed)? (Ruyi|it) again|start it again/ : /重新打开|重新启动|再打开/); assert.doesNotMatch(text, /{{|自动恢复|comes back/); if (reason !== 'moving') assert.ok(text.includes('D:\\neu'));
   }
   assert.equal(maintenanceGateState({ maintenance: { phase: 'open' }, restart: { reason: 'switched' } }), null);
+});
+
+test('during the last step of a backup or a move the message box names it, and says that it comes back only where it does', async () => {
+  const { maintenanceGateState, maintenanceGateText } = await load(), closed = { phase: 'waiting', accepting: false };
+  for (const [kind, reason] of Object.entries({ backup: 'backup', restore: 'backup', remove: 'backup', switch: 'moving', home: 'moving', convert: 'moving' })) {
+    const running = { kind, state: 'running', phase: 'settling' }, gate = maintenanceGateState({ maintenance: closed, job: running }); assert.deepEqual(gate, { reason, operation: kind });
+    assert.equal(maintenanceGateState({ maintenance: { phase: 'open', accepting: true }, job: running }), null, 'as long as new work is taken in, the box stays free');
+    for (const [lang, comesBack] of [['zh-CN', /自动恢复/], ['en-US', /comes back/]]) {
+      const text = maintenanceGateText(gate, tFor(lang)); assert.ok(text.includes(catalogs[lang]['dataBackup.job.' + kind]) && !/{{|undefined/.test(text), text);
+      assert.equal(comesBack.test(text), reason === 'backup', 'after a switch or a move Ruyi has to be opened again: ' + text);
+    }
+  }
+  // A job that has ended is not the reason any more, and that Ruyi has to be opened again goes before everything else.
+  assert.equal(maintenanceGateState({ maintenance: closed, job: { kind: 'backup', state: 'done' } }).reason, 'draining');
+  assert.equal(maintenanceGateState({ maintenance: { phase: 'idle' }, job: { kind: 'switch', state: 'running' }, restart: { reason: 'switched', target: 'D:\\neu' } }).reason, 'restart');
 });
