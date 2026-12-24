@@ -60,6 +60,10 @@ Manage-Overlay.ps1 -Action audit     -Target "C:\...\Ruyi-offline" [-Json]
 
 **应用内更新（第53波 EC-B）**：设置 → 系统 →「更新中心」页签编排后端四条 token 级路由(`POST /api/overlay/precheck|apply|rollback` + `GET /api/overlay/status`),只运行程序文件夹里的 `tools\Manage-Overlay.ps1`,不运行 zip 里的那份;这个文件缺失时三个动作都会拒绝。流程:选 zip(`/api/pick-file` 原生文件选择器) -> 预检预览(新增/覆盖/未变/移除 + 宿主/最低版本兼容 + zip 的 SHA-256,请与官方下载页上的值比对) -> 确认 apply -> restartNeeded 提示 -> 失败恢复卡(一键回滚,上面说的拒绝条件同样适用) + 审计尾 + 回滚按钮。CLI 保留为救援路径。
 
+**组策略强制 RemoteSigned 的电脑**：如意用 `-ExecutionPolicy Bypass` 启动这个脚本，但组策略优先于它。资源管理器从下载的 ZIP 里解压出来的脚本带有「来自互联网」标记，这时会被 Windows 拒绝，更新中心的预检、应用、回滚都会失败。请在解压完整包之前，先在 ZIP 的「属性」里勾选「解除锁定」；已经解压的，在 PowerShell 里对程序文件夹里的这个文件运行 `Unblock-File tools\Manage-Overlay.ps1`。
+
+**应用中途失败**：重新应用同一个包即可补全，但补全之后不要再对它用回滚，见 `tools\APPLY-OVERLAY.md` 的「故障恢复」。
+
 > 套用后验证：浏览器打开 `http://127.0.0.1:<端口>/health` 应返回 `{"ok":true,...}`；「体检」页签的 `overlay-integrity` 应为 `verified`。
 
 ### 1.4 数据目录

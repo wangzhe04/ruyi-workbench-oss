@@ -102,6 +102,16 @@ file is missing: pick a zip (native file picker) → preview (added / overwritte
 minimum-version compatibility, and the SHA-256 of the zip, to be compared with the official download page) → confirm apply → a "restart needed" prompt → on failure a recovery card (one-click
 rollback, with the refusals described above) with the audit tail. The command line remains the rescue path.
 
+**Computers where a group policy enforces RemoteSigned.** Ruyi starts this script with `-ExecutionPolicy Bypass`, but a
+group policy takes precedence. A script that Explorer unpacked from a downloaded ZIP carries the "from the internet" mark,
+and Windows then refuses it, so precheck, apply and rollback in the Update Center all fail. Before unpacking the full
+package, tick **Unblock** in the properties of the ZIP; if it is unpacked already, run
+`Unblock-File tools\Manage-Overlay.ps1` in PowerShell from the program folder.
+
+**When applying breaks off.** Applying the same package again completes it, but do not roll it back afterwards: the backup
+of the second attempt already contains new files, so the rollback reports success and leaves a mixture of new and old
+program files. To go back, unpack the full package of the same version again; the data folder is not affected.
+
 After applying, open `http://127.0.0.1:<port>/health`: it should return `{"ok":true,...}`, and the
 `overlay-integrity` item in Diagnostics should read `verified`.
 

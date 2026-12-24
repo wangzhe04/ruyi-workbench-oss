@@ -60,5 +60,11 @@ ok(en['settings.update.compatInfo'].includes('{{p1}}') && en['settings.update.co
 ok(server.includes("'/api/pick-file'") && server.includes('async function pickFile('), 'G15 /api/pick-file 路由 + pickFile 函数入 bundle');
 ok(ctx.includes('async function pickFile(') && ctx.includes('OpenFileDialog'), 'G16 pickFile 用 OpenFileDialog(选单文件)');
 
+// ── 说明书:页面与脚本自己不提示的两件事 ──
+const guide = name => fs.readFileSync(path.join(WB, name), 'utf8');
+const recovery = guide('tools/APPLY-OVERLAY.md').split('## 故障恢复')[1] || '';
+ok(/apply 中途失败[^\n]*重新 apply 一次[^\n]*补全之后不要再对它用[^\n]*rollback/.test(recovery), 'G17 中途失败后重新 apply 补全的包,说明里写明不要再回滚');
+ok(['CN', 'EN'].every(lang => /RemoteSigned[^#]*Unblock-File/.test(guide(`docs/manuals/ADMIN-GUIDE_${lang}.md`))), 'G18 中英管理员手册写明 RemoteSigned 组策略下先解除锁定');
+
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAIL`);
 process.exit(failures === 0 ? 0 : 1);
