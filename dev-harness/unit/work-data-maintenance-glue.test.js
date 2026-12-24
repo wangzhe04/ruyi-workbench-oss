@@ -45,6 +45,19 @@ test('internal strictSamePort uses actual single bind failure while user-like fl
  const strict=http.createServer();t.after(()=>strict.listening?new Promise(resolve=>strict.close(resolve)):undefined);await assert.rejects(()=>fn(strict,port,'127.0.0.1',{},internal),{code:'EADDRINUSE'});assert.equal(strict.listening,false);
  const ordinary=http.createServer();t.after(()=>ordinary.listening?new Promise(resolve=>ordinary.close(resolve)):undefined);const actual=await fn(ordinary,port,'127.0.0.1',{}, {strictSamePort:true});assert.ok(actual>port&&actual<=port+9);assert.equal(ordinary.address().port,actual);
 });
+// The port that cannot be had is not always "in use". Windows answers EACCES for a port it has reserved and for one that a
+// service holds on all addresses. Both have to lead on to another port, or Ruyi never starts again.
+test('a refused port moves on to the neighbours and at last to one that the system picks',async()=>{
+ const code=['listenOnce','listenOnNextFreePort','listenWithFallback'].map(name=>functionBlock(router,name)).join('\n'),notice={};
+ const listen=vm.runInNewContext(code+'\nlistenWithFallback;',{PORT_FALLBACK_SPAN:9,START_NOTICE:notice,console:{log:()=>{}}});
+ const fake=refusal=>{const server=new(require('node:events'))();server.asked=[];server.address=()=>({port:server.port});server.listen=port=>{server.asked.push(port);process.nextTick(()=>{const refused=refusal(port);if(refused)server.emit('error',Object.assign(Error('listen '+refused),{code:refused}));else{server.port=port||61234;server.emit('listening');}});};return server;};
+ const nine=Array.from({length:9},(_,i)=>8766+i);
+ for(const refused of ['EACCES','EADDRINUSE']){const server=fake(port=>port?refused:'');assert.equal(await listen(server,8765,'127.0.0.1'),61234,refused);assert.deepEqual(server.asked,[8765,...nine,0]);assert.deepEqual({...notice.portFallback},{requested:8765,actual:61234});}
+ assert.equal(await listen(fake(port=>port===8765?'EACCES':''),8765,'127.0.0.1'),8766);
+ const top=fake(port=>port?'EACCES':'');assert.equal(await listen(top,65535,'127.0.0.1'),61234);assert.deepEqual(top.asked,[65535,0]);
+ await assert.rejects(listen(fake(()=>'EACCES'),8765,'127.0.0.1'),error=>error.ruyiStartErrorKind==='port-unavailable'&&error.message.includes('8766-8774'));
+ const other=fake(()=>'EADDRNOTAVAIL');await assert.rejects(listen(other,8765,'10.0.0.1'),{code:'EADDRNOTAVAIL'});assert.deepEqual(other.asked,[8765]);
+});
 test('private commands prefer the 13au process composition and hand the successor the normal serve entry',async()=>{
  for(const mode of ['work-data-maintenance','work-data-successor']){
   const calls=[],started=[],hooks={runCold:async()=>calls.push('cold-hook'),runSuccessor:async()=>calls.push('successor-hook')};

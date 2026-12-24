@@ -109374,11 +109374,13 @@ function listenOnce(server, port, host) {
 // 全部不可用才抛错,错误带上 ruyiStartErrorKind 供 startServer 写 last-start-error.json。
 // 返回值是【实际】端口:runtime.json、控制台 URL、--open 一律用它,不存在「文件写 8765 实际在 8766」的分裂。
 async function listenOnNextFreePort(server, port, host, why) {
-  for (let step = 1; step <= PORT_FALLBACK_SPAN; step++) {
-    const candidate = port + step;
-    if (candidate > 65535) break;
+  for (let step = 1; step <= PORT_FALLBACK_SPAN + 1; step++) {
+    // 最后让系统挑(端口 0):Windows 一次保留一百个端口,后面九个往往在同一段里。
+    let candidate = step > PORT_FALLBACK_SPAN ? 0 : port + step;
+    if (candidate > 65535) continue;
     try {
       await listenOnce(server, candidate, host);
+      candidate = server.address().port;
       START_NOTICE.portFallback = { requested: port, actual: candidate };
       console.log(`[port] :${port} unavailable (${why}) -- listening on :${candidate} instead.`);
       return candidate;
@@ -109391,17 +109393,18 @@ async function listenOnNextFreePort(server, port, host, why) {
   throw error;
 }
 
-// Listen; on EADDRINUSE never kill the holder -- hand over to listenOnNextFreePort (118c).
+// Listen; on a port that cannot be had never kill the holder -- hand over to listenOnNextFreePort (118c).
 // 3.1 精简:修前的「接管陈旧实例」链(freeStalePort / pidsOnPort / killPid …)自 62 号所有权闸起已无调用点,整段删除。
 async function listenWithFallback(server, port, host, config) {
   const attempt = () => listenOnce(server, port, host);
   try { await attempt(); return port; }
   catch (e) {
-    if (e.code !== 'EADDRINUSE') throw e;
+    // EACCES:Windows 保留了这个端口,或一个服务在全部地址上独占着它。和「被占用」一样,换一个端口。
+    if (e.code !== 'EADDRINUSE' && e.code !== 'EACCES') throw e;
     // 62: ownership is decided before recovery by the data-directory IPC gate.
     // A listening process is never made "stale" by a runtime.json record; do not kill it.
     return await listenOnNextFreePort(server, port, host,
-      `端口 ${port} 已被占用，没有结束占用它的进程。`);
+      `端口 ${port} 已被占用或被系统保留，没有结束任何进程。`);
   }
 }
 
