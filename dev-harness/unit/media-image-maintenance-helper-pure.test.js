@@ -157,6 +157,12 @@ test('Desktop transport refuses retire, finished and exit after genuine media un
   a.equal(f.api.MediaImageHooks.helperMayStillRun(),true);
 });
 
+test('closing hears about an uncertain picture helper without the host of the old encryption jobs, which used to pass it on',{skip:!hasDesktop||windowsOnly.skip},async()=>{
+  const close=async work=>{const f=fixture();await f[work]();delete f.api.WorkDataMaintenanceRuntimeHooks.helperMayStillRun;return f.desktopClose();};
+  const refused=await close('abortActive');a.equal(refused.stopError?.message,'desktop_lifetime.helper_uncertain');a.equal(refused.frames.some(row=>row.kind==='finished'),false);a.deepEqual(refused.exits,[]);
+  const clean=await close('cleanOwner');a.equal(clean.stopError,undefined);a.deepEqual(clean.exits,[0]);
+});
+
 test('Desktop normal close still accepts an initialized clean owner',{skip:!hasDesktop||windowsOnly.skip},async()=>{
   const f=fixture();await f.cleanOwner();const result=await f.desktopClose();
   a.equal(result.stopError,undefined);a.equal(result.stopResult,true);a.equal(result.frames.some(row=>row.kind==='finished'),true);a.deepEqual(result.exits,[0]);a.equal(result.status.phase,'retired');

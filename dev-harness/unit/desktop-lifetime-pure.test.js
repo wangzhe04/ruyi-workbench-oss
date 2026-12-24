@@ -148,7 +148,8 @@ test('ChildProcess exit does not erase an owned close obligation', async () => {
   child.exitCode = 0; child.emit('exit', 0); await tick(); assert.equal(settled, false); assert.equal(children.has(child), true);
   child.emit('close', 0); await tick(); assert.equal(settled, true); assert.equal(children.size, 0);
 });
-function stopFixture({ committed = false, helper = false, backup = {} } = {}) {
+const owners = fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/src/13ag-work-data-maintenance.js'), 'utf8'), silent = () => false;
+function stopFixture({ committed = false, helper = false, backup = {}, hooks = {} } = {}) {
   const events = [], children = new Map(), moved = { idle: async () => events.push('moved drain'), assertIdle: () => events.push('moved idle'), retire: () => events.push('moved retired') }; let release; const owner = { promise: new Promise(resolve => { release = resolve; }), cancel: () => events.push('cancel') };
   const globals = { desktopLifetimeStopping: false,desktopLifetimeFailureSet:false,desktopLifetimeClient:null, ServerOwnership: { announceClosing: () => events.push('says closing') }, DataBackupHooks: typeof backup === 'function' ? backup(events, moved) : backup, WorkDataSetupHooks: { closeForDesktop: async () => { events.push('setup'); return !committed; } },
     WorkDataMaintenanceHooks: { prepareInfrastructure:()=>({}),closeInfrastructure:async()=>{events.push('toolbox','kimi');},begin() { events.push('begin'); return { idle: async () => events.push('drain'), assertIdle: () => events.push('idle'), retire: () => events.push('retired') }; } },
@@ -156,9 +157,9 @@ function stopFixture({ committed = false, helper = false, backup = {} } = {}) {
     PrivacyLocalDriveProbe: { stopSync() {} }, ExternalBotHooks: {}, StewardHooks: {}, stopScheduler() {},
     ToolboxHooks: { stopForDesktop: async () => events.push('toolbox') }, stopKimiModelProbes() {}, stopKimiServer: async () => events.push('kimi'),
     killAllMcpClients() {}, killAllShellSessions() {}, desktopLifetimeChildren: children,
-    LocalSecretCrypto: { helperMayStillRun: () => helper }, MigrationHooks: { helperMayStillRun: () => false }, WorkDataMaintenanceRuntimeHooks: { helperMayStillRun: () => false },
-    desktopLifetimeServer: { listening: true, close: callback => { events.push('listener'); callback(); }, closeAllConnections() {} } };
-  const stop = vm.runInNewContext(diagnostic+'\n'+functionBlock(source,'desktopLifetimeStopInfrastructure')+'\n'+functionBlock(source, 'desktopLifetimeStop') + '\ndesktopLifetimeStop', { ...globals, fs: diagnosticFs });
+    workDataInfrastructureFailureSet: false, LocalSecretCrypto: { helperMayStillRun: () => helper }, MediaImageHooks: { helperMayStillRun: silent }, MigrationHooks: { helperMayStillRun: silent }, WorkDataMaintenanceRuntimeHooks: { helperMayStillRun: silent },
+    desktopLifetimeServer: { listening: true, close: callback => { events.push('listener'); callback(); }, closeAllConnections() {} }, ...hooks };
+  const stop = vm.runInNewContext(functionBlock(owners, 'workDataHelpersMayStillRun') + '\n' + functionBlock(owners, 'workDataAnyHelperMayStillRun') + '\nWorkDataMaintenanceHooks.anyHelperMayStillRun = workDataAnyHelperMayStillRun;\n' + diagnostic+'\n'+functionBlock(source,'desktopLifetimeStopInfrastructure')+'\n'+functionBlock(source, 'desktopLifetimeStop') + '\ndesktopLifetimeStop', { ...globals, fs: diagnosticFs });
   return { stop, events, release, children };
 }
 test('normal close uses original cancellation, waits for settle, drains and checks helpers before retirement', async () => {
@@ -178,6 +179,26 @@ test('retired takeover never opens a second drain or stops the user task', async
 test('helper uncertainty leaves the listener and ownership intact', async () => {
   const f = stopFixture({ helper: true }); const pending = f.stop(); f.release(); await assert.rejects(pending, /helper_uncertain/);
   assert.equal(f.events.includes('listener'), false); assert.equal(f.events.includes('retired'), false);
+});
+// The owners that stay, and the two that go with the old encryption: their question can be missing, the others' cannot.
+const STAY = ['LocalSecretCrypto', 'MediaImageHooks'], GO = ['MigrationHooks', 'WorkDataMaintenanceRuntimeHooks'];
+test('closing asks every owner of helper processes itself: each one can hold it, and one that is gone cannot', async () => {
+  const close = async hooks => { const f = stopFixture({ hooks }), pending = f.stop(); f.release(); try { return await pending; } finally { if (!f.events.includes('retired')) assert.equal(f.events.includes('listener'), false, 'the listener goes although a helper may still run'); } };
+  for (const name of [...STAY, ...GO]) for (const [what, helperMayStillRun] of [['it still runs', () => true], ['no answer', () => undefined], ['it fails', () => { throw Error('synthetic'); }], ['no question', 42]])
+    await assert.rejects(close({ [name]: { helperMayStillRun } }), /helper_uncertain/, name + ': ' + what);
+  await assert.rejects(close({ LocalSecretCrypto: {} }), /helper_uncertain/, 'the vault that lost its question');
+  // As it will be without the old encryption: neither its jobs nor its helpers are there.
+  assert.equal(await close({ WorkDataSetupHooks: {}, ...Object.fromEntries(GO.map(name => [name, {}])) }), true);
+});
+test('each owner is asked, also when another one has said yes already: the old host remembers what it has heard', async () => {
+  const asked = [], ask = (name, answer) => ({ helperMayStillRun: () => { asked.push(name); return answer; } }), f = stopFixture({ hooks: { MediaImageHooks: ask('picture', true), LocalSecretCrypto: ask('vault', true), MigrationHooks: ask('skills', true), WorkDataMaintenanceRuntimeHooks: ask('old jobs', false) } }), pending = f.stop(); f.release();
+  await assert.rejects(pending, /helper_uncertain/); assert.deepEqual(asked, ['picture', 'vault', 'skills', 'old jobs']);
+});
+test('in the program itself the vault and the pictures have the question, so that closing cannot lose it without a word', () => {
+  require('../lib/self-isolate-home');
+  const app = require('../lib/server-internals').loadServerInternals([...STAY, ...GO, 'WorkDataMaintenanceHooks', 'WorkDataSetupHooks']);
+  for (const name of STAY) assert.equal(app[name].helperMayStillRun(), false, name); assert.equal(app.WorkDataMaintenanceHooks.anyHelperMayStillRun(), false);
+  const own = Object.getOwnPropertyDescriptor(app.MediaImageHooks, 'helperMayStillRun'); try { Object.defineProperty(app.MediaImageHooks, 'helperMayStillRun', { ...own, value: () => true }); assert.equal(app.WorkDataMaintenanceHooks.helperMayStillRun(), true, 'the pictures are not heard'); } finally { Object.defineProperty(app.MediaImageHooks, 'helperMayStillRun', own); }
 });
 function kimiStopFixture(starting=false){
   const kimi=fs.readFileSync(path.join(__dirname,'../../ruyi-workbench/app/src/05b-kimi-bridge.js'),'utf8'),timers=new Map();let timer=0,kills=0,aborts=0,releaseClose,releaseStart;

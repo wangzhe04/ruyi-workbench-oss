@@ -200,14 +200,27 @@ test('serve selects under the existing OS owner before inner startup; an invalid
   for (const bad of [false, true]) {
     const f = await fixture(); if (bad) await fsp.writeFile(f.pointer, '{'); const events = [];
     const context = { path, fs, process, paths: f.paths, dataRoot: () => f.base, dataRootSource: () => 'default', resolveBindHost: () => '127.0.0.1', defaultDataRoots: () => ({ next: f.base, legacy: f.base }), lstatOrNull: () => null,
-      isDirectServeInvocation: () => false, ServerOwnership: { acquire: async () => { events.push('owner'); return f.owner; } }, WorkDataRootHooks: f.factory, WorkDataMaintenanceRuntimeHooks: {},
+      isDirectServeInvocation: () => false, ServerOwnership: { acquire: async () => { events.push('owner'); return f.owner; } }, WorkDataRootHooks: f.factory, WorkDataMaintenanceHooks: { anyHelperMayStillRun: () => false }, WorkDataMaintenanceRuntimeHooks: {},
       journalResumeRetirements: async () => { assert.equal(f.factory.ready(), true); events.push('retirements'); },
       MigrationHooks: {}, // Backup activation has separate production-owner coverage.
       startServerInner: async () => { assert.equal(f.factory.ready(), true); assert.equal(f.paths.data, f.factory.selected().root); events.push('inner'); return 'served'; },
       confirmDataRoot() {}, finishBootCliPathProbes: () => events.push('finish'), writeStartError: async () => events.push('error-write'), START_ERROR_KINDS: [], PrivacyCore: { configHooks: {} } };
     const start = vm.runInNewContext(functionBlock(source('13-http-router.js'), 'startServer') + '\nstartServer;', context);
-    if (bad) { await assert.rejects(start({})); assert.deepEqual(events, ['owner', 'finish']); }
+    if (bad) { await assert.rejects(start({}), error => /^work_data/.test(error.code)); assert.deepEqual(events, ['owner', 'finish']); }
     else { assert.equal(await start({}), 'served'); assert.deepEqual(events, ['owner', 'retirements', 'inner', 'finish']); }
+  }
+});
+test('a failed start hears of the vault and of the pictures itself: while one may still run no start error is written', async () => {
+  const router = source('13-http-router.js'), owners = source('13ag-work-data-maintenance.js'), no = () => false, yes = () => true, broken = () => { throw Error('synthetic'); };
+  for (const [what, vault, picture, written] of [['nobody', no, no, true], ['pictures not there', no, undefined, true], ['vault', yes, no, false], ['pictures', no, yes, false], ['vault cannot say', broken, no, false], ['pictures cannot say', no, broken, false]]) {
+    const f = await fixture('plain'), events = [], failure = Object.assign(Error('synthetic start failure'), { code: 'EIO' });
+    const context = { path, fs, process, paths: f.paths, dataRoot: () => f.base, dataRootSource: () => 'default', resolveBindHost: () => '127.0.0.1', defaultDataRoots: () => ({ next: f.base, legacy: f.base }), lstatOrNull: () => null,
+      isDirectServeInvocation: () => false, ServerOwnership: { acquire: async () => f.owner }, WorkDataRootHooks: f.factory, WorkDataMaintenanceHooks: {}, WorkDataMaintenanceRuntimeHooks: {}, MigrationHooks: {}, // as it will be without the old encryption
+      workDataInfrastructureFailureSet: false, LocalSecretCrypto: { helperMayStillRun: vault }, MediaImageHooks: picture ? { helperMayStillRun: picture } : {},
+      journalResumeRetirements: async () => {}, startServerInner: async () => { events.push('inner'); throw failure; },
+      confirmDataRoot() {}, finishBootCliPathProbes: () => events.push('finish'), writeStartError: async kind => events.push(kind), START_ERROR_KINDS: [], PrivacyCore: { configHooks: {} } };
+    const start = vm.runInNewContext(['workDataHelpersMayStillRun', 'workDataAnyHelperMayStillRun'].map(name => functionBlock(owners, name)).join('\n') + '\nWorkDataMaintenanceHooks.anyHelperMayStillRun = workDataAnyHelperMayStillRun;\n' + functionBlock(router, 'startServer') + '\nstartServer;', context);
+    await assert.rejects(start({}), error => error === failure, what); assert.deepEqual(events, written ? ['inner', 'startup-failed', 'finish'] : ['inner', 'finish'], what);
   }
 });
 test('one-shot config-reading CLI commands acquire/select first and keep ownership through config/audit flushes', async () => {

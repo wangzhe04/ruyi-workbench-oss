@@ -110053,12 +110053,8 @@ async function startServer(opts) {
     if (ownership.portable) process.once('exit', () => { void ownership.release(); });
     return result;
   } catch (error) {
-    // The joint host must keep the actual owner alive on native/source uncertainty.
-    // Do not enter an extra startup-error writer after that revocation.
-    if (typeof WorkDataMaintenanceRuntimeHooks.helperMayStillRun === 'function') {
-      let uncertain=true;try{uncertain=WorkDataMaintenanceRuntimeHooks.helperMayStillRun()!==false;}catch{}
-      if(uncertain)throw error;
-    }
+    // A helper process that may still run keeps the lock of the data folder, and no start error is written beside it.
+    if (WorkDataMaintenanceHooks.anyHelperMayStillRun() !== false) throw error;
     if (!WorkDataRootHooks.ready()) throw error; // Invalid authority must not trigger a startup error writer.
     const kind = error && START_ERROR_KINDS.includes(error.ruyiStartErrorKind) ? error.ruyiStartErrorKind : 'startup-failed';
     const recoveryHelp = (typeof workDataKeyGuidance === 'function' ? workDataKeyGuidance(error) : '') || (typeof PrivacyCore !== 'undefined' ? PrivacyCore.configHooks.startupGuidance?.(error) : '');
@@ -144191,7 +144187,18 @@ function workDataHelpersMayStillRun(){
     return inspect!==undefined&&(typeof inspect!=='function'||inspect.call(MediaImageHooks)!==false);
   }catch{return true;}
 }
-Object.assign(WorkDataMaintenanceHooks,{trackChild:workDataTrackChildClose,awaitChild:child=>workDataChildClosures.get(child)?.done||Promise.resolve(),
+// Every owner of helper processes, asked when the program closes (13ax) and when its start fails (13). Each one is asked, also
+// when another has said yes already: the host of the old encryption jobs remembers what it has heard. The last two go with
+// the old encryption: without the question they have no helpers. An owner that cannot answer counts as running.
+function workDataAnyHelperMayStillRun(){
+  let running=workDataHelpersMayStillRun();
+  try{if(LocalSecretCrypto.helperMayStillRun()!==false)running=true;}catch{running=true;}
+  for(const owner of [MigrationHooks,WorkDataMaintenanceRuntimeHooks])try{
+    const ask=owner.helperMayStillRun;if(ask!==undefined&&(typeof ask!=='function'||ask.call(owner)!==false))running=true;
+  }catch{running=true;}
+  return running;
+}
+Object.assign(WorkDataMaintenanceHooks,{anyHelperMayStillRun:workDataAnyHelperMayStillRun,trackChild:workDataTrackChildClose,awaitChild:child=>workDataChildClosures.get(child)?.done||Promise.resolve(),
   admitHelper:workDataAdmitHelper,prepareInfrastructure:workDataPrepareInfrastructure,resumeInfrastructure:workDataResumeInfrastructure,
   closeInfrastructure:workDataCloseInfrastructure,helperMayStillRun:workDataHelpersMayStillRun});
 WorkDataMaintenanceHooks.deferStewardWake = () => { workDataDeferredStewardWake = true; };
@@ -144201,6 +144208,75 @@ WorkDataMaintenanceHooks.schedulerTick = () => workDataMaintenance.accepting() ?
 WorkDataMaintenanceHooks.deferWake = (sessionId, reason) => { workDataDeferredAgentWakes.set(sessionId, reason); };
 InternalMcpHooks.Hooks.run = (work, owner) => workDataMaintenance.continueOwner(owner, work);
 MemoryCliHooks.Hooks.run = (work, owner) => workDataMaintenance.continueOwner(owner, work);
+// Every request passes here (handleApi). While a backup, a switch or a move pauses the program, a new request is refused
+// before anything is done for it, a GET as well: reading can write a cache. What running work needs to come to its end gets
+// through: the answer to its question, its stop button, its own tools. The body of such a request is read here, to find out
+// whose it is, and the route gets it from cachedBody (01 readJsonBody), because a body can be read only once.
+const WorkDataIntake = (() => {
+  // A body that is damaged or too large has the general codes: it has nothing to do with the pause.
+  const fail = (suffix, statusCode = 409) => { const code=(/^body_/.test(suffix)?'api.':'work_data_setup.')+suffix;return Object.assign(Error(code),{code,apiCode:code,statusCode,retry:false}); };
+  const object = value => !!value && typeof value === 'object' && !Array.isArray(value);
+  async function readJson(req, max = 16384) {
+    const chunks=[];let bytes=0;
+    try {
+      for await (const value of req) { const chunk=Buffer.from(value);bytes+=chunk.length;if(bytes>max) { chunk.fill(0);throw fail('body_too_large',413); }chunks.push(chunk); }
+      const raw=Buffer.concat(chunks,bytes);try { const text=raw.toString('utf8');if(!Buffer.from(text).equals(raw))throw fail('body_invalid',400);let parsed;
+        try { parsed=text.trim()?JSON.parse(text):{}; }catch { throw fail('body_invalid',400); }if(!object(parsed))throw fail('body_invalid',400);return parsed;
+      }finally {raw.fill(0);}
+    }finally {for(const chunk of chunks)chunk.fill(0);}
+  }
+  function create(host) {
+    const cachedBodies=new WeakMap();
+    const bypasses=(req,pathname)=>pathname==='/api/mcp/internal/request'||req.method==='POST'&&pathname==='/api/memory-cli'
+      ||req.method==='GET'&&pathname==='/api/events/stream'||req.method==='POST'&&pathname==='/api/bootstrap';
+    async function runHttp(req,pathname,work) {
+      if(host.maintenance.entered('http'))return work();
+      if(bypasses(req,pathname))return work(); // own signed grants, or finite setup; never wait for stream lifetime
+      if(host.maintenance.accepting())return host.maintenance.run('http',work);
+      // Only these finite receipt routes may read a body while closed. Every
+      // other request, including GETs that can rebuild caches, refuses before IO.
+      if(req.method!=='POST'||!host.receiptPath(pathname))throw fail('busy');
+      const body=await readJson(req,65536),owner=host.receiptOwner(pathname,body);if(!owner)throw fail('receipt_owner_unavailable');
+      cachedBodies.set(req,body);
+      try{return await host.maintenance.continueOwner(owner,()=>host.maintenance.run('http',work));}
+      finally{cachedBodies.delete(req);}
+    }
+    return Object.freeze({runHttp,bypasses,cachedBody:req=>cachedBodies.get(req)});
+  }
+  return Object.freeze({create,readJson});
+})();
+function workDataReceiptPath(pathname) {
+  return ['/api/stop','/api/chat/answer','/api/question/heartbeat','/api/permission/decision','/api/plan/decision'].includes(pathname)
+    || /^\/api\/missions\/[^/]+\/interventions\/[^/]+\/decision$/.test(pathname)||/^\/api\/agent-runs\/[^/]+$/.test(pathname)
+    || /^\/api\/sessions\/[^/]+\/background\/stop$/.test(pathname);
+}
+function workDataReceiptOwner(pathname,body) {
+  const proposedOwner=(live,sid,poolId)=>live&&live.run&&live.run.sessionId===sid&&!live.closing&&!live.stopRequested&&!live.ctrl?.signal?.aborted
+    && !(typeof AGENT_RUN_TERMINAL!=='undefined'&&AGENT_RUN_TERMINAL.has(live.run.status))
+    && typeof poolId==='string'&&poolId.length>0&&poolId.length<=128&&Array.isArray(live.run.taskPool)
+    && live.run.taskPool.some(item=>item&&item.id===poolId&&item.status==='proposed')?live:null;
+  if(pathname==='/api/stop'){const sid=safeSessionId(body.sessionId),checked=sid?sessionExecutionCheck(sid,body.expectedExecution):null;return checked?.ok?checked.owner:null;}
+  let entry;
+  if(pathname==='/api/chat/answer'||pathname==='/api/question/heartbeat')entry=pendingQuestions.get(String(body.questionId||body.toolUseId||''));
+  else if(pathname==='/api/permission/decision')entry=pendingPermissions.get(String(body.requestId||''));
+  else if(pathname==='/api/plan/decision')entry=pendingPlans.get(String(body.planId||''));
+  else {
+    const contract=/^\/api\/missions\/([^/]+)\/interventions\/([^/]+)\/decision$/.exec(pathname);
+    if(contract){let sid,id;try{sid=decodeURIComponent(contract[1]);id=decodeURIComponent(contract[2]);}catch{return null;}entry=pendingPermissions.get(id)||pendingQuestions.get(id)||pendingPlans.get(id);
+      if(!entry){if(!['approve','reject'].includes(body.action)||body.sessionId!==undefined&&body.sessionId!==sid)return null;const owners=[...activeAgentRuns.values()].filter(live=>proposedOwner(live,sid,id));return owners.length===1?owners[0]:null;}
+      if(entry.sessionId!==sid)return null;}
+    const run=/^\/api\/agent-runs\/([^/]+)$/.exec(pathname);
+    if(run){const live=activeAgentRuns.get(run[1]);if(['pool_approve','pool_reject'].includes(body.action))return proposedOwner(live,body.sessionId,body.poolId);return body.action==='stop'&&live?.run?.sessionId===body.sessionId?live:null;}
+    const background=/^\/api\/sessions\/([^/]+)\/background\/stop$/.exec(pathname);
+    if(background){let sid;try{sid=decodeURIComponent(background[1]);}catch{return null;}if(typeof body.id!=='string')return null;
+      if(body.id.startsWith('run:')){const live=activeAgentRuns.get(body.id.slice(4));return live?.run?.sessionId===sid?live:null;}
+      if(body.id.startsWith('shell:')){const shell=shellSessions.get(body.id.slice(6));return shell?.running&&shell.sessionId===sid?shell:null;}
+    }
+  }
+  if(!entry||body.sessionId!==undefined&&entry.sessionId!==body.sessionId)return null;
+  return turnSettlers.get(entry.sessionId)||null;
+}
+Object.assign(WorkDataSetupHooks,WorkDataIntake.create({maintenance:WorkDataMaintenanceHooks,receiptPath:workDataReceiptPath,receiptOwner:workDataReceiptOwner}));
 // The foundation probe already owns a late-bound host. Bind this same maintenance
 // owner here rather than creating a foundation -> bootstrap dependency cycle.
 PrivacyLocalDriveProbe.setHost({admitHelper:workDataAdmitHelper,trackChild:workDataTrackChildClose});
@@ -144773,8 +144849,8 @@ const WorkDataHandoffClaim = ((io, p, c) => {
     ACTIVATION_NAME, ACTIVATION_STAGE, validateActivation, decodeActivation });
 })(require('node:fs/promises'), require('node:path'), require('node:crypto'));
 
-// Setup owns admission and in-memory job progress. The cold worker owns all base
-// mutation, durable results and process handoff. A warm server never flips paths.
+// Setup owns the admission of its jobs and their progress in memory; the gate that every request passes is in 13ag.
+// The cold worker owns all base mutation, durable results and process handoff. A warm server never flips paths.
 const WorkDataSetup = (() => {
   const ID = /^[a-f0-9]{48}$/, SHA = /^[a-f0-9]{64}$/, PACKAGE = /^\/api\/work-data\/results\/[a-f0-9]{48}\/package$/;
   // 150 W14: the longest a maintenance job waits for already-admitted work before
@@ -144792,18 +144868,9 @@ const WorkDataSetup = (() => {
     return Object.freeze({generation:value.generation,id:value.id,mode:value.mode,sha256:value.sha256});
   }
   const same = (a,b) => a.generation===b.generation && a.id===b.id && a.mode===b.mode && a.sha256===b.sha256;
-  async function readJson(req, max = 16384) {
-    const chunks=[];let bytes=0;
-    try {
-      for await (const value of req) { const chunk=Buffer.from(value);bytes+=chunk.length;if(bytes>max) { chunk.fill(0);throw fail('body_too_large',413); }chunks.push(chunk); }
-      const raw=Buffer.concat(chunks,bytes);try { const text=raw.toString('utf8');if(!Buffer.from(text).equals(raw))throw fail('body_invalid',400);let parsed;
-        try { parsed=text.trim()?JSON.parse(text):{}; }catch { throw fail('body_invalid',400); }if(!object(parsed))throw fail('body_invalid',400);return parsed;
-      }finally {raw.fill(0);}
-    }finally {for(const chunk of chunks)chunk.fill(0);}
-  }
   function create(host) {
     if(host.infrastructure!==undefined&&(!host.infrastructure||['prepareInfrastructure','closeInfrastructure','resumeInfrastructure'].some(name=>typeof host.infrastructure[name]!=='function')))throw fail('infrastructure_unavailable',503);
-    const jobs=new Map(),cachedBodies=new WeakMap();let active=null,creating=false,receiving=false,desktopClosing=false,observedResult=null;
+    const jobs=new Map(),readJson=(req,max)=>WorkDataIntake.readJson(req,max);let active=null,creating=false,receiving=false,desktopClosing=false,observedResult=null;
     // 150 W14: draining waits for admitted work, never aborts it, but no longer
     // without bound. The view names who is still running, how many and for how
     // long; past the limit the job fails with drain_timeout, intake resumes and
@@ -145182,23 +145249,9 @@ const WorkDataSetup = (() => {
       return Object.freeze({id:value.id,operation:value.operation,state:'failed',createdAt:typeof value.createdAt==='string'?value.createdAt:null,cancellable:false,
         takeover:false,retry:false,error:value.error,operationMayHaveExecuted:false,recovered:true,...(reason?{reason}:{}),...(reason&&detail?{reasonDetail:detail}:{})});
     }
-    const bypasses=(req,pathname)=>pathname==='/api/mcp/internal/request'||req.method==='POST'&&pathname==='/api/memory-cli'
-      ||req.method==='GET'&&pathname==='/api/events/stream'||req.method==='POST'&&pathname==='/api/bootstrap';
-    async function runHttp(req,pathname,work) {
-      if(host.maintenance.entered('http'))return work();
-      if(bypasses(req,pathname))return work(); // own signed grants, or finite setup; never wait for stream lifetime
-      if(host.maintenance.accepting())return host.maintenance.run('http',work);
-      // Only these finite receipt routes may read a body while closed. Every
-      // other request, including GETs that can rebuild caches, refuses before IO.
-      if(req.method!=='POST'||!host.receiptPath(pathname))throw fail('busy');
-      const body=await readJson(req,65536),owner=host.receiptOwner(pathname,body);if(!owner)throw fail('receipt_owner_unavailable');
-      cachedBodies.set(req,body);
-      try{return await host.maintenance.continueOwner(owner,()=>host.maintenance.run('http',work));}
-      finally{cachedBodies.delete(req);}
-    }
-    return Object.freeze({submit,cancel,status,handle,runHttp,bypasses,closeForDesktop,cachedBody:req=>cachedBodies.get(req)});
+    return Object.freeze({submit,cancel,status,handle,closeForDesktop});
   }
-  return Object.freeze({create,authority,readJson});
+  return Object.freeze({create,authority});
 })();
 
 async function workDataSetupInspect() {
@@ -145247,37 +145300,6 @@ async function workDataSetupDirectories({base,backupDirectory,targetDirectory}) 
     throw Object.assign(Error(code),{code,apiCode:code,statusCode:kind==='uncertain'?503:400,retry:false});
   }
 }
-function workDataSetupReceiptPath(pathname) {
-  return ['/api/stop','/api/chat/answer','/api/question/heartbeat','/api/permission/decision','/api/plan/decision'].includes(pathname)
-    || /^\/api\/missions\/[^/]+\/interventions\/[^/]+\/decision$/.test(pathname)||/^\/api\/agent-runs\/[^/]+$/.test(pathname)
-    || /^\/api\/sessions\/[^/]+\/background\/stop$/.test(pathname);
-}
-function workDataSetupReceiptOwner(pathname,body) {
-  const proposedOwner=(live,sid,poolId)=>live&&live.run&&live.run.sessionId===sid&&!live.closing&&!live.stopRequested&&!live.ctrl?.signal?.aborted
-    && !(typeof AGENT_RUN_TERMINAL!=='undefined'&&AGENT_RUN_TERMINAL.has(live.run.status))
-    && typeof poolId==='string'&&poolId.length>0&&poolId.length<=128&&Array.isArray(live.run.taskPool)
-    && live.run.taskPool.some(item=>item&&item.id===poolId&&item.status==='proposed')?live:null;
-  if(pathname==='/api/stop'){const sid=safeSessionId(body.sessionId),checked=sid?sessionExecutionCheck(sid,body.expectedExecution):null;return checked?.ok?checked.owner:null;}
-  let entry;
-  if(pathname==='/api/chat/answer'||pathname==='/api/question/heartbeat')entry=pendingQuestions.get(String(body.questionId||body.toolUseId||''));
-  else if(pathname==='/api/permission/decision')entry=pendingPermissions.get(String(body.requestId||''));
-  else if(pathname==='/api/plan/decision')entry=pendingPlans.get(String(body.planId||''));
-  else {
-    const contract=/^\/api\/missions\/([^/]+)\/interventions\/([^/]+)\/decision$/.exec(pathname);
-    if(contract){let sid,id;try{sid=decodeURIComponent(contract[1]);id=decodeURIComponent(contract[2]);}catch{return null;}entry=pendingPermissions.get(id)||pendingQuestions.get(id)||pendingPlans.get(id);
-      if(!entry){if(!['approve','reject'].includes(body.action)||body.sessionId!==undefined&&body.sessionId!==sid)return null;const owners=[...activeAgentRuns.values()].filter(live=>proposedOwner(live,sid,id));return owners.length===1?owners[0]:null;}
-      if(entry.sessionId!==sid)return null;}
-    const run=/^\/api\/agent-runs\/([^/]+)$/.exec(pathname);
-    if(run){const live=activeAgentRuns.get(run[1]);if(['pool_approve','pool_reject'].includes(body.action))return proposedOwner(live,body.sessionId,body.poolId);return body.action==='stop'&&live?.run?.sessionId===body.sessionId?live:null;}
-    const background=/^\/api\/sessions\/([^/]+)\/background\/stop$/.exec(pathname);
-    if(background){let sid;try{sid=decodeURIComponent(background[1]);}catch{return null;}if(typeof body.id!=='string')return null;
-      if(body.id.startsWith('run:')){const live=activeAgentRuns.get(body.id.slice(4));return live?.run?.sessionId===sid?live:null;}
-      if(body.id.startsWith('shell:')){const shell=shellSessions.get(body.id.slice(6));return shell?.running&&shell.sessionId===sid?shell:null;}
-    }
-  }
-  if(!entry||body.sessionId!==undefined&&entry.sessionId!==body.sessionId)return null;
-  return turnSettlers.get(entry.sessionId)||null;
-}
 const workDataSetup = WorkDataSetup.create({restart:()=>DataBackupHooks.restart?.()||null,maintenance:WorkDataMaintenanceHooks,infrastructure:WorkDataMaintenanceHooks,inspect:workDataSetupInspect,validateDirectories:workDataSetupDirectories,
   workerReady:()=>{
     const hooks=typeof WorkDataMaintenanceRuntimeHooks==='undefined'?null:WorkDataMaintenanceRuntimeHooks;
@@ -145297,7 +145319,6 @@ const workDataSetup = WorkDataSetup.create({restart:()=>DataBackupHooks.restart?
       'cache-control':'no-store','x-content-type-options':'nosniff','connection':'close'});
     res.end(bytes,()=>{try{bytes.fill(0);}catch{ /* the socket owns the flushed copy */ }});
   },
-  receiptPath:workDataSetupReceiptPath,receiptOwner:workDataSetupReceiptOwner,
   // 151 阶段 3G:数据根体检与残留隔离(01ac)。hygieneBase 是当场重算的规范数据根,与 authority 绑定时的 canonicalBase 对表。
   hygiene:WorkDataRootHygiene,hygieneBase:()=>ServerOwnership.canonicalRoot(dataRoot())});
 Object.assign(WorkDataSetupHooks,workDataSetup);
@@ -153897,13 +153918,18 @@ const DataBackupHost = (() => {
 
   // ── what the page shows ─────────────────────────────────────────────────────────────────────────────────────────
   let placeSeen = null;
+  // After a switch or a move nothing is taken in until the program is opened again: the message box says so.
+  const restart = () => { const row = home.restart(); return row && { ...row, variable: explicitName(), desktop: desktopLifetimeBootstrap !== null }; };
+  // Whether new work is taken in, what is going on, and whether the program has to be opened again. Nothing is read from the
+  // disk for it: while the message box is locked it asks every few seconds, also when the data folder is just being moved.
+  const intake = () => ({ ok: true, maintenance: { phase: WorkDataMaintenanceHooks.status().phase, accepting: WorkDataMaintenanceHooks.accepting() }, job: view(job), restart: restart() });
   async function status({ measure = false } = {}) {
     if (!placeSeen || Date.now() - placeSeen.at > 15000) placeSeen = { at: Date.now(), value: await home.where() };
     const place = placeSeen.value, day = new Date().toISOString().slice(0, 10).replace(/-/g, ''), documents = path.join(userHome, 'Documents');
     // A name that is taken, by an earlier try of the same day for example, would only be refused.
     const free = base => { for (let n = 1; ; n++) { const dir = n > 1 ? base + '-' + n : base; if (n > 99 || ![dir, dir + '-components'].some(name => fs.existsSync(name))) return dir; } };
-    return { ok: true, place: { start: place.start, active: place.active, usual: place.usual, atHome: place.atHome, variable: place.explicit, mode: place.mode, leftovers: place.leftovers, unfinished: place.unfinished, obstacle: place.obstacle, desktop: desktopLifetimeBootstrap !== null },
-      suggested: { directory: path.join(fs.existsSync(documents) ? documents : userHome, '如意备份'), target: free(place.usual + '-restored-' + day), plain: free(place.usual + '-plain-' + day) }, job: view(job), restart: home.restart(), notice: home.notice(), converter: fs.existsSync(converterFile()), oldCopies: await home.oldCopies({ measure }) };
+    return { ...intake(), place: { start: place.start, active: place.active, usual: place.usual, atHome: place.atHome, variable: place.explicit, mode: place.mode, leftovers: place.leftovers, unfinished: place.unfinished, obstacle: place.obstacle, desktop: desktopLifetimeBootstrap !== null },
+      suggested: { directory: path.join(fs.existsSync(documents) ? documents : userHome, '如意备份'), target: free(place.usual + '-restored-' + day), plain: free(place.usual + '-plain-' + day) }, notice: home.notice(), converter: fs.existsSync(converterFile()), oldCopies: await home.oldCopies({ measure }) };
   }
   const text = (value, limit = 1024) => { if (value === undefined || value === null || value === '') return undefined; if (typeof value !== 'string' || value.length > limit) fail('request_invalid'); return value; };
   const argsFor = body => ({ backup: { directory: text(body.directory), password: text(body.password), include: Array.isArray(body.include) ? body.include.filter(name => Object.hasOwn(DataFolders.OPTIONAL, name)) : [], skipUnreadable: body.skipUnreadable === true },
@@ -153911,7 +153937,7 @@ const DataBackupHost = (() => {
     home: { keyPackage: text(body.keyPackage), password: text(body.password), acceptUnreadable: body.acceptUnreadable === true }, convert: { target: text(body.target), keyPackage: text(body.keyPackage), password: text(body.password), acceptUnreadable: body.acceptUnreadable === true } })[body.kind];
   async function handle(req, res, pathname) {
     try {
-      if (req.method === 'GET' && pathname === '/api/data-backup/status') { send(res, json(await status({ measure: /[?&]measure=1\b/.test(req.url) }))); return true; }
+      if (req.method === 'GET' && pathname === '/api/data-backup/status') { send(res, json(/[?&]brief=1\b/.test(req.url) ? intake() : await status({ measure: /[?&]measure=1\b/.test(req.url) }))); return true; }
       if (req.method === 'POST' && pathname === '/api/data-backup/scan') { const body = await readJsonBody(req) || {}; send(res, json({ ok: true, ...await backup.scan({ include: argsFor({ kind: 'backup', include: body.include }).include }) })); return true; }
       if (req.method === 'POST' && pathname === '/api/data-backup/inspect') { const body = await readJsonBody(req) || {}; send(res, json({ ok: true, ...await restore.inspect({ file: text(body.file), password: text(body.password) }) })); return true; }
       if (req.method === 'POST' && pathname === '/api/data-backup/jobs') { const body = await readJsonBody(req) || {}, args = argsFor(body); if (!args) fail('request_invalid'); send(res, json({ ok: true, job: start(body.kind, args) }, 202)); return true; }
@@ -153953,8 +153979,7 @@ const DataBackupHost = (() => {
     // Closing the window: a running job is given up; a switch or move that is done keeps its pause, which 13ax takes over.
     async closeForDesktop() { if (job?.state === 'running') { if (job.phase !== 'exchanging') job.abort.abort(new DOMException('cancelled', 'AbortError')); await job.done; } },
     takeLease: () => home.takeLease(),
-    // After a switch or a move nothing is taken in until the program is opened again: the message box says so (13ah status).
-    restart() { const row = home.restart(); return row && { ...row, variable: explicitName(), desktop: desktopLifetimeBootstrap !== null }; },
+    restart,
     // The start was refused. For data of the withdrawn encryption the converter is the way that always remains.
     async failedStartHelp(error) {
       if (process.argv[2] !== 'serve' || !/^work_data/.test(String(error?.code || error?.message || ''))) return '';
@@ -154134,8 +154159,8 @@ async function desktopLifetimeStop() {
   DesktopLifetimeDiagnostic.stage('setup');
   if(desktopLifetimeFailureSet||desktopLifetimeClient?.unknown())throw Error('desktop_lifetime.uncertain');
   desktopLifetimeStopping = true; desktopLifetimeDeferredForMaintenance = false;
-  // Setup serializes a pending submit/upload before cancelling its own uncommitted job.
-  if (await WorkDataSetupHooks.closeForDesktop() === false) { desktopLifetimeDeferredForMaintenance = true; return false; }
+  // Setup serializes a pending submit/upload before cancelling its own uncommitted job. Without the old encryption jobs (13ah) there is nothing to wait for.
+  if (await WorkDataSetupHooks.closeForDesktop?.() === false) { desktopLifetimeDeferredForMaintenance = true; return false; }
   if (typeof ServerOwnership !== 'undefined') ServerOwnership.announceClosing();   // 从这里起才真的在关:让位给维护交接时锁仍说「有人占着」
   DesktopLifetimeDiagnostic.stage('begin');
   // 3.2:备份一类作业在这里让路;已经切换或搬完的那一次握着停收新活的租约,直接接过来,不再要第二份(13bo takeLease)。
@@ -154154,16 +154179,14 @@ async function desktopLifetimeStop() {
   await lease.idle();
   lease.assertIdle();
   DesktopLifetimeDiagnostic.stage('first-helper-check');
-  if (LocalSecretCrypto.helperMayStillRun?.() !== false || MigrationHooks.helperMayStillRun?.() !== false
-    || WorkDataMaintenanceRuntimeHooks.helperMayStillRun?.() !== false) throw Error('desktop_lifetime.helper_uncertain');
+  if (WorkDataMaintenanceHooks.anyHelperMayStillRun() !== false) throw Error('desktop_lifetime.helper_uncertain');
   DesktopLifetimeDiagnostic.stage('http-close');
   if (!desktopLifetimeServer?.listening) throw Error('desktop_lifetime.listener_changed');
   await new Promise((resolve, reject) => { desktopLifetimeServer.close(error => error ? reject(error) : resolve()); desktopLifetimeServer.closeAllConnections(); });
   DesktopLifetimeDiagnostic.stage('second-idle');
   await lease.idle();
   DesktopLifetimeDiagnostic.stage('second-helper-check');
-  if (LocalSecretCrypto.helperMayStillRun?.() !== false || MigrationHooks.helperMayStillRun?.() !== false
-    || WorkDataMaintenanceRuntimeHooks.helperMayStillRun?.() !== false) throw Error('desktop_lifetime.helper_uncertain');
+  if (WorkDataMaintenanceHooks.anyHelperMayStillRun() !== false) throw Error('desktop_lifetime.helper_uncertain');
   DesktopLifetimeDiagnostic.stage('retire');
   lease.assertIdle(); lease.retire();
   DesktopLifetimeDiagnostic.stage('retired');

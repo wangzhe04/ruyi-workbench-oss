@@ -1879,12 +1879,8 @@ async function startServer(opts) {
     if (ownership.portable) process.once('exit', () => { void ownership.release(); });
     return result;
   } catch (error) {
-    // The joint host must keep the actual owner alive on native/source uncertainty.
-    // Do not enter an extra startup-error writer after that revocation.
-    if (typeof WorkDataMaintenanceRuntimeHooks.helperMayStillRun === 'function') {
-      let uncertain=true;try{uncertain=WorkDataMaintenanceRuntimeHooks.helperMayStillRun()!==false;}catch{}
-      if(uncertain)throw error;
-    }
+    // A helper process that may still run keeps the lock of the data folder, and no start error is written beside it.
+    if (WorkDataMaintenanceHooks.anyHelperMayStillRun() !== false) throw error;
     if (!WorkDataRootHooks.ready()) throw error; // Invalid authority must not trigger a startup error writer.
     const kind = error && START_ERROR_KINDS.includes(error.ruyiStartErrorKind) ? error.ruyiStartErrorKind : 'startup-failed';
     const recoveryHelp = (typeof workDataKeyGuidance === 'function' ? workDataKeyGuidance(error) : '') || (typeof PrivacyCore !== 'undefined' ? PrivacyCore.configHooks.startupGuidance?.(error) : '');

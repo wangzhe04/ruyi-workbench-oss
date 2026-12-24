@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 197 | 5755 | 5520 | 1245 | 74 | 0 | 1 |
+| 197 | 5757 | 5519 | 1243 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -182,10 +182,10 @@
 | 164 | `13ad-memory-cli-relay.js` | unclassified | 1 | 24 | 8 |
 | 165 | `13ae-cli-business-services.js` | unclassified | 6 | 70 | 14 |
 | 166 | `13af-internal-mcp-relay.js` | unclassified | 1 | 41 | 15 |
-| 167 | `13ag-work-data-maintenance.js` | unclassified | 19 | 93 | 26 |
+| 167 | `13ag-work-data-maintenance.js` | unclassified | 23 | 103 | 27 |
 | 168 | `13at-work-data-restore-uploads.js` | unclassified | 1 | 1 | 1 |
 | 169 | `13av-work-data-handoff-claim.js` | unclassified | 1 | 0 | 0 |
-| 170 | `13ah-work-data-setup.js` | unclassified | 6 | 33 | 12 |
+| 170 | `13ah-work-data-setup.js` | unclassified | 4 | 25 | 10 |
 | 171 | `13ai-work-data-worker.js` | unclassified | 1 | 3 | 3 |
 | 172 | `13aj-work-data-control.js` | unclassified | 1 | 1 | 1 |
 | 173 | `13al-work-data-maintenance-http.js` | unclassified | 1 | 3 | 1 |
@@ -208,7 +208,7 @@
 | 190 | `13bn-data-restore.js` | unclassified | 1 | 2 | 2 |
 | 191 | `13bo-data-home.js` | unclassified | 1 | 2 | 2 |
 | 192 | `13bp-data-backup-host.js` | unclassified | 1 | 42 | 14 |
-| 193 | `13ax-desktop-lifetime.js` | unclassified | 12 | 18 | 9 |
+| 193 | `13ax-desktop-lifetime.js` | unclassified | 12 | 15 | 8 |
 | 194 | `13ax-work-data-attachment-upload.js` | unclassified | 3 | 9 | 5 |
 | 195 | `13au-work-data-runtime-host.js` | unclassified | 2 | 19 | 15 |
 | 196 | `14-main.js` | entrypoint | 29 | 654 | 61 |
@@ -905,17 +905,18 @@
 | `13af-internal-mcp-relay.js` | `12-tool-dispatch.js` | backward | `toolCall` |
 | `13af-internal-mcp-relay.js` | `13ae-cli-business-services.js` | backward | `cliAgentLaunchService`, `cliAgentResultService`, `cliMissionService`, `cliPermissionService`, `cliQuestionService`, `cliTodoService` |
 | `13af-internal-mcp-relay.js` | `13f-native-tool-schemas.js` | backward | `MCP_TOOLS` |
-| `13ag-work-data-maintenance.js` | `00-boot.js` | backward | `DesktopLifetimeHooks`, `InternalMcpHooks`, `MediaImageHooks`, `MemoryCliHooks`, `SemanticRuntimeHooks`, `SessionFullTextHooks`, `WorkDataMaintenanceHooks`, `fs`, `paths`, `usageLedgerChain` |
-| `13ag-work-data-maintenance.js` | `01-config.js` | backward | `configMutateChain`, `configWriteChain`, `kimiMcpSyncChains`, `sessionWriteChains` |
+| `13ag-work-data-maintenance.js` | `00-boot.js` | backward | `DesktopLifetimeHooks`, `InternalMcpHooks`, `MediaImageHooks`, `MemoryCliHooks`, `MigrationHooks`, `SemanticRuntimeHooks`, `SessionFullTextHooks`, `WorkDataMaintenanceHooks`, `WorkDataMaintenanceRuntimeHooks`, `WorkDataSetupHooks`, `fs`, `paths`, `usageLedgerChain` |
+| `13ag-work-data-maintenance.js` | `01-config.js` | backward | `configMutateChain`, `configWriteChain`, `kimiMcpSyncChains`, `safeSessionId`, `sessionWriteChains` |
+| `13ag-work-data-maintenance.js` | `01j-local-crypto.js` | backward | `LocalSecretCrypto` |
 | `13ag-work-data-maintenance.js` | `02-session-store.js` | backward | `flushSessionIndex`, `inflightSessionIndex`, `interventionWriteChains`, `journalRevertChains`, `journalWriteChains`, `missionChangeWriteChains`, `missionContainerChains`, `pendingSessionIndex`, `sessionIndexChain`, `sessionIndexFlushTimer`, `sessionIndexRebuildsActive`, `sessionMetaDeferChains`, `sessionMutateChains`, `sessionNotesWriteChains`, `sessionScratchpadChains` |
 | `13ag-work-data-maintenance.js` | `03b-privacy-local-drive.js` | backward | `PrivacyLocalDriveProbe` |
-| `13ag-work-data-maintenance.js` | `04-permission-runtime.js` | backward | `ToolboxHooks`, `activeChildren`, `flushWorkbenchLogs`, `killAllMcpClients`, `logStream`, `turnOutcomePending`, `turnSettlers` |
+| `13ag-work-data-maintenance.js` | `04-permission-runtime.js` | backward | `ToolboxHooks`, `activeChildren`, `flushWorkbenchLogs`, `killAllMcpClients`, `logStream`, `pendingPermissions`, `pendingPlans`, `pendingQuestions`, `sessionExecutionCheck`, `turnOutcomePending`, `turnSettlers` |
 | `13ag-work-data-maintenance.js` | `04f-toolbox-services.js` | backward | `toolboxReconcileChain`, `toolboxServices` |
 | `13ag-work-data-maintenance.js` | `05-claude-engine.js` | backward | `voiceLexiconChains` |
 | `13ag-work-data-maintenance.js` | `05b-kimi-bridge.js` | backward | `kimiBridgeState`, `kimiHttpControllers`, `stopKimiServer` |
 | `13ag-work-data-maintenance.js` | `06-provider-engine.js` | backward | `engineTranscriptLedgerChain` |
 | `13ag-work-data-maintenance.js` | `06d-memory-domain.js` | backward | `agentInstructionChain`, `memoryItemWriteChains`, `memoryProposalStateChains`, `memoryUsageWriteChain` |
-| `13ag-work-data-maintenance.js` | `07-autonomy.js` | backward | `activeAgentRuns`, `agentRunWriteChains` |
+| `13ag-work-data-maintenance.js` | `07-autonomy.js` | backward | `AGENT_RUN_TERMINAL`, `activeAgentRuns`, `agentRunWriteChains` |
 | `13ag-work-data-maintenance.js` | `08-agent-runs.js` | backward | `agentRunEventChains` |
 | `13ag-work-data-maintenance.js` | `10-context-governance.js` | backward | `agentWakeTimers`, `scheduleAgentWake` |
 | `13ag-work-data-maintenance.js` | `11-native-tools.js` | backward | `backgroundJobChains`, `killAllShellSessions`, `shellSessions` |
@@ -932,16 +933,14 @@
 | `13ag-work-data-maintenance.js` | `13u-migration-center.js` | backward | `migrationChain` |
 | `13ag-work-data-maintenance.js` | `13w-external-bots.js` | backward | `externalBotActiveActors`, `externalBotChains`, `externalBotDeliveries`, `externalBotDiscoveryBusy`, `externalBotInflight`, `externalBotUnsettled`, `externalBotWakeWorker`, `externalBotWorkerAgain`, `externalBotWorkerBusy` |
 | `13ah-work-data-setup.js` | `00-boot.js` | backward | `DataBackupHooks`, `DesktopLifetimeHooks`, `URL`, `WorkDataMaintenanceHooks`, `WorkDataMaintenanceRuntimeHooks`, `WorkDataMaintenanceWorkerHooks`, `WorkDataRootHooks`, `WorkDataSetupHooks`, `crypto`, `dataRoot`, `fsp`, `json`, `nowIso`, `path`, `paths`, `runKeyedChain` |
-| `13ah-work-data-setup.js` | `01-config.js` | backward | `safeSessionId`, `send` |
+| `13ah-work-data-setup.js` | `01-config.js` | backward | `send` |
 | `13ah-work-data-setup.js` | `01ac-work-data-root-hygiene.js` | backward | `WorkDataRootHygiene` |
 | `13ah-work-data-setup.js` | `01g-server-ownership.js` | backward | `ServerOwnership` |
 | `13ah-work-data-setup.js` | `01t-work-data-recovery.js` | backward | `WorkDataRecovery` |
 | `13ah-work-data-setup.js` | `01v-work-data-manifest.js` | backward | `WorkDataManifest` |
 | `13ah-work-data-setup.js` | `01w-work-data-native-publish.js` | backward | `WorkDataNativePublish` |
 | `13ah-work-data-setup.js` | `01z-work-data-root-authority.js` | backward | `WorkDataRootAuthority` |
-| `13ah-work-data-setup.js` | `04-permission-runtime.js` | backward | `pendingPermissions`, `pendingPlans`, `pendingQuestions`, `sessionExecutionCheck`, `turnSettlers` |
-| `13ah-work-data-setup.js` | `07-autonomy.js` | backward | `AGENT_RUN_TERMINAL`, `activeAgentRuns` |
-| `13ah-work-data-setup.js` | `11-native-tools.js` | backward | `shellSessions` |
+| `13ah-work-data-setup.js` | `13ag-work-data-maintenance.js` | backward | `WorkDataIntake` |
 | `13ah-work-data-setup.js` | `13at-work-data-restore-uploads.js` | backward | `WorkDataRestoreUploads` |
 | `13ai-work-data-worker.js` | `00-boot.js` | backward | `DesktopLifetimeHooks` |
 | `13ai-work-data-worker.js` | `01w-work-data-native-publish.js` | backward | `WorkDataNativePublish` |
@@ -1026,9 +1025,8 @@
 | `13au-work-data-runtime-host.js` | `13av-work-data-handoff-claim.js` | backward | `WorkDataHandoffClaim` |
 | `13au-work-data-runtime-host.js` | `13aw-work-data-root-preference.js` | backward | `WorkDataRootPreference` |
 | `13aw-work-data-root-preference.js` | `00-boot.js` | backward | `BootRootPreference` |
-| `13ax-desktop-lifetime.js` | `00-boot.js` | backward | `DataBackupHooks`, `DesktopLifetimeHooks`, `ExternalBotHooks`, `MigrationHooks`, `SemanticRuntimeHooks`, `WorkDataMaintenanceHooks`, `WorkDataMaintenanceRuntimeHooks`, `WorkDataSetupHooks`, `desktopLifetimeBootstrap`, `fs` |
+| `13ax-desktop-lifetime.js` | `00-boot.js` | backward | `DataBackupHooks`, `DesktopLifetimeHooks`, `ExternalBotHooks`, `SemanticRuntimeHooks`, `WorkDataMaintenanceHooks`, `WorkDataSetupHooks`, `desktopLifetimeBootstrap`, `fs` |
 | `13ax-desktop-lifetime.js` | `01g-server-ownership.js` | backward | `ServerOwnership` |
-| `13ax-desktop-lifetime.js` | `01j-local-crypto.js` | backward | `LocalSecretCrypto` |
 | `13ax-desktop-lifetime.js` | `04-permission-runtime.js` | backward | `turnSettlers` |
 | `13ax-desktop-lifetime.js` | `06i-steward-core.js` | backward | `StewardHooks` |
 | `13ax-desktop-lifetime.js` | `07-autonomy.js` | backward | `activeAgentRuns` |

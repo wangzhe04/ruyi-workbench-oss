@@ -455,7 +455,7 @@ function startServerSandbox({ base, legacy, next, source, acquire, migrate }) {
     lstatOrNull: value => { try { return fs.lstatSync(value); } catch { return null; } },
     isDirectServeInvocation: () => true,
     ServerOwnership: { acquire: async () => { throw new Error('fallback acquire must not run'); }, canonicalRoot: async value => value },
-    WorkDataMaintenanceRuntimeHooks: { acquireServe: acquire },
+    WorkDataMaintenanceHooks: { anyHelperMayStillRun: () => false }, WorkDataMaintenanceRuntimeHooks: { acquireServe: acquire },
     WorkDataRootHooks: { bind: async () => ({ present: false }), ready: () => true },
     journalResumeRetirements: async () => {}, // This sandbox isolates root selection and legacy-migration admission.
     migrateLegacyDataRoot: migrate,

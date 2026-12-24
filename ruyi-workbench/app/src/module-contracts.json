@@ -38443,8 +38443,10 @@
       "file": "13ag-work-data-maintenance.js",
       "layer": "unclassified",
       "provides": [
+        "WorkDataIntake",
         "WorkDataMaintenance",
         "workDataAdmitHelper",
+        "workDataAnyHelperMayStillRun",
         "workDataChildClosures",
         "workDataCloseInfrastructure",
         "workDataDeferredAgentWakes",
@@ -38460,6 +38462,8 @@
         "workDataInfrastructureTicket",
         "workDataMaintenance",
         "workDataPrepareInfrastructure",
+        "workDataReceiptOwner",
+        "workDataReceiptPath",
         "workDataResumeInfrastructure",
         "workDataTrackChildClose"
       ],
@@ -38501,6 +38505,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "MigrationHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "paths",
           "kinds": [
             "read"
@@ -38535,6 +38546,20 @@
           ]
         },
         {
+          "provider": "00-boot.js",
+          "symbol": "WorkDataMaintenanceRuntimeHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "WorkDataSetupHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "01-config.js",
           "symbol": "configMutateChain",
           "kinds": [
@@ -38557,7 +38582,21 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "safeSessionId",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "sessionWriteChains",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01j-local-crypto.js",
+          "symbol": "LocalSecretCrypto",
           "kinds": [
             "read"
           ]
@@ -38704,6 +38743,34 @@
         },
         {
           "provider": "04-permission-runtime.js",
+          "symbol": "pendingPermissions",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "pendingPlans",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "pendingQuestions",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "sessionExecutionCheck",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
           "symbol": "ToolboxHooks",
           "kinds": [
             "read"
@@ -38803,6 +38870,13 @@
         {
           "provider": "07-autonomy.js",
           "symbol": "activeAgentRuns",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "AGENT_RUN_TERMINAL",
           "kinds": [
             "read"
           ]
@@ -39148,9 +39222,7 @@
         "WorkDataSetup",
         "workDataSetup",
         "workDataSetupDirectories",
-        "workDataSetupInspect",
-        "workDataSetupReceiptOwner",
-        "workDataSetupReceiptPath"
+        "workDataSetupInspect"
       ],
       "requires": [
         {
@@ -39268,13 +39340,6 @@
         },
         {
           "provider": "01-config.js",
-          "symbol": "safeSessionId",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
           "symbol": "send",
           "kinds": [
             "call"
@@ -39323,57 +39388,8 @@
           ]
         },
         {
-          "provider": "04-permission-runtime.js",
-          "symbol": "pendingPermissions",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "pendingPlans",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "pendingQuestions",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "sessionExecutionCheck",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "turnSettlers",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "activeAgentRuns",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "AGENT_RUN_TERMINAL",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "11-native-tools.js",
-          "symbol": "shellSessions",
+          "provider": "13ag-work-data-maintenance.js",
+          "symbol": "WorkDataIntake",
           "kinds": [
             "read"
           ]
@@ -41065,13 +41081,6 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "MigrationHooks",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
           "symbol": "SemanticRuntimeHooks",
           "kinds": [
             "read"
@@ -41086,13 +41095,6 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "WorkDataMaintenanceRuntimeHooks",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
           "symbol": "WorkDataSetupHooks",
           "kinds": [
             "read"
@@ -41101,13 +41103,6 @@
         {
           "provider": "01g-server-ownership.js",
           "symbol": "ServerOwnership",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "01j-local-crypto.js",
-          "symbol": "LocalSecretCrypto",
           "kinds": [
             "read"
           ]
