@@ -3209,6 +3209,7 @@
         "BRIDGED_SCRIPT_TOOLS",
         "BRIDGED_WRITE_AUDIT_EXEMPT",
         "BRIDGED_WRITE_NAME_PATTERN",
+        "CLI_WRITE_TOOLS",
         "CODE_EDITOR_ASSOCIATION_EXTS",
         "CODE_EDITOR_KINDS",
         "EXTERNAL_DIFF_CACHE_TTL_MS",
@@ -3257,6 +3258,7 @@
         "buildRevealSpawn",
         "classifyCodeEditorExecutable",
         "cleanupExternalDiffCache",
+        "cliWriteTarget",
         "codeEditorLabel",
         "componentResultOf",
         "consumerCeilingRoots",
@@ -8094,6 +8096,13 @@
         {
           "provider": "03-bridge-guard.js",
           "symbol": "buildOpenSpawn",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "cliWriteTarget",
           "kinds": [
             "call"
           ]
@@ -37758,6 +37767,20 @@
         {
           "provider": "03-bridge-guard.js",
           "symbol": "bridgedReadPathGate",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "CLI_WRITE_TOOLS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "cliWriteTarget",
           "kinds": [
             "call"
           ]

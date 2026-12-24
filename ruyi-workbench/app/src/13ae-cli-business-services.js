@@ -334,6 +334,13 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
         }
       }
     }
+    // Claude Code 自己的写文件工具:不许写的位置当场拒,工作文件夹外面的每一次都由人来答(03 cliWriteTarget)。
+    const writeTarget = CLI_WRITE_TOOLS.includes(String(body.toolName || '')) ? await cliWriteTarget(body.input, { session: reg.session, config }, 'cli_write') : {};
+    ownerCheck();
+    if (writeTarget.refusal) {
+      logEvent({ kind: 'permission_bridge_path_deny', sessionId, tool: String(body.toolName), code: writeTarget.refusal.code || '' });
+      return (json({ behavior: 'deny', message: writeTarget.refusal.error, requestId }));
+    }
     // v0.8-S4b: mirror the native path — carry tier + revertible so the popup renders the badge + the
     // revertibility line for CLI-bridge permission prompts too. The CLI reports its own tool names (Edit/
     // Write/Bash/…); toolIsRevertible only matches the workbench file_* set, so a native CLI Edit shows
@@ -362,7 +369,7 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
       // 裸 {behavior:'allow'} 会被 CLI 判 invalid_union 拒掉 → 回显原始输入。
       if (grantHit) return (json({ behavior: 'allow', updatedInput: body.input || {} }));
     }
-    const facts = permissionCardFacts(body.toolName, bridgeTier, body.input);   // 为什么问(含「带着大段数据往外发」):与原生引擎同一份事实
+    const facts = { ...permissionCardFacts(body.toolName, bridgeTier, body.input), ...(writeTarget.alwaysAsk ? { alwaysAsk: true } : {}) };   // 为什么问(含「带着大段数据往外发」):与原生引擎同一份事实
     ownerCheck(); reg.onEvent({ type: 'permission_request', requestId, toolName: body.toolName, input: body.input, tier: bridgeTier, revertible: toolIsRevertible(body.toolName), ...facts });
     registerIntervention(sessionId, 'permission', requestId, {
       toolName: String(body.toolName || ''), tier: bridgeTier, revertible: toolIsRevertible(body.toolName),
@@ -376,7 +383,7 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
     const decision = await new Promise(resolve => {
       // 128f-⑪:「等多久」问 04 的 permissionWaitMs(修前这一支只认 config,定时线程上的 CLI 引擎也是 120 s)。
       const baseMs = permissionWaitMs(sessionId, config, reg && reg.session);
-      const entry = { resolve, sessionId, timer: null, deadlineAt: Date.now() + baseMs, carriesData: facts.carriesData === true };
+      const entry = { resolve, sessionId, timer: null, deadlineAt: Date.now() + baseMs, carriesData: facts.carriesData === true, alwaysAsk: facts.alwaysAsk === true };
       registerInterventionConsumer(entry, sessionId, { reg, owner: reg.executionOwner, assert: ownerCheck, isClosed, input: body.input, inputOf: () => body.input });
       const clearExpiredOwner = () => {
         if (ownerAlive()) return false;

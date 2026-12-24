@@ -1117,13 +1117,15 @@ async function handleKimiAcpPermissionRequest(params, context) {
       : null;
     let acceptEditsAuto = Boolean(acceptEditsCandidate && acceptEditsCandidate.ok === true);
     const autoEditRequested = acceptEditsAuto;
+    // 写到工作文件夹外面的(或看不出写到哪儿的),每一次都由人来答;不许写的位置仍由写文件那一步拒。计划文件是 Kimi 自己的,照旧。
+    const alwaysAsk = tier === 'edit' && !await resolveKimiAcpPlanFilePath(input.path, context) && Object.keys(await cliWriteTarget({ path: input.path }, context, 'kimi_acp_ask')).length > 0;
     // Native ACP still expects a permission outcome even though Ruyi's acceptEdits policy has already
     // authorized this exact Write/Edit operation. Return allow_once only; never manufacture a session
     // grant, and leave question/plan/exec/unknown requests on the normal interactive path.
     let decision = acceptEditsAuto
       ? { behavior: 'allow', scope: 'once', kimiAutoEdit: true }
       : await requestNativePermission(
-        context.session.id, title, input, context.onEvent, permissionWaitMs(context.session.id, context.config, context.session), tier, undefined, { reg: context.reg, owner: context.reg?.executionOwner, signal: context.requestSignal }   // 128f-⑪
+        context.session.id, title, input, context.onEvent, permissionWaitMs(context.session.id, context.config, context.session), tier, undefined, { alwaysAsk, reg: context.reg, owner: context.reg?.executionOwner, signal: context.requestSignal }   // 128f-⑪
       );
     // A native agent that omits allow_once cannot be safely auto-approved: selecting allow_always would
     // widen the scope beyond Ruyi's acceptEdits policy. Fall back to the ordinary UI permission request.
@@ -1132,7 +1134,7 @@ async function handleKimiAcpPermissionRequest(params, context) {
     if (autoEditFallback) {
       acceptEditsAuto = false;
       decision = await requestNativePermission(
-        context.session.id, title, input, context.onEvent, permissionWaitMs(context.session.id, context.config, context.session), tier, undefined, { reg: context.reg, owner: context.reg?.executionOwner, signal: context.requestSignal }   // 128f-⑪
+        context.session.id, title, input, context.onEvent, permissionWaitMs(context.session.id, context.config, context.session), tier, undefined, { alwaysAsk, reg: context.reg, owner: context.reg?.executionOwner, signal: context.requestSignal }   // 128f-⑪
       );
     }
     if (!decision || decision.behavior !== 'allow') {
@@ -1144,7 +1146,7 @@ async function handleKimiAcpPermissionRequest(params, context) {
     }
     // "This thread" for a web tool stays with Ruyi. Kimi would never ask again after allow_always, also not for an address that carries data.
     const webTool = String(toolCall.kind || '').toLowerCase() === 'fetch' || /^(fetchurl|web_?fetch|web_?search)$/i.test(title.replace(/^.+?__/, ''));
-    const explicitSession = decision.scope === 'session' && !webTool && (!autoEditRequested || autoEditFallback);
+    const explicitSession = decision.scope === 'session' && !webTool && !alwaysAsk && (!autoEditRequested || autoEditFallback);
     const wantedKind = autoEditRequested ? 'allow_once' : (explicitSession ? 'allow_always' : 'allow_once');
     // Exact scope matching is fail-closed for a once decision: never turn a user's one-shot approval into
     // an ACP allow_always merely because that is the only advertised option. A requested session scope may
@@ -1502,9 +1504,10 @@ async function ensureKimiAcpOperationPermission(context, kind, input) {
   if (consumeKimiAcpApproval(context, kind === 'write' ? 'write' : 'terminal', input)) return;
   const visibleInput = input && typeof input === 'object' && !Array.isArray(input) ? { ...input } : input;
   if (visibleInput && typeof visibleInput === 'object') delete visibleInput.__kimiAcpNativeBashWrapper;
+  const alwaysAsk = kind !== 'terminal' && Object.keys(await cliWriteTarget({ path: input.path }, context, 'kimi_acp_ask')).length > 0;
   const decision = await requestNativePermission(
     context.session.id, kind === 'terminal' ? 'Bash' : 'Write', visibleInput,
-    context.onEvent, permissionWaitMs(context.session.id, context.config, context.session), kind === 'terminal' ? 'exec' : 'edit', undefined, { reg: context.reg, owner: context.reg?.executionOwner, signal: context.requestSignal }   // 128f-⑪
+    context.onEvent, permissionWaitMs(context.session.id, context.config, context.session), kind === 'terminal' ? 'exec' : 'edit', undefined, { alwaysAsk, reg: context.reg, owner: context.reg?.executionOwner, signal: context.requestSignal }   // 128f-⑪
   );
   if (!decision || decision.behavior !== 'allow') throw kimiAcpRequestError(-32000, 'Operation denied by user');
   if (decision.scope === 'session') {

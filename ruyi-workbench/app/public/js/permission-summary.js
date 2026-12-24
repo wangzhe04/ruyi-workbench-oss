@@ -67,6 +67,10 @@ const webField = tool => { const bare = String(tool || '').replace(/^.*__/, '');
 const siteOf = text => { try { return new URL(text.trim()).host; } catch { return ''; } };
 // 代叫工具（tool_invoke_*，经命令行引擎来时带前缀）：真正要跑的是参数里点名的那一个，对它点一次头不能算到下一次头上。
 export const isToolProxy = tool => /(?:^|__)tool_invoke_/.test(String(tool || ''));
+// 对这一条点的头，能不能也算到别的请求头上。执行档的、带着大段数据往外发的、服务端说每次都要问的（写到工作文件夹外面）都不行。
+export const consentSpreads = payload => permissionTier(payload?.tier) !== 'exec' && payload?.carriesData !== true && payload?.alwaysAsk !== true;
+// 「这条线程里不再问我」作不作数：代叫的也不行，点过一次头，同一档里不相干的目标就都放行了。
+export const consentLasts = payload => !isToolProxy(payload?.toolName) && consentSpreads(payload);
 export const isCommandTool = tool => Object.hasOwn(COMMAND_TOOLS, tool) || webField(tool) !== '';
 // 这些字段屏上有（下面那句话、预览或文件夹），或者不改变会发生什么。别的字段一旦有值，就不能说「全在这里了」。
 const TOLD_FIELDS = Object.freeze({

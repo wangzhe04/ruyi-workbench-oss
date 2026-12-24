@@ -896,6 +896,66 @@ test('⑰ 两个窗口都在替他答：慢的那一个发现已经答过，不�
   assert.deepEqual(toasts().map(x => x.kind), ['err'], '自己按的那一下照旧要说');
 });
 
+test('⑰ 「这条线程里不再问我」只管同一档、工作文件夹里的：写到外面的、要执行的，都等人来答', async ctx => {
+  for (const tool of ['Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'WriteFile', 'StrReplaceFile']) {
+    const desk = await promptDesk(ctx), ids = n => tool + n, sid = 's-' + tool;
+    const ask = (n, tier, extra) => desk.domain.handlePermissionRequest({ requestId: ids(n), toolName: tool, tier, revertible: false, input: { file_path: 'C:\\w\\a.md' }, ...extra }, sid);
+    const { state } = await load('state.js');
+    state.currentSession = { id: sid, title: tool, cwd: 'C:\\w' };
+    state.sessions = [state.currentSession];
+    ask(1, 'edit');
+    ask(2, 'edit', { alwaysAsk: true });               // 点头的那一刻已经排着的
+    ask(3, 'edit');
+    sessionBox(desk.window()).checked = true;
+    await desk.allow();
+    assert.deepEqual(desk.decided, [ids(1) + ' allow', ids(3) + ' allow'], tool + '：排着的只放行同样的那一条');
+    desk.domain.settlePrompt(ids(2));
+    ask(4, 'edit');
+    await flush();
+    assert.deepEqual(desk.decided.slice(2), [ids(4) + ' allow'], tool + '：工作文件夹里的第二次照旧不问');
+    for (const [n, tier, extra] of [[5, 'edit', { alwaysAsk: true }], [6, 'exec', {}]]) {
+      ask(n, tier, extra);                               // 本页的事件流
+      await flush();
+      assert.equal(desk.window()?.dataset.interventionId, ids(n), tool + ' ' + tier);
+      assert.equal(sessionBox(desk.window()), null, '也不给「不再问我」');
+      desk.domain.settlePrompt(ids(n));
+      desk.pending = [desk.row(ids(n + 10), sid, tool, tier, extra)];   // 登记簿：管家、定时任务起的回合
+      await desk.reconcile();
+      assert.equal(desk.window()?.dataset.interventionId, ids(n + 10), tool + ' ' + tier + '（登记簿）');
+      desk.pending = [];
+      desk.domain.settlePrompt(ids(n + 10));
+    }
+    assert.equal(desk.decided.length, 3, tool);
+  }
+});
+
+test('⑰ 对「读」点的头不算到同名的「改」上；反过来算', async ctx => {
+  const desk = await promptDesk(ctx);
+  desk.ask('p1', 'notes__sync', 'read');
+  sessionBox(desk.window()).checked = true;
+  await desk.allow();
+  desk.ask('p2', 'notes__sync', 'edit');
+  assert.equal(desk.window()?.dataset.interventionId, 'p2');
+  sessionBox(desk.window()).checked = true;
+  await desk.allow();
+  desk.ask('p3', 'notes__sync', 'read');
+  await flush();
+  assert.deepEqual(desk.decided, ['p1 allow', 'p2 allow', 'p3 allow']);
+});
+
+test('⑰ 小窗的「都允许」：写到工作文件夹外面的不算在里面，之后的也照问', async ctx => {
+  const desk = await promptDesk(ctx);
+  desk.pending = [desk.row('p1', 's2', 'Write', 'edit'), desk.row('p2', 's2', 'Write', 'edit'), desk.row('p3', 's2', 'Write', 'edit', { alwaysAsk: true })];
+  await desk.reconcile();
+  desk.settle();
+  desk.dock().querySelector('.pd-bulk').click();
+  await flush();
+  assert.deepEqual(desk.decided, ['p1 allow', 'p2 allow']);
+  desk.pending = [desk.row('p4', 's2', 'Write', 'edit', { alwaysAsk: true }), desk.row('p5', 's2', 'Write', 'edit')];
+  await desk.reconcile();
+  assert.deepEqual(desk.decided, ['p1 allow', 'p2 allow', 'p5 allow']);
+});
+
 test('⑰ 替他答的那一发没送到：申请不丢，照常摆出来', async ctx => {
   const desk = await promptDesk(ctx);
   desk.ask('p1', 'file_write', 'edit');

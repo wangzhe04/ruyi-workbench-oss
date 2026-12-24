@@ -1,6 +1,6 @@
 'use strict';
 import { createPressGuard } from './prompt-press.js';
-import { isToolProxy } from './permission-summary.js';
+import { consentSpreads, isToolProxy } from './permission-summary.js';
 
 // prompt-queue.js — 「等你处理」队列（135，用户 2026-09-23：多条提问／权限同时来时依次排队，
 // 最小化到右下角小窗并显示每条的等待时长；要考虑权限申请很多的情况）。
@@ -73,13 +73,12 @@ export function groupQueue(ordered) {
   return [...groups.entries()].map(([sessionId, rows]) => ({ sessionId, rows }));
 }
 
-// 纯函数：一组里可以「都允许」的工具 —— 只读/编辑档、同一工具 ≥2 条。执行/桌面档、带着大段数据的联网请求永远逐条按。
+// 纯函数：一组里可以「都允许」的工具 —— 只读/编辑档、同一工具 ≥2 条。执行/桌面档、带着大段数据的联网请求、写到工作文件夹外面的永远逐条按。
 export function bulkAllowCandidates(rows) {
   const byTool = new Map();
   for (const item of rows) {
     if (item.type !== 'permission') continue;
-    const tier = String(item.payload && item.payload.tier || '');
-    if (tier !== 'read' && tier !== 'edit' || item.payload.carriesData === true) continue;
+    if (!consentSpreads(item.payload)) continue;
     const tool = String(item.payload && item.payload.toolName || '');
     if (!tool) continue;
     if (!byTool.has(tool)) byTool.set(tool, []);
@@ -98,7 +97,7 @@ function registerItem(iv, nowMs) {
     requestedAt: Date.parse(iv.requestedAt) || nowMs,
     deadlineAt: Number(iv.deadlineAt) || 0,
     payload: iv.type === 'permission'
-      ? { requestId: String(iv.id), toolName: iv.toolName, displayTarget: iv.displayTarget, tier: iv.tier, revertible: iv.revertible === true, ownFolder: iv.ownFolder === true, carriesData: iv.carriesData === true, exemptCategories: iv.exemptCategories, input: iv.input || {} }
+      ? { requestId: String(iv.id), toolName: iv.toolName, displayTarget: iv.displayTarget, tier: iv.tier, revertible: iv.revertible === true, ownFolder: iv.ownFolder === true, carriesData: iv.carriesData === true, alwaysAsk: iv.alwaysAsk === true, exemptCategories: iv.exemptCategories, input: iv.input || {} }
       : { questions: Array.isArray(iv.questions) ? iv.questions : [], context: iv.context || '' },
   };
 }

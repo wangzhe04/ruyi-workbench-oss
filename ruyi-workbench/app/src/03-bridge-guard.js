@@ -1348,6 +1348,31 @@ async function preflightWriteBoundary(toolName, args, ctx) {
   }
   return null;
 }
+// 命令行引擎(Claude Code / Kimi Code)自己写文件,问权限时报的是一个工具名加路径。这里看清这一次写到哪儿:
+//   { refusal }         自动执行 / 系统 / 应用内部的位置 —— 与原生 file_write 同一道地板;
+//   { alwaysAsk: true } 工作文件夹外面、应用自己的文件夹里,或者看不出写到哪儿 —— 每一次都由人来答,「这条线程里不再问我」不算数;
+//   {}                  工作文件夹里。
+// 判的是「在不在工作文件夹里」本身,所以不吃宽写档,也不吃「允许工作区外读写」。带了几个路径字段就都看:引擎认哪一个这里说不准。
+const CLI_WRITE_TOOLS = Object.freeze(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
+async function cliWriteTarget(input, ctx, tool) {
+  const targets = ['file_path', 'notebook_path', 'path', 'filePath'].map(key => input && input[key]).filter(value => typeof value === 'string' && value.trim()).map(value => value.trim());
+  let alwaysAsk = !targets.length;
+  const session = ctx && ctx.session || null;
+  for (const target of targets) {
+    if (!path.isAbsolute(target)) { alwaysAsk = true; continue; }
+    try {
+      const g = await guardFileToolPath(target, { session, config: { ...(ctx && ctx.config), allowOutsideWorkspace: false }, effectivePermissionMode: 'default' }, { tool, write: true });
+      if (!g.ok && g.error !== OUTSIDE_WORKSPACE_WRITE_ERROR && g.error !== UNC_DENIED_ERROR) return { refusal: g };
+      if (!g.ok) { alwaysAsk = true; continue; }
+      // 应用自己的文件夹算可写的位置,不等于工作文件夹:只有线程本来就在那里面干活时,它自己那个文件夹才算。
+      const own = [dataRoot(), _dataRootReal, ...dataRootAliases()].filter(Boolean);
+      if (!pathWithinAnyRoot(g.absPath, own)) continue;
+      const cwd = session && session.cwd ? await realpathForContainment(path.resolve(session.cwd)) : '';
+      if (!cwd || !pathWithinAnyRoot(cwd, own) || !pathWithinRoot(g.absPath, cwd)) alwaysAsk = true;
+    } catch { alwaysAsk = true; }
+  }
+  return alwaysAsk ? { alwaysAsk: true } : {};
+}
 // 安全修复(审计 A②):桥接(ACC 等)的【读文件内容】族工具走与原生 file_read 同一道读边界。
 // 修前 read_file / list_directory / file_info / ocr_image 在 read 档(任何权限模式都零弹窗放行),却从不经
 // guardFileToolPath —— 远端模型一句话就能读 <dataRoot>\config.json(API 密钥)、runtime.json(回环令牌)、

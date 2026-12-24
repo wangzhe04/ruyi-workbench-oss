@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 194,
-    "providedSymbols": 5727,
-    "requiredSymbols": 5510,
+    "providedSymbols": 5729,
+    "requiredSymbols": 5513,
     "edges": 1237,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -3307,6 +3307,7 @@
         "BRIDGED_SCRIPT_TOOLS",
         "BRIDGED_WRITE_AUDIT_EXEMPT",
         "BRIDGED_WRITE_NAME_PATTERN",
+        "CLI_WRITE_TOOLS",
         "CODE_EDITOR_ASSOCIATION_EXTS",
         "CODE_EDITOR_KINDS",
         "EXTERNAL_DIFF_CACHE_TTL_MS",
@@ -3355,6 +3356,7 @@
         "buildRevealSpawn",
         "classifyCodeEditorExecutable",
         "cleanupExternalDiffCache",
+        "cliWriteTarget",
         "codeEditorLabel",
         "componentResultOf",
         "consumerCeilingRoots",
@@ -8284,6 +8286,13 @@
         {
           "provider": "03-bridge-guard.js",
           "symbol": "buildOpenSpawn",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "cliWriteTarget",
           "kinds": [
             "call"
           ]
@@ -38100,6 +38109,20 @@
         },
         {
           "provider": "03-bridge-guard.js",
+          "symbol": "CLI_WRITE_TOOLS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "cliWriteTarget",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
           "symbol": "existsExecutableAsync",
           "kinds": [
             "call"
@@ -48970,6 +48993,7 @@
       "symbols": [
         "buildAttachmentPrompt",
         "buildOpenSpawn",
+        "cliWriteTarget",
         "cwdWarning",
         "fileAllowedRoots",
         "guardFileToolPath",
@@ -53772,7 +53796,9 @@
       "from": "13ae-cli-business-services.js",
       "to": "03-bridge-guard.js",
       "symbols": [
+        "CLI_WRITE_TOOLS",
         "bridgedReadPathGate",
+        "cliWriteTarget",
         "existsExecutableAsync",
         "normalizeCwd"
       ],

@@ -26670,6 +26670,31 @@ async function preflightWriteBoundary(toolName, args, ctx) {
   }
   return null;
 }
+// 命令行引擎(Claude Code / Kimi Code)自己写文件,问权限时报的是一个工具名加路径。这里看清这一次写到哪儿:
+//   { refusal }         自动执行 / 系统 / 应用内部的位置 —— 与原生 file_write 同一道地板;
+//   { alwaysAsk: true } 工作文件夹外面、应用自己的文件夹里,或者看不出写到哪儿 —— 每一次都由人来答,「这条线程里不再问我」不算数;
+//   {}                  工作文件夹里。
+// 判的是「在不在工作文件夹里」本身,所以不吃宽写档,也不吃「允许工作区外读写」。带了几个路径字段就都看:引擎认哪一个这里说不准。
+const CLI_WRITE_TOOLS = Object.freeze(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
+async function cliWriteTarget(input, ctx, tool) {
+  const targets = ['file_path', 'notebook_path', 'path', 'filePath'].map(key => input && input[key]).filter(value => typeof value === 'string' && value.trim()).map(value => value.trim());
+  let alwaysAsk = !targets.length;
+  const session = ctx && ctx.session || null;
+  for (const target of targets) {
+    if (!path.isAbsolute(target)) { alwaysAsk = true; continue; }
+    try {
+      const g = await guardFileToolPath(target, { session, config: { ...(ctx && ctx.config), allowOutsideWorkspace: false }, effectivePermissionMode: 'default' }, { tool, write: true });
+      if (!g.ok && g.error !== OUTSIDE_WORKSPACE_WRITE_ERROR && g.error !== UNC_DENIED_ERROR) return { refusal: g };
+      if (!g.ok) { alwaysAsk = true; continue; }
+      // 应用自己的文件夹算可写的位置,不等于工作文件夹:只有线程本来就在那里面干活时,它自己那个文件夹才算。
+      const own = [dataRoot(), _dataRootReal, ...dataRootAliases()].filter(Boolean);
+      if (!pathWithinAnyRoot(g.absPath, own)) continue;
+      const cwd = session && session.cwd ? await realpathForContainment(path.resolve(session.cwd)) : '';
+      if (!cwd || !pathWithinAnyRoot(cwd, own) || !pathWithinRoot(g.absPath, cwd)) alwaysAsk = true;
+    } catch { alwaysAsk = true; }
+  }
+  return alwaysAsk ? { alwaysAsk: true } : {};
+}
 // 安全修复(审计 A②):桥接(ACC 等)的【读文件内容】族工具走与原生 file_read 同一道读边界。
 // 修前 read_file / list_directory / file_info / ocr_image 在 read 档(任何权限模式都零弹窗放行),却从不经
 // guardFileToolPath —— 远端模型一句话就能读 <dataRoot>\config.json(API 密钥)、runtime.json(回环令牌)、
@@ -52706,13 +52731,15 @@ async function handleKimiAcpPermissionRequest(params, context) {
       : null;
     let acceptEditsAuto = Boolean(acceptEditsCandidate && acceptEditsCandidate.ok === true);
     const autoEditRequested = acceptEditsAuto;
+    // 写到工作文件夹外面的(或看不出写到哪儿的),每一次都由人来答;不许写的位置仍由写文件那一步拒。计划文件是 Kimi 自己的,照旧。
+    const alwaysAsk = tier === 'edit' && !await resolveKimiAcpPlanFilePath(input.path, context) && Object.keys(await cliWriteTarget({ path: input.path }, context, 'kimi_acp_ask')).length > 0;
     // Native ACP still expects a permission outcome even though Ruyi's acceptEdits policy has already
     // authorized this exact Write/Edit operation. Return allow_once only; never manufacture a session
     // grant, and leave question/plan/exec/unknown requests on the normal interactive path.
     let decision = acceptEditsAuto
       ? { behavior: 'allow', scope: 'once', kimiAutoEdit: true }
       : await requestNativePermission(
-        context.session.id, title, input, context.onEvent, permissionWaitMs(context.session.id, context.config, context.session), tier, undefined, { reg: context.reg, owner: context.reg?.executionOwner, signal: context.requestSignal }   // 128f-⑪
+        context.session.id, title, input, context.onEvent, permissionWaitMs(context.session.id, context.config, context.session), tier, undefined, { alwaysAsk, reg: context.reg, owner: context.reg?.executionOwner, signal: context.requestSignal }   // 128f-⑪
       );
     // A native agent that omits allow_once cannot be safely auto-approved: selecting allow_always would
     // widen the scope beyond Ruyi's acceptEdits policy. Fall back to the ordinary UI permission request.
@@ -52721,7 +52748,7 @@ async function handleKimiAcpPermissionRequest(params, context) {
     if (autoEditFallback) {
       acceptEditsAuto = false;
       decision = await requestNativePermission(
-        context.session.id, title, input, context.onEvent, permissionWaitMs(context.session.id, context.config, context.session), tier, undefined, { reg: context.reg, owner: context.reg?.executionOwner, signal: context.requestSignal }   // 128f-⑪
+        context.session.id, title, input, context.onEvent, permissionWaitMs(context.session.id, context.config, context.session), tier, undefined, { alwaysAsk, reg: context.reg, owner: context.reg?.executionOwner, signal: context.requestSignal }   // 128f-⑪
       );
     }
     if (!decision || decision.behavior !== 'allow') {
@@ -52733,7 +52760,7 @@ async function handleKimiAcpPermissionRequest(params, context) {
     }
     // "This thread" for a web tool stays with Ruyi. Kimi would never ask again after allow_always, also not for an address that carries data.
     const webTool = String(toolCall.kind || '').toLowerCase() === 'fetch' || /^(fetchurl|web_?fetch|web_?search)$/i.test(title.replace(/^.+?__/, ''));
-    const explicitSession = decision.scope === 'session' && !webTool && (!autoEditRequested || autoEditFallback);
+    const explicitSession = decision.scope === 'session' && !webTool && !alwaysAsk && (!autoEditRequested || autoEditFallback);
     const wantedKind = autoEditRequested ? 'allow_once' : (explicitSession ? 'allow_always' : 'allow_once');
     // Exact scope matching is fail-closed for a once decision: never turn a user's one-shot approval into
     // an ACP allow_always merely because that is the only advertised option. A requested session scope may
@@ -53091,9 +53118,10 @@ async function ensureKimiAcpOperationPermission(context, kind, input) {
   if (consumeKimiAcpApproval(context, kind === 'write' ? 'write' : 'terminal', input)) return;
   const visibleInput = input && typeof input === 'object' && !Array.isArray(input) ? { ...input } : input;
   if (visibleInput && typeof visibleInput === 'object') delete visibleInput.__kimiAcpNativeBashWrapper;
+  const alwaysAsk = kind !== 'terminal' && Object.keys(await cliWriteTarget({ path: input.path }, context, 'kimi_acp_ask')).length > 0;
   const decision = await requestNativePermission(
     context.session.id, kind === 'terminal' ? 'Bash' : 'Write', visibleInput,
-    context.onEvent, permissionWaitMs(context.session.id, context.config, context.session), kind === 'terminal' ? 'exec' : 'edit', undefined, { reg: context.reg, owner: context.reg?.executionOwner, signal: context.requestSignal }   // 128f-⑪
+    context.onEvent, permissionWaitMs(context.session.id, context.config, context.session), kind === 'terminal' ? 'exec' : 'edit', undefined, { alwaysAsk, reg: context.reg, owner: context.reg?.executionOwner, signal: context.requestSignal }   // 128f-⑪
   );
   if (!decision || decision.behavior !== 'allow') throw kimiAcpRequestError(-32000, 'Operation denied by user');
   if (decision.scope === 'session') {
@@ -73719,7 +73747,7 @@ function permissionExemptCategories(name, tier, input) {
 function permissionOwnFolder(bridge) {
   return !!bridge && bridge.bundled === true && TOOLBOX_TOOL_TIERS['bundled/' + bridge.toolbox]?.get(bridge.toolName) === 'edit';
 }
-// 弹窗要的、按这一次调用现算的事实(不落盘)。待决列表用问的那一刻记在内存登记簿上的 ownFolder 与 carriesData。
+// 弹窗要的、按这一次调用现算的事实(不落盘)。待决列表用问的那一刻记在内存登记簿上的 ownFolder、carriesData 与 alwaysAsk。
 // carriesData:这一次的网址 / 查询带着大段数据。这一问不能用「这条线程里都允许」短路 —— 点过一次,之后每一条带数据的请求就都不问了
 // (落盘的规则同理,见 09 主 gate 的 webPayloadReason)。
 function permissionCardFacts(name, tier, input, bridge) {
@@ -73745,11 +73773,12 @@ RUYI_EVENTS.subscribe((name, payload) => { if (name === 'session.permission_mode
 
 function requestNativePermission(sessionId, toolName, input, onEvent, timeoutMs, tier, pause, origin = {}) {
   const stillAsks = origin && origin.stillAsks, bridge = origin && origin.bridge;   // bridge:这次调用真要走的那条桥接路由(没有 = 不是桥接工具)
+  const alwaysAsk = !!origin && origin.alwaysAsk === true;   // 写到工作文件夹外面(03 cliWriteTarget):每一次都由人来答
   origin = captureInterventionConsumer(sessionId, origin);
   const owner = origin.owner;
   if (owner && owner.authority) assertSessionExecutionOwner(sessionId, owner);
   return new Promise(resolve => {
-    const requestId = makeId('perm'), facts = permissionCardFacts(toolName, tier, input, bridge);
+    const requestId = makeId('perm'), facts = { ...permissionCardFacts(toolName, tier, input, bridge), ...(alwaysAsk ? { alwaysAsk: true } : {}) };
     onEvent({ type: 'permission_request', requestId, toolName, input, displayTarget: permissionDisplayTarget(toolName, input), tier: tier || 'exec', revertible: toolIsRevertible(toolName), ...facts });
     registerIntervention(sessionId, 'permission', requestId, {
       toolName: String(toolName || ''), tier: tier || 'exec', revertible: toolIsRevertible(toolName),
@@ -73772,7 +73801,7 @@ function requestNativePermission(sessionId, toolName, input, onEvent, timeoutMs,
     // 128f-⑪:调用方传进来的 timeoutMs 已经是 permissionWaitMs 的结果(09／05b);定时那一格在这里再认一次是双保险。
     const baseMs = schedulerAskWaitOverrideMs(sessionId) || promptWaitMs(timeoutMs);   // 0 = 不限时(04 promptWaitMs)
     // deadlineAt:13q 的 steward.deferred 要告诉用户「还等你多久」(存档暂停那一支延长后另算,见下)。
-    const entry = { resolve: settle, sessionId, timer: null, deadlineAt: Date.now() + baseMs, stillAsks, ownFolder: facts.ownFolder === true, carriesData: facts.carriesData === true,
+    const entry = { resolve: settle, sessionId, timer: null, deadlineAt: Date.now() + baseMs, stillAsks, ownFolder: facts.ownFolder === true, carriesData: facts.carriesData === true, alwaysAsk,
       revalidateAuthority: owner && owner.authority ? () => revalidateSessionExecutionPermission(sessionId, owner) : null,
       assertAuthority: owner && owner.authority ? () => assertSessionExecutionOwner(sessionId, owner) : null };
     registerInterventionConsumer(entry, sessionId, { ...origin, input });
@@ -113624,7 +113653,7 @@ function pendingInterventionItem(slice, iv) {
     toolName: iv.toolName || '', tier: iv.tier || '', revertible: iv.revertible === true,
     runId: iv.runId || '', proposedBy: iv.proposedBy || '', task: iv.task || '',
     displayTarget: iv.type === 'permission' ? permissionDisplayTarget(iv.toolName, iv.input) : undefined,
-    ...(iv.type === 'permission' ? { ...permissionExemptCategories(iv.toolName, iv.tier, iv.input), ...(pendingPermissions.get(String(iv.id))?.ownFolder === true ? { ownFolder: true } : {}), ...(pendingPermissions.get(String(iv.id))?.carriesData === true ? { carriesData: true } : {}) } : {}),
+    ...(iv.type === 'permission' ? { ...permissionExemptCategories(iv.toolName, iv.tier, iv.input), ...(pendingPermissions.get(String(iv.id))?.ownFolder === true ? { ownFolder: true } : {}), ...(pendingPermissions.get(String(iv.id))?.carriesData === true ? { carriesData: true } : {}), ...(pendingPermissions.get(String(iv.id))?.alwaysAsk === true ? { alwaysAsk: true } : {}) } : {}),
     input: iv.type === 'permission' && iv.input && typeof iv.input === 'object' && !Array.isArray(iv.input) ? iv.input : undefined,
     questionSummary: iv.type === 'question' ? String(iv.questionSummary || '') : '',
     questions: iv.type === 'question' && Array.isArray(iv.questions) ? iv.questions : [],
@@ -142742,6 +142771,13 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
         }
       }
     }
+    // Claude Code 自己的写文件工具:不许写的位置当场拒,工作文件夹外面的每一次都由人来答(03 cliWriteTarget)。
+    const writeTarget = CLI_WRITE_TOOLS.includes(String(body.toolName || '')) ? await cliWriteTarget(body.input, { session: reg.session, config }, 'cli_write') : {};
+    ownerCheck();
+    if (writeTarget.refusal) {
+      logEvent({ kind: 'permission_bridge_path_deny', sessionId, tool: String(body.toolName), code: writeTarget.refusal.code || '' });
+      return (json({ behavior: 'deny', message: writeTarget.refusal.error, requestId }));
+    }
     // v0.8-S4b: mirror the native path — carry tier + revertible so the popup renders the badge + the
     // revertibility line for CLI-bridge permission prompts too. The CLI reports its own tool names (Edit/
     // Write/Bash/…); toolIsRevertible only matches the workbench file_* set, so a native CLI Edit shows
@@ -142770,7 +142806,7 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
       // 裸 {behavior:'allow'} 会被 CLI 判 invalid_union 拒掉 → 回显原始输入。
       if (grantHit) return (json({ behavior: 'allow', updatedInput: body.input || {} }));
     }
-    const facts = permissionCardFacts(body.toolName, bridgeTier, body.input);   // 为什么问(含「带着大段数据往外发」):与原生引擎同一份事实
+    const facts = { ...permissionCardFacts(body.toolName, bridgeTier, body.input), ...(writeTarget.alwaysAsk ? { alwaysAsk: true } : {}) };   // 为什么问(含「带着大段数据往外发」):与原生引擎同一份事实
     ownerCheck(); reg.onEvent({ type: 'permission_request', requestId, toolName: body.toolName, input: body.input, tier: bridgeTier, revertible: toolIsRevertible(body.toolName), ...facts });
     registerIntervention(sessionId, 'permission', requestId, {
       toolName: String(body.toolName || ''), tier: bridgeTier, revertible: toolIsRevertible(body.toolName),
@@ -142784,7 +142820,7 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
     const decision = await new Promise(resolve => {
       // 128f-⑪:「等多久」问 04 的 permissionWaitMs(修前这一支只认 config,定时线程上的 CLI 引擎也是 120 s)。
       const baseMs = permissionWaitMs(sessionId, config, reg && reg.session);
-      const entry = { resolve, sessionId, timer: null, deadlineAt: Date.now() + baseMs, carriesData: facts.carriesData === true };
+      const entry = { resolve, sessionId, timer: null, deadlineAt: Date.now() + baseMs, carriesData: facts.carriesData === true, alwaysAsk: facts.alwaysAsk === true };
       registerInterventionConsumer(entry, sessionId, { reg, owner: reg.executionOwner, assert: ownerCheck, isClosed, input: body.input, inputOf: () => body.input });
       const clearExpiredOwner = () => {
         if (ownerAlive()) return false;
