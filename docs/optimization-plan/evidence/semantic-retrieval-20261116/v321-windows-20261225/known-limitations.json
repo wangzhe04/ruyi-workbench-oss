@@ -1,0 +1,82 @@
+{
+  "schema": 1,
+  "kind": "semantic-final-release-exception",
+  "version": "3.2.1",
+  "date": "2026-12-25",
+  "scope": "windows-x64-slim-and-full",
+  "decision": "maintainer-accepted-known-limitations",
+  "gates": [
+    "SR2",
+    "SR5"
+  ],
+  "serverSha256": "40f0063f07cd4a2e98e7f5ff3182def84421be7c896f6a685fbbd37d6b357b93",
+  "packages": {
+    "full": "d774b58e0df967c0c0e8d6deb3824c37dafc4c3283279d752d959e27d0496967",
+    "slim": "dac9c122130d1e79f66b59c80f15272ab97cf7a5819e5982c0a49f82a35c1202"
+  },
+  "basis": "On 2026-12-20 the maintainer accepted SR2, session search quality, as a known limitation for 3.1 instead of delaying the release. On 2026-12-23 the maintainer agreed to plan 155: its second decision lets 3.1.0 ship with SR2 as a known limitation if the notes say so clearly and puts the change of the search into 3.3, and the plan releases 3.2 before 3.3. 3.2.0 shipped with the same limitation. That 3.2.1, a repair release of 3.2 before 3.3, ships with it too follows from the agreed plan; the maintainer has not said it separately. The maintainer asked for the releases to be prepared, checked and published without further questions. This receipt applies only to the bound build, its two packages and its release notes. The semantic retrieval modules and the model worker are unchanged since 3.1.0; the session store and the memory store around them were changed. SR5, automatic memory additions, is named because the release check asks for both gates; it is not waived: its one-time run on a new frozen question set passed every limit. Historical SR2 and SR5 failures remain recorded.",
+  "knownLimitations": {
+    "SR2": {
+      "status": "failed",
+      "formalRun": {
+        "date": "2026-12-02",
+        "questions": 224,
+        "zhZh": "30/32",
+        "enEn": "30/32",
+        "zhEn": "29/32",
+        "enZh": "2/32",
+        "mrr": 0.6702,
+        "noAnswerFalsePositives": "67/96",
+        "searchP95Ms": 827.3,
+        "queryEncodeP95Ms": 200.3,
+        "evidence": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr2-ten-field-20261202/summary.json"
+      },
+      "developmentMeasurement": {
+        "date": "2026-12-20",
+        "notes": "Development questions, not an acceptance run. No threshold of the current model and rules met the goals, so no new formal run was made.",
+        "questions": 760,
+        "zhZh": "82/100",
+        "enEn": "73/100",
+        "zhEn": "71/100",
+        "enZh": "58/100",
+        "mrr": 0.66,
+        "noAnswerFalsePositives": "250/360",
+        "searchP95Ms": [
+          356,
+          497
+        ],
+        "queryEncodeP95Ms": [
+          73,
+          94
+        ],
+        "timingNotes": "Another computer, limited to two logical processors; fast and slow cores.",
+        "evidence": "docs/optimization-plan/153-semantic-gates-sr2-sr5-20261220.md"
+      },
+      "userVisibleEffect": "A search can show a result from the same topic although no session contains the answer, and it can miss an answer written in the other language."
+    },
+    "SR5": {
+      "status": "pass",
+      "formalRun": {
+        "date": "2026-12-20",
+        "questions": 152,
+        "sends": 2432,
+        "passed": true,
+        "serverSha256": "72e4b8689f7fb40c9006b6499c6eebc8342a368003608952a2ed2bdc093c3281",
+        "answerableHits": "270/320",
+        "noAnswerFalseAdditions": "10/288",
+        "wrongAdditions": "0/320",
+        "displacedMemories": "0/320",
+        "evidence": "docs/optimization-plan/evidence/semantic-retrieval-20261116/sr5-top1-wire-20261220/summary.json"
+      },
+      "changedAfterFormalRun": "An older version of a memory is no longer added when its confirmed newer version is in use but was not admitted. The formal question set has no such relations.",
+      "lastRegression": {
+        "build": "3.1.0-rc.14",
+        "evidence": "docs/optimization-plan/evidence/semantic-retrieval-20261116/rc14-windows-20261223/sr5-regression.json"
+      }
+    }
+  },
+  "releaseNotes": {
+    "path": "docs/release-notes/v3.2.1.md",
+    "sha256": "033f2c9a9720d6c2de1f0de68276f202abb19f9b5caac88216bd6e39c5816bbe"
+  }
+}
