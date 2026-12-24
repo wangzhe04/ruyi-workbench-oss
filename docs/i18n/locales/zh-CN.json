@@ -467,11 +467,11 @@
   "health.item.agent-cli.hint.bad": "没找到命令行引擎。这不影响使用：填一个服务商密钥同样可以开始聊天。",
   "health.item.agent-cli.hint.ok": "已经找到可以用的命令行引擎。",
   "health.item.agent-cli.label": "命令行 AI 引擎",
-  "health.item.agent-cli.next.bad": "打开「服务商」页，添加一个模型服务商并填上密钥。",
+  "health.item.agent-cli.next.bad": "打开「模型服务商」页，添加一个模型服务商并填上密钥。",
   "health.item.claude-cli.hint.bad": "没找到命令行引擎。这不影响使用：填一个服务商密钥同样可以开始聊天。",
   "health.item.claude-cli.hint.ok": "已经找到可以用的命令行引擎。",
   "health.item.claude-cli.label": "命令行 AI 引擎",
-  "health.item.claude-cli.next.bad": "打开「服务商」页，添加一个模型服务商并填上密钥。",
+  "health.item.claude-cli.next.bad": "打开「模型服务商」页，添加一个模型服务商并填上密钥。",
   "health.item.data-writable.hint.bad": "如意写不进自己的数据文件夹，聊天记录和设置会保存不下来。",
   "health.item.data-writable.hint.ok": "聊天记录和设置可以正常保存。",
   "health.item.data-writable.label": "数据保存",
@@ -483,11 +483,11 @@
   "health.item.desktop-control.hint.ready": "已就绪，AI 可以用 {{count}} 个桌面工具替你操作电脑。",
   "health.item.desktop-control.hint.unreachable": "已经配置了桌面控制，但连不上，AI 现在用不了桌面工具。",
   "health.item.desktop-control.label": "桌面控制",
-  "health.item.desktop-control.next.disabled": "打开「集成 / MCP」页，把桌面控制重新打开。",
-  "health.item.desktop-control.next.not-installed": "打开「集成 / MCP」页，按页面上的说明装好桌面控制组件。",
+  "health.item.desktop-control.next.disabled": "打开「集成与 MCP」页，把桌面控制重新打开。",
+  "health.item.desktop-control.next.not-installed": "打开「集成与 MCP」页，按页面上的说明装好桌面控制组件。",
   "health.item.desktop-control.next.preparing": "先做别的，过一会儿回到这一页再看一次。",
-  "health.item.desktop-control.next.python-missing": "打开「集成 / MCP」页，重新准备桌面控制的运行环境。",
-  "health.item.desktop-control.next.unreachable": "打开「集成 / MCP」页，重新测一次桌面控制的连接。",
+  "health.item.desktop-control.next.python-missing": "打开「集成与 MCP」页，重新准备桌面控制的运行环境。",
+  "health.item.desktop-control.next.unreachable": "打开「集成与 MCP」页，重新测一次桌面控制的连接。",
   "health.item.diagram-renderer.hint.bad": "缺少 mermaid 画图组件，回复里的图会以代码形式显示。其余排版不受影响。",
   "health.item.diagram-renderer.hint.ok": "回复里的 mermaid 代码会直接画成流程图、时序图等图表。",
   "health.item.diagram-renderer.label": "图表渲染",
@@ -1258,7 +1258,7 @@
   "settings.asr.addNeedFields": "先选服务商，再填模型名（下拉里有的可以直接选，没有的手填即可）",
   "settings.asr.addRealtime": "名字带 realtime 的是实时流式型号，语音输入用不了。请填不带 realtime 的型号，例如 qwen3-asr-flash。",
   "settings.asr.added": "已添加并启用语音识别：{{model}}",
-  "settings.asr.noProvider": "先在上面添加一个服务商，再回到这里添加语音识别模型。",
+  "settings.asr.noProvider": "先到「模型服务商」页添加一个服务商，再回到这里添加语音识别模型。",
   "settings.asr.toastReset": "语音识别已关闭",
   "settings.asr.toastSet": "语音识别已开启",
   "settings.asr.roleHint": "附件转写、语音工具，以及下面「句尾改错」里的重听，都用这里选的模型；没选实时识别时，麦克风就按停顿切段、整段转写。",
@@ -1454,7 +1454,7 @@
   "settings.limits.turnIdleHint": "回合里连续这么久收不到任何事件（流式输出、工具心跳、子代理进度都算动静），就判定它卡住并结束这一回合；子代理节点与工作流同样按这个时长判空闲。范围 1–60 分钟（默认 10）。",
   "settings.models.tab": "模型分配",
   "settings.models.title": "谁用哪个模型",
-  "settings.models.hint": "每一行管一件事，选中即保存。「跟随」＝这一行不单独指定。服务商的地址、密钥与模型清单在「服务商」页里管。",
+  "settings.models.hint": "每一行管一件事，选中即保存。「跟随」＝这一行不单独指定。服务商的地址、密钥与模型清单在「模型服务商」页里管。",
   "settings.models.row.main": "对话主模型",
   "settings.models.row.stewardHint": "管家自己想事情、回你话用它；给它换个便宜点的也行。",
   "settings.models.row.subagent": "子代理",
@@ -1463,7 +1463,7 @@
   "settings.models.row.compactHint": "对话太长时用它把前文压成摘要。跟随 = 用当前对话自己的引擎（命令行引擎走原生压缩）。电量表弹层里也能改。",
   "settings.models.row.compactProvider": "压缩用的服务商",
   "settings.models.row.asrFix": "语音输入 · 句尾改错",
-  "settings.models.row.asrFixHint": "说完一句之后用它改错字；改不改、怎么改在「服务商」页的语音输入里选。",
+  "settings.models.row.asrFixHint": "说完一句之后用它改错字；改不改、怎么改在「语音识别」页的「句尾改错」里选。",
   "settings.models.cliOption": "{{name}}（命令行引擎）",
   "settings.models.providerDefault": "用这家服务商的默认模型",
   "settings.models.firstInList": "不指定（用清单第一个）",
@@ -4916,7 +4916,7 @@
   "settings.mcp.disabledOk": "连接器「{{p1}}」已停用",
   "settings.mcp.removedOk": "连接器「{{p1}}」已移除",
   "settings.mcp.removeConfirm": "确定移除连接器「{{p1}}」？将从配置中删除，重启后不会恢复。",
-  "settings.mcp.guardDesktop": "内置桌面连接器请在「集成 / MCP」页签调整",
+  "settings.mcp.guardDesktop": "内置桌面连接器请在「集成与 MCP」页调整",
   "settings.mcp.guardDropIn": "该连接器由 drop-in 目录提供，请移除对应目录后再操作",
   "settings.mcp.compat": "传输兼容性说明",
   "settings.mcp.capabilities": "能力",
@@ -6812,7 +6812,7 @@
   "privacy.failure.mcpUnsupported": "此连接器未声明资源能力。请检查连接器的工具与连接设置。",
   "privacy.failure.serverTools": "保护开启时暂不支持服务端内建工具或签名／加密思考。请选择已支持的原生文字能力。",
   "privacy.failure.toolChannel": "此调用没有受支持的受保护工具上下文。独立应用须使用设置中明确生成的 MCP 连接；CLI 受保护执行仍未支持。",
-  "privacy.failure.consumerGrant": "独立 MCP 的身份、授权或工作台权限不允许此请求。请在设置的 MCP 页面检查指定应用的授权；不会自动扩大权限。",
+  "privacy.failure.consumerGrant": "独立 MCP 的身份、授权或工作台权限不允许此请求。请在「设置 → 工具与集成 → 集成与 MCP」里检查指定应用的授权；不会自动扩大权限。",
   "privacy.failure.consumerWorkspace": "独立 MCP 的目录已变化、超出授权范围或无法核实。请检查目录并重新配置该应用的连接授权。",
   "privacy.failure.consumerConnection": "独立 MCP 连接已失效或尚未配置。请启动对应工作台，检查设置中的连接配置；重新连接前先检查操作结果，不要自动重复写入。",
   "privacy.failure.consumerCursor": "资源页已失效或已被使用。请重新列出资源，再读取所需页面。",
@@ -7209,7 +7209,7 @@
   ,"privacy.failure.bodyLimit": "提交给隐私检查的内容超出大小上限，没有处理。请缩小内容后重试。"
   ,"privacy.failure.connectionBusy": "隐私网关还在处理同一连接的上一项请求，这次没有执行。请稍候再试。"
   ,"privacy.failure.connectionClosed": "隐私网关的连接已关闭，这次没有执行。请先检查已完成的变更，再重新发起操作。"
-  ,"privacy.failure.dedicatedSettings": "隐私设置只能在设置的「隐私保护」页保存，这次修改没有生效。"
+  ,"privacy.failure.dedicatedSettings": "隐私设置只能在「设置 → 通用 → 权限与安全」里保存，这次修改没有生效。"
   ,"privacy.failure.disclosureInvalid": "这次原值还原的授权信息不完整，没有还原。请重新发起操作；先检查已完成的变更。"
   ,"privacy.failure.exportBusy": "导出正在准备或等待下载，这次没有开始。请完成当前导出后重试。"
   ,"privacy.failure.exportExpired": "导出凭证已过期或内容已变化，没有导出。请重新导出。"
@@ -7471,7 +7471,7 @@
   ,"memory.toolbox.searchScope": "按字面匹配卡片上显示的名称、说明、类型和范围（不按意思）· 找到 {{count}} 条"
   ,"memory.toolbox.searchEmptyHint": "这里只按字面查找；换成记忆名称或说明里出现过的字词再试。"
   ,"file.tree.privacyLocked": "隐私保护开启时，文件树暂不列出目录：它读目录走的是对话之外的工具接口，隐私保护会先拦下。这不是引擎问题，本线程照常可用；要看文件，可以在对话里请助手读取。"
-  ,"file.tree.privacyUnavailable": "隐私策略还没确认，文件树暂停列目录。请到设置的「隐私」里核对并保存后再试。"
+  ,"file.tree.privacyUnavailable": "隐私策略还没确认，文件树暂停列目录。请到「设置 → 通用 → 权限与安全」里核对并保存后再试。"
   ,"file.tree.hiddenDataRoot": "已隐藏如意自己的数据目录（里面是配置和线程记录，不是你的文件）。"
   ,"settings.catalog.semanticRetrievalV1.status.off": "已关闭：线程搜索与记忆召回不加载本地语义模型。"
   ,"settings.catalog.semanticRetrievalV1.status.loading": "模型状态：加载中。先用关键词，加载好后自动按意思检索。"

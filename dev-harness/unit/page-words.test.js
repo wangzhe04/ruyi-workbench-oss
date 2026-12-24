@@ -28,3 +28,24 @@ test('the memory panel names the limit that is really in force', async () => {
     assert.match(said(), new RegExp(`最多 ${count} 条`));
   }
 });
+
+// "Settings → Group → Page" and "the X page": both parts are read from the navigation of the settings, so a page that is
+// renamed or moved shows here which texts still send people to the old place.
+test('every text that sends somebody to a page of the settings names one that is there', () => {
+  const nav = index.slice(index.indexOf('settings-nav-group'), index.indexOf('id="stab-basic"'));
+  const groups = [...nav.matchAll(/settings-nav-label"[\s\S]*?data-i18n="([^"]+)"/g)].map(m => m[1]), pages = [...nav.matchAll(/data-stab="\w+"[^>]*data-i18n="([^"]+)"/g)].map(m => m[1]);
+  assert.ok(groups.length >= 5 && pages.length >= 15, 'the navigation was found');
+  const elsewhere = { 'settings.monthlyBudget.hint': '用量', 'onboarding.wizard.engine.cloud.description': '开放平台' };   // the page of the right column; the website of a provider
+  for (const words of [zh, en]) {
+    const [group, page] = [groups, pages].map(keys => keys.map(key => words[key])), wrong = [], starts = (names, said) => names.some(name => said === name || said.startsWith(name + ' ') || said.startsWith(name + '里'));
+    for (const [key, text] of Object.entries(words)) {
+      for (const [, path_] of text.matchAll(/(?:设置|Settings)\s*[→›>]\s*([^」”"“,，。.;；)）]+)/g)) {
+        const [first, second] = path_.split(/\s*[→›>]\s*/).map(part => part.trim());
+        if (!(group.includes(first) ? !second || starts(page, second) || key === 'onboarding.wizard.safety.stewardDelegation' : starts(page, first))) wrong.push(`${key}: ${path_}`);
+      }
+      for (const [, chinese, english] of text.matchAll(/「([^」]+)」页|the ([A-Z][\w& ]+?) (?:page|tab)\b/g)) if (![...page, ...group, elsewhere[key]].includes(chinese || english)) wrong.push(`${key}: ${chinese || english}`);
+    }
+    assert.deepEqual(wrong, []);
+  }
+  assert.match(zh['settings.models.row.asrFixHint'], /「语音识别」页/); assert.match(zh['settings.asr.noProvider'], /「模型服务商」页/);
+});

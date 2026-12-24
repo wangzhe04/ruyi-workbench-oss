@@ -467,11 +467,11 @@
   "health.item.agent-cli.hint.bad": "No command-line engine was found. This does not block you: adding a provider key also lets you start chatting.",
   "health.item.agent-cli.hint.ok": "A usable command-line engine was found.",
   "health.item.agent-cli.label": "Command-line AI engine",
-  "health.item.agent-cli.next.bad": "Open the Providers tab, add a model provider and fill in its key.",
+  "health.item.agent-cli.next.bad": "Open the Model providers page, add a model provider and fill in its key.",
   "health.item.claude-cli.hint.bad": "No command-line engine was found. This does not block you: adding a provider key also lets you start chatting.",
   "health.item.claude-cli.hint.ok": "A usable command-line engine was found.",
   "health.item.claude-cli.label": "Command-line AI engine",
-  "health.item.claude-cli.next.bad": "Open the Providers tab, add a model provider and fill in its key.",
+  "health.item.claude-cli.next.bad": "Open the Model providers page, add a model provider and fill in its key.",
   "health.item.data-writable.hint.bad": "Ruyi cannot write to its own data folder, so threads and settings will not be saved.",
   "health.item.data-writable.hint.ok": "Threads and settings can be saved normally.",
   "health.item.data-writable.label": "Saving your data",
@@ -483,11 +483,11 @@
   "health.item.desktop-control.hint.ready": "Ready. The AI can use {{count}} desktop tools to work your computer for you.",
   "health.item.desktop-control.hint.unreachable": "Desktop control is configured but not answering, so the AI cannot use desktop tools right now.",
   "health.item.desktop-control.label": "Desktop control",
-  "health.item.desktop-control.next.disabled": "Open the Integrations / MCP tab and switch desktop control back on.",
-  "health.item.desktop-control.next.not-installed": "Open the Integrations / MCP tab and install the desktop control component as described there.",
+  "health.item.desktop-control.next.disabled": "Open the Integrations and MCP page and switch desktop control back on.",
+  "health.item.desktop-control.next.not-installed": "Open the Integrations and MCP page and install the desktop control component as described there.",
   "health.item.desktop-control.next.preparing": "Carry on with something else and come back to this page in a moment.",
-  "health.item.desktop-control.next.python-missing": "Open the Integrations / MCP tab and set up the desktop control runtime again.",
-  "health.item.desktop-control.next.unreachable": "Open the Integrations / MCP tab and test the desktop control connection again.",
+  "health.item.desktop-control.next.python-missing": "Open the Integrations and MCP page and set up the desktop control runtime again.",
+  "health.item.desktop-control.next.unreachable": "Open the Integrations and MCP page and test the desktop control connection again.",
   "health.item.diagram-renderer.hint.bad": "The mermaid diagram component is missing, so diagrams in replies show as code. Everything else renders normally.",
   "health.item.diagram-renderer.hint.ok": "Mermaid code in replies is drawn as flowcharts, sequence diagrams and other charts.",
   "health.item.diagram-renderer.label": "Diagram rendering",
@@ -1258,7 +1258,7 @@
   "settings.asr.addNeedFields": "Choose a provider, then enter a model name (pick one from the suggestions, or type one that is not listed)",
   "settings.asr.addRealtime": "Models with \"realtime\" in the name are live-streaming models and do not work for voice input. Enter a non-realtime model, for example qwen3-asr-flash.",
   "settings.asr.added": "Speech recognition enabled: {{model}}",
-  "settings.asr.noProvider": "Add a provider above first, then come back here to add a speech recognition model.",
+  "settings.asr.noProvider": "Add a provider on the Model providers page first, then come back here to add a speech recognition model.",
   "settings.asr.toastReset": "Speech recognition off",
   "settings.asr.toastSet": "Speech recognition on",
   "settings.asr.roleHint": "Attachment transcripts, the voice tool, and the re-listen step in \"Sentence correction\" below all use this model; without live recognition, the microphone transcribes segment by segment at each pause.",
@@ -1454,7 +1454,7 @@
   "settings.limits.turnIdleHint": "If a turn produces no events for this long (streamed output, tool heartbeats and sub-agent progress all count), it is treated as stuck and ended; sub-agent nodes and workflows use the same idle limit. 1–60 minutes (default 10).",
   "settings.models.tab": "Model assignment",
   "settings.models.title": "Which model does what",
-  "settings.models.hint": "Each row covers one job and saves as soon as you pick. \"Follow\" means the row does not pick its own. Endpoints, keys and model lists live on the Providers tab.",
+  "settings.models.hint": "Each row covers one job and saves as soon as you pick. \"Follow\" means the row does not pick its own. Endpoints, keys and model lists live on the Model providers page.",
   "settings.models.row.main": "Main model",
   "settings.models.row.stewardHint": "What the steward thinks and replies with. A cheaper model is fine.",
   "settings.models.row.subagent": "Sub-agents",
@@ -1463,7 +1463,7 @@
   "settings.models.row.compactHint": "Summarizes earlier turns when a conversation gets long. Follow = use the conversation's own engine (command-line engines use their native compaction). Also adjustable from the context meter popover.",
   "settings.models.row.compactProvider": "Compaction provider",
   "settings.models.row.asrFix": "Voice input · end-of-sentence fix",
-  "settings.models.row.asrFixHint": "Fixes typos after each sentence you dictate. Whether and how to fix is chosen under voice input on the Providers tab.",
+  "settings.models.row.asrFixHint": "Fixes typos after each sentence you dictate. Whether and how to fix is chosen under “Sentence correction” on the Speech recognition page.",
   "settings.models.cliOption": "{{name}} (command-line engine)",
   "settings.models.providerDefault": "Provider's default model",
   "settings.models.firstInList": "Not set (first in list)",
@@ -4916,7 +4916,7 @@
   "settings.mcp.disabledOk": "Connector \"{{p1}}\" disabled",
   "settings.mcp.removedOk": "Connector \"{{p1}}\" removed",
   "settings.mcp.removeConfirm": "Remove connector \"{{p1}}\"? It will be deleted from config and will not come back after restart.",
-  "settings.mcp.guardDesktop": "Adjust the built-in desktop connector on the \"Integrations / MCP\" tab",
+  "settings.mcp.guardDesktop": "Adjust the built-in desktop connector on the Integrations and MCP page",
   "settings.mcp.guardDropIn": "This connector comes from a drop-in folder; remove that folder to change it",
   "settings.mcp.compat": "Transport compatibility",
   "settings.mcp.capabilities": "Capabilities",
@@ -6812,7 +6812,7 @@
   "privacy.failure.mcpUnsupported": "This connector does not advertise resources. Check its tools and connection settings.",
   "privacy.failure.serverTools": "Protection does not yet support server-side built-in tools or signed/encrypted thinking. Select a supported native text capability.",
   "privacy.failure.toolChannel": "This call has no supported protected tool context. Independent apps must use an explicitly created MCP connection from Settings; protected CLI execution remains unsupported.",
-  "privacy.failure.consumerGrant": "The independent MCP identity, grant or workbench permission does not allow this request. Review the named app’s grant in Settings > MCP; permissions are not expanded automatically.",
+  "privacy.failure.consumerGrant": "The independent MCP identity, grant or workbench permission does not allow this request. Review the named app’s grant under Settings → Tools & integrations → Integrations and MCP; permissions are not expanded automatically.",
   "privacy.failure.consumerWorkspace": "The independent MCP directory changed, is outside its grant or cannot be verified. Check the directory and configure a new connection grant for this app.",
   "privacy.failure.consumerConnection": "The independent MCP connection expired or is not configured. Start the matching workbench and check its connection settings. Check the operation result before reconnecting; do not automatically repeat writes.",
   "privacy.failure.consumerCursor": "This resource page expired or was already used. List resources again, then read the required page.",
@@ -7209,7 +7209,7 @@
   ,"privacy.failure.bodyLimit": "The content sent for privacy checking exceeded the size limit and was not processed. Make it smaller and try again."
   ,"privacy.failure.connectionBusy": "The privacy gateway is still handling the previous request on this connection, so this one did not run. Try again shortly."
   ,"privacy.failure.connectionClosed": "The privacy gateway connection closed, so this did not run. Check changes already made, then start the operation again."
-  ,"privacy.failure.dedicatedSettings": "Privacy settings can only be saved from the Privacy page in settings, so this change did not take effect."
+  ,"privacy.failure.dedicatedSettings": "Privacy settings can only be saved under Settings → General → Permissions & safety, so this change did not take effect."
   ,"privacy.failure.disclosureInvalid": "The authorization for restoring original values was incomplete, so nothing was restored. Check changes already made, then start the operation again."
   ,"privacy.failure.exportBusy": "An export is still being prepared or waiting to download, so this one did not start. Finish the current export and try again."
   ,"privacy.failure.exportExpired": "The export ticket expired or the content changed, so nothing was exported. Export again."
@@ -7471,7 +7471,7 @@
   ,"memory.toolbox.searchScope": "Literal match on what each card shows: name, summary, type and scope (not by meaning) · {{count}} found"
   ,"memory.toolbox.searchEmptyHint": "Search here matches words literally; try words that appear in a memory's name or description."
   ,"file.tree.privacyLocked": "While privacy protection is on, the file tree does not list folders: it reads them through a tool call outside any conversation, which privacy protection blocks. This is not an engine problem and the thread still works; to see a file, ask the assistant to read it in the conversation."
-  ,"file.tree.privacyUnavailable": "The privacy policy has not been confirmed yet, so the file tree is paused. Review and save it under Settings › Privacy, then try again."
+  ,"file.tree.privacyUnavailable": "The privacy policy has not been confirmed yet, so the file tree is paused. Review and save it under Settings → General → Permissions & safety, then try again."
   ,"file.tree.hiddenDataRoot": "Ruyi's own data folder is hidden here (it holds settings and thread records, not your files)."
   ,"settings.catalog.semanticRetrievalV1.status.off": "Off: thread search and memory recall do not load the local semantic model."
   ,"settings.catalog.semanticRetrievalV1.status.loading": "Model: loading. Keyword results are used until it is ready."
