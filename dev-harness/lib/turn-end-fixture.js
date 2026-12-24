@@ -19,7 +19,8 @@ const waitForGo = async () => { fs.writeFileSync(path.join(gate, 'waiting'), '')
 `;
 const CLAUDE = `'use strict'; const fs = require('fs'), path = require('path');` + WAIT + String.raw`
 const emit = row => process.stdout.write(JSON.stringify({ session_id: 'claude-native', ...row }) + '\n');
-require('readline').createInterface({ input: process.stdin }).once('line', async () => {
+require('readline').createInterface({ input: process.stdin }).once('line', async line => {
+  fs.writeFileSync(path.join(process.env.TURN_END_GATE, 'claude-prompt'), line);
   emit({ type: 'system', subtype: 'init', tools: [], model: 'claude-test' });
   const script = JSON.parse(process.env.TURN_END_SCRIPT || '{}'), file = path.join(process.cwd(), 'report.md');
   const tool = (id, name, args, content) => {

@@ -505,9 +505,12 @@ const MediaImageHost = (() => {
       }
     }));
   }
-  function attachmentPrompt(file) {
+  // past: the message stands in the thread already. Its picture is not sent again, so nothing about it is checked: one that was
+  // refused, or whose reference ran out, would otherwise refuse every later turn of the thread.
+  function attachmentPrompt(file, past = false) {
     const policy = PrivacyGateway.captureMediaPolicy(); if (!policy) return null;
     if (!(file?.kind === 'image' || /\.(png|jpe?g|gif|webp|bmp)$/i.test(file?.name || file?.path || ''))) return null;
+    if (past) return '- protected.png: image of an earlier message, not attached here; original filename, path and OCR text withheld.';
     service.referenceFor(file);
     return '- protected.png: locally processed image attached below; original filename, path and OCR text withheld.';
   }
@@ -551,7 +554,9 @@ const MediaImageHost = (() => {
   }
   PrivacyGateway.setHost({ projectMediaPart: projectPart, invalidateMedia: () => { void service.invalidate().catch(() => {}); } });
   Object.assign(ProviderMediaHooks, { beforeModelPost });
-  Object.assign(VisualMediaHooks, { buildUserContentParts, hasPreparedAttachment,
+  // A reference in an old message while protection is off: it was made while it was on, and nobody can load it.
+  const leftBehind = url => !PrivacyGateway.active() && MediaImageService.referenceId(url) !== null;
+  Object.assign(VisualMediaHooks, { buildUserContentParts, hasPreparedAttachment, leftBehind,
     runtimeRoot: () => path.resolve(process.env.RUYI_MEDIA_RUNTIME_ROOT || path.join(externalRoot(), 'mcp', 'ai-computer-control')),
   });
   // Reopen by trusted upload identity only. Never follow an attachment's client-supplied path.
