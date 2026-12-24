@@ -1688,6 +1688,7 @@ namespace RuyiDesktop
         }
 
         // 要把整个页面换成别的地址:拦下,网址与邮件地址交给系统默认程序,其余(file: 之类)只是拦下。
+        // 读不出地址的也拦:不知道要换成什么,就不换。
         private sealed class NavHandler : ICoreWebView2NavigationStartingEventHandler
         {
             private readonly ShellForm owner;
@@ -1696,7 +1697,9 @@ namespace RuyiDesktop
             public int Invoke(ICoreWebView2 sender, ICoreWebView2NavigationStartingEventArgs args)
             {
                 string uri;
-                if (args == null || args.get_Uri(out uri) < 0 || owner.StaysInWindow(uri)) return 0;
+                if (args == null) return 0;
+                if (args.get_Uri(out uri) < 0) uri = null;
+                if (owner.StaysInWindow(uri)) return 0;
                 args.put_Cancel(1);
                 try { owner.BeginInvoke((Action)delegate { owner.OpenExternalUri(uri); }); }
                 catch { /* shell is already closing */ }
