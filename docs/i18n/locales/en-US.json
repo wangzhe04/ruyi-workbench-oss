@@ -426,6 +426,8 @@
   "error.cliMissing.description": "We recommend configuring an API engine. You can get started without installing {{engine}}.",
   "error.cliMissing.title": "{{engine}} was not found",
   "error.generic.description": "The operation could not be completed. Review the details and try again.",
+  "error.answerNotSaved": "The answer could not be saved to this thread",
+  "error.answerNotSaved.next": "Another program (a backup, a sync or a virus scanner, for example) kept this thread’s file open, or the disk is full. The answer is still on the screen: copy it first, then close that program or free some space. It will be gone when you open the thread again. What this turn did has already happened, so check it before you go on.",
   "error.generic.title": "Something went wrong",
   "error.idleTimeout": "The turn was stopped after being idle for too long",
   "error.networkDown": "Network unavailable (currently offline)",
@@ -1445,6 +1447,7 @@
   "settings.limits.hint": "How much to spend, how much to run and how many at once, all on this page. Changes save instantly.",
   "settings.limits.spendTitle": "Spending",
   "settings.limits.usdNote": "These two daily caps count the spend recorded under Usage, each currency by itself: 50 stops at 50 yuan, and also at 50 US dollars.",
+  "settings.limits.stewardOnly": "This limit only works while the steward is on. The steward is off now.",
   "settings.limits.turnsTitle": "Turns",
   "settings.limits.parallelTitle": "Concurrency",
   "settings.limits.workflowTitle": "Workflows & timeouts",
@@ -5307,6 +5310,7 @@
   ,"stewardShell.drawer.rewindConfirm": "Rewinding takes this thread back to before its first message and undoes the files it changed since. File changes can be undone for at most the newest 20 turns that changed files; older changes stay. Go ahead?"
   ,"stewardShell.drawer.rewindDone": "Rewound the whole thread."
   ,"stewardShell.drawer.rewindDonePartly": "Rewound the whole thread, but not every file is fully restored ({{count}} left)."
+  ,"stewardShell.drawer.rewindLeftFiles": " Not fully restored: {{names}}"
   ,"stewardShell.drawer.rewindNoTarget": "This thread has no turn to rewind yet."
   ,"stewardShell.drawer.threadSwitchedCancelled": "You switched threads while confirming, so this was cancelled and nothing was changed."
   ,"stewardShell.drawer.noPausableRun": "This thread has no orchestration run to pause."
@@ -6290,7 +6294,7 @@
   ,"stewardShell.askYou.permission": "Waiting for your approval: {{what}}"
   ,"stewardShell.askYou.permissionTarget": "{{verb}} “{{name}}”"
 ,"stewardShell.chat.newConversation": "New conversation"
-,"stewardShell.chat.newConversationDone": "Started a new conversation. Previous conversation was archived and conversation context cleared."
+,"stewardShell.chat.newConversationDone": "Started a new conversation and cleared the conversation context. The previous conversation is stored, but it cannot be opened in the app yet."
 ,"stewardShell.chat.newConversationFailed": "Could not finish starting a new conversation. Please try again shortly."
   ,"workflow.overview.completed": "{{done}} / {{total}} members completed"
   ,"workflow.overview.selectMember": "Find a member…"
@@ -7743,7 +7747,7 @@
   ,"dataBackup.done.lockedHere": "The stored model keys or robot keys are locked to the former Windows account and cannot be opened here. They are now in the folder {{folder}}. Please enter the keys again."
   ,"dataBackup.done.keysMissing": "The model keys or robot keys could not be put into this backup. That does not matter on this computer; on another one you have to enter them again."
   ,"dataBackup.done.keysHere": "The model keys or robot keys are locked to this Windows account. If you restore this backup on another computer, you have to enter them again; a backup with a password carries them along."
-  ,"dataBackup.done.paused": "Scheduled tasks and bots are switched off; you can turn them on in the settings after switching."
+  ,"dataBackup.done.paused": "Scheduled tasks and bots are switched off; you can turn them on in the settings after switching. Tasks that were due since the backup are not made up. A one-time task whose time has passed does not run any more; set it again if you still need it."
   ,"dataBackup.done.outside": "Your project folders and the records of Claude Code and Kimi Code are not part of the backup. Connections to Ruyi in other programs have to be set up again."
   ,"dataBackup.done.move": "Done; all {{files}} files were compared. The data is now in {{target}}."
   ,"dataBackup.done.moveGaps": "Finished, but with gaps: {{files}} files were checked. The data is in {{target}}."

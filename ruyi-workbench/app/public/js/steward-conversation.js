@@ -1377,6 +1377,7 @@ export function createStewardConversation({
       if (settings && typeof openStewardPanel !== 'function') continue;
       const act = button('steward-act', t(action === 'retry' ? 'stewardShell.chat.retry' : action === 'fixKey' ? 'error.turn.fixKey' : 'error.turn.openProviders'), () => {
         if (settings) { openStewardPanel('providers'); return; }
+        if (resetBusy) return;
         actsRow.remove();
         retry();
       });
@@ -1388,7 +1389,7 @@ export function createStewardConversation({
 
   function showEngineProblem(retry, info) {
     const row = appendSteward(engineProblemSay(info), '');
-    if (!row) return;
+    if (!row) return null;
     const actsRow = el('div', 'steward-acts');
     const candidate = firstOpenAiProvider();
     if (candidate) {
@@ -1413,6 +1414,7 @@ export function createStewardConversation({
       actsRow.appendChild(button('steward-act', t('stewardShell.chat.openSettings'), () => openStewardPanel('')));
     }
     row.appendChild(actsRow);
+    return row;
   }
 
   function showActProblem(actsRow, message) {
@@ -1835,14 +1837,33 @@ export function createStewardConversation({
       const unsent = [next, ...sendQueue];
       for (const row of [next, ...sendQueue]) markQueued(row.row, false);
       sendQueue.length = 0;
-      // 也不留在对话里装作发过：话和附件回到输入框，回来看得见、改得了、发得出去。
-      for (const item of unsent) item.row?.remove();
-      resealGroups();
-      giveBack({ text: unsent.map(item => item.message).join('\n'), attachments: unsent.flatMap(item => item.opts.attachments || []), note: t('chat.notSent') });
+      takeBack(unsent);
       return;
     }
     markQueued(next.row, false);
     void runSend(next.message, next.opts, next.row);
+  }
+
+  // 没发出去的话不留在对话里装作发过：话和附件回到输入框，看得见、改得了、发得出去。框里正写着给某条线程的草稿，它就先等着，并说一声。
+  function takeBack(unsent) {
+    if (!unsent.length) return false;
+    for (const item of unsent) {
+      item.back = true; item.row?.remove();
+      if (item.failed) { parkAvatar(); item.failed.remove(); }
+    }
+    resealGroups();
+    const inBox = giveBack({ text: unsent.map(item => item.message).join('\n'), attachments: unsent.flatMap(item => item.opts.attachments || []),
+      startNew: unsent.length === 1 ? unsent[0].opts.startNew : null, note: t('chat.notSent') });
+    if (!inBox) composerNote(t('stewardShell.chat.handOffDraftBusy'));
+    return inBox;
+  }
+  // 没送到服务端的一句，只剩对话里带「重试」的那几行：记下来，「新对话」清屏时才还得回去。已经回到输入框的，重试不再发第二遍。
+  const undelivered = new Set();
+  function keepUndelivered(message, opts, row) {
+    const item = { message, opts: opts || {}, row };
+    item.again = () => { if (item.back) return null; undelivered.delete(item); return sendToSteward(message, opts); };
+    undelivered.add(item);
+    return item;
   }
 
   // 走查 S-13：「这一句现在会不会被拒收」（回合在跑且排队已满）。输入区在清空输入框之前先问它，被拒就留着那句话。
@@ -1869,7 +1890,7 @@ export function createStewardConversation({
     const controller = new AbortController();
     activeStreamController = controller;
     composerNote('');
-    if (!queuedRow) appendAttachLine(appendUser(message), opts && opts.attachments);
+    const said = queuedRow || appendAttachLine(appendUser(message), opts && opts.attachments);
     streaming = true;
     setPresence({ streaming: true, phase: 'thinking' });
     const row = appendTyping();
@@ -1877,7 +1898,7 @@ export function createStewardConversation({
     toEnd();   // 自己刚说完一句：连附件那一行和「···」一起露出来
     let sayNode = null;
     const tools = [];
-    let reply = null;
+    let reply = null, heard = false;   // heard：服务端已经接手这一句（它在存下来的对话里）
     // 117o：攒的是【原始信封】，上屏的只有 say 的当前值（判据在 steward-chips 的 stewardSayFromPartial）。
     let rawEnvelope = '';
     const applyDelta = chunk => {
@@ -1910,6 +1931,7 @@ export function createStewardConversation({
         let evt = null;
         try { evt = JSON.parse(trimmed); } catch { return; }
         if (!evt || typeof evt !== 'object') return;
+        heard = true;
         if (evt.type === 'assistant_delta') applyDelta(String(evt.text || ''));
         else if (STEWARD_TOOL_EVENT_TYPES.includes(evt.type)) {
           setPresence({ phase: 'calling_tool' });
@@ -1921,7 +1943,7 @@ export function createStewardConversation({
       await readNdjsonStream(res.body, takeLine);
       if (generation !== conversationGeneration) return null;
       if (!reply) throw new Error('stream ended without steward_reply');
-      finishReply(row, sayNode, reply, tools, message, opts);
+      finishReply(row, sayNode, reply, tools, message, opts, said);
       follow();   // 回执与按钮排在话的后面，也要看得见
       return reply;
     } catch (error) {
@@ -1932,17 +1954,21 @@ export function createStewardConversation({
       // 引擎不支持（409 的 JSON 信封在 error.message 里）：一句人话＋「改用某端点／去设置」，改完自动重发。
       const engineInfo = engineProblemInfo(error);
       if (engineInfo) {
-        showEngineProblem(() => sendToSteward(message, opts), engineInfo);
+        const item = keepUndelivered(message, opts, said);
+        item.failed = showEngineProblem(item.again, engineInfo);
         return null;
       }
       const failRow = appendSteward(t('stewardShell.chat.streamFailed'), '');
       // 「重试」是【纯前端】的重发，不是一个 act —— 所以这一行按钮手工搭，不走 renderActs（那条路
       // 会把它当 act 送去 POST /api/steward/act，白白记一条 dismiss 日志）。
       if (failRow) {
+        const item = heard ? null : keepUndelivered(message, opts, said);
+        if (item) item.failed = failRow;
         const retryRow = el('div', 'steward-acts');
         const retryBtn = button('steward-act', t('stewardShell.chat.retry'), () => {
+          if (resetBusy) return;   // 新对话正在开，这会儿发不出去：按钮留着
           if (failRow.parentNode) failRow.parentNode.removeChild(failRow);
-          sendToSteward(message, opts);
+          if (item) item.again(); else sendToSteward(message, opts);
         });
         retryBtn.classList.add(STEWARD_PRIMARY_CLASS);
         retryRow.appendChild(retryBtn);
@@ -1961,7 +1987,7 @@ export function createStewardConversation({
     }
   }
 
-  function finishReply(row, sayNode, reply, tools, sourceMessage, opts) {   // opts：这句话带的附件与「＋ 线程」，重试时照样带上
+  function finishReply(row, sayNode, reply, tools, sourceMessage, opts, said) {   // opts：这句话带的附件与「＋ 线程」，重试时照样带上；said：它在对话里的那一行
     if (!row) return;
     // 123-N1 ①（34 号文；用户 2026-09-13 真机走查「同一段对话出现两遍」）：**用户自己发的回合
     // 也要推水位**。修前水位只在 renderHistorySince（进壳画历史）里推高，runSend → appendUser /
@@ -2005,7 +2031,8 @@ export function createStewardConversation({
         parkAvatar();   // W2-3 陷阱：同上
         if (row.parentNode) { row.parentNode.removeChild(row); resealGroups(); }
         // 回合层的失败走的是 200 流，不是抛出来的信封 —— 自己拼一个同形的 info 喂给同一处文案。
-        showEngineProblem(() => sendToSteward(sourceMessage, opts),
+        const item = keepUndelivered(sourceMessage, opts, said);   // 没有模型可用的这一句，服务端没有存
+        item.failed = showEngineProblem(item.again,
           { code: 'steward.unsupported_engine', params: {}, message: String(reply.message || '') });
         return;
       }
@@ -2463,6 +2490,7 @@ export function createStewardConversation({
     if (!feed) return;
     parkAvatar();   // W2-3 陷阱：不先送回头部，头像会跟着被清掉的那一行一起消失
     while (feed.firstChild) feed.removeChild(feed.firstChild);
+    undelivered.clear();
   }
 
   // 124 还债④（40 号文 §8.5 ④）：问候语那枚「打开这一件」挑哪一条，与右栏「现在这一件」是**同一个
@@ -2915,8 +2943,9 @@ export function createStewardConversation({
     activeStreamController = null;
     if (activeStreamRow?.parentNode) { parkAvatar(); activeStreamRow.parentNode.removeChild(activeStreamRow); resealGroups(); }
     activeStreamRow = null;
-    for (const queued of sendQueue) markQueued(queued.row, false);
-    sendQueue.length = 0;
+    const unsent = [...undelivered, ...sendQueue.splice(0, sendQueue.length)];   // 没送到的和还在排队的几句不属于旧聊天，也不扔掉
+    undelivered.clear();
+    const waits = unsent.length > 0 && !takeBack(unsent);
     streaming = false;
     visitBusy = false;
     stopUndoCountdown();
@@ -2935,9 +2964,9 @@ export function createStewardConversation({
       lastRenderedAt = visitStartedAt;
       entered = true;
       appendSteward(t('stewardShell.chat.newConversationDone'), '');
-      composerNote('');
+      if (!unsent.length) composerNote('');
     } catch (error) {
-      composerNote(t('stewardShell.chat.newConversationFailed') + ' ' + stewardPlainReason(stewardErrorText(error), t));
+      composerNote(t('stewardShell.chat.newConversationFailed') + ' ' + stewardPlainReason(stewardErrorText(error), t) + (waits ? ' ' + t('stewardShell.chat.handOffDraftBusy') : ''));
     } finally {
       resetBusy = false;
       if (control) control.disabled = false;

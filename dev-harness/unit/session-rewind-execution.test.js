@@ -39,7 +39,7 @@ function fixture(overrides = {}) {
     // This suite controls execution/admission interleavings. Persistence crypto
     // and its no-mutation preflights are exercised by journal-work-data tests.
     journalRevertLogRead: async () => [], journalAssertWritable: async () => {},
-    journalReadIndex: async () => [], journalPreflightMutation: async () => new Map(),
+    journalReadIndex: async () => [], journalPreflightMutation: async () => new Map(), dropSessionNotesFrom: async () => {},
     logEvent: () => {}, setTimeout, clearTimeout,
     journalRollbackContents: async () => { calls.push(['rollback']); return { ok: true, reverted: [], failed: [] }; },
     journalRevertLogPrune: async () => {}, bumpMissionChangeSeq: async () => {},

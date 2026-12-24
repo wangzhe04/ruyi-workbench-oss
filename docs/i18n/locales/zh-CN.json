@@ -426,6 +426,8 @@
   "error.cliMissing.description": "推荐直接配置 API 引擎，无需安装 {{engine}} 即可开始。",
   "error.cliMissing.title": "未找到 {{engine}}",
   "error.generic.description": "操作未能完成，请检查信息后重试。",
+  "error.answerNotSaved": "回答没能存进对话",
+  "error.answerNotSaved.next": "另一个程序(例如备份、同步或杀毒软件)一直开着这条对话的文件，也可能是磁盘满了。回答还在屏幕上，请先把它复制下来，再关掉那个程序或腾出空间；重新打开对话后它就不在了。这一轮做过的事都已经做了，接着做之前请先核对。",
   "error.generic.title": "出现了一个问题",
   "error.idleTimeout": "回合空闲超时，已中止",
   "error.networkDown": "网络不可用（当前离线）",
@@ -1445,6 +1447,7 @@
   "settings.limits.hint": "花多少、跑多少、同时跑几条，都在这一页；改了就生效。",
   "settings.limits.spendTitle": "花费",
   "settings.limits.usdNote": "这两条每日上限按「用量」里记下的花费算，每种货币分开算：填 50，就是人民币花到 50、美元花到 50 时各自停下。",
+  "settings.limits.stewardOnly": "这一项只在管家打开时起作用，管家现在关着。",
   "settings.limits.turnsTitle": "回合",
   "settings.limits.parallelTitle": "并发",
   "settings.limits.workflowTitle": "工作流与时限",
@@ -5307,6 +5310,7 @@
   ,"stewardShell.drawer.rewindConfirm": "整单回退会把这条线程退回到第一句话之前，并撤销这期间改过的文件。文件最多撤到最近 20 个改过文件的轮次，更早的改动撤不回。要退吗？"
   ,"stewardShell.drawer.rewindDone": "已整单回退。"
   ,"stewardShell.drawer.rewindDonePartly": "已整单回退，但有 {{count}} 个文件没能完全恢复。"
+  ,"stewardShell.drawer.rewindLeftFiles": "没有完全恢复的是：{{names}}"
   ,"stewardShell.drawer.rewindNoTarget": "这条线程还没有可回退的回合。"
   ,"stewardShell.drawer.threadSwitchedCancelled": "确认期间你切换了线程，这次操作已取消，没有动任何东西。"
   ,"stewardShell.drawer.noPausableRun": "这条线程没有可暂停的编排运行。"
@@ -6290,7 +6294,7 @@
   ,"stewardShell.askYou.permission": "等你放行:{{what}}"
   ,"stewardShell.askYou.permissionTarget": "{{verb}}「{{name}}」"
 ,"stewardShell.chat.newConversation": "新对话"
-,"stewardShell.chat.newConversationDone": "已开始新对话，旧聊天已归档，对话上下文已清空。"
+,"stewardShell.chat.newConversationDone": "已开始新对话，对话上下文已清空。旧聊天已存下来，但目前还不能在应用里打开。"
 ,"stewardShell.chat.newConversationFailed": "新对话未能完成，请稍后重试。"
   ,"workflow.overview.completed": "已完成 {{done}} / {{total}} 位成员"
   ,"workflow.overview.selectMember": "定位成员…"
@@ -7743,7 +7747,7 @@
   ,"dataBackup.done.lockedHere": "保存的模型密钥或机器人密钥锁在原来的 Windows 账户，这里打不开，已经放到 {{folder}} 文件夹。请重新填写密钥。"
   ,"dataBackup.done.keysMissing": "模型密钥或机器人密钥没能放进这个备份。在这台电脑上恢复没有影响；换电脑以后要重新填写。"
   ,"dataBackup.done.keysHere": "模型密钥或机器人密钥锁在这个 Windows 账户里。换电脑或重装系统以后恢复这个备份，要重新填写；用口令保护的备份会把它们带上。"
-  ,"dataBackup.done.paused": "定时任务和机器人已停用，切换后可以在设置里打开。"
+  ,"dataBackup.done.paused": "定时任务和机器人已停用，切换后可以在设置里打开。备份之后到点的任务不会补跑；时间已过的一次性任务不再执行，仍需要的话请重新设置。"
   ,"dataBackup.done.outside": "项目文件夹、Claude Code 和 Kimi Code 自己的记录不在备份里；其他程序里登记的如意连接要重新登记。"
   ,"dataBackup.done.move": "完成，{{files}} 个文件全部核对过。数据现在在 {{target}}。"
   ,"dataBackup.done.moveGaps": "做完了，但有缺口：{{files}} 个文件核对过。数据在 {{target}}。"

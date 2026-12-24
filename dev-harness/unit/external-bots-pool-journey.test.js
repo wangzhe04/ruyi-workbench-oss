@@ -13,7 +13,7 @@ async function chain(t){
  Object.assign(origin,{task:'C2_POOL_PROPOSER',dependsOn:[],resources:[],maxIters:100,attempts:1});
  for(const name of ['nodeControls','mailQueues','registeredAgentTools','autoSteerQueues','permissionWaits'])runtime[name]=new Map();
  Object.assign(c,{nodes:run.nodes,runId:run.id,provider:{id:'fake'},contextText:'',localCtrl:runtime.ctrl,permModeOverride:undefined,
-  agentNodeContextWindow:()=>32000,buildUpstreamContext:()=>'',formatNodeEvidencePrompt:()=>'',resolveMemoryPreflight:async()=>({entries:[],coreEntries:[],status:{enabled:false}}),filterMemoryForNativeCli:x=>x,buildMemoryCheckPrompt:()=>'',buildMemoryPromptSection:()=>'',resolveProvider:()=>({id:'fake'}),deriveNodeOutputs:()=>{},indexNodeEvidence:()=>{},dropNodeMail:()=>{},drainNodeSteers:()=>'',sendToAgentImpl:()=>{throw Error('unexpected mail');}});
+  nodeResumeNote:()=>'',nodeToolOnlyLooks:()=>false,permissionModeNow:()=>'bypass',runAborted:()=>false,agentNodeContextWindow:()=>32000,buildUpstreamContext:()=>'',formatNodeEvidencePrompt:()=>'',resolveMemoryPreflight:async()=>({entries:[],coreEntries:[],status:{enabled:false}}),filterMemoryForNativeCli:x=>x,buildMemoryCheckPrompt:()=>'',buildMemoryPromptSection:()=>'',resolveProvider:()=>({id:'fake'}),deriveNodeOutputs:()=>{},indexNodeEvidence:()=>{},dropNodeMail:()=>{},drainNodeSteers:()=>'',sendToAgentImpl:()=>{throw Error('unexpected mail');}});
  c.runSubAgent=async args=>{
   trace.push('model:'+args.agentKey);const messages=[{role:'user',content:args.task}];
   let frames=await model.handler({body:{messages}}),call=frames.flatMap(frame=>frame.choices?.[0]?.delta?.tool_calls||[]).find(row=>row.function?.name==='propose_task');

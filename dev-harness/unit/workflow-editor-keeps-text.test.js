@@ -1,10 +1,10 @@
 'use strict';
 // What somebody types in the workflow editor or in the "Run template" dialog is never thrown away without a word.
-// The real page module runs in a small page (lib/page-dom-modules.js).
+// The real page module runs in a small page (lib/page-dom.js).
 require('../lib/self-isolate-home.js');
 const { test, before, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
-const { openPage } = require('../lib/page-dom-modules');
+const { openPage } = require('../lib/page-dom');
 
 const TYPED = 'a long instruction that nobody wants to write twice';
 const flow = () => ({ id: 'my-flow', title: 'My flow', description: '', source: 'personal', nodes: ['step_1', 'step_2'].map((id, i) => (

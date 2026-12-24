@@ -3,6 +3,7 @@
 // there). After a kill at any step the next start either finishes the exchange or takes everything back, the current data
 // and works are always complete, and what somebody saved in between is never removed.
 const { test, assert, fs, fsp, path, DataHome, code, put, read, copy, idOf, HOUR, win, activeOf, which, CURRENT, OLD, ctx, world, real, restore, killedAt, names, GENERATION } = require('../lib/data-home-world');
+const { startTasks, task } = require('../lib/restored-tasks-start'), { DataFolders } = require('../lib/data-backup-modules').loadDataBackup(['DataFolders']);
 
 test('moving back puts the current data into the usual place, takes the older works along and keeps every old copy', async t => {
   for (const setup of ['restored', 'generation']) {
@@ -93,6 +94,45 @@ test('switching writes the start record, locks the new folder, can be undone, an
   await assert.rejects(me.api.switchTo({ target: path.join(w.user, 'gibt es nicht') }, ctx()), code('target_invalid')); fs.mkdirSync(path.join(w.user, 'leer')); await assert.rejects(me.api.switchTo({ target: path.join(w.user, 'leer') }, ctx()), code('target_invalid')); await assert.rejects((await world(t, { setup: 'generation', explicit: true }).serve()).api.switchTo({ target: other }, ctx()), code('place_is_set'));
   // The writer of the start record reports an error although the record is there.
   let once = true; fsp.rename = async (from, to) => { await real.rename(from, to); if (once && to === w.record) { once = false; throw Object.assign(Error('late'), { code: 'EIO' }); } }; await assert.rejects(me.api.switchTo({ target: other }, ctx())); restore(); assert.equal(w.resolve(), w.start); assert.equal(me.open, true); assert.equal(w.locked.size, 1);
+});
+
+test('back to former data: a run that the data in use already made is not due there any more, one that nobody made still is', async t => {
+  const file = root => path.join(root, 'scheduler', 'tasks-v1.json'), due = '2026-05-05T00:00:00.000Z', rows = root => JSON.parse(read(file(root))).tasks, tasks = JSON.stringify({ schema: 1, tasks: [{ id: 'a', title: 'mail', state: { enabled: true, nextFireAt: due, queuedOccurrence: { dueMs: 1 }, lastFiredAt: 'x' } }, null] });
+  const run = async ({ here = tasks, config = '{}', generation = false }) => {
+    const w = world(t), other = path.join(w.user, 'zweite'), data = generation ? path.join(other, '.work-data', 'generations', GENERATION) : other; if (generation) put(path.join(other, '.work-data', 'active-v1.json'), JSON.stringify({ id: GENERATION, mode: 'plain' }));
+    put(path.join(data, 'config.json'), '{"which":"other"}'); put(file(data), tasks); put(path.join(w.start, 'config.json'), config); if (here) put(file(w.start), here);
+    const me = await w.serve(); await me.api.switchTo({ target: other }, ctx()); assert.equal(w.resolve(), other); assert.equal(read(file(w.start)), here || null, 'the data that is left keeps its times'); return rows(data)[0];
+  };
+  const without = { id: 'a', title: 'mail', state: { enabled: true, lastFiredAt: 'x' } }, before = JSON.parse(tasks).tasks[0];
+  assert.deepEqual(await run({}), without); assert.deepEqual(await run({ config: '{damaged' }), without); assert.deepEqual(await run({ here: '{damaged' }), without, 'in doubt nothing runs twice'); assert.deepEqual(await run({ generation: true }), without);
+  // Scheduled tasks were off, or there were none: nobody made the run.
+  assert.deepEqual(await run({ config: '{"schedulerEnabledV1":false}' }), before); assert.deepEqual(await run({ here: null }), before); assert.deepEqual(await run({ here: '{"schema":1,"tasks":[]}' }), before);
+});
+
+test('back to former data: a task that only the former data knows was made by nobody, and is made up', async t => {
+  // Set after the backup that was restored: the data that is left has the daily task only.
+  const eight = new Date(2026, 4, 5, 8, 0, 0).getTime(), daily = task('daily', { kind: 'daily', at: '08:00', tz: 'local' }, eight), once = task('set-after-backup', { kind: 'once', date: '2026-05-05', at: '08:00', tz: 'local' }, eight);
+  const w = world(t), other = path.join(w.user, 'zweite'), file = root => path.join(root, 'scheduler', 'tasks-v1.json'); put(path.join(other, 'config.json'), '{"schedulerEnabledV1":true}'); put(file(other), JSON.stringify({ schema: 1, tasks: [daily, once] })); put(file(w.start), JSON.stringify({ schema: 1, tasks: [daily] }));
+  const me = await w.serve(); await me.api.switchTo({ target: other }, ctx()); assert.deepEqual(startTasks(other, { now: eight + 2 * HOUR }).runs, [['set-after-backup', 'late', new Date(eight).toISOString()]]);
+});
+
+test('"Do not switch" and a start record that cannot be written leave the tasks of the other copy as they were', async t => {
+  const tasks = JSON.stringify({ schema: 1, tasks: [{ id: 'a', title: 'mail', state: { enabled: true, nextFireAt: '2026-05-05T00:00:00.000Z' } }] }), file = root => path.join(root, 'scheduler', 'tasks-v1.json');
+  const w = world(t); put(file(w.start), tasks); const twin = path.join(w.user, 'wiederhergestellt'); copy(w.start, twin); copy(w.start + '-components', twin + '-components');
+  const me = await w.serve(); await me.api.switchTo({ target: twin }, ctx()); me.end(); const next = await w.serve(); assert.equal(next.root, twin); put(file(twin), tasks.replace('"enabled":true', '"enabled":true,"lastFiredAt":"x"'));
+  // The old copy is known by the size and time of its files. An odd time shows whether the time is really the same again.
+  fs.utimesSync(file(w.start), 1777777777.123457, 1777777777.123457); const state = path.join(w.user, '.ruyi', 'data-old-copies-v1.json'), list = JSON.parse(read(state)); list.items.find(row => row.path === w.start).seen = DataFolders.fingerprint(await DataFolders.list(w.start)); fs.writeFileSync(state, JSON.stringify(list));
+  const look = async () => [(await next.api.oldCopies({ measure: true })).find(row => row.path === w.start).removable, read(file(w.start))]; assert.deepEqual(await look(), [true, tasks]);
+  await next.api.switchTo({ target: w.start }, ctx()); assert.equal(read(file(w.start)).includes('nextFireAt'), false); await next.api.undoSwitch(); assert.equal(w.resolve(), twin); assert.deepEqual(await look(), [true, tasks]);
+  fsp.rename = async (from, to) => { if (to === w.record) throw Object.assign(Error('no'), { code: 'EIO' }); return real.rename(from, to); }; await assert.rejects(next.api.switchTo({ target: w.start }, ctx())); restore(); assert.equal(w.resolve(), twin); assert.deepEqual(await look(), [true, tasks]);
+});
+
+test('a copy whose tasks differ only in the times that were taken out still has everything; another task counts', async t => {
+  const tasks = (title, state) => JSON.stringify({ schema: 1, tasks: [{ id: 'a', title, state: { enabled: true, ...state } }] }, null, 2), file = root => path.join(root, 'scheduler', 'tasks-v1.json');
+  for (const [title, removable] of [['mail', true], ['another', false]]) {
+    const w = world(t); put(file(w.start), tasks(title, { nextFireAt: '2026-05-05T00:00:00.000Z' })); const twin = path.join(w.user, 'wiederhergestellt'); copy(w.start, twin); copy(w.start + '-components', twin + '-components'); put(file(twin), tasks('mail', {}));
+    const me = await w.serve(); await me.api.switchTo({ target: twin }, ctx()); me.end(); const next = await w.serve(), row = (await next.api.oldCopies({ measure: true })).find(item => item.path === w.start); assert.deepEqual([row.removable, row.only], removable ? [true, undefined] : [false, 'scheduler/tasks-v1.json']);
+  }
 });
 
 test('converting into a new folder works where moving does not, and a result with gaps keeps the former folder', async t => {

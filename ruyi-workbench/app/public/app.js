@@ -1183,8 +1183,8 @@ function bindEvents() {
   window.addEventListener('keydown', e => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!document.querySelector('#paletteModal ~ .modal-backdrop:not(.hidden)')) openPalette(); }   // 上面盖着别的弹窗:面板会开在它底下,还把键盘拿走
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n') { e.preventDefault(); void startFromRail(); }
-    // 输入法组合中的 Esc 是「取消选字」,不是关模态/停回合。
-    else if (e.key === 'Escape' && !e.isComposing && e.keyCode !== 229) {
+    // 输入法组合中的 Esc 是「取消选字」,不是关模态/停回合;别处已经用掉的那一下(defaultPrevented)也不再算一次。
+    else if (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing && e.keyCode !== 229) {
       const open = [...document.querySelectorAll('.modal-backdrop:not(.hidden)')];
       // Dynamic modals resolve their held request via __cancel; static ones go through closeModal so
       // focus returns to the trigger (§4.9).

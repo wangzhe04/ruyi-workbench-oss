@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 194,
-    "providedSymbols": 5835,
-    "requiredSymbols": 5596,
-    "edges": 1240,
+    "providedSymbols": 5845,
+    "requiredSymbols": 5610,
+    "edges": 1241,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -2046,9 +2046,11 @@
       "provides": [
         "applySessionDesktopToolsOverride",
         "applySessionPermissionModeOverride",
+        "helperPermissionMode",
         "liveSessionPermissionMode",
         "normalizeSessionDesktopTools",
         "normalizeSessionPermissionMode",
+        "permissionModeStricter",
         "sessionDesktopToolsOf",
         "sessionDesktopToolsOverrides",
         "sessionEngineRouteOverrides",
@@ -2059,6 +2061,20 @@
         "stewardWatchOf"
       ],
       "requires": [
+        {
+          "provider": "01e-permission-modes.js",
+          "symbol": "AGENT_ROLE_MODE_RANK",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01e-permission-modes.js",
+          "symbol": "agentRoleParentMode",
+          "kinds": [
+            "call"
+          ]
+        },
         {
           "provider": "01e-permission-modes.js",
           "symbol": "PERMISSION_MODES",
@@ -2172,6 +2188,7 @@
         "SESSION_HEAD_ADAPTER_SCHEMA",
         "SESSION_HEAD_READ_RETRIES",
         "SESSION_HEAD_TRANSIENT",
+        "SESSION_HELD",
         "SESSION_INDEX_FILE",
         "SESSION_INDEX_FLUSH_MS",
         "SESSION_LOAD_OMIT_PROVIDER",
@@ -2250,8 +2267,10 @@
         "demoteSessionBodyRecord",
         "detectDanglingTurn",
         "dirSize",
+        "disarmMissionInHead",
         "dropInterventionSessionState",
         "dropSessionBodyState",
+        "dropSessionNotesFrom",
         "encodeSessionJournalReplacement",
         "ensureSessionV1Backup",
         "evaluateMissionCheck",
@@ -2606,6 +2625,7 @@
         "validateInterventionReceiptTerminal",
         "waitMissionTurnSettled",
         "watchTurnFiles",
+        "whileSessionHeld",
         "withJournalArtifactOperation",
         "withJournalWriteLock",
         "withMissionContainerLock",
@@ -2941,6 +2961,13 @@
         {
           "provider": "01-config.js",
           "symbol": "sessionWriteChains",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "STORAGE_READ_TRANSIENT",
           "kinds": [
             "read"
           ]
@@ -4073,6 +4100,7 @@
         "dropStrayToolboxClients",
         "eitherSchema",
         "enabledToolboxComponents",
+        "endLiveChild",
         "extendUserQuestion",
         "flushWorkbenchLogs",
         "formatQuestionGuidance",
@@ -11088,6 +11116,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "disarmMissionInHead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "evaluateMissionCheck",
           "kinds": [
             "call"
@@ -13304,6 +13339,7 @@
         "missionLatestRun",
         "nodeDeliveryEligibility",
         "nodeResourceWaits",
+        "nodeToolOnlyLooks",
         "nodeWaitClocks",
         "normalizeAgentGate",
         "normalizeAgentWorkflow",
@@ -13674,6 +13710,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "LOOKING_TOOLS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "MISSION_STALL_SIGNAL_WINDOW_MS",
           "kinds": [
             "read"
@@ -13738,6 +13781,13 @@
         {
           "provider": "02d-session-overrides.js",
           "symbol": "applySessionPermissionModeOverride",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "helperPermissionMode",
           "kinds": [
             "call"
           ]
@@ -14720,6 +14770,8 @@
         "REPLAN_PATCH_MAX",
         "REPLAN_TRIGGER_TYPES",
         "applyReplanPatch",
+        "nodeResumeNote",
+        "nodeStepsDone",
         "proposeReplanPatch",
         "recordNodeContinuation",
         "rlinkJobId",
@@ -15380,6 +15432,13 @@
         {
           "provider": "02c-turn-segments.js",
           "symbol": "iterationTextGap",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "helperPermissionMode",
           "kinds": [
             "call"
           ]
@@ -16886,6 +16945,13 @@
         },
         {
           "provider": "08-agent-runs.js",
+          "symbol": "nodeToolOnlyLooks",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "08-agent-runs.js",
           "symbol": "normalizeAgentGate",
           "kinds": [
             "call"
@@ -17131,6 +17197,13 @@
         },
         {
           "provider": "09b-replan-ledger.js",
+          "symbol": "nodeResumeNote",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "09b-replan-ledger.js",
           "symbol": "proposeReplanPatch",
           "kinds": [
             "call"
@@ -17153,13 +17226,6 @@
         {
           "provider": "09b-replan-ledger.js",
           "symbol": "rlinkPendingJobIds",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "09b-replan-ledger.js",
-          "symbol": "rlinkStepMark",
           "kinds": [
             "call"
           ]
@@ -19320,6 +19386,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "refuseHeldSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "saveSession",
           "kinds": [
             "call"
@@ -19404,6 +19477,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "whileSessionHeld",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "wordsWereRead",
           "kinds": [
             "call"
@@ -19470,6 +19550,13 @@
           "symbol": "turnResultStopped",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "06j-scheduler-core.js",
+          "symbol": "SCHEDULER_MAY_HAVE_EXECUTED",
+          "kinds": [
+            "read"
           ]
         }
       ]
@@ -20154,6 +20241,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "collectBridgedTools",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "endLiveChild",
           "kinds": [
             "call"
           ]
@@ -38755,6 +38849,20 @@
         },
         {
           "provider": "02d-session-overrides.js",
+          "symbol": "liveSessionPermissionMode",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "permissionModeStricter",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
           "symbol": "sessionDesktopToolsOf",
           "kinds": [
             "call"
@@ -47715,6 +47823,7 @@
       "to": "01-config.js",
       "symbols": [
         "DurableJsonStore",
+        "STORAGE_READ_TRANSIENT",
         "assertSessionIdForPath",
         "atomicWriteJson",
         "bootCliPathProbesPending",
@@ -47947,7 +48056,9 @@
       "from": "02d-session-overrides.js",
       "to": "01e-permission-modes.js",
       "symbols": [
-        "PERMISSION_MODES"
+        "AGENT_ROLE_MODE_RANK",
+        "PERMISSION_MODES",
+        "agentRoleParentMode"
       ],
       "direction": "backward"
     },
@@ -50292,6 +50403,7 @@
       "symbols": [
         "MISSION_MAX_TEXT",
         "MISSION_STALL_LIMIT",
+        "disarmMissionInHead",
         "evaluateMissionCheck",
         "maybeFinalizeMission",
         "missionProgressDigest",
@@ -51077,6 +51189,7 @@
       "from": "08-agent-runs.js",
       "to": "02-session-store.js",
       "symbols": [
+        "LOOKING_TOOLS",
         "MISSION_STALL_SIGNAL_WINDOW_MS",
         "bridgedWriteRelativePathArg",
         "isProviderToolArgsObject",
@@ -51096,6 +51209,7 @@
       "to": "02d-session-overrides.js",
       "symbols": [
         "applySessionPermissionModeOverride",
+        "helperPermissionMode",
         "liveSessionPermissionMode",
         "sessionDesktopToolsOf"
       ],
@@ -51503,6 +51617,7 @@
       "from": "09-workflow.js",
       "to": "02d-session-overrides.js",
       "symbols": [
+        "helperPermissionMode",
         "liveSessionPermissionMode",
         "sessionDesktopToolsOf"
       ],
@@ -51864,6 +51979,7 @@
         "indexNodeEvidence",
         "materializePoolItem",
         "nodeDeliveryEligibility",
+        "nodeToolOnlyLooks",
         "normalizeAgentGate",
         "normalizeWaitSpec",
         "normalizeWorkflowCondition",
@@ -51906,11 +52022,11 @@
       "from": "09-workflow.js",
       "to": "09b-replan-ledger.js",
       "symbols": [
+        "nodeResumeNote",
         "proposeReplanPatch",
         "recordNodeContinuation",
         "rlinkJobId",
         "rlinkPendingJobIds",
-        "rlinkStepMark",
         "validateReplanPatch"
       ],
       "direction": "backward"
@@ -52529,6 +52645,7 @@
         "loadSession",
         "mergeMissionBeforeSave",
         "reconcileWorkspaceTurnBaseline",
+        "refuseHeldSession",
         "saveSession",
         "saveTurnFinalSession",
         "sessionAutoSummary",
@@ -52541,6 +52658,7 @@
         "turnEffectsApplied",
         "turnJournalEntries",
         "updateSessionMeta",
+        "whileSessionHeld",
         "wordsWereRead"
       ],
       "direction": "backward"
@@ -52579,6 +52697,14 @@
         "StewardHooks",
         "stewardWatchedThread",
         "turnResultStopped"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "10b-turn-end.js",
+      "to": "06j-scheduler-core.js",
+      "symbols": [
+        "SCHEDULER_MAY_HAVE_EXECUTED"
       ],
       "direction": "backward"
     },
@@ -52685,6 +52811,7 @@
       "symbols": [
         "activeChildren",
         "collectBridgedTools",
+        "endLiveChild",
         "killChildTree",
         "logEvent",
         "redact",
@@ -54550,6 +54677,8 @@
       "from": "13ae-cli-business-services.js",
       "to": "02d-session-overrides.js",
       "symbols": [
+        "liveSessionPermissionMode",
+        "permissionModeStricter",
         "sessionDesktopToolsOf"
       ],
       "direction": "backward"

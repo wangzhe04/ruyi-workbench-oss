@@ -224,6 +224,12 @@ async function writeSessionNotes(id, markdown) {
     await atomicWriteJson(file, body);                    // 字符串直写,同 25.1 md 先例
   });
 }
+// 撤回了第 turnSeq 回合起的对话:那时或之后写的备注里有撤掉的话,下一次请求不能再带上。更早写的留着;读不了、看不出是哪一回合写的,也清空。
+async function dropSessionNotesFrom(id, turnSeq) {
+  const notes = await readSessionNotes(id, { strict: true }).catch(() => 'unknown');
+  if (!notes || Number(/^<!-- schema:1 .*turnSeq:(\d+) -->$/m.exec(notes)?.[1]) < turnSeq) return;
+  await writeSessionNotes(id, '').catch(error => logEvent({ kind: 'session_notes_not_dropped', sessionId: id, code: String(error?.code || error) }));
+}
 // strict:马上要清空它的调用方(管家的新对话)用 —— 读不了就抛,不当成没有备注。
 async function readSessionNotes(id, { strict = false } = {}) {
   try { return await readForUpdate(sessionNotesPath(id)) ?? null; }
@@ -557,6 +563,20 @@ function bumpMissionChangeSeq(sessionId, payload = {}) {
   sessionWriteChains.set(sid, w);
   w.then(() => { if (sessionWriteChains.get(sid) === w) sessionWriteChains.delete(sid); }, () => { if (sessionWriteChains.get(sid) === w) sessionWriteChains.delete(sid); });
   return w;
+}
+// 正文正被别的程序占着时整份存不上,头却写得了:只把「不再自动推进」写进头(06e 驱动器收手)。和上面同一条写链;写不了就算了。
+function disarmMissionInHead(sessionId) {
+  const sid = String(sessionId || ''), prev = sessionWriteChains.get(sid) || Promise.resolve();
+  const w = prev.catch(() => {}).then(async () => {
+    const head = JSON.parse(await readSessionHeadText(sid));
+    if (head?.mission?.autoMode !== 'until-done') return false;
+    head.mission.autoMode = 'supervised'; head.mission.updatedAt = nowIso();
+    bumpSessionDiskWriteSeq(sid);
+    await writeSessionHead(sid, JSON.stringify(head, null, 2));
+    return true;
+  }).catch(() => false);
+  sessionWriteChains.set(sid, w);
+  return w.finally(() => { if (sessionWriteChains.get(sid) === w) sessionWriteChains.delete(sid); });
 }
 
 // ── 116-2b:停滞/预算信号的【写入端频控】────────────────────────────────────────────────────
@@ -4850,6 +4870,11 @@ async function saveSession(session, opts) {
         metaSnapshot = sessionMeta(session);
       }
     }
+    // opts.takeFromHead(盘上此刻的头):回合收尾那一存可能等过被占着的文件(whileSessionHeld),页面这期间改过的选择从头里取。
+    // 必须在链内取:链外读完再排队,排在前面的那一存还会改它。
+    if (opts && opts.takeFromHead) {
+      try { opts.takeFromHead(JSON.parse(await readSessionHeadText(id))); payload = buildHeadPayload(); metaSnapshot = sessionMeta(session); } catch { /* 读不到就用手里的 */ }
+    }
     const bp = sessionBodyPaths(id);
     // 懒迁移:legacy 单文件先原样备份 v1bak。必须 COPYFILE_EXCL(已存在则失败被吞)—— v1bak 回退
     // 恢复路径也会走到这里,若允许覆盖会把「 pristine legacy 备份」冲成 v2 头,备份使命直接报废。
@@ -5089,10 +5114,22 @@ function stampTurnMemoryCheck(session) {
 // 这里用 saveSession 的 throwIfTurnSuperseded:盘上的 turnSeq 比这份对象大就不写。返回 true = 已落盘;
 // false = 本回合已被更新的回合顶替,收尾存被丢弃 —— 调用方据此不再派 thread.done / 任务进度(否则把一个
 // 过期回合当成「最新一回合结束」广播出去)。一次普通的停止(没有更新的回合)turnSeq 相等,照常落盘。
+// 对话文件可能正被别的程序(备份、同步、杀毒)开着。回答这时只在内存里,一次没写上就放弃等于丢掉,所以多等一会儿再试;
+// 每次重试都是整份重写(saveSession 失败后 bodiesOk=false),前一次写了一半的不会留下两份。
+const SESSION_HELD = { patienceMs: 12000 };
+async function whileSessionHeld(work) {
+  for (let until = Date.now() + SESSION_HELD.patienceMs, wait = 100; ; wait = Math.min(wait * 2, 1500)) {
+    try { return await work(); }
+    catch (error) {
+      if (!STORAGE_READ_TRANSIENT.has(error?.code) && error?.code !== 'storage.read_failed' || Date.now() >= until) throw error;
+      await new Promise(resolve => setTimeout(resolve, wait));
+    }
+  }
+}
 async function saveTurnFinalSession(session, writer, options = {}) {
   stampTurnMemoryCheck(session);
   try {
-    await saveSession(session, { ...options, throwIfTurnSuperseded: true, writer: String(writer || 'turn-final') });
+    await whileSessionHeld(() => saveSession(session, { ...options, throwIfTurnSuperseded: true, writer: String(writer || 'turn-final') }));
     return true;
   } catch (e) {
     if (e && e.code === 'SESSION_TURN_SUPERSEDED') return false;
@@ -7542,6 +7579,8 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
   session.providerHistoryCursor = 0;
   // turnSeq NOT rewound (monotonic journal key); todos KEPT (rewind ≠ abandon task list).
   session.claudeSessionId = null; // stale --resume context must not splice removed history back in
+  // The summary for a command-line engine: only one from before the first sentence that goes has nothing of it.
+  if (!(String(session.agentRecoverySource?.createdAt || '\uffff') < String(messages[cutIndex].createdAt || ''))) { delete session.agentRecoverySummary; delete session.agentRecoverySource; }
   // Refresh the derived summary/title tail off the surviving messages (best-effort).
   const lastAssistant = [...session.messages].reverse().find(m => m && m.role === 'assistant');
   session.summary = lastAssistant ? sessionAutoSummary(lastAssistant.content || '') : '';
@@ -7558,6 +7597,7 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
     }
     throw error;
   }
+  await dropSessionNotesFrom(sessionId, target);
   // 撤回已落盘:停掉被撤回回合里模型起的仍在跑的后台 run,并让后台代理唤醒(10 onSessionRewound)记「叫停过」—— 别把改写过的线程自动叫醒,
   // 信封留在账本里随用户下一句话送达。旁路,失败不影响撤回本身。
   try { cancelModelRunsOfDiscardedTurns(sessionId, discarded); } catch { /* 旁路 */ }

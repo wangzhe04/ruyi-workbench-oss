@@ -290,7 +290,7 @@ export function createChatStreamRuntime(deps = {}) {
     bubble.classList.remove('stream-cursor', 'live-plain');
     if (!text || drop) bubble.remove();
     else if (text.length <= MARKDOWN_SYNC_MAX_CHARS) {
-      bubble.classList.remove('plain'); bubble.innerHTML = renderMarkdown(text); highlightIn(bubble);
+      bubble.classList.remove('plain'); bubble.innerHTML = renderMarkdown(text); highlightIn(bubble); live.sealed?.push({ bubble, text });
     } else { bubble.classList.add('plain'); bubble.textContent = text; }
     live.bubble = null; live.textNode = null; live.bufferText = ''; live.renderedChars = 0;
   }
@@ -369,7 +369,7 @@ export function createChatStreamRuntime(deps = {}) {
   function createLiveAssistantShell() {
     const box = $('messages');
     const { row, main } = messageShell('assistant', new Date().toISOString(), currentEngineMeta());
-    const live = { thinkingText: '', thinkingActive: false, bufferText: '', thinkingEl: null, thinkingNode: null, bubble: null, textNode: null, renderedChars: 0, toolCards: new Map(), toolBatches: new Map(), toolIndex: [], subCards: new Map(), workflowCards: new Map(), semanticCards: new Map(), semanticData: new Map(), completedRun: [], completedGroup: null, rendered: false, rafPending: false, rafId: 0, thinkingFollowTimer: 0, followThinkingPanel: false };
+    const live = { sealed: [], thinkingText: '', thinkingActive: false, bufferText: '', thinkingEl: null, thinkingNode: null, bubble: null, textNode: null, renderedChars: 0, toolCards: new Map(), toolBatches: new Map(), toolIndex: [], subCards: new Map(), workflowCards: new Map(), semanticCards: new Map(), semanticData: new Map(), completedRun: [], completedGroup: null, rendered: false, rafPending: false, rafId: 0, thinkingFollowTimer: 0, followThinkingPanel: false };
     live.narrative = el('div', 'turn-narrative'); live.main = main;
     main.appendChild(live.narrative);
     live.toolsWrap = live.narrative; // compatibility host for sub-agent/workflow cards
@@ -880,7 +880,7 @@ export function createChatStreamRuntime(deps = {}) {
         if (!real) return;
         const bar = optimisticUserRow.isConnected && optimisticUserRow.querySelector('.msg-actions');
         if (bar) bar.replaceWith(actions(real));
-        if (answer && Number(real.turnSeq) > turnState.initialTurnSeq && !turnState.main.querySelector(':scope > .msg-actions')) turnState.main.appendChild(actions(answer));
+        if (answer && Number(real.turnSeq) > turnState.initialTurnSeq && !turnState.main.querySelector(':scope > .msg-actions')) { turnState.main.appendChild(actions(answer)); sourcedSegments(turnState.live, bindDisclosureSource, turnSessionId, msgs.indexOf(answer), answer); }
       } catch { /* best-effort */ }
     };
 
@@ -2013,11 +2013,23 @@ export function createChatStreamRuntime(deps = {}) {
 }
 
 // 操作条记着它抄的是哪一条存下来的消息：保护开着时没有出处就不许复制。与 chat-static-renderer.js renderStaticMessage 绑的是同一份，
-// 只是绑在条上、不绑整行 —— 实时壳里的代码块没有自己的出处，绑了行，复制它就会拿整段回答去对，保护关着也抄不成。
+// 只是绑在条上、不绑整行 —— 实时壳里的代码块按它自己那一段取出处（sourcedSegments），绑了行，对不上的那些就会拿整段回答去对。
+const sourceOf = (sessionId, messageIndex, msg) => ({ sessionId, messageIndex, messageSnapshot: JSON.stringify(msg),
+  messageIdentity: { id: msg.id || '', role: msg.role, createdAt: msg.createdAt || '', turnSeq: msg.turnSeq ?? null } });
 function sourcedActions(bar, bind, sessionId, messageIndex, msg) {
-  const messageIdentity = { id: msg.id || '', role: msg.role, createdAt: msg.createdAt || '', turnSeq: msg.turnSeq ?? null };
-  bind(bar, { sessionId, messageIndex, messageIdentity, messageSnapshot: JSON.stringify(msg), slot: 'content' }, String(msg.content || ''));
+  bind(bar, { ...sourceOf(sessionId, messageIndex, msg), slot: 'content' }, String(msg.content || ''));
   return bar;
+}
+// 实时画出来的每一段正文，存下来之后认领消息里逐字相同的那一段（与静态重画绑的同一份），里面的代码块才有出处可抄。
+// 存的与屏上的不一样就不认，照旧等重新打开线程。
+function sourcedSegments(live, bind, sessionId, messageIndex, msg) {
+  const segments = Array.isArray(msg.segments) ? msg.segments : [], source = sourceOf(sessionId, messageIndex, msg);
+  let from = 0;
+  for (const { bubble, text } of live?.sealed || []) {
+    const at = segments.findIndex((segment, index) => index >= from && segment?.type === 'text' && segment.text === text);
+    if (at >= 0) { from = at + 1; bind(bubble, { ...source, slot: 'segment-text', segmentIndex: at }, text); }
+    else if (!segments.length && msg.content === text) bind(bubble, { ...source, slot: 'content' }, text);
+  }
 }
 
 // ── perf(前端长会话):回合收尾的增量取 ─────────────────────────────────────────────────────────────────────
