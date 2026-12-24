@@ -87,6 +87,12 @@ test('owner loss after config await or body chunk refuses execution; loss after 
  const h=fixture(),p=h.acquire();async function* input(){yield Buffer.from('{"jsonrpc":"2.0",');h.children.delete('sid');yield Buffer.from('"id":1,"method":"ping"}');}assert.equal((await h.request(p.token,{}, {},input())).status,403);
  const k=fixture(),lease=k.acquire();k.state.onCall=()=>{k.children.delete('sid');throw Error('PRIVATE');};const out=await k.request(lease.token,rpc('file_read'));assert.equal(out.frames.length,0);
 });
+test('an unknown method gets an error that says so, not an empty success; ping stays',async()=>{
+ const f=fixture(),g=f.acquire(),ask=async method=>last(await f.request(g.token,{jsonrpc:'2.0',id:3,method}));
+ for(const method of ['server/discover','prompts/list'])assert.equal((await ask(method)).error.code,-32601,method);
+ assert.deepEqual(plain((await ask('ping')).result),{});
+ assert.equal((await f.request(g.token,{jsonrpc:'2.0',method:'notifications/initialized'})).frames.length,0);
+});
 function nodeContext(f){const ctrl=new AbortController(),node={id:'node',attempts:1,status:'running'},runtime={run:{sessionId:'sid',status:'running',nodes:[node]},nodeControls:new Map([['node',ctrl]]),ctrl:new AbortController()};f.runs.set('run',runtime);return{runtime,runId:'run',node,attempt:1,ctrl,session:f.state.session,workingDir:'C:/node-workspace'};}
 test('node capability binds runtime/node/attempt/controller and does not impersonate parent controls',async()=>{
  const f=fixture(),c=nodeContext(f),grant=f.relay.createNode({config:f.state.config,context:c}),proc=child();f.relay.bindNode(grant,proc);const token=grant.definition.env.RUYI_INTERNAL_MCP_CAP;

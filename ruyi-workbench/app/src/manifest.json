@@ -203,6 +203,10 @@
       "note": "Original owner prepare/assert callback context for final model IO only; no authority, persistence, IO or timers"
     },
     {
+      "file": "04l-mcp-protocol.js",
+      "note": "3.3(155 号文 EXT-16): MCP 的两种说法(握手＋会话 / 2026-07-28 每次请求自带说明)与怎么认出服务器会哪一种;零出边,两个客户端在 04"
+    },
+    {
       "file": "04-permission-runtime.js",
       "note": "pendingPermissions/plan 批准/原生权限请求"
     },
