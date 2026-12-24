@@ -5335,7 +5335,7 @@
   ,"stewardShell.chips.permission": "Permission"
   ,"stewardShell.chips.model": "Model"
   ,"stewardShell.chips.engine": "Engine"
-  ,"stewardShell.chips.followGlobal": "Follow the global default"
+  ,"stewardShell.chips.followGlobal": "Global default"
   ,"stewardShell.chips.modelDefault": "Default"
   ,"stewardShell.chips.noModels": "This engine has no models to choose from yet."
   ,"stewardShell.chips.changed": "Changed."

@@ -294,6 +294,26 @@ function fireAndForget(fx, pathname, body) {
         `F4.9 输入框变宽后高度自己重量（窄宽 ${regrow.narrow}px → 放宽后 ${regrow.wide}px，中间没有任何 input 事件；宽 ${regrow.w}px）`);
     });
 
+    /* ═════════ F13：在用哪个模型，看得见（3.3） ═════════ */
+    await phase('F13', async () => {
+      ok(Boolean(await fx.setLens('classic')), 'F13.0 工作台视角');
+      for (const locale of ['zh-CN', 'en-US']) {
+        await setLocale(locale);
+        await ev(`(() => { const pane = document.querySelector('.tool-pane'); if (!pane || pane.getBoundingClientRect().width < 100) document.getElementById('toggleToolsBtn').click(); return true; })()`);
+        const seen = [];
+        for (const width of [1240, 1280, 1400, 1600]) {
+          await fx.resize(width, 900); await sleep(300);
+          seen.push(await ev(`(() => { const cut = n => n.scrollWidth > n.clientWidth, chip = kind => document.querySelector('#threadChips [data-chip="' + kind + '"] .steward-chip-value'), conn = document.getElementById('statusLine');
+            const range = document.createRange(); range.selectNodeContents(conn); const text = range.getBoundingClientRect(), box = conn.getBoundingClientRect();
+            return { width: ${width}, head: Math.round(document.querySelector('.thread-head').clientWidth), model: chip('model').textContent, cut: cut(chip('model')), permission: cut(chip('permission')), engine: cut(chip('engine')), dot: box.width >= 6, half: text.top < box.bottom - 2 && text.right > box.right + 1 }; })()`));
+        }
+        ok(seen.every(one => !one.cut), `F13.${locale}.1 右栏开着，模型名在哪个宽度都不省略（${JSON.stringify(seen)}）`);
+        ok(seen.every(one => one.dot && !one.half), `F13.${locale}.2 连接那一句要么整句、要么只剩一颗点，不留半截`);
+        ok(seen.filter(one => one.width >= 1400).every(one => !one.permission && !one.engine), `F13.${locale}.3 1400 起三枚都写得全`);
+      }
+      await setLocale('zh-CN'); await fx.resize(1280, 900);
+    });
+
     /* ═════════ F12：窗口拉小，对话的末尾还在眼前（3.3） ═════════ */
     await phase('F12', async () => {
       for (const [lens, box] of [['classic', 'messages'], ['steward', 'stewardFeed']]) {

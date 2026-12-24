@@ -84,8 +84,6 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 将这一层替回 28fe140fe 复现前值 9848e79b…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
 // 3.1.0 首屏定形闸：css/views/steward-shell.css 加一条容器查询，≤1180 关着的滑出层不归兜底动画露出来（屏外的「允许」不许拿到焦点）。
 // 将这一层替回 a2c2167ca 复现前值 1426859f…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
-// 3.2：views/settings.css 加「备份与恢复」的卡片、列表与忙时进度条，并让隐藏的旧加密面板真的不占位。
-// 将该层替回 release/3.1.0（a75f503a2）的样子，复现前值 e0a139fe…（算法自证已做）。
 // 3.2 一条线程：css/views/steward-drawer.css 加右栏的几页（.steward-drawer-pages / .steward-drawer-page），css/views/hyperlink.css 加 .hl-home（以前的文件夹、只能看）。其余规则未动。
 // 将这些层替回 4d3d4892e 复现前值 e0a139fe…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
 // 3.2 过程页：css/views/steward-drawer.css 加 .thread-transcript（工作台的消息行搬进窄栏），css/views/chat-shell.css 的 brief-fence 四条同时认它。其余规则未动。
@@ -97,7 +95,9 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 将这两层替回 b73c0bf05 复现前值（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
 // 3.3 窄左栏：layout.css 在 ≤980 时把展开着的任务的线程点摆出来（小一号、居中）。其余层未动。
 // 将该层替回 530acd21a 复现前值 058afc02…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
-const LEGACY_STYLES_SHA256 = 'b4197e4365edd0c67eedb13a6be3e5b21451d9707014c817e4b51bf681a22e6d';
+// 3.3 线程头：views/chat-shell.css 让连接那一句、对话已用、引擎与权限先让位，模型名最后才省略；连得好好的只留一颗点。其余层未动。
+// 将该层替回 2307a1254 复现前值 b4197e43…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
+const LEGACY_STYLES_SHA256 = '7de71f7af9903359b0fc9e70b925980ca8e9027fae6106225c792bf6925a0c20';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));
