@@ -6143,6 +6143,8 @@
   ,"settings.advanced.sectionTools": "工具与摘要"
   ,"settings.advanced.sectionVersion": "版本"
   ,"settings.update.sectionInstall": "安装更新包"
+  ,"settings.update.sha256Hint": "只使用官方下载页上的更新包，应用前请把上面的 SHA-256 与下载页上的值比对。"
+  ,"error.code.overlayToolMissing": "如意的程序文件夹里缺少更新工具（tools 文件夹中的 Manage-Overlay.ps1），不能预检、应用或回滚更新。请重新解压完整安装包，你的数据不受影响。"
   ,"settings.update.sectionHistory": "回滚与记录"
   ,"settings.agentCli.sectionEngine": "命令行引擎"
   ,"settings.agentCli.sectionLegacyThinking": "老模型思考选项（专家）"

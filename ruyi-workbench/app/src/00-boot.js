@@ -404,6 +404,13 @@ function externalRoot() {
   return isPkg() ? path.dirname(process.execPath) : appRoot();
 }
 
+// True only in a checkout of the source, where the repository around ruyi-workbench/ belongs to the program. An unpacked release ends at its
+// own folder. The script that builds the packages is in every checkout and in no package. runtime/node/node.exe is not the sign, because
+// RuyiDesktop.exe also starts a release without that file, with the Node on PATH.
+function isSourceCheckout() {
+  return !isPkg() && fs.existsSync(path.join(appRoot(), 'tools', 'package-offline.ps1'));
+}
+
 // A Full offline release ships one verified CPython beside ACC. ACC already starts that interpreter
 // by absolute path, but ordinary task commands (`python ...`) inherit the server PATH. Without this
 // bridge a clean intranet machine either reports Python missing or falls through to an unrelated

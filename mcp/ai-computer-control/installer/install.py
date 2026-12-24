@@ -284,6 +284,7 @@ def install_bundled_runtime(source_python):
     os.makedirs(runtime_parent, exist_ok=True)
     staging = os.path.join(runtime_parent, f"python.new-{os.getpid()}-{int(time.time())}")
     backup = os.path.join(runtime_parent, "python.previous")
+    unverified = os.path.join(runtime_parent, "python.unverified")
     if os.path.exists(staging):
         shutil.rmtree(staging)
     shutil.copytree(_native_path(PYTHON_EMBED_DIR), _native_path(staging))
@@ -294,24 +295,38 @@ def install_bundled_runtime(source_python):
         shutil.rmtree(staging, ignore_errors=True)
         raise
 
-    if os.path.exists(backup):
-        shutil.rmtree(backup)
-    moved_old = False
+    # The old copy goes only once the new one stands in its place and works. A copy that lies under "previous" while the
+    # runtime itself is missing comes from an installation that was cut off between the two renames: it is the old copy.
+    # It is so too while the note "unverified" stands: the copy in place then never passed its check, and could not be
+    # removed because a file in it was in use.
+    moved_old = activated = False
     try:
         if os.path.exists(RUNTIME_DIR):
-            os.replace(RUNTIME_DIR, backup)
-            moved_old = True
+            if os.path.exists(backup) and os.path.exists(unverified):
+                shutil.rmtree(RUNTIME_DIR)
+            else:
+                if os.path.exists(backup):
+                    shutil.rmtree(backup)
+                os.replace(RUNTIME_DIR, backup)
+        moved_old = os.path.exists(backup)
+        if moved_old:
+            open(unverified, "w").close()
         os.replace(staging, RUNTIME_DIR)
+        activated = True
         final_python = os.path.join(RUNTIME_DIR, "python.exe")
         _require_cold_runtime(final_python, "first-activation")
         if moved_old:
+            os.remove(unverified)
             shutil.rmtree(backup, ignore_errors=True)
         print(f"  -> Runtime installed at {RUNTIME_DIR}")
         return final_python
     except Exception:
-        shutil.rmtree(RUNTIME_DIR, ignore_errors=True)
-        if moved_old and os.path.exists(backup):
+        if activated:
+            shutil.rmtree(RUNTIME_DIR, ignore_errors=True)
+        if moved_old and os.path.exists(backup) and not os.path.exists(RUNTIME_DIR):
             os.replace(backup, RUNTIME_DIR)
+            if os.path.exists(unverified):
+                os.remove(unverified)
         shutil.rmtree(staging, ignore_errors=True)
         raise
 
@@ -397,6 +412,70 @@ def install_playwright_payload():
         print("  -> Browser payload absent; browser tools will be unavailable")
 
 
+def _replace_text(path, text):
+    """Write beside the file, flush, then rename: a write that breaks off leaves the old file as it was."""
+    beside = f"{path}.ruyi-{os.getpid()}.tmp"
+    try:
+        with open(beside, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(beside, path)
+    except BaseException:
+        if os.path.exists(beside):
+            os.remove(beside)
+        raise
+
+
+def register_claude_desktop(server, explicit):
+    """Enter ACC in Claude Desktop's settings, and write only what changes.
+
+    An entry that is there is kept up to date. A missing one is added by an explicit installation, or by --ensure when this
+    path was never entered before; after that it is missing because the user removed it, and it stays away.
+    """
+    claude_dir = os.path.join(os.environ.get("APPDATA", ""), "Claude")
+    if not os.path.isdir(claude_dir):
+        return
+    # realpath: a settings file kept elsewhere through a link stays a link.
+    claude_config = os.path.realpath(os.path.join(claude_dir, "claude_desktop_config.json"))
+    entered_file = os.path.join(INSTALL_DIR, "claude-desktop-entered.json")
+    try:
+        try:
+            with open(claude_config, "r", encoding="utf-8-sig") as f:
+                existing = json.load(f)
+        except FileNotFoundError:
+            existing = {}
+        servers = existing.setdefault("mcpServers", {}) if isinstance(existing, dict) else None
+        if not isinstance(servers, dict):
+            raise ValueError("unexpected content")
+    except (OSError, ValueError, RecursionError) as exc:
+        print(f"  -> Claude Desktop config left as it is, because it cannot be read: {claude_config} ({exc})")
+        return
+    try:
+        entered = None
+        if os.path.isfile(entered_file):
+            with open(entered_file, "r", encoding="utf-8") as f:
+                entered = json.load(f)
+    except (OSError, ValueError):
+        pass
+    entry = {"command": server["command"]}
+    current = servers.get("ai-computer-control")
+    if "ai-computer-control" not in servers and not explicit and entered == entry:
+        print("  -> Claude Desktop config: the entry was removed and stays removed; run install.bat to add it again")
+        return
+    try:
+        if current == server:
+            print("  -> Claude Desktop config is up to date")
+        else:
+            servers["ai-computer-control"] = server
+            _replace_text(claude_config, json.dumps(existing, ensure_ascii=False, indent=2))
+            print(f"  -> Claude Desktop config updated: {claude_config}")
+        if entered != entry:
+            _replace_text(entered_file, json.dumps(entry, ensure_ascii=False))
+    except (OSError, ValueError) as exc:
+        print(f"  -> Claude Desktop config not changed: {claude_config} ({exc})")
+
+
 def configure_mcp(python_exe):
     print("[4/4] Writing MCP configuration...", flush=True)
     os.makedirs(INSTALL_DIR, exist_ok=True)
@@ -411,22 +490,7 @@ def configure_mcp(python_exe):
     with open(config_path, "w", encoding="utf-8", newline="\n") as f:
         json.dump(config, f, ensure_ascii=False, indent=2)
 
-    claude_dir = os.path.join(os.environ.get("APPDATA", ""), "Claude")
-    claude_config = os.path.join(claude_dir, "claude_desktop_config.json")
-    if os.path.isdir(claude_dir):
-        try:
-            existing = {}
-            if os.path.isfile(claude_config):
-                with open(claude_config, "r", encoding="utf-8-sig") as f:
-                    existing = json.load(f)
-            if not isinstance(existing, dict):
-                existing = {}
-            existing.setdefault("mcpServers", {})["ai-computer-control"] = server
-            with open(claude_config, "w", encoding="utf-8", newline="\n") as f:
-                json.dump(existing, f, ensure_ascii=False, indent=2)
-            print(f"  -> Claude Desktop config updated: {claude_config}")
-        except Exception as exc:
-            print(f"  -> Claude Desktop config not changed: {exc}")
+    register_claude_desktop(server, explicit="--ensure" not in sys.argv[1:])
 
     start_bat = os.path.join(INSTALL_DIR, "start_server.bat")
     with open(start_bat, "w", encoding="utf-8", newline="\r\n") as f:

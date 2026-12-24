@@ -280,6 +280,60 @@ class InstallerRuntimeTests(unittest.TestCase):
                 self.assertEqual((error.elapsed_seconds, error.attempts), expected)
                 self.assertIn(f"attempts={expected[1]}; elapsed={expected[0]}s;", str(error))
 
+    def test_old_runtime_that_cannot_be_moved_stays_complete(self):
+        before = self.old_runtime()
+        m, runtime = self.module, Path(self.module.RUNTIME_DIR)
+        # Windows refuses to rename a folder with an open file; elsewhere the refusal is made here.
+        refused = contextlib.nullcontext() if os.name == "nt" else mock.patch.object(m.os, "replace", side_effect=PermissionError(13, "in use"))
+        with open(runtime / "kept" / "old.bin", "rb"), refused, mock.patch.object(m.subprocess, "run", return_value=self.success()):
+            with self.assertRaises(OSError):
+                m.install_bundled_runtime(str(self.source / "python.exe"))
+            self.assertEqual(self.snapshot(runtime), before)
+        self.assert_no_staging()
+
+    def test_old_runtime_left_aside_by_a_cut_off_install_comes_back(self):
+        before = self.old_runtime()
+        m, runtime = self.module, Path(self.module.RUNTIME_DIR)
+        runtime.rename(runtime.parent / "python.previous")
+        real_replace = os.replace
+        def replace(source, target):
+            if "python.new-" in str(source):
+                raise PermissionError(13, "the new copy is in use")
+            return real_replace(source, target)
+        with mock.patch.object(m.subprocess, "run", return_value=self.success()), mock.patch.object(m.os, "replace", side_effect=replace):
+            with self.assertRaises(PermissionError):
+                m.install_bundled_runtime(str(self.source / "python.exe"))
+        self.assertEqual(self.snapshot(runtime), before)
+        self.assert_no_staging()
+
+    def test_old_runtime_outlives_new_copies_that_cannot_be_removed(self):
+        before = self.old_runtime()
+        m, runtime = self.module, Path(self.module.RUNTIME_DIR)
+        # An open file keeps the new copy in its place, as on Windows; made here, so that it holds on every system.
+        real_rmtree = m.shutil.rmtree
+        def rmtree(path, ignore_errors=False, **options):
+            if Path(path) == runtime and held:
+                if ignore_errors:
+                    return None
+                raise PermissionError(13, "in use")
+            return real_rmtree(path, ignore_errors=ignore_errors, **options)
+        def install(*outcomes):
+            with mock.patch.object(m.subprocess, "run", side_effect=outcomes), mock.patch.object(m.shutil, "rmtree", side_effect=rmtree):
+                return m.install_bundled_runtime(str(self.source / "python.exe"))
+        bad = types.SimpleNamespace(returncode=11)
+        held = True
+        with self.assertRaises(m._RuntimeProbeFailure):  # the real reason, not the refused rename
+            install(self.success(), bad)
+        with self.assertRaises(PermissionError):
+            install(self.success(), bad)
+        self.assertEqual(self.snapshot(runtime.parent / "python.previous"), before)
+        held = False
+        with self.assertRaises(m._RuntimeProbeFailure):
+            install(self.success(), bad)
+        self.assertEqual(self.snapshot(runtime.parent), {"python/" + name: data for name, data in before.items()})
+        install(self.success(), self.success())
+        self.assertEqual(self.snapshot(runtime.parent), {"python/" + name: data for name, data in self.snapshot(self.source).items()})
+
     def test_final_spawn_failure_restores_old_runtime(self):
         self.final_failure(FileNotFoundError(2, SECRET), "spawn")
 
@@ -314,6 +368,69 @@ class InstallerRuntimeTests(unittest.TestCase):
         self.assertEqual(config["mcpServers"]["ai-computer-control"]["command"], state["python"])
         self.assertEqual(config["mcpServers"]["ai-computer-control"]["args"], ["-X", "utf8", "-m", "ai_computer_control.server"])
         self.assertTrue((Path(m.INSTALL_DIR) / "start_server.bat").is_file())
+
+    def claude_settings(self, content):
+        settings = self.root / "roaming" / "Claude" / "claude_desktop_config.json"
+        settings.parent.mkdir(parents=True, exist_ok=True)
+        if content is not None:
+            settings.write_bytes(content.encode("utf-8"))
+        return settings
+
+    def start(self, *flags, command="C:/ACC/python.exe"):
+        """configure_mcp as Start-Workbench.cmd (--ensure) or install.bat (no flag) reaches it."""
+        with mock.patch.object(self.module.sys, "argv", ["install.py", *flags]), mock.patch.dict(os.environ, {"APPDATA": str(self.root / "roaming")}):
+            self.module.configure_mcp(command)
+
+    def test_desktop_settings_are_written_only_when_something_changes(self):
+        settings = self.claude_settings('{"theme":"dark","mcpServers":{"other":{"command":"x"}}}')
+        self.start("--ensure")
+        first = settings.read_bytes()
+        written = json.loads(first)
+        self.assertEqual((written["theme"], written["mcpServers"]["other"]), ("dark", {"command": "x"}))
+        self.assertEqual(written["mcpServers"]["ai-computer-control"]["command"], "C:/ACC/python.exe")
+        same = json.dumps(written).encode("utf-8")  # same content in another form, as Claude Desktop may write it
+        settings.write_bytes(same)
+        self.start("--ensure")
+        self.assertEqual(settings.read_bytes(), same)
+        self.start("--ensure", command="C:/Moved/python.exe")
+        self.assertEqual(json.loads(settings.read_bytes())["mcpServers"]["ai-computer-control"]["command"], "C:/Moved/python.exe")
+        self.assertEqual([p.name for p in settings.parent.iterdir()], [settings.name])
+
+    def test_removed_desktop_entry_returns_only_with_an_explicit_install_or_a_new_path(self):
+        settings = self.claude_settings(None)
+        self.start("--ensure")
+        self.assertIn("ai-computer-control", json.loads(settings.read_bytes())["mcpServers"])
+        removed = b'{"mcpServers": {"other": {"command": "x"}}}'
+        settings.write_bytes(removed)
+        for _ in range(2):
+            self.start("--ensure")
+            self.assertEqual(settings.read_bytes(), removed)
+        self.start()
+        self.assertIn("ai-computer-control", json.loads(settings.read_bytes())["mcpServers"])
+        settings.write_bytes(removed)
+        self.start("--ensure", command="C:/Moved/python.exe")
+        self.assertEqual(json.loads(settings.read_bytes())["mcpServers"]["ai-computer-control"]["command"], "C:/Moved/python.exe")
+
+    def test_unreadable_desktop_settings_stay_as_they_are_and_are_named(self):
+        for content in ("{", "", "[1]", '{"mcpServers": [1]}'):
+            with self.subTest(content=content):
+                settings = self.claude_settings(content)
+                self.start()
+                self.assertEqual(settings.read_bytes(), content.encode("utf-8"))
+                self.assertIn(str(settings), self.output.getvalue())
+
+    def test_desktop_settings_survive_a_write_that_breaks_off(self):
+        before = '{"mcpServers":{"other":{"command":"x","env":{"KEY":"kept"}}}}'
+        settings = self.claude_settings(before)
+        full = OSError(28, "No space left on device")
+        def cut_off(value, stream, **_):
+            stream.write("{")
+            if "other" in value.get("mcpServers", {}):
+                raise full
+        with mock.patch.object(self.module.os, "fsync", side_effect=full), mock.patch.object(self.module.json, "dump", side_effect=cut_off):
+            self.start()
+        self.assertEqual(settings.read_bytes(), before.encode("utf-8"))
+        self.assertEqual([p.name for p in settings.parent.iterdir()], [settings.name])
 
     def test_verified_source_timeout_is_distinct_and_never_falls_back(self):
         m = self.module

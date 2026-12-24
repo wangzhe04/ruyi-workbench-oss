@@ -6143,6 +6143,8 @@
   ,"settings.advanced.sectionTools": "Tools & summaries"
   ,"settings.advanced.sectionVersion": "Version"
   ,"settings.update.sectionInstall": "Install an update"
+  ,"settings.update.sha256Hint": "Only use update packages from the official download page, and compare the SHA-256 above with the value there before you apply one."
+  ,"error.code.overlayToolMissing": "The update tool (Manage-Overlay.ps1 in the folder tools) is missing in the program folder, so updates cannot be checked, applied or rolled back. Please unpack the full package again; your data is not affected."
   ,"settings.update.sectionHistory": "Rollback & history"
   ,"settings.agentCli.sectionEngine": "CLI engine"
   ,"settings.agentCli.sectionLegacyThinking": "Older-model thinking options (expert)"

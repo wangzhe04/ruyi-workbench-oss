@@ -3841,6 +3841,13 @@ async function desktopMcpFromInstalledRootAsync(installRoot, options = {}) {
   const desktopEnv = desktopMcpInstalledEnv(root);
   return desktopMcpEntryFor(await pickPythonAsync(root, desktopEnv, desktopMcpInstalledPickOptions(root, options)), root, desktopEnv);
 }
+// Where the program itself brings the desktop component: in its own folder (externalRoot() is the folder of Ruyi.exe or of app/), and in a
+// checkout of the source also in the repository. The health item (12 desktopControlComponentOnDisk) asks the same list.
+function desktopMcpProductRoots() {
+  const roots = [path.join(externalRoot(), 'mcp', 'ai-computer-control')];
+  if (isSourceCheckout()) roots.push(path.join(appRoot(), '..', 'mcp', 'ai-computer-control'));
+  return roots;
+}
 // 39 号文:(a)(b)(c) 三段【看哪些根目录、按什么顺序看】—— 纯枚举,只碰 fs.existsSync,一发探针都不放。
 // 同步 detectDesktopMcp 与异步孪生 detectDesktopMcpAsync 走同一份,免得两条路在「先看谁」上分家:
 // 预热那趟暖热的必须正好是同步那趟会问的那几把缓存键,否则预热白做。
@@ -3861,11 +3868,7 @@ function desktopMcpRootPlan() {
     // <repo>/ruyi-workbench/app, or flattened with app/ at the package root), so the portable runtime
     // beats both a stale user checkout and any machine-local Python on a clean distribution target.
     const repoCandidates = [
-      // In a pkg executable __dirname points into the read-only compile snapshot, while the bundled
-      // MCP lives beside Ruyi.exe. externalRoot() resolves that real release directory.
-      path.join(externalRoot(), 'mcp', 'ai-computer-control'),
-      path.join(__dirname, '..', '..', 'mcp', 'ai-computer-control'),
-      path.join(__dirname, '..', 'mcp', 'ai-computer-control'),
+      ...desktopMcpProductRoots(),
       home && path.join(home, 'Documents', 'Claude Code', 'ai-computer-control'),
       home && path.join(home, 'Documents', 'ai-computer-control'),
       home && path.join(home, 'ai-computer-control'),

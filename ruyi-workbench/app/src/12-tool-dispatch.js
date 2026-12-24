@@ -4348,18 +4348,9 @@ async function verifyManifest() {
 }
 
 // 118b: 桌面控制(ACC)组件是否躺在盘上。只看文件,绝不 spawn python -- computeHealth 挂在 /api/status
-// 轮询路径上。与 detectDesktopMcp 的前两个候选同址:发布件把 mcp/ 放在 Ruyi.exe 同级(externalRoot),
-// 源码运行时在仓库根(<repo>/mcp/ai-computer-control)。
+// 轮询路径上。找的位置与 detectDesktopMcp 的随包候选是同一份清单(01 desktopMcpProductRoots)。
 function desktopControlComponentOnDisk() {
-  const roots = [
-    path.join(externalRoot(), 'mcp', 'ai-computer-control'),
-    path.join(__dirname, '..', '..', 'mcp', 'ai-computer-control'),
-  ];
-  for (const root of roots) {
-    try { if (fs.existsSync(path.join(root, 'src', 'ai_computer_control', 'server.py'))) return true; }
-    catch { /* 探测失败按不存在处理 */ }
-  }
-  return false;
+  return desktopMcpProductRoots().some(isDesktopMcpRepo);
 }
 
 // 118b: desktop-control 健康项的状态推导。数据只取工作台已经握在手里的三样东西:

@@ -404,6 +404,13 @@ function externalRoot() {
   return isPkg() ? path.dirname(process.execPath) : appRoot();
 }
 
+// True only in a checkout of the source, where the repository around ruyi-workbench/ belongs to the program. An unpacked release ends at its
+// own folder. The script that builds the packages is in every checkout and in no package. runtime/node/node.exe is not the sign, because
+// RuyiDesktop.exe also starts a release without that file, with the Node on PATH.
+function isSourceCheckout() {
+  return !isPkg() && fs.existsSync(path.join(appRoot(), 'tools', 'package-offline.ps1'));
+}
+
 // A Full offline release ships one verified CPython beside ACC. ACC already starts that interpreter
 // by absolute path, but ordinary task commands (`python ...`) inherit the server PATH. Without this
 // bridge a clean intranet machine either reports Python missing or falls through to an unrelated
@@ -8521,6 +8528,13 @@ async function desktopMcpFromInstalledRootAsync(installRoot, options = {}) {
   const desktopEnv = desktopMcpInstalledEnv(root);
   return desktopMcpEntryFor(await pickPythonAsync(root, desktopEnv, desktopMcpInstalledPickOptions(root, options)), root, desktopEnv);
 }
+// Where the program itself brings the desktop component: in its own folder (externalRoot() is the folder of Ruyi.exe or of app/), and in a
+// checkout of the source also in the repository. The health item (12 desktopControlComponentOnDisk) asks the same list.
+function desktopMcpProductRoots() {
+  const roots = [path.join(externalRoot(), 'mcp', 'ai-computer-control')];
+  if (isSourceCheckout()) roots.push(path.join(appRoot(), '..', 'mcp', 'ai-computer-control'));
+  return roots;
+}
 // 39 号文:(a)(b)(c) 三段【看哪些根目录、按什么顺序看】—— 纯枚举,只碰 fs.existsSync,一发探针都不放。
 // 同步 detectDesktopMcp 与异步孪生 detectDesktopMcpAsync 走同一份,免得两条路在「先看谁」上分家:
 // 预热那趟暖热的必须正好是同步那趟会问的那几把缓存键,否则预热白做。
@@ -8541,11 +8555,7 @@ function desktopMcpRootPlan() {
     // <repo>/ruyi-workbench/app, or flattened with app/ at the package root), so the portable runtime
     // beats both a stale user checkout and any machine-local Python on a clean distribution target.
     const repoCandidates = [
-      // In a pkg executable __dirname points into the read-only compile snapshot, while the bundled
-      // MCP lives beside Ruyi.exe. externalRoot() resolves that real release directory.
-      path.join(externalRoot(), 'mcp', 'ai-computer-control'),
-      path.join(__dirname, '..', '..', 'mcp', 'ai-computer-control'),
-      path.join(__dirname, '..', 'mcp', 'ai-computer-control'),
+      ...desktopMcpProductRoots(),
       home && path.join(home, 'Documents', 'Claude Code', 'ai-computer-control'),
       home && path.join(home, 'Documents', 'ai-computer-control'),
       home && path.join(home, 'ai-computer-control'),
@@ -104848,18 +104858,9 @@ async function verifyManifest() {
 }
 
 // 118b: 桌面控制(ACC)组件是否躺在盘上。只看文件,绝不 spawn python -- computeHealth 挂在 /api/status
-// 轮询路径上。与 detectDesktopMcp 的前两个候选同址:发布件把 mcp/ 放在 Ruyi.exe 同级(externalRoot),
-// 源码运行时在仓库根(<repo>/mcp/ai-computer-control)。
+// 轮询路径上。找的位置与 detectDesktopMcp 的随包候选是同一份清单(01 desktopMcpProductRoots)。
 function desktopControlComponentOnDisk() {
-  const roots = [
-    path.join(externalRoot(), 'mcp', 'ai-computer-control'),
-    path.join(__dirname, '..', '..', 'mcp', 'ai-computer-control'),
-  ];
-  for (const root of roots) {
-    try { if (fs.existsSync(path.join(root, 'src', 'ai_computer_control', 'server.py'))) return true; }
-    catch { /* 探测失败按不存在处理 */ }
-  }
-  return false;
+  return desktopMcpProductRoots().some(isDesktopMcpRepo);
 }
 
 // 118b: desktop-control 健康项的状态推导。数据只取工作台已经握在手里的三样东西:
@@ -113135,21 +113136,34 @@ async function handleAudioTranscribe(req, res) {
 //
 // 不复制第二套更新实现 -- 只编排 tools/Manage-Overlay.ps1 这一份受测核心(precheck/apply/rollback/verify/audit)。
 // 路由(全 token 级,同 checkpoints/rollback 破坏性档):
-//   POST /api/overlay/precheck  { zipPath }                  解压 + precheck(写入前全检),返回预览
+//   POST /api/overlay/precheck  { zipPath }                  解压 + precheck(写入前全检),返回预览与 zip 的 SHA-256(zipSha256)
 //   POST /api/overlay/apply      { zipPath, force? }          解压 + apply(PS1 内联 precheck 后才写入)
 //   GET  /api/overlay/status                                  当前版本/备份/审计尾(直接读文件,无需 PS1)
-//   POST /api/overlay/rollback                                回滚到最近备份(需缓存 PS1)
+//   POST /api/overlay/rollback                                回滚到最近备份
 //
 // 安全纪律:
 //   - zipPath 必须绝对路径 + .zip 后缀 + 存在;解压到 dataRoot/overlay-tool/extract-<rand>/(工作区内)
 //   - 解压用 PowerShell Expand-Archive(零依赖;PS5.1+ 自身有 zip-slip 防护),precheck 再校验 manifest 条目路径
-//   - PS1 从解压包内取(包自带 Manage-Overlay.ps1),缓存到 dataRoot/overlay-tool/ 供后续 rollback/audit
+//   - 只起程序自带的 tools/Manage-Overlay.ps1(发布件与源码树同一个相对位置);zip 里那份是给命令行用的,这里不读也不起。
+//     更新包没有签名,所以预检把 zip 的 SHA-256 一并给出,由用户与官方下载页的值比对
 //   - 不在前端拼写启动命令;logEvent 审计每个动作
 // 共享作用域拼接(同 13b):readJsonBody/send/json/tokenOk/logEvent/externalRoot/dataRoot/fs/fsp/path/crypto/cp 均在 bundle 作用域。
 
 const OVERLAY_TOOL_DIR = () => path.join(dataRoot(), 'overlay-tool');
-const OVERLAY_PS1 = () => path.join(OVERLAY_TOOL_DIR(), 'Manage-Overlay.ps1');
+const OVERLAY_PS1 = () => path.join(externalRoot(), 'tools', 'Manage-Overlay.ps1');
 const OVERLAY_PS1_TIMEOUT = 300000; // 5min(apply 含 backup+copy+verify;run_command 类对齐桥 650s 但 overlay 更可控)
+
+// 程序自带的更新脚本不在时给出拒绝应答,在就给 null。没有它就什么都不做,也不解压。
+function overlayToolMissing() {
+  return fs.existsSync(OVERLAY_PS1()) ? null : apiFailure('overlay.tool_missing', {},
+    '如意的程序文件夹里缺少 tools\\Manage-Overlay.ps1,不能预检、应用或回滚更新。请重新解压完整安装包。 / tools\\Manage-Overlay.ps1 is missing in the program folder of Ruyi, so updates cannot be checked, applied or rolled back. Please unpack the full package again.', 409);
+}
+
+async function overlayZipSha256(zipPath) {
+  const digest = crypto.createHash('sha256');
+  for await (const part of fs.createReadStream(zipPath)) digest.update(part);
+  return digest.digest('hex');
+}
 
 // 解压 zip 到 destDir(PowerShell Expand-Archive,零依赖)。返回 {ok, error?}。
 async function extractOverlayZip(zipPath, destDir) {
@@ -113174,7 +113188,7 @@ async function extractOverlayZip(zipPath, destDir) {
   } catch (e) { return { ok: false, error: String(e && e.message || e) }; }
 }
 
-// 在解压目录里找 overlay 根(含 Manage-Overlay.ps1 + payload/update-manifest.json)。深度 ≤2(根或一层子目录)。
+// 在解压目录里找 overlay 根(含 payload/update-manifest.json)。深度 ≤2(根或一层子目录)。
 async function findOverlayRoot(extractedDir) {
   const candidates = [extractedDir];
   try {
@@ -113183,9 +113197,7 @@ async function findOverlayRoot(extractedDir) {
     }
   } catch { /* ignore */ }
   for (const c of candidates) {
-    const ps1 = path.join(c, 'Manage-Overlay.ps1');
-    const mani = path.join(c, 'payload', 'update-manifest.json');
-    if (fs.existsSync(ps1) && fs.existsSync(mani)) return c;
+    if (fs.existsSync(path.join(c, 'payload', 'update-manifest.json'))) return c;
   }
   return null;
 }
@@ -113223,16 +113235,7 @@ function tryParseJson(raw) {
   try { return JSON.parse(trimmed.slice(start, end + 1)); } catch { return null; }
 }
 
-// 缓存 PS1(从解压包内拷到 dataRoot/overlay-tool/,供后续 rollback/audit)。best-effort。
-async function cacheOverlayPs1(overlayRoot) {
-  try {
-    await fsp.mkdir(OVERLAY_TOOL_DIR(), { recursive: true });
-    await fsp.copyFile(path.join(overlayRoot, 'Manage-Overlay.ps1'), OVERLAY_PS1());
-    return true;
-  } catch { return false; }
-}
-
-// 读部署根的 overlay 状态(直接读文件,无需 PS1;status 路由用,无 PS1 缓存也能工作)。
+// 读部署根的 overlay 状态(直接读文件,无需 PS1;status 路由用)。
 // 注意:PS1 用 Set-Content/Add-Content -Encoding UTF8 写文件(PS5.1 带BOM),Node JSON.parse 遇BOM会抛;
 // 故读后剥 BOM(﻿)。update-manifest.json 由 gen-manifest.js 写(无BOM),不受影响。
 function stripBom(s) { return String(s || '').replace(/^﻿/, ''); }
@@ -113270,26 +113273,28 @@ async function readOverlayStatusDirect(target) {
 async function handleOverlayApiRoutes(req, res, pathname) {
   // POST /api/overlay/precheck { zipPath } -- 解压 + precheck(写入前全检),返回预览。
   if (req.method === 'POST' && pathname === '/api/overlay/precheck') {
+    const refused = overlayToolMissing(); if (refused) return send(res, refused);
     const body = await readJsonBody(req);
     const zipPath = body && typeof body.zipPath === 'string' ? body.zipPath.trim() : '';
     if (!zipPath || !path.isAbsolute(zipPath)) return send(res, json({ ok: false, error: '请提供 overlay zip 包的绝对路径' }, 400));
     if (!zipPath.toLowerCase().endsWith('.zip') || !fs.existsSync(zipPath)) return send(res, json({ ok: false, error: 'zip 包不存在或不是 .zip 文件' }, 400));
+    const zipSha256 = await overlayZipSha256(zipPath);
     const extractDir = path.join(OVERLAY_TOOL_DIR(), 'extract-' + Date.now() + '-' + crypto.randomBytes(3).toString('hex'));
     const ext = await extractOverlayZip(zipPath, extractDir);
     if (!ext.ok) { await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {}); return send(res, json({ ok: false, error: '解压失败: ' + ext.error }, 500)); }
     const overlayRoot = await findOverlayRoot(extractDir);
-    if (!overlayRoot) { await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {}); return send(res, json({ ok: false, error: '解压后未找到 overlay 包(缺 Manage-Overlay.ps1 + payload/update-manifest.json)' }, 400)); }
-    await cacheOverlayPs1(overlayRoot);
+    if (!overlayRoot) { await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {}); return send(res, json({ ok: false, error: '解压后未找到 overlay 包(缺 payload/update-manifest.json)' }, 400)); }
     const target = externalRoot();
     const r = await runOverlayPs1(OVERLAY_PS1(), 'precheck', overlayRoot, target, []);
     await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {});
     logEvent({ kind: 'overlay_precheck', ok: !!(r.ok && r.json && r.json.ok), version: r.json && r.json.version });
     if (!r.ok || !r.json) return send(res, json({ ok: false, error: (r && r.error) || 'PS1 调用失败', raw: r && r.raw }, 500));
-    return send(res, json(r.json));
+    return send(res, json({ ...r.json, zipSha256 }));
   }
 
   // POST /api/overlay/apply { zipPath, force? } -- 解压 + apply(PS1 内联 precheck 后才写入)。
   if (req.method === 'POST' && pathname === '/api/overlay/apply') {
+    const refused = overlayToolMissing(); if (refused) return send(res, refused);
     const body = await readJsonBody(req);
     const zipPath = body && typeof body.zipPath === 'string' ? body.zipPath.trim() : '';
     const force = !!(body && body.force);
@@ -113300,7 +113305,6 @@ async function handleOverlayApiRoutes(req, res, pathname) {
     if (!ext.ok) { await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {}); return send(res, json({ ok: false, error: '解压失败: ' + ext.error }, 500)); }
     const overlayRoot = await findOverlayRoot(extractDir);
     if (!overlayRoot) { await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {}); return send(res, json({ ok: false, error: '解压后未找到 overlay 包' }, 400)); }
-    await cacheOverlayPs1(overlayRoot);
     const target = externalRoot();
     const r = await runOverlayPs1(OVERLAY_PS1(), 'apply', overlayRoot, target, force ? ['-Force'] : []);
     await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {});
@@ -113320,9 +113324,9 @@ async function handleOverlayApiRoutes(req, res, pathname) {
     }
   }
 
-  // POST /api/overlay/rollback -- 回滚到最近备份(需缓存 PS1;无则提示预检或 CLI 救援)。
+  // POST /api/overlay/rollback -- 回滚到最近备份。
   if (req.method === 'POST' && pathname === '/api/overlay/rollback') {
-    if (!fs.existsSync(OVERLAY_PS1())) return send(res, json({ ok: false, error: '未缓存 overlay 工具;请先对一个 overlay 包执行预检,或用 Manage-Overlay.cmd rollback 作为救援路径' }, 409));
+    const refused = overlayToolMissing(); if (refused) return send(res, refused);
     const target = externalRoot();
     // -Force:API 跑在服务内,PS1 rollback 默认拒(服务在跑);-Force 跳过端口拒,文件覆写后 restart 加载恢复的旧文件(同 apply 语义)。
     const r = await runOverlayPs1(OVERLAY_PS1(), 'rollback', null, target, ['-Force']);
