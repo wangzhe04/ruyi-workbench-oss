@@ -1797,7 +1797,7 @@ async function handleKimiAcpFsRequest(method, params, context) {
   return {};
 }
 
-const KIMI_FORM_WORDS = Object.freeze({ id: 'kimi', yes: '是', no: '否', skip: '跳过此项', skipAbout: '不提交这个可选字段', default: '默认值：', oneOf: '从这些里选，打字填写：', several: '可以写几个，用逗号或换行隔开' });
+const KIMI_FORM_WORDS = Object.freeze({ id: 'kimi', yes: '是', no: '否', skip: '跳过此项', skipAbout: '不提交这个可选字段', default: '默认值：', oneOf: '从这些里选，打字填写：', several: '可以写几个：一行一个，或者用逗号隔开' });
 async function handleKimiAcpElicitation(params, context, requestMeta) {
   const mode = String(params && params.mode || 'form');
   const message = String(params && params.message || 'Kimi 需要你的输入。');
