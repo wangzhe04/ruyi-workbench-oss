@@ -109238,12 +109238,12 @@ const MCP_TOOLS = [
   },
   {
       name: 'file_search',
-      description: 'Per-line regex, case-insensitive (200 hits). Excludes hidden and dependency/build/cache paths unless named or includeHidden/includeIgnored. Reads Word/Excel/PPT/PDF too; there, join what the question is about with | (names|year|topic|synonyms): the passages that hold most of it come first, moreFiles names other files. Skips other binaries and files >20MB. Check truncated, hint, prunedDirs, skippedLargeFiles, documentsNotSearched, documentsPartlySearched.',
+      description: 'Per-line regex, case-insensitive (200 hits). Excludes hidden and dependency/build/cache paths unless named or includeHidden/includeIgnored. Reads Word/Excel/PPT/PDF too; there join the words of the question with | (names|year|topic|synonyms): passages with most of them come first. Skips other binaries and files >20MB. Check truncated, hint, prunedDirs, skippedLargeFiles, documentsNotSearched, documentsPartlySearched.',
       inputSchema: {
         type: 'object',
         properties: {
           root: { type: 'string', description: 'default: workspace' },
-          pattern: { type: 'string', minLength: 1, description: 'regex (a literal is fine); invalid regex is searched as literal, patternNote says so' },
+          pattern: { type: 'string', minLength: 1, description: 'regex (a literal is fine); invalid regex is searched as literal' },
           allLines: { type: 'boolean', description: 'documents too: every line' },
           maxResults: { type: 'number' },
           maxFiles: { type: 'number' },
