@@ -17,6 +17,10 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
   const fail = suffix => { throw Object.assign(new Error('work_data_journal.' + suffix), { code: 'work_data_journal.' + suffix, apiCode: 'work_data_journal.' + suffix, statusCode: 503 }); };
   const stampOf = stat => stat ? [stat.size, stat.mtimeNs, stat.ctimeNs, stat.dev, stat.ino].join('|') : 'missing';
   const volumeAndFile = stamp => stamp.split('|').slice(3).join('|');
+  // A plain file that only became longer: somebody (mostly this program itself, writing the log) added rows behind the part that is
+  // being read, and that part is what it was. Refusing it made one reading in five of a busy log fail. Writers still compare exactly.
+  const sameOrLonger = (before, now) => now === before || before !== 'missing' && now !== 'missing'
+    && volumeAndFile(before) === volumeAndFile(now) && Number(now.split('|')[0]) > Number(before.split('|')[0]);
   const fileStamp = async file => {
     try { return stampOf(await fsp.stat(file, { bigint: true })); }
     catch (error) { if (error.code === 'ENOENT') return 'missing'; throw error; }
@@ -66,10 +70,11 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
     try { handle = await fsp.open(file, 'r'); }
     catch (error) { if (error.code === 'ENOENT') return { count: 0, committedBytes: 0, tornBytes: 0, sealed: false, authStamp: '', stamp: 'missing' }; throw error; }
     try {
-      const stamp = stampOf(await handle.stat({ bigint: true })), buffer = Buffer.alloc(64 * 1024);
+      const stamp = stampOf(await handle.stat({ bigint: true })), buffer = Buffer.alloc(64 * 1024); let left = Number(stamp.split('|')[0]);
       let probe = WorkDataRecords.lineProbe(), rowBytes = 0, count = 0, committedBytes = 0, sealed = false;
       for (;;) {
-        const { bytesRead } = await handle.read(buffer, 0, buffer.length, null); if (!bytesRead) break;
+        const { bytesRead } = await handle.read(buffer, 0, Math.min(buffer.length, left), null); if (!bytesRead) break;
+        left -= bytesRead;
         let start = 0;
         while (start < bytesRead) {
           const newline = buffer.indexOf(10, start), end = newline < 0 || newline >= bytesRead ? bytesRead : newline;
@@ -83,7 +88,8 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
         }
       }
       if (learned && !sealed && !rowBytes) learned.edges = await edgesOf(handle, committedBytes);
-      if (stampOf(await handle.stat({ bigint: true })) !== stamp || await fileStamp(file) !== stamp) fail('source_changed');
+      const still = sealed || probe.reserved() ? (a, b) => a === b : sameOrLonger;
+      if (left || !still(stamp, stampOf(await handle.stat({ bigint: true }))) || !still(stamp, await fileStamp(file))) fail('source_changed');
       return { count, committedBytes, tornBytes: rowBytes, tornReserved: probe.reserved(), sealed, authStamp: '', stamp };
     } finally { await handle.close(); }
   }
@@ -121,10 +127,12 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
     if (metadata.sealed && refuseSealed) fail('downgrade_refused');
     if (!visit && !sink && !metadata.sealed && !(includeTorn && metadata.tornReserved)) return metadata;
     if (includeTorn && metadata.tornReserved && metadata.tornBytes > MAX_CIPHER_RECORD_BYTES) fail('physical_record_limit');
-    if (await fileStamp(file) !== metadata.stamp) fail('source_changed');
+    const still = metadata.sealed || metadata.tornReserved ? (a, b) => a === b : sameOrLonger;
+    if (!still(metadata.stamp, await fileStamp(file))) fail('source_changed');
     if (metadata.stamp === 'missing') return metadata;
     const handle = await fsp.open(file, 'r'), buffer = Buffer.alloc(64 * 1024);
     let count = 0, committedBytes = 0, rowBytes = 0, authStamp = '', sealed = false, sealedTail = false, probe = WorkDataRecords.lineProbe();
+    let left = metadata.committedBytes + metadata.tornBytes;   // only what the first pass has classified
     const digest = visit || digestSink ? cryptoApi.createHash('sha256') : null;
     const output = part => { if (digestSink && !visit) digest.update(part); sink(part); };
     const emit = async (reserved, committed) => {
@@ -165,7 +173,8 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
     };
     try {
       for (;;) {
-        const { bytesRead } = await handle.read(buffer, 0, buffer.length, null); if (!bytesRead) break;
+        const { bytesRead } = await handle.read(buffer, 0, Math.min(buffer.length, left), null); if (!bytesRead) break;
+        left -= bytesRead;
         let start = 0;
         while (start < bytesRead) {
           const newline = buffer.indexOf(10, start), end = newline < 0 || newline >= bytesRead ? bytesRead : newline;
@@ -177,7 +186,7 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
         }
       }
       if (includeTorn && rowBytes) await emit(probe.reserved(), false);
-      if (stampOf(await handle.stat({ bigint: true })) !== metadata.stamp || await fileStamp(file) !== metadata.stamp) fail('source_changed');
+      if (left || !still(metadata.stamp, stampOf(await handle.stat({ bigint: true }))) || !still(metadata.stamp, await fileStamp(file))) fail('source_changed');
       return { ...metadata, count, committedBytes, tornBytes: rowBytes, sealed, sealedTail, authStamp, digest: digest ? digest.digest('hex') : '' };
     } finally { await handle.close(); }
   }
@@ -289,7 +298,7 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
       const proof = known && known.stamp === before ? plainState(known) : await readMetadata(target, learned);
       if (!proof.sealed && !proof.tornReserved && legacyWindow) {
         const window = await legacyRead();
-        if (await fileStamp(target) !== before) fail('source_changed');
+        if (!sameOrLonger(before, await fileStamp(target))) fail('source_changed');
         if (learned && learned.edges) learnPlain(target, proof, learned.edges);
         return { ...window, ...proof, stamp: before, authStamp: '' };
       }
@@ -305,7 +314,7 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
         }
       };
       const result = await scan(target, host, owner, visit, false, true, includeInvalidTorn, proof, sink, digestSink);
-      if (await fileStamp(target) !== before) fail('source_changed');
+      if (result.sealed || result.tornReserved ? await fileStamp(target) !== before : !sameOrLonger(before, await fileStamp(target))) fail('source_changed');
       const gate = recoveryGates.get(cacheKey); let recoveryTicket;
       // Only explicit full visitors can attest that the domain rebuilt all state.
       if (gate && visit) {
@@ -320,11 +329,14 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
     const readProof = async (fullBytes, tailBytes) => {
       const target = file(), result = await readWindow(fullBytes, tailBytes, null, false, null, null, true);
       const expected = { digest: result.digest, authStamp: result.authStamp, stamp: result.stamp };
-      const check = () => withOperation(async owner => {
-        if (file() !== target || await fileStamp(target) !== expected.stamp) fail('source_changed');
-        const current = await scan(target, host, owner, null, false, true, false, null, () => {}, true);
+      // A plain file may have become longer since: the same first part is read again. `exact` is for a caller that deletes the file.
+      const plain = !result.sealed && !result.tornReserved;
+      const check = ({ exact = false } = {}) => withOperation(async owner => {
+        const still = plain && !exact ? sameOrLonger : (a, b) => a === b;
+        if (file() !== target || !still(expected.stamp, await fileStamp(target))) fail('source_changed');
+        const current = await scan(target, host, owner, null, false, true, false, plain ? result : null, () => {}, true);
         if (current.digest !== expected.digest || current.authStamp !== expected.authStamp) fail('source_changed');
-        if (await fileStamp(target) !== expected.stamp) fail('source_changed');
+        if (!still(expected.stamp, await fileStamp(target))) fail('source_changed');
       });
       return { ...result, check };
     };
@@ -378,7 +390,11 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
         const before = state.committedBytes + state.tornBytes === 0 ? { count: 0, committedBytes: 0, tornBytes: 0, head: empty, tail: empty }
           : known && known.stamp === state.stamp ? known : null;
         plainFiles.delete(keyFor(target));   // a failed append leaves nothing remembered
-        await legacyAppend();
+        // Half a last row (power cut, full disk): cut it off, or the next row is welded to it and both are lost.
+        if (state.tornBytes) await fsp.truncate(target, state.committedBytes);
+        // A full disk may have taken the first rows of a batch. Take them back, or the next try writes them a second time.
+        try { await legacyAppend(); }
+        catch (error) { await fsp.truncate(target, state.committedBytes).catch(() => {}); throw error; }
         await learnAppend(target, before, rows, tip);
         return { sealed: false, authStamp: '' };
       }

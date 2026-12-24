@@ -591,7 +591,8 @@ async function buildOpsMetrics(days) {
 //                        ~/.claude/projects 转录(见 sweepEngineTranscriptsStore 块注释的红线)。
 // ============================================================================
 const STORAGE_STEWARD = { sweeping: false, lastAt: null, lastResult: null };
-const STORAGE_ARCHIVE_TERMINAL = new Set(['completed', 'failed', 'stopped', 'cancelled']);
+// 07 AGENT_RUN_TERMINAL 里除 interrupted(可续跑)之外的全部。修前写的是 completed,真跑完的(succeeded / partial)从来没有被打包过。
+const STORAGE_ARCHIVE_TERMINAL = new Set(['succeeded', 'partial', 'completed', 'failed', 'stopped', 'cancelled']);
 
 function normalizeStoragePolicy(raw) {
   const r = (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};
@@ -750,6 +751,12 @@ async function buildMetricsPayload(config) {
   };
 }
 
+// 一处接一处地清:有一处清不掉(一天的日志里有一行认不出),其余照清;第一个错误留到最后照样报给调用方。
+async function sweepEach(rows, work) {
+  let failed = null;
+  for (const row of rows) { try { await work(row); } catch (error) { failed = failed || error; } }
+  if (failed) throw failed;
+}
 // logs 保留:workbench-YYYY-MM-DD.ndjson 按文件名日期与 cutoff 字典序比较(零填充日期可序)。
 async function sweepLogsStore(policy, result) {
   await flushWorkbenchLogs();
@@ -757,9 +764,9 @@ async function sweepLogsStore(policy, result) {
   const cutoff = new Date(Date.now() - keep * 86400000).toISOString().slice(0, 10);
   let files = [];
   try { files = await fsp.readdir(paths.logs); } catch { return; }
-  for (const f of files) {
+  await sweepEach(files, async f => {
     const m = /^workbench-(\d{4}-\d{2}-\d{2})\.ndjson$/.exec(f);
-    if (!m || m[1] >= cutoff) continue;
+    if (!m || m[1] >= cutoff) return;
     const p = path.join(paths.logs, f);
     // Deletion is a mutation: OFF sealed data and unresolved write recovery are
     // refused before the independent full authenticated retirement proof.
@@ -767,14 +774,16 @@ async function sweepLogsStore(policy, result) {
     // A retention decision never turns locked/tampered audit into successful GC.
     const proof = await readWorkbenchLogFile(p, { tailBytes: 0, stable: true });
     if (proof.sealedTail || proof.tornReserved) throw auditLogError({ code: 'work_data_journal.sealed_tail_uncommitted' });
-    const st = await fsp.stat(p).catch(() => null);
-    await proof.check();
+    await proof.check({ exact: true });
     // Recheck mutation admission after the read proof's awaits as well: readable
     // sealed bytes never grant an OFF deletion, including same-stat replacement.
     await workbenchAuditJournal(p).preflight(null, { complete: true });
-    try { await fsp.unlink(p); } catch { continue; }
-    if (st) { result.freedBytes += st.size; result.actions.push({ store: 'logs', action: 'delete', detail: f, bytes: st.size }); }
-  }
+    // 最后一眼:检查这一会儿里又有一行写进来(午夜前排着队的),这一天就留到下一次再清。
+    const st = await fsp.stat(p).catch(() => null);
+    if (!st || st.size !== proof.committedBytes + proof.tornBytes) return;
+    try { await fsp.unlink(p); } catch { return; }
+    result.freedBytes += st.size; result.actions.push({ store: 'logs', action: 'delete', detail: f, bytes: st.size });
+  });
 }
 
 // 终态 run 事件日志 gzip 归档:<runId>.events.ndjson → .events.ndjson.gz(tmp+rename 原子替换后再删原文;
@@ -783,7 +792,7 @@ async function sweepAgentRunEventsStore(policy, result) {
   const days = policy.agentRunEventsCompressDays;
   if (days <= 0) return;
   const cutoffMs = Date.now() - days * 86400000;
-  let sessionDirs = [];
+  let sessionDirs = [], failed = null;   // 有一个运行打包不了,其余照做;错误留到最后报
   try { sessionDirs = await fsp.readdir(paths.agentRuns, { withFileTypes: true }); } catch { return; }
   for (const dirent of sessionDirs) {
     if (!dirent.isDirectory() || !safeSessionId(dirent.name)) continue;
@@ -798,14 +807,13 @@ async function sweepAgentRunEventsStore(policy, result) {
       try {
         if (typeof EventStreamHooks.readAgentRunSnapshot !== 'function') throw Object.assign(new Error('work_data_store.not_initialised'), { code: 'work_data_store.not_initialised', statusCode: 503 });
         run = await EventStreamHooks.readAgentRunSnapshot(dirent.name, runId);
-      } catch (error) { if (String(error && error.code || '').startsWith('work_data')) throw error; continue; }
+      } catch (error) { if (String(error && error.code || '').startsWith('work_data')) failed = failed || error; continue; }
       if (!run || !STORAGE_ARCHIVE_TERMINAL.has(String(run.status || ''))) continue;
       let basis = Date.parse(run.updatedAt || run.completedAt || '');
       if (!Number.isFinite(basis)) { const st = await fsp.stat(path.join(dir, f)).catch(() => null); basis = st ? st.mtimeMs : NaN; }
       if (!Number.isFinite(basis) || basis > cutoffMs) continue;
       const eventsFile = path.join(dir, `${runId}.events.ndjson`);
       const gzFile = eventsFile + '.gz';
-      const gzTmp = gzFile + '.tmp'; // 单一 tmp 名(tmp+rename 原子替换;崩溃留 .tmp 孤儿由 catch 清理)
       const st = await fsp.stat(eventsFile).catch(() => null);
       if (!st || st.size === 0) continue;
       try {
@@ -814,9 +822,10 @@ async function sweepAgentRunEventsStore(policy, result) {
         const gzSize = (await fsp.stat(gzFile).catch(() => null) || {}).size || 0;
         result.freedBytes += Math.max(0, st.size - gzSize);
         result.actions.push({ store: 'agentRuns', action: 'gzip', detail: `${dirent.name}/${runId}.events.ndjson`, bytes: Math.max(0, st.size - gzSize) });
-      } catch (error) { if (String(error && error.code || '').startsWith('work_data')) throw error; /* best-effort: 下次 sweep 重试 */ }
+      } catch (error) { if (String(error && error.code || '').startsWith('work_data')) failed = failed || error; /* best-effort: 下次 sweep 重试 */ }
     }
   }
+  if (failed) throw failed;
 }
 
 // webcache LRU:超上限按 mtime 删最旧(默认 0=不限,尊重"离线无价"设计,仅用户 opt-in 生效)。
@@ -979,14 +988,13 @@ async function storageSweep(policy, targets = null) {
   const result = { ok: true, freedBytes: 0, actions: [] };
   try {
     const p = normalizeStoragePolicy(policy);
-    const want = k => !targets || targets.has(k);
-    if (want('logs')) await sweepLogsStore(p, result);
-    if (want('agent-runs')) await sweepAgentRunEventsStore(p, result);
-    if (want('webcache')) await sweepWebcacheStore(p, result);
-    if (want('engine-transcripts')) await sweepEngineTranscriptsStore(p, result);
+    const stores = [['logs', sweepLogsStore], ['agent-runs', sweepAgentRunEventsStore], ['webcache', sweepWebcacheStore], ['engine-transcripts', sweepEngineTranscriptsStore]];
+    let failed = null;
+    await sweepEach(stores.filter(([name]) => !targets || targets.has(name)), ([, sweep]) => sweep(p, result)).catch(error => { failed = error; });
     STORAGE_STEWARD.lastAt = nowIso();
     STORAGE_STEWARD.lastResult = { freedBytes: result.freedBytes, actions: result.actions.length };
     if (result.actions.length) logEvent({ kind: 'storage_sweep', freedBytes: result.freedBytes, actions: result.actions.slice(0, 20) });
+    if (failed) throw failed;
   } finally { STORAGE_STEWARD.sweeping = false; }
   return result;
 }

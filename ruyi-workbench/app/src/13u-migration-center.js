@@ -4180,7 +4180,6 @@ async function migrationCopyOneSkill(row, ts) {
     return { ok: true, action: existing ? 'updated' : 'created', copyTreeHash, backup,
       ...(backup && migrationBackupAuthority ? { backupRef: migrationBackupAuthority.makeRef(ts, row.id) } : {}), skippedLinks: tree.links };
   } catch (e) {
-    if (ownsStage) await fsp.rm(stage, { recursive: true, force: true }).catch(() => {});
     if (movedPlainBackup) {
       try {
         const occupied = await fsp.lstat(dest).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
@@ -4191,8 +4190,29 @@ async function migrationCopyOneSkill(row, ts) {
           operationMayHaveExecuted: true, resultUnavailable: true, retry: false });
       }
     }
+    if (ownsStage) await fsp.rm(stage, { recursive: true, force: true }).catch(() => {});   // 搬不回去时它要留着:migrationRestoreSkillFolders 凭它的名字把留底放回原处
     if (String(e?.code || '').startsWith('work_data') || e.operationMayHaveExecuted) throw e;
     return { ok: false, reason: 'copy-failed', detail: String((e && e.message) || e).slice(0, 200) };
+  }
+}
+
+// 换一个技能要改两次名(旧的出去、新的进来)。进程正好断在中间,技能目录里就少了它,而两份内容都还在。启动时、下一次复制之前收拾:
+//   .ruyi-copy-<id>-<时间>    更新:旧的已挪进留底、新的还没进来 → 留底搬回来,等于没更新过;新技能只暂存到一半的 → 删掉;
+//   .ruyi-copy-~<id>-<时间>   撤回更新:现在这份挪到了一边、早先那份还没进来 → 放回原处,撤回可以再点一次。
+// 它们不是技能:名字过不了 SKILL_ID_RE,注册表本来就不读。被别的程序开着的先留着,下次再来。
+async function migrationRestoreSkillFolders() {
+  for (const name of await fsp.readdir(paths.skills).catch(() => [])) {
+    if (!name.startsWith(MIGRATION_SKILL_STAGE_PREFIX)) continue;
+    const aside = path.join(paths.skills, name), [, undo, id, at] = /^\.ruyi-copy-(~?)([A-Za-z0-9_-]{1,64})-(\d{4}-\d\d-\d\dT[\dTZ-]+)$/.exec(name) || [];
+    try {
+      const dest = id && migrationSkillTarget(id), from = undo ? aside : id && !migrationBackupAuthority && path.join(migrationBackupRoot(), at, id);
+      const gone = file => fsp.lstat(file).then(() => false, error => { if (error.code === 'ENOENT') return true; throw error; });
+      if (dest && from && await gone(dest) && !await gone(from)) {
+        await fsp.rename(from, dest);
+        try { logEvent({ kind: 'migration_skill_put_back', id, undo: Boolean(undo) }); } catch { /* diagnostics */ }
+      }
+      await fsp.rm(aside, { recursive: true, force: true });
+    } catch { /* 被占着:留着 */ }
   }
 }
 
@@ -4205,12 +4225,7 @@ async function migrationCopySkills(body) {
     if (!keys.length) return { ok: false, error: 'keys-required', status: 400 };
     const overwrite = b.overwrite === true;
     await migrationStoragePreflight();
-    // 上一次崩在半路留下的暂存目录先清掉(它们不是技能:名字过不了 SKILL_ID_RE,注册表本来就不读)。
-    try {
-      for (const d of await fsp.readdir(paths.skills, { withFileTypes: true })) {
-        if (d.name.startsWith(MIGRATION_SKILL_STAGE_PREFIX)) await fsp.rm(path.join(paths.skills, d.name), { recursive: true, force: true }).catch(() => {});
-      }
-    } catch { /* 还没有 skills 目录 */ }
+    await migrationRestoreSkillFolders();   // 上一次断在半路留下的
     const config = await readConfig();
     const rows = await migrationSkillRows(config);
     const ts = await migrationNextLogStamp();
@@ -4296,13 +4311,17 @@ async function migrationUndoSkillCopy(f, logId) {
     const prior = backup && await fsp.lstat(backup);
     if (!prior || !prior.isDirectory() || prior.isSymbolicLink()) throw new Error('Previous skill backup is unavailable');
   }
-  await fsp.rm(dest, { recursive: true, force: true });
+  // 现在这份先挪到一边,早先那份进来了才删它。修前先删再挪:那一下挪不动(被别的程序开着),或进程正好断在中间,用户的技能就不见了,
+  // 再撤回一次却回答「没了,保留现状」并把记录收掉。断在中间的由 migrationRestoreSkillFolders 放回(「~」= 要放回去的那一种)。
+  const aside = path.join(path.dirname(dest), MIGRATION_SKILL_STAGE_PREFIX + (hasBackup ? '~' : '') + item.id + '-' + new Date().toISOString().replace(/[:.]/g, '-'));
+  await fsp.rename(dest, aside);
   if (hasBackup) {
-    await fsp.rename(backup, dest);
+    try { await fsp.rename(backup, dest); }
+    catch (error) { await fsp.rename(aside, dest).catch(() => {}); throw error; }
     await fsp.rmdir(path.dirname(backup)).catch(() => {}); // 这一批的留底目录空了就顺手收掉
-    return { id: item.id, outcome: 'restored-previous' };
   }
-  return { id: item.id, outcome: 'removed' };
+  await fsp.rm(aside, { recursive: true, force: true }).catch(() => {});   // 删不干净的,下一次启动或复制时再收
+  return { id: item.id, outcome: hasBackup ? 'restored-previous' : 'removed' };
 }
 
 async function migrationLogs() {
@@ -7376,7 +7395,7 @@ Object.assign(MigrationHooks, {
     base,ownership,assertExclusive,assertExclusiveSync:assertExclusive,readActive,sourceKeys,
   }).activate({recoverPending:false,allowAbsent:true,lazyArtifacts:true}),
   helperMayStillRun: () => migrationCapsuleBroker.helperMayStillRun === true,
-  recover: () => migrationSerial(async () => {}),
+  recover: () => migrationSerial(migrationRestoreSkillFolders),
   withSkillRead: work => migrationSerial(work),
   scan: migrationScan,
   apply: migrationApply,

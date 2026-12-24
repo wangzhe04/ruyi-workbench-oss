@@ -745,6 +745,7 @@ async function stewardResetConversation() {
       logEvent({ kind: 'steward_conversation_reset', archived: archive.archived });
       return { ok: true, archive, startedAt: stewardRunnerRuntime.visit.startedAt };
     } catch (error) {
+      if (isStorageFailure(error)) return stewardFail(error.code, error.message, { params: error.apiParams });
       return stewardFail('steward.reset_failed', String(error?.message || error));
     } finally {
       if (stewardRunnerRuntime.inflight === entry) stewardRunnerRuntime.inflight = null;
@@ -767,10 +768,14 @@ async function stewardArchiveConversation(config, startedAt, options = {}) {
       if (String(error && error.code || '').startsWith('work_data')) throw error;
       return null;
     });
-    if (!session) return { archived: 0, file: '', kept: 0 };
+    // null 有两种:没有这条会话,或这一刻读不了(别的程序正开着它)。后一种什么都不许动 —— 修前「新对话」没有归档就把备注清空,还回 ok:true。
+    if (!session && await fsp.stat(sessionPath(STEWARD_SESSION_ID)).then(() => true, error => error.code !== 'ENOENT'))
+      throw storageFailure('storage.read_failed', sessionPath(STEWARD_SESSION_ID));
+    const notes = options.reset ? await readSessionNotes(STEWARD_SESSION_ID, { strict: true }) : null;
+    if (!session && !notes) return { archived: 0, file: '', kept: 0 };   // 会话没了而备注还在:那是那段对话仅剩的文字,照样先归档
     if (options.generation !== undefined && options.generation !== stewardRunnerRuntime.conversationGeneration) throw new Error('conversation changed');
-    const baseGen = Number(session.rewindGen) || 0;   // 128b:归档文件与截断必须基于同一份正文
-    const messages = Array.isArray(session.messages) ? session.messages : [];
+    const baseGen = Number(session?.rewindGen) || 0;   // 128b:归档文件与截断必须基于同一份正文
+    const messages = Array.isArray(session?.messages) ? session.messages : [];
     if (!messages.length && !options.reset) return { archived: 0, file: '', kept: 0 };
     const cutoff = Date.now() - 24 * 60 * 60 * 1000;
     const keepFrom = retention === '24h'
@@ -793,10 +798,11 @@ async function stewardArchiveConversation(config, startedAt, options = {}) {
       archivedAt: at,
       retention,
       messages: archived,
-      ...(options.reset ? { sessionNotes: await readSessionNotes(STEWARD_SESSION_ID) } : {}),
+      ...(options.reset ? { sessionNotes: notes } : {}),
     };
     // Preserve the old JSON bytes while OFF. While ON, sealing must finish before live truncation.
     await stewardVisitStore(file).write(JSON.stringify(archive, null, 2));
+    if (!session) return { archived: 0, file: path.basename(file), kept: 0 };
     // 正文按保留策略截断。providerHistory 与消息不是一一对应(工具轮次更多),整段清空是唯一
     // 安全的做法:留半截会让下一回合带着孤儿 tool_calls 去请求(strict provider 直接 400)。
     // 128b:修前是裸 saveSession(...).catch —— 被撤回闸丢掉时,归档文件已经写了、会话里那几条却还在(同一段对话存两份,

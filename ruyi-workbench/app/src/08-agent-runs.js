@@ -55,12 +55,17 @@ EventStreamHooks.archiveAgentRunEvents = (sessionId, runId) => runKeyedChain(age
   return journal.withOperation(async operation => {
     const state = await journal.preflight(operation, { complete: true });
     if (state.stamp === 'missing' || state.committedBytes + state.tornBytes === 0) return false;
-    const source = await agentRunEventWindow(sessionId, runId, Infinity, 1, operation);
-    let archiveExists = true;
-    try { await fsp.stat(file + '.gz'); } catch (error) { if (error.code !== 'ENOENT') throw error; archiveExists = false; }
-    if (!archiveExists) await agentRunEventsArchiveStore(sessionId, runId, operation).write(zlib.gzipSync(Buffer.from(source.text, 'utf8')));
-    const archived = await agentRunEventsArchiveText(sessionId, runId, operation);
-    if (archived !== source.text) throw Object.assign(new Error('work_data_journal.archive_mismatch'), { code: 'work_data_journal.archive_mismatch', apiCode: 'work_data_journal.archive_mismatch', statusCode: 503 });
+    const source = await agentRunEventWindow(sessionId, runId, Infinity, 1, operation), read = () => agentRunEventsArchiveText(sessionId, runId, operation);
+    // A pack may be there already: a cleaning that broke off left the same rows, or the run was tried again after it had been packed. Today the
+    // rows are put back first (unpackAgentRunEvents); older versions went on in a new file, so the rows of the pack belong before the new ones.
+    const seqs = text => parseEventWindow(text, 0, false).matched.map(row => Number(row.seq));
+    const packed = await fsp.stat(file + '.gz').then(() => read(), error => { if (error.code === 'ENOENT') return ''; throw error; });
+    const earlier = packed && !source.text.startsWith(packed)
+      && seqs(packed).reduce((high, seq) => Math.max(high, seq), 0) < seqs(source.text).reduce((low, seq) => Math.min(low, seq), Infinity);
+    const whole = earlier ? packed + (packed.endsWith('\n') ? '' : '\n') + source.text : source.text;
+    if (packed !== whole && (!packed || earlier || source.text.startsWith(packed)))
+      await agentRunEventsArchiveStore(sessionId, runId, operation).write(zlib.gzipSync(Buffer.from(whole, 'utf8')));
+    if (await read() !== whole) throw Object.assign(new Error('work_data_journal.archive_mismatch'), { code: 'work_data_journal.archive_mismatch', apiCode: 'work_data_journal.archive_mismatch', statusCode: 503 });
     const current = await agentRunEventWindow(sessionId, runId, Infinity, 1, operation);
     if (current.text !== source.text || current.stamp !== source.stamp || await journal.fileStamp() !== current.stamp)
       throw Object.assign(new Error('work_data_journal.source_changed'), { code: 'work_data_journal.source_changed', apiCode: 'work_data_journal.source_changed', statusCode: 503 });
@@ -118,6 +123,14 @@ async function syncRunEventSeq(run) {
     });
   });
 }
+// A packed run is tried again: its events go back to where they were, and the new ones follow them. Before, the run went on in an
+// empty file: the earlier events were not shown any more, and every later cleaning stopped at this run.
+async function unpackAgentRunEvents(sessionId, runId, operation) {
+  const file = agentRunEventsFile(sessionId, runId), there = name => fsp.stat(name).then(() => true, error => { if (error.code === 'ENOENT') return false; throw error; });
+  if (operation.enabled || await there(file) || !await there(file + '.gz')) return;
+  await atomicWriteJson(file, await agentRunEventsArchiveText(sessionId, runId, operation));
+  await fsp.unlink(file + '.gz').catch(() => {});   // the next packing compares and replaces it
+}
 function appendAgentRunEvent(run, evt) {
   try {
     if (!safeSessionId(run.id) || !safeSessionId(run.sessionId) || sessionAssociatedSaveIsTombstoned(run.sessionId)) return;
@@ -131,6 +144,7 @@ function appendAgentRunEvent(run, evt) {
         // 没开加密、且文件还是我们上次追加完的样子:最大序号就是上次写的那个,不必再读一遍尾巴。
         const tip = await journal.plainTip(operation);
         const recoveredSeq = Number.isSafeInteger(tip) ? tip : await syncRunEventSeqWithin(run, journal, operation);
+        if (!Number.isSafeInteger(tip)) await unpackAgentRunEvents(run.sessionId, run.id, operation);
         await journal.preflight(operation);
         const seq = Math.max(Number(run.eventSeq) || 0, recoveredSeq) + 1;
         const rec = JSON.stringify({ seq, ts, runId: run.id, ...event });

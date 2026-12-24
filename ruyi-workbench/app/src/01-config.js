@@ -1847,7 +1847,7 @@ async function readForUpdate(file, read = () => fsp.readFile(file, 'utf8')) {
       const code = String((error && error.code) || '');
       if (code === 'ENOENT') return undefined;
       if (code.startsWith('work_data') || isStorageFailure(error)) throw error;
-      if (!STORAGE_READ_TRANSIENT.has(code) || attempt >= 5) throw storageFailure('storage.read_failed', file, error);
+      if (!STORAGE_READ_TRANSIENT.has(code) || attempt >= 4) throw storageFailure('storage.read_failed', file, error);
       await new Promise(resolve => setTimeout(resolve, 20 + attempt * 40));
     }
   }

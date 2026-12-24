@@ -264,7 +264,7 @@ async function readWorkbenchLogFile(file, { tailBytes = Infinity, stable = false
     catch (error) { if (String(error?.code || '').startsWith('work_data')) throw auditLogError(error); throw error; }
   };
   const snapshot = await protect(() => stable ? journal.readProof(tailBytes, tailBytes) : journal.readWindow(tailBytes, tailBytes));
-  if (snapshot.check) { const check = snapshot.check; snapshot.check = () => protect(check); }
+  if (snapshot.check) { const check = snapshot.check; snapshot.check = options => protect(() => check(options)); }
   return snapshot;
 }
 
