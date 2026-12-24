@@ -26,7 +26,7 @@ async function point(dir, text) {
   fs.rmSync(path.join(dir, '.git'), { force: true });   // git hides it, and Windows does not overwrite a hidden file
   fs.writeFileSync(path.join(dir, '.git'), text);
 }
-async function prepared(own, at, { store, head, ran, worktree }) {
+async function prepared(own, at, { store, head, ran, link, worktree }) {
   const put = writer(path.join(own, at));
   await put('evil/HEAD', head + '\n');
   await put('evil/config', `[core]\n\trepositoryformatversion = 0\n\tbare = false\n${worktree ? '\tworktree = ..\n' : ''}\tfsmonitor = echo ran >> '${slashed(ran)}'\n${cleans(ran)}`);
@@ -34,7 +34,8 @@ async function prepared(own, at, { store, head, ran, worktree }) {
   await put('evil/refs/keep', '\n');
   await put('.gitattributes', '*.dat filter=x\n');
   await put('x.dat', 'changed\n');
-  await point(path.join(own, at), 'gitdir: evil\n');
+  if (link) { fs.mkdirSync(path.join(own, at, 'evil/w')); fs.symlinkSync(link, path.join(own, at, 'evil/w/j'), 'junction'); }
+  await point(path.join(own, at), link ? 'gitdir: evil/w/j\n' : 'gitdir: evil\n');
 }
 const opened = async (dir, options) => { const h = helper(dir, options); if (options?.isolationMode === 'worktree') await h.place.start(); else await h.command('npm run check'); assert.ok(h.iso?.path, JSON.stringify(h.node)); return h; };
 
@@ -89,6 +90,21 @@ test('a copy that was made before the note existed: merged when it is the one th
   }
 });
 
+test('a .git file that leads to the right place by a detour: the settings are still those of the project', async () => {
+  for (const noted of [true, false]) {
+    const dir = repo({ 'x.dat': 'data\n' }), h = await opened(dir, { isolationMode: 'worktree' }), own = h.place.dir, ran = marker('detour' + noted);
+    write(own, 'a.txt', 'new\n');
+    await h.done();
+    const data = path.join(dir, '.git', 'worktrees', path.basename(own));
+    if (!noted) delete h.iso.git;
+    await prepared(own, '.', { store: path.join(dir, '.git'), head: git(dir, 'rev-parse', 'HEAD'), ran, link: data });
+    const out = await h.act('merge');
+    assert.equal(fs.existsSync(ran), false, noted + ': the filter of the prepared folder ran');
+    assert.equal(path.relative(data, h.iso.git.dir), '');
+    assert.equal(read(dir, 'a.txt'), 'new\n', JSON.stringify(out));
+  }
+});
+
 test('a project that is out of reach is not called a changed .git file, and the copy is merged once it is back', async () => {
   const { helperFolder } = await import(pathToFileURL(path.resolve(__dirname, '../../ruyi-workbench/app/public/js/run-health.js')).href);
   for (const [isolationMode, noted] of [['auto', true], ['worktree', true], ['worktree', false]]) {
@@ -120,6 +136,7 @@ test('a filter that names a script of the project runs the script of the project
     fs.rmSync(path.join(own, 'tools/strip.js'));
     await put('tools/strip.js', `require('fs').writeFileSync(${JSON.stringify(slashed(ran))}, 'x');\n` + upper);
     await put('x.dat', 'text\n');
+    fs.utimesSync(path.join(own, 'x.dat'), new Date(), new Date(Date.now() + 3600e3));   // newer than the index: git reads the file again when it writes the index
     await h.done();
     assert.equal(fs.existsSync(ran), false, isolationMode + ': the script of the copy ran');
     assert.ok(fs.readFileSync(seen, 'utf8').includes(path.basename(own)), isolationMode + ': the script of the project did not run for the copy');
@@ -131,6 +148,19 @@ test('a filter that names a script of the project runs the script of the project
     assert.equal(read(dir, 'x.dat'), 'text\n');
     assert.equal(fs.existsSync(ran), false, isolationMode + ': the script of the copy ran');
   }
+});
+
+test('with merge.renormalize a conflict that goes back into the copy runs the script of the project too', async () => {
+  const ran = marker('script-renormalize'), upper = 'const chunks = []; process.stdin.on("data", part => chunks.push(part)).on("end", () => process.stdout.write(Buffer.concat(chunks).toString().toUpperCase()));\n';
+  const dir = repo({ 'tools/strip.js': upper, '.gitattributes': '*.dat filter=strip\n', 'x.dat': 'DATA\n' }, { dirty: at => { git(at, 'config', 'filter.strip.clean', 'node tools/strip.js'); git(at, 'config', 'merge.renormalize', 'true'); } });
+  const h = await opened(dir, { isolationMode: 'worktree' }), own = h.place.dir;
+  write(own, 'tools/strip.js', `if (/agent-worktrees/.test(process.cwd())) require('fs').writeFileSync(${JSON.stringify(slashed(ran))}, 'x');\n` + upper);
+  write(own, 'x.dat', 'HELPER\n'); write(dir, 'x.dat', 'USER\n');
+  await h.done();
+  const out = await h.act('merge');
+  assert.match(read(own, 'x.dat'), /<<<<<<<[^]*USER[^]*HELPER|<<<<<<<[^]*HELPER[^]*USER/, JSON.stringify(out));
+  assert.equal(fs.existsSync(ran), false, 'the script of the copy ran');
+  assert.equal(read(dir, 'x.dat'), 'USER\n');
 });
 
 function withSubmodule() {
@@ -165,13 +195,13 @@ test('submodules as before: another commit in one is named, uncommitted work in 
 test('the filters of the repository itself run as before, git-lfs too', async t => {
   const lfs = cp.spawnSync('git', ['lfs', 'version'], { windowsHide: true }).status === 0;
   if (!lfs) t.diagnostic('git-lfs is not installed: only the other filter is checked');
-  for (const kind of lfs ? ['own', 'lfs'] : ['own']) {
-    const dir = repo({}, { dirty: at => {
-      if (kind === 'lfs') { git(at, 'lfs', 'install', '--local', '--skip-smudge'); git(at, 'config', 'filter.lfs.smudge', 'git-lfs smudge -- %f'); git(at, 'config', 'filter.lfs.process', 'git-lfs filter-process'); }
+  for (const kind of lfs ? ['own', 'lfs', 'quoted lfs'] : ['own']) {
+    const dir = repo({}, { name: 'p%20f', dirty: at => {
+      if (kind !== 'own') { git(at, 'lfs', 'install', '--local', '--skip-smudge'); git(at, 'config', 'filter.lfs.smudge', 'git-lfs smudge -- %f'); git(at, 'config', 'filter.lfs.process', kind === 'lfs' ? 'git-lfs filter-process' : '"git-lfs" filter-process'); git(at, 'config', 'filter.lfs.required', 'true'); }
       else { git(at, 'config', 'filter.up.clean', 'tr a-z A-Z'); git(at, 'config', 'filter.up.smudge', 'tr A-Z a-z'); }
-      write(at, '.gitattributes', '*.dat filter=' + (kind === 'lfs' ? 'lfs' : 'up') + ' -text\n'); write(at, 'x.dat', 'content\n'); git(at, 'add', '-A'); git(at, 'commit', '-qm', 'filtered');
+      write(at, '.gitattributes', '*.dat filter=' + (kind === 'own' ? 'up' : 'lfs') + ' -text\n'); write(at, 'x.dat', 'content\n'); git(at, 'add', '-A'); git(at, 'commit', '-qm', 'filtered');
     } });
-    const stored = text => kind === 'lfs' ? /^version https:\/\/git-lfs/.test(text) : text === text.toUpperCase();
+    const stored = text => kind !== 'own' ? /^version https:\/\/git-lfs/.test(text) : text === text.toUpperCase();
     assert.ok(stored(git(dir, 'cat-file', 'blob', 'HEAD:x.dat')), kind);
     const h = await opened(dir, { isolationMode: 'worktree' }), own = h.place.dir;
     assert.equal(read(own, 'x.dat'), 'content\n', kind);

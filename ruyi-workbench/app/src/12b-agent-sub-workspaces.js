@@ -96,13 +96,16 @@ const subwsGitStateError = (folder, state) => subwsFail(state, state === 'unreac
 // 用户配的过滤器可以是项目里的一个脚本(node tools/strip.js)，git 在副本里跑它，用的就是助手改得动的那一份。
 // 让它们从项目文件夹里起：内容照样从管道进出，跑的是项目自己的脚本。
 // git 给过滤器的 GIT_WORK_TREE 是「.」，所以脚本自己问仓库在哪，得到的也是项目。git-lfs 不从当前文件夹找程序，照原样。
-const SUBWS_FILTERING = /^(?:add|hash-object|update-index|cat-file --filters)\b/;
+// git 自己决定什么时候跑过滤器：write-tree、read-tree 遇到和索引一样新的文件会重读一遍，merge.renormalize 打开时 merge-tree 也跑。
+// 所以只列肯定不跑的，没列的都换成项目的脚本。
+const SUBWS_UNFILTERED = /^(?:config|rev-parse|diff-tree|ls-files|commit-tree|update-ref|stash list|cat-file (?:blob|--batch|--batch-check))(?: |$)/;
 async function subwsProjectFilters(folder, project, signal) {
   const rows = await subwsList(folder, ['config', '-z', '--get-regexp', '^(filter\\..*\\.(clean|smudge|process)|lfs\\.extension\\..*)$'], { ok: [0, 1], signal });
   const extended = rows.some(row => /^lfs\./i.test(row)), said = new Map();
   for (const row of rows) { const at = row.indexOf('\n'); if (at > 0 && !/^lfs\./i.test(row)) said.set(row.slice(0, at), row.slice(at + 1)); }
-  const from = `cd '${subwsSlash(path.resolve(project)).replace(/'/g, "'\\''").replace(/%/g, '%%')}' || exit 1; `;
-  return [...said].filter(([, run]) => run.trim() && (extended || !/^\s*git[- ]lfs(?:\.exe)?(?:\s[^;&|<>`$()\r\n]*)?$/.test(run))).map(([key, run]) => [key, from + run]);
+  const from = `cd '${subwsSlash(path.resolve(project)).replace(/'/g, "'\\''")}' || exit 1; `;
+  return [...said].filter(([, run]) => run.trim() && (extended || !/^\s*git[- ]lfs(?:\.exe)?(?:\s[^;&|<>`$()\r\n]*)?$/.test(run)))
+    .map(([key, run]) => [key, (key.endsWith('.process') ? from : from.replace(/%/g, '%%')) + run]);   // clean、smudge 里 git 把 %% 读成 %，process 照原样
 }
 
 // ── git ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -112,7 +115,7 @@ async function subwsGit(cwd, args, { index, input, ok = [0], signal, timeout = 3
   const key = subwsKey(cwd), copy = subwsCopies.get(key);
   const state = copy || pathWithinRoot(key, subwsKey(paths.agentWorktrees)) ? await subwsGitState(cwd, copy) : '';
   if (state) throw subwsGitStateError(cwd, state);
-  const filters = copy && SUBWS_FILTERING.test(args.filter(arg => arg !== '--literal-pathspecs').join(' ')) ? await subwsProjectFilters(cwd, copy.project, signal) : [];
+  const filters = copy && !SUBWS_UNFILTERED.test(args.join(' ')) ? await subwsProjectFilters(cwd, copy.project, signal) : [];
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(Object.assign(new Error('stopped'), { name: 'AbortError' }));
     const env = { ...process.env, LC_ALL: 'C', GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', GIT_EDITOR: 'true',
@@ -1749,7 +1752,7 @@ async function subwsKnown(iso) {
     const common = iso.git ? subwsCommon(iso.git) : path.resolve(iso.repoRoot, await subwsText(iso.repoRoot, ['rev-parse', '--git-common-dir']).catch(() => ''));
     const dir = path.join(common, 'worktrees', path.basename(iso.path));
     const same = subwsKey(now.dir) === subwsKey(dir) || path.parse(now.dir).root.toLowerCase() === path.parse(dir).root.toLowerCase() && await realpathForContainment(now.dir) === await realpathForContainment(dir);
-    if (same) iso.git = now;
+    if (same) iso.git = { file: now.file, dir };   // 记项目那边的写法：文件里写的可以是绕着走的一条路(链接)，共用的配置就会从半路上取
   }
   subwsCopies.set(subwsKey(iso.path), { ...iso.git, project: iso.repoRoot });
 }
