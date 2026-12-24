@@ -996,7 +996,7 @@ export function createChatRenderPrimitives(deps = {}) {
     const resLabel = el('div', 'tc-label', t('chat.result')); detail.appendChild(resLabel);
     const resPre = el('pre');
     if (tc.result !== undefined) renderToolResultInto(resPre, tc.name, tc.result, tc.input, sourceLocator?.sessionId);
-    else resPre.textContent = stopped ? t('chat.toolResultMissing') : settled ? t('chat.liveTurn.resultOffEnvelope') : t('chat.waitingResult');
+    else resPre.textContent = stopped ? t('chat.stoppedByYou') : settled ? t('chat.liveTurn.resultOffEnvelope') : t('chat.waitingResult');
     if (sourceLocator && tc.result !== undefined) bindDisclosureSource(resPre, { ...sourceLocator, slot: 'tool-result' }, safeStringify(tc.result));
     detail.appendChild(wrapPreWithCopy(resPre));
     body.appendChild(detail);

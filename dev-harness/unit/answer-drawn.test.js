@@ -84,6 +84,8 @@ test('a step that Stop broke off is "stopped" when the thread is opened again, i
   assert.deepEqual(long.index.map(row => row[0]), ['完成', '完成', '完成', '已停止']);
   assert.match(long.index[3][1], /\berr\b/);
   assert.ok(!long.row.textContent.includes(page.t('chat.waitingResult')), 'nobody waits for a result any more');
+  assert.ok(!long.row.textContent.includes(page.t('chat.toolResultMissing')), 'this is the record: reading the thread again brings no other');
+  assert.equal(long.row.querySelectorAll('.tc-detail').at(-1).querySelectorAll('pre').at(-1).textContent, page.t('chat.stoppedByYou'));
   // Two steps in one go, the second one was stopped: it is not folded away under "N steps completed".
   const pair = draw([tool(1, done), tool(2)], [step(1, 'done', 'b'), step(2, 'cancelled', 'b')]);
   assert.deepEqual(pair.cards, [DONE, STOPPED]);
