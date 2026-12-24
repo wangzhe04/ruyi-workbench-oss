@@ -67,7 +67,7 @@ async function ensureKimiServer(config) {
     if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.admitHelper)WorkDataMaintenanceHooks.admitHelper();
     const child = cp.spawn(launch.command, launch.args, {
       cwd, env: process.env,
-      windowsHide: true, stdio: ['ignore', 'ignore', 'ignore'], ...launch.opts,
+      windowsHide: true, stdio: ['ignore', 'ignore', 'ignore'], ...launchOptions(launch),
     });
     if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.trackChild)WorkDataMaintenanceHooks.trackChild(child);
     kimiChildCloses.set(child,new Promise((resolve,reject)=>{
@@ -1689,7 +1689,7 @@ async function handleKimiAcpTerminalCreate(params, context, requestMeta) {
   }
   const outputByteLimit = Math.min(8 * 1024 * 1024, Math.max(4096, Number(params.outputByteLimit) || 1024 * 1024));
   const terminalId = makeId('kimi_terminal');
-  const spawnCommand = nativeBashWrapper ? nativeBashWrapper.canonicalExecutable : programToStart(command, { cwd, env, written: true });
+  const spawnCommand = nativeBashWrapper ? nativeBashWrapper.canonicalExecutable : inWorkFolder(context.session.cwd, () => programToStart(command, { cwd, env, written: true }));
   const spawnArgs = nativeBashWrapper ? nativeBashWrapper.argv : args;
   let child;
   try {
@@ -2391,7 +2391,7 @@ async function runKimiAcpTurnPrepared(context) {
   Object.assign(env, InternalMcpHooks.launchEnv(internalMcpGrant));
   if (config.includeWorkbenchMcp) await syncMcpServersToKimi(config);
   else for (const key of ['WCW_SESSION_ID', 'WCW_PORT', 'WCW_HOST', 'WCW_TOKEN', 'RUYI_INTERNAL_MCP_CAP', 'RUYI_INTERNAL_MCP_PORT']) delete env[key];
-  const spawn = prepareKimiAcpSpawn(claude, { cwd: workingDir });
+  const spawn = prepareKimiAcpSpawn(claude, { cwd: workingDir, env });
   if (spawn.kimiAcpCompat) env.RUYI_KIMI_ACP_COMPAT = '1';
   const cwdWarn = cwdWarning(workingDir);
   const state = {
@@ -2585,7 +2585,7 @@ async function runKimiAcpTurnPrepared(context) {
     if (activeChildren.has(session.id)) stopSession(session.id, 'superseded');
     if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.admitHelper)WorkDataMaintenanceHooks.admitHelper();
     if (spawnFence) SessionExecutionHooks.assertDispatch(executionOwner, spawnFence);
-    child = cp.spawn(spawn.command, spawn.args, { cwd: workingDir, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], ...spawn.opts });
+    child = cp.spawn(spawn.command, spawn.args, { cwd: workingDir, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], ...launchOptions(spawn, env) });
     if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.trackChild)WorkDataMaintenanceHooks.trackChild(child);
     reg = {
       child, pid: child.pid, exited: false, pausePending: false, state: 'running', startedAt: Date.now(),

@@ -2418,7 +2418,6 @@ function discoverKimiModels(config) {
   const fallback = kimiModelList(config);
   const selected = selectedAgentCli({ ...(config || {}), agentCliType: 'kimi' });
   if (!selected.path) return Promise.resolve({ ok: false, models: fallback, discoveredCount: 0, error: '未检测到 Kimi Code CLI' });
-  const launch = prepareAgentCliSpawn('kimi', selected.path, ['provider', 'list', '--json']);
   return new Promise(resolve => {
     let child;
     let stdout = '';
@@ -2430,7 +2429,8 @@ function discoverKimiModels(config) {
       finish({ ok: false, models: fallback, discoveredCount: 0, error: '读取 Kimi Code 模型列表超时' });
     }, 10000);
     try {
-      child = cp.spawn(launch.command, launch.args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], ...launch.opts });
+      const launch = prepareAgentCliSpawn('kimi', selected.path, ['provider', 'list', '--json'], { everywhere: true });
+      child = cp.spawn(launch.command, launch.args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], ...launchOptions(launch) });
       if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.trackChild)WorkDataMaintenanceHooks.trackChild(child);
       kimiModelProbeChildren.add(child);child.once('close',()=>kimiModelProbeChildren.delete(child));
     } catch (error) {

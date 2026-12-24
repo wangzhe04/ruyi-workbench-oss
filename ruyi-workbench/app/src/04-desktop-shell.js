@@ -150,7 +150,7 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
         // NE-3:一次性运行不给子进程一根永不关闭的 stdin 管道 —— 读 stdin / 弹提示(Read-Host、pause、input()、git commit 缺 -m)
         // 的程序会一直等到超时。'ignore' 让它们立刻读到 EOF / 得到错误;极少数要喂 stdin 的调用方传 options.stdin==='pipe'。
         stdio: options.stdin === 'pipe' ? 'pipe' : ['ignore', 'pipe', 'pipe'],
-        ...s.opts,
+        ...launchOptions(s, env),
       });
       let killGraceTimer = null;
       let exitTimer = null;

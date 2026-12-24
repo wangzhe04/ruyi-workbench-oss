@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 195,
-    "providedSymbols": 5741,
-    "requiredSymbols": 5534,
-    "edges": 1253,
+    "providedSymbols": 5750,
+    "requiredSymbols": 5549,
+    "edges": 1255,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -286,15 +286,22 @@
       "file": "00c-program-start.js",
       "order": 2,
       "layer": "bootstrap",
-      "note": "3.2.1: which file is started when Ruyi starts a program by its name (programToStart: parts of Windows from %SystemRoot%, the rest from PATH without the work folder; npm launchers started with the Node that was found) and spawnDetachedChecked; no outgoing edges",
+      "note": "3.2.1: which file is started when Ruyi starts a program by its name (programToStart: parts of Windows from %SystemRoot%, the rest from PATH without the work folders; the launchers of npm, pnpm and yarn started with the program that was found; which folders count as work folders: inWorkFolder, foldersOfConnector) and spawnDetachedChecked; no outgoing edges",
       "provides": [
         "commandInterpreter",
-        "npmLauncherTarget",
+        "foldersOfConnector",
+        "inWorkFolder",
+        "launcherTarget",
+        "missingProgram",
         "ofWorkFolder",
+        "passedOver",
         "programFolders",
         "programToStart",
         "programsOfRuyi",
-        "spawnDetachedChecked"
+        "spawnDetachedChecked",
+        "takenFromStartFolder",
+        "workFolders",
+        "workFoldersOfSettings"
       ],
       "requires": []
     },
@@ -374,10 +381,12 @@
         "cmdLineBudgetFor",
         "cmdLineBudgetSeam",
         "isBatchLauncher",
+        "launchOptions",
         "neutralizeCmdMetaChars",
         "neutralizeCmdTextArgs",
         "quoteWinArg",
-        "spawnCmdLineLength"
+        "spawnCmdLineLength",
+        "startsBatchFile"
       ],
       "requires": [
         {
@@ -389,7 +398,7 @@
         },
         {
           "provider": "00c-program-start.js",
-          "symbol": "npmLauncherTarget",
+          "symbol": "launcherTarget",
           "kinds": [
             "call"
           ]
@@ -397,6 +406,13 @@
         {
           "provider": "00c-program-start.js",
           "symbol": "programToStart",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "takenFromStartFolder",
           "kinds": [
             "call"
           ]
@@ -1046,6 +1062,13 @@
         },
         {
           "provider": "00c-program-start.js",
+          "symbol": "foldersOfConnector",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
           "symbol": "programFolders",
           "kinds": [
             "call"
@@ -1061,6 +1084,13 @@
         {
           "provider": "00c-program-start.js",
           "symbol": "programToStart",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "workFoldersOfSettings",
           "kinds": [
             "call"
           ]
@@ -1082,6 +1112,20 @@
         {
           "provider": "01d-win-cmdline.js",
           "symbol": "isBatchLauncher",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01d-win-cmdline.js",
+          "symbol": "launchOptions",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01d-win-cmdline.js",
+          "symbol": "startsBatchFile",
           "kinds": [
             "call"
           ]
@@ -3661,7 +3705,14 @@
         },
         {
           "provider": "01d-win-cmdline.js",
-          "symbol": "isBatchLauncher",
+          "symbol": "launchOptions",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01d-win-cmdline.js",
+          "symbol": "startsBatchFile",
           "kinds": [
             "call"
           ]
@@ -4679,6 +4730,13 @@
           "symbol": "batchSafeSpawn",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "01d-win-cmdline.js",
+          "symbol": "launchOptions",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -7214,6 +7272,13 @@
         },
         {
           "provider": "01d-win-cmdline.js",
+          "symbol": "launchOptions",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01d-win-cmdline.js",
           "symbol": "quoteWinArg",
           "kinds": [
             "call"
@@ -8278,6 +8343,13 @@
         },
         {
           "provider": "00c-program-start.js",
+          "symbol": "inWorkFolder",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
           "symbol": "programToStart",
           "kinds": [
             "call"
@@ -8335,6 +8407,13 @@
         {
           "provider": "01-config.js",
           "symbol": "syncMcpServersToKimi",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01d-win-cmdline.js",
+          "symbol": "launchOptions",
           "kinds": [
             "call"
           ]
@@ -12150,6 +12229,13 @@
         {
           "provider": "01d-win-cmdline.js",
           "symbol": "cmdLineBudgetFor",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01d-win-cmdline.js",
+          "symbol": "launchOptions",
           "kinds": [
             "call"
           ]
@@ -19893,7 +19979,21 @@
         },
         {
           "provider": "00c-program-start.js",
+          "symbol": "ofWorkFolder",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
           "symbol": "programFolders",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "workFolders",
           "kinds": [
             "call"
           ]
@@ -20451,6 +20551,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "URL",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "inWorkFolder",
           "kinds": [
             "call"
           ]
@@ -23533,6 +23640,13 @@
         {
           "provider": "01c-runtime-flags.js",
           "symbol": "observationRecallEnabled",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01d-win-cmdline.js",
+          "symbol": "launchOptions",
           "kinds": [
             "call"
           ]
@@ -46557,9 +46671,11 @@
       "from": "01-config.js",
       "to": "00c-program-start.js",
       "symbols": [
+        "foldersOfConnector",
         "programFolders",
         "programToStart",
-        "programsOfRuyi"
+        "programsOfRuyi",
+        "workFoldersOfSettings"
       ],
       "direction": "backward"
     },
@@ -46576,7 +46692,9 @@
       "to": "01d-win-cmdline.js",
       "symbols": [
         "batchSafeSpawn",
-        "isBatchLauncher"
+        "isBatchLauncher",
+        "launchOptions",
+        "startsBatchFile"
       ],
       "direction": "backward"
     },
@@ -46948,8 +47066,9 @@
       "to": "00c-program-start.js",
       "symbols": [
         "commandInterpreter",
-        "npmLauncherTarget",
-        "programToStart"
+        "launcherTarget",
+        "programToStart",
+        "takenFromStartFolder"
       ],
       "direction": "backward"
     },
@@ -47502,7 +47621,8 @@
       "to": "01d-win-cmdline.js",
       "symbols": [
         "batchSafeSpawn",
-        "isBatchLauncher"
+        "launchOptions",
+        "startsBatchFile"
       ],
       "direction": "backward"
     },
@@ -47606,7 +47726,8 @@
       "from": "04-desktop-shell.js",
       "to": "01d-win-cmdline.js",
       "symbols": [
-        "batchSafeSpawn"
+        "batchSafeSpawn",
+        "launchOptions"
       ],
       "direction": "backward"
     },
@@ -48873,6 +48994,7 @@
         "cmdLineBudgetFor",
         "cmdLineBudgetSeam",
         "isBatchLauncher",
+        "launchOptions",
         "quoteWinArg",
         "spawnCmdLineLength"
       ],
@@ -49179,6 +49301,7 @@
       "from": "05b-kimi-bridge.js",
       "to": "00c-program-start.js",
       "symbols": [
+        "inWorkFolder",
         "programToStart",
         "spawnDetachedChecked"
       ],
@@ -49195,6 +49318,14 @@
         "readConfig",
         "selectedAgentCli",
         "syncMcpServersToKimi"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "05b-kimi-bridge.js",
+      "to": "01d-win-cmdline.js",
+      "symbols": [
+        "launchOptions"
       ],
       "direction": "backward"
     },
@@ -50232,6 +50363,7 @@
       "symbols": [
         "batchSafeSpawn",
         "cmdLineBudgetFor",
+        "launchOptions",
         "spawnCmdLineLength"
       ],
       "direction": "backward"
@@ -52239,7 +52371,9 @@
       "from": "11d-media-inspection.js",
       "to": "00c-program-start.js",
       "symbols": [
-        "programFolders"
+        "ofWorkFolder",
+        "programFolders",
+        "workFolders"
       ],
       "direction": "backward"
     },
@@ -52378,6 +52512,7 @@
       "from": "12-tool-dispatch.js",
       "to": "00c-program-start.js",
       "symbols": [
+        "inWorkFolder",
         "spawnDetachedChecked"
       ],
       "direction": "backward"
@@ -53120,6 +53255,14 @@
         "memoryFixedSelectionMax",
         "memoryRelevanceMax",
         "observationRecallEnabled"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13-http-router.js",
+      "to": "01d-win-cmdline.js",
+      "symbols": [
+        "launchOptions"
       ],
       "direction": "backward"
     },

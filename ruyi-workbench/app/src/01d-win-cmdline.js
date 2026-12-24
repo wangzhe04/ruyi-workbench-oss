@@ -58,14 +58,32 @@ function neutralizeCmdTextArgs(args) {
   return out;
 }
 // Returns { command, args, opts } ready for cp.spawn/spawnSync — transparently wrapping .cmd/.bat.
-// at: { cwd, env, written } of the start, for a command that is only a name (00c programToStart).
-function batchSafeSpawn(command, args, at = {}) {
+// at: { cwd, env, … } of the start (00c programToStart, workFolders). The launchers of package managers are not run: what they
+// start is started (00c launcherTarget). env in the answer: what such a launcher sets for its program (see launchOptions).
+// Throws when cmd.exe would take a program out of the start folder that the launcher calls by its bare name.
+function batchSafeSpawn(command, args, at = {}, depth = 0) {
   const file = programToStart(command, { ...at, scripts: true });
   if (!isBatchLauncher(file)) return { command: file, args, opts: {} };
-  const direct = npmLauncherTarget(file, at);
-  if (direct) return { command: direct.command, args: [...direct.args, ...(args || [])], opts: {} };
+  const target = depth < 4 ? launcherTarget(file, at) : null;
+  if (target) {
+    const next = batchSafeSpawn(target.command, [...target.args, ...(args || [])], { ...at, written: false }, depth + 1);
+    return { ...next, env: { ...target.env, ...next.env } };
+  }
+  const taken = takenFromStartFolder(file, at);
+  if (taken) {
+    throw Object.assign(new Error(`没有启动 ${file}:它只按名字调用 ${taken.name},而工作文件夹里正好有 ${taken.file},Windows 会先启动那一个。`
+      + '不是你放的就删掉它;是你自己的,就给它改名,或者在设置里直接填要启动的程序的完整路径。'), { code: 'program_in_work_folder' });
+  }
   const line = '"' + [file, ...neutralizeCmdTextArgs(args)].map(quoteWinArg).join(' ') + '"'; // outer quotes stripped by /s
   return { command: commandInterpreter(), args: ['/d', '/s', '/c', line], opts: { windowsVerbatimArguments: true } };
+}
+// The options of a prepared start, spread last into those of cp.spawn. env: the environment that the child gets anyway.
+function launchOptions(prepared, env = process.env) {
+  return { ...prepared.opts, ...(Object.keys(prepared.env || {}).length ? { env: { ...env, ...prepared.env } } : {}) };
+}
+// Is a batch file what starts under this name? cmd.exe always starts, so an exit code only says something when it is 0.
+function startsBatchFile(command, at = {}) {
+  return isBatchLauncher(programToStart(command, { ...at, scripts: true }));
 }
 
 // ============================================================================

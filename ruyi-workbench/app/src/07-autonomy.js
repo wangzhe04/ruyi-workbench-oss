@@ -3082,7 +3082,9 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
     }
   }
 
-  const spawn = fakeClaude ? { command: process.execPath, args: [fakeClaude, ...args], opts: {} } : batchSafeSpawn(claude, args, { cwd });
+  let spawn;
+  try { spawn = fakeClaude ? { command: process.execPath, args: [fakeClaude, ...args], opts: {} } : batchSafeSpawn(claude, args, { cwd }); }
+  catch (error) { return { ok: false, error: error.message, iters: 0, toolCalls: 0 }; }   // a program of the work folder would be started instead (01d)
   const env = effectiveAnthropicEnv(config);
   for (const key of ['WCW_SESSION_ID', 'WCW_PORT', 'WCW_HOST', 'WCW_TOKEN']) delete env[key];
   for (const key of ['RUYI_INTERNAL_MCP_CAP', 'RUYI_INTERNAL_MCP_PORT']) delete env[key];
@@ -3137,7 +3139,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
       ctrl?.signal?.throwIfAborted();
       if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertCliAllowed();
       return await new Promise(resolve => {
-    const child = cp.spawn(spawn.command, spawn.args, { cwd: workingDir, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], ...spawn.opts });
+    const child = cp.spawn(spawn.command, spawn.args, { cwd: workingDir, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], ...launchOptions(spawn, env) });
     closed = new Promise(done => child.once('close', done));
     currentChild = child;
     if (internalMcpGrant) {

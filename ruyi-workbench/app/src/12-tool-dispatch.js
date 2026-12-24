@@ -4224,7 +4224,9 @@ async function toolCall(name, args = {}, ctx = null) {
   if (args !== metaOriginal && typeof PrivacyGateway !== 'undefined') args = PrivacyGateway.updateExecutionInput(metaOriginal, args, name, ctx || {});   // todo_write/mission_update:content/completed 等同义词先归一,再校验
   const invalid = validateNativeToolArgs(name, args);
   if (invalid) return invalid;
-  const invoke = async checked => {
+  // 这条对话的工作文件夹:工具里按名字启动的程序不从它里面取,cwd 给成它的子文件夹时也一样(00c)。
+  const invoke = checked => inWorkFolder(ctx && (ctx.workingDir || ctx.session?.cwd), () => invokeHandler(checked));
+  const invokeHandler = async checked => {
     if (TURN_FILE_COMMAND_TOOLS.has(name) && ctx?.sessionId && !Array.isArray(checked?.readFiles)) {
       // The caller holds the folder for this command (06g), so what is new or changed afterwards is its work.
       const folder = ctx.workingDir || ctx.session?.cwd;

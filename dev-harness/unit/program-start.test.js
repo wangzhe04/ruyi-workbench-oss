@@ -3,7 +3,8 @@
 // Windows and Node look for a bare name in the start folder of the child first. A git.exe or powershell.exe in the user's work
 // folder was therefore started instead of the real one: by git_status in every mode, and by the baseline of a turn without any
 // tool call. The stand-ins planted here are copies of whoami.exe: harmless, and easy to tell from the real programs.
-//   [R] real tools in a folder full of stand-ins; [L] the lookup itself; [U] what users write keeps working; [S] a lock on the sources.
+//   [R] real tools in a folder full of stand-ins; [B] batch launchers; [W] PATH entries inside the work folder; [C] connectors;
+//   [L] the lookup itself; [U] what users write keeps working; [S] a lock on the sources.
 // Against an old build: RUYI_TEST_SERVER_JS=<server.js of 3.2.1> node --test <this file>.
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -35,7 +36,8 @@ if (WIN) plant(at('ws'));
 
 const { loadServerInternals } = require('../lib/server-internals');
 const I = loadServerInternals(['toolCall', 'runGit', 'gitExec', 'captureWorkspaceTurnBaseline', 'batchSafeSpawn', 'spawnCmdLineLength', 'McpStdioClient',
-  'evaluateMissionCheck', 'spawnDetachedChecked', 'killAllShellSessions', 'killChildTree'], { withEval: true });
+  'evaluateMissionCheck', 'spawnDetachedChecked', 'killAllShellSessions', 'killChildTree', 'prepareAgentCliSpawn', 'prepareKimiAcpSpawn', 'detectClaudePathUncached',
+  'detectClaudePathUncachedAsync', 'existsExecutableAsync', 'probeAgentCliLauncherAsync', 'normalizeConfig'], { withEval: true });
 const lookup = (...args) => {
   assert.equal(I.__eval('typeof programToStart'), 'function', 'this build starts programs by their bare name');
   return I.__eval('programToStart')(...args);
@@ -142,12 +144,184 @@ test('[R7] a launcher that npm wrote does not find a node.exe in the start folde
   });
 });
 
-test('[R8] a connector with a bare command starts the program from PATH', onlyWindows, async () => {
-  fs.writeFileSync(at('bin', 'server.js'), `require('readline').createInterface({ input: process.stdin }).on('line', line => {
+// ── batch launchers: cmd.exe looks for every bare name in the start folder first ─────────────────────────────────────
+// Each prints what it was started with and by which program.
+const SAYS = "console.log(JSON.stringify({ node: process.execPath, flags: process.execArgv, args: process.argv.slice(2), nodePath: process.env.NODE_PATH || '' }))";
+const CLI = '%~dp0\\..\\pkg\\cli.js';
+const LAUNCHERS = {
+  'npm 6': ['@IF EXIST "%~dp0\\node.exe" (', `  "%~dp0\\node.exe"  "${CLI}" %*`, ') ELSE (', '  @SETLOCAL', '  @SET PATHEXT=%PATHEXT:;.JS;=;%', `  node  "${CLI}" %*`, ')'],
+  'npm 6, last versions': ['@ECHO off', 'SETLOCAL', 'CALL :find_dp0', '', 'IF EXIST "%dp0%\\node.exe" (', '  SET "_prog=%dp0%\\node.exe"', ') ELSE (', '  SET "_prog=node"',
+    '  SET PATHEXT=%PATHEXT:;.JS;=;%', ')', '', '"%_prog%"  "%dp0%\\..\\pkg\\cli.js" %*', 'ENDLOCAL', 'EXIT /b %errorlevel%', ':find_dp0', 'SET dp0=%~dp0', 'EXIT /b'],
+  corepack: ['@SETLOCAL', '@IF EXIST "%~dp0\\node.exe" (', `  "%~dp0\\node.exe"  "${CLI}" %*`, ') ELSE (', '  @SET PATHEXT=%PATHEXT:;.JS;=;%', `  node  "${CLI}" %*`, ')'],
+  pnpm: ['@SETLOCAL', '@IF NOT DEFINED NODE_PATH (', '  @SET "NODE_PATH=X:\\store\\node_modules"', ') ELSE (', '  @SET "NODE_PATH=X:\\store\\node_modules;%NODE_PATH%"', ')',
+    '@IF EXIST "%~dp0\\node.exe" (', `  "%~dp0\\node.exe"  "${CLI}" %*`, ') ELSE (', '  @SET PATHEXT=%PATHEXT:;.JS;=;%', `  node  "${CLI}" %*`, ')'],
+};
+const lines = rows => rows.join('\r\n') + '\r\n';
+function launchers(dir, name = 'tool') {
+  fs.mkdirSync(path.join(dir, 'pkg'), { recursive: true }); fs.writeFileSync(path.join(dir, 'pkg', 'cli.js'), SAYS);
+  const files = {};
+  for (const [form, rows] of Object.entries(LAUNCHERS)) {
+    const folder = path.join(dir, form.replace(/\W+/g, '-')); fs.mkdirSync(folder, { recursive: true });
+    fs.writeFileSync(files[form] = path.join(folder, name + '.cmd'), lines(rows));
+  }
+  fs.mkdirSync(path.join(dir, 'yarn'), { recursive: true });
+  fs.writeFileSync(files.yarn = path.join(dir, 'yarn', name + '.cmd'), `@"%~dp0\\..\\npm-6\\${name}.cmd"   %*\r\n`);
+  return files;
+}
+const say = (start, opts = {}) => {
+  const env = { ...process.env, ...opts.env, ...start.env };
+  const ran = cp.spawnSync(start.command, start.args, { ...start.opts, cwd: at('ws'), encoding: 'utf8', windowsHide: true, env });
+  return String(ran.stdout).startsWith('{') ? JSON.parse(ran.stdout) : { said: String(ran.stdout).trim(), error: ran.error && ran.error.code, stderr: String(ran.stderr || '').trim() };
+};
+const REAL_NODE = path.dirname(process.execPath);
+
+test('[B1] launchers of npm 6, pnpm, corepack and yarn do not find a node.exe in the start folder', onlyWindows, async () => {
+  await withPath([REAL_NODE, process.env.PATH].join(path.delimiter), () => {
+    const files = launchers(at('managers'));
+    for (const [form, file] of Object.entries(files)) {
+      const said = say(I.batchSafeSpawn(file, ['a b', '100%'], { cwd: at('ws') }));
+      assert.equal(String(said.node).toLowerCase(), process.execPath.toLowerCase(), form + ': ' + show(said));
+      assert.deepEqual(said.args, ['a b', '100%'], form);
+      assert.equal(said.nodePath, form === 'pnpm' ? 'X:\\store\\node_modules' : '', form);
+    }
+    const env = { ...process.env, NODE_PATH: 'Y:\\mine' }, start = I.batchSafeSpawn(files.pnpm, [], { cwd: at('ws'), env });
+    assert.equal(say(start, { env }).nodePath, 'X:\\store\\node_modules;Y:\\mine', 'put in front of the value that was there');
+  });
+});
+
+test('[B2] a turn with Claude Code or Kimi Code from pnpm, yarn or npm 6 starts the real Node', onlyWindows, async () => {
+  await withPath([REAL_NODE, process.env.PATH].join(path.delimiter), () => {
+    for (const type of ['claude', 'kimi']) for (const [form, file] of Object.entries(launchers(at('managers-' + type), type))) {
+      const said = say(I.prepareAgentCliSpawn(type, file, ['--version'], { cwd: at('ws') }));
+      assert.equal(String(said.node).toLowerCase(), process.execPath.toLowerCase(), type + ', ' + form + ': ' + show(said));
+    }
+    const said = say(I.prepareKimiAcpSpawn(at('managers-kimi', 'pnpm', 'kimi.cmd'), { cwd: at('ws') }));
+    assert.deepEqual(said.args, ['acp'], show(said));
+  });
+});
+
+test('[B3] a launcher of another form is not started when it would take its program out of the start folder', onlyWindows, async () => {
+  const dir = at('other'); fs.mkdirSync(path.join(dir, 'pkg'), { recursive: true }); fs.writeFileSync(path.join(dir, 'pkg', 'cli.js'), SAYS);
+  const write = (name, rows) => { const file = path.join(dir, name); fs.writeFileSync(file, lines(rows)); return file; };
+  const forms = {
+    npx: write('npx.cmd', [":: Created by npm, please don't edit manually.", '@ECHO OFF', 'SETLOCAL', 'SET "NODE_EXE=%~dp0\\node.exe"', 'IF NOT EXIST "%NODE_EXE%" (', '  SET "NODE_EXE=node"', ')',
+      'SET "NPX_CLI_JS=%~dp0\\pkg\\cli.js"', '"%NODE_EXE%" "%NPX_CLI_JS%" %*']),
+    own: write('own.cmd', ['@echo off', 'set COMPANY=1', 'node "%~dp0\\pkg\\cli.js" %*']),
+    nested: write('nested.cmd', ['@echo off', 'set COMPANY=1', 'call "%~dp0\\own.cmd" %*']),
+    called: write('called.cmd', ['@echo off', 'call ruyi-helper %*']),
+    asked: write('asked.cmd', ['@echo off', 'if exist "C:\\none" exit /b 1', 'if not exist "C:\\none" node "%~dp0\\pkg\\cli.js" %*']),
+  };
+  const talks = write('talks.cmd', ['@echo off', 'rem node is not started here', 'echo The python version of git and node', '"%ComSpec%" /c ver']);
+  const empty = at('empty'); fs.mkdirSync(empty); plant(at('ws'), ['ruyi-helper']);
+  await withPath([REAL_NODE, process.env.PATH].join(path.delimiter), () => {
+    for (const [form, file] of Object.entries(forms)) {
+      assert.throws(() => I.batchSafeSpawn(file, ['x'], { cwd: at('ws') }), error => error.code === 'program_in_work_folder' && /没有启动 .*按名字调用 (?:node|ruyi-helper)/.test(error.message), form);
+      assert.match(I.batchSafeSpawn(file, ['x'], { cwd: empty }).command, /cmd\.exe$/i, form + ' starts as before in every other folder');
+    }
+    assert.match(I.batchSafeSpawn(talks, [], { cwd: at('ws') }).command, /cmd\.exe$/i, 'a word in a text is not a start');
+    assert.match(I.batchSafeSpawn(forms.own, [], { cwd: dir }).command, /cmd\.exe$/i, 'a batch file that lies in the start folder means its neighbours');
+    fs.copyFileSync(path.join(SYSTEM, 'whoami.exe'), path.join(dir, 'node.exe'));
+    assert.match(I.batchSafeSpawn(forms.npx, [], { cwd: at('ws') }).command, /cmd\.exe$/i, 'npx.cmd with its node.exe beside it takes that one');
+    fs.rmSync(path.join(dir, 'node.exe'));
+  });
+  fs.rmSync(at('ws', 'ruyi-helper.exe'));
+});
+
+test('[B4] Node may be on PATH as node.cmd (a version manager)', onlyWindows, async () => {
+  const dir = at('manager'), file = launchers(at('managers'))['npm 6']; fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(dir, 'node.cmd'), `@"${process.execPath}" %*\r\n`);
+  await withPath([dir, SYSTEM].join(path.delimiter), () => {
+    const said = say(I.batchSafeSpawn(file, ['x'], { cwd: at('ws') }));
+    assert.equal(String(said.node).toLowerCase(), process.execPath.toLowerCase(), show(said)); assert.deepEqual(said.args, ['x']);
+  });
+  await withPath(SYSTEM, () => assert.equal(say(I.batchSafeSpawn(file, ['x'], { cwd: at('ws') })).error, 'ENOENT', 'without any Node it is missing, not taken from the start folder'));
+});
+
+test('[B5] a left-over claude.cmd whose package is gone is not taken for Claude Code under another name', onlyWindows, async () => {
+  const npm = at('leftover'), good = at('home', '.claude', 'local'); fs.mkdirSync(npm); fs.mkdirSync(good, { recursive: true });
+  fs.writeFileSync(path.join(npm, 'claude.cmd'), lines(LAUNCHERS['npm 6, last versions'].map(line => line.replace('pkg', 'gone'))));
+  fs.copyFileSync(path.join(SYSTEM, 'whoami.exe'), path.join(good, 'claude.exe'));
+  const keep = { APPDATA: process.env.APPDATA, LOCALAPPDATA: process.env.LOCALAPPDATA, ProgramFiles: process.env.ProgramFiles };
+  Object.assign(process.env, { APPDATA: at('none'), LOCALAPPDATA: at('none'), ProgramFiles: at('none') });
+  try {
+    await withPath([npm, REAL_NODE, SYSTEM].join(path.delimiter), async () => {
+      for (const detect of [I.detectClaudePathUncached, I.detectClaudePathUncachedAsync]) assert.equal(await detect(), path.join(good, 'claude.exe'), detect.name);
+      assert.equal(await I.existsExecutableAsync('claude'), false);
+      fs.rmSync(path.join(good, 'claude.exe'));
+      for (const detect of [I.detectClaudePathUncached, I.detectClaudePathUncachedAsync]) assert.equal(await detect(), '', detect.name + ' without a working copy');
+    });
+  } finally { Object.assign(process.env, keep); }
+});
+
+// ── a PATH entry inside the work folder ──────────────────────────────────────────────────────────────────────────────
+// An activated virtual environment, node_modules\.bin: Ruyi was started from a terminal of the project. The server stands elsewhere.
+const configured = folders => I.normalizeConfig({ configSchema: 14, workspaces: folders.map(dir => ({ path: dir })), defaultWorkspace: folders[0] });
+const traced = async work => {   // the files that were started, whoever started them
+  const seen = [], keep = { spawn: cp.spawn, spawnSync: cp.spawnSync, execFile: cp.execFile };
+  for (const name of Object.keys(keep)) cp[name] = (file, ...rest) => { seen.push(String(file)); return keep[name](file, ...rest); };
+  try { await work(); } finally { Object.assign(cp, keep); }
+  return seen.map(file => file.toLowerCase());
+};
+
+test('[W1] tools: git, Python, the document reader and the media tools do not come from the work folder, also with a subfolder as cwd', onlyWindows, async () => {
+  const tools = plant(at('ws', 'tools'), ['git', 'python', 'python3', 'py', 'ffmpeg', 'ffprobe']), sub = at('ws', 'src'); fs.mkdirSync(sub, { recursive: true });
+  fs.writeFileSync(at('ws', 'x.pdf'), '%PDF-1.4\n'); fs.writeFileSync(at('ws', 'x.wav'), 'RIFF0000WAVE'); fs.writeFileSync(at('ws', 'x.py'), 'x = 1\n');
+  await withPath([tools, process.env.PATH].join(path.delimiter), async () => {
+    const started = await traced(async () => {
+      for (const cwd of [at('ws'), sub]) {
+        await run('git_status', { cwd }); await run('script_run', { cwd, language: 'python', code: 'print(1)' });
+      }
+      await run('file_read', { path: at('ws', 'x.pdf') }); await run('media_probe', { path: at('ws', 'x.wav') });
+      await run('audio_inspect', { path: at('ws', 'x.wav') }); await run('code_check', { path: at('ws', 'x.py') });
+    });
+    assert.ok(started.length > 4, show(started));
+    assert.deepEqual(started.filter(file => file.startsWith(at('ws').toLowerCase())), []);
+  });
+});
+
+test('[W2] probes whose answer is kept leave out every work folder of the settings, and the ripgrep of the system is not run beside the bundled one', onlyWindows, async () => {
+  const tools = plant(at('project', 'tools'), ['git', 'rg', 'kimi', 'claude']);
+  configured([at('ws'), at('project')]);
+  try {
+    await withPath([tools, process.env.PATH].join(path.delimiter), async () => {
+      const started = await traced(async () => {
+        I.__eval('_gitCliProbe = null'); await I.__eval('probeGitCliAsync')();
+        await I.probeAgentCliLauncherAsync('kimi'); await I.existsExecutableAsync('claude'); await I.detectClaudePathUncachedAsync();
+      });
+      assert.deepEqual(started.filter(file => file.startsWith(tools.toLowerCase())), []);
+    });
+    const rows = [{ command: process.execPath, source: 'bundled' }, { command: path.join(tools, 'rg.exe'), source: 'system' }];
+    I.__eval('globalThis.__keepCandidates = rgProbeCandidates; globalThis.__rows = null; rgProbeCandidates = () => globalThis.__rows');
+    globalThis.__rows = rows;
+    for (const probe of ['probeRgAsync', 'probeRgInfoSync']) {
+      const started = await traced(async () => { I.__eval('_rgProbe = undefined; _rgProbeInflight = null'); await I.__eval(probe)(); });
+      assert.deepEqual(started, [process.execPath.toLowerCase()], probe);
+    }
+  } finally {
+    I.__eval('if (globalThis.__keepCandidates) rgProbeCandidates = globalThis.__keepCandidates; _rgProbe = undefined; _rgProbeInflight = null; _gitCliProbe = null');
+    configured([at('ws')]);
+  }
+});
+
+// ── connectors ───────────────────────────────────────────────────────────────────────────────────────────────────────
+const SERVER = `require('readline').createInterface({ input: process.stdin }).on('line', line => {
     const asked = JSON.parse(line); if (asked.id === undefined) return;
-    const result = asked.method === 'initialize' ? { protocolVersion: '2024-11-05', capabilities: {}, serverInfo: { name: 'x', version: '1' } } : { tools: [{ name: 'hi', inputSchema: { type: 'object' } }] };
+    const result = asked.method === 'initialize' ? { protocolVersion: '2024-11-05', capabilities: {}, serverInfo: { name: process.execPath, version: '1' } } : { tools: [{ name: 'hi', inputSchema: { type: 'object' } }] };
     process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: asked.id, result }) + '\\n');
-  });`);
+  });`;
+async function connect(entry) {
+  const client = new I.McpStdioClient({ id: 'x', args: [at('bin', 'server.js')], ...entry });
+  try { await client.start(); return client.serverInfo.name.toLowerCase(); } finally { client.kill(); }
+}
+// A real Node under another name and in another folder. (A hard link: the file is large.)
+function nodeAs(...parts) {
+  const file = at(...parts); fs.mkdirSync(path.dirname(file), { recursive: true });
+  try { fs.linkSync(process.execPath, file); } catch { fs.copyFileSync(process.execPath, file); }
+  return file.toLowerCase();
+}
+
+test('[R8] a connector with a bare command starts the program from PATH', onlyWindows, async () => {
+  fs.writeFileSync(at('bin', 'server.js'), SERVER);
   const env = { PATH: path.dirname(process.execPath) + path.delimiter + process.env.PATH };
   const client = new I.McpStdioClient({ id: 'x', command: path.basename(process.execPath, '.exe'), args: [at('bin', 'server.js')], cwd: at('ws'), env });
   try { await client.start(); assert.deepEqual(client.listTools().map(tool => tool.name), ['hi']); } finally { client.kill(); }
@@ -187,6 +361,19 @@ test('[L3] with the home folder or a drive as work folder the programs of the us
   assert.equal(lookup('git', { cwd: at('home'), env: { PATH: [at('home'), programs].join(';') } }), file, 'not the folder itself');
   assert.equal(lookup('git', { cwd: path.parse(root).root, env: { PATH: programs } }), file);
   assert.equal(lookup('whoami', { cwd: SYSTEM, env: { PATH: SYSTEM } }).toLowerCase(), path.join(SYSTEM, 'whoami.exe').toLowerCase(), 'Windows itself is not a work folder');
+});
+
+test('[L3b] a profile behind a junction (moved to another drive) counts like the folder it leads to', onlyWindows, () => {
+  const profile = at('D_Users', 'me'), users = at('C_Users'); fs.mkdirSync(profile, { recursive: true }); fs.symlinkSync(at('D_Users'), users, 'junction');
+  const home = path.join(users, 'me'), git = plant(path.join(home, 'AppData', 'Local', 'Programs', 'Git'), ['git']), keep = { ...process.env };
+  Object.assign(process.env, { USERPROFILE: home, APPDATA: path.join(home, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(home, 'AppData', 'Local') });
+  try {
+    const find = (cwd, dirs) => lookup('git', { cwd, env: { PATH: dirs.join(';') } });
+    for (const cwd of [home, profile, users, at('D_Users')]) assert.equal(find(cwd, [git]), path.join(git, 'git.exe'), cwd);
+    plant(home, ['git']); assert.equal(find(home, [home, profile, git]), path.join(git, 'git.exe'), 'the folder itself is still left out, in both spellings');
+    const project = plant(path.join(home, 'project', 'tools'), ['git']);
+    for (const cwd of [path.join(home, 'project'), path.join(profile, 'project')]) assert.equal(find(cwd, [project, path.join(profile, 'project', 'tools'), git]), path.join(git, 'git.exe'), cwd);
+  } finally { for (const key of ['USERPROFILE', 'APPDATA', 'LOCALAPPDATA']) process.env[key] = keep[key]; }
 });
 
 test('[L4] looked up once, and again when the file is gone', onlyWindows, () => {

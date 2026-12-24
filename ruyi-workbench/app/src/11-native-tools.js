@@ -1049,7 +1049,7 @@ function rgProbeCandidates() {
   if (override) out.push({ command: override, source: 'env' });
   const vendorDir = ruyiVendorBinDir();
   if (vendorDir) out.push({ command: path.join(vendorDir, rgExeName()), source: 'bundled' });
-  for (const dir of programFolders({ env: { PATH: RUYI_PATH_BEFORE_VENDOR } })) {
+  for (const dir of programFolders({ env: { PATH: RUYI_PATH_BEFORE_VENDOR }, everywhere: true })) {
     if (vendorDir && samePathEntry(dir, vendorDir)) continue;
     out.push({ command: path.join(dir, rgExeName()), source: 'system' });
   }
@@ -1069,8 +1069,8 @@ async function probeRgAsync() {
     const runs = [];
     let systemSeen = false;
     for (const c of candidates) {
-      // 系统候选只认 PATH 上【第一个】存在的 rg(与 shell 的解析顺序一致),后面的不再探。
-      if (c.source === 'system' && systemSeen) { runs.push(false); continue; }
+      // 系统候选只认 PATH 上【第一个】存在的 rg(与 shell 的解析顺序一致),后面的不再探;随包那份能用时一个都不探。
+      if (c.source === 'system' && (systemSeen || candidates.some((one, i) => one.source === 'bundled' && runs[i]))) { runs.push(false); continue; }
       let exists = false;
       try { exists = (await fsp.stat(c.command)).isFile(); } catch { exists = false; }
       if (c.source === 'system' && exists) systemSeen = true;
@@ -1088,7 +1088,7 @@ function probeRgInfoSync() {
   const runs = [];
   let systemSeen = false;
   for (const c of candidates) {
-    if (c.source === 'system' && systemSeen) { runs.push(false); continue; }
+    if (c.source === 'system' && (systemSeen || candidates.some((one, i) => one.source === 'bundled' && runs[i]))) { runs.push(false); continue; }
     const exists = fs.existsSync(c.command);
     if (c.source === 'system' && exists) systemSeen = true;
     let ok = false;
@@ -2046,7 +2046,7 @@ async function rgRepairNonUtf8(c) {
 // the caller falls back to the JS scanner.
 function searchFileContentRg(root, pattern, opts = {}) {
   const base = path.resolve(root || process.cwd()), rg = probeRg();
-  if (!rg || (peekRgProbe()?.source === 'system' && ofWorkFolder(path.dirname(rg), base))) return null;   // an rg.exe of the searched folder is not run
+  if (!rg || (peekRgProbe()?.source === 'system' && ofWorkFolder(path.dirname(rg), { cwd: base }))) return null;   // an rg.exe of the searched folder is not run
   const ctx = Math.max(0, Math.min(5, Number(opts.context || 0) || 0));
   const maxResults = Number(opts.maxResults || 200);
   // 与 JS 引擎同一口径:跳二进制、默认不搜隐藏(.ssh/.aws/.env …,includeHidden:true 才搜;glob 字面点名的隐藏段例外)、

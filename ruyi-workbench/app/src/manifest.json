@@ -12,7 +12,7 @@
     },
     {
       "file": "00c-program-start.js",
-      "note": "3.2.1: which file is started when Ruyi starts a program by its name (programToStart: parts of Windows from %SystemRoot%, the rest from PATH without the work folder; npm launchers started with the Node that was found) and spawnDetachedChecked; no outgoing edges"
+      "note": "3.2.1: which file is started when Ruyi starts a program by its name (programToStart: parts of Windows from %SystemRoot%, the rest from PATH without the work folders; the launchers of npm, pnpm and yarn started with the program that was found; which folders count as work folders: inWorkFolder, foldersOfConnector) and spawnDetachedChecked; no outgoing edges"
     },
     {
       "file": "01b-route-auth.js",

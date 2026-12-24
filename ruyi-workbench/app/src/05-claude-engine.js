@@ -706,7 +706,7 @@ async function runClaudeTurn({
     : adapter.prepareSpawn(claude, args, { cwd: workingDir, env });
   const spawnCmd = spawn.command;
   const spawnArgs = spawn.args;
-  const spawnOpts = spawn.opts;
+  const spawnOpts = launchOptions(spawn, env);
 
   const cwdWarn = cwdWarning(workingDir); // v0.8-S0: non-blocking guardrail when cwd is a user root
   const metaArgs = args.map((arg, i) => {
