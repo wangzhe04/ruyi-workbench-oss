@@ -162,8 +162,8 @@ async function desktopLifetimeStop() {
   DesktopLifetimeDiagnostic.stage('setup');
   if(desktopLifetimeFailureSet||desktopLifetimeClient?.unknown())throw Error('desktop_lifetime.uncertain');
   desktopLifetimeStopping = true; desktopLifetimeDeferredForMaintenance = false;
-  // Setup serializes a pending submit/upload before cancelling its own uncommitted job.
-  if (await WorkDataSetupHooks.closeForDesktop() === false) { desktopLifetimeDeferredForMaintenance = true; return false; }
+  // Setup serializes a pending submit/upload before cancelling its own uncommitted job. Without the old encryption jobs (13ah) there is nothing to wait for.
+  if (await WorkDataSetupHooks.closeForDesktop?.() === false) { desktopLifetimeDeferredForMaintenance = true; return false; }
   if (typeof ServerOwnership !== 'undefined') ServerOwnership.announceClosing();   // 从这里起才真的在关:让位给维护交接时锁仍说「有人占着」
   DesktopLifetimeDiagnostic.stage('begin');
   // 3.2:备份一类作业在这里让路;已经切换或搬完的那一次握着停收新活的租约,直接接过来,不再要第二份(13bo takeLease)。
@@ -182,16 +182,14 @@ async function desktopLifetimeStop() {
   await lease.idle();
   lease.assertIdle();
   DesktopLifetimeDiagnostic.stage('first-helper-check');
-  if (LocalSecretCrypto.helperMayStillRun?.() !== false || MigrationHooks.helperMayStillRun?.() !== false
-    || WorkDataMaintenanceRuntimeHooks.helperMayStillRun?.() !== false) throw Error('desktop_lifetime.helper_uncertain');
+  if (WorkDataMaintenanceHooks.anyHelperMayStillRun() !== false) throw Error('desktop_lifetime.helper_uncertain');
   DesktopLifetimeDiagnostic.stage('http-close');
   if (!desktopLifetimeServer?.listening) throw Error('desktop_lifetime.listener_changed');
   await new Promise((resolve, reject) => { desktopLifetimeServer.close(error => error ? reject(error) : resolve()); desktopLifetimeServer.closeAllConnections(); });
   DesktopLifetimeDiagnostic.stage('second-idle');
   await lease.idle();
   DesktopLifetimeDiagnostic.stage('second-helper-check');
-  if (LocalSecretCrypto.helperMayStillRun?.() !== false || MigrationHooks.helperMayStillRun?.() !== false
-    || WorkDataMaintenanceRuntimeHooks.helperMayStillRun?.() !== false) throw Error('desktop_lifetime.helper_uncertain');
+  if (WorkDataMaintenanceHooks.anyHelperMayStillRun() !== false) throw Error('desktop_lifetime.helper_uncertain');
   DesktopLifetimeDiagnostic.stage('retire');
   lease.assertIdle(); lease.retire();
   DesktopLifetimeDiagnostic.stage('retired');

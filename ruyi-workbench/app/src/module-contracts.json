@@ -38446,6 +38446,7 @@
         "WorkDataIntake",
         "WorkDataMaintenance",
         "workDataAdmitHelper",
+        "workDataAnyHelperMayStillRun",
         "workDataChildClosures",
         "workDataCloseInfrastructure",
         "workDataDeferredAgentWakes",
@@ -38504,6 +38505,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "MigrationHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "paths",
           "kinds": [
             "read"
@@ -38533,6 +38541,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "WorkDataMaintenanceHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "WorkDataMaintenanceRuntimeHooks",
           "kinds": [
             "read"
           ]
@@ -38575,6 +38590,13 @@
         {
           "provider": "01-config.js",
           "symbol": "sessionWriteChains",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01j-local-crypto.js",
+          "symbol": "LocalSecretCrypto",
           "kinds": [
             "read"
           ]
@@ -41059,13 +41081,6 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "MigrationHooks",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
           "symbol": "SemanticRuntimeHooks",
           "kinds": [
             "read"
@@ -41080,13 +41095,6 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "WorkDataMaintenanceRuntimeHooks",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
           "symbol": "WorkDataSetupHooks",
           "kinds": [
             "read"
@@ -41095,13 +41103,6 @@
         {
           "provider": "01g-server-ownership.js",
           "symbol": "ServerOwnership",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "01j-local-crypto.js",
-          "symbol": "LocalSecretCrypto",
           "kinds": [
             "read"
           ]

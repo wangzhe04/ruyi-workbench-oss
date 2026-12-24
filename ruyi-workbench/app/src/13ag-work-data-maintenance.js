@@ -263,7 +263,18 @@ function workDataHelpersMayStillRun(){
     return inspect!==undefined&&(typeof inspect!=='function'||inspect.call(MediaImageHooks)!==false);
   }catch{return true;}
 }
-Object.assign(WorkDataMaintenanceHooks,{trackChild:workDataTrackChildClose,awaitChild:child=>workDataChildClosures.get(child)?.done||Promise.resolve(),
+// Every owner of helper processes, asked when the program closes (13ax) and when its start fails (13). Each one is asked, also
+// when another has said yes already: the host of the old encryption jobs remembers what it has heard. The last two go with
+// the old encryption: without the question they have no helpers. An owner that cannot answer counts as running.
+function workDataAnyHelperMayStillRun(){
+  let running=workDataHelpersMayStillRun();
+  try{if(LocalSecretCrypto.helperMayStillRun()!==false)running=true;}catch{running=true;}
+  for(const owner of [MigrationHooks,WorkDataMaintenanceRuntimeHooks])try{
+    const ask=owner.helperMayStillRun;if(ask!==undefined&&(typeof ask!=='function'||ask.call(owner)!==false))running=true;
+  }catch{running=true;}
+  return running;
+}
+Object.assign(WorkDataMaintenanceHooks,{anyHelperMayStillRun:workDataAnyHelperMayStillRun,trackChild:workDataTrackChildClose,awaitChild:child=>workDataChildClosures.get(child)?.done||Promise.resolve(),
   admitHelper:workDataAdmitHelper,prepareInfrastructure:workDataPrepareInfrastructure,resumeInfrastructure:workDataResumeInfrastructure,
   closeInfrastructure:workDataCloseInfrastructure,helperMayStillRun:workDataHelpersMayStillRun});
 WorkDataMaintenanceHooks.deferStewardWake = () => { workDataDeferredStewardWake = true; };

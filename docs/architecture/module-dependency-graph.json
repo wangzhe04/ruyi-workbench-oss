@@ -4,7 +4,7 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 197,
-    "providedSymbols": 5756,
+    "providedSymbols": 5757,
     "requiredSymbols": 5519,
     "edges": 1243,
     "forwardEdges": 74,
@@ -38792,6 +38792,7 @@
         "WorkDataIntake",
         "WorkDataMaintenance",
         "workDataAdmitHelper",
+        "workDataAnyHelperMayStillRun",
         "workDataChildClosures",
         "workDataCloseInfrastructure",
         "workDataDeferredAgentWakes",
@@ -38850,6 +38851,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "MigrationHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "paths",
           "kinds": [
             "read"
@@ -38879,6 +38887,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "WorkDataMaintenanceHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "WorkDataMaintenanceRuntimeHooks",
           "kinds": [
             "read"
           ]
@@ -38921,6 +38936,13 @@
         {
           "provider": "01-config.js",
           "symbol": "sessionWriteChains",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01j-local-crypto.js",
+          "symbol": "LocalSecretCrypto",
           "kinds": [
             "read"
           ]
@@ -41457,13 +41479,6 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "MigrationHooks",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
           "symbol": "SemanticRuntimeHooks",
           "kinds": [
             "read"
@@ -41478,13 +41493,6 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "WorkDataMaintenanceRuntimeHooks",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
           "symbol": "WorkDataSetupHooks",
           "kinds": [
             "read"
@@ -41493,13 +41501,6 @@
         {
           "provider": "01g-server-ownership.js",
           "symbol": "ServerOwnership",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "01j-local-crypto.js",
-          "symbol": "LocalSecretCrypto",
           "kinds": [
             "read"
           ]
@@ -54193,9 +54194,11 @@
         "InternalMcpHooks",
         "MediaImageHooks",
         "MemoryCliHooks",
+        "MigrationHooks",
         "SemanticRuntimeHooks",
         "SessionFullTextHooks",
         "WorkDataMaintenanceHooks",
+        "WorkDataMaintenanceRuntimeHooks",
         "WorkDataSetupHooks",
         "fs",
         "paths",
@@ -54212,6 +54215,14 @@
         "kimiMcpSyncChains",
         "safeSessionId",
         "sessionWriteChains"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13ag-work-data-maintenance.js",
+      "to": "01j-local-crypto.js",
+      "symbols": [
+        "LocalSecretCrypto"
       ],
       "direction": "backward"
     },
@@ -55287,10 +55298,8 @@
         "DataBackupHooks",
         "DesktopLifetimeHooks",
         "ExternalBotHooks",
-        "MigrationHooks",
         "SemanticRuntimeHooks",
         "WorkDataMaintenanceHooks",
-        "WorkDataMaintenanceRuntimeHooks",
         "WorkDataSetupHooks",
         "desktopLifetimeBootstrap",
         "fs"
@@ -55302,14 +55311,6 @@
       "to": "01g-server-ownership.js",
       "symbols": [
         "ServerOwnership"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "13ax-desktop-lifetime.js",
-      "to": "01j-local-crypto.js",
-      "symbols": [
-        "LocalSecretCrypto"
       ],
       "direction": "backward"
     },

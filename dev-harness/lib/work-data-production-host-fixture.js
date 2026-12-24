@@ -193,7 +193,7 @@ function createFixture({ manualClose = false, withoutRecoveryBudget = false } = 
     async finishWarm({ ownership, session }) { await session.close(); await ownership.release(); },
     captureContext(session, ownership) { return { base: session.base, ownership, server: { listening: true, address: () => ({ address: '127.0.0.1', port: 34567 }) }, listener: { host: '127.0.0.1', port: 34567 } }; },
     async startRouter({ pending = false, inspect = () => {}, innerFailure = false } = {}) {
-      const workHooks = {};
+      const workHooks = { anyHelperMayStillRun: () => hooks.helperMayStillRun() };   // 13ag asks every owner; here only this one can have helpers
       const hooks = { acquireServe: async options => { const owner = await bootstrap.acquireServe(options); state.bootOwner = owner; return owner; },
         configureServe: options => bootstrap.configureServe(options), abortUnconfiguredServe: options => bootstrap.abortUnconfigured(options), helperMayStillRun: bootstrap.helperMayStillRun,
         inspectBoot: async () => { events.push('inspect'); await inspect(); if (pending) throw Object.assign(Error('modeled pending intent'), { code: 'work_data_setup.intent_pending' }); } };

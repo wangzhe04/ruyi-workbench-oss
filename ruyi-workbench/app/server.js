@@ -109883,12 +109883,8 @@ async function startServer(opts) {
     if (ownership.portable) process.once('exit', () => { void ownership.release(); });
     return result;
   } catch (error) {
-    // The joint host must keep the actual owner alive on native/source uncertainty.
-    // Do not enter an extra startup-error writer after that revocation.
-    if (typeof WorkDataMaintenanceRuntimeHooks.helperMayStillRun === 'function') {
-      let uncertain=true;try{uncertain=WorkDataMaintenanceRuntimeHooks.helperMayStillRun()!==false;}catch{}
-      if(uncertain)throw error;
-    }
+    // A helper process that may still run keeps the lock of the data folder, and no start error is written beside it.
+    if (WorkDataMaintenanceHooks.anyHelperMayStillRun() !== false) throw error;
     if (!WorkDataRootHooks.ready()) throw error; // Invalid authority must not trigger a startup error writer.
     const kind = error && START_ERROR_KINDS.includes(error.ruyiStartErrorKind) ? error.ruyiStartErrorKind : 'startup-failed';
     const recoveryHelp = (typeof workDataKeyGuidance === 'function' ? workDataKeyGuidance(error) : '') || (typeof PrivacyCore !== 'undefined' ? PrivacyCore.configHooks.startupGuidance?.(error) : '');
@@ -144021,7 +144017,18 @@ function workDataHelpersMayStillRun(){
     return inspect!==undefined&&(typeof inspect!=='function'||inspect.call(MediaImageHooks)!==false);
   }catch{return true;}
 }
-Object.assign(WorkDataMaintenanceHooks,{trackChild:workDataTrackChildClose,awaitChild:child=>workDataChildClosures.get(child)?.done||Promise.resolve(),
+// Every owner of helper processes, asked when the program closes (13ax) and when its start fails (13). Each one is asked, also
+// when another has said yes already: the host of the old encryption jobs remembers what it has heard. The last two go with
+// the old encryption: without the question they have no helpers. An owner that cannot answer counts as running.
+function workDataAnyHelperMayStillRun(){
+  let running=workDataHelpersMayStillRun();
+  try{if(LocalSecretCrypto.helperMayStillRun()!==false)running=true;}catch{running=true;}
+  for(const owner of [MigrationHooks,WorkDataMaintenanceRuntimeHooks])try{
+    const ask=owner.helperMayStillRun;if(ask!==undefined&&(typeof ask!=='function'||ask.call(owner)!==false))running=true;
+  }catch{running=true;}
+  return running;
+}
+Object.assign(WorkDataMaintenanceHooks,{anyHelperMayStillRun:workDataAnyHelperMayStillRun,trackChild:workDataTrackChildClose,awaitChild:child=>workDataChildClosures.get(child)?.done||Promise.resolve(),
   admitHelper:workDataAdmitHelper,prepareInfrastructure:workDataPrepareInfrastructure,resumeInfrastructure:workDataResumeInfrastructure,
   closeInfrastructure:workDataCloseInfrastructure,helperMayStillRun:workDataHelpersMayStillRun});
 WorkDataMaintenanceHooks.deferStewardWake = () => { workDataDeferredStewardWake = true; };
@@ -153977,8 +153984,8 @@ async function desktopLifetimeStop() {
   DesktopLifetimeDiagnostic.stage('setup');
   if(desktopLifetimeFailureSet||desktopLifetimeClient?.unknown())throw Error('desktop_lifetime.uncertain');
   desktopLifetimeStopping = true; desktopLifetimeDeferredForMaintenance = false;
-  // Setup serializes a pending submit/upload before cancelling its own uncommitted job.
-  if (await WorkDataSetupHooks.closeForDesktop() === false) { desktopLifetimeDeferredForMaintenance = true; return false; }
+  // Setup serializes a pending submit/upload before cancelling its own uncommitted job. Without the old encryption jobs (13ah) there is nothing to wait for.
+  if (await WorkDataSetupHooks.closeForDesktop?.() === false) { desktopLifetimeDeferredForMaintenance = true; return false; }
   if (typeof ServerOwnership !== 'undefined') ServerOwnership.announceClosing();   // 从这里起才真的在关:让位给维护交接时锁仍说「有人占着」
   DesktopLifetimeDiagnostic.stage('begin');
   // 3.2:备份一类作业在这里让路;已经切换或搬完的那一次握着停收新活的租约,直接接过来,不再要第二份(13bo takeLease)。
@@ -153997,16 +154004,14 @@ async function desktopLifetimeStop() {
   await lease.idle();
   lease.assertIdle();
   DesktopLifetimeDiagnostic.stage('first-helper-check');
-  if (LocalSecretCrypto.helperMayStillRun?.() !== false || MigrationHooks.helperMayStillRun?.() !== false
-    || WorkDataMaintenanceRuntimeHooks.helperMayStillRun?.() !== false) throw Error('desktop_lifetime.helper_uncertain');
+  if (WorkDataMaintenanceHooks.anyHelperMayStillRun() !== false) throw Error('desktop_lifetime.helper_uncertain');
   DesktopLifetimeDiagnostic.stage('http-close');
   if (!desktopLifetimeServer?.listening) throw Error('desktop_lifetime.listener_changed');
   await new Promise((resolve, reject) => { desktopLifetimeServer.close(error => error ? reject(error) : resolve()); desktopLifetimeServer.closeAllConnections(); });
   DesktopLifetimeDiagnostic.stage('second-idle');
   await lease.idle();
   DesktopLifetimeDiagnostic.stage('second-helper-check');
-  if (LocalSecretCrypto.helperMayStillRun?.() !== false || MigrationHooks.helperMayStillRun?.() !== false
-    || WorkDataMaintenanceRuntimeHooks.helperMayStillRun?.() !== false) throw Error('desktop_lifetime.helper_uncertain');
+  if (WorkDataMaintenanceHooks.anyHelperMayStillRun() !== false) throw Error('desktop_lifetime.helper_uncertain');
   DesktopLifetimeDiagnostic.stage('retire');
   lease.assertIdle(); lease.retire();
   DesktopLifetimeDiagnostic.stage('retired');
