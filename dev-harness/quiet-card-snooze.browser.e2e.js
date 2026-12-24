@@ -465,6 +465,28 @@ try {
   await cdp.evaluate(`(() => { localStorage.setItem('wcw.notifyPolicy.v1', JSON.stringify({ version: 1, enabled: false })); return true; })()`);
   ok(Boolean(await waitForEval(cdp, seen('交周报'), 1000)), 'F4 静默时段过去之后，这条提醒补上来了');
 
+  /* ═════════ G 提醒留在屏上，但不挡发送键；多了也看得见最新的；线程删了只撤「去看」 ═════════ */
+  // 按钮正中那一点打到的就是它自己。
+  const reachable = selector => `(() => { const node = document.querySelector('${selector}'); if (!node) return false;
+    const box = node.getBoundingClientRect(); if (!box.width || !box.height) return false;
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2); return Boolean(hit) && node.contains(hit); })()`;
+  await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1100, height: 760, deviceScaleFactor: 1, mobile: false });
+  await sleep(1200);
+  ok(Boolean(await waitForEval(cdp, `(() => ${reachable('#stewardComposerSend')} ? 1 : null)()`, 40)), 'G1 屏上有提醒卡时，管家输入框的发送键点得到');
+  ok(await remind('给李工回信', { inboxSeq: 1, sessionId: created.seated, kind: 'needs_you' }), 'G2 建一条指向某条线程的提醒');
+  ok(Boolean(await waitForEval(cdp, seen('给李工回信'), 400)), 'G2b 它到点出来了');
+  for (let i = 1; i <= 9; i++) await remind(`第${i}件事`);
+  ok(Boolean(await waitForEval(cdp, seen('第9件事'), 400)), 'G3 十来张卡时最新那张仍在屏上看得见');
+  ok(Boolean(await cdp.evaluate(`(() => [...document.querySelectorAll('#quietCardHost .quiet-card')].some(node => node.textContent.includes('第9件事')
+    && (() => { const b = node.querySelector('.quiet-card-close').getBoundingClientRect(); const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return Boolean(hit && hit.closest('.quiet-card-close')); })()))()`)),
+    'G3b 它的「×」点得到');
+  ok(Boolean(await cdp.evaluate(reachable('#stewardComposerSend'))), 'G3c 卡很多时发送键仍点得到');
+  const removedSeated = await request(appPort, 'DELETE', `/api/sessions/${encodeURIComponent(created.seated)}`, null, token);
+  ok(Boolean(removedSeated && removedSeated.status === 200), 'G4 删掉那条线程');
+  ok(Boolean(await waitForEval(cdp, `(() => [...document.querySelectorAll('#quietCardHost .quiet-card')].some(node =>
+    node.textContent.includes('给李工回信') && !node.querySelector('.quiet-card-btn-go')) ? 1 : null)()`, 200)),
+    'G4b 提醒还在（只由人收起），指向已删线程的「去看」没了');
+
   const shot = path.join(shotDir, 'quiet-card-snooze-final.png');
   fs.writeFileSync(shot, Buffer.from((await cdp.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
   console.log(`SHOT ${shot}`);

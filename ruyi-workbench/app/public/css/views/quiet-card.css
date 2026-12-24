@@ -4,17 +4,23 @@
    js/quiet-card.js 判要不要出这一张卡（数据早已由服务端在场门③过滤过，这里只是双保险）。
    玻璃面沿用 steward-drawer.css 那一份 --glass-* token（§7.1 末句：--glass-* 只给浮层与安静卡）。 */
 
+/* 底边让开输入框（js/quiet-card.js 量了写 --quiet-card-bottom）。第一个孩子（最新那张）在最下。 */
 #quietCardHost {
+  --qc-bottom: var(--quiet-card-bottom, var(--sp-5));
   position: fixed;
   right: var(--sp-5);
-  bottom: var(--sp-5);
+  bottom: var(--qc-bottom);
   z-index: 40;
   display: flex;
   flex-direction: column-reverse;
   gap: var(--sp-3);
   max-width: 320px;
+  max-height: calc(100vh - var(--qc-bottom) - 120px);   /* 顶栏与管家页头的按钮露着 */
   pointer-events: none; /* 容器本身不挡点击；卡片自己再开回 auto */
 }
+/* 四张起挂点自己滚（三张以内放得下）。滚动框会把卡片的大投影裁成一个方块，那时投影一并收掉。 */
+#quietCardHost:has(> :nth-child(4)) { overflow-y: auto; pointer-events: auto; }
+#quietCardHost:has(> :nth-child(4)) .quiet-card { box-shadow: var(--glass-highlight); }
 #quietCardHost:empty { display: none; }
 
 /* 管家视角里只出提醒（用户自己下的单，到点得看得见）；其余几类在那里由对话流说。 */
