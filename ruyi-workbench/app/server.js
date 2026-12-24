@@ -56433,8 +56433,10 @@ function desktopAuditEntriesFromResult(res) {
     const failed = r.ok === false;
     const name = String(r.action || r.type || r.tool || r.name || (r.raw !== undefined ? 'raw' : 'action'));
     const detailStr = redact(JSON.stringify(r));
+    // ACC 写的是不带时区的本地时间,工作台的行是带 Z 的 UTC;collectAudit 按字符串排序,所以统一成 UTC(认不出的原样留着)。
+    const ts = r.ts || r.time || r.timestamp || '', at = new Date(ts);
     entries.push({
-      ts: r.ts || r.time || r.timestamp || '',
+      ts: ts && Number.isFinite(at.getTime()) ? at.toISOString() : ts,
       source: 'desktop',
       type: name,
       summary: r.summary ? String(r.summary) : (failed ? `${name}（失败）` : String(r.action || r.type || r.tool || r.name || '桌面操作')),
