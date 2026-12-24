@@ -5,7 +5,7 @@
   "summary": {
     "modules": 195,
     "providedSymbols": 5728,
-    "requiredSymbols": 5518,
+    "requiredSymbols": 5519,
     "edges": 1242,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -34561,6 +34561,13 @@
         },
         {
           "provider": "04-permission-runtime.js",
+          "symbol": "activeChildren",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
           "symbol": "sessionExecutionSnapshot",
           "kinds": [
             "call"
@@ -56004,6 +56011,7 @@
       "from": "13bs-thread-follow.js",
       "to": "04-permission-runtime.js",
       "symbols": [
+        "activeChildren",
         "sessionExecutionSnapshot",
         "turnSettlers"
       ],

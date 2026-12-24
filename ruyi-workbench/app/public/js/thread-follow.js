@@ -75,13 +75,13 @@ export function createFollower({ open, unseen, reader, refresh, taken = () => fa
 const AFTER_STORED_RE = /"type":"(?:assistant_delta|thinking_delta|tool_use)"/;
 const timeOf = line => Date.parse(line.slice(line.lastIndexOf('"ts":"') + 6, -2));
 
-export function createThreadFollow({ state, activeTurns, draw, mount, render, sync, open, read, refresh, userRow, remember = () => {}, note = () => {}, lines, later, documentRef = globalThis.document } = {}) {
+export function createThreadFollow({ state, activeTurns, draw, mount, render, sync, open, read, refresh, userRow, remember = () => {}, note = () => {}, place = () => () => {}, lines, later, documentRef = globalThis.document } = {}) {
   let away = '';   // left because nobody could see it
   const unseen = () => documentRef?.hidden === true || (documentRef?.documentElement?.getAttribute('data-shell-mode') || 'classic') !== 'classic';
   function take(got) { state.currentSession = got.session; remember(got.session.messages, got.messagesStamp); }
 
   function reader(id, current) {
-    let turn = null, showing = null, stored = false, dropped = 0;
+    let turn = null, showing = null, stored = false, dropped = 0, waiting = [], begunAt = 0; const heard = [];
     const shown = () => current() && state.currentSession?.id === id;
     const its = () => Boolean(turn) && activeTurns.get(id) === turn;
     function takeDown() { if (its()) { activeTurns.delete(id); draw.disposeLive(turn.live); sync(); } }
@@ -94,8 +94,12 @@ export function createThreadFollow({ state, activeTurns, draw, mount, render, sy
       take(got); stored = Number(got.session.turnSeq) >= turn.initialTurnSeq + 1;
       const waits = stored ? [] : got.accepted || [];   // they wait there and are drawn here until they stand in the thread
       if (waits.length) turn.optimisticUserRow = userRow({ role: 'user', content: waits.map(said => said.text).filter(Boolean).join('\n\n'), attachments: waits.flatMap(said => said.files || []).map(name => ({ name })) });
+      const stay = place();   // whoever reads further up is not taken to the end
       activeTurns.set(id, turn);
-      render(); mount(id); if (dropped) note(turn.main); sync();
+      // What this page has added since the first line is not in its list.
+      for (const said of draw.takeOwnSaid(begunAt)) if (!waiting.some(other => other.text === said.text)) waiting.push(said);
+      const left = waiting.filter(said => { const at = heard.indexOf(said.text); if (at >= 0) heard.splice(at, 1); return at < 0; });
+      render(); mount(id); if (dropped) note(turn.main); sync(); if (left.length) draw.showWaiting(left); stay();
       return true;
     }
     async function adopt() {
@@ -105,7 +109,7 @@ export function createThreadFollow({ state, activeTurns, draw, mount, render, sy
     }
     return {
       head(first) {
-        dropped = Number(first.dropped) || 0;
+        dropped = Number(first.dropped) || 0; waiting = Array.isArray(first.waiting) ? first.waiting : []; begunAt = Date.now();
         const engine = state.currentSession?.engineRoute?.engine;
         turn = { following: true, waiting: false, execution: first.execution, startedAt: Date.parse(first.startedAt) || Date.now(), initialTurnSeq: (Number(first.turnSeq) || 1) - 1, message: '', optimisticUserRow: null,
           eventLines: [], eventTimes: [], eventHead: 0, eventChars: 0, answeredQuestions: new Set(), live: null, main: null, engine: engine && engine !== 'openai' ? 'claude' : 'openai', claudeInteractive: true };
@@ -114,6 +118,7 @@ export function createThreadFollow({ state, activeTurns, draw, mount, render, sy
       line(line, live) {
         draw.rememberTurnLine(turn, line);
         if (!live) { const at = timeOf(line); if (at && turn.eventTimes.length) turn.eventTimes[turn.eventTimes.length - 1] = at; }   // when it happened, not when it was read
+        if (live && !its() && line.startsWith('{"type":"steered"')) heard.push(JSON.parse(line).text);   // read by the engine before it could be drawn as waiting
         if (!its() || !shown()) return;
         draw.handleStreamLine(line, turn.live, turn.main, id);
         if (!stored && AFTER_STORED_RE.test(line)) { stored = true; void adopt(); }

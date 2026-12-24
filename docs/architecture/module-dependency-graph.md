@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 195 | 5728 | 5518 | 1242 | 74 | 0 | 1 |
+| 195 | 5728 | 5519 | 1242 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -163,7 +163,7 @@
 | 145 | `13q-steward-runner-turn.js` | transport | 49 | 97 | 21 |
 | 146 | `13h-steward-runner.js` | transport | 7 | 49 | 13 |
 | 147 | `13br-thread-say.js` | unclassified | 5 | 27 | 8 |
-| 148 | `13bs-thread-follow.js` | unclassified | 11 | 13 | 6 |
+| 148 | `13bs-thread-follow.js` | unclassified | 11 | 14 | 6 |
 | 149 | `13l1-steward-resource-scope.js` | unclassified | 57 | 9 | 7 |
 | 150 | `13r-event-stream.js` | transport | 25 | 23 | 8 |
 | 151 | `13s-scheduler.js` | transport | 79 | 51 | 11 |
@@ -1100,7 +1100,7 @@
 | `13bs-thread-follow.js` | `01-config.js` | backward | `safeSessionId`, `send` |
 | `13bs-thread-follow.js` | `02-session-store.js` | backward | `ThreadHooks` |
 | `13bs-thread-follow.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
-| `13bs-thread-follow.js` | `04-permission-runtime.js` | backward | `sessionExecutionSnapshot`, `turnSettlers` |
+| `13bs-thread-follow.js` | `04-permission-runtime.js` | backward | `activeChildren`, `sessionExecutionSnapshot`, `turnSettlers` |
 | `13bs-thread-follow.js` | `06i-steward-core.js` | backward | `STEWARD_SESSION_ID` |
 | `13c-overlay-routes.js` | `00-boot.js` | backward | `cp`, `crypto`, `dataRoot`, `decodeConsoleText`, `externalRoot`, `fs`, `fsp`, `json`, `path` |
 | `13c-overlay-routes.js` | `01-config.js` | backward | `readJsonBody`, `send`, `tokenOk` |

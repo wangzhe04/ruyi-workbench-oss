@@ -70,6 +70,8 @@ test('active-turn user reconciliation only suppresses the optimistic row for thi
   assert.equal(fn([{ role: 'user', content: 'same prompt', turnSeq: 4 }], turn), false, 'an older equal prompt is not this turn');
   assert.equal(fn([{ role: 'user', content: 'same prompt', turnSeq: 5 }], turn), true, 'the persisted current turn replaces optimism');
   assert.equal(fn([{ role: 'user', content: 'different', turnSeq: 5 }], turn), false);
+  const followed = { following: true, message: '', initialTurnSeq: 4, startedAt: Date.now() };   // started elsewhere: its number decides
+  assert.deepEqual([4, 5].map(turnSeq => fn([{ role: 'user', content: 'said elsewhere', turnSeq }], followed)), [false, true]);
 });
 
 test('live remount, session route UI, and pre-turn context controls stay wired', () => {

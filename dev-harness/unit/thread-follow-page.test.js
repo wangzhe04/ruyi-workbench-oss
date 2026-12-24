@@ -24,8 +24,8 @@ async function page(more = {}) {
   const { createThreadFollow } = await js('thread-follow.js'), net = service(), doc = Object.assign(new EventTarget(), { hidden: false }), timers = [];
   const f = { net, doc, timers, state: { currentSession: { id: 'A', messages: [] } }, activeTurns: new Map(), drawn: [], did: [], stored: { turnSeq: 2, messages: [{ role: 'user', content: 'hello', turnSeq: 2 }] }, accepted: undefined, reads: 0 };
   f.follow = createThreadFollow({ state: f.state, activeTurns: f.activeTurns, open: net.open, documentRef: doc, later: (run, ms) => { timers.push({ run, ms }); },
-    read: async id => { f.reads += 1; if (!f.stored) throw new Error('unreadable'); return { session: { id, ...f.stored }, accepted: f.accepted }; },
-    draw: { rememberTurnLine: (turn, line) => { turn.eventLines.push(line); turn.eventTimes.push(1); }, handleStreamLine: (line, live, main, id) => f.drawn.push([id, JSON.parse(line).text || JSON.parse(line).type]), settleTurn: () => f.did.push('settle'), disposeLive: () => f.did.push('dispose'), finalizeLive: () => f.did.push('finalize') },
+    read: async id => { f.reads += 1; if (f.hold) await f.hold; if (!f.stored) throw new Error('unreadable'); return { session: { id, ...f.stored }, accepted: f.accepted }; },
+    draw: { rememberTurnLine: (turn, line) => { turn.eventLines.push(line); turn.eventTimes.push(1); }, handleStreamLine: (line, live, main, id) => f.drawn.push([id, JSON.parse(line).text || JSON.parse(line).type]), settleTurn: () => f.did.push('settle'), disposeLive: () => f.did.push('dispose'), finalizeLive: () => f.did.push('finalize'), showWaiting: said => { f.shown = said; }, takeOwnSaid: since => (f.own || []).filter(said => said.ts >= since) },
     mount: id => { const turn = f.activeTurns.get(id); turn.live = {}; turn.main = {}; for (const line of turn.eventLines) f.drawn.push([id, JSON.parse(line).text || JSON.parse(line).type]); }, render: () => f.did.push('render'), sync() {}, note: () => f.did.push('note'),
     refresh: async id => { f.did.push('refresh ' + id); }, userRow: message => message, ...more });
   f.limit = () => timers.filter(timer => timer.ms > 1000).forEach(timer => timer.run());
@@ -38,6 +38,25 @@ test('what was said so far is drawn in one go, then line by line; at the end the
   f.net.all[0].send(HEAD, text('one')); await tick(); assert.deepEqual(f.drawn, [], 'not before all of it is there'); f.net.all[0].send(LIVE); await tick(); assert.equal(f.follow.pending('A'), false);
   f.limit(); f.net.all[0].send(text('two')); await tick(); assert.deepEqual(f.drawn.map(row => row[1]), ['one', 'two']); assert.equal(f.activeTurns.get('A').execution.driverRunId, 'r');
   f.net.all[0].end(); await tick(); assert.deepEqual(f.did, ['render', 'finalize', 'settle', 'refresh A']); assert.equal(f.activeTurns.size, 0);
+});
+
+test('whoever reads further up stays there; at the end the turn is followed again', async () => {
+  const f = await page({ place: () => { f.did.push('place'); return () => f.did.push('stay'); }, mount: id => { const turn = f.activeTurns.get(id); turn.live = {}; turn.main = {}; f.did.push('mount'); } });
+  f.follow.look('A', true); await tick(); f.net.all[0].send(HEAD, LIVE); await tick(); assert.deepEqual(f.did, ['place', 'render', 'mount', 'stay'], 'taken before anything is drawn, given back after all of it');
+  f.doc.hidden = true; f.doc.dispatchEvent(new Event('visibilitychange')); f.doc.hidden = false; f.doc.dispatchEvent(new Event('visibilitychange')); f.did.length = 0;
+  f.follow.look('A', true); await tick(); f.net.all[1].send(HEAD, LIVE); await tick(); assert.deepEqual(f.did, ['place', 'render', 'mount', 'stay'], 'back from a hidden window');
+});
+
+test('sentences that were added and are not read yet stand there again; one that was read meanwhile does not stand there as waiting', async () => {
+  const waits = [{ text: 'And the table?', files: [] }, { text: 'Same words.', files: [] }, { text: 'Same words.', files: [] }], read = value => ({ type: 'steered', text: value });
+  const f = await page(); f.shown = []; f.follow.look('A', true); await tick();
+  let go; const slow = new Promise(done => { go = done; }), stored = f.stored; f.stored = null; f.hold = slow;
+  f.net.all[0].send({ ...HEAD, waiting: waits }, read('Same words.'), LIVE, read('Same words.')); await tick(); f.stored = stored; go(); await tick();
+  assert.deepEqual(f.shown.map(said => said.text), ['And the table?', 'Same words.'], 'the one before the line `follow_live` was read before the list was made');
+  // Sent by this page while the thread was still being read: not in the list of the first line, unless it was there by then.
+  const h = await page(); h.shown = []; h.follow.look('A', true); await tick(); let on; h.hold = new Promise(done => { on = done; }); h.net.all[0].send({ ...HEAD, waiting: waits.slice(0, 1) }, LIVE, read('Read already.')); await tick();
+  h.own = [{ text: 'Long ago.', ts: 0 }, ...['Just now.', 'And the table?', 'Read already.'].map(text => ({ text, ts: Date.now() + 5 }))]; on(); await tick(); assert.deepEqual(h.shown.map(said => said.text), ['And the table?', 'Just now.']);
+  const g = await page(); g.shown = []; g.follow.look('A', true); await tick(); g.net.all[0].send(HEAD, LIVE); await tick(); assert.deepEqual(g.shown, []);
 });
 
 test('an opening that hangs, a thread that cannot be read: the snapshot comes back, and it is not tried again at once', async () => {

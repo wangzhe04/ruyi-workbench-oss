@@ -127379,6 +127379,8 @@ function sayRefusedAs({ error, reason, params }) {
 //   · It holds the events before protection. Every reader has a display stream of its own, as the page that started the turn
 //     (streamChat, 10): what a reader may see is decided when it is sent, not when it was said.
 //   · Reading never touches the turn. A reader that leaves, or is too slow, is only taken off the list.
+//   · The first line also names the sentences that were added to the turn and that the engine has not read yet (`waiting`). They
+//     are in no event and not in the thread: without this nobody who comes later could see them or take them back.
 //   · The first event of a turn carries the whole conversation. It is not kept: a reader has read the thread already.
 const FOLLOW_LOG_CHARS = 2_000_000, FOLLOW_READERS_MAX = 8, FOLLOW_BEHIND_MAX = 8 * 1024 * 1024, FOLLOW_PIECE_CHARS = 4000;
 const turnLogs = new Map();   // thread -> { runId, turnSeq, rows: [{ at, json } | { at, type, subagentId, traceId, text }], chars, dropped, rested, readers }
@@ -127467,7 +127469,8 @@ ThreadHooks.follow = async function followThread(req, res) {
   const leave = () => { if (log.readers.delete(reader)) { clearTimeout(timer); display.close(); } };
   res.on('close', leave);
 
-  write({ type: 'follow', sessionId, turnSeq: log.turnSeq, execution: sessionExecutionSnapshot(sessionId), startedAt: log.at, dropped: log.dropped });
+  const waiting = (activeChildren.get(sessionId)?.steerQueue || []).map(item => ({ text: String(typeof item === 'string' ? item : item?.text || ''), files: (item?.attachments || []).map(file => ({ id: file?.id, name: file?.name })) }));
+  write({ type: 'follow', sessionId, turnSeq: log.turnSeq, execution: sessionExecutionSnapshot(sessionId), startedAt: log.at, dropped: log.dropped, waiting });
   // What was said until now, then the rest: nothing is awaited in between, so nothing is missed and nothing comes twice.
   for (const row of log.rows) {
     const { at, json, ...piece } = row;

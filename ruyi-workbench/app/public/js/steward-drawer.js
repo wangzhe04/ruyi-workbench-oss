@@ -653,7 +653,7 @@ export function createStewardDrawer({
       displayTitle = String(sessionRes.displayTitle || '');
       // 117l D4：只在【真有活回合】时下发，所以「键不在」本身就是「回合结束了」的信号 ——
       // 抽屉据此把「它正在说」换回「它刚说」。不落盘、不进任何投影。
-      liveTail = withHeard((sessionRes.liveTail && typeof sessionRes.liveTail === 'object') ? sessionRes.liveTail : null); tail?.look(id, resumable?.live === true);
+      liveTail = withHeard((sessionRes.liveTail && typeof sessionRes.liveTail === 'object') ? sessionRes.liveTail : null); tail?.look(id, resumable?.live === true && sessionExecution !== null);
     } else { sessionExecution = undefined; sessionExecutionObservation = undefined; drawerReadQuality.session = { ...drawerReadQuality.session, state: 'failed' }; }
     if (interventionsRes?.ok !== true || !Array.isArray(interventionsRes.pending) || !interventionsRes.pending.every(item => item && typeof item.id === 'string' && item.id && typeof item.type === 'string' && typeof item.sessionId === 'string')) {
       drawerReadQuality.pending = { ...drawerReadQuality.pending, state: 'failed' };

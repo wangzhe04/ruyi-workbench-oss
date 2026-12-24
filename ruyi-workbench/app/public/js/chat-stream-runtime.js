@@ -1141,7 +1141,7 @@ export function createChatStreamRuntime(deps = {}) {
   // 话已经递进去了:在跑的回合里多一句,或者答了它的问题。
   function showSaid(r, text, sentAttachments) {
       if (r.channel === 'answer') { toast(t('stewardShell.drawer.relayAnswered'), 'ok'); return; }
-      steeredSeen.push({ text, attachmentKey: steerAttachmentKey(sentAttachments), ts: Date.now() });
+      steeredSeen.push({ text, attachmentKey: steerAttachmentKey(sentAttachments), ts: Date.now(), injected: Boolean(r.injected) });
       if (steeredSeen.length > 50) steeredSeen.splice(0, steeredSeen.length - 50); // 50-fix:cap 防无限积
       renderSteeredMessage(text, false, sentAttachments);
       // v1.9.1: 两条路径都显示卡片(provider 排队可撤回 / Claude 已注入确认 2.5s)。
@@ -1166,6 +1166,22 @@ export function createChatStreamRuntime(deps = {}) {
       } else {
         toast(t('toast.steerInjected'), 'ok');
       }
+  }
+
+  // 跟着看的回合（thread-follow.js）：已经插进去、引擎还没读到的话。它们不在线程里，也不在事件里，由服务端报上来。
+  function showWaiting(said) {
+    for (const { text, files = [] } of said) {
+      const attachmentKey = steerAttachmentKey(files);
+      steeredSeen.push({ text, attachmentKey, ts: Date.now() });
+      renderSteeredMessage(text, false, files, true);   // 每一条都是一句，同样的话说了两遍就是两句
+      steerPendingList.push({ text, attachmentKey, ts: Date.now(), injected: false });
+    }
+    renderSteerQueue();
+  }
+  // 这一页刚刚插进去的话（since 之后）。重画会把它们那几行抹掉，所以连同「已经画过」的记号一起交出去，由 thread-follow.js 重新摆上。
+  // 当场就递进去的（Claude Code）不在此列：它们在事件里，照着事件画。
+  function takeOwnSaid(since) {
+    return steeredSeen.splice(0).filter(said => said.ts >= since && !said.injected).map(said => ({ text: said.text, files: said.attachmentKey ? JSON.parse(said.attachmentKey).map(([id, name]) => ({ id, name })) : [] }));
   }
 
   // Render a user interjection row with a muted 「插话」 badge. Used by steerPrompt (optimistic) and by the
@@ -1196,7 +1212,7 @@ export function createChatStreamRuntime(deps = {}) {
     if (strip) seg.appendChild(strip);
     return seg;
   }
-  function renderSteeredMessage(text, justInjected, attachments = []) {
+  function renderSteeredMessage(text, justInjected, attachments = [], always = false) {
     const box = $('messages');
     box.querySelector('.empty-state')?.remove();
     // v1.9.1 幂等:同文本插话只渲染一次。防 SSE 比 POST 响应先到的竞态双写
@@ -1204,7 +1220,7 @@ export function createChatStreamRuntime(deps = {}) {
     //   DOM 文本去重不依赖时序,第二次调用发现同文本 steered 行已存在则跳过。
     const now = Date.now();
     // v1.9.1 幂等加时间窗口:同文本且 1.5 秒内才算同一条的乐观/事件重复(跳过);超窗视为不同条同文本插话(跨回合重发或连发),各自渲染。纯文本去重会误杀不同条(对抗验证发现)。
-    for (const node of box.querySelectorAll('[data-steered="true"]')) {
+    if (!always) for (const node of box.querySelectorAll('[data-steered="true"]')) {
       if ((node.dataset.steerAttachments || '') !== steerAttachmentKey(attachments)) continue;
       if (node.dataset.steerTs && now - Number(node.dataset.steerTs) > 1500) continue; // v1.9.1: 只对设了 steerTs 的乐观/事件行判窗;历史行(静态重渲染无 steerTs)始终参与文本去重,防会话切回 mountActiveTurn 重放双写
       const md = node.querySelector('.bubble'); // steered 行是 user .plain bubble(.markdown 类不存在);直接 .bubble 匹配
@@ -1969,7 +1985,7 @@ export function createChatStreamRuntime(deps = {}) {
     stopTurn,
     toggleAgentTeamTurn,
     updateAgentTeamButton,
-    updateSendBtn, followed: { rememberTurnLine, handleStreamLine, settleTurn, disposeLive, finalizeLive },   // thread-follow.js
+    updateSendBtn, followed: { rememberTurnLine, handleStreamLine, settleTurn, disposeLive, finalizeLive, showWaiting, takeOwnSaid },   // thread-follow.js
   };
 }
 

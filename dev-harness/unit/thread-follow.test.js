@@ -86,6 +86,16 @@ test('a turn that was overtaken: its readers end, its late words go nowhere, the
   const second = follow(id); await second.first; end(id); assert.deepEqual(plain((await second.done).lines), [{ type: 'assistant_delta', text: 'new' }]);
 });
 
+// Neither in the thread nor in an event, so whoever comes later has to be told.
+test('the first line names the sentences that were added and are not read yet', async () => {
+  const id = 'sess_00000000000000f9', tell = run(id, 'r1'), reg = { steerQueue: ['only text', { text: 'with a file', mode: 'queue', attachments: [{ id: 'f1', name: 'a.txt', path: 'C:/secret/a.txt', textPreview: 'inside' }] }] };
+  tell({ type: 'assistant_delta', text: 'x' }); s.activeChildren.set(id, reg);
+  try {
+    const first = follow(id); await first.first; assert.deepEqual(first.lines[0].waiting, [{ text: 'only text', files: [] }, { text: 'with a file', files: [{ id: 'f1', name: 'a.txt' }] }], 'names only');
+    reg.steerQueue.length = 0; const second = follow(id); await second.first; assert.deepEqual(second.lines[0].waiting, []); first.leave(); second.leave();
+  } finally { s.activeChildren.delete(id); end(id); }
+});
+
 // A task that goes on until it is done is one run with many rounds. What a round has said stands in the thread when it has its result.
 test('a run with several rounds: who comes in the second reads only the second, who was there reads on', async () => {
   const id = 'sess_00000000000000f6', session = { id, turnSeq: 5 }, tell = run(id, 'r1', session), first = follow(id); await first.first;
