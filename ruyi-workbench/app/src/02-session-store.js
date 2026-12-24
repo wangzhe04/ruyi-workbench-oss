@@ -5987,7 +5987,7 @@ function workspaceBaselineGitAbs(repoRoot, relativePath, scopeRoot) {
   return pathWithinRoot(abs, scopeRoot) && workspaceBaselineIsCodePath(abs) && !isWorkbenchOwnFile(abs, scopeRoot) ? abs : '';
 }
 
-async function workspaceBaselineGitNames(repoRoot, head, deadline = Date.now() + 20000) {
+async function workspaceBaselineGitNames(repoRoot, head, deadline = Date.now() + 20000, checked = null) {
   const paths = [];
   let truncated = false;
   const collect = async args => {
@@ -5999,7 +5999,7 @@ async function workspaceBaselineGitNames(repoRoot, head, deadline = Date.now() +
   };
   // 审计 B:回合开头自动跑的这条 diff 同样会触发仓库自带的 clean 过滤器与子模块递归(比 git_status 还隐蔽:
   // 不需要任何工具调用)—— 与 11 的只读 git 工具共用同一道护栏;护栏读不出配置就当扫描不完整(truncated)。
-  const guard = await gitReadOnlyGuard(repoRoot, workspaceBaselineRemainingMs(deadline) || 1000);
+  const guard = checked || await gitReadOnlyGuard(repoRoot, workspaceBaselineRemainingMs(deadline) || 1000);
   if (!guard.ok) return { paths: [], truncated: true };
   await collect([...guard.flags, '-C', repoRoot, 'diff', '--no-renames', '--no-ext-diff', '--no-textconv', '--ignore-submodules=dirty', '--name-only', '-z', head, '--']);
   await collect(['-C', repoRoot, 'ls-files', '--others', '--exclude-standard', '-z', '--']);
@@ -6014,10 +6014,10 @@ async function captureGitWorkspaceBaseline(scopeRoot, deadline) {
   // (RUNNER~1) or a junction, while Git's rev-parse --show-toplevel always returns the long/real spelling.
   // Comparing those two spellings would silently downgrade the git fast path to a full tree scan.
   scopeRoot = await realpathForContainment(scopeRoot);
-  const repoProbe = await runGit(['-C', scopeRoot, 'rev-parse', '--show-toplevel'], scopeRoot, remaining);
-  if (!repoProbe.ok) return null;
-  const repoRoot = path.resolve(String(repoProbe.stdout || '').trim());
-  if (!repoRoot || !pathWithinRoot(scopeRoot, repoRoot)) return null;
+  // Outside a repository, or in a folder whose git data belongs to another place: the tree fallback, as for any other folder.
+  const guard = await gitReadOnlyGuard(scopeRoot, remaining);
+  if (!guard.ok) return null;
+  const repoRoot = guard.top;
   remaining = workspaceBaselineRemainingMs(deadline, 5000);
   if (!remaining) return null;
   const headProbe = await runGit(['-C', repoRoot, 'rev-parse', 'HEAD'], repoRoot, remaining);
@@ -6026,7 +6026,7 @@ async function captureGitWorkspaceBaseline(scopeRoot, deadline) {
   if (!/^[a-f0-9]{40,64}$/i.test(head)) return null;
   const dirty = new Map();
   const memoryState = { bytes: 0 };
-  const names = await workspaceBaselineGitNames(repoRoot, head, deadline);
+  const names = await workspaceBaselineGitNames(repoRoot, head, deadline, guard);
   let truncated = names.truncated;
   for (const rel of names.paths) {
     if (Date.now() >= deadline) { truncated = true; break; }
