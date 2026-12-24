@@ -113,13 +113,19 @@ const DataFolders = ((io, p, cryptoApi) => {
     let text; try { text = await patiently(() => io.readFile(at(root, TASKS), 'utf8')); } catch (error) { if (missing(error)) return null; throw error; }
     try { return JSON.parse(text.replace(/^\uFEFF/, '')); } catch { return undefined; }
   }
-  function takeDueTimes(tasks) {
+  function takeDueTimes(tasks, ran = () => true) {
     let taken = false;
-    for (const state of Object.values(tasks?.tasks || {}).map(row => row?.state)) if (state?.nextFireAt || state?.queuedOccurrence) { delete state.nextFireAt; delete state.queuedOccurrence; taken = true; }
+    for (const state of Object.values(tasks?.tasks || {}).filter(row => ran(row?.id)).map(row => row?.state)) if (state?.nextFireAt || state?.queuedOccurrence) { delete state.nextFireAt; delete state.queuedOccurrence; taken = true; }
     return taken;
   }
-  async function dropDueTimes(root) { const tasks = await readTasks(root); if (takeDueTimes(tasks)) await writeDurable(at(root, TASKS), JSON.stringify(tasks, null, 2)); }
-  async function sameTasks(root, other) { const both = [await readTasks(root), await readTasks(other)]; both.forEach(takeDueTimes); return !!both[0]?.tasks && JSON.stringify(both[0]) === JSON.stringify(both[1]); }
+  // `ran`: only for the tasks with these ids. Returns null if there was nothing to take out, else what puts the file back,
+  // with its time: an old copy is known by the size and time of its files. The half microsecond keeps the time from being cut.
+  async function dropDueTimes(root, ran) {
+    const tasks = await readTasks(root); if (!takeDueTimes(tasks, ran)) return null;
+    const file = at(root, TASKS), former = await patiently(() => io.readFile(file)), time = stamp(await io.lstat(file, { bigint: true })).mtimeMs / 1000 + 5e-7;
+    await writeDurable(file, JSON.stringify(tasks, null, 2)); return async () => { await writeDurable(file, former); await io.utimes(file, time, time); };
+  }
+  async function sameTasks(root, other) { const both = [await readTasks(root), await readTasks(other)]; both.forEach(tasks => takeDueTimes(tasks)); return !!both[0]?.tasks && JSON.stringify(both[0]) === JSON.stringify(both[1]); }
 
   // The first thing in `root` that `other` does not have: {path, why}, or null. The same size and time count as the same
   // file (copies keep the time); everything else is compared by content. A name alone says nothing: after an older backup

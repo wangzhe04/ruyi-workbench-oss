@@ -152357,13 +152357,19 @@ const DataFolders = ((io, p, cryptoApi) => {
     let text; try { text = await patiently(() => io.readFile(at(root, TASKS), 'utf8')); } catch (error) { if (missing(error)) return null; throw error; }
     try { return JSON.parse(text.replace(/^\uFEFF/, '')); } catch { return undefined; }
   }
-  function takeDueTimes(tasks) {
+  function takeDueTimes(tasks, ran = () => true) {
     let taken = false;
-    for (const state of Object.values(tasks?.tasks || {}).map(row => row?.state)) if (state?.nextFireAt || state?.queuedOccurrence) { delete state.nextFireAt; delete state.queuedOccurrence; taken = true; }
+    for (const state of Object.values(tasks?.tasks || {}).filter(row => ran(row?.id)).map(row => row?.state)) if (state?.nextFireAt || state?.queuedOccurrence) { delete state.nextFireAt; delete state.queuedOccurrence; taken = true; }
     return taken;
   }
-  async function dropDueTimes(root) { const tasks = await readTasks(root); if (takeDueTimes(tasks)) await writeDurable(at(root, TASKS), JSON.stringify(tasks, null, 2)); }
-  async function sameTasks(root, other) { const both = [await readTasks(root), await readTasks(other)]; both.forEach(takeDueTimes); return !!both[0]?.tasks && JSON.stringify(both[0]) === JSON.stringify(both[1]); }
+  // `ran`: only for the tasks with these ids. Returns null if there was nothing to take out, else what puts the file back,
+  // with its time: an old copy is known by the size and time of its files. The half microsecond keeps the time from being cut.
+  async function dropDueTimes(root, ran) {
+    const tasks = await readTasks(root); if (!takeDueTimes(tasks, ran)) return null;
+    const file = at(root, TASKS), former = await patiently(() => io.readFile(file)), time = stamp(await io.lstat(file, { bigint: true })).mtimeMs / 1000 + 5e-7;
+    await writeDurable(file, JSON.stringify(tasks, null, 2)); return async () => { await writeDurable(file, former); await io.utimes(file, time, time); };
+  }
+  async function sameTasks(root, other) { const both = [await readTasks(root), await readTasks(other)]; both.forEach(tasks => takeDueTimes(tasks)); return !!both[0]?.tasks && JSON.stringify(both[0]) === JSON.stringify(both[1]); }
 
   // The first thing in `root` that `other` does not have: {path, why}, or null. The same size and time count as the same
   // file (copies keep the time); everything else is compared by content. A name alone says nothing: after an older backup
@@ -152883,7 +152889,7 @@ const DataHome = ((io, p, cryptoApi, fs) => {
     const control = p.join(host.home, '.ruyi'), oldFile = p.join(control, 'data-old-copies-v1.json');
     // One journal for each usual place: several installations of one user must not touch each other's.
     const journalFile = usual => p.join(control, 'data-move-' + cryptoApi.createHash('sha256').update(Folders.key(usual)).digest('hex').slice(0, 16) + '.json');
-    let held = null, locks = null, restart = null, notice = null, previous = null;
+    let held = null, locks = null, restart = null, notice = null, previous = null, tasksBack = null;
     const real = async dir => { try { return await io.realpath(dir); } catch (error) { if (!Folders.missing(error)) throw error; const link = await io.readlink(dir).catch(() => null); return link ? p.resolve(p.dirname(dir), link) : p.join(await real(p.dirname(dir)), p.basename(dir)); } };
 
     // A folder that the program can start from. The settings can lie in a generation (.work-data), as 3.1 left them.
@@ -153049,11 +153055,13 @@ const DataHome = ((io, p, cryptoApi, fs) => {
     // until this program ends, or until everything is taken back.
     async function own(dirs, code, params) { const release = await host.own(dirs); if (!release) fail(code, { path: dirs[0], ...params }); return release; }
 
-    // Did the data in use run scheduled tasks? Then runs that are due in another copy were already made. Whoever comes from
-    // data without tasks, or had them switched off, still gets the missed ones. In doubt nothing runs twice.
+    // Which tasks did the data in use run? What is due for them in another copy was already made. A task that it does not
+    // have (set after the backup, for example), or all of them if they were switched off, was made by nobody and is still
+    // made up. In doubt nothing runs twice.
     async function ranTasks(root) {
-      const tasks = await Folders.readTasks(root); if (tasks === null || tasks?.tasks && !Object.keys(tasks.tasks).length) return false;
-      return (await readJson(p.join(root, 'config.json')) || await readJson(p.join(root, 'config.json.prev')))?.schedulerEnabledV1 !== false;
+      const tasks = await Folders.readTasks(root).catch(() => undefined), ids = tasks === null ? [] : tasks?.tasks && Object.values(tasks.tasks).map(row => row?.id);
+      if ((await readJson(p.join(root, 'config.json')) || await readJson(p.join(root, 'config.json.prev')))?.schedulerEnabledV1 === false) return () => false;
+      return id => !ids || ids.includes(id);
     }
     async function switchTo({ target }, ctx) {
       const place = await where(); if (place.explicit) fail('place_is_set', { path: target }); if (restart) fail('restart_first'); await noMoveWaiting(place);
@@ -153064,11 +153072,11 @@ const DataHome = ((io, p, cryptoApi, fs) => {
       const release = await own([dir], 'folder_in_use');
       try { return await host.settle(ctx, async lease => { pointOfNoReturn(ctx); const dirs = [place.start, place.works];
         // Noted before the start record changes: a kill in between must not make the former folder unknown.
-        await remember(dirs, 'switched').catch(() => {}); try { if (await ranTasks(place.active)) await Folders.dropDueTimes((await Folders.encryptionSigns(dir)).active); previous = { ...await (usual ? setUsual(target) : setStart(target)), dirs }; } catch (error) { await forget(dirs).catch(() => {}); throw error; } closeUntilRestart(lease, 'switched', target, release);
+        await remember(dirs, 'switched').catch(() => {}); try { tasksBack = await Folders.dropDueTimes((await Folders.encryptionSigns(dir)).active, await ranTasks(place.active)); previous = { ...await (usual ? setUsual(target) : setStart(target)), dirs }; } catch (error) { await forget(dirs).catch(() => {}); throw error; } closeUntilRestart(lease, 'switched', target, release);
         // Now is the moment to see whether the new data has everything of the former: nobody has worked in it yet.
         const into = await idOf(dir); for (const [former, now] of [[place.start, dir], [place.works, target + WORKS]]) await remember([former], 'switched', { into, seen: await everythingIn(former, now) }).catch(() => {});
         await rememberAway(previous.before.value, place.start).catch(() => {}); return { target }; }, { keep: true }); }
-      catch (error) { await release(); throw error; }
+      catch (error) { tasksBack = null; await release(); throw error; }
     }
     async function undoSwitch() {
       if (restart?.reason !== 'switched' || !previous) fail('nothing_to_undo');
@@ -153096,8 +153104,11 @@ const DataHome = ((io, p, cryptoApi, fs) => {
     }
     // Looks what the record says now: whoever asks for this does not know how far the writing got.
     async function startBack(target, before) {
-      const now = await host.preference.inspect(); if (now.present && !Folders.same(now.value.base, target)) return;
-      if (before.present) await host.preference.write(before.value, now.present ? now.receipt : null, { back: true }); else if (now.present) await host.preference.remove(now.receipt);
+      const now = await host.preference.inspect();
+      if (now.present && !Folders.same(now.value.base, target)) { /* it names the former folder, or another one */ }
+      else if (before.present) await host.preference.write(before.value, now.present ? now.receipt : null, { back: true }); else if (now.present) await host.preference.remove(now.receipt);
+      // No start goes to the target any more, so its tasks get their times back.
+      const back = tasksBack; tasksBack = null; await back?.().catch(() => {});
     }
 
     // ── the exchange ────────────────────────────────────────────────────────────────────────────────────────────

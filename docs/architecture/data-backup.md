@@ -95,7 +95,8 @@ stays and can never be taken for a backup; the next backup into that folder remo
    the first start would run missed tasks again, or run them on two computers. The next time and a waiting run
    are also taken out of every task (`DataFolders.dropDueTimes`), else switching them on would make up a run that the former
    data already made. The scheduler then counts from the present moment and saves the new time once. "Switch" (7) does the
-   same with its target if the data that is left has tasks and had them switched on.
+   same with its target, but only for tasks that the data that is left has too, and only if they were switched on there:
+   any other task was made by nobody and is still made up. "Do not switch" puts the tasks file back with its time.
 6. Rename works, then data. Nothing is switched yet; the program keeps running all the time.
 7. Separate button "switch": begin → idle; write the start preference (`13aw`, now with its own flush: `open(dir,'r+')`
    + `fsync`; its own stale stage files are removed, not a reason to refuse); refuse new work until restart. "Do not
