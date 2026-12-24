@@ -366,7 +366,7 @@ const {
   syncContextWindowManual,
   maybeScrollToBottom,
   messageShell,
-  msgActions: (...args) => msgActions(...args),
+  msgActions: (...args) => msgActions(...args), bindDisclosureSource,
   narrativeQuestionCard: (...args) => narrativeQuestionCard(...args),
   narrativeSemanticCard: (...args) => narrativeSemanticCard(...args),
   narrativeToolAnchor: (...args) => narrativeToolAnchor(...args),

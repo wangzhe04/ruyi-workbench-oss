@@ -1,7 +1,9 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
 const { fixture, deferred } = require('../lib/composer-race-fixture');
+const { appWiring } = require('../lib/app-wiring');
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
 test('failed skill save while synchronizing the context window stops send and preserves the draft', async () => {
@@ -365,6 +367,7 @@ class Row {
   constructor(tag, cls = '', text = '') { this.tag = tag; this.className = cls; this.children = []; this.dataset = {}; this.style = {}; this.said = text; const row = this;
     this.classList = { add: name => { if (!this.classList.contains(name)) this.className += ' ' + name; }, remove: (...names) => { this.className = this.className.split(' ').filter(name => !names.includes(name)).join(' '); }, toggle() {}, contains: name => row.className.split(' ').includes(name) }; }
   get isConnected() { return this.root === true || Boolean(this.parent?.isConnected); }
+  get parentNode() { return this.parent || null; }
   get textContent() { return this.said + this.children.map(child => child.textContent || '').join(''); } set textContent(text) { this.said = String(text); this.children = []; }
   get childElementCount() { return this.children.length; }
   append(...rows) { for (const row of rows) { if (row.parent) row.remove(); row.parent = this; this.children.push(row); } } appendChild(row) { this.append(row); return row; }
@@ -462,4 +465,32 @@ test('an answer that has just arrived has its buttons, also after a stop, and on
   // The same words as last time, and the thread that was read does not have them yet.
   const again = page(); again.stored = fx.stored; const choose = again.choose; again.choose = id => { choose(id); if (id) again.state.currentSession.turnSeq = 2; };
   await again.begin('question'); await again.end(); assert.ok(!again.box.querySelectorAll('.msg-actions').some(row => row.textContent.includes('the answer')));
+});
+
+// The real copy of a message: privacy-export.js on disclosure-source.js, with a clipboard and a server that answer.
+function copier(state) {
+  const source = ['disclosure-source.js', 'privacy-export.js'].map(name => fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/public/js', name), 'utf8').replace(/^import .*;\r?\n/gm, '').replace(/^export /gm, '').replace(/^'use strict';/, '')).join('\n');
+  const calls = [], said = [], context = { state, calls, structuredClone, TextEncoder, Blob, crypto: require('node:crypto').webcrypto, t: key => key, toast: text => said.push(text), apiErrorInfo: error => ({ code: error.code || '' }),
+    navigator: { clipboard: { write: async ([item]) => { await item.data['text/plain']; } } }, ClipboardItem: class { constructor(data) { this.data = data; } },
+    api: async (_url, options) => { const body = JSON.parse(options.body); if (body.op !== 'validate') calls.push(body); return body.op === 'validate' ? {} : { ok: true, content: 'x', proof: 'p', hash: 'h', protected: true }; } };
+  context.globalThis = context;
+  return Object.assign(vm.runInNewContext(source + '\n({ bindDisclosureSource, disclosureSourceFor, copyDisclosureSource })', context), { calls, said });
+}
+test('with protection on, a fresh answer and its question can be copied at once: the copy names the stored message', async () => {
+  const shared = { get currentSession() { return fx.state.currentSession; }, get config() { return fx.state.config; } }, copy = copier(shared), buttons = {};
+  const wired = appWiring('createChatStreamRuntime', { drafts: {}, bindDisclosureSource: copy.bindDisclosureSource, createMemoryBadgeAttacher: () => null }).bindDisclosureSource;
+  const el = (tag, cls, text) => new Row(tag, cls, text);
+  const fx = page({ bindDisclosureSource: wired, msgActions: message => { const bar = el('div', 'msg-actions'), button = buttons[message.role] = el('button', '', 'copy'); bar.append(button); button.press = () => copy.copyDisclosureSource(button, { kind: 'message', localText: () => message.content }); return bar; } });
+  fx.state.config = { privacyModeV1: 'enhanced' };
+  const before = [{ role: 'user', content: 'before', turnSeq: 1 }, { role: 'assistant', content: 'old answer', turnSeq: 1 }], now = { user: { id: 'm3', role: 'user', content: 'question', createdAt: 'c3', turnSeq: 2 }, assistant: { role: 'assistant', content: 'the answer', createdAt: 'c4', turnSeq: 2 } };
+  fx.stored = [...before, now.user, now.assistant]; await fx.begin('question'); await fx.end();
+  for (const [role, messageIndex] of [['user', 2], ['assistant', 3]]) {
+    copy.calls.length = copy.said.length = 0; await buttons[role].press();
+    same(copy.said, ['privacy.copy.protected'], role);
+    const { kind, sessionId, slot, messageIndex: at, messageIdentity } = copy.calls[0];
+    same([kind, sessionId, slot, at, messageIdentity], ['clipboard-source', 'A', 'content', messageIndex, { id: now[role].id || '', role, createdAt: now[role].createdAt, turnSeq: 2 }]);
+  }
+  // A code block of the live answer has no source of its own. It must not be taken for the whole answer: with protection off it is copied as it stands.
+  const block = el('code', '', 'x = 1'); fx.box.children.at(-1).children[0].append(block); assert.equal(copy.disclosureSourceFor(block), null);
+  fx.state.config = { privacyModeV1: 'off' }; copy.calls.length = 0; await copy.copyDisclosureSource(block, { kind: 'code' }); same(copy.calls.map(call => [call.kind, call.text]), [['clipboard-local', 'x = 1']]);
 });

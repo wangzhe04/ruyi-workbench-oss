@@ -138,7 +138,7 @@ export function createChatStreamRuntime(deps = {}) {
     loadAutonomyGrants,
     maybeScrollToBottom,
     messageShell,
-    msgActions,
+    msgActions, bindDisclosureSource = () => {},
     narrativeQuestionCard,
     narrativeSemanticCard,
     narrativeToolAnchor,
@@ -870,7 +870,7 @@ export function createChatStreamRuntime(deps = {}) {
     const rebindOptimisticUserRow = sess => {
       try {
         if (!sess) return;
-        const msgs = Array.isArray(sess.messages) ? sess.messages : [];
+        const msgs = Array.isArray(sess.messages) ? sess.messages : [], actions = msg => sourcedActions(msgActions(msg), bindDisclosureSource, turnSessionId, msgs.indexOf(msg), msg);
         let real = null, answer = null;
         for (let i = msgs.length - 1; i >= 0; i--) {
           const m = msgs[i];
@@ -879,8 +879,8 @@ export function createChatStreamRuntime(deps = {}) {
         }
         if (!real) return;
         const bar = optimisticUserRow.isConnected && optimisticUserRow.querySelector('.msg-actions');
-        if (bar) bar.replaceWith(msgActions(real));
-        if (answer && Number(real.turnSeq) > turnState.initialTurnSeq && !turnState.main.querySelector(':scope > .msg-actions')) turnState.main.appendChild(msgActions(answer));
+        if (bar) bar.replaceWith(actions(real));
+        if (answer && Number(real.turnSeq) > turnState.initialTurnSeq && !turnState.main.querySelector(':scope > .msg-actions')) turnState.main.appendChild(actions(answer));
       } catch { /* best-effort */ }
     };
 
@@ -2010,6 +2010,14 @@ export function createChatStreamRuntime(deps = {}) {
     updateAgentTeamButton,
     updateSendBtn,
   };
+}
+
+// 操作条记着它抄的是哪一条存下来的消息：保护开着时没有出处就不许复制。与 chat-static-renderer.js renderStaticMessage 绑的是同一份，
+// 只是绑在条上、不绑整行 —— 实时壳里的代码块没有自己的出处，绑了行，复制它就会拿整段回答去对，保护关着也抄不成。
+function sourcedActions(bar, bind, sessionId, messageIndex, msg) {
+  const messageIdentity = { id: msg.id || '', role: msg.role, createdAt: msg.createdAt || '', turnSeq: msg.turnSeq ?? null };
+  bind(bar, { sessionId, messageIndex, messageIdentity, messageSnapshot: JSON.stringify(msg), slot: 'content' }, String(msg.content || ''));
+  return bar;
 }
 
 // ── perf(前端长会话):回合收尾的增量取 ─────────────────────────────────────────────────────────────────────
