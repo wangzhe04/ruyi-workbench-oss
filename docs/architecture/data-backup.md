@@ -146,6 +146,11 @@ former data where that is whole, and otherwise stops with the folder's name and 
 cannot be opened, or is damaged while the data folder is missing (then it names the folders and which one to rename). It never
 opens an empty folder. While the usual place is missing for a moment, a folder of the former product name does not take its place.
 
+**Two starts at the same moment** after such a kill: every start holds its data folder for a few milliseconds at its very
+beginning, so each can find a lock of the other. That alone is no reason to pass over the move. The start looks again for three
+seconds, also whether the move is still open. If the locks stay taken it goes on with its data folder, where that exists, and
+is refused there as ever; where it is missing between two renames the start stops.
+
 **A start never makes a folder that a start record names.** The record is read before the lock is taken; by then another
 process can have moved the data. So the start looks again when it has the lock (`confirmDataRoot`), and before it would
 create the folder, and stops with "please open Ruyi again".
