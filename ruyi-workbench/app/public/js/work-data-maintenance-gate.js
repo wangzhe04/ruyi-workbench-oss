@@ -5,7 +5,8 @@
 // 状态来源只有 /api/work-data/status（与加密面板同一个接口、同一份已校验字段）：
 //   - 加密面板每次读到状态就派 workdata:status 事件，这里直接用，不另起一路轮询；
 //   - 发消息失败且码属于维护族时主动查一次；闸门关着时每 pollMs 复查（面板刚报过就跳过），恢复 open 即放开。
-// 不在开机时查（151 阶段 3B 起 status 只观察回执、不再读取备份包，但开机仍不必多一次请求）；不改发送按钮（维护期仍要能停止进行中的回合）。
+//   - 开机本身因停收被拒时查一次（noteStartFailure）：切换过数据之后 /api/status 也被拒，设置面板根本挂不上，没有别人会说。
+// 正常开机不查（不必多一次请求）；不改发送按钮（维护期仍要能停止进行中的回合）。
 const OPERATIONS = new Set(['enable', 'disable', 'export', 'restore']);
 const MAINTENANCE_CODE = /^(?:work_data\.maintenance_[a-z_]+|work_data_setup\.(?:busy|takeover_committed|job_not_found|status_unavailable)|work_data_store\.switch_unavailable)$/;
 
@@ -57,7 +58,7 @@ export function reportMaintenanceFailure(error, win = globalThis.window) {
 }
 
 export function createMaintenanceGate({ api, apiErrorInfo, t, doc = globalThis.document, win = globalThis.window, pollMs = 3000, now = () => Date.now() } = {}) {
-  let gate = null, timer = null, checking = null, lastEventAt = 0;
+  let gate = null, timer = null, checking = null, lastEventAt = 0, startAgain = null;
   const input = target => doc && doc.getElementById(target.input);
   function notice(target) {
     let node = doc.getElementById(target.notice);
@@ -96,7 +97,12 @@ export function createMaintenanceGate({ api, apiErrorInfo, t, doc = globalThis.d
     const delay = gate && (gate.reason === 'restart' || gate.reason === 'failed' || gate.reason === 'uncertain') ? Math.max(pollMs, 20000) : pollMs;
     timer = gate ? setTimeout(() => { timer = null; void check(true); }, delay) : null;
   }
-  function apply(status) { gate = maintenanceGateState(status); paint(); schedule(); return gate; }
+  function apply(status) {
+    const closed = gate; gate = maintenanceGateState(status); paint(); schedule();
+    // Only after it really was closed: a start that fails for a reason of its own must not be tried in a circle.
+    if (closed && !gate && startAgain) { const again = startAgain; startAgain = null; again(); }
+    return gate;
+  }
   async function check(fromTimer = false) {
     if (fromTimer && now() - lastEventAt < pollMs) { schedule(); return gate; }
     if (checking) return checking;
@@ -117,10 +123,18 @@ export function createMaintenanceGate({ api, apiErrorInfo, t, doc = globalThis.d
     if (hit) void check();
     return hit;
   }
+  // The start of the page was refused because nothing is taken in. The boxes learn it now, not from the first refused message.
+  // null: the start failed for another reason. Else a promise of the words for the start card, '' when waiting is enough.
+  // `again` loads the page that stayed empty, as soon as messages are taken in again (a backup is done, a switch is taken back).
+  function noteStartFailure(error, again = null) {
+    if (!noteFailure(error)) return null;
+    startAgain = again;
+    return check().then(() => (gate?.restart ? maintenanceGateText(gate, t) : ''));
+  }
   if (win && typeof win.addEventListener === 'function') {
     win.addEventListener('workdata:status', event => { lastEventAt = now(); apply(event && event.detail); });
     win.addEventListener('workdata:failure', event => { noteFailure(event && event.detail ? event.detail.error : null); });
     win.addEventListener('i18n:change', paint);
   }
-  return Object.freeze({ apply, check, noteFailure, state: () => gate });
+  return Object.freeze({ apply, check, noteFailure, noteStartFailure, state: () => gate });
 }

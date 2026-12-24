@@ -4435,6 +4435,7 @@
   "bootFailure.stepStatus": "A startup step failed (the local service is fine)",
   "bootFailure.stepToast": "A startup step failed; the local service is up — click “Reload”",
   "bootFailure.stepDismiss": "Keep using it",
+  "bootFailure.restartTitle": "Please open Ruyi again",
   "bootFailure.diag.step": "Failed step",
   "bootFailure.diag.kind": "Kind",
   "bootFailure.diag.kindUnreachable": "The request never reached the local service (transport failure)",

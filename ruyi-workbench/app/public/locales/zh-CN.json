@@ -4435,6 +4435,7 @@
   "bootFailure.stepStatus": "启动时有一步出错（本地服务正常）",
   "bootFailure.stepToast": "启动时有一步出错，本地服务是通的 —— 点「重新加载」",
   "bootFailure.stepDismiss": "先继续用",
+  "bootFailure.restartTitle": "请重新打开如意",
   "bootFailure.diag.step": "出错的那一步",
   "bootFailure.diag.kind": "类别",
   "bootFailure.diag.kindUnreachable": "请求没有到达本地服务（传输层失败）",
