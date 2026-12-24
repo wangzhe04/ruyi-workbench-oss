@@ -118,6 +118,22 @@ test('while words wait for their place, a page that goes takes them along', asyn
 });
 
 // Kimi Code 的计划、提问与表单只认「选了哪一项、填了什么」。修前打的整句话被当成回答递过去:计划被取消,话哪儿也没留下,页面却说递到了。
+test('an answer picked in the question window goes out once, and only what a person typed counts as typed', () => {
+  const options = [{ id: 'option_1', label: 'Blue' }, { id: 'option_2', label: 'Green ' }], one = { id: 'q', question: 'Which colour?', answerMode: 'single', allowOther: true, options };
+  // The shape of the page (interaction-prompts collectAnswers): the picks by id, and once more by name for older versions.
+  const said = (ids, otherText = '', question = one) => {
+    const names = ids.map(id => options.find(option => option.id === id).label), got = s.normalizeQuestionAnswer({ answers: [{ questionId: 'q', selectedOptionIds: ids, otherText, answer: [...names, ...(otherText ? [otherText] : [])] }] }, [question]);
+    return [got.content, got.answers[0].otherText, got.answers[0].selectedOptionIds];
+  };
+  assert.deepEqual(said(['option_1']), ['Which colour?: Blue', '', ['option_1']]);
+  assert.deepEqual(said(['option_2']), ['Which colour?: Green ', '', ['option_2']]);
+  assert.deepEqual(said(['option_1', 'option_2'], '', { ...one, answerMode: 'multiple' }), ['Which colour?: Blue, Green ', '', ['option_1', 'option_2']]);
+  assert.deepEqual(said(['option_1'], 'and a little red', { ...one, answerMode: 'multiple' }), ['Which colour?: Blue, and a little red', 'and a little red', ['option_1']]);
+  assert.deepEqual(said([], 'red'), ['Which colour?: red', 'red', []]);
+  assert.equal(said([], 'Blue')[0], 'Which colour?: Blue', 'typed what is also on the list');
+  assert.equal(s.normalizeQuestionAnswer({ answers: [{ questionId: 'q', answer: ['Blue'] }] }, [one]).content, 'Which colour?: Blue', 'an older page sends only the name');
+});
+
 test('words typed while Kimi waits at its card: an exact choice counts, everything else stays with the person, and no word approves a plan', async () => {
   const { id } = await s.openThread({ by: 'user', title: 'Kimi', cwd: WORK }), session = await s.loadSession(id), wait = ms => new Promise(go => setTimeout(go, ms));
   const reg = { kind: 'kimi-acp', state: 'running', steerQueue: [], acceptingSteer: true, onEvent() {}, session };

@@ -32139,12 +32139,13 @@ function normalizeQuestionAnswer(body, questions) {
       .filter(v => v != null && String(v).trim()).slice(0, 12).map(v => String(v).trim().slice(0, 2000));
     let otherText = String(input.otherText || '').trim().slice(0, 4000);
     for (const value of legacyValues) {
-      if (addSelected(value)) continue;
+      // 页面把选中那一项的名字也放在这一格(给旧版本看):已经选上的不再当成「他自己写的」,否则模型读到「Blue, Blue」。
+      if (addSelected(value) || selected.some(opt => value === String(opt.id) || value === String(opt.label || '').trim().slice(0, 2000))) continue;
       if (!otherText && (!question || question.answerMode === 'text' || question.allowOther === true)) otherText = value;
     }
     const acceptedOther = !!otherText && (!question || question.answerMode === 'text' || question.allowOther === true);
     const answer = selected.map(opt => opt.label);
-    if (acceptedOther) answer.push(otherText);
+    if (acceptedOther && !answer.includes(otherText)) answer.push(otherText);
     return {
       questionId: String((question && question.id) || questionId || `question_${index + 1}`).slice(0, 80),
       question: String((question && question.question) || input.question || '').slice(0, 1000),
