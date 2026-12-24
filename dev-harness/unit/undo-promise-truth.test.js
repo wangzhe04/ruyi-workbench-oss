@@ -254,18 +254,22 @@ test('[R] the window says it before the click and does not show a success after'
     for (const key of ['chat.rewindFilesLost', 'chat.rewindToastLost']) for (const form of ['one', 'other']) assert.match(words[`${key}.${form}`], /\{\{count\}\}/);
     for (const key of ['chat.rewindFilesLost.other', 'stewardShell.drawer.rewindConfirm']) assert.match(words[key], new RegExp(String(I.JOURNAL_KEEP_TURNS)), 'the number in the text is the real one');
     assert.match(words['stewardShell.drawer.rewindDonePartly'], /\{\{count\}\}/);
+    assert.match(words['stewardShell.drawer.rewindLeftFiles'], /\{\{names\}\}/);
   }
 });
 
-test('[R] "整单回退" in the steward view says how many files are not fully back', async () => {
+test('[R] "整单回退" in the steward view says how many files are not fully back, and which', async () => {
   const drawer = fs.readFileSync(path.join(repo, 'ruyi-workbench/app/public/js/steward-drawer.js'), 'utf8');
   const after = async answer => {
     const said = [];
     const ctx = vm.createContext({ sessionId: 's', session: {}, sessionExecution: { id: 'e' }, sessionExecutionObservation: 'o', firstUserTurnSeq: () => 1, validExecutionSnapshot: () => true,
-      confirmDanger: async () => true, api: async () => answer, note: text => said.push(text), failNote: error => said.push('failed ' + error), t: (key, params) => key + (params ? ':' + params.count : ''), refreshOnce: async () => {} });
+      confirmDanger: async () => true, api: async () => answer, note: text => said.push(text), failNote: error => said.push('failed ' + error), t: (key, params) => key + (params ? ':' + (params.count ?? params.names) : ''), toastKeptCopies() {}, refreshOnce: async () => {} });
     await vm.runInContext(functionBlock(drawer, 'rewindAll') + '\nrewindAll()', ctx);
     return said;
   };
   assert.deepEqual(await after({ ok: true, filesReverted: [{}], filesFailed: [], filesNotRestored: [] }), ['stewardShell.drawer.rewindDone']);
-  assert.deepEqual(await after({ ok: true, filesReverted: [{}], filesFailed: [{ path: 'C:\\w\\a.txt' }], filesNotRestored: ['c:\\w\\A.txt', 'C:\\w\\b.txt'] }), ['stewardShell.drawer.rewindDonePartly:2']);
+  assert.deepEqual(await after({ ok: true, filesReverted: [{}], filesFailed: [{ path: 'C:\\w\\a.txt' }], filesNotRestored: ['c:\\w\\A.txt', 'C:\\w\\b.txt'] }), ['stewardShell.drawer.rewindDonePartly:2stewardShell.drawer.rewindLeftFiles:a.txtcommon.listSeparatorb.txt']);
+  const many = Array.from({ length: 7 }, (_, i) => `C:\\w\\${i}.txt`), named = many.slice(0, 5).map(file => file.slice(-5)).join('common.listSeparator');
+  assert.deepEqual(await after({ ok: true, filesReverted: [], filesFailed: [], filesNotRestored: many }), [`stewardShell.drawer.rewindDonePartly:7stewardShell.drawer.rewindLeftFiles:${named}…`], 'the first five by name');
+  assert.deepEqual(await after({ ok: true, filesReverted: [], filesFailed: [{ path: '', reason: 'unreadable' }] }), ['stewardShell.drawer.rewindDonePartly:1'], 'a turn that could not be read has no name');
 });

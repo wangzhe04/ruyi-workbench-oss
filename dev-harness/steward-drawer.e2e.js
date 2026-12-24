@@ -674,11 +674,12 @@ try {
   // 数据先到、右栏后露出来时,露出来那一刻就要把光标给它 —— 修前要等抽屉的下一拍轮询,约 5 秒。
   // b = 到访回来、闸摘掉那一刻;c = 到访一直没回来、样式层 1.5 s 的兜底动画先把它露出来。
   for (const [name, release] of [['b 首屏定形闸摘掉时', true], ['c 兜底动画露出右栏时', false]]) {
-    await reopen('hold:visit');
-    const early = await arrivedHidden();
+    // c 的动画自己走,机器忙时会赶在数据前头:那一次没有摆出要量的局面,重摆,最多三次。
+    let early = null;
+    for (let tries = 0; tries < 3 && !(early && early.hidden); tries++) { await reopen('hold:visit'); early = await arrivedHidden(); }
     if (release) await cdp.evaluate('window.__go(); true');
     const late = await waitForEval(cdp, 'window.__asked && window.__shown ? { gap: Math.round(window.__asked - window.__shown) } : null');
-    ok(Boolean(early && !early.focused), `B18${name}:前提,数据到齐时光标还没进回答框(实测 ${JSON.stringify(early)})`);
+    ok(Boolean(early && early.hidden && !early.focused), `B18${name}:前提,数据到齐时光标还没进回答框(实测 ${JSON.stringify(early)})`);
     ok(Boolean(late) && late.gap < 1000, `B18${name},光标当场落进回答框(露出来之后 ${late && late.gap} ms;修前约 3–5 秒)`);
   }
   // 没有在问你的线程:光标本来就该在标题上。藏着的时候给不了,露出来那一刻补给它(修前一直停在外框上)。

@@ -195,6 +195,14 @@ export function railRunningLine(row, { t, ago }) {
   return agoText ? t('rail.liveToolAgo', { tool: label, ago: agoText }) : label;
 }
 
+// 并发上限只有管家的仲裁会执行：管家关着时这一格按不动，悬停说明为什么（设置页那一格同此，steward-settings.js）。
+function limitNeedsSteward(input, state, t) {
+  if (!input) return null;
+  input.disabled = state?.config?.stewardEnabledV1 === false;
+  const hint = input.disabled ? 'settings.limits.stewardOnly' : 'stewardShell.board.maxParallelHint';
+  input.setAttribute('data-i18n-attr', 'title:' + hint); input.title = t(hint);
+  return input;
+}
 export function createStewardBoard({
   api = async () => null,
   state = null,
@@ -494,7 +502,7 @@ export function createStewardBoard({
 
   // ── ② 看板顶部：并发上限就地可调 + 在跑／排队计数 ───────────────────────────────
   function renderArbiterFacts() {
-    const input = byId('stewardBoardMax');
+    const input = limitNeedsSteward(byId('stewardBoardMax'), state, t);
     if (input && doc().activeElement !== input) {
       const configured = Number(state && state.config && state.config.stewardMaxParallelThreads);
       const live = arbiter ? Number(arbiter.maxParallel) : NaN;

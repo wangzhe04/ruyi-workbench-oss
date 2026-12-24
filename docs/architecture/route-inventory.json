@@ -7066,7 +7066,8 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\steward-conversation.static.e2e.js",
-        "dev-harness\\steward-new-conversation.browser.e2e.js"
+        "dev-harness\\steward-new-conversation.browser.e2e.js",
+        "dev-harness\\unit\\steward-talk-kept.test.js"
       ]
     },
     {

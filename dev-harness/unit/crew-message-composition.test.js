@@ -3,7 +3,7 @@
 // and rebuilding the box in the middle of a syllable would break the word off and leave its letters behind.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { installPage } = require('../lib/page-in-memory');
+const { installPage } = require('../lib/page-dom');
 
 const page = installPage();
 const { document } = page;

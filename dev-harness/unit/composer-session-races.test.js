@@ -494,3 +494,23 @@ test('with protection on, a fresh answer and its question can be copied at once:
   const block = el('code', '', 'x = 1'); fx.box.children.at(-1).children[0].append(block); assert.equal(copy.disclosureSourceFor(block), null);
   fx.state.config = { privacyModeV1: 'off' }; copy.calls.length = 0; await copy.copyDisclosureSource(block, { kind: 'code' }); same(copy.calls.map(call => [call.kind, call.text]), [['clipboard-local', 'x = 1']]);
 });
+
+test('with protection on, a code block of a fresh answer can be copied at once too: the copy names the part of the stored message', async () => {
+  const shared = { get currentSession() { return fx.state.currentSession; }, get config() { return fx.state.config; } }, copy = copier(shared);
+  const fx = page({ bindDisclosureSource: copy.bindDisclosureSource }), first = 'Run this:\n```\nx = 1\n```', second = 'and that:\n```\ny = 2\n```';
+  const segments = [{ type: 'text', text: first }, { type: 'tool', toolCallId: 't1' }, { type: 'text', text: second }];
+  const old = { role: 'assistant', content: 'old answer', turnSeq: 1 }, now = { role: 'assistant', content: first + second, createdAt: 'c4', turnSeq: 2, segments };
+  fx.stored = [{ role: 'user', content: 'before', turnSeq: 1 }, old, { role: 'user', content: 'question', turnSeq: 2 }, now];
+  await fx.begin('question'); await fx.say({ type: 'assistant_delta', text: first }); await fx.say({ type: 'tool_use', id: 't1', name: 'x', input: { n: 1 } }); await fx.say({ type: 'assistant_delta', text: second }); await fx.end();
+  const bubbles = fx.box.children.at(-1).querySelectorAll('.md');
+  same(bubbles.length, 2);
+  same(bubbles.map(bubble => { const { locator, document } = copy.disclosureSourceFor(bubble) || { locator: {} }; return [locator.slot, locator.segmentIndex, locator.messageIndex, document]; }), [['segment-text', 0, 3, first], ['segment-text', 2, 3, second]]);
+  // What was stored otherwise than it was shown has no source: a copy must not take one text for another.
+  const other = page({ bindDisclosureSource: copy.bindDisclosureSource }); other.stored = [...fx.stored.slice(0, 3), { ...now, segments: [{ type: 'text', text: 'shortened' }] }];
+  await other.begin('question'); await other.say({ type: 'assistant_delta', text: first }); await other.end();
+  assert.equal(copy.disclosureSourceFor(other.box.children.at(-1).querySelector('.md')), null);
+  // An answer without parts is its own source.
+  const plain = page({ bindDisclosureSource: copy.bindDisclosureSource }); plain.stored = [...fx.stored.slice(0, 3), { ...now, segments: undefined, content: first }];
+  await plain.begin('question'); await plain.say({ type: 'assistant_delta', text: first }); await plain.end();
+  same(copy.disclosureSourceFor(plain.box.children.at(-1).querySelector('.md'))?.locator.slot, 'content');
+});

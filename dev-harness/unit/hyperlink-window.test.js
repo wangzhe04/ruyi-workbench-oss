@@ -1,11 +1,11 @@
 'use strict';
 // The HyperLink window as somebody uses it: a wish that was written is not lost by a slip beside the window, and a file
 // that is asked for is the one that opens, also when it is not among the newest. The real page modules run in a small
-// page (lib/page-dom-modules.js); the answers have the form the server gives them (04jf-hyperlink-timeline.js).
+// page (lib/page-dom.js); the answers have the form the server gives them (04jf-hyperlink-timeline.js).
 require('../lib/self-isolate-home.js');
 const { test, before, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
-const { openPage } = require('../lib/page-dom-modules');
+const { openPage } = require('../lib/page-dom');
 
 const hex = (n, length) => String(n).padStart(4, '0').repeat(16).slice(0, length);
 // 45 works of the voice component, the newest first, as the server lists them.

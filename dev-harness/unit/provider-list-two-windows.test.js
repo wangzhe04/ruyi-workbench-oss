@@ -10,7 +10,7 @@ const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-two-windows-'));
 Object.assign(process.env, releaseEnvironment(path.join(home, 'home'), path.join(home, 'data')));
 fs.mkdirSync(process.env.RUYI_HOME, { recursive: true });
 const app = require('../lib/server-internals').loadServerInternals(['ConfigPatchHooks', 'readConfig', 'writeConfig', 'maskProviders', 'flushWorkbenchLogs']);
-const { installPage, PUBLIC } = require('../lib/page-in-memory'), page = installPage();
+const { installPage, PUBLIC } = require('../lib/page-dom'), page = installPage();
 after(async () => { await app.flushWorkbenchLogs(); fs.rmSync(home, { recursive: true, force: true }); });
 
 const provider = (id, over = {}) => ({ id, label: id, type: 'openai-compat', baseUrl: `https://${id}.example/v1`, apiKey: 'sk-key-of-' + id, model: 'one', models: ['one', 'two'].map(name => ({ id: name, label: name })), ...over });

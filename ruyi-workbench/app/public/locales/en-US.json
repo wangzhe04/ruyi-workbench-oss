@@ -1444,6 +1444,7 @@
   "settings.limits.hint": "How much to spend, how much to run and how many at once, all on this page. Changes save instantly.",
   "settings.limits.spendTitle": "Spending",
   "settings.limits.usdNote": "These two daily caps count the spend recorded under Usage, each currency by itself: 50 stops at 50 yuan, and also at 50 US dollars.",
+  "settings.limits.stewardOnly": "This limit only works while the steward is on. The steward is off now.",
   "settings.limits.turnsTitle": "Turns",
   "settings.limits.parallelTitle": "Concurrency",
   "settings.limits.workflowTitle": "Workflows & timeouts",
@@ -5295,6 +5296,7 @@
   ,"stewardShell.drawer.rewindConfirm": "Rewinding takes this thread back to before its first message and undoes the files it changed since. File changes can be undone for at most the newest 20 turns that changed files; older changes stay. Go ahead?"
   ,"stewardShell.drawer.rewindDone": "Rewound the whole thread."
   ,"stewardShell.drawer.rewindDonePartly": "Rewound the whole thread, but not every file is fully restored ({{count}} left)."
+  ,"stewardShell.drawer.rewindLeftFiles": " Not fully restored: {{names}}"
   ,"stewardShell.drawer.rewindNoTarget": "This thread has no turn to rewind yet."
   ,"stewardShell.drawer.threadSwitchedCancelled": "You switched threads while confirming, so this was cancelled and nothing was changed."
   ,"stewardShell.drawer.noPausableRun": "This thread has no orchestration run to pause."
@@ -6278,7 +6280,7 @@
   ,"stewardShell.askYou.permission": "Waiting for your approval: {{what}}"
   ,"stewardShell.askYou.permissionTarget": "{{verb}} “{{name}}”"
 ,"stewardShell.chat.newConversation": "New conversation"
-,"stewardShell.chat.newConversationDone": "Started a new conversation. Previous conversation was archived and conversation context cleared."
+,"stewardShell.chat.newConversationDone": "Started a new conversation and cleared the conversation context. The previous conversation is stored, but it cannot be opened in the app yet."
 ,"stewardShell.chat.newConversationFailed": "Could not finish starting a new conversation. Please try again shortly."
   ,"workflow.overview.completed": "{{done}} / {{total}} members completed"
   ,"workflow.overview.selectMember": "Find a member…"

@@ -159,9 +159,11 @@ export function createStewardComposer({
     const input = byId('stewardComposerInput');
     if (!owed.length || !input || ((picked || newTarget) && !untouched)) return;
     const back = owed.splice(0, owed.length);
+    const startNew = back.length === 1 && !picked && !hasDraft() ? back[0].startNew : null;   // 只有这一句，它又是「另起一件」写的：照旧另起
     input.value = [...back.map(words => words.text), String(input.value || '')].filter(Boolean).join('\n');
     attachments.unshift(...back.flatMap(words => words.attachments || []));
     autoGrow(input); renderTray(); note(back.at(-1).note);
+    if (startNew) { targetGeneration += 1; newTarget = true; newMission = startNew.missionId; routeKind = newMission ? 'missionNew' : 'new'; renderChip(); }
   }
   // ── 候选列表（点 chip／输入 @／Tab 循环共用同一份候选）────────────────────────
   // 117j W2-2 曾按标题去重（「同一件事开过好几条线程，三四行一模一样的字」）。62 号第三轮 E04 推翻了

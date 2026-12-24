@@ -1218,6 +1218,7 @@
                 <div class="field-block">
                   <label for="cfgStewardGlobalMaxCostPerDay" data-i18n="settings.steward.globalMaxCostPerDay">全部线程每天最多花</label>
                   <input id="cfgStewardGlobalMaxCostPerDay" type="number" min="0" max="10000" step="1" />
+                  <p class="field-help muted" data-i18n="settings.limits.stewardOnly" hidden>这一项只在管家打开时起作用，管家现在关着。</p>
                 </div>
               </div>
               <p class="field-help muted" data-i18n="settings.limits.usdNote">这两条每日上限按「用量」里记下的花费算，每种货币分开算：填 50，就是人民币花到 50、美元花到 50 时各自停下。</p>
@@ -1232,6 +1233,7 @@
                 <div class="field-block">
                   <label for="cfgStewardGlobalMaxTurnsPerHour" data-i18n="settings.steward.globalMaxTurnsPerHour">全部线程每小时最多几个回合</label>
                   <input id="cfgStewardGlobalMaxTurnsPerHour" type="number" min="1" max="2000" step="1" />
+                  <p class="field-help muted" data-i18n="settings.limits.stewardOnly" hidden>这一项只在管家打开时起作用，管家现在关着。</p>
                 </div>
               </div>
               <!-- 兼容模型的起始轮数和进展续增规则。 -->
@@ -1252,6 +1254,7 @@
               <div class="field-block">
                 <label for="cfgStewardMaxParallelThreads" data-i18n="settings.steward.maxParallelThreads">同时最多跑几条线程</label>
                 <input id="cfgStewardMaxParallelThreads" type="number" min="1" max="32" step="1" />
+                <p class="field-help muted" data-i18n="settings.limits.stewardOnly" hidden>这一项只在管家打开时起作用，管家现在关着。</p>
               </div>
               <div class="field-block">
                 <label><input type="checkbox" id="cfgStewardWorkspaceParallel" /> <span data-i18n="settings.steward.workspaceParallel">允许同一工作区的服务商线程并行</span></label>

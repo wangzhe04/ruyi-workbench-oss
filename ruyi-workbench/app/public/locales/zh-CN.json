@@ -1444,6 +1444,7 @@
   "settings.limits.hint": "花多少、跑多少、同时跑几条，都在这一页；改了就生效。",
   "settings.limits.spendTitle": "花费",
   "settings.limits.usdNote": "这两条每日上限按「用量」里记下的花费算，每种货币分开算：填 50，就是人民币花到 50、美元花到 50 时各自停下。",
+  "settings.limits.stewardOnly": "这一项只在管家打开时起作用，管家现在关着。",
   "settings.limits.turnsTitle": "回合",
   "settings.limits.parallelTitle": "并发",
   "settings.limits.workflowTitle": "工作流与时限",
@@ -5295,6 +5296,7 @@
   ,"stewardShell.drawer.rewindConfirm": "整单回退会把这条线程退回到第一句话之前，并撤销这期间改过的文件。文件最多撤到最近 20 个改过文件的轮次，更早的改动撤不回。要退吗？"
   ,"stewardShell.drawer.rewindDone": "已整单回退。"
   ,"stewardShell.drawer.rewindDonePartly": "已整单回退，但有 {{count}} 个文件没能完全恢复。"
+  ,"stewardShell.drawer.rewindLeftFiles": "没有完全恢复的是：{{names}}"
   ,"stewardShell.drawer.rewindNoTarget": "这条线程还没有可回退的回合。"
   ,"stewardShell.drawer.threadSwitchedCancelled": "确认期间你切换了线程，这次操作已取消，没有动任何东西。"
   ,"stewardShell.drawer.noPausableRun": "这条线程没有可暂停的编排运行。"
@@ -6278,7 +6280,7 @@
   ,"stewardShell.askYou.permission": "等你放行:{{what}}"
   ,"stewardShell.askYou.permissionTarget": "{{verb}}「{{name}}」"
 ,"stewardShell.chat.newConversation": "新对话"
-,"stewardShell.chat.newConversationDone": "已开始新对话，旧聊天已归档，对话上下文已清空。"
+,"stewardShell.chat.newConversationDone": "已开始新对话，对话上下文已清空。旧聊天已存下来，但目前还不能在应用里打开。"
 ,"stewardShell.chat.newConversationFailed": "新对话未能完成，请稍后重试。"
   ,"workflow.overview.completed": "已完成 {{done}} / {{total}} 位成员"
   ,"workflow.overview.selectMember": "定位成员…"

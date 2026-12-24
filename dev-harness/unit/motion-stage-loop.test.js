@@ -1,10 +1,10 @@
 'use strict';
 // The clock of the 3D player, picture by picture: with "Loop" on a take starts over, whatever the screen's rhythm.
-// The real player runs in a small page (lib/page-dom-modules.js); what it draws goes nowhere.
+// The real player runs in a small page (lib/page-dom.js); what it draws goes nowhere.
 require('../lib/self-isolate-home.js');
 const { test, before } = require('node:test');
 const assert = require('node:assert/strict');
-const { openPage } = require('../lib/page-dom-modules');
+const { openPage } = require('../lib/page-dom');
 const { viewFile } = require('../lib/motion-stage-fixture');
 
 const page = openPage();
