@@ -98,11 +98,11 @@ async function answerPage(more = {}) {
   const t = (key, values = {}) => String(words[key] ?? `[${key}]`).replace(/\{\{(\w+)\}\}/g, (_, name) => values[name] ?? '');
   const tCount = (key, count, values = {}) => t(words[key + '.other'] ? key + '.other' : key, { count, ...values });
   const el = (tag, className = '', text = '') => { const node = new Element(tag); if (className) node.className = className; if (text) node.textContent = text; return node; };
-  const state = { config: {}, attachments: [], currentSession: null, sessions: [] };
+  const { state } = await load('state.js');
   const common = { el, t, tCount, state, icon: () => new Element('svg'), humanizeToolName: name => name, engineVisual: () => ({ label: '', colorVar: '' }), fmtTime: String, isProviderMode: () => false };
   const [{ createChatRenderPrimitives }, { createChatStaticRenderer }, narrative] = await Promise.all(['chat-render-primitives.js', 'chat-static-renderer.js', 'turn-narrative.js'].map(load));
   const primitives = createChatRenderPrimitives({ ...common, agentCliMeta: () => ({ id: 'claude', legacyUsageSources: [] }), escapeHtml: encode, fmtTokens: String, currentEngineMeta: () => ({}), currentModelId: () => '',
-    marked: require(path.join(PUBLIC, 'vendor', 'marked.min.js')), autoGrow() {}, toast() {}, apiErrText: String, refreshSessions: async () => {}, renderCurrentSession() {}, renderResumeBanner() {}, ...more });
+    marked: require(path.join(PUBLIC, 'vendor', 'marked.min.js')), toast() {}, apiErrText: String, refreshSessions: async () => {}, renderCurrentSession() {}, renderResumeBanner() {}, ...more });
   const renderer = createChatStaticRenderer({ ...common, ...primitives, highlightIn() {}, normalizeTurnSegments: narrative.normalizeTurnSegments, turnToolAnchorId: narrative.turnToolAnchorId, turnSummaryCard: () => null, buildNarrativeSteerSegment: () => new Element('div') });
   const drawn = html => { const box = new Element('div'); box.innerHTML = html; return box; };
   return { ...primitives, ...renderer, state, document, load, el, t, drawn, shown: html => drawn(html).textContent };

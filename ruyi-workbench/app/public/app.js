@@ -277,7 +277,6 @@ const {
   apiErrText,
   agentCliMeta,
   providerBaseIsLocalOrLan,
-  autoGrow,
   buildModal: (...args) => buildModal(...args),
   currentEngineMeta: () => currentEngineMeta(),
   currentModelId: () => currentModelId(),
@@ -297,7 +296,7 @@ const {
   refreshSessions: (...args) => refreshSessions(...args),
   refreshToolPane: () => refreshToolPane(),   // 128f-⑫（审计 D）：回溯之后右栏页签重读
   renderCurrentSession: (...args) => renderCurrentSession(...args),
-  renderAttachments: () => renderAttachments(),   // F9:编辑重发把原附件放回托盘
+  handBack: (id, text, files) => drafts.handBack(id, text, files, gone => { filesGone(id, gone); filesBack(id, files); if (state.currentSession?.id === id) $('promptInput').focus(); }),   // F9:编辑重发、回溯把原话与原附件还给那条线程
   // 109a: mermaid 图表渲染(懒加载 vendor,缺文件时原样降级);每张图换上去时经 keepPinnedAcross 保持贴底。
   privacyFailure, privacyFailureCard: value => errorCard('', value, false),
   renderMermaidBlocks: (container, opts) => renderMermaidBlocks(container, { ...opts, withLayoutChange: keepPinnedAcross, privacyMode: () => state.config?.privacyModeV1 || 'off', exportSnapshot: () => ({ sessionId: state.currentSession?.id, privacy: { mode: state.config?.privacyModeV1 || 'off', technical: state.config?.privacyTechnicalV1 === true, rules: state.config?.privacyRulesV1 || [] } }) }),

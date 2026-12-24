@@ -195,7 +195,8 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
   function filesBack(id, files) {
     if (!id || !files.length) return;
     const attachments = id === owner ? state.attachments : keptFor(id).attachments;
-    attachments.unshift(...files.filter(file => !attachments.includes(file)));
+    const mark = file => String(file.id || file.path || file.name || ''), here = new Set(attachments.map(mark));   // 从消息里取回的是另一份记录，同一个文件不放两遍
+    attachments.unshift(...files.filter(file => !here.has(mark(file))));
     for (const capture of captures) if (capture.id === id) for (const file of files) capture.records.add(file);   // 正在新建线程：它们不是写给新线程的
     renderAttachments();
   }

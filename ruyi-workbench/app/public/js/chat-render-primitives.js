@@ -352,25 +352,6 @@ export function rewoundAttachments(messages, msg, turnSeq) {
   const given = turn[0]?.overtaken ? turn.filter((m, i) => m.overtaken || !turn[i - 1] || turn[i - 1].overtaken) : [turn[0] || msg];
   return given.flatMap(sentAttachments);
 }
-// 发过的一句话连同附件回到输入框：排在已经写着的字前面，不盖掉。input 事件让草稿存盘、「发送 / 插话 / 停止」按新内容切态。
-function backInTheBox({ $, state, autoGrow, renderAttachments }, text, files) {
-  const box = $('promptInput'), typed = String(box.value || '');
-  if (text) box.value = text + (typed.trim() ? '\n' + typed : '');
-  autoGrow(box);
-  const key = a => String(a.id || a.path || a.name || ''), have = new Set((state.attachments || []).map(key));
-  const missing = files.filter(a => !have.has(key(a)));
-  if (missing.length) { state.attachments.push(...missing); renderAttachments(); }
-  box.dispatchEvent(new Event('input', { bubbles: true }));
-  box.focus();
-}
-// 那条线程正开着就现在做；人已经去了别的线程，等它再打开时做（那时输入框与托盘已经换成它自己的）。
-function whenThreadIsOpen(state, id, run) {
-  if (state.currentSession?.id === id) { run(); return; }
-  document.addEventListener('ruyi:thread-shown', function shown() {
-    if (state.currentSession?.id !== id) return;
-    document.removeEventListener('ruyi:thread-shown', shown); run();
-  });
-}
 
 export function createChatRenderPrimitives(deps = {}) {
   const {
@@ -385,7 +366,6 @@ export function createChatRenderPrimitives(deps = {}) {
     agentCliMeta,
     // 本机 / 局域网端点判据（js/provider-api-styles.js，与服务端 04h 同构）。缺省按远端处理（与修前一致）。
     providerBaseIsLocalOrLan = () => false,
-    autoGrow,
     buildModal,
     currentEngineMeta,
     currentModelId,
@@ -425,8 +405,8 @@ export function createChatRenderPrimitives(deps = {}) {
     // 是因为若干单元测试用 vm 直接跑本文件的函数体,顶部 ESM import 会让它们编译失败。
     renderMermaidBlocks = () => Promise.resolve(0),
     renderResumeBanner,
-    // F9:「编辑重发」把原消息的附件放回托盘后重画托盘(组合根注入 app.js 的 renderAttachments;缺省空实现)。
-    renderAttachments = () => {},
+    // F9:「编辑重发」「回溯」把发过的一句连附件还给它的线程(id, text, files)：草稿归 composer-drafts.js,附件归 attachment-tray.js。
+    handBack = () => {},
     saveAsMemory,
     sendPrompt,
     state,
@@ -1552,7 +1532,7 @@ export function createChatRenderPrimitives(deps = {}) {
         const box = $('promptInput');
         // 输入框里已经有一段没发出去的草稿:不覆盖它(修前一点就整段盖掉,草稿没了)。说一句,把光标留给用户自己决定。
         if (String(box.value || '').trim()) { toast(t('chat.editResendKeepDraft'), ''); box.focus(); return; }
-        backInTheBox({ $, state, autoGrow, renderAttachments }, msg.content || '', sentAttachments(msg));
+        handBack(state.currentSession?.id, msg.content || '', sentAttachments(msg));
       };
       const retry = el('button', '', t('chat.retry'));
       retry.dataset.act = 'retry';   // 错误卡上的「重试」按的就是它（session-experience.js retryLastTurn）
@@ -1742,8 +1722,8 @@ export function createChatRenderPrimitives(deps = {}) {
         toast(t("toast.rewindFail", { p1: apiErrText(r && r.error) || t('common.unknownError') }), 'err');
         return;
       }
-      // 撤掉的那句话连附件一起还回来，赶在下面的重读之前：等它回来，人可能已经去了别的线程。
-      whenThreadIsOpen(state, sid, () => backInTheBox({ $, state, autoGrow, renderAttachments }, String(r.lastUserText || ''), files));
+      // 撤掉的那句话连附件一起还给它的线程，赶在下面的重读之前：线程里已经没有它了，这时刷新或关窗也不能丢。
+      handBack(sid, String(r.lastUserText || ''), files);
       // The truncation is already on disk from here on: reload failures must not read as a failure.
       await refreshAfterRewind(sid);
       const reverted = (r.filesReverted || []).length;
