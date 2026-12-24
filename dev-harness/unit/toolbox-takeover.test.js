@@ -1,6 +1,7 @@
 'use strict';
 // A component is looked for on its port, and ports are shared by all accounts of a computer. A program that we did not start is
-// taken over only when Windows says that it runs under our account; otherwise the own component starts on a free port. Real
+// taken over only when Windows says that it runs under our account; otherwise the own component starts on a free port. The own
+// component is asked about, too, when it answers for the first time: somebody else can take the port while it loads. Real
 // registrations, real processes, the real way of a recording. What Windows says is replaced where another account is needed.
 require('../lib/self-isolate-home');
 const test = require('node:test'), assert = require('node:assert/strict');
@@ -18,12 +19,12 @@ const windowsSays = app.ToolboxHooks.ownListener;
 const ledger = id => path.join(root, id + '.ndjson');
 const arrived = id => fs.existsSync(ledger(id)) ? fs.readFileSync(ledger(id), 'utf8').trim().split('\n').length : 0;
 
-async function register(id, { port, args = [FAKE], sendsOut = false } = {}) {
+async function register(id, { port, args = [FAKE], sendsOut = false, env = {}, during } = {}) {
   fs.writeFileSync(path.join(registry, id + '.json'), JSON.stringify({ schema: 1, id, kind: 'service', name: id, version: '1.0.0', storesText: false, sendsOut, licences: [{ part: 'code', name: 'fixture', licence: 'Apache-2.0' }],
-    run: { command: process.execPath, args, cwd: root, env: { FAKE_REC_NAME: NAME, FAKE_REC_LEDGER: ledger(id), FAKE_REC_TEXT: 'own words' } },
+    run: { command: process.execPath, args, cwd: root, env: { FAKE_REC_NAME: NAME, FAKE_REC_LEDGER: ledger(id), FAKE_REC_TEXT: 'own words', ...env } },
     service: { port, portEnv: 'FAKE_REC_PORT', health: '/health', component: NAME }, provides: [{ type: 'asr', basePath: '/v1', model: id + '-clip' }] }));
   app.invalidateToolboxCache();
-  await app.ToolboxHooks.reconcile();
+  const started = app.ToolboxHooks.reconcile(); await during?.(); await started;
   await app.mutateConfig(config => { Object.assign(config, { asrProviderId: 'toolbox-' + id, asrModel: id + '-clip' }); });
   return app.toolboxServices.get(id);
 }
@@ -55,8 +56,8 @@ test.after(async () => {
 test('[T1] Windows names the process behind a port, and only when it is ours', { skip: process.platform !== 'win32' }, async () => {
   const mine = await stranger(0), port = servers.at(-1).address().port;
   assert.equal(await windowsSays(port), process.pid);
-  assert.equal(await windowsSays(135), 0, 'the RPC service of Windows runs under another account');
-  await mine.close(); assert.equal(await windowsSays(port), 0, 'nobody listens');
+  assert.equal(await windowsSays(135), -1, 'the RPC service of Windows runs under another account');
+  await mine.close(); assert.equal(await windowsSays(port), -1, 'nobody listens');
 });
 test('[T2] a program whose account is another one or cannot be found out gets nothing; the own component starts beside it', async () => {
   const port = await getFreePort('127.0.0.1'), other = await stranger(port);
@@ -75,7 +76,7 @@ test('[T3] a component started by hand under our account is used, Windows is ask
   assert.deepEqual(asked, [port], 'not on every recording');
   const gone = new Promise(resolve => child.once('exit', resolve)); killOwnTree(child); await gone;
   const other = await stranger(port), answer = await clip();
-  assert.equal(answer.text, 'own words', JSON.stringify(answer)); assert.deepEqual(other.got, []); assert.deepEqual(asked, [port, port]); assert.equal(entry.owned, true);
+  assert.equal(answer.text, 'own words', JSON.stringify(answer)); assert.deepEqual(other.got, []); assert.deepEqual(asked, [port, port, entry.port]); assert.equal(entry.owned, true);
 });
 test('[T4] the own component does not start while a stranger sits at its old address: the recording goes nowhere', async () => {
   const port = await getFreePort('127.0.0.1'), other = await stranger(port);
@@ -92,4 +93,20 @@ test('[T5] with protection before sending a taken-over program is no local recip
   assert.equal(app.toolboxLocalRecipient('http://127.0.0.1:' + port + '/v1/audio/transcriptions'), null);
   await app.mutateConfig(config => { config.privacyModeV1 = 'enhanced'; });
   const answer = await clip(); assert.equal(answer.text, 'own words', JSON.stringify(answer)); assert.deepEqual([entry.owned, entry.port !== port, arrived('kept')], [true, true, 1]);
+});
+for (const mode of ['off', 'enhanced']) test('[T6] a stranger takes the port while the own component loads: it gets nothing, the component starts once more on a free port (protection ' + mode + ')', async () => {
+  await app.mutateConfig(config => { config.privacyModeV1 = mode; });
+  const port = await getFreePort('127.0.0.1'), id = 'late-' + mode, asked = []; let other;
+  app.ToolboxHooks.ownListener = async p => { asked.push(p); return p === port ? -1 : process.pid; };
+  const entry = await register(id, { port, env: { FAKE_REC_LATE: '1500' }, during: async () => { while (!(app.toolboxServices.get(id)?.pid > 0)) await new Promise(r => setTimeout(r, 10)); other = await stranger(port); } });
+  assert.deepEqual([entry.state, entry.owned, entry.port !== port, asked], ['running', true, true, [port, entry.port]]);
+  const answer = await clip(); assert.equal(answer.text, 'own words', JSON.stringify(answer));
+  assert.deepEqual(other.got, []); assert.equal(arrived(id), 1);
+});
+test('[T7] when Windows names a stranger on the free port as well, the component counts as not started and the recording goes nowhere', async () => {
+  await app.mutateConfig(config => { config.privacyModeV1 = 'off'; });
+  const port = await getFreePort('127.0.0.1'), asked = []; app.ToolboxHooks.ownListener = async p => { asked.push(p); return -1; };
+  const entry = await register('nowhere', { port });
+  assert.deepEqual([entry.state, entry.error, entry.port !== port, asked.includes(port), asked.includes(entry.port)], ['failed', 'port-taken', true, true, true]);
+  assert.equal((await clip()).failure?.code, 'asr.upstream_unreachable'); assert.equal(arrived('nowhere'), 0);
 });

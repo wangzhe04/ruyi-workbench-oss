@@ -396,9 +396,10 @@ describe('如意自己的程序文件夹(发布包):文件工具在任何档都�
 // the default workspace, but a registration may also name a folder the person works in.
 describe('登记的组件的程序文件:文件工具在任何档都不写,用户自己的文件夹和它的源码照常', () => {
   const person = path.join(root, 'person'), shim = path.join(person, 'toolbox', 'shim'), work = path.join(person, 'work'), project = path.join(person, 'project'), loose = path.join(person, 'loose');
+  const engine = path.join(person, 'RuyiMotion'), oldStudio = path.join(person, 'engine-before', 'studio'), films = path.join(person, 'films');
   const write = { tool: 'file_write', write: true }, registry = path.join(toolboxHome, 'components'), saved = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
   const put = (...parts) => { const file = path.join(...parts); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, 'original'); return file; };
-  const register = (id, command, args, cwd) => fs.writeFileSync(path.join(registry, id + '.json'), JSON.stringify({ schema: 1, id, kind: 'mcp', name: 'Name of ' + id, version: '1', run: { command, args, cwd }, mcp: { transport: 'stdio' } }));
+  const register = (id, command, args, cwd, more = {}) => fs.writeFileSync(path.join(registry, id + '.json'), JSON.stringify({ schema: 1, id, kind: 'mcp', name: 'Name of ' + id, version: '1', run: { command, args, cwd }, mcp: { transport: 'stdio' }, ...more }));
   const python = put(shim, '.venv', 'Scripts', 'python.exe'), system = put(root, 'system', 'python.exe');
   const guard = (at, cwd, config = {}, mode = 'acceptEdits') => srv.guardFileToolPath(at, { ...ctxFor(cwd, { permissionMode: mode, workspaces: [{ path: person }], ...config }), effectivePermissionMode: mode }, write);
   before(async () => {
@@ -409,6 +410,9 @@ describe('登记的组件的程序文件:文件工具在任何档都不写,用�
     register('worked', system, [path.join(work, 'server.py')], work);            // the person works in this folder, too
     register('part', system, ['run.py', '--port', '1'], path.join(project, 'part'));   // a part of a checkout
     register('home', system, [path.join(loose, 'start.py')], person);            // started from the user folder
+    // as install.py of the motion engine registers it; the studio of an upgraded one is a link to the folder of before
+    put(engine, 'plugin.py'); put(engine, 'studio', 'jobs', 'j1', 'plan.json'); register('kimodo', put(engine, 'runtime', 'python.exe'), ['-I', '-X', 'utf8', path.join(engine, 'plugin.py'), 'serve'], engine);
+    put(films, 'main.py'); put(films, 'works', 'a.txt'); register('films', system, ['main.py'], films, { hyperlink: { schema: 1, studio: path.join(films, 'works') } });
     await new Promise(resolve => setTimeout(resolve, 2100));   // the list of components is read again after two seconds
   });
   after(() => { for (const key of Object.keys(saved)) if (saved[key] === undefined) delete process.env[key]; else process.env[key] = saved[key]; fs.rmSync(registry, { recursive: true, force: true }); });
@@ -423,6 +427,17 @@ describe('登记的组件的程序文件:文件工具在任何档都不写,用�
     if (process.platform === 'win32') assert.ok(denied(await guard(shim.toUpperCase() + '\\THE_SHIM\\MAIN.PY', person)));
     const r = await srv.toolCall('file_delete', { path: path.join(person, 'toolbox'), recursive: true }, { session: { cwd: elsewhere, id: 's' }, config: { permissionMode: 'bypass' }, effectivePermissionMode: 'bypass' });
     assert.equal(r.ok, false, JSON.stringify(r)); assert.equal(fs.existsSync(path.join(shim, 'the_shim', 'main.py')), true);
+  });
+  it('动作引擎的 studio 和登记里声明的 studio 放的是用户的素材与作品:照常写,引擎自己的文件照旧不写', async () => {
+    const inbox = path.join(engine, 'studio', 'inbox', 'walk.npz'), clip = put(project, 'walk.npz');
+    const open = async at => { const g = await guard(at, project, {}, 'auto'); assert.equal(g.ok, true, at + ' → ' + JSON.stringify(g)); };
+    const closed = async at => { const g = await guard(at, project, {}, 'auto'); assert.ok(denied(g) && /组件「/.test(g.error), at + ' → ' + JSON.stringify(g)); };
+    for (const at of [inbox, path.join(engine, 'studio', 'jobs', 'j1', 'plan.json'), path.join(films, 'works', 'a.txt')]) await open(at);
+    for (const at of [engine, path.join(engine, 'plugin.py'), path.join(engine, 'runtime', 'python.exe'), path.join(engine, 'studio', '..', 'plugin.py'), path.join(engine, 'studio.py'), path.join(films, 'main.py'), path.join(films, 'new.py')]) await closed(at);
+    const r = await srv.toolCall('file_copy', { from: clip, to: inbox }, { ...ctxFor(project, { permissionMode: 'auto', workspaces: [{ path: person }] }), effectivePermissionMode: 'auto' });
+    assert.equal(r.ok, true, JSON.stringify(r)); assert.equal(fs.readFileSync(inbox, 'utf8'), 'original');
+    fs.mkdirSync(path.dirname(oldStudio), { recursive: true }); fs.renameSync(path.join(engine, 'studio'), oldStudio);
+    if (tryLink(oldStudio, path.join(engine, 'studio'), 'dir')) { await new Promise(resolve => setTimeout(resolve, 2100)); await open(inbox); await closed(path.join(engine, 'plugin.py')); }
   });
   it('旁边的文件、用户列为工作区的文件夹、以及在组件源码处开的线程:照常写', async () => {
     const open = async (at, cwd, config) => { const g = await guard(at, cwd, config); assert.equal(g.ok, true, at + ' from ' + cwd + ' → ' + JSON.stringify(g)); };

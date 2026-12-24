@@ -723,14 +723,15 @@ function isProgramFilePath(p) {
 // among its arguments (or a module after -m), and the working folder if one of these lies in it. A registration may also name python.exe
 // of the system or a folder the person works in. So a working folder that holds the user folder is no program folder, a folder listed as
 // a workspace stays open, and so does the component for a thread at its source: in the component's own folder, or in the checkout it
-// belongs to (.git/config, which the file tools never write).
+// belongs to (.git/config, which the file tools never write). The studio inside a working folder holds the clips and the results of the
+// person, not the program: that of our motion engine (04kb studio), and one that a registration declares.
 const COMPONENT_SCRIPT = /\.(?:pyw?|pyz|m?js|cjs|m?ts|ps1|cmd|bat|exe|jar|rb|pl|sh|vbs|lua|php)$/i;
-let componentPlaces = { list: null, places: [] };
+let componentPlaces = { list: null, places: [], studios: [] };
 function realPathOrSame(p) { try { return fs.realpathSync.native(p); } catch { return p; } }
-function componentProgramPlaces() {
+function readComponentPlaces() {
   const list = scanToolboxComponents();   // the same array until it is read again (2 s)
-  if (componentPlaces.list === list) return componentPlaces.places;
-  const homes = [...userHomeFolders()];
+  if (componentPlaces.list === list) return componentPlaces;
+  const homes = [...userHomeFolders()], both = all => [...new Set(all.flatMap(at => [at, realPathOrSame(at)]))];
   const places = list.filter(c => !c.bundled).map(({ name, run }) => {
     const cwd = path.resolve(run.cwd), files = [path.resolve(run.command)], own = [];
     run.args.forEach((arg, i) => {
@@ -740,19 +741,20 @@ function componentProgramPlaces() {
     files.push(...own.filter(at => fs.existsSync(at)));
     const folder = files.some(at => pathWithinRoot(at, cwd)) && !homes.some(home => pathWithinRoot(home, cwd)) ? cwd : '';
     const sources = [folder, ...files.slice(1).map(at => path.dirname(at))].filter(at => at && !homes.some(home => pathWithinRoot(home, at)));
-    const both = all => [...new Set(all.flatMap(at => [at, realPathOrSame(at)]))];
     return { name, files: both(files), folders: folder ? both([folder]) : [], sources: both(sources) };
   });
-  componentPlaces = { list, places };
-  return places;
+  const studios = both(list.filter(c => !c.bundled && c.kind === 'mcp').map(c => c.id === 'kimodo' ? path.resolve(c.run.cwd, 'studio') : c.hyperlink?.studio)
+    .filter(at => typeof at === 'string' && path.isAbsolute(at)).map(at => path.resolve(at)))
+    .filter(at => !places.some(c => [...c.files, ...c.folders].some(program => pathWithinRoot(program, at))));   // one that holds a program is no studio
+  return componentPlaces = { list, places, studios };
 }
 // The name of the component a path belongs to, '' if none.
 function componentProgramOf(p, ctx, config) {
   if (!p) return '';
-  const places = componentProgramPlaces();
+  const { places, studios } = readComponentPlaces();
   if (!places.length) return '';
   p = String(p).split(/([\\/])/).map(seg => /^[a-z]:$/i.test(seg) ? seg : seg.replace(/:.*$/, '').replace(/([^. ])[. ]+$/, '$1')).join('');   // as in isWriteProtectedDataPath
-  const hit = places.filter(c => pathWithinAnyRoot(p, c.files) || pathWithinAnyRoot(p, c.folders));
+  const hit = places.filter(c => pathWithinAnyRoot(p, c.files) || pathWithinAnyRoot(p, c.folders) && !pathWithinAnyRoot(p, studios));
   if (!hit.length) return '';
   const listed = [...(config?.workspaces || []).map(w => w?.path), ...(config?.recentWorkspaces || []), config?.defaultWorkspace]
     .filter(at => typeof at === 'string' && at.trim()).map(at => realPathOrSame(path.resolve(at.trim())));

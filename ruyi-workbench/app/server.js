@@ -26321,14 +26321,15 @@ function isProgramFilePath(p) {
 // among its arguments (or a module after -m), and the working folder if one of these lies in it. A registration may also name python.exe
 // of the system or a folder the person works in. So a working folder that holds the user folder is no program folder, a folder listed as
 // a workspace stays open, and so does the component for a thread at its source: in the component's own folder, or in the checkout it
-// belongs to (.git/config, which the file tools never write).
+// belongs to (.git/config, which the file tools never write). The studio inside a working folder holds the clips and the results of the
+// person, not the program: that of our motion engine (04kb studio), and one that a registration declares.
 const COMPONENT_SCRIPT = /\.(?:pyw?|pyz|m?js|cjs|m?ts|ps1|cmd|bat|exe|jar|rb|pl|sh|vbs|lua|php)$/i;
-let componentPlaces = { list: null, places: [] };
+let componentPlaces = { list: null, places: [], studios: [] };
 function realPathOrSame(p) { try { return fs.realpathSync.native(p); } catch { return p; } }
-function componentProgramPlaces() {
+function readComponentPlaces() {
   const list = scanToolboxComponents();   // the same array until it is read again (2 s)
-  if (componentPlaces.list === list) return componentPlaces.places;
-  const homes = [...userHomeFolders()];
+  if (componentPlaces.list === list) return componentPlaces;
+  const homes = [...userHomeFolders()], both = all => [...new Set(all.flatMap(at => [at, realPathOrSame(at)]))];
   const places = list.filter(c => !c.bundled).map(({ name, run }) => {
     const cwd = path.resolve(run.cwd), files = [path.resolve(run.command)], own = [];
     run.args.forEach((arg, i) => {
@@ -26338,19 +26339,20 @@ function componentProgramPlaces() {
     files.push(...own.filter(at => fs.existsSync(at)));
     const folder = files.some(at => pathWithinRoot(at, cwd)) && !homes.some(home => pathWithinRoot(home, cwd)) ? cwd : '';
     const sources = [folder, ...files.slice(1).map(at => path.dirname(at))].filter(at => at && !homes.some(home => pathWithinRoot(home, at)));
-    const both = all => [...new Set(all.flatMap(at => [at, realPathOrSame(at)]))];
     return { name, files: both(files), folders: folder ? both([folder]) : [], sources: both(sources) };
   });
-  componentPlaces = { list, places };
-  return places;
+  const studios = both(list.filter(c => !c.bundled && c.kind === 'mcp').map(c => c.id === 'kimodo' ? path.resolve(c.run.cwd, 'studio') : c.hyperlink?.studio)
+    .filter(at => typeof at === 'string' && path.isAbsolute(at)).map(at => path.resolve(at)))
+    .filter(at => !places.some(c => [...c.files, ...c.folders].some(program => pathWithinRoot(program, at))));   // one that holds a program is no studio
+  return componentPlaces = { list, places, studios };
 }
 // The name of the component a path belongs to, '' if none.
 function componentProgramOf(p, ctx, config) {
   if (!p) return '';
-  const places = componentProgramPlaces();
+  const { places, studios } = readComponentPlaces();
   if (!places.length) return '';
   p = String(p).split(/([\\/])/).map(seg => /^[a-z]:$/i.test(seg) ? seg : seg.replace(/:.*$/, '').replace(/([^. ])[. ]+$/, '$1')).join('');   // as in isWriteProtectedDataPath
-  const hit = places.filter(c => pathWithinAnyRoot(p, c.files) || pathWithinAnyRoot(p, c.folders));
+  const hit = places.filter(c => pathWithinAnyRoot(p, c.files) || pathWithinAnyRoot(p, c.folders) && !pathWithinAnyRoot(p, studios));
   if (!hit.length) return '';
   const listed = [...(config?.workspaces || []).map(w => w?.path), ...(config?.recentWorkspaces || []), config?.defaultWorkspace]
     .filter(at => typeof at === 'string' && at.trim()).map(at => realPathOrSame(path.resolve(at.trim())));
@@ -35654,6 +35656,7 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
 //      (128f-⑬ 的教训:同步探测会把整个服务钉住)。进程退出那一刻的收尾也走 killChildTree(发出去就算,不等它)—— 那时已经没有请求要服务了。
 //   ② 已经有人起好了就不起第二个:端口上站着的 /health 回 component 对得上、而且那个进程和如意是同一个 Windows 账户的 → 直接用
 //      (owned:false,退出时也不杀它)。问不出是谁的就不用它,自己另起一个。
+//      自己起的那个第一次答话时也问一遍:它还在加载的那几秒里,端口可能已经被别人拿走。是别人的就收掉它,换一个空闲端口再起一次。
 //   ③ 端口被【别人】占了 → 另挑空闲端口经 portEnv 告诉组件。component 对不上的端口绝不配成端点。
 //   ④ 不经 shell、不拼接参数、不展开变量;windowsHide;stdin 忽略;stderr 只留尾巴给设置页看,不进日志正文。
 //   ⑤ 自动选成语音识别端点【每个组件只发生一次】(config.toolbox.seen),且只在用户还没配过语音识别时;
@@ -35699,17 +35702,18 @@ function toolboxListenOnce(port) {
 // ── 端口上答话的是谁家的 ──
 // 端口是整台电脑共用的,/health 谁都能看、谁都能照着答:名字对得上什么也证明不了。所以接管一个不是我们起的程序之前,
 // 先问 Windows:在这个端口上监听的是哪个进程,它和如意是不是同一个账户。监听的可以不止一个(0.0.0.0 和 127.0.0.1 各一个),
-// 要每一个都是。前后各看一遍监听的是谁:中间换了人就不算。问不出来(没有权限看、超时、PowerShell 被禁用)回 0 = 不接管。
+// 要每一个都是。前后各看一遍监听的是谁:中间换了人就不算。回进程号 = 是我们账户的;-1 = Windows 说不是;0 = 问不出来(超时、PowerShell 被禁用)。
 // 只用 cmdlet,不调 .NET 方法:受限语言模式的电脑上也问得出来。环境只给最少的:别的 PowerShell 留下的 PSModulePath 会让它找错模块。
-// 一次接管问一次;之后只看那个进程还在不在(见 toolboxPidAlive)。别的系统上照旧只认名字(回自己的 pid,永远「还在」)。
+// 接管或起一次问一次;之后只看那个进程还在不在(见 toolboxPidAlive)。别的系统上照旧只认名字(回自己的 pid,永远「还在」)。
 const TOOLBOX_OWNER_TIMEOUT_MS = 20000;
 const TOOLBOX_OWNER_SCRIPT = `$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
 function Listening { @(Get-CimInstance -Namespace root/StandardCimv2 -ClassName MSFT_NetTCPConnection -Filter 'LocalPort=PORT AND State=2' | Where-Object { '127.0.0.1', '0.0.0.0', '::', '::ffff:127.0.0.1' -contains $_.LocalAddress } | ForEach-Object { $_.OwningProcess } | Sort-Object -Unique) }
 function Account($id) { (Get-CimInstance -ClassName Win32_Process -Filter ('ProcessId=' + $id) | Invoke-CimMethod -MethodName GetOwnerSid).Sid }
 $mine = Account $PID; $first = @(Listening)
-if (-not $mine -or -not $first.Count) { exit 3 }
+if (-not $mine) { exit 3 }
+if (-not $first.Count) { exit 4 }
 foreach ($id in $first) { if ((Account $id) -ne $mine) { exit 4 } }
-if (($first -join ',') -ne (@(Listening) -join ',')) { exit 5 }
+if (($first -join ',') -ne (@(Listening) -join ',')) { exit 4 }
 'own ' + $first[0]`;
 async function toolboxOwnListener(port) {
   if (process.platform !== 'win32') return process.pid;
@@ -35720,7 +35724,7 @@ async function toolboxOwnListener(port) {
     const child = cp.execFile(path.join(system, 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
       ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', TOOLBOX_OWNER_SCRIPT.replace('PORT', String(Number(port)))],
       { cwd: system, env, windowsHide: true, timeout: TOOLBOX_OWNER_TIMEOUT_MS, encoding: 'utf8' },
-      (error, stdout) => { const said = /^own (\d+)\s*$/.exec(String(stdout || '')); resolve(!error && said ? Number(said[1]) : 0); });
+      (error, stdout) => { const said = /^own (\d+)\s*$/.exec(String(stdout || '')); resolve(!error && said ? Number(said[1]) : error?.code === 4 ? -1 : 0); });
     if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.trackChild) WorkDataMaintenanceHooks.trackChild(child);
   });
 }
@@ -35836,13 +35840,13 @@ function startToolboxService(component) {
   if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.admitHelper)WorkDataMaintenanceHooks.admitHelper();
   const entry = toolboxEntry(component);
   if (entry.starting) return entry.starting;
-  entry.starting = (async () => {
+  const start = async again => {
     const svc = component.service;
     const t0 = Date.now();
     // 还活着就不动:自己起的看子进程,接管来的看核对过的那个进程,再探一次。
     // 保护开着时不用别人起的那个:它没说过登记里的话,录音反正不会给它。自己另起一个。
     const ourOwn = typeof PrivacyGateway !== 'undefined' && PrivacyGateway.protectedNow();
-    let moved = false;   // 刚收掉一个还占着原端口的:那个端口上答话的不作数,换一个端口起
+    let moved = again;   // 刚收掉一个还占着原端口的:那个端口上答话的不作数,换一个端口起
     const seen = {};
     if (entry.state === 'running') {
       // 接管来的换了进程或换了版本:不当它还是那个程序,往下走,从头问一遍是谁家的。
@@ -35868,7 +35872,7 @@ function startToolboxService(component) {
     entry.error = ''; entry.stderrTail = ''; entry.stopping = false; entry.program = '';
     const first = moved ? 'other' : await toolboxProbe(svc.port, svc.health, svc.component, seen);
     const listener = first === 'ours' && !ourOwn ? await ToolboxHooks.ownListener(svc.port) : 0;
-    if (listener) {
+    if (listener > 0) {
       Object.assign(entry, { state: 'running', port: svc.port, owned: false, child: null, pid: 0, startedAt: Date.now(), listener, adoptedVersion: seen.version });
       toolboxWatchAdopted(entry);
       logEvent({ kind: 'toolbox_service', action: 'adopt', id: component.id, port: svc.port });
@@ -35876,6 +35880,7 @@ function startToolboxService(component) {
     }
     if (first === 'ours' && !ourOwn) logEvent({ kind: 'toolbox_service', action: 'adopt-refused', id: component.id, port: svc.port });
     const port = first === 'down' ? svc.port : await toolboxFreePort();
+    if (entry.stopping) return entry;
     if (!port) { Object.assign(entry, { state: 'failed', error: 'no-free-port' }); logEvent({ kind: 'toolbox_service', action: 'fail', id: component.id, reason: 'no-free-port' }); return entry; }
     // 只凭文件认得的组件:Python 编译过的副本没法核对,起之前清掉(只清它自己 app/ 里的)。清不掉就不算认得,保护开着时不给录音。
     const compared = component.rules.known !== true || PublishedComponents.clearCache(component);
@@ -35909,11 +35914,26 @@ function startToolboxService(component) {
       logEvent({ kind: 'toolbox_service', action: entry.stopping ? 'stop' : 'exit', id: component.id, pid: entry.pid, code, signal: signal || '' });
     });
     logEvent({ kind: 'toolbox_service', action: 'spawn', id: component.id, pid: entry.pid, port, command: path.basename(component.run.command) });
-    const deadline = t0 + TOOLBOX_HEALTH_DEADLINE_MS;
+    const deadline = Date.now() + TOOLBOX_HEALTH_DEADLINE_MS;
+    let taken = false;
     while (Date.now() < deadline) {
       if (spawnError || child.exitCode !== null || child.signalCode) break;
       if (entry.stopping) return entry;
       if ((await toolboxAsk(port, svc.health, svc.component)) === 'ours') {
+        // 答话的是我们账户的才算起来了。问不出来时:登记的端口不算,换一个;现挑的端口算(否则 PowerShell 被禁用的电脑上永远用不了)。
+        const whose = await ToolboxHooks.ownListener(port).catch(error => {   // 维护开始了,不许再起帮手:不留一个没人认领的子进程
+          if (!entry.stopping) { entry.child = null; entry.state = 'stopped'; toolboxKillTree(child); }
+          throw error;
+        });
+        if (entry.stopping) return entry;
+        if (first === 'down' && whose <= 0) {
+          logEvent({ kind: 'toolbox_service', action: 'port-taken', id: component.id, pid: entry.pid, port });
+          entry.child = null; entry.state = 'idle'; toolboxKillTree(child);   // 同上:旧子进程的 exit 不再改状态
+          return start(true);
+        }
+        if (whose < 0) { taken = true; break; }
+        // 端口上是我们账户的另一个(两个如意窗口同时起),自己的那个没抢到:不算起失败,下一次用的时候接管它。
+        if (child.exitCode !== null || child.signalCode) { entry.state = 'exited'; return entry; }
         Object.assign(entry, { state: 'running', startedAt: Date.now() });
         logEvent({ kind: 'toolbox_service', action: 'ready', id: component.id, pid: entry.pid, port, ms: Date.now() - t0 });
         return entry;
@@ -35926,10 +35946,11 @@ function startToolboxService(component) {
     // 设置页还显示「已停止」而不是「没起来」。现在用 gaveUp 标出「这一趟是我们放弃的」,exit 回调只记一笔、不动状态与 error。
     gaveUp = true;
     toolboxKillTree(child);
-    Object.assign(entry, { state: 'failed', error: spawnError || (child.exitCode !== null ? 'exit ' + child.exitCode : 'health-timeout') });
+    Object.assign(entry, { state: 'failed', error: spawnError || taken && 'port-taken' || (child.exitCode !== null ? 'exit ' + child.exitCode : 'health-timeout') });
     logEvent({ kind: 'toolbox_service', action: 'fail', id: component.id, pid: entry.pid, reason: entry.error });
     return entry;
-  })().finally(() => {
+  };
+  entry.starting = start(false).finally(() => {
     entry.starting = null;
     if (entry.state === 'failed') { entry.failures = (entry.failures || 0) + 1; entry.failedAt = Date.now(); }
     else if (entry.state === 'running') entry.failures = 0;
