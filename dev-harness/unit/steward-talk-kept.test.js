@@ -157,8 +157,33 @@ test('undo gives the words and the files back, for another thread', async () => 
   assert.equal(act.args.attachments[0].name, 'numbers.xlsx');
 });
 
+test('undo while a draft for another thread is in the box: the words wait, and nobody is asked where the draft should go', async () => {
+  await pick('Weekly'); await say('first sentence for Weekly');
+  await pick('Budget'); type('draft for Budget');
+  page.press(t('stewardShell.chat.undo')); await tick();
+  assert.equal(page.input.value, 'draft for Budget');
+  assert.equal(document.getElementById('stewardTargetPicker').hidden, true, 'no list: it would give the draft to somebody else');
+  assert.ok(!page.rows().some(row => row.includes(t('stewardShell.chat.whoInstead'))));
+  assert.equal(page.note(), t('stewardShell.chat.handOffDraftBusy'), 'and it says that something waits');
+  await page.composer.submit(); await tick();
+  const { act } = page.calls.findLast(([route]) => route === '/api/steward/act')[1];
+  assert.deepEqual([act.args.sessionId, act.args.message], ['sess_B', 'draft for Budget']);
+  assert.equal(page.input.value, 'first sentence for Weekly', 'then the words come');
+});
+
+test('undo when another thread was picked and nothing is written yet: the words come at once, for that thread', async () => {
+  await pick('Weekly'); await say('shorten paragraph 2');
+  await pick('Budget');
+  page.press(t('stewardShell.chat.undo')); await tick();
+  assert.equal(page.input.value, 'shorten paragraph 2');
+  assert.match(page.target(), /Budget/);
+  assert.equal(document.getElementById('stewardTargetPicker').hidden, false);
+  await page.composer.submit(); await tick();
+  assert.equal(page.calls.findLast(([route]) => route === '/api/steward/act')[1].act.args.sessionId, 'sess_B');
+});
+
 test('after the ten seconds taking it back asks first, because an answer may be there by now', async context => {
-  context.mock.timers.enable({ apis: ['setInterval'] });
+  context.mock.timers.enable({ apis: ['setInterval', 'Date'], now: Date.parse('2026-12-24T03:00:00Z') });
   await pick('Weekly'); await say('shorten paragraph 2');
   context.mock.timers.tick(10000);
   const rewinds = () => page.calls.filter(([route]) => route === '/api/session/rewind').length;
@@ -168,6 +193,29 @@ test('after the ten seconds taking it back asks first, because an answer may be 
   await answer('ok');
   assert.equal(rewinds(), 1);
   assert.equal(page.input.value, 'shorten paragraph 2');
+});
+
+test('it asks also when the ten seconds were never counted to the end: another hand-over, a look at the workbench', async context => {
+  context.mock.timers.enable({ apis: ['setInterval', 'Date'], now: Date.parse('2026-12-24T03:00:00Z') });
+  const rewinds = () => page.calls.filter(([route]) => route === '/api/session/rewind').length;
+  await pick('Weekly'); await say('first');
+  const first = page.feed.lastElementChild;
+  context.mock.timers.tick(4000);
+  await pick('Budget'); await say('second');
+  const second = page.feed.lastElementChild;
+  page.conversation.resetConversation();
+  context.mock.timers.tick(20 * 60000);
+  for (const row of [first, second]) {
+    row.querySelector('.steward-act').click(); await tick();
+    const panel = document.querySelector('.confirm-panel');
+    assert.ok(panel, 'it asks');
+    assert.equal(rewinds(), 0);
+    panel.querySelector('[data-confirm="cancel"]').click(); await tick();
+  }
+  await pick('Weekly'); await say('third');
+  context.mock.timers.tick(4000);
+  page.feed.lastElementChild.querySelector('.steward-act').click(); await tick();
+  assert.equal(rewinds(), 1, 'within the ten seconds nothing is asked');
 });
 
 test('typed words say which questions the page showed; refused ones stay and say why', async () => {
@@ -192,10 +240,37 @@ test('typed words say which questions the page showed; refused ones stay and say
     assert.deepEqual(sent[1].asked, ['q_seen', 'q_new'], 'now he knows of the question: the same words may answer it');
     page.press(t('stewardShell.chat.handOffRestore'), row);
     assert.equal(page.input.value, 'fine, go on');
+    await page.composer.submit(); await tick();
+    assert.ok(sent[2].asked.includes('q_new'), 'put back into the box and sent from there it is the same');
   } finally { questions.shown = shown; }
 });
 
-test('"+ Thread" and "New topic" reach the steward with the sentence', async () => {
+test('refused words that are put back into the box after a look at the thread answer it, but no question that came since', async () => {
+  const { questions } = await load('thread-say.js'), { shown, look } = questions;
+  // The rule of interaction-prompts.js: a question counts when it stood on the page before the words were begun.
+  const stood = [];
+  questions.shown = (id, begun) => stood.filter(([thread, , since]) => thread === id && begun - since > 800).map(([, question]) => question);
+  questions.look = () => {};
+  try {
+    let open = 'q_1';
+    page.act = body => (body.act.asked.includes(open) ? { ok: true, kind: 'tool', result: { ok: true, sessionId: 'sess_T', channel: 'answer', undoRef: { kind: 'none' } } }
+      : { ok: true, kind: 'tool', result: { ok: false, error: 'thread.waits_answer', message: 'x', channel: 'answer', questionId: open } });
+    const waits = () => page.feed.lastElementChild.textContent.includes(t('error.code.threadWaitsAnswer'));
+    const again = async () => { page.press(t('stewardShell.chat.handOffRestore')); await page.composer.submit(); await tick(); };
+    await pick('Weekly'); await say('fine, go on');
+    assert.ok(waits());
+    leave(); await back();                       // "Open this thread" is a look at the workbench
+    stood.push(['sess_T', 'q_1', Date.now() - 60000]);
+    open = 'q_2'; stood.push(['sess_T', 'q_2', Date.now() - 60000]);
+    await again();
+    assert.ok(waits(), 'the words are older than this question');
+    await again();
+    assert.ok(!waits(), 'now he has been told of it, too');
+    assert.equal(page.feed.lastElementChild.querySelector('.steward-say').textContent.startsWith(t('stewardShell.chat.handedOff', { title: 'Weekly' })), true);
+  } finally { Object.assign(questions, { shown, look }); }
+});
+
+test('"+ Thread" and "Start a task" reach the steward with the sentence', async () => {
   page.composer.markNewInMission('mission_42');
   await say('also check the prices');
   assert.deepEqual(page.posts[0], { message: 'also check the prices', startNew: { missionId: 'mission_42' } });

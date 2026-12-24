@@ -150,12 +150,14 @@ export function createStewardComposer({
     else label.textContent = t(stewardTargetKey(routeKind));
     settleOwed();
   }
-  // 没发出去的、撤回来的话和附件回到框里，排在已经写着的前面。框里那份是写给某条线程的（或要另起一件），就等它发走、取消了再放。
+  function hasDraft() { return Boolean(String(byId('stewardComposerInput')?.value || '').trim() || attachments.length || pendingUploads || (picked && picked.deliverySource)); }
+  // 没发出去的、撤回来的话和附件回到框里，排在已经写着的前面。框里那份是写给某条线程的（或要另起一件），就等它发走、取消了再放（回 false）。
+  // 只挑好了递给谁、还一个字没写的不算一份：话这就放进去，递给刚挑的那条。
   const owed = [];
-  function giveBack(words) { owed.push(words); settleOwed(); }
-  function settleOwed() {
+  function giveBack(words) { owed.push(words); settleOwed(!hasDraft()); return !owed.length; }
+  function settleOwed(untouched = false) {
     const input = byId('stewardComposerInput');
-    if (!owed.length || !input || picked || newTarget) return;
+    if (!owed.length || !input || ((picked || newTarget) && !untouched)) return;
     const back = owed.splice(0, owed.length);
     input.value = [...back.map(words => words.text), String(input.value || '')].filter(Boolean).join('\n');
     attachments.unshift(...back.flatMap(words => words.attachments || []));
@@ -297,7 +299,7 @@ export function createStewardComposer({
       note(t('stewardShell.chat.queueFull'));
       return;
     }
-    const prepared = target && conversation.prepareHandOff?.({ sessionId: target.sessionId, title: target.title, message: text, attachments: attachments.slice(), deliverySource: target.deliverySource, asked: questions.shown(target.sessionId, begunAt) });
+    const prepared = target && conversation.prepareHandOff?.({ sessionId: target.sessionId, title: target.title, message: text, attachments: attachments.slice(), deliverySource: target.deliverySource, asked: [...questions.shown(target.sessionId, begunAt), ...(target.asked || [])] });
     if (prepared?.error) { note(prepared.error); return; }
     const files = attachments.splice(0, attachments.length);   // 133e：这一句带走托盘里全部附件，托盘随即清空
     note('');
@@ -424,7 +426,8 @@ export function createStewardComposer({
     closePicker();
     targetGeneration += 1;
     newTarget = false;
-    picked = { sessionId: attempt.sessionId, title: attempt.title, ...(attempt.deliverySource ? { deliverySource: { ...attempt.deliverySource } } : {}) };
+    // asked：写这句话时看过的题，和退回来时说给他听的那一道。取回来的还是那句话，照样算数 —— 不然每发一次都被退一次。
+    picked = { sessionId: attempt.sessionId, title: attempt.title, asked: attempt.asked || [], ...(attempt.deliverySource ? { deliverySource: { ...attempt.deliverySource } } : {}) };
     routeKind = 'steward';
     input.value = attempt.text; attachments.push(...attempt.attachments.map(file => ({ ...file })));
     input.placeholder = t(attempt.deliverySource ? 'delivery.revisionPlaceholder' : 'stewardShell.compose.placeholder');
@@ -590,7 +593,7 @@ export function createStewardComposer({
     refreshedThreads = null;
     voice.cancel();   // 127-⑦：离开管家壳时还在录的那一段直接丢弃（不转写、不回填）
     closePicker();
-    if (String(byId('stewardComposerInput')?.value || '').trim() || attachments.length || pendingUploads || (picked && picked.deliverySource)) return;
+    if (hasDraft()) return;
     targetGeneration += 1;
     newTarget = false;
     picked = null;

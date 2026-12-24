@@ -2165,7 +2165,7 @@ export function createStewardConversation({
   const handoffRecovery = createHandoffRecoveryStore();
   let restoreHandoffDraft = () => ({ ok: false });
   function setHandOffDraftHandler(handler) { if (typeof handler === 'function') restoreHandoffDraft = handler; }
-  let giveBack = () => {};   // 没递给任何人的话放回输入框（那一侧的 giveBack）
+  let giveBack = () => false;   // 没递给任何人的话放回输入框（那一侧的 giveBack）；框里正写着别的，它就先等着，回 false
   function setGiveBackHandler(handler) { if (typeof handler === 'function') giveBack = handler; }
   function forgetHandOff(attempt) { try { handoffRecovery.remove(attempt.attemptId); } catch { /* A retained row can still be checked, never automatically replayed. */ } }
   function prepareHandOff({ sessionId, title, message, attachments, deliverySource, asked = [] }) {
@@ -2299,10 +2299,11 @@ export function createStewardConversation({
       return { sessionId: sid, undoRef, row, actsRow: null };
     }
     const actsRow = el('div', 'steward-acts');
-    let late = false;
+    const handedAt = Date.now();
     const undoBtn = button('steward-act', t('stewardShell.chat.undo'), async () => {
-      // 过了那十秒，它可能已经答完、改过文件：撤回会把这些一起收走，先问一声。
-      if (late && !await confirmDanger({ titleKey: 'chat.rewindModalTitle', bodyKey: 'chat.rewindConfirm.one', bodyParams: { turns: 1 }, listKeys: ['changes.revertTurn.confirm'], okKey: 'stewardShell.chat.undo' })) return;
+      // 过了那十秒，它可能已经答完、改过文件：撤回会把这些一起收走，先问一声。看钟，不看倒计时走没走完 —— 又递了一句、离开过这个视角，
+      // 倒计时都会半路停下。
+      if (Date.now() - handedAt >= STEWARD_UNDO_WINDOW_MS && !await confirmDanger({ titleKey: 'chat.rewindModalTitle', bodyKey: 'chat.rewindConfirm.one', bodyParams: { turns: 1 }, listKeys: ['changes.revertTurn.confirm'], okKey: 'stewardShell.chat.undo' })) return;
       stopUndoCountdown();
       undoHandOff({ sessionId: sid, undoRef, actsRow, attempt });
     });
@@ -2314,7 +2315,6 @@ export function createStewardConversation({
     // 手选列表沿用到访时已有的线程，输入内容不参与排序。
     // 事项视图一起到位。
     startUndoCountdown(undoBtn, () => {
-      late = true;
       // 窄窗到点：整枚按钮换成「换一条」——文字与 aria-label 一起换（倒计时那个 span 随之被丢掉）。
       undoBtn.textContent = t('stewardShell.chat.switchTarget');
       undoBtn.setAttribute('aria-label', t('stewardShell.chat.switchTarget'));
@@ -2434,8 +2434,9 @@ export function createStewardConversation({
     // 引擎没有检查点时 rewind 只回消息不回文件——如实标注，不假装全撤了（§8.1 原则 2「诚实优先」）。
     // F5b 第三态：整行按钮退成一句安静的「✓ 已撤回」（设计稿「图标集」画板第二行末格）。
     settleRow(actsRow, filesReverted > 0 ? t('stewardShell.chat.undone') : t('stewardShell.chat.undoneFilesKept'), 'done');
+    // 递给别人的就是这句：连同附件回到框里，不用重打。框里正写着别的，它就等那份发走再来，也不问递给谁 —— 那张列表改的是框里那份的去处。
+    if (!giveBack({ text: attempt.text, attachments: attempt.attachments.map(file => ({ ...file })) })) { composerNote(t('stewardShell.chat.handOffDraftBusy')); return true; }
     appendSteward(t('stewardShell.chat.whoInstead'), '');
-    giveBack({ text: attempt.text, attachments: attempt.attachments.map(file => ({ ...file })) });   // 递给别人的就是这句：连同附件回到框里，不用重打
     try { pickTarget(); } catch { /* 候选列表打不开不影响撤回本身已经完成 */ }
     return true;
   }
