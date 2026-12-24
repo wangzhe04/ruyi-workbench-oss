@@ -13,7 +13,8 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
  *   ① 端口被占 -> 自动改用下一个端口;runtime.json 记录【实际】端口;status.startNotice.portFallback 如实上报。
  *   ② last-start-error.json 的形状(四个字段)与消费(读出即删;第二次启动不再重复提示)。
  *   ③ 数据目录不可用 -> 落 kind=data-dir-unwritable 的记录(见下面对 Windows 构造方式的说明)。
- *   ④ 连着九个端口全被占 -> 改用系统给的端口(port-unavailable 的人话与穷尽分支由 unit/port-fallback.test.js 钉)。
+ *   ④ 连着九个端口全被占 -> 改用远处的固定端口或系统给的端口(port-unavailable 的人话与穷尽分支由
+ *      unit/work-data-maintenance-glue.test.js 钉)。
  *   ⑤ 源码锁:三类 kind 是 Object.freeze 常量、回退宽度是常量、读出即删、runtime.json 用实际端口。
  *
  * 关于 ③ 的构造:Windows 上用 ACL 造一个"存在但写不进"的目录在 CI 里既不可靠也难清理(需要 icacls +
@@ -216,7 +217,7 @@ function killTree(child) {
     '③ 四个字段齐全:at(ISO) / kind / message / next');
   ok(!!recC && /磁盘|数据文件夹/.test(recC.next), '③ next 是人话「怎么办」,不是错误码');
 
-  /* ═══ ④ 连着九个后备端口也全被占 -> 让系统挑一个端口(Windows 一次保留一百个,后面九个常在同一段里) ═══ */
+  /* ═══ ④ 连着九个后备端口也全被占 -> 换一个远处的端口(Windows 一次保留一百个,后面九个常在同一段里) ═══ */
   const homeD = path.join(HOME_BASE, 'exhausted');
   seedHome(homeD);
   let base = 0;
@@ -236,11 +237,11 @@ function killTree(child) {
     let wbD = null;
     try {
       wbD = spawnWorkbench(homeD, base);
-      // 端口由系统挑,事先不知道:从 runtime.json 读。
+      // 实际端口事先不知道(远处的固定端口也可能被占):从 runtime.json 读。
       let runtimeD = null;
       for (let i = 0; i < 400 && !runtimeD && wbD.exitCode === null; i++) { runtimeD = readRuntime(homeD); if (!runtimeD) await sleep(100); }
       ok(!!runtimeD && (runtimeD.port < base || runtimeD.port > base + 9) && await waitHealth(runtimeD.port),
-        `④ 十个端口全占时改用系统给的端口 ${runtimeD && runtimeD.port} 并可服务`);
+        `④ 十个端口全占时改用别处的端口 ${runtimeD && runtimeD.port} 并可服务`);
       const statusD = runtimeD ? await getJson(runtimeD.port, '/api/status') : null;
       const noticeD = statusD && statusD.json && statusD.json.startNotice;
       ok(!!noticeD && !!noticeD.portFallback && noticeD.portFallback.requested === base && noticeD.portFallback.actual === runtimeD.port,
