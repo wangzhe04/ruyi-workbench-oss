@@ -7376,7 +7376,7 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
   // 用户看到「文件已回滚」会以为磁盘复原了,实际改动原封不动留着。这里把第二种如实说出来,
   // 让上层能在提示旁边补一句「以下回合的文件改动未被追踪,可能没有被撤销」。只加字段,不改行为。
   const filesReverted = [], filesFailed = [], turnsWithoutCheckpoint = [];
-  let filesNotRestored = [];   // changed in a round whose checkpoints are gone (only the newest JOURNAL_KEEP_TURNS are kept) and left as they are
+  let filesNotRestored = [];   // changed in a round without checkpoints (most often: older than the newest JOURNAL_KEEP_TURNS), so not back at their state before it; may also be in filesReverted
   const removedTurns = messages.length - cutIndex;
   const removedJobIds = messages.slice(cutIndex).map(m => m && m.backgroundJobId).filter(Boolean);
   const rollbackDiscardedFiles = async () => {

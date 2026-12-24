@@ -1775,7 +1775,9 @@ export function createStewardDrawer({
         body: JSON.stringify({ sessionId: id, targetTurnSeq: target, rollbackFiles: true, guardExecution: true, expectedExecution, expectedIdleState }),
       });
       if (!rewound || rewound.ok !== true) { failNote((rewound && rewound.error) || 'rewind_failed'); return; }
-      note(t('stewardShell.drawer.rewindDone'));
+      // Files that did not come all the way back: a restore that failed, or a round without checkpoints. Several failures can name one file.
+      const left = new Set([...(rewound.filesFailed || []).map(file => file?.path), ...(rewound.filesNotRestored || [])].map(file => String(file || '').toLowerCase())).size;
+      note(left ? t('stewardShell.drawer.rewindDonePartly', { count: left }) : t('stewardShell.drawer.rewindDone'));
     } catch (error) { failNote(error); return; }
     await refreshOnce();
   }

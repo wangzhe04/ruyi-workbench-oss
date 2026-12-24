@@ -264,10 +264,10 @@
   "chat.rewindToast": "已回溯,删除 {{removed}} 条消息",
   "chat.rewindToastFailed": " · {{failed}} 个未能撤销",
   "chat.rewindToastFiles": " · 撤销 {{reverted}} 个文件",
-  "chat.rewindFilesLost.one": "较早轮次的 {{count}} 个文件恢复不了，会保持现在的样子：只有最近 20 个改过文件的轮次留有改动前的内容。",
-  "chat.rewindFilesLost.other": "较早轮次的 {{count}} 个文件恢复不了，会保持现在的样子：只有最近 20 个改过文件的轮次留有改动前的内容。",
-  "chat.rewindToastLost.one": " · 较早轮次的 {{count}} 个文件恢复不了，没有变",
-  "chat.rewindToastLost.other": " · 较早轮次的 {{count}} 个文件恢复不了，没有变",
+  "chat.rewindFilesLost.one": "{{count}} 个文件不能完全恢复到这条消息之前的样子：有的轮次没有留下改动前的内容（最多保留最近 20 个改过文件的轮次）。",
+  "chat.rewindFilesLost.other": "{{count}} 个文件不能完全恢复到这条消息之前的样子：有的轮次没有留下改动前的内容（最多保留最近 20 个改过文件的轮次）。",
+  "chat.rewindToastLost.one": " · {{count}} 个文件没能完全恢复",
+  "chat.rewindToastLost.other": " · {{count}} 个文件没能完全恢复",
   "chat.rewinding": "回溯中…",
   "chat.saveMemoryBtn": "存为记忆",
   "chat.send": "发送",
@@ -5283,8 +5283,9 @@
   ,"stewardShell.drawer.resume": "继续"
   ,"stewardShell.drawer.stop": "停止"
   ,"stewardShell.drawer.rewindAll": "整单回退"
-  ,"stewardShell.drawer.rewindConfirm": "整单回退会把这条线程退回到第一句话之前，并撤销这期间改过的文件。要退吗？"
+  ,"stewardShell.drawer.rewindConfirm": "整单回退会把这条线程退回到第一句话之前，并撤销这期间改过的文件。文件最多撤到最近 20 个改过文件的轮次，更早的改动撤不回。要退吗？"
   ,"stewardShell.drawer.rewindDone": "已整单回退。"
+  ,"stewardShell.drawer.rewindDonePartly": "已整单回退，但有 {{count}} 个文件没能完全恢复。"
   ,"stewardShell.drawer.rewindNoTarget": "这条线程还没有可回退的回合。"
   ,"stewardShell.drawer.threadSwitchedCancelled": "确认期间你切换了线程，这次操作已取消，没有动任何东西。"
   ,"stewardShell.drawer.noPausableRun": "这条线程没有可暂停的编排运行。"

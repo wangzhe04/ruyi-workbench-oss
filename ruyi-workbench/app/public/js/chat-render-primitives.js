@@ -1661,7 +1661,7 @@ export function createChatRenderPrimitives(deps = {}) {
       try { refreshToolPane(); } catch { /* 128f-⑫：回溯连文件一起退的话，「变更」页签要当场跟上 */ }
     } catch (error) { console.warn('[rewind] refresh after a successful rewind failed', error); }
   }
-  // Only the newest rounds with file changes keep the former contents. Say before the click how many files will stay as they are.
+  // Only the newest rounds with file changes keep the former contents. Say before the click how many files will not come all the way back.
   async function noteLostCheckpoints(sid, changed, note) {
     try {
       const { entries } = await api('/api/checkpoints?sessionId=' + encodeURIComponent(sid));

@@ -2013,7 +2013,9 @@ async function toolCallCanUndo(toolName, input, ctx) {
   if (!toolIsRevertible(name)) return false;
   const native = REVERTIBLE_TOOLS.has(name);
   const targets = native ? writeTargetsOfCall(name, args, UNDO_TARGET_ARGS[name]) : collectBridgedWriteTargets(name, args).map(target => target.path);
-  if (native && !targets.length) return false;   // e.g. a misspelled argument that is only put right when the call runs
+  // Every place must be known. Another connector may call it file_path or from/to: it runs, and no checkpoint is taken.
+  const places = native ? 1 : (BRIDGED_WRITE_PATH_ARGS[unprefixedBridgedName(name)].multi || [name]).length;
+  if (targets.length < places) return false;
   // The guard comes before the look: a refused place (another computer's share) must not even be contacted.
   const look = async file => {
     const guard = native ? await guardFileToolPath(file, ctx, { tool: name, write: true }) : await guardWorkspacePath(file, ctx.session, ctx.config);
@@ -2023,7 +2025,7 @@ async function toolCallCanUndo(toolName, input, ctx) {
   try {
     for (const target of targets) {
       const stat = await look(native ? await WriteBoundaryHooks.resolvePath(target, ctx) : target);
-      if (!stat || (name === 'archive_unzip' && stat.isDirectory() && args.overwrite !== true)) continue;   // new files only
+      if (!stat || (name === 'archive_unzip' && stat.isDirectory() && !args.overwrite)) continue;   // new files only ("true" and 1 count as yes when the call runs)
       if (!stat.isFile() || stat.size > JOURNAL_MAX_BEFORE_BYTES) return false;
     }
     // A connector's copy_file also takes a folder, and a copied folder has no checkpoint.

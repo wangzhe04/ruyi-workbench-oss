@@ -10,9 +10,11 @@
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
+const vm = require('node:vm');
 const { pathToFileURL } = require('url');
 const { test, after } = require('node:test');
 const { fixtureChildEnv } = require('../lib/fixture-home');
+const { functionBlock } = require('../lib/source-slice');
 
 const { env: fixtureEnv, home } = fixtureChildEnv({ perTest: true });
 for (const key of ['USERPROFILE', 'HOME', 'LOCALAPPDATA', 'APPDATA']) process.env[key] = fixtureEnv[key];
@@ -75,6 +77,14 @@ const NATIVE = [
     await I.toolCall('archive_zip', { paths: ['small.txt'], dest: 'p.zip' }, { ...ctx, turnSeq: 0 });
     fs.mkdirSync(at(ws, 'out')); writeBig(at(ws, 'out', 'small.txt'));
   }],
+  ...['true', 1].map(yes => ['unpack over files that are there, overwrite ' + JSON.stringify(yes), 'archive_unzip', () => ({ src: 'p.zip', destDir: 'out', overwrite: yes }), false, async (ws, ctx) => {
+    await I.toolCall('archive_zip', { paths: ['small.txt'], dest: 'p.zip' }, { ...ctx, turnSeq: 0 });
+    fs.mkdirSync(at(ws, 'out')); writeBig(at(ws, 'out', 'small.txt'));
+  }]),
+  ['unpack beside files that are there', 'archive_unzip', () => ({ src: 'p.zip', destDir: 'out', overwrite: false }), true, async (ws, ctx) => {
+    await I.toolCall('archive_zip', { paths: ['small.txt'], dest: 'p.zip' }, { ...ctx, turnSeq: 0 });
+    fs.mkdirSync(at(ws, 'out')); writeBig(at(ws, 'out', 'other.txt'));
+  }],
   ['unpack into a new folder', 'archive_unzip', () => ({ src: 'p.zip', destDir: 'out' }), true, (ws, ctx) => I.toolCall('archive_zip', { paths: ['small.txt'], dest: 'p.zip' }, { ...ctx, turnSeq: 0 })],
 ];
 for (const [title, name, argsOf, expected, prepare] of NATIVE) {
@@ -123,8 +133,19 @@ test('[B] connector tools: a promise only with a checkpoint', async () => {
     ['move_file', { source: at(ws, 'big'), destination: at(ws, 'big2') }, false],
     ['move_file', { source: at(ws, 'small.txt'), destination: at(ws, 's2.txt') }, true],
     ['delete_file', { path: at(ws, 'small.txt') }, false],
+    // names of arguments that Ruyi does not know (another connector), and a tool that says no place at all
+    ['write_file', { file_path: at(ws, 'big.mp4'), content: 'x' }, false],
+    ['edit_file', { filePath: at(ws, 'big.mp4') }, false],
+    ['copy_file', { from: at(ws, 'small.txt'), to: at(ws, 'big.mp4') }, false],
+    ['move_file', { from: at(ws, 'big.mp4'), to: at(ws, 'c.mp4') }, false],
+    ['move_file', { src: at(ws, 'big.mp4'), destination: at(ws, 'c.mp4') }, false],
+    ['window_screenshot', {}, false],
+    ['window_screenshot', { output_path: at(ws, 'shot.png') }, true],
   ];
   for (const [name, args, expected] of rows) assert.equal(await promiseOf(tool(name), args, here), expected, name + ' ' + JSON.stringify(args));
+  // ... and really no checkpoint: that is why the question must not promise one
+  await I.journalBridgedWrite('files__move_file', { from: at(ws, 'small.txt'), to: at(ws, 'c.txt') }, here.ctx.session, config, here.ctx);
+  assert.equal((await I.journalRollback(here.sid, 1)).reverted?.length || 0, 0);
 });
 
 test('[B] a command line engine runs its tools itself: no promise', async () => {
@@ -166,6 +187,22 @@ test('[R] going back over more rounds than have checkpoints names the files that
   const old = [1, 2, 3].map(n => path.join(ws, `f${n}.txt`));
   assert.deepEqual(old.map(file => fs.readFileSync(file, 'utf8')), ['model', 'model', 'model'], 'their checkpoints are gone');
   assert.deepEqual([...result.filesNotRestored].sort(), old);
+});
+
+test('[R] a file changed in old and in recent rounds is named too: it comes back only part of the way', async () => {
+  const sid = 'sess_rewind_same_file', rounds = I.JOURNAL_KEEP_TURNS + 3, ws = path.join(home, sid), file = path.join(ws, 'report.txt'), messages = [];
+  fs.mkdirSync(ws, { recursive: true }); fs.writeFileSync(file, 'v0');
+  const session = { id: sid, title: 'same', cwd: ws, turnSeq: rounds };
+  for (let turnSeq = 1; turnSeq <= rounds; turnSeq++) {
+    const result = await I.toolCall('file_write', { path: file, content: 'v' + turnSeq, overwrite: true }, { sessionId: sid, turnSeq, workingDir: ws, session, config });
+    assert.equal(result.ok, true, JSON.stringify(result).slice(0, 300));
+    messages.push({ role: 'user', content: 'round ' + turnSeq, turnSeq }, { role: 'assistant', content: 'done', turnSeq, turnSummary: { turnSeq, commands: 0, artifacts: [], filesChanged: [{ path: file, op: 'modify', revertible: true, entrySeq: 0 }] } });
+  }
+  const now = new Date().toISOString();
+  await I.saveSession({ ...session, messages, providerHistory: [], createdAt: now, updatedAt: now });
+  const result = await I.rewindSession(sid, 1, true);
+  assert.equal(fs.readFileSync(file, 'utf8'), 'v3', 'neither the newest nor the first text, so the window must not say "unchanged"');
+  assert.deepEqual([result.filesReverted.length, result.filesFailed.length, result.filesNotRestored], [I.JOURNAL_KEEP_TURNS, 0, [file]]);
 });
 
 test('[R] nothing is named when files were not asked for or had been undone before', async () => {
@@ -215,6 +252,20 @@ test('[R] the window says it before the click and does not show a success after'
   for (const locale of ['zh-CN', 'en-US']) {
     const words = JSON.parse(fs.readFileSync(path.join(app, 'locales', locale + '.json'), 'utf8'));
     for (const key of ['chat.rewindFilesLost', 'chat.rewindToastLost']) for (const form of ['one', 'other']) assert.match(words[`${key}.${form}`], /\{\{count\}\}/);
-    assert.match(words['chat.rewindFilesLost.other'], new RegExp(String(I.JOURNAL_KEEP_TURNS)), 'the number in the text is the real one');
+    for (const key of ['chat.rewindFilesLost.other', 'stewardShell.drawer.rewindConfirm']) assert.match(words[key], new RegExp(String(I.JOURNAL_KEEP_TURNS)), 'the number in the text is the real one');
+    assert.match(words['stewardShell.drawer.rewindDonePartly'], /\{\{count\}\}/);
   }
+});
+
+test('[R] "整单回退" in the steward view says how many files are not fully back', async () => {
+  const drawer = fs.readFileSync(path.join(repo, 'ruyi-workbench/app/public/js/steward-drawer.js'), 'utf8');
+  const after = async answer => {
+    const said = [];
+    const ctx = vm.createContext({ sessionId: 's', session: {}, sessionExecution: { id: 'e' }, sessionExecutionObservation: 'o', firstUserTurnSeq: () => 1, validExecutionSnapshot: () => true,
+      confirmDanger: async () => true, api: async () => answer, note: text => said.push(text), failNote: error => said.push('failed ' + error), t: (key, params) => key + (params ? ':' + params.count : ''), refreshOnce: async () => {} });
+    await vm.runInContext(functionBlock(drawer, 'rewindAll') + '\nrewindAll()', ctx);
+    return said;
+  };
+  assert.deepEqual(await after({ ok: true, filesReverted: [{}], filesFailed: [], filesNotRestored: [] }), ['stewardShell.drawer.rewindDone']);
+  assert.deepEqual(await after({ ok: true, filesReverted: [{}], filesFailed: [{ path: 'C:\\w\\a.txt' }], filesNotRestored: ['c:\\w\\A.txt', 'C:\\w\\b.txt'] }), ['stewardShell.drawer.rewindDonePartly:2']);
 });
