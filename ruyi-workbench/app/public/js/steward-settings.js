@@ -220,8 +220,8 @@ export function createStewardSettingsDomain({
       stopped = true;
     }
     fillStewardSettings();
-    // 开关变了:口袋(定时任务数、记忆角标)按新状态重读一次,关着的不再被问。
-    try { if (settingsEventStream && typeof settingsEventStream.publishLocal === 'function') settingsEventStream.publishLocal('steward.memory.changed', {}); } catch { /* 旁路 */ }
+    // 开关变了:口袋(定时任务数、记忆角标)按新状态重读一次,关着的不再被问;左栏头上那个上限跟着能改或不能改。
+    for (const name of ['steward.memory.changed', 'steward.arbiter.changed']) try { if (settingsEventStream && typeof settingsEventStream.publishLocal === 'function') settingsEventStream.publishLocal(name, {}); } catch { /* 旁路 */ }
     // UX-F1：配置已落盘（saveConfigPartial 顺手把 state.config 换成了服务端回的那一份），此刻再跑
     // 一次准入判定 —— 开关关着且人在管家壳里，它会 recoverStewardShell() 把壳与本机偏好一起改回经典。
     try { syncShellAvailability(); } catch (error) { console.warn('[steward] syncShellAvailability failed', error); }

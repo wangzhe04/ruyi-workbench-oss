@@ -182,3 +182,19 @@ test('the three limits for all threads say that they need the steward, and canno
   }
   for (const file of ['zh-CN', 'en-US']) assert.ok(JSON.parse(fs.readFileSync(path.join(PUBLIC, `locales/${file}.json`), 'utf8'))['settings.limits.stewardOnly']);
 });
+
+test('the switch of the steward frees and locks the limit above the list of threads at once', async () => {
+  make('input', { id: 'cfgStewardEnabled', type: 'checkbox' }); make('input', { id: 'stewardBoardMax' });
+  const { createStewardSettingsDomain } = await load('steward-settings.js'), { createStewardBoard } = await load('steward-board.js');
+  const heard = {}, stream = { on: (name, listener) => (heard[name] ??= []).push(listener), publishLocal: (name, data) => (heard[name] || []).forEach(listener => listener(data)) };
+  const api = async () => ({ ok: true, running: [], queue: [], maxParallel: 5 });
+  const domain = createStewardSettingsDomain({ api, state: page.state, t, saveConfigPartial: async patch => { Object.assign(page.state.config, patch); return true; } });
+  domain.bindStewardSettings(); domain.setEventStream(stream);
+  createStewardBoard({ api, state: page.state, t, isStewardMode: () => false }).setEventStream(stream);
+  for (const on of [false, true, false]) {
+    $('cfgStewardEnabled').checked = on; $('cfgStewardEnabled').dispatchEvent(new Event('change')); await tick();
+    assert.equal(page.state.config.stewardEnabledV1, on);
+    assert.equal($('stewardBoardMax').disabled, !on, 'steward on: ' + on);
+    assert.equal($('stewardBoardMax').title, t(on ? 'stewardShell.board.maxParallelHint' : 'settings.limits.stewardOnly'));
+  }
+});
