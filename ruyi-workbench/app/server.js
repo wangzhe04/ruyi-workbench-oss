@@ -111310,14 +111310,10 @@ const STEER_REFUSAL = Object.freeze({
 });
 const steerRefusal = which => ({ kind: 'json', body: { ok: false, error: { ...STEER_REFUSAL[which], params: {} } } });
 // 附件只按上传 id/name 重定位,绝不把请求里的 path 当可读文件。与普通消息使用同一上传目录。
-async function steerAttachments(raw, sessionId, live) {
+async function steerAttachments(raw) {
   if (raw == null) return [];
   if (!Array.isArray(raw) || raw.length > 12) throw new Error('最多递送 12 个上传附件');
   if (!raw.length) return [];
-  const checkSealed = (!live || (live.kind === 'openai' && live.vision === true)) &&
-    typeof MediaImageHooks !== 'undefined' && typeof MediaImageHooks.assertSealedSteerReference === 'function' &&
-    raw.some(item => typeof item?.protectedImage?.reference === 'string');
-  const config = checkSealed ? await readConfig() : null;
   const root = await fsp.realpath(paths.uploads);
   // 81-P0 baseline repair: realpath upload containment stays local, avoiding a new bridge-guard cycle.
   const insideUploads = file => {
@@ -111329,12 +111325,6 @@ async function steerAttachments(raw, sessionId, live) {
     const { id, name } = item || {};
     if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(id) || typeof name !== 'string' || !name || name.length > 200 || sanitizeFsSegmentName(name) !== name || /[. ]$/.test(name)) throw new Error('附件记录无效,请重新上传');
     const image = /\.(png|jpe?g|gif|webp|bmp)$/i.test(name);
-    if (image && config?.workDataEncryptionV1 === true && config.privacyModeV1 !== 'off') {
-      const file = { id, name, kind: 'image', sealed: true, protectedImage: { reference: item.protectedImage?.reference } };
-      await MediaImageHooks.assertSealedSteerReference(file, sessionId, config);
-      out.push(file);
-      continue;
-    }
     const file = await fsp.realpath(path.join(root, id, name));
     const stat = await fsp.stat(file);
     if (!insideUploads(file) || !stat.isFile()) throw new Error('附件已不可用,请重新上传');
@@ -111357,16 +111347,15 @@ async function steerSessionCore(input) {
   let text = normalizeSteerText(o.text);
   if (text.length > STEER_TEXT_MAX) return { kind: 'failure', code: 'request.invalid', detail: { field: 'text', maxChars: STEER_TEXT_MAX }, message: '插话超过 ' + STEER_TEXT_MAX + ' 字符，未发送。请改用文件或分开发送。', status: 400 };
   if (!sessionId) return { kind: 'failure', code: 'session.id_invalid', detail: {}, message: 'invalid sessionId', status: 400 };
-  const live = activeChildren.get(sessionId);
   let attachments;
-  try { attachments = await steerAttachments(o.attachments, sessionId, live); }
+  try { attachments = await steerAttachments(o.attachments); }
   catch { return { kind: 'failure', code: 'request.invalid', detail: {}, message: '附件无效或已不可用,请重新上传', status: 400 }; }
   if (!text && !attachments.length) return { kind: 'failure', code: 'request.field_required', detail: { field: 'text' }, message: 'text or attachments is required', status: 400 };
   if (!text) text = ('[附件] ' + attachments.map(a => a.protectedImage ? 'protected.png' : a.name).join(', '));
   const mode = o.mode == null ? 'queue' : o.mode;
   if (!['queue', 'interrupt'].includes(mode)) return { kind: 'failure', code: 'request.invalid', detail: {}, message: 'mode must be queue or interrupt', status: 400 };
   const reg = activeChildren.get(sessionId);
-  if (!reg || (reg !== live && attachments.some(file => file.sealed === true))) return steerRefusal('noLiveTurn');
+  if (!reg) return steerRefusal('noLiveTurn');
   if (reg.kind === 'kimi-acp') {
     // Kimi ACP 0.37.x has no native mid-prompt steering method. Keep the ACP process/session alive and
     // enqueue a follow-up session/prompt immediately after the active prompt settles. This preserves native
@@ -150734,7 +150723,7 @@ const MediaImageHost = (() => {
     'Lib/site-packages/win32/lib/pywin32_bootstrap.py': 'fd31f27bc85a6b9c974670838b6eefafb32991be4a9f840f96a4f5524df3b3c3',
   });
   let processorPromise = null, processorOwner = null, preparedAny = false;
-  let localHelperActive = false, localHelperUnknown = false, localSourceReads = 0, sealedSourceCleanupUnknown = false;
+  let localHelperActive = false, localHelperUnknown = false, localSourceReads = 0;
   function processor() {
     // Paths are supplied by the application installation/environment, never by
     // browser JSON. There is no PATH lookup or cloud/installation fallback.
@@ -150752,11 +150741,7 @@ const MediaImageHost = (() => {
   // This cache is never replaced, including after configuration changes or a
   // failed request. Observe that same resolved owner without creating resources.
   function helperMayStillRun() {
-    return localHelperActive || localHelperUnknown || sealedSourceCleanupUnknown || (processorOwner !== null && processorOwner.helperMayStillRun() !== false);
-  }
-  function sealedSourceCleanupFailure(cause) {
-    sealedSourceCleanupUnknown = true;
-    return Object.assign(Error('privacy.image_source_cleanup_unknown', { cause }), { helperMayStillRun: true });
+    return localHelperActive || localHelperUnknown || (processorOwner !== null && processorOwner.helperMayStillRun() !== false);
   }
   function assertAncestors(target) {
     const absolute = path.resolve(target), parsed = path.parse(absolute); let current = parsed.root;
@@ -150952,44 +150937,10 @@ const MediaImageHost = (() => {
       });
     } finally { localHelperActive = false; }
   }
-  async function sourceFor({ id, name }, sessionId, scopeOwner, encrypted, signal, sourceLimit = MediaImageContract.LIMITS.sourceBytes) {
+  async function sourceFor({ id, name }, sessionId, scopeOwner, sourceLimit = MediaImageContract.LIMITS.sourceBytes) {
     if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(id) || typeof name !== 'string'
       || !name || name.length > 200 || name !== path.win32.basename(name) || sanitizeFsSegmentName(name) !== name || /[. ]$/.test(name)) fail('source_invalid');
     const root = path.resolve(paths.uploads);
-    if (encrypted) {
-      if (sealedSourceCleanupUnknown) fail('source_cleanup_unknown');
-      if (typeof WorkDataAttachmentUploadHooks.captureImageSource !== 'function') fail('source_invalid');
-      let lease;
-      try { lease = await WorkDataAttachmentUploadHooks.captureImageSource({ id, name, signal, sourceLimit }); }
-      catch (error) {
-        if (error?.ownershipRetained === true) throw scopeOwner.retainCleanup(error, undefined, false, sealedSourceCleanupFailure(error));
-        throw error;
-      }
-      let released = false;
-      const assert = () => {
-        scopeOwner.assert();
-        if (sealedSourceCleanupUnknown) fail('source_cleanup_unknown');
-        if (released || path.resolve(paths.uploads) !== root) fail('source_changed');
-        try { return lease.assert(); }
-        catch (error) { throw error?.ownershipRetained === true ? sealedSourceCleanupFailure(error) : error; }
-      };
-      const release = () => {
-        if (released) return;
-        released = true;
-        try { lease.release(); }
-        catch (cleanup) { throw sealedSourceCleanupFailure(cleanup); }
-      };
-      try {
-        assert();
-        if (!lease.complete || lease.bytes.length < 1 || lease.bytes.length > sourceLimit) fail('source_invalid');
-        const snapshot = Object.freeze({ bytes: lease.bytes, hash: lease.sha256, revision: lease.sourceRevision, scope: hash(sessionId).slice(0, 32) });
-        return Object.freeze({ id, name, snapshot, assert, release });
-      } catch (error) {
-        try { release(); }
-        catch (cleanup) { throw scopeOwner.retainCleanup(lease,error,true,cleanup); }
-        throw error;
-      }
-    }
     const file = path.join(root, id, name), directory = path.dirname(file);
     assertAncestors(directory);
     const visible = fs.lstatSync(file, { bigint: true });
@@ -151059,7 +151010,7 @@ const MediaImageHost = (() => {
         const policy=PrivacyGateway.captureMediaPolicy(); if(!policy)fail('protection_disabled');
         const recipient=currentRecipient(config);
         tracePhase('host.source.begin');
-        source=await sourceFor(input,sessionId,scopeOwner,config.workDataEncryptionV1===true,signal); tracePhase('host.source.end'); scopeOwner.assert();
+        source=await sourceFor(input,sessionId,scopeOwner); tracePhase('host.source.end'); scopeOwner.assert();
         policy.assert();source.assert();
         tracePhase('host.processor.wait.begin');
         const owner=await processor(); tracePhase('host.processor.wait.end'); scopeOwner.assert(); policy.assert();source.assert();
@@ -151094,12 +151045,6 @@ const MediaImageHost = (() => {
     if (!PrivacyGateway.active() || !MediaImageService.referenceId(file.protectedImage?.reference)) return false;
     service.referenceFor(file);
     return true;
-  }
-  function assertSealedSteerReference(file, sessionId, config) {
-    return PrivacyGateway.run(sessionId, config, () => {
-      if (!PrivacyGateway.captureMediaPolicy()) fail('protection_disabled');
-      return service.referenceFor(file);
-    });
   }
   function projectPart(part, detail) { return service.projectPart(part, detail); }
   async function beforeModelPost({ body, url, headers, signal }) {
@@ -151254,7 +151199,7 @@ const MediaImageHost = (() => {
     const owner = service.beginScope(sessionId);
     let source;
     try {
-      source = await sourceFor(input, sessionId, owner, config.workDataEncryptionV1 === true, signal, limit);
+      source = await sourceFor(input, sessionId, owner, limit);
       source.assert();
       return consume(source.snapshot.bytes);
     } finally {
@@ -151264,7 +151209,7 @@ const MediaImageHost = (() => {
     }
   }
   Object.assign(MediaImageHooks, { readRecording, sampleVideo: MediaInspection.videoFrames, attachmentPrompt, prepareToolVisual, readLocalMediaFile, runLocalMediaHelper,
-    availability, handleApiRoutes, helperMayStillRun, assertSealedSteerReference,
+    availability, handleApiRoutes, helperMayStillRun,
     revokeScope: sessionId => service.revokeScope(sessionId) });
   return Object.freeze({ prepare });
 })();
