@@ -108,6 +108,7 @@ export function permissionPlainSummary(tool, input, { t, humanizeToolName = name
   if (tool === 'motion_build') return { text: t('permission.plain.motionBuild', { file: file(i.dest) }), preview: String(i.path || '') };
   if (tool === 'media_generate') return { text: t('permission.plain.generateMedia', { file: file(i.dest) }), preview: String(i.prompt || i.taskId || '') };
   if (tool === 'http_download' && i.url) return { text: t('permission.plain.download', { url: String(i.url), file: file(i.dest) }), preview: '' };
+  if (i.valuesUnknown === true) return { text: t('permission.plain.valuesUnknown', { verb: humanizeToolName(tool) }), preview: String(i.request || '') };   // 05b kimiAcpCardInput
   if (i.path) return { text: t('permission.plain.onFile', { verb: humanizeToolName(tool), file: file(i.path) }), preview: '' };
   return null;
 }
@@ -154,6 +155,6 @@ export function describePermission(payload, { t, humanizeToolName = name => Stri
     text: clipText(full, PERMISSION_HEADLINE_MAX_CHARS),
     folder: folder ? t('permission.plain.folder', { folder }) : '',
     note: (payload?.exemptCategories || []).map(key => stewardExemptCategoryLabel(key, t)).join(' · '),
-    complete: whole && (permissionTier(payload?.tier) === 'read' || payload?.revertible === true || told),
+    complete: whole && input.valuesUnknown !== true && (permissionTier(payload?.tier) === 'read' || payload?.revertible === true || told),
   };
 }

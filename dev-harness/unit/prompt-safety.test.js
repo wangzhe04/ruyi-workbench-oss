@@ -46,6 +46,9 @@ test('一条命令只有整句、文件夹和每个有用的字段都写出来�
   assert.ok(send.text.includes('del a.txt') && !send.complete);
   // 认不出的执行类工具：没有「允许」。
   assert.equal(see('Bash', { command: 'rm -rf x' }).complete, false);
+  // Kimi 没说具体内容（05b kimiAcpCardInput）：屏上照实说，哪怕是只读的一步也要先看详情。
+  const unknown = see('Bash', { request: 'Requesting approval to Running: rm -rf ./dist', valuesUnknown: true }, { tier: 'read' });
+  assert.deepEqual([unknown.text, unknown.complete], ['Bash：Kimi Code 没有说明这一步的具体内容', false]);
   // 可撤销的改动照常，但说清在哪个文件夹。
   const write = see('file_write', { path: '2025\\final\\a.txt', content: 'x' }, { tier: 'edit', revertible: true });
   assert.ok(write.complete && write.folder.includes('2025\\final'));

@@ -1015,6 +1015,18 @@ function kimiAcpInferConcreteToolInput(toolCall) {
   return unique.size === 1 ? [...unique.values()][0] : null;
 }
 
+// What the card shows when the request itself carries no values. Kimi sends them before it, as the text of the same call, and a helper's
+// call sends only a sentence or a diff. This is for the eyes: approvals and the automatic edit go by rawInput and never read it.
+function kimiAcpCardInput(input, toolCall) {
+  if (Object.keys(input).length) return input;
+  const streamed = kimiAcpContentJsonTexts(toolCall.streamedArguments).map(text => { try { return kimiAcpObjectInput(JSON.parse(text)); } catch { return null; } }).filter(Boolean);
+  if (streamed.length === 1) return streamed[0];
+  const diff = (Array.isArray(toolCall.content) ? toolCall.content : []).find(row => row && row.type === 'diff' && row.path);
+  if (diff) return { path: String(diff.path), ...(diff.oldText == null ? {} : { oldText: String(diff.oldText) }), newText: String(diff.newText ?? '') };
+  const request = kimiAcpContentText(toolCall.content).trim();
+  return { ...(request ? { request } : {}), valuesUnknown: true };
+}
+
 function kimiAcpPermissionToolCall(params, context) {
   const raw = params && params.toolCall && typeof params.toolCall === 'object' ? params.toolCall : {};
   const id = String(raw.toolCallId || params && params.toolCallId || '');
@@ -1044,6 +1056,7 @@ function kimiAcpPermissionToolCall(params, context) {
     ...(raw.kind == null && activePrior ? { kind: activePrior.kind } : {}),
     ...(Object.keys(rawInput).length ? { rawInput: rawInput } : { rawInput: mergedInput }),
     ...(raw.content == null && activePrior ? { content: activePrior.content } : {}),
+    streamedArguments: activePrior ? activePrior.content : undefined,
     ...(id ? { toolCallId: id } : {}),
   };
 }
@@ -1109,7 +1122,7 @@ async function handleKimiAcpPermissionRequest(params, context) {
       return { outcome: { outcome: 'selected', optionId: String(selected) } };
     }
     const title = String(toolCall.title || 'KimiTool');
-    const input = kimiAcpPermissionInput(toolCall, context);
+    const input = kimiAcpPermissionInput(toolCall, context), shown = kimiAcpCardInput(input, toolCall);
     const tier = kimiAcpToolTier(toolCall);
     const nativeBash = kimiAcpNativeBashApprovalDescriptor(toolCall, input, context);
     const acceptEditsCandidate = String(context.config && context.config.permissionMode || '') === 'acceptEdits'
@@ -1123,7 +1136,7 @@ async function handleKimiAcpPermissionRequest(params, context) {
     let decision = acceptEditsAuto
       ? { behavior: 'allow', scope: 'once', kimiAutoEdit: true }
       : await requestNativePermission(
-        context.session.id, title, input, context.onEvent, permissionWaitMs(context.session.id, context.config, context.session), tier, undefined, { reg: context.reg, owner: context.reg?.executionOwner, signal: context.requestSignal }   // 128f-⑪
+        context.session.id, title, shown, context.onEvent, permissionWaitMs(context.session.id, context.config, context.session), tier, undefined, { reg: context.reg, owner: context.reg?.executionOwner, signal: context.requestSignal }   // 128f-⑪
       );
     // A native agent that omits allow_once cannot be safely auto-approved: selecting allow_always would
     // widen the scope beyond Ruyi's acceptEdits policy. Fall back to the ordinary UI permission request.
@@ -1132,7 +1145,7 @@ async function handleKimiAcpPermissionRequest(params, context) {
     if (autoEditFallback) {
       acceptEditsAuto = false;
       decision = await requestNativePermission(
-        context.session.id, title, input, context.onEvent, permissionWaitMs(context.session.id, context.config, context.session), tier, undefined, { reg: context.reg, owner: context.reg?.executionOwner, signal: context.requestSignal }   // 128f-⑪
+        context.session.id, title, shown, context.onEvent, permissionWaitMs(context.session.id, context.config, context.session), tier, undefined, { reg: context.reg, owner: context.reg?.executionOwner, signal: context.requestSignal }   // 128f-⑪
       );
     }
     if (!decision || decision.behavior !== 'allow') {
@@ -2451,7 +2464,8 @@ async function runKimiAcpTurnPrepared(context) {
         const previousKind = record.kind;
         if (displayName) record.name = String(displayName);
         if (nativeInput && Object.keys(nativeInput).length) record.input = nativeInput;
-        if (record.content == null && update.content !== undefined) record.content = update.content;
+        // The text of a call grows, and each update replaces the last one. What comes with the values or at the end is not arguments any more.
+        if (update.content !== undefined && !Object.keys(record.input).length && !['completed', 'failed'].includes(String(update.status || ''))) record.content = update.content;
         if (update.kind) record.kind = String(update.kind);
         if (record.name !== previousName || record.input !== previousInput || record.kind !== previousKind) {
           onEvent({ type: 'tool_use_update', id, name: record.name, input: record.input, kind: record.kind || undefined });

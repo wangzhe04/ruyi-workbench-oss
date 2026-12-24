@@ -982,6 +982,7 @@
   "permission.plain.command": "在终端里运行这条命令：",
   "permission.plain.script": "运行一段 {{language}} 脚本：",
   "permission.plain.download": "从 {{url}} 下载，存成「{{file}}」",
+  "permission.plain.valuesUnknown": "{{verb}}：Kimi Code 没有说明这一步的具体内容",
   "permission.plain.onFile": "{{verb}}：「{{file}}」",
   "permission.plain.more": "……还有 {{count}} 行",
   "permission.plain.folder": "在文件夹：{{folder}}",

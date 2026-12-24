@@ -982,6 +982,7 @@
   "permission.plain.command": "Run this command in a terminal:",
   "permission.plain.script": "Run a {{language}} script:",
   "permission.plain.download": "Download from {{url}} and save it as “{{file}}”",
+  "permission.plain.valuesUnknown": "{{verb}}: Kimi Code did not say exactly what this step does",
   "permission.plain.onFile": "{{verb}}: “{{file}}”",
   "permission.plain.more": "…{{count}} more lines",
   "permission.plain.folder": "In folder: {{folder}}",
