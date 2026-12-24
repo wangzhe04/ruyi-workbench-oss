@@ -413,6 +413,7 @@ function walk(dir, acc, skip) {
       const kRemote = kimi && kimi.mcpServers && kimi.mcpServers['hyg-remote'];
       ok(kStdio && kStdio.env.GITHUB_TOKEN === GH && kStdio.args[2] === ARG_TOKEN && kRemote && kRemote.headers.Authorization === 'Bearer ' + BEARER_VAL
         && !readText(KIMI_FILE).includes(MASK) && !readText(KIMI_FILE).includes(REDACTED), '(f③) Kimi sync (mcp.json written by this save) carries real values, no masks (exists=' + fs.existsSync(KIMI_FILE) + ')');
+      for (let i = 0; i < 100 && !/add-json hyg-stdio/.test(readText(CLAUDE_LOG)); i++) await sleep(150);   // 保存不等 claude 那一步(unit/claude-connector-handover)
       const addJsonLines = readText(CLAUDE_LOG).split(/\r?\n/).filter(l => /add-json hyg-stdio/.test(l));
       ok(addJsonLines.length >= 1 && addJsonLines.every(l => l.includes(GH) && l.includes(ARG_TOKEN) && l.includes(DB_PW)),
         '(f③) claude mcp add-json from this save got the real env/args (' + addJsonLines.length + ' call(s))');

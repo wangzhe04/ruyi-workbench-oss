@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 197,
-    "providedSymbols": 5750,
-    "requiredSymbols": 5519,
+    "providedSymbols": 5755,
+    "requiredSymbols": 5520,
     "edges": 1245,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -559,8 +559,11 @@
         "bundledNodeExe",
         "classifyAgentMcpCandidate",
         "claudeInstallCandidates",
+        "claudeMcpSyncAsked",
+        "claudeMcpSyncChains",
         "claudeProbeCandidates",
         "claudeShimExeFor",
+        "claudeUserMcpServers",
         "cliPathsProvisionalActive",
         "cliPathsProvisionalScope",
         "cliPathsScopeEntered",
@@ -684,6 +687,7 @@
         "resolveKimiNpmEntry",
         "runWithProvisionalCliPaths",
         "safeSessionId",
+        "sameMcpEntry",
         "sanitizeLastUsedEngineRoute",
         "selectedAgentCli",
         "send",
@@ -702,6 +706,7 @@
         "syncAgentRolesToClaude",
         "syncClaudeCliSettings",
         "syncMcpServersToClaude",
+        "syncMcpServersToClaudeNow",
         "syncMcpServersToKimi",
         "syncMcpServersToKimiNow",
         "tokenMatches",
@@ -767,6 +772,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "DEFAULT_PORT",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DesktopLifetimeHooks",
           "kinds": [
             "read"
           ]
@@ -46427,6 +46439,7 @@
         "AGENT_LIMITS",
         "CONFIG_SCHEMA",
         "DEFAULT_PORT",
+        "DesktopLifetimeHooks",
         "InternalMcpHooks",
         "MAX_BODY_BYTES",
         "RUYI_EVENTS",

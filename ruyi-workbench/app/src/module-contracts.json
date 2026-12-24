@@ -523,8 +523,11 @@
         "bundledNodeExe",
         "classifyAgentMcpCandidate",
         "claudeInstallCandidates",
+        "claudeMcpSyncAsked",
+        "claudeMcpSyncChains",
         "claudeProbeCandidates",
         "claudeShimExeFor",
+        "claudeUserMcpServers",
         "cliPathsProvisionalActive",
         "cliPathsProvisionalScope",
         "cliPathsScopeEntered",
@@ -648,6 +651,7 @@
         "resolveKimiNpmEntry",
         "runWithProvisionalCliPaths",
         "safeSessionId",
+        "sameMcpEntry",
         "sanitizeLastUsedEngineRoute",
         "selectedAgentCli",
         "send",
@@ -666,6 +670,7 @@
         "syncAgentRolesToClaude",
         "syncClaudeCliSettings",
         "syncMcpServersToClaude",
+        "syncMcpServersToClaudeNow",
         "syncMcpServersToKimi",
         "syncMcpServersToKimiNow",
         "tokenMatches",
@@ -731,6 +736,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "DEFAULT_PORT",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DesktopLifetimeHooks",
           "kinds": [
             "read"
           ]
