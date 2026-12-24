@@ -169,6 +169,7 @@ const PAYLOAD_FILES = [
   'app/public/js/interaction-prompts.js',
   'app/public/js/permission-summary.js',
   'app/public/js/prompt-press.js',
+  'app/public/js/direct-question.js', // 3.3:interaction-prompts.js、steward-drawer.js 静态 import 它(连接器自己要问用户的窗口)
   'app/public/js/prompt-queue.js', // 135:interaction-prompts.js 静态 import 它,漏发即提问/权限弹窗全挂
   'app/public/js/presence-viewing.js', // 2026-10:interaction-prompts.js 静态 import 它(用户正看着的提问/权限,管家不插手),漏发即弹窗全挂
   'app/public/js/background-tray.js', // 135c:app.js 静态 import 它,漏发即整页白屏
