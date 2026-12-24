@@ -33,7 +33,6 @@
     "src/04jyz-motion-brief.js#create": 628,
     "src/13aq-work-data-native-adapters.js#create": 605,
     "src/05b-kimi-bridge.js#runKimiAcpTurnPrepared": 553,
-    "public/js/work-data-settings.js#mountWorkDataSettings": 521,
     "public/js/prompt-queue.js#createPromptQueue": 519,
     "src/01k-credential-vault.js#create": 507,
     "public/js/steward-chips.js#createQuickSwitchChips": 492,

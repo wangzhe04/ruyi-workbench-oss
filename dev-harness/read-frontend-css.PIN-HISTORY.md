@@ -1016,3 +1016,6 @@ semantic/both 两色;150 U5),其余各层逐字未动。算法自证:只把 stew
 
 // 新用户走查界面修复：css/layout.css（≤980 图标栏：线程标题钮改为只读屏收起而非 display:none、折叠分组的色点照常列出、读数提示收成一颗点）
 // 与 css/views/chat-shell.css（任务条停更态、带按钮的提示条）。将这两层替回 HEAD 复现前值 eb27bf72…（算法自证已做）。D51 和 F3 均已按新值重钉。
+
+// 右栏抽屉档（≤1180）：css/layout.css 加一条 `.app-shell .tool-pane { bottom: var(--side-clear, 0px) }`，抽屉只盖到输入区上沿。
+// 前值 ff89dec0…（算法自证未单独做：只加了这一条规则，其余各层未动）。
