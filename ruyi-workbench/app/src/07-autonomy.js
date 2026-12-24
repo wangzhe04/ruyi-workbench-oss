@@ -1929,8 +1929,9 @@ function httpRequestInternalTargetReason(toolName, input) {
   if (input.internal) return 'internal_target';
   let host = '';
   try { host = new URL(String(input.url == null ? '' : input.url).trim()).host; } catch { return ''; }
-  const said = Object.entries(input.headers && typeof input.headers === 'object' ? input.headers : {}).find(([name]) => name.trim().toLowerCase() === 'host');
-  if (said && String(said[1]).trim().toLowerCase() !== host) return 'internal_target';
+  // Every spelling counts: of `Host` and `host` in one call Node sends the last one.
+  const said = Object.entries(input.headers && typeof input.headers === 'object' ? input.headers : {}).filter(([name]) => name.trim().toLowerCase() === 'host');
+  if (said.some(([, value]) => String(value).trim().toLowerCase() !== host)) return 'internal_target';
   return host && providerBaseIsLocalOrLan('http://' + host) ? 'internal_target' : '';
 }
 // 数据目录可以叫别的名字(RUYI_HOME、便携版、用户自己选的位置),06i 那张表按默认名认就全漏了:走查里 Get-Content <数据根>\config.json 一声不问就读了。

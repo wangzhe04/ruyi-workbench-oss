@@ -3466,7 +3466,7 @@ const NETWORK_TOOL_HANDLERS = {
       const headers = Object.fromEntries(Object.entries(args.headers && typeof args.headers === 'object' ? args.headers : {}).filter(([name]) => !/^\s*(?:content-length|transfer-encoding)\s*$/i.test(name)));
       const internal = args.internal === true || args.internal === 'true';
       // 缺省 4 万字符:排查接口够看;整页 20 万字符一次就占掉半个上下文。要更多由 maxBodyChars 指定。
-      return httpRequest({ ...args, headers, maxBodyChars: args.maxBodyChars ?? 40000 }, { signal: ctx && ctx.signal, addressesFor: (u, proxy) => httpRequestAddresses(u, proxy, internal) });
+      return httpRequest({ ...args, headers, maxBodyChars: args.maxBodyChars ?? 40000 }, { signal: ctx && ctx.signal, addressesFor: (u, proxy) => httpRequestAddresses(u, proxy, internal, args.timeoutMs) });
   } },
   http_download: { paths: "write", guardNote: '', handler: async (args, ctx) => {
     // v1.1-W2 (T1) http_download(url, dest, maxBytes=100MB,上限即 100MB): 下载文件到工作区。复用 web_fetch 的 SSRF 全套护栏
@@ -3766,19 +3766,30 @@ function addressOfThisComputer(address) {
 //     permission gate treats the call like one to the address itself (07 httpRequestInternalTargetReason).
 // Redirects are not followed by the tool, so the next address comes back here as a call of its own.
 // Behind a proxy the proxy looks the name up again and nothing can be pinned. The answer of this computer is still judged; a name that
-// only the proxy knows is let through, but not with the port of Ruyi.
-async function httpRequestAddresses(u, proxy, internal) {
+// only the proxy knows is let through, but not with the port of Ruyi. A DNS that does not answer at all (usual in networks that only let
+// the proxy out) counts as "unknown here" after a second: the time of the request belongs to the request.
+const PROXIED_LOOKUP_WAIT_MS = 1000;
+const FAKE_IP = /^198\.1[89]\./;   // 198.18.0.0/15: "the proxy program on this computer will know". Where that leads cannot be seen here.
+async function httpRequestAddresses(u, proxy, internal, timeoutMs) {
   const host = u.hostname.replace(/^\[|\]$/g, '');
   if (require('net').isIP(host)) return {};   // an address says itself where it leads: judged by the gate and httpRequestTargetsWorkbench
-  let found = [];
-  try { found = await require('dns').promises.lookup(host, { all: true }); } catch (error) { if (!proxy) throw error; }
-  // 198.18.0.0/15 stands for "the proxy program on this computer will know" (fake IP): where that leads cannot be seen here.
-  const own = row => addressOfThisComputer(row.address) || /^198\.1[89]\./.test(row.address);
+  let found = [], timer = null;
+  const answer = require('dns').promises.lookup(host, { all: true });
+  if (!proxy) found = await answer;
+  else {
+    const wait = Math.min(PROXIED_LOOKUP_WAIT_MS, (Number(timeoutMs) || Infinity) / 3);
+    found = await Promise.race([answer.catch(() => []), new Promise(resolve => { timer = setTimeout(resolve, wait, []); })]);
+    clearTimeout(timer);
+  }
+  // Such a program that also speaks IPv6 answers with an fc00::/7 address of its own beside the 198.18 one. That is not the local
+  // network, and the connection does not need it: it goes to the 198.18 address alone, so nobody can hide a real one there.
+  if (found.some(row => FAKE_IP.test(row.address))) found = found.filter(row => !/^f[cd][0-9a-f]{2}:/i.test(row.address));
+  const own = row => addressOfThisComputer(row.address) || FAKE_IP.test(row.address);
   if (isWorkbenchPort(u) && (found.some(own) || (proxy && u.port))) return { refused: httpRequestOwnServer() };
   const inside = found.find(isPrivateAddress);
   if (inside && !internal && !providerBaseIsLocalOrLan('http://' + u.host)) {
-    return { refused: { ok: false, code: 'internal_target', failClass: 'blocked', error: `${host} 指向本机或内网的地址 ${inside.address},这次没有发送`,
-      hint: '确实要访问这个本机 / 内网服务,就原样再调一次并加 internal:true(需要确认的模式下会先问用户)' } };
+    return { refused: { ok: false, code: 'internal_target', failClass: 'blocked', error: `按这台电脑的 DNS,${host} 指向本机或内网的地址 ${inside.address},这次没有发送`,
+      hint: '确实要访问这个本机 / 内网服务,或者这只是 DNS 屏蔽了一个外网名字' + (proxy ? '(请求照样会经代理送出)' : '') + ',就原样再调一次并加 internal:true(需要确认的模式下会先问用户)' } };
   }
   return proxy ? {} : { pin: found };
 }

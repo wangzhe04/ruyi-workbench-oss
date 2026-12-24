@@ -27,11 +27,13 @@ const row = address => ({ address, family: address.includes(':') ? 6 : 4 });
 const ANSWERS = {
   'loop.example': ['127.0.0.1'], 'loop6.example': ['::1'], 'mapped.example': ['::ffff:127.0.0.1'], 'zero.example': ['0.0.0.0'],
   'mixed.example': ['203.0.113.7', '127.0.0.1'], 'router.example': ['192.168.1.1'], 'metadata.example': ['169.254.169.254'],
-  'fake-ip.example': ['198.18.0.7'], 'public.example': ['203.0.113.7', '203.0.113.8'], 'card.example': ownAddress ? [ownAddress] : [],
+  'fake-ip.example': ['198.18.0.7'], 'fake-ip6.example': ['198.18.0.7', 'fc00::7'], 'fake-and-real.example': ['198.18.0.7', '192.168.1.1'], 'ula.example': ['fd12:3456::7'], 'public.example': ['203.0.113.7', '203.0.113.8'], 'card.example': ownAddress ? [ownAddress] : [],
 };
 const lookedUp = [];
+let silent = false;   // a DNS that gives no answer for a long time
 async function answer(host) {
   lookedUp.push(host);
+  if (silent) await new Promise(done => setTimeout(done, 6000).unref());
   const rows = (ANSWERS[host] || []).map(row);
   if (!rows.length) throw Object.assign(new Error(`getaddrinfo ENOTFOUND ${host}`), { code: 'ENOTFOUND', hostname: host });
   return rows;
@@ -66,7 +68,7 @@ before(async () => {
   proxyPort = await serve(got.proxy, (req, res) => res.end('through the proxy'));
   process.env.WCW_PORT = String(ownPort);
 });
-beforeEach(() => { for (const list of Object.values(got)) list.length = 0; lookedUp.length = 0; second = null; for (const key of ['HTTP_PROXY', 'HTTPS_PROXY']) delete process.env[key]; });
+beforeEach(() => { for (const list of Object.values(got)) list.length = 0; lookedUp.length = 0; second = null; silent = false; for (const key of ['HTTP_PROXY', 'HTTPS_PROXY']) delete process.env[key]; });
 after(() => {
   dns.promises.lookup = real.promise; dns.lookup = real.callback;
   for (const server of servers) { server.closeAllConnections?.(); server.close(); }
@@ -128,6 +130,30 @@ test('[C2] a public name: every address found is handed to the connection, on a 
   assert.deepEqual(rows.map(one => one.address), ANSWERS['public.example']);
 });
 
+test('[C3] a proxy program with fake addresses that also speaks IPv6: a public name is not internal, and the connection goes to its 198.18 address alone', async () => {
+  const request = http.request, seen = [];
+  http.request = (u, opts) => { seen.push(opts); return request({ host: '127.0.0.1', port: otherPort, path: '/' }); };
+  try { assert.notEqual((await ask({ url: 'http://fake-ip6.example/', timeoutMs: 1000 })).code, 'internal_target'); } finally { http.request = request; }
+  const rows = await new Promise((done, fail) => seen[0].lookup('fake-ip6.example', { all: true }, (error, list) => (error ? fail(error) : done(list))));
+  assert.deepEqual(rows.map(one => one.address), ['198.18.0.7']);
+  for (const name of ['fake-and-real', 'ula']) refused(await ask({ url: `http://${name}.example/` }), 'internal_target', name);
+  refused(await ask({ url: `http://fake-ip6.example:${ownPort}/` }), undefined, 'the port of Ruyi');
+});
+
+test('[D2] behind a proxy: a DNS that is silent does not use up the time of the request; an address that it makes up is called by its name', async () => {
+  process.env.HTTP_PROXY = `http://127.0.0.1:${proxyPort}`;
+  silent = true;
+  const began = Date.now(), sent = await ask({ url: 'http://public.example/z', timeoutMs: 5000 });
+  assert.equal(sent.body, 'through the proxy', JSON.stringify(sent)); assert.ok(Date.now() - began < 4000, String(Date.now() - began));
+  assert.equal((await ask({ url: 'http://public.example/z', timeoutMs: 1000 })).body, 'through the proxy', 'a short limit is not used up either');
+  refused(await ask({ url: `http://public.example:${ownPort}/`, internal: true }), undefined, 'the port of Ruyi');
+  silent = false;
+  assert.equal((await ask({ url: 'http://fake-ip6.example/' })).body, 'through the proxy');
+  const blocked = await ask({ url: 'http://zero.example/' });   // names that the DNS of this computer blocks
+  refused(blocked, 'internal_target', 'zero'); assert.match(blocked.error, /按这台电脑的 DNS/); assert.match(blocked.hint, /经代理/);
+  assert.equal((await ask({ url: 'http://zero.example/', internal: true })).body, 'through the proxy');
+});
+
 test('[D1] behind a proxy: what this computer knows is judged, what only the proxy knows is let through, but never with the port of Ruyi', async () => {
   process.env.HTTP_PROXY = `http://127.0.0.1:${proxyPort}`;
   assert.equal((await ask({ url: 'http://only-the-proxy-knows.example/x' })).body, 'through the proxy');
@@ -161,6 +187,7 @@ test('[G1] smart auto asks: internal:true, a Host header that differs, and the s
   assert.equal(gate({ ...call, internal: true }), 'ask');
   assert.equal(gate({ ...call, headers: { hOsT: '127.0.0.1:8765' } }), 'ask');
   assert.equal(gate({ ...call, headers: { Host: 'loop.example', accept: '*/*' } }), 'allow');
+  for (const headers of [{ Host: 'loop.example', host: '127.0.0.1:8765' }, { host: '127.0.0.1:8765', Host: 'loop.example' }]) assert.equal(gate({ ...call, headers }), 'ask', 'Node sends the last one: ' + JSON.stringify(headers));
   for (const args of [{ url: 'http://169.254.169.254/' }, { ...call, internal: true }]) assert.equal(gate({ name: 'http_request', arguments: args }, 'tool_invoke_exec'), 'ask', JSON.stringify(args));
   assert.equal(gate({ name: 'http_request', arguments: call }, 'tool_invoke_exec'), 'allow');
   assert.equal(gate({ ...call, internal: true }, 'mcp__ruyi__http_request'), 'ask');
