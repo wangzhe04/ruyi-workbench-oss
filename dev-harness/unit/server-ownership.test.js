@@ -170,8 +170,8 @@ test('a holder that answers, or that nobody knows, is refused at once; one that 
   } finally { web.close(); stuck.close(); }
 });
 // runtime.json stays on the disk after a shutdown of Windows. Its number may then belong to a service, and a power cut can
-// leave the file empty. A record with processStartFileTime was written by a version that holds the lock, and this start
-// holds that lock itself, so whoever has the number now is not a server of this folder.
+// leave the file empty. A record with processStartFileTime, or of version 3.1 or later, was written by a version that holds
+// the lock, and this start holds that lock itself, so whoever has the number now is not a server of this folder.
 test('a start is not stopped by the number of a present version or by a damaged record; the lock still decides', async () => {
   const other = idle();
   const numbers = [other.pid, ...(process.platform === 'win32' ? [4] : [])]; // 4: the Windows kernel, which refuses the question
@@ -184,7 +184,14 @@ test('a start is not stopped by the number of a present version or by a damaged 
     finally { await lease.release(); }
   }
   // Records that do not show a version with the lock keep the strict check.
-  for (const [name, value, code] of [['old-version', { pid: other.pid }, 'DATA_ROOT_IN_USE'], ['bad-stamp', { pid: other.pid, processStartFileTime: 'x' }, 'DATA_ROOT_IN_USE'],
+  // A server that could not read its own start time (PowerShell blocked or too slow) wrote no processStartFileTime. Its
+  // version shows the lock as well. Windows only: elsewhere the name of the lock can differ between versions of Node.
+  if (process.platform === 'win32') for (const [name, value] of [['rc', { pid: other.pid, version: '3.1.0-rc.1' }], ['kernel', { pid: 4, version: '3.2.0' }],
+    ['later', { pid: other.pid, version: '4.0.0' }]]) {
+    const dir = path.join(root, 'no-stamp-' + name); record(dir, value);
+    await (await ownership.acquire([dir])).release();
+  }
+  for (const [name, value, code] of [['old-version', { pid: other.pid }, 'DATA_ROOT_IN_USE'], ['3.0', { pid: other.pid, version: '3.0.3' }, 'DATA_ROOT_IN_USE'], ['bad-stamp', { pid: other.pid, processStartFileTime: 'x' }, 'DATA_ROOT_IN_USE'],
     ['no-pid', { port: 8765 }, 'DATA_ROOT_OWNER_UNKNOWN'], ['not-an-object', 'null', 'DATA_ROOT_OWNER_UNKNOWN']]) {
     const dir = path.join(root, 'strict-' + name); record(dir, value);
     await assert.rejects(ownership.acquire([dir]), { code }, name);

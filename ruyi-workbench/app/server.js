@@ -2739,9 +2739,11 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
       throw ownershipError('DATA_ROOT_OWNER_UNKNOWN', '无法确认数据目录中旧服务的身份；为保护任务，本次没有执行启动恢复。请先确认旧服务已退出并检查 runtime.json。 / Previous data directory owner is unknown.');
     }
     if (record.pid === process.pid) return;
-    // Only versions that hold the lock write processStartFileTime, and the lock is held by this start now. Whatever has
-    // that number today, a Windows service after a restart perhaps, is not a server of this folder.
+    // Only versions that hold the lock write processStartFileTime, and every version from 3.1 on holds it, also one that
+    // could not read its own start time. The lock is held by this start now, so whatever has that number today, a Windows
+    // service after a restart perhaps, is not a server of this folder. By version on Windows only: see endpointFor.
     if (typeof record.processStartFileTime === 'string' && windowsFileTime.test(record.processStartFileTime)) return;
+    if (process.platform === 'win32' && /^(3\.[1-9]|[4-9]\.)/.test(record.version)) return;
     try { process.kill(record.pid, 0); }
     catch (error) { if (error.code === 'ESRCH') return; } // EPERM and all other uncertainty fail closed.
     if (process.platform === 'win32' && !Object.hasOwn(record, 'processStartFileTime')
