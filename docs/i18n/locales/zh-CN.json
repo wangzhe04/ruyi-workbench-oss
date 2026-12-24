@@ -1568,7 +1568,7 @@
   "migration.ref.remove": "新版里没有对应文件：移除这一条",
   "migration.ref.manual": "请在设置里手动改（这一项不自动改写）",
   "migration.recycle.title": "把老版本移到回收站？",
-  "migration.recycle.body": "整个文件夹 {{root}}（如意 {{version}}）会连同里面的所有内容移进系统回收站，需要时可以从回收站还原。数据（线程、记忆、设置）不在里面。里面如果有你在用的工作文件夹，或有不属于安装包的文件，如意不会移动它，会告诉你是哪些。",
+  "migration.recycle.body": "整个文件夹 {{root}}（如意 {{version}}）会连同里面的所有内容移进系统回收站，需要时可以从回收站还原。数据（线程、记忆、设置）不在里面。如意只检查两件事：里面有没有你在用的工作文件夹，最外层有没有不属于安装包的内容；有就不移动，并告诉你是哪些。更里面的文件夹不检查，如果你往里面放过自己的文件，请先打开看一下。",
   "migration.toast.saved": "已保存",
   "migration.toast.imported": "已导入",
   "migration.toast.importedCount.one": "已导入 {{count}} 项",

@@ -1568,7 +1568,7 @@
   "migration.ref.remove": "No matching file in this version: remove this entry",
   "migration.ref.manual": "Change this one by hand in Settings (not rewritten automatically)",
   "migration.recycle.title": "Move the older version to the Recycle Bin?",
-  "migration.recycle.body": "The whole folder {{root}} (Ruyi {{version}}) will be moved to the system Recycle Bin with everything in it, and can be restored from there. Your data (threads, memory, settings) is not in it. If a work folder you use lies in it, or files that do not belong to the package, Ruyi does not move it and tells you which.",
+  "migration.recycle.body": "The whole folder {{root}} (Ruyi {{version}}) will be moved to the system Recycle Bin with everything in it, and can be restored from there. Your data (threads, memory, settings) is not in it. Ruyi checks two things only: whether a work folder you use lies in it, and whether anything at its top level does not belong to the package. If so, it does not move the folder and tells you what it found. The folders further inside are not checked, so look there first if you may have put files of your own in them.",
   "migration.toast.saved": "Saved",
   "migration.toast.imported": "Imported",
   "migration.toast.importedCount.one": "Imported {{count}} item",

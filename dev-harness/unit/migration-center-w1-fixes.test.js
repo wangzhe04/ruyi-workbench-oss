@@ -242,5 +242,6 @@ test('[R4] every file and folder the packager puts at the top is known, and the 
   for (const language of ['zh-CN', 'en-US']) {
     const words = JSON.parse(read(path.join(repo, 'ruyi-workbench', 'app', 'public', 'locales', language + '.json')));
     assert.match(words['migration.error.contains_workspace'], /\{\{folder\}\}/); assert.match(words['migration.error.unknown_entries'], /\{\{names\}\}/); assert.ok(words['migration.error.no_recycle_bin']); assert.match(words['migration.recycle.body'], /\{\{root\}\}/);
+    assert.match(words['migration.recycle.body'], language === 'zh-CN' ? /更里面的文件夹不检查/ : /further inside are not checked/, 'only the top level is compared, and the question says so');
   }
 });
