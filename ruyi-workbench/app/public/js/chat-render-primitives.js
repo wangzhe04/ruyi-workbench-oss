@@ -314,6 +314,36 @@ function conversationFilePath(href) {
   return raw.replace(/^\/([a-z]:[\\/])/i, '$1').replace(/(:\d+){1,2}$/, '');
 }
 
+// 一条消息发出去时带的附件，放回输入框用。去掉 previewUrl：托盘缩略图的 blob URL 只在原页面里有效，早被释放了。
+const sentAttachments = msg => (Array.isArray(msg?.attachments) ? msg.attachments : [])
+  .filter(a => a && (a.name || a.path))
+  .map(a => { const { previewUrl: _dead, ...rest } = a; return rest; });
+// 回溯撤掉的那一轮，服务端还回来的是哪几句（02 lastUserText 同一条规矩：连着发、被顶掉的几句算一起），附件就取哪几句的。
+export function rewoundAttachments(messages, msg, turnSeq) {
+  const turn = (messages || []).filter(m => m?.role === 'user' && Number(m.turnSeq) === turnSeq);
+  const given = turn[0]?.overtaken ? turn.filter((m, i) => m.overtaken || !turn[i - 1] || turn[i - 1].overtaken) : [turn[0] || msg];
+  return given.flatMap(sentAttachments);
+}
+// 发过的一句话连同附件回到输入框：排在已经写着的字前面，不盖掉。input 事件让草稿存盘、「发送 / 插话 / 停止」按新内容切态。
+function backInTheBox({ $, state, autoGrow, renderAttachments }, text, files) {
+  const box = $('promptInput'), typed = String(box.value || '');
+  if (text) box.value = text + (typed.trim() ? '\n' + typed : '');
+  autoGrow(box);
+  const key = a => String(a.id || a.path || a.name || ''), have = new Set((state.attachments || []).map(key));
+  const missing = files.filter(a => !have.has(key(a)));
+  if (missing.length) { state.attachments.push(...missing); renderAttachments(); }
+  box.dispatchEvent(new Event('input', { bubbles: true }));
+  box.focus();
+}
+// 那条线程正开着就现在做；人已经去了别的线程，等它再打开时做（那时输入框与托盘已经换成它自己的）。
+function whenThreadIsOpen(state, id, run) {
+  if (state.currentSession?.id === id) { run(); return; }
+  document.addEventListener('ruyi:thread-shown', function shown() {
+    if (state.currentSession?.id !== id) return;
+    document.removeEventListener('ruyi:thread-shown', shown); run();
+  });
+}
+
 export function createChatRenderPrimitives(deps = {}) {
   const {
     $,
@@ -1489,27 +1519,13 @@ export function createChatRenderPrimitives(deps = {}) {
     copy.onclick = () => { copyDisclosure(copy, { kind: 'message', localText: () => msg.content || '' }); };
     bar.appendChild(copy); addPlainCopyAction(bar, copy, { kind: 'message', localText: () => msg.content || '' });
     if (msg.role === 'user') {
-      // F9:这条消息发出去时带的附件。重试 / 编辑重发都要带上 —— 修前只重发文字,附件丢了。
-      // 去掉 previewUrl(托盘缩略图的 blob URL 只在原页面生命周期里有效,早被释放了)。
-      const sentAttachments = () => (Array.isArray(msg.attachments) ? msg.attachments : [])
-        .filter(a => a && (a.name || a.path))
-        .map(a => { const { previewUrl: _dead, ...rest } = a; return rest; });
+      // F9:重试 / 编辑重发都要带上这条消息发出去时带的附件 —— 修前只重发文字,附件丢了。
       const edit = el('button', '', t('chat.editResend'));
       edit.onclick = () => {
         const box = $('promptInput');
         // 输入框里已经有一段没发出去的草稿:不覆盖它(修前一点就整段盖掉,草稿没了)。说一句,把光标留给用户自己决定。
         if (String(box.value || '').trim()) { toast(t('chat.editResendKeepDraft'), ''); box.focus(); return; }
-        box.value = msg.content || ''; autoGrow(box);
-        const restored = sentAttachments();
-        if (restored.length) {
-          const key = a => String(a.id || a.path || a.name || '');
-          const have = new Set((state.attachments || []).map(key));
-          for (const a of restored) if (!have.has(key(a))) state.attachments.push(a);
-          renderAttachments();
-        }
-        // 触发 input:草稿存盘、「发送 / 插话 / 停止」按钮按新内容切态(直接改 value 不会发 input)。
-        box.dispatchEvent(new Event('input', { bubbles: true }));
-        box.focus();
+        backInTheBox({ $, state, autoGrow, renderAttachments }, msg.content || '', sentAttachments(msg));
       };
       const retry = el('button', '', t('chat.retry'));
       retry.dataset.act = 'retry';   // 错误卡上的「重试」按的就是它（session-experience.js retryLastTurn）
@@ -1519,7 +1535,7 @@ export function createChatRenderPrimitives(deps = {}) {
         const busy = state.streaming || Boolean(relay && state.currentSession && relay.sessionId === state.currentSession.id && relay.live === true);
         if (busy) { toast(t('chat.retryWaitTurn'), ''); return; }
         // 显式给 attachments(哪怕是空数组):不去动、也不会误带输入框托盘里别的附件。
-        sendPrompt(msg.content || '', { attachments: sentAttachments() });
+        sendPrompt(msg.content || '', { attachments: sentAttachments(msg) });
       };
       bar.append(edit, retry);
       // v0.8-S4b B2: 「⏪ 回溯到此处」— rewind the conversation to just before this message.
@@ -1664,7 +1680,7 @@ export function createChatRenderPrimitives(deps = {}) {
     const sid = state.currentSession?.id;
     const targetTurnSeq = turnSeqForUserMessage(msg);
     if (!sid || targetTurnSeq == null) { toast(t("toast.rewindNoTurn"), 'err'); return; }
-    const { turns, fileCount } = rewindImpact(msg);
+    const { turns, fileCount } = rewindImpact(msg), files = rewoundAttachments(state.currentSession.messages, msg, targetTurnSeq);
     const body = el('div');
     body.append(el('p', '', tCount('chat.rewindConfirm', turns, { turns })));   // 英文 1 turn / N turns
     const preview = el('div', 'rewind-preview'); preview.textContent = (msg.content || '').slice(0, 300);
@@ -1699,9 +1715,10 @@ export function createChatRenderPrimitives(deps = {}) {
         toast(t("toast.rewindFail", { p1: apiErrText(r && r.error) || t('common.unknownError') }), 'err');
         return;
       }
+      // 撤掉的那句话连附件一起还回来，赶在下面的重读之前：等它回来，人可能已经去了别的线程。
+      whenThreadIsOpen(state, sid, () => backInTheBox({ $, state, autoGrow, renderAttachments }, String(r.lastUserText || ''), files));
       // The truncation is already on disk from here on: reload failures must not read as a failure.
       await refreshAfterRewind(sid);
-      if (r.lastUserText != null) { $('promptInput').value = r.lastUserText; autoGrow($('promptInput')); $('promptInput').focus(); }
       const reverted = (r.filesReverted || []).length;
       const failed = (r.filesFailed || []).length;
       let m = t('chat.rewindToast', { removed: r.removedTurns || 0 });
