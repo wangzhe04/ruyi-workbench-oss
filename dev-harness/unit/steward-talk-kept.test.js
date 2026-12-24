@@ -533,6 +533,17 @@ test('the end of an answer, its buttons too, is in sight; a person who reads fur
   assert.equal(feed.scrollTop, 40);
 });
 
+test('a window that gets smaller keeps the end in view for a person who was there, and leaves everybody else alone', async () => {
+  const sized = []; globalThis.ResizeObserver = class { constructor(run) { this.run = run; } observe(node) { if (node === page.feed) sized.push(this.run); } disconnect() {} };
+  await open();
+  const { feed } = page, end = () => feed.scrollHeight - feed.clientHeight, smaller = async height => { feed.clientHeight = height; sized.at(-1)(); await tick(5); };
+  for (let i = 0; i < 12; i++) page.conversation.appendSteward('line ' + i, '');
+  await tick(1); await smaller(90);
+  assert.equal(feed.scrollTop, end(), 'without a new line in the talk');
+  feed.scrollTop = 40; await tick(1); await smaller(60);
+  assert.equal(feed.scrollTop, 40, 'who reads further up stays there');
+});
+
 test('who has not scrolled is at the end, also when the box he types in grows and the conversation gets lower', async () => {
   const { feed } = page, end = () => feed.scrollHeight - feed.clientHeight;
   for (let i = 0; i < 12; i++) page.conversation.appendSteward('line ' + i, '');

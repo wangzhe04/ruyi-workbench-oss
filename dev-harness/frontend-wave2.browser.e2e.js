@@ -294,6 +294,24 @@ function fireAndForget(fx, pathname, body) {
         `F4.9 输入框变宽后高度自己重量（窄宽 ${regrow.narrow}px → 放宽后 ${regrow.wide}px，中间没有任何 input 事件；宽 ${regrow.w}px）`);
     });
 
+    /* ═════════ F12：窗口拉小，对话的末尾还在眼前（3.3） ═════════ */
+    await phase('F12', async () => {
+      for (const [lens, box] of [['classic', 'messages'], ['steward', 'stewardFeed']]) {
+        ok(Boolean(await fx.setLens(lens)), `F12.${lens} 视角`);
+        await fx.resize(1400, 900);
+        const left = () => ev(`(() => { const b = document.getElementById('${box}'); return Math.round(b.scrollHeight - b.scrollTop - b.clientHeight); })()`);
+        await ev(`(() => { const b = document.getElementById('${box}'), lines = document.createElement('div'); lines.id = 'f12'; for (let i = 0; i < 60; i++) { const p = document.createElement('p'); p.textContent = '一行会折的字 '.repeat(20); lines.append(p); } b.append(lines); b.scrollTop = b.scrollHeight; return true; })()`);
+        await sleep(300);
+        await fx.resize(760, 560); await sleep(400);
+        ok(await left() <= 2, `F12.${lens}.1 在末尾的人，窗口拉小之后还在末尾（差 ${await left()}px）`);
+        await ev(`document.getElementById('${box}').scrollTop = 300, true`); await sleep(300);
+        await fx.resize(1000, 640); await sleep(400);
+        ok(await left() > 200, `F12.${lens}.2 往上翻着看的人不被拉走（差 ${await left()}px）`);
+        await ev(`document.getElementById('f12').remove(), true`);
+      }
+      await fx.setLens('classic'); await fx.resize(1280, 900);
+    });
+
     /* ═════════ F7a／F8：设置页 ═════════ */
     await phase('F7aF8', async () => {
       await setLocale('zh-CN');

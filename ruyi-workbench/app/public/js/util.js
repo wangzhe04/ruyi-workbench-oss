@@ -354,6 +354,11 @@ export function autoGrow(ta) {
   ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 260) + 'px';
   watchGrowWidth(ta);
 }
+// 框的大小变了（窗口拉小、输入框长高、右栏打开）：work 放到下一帧，在通知里当场改版面浏览器会报「ResizeObserver loop」。
+// 两条对话流用它跟住末尾：这时没有滚动事件，修前最后几行和它们的按钮就留在输入框背后。
+export function whenResized(node, work) {
+  if (node && typeof ResizeObserver === 'function') new ResizeObserver(() => requestAnimationFrame(work)).observe(node);
+}
 // W2-F4：高度是按【当时的宽度】量的。回合进行中输入框被工具键挤窄时，占位符/长句折成很多行，autoGrow 量到的是窄宽下的高度
 // （实测停在 144px）；发送后下拉收起、输入框变宽，但没人再量 —— 高度就卡在那，要等下一次 input。
 // 所以每个量过的输入框挂一只 ResizeObserver：每次量高度时记下「按多宽量的」，观察者发现宽度与那个记录不同才重量一次
