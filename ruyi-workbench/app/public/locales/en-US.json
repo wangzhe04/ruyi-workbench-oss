@@ -3417,7 +3417,6 @@
   "error.code.rlinkUnavailable": "The project or preview is unavailable. Refresh and try again.",
   "error.code.rlinkStale": "Files changed or went missing. Verify them before reuse.",
   "error.code.rlinkDisabled": "HyperLink is unavailable. Check privacy mode and Toolbox discovery.",
-  "error.code.rlinkProtected": "Plaintext history is unavailable while work data is protected.",
   "error.code.rlinkConflict": "The track changed. Check its latest revision before choosing again.",
   "error.code.rlinkAnchor": "Check the primary clip, cue and source frame. Keep the anchor within the selected layers.",
   "error.code.rlinkDependency": "Linked layers need review. Check the full timeline and the affected range first.",
