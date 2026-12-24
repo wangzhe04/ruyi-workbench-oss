@@ -22393,6 +22393,7 @@ async function createSession({ title, cwd, origin, engineRoute, identity }) {
   return session;
 }
 
+// ThreadHooks.keepWords(session, owner, { body, error })  收下的话在回合开始之前就没有了回合:记进线程(13br;10 的收尾调)。
 // ThreadHooks.say(req, res)  人对线程说话的唯一入口,由 13br 填(它要够到引擎、待决与仲裁器,路由在它前面)。
 const ThreadHooks = {};
 
@@ -31141,7 +31142,8 @@ function registerUserQuestion(sessionId, questionId, questions, onEvent, timeout
   const normalized = normalizeUserQuestions(questions);
   if (!normalized.length) return null;
   const questionContext = normalizeQuestionContext(context);
-  const entry = { sessionId, questions: normalized, timer: null, deliver: null };
+  // check(answer): given by the one who asks; a refusal { ok: false, reason, message, params } is told to the one who answers and nothing is settled (13d).
+  const entry = { sessionId, questions: normalized, timer: null, deliver: null, check: origin.check };
   entry.deliver = (answer, opts = {}) => {
     if (pendingQuestions.get(id) !== entry) return false;
     let accepted = false;
@@ -34289,6 +34291,8 @@ function isClaudeResumeMissingError(text) {
     || /session(?:\s+ID)?[\s\S]{0,120}(?:not found|does not exist)/i.test(s);
 }
 
+// 停下来的回合没有回答:给模型看的历史里要说一声,不然那句话读起来还等着它去做。
+const UNANSWERED_NOTE = '[stopped before answering]';
 function buildClaudeRecoveryHistory(messages) {
   const source = (Array.isArray(messages) ? messages : []).filter(m => m && (
     m.role === 'user' || m.role === 'assistant' || (m.role === 'system' && m.source === 'compact')
@@ -34299,7 +34303,7 @@ function buildClaudeRecoveryHistory(messages) {
   let omitted = false;
   for (let i = source.length - 1; i >= 0; i--) {
     const m = source[i];
-    let content = String(m.content || '').trim();
+    let content = String(m.content || '').trim() || (m.role === 'user' ? (m.attachments || []).map(file => `[file: ${file?.name || ''}]`).join('\n') : m.source === 'aborted' ? UNANSWERED_NOTE : '');
     if (!content) continue;
     if (content.length > CLAUDE_RECOVERY_MESSAGE_CHARS) content = content.slice(0, CLAUDE_RECOVERY_MESSAGE_CHARS) + '\n[message truncated]';
     const label = m.role === 'assistant' ? 'assistant' : (m.role === 'system' ? 'system-context-management' : 'user');
@@ -53370,10 +53374,13 @@ function kimiAcpElicitationQuestion(key, schema, required, message, fieldIndex) 
   return row;
 }
 
-function kimiAcpElicitationValue(row, answer) {
+function kimiAcpElicitationValue(row, answers) {
+  const answer = (answers || []).find(item => item && item.questionId === row.ui.id);
+  // need / limit: the rule that the value breaks. The person reads it in plain words (question.value_invalid).
+  const wrong = (text, need, limit) => Object.assign(kimiAcpRequestError(-32602, `${row.key} ${text}`), { need, limit });
   if (!answer || typeof answer !== 'object') {
     if (!row.required) return { present: false };
-    throw kimiAcpRequestError(-32602, `${row.key} is required`);
+    throw wrong('is required', 'required');
   }
   const selected = Array.isArray(answer && answer.selectedOptionIds) ? answer.selectedOptionIds : [];
   if (selected.includes(row.skipId.slice(0, 80))) return { present: false };
@@ -53382,31 +53389,40 @@ function kimiAcpElicitationValue(row, answer) {
   else if (selected.length && row.values.has(selected[0])) value = row.values.get(selected[0]);
   else value = String(answer && answer.otherText || (answer && answer.answer && answer.answer[0]) || '');
   if (row.type !== 'array' && row.values.size && !selected.some(id => row.values.has(id))) {
-    throw kimiAcpRequestError(-32602, `${row.key} must use one of the offered values`);
+    throw wrong('must use one of the offered values', 'choice');
   }
   const schema = row.schema || {};
   if (row.type === 'number' || row.type === 'integer') {
     const number = Number(value);
-    if (!Number.isFinite(number) || (row.type === 'integer' && !Number.isInteger(number))) throw kimiAcpRequestError(-32602, `${row.key} must be a valid ${row.type}`);
-    if (schema.minimum != null && number < Number(schema.minimum)) throw kimiAcpRequestError(-32602, `${row.key} is below its minimum`);
-    if (schema.maximum != null && number > Number(schema.maximum)) throw kimiAcpRequestError(-32602, `${row.key} exceeds its maximum`);
+    if (!Number.isFinite(number) || (row.type === 'integer' && !Number.isInteger(number))) throw wrong(`must be a valid ${row.type}`, row.type);
+    if (schema.minimum != null && number < Number(schema.minimum)) throw wrong('is below its minimum', 'min', schema.minimum);
+    if (schema.maximum != null && number > Number(schema.maximum)) throw wrong('exceeds its maximum', 'max', schema.maximum);
     value = number;
   } else if (row.type === 'string') {
     value = String(value);
-    if (schema.minLength != null && value.length < Number(schema.minLength)) throw kimiAcpRequestError(-32602, `${row.key} is shorter than minLength`);
-    if (schema.maxLength != null && value.length > Number(schema.maxLength)) throw kimiAcpRequestError(-32602, `${row.key} exceeds maxLength`);
-    if (schema.pattern) { let pattern; try { pattern = new RegExp(String(schema.pattern)); } catch { pattern = null; } if (pattern && !pattern.test(value)) throw kimiAcpRequestError(-32602, `${row.key} does not match the requested pattern`); }
-    if (schema.format === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) throw kimiAcpRequestError(-32602, `${row.key} must be an email address`);
-    if (schema.format === 'uri') { try { new URL(value); } catch { throw kimiAcpRequestError(-32602, `${row.key} must be a URI`); } }
-    if (schema.format === 'date' && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(`${value}T00:00:00Z`)))) throw kimiAcpRequestError(-32602, `${row.key} must be a date`);
-    if (schema.format === 'date-time' && Number.isNaN(Date.parse(value))) throw kimiAcpRequestError(-32602, `${row.key} must be a date-time`);
+    if (schema.minLength != null && value.length < Number(schema.minLength)) throw wrong('is shorter than minLength', 'minLength', schema.minLength);
+    if (schema.maxLength != null && value.length > Number(schema.maxLength)) throw wrong('exceeds maxLength', 'maxLength', schema.maxLength);
+    if (schema.pattern) { let pattern; try { pattern = new RegExp(String(schema.pattern)); } catch { pattern = null; } if (pattern && !pattern.test(value)) throw wrong('does not match the requested pattern', 'pattern', String(schema.pattern).slice(0, 80)); }
+    if (schema.format === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) throw wrong('must be an email address', 'email');
+    if (schema.format === 'uri') { try { new URL(value); } catch { throw wrong('must be a URI', 'uri'); } }
+    if (schema.format === 'date' && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(`${value}T00:00:00Z`)))) throw wrong('must be a date', 'date');
+    if (schema.format === 'date-time' && Number.isNaN(Date.parse(value))) throw wrong('must be a date-time', 'datetime');
   } else if (row.type === 'boolean') {
-    if (value !== true && value !== false) throw kimiAcpRequestError(-32602, `${row.key} must be a boolean`);
+    if (value !== true && value !== false) throw wrong('must be a boolean', 'choice');
   } else if (row.type === 'array') {
-    if (schema.minItems != null && value.length < Number(schema.minItems)) throw kimiAcpRequestError(-32602, `${row.key} has too few selections`);
-    if (schema.maxItems != null && value.length > Number(schema.maxItems)) throw kimiAcpRequestError(-32602, `${row.key} has too many selections`);
+    if (schema.minItems != null && value.length < Number(schema.minItems)) throw wrong('has too few selections', 'minItems', schema.minItems);
+    if (schema.maxItems != null && value.length > Number(schema.maxItems)) throw wrong('has too many selections', 'maxItems', schema.maxItems);
   }
   return { present: true, value };
+}
+
+// Asked before the answer is settled (04 `check`): a wrong value used to end the whole form while the page said that it was answered.
+function kimiAcpFormRefusal(rows, answers) {
+  for (const row of rows) {
+    try { kimiAcpElicitationValue(row, answers); }
+    catch (error) { return { ok: false, reason: 'value_invalid', message: error.message, params: { field: row.ui.header, need: error.need, ...(error.limit == null ? {} : { limit: error.limit }) } }; }
+  }
+  return null;
 }
 
 async function handleKimiAcpElicitation(params, context, requestMeta) {
@@ -53450,11 +53466,11 @@ async function handleKimiAcpElicitation(params, context, requestMeta) {
       const batch = rows.slice(start, start + 3);
       const answer = await awaitKimiAcpWithSignal(requestUserQuestion(
         context.session.id, String(params.toolCallId || makeId('kimi_elicitation')), batch.map(row => row.ui),
-        context.onEvent, context.config.questionTimeoutMs, context.state.assistantText, { reg: context.reg, owner: context.reg?.executionOwner, signal: requestMeta?.signal }
+        context.onEvent, context.config.questionTimeoutMs, context.state.assistantText, { reg: context.reg, owner: context.reg?.executionOwner, signal: requestMeta?.signal, check: answer => kimiAcpFormRefusal(batch, answer.answers) }
       ), requestMeta && requestMeta.signal);
       if (!answer || answer.ok === false) return { action: 'cancel' };
       for (const row of batch) {
-        const result = kimiAcpElicitationValue(row, (answer.answers || []).find(item => item && item.questionId === row.ui.id));
+        const result = kimiAcpElicitationValue(row, answer.answers);
         if (result.present) content[row.key] = result.value;
       }
     }
@@ -64026,7 +64042,7 @@ function threadVisible(head, input) {
 //           relayDeliver({sessionId,message,title,source,launch}) -> 稳定信封 { ok, channel, … }
 //             (按目标状态选通道,顺序 答>批>插>新:answer 走 decideIntervention、
 //              permission 不代答、steer 走 steerSessionCore、turn 走调用方给的 launch。
-//           relayChannel(sessionId) -> { channel, wait?, questionId?, pendingId? }(同步只读,零文件读)
+//           relayChannel(sessionId) -> { channel, wait?, questionId?, onCard?, pendingId? }(同步只读,零文件读;onCard = 只能在卡片上答)
 //             (117s-G:通道判定本身也上命名空间 —— 13d 的 GET /api/sessions/:id 要把 channel 投影成
 //              信封上的 relay 键,经典壳据此决定「发送 / 插话 / 先别发」。递话判据全仓仍只有这一份)
 //           currentTurnTrigger() -> 'user' | 'inbox' | 'external' | ''(同步只读,零文件读)
@@ -80904,7 +80920,6 @@ async function launchPersistedAgentRun({ sessionId, runId, retryNodeId, retryCas
 
 // 停止或掉线时没写完的回答进历史时带的记号。修前这一段根本不进历史:用户说「接着写」,模型看到的是两条连着的提问,只好从头另写一份。
 const INTERRUPTED_ANSWER_NOTE = '[interrupted here]';
-const UNANSWERED_NOTE = '[stopped before answering]';
 
 // Mirror display messages that were created outside the Provider engine (Claude turns and workflow
 // summaries) into its stateless API history exactly once. Provider-native tool traces stay intact; the cursor
@@ -80914,13 +80929,14 @@ function appendDisplayMessagesToProviderHistory(session, start) {
   const from = Math.max(0, Math.min(Number(start) || 0, messages.length));
   for (let i = from; i < messages.length; i++) {
     const m = messages[i];
-    if (!m || typeof m.content !== 'string' || !m.content.trim()) continue;
+    const files = m?.role === 'user' ? buildAttachmentPrompt(m.attachments) : '', stopped = m?.role === 'assistant' && m.source === 'aborted';
+    if (!m || typeof m.content !== 'string' || !m.content.trim() && !files && !stopped) continue;   // 只带文件的话、没有回答就停下的回合,模型也要知道
     if (m.role === 'user') {
       // Historical images are represented by their attachment prompt only. Re-embedding pixels from every
       // earlier turn would make an engine switch unexpectedly huge and bypass the live image cap.
-      session.providerHistory.push({ role: 'user', content: m.content + buildAttachmentPrompt(m.attachments) + buildDeliveryRevisionPrompt(m.meta) + stewardAssignmentReceipt(session, m.turnSeq), ...(m.meta ? { meta: m.meta } : {}) });
+      session.providerHistory.push({ role: 'user', content: m.content + files + buildDeliveryRevisionPrompt(m.meta) + stewardAssignmentReceipt(session, m.turnSeq), ...(m.meta ? { meta: m.meta } : {}) });
     } else if (m.role === 'assistant') {
-      session.providerHistory.push({ role: 'assistant', content: m.source === 'aborted' ? m.content + '\n\n' + INTERRUPTED_ANSWER_NOTE : m.content });
+      session.providerHistory.push({ role: 'assistant', content: !stopped ? m.content : m.content.trim() ? m.content + '\n\n' + INTERRUPTED_ANSWER_NOTE : UNANSWERED_NOTE });
     }
   }
   session.providerHistoryCursor = messages.length;
@@ -89804,7 +89820,7 @@ async function runSessionTurn(input) {
   if (previousOwner && typeof previousOwner.cancel === 'function') previousOwner.cancel('superseded');
   // 用户连着发两条:前一条还在做发送前的准备(记忆检索、连接器启动)时就被这一条顶掉,它的话还没写进对话。修前那句话就此消失;
   // 现在由接替的回合先替它补上(可能连着顶掉好几条,所以一路带着)。
-  const userWords = source === 'http' && String(body.message || '').trim() ? [{ content: String(body.message), attachments, createdAt: nowIso() }] : [];
+  const userWords = source === 'http' && (String(body.message || '').trim() || attachments.length) ? [{ content: String(body.message || ''), attachments, createdAt: nowIso() }] : [];
   const overtaken = previousOwner?.userWords || [];
   const driverRunId = makeId('drun');
   bindDriverRun(session.id, driverRunId);
@@ -89835,8 +89851,7 @@ async function runSessionTurn(input) {
   // 这个变量恒为 null,收尾的 release 是一次 if 判空 —— runSessionTurn 的既有路径逐字节不变。
   let stewardSlot = null;
   // 116-5a:finally 里要用,但 provider 与「这是不是首回合」都是在 try 内部才算出来的。
-  let briefSettleCandidate = false;
-  let briefSettleProvider = null;
+  let briefSettleCandidate = false, briefSettleProvider = null;
   try {
     // Only an in-process relay supplies lifecycle functions. Persist the stable
     // identity receipt under the registered execution owner before any engine IO.
@@ -89989,6 +90004,8 @@ async function runSessionTurn(input) {
           turnSeq: Number(session.turnSeq) || 0, result: lastResult, error: turnError, deliveryCompletion });
       } catch (error) { turnError = String(error.code || error.message || error); }
     }
+    // 收下了、回合却没有开始(排队时按了停止、地址用不了):那几句话记进线程(13br)。被下一句顶掉的不归这里,由接替的回合补(上面 overtaken)。
+    await ThreadHooks.keepWords?.(session, settleEntry, { body, error: turnError }).catch(error => logEvent({ kind: 'words_not_kept', sessionId: session.id, code: String(error?.code || error?.message || error).slice(0, 200) }));
     finished = true;
     // 116h:并发位无条件释放(settle / abort / 异常三条路都经这里),释放即唤醒队列。release 幂等。
     if (stewardSlot && typeof stewardSlot.release === 'function') { try { stewardSlot.release(); } catch { /* best-effort */ } }
@@ -111811,8 +111828,15 @@ function sessionEnvelopeLiveParts(id) {
   const relay = relayDecision && relayDecision.channel && relayDecision.channel !== 'turn'
     ? { channel: String(relayDecision.channel), ...(relayDecision.wait ? { wait: relayDecision.wait } : {}) }
     : null;
-  return { live, liveTail, liveTurn, relay, execution: sessionExecutionSnapshot(id), executionObservation: sessionExecutionObservation(id) };
+  // 收下了、还没写进线程的话(回合在排队、在压缩):只在内存里,页面靠它分得清「在等的是我这句」还是别人的。
+  const waiting = turnSettlers.get(id), accepted = waiting?.userWords?.length
+    ? { turnSeq: Number(waiting.turnSeqAtStart) || 0, words: waiting.userWords.map(said => ({ text: String(said.content || ''), files: (said.attachments || []).map(file => String(file?.name || '')) })) } : null;
+  return { live, liveTail, liveTurn, relay, accepted, execution: sessionExecutionSnapshot(id), executionObservation: sessionExecutionObservation(id) };
 }
+
+// 线程的回合号还停在那一回合开始之前 = 话还没写进去。写进去了就不再带。
+// 两次取样(earlier:读线程之前):中间那一回合正好存完、放手,手上读到的还是旧的那份 —— 只看后一次就成了「没有人拿着这句话」。
+const acceptedWords = ({ accepted }, turnSeq, earlier) => earlier && !accepted ? acceptedWords(earlier, turnSeq) : (accepted && accepted.turnSeq === (Number(turnSeq) || 0) ? { accepted: accepted.words } : {});
 
 // 安全走查 S10:导入会话 JSON(POST /api/sessions 带 messages)时,文件里写的 cwd 不能原样当工作区 —— 一份被分享来的会话文件
 // 写个 cwd:'/' 就把本会话的文件工具写根放大到整盘。前端 importSession 已不再上送文件里的 cwd;这里是服务端的第二道:
@@ -112008,7 +112032,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
             ok: true, view: 'live', execution, executionObservation,
             session: { id, updatedAt: String(head.updatedAt || ''), turnSeq, messageCount: count(head.messageCount, head.messages), providerHistoryCount: historyLength },
             resumable: { dangling: false, kind: null, turnSeq, historyLength, live: true },
-            ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}),
+            ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}), ...acceptedWords(liveParts, turnSeq),
           }, { 'cache-control': 'no-store' });
         }
       }
@@ -112079,7 +112103,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
           return displayReply({
             ok: true, execution, executionObservation, session: { ...sessionHead, messages: delta.tail }, resumable, displayTitle: sessionDisplayTitle(session),
             messagesFrom: delta.from, messageCount: delta.count, messagesStamp: delta.stamp,
-            ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}),
+            ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}), ...acceptedWords(liveParts, session.turnSeq, preLive),
           }, envelopeHeaders);
         }
       }
@@ -112093,7 +112117,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
       }
       return displayReply({ ok: true, execution, executionObservation, session: displaySession,
         ...(transcriptView && !displayPrivate ? { messagesStamp: sessionMessagesStamp(session.messages) } : {}),
-        resumable, displayTitle: sessionDisplayTitle(session), ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}) }, envelopeHeaders);
+        resumable, displayTitle: sessionDisplayTitle(session), ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}), ...acceptedWords(liveParts, session.turnSeq, preLive) }, envelopeHeaders);
     }
     if (req.method === 'PATCH' || (req.method === 'POST' && req.headers['x-http-method'] === 'PATCH')) {
       const body = await readJsonBody(req);
@@ -113140,7 +113164,7 @@ function mapInterventionTransitionFailure(result) {
   }
   if (reason === 'persist_failed') return interventionCommandFailure(reason, 503, {}, 'could not record the decision on disk; nothing was applied, try again');
   return interventionCommandFailure(reason, 409, {
-    ...(result && result.runId ? { runId: result.runId } : {}),
+    ...(result && result.runId ? { runId: result.runId } : {}), ...(result?.params || {}),
   }, String(result && result.message || 'intervention cannot be delivered'));
 }
 
@@ -113279,7 +113303,7 @@ async function decideIntervention(command = {}, humanWitness) {
     if (type === 'question') {
       runtimeEntry = pendingQuestions.get(interventionId);
       if (!runtimeEntry || runtimeEntry.sessionId !== missionId) return { ok: false, reason: 'delivery_unavailable', message: 'question consumer is not live' };
-      return { ok: true };
+      return toStatus === 'answered' && runtimeEntry.check?.(normalizedAnswer) || { ok: true };
     }
     if (type === 'plan') {
       runtimeEntry = pendingPlans.get(interventionId);
@@ -113717,6 +113741,7 @@ async function handleInterventionApiRoutes(req, res, pathname) {
       source: 'legacy_question',
       contractRequest: false,
     });
+    if (result.body.reason === 'value_invalid') return send(res, apiFailure('question.value_invalid', result.body.error.params, result.body.error.message, 409));   // 题目接着等,改好再答
     if (result.status !== 200) return send(res, apiFailure('question.delivery_failed', {}, 'answer could not be delivered; the question is still pending', 409));
     return send(res, json({ ok: true, delivered: true, questionId }));
   }
@@ -118689,7 +118714,7 @@ function stewardLaunchTurn(input, tool) {
   // told:登记交出去的是什么(null = 还没交)。earlyError:用户亲手打的话,登记之后头一个事件就是报错。
   let own = null, told = null, earlyError = false;
   const tell = value => { if (!told) told = { value }; registered(told.value); };
-  const drive = () => runSessionTurn({ ...(input.byUser === true ? {} : { messageMeta: { origin: 'steward', tool: String(tool || '') } }), ...input, outcomeMeta, onEvent: event => {
+  const drive = () => runSessionTurn({ ...(input.byUser === true ? {} : { messageMeta: { origin: 'steward', tool: String(tool || '') } }), ...input, outcomeMeta, callerHolds: () => input.byUser === true && !told, onEvent: event => {
     // Capture the identity and anchor emitted by THIS driver, never a later current-session lookup.
     if (event && event.type === 'session' && event.session && event.session.id === launchSid) {
       const execution = event.execution;
@@ -124312,10 +124337,19 @@ const STEWARD_EXEMPT_OPEN_THREAD_LABEL = '去线程里看';
 // 按下去必被拒、或者说不清在放行什么的放行按钮,换成「去线程里看」。按钮走 /api/steward/act,与模型直调过同一套闸(永久豁免、外发、线程权限档……),
 // 所以拿按钮那一路的 ctx 先问一遍(probe:只判不做)。修前用户被请去按一个 executed:false 的按钮,任务一直停着(2026-12-22 走查)。
 // 权限请求要「可放行、而且原文列得全」才留着;已经没了、查不到、问的时候出错的也一样换掉。
+// 递一句话给只能在卡片上答的题(Kimi Code 的计划、选择、表单)也是死按钮:按下去只会回「它收不到」。
 async function stewardReplaceDeadDecideActs(acts, session, config) {
+  const openInstead = (i, act, sid) => {
+    if (!sid || acts.some(other => other.kind === 'open_thread' && other.sessionId === sid)) { acts.splice(i, 1); return i - 1; }
+    acts[i] = { label: STEWARD_EXEMPT_OPEN_THREAD_LABEL, kind: 'open_thread', sessionId: sid, instead: true, ...(act.primary ? { primary: true } : {}) };
+    return i;
+  };
   for (let i = 0; i < acts.length; i++) {
     const act = acts[i];
-    if (act && act.kind === 'tool' && act.tool === 'steward_thread_continue') { acts[i] = stewardShowAnswerAct(act); continue; }
+    if (act && act.kind === 'tool' && act.tool === 'steward_thread_continue') {
+      if (StewardHooks.relayChannel?.(act.args?.sessionId)?.onCard) i = openInstead(i, act, safeSessionId(act.args.sessionId)); else acts[i] = stewardShowAnswerAct(act);
+      continue;
+    }
     if (!act || act.kind !== 'tool' || act.tool !== 'steward_decide') continue;
     const sid = safeSessionId(act.args && act.args.missionId), loosening = !['deny', 'reject'].includes(String(act.args?.action || ''));
     const verdict = await StewardHooks.decide(act.args || {}, { session, sessionId: session.id, config, trigger: 'user', probe: true }).catch(() => null);
@@ -124331,8 +124365,7 @@ async function stewardReplaceDeadDecideActs(acts, session, config) {
       continue;
     }
     if (!sid && !loosening) continue;
-    if (!sid || acts.some(other => other.kind === 'open_thread' && other.sessionId === sid)) { acts.splice(i, 1); i -= 1; continue; }
-    acts[i] = { label: STEWARD_EXEMPT_OPEN_THREAD_LABEL, kind: 'open_thread', sessionId: sid, instead: true, ...(act.primary ? { primary: true } : {}) };
+    i = openInstead(i, act, sid);
   }
   if (acts.length && !acts.some(act => act.primary)) acts[0].primary = true;
   return acts;
@@ -126486,7 +126519,8 @@ function stewardRelayChannelFor(sessionId) {
   if (!sid) return { channel: 'turn' };
   for (const [qid, entry] of pendingQuestions) {
     if (!entry || entry.sessionId !== sid || entry.commandApplying) continue;
-    return { channel: 'answer', questionId: String(qid), questions: Array.isArray(entry.questions) ? entry.questions : [] };
+    const questions = Array.isArray(entry.questions) ? entry.questions : [];
+    return { channel: 'answer', questionId: String(qid), questions, onCard: questions.some(question => String(question.id).startsWith('kimi_')) };
   }
   for (const [rid, entry] of pendingPermissions) {
     if (!entry || entry.sessionId !== sid || entry.commandApplying) continue;
@@ -126559,10 +126593,9 @@ async function stewardRelayDeliver(input) {
     decided = stewardRelayChannelFor(sid);
   }
   if (o.person && o.gone?.()) return stewardFail('thread.page_gone', 'the page has gone');
-  const onCard = decided.channel === 'answer' && decided.questions.some(question => String(question.id).startsWith('kimi_'));
-  const rows = !onCard ? [] : o.person ? kimiChoiceByWords(message, decided.questions) : null;
+  const rows = !decided.onCard ? [] : o.person ? kimiChoiceByWords(message, decided.questions) : null;
   if (!rows) return o.person ? stewardFail('thread.choose_on_card', '它在等你在卡片上作答,光打字它收不到,这句话没有发出去。', { channel: 'answer', questionId: decided.questionId })
-    : stewardFail('relay_failed', '它在等一个选项或一张填好的表,整句话它收不到,没有递过去。用 steward_decide 按选项编号回答,或请用户在卡片上答。', { channel: 'answer', reason: 'choose_by_option', sessionId: sid, questionId: decided.questionId });
+    : stewardFail('choose_by_option', '它在等一个选项或一张填好的表,整句话它收不到,没有递过去。用 steward_decide 按选项编号回答,或请用户在卡片上答。', { channel: 'answer', sessionId: sid, questionId: decided.questionId });
   if (o.person && decided.channel === 'answer' && !(Array.isArray(o.asked) && o.asked.includes(decided.questionId))) return stewardFail('thread.waits_answer', '它在等你回答一个问题,这句话没有发出去。先看一眼它问的是什么,再回答。', { channel: 'answer', questionId: decided.questionId });
 
   if (files.length && decided.channel !== 'turn' && !(o.person && decided.channel !== 'answer')) {
@@ -127287,6 +127320,35 @@ ThreadHooks.say = async function sayToThread(req, res, preset) {
     }
   }
 };
+
+// Accepted words end up in the thread, whatever becomes of their turn. Until an engine takes them they are only in the memory of
+// this process (10, `userWords` of the turn that is registered). If the turn ends before that, stopped while it waited for a
+// place or failed because its address cannot be used, they are stored here, with "stopped" or with the reason, as if it had
+// been stopped a moment later: the person can read them, take them back or send them again. The model reads them with the next
+// turn. Whoever still holds the words and is told at once that nothing began keeps them (`callerHolds`, 13k).
+// Whether they are there already is asked of the disk: an engine counts the turn and adds the sentence in memory some steps
+// before it saves them (09, 05), and a stop in between leaves nothing behind. For the same reason the copy in the hands of the
+// turn is not saved. While it waited the thread went on, too, and under protection that copy holds clear text.
+ThreadHooks.keepWords = async function keepWords(session, owner, { body, error }) {
+  if (!owner.userWords.length || !SessionExecutionHooks.owns(session.id, owner) || body.callerHolds?.()) return;
+  const head = await readSessionHeadResilient(session.id);
+  if (head && Number(head.turnSeq || 0) !== owner.turnSeqAtStart) return;
+  const thread = await loadSession(session.id);
+  if (!thread) throw Object.assign(new Error('the thread cannot be read'), { code: 'session.unreadable' });
+  const messages = thread.messages;
+  const words = owner.userWords.filter(said => !messages.some(m => m.role === 'user' && m.content === said.content && String(m.createdAt || '') >= said.createdAt));
+  if (!words.length) return;
+  // The reason in words, if there is one in words: a bare code says nothing to a person (the page has its own sentence for it).
+  const english = stewardSpeaksEnglish(await readConfig()), why = /^[a-z][\w.:-]*$/i.test(String(error)) ? '' : redact(String(error || '')).slice(0, 500);
+  const turnSeq = owner.turnSeqAtStart + 1, last = words.length - 1, text = !error ? '' : (english ? 'This turn did not begin. ' : '这一回合没有开始。') + why;
+  // Several sentences in a row are one turn, also when it is taken back (02, `overtaken`).
+  messages.push(...words.map((said, i) => ({ role: 'user', content: said.content, attachments: said.attachments || [], turnSeq, createdAt: said.createdAt, ...(i < last ? { overtaken: true } : {}) })),
+    { role: 'assistant', content: text, ...(text ? { segments: [{ id: 'segment-1', type: 'text', text }] } : {}), turnSeq, createdAt: nowIso(), source: text ? 'fallback' : 'aborted' });
+  thread.turnSeq = turnSeq;
+  if (isUntitledSessionTitle(thread.title)) thread.title = sessionAutoTitle(words[0].content) || thread.title;
+  if (await saveTurnFinalSession(thread, 'accepted_words', { executionOwner: owner })) Object.assign(session, { messages, turnSeq, title: thread.title });
+};
+
 const DECIDE_AGAIN = new Set(['steer.no_live_turn', 'steer.answer_pending', 'steer.kimi_settling']);
 // The refusals of the steward's tool speak to a model. A person gets the same facts under codes that have a sentence each
 // (public/js/api-error-i18n.js), and every sentence says that the words were not sent and what to do.
@@ -141055,7 +141117,7 @@ const ExternalBotRemoteViews = (() => {
         return { questionId: question.id, selectedOptionIds, ...(row.text ? { otherText: row.text } : {}) };
       });
       const payload = { action: 'answer', answer: { answers } }, normalized = normalizeContractQuestionDecision(payload, questions);
-      if (!normalized.ok) fail();
+      if (!normalized.ok || pendingQuestions.get(source.interventionId)?.check?.(normalized.answer)) fail();   // 值不合那一格的规矩:口令还没有用掉,可以改了再答
       return { payload, decisionPayload: { action: 'answer', answer: normalized.answer } };
     }
     if (parsed.kind !== 'decide' || !EXTERNAL_BOT_REMOTE.actions[type].includes(parsed.action) || parsed.feedback !== undefined && type !== 'plan') fail();

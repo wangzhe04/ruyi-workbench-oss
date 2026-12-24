@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 194,
-    "providedSymbols": 5714,
-    "requiredSymbols": 5493,
+    "providedSymbols": 5717,
+    "requiredSymbols": 5505,
     "edges": 1236,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -3854,6 +3854,7 @@
         "TOOLBOX_COMPONENT_MAX",
         "TOOLBOX_PROVIDES_TYPES",
         "ToolboxHooks",
+        "UNANSWERED_NOTE",
         "_dropInCache",
         "_expandMcpVar",
         "_nativeToolNameSet",
@@ -7879,6 +7880,7 @@
         "kimiAcpElicitationValue",
         "kimiAcpExplicitToolInput",
         "kimiAcpFindConfigOption",
+        "kimiAcpFormRefusal",
         "kimiAcpFreshActualForOperation",
         "kimiAcpInferConcreteToolInput",
         "kimiAcpLifecycle",
@@ -14289,7 +14291,6 @@
         "PROXY_UNWRAP_AGENT_TARGETS",
         "PROXY_UNWRAP_TARGETS",
         "RETIER_SKIP_TARGETS",
-        "UNANSWERED_NOTE",
         "WAIT_AGENTS_DEFAULT_MS",
         "WAIT_AGENTS_MAX_MS",
         "agentNodeTimeLimits",
@@ -15162,6 +15163,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "turnSettlers",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "UNANSWERED_NOTE",
           "kinds": [
             "read"
           ]
@@ -18092,6 +18100,13 @@
           "symbol": "sessionObjectIsStale",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "ThreadHooks",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -25442,6 +25457,7 @@
         "MISSION_FAILURE_PARAM_KEYS",
         "MISSION_SEARCH_HIT_CARD_CACHE_MAX",
         "SESSION_SEARCH_MIN_QUERY",
+        "acceptedWords",
         "addMissionCostBucket",
         "agentRunActionCommand",
         "answerNeedsCard",
@@ -34258,6 +34274,7 @@
       "provides": [
         "DECIDE_AGAIN",
         "SAY_REFUSED",
+        "keepWords",
         "sayRefusedAs",
         "sayToThread"
       ],
@@ -34291,8 +34308,29 @@
           ]
         },
         {
+          "provider": "00-boot.js",
+          "symbol": "nowIso",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "SessionExecutionHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "01-config.js",
           "symbol": "keepJsonBody",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "readConfig",
           "kinds": [
             "call"
           ]
@@ -34314,6 +34352,41 @@
         {
           "provider": "01-config.js",
           "symbol": "send",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "isUntitledSessionTitle",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "loadSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "readSessionHeadResilient",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "saveTurnFinalSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionAutoTitle",
           "kinds": [
             "call"
           ]
@@ -34370,6 +34443,13 @@
         {
           "provider": "13j-steward-tool-base.js",
           "symbol": "stewardReadSessionHead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardSpeaksEnglish",
           "kinds": [
             "call"
           ]
@@ -36978,6 +37058,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "pendingPlans",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "pendingQuestions",
           "kinds": [
             "read"
           ]
@@ -50629,6 +50716,7 @@
       "to": "04-permission-runtime.js",
       "symbols": [
         "ManagedMcp",
+        "UNANSWERED_NOTE",
         "activeChildren",
         "appendLiveTail",
         "assertSessionExecutionOwner",
@@ -51316,6 +51404,7 @@
       "from": "10-context-governance.js",
       "to": "02-session-store.js",
       "symbols": [
+        "ThreadHooks",
         "createSession",
         "createSessionFullTextSource",
         "journalBytesAdjust",
@@ -55682,10 +55771,12 @@
       "from": "13br-thread-say.js",
       "to": "00-boot.js",
       "symbols": [
+        "SessionExecutionHooks",
         "apiFailure",
         "apiSessionIdInvalid",
         "apiSessionNotFound",
-        "json"
+        "json",
+        "nowIso"
       ],
       "direction": "backward"
     },
@@ -55694,6 +55785,7 @@
       "to": "01-config.js",
       "symbols": [
         "keepJsonBody",
+        "readConfig",
         "readJsonBody",
         "safeSessionId",
         "send"
@@ -55704,7 +55796,12 @@
       "from": "13br-thread-say.js",
       "to": "02-session-store.js",
       "symbols": [
-        "ThreadHooks"
+        "ThreadHooks",
+        "isUntitledSessionTitle",
+        "loadSession",
+        "readSessionHeadResilient",
+        "saveTurnFinalSession",
+        "sessionAutoTitle"
       ],
       "direction": "backward"
     },
@@ -55739,7 +55836,8 @@
       "symbols": [
         "stewardFail",
         "stewardRawKind",
-        "stewardReadSessionHead"
+        "stewardReadSessionHead",
+        "stewardSpeaksEnglish"
       ],
       "direction": "backward"
     },
@@ -59091,7 +59189,8 @@
       "symbols": [
         "assertInterventionConsumer",
         "interventionHumanConsumers",
-        "pendingPlans"
+        "pendingPlans",
+        "pendingQuestions"
       ],
       "direction": "backward"
     },

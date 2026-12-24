@@ -10,7 +10,8 @@ require('./lib/self-isolate-home');
 //   G8 没办成时说人话:登记过的说清楚怎么回事,没登记的内部代号也不露给用户;
 //   G9 没登记的码:服务端给了人话就照着说,写给模型看的话、程序报错不给用户看;已经处理过的请求把按钮收起,没存下来的说可以再试;
 //   G10 同一条线程的几枚:只有互为另一个答案的(同一条请求的放行与拒绝、同一项设置的两个值、「先不用」)一起落定,「去线程里看」一直在;
-//   G11 英文界面里,改线程权限的按钮、确认行、回执都是英文;G12 替用户答提问的按钮先摆出题目与答案,确认键叫「就这么答」。
+//   G11 英文界面里,改线程权限的按钮、确认行、回执都是英文;G12 替用户答提问的按钮先摆出题目与答案,确认键叫「就这么答」;
+//   G13 线程在等一个选择、话递不进去:说清要在卡片上选,按钮换成打开这条线程。
 const fs = require('fs');
 const path = require('path');
 const { createRunner } = require('./lib/harness');
@@ -149,6 +150,9 @@ const runner = createRunner('STEWARD ACT GROUPS BROWSER'), { ok } = runner;
     ok(got.acts.join() === '去线程里看', `G10c 只有一件事时,「先不用」跟着落定(${JSON.stringify(got)})`);
     got = await lab([look, { label: '知道了', kind: 'dismiss' }], '知道了', { ok: true });
     ok(got.acts.join() === '去线程里看', `G10d 说「知道了」之后还能去线程里看(${JSON.stringify(got)})`);
+
+    got = await lab([tool('接着办', 'steward_thread_continue', { message: '就走 A' })], '接着办', { ok: false, error: 'choose_by_option', sessionId: at.sessionId, message: '用 steward_decide 按选项编号回答' });
+    ok(/卡片/.test(got.said.join()) && !/steward_|不确定/.test(got.said.join()) && got.acts.join() === '打开这条线程', `G13 线程在等一个选择:说清要在卡片上选,按钮换成打开它(${JSON.stringify(got)})`);
 
     const fields = [['tool', '', 'x'], ['question', '', '用收盘价还是均价?'], ['answer', '', '收盘价\n当天的']].slice(1).map(([key, label, value]) => ({ labelKey: 'stewardShell.acts.decideField.' + key, label, value }));
     got = await lab([decide('收盘价', 'q1', 'answer', { confirm: 'decide', confirmFields: fields, confirmItems: fields.map(f => f.value) }), decide('均价', 'q1', 'answer', { confirm: 'decide', confirmFields: fields, confirmItems: fields.map(f => f.value) }), look], '收盘价', { ok: true }, 'cancel');

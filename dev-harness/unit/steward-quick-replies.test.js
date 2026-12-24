@@ -80,14 +80,13 @@ describe('quickRepliesFor: 常量与形状', () => {
 });
 
 describe('quickRepliesFor: ① 待决优先（question）', () => {
-  it('question 取前 3 个候选答案，label 缺失时回落 value（与 interaction-prompts.js 同口径）', async () => {
+  it('question 的候选答案（至多 3 个），label 缺失时回落 value（与 interaction-prompts.js 同口径）', async () => {
     const { quickRepliesFor } = await loadModule();
     const replies = quickRepliesFor({
       pending: questionPending([
         { id: 'react', label: 'React' },
         { id: 'vue', value: 'Vue' },        // 只有 value：走 opt.label || opt.value
         { id: 'svelte', label: 'Svelte' },
-        { id: 'solid', label: 'Solid' },    // 第 4 条必须被截掉
       ]),
       lastAssistantText: '要不要继续？',      // 问句在场也不许抢在待决前面
       state: 'stopped',                      // 五态默认同理
@@ -98,6 +97,21 @@ describe('quickRepliesFor: ① 待决优先（question）', () => {
     assert.deepEqual(replies.map(reply => reply.optionId), ['react', 'vue', 'svelte']);
     assert.equal(replies[0].interventionId, 'iv_q1');
     assert.equal(replies[0].questionId, 'framework');
+  });
+
+  it('一排按钮答不完的题只给一枚「在窗口里回答」；一句话的框只给收得下话的题', async () => {
+    const { quickRepliesFor, questionTakesWords } = await loadModule();
+    const options = ['a', 'b', 'c', 'd'].map(id => ({ id, label: id })), one = (more, count = 2) => ({ id: 'q', question: '？', answerMode: 'single', allowOther: true, options: options.slice(0, count), ...more });
+    const text = { id: 'w', question: '名字', answerMode: 'text', allowOther: false, options: [] };
+    for (const [name, questions, inWindow, words] of [
+      ['两个选项', [one()], false, true], ['两个选项，不收别的话', [one({ allowOther: false })], false, false],
+      ['四个选项', [one({}, 4)], true, true], ['四个选项，不收别的话', [one({ allowOther: false }, 4)], true, false],
+      ['可以多选', [one({ answerMode: 'multiple' })], true, true], ['两问', [one(), text], true, false], ['一格文字', [text], false, true], ['题还没到', [], false, true],
+    ]) {
+      const pending = { id: 'iv_q1', type: 'question', sessionId: 'sess_a', questions }, replies = quickRepliesFor({ pending, state: 'needs_you', t });
+      assert.equal(replies.some(reply => reply.kind === 'window'), inWindow, name); assert.equal(questionTakesWords(pending), words, name);
+      if (inWindow) assert.deepEqual(replies, [{ kind: 'window', interventionId: 'iv_q1', label: K('inWindow') }], name);
+    }
   });
 
   it('question 没有可用选项（空 options／缺 id／缺文案）时落到下一优先级，不是空手而归', async () => {

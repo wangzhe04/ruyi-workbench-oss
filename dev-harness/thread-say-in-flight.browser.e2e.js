@@ -134,12 +134,30 @@ const IMAGES = b64 => `(async () => { const hex = async b => [...new Uint8Array(
     [good, now] = await holds(at.bench, '按了停止的一句');
     ok(good && (await toasts()).includes(zh['chat.notSent']), `S1 话还在等就按了停止:话回到框里(got ${q([now, await toasts()])})`);
     await done(); await channel(a.id, 'turn');
-    ok(!(await said(a.id, '按了停止的一句')).length && (await said(a.id, '排着的一句')).length === 1, 'S1b 轮到它之后,撤回的那句也没有进线程'); await clear(at.bench); await places(3);
-    await type(at.bench, '服务没开时说的'); await pick(at.bench, '说明.txt'); await holds(at.bench, '服务没开时说的', ['说明.txt']);
-    await ev(`(window.__fake = async u => { if (/\\/api\\/(chat|sessions)\\//.test(u)) throw new TypeError('Failed to fetch'); return null; }, true)`); await stale(); await told(zh['chat.sentUnknown']);
-    [good, now] = await holds(at.bench, '服务没开时说的', ['说明.txt']);
-    ok(good && (await toasts()).includes(zh['chat.sentUnknown']), `S2 连不上服务:话和附件都还在,说的是「不知道有没有发出去」(got ${q([now, await toasts()])})`);
-    await ev('(window.__fake = null, true)'); await clear(at.bench);
+    ok(!(await said(a.id, '按了停止的一句')).length && (await said(a.id, '排着的一句')).length === 1, 'S1b 轮到它之后,撤回的那句也没有进线程'); await clear(at.bench);
+    // 服务端已经收下、回合还在等位:这时停,话带着「已停止」留在线程里 —— 换条线程回来、刷新之后都在。
+    done = await running(b, '慢-q'); await type(at.bench, '等位时停的'); await send(at.bench);
+    const waits = await eventually(async () => (await p.read(a.id)).accepted?.[0]?.text === '等位时停的'); await until(`document.getElementById('promptInput').value === '' ? 1 : null`); await send(at.bench);
+    const stoppedRow = await eventually(async () => { const all = (await p.read(a.id)).session.messages, at = all.findIndex(m => m.content === '等位时停的'); return at >= 0 && all[at + 1]?.source === 'aborted' ? all : null; });
+    ok(waits && Boolean(stoppedRow) && (await said(a.id, '等位时停的')).length === 1, `S1c 收下了、在等位时停:话在线程里,记着已停止(got ${q([waits, Boolean(stoppedRow)])})`);
+    await done(); await p.reload(); await bench(a); [good, now] = await holds(at.bench, '');
+    ok(good && await until(`document.getElementById('messages').textContent.includes('等位时停的') ? 1 : null`) && (await said(a.id, '等位时停的')).length === 1, `S1d 刷新之后:还在线程里,只有一份,框里没有(got ${q(now)})`);
+    // 服务端收下了、在等位的时候刷新:它不是草稿,也不丢;轮到它之后线程里只有一份,本机那份才放手。
+    const flying = () => ev(`JSON.parse(localStorage.getItem('wcw.flight') || '{}')['${a.id}']?.map(row => row.text) || []`);
+    done = await running(b, '慢-r'); await type(at.bench, '刷新时在等的'); await send(at.bench); await eventually(async () => (await p.read(a.id)).accepted?.[0]?.text === '刷新时在等的');
+    await p.reload(); await bench(a); [good, now] = await holds(at.bench, ''); const onTheWay = await flying(); await done(); await channel(a.id, 'turn');
+    ok(good && q(onTheWay) === q(['刷新时在等的']) && (await said(a.id, '刷新时在等的')).length === 1 && Boolean(await eventually(async () => !(await flying()).length)) && (await holds(at.bench, ''))[0], `S1e 等位时刷新:一句不少也不多(got ${q([now, onTheWay, await flying()])})`);
+
+    // 服务突然没了,再开起来。话只在它的内存里:回到框里,附件也在;话已经写进线程:不再回来。
+    const checking = () => eventually(async () => (await toasts()).includes(zh['chat.sentChecking']), 300), calm = () => ev(`(document.querySelectorAll('#toastTray .toast').forEach(n => n.remove()), true)`);
+    await running(b, '慢-k'); await calm(); await type(at.bench, '服务没了之前说的'); await pick(at.bench, '说明.txt'); await holds(at.bench, '服务没了之前说的', ['说明.txt']); await send(at.bench);
+    ok(Boolean(await eventually(async () => (await p.read(a.id)).accepted?.[0]?.text === '服务没了之前说的')), 'S2 对照:服务端收下了,在等位');
+    let said1; ok(await fx.restart(async () => { said1 = await checking(); }) && Boolean(said1), `S2a 连不上服务:说的是「不知道,连上以后会自己核对」(got ${q(await toasts())})`);
+    now = null; good = await eventually(async () => { [good, now] = await holds(at.bench, '服务没了之前说的', ['说明.txt']); return good; }, 6);
+    ok(Boolean(good) && !(await said(a.id, '服务没了之前说的')).length && !(await flying()).length && (await toasts()).includes(zh['chat.broughtBack']), `S2b 连上以后:话和附件都回来了,没有重复(got ${q([now, await flying(), await toasts()])})`);
+    await clear(at.bench); await calm(); await channel(b.id, 'turn'); await type(at.bench, '慢-w'); await send(at.bench); await eventually(async () => (await said(a.id, '慢-w')).length === 1);
+    ok(await fx.restart(checking) && Boolean(await eventually(async () => !(await flying()).length, 400)) && (await holds(at.bench, ''))[0] && (await said(a.id, '慢-w')).length === 1, `S2c 已经写进线程的那句:只在线程里,框里没有(got ${q([await flying(), (await holds(at.bench, ''))[1]])})`);
+    await channel(a.id, 'turn'); await places(3); await p.reload(); await bench(a); await ev(HOLD);
     // 发出去、还没有回音的时候刷新:框里早空了,话还在本机。
     await type(at.bench, '刷新前说的'); await ev(`(window.__fake = u => u.includes('/api/chat/say') ? new Promise(() => {}) : null, true)`); await stale(); await holds(at.bench, ''); await type(at.bench, '接着写的');
     await p.reload(); await bench(a); [good, now] = await holds(at.bench, '刷新前说的\n接着写的'); ok(good, `S2b 没等到回音就刷新:话回到框里(got ${q(now)})`);

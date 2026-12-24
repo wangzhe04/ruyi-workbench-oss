@@ -295,17 +295,26 @@ async function startBrowserFixture(opts = {}) {
   if (typeof opts.beforeServe === 'function') await opts.beforeServe(fx);
   fx.provider = await startProvider(providerPort, opts.provider);
   opts.evidenceObserver?.provider(fx);
-  fx.server = cp.spawn(node, ['app/server.js', 'serve', '--port', String(appPort)], {
+  const serve = () => cp.spawn(node, ['app/server.js', 'serve', '--port', String(appPort)], {
     cwd: workbench,
     env: { ...process.env, ...(opts.serverEnv || {}), RUYI_HOME: home, WIN_CLAUDE_WORKBENCH_HOME: home, HOME: home, USERPROFILE: home },
     windowsHide: true, stdio: 'ignore',
   });
+  const readToken = () => { try { return JSON.parse(fs.readFileSync(path.join(home, 'runtime.json'), 'utf8')).token || ''; } catch { return ''; } };
+  fx.server = serve();
   opts.evidenceObserver?.child('server', fx.server, { stdio: 'ignore' });
+  // 服务突然没了,再开起来;页面一直开着。between 在它不在的时候跑。
+  fx.restart = async (between = async () => {}) => {
+    const gone = new Promise(resolve => fx.server.once('exit', resolve)); killTree(fx.server); await gone;
+    await between(); fx.server = serve();
+    const back = await waitForHttp(appPort, 'GET', '/health', result => result.status === 200);
+    fx.token = readToken() || fx.token; return Boolean(back);
+  };
   const up = await waitForHttp(appPort, 'GET', '/health', result => result.status === 200);
   ok(Boolean(up), 'F0 工作台起来了');
   if (!up) throw new Error('workbench did not start');
   for (let i = 0; i < 80 && !fx.token; i++) {
-    try { fx.token = JSON.parse(fs.readFileSync(path.join(home, 'runtime.json'), 'utf8')).token || ''; } catch { fx.token = ''; }
+    fx.token = readToken();
     if (!fx.token) await sleep(100);
   }
   ok(Boolean(fx.token), 'F0b runtime token 可读');

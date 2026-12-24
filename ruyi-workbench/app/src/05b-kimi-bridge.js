@@ -1830,10 +1830,13 @@ function kimiAcpElicitationQuestion(key, schema, required, message, fieldIndex) 
   return row;
 }
 
-function kimiAcpElicitationValue(row, answer) {
+function kimiAcpElicitationValue(row, answers) {
+  const answer = (answers || []).find(item => item && item.questionId === row.ui.id);
+  // need / limit: the rule that the value breaks. The person reads it in plain words (question.value_invalid).
+  const wrong = (text, need, limit) => Object.assign(kimiAcpRequestError(-32602, `${row.key} ${text}`), { need, limit });
   if (!answer || typeof answer !== 'object') {
     if (!row.required) return { present: false };
-    throw kimiAcpRequestError(-32602, `${row.key} is required`);
+    throw wrong('is required', 'required');
   }
   const selected = Array.isArray(answer && answer.selectedOptionIds) ? answer.selectedOptionIds : [];
   if (selected.includes(row.skipId.slice(0, 80))) return { present: false };
@@ -1842,31 +1845,40 @@ function kimiAcpElicitationValue(row, answer) {
   else if (selected.length && row.values.has(selected[0])) value = row.values.get(selected[0]);
   else value = String(answer && answer.otherText || (answer && answer.answer && answer.answer[0]) || '');
   if (row.type !== 'array' && row.values.size && !selected.some(id => row.values.has(id))) {
-    throw kimiAcpRequestError(-32602, `${row.key} must use one of the offered values`);
+    throw wrong('must use one of the offered values', 'choice');
   }
   const schema = row.schema || {};
   if (row.type === 'number' || row.type === 'integer') {
     const number = Number(value);
-    if (!Number.isFinite(number) || (row.type === 'integer' && !Number.isInteger(number))) throw kimiAcpRequestError(-32602, `${row.key} must be a valid ${row.type}`);
-    if (schema.minimum != null && number < Number(schema.minimum)) throw kimiAcpRequestError(-32602, `${row.key} is below its minimum`);
-    if (schema.maximum != null && number > Number(schema.maximum)) throw kimiAcpRequestError(-32602, `${row.key} exceeds its maximum`);
+    if (!Number.isFinite(number) || (row.type === 'integer' && !Number.isInteger(number))) throw wrong(`must be a valid ${row.type}`, row.type);
+    if (schema.minimum != null && number < Number(schema.minimum)) throw wrong('is below its minimum', 'min', schema.minimum);
+    if (schema.maximum != null && number > Number(schema.maximum)) throw wrong('exceeds its maximum', 'max', schema.maximum);
     value = number;
   } else if (row.type === 'string') {
     value = String(value);
-    if (schema.minLength != null && value.length < Number(schema.minLength)) throw kimiAcpRequestError(-32602, `${row.key} is shorter than minLength`);
-    if (schema.maxLength != null && value.length > Number(schema.maxLength)) throw kimiAcpRequestError(-32602, `${row.key} exceeds maxLength`);
-    if (schema.pattern) { let pattern; try { pattern = new RegExp(String(schema.pattern)); } catch { pattern = null; } if (pattern && !pattern.test(value)) throw kimiAcpRequestError(-32602, `${row.key} does not match the requested pattern`); }
-    if (schema.format === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) throw kimiAcpRequestError(-32602, `${row.key} must be an email address`);
-    if (schema.format === 'uri') { try { new URL(value); } catch { throw kimiAcpRequestError(-32602, `${row.key} must be a URI`); } }
-    if (schema.format === 'date' && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(`${value}T00:00:00Z`)))) throw kimiAcpRequestError(-32602, `${row.key} must be a date`);
-    if (schema.format === 'date-time' && Number.isNaN(Date.parse(value))) throw kimiAcpRequestError(-32602, `${row.key} must be a date-time`);
+    if (schema.minLength != null && value.length < Number(schema.minLength)) throw wrong('is shorter than minLength', 'minLength', schema.minLength);
+    if (schema.maxLength != null && value.length > Number(schema.maxLength)) throw wrong('exceeds maxLength', 'maxLength', schema.maxLength);
+    if (schema.pattern) { let pattern; try { pattern = new RegExp(String(schema.pattern)); } catch { pattern = null; } if (pattern && !pattern.test(value)) throw wrong('does not match the requested pattern', 'pattern', String(schema.pattern).slice(0, 80)); }
+    if (schema.format === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) throw wrong('must be an email address', 'email');
+    if (schema.format === 'uri') { try { new URL(value); } catch { throw wrong('must be a URI', 'uri'); } }
+    if (schema.format === 'date' && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(`${value}T00:00:00Z`)))) throw wrong('must be a date', 'date');
+    if (schema.format === 'date-time' && Number.isNaN(Date.parse(value))) throw wrong('must be a date-time', 'datetime');
   } else if (row.type === 'boolean') {
-    if (value !== true && value !== false) throw kimiAcpRequestError(-32602, `${row.key} must be a boolean`);
+    if (value !== true && value !== false) throw wrong('must be a boolean', 'choice');
   } else if (row.type === 'array') {
-    if (schema.minItems != null && value.length < Number(schema.minItems)) throw kimiAcpRequestError(-32602, `${row.key} has too few selections`);
-    if (schema.maxItems != null && value.length > Number(schema.maxItems)) throw kimiAcpRequestError(-32602, `${row.key} has too many selections`);
+    if (schema.minItems != null && value.length < Number(schema.minItems)) throw wrong('has too few selections', 'minItems', schema.minItems);
+    if (schema.maxItems != null && value.length > Number(schema.maxItems)) throw wrong('has too many selections', 'maxItems', schema.maxItems);
   }
   return { present: true, value };
+}
+
+// Asked before the answer is settled (04 `check`): a wrong value used to end the whole form while the page said that it was answered.
+function kimiAcpFormRefusal(rows, answers) {
+  for (const row of rows) {
+    try { kimiAcpElicitationValue(row, answers); }
+    catch (error) { return { ok: false, reason: 'value_invalid', message: error.message, params: { field: row.ui.header, need: error.need, ...(error.limit == null ? {} : { limit: error.limit }) } }; }
+  }
+  return null;
 }
 
 async function handleKimiAcpElicitation(params, context, requestMeta) {
@@ -1910,11 +1922,11 @@ async function handleKimiAcpElicitation(params, context, requestMeta) {
       const batch = rows.slice(start, start + 3);
       const answer = await awaitKimiAcpWithSignal(requestUserQuestion(
         context.session.id, String(params.toolCallId || makeId('kimi_elicitation')), batch.map(row => row.ui),
-        context.onEvent, context.config.questionTimeoutMs, context.state.assistantText, { reg: context.reg, owner: context.reg?.executionOwner, signal: requestMeta?.signal }
+        context.onEvent, context.config.questionTimeoutMs, context.state.assistantText, { reg: context.reg, owner: context.reg?.executionOwner, signal: requestMeta?.signal, check: answer => kimiAcpFormRefusal(batch, answer.answers) }
       ), requestMeta && requestMeta.signal);
       if (!answer || answer.ok === false) return { action: 'cancel' };
       for (const row of batch) {
-        const result = kimiAcpElicitationValue(row, (answer.answers || []).find(item => item && item.questionId === row.ui.id));
+        const result = kimiAcpElicitationValue(row, answer.answers);
         if (result.present) content[row.key] = result.value;
       }
     }

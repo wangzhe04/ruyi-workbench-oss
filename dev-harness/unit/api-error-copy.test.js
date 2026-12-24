@@ -102,6 +102,22 @@ test('provider reasons wrapped as "HTTP <status>: {json}" reach the user instead
   }
 });
 
+// A value that breaks a rule of a form (05b kimiAcpFormRefusal): every rule that the bridge can name has its own words.
+test('a refused value names the field and what it wants, in both languages', async () => {
+  const bridge = fs.readFileSync(path.join(root, 'ruyi-workbench/app/src/05b-kimi-bridge.js'), 'utf8'), from = bridge.indexOf('function kimiAcpElicitationValue(');
+  const needs = new Set([...bridge.slice(from, bridge.indexOf('function kimiAcpFormRefusal(', from)).matchAll(/wrong\([^,]+, '([a-zA-Z]+)'/g)].map(m => m[1]).concat('number', 'integer'));   // these two are the type of the field
+  assert.ok(needs.size >= 15, [...needs].join());
+  for (const lang of ['zh', 'en']) {
+    const present = await presenterFor(lang), seen = new Set();
+    for (const need of needs) for (const code of ['question.value_invalid', 'intervention.value_invalid']) {
+      const text = present(new Error(JSON.stringify({ ok: false, error: { code, params: { field: 'F1', need, limit: 7 }, message: 'x' } })));
+      assert.ok(text.includes('F1') && !text.includes('{{') && !/\[error\./.test(text), lang + ' ' + need + ': ' + text);
+      assert.equal(CJK.test(text), lang === 'zh', text); seen.add(text);
+    }
+    assert.equal(seen.size, needs.size, 'every rule reads differently');
+  }
+});
+
 test('privacy failure table covers gateway, regex and credential vault codes with mirrored copy', async () => {
   const { privacyFailure } = await esm('js/privacy-failure.js');
   const { collectEmitted } = require('../lib/experience-gates-codes.js');
