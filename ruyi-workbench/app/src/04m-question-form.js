@@ -16,12 +16,13 @@ const QuestionForm = (() => {
 
   function choicesOf(schema) {
     const titled = list => list.map(row => ({ value: String(row && row.const || ''), label: String(row && row.title || row && row.const || ''), description: String(row && row.description || '') }));
-    const bare = list => list.map(value => ({ value: String(value), label: String(value), description: '' }));
+    // enumNames: the older way to give choices a name, still used by the official example server.
+    const bare = (list, names) => list.map((value, i) => ({ value: String(value), label: String(Array.isArray(names) && names[i] || value), description: '' }));
     if (Array.isArray(schema.oneOf)) return titled(schema.oneOf);
-    if (Array.isArray(schema.enum)) return bare(schema.enum);
+    if (Array.isArray(schema.enum)) return bare(schema.enum, schema.enumNames);
     const items = plain(schema.items) ? schema.items : {};
     if (Array.isArray(items.anyOf)) return titled(items.anyOf);
-    return Array.isArray(items.enum) ? bare(items.enum) : [];
+    return Array.isArray(items.enum) ? bare(items.enum, items.enumNames) : [];
   }
 
   // One field as one question. words: how the fixed answers read, `id`, the beginning of all numbers of this asker, and `once`:

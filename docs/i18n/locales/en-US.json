@@ -62,7 +62,7 @@
   "ask.introTitle": "Your input is needed",
   "ask.direct.title": "“{{name}}” asks you something",
   "ask.direct.introTitle": "The connected service “{{name}}” needs something from you",
-  "ask.direct.introDetail": "Your answer goes only to this service: {{address}}. It is kept neither in the conversation nor in the log, and Ruyi does not show it to the model.",
+  "ask.direct.introDetail": "Your answer goes only to this service: {{address}}. Ruyi neither writes it into the conversation or the log nor shows it to the model. The service itself may mention it in its result, though.",
   "ask.direct.noSecrets": "Do not enter passwords, keys or card numbers here.",
   "ask.direct.decline": "Do not answer",
   "ask.direct.protected": "Your answer contains something that privacy protection usually hides for you: {{kinds}}. If you send it, this service sees it as you typed it.",

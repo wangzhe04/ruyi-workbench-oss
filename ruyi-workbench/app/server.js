@@ -30353,12 +30353,13 @@ const QuestionForm = (() => {
 
   function choicesOf(schema) {
     const titled = list => list.map(row => ({ value: String(row && row.const || ''), label: String(row && row.title || row && row.const || ''), description: String(row && row.description || '') }));
-    const bare = list => list.map(value => ({ value: String(value), label: String(value), description: '' }));
+    // enumNames: the older way to give choices a name, still used by the official example server.
+    const bare = (list, names) => list.map((value, i) => ({ value: String(value), label: String(Array.isArray(names) && names[i] || value), description: '' }));
     if (Array.isArray(schema.oneOf)) return titled(schema.oneOf);
-    if (Array.isArray(schema.enum)) return bare(schema.enum);
+    if (Array.isArray(schema.enum)) return bare(schema.enum, schema.enumNames);
     const items = plain(schema.items) ? schema.items : {};
     if (Array.isArray(items.anyOf)) return titled(items.anyOf);
-    return Array.isArray(items.enum) ? bare(items.enum) : [];
+    return Array.isArray(items.enum) ? bare(items.enum, items.enumNames) : [];
   }
 
   // One field as one question. words: how the fixed answers read, `id`, the beginning of all numbers of this asker, and `once`:
@@ -31882,8 +31883,10 @@ async function mcpCallTool(client, name, args, limit, options) {
     try { result = await client._rpc('tools/call', params, limit, options); }
     catch (error) {
       if (error?.rpcCode !== McpProtocol.NEEDS_MORE || !client.wire.stateless) throw error;
-      return failed('mcp.needs_person', options.ask ? 'This tool needs something from its client that Ruyi does not offer. (' + error.message + ')'
-        : 'This tool has to ask the user something. That works only in a conversation where a person has just written. Do not call it again here.');
+      // The server names what it lacks: a question to the user, or something that Ruyi never offers (calling a model for it, folders, tasks).
+      const lacks = error.rpcData?.requiredCapabilities;
+      return !options.ask && (!lacks || lacks.elicitation) ? failed('mcp.needs_person', 'This tool has to ask the user something. That works only in a conversation where a person has just written. Do not call it again here.')
+        : failed('mcp.not_offered', 'This tool needs something from its client that Ruyi does not offer. (' + error.message + ') Do not call it again.');
     }
     if (result?.resultType !== 'input_required' || !client.wire.stateless) break;
     const wanted = result.inputRequests && typeof result.inputRequests === 'object' && !Array.isArray(result.inputRequests) ? result.inputRequests : {}, asked = Object.keys(wanted).length;

@@ -62,7 +62,7 @@
   "ask.introTitle": "需要你的选择",
   "ask.direct.title": "「{{name}}」有问题要你答",
   "ask.direct.introTitle": "连接的服务「{{name}}」需要你填一点东西",
-  "ask.direct.introDetail": "你的回答只交给这个服务：{{address}}。对话和日志里都不留，如意也不会把它给模型看。",
+  "ask.direct.introDetail": "你的回答只交给这个服务：{{address}}。如意不把它写进对话和日志，也不给模型看；但这个服务可能会在自己的结果里提到它。",
   "ask.direct.noSecrets": "不要在这里填密码、密钥或卡号。",
   "ask.direct.decline": "不回答",
   "ask.direct.protected": "你的回答里有隐私保护平时会替你藏起来的内容：{{kinds}}。发出去的话，这个服务会照原样看到。",

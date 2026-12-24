@@ -41,6 +41,12 @@ test('a list that is longer than the window is typed and compared, not cut off',
   assert.ok(huge.length <= 1000 && /… \(\+\d+\)$/.test(huge) && huge.includes('…\none of: Destination number 0'), 'what does not fit is said: ' + huge.slice(-60));
 });
 
+test('choices with names in the older way (enumNames, as the official example server sends them)', () => {
+  const [pet, pets] = s.QuestionForm.read({ properties: { pet: { type: 'string', enum: ['pet-1', 'pet-2'], enumNames: ['Cats', 'Dogs'] }, pets: { type: 'array', items: { enum: ['a', 'b'], enumNames: ['Anna'] } } }, required: ['pet', 'pets'] }, '', W);
+  assert.deepEqual([pet.ui.options.map(option => option.label), pets.ui.options.map(option => option.label)], [['Cats', 'Dogs'], ['Anna', 'b']]);
+  assert.deepEqual(json(s.QuestionForm.value(pet, [{ questionId: pet.ui.id, selectedOptionIds: [pet.ui.options[1].id] }])), { present: true, value: 'pet-2' });
+});
+
 test('names of any length: what is clicked is what is sent', () => {
   const [yes, skip] = s.QuestionForm.read({ properties: { [LONG + 1]: { type: 'boolean' }, ' trailing ': { type: 'string' } }, required: [LONG + 1] }, '', W);
   assert.equal(new Set(yes.ui.options.map(option => option.id)).size, 2);
@@ -159,8 +165,9 @@ test('the rounds: new number, unchanged state, five at most, and no answer to wh
   assert.deepEqual(await once({ signal: limit.signal, ask: async wanted => { limit.abort(); return ask(wanted); } }), ['mcp.stopped', 1]);
   server.rule = msg => msg.method === 'tools/call' ? more(msg, { requestState: 's' }) : undefined;
   assert.deepEqual(await once({ stopped: () => true }), ['mcp.stopped', 1]);
-  server.rule = msg => msg.method === 'tools/call' ? no(msg.id, 400, -32021, 'needs roots') : undefined;
-  assert.deepEqual([(await client.callTool('echo', {}, 5000)).code, (await client.callTool('echo', {}, 5000, { ask })).code], ['mcp.needs_person', 'mcp.needs_person']);
+  // As the official library refuses (2.6.0): what is missing stands in the data. Without it, a question to the user is the likely reason.
+  const lacks = async (requiredCapabilities, options) => { server.rule = msg => { if (msg.method !== 'tools/call') return undefined; const refusal = no(msg.id, 400, -32021, "Cannot request input 'x'"); if (requiredCapabilities) refusal.body.error.data = { requiredCapabilities }; return refusal; }; return (await client.callTool('echo', {}, 5000, options)).code; };
+  assert.deepEqual([await lacks({ elicitation: { form: {} } }), await lacks(undefined), await lacks({ sampling: {} }), await lacks({ extensions: { 'io.modelcontextprotocol/tasks': {} } }), await lacks({ roots: {} }, { ask })], ['mcp.needs_person', 'mcp.needs_person', 'mcp.not_offered', 'mcp.not_offered', 'mcp.not_offered']);
   server.rule = msg => msg.method === 'tools/call' ? more(msg, { inputRequests: { q: { method: 'sampling/createMessage', params: {} } } }) : undefined;
   const refused = await client.callTool('echo', {}, 5000, { ask: wanted => s.QuestionForm.respond(wanted, {}) });
   assert.deepEqual([refused.code, /did not offer/.test(refused.error)], ['mcp.question_refused', true]);

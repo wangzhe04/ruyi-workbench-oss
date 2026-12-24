@@ -1334,8 +1334,10 @@ async function mcpCallTool(client, name, args, limit, options) {
     try { result = await client._rpc('tools/call', params, limit, options); }
     catch (error) {
       if (error?.rpcCode !== McpProtocol.NEEDS_MORE || !client.wire.stateless) throw error;
-      return failed('mcp.needs_person', options.ask ? 'This tool needs something from its client that Ruyi does not offer. (' + error.message + ')'
-        : 'This tool has to ask the user something. That works only in a conversation where a person has just written. Do not call it again here.');
+      // The server names what it lacks: a question to the user, or something that Ruyi never offers (calling a model for it, folders, tasks).
+      const lacks = error.rpcData?.requiredCapabilities;
+      return !options.ask && (!lacks || lacks.elicitation) ? failed('mcp.needs_person', 'This tool has to ask the user something. That works only in a conversation where a person has just written. Do not call it again here.')
+        : failed('mcp.not_offered', 'This tool needs something from its client that Ruyi does not offer. (' + error.message + ') Do not call it again.');
     }
     if (result?.resultType !== 'input_required' || !client.wire.stateless) break;
     const wanted = result.inputRequests && typeof result.inputRequests === 'object' && !Array.isArray(result.inputRequests) ? result.inputRequests : {}, asked = Object.keys(wanted).length;
