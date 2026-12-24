@@ -4652,7 +4652,13 @@ async function openHttpRequest(u, opts, cb, proxy, onPendingReq) {
   const host = u.hostname.replace(/^\[|\]$/g, '');
   delete o.agent; // agent 缺省 + createConnection 才会真的用它(agent:false 会新建 Agent 忽略 createConnection)
   // host 必须带上:tls.connect({socket}) 缺省按 'localhost' 校验证书身份,IP 字面量目标(https://<公网 IP>/)会因此永远验不过。
-  o.createConnection = () => require('tls').connect({ socket, host, servername: require('net').isIP(host) ? undefined : host });
+  // Node 24.24 起,http 接过一条连接时先看上面有没有还没读的字节,有就当成旧连接,报「socket hang up」。这条连接刚为这一个请求建好,没有旧东西:
+  // 等着读的是握手自己的字节(服务器的回话、会话票据),代理在本机时常常比请求先到。所以对它关掉这项检查;没有这项检查的 Node 上这一行不起作用。
+  o.createConnection = () => {
+    const connection = require('tls').connect({ socket, host, servername: require('net').isIP(host) ? undefined : host });
+    if (connection._handle) connection._handle.hasPendingRead = undefined;
+    return connection;
+  };
   return require('https').request(u, o, cb);
 }
 
