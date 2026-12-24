@@ -418,6 +418,28 @@ const queueOf = (frames, sid) => { for (const f of frames) { const hit = f.queue
       ok(budgetEvt && budgetEvt.resources[0] === 'steward:budget', '⑧ 等预算也走既有 agent_resource,资源名 steward:budget');
     }
 
+    /* ═════════ ⑧b(每日花费上限:每种货币各算各的,不相加)═════════ */
+    {
+      const ledger = path.join(HOME, 'usage', new Date().toISOString().slice(0, 7) + '.jsonl');
+      fs.mkdirSync(path.dirname(ledger), { recursive: true });
+      const spend = (cost, currency) => fs.appendFileSync(ledger, JSON.stringify({ ts: new Date().toISOString(), sessionId: 'sess_other', engine: 'openai', provider: 'p', model: 'm', inTok: 1, outTok: 1, cost, currency, costTrusted: true, kind: 'turn' }) + '\n');
+      const ask = async message => { const id = await newSession('spend-' + message, cwds.d); return stream(WP, { sessionId: id, message, cwd: cwds.d }, hdr); };
+      await setConfig({ stewardGlobalMaxCostPerDay: 50 });
+      spend(30, 'CNY'); spend(25, 'JPY');
+      await sleep(2100);   // 花费有 2 秒的缓存
+      const free = await ask('30 元加 25 日元');
+      ok(free.events.some(e => e.type === 'result' && e.ok === true) && !free.events.some(e => e.type === 'agent_resource'), '⑧b 30 CNY 与 25 JPY 不相加:上限 50 没到,照常跑');
+      spend(20.4, 'CNY');
+      await sleep(2100);
+      const held = ask('50.4 元');
+      await sleep(600);
+      const day = (await req(WP, 'GET', '/api/steward/arbiter', undefined, hdr)).body;
+      ok(day.day.cost === 50.4 && day.day.currency === 'CNY' && day.queue[0]?.wait?.label.includes('50.4 CNY'), `⑧b 到了上限的是人民币那一份,话里带着币种(实测 ${JSON.stringify([day.day, day.queue[0]?.wait])})`);
+      await setConfig({ stewardGlobalMaxCostPerDay: 1000 });
+      const waited = (await held).events.find(e => e.type === 'agent_resource' && e.state === 'waiting');
+      ok(waited && waited.wait && waited.wait.axis === 'cost_per_day' && waited.wait.spent === 50.4 && waited.wait.currency === 'CNY' && waited.wait.limit === 50, `⑧b 等待事件说清是哪条上限、花了多少(实测 ${JSON.stringify(waited && waited.wait)})`);
+    }
+
     /* ═════════ ⑨(原因单一性:lock 压过 slot)═════════ */
     {
       await setConfig({ stewardMaxParallelThreads: 1 });

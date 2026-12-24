@@ -575,7 +575,7 @@ function renderAllowRules(doc, field, t, config, onSave) {
     revoke.addEventListener('click', () => {
       const next = { ...rules };
       delete next[name];
-      void onSave(field, next);
+      void onSave(field, next, rules);
     });
     item.appendChild(revoke);
     list.appendChild(item);
@@ -610,14 +610,14 @@ function renderTierMap(doc, field, t, config, onSave) {
       item.appendChild(make(doc, 'code', 'setcat-tier-tool', name));
       const select = tierSelect(doc, t, tiers[name]);
       select.setAttribute('aria-label', t('settings.catalog.tierMap.tierLabel', { tool: name }));
-      select.addEventListener('change', () => { void onSave(field, { ...tiers, [name]: select.value }); });
+      select.addEventListener('change', () => { void onSave(field, { ...tiers, [name]: select.value }, tiers); });
       item.appendChild(select);
       const remove = make(doc, 'button', 'setcat-chip-btn', t('settings.catalog.tierMap.remove'));
       remove.type = 'button';
       remove.addEventListener('click', () => {
         const next = { ...tiers };
         delete next[name];
-        void onSave(field, next);
+        void onSave(field, next, tiers);
       });
       item.appendChild(remove);
       list.appendChild(item);
@@ -637,7 +637,7 @@ function renderTierMap(doc, field, t, config, onSave) {
     const name = nameInput.value.trim();
     if (!name) { nameInput.focus(); return; }
     nameInput.value = '';
-    void onSave(field, { ...tiers, [name]: select.value });
+    void onSave(field, { ...tiers, [name]: select.value }, tiers);
   });
   add.append(nameInput, select, button);
   host.appendChild(add);

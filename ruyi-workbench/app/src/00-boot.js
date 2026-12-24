@@ -1398,6 +1398,20 @@ async function forEachUsageRow(lowerMs, fn, opts = {}) {
     }
   }
 }
+// What today cost, each currency by itself: amounts of two currencies are never added up. A daily limit is a plain number, and any one
+// currency can reach it, so the answer is the currency with the largest sum. Plan-based amounts do not count (costTrusted).
+async function usageTodayCost(keep) {
+  const now = Date.now(), today = usageDayKey(now), dayKeyOf = usageDayKeyMemo(), sums = new Map();
+  // 性能批 P1:只有今天的行会被计入,下界取本地今天 0 点 —— 旧月份整份跳过,结果与整读逐条判日相同。
+  await forEachUsageRow(usageRangeLowerMs('today', now), row => {
+    if (!row || (keep && !keep(row)) || dayKeyOf(row.tsMs) !== today || row.costTrusted === false) return;
+    const value = Number(row.cost), currency = row.currency || '';
+    if (Number.isFinite(value)) sums.set(currency, (sums.get(currency) || 0) + value);
+  });
+  let top = { cost: 0, currency: '' };
+  for (const [currency, sum] of sums) if (sum > top.cost) top = { cost: Math.round(sum * 1e6) / 1e6, currency };
+  return top;
+}
 // 视图:字段在构造时一次定形(defineProperty 之后再挂字段会让 V8 把对象降成字典模式,每行十几次读写全变慢);
 // ts 走原型上的 getter,按需拼规范串。tsRaw:只有原值不是 toISOString 规范写法时才有值(回退路径下恒为原值)——
 // 需要原样回显 ts 的地方(看板 byModel.lastAt)用 tsRaw ?? 规范串,免得每行都拼一次串。
