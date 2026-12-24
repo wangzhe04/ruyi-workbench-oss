@@ -892,7 +892,7 @@ function normalizeQuestionAnswer(body, questions) {
     for (const value of legacyValues) {
       // 按编号选了、或自己写了字的,这一格(给旧版本看的名字)不再拿去认选项:认一遍会把选中的又当成他写的(「Blue, Blue」),
       // 名字恰好等于另一项编号时还会多选一项。只留一条后路:写的字只放在这一格里的,照样算他写的。
-      if (selected.some(opt => value === String(opt.label || '').trim().slice(0, 2000)) || !structured && addSelected(value)) continue;
+      if (selected.some(opt => value === String(opt.label || '').trim().slice(0, 2000)) || !structured && addSelected(optionByLabel.has(value) ? optionByLabel.get(value).id : value)) continue;
       if (!otherText && (!question || question.answerMode === 'text' || question.allowOther === true)) otherText = value;
     }
     const acceptedOther = !!otherText && (!question || question.answerMode === 'text' || question.allowOther === true);

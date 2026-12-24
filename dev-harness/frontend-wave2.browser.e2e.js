@@ -322,16 +322,24 @@ function fireAndForget(fx, pathname, body) {
         const left = () => ev(`(() => { const b = document.getElementById('${box}'); return Math.round(b.scrollHeight - b.scrollTop - b.clientHeight); })()`);
         await ev(`(() => { const b = document.getElementById('${box}'), lines = document.createElement('div'); lines.id = 'f12'; for (let i = 0; i < 60; i++) { const p = document.createElement('p'); p.textContent = '一行会折的字 '.repeat(20); lines.append(p); } b.append(lines); b.scrollTop = b.scrollHeight; return true; })()`);
         await sleep(300);
+        await fx.cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1380, y: 500 }); await sleep(100);   // 指针停在会被收走的那一半里
         await fx.resize(760, 560); await sleep(400);
         ok(await left() <= 2, `F12.${lens}.1 在末尾的人，窗口拉小之后还在末尾（差 ${await left()}px）`);
+        // 一行一行往下打（输入框一行一行长高），打到第九行也还在末尾。
+        const typed = await ev(`(async () => { const input = document.getElementById('${lens === 'classic' ? 'promptInput' : 'stewardComposerInput'}'), b = document.getElementById('${box}'), seen = [], frame = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+          b.scrollTop = b.scrollHeight; await frame();
+          for (let i = 1; i <= 9; i++) { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', shiftKey: true })); input.value += 'x\\n'; input.dispatchEvent(new Event('input', { bubbles: true })); await frame(); await frame(); seen.push(Math.round(b.scrollHeight - b.scrollTop - b.clientHeight)); }
+          input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true })); await frame(); await frame(); return seen; })()`);
+        ok(typed.every(gap => gap <= 2), `F12.${lens}.1a 一行一行打字，末尾一直在眼前（每行之后差 ${typed.join(' ')}px）`);
         // 底下长出一大截（点开一段长文字）而人没有滚动：他看的不是末尾了，框再变也不许拉走他。
-        const place = await ev(`(() => { const b = document.getElementById('${box}'), more = document.createElement('div'); more.style.height = '900px'; document.getElementById('f12').append(more); return b.scrollTop; })()`);
+        // 浏览器自己的滚动锚定先关掉：管家那一条里它会在底下加东西时自己挪位置，量到的就不是这里要量的了。
+        const place = await ev(`(() => { const b = document.getElementById('${box}'), more = document.createElement('div'); b.style.overflowAnchor = 'none'; more.style.height = '900px'; document.getElementById('f12').append(more); return b.scrollTop; })()`);
         await sleep(100); await fx.resize(760, 520); await sleep(400);
         ok(Math.abs(await ev(`document.getElementById('${box}').scrollTop`) - place) <= 2, `F12.${lens}.1b 底下长出一截之后只是窗口变矮，看着的地方不动`);
         await ev(`document.getElementById('${box}').scrollTop = 300, true`); await sleep(300);
         await fx.resize(1000, 640); await sleep(400);
         ok(await left() > 200, `F12.${lens}.2 往上翻着看的人不被拉走（差 ${await left()}px）`);
-        await ev(`document.getElementById('f12').remove(), true`);
+        await ev(`document.getElementById('f12').remove(), document.getElementById('${box}').style.overflowAnchor = '', true`);
       }
       await fx.setLens('classic'); await fx.resize(1280, 900);
     });

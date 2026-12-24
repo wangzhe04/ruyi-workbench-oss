@@ -717,6 +717,8 @@ test('the greeting names a thread that stopped while the person was away, and on
     assert.match(await greeted('stopped', '2026-12-25T07:00:00.000Z'), /没有新事/, 'that was before the last visit');
     assert.match(await greeted('stopped', '2026-12-25T09:00:00.000Z', [], [{ sessionId: 'sess_T', title: 'Weekly', state: 'done', updatedAt: '2026-12-25T10:00:00.000Z' }]), /「Budget」停下来了/, 'also when another one was done after it');
     assert.deepEqual(page.buttons().slice(0, 1), ['打开「Budget」']);
+    await greeted('stopped', '2026-12-25T09:00:00.000Z', [], [{ sessionId: 'sess_T', title: 'Weekly', state: 'needs_you', updatedAt: '2026-12-25T10:00:00.000Z' }]);
+    assert.deepEqual(page.buttons().slice(0, 1), ['打开「Weekly」'], 'one that waits for him comes first');
     assert.match(await greeted('done', '2026-12-25T09:00:00.000Z'), /没有新事/);
     assert.doesNotMatch(await greeted('stopped', '2026-12-25T09:00:00.000Z', [{ kind: 'x', text: '1 条出了错' }]), /停下来了/, 'the list says it already');
   } finally { page.visit = null; }

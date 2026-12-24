@@ -1072,7 +1072,7 @@ function bindEvents() {
   // ↓ 回到最新: click snaps to bottom 并恢复跟随;the messages scroll listener toggles its visibility + 粘性状态。
   // 先打断在途的平滑滚轮动画，避免旧目标把跳转拉回半途。
   { const jl = $('jumpLatest'); if (jl) jl.onclick = () => { messagesSmoothWheel.stop(); scrollMessagesToBottom(); }; }
-  { const mb = $('messages'); if (mb) mb.addEventListener('scroll', syncStickToBottom, { passive: true }); keepEndInView(mb, maybeScrollToBottom); }
+  { const mb = $('messages'); if (mb) mb.addEventListener('scroll', syncStickToBottom, { passive: true }); keepEndInView(mb, scrollMessagesToBottom); }
   // A5: clicking the dimmed backdrop closes the narrow-screen drawer.
   { const bd = $('drawerBackdrop'); if (bd) bd.onclick = closeToolDrawer; }
 

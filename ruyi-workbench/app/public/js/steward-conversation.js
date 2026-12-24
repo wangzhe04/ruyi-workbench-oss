@@ -2576,7 +2576,7 @@ export function createStewardConversation({
     // 两句各自一段：中英的句间分隔规矩不同（中文句号后不空格、英文要空一格），拼字符串必然在
     // 某一种语言下出错，交给排版而不是交给 i18n 值里的空白。
     const stopped = !items.length && (visit.threads || []).find(one => one && one.state === 'stopped' && String(one.updatedAt || '') > String(visit.since || ''));   // 停下来的那一条先说，哪怕后来别的又做完了
-    const row = appendSteward(t('stewardShell.chat.greeting'), ''), focus = stopped || visitFocusOf(visit);
+    const row = appendSteward(t('stewardShell.chat.greeting'), ''), lead = visitFocusOf(visit), focus = lead?.state === 'needs_you' ? lead : stopped || lead;   // 等你的那一条仍然最先
     if (row) { digestRow = row; digestVisit = visit; }
     if (row) {
       row.appendChild(el('p', 'steward-say', items.length
@@ -3041,7 +3041,7 @@ export function createStewardConversation({
 
   function bindStewardConversation() {
     byId('stewardNewConversation')?.addEventListener('click', startNewConversation);
-    feedEl()?.addEventListener('scroll', noteScroll, { passive: true }); keepEndInView(feedEl(), follow);
+    feedEl()?.addEventListener('scroll', noteScroll, { passive: true }); keepEndInView(feedEl(), toEnd);
     const avatar = byId('stewardAvatar');
     if (avatar) {
       const menu = el('div', 'steward-menu');
