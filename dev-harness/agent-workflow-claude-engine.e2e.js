@@ -240,7 +240,8 @@ async function tokenFor(port) {
       const toAuto = await post(PORT, '/api/config', { permissionMode: 'auto', confirm: true }, hdr);
       ok(toAuto && toAuto.config && toAuto.config.permissionMode === 'auto', 'D6 global mode switched to auto (with confirm)');
       ({ r, argv } = await launch({ id: 'coder_auto', task: 'implement', role: 'coder', engine: 'claude' }));
-      ok(flag(argv, '--permission-mode') === 'auto' && !argv.includes('--allowed-tools') && !argv.includes('--disallowed-tools'),
+      // 夹具把桌面组件关着,所以拒绝清单里只有它。
+      ok(flag(argv, '--permission-mode') === 'auto' && !argv.includes('--allowed-tools') && denyOf(argv).join() === 'mcp__ai-computer-control',
         `D6 auto passes straight to the CLI's own classifier with the exec tier unrestricted (got ${flag(argv, '--permission-mode')} / ${flag(argv, '--allowed-tools')})`);
       // auto 档的 --allowed-tools 不是硬边界(实测 read 节点照样能 Write / PowerShell):read 节点靠 --disallowed-tools 封顶。
       ({ r, argv } = await launch({ id: 'read_auto', task: 'look around', engine: 'claude' }));

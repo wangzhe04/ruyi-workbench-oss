@@ -7642,6 +7642,13 @@
           ]
         },
         {
+          "provider": "07-autonomy.js",
+          "symbol": "claudeSwitchedOffTools",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "08-agent-runs.js",
           "symbol": "buildOrchestrateHint",
           "kinds": [
@@ -11434,6 +11441,7 @@
         "BRIDGED_TOOL_NAME_MODIFIERS",
         "BRIDGED_TOOL_NAME_TERMS",
         "BRIDGED_TOOL_NAME_TERM_MAX_WORDS",
+        "CLAUDE_COMMAND_TOOLS",
         "CLAUDE_PROGRESS_CHAR_STEP",
         "CLAUDE_SUBAGENT_EDIT_TOOLS",
         "CLAUDE_SUBAGENT_EXEC_TOOLS",
@@ -11511,6 +11519,7 @@
         "claudePermissionMode",
         "claudeSubAgentTurnBudget",
         "claudeSubagentPermission",
+        "claudeSwitchedOffTools",
         "cleanupAgentWorktree",
         "compareToolRetrievalShadow",
         "createToolLoadingState",
@@ -11992,6 +12001,13 @@
           ]
         },
         {
+          "provider": "02d-session-overrides.js",
+          "symbol": "sessionDesktopToolsOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "02f-turn-effect-kinds.js",
           "symbol": "unprefixedBridgedName",
           "kinds": [
@@ -12142,6 +12158,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "resolveBridge",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "resolveExternalMcpServers",
           "kinds": [
             "call"
           ]

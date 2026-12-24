@@ -430,6 +430,15 @@ window control, OCR, UIA, keyboard and mouse, browser, Word / Excel / PowerPoint
 
 - **Supplying the Claude CLI**: when `.mcp.json` is generated, `ai-computer-control` and the enabled
   `externalMcpServers` are written in together, and the CLI calls them natively.
+- **Switched off in Claude threads**: "Allow running commands", "Allow desktop control", the desktop switch of a thread and the
+  switch of the component itself go to Claude with the start arguments of every turn (`--disallowedTools`); helper agents that
+  Claude starts by itself are covered, too. With "Allow running commands" off, Claude's own Bash and PowerShell are taken away as
+  well. Claude helpers in a team get this component only at the level that may run things, also when their role file names its
+  tools. The entry in `~/.claude.json` belongs to the user, and Ruyi writes it only once: when you use Claude Code outside Ruyi,
+  later changes of these switches have no effect. The other way round, an entry that was written while a switch was off lacks
+  those tools for good: after switching on, run `claude mcp remove ai-computer-control -s user` and start Ruyi once, which
+  writes it again. The component has to be named `ai-computer-control`; one that
+  you registered under another name is not affected.
 - **Supplying the provider engine**: with `bridgeExternalToolsToProvider` on, the same tools are bridged through an
   in-process MCP stdio client into the native tool loop; off, the provider engine sees only the workbench's own
   tools. Bridged tools are tiered by `BRIDGED_TOOL_TIERS` (the ACC read-only family → read, everything else
