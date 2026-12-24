@@ -161,6 +161,8 @@ token of a page. `/api/data-backup/*` is answered before the gate.
 **The message box:** `GET /api/data-backup/status?brief=1` says whether new work is taken in, which job runs and whether Ruyi has to
 be opened again, without reading the disk. The settings page passes a needed restart on at once; otherwise the page asks when a
 message was refused, and then every few seconds until the box is free (`work-data-maintenance-gate.js`).
+Moving back and converting copy inside the pause, so that nothing changes meanwhile. With a lot of data that takes minutes: until the
+exchange the box therefore names the step (`job.phase`) instead of speaking of the last one.
 
 ## Old copies
 

@@ -8,6 +8,8 @@
 const STATUS = '/api/data-backup/status?brief=1';
 // 13bp 的作业收尾时：备份一类做完就放开；切换、搬动、转换做完要重新打开如意，不能说「会自动恢复」。
 const BACKUP_JOBS = Object.freeze({ backup: 'backup', restore: 'backup', remove: 'backup', switch: 'moving', home: 'moving', convert: 'moving' });
+// 搬动与转换在停收期间才复制文件（13bo），数据多时要很久：换过去之前写明做到哪一步，不能说「正在做最后一步」。
+const COPIES = new Set(['home', 'convert']), COPY_STEPS = new Set(['copying', 'checking']);
 const OPERATIONS = new Set(['enable', 'disable', 'export', 'restore']);
 const MAINTENANCE_CODE = /^(?:work_data\.maintenance_[a-z_]+|work_data_setup\.(?:busy|takeover_committed|job_not_found|status_unavailable)|work_data_store\.switch_unavailable)$/;
 
@@ -17,7 +19,10 @@ export function maintenanceGateState(status) {
   // 切换或搬动过数据之后,这个进程不会再收新活:只有重新打开如意才行(13bp restart)。
   if (['switched', 'moved', 'moving', 'set-place'].includes(status.restart?.reason)) return { reason: 'restart', operation: '', restart: status.restart };
   const job = status.job && typeof status.job === 'object' ? status.job : null;
-  if (job && job.state === 'running' && Object.hasOwn(BACKUP_JOBS, job.kind)) return { reason: BACKUP_JOBS[job.kind], operation: job.kind };
+  if (job && job.state === 'running' && Object.hasOwn(BACKUP_JOBS, job.kind)) {
+    if (COPIES.has(job.kind) && job.phase !== 'exchanging') return { reason: 'copying', operation: job.kind, step: COPY_STEPS.has(job.phase) ? job.phase : 'starting' };
+    return { reason: BACKUP_JOBS[job.kind], operation: job.kind };
+  }
   const operation = job && OPERATIONS.has(job.operation) ? job.operation : '';
   const state = job ? job.state : '';
   if (phase === 'retired') return { reason: state === 'uncertain' ? 'uncertain' : state === 'failed' ? 'failed' : 'handoff', operation };
@@ -29,6 +34,7 @@ export function maintenanceGateText(gate, t) {
   if (!gate) return '';
   if (gate.restart) return t('dataBackup.restart.' + gate.restart.reason, { target: gate.restart.target, variable: gate.restart.variable }) + ' ' + t(gate.restart.desktop ? 'dataBackup.restartWindow' : 'maintenance.composer.restartBrowser');
   if (gate.reason === 'backup' || gate.reason === 'moving') return t('maintenance.composer.' + gate.reason, { operation: t('dataBackup.job.' + gate.operation) });
+  if (gate.reason === 'copying') return t('maintenance.composer.copying', { operation: t('dataBackup.job.' + gate.operation), step: t('dataBackup.phase.' + gate.step) });
   const operation = gate.operation ? t('workData.operation.' + gate.operation) : t('maintenance.composer.unknownOperation');
   return t('maintenance.composer.' + gate.reason, { operation });
 }

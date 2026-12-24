@@ -146,7 +146,7 @@ test('after a switch or a move the message box says that Ruyi has to be opened a
 test('during the last step of a backup or a move the message box names it, and says that it comes back only where it does', async () => {
   const { maintenanceGateState, maintenanceGateText } = await load(), closed = { phase: 'waiting', accepting: false };
   for (const [kind, reason] of Object.entries({ backup: 'backup', restore: 'backup', remove: 'backup', switch: 'moving', home: 'moving', convert: 'moving' })) {
-    const running = { kind, state: 'running', phase: 'settling' }, gate = maintenanceGateState({ maintenance: closed, job: running }); assert.deepEqual(gate, { reason, operation: kind });
+    const running = { kind, state: 'running', phase: kind === 'home' || kind === 'convert' ? 'exchanging' : 'settling' }, gate = maintenanceGateState({ maintenance: closed, job: running }); assert.deepEqual(gate, { reason, operation: kind });
     assert.equal(maintenanceGateState({ maintenance: { phase: 'open', accepting: true }, job: running }), null, 'as long as new work is taken in, the box stays free');
     for (const [lang, comesBack] of [['zh-CN', /自动恢复/], ['en-US', /comes back/]]) {
       const text = maintenanceGateText(gate, tFor(lang)); assert.ok(text.includes(catalogs[lang]['dataBackup.job.' + kind]) && !/{{|undefined/.test(text), text);
@@ -156,4 +156,21 @@ test('during the last step of a backup or a move the message box names it, and s
   // A job that has ended is not the reason any more, and that Ruyi has to be opened again goes before everything else.
   assert.equal(maintenanceGateState({ maintenance: closed, job: { kind: 'backup', state: 'done' } }).reason, 'draining');
   assert.equal(maintenanceGateState({ maintenance: { phase: 'idle' }, job: { kind: 'switch', state: 'running' }, restart: { reason: 'switched', target: 'D:\\neu' } }).reason, 'restart');
+});
+
+// 13bo copies inside the pause, from before the first file until the exchange: with a lot of data that is minutes.
+test('while data is moved back or converted the message box names the step it is at, and speaks of the last one only at the exchange', async () => {
+  const { maintenanceGateState, maintenanceGateText } = await load(), last = { 'zh-CN': /最后一步|几秒/, 'en-US': /last step|few seconds/ };
+  const at = (kind, phase) => maintenanceGateState({ maintenance: { phase: 'idle', accepting: false }, job: { kind, state: 'running', phase, progress: { files: 120, totalFiles: 48000 } } });
+  for (const kind of ['home', 'convert']) for (const lang of ['zh-CN', 'en-US']) {
+    for (const [phase, step] of [['settling', 'starting'], ['copying', 'copying'], ['checking', 'checking'], ['something new', 'starting'], [undefined, 'starting']]) {
+      const gate = at(kind, phase), text = maintenanceGateText(gate, tFor(lang)); assert.deepEqual(gate, { reason: 'copying', operation: kind, step });
+      for (const part of ['dataBackup.job.' + kind, 'dataBackup.phase.' + step]) assert.ok(text.includes(catalogs[lang][part]), text);
+      assert.doesNotMatch(text, last[lang]); assert.doesNotMatch(text, /{{|undefined|自动恢复|comes back/);
+    }
+    assert.match(maintenanceGateText(at(kind, 'exchanging'), tFor(lang)), last[lang]);
+  }
+  // What a refused message says is read during that time, too: a few seconds is true for a backup only.
+  for (const [lang, both] of [['zh-CN', /备份只暂停几秒.*搬动数据要等它做完/], ['en-US', /backup pauses it for a few seconds only, a move until it is done/]])
+    for (const key of ['error.code.workDataSetupBusy', 'error.code.workDataMaintenanceBusy']) assert.match(catalogs[lang][key], both);
 });
