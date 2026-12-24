@@ -2348,8 +2348,9 @@ function kimiAcpTakeSteers(reg, session, onEvent) {
     return row;
   });
 }
+const kimiAcpSaid = state => state.assistantText.length + state.thinkingText.length + state.toolCalls.length;
 // 上一回合没轮到读的插话,整句带着附件放在这条消息前面。对话的恢复副本不够:它不带附件,长句会截短,压缩过之后根本不发。
-// 斜杠命令必须在最前面,那一回合不带,留到下一条。10b 收尾时回合成了才把这几句的 unheard 去掉。
+// 斜杠命令必须在最前面,那一回合不带,留到下一条。模型一有回应就算读到了,10b 收尾时去掉这几句的 unheard:读过的话再给一遍,事情会做两次。
 function unheardWords(session, slashCommand) {
   const rows = slashCommand ? [] : session.messages.filter(row => row?.unheard === true);
   return { rows, text: rows.map(row => `[用户插话,上一回合没有读到] ${row.content}${buildAttachmentPrompt(row.attachments)}\n\n`).join('') };
@@ -2394,7 +2395,7 @@ async function runKimiAcpTurnPrepared(context) {
   let rpc = null;
   let reg = null;
   let updateQueue = Promise.resolve();
-  let undelivered = 0;   // 收下了、回合结束时还没轮到的插话
+  let undelivered = 0, asking = null;   // 收下了、回合结束时还没轮到的插话有几句;正在问的那一条 { row: 它是哪一句插话, said: 问之前 Kimi 已经说了多少 }
   let promptDelivered = false;   // session/prompt 已得到 Kimi 的应答(见 catch 里清「已注入索引」hash 的判据)
   const markActivity = () => { if (reg) reg.lastEventAt = Date.now(); };
   const emitUpdate = async params => {
@@ -2856,6 +2857,7 @@ async function runKimiAcpTurnPrepared(context) {
       const promptItem = prompts.shift();
       const prompt = typeof promptItem === 'string' ? promptItem : String(promptItem && promptItem.text || '');
       const checkpoint = kimiAcpWireCheckpoint(nativeSessionId);
+      asking = { row: promptItem?.row, said: kimiAcpSaid(state) };
       const usageTickBefore = state.usageTick;
       const promptParts = typeof buildKimiAcpPromptParts === 'function'
         ? await buildKimiAcpPromptParts(prompt, promptItem && promptItem.attachments || [], session.kimiAcpCapabilities, {
@@ -2873,7 +2875,7 @@ async function runKimiAcpTurnPrepared(context) {
         sessionId: nativeSessionId,
         prompt: workspaceView ? [{type:'text', text:ThreadWorkspace.notice(workspaceView)}, ...outboundParts] : outboundParts,
       }, 0);
-      promptDelivered = true; delete promptItem?.row?.unheard;
+      promptDelivered = true; delete asking.row?.unheard;
       // Notifications can arrive just before/after the prompt result. Preserve their wire order and make
       // the final plan/config snapshot visible before this prompt is considered complete.
       await updateQueue;
@@ -2910,6 +2912,7 @@ async function runKimiAcpTurnPrepared(context) {
     // hunt2-engines#6:循环以 break / throw / 看门狗中止离开时,acceptingSteer 原先还是 true —— 下面的收尾要等好几个
     // await(队列、终端清理、关进程最多 350ms),这期间 /api/steer 仍回 queued:1,然后插话随回合结束被静默丢掉。
     // 一进收尾就关门,晚到的插话拿到 kimiSettling 拒绝(请作为下一条消息发送);已经收下的写进对话。
+    if (asking && kimiAcpSaid(state) > asking.said) delete asking.row?.unheard;   // 问到一半被叫停,但它已经在回应这一句了
     if (reg) {
       reg.acceptingSteer = false;
       undelivered = kimiAcpTakeSteers(reg, session, onEvent).length;

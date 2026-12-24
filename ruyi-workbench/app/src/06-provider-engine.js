@@ -1460,7 +1460,7 @@ async function draftPlaybookBound(sessionId, options) {
   let withheld = false;
   // Two attempts: the 2nd adds a stricter "严格 JSON" reminder if the 1st didn't parse.
   for (let attempt = 0; attempt < 2; attempt++) {
-    const userMsg = attempt === 0 ? promptText : (promptText + '\n\n上一次输出不是合法 JSON。请只输出一个合法的 JSON 对象,不要任何多余字符。');
+    const userMsg = attempt === 0 ? promptText : (promptText + (withheld ? '\n\n上一次的输出里还留着受保护内容的代号。请去掉代号再写一遍,只输出一个 JSON 对象。' : '\n\n上一次输出不是合法 JSON。请只输出一个合法的 JSON 对象,不要任何多余字符。'));
     const sc = await providerRawCompletion(provider, [{ role: 'user', content: userMsg }]);
     // v1.4-OSS 用量看板(补): 每次实际发出的起草补全各记一行 aux(note:'playbook-draft')。usage 缺失直接跳过
     // 不估算(量级小,宁缺毋滥)。防御式 —— 记账绝不可影响起草流程。
@@ -1482,7 +1482,7 @@ async function draftPlaybookBound(sessionId, options) {
     // 草稿存下来是给别的线程用的:代号换回原话,离了这条线程就认不出来的不能留在里面(03a answerForAll)。先看整份、再按栏裁长度,
     // 裁过的半个值谁也认不出来。编号不是话,带代号的另起一个。
     const answer = memoryAnswerJson(sc.content); if (answer && /RUYI_PVT/.test(String(answer.id))) delete answer.id;
-    const words = await PrivacyGateway.answerForAll(session.id, answer, stringsIn), draft = parsePlaybookDraft(words);
+    const words = await PrivacyGateway.answerForAll(session.id, answer, playbookTexts), draft = parsePlaybookDraft(words);
     withheld = !!answer && !words;
     if (draft) {
       if (!recognition) return { ok: true, draft };
@@ -1926,9 +1926,9 @@ function parsePlaybookDraft(text) {
   return normalizePlaybook({ ...raw, title: cut(String(raw.title || '').trim(), 120), icon: cut(raw.icon, 8), desc: cut(raw.desc, 400), engineHint: cut(raw.engineHint, 60), promptTemplate: cut(raw.promptTemplate, 20000),
     ...(Array.isArray(raw.inputs) ? { inputs: raw.inputs.map(it => it && it.label ? { ...it, label: cut(it.label, 120) } : it) } : {}) });
 }
-// Every text in a value, however deep.
-function stringsIn(value) {
-  return typeof value === 'string' ? [value] : value && typeof value === 'object' ? Object.values(value).flatMap(stringsIn) : [];
+// 一份草稿里会存下来的每一段文字,裁长度之前的样子(normalizePlaybook 丢掉的字段不算)。
+function playbookTexts(raw) {
+  return [raw.title, raw.icon, raw.desc, raw.engineHint, raw.promptTemplate, ...(Array.isArray(raw.inputs) ? raw.inputs : []).flatMap(it => [it?.key, it?.label])].map(text => String(text ?? ''));
 }
 
 // ============================================================================

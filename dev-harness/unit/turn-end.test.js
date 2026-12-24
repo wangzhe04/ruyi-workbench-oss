@@ -11,6 +11,9 @@ let engines, app;
 before(async () => {
   engines = await startEngines(['rewindSession', 'HyperLinkThreads', 'EventStreamHooks', 'persistBackgroundJob', 'invalidateToolboxCache', 'stewardUnfinishedFacts', 'sessionTodosSignature', 'SessionExecutionHooks', 'memoryProposalInFlight', 'replayPendingMemoryProposal', 'PrivacyCore', 'WorkDataMaintenanceHooks', 'memoryRecentUserTexts', 'readMemoryProposalState', 'proposeMemoryFromSession', 'proposeWorkbenchMemory'], { env: root => ({ RUYI_TOOLBOX_HOME: path.join(root, 'toolbox') }) });
   app = engines.app;
+  // A test can step in before each prompt that Kimi Code is given.
+  global.__beforePrompt = null;
+  app.__eval('{ const real = buildKimiAcpPromptParts; buildKimiAcpPromptParts = async (...a) => { await __beforePrompt?.(); return real(...a); }; }');
 });
 after(() => engines.close());
 
@@ -348,6 +351,30 @@ test('Kimi Code gets such words whole and with their file, also after a compacti
   assert.deepEqual(heard().map(row => row[2]), [false]);
 });
 
+test('words that were answered are not brought along again: a stopped answer, a stop before the next prompt, a provider in between', async () => {
+  const stopped = async () => (await engines.run('kimi', { end: 'stop', script: { file: false }, atGate: id => { app.activeChildren.get(id).steerQueue.push('Send the mail to Li.'); } })).session;
+  const again = () => engines.kimiPrompts().some(text => text.includes('没有读到')), marked = turn => turn.session.messages.some(row => row.unheard);
+  // Kimi Code is at work on them when the user stops.
+  let turn = await engines.run('kimi', { session: await stopped(), message: 'Go on.', script: { file: false, says: 'I am sending it.' }, end: 'stop' });
+  assert.deepEqual([again(), marked(turn)], [true, false]);
+  await engines.run('kimi', { session: turn.session, message: 'And now?', script: { file: false } }); assert.equal(again(), false);
+  // It has answered them, and the user stops before it is given the next words. Those are still unread.
+  const session = await stopped(); let prompts = 0;
+  global.__beforePrompt = () => { if (++prompts === 2) app.requestSessionExecutionStop(session.id, app.sessionExecutionSnapshot(session.id), 'stopped'); };
+  try { turn = await engines.run('kimi', { session, message: 'Go on.', script: { file: false }, atGate: id => { app.activeChildren.get(id).steerQueue.push('And one to Wang.'); } }); } finally { global.__beforePrompt = null; }
+  assert.deepEqual(turn.session.messages.filter(row => row.steered).map(row => [row.content, row.unheard === true]), [['Send the mail to Li.', false], ['And one to Wang.', true]]);
+  // It has begun to answer the next words when the user stops.
+  const busy = await engines.thread('kimi'), gate = name => path.join(engines.root, 'gate', name); prompts = 0;
+  global.__beforePrompt = () => { if (++prompts !== 2) return; fs.rmSync(gate('go')); fs.rmSync(gate('waiting'));
+    void (async () => { while (!fs.existsSync(gate('waiting'))) await new Promise(done => setTimeout(done, 15)); app.requestSessionExecutionStop(busy.id, app.sessionExecutionSnapshot(busy.id), 'stopped'); })(); };
+  try { turn = await engines.run('kimi', { session: busy, script: { file: false, says: 'I am at it.' }, atGate: id => { app.activeChildren.get(id).steerQueue.push('And one to Wang.'); } }); } finally { global.__beforePrompt = null; }
+  assert.deepEqual([prompts, turn.events.findLast(event => event.type === 'result').aborted, marked(turn)], [2, true, false]);
+  // A provider has the whole conversation, so it has read them too.
+  turn = await engines.run('provider', { session: await stopped(), message: 'Go on.', script: { file: false }, input: { engineRoute: { engine: 'openai', providerId: 'fake' } } });
+  assert.deepEqual([JSON.stringify(engines.state.requests[0].messages).includes('Send the mail to Li.'), marked(turn)], [true, false]);
+  await engines.run('kimi', { session: turn.session, message: 'And now?', script: { file: false }, input: { engineRoute: { engine: 'agent', agentCliType: 'kimi' } } }); assert.equal(again(), false);
+});
+
 test('a stop between two prompts of Kimi Code loses neither its answer nor the words, and leaves alone what the page has written meanwhile', async () => {
   let prompts = 0, stopAt = 0, id = '', meanwhile = null;
   global.__beforePrompt = async () => {
@@ -356,7 +383,6 @@ test('a stop between two prompts of Kimi Code loses neither its answer nor the w
     if (stopAt === 1) app.activeChildren.get(id).steerQueue.push('Also add a table.');
     app.requestSessionExecutionStop(id, app.sessionExecutionSnapshot(id), 'stopped');
   };
-  app.__eval('{ const real = buildKimiAcpPromptParts; buildKimiAcpPromptParts = async (...a) => { await __beforePrompt?.(); return real(...a); }; }');
   try {
     // Before the first prompt: such a turn did not get to the end that all turns share.
     const early = await engines.thread('kimi'); id = early.id; stopAt = 1;

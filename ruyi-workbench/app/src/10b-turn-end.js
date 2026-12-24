@@ -42,7 +42,7 @@ const TurnEnd = (() => {
   // text, thinking, toolCalls, usage, nativeAgents, stderr: what the engine said and did. summaryText: when not all of text
   // (failureSaysAll: the failure instead). unheard: the text is what the program printed and not an answer it streamed. reasonInText: error stands in text already. ok, stopped, errorClass, error, exitCode: how it went. idleMs: the turn was ended
   // because nothing had come for so long, which is a failure and nobody's wish to stop. ledger: rows for the usage book. log: more fields and rows for the log.
-  // ownTodos, ownHistory (provider history kept here), recovered (the summary that replaced a lost native history was used),
+  // ownTodos, ownHistory (provider history kept here), heard (words of an earlier turn in this prompt), recovered (the summary that replaced a lost native history was used),
   // incomplete: { reason, tierOf } and failure: more for the result of a provider turn.
   async function finish(turn) {
     const { session, onEvent, who, toolCalls, stopped, error, exitCode, usage } = turn, ok = turn.ok && !stopped;
@@ -60,7 +60,9 @@ const TurnEnd = (() => {
     if (news.length) summary.news = news;
     if (typeof DeliveryHooks.capture === 'function') await DeliveryHooks.capture(session, summary, { startedAt: turn.startedAt, finalText: text }).catch(() => {});
     if (turn.recovered && ok) { delete session.agentRecoverySummary; delete session.agentRecoverySource; }
-    for (const row of ok && turn.heard || []) delete row.unheard;   // words of an earlier turn that this prompt brought along (05b unheardWords)
+    // Words of an earlier turn that this prompt brought along (05b unheardWords). A provider has the whole conversation. Any answer means
+    // that they were read, also one that was stopped: told again, they would be done again.
+    if (ok || turn.text || toolCalls.length) for (const row of turn.ownHistory ? session.messages : turn.heard || []) delete row.unheard;
     // Nothing of an ended turn may be stored as still running.
     turn.segments.finalizeAll(stopped ? '回合被停止,进行中的工具已中断' : '回合结束,进行中的工具未完成');
     session.messages.push({
