@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 194 | 5748 | 5515 | 1237 | 74 | 0 | 1 |
+| 194 | 5751 | 5517 | 1237 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -58,7 +58,7 @@
 | 40 | `02e-session-engine-route.js` | foundation | 4 | 1 | 1 |
 | 41 | `02f-turn-effect-kinds.js` | foundation | 26 | 0 | 0 |
 | 42 | `02-session-store.js` | foundation | 493 | 98 | 23 |
-| 43 | `03-bridge-guard.js` | foundation | 130 | 44 | 7 |
+| 43 | `03-bridge-guard.js` | foundation | 133 | 46 | 7 |
 | 44 | `03a-privacy-gateway.js` | foundation | 1 | 2 | 2 |
 | 45 | `03aa-thread-workspace.js` | unclassified | 1 | 1 | 1 |
 | 46 | `03b-privacy-local-drive.js` | foundation | 1 | 0 | 0 |
@@ -316,7 +316,7 @@
 | `02-session-store.js` | `13e-pretender-index.js` | forward | `markPretenderIndexDirty` |
 | `02d-session-overrides.js` | `01e-permission-modes.js` | backward | `PERMISSION_MODES` |
 | `02e-session-engine-route.js` | `01f-agent-cli-types.js` | backward | `normalizeAgentCliType` |
-| `03-bridge-guard.js` | `00-boot.js` | backward | `DataBackupHooks`, `MediaImageHooks`, `RuyiHyperLink`, `URL`, `WorkDataRootHooks`, `agentCliHomes`, `cp`, `crypto`, `dataRoot`, `dataRootAliases`, `decodeTextFileBytes`, `fs`, `fsp`, `os`, `path`, `paths`, `samePathKey`, `spawnDetachedChecked` |
+| `03-bridge-guard.js` | `00-boot.js` | backward | `DataBackupHooks`, `MediaImageHooks`, `RuyiHyperLink`, `URL`, `WorkDataRootHooks`, `agentCliHomes`, `cp`, `crypto`, `dataRoot`, `dataRootAliases`, `decodeTextFileBytes`, `externalRoot`, `fs`, `fsp`, `isPkg`, `os`, `path`, `paths`, `samePathKey`, `spawnDetachedChecked` |
 | `03-bridge-guard.js` | `01-config.js` | backward | `readConfig`, `spawnProbeAsync` |
 | `03-bridge-guard.js` | `01d-win-cmdline.js` | backward | `batchSafeSpawn`, `isBatchLauncher` |
 | `03-bridge-guard.js` | `02-session-store.js` | backward | `BRIDGED_WRITE_PATH_ARGS`, `collectBridgedWriteTargets`, `journalConfirmAfterImages`, `journalCurrentFileImage`, `journalDir`, `journalPhysicalTarget`, `journalReadBefore`, `journalRecord`, `journalSessionCtx`, `kindForPath`, `reserveWorkspaceJournalFiles`, `sessionHeadIsWorkDataError`, `watchTurnFiles` |

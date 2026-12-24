@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 194,
-    "providedSymbols": 5748,
-    "requiredSymbols": 5515,
+    "providedSymbols": 5751,
+    "requiredSymbols": 5517,
     "edges": 1237,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -3320,6 +3320,7 @@
         "PREVIEW_IMG_MIME",
         "PREVIEW_TEXT_EXTS",
         "PREVIEW_TEXT_MAX",
+        "PROGRAM_FOLDERS",
         "PrivacyFileIoHooks",
         "PrivacyRecipientHooks",
         "READDIR_TIMEOUT",
@@ -3377,6 +3378,7 @@
         "isBrowserDocumentTarget",
         "isDesktopComponentTool",
         "isOsCriticalPath",
+        "isProgramFilePath",
         "isSensitiveDataPath",
         "isSensitiveHardlinkAlias",
         "isSensitiveHardlinkStat",
@@ -3407,6 +3409,7 @@
         "privacyMapBounded",
         "privacyQueryDrives",
         "probeGitCliAsync",
+        "programRoots",
         "providerIsLocal",
         "readFilePreview",
         "readdirTimed",
@@ -3485,6 +3488,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "externalRoot",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "fs",
           "kinds": [
             "read"
@@ -3495,6 +3505,13 @@
           "symbol": "fsp",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "isPkg",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -47312,8 +47329,10 @@
         "dataRoot",
         "dataRootAliases",
         "decodeTextFileBytes",
+        "externalRoot",
         "fs",
         "fsp",
+        "isPkg",
         "os",
         "path",
         "paths",

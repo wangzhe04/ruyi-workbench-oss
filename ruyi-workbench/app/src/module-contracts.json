@@ -3222,6 +3222,7 @@
         "PREVIEW_IMG_MIME",
         "PREVIEW_TEXT_EXTS",
         "PREVIEW_TEXT_MAX",
+        "PROGRAM_FOLDERS",
         "PrivacyFileIoHooks",
         "PrivacyRecipientHooks",
         "READDIR_TIMEOUT",
@@ -3279,6 +3280,7 @@
         "isBrowserDocumentTarget",
         "isDesktopComponentTool",
         "isOsCriticalPath",
+        "isProgramFilePath",
         "isSensitiveDataPath",
         "isSensitiveHardlinkAlias",
         "isSensitiveHardlinkStat",
@@ -3309,6 +3311,7 @@
         "privacyMapBounded",
         "privacyQueryDrives",
         "probeGitCliAsync",
+        "programRoots",
         "providerIsLocal",
         "readFilePreview",
         "readdirTimed",
@@ -3387,6 +3390,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "externalRoot",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "fs",
           "kinds": [
             "read"
@@ -3397,6 +3407,13 @@
           "symbol": "fsp",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "isPkg",
+          "kinds": [
+            "call"
           ]
         },
         {

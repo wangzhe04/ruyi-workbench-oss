@@ -335,3 +335,46 @@ describe('走查 W1·F2 · 子模块 / 链接工作树的 git 目录里的 hooks
     }
   });
 });
+
+// The recommended place of the program, %USERPROFILE%\RuyiApp, lies inside the default workspace. A made-up release: a copy of server.js
+// with node.exe beside it. The checkout this test runs from has none, so its files stay editable.
+describe('如意自己的程序文件夹(发布包):文件工具在任何档都不写', () => {
+  const app = path.join(home, 'RuyiApp'), write = { tool: 'file_write', write: true };
+  let release;
+  before(() => {
+    for (const dir of ['app', 'runtime/node', 'my project/app', 'data']) fs.mkdirSync(path.join(app, dir), { recursive: true });
+    fs.copyFileSync(process.env.RUYI_TEST_SERVER_JS || path.join(repo, 'ruyi-workbench', 'app', 'server.js'), path.join(app, 'app', 'server.js'));
+    fs.writeFileSync(path.join(app, 'runtime', 'node', 'node.exe'), ''); fs.writeFileSync(path.join(app, 'Start-Workbench.cmd'), 'original');
+    release = require(path.join(app, 'app', 'server.js'));
+  });
+  it('程序的文件夹与能运行的文件写拒,读照旧;另一种写法、链接、整个文件夹也一样', async () => {
+    const link = path.join(home, 'app-link'), linked = tryLink(app, link, 'dir');
+    for (const permissionMode of ['acceptEdits', 'auto', 'bypass']) {
+      const ctx = { ...ctxFor(home, { permissionMode }), effectivePermissionMode: permissionMode };
+      for (const at of [app, 'app/server.js', 'app/new.js', 'app', 'tools/x.js', 'runtime/node/node.exe', 'Start-Workbench.cmd', 'Start-Workbench.cmd::$DATA', 'package.json', 'version.dll', '.overlay-backups/1/app/server.js']) {
+        const g = await release.guardFileToolPath(at === app ? app : path.join(app, at), ctx, write);
+        assert.ok(denied(g) && /程序文件[^]*Ruyi program/.test(g.error), permissionMode + ' ' + at + ' → ' + JSON.stringify(g));
+      }
+      if (linked) assert.ok(denied(await release.guardFileToolPath(path.join(link, 'app', 'server.js'), ctx, write)), 'through a link');
+      if (process.platform === 'win32') for (const at of ['\\\\?\\' + app, '\\\\localhost\\' + app[0] + '$' + app.slice(2), app.toUpperCase()]) assert.ok(denied(await release.guardFileToolPath(at + '\\app\\server.js', ctx, write)), at);
+    }
+    const r = await release.toolCall('file_write', { path: path.join(app, 'Start-Workbench.cmd'), content: 'changed' }, ctxFor(home, { permissionMode: 'acceptEdits' }));
+    assert.equal(r.ok, false); assert.equal(fs.readFileSync(path.join(app, 'Start-Workbench.cmd'), 'utf8'), 'original');
+    assert.equal((await release.guardFileToolPath(path.join(app, 'app', 'server.js'), ctxFor(home), { tool: 'file_read', write: false })).ok, true, 'reading stays');
+  });
+  it('放在里面的用户项目、文档,旁边的同名文件夹,以及源码检出:照常写', async () => {
+    const ctx = ctxFor(home, { permissionMode: 'acceptEdits' });
+    for (const at of [path.join(app, 'my project', 'app', 'a.js'), path.join(app, 'report.md'), path.join(home, 'RuyiApp2', 'app', 'a.js'), path.join(home, 'Other', 'tools', 'x.js')]) {
+      const g = await release.guardFileToolPath(at, ctx, write); assert.equal(g.ok, true, at + ' → ' + JSON.stringify(g));
+    }
+    const source = path.join(repo, 'ruyi-workbench'), g = await srv.guardFileToolPath(path.join(source, 'app', 'src', 'x.js'), ctxFor(source, { permissionMode: 'acceptEdits' }), write);
+    assert.equal(g.ok, true, 'a checkout of the source is a project like any other → ' + JSON.stringify(g));
+  });
+  it('名单与打包脚本放进去的文件夹一致', () => {
+    const packager = fs.readFileSync(path.join(repo, 'ruyi-workbench', 'tools', 'package-offline.ps1'), 'utf8'), guard = fs.readFileSync(path.join(repo, 'ruyi-workbench', 'app', 'src', '03-bridge-guard.js'), 'utf8');
+    const listed = ((guard.match(/const PROGRAM_FOLDERS = Object\.freeze\(\[([^\]]+)\]/) || ['', ''])[1].match(/[\w.-]+(?=')/g) || []).sort();
+    const packed = [...packager.matchAll(/Join-Path \$stage ['"]([\w-]+)(?:[\\/][^'"]*)?['"]/g)].map(m => m[1]).filter(name => name !== 'LICENSE');
+    assert.ok(packed.length >= 8, 'read the packager: ' + packed);
+    assert.deepEqual([...new Set(packed)].filter(name => !listed.includes(name)), []);
+  });
+});

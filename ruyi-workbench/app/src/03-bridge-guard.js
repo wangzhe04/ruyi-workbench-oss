@@ -702,6 +702,23 @@ function isAutoLoadedLaunchConfigPath(p) {
   }
   return false;
 }
+// The folder a release was unpacked to. Ruyi runs these files as the user at the next start, and the folder may lie inside the workspace
+// (%USERPROFILE%\RuyiApp in the user folder). Meant are the folders of a package (tools/package-offline.ps1) and files that can run or be
+// loaded directly in it. A folder of the user in there, a document and the data folder stay open. Only a release brings node.exe or is
+// one exe: in a checkout of the source the program is the project itself.
+const PROGRAM_FOLDERS = Object.freeze(['app', 'components', 'config', 'converter', 'docs', 'mcp', 'resources', 'runtime', 'semantic-runtime', 'tools', '.overlay-backups']);
+let programRoots = null;
+function isProgramFilePath(p) {
+  if (!programRoots) {
+    const root = path.resolve(externalRoot());
+    programRoots = isPkg() || fs.existsSync(path.join(root, 'runtime', 'node', 'node.exe')) ? [root] : [];
+    try { if (programRoots.length) programRoots.push(fs.realpathSync.native(root)); } catch { /* the plain path has to do */ }
+  }
+  const root = p ? programRoots.find(at => pathWithinRoot(p, at)) : '';
+  if (!root || [dataRoot(), _dataRootReal].some(at => at && at !== root && pathWithinRoot(p, at))) return false;
+  const parts = path.relative(root, p).split(path.sep), first = parts[0].replace(/:.*$/, '').replace(/[. ]+$/, '');   // as in isSensitiveDataPath
+  return PROGRAM_FOLDERS.includes((first || parts[0]).toLowerCase()) || parts.length === 1 && (!first || /\.(?:exe|dll|com|cmd|bat|ps1|psm1|vbs|m?js|cjs|json|node|lnk|config|manifest|local|ini|pyd?|pth)$/i.test(first));
+}
 // v1.0.2-S3: shared allowed-root guard for the file endpoints (/api/file/preview borrows the inline version;
 // /api/file/reveal uses this). Resolves BOTH the target and every root via fs.realpath (symlink-agnostic) —
 // a symlink inside an allowed root but pointing outside must NOT pass. Returns {ok, code?, error?, absPath?}:
@@ -1257,6 +1274,10 @@ async function guardFileToolPath(rawPath, ctx, opts) {
     if (isWriteProtectedDataPath(abs) || isWriteProtectedDataPath(real)) {
       logEvent({ kind: 'workspace_boundary', tool, op: 'write', decision: 'deny-protected-data', pathLen: abs.length });
       return { ok: false, code: 'not-allowed', error: '该路径属于应用内部数据(MCP 连接器/工作流/检查点/定时任务等),已禁止文件工具写入' };
+    }
+    if (isProgramFilePath(abs) || isProgramFilePath(real)) {
+      logEvent({ kind: 'workspace_boundary', tool, op: 'write', decision: 'deny-program', pathLen: abs.length });
+      return { ok: false, code: 'not-allowed', error: '这是如意自己的程序文件,不能用文件工具写入、移动或删除。请把文件放到别的文件夹。 / This file belongs to the Ruyi program; the file tools do not write, move or delete it. Use another folder.' };
     }
     const normAbs = normalizeAutoexecPath(abs);
     const normReal = normalizeAutoexecPath(real);

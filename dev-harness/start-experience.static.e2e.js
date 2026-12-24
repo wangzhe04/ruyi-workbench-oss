@@ -241,8 +241,9 @@ ok(/压缩包预览/.test(readme) && /ZIP preview/.test(readme), '⑥ 保留「�
 // 程序放在用户自己的文件夹里:直接放在盘符下面的新文件夹,这台电脑的其他用户也能改。不叫 Ruyi:%USERPROFILE%\Ruyi 是管家给任务开文件夹的地方。
 ok((readme.match(/%USERPROFILE%\\RuyiApp\b/g) || []).length >= 2, '⑥ README-START-HERE.txt 建议解压到用户文件夹里的 RuyiApp(中英各一)');
 ok(/stewardWorkspaceRoot: path\.join\(os\.homedir\(\), 'Ruyi'\)/.test(read(WB, 'app', 'src', '01-config.js')), '⑥ 管家的任务文件夹默认在 %USERPROFILE%\\Ruyi,与建议的程序文件夹不同名');
-for (const file of ['README.md', 'README_EN.md', 'SECURITY.md', 'ruyi-workbench/README-START-HERE.txt', 'ruyi-workbench/docs/OFFLINE_DEPLOYMENT_CN.md', 'ruyi-workbench/docs/OFFLINE_DEPLOYMENT_EN.md', 'ruyi-workbench/Start-Workbench.cmd', 'ruyi-workbench/tools/package-offline.ps1']) {
-  const text = read(ROOT, file), near = text.match(/\b[A-Z]:\\Ruyi\w*/gi) || [];
+for (const file of ['README.md', 'README_EN.md', 'SECURITY.md', 'ruyi-workbench/README-START-HERE.txt', 'ruyi-workbench/docs/OFFLINE_DEPLOYMENT_CN.md', 'ruyi-workbench/docs/OFFLINE_DEPLOYMENT_EN.md', 'ruyi-workbench/Start-Workbench.cmd', 'ruyi-workbench/tools/package-offline.ps1',
+  'mcp/ai-computer-control/installer/install.bat', 'mcp/ai-computer-control/installer/install.py']) {
+  const text = read(ROOT, file), near = text.match(/\b[A-Z]:\\+Ruyi\w*/gi) || [];
   ok(!near.length && text.includes('%USERPROFILE%\\RuyiApp'), `⑥ ${file}:程序文件夹建议放在 %USERPROFILE%\\RuyiApp,不直接放在盘符下面${near.length ? '(还写着 ' + near.join('、') + ')' : ''}`);
 }
 ok(/向导/.test(readme) && /wizard/i.test(readme), '⑥ 指向欢迎向导');
