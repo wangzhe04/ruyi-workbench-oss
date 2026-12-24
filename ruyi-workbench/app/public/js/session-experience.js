@@ -905,7 +905,7 @@ function turnErrorButtons(view, progressed) {
     providers: { label: t('error.turn.openProviders'), run: () => { openModal('settingsModal'); switchSettingsTab('providers'); } },
     // 这一轮已经做过事（跑过工具）就接着做，别把同一句话从头再发一遍。
     retry: progressed
-      ? { label: t('error.turn.resume'), act: 'resume', run: () => sendPrompt(t('chat.resume.prompt')) }
+      ? { label: t('error.turn.resume'), act: 'resume', run: () => sendPrompt(t('chat.resume.prompt'), { attachments: [] }) }   // 托盘里的附件是给他正在写的那一条的
       : { label: t('chat.retry'), act: 'retry', run: retryLastTurn },
   };
   const row = el('div', 'error-card-actions');
@@ -1063,7 +1063,7 @@ function renderResumeBanner() {
     state.resumable = null;
     box.classList.add('hidden');
     box.innerHTML = '';
-    sendPrompt(t('chat.resume.prompt'));
+    sendPrompt(t('chat.resume.prompt'), { attachments: [] });
   };
   const dismiss = el('button', 'resume-banner-dismiss', '×');
   dismiss.type = 'button';
@@ -1190,7 +1190,7 @@ async function openThreadBatchModal(proposalId = '') {
           body.append(el('p','',t('session.threadBatch.result',{title:item.oldTitle,status:t('session.threadBatch.'+(applied?'applied':reasonKey))})));
           if(applied&&row.action==='delete'){
             sessionRemoval().done.add(row.sessionId);
-            if(state.currentSession?.id===row.sessionId){state.currentSession=null;syncEventStreamPresence();}
+            if(state.currentSession?.id===row.sessionId){state.currentSession=null;syncEventStreamPresence();}  document.dispatchEvent(new CustomEvent('ruyi:thread-gone',{detail:{id:row.sessionId}}));   // 与 removeSession 同一声：草稿与附件跟着走
           }
         }
         go.remove();close.textContent=t('common.close');

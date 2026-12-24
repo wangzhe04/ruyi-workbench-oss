@@ -23,6 +23,8 @@
 //   ⑬ 批量记忆候选卡（61 号文 C3）：一张卡逐条勾选，保存只送勾上的下标；失败卡片与勾选都在、按钮还给用户；成功才收卡。
 //   ⑭ 首页任务卡（3.1）：清单不等冷能力探测，能力没定的卡先画成「正在检测」（可点、不灰）；隔一会儿再取，定了就停、有界；
 //      重取时卡片没变不动 DOM、变了只换任务卡那一段；显式刷新重置，旧回包不覆盖新的。
+//   ⑮ 「接着做 / 继续」三枚按钮：托盘里等着的附件留在原处（经 app.js 真的递出去的那只函数、真的 sendPrompt）；
+//   ⑯ 批量弹窗里删掉眼前的线程：与左栏单删同一声「没了」，之后打的字跟着进下一条线程。
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
@@ -31,6 +33,8 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { pathToFileURL } = require('node:url');
 const { bracedBlock, functionBlock, sliceBlock } = require('../lib/source-slice');
+const { appWiring } = require('../lib/app-wiring');
+const { fixture: chatRuntime } = require('../lib/composer-race-fixture');
 
 const PUBLIC = path.resolve(__dirname, '..', '..', 'ruyi-workbench', 'app', 'public');
 const JS = path.join(PUBLIC, 'js');
@@ -231,6 +235,7 @@ function makeDocument() {
   document.querySelector = s => document.documentElement.querySelector(s);
   document.querySelectorAll = s => document.documentElement.querySelectorAll(s);
   document.addEventListener = (type, fn) => { (document.listeners[type] = document.listeners[type] || []).push(fn); };
+  document.dispatchEvent = event => { for (const fn of [...(document.listeners[event.type] || [])]) fn.call(document, event); return true; };
   document.removeEventListener = (type, fn) => { document.listeners[type] = (document.listeners[type] || []).filter(f => f !== fn); };
   // 测试便利：按 id 挂一个元素到 body
   document.mount = (tag, id, cls = '') => { const n = new Node(tag); n.id = id; n.className = cls; document.body.appendChild(n); return n; };
@@ -830,6 +835,68 @@ test('⑭ 首页任务卡：能力没定先画、隔一会儿再取、定了就�
     state.sessions = [];
     state.playbooks = [];
   }
+});
+
+// 3.2.1 走查 41：按钮替他说的那句话不是他手上正在写的那条，附件是给后者的。断言走 app.js 递给两个模块的那只函数：
+// 只看模块自己多传了一个参数，app.js 那一层把它丢了也照样绿。
+test('⑮ 「继续」条、错误卡与停下的回答上的「接着做」：托盘里等着的附件不跟着走', async ctx => {
+  const { createSessionExperienceDomain } = await load('session-experience.js');
+  const { createChatStaticRenderer } = await load('chat-static-renderer.js');
+  const { state } = await load('state.js');
+  const { t } = await load('i18n.js');
+  const had = state.currentSession, file = { id: 'f1', name: 'contract.pdf' };
+  const banner = document.mount('div', 'resumeBanner', 'hidden');
+  ctx.after(() => { banner.remove(); state.currentSession = had; state.resumable = null; });
+  const el = (tag, cls, text) => { const node = document.createElement(tag); if (cls) node.className = cls; if (text != null) node.textContent = text; return node; };
+  let chat;
+  const scope = { drafts: {}, t, el, sendPrompt: (...args) => chat.runtime.sendPrompt(...args) };
+  const domain = createSessionExperienceDomain({ ...appWiring('createSessionExperienceDomain', scope), currentEngineMeta: () => ({}) });
+  const still = createChatStaticRenderer(appWiring('createChatStaticRenderer', scope));
+  const buttons = {
+    banner: () => { state.currentSession = { id: 'A' }; state.resumable = { dangling: true, kind: 'interrupted', turnSeq: 1 }; domain.renderResumeBanner(); return banner.querySelector('.resume-banner-btn'); },
+    errorCard: () => domain.errorCard('network_down', 'terminated', false, { progressed: true }).querySelector('[data-act="resume"]'),
+    stopped: () => still.stoppedNote().querySelector('.turn-stopped-resume'),
+  };
+  const seen = {}, right = { said: t('chat.resume.prompt'), sent: [], tray: ['contract.pdf'], box: '这份合同里' };
+  for (const [name, button] of Object.entries(buttons)) {
+    chat = chatRuntime(); chat.choose('A'); chat.state.attachments = [file]; chat.nodes.promptInput.value = '这份合同里';
+    button().click(); await flush();
+    const body = chat.streams[0].body, names = files => Array.from(files, item => item.name);
+    seen[name] = { said: body.message, sent: names(body.attachments), tray: names(chat.state.attachments), box: chat.nodes.promptInput.value };
+  }
+  assert.deepEqual(seen, { banner: right, errorCard: right, stopped: right });
+});
+
+test('⑯ 批量弹窗里删掉眼前的线程：给它的半句不带走，之后打的字跟着进下一条；改名的、没删成的不算', async ctx => {
+  const { createSessionExperienceDomain } = await load('session-experience.js');
+  const { createComposerDrafts } = await load('composer-drafts.js');
+  const { state } = await load('state.js');
+  const modal = await load('modal.js');
+  const had = { currentSession: state.currentSession, sessions: state.sessions }, gone = [];
+  const box = Object.assign(new EventTarget(), { value: '' }), type = text => { box.value = text; box.dispatchEvent(new Event('input')); };
+  const drafts = createComposerDrafts({ input: box, currentId: () => state.currentSession?.id || '', storage: memoryStore(), tabStorage: memoryStore(), documentRef: document });
+  const heard = event => gone.push([event.detail.id, state.currentSession]);
+  document.addEventListener('ruyi:thread-gone', heard);
+  ctx.after(() => { document.removeEventListener('ruyi:thread-gone', heard); Object.assign(state, had); });
+  const show = id => { state.currentSession = { id, messages: [] }; document.dispatchEvent(new CustomEvent('ruyi:thread-shown', { detail: {} })); };
+  const row = (sessionId, action, title) => ({ sessionId, action, oldTitle: title, title });
+  const plan = { id: 'plan_1', items: [row('A', 'delete', '甲'), row('B', 'rename', '乙'), row('C', 'delete', '丙'), row('D', 'delete', '丁')] };
+  apiHandler = (url, options = {}) => {
+    if (!url.endsWith('/api/session/thread-batch')) return { ok: true, sessions: [], missions: [] };
+    return JSON.parse(options.body).operation === 'pending' ? { ok: true, plans: [plan] } : { ok: true, results: [
+      { sessionId: 'A', action: 'delete', status: 'applied' }, { sessionId: 'B', action: 'rename', status: 'applied' },
+      { sessionId: 'C', action: 'delete', status: 'refused', reason: 'thread_batch.target_busy' }, { sessionId: 'D', action: 'delete', status: 'applied' }] };
+  };
+  const domain = createSessionExperienceDomain({ buildModal: (title, body, foot) => modal.buildModal({ title, body, foot }) });
+  show('C'); type('给丙的'); show('D'); type('给丁的'); show('A'); type('给甲的半句');
+  await domain.openThreadBatchModal('plan_1');
+  const backdrop = document.body.querySelectorAll('.modal-backdrop').pop();
+  backdrop.querySelector('.thread-batch-footer button.danger').click(); await flush(20);
+  assert.deepEqual(gone, [['A', null], ['D', null]], '删成的那几条，说的时候眼前已经没有线程');
+  type('请看这份合同'); show('NEW');
+  assert.equal(box.value, '请看这份合同', '删了以后写的归接下来打开的那一条');
+  assert.equal(drafts.draftOf('A'), ''); assert.equal(drafts.draftOf('D'), ''); assert.equal(drafts.draftOf('C'), '给丙的');
+  backdrop.__cancel?.(); backdrop.remove();
 });
 
 // ── ⑤⑥ 工作流：编辑器与运行监控（agent-workflows 域）────────────────────────────────────────────

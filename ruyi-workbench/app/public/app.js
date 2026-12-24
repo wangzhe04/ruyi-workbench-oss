@@ -605,7 +605,7 @@ const {
   turnToolIndexCard,
   messageAttachmentStrip, stoppedNote,
 } = createChatStaticRenderer({
-  privacyFailure, errorCard: (...args) => errorCard(...args), resumeTurn: () => sendPrompt(t('chat.resume.prompt')),
+  privacyFailure, errorCard: (...args) => errorCard(...args), resumeTurn: () => sendPrompt(t('chat.resume.prompt'), { attachments: [] }),
   bindDisclosureSource,
   bindMermaidDocument,
   attachmentImageUrl,
@@ -882,7 +882,7 @@ const {
   activeTurns,
   openCapPopover: (...args) => openCapPopover(...args),
   openPermPopover: (...args) => openPermPopover(...args),
-  sendPrompt: text => sendPrompt(text),
+  sendPrompt: (text, options) => sendPrompt(text, options),
   syncStreamingUi: () => syncStreamingUi(),
   updateSendBtn: () => updateSendBtn(),
   messageShell: (...args) => messageShell(...args),
