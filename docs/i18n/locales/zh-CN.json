@@ -8059,4 +8059,5 @@
   ,"audit.kind.checkpoint_external_open": "用编辑器打开改动"
   ,"audit.kind.file_reveal": "打开或定位文件"
   ,"audit.kind.open_path": "打开文件夹"
+  ,"audit.did.thread_say": "你对一条线程说了话"
 }

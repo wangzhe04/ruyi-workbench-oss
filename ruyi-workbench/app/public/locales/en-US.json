@@ -8059,4 +8059,5 @@
   ,"audit.kind.checkpoint_external_open": "Changes opened in an editor"
   ,"audit.kind.file_reveal": "File opened or shown in its folder"
   ,"audit.kind.open_path": "Folder opened"
+  ,"audit.did.thread_say": "You wrote to a thread"
 }

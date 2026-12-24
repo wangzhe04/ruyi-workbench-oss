@@ -131,17 +131,18 @@ test('the ordinary view says what a person did or allowed and what was changed; 
   const logs = server.__eval('paths.logs'); fs.mkdirSync(logs, { recursive: true });
   const line = (kind, more = {}) => JSON.stringify({ ts: '2026-12-25T05:00:00.000Z', kind, ...more });
   const written = [line('intervention', { source: 'permission_decision', action: 'deny' }), line('tool_call_completed', { name: 'file_write', tier: 'edit', status: 'completed' }), line('tool_call_completed', { name: 'file_read', tier: 'read', status: 'completed' }),
+    line('steward_relay', { channel: 'turn', source: 'thread_say' }), line('steward_relay', { channel: 'turn', source: 'steward_thread_continue' }),
     ...Array(300).fill(line('model_call_started', { note: '"kind":"intervention"' }))];
   fs.writeFileSync(path.join(logs, 'workbench-2026-12-25.ndjson'), written.join('\n') + '\n');
   globalThis.auditFile = file => fs.readFileSync(file, 'utf8'); server.__eval('readWorkbenchLogFile = async file => ({ text: globalThis.auditFile(file) })');
   const read = plain => server.readWorkbenchAudit(200, { plain });
-  const few = await read(true); assert.deepEqual(few.map(row => [row.type, row.detail.name || row.detail.source]), [['intervention', 'permission_decision'], ['tool_call_completed', 'file_write']]);
+  const few = await read(true); assert.deepEqual(few.map(row => [row.type, row.detail.name || row.detail.source]), [['intervention', 'permission_decision'], ['tool_call_completed', 'file_write'], ['steward_relay', 'thread_say'], ['steward_relay', 'steward_thread_continue']]);
   assert.equal((await read(false)).length, 200);
   // The page.
   const all = node('auditTechnical'), type = node('auditTypeFilter'), said = () => node('auditList').querySelectorAll('.audit-summary').map(row => row.textContent);
   entries = few; domain.openAuditTab(true); await page.wait(20);
   assert.match(page.calls.at(-1).url, /&view=plain$/); assert.equal(type.hidden, true);
-  assert.deepEqual(said(), ['你对一步操作作了决定（拒绝）', '动手（写入文件）']);
+  assert.deepEqual(said(), ['你对一步操作作了决定（拒绝）', '动手（写入文件）', '你对一条线程说了话', '管家把话递给了一条线程']);
   assert.ok(node('auditList').querySelectorAll('.audit-type').every(row => row.hidden), 'no internal names');
   all.checked = true; all.onchange(); await page.wait(20);
   assert.doesNotMatch(page.calls.at(-1).url, /view=/); assert.equal(type.hidden, false);

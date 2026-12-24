@@ -85,8 +85,8 @@ export function auditSummaryText(entry, toolName = name => name) {
     if (detail.id || detail.ids) bits.push([detail.id, ...(detail.ids || [])].filter(Boolean).join(', '));
     if (typeof detail.enabled === 'boolean') bits.push(t(detail.enabled ? 'audit.bit.on' : 'audit.bit.off'));
   } else if (detail.ok === false) bits.push(t('audit.bit.failed'));
-  const did = 'audit.did.' + detail.source;   // 你的决定有好几种：答了题、准了一步、插了一句话
-  const base = t(type === 'intervention' && hasTranslation(did) ? did : key);
+  const did = 'audit.did.' + detail.source;   // 同一种记录里分得出是谁、做了什么：你答了题、准了一步、对线程说了话（thread_say 是你自己打的，不是管家递的）
+  const base = t(/^(?:intervention|steward_relay)$/.test(type) && hasTranslation(did) ? did : key);
   return bits.length ? t('audit.summaryWithBits', { base, bits: bits.join(' · ') }) : base;
 }
 
