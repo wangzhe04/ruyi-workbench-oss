@@ -1396,11 +1396,11 @@ function interventionCommandFailure(reason, status, params = {}, message = '') {
 
 // 这份回答递过去会不会变成空的:题目照空答案了结(Kimi 的计划就此取消),写的字哪儿也没留下。那就不递,题目接着等。
 //   · 写了字,那道题却只能选;
-//   · Kimi Code 的计划、选择与表单(编号 kimi_ 开头)有一题没有答到。
+//   · Kimi Code 的计划、选择与表单、连接器要用户填的表(04 questionNeedsCard)有一题没有答到。
 function answerNeedsCard(body, answer, questions) {
   const given = Array.isArray(body.answers) ? body.answers : [], filled = row => row.selectedOptionIds.length > 0 || Boolean(row.otherText);
   return answer.answers.some((row, index) => !filled(row) && Boolean(String(given[index]?.otherText || '').trim()))
-    || questions.some(question => String(question.id).startsWith('kimi_') && !answer.answers.some(row => row.questionId === question.id && filled(row)));
+    || questions.some(question => questionNeedsCard(question) && !answer.answers.some(row => row.questionId === question.id && filled(row)));
 }
 function normalizeContractQuestionDecision(payload, questions) {
   const rows = payload && payload.answer && Array.isArray(payload.answer.answers)
@@ -1529,7 +1529,7 @@ async function decideIntervention(command = {}, humanWitness) {
     if (unknown.length) return interventionCommandFailure('payload_invalid', 400, { fields: unknown }, 'request contains fields outside the type/action contract');
   }
   let toStatus = '';
-  let normalizedAnswer = null;
+  let normalizedAnswer = null, direct = false;   // direct: the answer goes to a service of somebody else (04) and is not kept here
   if (type === 'permission') {
     if (action !== 'allow' && action !== 'deny') return interventionCommandFailure('action_invalid', 400, { type }, 'permission action must be allow or deny');
     if (action === 'allow' && current.toolName === 'retry_node' && (source === 'steward' || payload.updatedInput !== undefined || payload.scope !== undefined))
@@ -1552,6 +1552,9 @@ async function decideIntervention(command = {}, humanWitness) {
       if (!normalizedAnswer || typeof normalizedAnswer !== 'object') return interventionCommandFailure('payload_invalid', 400, { type }, 'question answer is required');
     }
     toStatus = normalizedAnswer.ok === false ? 'cancelled' : 'answered';
+    direct = (current.questions || []).some(question => question?.from);
+    // Only the window names the service, so nobody else gives it an answer: not the steward, a bot, a typed sentence or another card.
+    if (direct && toStatus === 'answered' && command.fromWindow !== true) return interventionCommandFailure('choose_on_card', 409, { type }, 'only the user can answer this, in the window that names the service');
   } else if (type === 'plan') {
     if (action !== 'approve' && action !== 'reject') return interventionCommandFailure('action_invalid', 400, { type }, 'plan action must be approve or reject');
     if (contractRequest && payload.feedback !== undefined && typeof payload.feedback !== 'string') {
@@ -1576,12 +1579,11 @@ async function decideIntervention(command = {}, humanWitness) {
       : type === 'plan'
         ? { action, ...(payload.feedback !== undefined ? { feedback: String(payload.feedback) } : {}) }
         : { action };
-  const decisionFingerprint = interventionDecisionFingerprint(missionId, interventionId, decisionPayload);
+  // A short answer could be guessed from its digest.
+  const decisionFingerprint = direct ? crypto.randomBytes(32).toString('hex') : interventionDecisionFingerprint(missionId, interventionId, decisionPayload);
   if (human && !human.matches({ missionId, interventionId, type, action, expectedVersion: command.expectedVersion, idempotencyKey, decisionFingerprint })) return interventionCommandFailure('human_witness_invalid', 403);
   const withEffect = work => human ? human.withEffect(work) : work();
-  let runtimeEntry = null;
-  let poolContext = null;
-  let replanContext = null;
+  let runtimeEntry = null, poolContext = null, replanContext = null;
 
   const preflight = async authoritative => {
     if (!authoritative || String(authoritative.type || '') !== type) return { ok: false, reason: 'not_found' };
@@ -1601,7 +1603,7 @@ async function decideIntervention(command = {}, humanWitness) {
     if (type === 'question') {
       runtimeEntry = pendingQuestions.get(interventionId);
       if (!runtimeEntry || runtimeEntry.sessionId !== missionId) return { ok: false, reason: 'delivery_unavailable', message: 'question consumer is not live' };
-      return toStatus === 'answered' && runtimeEntry.check?.(normalizedAnswer) || { ok: true };
+      return toStatus === 'answered' && await runtimeEntry.check?.(normalizedAnswer) || { ok: true };
     }
     if (type === 'plan') {
       runtimeEntry = pendingPlans.get(interventionId);
@@ -1770,7 +1772,7 @@ async function decideIntervention(command = {}, humanWitness) {
         resolveStatus: result => result && result.authorizationRevoked === true ? 'denied' : result && result.ok === false ? 'indeterminate' : toStatus,
         extra: result => ({
           action,
-          ...(type === 'question' ? { answer: normalizedAnswer } : {}),
+          ...(type === 'question' ? { answer: direct ? { ok: normalizedAnswer.ok !== false, answers: [], content: '' } : normalizedAnswer } : {}),
           ...(type === 'plan' && payload.feedback != null ? { feedback: String(payload.feedback).slice(0, 2000) } : {}),
           ...(result && result.nodeId ? { nodeId: result.nodeId } : {}),
         }),
@@ -2029,6 +2031,7 @@ async function handleInterventionApiRoutes(req, res, pathname) {
       return send(res, apiFailure('question.not_pending', {}, 'question is no longer pending', 409));
     }
     const normalizedAnswer = normalizeQuestionAnswer(body, entry.questions);
+    if (entry.direct) Object.assign(normalizedAnswer, { confirmed: body.confirmed === true, declined: body.declined === true });
     if (body.isError !== true && answerNeedsCard(body, normalizedAnswer, entry.questions)) {
       return send(res, apiFailure('thread.choose_on_card', {}, '它在等你在卡片上作答,光打字它收不到,还没有发出去。', 409));
     }
@@ -2038,7 +2041,10 @@ async function handleInterventionApiRoutes(req, res, pathname) {
       payload: { action: 'answer', normalizedAnswer },
       source: 'legacy_question',
       contractRequest: false,
+      fromWindow: body.window === true,
     });
+    if (result.body.reason === 'choose_on_card') return send(res, apiFailure('thread.choose_on_card', {}, result.body.error.message, 409));
+    if (result.body.reason === 'value_protected') return send(res, apiFailure('question.value_protected', result.body.error.params, result.body.error.message, 409));   // 窗口再问一次:照原样发吗
     if (result.body.reason === 'value_invalid') return send(res, apiFailure('question.value_invalid', result.body.error.params, result.body.error.message, 409));   // 题目接着等,改好再答
     if (result.status !== 200) return send(res, apiFailure('question.delivery_failed', {}, 'answer could not be delivered; the question is still pending', 409));
     return send(res, json({ ok: true, delivered: true, questionId }));

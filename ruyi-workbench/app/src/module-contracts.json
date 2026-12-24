@@ -3282,6 +3282,7 @@
         "normalizeAutoexecPath",
         "normalizeCwd",
         "normalizeGuardPath",
+        "openWebAddress",
         "pathWithinAnyRoot",
         "pathWithinRoot",
         "preflightWriteBoundary",
@@ -3701,6 +3702,14 @@
       "requires": []
     },
     {
+      "file": "04m-question-form.js",
+      "layer": "foundation",
+      "provides": [
+        "QuestionForm"
+      ],
+      "requires": []
+    },
+    {
       "file": "04-permission-runtime.js",
       "layer": "foundation",
       "provides": [
@@ -3734,6 +3743,7 @@
         "MCP_FAILURE_COOLDOWN_MS",
         "MCP_REMOTE_ANSWER_MAX",
         "MCP_RETIRE_LIMIT_MS",
+        "MCP_ROUNDS_MAX",
         "MCP_STDIO_LINE_MAX_CHARS",
         "MCP_TOOLS_LIST_MAX_PAGES",
         "ManagedMcp",
@@ -3817,6 +3827,7 @@
         "configureMcpFromTool",
         "conformingSchemaNode",
         "conformingToolSchema",
+        "connectorQuestions",
         "consumeInterventionHumanWitness",
         "decodeClaudeTaskXmlText",
         "deltaOf",
@@ -3858,7 +3869,9 @@
         "logToolboxSkip",
         "makeAttachmentRecord",
         "maskUrlQueryCredentials",
+        "mcpAddressShown",
         "mcpBridgeError",
+        "mcpCallTool",
         "mcpChildExitResult",
         "mcpClientFailures",
         "mcpClientFingerprints",
@@ -3904,6 +3917,7 @@
         "probeMcpConnector",
         "promptDeadlineIsReal",
         "promptWaitMs",
+        "questionNeedsCard",
         "readLogTailSnapshot",
         "readWorkbenchLogFile",
         "reconcileMcpEntryFingerprint",
@@ -4346,6 +4360,13 @@
         {
           "provider": "04l-mcp-protocol.js",
           "symbol": "McpProtocol",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04m-question-form.js",
+          "symbol": "QuestionForm",
           "kinds": [
             "read"
           ]
@@ -7671,6 +7692,7 @@
       "layer": "engine",
       "provides": [
         "AGENT_AUTO_COMPACT_FAIL_COOLDOWN_MS",
+        "KIMI_FORM_WORDS",
         "agentAutoCompactBackingOff",
         "agentAutoCompactFailures",
         "agentAutoCompactTrigger",
@@ -7708,12 +7730,8 @@
         "kimiAcpContentJsonTexts",
         "kimiAcpContentText",
         "kimiAcpEffectiveCwd",
-        "kimiAcpElicitationOptions",
-        "kimiAcpElicitationQuestion",
-        "kimiAcpElicitationValue",
         "kimiAcpExplicitToolInput",
         "kimiAcpFindConfigOption",
-        "kimiAcpFormRefusal",
         "kimiAcpFreshActualForOperation",
         "kimiAcpInferConcreteToolInput",
         "kimiAcpLifecycle",
@@ -7953,13 +7971,6 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "spawnDetachedChecked",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
           "symbol": "StringDecoder",
           "kinds": [
             "call"
@@ -8086,13 +8097,6 @@
         },
         {
           "provider": "03-bridge-guard.js",
-          "symbol": "buildOpenSpawn",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "03-bridge-guard.js",
           "symbol": "cwdWarning",
           "kinds": [
             "call"
@@ -8123,6 +8127,13 @@
         {
           "provider": "03-bridge-guard.js",
           "symbol": "normalizeCwd",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "openWebAddress",
           "kinds": [
             "call"
           ]
@@ -8252,6 +8263,13 @@
           "symbol": "stopSession",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "04m-question-form.js",
+          "symbol": "QuestionForm",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -14144,6 +14162,7 @@
         "isParallelNativeRead",
         "launchPersistedAgentRun",
         "layoutShadowPrevBySessionMap",
+        "leaseAside",
         "legacySpawnToOrchestrateArgs",
         "modelMayRunNodes",
         "noToolsToldRoutes",
@@ -14757,6 +14776,13 @@
         },
         {
           "provider": "03-bridge-guard.js",
+          "symbol": "openWebAddress",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
           "symbol": "preflightWriteBoundary",
           "kinds": [
             "call"
@@ -14849,6 +14875,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "collectBridgedToolsForTurn",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "connectorQuestions",
           "kinds": [
             "call"
           ]
@@ -25978,6 +26011,13 @@
         },
         {
           "provider": "04-permission-runtime.js",
+          "symbol": "questionNeedsCard",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
           "symbol": "redact",
           "kinds": [
             "call"
@@ -33180,6 +33220,13 @@
           "symbol": "promptDeadlineIsReal",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "questionNeedsCard",
+          "kinds": [
+            "read"
           ]
         },
         {

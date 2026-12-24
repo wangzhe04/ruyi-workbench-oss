@@ -21,7 +21,7 @@ const API_ERROR_I18N = {
   'agent_run.id_required': 'error.api.agentRunRequired',
   'question.not_pending': 'error.api.questionNotPending',
   'question.delivery_failed': 'error.api.questionDeliveryFailed',
-  'question.value_invalid': 'error.api.valueInvalid', 'intervention.value_invalid': 'error.api.valueInvalid',
+  'question.value_invalid': 'error.api.valueInvalid', 'intervention.value_invalid': 'error.api.valueInvalid', 'question.value_protected': 'error.api.valueProtected',
   'steer.claude_requires_interactive': 'error.api.steerClaudeRequiresInteractive',
   // 128b:撤回与读改写冲突的三个稳定码(Brief §4.2 第 18 条:修前以原串 'rewind_superseded' 显示)。
   'session.rewind_superseded': 'error.api.rewindSuperseded',

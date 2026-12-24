@@ -341,7 +341,7 @@ async function invokeAdaptiveMcpTool(proxyTier, targetName, targetArgs, ctx) {
       if (typeof PrivacyGateway !== 'undefined') targetArgs = await PrivacyGateway.revalidateExecution(targetName, targetArgs || {}, { ...(ctx || {}), bridge });
       if (typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx)) InternalMcpHooks.assertTool(ctx, targetName);
       const res = await RuyiHyperLink.call(client, bridge, targetArgs || {}, {
-        ...ctx, session, config, restricted: typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx),
+        ...ctx, session, config, ask: ctx?.asks?.(client, checkpoint), restricted: typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx),
         canPoll: (cfg = config) => toolInvokeTierCovers(proxyTier, bridgedToolTier({ ...bridge, toolName: RuyiHyperLink.statusToolOf(bridge.serverId) || bridge.toolName }, cfg, {})),
         // Same session execution recheck as the direct bridged route, at every wait boundary.
         recheck: ctx?.recheck || (ctx?.executionOwner?.authority ? () => revalidateSessionExecutionPermission(ctx.sessionId, ctx.executionOwner) : undefined),

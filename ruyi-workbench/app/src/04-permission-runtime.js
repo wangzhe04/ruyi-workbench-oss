@@ -962,7 +962,16 @@ function registerUserQuestion(sessionId, questionId, questions, onEvent, timeout
   if (!normalized.length) return null;
   const questionContext = normalizeQuestionContext(context);
   // check(answer): given by the one who asks; a refusal { ok: false, reason, message, params } is told to the one who answers and nothing is settled (13d).
-  const entry = { sessionId, questions: normalized, timer: null, deliver: null, check: origin.check };
+  // direct { name, address, page }: the answer goes to that service and nowhere else. It is taken only from the window that names
+  // it, and neither its words nor anything made from them are kept (13d); what stays is for whom it was.
+  // The text of a question also reaches the steward, its model, the bots and every list. What the service says, and the page that it
+  // wants to open, are for the window alone (public direct-question.js), so they stand beside the text and not in it.
+  if (origin.direct) for (const question of normalized) {
+    const name = String(origin.direct.name || '').slice(0, 80);
+    question.from = { name, address: String(origin.direct.address || '').slice(0, 300), says: question.question, ...(origin.direct.page ? { page: String(origin.direct.page).slice(0, 1000) } : {}) };
+    question.question = `「${name}」在问你，只能在它的窗口里答 / asks you; answer in its window`;
+  }
+  const entry = { sessionId, questions: normalized, timer: null, deliver: null, check: origin.check, direct: Boolean(origin.direct) };
   entry.deliver = (answer, opts = {}) => {
     if (pendingQuestions.get(id) !== entry) return false;
     let accepted = false;
@@ -974,13 +983,13 @@ function registerUserQuestion(sessionId, questionId, questions, onEvent, timeout
     // the original self-contained behavior.
     if (opts.preserveRegistry !== true) pendingQuestions.delete(id);
     if (opts.skipInterventionSettle !== true) {
-      settleIntervention(sessionId, id, answer && answer.ok !== false ? 'answered' : 'cancelled', { decidedBy: answer && answer.ok !== false ? 'user' : 'auto', note: answer && answer.content ? String(answer.content).slice(0, 500) : '' });
+      settleIntervention(sessionId, id, answer && answer.ok !== false ? 'answered' : 'cancelled', { decidedBy: answer && answer.ok !== false ? 'user' : 'auto', note: !entry.direct && answer && answer.content ? String(answer.content).slice(0, 500) : '' });
     }
     try {
-      const summary = answer && answer.ok !== false
+      const summary = !entry.direct && answer && answer.ok !== false
         ? String(answer.content || '').replace(/\s+/g, ' ').trim().slice(0, 500)
         : '';
-      onEvent({ type: 'question_answer', questionId: id, ok: answer && answer.ok !== false, summary });
+      onEvent({ type: 'question_answer', questionId: id, ok: answer && answer.ok !== false, summary, ...(entry.direct ? { to: normalized[0].from.name } : {}) });
     } catch { /* a closed stream must not prevent the waiter from settling */ }
     return true;
   };
@@ -1008,11 +1017,47 @@ function registerUserQuestion(sessionId, questionId, questions, onEvent, timeout
   pendingQuestions.set(id, entry);
   onEvent({ type: 'ask_user', id, questionId: id, toolUseId: sourceId || undefined, questions: normalized, context: questionContext || undefined, deadlineAt: entry.deadlineAt, timeoutMs: entry.timeoutMs });
   registerIntervention(sessionId, 'question', id, {
-    questionSummary: normalized.map(q => String(q.question || '').slice(0, 200)).join(' | '),
+    questionSummary: [...new Set(normalized.map(q => String(q.question || '').slice(0, 200)))].join(' | '),
     questions: normalized,
     context: questionContext,
   });
   return id;
+}
+
+// A question that takes only its card: no typed sentence, no quick answer. Kimi Code's forms, and those of a connector.
+const questionNeedsCard = question => String(question?.id).startsWith('kimi_') || Boolean(question?.from);
+
+// Who answers a connector that asks something: the user, in the window, and only while a person is at hand - the turn was started
+// by a sentence written on the page. Not in the conversation of the steward, nor in a turn that it, a schedule, a finished helper
+// or another thread has started, nor when a task goes on by itself (attended). undefined = nobody; the server is then not told
+// that it may ask. meanwhile(work): what the call holds is free while somebody thinks (09).
+function connectorQuestions(client, { session, config, owner, attended, reg, signal, onEvent, context, id, open, meanwhile = work => work() }) {
+  if (!attended || owner?.source !== 'http' || session.kind === 'steward') return undefined;
+  const entry = resolveExternalMcpServers(config).find(row => row.id === client.id);
+  const direct = { name: entry?.label || client.id, address: mcpAddressShown(client) };
+  let fields = 0, silent = false;
+  const ask = async (questions, check, page) => {
+    // Once nobody has answered, the rounds that follow are not shown either.
+    if (silent) throw Object.assign(new Error('nobody answered'), { questionFault: true });
+    if (signal?.aborted) throw mcpBridgeError('mcp question stopped', 'abort');
+    try {
+      const answer = await mcpUnlessStopped(requestUserQuestion(session.id, id, questions, onEvent, config.questionTimeoutMs, context, { reg, owner, signal, check, direct: page ? { ...direct, page } : direct }), signal);
+      silent = answer?.ok === false && !answer.declined;
+      return answer;
+    } finally { if (signal?.aborted) clearPendingQuestions(session.id, 'stopped'); }
+  };
+  return (requests, note) => meanwhile(() => QuestionForm.respond(requests, {
+    note, ask, fields: count => (fields += count),
+    recognize: async words => PrivacyGateway.recognize(session.id, await readConfig(), words),
+    open: async address => (await open(address)).ok === true,
+  }));
+}
+// How the window names a service: its address, or the program and what it runs. A part of the path that looks like a key is not
+// shown, for the question is kept in the conversation.
+function mcpAddressShown(client) {
+  if (client.url) return safeUrlForDisplay(client.url).replace(/^([a-z]+:\/\/[^/]+)([^?#]*)/i, (_, host, way) => host + way.replace(/[^/]{16,}/g, part => /\d.*\d/.test(part) && /[a-z]/i.test(part) ? part.slice(0, 4) + '…' : part));
+  const program = path.win32.basename(String(client.command || '')), runs = /^(?:node|python[\d.]*|py|npx|uvx|uv|bunx?|deno)(?:\.\w+)?$/i.test(program) ? (client.args || []).map(String).find(arg => /^[^-]/.test(arg) && !/^(?:run|exec)$/.test(arg)) : '';
+  return [program, runs && (/^@?[\w.-]+(?:\/[\w.-]+)?(?:@[\w.-]+)?$/.test(runs) ? runs : path.win32.basename(runs))].filter(Boolean).join(' ');
 }
 
 function requestUserQuestion(sessionId, questionId, questions, onEvent, timeoutMs, context = '', origin = {}) {
@@ -1273,6 +1318,40 @@ function mcpReadAnswer(client, res, id, done) {
   res.setEncoding('utf8');
   res.on('data', chunk => { size += chunk.length; reader.push(chunk); if (size > MCP_REMOTE_ANSWER_MAX) done([], true); });
   res.on('end', () => { reader.end(); done([]); });
+}
+// One call of a tool, for both clients. A server of the new way may want something from the user first, or only be asked again a
+// moment later. Then the same call goes again with the answers and with its state, which nobody reads or changes. Every round
+// passes the same checks before it is sent, and the time the user needs does not count against the limit of the tool.
+// options.ask(requests, note) exists only where a person is at hand (09); without it a server is not offered to ask.
+// options.stopped(): the turn has ended; a call that cannot be interrupted goes on without it, but is not sent again.
+const MCP_ROUNDS_MAX = 5;
+async function mcpCallTool(client, name, args, limit, options) {
+  const first = { name, arguments: args || {} }, notes = new Set();
+  const failed = (code, error) => ({ ok: false, code, error, ...(notes.size ? { note: [...notes].join(' ') } : {}) });
+  const stopped = () => ({ ...failed('mcp.stopped', 'The turn was stopped while the tool waited for the user. Nothing more was sent to it.'), steerInterrupted: true });
+  let params = first, result;
+  for (let round = 0; ; round++) {
+    try { result = await client._rpc('tools/call', params, limit, options); }
+    catch (error) {
+      if (error?.rpcCode !== McpProtocol.NEEDS_MORE || !client.wire.stateless) throw error;
+      return failed('mcp.needs_person', options.ask ? 'This tool needs something from its client that Ruyi does not offer. (' + error.message + ')'
+        : 'This tool has to ask the user something. That works only in a conversation where a person has just written. Do not call it again here.');
+    }
+    if (result?.resultType !== 'input_required' || !client.wire.stateless) break;
+    const wanted = result.inputRequests && typeof result.inputRequests === 'object' && !Array.isArray(result.inputRequests) ? result.inputRequests : {}, asked = Object.keys(wanted).length;
+    if (asked && !options.ask) return failed('mcp.needs_person', 'This tool asks the user something, and no person is at hand here. It has not finished.');
+    if (!asked && typeof result.requestState !== 'string') return failed('mcp.interim_result', 'The tool gave an answer that cannot be continued. It has not finished.');
+    if (round >= MCP_ROUNDS_MAX) return failed('mcp.too_many_rounds', 'The tool went on asking and was stopped. It has not finished.');
+    let inputResponses;
+    try { if (asked) inputResponses = await options.ask(wanted, text => notes.add(text)); }
+    catch (error) { if (error?.mcpAborted || error?.name === 'AbortError') return stopped(); if (!error?.questionFault) throw error; return failed('mcp.question_refused', 'Ruyi did not answer the tool, because ' + error.message + '. It has not finished.'); }
+    if (options.signal?.aborted || options.stopped?.()) return stopped();
+    if (asked) client._heardWords = true;   // what it prints when it crashes may repeat them (mcpChildExitResult)
+    params = { ...first, ...(asked ? { inputResponses } : {}), ...(typeof result.requestState === 'string' ? { requestState: result.requestState } : {}) };
+  }
+  const answer = normalizeMcpToolResult(result);
+  if (notes.size && answer.note === undefined) answer.note = [...notes].join(' ');
+  return answer;
 }
 // 对端发来的【请求】(同时带 id 与 method,如 ping)。修前被当成响应:用它的 id 去结我们自己同号的 pending,
 // 于是一次真正的 tools/call 被 undefined「成功」提前结掉。现在按 JSON-RPC 回话:ping 回 {},其余 -32601。
@@ -1641,7 +1720,7 @@ class McpStdioClient {
         if (signal.aborted) { abortHandler(); return; }
       }
       try {
-        const bytes = JSON.stringify({ jsonrpc: '2.0', id, method, params: (options.wire || this.wire).params(params) }) + '\n';
+        const bytes = JSON.stringify({ jsonrpc: '2.0', id, method, params: (options.wire || this.wire).params(params, Boolean(options.ask)) }) + '\n';
         if (options.managedAssert) options.managedAssert();
         this.child.stdin.write(bytes, 'utf8');
         written = true;
@@ -1832,8 +1911,7 @@ class McpStdioClient {
     const limit = Math.max(1000, Number(timeoutMs) || Number(this.toolTimeoutMs) || bridgedToolCallTimeoutMs(name, args));
     this._calls++;
     try {
-      const res = await this._rpc('tools/call', { name, arguments: args || {} }, limit, options);
-      return normalizeMcpToolResult(res);
+      return await mcpCallTool(this, name, args, limit, options);
     } catch (e) {
       if (e && e.mcpOperationMayHaveExecuted) return ManagedMcp.unavailable(e);
       if (String(e && e.code || '').startsWith('privacy.')) return ManagedMcp.rejected(e);
@@ -1992,9 +2070,9 @@ class McpHttpClient {
   // streamable-HTTP round trip: POST one JSON-RPC message, resolve with the matching-id result.
   async _rpcHttp(method, params, timeoutMs, options = {}) {
     if (this.dead) throw new Error('mcp client not running');
-    const id = this._nextId++, wire = options.wire || this.wire;
+    const id = this._nextId++, wire = options.wire || this.wire, numbered = this._sessionId;
     const tool = method === 'tools/call' ? this.tools.find(t => t?.name === params?.name) : null;
-    const resp = await this._request('POST', this.url, { jsonrpc: '2.0', id, method, params: wire.params(params) }, timeoutMs, wire.headers(method, params, tool),
+    const resp = await this._request('POST', this.url, { jsonrpc: '2.0', id, method, params: wire.params(params, Boolean(options.ask)) }, timeoutMs, wire.headers(method, params, tool),
       wire.stateless ? { ...options, own: { id, limitMs: method === 'tools/call' ? Math.max(timeoutMs, MCP_CALL_LIMIT_MS) : timeoutMs } } : options);
     if (resp.error) {
       // 49c 对抗验证修(第50波):_rpcHttp 超时也发 notifications/cancelled(与 _rpcSse/stdio _rpc 一致--
@@ -2003,7 +2081,7 @@ class McpHttpClient {
       throw mcpBridgeError('mcp http: ' + resp.error, resp.why);
     }
     const sid = resp.headers && (resp.headers['mcp-session-id'] || resp.headers['Mcp-Session-Id']);
-    if (sid && !this._sessionId && !wire.stateless) this._sessionId = String(sid);
+    if (sid && !this._sessionId && !numbered && !wire.stateless) this._sessionId = String(sid);   // not from a late answer of the session before
     const ctype = String((resp.headers && resp.headers['content-type']) || '');
     const msgs = resp.messages || (ctype.includes('text/event-stream') ? McpHttpClient._parseSseMessages(resp.body.toString('utf8'))
       : [safeJsonParse(resp.body.toString('utf8'), null)].filter(Boolean));
@@ -2247,8 +2325,7 @@ class McpHttpClient {
     const limit = Math.max(1000, Number(timeoutMs) || Number(this.toolTimeoutMs) || bridgedToolCallTimeoutMs(name, args));
     this._calls++;
     try {
-      const res = await this._rpc('tools/call', { name, arguments: args || {} }, limit, options);
-      return normalizeMcpToolResult(res);
+      return await mcpCallTool(this, name, args, limit, options);
     } catch (e) {
       if (e && e.mcpOperationMayHaveExecuted) return ManagedMcp.unavailable(e);
       if (String(e && e.code || '').startsWith('privacy.')) return ManagedMcp.rejected(e);
@@ -3143,7 +3220,7 @@ function mcpChildExitResult(client, toolName, info) {
   const isDesktop = id === 'ai-computer-control';
   const who = isDesktop ? `desktop control component (${id})` : `MCP server '${id}'`;
   const how = `code ${info && info.code != null ? info.code : 'null'}${info && info.signal ? `, signal ${info.signal}` : ''}`;
-  const tail = info && info.stderrTail ? ` Last stderr: ${info.stderrTail.replace(/\s+/g, ' ').slice(-300)}` : '';
+  const tail = info && info.stderrTail && !client?._heardWords ? ` Last stderr: ${info.stderrTail.replace(/\s+/g, ' ').slice(-300)}` : '';
   return {
     ok: false, code: 'mcp-child-exited', retryable: true, serverId: id, tool: String(toolName || ''),
     error: `tool '${toolName}' was interrupted: the ${who} process exited unexpectedly (${how}). It restarts automatically on the next call: retry the call once; any state it held in memory (open browser pages, recording, thinking chain) is lost, and if the same call kills it again, stop retrying and report the failure.${tail}`,

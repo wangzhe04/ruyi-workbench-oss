@@ -163,6 +163,7 @@ const ExternalBotRemoteViews = (() => {
     if (type === 'question') {
       if (parsed.kind !== 'answer') fail();
       const questions = source.iv.questions;
+      if (questions.some(question => question?.from)) fail();   // 只有写明交给谁的那扇窗口能答(04)
       const rows = typeof parsed.answer === 'string'
         ? questions.length === 1 && questions[0].answerMode === 'text' ? [{ q: 1, text: parsed.answer }] : fail()
         : parsed.answer;

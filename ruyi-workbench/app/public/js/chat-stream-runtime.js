@@ -1770,7 +1770,7 @@ export function createChatStreamRuntime(deps = {}) {
       case 'question_answer':
         updateLiveSemanticCard(live, evt.questionId || evt.id, {
           ...evt, type: 'question', status: evt.ok === false ? 'cancelled' : 'answered',
-          answerSummary: evt.summary || '',
+          answerSummary: evt.summary || '', answeredTo: evt.ok === false ? '' : evt.to || '',
         });
         settlePrompt(evt.questionId || evt.id);
         // 回答落定后仍保持跟随最新：回答卡替换成已答状态，视口停在提问/最新位置。

@@ -5,7 +5,6 @@ import { state } from './state.js';
 import { api } from './net.js';
 import { $, el, toast } from './util.js';
 import { bundledToolName, describePermission as describeRequest, isCommandTool, permissionVerb, permissionPlainSummary, permissionPreviewText, permissionTier, permissionTierMeta, stewardExemptCategoryLabel } from './permission-summary.js';
-import { icon } from './icons.js';
 import { t } from './i18n.js';
 // 32 号文 §4（M2-a）：模态原语（背影／焦点陷阱／焦点归还／__cancel）落在叶子 js/modal.js，
 // 3.0 管家壳的危险操作确认与这里共用同一份。
@@ -15,6 +14,7 @@ import { createPromptQueue } from './prompt-queue.js';
 import { questions } from './thread-say.js';
 import { createPressGuard, PRESS_SETTLE_MS } from './prompt-press.js';
 import { createViewingTracker } from './presence-viewing.js';
+import { askedBy, askIntro, declineButton, pageAddress, protectedNotice, questionText } from './direct-question.js';
 
 // 打的字能不能当回答，看动笔之前这一页有没有摆出那道题（thread-say.js）。题摆出来不到一秒就动笔的也不算：那句话是写给上一刻的。
 function shownQuestions(queue) {
@@ -167,15 +167,8 @@ function renderAskModal(item, ctx) {
   const deadlineAt = item.deadlineAt;
   const list = Array.isArray(questions) ? questions : (questions && questions.questions) || [questions];
   const body = el('div', 'ask-sheet');
-  const intro = el('div', 'ask-intro');
-  const introMark = el('div', 'ask-intro-mark'); introMark.appendChild(icon('sparkles', 18));
-  const introCopy = el('div', 'ask-intro-copy');
-  introCopy.append(
-    el('div', 'ask-intro-title', t('ask.introTitle')),
-    el('div', 'ask-intro-detail', t('ask.introDetail', { engine: engineLabel() }))
-  );
-  intro.append(introMark, introCopy);
-  body.appendChild(intro);
+  const from = askedBy(list);   // 连接器自己要问的,不是模型(direct-question.js)
+  body.appendChild(askIntro(from, engineLabel()));
   // 135：别的线程的提问也会轮到这里,与权限弹窗同一行写清是谁在问。
   const askThreadTitle = sessionTitleOf(sid) || item.title || '';
   if (askThreadTitle && sid !== String(state.currentSession?.id || '')) body.appendChild(el('div', 'perm-thread', t('promptQueue.modal.fromThread', { title: askThreadTitle })));
@@ -202,10 +195,11 @@ function renderAskModal(item, ctx) {
     const modeHint = el('span', 'ask-mode-hint', mode === 'multiple' ? t('ask.chooseMany') : (mode === 'text' ? t('ask.writeAnswer') : t('ask.chooseOne')));
     legend.append(header, modeHint);
     block.appendChild(legend);
-    block.appendChild(el('div', 'ask-question-text', q.question || q.header || t('ask.questionLabel', { number: qi + 1 })));
+    block.appendChild(el('div', 'ask-question-text', questionText(q) || t('ask.questionLabel', { number: qi + 1 })));
+    if (q.from?.page) block.appendChild(pageAddress(q.from));
     const state = {
       questionId: String(q.id || `question_${qi + 1}`),
-      question: q.question || q.header || `q${qi}`,
+      question: questionText(q) || `q${qi}`,
       mode,
       options: [],
       otherInput: null,
@@ -257,7 +251,7 @@ function renderAskModal(item, ctx) {
       const inp = document.createElement('textarea');
       inp.className = 'ask-text-input'; inp.rows = 3; inp.maxLength = 4000;
       inp.placeholder = q.otherPlaceholder || t('ask.textPlaceholder');
-      inp.setAttribute('aria-label', q.question || q.header || t('ask.questionLabel', { number: qi + 1 }));
+      inp.setAttribute('aria-label', questionText(q) || t('ask.questionLabel', { number: qi + 1 }));
       block.appendChild(inp); state.textInput = inp;
     }
     body.appendChild(block);
@@ -282,11 +276,11 @@ function renderAskModal(item, ctx) {
   const footActions = el('div', 'ask-foot-actions');
   if (currentDeadline > 0) footActions.appendChild(countdown);
   const modalRef = { current: null };
-  footActions.append(minimizeButton(ctx, modalRef), footHint, submit);
+  footActions.append(minimizeButton(ctx, modalRef), ...(from ? [declineButton(() => { void send({ isError: true, declined: true }); })] : []), footHint, submit);
   const markAnswered = () => { const active = activeTurns.get(sid); if (active?.answeredQuestions) active.answeredQuestions.add(qid); };
   // 135：Esc／✕／点背影 = 收进右下角小窗，不再替用户答一句「取消」—— 这道题照样挂着，排在队列里等你回来。
   // 真要放弃就在小窗里打开它再答；超时仍按后端原语义（questionTimeoutMs）。
-  const modal = buildModal(t('ask.title'), body, footActions, () => ctx.minimize());
+  const modal = buildModal(from ? t('ask.direct.title', { name: from.name }) : t('ask.title'), body, footActions, () => ctx.minimize());
   modalRef.current = modal;
   // F4②:标记为 ask modal(resolveClassicPromptIntervention 据此精确关掉它)。
   modal.backdrop.classList.add('ask-modal', 'prompt-queue-modal');
@@ -385,26 +379,26 @@ function renderAskModal(item, ctx) {
   });
   syncState();
   // F4①:提交按钮点击后禁用 + 「发送中…」,await POST 回来再 close;失败则 toast + 恢复按钮(不 close,让用户重试)。
-  submit.onclick = async () => {
-    if (submit.disabled) return;
+  submit.onclick = () => { if (!submit.disabled) void send(); };
+  async function send(more = {}) {
     if (!sid) { toast(t("toast.sessionEndedNoAnswer"), 'err'); ctx.done(); return; }
-    const answers = collectAnswers();
+    const answers = more.declined ? [] : collectAnswers();   // 「不回答」:填了一半的字不送出去
     const content = answers.map(a => `${a.question}: ${a.answer.join(', ')}`).join('\n');
     const prevLabel = submit.textContent;
     submit.disabled = true; submit.textContent = t('ask.sending');
     try {
-      const r = await api('/api/chat/answer', { method: 'POST', body: JSON.stringify({ sessionId: sid, questionId: qid, answers, content }) });
+      const r = await api('/api/chat/answer', { method: 'POST', body: JSON.stringify({ sessionId: sid, questionId: qid, window: true, answers, content, ...more }) });
       if (!r?.ok || !r.delivered) throw new Error('answer was not delivered');
       markAnswered();
       ctx.done();   // 出队并关弹窗;队列里还有就轮到下一条
     } catch (e) {
       // 服务端回了 200 却没送达(上面那行 throw):修前经 toast.answerFail 在中文界面上屏成「回答发送失败：answer was not delivered」,
       // 这里给人话。两种失败都把弹窗留着、按钮恢复,可以再点。
-      toast(e?.message === 'answer was not delivered' ? t('toast.answerNotDelivered') : t("toast.answerFail", { p1: apiErrText(e) }), 'err');
+      if (!protectedNotice(body, e, () => { void send({ confirmed: true }); })) toast(e?.message === 'answer was not delivered' ? t('toast.answerNotDelivered') : t("toast.answerFail", { p1: apiErrText(e) }), 'err');
       submit.disabled = false; submit.textContent = prevLabel;
       syncState();
     }
-  };
+  }
   return modal;
 }
 

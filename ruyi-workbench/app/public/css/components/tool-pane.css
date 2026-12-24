@@ -193,7 +193,7 @@
 .ask-question-legend { box-sizing: border-box; width: 100%; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 10px; }
 .ask-question-kicker { color: var(--accent); font-size: var(--fs-xs); font-weight: 700; }
 .ask-mode-hint { flex: none; color: var(--muted); font-size: var(--fs-xs); font-weight: 500; text-transform: none; }
-.ask-question-text { margin: 7px 0 12px; color: var(--ink); font-size: var(--fs-lg); font-weight: 620; line-height: 1.48; }
+.ask-question-text { white-space: pre-line; margin: 7px 0 12px; color: var(--ink); font-size: var(--fs-lg); font-weight: 620; line-height: 1.48; }
 .ask-option-list { display: grid; gap: 8px; }
 .ask-option-card { position: relative; min-height: 48px; display: grid; grid-template-columns: 18px minmax(0, 1fr); align-items: center; gap: 11px; margin: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--panel); color: var(--ink-2); cursor: pointer; transition: border-color var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out); }
 .ask-option-card:hover { border-color: color-mix(in srgb, var(--accent) 48%, var(--line)); background: color-mix(in srgb, var(--accent-soft) 46%, var(--panel)); }
@@ -217,6 +217,12 @@
 .ask-text-input:focus { outline: none; border-color: var(--accent); box-shadow: var(--ring); }
 .ask-other-input { display: none; margin: 0 12px 12px; width: calc(100% - 24px); }
 .ask-other-card:has(.ask-other-choice.selected) .ask-other-input { display: block; }
+.ask-direct-page { margin: 0 0 12px; padding: 10px 14px; border-radius: var(--r-md); background: var(--panel-2); }
+.ask-direct-address { overflow-wrap: anywhere; color: var(--ink); font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.5; user-select: text; }
+.ask-direct-secrets { color: var(--warn-fg); }
+.ask-direct-protected { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border: 1px solid var(--warn); border-radius: var(--r-md); color: var(--warn-fg); background: color-mix(in srgb, var(--warn) 10%, var(--panel-2)); font-size: var(--fs-sm); line-height: 1.45; }
+.ask-direct-protected p { margin: 0; }
+.ask-direct-protected button { flex: none; }
 .ask-foot-actions { box-sizing: border-box; width: 100%; min-height: 62px; display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 20px; }
 .ask-foot-hint { color: var(--muted); font-size: var(--fs-sm); line-height: 1.4; }
 .ask-foot-hint.ready { color: var(--ok-fg); }
