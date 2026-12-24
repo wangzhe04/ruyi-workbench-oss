@@ -21,7 +21,10 @@ const DataHome = ((io, p, cryptoApi, fs) => {
   const isIt = async (dir, id) => { const stat = id && await Folders.exists(dir); if (!stat) return false; const now = Folders.identity(stat); return now.dev === id.dev && now.ino === id.ino; };
   const idOf = async dir => { const stat = await Folders.exists(dir); return stat ? Folders.identity(stat) : null; };
   const fsHas = file => { try { fs.lstatSync(file); return true; } catch { return false; } };
-  const PASSED = Symbol('another Ruyi has the folders');
+  const PASSED = Symbol('another Ruyi has the folders'), pause = ms => new Promise(resolve => { setTimeout(resolve, ms); });
+  // beside: the name with this ending has to be free too.
+  async function freeName(base, beside = '') { for (let n = 0; ; n++) { const name = n ? base + '-' + n : base; if (!await Folders.exists(name) && !(beside && await Folders.exists(name + beside))) return name; } }
+  const pairs = plan => [plan.works, plan.data].filter(Boolean);
 
   function create(host) {
     const control = p.join(host.home, '.ruyi'), oldFile = p.join(control, 'data-old-copies-v1.json');
@@ -251,9 +254,6 @@ const DataHome = ((io, p, cryptoApi, fs) => {
     // ── the exchange ────────────────────────────────────────────────────────────────────────────────────────────
     // The plan lies in the journal from before the first rename until everything is tidy. Each pair is a folder at the
     // usual place: `incoming` is the complete copy (known by its id), `aside` where the present one goes (`had` is its id).
-    // beside: the name with this ending has to be free too.
-    async function freeName(base, beside = '') { for (let n = 0; ; n++) { const name = n ? base + '-' + n : base; if (!await Folders.exists(name) && !(beside && await Folders.exists(name + beside))) return name; } }
-    const pairs = plan => [plan.works, plan.data].filter(Boolean);
     // gaps: something of the former folder could not be taken along. Then it is never offered for removal: what is missing,
     // and for encrypted data the only key, are in it.
     // seen: the former data as it was before the copy began. A file that came after that is not in the copy.
@@ -391,13 +391,16 @@ const DataHome = ((io, p, cryptoApi, fs) => {
       // each other's way. Both would pass over the move then: look again for three seconds, also whether it is still open. (One look
       // can take a second. The number of looks is for a clock that is set back.)
       const stays = Folders.same(plan.former, plan.data.usual), release = await host.own([...new Set([plan.data.usual, plan.data.incoming, ...(stays ? [] : [plan.former])])]); if (!release) {
-        if (looks > 0 && host.now() < until) { await new Promise(resolve => { setTimeout(resolve, 150); }); return finishMove(until, looks - 1); }
+        if (looks > 0 && host.now() < until) { await pause(150); return finishMove(until, looks - 1); }
         // Which folder is which is known by its id, not by its name or by the start record, which can be left over.
         // The moved data is in its place: this start goes there too, and is refused there if somebody works in it. The one exception
-        // is an older version that works in the former data: this start stays with its folder then, and is refused there.
+        // is an older version that works in the former data. This start stays with its folder then: where its start record leads there,
+        // it is refused there. (Without a record its folder is the moved data. What the older one saves is kept and shown, see `over`.)
+        // Another start holds a folder for a moment only, so each lock is asked for twice.
         if (await isIt(plan.data.usual, plan.data.id)) {
-          const taken = async dir => { const free = await host.own([dir]); await free?.(); return !free; };
-          if (host.legacy() || await taken(plan.data.usual) || !await taken(plan.former)) host.adopt(usual); return PASSED;
+          const busy = async dir => { const free = await host.own([dir]); await free?.(); return !free; }, taken = async dir => await busy(dir) && (await pause(150), await busy(dir));
+          if (host.legacy() || await taken(plan.data.usual) || !await taken(plan.former)) host.adopt(usual);
+          return PASSED;
         }
         // Not moved yet: only the former data itself is opened. Anything else is a folder that is missing between two renames, one that
         // was made in between, or one of the former product name.
@@ -408,8 +411,13 @@ const DataHome = ((io, p, cryptoApi, fs) => {
       try {
         // Where the former data is now, and whether somebody (an older version) worked in it since the copy was made.
         const place = stays && !await isIt(plan.data.usual, plan.data.had) ? plan.data.aside : plan.former, there = await isIt(place, plan.formerId);
-        let onward = !there || Folders.fingerprint(await Folders.list(place)) === plan.seen; for (const pair of pairs(plan)) if (!await isIt(pair.incoming, pair.id) && !await isIt(pair.usual, pair.id)) onward = false;
-        if (onward) try { await forward(plan); } catch { onward = false; }
+        // The moved data is in its place (the works went before it) and no start record leads to the former folder: nobody has gone on
+        // there by a normal start, and somebody may have worked in the moved data for days. Only the tidying is left, whatever has
+        // changed in the former folder or in the works.
+        const leads = async () => { const now = await host.preference.inspect().catch(() => null); return !now || now.present && Folders.same(now.value.base, plan.former); };
+        const over = await isIt(plan.data.usual, plan.data.id) && (stays || !await leads());
+        let onward = over || !there || Folders.fingerprint(await Folders.list(place)) === plan.seen; if (!over) for (const pair of pairs(plan)) if (!await isIt(pair.incoming, pair.id) && !await isIt(pair.usual, pair.id)) onward = false;
+        if (onward && !over) try { await forward(plan); } catch { onward = false; }
         // Tidying up is repeated by the next start if it fails here; the data itself is in its place.
         if (onward) { host.adopt(usual); await finish(plan, file).catch(() => {}); return { finished: true, target: usual }; }
         await takeBack(plan); await io.unlink(file); if (host.legacy()) host.adopt(usual); notice = { kind: 'move-cancelled', path: plan.former }; return { cancelled: true };

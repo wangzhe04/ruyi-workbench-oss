@@ -153065,7 +153065,10 @@ const DataHome = ((io, p, cryptoApi, fs) => {
   const isIt = async (dir, id) => { const stat = id && await Folders.exists(dir); if (!stat) return false; const now = Folders.identity(stat); return now.dev === id.dev && now.ino === id.ino; };
   const idOf = async dir => { const stat = await Folders.exists(dir); return stat ? Folders.identity(stat) : null; };
   const fsHas = file => { try { fs.lstatSync(file); return true; } catch { return false; } };
-  const PASSED = Symbol('another Ruyi has the folders');
+  const PASSED = Symbol('another Ruyi has the folders'), pause = ms => new Promise(resolve => { setTimeout(resolve, ms); });
+  // beside: the name with this ending has to be free too.
+  async function freeName(base, beside = '') { for (let n = 0; ; n++) { const name = n ? base + '-' + n : base; if (!await Folders.exists(name) && !(beside && await Folders.exists(name + beside))) return name; } }
+  const pairs = plan => [plan.works, plan.data].filter(Boolean);
 
   function create(host) {
     const control = p.join(host.home, '.ruyi'), oldFile = p.join(control, 'data-old-copies-v1.json');
@@ -153295,9 +153298,6 @@ const DataHome = ((io, p, cryptoApi, fs) => {
     // ── the exchange ────────────────────────────────────────────────────────────────────────────────────────────
     // The plan lies in the journal from before the first rename until everything is tidy. Each pair is a folder at the
     // usual place: `incoming` is the complete copy (known by its id), `aside` where the present one goes (`had` is its id).
-    // beside: the name with this ending has to be free too.
-    async function freeName(base, beside = '') { for (let n = 0; ; n++) { const name = n ? base + '-' + n : base; if (!await Folders.exists(name) && !(beside && await Folders.exists(name + beside))) return name; } }
-    const pairs = plan => [plan.works, plan.data].filter(Boolean);
     // gaps: something of the former folder could not be taken along. Then it is never offered for removal: what is missing,
     // and for encrypted data the only key, are in it.
     // seen: the former data as it was before the copy began. A file that came after that is not in the copy.
@@ -153435,13 +153435,16 @@ const DataHome = ((io, p, cryptoApi, fs) => {
       // each other's way. Both would pass over the move then: look again for three seconds, also whether it is still open. (One look
       // can take a second. The number of looks is for a clock that is set back.)
       const stays = Folders.same(plan.former, plan.data.usual), release = await host.own([...new Set([plan.data.usual, plan.data.incoming, ...(stays ? [] : [plan.former])])]); if (!release) {
-        if (looks > 0 && host.now() < until) { await new Promise(resolve => { setTimeout(resolve, 150); }); return finishMove(until, looks - 1); }
+        if (looks > 0 && host.now() < until) { await pause(150); return finishMove(until, looks - 1); }
         // Which folder is which is known by its id, not by its name or by the start record, which can be left over.
         // The moved data is in its place: this start goes there too, and is refused there if somebody works in it. The one exception
-        // is an older version that works in the former data: this start stays with its folder then, and is refused there.
+        // is an older version that works in the former data. This start stays with its folder then: where its start record leads there,
+        // it is refused there. (Without a record its folder is the moved data. What the older one saves is kept and shown, see `over`.)
+        // Another start holds a folder for a moment only, so each lock is asked for twice.
         if (await isIt(plan.data.usual, plan.data.id)) {
-          const taken = async dir => { const free = await host.own([dir]); await free?.(); return !free; };
-          if (host.legacy() || await taken(plan.data.usual) || !await taken(plan.former)) host.adopt(usual); return PASSED;
+          const busy = async dir => { const free = await host.own([dir]); await free?.(); return !free; }, taken = async dir => await busy(dir) && (await pause(150), await busy(dir));
+          if (host.legacy() || await taken(plan.data.usual) || !await taken(plan.former)) host.adopt(usual);
+          return PASSED;
         }
         // Not moved yet: only the former data itself is opened. Anything else is a folder that is missing between two renames, one that
         // was made in between, or one of the former product name.
@@ -153452,8 +153455,13 @@ const DataHome = ((io, p, cryptoApi, fs) => {
       try {
         // Where the former data is now, and whether somebody (an older version) worked in it since the copy was made.
         const place = stays && !await isIt(plan.data.usual, plan.data.had) ? plan.data.aside : plan.former, there = await isIt(place, plan.formerId);
-        let onward = !there || Folders.fingerprint(await Folders.list(place)) === plan.seen; for (const pair of pairs(plan)) if (!await isIt(pair.incoming, pair.id) && !await isIt(pair.usual, pair.id)) onward = false;
-        if (onward) try { await forward(plan); } catch { onward = false; }
+        // The moved data is in its place (the works went before it) and no start record leads to the former folder: nobody has gone on
+        // there by a normal start, and somebody may have worked in the moved data for days. Only the tidying is left, whatever has
+        // changed in the former folder or in the works.
+        const leads = async () => { const now = await host.preference.inspect().catch(() => null); return !now || now.present && Folders.same(now.value.base, plan.former); };
+        const over = await isIt(plan.data.usual, plan.data.id) && (stays || !await leads());
+        let onward = over || !there || Folders.fingerprint(await Folders.list(place)) === plan.seen; if (!over) for (const pair of pairs(plan)) if (!await isIt(pair.incoming, pair.id) && !await isIt(pair.usual, pair.id)) onward = false;
+        if (onward && !over) try { await forward(plan); } catch { onward = false; }
         // Tidying up is repeated by the next start if it fails here; the data itself is in its place.
         if (onward) { host.adopt(usual); await finish(plan, file).catch(() => {}); return { finished: true, target: usual }; }
         await takeBack(plan); await io.unlink(file); if (host.legacy()) host.adopt(usual); notice = { kind: 'move-cancelled', path: plan.former }; return { cancelled: true };
@@ -153596,6 +153604,7 @@ const DataBackupHost = (() => {
   function stopped(error) {
     const { path: at = '', usual = '', names = [] } = error?.params || {}, drive = path.parse(at).root, words = {
       'data_backup.move_unfinished': drive && !fs.existsSync(drive) ? [`上次把数据搬回普通位置没有做完，而数据文件夹所在的磁盘现在没有接上：${at}。没有改动任何数据，也没有新建任何文件夹。请接好那个磁盘（移动硬盘、网络位置），再打开如意。`, `The last move of your data is not finished, and the drive with the data folder is not connected now: ${at}. Nothing was changed and no folder was made. Connect that drive (an external disk, a network place), then open Ruyi again.`] : [`上次把数据搬回普通位置没有做完，现在收不了尾：有程序正开着这里的文件：${at}。你的数据没有丢，也没有新建任何文件夹。请关掉那个程序（例如资源管理器窗口、正在使用如意工具的 Claude Code），或者重新启动电脑，再打开如意。`, `The last move of your data could not be finished: a program has files open here: ${at}. No data is lost and no folder was made. Close that program or restart the computer, then open Ruyi again.`],
+      'data_backup.drive_away': [`数据文件夹所在的磁盘现在没有接上：${at}（这个位置写在环境变量 ${explicitName()} 里）。没有新建任何文件夹。请接好那个磁盘（移动硬盘、网络位置），再打开如意。`, `The drive with the data folder is not connected now: ${at} (this place is set in the environment variable ${explicitName()}). No folder was made. Connect that drive (an external disk, a network place), then open Ruyi again.`],
       'data_backup.move_journal_busy': [`上次搬动数据的记录现在打不开：${at}。你的数据没有改动，也没有新建任何文件夹。请关掉正开着它的程序，或者重新启动电脑，再打开如意。`, `The record of the last move of your data cannot be opened now: ${at}. Your data was not changed and no folder was made. Close the program that has it open or restart the computer, then open Ruyi again.`],
       'data_backup.move_journal_damaged': [`上次搬动数据的记录损坏了：${at}，数据文件夹也不在原处：${usual}。没有改动任何数据。你的数据在旁边的文件夹里：${names.join('、')}。请把不带 components 的那个名字最新的 old 文件夹改名为 ${path.basename(usual)}，再打开如意。`, `The record of the last move of your data is damaged: ${at}, and the data folder is not in its place: ${usual}. Nothing was changed. Your data is in the folders next to it: ${names.join(', ')}. Rename the latest "old" folder without "components" to ${path.basename(usual)}, then open Ruyi again.`],
     }[error?.code]; return words ? Object.assign(new Error(words.join('\n')), { code: error.code, params: error.params, ruyiStartErrorKind: 'data-dir-owned' }) : error;
@@ -153630,7 +153639,11 @@ const DataBackupHost = (() => {
       return `\n如意没有改动数据。${root} 里的数据用已经停止的实验功能「工作数据加密」保存过，现在打不开。请完全退出如意，然后双击 ${path.join(externalRoot(), 'Convert-Encrypted-Data.cmd')}，按提示把它转成普通数据；原来的数据只读取，不改动。\n`
         + `Ruyi did not change your data. The data in ${root} was saved with the withdrawn experimental encryption and cannot be opened now. Quit Ruyi completely and run Convert-Encrypted-Data.cmd in the program folder: it turns the data into normal data and only reads the original.`;
     },
-    async finishAtStart() { const missed = missedDataRoot(), result = await home.finishAtStart().catch(error => { throw stopped(error); }); if (!home.notice() && missed && !result?.finished) home.setNotice({ kind: 'place-missing', path: missed.path }); return result; },
+    async finishAtStart() {
+      const missed = missedDataRoot(), result = await home.finishAtStart().catch(error => { throw stopped(error); });
+      if (explicitName() && !fs.existsSync(dataRoot()) && !fs.existsSync(path.parse(path.resolve(dataRoot())).root)) throw stopped({ code: 'data_backup.drive_away', params: { path: dataRoot() } });
+      if (!home.notice() && missed && !result?.finished) home.setNotice({ kind: 'place-missing', path: missed.path }); return result;
+    },
     // Shown once in the bar at the top; the settings page keeps showing it. The page has its own words for `notice` in both
     // languages, `message` is for the console.
     startNotice() { const row = home.notice(); if (!row) return null; const message = { 'place-missing': `登记的数据位置现在打不开${row.path ? '：' + row.path : ''}。可能是移动硬盘没有接上。现在用的是普通位置的数据；如果不对，请先关闭如意，接好硬盘再打开。`,

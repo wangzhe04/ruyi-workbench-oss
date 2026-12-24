@@ -140,7 +140,9 @@ The former data is the current data until the exchange is complete, and nobody e
 **Kill at 1–3:** the former data is in use; the copy is shown as unfinished. **Kill in 4–5:** the next start reads the journal
 before it reads data, takes the locks and does the remaining steps; each is skipped when the folder with the right id is
 already there. It takes everything back instead when an older version, which does not know the journal, has saved something
-in the former data meanwhile, or when somebody deleted the copy. A folder that is in the way and is neither the copy nor the
+in the former data meanwhile, or when somebody deleted the copy. But once the moved data is in its place and no start record leads
+to the former folder, only the tidying is left: the journal can stay for days (a full disk is enough), and what is deleted or
+written in the former folder, or a works folder that is gone, takes nothing back then. A folder that is in the way and is neither the copy nor the
 one of the plan is put aside and shown, never removed. If a rename is refused in both directions, the start goes on with the
 former data where that is whole, and otherwise stops with the folder's name and what to do. It also stops when the journal
 cannot be opened, or is damaged while the data folder is missing (then it names the folders and which one to rename). It never
@@ -154,8 +156,9 @@ struck off the list it would lie there unknown, with chats and keys. If the lock
 their names and not the start record, which can be left over:
 
 - the moved data is in its place: the start goes there too, and is refused as ever if somebody works in it;
-- the same, but only the lock of the former data is taken: an older version works there; the start stays with its folder and is
-  refused there, so that nobody works in the moved data beside it;
+- the same, but only the lock of the former data is taken, also when asked again a moment later: an older version works there. The
+  start stays with its folder. Where the start record leads to the former data it is refused there. Where the record is gone
+  already, its folder is the moved data, and both work: what the older one saves is not in use, but kept and shown;
 - not moved yet, and the folder of this start is the former data: it uses that; what is saved there makes the next start take the move back;
 - anything else (missing between two renames, made in between, a folder of the former product name): it stops and makes nothing.
   The message says whether a program has files open or the drive is not connected.
