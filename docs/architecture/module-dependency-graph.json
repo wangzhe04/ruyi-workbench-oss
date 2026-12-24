@@ -5,7 +5,7 @@
   "summary": {
     "modules": 194,
     "providedSymbols": 5827,
-    "requiredSymbols": 5603,
+    "requiredSymbols": 5604,
     "edges": 1253,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -41752,6 +41752,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "confirmDataRoot",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "cp",
           "kinds": [
             "read"
@@ -56738,6 +56745,7 @@
         "WorkDataMaintenanceHooks",
         "WorkDataMaintenanceRuntimeHooks",
         "adoptDataRoot",
+        "confirmDataRoot",
         "cp",
         "crypto",
         "dataRoot",

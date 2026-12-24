@@ -153059,12 +153059,19 @@ const DataHome = ((io, p, cryptoApi, fs) => {
   // Plain data that can be used (again). What a conversion left is encrypted.
   const USABLE = new Set(['restored', 'moved', 'switched', 'between']);
 
+  // Nothing is above a drive, also when it is away.
+  const real = async dir => { try { return await io.realpath(dir); } catch (error) { if (!Folders.missing(error)) throw error; const link = await io.readlink(dir).catch(() => null); return link ? p.resolve(p.dirname(dir), link) : p.dirname(dir) === dir ? dir : p.join(await real(p.dirname(dir)), p.basename(dir)); } };
+  // A folder is known by its id, not by its name.
+  const isIt = async (dir, id) => { const stat = id && await Folders.exists(dir); if (!stat) return false; const now = Folders.identity(stat); return now.dev === id.dev && now.ino === id.ino; };
+  const idOf = async dir => { const stat = await Folders.exists(dir); return stat ? Folders.identity(stat) : null; };
+  const fsHas = file => { try { fs.lstatSync(file); return true; } catch { return false; } };
+  const PASSED = Symbol('another Ruyi has the folders');
+
   function create(host) {
     const control = p.join(host.home, '.ruyi'), oldFile = p.join(control, 'data-old-copies-v1.json');
     // One journal for each usual place: several installations of one user must not touch each other's.
     const journalFile = usual => p.join(control, 'data-move-' + cryptoApi.createHash('sha256').update(Folders.key(usual)).digest('hex').slice(0, 16) + '.json');
     let held = null, locks = null, restart = null, notice = null, previous = null, tasksBack = null;
-    const real = async dir => { try { return await io.realpath(dir); } catch (error) { if (!Folders.missing(error)) throw error; const link = await io.readlink(dir).catch(() => null); return link ? p.resolve(p.dirname(dir), link) : p.join(await real(p.dirname(dir)), p.basename(dir)); } };
 
     // A folder that the program can start from. The settings can lie in a generation (.work-data), as 3.1 left them.
     const holdsData = async dir => { const id = String((await readJson(p.join(dir, '.work-data', 'active-v1.json')))?.id || ''); return !!await Folders.exists(p.join(dir, ...(/^[a-f0-9]{48}$/.test(id) ? ['.work-data', 'generations', id] : []), 'config.json')); };
@@ -153288,8 +153295,6 @@ const DataHome = ((io, p, cryptoApi, fs) => {
     // ── the exchange ────────────────────────────────────────────────────────────────────────────────────────────
     // The plan lies in the journal from before the first rename until everything is tidy. Each pair is a folder at the
     // usual place: `incoming` is the complete copy (known by its id), `aside` where the present one goes (`had` is its id).
-    const isIt = async (dir, id) => { const stat = id && await Folders.exists(dir); if (!stat) return false; const now = Folders.identity(stat); return now.dev === id.dev && now.ino === id.ino; };
-    const idOf = async dir => { const stat = await Folders.exists(dir); return stat ? Folders.identity(stat) : null; };
     // beside: the name with this ending has to be free too.
     async function freeName(base, beside = '') { for (let n = 0; ; n++) { const name = n ? base + '-' + n : base; if (!await Folders.exists(name) && !(beside && await Folders.exists(name + beside))) return name; } }
     const pairs = plan => [plan.works, plan.data].filter(Boolean);
@@ -153389,7 +153394,6 @@ const DataHome = ((io, p, cryptoApi, fs) => {
 
     // ── at the start, before a data folder is chosen, locked or read ────────────────────────────────────────────
     // Copies that a killed move left next to the usual place are shown, so that the user knows of them.
-    const fsHas = file => { try { fs.lstatSync(file); return true; } catch { return false; } };
     // null: there is none. undefined: damaged. One that cannot be opened now stops the start: without it a folder that is
     // missing for the moment would be made anew.
     async function readPlan(file) {
@@ -153406,12 +153410,19 @@ const DataHome = ((io, p, cryptoApi, fs) => {
       const found = await leftOvers(usual, more); if (found.length) await remember(found, 'unfinished');
     }
     async function finishAtStart() {
-      const result = await finishMove(); await forget([await real(host.dataRoot()), await real(p.resolve(host.works()))]).catch(() => {}); await catchUp().catch(() => {}); return result;
+      const result = await finishMove();
+      // Another start can have finished the move meanwhile. Then the folder of this one is a former copy: it must stay in the list.
+      host.confirm?.(); if (result === PASSED) return null;
+      await forget([await real(host.dataRoot()), await real(p.resolve(host.works()))]).catch(() => {}); await catchUp().catch(() => {}); return result;
     }
-    async function finishMove(looks = 20) {
+    async function finishMove(until = host.now() + 3000, looks = 20) {
       // While a move is open the usual place can be missing for a moment. A folder of the former product name counts as the
       // usual place then, so the present name is asked first.
-      const usual = [...(host.legacy() ? [host.next()] : []), host.usual()].map(dir => p.resolve(dir)).find((dir, n, all) => n === all.length - 1 || fsHas(journalFile(dir))), file = journalFile(usual), plan = await readPlan(file); if (plan === null) { await noticeOrphans(usual, file).catch(() => {}); return null; }
+      const usual = [...(host.legacy() ? [host.next()] : []), host.usual()].map(dir => p.resolve(dir)).find((dir, n, all) => n === all.length - 1 || fsHas(journalFile(dir))), file = journalFile(usual), plan = await readPlan(file); if (plan === null) {
+        // The usual place was missing when this start chose its folder; now it is there again.
+        if (host.legacy() && await Folders.exists(host.next())) host.adopt(host.next());
+        await noticeOrphans(usual, file).catch(() => {}); return null;
+      }
       const absolute = dir => typeof dir === 'string' && p.isAbsolute(dir), valid = plan?.schema === 2 && Folders.same(plan.usual, usual) && Number.isFinite(plan.at) && absolute(plan.former) && plan.formerId && plan.data?.id
         && pairs(plan).every(pair => pair.id && ['usual', 'incoming', 'aside'].every(name => absolute(pair[name]) && Folders.same(p.dirname(pair[name]), p.dirname(pair.usual))));
       if (!valid) {
@@ -153421,12 +153432,23 @@ const DataHome = ((io, p, cryptoApi, fs) => {
       }
       // Another Ruyi is at it, or works in one of these folders. This start checks its folder again when it has the lock.
       // Every start holds its data folder for a few milliseconds before it comes here, so two starts at the same moment are in
-      // each other's way. Both would pass over the move then: look again for three seconds, also whether it is still open.
+      // each other's way. Both would pass over the move then: look again for three seconds, also whether it is still open. (One look
+      // can take a second. The number of looks is for a clock that is set back.)
       const stays = Folders.same(plan.former, plan.data.usual), release = await host.own([...new Set([plan.data.usual, plan.data.incoming, ...(stays ? [] : [plan.former])])]); if (!release) {
-        if (looks > 0) { await new Promise(resolve => { setTimeout(resolve, 150); }); return finishMove(looks - 1); }
-        // Between two renames the data folder can be missing. Going on would make an empty one.
-        return await Folders.exists(host.dataRoot()) ? null : fail('move_unfinished', { path: plan.data.usual });
+        if (looks > 0 && host.now() < until) { await new Promise(resolve => { setTimeout(resolve, 150); }); return finishMove(until, looks - 1); }
+        // Which folder is which is known by its id, not by its name or by the start record, which can be left over.
+        // The moved data is in its place: this start goes there too, and is refused there if somebody works in it. The one exception
+        // is an older version that works in the former data: this start stays with its folder then, and is refused there.
+        if (await isIt(plan.data.usual, plan.data.id)) {
+          const taken = async dir => { const free = await host.own([dir]); await free?.(); return !free; };
+          if (host.legacy() || await taken(plan.data.usual) || !await taken(plan.former)) host.adopt(usual); return PASSED;
+        }
+        // Not moved yet: only the former data itself is opened. Anything else is a folder that is missing between two renames, one that
+        // was made in between, or one of the former product name.
+        return await isIt(host.dataRoot(), plan.formerId) ? PASSED : fail('move_unfinished', { path: plan.data.usual });
       }
+      // The other one can have ended the move between the look at the journal and the locks.
+      if (!fsHas(file)) { await release(); return finishMove(until, looks); }
       try {
         // Where the former data is now, and whether somebody (an older version) worked in it since the copy was made.
         const place = stays && !await isIt(plan.data.usual, plan.data.had) ? plan.data.aside : plan.former, there = await isIt(place, plan.formerId);
@@ -153510,7 +153532,7 @@ const DataBackupHost = (() => {
   const preference = { inspect: () => startRecord().inspect(), write: (value, previous, options) => startRecord().write(value, previous, options), remove: receipt => startRecord().remove(receipt) };
   // Our own flush instead of the native helper of the old machinery (13au keeps an owner that is already there).
   try { if (!WorkDataMaintenanceRuntimeHooks.rootPreference) WorkDataMaintenanceRuntimeHooks.rootPreference = WorkDataRootPreference.create({ home: userHome, flush: DataFolders.flush }); } catch { /* asked again when it is needed */ }
-  const home = DataHome.create({ home: userHome, now: Date.now, dataRoot, usual: usualRoot, next: () => defaultDataRoots().next, legacy: () => dataRootSource() === 'legacy', explicit: explicitName, works: componentWorkRoot, names: () => [path.resolve(dataRoot()), ...dataRootAliases()], preference, adopt: adoptDataRoot, flushLogs: () => flushWorkbenchLogs({ allowFailure: true }), desktop: () => desktopLifetimeBootstrap !== null,
+  const home = DataHome.create({ home: userHome, now: Date.now, dataRoot, usual: usualRoot, next: () => defaultDataRoots().next, legacy: () => dataRootSource() === 'legacy', explicit: explicitName, works: componentWorkRoot, names: () => [path.resolve(dataRoot()), ...dataRootAliases()], preference, adopt: adoptDataRoot, confirm: confirmDataRoot, flushLogs: () => flushWorkbenchLogs({ allowFailure: true }), desktop: () => desktopLifetimeBootstrap !== null,
     settle: (ctx, work, options) => backup.settle(ctx, work, options), converter, place: (target, place) => restore.place(target, place),
     async own(dirs) { try { const lease = await ServerOwnership.acquire(dirs); return () => lease.release(); } catch { return null; } } });
   const backup = DataBackup.create({ where: home.where, maintenance, version: VERSION, now: Date.now, alive: processAlive, secrets,
@@ -153572,8 +153594,8 @@ const DataBackupHost = (() => {
   // A start that stops because of a move that is not finished. The page cannot open then, so the reason and the way out are
   // in the message; the console and the window of the desktop program show it.
   function stopped(error) {
-    const { path: at = '', usual = '', names = [] } = error?.params || {}, words = {
-      'data_backup.move_unfinished': [`上次把数据搬回普通位置没有做完，现在收不了尾：有程序正开着这里的文件：${at}。你的数据没有丢，也没有新建任何文件夹。请关掉那个程序（例如资源管理器窗口、正在使用如意工具的 Claude Code），或者重新启动电脑，再打开如意。`, `The last move of your data could not be finished: a program has files open here: ${at}. No data is lost and no folder was made. Close that program or restart the computer, then open Ruyi again.`],
+    const { path: at = '', usual = '', names = [] } = error?.params || {}, drive = path.parse(at).root, words = {
+      'data_backup.move_unfinished': drive && !fs.existsSync(drive) ? [`上次把数据搬回普通位置没有做完，而数据文件夹所在的磁盘现在没有接上：${at}。没有改动任何数据，也没有新建任何文件夹。请接好那个磁盘（移动硬盘、网络位置），再打开如意。`, `The last move of your data is not finished, and the drive with the data folder is not connected now: ${at}. Nothing was changed and no folder was made. Connect that drive (an external disk, a network place), then open Ruyi again.`] : [`上次把数据搬回普通位置没有做完，现在收不了尾：有程序正开着这里的文件：${at}。你的数据没有丢，也没有新建任何文件夹。请关掉那个程序（例如资源管理器窗口、正在使用如意工具的 Claude Code），或者重新启动电脑，再打开如意。`, `The last move of your data could not be finished: a program has files open here: ${at}. No data is lost and no folder was made. Close that program or restart the computer, then open Ruyi again.`],
       'data_backup.move_journal_busy': [`上次搬动数据的记录现在打不开：${at}。你的数据没有改动，也没有新建任何文件夹。请关掉正开着它的程序，或者重新启动电脑，再打开如意。`, `The record of the last move of your data cannot be opened now: ${at}. Your data was not changed and no folder was made. Close the program that has it open or restart the computer, then open Ruyi again.`],
       'data_backup.move_journal_damaged': [`上次搬动数据的记录损坏了：${at}，数据文件夹也不在原处：${usual}。没有改动任何数据。你的数据在旁边的文件夹里：${names.join('、')}。请把不带 components 的那个名字最新的 old 文件夹改名为 ${path.basename(usual)}，再打开如意。`, `The record of the last move of your data is damaged: ${at}, and the data folder is not in its place: ${usual}. Nothing was changed. Your data is in the folders next to it: ${names.join(', ')}. Rename the latest "old" folder without "components" to ${path.basename(usual)}, then open Ruyi again.`],
     }[error?.code]; return words ? Object.assign(new Error(words.join('\n')), { code: error.code, params: error.params, ruyiStartErrorKind: 'data-dir-owned' }) : error;

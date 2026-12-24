@@ -41362,6 +41362,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "confirmDataRoot",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "cp",
           "kinds": [
             "read"

@@ -306,3 +306,49 @@ test('a folder that stays in use: the start goes on with the former data, but ma
   const there = await killedMove(t, 'restored', atRecord); held(there, there.start, Infinity); assert.equal(await there.boot().api.finishAtStart(), null); assert.equal(which(there.start), CURRENT);
   const gone = await killedMove(t, 'generation', between), before = names(gone); held(gone, gone.usual, Infinity); await assert.rejects(gone.boot().api.finishAtStart(), code('move_unfinished')); assert.equal(names(gone), before);
 });
+
+const tidy = w => !fs.readdirSync(path.join(w.user, '.ruyi')).some(name => name.startsWith('data-move'));
+// Another start does all of it while this one waits. ends: it is closed again before this one gets the locks.
+const meanwhile = (w, me, { ends = false } = {}) => { me.beforeOwn = async () => { if (me.other) return; me.other = w.boot(); me.other.result = await me.other.start(); if (ends) me.other.end(); }; return me; };
+
+test('the start that comes second opens nothing, and every copy stays known', async t => {
+  for (const [setup, hit] of [['restored', atRecord], ['restored', between], ['generation', between]]) {
+    const w = await killedMove(t, setup, hit), two = meanwhile(w, w.boot()), at = setup + ' ' + hit.name; await assert.rejects(two.start(), error => ['data_backup.place_changed', 'DATA_ROOT_IN_USE'].includes(error.code));
+    const known = [w.usual, w.usual + '-components', ...(await two.other.api.oldCopies()).map(row => row.path)]; assert.equal(two.other.root, w.usual, at); assert.deepEqual(fs.readdirSync(w.user).filter(name => name !== '.ruyi' && !known.includes(path.join(w.user, name))), [], at + ': not in the list');
+  }
+});
+
+test('a folder of the former product name is not opened instead of data that is being moved', async t => {
+  const older = async () => { const w = await killedMove(t, 'generation', between), old = path.join(w.user, '.win-claude-workbench'); put(path.join(old, 'config.json'), OLD); return { w, me: w.boot({ old }), old }; };
+  { const { w, me } = await older(); meanwhile(w, me); await assert.rejects(me.start(), { code: 'DATA_ROOT_IN_USE' }); assert.equal(me.root, w.usual, 'the other one has finished'); }
+  { const { w, me, old } = await older(); held(w, w.usual, Infinity); await assert.rejects(me.api.finishAtStart(), code('move_unfinished')); assert.deepEqual(fs.readdirSync(old), ['config.json']); }
+  { const { w, me } = await older(); held(w, w.usual, 1); await me.start(); assert.equal(me.root, w.usual); assert.equal(which(me.root), CURRENT); }
+});
+
+test('a start record that cannot be removed for a moment does not lead a second start to the former data', async t => {
+  const w = await killedMove(t, 'restored', atRecord), one = w.boot(); let busy = true; fsp.unlink = async file => { if (busy && file === w.record) { busy = false; throw Object.assign(Error('busy'), { code: 'EBUSY' }); } return real.unlink(file); };
+  try { await one.start(); } finally { restore(); } assert.equal(busy, false); assert.equal(one.root, w.usual); assert.ok(read(w.record) && !tidy(w)); put(path.join(one.root, 'sessions', 'neu.json'), 'written after the move');
+  await assert.rejects(w.boot().start(), { code: 'DATA_ROOT_IN_USE' }); one.end();
+  const next = await w.serve(); assert.equal(next.result.finished, true); assert.equal(next.root, w.usual); assert.equal(read(path.join(next.root, 'sessions', 'neu.json')), 'written after the move'); assert.ok(!read(w.record) && tidy(w)); next.end();
+  // The other way round: an older version works in the former data. Nobody opens the moved data beside it.
+  const x = await killedMove(t, 'restored', atRecord); held(x, x.start, Infinity); const me = x.boot(); assert.equal(await me.api.finishAtStart(), null); assert.equal(me.root, x.start);
+  // Neither of the two is taken at this moment (the other start is between two locks): it is the moved data then, whatever the record says.
+  const y = await killedMove(t, 'restored', atRecord), [journal] = fs.readdirSync(path.join(y.user, '.ruyi')).filter(name => name.startsWith('data-move')); held(y, JSON.parse(read(path.join(y.user, '.ruyi', journal))).data.incoming, Infinity);
+  const last = y.boot(); await last.start(); assert.equal(last.root, y.usual); assert.equal(which(last.root), CURRENT); last.end();
+});
+
+test('looking again ends after three seconds, also when one look is slow or the clock is set back', async t => {
+  for (const [step, most] of [[1000, 6], [-HOUR, 25]]) { const w = await killedMove(t, 'restored', atRecord), me = w.boot(); let clock = Date.now(), looks = 0; held(w, w.start, Infinity); w.now = () => clock; me.beforeOwn = async () => { looks++; clock += step; }; await me.api.finishAtStart(); assert.ok(looks > 1 && looks <= most, step + ' ms: ' + looks); }
+});
+
+test('a move that another start has ended before this one has the locks is not ended once more', async t => {
+  const w = await killedMove(t, 'generation', between); for (const name of fs.readdirSync(w.user)) if (/incoming-[a-f0-9]{8}$/.test(name)) fs.rmSync(path.join(w.user, name), { recursive: true });
+  const two = meanwhile(w, w.boot(), { ends: true }); assert.equal(await two.start(), null); assert.deepEqual(two.other.result, { cancelled: true }); assert.equal(two.api.notice(), null); assert.equal(which(two.root), CURRENT);
+});
+
+test('a data folder on a drive that is away: the start ends instead of looking for the folder above the drive for ever', { skip: !win }, () => {
+  const root = [...'QYZXWVUTSRPONMLKJI'].map(letter => letter + ':\\').find(dir => !fs.existsSync(dir)) + 'ruyi', home = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'ruyi 搬家-'));
+  const script = `const { DataHome } = require(process.argv[1]).loadDataBackup(['DataHome']), root = process.argv[2];
+    DataHome.create({ home: process.argv[3], now: Date.now, dataRoot: () => root, usual: () => root, legacy: () => false, works: () => root + '-components', own: async () => null, preference: { inspect: async () => ({ present: false }) } }).finishAtStart().then(result => console.log('ended', result));`;
+  try { const out = require('node:child_process').spawnSync(process.execPath, ['--max-old-space-size=300', '-e', script, path.join(__dirname, '../lib/data-backup-modules.js'), root, home], { encoding: 'utf8', timeout: 20000, windowsHide: true }); assert.equal(out.stdout.trim(), 'ended null', String(out.error?.code || '') + out.stderr.slice(-300)); } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});

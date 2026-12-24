@@ -19,7 +19,7 @@ const ctx = extra => ({ signal: new AbortController().signal, phase() {}, total(
 // `setup`: restored = the current data is in another folder; generation = below .work-data of the usual place.
 function world(t, { setup = 'restored', explicit = false, desktop = false, legacy = false, works = true, oldWorks = true } = {}) {
   const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi 搬家-'))), user = path.join(dir, 'user'), usual = path.join(user, explicit ? 'fest' : '.ruyi-workbench'), past = Date.now() - HOUR; t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }));
-  const w = { dir, user, usual, record: path.join(user, '.ruyi', 'boot-root-v1.json'), locked: new Map(), away: setup === 'restored' };
+  const w = { dir, user, usual, record: path.join(user, '.ruyi', 'boot-root-v1.json'), locked: new Map(), away: setup === 'restored', now: Date.now };
   if (setup === 'restored') {
     w.start = path.join(user, 'restored'); put(path.join(usual, 'config.json'), OLD, past - HOUR); put(path.join(usual, 'hyperlink', 'old.json'), '{}', past - HOUR); if (oldWorks) put(path.join(usual + '-components', 'old.wav'), 'old', past - HOUR);
     put(path.join(w.start, 'config.json'), CURRENT, past); put(path.join(w.start, 'sessions', 'chat.json'), 'chat', past); put(w.record, JSON.stringify({ base: w.start, baseIdentity: idOf(w.start) }));
@@ -29,15 +29,18 @@ function world(t, { setup = 'restored', explicit = false, desktop = false, legac
   w.resolve = () => { if (explicit) return usual; const row = JSON.parse(read(w.record) || 'null'); if (row && fs.existsSync(row.base) && idOf(row.base).ino === row.baseIdentity.ino) return row.base; return usual; };
   const preference = { async inspect() { const row = JSON.parse(read(w.record) || 'null'); return row ? { present: true, value: row, receipt: row } : { present: false }; }, async write(value) { await fsp.mkdir(path.dirname(w.record), { recursive: true }); await fsp.writeFile(w.record + '.tmp', JSON.stringify(value)); await fsp.rename(w.record + '.tmp', w.record); return value; }, async remove() { await fsp.unlink(w.record); } };
   // A process: its own idea of the data folder, its own lease, its own folder locks. A killed one has none any more.
-  w.boot = () => {
-    const from = w.resolve(), me = { root: from, open: true }, lease = { resume() { me.open = true; } }, key = root => path.resolve(root).toLowerCase();
+  // old: a folder of the former product name, which a start uses while the usual place is missing. beforeOwn: what happens elsewhere
+  // just before this process takes locks.
+  w.boot = ({ old = '' } = {}) => {
+    const from = old || w.resolve(), me = { root: from, open: true }, lease = { resume() { me.open = true; } }, key = root => path.resolve(root).toLowerCase();
     const take = dirs => { if (dirs.some(root => w.locked.has(key(root)))) return null; for (const root of dirs) w.locked.set(key(root), me); return async () => { for (const root of dirs) w.locked.delete(key(root)); }; };
     me.end = () => { for (const [root, owner] of [...w.locked]) if (owner === me) w.locked.delete(root); return me; };
-    me.api = DataHome.create({ home: user, now: Date.now, dataRoot: () => me.root, usual: () => usual, next: () => usual, legacy: () => legacy, explicit: () => explicit ? 'RUYI_HOME' : '', works: () => me.root + '-components', preference, adopt: root => { me.root = root; }, flushLogs: async () => {}, desktop: () => desktop,
-      settle: async (c, work) => { me.open = false; c.signal.addEventListener('abort', () => { me.open = true; }); try { return await work(lease); } catch (error) { me.open = true; throw error; } }, own: async dirs => take(dirs), place: async target => target,
+    me.api = DataHome.create({ home: user, now: () => w.now(), dataRoot: () => me.root, usual: () => old && me.root === old ? old : usual, next: () => usual, legacy: () => legacy || Boolean(old) && me.root === old, confirm: () => moved(), explicit: () => explicit ? 'RUYI_HOME' : '', works: () => me.root + '-components', preference, adopt: root => { me.root = root; }, flushLogs: async () => {}, desktop: () => desktop,
+      settle: async (c, work) => { me.open = false; c.signal.addEventListener('abort', () => { me.open = true; }); try { return await work(lease); } catch (error) { me.open = true; throw error; } }, own: async dirs => { await me.beforeOwn?.(); return take(dirs); }, place: async target => target,
       async converter(request) { assert.equal(request.lockHeld, true); me.requests = [...(me.requests || []), request]; copy(activeOf(me.root), request.to); let done = false; for (const root of [request.worksFrom, ...request.extra.map(root => root + '-components')]) if (fs.existsSync(root)) { copy(root, request.works); done = true; } for (const root of request.extra) if (fs.existsSync(path.join(root, 'hyperlink'))) copy(path.join(root, 'hyperlink'), path.join(request.to, 'hyperlink')); await me.duringCopy?.(request); return { worksTarget: done ? request.works : null, complete: me.complete }; } });
+    const moved = () => { if (me.root === from && !old && !explicit && from !== usual && w.resolve() !== from) { me.end(); throw Object.assign(Error('moved'), { code: 'data_backup.place_changed' }); } };
     // Like the start of the server: finish what is open, take the lock of the data folder, look once more (00-boot confirmDataRoot).
-    me.start = async () => { const result = await me.api.finishAtStart(); if (!take([me.root])) throw Object.assign(Error('in use'), { code: 'DATA_ROOT_IN_USE' }); if (me.root === from && !explicit && from !== usual && w.resolve() !== from) { me.end(); throw Object.assign(Error('moved'), { code: 'data_backup.place_changed' }); } return result; };
+    me.start = async () => { const result = await me.api.finishAtStart(); if (!take([me.root])) throw Object.assign(Error('in use'), { code: 'DATA_ROOT_IN_USE' }); moved(); return result; };
     return me;
   };
   w.serve = async () => { const me = w.boot(); me.result = await me.start(); return me; };

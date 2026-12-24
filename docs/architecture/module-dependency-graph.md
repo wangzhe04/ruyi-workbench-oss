@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 194 | 5827 | 5603 | 1253 | 74 | 0 | 1 |
+| 194 | 5827 | 5604 | 1253 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -204,7 +204,7 @@
 | 186 | `13bm-data-backup.js` | unclassified | 1 | 2 | 2 |
 | 187 | `13bn-data-restore.js` | unclassified | 1 | 2 | 2 |
 | 188 | `13bo-data-home.js` | unclassified | 1 | 2 | 2 |
-| 189 | `13bp-data-backup-host.js` | unclassified | 1 | 41 | 13 |
+| 189 | `13bp-data-backup-host.js` | unclassified | 1 | 42 | 13 |
 | 190 | `13ax-desktop-lifetime.js` | unclassified | 12 | 17 | 9 |
 | 191 | `13ax-work-data-attachment-upload.js` | unclassified | 3 | 9 | 5 |
 | 192 | `13au-work-data-runtime-host.js` | unclassified | 2 | 19 | 15 |
@@ -1096,7 +1096,7 @@
 | `13bn-data-restore.js` | `13bl-data-folders.js` | backward | `DataFolders` |
 | `13bo-data-home.js` | `13bk-data-backup-format.js` | backward | `DataBackupFormat` |
 | `13bo-data-home.js` | `13bl-data-folders.js` | backward | `DataFolders` |
-| `13bp-data-backup-host.js` | `00-boot.js` | backward | `DataBackupHooks`, `VERSION`, `WorkDataMaintenanceHooks`, `WorkDataMaintenanceRuntimeHooks`, `adoptDataRoot`, `cp`, `crypto`, `dataRoot`, `dataRootAliases`, `dataRootSource`, `defaultDataRoots`, `desktopLifetimeBootstrap`, `externalRoot`, `fs`, `fsp`, `json`, `missedDataRoot`, `nowIso`, `os`, `path`, `paths`, `safeJsonParse` |
+| `13bp-data-backup-host.js` | `00-boot.js` | backward | `DataBackupHooks`, `VERSION`, `WorkDataMaintenanceHooks`, `WorkDataMaintenanceRuntimeHooks`, `adoptDataRoot`, `confirmDataRoot`, `cp`, `crypto`, `dataRoot`, `dataRootAliases`, `dataRootSource`, `defaultDataRoots`, `desktopLifetimeBootstrap`, `externalRoot`, `fs`, `fsp`, `json`, `missedDataRoot`, `nowIso`, `os`, `path`, `paths`, `safeJsonParse` |
 | `13bp-data-backup-host.js` | `01-config.js` | backward | `bundledNodeExe`, `readJsonBody`, `send` |
 | `13bp-data-backup-host.js` | `01g-server-ownership.js` | backward | `ServerOwnership` |
 | `13bp-data-backup-host.js` | `01h-privacy-core.js` | backward | `PrivacyCore` |

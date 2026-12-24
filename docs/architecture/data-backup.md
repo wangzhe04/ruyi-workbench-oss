@@ -148,8 +148,17 @@ opens an empty folder. While the usual place is missing for a moment, a folder o
 
 **Two starts at the same moment** after such a kill: every start holds its data folder for a few milliseconds at its very
 beginning, so each can find a lock of the other. That alone is no reason to pass over the move. The start looks again for three
-seconds, also whether the move is still open. If the locks stay taken it goes on with its data folder, where that exists, and
-is refused there as ever; where it is missing between two renames the start stops.
+seconds, and with the locks in hand once more whether the move is still open. If another one has ended it, the start looks at its
+start record again (`confirmDataRoot`) before it touches the list of old copies: its folder can be a former copy by now, and
+struck off the list it would lie there unknown, with chats and keys. If the locks stay taken, the ids of the folders decide, not
+their names and not the start record, which can be left over:
+
+- the moved data is in its place: the start goes there too, and is refused as ever if somebody works in it;
+- the same, but only the lock of the former data is taken: an older version works there; the start stays with its folder and is
+  refused there, so that nobody works in the moved data beside it;
+- not moved yet, and the folder of this start is the former data: it uses that; what is saved there makes the next start take the move back;
+- anything else (missing between two renames, made in between, a folder of the former product name): it stops and makes nothing.
+  The message says whether a program has files open or the drive is not connected.
 
 **A start never makes a folder that a start record names.** The record is read before the lock is taken; by then another
 process can have moved the data. So the start looks again when it has the lock (`confirmDataRoot`), and before it would
