@@ -743,7 +743,7 @@ async function promptDesk(ctx, { config = {}, save = async () => true, pending =
   await setLocale('zh-CN');
   const { createInteractionPromptsDomain } = await load('interaction-prompts.js');
   const old = { session: state.currentSession, sessions: state.sessions, config: state.config, setTimeout, setInterval, now: Date.now };
-  const desk = { pending, decided: [], refuse: false, skew: 0 };
+  const desk = { pending, decided: [], refuse: false, status: 503, skew: 0 };
   globalThis.setTimeout = (fn, ms, ...rest) => (ms >= 1000 ? 0 : old.setTimeout(fn, ms, ...rest));
   globalThis.setInterval = () => 0;
   Date.now = () => old.now() + desk.skew;
@@ -756,7 +756,7 @@ async function promptDesk(ctx, { config = {}, save = async () => true, pending =
   apiHandler = (url, options = {}) => {
     if (url.includes('/api/interventions')) return { ok: true, pending: desk.pending };
     if (!url.endsWith('/api/permission/decision')) return { ok: true, sessions: [] };
-    if (desk.refuse) return httpError(503, { ok: false, error: 'busy' });
+    if (desk.refuse) return httpError(desk.status, { ok: false, error: 'busy' });
     const { requestId, behavior } = JSON.parse(options.body);
     desk.decided.push(requestId + ' ' + behavior);
     desk.pending = desk.pending.filter(row => row.id !== requestId);
@@ -834,6 +834,61 @@ test('⑰ 「这条线程里不再问我」对不是本页发起的回合也算�
   await desk.reconcile();
   assert.equal(desk.decided.length, 2);
   assert.equal(desk.window()?.dataset.interventionId, 'p3');
+});
+
+test('⑰ 代叫工具的「都允许」只放行眼前这几条：下一条可能是去删别的文件，照问，也不说「不再问你」', async ctx => {
+  const desk = await promptDesk(ctx);
+  const call = (id, name, args) => desk.row(id, 's2', 'tool_invoke_edit', 'edit', { input: { name, arguments: args }, displayTarget: { name, input: args } });
+  desk.pending = [call('p1', 'file_write', { path: 'a.md', content: 'a' }), call('p2', 'file_write', { path: 'b.md', content: 'b' })];
+  await desk.reconcile();
+  const bulk = () => desk.dock().querySelector('.pd-bulk');
+  const hint = bulk().title;
+  desk.settle(); bulk().click(); await flush();
+  assert.deepEqual(desk.decided.sort(), ['p1 allow', 'p2 allow'], '眼前两条照旧一次放行');
+  desk.pending = [call('p3', 'file_delete', { path: 'important.xlsx' })];
+  await desk.reconcile();
+  assert.equal(desk.decided.length, 2, '修前这里没问就放行了');
+  assert.equal(desk.dock().hidden, false);
+  assert.equal(desk.dock().querySelector('.pd-row').dataset.interventionId, 'p3');
+  assert.ok(!hint, '「之后不再问你」在这里不是真的：' + hint);
+  // 同一个工具名的「都允许」（不是代叫）照旧作数，提示也照旧。
+  desk.domain.settlePrompt('p3');
+  desk.pending = [desk.row('q1', 's2', 'file_edit', 'edit'), desk.row('q2', 's2', 'file_edit', 'edit')];
+  await desk.reconcile();
+  assert.ok(bulk().title);
+  desk.settle(); bulk().click(); await flush();
+  desk.pending = [desk.row('q3', 's2', 'file_edit', 'edit')];
+  await desk.reconcile();
+  assert.deepEqual(desk.decided.slice(2).sort(), ['q1 allow', 'q2 allow', 'q3 allow']);
+});
+
+test('⑰ 勾了「这条线程里不再问我」：排着的同名申请一并放行，执行档的那一条留着', async ctx => {
+  const desk = await promptDesk(ctx);
+  desk.ask('p1', 'notion__update', 'edit');
+  desk.ask('p2', 'notion__update', 'edit');
+  desk.ask('p3', 'notion__update', 'exec');
+  sessionBox(desk.window()).checked = true;
+  await desk.allow();
+  assert.deepEqual(desk.decided, ['p1 allow', 'p2 allow']);
+  assert.equal(desk.window()?.dataset.interventionId, 'p3');
+});
+
+test('⑰ 两个窗口都在替他答：慢的那一个发现已经答过，不报错', async ctx => {
+  const desk = await promptDesk(ctx);
+  desk.ask('p1', 'file_write', 'edit');
+  sessionBox(desk.window()).checked = true;
+  await desk.allow();
+  desk.refuse = true; desk.status = 404;
+  desk.pending = [desk.row('p2', 's1', 'file_write', 'edit')];
+  (await load('thread-say.js')).questions.look();   // 只对账（desk.reconcile 借的那个入口自己会报一句「不在等待了」）
+  await flush();
+  assert.equal(apiCalls.filter(call => call.url.endsWith('/decision')).at(-1).options.body.includes('"p2"'), true, '前提：替他答过');
+  assert.deepEqual(toasts(), []);
+  assert.equal(desk.window(), null);
+  desk.pending = [];
+  desk.ask('p3', 'file_edit', 'edit');
+  await desk.allow();
+  assert.deepEqual(toasts().map(x => x.kind), ['err'], '自己按的那一下照旧要说');
 });
 
 test('⑰ 替他答的那一发没送到：申请不丢，照常摆出来', async ctx => {
@@ -914,6 +969,12 @@ test('⑰ 正在录音：窗口等录完再弹，先只在右下角', async ctx 
     assert.equal(desk.window(), null, phase);
     assert.equal(desk.dock().hidden, false);
     desk.domain.settlePrompt('p-' + phase);
+    desk.pending = [desk.row('r-' + phase, 's2', 'file_write', 'edit')];
+    await desk.reconcile();
+    assert.equal(desk.dock().hidden, false);
+    assert.equal(desk.dock().querySelector('.prompt-dock-panel').hidden, true, phase + '：别的线程来要，名单也不自己展开（按 Esc 收它会丢掉正在说的话）');
+    desk.pending = [];
+    desk.domain.settlePrompt('r-' + phase);
   }
   mic.dataset.state = 'idle';
   desk.ask('p1', 'file_write', 'edit');

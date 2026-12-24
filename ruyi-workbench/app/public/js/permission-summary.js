@@ -65,6 +65,8 @@ const COMMAND_TOOLS = Object.freeze({ powershell_run: 'command', script_run: 'co
 const WEB_TOOLS = Object.freeze({ web_fetch: 'url', WebFetch: 'url', FetchURL: 'url', browser_open: 'url', web_search: 'query', WebSearch: 'query' });
 const webField = tool => { const bare = String(tool || '').replace(/^.*__/, ''); return Object.hasOwn(WEB_TOOLS, bare) ? WEB_TOOLS[bare] : ''; };
 const siteOf = text => { try { return new URL(text.trim()).host; } catch { return ''; } };
+// 代叫工具（tool_invoke_*，经命令行引擎来时带前缀）：真正要跑的是参数里点名的那一个，对它点一次头不能算到下一次头上。
+export const isToolProxy = tool => /(?:^|__)tool_invoke_/.test(String(tool || ''));
 export const isCommandTool = tool => Object.hasOwn(COMMAND_TOOLS, tool) || webField(tool) !== '';
 // 这些字段屏上有（下面那句话、预览或文件夹），或者不改变会发生什么。别的字段一旦有值，就不能说「全在这里了」。
 const TOLD_FIELDS = Object.freeze({

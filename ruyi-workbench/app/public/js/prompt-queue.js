@@ -1,5 +1,6 @@
 'use strict';
 import { createPressGuard } from './prompt-press.js';
+import { isToolProxy } from './permission-summary.js';
 
 // prompt-queue.js — 「等你处理」队列（135，用户 2026-09-23：多条提问／权限同时来时依次排队，
 // 最小化到右下角小窗并显示每条的等待时长；要考虑权限申请很多的情况）。
@@ -131,7 +132,7 @@ export function createPromptQueue({
   describe = () => null,      // 权限条目的人话：{ text, note, complete } —— complete=这句话已经是全部内容，可以就地放行
   decideItem = null,          // (item, 'allow' | 'deny') => Promise<boolean>
   // autoAnswer(raw)：登记簿里来的一条。true = 用户在这条线程里说过不再问，已经在替他答（没答成会再 offer 回来）。
-  // busy()：正在录音。弹窗会盖住麦克风，Esc 也归录音 —— 先只留右下角那一枚，录完再弹。
+  // busy()：正在录音。弹窗会盖住麦克风，Esc 也归录音 —— 先只留右下角那一枚（名单也不自己展开），录完再弹。
   autoAnswer = () => false, busy = () => false,
 } = {}) {
   const items = new Map();       // id -> { id, type, sessionId, requestedAt, deadlineAt, payload, addedAt }
@@ -305,7 +306,7 @@ export function createPromptQueue({
   // 不在眼前的线程来找你：小窗自己展开一次，看得见是谁、要做什么，答不答随你。
   function announce(item) {
     if (!item || active || expanded || dockDismissed || minimized) return;
-    if (inView(item) || shownInPlace(item) || composingDraft()) return;
+    if (inView(item) || shownInPlace(item) || composingDraft() || busy()) return;
     expanded = true;
     autoExpandedAt = now();
   }
@@ -549,7 +550,7 @@ export function createPromptQueue({
         const bulk = el('button', 'pd-bulk', t('promptQueue.group.allowTool', { tool: humanizeToolName(cand.tool), count: cand.items.length }));
         bulk.type = 'button';
         bulk.dataset.focusKey = JSON.stringify([group.sessionId, cand.tool, 'bulk']);
-        bulk.title = t('promptQueue.group.allowToolHint', { count: cand.items.length });
+        if (!isToolProxy(cand.tool)) bulk.title = t('promptQueue.group.allowToolHint', { count: cand.items.length });   // 代叫的只放行眼前这几条，下一次照问：不说「不再问你」
         press.watch(bulk, bulk.dataset.focusKey);
         bulk.onclick = async event => {
           const live = cand.items.filter(i => items.has(i.id));

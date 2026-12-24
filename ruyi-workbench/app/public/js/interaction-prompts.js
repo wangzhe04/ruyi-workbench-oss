@@ -4,7 +4,7 @@
 import { state } from './state.js';
 import { api } from './net.js';
 import { $, el, toast } from './util.js';
-import { bundledToolName, describePermission as describeRequest, isCommandTool, permissionVerb, permissionPlainSummary, permissionPreviewText, permissionTier, permissionTierMeta } from './permission-summary.js';
+import { bundledToolName, describePermission as describeRequest, isCommandTool, isToolProxy, permissionVerb, permissionPlainSummary, permissionPreviewText, permissionTier, permissionTierMeta } from './permission-summary.js';
 import { icon } from './icons.js';
 import { t } from './i18n.js';
 // 32 号文 §4（M2-a）：模态原语（背影／焦点陷阱／焦点归还／__cancel）落在叶子 js/modal.js，
@@ -65,8 +65,9 @@ const promptQueue = createPromptQueue({
   // 批量「都允许」:返回【成功(或已了结)】的 requestId 清单 —— 队列只对这些出队。修前 Promise.all 之后无条件全部出队,
   // 请求失败(网络、503)的那几条也被撤掉,申请永久丢失。
   allowToolForThread: async (sessionId, tool, payloads) => {
-    sessionAllowAdd(sessionId, tool);
-    const results = await Promise.all(payloads.map(async p => ({ id: String(p.requestId || ''), ok: await decide(p.requestId, 'allow', { scope: 'session' }) })));
+    const keep = !isToolProxy(tool);   // 代叫的只放行眼前这几条
+    if (keep) sessionAllowAdd(sessionId, tool);
+    const results = await Promise.all(payloads.map(async p => ({ id: String(p.requestId || ''), ok: await decide(p.requestId, 'allow', keep ? { scope: 'session' } : undefined) })));
     return results.filter(r => r.ok).map(r => r.id);
   },
 });
@@ -460,18 +461,22 @@ function humanizeToolName(name) {
 // session are auto-approved without a popup. Not persisted (cleared on reload); the PERSISTENT variant
 // (config.toolAllowRules) is a separate, read/edit-only opt-in below.
 const sessionAllow = new Map();
+// 哪些请求可以让「这条线程里不再问我」作数。代叫的不行：点过一次头，同一档里不相干的目标就都放行了；带着大段数据往外发的、执行档的也不行。
+// 给不给那两个勾、一并放行排着的、替他答下一条，三处都问这一句。
+const consentLasts = payload => !isToolProxy(payload.toolName) && payload.carriesData !== true && permissionTier(payload.tier) !== 'exec';
 function sessionAllowHas(sid, tool) { const s = sessionAllow.get(sid); return !!(s && s.has(tool)); }
 function sessionAllowAdd(sid, tool) { let s = sessionAllow.get(sid); if (!s) { s = new Set(); sessionAllow.set(sid, s); } s.add(tool); }
 
 // 返回 true = 这条申请已有结论(决定送达了,或服务端说它早已了结 / 过期 = 404);false = 请求失败(网络、落盘 503……),
 // 申请其实还在等。调用方只在 true 时把它从队列撤掉、把卡上的按钮留成已决;false 时留着它、恢复按钮。
 // 修前吞成一句 toast 就当没事,调用方照样出队 —— 请求失败的那条申请永久丢失,直到服务端超时自动拒绝。
-async function decide(requestId, behavior, extra) {
+// quiet：这一发是替他答的。别的窗口抢先答过（404）时没有什么要告诉人的。
+async function decide(requestId, behavior, extra, quiet = false) {
   try {
     await api('/api/permission/decision', { method: 'POST', body: JSON.stringify({ requestId, behavior, ...(extra || {}) }) });
     return true;
   } catch (e) {
-    if (e && e.status === 404) { toast(t('permission.request.gone'), 'err'); return true; }
+    if (e && e.status === 404) { if (!quiet) toast(t('permission.request.gone'), 'err'); return true; }
     toast(apiErrText(e), 'err');
     return false;
   }
@@ -491,11 +496,10 @@ function handlePermissionRequest(evt, streamSessionId) {
 // 自动允许请求失败(网络、503)时不能当它已经放行:那条申请还在服务端等着,撤了队就再没人看见、直到超时被自动拒绝。
 // 所以先等结果:成功才出队;失败就落回普通弹窗 / 小窗,由用户亲手点。在飞期间同一条的重放不再重复发。
 function autoAnswer(raw) {
-  // 网址带着大段数据的那一问从不自动答；执行档也不(「不再问我」与「都允许」本来就只给只读/编辑档)。
-  if (raw.type !== 'permission' || raw.payload.carriesData === true || permissionTier(raw.payload.tier) === 'exec' || !sessionAllowHas(raw.sessionId, raw.payload.toolName || 'unknown')) return false;
+  if (raw.type !== 'permission' || !consentLasts(raw.payload) || !sessionAllowHas(raw.sessionId, raw.payload.toolName || 'unknown')) return false;
   if (autoAllowing.has(raw.id)) return true;
   autoAllowing.add(raw.id);
-  void decide(raw.id, 'allow').then(ok => {
+  void decide(raw.id, 'allow', undefined, true).then(ok => {
     autoAllowing.delete(raw.id);
     if (ok) promptQueue.settle(raw.id);
     else promptQueue.offer(raw);
@@ -565,7 +569,7 @@ function renderPermissionModal(item, ctx) {
   let permBox = null;
   // A persistent grant on a proxy would include unrelated targets of the same tier.
   // Neither does one yes to a web request that carries data answer for the next one.
-  if (!tool.startsWith('tool_invoke_') && evt.carriesData !== true && (tier === 'read' || tier === 'edit')) {
+  if (consentLasts(evt)) {
     const sessWrap = el('label', 'check');
     sessWrap.append(sessBox, document.createTextNode(' ' + t('permission.allowSession')));
     body.appendChild(sessWrap);
@@ -620,7 +624,7 @@ function renderPermissionModal(item, ctx) {
       // 同一线程里已经排着的同一工具申请:勾了「本次会话自动允许」就一并放行,不再一个个弹。
       for (const queued of promptQueue.list()) {
         if (queued.id === item.id || queued.type !== 'permission' || queued.sessionId !== sid) continue;
-        if (String(queued.payload.toolName || '') !== tool || queued.payload.carriesData === true) continue;
+        if (String(queued.payload.toolName || '') !== tool || !consentLasts(queued.payload)) continue;
         void decide(queued.id, 'allow', { scope: 'session' }).then(ok => { if (ok) promptQueue.settle(queued.id); });   // 失败的留在队里,不替它出队
       }
     }
