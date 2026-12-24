@@ -7030,8 +7030,8 @@ const sameMcpEntry = (have, want) => have?.command === want.command && (!have.cw
 async function syncMcpServersToClaudeNow(config, over) {
   try {
     if (!config.claudePath) return;
-    await restoreClaudeDesktopEntry(config);
-    var servers = resolveExternalMcpServers(config);
+    const waiting = await restoreClaudeDesktopEntry(config);
+    var servers = resolveExternalMcpServers(config).filter(s => !(waiting && s.id === DESKTOP_MCP_SERVER_ID));
     // v2.7.1 (boot fix): claude mcp add-json 每次最多 10s,10 个串行可达 100s。加总预算(15s):超预算的余量丢弃,
     // 下次启动或保存自动补齐。启动与保存都不等它;只有命令行的 install 等(同样有预算兜底)。
     const SYNC_BUDGET_MS = 15000;
@@ -7109,9 +7109,13 @@ function rewriteClaudeDesktopEntry() {
     return written ? { written } : { failed: 'component_entry.unchanged' };
   });
 }
+// true: the entry of an interrupted attempt still waits. Nothing else may take its place then, or the user's own values are lost.
 async function restoreClaudeDesktopEntry(config) {
   const want = safeJsonParse(await fsp.readFile(claudeDesktopEntryFile(), 'utf8').catch(() => ''), null);
-  if (want?.command && ((await claudeUserMcpServers())[DESKTOP_MCP_SERVER_ID] || await writeClaudeDesktopEntry(config, want))) await fsp.rm(claudeDesktopEntryFile(), { force: true });
+  if (!want?.command) return false;
+  if (!(await claudeUserMcpServers())[DESKTOP_MCP_SERVER_ID] && !await writeClaudeDesktopEntry(config, want)) return true;
+  await fsp.rm(claudeDesktopEntryFile(), { force: true });
+  return false;
 }
 
 // 架构还债批 4:把如意的 MCP 清单推给「从自己的用户配置文件读 MCP」的 CLI —— 登记表(01f)各项的 syncMcpManifest
@@ -54013,10 +54017,10 @@ async function handleKimiAcpTerminalCreate(params, context, requestMeta) {
   if (!execGuard.ok) throw kimiAcpRequestError(-32000, execGuard.error);
   const shellCommand = args.length === 2 && args[0] === '-c' ? args[1] : [command, ...args].join(' ');
   const nativeBashWrapper = kimiAcpNativeBashWrapperCandidate({ command, args, cwd, env: params && params.env }, context);
-  if (!readonlySearch) {
+  if (!readonlySearch || readonlySearch.ask) {
     // Only a command of the model is one: a search that Ruyi cannot check, or the git that Kimi starts for itself, is refused with its own words.
     const refuseWhenOff = async () => {
-      const off = await kimiSwitchedOff('Bash', context);
+      const off = !readonlySearch && await kimiSwitchedOff('Bash', context);
       if (off) throw kimiAcpRequestError(-32000, searchRefused ? `Ruyi did not run this search: ${searchRefused}` : args[0] === '-c' && args.length === 2 ? kimiRefusal('Bash', off, context) : kimiCommandRefusedText(context.config));
     };
     await refuseWhenOff();
@@ -55590,18 +55594,20 @@ async function kimiAcpSearchDataRootInfo() {
   return { lexical, canonical: canonical || lexical };
 }
 
-// Ruyi's own folders that lie in the folder that is to be searched. A thread works in the home folder by default, and the data folder lies
-// in there: such a search leaves these folders out (kimiAcpSearchLeaveOut). null: the search is that folder itself, or nobody knows.
+// Ruyi's private folders that lie in the folder that is to be searched. A thread works in the home folder by default, and the data folder
+// lies in there: such a search leaves them out (kimiAcpSearchLeaveOut). The same folders as in 03 isSensitiveDataPath: the data folder by
+// every name, former ones, and the works of the components beside each. null: the search is one of them, or nobody knows.
 function kimiAcpSearchControlPlaneInside(candidate, dataInfo) {
   if (!dataInfo || dataInfo.unavailable) return null;
-  const roots = [dataInfo.lexical, dataInfo.canonical,
-    ...(typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guardRoots ? WorkDataRootHooks.guardRoots(candidate) : [])].filter(Boolean);
-  const containers = typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guardRoots
-    ? roots.map(root => path.join(root, '.work-data', 'generations')) : [];
+  const work = typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guardRoots ? WorkDataRootHooks.guardRoots(candidate) : [];
+  const former = typeof DataBackupHooks !== 'undefined' ? DataBackupHooks : {};
+  const roots = [dataInfo.lexical, dataInfo.canonical, ...dataRootAliases(), ...work, ...(former.guardRoots ? former.guardRoots() : [])].filter(Boolean).map(root => path.resolve(root));
+  const named = [...roots.flatMap(root => [root, root + '-components', path.join(root, '.work-data')]), ...(former.guardFolders ? former.guardFolders() : [])];
+  const folders = [...new Set(named.flatMap(folder => { try { return [folder, fs.realpathSync.native(folder)]; } catch { return [folder]; } }))];
+  if (folders.some(folder => kimiAcpSearchPathEqual(folder, candidate)) || roots.some(root => kimiAcpSearchWithin(candidate, path.join(root, '.work-data')))) return null;
   // Without this, ripgrep would walk through Ruyi's sessions/config/memory/logs. Safe children of the data folder such as uploads are
   // still subject to the normal read guard, one by one.
-  const inside = [...roots, ...containers].filter(root => kimiAcpSearchWithin(root, candidate));
-  return inside.some(root => kimiAcpSearchPathEqual(root, candidate)) ? null : inside;
+  return folders.filter(folder => kimiAcpSearchWithin(folder, candidate));
 }
 
 // The folders to leave out, as globs. ripgrep reads them from its working folder, also for an absolute search path below it.
@@ -55913,6 +55919,7 @@ async function classifyKimiAcpReadonlySearch(params, context) {
   if (!parsed.leaveOut) return kimiAcpSearchDeny('sensitive-root', 'the folder contains Ruyi control-plane data that cannot be left out');
   return {
     ok: true,
+    ask: parsed.leaveOut.length > 0,   // so wide a search (the home folder: settings of other programs) still asks in the modes that ask
     command,
     args: isGlob ? kimiAcpSearchBuildGlobArgs(parsed) : kimiAcpSearchBuildGrepArgs(parsed),
     cwd,

@@ -338,18 +338,20 @@ async function kimiAcpSearchDataRootInfo() {
   return { lexical, canonical: canonical || lexical };
 }
 
-// Ruyi's own folders that lie in the folder that is to be searched. A thread works in the home folder by default, and the data folder lies
-// in there: such a search leaves these folders out (kimiAcpSearchLeaveOut). null: the search is that folder itself, or nobody knows.
+// Ruyi's private folders that lie in the folder that is to be searched. A thread works in the home folder by default, and the data folder
+// lies in there: such a search leaves them out (kimiAcpSearchLeaveOut). The same folders as in 03 isSensitiveDataPath: the data folder by
+// every name, former ones, and the works of the components beside each. null: the search is one of them, or nobody knows.
 function kimiAcpSearchControlPlaneInside(candidate, dataInfo) {
   if (!dataInfo || dataInfo.unavailable) return null;
-  const roots = [dataInfo.lexical, dataInfo.canonical,
-    ...(typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guardRoots ? WorkDataRootHooks.guardRoots(candidate) : [])].filter(Boolean);
-  const containers = typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guardRoots
-    ? roots.map(root => path.join(root, '.work-data', 'generations')) : [];
+  const work = typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guardRoots ? WorkDataRootHooks.guardRoots(candidate) : [];
+  const former = typeof DataBackupHooks !== 'undefined' ? DataBackupHooks : {};
+  const roots = [dataInfo.lexical, dataInfo.canonical, ...dataRootAliases(), ...work, ...(former.guardRoots ? former.guardRoots() : [])].filter(Boolean).map(root => path.resolve(root));
+  const named = [...roots.flatMap(root => [root, root + '-components', path.join(root, '.work-data')]), ...(former.guardFolders ? former.guardFolders() : [])];
+  const folders = [...new Set(named.flatMap(folder => { try { return [folder, fs.realpathSync.native(folder)]; } catch { return [folder]; } }))];
+  if (folders.some(folder => kimiAcpSearchPathEqual(folder, candidate)) || roots.some(root => kimiAcpSearchWithin(candidate, path.join(root, '.work-data')))) return null;
   // Without this, ripgrep would walk through Ruyi's sessions/config/memory/logs. Safe children of the data folder such as uploads are
   // still subject to the normal read guard, one by one.
-  const inside = [...roots, ...containers].filter(root => kimiAcpSearchWithin(root, candidate));
-  return inside.some(root => kimiAcpSearchPathEqual(root, candidate)) ? null : inside;
+  return folders.filter(folder => kimiAcpSearchWithin(folder, candidate));
 }
 
 // The folders to leave out, as globs. ripgrep reads them from its working folder, also for an absolute search path below it.
@@ -661,6 +663,7 @@ async function classifyKimiAcpReadonlySearch(params, context) {
   if (!parsed.leaveOut) return kimiAcpSearchDeny('sensitive-root', 'the folder contains Ruyi control-plane data that cannot be left out');
   return {
     ok: true,
+    ask: parsed.leaveOut.length > 0,   // so wide a search (the home folder: settings of other programs) still asks in the modes that ask
     command,
     args: isGlob ? kimiAcpSearchBuildGlobArgs(parsed) : kimiAcpSearchBuildGrepArgs(parsed),
     cwd,

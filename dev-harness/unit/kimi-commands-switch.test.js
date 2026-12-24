@@ -12,7 +12,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-kimi-switch-')), home =
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(home, data), { KIMI_CODE_HOME: kimi });
 delete process.env.KIMI_CODE_TOOLS_DISABLED;
 for (const dir of [data, kimi, work]) fs.mkdirSync(dir, { recursive: true });
-const app = require('../lib/server-internals').loadServerInternals(['applyConfigPatch', 'readConfig', 'tomlToolsDisabled', '_parseTomlMcpServers', 'kimiToolsOffEnv', 'refuseKimiPermission', 'handleKimiAcpTerminalCreate', 'cleanupKimiAcpTerminals', 'accPolicyHiddenToolNames', 'renderCliEnvBrief', 'pendingPermissions'], { withEval: true });
+const app = require('../lib/server-internals').loadServerInternals(['applyConfigPatch', 'readConfig', 'tomlToolsDisabled', '_parseTomlMcpServers', 'kimiToolsOffEnv', 'refuseKimiPermission', 'handleKimiAcpTerminalCreate', 'cleanupKimiAcpTerminals', 'accPolicyHiddenToolNames', 'renderCliEnvBrief', 'pendingPermissions', 'DataBackupHooks', 'isSensitiveDataPath'], { withEval: true });
 after(() => { try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }); } catch { /* a program that is still ending */ } });
 
 const toml = text => fs.writeFileSync(path.join(kimi, 'config.toml'), text);
@@ -107,21 +107,31 @@ const rg = path.resolve(__dirname, '../../ruyi-workbench/app/vendor-bin/rg.exe')
 test('Glob and Grep of Kimi go on, also in the home folder, and leave out the data of Ruyi', needsRg, async () => {
   await live({ allowCommandTools: false });
   const project = path.join(home, 'project');
-  for (const [file, text] of [['project/a.txt', 'needle'], ['b.txt', 'needle'], ['.ruyi-workbench/sessions/s.json', 'needle'], ['.ruyi-workbench/x.txt', 'needle'], ['.ruyi-work-data-rehearsal-1/x.txt', 'needle'], ['other/.ruyi-workbench/x.txt', 'needle']]) {
+  for (const [file, text] of [['project/a.txt', 'needle'], ['b.txt', 'needle'], ['.ruyi-workbench/sessions/s.json', 'needle'], ['.ruyi-workbench/x.txt', 'needle'], ['.ruyi-work-data-rehearsal-1/x.txt', 'needle'], ['.ruyi-workbench-components/voice/x.txt', 'needle'], ['.ruyi-workbench/.work-data/x.txt', 'needle'], ['former data/sessions/x.txt', 'needle'], ['former data/config.json', 'needle'], ['former data-components/x.txt', 'needle'], ['former data-components-old-1/x.txt', 'needle'], ['other/.ruyi-workbench/x.txt', 'needle']]) {
     fs.mkdirSync(path.dirname(path.join(home, file)), { recursive: true }); fs.writeFileSync(path.join(home, file), text);
   }
+  // What 13bp says after the data were moved and the old folder was kept.
+  Object.assign(app.DataBackupHooks, { guardRoots: () => [path.join(home, 'former data')], guardFolders: () => [path.join(home, 'former data-components-old-1')] });
   const skip = ['.git', '.svn', '.hg', '.bzr', '.jj', '.sl'].flatMap(dir => ['--glob', '!' + dir]);
   const grep = (dir, ...globs) => ['--hidden', '--max-columns', '500', '--null', ...skip, '-l', ...globs, '--', 'needle', dir], glob = ['--files', '--hidden', '--sortr=modified', ...skip, '--glob', '**/*.txt', '.'];
   const search = async (cwd, args) => {
     const at = context({ ...off, defaultWorkspace: home }, { cwd }), { terminalId } = await app.handleKimiAcpTerminalCreate({ sessionId: 's', command: rg, args, cwd }, at), opened = at.reg.kimiAcpTerminals.get(terminalId);
     await opened.waitPromise; await app.cleanupKimiAcpTerminals(at.reg); assert.deepEqual(at.events, []);
+    for (const file of opened.output.split(/[\0\n]+/).filter(Boolean)) assert.equal(app.isSensitiveDataPath(path.resolve(cwd, file)), false, 'private for the file tools: ' + file);
     return opened.output.split(/[\0\n]+/).filter(Boolean).map(file => path.relative(home, path.resolve(cwd, file)).replaceAll('\\', '/')).sort();
   };
   const all = ['b.txt', 'other/.ruyi-workbench/x.txt', 'project/a.txt'];
   assert.deepEqual(await search(home, grep(home)), all); assert.deepEqual(await search(home, glob), all);
   assert.deepEqual(await search(home, grep(project)), ['project/a.txt']); assert.deepEqual(await search(project, grep(home)), all, 'a folder above the one of the thread');
+  // In the modes that ask, so wide a search asks, as before; a search in a project does not.
+  for (const [dir, asks] of [[home, 1], [project, 0]]) {
+    const at = context({ ...off, defaultWorkspace: home, permissionMode: 'default' }, { cwd: home });
+    at.onEvent = event => { at.events.push(event); if (event.type === 'permission_request') setImmediate(() => { const row = app.pendingPermissions.get(event.requestId); clearTimeout(row.timer); app.pendingPermissions.delete(event.requestId); row.resolve({ behavior: 'allow', scope: 'once' }); }); };
+    const { terminalId } = await app.handleKimiAcpTerminalCreate({ sessionId: 's', command: rg, args: grep(dir), cwd: home }, at); await at.reg.kimiAcpTerminals.get(terminalId).waitPromise; await app.cleanupKimiAcpTerminals(at.reg);
+    assert.equal(at.events.filter(event => event.type === 'permission_request').length, asks, dir); assert.ok(!at.events.some(event => event.type === 'commands_off'));
+  }
   // What cannot be checked is not run, says why, and does not pretend that a command was asked for.
-  for (const [args, why] of [[grep(data), /search/], [['--pre', 'x', ...grep(project)], /search/]]) {
+  for (const [args, why] of [[grep(data), /search/], [grep(path.join(data, '.work-data')), /search/], [grep(data + '-components'), /search/], [grep(path.join(home, 'former data')), /search/], [['--pre', 'x', ...grep(project)], /search/]]) {
     const at = context({ ...off, defaultWorkspace: home }, { cwd: home }); await assert.rejects(app.handleKimiAcpTerminalCreate({ sessionId: 's', command: rg, args, cwd: home }, at), why);
     assert.deepEqual(at.events.map(event => event.type), ['stderr']);
   }

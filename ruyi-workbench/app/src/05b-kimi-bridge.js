@@ -1703,10 +1703,10 @@ async function handleKimiAcpTerminalCreate(params, context, requestMeta) {
   if (!execGuard.ok) throw kimiAcpRequestError(-32000, execGuard.error);
   const shellCommand = args.length === 2 && args[0] === '-c' ? args[1] : [command, ...args].join(' ');
   const nativeBashWrapper = kimiAcpNativeBashWrapperCandidate({ command, args, cwd, env: params && params.env }, context);
-  if (!readonlySearch) {
+  if (!readonlySearch || readonlySearch.ask) {
     // Only a command of the model is one: a search that Ruyi cannot check, or the git that Kimi starts for itself, is refused with its own words.
     const refuseWhenOff = async () => {
-      const off = await kimiSwitchedOff('Bash', context);
+      const off = !readonlySearch && await kimiSwitchedOff('Bash', context);
       if (off) throw kimiAcpRequestError(-32000, searchRefused ? `Ruyi did not run this search: ${searchRefused}` : args[0] === '-c' && args.length === 2 ? kimiRefusal('Bash', off, context) : kimiCommandRefusedText(context.config));
     };
     await refuseWhenOff();

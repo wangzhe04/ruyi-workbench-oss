@@ -11,7 +11,7 @@ const { pathToFileURL } = require('node:url');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-component-entry-')), home = path.join(root, 'home'), data = path.join(root, 'data');
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(home, data));
 fs.mkdirSync(data, { recursive: true }); fs.mkdirSync(process.env.CLAUDE_CONFIG_DIR, { recursive: true });
-const app = require('../lib/server-internals').loadServerInternals(['applyConfigPatch', 'readConfig', 'claudeDesktopEntryGap', 'rewriteClaudeDesktopEntry', 'accPolicyHiddenToolNames', 'claudeMcpSyncChains', 'syncMcpServersToClaude']);
+const app = require('../lib/server-internals').loadServerInternals(['applyConfigPatch', 'readConfig', 'claudeDesktopEntryGap', 'rewriteClaudeDesktopEntry', 'accPolicyHiddenToolNames', 'claudeMcpSyncChains', 'syncMcpServersToClaude', 'syncMcpServersToClaudeNow']);
 after(() => { try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }); } catch { /* a program that is still ending */ } });
 
 // A stand-in for `claude mcp`, as seen with 2.1.202: a name that is there is refused, and the working folder is dropped. `breaks` lists the
@@ -81,6 +81,11 @@ test('when it fails, the old entry is there again or the page says that it is no
   // The next start of Ruyi writes it, also when the component is off in Ruyi (as it is here), with everything the user had in it.
   fs.writeFileSync(broken, '[]'); await app.syncMcpServersToClaude(await app.readConfig());
   assert.deepEqual(entry(), { ...old, env: { MINE: '1' } }); assert.equal(fs.existsSync(aside), false);
+  // The next start may fail as well. Then Ruyi's own version must not take the place, also when the component is on: the kept entry waits.
+  begin(old, [2, 3, 4]); await app.rewriteClaudeDesktopEntry();
+  const withComponent = { ...await app.readConfig(), externalMcpServers: [{ id: ID, label: 'x', enabled: true, command: 'ruyi', args: [] }] };
+  await app.syncMcpServersToClaudeNow(withComponent, () => false); assert.equal(entry(), undefined); assert.equal(fs.existsSync(aside), true);
+  await app.syncMcpServersToClaudeNow(withComponent, () => false); assert.deepEqual(entry(), { ...old, env: { MINE: '1' } }); assert.equal(fs.existsSync(aside), false);
   // An entry that somebody made in the meantime is not touched.
   begin(old, [2, 3]); await app.rewriteClaudeDesktopEntry(); begin({ command: 'mine' }); await app.syncMcpServersToClaude(await app.readConfig());
   assert.deepEqual([entry(), calls(), fs.existsSync(aside)], [{ command: 'mine' }, [], false]);

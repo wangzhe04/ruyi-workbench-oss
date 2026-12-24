@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 192 | 5620 | 5421 | 1223 | 74 | 0 | 1 |
+| 192 | 5620 | 5424 | 1223 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -107,7 +107,7 @@
 | 89 | `04kc-media-modules.js` | unclassified | 0 | 5 | 4 |
 | 90 | `05-claude-engine.js` | engine | 82 | 152 | 27 |
 | 91 | `05b-kimi-bridge.js` | engine | 137 | 84 | 16 |
-| 92 | `05c-kimi-search-policy.js` | engine | 43 | 11 | 2 |
+| 92 | `05c-kimi-search-policy.js` | engine | 43 | 14 | 2 |
 | 93 | `05d-kimi-prompt-parts.js` | engine | 15 | 4 | 2 |
 | 94 | `06-provider-engine.js` | engine | 174 | 80 | 18 |
 | 95 | `06b-prompt-registry.js` | engine | 10 | 1 | 1 |
@@ -501,7 +501,7 @@
 | `05b-kimi-bridge.js` | `10-context-governance.js` | forward | `agentConversationContextMeta`, `lastSessionContextTokens`, `runAgentExternalCompact`, `upsertCompactMarker` |
 | `05b-kimi-bridge.js` | `12-tool-dispatch.js` | forward | `toolCall` |
 | `05b-kimi-bridge.js` | `13-http-router.js` | forward | `discoverKimiModels` |
-| `05c-kimi-search-policy.js` | `00-boot.js` | backward | `WorkDataRootHooks`, `appRoot`, `dataRoot`, `fsp`, `os`, `path` |
+| `05c-kimi-search-policy.js` | `00-boot.js` | backward | `DataBackupHooks`, `WorkDataRootHooks`, `appRoot`, `dataRoot`, `dataRootAliases`, `fs`, `fsp`, `os`, `path` |
 | `05c-kimi-search-policy.js` | `03-bridge-guard.js` | backward | `fileAllowedRoots`, `guardFileToolPath`, `isSensitiveDataPath`, `pathWithinRoot`, `realpathForContainment` |
 | `05d-kimi-prompt-parts.js` | `00-boot.js` | backward | `fsp`, `path` |
 | `05d-kimi-prompt-parts.js` | `03-bridge-guard.js` | backward | `guardFileToolPath`, `realpathForContainment` |

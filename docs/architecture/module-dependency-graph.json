@@ -5,7 +5,7 @@
   "summary": {
     "modules": 192,
     "providedSymbols": 5620,
-    "requiredSymbols": 5421,
+    "requiredSymbols": 5424,
     "edges": 1223,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -8700,9 +8700,30 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "DataBackupHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "dataRoot",
           "kinds": [
             "call",
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "dataRootAliases",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "fs",
+          "kinds": [
             "read"
           ]
         },
@@ -48370,9 +48391,12 @@
       "from": "05c-kimi-search-policy.js",
       "to": "00-boot.js",
       "symbols": [
+        "DataBackupHooks",
         "WorkDataRootHooks",
         "appRoot",
         "dataRoot",
+        "dataRootAliases",
+        "fs",
         "fsp",
         "os",
         "path"

@@ -2638,8 +2638,8 @@ const sameMcpEntry = (have, want) => have?.command === want.command && (!have.cw
 async function syncMcpServersToClaudeNow(config, over) {
   try {
     if (!config.claudePath) return;
-    await restoreClaudeDesktopEntry(config);
-    var servers = resolveExternalMcpServers(config);
+    const waiting = await restoreClaudeDesktopEntry(config);
+    var servers = resolveExternalMcpServers(config).filter(s => !(waiting && s.id === DESKTOP_MCP_SERVER_ID));
     // v2.7.1 (boot fix): claude mcp add-json 每次最多 10s,10 个串行可达 100s。加总预算(15s):超预算的余量丢弃,
     // 下次启动或保存自动补齐。启动与保存都不等它;只有命令行的 install 等(同样有预算兜底)。
     const SYNC_BUDGET_MS = 15000;
@@ -2717,9 +2717,13 @@ function rewriteClaudeDesktopEntry() {
     return written ? { written } : { failed: 'component_entry.unchanged' };
   });
 }
+// true: the entry of an interrupted attempt still waits. Nothing else may take its place then, or the user's own values are lost.
 async function restoreClaudeDesktopEntry(config) {
   const want = safeJsonParse(await fsp.readFile(claudeDesktopEntryFile(), 'utf8').catch(() => ''), null);
-  if (want?.command && ((await claudeUserMcpServers())[DESKTOP_MCP_SERVER_ID] || await writeClaudeDesktopEntry(config, want))) await fsp.rm(claudeDesktopEntryFile(), { force: true });
+  if (!want?.command) return false;
+  if (!(await claudeUserMcpServers())[DESKTOP_MCP_SERVER_ID] && !await writeClaudeDesktopEntry(config, want)) return true;
+  await fsp.rm(claudeDesktopEntryFile(), { force: true });
+  return false;
 }
 
 // 架构还债批 4:把如意的 MCP 清单推给「从自己的用户配置文件读 MCP」的 CLI —— 登记表(01f)各项的 syncMcpManifest
