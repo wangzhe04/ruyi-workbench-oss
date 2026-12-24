@@ -46,10 +46,33 @@ test('no sign, range or trend is invented where the page has none', async () => 
   const { spokenText } = await load();
   // 复审时抓到的:短横多半是连接号或破折号,~ 是语气,箭头和 📈 是装饰
   for (const same of ['张三 - 3 件', '销售额 - 500 万元', '10 - 15 人', '方案-1，附件-3，合同-001，报告-2026.xlsx', '- 5 个文件', 'Q3 - 5 items']) assert.equal(spokenText(same, 'zh'), same);
-  const zh = { '¥1,200 -5%': '1200元 负5%', '¥500 - 3 天内付清': '500元 - 3 天内付清', '¥100 - ¥50 = ¥50': '100元 - 50元 = 50元', '总价 ¥500-2026年3月': '总价 500元-2026年3月',
+  const zh = { '¥1,200 -5%': '1200元 负5%', '¥500 - 3 天内付清': '500元 - 3 天内付清', '¥100 - ¥50 = ¥50': '100元 减 50元 = 50元', '总价 ¥500-2026年3月': '总价 500元-2026年3月',
     '好的~我来看看': '好的，我来看看', '约~5天': '约5天', '📈 销售趋势': '销售趋势', '⬇️ 下载地址': '下载地址', '🔺 重点': '重点', '1、✅ 完成': '1、完成', '⭐ 重点': '重点', '1️⃣ 第一步': '1 第一步',
     'x<y，a > b': 'x小于y，a 大于 b', '用<br>换行': '用 br 换行', '长×宽': '长乘宽' };
   for (const [seen, heard] of Object.entries(zh)) assert.equal(spokenText(seen, 'zh'), heard);
+});
+test('a condition keeps its ">", and only real quote signs are left out', async () => {
+  const { spokenText, visibleText, speechChunks } = await load();
+  // 修前:行首的 > 一律当成引用去掉,「>100 万元 → 总经理」念成「100 万元」
+  assert.equal(spokenText('>100 万元', 'zh'), '大于100 万元');
+  assert.equal(spokenText('>=60 分为及格\n<60 分补考', 'zh').replace(/\s+/g, ' '), '大于等于60 分为及格 小于60 分补考');
+  assert.equal(spokenText('> 5 days', 'en'), 'greater than 5 days');
+  const cells = (tag, ...texts) => n('tr', ...texts.map(text => n(tag, text)));
+  const heard = speechChunks(visibleText(n('div', n('table', cells('th', '金额', '审批人'), cells('td', '≤100 万元', '部门经理'), cells('td', '>100 万元', '总经理'))), say)).map(part => part.text).join(' ');
+  assert.match(heard, /小于等于100 万元，审批人 部门经理/); assert.match(heard, /大于100 万元，审批人 总经理/);
+  assert.match(speechChunks(visibleText(n('div', n('p', n('strong', '>500 万元'), ' 须报董事会')), say))[0].text, /^大于500 万元/);
+  // 按原文画的长回答里,行首的 > 才是引用
+  assert.equal(visibleText(n('div.bubble.plain', '> 引用的话\n>> 再引一层\n| 金额 | >100 |'), say), '引用的话\n再引一层\n 金额，>100');
+});
+test('a sum is not a range, and a hexadecimal number is no multiplication', async () => {
+  const { spokenText } = await load();
+  assert.equal(spokenText('$1,200 - $800 = $400', 'en'), '$1200 minus $800 = $400');
+  assert.equal(spokenText('¥1,200-¥800 = ¥400，$5-$10', 'zh'), '1200元 减 800元 = 400元，5到10美元');
+  // 等号后面不是数，就是在给一段价格起名字
+  assert.equal(spokenText('¥0-¥100 = 低档，¥100-¥200 = 2 档', 'zh'), '0到100元 = 低档，100到200元 = 2 档');
+  assert.equal(spokenText('$10-$20 = cheap, $20-$30 = 5% off', 'en'), '$10 to $20 = cheap, $20 to $30 = 5% off');
+  assert.equal(spokenText('光速 3.0x10^8', 'zh'), '光速 3.0乘10的8次方');
+  assert.equal(spokenText('错误 0x80070005，10x20，0x1F', 'zh'), '错误 0x80070005，10乘20，0x1F');
 });
 test('addresses, long identifiers and marks are not spelled out', async () => {
   const { spokenText } = await load();

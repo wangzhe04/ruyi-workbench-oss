@@ -83,7 +83,7 @@ test('a page without text says what was not read instead of "only pictures"', ne
     'waits.pdf': pdf([{ text: 'Please wait' }], { catalog: '/AcroForm << /XFA [] >> /NeedsRendering true' }), 'attached.pdf': pdf([{ text: 'harborword', annots: [NOTE.replace('/Text', '/FileAttachment')] }]) });
   const r = await f.search('harborword'), rows = Object.fromEntries(r.documentsNotSearched.map(row => [row.relativePath, [row.reason, row.notRead]]));
   assert.deepEqual(rows, { 'only-form.pdf': ['no_text', ['form']], 'scan-with-link.pdf': ['no_text_only_images', ['links']], 'scan.pdf': ['no_text_only_images', undefined], 'waits.pdf': ['document_hidden_content', undefined] });
-  assert.match(r.documentsHint, /refuses rows that have notRead/); assert.deepEqual(partly(r), { 'attached.pdf': ['embedded-files'] });
+  assert.match(r.documentsHint, /refuses most rows that have notRead/); assert.deepEqual(partly(r), { 'attached.pdf': ['embedded-files'] });
 });
 test('a Word file with comments and a workbook with macros can be searched', needsPython, async () => {
   const f = folder({
@@ -174,4 +174,47 @@ for path, first in json.loads(sys.stdin.buffer.read()):
   assert.deepEqual((await once()).notRead, ['links']);
   const whole = await once();
   assert.deepEqual([whole.text, whole.notRead, whole.partial], ['## Page 1\n\n## Page 2', ['form', 'links'], undefined]);
+});
+
+// 画出来的字:SmartArt、Excel 的文本框、图表。修前搜不到,也不说没有读(复审 R2)。
+const A = 'http://schemas.openxmlformats.org/drawingml/2006/main', C = 'http://schemas.openxmlformats.org/drawingml/2006/chart';
+const para = (...runs) => `<a:p>${runs.map(run => `<a:r><a:t>${run}</a:t></a:r>`).join('')}</a:p>`;
+const smart = (...lines) => `<dgm:dataModel xmlns:dgm="http://schemas.openxmlformats.org/drawingml/2006/diagram" xmlns:a="${A}"><dgm:ptLst>${lines.map(line => `<dgm:pt><dgm:t>${line}</dgm:t></dgm:pt>`).join('')}</dgm:ptLst></dgm:dataModel>`;
+const chart = `<c:chartSpace xmlns:c="${C}" xmlns:a="${A}"><c:title><c:tx><c:rich>${para('华东区', '销量走势')}</c:rich></c:tx></c:title><c:cat><c:strRef><c:strCache><c:pt idx="0"><c:v>青浦仓库</c:v></c:pt></c:strCache></c:strRef></c:cat></c:chartSpace>`;
+const slides = more => zip({ 'ppt/presentation.xml': '<p/>', 'ppt/slides/slide1.xml': `<p:sld xmlns:p="urn:p" xmlns:a="${A}">${para('组织结构')}</p:sld>`, ...more });
+const sheets = more => zip({ 'xl/workbook.xml': '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="汇总" sheetId="1" r:id="rId1"/></sheets></workbook>',
+  'xl/_rels/workbook.xml.rels': '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>',
+  'xl/worksheets/sheet1.xml': '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>青浦仓库</t></is></c></row></sheetData></worksheet>', ...more });
+test('words that are drawn are found: SmartArt, text boxes in Excel, titles and labels of charts', needsPython, async () => {
+  const f = folder({
+    'chart.pptx': slides({ 'ppt/charts/chart1.xml': chart }), 'org.pptx': slides({ 'ppt/diagrams/data1.xml': smart(para('总经理 ', '林知远'), para('财务部')) }),
+    'org.docx': word(p('见下图'), { 'word/diagrams/data1.xml': smart(para('总经理 林知远')) }),
+    'box.xlsx': sheets({ 'xl/drawings/drawing1.xml': `<xdr:wsDr xmlns:xdr="urn:x" xmlns:a="${A}"><xdr:sp><xdr:txBody>${para('口径以', '林知远', '为准')}</xdr:txBody></xdr:sp></xdr:wsDr>`, 'xl/charts/chart1.xml': chart }),
+  });
+  const r = await f.search('林知远');
+  assert.deepEqual(names(r.matches).sort(), ['box.xlsx', 'org.docx', 'org.pptx'], JSON.stringify(r).slice(0, 900));
+  assert.equal(r.matches.find(hit => hit.relativePath === 'org.pptx').text, '总经理 林知远', 'one paragraph is one line, however it was typed');
+  assert.deepEqual(partly(r), {}, 'everything was read, so nothing is named');
+  assert.deepEqual(names((await f.search('华东区销量走势')).matches).sort(), ['box.xlsx', 'chart.pptx']);
+  // 图表里存着的分类:在演示文稿里只有这一处;在 Excel 里就是单元格,不报两次
+  assert.deepEqual(names((await f.search('青浦仓库')).matches).sort(), ['box.xlsx', 'chart.pptx']);
+  // file_read 不给看图形里的字:要说出来,不能叫人去那里找
+  assert.deepEqual(r.matches.map(hit => hit.document), ['drawing', 'drawing', 'drawing']); assert.match(r.documentNote, /which file_read does not show/);
+  const body = await f.search('见下图');
+  assert.equal(body.matches[0].document, true); assert.doesNotMatch(body.documentNote, /drawing/);
+});
+test('the same words are reported once: categories of every series, and the stand-in for old versions of Office', needsPython, async () => {
+  const labels = '<c:ser><c:cat><c:strRef><c:strCache><c:pt idx="0"><c:v>青浦仓库</c:v></c:pt></c:strCache></c:strRef></c:cat></c:ser>';
+  const box = `<xdr:sp><xdr:txBody>${para('口径以财务部为准')}</xdr:txBody></xdr:sp>`;
+  const f = folder({ 'four.pptx': slides({ 'ppt/charts/chart1.xml': `<c:chartSpace xmlns:c="${C}">${labels.repeat(4)}</c:chartSpace>` }),
+    'box.xlsx': sheets({ 'xl/drawings/drawing1.xml': `<xdr:wsDr xmlns:xdr="urn:x" xmlns:a="${A}" xmlns:mc="urn:mc"><mc:AlternateContent><mc:Choice>${box}</mc:Choice><mc:Fallback>${box}<xdr:sp>${para('此图表在您的 Excel 版本中不可用')}</xdr:sp></mc:Fallback></mc:AlternateContent></xdr:wsDr>` }) });
+  assert.equal((await f.search('青浦仓库')).matches.filter(hit => hit.relativePath === 'four.pptx').length, 1);
+  assert.equal((await f.search('口径以')).matches.length, 1);
+  assert.equal((await f.search('不可用')).matches.length, 0);
+});
+test('a drawing that cannot be read is named, and the text of the document is still searched', needsPython, async () => {
+  const f = folder({ 'broken.pptx': slides({ 'ppt/diagrams/data1.xml': '<dgm:dataModel><unclosed>', 'ppt/diagrams/data2.xml': smart(para('采购部')) }) });
+  const r = await f.search('组织结构');
+  assert.deepEqual(names(r.matches), ['broken.pptx']); assert.deepEqual(partly(r), { 'broken.pptx': ['drawings'] }); assert.match(r.documentsPartlyHint, /drawings/);
+  assert.deepEqual(names((await f.search('采购部')).matches), ['broken.pptx'], 'one bad part does not hide the others');
 });

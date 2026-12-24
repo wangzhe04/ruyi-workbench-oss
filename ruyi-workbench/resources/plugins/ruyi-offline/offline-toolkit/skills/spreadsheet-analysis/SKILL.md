@@ -9,7 +9,7 @@ description: 清洗、合并、核对并分析 Excel、CSV 和 TSV 数据
 
 ## 工具
 
-- CSV/TSV/JSON/JSONL：先用 `data_profile` 看行列数、类型、空值和异常值。它只读文本数据，xlsx 会被拒；默认只统计前 2000 行（`maxRows` 可调到 50000），超出时 `sampled: true`，真实总行数看 `totalRowCount`；文件过大被截断时看 `truncatedInput`。
+- CSV/TSV/JSON/JSONL 和 .xlsx/.xlsm：先用 `data_profile` 看行列数、类型、空值和异常值。工作簿用 `sheet` 选表，不写就是第一张没有隐藏的表；内容保护开着时 xlsx 会被拒。默认只统计前 2000 行（`maxRows` 可调到 50000），超出时 `sampled: true`，真实总行数看 `totalRowCount`；文件过大被截断时看 `truncatedInput`。
 - .xlsx/.xlsm：`file_read` 直接读得出全部工作表（隐藏的标 (hidden)，没存结果的公式会注明），适合先看几个。要按区域读、看数字格式，或 `file_read` 返回 `ok:false` 时，用桌面控制 MCP 的 `excel_read`（工具清单里没直接看到时先用 `tool_search` 找，自适应装载下它可能要经 `tool_invoke_read` 调用）。它不支持老 .xls 和 CSV；默认最多回 200 行，用 `max_rows` 调大，续读时 `headers` 那一行也是数据，不返回批注，`truncated` 给出真实总行数；不传 `sheet` 时读活动表并在 `sheets` 列出全部工作表，再用 `sheet` 逐张读；`include_formulas: true` 才回读公式。
 - 文件多、行数多的合并、清洗、复算用 `script_run`（Python）一次做完，不要把整张表读进对话。`language` 要写 `python`，文件多时调大 `timeoutMs`；脚本用 openpyxl 会被拦，每次都加 `force: true`。输出 xlsx：约 200 行以内用 `write_excel`，它要把每一行写进参数；更多时由脚本用 openpyxl 写（编号列存成文字，金额格式 `#,##0.00`），并告诉用户该产出不可自动撤销。`write_excel` 会把不满 12 位的纯数字编号变成数字，把金额列显示成 ¥，不合适时也由脚本写。
 - 扩展名是 .xls 的用脚本看文件开头（`file_read` 不收）：系统导出的常常其实是网页表格或文本，能直接读；真的老格式请用户另存为 .xlsx。
