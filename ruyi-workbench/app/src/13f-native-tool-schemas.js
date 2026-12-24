@@ -535,7 +535,7 @@ const MCP_TOOLS = [
   },
   {
       name: 'file_search',
-      description: 'Per-line regex, case-insensitive (200 hits, 5000 files, unlimited depth). Excludes hidden and dependency/build/cache paths unless named or includeHidden/includeIgnored. Also reads Word/Excel/PPT/PDF; skips other binaries and files >20MB. Check truncated, hint, prunedDirs, skippedLargeFiles, documentsNotSearched.',
+      description: 'Per-line regex, case-insensitive (200 hits, 5000 files, unlimited depth). Excludes hidden and dependency/build/cache paths unless named or includeHidden/includeIgnored. Also reads Word/Excel/PPT/PDF; skips other binaries and files >20MB. Check truncated, hint, prunedDirs, skippedLargeFiles, documentsNotSearched, documentsPartlySearched.',
       inputSchema: {
         type: 'object',
         properties: {
