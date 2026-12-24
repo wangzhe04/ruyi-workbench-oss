@@ -14,7 +14,7 @@
 //   buildArgs(ctx)            async 回合主参数(续接/--add-dir/额外参数之外的全部;可能落盘 MCP 配置)
 //   resumeArgs(nativeSessionId)     续接原生会话的参数
 //   extraArgs(config)               用户配置的额外 CLI 参数(排在尾部参数最后)
-//   prepareSpawn(command, args)     起子进程的最终 { command, args, opts }(.cmd 走 cmd.exe、npm 入口直启等)
+//   prepareSpawn(command, args, at) 起子进程的最终 { command, args, opts }(.cmd 走 cmd.exe、npm 入口直启等)
 //   cmdLineBudget(command)          整行命令长度预算(0 = 不设防,提示词不走命令行时就是 0)
 //   appendSystemPromptFlag          追加系统提示的命令行旗标;'' = 改走 stdin 的 <ruyi-agent-cli-instructions> 段
 //   runPreparedTurn(context)        null | 自有传输层接管本回合(Kimi = ACP,见 05b);fake 缝下不接管
@@ -84,7 +84,7 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
     resumeArgs: nativeSessionId => ['--resume', nativeSessionId],
     extraArgs: config => (Array.isArray(config.extraClaudeArgs) ? config.extraClaudeArgs : []),
     // Route the real CLI through cmd.exe when it's a .cmd/.bat (fixes "spawn EINVAL" on modern Node).
-    prepareSpawn: (command, args) => prepareAgentCliSpawn('claude', command, args),
+    prepareSpawn: (command, args, at) => prepareAgentCliSpawn('claude', command, args, at),
     cmdLineBudget: command => cmdLineBudgetFor(command),
     appendSystemPromptFlag: '--append-system-prompt',
     runPreparedTurn: null,
@@ -168,7 +168,7 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
     buildArgs: async () => [],
     resumeArgs: nativeSessionId => ['--session', nativeSessionId],
     extraArgs: () => [],
-    prepareSpawn: (command, args) => prepareAgentCliSpawn('kimi', command, args),
+    prepareSpawn: (command, args, at) => prepareAgentCliSpawn('kimi', command, args, at),
     // ACP carries the prompt over stdin as JSON-RPC, so Windows' command-line ceiling is irrelevant to Kimi.
     cmdLineBudget: () => 0,
     appendSystemPromptFlag: '',
@@ -430,7 +430,7 @@ async function runClaudeTurn({
   // ③ 组装后整行复核(引号翻倍等二阶效应的最终闸口)仍超 → 砍 --agents → 围栏安全裁 append → 告警但绝不硬失败。
   const preflightLaunch = fakeClaude
     ? { command: process.execPath, args: [fakeClaude], opts: {} }
-    : adapter.prepareSpawn(claude, []);
+    : adapter.prepareSpawn(claude, [], { cwd: workingDir });
   const guardCmd = preflightLaunch.command;
   const guardPrefixArgs = preflightLaunch.args;
   // 提示词不走命令行的 CLI(Kimi ACP 走 stdin JSON-RPC)预算为 0 = 不设防。
@@ -711,10 +711,10 @@ async function runClaudeTurn({
   if (adapter.beforeSpawn) await adapter.beforeSpawn(config, onEvent);
 
   const spawn = fakeClaude ? { command: process.execPath, args: [fakeClaude, ...args], opts: {} }
-    : adapter.prepareSpawn(claude, args);
+    : adapter.prepareSpawn(claude, args, { cwd: workingDir, env });
   const spawnCmd = spawn.command;
   const spawnArgs = spawn.args;
-  const spawnOpts = spawn.opts;
+  const spawnOpts = launchOptions(spawn, env);
 
   const cwdWarn = cwdWarning(workingDir); // v0.8-S0: non-blocking guardrail when cwd is a user root
   const metaArgs = args.map((arg, i) => {

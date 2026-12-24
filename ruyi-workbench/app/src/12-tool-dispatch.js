@@ -3176,9 +3176,10 @@ async function resolveGitToolCwd(args, ctx, { exec = false } = {}) {
 }
 // NE-13:python 解释器候选。Windows 全新机器上裸 `python` 常是 Microsoft Store 占位程序(退出码 9009)或根本没有,`py -3` 才是官方启动器;
 // 非 Windows 有些发行版只有 python3。找不到(ENOENT / 9009)才换下一个候选。
+// 批处理形式的 python(pyenv-win 放在 PATH 最前面的 python.bat)只在两者都没有时才用:它没选版本时以退出码 1 结束,那看上去是脚本自己失败了。
 async function runPythonScript(scriptPath, opts) {
   const win = process.platform === 'win32';
-  const candidates = win ? [['python', []], ['py', ['-3']]] : [['python', []], ['python3', []]];
+  const candidates = win ? [['python.exe', []], ['py.exe', ['-3']], ['python.bat', []], ['python.cmd', []]] : [['python', []], ['python3', []]];
   // NE-13:管道下 Windows 中文系统的 python 按 cp936 写 stdout / 读文件,脚本里的 ✓ → emoji 会 UnicodeEncodeError —— 强制 UTF-8。
   // PYTHONPATH 补上工作目录:脚本文件在应用目录里,修前 `import helper`(工作区里的 helper.py)找不到。
   const env = { PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8', PYTHONPATH: [opts && opts.cwd, process.env.PYTHONPATH].filter(Boolean).join(path.delimiter) };
@@ -3186,9 +3187,16 @@ async function runPythonScript(scriptPath, opts) {
   for (const [cmd, pre] of candidates) {
     last = await DesktopShell.runProcess(cmd, [...pre, scriptPath], { ...opts, env, shape: true });
     const notFound = (last.code === -1 && /ENOENT/i.test(String(last.stderr || ''))) || (win && last.code === 9009);
-    if (!notFound) return last;
+    if (!notFound) return withPassedOverPython(last, cmd, opts);
   }
-  return { ...last, error: '未找到可用的 Python 解释器', hint: '可改用 language:"powershell" 或 "node",或请用户安装 Python(python.org)后重试' };
+  return withPassedOverPython({ ...last, error: '未找到可用的 Python 解释器', hint: '可改用 language:"powershell" 或 "node",或请用户安装 Python(python.org)后重试;只有 PATH 上的 Python 会被启动,工作文件夹里的不算' }, '', opts);
+}
+// 项目的虚拟环境排在 PATH 前面(先激活 .venv 再开如意)时,00c 不按名字启动它:工作文件夹里的程序谁都可能放进去。换了一个 Python 要明说,
+// 否则看到的只是「少了某个包」。带上那个文件的完整路径:确实要用它时有路可走。
+function withPassedOverPython(result, used, opts) {
+  const at = { cwd: opts && opts.cwd }, passed = passedOver('python', used && programToStart(used, at), at);
+  if (!passed) return result;
+  return { ...result, passedOver: passed, note: [result.note, `PATH 上排在前面的 ${passed} 在工作文件夹里,没有用它${used ? ',这次运行的是另一个 Python,装的包可能不同' : ''}。用户确实要用它,就用 powershell_run 按完整路径启动: & '${passed.replace(/'/g, "''")}' <脚本>`].filter(Boolean).join('\n') };
 }
 
 const SHELL_TOOL_HANDLERS = {
@@ -3481,11 +3489,13 @@ const NETWORK_TOOL_HANDLERS = {
       // 3.0 收口走查(第四波):不许经这个工具调如意【自己】的本机接口 —— 那里有 /api/permission/decision、/api/tools/*、会话与记忆读接口,
       // 模型经它就能自己批自己的权限、绕开文件闸读别的线程(token-browser 对无 Origin 的回环请求免 token)。与 04 剥掉桥接 MCP 的
       // WCW_TOKEN 是同一条线。工作台内部的回环调用(agentToolLoopback 等)直接用 httpRequest,不经这个工具,不受影响。
-      if (httpRequestTargetsWorkbench(args && args.url)) {
-        return { ok: false, error: '不能用 http_request 调用如意自己的本机接口', failClass: 'blocked', hint: '要查看或操作如意自身的状态,请用对应的如意工具(例如 workbench_self_status),或请用户在界面上操作' };
-      }
+      if (httpRequestTargetsWorkbench(args && args.url)) return httpRequestOwnServer();
+      // The length of the body is counted by httpRequest. With a length of the model's own choice the body could carry a second request,
+      // one that no gate has seen.
+      const headers = Object.fromEntries(Object.entries(args.headers && typeof args.headers === 'object' ? args.headers : {}).filter(([name]) => !/^\s*(?:content-length|transfer-encoding)\s*$/i.test(name)));
+      const internal = args.internal === true || args.internal === 'true';
       // 缺省 4 万字符:排查接口够看;整页 20 万字符一次就占掉半个上下文。要更多由 maxBodyChars 指定。
-      return httpRequest({ ...args, maxBodyChars: args.maxBodyChars ?? 40000 }, { signal: ctx && ctx.signal });
+      return httpRequest({ ...args, headers, maxBodyChars: args.maxBodyChars ?? 40000 }, { signal: ctx && ctx.signal, addressesFor: (u, proxy) => httpRequestAddresses(u, proxy, internal, args.timeoutMs) });
   } },
   http_download: { paths: "write", guardNote: '', handler: async (args, ctx) => {
     // v1.1-W2 (T1) http_download(url, dest, maxBytes=100MB,上限即 100MB): 下载文件到工作区。复用 web_fetch 的 SSRF 全套护栏
@@ -3767,22 +3777,55 @@ async function openToolUncDenied(rawTarget, ctx) {
 function httpRequestTargetsWorkbench(rawUrl) {
   let u;
   try { u = new URL(String(rawUrl == null ? '' : rawUrl).trim()); } catch { return false; }
-  if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
-  const port = Number(u.port || (u.protocol === 'https:' ? 443 : 80));
-  const own = [Number(process.env.WCW_PORT) || 0, Number(RUNTIME && RUNTIME.port) || 0].filter(Boolean);
-  if (!own.includes(port)) return false;
+  if (u.protocol !== 'http:' && u.protocol !== 'https:' || !isWorkbenchPort(u)) return false;
   const host = u.hostname.replace(/^\[|\]$/g, '').replace(/\.+$/, '').toLowerCase();
   if (!host) return false;
-  if (host === 'localhost' || host.endsWith('.localhost') || host === '::1' || host === '::' || host === '0.0.0.0' || /^127\./.test(host)) return true;
-  const v4 = embeddedIpv4FromV6(host);
-  if (v4 && (/^127\./.test(v4) || v4 === '0.0.0.0')) return true;
-  try { if (host === String(os.hostname() || '').toLowerCase()) return true; } catch { /* 取不到主机名就不按名字认 */ }
-  try {
-    for (const list of Object.values(os.networkInterfaces() || {})) {
-      for (const a of (list || [])) if (String(a && a.address || '').toLowerCase() === host) return true;
-    }
-  } catch { /* 取不到网卡表就只认回环 */ }
-  return false;
+  if (host === 'localhost' || host.endsWith('.localhost') || addressOfThisComputer(host)) return true;
+  try { return host === String(os.hostname() || '').toLowerCase(); } catch { return false; /* 取不到主机名就不按名字认 */ }
+}
+const httpRequestOwnServer = () => ({ ok: false, error: '不能用 http_request 调用如意自己的本机接口', failClass: 'blocked', hint: '要查看或操作如意自身的状态,请用对应的如意工具(例如 workbench_self_status),或请用户在界面上操作' });   // a new object each time: callers add to a result
+function isWorkbenchPort(u) {
+  return [Number(process.env.WCW_PORT), Number(RUNTIME && RUNTIME.port)].filter(Boolean).includes(Number(u.port || (u.protocol === 'https:' ? 443 : 80)));
+}
+function addressOfThisComputer(address) {
+  const host = String(address || '').toLowerCase().replace(/%.*$/, ''), v4 = embeddedIpv4FromV6(host);
+  if (host === '::1' || host === '::' || [host, v4].some(ip => ip === '0.0.0.0' || /^127\./.test(ip || ''))) return true;
+  try { return Object.values(os.networkInterfaces() || {}).flat().some(card => [host, v4].includes(String(card && card.address || '').toLowerCase())); }
+  catch { return false; /* 取不到网卡表就只认回环 */ }
+}
+// 3.2.1: the URL says only a name. localtest.me and 127-0-0-1.nip.io lead to this computer, router.example to 192.168.1.1, and any name may.
+// So http_request looks the name up here, once, and the connection goes to the addresses found and to no others (as httpGetGuarded does):
+//   · an address of this computer with the port of Ruyi is refused, whatever the name and in every mode;
+//   · a name that does not look like this network but leads into it is refused with the way to ask for it: with internal:true the
+//     permission gate treats the call like one to the address itself (07 httpRequestInternalTargetReason).
+// Redirects are not followed by the tool, so the next address comes back here as a call of its own.
+// Behind a proxy the proxy looks the name up again and nothing can be pinned. The answer of this computer is still judged; a name that
+// only the proxy knows is let through, but not with the port of Ruyi. A DNS that does not answer at all (usual in networks that only let
+// the proxy out) counts as "unknown here" after a second: the time of the request belongs to the request.
+const PROXIED_LOOKUP_WAIT_MS = 1000;
+const FAKE_IP = /^198\.1[89]\./;   // 198.18.0.0/15: "the proxy program on this computer will know". Where that leads cannot be seen here.
+async function httpRequestAddresses(u, proxy, internal, timeoutMs) {
+  const host = u.hostname.replace(/^\[|\]$/g, '');
+  if (require('net').isIP(host)) return {};   // an address says itself where it leads: judged by the gate and httpRequestTargetsWorkbench
+  let found = [], timer = null;
+  const answer = require('dns').promises.lookup(host, { all: true });
+  if (!proxy) found = await answer;
+  else {
+    const wait = Math.min(PROXIED_LOOKUP_WAIT_MS, (Number(timeoutMs) || Infinity) / 3);
+    found = await Promise.race([answer.catch(() => []), new Promise(resolve => { timer = setTimeout(resolve, wait, []); })]);
+    clearTimeout(timer);
+  }
+  // Such a program that also speaks IPv6 answers with an fc00::/7 address of its own beside the 198.18 one. That is not the local
+  // network, and the connection does not need it: it goes to the 198.18 address alone, so nobody can hide a real one there.
+  if (found.some(row => FAKE_IP.test(row.address))) found = found.filter(row => !/^f[cd][0-9a-f]{2}:/i.test(row.address));
+  const own = row => addressOfThisComputer(row.address) || FAKE_IP.test(row.address);
+  if (isWorkbenchPort(u) && (found.some(own) || (proxy && u.port))) return { refused: httpRequestOwnServer() };
+  const inside = found.find(isPrivateAddress);
+  if (inside && !internal && !providerBaseIsLocalOrLan('http://' + u.host)) {
+    return { refused: { ok: false, code: 'internal_target', failClass: 'blocked', error: `按这台电脑的 DNS,${host} 指向本机或内网的地址 ${inside.address},这次没有发送`,
+      hint: '确实要访问这个本机 / 内网服务,或者这只是 DNS 屏蔽了一个外网名字' + (proxy ? '(请求照样会经代理送出)' : '') + ',就原样再调一次并加 internal:true(需要确认的模式下会先问用户)' } };
+  }
+  return proxy ? {} : { pin: found };
 }
 
 // 代理模式 v2:四个代理工具在 provider 回合内由 runOpenAiTurn 特判(需要活闭包);这里只处理【无回合上下文】的
@@ -4215,7 +4258,9 @@ async function toolCall(name, args = {}, ctx = null) {
   if (args !== metaOriginal && typeof PrivacyGateway !== 'undefined') args = PrivacyGateway.updateExecutionInput(metaOriginal, args, name, ctx || {});   // todo_write/mission_update:content/completed 等同义词先归一,再校验
   const invalid = validateNativeToolArgs(name, args);
   if (invalid) return invalid;
-  const invoke = async checked => {
+  // 这条对话的工作文件夹:工具里按名字启动的程序不从它里面取,cwd 给成它的子文件夹时也一样(00c)。
+  const invoke = checked => inWorkFolder(ctx && (ctx.workingDir || ctx.session?.cwd), () => invokeHandler(checked));
+  const invokeHandler = async checked => {
     if (TURN_FILE_COMMAND_TOOLS.has(name) && ctx?.sessionId && !Array.isArray(checked?.readFiles)) {
       // The caller holds the folder for this command (06g), so what is new or changed afterwards is its work.
       const folder = ctx.workingDir || ctx.session?.cwd;

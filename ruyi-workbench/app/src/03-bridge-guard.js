@@ -1628,7 +1628,7 @@ async function guardWorkspaceExecute(cwd, ctx) {
   return { ok: true, cwd: abs };
 }
 // v1.0.2-S3: build the explorer.exe argv for /api/file/reveal WITHOUT touching a shell (路径含用户可控字符,
-// shell 拼接 = 命令注入)。绝不走 cmd.exe:调用方用 cp.spawn('explorer.exe', args, {detached,stdio:'ignore'}).unref()。
+// shell 拼接 = 命令注入)。绝不走 cmd.exe:调用方用 spawnDetachedChecked(command, args, {detached,stdio:'ignore'}),裸名由 00c 换成 %SystemRoot% 下的那一个。
 //   mode='select' → ['/select,' + absPath]  (注意 /select, 与路径是同一个参数, 逗号后直接拼路径, 资源管理器定位)
 //   mode='open'   → [absPath]               (explorer 按默认关联程序打开该文件)
 // 把关加固(收官复核):mode='open' 对可执行/脚本类扩展名自动降级为 'select'——否则被提示注入的模型可在
@@ -1840,7 +1840,7 @@ function windowsRegistryString(key, valueName) {
   if (process.platform !== 'win32') return '';
   try {
     const args = ['query', key, valueName == null ? '/ve' : '/v', ...(valueName == null ? [] : [valueName])];
-    const result = cp.spawnSync('reg.exe', args, { encoding: 'utf8', windowsHide: true, timeout: 1500 });
+    const result = cp.spawnSync(programToStart('reg.exe'), args, { encoding: 'utf8', windowsHide: true, timeout: 1500 });
     if (result.status !== 0) return '';
     const line = String(result.stdout || '').split(/\r?\n/).find(s => /\sREG_(?:EXPAND_)?SZ\s/.test(s));
     return line ? String(line).replace(/^.*?\sREG_(?:EXPAND_)?SZ\s+/, '').trim() : '';
@@ -1922,22 +1922,28 @@ async function readFilePreview(absPath, snapshot = null, known = '') {
 
 function existsExecutable(command) {
   if (!command) return false;
-  const s = batchSafeSpawn(command, ['--version']);
-  const result = cp.spawnSync(s.command, s.args, { stdio: 'ignore', windowsHide: true, timeout: 6000, ...s.opts });
+  let result;
+  try {
+    const s = batchSafeSpawn(command, ['--version'], { everywhere: true });
+    result = cp.spawnSync(s.command, s.args, { stdio: 'ignore', windowsHide: true, timeout: 6000, ...launchOptions(s) });
+  } catch { return false; }
   if (result.error) return false;
-  return !(isBatchLauncher(command) && result.status !== 0);   // 61-C6:判据同下方异步版(批处理启动器要求退出码 0)
+  return !(startsBatchFile(command, { everywhere: true }) && result.status !== 0);   // 61-C6:判据同下方异步版(批处理启动器要求退出码 0)
 }
 // 128f-⑬:同一个判据的异步版。服务在跑的时候(请求路径、回合入口、能力矩阵刷新)一律用它 —— 同步那一发会把整个
 // 服务钉住一次 CLI 冷启动(node 起一个进程,几百毫秒到秒级),期间所有请求与推送一起等。同步版只留给启动期与 CLI 子命令。
 async function existsExecutableAsync(command) {
   if (!command) return false;
-  const s = batchSafeSpawn(command, ['--version']);
-  const result = await spawnProbeAsync(s.command, s.args, s.opts, 6000);
+  let result;
+  try {
+    const s = batchSafeSpawn(command, ['--version'], { everywhere: true });
+    result = await spawnProbeAsync(s.command, s.args, launchOptions(s), 6000);
+  } catch { return false; }
   if (result.error) return false;
   // 61-C6:.cmd/.bat 启动器经 cmd.exe /c 探测 —— cmd 自己总能起来(spawn 不报错),目标不存在时它回 1/9009 并打印
   // 「系统找不到指定的路径」。修前只看 spawn 有没有报错,配了个不存在的 claude.cmd 也判「可执行」,真起节点时才报出
   // 那句看不懂的 cmd 错误。批处理启动器要求退出码 0(真 CLI 的 --version 都回 0);直启的可执行文件仍只看 spawn。
-  if (isBatchLauncher(command) && result.status !== 0) return false;
+  if (startsBatchFile(command, { everywhere: true }) && result.status !== 0) return false;
   return true;
 }
 

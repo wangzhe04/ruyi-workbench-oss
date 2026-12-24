@@ -140,16 +140,17 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
         return { head: condenseTerminalText(decodeBestEffort(st.head)), tail: condenseTerminalText(rawText(st)), gapBytes: st.dropped - st.head.length };
       };
       // Transparently wrap .cmd/.bat targets (e.g. claude.cmd) so they don't throw "spawn EINVAL".
-      const s = options.shell ? { command, args, opts: {} } : batchSafeSpawn(command, args);
+      const cwd = options.cwd || process.cwd(), env = { ...process.env, ...(options.env || {}) };
+      const s = options.shell ? { command, args, opts: {} } : batchSafeSpawn(command, args, { cwd, env });
       const child = cp.spawn(s.command, s.args, {
-        cwd: options.cwd || process.cwd(),
-        env: { ...process.env, ...(options.env || {}) },
+        cwd, env,
         windowsHide: true,
-        shell: options.shell || false,
+        // shell:true 时 Node 自己挑解释器(%ComSpec%,没有就是裸的 cmd.exe):换成 00c 找到的那一个。
+        shell: options.shell === true && process.platform === 'win32' ? commandInterpreter() : options.shell || false,
         // NE-3:一次性运行不给子进程一根永不关闭的 stdin 管道 —— 读 stdin / 弹提示(Read-Host、pause、input()、git commit 缺 -m)
         // 的程序会一直等到超时。'ignore' 让它们立刻读到 EOF / 得到错误;极少数要喂 stdin 的调用方传 options.stdin==='pipe'。
         stdio: options.stdin === 'pipe' ? 'pipe' : ['ignore', 'pipe', 'pipe'],
-        ...s.opts,
+        ...launchOptions(s, env),
       });
       let killGraceTimer = null;
       let exitTimer = null;
@@ -453,7 +454,7 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
     "  }",
     "}",
     "\"@",
-    "Start-Process explorer.exe -ArgumentList ('/select,' + $target)",
+    "Start-Process -FilePath (Join-Path $env:SystemRoot 'explorer.exe') -ArgumentList ('/select,' + $target)",
     "Start-Sleep -Milliseconds 500",
     "$folder = (Split-Path -Parent $target).TrimEnd('\\')",
     "$sh = New-Object -ComObject Shell.Application",
@@ -470,7 +471,7 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
     const tmpFile = path.join(os.tmpdir(), `ruyi-reveal-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}.ps1`);
     try {
       fs.writeFileSync(tmpFile, '﻿' + REVEAL_PS_SCRIPT, 'utf8'); // sync so the file exists before spawn reads it
-      const child = cp.spawn('powershell.exe', ['-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', tmpFile], {
+      const child = cp.spawn(programToStart('powershell.exe'), ['-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', tmpFile], {
         stdio: 'ignore', windowsHide: true, // hides PS console only; Start-Process'd explorer still shows + foregrounds
         env: { ...process.env, RUYI_REVEAL_PATH: absPath, RUYI_REVEAL_MODE: (mode === 'open' ? 'open' : 'select') },
       });
