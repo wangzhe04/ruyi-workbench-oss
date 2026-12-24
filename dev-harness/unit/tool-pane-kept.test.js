@@ -33,6 +33,7 @@ beforeEach(() => {
     if (server.down) return Response.json({ ok: false, error: 'gone' }, { status: 500 });
     if (url === '/api/tools/file_list') return { ok: true, result: server.folders[body.root] ? { ok: true, files: server.folders[body.root] } : { ok: false, code: 'not_found' } };
     if (url.startsWith('/api/sessions/')) return { ok: true, session: { ...state.currentSession } };
+    if (url.startsWith('/api/checkpoints/diff')) return server.diff;
     if (url.startsWith('/api/checkpoints')) return { ok: true, entries: server.checkpoints };
     if (url.startsWith('/api/audit')) return { ok: true, sources: { workbench: true, desktop: true }, entries: server.entries };
     if (url.startsWith('/api/usage/summary')) return { ok: true, totals: { inTok: 10 * server.turns, outTok: 1, turns: server.turns, costsByCurrency: {} }, byEngine: [], byProvider: [], byDay: [],
@@ -55,6 +56,13 @@ test('a preview from the results tab and from the list of changes is still open 
   await turnEnds();
   assert.deepEqual([diff.classList.contains('hidden'), diff.textContent], [false, 'a comparison']);
   assert.match(node('changesList').textContent, /new\.txt/, 'the list itself is up to date');
+  // a comparison that is drawn here says so when its file was changed again
+  globalThis.open = () => null; server.diff = { ok: true, isText: true, op: 'modify', before: 'a', after: 'b' };
+  node('changesList').querySelectorAll('.change-view').at(-1).click(); await page.wait(20);
+  const since = () => diff.querySelectorAll('.cdiff-since').length;
+  await turnEnds(); assert.equal(since(), 0);
+  server.checkpoints = [...server.checkpoints, { path: 'C:\\work\\a.txt', op: 'modify', turnSeq: 3, entrySeq: 1 }];
+  await turnEnds(); await turnEnds(); assert.equal(since(), 1);
   views.changes.loadChanges(); await page.wait(20);
   assert.equal(diff.textContent, '', 'after an undo and on the refresh button the preview goes, as before');
 });
@@ -102,11 +110,14 @@ test('a folder that is closed and opened again shows the folders in it as they w
   assert.deepEqual(rows(), all);
   await press(0); await press(0);
   assert.deepEqual(rows(), all);
+  const outer = () => node('fileTree').querySelectorAll('.ftree-row')[0];
+  outer().click(); outer().click(); outer().click(); outer().click(); await page.wait(20);   // closed again before it was read
+  assert.deepEqual(rows(), all);
   await turnEnds();
   assert.deepEqual(rows(), all);
 });
 
-test('an open preview of a file that the turn has changed shows the new words, in the same place', async () => {
+test('an open preview of a file that the turn has changed shows the new words', async () => {
   tab('files'); await views.files.loadFileTree();
   let words = 'old words\n'.repeat(80); const asked = () => page.calls.filter(call => call.url.startsWith('/api/file/preview')).length;
   const before = page.api; page.api = (url, options) => (url.startsWith('/api/file/preview') ? (words === null ? Response.json({ ok: false, error: { code: 'x', message: 'gone' } }, { status: 404 }) : { ok: true, kind: 'text', content: words }) : before(url, options));
@@ -120,8 +131,19 @@ test('an open preview of a file that the turn has changed shows the new words, i
   assert.match(text(), /^new words/);
   words = null; await turnEnds();
   assert.match(box.textContent, /gone/, 'and a file that is gone is not shown as if it were there');
+  words = 'words again'; await turnEnds(); assert.match(text(), /again/);
+  const busy = page.api; page.api = (url, options) => (url.startsWith('/api/file/preview') ? Response.json({ ok: false, error: 'busy' }, { status: 503 }) : busy(url, options));
+  await turnEnds(); assert.match(text(), /again/, 'a server that is busy for a moment takes nothing away');
+  page.api = busy;
   box.classList.add('hidden'); const count = asked(); await turnEnds();
   assert.equal(asked(), count, 'a closed one is not read');
+  // closed while it is read again, by another folder: it stays closed
+  node('fileTree').querySelectorAll('.ftree-row').find(row => row.textContent.includes('a.txt')).click(); await page.wait(10);
+  let answer; page.api = (url, options) => (url.startsWith('/api/file/preview') ? new Promise(resolve => { answer = () => resolve({ ok: true, kind: 'text', content: 'late words' }); }) : busy(url, options));
+  nav.refreshToolPane(true); await page.wait(5);
+  state.currentSession = { id: 's2', cwd: 'C:\\other', messages: [] }; server.folders['C:\\other'] = [file('C:\\other\\o.txt')];
+  await views.files.loadFileTree(); answer(); await page.wait(20);
+  assert.deepEqual([rows(), box.classList.contains('hidden')], [['o.txt'], true]);
 });
 
 test('the activity record keeps the open entry, its focus and the place', async () => {

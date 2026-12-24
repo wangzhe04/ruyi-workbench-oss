@@ -150,8 +150,8 @@ export function createFileBrowserDomain({
         show(open);
         if (!open) {   // 收起：里面还展开着哪几个记下来，再打开时照样摆着
           const inner = [...shown.keys()].filter(folder => folder.startsWith(entry.path + '\\') || folder.startsWith(entry.path + '/'));
+          if (shown.get(entry.path) !== null) tucked.set(entry.path, inner);   // 还没读完就收起：原来记着的那几个照旧
           for (const folder of [entry.path, ...inner]) shown.delete(folder);
-          tucked.set(entry.path, inner);
           return;
         }
         shown.set(entry.path, null);   // 在路上
@@ -249,9 +249,9 @@ export function createFileBrowserDomain({
   async function renewFilePreview(box) {
     const open = box && previews.get(box);
     if (!open || !box.isConnected || box.classList.contains('hidden')) return;
-    // 服务答了「没有、不许读」就照实换上；连不上时留着原来的。
-    const result = await open.load().catch(error => (error && error.status ? { ok: false, errorText: apiErrText(error) } : null));
-    if (!result || previews.get(box) !== open || JSON.stringify(result) === open.seen) return;
+    // 服务答了「没有、不许读」就照实换上；连不上、正忙时留着原来的。读的时候框可能已经收起（换了线程、按了刷新）：那就不再打开它。
+    const result = await open.load().catch(error => (error && [403, 404, 410].includes(error.status) ? { ok: false, errorText: apiErrText(error) } : null));
+    if (!result || previews.get(box) !== open || !box.isConnected || box.classList.contains('hidden') || JSON.stringify(result) === open.seen) return;
     const body = box.querySelector('.fp-body-wrap'), place = [box, body, body?.firstElementChild].map(node => node?.scrollTop || 0);
     await renderFilePreviewInto(box, open.fullPath, { ...open.options, load: async () => result, reload: open.load });
     const again = box.querySelector('.fp-body-wrap');

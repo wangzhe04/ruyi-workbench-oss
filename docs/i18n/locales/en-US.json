@@ -3991,7 +3991,7 @@
   "hl.motion_listen": "Beats of a sound",
   "hl.module.voice": "Local voice",
   "hl.noMotion": "The motion component is not installed",
-  "hl.noMotionHelp": "Everything else works as usual. Install Ruyi Motion, and motions appear here by themselves. If it is installed already, check that it is switched on under Add-ons in Settings.",
+  "hl.noMotionHelp": "Everything else works as usual. Install Ruyi Motion, and motions appear here by themselves. If it is installed already, check that it is switched on under Settings → Tools & integrations → Add-on components.",
   "hl.stage.picture": "3D view of the motion",
   "hl.stage.lost": "The 3D view was interrupted and is recovering. Reopen it if it does not come back.",
   "hl.stage.wheel": "Click the picture first, then scroll to zoom",
@@ -4673,12 +4673,12 @@
   "mcp.probing": "Detecting the desktop control component… (takes a few seconds on the Full build’s first start; this updates by itself)",
   "mcp.baseUrl": "Base URL (optional, leave empty for official)",
   "mcp.external": "External MCP",
-  "mcp.replace.question": "There is a connector “{{p1}}” ({{p2}}) already. Replace it with the one in this folder?",
+  "mcp.replace.question": "There is a connector “{{p1}}” ({{p2}}) already. Replace it with the new one?",
   "mcp.replace.now": "Current command or address:",
   "mcp.replace.next": "New command or address:",
   "mcp.replace.folder": "Folder: {{p1}}",
   "mcp.replace.sameStart": "The command or address stays the same:",
-  "mcp.replace.sets": "The manifest in this folder sets or changes these variables: {{p1}}",
+  "mcp.replace.sets": "The new one sets or changes these variables: {{p1}}",
   "mcp.replace.goes": "These saved values are handed to the new one: {{p1}}",
   "mcp.replace.lost": "These saved values do not go along and must be entered again: {{p1}}",
   "mcp.replace.keeps": "Your switches, blocked tools and time limits stay as they are.",
@@ -6077,7 +6077,7 @@
   ,"settings.catalog.searchBackend.fallbackToBuiltin": "Fall back to built-in search"
   ,"settings.catalog.searchBackend.fallbackToBuiltin.hint": "If your configured search service fails, fall back to the free public built-in search. Note: queries go to the public internet."
   ,"settings.catalog.capabilityProbeUrl": "Connectivity probe URL"
-  ,"settings.catalog.capabilityProbeUrl.hint": "The address used to check network access. When empty: the current provider address (unless it is on this computer or the local network), www.baidu.com and cn.bing.com. With only local models and web search off, none of them is contacted. When set: only this one; in closed networks use an intranet host."
+  ,"settings.catalog.capabilityProbeUrl.hint": "The address used to check network access. When empty: the current provider address (unless it is on this computer or the local network), www.baidu.com and cn.bing.com. With only local models, one of them as the default, and web search off, none of them is contacted. When set: only this one; in closed networks use an intranet host."
   ,"settings.catalog.includeWorkbenchMcp": "Offer Ruyi's tools to CLI engines"
   ,"settings.catalog.includeWorkbenchMcp.hint": "Lets Claude Code and Kimi Code use Ruyi's file, search and desktop tools via MCP. When off, they use only their own tools."
   ,"settings.catalog.enableMcpDropIn": "Auto-discover drop-in connectors"
@@ -7070,7 +7070,7 @@
   ,"error.code.asrEmpty": "No audio was received, so nothing was transcribed. Check that the microphone is picking up sound and record again."
   ,"error.code.asrFixAudioTooLarge": "This sentence is too long for end-of-sentence correction. Speak in shorter sentences."
   ,"error.code.asrFixBadRequest": "End-of-sentence correction received no usable text or audio; the original transcription is kept."
-  ,"error.code.asrFixDisabled": "End-of-sentence correction is turned off in voice settings, so the original transcription is kept. Turn it on in the Voice settings if you need it."
+  ,"error.code.asrFixDisabled": "End-of-sentence correction is turned off, so the original transcription is kept. You can turn it on under Settings → Models & Services → Speech recognition."
   ,"error.code.asrFixFailed": "Neither correction method produced a result, so the original transcription is kept. Check that the correction provider in voice settings is reachable."
   ,"error.code.asrFixNotConfigured": "No language-model provider is set up for corrections, so the original transcription is kept. Choose an OpenAI-compatible provider and model in voice settings."
   ,"error.code.asrStreamBadRequest": "The live transcription request was malformed or too large, and transcription stopped. Start recording again."
@@ -7961,12 +7961,14 @@
   ,"stewardShell.acts.settingMore": " ({{count}} settings in all)"
   ,"startNotice.next.portUnavailable": "If it happens again, close the program that holds these ports (often another local service), then start Ruyi."
   ,"startNotice.next.dataDirUnwritable": "The disk may be full, or security software may have locked the data folder. Free some space so that Ruyi can start next time."
-  ,"startNotice.next.startupFailed": "If it happens again, send the last lines of Help → View logs to support."
+  ,"startNotice.next.startupFailed": "If this happens more than once, send the last lines of Help → View logs to support."
   ,"usage.budget.uncounted": "Costs in other currencies, not counted in the budget: {{costs}} (estimate)"
   ,"palette.searchShown": "The list now shows only the threads with “{{query}}”."
   ,"palette.searchShowAll": "Show all"
   ,"stewardShell.acts.answerWith": "Answer: {{answer}}"
   ,"stewardShell.chat.delegated": "Approved for you: {{kinds}}"
   ,"stewardShell.chat.delegatedFor": "Approved for you: {{kinds}} · thread “{{title}}”"
-  ,"capability.network.unasked": "Not checked (only local models, web search off)"
+  ,"capability.network.unasked": "Not checked"
+  ,"changes.changedSince": "This file was changed again later. This is the comparison for the earlier change."
+  ,"mcp.replace.steers": "Please note: these variables can change which program really runs, or where it connects:"
 }

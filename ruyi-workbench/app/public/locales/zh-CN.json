@@ -3991,7 +3991,7 @@
   "hl.motion_listen": "听节拍",
   "hl.module.voice": "本地配音",
   "hl.noMotion": "没有安装动作组件",
-  "hl.noMotionHelp": "其他组件照常可用。装好 Ruyi Motion 以后，动作会自动出现在这里。已经装过的话，看看它在“设置”的扩展组件里有没有打开。",
+  "hl.noMotionHelp": "其他组件照常可用。装好 Ruyi Motion 以后，动作会自动出现在这里。已经装过的话，看看它在「设置 → 工具与集成 → 扩展组件」里有没有打开。",
   "hl.stage.picture": "3D 动作画面",
   "hl.stage.lost": "图形画面中断了，正在恢复。若一直不恢复，请重新打开。",
   "hl.stage.wheel": "先点一下画面，滚轮才会缩放",
@@ -4673,12 +4673,12 @@
   "mcp.probing": "正在检测桌面控制组件…（完整版首次启动要几秒，好了会自己更新）",
   "mcp.baseUrl": "Base URL（可选，留空用官方地址）",
   "mcp.external": "外部 MCP",
-  "mcp.replace.question": "已经有一个连接器「{{p1}}」（{{p2}}）。用这个文件夹里的替换它？",
+  "mcp.replace.question": "已经有一个连接器「{{p1}}」（{{p2}}）。用新的这一个替换它？",
   "mcp.replace.now": "现在的启动命令或地址：",
   "mcp.replace.next": "换成：",
   "mcp.replace.folder": "文件夹：{{p1}}",
   "mcp.replace.sameStart": "启动命令或地址不变：",
-  "mcp.replace.sets": "这个文件夹的清单新设或改了这些变量：{{p1}}",
+  "mcp.replace.sets": "新的这一个新设或改了这些变量：{{p1}}",
   "mcp.replace.goes": "这些已保存的值会交给新的这一个：{{p1}}",
   "mcp.replace.lost": "这些已保存的值不会带过去，要重新填写：{{p1}}",
   "mcp.replace.keeps": "你设的开关、停用的工具和时限保持不变。",
@@ -6077,7 +6077,7 @@
   ,"settings.catalog.searchBackend.fallbackToBuiltin": "搜索服务失败时改用内置搜索"
   ,"settings.catalog.searchBackend.fallbackToBuiltin.hint": "你配的搜索服务出错时，退回公网的内置免费搜索。注意：查询词会发到公网。"
   ,"settings.catalog.capabilityProbeUrl": "联网探测地址"
-  ,"settings.catalog.capabilityProbeUrl.hint": "检测「能不能上网」时访问的地址。留空时访问当前服务商地址（本机和局域网地址除外）、www.baidu.com 和 cn.bing.com；如果只配了本机或局域网的模型、又关了联网搜索，就一个都不访问。填了就只访问这一个，内网环境可填内网地址。"
+  ,"settings.catalog.capabilityProbeUrl.hint": "检测「能不能上网」时访问的地址。留空时访问当前服务商地址（本机和局域网地址除外）、www.baidu.com 和 cn.bing.com；如果只配了本机或局域网的模型、默认也用它们、又关了联网搜索，就一个都不访问。填了就只访问这一个，内网环境可填内网地址。"
   ,"settings.catalog.includeWorkbenchMcp": "把如意的工具提供给命令行引擎"
   ,"settings.catalog.includeWorkbenchMcp.hint": "Claude Code、Kimi Code 通过 MCP 用上如意的文件、搜索、桌面等工具。关掉后它们只用自己的工具。"
   ,"settings.catalog.enableMcpDropIn": "自动发现放进 mcp 文件夹的连接器"
@@ -7070,7 +7070,7 @@
   ,"error.code.asrEmpty": "没有收到声音，识别没有开始。请确认麦克风在收音后重新录一次。"
   ,"error.code.asrFixAudioTooLarge": "这一句录音太长，句尾改错没有执行。请分成较短的句子再说。"
   ,"error.code.asrFixBadRequest": "句尾改错没有收到可用的文字或音频，本句保留原识别结果。"
-  ,"error.code.asrFixDisabled": "句尾改错已在语音设置中关闭，本句保留原识别结果。需要时可在设置的语音页开启。"
+  ,"error.code.asrFixDisabled": "句尾改错已关闭，本句保留原识别结果。需要时可在「设置 → 模型与服务 → 语音识别」里打开。"
   ,"error.code.asrFixFailed": "句尾改错的两种方式都没有得到结果，本句保留原识别结果。请检查语音设置中的改字服务商是否可用。"
   ,"error.code.asrFixNotConfigured": "还没有可用于改字的大模型服务商，本句保留原识别结果。请在语音设置中选择一个 OpenAI 兼容服务商与模型。"
   ,"error.code.asrStreamBadRequest": "实时识别请求格式不对或过大，识别已停止。请重新开始录音。"
@@ -7961,12 +7961,14 @@
   ,"stewardShell.acts.settingMore": "，共 {{count}} 项"
   ,"startNotice.next.portUnavailable": "如果又启动不了，先关掉占着这些端口的程序（常见的是另一个本机服务），再启动如意。"
   ,"startNotice.next.dataDirUnwritable": "磁盘可能满了，或者数据文件夹被安全软件锁住了。请腾出一些空间，免得下次又启动不了。"
-  ,"startNotice.next.startupFailed": "如果又启动不了，在「帮助 → 查看日志」里把最后几行发给支持人员。"
+  ,"startNotice.next.startupFailed": "如果不止一次这样，在「帮助 → 查看日志」里把最后几行发给支持人员。"
   ,"usage.budget.uncounted": "另有其它币种的费用，没有算进预算：{{costs}}（估算）"
   ,"palette.searchShown": "左栏现在只列内容或名称含“{{query}}”的线程。"
   ,"palette.searchShowAll": "全部显示"
   ,"stewardShell.acts.answerWith": "回答：{{answer}}"
   ,"stewardShell.chat.delegated": "代批：{{kinds}}"
   ,"stewardShell.chat.delegatedFor": "代批：{{kinds}} · 线程「{{title}}」"
-  ,"capability.network.unasked": "没有检查（只用本机模型、联网搜索关着）"
+  ,"capability.network.unasked": "没有检查"
+  ,"changes.changedSince": "这个文件后来又改过。这里是当时那一次改动的前后对比。"
+  ,"mcp.replace.steers": "请留意：下面这些变量能改变实际运行的程序，或者它连到哪里："
 }
