@@ -27,6 +27,7 @@ const RECONCILE_IDLE_MS = 15000;
 const RECONCILE_GRACE_MS = 8000;
 const TYPING_QUIET_MS = 2500;
 const MIN_RECONCILE_GAP_MS = 1000;
+const ESCAPE_SETTLE_MS = 1000;
 const STEWARD_SESSION_ID = 'steward';
 // 2026-09-24(用户:「默认提问/权限改成无限久，超过一段时间之后（管家也没批的话）就自动最小化收起」):
 // 后端默认不限时,截止时刻落在 ~24.8 天后(04 PROMPT_WAIT_UNLIMITED_MS)。超过一周的截止时刻不算「真截止」——
@@ -101,6 +102,12 @@ function registerItem(iv, nowMs) {
   };
 }
 
+// 从小窗里点开一条之前，焦点先回到打字的地方：弹窗关掉时把焦点还给「打开它的那一个」，而点的那一行到时已经收起来了。
+function focusTypingBox(doc, last) {
+  [last, doc.querySelector('#promptInput'), doc.querySelector('#stewardComposerInput')]
+    .find(box => box?.getClientRects?.().length)?.focus({ preventScroll: true });
+}
+
 export function createPromptQueue({
   api,
   t,
@@ -124,7 +131,8 @@ export function createPromptQueue({
   describe = () => null,      // 权限条目的人话：{ text, note, complete } —— complete=这句话已经是全部内容，可以就地放行
   decideItem = null,          // (item, 'allow' | 'deny') => Promise<boolean>
   // autoAnswer(raw)：登记簿里来的一条。true = 用户在这条线程里说过不再问，已经在替他答（没答成会再 offer 回来）。
-  autoAnswer = () => false,
+  // busy()：正在录音。弹窗会盖住麦克风，Esc 也归录音 —— 先只留右下角那一枚，录完再弹。
+  autoAnswer = () => false, busy = () => false,
 } = {}) {
   const items = new Map();       // id -> { id, type, sessionId, requestedAt, deadlineAt, payload, addedAt }
   const settled = new Set();     // 已答/已决定的 id：重放与对账都不许把它复活
@@ -143,7 +151,7 @@ export function createPromptQueue({
   let lastTypingAt = 0;
   let lastTypingTarget = null;   // 体验走查 #5：刚打过字的那个框 —— 已经发出去（框空了）就不算「正在打字」
   let lastModalActivityAt = 0;   // 弹窗里的点按／键入:有人在处理就不自动收起
-  let lastReconcileAt = 0;
+  let lastReconcileAt = 0, minimizedAt = -Infinity;
 
   // 3.0 预览收口(quiet-card-typing D1/D5/D7):粘贴、输入法上屏、Input.insertText 不发 keydown,
   // 只听 keydown 会把正在输入的人当成「空闲」—— input 事件一起算。
@@ -256,7 +264,7 @@ export function createPromptQueue({
     const ctx = {
       queuedCount: Math.max(0, items.size - 1),
       // 「稍后处理」、✕、点背影、Esc：都只是收起，不替用户做决定。
-      minimize: () => { if (active && active.id === id) { active = null; minimized = true; render(); } },
+      minimize: () => { if (active && active.id === id) { active = null; minimized = true; minimizedAt = now(); render(); } },
       done: () => settle(id),
     };
     const handle = openItem(item, ctx);
@@ -288,7 +296,7 @@ export function createPromptQueue({
 
   function pump() {
     if (active || minimized || !items.size) return;
-    if (otherModalOpen()) return;
+    if (otherModalOpen() || busy()) return;
     if (now() - lastTypingAt < TYPING_QUIET_MS && fieldHasText(lastTypingTarget)) return;
     if (composingDraft()) return;
     const head = ordered().find(item => inView(item));
@@ -308,9 +316,20 @@ export function createPromptQueue({
     render();
   }
 
+  // Esc 先归这里。返回 true = 这一下已经用掉了，别再拿去停回合：展开着的小窗收起来；窗口或小窗刚收起来的
+  // 那一秒里又来一下（连按两下）也不算「停止」。
+  function escape() {
+    if (!expanded || !dock || dock.hidden) return now() - minimizedAt < ESCAPE_SETTLE_MS;
+    const inside = panel.contains(doc().activeElement);
+    setExpanded(false); minimizedAt = now();
+    if (inside) pill.focus();
+    return true;
+  }
+
   function openById(id) {
     const item = items.get(String(id || ''));
     if (!item) return;
+    if (dock?.contains(doc().activeElement)) focusTypingBox(doc(), lastTypingTarget);
     minimized = false;
     expanded = false;
     openNow(item);
@@ -671,7 +690,7 @@ export function createPromptQueue({
   return Object.freeze({
     // 一行的说法变了（问到了线程的文件夹）：手不在这儿就重画。
     refresh: () => { if (!dock || dock.hidden || !expanded || handHere()) return; structureSig = ''; render(); },
-    offer, settle, isSettled, has, openById, minimizeActive, reconcile, start, kick, bindEventStream,
+    offer, settle, isSettled, has, openById, minimizeActive, escape, reconcile, start, kick, bindEventStream,
     size: () => items.size,
     list: () => ordered(),
     queuedBehind: () => Math.max(0, items.size - (active ? 1 : 0)),

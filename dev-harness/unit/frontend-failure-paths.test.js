@@ -25,7 +25,7 @@
 //      重取时卡片没变不动 DOM、变了只换任务卡那一段；显式刷新重置，旧回包不覆盖新的。
 //   ⑮ 存为记忆：起草那几秒里换了线程，存下的还是按下那一刻的项目；
 //   ⑯ 右栏「改动」：撤销整轮先问；对比说出真的行数、还有几行没画；
-//   ⑰ 提问与权限：两个「不再问我」说到做到、联网请求看得见发什么。
+//   ⑰ 提问与权限：两个「不再问我」说到做到、联网请求看得见发什么、Esc 不误停回合、焦点回输入框、录音时不弹。
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
@@ -858,6 +858,64 @@ test('⑰ 带着大段数据的联网请求：窗口里看得见发到哪儿、�
   desk.domain.settlePrompt('p1');
   desk.ask('p2', 'http_request', 'exec', { input: { method: 'POST', url, body: 'x' }, carriesData: true });
   assert.equal(desk.window().querySelector('.perm-tech').open, true, '说不成一句话的：原样摊开');
+});
+
+test('⑰ Esc：先收小窗；窗口刚收走的那一秒里再按不算数，过后才轮到别人', async ctx => {
+  const desk = await promptDesk(ctx);
+  assert.equal(desk.domain.escapePrompt(), false, '什么都没有：不拦');
+  desk.pending = [desk.row('p1', 's2', 'file_write', 'edit', { input: { path: 'a.md', content: 'x' } })];
+  await desk.reconcile();
+  const panel = desk.dock().querySelector('.prompt-dock-panel');
+  assert.equal(panel.hidden, false, '前提：别的线程来要，小窗自己展开');
+  assert.equal(desk.domain.escapePrompt(), true);
+  assert.equal(panel.hidden, true, '收起来了');
+  assert.equal(desk.domain.escapePrompt(), true, '连按的第二下');
+  desk.skew += 1100;
+  assert.equal(desk.domain.escapePrompt(), false);
+  desk.domain.settlePrompt('p1');
+  desk.ask('p2', 'file_write', 'edit');
+  desk.window().__cancel();                    // app.js 的全局 Esc 关弹窗走这个口
+  assert.equal(desk.window(), null);
+  assert.equal(desk.domain.escapePrompt(), true, '修前这一下把回合停了，问题和写了一半的回答都没了');
+  desk.skew += 1100;
+  assert.equal(desk.domain.escapePrompt(), false);
+  assert.deepEqual(desk.decided, [], '收起来不是替他答');
+});
+
+test('⑰ 从小窗里点开的窗口关掉之后，焦点回到输入框，不是齿轮', async ctx => {
+  const desk = await promptDesk(ctx);
+  desk.pending = [desk.row('p1', 's2', 'file_write', 'edit'), desk.row('p2', 's2', 'file_edit', 'edit')];
+  await desk.reconcile();
+  const open = async id => {
+    const row = desk.dock().querySelectorAll('.pd-row').find(n => n.dataset.interventionId === id);
+    row.focus(); row.click();
+    await new Promise(r => setTimeout(r, 20));   // 弹窗把焦点放进自己里面是下一拍的事
+    assert.ok(desk.window().contains(document.activeElement), '前提：焦点在弹窗里');
+  };
+  await open('p1');
+  assert.equal(desk.window()?.dataset.interventionId, 'p1');
+  desk.window().__cancel();
+  assert.equal(document.activeElement?.id, 'promptInput', 'Esc 收起');
+  desk.dock().querySelector('.prompt-dock-pill').click();
+  await open('p2');
+  await desk.allow();
+  assert.equal(document.activeElement?.id, 'promptInput', '答完');
+});
+
+test('⑰ 正在录音：窗口等录完再弹，先只在右下角', async ctx => {
+  const desk = await promptDesk(ctx);
+  const mic = document.mount('button', 'composerVoiceBtn', 'composer-voice');
+  ctx.after(() => mic.remove());
+  for (const phase of ['starting', 'warming', 'recording', 'transcribing']) {
+    mic.dataset.state = phase;
+    desk.ask('p-' + phase, 'file_write', 'edit');
+    assert.equal(desk.window(), null, phase);
+    assert.equal(desk.dock().hidden, false);
+    desk.domain.settlePrompt('p-' + phase);
+  }
+  mic.dataset.state = 'idle';
+  desk.ask('p1', 'file_write', 'edit');
+  assert.equal(desk.window()?.dataset.interventionId, 'p1');
 });
 
 // ── ② 会话改名 ／ ④ 删模型行（navigation-controls 域）────────────────────────────────────────────

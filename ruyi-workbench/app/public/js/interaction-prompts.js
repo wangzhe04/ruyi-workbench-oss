@@ -22,6 +22,9 @@ function shownQuestions(queue) {
   questions.look = () => { void queue.reconcile(); };
 }
 
+// 哪一枚麦克风正开着（工作台、管家各一枚；状态写在按钮上，见 composer-voice.js）。
+const voiceBusy = () => Boolean(document.querySelector(['starting', 'warming', 'recording', 'transcribing'].map(state => `.composer-voice[data-state="${state}"]`).join()));
+
 export function createInteractionPromptsDomain({
   apiErrText = error => String(error && error.message || error || ''),
   engineLabel = () => '',
@@ -57,7 +60,7 @@ const promptQueue = createPromptQueue({
   inView: item => shellIsClassic() && item.sessionId === String(state.currentSession?.id || ''),
   shownInPlace: item => !shellIsClassic() && openDrawerSession() === item.sessionId,
   describe: item => (item.type === 'permission' ? describePermission(item) : null),
-  decideItem: (item, behavior) => decidePermission(item.id, behavior), autoAnswer: raw => autoAnswer(raw),
+  decideItem: (item, behavior) => decidePermission(item.id, behavior), autoAnswer: raw => autoAnswer(raw), busy: voiceBusy,
   openItem: (item, ctx) => (item.type === 'question' ? renderAskModal(item, ctx) : renderPermissionModal(item, ctx)),
   // 批量「都允许」:返回【成功(或已了结)】的 requestId 清单 —— 队列只对这些出队。修前 Promise.all 之后无条件全部出队,
   // 请求失败(网络、503)的那几条也被撤掉,申请永久丢失。
@@ -751,7 +754,7 @@ function handleAgentWorkflowEvent(evt, live) {
     installFocusTrap,
     resolveClassicPromptIntervention,
     setComposerHint,
-    settlePrompt,
+    settlePrompt, escapePrompt: () => promptQueue.escape(),
     showAskUserModal,
     // 135:组合根把那一条共用的事件流交进来(app.js 里事件流建在本域之后)。
     bindPromptQueueEvents: eventStream => {
