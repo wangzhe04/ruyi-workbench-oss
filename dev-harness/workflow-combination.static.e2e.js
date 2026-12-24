@@ -22,12 +22,13 @@ async function combined() {
     RUYI_EVENTS: { emit() {} }, SessionExecutionHooks: {}, ThreadRelayHooks: { captureTurn: async args => { order.push('capture:' + args.owner.source); return f.relay.captureTurn(args); } },
     SchedulerHooks: { sessionTurnAdmission: async head => { order.push('schedule-admission:' + box.turnSettlers.get(head.id)?.source); return admission(head); } },
     sessionEngineRouteScopeOverrides: new Map(), agentWakeChain: new Map(), commandWakeChain: new Map(), agentWakeSuppressed: new Set(), dropAgentWakeRetry() {}, turnResultStopped: result => result?.aborted === true && result.errorClass !== 'idle_timeout', activeDriverRuns: new Map(), driverAutoSessions: new Set(),
+    presentAttachments: async rows => rows || [],
     AGENT_WAKE_SOURCE: 'agent_wake', EXCLUSIVE_TURN_SOURCES: new Set(['scheduler', 'agent_wake', 'thread_relay']), STEWARD_SESSION_ID: 'steward',
     configForSessionEngineRoute: config => config, inferSessionEngineRoute: () => ({ engine: 'openai', providerId: 'inert' }),
     sessionEngineRouteFromConfig: () => null, rememberLastUsedEngineRoute() {}, activeOpenAiProvider: () => ({ id: 'inert' }), sessionMessagesStamp: () => 'inert-transport-stamp',
     makeId: prefix => prefix + '_' + ++ids, bindDriverRun: (sid, id) => box.activeDriverRuns.set(sid, id), revokeGrantsForRun() {},
     nowIso: () => '2026-10-30T12:00:00Z', EventStreamHooks: {}, sessionMissionId: s => s.missionId,
-    maybeWriteThreadBrief() { throw Error('unexpected first-turn auxiliary execution'); }, settleThreadBrief() {}, logEvent() {},
+    maybeWriteThreadBrief() { throw Error('unexpected first-turn auxiliary execution'); }, settleThreadBrief() {}, proposeMemoryFromSession: async () => ({}), logEvent() {},
     runClaudeTurn() { throw Error('no CLI capability'); }, runMissionDriver() { throw Error('no mission driver capability'); },
     updateSessionMeta: async (sid, patch, options) => {
       order.push('publish:' + (patch.stewardLastTurn?.scheduler?.state || 'ordinary'));
@@ -54,7 +55,7 @@ async function combined() {
     + '\n' + ['sessionTodosSignature', 'sessionSchedulerTurnReceipt', 'sessionSchedulerTurnMatches', 'sessionStampSchedulerTurn', 'applySessionMetaPatch'].map(n => functionBlock(store, n)).join('\n')
     + '\n' + constBlock(read('06i-steward-core.js'), 'STEWARD_PERMISSION_RANK') + '\n' + functionBlock(read('06i-steward-core.js'), 'stewardPermissionRank')
     + '\n' + functionBlock(read('13s-scheduler.js'), 'schedulerPermissionModeFor') + '\n' + functionBlock(read('13s-scheduler.js'), 'schedulerTurnOutcome')
-    + '\n' + functionBlock(read('10-context-governance.js'), 'runSessionTurn') + '\nSessionExecutionHooks.runTurn=runSessionTurn;';
+    + '\n' + functionBlock(read('10-context-governance.js'), 'runSessionTurn') + '\nSessionExecutionHooks.runTurn=runSessionTurn;\n' + read('10b-turn-end.js');
   vm.runInNewContext(code, box, { timeout: 1000 });
   return { f, box, order, engineOwners, publications, authorities, setBefore: fn => { beforeEngine = fn; }, setAdmission: fn => { admission = fn; } };
 }

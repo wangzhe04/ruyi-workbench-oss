@@ -12,7 +12,8 @@ async function probes(fx){await fx.evaluate(`(()=>{
   window.p0Writes=[];window.p0Warmups=[];window.p0ImagePrepare=[];window.p0Mic=0;window.p0RecorderStarts=0;window.p0Graphs=0;
   const realFetch=window.fetch;window.fetch=async(...args)=>{
     const method=String(args[1]?.method||'GET').toUpperCase(),url=new URL(String(args[0]),location.href);
-    if(method!=='GET')window.p0Writes.push({method,path:url.pathname});
+    // 回合收尾时问一次「有没有等确认的记忆卡片」走的是 POST,但那条路由只读;慢机器上它落在点按钮之后,不算点按钮引起的写入。
+    if(method!=='GET'&&!url.pathname.endsWith('/memory/proposal'))window.p0Writes.push({method,path:url.pathname});
     const response=await realFetch(...args);
     if(method==='POST'&&url.pathname==='/api/audio/warmup'){const body=await response.clone().json();window.p0Warmups.push({status:response.status,ready:body.ready,skipped:body.skipped});}
     if(method==='POST'&&url.pathname==='/api/media/images/prepare'){
@@ -136,6 +137,7 @@ async function selectCardAction(fx,label,keyboard=false){
       await fx.evaluate(`window.state.config.asrStreamProviderId='';window.state.config.asrStreamModel='';true`);
       await probes(fx);
       await engine(fx,'agent:claude');
+      if(Number(process.env.RUYI_E2E_CPU_SLOWDOWN)>1)await fx.cdp.send('Emulation.setCPUThrottlingRate',{rate:Number(process.env.RUYI_E2E_CPU_SLOWDOWN)});
       await send(fx,'P0_SYNTHETIC_CLI_REFUSAL');
       t.ok(await fx.waitForEval(`document.getElementById('messages').textContent.includes(${JSON.stringify(strings['privacy.failure.engine'])})`),locale+': actual protected CLI chat displays actionable localized refusal');
       t.ok(providerRequests===0&&!fs.existsSync(path.join(fx.work,'unexpected-cli-business.txt')),locale+': refused chat starts neither CLI business nor provider transport');
@@ -194,7 +196,7 @@ async function selectCardAction(fx,label,keyboard=false){
       await reload(fx,sid);await probes(fx);
       for(const [lens,button]of [['classic','#composerVoiceBtn'],['steward','#stewardComposerVoice']]){
         await setLens(fx,lens);await click(fx,button);
-        t.ok(await fx.waitForEval(`document.querySelector(${JSON.stringify(button)}).dataset.state==='error'&&document.getElementById('toastTray').textContent.includes(${JSON.stringify(strings['privacy.failure.media'])})`)&&await fx.evaluate(`window.p0Mic===0&&!window.p0Writes.some(row=>row.path.startsWith('/api/audio/'))`),locale+'/'+lens+': known protection gives typed-text guidance without microphone permission or audio requests');
+        t.ok(await fx.waitForEval(`document.querySelector(${JSON.stringify(button)}).dataset.state==='error'&&document.getElementById('toastTray').textContent.includes(${JSON.stringify(strings['privacy.failure.voice'])})`)&&await fx.evaluate(`window.p0Mic===0&&!window.p0Writes.some(row=>row.path.startsWith('/api/audio/'))`),locale+'/'+lens+': known protection gives typed-text guidance without microphone permission or audio requests');
       }
       await fx.request('POST','/api/privacy/settings',{mode:'off',technical:false,rules:[]});
       await fx.evaluate(`Object.assign(window.state.config,{privacyModeV1:'off',asrProviderId:'fake',asrModel:'fake-model',asrStreamProviderId:'',asrStreamModel:''});true`);await setLens(fx,'classic');
@@ -208,7 +210,7 @@ async function selectCardAction(fx,label,keyboard=false){
         const before=await fx.evaluate('({starts:window.p0RecorderStarts,writes:window.p0Writes.length})');await click(fx,button);
         if(!await fx.waitForEval(`typeof window.p0ReleaseMic==='function'`))throw Error('actual synthetic getUserMedia was not held');
         await knownPrivacy(fx,kind);await fx.evaluate(`window.p0HoldMic=false;window.p0ReleaseMic();true`);
-        const key=kind==='paused'?'privacy.failure.unavailable':'privacy.failure.media';
+        const key=kind==='paused'?'privacy.failure.unavailable':'privacy.failure.voice';
         t.ok(await fx.waitForEval(`document.querySelector(${JSON.stringify(button)}).dataset.state==='error'&&window.p0LatestMedia.getTracks().every(track=>track.readyState==='ended')&&document.getElementById('toastTray').textContent.includes(${JSON.stringify(strings[key])})`)&&await fx.evaluate(`window.p0RecorderStarts===${before.starts}&&!window.p0Writes.slice(${before.writes}).some(row=>row.path.startsWith('/api/audio/'))`),locale+'/'+lens+'/'+kind+': policy change while getUserMedia waits stops returned tracks before recording or transport');
       }
       for(const [lens,button]of [['classic','#composerVoiceBtn'],['steward','#stewardComposerVoice']])for(const kind of ['on','paused'])for(const stage of ['response','json']){
@@ -218,7 +220,7 @@ async function selectCardAction(fx,label,keyboard=false){
         if(!await fx.waitForEval(`window.p0StreamHeld&&window.p0StreamHeldStatus===200`))throw Error('actual successful stream open was not held');
         const health=await(await fetch('http://127.0.0.1:'+streamPort+'/health')).json();
         await knownPrivacy(fx,kind);await fx.evaluate(`window.p0HoldStream='';window.p0ReleaseStream();true`);
-        const key=kind==='paused'?'privacy.failure.unavailable':'privacy.failure.media';
+        const key=kind==='paused'?'privacy.failure.unavailable':'privacy.failure.voice';
         t.ok(await fx.waitForEval(`document.querySelector(${JSON.stringify(button)}).dataset.state==='error'&&window.p0LatestMedia.getTracks().every(track=>track.readyState==='ended')&&document.getElementById('toastTray').textContent.includes(${JSON.stringify(strings[key])})`)&&await fx.evaluate(`window.p0RecorderStarts===${before.starts}&&window.p0Graphs===${before.graphs}&&!window.p0Writes.slice(${before.writes}).some(row=>/\\/(?:audio|finish)$|\\/transcribe/.test(row.path))`),locale+'/'+lens+'/'+kind+'/'+stage+': changed policy after real stream-open await never builds recording/PCM graph or submits audio');
         let cleaned=false;for(let i=0;i<100&&!cleaned;i++){const current=await(await fetch('http://127.0.0.1:'+streamPort+'/health')).json();cleaned=current.deleted>health.deleted&&current.sessions===0;if(!cleaned)await new Promise(resolve=>setTimeout(resolve,25));}
         t.ok(cleaned,locale+'/'+lens+'/'+kind+'/'+stage+': exact opened synthetic stream is reclaimed by body-free DELETE under changed policy');
@@ -232,7 +234,7 @@ async function selectCardAction(fx,label,keyboard=false){
         for(let i=0;i<100&&!paused;i++)await new Promise(resolve=>setTimeout(resolve,25));if(!paused)throw Error('actual warmup was not held');
         await knownPrivacy(fx,'on');
         await fx.cdp.send('Fetch.continueRequest',{requestId:paused});await fx.cdp.send('Fetch.disable');
-        t.ok(await fx.waitForEval(`document.querySelector(${JSON.stringify(button)}).dataset.state==='error'&&document.getElementById('toastTray').textContent.includes(${JSON.stringify(strings['privacy.failure.media'])})`)&&await fx.evaluate(`window.p0Mic===${warmBefore.mic}&&window.p0Warmups.length===${warmBefore.responses+1}&&window.p0Warmups.at(-1).status===200&&window.p0Warmups.at(-1).ready===true&&window.p0Warmups.at(-1).skipped==='remote'`),locale+'/'+lens+': known policy change during held real warmup completion stops before microphone access after an actual remote-skip 200');
+        t.ok(await fx.waitForEval(`document.querySelector(${JSON.stringify(button)}).dataset.state==='error'&&document.getElementById('toastTray').textContent.includes(${JSON.stringify(strings['privacy.failure.voice'])})`)&&await fx.evaluate(`window.p0Mic===${warmBefore.mic}&&window.p0Warmups.length===${warmBefore.responses+1}&&window.p0Warmups.at(-1).status===200&&window.p0Warmups.at(-1).ready===true&&window.p0Warmups.at(-1).skipped==='remote'`),locale+'/'+lens+': known policy change during held real warmup completion stops before microphone access after an actual remote-skip 200');
       }
       await fx.evaluate(`window.state.config.privacyModeV1='enhanced';window.state.config.privacyPolicyRecoveryRequiredV1=false;window.state.config.asrProviderId='fake';true`);
       await setLens(fx,'classic');

@@ -1689,7 +1689,7 @@ export function createStewardBoard({
   // F3「就地回答」：等你的那条小行按下去 = 把这条线程变成【抽屉本体】，并把光标送进抽屉自己
   // 那个回答口 —— 有问答卡就是卡里的输入框（focusAsk，117m-A2 就有；「N 条等你」那条路也是这么
   // 点的），没有卡就落到底部「直接对这条线程说」（focusComposer）。于是答案仍然走抽屉那唯一一条
-  // 递话路径（POST /api/steward/relay ／ /api/chat/answer），本模块一个字节的发送逻辑都没有，
+  // 递话路径（POST /api/chat/say ／ /api/chat/answer），本模块一个字节的发送逻辑都没有，
   // 也就不可能长出第二条发送路径 —— 这是「就地回答」在零重复前提下的唯一诚实形状。
   function answerHere(sessionId) {
     const id = openThread(sessionId);
@@ -1935,8 +1935,8 @@ export function createStewardBoard({
     // 较早的线程不在这一页行里（只取最近 200 条），交付卡却还能把它钉上来写一句话。它开着、框里有字或光标在框里时不换走：
     // 换了，框里的光标还在，接着写的话就发给了别的线程。行里有过、后来没了的（删掉的）不算，照旧放手。
     if (pinnedId && pinnedListed !== pinnedId && drawer && drawer.holdsWords?.(pinnedId)) return pinnedId;
-    // 右栏正摆着一件要你决定的事：没人点别处就不自己换线程 —— 换了，「允许」就在手底下变成别人的。
-    const shown = drawer && drawer.asksDecision?.() ? drawer.currentSessionId() : '';
+    // 右栏正摆着一件要你决定的事，或你正在它的框里写：没人点别处就不自己换线程 —— 换了，「允许」就在手底下变成别人的，后半句会变成别的线程那道题的答案。
+    const shown = drawer && drawer.staysPut?.() ? drawer.currentSessionId() : '';
     if (shown && rows.some(row => String(row.sessionId) === shown)) return shown;
     const focus = focusThreadFor(threadViews());
     return focus ? String(focus.sessionId) : '';
@@ -2301,7 +2301,7 @@ export function createStewardBoard({
       // 改成调那一份，并把派进来的这一钉先记成【未核实】，随即补上「焦点事件」这一刷。
       const focusFrom = event => {
         const id = event && event.detail && event.detail.sessionId;
-        if (!id) return;
+        if (!id || drawer?.yields?.(event.detail)) return;
         pinnedUnverified = true;
         focusThread(id);
         void verifyPinnedRow();

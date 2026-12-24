@@ -73,6 +73,18 @@ function beforeRetention(value) {
   assert.equal(hash(value),history.baseSha256);return value;
 }
 function beforeCollaborationAuth(value) {
+  // 3.2 added one row for the words of a person to a thread. The row of 3.1 for the same (/api/steward/relay) stays for one version.
+  if (hash(value)==='4595fe78a025dcbffebac5efe2338d59a1c32af15dfdf00b671788949ede7fc1') {
+    const rows=value.match(/  \/\/ 3\.2:两个视角发话[^\n]*\n  \{ m: 'POST', p: '\/api\/chat\/say', auth: 'token' \},\n/);
+    assert.ok(rows);value=value.replace(rows[0],()=>'');
+    assert.equal(hash(value),'2d298c6b088e8c5626c64acdddecfd0670ef6a1eaee4315da28d438739db1d16');
+  }
+  // 3.2 added its seven token rows for backup and restore together, at the head of the table.
+  if (hash(value)==='2d298c6b088e8c5626c64acdddecfd0670ef6a1eaee4315da28d438739db1d16') {
+    const rows=value.match(/  \/\/ 3\.2:备份[^\n]*\n(?:  \{ m: '[A-Z]+', p: '\/api\/data-backup\/[a-z-]+', auth: 'token' \},\n){7}/);
+    assert.ok(rows);value=value.replace(rows[0],()=>'');
+    assert.equal(hash(value),'3eb52560e73c6547a02e805a3eeee621ea050bf8173720cbdebb6dcf2cb5a238');
+  }
   // Historical fixture only: undo the removal of the single retired GET before replaying older changes.
   if (hash(value)==='3eb52560e73c6547a02e805a3eeee621ea050bf8173720cbdebb6dcf2cb5a238') {
     const anchor="  // 116h(27 号文 §3.1 116h 行 / §8.10):线程间仲裁的只读状态与插队。";

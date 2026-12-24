@@ -136,18 +136,18 @@ const workDataMaintenance = WorkDataMaintenance.create({
       fileToolWriteChains, proxyModelsCacheChains, stewardArchiveChains, externalBotChains];
     const consumers = McpConsumers.maintenanceState();
     const fulltext = SessionFullTextHooks.maintenanceState ? SessionFullTextHooks.maintenanceState() : { pending: [], active: 0 };
-    return { pending: [...scalar, ...maps.flatMap(map => [...map.values()]), ...consumers.pending, ...fulltext.pending], dirty: pendingSessionIndex.size + Number(!!sessionIndexFlushTimer) + Number(!!pretenderIndexRuntime.persistTimer) + Number(!!pretenderIndexRuntime.value && !pretenderIndexRuntime.persisted && fs.existsSync(paths.sessions)) + (logStream?.writableLength || 0), busy: {
+    return { pending: [...scalar, ...maps.flatMap(map => [...map.values()]), ...consumers.pending, ...fulltext.pending], dirty: pendingSessionIndex.size + Number(!!sessionIndexFlushTimer) + Number(!!pretenderIndexRuntime.persistTimer) + Number(!!pretenderIndexRuntime.value && !pretenderIndexRuntime.persisted && !pretenderIndexRuntime.writeFailed && fs.existsSync(paths.sessions)) + (logStream?.writableLength || 0), busy: {
       turns: turnSettlers.size + activeChildren.size + turnOutcomePending.size,
       agentRuns: activeAgentRuns.size,
       scheduler: Number(schedulerRuntime.ticking) + schedulerRuntime.inFlightTaskIds.size,
       steward: Number(stewardRuntime.ticking) + Number(!!stewardRunnerRuntime.inflight) + stewardUserWaiters.length + Number(stewardArbiter.draining)
-        + stewardRuntime.carry.length + stewardRuntime.adopted.length + stewardRunnerRuntime.queue.length + stewardRunnerRuntime.viewHeld.length,
+        + (stewardRuntime.running ? stewardRuntime.carry.length + stewardRuntime.adopted.length : 0) + stewardQueuedWork() + stewardRunnerRuntime.viewHeld.length,
       externalBots: externalBotInflight + Number(externalBotWorkerBusy) + Number(externalBotDiscoveryBusy)
         + externalBotActiveActors.size + externalBotUnsettled.size + externalBotDeliveries.size,
       consumers: consumers.active, internalMcp: InternalMcpHooks.maintenanceState().active,
       index: fulltext.active + inflightSessionIndex.size + sessionIndexRebuildsActive + Number(!!pretenderIndexRuntime.building) + pretenderIndexRuntime.writers,
       shells: [...shellSessions.values()].filter(row => row.running).length,
-      services: [...toolboxServices.values()].filter(row => row.starting || row.stopping).length,
+      services: [...toolboxServices.values()].filter(row => row.starting || row.stopping && row.owned && row.child?.pid && row.child.exitCode === null && row.child.signalCode === null).length,
       helperRequests:Number(!!kimiBridgeState.starting)+kimiHttpControllers.size+kimiModelProbeChildren.size,
     } };
   },
@@ -171,7 +171,8 @@ const workDataMaintenance = WorkDataMaintenance.create({
   },
   async flush() {
     if (sessionIndexFlushTimer) { clearTimeout(sessionIndexFlushTimer); sessionIndexFlushTimer = null; }
-    await flushSessionIndex(); await flushPretenderPersist(); await flushWorkbenchLogs();
+    // 3.2:可重建的索引上一次没写成就不在暂停里反复写(每写一次都要从头等安静);日志写不进去也不能挡住备份。
+    await flushSessionIndex(); if (!pretenderIndexRuntime.writeFailed) await flushPretenderPersist(); await flushWorkbenchLogs({ allowFailure: true });
   },
   yield: () => new Promise(resolve => setTimeout(resolve, 25)),
   resume(saved) {

@@ -182,11 +182,10 @@ async function handleSessionApiRoutes(req, res, pathname) {
       return send(res, apiFailure('session.import_cwd_not_allowed', {}, 'imported session cwd must be a configured workspace (or a subfolder of one)', 400));
     }
     // 121-K3(§4.1「来源三值」):这条路由就是【用户自己按下「新会话」】那一下,来源恒为 'user'。
-    // 显式钉死而不是把 body 整份透传:createSession 现在认 origin 参数,透传等于让任意调用方
-    // 把自己的普通会话刷成「管家开的」—— 那正是 02 把 origin 挡在 PATCH 白名单外要防的同一件事,
-    // 只挡 PATCH 不挡建会话是把门修在窗户旁边。管家族那两条路径自己传 'steward'(13k)。
-    const session = await createSession({ ...(body && typeof body === 'object' ? body : {}), origin: 'user' });
-    MemorySemanticHooks.opened?.(session);
+    // 只把请求体里这四格交给唯一的入口(02 openThread):整份透传等于让任意调用方把自己的普通会话刷成「管家开的」——
+    // 那正是 02 把 origin 挡在 PATCH 白名单外要防的同一件事。
+    const { title, cwd, messages, engineRoute } = body && typeof body === 'object' ? body : {};
+    const session = await openThread({ by: 'user', title, cwd, messages, engineRoute });
     return send(res, json({ ok: true, session }));
   }
   if (req.method === 'POST' && pathname === '/api/session/workspace-group') {
@@ -1388,6 +1387,14 @@ function interventionCommandFailure(reason, status, params = {}, message = '') {
   };
 }
 
+// 这份回答递过去会不会变成空的:题目照空答案了结(Kimi 的计划就此取消),写的字哪儿也没留下。那就不递,题目接着等。
+//   · 写了字,那道题却只能选;
+//   · Kimi Code 的计划、选择与表单(编号 kimi_ 开头)有一题没有答到。
+function answerNeedsCard(body, answer, questions) {
+  const given = Array.isArray(body.answers) ? body.answers : [], filled = row => row.selectedOptionIds.length > 0 || Boolean(row.otherText);
+  return answer.answers.some((row, index) => !filled(row) && Boolean(String(given[index]?.otherText || '').trim()))
+    || questions.some(question => String(question.id).startsWith('kimi_') && !answer.answers.some(row => row.questionId === question.id && filled(row)));
+}
 function normalizeContractQuestionDecision(payload, questions) {
   const rows = payload && payload.answer && Array.isArray(payload.answer.answers)
     ? payload.answer.answers
@@ -1850,7 +1857,7 @@ function pendingInterventionItem(slice, iv) {
     toolName: iv.toolName || '', tier: iv.tier || '', revertible: iv.revertible === true,
     runId: iv.runId || '', proposedBy: iv.proposedBy || '', task: iv.task || '',
     displayTarget: iv.type === 'permission' ? permissionDisplayTarget(iv.toolName, iv.input) : undefined,
-    ...(iv.type === 'permission' ? { ...permissionExemptCategories(iv.toolName, iv.tier, iv.input), ...(pendingPermissions.get(String(iv.id))?.ownFolder === true ? { ownFolder: true } : {}) } : {}),
+    ...(iv.type === 'permission' ? { ...permissionExemptCategories(iv.toolName, iv.tier, iv.input), ...(pendingPermissions.get(String(iv.id))?.ownFolder === true ? { ownFolder: true } : {}), ...(pendingPermissions.get(String(iv.id))?.carriesData === true ? { carriesData: true } : {}) } : {}),
     input: iv.type === 'permission' && iv.input && typeof iv.input === 'object' && !Array.isArray(iv.input) ? iv.input : undefined,
     questionSummary: iv.type === 'question' ? String(iv.questionSummary || '') : '',
     questions: iv.type === 'question' && Array.isArray(iv.questions) ? iv.questions : [],
@@ -2014,10 +2021,14 @@ async function handleInterventionApiRoutes(req, res, pathname) {
     if (!entry || entry.sessionId !== sessionId) {
       return send(res, apiFailure('question.not_pending', {}, 'question is no longer pending', 409));
     }
+    const normalizedAnswer = normalizeQuestionAnswer(body, entry.questions);
+    if (body.isError !== true && answerNeedsCard(body, normalizedAnswer, entry.questions)) {
+      return send(res, apiFailure('thread.choose_on_card', {}, '它在等你在卡片上作答,光打字它收不到,还没有发出去。', 409));
+    }
     const result = await decideIntervention({
       missionId: sessionId,
       interventionId: questionId,
-      payload: { action: 'answer', normalizedAnswer: normalizeQuestionAnswer(body, entry.questions) },
+      payload: { action: 'answer', normalizedAnswer },
       source: 'legacy_question',
       contractRequest: false,
     });
@@ -2327,7 +2338,7 @@ async function handleAgentRunApiRoutes(req, res, pathname) {
         config: await readConfig(), byUser: true, include: (Array.isArray(body.include) ? body.include : []).filter(file => typeof file === 'string').slice(0, 200) }).catch(error => { if (String(error && error.code || '').startsWith('work_data')) throw error; return { message: String(error && (error.gitStderr || error.message) || error) }; });
       if (out.status && out.code !== 'gone') return send(res, json({ ...out, ok: true, ...(out.ok ? {} : { notMerged: true }) }));   // 试过了，结果写在卡片上
       if (out.ok) return send(res, json(out));
-      if (out.code !== 'old_record' || action !== 'apply_isolation') return send(res, out.code ? apiFailure({ running: 'agent_folder.running', merging: 'agent_folder.merging', open_failed: 'agent_folder.open_failed' }[out.code] || 'agent_folder.gone', {}, '', 409) : apiFailure('api.request_failed', {}, out.message, 409));
+      if (out.code !== 'old_record' || action !== 'apply_isolation') return send(res, out.code ? apiFailure({ running: 'agent_folder.running', merging: 'agent_folder.merging', open_failed: 'agent_folder.open_failed', incomplete: 'agent_folder.incomplete' }[out.code] || 'agent_folder.gone', {}, '', 409) : apiFailure('api.request_failed', {}, out.message, 409));
     }
     if (action === 'apply_isolation') {
       if (live) return send(res, json({ ok: false, error: '请先等待当前运行结束' }, 409));

@@ -204,7 +204,7 @@ test('serve selects under the existing OS owner before inner startup; an invalid
       journalResumeRetirements: async () => { assert.equal(f.factory.ready(), true); events.push('retirements'); },
       MigrationHooks: {}, // Backup activation has separate production-owner coverage.
       startServerInner: async () => { assert.equal(f.factory.ready(), true); assert.equal(f.paths.data, f.factory.selected().root); events.push('inner'); return 'served'; },
-      finishBootCliPathProbes: () => events.push('finish'), writeStartError: async () => events.push('error-write'), START_ERROR_KINDS: [], PrivacyCore: { configHooks: {} } };
+      confirmDataRoot() {}, finishBootCliPathProbes: () => events.push('finish'), writeStartError: async () => events.push('error-write'), START_ERROR_KINDS: [], PrivacyCore: { configHooks: {} } };
     const start = vm.runInNewContext(functionBlock(source('13-http-router.js'), 'startServer') + '\nstartServer;', context);
     if (bad) { await assert.rejects(start({})); assert.deepEqual(events, ['owner', 'finish']); }
     else { assert.equal(await start({}), 'served'); assert.deepEqual(events, ['owner', 'retirements', 'inner', 'finish']); }

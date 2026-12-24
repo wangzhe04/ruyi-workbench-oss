@@ -96,11 +96,16 @@ const status={ok:true,id,state:'done',files:[master,asset],rlink:{schema:'ruyi.h
     updated.permissionMode='plan';
     await app.saveSession(updated);
     ok((await post({...selection,expectedRevision:2,permissionMode:'bypass'})).status===403,'cannot elevate a plan-only session');
+    // 155, 3.2: "use only these MCP servers" limits what the thread calls, and no longer hides from the person what is there.
+    // Until 3.1 these three were refused or empty. hyperlink-page.e2e.js has the whole rule, also for models.
+    updated.permissionMode='acceptEdits';
     updated.mcpServers=[];
     await app.saveSession(updated);
-    ok(!(await post({...preview,mcpServers:[serverId]},'preview')).ok,'MCP restriction is read from the saved session');
-    ok(!(await post({...requested,mcpServers:[serverId]},'master')).ok,'cannot override master visibility');
-    ok((await (await post({action:'library'})).json()).total===0,'restricted library does not reveal hidden jobs');
+    ok((await post(preview,'preview')).ok && (await post(requested,'master')).ok,'a restricted thread still shows its own finished files');
+    const shown=await (await post({action:'library'})).json();
+    ok(shown.total===1 && shown.looking===true && shown.editAllowed===false,'a restricted library lists the works, for looking only');
+    const refused=await post({...selection,expectedRevision:2,mcpServers:[serverId]});
+    ok(refused.status===403 && (await refused.json()).error?.code==='rlink.limited','MCP restriction is read from the saved session: nothing can be chosen');
     process.env.RUYI_HYPERLINK='0';
     ok((await post({action:'list'})).status===403,'feature off disables the UI endpoints');
   } catch (e) {suite.fail(e.stack||e.message);}

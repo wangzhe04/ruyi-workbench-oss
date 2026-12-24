@@ -536,9 +536,8 @@ function stewardMarkTurnReadThreads(ctx) {
 function stewardTurnReadThreads(ctx) { return _stewardTurnThreadReads.has(stewardTaintKeyOf(ctx)); }
 
 // 管家读过外部内容之后派出去的活:标记跟着线程走(与 10 的粘性污染位同一格、同一形状),代批闸据此把那条线程的对外发送、推送远端交回给用户。
-// 用户在抽屉里亲自敲给线程的(ctx.verbatim)是他的原话,管家读过什么与它无关,不带。
+// 用户亲自敲给线程的话不经过这里(13br),管家读过什么与它无关。
 function stewardCarryTaint(ctx) {
-  if (ctx?.verbatim === true) return null;
   // 管家上一条回复里读过网页、文件,用户接着回一句「好」:这一回合派的活多半就是那些内容引出来的,标记接着带。
   const last = (ctx?.session?.messages || []).findLast(m => m?.role === 'assistant' && Number(m.turnSeq) < Number(ctx.session.turnSeq));
   const by = [...new Set([...stewardTurnTaintedBy(ctx), ...(last?.steward?.taintedBy || [])])];
@@ -923,7 +922,7 @@ function stewardTaintUndeliverable(ctx, sessionId) {
 // ── 同一句话不递第二遍 ──
 // 收件箱一来「做完了」,模型常把原来那句再递一次,线程就把同一题白答一遍。只比线程里最后一条用户消息(用户说的、管家递的都算),
 // 忽略空白、句读和大小写(数字里的符号算数:15 与 1.5 不是一句)。用户开口的回合里照递,要不要再做一遍听用户的;
-// 只拦模型在同一回合里递第二次。照递的还有:「继续」这类催办、上一回合没做完或失败、抽屉里原样转发的话(ctx.verbatim)。
+// 只拦模型在同一回合里递第二次。照递的还有:「继续」这类催办、上一回合没做完或失败。用户亲手打的话不经过这里(13br)。
 const STEWARD_GO_ON_RE = /^(?:请|好的?|那|就|你)*(?:继续|接着|往下)|^(?:please)?(?:continue|goon|proceed|resume)/;
 function stewardFoldMessage(value) {
   return String(value || '').split('<steward-brief')[0].normalize('NFKC').toLowerCase()
@@ -931,7 +930,7 @@ function stewardFoldMessage(value) {
 }
 async function stewardRepeatedMessage(sessionId, message, channel, ctx) {
   const text = stewardFoldMessage(message);
-  if (ctx?.verbatim === true || ctx?.userPressed === true || ctx?.selfServe === true || !['turn', 'steer', 'queued'].includes(channel)
+  if (ctx?.userPressed === true || ctx?.selfServe === true || !['turn', 'steer', 'queued'].includes(channel)
       || !text || text.length <= 24 && STEWARD_GO_ON_RE.test(text)) return null;
   const session = await loadSession(sessionId, 0, 0, SESSION_LOAD_OMIT_PROVIDER).catch(() => null);
   const messages = session?.messages || [];

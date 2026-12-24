@@ -38,6 +38,7 @@ namespace RuyiDesktop
         // 服务自己收完尾之后,还留在 Job 里的程序(助手打开的记事本、后台命令……)最多再等这么久。它们不持有如意的数据,
         // 不该让窗口关不掉 —— 之后由 ReleaseLeftovers 处理。
         private const int LeftoverGraceMs=2000;
+        private const int LeftoverAgainMs=2000;     // 名单之外新冒出来的,最多追这么久
         private const int LeftoverAfterExitMs=500;   // 收尾时已经等过一轮,服务退出后只再留一小会儿
         private readonly Stopwatch leftoverClock=new Stopwatch();
         private bool leftoversReleased;
@@ -321,14 +322,48 @@ namespace RuyiDesktop
         // 只动此刻确实在这个 Job 里的进程:按 pid 打开后再核一次 IsProcessInJob,进程号被复用也不会误伤别的程序。
         private void ReleaseLeftovers(int[] members)
         {
-            var parents=ProcessParents();var keep=new HashSet<int>();
+            var keep=new HashSet<int>();
+            KeepOpenWindows(members,keep);KeepTrayPrograms(new HashSet<int>(members),keep);KeepFamilies(members,keep);
+            if(keep.Count>0)
+            {
+                var info=new Native.JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
+                if(!Native.SetInformationJobObject(job,9,ref info,Marshal.SizeOf(typeof(Native.JOBOBJECT_EXTENDED_LIMIT_INFORMATION))))throw new Win32Exception();
+            }
+            var tried=new HashSet<int>();var ended=new HashSet<int>();var clock=Stopwatch.StartNew();
+            while(true)
+            {
+                foreach(int pid in members)if(!keep.Contains(pid)){tried.Add(pid);if(End(pid))ended.Add(pid);}
+                // 限制已经拿掉,没人再替如意收底。浏览器被结束的那一刻还会生出子进程,名单里没有它:只要还有没退干净的,就接着点名。
+                if(keep.Count==0||clock.ElapsedMilliseconds>=LeftoverAgainMs)break;
+                Thread.Sleep(50);
+                try{members=Members();}catch(IOException){members=new int[0];continue;}   // 名单正在变,数对不上:下一轮再点
+                // 正在退出的还占着号码,窗口也还在,出生时间和命令行却读不到了:不再参加「是不是用户在用」的判断。
+                int[] fresh=Array.FindAll(members,delegate(int pid){return !tried.Contains(pid);});
+                KeepOpenWindows(fresh,keep);KeepFamilies(fresh,keep);
+                if(!Array.Exists(members,delegate(int pid){return !keep.Contains(pid);}))break;
+            }
+            leftoversReleased=true;
+            ObserveLeftovers(keep.Count,ended.Count);
+        }
+        private void KeepOpenWindows(int[] members,HashSet<int> keep)
+        {
             var inJob=new HashSet<int>(members);
             EnumWindows(delegate(IntPtr window,IntPtr unused)
             {
                 uint owner;if(GetWindowThreadProcessId(window,out owner)!=0&&inJob.Contains((int)owner)&&!keep.Contains((int)owner)&&(IsWindowVisible(window)||TuckedAway(window,(int)owner)))keep.Add((int)owner);
                 return true;
             },IntPtr.Zero);
-            KeepTrayPrograms(inJob,keep);
+        }
+        private static void KeepFamilies(int[] members,HashSet<int> keep)
+        {
+            var parents=ParentsNow();var inJob=new HashSet<int>(members);
+            // 打开记事本的那个 cmd 早已退出,它的进程号会分给后来的程序:照号认亲,一整个后台浏览器就成了记事本的「父进程」。
+            // 真正的父进程不会比孩子晚出生。量不到时间的照旧算,宁可多留一个。
+            foreach(int pid in members)
+            {
+                int parent;long born,before;if(!parents.TryGetValue(pid,out parent)||!inJob.Contains(parent))continue;
+                if((born=BornAt(pid))!=0&&(before=BornAt(parent))!=0&&before>born)parents.Remove(pid);
+            }
             for(bool grew=true;grew;)
             {
                 grew=false;
@@ -338,21 +373,12 @@ namespace RuyiDesktop
                     if(keep.Contains(pid)!=keep.Contains(parent)){keep.Add(pid);keep.Add(parent);grew=true;}
                 }
             }
-            if(keep.Count>0)
-            {
-                var info=new Native.JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
-                if(!Native.SetInformationJobObject(job,9,ref info,Marshal.SizeOf(typeof(Native.JOBOBJECT_EXTENDED_LIMIT_INFORMATION))))throw new Win32Exception();
-            }
-            int ended=0;
-            foreach(int pid in members)
-            {
-                if(keep.Contains(pid))continue;
-                IntPtr handle=OpenProcess(0x00100000|0x1000|0x0001,false,(uint)pid);if(handle==IntPtr.Zero)continue;
-                try{bool member;if(IsProcessInJob(handle,job,out member)&&member&&TerminateProcess(handle,1))ended++;}
-                finally{CloseHandle(handle);}
-            }
-            leftoversReleased=true;
-            ObserveLeftovers(keep.Count,ended);
+        }
+        private bool End(int pid)
+        {
+            IntPtr handle=OpenProcess(0x00100000|0x1000|0x0001,false,(uint)pid);if(handle==IntPtr.Zero)return false;
+            try{bool member;return IsProcessInJob(handle,job,out member)&&member&&TerminateProcess(handle,1);}
+            finally{CloseHandle(handle);}
         }
         // 有托盘图标的程序。它的窗口可能连标题都没有(Ollama),看长相和后台服务分不开,所以直接问 Windows「这扇窗口名下有没有图标」。
         // 图标编号由各家自己定:先用系统记着的那张表(设置 → 任务栏 → 其他系统托盘图标),再试常见的小号。
@@ -444,6 +470,13 @@ namespace RuyiDesktop
             try{handler(new JavaScriptSerializer().Serialize(new {schema=1,phase="leftovers-released",kept=kept,ended=ended}));}
             catch{ /* Observation cannot change the close. */ }
         }
+        private static long BornAt(int pid)
+        {
+            IntPtr handle=OpenProcess(0x1000,false,(uint)pid);if(handle==IntPtr.Zero)return 0;
+            try{FILETIME born,ended,kernel,user;return GetProcessTimes(handle,out born,out ended,out kernel,out user)?((long)born.High<<32)|born.Low:0;}
+            finally{CloseHandle(handle);}
+        }
+        internal static Func<Dictionary<int,int>> ParentsNow=ProcessParents;
         private static Dictionary<int,int> ProcessParents()
         {
             var rows=new Dictionary<int,int>();IntPtr snapshot=CreateToolhelp32Snapshot(2,0);

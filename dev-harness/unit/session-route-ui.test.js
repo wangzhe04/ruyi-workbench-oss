@@ -96,6 +96,7 @@ test('Ctrl/Cmd+N and the command palette use the visible shell’s new-thread ac
   const navigation = source.slice(source.indexOf('= createNavigationControlsDomain({'), source.indexOf('runTool:', source.indexOf('= createNavigationControlsDomain({')));
   assert.match(navigation, /newSession:\s*startFromRail,/);
   let handle, created = 0, fresh = 0, cleared = 0, mode = 'steward';
+  let writingForNew = false;
   const input = { value: 'working draft' };
   const state = { currentSession: { id: 'sess_open' } };
   const ctx = {
@@ -106,6 +107,7 @@ test('Ctrl/Cmd+N and the command palette use the visible shell’s new-thread ac
     CustomEvent: Event, STEWARD_NEW_THREAD_EVENT: 'steward:new-thread',
     newSession: async options => { created++; options?.onSelected?.(); },
     captureAttachmentCleanup: () => () => { cleared++; }, autoGrow() {},
+    drafts: { forNew: () => writingForNew },
   };
   vm.runInNewContext(newThread + keyboard.slice(0, keyboard.lastIndexOf('});') + 3), ctx);
   handle({ key: 'n', ctrlKey: true, preventDefault() {} });
@@ -117,6 +119,10 @@ test('Ctrl/Cmd+N and the command palette use the visible shell’s new-thread ac
   input.value = 'words before the first thread';
   handle({ key: 'n', ctrlKey: true, preventDefault() {} });
   assert.deepEqual([fresh, created, cleared, input.value], [1, 2, 1, 'words before the first thread'], 'without an open thread the draft belongs to the new one');
+  // Pressed again before the first new thread is there: what stands in the box is meant for it already.
+  writingForNew = true; state.currentSession = { id: 'sess_open' }; input.value = 'words for the new thread';
+  handle({ key: 'n', ctrlKey: true, preventDefault() {} });
+  assert.equal(input.value, 'words for the new thread');
 });
 
 test('thread state updates the streaming title without replacing conversation messages', () => {

@@ -557,13 +557,15 @@ function isSensitiveDataPath(p) {
   // 【有意不进】checkpoints/:检查点的 before 快照内容本来就是模型自己改过的文件(用户让模型「看一下改之前长什么样」是合法读),
   // 且只在写侧受保护(WRITE_PROTECTED_DATA_DIRS);unit/write-guard-autoload.test.js 钉着「检查点内容仍可 file_read」。
   const names = ['config.json', 'runtime.json', 'sessions', 'memory', 'usage', 'logs', 'generated', 'agent-runs', 'hyperlink',
-    'steward', 'missions', 'scheduler', 'migrations', 'engine-transcripts.json', 'credential-vault-v1.json', 'credential-import-v1.json', 'mcp-consumers-v1.json', 'privacy-scopes', 'external-bot-credentials.json', 'external-bots', 'desktop', 'gemma2-resident-owners', 'work-data-key-v1.json', 'key-rewrap-backups'];
+    'steward', 'missions', 'scheduler', 'migrations', 'engine-transcripts.json', 'credential-vault-v1.json', 'credential-import-v1.json', 'mcp-consumers-v1.json', 'privacy-scopes', 'external-bot-credentials.json', 'external-bots', 'desktop', 'gemma2-resident-owners', 'work-data-key-v1.json', 'key-rewrap-backups', 'locked-from-backup', 'locked-from-backup-2', 'locked-from-backup-3', 'not-converted'];
   // 3.0:迁移后旧目录名是指回数据根的联接(00-boot dataRootAliases),经它的词法路径同样要命中。
   const bases = [...new Set([root, ...(_dataRootReal ? [_dataRootReal] : []), ...dataRootAliases(),
-    ...(typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guardRoots ? WorkDataRootHooks.guardRoots(p) : [])])];
+    ...(typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guardRoots ? WorkDataRootHooks.guardRoots(p) : []),
+    ...(typeof DataBackupHooks !== 'undefined' && DataBackupHooks.guardRoots ? DataBackupHooks.guardRoots() : [])])];
   for (const b of bases) for (const n of names) if (pathWithinRoot(p, path.join(b, n))) return true;
   // 随包组件的作品(04 componentWorkDir)在数据根旁边:里面有各个项目的台词。本项目自己的结果由 guardFileToolPath 单独放行。
   for (const b of bases) if (pathWithinRoot(p, path.resolve(b) + '-components')) return true;
+  if (typeof DataBackupHooks !== 'undefined' && DataBackupHooks.guardFolders) for (const b of DataBackupHooks.guardFolders()) if (pathWithinRoot(p, b)) return true;
   // 151 阶段 3A(150 号文 W7):冷端演练是每个数据根(及其别名)【同级】的 .ruyi-work-data-rehearsal-<id> —— 明文模式下
   // 是整根明文副本(凭据库、config.json 都在里面)。它不在数据根内,上面的名单管不到;崩溃留下时也绝不让文件工具读到。
   try {
@@ -644,7 +646,7 @@ async function isSensitiveHardlinkAlias(filePath, ids) {
 // 只拦【写】(guardFileToolPath write:true),读照旧 —— 不影响 file_read 检查点内容 / 工作流模板。uploads/、webcache/、
 // skills/、playbooks/、agent-worktrees/ 与会话自己放进数据根的普通文件不在此列(用户产物与写代理的隔离工作树)。
 const WRITE_PROTECTED_DATA_DIRS = Object.freeze(['mcp', 'agent-workflows', 'checkpoints', 'scheduler', 'steward', 'missions', 'migrations', 'overlay-tool', 'desktop']);
-const WRITE_PROTECTED_DATA_FILES = Object.freeze(['install-registry.json', 'claude-settings-sync.json', 'kimi-mcp-sync.json', 'engine-transcripts.json', 'context-calibration.json', 'proxy-models-cache.json', 'storage-trend.json', 'last-start-error.json']);
+const WRITE_PROTECTED_DATA_FILES = Object.freeze(['install-registry.json', 'data-origin-v1.json', 'claude-settings-sync.json', 'kimi-mcp-sync.json', 'engine-transcripts.json', 'context-calibration.json', 'proxy-models-cache.json', 'storage-trend.json', 'last-start-error.json']);
 function isWriteProtectedDataPath(p) {
   if (!p) return false;
   if (isSensitiveDataPath(p)) return true;
@@ -1760,9 +1762,11 @@ async function probeGitCliAsync() {   // 128f-⑬:能力矩阵过期重算时用
 
 // Keep the user's words intact in the transcript. Only the model's first
 // turn gets this receipt, including when reconstructing provider history.
+// The tools of a thread are chosen by the words of its first message (07 classifyToolPacks), and this note is part of what is
+// looked at: it must not contain a word that loads tools (「执行」 did). unit/thread-one-entry.test.js compares both threads.
 function stewardAssignmentReceipt(session, seq) {
   if (seq !== 1 || session?.createdBy !== 'steward' || !(session.brief?.by === 'steward' || session.stewardQuick)) return '';
-  return '\n\n[如意交办回执 / Assignment received] 你就是管家已经建好并收到本次任务的执行线程。原话中让管家开线程、交办、转交本轮附件的步骤已执行，不要再为这些步骤查工具或重复派单。直接完成实质任务，遵守用户约束。已有材料足够就直接作答，缺少必需附件才说明缺口。';
+  return '\n\n[如意交办回执 / Assignment received] 你就是管家已经建好并收到这件事的线程。原话中让管家开线程、交办、转交本轮附件，都已经做完，不要再为这些步骤查工具或重复派单。直接完成实质任务，遵守用户约束。已有材料足够就直接作答，缺少必需附件才说明缺口。';
 }
 
 function buildDeliveryRevisionPrompt(meta) {

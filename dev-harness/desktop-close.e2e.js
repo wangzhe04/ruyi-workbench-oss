@@ -80,6 +80,8 @@ open('start "" "${JSON.stringify(exe.window).slice(1, -1)}" "${JSON.stringify(fi
 fs.writeFileSync(${JSON.stringify(files.cli)},String(process.pid));process.stdin.resume();setInterval(()=>{},1000);`);
   env.WCW_FAKE_CLAUDE = cli;
   env.RUYI_TEST_TRAY = name === 'force' ? 'hang' : files.icon;   // 见 fixtures/desktop-lifetime-probe.cs
+  // 打开窗口程序的 cmd 已退出,它的进程号「恰好」分给了后来的后台程序:不能因此把后台程序当成父进程留下(T2)。
+  if (leftovers) env.RUYI_TEST_REUSED_PARENT = files.window + '|' + files.service;
   fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({
     configSchema: 14, locale: 'zh-CN', workDataEncryptionV1: false, semanticRetrievalV1: false, permissionMode: 'ask', engineMode: 'print',
     claudePath: process.execPath, kimiPath: process.execPath, stewardEnabledV1: false, schedulerEnabledV1: false, autoImportClaudeCodeMcp: false,
@@ -113,6 +115,11 @@ async function commandLines(part) {
   const out = await new Promise(resolve => cp.execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, env: { ...process.env, RUYI_CLOSE_PART: part } }, (error, stdout) => resolve(error ? '' : stdout)));
   return out.trim().split(/\s+/).filter(Boolean).map(Number);
 }
+// Who is left: pid, parent, time of birth, threads, kind of browser process. One thread is a program that was ended and that
+// a busy Windows has not cleared away yet; a browser process that runs has many.
+const whoIs = part => new Promise(resolve => cp.execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+  "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($env:RUYI_CLOSE_PART) -and $_.ProcessId -ne $PID } | ForEach-Object { '{0}<{1} {2:HH:mm:ss.fff} t{3} {4}' -f $_.ProcessId, $_.ParentProcessId, $_.CreationDate, $_.ThreadCount, $(if ($_.CommandLine -match '--(?:type|utility-sub-type)=[\\w.-]+(?: --utility-sub-type=[\\w.]+)?') { $Matches[0] } else { 'main' }) }"],
+{ windowsHide: true, env: { ...process.env, RUYI_CLOSE_PART: part } }, (error, stdout) => resolve(String(stdout || error || '').trim().replace(/\s*\r?\n/g, ' | '))));
 const alive = async row => (await processRows([row.pid])).some(now => sameProcess(now, row));
 async function finish(scene, command, ms) {
   const at = Date.now();
@@ -151,6 +158,7 @@ async function main() {
         const scene = scenes.leftovers, started = await startTurn(scene, ['cli', 'idle', 'window', 'tray', 'icon', 'service', 'console']);
         owned.push(started.idle, started.window, started.tray, started.icon, started.service, started.console);
         const pages = async () => (await commandLines(profile)).length;
+        const running = async () => (await whoIs(profile)).split(' | ').filter(row => row && !/ t1 /.test(row));
         if (browser) await until(async () => await pages() > 1 && fs.existsSync(path.join(profile, 'DevToolsActivePort')), 30000, 'headless browser');
         const ms = await finish(scene, 'close', 40000), released = scene.phase('leftovers-released');
         ok(scene.exit?.code === 0 && ms >= 0, `L1 助手打开过别的程序之后仍然关得掉(${ms} ms)`);
@@ -162,7 +170,7 @@ async function main() {
         ok(await alive(started.tray), 'T1 收进托盘的程序继续开着');
         ok(await alive(started.icon), 'T1b 只有托盘图标、窗口没有标题的程序也继续开着');
         ok(!(await alive(started.service)) && !(await alive(started.console)), 'T2 只有隐藏消息窗口的后台程序、藏起来的控制台随如意一起结束');
-        if (browser) ok(await until(async () => await pages() === 0, 5000, 'headless exit').catch(() => false), `T3 无界面浏览器也随如意一起结束(还剩 ${await pages()} 个)`);
+        if (browser) ok(await until(async () => (await running()).length === 0, 30000, 'headless exit').catch(() => false), `T3 无界面浏览器也随如意一起结束(还剩: ${(await running()).join(' | ')})`);
         else console.log('  SKIP T3: no Edge/Chrome');
       })(),
       (async () => {

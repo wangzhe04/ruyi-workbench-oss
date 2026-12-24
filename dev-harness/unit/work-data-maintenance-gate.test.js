@@ -132,3 +132,13 @@ test('a steward send failure with a maintenance code makes the gate check status
   if (typeof CustomEvent === 'function') { assert.equal(fired[0].type, 'workdata:failure'); assert.deepEqual(fired[0].detail, { error: { code: 'x' } }); }
   assert.equal(reportMaintenanceFailure({}, null), false);
 });
+
+test('after a switch or a move the message box says that Ruyi has to be opened again, in both languages', async () => {
+  const { maintenanceGateState, maintenanceGateText } = await load(), closed = { maintenance: { phase: 'idle' }, job: null };
+  assert.equal(maintenanceGateState(closed).reason, 'draining', 'a backup in its last seconds');
+  for (const lang of ['zh-CN', 'en-US']) for (const desktop of [true, false]) for (const reason of ['switched', 'moved', 'moving', 'set-place']) {
+    const gate = maintenanceGateState({ ...closed, restart: { reason, target: 'D:\\neu', variable: 'RUYI_HOME', desktop } }), text = maintenanceGateText(gate, tFor(lang));
+    assert.equal(gate.reason, 'restart'); assert.match(text, lang === 'en-US' ? /open(ed)? (Ruyi|it) again|start it again/ : /重新打开|重新启动|再打开/); assert.doesNotMatch(text, /{{|自动恢复|comes back/); if (reason !== 'moving') assert.ok(text.includes('D:\\neu'));
+  }
+  assert.equal(maintenanceGateState({ maintenance: { phase: 'open' }, restart: { reason: 'switched' } }), null);
+});

@@ -1189,7 +1189,7 @@ async function planPrivacyToolDisclosure(name, original, execution, restorePath)
   const targets = [];
   const add = async (value, pointer, write) => {
     if (typeof value !== 'string' || !value) denied('recipient_denied');
-    const raw = restorePath(value, pointer), abs = await resolveFileToolPath(raw, ctx);
+    const raw = restorePath(value, pointer), abs = await (write ? resolveFileToolPath : resolveReadPath)(raw, ctx);
     targets.push({ abs, raw, write });
   };
   if (adapter.root) {
@@ -1208,7 +1208,7 @@ async function planPrivacyToolDisclosure(name, original, execution, restorePath)
     if (ctx.signal?.aborted) denied('execution_cancelled');
     const found = [];
     for (const target of targets) {
-      const latest = target.root ? await resolveFileToolRoot(target.rootRaw ? { root: target.rootRaw } : {}, currentExecution) : await resolveFileToolPath(target.raw, currentExecution);
+      const latest = target.root ? await resolveFileToolRoot(target.rootRaw ? { root: target.rootRaw } : {}, currentExecution) : await (target.write ? resolveFileToolPath : resolveReadPath)(target.raw, currentExecution);
       if (latest !== target.abs) denied('recipient_changed');
       // Independent local-medium proof comes before guardFileToolPath (which can allow authorized UNC).
       const local = await privacyInspectLocalPath(target.abs, ctx.signal);
@@ -1271,6 +1271,11 @@ async function planPrivacyToolDisclosure(name, original, execution, restorePath)
   };
 }
 
+// 只读的工具用这个:对话里记着的附件和作品,数据恢复或搬动过之后在现在的位置上(13bo current;不在从前的位置下面就原样)。
+async function resolveReadPath(raw, ctx) {
+  const asked = await resolveFileToolPath(raw, ctx);
+  return await DataBackupHooks.current?.(asked) || asked;
+}
 async function resolveFileToolPath(raw, ctx) {
   const s = expandFileToolPathVars(raw);
   if (path.isAbsolute(s)) return path.resolve(s);
@@ -1623,7 +1628,7 @@ async function fileToolBatch(operation, args, ctx) {
     if (!inputs.length || inputs.length > 100) fail('invalid_batch', 'Provide 1..100 paths/items.');
     for (const input of inputs) {
       if (!input || !input.from || (!deleting && !input.to)) fail('invalid_batch', 'Every item requires a source and, for copy/move, a destination.');
-      let from = await resolveFileToolPath(input.from, ctx); const to = deleting ? null : await resolveFileToolPath(input.to, ctx);
+      let from = await (operation === 'file_copy' ? resolveReadPath : resolveFileToolPath)(input.from, ctx); const to = deleting ? null : await resolveFileToolPath(input.to, ctx);
       const realFrom = await check(from, operation !== 'file_copy'), spelled = await privacyLocalIo(from, false, () => fsp.realpath(from)).catch(() => from);
       // 记账用盘上的真名:写成 LONGFO~1 或换了大小写的,撤销时照抄就会建出一个叫那个名字的文件夹。
       // 点名的那一项本身是链接时一个字不换:真名是链接背后的地方,换过去删的就是那里的真东西(下面 visit 见到链接就拒)。
@@ -1981,7 +1986,7 @@ const FILE_TOOL_HANDLERS = {
   } },
   media_probe: { paths: null, guardNote: 'Read-only executable/version discovery; no installation or browser launch', handler: async args => MediaInspection.dependencies(args.refresh === true) },
   audio_inspect: { paths: 'read', guardNote: '', handler: async (args, ctx) => {
-    const p = await resolveFileToolPath(args.path, ctx);
+    const p = await resolveReadPath(args.path, ctx);
     const guard = await guardFileToolPath(p, ctx, { tool: 'audio_inspect', write: false });
     if (!guard.ok) return { ok: false, code: guard.code, error: guard.error };
     const st = await privacyLocalIo(guard.path || p, false, () => fsp.stat(guard.path || p)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
@@ -2010,7 +2015,7 @@ const FILE_TOOL_HANDLERS = {
   } },
   file_read: { paths: "read", guardNote: '', handler: async (args, ctx) => {
       const privacyTextRead = typeof PrivacyGateway !== 'undefined' && !!PrivacyGateway.active();
-      const p = await resolveFileToolPath(args.path, ctx);
+      const p = await resolveReadPath(args.path, ctx);
       { const g = await guardFileToolPath(p, ctx, { tool: 'file_read', write: false }); if (!g.ok) return { ok: false, error: g.error, code: g.code, path: p }; }
       if (args.hyperlinkAsset === true) {
         try {
@@ -2615,7 +2620,7 @@ const FILE_TOOL_HANDLERS = {
     // v1.1-W2 (T1) file_copy(from, to, overwrite=false)。逆操作：仅 to 一条。
     //   to 已存在 → op:modify（回滚=写回原 to）；不存在 → op:create（回滚=删 to）。from 不动，无需检查点。
       if (!args.from || !args.to) return { ok: false, error: 'from 与 to 都不能为空' };
-      const from = await resolveFileToolPath(args.from, ctx);
+      const from = await resolveReadPath(args.from, ctx);
       const to = await resolveFileToolPath(args.to, ctx);
       // v1.4.6-S3: copy READS `from` (exfil vector if out of bounds) and WRITES `to` — guard each accordingly.
       // 2026-10 走查(R2):围栏先于 stat(同 file_move:不让区外路径的存在性经「拒绝 / not_found」的差别泄给模型)。
@@ -2835,7 +2840,7 @@ const ARCHIVE_TOOL_HANDLERS = {
     //   单文件 100MB / 总量 500MB 上限（zipCollectEntries 内卡，超限人话拒绝）。
       const rawInputs = Array.isArray(args.paths) ? args.paths.filter(p => typeof p === 'string' && p.trim()) : [];
       const inputs = [];
-      for (const raw of rawInputs) inputs.push(await resolveFileToolPath(raw, ctx));   // F1:相对路径按工作区解析
+      for (const raw of rawInputs) inputs.push(await resolveReadPath(raw, ctx));   // F1:相对路径按工作区解析
       const dest = await resolveFileToolPath(args.dest, ctx);
       if (!inputs.length) return { ok: false, error: 'paths 不能为空', hint: '给出要打包的文件或文件夹路径数组' };
       if (!args.dest) return { ok: false, error: 'dest 不能为空' };
@@ -3658,7 +3663,7 @@ const CODE_TOOL_HANDLERS = {
   // 经 114b 同一支出站体(05 的事实源)转写。tier exec(用户文件出网),pack files_read;返回值标
   // untrusted:true(26 号文 §4:转写文本一律不可信)。扩展名白名单与 ④ 附件同一张,25 MB 与 ASR 闸同源。
   audio_transcribe: { paths: "read", guardNote: '', handler: async (args, ctx) => {
-      const p = await resolveFileToolPath(args.path, ctx);   // 相对路径按工作区解析(同 file_read),不落到进程 cwd
+      const p = await resolveReadPath(args.path, ctx);   // 相对路径按工作区解析(同 file_read),不落到进程 cwd
       { const g = await guardFileToolPath(p, ctx, { tool: 'audio_transcribe', write: false }); if (!g.ok) return { ok: false, error: g.error, code: g.code, path: p }; }
       if (!/\.(wav|mp3|m4a|webm|ogg|flac)$/i.test(p)) {
         return { ok: false, error: '不支持的音频扩展名(仅 wav/mp3/m4a/webm/ogg/flac)', path: p };
@@ -3688,7 +3693,7 @@ const CODE_TOOL_HANDLERS = {
       return { ok: true, text: result.text, ...(result.outLanguage ? { language: result.outLanguage } : {}), durationMs: result.durationMs, providerId: result.providerId, model: result.model, estimated: result.estimated, untrusted: true, ...(rlink ? { rlink } : {}) };
   } },
   data_profile: { paths: "read", guardNote: '', handler: async (args, ctx) => {
-      const p = await resolveFileToolPath(args.path, ctx);
+      const p = await resolveReadPath(args.path, ctx);
       const g = await guardFileToolPath(p, ctx, { tool: 'data_profile', write: false });
       if (!g.ok) return { ok: false, error: g.error, code: g.code, path: p };
       const sealed = typeof PrivacyGateway !== 'undefined' && !!PrivacyGateway.active();
@@ -4425,7 +4430,7 @@ function firstParaDesc(raw) {
   for (const line of body.split(/\r?\n/)) {
     const t = line.trim();
     if (!t || t.startsWith('#') || t.startsWith('---')) continue;
-    return t.replace(/^[*_>\-]+\s*/, '').slice(0, 180);
+    return sessionTextPrefix(t.replace(/^[*_>\-]+\s*/, ''), 180);   // 不切在半个受保护的值上(它会进清单、进别的线程)
   }
   return '';
 }
@@ -4531,7 +4536,8 @@ async function readSkillDir(baseDir, source, caps) {
     const requires = parseSkillRequires(parseFrontmatter(raw).requires);
     const avail = evalPlaybookAvailability({ requires }, caps); // 复用 playbook 能力矩阵门控
     // W8:user 源的技能若是从外部复制来的,带上「复制自哪里」(只读显示用,不影响优先级与任何判定)。
-    const copied = source === 'user' ? await readSkillImportRecord(dir) : null;
+    // Where a skill was copied from is only shown. A note that cannot be opened must not take the whole list away.
+    const copied = source === 'user' ? await readSkillImportRecord(dir).catch(error => { logEvent({ kind: 'skill_import_note_unreadable', skill: id, code: String(error?.code || '') }); return null; }) : null;
     out.set(id, {
       id, name: (meta.name || id).slice(0, 120), description: (meta.description || '').slice(0, 400), detail: docBody(raw),
       kind: 'skill', source, dir, insert: '/' + id, requires,

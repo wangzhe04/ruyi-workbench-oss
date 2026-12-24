@@ -165,7 +165,7 @@ ok(/START_NOTICE_ERROR_KEYS = Object\.freeze\(\{/.test(providerSrc)
   && /'data-dir-unwritable': 'startNotice\.error\.dataDirUnwritable'/.test(providerSrc)
   && /'startup-failed': 'startNotice\.error\.startupFailed'/.test(providerSrc),
   '③ 三类 kind 都有对应的本地化文案键');
-ok(/key \? t\(key\) : String\(failure\.message \|\| ''\)/.test(providerSrc),
+ok(/key \? t\(key, \{ path: String\(failure\.path \|\| ''\) \}\) : String\(failure\.message \|\| ''\)/.test(providerSrc),
   '③ 未知 kind 退回服务端写在文件里的那句人话,而不是印键名');
 const onboardingCss = read(PUBLIC, 'css', 'components', 'onboarding.css');
 ok(onboardingCss.includes('.start-notice {') && onboardingCss.includes('.start-notice-dismiss')

@@ -7,6 +7,7 @@ const { windowsOnly } = require('../lib/windows-only');
 const assert = require('node:assert/strict');
 const fs = require('fs'), os = require('os'), path = require('path');
 const { startFakeProvider, textFrames, toolCallFrames } = require('../lib/fake-openai-provider');
+const { sayTo } = require('../lib/say-in-process');
 const { loadServerInternals } = require('../lib/server-internals');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-review-fixes-')), WORK = path.join(root, 'work');
 fs.mkdirSync(WORK);
@@ -26,7 +27,7 @@ before(async () => {
     if (/^ASK$/m.test(user)) return toolCallFrames('request_user_input', { questions: [ask] }, 'q_' + req.index);
     return run ? toolCallFrames('powershell_run', { command: run[1] }, 'run_' + req.index) : textFrames('线程做完了');
   } });
-  s = loadServerInternals(['readConfig', 'writeConfig', 'createSession', 'saveSession', 'loadSession', 'updateSessionMeta', 'runSessionTurn', 'runStewardTurn', 'stewardRunAct', 'StewardHooks', 'EventStreamHooks', 'pendingPermissions', 'pendingQuestions',
+  s = loadServerInternals(['ThreadHooks', 'readConfig', 'writeConfig', 'createSession', 'saveSession', 'loadSession', 'updateSessionMeta', 'runSessionTurn', 'runStewardTurn', 'stewardRunAct', 'StewardHooks', 'EventStreamHooks', 'pendingPermissions', 'pendingQuestions',
     'readInterventions', 'listSessions', 'stewardMarkTurnTainted', 'stewardReadSessionHead', 'stewardPendingShown', 'stewardSelfServeGate', 'stewardSelfServePlan', 'stewardTaintThread', 'activeAgentRuns', 'stewardRelayChannelFor']);
   cfg = { ...(await s.readConfig()), activeProvider: 'fake', permissionMode: 'auto', defaultWorkspace: WORK, workspaces: [{ path: WORK, name: '隔离' }], autoImportClaudeCodeMcp: false, includeWorkbenchMcp: false, desktopMcp: { enabled: false, autodetect: false },
     stewardEnabledV1: true, stewardThreadBriefV1: false, stewardPollMs: 120000, stewardMaxTurnsPerHour: 500, stewardGlobalMaxTurnsPerHour: 500, providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: fake.url, apiKey: 'k', model: 'm' }] };
@@ -97,10 +98,10 @@ test('读过外部内容的回合:不管哪条路把话送进线程,标记都跟
 
 test('用户在抽屉里亲自敲给线程的话:管家上一回合读过网页也不受牵连 —— 答提问照样生效,不给线程打标记', async () => {
   ask = { question: '旧的备份目录还要吗?', options: [{ label: '全部删除' }, { label: '保留' }] };
-  const at = await parked('ASK', { permissionMode: 'auto' }), own = { ...tainted('user'), verbatim: true };
-  const r = await s.StewardHooks.threadContinue({ sessionId: at.id, message: '保留' }, own);
+  const at = await parked('ASK', { permissionMode: 'auto' }), own = tainted('user'); assert.ok(own);
+  const r = await sayTo(s, at.id, '保留', { asked: [at.pid] });
   assert.deepEqual([r.ok, r.channel], [true, 'answer'], JSON.stringify(r).slice(0, 200)); await at.turn;
-  const next = await s.StewardHooks.threadContinue({ sessionId: at.id, message: '再看一遍' }, own); assert.equal(next.ok, true);
+  const next = await sayTo(s, at.id, '再看一遍'); assert.equal(next.ok, true);
   for (let i = 0; i < 400 && s.stewardRelayChannelFor(at.id).channel !== 'turn'; i++) await sleep(25);
   assert.equal((await head(at.id)).stewardTaint, undefined);
   // 模型自己在用户回合里写的那句,读过网页就不算用户的话。
@@ -140,12 +141,12 @@ test('管家开线程时自己补充的话、没核上是用户原话的委托,�
   const own = '每个系列至少保留最新一份完整备份', answer = (at, briefQuote) => s.StewardHooks.threadContinue({ sessionId: at.id, message: '只留最新一份', answerBasis: { briefQuote } }, ctx());
   const at = await parked('ASK', { permissionMode: 'auto', stewardWatch: true, brief: { userText: '备份盘里的旧备份帮我整理一下,细节你们定', supplement: '目标:' + own } }), before = fake.checks.length;
   const refused = await answer(at, own); assert.equal(refused.reason, 'no_basis'); assert.match(refused.message, /自己补充的,不是用户说的/);
-  assert.equal(fake.checks.length, before, '不拿它去问核对'); await s.StewardHooks.threadContinue({ sessionId: at.id, message: '全留' }, { ...ctx('user'), verbatim: true }); await at.turn;
+  assert.equal(fake.checks.length, before, '不拿它去问核对'); await sayTo(s, at.id, '全留', { asked: [at.pid] }); await at.turn;
   const unsure = await parked('ASK', { permissionMode: 'auto', brief: { userText: '每个系列只留最新一份,其余删掉', userSaid: false } });
   assert.equal((await answer(unsure, '每个系列只留最新一份')).reason, 'no_basis');
   const real = await parked('ASK', { permissionMode: 'auto', brief: { userText: '每个系列只留最新一份,其余删掉' } });
   assert.equal((await answer(real, '每个系列只留最新一份')).ok, true, '真是他说的就照办'); await real.turn;
-  await s.StewardHooks.threadContinue({ sessionId: unsure.id, message: '全留' }, { ...ctx('user'), verbatim: true }); await unsure.turn;
+  await sayTo(s, unsure.id, '全留', { asked: [unsure.pid] }); await unsure.turn;
   // 开线程那一刻就记下:这段委托是不是他说过的。
   const open = async (said, userText) => { const c = ctx('user'); c.session.messages = [{ role: 'user', content: said, turnSeq: c.session.turnSeq, createdAt: new Date().toISOString() }]; const r = await s.StewardHooks.threadNew({ title: '新任务', brief: { userText } }, c); assert.ok(r.sessionId, JSON.stringify(r).slice(0, 300)); return (await head(r.sessionId)).brief.userSaid; };
   assert.deepEqual([await open('帮我把旧备份  整理一下', '帮我把旧备份 整理一下'), await open('帮我整理备份', '把旧备份全部删掉')], [true, false]);
@@ -181,7 +182,7 @@ test('递话的按钮,线程正等一个答案:标签和面板写的都是那句
   const [act] = (await offer('保留旧报告', '全部删除')).acts; assert.deepEqual([act.label, act.confirm], ['回答：全部删除', 'decide']);
   assert.deepEqual(act.confirmItems, ['它问：旧报告怎么办?', '回答：全部删除']);
   const [full] = (await offer('照办', long)).acts; assert.equal(full.confirmFields.at(-1).value, long); assert.ok(full.label.endsWith('…') && full.label.length <= 32, full.label);
-  await s.StewardHooks.threadContinue({ sessionId: at.id, message: '保留' }, { ...ctx('user'), verbatim: true }); await at.turn;
+  await sayTo(s, at.id, '保留', { asked: [at.pid] }); await at.turn;
   stewardSays = { say: '你按下面这枚按钮,就等于亲口确认。', why: 'x', actions: [], acts: [{ label: '确认', kind: 'tool', tool: 'steward_decide', args: { missionId: at.id, interventionId: at.pid, action: 'answer', payload: { answer: { answers: [{ questionId: 'question_1', selectedOptionIds: ['option_1'] }] } } } }] };
   const swapped = await s.runStewardTurn({ trigger: 'user', message: '好' }); stewardSays = null;
   assert.equal(swapped.acts[0].kind, 'open_thread'); assert.match(swapped.say, /只是打开线程，请在线程里答/);
@@ -195,7 +196,7 @@ test('答提问的按钮:写的就是它会选的那一项,按下去先摆出题
   assert.equal(act.label, '回答：全部删除'); assert.equal(act.confirm, 'decide');
   assert.deepEqual(act.confirmItems, ['它问：旧的备份目录还要吗?', '回答：全部删除']);
   assert.deepEqual(act.confirmFields.map(row => row.labelKey.split('.').at(-1)), ['question', 'answer']);
-  await s.StewardHooks.threadContinue({ sessionId: at.id, message: '保留' }, { ...ctx('user'), verbatim: true }); await at.turn;
+  await sayTo(s, at.id, '保留', { asked: [at.pid] }); await at.turn;
 });
 
 test('读过文件的那一回合提的按钮:隔了几回合再按,标记照样跟过去;拒绝计划时写的意见也带标记', async () => {

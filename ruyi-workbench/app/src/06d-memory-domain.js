@@ -1329,14 +1329,19 @@ const MEMORY_LASTING_HABIT_RE = /(?:(?:以后|今后|往后|从今以后)(?![^�
 const MEMORY_PERSONAL_PREFERENCE_RE = /(?:我(?:更|比较|一直|总是|还是)?(?:喜欢|偏好|习惯|希望|倾向|想要|爱用|讨厌|不喜欢)|\bI (?:prefer|like|love|hate|dislike|usually|always|want)\b|\bmy (?:preference|habit|style)\b)/i;
 const MEMORY_PROJECT_ONLY_RE = /(?:(?:这个|本|当前|该)(?:项目|仓库?|工作区|工程|文件夹|目录)|在这里|这里(?:以后|都)|\bthis (?:project|repo|repository|workspace|codebase|folder|directory)\b|\bin the current (?:project|repo)\b)/i;
 
-// 最近 limit 条(新→旧)非插话、非后台唤醒的用户消息原文。
+// 一条 user 消息是不是用户自己提的诉求。管家递的话(meta.origin:'steward',那是它写的或改写过的)、唤醒与收件箱的通知、接力、任务驱动器的
+// 自动续跑,都以 user 行落在对话里,却不是他说的:不能当成「用户说过以后都这样」。绑定账号从外面发来的(external-owner)是他说的。
+// 插话也是他说的,但属于已经在跑的那个诉求,不单独算一条。
+function memoryUsersWords(m) {
+  return !!m && m.role === 'user' && !m.steered && m.source !== 'mission-driver' && (!m.meta?.origin || m.meta.origin === 'external-owner');
+}
+// 最近 limit 条(新→旧)用户自己说的话的原文。
 function memoryRecentUserTexts(session, limit = 3) {
   const msgs = Array.isArray(session && session.messages) ? session.messages : [];
   const out = [];
   for (let i = msgs.length - 1; i >= 0 && out.length < limit; i--) {
     const m = msgs[i];
-    if (!m || m.role !== 'user' || m.steered) continue;
-    if (m.meta && m.meta.origin === 'agent_wake') continue;   // 工作台替模型起回合的系统通知,不是用户的话
+    if (!memoryUsersWords(m)) continue;
     const text = String(m.content || '').slice(0, 4000);
     if (text.trim()) out.push(text);
   }
@@ -1762,7 +1767,10 @@ function clipRecentMemoryDraftContext(text, max) {
 
 // draftMemoryFromSession(sessionId): 镜像 draftPlaybookFromSession —— 仅 provider 引擎,取会话近况让模型起草
 // {name, description, type, body};providerRawCompletion + aux 台账 note:'memory-draft'。解析容错仿 parsePlaybookDraft。
-async function draftMemoryFromSession(sessionId) {
+async function draftMemoryFromSession(sessionId) {   // 代号按这条线程的认,写回来才换得回原话
+  return PrivacyGateway.withPolicy(String(sessionId || ''), () => draftMemoryFromSessionBound(sessionId));
+}
+async function draftMemoryFromSessionBound(sessionId) {
   const config = await readConfig();
   const provider = activeOpenAiProvider(config);
   if (!provider) return { ok: false, error: '存为记忆需要 provider 引擎(Claude 引擎请用手写表单直接保存)' };
@@ -1770,11 +1778,11 @@ async function draftMemoryFromSession(sessionId) {
   try { session = await loadSession(String(sessionId || '')); } catch { return { ok: false, error: 'session not found' }; }
   if (!session) return { ok: false, error: 'session not found' };
   const msgs = Array.isArray(session.messages) ? session.messages : [];
-  const recent = msgs.filter(m => !(m && m.meta && m.meta.origin === 'agent_wake')).slice(-8).map(m => {   // 后台代理唤醒通知不是用户的话
-    const role = m && m.role === 'assistant' ? 'AI' : (m && m.role === 'user' ? '用户' : '');
+  const recent = (await Promise.all(msgs.filter(m => !(m && m.meta && m.meta.origin === 'agent_wake')).slice(-8).map(async m => {   // 后台代理唤醒通知不是用户的话
+    const role = m && m.role === 'assistant' ? 'AI' : (m && m.role === 'user' ? (m.steered || memoryUsersWords(m) ? '用户' : '管家') : '');
     if (!role) return '';
-    return role + ': ' + String((m && m.content) || '').replace(/\s+/g, ' ').trim().slice(0, 800);
-  }).filter(Boolean).join('\n');
+    return role + ': ' + await memoryExcerpt(String((m && m.content) || '').replace(/\s+/g, ' ').trim(), 800);
+  }))).filter(Boolean).join('\n');
   if (!recent.trim()) return { ok: false, error: '本会话没有可参考的对话内容' };
   const instruction = [
     '你是一个把「一次会话里沉淀出来的、值得长期记住的经验/项目惯例/教训」抽象成一条可复用记忆的助手。',
@@ -1804,7 +1812,7 @@ async function draftMemoryFromSession(sessionId) {
       }
     } catch { /* 记账绝不可影响起草 */ }
     if (!sc.ok) { if (attempt === 1) return { ok: false, error: sc.error }; continue; }
-    const draft = parseMemoryDraft(sc.content);
+    const draft = parseMemoryDraft(await memoryAnswerInWords(session.id, sc.content));
     if (draft) return { ok: true, draft: { ...draft, sourceSessionId: session.id } };
   }
   return { ok: false, error: '模型未能产出合法的记忆 JSON,请稍后再试或手动编辑' };
@@ -1814,21 +1822,44 @@ async function draftMemoryFromSession(sessionId) {
 function parseMemoryDraft(text) {
   // 已经是对象(工具入参)就直接用:修前 workbench_memory_propose 把 args 先 JSON.stringify 再按自由文本解析,
   // 正文里带 ``` 代码块时围栏正则在 JSON 串里截出半截,报「name and body are required」。
-  if (text && typeof text === 'object') return memoryDraftFromObject(text);
+  return memoryDraftFromObject(text && typeof text === 'object' ? text : memoryAnswerJson(text));
+}
+function memoryAnswerJson(text) {
   let s = String(text || '').trim();
   const fence = s.match(/```(?:json)?\s*([\s\S]*?)```/i);
   if (fence) s = fence[1].trim();
   const first = s.indexOf('{'), last = s.lastIndexOf('}');
   if (first >= 0 && last > first) s = s.slice(first, last + 1);
-  return memoryDraftFromObject(safeJsonParse(s, null));
+  return safeJsonParse(s, null);
 }
+// 模型写回来的 JSON,代号换回用户的原话。隐私保护开着时模型看到的、写回来的都是代号,代号只在这条线程里认得:原样存成记忆,同一个
+// 文件夹的其它线程就每一句话都发不出去。先换再按字段裁长度(一个代号 54 个字,裁掉半截就谁也认不出来);模型自己编的代号换不回来,
+// 当作没写出合法的 JSON。
+// 有的值只因为旁边写着「密码:」「客户姓名:」才受保护。记忆里没有那句上下文,别的线程就会把它原样发出去。所以每个换回来的值在每一栏
+// (按存下来的样子;没写说明时清单拿正文第一段顶上,也算一栏)都要单独认得出来,这条线程学到的东西不算;有一处认不出来就不出卡、不起草。
+async function memoryAnswerInWords(sessionId, text) {
+  const raw = memoryAnswerJson(text), code = /\[\[RUYI_PVT:[A-Z]+:[a-f0-9]{32}\]\]/g;
+  if (!raw || typeof raw !== 'object') return null;
+  try {
+    const values = new Map(), words = { ...raw };
+    for (const one of new Set(JSON.stringify(raw).match(code) || [])) values.set(one, String(await PrivacyGateway.restoreHistory(sessionId, one, false)));
+    // 逐个原样换:整份交给网关换的话,一栏本身是 JSON 时换回来的值会带上转义,下面就对不上了。
+    for (const key of ['name', 'description', 'body', 'reason']) if (raw[key] != null) words[key] = String(raw[key]).replace(code, one => values.get(one));
+    const fields = [fmVal(words.name), fmVal(words.description), String(words.body ?? '').trim(), firstParaDesc(String(words.body ?? ''))];
+    if (fields.some(field => field.includes('[[RUYI_PVT:'))) return null;   // 残缺的代号换不回来
+    const hidden = [...values.values()].flatMap(value => [value, value.trim(), fmVal(value)]);
+    return fields.every(field => PrivacyGateway.protectedAlone(field, hidden)) ? words : null;
+  } catch { return null; }
+}
+// 一栏的长度限制落在受保护的值中间时退到它前面:半个号码谁也认不出来。
+const memoryField = (value, limit) => sessionTextPrefix(value, limit);
 function memoryDraftFromObject(raw) {
   if (!raw || typeof raw !== 'object') return null;
-  const name = fmVal(raw.name).slice(0, 120);
+  const name = memoryField(fmVal(raw.name), 120);
   const body = String(raw.body || '').trim();
   if (!name || !body) return null;
   const type = MEMORY_TYPES.has(raw.type) ? raw.type : 'reference';
-  const description = fmVal(raw.description).slice(0, 400);
+  const description = memoryField(fmVal(raw.description), 400);
   return { name, description, type, body };
 }
 
@@ -1847,8 +1878,8 @@ function memoryProposalPrefilter(session) {
     if (messages[i] && messages[i].role === 'user' && !messages[i].steered) { user = messages[i]; break; }
   }
   if (!user) return { eligible: false, reason: 'no_user' };
-  // 这一回合是后台代理唤醒起的:「用户消息」是工作台的系统通知,不是用户说的话 —— 没有可提炼的用户诉求。
-  if (user.meta && user.meta.origin === 'agent_wake') return { eligible: false, reason: 'agent_wake_turn' };
+  // 这一回合不是用户说话起的(后台代理唤醒、管家递话……):没有可提炼的用户诉求。
+  if (!memoryUsersWords(user)) return { eligible: false, reason: user.meta?.origin === 'agent_wake' ? 'agent_wake_turn' : 'not_the_users_words' };
   const userText = String(user.content || '').replace(/\s+/g, ' ').trim();
   const assistantText = String(assistant.content || '').replace(/\s+/g, ' ').trim();
   const turnSeq = Math.max(0, Math.floor(Number(assistant.turnSeq != null ? assistant.turnSeq : session && session.turnSeq) || 0));
@@ -1878,23 +1909,18 @@ function memoryProposalPrefilter(session) {
 }
 
 function parseMemoryProposalDecision(text) {
-  let s = String(text || '').trim();
-  const fence = s.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  if (fence) s = fence[1].trim();
-  const first = s.indexOf('{'), last = s.lastIndexOf('}');
-  if (first >= 0 && last > first) s = s.slice(first, last + 1);
-  const raw = safeJsonParse(s, null);
+  const raw = text && typeof text === 'object' ? text : memoryAnswerJson(text);
   if (!raw || typeof raw !== 'object' || raw.decision !== 'propose') return null;
   const confidence = Number(raw.confidence);
   if (!Number.isFinite(confidence) || confidence < 0.82) return null;
   if (raw.durability !== 'durable') return null;
-  const name = fmVal(raw.name).slice(0, 120);
-  const description = fmVal(raw.description).slice(0, 400);
-  const body = String(raw.body || '').trim().slice(0, 4000);
+  const name = memoryField(fmVal(raw.name), 120);
+  const description = memoryField(fmVal(raw.description), 400);
+  const body = memoryField(String(raw.body || '').trim(), 4000);
   if (!name || !description || !body) return null;
   const type = MEMORY_TYPES.has(raw.type) ? raw.type : 'reference';
   const scope = raw.scope === 'global' ? 'global' : 'project';
-  const reason = fmVal(raw.reason).slice(0, 240);
+  const reason = memoryField(fmVal(raw.reason), 240);
   return { name, description, body, type, scope, reason, confidence };
 }
 
@@ -2019,13 +2045,20 @@ async function readMemoryReviewSession(sid) {
     const { head, messages, complete } = tail;
     const view = { id: head.id, turnSeq: head.turnSeq, cwd: head.cwd, messages };
     const assistant = messages.findLastIndex(m => m?.role === 'assistant');
-    if (complete || (assistant >= 0 && messages.slice(0, assistant).some(m => m?.role === 'user' && !m.steered)
-        && memoryRecentUserTexts(view, 3).length === 3)) return view;
+    const asked = assistant >= 0 && messages.slice(0, assistant).findLast(m => m?.role === 'user' && !m.steered);
+    // 不是用户说话起的回合,预筛只看到这里就会说「不」,不必为它把整条长线程读进来。
+    if (complete || asked && (!memoryUsersWords(asked) || memoryRecentUserTexts(view, 3).length === 3)) return view;
   }
   return loadSession(sid, 0, 0, SESSION_LOAD_OMIT_PROVIDER);
 }
 
-async function proposeMemoryFromSessionUnlocked(sessionId) {
+// 给审稿 / 起草看的一段原文。隐私保护开着时先认出要保护的内容再裁(与起名 threadBriefOnce 同一做法):先裁的话,切口上的半个密钥、
+// 半个号码谁也认不出来,就原样发出去了。
+async function memoryExcerpt(text, limit) {
+  if (!text || !PrivacyGateway.active()) return text.slice(0, limit);
+  return PrivacyGateway.sliceSource(await PrivacyGateway.projectSource(text, true), 0, Math.min(text.length, limit)).text;
+}
+async function proposeMemoryFromSessionUnlocked(sessionId, judge) {
   if (activeChildren.has(String(sessionId || ''))) return { ok: true, proposal: null, reason: 'turn_active' };
   let session;
   try { session = await readMemoryReviewSession(String(sessionId || '')); } catch { return { ok: true, proposal: null, reason: 'session_unavailable' }; }
@@ -2046,6 +2079,7 @@ async function proposeMemoryFromSessionUnlocked(sessionId) {
     if (!await memoryProposalTargetsAllowed(state.current.proposal, session.id, session.cwd)) return unavailableMemoryReview(state.current.id);
     return { ok: true, proposal: state.current.proposal, proposalId: state.current.id, replayed: true, reason: 'tool_proposal' };
   }
+  if (!judge) return { ok: true, proposal: null, reason: 'nobody_spoke' };
   const gate = memoryProposalPrefilter(session);
   if (!gate.eligible) return { ok: true, proposal: null, reason: gate.reason };
   // 用户说过「记住」、还没确认的卡不给自动候选让位(修前下一回合的冷却就把它清空了)。放了 10 回合没人理才让。
@@ -2065,9 +2099,10 @@ async function proposeMemoryFromSessionUnlocked(sessionId) {
     return { ok: true, proposal: null, reason: 'cooldown' };
   }
   const config = await readConfig();
-  const provider = activeOpenAiProvider(config);
-  // 不把 Claude 会话内容悄悄转发到另一个供应商。当前仅在同一活动 provider 可做辅助判断时启用；否则静默跳过。
+  // 不把会话内容悄悄转发到另一个供应商:只由答这一回合的那个 provider(连同那个模型)判断,不管设置里此刻选着谁。
+  // Claude Code / Kimi Code 的回合没有这样一个端点可问,静默跳过;模型自己提的候选(上面 source:'tool')不受影响。
   const latestAssistant = session.messages.findLast(m => m && m.role === 'assistant');
+  const provider = latestAssistant?.engine === 'openai' ? activeOpenAiProvider(configForSessionEngineRoute(config, { engineRoute: { engine: 'openai', providerId: latestAssistant.providerId, model: latestAssistant.model } })) : null;
   if (!provider || !latestAssistant || latestAssistant.engine !== 'openai' || String(latestAssistant.providerId || '') !== String(provider.id || '')) return { ok: true, proposal: null, reason: 'same_engine_judge_unavailable' };
   const cwd = normalizeCwd(session.cwd, config.defaultWorkspace);
   const registry = await loadMemoryRegistry(cwd).catch(error => { if (memoryBodyIsWorkDataError(error)) throw error; return []; });
@@ -2081,7 +2116,7 @@ async function proposeMemoryFromSessionUnlocked(sessionId) {
     'scope 默认 project；只有明确跨项目都成立的个人长期偏好才用 global。禁止输出 Markdown 围栏或其它文字。',
   ].join('\n');
   // 不把无关记忆索引发给模型：重复检查在本地完成。JSON 封装避免候选文本伪造围栏/角色边界。
-  const judgeInput = JSON.stringify({ user: gate.userText.slice(0, 2200), assistant: gate.assistantText.slice(0, 2600) });
+  const judgeInput = JSON.stringify({ user: await memoryExcerpt(gate.userText, 2200), assistant: await memoryExcerpt(gate.assistantText, 2600) });
   // A new user turn can start while the auxiliary check is being prepared. Never
   // surface a proposal against a conversation that has already moved on.
   if (activeChildren.has(session.id)) return { ok: true, proposal: null, reason: 'turn_active' };
@@ -2098,7 +2133,9 @@ async function proposeMemoryFromSessionUnlocked(sessionId) {
     || Number(latestCompletedAssistant && latestCompletedAssistant.turnSeq) !== Number(gate.turnSeq)) {
     return { ok: true, proposal: null, reason: latestSession ? 'conversation_advanced' : 'session_deleted' };
   }
-  const proposal = sc && sc.ok ? parseMemoryProposalDecision(sc.content) : null;
+  // 没问成(断网、超时、隐私拦下)不算「模型看过了说不要」:这一回合不记账,等着的卡也不动。
+  if (!sc || !sc.ok) return { ok: true, proposal: null, reason: 'judge_unavailable' };
+  const proposal = parseMemoryProposalDecision(await memoryAnswerInWords(session.id, sc.content));
   state.lastEvaluatedTurn = gate.turnSeq;
   state.current = null;
   const sourceText = gate.userText + ' ' + gate.assistantText;
@@ -2123,19 +2160,25 @@ async function proposeMemoryFromSessionUnlocked(sessionId) {
   return { ok: true, proposalId: id, proposal: safeProposal };
 }
 
-async function proposeMemoryFromSession(sessionId) {
+// 回合收尾时由 10b 起(每条线程一样,不管谁在看)。judge:false = 这一回合没有用户说话,只认模型自己提的候选。
+async function proposeMemoryFromSession(sessionId, { judge = true } = {}) {
   const sid = safeSessionId(sessionId);
   if (!sid) return { ok: true, proposal: null, reason: 'invalid_session' };
   if (memoryProposalInFlight.has(sid)) return memoryProposalInFlight.get(sid);
-  const work = proposeMemoryFromSessionUnlocked(sid).catch(() => ({ ok: true, proposal: null, reason: 'proposal_failed' }));
+  // 这是一段脱离回合的后台活,与起名(06 threadBriefOnce)同一做法:自己领一张新的维护准入 —— 回合那一张此刻已经用完,沿用它会被判成
+  // stale continuation(隐私模式下发不出请求),维护也不会等它;正在维护就不看,绝不绕过维护闸门。隐私策略按这条线程自己绑。
+  const hooks = WorkDataMaintenanceHooks;
+  if (typeof hooks.accepting === 'function' && !hooks.accepting()) return { ok: true, proposal: null, reason: 'maintenance' };
+  const look = () => PrivacyGateway.withPolicy(sid, () => proposeMemoryFromSessionUnlocked(sid, judge));
+  const work = (async () => typeof hooks.fresh === 'function' ? hooks.fresh('memory-proposal', look) : look())().catch(() => ({ ok: true, proposal: null, reason: 'proposal_failed' }));
   memoryProposalInFlight.set(sid, work);
   try { return await work; }
   finally { if (memoryProposalInFlight.get(sid) === work) memoryProposalInFlight.delete(sid); }
 }
 
-// 只读回放:线程打开 / 页面刷新后,前端用它把「服务端仍待确认」的候选卡画回来(修前卡片只在回合刚结束那一刻画一次,
-// 刷新、切线程、回合被中断之后就没了,候选却一直 pending 到下一回合被顶掉)。与 proposeMemoryFromSession 的区别:
-// 不跑自动审稿(零辅助调用、零 token)、不写任何状态、不看回合序号 —— 只要还是这个项目的 pending 就原样给回去。
+// 页面要的那张卡:回合刚结束、打开线程、刷新之后都走这里。不跑自动审稿(零辅助调用、零 token)、不写任何状态、不看回合序号 ——
+// 只要还是这个项目的 pending 就原样给回去。回合收尾起的检查还没完时不等它(本机慢模型可能要一分钟,页面的连接数有限):
+// 有了卡由 memory.proposal 推送。
 function unavailableMemoryReview(id) {
   return { ok: true, proposal: { kind: 'unavailable' }, proposalId: id, replayed: true, reason: 'selection_changed' };
 }
@@ -2165,7 +2208,7 @@ async function decideMemoryProposal(sessionId, proposalId, decision) {
 
 async function decideMemoryProposalUnlocked(sid, proposalId, decided) {
   const state = await readMemoryProposalState(sid);
-  if (!state.current || state.current.id !== String(proposalId || '') || state.current.status !== 'pending') return { ok: false, error: 'proposal not found' };
+  if (!state.current || state.current.id !== String(proposalId || '') || state.current.status !== 'pending') return { ok: false, errorCode: 'memory.proposal_gone', error: 'proposal not found' };
   const p = state.current.proposal || {};
   let status = decided;
   if (p.kind === 'memory_batch') {
@@ -2192,7 +2235,7 @@ async function decideMemoryProposalUnlocked(sid, proposalId, decided) {
 // 只认这两个字段、只对勾上的条目生效;没给的条目按提议原值(scope 取 proposal 上的最终 scope;core 沿用弹窗默认:不进核心)。
 async function applyMemoryBatchProposal(sid, proposalId, cwd, accept, overrides) {
   const state = await readMemoryProposalState(sid);
-  if (!state.current || state.current.id !== proposalId || state.current.status !== 'pending') return { ok: false, error: 'proposal not found' };
+  if (!state.current || state.current.id !== proposalId || state.current.status !== 'pending') return { ok: false, errorCode: 'memory.proposal_gone', error: 'proposal not found' };
   if (state.current.projectKey && state.current.projectKey !== projectKeyForCwd(cwd)) return { ok: false, conflict: true, error: '候选来源项目已变化，请回到原项目后再操作' };
   if (!Array.isArray(accept)) return { ok: false, error: 'accept (indexes of the items the user confirmed) is required for a batch proposal' };
   const p = state.current.proposal;
@@ -2269,7 +2312,7 @@ async function applyMemoryRelationProposal(sessionId, proposalId, cwd, opts = {}
 
 async function applyMemoryRelationProposalUnlocked(sid, proposalId, cwd, opts) {
   const state = await readMemoryProposalState(sid);
-  if (!state.current || state.current.id !== String(proposalId) || state.current.status !== 'pending') return { ok: false, error: 'proposal not found' };
+  if (!state.current || state.current.id !== String(proposalId) || state.current.status !== 'pending') return { ok: false, errorCode: 'memory.proposal_gone', error: 'proposal not found' };
   if (state.current.projectKey && state.current.projectKey !== projectKeyForCwd(cwd)) return { ok: false, conflict: true, error: '候选来源项目已变化，请回到原项目后再操作' };
   const p = state.current.proposal || {};
   const kind = p.kind || 'memory';
@@ -2381,7 +2424,7 @@ async function saveConfirmedNewMemory(sessionId, proposalId, input, cwd) {
     const { current } = state;
     if (!current || current.id !== proposalId || current.status !== 'pending' ||
         (current.proposal?.kind && current.proposal.kind !== 'memory'))
-      return { ok: false, missingProposal: true, error: 'single memory proposal not found' };
+      return { ok: false, missingProposal: true, errorCode: 'memory.proposal_gone', error: 'single memory proposal not found' };
     if (current.projectKey && current.projectKey !== projectKeyForCwd(cwd))
       return { ok: false, conflict: true, error: '候选来源项目已变化，请回到原项目后再保存' };
     const session = await loadSession(sid);
@@ -2437,7 +2480,7 @@ function buildMemoryPromptSection(entries, engine, config, conflicts, opts) {
   const body = [];
   let anySuperseded = false;
   for (const m of mems) {
-    const desc = fence(String(m.description || '').replace(/\s+/g, ' ').trim().slice(0, 160));
+    const desc = fence(sessionTextPrefix(String(m.description || '').replace(/\s+/g, ' ').trim(), 160));   // 裁在半个号码上的话,那半个谁也认不出来
     const name = fence(String(m.name || m.id));
     let line = '- ' + name + ' [' + m.id + '](' + (byId ? m.scope : m.file) + '):' + desc;
     if (conflictMap && conflictMap.has(m.id)) {

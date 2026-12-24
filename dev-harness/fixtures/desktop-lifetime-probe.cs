@@ -42,6 +42,13 @@ namespace RuyiDesktop
                 if(tray=="hang"){Thread.Sleep(Timeout.Infinite);return false;}
                 uint owner;return id==7&&System.IO.File.Exists(tray)&&GetWindowThreadProcessId(at,out owner)!=0&&owner.ToString()==System.IO.File.ReadAllText(tray).Trim();
             };
+            // Windows gives the number of a parent that is gone to a later program. "child file|later file": the later one gets it here.
+            string[] reused=(Environment.GetEnvironmentVariable("RUYI_TEST_REUSED_PARENT")??"").Split('|');
+            var parentsNow=DesktopLifetimeHost.ParentsNow;
+            if(reused.Length==2)DesktopLifetimeHost.ParentsNow=delegate
+            {
+                var rows=parentsNow();rows[int.Parse(System.IO.File.ReadAllText(reused[0]))]=int.Parse(System.IO.File.ReadAllText(reused[1]));return rows;
+            };
             var server=new ServerHost();server.Observed+=delegate(string value){lock(output)Console.WriteLine(value);};
             if(outer!=null)server.Observed+=outer.Observe;
             bool window=mode=="window";var ready=new ManualResetEvent(false);var complete=new ManualResetEvent(false);ShellForm form=null;

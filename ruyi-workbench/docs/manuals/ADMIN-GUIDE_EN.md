@@ -45,10 +45,14 @@ and run doctor after applying one. An overlay's `minHostVersion` is the version 
 (`tools/build-overlay.js`), and precheck accepts only a host at exactly that version: older, newer, or unknown hosts
 are refused (as of 2026-09-19; before that only older hosts were refused, so a newer host could take an older
 overlay, a partial downgrade). A cross-version upgrade such as 2.7.0 → 2.8.0 uses the new full package instead
-(section 8.3). The launcher (`Start-Workbench.cmd`, `Ruyi.exe`) and the ACC components are not in overlays; they
-change only with a full package. Rolling an overlay back also deletes the files that apply added (recorded as
-`.overlay-added.json` in the backup). Wave 107's P1 drill confirmed this on real packages: the 2.8.0 overlay reports
-`version incompatible` against a 2.7.0 install and writes nothing.
+(section 8.3). Wave 107's P1 drill confirmed this on real packages: the 2.8.0 overlay reports `version incompatible`
+against a 2.7.0 install and writes nothing. Rolling an overlay back also deletes the files that apply added (recorded as
+`.overlay-added.json` in the backup).
+
+These parts are not in overlays and change only with a full package: the launcher (`Start-Workbench.cmd`, `Ruyi.exe`),
+the ACC components, the converter (the `converter` folder and `Convert-Encrypted-Data.cmd`; "Turn into normal data" and
+"Move back" on the backup page run it too), the bundled Node runtime, the local semantic model with its runtime
+(`semantic-runtime`), and the documents including this guide (`docs`).
 
 The package layout is `Manage-Overlay.cmd` (thin wrapper) → `Manage-Overlay.ps1` → `payload\` (the files to land
 plus `update-manifest.json`, which carries a sha256 per file and `minHostVersion`). Six actions; `precheck` and
@@ -69,8 +73,12 @@ writes the `.overlay-applied.json` marker and appends a `.overlay-audit.jsonl` e
 sha256** (the verify result decides the top-level `ok` and the audit `result`, `ok` or `verify_failed`), and keeps
 only the five most recent backups. `rollback` restores the latest backup (it **refuses** while the service is
 running unless you stop it first; `-Force` skips the port refusal, and the API path passes it automatically because
-the API runs inside the service, so the restored files are loaded on restart). Before applying, the script warns if
-it finds a workbench on port 8765 / 8799, because the new `server.js` does not take effect while the old one runs.
+the API runs inside the service, so the restored files are loaded on restart). **Since 3.1 `rollback` also refuses when
+the backup holds another `app\server.js` than the installed one**: keys and data may already be stored in a form that the
+other program cannot read. `-Force` does not skip this check, and most overlays change `server.js`. To go back from such
+an overlay, stop Ruyi and use the full package together with a data backup from before the overlay. So back up the data
+before you apply one. Before applying, the script warns if it finds a workbench on port 8765 / 8799, because the new
+`server.js` does not take effect while the old one runs.
 
 **Precheck refuses in four cases**: ① path escape (a manifest entry containing `..`, a drive letter or an absolute
 path, which would be a zip-slip write); ② integrity (every payload file's sha256 must equal the manifest, which
@@ -91,7 +99,7 @@ again without the idempotence precheck calling it "already applied". Build an ov
 (`POST /api/overlay/precheck|apply|rollback` and `GET /api/overlay/status`) and does not carry a second PowerShell
 implementation: pick a zip (native file picker) → preview (added / overwritten / unchanged / removed, host and
 minimum-version compatibility) → confirm apply → a "restart needed" prompt → on failure a recovery card (one-click
-rollback) with the audit tail. The command line remains the rescue path.
+rollback, with the refusals described above) with the audit tail. The command line remains the rescue path.
 
 After applying, open `http://127.0.0.1:<port>/health`: it should return `{"ok":true,...}`, and the
 `overlay-integrity` item in Diagnostics should read `verified`.
@@ -102,11 +110,12 @@ The data root defaults to .ruyi-workbench under the user profile (called .win-cl
 Resolution order in `dataRoot()`:
 
 ```
-RUYI_HOME  →  WIN_CLAUDE_WORKBENCH_HOME (legacy name, read-only)  →  ~/.ruyi-workbench (default)
+RUYI_HOME  →  WIN_CLAUDE_WORKBENCH_HOME (legacy name, read-only)  →  the place in boot-root-v1.json  →  ~/.ruyi-workbench (default)
 ```
 
-`RUYI_HOME` wins and the legacy variable is still recognised, so existing deployments keep working. **Since 3.0 the
-default directory is renamed**: on the first `serve` start (with no data-root variable set) the old default
+`%USERPROFILE%\.ruyi\boot-root-v1.json` is written when somebody switches to restored or converted data; see "Backup,
+restore and where the data is". `RUYI_HOME` wins and the legacy variable is still recognised, so existing deployments
+keep working. **Since 3.0 the default directory is renamed**: on the first `serve` start (with no data-root variable set) the old default
 `~/.win-claude-workbench` is moved to `~/.ruyi-workbench` and a directory junction is left at the old path, so scripts,
 scheduled tasks and Claude CLI registrations that hard-code the old path keep working. If the old directory has a
 running instance, or cannot be moved (in use, permissions), that start keeps using the old directory, logs one
@@ -122,8 +131,9 @@ $env:RUYI_HOME = "D:\workbench-data"
 ```
 
 Beside the data root there can be a folder `<data root>-components` with the files of components that come with the workbench,
-such as the lines and sounds of local voice. It is not encrypted and not part of the export and restore of work data. Back it
-up separately if you need it.
+such as the lines and sounds of local voice. It is not encrypted. The backup of 3.2 includes it (see
+"Backup, restore and where the data is"); old recovery packages do not, and when you copy the data root by hand, take this
+folder along.
 
 ### Port
 
@@ -136,6 +146,120 @@ Each data directory permits one service. Ownership is acquired before startup re
 Windows 10 / 11 (or Windows Server); Node ≥ 20 (a packaged exe carries its own runtime); no public internet and no
 `npm install` are required. Desktop control, OCR and visual matching also need the Python desktop MCP (see "Desktop MCP
 and honest metering").
+
+### Backup, restore and where the data is (3.2)
+
+Chapter 11 of the [user guide](USER-GUIDE_EN.md) explains the page. This section has what you need for deployment and
+troubleshooting.
+
+**There is no automatic backup.** Somebody has to press the button, and there is no command for scripts. For a scheduled copy,
+quit Ruyi first and then copy two folders: `<data root>` and `<data root>-components`. Do not copy them while Ruyi is running;
+the files may not fit together.
+
+Such a copy works directly only in the **same Windows account**. With credential encryption, a bot, or data that 3.1 encrypted,
+the keys are locked to that account, and on another computer Ruyi may refuse to start with the copy. To be safe against a lost
+disk or for a new computer, also make a backup with a password.
+
+**The backup file**
+
+- Without a password: `Ruyi-<date>-<time>.tar.gz`, an ordinary archive. **Its content is plain text**, including the model keys in
+  `config.json` unless credential encryption is on.
+- With a password: `Ruyi-<date>-<time>.ruyi-backup`, AES-256-GCM with a key made from the password by scrypt (N=2^17). Only this
+  kind carries the credential vault and the bot secrets in a form that opens on another computer.
+- The time in the file name is UTC.
+- Inside: `data/` is the data, `components/` the works of components, and `ruyi-backup/index.ndjson` the list with path, size and
+  SHA-256 on each line. A path may occur twice; the later one counts. On a computer without a Chinese code page the `tar` that
+  comes with Windows leaves out files with Chinese names; use 7-Zip or the like when you unpack by hand.
+- The page lists only the first gaps; the complete list is in `ruyi-backup/end.json` in the archive.
+- Not included: `webcache` and `agent-worktrees` (both can be ticked), `desktop/EBWebView`, `.work-data` (except the generation
+  in use, which is `data/`), `gemma2-resident-owners`, `runtime.json`, `mcp-host-v1.json`, `last-start-error.json`, `generated/workbench.mcp*.json`, temporary files, and a
+  `work-data-key-v1.json` that is no longer used.
+- Limit: 500,000 files in one backup. Measured with 2 GB in 50,000 files: about 3 minutes to back up and 5.5 minutes to restore,
+  on a development computer that was busy with other work.
+
+**A new computer or a new Windows installation**
+
+1. Make a backup **with a password** on the old computer.
+2. Install 3.2 or newer on the new one and open it once.
+3. Restore into a new folder, switch, and open Ruyi again.
+4. Turn on scheduled tasks and bots in the settings. Do not keep Ruyi running on the old computer, or things are done twice.
+5. Set up connections to Ruyi in other programs (for example Claude Code) again. Project folders have to be copied separately.
+
+If a backup without a password is restored and the vault or the bot secrets are locked to the former Windows account, the files
+concerned go to `locked-from-backup`, and the keys have to be entered again. Otherwise the service would refuse to start. If
+privacy protection before sending was used, the list of code names of old threads (`privacy-scopes`) is in there too, and
+entering the keys again does not bring it back. So use a backup with a password for a new computer.
+
+**Where the data really is**
+
+The top of the page shows the place in use. Without `RUYI_HOME`, a place that was switched to after a restore is recorded in
+`%USERPROFILE%\.ruyi\boot-root-v1.json`; without that file the default applies. With `RUYI_HOME` set, the program cannot switch by
+itself, and the page names the folder to put into the variable.
+
+| Name | What it is |
+|---|---|
+| `<place>-restored-<date>`, `<place>-plain-<date>` | targets that the page suggests for a restore or a conversion |
+| `<place>-old-<date>-<time>` (UTC) and `…-components` next to it | earlier data that a move or a conversion in place put aside, and its works. After a conversion this is the encrypted original; if there were gaps, the only key is here too |
+| `…-old-…-between` | what another version saved while a move was not finished |
+| `….incomplete`, `….incoming-<8 characters>`, `….partial` | a restore, a move or a backup that was not finished; not to be used as data |
+| `….removing` | an old copy whose removal was interrupted; remove it again on the page |
+| `%USERPROFILE%\.ruyi\data-old-copies-v1.json` | the list of old copies |
+| `%USERPROFILE%\.ruyi\data-move-<16 characters>.json` | a move in progress. **Do not delete it**; the next start needs it to finish |
+| `<data root>\data-origin-v1.json` | former places of the data; attachments in old threads, works of components and unmerged work copies of helpers are found with it |
+
+Remove `…-old-…` folders only under "Old copies of the data" on the page, not in Explorer. While a move is not finished, such a
+folder can be the data itself, and what the page refuses to remove holds something that exists nowhere else. Settings and keys in
+a copy that can be ticked are not compared; check them before you remove it.
+
+**Moving back to the usual place** is offered only in the simple case: no links, everything on one disk, no other Ruyi at work
+there, and not in the desktop window with `RUYI_HOME`. If the program is ended half way, the next start finishes
+the move or takes everything back (a real power failure was not tested). If a program has one of the folders open, it may be unable to do either; then see
+the table below.
+
+**Messages with which a start stops** (no data was changed and no folder was made)
+
+| The message says | What to do |
+|---|---|
+| The last move could not be finished; a program has files open | Close that program or restart the computer, then open Ruyi |
+| The record of the last move cannot be opened | The same |
+| The data folder has just been moved; nothing was started | Open Ruyi again |
+| The record of the last move is damaged and the data folder is not in its place | Give the latest `…-old-…` folder without `components` its former name, then open Ruyi |
+
+If the registered disk is not connected, Ruyi starts with the default place and says so at the top. Close Ruyi, connect the disk
+and open it again.
+
+**Data that 3.1 encrypted**
+
+`Convert-Encrypted-Data.cmd` is in the program folder. It does not need Ruyi to run, uses no network and only reads the original.
+Unattended use:
+
+```powershell
+.\Convert-Encrypted-Data.cmd --yes --from D:\old-data --to D:\new-data --switch
+.\Convert-Encrypted-Data.cmd --yes --package D:\package.ruyi-backup --to D:\new-data --password-file D:\password.txt
+```
+
+Exit code 0 = complete; 2 = finished with gaps, each listed in `conversion-report.txt` in the new folder; 1 = not done.
+
+- If the key is locked to another Windows account, add `--key-package <package> --password-file <file>`. The password file is
+  plain text; delete it afterwards.
+- If something cannot be opened, the program stops with exit code 1 and leaves no new folder. To go on without it, add
+  `--accept-unreadable`.
+- `--switch` makes Ruyi use the new data from the next start, **also when there are gaps (exit code 2)**. Leave it out if a
+  script is to look at the result first. With `RUYI_HOME` it has no effect; the program names the folder to put into the variable.
+- After a double click the program asks step by step, in Chinese. Where it asks for the data folder, the file of an old recovery
+  package can be given instead.
+
+After exit code 2 keep the original
+folder: what could not be taken along is there, and so is the only key. Old recovery packages lack the HyperLink records, the
+working copies of agents and the works of components, so convert the folder rather than a package while you still have it.
+
+**Versions**
+
+3.1 cannot open a backup made by 3.2. Do not let an old and a new version take turns on the same data, least of all while a move
+is not finished.
+
+**Log entries**: `data_backup_job` (result and duration of each job), `data_backup_failed` and `data_converter_failed`, in
+`<data root>\logs`.
 
 ## 2. Engine integration
 
@@ -529,22 +653,26 @@ Skills, workbench memories and inter-node messages can come from **untrusted sou
   automatic write (the poisoning defence). Storage is `dataRoot/memory/{global,project/<projectKey>}`, where
   `projectKey` is a truncated sha256 of the normalized (win32 lowercased) cwd, so case differences do not split it.
 
-### Privacy and recovery capabilities (3.1 release candidate)
+### Privacy and recovery capabilities (since 3.1)
 
-Credential encryption and redaction before sending are part of the 3.1 release candidates. The 3.0 packages do not include them. Open Local privacy protection in settings or More → Privacy protection in the composer. Both default to off on a new install; upgrades preserve choices. Encryption protects local configuration secrets. Redaction substitutes reversible tokens in model/tool text, requires explicit opt-in to credential encryption, and keeps existing tool permissions. Local encryption currently depends on Windows account protection; automatic unlocking on another machine is not guaranteed.
+Credential encryption and redaction before sending are available since 3.1. Open Local privacy protection in settings or More → Privacy protection in the composer. Both default to off on a new install; upgrades preserve choices. Encryption protects local configuration secrets. Redaction substitutes reversible tokens in model/tool text, requires explicit opt-in to credential encryption, and keeps existing tool permissions. Local encryption currently depends on Windows account protection; automatic unlocking on another machine is not guaranteed.
 
 The basic/enhanced/strict profiles protect credentials, add personal information, then add explicitly marked confidential content. Technical information is separate. Custom terms, fields and regex rules support local trials using the unsaved draft without a cloud-model call; save to apply changes. Recognition does not guarantee protection against every meaning, encoding or script-derived output.
 
 Tool registration no longer grants original-value disclosure. Supported local file, text-search and session operations restore only authorized fields for a bound recipient and purpose, keeping existing permissions without extra routine passwords or confirmations. Permission edits and policy or destination changes are rechecked. Unadapted scripts, arbitrary HTTP, MCP inputs and network-drive recipients cannot obtain originals merely by registering a tool; no-reference and off calls retain existing behavior. This does not prevent arbitrary scripts from reading files or networking and is not OS isolation. See the [current contract](../../../docs/optimization-plan/84-privacy-tool-transport-and-profiles-31.md) for support limits.
 
-A credential recovery package uses an independent password and merges only supported provider, connector and related credential settings. It **does not restore chats, privacy rules or token mappings**. For another Windows account/machine, preserve the old data and preview/import into a separate new data root; do not overwrite the old root with a new master key. **Downgrading after encrypting data requires the complete pre-upgrade backup and matching old application.** Rolling back program files or importing a credential recovery package does not restore the original work data.
+A credential recovery package uses an independent password and merges only supported provider, connector and related credential settings. It **does not restore chats, privacy rules or token mappings**; to take everything to another computer, use a backup with a password ("Backup, restore and where the data is" in section 1). For another Windows account/machine, preserve the old data and preview/import into a separate new data root; do not overwrite the old root with a new master key. **Downgrading after encrypting data requires the complete pre-upgrade backup and matching old application.** Rolling back program files or importing a credential recovery package does not restore the original work data.
 
-M2-7 covers managed MCP text results, resources and bounded notifications in native turns; original-value inputs still require purpose adapters. M2-8 independent MCP passed this batch’s runtime validation: only a local connection explicitly created for a named app, limited to granted workspace file tools and safe summary resources, with no OS isolation. Direct access without issued credentials, protected CLI execution and original media remain unsupported. Encryption of all work data, including chats, attachments and indexes, is not complete.
+M2-7 covers managed MCP text results, resources and bounded notifications in native turns; original-value inputs still require purpose adapters. M2-8 independent MCP passed this batch’s runtime validation: only a local connection explicitly created for a named app, limited to granted workspace file tools and safe summary resources, with no OS isolation. Direct access without issued credentials and protected CLI execution remain unsupported.
+
+**Pictures, videos and recordings with redaction on.** The originals do not go to a model. Pictures are drawn again on this computer, and recognized sensitive text is covered in black; of a video the model gets at most four such stills at a time. This needs the Full package and a model that accepts pictures. A recording goes only to a ruyi-toolbox speech component on this computer whose registration file says `"sendsOut": false`. Before every piece of sound Ruyi asks the component's `/health` and compares the name and the version with the registration. Without this statement a component counts as one that may send, and gets no recording. A cloud recognizer never gets one. Components from the time of 3.1 do not have the statement; they have to be updated first, to a version that has it. It is a promise of the component's author, and Ruyi cannot check it. While redaction is on, dictated sentences are not sent to a language model for correction. The exact conditions are in the [component guide](../../../docs/architecture/ruyi-hyperlink-components_EN.md#while-privacy-protection-is-on).
+
+Encryption of all work data, including chats, attachments and indexes, is being withdrawn: as of 3.1.0 it can no longer be turned on, and a later version removes it. How to turn encrypted data into normal data is in "Data that 3.1 encrypted" in section 1.
 
 - App copy buttons use a protected copy bound to its source. For content without a verifiable source, literal copying requires the host to confirm protection is currently off; aliases are never restored by this fallback. The startup-failure diagnostic-copy button always produces a safe summary. Manual text selection and Ctrl+C remain under your control.
 - Review settings and Choose engine in a privacy error only open the relevant page; they do not disable protection or resend. Explicitly save recovered settings or select a native engine, then start a fresh request. If a result was withheld, check local changes or delivery status before repeating any operation.
 
-Independent MCP setup: start Ruyi and open a thread in the required workspace, or set the default workspace. Then open Settings → Tools & integrations → Integrations & MCP. Check the fixed directory displayed by the panel, configure grants for the named app, download the standard MCP JSON configuration once, and import it in that app. The directory stays fixed after the panel opens; switching threads does not update that panel or an issued connection’s workspace grant. Normal calls do not require setup again. The displayed directory matches the actual grant; ordinary local tools add no routine dialogs. Up to seven file tools and two fixed summary resources are intersected with existing workbench permissions; the ruyi://consumer/{kind} template covers only granted capabilities/workspace kinds, with subscribe/unsubscribe and update notifications for those two fixed resources. Updates are checked every 15 seconds through the existing connection, with bounded connection state; arbitrary resource URIs and binary paths remain unavailable. The JSON contains a dedicated access token, provided only in this one download and never recoverable from the connection list. Keep it in the target app configuration, not in chat or logs. Grants can be revoked; revocation or disconnect retires connection-owned aliases. Off does not remove authentication or workspace restrictions. No routine port entry or repeated password is needed. This is an application grant boundary; support is limited to the M2-8 scope described here. 3.1 remains unreleased; implementation and acceptance follow the [completion roadmap](../../../docs/optimization-plan/86-3.1-completion-and-privacy-roadmap.md).
+Independent MCP setup: start Ruyi and open a thread in the required workspace, or set the default workspace. Then open Settings → Tools & integrations → Integrations & MCP. Check the fixed directory displayed by the panel, configure grants for the named app, download the standard MCP JSON configuration once, and import it in that app. The directory stays fixed after the panel opens; switching threads does not update that panel or an issued connection’s workspace grant. Normal calls do not require setup again. The displayed directory matches the actual grant; ordinary local tools add no routine dialogs. Up to seven file tools and two fixed summary resources are intersected with existing workbench permissions; the ruyi://consumer/{kind} template covers only granted capabilities/workspace kinds, with subscribe/unsubscribe and update notifications for those two fixed resources. Updates are checked every 15 seconds through the existing connection, with bounded connection state; arbitrary resource URIs and binary paths remain unavailable. The JSON contains a dedicated access token, provided only in this one download and never recoverable from the connection list. Keep it in the target app configuration, not in chat or logs. Grants can be revoked; revocation or disconnect retires connection-owned aliases. Off does not remove authentication or workspace restrictions. No routine port entry or repeated password is needed. This is an application grant boundary; support is limited to the M2-8 scope described here.
 
 ## 4. Pro mode and diagnostics
 
@@ -906,7 +1034,7 @@ The integration accepts text from official QQ direct/group-mention events and Fe
 
 Enable Feishu Encrypt Key: the initial challenge must decrypt successfully and match the verification token. Message events require a valid raw-byte signature, timestamp and app/tenant identity. QQ challenge and message verification follow their separate protocol paths. Feishu long connections are a later stage; exposing the whole Ruyi site is not a substitute for a dedicated callback entry point.
 
-The data-root file `external-bots/state-v1.json` stores connection metadata, environment references, received messages, deduplication records, current Steward replies and execution/delivery states. It does not store bot credential values. Limits are 16 connections and 1000 messages. Marking read does not delete a message; a full inbox rejects new receipts. Do not delete the state file to clear it, as this loses configuration and deduplication evidence. Retention/archive management is a later stage; disable the connection, back up its state and assess volume first. Environment-based credentials must be supplied again after restoring a backup; locally saved credentials use a separate DPAPI ciphertext ledger and must be entered again if the destination cannot decrypt them.
+The data-root file `external-bots/state-v1.json` stores connection metadata, environment references, received messages, deduplication records, current Steward replies and execution/delivery states. It does not store bot credential values. Limits are 16 connections and 1000 messages. Marking read does not delete a message; a full inbox rejects new receipts. Do not delete the state file to clear it, as this loses configuration and deduplication evidence. Retention/archive management is a later stage; disable the connection, back up its state and assess volume first. Environment-based credentials must be supplied again after restoring a backup; locally saved credentials use a separate DPAPI ciphertext ledger and must be entered again if the destination cannot decrypt them. A backup with a password (3.2 or newer) takes the locally saved ones along.
 
 Corruption, unknown schemas and read/write failures reject receipt instead of rebuilding an empty ledger and acknowledging delivery. HTTPS, account permissions and actual platform traffic need their own integration check; offline protocol tests do not replace it. See repository document `docs/optimization-plan/66-external-bots-and-steward-channels.md` for the phased design.
 

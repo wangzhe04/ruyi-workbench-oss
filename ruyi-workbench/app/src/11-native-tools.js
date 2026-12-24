@@ -154,13 +154,17 @@ EventStreamHooks.forgetBackgroundJobs = (sessionId, jobIds) => withBackgroundJob
 });
 // Caller owns the journal write lock first (J → ledger). Keep ledger admission/credential
 // through file rollback; callback borrows J and its loaded guard session, never load/save here.
-EventStreamHooks.rewindBackgroundJobs = (sessionId, jobIds, rollback) => withBackgroundJobOperation(sessionId, async operation => {
-  const rows = await operation.read(), drop = new Set(jobIds);
+// discarded: the turns that are taken back. The news of a component job belongs to the turn that started it (row.work.turn), wherever it
+// stands in the conversation. When that turn stays, the row stays: the next save puts it back and the next turn tells it (again), so its id
+// comes back to be taken out of the ones already told.
+EventStreamHooks.rewindBackgroundJobs = (sessionId, jobIds, rollback, discarded = null) => withBackgroundJobOperation(sessionId, async operation => {
+  const rows = await operation.read(), drop = new Set(jobIds), stays = [];
+  if (discarded) for (const row of rows) if (drop.has(row.id) && row.kind === 'component' && Number(row.work?.turn) > 0 && !discarded.has(Number(row.work.turn))) { drop.delete(row.id); stays.push(row.id); }
   const kept = rows.filter(row => !drop.has(row.id));
   if (kept.length !== rows.length) await operation.assertWritable();
-  const result = await rollback();
+  await rollback();
   if (kept.length !== rows.length) await operation.write(kept);
-  return result;
+  return stays;
 });
 EventStreamHooks.deleteBackgroundJobs = sessionId => runKeyedChain(backgroundJobChains, sessionId, async () => {
   const file = backgroundJobFile(sessionId);
@@ -1936,7 +1940,7 @@ function sensitiveGlobsForRg(base) {
     const roots = [...new Set([dataRoot(), ...(_dataRootReal ? [_dataRootReal] : []), ...dataRootAliases(),
       ...(typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guardRoots ? WorkDataRootHooks.guardRoots() : [])])];
     for (const r of roots) {
-      for (const n of ['config.json', 'runtime.json', 'sessions', 'memory', 'usage', 'logs', 'generated', 'agent-runs', 'hyperlink', 'steward', 'missions', 'scheduler', 'migrations', 'engine-transcripts.json', 'credential-vault-v1.json', 'credential-import-v1.json', 'mcp-consumers-v1.json', 'privacy-scopes', 'external-bot-credentials.json', 'external-bots', 'desktop', 'gemma2-resident-owners', 'work-data-key-v1.json', 'key-rewrap-backups']) {
+      for (const n of ['config.json', 'runtime.json', 'sessions', 'memory', 'usage', 'logs', 'generated', 'agent-runs', 'hyperlink', 'steward', 'missions', 'scheduler', 'migrations', 'engine-transcripts.json', 'credential-vault-v1.json', 'credential-import-v1.json', 'mcp-consumers-v1.json', 'privacy-scopes', 'external-bot-credentials.json', 'external-bots', 'desktop', 'gemma2-resident-owners', 'work-data-key-v1.json', 'key-rewrap-backups', 'locked-from-backup', 'locked-from-backup-2', 'locked-from-backup-3', 'not-converted']) {
         const rel = path.relative(base, path.join(r, n));
         if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) globs.push('!/' + rel.split(path.sep).join('/'));
         const generationRel = path.relative(base, path.join(r, '.work-data', 'generations'));

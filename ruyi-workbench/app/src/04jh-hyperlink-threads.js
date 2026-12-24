@@ -1,9 +1,10 @@
 // Ruyi HyperLink: which thread still waits for a job, and what a thread got since its last turn ended.
 // Receipts belong to a project folder and name no thread. That link lives in this process only: nothing here is written
-// to disk, asks a component or starts a turn. After a restart it is empty, the records of the project are not.
+// to disk, asks a component or starts a turn. After a restart it is empty, the records of the project are not. The end of a
+// job that outlived its turn is kept with its news in the ledger of background work (11g), so that one survives.
 const HyperLinkThreads=(()=>{
   const pending=['submitting','running','cancelling'], maxThreads=512, maxRows=64;
-  const waiting=new Map(), results=new Map();
+  const waiting=new Map(), results=new Map(), hearing=new Map();
   // A turn and a request carry what they may do along with every timer and promise they start, and it ends with them.
   // Work that goes on after them starts from here instead, with nothing of theirs.
   const plain=new (require('node:async_hooks').AsyncResource)('ruyi-hyperlink');
@@ -45,19 +46,40 @@ const HyperLinkThreads=(()=>{
     .map(job=>({run:job.run,jobId:job.id,component:job.module.id,name:job.module.name,state:job.state,...(job.stage?{stage:job.stage}:{}),since:job.since}));
   // What a card of the turn needs of a receipt. No path, no name a component gave, no words of the user. A job that will
   // leave nothing to open (module.makes), such as a review, is no work at any time.
-  function result(ctx,module,row) {
+  function work(ctx,module,row) {
     const thread=threadOf(ctx);
     const job=waiting.get(thread)?.get(keyOf(module.id,row?.jobId)), operation=row?.operation || job?.operation;
-    if (!thread || !row?.run || !row.jobId || module.makes({...row,operation})===false) return;
+    if (!thread || !row?.run || !row.jobId || module.makes({...row,operation})===false) return null;
     const {run,profile,identity=job?.identity,jobId,state,scope,quality_gate}=row, turn=turnOf(ctx);
-    keep(results,thread,run,{run,profile,identity,jobId,operation,state,scope,quality_gate,turn,
-      artifacts:pending.includes(state)?[]:(row.artifacts||[]).filter(a=>a.role==='master').map(({ref,role,type})=>({ref,role,type}))});
+    return {run,profile,identity,jobId,operation,state,scope,quality_gate,turn,
+      artifacts:pending.includes(state)?[]:(row.artifacts||[]).filter(a=>a.role==='master').map(({ref,role,type})=>({ref,role,type}))};
   }
-  // For the summary of the turn that ends now. The next turn starts empty.
-  function take(thread) {
-    const rows=results.get(String(thread||''));
-    results.delete(String(thread||''));
-    return rows?[...rows.values()]:[];
+  function result(ctx,module,row) {
+    const heard=work(ctx,module,row);
+    if (heard) keep(results,threadOf(ctx),heard.run,heard);
+  }
+  // For the summary of the turn that ends now: what was heard in it or before, and never what a newer turn has heard while
+  // this one took its time. The rows stay until that turn is saved (told). One that is not saved leaves them to the next.
+  const heard=(thread,turn)=>[...(results.get(String(thread||''))?.values()||[])].filter(row=>!(row.turn>turn));
+  function told(thread,rows) {
+    const mine=results.get(String(thread||''));
+    // The same job may have been heard of again meanwhile. That row is for the next turn.
+    for (const row of rows) if (mine?.get(row.run)===row) mine.delete(row.run);
+    if (mine && !mine.size) results.delete(String(thread));
+  }
+  // An answer that is still being written down (04k overheard) belongs to the turn in which it came. Its end waits for it,
+  // but not for ever: what comes later is told by the next turn.
+  function hear(thread,writing) {
+    const id=String(thread||''), all=hearing.get(id)||new Set(); hearing.set(id,all);
+    const over=writing.catch(()=>{}).finally(()=>{ all.delete(over); if (!all.size && hearing.get(id)===all) hearing.delete(id); });
+    all.add(over);
+    return over;
+  }
+  async function quiet(thread,limit) {
+    const all=hearing.get(String(thread||''));
+    if (!all?.size) return;
+    let timer; const late=new Promise(resolve=>{ timer=setTimeout(resolve,limit); });
+    await Promise.race([Promise.all(all),late]); clearTimeout(timer);
   }
   // These turns were taken back: the conversation no longer knows what it submitted there. A job of an earlier turn that
   // was only asked about there stays. The jobs go on and their
@@ -70,6 +92,8 @@ const HyperLinkThreads=(()=>{
       if (rows && !rows.size) map.delete(String(thread));
     }
   }
-  const listeners=[];
-  return Object.freeze({pending,outside,wait,settle,waits,open,jobs:()=>[...waiting.values()].flatMap(rows=>[...rows.values()]),result,take,forget,onWait:fn=>{ listeners.push(fn); }});
+  const listeners=[], ledger={news:async()=>[]};
+  return Object.freeze({pending,outside,wait,settle,waits,open,jobs:()=>[...waiting.values()].flatMap(rows=>[...rows.values()]),work,result,heard,told,hear,quiet,forget,onWait:fn=>{ listeners.push(fn); },
+    // The ends that came after their turn: [{id, work}] (11g fills this in).
+    ledger});
 })();

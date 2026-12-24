@@ -78,6 +78,7 @@ function fixture(options = {}) {
     STEWARD_SESSION_ID: 'steward', turnSettlers: new Map(),
     schedulerAskWaitSessions: new Map(), activeChildren: new Map(),
     createSession: async () => { state.sessions++; return { id: 'sess_' + state.sessions, cwd: dir }; },
+    openThread: async ({ shape }) => { const session = await context.createSession(); await shape?.(session); return session; },
     saveSession: async () => {}, loadSession: async id => ({ id, cwd: dir }),
     updateSessionMeta: async (_sid, patch) => { state.meta = patch; }, nowIso: () => new Date().toISOString(),
     // Synthetic turn for scheduler/storage tests only. The real finalizer,

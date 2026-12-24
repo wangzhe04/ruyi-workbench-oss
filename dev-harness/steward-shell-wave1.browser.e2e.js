@@ -440,13 +440,13 @@ const rowSel = id => `#railList li.steward-board-thread[data-session-id="${id}"]
 
     await phase('S-13', async () => {
       // 当前在线程甲，输入框里是「给甲的话」。relay 被拒 → 字还在；放行 → 清空。
-      await ev(`window.__fxRule('POST', '/api/steward/relay', 409, { ok: false, error: { code: 'relay_failed', message: 'nope' } }), true`);
+      await ev(`window.__fxRule('POST', '/api/chat/say', 409, { ok: false, error: { code: 'thread.not_started', message: 'nope' } }), true`);
       await ev(`document.getElementById('stewardDrawerSendBtn').click(), true`);
-      ok(Boolean(await waitFor(`window.__fx.calls.some(c => c.url.indexOf('/api/steward/relay') >= 0 && c.status === 409) ? 1 : null`)), 'S-13a 递话请求发出并被拒（409）');
+      ok(Boolean(await waitFor(`window.__fx.calls.some(c => c.url.indexOf('/api/chat/say') >= 0 && c.status === 409) ? 1 : null`)), 'S-13a 递话请求发出并被拒（409）');
       await sleep(400);
       const kept = await ev(`document.getElementById('stewardDrawerInput').value`);
       ok(kept === '给甲的话', `S-13b 被拒之后输入框里那句话还在，不用重打（实测「${kept}」；修前先清后发，丢了）`);
-      await ev(`window.__fxRule('POST', '/api/steward/relay', 200, { ok: true, channel: 'turn' }), true`);
+      await ev(`window.__fxRule('POST', '/api/chat/say', 200, { ok: true, channel: 'turn' }), true`);
       await ev(`document.getElementById('stewardDrawerSendBtn').click(), true`);
       ok(Boolean(await waitFor(`document.getElementById('stewardDrawerInput').value === '' ? 1 : null`)), 'S-13c 递话成功之后才清空输入框');
       await ev(`window.__fxClear(), true`);

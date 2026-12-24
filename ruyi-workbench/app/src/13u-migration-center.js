@@ -3279,6 +3279,9 @@ async function migrationCapsuleBroker() {
     resolveClosed(error);
   };
   const kill = () => { try { child.kill(); } catch (cause) { firstError ||= failure('native_unavailable', cause); } };
+  // 155 §4.3:助手做完事要走掉,忙的电脑上进程退出、管道关上就要好几秒。原来只等 2 s,等不到就永久记成「可能还在跑」,
+  // 备份与导出一直锁到重启如意。正常关闭几十毫秒就好,多给的时间只有真卡住时才用得上。
+  const MIGRATION_NATIVE_CLOSE_MS = 20000;
   const boundClose = () => {
     if (settled || settleTimer !== null) return;
     settleTimer = timers.setTimeout(() => {
@@ -3286,10 +3289,10 @@ async function migrationCapsuleBroker() {
       migrationCapsuleBroker.helperMayStillRun = true; // permanent, even after late close
       firstError ||= failure('native_close_timeout'); kill();
       finish(failure('native_helper_uncertain', firstError, true));
-    }, 2000);
+    }, MIGRATION_NATIVE_CLOSE_MS);
   };
   // 151 阶段 3D(W12):正常关闭时助手要逐个释放全部句柄(1 万个对象在负载下要好几秒)。关闭期间助手的心跳行
-  // (只认递增的 {"progress":n})给这 2 s 的关闭窗口续期;2 s 内没有任何心跳才判关不掉、助手不确定。
+  // (只认递增的 {"progress":n})给这个关闭窗口续期;窗口内没有任何心跳才判关不掉、助手不确定。
   let closeProgress = 0;
   const renewClose = progress => {
     if (settled || stopping || settleTimer === null || !Number.isSafeInteger(progress) || progress <= closeProgress) return;
@@ -4248,11 +4251,19 @@ async function migrationCopySkills(body) {
   });
 }
 
+// 3.2:数据转换、恢复或搬动过之后,日志里写的还是从前的位置。从前有过哪些位置,记在 data-origin-v1.json(13bn/13bo/转换工具写);
+// 换成现在数据文件夹里的同一处,后面的核对(位置、内容、留底)一项不少。
+async function migrationPresentPath(file) {
+  if (typeof file !== 'string' || !path.isAbsolute(file) || migrationPathInside(samePathKey(file), samePathKey(paths.data)) && !/[\\/]\.work-data[\\/]/i.test(file.slice(paths.data.length))) return file;
+  const roots = [...(DataBackupHooks.former?.().roots || [])].sort((a, b) => b.length - a.length);
+  const root = roots.find(item => migrationPathInside(samePathKey(file), samePathKey(item))); if (!root) return file;
+  return path.join(paths.data, path.relative(root, path.resolve(file)).replace(/^\.work-data[\\/]generations[\\/][a-f0-9]{48}[\\/]/i, ''));
+}
 // 撤销一条技能复制:副本自复制后没被改过才动 —— 新建的删掉,更新的换回旧副本;改过的原样保留并说明。
 async function migrationUndoSkillCopy(f, logId) {
   const item = (f.items || [])[0] || {};
   const dest = migrationSkillTarget(item.id);
-  const fileKey = samePathKey(String(f.file || ''));
+  const fileKey = samePathKey(await migrationPresentPath(String(f.file || '')));
   const legacyFile = migrationBackupAuthority?.legacySkillRoots.some(root => fileKey === samePathKey(path.join(root, String(item.id || ''))));
   if (!dest || fileKey !== samePathKey(dest) && !legacyFile) return { id: String(item.id || ''), outcome: 'kept', reason: 'invalid-log' };
   const historical = f.backupRef === undefined
@@ -4261,7 +4272,11 @@ async function migrationUndoSkillCopy(f, logId) {
   if (!historical) {
     const backupRoot = samePathKey(migrationBackupRoot());
     const requestedBackup = migrationBackupAuthority && f.backupRef ? await migrationBackupAuthority.resolveRef(f.backupRef) : migrationBackupAuthority && f.backup ? await migrationBackupAuthority.resolveLegacy(f.backup) : f.backup;
-    backup = requestedBackup && migrationPathInside(samePathKey(requestedBackup), backupRoot) ? requestedBackup : '';
+    const present = migrationBackupAuthority ? requestedBackup : await migrationPresentPath(requestedBackup);
+    backup = present && migrationPathInside(samePathKey(present), backupRoot) ? present : '';
+    // The converter puts every earlier version where plain data has them, whatever store it was in before. With two different
+    // ones of the same time (the second under <time>~2) nobody knows which it was: then nothing is replaced.
+    if (!backup && !migrationBackupAuthority && item.action === 'updated') { const kept = path.join(migrationBackupRoot(), String(logId || ''), item.id); if (/^[0-9TZ-]+$/.test(String(logId || '')) && (await migrationLstat(kept))?.isDirectory() && !await migrationLstat(path.join(migrationBackupRoot(), logId + '~2', item.id))) backup = kept; }
   }
   if (backup) {
     const descriptor = historical || migrationCapsuleDescriptor(backup);

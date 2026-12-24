@@ -65,7 +65,7 @@ async function verifyMergedTurn(fx, openThread) {
     const gate = new Promise(resolve => { window.__releaseTurnEOF = resolve; });
     window.fetch = async (...args) => {
       const res = await original(...args);
-      if (new URL(args[0], location.href).pathname !== '/api/chat/stream') return res;
+      if (new URL(args[0], location.href).pathname !== '/api/chat/say') return res;
       window.fetch = original;
       const decoder = new TextDecoder(); let text = '';
       const bytes = res.body.pipeThrough(new TransformStream({

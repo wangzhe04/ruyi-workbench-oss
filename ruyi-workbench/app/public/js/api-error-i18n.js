@@ -10,7 +10,7 @@ const API_ERROR_I18N = {
   'session.id_invalid': 'error.api.sessionInvalid',
   'session.id_required': 'error.api.sessionRequired',
   'session.not_found': 'error.api.sessionNotFound', 'agent_workflow.cycle': 'error.api.agentWorkflowCycle', 'agent_workflow.unknown_role': 'error.api.agentWorkflowUnknownRole',
-  'memory.proposal_stale': 'error.api.memoryProposalStale', 'memory.move_conflict': 'error.api.memoryMoveConflict',
+  'memory.proposal_stale': 'error.api.memoryProposalStale', 'memory.proposal_gone': 'error.api.memoryProposalGone', 'memory.move_conflict': 'error.api.memoryMoveConflict',
   'checkpoint.not_found': 'error.api.checkpointNotFound',
   'checkpoint.reference_invalid': 'error.api.checkpointReferenceInvalid',
   'file.playback_format': 'media.decode',
@@ -33,9 +33,22 @@ const API_ERROR_I18N = {
 // unit/api-error-copy.test.js 钉住每枚码在两份 locale 都有非空译文、推出的键互不冲突。
 // 隐私网关与凭据库的码不在这里：它们走 privacy-failure.js 的 FAILURES（同一张表也给聊天里的隐私卡片用）。
 const CODE_COPY = new Set([
+  'data_backup.truncated', 'data_backup.damaged', 'data_backup.not_a_backup', 'data_backup.old_package', 'data_backup.format_newer', 'data_backup.names_collide',
+  'data_backup.password_invalid', 'data_backup.password_wrong', 'data_backup.password_needed', 'data_backup.still_busy', 'data_backup.directory_invalid',
+  'data_backup.directory_inside_data', 'data_backup.directory_unusable', 'data_backup.encrypted_first', 'data_backup.unreadable', 'data_backup.sealed_leftovers',
+  'data_backup.disk_full', 'data_backup.disk_space', 'data_backup.target_invalid', 'data_backup.target_parent_missing', 'data_backup.target_in_use',
+  'data_backup.target_not_empty', 'data_backup.target_busy', 'data_backup.written_differs', 'data_backup.file_invalid', 'data_backup.file_missing',
+  'data_backup.nothing_chosen', 'data_backup.old_copy_not_removable', 'data_backup.folder_busy', 'data_backup.place_is_set', 'data_backup.restart_first',
+  'data_backup.nothing_to_undo', 'data_backup.already_home', 'data_backup.move_lost', 'data_backup.move_unfinished',
+  'data_backup.converter_missing', 'data_backup.request_invalid', 'data_backup.job_running', 'data_backup.too_late', 'data_backup.move_link', 'data_backup.move_links_inside', 'data_backup.move_volume', 'data_backup.move_legacy', 'data_backup.move_window', 'data_backup.move_in_use', 'data_backup.folder_in_use', 'data_backup.place_changed', 'data_backup.too_many_files', 'data_backup.target_encrypted', 'data_backup.old_copy_linked', 'data_backup.busy', 'data_backup.job_unknown', 'data_backup.cancelled',
+  'data_backup.failed', 'converter.folder_missing', 'converter.folder_in_use', 'converter.lock_failed', 'converter.manifest_damaged', 'converter.generation_missing',
+  'converter.key_locked', 'converter.key_file_damaged', 'converter.key_missing', 'converter.key_other', 'converter.key_helper', 'converter.windows_only',
+  'converter.password_needed', 'converter.password_or_package', 'converter.package_damaged', 'converter.package_unknown', 'converter.package_newer',
+  'converter.package_other_folder', 'converter.target_not_empty', 'converter.target_busy', 'converter.target_in_source', 'converter.disk_space', 'converter.disk_full',
+  'converter.unreadable', 'converter.written_differs', 'converter.source_changed', 'converter.not_started', 'converter.failed',
   'rlink.brief',
   'rlink.manifest', 'rlink.binding', 'rlink.cycle',
-  'rlink.action', 'rlink.changed', 'rlink.denied', 'rlink.limit', 'rlink.unavailable',
+  'rlink.action', 'rlink.changed', 'rlink.denied', 'rlink.home', 'rlink.limited', 'rlink.limit', 'rlink.unavailable',
   'rlink.stale', 'rlink.disabled', 'rlink.protected', 'rlink.conflict', 'rlink.anchor',
   'rlink.dependency', 'rlink.timing', 'rlink.damaged', 'rlink.not_found', 'rlink.layers',
   'rlink.candidate', 'rlink.layer', 'rlink.precision', 'rlink.range', 'rlink.replacement',
@@ -60,7 +73,7 @@ const CODE_COPY = new Set([
   'work_data.encryption_requires_setup', 'work_data.maintenance_busy', 'credential_recovery.busy',
   'credential_recovery.capacity', 'credential_recovery.configuration_changed', 'credential_recovery.empty', 'credential_recovery.journal_invalid',
   'credential_recovery.journal_unreadable', 'credential_recovery.recovery_required', 'credential_recovery.ticket_expired', 'work_data_setup.busy',
-  'work_data_setup.worker_unavailable', 'work_data_setup.restore_unavailable', 'work_data_setup.password_invalid',
+  'work_data_setup.receipt_owner_unavailable', 'work_data_setup.worker_unavailable', 'work_data_setup.restore_unavailable', 'work_data_setup.password_invalid',
   'work_data_setup.plaintext_confirmation_required', 'work_data_setup.mode_conflict', 'work_data_setup.mode_unchanged',
   'work_data_setup.authority_changed', 'work_data_setup.cancel_too_late', 'work_data_setup.cancelled', 'work_data_setup.job_not_found',
   'work_data_setup.takeover_committed', 'work_data_setup.status_unavailable', 'work_data_setup.status_invalid', 'work_data_setup.job_failed',
@@ -96,10 +109,13 @@ const CODE_COPY = new Set([
   // 155 号文 BS-03：上传恢复包时才建的临时文件夹建不出来（磁盘满、权限、被占用）。
   'work_data_upload.root_unavailable',
   // 3.1:节点卡片上「合进项目 / 打开文件夹 / 丢弃改动」(13d)。
-  'agent_folder.running', 'agent_folder.merging', 'agent_folder.gone', 'agent_folder.open_failed',
+  'agent_folder.running', 'agent_folder.merging', 'agent_folder.gone', 'agent_folder.open_failed', 'agent_folder.incomplete',
+  // 3.2:对线程说的话没有递进去(13br)。话留在输入框里,每一句都说清它在等什么、接下来能做什么。
+  'thread.waits_permission', 'thread.queued', 'thread.answer_text_only', 'thread.not_started', 'thread.waits_answer', 'thread.choose_on_card', 'thread.answer_missed',
+  'thread.answer_too_long', 'thread.words_too_long', 'thread.files_unusable', 'thread.page_gone', 'steer.answer_pending', 'steer.queue_full', 'steer.kimi_settling', 'steer.engine_unsupported', 'steer.inject_failed', 'steer.no_live_turn',
 ]);
 // 服务端 message 里带着「这一次具体为什么」的码（不是固定英文句）：文案后面附上原话。
-const WITH_DETAIL = new Set(['tool.failed', 'editor.open_failed']);
+const WITH_DETAIL = new Set(['tool.failed', 'editor.open_failed', 'thread.not_started']);
 const STABLE_CODE = /^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+$/;
 export function apiErrorCopyKey(code) {
   const value = typeof code === 'string' ? code : '';

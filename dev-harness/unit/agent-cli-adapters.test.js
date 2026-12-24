@@ -40,7 +40,7 @@ const INTERFACE = {
   extraArgs: 'function', prepareSpawn: 'function', cmdLineBudget: 'function', appendSystemPromptFlag: 'string',
   runPreparedTurn: 'optional', memoryMcpViaLifecycle: 'boolean', buildAgentDefinitions: 'function', buildEnv: 'function', beforeSpawn: 'optional',
   thinkingEffortLabel: 'function', watchSideChannel: 'function', promptViaStdin: 'boolean', isNativeAgentTool: 'function',
-  parseEvent: 'function', isResumeMissingError: 'function', syncPostTurnUsage: 'optional', recordTurnUsage: 'function',
+  parseEvent: 'function', isResumeMissingError: 'function', syncPostTurnUsage: 'optional', turnUsageRows: 'function',
   // 架构还债批 4:回合外能力(05 之后的模块经 agentCliAdapter 取;金样见 unit/agent-cli-registry.test.js [C])。
   nativeAskUserQuestion: 'boolean', modelCatalog: 'capability', contextStatus: 'optional-capability', nativeCompact: 'optional-capability',
 };
@@ -278,37 +278,26 @@ test('[P] 事件解析金样(Claude stream-json / Kimi stream-json),适配器与
   }
 });
 
-function ledgerRows() {
-  const dir = path.join(root, 'usage');
-  if (!fs.existsSync(dir)) return [];
-  return fs.readdirSync(dir).filter(f => f.endsWith('.jsonl')).flatMap(f => fs.readFileSync(path.join(dir, f), 'utf8').split('\n').filter(Boolean).map(l => JSON.parse(l)));
-}
-async function waitRows(n) {
-  for (let i = 0; i < 100 && ledgerRows().length < n; i++) await new Promise(r => setTimeout(r, 20));
-  await new Promise(r => setTimeout(r, 60));
-  return ledgerRows();
-}
-
-test('[U] 用量记账金样', async () => {
-  const strip = r => { const { ts, ...rest } = r; assert.match(ts, /^\d{4}-\d{2}-\d{2}T/); return rest; };
-  claude.recordTurnUsage({ session: { id: 'sess_u1', turnSeq: 3 }, config: { model: 'test-model-u' }, billInMax: 1, billOutMax: 1,
+test('[U] 用量记账金样', () => {
+  const rows = [];   // 10b 在收尾时逐行 appendUsageLedger
+  const book = (adapter, turn) => rows.push(...adapter.turnUsageRows(turn));
+  book(claude, { session: { id: 'sess_u1', turnSeq: 3 }, config: { model: 'test-model-u' }, billInMax: 1, billOutMax: 1,
     usage: { usage: { input_tokens: 812, output_tokens: 214, cache_read_input_tokens: 500, cache_creation_input_tokens: 100 }, costUsd: 0.0456 } });
-  claude.recordTurnUsage({ session: { id: 'sess_u2', turnSeq: 1 }, config: { model: 'test-model-n', modelsApiBase: '' }, usage: null, billInMax: 300, billOutMax: 55 });
-  claude.recordTurnUsage({ session: { id: 'sess_u3', turnSeq: 1 }, config: { modelsApiBase: 'https://proxy.example.test/v1' }, billInMax: 0, billOutMax: 0,
+  book(claude, { session: { id: 'sess_u2', turnSeq: 1 }, config: { model: 'test-model-n', modelsApiBase: '' }, usage: null, billInMax: 300, billOutMax: 55 });
+  book(claude, { session: { id: 'sess_u3', turnSeq: 1 }, config: { modelsApiBase: 'https://proxy.example.test/v1' }, billInMax: 0, billOutMax: 0,
     usage: { usage: { input_tokens: 10, output_tokens: 2 }, costUsd: 0.5 } });
-  claude.recordTurnUsage({ session: { id: 'sess_u4', turnSeq: 1 }, config: {}, usage: null, billInMax: 0, billOutMax: 0 });
-  claude.recordTurnUsage({ session: { id: 'sess_u5', turnSeq: 1 }, config: {}, usage: { costUsd: 1 }, billInMax: 0, billOutMax: 0 });
-  kimi.recordTurnUsage({ session: { id: 'sess_u6', turnSeq: 1 }, config: {}, usage: { usage: { input_tokens: 5, output_tokens: 5 } }, billInMax: 9, billOutMax: 9 });
+  book(claude, { session: { id: 'sess_u4', turnSeq: 1 }, config: {}, usage: null, billInMax: 0, billOutMax: 0 });
+  book(claude, { session: { id: 'sess_u5', turnSeq: 1 }, config: {}, usage: { costUsd: 1 }, billInMax: 0, billOutMax: 0 });
+  book(kimi, { session: { id: 'sess_u6', turnSeq: 1 }, config: {}, usage: { usage: { input_tokens: 5, output_tokens: 5 } }, billInMax: 9, billOutMax: 9 });
   // hunt2-engines#2:Claude 的 input_tokens 不含缓存;重缓存回合(3 vs 5 万)修前被 appendUsageLedger 的 min 夹成 cachedInTok 3。
   // claudePricing 在场:定价仍按原始 input_tokens(3×1 + 500×2)/1e6,不因归一多算。
-  claude.recordTurnUsage({ session: { id: 'sess_u7', turnSeq: 2 }, config: { model: 'test-model-h', claudePricing: { inputPerM: 1, outputPerM: 2, currency: 'USD' } }, billInMax: 0, billOutMax: 0,
+  book(claude, { session: { id: 'sess_u7', turnSeq: 2 }, config: { model: 'test-model-h', claudePricing: { inputPerM: 1, outputPerM: 2, currency: 'USD' } }, billInMax: 0, billOutMax: 0,
     usage: { usage: { input_tokens: 3, output_tokens: 500, cache_read_input_tokens: 48000, cache_creation_input_tokens: 2000 }, costUsd: 0.1 } });
-  const rows = (await waitRows(4)).map(strip);
   assert.deepEqual(rows, [
-    { sessionId: 'sess_u1', engine: 'claude', provider: 'claude-cli', model: 'test-model-u', inTok: 1412, outTok: 214, cachedInTok: 600, cost: 0.0456, currency: 'USD', costTrusted: true, estimated: false, turnSeq: 3, kind: 'turn' },
-    { sessionId: 'sess_u2', engine: 'claude', provider: 'claude-cli', model: 'test-model-n', inTok: 300, outTok: 55, cachedInTok: 0, cost: null, currency: null, costTrusted: true, estimated: true, turnSeq: 1, kind: 'turn' },
-    { sessionId: 'sess_u3', engine: 'claude', provider: 'claude-endpoint:proxy.example.test', model: '', inTok: 10, outTok: 2, cachedInTok: 0, cost: null, currency: null, costTrusted: false, estimated: false, turnSeq: 1, kind: 'turn' },
-    { sessionId: 'sess_u7', engine: 'claude', provider: 'claude-cli', model: 'test-model-h', inTok: 50003, outTok: 500, cachedInTok: 50000, cost: 0.001003, currency: 'USD', costTrusted: true, estimated: false, turnSeq: 2, kind: 'turn' },
+    { sessionId: 'sess_u1', engine: 'claude', provider: 'claude-cli', model: 'test-model-u', inTok: 1412, outTok: 214, cachedInTok: 600, cost: 0.0456, currency: 'USD', costTrusted: true, estimated: false, turnSeq: 3 },
+    { sessionId: 'sess_u2', engine: 'claude', provider: 'claude-cli', model: 'test-model-n', inTok: 300, outTok: 55, cachedInTok: 0, cost: null, currency: null, costTrusted: true, estimated: true, turnSeq: 1 },
+    { sessionId: 'sess_u3', engine: 'claude', provider: 'claude-endpoint:proxy.example.test', model: '', inTok: 10, outTok: 2, cachedInTok: 0, cost: null, currency: null, costTrusted: false, estimated: false, turnSeq: 1 },
+    { sessionId: 'sess_u7', engine: 'claude', provider: 'claude-cli', model: 'test-model-h', inTok: 50003, outTok: 500, cachedInTok: 50000, cost: 0.001003, currency: 'USD', costTrusted: true, estimated: false, turnSeq: 2 },
   ], '有结果帧记真实行、无结果帧有计费下限记估算行、都没有不记;Kimi 不记');
 });
 

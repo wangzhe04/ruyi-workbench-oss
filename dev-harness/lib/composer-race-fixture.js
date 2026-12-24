@@ -24,7 +24,7 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
-function fixture({ imageApi, waitForSkillSelection } = {}) {
+function fixture({ imageApi, waitForSkillSelection, ...more } = {}) {
   class Element {
     constructor() { this.value = ''; this.children = []; this.dataset = {}; this.style = {}; this.events = []; this.isConnected = true; this.classList = { add() {}, remove() {}, toggle() {} }; }
     append(...items) { this.children.push(...items); }
@@ -34,8 +34,10 @@ function fixture({ imageApi, waitForSkillSelection } = {}) {
     querySelectorAll() { return []; }
     addEventListener() {}
     setAttribute() {}
-    dispatchEvent(event) { this.events.push({ type: event.type, text: event.detail.text, before: this.value, bubbles: event.bubbles }); }
+    dispatchEvent(event) { this.events.push({ type: event.type, text: event.detail?.text, before: this.value, bubbles: event.bubbles }); }
     focus() {}
+    remove() { this.removed = true; this.isConnected = false; }
+    closest() { return null; }
   }
   const nodes = { promptInput: new Element(), messages: new Element(), sendBtn: new Element(), steerDeliveryMode: new Element(), composerHint: new Element() };
   const state = { currentSession: { id: 'A', messages: [] }, config: {}, attachments: [], streaming: false, sessionRelay: { sessionId: 'A', channel: 'steer', live: true } };
@@ -43,22 +45,29 @@ function fixture({ imageApi, waitForSkillSelection } = {}) {
   const win = {};
   const context = {
     document: { activeElement: null, querySelector: () => null, createTextNode: () => new Element() }, window: win,
+    Event: class { constructor(type, options) { this.type = type; Object.assign(this, options); } },
     CustomEvent: class { constructor(type, options) { this.type = type; Object.assign(this, options); } },
     localStorage: { removeItem: key => store.delete(key) },
-    AbortController, setTimeout, clearTimeout, setInterval, clearInterval,
-    fetch: (url, options) => { streams.push({ url, body: JSON.parse(options.body) }); return new Promise(() => {}); },
+    AbortController, TextDecoder, setTimeout, clearTimeout, setInterval, clearInterval,
     prepareProtectedImages: imageBindings(state, imageApi).prepareProtectedImages,
   };
   const source = fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/public/js/chat-stream-runtime.js'), 'utf8');
   const importLine = "import { prepareProtectedImages } from './attachment-tray.js';";
   if (!source.includes(importLine)) throw Error('image preparation import changed');
   const create = vm.runInNewContext(source.replace(importLine, '').replace(/^export /gm, '') + '\ncreateChatStreamRuntime', context);
-  const fx = { state, nodes, calls, streams, toasts, rows, store, seq: 0, response: deferred(), preflight: null, creation: null, win };
+  const fx = { state, nodes, calls, streams, toasts, rows, store, sending: [], flown: [], landed: [], gone: [], back: [], offered: [], free: true, stored: [], busy: {}, paused: [], drawn: [], seq: 0, response: deferred(), preflight: null, creation: null, win };
   fx.choose = id => { fx.seq += 1; state.currentSession = id ? { id, messages: [] } : null; state.sessionRelay = null; fx.runtime.steerPendingList.length = 0; fx.runtime.steeredSeen.length = 0; };
   fx.runtime = create({
     state, $: id => nodes[id] || null, sessionSelectionSeq: () => fx.seq,
     t: key => key, toast: (...args) => toasts.push(args), apiErrText: error => String(error?.message || error),
-    api: (url, options) => { calls.push({ url, body: JSON.parse(options.body) }); return fx.response.promise; },
+    // 读线程(没有 body)立刻回盘上那份:fx.stored = messages
+    api: (url, options) => { if (!options?.body) return fx.stored ? Promise.resolve({ session: { id: 'A', messages: fx.stored }, ...fx.busy }) : Promise.reject(new TypeError('Failed to fetch')); calls.push({ url, body: JSON.parse(options.body) }); return fx.response.promise; },
+    // 唯一的发话入口(js/thread-say.js):开流的那种挂着不回,先问一声的那种由测试给回包。
+    sayToThread: (words, { signal } = {}) => {
+      if (words.whenIdle === 'stream') { const stream = { body: words, signal, ...deferred() }; streams.push(stream); return stream.promise; }   // stream.reject(拒绝) = 服务端没收
+      calls.push({ say: true, body: words }); return fx.response.promise;
+    },
+    words: { begun: () => 5, fly: (...args) => fx.flown.push(args), landed: (...args) => fx.landed.push(args), sending: (...args) => fx.sending.push(args), gone: (id, text, files) => { fx.gone.push([id, text, files]); if (state.currentSession?.id === id) state.attachments = state.attachments.filter(file => !files.includes(file)); }, back: (...args) => fx.back.push(args), offer: (...args) => { fx.offered.push(args); return fx.free; } },   // 按线程动草稿与附件:记下是哪一条的
     waitForSkillSelection,
     syncContextWindowManual: () => fx.preflight ? fx.preflight.promise : Promise.resolve(),
     newSession: () => fx.creation.promise,
@@ -66,7 +75,9 @@ function fixture({ imageApi, waitForSkillSelection } = {}) {
     agentCliMeta: () => ({ id: 'claude' }), currentEngineMeta: () => ({}), currentWorkspace: () => '',
     iconTextBtn() {}, authHeaders: () => ({}), updateJumpLatest() {}, renderSessions() {}, renderAttachments() {}, scrollMessagesToBottom() {}, maybeScrollToBottom() {}, compactNarrativeProcessRuns() {},
     messageShell: () => ({ row: new Element(), main: new Element() }),
-    renderStaticMessage: message => { rows.push(message); return new Element(); },
+    renderStaticMessage: message => { rows.push(message); const row = new Element(); fx.drawn.push(row); return row; },
+    // 一回合收尾要用到的
+    settleLiveThinking() {}, highlightIn() {}, renderMarkdown() {}, renderStepBar() {}, renderContextMeter() {}, latestUsage: () => null, refreshSessions: async () => {}, noteMaintenanceFailure: (...args) => fx.paused.push(args), renderMissionBar() {}, noteDisplayTitle() {}, renderResumeBanner() {}, ...more,
   });
   fx.send = text => { nodes.promptInput.value = text; store.set('wcw.draft', text); return fx.runtime.sendPrompt(); };
   return fx;

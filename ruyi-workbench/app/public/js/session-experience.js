@@ -32,6 +32,7 @@ import {
 import { ARTIFACT_KIND_ICON, isTextishPath } from './artifact-changes.js';
 import { confirmDanger } from './confirm-panel.js';
 import { turnErrorView } from './turn-error.js';
+import { decorateCommissionedFirstMessage } from './thread-transcript.js';
 import { validWork, worksList } from './turn-works.js';
 import { workbenchThread } from './hyperlink-open.js';
 // 121-K2b（34 号文 §6.2）：线上事件名的那一份登记表（与 13r 的显式登记一一对拍，不各写一遍）。
@@ -858,9 +859,9 @@ const ERROR_CLASS_I18N = {
   provider_no_credit: { title: 'error.providerNoCredit', next: 'error.providerNoCredit.next' },
   network_down: { title: 'error.networkDown', next: 'error.networkDown.next' },
   permission_denied: { title: 'error.permissionDenied', next: 'error.permissionDenied.next' },
-  tool_error: { title: 'error.toolFailed' },
-  idle_timeout: { title: 'error.idleTimeout' },
-  tool_loop: { title: 'error.toolLoop' },
+  tool_error: { title: 'error.toolFailed' }, idle_timeout: { title: 'error.idleTimeout' }, tool_loop: { title: 'error.toolLoop' },
+  // 命令行程序没有正常结束：说不出类别以外的话，它自己的那句（没有权限、额度用完）才要紧，直接摆出来。
+  claude_cli_error: { title: 'error.generic.title' }, kimi_acp_error: { title: 'error.generic.title' },
 };
 const ERROR_CLASSES_LEGACY = {
   provider_misconfigured: { zh: () => t('error.providerMisconfigured'), next: () => t('error.providerMisconfigured.next') },
@@ -918,6 +919,10 @@ function turnErrorButtons(view, progressed) {
   });
   return row;
 }
+function errorDetail(text) {
+  const detail = el('details', 'error-card-detail'); detail.append(el('summary', '', t('error.turn.detail')), el('div', 'error-card-raw', text));
+  return detail;
+}
 // Render the human error card. `noFilesChanged` appends the reassurance line 「本次未改动任何文件」 (C6) when
 // this turn's turn_summary was empty (a failed turn that touched nothing shouldn't leave the user unsure).
 function errorCard(cls, rawError, noFilesChanged, { providerId = '', progressed = false } = {}) {
@@ -932,11 +937,7 @@ function errorCard(cls, rawError, noFilesChanged, { providerId = '', progressed 
     head.append(el('span', 'error-card-icon', '⚠'), el('span', 'error-card-title', t(view.titleKey, params)));
     const body = el('div', 'error-card-body');
     body.append(el('div', 'error-card-next', t(view.nextKey, params)), turnErrorButtons(view, progressed));
-    if (view.detail) {
-      const detail = el('details', 'error-card-detail');
-      detail.append(el('summary', '', t('error.turn.detail')), el('div', 'error-card-raw', view.detail));
-      body.append(detail);
-    }
+    if (view.detail) body.append(errorDetail(view.detail));
     card.append(head, body);
     return card;
   }
@@ -946,7 +947,7 @@ function errorCard(cls, rawError, noFilesChanged, { providerId = '', progressed 
   head.append(el('span', 'error-card-icon', '⚠'), el('span', 'error-card-title', (info && info.title) || t('error.generic.title')));
   card.append(head);
   const body = el('div', 'error-card-body');
-  if (info && info.next) body.append(el('div', 'error-card-next', info.next));
+  if (info && info.next) body.append(el('div', 'error-card-next', info.next), ...(rawError && !privacy ? [errorDetail(String(rawError))] : []));
   else body.append(el('div', 'error-card-next', rawError ? String(rawError) : t('error.generic.description')));
   if (privacy?.mayHaveExecuted && privacy.code !== 'privacy.tool_result_withheld') body.append(el('div', 'error-card-next', t('privacy.failure.withheld')));
   const act = privacy ? (privacy.action === 'privacy' ? { label: t('privacy.failure.openSettings'), run: openPrivacySettings } : privacy.action === 'engine' ? { label: t('privacy.failure.chooseEngine'), run: openSessionEngine } : null) : errorClassAction(cls);
@@ -1085,7 +1086,7 @@ function threadBeingCreated() { return threadInMaking?.seq === sessionOpenSeq ? 
 function newSession(options = {}) {
   const making = { seq: 0, done: null }, work = createThread(options, making);
   // 等输入框换了手（announceThreadShown 排的那一拍）才算好：在那之前框里的字还记在旧线程名下。
-  making.done = work.catch(() => null).then(made => new Promise(resolve => { setTimeout(() => resolve(made), 0); })).finally(() => { if (threadInMaking === making) threadInMaking = null; });
+  making.done = work.catch(() => null).then(made => new Promise(resolve => { setTimeout(() => { if (!made && threadInMaking === making) document.dispatchEvent(new CustomEvent('ruyi:thread-not-created')); resolve(made); }, 0); })).finally(() => { if (threadInMaking === making) threadInMaking = null; });
   threadInMaking = making;
   return work;
 }
@@ -1408,14 +1409,15 @@ function bindLiveEventStream() {
   eventStream.on('presence.ack', () => {
     if (sessionExecutionNeedsRefresh) { sessionExecutionNeedsRefresh = false; void refreshLiveTurn(); }
   });
+  // 别处起的回合（管家、另一个页面）收尾后有了待确认的记忆候选：开着这条线程就画出来。自己的回合还没收完时不抢，流收完会取。
+  eventStream.on('memory.proposal', data => { if (data && !activeTurns.has(data.sessionId)) void restoreMemoryProposalCard(data.sessionId); });
   eventStream.on('background.completed', data => {
     if (!data || !data.sessionId) return;
     const outcome = backgroundToastOutcome(data.status);
     toast(t(outcome.key), outcome.kind);
     // Fetch only on completion push, never a polling timer. Do not replace a streaming message tree.
     void (async () => {
-      const id = data.sessionId;
-      if (state.currentSession?.id !== id) return;
+      const id = data.sessionId; if (state.currentSession?.id !== id) return;
       const response = await api(`/api/sessions/${encodeURIComponent(id)}`);
       if (!response?.ok || state.currentSession?.id !== id) return;
       const fresh = (response.session.messages || []).filter(m => m.backgroundJobId);
@@ -1831,56 +1833,6 @@ function expandMessageWindowFully() {
   state.searchMessageWindow = null;
   renderCurrentSession();
 }
-// 132a（53 号文 §1；用户 2026-09-21 反馈后重设计）：委托书线程的【第一条】消息 ——
-// 气泡正文只印【用户原话】（它本来就是用户说的话），管家补充收进气泡里一个 <details>，
-// `<steward-brief …>` 围栏标签不上屏。开合按线程记在内存，刷新回默认合上。
-// 三条纪律：① 只认 session.brief（用户自己开的线程没有委托书，一个字不动）；② 幂等（行按 renderSignature 复用）；
-// ③ 改的是显示不是数据 —— session.messages[0].content 仍是整段原件，回退／检查点／复制读的都是它。
-// （2026-09-22：线程头下那条委托书横幅已按用户拍板整条退役 —— 委托内容本就留在历史第一条消息里，
-// 这个折叠块就是它现在的唯一界面形态。）
-const COMMISSION_FENCE_OPEN = '<steward-brief added-by="steward">';
-const originalOpenIn = new Set();   // 哪几条线程上用户把管家补充展开着（sessionId 表，不是单个游标）
-function threadCommissionOriginalText(session) {
-  const brief = (session && session.brief && typeof session.brief === 'object') ? session.brief : null;
-  return String((brief && brief.userText) || '').trim();
-}
-function commissionedFirstMessage(message, index, session) {
-  if (index !== 0 || !message || message.role !== 'user') return null;
-  const userText = threadCommissionOriginalText(session);
-  const content = String(message.content || '');
-  if (!userText || !content.startsWith(userText) || !content.includes(COMMISSION_FENCE_OPEN)) return null;
-  const brief = session.brief;
-  const fields = (brief && brief.fields && typeof brief.fields === 'object') ? brief.fields : null;
-  const count = fields ? ['acceptance', 'context', 'preferences', 'constraints'].reduce((n, k) => n + (Array.isArray(fields[k]) ? fields[k].length : 0), 0) : 0;
-  return { userText, supplement: String(brief.supplement || ''), count };
-}
-function decorateCommissionedFirstMessage(row, message, index, session) {
-  const info = commissionedFirstMessage(message, index, session);
-  const bubble = row && row.querySelector('.bubble');
-  if (!info || !bubble) return false;
-  const open = originalOpenIn.has(String((session && session.id) || ''));
-  let fence = bubble.querySelector('details.brief-fence');
-  if (!fence) {
-    bubble.textContent = info.userText;
-    fence = document.createElement('details');
-    fence.className = 'brief-fence';
-    const summary = document.createElement('summary');
-    summary.textContent = info.count ? t('threadCommission.fenceSummary', { count: info.count }) : t('threadCommission.fenceSummaryPlain');
-    const pre = document.createElement('pre');
-    pre.className = 'brief-fence-body';
-    pre.textContent = info.supplement;
-    fence.append(summary, pre);
-    fence.addEventListener('toggle', () => {
-      const id = String((state.currentSession && state.currentSession.id) || '');
-      if (fence.open) originalOpenIn.add(id); else originalOpenIn.delete(id);
-    });
-    bubble.appendChild(fence);
-    row.classList.add('is-commissioned');
-  }
-  if (fence.open !== open) fence.open = open;
-  return true;
-}
-
 // v1.0-S3 (A): 首跑引导触发条件 —— 会话列表为空 && config.recentWorkspaces 为空数组。纯派生状态，无持久化
 // 标记；一旦选了文件夹（recentWorkspaces 非空）或建了会话，条件不再满足，自动回到常规空状态。
 function isFirstRun() {

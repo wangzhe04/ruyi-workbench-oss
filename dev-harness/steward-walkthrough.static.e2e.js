@@ -73,8 +73,9 @@ const ok = (condition, label) => {
       conversation.indexOf('function actionWhyLines'));
     ok(finishReplyRule.length > 0
       && /const opened = executedThreadSessionId\(reply\.actions\);/.test(finishReplyRule)
-      && /focusThread\(opened\);/.test(finishReplyRule),
-      'A8 回合结束、且这一回合真开出了线程就派 steward:focus-thread（宽屏切「现在这一件」，窄屏开抽屉，两者接同一个事件）');
+      && /focusThread\(opened, true\);/.test(finishReplyRule)
+      && /if \(opened\) focusThread\(opened, true\);/.test(conversation) && /focusThread\(sid\);/.test(conversation),
+      'A8 回合结束、且这一回合真开出了线程就派 steward:focus-thread，标明是管家自己换的（3.2：人正写着字就不换；人点的不带这个标）（宽屏切「现在这一件」，窄屏开抽屉，两者接同一个事件）');
   }
 
   /* ── B：W2-2 候选列表开合 ───────────────────────────────────────────────────── */
@@ -584,9 +585,9 @@ const ok = (condition, label) => {
       'I3b 打开线程、同代际数据到齐才聚焦问答框；旧进程/旧打开请求不得抢当前输入焦点');
 
     // I4 ①⑥ 递话单口：抽屉不再自己在 /api/steer 与 /api/chat/stream 之间猜通道。
-    ok(/api\('\/api\/steward\/relay'/.test(drawer)
-      && !/api\('\/api\/steer'/.test(drawer) && !/'\/api\/chat\/stream'/.test(drawer),
-      'I4 ①⑥ 「直接对这条线程说」走 /api/steward/relay 单口（修前猜错就 supersede 掉待决提问）');
+    ok(/createThreadComposer\(\{/.test(drawer) && !/'\/api\/chat\/(?:say|stream)'/.test(drawer)
+      && !/api\('\/api\/steer'/.test(drawer),
+      'I4 ①⑥ 「直接对这条线程说」走 steward-thread-composer → /api/chat/say 单口（修前猜错就 supersede 掉待决提问）');
     ok(/t\('stewardShell\.drawer\.settledSince', \{ elapsed: ago \}\)/.test(drawer),
       'I4b ③ 「已收工 · 最近动过 X 前」（修前从建会话算起，真机上是「用时 770h 35m」）');
   }

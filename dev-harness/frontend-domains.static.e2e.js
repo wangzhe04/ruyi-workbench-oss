@@ -8,7 +8,7 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
-const { bracedBlock } = require('./lib/source-slice');
+const { bracedBlock, functionBlock } = require('./lib/source-slice');
 const {
   CSS_COMPAT_ROUTES,
   CSS_ROUTES,
@@ -67,11 +67,10 @@ ok(app.includes("from './js/operations-observability.js'")
 
 for (const name of [
   'collectSessionArtifacts',
-  'renderArtifactsGallery',
-  'renderArtifactsFromState',
-  'loadChanges',
-  'renderChanges',
-  'openChangeDiff',
+  'artifactGroupsOf',
+  'createArtifactsView',
+  'createChangesView',
+  'createDiffs',
   'rollbackChangeEntry',
 ]) {
   ok(artifactChanges.includes(`function ${name}(`) || artifactChanges.includes(`async function ${name}(`),
@@ -81,8 +80,13 @@ ok(artifactChanges.includes("api(`/api/sessions/${sessionId}`)")
   && artifactChanges.includes("api('/api/checkpoints?sessionId='")
   && artifactChanges.includes("api(`/api/checkpoints/diff?sessionId=")
   && artifactChanges.includes("api('/api/checkpoints/rollback'"), 'D4 产物/变更四条 API 契约齐');
-ok(/artifactsRefreshBtn[\s\S]{0,160}renderArtifactsGallery/.test(artifactChanges)
-  && /changesRefreshBtn[\s\S]{0,160}loadChanges/.test(artifactChanges), 'D5 产物/变更刷新按钮由领域模块自持');
+ok(/artifactsRefreshBtn[\s\S]{0,160}gallery\.refresh/.test(artifactChanges)
+  && /changesRefreshBtn[\s\S]{0,160}changes\.load/.test(artifactChanges), 'D5 产物/变更刷新按钮由领域模块自持');
+// 3.2：两个视角打开同一份面板。视图自己不看工作台此刻开着谁 —— 线程由摆放它的那一处给。
+for (const name of ['createArtifactsView', 'createChangesView', 'artifactGroupsOf'])
+  ok(!/currentSession/.test(functionBlock(artifactChanges, name)), `D5b ${name}() 只认给它的那条线程`);
+ok(/resultViews: \{ artifactsView, changesView \}/.test(app) && /mountResultPages\(pages,/.test(read('js/steward-drawer.js')),
+  'D5c 管家右栏的两页用的就是这两个视图');
 ok(navigation.includes("if (tab === 'artifacts') renderArtifactsGallery();")
   && navigation.includes("if (tab === 'changes') loadChanges();"), 'D6 导航域只保留产物/变更页签入口');
 

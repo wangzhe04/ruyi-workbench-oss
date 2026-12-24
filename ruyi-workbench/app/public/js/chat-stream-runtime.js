@@ -44,6 +44,30 @@ export function isThinkingNarrativeBoundary(evt) { // 批 3·D:导出只为 thin
   return THINKING_NARRATIVE_BOUNDARY_TYPES.has(type);
 }
 
+// 一句话没有变成回合（155 §3.2 第 4 条）：没被收下、人撤回了、或者没等到回话。为它先画的那一行与那只壳撤掉（undo），话与附件还给【那条线程】的草稿，
+// 不看屏幕上此刻是谁。typed = 他打的字，一定还；按钮替他说的话（重试、模板）只还进空着的框，不混进他正写的那份。
+function unsentWords({ t, toast, words, threadId, title, message, files, typed, here, undo, turnSeq, read }) {
+  const back = (reason, err) => {
+    undo(err);
+    const kept = typed ? (words.back(threadId, message, files), true) : words.offer(threadId, message, files);
+    toast(here() ? reason || t('chat.notSent') : t(kept ? 'chat.notSentElsewhere' : 'chat.buttonNotSentElsewhere', { title, reason }), 'err');
+  };
+  return {
+    drop: () => { words.landed(threadId, message); undo(); },   // 它在跑或在等回答，话已经递进去了：只有先画的那个回合不作数
+    refused: (reason, err) => back(reason, err),
+    // 没等到回话。以线程里有没有这句为准；它还在忙就再等一等 —— 这句可能正在落进去。读不到、一直在忙，就如实说不知道。
+    async unanswered(stopped) {
+      for (const until = Date.now() + 8000; ; await new Promise(go => setTimeout(go, 300))) {
+        const got = await read().catch(() => null);
+        if ((got?.session?.messages || []).some(m => m.role === 'user' && Number(m.turnSeq) > turnSeq && String(m.content).includes(message))) { words.landed(threadId, message); if (stopped) toast(t('chat.stopTooLate'), 'err'); return; }
+        const busy = got && !got.relay?.wait && (got.resumable?.live === true || Boolean(got.relay));   // wait：还排着队，没有哪一回合在收它
+        if (busy && Date.now() < until) continue;
+        return back(got && !busy ? '' : t('chat.sentUnknown'));
+      }
+    },
+  };
+}
+
 export function createChatStreamRuntime(deps = {}) {
   const {
     $,
@@ -53,7 +77,6 @@ export function createChatStreamRuntime(deps = {}) {
     // Agent CLI 登记表的查询函数（js/agent-cli-registry.js 的 agentCliMeta）。本模块零 import，由组合根注入。
     agentCliMeta,
     appendToolOutput,
-    authHeaders,
     autoGrow,
     cliMissingCard,
     compactNarrativeProcessRuns,
@@ -120,13 +143,14 @@ export function createChatStreamRuntime(deps = {}) {
     renderStaticMessage,
     renderStepBar, paintSessionMeta = () => {},   // 走查 #12:线程头下那一行(util.js 注入)
     safeStringify,
+    sayToThread, words,   // 对线程说话的唯一入口（js/thread-say.js）；words.sending / fly / landed / gone / back：话在路上、到了、没递给任何人时，按线程动它的草稿与附件
     scrollMessagesToBottom,
     settleLiveThinking,
     showAskUserModal,
     // 135:事件流里看到结果(permission_decision / question_answer)就把队列里那一条撤掉。
     settlePrompt = () => {},
     state,
-    suggestMemoryFromTurn = async () => {},
+    restoreMemoryProposalCard = async () => {},
     syncContextWindowManual = async () => {},
     waitForSkillSelection = async () => true, threadCommands = () => null,   // 155 F20：管家视角里停止 / 压缩落到右栏那条（null = 工作台视角）
     switchSettingsTab,
@@ -741,7 +765,8 @@ export function createChatStreamRuntime(deps = {}) {
     if (creating) return await creating ? sendPrompt(overrideText, options) : undefined;
     const selectedId = state.currentSession?.id || '';
     const selectedSeq = sessionSelectionSeq();
-    if (selectedId && !options.skipSteer && sessionAcceptsSteer(selectedId)) return steerPrompt(overrideText, options);
+    // 3.2:走哪条路由服务端定(13br)。快照只决定先画什么:像是空闲就先画一个回合,否则先问一声再画。
+    if (selectedId && !options.skipSteer && (sessionAcceptsSteer(selectedId) || relayBlockNote(selectedId))) return steerPrompt(overrideText, options);
     // F13:托盘里还有附件在上传 —— 这一条会漏掉它们、附件反而挂到下一条消息上。话留在框里,等上传完再发。
     // (交办台经 options.attachments 显式给附件,不经托盘,不受这道门管。)
     if (!Array.isArray(options.attachments) && Number(state.uploading) > 0) { toast(t('toast.uploadInProgress'), ''); return; }
@@ -749,9 +774,6 @@ export function createChatStreamRuntime(deps = {}) {
     const message = (overrideText != null ? overrideText : composerDraft).trim();
     const hasAttachments = Array.isArray(options.attachments) ? options.attachments.length > 0 : state.attachments.length > 0;
     if (!message && !hasAttachments) return;
-    // 117s-G:排队中 / 等批准 —— 不发,给一句人话。放在空输入那道门之后:空输入本来就不该弹提示。
-    const relayBlocked = relayBlockNote(selectedId);
-    if (relayBlocked) { toast(relayBlocked, ''); return; }
     if (sendPreflight) return;
     sendPreflight = true;
     try {
@@ -765,8 +787,6 @@ export function createChatStreamRuntime(deps = {}) {
       catch (e) { toast(apiErrText(e), 'err'); return; }
       // await 期间换了会话:这句话是对着原来那条会话打的,不能发进新打开的这条。不发、不清输入框,由用户决定。
       if (sessionSelectionSeq() !== selectedSeq || (state.currentSession?.id || '') !== selectedId) return;
-      // 117s-G:await 之后再判一次(同上,判据同一个)—— syncContextWindowManual 期间回合可能刚起来。
-      if (state.currentSession?.id && !options.skipSteer && sessionAcceptsSteer(state.currentSession.id)) return steerPrompt(message, { ...options, composerDraft });
       if (!state.currentSession) {
         const created = await newSession();
         if (!created || state.currentSession?.id !== created.id) return;
@@ -780,11 +800,11 @@ export function createChatStreamRuntime(deps = {}) {
       if (state.currentSession?.id !== imageSessionId || sessionSelectionSeq() !== imageSelection) return;
     } finally { sendPreflight = false; }
 
-    const turnSessionId = state.currentSession.id;
+    const turnSessionId = state.currentSession.id, turnTitle = state.currentSession.displayTitle || state.currentSession.title || '', begun = composerDraft != null ? options.begun ?? words.begun(turnSessionId) : undefined;
     // Slash-command/override turns (for example /compact) must neither consume nor inherit the visible toggle.
     const agentTeam = composerDraft != null && agentTeamTurnEnabled && agentTeamAvailable();
     if (agentTeam) { agentTeamTurnEnabled = false; updateAgentTeamButton(); }
-    if (composerDraft != null) clearSentComposerDraft(composerDraft, message);
+    if (composerDraft != null) { clearSentComposerDraft(composerDraft, message); words.fly(turnSessionId, message); }   // 接着写的字留在框里，在飞的这句先记在本机，服务端收下才算完
 
     const box = $('messages');
     box.querySelector('.empty-state')?.remove();
@@ -826,7 +846,7 @@ export function createChatStreamRuntime(deps = {}) {
     const turnAbort = new AbortController();
     const turnEngine = isProviderMode() ? 'openai' : 'claude';
     const turnMeta = currentEngineMeta();
-    const turnState = { abort: turnAbort, startedAt: Date.now(), initialTurnSeq: Number(state.currentSession?.turnSeq) || 0, message, optimisticUserRow, eventLines: [], eventHead: 0, eventChars: 0, answeredQuestions: new Set(), live, main,
+    const turnState = { abort: turnAbort, waiting: true, startedAt: Date.now(), initialTurnSeq: Number(state.currentSession?.turnSeq) || 0, message, optimisticUserRow, eventLines: [], eventHead: 0, eventChars: 0, answeredQuestions: new Set(), live, main,
       engine: turnEngine, agentCliType: agentCliMeta(turnMeta.agentCliType).id,
       claudeInteractive: turnEngine !== 'claude' || agentCliMeta(turnMeta.agentCliType).alwaysInteractive || state.config.engineMode === 'interactive' };
     // 手上已有前 N 条(服务端给过戳)就告诉服务端,回合起点那条 session 事件只回尾巴;knownPrefix 是拼接用的那一个数组。
@@ -842,23 +862,20 @@ export function createChatStreamRuntime(deps = {}) {
     notifySessionStream({ type: 'start', sessionId: turnSessionId, message, createdAt: new Date().toISOString() });
     syncStreamingUi();
     renderSessions();
+    const unsent = unsentWords({ t, toast, words, threadId: turnSessionId, title: turnTitle, message, here: () => state.currentSession?.id === turnSessionId, turnSeq: turnState.initialTurnSeq, read: () => api('/api/sessions/' + turnSessionId),
+      typed: composerDraft != null, files: options.composerAttachments || (composerDraft == null || !Array.isArray(options.attachments) ? sentAttachments : []),
+      undo: err => {
+        optimisticUserRow.remove(); if (err && privacyFailure(err)) turnState.main.appendChild(errorCard('', err, false)); else turnState.main.closest('.message')?.remove();
+        if (agentTeam) { agentTeamTurnEnabled = true; updateAgentTeamButton(); }
+      } });
     let turnEndedBadly = false;   // 走了 catch(停止 / 断流 / 出错):服务端那头的计划等待已随回合作废,收尾时据此清计划态
     try {
-      const res = await fetch('/api/chat/stream', {
-        method: 'POST', headers: authHeaders(), signal: turnAbort.signal,
-        body: JSON.stringify({
-          sessionId: turnSessionId,
-          message,
-          cwd: currentWorkspace(),
-          attachments: sentAttachments,
-          agentTeam,
-          ...(options.permissionMode ? { permissionMode: options.permissionMode } : {}),
-          ...(turnState.knownMessages ? { knownMessages: turnState.knownMessages } : {}),
-        }),
-      });
-      if (!res.ok || !res.body) { const failure = new Error(await res.text()); failure.status = res.status; throw failure; }
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
+      const said = await sayToThread({ sessionId: turnSessionId, message, begun, whenIdle: 'stream', cwd: currentWorkspace(), attachments: sentAttachments, agentTeam,
+        ...(options.permissionMode ? { permissionMode: options.permissionMode } : {}),
+        ...(turnState.knownMessages ? { knownMessages: turnState.knownMessages } : {}),
+      }, { signal: turnAbort.signal });
+      if (!said.stream) throw Object.assign(new Error('said'), { said });   // 手上的快照旧了:它在跑或在等回答,话已经递进去了
+      turnState.waiting = false; words.landed(turnSessionId, message); const reader = said.stream.body.getReader(), decoder = new TextDecoder();
       let buf = '';
       while (true) {
         const { done, value } = await reader.read();
@@ -903,11 +920,8 @@ export function createChatStreamRuntime(deps = {}) {
           renderResumeBanner();
         }
       }
-      // 不阻塞回合解锁：两引擎都可能通过 workbench_memory_propose 提交待确认候选；provider 还会
-      // 运行自动审稿。服务端通常静默返回 proposal:null，只有真正的 pending 才追加卡片。
-      if (turnState.live && turnState.live.resultOk === true && state.currentSession?.id === turnSessionId) {
-        Promise.resolve().then(() => suggestMemoryFromTurn(turnSessionId, turnState.live.narrative || turnState.main)).catch(() => {});
-      }
+      // 不阻塞回合解锁：服务端在回合收尾时看过有没有值得长期记住的（通常没有），这里取回它在等确认的那张卡。
+      if (state.currentSession?.id === turnSessionId) void Promise.resolve(restoreMemoryProposalCard(turnSessionId)).catch(() => {});
     } catch (err) {
       // C6: aborts read as a neutral note (.msg-note), real failures as a red .msg-error block — not
       // stuffed into the markdown buffer. finalizeLive still renders whatever text streamed before this.
@@ -915,8 +929,11 @@ export function createChatStreamRuntime(deps = {}) {
       // 闭包里的 live/main 可能还指着那只已脱离文档的旧壳,「已停止」会画到看不见的地方。
       live = turnState.live; main = turnState.main;
       turnEndedBadly = true;
-      if (err.name === 'AbortError') { appendStoppedNote(main, live); toast(t("toast.turnStopped")); }
-      else if (/"session\.turn_busy_elsewhere"/.test(String(err && err.message || ''))) { /* 线程正被别处起的回合占着(后台代理唤醒 / 管家 / 定时任务)而本页的插话快照还没跟上:服务端 409、这句没发出 —— 放回输入框,不吞 */ appendMsgNote(main, live, t('chat.turnBusyElsewhere')); const box = $('promptInput'); if (box && !box.value.trim()) { box.value = message; autoGrow(box); updateSendBtn(); } toast(t('chat.turnBusyElsewhere')); } else { if (privacyFailure(err)) main.appendChild(errorCard('', err, false)); else appendMsgError(main, live, apiErrText(err)); toast(t("toast.error", { p1: apiErrText(err) }), 'err'); noteMaintenanceFailure(err, message); }
+      const unanswered = turnState.waiting && !err.said && !err.status, stopped = err.name === 'AbortError';   // 流还没开始，也没有回话
+      if (err.said) { unsent.drop(); if (state.currentSession?.id === turnSessionId) showSaid(err.said, message, sentAttachments); }
+      else if (turnState.waiting && err.status) { unsent.refused(apiErrText(err), err); noteMaintenanceFailure(err, ''); }
+      else if (stopped && !unanswered) { appendStoppedNote(main, live); toast(t("toast.turnStopped")); }
+      else if (!unanswered) { if (privacyFailure(err)) main.appendChild(errorCard('', err, false)); else appendMsgError(main, live, apiErrText(err)); toast(t("toast.error", { p1: apiErrText(err) }), 'err'); noteMaintenanceFailure(err, message); }
       finalizeLive(live);
       // 失败/中止路径没有成功路径的回合末重取 —— 单独拉一次,把乐观行的操作条重绑到持久化真身。
       // 也把重取回来的会话装回 state(与成功路径同口径,不重画):中止/断流时服务端已经落了半截回答,修前 state 里没有它,
@@ -930,6 +947,7 @@ export function createChatStreamRuntime(deps = {}) {
           }
           rebindOptimisticUserRow(s && s.session);
         }).catch(() => {});
+      if (unanswered) void unsent.unanswered(stopped);
     } finally {
       // 只收拾【自己这一回合】:回合末 await(重取会话、刷新列表)期间用户可能已经发出下一句 —— 插话被服务端回
       // 「没有进行中的回合」后落回 sendPrompt,新回合已经把 activeTurns 这一格换成了它自己。修前这里无条件 delete,
@@ -1069,7 +1087,7 @@ export function createChatStreamRuntime(deps = {}) {
     const rawText = (overrideText != null ? overrideText : composerDraft).trim();
     if (!rawText && !sentAttachments.length) return;
     if (!state.currentSession?.id) return;
-    const sessionId = state.currentSession.id;
+    const sessionId = state.currentSession.id, begun = composerDraft != null ? words.begun(sessionId) : undefined;   // 按钮替他说的话没有动笔的时候
     const selectionSeq = sessionSelectionSeq();
     const sameSelection = () => state.currentSession?.id === sessionId && sessionSelectionSeq() === selectionSeq;
     if (!activeTurnSteerCapability().ok) { showClaudeSteerSetup(); return; }
@@ -1078,34 +1096,38 @@ export function createChatStreamRuntime(deps = {}) {
     const pendingKey = JSON.stringify([sessionId, selectionSeq, mode, rawText, steerAttachmentKey(sentAttachments)]);
     if (pendingSteers.has(pendingKey)) return;
     pendingSteers.add(pendingKey);
-    if (composerDraft != null) announceComposerTaken();
+    if (composerDraft != null) { announceComposerTaken(); words.sending(sessionId, rawText); }
+    const title = state.currentSession.displayTitle || state.currentSession.title || '', took = () => words.gone(sessionId, composerDraft != null ? rawText : '', Array.isArray(options.attachments) ? [] : sentAttachments);
     try {
       await prepareProtectedImages(sentAttachments, sessionId);
       if (!sameSelection()) return;
       const text = rawText || t('chat.attachmentOnly', {
         names: sentAttachments.map(a => a.protectedImage ? 'protected.png' : a.name).join(', '),
       }).slice(0, 2000);
-      const r = await api('/api/steer', { method: 'POST', body: JSON.stringify({ sessionId, text, mode, attachments: sentAttachments }) });
-      if (!sameSelection()) return; // 包括 A→B→A；旧现场的回包不更新输入框、队列或触发重发。
+      const r = await sayToThread({ sessionId, message: text, mode, begun, attachments: sentAttachments, whenIdle: 'tell' });
+      // 旧现场的回包（包括 A→B→A）不画、不重发；但话到了就是到了，那条线程的草稿里不能还留着它。
+      if (!sameSelection()) { if (r.channel !== 'turn') took(); return; }
       // 124 真机 bug（用户 2026-09-15：「回合结束后新发送东西，却显示插话且插话失败」）：
       // **服务端才是权威。** 它说这条线程此刻没有在途回合，就说明我们手上那份「可以插话」的信念
       // 已经过期（它唯一的来源是一次 GET 带回的 relay 快照）。这时把用户的话卡在框里、只弹一句
       // 「插话失败」是最坏的处理 —— 用户按发送想做的事很清楚：**把这句话发出去**。
       // 所以：作废那份信念，按普通回合重发一次。判据是【码】不是中文句子（38 号文 §7 ④ 的裁决）。
       // skipSteer 兜住极端情形下的来回弹跳：这一发只许走普通回合那条路，不许再回到插话。
-      if (r && r.ok !== true && String((r.error && r.error.code) || '') === 'steer.no_live_turn') {
+      if (r.channel === 'turn') {
         if (state.sessionRelay && state.sessionRelay.sessionId === sessionId) state.sessionRelay = null;
         updateSendBtn();
         return sendPrompt(rawText, { ...options, attachments: sentAttachments,
-          ...(!Array.isArray(options.attachments) ? { composerAttachments: sentAttachments } : {}), skipSteer: true, composerDraft });
+          ...(!Array.isArray(options.attachments) ? { composerAttachments: sentAttachments } : {}), skipSteer: true, composerDraft, begun });
       }
-      if (!r || !r.ok) { toast(t("toast.steerFail", { p1: r?.error ? apiErrText(r.error) : t('common.unknownError') }), 'err'); return; }
-      if (!Array.isArray(options.attachments)) {
-        for (const a of sentAttachments) revokeAttachmentPreview(a);
-        state.attachments = state.attachments.filter(a => !sentAttachments.includes(a));
-        renderAttachments();
-      }
-      if (composerDraft != null) { clearSentComposerDraft(composerDraft, text); updateSendBtn(); }
+      if (composerDraft != null) clearSentComposerDraft(composerDraft, text);
+      took(); updateSendBtn();
+      showSaid(r, text, sentAttachments);
+    } catch (e) { toast(state.currentSession?.id !== sessionId ? t(composerDraft != null ? 'chat.notSentElsewhere' : 'chat.buttonNotSentElsewhere', { title, reason: apiErrText(e) }) : e?.status ? apiErrText(e) : t("toast.steerFail", { p1: apiErrText(e) }), 'err'); }
+    finally { pendingSteers.delete(pendingKey); }
+  }
+  // 话已经递进去了:在跑的回合里多一句,或者答了它的问题。
+  function showSaid(r, text, sentAttachments) {
+      if (r.channel === 'answer') { toast(t('stewardShell.drawer.relayAnswered'), 'ok'); return; }
       steeredSeen.push({ text, attachmentKey: steerAttachmentKey(sentAttachments), ts: Date.now() });
       if (steeredSeen.length > 50) steeredSeen.splice(0, steeredSeen.length - 50); // 50-fix:cap 防无限积
       renderSteeredMessage(text, false, sentAttachments);
@@ -1131,8 +1153,6 @@ export function createChatStreamRuntime(deps = {}) {
       } else {
         toast(t('toast.steerInjected'), 'ok');
       }
-    } catch (e) { if (sameSelection()) toast(t("toast.steerFail", { p1: apiErrText(e) }), 'err'); }
-    finally { pendingSteers.delete(pendingKey); }
   }
 
   // Render a user interjection row with a muted 「插话」 badge. Used by steerPrompt (optimistic) and by the
@@ -1213,6 +1233,7 @@ export function createChatStreamRuntime(deps = {}) {
     const turn = sid ? activeTurns.get(sid) || null : null;
     const expectedExecution = turn ? turn.execution : state.sessionExecution?.sessionId === sid ? state.sessionExecution.execution : undefined;
     if (!sid || (turn && turn.stopRequested)) return;
+    if (turn?.waiting) { turn.abort.abort(); return; }   // 话还没被收下：撤回它，服务端不再递（13br gone）；赶不上就如实说
     const identityKey = value => value === undefined ? 'unknown' : value === null ? 'idle' : JSON.stringify([value.serverInstanceId, value.driverRunId]);
     const actionKey = identityKey(expectedExecution);
     const ownsReceipt = () => {
@@ -1653,7 +1674,7 @@ export function createChatStreamRuntime(deps = {}) {
           const noFiles = !(live && live.filesTouched);
           const note = takeFailureNote(live);
           (live && live.narrative ? live.narrative : main).appendChild(evt.code === 'cli-missing' ? cliMissingCard()
-            : errorCard(evt.errorClass, privacyFailure(evt) ? evt : (note || evt.error), noFiles, { progressed: Boolean(live && live.toolIndex && live.toolIndex.length) }));
+            : errorCard(evt.errorClass, privacyFailure(evt) ? evt : (evt.exitCode === undefined && note || evt.error || note), noFiles, { progressed: Boolean(live && live.toolIndex && live.toolIndex.length) }));
           if (live) live.errorShown = true;
           maybeScrollToBottom();
         } else if (evt.aborted) appendStoppedNote(main, live);

@@ -321,7 +321,7 @@ export function createChatRenderPrimitives(deps = {}) {
     apiErrText,
     privacyFailure = () => null,
     privacyFailureCard = () => null,
-    bindDisclosureSource = () => {},
+    bindDisclosureSource = () => {}, worksThread = () => undefined,
     copyDisclosure = () => { toast(t("privacy.export.sourceMissing"), "err"); },
     // Agent CLI 登记表的查询函数（js/agent-cli-registry.js 的 agentCliMeta）。本模块零 import，由组合根注入。
     agentCliMeta,
@@ -958,7 +958,7 @@ export function createChatRenderPrimitives(deps = {}) {
     detail.appendChild(wrapPreWithCopy(inp));
     const resLabel = el('div', 'tc-label', t('chat.result')); detail.appendChild(resLabel);
     const resPre = el('pre');
-    if (tc.result !== undefined) renderToolResultInto(resPre, tc.name, tc.result, tc.input);
+    if (tc.result !== undefined) renderToolResultInto(resPre, tc.name, tc.result, tc.input, sourceLocator?.sessionId);
     else resPre.textContent = settled ? t('chat.liveTurn.resultOffEnvelope') : t('chat.waitingResult');
     if (sourceLocator && tc.result !== undefined) bindDisclosureSource(resPre, { ...sourceLocator, slot: 'tool-result' }, safeStringify(tc.result));
     detail.appendChild(wrapPreWithCopy(resPre));
@@ -967,7 +967,7 @@ export function createChatRenderPrimitives(deps = {}) {
     // imageHost 随卡片句柄一起返回,供流式路径在 tool_result 到达时再补一次(见 renderToolImageInto)。
     const imageHost = el('div', 'tc-image-host');
     body.appendChild(imageHost);
-    if (settled && !isError && tc.result !== undefined) renderToolImageInto(imageHost, tc.name, tc.result);
+    if (settled && !isError && tc.result !== undefined) renderToolImageInto(imageHost, tc.name, tc.result, sourceLocator?.sessionId);
     d.appendChild(body);
     return { d, status, inp, resPre, statusbar, dur, argEl, diffHost, imageHost, staleHost, nameEl, verbEl, name: tc.name, input: tc.input };
   }
@@ -1011,17 +1011,17 @@ export function createChatRenderPrimitives(deps = {}) {
   // toolCard() 创建时的首次调用,还是流式 tool_result 到达后 chat-stream-runtime 的第二次调用,都不会
   // 重复发 /api/file/preview 请求或重复插入 DOM。检测不中(非白名单工具/非图片路径/结果失败)时静默
   // 什么都不做,resPre 里的原始 JSON 仍是可信来源。
-  async function renderToolImageInto(host, name, result) {
+  async function renderToolImageInto(host, name, result, owner = '') {   // owner：这张卡属于哪条线程；没给就是工作台开着的那条
     if (!host || host.dataset.tiDone === '1') return;
     host.dataset.tiDone = '1';
     if (result?.ok && result.kind !== 'image' && typeof result.output_path === 'string' && (['media_generate', 'motion_build'].includes(stripBridgedToolPrefix(name)) || (name === 'tool_invoke_exec' && ['video', 'sound', 'speech'].includes(result.kind)))) {
-      mountReference(host, result.output_path, state?.currentSession?.id, true, result.summary);
+      mountReference(host, result.output_path, owner || state?.currentSession?.id, true, result.summary);
       return;
     }
     const filePath = detectToolImagePath(name === 'tool_invoke_exec' && result?.kind === 'image' ? 'media_generate' : name, result);
     if (!filePath) return;
     let preview;
-    try { preview = await fetchFilePreview(filePath); } catch { return; }
+    try { preview = await fetchFilePreview(filePath, owner); } catch { return; }
     if (!preview || preview.ok === false) return;
     const base = String(filePath).replace(/^.*[\\/]/, '');
     if (preview.kind === 'image' && typeof preview.dataUri === 'string' && preview.dataUri) {
@@ -1112,7 +1112,7 @@ export function createChatRenderPrimitives(deps = {}) {
     return wrap;
   }
   // input = the card's tool arguments; only consulted to resolve the tool a tool_invoke_* proxy actually ran.
-  function renderToolResultInto(resPre, name, result, input) {
+  function renderToolResultInto(resPre, name, result, input, owner = '') {
     if (!resPre) return;
     const privacyErrorResult = result && typeof result === 'object' && result.ok !== true && result.isError !== false
       && (result.ok === false || result.isError === true || result.type === 'error' || result.resultUnavailable === true
@@ -1136,9 +1136,10 @@ export function createChatRenderPrimitives(deps = {}) {
         const open = el('button','mini hl-card-open',t('hl.openReceipt'));
         open.type = 'button';
         open.setAttribute('aria-haspopup','dialog');
-        const sessionId = state?.currentSession?.id;
+        // 同一张卡也画在管家右栏的「过程」里：窗口归那条线程，写进的也是那一栏的输入框。
+        const sessionId = owner || state?.currentSession?.id, inColumn = node => Boolean(node.closest('#stewardDrawer')), here = node => sessionId && (inColumn(node) || sessionId === state?.currentSession?.id);
         open.onclick = () => {
-          if (sessionId && sessionId === state.currentSession?.id) openHyperLinkProject({run:link.run,
+          if (here(open)) openHyperLinkProject({run:link.run, ...(inColumn(open) ? {thread:worksThread(sessionId)} : {}),
             history:link.profile !== 'motion' || !Array.isArray(link.artifacts) || !link.artifacts.some(a => a?.role === 'master')});
         };
         warmHyperLink(open);
@@ -1150,7 +1151,7 @@ export function createChatRenderPrimitives(deps = {}) {
           const seen = new IntersectionObserver(entries => {
             if (!entries.some(e => e.isIntersecting)) return;
             seen.disconnect();
-            const same = () => sessionId && sessionId === state?.currentSession?.id && inline.isConnected;
+            const same = () => inline.isConnected && here(inline);
             const show = motions ? import('./hyperlink-inline.js').then(m => m.mountMotions) : import('./hyperlink-cards.js').then(m => m.mountResult);
             show.then(mount => { if (same()) return mount(inline, link, { sessionId, current: same }); }).catch(() => {});
           });

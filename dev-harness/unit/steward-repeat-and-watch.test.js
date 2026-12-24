@@ -8,6 +8,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { startFakeProvider, textFrames } = require('../lib/fake-openai-provider');
+const { sayTo } = require('../lib/say-in-process');
 const { loadServerInternals } = require('../lib/server-internals');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-steward-repeat-'));
 process.env.RUYI_HOME = process.env.WIN_CLAUDE_WORKBENCH_HOME = root;
@@ -20,7 +21,7 @@ before(async () => {
     if (last.includes('FAIL_ONCE')) return { status: 400, json: { error: { message: 'bad' } } };
     return { frames: textFrames(['机动还剩 490 元。']), delayMs: last.includes('SLOW') ? 1500 : 1 };
   } });
-  s = loadServerInternals(['readConfig', 'writeConfig', 'createSession', 'updateSessionMeta', 'loadSession', 'StewardHooks', 'stewardLaunchingTurns', 'stewardRelayChannelFor',
+  s = loadServerInternals(['ThreadHooks', 'readConfig', 'writeConfig', 'createSession', 'updateSessionMeta', 'loadSession', 'StewardHooks', 'stewardLaunchingTurns', 'stewardRelayChannelFor',
     'stewardUserAskedWatch', 'stewardFittingTools', 'stewardSearchTimedOut', 'stewardSearchRowForModel', 'stewardNormalizeAct', 'buildStewardDigestLine',
     'stewardUserNamed', 'stewardCollectSessionTurn', 'stewardHeldTurnSessions', 'activeChildren', 'sessionDisplayTitle']);
   cfg = { ...(await s.readConfig()), activeProvider: 'fake', engineMode: 'interactive', permissionMode: 'auto', defaultWorkspace: root,
@@ -69,7 +70,7 @@ test('用户开口的回合里照递(换了说法的重做、抽屉里再敲一�
   assert.equal((await send(id, '再跑一遍测试', ctx)).ok, true); await idle(id);
   assert.equal((await send(id, '再跑一遍测试。', ctx)).error, 'already_sent', '同一个管家回合里只算一次');
   assert.equal((await send(id, '再跑一遍测试', turn('我改了原表，让它重新做一遍'))).ok, true); await idle(id);
-  for (let n = 0; n < 2; n++) { assert.equal((await send(id, '再跑一遍测试', { ...ctx, verbatim: true })).ok, true, '抽屉里原样转发'); await idle(id); }
+  for (let n = 0; n < 2; n++) { assert.equal((await sayTo(s, id, '再跑一遍测试')).ok, true, '用户亲手再敲一遍'); await idle(id); }
   assert.equal((await send(id, 'FAIL_ONCE 生成报表', turn('生成报表'))).ok, true); await idle(id);
   assert.equal((await send(id, 'FAIL_ONCE 生成报表', turn('[任务失败]', 'inbox'))).ok, true); await idle(id);
   assert.equal((await send(id, 'SLOW 整理目录', turn('整理目录'))).ok, true);

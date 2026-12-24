@@ -169,7 +169,7 @@ const CRITICAL_FUNCS = [
   'handleAgentWorkflowEvent',
   'handleSubagentEvent', 'isNativeClaudeBackgroundAck',
   'loadAgentRuns', 'renderAgentRuns', 'agentRunAction',
-  'populateSubagentPreferenceSelects', 'createChangeDiffWindow',
+  'populateSubagentPreferenceSelects', 'createDiffs',
   // 成本/用量看板(usage-dashboard.e2e 依赖):懒加载 + 渲染 + 手绘 SVG 条/趋势。
   'loadUsage', 'renderUsage', 'usageBar', 'usageBarSvg', 'usageTrendSvg', 'usageBudgetBanner', 'fmtMoney',
   // Phase 1 抽离的纯工具 / 网络函数(util.js / net.js)—— 拆后聚合源码里仍须有定义。

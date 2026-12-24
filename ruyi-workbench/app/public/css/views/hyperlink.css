@@ -28,6 +28,8 @@
 .hl-head .hl-sub { margin-top: var(--sp-1); }
 .hl-stage, .hl-content, .hl-rail, .hl-pane { flex: 1; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .hl-content > .hl-sub { padding: var(--sp-5); }
+.hl-home { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding: 6px var(--sp-4); border-bottom: 1px solid var(--line); color: var(--muted); font-size: var(--fs-sm); flex: none; }
+.hl-home[hidden] { display: none; }
 .hl-above { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-2); padding: 6px var(--sp-4); border-bottom: 1px solid var(--line); flex: none; }
 .hl-search { flex: 1 1 340px; min-width: 0; }
 .hl-search > input[type="search"] { flex: 1; min-width: 140px; max-width: 440px; }

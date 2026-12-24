@@ -18,10 +18,32 @@ test('withheld result receipts retain execution uncertainty and never manufactur
   const failure=privacyFailure(value);assert.equal(failure.mayHaveExecuted,true);assert.equal(failure.resultUnavailable,true);assert.ok(!JSON.stringify(failure).includes('private synthetic'));
   const withheld=privacyFailure({operationMayHaveExecuted:true,resultUnavailable:true});assert.equal(withheld.code,'privacy.tool_result_withheld');assert.equal(withheld.action,'');
 });
+test('the steward says why protection refused, not that the reason is unclear',async()=>{
+  const {pathToFileURL}=require('node:url'),had={window:globalThis.window,document:globalThis.document,localStorage:globalThis.localStorage};
+  globalThis.window??=globalThis;globalThis.localStorage??={getItem:()=>null,setItem(){},removeItem(){}};globalThis.document??={createElement:()=>({style:{},classList:{add(){}},append(){},setAttribute(){}}),querySelector:()=>null,querySelectorAll:()=>[],getElementById:()=>null,addEventListener(){}};
+  try{const {stewardPlainReason}=await import(pathToFileURL(path.join(__dirname,'../../ruyi-workbench/app/public/js/steward-conversation.js')).href);
+    assert.equal(stewardPlainReason('privacy.engine_not_supported',key=>key),'privacy.failure.engine');assert.equal(stewardPlainReason(' privacy.media_not_supported ',key=>key),'privacy.failure.media');
+    assert.equal(stewardPlainReason('seated_by_user',key=>key),'stewardShell.chat.errNoReason','other codes stay as they are');assert.equal(stewardPlainReason('The disk is full',key=>key),'The disk is full');
+  }finally{Object.assign(globalThis,had);}
+});
 test('voice known protected or paused state blocks capture while ordinary OFF retains original behavior',async()=>{
   const {privacyVoiceFailure}=await load();assert.equal(privacyVoiceFailure({privacyModeV1:'off'}),null);assert.equal(privacyVoiceFailure(undefined),null);
   for(const mode of ['basic','enhanced','strict'])assert.equal(privacyVoiceFailure({privacyModeV1:mode}).code,'privacy.media_not_supported');
   assert.equal(privacyVoiceFailure({privacyModeV1:'off',privacyPolicyRecoveryRequiredV1:true}).code,'privacy.policy_unavailable');
+  // 155 §4.3: speech that stays on this computer may be recorded. What the component says about itself decides, not its name.
+  const live={privacyModeV1:'strict',asrStreamProviderId:'toolbox-a',asrStreamModel:'m',asrProviderId:'cloud',asrModel:'c'},whole={privacyModeV1:'strict',asrProviderId:'toolbox-a',asrModel:'m'};
+  const status=row=>({toolbox:{components:[{id:'a',enabled:true,rules:{sendsOut:false},...row}]}});
+  for(const config of [live,whole]){
+    assert.equal(privacyVoiceFailure(config,status({})),null);
+    for(const row of [{id:'b'},{enabled:false},{withheld:'privacy'},{rules:{sendsOut:true}},{rules:{}},{rules:undefined}])assert.equal(privacyVoiceFailure(config,status(row)).key,'privacy.failure.voice',JSON.stringify(row));
+    for(const mode of ['off','strict'])assert.equal(privacyVoiceFailure({...config,...(config.asrStreamProviderId?{asrProviderId:'',asrModel:''}:{}),privacyModeV1:mode},status({withheld:'version'})).key,'composer.voice.error.componentWaiting','said before anybody speaks, with or without protection');
+    // Two recognizers: only the live one waits. Whole recordings still work, and the page falls back to them by itself.
+    if(config.asrStreamProviderId){const two=(a,b,providers)=>privacyVoiceFailure({...config,privacyModeV1:a,...providers},{toolbox:{components:[{id:'a',enabled:true,withheld:'version',rules:{sendsOut:false}},{id:'b',enabled:true,rules:{sendsOut:b}}]}})?.key??null;
+      assert.equal(two('off',true,{asrProviderId:'toolbox-b',asrModel:'m'}),null);assert.equal(two('strict',false,{asrProviderId:'toolbox-b',asrModel:'m'}),null);assert.equal(two('strict',true,{asrProviderId:'toolbox-b',asrModel:'m'}),'privacy.failure.voice');
+      assert.equal(two('off',true,{asrProviderId:'cloud',asrModel:'m'}),null);assert.equal(two('off',true,{asrProviderId:'',asrModel:''}),'composer.voice.error.componentWaiting');assert.equal(two('off',true,{asrProviderId:'toolbox-a',asrModel:'m'}),'composer.voice.error.componentWaiting');}
+    for(const nothing of [undefined,{},{toolbox:{}}])assert.equal(privacyVoiceFailure(config,nothing).code,'privacy.media_not_supported','unknown means no');
+  }
+  assert.equal(privacyVoiceFailure({...live,asrStreamProviderId:'cloud',asrProviderId:'toolbox-a'},status({})).key,'privacy.failure.voice','the recognizer that gets the live sound counts');
 });
 test('cancelled and withheld guidance preserves uncertainty in both locales and mirrored catalogs',async()=>{
   const {privacyFailure}=await load();

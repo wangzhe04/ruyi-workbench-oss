@@ -2146,22 +2146,9 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     const msg = getPromptPack(config && config.locale) === PROMPT_EN
       ? `Cannot start a ${providerName} turn: ${why}. Open Settings → Models & Services → Model providers to fix it.`
       : `无法发起「${providerName}」这一轮对话：${!chatUrl ? '服务商的接口地址没填' : (!model ? '还没有选定模型' : '当前运行环境不支持 fetch')}。请到「设置 → 服务商」补全后再试。`;
-    session.messages.push({ role: 'assistant', content: msg, segments: [{ id: 'segment-1', type: 'text', text: msg }], createdAt: nowIso(), source: 'fallback' });
-    session.providerHistoryCursor = session.messages.length;
-    await saveSession(session, { executionOwner });
-    onEvent({ type: 'assistant_delta', text: msg });
-    await AgentLoopHooks.dispatchAgentLoopHooks('onError', {
-      traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, engine: 'openai',
-      providerId: provider.id, model, errorClass: 'provider_misconfigured', error: why,
-    });
-    await AgentLoopHooks.dispatchAgentLoopHooks('onTurnEnd', {
-      traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, engine: 'openai',
-      providerId: provider.id, model, ok: false, aborted: false, errorClass: 'provider_misconfigured',
-      durationMs: Date.now() - turnStartedAt, toolCalls: 0,
-    });
     // v0.8-S6: attach errorClass (§C6 seed) so the v0.9 error-humanization UI can render 人话 + 下一步.
-    onEvent({ type: 'result', ok: false, reason: 'provider_misconfigured', errorClass: 'provider_misconfigured' });
-    return;
+    return SessionExecutionHooks.refuseTurn({ session, executionOwner, onEvent, startedAt: turnStartedAt, traceId: activeTraceId, who: { engine: 'openai', providerId: provider.id, model }, ownHistory: true,
+      text: msg, errorClass: 'provider_misconfigured', error: why, result: { reason: 'provider_misconfigured', errorClass: 'provider_misconfigured' } });
   }
 
   // The in-process file tools already checkpoint themselves. This baseline is the symmetric backstop for
@@ -2455,7 +2442,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   let turnVolatile, budgetPrompt, budgetPromptFull, stateNotes = [];
   const countKeptNotes = () => {
     const own = memoryTurnTail ? budgetPrompt + '\n\n' + memoryTurnTail : budgetPrompt;
-    budgetPromptFull = [own, keptTurnNotesText(session.id, session.providerHistory, own)].filter(Boolean).join('\n\n');
+    budgetPromptFull = [own, keptTurnNotesText(session.id, session.providerHistory, own, stateNotes)].filter(Boolean).join('\n\n');
   };
   const renderPromptLayers = () => {
     const parts = stewardVolatile ? null : buildVolatileParts(provider, initialTools, caps, promptConfig(), currentProjectMemory,
@@ -3635,12 +3622,11 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     return lastCall || { httpError: 'no endpoint available', text: '', reasoning: '', toolCalls: [] };
   };
 
-  // 硬停(工具轮次上限 / 预算保护)时队列里还有插话:这一回合不能再发模型调用了,但也不许把已接受的插话静默丢掉 ——
+  // 回合不再发模型调用了(工具轮次上限 / 预算保护 / 用户停止 / 出错),队列里还有插话:已经接受的话不许静默丢掉 ——
   // 在边界把它记进会话(providerHistory + 带 steered 标记的正文,与平常的注入同一条路),下一条消息时模型就能看到。
-  const recordSteersAtHardStop = async () => {
-    if (!Array.isArray(reg.steerQueue) || !reg.steerQueue.length) return;
-    const n = await drainSteerQueue(reg, session, onEvent);
-    if (n) onEvent({ type: 'stderr', text: `[插话] 本回合已停止新增模型调用,${n} 条插话已记入会话,下一条消息时模型会看到` });
+  const recordSteersAtHardStop = async save => {
+    const n = await drainSteerQueue(reg, session, onEvent, save);
+    if (n) onEvent({ type: 'stderr', text: `[插话] 这一回合不再调用模型了,${n} 条插话已记入会话,下一条消息时模型会看到` });
   };
 
   try {
@@ -4127,7 +4113,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         let poolStrategy = null, parallelWorkers = 1;
         let poolQueueWaitMs = 0;   // 21-E2: pool 内资源锁排队总时长(串行/全量路径恒 0)
         if (localToolCalls.length > 1) {
-          const isSafeRead = tc => Boolean(tc && !toolArgsRefusal(tc) && isParallelNativeRead(tc, bridgedRoute));
+          // 要先问用户(网址带着大段数据)或被挡住的读不能提前跑:修前两个这样的 web_fetch 同批,问题还没出现,请求就已经发出去了。
+          const isSafeRead = tc => Boolean(tc && !toolArgsRefusal(tc) && isParallelNativeRead(tc, bridgedRoute) && (isStewardTurn ? isStewardToolName(tc.name) : gateWithLiveMode('read', tc.name, PrivacyGateway.executionArgs(tc)) === 'allow'));
           // N9: 只读岛(见 planParallelReadIsland):整批全是安全只读时 = 整批(与修前逐字节等价);混批时 = 第一个阻塞调用之前的只读。
           const islandCalls = planParallelReadIsland(localToolCalls, isSafeRead, tc => toolArgsRefusal(tc));
           let simSig = loopSig, simCount = loopCount, loopTrip = false;
@@ -4148,7 +4135,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             let poolNext = 0;
             await Promise.all(Array.from({ length: parallelWorkers }, async () => {
               while (poolNext < width) {
-                const tc = islandCalls[poolNext++];
+                const tc = islandCalls[poolNext++]; if (!isSafeRead(tc)) { poolNext = width; break; }   // 排队时用户收紧了档位:剩下的不再提前跑,交给下面照常问
                 let pargs = {}; try { pargs = (typeof PrivacyGateway !== 'undefined' ? PrivacyGateway.executionArgs(tc) : JSON.parse(tc.rawArgs || '{}')); } catch { pargs = {}; }
                 let res, tWait0 = Date.now();
                 if (econOn && econSampledIter(iter) && tc && tc.id) econToolStartAt.set(String(tc.id), Date.now()); // 21-E0: 预执行真实起点
@@ -4911,20 +4898,6 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     else if (/^(?:HTTP \d{3}\b|Provider (?:stream )?error\b|Anthropic (?:stream )?error\b|Anthropic refusal\b|Responses failed\b)/.test(errorMsg)) errorClass = 'provider_error';
     else errorClass = 'tool_error';
   }
-  // 失败文案【总是】进落盘助手消息:修前只在「本回合没有任何正文」时才写 —— 多迭代回合中途失败(前面已有文字 / 工具卡)时,落盘消息
-  // 没有任何失败痕迹,刷新后像正常结束;空闲看门狗中止同理(它没有 errorMsg,更是什么都不留)。用户自己点的停止不算失败。
-  // 有正文时前面空一行;同一段文字再作为一个 error 段写进 segments(带 errorClass),经典壳静态重绘时按现成的 msg-error 样式画出来
-  // (live 仍是这句话作为正文 + 回合结束的错误卡,所以实时那一发绕开叙事账本,免得静态重绘时同一句话出两遍)。
-  let failureNote = '';
-  if (idleAborted) failureNote = `[${provider.label || provider.id} 空闲超时] 本回合超过 ${Math.round(idleLimitMs / 1000)} 秒没有任何进展(没有流式输出、工具心跳或子代理事件),已自动中止;可以重新发送。时长可在「设置 → 工作流与时限 → 一个回合多久没动静算卡住」调大`;
-  else if (!ok && !aborted && errorMsg) failureNote = `[${provider.label || provider.id} 请求失败] ${redact(stripUrlUserinfo(errorMsg))}`;
-  if (failureNote) {
-    const failureText = iterationTextGap(assistantText, failureNote) + failureNote;
-    assistantText += failureText;
-    downstreamEvent({ type: 'assistant_delta', text: failureText, traceId: activeTraceId });
-    turnSegments.consume({ type: 'result', ok: false, error: failureNote, errorClass: errorClass || '', ...(privacyFailureInfo || {}) });
-  }
-
   if (activeChildren.get(session.id) === reg) {
     activeChildren.delete(session.id);
     clearPendingPermissions(session.id, 'turn ended');
@@ -4936,10 +4909,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // The loop already pushed assistant/tool messages into providerHistory. Close a dangling user turn when we
   // stopped before any assistant reply (keeps the next request valid for endpoints that insist on alternation).
   // 用户的话留着:修前是把它弹掉,「先停一下」之后再说「继续」,模型根本不知道刚才问了什么。产物自检那条提示是程序加的,仍然去掉。
-  if (wasStopped && session.providerHistory.at(-1)?.role === 'user') {
-    if (selfCheckRound) session.providerHistory.pop();
-    else session.providerHistory.push({ role: 'assistant', content: UNANSWERED_NOTE });
-  }
+  if (wasStopped && selfCheckRound && session.providerHistory.at(-1)?.role === 'user') session.providerHistory.pop();
   // 停止(或异常)落在一批工具中途:批里后面的调用既没执行也没回复,落盘的历史留下孤儿 tool_call。下一回合开头的
   // 配对自愈会补上,但措辞是「上次回会在执行该工具时中断,结果未保存」并发一条 🛠 系统消息 —— 对一次正常的停止是误导。
   // 这里在收尾时就把末尾那批补齐,说清楚是回合停了、调用没执行(与批内 loop/steer 跳过的逐条配对同形)。
@@ -4957,61 +4927,17 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       }
     }
   }
-  // v0.8-S3/S4a: turn_summary — 「本轮变更」. Data source = tool records + this turn's checkpoint journal
-  // entries (journal supplies the accurate op + revertible:true). Emitted before `result`, and stashed on
-  // the assistant message so a reload can re-render the card. Journal entries are read from the on-disk
-  // index filtered by turnSeq (the same journal the tool loop wrote; no in-memory duplication needed).
-  await reconcileWorkspaceTurnBaseline(workspaceTurnBaseline, session.id, session.turnSeq).catch(() => {});
-  const turnJournal = await turnJournalEntries(session.id, session.turnSeq);
-  const turnSummary = buildTurnSummary(session.turnSeq, toolCalls, 'openai', turnJournal, workingDir, RuyiHyperLink.takeResults(session));
-  if (typeof DeliveryHooks.capture === 'function') await DeliveryHooks.capture(session, turnSummary, { startedAt: turnStartedAt, finalText }).catch(() => {});
-  // 47b/86: 回合收尾前把仍在 'running' 的 tool/subagent/workflow 段标终态,防「卡在运行中」落盘。
-  turnSegments.finalizeAll(wasStopped ? '回合被停止,进行中的工具已中断' : '回合结束,进行中的工具未完成');
-  session.messages.push({
-    role: 'assistant', content: finalText, thinking: thinkingText.trim() || undefined,
-    turnSeq: session.turnSeq,
-    toolCalls: toolCalls.length ? toolCalls : undefined,
-    segments: turnSegments.snapshot(),
-    turnSummary, // v0.8-S3
-    usage: usageObj || undefined, createdAt: nowIso(), source: wasStopped ? 'aborted' : ('provider:' + provider.id),
-    // Engine identity so the UI can render a per-message source badge (§5.1). Keeping providerId +
-    // providerLabel + model lets the badge label a message even after the provider list changes.
-    engine: 'openai', providerId: provider.id, providerLabel: provider.label || provider.id, model, traceId: activeTraceId,
-  });
-  session.providerHistoryCursor = session.messages.length;
-  if (isUntitledSessionTitle(session.title)) { // 50-fix:中英占位集判定(同 05-claude-engine)
-    session.title = sessionAutoTitle(message) || 'Session';   // 150 P1:先对完整原文识别再截(02 sessionTextPrefix)
-  }
-  // 摘要取【最后一个有文字的迭代】的开头(= 最终答复的首段,answerShape 要求它是结论),不取整段正文的前 160 字:多迭代回合里整段正文
-  // 以第一轮的开场白起头(「我先看一下文件」)。回合没有任何迭代文字(整回合只有失败 / 提示)时才回落整段正文。
-  session.summary = sessionAutoSummary(resourceFailure ? failureNote : lastIterationText || finalText) || session.summary || '';   // 150 P6:不截半个代号
-  // P2-3: a mid-turn POST /api/session/skills wrote the new enable set to DISK (and updated reg.session in place);
-  // re-read it before the final save so the turn's stale in-memory copy can't clobber a mid-turn skill toggle.
-  // P2-3(记忆): 同款回读 session.memories + memoriesExplicit —— 免得回合边缘窗口用户「全部停用」被陈旧内存副本回滚,
-  // 下一回合默认策略又自动全启。memoriesExplicit 仅当磁盘为 boolean 才覆盖。
-  // 122-§2.4: mission 也要落盘前合并 —— 回合的这段窗口里到达的 POST /api/mission 落了盘却同步不进
-  // 活回合内存(C4 只在 activeChildren 命中时生效),不合并则收尾这一存把整本账本盖掉。见 mergeMissionBeforeSave。
-  try { const onDisk = await loadSession(session.id); if (onDisk && Array.isArray(onDisk.skills)) session.skills = onDisk.skills; if (onDisk && Array.isArray(onDisk.memories)) session.memories = onDisk.memories; if (onDisk && typeof onDisk.memoriesExplicit === 'boolean') session.memoriesExplicit = onDisk.memoriesExplicit; if (onDisk && Array.isArray(onDisk.memoryExclusions)) session.memoryExclusions = onDisk.memoryExclusions; mergeMissionBeforeSave(session, onDisk); } catch { /* keep in-memory */ }
-  // 第72波:回合内 mission_update 推迟的 complete 章在此刻盖 —— 本回合 turnSummary 已入 messages,
-  // 结果快照的不可逆账/变更/验收才能包含完成它的这个回合;盖章随下方 saveSession 一并落盘。
-  // 122-§2.4:这一段从「摘要之前」挪到了【落盘前合并之后】—— 章必须盖在合并后的那一本账本上,否则
-  // 合并会把刚盖好的 complete 章连同 mission 整份换掉(05/05b 的回读本来就排在盖章之前,这里补齐对齐)。
-  if (session.__missionFinalizeHow) {
-    const how = session.__missionFinalizeHow; delete session.__missionFinalizeHow;
-    try { if (await finalizeMissionAfterTurn(session, how)) onEvent({ type: 'mission', mission: session.mission }); } catch { /* 盖章失败不阻断回合 */ }
-  }
-  // 回合代数闸:本回合已被同会话更新的回合顶替(见 02 saveTurnFinalSession)时收尾存被丢弃,也不派 thread.done、
-  // 不记任务进度 —— 过期回合不能把自己当成「最新一回合」宣布。用量账照记(token 确实花了)。
-  const turnSuperseded = !(await saveTurnFinalSession(session, 'openai-turn-final', { executionOwner }));
-  // 121-K2a(§6.3 指标 b):回合收尾。summary 这一刻已经是本回合的话(上面那行刚写),摘要/标题仍异步。
-  if (!turnSuperseded) RUYI_EVENTS.emit('thread.done', { sessionId: session.id, summary: String(session.summary || '').slice(0, 160) });
-  // v1.4-OSS 用量看板: append this turn to the monthly cost ledger (fire-and-forget; skips zero-token turns).
+  // 停止或出错前已经收下的插话(页面说过「已递到」):排在上面那批的回应之后,不能插进工具调用与它的回应之间。
+  await recordSteersAtHardStop(false).catch(() => {});
+  if (wasStopped && session.providerHistory.at(-1)?.role === 'user') session.providerHistory.push({ role: 'assistant', content: UNANSWERED_NOTE });
+  // v1.4-OSS 用量看板: this turn's row of the monthly cost ledger (zero-token turns have none).
   // Cost comes from the provider's optional pricing (null when unpriced); estimated turns are flagged.
+  const ledger = [];
   if (usageObj && usageObj.usage) {
     const inTok = usageObj.usage.input_tokens, outTok = usageObj.usage.output_tokens;
     const cachedInTok = usageObj.usage.cached_input_tokens || 0;
     const { cost, currency } = computeProviderCost(provider, inTok, outTok, cachedInTok, model);
-    appendUsageLedger({
+    ledger.push({
       sessionId: session.id, engine: 'openai', provider: provider.id, model,
       inTok, outTok, cachedInTok, cost, currency, estimated: usageObj.estimated === true, turnSeq: session.turnSeq,
       // 116f: 管家回合不是用户的聊天回合 —— 按 aux 记账并打 note:'steward'。日费用熔断
@@ -5019,67 +4945,44 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       ...(isStewardTurn ? { kind: 'aux', note: 'steward' } : {}),
     });
   }
-  onEvent({ type: 'turn_summary', ...turnSummary });
-  onEvent({ type: 'process', state: wasStopped ? 'stopped' : 'idle' });
-  if (session.mission && !turnSuperseded) await bumpMissionChangeSeq(session.id, {
-    type: errorClass || (!ok && !wasStopped) ? 'failure' : 'progress',
-    cursor: { turnSeq: session.turnSeq, engine: 'openai' },
-    detail: {
-      ok: Boolean(ok && !wasStopped), aborted: Boolean(wasStopped), errorClass: errorClass || '',
-      filesChanged: Array.isArray(turnSummary.filesChanged) ? turnSummary.filesChanged.length : 0,
-      artifacts: Array.isArray(turnSummary.artifacts) ? turnSummary.artifacts.length : 0,
-      commands: Array.isArray(turnSummary.commands) ? turnSummary.commands.length : (Number(turnSummary.commands) || 0),
-    },
-  });
-  if (errorClass || (!ok && !wasStopped)) {
-    await AgentLoopHooks.dispatchAgentLoopHooks('onError', {
-      traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, engine: 'openai',
-      providerId: provider.id, model, aborted: wasStopped, errorClass,
-      error: errorMsg ? redact(stripUrlUserinfo(errorMsg)) : undefined,
-    });
-  }
-  await AgentLoopHooks.dispatchAgentLoopHooks('onTurnEnd', {
-    traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, engine: 'openai',
-    providerId: provider.id, model, ok: ok && !wasStopped, aborted: wasStopped, errorClass,
-    durationMs: Date.now() - turnStartedAt, replyLength: finalText.length, toolCalls: toolCalls.length,
-    usage: usageObj && usageObj.usage ? { ...usageObj.usage, calls: usageObj.calls, estimated: usageObj.estimated === true } : undefined,
-  });
-  logEvent({ kind: 'turn_end', traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq, engine: 'openai', provider: provider.id, ok: ok && !wasStopped, replyLen: finalText.length, tools: toolCalls.length, aborted: wasStopped, errorClass, durationMs: Date.now() - turnStartedAt, ...(turnSuperseded ? { superseded: true } : {}) });
   // 22-§4.2 第0步: 回合级「不抽样总量」账目 —— E1 报表口径的事实源。本体不受采样与事件上限约束,
   // sampledLogged/eventsDropped 字段让报表能对账明细完整性(截断→标 unknown,不推算)。缺此行的引擎
   // 路径(claude/kimi 桥接回合、playbook 草拟/JSON 修复等非摘要辅助调用)由报表显式标记未覆盖。
-  if (econOn && (econTotals.modelCallAttempts > 0 || econTotals.toolActions > 0)) {
-    try {
-      logEvent({
-        kind: 'econ_call_totals', traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq,
-        engine: 'openai', apiStyle, provider: provider.id, model,
-        cacheUsage: { ...cacheUsage, usageCalls,
-          route: !routes.length ? 'initial' : routes[0]?.key === freezeRoute ? 'same' : restoredNames ? 'return' : 'switch' },
-        modelCallAttempts: econTotals.modelCallAttempts,
-        modelCallsLogged: econTotals.modelCallsLogged,
-        toolActions: econTotals.toolActions,
-        toolCallsLogged: econTotals.toolCallsLogged,
-        batchesLogged: econTotals.batchesLogged,
-        phasesLogged: econTotals.phasesLogged,
-        failoverAttempts: econTotals.failoverAttempts,
-        eventsEmitted: econTurnEvents, eventsDropped: econDropped, eventCap: ECON_EVENT_CAP,
-        state: wasStopped ? 'stopped' : (ok ? 'completed' : 'error'),
-        durationMs: Date.now() - turnStartedAt,
-      });
-    } catch { /* calibration accounting must never break the turn finish */ }
-  }
-  // v1.0 收官安全加固:result 错误经 redact + 剥 URL userinfo 再回显(与显示路径一致);transportError 原文
-  // 可能含带 basic-auth 的端点 URL,不加处理会漏进前端与审计。
-  // 没有完整答复的回合再带一位「此前已经成功执行过有副作用的操作」(02 turnEffectsApplied:回合摘要 + 权限分档),
-  // 调度器据此把「操作可能已经生效」与「什么都没做成」分开记账。分档与分发点同一口径(桥接按本次入参抬档)。
-  const reportIncomplete = Boolean(ok && !wasStopped && !turnSuperseded && incompleteReason);
-  const incompleteEffects = reportIncomplete && turnEffectsApplied(turnSummary, toolCalls, tc => {
-    const bridge = resolveBridge(bridgedRoute, tc.name);
-    return bridge ? bridgedToolTier(bridge, config, tc.input || {}) : nativeToolTier(tc.name);
+  const logRows = econOn && (econTotals.modelCallAttempts > 0 || econTotals.toolActions > 0) ? [{
+    kind: 'econ_call_totals', traceId: activeTraceId, sessionId: session.id, turnSeq: session.turnSeq,
+    engine: 'openai', apiStyle, provider: provider.id, model,
+    cacheUsage: { ...cacheUsage, usageCalls,
+      route: !routes.length ? 'initial' : routes[0]?.key === freezeRoute ? 'same' : restoredNames ? 'return' : 'switch' },
+    modelCallAttempts: econTotals.modelCallAttempts,
+    modelCallsLogged: econTotals.modelCallsLogged,
+    toolActions: econTotals.toolActions,
+    toolCallsLogged: econTotals.toolCallsLogged,
+    batchesLogged: econTotals.batchesLogged,
+    phasesLogged: econTotals.phasesLogged,
+    failoverAttempts: econTotals.failoverAttempts,
+    eventsEmitted: econTurnEvents, eventsDropped: econDropped, eventCap: ECON_EVENT_CAP,
+    state: wasStopped ? 'stopped' : (ok ? 'completed' : 'error'),
+  }] : [];
+  await SessionExecutionHooks.endTurn({
+    session, message, executionOwner, onEvent, toPage: downstreamEvent, segments: turnSegments, workingDir, baseline: workspaceTurnBaseline, startedAt: turnStartedAt, traceId: activeTraceId, writer: 'openai-turn-final',
+    // Engine identity so the UI can render a per-message source badge (§5.1). Keeping providerId +
+    // providerLabel + model lets the badge label a message even after the provider list changes.
+    who: { engine: 'openai', providerId: provider.id, providerLabel: provider.label || provider.id, model }, source: 'provider:' + provider.id,
+    // 摘要取【最后一个有文字的迭代】的开头(= 最终答复的首段,answerShape 要求它是结论),不取整段正文的前 160 字:多迭代回合里整段正文
+    // 以第一轮的开场白起头(「我先看一下文件」)。回合没有任何迭代文字(整回合只有失败 / 提示)时才回落整段正文。
+    text: finalText, summaryText: lastIterationText, failureSaysAll: resourceFailure, thinking: thinkingText.trim(), toolCalls, usage: usageObj,
+    usageOf: usageObj && usageObj.usage ? { ...usageObj.usage, calls: usageObj.calls, estimated: usageObj.estimated === true } : undefined,
+    // v1.0 收官安全加固:错误经 redact + 剥 URL userinfo 再给出(与显示路径一致);transportError 原文
+    // 可能含带 basic-auth 的端点 URL,不加处理会漏进前端与审计。
+    ok, stopped: wasStopped, idleMs: idleAborted ? idleLimitMs : 0, errorClass, error: errorMsg ? redact(stripUrlUserinfo(errorMsg)) : undefined, failure: privacyFailureInfo,
+    // 没有完整答复的回合再带一位「此前已经成功执行过有副作用的操作」(02 turnEffectsApplied:回合摘要 + 权限分档),
+    // 调度器据此把「操作可能已经生效」与「什么都没做成」分开记账。分档与分发点同一口径(桥接按本次入参抬档)。
+    incomplete: { reason: incompleteReason, tierOf: tc => {
+      const bridge = resolveBridge(bridgedRoute, tc.name);
+      return bridge ? bridgedToolTier(bridge, config, tc.input || {}) : nativeToolTier(tc.name);
+    } },
+    ownTodos: true, ownHistory: true, ledger, logRows,
   });
-  onEvent({ type: 'result', ok: ok && !wasStopped, aborted: wasStopped, error: errorMsg ? redact(stripUrlUserinfo(errorMsg)) : undefined, errorClass,
-    ...(reportIncomplete ? { incompleteReason, ...(incompleteEffects ? { effectsApplied: true } : {}) } : {}),
-    ...(privacyFailureInfo || {}), ...(turnSuperseded ? { superseded: true } : {}) });
 }
 
 // 110-4b: token 估算与分桶簇(fmtTokensServer/setEstimateBucketsV1/estimateTextTokens/classifyTextForEstimate/estimateContentTokens/estimateHistoryTokens/CONTEXT_WINDOW_FALLBACK/EVAPORATED_PREFIX)抽至 09d-token-estimation.js。

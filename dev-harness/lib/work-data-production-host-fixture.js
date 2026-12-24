@@ -206,7 +206,7 @@ function createFixture({ manualClose = false, withoutRecoveryBudget = false } = 
           assert.equal(typeof workHooks.flushJournalRetirement,'function');
           events.push('journal-resume');
         },
-        writeStartError: async () => events.push('error-writer'), finishBootCliPathProbes: () => events.push('finish-probes'),
+        writeStartError: async () => events.push('error-writer'), confirmDataRoot() {}, finishBootCliPathProbes: () => events.push('finish-probes'),
         startServerInner: async () => { events.push('inner'); if (innerFailure) throw Error('modeled inner failure'); return { modeledListener: true }; } });
       const source = functionBlock(fs.readFileSync(path.join(sourceRoot, '13-http-router.js'), 'utf8'), 'startServer');
       assert.ok(source); vm.runInContext(source, context, { filename: '13-http-router.js:startServer' });

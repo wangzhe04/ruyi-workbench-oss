@@ -45,7 +45,7 @@ private code-only cache只复用已完成代码字节；每broker仍新建PS/CLR
 
 ## 证据和边界
 
-[本批有限安全CAS与原始源码恢复索引](evidence/v8-native-gui-acceptance-20261102.json)包含250引用/229唯一gzip/6419840 packed字节；逐packed hash/长度、有界解压raw hash/长度和源码恢复校验另有交付记录。原始freeze和fast日志留外置，公开CAS使用明确标注的宿主路径脱敏派生，不冒用原raw SHA。旧[99安全CAS](evidence/3.1-closeout-20261102.json)保持不变。
+[本批有限安全CAS与原始源码恢复索引](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/v8-native-gui-acceptance-20261102.json)包含250引用/229唯一gzip/6419840 packed字节；逐packed hash/长度、有界解压raw hash/长度和源码恢复校验另有交付记录。原始freeze和fast日志留外置，公开CAS使用明确标注的宿主路径脱敏派生，不冒用原raw SHA。旧[99安全CAS](https://github.com/wangzhe04/ruyi-workbench-oss/blob/v3.1.0/docs/optimization-plan/evidence/3.1-closeout-20261102.json)保持不变。
 
 归档只显式选择安全报告/公共源码/标准日志/元数据投影，不含fixture DATA/base/target/archive、key/config/stdin/env值、密文包、DLL/PE/缓存base64、private/default Git index payload、原browser正文/DOM/journal/checkpoint payload或进程dump。投影记录原对象hash不等于完整传递依赖或NTFS/OS备份。恢复旧source/caller/GO不会自动恢复执行授权。
 

@@ -1,5 +1,13 @@
 // 01b-route-auth.js - 110-2a: 从 01-config.js 搬出的 ROUTE_AUTH 路由鉴权表(纯搬家,零行为变更)。
 const ROUTE_AUTH = [
+  // 3.2:备份、恢复与数据位置(13bp)。整棵都要接口令牌:读得到本机路径,写得动整份数据。
+  { m: 'GET', p: '/api/data-backup/status', auth: 'token' },
+  { m: 'POST', p: '/api/data-backup/scan', auth: 'token' },
+  { m: 'POST', p: '/api/data-backup/inspect', auth: 'token' },
+  { m: 'POST', p: '/api/data-backup/jobs', auth: 'token' },
+  { m: 'POST', p: '/api/data-backup/cancel', auth: 'token' },
+  { m: 'POST', p: '/api/data-backup/undo-switch', auth: 'token' },
+  { m: 'POST', p: '/api/data-backup/exit', auth: 'token' },
   { m: 'GET', p: '/api/work-data/status', auth: 'token' },
   { m: 'POST', p: '/api/work-data/jobs', auth: 'token' },
   { m: 'POST', p: '/api/work-data/uploads', auth: 'token' },
@@ -88,6 +96,8 @@ const ROUTE_AUTH = [
   { m: 'GET', p: '/api/agent-workflows', auth: 'token-browser' },
   { m: 'GET', p: '/api/playbooks', auth: 'token-browser' },
   { m: 'POST', p: '/api/chat/stream', auth: 'token-browser' },
+  // 3.2:两个视角发话的唯一入口(13br)。它也能插进正在跑的回合,所以与 /api/steer 同档(token),不比原来任何一条松。
+  { m: 'POST', p: '/api/chat/say', auth: 'token' },
   // 第121波 K2a(34 号文 §6.1):服务端推送(SSE)。与上面那条写流【同档】—— 它下发的是同一批
   // 会话事实(哪条线程在跑、在调什么工具、有什么等你),只是方向反过来。浏览器须带 token;
   // 非浏览器 loopback 须同源。**后果**:`EventSource` 不能设请求头,所以客户端(K2b)要用
