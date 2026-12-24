@@ -1468,6 +1468,14 @@
       "requires": []
     },
     {
+      "file": "01v-data-signs.js",
+      "layer": "foundation",
+      "provides": [
+        "DataSigns"
+      ],
+      "requires": []
+    },
+    {
       "file": "01v-work-data-manifest.js",
       "layer": "foundation",
       "provides": [
@@ -40628,6 +40636,13 @@
         "DataFolders"
       ],
       "requires": [
+        {
+          "provider": "01v-data-signs.js",
+          "symbol": "DataSigns",
+          "kinds": [
+            "read"
+          ]
+        },
         {
           "provider": "13bk-data-backup-format.js",
           "symbol": "DataBackupFormat",

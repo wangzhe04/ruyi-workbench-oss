@@ -91,6 +91,10 @@
       "note": "M3-3: bounded portable full snapshot password codec; filesystem consistency, reference discovery and destination publication are owned by the lifecycle"
     },
     {
+      "file": "01v-data-signs.js",
+      "note": "3.3: a look at the data folder before anything opens it; signs of the withdrawn encryption; reads only"
+    },
+    {
       "file": "01v-work-data-manifest.js",
       "note": "M3-3: exact previous-byte authority manifest and isolated shadow directory IO; platform publication and complete migration remain lifecycle responsibilities"
     },
