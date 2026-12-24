@@ -69,13 +69,15 @@ test('a half last row, left by a power cut, is cut off before the next row; ever
 
 test('on a full disk a write that got half through is not reported as done; nothing is written behind the half row, even when it cannot be cut off yet', async () => {
   for (const [name, store] of Object.entries(STORES)) {
-    await store.write([1]); disk.half = 20;
+    await store.write([1]); const before = fs.readFileSync(store.file, 'utf8'); disk.half = 20;     // the disk is full, and nothing else is wrong: what was begun is taken away again
+    if (store.quiet) await store.write([2]); else await assert.rejects(store.write(name === 'inbox' ? [2, 3] : [3]), { code: 'ENOSPC' }, name);
+    assert.equal(fs.readFileSync(store.file, 'utf8'), before, name + ': the beginning of the failed write is still there'); disk.half = 20; disk.locked = true;
     if (store.quiet) await store.write([2]); else await assert.rejects(store.write(name === 'inbox' ? [2, 3] : [3]), { code: 'ENOSPC' }, name + ': the failure is not reported');
-    const broken = fs.readFileSync(store.file); assert.notEqual(broken.at(-1), 10, name); disk.locked = true;
+    const broken = fs.readFileSync(store.file); assert.notEqual(broken.at(-1), 10, name);
     if (store.quiet) await store.write([4]); else await assert.rejects(store.write([4]), { code: 'EIO' }, name + ': a row was written behind the half one');
     assert.ok(fs.readFileSync(store.file).equals(broken), name + ': a row was written behind the half one');
     disk.locked = false; await store.write([5]);
-    // Row 2 of the inbox was whole when the disk was full. Today it stays and only the half row 3 goes; both would be right here.
+    // Row 2 of the inbox was whole when the disk was full. It could not be taken back while the file was locked, so it may stay.
     assert.deepEqual((await store.read()).filter(n => n !== 2), [1, 5], name);
     fs.readFileSync(store.file, 'utf8').trimEnd().split('\n').forEach(JSON.parse); fs.rmSync(store.file);
   }
