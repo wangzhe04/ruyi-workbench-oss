@@ -985,6 +985,7 @@
   "permission.plain.command": "Run this command in a terminal:",
   "permission.plain.script": "Run a {{language}} script:",
   "permission.plain.download": "Download from {{url}} and save it as “{{file}}”",
+  "permission.plain.valuesUnknown": "{{verb}}: Kimi Code did not say exactly what this step does",
   "permission.plain.onFile": "{{verb}}: “{{file}}”",
   "permission.plain.more": "…{{count}} more lines",
   "permission.plain.folder": "In folder: {{folder}}",
@@ -1045,6 +1046,7 @@
   "playbook.reuse.editCopy": "Copy and edit rules",
   "playbook.reuse.noSources": "No result is available to select. Complete a task and open its result first.",
   "playbook.reuse.changed": "This result changed or exceeds the extraction limit. Reopen it and select again.",
+  "draft.threadServiceGone": "The model service of this thread is no longer in the settings. Choose a model for this thread first, then draft again.",
   "playbook.reuse.providerRequired": "Drafting requires an enabled model provider in Settings. No provider is available; CLI engines cannot draft this template.",
   "playbook.create.draftFailed": "Could not draft the playbook: {{reason}}",
   "playbook.create.drafting": "Drafting…",
@@ -1443,7 +1445,7 @@
   "settings.limits.tab": "Usage & limits",
   "settings.limits.hint": "How much to spend, how much to run and how many at once, all on this page. Changes save instantly.",
   "settings.limits.spendTitle": "Spending",
-  "settings.limits.usdNote": "These two daily caps are in US dollars (USD), whatever currency the monthly budget above uses.",
+  "settings.limits.usdNote": "These two daily caps count the spend recorded under Usage, each currency by itself: 50 stops at 50 yuan, and also at 50 US dollars.",
   "settings.limits.turnsTitle": "Turns",
   "settings.limits.parallelTitle": "Concurrency",
   "settings.limits.workflowTitle": "Workflows & timeouts",
@@ -4555,6 +4557,7 @@
   "common.noChange": "(No changes)",
   "common.none": "(None)",
   "common.custom": "Custom",
+  "workflow.deleteUnmergedConfirm": "The changes of these helpers are not in the project yet: {{helpers}}. Deleting the record deletes these changes as well, and they cannot be restored. Delete anyway?",
   "workflow.deleteConfirm": "Delete this agent workflow record?",
   "workflow.canvas.quickSelect": "Quick Select Node",
   "workflow.canvas.arrowStartAdjusted": "Arrow start adjusted",
@@ -5006,6 +5009,10 @@
   ,"turnActivity.waiting.someTool": "this action"
   ,"turnActivity.waiting.plan": "a plan needs your approval"
   ,"turnActivity.waiting.question": "a question needs your answer"
+  ,"turnActivity.waiting.budget": "The limit for today's spend or this hour's turns is reached. Raise it in Settings → Usage & limits and it goes on at once"
+  ,"turnActivity.waiting.budgetCost": "All threads spent {{p1}} today, the daily limit is {{p2}}. Raise it in Settings → Usage & limits and it goes on at once; otherwise it waits until tomorrow"
+  ,"turnActivity.waiting.budgetTurns": "All threads ran {{p1}} turns this hour, the limit is {{p2}}. Raise it in Settings → Usage & limits and it goes on at once"
+  ,"turnActivity.waiting.slot": "As many threads as allowed are running, it goes on when one of them ends. The limit is in Settings → Usage & limits"
   ,"turnActivity.waiting.resource": "waiting for {{p1}}"
   ,"turnActivity.waiting.resourceBlocked": "waiting for {{p1}}; held by {{p2}}"
   ,"turnActivity.waiting.turn": "waiting for a turn with {{p1}}; {{p2}} is using it"
@@ -5407,12 +5414,12 @@
   ,"settings.steward.pollSeconds": "How often to check the inbox (seconds)"
   ,"settings.steward.visitIdle": "Idle time that starts a new visit (minutes)"
   ,"settings.steward.maxTurnsPerHour": "Steward turns per hour"
-  ,"settings.steward.maxCostPerDay": "Steward spend per day (USD)"
+  ,"settings.steward.maxCostPerDay": "Steward spend per day"
   ,"settings.steward.workspaceParallel": "Run provider threads in parallel in one workspace"
   ,"settings.steward.workspaceParallelHint": "Separate files can be processed in parallel. Conflicting writes and scripts still queue. Provider teams can run in parallel. CLI turns retain exclusive access. Turn this off to queue new turns by workspace."
   ,"settings.steward.maxParallelThreads": "Threads running at once"
   ,"settings.steward.globalMaxTurnsPerHour": "Turns per hour across all threads"
-  ,"settings.steward.globalMaxCostPerDay": "Spend per day across all threads (USD)"
+  ,"settings.steward.globalMaxCostPerDay": "Spend per day across all threads"
   ,"settings.steward.threadBrief": "Name each thread automatically"
   ,"settings.steward.threadBriefHint": "Each new thread spends one small call on the Steward endpoint to produce a short name and a one-line gist, instead of using your whole opening message as the title. The Workbench view's thread list and search results use it too. Your original wording is never rewritten (hover still shows it in full)."
   ,"settings.steward.retention": "How long to keep the steward conversation"

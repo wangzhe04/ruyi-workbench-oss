@@ -93,7 +93,7 @@ const stewardArbiter = {
   seq: 0,
   draining: false,
   drainAgain: false,
-  costCache: { at: 0, value: 0 },
+  costCache: { at: 0, value: null },
   budgetNotified: new Map(), // sessionId -> 上次落 budget 通知的小时桶(同一条线程一小时最多提醒一次)
   retryTimer: null,        // hunt3:预算闸 / drain 出错后的自唤醒定时器(至多一个,unref)
   retryAt: 0,              // 它预定在哪一刻触发(ms);0 = 没挂
@@ -135,10 +135,11 @@ function stewardArbiterWaitSignature(wait) {
   return '';
 }
 
-function stewardArbiterEmit(entry, state, resource, blockers) {
+function stewardArbiterEmit(entry, state, resource, blockers, wait) {
   if (!entry || typeof entry.onEvent !== 'function') return;
   const payload = { type: 'agent_resource', state, resources: [String(resource || '')] };
   if (Array.isArray(blockers) && blockers.length) payload.blockers = blockers.map(String);
+  if (wait && !wait.lock) payload.wait = waitReasonFor({ pending: 0 }, wait);   // the page says it in words: which limit, how much
   try { entry.onEvent(payload); } catch { /* sink 已断,等待照常 */ }
 }
 
@@ -152,24 +153,14 @@ function stewardArbiterAhead(entry) {
   return ahead;
 }
 
-// 当日全部线程的花费(USD)。取 usage 台账当日合计 —— 与 13e/13g/13h 同一条「套餐制名义金额不进真实
-// 费用」的口径。台账可能很长,故 2 秒记账缓存;配置【不在这里缓存】(上限改动要即时生效)。
+// 当日全部线程的花费:每种货币各算各的,回花得最多的那一种 { cost, currency }(00 usageTodayCost)。与 13e/13g/13h 同一条
+// 「套餐制名义金额不进真实费用」的口径。台账可能很长,故 2 秒记账缓存;配置【不在这里缓存】(上限改动要即时生效)。
 async function stewardArbiterDayCost() {
   const now = Date.now();
   if (now - stewardArbiter.costCache.at < STEWARD_ARBITER_COST_CACHE_MS) return stewardArbiter.costCache.value;
-  const today = usageDayKey(now);
-  let cost = 0;
-  const dayKeyOf = usageDayKeyMemo();
-  // 性能批 P1:只有今天的行会被计入,下界取本地今天 0 点 —— 旧月份整份跳过,结果与整读逐条判日相同。
-  await forEachUsageRow(usageRangeLowerMs('today', now), row => {
-    if (!row || dayKeyOf(row.tsMs) !== today) return;
-    if (row.costTrusted === false) return;
-    const value = Number(row.cost);
-    if (Number.isFinite(value)) cost += value;
-  });
-  const rounded = Math.round(cost * 1e6) / 1e6;
-  stewardArbiter.costCache = { at: now, value: rounded };
-  return rounded;
+  const value = await usageTodayCost();
+  stewardArbiter.costCache = { at: now, value };
+  return value;
 }
 
 // 全局预算闸:小时回合数(滑动窗口,计【全部线程】的回合;管家自己的回合走 13h 另一套熔断,不进这里)
@@ -184,8 +175,8 @@ async function stewardArbiterBudget(config) {
   }
   const maxCost = Number(config && config.stewardGlobalMaxCostPerDay);
   if (Number.isFinite(maxCost) && maxCost > 0) {
-    const spent = await stewardArbiterDayCost();
-    if (spent >= maxCost) return { axis: 'cost_per_day', spent, limit: maxCost };
+    const today = await stewardArbiterDayCost();
+    if (today.cost >= maxCost) return { axis: 'cost_per_day', spent: today.cost, currency: today.currency, limit: maxCost };
   }
   return null;
 }
@@ -251,7 +242,7 @@ function stewardArbiterSetWait(entry, wait) {
   const resource = stewardArbiterResourceOf(wait);
   entry.lastResource = resource;
   const blockers = wait && wait.lock ? [wait.lock.title || wait.lock.sessionId] : [];
-  stewardArbiterEmit(entry, 'waiting', resource, blockers);
+  stewardArbiterEmit(entry, 'waiting', resource, blockers, wait);
   if (wait && wait.budget) stewardArbiterRecordBudget(entry);
 }
 
@@ -641,7 +632,7 @@ async function stewardArbiterState(config) {
       limit: Math.max(0, Math.round(Number(cfg.stewardGlobalMaxTurnsPerHour) || 0)),
     },
     day: {
-      cost: await stewardArbiterDayCost().catch(() => 0),
+      ...await stewardArbiterDayCost().catch(() => ({ cost: 0, currency: '' })),
       limit: Number.isFinite(maxCost) ? maxCost : 0,
     },
     starveThresholdMs: stewardArbiterStarveThresholdMs(),
