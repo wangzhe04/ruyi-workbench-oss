@@ -8284,7 +8284,8 @@
           "provider": "02-session-store.js",
           "symbol": "wordsWereNotRead",
           "kinds": [
-            "call"
+            "call",
+            "read"
           ]
         },
         {

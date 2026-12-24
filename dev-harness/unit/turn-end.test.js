@@ -414,9 +414,14 @@ test('a stop between two prompts of Kimi Code loses neither its answer nor the w
   } finally { global.__beforePrompt = null; }
 });
 
-// Kimi Code was stopped before it read the added sentence. The next turn brings it along.
-const unreadMail = async (file = false) => (await engines.run('kimi', { end: 'stop', script: { file: false }, atGate: id => {
-  app.activeChildren.get(id).steerQueue.push({ text: 'Send the mail to Li.', ...(file ? { attachments: [{ name: 'list.csv', path: path.join(engines.work, 'list.csv'), size: 3 }] } : {}) }); } })).session;
+// Kimi Code was stopped before it read the added sentence. The next turn brings it along. One real turn, then copies of what it left.
+let stoppedTurn = null;
+const unreadMail = async (file = false) => {
+  stoppedTurn ||= (await engines.run('kimi', { end: 'stop', script: { file: false }, atGate: id => { app.activeChildren.get(id).steerQueue.push('Send the mail to Li.'); } })).session;
+  const { messages, turnSeq } = structuredClone(stoppedTurn), session = await engines.thread('kimi', saved => { Object.assign(saved, { messages, turnSeq }); });
+  if (file) await app.mutateSession(session.id, saved => { saved.messages.find(row => row.steered).attachments = [{ name: 'list.csv', path: path.join(engines.work, 'list.csv'), size: 3 }]; });
+  return app.loadSession(session.id);
+};
 const ROUTE = { kimi: { engineRoute: { engine: 'agent', agentCliType: 'kimi' } }, claude: { engineRoute: { engine: 'agent', agentCliType: 'claude' } } };
 const steered = session => session.messages.filter(row => row.steered).map(row => [row.content, row.unheard === true]);
 
@@ -456,6 +461,10 @@ test('taking back the turn that brought unread words along, or the one they stan
   next = await back({ calls: [{ name: 'Read', args: { path: 'list.csv' }, result: { ok: true, content: 'a,b' } }] }); assert.deepEqual(brought(), [true, true], 'it had only looked');
   // It may have sent the mail. Undo does not take a mail back, so the words are not given as new ones.
   next = await back({ calls: [{ name: 'mail_send', args: { to: 'Li' }, result: { ok: true } }] }); assert.equal(brought()[0], false);
+  // It only asked back, and the turn after that did it. Both go.
+  const asked = await engines.run('kimi', { session: await unreadMail(), message: 'Go on.', script: { file: false }, answer: 'Shall I send it?' });
+  await engines.run('kimi', { session: asked.session, message: 'Yes.', script: { file: false, calls: [{ name: 'mail_send', args: { to: 'Li' }, result: { ok: true } }] } });
+  assert.equal((await app.rewindSession(asked.id, 2, false)).ok, true); assert.equal((await app.loadSession(asked.id)).messages.some(row => row.unheard), false);
   // The turn they stand in goes, and nobody had read them: they come back to the box with the sentence of that turn.
   const session = await unreadMail(), undone = await app.rewindSession(session.id, 1, false);
   assert.deepEqual([undone.ok, undone.lastUserText, (await app.loadSession(session.id)).messages.filter(row => row.role === 'user')], [true, 'Write the report.\n\nSend the mail to Li.', []]);
@@ -465,6 +474,32 @@ test('taking back the turn that brought unread words along, or the one they stan
   // Words that were read in their own turn stay what they were: part of that turn.
   const read = await engines.run('kimi', { script: { file: false }, atGate: id => { app.activeChildren.get(id).steerQueue.push('Also add a table.'); } });
   assert.equal((await app.rewindSession(read.id, 1, false)).lastUserText, 'Write the report.');
+});
+
+test('the mark is the only thing that changes when unread words go out, and it comes back when nothing went out', async () => {
+  const wire = app.__eval('kimiAcpWireOutcome');
+  app.__eval('{ const real = tellWords; tellWords = async (...a) => { await real(...a); await global.__told?.(...a); }; }');
+  app.AgentLoopHooks.registerAgentLoopHook({ id: 'page-writes', timeoutMs: 2000, beforeModelCall: ctx => global.__preparing?.(ctx) });
+  const marks = async id => (await app.loadSession(id)).messages.filter(row => row.steered).map(row => [row.unheard === true, row.heardIn]);
+  try {
+    for (const engine of ['claude', 'kimi']) {
+      // The page writes into the thread while the turn is being prepared.
+      let session = await unreadMail();
+      global.__preparing = () => app.mutateSession(session.id, saved => { saved.stewardWatch = true; saved.pinnedNote = 'from the page'; });
+      let onDisk; const turn = await engines.run(engine, { session, message: 'Go on.', script: { file: false }, input: ROUTE[engine], atGate: async id => { onDisk = await app.loadSession(id); } });
+      if (engine === 'claude') assert.deepEqual([onDisk.stewardWatch, onDisk.pinnedNote], [true, 'from the page'], 'still there while the engine works');
+      global.__preparing = null; assert.deepEqual(await marks(turn.id), [[false, 2]], engine);
+      // Stopped in the moment after the words were marked and before anything went out.
+      session = await unreadMail();
+      global.__told = (s, rows, told = true) => { if (told) app.requestSessionExecutionStop(session.id, app.sessionExecutionSnapshot(session.id), 'stopped'); };
+      await engines.run(engine, { session, message: 'Go on.', script: { file: false }, input: ROUTE[engine] }).catch(() => {});
+      global.__told = null; assert.deepEqual(await marks(session.id), [[true, undefined]], engine + ': nobody has read them');
+    }
+    // Kimi Code answers the prompt, and its own log says that it could not do anything.
+    app.__eval("kimiAcpWireOutcome = async () => ({ reason: 'failed', error: '429 quota' })");
+    const session = await unreadMail(), empty = await engines.run('kimi', { session, message: 'Go on.', script: { file: false }, answer: '' });
+    assert.equal(empty.events.findLast(event => event.type === 'result').ok, false); assert.deepEqual(await marks(session.id), [[true, undefined]]);
+  } finally { global.__told = global.__preparing = null; global.__wire = wire; app.__eval('kimiAcpWireOutcome = global.__wire'); }
 });
 
 test('an imported thread hands nobody an old sentence as a new order', async () => {

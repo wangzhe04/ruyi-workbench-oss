@@ -24610,9 +24610,10 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
   });
 
   session.messages = messages.slice(0, cutIndex);
-  // 留下来的插话是被撤掉的回合读到的:那次等于没读过,下一条消息再带上。那一回合动过手就不带 —— 撤回收不回已经寄出的信,再吩咐一遍会做两次。
-  const undone = messages.slice(cutIndex).filter(turnOnlyLooked).map(m => Number(m.turnSeq ?? m.turnSummary?.turnSeq));
-  wordsWereNotRead(session.messages.filter(m => m?.heardIn && undone.includes(Number(m.heardIn))));
+  // 留下来的插话是被撤掉的回合读到的:那次等于没读过,下一条消息再带上。一起撤掉的回合里只要有一个动过手,或没留下回答(不知道做到哪里),
+  // 就不带 —— 撤回收不回已经寄出的信,再吩咐一遍会做两次。
+  const gone = messages.slice(cutIndex), answers = gone.filter(m => m?.role === 'assistant'), answered = new Set(answers.map(m => Number(m.turnSeq ?? m.turnSummary?.turnSeq)));
+  if (answers.every(turnOnlyLooked) && gone.every(m => m?.role !== 'user' || answered.has(Number(m.turnSeq)))) wordsWereNotRead(session.messages.filter(m => m?.heardIn && discarded.has(Number(m.heardIn))));
   if (untold.length && Array.isArray(session.backgroundJobSeen)) session.backgroundJobSeen = session.backgroundJobSeen.filter(id => !untold.includes(id));
   // providerHistory cleared — lazy-reseed rebuilds it on the next turn (see block comment above).
   session.providerHistory = [];
@@ -49779,15 +49780,15 @@ async function runClaudeTurn({
   // 环境说明、beforeSpawn、hooks……),同会话的两个回合可以都在那时看到「空闲」,各起一个子进程,后登记的
   // 把先登记的从表里挤掉 —— Stop 只杀得到一个,另一个成了孤儿。这里在「最后一个 await 之后、spawn 之前」
   // 再判一次(从这行到 activeChildren.set 全是同步代码,中间没有让出点),保证同会话同一时刻只有一个子进程。
-  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertSupported(await readConfig(), 'cli'); await tellWords(session, heard, executionOwner);
-  const spawnFence = executionOwner?.prepareDispatch ? await executionOwner.prepareDispatch() : null;
-  assertSessionExecutionOwner(session.id, executionOwner);
-  if (spawnFence) SessionExecutionHooks.assertDispatch(executionOwner, spawnFence);
+  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertSupported(await readConfig(), 'cli'); await tellWords(session, heard);
+  let spawnFence = null, child; try {
+  spawnFence = executionOwner?.prepareDispatch ? await executionOwner.prepareDispatch() : null;
+  assertSessionExecutionOwner(session.id, executionOwner); if (spawnFence) SessionExecutionHooks.assertDispatch(executionOwner, spawnFence);
   if (activeChildren.has(session.id)) stopSession(session.id, 'superseded');
   if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.admitHelper)WorkDataMaintenanceHooks.admitHelper();
   if (spawnFence) SessionExecutionHooks.assertDispatch(executionOwner, spawnFence);
-  const child = cp.spawn(spawnCmd, spawnArgs, { cwd: workingDir, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], ...spawnOpts });
-  if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.trackChild)WorkDataMaintenanceHooks.trackChild(child);
+  child = cp.spawn(spawnCmd, spawnArgs, { cwd: workingDir, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], ...spawnOpts }); if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.trackChild)WorkDataMaintenanceHooks.trackChild(child);
+  } catch (error) { await tellWords(session, heard, false); throw error; }   // 没有起来,那几句还是没读到
   // P2-3: hold a reference to the in-memory session so a mid-turn POST /api/session/skills can update
   // session.skills on the LIVE turn object (otherwise the turn's end-of-turn saveSession clobbers it).
   const reg = { buildSteerAttachmentPrompt: buildAttachmentPrompt, child, pid: child.pid, exited: false, pausePending: false, state: 'running', startedAt: Date.now(), lastEventAt: Date.now(), interactive, onEvent: null, session, kind: 'claude', traceId: activeTraceId, questionContext: '', liveTail: { text: '', tool: '', updatedAt: '' }, permissionMode: String(config.permissionMode || ''), liveSegments: turnSegments }; // 审计 C:permissionMode = 本回合 spawn CLI 时用的解析档(请求级 > 会话级 > 全局),13d 的 CLI 权限桥按它判而不是按全局档;47a: kind 供 /api/steer 按引擎分派;117l: liveTail 同 09;117o-A7: liveSegments 同 09(活回合的有序叙事账本,13d 只读它的 liveSnapshot())
@@ -49800,10 +49801,10 @@ async function runClaudeTurn({
   liveTailReg = reg;   // 117l D4:从此刻起,上面那个包装把尾巴攒到这份 reg 上
   registerSessionExecutionChild(session.id, reg, executionOwner);
   try { InternalMcpHooks.bind(internalMcpGrant, reg, executionOwner); }
-  catch (error) { try { child.stdin.end(); } catch {} killChildTree(child.pid); throw error; }
+  catch (error) { try { child.stdin.end(); } catch {} killChildTree(child.pid); await tellWords(session, heard, false); throw error; }
   if (memoryCliGrant) {
     try { MemoryCliHooks.bind(memoryCliGrant, reg, executionOwner); }
-    catch (error) { try { child.stdin.end(); } catch {} killChildTree(child.pid); throw error; }
+    catch (error) { try { child.stdin.end(); } catch {} killChildTree(child.pid); await tellWords(session, heard, false); throw error; }
   }
   RUYI_EVENTS.emit('thread.state', { sessionId: session.id });
   // 121-K2a:回合此刻起是「在跑」(§6.3 指标 a)
@@ -53938,11 +53939,12 @@ function kimiAcpTakeSteers(reg, session, onEvent) {
   });
 }
 // 引擎处理这几句可能要几分钟。这段时间里服务没了,盘上不能还写着「没读到」:下一条消息会把同一件事再吩咐一遍,邮件就发两次。
-// 所以交出去之前先去掉标记并存盘;到最后都没有回应,再由收尾标回来。
-async function tellWords(session, rows, executionOwner) {
+// 所以交出去之前先在盘上去掉标记;到最后都没有回应,再由收尾标回来。只改标记:页面这时写进线程的别的东西都留着。
+async function tellWords(session, rows, told = true) {
   if (!rows.length) return;
-  wordsWereRead(rows, session.turnSeq);
-  await saveSession(session, { mergeMissionFromDisk: true, executionOwner });
+  const mark = told ? list => wordsWereRead(list, session.turnSeq) : wordsWereNotRead;
+  await mutateSession(session.id, saved => mark(saved.messages.filter(m => m?.steered && rows.some(row => row.createdAt === m.createdAt && row.turnSeq === m.turnSeq && row.content === m.content))), { writer: 'words_told' });
+  mark(rows);
 }
 const kimiAcpSaid = state => state.assistantText.length + state.thinkingText.length + state.toolCalls.length;
 // 上一回合没轮到读的插话,整句带着附件放在这条消息前面。对话的恢复副本不够:它不带附件,长句会截短,压缩过之后根本不发。
@@ -54460,7 +54462,7 @@ async function runKimiAcpTurnPrepared(context) {
         })
         : [{ type: 'text', text: prompt }];
       if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertSupported(await readConfig(), 'cli');
-      asking = { rows: promptItem.rows, said: Infinity }; await tellWords(session, asking.rows, executionOwner);
+      asking = { rows: promptItem.rows, said: Infinity }; await tellWords(session, asking.rows);
       const promptFence = executionOwner?.prepareDispatch ? await executionOwner.prepareDispatch() : null;
       const workspaceView = !promptItem?.nativeSlash ? await ThreadWorkspace.view(await ThreadWorkspace.membership(session, workingDir)) : null;
       const outboundParts = Array.isArray(promptParts) && promptParts.length ? promptParts : [{ type: 'text', text: prompt }];
@@ -54472,9 +54474,8 @@ async function runKimiAcpTurnPrepared(context) {
         sessionId: nativeSessionId,
         prompt: workspaceView ? [{type:'text', text:ThreadWorkspace.notice(workspaceView)}, ...outboundParts] : outboundParts,
       }, 0);
-      promptDelivered = true; asking = null;
-      // Notifications can arrive just before/after the prompt result. Preserve their wire order and make
-      // the final plan/config snapshot visible before this prompt is considered complete.
+      promptDelivered = true;
+      // Notifications can arrive just before/after the prompt result: keep their order, and show the final plan/config first.
       await updateQueue;
       if (response && response.usage && typeof response.usage === 'object') state.turnUsage = response.usage;
       state.stopReason = String(response && response.stopReason || 'end_turn');
@@ -54487,7 +54488,7 @@ async function runKimiAcpTurnPrepared(context) {
       if (wireOutcome && (wireOutcome.reason === 'failed' || wireOutcome.reason === 'blocked')) {
         throw new Error(wireOutcome.error || `Kimi turn ${wireOutcome.reason}`);
       }
-      if (state.stopReason === 'cancelled') { if (reg.state === 'running') reg.state = 'cancelled'; break; }
+      asking = null; if (state.stopReason === 'cancelled') { if (reg.state === 'running') reg.state = 'cancelled'; break; }
       if (state.stopReason === 'refusal') throw new Error('Kimi 拒绝了本次请求');
       if (reg.steerQueue.length) {
         for (const row of kimiAcpTakeSteers(reg, session, onEvent)) {

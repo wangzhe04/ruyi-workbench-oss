@@ -2361,11 +2361,12 @@ function kimiAcpTakeSteers(reg, session, onEvent) {
   });
 }
 // 引擎处理这几句可能要几分钟。这段时间里服务没了,盘上不能还写着「没读到」:下一条消息会把同一件事再吩咐一遍,邮件就发两次。
-// 所以交出去之前先去掉标记并存盘;到最后都没有回应,再由收尾标回来。
-async function tellWords(session, rows, executionOwner) {
+// 所以交出去之前先在盘上去掉标记;到最后都没有回应,再由收尾标回来。只改标记:页面这时写进线程的别的东西都留着。
+async function tellWords(session, rows, told = true) {
   if (!rows.length) return;
-  wordsWereRead(rows, session.turnSeq);
-  await saveSession(session, { mergeMissionFromDisk: true, executionOwner });
+  const mark = told ? list => wordsWereRead(list, session.turnSeq) : wordsWereNotRead;
+  await mutateSession(session.id, saved => mark(saved.messages.filter(m => m?.steered && rows.some(row => row.createdAt === m.createdAt && row.turnSeq === m.turnSeq && row.content === m.content))), { writer: 'words_told' });
+  mark(rows);
 }
 const kimiAcpSaid = state => state.assistantText.length + state.thinkingText.length + state.toolCalls.length;
 // 上一回合没轮到读的插话,整句带着附件放在这条消息前面。对话的恢复副本不够:它不带附件,长句会截短,压缩过之后根本不发。
@@ -2883,7 +2884,7 @@ async function runKimiAcpTurnPrepared(context) {
         })
         : [{ type: 'text', text: prompt }];
       if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertSupported(await readConfig(), 'cli');
-      asking = { rows: promptItem.rows, said: Infinity }; await tellWords(session, asking.rows, executionOwner);
+      asking = { rows: promptItem.rows, said: Infinity }; await tellWords(session, asking.rows);
       const promptFence = executionOwner?.prepareDispatch ? await executionOwner.prepareDispatch() : null;
       const workspaceView = !promptItem?.nativeSlash ? await ThreadWorkspace.view(await ThreadWorkspace.membership(session, workingDir)) : null;
       const outboundParts = Array.isArray(promptParts) && promptParts.length ? promptParts : [{ type: 'text', text: prompt }];
@@ -2895,9 +2896,8 @@ async function runKimiAcpTurnPrepared(context) {
         sessionId: nativeSessionId,
         prompt: workspaceView ? [{type:'text', text:ThreadWorkspace.notice(workspaceView)}, ...outboundParts] : outboundParts,
       }, 0);
-      promptDelivered = true; asking = null;
-      // Notifications can arrive just before/after the prompt result. Preserve their wire order and make
-      // the final plan/config snapshot visible before this prompt is considered complete.
+      promptDelivered = true;
+      // Notifications can arrive just before/after the prompt result: keep their order, and show the final plan/config first.
       await updateQueue;
       if (response && response.usage && typeof response.usage === 'object') state.turnUsage = response.usage;
       state.stopReason = String(response && response.stopReason || 'end_turn');
@@ -2910,7 +2910,7 @@ async function runKimiAcpTurnPrepared(context) {
       if (wireOutcome && (wireOutcome.reason === 'failed' || wireOutcome.reason === 'blocked')) {
         throw new Error(wireOutcome.error || `Kimi turn ${wireOutcome.reason}`);
       }
-      if (state.stopReason === 'cancelled') { if (reg.state === 'running') reg.state = 'cancelled'; break; }
+      asking = null; if (state.stopReason === 'cancelled') { if (reg.state === 'running') reg.state = 'cancelled'; break; }
       if (state.stopReason === 'refusal') throw new Error('Kimi 拒绝了本次请求');
       if (reg.steerQueue.length) {
         for (const row of kimiAcpTakeSteers(reg, session, onEvent)) {

@@ -7414,9 +7414,10 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
   });
 
   session.messages = messages.slice(0, cutIndex);
-  // 留下来的插话是被撤掉的回合读到的:那次等于没读过,下一条消息再带上。那一回合动过手就不带 —— 撤回收不回已经寄出的信,再吩咐一遍会做两次。
-  const undone = messages.slice(cutIndex).filter(turnOnlyLooked).map(m => Number(m.turnSeq ?? m.turnSummary?.turnSeq));
-  wordsWereNotRead(session.messages.filter(m => m?.heardIn && undone.includes(Number(m.heardIn))));
+  // 留下来的插话是被撤掉的回合读到的:那次等于没读过,下一条消息再带上。一起撤掉的回合里只要有一个动过手,或没留下回答(不知道做到哪里),
+  // 就不带 —— 撤回收不回已经寄出的信,再吩咐一遍会做两次。
+  const gone = messages.slice(cutIndex), answers = gone.filter(m => m?.role === 'assistant'), answered = new Set(answers.map(m => Number(m.turnSeq ?? m.turnSummary?.turnSeq)));
+  if (answers.every(turnOnlyLooked) && gone.every(m => m?.role !== 'user' || answered.has(Number(m.turnSeq)))) wordsWereNotRead(session.messages.filter(m => m?.heardIn && discarded.has(Number(m.heardIn))));
   if (untold.length && Array.isArray(session.backgroundJobSeen)) session.backgroundJobSeen = session.backgroundJobSeen.filter(id => !untold.includes(id));
   // providerHistory cleared — lazy-reseed rebuilds it on the next turn (see block comment above).
   session.providerHistory = [];
