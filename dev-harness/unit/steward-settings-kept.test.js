@@ -103,6 +103,14 @@ test('what is not filled in is named before anything is sent, a wrong cron line 
   } finally { zh = texts['zh-CN']; }
 });
 
+test('the scheduled tasks open on "New", not in a number that is saved at once', async () => {
+  page.domain.openPanel('schedule'); await tick();
+  assert.equal(document.activeElement.id, 'cfgStewardScheduleNewBtn');
+  assert.equal($('cfgStewardQuietSnoozeMinutes'), null, 'the minutes are not in this group any more');
+  const fold = index.slice(index.indexOf('id="settingsFoldReminders"'));
+  assert.ok(fold.slice(0, fold.indexOf('</details>')).includes('id="cfgStewardQuietSnoozeMinutes"'), 'they are among the reminders');
+});
+
 test('the day offered for a new task is the tomorrow of this computer', async () => {
   const real = Date.now; Date.now = () => Date.parse('2026-12-24T23:30:00.000Z');   // 25 December, 07:30 in Shanghai
   try { await openNew(); assert.equal(form('Date').value, '2026-12-26'); } finally { Date.now = real; }

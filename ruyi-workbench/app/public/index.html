@@ -863,6 +863,8 @@
           <!-- ⑥ 它正在说／它刚说：在跑时是活回合尾巴（liveTail 的【末尾】≤3 句），
                不在跑时是最后一条助手消息原话的【开头】≤3 句 —— 两者都不是摘要 -->
           <section id="stewardDrawerLastSay" class="steward-drawer-block">
+            <!-- 最后一轮没做成：出了什么事、去哪儿改（工作台那张卡的同一份）。没有就不出；住在这一块里，换到「过程」等页时跟着收起 -->
+            <div id="stewardDrawerFailure" hidden></div>
             <h3 id="stewardDrawerLastSayHead" class="steward-drawer-h" data-i18n="stewardShell.drawer.lastSay">它刚说</h3>
             <blockquote id="stewardDrawerLastSayText" class="steward-drawer-quote"></blockquote>
             <!-- 121-K6b（§2.6／§5）：在跑那一段的【当前动作行】，等宽字体一行
@@ -1120,6 +1122,14 @@
                 </div>
               </div>
               <p id="notifyStatus" class="field-help notify-status" role="status" aria-live="polite"></p>
+              <!-- 123-M2 登记②（40 号文 P0②）：安静卡的「稍后」按下去会【真的排一条 once 提醒】， -->
+              <!-- 推迟多久此前只有服务端 config.quietCardSnoozeMinutes 一个出厂值、界面上没有入口。 -->
+              <!-- 住在「提醒」这一组（3.3）：放在定时任务最上面时，打开那一面光标就落在这一格里，敲到、滚到的数当场就存。钳位 [1,1440] 由服务端做。 -->
+              <div class="field-block">
+                <label for="cfgStewardQuietSnoozeMinutes" data-i18n="settings.steward.quietSnoozeMinutes">安静卡「稍后」推迟多久（分钟）</label>
+                <input id="cfgStewardQuietSnoozeMinutes" type="number" min="1" max="1440" step="1" />
+                <p class="field-help muted" data-i18n="settings.steward.quietSnoozeMinutesHint">1 到 1440 分钟。按下「稍后」会按这个间隔排一条真的提醒，到点它会自己回来找你。</p>
+              </div>
             </section>
             </details>
             <details class="settings-fold" id="settingsFoldOther" open>
@@ -1431,17 +1441,9 @@
             <section class="steward-settings-group" id="cfgStewardGroupSchedule" aria-labelledby="cfgStewardScheduleHeading">
               <h4 id="cfgStewardScheduleHeading" class="settings-subhead" data-i18n="settings.steward.group.schedule">定时任务</h4>
               <p class="muted prov-hint" data-i18n="settings.steward.group.scheduleHint">到点自己去办的事。可以在这里直接建，也可以直接对管家说。</p>
-              <!-- 123-M2 登记②（40 号文 P0②）：安静卡的「稍后」按下去会【真的排一条 once 提醒】， -->
-              <!-- 推迟多久此前只有服务端 config.quietCardSnoozeMinutes 一个出厂值、界面上没有入口。 -->
-              <!-- 放在定时任务这一组：那一按建的就是这一张表里的东西。钳位 [1,1440] 由服务端做。 -->
-              <div class="field-block">
-                <label for="cfgStewardQuietSnoozeMinutes" data-i18n="settings.steward.quietSnoozeMinutes">安静卡「稍后」推迟多久（分钟）</label>
-                <input id="cfgStewardQuietSnoozeMinutes" type="number" min="1" max="1440" step="1" />
-                <p class="field-help muted" data-i18n="settings.steward.quietSnoozeMinutesHint">1 到 1440 分钟。按下「稍后」会按这个间隔排一条真的提醒，到点它会自己回来找你。</p>
-              </div>
               <div class="steward-settings-row">
-                <button type="button" id="cfgStewardScheduleRefreshBtn" class="btn btn-sm" data-i18n="settings.steward.schedule.refresh">刷新</button>
                 <button type="button" id="cfgStewardScheduleNewBtn" class="btn btn-sm" data-i18n="settings.steward.schedule.new">新建</button>
+                <button type="button" id="cfgStewardScheduleRefreshBtn" class="btn btn-sm" data-i18n="settings.steward.schedule.refresh">刷新</button>
               </div>
               <form id="cfgStewardScheduleForm" class="steward-schedule-form" hidden>
                 <div class="field-block">

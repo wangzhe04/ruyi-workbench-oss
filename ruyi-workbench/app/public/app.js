@@ -8,7 +8,7 @@ import { downloadPrivacyExport, copyDisclosureSource } from './js/privacy-export
 // util.js = 无状态 DOM/格式化小工具;net.js = token 读取 + 带鉴权头的 api() 封装。
 // index.html 的 <script src="/app.js"> 已加 type="module" 以启用 import(head 内预绘脚本不受影响)。
 import { state, MSG_WINDOW_THRESHOLD } from './js/state.js';
-import { $, el, escapeHtml, fmtTime, fmtTokens, toast, toastKeptCopies, autoGrow, paintSessionMeta, bindKeyboardClick } from './js/util.js';
+import { $, el, keepEndInView, escapeHtml, fmtTime, fmtTokens, toast, toastKeptCopies, autoGrow, paintSessionMeta, bindKeyboardClick } from './js/util.js';
 import { sayToThread } from './js/thread-say.js'; import { authHeaders, api, apiErrorInfo, apiErrText as rawApiErrText, readNdjsonStream, initToken, setNetworkErrorMessage } from './js/net.js';
 import { icon, hydrateIcons } from './js/icons.js';
 import { initI18n, setLocale, t, tCount } from './js/i18n.js';
@@ -594,7 +594,7 @@ const {
   narrativeQuestionCard,
   narrativeSemanticCard,
   narrativeToolAnchor,
-  renderStaticMessage,
+  renderStaticMessage, turnFailureCard,
   turnToolIndexCard,
   messageAttachmentStrip, stoppedNote,
 } = createChatStaticRenderer({
@@ -952,7 +952,7 @@ const stewardShellDomain = createStewardShellDomain({
   // 117s-C（走查⑦「输出要支持 markdown、制图」）：全仓唯一的 markdown＋XSS 净化路径（trusted innerHTML
   // 只住在 chat-render-primitives 的 renderMarkdownInto 里）每个消费者都在【这里】注入拿到；管家壳接上
   renderMarkdownInto, highlightIn,   // 同一根线（shell 转注入 conversation），不另起第二个 markdown 通道
-  renderFilePreviewInto, tailFollow: options => createTailFollow({ ...options, open: openFollow, lines }), resultViews: { artifactsView, changesView }, transcript: createThreadTranscript({ renderStaticMessage, highlightIn }),
+  renderFilePreviewInto, tailFollow: options => createTailFollow({ ...options, open: openFollow, lines }), resultViews: { artifactsView, changesView, failureCard: (segment, msg) => turnFailureCard(segment, msg, ['fixKey', 'providers']) }, transcript: createThreadTranscript({ renderStaticMessage, highlightIn }),
   openOnboardingWizard,              // 122-L1b（36 号文 §2.13）：管家问候行下那枚「开始引导」＝工作台空态那一个入口
 });
 bindConversationFileLinks({ revealArtifact, currentSessionId: () => state.currentSession?.id, t });
@@ -1072,7 +1072,7 @@ function bindEvents() {
   // ↓ 回到最新: click snaps to bottom 并恢复跟随;the messages scroll listener toggles its visibility + 粘性状态。
   // 先打断在途的平滑滚轮动画，避免旧目标把跳转拉回半途。
   { const jl = $('jumpLatest'); if (jl) jl.onclick = () => { messagesSmoothWheel.stop(); scrollMessagesToBottom(); }; }
-  { const mb = $('messages'); if (mb) mb.addEventListener('scroll', syncStickToBottom, { passive: true }); }
+  { const mb = $('messages'); if (mb) mb.addEventListener('scroll', syncStickToBottom, { passive: true }); keepEndInView(mb, () => { if (!mb.querySelector('.empty-state')) scrollMessagesToBottom(); }); }   // 起始页从头看起，没有「末尾」
   // A5: clicking the dimmed backdrop closes the narrow-screen drawer.
   { const bd = $('drawerBackdrop'); if (bd) bd.onclick = closeToolDrawer; }
 

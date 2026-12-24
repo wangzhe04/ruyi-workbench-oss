@@ -888,15 +888,16 @@ function normalizeQuestionAnswer(body, questions) {
     selectedInput.slice(0, 12).forEach(addSelected);
     const legacyValues = (Array.isArray(input.answer) ? input.answer : [input.answer])
       .filter(v => v != null && String(v).trim()).slice(0, 12).map(v => String(v).trim().slice(0, 2000));
-    let otherText = String(input.otherText || '').trim().slice(0, 4000);
+    let otherText = String(input.otherText || '').trim().slice(0, 4000); const structured = selected.length > 0 || Boolean(otherText);
     for (const value of legacyValues) {
-      if (selected.some(opt => opt.label === value)) continue;   // chosen by its number already; another option may have the same name
-      if (addSelected(value)) continue;
+      // 按编号选了、或自己写了字的,这一格(给旧版本看的名字)不再拿去认选项:认一遍会把选中的又当成他写的(「Blue, Blue」),
+      // 名字恰好等于另一项编号时还会多选一项。只留一条后路:写的字只放在这一格里的,照样算他写的。
+      if (selected.some(opt => value === String(opt.label || '').trim().slice(0, 2000)) || !structured && addSelected(optionByLabel.has(value) ? optionByLabel.get(value).id : value)) continue;
       if (!otherText && (!question || question.answerMode === 'text' || question.allowOther === true)) otherText = value;
     }
     const acceptedOther = !!otherText && (!question || question.answerMode === 'text' || question.allowOther === true);
     const answer = selected.map(opt => opt.label);
-    if (acceptedOther) answer.push(otherText);
+    if (acceptedOther && !answer.includes(otherText)) answer.push(otherText);
     return {
       questionId: String((question && question.id) || questionId || `question_${index + 1}`).slice(0, 80),
       question: String((question && question.question) || input.question || '').slice(0, 1000),

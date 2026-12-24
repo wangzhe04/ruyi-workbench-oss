@@ -50,6 +50,15 @@ test('after a start that failed, the advice in the bar is in the language of the
   } finally { await setLocale('zh-CN'); state.status = { config: state.config, health: [] }; }
   assert.match(require('node:fs').readFileSync(require('node:path').join(PUBLIC, 'app.js'), 'utf8'), /renderStatusLine\(\); renderStartNotice\(\);/, 'and it is drawn again with the language');
 });
+test('a component that did not start: a sentence, and the words of the machine folded away', () => {
+  open({});
+  state.status = { ...state.status, toolbox: { autoDiscover: true, components: [{ id: 'ears', name: 'Ears', state: 'failed', error: 'exit 1', stderrTail: 'Traceback: no torch' }, { id: 'voice', name: 'Voice', state: 'running' }] } };
+  domain.fillSettings();
+  const [ears, voice] = document.querySelectorAll('.toolbox-row');
+  assert.equal(ears.querySelector('.toolbox-error').textContent, t('settings.toolbox.failed.exit'));
+  assert.equal(Boolean(ears.querySelector('details').open), false); assert.match(ears.querySelector('details .error-card-raw').textContent, /exit 1\nTraceback: no torch/);
+  assert.equal(voice.querySelector('.toolbox-error'), null); assert.equal(voice.querySelector('details'), null);
+});
 function open(config) {
   document.activeElement = document.body;
   state.config = { workspaces: [], providers: [], ...config };

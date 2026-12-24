@@ -350,9 +350,38 @@ export function setStatusDetail(detail) {
 }
 
 // composer 文本域自适应高度(≤260px)。
-export function autoGrow(ta) {
+// 量高要先收成一行。那一刻整条输入栏的高先撑住：不撑，上面的对话会跟着长高一下、被浏览器往回拨，打到第四行时在末尾的人就不在末尾了。
+function fitHeight(ta) {
+  const bar = ta.closest?.('.composer'), held = bar && bar.offsetHeight;
+  if (held) bar.style.minHeight = held + 'px';
   ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 260) + 'px';
+  if (held) bar.style.minHeight = '';
+}
+export function autoGrow(ta) {
+  fitHeight(ta);
   watchGrowWidth(ta);
+}
+// 对话的框变了大小（窗口拉小、输入框长高、右栏打开）：变之前人就在末尾，toEnd 把他留在末尾；这时没有滚动事件，修前最后几行和它们的按钮留在输入框背后。
+// 「变之前在不在末尾」要现量，不能信「上次滚动时在末尾」：点开一段长文字，底下长出一大截而人没有滚动，他正在看的就不是末尾了。
+//   · 宽没变（输入框长高）：拿变之前的高算得出来；
+//   · 宽变了，字重新折行，算不出来：用最后一次滚动或动手那一刻（按下、敲键、指针离开窗口去拉边框）量的。
+// 量出来在末尾就直接去末尾，不再问各自那只「跟不跟」的开关：折行时浏览器会自己把位置往回拨，开关把它当成了人往上翻。
+// toEnd 放到下一帧：在通知里当场改版面，浏览器会报「ResizeObserver loop」。
+export function keepEndInView(node, toEnd, slack = 40) {
+  if (!node || typeof ResizeObserver !== 'function') return;
+  const wide = () => node.getBoundingClientRect?.().width || node.clientWidth;   // 不取整：右栏滑进来的最后一步不到一个像素，字照样会重新折行
+  let height = node.clientHeight, width = wide(), near = true, going = 0, upAt = -Infinity;
+  const leaving = () => performance.now() - upAt < 400;
+  const left = tall => node.scrollHeight - node.scrollTop - tall, look = () => { if (height && node.clientHeight === height && wide() === width) near = left(height) < slack && !leaving(); };   // 已经变过的不量：窗口变小把指针甩到外面，「离开」来得比尺寸通知早
+  for (const name of ['pointerdown', 'keydown']) document.addEventListener(name, look, { capture: true, passive: true });
+  document.documentElement?.addEventListener('mouseleave', look); node.addEventListener('scroll', look, { passive: true });
+  // 往上拨滚轮的人就是要走：等着的那一跳不算了，刚动的头几下离末尾还近也不算「在末尾」。
+  node.addEventListener('wheel', event => { if (event.deltaY < 0) { upAt = performance.now(); near = false; cancelAnimationFrame(going); } }, { passive: true });
+  new ResizeObserver(() => {
+    const was = !leaving() && (wide() === width ? left(height) < slack : near);
+    height = node.clientHeight; width = wide();
+    if (was && height) going = requestAnimationFrame(() => { toEnd(); near = true; });
+  }).observe(node);
 }
 // W2-F4：高度是按【当时的宽度】量的。回合进行中输入框被工具键挤窄时，占位符/长句折成很多行，autoGrow 量到的是窄宽下的高度
 // （实测停在 144px）；发送后下拉收起、输入框变宽，但没人再量 —— 高度就卡在那，要等下一次 input。
@@ -363,7 +392,6 @@ function watchGrowWidth(ta) {
   if (!ta || typeof ta.clientWidth !== 'number') return;
   ta.__ruyiGrowWidth = ta.clientWidth;
   if (ta.__ruyiGrowWatch || typeof ResizeObserver !== 'function') return;
-  const remeasure = () => { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 260) + 'px'; };
   const observer = new ResizeObserver(() => {
     const width = ta.clientWidth;
     if (width === ta.__ruyiGrowWidth) return;
@@ -372,8 +400,8 @@ function watchGrowWidth(ta) {
     // 改高放到下一帧:在 ResizeObserver 回调里同步改高,同一帧又冒一次尺寸通知,浏览器会报页面级错误
     // 「ResizeObserver loop completed with undelivered notifications」(Windows CI 1c29e73 composer-voice-stream F1)。
     // 下一帧宽度又变了就不量 —— 观察者会为新宽度再排一次。没有 requestAnimationFrame(Node 单测桩)时照旧同步量。
-    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => { if (ta.clientWidth === width) remeasure(); });
-    else remeasure();
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => { if (ta.clientWidth === width) fitHeight(ta); });
+    else fitHeight(ta);
   });
   try { observer.observe(ta); ta.__ruyiGrowWatch = observer; } catch { /* 观察不了就算了：回到修前行为 */ }
 }

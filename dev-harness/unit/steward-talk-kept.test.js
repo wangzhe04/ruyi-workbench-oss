@@ -35,7 +35,7 @@ beforeEach(async () => {
     buttons: (row = feed.lastElementChild) => row.querySelectorAll('.steward-act').map(button => button.textContent),
     press: (label, within = feed) => within.querySelectorAll('.steward-act').findLast(button => button.textContent === label).click() };
   const answers = {
-    '/api/steward/visit': () => ({ ok: true, newVisit: false, visit: { startedAt: VISIT }, pending: [], threads: [], digest: { items: [] } }),
+    '/api/steward/visit': () => page.visit || ({ ok: true, newVisit: false, visit: { startedAt: VISIT }, pending: [], threads: [], digest: { items: [] } }),
     '/api/sessions': () => ({ ok: true, sessions: [{ id: 'sess_T', title: 'Weekly' }, { id: 'sess_B', title: 'Budget' }] }),
     '/api/upload': body => ({ ok: true, file: { id: 'f1', name: body.name, size: 3, path: 'x' } }),
     '/api/steward/act': body => (body.checkAttempt ? { ok: true, window: { serverInstanceId: 's', issuedAt: 1, expiresAt: 2 } }
@@ -533,6 +533,23 @@ test('the end of an answer, its buttons too, is in sight; a person who reads fur
   assert.equal(feed.scrollTop, 40);
 });
 
+test('a window that gets smaller keeps the end in view for a person who was there, and leaves everybody else alone', async () => {
+  const sized = []; globalThis.ResizeObserver = class { constructor(run) { this.run = run; } observe(node) { if (node === page.feed) sized.push(this.run); } disconnect() {} };
+  await open();
+  const { feed } = page, end = () => feed.scrollHeight - feed.clientHeight, smaller = async height => { feed.clientHeight = height; sized.at(-1)(); await tick(5); };
+  for (let i = 0; i < 12; i++) page.conversation.appendSteward('line ' + i, '');
+  await tick(1); await smaller(90);
+  assert.equal(feed.scrollTop, end(), 'without a new line in the talk');
+  // Something long opens below what he reads. Nothing has scrolled, and he is not at the end any more.
+  const place = feed.scrollTop; for (let i = 0; i < 9; i++) make('p', { into: feed.lastElementChild });
+  await smaller(80);
+  assert.equal(feed.scrollTop, place, 'he stays where he reads');
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' })); feed.clientWidth = 300; await smaller(80);
+  assert.equal(feed.scrollTop, place, 'also when the lines break anew');
+  feed.scrollTop = 40; await tick(1); await smaller(60);
+  assert.equal(feed.scrollTop, 40, 'who reads further up stays there');
+});
+
 test('who has not scrolled is at the end, also when the box he types in grows and the conversation gets lower', async () => {
   const { feed } = page, end = () => feed.scrollHeight - feed.clientHeight;
   for (let i = 0; i < 12; i++) page.conversation.appendSteward('line ' + i, '');
@@ -688,4 +705,39 @@ test('on the English page a refusal of a button is said in English, also when th
     words = zh;
     assert.match(await press('这个 playbook 还缺 2 个参数没填'), /还缺 2 个参数/);
   } finally { words = zh; page.act = null; }
+});
+
+test('the greeting names a thread that stopped while the person was away, and only that one', async () => {
+  const greeted = async (state, updatedAt, items = [], more = []) => {
+    page.visit = { ok: true, newVisit: true, since: '2026-12-25T08:00:00.000Z', visit: { startedAt: VISIT }, pending: [], threads: [...more, { sessionId: 'sess_B', title: 'Budget', state, updatedAt }], digest: { items } };
+    await open(); return page.feed.textContent;
+  };
+  try {
+    assert.match(await greeted('stopped', '2026-12-25T09:00:00.000Z'), /「Budget」停下来了，还没做完/);
+    assert.match(await greeted('stopped', '2026-12-25T07:00:00.000Z'), /没有新事/, 'that was before the last visit');
+    assert.match(await greeted('stopped', '2026-12-25T09:00:00.000Z', [], [{ sessionId: 'sess_T', title: 'Weekly', state: 'done', updatedAt: '2026-12-25T10:00:00.000Z' }]), /「Budget」停下来了/, 'also when another one was done after it');
+    assert.deepEqual(page.buttons().slice(0, 1), ['打开「Budget」']);
+    await greeted('stopped', '2026-12-25T09:00:00.000Z', [], [{ sessionId: 'sess_T', title: 'Weekly', state: 'needs_you', updatedAt: '2026-12-25T10:00:00.000Z' }]);
+    assert.deepEqual(page.buttons().slice(0, 1), ['打开「Weekly」'], 'one that waits for him comes first');
+    assert.match(await greeted('done', '2026-12-25T09:00:00.000Z'), /没有新事/);
+    assert.doesNotMatch(await greeted('stopped', '2026-12-25T09:00:00.000Z', [{ kind: 'x', text: '1 条出了错' }]), /停下来了/, 'the list says it already');
+  } finally { page.visit = null; }
+});
+
+test('the time in the head of a thread moves on', async () => {
+  const real = Date.now, at = real(), api = page.api;
+  page.api = (url, options) => (url.startsWith('/api/sessions/sess_T') ? Promise.resolve({ ok: true, session: { id: 'sess_T', title: 'Weekly', turnSeq: 1, updatedAt: new Date(at).toISOString(), messages: [] } }) : api(url, options));
+  await open();
+  try {
+    document.documentElement.lang = 'zh-CN';
+    page.history.push(stored(new Date(at).toISOString(), { trigger: { kind: 'inbox', sessionId: 'sess_T', title: 'Weekly', turnSeq: 1 } }));
+    leave(); await back(); await tick(20);
+    const meta = page.feed.querySelector('.steward-thread-meta');
+    assert.ok(meta, page.feed.textContent); assert.equal(meta.textContent, '刚刚');
+    Date.now = () => at + 5 * 60000; page.conversation.renewAges(); assert.match(meta.textContent, /5\s*分钟前/);
+    Date.now = () => at + 3 * 3600000; page.conversation.renewAges(); assert.match(meta.textContent, /3\s*小时前/);
+    const { stewardRegisterThreadMission: listed } = await load('steward-conversation.js');
+    listed('sess_T', { state: 'running', updatedAt: new Date(at + 3 * 3600000).toISOString() }); assert.equal(meta.hidden, true, 'at work: no time, as in the list');
+    listed('sess_T', { state: 'done', updatedAt: new Date(at + 3 * 3600000).toISOString() }); assert.equal(meta.textContent, '刚刚', 'the time of the list');
+  } finally { Date.now = real; document.documentElement.lang = ''; }
 });

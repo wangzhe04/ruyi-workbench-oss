@@ -531,7 +531,7 @@ const ok = (condition, label) => {
     // 3.1 走查重钉：「它最后说」的原话改经注入的 markdown 渲染器画（paintQuote），占位句仍走纯文本 ——
     // 闸一个字没松：有原话就画原话，没有时读取中说「读取中」、读完了才说「还没说过话」。
     ok(/titleNode\.textContent = name \|\| \(loading \? t\('stewardShell\.drawer\.loading'\) : sessionId\);/.test(drawer)
-      && /if \(said\) \{ paintQuote\(quote, said\); return; \}\s*\n\s*paintQuote\(quote, loading \? t\('stewardShell\.drawer\.loading'\) : t\('stewardShell\.drawer\.lastSayEmpty'\), \{ plain: true \}\);/.test(drawer),
+      && /if \(said\) \{ paintQuote\(quote, withCutMark\(said, whole\)\); return; \}\s*\n\s*paintQuote\(quote, loading \? t\('stewardShell\.drawer\.loading'\) : t\('stewardShell\.drawer\.lastSayEmpty'\), \{ plain: true \}\);/.test(drawer),
       'H5b 三处占位都过闸：标题不落回 sess_xxxx、事项行不说「未归事项」、它刚说不说「它还没说过话」');
     for (const loc of ['zh-CN', 'en-US']) {
       const cat = JSON.parse(read('locales/' + loc + '.json'));
@@ -588,7 +588,7 @@ const ok = (condition, label) => {
     ok(/createThreadComposer\(\{/.test(drawer) && !/'\/api\/chat\/(?:say|stream)'/.test(drawer)
       && !/api\('\/api\/steer'/.test(drawer),
       'I4 ①⑥ 「直接对这条线程说」走 steward-thread-composer → /api/chat/say 单口（修前猜错就 supersede 掉待决提问）');
-    ok(/t\('stewardShell\.drawer\.settledSince', \{ elapsed: ago \}\)/.test(drawer),
+    ok(/t\([^?]*\? 'stewardShell\.drawer\.stoppedSince' : 'stewardShell\.drawer\.settledSince', \{ elapsed: ago \}\)/.test(drawer),
       'I4b ③ 「已收工 · 最近动过 X 前」（修前从建会话算起，真机上是「用时 770h 35m」）');
   }
 

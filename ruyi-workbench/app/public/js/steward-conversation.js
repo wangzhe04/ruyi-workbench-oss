@@ -20,7 +20,7 @@ import { icon } from './icons.js';
 import { attachStewardDeliveryPanel, invalidateStewardDeliveryPanels } from './steward-delivery.js';
 // 33 号文 §4：stewardShortTitle 与 STEWARD_TITLE_MAX 搬去 util.js（无状态格式化叶子）—— 两个壳
 // 共用同一份截短口径，且 2.0 侧不必为了一个纯字符串函数 import 本模块（1481 行）。函数体逐字未改。
-import { stewardShortTitle, chatProviders, toastKeptCopies, CONFIG_CHANGED_EVENT } from './util.js';   // chatProviders:兜底取端点时不把只做语音的服务商当对话端点
+import { stewardShortTitle, keepEndInView, chatProviders, toastKeptCopies, CONFIG_CHANGED_EVENT } from './util.js';   // chatProviders:兜底取端点时不把只做语音的服务商当对话端点
 // 121-K6b（34 号文 §13.3 ①）：新任务的验收里程碑生产者。全仓只有这一份（thread-facts.js 是纯函数
 // 叶子，零 DOM 零 fetch），本文件只在「这一回合真开出了一条新线程」那一刻调它一次。
 import { dispatchAcceptanceMilestones, focusThreadFor, threadShownTitle } from './thread-facts.js';   // 124 还债④：焦点线程的判据与看板同一份（§8.5 ④）
@@ -316,6 +316,13 @@ export function stewardDeliverableText(message) {
   return said && [...String(said.text).trim()].length >= STEWARD_ANSWER_MIN_CHARS ? String(said.text) : text;
 }
 
+// 最后一轮没做成：那一段失败和它所在的消息；最后一句是用户的、或做成了，就没有。
+export function lastTurnFailure(session) {
+  const message = ((session && session.messages) || []).filter(one => one && ['user', 'assistant'].includes(one.role)).at(-1);
+  const segment = message && message.role === 'assistant' && Array.isArray(message.segments) ? message.segments.filter(one => one && one.type === 'error').at(-1) : null;
+  return segment ? { segment, message } : null;
+}
+
 // 117s-H2：从 `GET /api/sessions/<id>` 的信封里挑出「这一回合交付的原文」。
 // 判据：turnSeq 对得上的【最后一条】助手消息（09-workflow 落盘时每条助手消息都带 turnSeq）；
 // 不知道回合号、或那一回合没有非空正文时退到整份会话的最后一条非空助手消息。
@@ -409,7 +416,7 @@ export function stewardRegisterThreadMission(sessionId, info) {
   const next = {
     missionId,
     missionTitle: String((info && info.missionTitle) || ''),
-    threadCount: Math.max(1, Number(info && info.threadCount) || 1),
+    threadCount: Math.max(1, Number(info && info.threadCount) || 1), updatedAt: String((info && info.updatedAt) || ''),   // 时间天天在变，不算「真变了」，订阅者自己来取
     // 没带 state 的登记（老调用点、只登记归属的测试）不抹掉上一拍的态：态只由看板的取数那一处写。
     state: info && Object.prototype.hasOwnProperty.call(info, 'state') ? String(info.state || '') : (previous ? previous.state : ''),
   };
@@ -1547,8 +1554,9 @@ export function createStewardConversation({
   }
 
   // 相对时间的人话交给平台（见 stewardAgoParts 的头注）：算不出来就整段不说。
+  // 60 秒以内说「刚刚」，与左栏行、右栏同一条界线。
   function agoLabel(iso) {
-    return stewardAgoLabel(iso, doc() && doc().documentElement ? doc().documentElement.lang : '');
+    return Date.now() - Date.parse(String(iso || '')) < 60000 ? t('rail.justNow') : stewardAgoLabel(iso, doc() && doc().documentElement ? doc().documentElement.lang : '');
   }
 
   // 卡头（占位先上屏，事实随后填）。121-K6b 按 §2.4 文字预算收成五样，一样不多：
@@ -1616,7 +1624,7 @@ export function createStewardConversation({
     if (!head) return false;
     const sessionId = String(head.dataset.sessionId || '');
     if (!sessionId) return false;
-    const painted = paintThreadStatePill(head.querySelector('.steward-thread-state'), registryThreadState(sessionId));
+    const painted = paintThreadStatePill(head.querySelector('.steward-thread-state'), registryThreadState(sessionId)); paintAge(head.querySelector('.steward-thread-meta'));
     const crumb = head.querySelector('.steward-thread-crumb');
     if (crumb) {
       const known = stewardThreadMissionOf(sessionId);
@@ -1636,19 +1644,20 @@ export function createStewardConversation({
     }
   });
 
+  // 卡头上的「多久以前」会过时：壳层每一拍叫一次 renewAges，字没变就不动它。修前只写一次，几分钟后还是「3 秒钟前」。
+  // 看板手上有这条线程时以它那一格为准（与左栏同一个时间；在跑的不印），没有才用挂上那一刻的。
+  function paintAge(node) { const known = stewardThreadMissionOf(node.parentNode?.dataset?.sessionId), ago = known && known.state === 'running' ? '' : agoLabel(known && known.updatedAt || node.dataset.at); if (node.textContent !== ago) node.textContent = ago; node.hidden = !ago; }
   async function fillThreadHead(head, parts, source) {
     let facts = null;
     try { const got = await loadDeliverable(source.sessionId, source.turnSeq); facts = stewardThreadFacts(got && got.envelope); }
     catch { facts = null; }   // 取不到信封就保持占位（名字来自事件行/回执），不编一个状态出来
-    if (!head.isConnected && head.parentNode === null) return null;   // 这一行已经被清屏收走了
-    if (!facts) return null;
+    if (!facts || !head.isConnected && head.parentNode === null) return null;   // 后一种：这一行已经被清屏收走了
     if (facts.title) parts.name.textContent = stewardShortTitle(facts.title);
     // 3.1 走查：登记表（左栏同源的活来源）说得出就以它为准；信封那一格是挂上那一刻的快照，只在登记表
     // 还没有这条线程时补位 —— 之后登记表一到，订阅那一路会把它改成活的。
     if (!paintThreadHeadFacts(head)) paintThreadStatePill(parts.state, facts.state);
     // §2.4：只剩相对时间一样（模型名已退出卡头，见 attachThreadHead 的头注）。
-    const ago = agoLabel(facts.updatedAt);
-    if (ago) { parts.meta.textContent = ago; parts.meta.hidden = false; }
+    parts.meta.dataset.at = String(facts.updatedAt || ''); paintAge(parts.meta);
     return head;
   }
 
@@ -2566,12 +2575,13 @@ export function createStewardConversation({
     // 一句问候 ＋ 「你不在的这段时间里有 N 件事」（§8.9「每次打开」；确定性文案，不调模型）。
     // 两句各自一段：中英的句间分隔规矩不同（中文句号后不空格、英文要空一格），拼字符串必然在
     // 某一种语言下出错，交给排版而不是交给 i18n 值里的空白。
-    const row = appendSteward(t('stewardShell.chat.greeting'), '');
+    const stopped = !items.length && (visit.threads || []).find(one => one && one.state === 'stopped' && String(one.updatedAt || '') > String(visit.since || ''));   // 停下来的那一条先说，哪怕后来别的又做完了
+    const row = appendSteward(t('stewardShell.chat.greeting'), ''), lead = visitFocusOf(visit), focus = lead?.state === 'needs_you' ? lead : stopped || lead;   // 等你的那一条仍然最先
     if (row) { digestRow = row; digestVisit = visit; }
     if (row) {
       row.appendChild(el('p', 'steward-say', items.length
         ? t('stewardShell.chat.digest', { count: items.length })
-        : t('stewardShell.chat.digestNone')));
+        : stopped ? t('stewardShell.chat.digestStopped', { title: stewardShortTitle(threadShownTitle(stopped, t('session.untitled'))) }) : t('stewardShell.chat.digestNone')));
     }
     if (row && items.length) {
       const list = el('ul', 'steward-digest');
@@ -2588,7 +2598,6 @@ export function createStewardConversation({
       row.appendChild(list);
     }
     const acts = [];
-    const focus = visitFocusOf(visit);
     if (focus && focus.sessionId) {
       acts.push({
         kind: 'open_thread', sessionId: String(focus.sessionId), primary: true,
@@ -3032,7 +3041,7 @@ export function createStewardConversation({
 
   function bindStewardConversation() {
     byId('stewardNewConversation')?.addEventListener('click', startNewConversation);
-    feedEl()?.addEventListener('scroll', noteScroll, { passive: true });
+    feedEl()?.addEventListener('scroll', noteScroll, { passive: true }); keepEndInView(feedEl(), toEnd);
     const avatar = byId('stewardAvatar');
     if (avatar) {
       const menu = el('div', 'steward-menu');
@@ -3169,7 +3178,7 @@ export function createStewardConversation({
     // 117j W2-4：壳层的状态轮询发现 lastReply 变了且 trigger==='inbox' 时调它（对话流的写口只有
     // 本模块，壳层不碰 feed 的 DOM）。
     appendSince,
-    openDelivery,
+    openDelivery, renewAges: () => (feedEl()?.querySelectorAll('.steward-thread-meta') || []).forEach(paintAge),
     conversationGeneration: () => conversationGeneration,
     resetInProgress: () => resetBusy,
     detailsEnabled: () => detailsOn,

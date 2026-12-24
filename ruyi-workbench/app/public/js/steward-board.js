@@ -403,7 +403,7 @@ export function createStewardBoard({
       // 登记表（steward-conversation.js stewardOnThreadFacts），值一变就地改药丸。
       for (const row of rows) {
         if (!row || !row.sessionId) continue;
-        stewardRegisterThreadMission(String(row.sessionId), {
+        stewardRegisterThreadMission(String(row.sessionId), { updatedAt: row.updatedAt,
           missionId: String(row.missionId || ''),
           missionTitle: String(row.missionTitle || ''),
           threadCount: Number(row.threadCount) || 0,

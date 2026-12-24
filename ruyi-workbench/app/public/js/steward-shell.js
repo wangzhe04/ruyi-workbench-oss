@@ -300,7 +300,7 @@ export function createStewardShellDomain({
   function pollStewardTick() {
     const due = streamConnected ? STEWARD_POLL_MS_CONNECTED : (stewardPollFast() ? STEWARD_POLL_MS_MIN : pollIntervalMs());
     if (Date.now() - lastStateAt < due - POLL_DUE_SLACK_MS) return;
-    pollStewardState();
+    conversation.renewAges(); pollStewardState();   // 卡头上的「多久以前」跟着同一拍往前走
   }
 
   function pollStewardState() {

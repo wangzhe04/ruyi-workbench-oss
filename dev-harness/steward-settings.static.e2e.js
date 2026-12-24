@@ -591,7 +591,7 @@ ok((settingsCode.match(/\/run-now`/g) || []).length === 1
 // L3 安静卡「稍后」推迟多久：设置里有入口，钳位仍然只由服务端做（客户端不抄第二份）。
 ok(/id="cfgStewardQuietSnoozeMinutes" type="number" min="1" max="1440" step="1"/.test(html)
   && /data-i18n="settings\.steward\.quietSnoozeMinutes"/.test(html),
-  'L3 定时任务组里有「稍后推迟多久」的入口（min/max 只是浏览器输入提示）');
+  'L3 「提醒」那一组里有「稍后推迟多久」的入口（min/max 只是浏览器输入提示）');
 ok(/snoozeMinutes\.value = Number\.isFinite\(Number\(c\.quietCardSnoozeMinutes\)\)/.test(settingsCode)
   && /onChange\('cfgStewardQuietSnoozeMinutes', async event => \{\s*if \(!await saveConfig\(\{ quietCardSnoozeMinutes: num\(event\.target, 30\) \}\)\) return;/.test(settingsCode)
   && /const clamped = Number\(config\(\)\.quietCardSnoozeMinutes\);/.test(settingsCode),

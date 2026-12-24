@@ -30,7 +30,7 @@ import { missionStateIcon, icon } from './icons.js';
 // 加个名字不新增任何模块依赖边、也不成环（conversation 不 import drawer）。
 // 33 号文 §4「抽屉 failNote 对齐看板」：错误信封的三处判据（稳定码 / wait.label / 人话文本）同样
 // 只留 conversation 那一份，抽屉不再自写弱化版 —— 同一条理由，同一行加三个名字。
-import { stewardThreadHueFor, stewardThreadStateKey, stewardAgoLabel, stewardDeliverableText,
+import { stewardThreadHueFor, stewardThreadStateKey, stewardAgoLabel, stewardDeliverableText, lastTurnFailure,
   stewardErrorCode, stewardErrorText, stewardPlainReason, stewardQueuedWaitLabel, stewardStopReceiptOf, stewardStopReceiptText } from './steward-conversation.js';
 // 32 号文 §4（M2-b）：暂停／继续的判据（含 pausableRunOf）搬到叶子 js/run-state.js，2.0 的 run 卡
 // 与 3.0 的看板行同一份。本文件原来那一处 export function pausableRunOf 就地改成 re-export ——
@@ -127,7 +127,21 @@ export const STEWARD_DRAWER_MORE_BLOCK_IDS = Object.freeze([
 
 // 文件名、网址和小数里的点不是句号:点后面紧跟着字就不断句。
 // 155 F19：一张图（![说明](文件)）整块算进它所在的那句。它开头的感叹号不是句末：修前回答以图开头时那个感叹号被切掉，图成了一条链接。
-const splitSentences = text => text.match(/(?:!\[[^\]\n]*\]\([^)\n]*\)|[^。！？.!?]|\.(?=[\p{L}\p{N}_]))+[。！？.!?]*/gu);
+// 停工的线程把工作台那张卡也摆出来：修前管家视角只有「已停工」三个字，而管家用的是同一把密钥时，连它也说不出来。
+// 同样的内容不重画，正按着的钮、展开的原话都留着。
+function paintFailure(host, failure, makeCard) {
+  const key = failure ? JSON.stringify([getLocale(), failure.message.turnSeq, failure.segment.errorClass, failure.segment.text]) : '';
+  if (!host || host.shownFailure === key) return;
+  host.shownFailure = key; host.hidden = !failure;
+  host.replaceChildren(...(failure ? [(typeof makeCard === 'function' && makeCard(failure.segment, failure.message)) || el('div', 'msg-error', String(failure.segment.text || ''))] : []));
+}
+
+// 编号列表的「2.」也不是句末：每一条自己算一句，编号跟着它那一条走（修前「2. 第二步」被切成光秃秃的「2.」）。
+const LIST_NUMBER = String.raw`(?<=^|\n)[ \t>]*\d{1,3}\.(?=[ \t])`;
+const SENTENCE = new RegExp(LIST_NUMBER + String.raw`(?:!\[[^\]\n]*\]\([^)\n]*\)|[^。！？.!?\n]|\.(?=[\p{L}\p{N}_]))*[。！？.!?]*\s*|(?:!\[[^\]\n]*\]\([^)\n]*\)|(?!` + LIST_NUMBER + String.raw`)[^。！？.!?]|\.(?=[\p{L}\p{N}_]))+[。！？.!?]*\s*`, 'gu');
+const splitSentences = text => text.match(SENTENCE);
+// 只摆了开头几句时，末尾留个「…」：下面那枚「看交付」里还有。
+const withCutMark = (said, whole) => (said.length < String(whole || '').replace(/\r\n/g, '\n').trim().length ? said.replace(/…$/, '') + (/(?:```|~~~|\|)$/.test(said) ? '\n\n…' : ' …') : said);
 
 // 「它刚说」= 最后一条助手消息的【原话】前 ≤3 句（§8.13：不是模型另写的摘要）。中英句末标点同表。
 export function lastSaySentences(text, max = STEWARD_LAST_SAY_SENTENCES) {
@@ -511,7 +525,7 @@ export function createStewardDrawer({
   let snapshot = null;            // GET /api/missions/:id 的 snapshot（验收项与控制面）
   const press = createPressGuard();   // 按得准：换了一条的那一小会儿按了不算
   let askSignature = '', askPainted = '';
-  let pendingForThread = null;    // GET /api/interventions 里本线程最早的一条未决
+  let answeredAsk = '', pendingForThread = null;    // GET /api/interventions 里本线程最早的一条未决
   // 117g/117h 的三条迟绑定接线（与 117c 的 setPickTargetHandler 同一纪律：不让抽屉 import 那两个
   // 模块，也不动 steward-shell.js 里被静态锁逐字钉住的那一行构造调用）。
   let mountMode = 'overlay';      // 'overlay' | 'docked'（见 STEWARD_DRAWER_MOUNTS）
@@ -524,7 +538,7 @@ export function createStewardDrawer({
   // 3.1 走查（「它最后说」把 `- 要点一` 原样印出来）：全仓唯一那条 markdown＋净化路径（chat-render-primitives.js 的
   // renderMarkdownInto，经典壳与管家对话流拿的是同一份），由组合根迟绑定注入（构造那一行被 I3 逐字钉着）。
   // 本文件因此仍然零 innerHTML；缺席时（Node 里 import、注入前那一帧）回落 textContent。
-  let renderMarkdownInto = null;
+  let renderMarkdownInto = null, failureCard = null;
   // 33 号文 §4「抽屉 /api/missions 改经看板 rows」：那一批 200 行不再由本模块自己拉。行的那位主人
   // 是看板（etag／304／解析全在它的 loadMissions 一处），本模块只读它刚取回来的快照，并能在需要
   // 新鲜时请它刷一趟。与上面三条同一纪律：不动被静态锁逐字钉住的构造调用，新依赖一律走 setter。
@@ -569,8 +583,9 @@ export function createStewardDrawer({
   }
 
   // 117n-M1：el/clear 从 steward-chips.js import（六个消费方零本地重复定义）。
-  function note(text) {
-    writeNote('stewardDrawerNote', text);
+  // answered：「你的回答已送到」说的是哪一道题。下一道题一来它就收走，不留在新问题底下。
+  function note(text, answered = '') {
+    writeNote('stewardDrawerNote', text); answeredAsk = String(answered);
   }
   // 33 号文 §4「抽屉 failNote 对齐看板」：判据与看板那一条（steward-board.js 的 117n-M1② 版本）
   // 逐条同 —— 稳定码先经 stewardErrorCode 查 steward.queued，取 wait.label 说「在等什么」（与看板
@@ -1036,6 +1051,7 @@ export function createStewardDrawer({
   }
 
   function renderLastSay() {
+    paintFailure(byId('stewardDrawerFailure'), !isLive() && threadStateOf(missionRow) === 'stopped' ? lastTurnFailure(session) : null, failureCard);
     const deliveryButton = byId('stewardDrawerFullTextBtn');
     const deliveryLabel = deliveryButton && deliveryButton.querySelector('[data-i18n]');
     if (deliveryLabel) {
@@ -1043,8 +1059,7 @@ export function createStewardDrawer({
       deliveryLabel.dataset.i18n = key;
       deliveryLabel.textContent = t(key);
     }
-    const head = byId('stewardDrawerLastSayHead');
-    const quote = byId('stewardDrawerLastSayText');
+    const head = byId('stewardDrawerLastSayHead'), quote = byId('stewardDrawerLastSayText');
     if (!quote) { renderActing(false); return; }
     const tailText = String((liveTail && liveTail.text) || '').trim();
     // 判据【只看 liveTail 在不在】，不叠 isLive()：服务端只在真有活回合时才下发这个键，它比
@@ -1067,13 +1082,13 @@ export function createStewardDrawer({
     // 风险提示／下一步建议（对话区那一份交付卡走的也是「从头显示、超 8 行折叠」，同一个方向）。
     // 取尾会把「顺便提醒你三件事」端上来当结论。活回合那一路仍取末尾（liveTailSentences，见上）：
     // 那段文本是被从中间切断的活文本，没有「开头就是结论」这个前提。
-    const said = lastSaySentences(stewardLastDeliverable(session && session.messages));
+    const whole = stewardLastDeliverable(session && session.messages), said = lastSaySentences(whole);
     if (ask && ask.kind === 'soft' && said && ask.texts.some(text => said.indexOf(text) >= 0 || text.indexOf(said) >= 0)) {
       paintQuote(quote, t('stewardShell.drawer.lastSayInAsk'), { plain: true });
       return;
     }
     // 117k：还没读到就说「它还没说过话」是假话（多数时候它刚说过）。
-    if (said) { paintQuote(quote, said); return; }
+    if (said) { paintQuote(quote, withCutMark(said, whole)); return; }
     paintQuote(quote, loading ? t('stewardShell.drawer.loading') : t('stewardShell.drawer.lastSayEmpty'), { plain: true });
   }
 
@@ -1263,7 +1278,7 @@ export function createStewardDrawer({
     // 走查 S-13：成功之后才清输入框（修前先清后发，被拒／断网那句话就丢了）；在飞期间挡掉重复回车，免得同一句发两遍。
     if (askSending) return;
     askSending = true;
-    const id = sessionId;
+    const id = sessionId, asked = pendingForThread?.id || '';
     try {
       if (ask.kind === 'question' && pendingForThread && String(pendingForThread.type) === 'question') {
         const first = (Array.isArray(pendingForThread.questions) ? pendingForThread.questions : [])[0] || null;
@@ -1278,7 +1293,7 @@ export function createStewardDrawer({
             }),
           });
           if (!answered || answered.ok !== true) { failNote((answered && answered.error) || 'answer_failed'); return; }
-          note(t('stewardShell.drawer.answered'));
+          if (id === sessionId) note(t('stewardShell.drawer.answered'), asked);
         } catch (error) { failNote(error); return; }
       } else if (!(await composer.say(text))) return;
       clearSentDraft(id, text);
@@ -1463,16 +1478,14 @@ export function createStewardDrawer({
   function settledHead() {
     if (isLive() || pendingForThread) return '';
     if (!(Number(session && session.turnSeq) > 0)) return '';   // 一回合都没跑过,说「收工」是撒谎
-    // 117l D4（用户第四轮走查③）：修前这里算的是【从建会话】到现在，于是真机上出现「收工 · 用时
-    // 770h 35m」—— 那不是它干了 770 小时，那是这条会话建了一个月。改说「最近动过 X 前」，锚点换成
-    // updatedAt。拿不到 updatedAt 就不说 —— 不猜。
+    // 117l D4（用户第四轮走查③）：从建会话算起的「用时 770h 35m」是会话的年纪，不是干活的时间。改说
+    // 「最近动过 X 前」，锚点是 updatedAt；拿不到就不说 —— 不猜。
     // 121-K6b（33 号文第 11 项／§5「『最后动静』统一用 stewardAgoLabel」）：这里原来借 elapsedLabel
     // 出一个【时长】（「3m 20s」）当「多久以前」用 —— 抽屉里因此有两种时间写法（卡头说「3 分钟前」，
     // 这一句说「3m 20s」）。收成一种：与 lastTouchLabel 同一处实现、同一句人话。
-    // elapsedLabel 在本文件仍有一个诚实的消费方（progressText 里「从建线程到现在的耗时」——
-    // 那真的是时长，不是「多久以前」），所以 import 不变。
+    // elapsedLabel 还有一个消费方：progressText 里「从建线程到现在的耗时」，那真的是时长。
     const ago = lastTouchLabel();
-    return ago ? t('stewardShell.drawer.settledSince', { elapsed: ago }) : '';
+    return ago ? t(threadStateOf(missionRow) === 'stopped' ? 'stewardShell.drawer.stoppedSince' : 'stewardShell.drawer.settledSince', { elapsed: ago }) : '';
   }
 
   function renderActivity() {
@@ -1645,7 +1658,7 @@ export function createStewardDrawer({
     renderHead();
     renderMeta();
     renderTabs();
-    renderAsk();
+    if (answeredAsk && pendingForThread && String(pendingForThread.id) !== answeredAsk) note(''); renderAsk();
     deliverAskFocus();
     renderLastSay();
     renderWorks();
@@ -1662,17 +1675,15 @@ export function createStewardDrawer({
   const composer = createThreadComposer({ byId, id: () => sessionId, title: () => displayTitle, note, fail: failNote, after: refreshOnce });
 
   async function runQuickReply(reply) {
+    const id = sessionId, answered = () => { if (id === sessionId) note(t('stewardShell.drawer.answered'), reply.interventionId); };   // 等回音的时候换了线程：那一句不落到别的线程底下
     if (!reply || reply.kind === 'window') { if (reply) doc().dispatchEvent(new CustomEvent('ruyi:open-prompt', { detail: { id: reply.interventionId } })); return; }
     try {
       if (reply.kind === 'permission') {
-        const decided = await api('/api/permission/decision', {
-          method: 'POST',
-          body: JSON.stringify({ requestId: reply.interventionId, behavior: reply.behavior }),
-        });
+        const decided = await api('/api/permission/decision', { method: 'POST', body: JSON.stringify({ requestId: reply.interventionId, behavior: reply.behavior }) });
         if (!decided || decided.ok !== true) { failNote((decided && decided.error) || 'decision_failed'); return; }
-        note(t('stewardShell.drawer.answered'));
+        answered();
       } else if (reply.kind === 'question') {
-        const answered = await api('/api/chat/answer', {
+        const taken = await api('/api/chat/answer', {
           method: 'POST',
           body: JSON.stringify({
             sessionId,
@@ -1681,8 +1692,8 @@ export function createStewardDrawer({
             content: reply.label,
           }),
         });
-        if (!answered || answered.ok !== true) { failNote((answered && answered.error) || 'answer_failed'); return; }
-        note(t('stewardShell.drawer.answered')); if (pendingForThread?.id === reply.interventionId) byId('stewardDrawerAskInput').value = '';   // 那半句是写给这道题的
+        if (!taken || taken.ok !== true) { failNote((taken && taken.error) || 'answer_failed'); return; }
+        answered(); if (pendingForThread?.id === reply.interventionId) byId('stewardDrawerAskInput').value = '';   // 那半句是写给这道题的
       } else if (reply.kind === 'plan' || reply.kind === 'pool') {
         // 117m-A2：这两类走【既有】的统一决策契约端点（75b 立的那一条，交办台的收件箱抽屉走的
         // 就是它）。不新起路径，也不各自去找 /api/plan/decision 与 /api/agent-runs/:id 那两个
@@ -1698,7 +1709,7 @@ export function createStewardDrawer({
           }),
         });
         if (!decided || decided.ok !== true) { failNote((decided && decided.error) || 'decision_failed'); return; }
-        note(t('stewardShell.drawer.answered'));
+        answered();
       } else if (!(await composer.say(reply.text, { typed: false }))) return;
     } catch (error) { failNote(error); return; }
     await refreshOnce();
@@ -2367,7 +2378,7 @@ export function createStewardDrawer({
     setClassicWindow: handler => { openClassicWindow = typeof handler === 'function' ? handler : null; },
     // 155 F20：全局命令在管家视角里作用于本栏这条线程（steward-shell.js threadCommands）。
     stopThread, compactThread,
-    setResultViews: (views, transcript) => mountResultPages(pages, { byId, thread: pageThread, views, transcript, openWorks: openThreadWorks }),
+    setResultViews: (views, transcript) => { failureCard = views && views.failureCard; return mountResultPages(pages, { byId, thread: pageThread, views, transcript, openWorks: openThreadWorks }); },
     setTailFollow: make => { tail = make({ unseen: () => !isOpen() || !isStewardMode() || doc().hidden === true, tell: sayLive, refresh: () => { heard = null; return pushRefreshSlice(); } }); },
     setHighlighter: handler => { highlightIn = typeof handler === 'function' ? handler : null; quoteShown = ''; if (sessionId) renderLastSay(); },
     setOpenDelivery: handler => { openDelivery = typeof handler === 'function' ? handler : null; },

@@ -156,6 +156,11 @@ describe('侧栏「它最后说」', () => {
     const { lastSaySentences } = await load('steward-drawer.js');
     assert.equal(lastSaySentences('已改 `周会记录.md`，共 3.5 页。第二句。第三句。第四句。'), '已改 `周会记录.md`，共 3.5 页。第二句。第三句。');
     assert.equal(lastSaySentences('Saved report.pdf. Second one. Third! Fourth.'), 'Saved report.pdf. Second one. Third!');
+    // 3.3: the number of a list item is no end of a sentence; every item is one sentence with its number.
+    assert.equal(lastSaySentences('Here is the answer.\n\n1. first\n2. second'), 'Here is the answer.\n\n1. first\n2. second');
+    assert.equal(lastSaySentences('好了。\n\n1. 第一步\n2. 第二步。\n3. 第三步'), '好了。\n\n1. 第一步\n2. 第二步。');
+    assert.equal(lastSaySentences('Step\n10. ten!\n11. eleven\n12. twelve'), 'Step\n10. ten!\n11. eleven');
+    assert.equal(lastSaySentences('Done.\n\n- a\n- b'), 'Done.\n\n- a\n- b');
   });
 });
 
