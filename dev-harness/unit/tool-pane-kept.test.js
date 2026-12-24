@@ -95,6 +95,34 @@ test('a folder opened while the tree is being read stays open', async () => {
   assert.deepEqual(rows(), ['sub', 'b.txt', 'a.txt', 'film.mp4', 'z.txt']);
 });
 
+test('the activity record keeps the open entry, its focus and the place', async () => {
+  tab('audit'); views.record.openAuditTab(); await page.wait(10);
+  const list = node('auditList'), row = list.querySelectorAll('.audit-row')[5];
+  row.querySelector('.audit-head').click(); row.querySelector('.audit-head').focus();
+  list.scrollTop = 120;
+  server.entries = [{ ts: new Date(1e12 + 5000).toISOString(), source: 'workbench', type: 'turn_end', summary: 'newest', detail: { ok: true } }, ...server.entries.slice(0, 29)];
+  await turnEnds();
+  assert.equal(list.querySelectorAll('.audit-row').length, 30);
+  assert.equal(list.querySelectorAll('.audit-row')[6], row, 'the same row, one further down');
+  assert.deepEqual([row.classList.contains('open'), Boolean(row.querySelector('.audit-detail')), page.document.activeElement === row.querySelector('.audit-head'), list.scrollTop], [true, true, true, 120]);
+  server.down = true; await turnEnds();
+  assert.equal(list.querySelectorAll('.audit-row').length, 30, 'a reading that failed takes nothing away');
+});
+
+test('usage keeps its numbers and the place until the new ones are there', async () => {
+  tab('usage'); await views.usage.loadUsage();
+  const panel = node('usagePanel'); panel.scrollTop = 150;
+  const place = panel.scrollTop; assert.ok(place > 0);
+  server.turns = 2;
+  nav.refreshToolPane(true);
+  assert.ok(panel.querySelector('.usage-agg'), 'not replaced by "loading"');
+  await page.wait(20);
+  assert.match(panel.textContent, /20/);
+  assert.equal(panel.scrollTop, place);
+  server.down = true; await turnEnds();
+  assert.ok(panel.querySelector('.usage-agg'));
+});
+
 test('the end of a turn asks for the quiet way, everybody else does not', () => {
   const read = name => fs.readFileSync(path.join(PUBLIC, name), 'utf8');
   assert.match(read('js/chat-stream-runtime.js'), /refreshToolPane\(true\);/);

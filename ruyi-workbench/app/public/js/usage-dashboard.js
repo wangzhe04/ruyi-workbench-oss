@@ -45,32 +45,39 @@ function engineDisplayName(engine) { return engine === 'claude' ? 'Claude' : eng
 
 // 连点「今天 → 本周」时两发请求同时在飞：修前谁后到谁画，慢的「今天」会盖掉已经选中的「本周」。
 // 每发取一个序号，回来时已不是最新那一发就整个丢掉（数据、画面、忙碌标记都归最新那一发管）。
+// 已经有数字在屏上时不清空：新的到了再换上，滚到的位置留着，一样就不动（每轮对话结束都会重读一次）。
 let usageLoadSeq = 0;
-async function loadUsage(force) {
+async function loadUsage() {
   const host = $('usagePanel'); if (!host) return;
   const seq = ++usageLoadSeq;
   const range = usageState.range || 'month';
   host.setAttribute('aria-busy', 'true');
-  if (force || !usageState.data) { host.textContent = ''; host.appendChild(usageNoticeCard(t('usage.loading'))); }
+  if (!usageState.data) { host.textContent = ''; host.appendChild(usageNoticeCard(t('usage.loading'))); }
   try {
     const r = await api(`/api/usage/summary?range=${encodeURIComponent(range)}`);
     // 29c: 运营指标(干预/预算超支率)随用量面板一并拉,失败静默(纯附加信息,不阻断用量展示)。
     r.opsMetrics = await api('/api/ops/metrics?days=7').catch(() => null);
     if (seq !== usageLoadSeq) return;
+    const same = usageState.data && JSON.stringify(usageState.data) === JSON.stringify(r), place = host.scrollTop;
     usageState.data = r; usageState.loaded = true;
+    if (same) return;
     renderUsage(r);
+    host.scrollTop = place;
   } catch (e) {
     if (seq !== usageLoadSeq) return;
     // 失败不算「已加载」：修前记成 loaded=true、data=null，之后每次打开页签都只画「暂不可用」、再也不重拉。
-    usageState.loaded = false; usageState.data = null;
+    usageState.loaded = false;
+    if (usageState.data) return;   // 屏上那份留着；下次打开页签再读
     host.textContent = ''; host.appendChild(usageNoticeCard(t('usage.loadFailed', { reason: apiErrText(e) })));
   } finally { if (seq === usageLoadSeq) host.removeAttribute('aria-busy'); }
 }
+// 用户自己按的（换范围、刷新）：先清空，看得出按到了。
+function reloadUsage() { usageState.data = null; return loadUsage(); }
 function setUsageRange(range) {
   if (!['today', 'week', 'month', 'all'].includes(range) || usageState.range === range) return;
   usageState.range = range;
   document.querySelectorAll('.usage-range-btn').forEach(b => { const on = b.dataset.range === range; b.classList.toggle('active', on); b.setAttribute('aria-selected', on ? 'true' : 'false'); });
-  loadUsage(true);
+  reloadUsage();
 }
 // 空态 / 加载态 / 错误态统一卡片（带如意云纹水印，textContent 安全）。
 function usageNoticeCard(msg) {
@@ -261,13 +268,13 @@ function usageTrendSvg(days, max) {
   function invalidateUsageCache() {
     usageState.loaded = false;
     const host = $('usagePanel');
-    if (host && host.isConnected && host.getClientRects().length > 0) void loadUsage(true);   // 有客户端矩形 = 此刻看得见（display:none 的右栏没有）
+    if (host && host.isConnected && host.getClientRects().length > 0) void loadUsage();   // 有客户端矩形 = 此刻看得见（display:none 的右栏没有）
   }
   try { globalThis.document && globalThis.document.addEventListener('ruyi:usage-budget-changed', invalidateUsageCache); } catch { /* 无 document（单测）时不挂 */ }
 
   function bindUsageDashboard() {
     const refresh = $('usageRefreshBtn');
-    if (refresh) refresh.onclick = () => loadUsage(true);
+    if (refresh) refresh.onclick = () => reloadUsage();
     document.querySelectorAll('.usage-range-btn').forEach(button => {
       button.onclick = () => setUsageRange(button.dataset.range);
     });

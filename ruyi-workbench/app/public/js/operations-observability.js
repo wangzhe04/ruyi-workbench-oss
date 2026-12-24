@@ -80,6 +80,71 @@ export function auditSummaryText(entry) {
   return bits.length ? t('audit.summaryWithBits', { base, bits: bits.join(' · ') }) : base;
 }
 
+// One line of the record; a click opens and closes what lies behind it.
+function auditRow(entry) {
+  if (entry.note) return el('div', entry.note, entry.text);
+  const row = el('div', 'audit-row');
+  const head = el('div', 'audit-head');
+  head.appendChild(el('span', 'audit-time', formatObservabilityTime(entry.ts)));
+  const badge = el('span', 'audit-badge ' + (entry.source === 'desktop' ? 'src-desktop' : 'src-workbench'));
+  badge.appendChild(el('span', 'audit-dot'));
+  badge.appendChild(el('span', null, entry.source === 'desktop'
+    ? t('audit.source.desktop')
+    : t('audit.source.workbench')));
+  head.appendChild(badge);
+  head.appendChild(el('span', 'audit-type', String(entry.type || '')));
+  head.appendChild(el('span', 'audit-summary', auditSummaryText(entry)));
+  const caret = el('span', 'audit-caret', '▸');
+  caret.setAttribute('aria-hidden', 'true');
+  head.appendChild(caret);
+  // a11y:整行是展开/收起详情的按钮(里面都是纯文字 span,不嵌套可操作元素),补键盘 Enter/空格。
+  head.setAttribute('role', 'button');
+  head.tabIndex = 0;
+  head.setAttribute('aria-expanded', 'false');
+  bindKeyboardClick(head);
+  row.appendChild(head);
+  let detail = null;
+  head.onclick = () => {
+    if (row.classList.contains('open')) {
+      row.classList.remove('open');
+      head.setAttribute('aria-expanded', 'false');
+      if (detail) {
+        detail.remove();
+        detail = null;
+      }
+      return;
+    }
+    row.classList.add('open');
+    head.setAttribute('aria-expanded', 'true');
+    detail = el('pre', 'audit-detail');
+    try {
+      detail.textContent = JSON.stringify(entry.detail, null, 2);
+    } catch {
+      detail.textContent = String(entry.detail);
+    }
+    row.appendChild(detail);
+  };
+  return row;
+}
+const auditKey = entry => JSON.stringify([getLocale(), entry]);
+
+// Brings a list up to date without taking away what stays: a row that is open, has the focus or is being read is the same one
+// afterwards. New rows come in between, those that are gone go.
+function fillInPlace(list, items, keyOf, make) {
+  const keys = items.map(keyOf), wanted = new Set(keys), standing = new Map();
+  for (const node of [...list.childNodes]) {
+    if (wanted.has(node.rowKey) && !standing.has(node.rowKey)) standing.set(node.rowKey, node);
+    else node.remove();
+  }
+  let at = list.firstChild;
+  items.forEach((item, index) => {
+    const node = standing.get(keys[index]) || make(item);
+    standing.delete(keys[index]);   // the same line twice: the second one is a row of its own
+    node.rowKey = keys[index];
+    if (node === at) at = at.nextSibling; else list.insertBefore(node, at);
+  });
+}
+
 export function createOperationsObservabilityDomain({
   apiErrText = fallbackApiErrText,
 } = {}) {
@@ -106,6 +171,7 @@ export function createOperationsObservabilityDomain({
       auditState.sources = result.sources || null;
       auditState.loaded = true;
     } catch (error) {
+      if (auditState.loaded && chosenSource() === source) { auditState.loading = false; return; }   // read again behind a list that stands: it stays
       auditState.entries = [];
       auditState.sources = null;
       if (list) {
@@ -124,10 +190,7 @@ export function createOperationsObservabilityDomain({
   function renderAuditList() {
     const list = $('auditList');
     if (!list) return;
-    list.textContent = '';
-    if (auditState.sources && auditState.sources.desktop === 'unavailable') {
-      list.appendChild(el('div', 'audit-note', t('audit.desktopUnavailable')));
-    }
+    const notes = auditState.sources && auditState.sources.desktop === 'unavailable' ? [{ note: 'audit-note', text: t('audit.desktopUnavailable') }] : [];
     const sourceFilter = $('auditSourceFilter')?.value || '';
     const typeFilter = ($('auditTypeFilter')?.value || '').trim().toLowerCase();
     const rows = auditState.entries.filter(entry => {
@@ -135,54 +198,8 @@ export function createOperationsObservabilityDomain({
       if (typeFilter && !String(entry.type || '').toLowerCase().includes(typeFilter)) return false;
       return true;
     });
-    if (!rows.length) {
-      list.appendChild(el('div', 'audit-empty', t('audit.empty')));
-      return;
-    }
-    for (const entry of rows) {
-      const row = el('div', 'audit-row');
-      const head = el('div', 'audit-head');
-      head.appendChild(el('span', 'audit-time', formatObservabilityTime(entry.ts)));
-      const badge = el('span', 'audit-badge ' + (entry.source === 'desktop' ? 'src-desktop' : 'src-workbench'));
-      badge.appendChild(el('span', 'audit-dot'));
-      badge.appendChild(el('span', null, entry.source === 'desktop'
-        ? t('audit.source.desktop')
-        : t('audit.source.workbench')));
-      head.appendChild(badge);
-      head.appendChild(el('span', 'audit-type', String(entry.type || '')));
-      head.appendChild(el('span', 'audit-summary', auditSummaryText(entry)));
-      const caret = el('span', 'audit-caret', '▸');
-      caret.setAttribute('aria-hidden', 'true');
-      head.appendChild(caret);
-      // a11y:整行是展开/收起详情的按钮(里面都是纯文字 span,不嵌套可操作元素),补键盘 Enter/空格。
-      head.setAttribute('role', 'button');
-      head.tabIndex = 0;
-      head.setAttribute('aria-expanded', 'false');
-      bindKeyboardClick(head);
-      row.appendChild(head);
-      let detail = null;
-      head.onclick = () => {
-        if (row.classList.contains('open')) {
-          row.classList.remove('open');
-          head.setAttribute('aria-expanded', 'false');
-          if (detail) {
-            detail.remove();
-            detail = null;
-          }
-          return;
-        }
-        row.classList.add('open');
-        head.setAttribute('aria-expanded', 'true');
-        detail = el('pre', 'audit-detail');
-        try {
-          detail.textContent = JSON.stringify(entry.detail, null, 2);
-        } catch {
-          detail.textContent = String(entry.detail);
-        }
-        row.appendChild(detail);
-      };
-      list.appendChild(row);
-    }
+    if (!rows.length) notes.push({ note: 'audit-empty', text: t('audit.empty') });
+    fillInPlace(list, [...notes, ...rows], auditKey, auditRow);
   }
 
   // What the four boxes hold: a number that was typed and is not saved yet is 'typed', an empty box says nothing.
@@ -417,9 +434,8 @@ export function createOperationsObservabilityDomain({
   }
 
   function openAuditTab(force) {
-    // v2.7.2: force=每轮对话结束自动刷新——先置未加载再重拉(与刷新按钮同语义),否则保持「打开时懒加载/缓存重绘」。
-    if (force) { auditState.loaded = false; loadAudit(); return; }
-    if (!auditState.loaded) loadAudit();
+    // force=每轮对话结束自动刷新:重拉,屏上的留到新的来(滚到哪、展开着哪条都不动);否则保持「打开时懒加载/缓存重绘」。
+    if (force || !auditState.loaded) loadAudit();
     else renderAuditList();
   }
 
