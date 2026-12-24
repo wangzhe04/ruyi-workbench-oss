@@ -5733,9 +5733,10 @@ async function zipCollectEntries(rootPaths, opts = {}) {
   entries.skippedDest = false;
   entries.dedupedInputs = [];
   entries.renamedInputs = [];
-  const addFile = async (absPath, zipName, relFromTop) => {
+  // realPath: the same place in its one resolved spelling (opts.realPaths, from the guard). The app's own data is known by it.
+  const addFile = async (absPath, zipName, relFromTop, realPath) => {
     if (skipSet.has(foldP(path.resolve(absPath)))) { entries.skippedDest = true; return; }
-    if (isSensitiveDataPath(absPath)) { entries.skippedSensitive += 1; return; }
+    if (isSensitiveDataPath(absPath) || isSensitiveDataPath(realPath)) { entries.skippedSensitive += 1; return; }
     const st = await fsp.lstat(absPath);
     if (st.isSymbolicLink()) { entries.skippedLinks += 1; return; } // 安全：符号链接不入包（避免打进包外内容）
     if (st.isFile() && st.nlink > 1 && await isSensitiveHardlinkAlias(absPath)) { entries.skippedSensitive += 1; return; } // 安全走查 S7:config.json / runtime.json 的硬链接别名不入包
@@ -5751,7 +5752,7 @@ async function zipCollectEntries(rootPaths, opts = {}) {
           if (entries.excludedDirs.length < 12 && !entries.excludedDirs.includes(kidRel)) entries.excludedDirs.push(kidRel);
           continue;
         }
-        await addFile(path.join(absPath, kid.name), zipName + '/' + kid.name, kidRel);
+        await addFile(path.join(absPath, kid.name), zipName + '/' + kid.name, kidRel, path.join(realPath, kid.name));
       }
       return;
     }
@@ -5778,7 +5779,7 @@ async function zipCollectEntries(rootPaths, opts = {}) {
     const st = await fsp.lstat(abs).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
     if (!st) throw new Error(`路径不存在：${abs}`);
     if (topNames[i] !== path.win32.basename(abs)) entries.renamedInputs.push({ path: abs, zipName: topNames[i] });
-    await addFile(abs, topNames[i], '');
+    await addFile(abs, topNames[i], '', opts.realPaths?.get(abs) || abs);
   }
   // 兜底:仍有重名条目(例如 ['d1', 'd1/n.txt'] 被改名后撞上 d1 里的 n.txt)—— 一个包里两个同名条目解压时后者静默覆盖前者,宁可拒绝。
   const seenNames = new Map();

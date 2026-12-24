@@ -232,6 +232,32 @@ test('[S] 敏感闸 / 写保护闸:NTFS 流后缀与尾随点不能绕过', () =
   assert.equal(I.isSensitiveDataPath(path.join(ws, 'config.json::$DATA')), false, '工作区里的同名文件不受影响');
 });
 
+test('[S] 打包:数据文件夹换一种写法,内部文件也不进包;用户的附件照旧打包', { skip: process.platform !== 'win32' }, async t => {
+  const key = 'sk-MADE-UP-PACK-0123456789';
+  writeCfg(baseCfg({ providers: [{ id: 'p1', name: 'P1', base: 'https://api.example.com/v1', apiKey: key, model: 'm1', apiStyle: 'chat' }], activeProvider: 'p1' }));
+  const made = path.join(root, 'pack'), real = fs.realpathSync.native(data);
+  fs.mkdirSync(made); fs.mkdirSync(path.join(data, 'uploads'), { recursive: true });
+  fs.writeFileSync(path.join(data, 'uploads', 'note.txt'), 'an ordinary attachment');
+  fs.writeFileSync(path.join(data, 'sessions', 'made-up.json'), 'made-up conversation');
+  fs.symlinkSync(root, path.join(ws, 'link'), 'junction');
+  const spellings = [real, '\\\\?\\' + real, '\\\\localhost\\' + real[0] + '$' + real.slice(2), path.join(ws, 'link', 'data')];
+  const ctx = { session: { id: 'w4pack', cwd: ws, permissionMode: 'acceptEdits', turnSeq: 1 }, workingDir: ws };
+  try {
+    for (const [i, folder] of spellings.entries()) {
+      if (!fs.existsSync(folder)) { t.diagnostic('this computer cannot open ' + folder); continue; }
+      const dest = path.join(ws, 'pack' + i + '.zip'), out = path.join(ws, 'unpacked' + i);
+      const packed = await I.toolCall('archive_zip', { paths: [folder], dest }, ctx);
+      assert.equal(packed.ok, true, folder + ': ' + brief(packed));
+      assert.ok(packed.skippedSensitive > 0, folder + ': the result says that something was left out');
+      assert.equal((await I.toolCall('archive_unzip', { src: dest, destDir: out }, ctx)).ok, true);
+      const names = fs.readdirSync(out, { recursive: true }).map(String);
+      assert.ok(names.some(n => n.endsWith(path.join('uploads', 'note.txt'))), folder + ': ' + names.slice(0, 20));
+      assert.deepEqual(names.filter(n => /config\.json|made-up\.json/.test(n)), [], folder);
+      for (const name of names) { const at = path.join(out, name); if (fs.statSync(at).isFile()) assert.equal(fs.readFileSync(at, 'utf8').includes(key), false, folder + ': ' + name); }
+    }
+  } finally { fs.rmSync(path.join(ws, 'link')); fs.rmSync(path.join(data, 'sessions', 'made-up.json')); }
+});
+
 // ── [A] 旧版写进 ~/.claude/agents 的免问档 ───────────────────────────────────
 test('[A] preview≤3 按老写法(项目角色带 permissionMode)写下的子代理文件被认作自家旧文件并修正;用户改过的不碰', async () => {
   writeCfg(baseCfg());
