@@ -96795,7 +96795,7 @@ function describeFsWriteError(e, target) {
     EISDIR: '目标路径是一个文件夹,不能当文件写',
     ENAMETOOLONG: '文件名或路径太长(单个名字上限 255 个字符,Windows 整条路径通常上限约 260)',
     EACCES: '没有写入权限',
-    EPERM: '没有写入权限(文件可能是只读,或被系统保护)',
+    EPERM: '写不进去:文件可能正被其它程序打开(关掉它再试),也可能是只读,或被系统保护',
     ENOENT: '目标路径的某一级不存在或无法创建',
     ENOTDIR: '目标路径中有一段是文件而不是文件夹',
     ENOSPC: '磁盘空间不足',
@@ -100574,9 +100574,9 @@ async function fileToolDropPhantom(jctx, tool, p, jr) {
   if (!seqs.length) return { ok: true, dropped: 0 };
   return journalDropEntries(jctx.sessionId, jctx.turnSeq, tool, [p], seqs).catch(() => ({ ok: false }));
 }
-// 复制 / 解压 / 下载落盘:整份写好再换上去,换不了就报错,旧文件一个字节不动(链接照旧写穿过去)。
+// 复制 / 打包 / 解压 / 下载落盘:整份写好再换上去,换不了就报错,旧文件一个字节不动(链接照旧写穿过去)。
 const FILE_PUT_WHOLE = Object.freeze({ inPlace: 'links' });
-// 这三个写失败时回给模型的那几项。写穿链接写到一半才失败的,旧内容已经动了:检查点留着,不能说原文件没变。
+// 这四个写失败时回给模型的那几项。写穿链接写到一半才失败的,旧内容已经动了:检查点留着,不能说原文件没变。
 async function fileToolPutFailed(jctx, tool, p, jr, e) {
   if (e && e.targetTouched) return { partial: true, checkpointRetained: true, hint: '这个文件是链接,只能直接往里写;写到一半失败,现在的内容不完整。' + (journalCheckpointWarn(jr) || '旧内容还在检查点里,可以在改动对比里恢复。') };
   const dropped = await fileToolDropPhantom(jctx, tool, p, jr);
@@ -102078,14 +102078,13 @@ const ARCHIVE_TOOL_HANDLERS = {
       }
       const jctx = await journalSessionCtx(ctx);
       const jr = await journalRecord(jctx.sessionId, jctx.turnSeq, 'archive_zip', dest, destExists ? 'modify' : 'create', destExists ? destBefore : null, journalBytesImage(zipBuf));
-      // 2026-10 走查(R2):原子写(同目录临时文件 + rename),与 file_write / file_edit 同一条路 —— 修前 writeFile 直写,
+      // 2026-10 走查(R2):原子写(同目录临时文件 + rename),换不上去就报错,不往旧包里直接写 —— 修前 writeFile 直写,
       // 中途失败(磁盘满 / 被占用)会留下半个 zip 并把旧包写坏;失败时撤掉刚记的检查点,把错误变成带 hint 的信封。
       try {
         await fsp.mkdir(path.dirname(dest), { recursive: true });
-        await FileTextIo.writeFileAtomic(dest, zipBuf);
+        await FileTextIo.writeFileAtomic(dest, zipBuf, FILE_PUT_WHOLE);
       } catch (e) {
-        const dropped = await fileToolDropPhantom(jctx, 'archive_zip', dest, jr);
-        const f = fileToolFsFailure(e, dest, { checkpointRolledBack: !!(dropped && dropped.ok) });
+        const f = fileToolFsFailure(e, dest, await fileToolPutFailed(jctx, 'archive_zip', dest, jr, e));
         if (f) return f;
         throw e;
       }

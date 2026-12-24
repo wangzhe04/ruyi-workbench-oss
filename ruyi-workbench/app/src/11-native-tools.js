@@ -6039,7 +6039,7 @@ function describeFsWriteError(e, target) {
     EISDIR: '目标路径是一个文件夹,不能当文件写',
     ENAMETOOLONG: '文件名或路径太长(单个名字上限 255 个字符,Windows 整条路径通常上限约 260)',
     EACCES: '没有写入权限',
-    EPERM: '没有写入权限(文件可能是只读,或被系统保护)',
+    EPERM: '写不进去:文件可能正被其它程序打开(关掉它再试),也可能是只读,或被系统保护',
     ENOENT: '目标路径的某一级不存在或无法创建',
     ENOTDIR: '目标路径中有一段是文件而不是文件夹',
     ENOSPC: '磁盘空间不足',

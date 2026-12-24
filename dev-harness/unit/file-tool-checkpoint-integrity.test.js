@@ -22,9 +22,10 @@
 //   #18 索引一次瞬时读错误不会让下一次记账把整份索引盖掉;
 //   #19 删会话一并删掉后台任务账本;
 //   #20 同一回合第二次 file_copy 失败,只撤它自己那条检查点,第一次的撤销还在;
-//   #21 file_copy / archive_unzip / http_download 写到一半断掉:旧文件一个字节不变,不留半截文件、临时文件和检查点;
+//   #21 file_copy / archive_zip / archive_unzip / http_download 写到一半断掉:旧文件一个字节不变,不留半截文件、临时文件和检查点;
 //   #22 目标被别的程序开着、换不上去:报错,不改成直接往旧文件里写;
-//   #23 目标是硬链接:照旧写穿过去;写到一半断掉时旧内容已经动了,检查点留着并说明。
+//   #23 目标是硬链接:照旧写穿过去;写到一半断掉时旧内容已经动了,检查点留着并说明;
+//   #24 http_download 换不掉旧文件(Windows 报 EPERM):报错里要说到「可能被其它程序打开」。
 'use strict';
 
 const assert = require('assert');
@@ -456,12 +457,16 @@ describe('hunt2 · 写族文件工具与检查点完整性', () => {
     return () => Object.assign(fsp, real);
   }
   const within = (dir, file) => path.resolve(String(file)).startsWith(dir + path.sep);
-  // 三个工具各把 'new text' 写到 target 上。
+  // 四个工具各把 'new text' 写到 target 上(archive_zip 写上去的是装着它的包)。
   async function overwriteWith(tool, ws, target, sid) {
     const ctx = ctxFor(ws, sid, 1);
     if (tool === 'file_copy') {
       fs.writeFileSync(path.join(ws, 'src.txt'), 'new text');
       return () => srv.toolCall(tool, { from: path.join(ws, 'src.txt'), to: target, overwrite: true }, ctx);
+    }
+    if (tool === 'archive_zip') {
+      fs.writeFileSync(path.join(ws, 'src.txt'), 'new text');
+      return () => srv.toolCall(tool, { paths: [path.join(ws, 'src.txt')], dest: target }, ctx);
     }
     if (tool === 'archive_unzip') {
       fs.writeFileSync(path.join(ws, 'in.zip'), srv.zipWrite([{ name: path.basename(target), data: Buffer.from('new text'), isDir: false }]));
@@ -487,7 +492,7 @@ describe('hunt2 · 写族文件工具与检查点完整性', () => {
     assert.equal(fs.readFileSync(report, 'utf8'), 'original');
   });
 
-  for (const tool of ['file_copy', 'archive_unzip', 'http_download']) {
+  for (const tool of ['file_copy', 'archive_zip', 'archive_unzip', 'http_download']) {
     it(`#21 ${tool} 写到一半断掉:旧文件不变,新文件不留半截`, async () => {
       for (const old of ['the old report', null]) {
         const ws = freshWs(), sid = 'sess_torn_' + tool + (old ? '_old' : '_new'), out = path.join(ws, 'out'), target = path.join(out, 'report.txt');
@@ -525,7 +530,19 @@ describe('hunt2 · 写族文件工具与检查点完整性', () => {
       assert.equal(gzBefore(sid, indexOf(sid)[0]).toString(), 'the old report', '旧内容还拿得回来');
       const again = await run();
       assert.equal(again.ok, true, JSON.stringify(again));
-      assert.equal(fs.readFileSync(twin, 'utf8'), 'new text', '另一个名字看到的也是新内容');
+      if (tool === 'archive_zip') assert.equal(fs.readFileSync(twin).subarray(0, 4).toString('latin1'), 'PK\x03\x04', '另一个名字看到的也是新包');
+      else assert.equal(fs.readFileSync(twin, 'utf8'), 'new text', '另一个名字看到的也是新内容');
     });
   }
+
+  it('#24 http_download 换不掉开着的旧文件:原因里有「其它程序」,不只说没权限', async () => {
+    const ws = freshWs(), sid = 'sess_held_eperm', target = path.join(ws, 'report.xlsx');
+    fs.writeFileSync(target, 'the old report');
+    const run = await overwriteWith('http_download', ws, target, sid);
+    const restore = breakWrites((op, file) => op === 'rename' && path.resolve(String(file)) === target, 'EPERM');
+    let r; try { r = await run(); } finally { restore(); }
+    assert.equal(r.ok, false); assert.equal(r.code, 'EPERM');
+    assert.match(r.error, /其它程序/); assert.match(r.error, /只读/);
+    assert.equal(fs.readFileSync(target, 'utf8'), 'the old report');
+  });
 });
