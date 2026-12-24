@@ -225,11 +225,14 @@ async function setSessionSkillsCore(sessionId, skills) {
   const config = await readConfig();
   const cwd = normalizeCwd(session.cwd, config.defaultWorkspace);
   // 技能库读不出来就不改这条会话:修前当成「一个技能也没有」,用户勾上的全被清空,还回 ok:true。
-  const registry = await loadSkillRegistry(cwd, config).catch(error => {
+  const unreadable = new Set();
+  const registry = await loadSkillRegistry(cwd, config, undefined, false, unreadable).catch(error => {
     throw /^(?:work_data|privacy\.)/.test(String(error?.code || '')) ? error
       : Object.assign(new Error('技能列表现在读不出来，这条会话选的技能没有改动；请过一会儿再试。'), { code: 'skills.list_unreadable', apiCode: 'skills.list_unreadable', statusCode: 503, cause: error });
   });
-  const requested = sessionSkillRecords(registry, skills);
+  // 早已选上、此刻只是文件被占着的技能照样算在:页面把它一起送来了,漏掉它就等于替用户取消。
+  const held = (session.skills || []).filter(s => s?.id && (unreadable.has(s.id) || unreadable.has('*')) && !registry.some(e => e.kind === 'skill' && e.id === s.id)).map(s => ({ kind: 'skill', id: s.id, source: s.source }));
+  const requested = sessionSkillRecords([...registry, ...held], skills);
   // 在 mutateSession 的最新快照上应用更新，避免撤回期间静默丢失选择。
   // 已启用的 id 保留服务端记录的来源。勾选另一项不能同时授权同名覆盖项，须先取消再启用。
   let written;

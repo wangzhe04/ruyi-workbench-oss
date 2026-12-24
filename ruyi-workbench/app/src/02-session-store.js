@@ -41,7 +41,7 @@ function sessionHeadStore(id, metadata = {}) {
   });
 }
 const sessionHeadIsWorkDataError = error => String((error && error.code) || '').startsWith('work_data');
-async function readSessionHeadText(id) { return sessionHeadStore(id).read(); }
+async function readSessionHeadText(id) { return String(await sessionHeadStore(id).read()).replace(/^\uFEFF/, ''); }   // 记事本存过的头(带 BOM)照样是好头
 const sessionFullTextHeadWriteSeq = new Map();
 const sessionFullTextHeadWrites = new Map();
 async function writeSessionHead(id, text) {
@@ -2581,9 +2581,7 @@ async function deleteSession(id, { purgeAssociated = false } = {}) {
     fsp.unlink(bp.messages).catch(() => {}),
     fsp.unlink(bp.provider).catch(() => {}),
     fsp.unlink(sessionPath(id) + '.v1bak').catch(() => {}),
-    fsp.unlink(sessionPath(id) + '.corrupt').catch(() => {}),
-    fsp.unlink(bp.messages + '.corrupt').catch(() => {}),
-    fsp.unlink(bp.provider + '.corrupt').catch(() => {}),
+    ...[sessionPath(id), bp.messages, bp.provider].map(file => dropDamagedCopies(file)),
     fsp.unlink(bp.messages + '.prevbody').catch(() => {}),
     fsp.unlink(bp.provider + '.prevbody').catch(() => {}),
     fsp.unlink(interventionFilePath(id)).catch(() => {}),
@@ -4642,14 +4640,12 @@ async function ensureSessionV1Backup(id) {
     // differently-bound backup or silently downgraded to plaintext without an explicit migration.
     // 先写到旁边再改名:修前直接往最终的名字上拷,拷到一半进程没了,下一次启动就把那半份当成完整的备份。
     // 那样留下的半份(existing 在、却不是一份完整的旧会话),趁旧文件还在,在这里重做。
-    const target = sessionV1BackupPath(id), staged = target + '.' + process.pid + '.' + crypto.randomBytes(4).toString('hex') + '.tmp';
     try {
       const raw = await fsp.readFile(sessionPath(id), 'utf8'), parsed = safeJsonParse(raw, null);
       if (parsed && typeof parsed === 'object' && Object.hasOwn(parsed, 'workData')) throw Object.assign(new Error('work_data_store.downgrade_refused'), { code: 'work_data_store.downgrade_refused', statusCode: 503 });
       if (existing && !sessionV1BackupShape(parsed, id)) return;
-      await fsp.copyFile(sessionPath(id), staged, fs.constants.COPYFILE_EXCL);
-      await fsp.rename(staged, target);
-    } catch (error) { await fsp.unlink(staged).catch(() => {}); if (sessionHeadIsWorkDataError(error)) throw error; /* original OFF backup is best effort */ }
+      await atomicWriteJson(sessionV1BackupPath(id), raw);
+    } catch (error) { if (sessionHeadIsWorkDataError(error)) throw error; /* original OFF backup is best effort */ }
     return;
   }
   const source = await readSessionHeadText(id);
@@ -4678,7 +4674,8 @@ async function loadSessionDamagedHead(id) {
   if (bodies.some(body => body && (body.unreadable || body.locked))) return null;
   // 列表和打开可能同时撞上同一个坏头:先到的那个已经写好新头,就照常打开它。
   if (safeJsonParse(await readSessionHeadText(id).catch(() => ''), null)) return loadSession(id);
-  try { await fsp.copyFile(head, head + '.corrupt'); } catch { return null; }
+  // 坏的头和坏的正文各留一份原样的:接下来的保存会把正文整份重写。
+  try { await keepDamagedCopy(head); for (const [n, file] of [bp.messages, bp.provider].entries()) if (bodies[n] && bodies[n].corrupt) await keepDamagedCopy(file); } catch { return null; }
   dropSessionBodyState(id);
   return loadSessionV1Backup(id, backup, bodies);
 }

@@ -94,6 +94,12 @@ test('a packed run that is tried again: its earlier events are still shown, new 
   ended(run, 'succeeded'); await pack(); assert.deepEqual([fs.existsSync(file), fs.existsSync(file + '.gz')], [false, true]); assert.deepEqual(await events(run), ['eins', 'zwei', 'nochmal']);
 });
 
+test('a pack that another program holds for a while is not taken for a damaged one: the run tells everything in the end, and no number is used twice', async () => {
+  const run = { id: 'run_h1', sessionId: 'sess_held', eventSeq: 0 }; await event(run, 'eins'); await event(run, 'zwei'); const file = ended(run, 'failed'); await pack(); const again = { id: run.id, sessionId: run.sessionId, eventSeq: 0 }, read = fsp.readFile, open = fsp.open, busy = name => { if (String(name) === file + '.gz') throw Object.assign(Error('EBUSY'), { code: 'EBUSY' }); };
+  fsp.readFile = async (name, ...rest) => { busy(name); return read(name, ...rest); }; fsp.open = async (name, ...rest) => { busy(name); return open(name, ...rest); }; try { await event(again, 'verpasst'); } finally { Object.assign(fsp, { readFile: read, open }); } assert.equal(fs.existsSync(file), false, 'no second file beside a sound pack');
+  await event(again, 'danach'); assert.deepEqual((await events(run)).filter(type => type !== 'verpasst'), ['eins', 'zwei', 'danach']); const numbers = (await api.readAgentRunEvents(run.sessionId, run.id, 0, 500)).events.map(row => row.seq); assert.equal(new Set(numbers).size, numbers.length); ended(run, 'succeeded'); await pack(); assert.ok(fs.existsSync(file + '.gz') && !fs.existsSync(file));
+});
+
 test('what an older version left after such a run is put together, and it no longer stops the cleaning', async () => {
   const run = { id: 'run_c2', sessionId: 'sess_older', eventSeq: 0 }, row = (seq, type) => JSON.stringify({ seq, ts: now(), runId: run.id, type }) + '\n', file = ended(run, 'succeeded');
   fs.writeFileSync(file + '.gz', zlib.gzipSync(row(1, 'eins') + row(2, 'zwei'))); fs.writeFileSync(file, row(3, 'drei')); await pack();

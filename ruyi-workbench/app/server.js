@@ -6272,7 +6272,8 @@ async function keepDamagedCopy(file) {
     let copy = file + '.corrupt', there = await same(copy);
     if (there === false) { copy += '-' + parseInt(crypto.createHash('sha256').update(bytes).digest('hex').slice(0, 12), 16); there = await same(copy); }
     if (there) return copy;
-    await fsp.writeFile(temp, bytes, { flag: 'wx' }); await fsp.rename(temp, copy);
+    await fsp.writeFile(temp, bytes, { flag: 'wx' });
+    for (let attempt = 0; ; attempt++) { try { await fsp.rename(temp, copy); break; } catch (error) { if (!STORAGE_READ_TRANSIENT.has(error.code) || attempt >= 6) throw error; await new Promise(resolve => setTimeout(resolve, 20 + attempt * 40)); } }   // 刚写下的文件常被杀毒软件拿住一下
     return copy;
   } catch (error) {
     await fsp.unlink(temp).catch(() => {});
@@ -17339,7 +17340,7 @@ function sessionHeadStore(id, metadata = {}) {
   });
 }
 const sessionHeadIsWorkDataError = error => String((error && error.code) || '').startsWith('work_data');
-async function readSessionHeadText(id) { return sessionHeadStore(id).read(); }
+async function readSessionHeadText(id) { return String(await sessionHeadStore(id).read()).replace(/^\uFEFF/, ''); }   // 记事本存过的头(带 BOM)照样是好头
 const sessionFullTextHeadWriteSeq = new Map();
 const sessionFullTextHeadWrites = new Map();
 async function writeSessionHead(id, text) {
@@ -19879,9 +19880,7 @@ async function deleteSession(id, { purgeAssociated = false } = {}) {
     fsp.unlink(bp.messages).catch(() => {}),
     fsp.unlink(bp.provider).catch(() => {}),
     fsp.unlink(sessionPath(id) + '.v1bak').catch(() => {}),
-    fsp.unlink(sessionPath(id) + '.corrupt').catch(() => {}),
-    fsp.unlink(bp.messages + '.corrupt').catch(() => {}),
-    fsp.unlink(bp.provider + '.corrupt').catch(() => {}),
+    ...[sessionPath(id), bp.messages, bp.provider].map(file => dropDamagedCopies(file)),
     fsp.unlink(bp.messages + '.prevbody').catch(() => {}),
     fsp.unlink(bp.provider + '.prevbody').catch(() => {}),
     fsp.unlink(interventionFilePath(id)).catch(() => {}),
@@ -21940,14 +21939,12 @@ async function ensureSessionV1Backup(id) {
     // differently-bound backup or silently downgraded to plaintext without an explicit migration.
     // 先写到旁边再改名:修前直接往最终的名字上拷,拷到一半进程没了,下一次启动就把那半份当成完整的备份。
     // 那样留下的半份(existing 在、却不是一份完整的旧会话),趁旧文件还在,在这里重做。
-    const target = sessionV1BackupPath(id), staged = target + '.' + process.pid + '.' + crypto.randomBytes(4).toString('hex') + '.tmp';
     try {
       const raw = await fsp.readFile(sessionPath(id), 'utf8'), parsed = safeJsonParse(raw, null);
       if (parsed && typeof parsed === 'object' && Object.hasOwn(parsed, 'workData')) throw Object.assign(new Error('work_data_store.downgrade_refused'), { code: 'work_data_store.downgrade_refused', statusCode: 503 });
       if (existing && !sessionV1BackupShape(parsed, id)) return;
-      await fsp.copyFile(sessionPath(id), staged, fs.constants.COPYFILE_EXCL);
-      await fsp.rename(staged, target);
-    } catch (error) { await fsp.unlink(staged).catch(() => {}); if (sessionHeadIsWorkDataError(error)) throw error; /* original OFF backup is best effort */ }
+      await atomicWriteJson(sessionV1BackupPath(id), raw);
+    } catch (error) { if (sessionHeadIsWorkDataError(error)) throw error; /* original OFF backup is best effort */ }
     return;
   }
   const source = await readSessionHeadText(id);
@@ -21976,7 +21973,8 @@ async function loadSessionDamagedHead(id) {
   if (bodies.some(body => body && (body.unreadable || body.locked))) return null;
   // 列表和打开可能同时撞上同一个坏头:先到的那个已经写好新头,就照常打开它。
   if (safeJsonParse(await readSessionHeadText(id).catch(() => ''), null)) return loadSession(id);
-  try { await fsp.copyFile(head, head + '.corrupt'); } catch { return null; }
+  // 坏的头和坏的正文各留一份原样的:接下来的保存会把正文整份重写。
+  try { await keepDamagedCopy(head); for (const [n, file] of [bp.messages, bp.provider].entries()) if (bodies[n] && bodies[n].corrupt) await keepDamagedCopy(file); } catch { return null; }
   dropSessionBodyState(id);
   return loadSessionV1Backup(id, backup, bodies);
 }
@@ -56381,7 +56379,8 @@ async function engineTranscriptLedgerRead() {
     }
   } catch (error) {
     // 无账本/坏明文 → 空起步(保守:不认识的一律不碰)；读不了、解不开 → 空起步但冻结写入，别拿空账本盖掉它。
-    if (String((error && error.code) || '').startsWith('work_data') || isStorageFailure(error)) engineTranscriptLedgerFrozen = true;
+    if (String((error && error.code) || '').startsWith('work_data')) engineTranscriptLedgerFrozen = true;
+    if (isStorageFailure(error)) { engineTranscriptLedgerLoading = null; throw error; }   // 只是此刻读不了:这一次不记,下一次从头再读
   }
 }
 async function engineTranscriptLedgerSave() {
@@ -56407,21 +56406,21 @@ async function recordEngineTranscript(claudeSessionId, cwd) {
 async function engineTranscriptCwd(claudeSessionId) {
   const sid = String(claudeSessionId || '').trim();
   if (!ENGINE_TRANSCRIPT_ID_RE.test(sid)) return '';
-  await engineTranscriptLedgerLoad();
+  await engineTranscriptLedgerLoad().catch(() => {});
   const meta = engineTranscriptKnown.get(sid);
   return String((meta && meta.cwd) || '');
 }
 // 活引用扫描:所有会话头(v2 头/legacy 全文都有 claudeSessionId 字段;头很小,全扫便宜)。
+// 有一个头读不出来,就说不准哪些记录还有人用:抛错,这一次一份也不删。修前读不出来算「没人用」,活着的会话的记录过了 30 天就被删掉,接不上原来的对话。
 async function collectLiveClaudeSessionIds() {
   const live = new Set();
   let files = [];
-  try { files = await fsp.readdir(paths.sessions); } catch { return live; }
+  try { files = await fsp.readdir(paths.sessions); } catch (error) { if (error.code === 'ENOENT') return live; throw storageFailure('storage.read_failed', paths.sessions, error); }
   for (const f of files) {
-    if (!f.endsWith('.json') || f === SESSION_INDEX_FILE) continue;
-    try {
-      const o = await readSessionHeadResilient(String(f).slice(0, -5));   // M3-2c: 开关开时先解密,否则密文头读不到
-      if (o && typeof o.claudeSessionId === 'string' && ENGINE_TRANSCRIPT_ID_RE.test(o.claudeSessionId)) live.add(o.claudeSessionId);
-    } catch { /* 单个坏文件不阻塞扫描 */ }
+    if (!f.endsWith('.json') || safeSessionId(f.slice(0, -5)) === null) continue;
+    const o = await readSessionHeadResilient(String(f).slice(0, -5));   // M3-2c: 开关开时先解密,否则密文头读不到
+    if (!o && await fsp.stat(path.join(paths.sessions, f)).then(() => true, error => error.code !== 'ENOENT')) throw storageFailure('storage.read_failed', f);
+    if (o && typeof o.claudeSessionId === 'string' && ENGINE_TRANSCRIPT_ID_RE.test(o.claudeSessionId)) live.add(o.claudeSessionId);
   }
   return live;
 }
@@ -65102,7 +65101,7 @@ async function syncAgentInstructionImportsUnlocked(opts) {
   const state = await readAgentInstructionState();
   let dirty = false;
   const out = [];
-  for (const src of agentInstructionSources()) {
+  const syncOne = async src => {
     let record = state.sources[src.key] || null;
     const read = await readAgentInstructionSource(src);
     const file = read ? read.file : src.files[src.files.length - 1];
@@ -65114,14 +65113,14 @@ async function syncAgentInstructionImportsUnlocked(opts) {
       dirty = true;
       logEvent({ kind: 'agent_instructions_dismiss', source: src.key });
       out.push({ ...row, status: 'dismissed' });
-      continue;
+      return;
     }
     if (read && read.error) {
       out.push({ ...row, status: read.error === 'too-large' ? 'too-large' : 'absent', error: read.error });
-      continue;
+      return;
     }
     const forced = importKeys.has(src.key);
-    if (record && record.dismissed && !forced) { out.push({ ...row, status: read ? 'dismissed' : 'absent' }); continue; }
+    if (record && record.dismissed && !forced) { out.push({ ...row, status: read ? 'dismissed' : 'absent' }); return; }
     if (record && !record.dismissed && Array.isArray(record.entries) && record.entries.length && !forced) {
       const inspect = await inspectAgentInstructionEntries(record);
       if (inspect.missing) {
@@ -65130,7 +65129,7 @@ async function syncAgentInstructionImportsUnlocked(opts) {
         dirty = true;
         logEvent({ kind: 'agent_instructions_dismiss', source: src.key, reason: 'entry-deleted' });
         out.push({ ...row, status: read ? 'dismissed' : 'absent' });
-        continue;
+        return;
       }
       const userModified = inspect.modified > 0;
       const sourceChanged = Boolean(read && read.hash !== record.sourceHash);
@@ -65148,7 +65147,7 @@ async function syncAgentInstructionImportsUnlocked(opts) {
         dirty = true;
         logEvent({ kind: 'agent_instructions_import', source: src.key, entries: written.entries.length, reason: sourceChanged ? 'source-updated' : 'sensitive-rescan', skippedSensitive: written.skippedSensitive });
         out.push({ ...row, status: 'imported', entries: written.entries.length, coreEntries: written.entries.filter(e => e.core).length, importedAt: written.importedAt, sensitiveSkipped: written.skippedSensitive });
-        continue;
+        return;
       }
       if (Boolean(record.sourceChanged) !== sourceChanged || Boolean(record.userModified) !== userModified) {
         state.sources[src.key] = { ...record, sourceChanged, userModified };
@@ -65157,16 +65156,27 @@ async function syncAgentInstructionImportsUnlocked(opts) {
       out.push({ ...row, status: sourceChanged ? 'source-updated' : 'imported', entries: record.entries.length,
         coreEntries: record.entries.filter(e => e && e.core).length, importedAt: record.importedAt || '', userModified, sourceChanged, sourceMissing: !read,
         sensitiveSkipped: Math.max(0, Math.floor(Number(record.skippedSensitive) || 0)) });
-      continue;
+      return;
     }
-    if (!read) { out.push(row); continue; }
-    if ((!auto || src.autoImport === false) && !forced) { out.push({ ...row, status: 'importable', sensitiveSkipped: planAgentInstructionEntries(src, read, displayPath).skippedSensitive }); continue; }
+    if (!read) { out.push(row); return; }
+    if ((!auto || src.autoImport === false) && !forced) { out.push({ ...row, status: 'importable', sensitiveSkipped: planAgentInstructionEntries(src, read, displayPath).skippedSensitive }); return; }
     const written = await writeAgentInstructionEntries(src, read, displayPath);
     await removeAgentInstructionEntries(src.key, record, written.entries.map(entry => entry.id));
     state.sources[src.key] = { key: src.key, file: read.file, sourceHash: read.hash, importedAt: written.importedAt, entries: written.entries, dismissed: false, skippedSensitive: written.skippedSensitive, scanVersion: AGENT_INSTRUCTION_SCAN_VERSION };
     dirty = true;
     logEvent({ kind: 'agent_instructions_import', source: src.key, entries: written.entries.length, reason: forced ? 'explicit' : 'auto', skippedSensitive: written.skippedSensitive });
     out.push({ ...row, status: 'imported', entries: written.entries.length, coreEntries: written.entries.filter(e => e.core).length, importedAt: written.importedAt, sensitiveSkipped: written.skippedSensitive });
+  };
+  // 一个来源的条目此刻读不了:只有它这一次不动,别的照做,名单照样写回。修前一处读不了就整段停下,前面已经改好的来源没有记账,
+  // 下一次启动拿新条目对旧账,就把它当成「用户删了」或「用户改过」,从此不再跟着源文件更新。
+  for (const src of agentInstructionSources()) {
+    try { await syncOne(src); }
+    catch (error) {
+      if (!isStorageFailure(error)) throw error;
+      const record = state.sources[src.key], had = Boolean(record && !record.dismissed && Array.isArray(record.entries) && record.entries.length);
+      out.push({ key: src.key, tool: src.tool, label: src.label, nativeCli: src.nativeCli, file: src.files[src.files.length - 1], displayPath: tildePath(src.files[src.files.length - 1]), status: had ? 'imported' : 'importable', entries: had ? record.entries.length : 0, coreEntries: 0, importedAt: had ? record.importedAt || '' : '', userModified: false, sourceChanged: false, error: 'unreadable' });
+      logEvent({ kind: 'agent_instructions_unreadable', source: src.key, file: String(error.apiParams?.file || '') });
+    }
   }
   if (dirty) await writeAgentInstructionState(state);
   return { ok: true, sources: out };
@@ -75282,7 +75292,9 @@ async function unpackAgentRunEvents(sessionId, runId, operation) {
   const file = agentRunEventsFile(sessionId, runId), there = name => fsp.stat(name).then(() => true, error => { if (error.code === 'ENOENT') return false; throw error; });
   if (operation.enabled || await there(file) || !await there(file + '.gz')) return;
   // A damaged pack must not keep the run from telling anything: it stays where it is, and the run goes on in a new file.
-  let text; try { text = await agentRunEventsArchiveText(sessionId, runId, operation); } catch (error) { if (String(error && error.code || '').startsWith('work_data')) throw error; return; }
+  // One that is only held for the moment is not damaged: this event is tried again with the next one, and the numbers go on.
+  let text; try { text = await readForUpdate(file + '.gz', () => agentRunEventsArchiveText(sessionId, runId, operation)); } catch (error) { if (/^(?:Z_|ERR_)/.test(String(error?.cause?.code || ''))) return; throw error; }
+  if (text === undefined) return;
   await atomicWriteJson(file, text);
   await fsp.unlink(file + '.gz').catch(() => {});   // the next packing compares and replaces it
 }
@@ -103751,10 +103763,12 @@ async function readSkillImportRecord(dir) {
 // v1 技能体系: 扫描一个 base 目录下的 <id>/SKILL.md,解析成技能条目 Map<id, entry>。用户/项目技能共用。
 // frontmatter 范式仿 readClaudeProjectAgentRoles(name/description/requires);id=目录名,须过 SKILL_ID_RE(防穿越)。
 // 无 frontmatter 时 name 回退目录名、description 回退首个正文段(firstParaDesc)——与内置技能同回退策略。
-async function readSkillDir(baseDir, source, caps) {
+// unreadable(可选,一个 Set):此刻读不了的技能 id 记在里面,整个目录列不出来记 '*' —— 「读不了」和「没有」对调用方不是一回事。
+async function readSkillDir(baseDir, source, caps, unreadable = null) {
+  const heldBy = (error, id) => { if (unreadable && !['ENOENT', 'ENOTDIR'].includes(error?.code)) unreadable.add(id); };
   const out = new Map();
   let ents = [];
-  try { ents = await fsp.readdir(baseDir, { withFileTypes: true }); } catch { return out; } // 目录不存在 → 空
+  try { ents = await fsp.readdir(baseDir, { withFileTypes: true }); } catch (error) { heldBy(error, '*'); return out; } // 目录不存在 → 空
   for (const d of ents) {
     const id = d.name;
     if (!SKILL_ID_RE.test(id)) continue; // 非法/穿越名跳过
@@ -103777,7 +103791,7 @@ async function readSkillDir(baseDir, source, caps) {
       const st = local.isSymbolicLink() ? await fsp.stat(file) : local;
       if (!st.isFile() || st.size > 256 * 1024) continue;
       raw = await fsp.readFile(file, 'utf8');
-    } catch { continue; }
+    } catch (error) { heldBy(error, id); continue; }
     const meta = docMeta(raw); // { name, description(含 firstParaDesc 回退) }
     const requires = parseSkillRequires(parseFrontmatter(raw).requires);
     const avail = evalPlaybookAvailability({ requires }, caps); // 复用 playbook 能力矩阵门控
@@ -103952,9 +103966,9 @@ async function readEnabledSkill(args, ctx, migrationOwned = false) {
   return { ok: false, id, error: '技能说明无法放入工具结果预算' };
 }
 
-async function loadSkillRegistry(cwd, config, caps, migrationOwned = false) {
+async function loadSkillRegistry(cwd, config, caps, migrationOwned = false, unreadable = null) {
   if (!migrationOwned && typeof MigrationHooks !== 'undefined' && typeof MigrationHooks.withSkillRead === 'function') {
-    return MigrationHooks.withSkillRead(() => loadSkillRegistry(cwd, config, caps, true));
+    return MigrationHooks.withSkillRead(() => loadSkillRegistry(cwd, config, caps, true, unreadable));
   }
   if (caps === undefined) caps = await getCapabilities(config).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
   const out = [];
@@ -103981,17 +103995,17 @@ async function loadSkillRegistry(cwd, config, caps, migrationOwned = false) {
   //   builtin < claude-plugin(Claude Code 已安装插件自带的技能)< kimi(~/.kimi-code/skills)< codex(~/.codex/skills)
   //   < claude-code(~/.claude/skills)< user < project。同名时高优先级那份生效,来源标签随条目走(技能库里看得见)。
   for (const dir of await claudePluginSkillDirs()) {
-    for (const [id, e] of await readSkillDir(dir.skillsDir, 'claude-plugin', caps)) skillMap.set(id, { ...e, plugin: dir.plugin });
+    for (const [id, e] of await readSkillDir(dir.skillsDir, 'claude-plugin', caps, unreadable)) skillMap.set(id, { ...e, plugin: dir.plugin });
   }
   const cliHomes = agentCliHomes();
-  for (const [id, e] of await readSkillDir(path.join(cliHomes.kimi, 'skills'), 'kimi', caps)) skillMap.set(id, e);
-  for (const [id, e] of await readSkillDir(path.join(cliHomes.codex, 'skills'), 'codex', caps)) skillMap.set(id, e);
+  for (const [id, e] of await readSkillDir(path.join(cliHomes.kimi, 'skills'), 'kimi', caps, unreadable)) skillMap.set(id, e);
+  for (const [id, e] of await readSkillDir(path.join(cliHomes.codex, 'skills'), 'codex', caps, unreadable)) skillMap.set(id, e);
   // 本机 Claude Code 个人技能(~/.claude/skills/<id>/SKILL.md)作为第 4 源映射进来(只读直连,不复制)。
   // 优先级:builtin < claude-code < user < project -- 放在 user 之前,让 Ruyi 自己的 user 技能可覆盖同名 Claude Code 技能。
   // 目录缺失时 readSkillDir 返回空 Map(优雅 no-op),与 ~/.claude/commands 的读取同精神。
-  for (const [id, e] of await readSkillDir(path.join(os.homedir(), '.claude', 'skills'), 'claude-code', caps)) skillMap.set(id, e);
-  for (const [id, e] of await readSkillDir(paths.skills, 'user', caps)) skillMap.set(id, e);
-  if (cwd) for (const [id, e] of await readSkillDir(path.join(path.resolve(String(cwd)), '.ruyi', 'skills'), 'project', caps)) skillMap.set(id, e);
+  for (const [id, e] of await readSkillDir(path.join(os.homedir(), '.claude', 'skills'), 'claude-code', caps, unreadable)) skillMap.set(id, e);
+  for (const [id, e] of await readSkillDir(paths.skills, 'user', caps, unreadable)) skillMap.set(id, e);
+  if (cwd) for (const [id, e] of await readSkillDir(path.join(path.resolve(String(cwd)), '.ruyi', 'skills'), 'project', caps, unreadable)) skillMap.set(id, e);
   for (const e of skillMap.values()) out.push(e);
 
   // ---- 命令: builtin(toolkit commands)+ user(~/.claude/commands),沿用旧 scanSkills 的 '/'+name 语义 ----
@@ -107929,11 +107943,14 @@ async function setSessionSkillsCore(sessionId, skills) {
   const config = await readConfig();
   const cwd = normalizeCwd(session.cwd, config.defaultWorkspace);
   // 技能库读不出来就不改这条会话:修前当成「一个技能也没有」,用户勾上的全被清空,还回 ok:true。
-  const registry = await loadSkillRegistry(cwd, config).catch(error => {
+  const unreadable = new Set();
+  const registry = await loadSkillRegistry(cwd, config, undefined, false, unreadable).catch(error => {
     throw /^(?:work_data|privacy\.)/.test(String(error?.code || '')) ? error
       : Object.assign(new Error('技能列表现在读不出来，这条会话选的技能没有改动；请过一会儿再试。'), { code: 'skills.list_unreadable', apiCode: 'skills.list_unreadable', statusCode: 503, cause: error });
   });
-  const requested = sessionSkillRecords(registry, skills);
+  // 早已选上、此刻只是文件被占着的技能照样算在:页面把它一起送来了,漏掉它就等于替用户取消。
+  const held = (session.skills || []).filter(s => s?.id && (unreadable.has(s.id) || unreadable.has('*')) && !registry.some(e => e.kind === 'skill' && e.id === s.id)).map(s => ({ kind: 'skill', id: s.id, source: s.source }));
+  const requested = sessionSkillRecords([...registry, ...held], skills);
   // 在 mutateSession 的最新快照上应用更新，避免撤回期间静默丢失选择。
   // 已启用的 id 保留服务端记录的来源。勾选另一项不能同时授权同名覆盖项，须先取消再启用。
   let written;
@@ -135038,6 +135055,12 @@ async function migrationCopyOneSkill(row, ts) {
 //   .ruyi-copy-<id>-<时间>    更新:旧的已挪进留底、新的还没进来 → 留底搬回来,等于没更新过;新技能只暂存到一半的 → 删掉;
 //   .ruyi-copy-~<id>-<时间>   撤回更新:现在这份挪到了一边、早先那份还没进来 → 放回原处,撤回可以再点一次。
 // 它们不是技能:名字过不了 SKILL_ID_RE,注册表本来就不读。被别的程序开着的先留着,下次再来。
+// 带「~」的在启动时会被放回去,所以删之前先去掉它:删到一半的那份绝不能再被当成完整的技能。改不了名(被占着)就整份留着。
+async function migrationDropSkillAside(aside) {
+  const doomed = path.join(path.dirname(aside), path.basename(aside).replace('~', ''));
+  if (doomed !== aside) { try { await fsp.rename(aside, doomed); } catch { return; } }
+  await fsp.rm(doomed, { recursive: true, force: true }).catch(() => {});
+}
 async function migrationRestoreSkillFolders() {
   for (const name of await fsp.readdir(paths.skills).catch(() => [])) {
     if (!name.startsWith(MIGRATION_SKILL_STAGE_PREFIX)) continue;
@@ -135049,7 +135072,7 @@ async function migrationRestoreSkillFolders() {
         await fsp.rename(from, dest);
         try { logEvent({ kind: 'migration_skill_put_back', id, undo: Boolean(undo) }); } catch { /* diagnostics */ }
       }
-      await fsp.rm(aside, { recursive: true, force: true });
+      await migrationDropSkillAside(aside);
     } catch { /* 被占着:留着 */ }
   }
 }
@@ -135158,7 +135181,7 @@ async function migrationUndoSkillCopy(f, logId) {
     catch (error) { await fsp.rename(aside, dest).catch(() => {}); throw error; }
     await fsp.rmdir(path.dirname(backup)).catch(() => {}); // 这一批的留底目录空了就顺手收掉
   }
-  await fsp.rm(aside, { recursive: true, force: true }).catch(() => {});   // 删不干净的,下一次启动或复制时再收
+  await migrationDropSkillAside(aside);   // 删不干净的,下一次启动或复制时再收
   return { id: item.id, outcome: hasBackup ? 'restored-previous' : 'removed' };
 }
 

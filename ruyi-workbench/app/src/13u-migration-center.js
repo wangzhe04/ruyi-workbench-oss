@@ -4200,6 +4200,12 @@ async function migrationCopyOneSkill(row, ts) {
 //   .ruyi-copy-<id>-<时间>    更新:旧的已挪进留底、新的还没进来 → 留底搬回来,等于没更新过;新技能只暂存到一半的 → 删掉;
 //   .ruyi-copy-~<id>-<时间>   撤回更新:现在这份挪到了一边、早先那份还没进来 → 放回原处,撤回可以再点一次。
 // 它们不是技能:名字过不了 SKILL_ID_RE,注册表本来就不读。被别的程序开着的先留着,下次再来。
+// 带「~」的在启动时会被放回去,所以删之前先去掉它:删到一半的那份绝不能再被当成完整的技能。改不了名(被占着)就整份留着。
+async function migrationDropSkillAside(aside) {
+  const doomed = path.join(path.dirname(aside), path.basename(aside).replace('~', ''));
+  if (doomed !== aside) { try { await fsp.rename(aside, doomed); } catch { return; } }
+  await fsp.rm(doomed, { recursive: true, force: true }).catch(() => {});
+}
 async function migrationRestoreSkillFolders() {
   for (const name of await fsp.readdir(paths.skills).catch(() => [])) {
     if (!name.startsWith(MIGRATION_SKILL_STAGE_PREFIX)) continue;
@@ -4211,7 +4217,7 @@ async function migrationRestoreSkillFolders() {
         await fsp.rename(from, dest);
         try { logEvent({ kind: 'migration_skill_put_back', id, undo: Boolean(undo) }); } catch { /* diagnostics */ }
       }
-      await fsp.rm(aside, { recursive: true, force: true });
+      await migrationDropSkillAside(aside);
     } catch { /* 被占着:留着 */ }
   }
 }
@@ -4320,7 +4326,7 @@ async function migrationUndoSkillCopy(f, logId) {
     catch (error) { await fsp.rename(aside, dest).catch(() => {}); throw error; }
     await fsp.rmdir(path.dirname(backup)).catch(() => {}); // 这一批的留底目录空了就顺手收掉
   }
-  await fsp.rm(aside, { recursive: true, force: true }).catch(() => {});   // 删不干净的,下一次启动或复制时再收
+  await migrationDropSkillAside(aside);   // 删不干净的,下一次启动或复制时再收
   return { id: item.id, outcome: hasBackup ? 'restored-previous' : 'removed' };
 }
 

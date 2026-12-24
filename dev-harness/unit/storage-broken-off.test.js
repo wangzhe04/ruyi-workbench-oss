@@ -19,7 +19,7 @@ start(); for (const dir of [api.paths.logs, api.paths.sessions]) fs.mkdirSync(di
 fs.writeFileSync(api.paths.config, JSON.stringify({ configSchema: 7, defaultWorkspace: root, schedulerEnabledV1: true, stewardEnabledV1: true, stewardProviderId: 'fake', activeProvider: 'fake', providers: [PROVIDER], desktopMcp: { enabled: false, autodetect: false }, autoImportClaudeCodeMcp: false }));
 
 // ---- the disk: `disk(step, file, from)` hears of every step before it happens and can hold it back or make it fail
-const STEPS = { open: 0, readFile: 0, rename: 1, copyFile: 1, unlink: 0, rm: 0 }, real = Object.fromEntries(Object.keys(STEPS).map(name => [name, fsp[name]])); let disk = null;
+const STEPS = { open: 0, readFile: 0, writeFile: 0, rename: 1, copyFile: 1, unlink: 0, rm: 0 }, real = Object.fromEntries(Object.keys(STEPS).map(name => [name, fsp[name]])); let disk = null;
 for (const [name, at] of Object.entries(STEPS)) fsp[name] = async (...args) => { if (disk) await disk(name, String(args[at]), String(args[0])); return real[name](...args); };
 const fails = code => { throw Object.assign(Error(code), { code }); }, never = () => new Promise(() => {});
 const test = (name, body) => runner.test(name, { timeout: 120000 }, body);     // only so that a broken program fails here instead of hanging
@@ -56,6 +56,20 @@ test('a destroyed head without an old file is set aside as before; while the old
   disk = null; assert.deepEqual(words(await open('sess_warte')), SAID);
 });
 
+test('a destroyed head and a damaged row in the words at once: the chat comes back from the old file, and both damaged files are kept', async () => {
+  const id = 'sess_beide'; chat2x(id); const chat = await open(id); chat.messages.push({ role: 'user', content: 'danach gesagt', turnSeq: 3 }); await api.saveSession(chat); await settle(); const broken = read(at(id, '.messages.ndjson')).replace('Antwort', 'Ant"wort'); fs.writeFileSync(at(id, '.messages.ndjson'), broken); fs.writeFileSync(at(id, '.json'), Buffer.alloc(60));
+  assert.deepEqual(words(await open(id)), SAID); assert.equal(read(at(id, '.messages.ndjson.corrupt')), broken, 'what was said since is still there for somebody who can repair it');
+});
+
+test('a head saved with Notepad while the old file is still there is a sound head, and the list answers', async () => {
+  const id = 'sess_bom'; chat2x(id); await open(id); await settle(); fs.writeFileSync(at(id, '.json'), '\uFEFF' + read(at(id, '.json'))); fs.rmSync(api.sessionIndexPath(), { force: true }); start(); assert.ok((await api.listSessions()).some(row => row.id === id)); assert.deepEqual(words(await open(id)), SAID); assert.ok(!beside(id).some(end => end.includes('corrupt')));
+});
+
+test('a virus scanner that holds a fresh copy for a moment does not cost the copy', async () => {
+  const id = 'sess_scan', raw = chat2x(id); let left = 2; disk = (step, file) => { if (step === 'rename' && file === at(id, '.json.v1bak') && left-- > 0) fails('EPERM'); }; await open(id); assert.equal(read(at(id, '.json.v1bak')), raw); await settle();
+  left = 2; disk = (step, file) => { if (step === 'rename' && file.includes('.json.corrupt') && left-- > 0) fails('EPERM'); }; fs.writeFileSync(at(id, '.json'), 'kaputt'); assert.deepEqual(words(await open(id)), SAID); assert.equal(read(at(id, '.json.corrupt')), 'kaputt');
+});
+
 test('a sound chat opens although its old file is held by another program; the old file goes later', async () => {
   chat2x('sess_zu'); await open('sess_zu'); disk = (step, file) => { if (['open', 'readFile'].includes(step) && file === at('sess_zu', '.json.v1bak')) fails('EACCES'); };
   assert.deepEqual(words(await open('sess_zu')), SAID); disk = null; assert.ok(beside('sess_zu').includes('.json.v1bak')); await open('sess_zu'); assert.equal(beside('sess_zu').includes('.json.v1bak'), false);
@@ -63,7 +77,7 @@ test('a sound chat opens although its old file is held by another program; the o
 
 test('half a copy of the old file is never taken for the whole one', async () => {
   const raw = chat2x('sess_halb'); put(at('sess_halb', '.json.v1bak'), raw.slice(0, 50)); await open('sess_halb'); assert.equal(read(at('sess_halb', '.json.v1bak')), raw, 'made again while the old file is still there');
-  chat2x('sess_voll'); disk = (step, file, from) => { if (step === 'copyFile' && from === at('sess_voll', '.json')) { put(file, raw.slice(0, 50)); fails('ENOSPC'); } }; await open('sess_voll'); disk = null;
+  chat2x('sess_voll'); disk = (step, file) => { if (['copyFile', 'writeFile'].includes(step) && file.includes('sess_voll.json.v1bak')) { put(file, raw.slice(0, 50)); fails('ENOSPC'); } }; await open('sess_voll'); disk = null;
   assert.deepEqual(beside('sess_voll').filter(name => name.includes('v1bak')), [], 'a copy that broke off leaves nothing that looks like one'); assert.deepEqual(words(await open('sess_voll')), SAID);
 });
 
@@ -93,6 +107,13 @@ test('a program that ends between the two steps: the next start puts the skill b
 test('a skill that was only copied is removed as a whole, and a half-made copy never comes back as a skill', async () => {
   other('fuenf', 'alt'); const { id } = await copy('fuenf'); disk = (step, file) => { if (step === 'rm') { fs.rmSync(path.join(file, 'SKILL.md'), { force: true }); fails('EBUSY'); } }; await undo(id); disk = null; assert.equal(fs.existsSync(skill('fuenf')), false);
   put(path.join(api.paths.skills, '.ruyi-copy-sechs-2026-01-01T00-00-00-000Z', 'SKILL.md'), 'halb'); start(); await api.MigrationHooks.recover(); assert.deepEqual([rest(), fs.existsSync(skill('sechs')), fs.existsSync(skill('fuenf'))], [[], false, false]);
+});
+
+test('a version that was taken back and could not be deleted completely never comes back as a skill, also when the user deletes the skill then', async () => {
+  const id = await mine('sieben'); disk = (step, file) => { if (step === 'rm') { fs.rmSync(path.join(file, 'SKILL.md'), { force: true }); fails('EBUSY'); } }; await undo(id); disk = null; assert.equal(text('sieben'), 'my own version'); assert.equal(rest().length, 1, 'half of it is left');
+  fs.rmSync(skill('sieben'), { recursive: true }); start(); await api.MigrationHooks.recover(); assert.deepEqual([fs.existsSync(skill('sieben')), rest()], [false, []]);
+  // It cannot even get its other name: it stays whole.
+  const other = await mine('acht'); disk = (step, to, from) => { if (step === 'rename' && from.includes('~') && !to.includes('~') && to !== skill('acht')) fails('EPERM'); }; await undo(other); disk = null; assert.equal(text('acht'), 'my own version'); const [left] = rest(); assert.deepEqual(fs.readdirSync(path.join(api.paths.skills, left)).sort(), ['.ruyi-import.json', 'SKILL.md', 'b.md']); start(); await api.MigrationHooks.recover(); assert.deepEqual([text('acht'), rest()], ['my own version', []]);
 });
 
 // ==== a new conversation with the steward

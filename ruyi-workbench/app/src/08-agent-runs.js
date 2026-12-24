@@ -130,7 +130,9 @@ async function unpackAgentRunEvents(sessionId, runId, operation) {
   const file = agentRunEventsFile(sessionId, runId), there = name => fsp.stat(name).then(() => true, error => { if (error.code === 'ENOENT') return false; throw error; });
   if (operation.enabled || await there(file) || !await there(file + '.gz')) return;
   // A damaged pack must not keep the run from telling anything: it stays where it is, and the run goes on in a new file.
-  let text; try { text = await agentRunEventsArchiveText(sessionId, runId, operation); } catch (error) { if (String(error && error.code || '').startsWith('work_data')) throw error; return; }
+  // One that is only held for the moment is not damaged: this event is tried again with the next one, and the numbers go on.
+  let text; try { text = await readForUpdate(file + '.gz', () => agentRunEventsArchiveText(sessionId, runId, operation)); } catch (error) { if (/^(?:Z_|ERR_)/.test(String(error?.cause?.code || ''))) return; throw error; }
+  if (text === undefined) return;
   await atomicWriteJson(file, text);
   await fsp.unlink(file + '.gz').catch(() => {});   // the next packing compares and replaces it
 }

@@ -915,7 +915,7 @@ async function syncAgentInstructionImportsUnlocked(opts) {
   const state = await readAgentInstructionState();
   let dirty = false;
   const out = [];
-  for (const src of agentInstructionSources()) {
+  const syncOne = async src => {
     let record = state.sources[src.key] || null;
     const read = await readAgentInstructionSource(src);
     const file = read ? read.file : src.files[src.files.length - 1];
@@ -927,14 +927,14 @@ async function syncAgentInstructionImportsUnlocked(opts) {
       dirty = true;
       logEvent({ kind: 'agent_instructions_dismiss', source: src.key });
       out.push({ ...row, status: 'dismissed' });
-      continue;
+      return;
     }
     if (read && read.error) {
       out.push({ ...row, status: read.error === 'too-large' ? 'too-large' : 'absent', error: read.error });
-      continue;
+      return;
     }
     const forced = importKeys.has(src.key);
-    if (record && record.dismissed && !forced) { out.push({ ...row, status: read ? 'dismissed' : 'absent' }); continue; }
+    if (record && record.dismissed && !forced) { out.push({ ...row, status: read ? 'dismissed' : 'absent' }); return; }
     if (record && !record.dismissed && Array.isArray(record.entries) && record.entries.length && !forced) {
       const inspect = await inspectAgentInstructionEntries(record);
       if (inspect.missing) {
@@ -943,7 +943,7 @@ async function syncAgentInstructionImportsUnlocked(opts) {
         dirty = true;
         logEvent({ kind: 'agent_instructions_dismiss', source: src.key, reason: 'entry-deleted' });
         out.push({ ...row, status: read ? 'dismissed' : 'absent' });
-        continue;
+        return;
       }
       const userModified = inspect.modified > 0;
       const sourceChanged = Boolean(read && read.hash !== record.sourceHash);
@@ -961,7 +961,7 @@ async function syncAgentInstructionImportsUnlocked(opts) {
         dirty = true;
         logEvent({ kind: 'agent_instructions_import', source: src.key, entries: written.entries.length, reason: sourceChanged ? 'source-updated' : 'sensitive-rescan', skippedSensitive: written.skippedSensitive });
         out.push({ ...row, status: 'imported', entries: written.entries.length, coreEntries: written.entries.filter(e => e.core).length, importedAt: written.importedAt, sensitiveSkipped: written.skippedSensitive });
-        continue;
+        return;
       }
       if (Boolean(record.sourceChanged) !== sourceChanged || Boolean(record.userModified) !== userModified) {
         state.sources[src.key] = { ...record, sourceChanged, userModified };
@@ -970,16 +970,27 @@ async function syncAgentInstructionImportsUnlocked(opts) {
       out.push({ ...row, status: sourceChanged ? 'source-updated' : 'imported', entries: record.entries.length,
         coreEntries: record.entries.filter(e => e && e.core).length, importedAt: record.importedAt || '', userModified, sourceChanged, sourceMissing: !read,
         sensitiveSkipped: Math.max(0, Math.floor(Number(record.skippedSensitive) || 0)) });
-      continue;
+      return;
     }
-    if (!read) { out.push(row); continue; }
-    if ((!auto || src.autoImport === false) && !forced) { out.push({ ...row, status: 'importable', sensitiveSkipped: planAgentInstructionEntries(src, read, displayPath).skippedSensitive }); continue; }
+    if (!read) { out.push(row); return; }
+    if ((!auto || src.autoImport === false) && !forced) { out.push({ ...row, status: 'importable', sensitiveSkipped: planAgentInstructionEntries(src, read, displayPath).skippedSensitive }); return; }
     const written = await writeAgentInstructionEntries(src, read, displayPath);
     await removeAgentInstructionEntries(src.key, record, written.entries.map(entry => entry.id));
     state.sources[src.key] = { key: src.key, file: read.file, sourceHash: read.hash, importedAt: written.importedAt, entries: written.entries, dismissed: false, skippedSensitive: written.skippedSensitive, scanVersion: AGENT_INSTRUCTION_SCAN_VERSION };
     dirty = true;
     logEvent({ kind: 'agent_instructions_import', source: src.key, entries: written.entries.length, reason: forced ? 'explicit' : 'auto', skippedSensitive: written.skippedSensitive });
     out.push({ ...row, status: 'imported', entries: written.entries.length, coreEntries: written.entries.filter(e => e.core).length, importedAt: written.importedAt, sensitiveSkipped: written.skippedSensitive });
+  };
+  // 一个来源的条目此刻读不了:只有它这一次不动,别的照做,名单照样写回。修前一处读不了就整段停下,前面已经改好的来源没有记账,
+  // 下一次启动拿新条目对旧账,就把它当成「用户删了」或「用户改过」,从此不再跟着源文件更新。
+  for (const src of agentInstructionSources()) {
+    try { await syncOne(src); }
+    catch (error) {
+      if (!isStorageFailure(error)) throw error;
+      const record = state.sources[src.key], had = Boolean(record && !record.dismissed && Array.isArray(record.entries) && record.entries.length);
+      out.push({ key: src.key, tool: src.tool, label: src.label, nativeCli: src.nativeCli, file: src.files[src.files.length - 1], displayPath: tildePath(src.files[src.files.length - 1]), status: had ? 'imported' : 'importable', entries: had ? record.entries.length : 0, coreEntries: 0, importedAt: had ? record.importedAt || '' : '', userModified: false, sourceChanged: false, error: 'unreadable' });
+      logEvent({ kind: 'agent_instructions_unreadable', source: src.key, file: String(error.apiParams?.file || '') });
+    }
   }
   if (dirty) await writeAgentInstructionState(state);
   return { ok: true, sources: out };

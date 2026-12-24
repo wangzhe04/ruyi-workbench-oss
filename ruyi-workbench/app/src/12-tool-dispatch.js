@@ -4505,10 +4505,12 @@ async function readSkillImportRecord(dir) {
 // v1 技能体系: 扫描一个 base 目录下的 <id>/SKILL.md,解析成技能条目 Map<id, entry>。用户/项目技能共用。
 // frontmatter 范式仿 readClaudeProjectAgentRoles(name/description/requires);id=目录名,须过 SKILL_ID_RE(防穿越)。
 // 无 frontmatter 时 name 回退目录名、description 回退首个正文段(firstParaDesc)——与内置技能同回退策略。
-async function readSkillDir(baseDir, source, caps) {
+// unreadable(可选,一个 Set):此刻读不了的技能 id 记在里面,整个目录列不出来记 '*' —— 「读不了」和「没有」对调用方不是一回事。
+async function readSkillDir(baseDir, source, caps, unreadable = null) {
+  const heldBy = (error, id) => { if (unreadable && !['ENOENT', 'ENOTDIR'].includes(error?.code)) unreadable.add(id); };
   const out = new Map();
   let ents = [];
-  try { ents = await fsp.readdir(baseDir, { withFileTypes: true }); } catch { return out; } // 目录不存在 → 空
+  try { ents = await fsp.readdir(baseDir, { withFileTypes: true }); } catch (error) { heldBy(error, '*'); return out; } // 目录不存在 → 空
   for (const d of ents) {
     const id = d.name;
     if (!SKILL_ID_RE.test(id)) continue; // 非法/穿越名跳过
@@ -4531,7 +4533,7 @@ async function readSkillDir(baseDir, source, caps) {
       const st = local.isSymbolicLink() ? await fsp.stat(file) : local;
       if (!st.isFile() || st.size > 256 * 1024) continue;
       raw = await fsp.readFile(file, 'utf8');
-    } catch { continue; }
+    } catch (error) { heldBy(error, id); continue; }
     const meta = docMeta(raw); // { name, description(含 firstParaDesc 回退) }
     const requires = parseSkillRequires(parseFrontmatter(raw).requires);
     const avail = evalPlaybookAvailability({ requires }, caps); // 复用 playbook 能力矩阵门控
@@ -4706,9 +4708,9 @@ async function readEnabledSkill(args, ctx, migrationOwned = false) {
   return { ok: false, id, error: '技能说明无法放入工具结果预算' };
 }
 
-async function loadSkillRegistry(cwd, config, caps, migrationOwned = false) {
+async function loadSkillRegistry(cwd, config, caps, migrationOwned = false, unreadable = null) {
   if (!migrationOwned && typeof MigrationHooks !== 'undefined' && typeof MigrationHooks.withSkillRead === 'function') {
-    return MigrationHooks.withSkillRead(() => loadSkillRegistry(cwd, config, caps, true));
+    return MigrationHooks.withSkillRead(() => loadSkillRegistry(cwd, config, caps, true, unreadable));
   }
   if (caps === undefined) caps = await getCapabilities(config).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
   const out = [];
@@ -4735,17 +4737,17 @@ async function loadSkillRegistry(cwd, config, caps, migrationOwned = false) {
   //   builtin < claude-plugin(Claude Code 已安装插件自带的技能)< kimi(~/.kimi-code/skills)< codex(~/.codex/skills)
   //   < claude-code(~/.claude/skills)< user < project。同名时高优先级那份生效,来源标签随条目走(技能库里看得见)。
   for (const dir of await claudePluginSkillDirs()) {
-    for (const [id, e] of await readSkillDir(dir.skillsDir, 'claude-plugin', caps)) skillMap.set(id, { ...e, plugin: dir.plugin });
+    for (const [id, e] of await readSkillDir(dir.skillsDir, 'claude-plugin', caps, unreadable)) skillMap.set(id, { ...e, plugin: dir.plugin });
   }
   const cliHomes = agentCliHomes();
-  for (const [id, e] of await readSkillDir(path.join(cliHomes.kimi, 'skills'), 'kimi', caps)) skillMap.set(id, e);
-  for (const [id, e] of await readSkillDir(path.join(cliHomes.codex, 'skills'), 'codex', caps)) skillMap.set(id, e);
+  for (const [id, e] of await readSkillDir(path.join(cliHomes.kimi, 'skills'), 'kimi', caps, unreadable)) skillMap.set(id, e);
+  for (const [id, e] of await readSkillDir(path.join(cliHomes.codex, 'skills'), 'codex', caps, unreadable)) skillMap.set(id, e);
   // 本机 Claude Code 个人技能(~/.claude/skills/<id>/SKILL.md)作为第 4 源映射进来(只读直连,不复制)。
   // 优先级:builtin < claude-code < user < project -- 放在 user 之前,让 Ruyi 自己的 user 技能可覆盖同名 Claude Code 技能。
   // 目录缺失时 readSkillDir 返回空 Map(优雅 no-op),与 ~/.claude/commands 的读取同精神。
-  for (const [id, e] of await readSkillDir(path.join(os.homedir(), '.claude', 'skills'), 'claude-code', caps)) skillMap.set(id, e);
-  for (const [id, e] of await readSkillDir(paths.skills, 'user', caps)) skillMap.set(id, e);
-  if (cwd) for (const [id, e] of await readSkillDir(path.join(path.resolve(String(cwd)), '.ruyi', 'skills'), 'project', caps)) skillMap.set(id, e);
+  for (const [id, e] of await readSkillDir(path.join(os.homedir(), '.claude', 'skills'), 'claude-code', caps, unreadable)) skillMap.set(id, e);
+  for (const [id, e] of await readSkillDir(paths.skills, 'user', caps, unreadable)) skillMap.set(id, e);
+  if (cwd) for (const [id, e] of await readSkillDir(path.join(path.resolve(String(cwd)), '.ruyi', 'skills'), 'project', caps, unreadable)) skillMap.set(id, e);
   for (const e of skillMap.values()) out.push(e);
 
   // ---- 命令: builtin(toolkit commands)+ user(~/.claude/commands),沿用旧 scanSkills 的 '/'+name 语义 ----

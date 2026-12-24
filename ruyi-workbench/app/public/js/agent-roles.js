@@ -89,6 +89,7 @@ export function createAgentRolesDomain({
   currentWorkspace = () => '',
 } = {}) {
 let agentRoleLibraryData = null;
+let agentRoleLoadedFor = null;   // 草稿是哪个项目读出来的;没读出来过、或读的是别的项目时不许保存,否则那份名单会被短的或别人的整份盖掉
 let agentRoleDraft = [];
 // 走查 W1-5：编辑区的「未保存」标记。修前切走再切回页签（loadAgentRoles）与切范围（resetAgentRoleDraft）都会把没存的编辑静默覆盖。
 // 输入/下拉变化、加角色、删/恢复默认置脏；保存成功、从服务端重载草稿清除。
@@ -200,14 +201,19 @@ async function loadAgentRoles(opts) {
     if (!(opts && opts.explicit === true)) return;
     if (!await confirmDiscardRoles()) return;
   }
+  const cwd = currentWorkspace();
   try {
-    const data = await api(`/api/agent-roles?cwd=${encodeURIComponent(currentWorkspace())}`); agentRoleLibraryData = data;
+    const data = await api(`/api/agent-roles?cwd=${encodeURIComponent(cwd)}`); agentRoleLibraryData = data; agentRoleLoadedFor = cwd;
     const d = data.drivers || {}, omitted = d.claude?.omitted || [];
     $('agentRoleDriverStatus').textContent = `${t('role.driverStatus', {openai: 'OpenAI', claudeSynced: (d.claude?.synced || []).length, omitted: omitted.length || 0})}`;
     resetAgentRoleDraft();
-  } catch (e) { toast(t("toast.rolesLoadFail", { p1: apiErrText(e) }), 'err'); }
+  } catch (e) {
+    agentRoleLibraryData = null; agentRoleLoadedFor = null; agentRoleDraft = []; agentRoleDirty = false; renderAgentRoleEditors();
+    toast(t("toast.rolesLoadFail", { p1: apiErrText(e) }), 'err');
+  }
 }
 async function saveAgentRoles() {
+  if (!agentRoleLibraryData || agentRoleLoadedFor !== currentWorkspace()) { toast(t('toast.rolesNotLoaded'), 'err'); return; }
   captureAgentRoleDraft(); const scope = $('agentRoleScope')?.value || 'global';
   const roles = rolesToSave(agentRoleDraft, agentRoleLibraryData && agentRoleLibraryData.builtinRoles, scope);
   try { await api('/api/agent-roles', { method: 'POST', body: JSON.stringify({ scope, cwd: currentWorkspace(), roles }) }); toast(t("toast.roleSaved"), 'ok'); agentRoleDirty = false; await loadAgentRoles(); }

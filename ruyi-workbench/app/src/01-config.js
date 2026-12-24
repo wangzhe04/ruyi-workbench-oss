@@ -1865,7 +1865,8 @@ async function keepDamagedCopy(file) {
     let copy = file + '.corrupt', there = await same(copy);
     if (there === false) { copy += '-' + parseInt(crypto.createHash('sha256').update(bytes).digest('hex').slice(0, 12), 16); there = await same(copy); }
     if (there) return copy;
-    await fsp.writeFile(temp, bytes, { flag: 'wx' }); await fsp.rename(temp, copy);
+    await fsp.writeFile(temp, bytes, { flag: 'wx' });
+    for (let attempt = 0; ; attempt++) { try { await fsp.rename(temp, copy); break; } catch (error) { if (!STORAGE_READ_TRANSIENT.has(error.code) || attempt >= 6) throw error; await new Promise(resolve => setTimeout(resolve, 20 + attempt * 40)); } }   // 刚写下的文件常被杀毒软件拿住一下
     return copy;
   } catch (error) {
     await fsp.unlink(temp).catch(() => {});

@@ -900,7 +900,8 @@ async function engineTranscriptLedgerRead() {
     }
   } catch (error) {
     // 无账本/坏明文 → 空起步(保守:不认识的一律不碰)；读不了、解不开 → 空起步但冻结写入，别拿空账本盖掉它。
-    if (String((error && error.code) || '').startsWith('work_data') || isStorageFailure(error)) engineTranscriptLedgerFrozen = true;
+    if (String((error && error.code) || '').startsWith('work_data')) engineTranscriptLedgerFrozen = true;
+    if (isStorageFailure(error)) { engineTranscriptLedgerLoading = null; throw error; }   // 只是此刻读不了:这一次不记,下一次从头再读
   }
 }
 async function engineTranscriptLedgerSave() {
@@ -926,21 +927,21 @@ async function recordEngineTranscript(claudeSessionId, cwd) {
 async function engineTranscriptCwd(claudeSessionId) {
   const sid = String(claudeSessionId || '').trim();
   if (!ENGINE_TRANSCRIPT_ID_RE.test(sid)) return '';
-  await engineTranscriptLedgerLoad();
+  await engineTranscriptLedgerLoad().catch(() => {});
   const meta = engineTranscriptKnown.get(sid);
   return String((meta && meta.cwd) || '');
 }
 // 活引用扫描:所有会话头(v2 头/legacy 全文都有 claudeSessionId 字段;头很小,全扫便宜)。
+// 有一个头读不出来,就说不准哪些记录还有人用:抛错,这一次一份也不删。修前读不出来算「没人用」,活着的会话的记录过了 30 天就被删掉,接不上原来的对话。
 async function collectLiveClaudeSessionIds() {
   const live = new Set();
   let files = [];
-  try { files = await fsp.readdir(paths.sessions); } catch { return live; }
+  try { files = await fsp.readdir(paths.sessions); } catch (error) { if (error.code === 'ENOENT') return live; throw storageFailure('storage.read_failed', paths.sessions, error); }
   for (const f of files) {
-    if (!f.endsWith('.json') || f === SESSION_INDEX_FILE) continue;
-    try {
-      const o = await readSessionHeadResilient(String(f).slice(0, -5));   // M3-2c: 开关开时先解密,否则密文头读不到
-      if (o && typeof o.claudeSessionId === 'string' && ENGINE_TRANSCRIPT_ID_RE.test(o.claudeSessionId)) live.add(o.claudeSessionId);
-    } catch { /* 单个坏文件不阻塞扫描 */ }
+    if (!f.endsWith('.json') || safeSessionId(f.slice(0, -5)) === null) continue;
+    const o = await readSessionHeadResilient(String(f).slice(0, -5));   // M3-2c: 开关开时先解密,否则密文头读不到
+    if (!o && await fsp.stat(path.join(paths.sessions, f)).then(() => true, error => error.code !== 'ENOENT')) throw storageFailure('storage.read_failed', f);
+    if (o && typeof o.claudeSessionId === 'string' && ENGINE_TRANSCRIPT_ID_RE.test(o.claudeSessionId)) live.add(o.claudeSessionId);
   }
   return live;
 }

@@ -1964,6 +1964,7 @@
   "toast.rewindStopTurn": "请先停止当前回合再回溯",
   "toast.roleSaveFail": "角色保存失败：{{p1}}",
   "toast.roleSaved": "Agent 角色已保存",
+  "toast.rolesNotLoaded": "还没有读到当前项目的角色，所以没有保存。请先点「刷新」，再改一次。",
   "toast.rolesLoadFail": "角色库加载失败：{{p1}}",
   "toast.rollbackDone": "已回撤：{{p1}}",
   "toast.rollbackFail": "回撤失败：{{p1}}",

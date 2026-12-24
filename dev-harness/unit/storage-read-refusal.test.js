@@ -11,7 +11,7 @@ const api = require('../lib/server-internals').loadServerInternals(['paths', 'RU
   'createSession', 'loadSession', 'saveSession', 'backgroundJobFile', 'readBackgroundJobs', 'persistBackgroundJob', 'stewardMemoryPath', 'stewardMutateMemory',
   'saveMemory', 'readMemoryItem', 'migrateMemory', 'projectKeyForCwd', 'memoryProjectDir', 'memoryUsageFile', 'touchMemoryUsage', 'readMemoryUsageState', 'memoryRelationsFile', 'proposeMemoryRelation', 'confirmMemoryRelation',
   'deleteMemoryRelation', 'readMemoryRelations', 'memoryProposalStateFile', 'readMemoryProposalState', 'writeMemoryProposalState', 'decideMemoryProposal', 'replayPendingMemoryProposal', 'applyMemoryBatchProposal', 'deleteSession',
-  'saveAgentWorkflow', 'deleteAgentWorkflow', 'getAgentWorkflowLayers', 'projectAgentWorkflowsFile', 'projectAgentRoleFile', 'saveProjectAgentRoles', 'saveUserPlaybook', 'deleteUserPlaybook', 'loadAllPlaybooks', 'setSessionSkillsCore'], { withEval: true });
+  'saveAgentWorkflow', 'deleteAgentWorkflow', 'getAgentWorkflowLayers', 'projectAgentWorkflowsFile', 'projectAgentRoleFile', 'saveProjectAgentRoles', 'saveUserPlaybook', 'deleteUserPlaybook', 'loadAllPlaybooks', 'setSessionSkillsCore', 'syncAgentInstructionImports', 'agentInstructionImportFile', 'recordEngineTranscript', 'engineTranscriptLedgerPath', 'sweepEngineTranscriptsStore', 'claudeProjectDirKey', 'claudeProjectsRoot', 'sessionPath'], { withEval: true });
 for (const name of ['detectClaudePath', 'detectKimiPath']) api.__eval(name + " = () => ''");     // asking this computer for its CLI takes seconds
 
 // ---- the disk: a file can be held by another program for all reads, for the next few, or against deleting
@@ -196,4 +196,45 @@ test('the skills chosen for a chat stay when the list of skills cannot be made',
   const list = api.__eval('work => { const was = loadSkillRegistry; loadSkillRegistry = work || was; return was; }'), was = list(async () => { throw busy(); }); t.after(() => list(was));
   await assert.rejects(api.setSessionSkillsCore(chat.id, ['eins', 'zwei']), { code: 'skills.list_unreadable' }); assert.deepEqual((await api.loadSession(chat.id)).skills.map(row => row.id), ['eins']);
   const said = await answer('POST', '/api/session/skills', { sessionId: chat.id, skills: ['eins'] }); assert.deepEqual([said.status, said.body.error?.code], [503, 'skills.list_unreadable']);
+});
+
+test('a chosen skill whose file is held by another program stays chosen when another one is added; one that is gone does not', async t => {
+  const skill = id => put(path.join(api.paths.skills, id, 'SKILL.md'), '---\nname: ' + id + '\ndescription: d\n---\ntext'), files = Object.fromEntries(['alt', 'weg', 'neu'].map(id => [id, skill(id)])), chat = await api.createSession({ title: 'Skills 2', cwd: PROJECT }), chosen = async () => (await api.loadSession(chat.id)).skills.map(row => row.id + ':' + row.source);
+  assert.equal((await api.setSessionSkillsCore(chat.id, ['alt', 'weg'])).ok, true); assert.deepEqual(await chosen(), ['alt:user', 'weg:user']); fs.rmSync(path.dirname(files.weg), { recursive: true });
+  hold(files.alt); await api.setSessionSkillsCore(chat.id, ['alt', 'weg', 'neu']); assert.deepEqual((await chosen()).sort(), ['alt:user', 'neu:user']); await api.setSessionSkillsCore(chat.id, ['neu']); assert.deepEqual(await chosen(), ['neu:user'], 'it can still be switched off');
+  await api.setSessionSkillsCore(chat.id, ['neu', 'nie gewählt']); assert.deepEqual(await chosen(), ['neu:user']); release();
+  const readdir = fsp.readdir; t.after(() => { fsp.readdir = readdir; }); fsp.readdir = async (dir, ...rest) => { if (String(dir) === api.paths.skills) throw busy(); return readdir(dir, ...rest); }; await api.setSessionSkillsCore(chat.id, ['neu']); assert.deepEqual(await chosen(), ['neu:user'], 'the whole folder cannot be listed');
+});
+
+// ---- notes that follow the instruction files of other programs
+
+test('one imported note that is held does not spoil the notes that follow another file, and the held one follows again later', async () => {
+  const home = path.join(root, 'home'), claude = path.join(home, '.claude', 'CLAUDE.md'), codex = path.join(home, '.codex', 'AGENTS.md'), sync = async () => new Map((await api.syncAgentInstructionImports({ auto: true })).sources.map(row => [row.key, row])), record = () => json(api.agentInstructionImportFile()).sources;
+  const texts = () => fs.readdirSync(path.join(api.paths.memory, 'global')).map(name => read(path.join(api.paths.memory, 'global', name))).join('\n'); put(claude, '# Eins\n\nImmer Deutsch.\n'); put(codex, '# Zwei\n\nImmer kurz.\n'); await sync(); assert.match(texts(), /Immer Deutsch[\s\S]*|Immer kurz/);
+  put(claude, '# Eins\n\nImmer Englisch.\n'); put(codex, '# Zwei\n\nImmer lang.\n'); const note = path.join(api.paths.memory, 'global', record()['codex-agents'].entries[0].id + '.md'); hold(note); const rows = await sync(); release();
+  assert.deepEqual([rows.get('claude-md').status, rows.get('claude-md').error, rows.get('codex-agents').error], ['imported', undefined, 'unreadable']); assert.match(texts(), /Immer Englisch/); assert.match(texts(), /Immer kurz/);
+  const later = await sync(); for (const key of ['claude-md', 'codex-agents']) assert.deepEqual([later.get(key).status, later.get(key).userModified, Boolean(record()[key].dismissed)], ['imported', false, false], key); assert.match(texts(), /Immer lang/); assert.doesNotMatch(texts(), /Immer kurz|Immer Deutsch/);
+});
+
+// ---- records of Claude Code that belong to chats
+
+test('the list of records that belong to chats: one read that fails costs one entry at most, and nothing is cleaned away on a guess', async () => {
+  const id = n => 'a1b2c3d4-0000-4000-8000-00000000000' + n, file = api.engineTranscriptLedgerPath(), record = n => path.join(api.claudeProjectsRoot(), api.claudeProjectDirKey(PROJECT), id(n) + '.jsonl'), old = new Date(Date.now() - 90 * 86400000);
+  put(file, { version: 1, known: { [id(1)]: { cwd: PROJECT, firstSeen: '2026-01-01T00:00:00.000Z' } } }); hold(file); await api.recordEngineTranscript(id(2), PROJECT).catch(() => {}); assert.deepEqual(Object.keys(json(file).known), [id(1)]); release();
+  await api.recordEngineTranscript(id(3), PROJECT); assert.deepEqual(Object.keys(json(file).known), [id(1), id(3)], 'not only until the next start');
+  const chat = await api.createSession({ title: 'lebt', cwd: PROJECT }); chat.claudeSessionId = id(1); await api.saveSession(chat); for (const n of [1, 3]) { put(record(n), '{}\n'); fs.utimesSync(record(n), old, old); }
+  hold(api.sessionPath(chat.id)); await api.sweepEngineTranscriptsStore({ engineTranscriptDays: 30 }, {}).catch(() => {}); assert.deepEqual([1, 3].map(n => fs.existsSync(record(n))), [true, true]); release();
+  await api.sweepEngineTranscriptsStore({ engineTranscriptDays: 30 }, { freedBytes: 0, actions: [] }); assert.deepEqual([1, 3].map(n => fs.existsSync(record(n))), [true, false], 'the one of the living chat stays');
+});
+
+// ---- the page
+
+test('the role editor saves nothing when it could not read the roles, or when they are those of another project', async t => {
+  const nodes = new Map(), node = id => { if (!nodes.has(id)) nodes.set(id, { id, value: '', textContent: '', dataset: {}, classList: { add() {}, remove() {}, toggle() {} }, appendChild() {}, append() {}, addEventListener() {}, setAttribute() {}, remove() {}, querySelector: () => null }); return nodes.get(id); };
+  const fetched = globalThis.fetch, set = (name, value) => Object.defineProperty(globalThis, name, { value, configurable: true, writable: true }); t.after(() => { set('fetch', fetched); });     // the messages of the page go away later, so its window stays
+  let reading = true, project = 'C:/eins'; const sent = [], store = { getItem: () => 'x', setItem() {}, removeItem() {} }; set('window', globalThis); set('localStorage', store); set('sessionStorage', store); set('document', { getElementById: node, querySelectorAll: () => [], querySelector: () => null, createElement: () => node('made'), body: node('body'), documentElement: node('html'), addEventListener() {} });
+  set('fetch', async (url, options = {}) => { if (options.method === 'POST') { sent.push(JSON.parse(options.body)); return Response.json({ ok: true }); } return reading ? Response.json({ ok: true, builtinRoles: [], globalRoles: [], projectRoles: [], nativeClaudeRoles: [], drivers: {} }) : Response.json({ ok: false, error: { code: 'storage.read_failed', params: { file: 'agent-roles.json' }, message: 'x' } }, { status: 503 }); });
+  const { createAgentRolesDomain } = await import(require('node:url').pathToFileURL(path.join(__dirname, '../../ruyi-workbench/app/public/js/agent-roles.js')).href), page = createAgentRolesDomain({ currentWorkspace: () => project }); page.bindAgentRoles(); node('agentRoleScope').value = 'project'; const save = () => node('agentRoleSaveBtn').onclick();
+  await save(); assert.equal(sent.length, 0, 'never read'); reading = false; await page.loadAgentRoles(); await save(); assert.equal(sent.length, 0, 'the read failed'); reading = true; await page.loadAgentRoles(); await save(); assert.deepEqual(sent.map(row => [row.scope, row.cwd]), [['project', 'C:/eins']]);
+  project = 'C:/zwei'; await save(); assert.equal(sent.length, 1, 'the roles of another project'); await page.loadAgentRoles(); reading = false; await page.loadAgentRoles(); await save(); assert.equal(sent.length, 1, 'read once, but not the last time');
 });

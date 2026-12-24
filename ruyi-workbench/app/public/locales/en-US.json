@@ -1964,6 +1964,7 @@
   "toast.rewindStopTurn": "Stop the current turn before rewinding",
   "toast.roleSaveFail": "Failed to save role: {{p1}}",
   "toast.roleSaved": "Agent role saved",
+  "toast.rolesNotLoaded": "The roles of the present project have not been read, so nothing was saved. Choose Refresh first, then make the change again.",
   "toast.rolesLoadFail": "Failed to load role library: {{p1}}",
   "toast.rollbackDone": "Rolled back: {{p1}}",
   "toast.rollbackFail": "Rollback failed: {{p1}}",
