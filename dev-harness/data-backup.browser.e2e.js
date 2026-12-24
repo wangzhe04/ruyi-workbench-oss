@@ -60,6 +60,16 @@ const t = createRunner('DATA BACKUP BROWSER'), { ok } = t, PASSWORD = '合成口
     // Every code has words of its own in both languages, and none leaves a gap where a value belongs.
     const gaps = await fx.evaluate(`(async()=>{const s=await fetch('/js/api-error-i18n.js').then(r=>r.text()),codes=[...new Set(s.match(/'(?:data_backup|converter)\\.[a-z_]+'/g))].map(c=>c.slice(1,-1)),m=await import('/js/data-backup-settings.js');return {n:codes.length,bad:codes.filter(c=>{const x=m.dataBackupErrorText({code:c,params:{files:['a'],blockers:[{kind:'turns',count:1}],count:1,path:'p',name:'n',required:1,available:1}});return !x||/[{}]|\\[|undefined/.test(x);})};})()`); ok(gaps.n > 60 && !gaps.bad.length, 'D2 every failure has its words: ' + JSON.stringify(gaps));
     await fx.cdp.send('Emulation.setDeviceMetricsOverride', { width: 420, height: 900, deviceScaleFactor: 1, mobile: false }); ok(await fx.evaluate(`(()=>{const p=document.getElementById('dataBackupSettings');return p.scrollWidth<=p.clientWidth+1;})()`), 'D3 nothing is cut off in a narrow window'); await shot('6-narrow');
+    { // After a switch this process takes no more messages, and nobody has to open the settings to learn it: also a page that is loaded again says so.
+      await fx.cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `(()=>{const real=window.fetch.bind(window),restart={reason:'switched',target:'D:\\\\neu',variable:'',desktop:false};window.fetch=async(url,options)=>{const path=String(url?.url||url),answer=await real(url,options);if(!sessionStorage.getItem('switched')||!/\\/api\\/(?:work-data|data-backup)\\/status/.test(path))return answer;const value=await answer.json();return new Response(JSON.stringify({...value,restart,maintenance:{...value.maintenance,phase:'idle',accepting:false}}),{status:200,headers:{'content-type':'application/json'}});};})()` });
+      const now = `(()=>{const input=document.getElementById('promptInput'),notice=document.getElementById('maintenanceComposerNotice');return document.readyState==='complete'&&input?(input.disabled?'closed '+(notice&&!notice.hidden?notice.textContent:''):'open'):null;})()`, shut = () => fx.waitForEval(`(()=>{const now=${now};return now&&now!=='open'?now:null;})()`, 500);
+      const load = async switched => { await fx.evaluate((switched ? "sessionStorage.setItem('switched','1')" : "sessionStorage.removeItem('switched')") + ';location.reload();true'); await new Promise(resolve => setTimeout(resolve, 1500)); };
+      await load(false); ok(await fx.waitForEval(now) === 'open', 'F1 an ordinary page takes messages');
+      await fx.evaluate("sessionStorage.setItem('switched','1');import('/js/data-backup-settings.js').then(p=>p.mountDataBackupSettings().refresh()).then(()=>true)");
+      ok(/^closed .*neu/.test(String(await shut())), 'F2 once this page sees the switch, the message box is closed and says where the data is');
+      await load(true); ok(/^closed .*neu/.test(String(await shut())), 'F3 so it is after the page was loaded again, without a look at the settings');
+      await load(false); ok(await fx.waitForEval(now) === 'open', 'F4 and a process that works takes messages again');
+    }
   } catch (error) { t.fail('fatal: ' + (error?.stack || error)); } finally { if (fx) await fx.close(); }
   t.done({ exit: true });
 })();

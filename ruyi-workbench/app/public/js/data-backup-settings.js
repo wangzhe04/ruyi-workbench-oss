@@ -154,6 +154,9 @@ export function mountDataBackupSettings() {
       // Sizes of the old copies take a walk through them: once for each list, not with every look.
       const known = new Map((status?.oldCopies || []).map(row => [row.path, row])), next = await api('/api/data-backup/status'), names = (next.oldCopies || []).map(row => row.path).join('\n');
       if (names && names !== measured && next.job?.state !== 'running') { measured = names; next.oldCopies = (await api('/api/data-backup/status?measure=1')).oldCopies; } else for (const row of next.oldCopies || []) { const last = known.get(row.path); Object.assign(row, { bytes: row.bytes ?? last?.bytes, files: row.files ?? last?.files }); if (row.why === 'unmeasured' && last && next.job?.state !== 'running') Object.assign(row, { why: last.why, removable: last.removable, only: last.only }); }
+      // The message box (work-data-maintenance-gate.js) is told at once that Ruyi has to be opened again, and that a switch was
+      // taken back. This page looks when it is loaded, too, so the box says it after a reload.
+      if (next.restart || status?.restart) window.dispatchEvent(new CustomEvent('workdata:status', { detail: { maintenance: { phase: next.restart ? 'idle' : 'open' }, restart: next.restart && { ...next.restart, variable: next.place.variable, desktop: next.place.desktop } } }));
       status = next; render();
     } catch (error) { if (!status) report(error); }
     if (status?.job?.state === 'running' || status?.restart) timer = setTimeout(() => void refresh(), status.restart ? 5000 : 700);
