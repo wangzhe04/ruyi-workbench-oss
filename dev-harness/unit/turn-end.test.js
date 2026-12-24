@@ -491,7 +491,7 @@ test('the mark is the only thing that changes when unread words go out, and it c
       global.__preparing = null; assert.deepEqual(await marks(turn.id), [[false, 2]], engine);
       // Stopped in the moment after the words were marked and before anything went out.
       session = await unreadMail();
-      global.__told = (s, rows, told = true) => { if (told !== false) app.requestSessionExecutionStop(session.id, app.sessionExecutionSnapshot(session.id), 'stopped'); };
+      global.__told = (s, rows, told = true) => { if (told) app.requestSessionExecutionStop(session.id, app.sessionExecutionSnapshot(session.id), 'stopped'); };
       await engines.run(engine, { session, message: 'Go on.', script: { file: false }, input: ROUTE[engine] }).catch(() => {});
       global.__told = null; assert.deepEqual(await marks(session.id), [[true, undefined]], engine + ': nobody has read them');
     }
