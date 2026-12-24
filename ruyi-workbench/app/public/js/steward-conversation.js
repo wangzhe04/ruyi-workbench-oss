@@ -664,7 +664,8 @@ export function stewardPlainReason(text, translate) {
 }
 // 一次没办成的结果 → 填进「没做成：…」的那半句：表外的码先用服务端给的那句话。
 export function stewardResultReason(result, translate) {
-  return stewardPlainReason(stewardErrorText((result && result.message) || (result && result.error)), translate);
+  const code = stewardErrorCode(result && result.error);   // 文件被别的程序占着：有自己的一句，两种语言都有
+  return (code.startsWith('storage.') && result.params && apiErrorSentence({ code, params: result.params }, translate)) || stewardPlainReason(stewardErrorText((result && result.message) || (result && result.error)), translate);
 }
 
 export function stewardActErrorKey(error) {
@@ -2009,7 +2010,7 @@ export function createStewardConversation({
       }
       const failure = turnErrorView({ errorClass: reply.errorClass, raw: reply.message });
       if (failure) { paintFailure(row, node, failure, () => sendToSteward(sourceMessage, opts)); return; }
-      if (!say && node) { const said = stewardErrorText(reply.message || reply.error); node.textContent = said ? stewardPlainReason(said, t) : t('stewardShell.chat.streamFailed'); }
+      if (!say && node) { const said = stewardErrorText(reply.message || reply.error); node.textContent = said ? stewardResultReason(reply, t) : t('stewardShell.chat.streamFailed'); }
       return;
     }
     setPresence({ lastError: '' });

@@ -4913,7 +4913,8 @@ async function runSessionTurn(input) {
       return runSessionTurn(body);
     }
   }
-  const session = loadedSession || await createSession({ title: body.title, cwd: body.cwd });
+  // 文件只是被别的程序占着的线程也不许走到新建:新的一条不认识前面的对话,还换成了缺省的服务和权限。这时还没开流,话留在输入框里。
+  const session = loadedSession || await refuseHeldSession(body.sessionId) || await createSession({ title: body.title, cwd: body.cwd });
   if (typeof cliPathsProvisionalActive === 'function' && cliPathsProvisionalActive()) {
     // 与下面真正分派引擎的判据同一个(configForSessionEngineRoute + activeOpenAiProvider,路由覆盖同口径)。
     const route = body.engineRoute ? normalizeSessionEngineRoute(body.engineRoute) : null;

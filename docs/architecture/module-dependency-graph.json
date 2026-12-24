@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 194,
-    "providedSymbols": 5787,
-    "requiredSymbols": 5578,
-    "edges": 1238,
+    "providedSymbols": 5788,
+    "requiredSymbols": 5585,
+    "edges": 1239,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -2452,6 +2452,7 @@
         "recordMissionStalledChange",
         "recordTurnFiles",
         "recoverSessionBodyState",
+        "refuseHeldSession",
         "registerIntervention",
         "registerWorkspaceAttribution",
         "releaseSessionBodyLineCache",
@@ -2933,6 +2934,13 @@
           "symbol": "sessionWriteChains",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "storageFailure",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -18458,6 +18466,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "refuseHeldSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "registerWorkspaceAttribution",
           "kinds": [
             "call"
@@ -31986,6 +32001,13 @@
       "requires": [
         {
           "provider": "00-boot.js",
+          "symbol": "fsp",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "nowIso",
           "kinds": [
             "call"
@@ -32003,6 +32025,13 @@
           "symbol": "SESSION_SCHEMA",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "keepDamagedCopy",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -32028,7 +32057,21 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "refuseHeldSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "saveSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionBodyPaths",
           "kinds": [
             "call"
           ]
@@ -34881,6 +34924,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "readSessionHeadResilient",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "refuseHeldSession",
           "kinds": [
             "call"
           ]
@@ -47558,7 +47608,8 @@
         "safeSessionId",
         "selectedAgentCli",
         "sessionPath",
-        "sessionWriteChains"
+        "sessionWriteChains",
+        "storageFailure"
       ],
       "direction": "backward"
     },
@@ -52065,6 +52116,7 @@
         "loadSession",
         "mutateSession",
         "readSessionNotes",
+        "refuseHeldSession",
         "registerWorkspaceAttribution",
         "rememberLastUsedEngineRoute",
         "repairProviderHistoryPairing",
@@ -56458,6 +56510,7 @@
         "isUntitledSessionTitle",
         "loadSession",
         "readSessionHeadResilient",
+        "refuseHeldSession",
         "saveTurnFinalSession",
         "sessionAutoTitle"
       ],
@@ -58309,8 +58362,17 @@
       "to": "00-boot.js",
       "symbols": [
         "SESSION_SCHEMA",
+        "fsp",
         "nowIso",
         "paths"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13m-steward-runner-base.js",
+      "to": "01-config.js",
+      "symbols": [
+        "keepDamagedCopy"
       ],
       "direction": "backward"
     },
@@ -58328,7 +58390,9 @@
       "to": "02-session-store.js",
       "symbols": [
         "loadSession",
-        "saveSession"
+        "refuseHeldSession",
+        "saveSession",
+        "sessionBodyPaths"
       ],
       "direction": "backward"
     },

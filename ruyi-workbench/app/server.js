@@ -21724,6 +21724,13 @@ async function readSessionBodiesOmittingProvider(id, parsed, bp, writeSeqAtRead)
   const body = msgRec.canonical && !msg.encoded ? { buf: msg.buf, lineEndBytes: msg.lineEndBytes, count: msg.lines.length } : null;
   return { messages: msg.entries, omitted: { count: provRec.count, dangling: provRec.dangling, body } };
 }
+// loadSession answers null for "there is no such chat" and for "it cannot be read at this moment" (a backup or a scan has one
+// of its files open). While the head file is there it is the second: whoever would begin a new chat in its place asks here
+// first and gets storage.read_failed. A damaged chat was put aside by loadSession (.corrupt), so its head is gone.
+async function refuseHeldSession(id) {
+  if (typeof id !== 'string' || safeSessionId(id) === null) return;
+  if (await fsp.stat(sessionPath(id)).then(() => true, error => error.code !== 'ENOENT')) throw storageFailure('storage.read_failed', sessionPath(id));
+}
 async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null) {
   if (safeSessionId(id) === null) return null; // 不合形的 id 就是「没有这个会话」(sessionPath 会拒绝拼路径)
   const writeSeqAtRead = sessionDiskWriteSeqOf(id);
@@ -90227,7 +90234,8 @@ async function runSessionTurn(input) {
       return runSessionTurn(body);
     }
   }
-  const session = loadedSession || await createSession({ title: body.title, cwd: body.cwd });
+  // 文件只是被别的程序占着的线程也不许走到新建:新的一条不认识前面的对话,还换成了缺省的服务和权限。这时还没开流,话留在输入框里。
+  const session = loadedSession || await refuseHeldSession(body.sessionId) || await createSession({ title: body.title, cwd: body.cwd });
   if (typeof cliPathsProvisionalActive === 'function' && cliPathsProvisionalActive()) {
     // 与下面真正分派引擎的判据同一个(configForSessionEngineRoute + activeOpenAiProvider,路由覆盖同口径)。
     const route = body.engineRoute ? normalizeSessionEngineRoute(body.engineRoute) : null;
@@ -123414,6 +123422,12 @@ async function ensureStewardSession(config) {
     if (dirty) await saveSession(existing).catch(() => {});
     return { ok: true, session: existing, route: resolved.route };
   }
+  // 读不到不等于没有:头还在盘上就是这一刻读不了(被占着)。这时建一条新的,会用空的正文盖掉和管家说过的所有话。
+  // 头已经收到一边、正文读不懂:重新开始之前把它们原样留一份。
+  try {
+    await refuseHeldSession(STEWARD_SESSION_ID);
+    for (const file of Object.values(sessionBodyPaths(STEWARD_SESSION_ID))) if (await fsp.stat(file).then(stat => stat.size > 0, error => error.code !== 'ENOENT')) await keepDamagedCopy(file);
+  } catch (failure) { return { ok: false, error: failure.code, message: failure.message, params: failure.apiParams }; }
   const now = nowIso();
   const session = {
     id: STEWARD_SESSION_ID,
@@ -126298,7 +126312,7 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
   const ensured = await ensureStewardSession(config);
   if (!ensured.ok) {
     if (trigger === 'inbox') stewardRequeueFailedInboxBatch(events, 'engine_unavailable');
-    return stewardFail(ensured.error, ensured.message || 'steward engine is unsupported', { engine: ensured.engine });
+    return stewardFail(ensured.error, ensured.message || 'steward engine is unsupported', { engine: ensured.engine, params: ensured.params });
   }
   const session = ensured.session;
   // 116-2b:自理动作【先于模型】跑。它是确定性处置(见 stewardSelfServeInbox 的头注),结果作为
@@ -127432,7 +127446,11 @@ async function stewardRunActOnce(act, config) {
   const hookKey = STEWARD_ACTION_HOOKS[tool];
   if (!hookKey) return stewardFail('not_allowed', `${stewardSanitizeText(tool)} 不能作为 act 执行`);
   const ensured = await ensureStewardSession(config);
-  if (!ensured.ok) return stewardFail(ensured.error, ensured.message || 'steward engine is unsupported');
+  if (!ensured.ok) {
+    const refused = stewardFail(ensured.error, ensured.message || 'steward engine is unsupported', { params: ensured.params });
+    // 管家的会话这一刻读不了:肯定什么都没做,按「没办成」回,按钮留着可以再按(回成 HTTP 错误,页面只会说「不知道做没做」)。
+    return isStorageFailure({ code: ensured.error }) ? { ok: true, kind: 'tool', tool, executed: false, result: refused } : refused;
+  }
   const args = (raw.args && typeof raw.args === 'object' && !Array.isArray(raw.args)) ? raw.args : {};
   // 这枚按钮是哪一回合提的:那一回合读过网页、文件的话,标记跟着这次动作走。只认会话里存着的那份,不信界面传回来的。
   const actTaint = [...new Set((ensured.session.messages || []).filter(m => m?.steward?.taintedBy && (m.steward.acts || []).some(one => one?.tool === tool && configValueEquals(one.args || {}, args))).flatMap(m => m.steward.taintedBy))];
@@ -127795,7 +127813,7 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
         // 了 fetch、直接喂带 createdAt 的回执，够不着这一帧。缺省不写，与上面两个同口径。
         ...(reply.createdAt ? { createdAt: String(reply.createdAt) } : {}),
         circuit: reply.circuit || null,
-        ...(reply.ok === false && reply.error ? { error: reply.error, message: reply.message || '', ...(reply.errorClass ? { errorClass: reply.errorClass } : {}) } : {}),
+        ...(reply.ok === false && reply.error ? { error: reply.error, message: reply.message || '', ...(reply.params ? { params: reply.params } : {}), ...(reply.errorClass ? { errorClass: reply.errorClass } : {}) } : {}),
       });
     } finally {
       try {
@@ -127948,6 +127966,7 @@ ThreadHooks.say = async function sayToThread(req, res, preset) {
   const message = typeof body.message === 'string' ? body.message : '', attachments = Array.isArray(body.attachments) ? body.attachments : [];
   if (!message.trim() && !attachments.length) return send(res, apiFailure('request.field_required', { field: 'message' }, 'message or attachments is required', 400));
   const head = await stewardReadSessionHead(sid);
+  if (!head && body.whenIdle !== 'stream') await refuseHeldSession(sid);   // held by another program is not "gone"
   if (stewardRawKind(head) === 'steward') return send(res, apiFailure('steward.forbidden', {}, 'the steward has its own entry', 403));
   // A thread whose file is gone is made anew by the stream (a damaged one was put aside, the person talks on), unless it
   // was deleted (10). Nobody waits for that in the other two forms.
