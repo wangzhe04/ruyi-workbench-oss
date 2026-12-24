@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 194 | 5782 | 5578 | 1240 | 74 | 0 | 1 |
+| 194 | 5785 | 5583 | 1241 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -57,7 +57,7 @@
 | 39 | `02d-session-overrides.js` | foundation | 14 | 3 | 1 |
 | 40 | `02e-session-engine-route.js` | foundation | 4 | 1 | 1 |
 | 41 | `02f-turn-effect-kinds.js` | foundation | 26 | 0 | 0 |
-| 42 | `02-session-store.js` | foundation | 501 | 103 | 23 |
+| 42 | `02-session-store.js` | foundation | 504 | 105 | 23 |
 | 43 | `03-bridge-guard.js` | foundation | 136 | 44 | 8 |
 | 44 | `03a-privacy-gateway.js` | foundation | 1 | 2 | 2 |
 | 45 | `03aa-thread-workspace.js` | unclassified | 1 | 1 | 1 |
@@ -132,7 +132,7 @@
 | 114 | `09-workflow.js` | orchestration | 50 | 369 | 33 |
 | 115 | `09c-thread-relay.js` | orchestration | 1 | 51 | 13 |
 | 116 | `10-context-governance.js` | orchestration | 290 | 153 | 28 |
-| 117 | `10b-turn-end.js` | orchestration | 1 | 36 | 6 |
+| 117 | `10b-turn-end.js` | orchestration | 1 | 39 | 7 |
 | 118 | `11-native-tools.js` | tools | 320 | 65 | 12 |
 | 119 | `11b-file-text-io.js` | tools | 1 | 0 | 0 |
 | 120 | `11c-file-visual-io.js` | tools | 1 | 1 | 1 |
@@ -292,7 +292,7 @@
 | `01z-work-data-root-authority.js` | `01g-server-ownership.js` | backward | `ServerOwnership` |
 | `01z-work-data-root-authority.js` | `01v-work-data-manifest.js` | backward | `WorkDataManifest` |
 | `02-session-store.js` | `00-boot.js` | backward | `EventStreamHooks`, `MediaImageHooks`, `MemorySemanticHooks`, `RUYI_EVENTS`, `SESSION_SCHEMA`, `SKILL_ID_RE`, `SessionExecutionHooks`, `SessionFullTextHooks`, `ThreadWorkspace`, `WorkDataAttachmentUploadHooks`, `WorkDataMaintenanceHooks`, `WorkDataRootHooks`, `crypto`, `ensureDirs`, `fs`, `fsp`, `makeId`, `nowIso`, `os`, `path`, `paths`, `runKeyedChain`, `safeJsonParse`, `samePathKey`, `zlib` |
-| `02-session-store.js` | `01-config.js` | backward | `DurableJsonStore`, `assertSessionIdForPath`, `atomicWriteJson`, `bootCliPathProbesPending`, `cliPathsProvisionalActive`, `cliPathsScopeEntered`, `dropDamagedCopies`, `endProvisionalCliPaths`, `keepDamagedCopy`, `mutateConfig`, `noteSessionsDirOwnWrite`, `readConfig`, `readFileTail`, `readForUpdate`, `runWithProvisionalCliPaths`, `safeSessionId`, `selectedAgentCli`, `sessionPath`, `sessionWriteChains` |
+| `02-session-store.js` | `01-config.js` | backward | `DurableJsonStore`, `STORAGE_READ_TRANSIENT`, `assertSessionIdForPath`, `atomicWriteJson`, `bootCliPathProbesPending`, `cliPathsProvisionalActive`, `cliPathsScopeEntered`, `dropDamagedCopies`, `endProvisionalCliPaths`, `keepDamagedCopy`, `mutateConfig`, `noteSessionsDirOwnWrite`, `readConfig`, `readFileTail`, `readForUpdate`, `runWithProvisionalCliPaths`, `safeSessionId`, `selectedAgentCli`, `sessionPath`, `sessionWriteChains`, `storageFailure` |
 | `02-session-store.js` | `01c-runtime-flags.js` | backward | `MEMORY_FIXED_SELECTION_HARD_MAX` |
 | `02-session-store.js` | `01e-permission-modes.js` | backward | `resolvePermissionMode` |
 | `02-session-store.js` | `01h-privacy-core.js` | backward | `PrivacyCore` |
@@ -712,11 +712,12 @@
 | `10-context-governance.js` | `09-workflow.js` | backward | `runOpenAiTurn` |
 | `10-context-governance.js` | `09d-token-estimation.js` | backward | `CONTEXT_WINDOW_FALLBACK`, `EVAPORATED_PREFIX`, `countCjkCodeUnits`, `countDenseText`, `estimateContentTokens`, `estimateHistoryTokens`, `estimateTextTokens`, `fmtTokensServer`, `tokensFromTextCounts` |
 | `10b-turn-end.js` | `00-boot.js` | backward | `DeliveryHooks`, `RUYI_EVENTS`, `RuyiHyperLink`, `SessionExecutionHooks`, `appendUsageLedger`, `nowIso`, `text` |
-| `10b-turn-end.js` | `02-session-store.js` | backward | `buildTurnSummary`, `bumpMissionChangeSeq`, `finalizeMissionAfterTurn`, `isUntitledSessionTitle`, `loadSession`, `mergeMissionBeforeSave`, `reconcileWorkspaceTurnBaseline`, `saveSession`, `saveTurnFinalSession`, `sessionAutoSummary`, `sessionAutoTitle`, `sessionMissionId`, `sessionSaveIsTombstoned`, `sessionSchedulerTurnMatches`, `sessionSchedulerTurnReceipt`, `sessionTodosSignature`, `turnEffectsApplied`, `turnJournalEntries`, `updateSessionMeta`, `wordsWereRead` |
+| `10b-turn-end.js` | `02-session-store.js` | backward | `buildTurnSummary`, `bumpMissionChangeSeq`, `finalizeMissionAfterTurn`, `isUntitledSessionTitle`, `loadSession`, `mergeMissionBeforeSave`, `reconcileWorkspaceTurnBaseline`, `refuseHeldSession`, `saveSession`, `saveTurnFinalSession`, `sessionAutoSummary`, `sessionAutoTitle`, `sessionMissionId`, `sessionSaveIsTombstoned`, `sessionSchedulerTurnMatches`, `sessionSchedulerTurnReceipt`, `sessionTodosSignature`, `turnEffectsApplied`, `turnJournalEntries`, `updateSessionMeta`, `whileSessionHeld`, `wordsWereRead` |
 | `10b-turn-end.js` | `04-permission-runtime.js` | backward | `logEvent`, `redact`, `turnOutcomePending` |
 | `10b-turn-end.js` | `06c-agent-loop-hooks.js` | backward | `AgentLoopHooks` |
 | `10b-turn-end.js` | `06d-memory-domain.js` | backward | `proposeMemoryFromSession` |
 | `10b-turn-end.js` | `06i-steward-core.js` | backward | `STEWARD_SESSION_ID`, `StewardHooks`, `stewardWatchedThread`, `turnResultStopped` |
+| `10b-turn-end.js` | `06j-scheduler-core.js` | backward | `SCHEDULER_MAY_HAVE_EXECUTED` |
 | `11-native-tools.js` | `00-boot.js` | backward | `EventStreamHooks`, `PS_UTF8_OUTPUT_PREAMBLE`, `RUYI_EVENTS`, `RUYI_PATH_BEFORE_VENDOR`, `SharedResources`, `URL`, `WorkDataMaintenanceHooks`, `WorkDataRootHooks`, `cp`, `createConsoleLineDecoder`, `crypto`, `dataRoot`, `dataRootAliases`, `decodeConsoleText`, `fs`, `fsp`, `nowIso`, `os`, `path`, `paths`, `runKeyedChain`, `ruyiVendorBinDir`, `safeJsonParse`, `samePathEntry`, `zlib` |
 | `11-native-tools.js` | `01-config.js` | backward | `RUNTIME`, `atomicWriteJson`, `dropDamagedCopies`, `readConfig`, `readJsonForUpdate`, `safeSessionId`, `sessionPath` |
 | `11-native-tools.js` | `01c-runtime-flags.js` | backward | `observationRecallEnabled` |

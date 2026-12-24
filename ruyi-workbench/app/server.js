@@ -21734,6 +21734,13 @@ async function readSessionBodiesOmittingProvider(id, parsed, bp, writeSeqAtRead)
   const body = msgRec.canonical && !msg.encoded ? { buf: msg.buf, lineEndBytes: msg.lineEndBytes, count: msg.lines.length } : null;
   return { messages: msg.entries, omitted: { count: provRec.count, dangling: provRec.dangling, body } };
 }
+// loadSession answers null for "there is no such chat" and for "it cannot be read at this moment" (a backup or a scan has one
+// of its files open). While the head file is there it is the second: whoever would begin a new chat in its place asks here
+// first and gets storage.read_failed. A damaged chat was put aside by loadSession (.corrupt), so its head is gone.
+async function refuseHeldSession(id) {
+  if (typeof id !== 'string' || safeSessionId(id) === null) return;
+  if (await fsp.stat(sessionPath(id)).then(() => true, error => error.code !== 'ENOENT')) throw storageFailure('storage.read_failed', sessionPath(id));
+}
 async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null) {
   if (safeSessionId(id) === null) return null; // 不合形的 id 就是「没有这个会话」(sessionPath 会拒绝拼路径)
   const writeSeqAtRead = sessionDiskWriteSeqOf(id);
@@ -22432,10 +22439,22 @@ function stampTurnMemoryCheck(session) {
 // 这里用 saveSession 的 throwIfTurnSuperseded:盘上的 turnSeq 比这份对象大就不写。返回 true = 已落盘;
 // false = 本回合已被更新的回合顶替,收尾存被丢弃 —— 调用方据此不再派 thread.done / 任务进度(否则把一个
 // 过期回合当成「最新一回合结束」广播出去)。一次普通的停止(没有更新的回合)turnSeq 相等,照常落盘。
+// 对话文件可能正被别的程序(备份、同步、杀毒)开着。回答这时只在内存里,一次没写上就放弃等于丢掉,所以多等一会儿再试;
+// 每次重试都是整份重写(saveSession 失败后 bodiesOk=false),前一次写了一半的不会留下两份。
+const SESSION_HELD = { patienceMs: 12000 };
+async function whileSessionHeld(work) {
+  for (let until = Date.now() + SESSION_HELD.patienceMs, wait = 100; ; wait = Math.min(wait * 2, 1500)) {
+    try { return await work(); }
+    catch (error) {
+      if (!STORAGE_READ_TRANSIENT.has(error?.code) && error?.code !== 'storage.read_failed' || Date.now() >= until) throw error;
+      await new Promise(resolve => setTimeout(resolve, wait));
+    }
+  }
+}
 async function saveTurnFinalSession(session, writer, options = {}) {
   stampTurnMemoryCheck(session);
   try {
-    await saveSession(session, { ...options, throwIfTurnSuperseded: true, writer: String(writer || 'turn-final') });
+    await whileSessionHeld(() => saveSession(session, { ...options, throwIfTurnSuperseded: true, writer: String(writer || 'turn-final') }));
     return true;
   } catch (e) {
     if (e && e.code === 'SESSION_TURN_SUPERSEDED') return false;
@@ -55859,6 +55878,8 @@ const ERROR_CLASSES = {
   // 定时任务(13s schedulerTurnOutcome):回合没有正常收尾,但此前已经成功执行过有副作用的操作。errorClass 写成
   // may_have_executed:<原因>(06j SCHEDULER_MAY_HAVE_EXECUTED),13m stewardFailureExplain 按冒号前的类名查这一条。
   may_have_executed: { zh: '回合没有正常收尾,但之前已经执行过会产生影响的操作(如写文件、发送消息),可能已经生效', next: '先打开线程核对结果;不要直接重跑或发「继续」,以免重复执行' },
+  // 回答写完了,最后那一存一直写不进去(10b finish,02 whileSessionHeld 等够了时间)。做过的事都已经做了。
+  'may_have_executed:answer_not_saved': { zh: '回答没能存进对话:对话文件写不进去,可能一直被别的程序(备份、同步、杀毒软件)开着', next: '回答还在屏幕上就先复制下来,再关掉那个程序。这一轮做过的事都已经做了:接着做之前先核对,不要直接重来' },
   // 回合收到了服务商响应、却没有完整答复的原因(09 providerTurnIncompleteReason)。普通聊天照旧 ok:true,只有定时任务把它们
   // 记成 failed 并写进会话头 stewardLastTurn.errorClass(13s schedulerTurnOutcome)—— 管家读到的是这些词,修前一律「未知类别」。
   empty_reply: { zh: '模型这一回合没有给出最终答复(空回复)', next: '打开线程查看过程后重发;反复出现可换一个模型' },
@@ -90975,7 +90996,7 @@ const TurnEnd = (() => {
   // (todo_write runs in this process) and a Kimi turn that wrote a plan have the newer ones here (`ownTodos`).
   async function readChanges(session, ownTodos) {
     try {
-      const disk = await loadSession(session.id);
+      const disk = await whileSessionHeld(async () => { const found = await loadSession(session.id); if (!found) await refuseHeldSession(session.id); return found; });
       if (!disk) return;
       if (!ownTodos && Array.isArray(disk.todos)) session.todos = disk.todos;
       for (const key of ['skills', 'memories', 'memoryExclusions']) if (Array.isArray(disk[key])) session[key] = disk[key];
@@ -91037,23 +91058,28 @@ const TurnEnd = (() => {
       try { if (await finalizeMissionAfterTurn(session, how)) onEvent({ type: 'mission', mission: session.mission }); } catch { /* the turn ends all the same */ }
     }
     // A newer turn may own the conversation by now. Then nothing is saved over it and this turn is not announced as its last.
-    const superseded = !(await saveTurnFinalSession(session, turn.writer, { executionOwner: turn.executionOwner })), overtaken = superseded ? { superseded } : {};
-    if (!superseded) works.told(summary.works);
-    if (!superseded) RUYI_EVENTS.emit('thread.done', { sessionId: session.id, summary: String(session.summary || '').slice(0, 160) });
+    let unsaved = null, end = { ok, errorClass, error };
+    const superseded = !(await saveTurnFinalSession(session, turn.writer, { executionOwner: turn.executionOwner }).catch(failure => { unsaved = failure; return true; })), overtaken = superseded ? { superseded } : {};
+    // The answer could not be written down. What the turn did has happened all the same: the class says so, and so neither the
+    // scheduler nor the steward does it again by itself (06j schedulerMayHaveExecuted).
+    if (unsaved) end = { ok: false, errorClass: SCHEDULER_MAY_HAVE_EXECUTED + 'answer_not_saved', error: `回答没能存进对话:对话文件写不进去(${String(unsaved.code || unsaved.name || 'error')}),可能一直被别的程序开着` };
+    const kept = !superseded && !unsaved;
+    if (kept) works.told(summary.works);
+    if (kept) RUYI_EVENTS.emit('thread.done', { sessionId: session.id, summary: String(session.summary || '').slice(0, 160) });
     // The tokens are spent either way.
     for (const row of turn.ledger || []) appendUsageLedger(row);
     onEvent({ type: 'turn_summary', ...summary });
     onEvent({ type: 'process', state: stopped ? 'stopped' : 'idle', ...(turn.idleMs ? { gaveUp: true } : {}) });
-    if (session.mission && !superseded) await bumpMissionChangeSeq(session.id, {
+    if (session.mission && kept) await bumpMissionChangeSeq(session.id, {
       type: errorClass || !ok && !stopped ? 'failure' : 'progress', cursor: { turnSeq: session.turnSeq, engine: who.engine },
       detail: { ok, aborted: stopped, errorClass: errorClass || '', filesChanged: summary.filesChanged.length, artifacts: summary.artifacts.length, commands: Number(summary.commands) || 0 },
     });
-    await tellHooks(turn, { ok, stopped, errorClass, error, exitCode, replyLength: text.length, toolCalls: toolCalls.length, usage: turn.usageOf });
-    logEvent({ kind: 'turn_end', ...idsOf(turn), provider: who.providerId, ...turn.log, ok, exitCode, replyLen: text.length, tools: toolCalls.length, aborted: stopped, errorClass, durationMs: Date.now() - turn.startedAt, ...overtaken });
+    await tellHooks(turn, { ...end, stopped, exitCode, replyLength: text.length, toolCalls: toolCalls.length, usage: turn.usageOf });
+    logEvent({ kind: 'turn_end', ...idsOf(turn), provider: who.providerId, ...turn.log, ok: end.ok, exitCode, replyLen: text.length, tools: toolCalls.length, aborted: stopped, errorClass: end.errorClass, durationMs: Date.now() - turn.startedAt, ...overtaken });
     for (const row of turn.logRows || []) logEvent({ ...row, durationMs: Date.now() - turn.startedAt });
     // No complete answer, but the turn ran through: the scheduler has to know whether something was already done (13s).
-    const { reason = '', tierOf } = ok && !superseded && turn.incomplete || {};
-    onEvent({ type: 'result', ok, exitCode, aborted: stopped, error, errorClass,
+    const { reason = '', tierOf } = ok && kept && turn.incomplete || {};
+    onEvent({ type: 'result', ok: end.ok, exitCode, aborted: stopped, error: end.error, errorClass: end.errorClass,
       ...(reason ? { incompleteReason: reason, ...(turnEffectsApplied(summary, toolCalls, tierOf) ? { effectsApplied: true } : {}) } : {}), ...(turn.failure || {}), ...overtaken });
   }
 

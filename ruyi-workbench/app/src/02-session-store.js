@@ -4378,6 +4378,13 @@ async function readSessionBodiesOmittingProvider(id, parsed, bp, writeSeqAtRead)
   const body = msgRec.canonical && !msg.encoded ? { buf: msg.buf, lineEndBytes: msg.lineEndBytes, count: msg.lines.length } : null;
   return { messages: msg.entries, omitted: { count: provRec.count, dangling: provRec.dangling, body } };
 }
+// loadSession answers null for "there is no such chat" and for "it cannot be read at this moment" (a backup or a scan has one
+// of its files open). While the head file is there it is the second: whoever would begin a new chat in its place asks here
+// first and gets storage.read_failed. A damaged chat was put aside by loadSession (.corrupt), so its head is gone.
+async function refuseHeldSession(id) {
+  if (typeof id !== 'string' || safeSessionId(id) === null) return;
+  if (await fsp.stat(sessionPath(id)).then(() => true, error => error.code !== 'ENOENT')) throw storageFailure('storage.read_failed', sessionPath(id));
+}
 async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null) {
   if (safeSessionId(id) === null) return null; // 不合形的 id 就是「没有这个会话」(sessionPath 会拒绝拼路径)
   const writeSeqAtRead = sessionDiskWriteSeqOf(id);
@@ -5076,10 +5083,22 @@ function stampTurnMemoryCheck(session) {
 // 这里用 saveSession 的 throwIfTurnSuperseded:盘上的 turnSeq 比这份对象大就不写。返回 true = 已落盘;
 // false = 本回合已被更新的回合顶替,收尾存被丢弃 —— 调用方据此不再派 thread.done / 任务进度(否则把一个
 // 过期回合当成「最新一回合结束」广播出去)。一次普通的停止(没有更新的回合)turnSeq 相等,照常落盘。
+// 对话文件可能正被别的程序(备份、同步、杀毒)开着。回答这时只在内存里,一次没写上就放弃等于丢掉,所以多等一会儿再试;
+// 每次重试都是整份重写(saveSession 失败后 bodiesOk=false),前一次写了一半的不会留下两份。
+const SESSION_HELD = { patienceMs: 12000 };
+async function whileSessionHeld(work) {
+  for (let until = Date.now() + SESSION_HELD.patienceMs, wait = 100; ; wait = Math.min(wait * 2, 1500)) {
+    try { return await work(); }
+    catch (error) {
+      if (!STORAGE_READ_TRANSIENT.has(error?.code) && error?.code !== 'storage.read_failed' || Date.now() >= until) throw error;
+      await new Promise(resolve => setTimeout(resolve, wait));
+    }
+  }
+}
 async function saveTurnFinalSession(session, writer, options = {}) {
   stampTurnMemoryCheck(session);
   try {
-    await saveSession(session, { ...options, throwIfTurnSuperseded: true, writer: String(writer || 'turn-final') });
+    await whileSessionHeld(() => saveSession(session, { ...options, throwIfTurnSuperseded: true, writer: String(writer || 'turn-final') }));
     return true;
   } catch (e) {
     if (e && e.code === 'SESSION_TURN_SUPERSEDED') return false;

@@ -19,7 +19,7 @@ const TurnEnd = (() => {
   // (todo_write runs in this process) and a Kimi turn that wrote a plan have the newer ones here (`ownTodos`).
   async function readChanges(session, ownTodos) {
     try {
-      const disk = await loadSession(session.id);
+      const disk = await whileSessionHeld(async () => { const found = await loadSession(session.id); if (!found) await refuseHeldSession(session.id); return found; });
       if (!disk) return;
       if (!ownTodos && Array.isArray(disk.todos)) session.todos = disk.todos;
       for (const key of ['skills', 'memories', 'memoryExclusions']) if (Array.isArray(disk[key])) session[key] = disk[key];
@@ -81,23 +81,28 @@ const TurnEnd = (() => {
       try { if (await finalizeMissionAfterTurn(session, how)) onEvent({ type: 'mission', mission: session.mission }); } catch { /* the turn ends all the same */ }
     }
     // A newer turn may own the conversation by now. Then nothing is saved over it and this turn is not announced as its last.
-    const superseded = !(await saveTurnFinalSession(session, turn.writer, { executionOwner: turn.executionOwner })), overtaken = superseded ? { superseded } : {};
-    if (!superseded) works.told(summary.works);
-    if (!superseded) RUYI_EVENTS.emit('thread.done', { sessionId: session.id, summary: String(session.summary || '').slice(0, 160) });
+    let unsaved = null, end = { ok, errorClass, error };
+    const superseded = !(await saveTurnFinalSession(session, turn.writer, { executionOwner: turn.executionOwner }).catch(failure => { unsaved = failure; return true; })), overtaken = superseded ? { superseded } : {};
+    // The answer could not be written down. What the turn did has happened all the same: the class says so, and so neither the
+    // scheduler nor the steward does it again by itself (06j schedulerMayHaveExecuted).
+    if (unsaved) end = { ok: false, errorClass: SCHEDULER_MAY_HAVE_EXECUTED + 'answer_not_saved', error: `回答没能存进对话:对话文件写不进去(${String(unsaved.code || unsaved.name || 'error')}),可能一直被别的程序开着` };
+    const kept = !superseded && !unsaved;
+    if (kept) works.told(summary.works);
+    if (kept) RUYI_EVENTS.emit('thread.done', { sessionId: session.id, summary: String(session.summary || '').slice(0, 160) });
     // The tokens are spent either way.
     for (const row of turn.ledger || []) appendUsageLedger(row);
     onEvent({ type: 'turn_summary', ...summary });
     onEvent({ type: 'process', state: stopped ? 'stopped' : 'idle', ...(turn.idleMs ? { gaveUp: true } : {}) });
-    if (session.mission && !superseded) await bumpMissionChangeSeq(session.id, {
+    if (session.mission && kept) await bumpMissionChangeSeq(session.id, {
       type: errorClass || !ok && !stopped ? 'failure' : 'progress', cursor: { turnSeq: session.turnSeq, engine: who.engine },
       detail: { ok, aborted: stopped, errorClass: errorClass || '', filesChanged: summary.filesChanged.length, artifacts: summary.artifacts.length, commands: Number(summary.commands) || 0 },
     });
-    await tellHooks(turn, { ok, stopped, errorClass, error, exitCode, replyLength: text.length, toolCalls: toolCalls.length, usage: turn.usageOf });
-    logEvent({ kind: 'turn_end', ...idsOf(turn), provider: who.providerId, ...turn.log, ok, exitCode, replyLen: text.length, tools: toolCalls.length, aborted: stopped, errorClass, durationMs: Date.now() - turn.startedAt, ...overtaken });
+    await tellHooks(turn, { ...end, stopped, exitCode, replyLength: text.length, toolCalls: toolCalls.length, usage: turn.usageOf });
+    logEvent({ kind: 'turn_end', ...idsOf(turn), provider: who.providerId, ...turn.log, ok: end.ok, exitCode, replyLen: text.length, tools: toolCalls.length, aborted: stopped, errorClass: end.errorClass, durationMs: Date.now() - turn.startedAt, ...overtaken });
     for (const row of turn.logRows || []) logEvent({ ...row, durationMs: Date.now() - turn.startedAt });
     // No complete answer, but the turn ran through: the scheduler has to know whether something was already done (13s).
-    const { reason = '', tierOf } = ok && !superseded && turn.incomplete || {};
-    onEvent({ type: 'result', ok, exitCode, aborted: stopped, error, errorClass,
+    const { reason = '', tierOf } = ok && kept && turn.incomplete || {};
+    onEvent({ type: 'result', ok: end.ok, exitCode, aborted: stopped, error: end.error, errorClass: end.errorClass,
       ...(reason ? { incompleteReason: reason, ...(turnEffectsApplied(summary, toolCalls, tierOf) ? { effectsApplied: true } : {}) } : {}), ...(turn.failure || {}), ...overtaken });
   }
 

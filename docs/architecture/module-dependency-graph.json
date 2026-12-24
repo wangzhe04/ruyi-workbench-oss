@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 194,
-    "providedSymbols": 5782,
-    "requiredSymbols": 5578,
-    "edges": 1240,
+    "providedSymbols": 5785,
+    "requiredSymbols": 5583,
+    "edges": 1241,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -2180,6 +2180,7 @@
         "SESSION_HEAD_ADAPTER_SCHEMA",
         "SESSION_HEAD_READ_RETRIES",
         "SESSION_HEAD_TRANSIENT",
+        "SESSION_HELD",
         "SESSION_INDEX_FILE",
         "SESSION_INDEX_FLUSH_MS",
         "SESSION_LOAD_OMIT_PROVIDER",
@@ -2467,6 +2468,7 @@
         "recordMissionStalledChange",
         "recordTurnFiles",
         "recoverSessionBodyState",
+        "refuseHeldSession",
         "registerIntervention",
         "registerWorkspaceAttribution",
         "releaseSessionBodyLineCache",
@@ -2612,6 +2614,7 @@
         "validateInterventionReceiptTerminal",
         "waitMissionTurnSettled",
         "watchTurnFiles",
+        "whileSessionHeld",
         "withJournalArtifactOperation",
         "withJournalWriteLock",
         "withMissionContainerLock",
@@ -2948,6 +2951,20 @@
           "symbol": "sessionWriteChains",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "STORAGE_READ_TRANSIENT",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "storageFailure",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -19179,6 +19196,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "refuseHeldSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "saveSession",
           "kinds": [
             "call"
@@ -19263,6 +19287,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "whileSessionHeld",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "wordsWereRead",
           "kinds": [
             "call"
@@ -19329,6 +19360,13 @@
           "symbol": "turnResultStopped",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "06j-scheduler-core.js",
+          "symbol": "SCHEDULER_MAY_HAVE_EXECUTED",
+          "kinds": [
+            "read"
           ]
         }
       ]
@@ -47536,6 +47574,7 @@
       "to": "01-config.js",
       "symbols": [
         "DurableJsonStore",
+        "STORAGE_READ_TRANSIENT",
         "assertSessionIdForPath",
         "atomicWriteJson",
         "bootCliPathProbesPending",
@@ -47553,7 +47592,8 @@
         "safeSessionId",
         "selectedAgentCli",
         "sessionPath",
-        "sessionWriteChains"
+        "sessionWriteChains",
+        "storageFailure"
       ],
       "direction": "backward"
     },
@@ -52343,6 +52383,7 @@
         "loadSession",
         "mergeMissionBeforeSave",
         "reconcileWorkspaceTurnBaseline",
+        "refuseHeldSession",
         "saveSession",
         "saveTurnFinalSession",
         "sessionAutoSummary",
@@ -52355,6 +52396,7 @@
         "turnEffectsApplied",
         "turnJournalEntries",
         "updateSessionMeta",
+        "whileSessionHeld",
         "wordsWereRead"
       ],
       "direction": "backward"
@@ -52393,6 +52435,14 @@
         "StewardHooks",
         "stewardWatchedThread",
         "turnResultStopped"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "10b-turn-end.js",
+      "to": "06j-scheduler-core.js",
+      "symbols": [
+        "SCHEDULER_MAY_HAVE_EXECUTED"
       ],
       "direction": "backward"
     },
