@@ -170,8 +170,10 @@ export function hyperlinkSummary(name, result, t, tCount) {
     if (link.delivery!=='scene_unmet' && ['passed','failed','inconclusive'].includes(scene?.status))
       labels.push(t('hl.scene')+' · '+t('hl.analysis.'+scene.status));
     // A first look at key poses. All three checks of the poses say that nothing was measured, which is no missed target.
-    const posed=['effector_targets','limb_reach','body_clearance'];
-    const draft=posed.every(name=>Array.isArray(link.checks) && link.checks.some(c=>c?.name===name && c.status==='not_verified'));
+    const posed=['effector_targets','limb_reach','body_clearance'], open=name=>Array.isArray(link.checks) && link.checks.some(c=>c?.name===name && c.status==='not_verified');
+    const draft=link.operation==='motion_fit' && open('fit_takes') || posed.every(open);
+    // Takes for several cars or doors, and not every one of them fits.
+    if (Array.isArray(link.checks) && link.checks.some(c=>c?.name==='fit_takes' && ['failed','inconclusive'].includes(c.status))) labels.push(t('hl.fitSome'));
     if (draft) labels.push(t('hl.draftUnchecked'));
     for (const [name,delivery,key] of [['effector_targets','targets_unmet','targetsUnmet'],['biomechanics_limits','biomechanics_unmet','bodyUnmet'],['space_constraints','space_unmet','spaceUnmet'],
       ['body_clearance','clearance_unmet','clearanceUnmet'],['limb_reach','reach_unmet','reachUnmet']]) {
@@ -199,6 +201,7 @@ export function hyperlinkSummary(name, result, t, tCount) {
     }
   }
   // A finished job without a take and without numbers, such as the beats of a sound, can be opened too.
+  if (Array.isArray(link.differs) && link.differs.includes('report')) labels.push(t('hl.partUnread'));
   if (!labels.length && link.profile==='motion' && link.state==='done' && link.artifacts?.length) labels.push(t('hl.state.done'));
   if (labels.length && result.cached) labels.unshift(t('hyperlink.snapshot'));
   return labels;

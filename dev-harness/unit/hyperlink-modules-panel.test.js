@@ -124,6 +124,13 @@ test('every tool of the engine that leaves a receipt has a card, also one that i
     assert.deepEqual(hyperlinkSummary('toolbox_kimodo__' + tool, receipt(tool, [master]), t), ['hyperlink.motion'], tool);
   // Beats and words of a sound: a finished job without a take still says that it is finished.
   assert.deepEqual(hyperlinkSummary('toolbox_kimodo__motion_listen', receipt('motion_listen', [{ role: 'metadata', type: 'sound.report' }]), t), ['hl.state.done']);
+  // What could not be used of a report is said, and a take that does not fit is not just another finished motion.
+  const odd = receipt('motion_editor_import', [{ role: 'metadata', type: 'editor.report' }]); odd.rlink.differs = ['report'];
+  assert.deepEqual(hyperlinkSummary('toolbox_kimodo__motion_editor_import', odd, t), ['hl.partUnread']);
+  for (const [status, label] of [['inconclusive', 'hl.fitSome'], ['not_verified', 'hl.draftUnchecked']]) {
+    const fit = receipt('motion_fit', [master]); fit.rlink.checks = [{ name: 'fit_takes', status }];
+    assert.deepEqual(hyperlinkSummary('toolbox_kimodo__motion_fit', fit, t), ['hyperlink.motion', label]);
+  }
   // The receipt decides, but only one that came through the engine of the workbench. Another program may write the same words.
   for (const name of ['other__motion_scene', 'toolbox_other__motion_scene', 'toolbox_kimodo__', 'motion_scene', 'toolbox_kimodo__x y'])
     assert.deepEqual(hyperlinkSummary(name, receipt('motion_scene', [master]), t), [], name);

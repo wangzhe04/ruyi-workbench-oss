@@ -414,11 +414,11 @@ const RuyiMotionAssessment=(()=>{
   }
   // Whether the report speaks about the files of this job. Everything else in it is an opinion about them.
   function bound(link) {
-    const v=link.audition, names=link.sources, digestOf=name=>link.sourceHashes?.[name];
-    if (!Array.isArray(names) || new Set(names).size!==names.length || !names.every(s=>typeof s==='string' && hash(digestOf(s)))) return false;
-    return (Array.isArray(v?.candidates)?v.candidates:[]).every(c=>typeof names[c?.index-1]==='string' && c.sha256===digestOf(names[c.index-1])) &&
-      (v?.reference===undefined || v.reference?.sourceSha256===digestOf(names.at(-1))) &&
-      (v?.pinTargets===undefined || names.some(s=>digestOf(s)===v.pinTargets?.sourceSha256));
+    const v=link.audition, names=link.sources, digestOf=name=>hash(name)?name:link.sourceHashes?.[name];
+    // Without a digest for each source nobody can say that a take is another one. audition() reads such a report as unclear.
+    if (!Array.isArray(names) || !names.length || !names.every(s=>hash(digestOf(s)))) return true;
+    const known=names.map(digestOf), one=digest=>!hash(digest) || known.includes(digest);
+    return (Array.isArray(v?.candidates)?v.candidates:[]).every(c=>one(c?.sha256)) && one(v?.reference?.sourceSha256) && one(v?.pinTargets?.sourceSha256);
   }
   function audition(link,qualityLimits,same,differs=new Set()) {
     const v=link.audition;
@@ -681,9 +681,8 @@ const RuyiMotionAssessment=(()=>{
     if (timed==='source') return false;
     if (!timed) doubt();
     if (row.operation==='motion_audition') {
-      if (!row.artifacts.some(a=>a.type==='motion.audition' && a.role==='metadata' &&
-          a.path==='jobs/'+row.jobId+'/audition.json') || !bound(link)) return false;
-      const read=audition(link,limits,evidence.sameSettings,differs);
+      if (!bound(link)) return false;
+      const read=row.artifacts.some(a=>a.type==='motion.audition' && a.role==='metadata' && a.path==='jobs/'+row.jobId+'/audition.json') && audition(link,limits,evidence.sameSettings,differs);
       if (read) row.audition=read;
       // Words this build does not know, or a report that contradicts itself: no evidence, and no reason to lose the job.
       else { differs.clear(); differs.add('report'); }

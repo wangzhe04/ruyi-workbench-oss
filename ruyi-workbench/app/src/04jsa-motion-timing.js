@@ -91,7 +91,7 @@ const RuyiMotionTiming=(()=>{
   // 'source': made from another file than the job says. false: the parts do not fit together.
   function reconcile(row,link,check) {
     const tagged=link.artifacts.filter(a=>a.timeMap!==undefined), from=row.sources?.length===1 && (row.sourceHashes?.[row.sources[0]]||row.sources[0]);
-    if (tagged.some(a=>typeof a.sourceSha256==='string' && /^[a-f0-9]{64}$/.test(from) && a.sourceSha256!==from)) return 'source';
+    if (tagged.some(a=>[from,a.sourceSha256].every(v=>/^[a-f0-9]{64}$/.test(v)) && a.sourceSha256!==from)) return 'source';
     if (!tagged.length && link.settings?.timeMap===undefined) return check('time_map_guard');
     const settings=row.settings, master=row.artifacts.find(a=>a.timeMap);
     if (row.operation!=='motion_compose' || tagged.length!==1 || !master || master.role!=='master' ||

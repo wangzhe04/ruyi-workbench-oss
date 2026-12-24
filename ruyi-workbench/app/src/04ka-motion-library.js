@@ -5,29 +5,30 @@ const RuyiMotionLibrary=(()=>{
   const safePath = p => typeof p === 'string' && /^(jobs|motions)\/[0-9a-f]{32}\/(?:[0-9]{2}\/)?[a-zA-Z0-9_-]{1,60}(?:\.[a-zA-Z0-9_-]{1,16}){1,3}$/.test(p);
   // Only wrong files or another job make a report useless. What this build does not know in it is left out or kept
   // without a path, and the rest counts.
-  const ownFile = (p,id) => typeof p==='string' && p.length<=1024 && p.startsWith('jobs/'+id+'/') && !p.split('/').some(part=>!part || part==='.' || part==='..');
+  const ownFile = (p,id) => typeof p==='string' && p.length<=1024 && ['jobs/','motions/'].some(root=>p.startsWith(root+id+'/')) && !p.split('/').some(part=>!part || part==='.' || part==='..');
   function manifest(status) {
     const link = status.rlink;
-    const files = status.files;
-    if (!Array.isArray(files) || files.length > 512 || new Set(files).size !== files.length) return null;
     if (link === undefined) {
-      if (files.length > 128 || !files.every(p => safePath(p) && p.split('/')[1] === status.id)) return null;
+      const files = status.files;
+      if (!Array.isArray(files) || files.length > 128 || new Set(files).size !== files.length || !files.every(p => safePath(p) && p.split('/')[1] === status.id)) return null;
       // v1.1.0 names are useful for navigation, never for a verified edit.
       return { profile: 'motion', artifacts: files.map(p => ({
         path: p, type: p.endsWith('/motion.npz') ? 'motion.clip' : p.endsWith('/motion.json') ? 'motion.proxy' : 'file',
         role: p.endsWith('/motion.json') ? 'proxy' : 'unknown'
       })), checks: [{ name: 'artifact_integrity', status: 'not_verified' }], legacy: true };
     }
-    if (link?.schema !== schema || link.profile !== 'motion' || !Array.isArray(link.artifacts) ||
-        (!files.length && link.operation !== 'kimodo_score') ||
-        link.artifacts.length !== files.length || !Array.isArray(link.checks) ||
+    // The digests stand in `artifacts`. The plain list of names beside it proves nothing (listsFiles).
+    const files = link?.artifacts;
+    if (link?.schema !== schema || link.profile !== 'motion' || !Array.isArray(files) || files.length > 512 ||
+        new Set(files.map(a => a?.path)).size !== files.length || (!files.length && link.operation !== 'kimodo_score') || !Array.isArray(link.checks) ||
         // What a proof of the files says has to be readable.
         link.checks.some(c => RuyiMotionEvidence.proof(c) && (typeof c.status !== 'string' || !token.test(c.status))) ||
         (files.length && !link.checks.some(c => c?.name === 'artifact_integrity' && c.status === 'passed')) ||
-        !link.artifacts.every((a, i) => a?.path === files[i] && (safePath(a.path) ? a.path.split('/')[1] === status.id : ownFile(a.path,status.id)) &&
-          bounded(a.bytes, 2 ** 40) && a.bytes > 0 && typeof a.sha256 === 'string' && digestPattern.test(a.sha256))) return null;
+        !files.every(a => (safePath(a?.path) ? a.path.split('/')[1] === status.id : ownFile(a?.path,status.id)) && bounded(a.bytes, 2 ** 40) && typeof a.sha256 === 'string' && digestPattern.test(a.sha256))) return null;
     return link;
   }
+  // Whether the plain list of names is about the same files.
+  const listsFiles = (names,artifacts) => Array.isArray(names) && names.length === artifacts.length && artifacts.every(a => names.includes(a.path));
   const bodyParts = new Set(['fullbody','upper-body','lower-body','left-arm','right-arm','left-hand','right-hand','left-leg','right-leg','head']);
   const metricKeys = ['maxRootStepMetres','peakRotationDegrees','maxContactStepMetres','contactPairs','contactChannelPairs',
     'maxContactDriftMetres','maxContactPathMetres','maxContactNetMetres','maxPenetrationMetres','minFootHeightMetres','groundMetres',
@@ -285,7 +286,7 @@ const RuyiMotionLibrary=(()=>{
       if (patch) delete patch.source;
       return {...a,...details(a),run:row.run,jobId:row.jobId,digest:row.digest,operation:row.operation,state:row.state,
         ...(patch?{patch}:{}),
-        quality_gate:row.quality_gate,conflicts:row.conflicts,warnings:row.warnings,scope:row.scope,delivery:row.delivery,timing:row.timing,reviewUnavailable:row.reviewUnavailable,promptBatch:row.promptBatch,
+        quality_gate:row.quality_gate,differs:row.differs,conflicts:row.conflicts,warnings:row.warnings,scope:row.scope,delivery:row.delivery,timing:row.timing,reviewUnavailable:row.reviewUnavailable,promptBatch:row.promptBatch,
         updated:row.updated,checks:row.checks,seams:row.seams,quality,catalog:annotations(row,a),
         ...(row.operation==='kimodo_generate' && row.ranking?{ranking:row.ranking.find(r=>r.candidate===a.candidate)}:{}),
         ...(score?.sha256===a.sha256?{score:{run:score.run,cosine:score.cosine}}:{}),
@@ -310,7 +311,7 @@ const RuyiMotionLibrary=(()=>{
       return {ref,path,sha256,run,jobId,digest,operation,candidate,seed,frames,fps,skeleton,fidelity,state,updated,quality_gate,delivery,scope,profile,
         activity:a.biomechanics?.activity,style:a.biomechanics?.style,loopMode:a.loop?.after?.mode,
         performer:a.performer,...(a.cast?{scene:{ref:a.cast.ref,performer:a.cast.index,of:a.cast.count}}:{}),kit:a.kit,fit:a.fit,
-        ...(failed.length?{failed}:{}),...(a.catalog?.revision?{catalog:a.catalog}:{}),...(a.score?{score:a.score}:{}),
+        ...(failed.length?{failed}:{}),...(a.differs?{differs:a.differs}:{}),...(a.catalog?.revision?{catalog:a.catalog}:{}),...(a.score?{score:a.score}:{}),
         previews:a.previews.map(p=>({ref:p.ref,startFrame:p.sourceStart,endFrame:p.sourceEnd}))};
     });
     return {...reply,items,details:'Short rows. Add run to library for the measurements, analysis and repair of one job.'};
@@ -494,6 +495,6 @@ const RuyiMotionLibrary=(()=>{
     return edit?.source===old.a.path && next.row.sourceHashes?.[old.a.path]===old.a.sha256?edit:null;
   };
   const untouched=(a,spans,lo,hi)=>a.fps===30 && spans.every(s=>missesEdit(s,lo,hi));
-  return Object.freeze({safePath,manifest,bodyParts,metricKeys,metricsView,qualityView,qualityLimits,shows,companion,belongs,sceneOf,proposal,patchPlan,reuseCandidate,
+  return Object.freeze({safePath,manifest,listsFiles,bodyParts,metricKeys,metricsView,qualityView,qualityLimits,shows,companion,belongs,sceneOf,proposal,patchPlan,reuseCandidate,
     influenceRanges,candidates,concise,observation,dialogue,interchangeable,provenEdit,untouched,rebuild:Object.freeze({tool:'motion_compose',request,made,tasks})});
 })();

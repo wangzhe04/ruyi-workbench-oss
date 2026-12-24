@@ -231,9 +231,12 @@ const RuyiMotionEvidence=(()=>{
   // A first look at key poses is solved once and not measured. It says so with all three checks of the poses, and that is
   // no missed target.
   const measuredLast=['effector_targets','limb_reach','body_clearance'];
-  const draft=row=>reaching.includes(row?.operation) && measuredLast.every(name=>row.checks?.some?.(c=>c?.name===name && c.status==='not_verified'));
+  const draft=row=>{
+    const open=name=>!!row?.checks?.some?.(c=>c?.name===name && c.status==='not_verified');
+    return row?.operation==='motion_fit' && open('fit_takes') || reaching.includes(row?.operation) && measuredLast.every(open);
+  };
   // The checks as a verdict counts them: a draft is one open question and no failure.
-  const judged=row=>!draft(row)?row.checks||[]:[{name:'draft_unchecked',status:'not_verified'},...row.checks.filter(c=>!measuredLast.includes(c.name))];
+  const judged=row=>!draft(row)?row.checks||[]:[{name:'draft_unchecked',status:'not_verified'},...row.checks.filter(c=>![...measuredLast,'fit_takes'].includes(c.name))];
   // One edit can miss several. The first is its delivery, none may get lost. The
   // checks decide, so a receipt without settings or an older record says the same.
   const missed=row=>{
@@ -259,7 +262,11 @@ const RuyiMotionEvidence=(()=>{
   const parts=['order','recommendation','score','count','report'];
   // The report says something that this build does not know or that does not fit together. That part is no evidence.
   function doubt(row) { row.differs=parts.filter(k=>k==='report' || row.differs?.includes(k)); }
-  const unclear = row => !!row.legacy || !!row.settings?.incomplete || !!row.differs?.includes('report');
+  // Workbench 3.2 wrote a draft down as three missed targets.
+  const misread = row => draft(row) && row.delivery !== 'draft_unchecked';
+  const unclear = row => !!row.legacy || !!row.settings?.incomplete || !!row.differs?.includes('report') || misread(row);
+  // Whether a recorded failure was understood when it was written down. Then no later reading makes it better.
+  const stands = row => row.quality_gate === 'fail' && !row.differs?.includes('report') && !misread(row);
   // A later account of the same files contradicts the recorded one. The record stays, nothing is approved on it any more.
   function doubted(row) {
     const next={...row};
@@ -268,6 +275,10 @@ const RuyiMotionEvidence=(()=>{
     if (next.quality_gate!=='fail') next.quality_gate='not_evaluated';
     return next;
   }
+  // Whether something was said about a file or a cut that has no place in the record, because it cannot be read here.
+  const left=(row,link)=>link.artifacts.some((a,i)=>['profile','loop','targets','scene','repair','timeMap'].some(k=>a[k] && !row.artifacts[i]?.[k])) ||
+    !!link.timeline?.ranges && (!Array.isArray(link.timeline.ranges) || link.timeline.ranges.length>24 ||
+      link.timeline.ranges.some(r=>!['sourceStart','sourceEnd','sourceFps','startFrame','endExclusive'].every(k=>Number.isFinite(r?.[k]))));
   // Failed checks of a newer engine. They have no code here, so they are passed on by name.
   const unfamiliar=row=>(Array.isArray(row?.checks)?row.checks:[]).filter(c=>bad(c) && !integrity.test(c.name) &&
     !Object.hasOwn(findings,c.name)).map(c=>c.name);
@@ -295,10 +306,10 @@ const RuyiMotionEvidence=(()=>{
   // settings are all understood here. Anything else is used only by its ref.
   // A job for several cars in which one take did not fit is for somebody who looks at the takes.
   // The same holds where the report of the engine and this build do not agree.
-  const unprompted=row=>!!row && !row.settings?.incomplete && !row.differs?.length && !missed(row).length && !unfamiliar(row).length &&
+  const unprompted=row=>!!row && row.quality_gate!=='fail' && !row.settings?.incomplete && !row.differs?.length && !missed(row).length && !unfamiliar(row).length &&
     !row.checks?.some(c=>c?.name==='fit_takes' && c.status!=='passed');
-  const unclearNote=list=>list.join(', ')+': made with settings this workbench does not know. It can be previewed and imported, '+
-    'but not rebuilt here. Say so before the user relies on it.';
+  const unclearNote=list=>list.join(', ')+': made with settings this workbench does not know, or its report has a part that this workbench cannot use. '+
+    'It can be previewed and imported, but not rebuilt here, and nobody here vouches for that part. Say so before the user relies on it.';
   const known=new Set(['alignHeading','stabilizeFeet','blender','unreal','repair','repairSeams','lockFeet','repairScene','scene','space',
     'biomechanics','repairBiomechanics','rootMotion','loopMode','groundMetres','timeMap','phaseSearchFrames','searchFrames',
     'expectedFrames','blendFrames','loopBlendFrames','targets','craft']);
@@ -329,13 +340,6 @@ const RuyiMotionEvidence=(()=>{
       }
     }
     return unknown?{...out,incomplete:true}:out;
-  }
-  // Two readings of one report. An incomplete one never said what it left out,
-  // but what it did record must be there, unless the later one is incomplete too.
-  function agrees(old,now) {
-    if (!old.incomplete) return sameSettings(old,now);
-    const {incomplete,...known}=old;
-    return Object.keys(known).every(k=>now && Object.hasOwn(now,k)?sameSettings(known[k],now[k]):now?.incomplete===true);
   }
   // A receipt must attest exactly the requested settings. Key order may
   // change across MCP/Python and JSON serialization, array order must not.
@@ -409,5 +413,5 @@ const RuyiMotionEvidence=(()=>{
       'previewMs','analysisMs','editorMs','validationMs','totalMs']),rounds,
       firstPreviewMs:finite(v.firstPreviewMs,0,v.totalMs)?v.firstPreviewMs:null};
   }
-  return Object.freeze({profile,loop,targets,analysis,settings,agrees,sameSettings,repair,playback,otherPlayback,timing,scene,sceneRequest,validTargets,promptBatch,facing,missed,proof,broken,misplaced,doubt,doubted,unclear,unfamiliar,revised,settled,draft,judged,unmetNote,unprompted,unclearNote});
+  return Object.freeze({profile,loop,targets,analysis,settings,sameSettings,repair,playback,otherPlayback,timing,scene,sceneRequest,validTargets,promptBatch,facing,missed,proof,broken,misplaced,left,doubt,doubted,unclear,stands,unfamiliar,revised,settled,draft,judged,unmetNote,unprompted,unclearNote});
 })();

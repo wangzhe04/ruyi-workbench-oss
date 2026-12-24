@@ -162,8 +162,8 @@ const HyperLinkReceipts=(()=>{
   };
   // `module.byFiles`: a component whose reports are read in detail. A new version of it, or of the workbench, finds other
   // details in the same finished job. Only another job, another file or another source ends such a record. For the rest the
-  // module has two words: `unclear` for a reading that had to leave something out, and `doubted`, which makes a record
-  // that a later reading contradicts out of a record.
+  // module has three words: `unclear` for a reading that had to leave something out, `stands` for a failure that no later
+  // reading makes better, and `doubted`, which makes a record that a later reading contradicts out of a record.
   const recorded = row => (row.state === 'invalid' ? row.invalidated : null) || row.artifacts || [];
   // The same file in another list. A component so old that it sends no digests has only names.
   const twin = (a, rows, names) => {
@@ -171,25 +171,28 @@ const HyperLinkReceipts=(()=>{
     const same = rows.filter(b => !!a.sha256 && a.sha256 === b.sha256 && a.bytes === b.bytes);
     return same.find(b => a.path === b.path) || same.find(b => a.cut || b.cut);
   };
+  // Another source is a digest that was not there, in the place of one that was. One more or one fewer in the list is none.
   function sameSources(old, item) {
-    const digests = row => new Set([...Object.values(row.sourceHashes||{}), ...(row.sources||[])].filter(v => digestPattern.test(v)));
-    const now = digests(item);
-    return Object.entries(old.sourceHashes||{}).every(([p, h]) => (item.sourceHashes?.[p]??h) === h) && (!now.size || [...digests(old)].every(h => now.has(h)));
+    const digests = row => [...new Set([...Object.values(row.sourceHashes||{}), ...(row.sources||[])].filter(v => digestPattern.test(v)))];
+    const before = digests(old), now = digests(item), within = (few, many) => few.every(h => many.includes(h));
+    return Object.entries(old.sourceHashes||{}).every(([p, h]) => (item.sourceHashes?.[p]??h) === h) && (within(before, now) || within(now, before));
   }
   const sameJob = (old, item) => (old.jobId ?? item.jobId) === item.jobId && sameSources(old, item) && (item.digest === old.digest ||
     recorded(old).length > 0 && recorded(old).every(a => twin(a, item.artifacts, old.legacy || item.legacy)));
   // Whether a later reading says again what was recorded. It may say more, and what it leaves out contradicts nothing.
   const repeats = (a, b) => a === b || !!a && !!b && typeof a === 'object' && typeof b === 'object' && Array.isArray(a) === Array.isArray(b) &&
-    (!Array.isArray(a) || a.length === b.length) && Object.keys(a).every(k => repeats(a[k], b[k]));
+    (!Array.isArray(a) || a.length === b.length) && Object.keys(a).every(k => b[k] === undefined || repeats(a[k], b[k]));
   const sameAccount = (module, old, item) => (old.state === 'invalid' ? old.execution_state || item.state : old.state) === item.state &&
     ['operation','timeline','replaceRange','originDigest','scope'].every(k => old[k] === undefined || item[k] === undefined || repeats(old[k], item[k])) &&
-    (!item.sources || (old.sources||[]).every(s => item.sources.includes(s))) &&
     recorded(old).every(a => { const b = twin(a, item.artifacts); return !b || Object.keys(a).every(k => ['ref','path','cut'].includes(k) || b[k] === undefined || repeats(a[k], b[k])); }) &&
-    (!old.settings || !item.settings || module.agrees(old.settings, item.settings) || !!item.settings.incomplete &&
-      Object.keys(old.settings).every(k => item.settings[k] === undefined || repeats(old.settings[k], item.settings[k])));
+    Object.keys(old.settings||{}).every(k => k === 'incomplete' || item.settings?.[k] === undefined || repeats(old.settings[k], item.settings[k]));
   // The recorded files, each with what a later reading knows about it. A choice names the place in the list and the
   // digest, so both stay as they were.
-  const reread = (old, item) => ({ artifacts: recorded(old).map(a => { const b = twin(a, item.artifacts); return b ? { ...b, ...(a.cut ? { ref: a.ref } : a) } : a; }), digest: old.digest });
+  const reread = (old, item) => ({ artifacts: recorded(old).map(a => { const b = twin(a, item.artifacts); return !b || b.cut ? a : { ...b, ...(a.cut ? { ref: a.ref } : a) }; }), digest: old.digest });
+  // What the caller gets of a shortened record: everything that was measured, for the files in the places of the record.
+  // Its references count places, and the answer may name the files in another order.
+  const inFull = (row, kept) => ({ ...row, ...reread(kept, row), created: kept.created, updated: kept.updated, reduced: kept.reduced,
+    ...(kept.differs ? { differs: kept.differs, warnings: kept.warnings, quality_gate: kept.quality_gate } : {}) });
   // What a finished record becomes after another reading of the same files.
   function retold(module, old, item) {
     if (item.legacy) return old;
@@ -203,7 +206,11 @@ const HyperLinkReceipts=(()=>{
     if (module.unclear(item) || old.contradicted) return old;
     // Everything is understood now. A record that lacks something gets it, and one that carried a mark loses it.
     const {differs:mark, ...known} = old, {differs:doubt, ...now} = item, better = module.unclear(old) || mark?.length && !doubt?.length;
-    return { ...known, ...now, ...(better ? doubt && { differs: doubt } : old), ...reread(old, item), ...kept };
+    // A failure that was understood when it was recorded stays one.
+    const failed = module.stands(old) ? { execution_state: old.execution_state, quality_gate: 'fail', conflicts: old.conflicts, warnings: old.warnings } : {};
+    const settings = old.settings && item.settings ? { settings: { ...item.settings, ...old.settings } } : {};
+    if (!item.settings?.incomplete) delete settings.settings?.incomplete;
+    return { ...known, ...now, ...(better ? doubt && { differs: doubt } : old), ...settings, ...failed, ...reread(old, item), ...kept };
   }
   // The files of a record that had ended are back.
   function returned(module, old, item) {
@@ -234,7 +241,7 @@ const HyperLinkReceipts=(()=>{
         // The component compares every file with its own seal before it answers. An answer requested after the damage
         // was seen that names the recorded files again shows that they are back. A late answer shows nothing, and
         // two different accounts of the same files are never settled by repeating one of them.
-        if (!item.verifiedAt || asked < old.updated || old.contradicted && (!module.byFiles || old.contradicted === 'sources') ||
+        if (!item.verifiedAt || asked < old.updated || old.contradicted && (!module.byFiles || old.contradicted !== true) ||
             old.digest && differs(module, old, item)) return old;
         // Choices name the recorded digest, so the recorded list comes back as it was.
         if (module.byFiles) { item = returned(module, old, item); if (item.digest === old.digest) digest = old.digest; }
@@ -249,8 +256,12 @@ const HyperLinkReceipts=(()=>{
           let next = item.quality_gate && (!old.quality_gate || old.quality_gate!=='fail' && item.quality_gate==='fail') ?
             { ...old, execution_state:item.state, quality_gate:item.quality_gate, conflicts:item.conflicts, warnings:item.warnings, ...(item.differs ? { differs:item.differs } : {}) } : old;
           if (module.byFiles) {
-            const now = retold(module, next, item), small = row => Buffer.byteLength(JSON.stringify(row)) <= limit - 64;
-            // A record that is only longer than it may be keeps what it says. One that was not understood is worth shortening.
+            // Another assessment does not take the warning about a contradiction away.
+            if (next !== old && old.contradicted) next = module.doubted(next);
+            const now = retold(module, next, item), size = row => Buffer.byteLength(JSON.stringify(row));
+            // Room for a later mark is kept, as in `fitting`. A record that would be longer keeps what it says, one that was
+            // not understood is worth shortening.
+            const small = row => size(row) <= limit - 1024 || size(row) <= Math.min(limit - 64, size(next) + 256);
             const placed = small(now) || !module.unclear(next) ? now : { ...fitting(module, now), digest: now.digest };
             if (small(placed)) next = placed;
           }
@@ -316,8 +327,8 @@ const HyperLinkReceipts=(()=>{
       const row = baseArtifact(a, i, run);
       return listed(i) ? module.artifact(row, a, link) : withoutPath({ ...row, bytes: a.bytes, sha256: a.sha256 });
     });
-    // A failed proof of the files is never the one that finds no place.
-    const weight = c => !module.byFiles || !module.proof(c) ? 0 : failing(c) ? 2 : 1;
+    // A proof of the files is never the one that finds no place, and then whatever did not pass.
+    const weight = c => module.proof(c) ? failing(c) ? 3 : 2 : Number(c.status !== 'passed');
     const chosen = module.byFiles && said.length > 24 ? new Set([...said].filter(readable).sort((a, b) => weight(b) - weight(a)).slice(0, 24)) : new Set(said.slice(0, 24));
     const checks = said.filter(c => chosen.has(c)).filter(readable)
       .map(c => ({ name: c.name, status: c.status, ...(module.words && c.status !== 'passed' && sentence(c.reason, 300) ? { reason: sentence(c.reason, 300) } : {}) }));
@@ -495,6 +506,6 @@ const HyperLinkReceipts=(()=>{
       if (RuyiHyperLinkModules.ids().includes(topic)) return problem('unavailable','Only delivered '+topic+' evidence has a summary.');
     },
   };
-  return Object.freeze({schema,token,idPattern,digestPattern,sha,short,bounded,problem,maxMs,project,read,put,sweep,damaged,delivered,
+  return Object.freeze({schema,token,idPattern,digestPattern,sha,short,bounded,problem,maxMs,project,read,put,inFull,sweep,damaged,delivered,
     fileFields,sizes,compact,advice,view,general});
 })();

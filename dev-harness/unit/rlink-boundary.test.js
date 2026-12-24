@@ -1717,6 +1717,21 @@ test('a plan that stopped at a report nobody here could read goes on once a late
   assert.equal(sent.filter(s=>s.name!=='kimodo_status').length,count);
 }));
 
+test('a take whose own report has an unread part never reaches the end of a plan without a word about it',()=>controlled(async(c,sent,cache)=>{
+  const engine=client.callTool;
+  for (const [n,change] of [link=>{link.checks.push({name:'biomechanics_limits',status:'passed'});link.artifacts[0].biomechanics={schema:'ruyi.motion.biomechanics.v2'};},
+    link=>{while (link.checks.length<26) link.checks.push({name:'later_check_'+link.checks.length,status:'passed'});}].entries()) {
+    client.callTool=async(name,args)=>{
+      const out=await engine(name,args);
+      if (name==='kimodo_generate') change(cache.get(out.id).rlink);
+      return out;
+    };
+    const plan=await getBrief({activity:'general',seconds:2+n/10,budget:{reviews:1}},c), end=await until(plan.briefId,c,undefined,plan);
+    assert.deepEqual([end.stage,end.reasons],['ready',['confirmed_preview']],JSON.stringify(end));
+    assert(end.guidance.some(t=>/^The selected take: .*its report has a part that this workbench cannot use/.test(t)),JSON.stringify(end.guidance));
+  }
+}));
+
 test('a timing repair consumes exactly one edit and preserves original and rollback evidence',()=>controlled(async(c,sent)=>{
   const first=complete(sha('timing-brief').slice(0,32));
   Object.assign(first.rlink.artifacts[0],{fidelity:'generated',skeleton:'somaskel77'});
@@ -3099,12 +3114,25 @@ test('a draft of key poses was not checked, which is no missed target',()=>contr
   assert.equal(constraintWarnings(row).length,1);
   const labels=hyperlinkSummary('toolbox_kimodo__motion_keyframe',made,key=>key,key=>key);
   assert.deepEqual(labels.filter(l=>/unmet|draft|qualityFail/i.test(l)),['hl.draftUnchecked']);
-  // Somebody who names it may look at it, and hears what it is.
-  const refs=[row.artifacts.find(a=>a.role==='master').ref];
-  const check=await getBrief({activity:'general',seconds:2,refs,budget:{generations:0,candidates:0}},c), end=await until(check.briefId,c,undefined,check);
-  assert.deepEqual([end.stage,end.reasons],['ready',['confirmed_preview','draft_unchecked']]);
-  assert(end.guidance.some(t=>t.includes('draft_unchecked, job '+value.id) && /without draft/.test(t)),JSON.stringify(end.guidance));
-  assert.equal(await shows(end),true);
+  // The engine makes nothing out of a draft and does not audition it either. A plan says so before it spends a step.
+  const {ref}=row.artifacts.find(a=>a.role==='master'), other=complete(sha('beside a draft').slice(0,32));
+  Object.assign(other.rlink.artifacts[0],{fidelity:'generated',skeleton:'somaskel77'});
+  const take=(await status(other,c)).rlink.artifacts[0].ref, dry={budget:{generations:0,candidates:0}};
+  for (const body of [{activity:'general',seconds:2,refs:[ref]},{activity:'general',seconds:2,refs:[take],referenceRef:ref},
+    {actions:[{activity:'walk',seconds:2},{activity:'run',seconds:2}],refs:[ref]}]) {
+    const reply=await getBrief({...body,...dry},c);
+    assert.deepEqual([reply.ok,reply.stage,reply.reasons,reply.next],[true,'blocked',['draft_unchecked'],undefined],JSON.stringify(reply));
+    assert(reply.guidance.some(t=>/kimodo_review.*without draft/.test(t)));
+    assert.equal(await shows(reply),true);
+  }
+  assert.equal(sent.filter(s=>s.name!=='kimodo_status').length,0);
+  const patch=await link.inspect({action:'patch',ref,prompt:'Wave.',startFrame:2,endFrame:20},c,config);
+  assert.deepEqual([patch.ok,patch.code],[false,'rlink.candidate']); assert.match(patch.error,/draft of poses/);
+  // What 3.2 wrote down about it is put right as soon as somebody asks for the job again.
+  const store=storeOf(c.workingDir), file=path.join(store,row.run+'.json'), good=JSON.parse(fs.readFileSync(file,'utf8'));
+  fs.writeFileSync(file,JSON.stringify({...good,delivery:'targets_unmet',quality_gate:'fail',conflicts:[{kind:'keyframe_targets'}],warnings:[{kind:'effector_targets'}]}));
+  const again=await status(value,c);
+  assert.deepEqual([again.rlink.delivery,again.quality_gate,again.conflicts],['draft_unchecked','not_evaluated',[]]);
   // One of the three alone is what it was: a check without a result.
   const single=await status(keyed(sha('one open check').slice(0,32),{more:[['body_clearance','not_verified'],['limb_reach','passed']]}),c);
   assert.deepEqual(missed(single.rlink),['clearance_unmet']);
@@ -3117,21 +3145,46 @@ test('an engine without models gets no plan that needs one, and says what it can
   const plan=await ask();
   assert.equal(plan.next.tool,'kimodo_generate');
   client.tools=withModel({type:'string',description:'None is installed here.'});
-  const refused=await ask();
-  assert.deepEqual([refused.ok,refused.next],[false,undefined]);
-  assert.match(refused.error,/installed without models.*motion_keyframe/);
-  assert.equal((await runner(plan,c)).ok,false,'also when the engine changed after the plan');
+  const refused=await ask(), says=reply=>!!reply.guidance?.some(t=>/installed without models.*motion_keyframe/.test(t));
+  assert.deepEqual([refused.ok,refused.stage,refused.reasons,refused.next,says(refused)],[true,'stop',['models_missing'],undefined,true],JSON.stringify(refused));
+  assert.equal(await shows(refused),true);
+  assert.equal((await runner(plan,c)).code,'rlink.models','also when the engine changed after the plan');
   assert.equal(sent.length,0,'no step is used up');
   // What needs no model goes on.
   const take=complete(sha('stock').slice(0,32));
   Object.assign(take.rlink.artifacts[0],{fidelity:'generated',skeleton:'somaskel77'});
   const {ref}=(await status(take,c)).rlink.artifacts[0];
   assert.equal((await getBrief({activity:'walk',seconds:2,refs:[ref],budget:{generations:0,candidates:0}},c)).next.tool,'motion_audition');
-  const says='without models: motion_keyframe, motion_fit, motion_scene, reviews and deliveries. No kimodo_generate';
-  client.callTool=async(name,args)=>name==='kimodo_info'?{ok:true,engine:'Ruyi Motion Engine',version:'2.2.0',models:[],installation:says}:engine(name,args);
+  // Takes that were measured and do not fit stay in the answer, for one take and for a set.
+  const miss=async(name,args)=>{
+    const out=await engine(name,args);
+    if (name==='motion_audition') Object.assign(out.rlink.audition,{status:'failed',eligibleCount:0,recommendedIndex:null}), out.rlink.checks[1].status='failed',
+      out.rlink.audition.candidates.forEach(x=>Object.assign(x,{status:'failed',eligible:false,score:20,issueCount:1,checks:{criteria:'failed',biomechanics:'measured'},issues:[{metric:'maxRootAcceleration',action:'review_acceleration',value:5,limit:1,frames:[3,5]}]}));
+    return out;
+  };
+  client.callTool=miss;
+  for (const body of [{activity:'walk',seconds:2,refs:[ref],budget:{repairs:0}},{actions:[{activity:'walk',seconds:2},{activity:'run',seconds:2}],refs:[ref]}]) {
+    const first=await getBrief({...body,returnNext:true},c);
+    let after=first;
+    while (after.next) after=await runner(after,c);
+    for (const reply of [after,await getBrief({id:first.briefId},c)]) {
+      assert.deepEqual([reply.stage,reply.reasons,reply.next,says(reply),reply.budget.used.auditions],['stop',['models_missing'],undefined,true,body.actions?2:1],JSON.stringify(reply));
+      assert(reply.audition || reply.shortlist || reply.items,'what was measured is still there');
+    }
+    assert.equal(await shows(await getBrief({id:first.briefId},c)),true);
+  }
+  const patch=await link.inspect({action:'patch',ref,prompt:'Wave.',startFrame:2,endFrame:20},c,config);
+  assert.deepEqual([patch.ok,patch.code],[false,'rlink.models']);
+  // Another way to describe the choice is no sign that there is none.
+  for (const model of [{type:'string',default:'Kimodo'},{anyOf:[{const:'Kimodo'}]},{type:'string',description:'Name of a model.'}]) {
+    client.tools=withModel(model); assert.equal((await getBrief({activity:'jump',seconds:4},c)).next?.tool,'kimodo_generate',JSON.stringify(model));
+  }
+  client.tools=withModel({type:'string',description:'None is installed here.'}); client.callTool=engine;
+  const about='without models: motion_keyframe, motion_fit, motion_scene, reviews and deliveries. No kimodo_generate';
+  client.callTool=async(name,args)=>name==='kimodo_info'?{ok:true,engine:'Ruyi Motion Engine',version:'2.2.0',models:[],installation:about}:engine(name,args);
   client.tools=[...client.tools,{name:'kimodo_info',inputSchema:{type:'object',properties:{}}}];
   const info=await link.call(client,{serverId,toolName:'kimodo_info'},{},c);
-  assert.equal(info.installation,says,JSON.stringify(info));
+  assert.equal(info.installation,about,JSON.stringify(info));
 }));
 
 test('the model is told to pin some of the poses, and all of them only where the engine offers nothing else',()=>{
@@ -3308,6 +3361,7 @@ test('key pose guidance follows the connected engine and leaves an older one unc
 const panel=name=>import(pathToFileURL(path.resolve(__dirname,'../../ruyi-workbench/app/public/js',name)).href);
 async function shows(output) {
   const data=JSON.parse(JSON.stringify(output)), id=data.briefId;
+  if (data.items) return (await panel('hyperlink-set-model.js')).checkedSet(data,{id});
   return data.sequence?(await panel('hyperlink-sequence-model.js')).checkedSequence(data,{id}):
     (await panel('hyperlink-set-model.js')).checkedLookup(data,id);
 }
@@ -3709,8 +3763,8 @@ test('an incomplete record is completed only when every setting both readings kn
     ['e4',{unreal:false,laterOption:1,otherOption:1},'done',{unreal:false,groundMetres:0,incomplete:true}],
     ['e5',{unreal:true,groundMetres:0},'warned'],
     ['e6',{unreal:false,groundMetres:.01},'warned'],
-    // A reading that understands everything cannot lack a setting that was recorded.
-    ['e7',{unreal:false},'warned'],
+    // What a later report no longer says is no contradiction: it may go without saying.
+    ['e7',{unreal:false},'done',{unreal:false,groundMetres:0}],
     ['e8',undefined,'done',{unreal:false,groundMetres:0,incomplete:true}],
     ['e9',{unreal:true,groundMetres:0,laterOption:1},'warned']
   ];
@@ -3727,9 +3781,11 @@ test('an incomplete record is completed only when every setting both readings kn
     assert.deepEqual([now.state,now.digest,now.artifacts],['done',old.digest,old.artifacts],id);
     if (state==='done') assert.deepEqual([now.settings,now.differs],[settings,undefined],id);
     else for (const next of [now,(await submit(report(first))).rlink,(await submit(report({unreal:false,groundMetres:0}))).rlink]) {
-      if (id==='e9' && !next.settings.incomplete) continue;
-      assert.deepEqual([next.settings,next.differs,next.quality_gate],[old.settings,['report'],'not_evaluated'],id);
-      assert(next.warnings.some(w=>w.kind==='assessment_differs'));
+      // In e9 the account that contradicts was not understood itself. A clear one that agrees with the record settles it.
+      const settled=id==='e9' && next.differs===undefined;
+      assert.deepEqual([next.settings,next.warnings.some(w=>w.kind==='assessment_differs'),next.quality_gate],
+        [settled?{unreal:false,groundMetres:0}:old.settings,!settled,'not_evaluated'],id);
+      assert.equal(settled,id==='e9' && next.settings.incomplete===undefined);
     }
   }
 });

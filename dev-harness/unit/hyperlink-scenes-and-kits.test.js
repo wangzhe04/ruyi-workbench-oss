@@ -135,6 +135,15 @@ for (const operation of ['motion_scene', 'motion_compose', 'motion_loop', 'motio
     assert.equal(app.RuyiMotionEvidence.unprompted(got.rlink), false);
   });
 
+test('a draft for several cars was not measured, which is no car that does not fit', async () => {
+  const value = structuredClone(answers.fit); value.rlink.checks = [{ name: 'fit_takes', status: 'not_verified' }, { name: 'artifact_integrity', status: 'passed' }];
+  for (const a of value.rlink.artifacts) if (a.keys) a.keys = { schema: 'ruyi.motion.keys.v1', draft: true, passed: false };
+  delete value.result;
+  const got = await deliver(value, elsewhere('fit-draft')), row = got.rlink;
+  assert.deepEqual([row.state, row.delivery, got.quality_gate, app.RuyiMotionEvidence.missed(row), app.RuyiMotionEvidence.unprompted(row)], ['done', 'draft_unchecked', 'not_evaluated', ['draft_unchecked'], false]);
+  assert.ok(row.artifacts.filter(a => a.fit).every(a => a.fit.draft && !('passed' in a.fit)));
+});
+
 test('a check that belongs to poses is not understood on an ordinary cut, and nobody picks that cut alone', async () => {
   const answer = structuredClone(answers.perform);
   answer.rlink.operation = 'motion_compose'; answer.rlink.checks = [{ name: 'body_clearance', status: 'failed' }, { name: 'artifact_integrity', status: 'passed' }];

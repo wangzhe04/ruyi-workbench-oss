@@ -40707,8 +40707,8 @@ const HyperLinkReceipts=(()=>{
   };
   // `module.byFiles`: a component whose reports are read in detail. A new version of it, or of the workbench, finds other
   // details in the same finished job. Only another job, another file or another source ends such a record. For the rest the
-  // module has two words: `unclear` for a reading that had to leave something out, and `doubted`, which makes a record
-  // that a later reading contradicts out of a record.
+  // module has three words: `unclear` for a reading that had to leave something out, `stands` for a failure that no later
+  // reading makes better, and `doubted`, which makes a record that a later reading contradicts out of a record.
   const recorded = row => (row.state === 'invalid' ? row.invalidated : null) || row.artifacts || [];
   // The same file in another list. A component so old that it sends no digests has only names.
   const twin = (a, rows, names) => {
@@ -40716,25 +40716,28 @@ const HyperLinkReceipts=(()=>{
     const same = rows.filter(b => !!a.sha256 && a.sha256 === b.sha256 && a.bytes === b.bytes);
     return same.find(b => a.path === b.path) || same.find(b => a.cut || b.cut);
   };
+  // Another source is a digest that was not there, in the place of one that was. One more or one fewer in the list is none.
   function sameSources(old, item) {
-    const digests = row => new Set([...Object.values(row.sourceHashes||{}), ...(row.sources||[])].filter(v => digestPattern.test(v)));
-    const now = digests(item);
-    return Object.entries(old.sourceHashes||{}).every(([p, h]) => (item.sourceHashes?.[p]??h) === h) && (!now.size || [...digests(old)].every(h => now.has(h)));
+    const digests = row => [...new Set([...Object.values(row.sourceHashes||{}), ...(row.sources||[])].filter(v => digestPattern.test(v)))];
+    const before = digests(old), now = digests(item), within = (few, many) => few.every(h => many.includes(h));
+    return Object.entries(old.sourceHashes||{}).every(([p, h]) => (item.sourceHashes?.[p]??h) === h) && (within(before, now) || within(now, before));
   }
   const sameJob = (old, item) => (old.jobId ?? item.jobId) === item.jobId && sameSources(old, item) && (item.digest === old.digest ||
     recorded(old).length > 0 && recorded(old).every(a => twin(a, item.artifacts, old.legacy || item.legacy)));
   // Whether a later reading says again what was recorded. It may say more, and what it leaves out contradicts nothing.
   const repeats = (a, b) => a === b || !!a && !!b && typeof a === 'object' && typeof b === 'object' && Array.isArray(a) === Array.isArray(b) &&
-    (!Array.isArray(a) || a.length === b.length) && Object.keys(a).every(k => repeats(a[k], b[k]));
+    (!Array.isArray(a) || a.length === b.length) && Object.keys(a).every(k => b[k] === undefined || repeats(a[k], b[k]));
   const sameAccount = (module, old, item) => (old.state === 'invalid' ? old.execution_state || item.state : old.state) === item.state &&
     ['operation','timeline','replaceRange','originDigest','scope'].every(k => old[k] === undefined || item[k] === undefined || repeats(old[k], item[k])) &&
-    (!item.sources || (old.sources||[]).every(s => item.sources.includes(s))) &&
     recorded(old).every(a => { const b = twin(a, item.artifacts); return !b || Object.keys(a).every(k => ['ref','path','cut'].includes(k) || b[k] === undefined || repeats(a[k], b[k])); }) &&
-    (!old.settings || !item.settings || module.agrees(old.settings, item.settings) || !!item.settings.incomplete &&
-      Object.keys(old.settings).every(k => item.settings[k] === undefined || repeats(old.settings[k], item.settings[k])));
+    Object.keys(old.settings||{}).every(k => k === 'incomplete' || item.settings?.[k] === undefined || repeats(old.settings[k], item.settings[k]));
   // The recorded files, each with what a later reading knows about it. A choice names the place in the list and the
   // digest, so both stay as they were.
-  const reread = (old, item) => ({ artifacts: recorded(old).map(a => { const b = twin(a, item.artifacts); return b ? { ...b, ...(a.cut ? { ref: a.ref } : a) } : a; }), digest: old.digest });
+  const reread = (old, item) => ({ artifacts: recorded(old).map(a => { const b = twin(a, item.artifacts); return !b || b.cut ? a : { ...b, ...(a.cut ? { ref: a.ref } : a) }; }), digest: old.digest });
+  // What the caller gets of a shortened record: everything that was measured, for the files in the places of the record.
+  // Its references count places, and the answer may name the files in another order.
+  const inFull = (row, kept) => ({ ...row, ...reread(kept, row), created: kept.created, updated: kept.updated, reduced: kept.reduced,
+    ...(kept.differs ? { differs: kept.differs, warnings: kept.warnings, quality_gate: kept.quality_gate } : {}) });
   // What a finished record becomes after another reading of the same files.
   function retold(module, old, item) {
     if (item.legacy) return old;
@@ -40748,7 +40751,11 @@ const HyperLinkReceipts=(()=>{
     if (module.unclear(item) || old.contradicted) return old;
     // Everything is understood now. A record that lacks something gets it, and one that carried a mark loses it.
     const {differs:mark, ...known} = old, {differs:doubt, ...now} = item, better = module.unclear(old) || mark?.length && !doubt?.length;
-    return { ...known, ...now, ...(better ? doubt && { differs: doubt } : old), ...reread(old, item), ...kept };
+    // A failure that was understood when it was recorded stays one.
+    const failed = module.stands(old) ? { execution_state: old.execution_state, quality_gate: 'fail', conflicts: old.conflicts, warnings: old.warnings } : {};
+    const settings = old.settings && item.settings ? { settings: { ...item.settings, ...old.settings } } : {};
+    if (!item.settings?.incomplete) delete settings.settings?.incomplete;
+    return { ...known, ...now, ...(better ? doubt && { differs: doubt } : old), ...settings, ...failed, ...reread(old, item), ...kept };
   }
   // The files of a record that had ended are back.
   function returned(module, old, item) {
@@ -40779,7 +40786,7 @@ const HyperLinkReceipts=(()=>{
         // The component compares every file with its own seal before it answers. An answer requested after the damage
         // was seen that names the recorded files again shows that they are back. A late answer shows nothing, and
         // two different accounts of the same files are never settled by repeating one of them.
-        if (!item.verifiedAt || asked < old.updated || old.contradicted && (!module.byFiles || old.contradicted === 'sources') ||
+        if (!item.verifiedAt || asked < old.updated || old.contradicted && (!module.byFiles || old.contradicted !== true) ||
             old.digest && differs(module, old, item)) return old;
         // Choices name the recorded digest, so the recorded list comes back as it was.
         if (module.byFiles) { item = returned(module, old, item); if (item.digest === old.digest) digest = old.digest; }
@@ -40794,8 +40801,12 @@ const HyperLinkReceipts=(()=>{
           let next = item.quality_gate && (!old.quality_gate || old.quality_gate!=='fail' && item.quality_gate==='fail') ?
             { ...old, execution_state:item.state, quality_gate:item.quality_gate, conflicts:item.conflicts, warnings:item.warnings, ...(item.differs ? { differs:item.differs } : {}) } : old;
           if (module.byFiles) {
-            const now = retold(module, next, item), small = row => Buffer.byteLength(JSON.stringify(row)) <= limit - 64;
-            // A record that is only longer than it may be keeps what it says. One that was not understood is worth shortening.
+            // Another assessment does not take the warning about a contradiction away.
+            if (next !== old && old.contradicted) next = module.doubted(next);
+            const now = retold(module, next, item), size = row => Buffer.byteLength(JSON.stringify(row));
+            // Room for a later mark is kept, as in `fitting`. A record that would be longer keeps what it says, one that was
+            // not understood is worth shortening.
+            const small = row => size(row) <= limit - 1024 || size(row) <= Math.min(limit - 64, size(next) + 256);
             const placed = small(now) || !module.unclear(next) ? now : { ...fitting(module, now), digest: now.digest };
             if (small(placed)) next = placed;
           }
@@ -40861,8 +40872,8 @@ const HyperLinkReceipts=(()=>{
       const row = baseArtifact(a, i, run);
       return listed(i) ? module.artifact(row, a, link) : withoutPath({ ...row, bytes: a.bytes, sha256: a.sha256 });
     });
-    // A failed proof of the files is never the one that finds no place.
-    const weight = c => !module.byFiles || !module.proof(c) ? 0 : failing(c) ? 2 : 1;
+    // A proof of the files is never the one that finds no place, and then whatever did not pass.
+    const weight = c => module.proof(c) ? failing(c) ? 3 : 2 : Number(c.status !== 'passed');
     const chosen = module.byFiles && said.length > 24 ? new Set([...said].filter(readable).sort((a, b) => weight(b) - weight(a)).slice(0, 24)) : new Set(said.slice(0, 24));
     const checks = said.filter(c => chosen.has(c)).filter(readable)
       .map(c => ({ name: c.name, status: c.status, ...(module.words && c.status !== 'passed' && sentence(c.reason, 300) ? { reason: sentence(c.reason, 300) } : {}) }));
@@ -41040,7 +41051,7 @@ const HyperLinkReceipts=(()=>{
       if (RuyiHyperLinkModules.ids().includes(topic)) return problem('unavailable','Only delivered '+topic+' evidence has a summary.');
     },
   };
-  return Object.freeze({schema,token,idPattern,digestPattern,sha,short,bounded,problem,maxMs,project,read,put,sweep,damaged,delivered,
+  return Object.freeze({schema,token,idPattern,digestPattern,sha,short,bounded,problem,maxMs,project,read,put,inFull,sweep,damaged,delivered,
     fileFields,sizes,compact,advice,view,general});
 })();
 
@@ -42124,7 +42135,7 @@ const RuyiMotionTiming=(()=>{
   // 'source': made from another file than the job says. false: the parts do not fit together.
   function reconcile(row,link,check) {
     const tagged=link.artifacts.filter(a=>a.timeMap!==undefined), from=row.sources?.length===1 && (row.sourceHashes?.[row.sources[0]]||row.sources[0]);
-    if (tagged.some(a=>typeof a.sourceSha256==='string' && /^[a-f0-9]{64}$/.test(from) && a.sourceSha256!==from)) return 'source';
+    if (tagged.some(a=>[from,a.sourceSha256].every(v=>/^[a-f0-9]{64}$/.test(v)) && a.sourceSha256!==from)) return 'source';
     if (!tagged.length && link.settings?.timeMap===undefined) return check('time_map_guard');
     const settings=row.settings, master=row.artifacts.find(a=>a.timeMap);
     if (row.operation!=='motion_compose' || tagged.length!==1 || !master || master.role!=='master' ||
@@ -42816,11 +42827,11 @@ const RuyiMotionAssessment=(()=>{
   }
   // Whether the report speaks about the files of this job. Everything else in it is an opinion about them.
   function bound(link) {
-    const v=link.audition, names=link.sources, digestOf=name=>link.sourceHashes?.[name];
-    if (!Array.isArray(names) || new Set(names).size!==names.length || !names.every(s=>typeof s==='string' && hash(digestOf(s)))) return false;
-    return (Array.isArray(v?.candidates)?v.candidates:[]).every(c=>typeof names[c?.index-1]==='string' && c.sha256===digestOf(names[c.index-1])) &&
-      (v?.reference===undefined || v.reference?.sourceSha256===digestOf(names.at(-1))) &&
-      (v?.pinTargets===undefined || names.some(s=>digestOf(s)===v.pinTargets?.sourceSha256));
+    const v=link.audition, names=link.sources, digestOf=name=>hash(name)?name:link.sourceHashes?.[name];
+    // Without a digest for each source nobody can say that a take is another one. audition() reads such a report as unclear.
+    if (!Array.isArray(names) || !names.length || !names.every(s=>hash(digestOf(s)))) return true;
+    const known=names.map(digestOf), one=digest=>!hash(digest) || known.includes(digest);
+    return (Array.isArray(v?.candidates)?v.candidates:[]).every(c=>one(c?.sha256)) && one(v?.reference?.sourceSha256) && one(v?.pinTargets?.sourceSha256);
   }
   function audition(link,qualityLimits,same,differs=new Set()) {
     const v=link.audition;
@@ -43083,9 +43094,8 @@ const RuyiMotionAssessment=(()=>{
     if (timed==='source') return false;
     if (!timed) doubt();
     if (row.operation==='motion_audition') {
-      if (!row.artifacts.some(a=>a.type==='motion.audition' && a.role==='metadata' &&
-          a.path==='jobs/'+row.jobId+'/audition.json') || !bound(link)) return false;
-      const read=audition(link,limits,evidence.sameSettings,differs);
+      if (!bound(link)) return false;
+      const read=row.artifacts.some(a=>a.type==='motion.audition' && a.role==='metadata' && a.path==='jobs/'+row.jobId+'/audition.json') && audition(link,limits,evidence.sameSettings,differs);
       if (read) row.audition=read;
       // Words this build does not know, or a report that contradicts itself: no evidence, and no reason to lose the job.
       else { differs.clear(); differs.add('report'); }
@@ -43897,9 +43907,12 @@ const RuyiMotionEvidence=(()=>{
   // A first look at key poses is solved once and not measured. It says so with all three checks of the poses, and that is
   // no missed target.
   const measuredLast=['effector_targets','limb_reach','body_clearance'];
-  const draft=row=>reaching.includes(row?.operation) && measuredLast.every(name=>row.checks?.some?.(c=>c?.name===name && c.status==='not_verified'));
+  const draft=row=>{
+    const open=name=>!!row?.checks?.some?.(c=>c?.name===name && c.status==='not_verified');
+    return row?.operation==='motion_fit' && open('fit_takes') || reaching.includes(row?.operation) && measuredLast.every(open);
+  };
   // The checks as a verdict counts them: a draft is one open question and no failure.
-  const judged=row=>!draft(row)?row.checks||[]:[{name:'draft_unchecked',status:'not_verified'},...row.checks.filter(c=>!measuredLast.includes(c.name))];
+  const judged=row=>!draft(row)?row.checks||[]:[{name:'draft_unchecked',status:'not_verified'},...row.checks.filter(c=>![...measuredLast,'fit_takes'].includes(c.name))];
   // One edit can miss several. The first is its delivery, none may get lost. The
   // checks decide, so a receipt without settings or an older record says the same.
   const missed=row=>{
@@ -43925,7 +43938,11 @@ const RuyiMotionEvidence=(()=>{
   const parts=['order','recommendation','score','count','report'];
   // The report says something that this build does not know or that does not fit together. That part is no evidence.
   function doubt(row) { row.differs=parts.filter(k=>k==='report' || row.differs?.includes(k)); }
-  const unclear = row => !!row.legacy || !!row.settings?.incomplete || !!row.differs?.includes('report');
+  // Workbench 3.2 wrote a draft down as three missed targets.
+  const misread = row => draft(row) && row.delivery !== 'draft_unchecked';
+  const unclear = row => !!row.legacy || !!row.settings?.incomplete || !!row.differs?.includes('report') || misread(row);
+  // Whether a recorded failure was understood when it was written down. Then no later reading makes it better.
+  const stands = row => row.quality_gate === 'fail' && !row.differs?.includes('report') && !misread(row);
   // A later account of the same files contradicts the recorded one. The record stays, nothing is approved on it any more.
   function doubted(row) {
     const next={...row};
@@ -43934,6 +43951,10 @@ const RuyiMotionEvidence=(()=>{
     if (next.quality_gate!=='fail') next.quality_gate='not_evaluated';
     return next;
   }
+  // Whether something was said about a file or a cut that has no place in the record, because it cannot be read here.
+  const left=(row,link)=>link.artifacts.some((a,i)=>['profile','loop','targets','scene','repair','timeMap'].some(k=>a[k] && !row.artifacts[i]?.[k])) ||
+    !!link.timeline?.ranges && (!Array.isArray(link.timeline.ranges) || link.timeline.ranges.length>24 ||
+      link.timeline.ranges.some(r=>!['sourceStart','sourceEnd','sourceFps','startFrame','endExclusive'].every(k=>Number.isFinite(r?.[k]))));
   // Failed checks of a newer engine. They have no code here, so they are passed on by name.
   const unfamiliar=row=>(Array.isArray(row?.checks)?row.checks:[]).filter(c=>bad(c) && !integrity.test(c.name) &&
     !Object.hasOwn(findings,c.name)).map(c=>c.name);
@@ -43961,10 +43982,10 @@ const RuyiMotionEvidence=(()=>{
   // settings are all understood here. Anything else is used only by its ref.
   // A job for several cars in which one take did not fit is for somebody who looks at the takes.
   // The same holds where the report of the engine and this build do not agree.
-  const unprompted=row=>!!row && !row.settings?.incomplete && !row.differs?.length && !missed(row).length && !unfamiliar(row).length &&
+  const unprompted=row=>!!row && row.quality_gate!=='fail' && !row.settings?.incomplete && !row.differs?.length && !missed(row).length && !unfamiliar(row).length &&
     !row.checks?.some(c=>c?.name==='fit_takes' && c.status!=='passed');
-  const unclearNote=list=>list.join(', ')+': made with settings this workbench does not know. It can be previewed and imported, '+
-    'but not rebuilt here. Say so before the user relies on it.';
+  const unclearNote=list=>list.join(', ')+': made with settings this workbench does not know, or its report has a part that this workbench cannot use. '+
+    'It can be previewed and imported, but not rebuilt here, and nobody here vouches for that part. Say so before the user relies on it.';
   const known=new Set(['alignHeading','stabilizeFeet','blender','unreal','repair','repairSeams','lockFeet','repairScene','scene','space',
     'biomechanics','repairBiomechanics','rootMotion','loopMode','groundMetres','timeMap','phaseSearchFrames','searchFrames',
     'expectedFrames','blendFrames','loopBlendFrames','targets','craft']);
@@ -43995,13 +44016,6 @@ const RuyiMotionEvidence=(()=>{
       }
     }
     return unknown?{...out,incomplete:true}:out;
-  }
-  // Two readings of one report. An incomplete one never said what it left out,
-  // but what it did record must be there, unless the later one is incomplete too.
-  function agrees(old,now) {
-    if (!old.incomplete) return sameSettings(old,now);
-    const {incomplete,...known}=old;
-    return Object.keys(known).every(k=>now && Object.hasOwn(now,k)?sameSettings(known[k],now[k]):now?.incomplete===true);
   }
   // A receipt must attest exactly the requested settings. Key order may
   // change across MCP/Python and JSON serialization, array order must not.
@@ -44075,7 +44089,7 @@ const RuyiMotionEvidence=(()=>{
       'previewMs','analysisMs','editorMs','validationMs','totalMs']),rounds,
       firstPreviewMs:finite(v.firstPreviewMs,0,v.totalMs)?v.firstPreviewMs:null};
   }
-  return Object.freeze({profile,loop,targets,analysis,settings,agrees,sameSettings,repair,playback,otherPlayback,timing,scene,sceneRequest,validTargets,promptBatch,facing,missed,proof,broken,misplaced,doubt,doubted,unclear,unfamiliar,revised,settled,draft,judged,unmetNote,unprompted,unclearNote});
+  return Object.freeze({profile,loop,targets,analysis,settings,sameSettings,repair,playback,otherPlayback,timing,scene,sceneRequest,validTargets,promptBatch,facing,missed,proof,broken,misplaced,left,doubt,doubted,unclear,stands,unfamiliar,revised,settled,draft,judged,unmetNote,unprompted,unclearNote});
 })();
 
 // Compile a bounded, user-authored motion brief before costly work. A
@@ -44833,8 +44847,13 @@ const RuyiMotionSet=(()=>{
         Object.assign(estimate,{frames,candidates:missing.length,frameSteps:cost.frameSteps});
         output.missing=missing.map(r=>r.activity);
         if (!enough({...cost,auditions:missing.length})) return conclude('stop','insufficient_budget');
-        return schedule(output,'generate','no_match','kimodo_generate',{segments:args.segments},args,cost,
+        const next=schedule(output,'generate','no_match','kimodo_generate',{segments:args.segments},args,cost,
           {model:args.model,seed:args.seed,independent:missing.length});
+        if (next.output.next) return next;
+        // Nothing can be made here. The matches that were found stay, with what is wrong with them.
+        const end=await conclude(next.output.stage,...next.output.reasons);
+        end.notes=end.output.guidance=[...(end.notes||[]),...next.notes];
+        return end;
       }
       const masters=row.artifacts.filter(a=>a.role==='master');
       if (masters.length!==missing.length || (missing.length>1?row.promptBatch?.count!==missing.length:!!row.promptBatch))
@@ -45338,7 +45357,7 @@ const RuyiMotionBrief=(()=>{
   const shape=RuyiMotionPolicy, intent=RuyiMotionIntent, sequence=RuyiMotionSequence, phase=RuyiMotionPhases;
   const revision=RuyiMotionRevision;
   const maxSteps=intent.maxima.generations+intent.maxima.auditions+intent.maxima.repairs+intent.maxima.reviews;
-  const {isId,stable,remember}=HyperLinkTickets;
+  const {isId,stable,remember}=HyperLinkTickets, {problem}=HyperLinkReceipts;
   const matchesDigest=(x,y)=>x.path===y.path && x.sha256===y.sha256;
   const capabilities={
     action:'Use hyperlink action=brief. It searches the library first. Put an optional short English action sentence in top-level prompt. All motion constraints belong INSIDE brief. Frame numbers are zero-based at 30fps. Every accepted field is described here, or under query=sequence (phases, transition), actions and edits (patch, timeMap, suggestTimeMap). A wrong value is named with its limit. Do not read workbench or engine source to learn it.',
@@ -45410,21 +45429,8 @@ const RuyiMotionBrief=(()=>{
         return 'A controlled brief needs Motion Engine 2.0 or later. Update the component, or call its tools without a brief.';
       if (!revision.supports(spec,tools)) return 'The current Motion Engine lacks the requested edit. Update it before submitting.';
       if (!sequence.supports(spec,auditionFields)) return 'This Motion Engine cannot verify the requested phases, gesture, step counts, foot clearance or pose pins. Update the component first.';
-      return modelless(tool,fields);
+      if (tool==='kimodo_generate' && modelless(tools)) return problem('models',noModels);
     };
-    function masterFields(x,ref) {
-      return {ref,path:x.a.path,sha256:x.a.sha256,frames:x.a.frames,fps:x.a.fps,skeleton:x.a.skeleton,
-        ...(shape.integer(x.a.candidate,1,8)?{candidate:x.a.candidate}:{})};
-    }
-    function validMaster(x) {
-      return !!x && !!x.a && x.a.timeMap?.status!=='reverted' &&
-        x.row.checks?.some(c=>c.name==='artifact_integrity' && c.status==='passed') &&
-        x.a.role==='master' && x.a.type==='motion.clip' && isId(x.a.sha256) && x.a.fps===30 &&
-        shape.integer(x.a.frames,3,3600) &&
-        /^jobs\/[a-f0-9]{32}\/(?:[0-9]{2}\/)?motion\.npz$/.test(x.a.path) &&
-        ['generated','native_skeleton','retargeted'].includes(x.a.fidelity) &&
-        intent.schemas.includes(x.a.skeleton);
-    }
     async function candidate(ref) {
       const x=await resolveRef(lookup,ref);
       return validMaster(x)?masterFields(x,ref):null;
@@ -45435,7 +45441,7 @@ const RuyiMotionBrief=(()=>{
     }
     // Only a take the user named can get this far with settings unknown here.
     async function unclear(ref) {
-      return (await resolveRef(lookup,ref))?.row.settings?.incomplete===true;
+      return RuyiMotionEvidence.unclear((await resolveRef(lookup,ref))?.row||{});
     }
     // What the job that made this master missed, and what the takes it was
     // revised from missed, unless an edit since then met the same request.
@@ -45465,6 +45471,11 @@ const RuyiMotionBrief=(()=>{
         if (validMaster(x)) return x;
       }
       return null;
+    }
+    async function usesDraft({intent:p,sources=[],reference}) {
+      const paths=[...sources.map(x=>x.path),reference?.path,...[p,...(p.actions||[])].map(x=>x.checks?.criteria?.pinTargets?.source)].filter(Boolean);
+      for (const path of paths) if (RuyiMotionEvidence.draft((await owner(path))?.row)) return true;
+      return false;
     }
     async function pinned(path) {
       const x=await owner(path);
@@ -45542,13 +45553,13 @@ const RuyiMotionBrief=(()=>{
       const {plan:{intent:p,sources,reference},history,used,prev}=state;
       const latest=history.at(-1), limits=p.budget, step=history.length+1;
       const propose=(output,stage,reason,tool,required,expanded,cost,flags={})=>{
+        if (tool==='kimodo_generate' && modelless(tools)) return withoutModels(output);
         const planned=book.propose({id,step,prev,stage,tool,binding:{sources,reference},required,cost,
           request:stage==='generate'?p.promptHash||sequence.sealed(p,required):expanded});
         return {output:{...output,stage,reasons:[reason],next:{...planned.next,...flags}},expanded,cost:planned.cost};
       };
       if (p.actions) return RuyiMotionSet.decide(id,state,{candidate,shortfall,unclear,criteriaPassed,hash,zero,schema,delivered,schedule:propose,resolvePin:pinned});
-      const remain=k=>limits[k]-used[k];
-      const work=revision.generationFrames(p);
+      const remain=k=>limits[k]-used[k], work=revision.generationFrames(p);
       const count=remain('generations') && remain('auditions')?
         Math.max(0,Math.min(p.samples,remain('candidates'),Math.floor(remain('frameSteps')/(work*p.steps)))):0;
       const output={ok:true,schema,briefId:id,executed:false,stage:'stop',reasons:[],
@@ -45996,7 +46007,11 @@ const RuyiMotionBrief=(()=>{
       const {output}=await decide(id,state,words);
       // Without a connected engine nobody knows yet, and planning goes on.
       const refused=tools && output.next && output.next.tool!=='kimodo_status' && refusal(state.plan.intent,output.next.tool);
-      if (refused) return invalid(refused);
+      if (refused) return refused.code?refused:invalid(refused);
+      if (!state.history.length && output.next && await usesDraft(state.plan)) {
+        const {next,...rest}=output;
+        return {...rest,stage:'blocked',reasons:['draft_unchecked'],guidance:[...(output.guidance||[]),draftNote]};
+      }
       if (inline && output.next) output.next.arguments.rlinkBrief.returnNext=true;
       if (!state.history.length && initial && output.next) remember(id,initial);
       return output;
@@ -46054,7 +46069,7 @@ const RuyiMotionBrief=(()=>{
         return invalid('Supply the exact English text used for planning in every phase that has its own.');
       const text=staged?input.segments.map(s=>s.text):tool==='kimodo_generate'?input.segments?.[0]?.text:undefined;
       const refused=refusal(spec,tool);
-      if (refused) return invalid(refused);
+      if (refused) return refused.code?refused:invalid(refused);
       if (tool==='kimodo_generate' && !staged && (typeof text!=='string' || !text.trim() || text.length>420 ||
           spec.promptHash && sha(text.trim())!==spec.promptHash)) return invalid('Supply the exact English prompt used for planning.');
       const planned=await decide(id,state,text);
@@ -46077,9 +46092,33 @@ const RuyiMotionBrief=(()=>{
     }
     return {inspect,submission:prepare};
   }
-  // An engine without models still lists the tool and refuses the call. Its list says so: there is no model to choose.
-  const modelless=(tool,fields)=>tool==='kimodo_generate' && fields.model && !Array.isArray(fields.model.enum)?
-    'This Motion Engine is installed without models and cannot make motion from a sentence. Nothing was used up. Pose the action with motion_keyframe, use existing takes with refs, or ask the user to run Install.cmd of the public package.':undefined;
+  function masterFields(x,ref) {
+    return {ref,path:x.a.path,sha256:x.a.sha256,frames:x.a.frames,fps:x.a.fps,skeleton:x.a.skeleton,
+      ...(shape.integer(x.a.candidate,1,8)?{candidate:x.a.candidate}:{})};
+  }
+  function validMaster(x) {
+    return !!x && !!x.a && x.a.timeMap?.status!=='reverted' &&
+      x.row.checks?.some(c=>c.name==='artifact_integrity' && c.status==='passed') &&
+      x.a.role==='master' && x.a.type==='motion.clip' && isId(x.a.sha256) && x.a.fps===30 &&
+      shape.integer(x.a.frames,3,3600) &&
+      /^jobs\/[a-f0-9]{32}\/(?:[0-9]{2}\/)?motion\.npz$/.test(x.a.path) &&
+      ['generated','native_skeleton','retargeted'].includes(x.a.fidelity) &&
+      intent.schemas.includes(x.a.skeleton);
+  }
+  // An engine without models still lists the tool and refuses the call. Its list says so where a model is chosen.
+  const modelless=tools=>{
+    const model=tools?.find(t=>t.name==='kimodo_generate')?.inputSchema?.properties?.model;
+    return !!model && !model.enum && /\bnone is installed\b/i.test(model.description);
+  };
+  const noModels='This Motion Engine is installed without models and cannot make motion from a sentence. Pose the action with motion_keyframe, use existing takes with refs, or ask the user to run Install.cmd of the public package.';
+  // The end of a plan that would need a model. What was measured so far stays in it.
+  const withoutModels=({next,...output})=>{
+    const notes=[...(output.guidance||[]),noModels];
+    return {output:{...output,stage:'stop',reasons:['models_missing'],guidance:notes},notes};
+  };
+  const draftNote='A take of this brief is a draft of poses: solved once, nobody measured it, and the engine makes nothing out of it. Look at it with kimodo_review. For a take, send its request again without draft.';
+  // Why nothing new can be made out of this take here, or nothing.
+  const cannotMake=(row,tools)=>modelless(tools)?problem('models',noModels):RuyiMotionEvidence.draft(row)?problem('candidate',draftNote):null;
   function criteriaPassed(c,limits,ground) {
     if (limits.maxSixPointPenetrationMetres!==undefined && (!Number.isFinite(ground) ||
         c.metrics.footClearance?.groundMetres!==ground || c.metrics.footClearance.status!=='measured' ||
@@ -46133,7 +46172,7 @@ const RuyiMotionBrief=(()=>{
     if (row.state==='partial') result.partial=true;
     return result;
   }
-  return Object.freeze({create,compact,capabilities,planning});
+  return Object.freeze({create,compact,capabilities,planning,cannotMake,draftNote});
 })();
 
 // Both the quick proposal and the saved plan must propagate every input edge.
@@ -46354,7 +46393,7 @@ function createHyperLinkPlanner({dir,read,jobRun,visible,lookup,ctx,of}) {
 // the modules (*-motion-*, *-media-*). Nothing here names one of them. dev-harness/unit/hyperlink-core-boundary.test.js
 // keeps it that way. Receipts use the backward-compatible format ruyi.hyperlink.v1.
 Object.assign(RuyiHyperLink, (() => {
-  const {schema,idPattern,digestPattern,sha,short,bounded,problem,maxMs,project,read,put,sweep,damaged,delivered,compact,advice,view,general}=HyperLinkReceipts;
+  const {schema,idPattern,digestPattern,sha,short,bounded,problem,maxMs,project,read,put,inFull,sweep,damaged,delivered,compact,advice,view,general}=HyperLinkReceipts;
   const {wait,INTERRUPTED,answer,settled,ending,reserve,heard,holds,queueOf,stageOf,connectionOf,computeSnapshot,admit,admitSubmission,lineOf,activeCalls,pendingGpu,over}=HyperLinkTasks;
   const {parseRef,resolveRef,mainOf}=HyperLinkTimeline;
   const {toolOf,kindOf}=RuyiHyperLinkModules;
@@ -46500,8 +46539,6 @@ Object.assign(RuyiHyperLink, (() => {
 
   // ---- calling a component ----
   const progressOf = r => Number.isFinite(r.progress) && r.progress >= 0 && r.progress <= 1 ? { progress: Math.round(r.progress*100)/100 } : {};
-  const inFull = (row, kept) => ({ ...row, digest: kept.digest, created: kept.created, updated: kept.updated, reduced: kept.reduced,
-    ...(kept.differs ? { differs: kept.differs, warnings: kept.warnings, quality_gate: kept.quality_gate } : {}) });
   // One answer of a component about one job as a receipt. `base` says which job of whom it is.
   function readAnswer(module, result, base, {toolRow,name,args,part,stage,queue}) {
     const done = result.state === 'done' || result.state==='partial';
@@ -47862,29 +47899,30 @@ const RuyiMotionLibrary=(()=>{
   const safePath = p => typeof p === 'string' && /^(jobs|motions)\/[0-9a-f]{32}\/(?:[0-9]{2}\/)?[a-zA-Z0-9_-]{1,60}(?:\.[a-zA-Z0-9_-]{1,16}){1,3}$/.test(p);
   // Only wrong files or another job make a report useless. What this build does not know in it is left out or kept
   // without a path, and the rest counts.
-  const ownFile = (p,id) => typeof p==='string' && p.length<=1024 && p.startsWith('jobs/'+id+'/') && !p.split('/').some(part=>!part || part==='.' || part==='..');
+  const ownFile = (p,id) => typeof p==='string' && p.length<=1024 && ['jobs/','motions/'].some(root=>p.startsWith(root+id+'/')) && !p.split('/').some(part=>!part || part==='.' || part==='..');
   function manifest(status) {
     const link = status.rlink;
-    const files = status.files;
-    if (!Array.isArray(files) || files.length > 512 || new Set(files).size !== files.length) return null;
     if (link === undefined) {
-      if (files.length > 128 || !files.every(p => safePath(p) && p.split('/')[1] === status.id)) return null;
+      const files = status.files;
+      if (!Array.isArray(files) || files.length > 128 || new Set(files).size !== files.length || !files.every(p => safePath(p) && p.split('/')[1] === status.id)) return null;
       // v1.1.0 names are useful for navigation, never for a verified edit.
       return { profile: 'motion', artifacts: files.map(p => ({
         path: p, type: p.endsWith('/motion.npz') ? 'motion.clip' : p.endsWith('/motion.json') ? 'motion.proxy' : 'file',
         role: p.endsWith('/motion.json') ? 'proxy' : 'unknown'
       })), checks: [{ name: 'artifact_integrity', status: 'not_verified' }], legacy: true };
     }
-    if (link?.schema !== schema || link.profile !== 'motion' || !Array.isArray(link.artifacts) ||
-        (!files.length && link.operation !== 'kimodo_score') ||
-        link.artifacts.length !== files.length || !Array.isArray(link.checks) ||
+    // The digests stand in `artifacts`. The plain list of names beside it proves nothing (listsFiles).
+    const files = link?.artifacts;
+    if (link?.schema !== schema || link.profile !== 'motion' || !Array.isArray(files) || files.length > 512 ||
+        new Set(files.map(a => a?.path)).size !== files.length || (!files.length && link.operation !== 'kimodo_score') || !Array.isArray(link.checks) ||
         // What a proof of the files says has to be readable.
         link.checks.some(c => RuyiMotionEvidence.proof(c) && (typeof c.status !== 'string' || !token.test(c.status))) ||
         (files.length && !link.checks.some(c => c?.name === 'artifact_integrity' && c.status === 'passed')) ||
-        !link.artifacts.every((a, i) => a?.path === files[i] && (safePath(a.path) ? a.path.split('/')[1] === status.id : ownFile(a.path,status.id)) &&
-          bounded(a.bytes, 2 ** 40) && a.bytes > 0 && typeof a.sha256 === 'string' && digestPattern.test(a.sha256))) return null;
+        !files.every(a => (safePath(a?.path) ? a.path.split('/')[1] === status.id : ownFile(a?.path,status.id)) && bounded(a.bytes, 2 ** 40) && typeof a.sha256 === 'string' && digestPattern.test(a.sha256))) return null;
     return link;
   }
+  // Whether the plain list of names is about the same files.
+  const listsFiles = (names,artifacts) => Array.isArray(names) && names.length === artifacts.length && artifacts.every(a => names.includes(a.path));
   const bodyParts = new Set(['fullbody','upper-body','lower-body','left-arm','right-arm','left-hand','right-hand','left-leg','right-leg','head']);
   const metricKeys = ['maxRootStepMetres','peakRotationDegrees','maxContactStepMetres','contactPairs','contactChannelPairs',
     'maxContactDriftMetres','maxContactPathMetres','maxContactNetMetres','maxPenetrationMetres','minFootHeightMetres','groundMetres',
@@ -48142,7 +48180,7 @@ const RuyiMotionLibrary=(()=>{
       if (patch) delete patch.source;
       return {...a,...details(a),run:row.run,jobId:row.jobId,digest:row.digest,operation:row.operation,state:row.state,
         ...(patch?{patch}:{}),
-        quality_gate:row.quality_gate,conflicts:row.conflicts,warnings:row.warnings,scope:row.scope,delivery:row.delivery,timing:row.timing,reviewUnavailable:row.reviewUnavailable,promptBatch:row.promptBatch,
+        quality_gate:row.quality_gate,differs:row.differs,conflicts:row.conflicts,warnings:row.warnings,scope:row.scope,delivery:row.delivery,timing:row.timing,reviewUnavailable:row.reviewUnavailable,promptBatch:row.promptBatch,
         updated:row.updated,checks:row.checks,seams:row.seams,quality,catalog:annotations(row,a),
         ...(row.operation==='kimodo_generate' && row.ranking?{ranking:row.ranking.find(r=>r.candidate===a.candidate)}:{}),
         ...(score?.sha256===a.sha256?{score:{run:score.run,cosine:score.cosine}}:{}),
@@ -48167,7 +48205,7 @@ const RuyiMotionLibrary=(()=>{
       return {ref,path,sha256,run,jobId,digest,operation,candidate,seed,frames,fps,skeleton,fidelity,state,updated,quality_gate,delivery,scope,profile,
         activity:a.biomechanics?.activity,style:a.biomechanics?.style,loopMode:a.loop?.after?.mode,
         performer:a.performer,...(a.cast?{scene:{ref:a.cast.ref,performer:a.cast.index,of:a.cast.count}}:{}),kit:a.kit,fit:a.fit,
-        ...(failed.length?{failed}:{}),...(a.catalog?.revision?{catalog:a.catalog}:{}),...(a.score?{score:a.score}:{}),
+        ...(failed.length?{failed}:{}),...(a.differs?{differs:a.differs}:{}),...(a.catalog?.revision?{catalog:a.catalog}:{}),...(a.score?{score:a.score}:{}),
         previews:a.previews.map(p=>({ref:p.ref,startFrame:p.sourceStart,endFrame:p.sourceEnd}))};
     });
     return {...reply,items,details:'Short rows. Add run to library for the measurements, analysis and repair of one job.'};
@@ -48351,7 +48389,7 @@ const RuyiMotionLibrary=(()=>{
     return edit?.source===old.a.path && next.row.sourceHashes?.[old.a.path]===old.a.sha256?edit:null;
   };
   const untouched=(a,spans,lo,hi)=>a.fps===30 && spans.every(s=>missesEdit(s,lo,hi));
-  return Object.freeze({safePath,manifest,bodyParts,metricKeys,metricsView,qualityView,qualityLimits,shows,companion,belongs,sceneOf,proposal,patchPlan,reuseCandidate,
+  return Object.freeze({safePath,manifest,listsFiles,bodyParts,metricKeys,metricsView,qualityView,qualityLimits,shows,companion,belongs,sceneOf,proposal,patchPlan,reuseCandidate,
     influenceRanges,candidates,concise,observation,dialogue,interchangeable,provenEdit,untouched,rebuild:Object.freeze({tool:'motion_compose',request,made,tasks})});
 })();
 
@@ -48361,7 +48399,7 @@ const RuyiMotionLibrary=(()=>{
 // tool that is missing in the table below is still waited for and recorded.
 const RuyiMotionModule=core=>{
   const {schema,token,digestPattern,idPattern,bounded,problem,fileFields,sizes,delivered,resolveRef,files}=core;
-  const {safePath,bodyParts,metricKeys,metricsView,qualityView,qualityLimits}=RuyiMotionLibrary, library=RuyiMotionLibrary, {proof,broken,unclear,doubt,doubted}=RuyiMotionEvidence;
+  const {safePath,bodyParts,metricKeys,metricsView,qualityView,qualityLimits}=RuyiMotionLibrary, library=RuyiMotionLibrary, {proof,broken,unclear,stands,doubt,doubted}=RuyiMotionEvidence;
   // Existing animation: shown only while the connected engine offers the import.
   const assetGuide = "Check kimodo_info for inbox, paths and actual tools. Read motion_guide topics=['engine'] to choose a workflow and topics=['assets'] for animation files. "
     + 'Sample a granted UE sequence with motion_asset_ue. Read any other file with motion_asset_inspect. Then motion_asset_import with its next.arguments, or next.common plus your action and mapping, including expectedSources. '
@@ -48411,7 +48449,7 @@ const RuyiMotionModule=core=>{
       if (a.biomechanics) row.biomechanics=RuyiMotionAssessment.biomechanics(a.biomechanics,0,a.frames,a.fps);
       // One take for each car or door. What its poses reached is said per take, not per job.
       if (row.candidate && a.keys?.schema==='ruyi.motion.keys.v1' && typeof a.keys.passed==='boolean')
-        row.fit={passed:a.keys.passed,...Object.fromEntries(['failedTargets','failedContacts','outOfReach','overlaps'].filter(k=>bounded(a.keys[k],9600)).map(k=>[k,a.keys[k]]))};
+        row.fit={...(a.keys.draft===true?{draft:true}:{passed:a.keys.passed}),...Object.fromEntries(['failedTargets','failedContacts','outOfReach','overlaps'].filter(k=>bounded(a.keys[k],9600)).map(k=>[k,a.keys[k]]))};
       if (a.repair) row.repair=RuyiMotionEvidence.repair(a.repair,metricsView);
       if (a.timeMap && typeof a.sourceSha256==='string' && digestPattern.test(a.sourceSha256)) {
         row.timeMap=RuyiMotionTiming.report(a.timeMap,link.settings?.timeMap,a.frames);
@@ -48476,7 +48514,7 @@ const RuyiMotionModule=core=>{
   function finish(row,link,{name,args,id,result,part}) {
     const odd=link.checks.some(c=>typeof c?.name!=='string' || !token.test(c.name) || typeof c.status!=='string' || !token.test(c.status)) ||
       link.artifacts.some(a=>typeof a.type!=='string' || typeof a.role!=='string' || !token.test(a.type) || !token.test(a.role)) ||
-      row.unlisted || RuyiMotionEvidence.misplaced(link.checks,link.operation,link);
+      row.unlisted || !library.listsFiles(result.files,link.artifacts) || RuyiMotionEvidence.left(row,link) || RuyiMotionEvidence.misplaced(link.checks,link.operation,link);
     delete row.unlisted;
     if (odd) doubt(row);
     if (link.timing) row.timing=RuyiMotionEvidence.timing(link.timing);
@@ -48510,7 +48548,7 @@ const RuyiMotionModule=core=>{
       // The asset has to come from the file, and lie in the project, that were asked for.
       const asked=name!=='motion_editor_import' || project===args.project && row.sources?.length===1 && args.source===row.sources[0] &&
         args.expectedSources?.[args.source]===row.sourceHashes?.[args.source] && verifyOnlyId===args.verifyOnlyId;
-      if (!asked) row.state='invalid';
+      if (!asked) Object.assign(row,{state:'invalid',contradicted:'request'});
       // Also one performer of a scene and one take of a fit.
       else if (row.sources?.length!==1 || !/^jobs\/[a-f0-9]{32}\/(?:\d{2}\/)?motion\.npz$/.test(row.sources[0]) || !row.sourceHashes?.[row.sources[0]] ||
           verifyOnlyId!==undefined && (typeof verifyOnlyId!=='string' || !idPattern.test(verifyOnlyId) || verifyOnlyId===id) ||
@@ -48551,7 +48589,7 @@ const RuyiMotionModule=core=>{
               row.editor.targetRig.supportHeightP95Metres=rig.supportHeightP95Metres;
           }
         }
-        if (rig?.comparison!==undefined) {
+        if (rig && !row.editor.targetRig) doubt(row); else if (rig?.comparison!==undefined) {
           const checked=engine==='godot' && row.editor.targetRig &&
             RuyiMotionAssessment.rigComparison(rig.comparison,frames,rig.rootMotion);
           if (!checked) doubt(row);
@@ -48572,7 +48610,7 @@ const RuyiMotionModule=core=>{
     }
     if (row.operation==='motion_editor_playback') {
       const submitted=name==='motion_editor_playback'?args:null, editor=RuyiMotionEvidence.playback(link.editor,row,submitted);
-      if (RuyiMotionEvidence.otherPlayback(link.editor,row,submitted)) row.state='invalid';
+      if (RuyiMotionEvidence.otherPlayback(link.editor,row,submitted)) Object.assign(row,{state:'invalid',contradicted:'request'});
       else if (!editor) doubt(row);
       else { row.editor=editor; row.delivery='editor_playback_verified'; }
     }
@@ -48580,8 +48618,8 @@ const RuyiMotionModule=core=>{
       const a=link.artifacts.find(a=>a.path.endsWith('/analysis.json')), src=row.sources?.[0];
       const analysis=RuyiMotionEvidence.analysis(link.analysis,metricsView,qualityLimits);
       const numeric=analysis?.numericStatus??analysis?.status;
-      const from=row.sourceHashes?.[src]||src, measured=digestPattern.test(a?.sourceSha256) && digestPattern.test(from);
-      if (measured && from!==a.sourceSha256) row.state='invalid';
+      const from=[...Object.values(row.sourceHashes||{}),...(row.sources||[])].filter(v=>digestPattern.test(v)), measured=digestPattern.test(a?.sourceSha256) && from.length>0;
+      if (measured && !from.includes(a.sourceSha256)) row.state='invalid';
       else if (!analysis || row.sources?.length!==1 || !measured ||
           !['measured','passed'].includes(numeric) && !row.checks.some(c=>c.name==='analysis_limits' && c.status===numeric)) doubt(row);
       else row.analysis=analysis;
@@ -48622,8 +48660,8 @@ const RuyiMotionModule=core=>{
           ...(blendFrames!==undefined?{blendFrames}:{})};
       else doubt(row);
     }
-    if (link.quality) row.quality=qualityView(link.quality);
-    const previewCheck=link.checks?.find(c=>c.name==='preview_unavailable');
+    if (link.quality && !(row.quality=qualityView(link.quality))) { delete row.quality; doubt(row); }
+    const previewCheck=link.checks.find(c=>c?.name==='preview_unavailable');
     if (result.state==='partial') {
       const masters=row.artifacts.filter(a=>a.type==='motion.clip' && a.role==='master');
       if (previewCheck && previewCheck.status==='not_verified' && bounded(previewCheck.candidate,8) && previewCheck.candidate>0 &&
@@ -48736,9 +48774,9 @@ const RuyiMotionModule=core=>{
       }
       result.nextActions=['Inspect conflicts before use. Correct the failed phase or key poses and reassess. A preview is not approval.'];
     }
-    if (row.differs?.includes('report')) result.nextActions=[...(result.nextActions||[]),'The files are verified. This workbench could not use a part of the engine report and left it out. Show the result to the user before relying on it.'];
+    if (row.differs?.includes('report')) result.nextActions=[...(Array.isArray(result.nextActions)?result.nextActions:[]),'The files are verified. This workbench could not use a part of the engine report and left it out. Show the result to the user before relying on it.'];
     if (answer.reasons?.includes('insufficient_budget') && answer.reasons.includes('review_required'))
-      result.nextActions=[...(result.nextActions||[]),'Review budget exhausted. Preview existing files locally or ask before increasing budget.reviews. Do not regenerate.'];
+      result.nextActions=[...(Array.isArray(result.nextActions)?result.nextActions:[]),'Review budget exhausted. Preview existing files locally or ask before increasing budget.reviews. Do not regenerate.'];
     return result;
   }
 
@@ -48801,8 +48839,8 @@ const RuyiMotionModule=core=>{
       (result.scope!=='masters' || link.scope!=='masters' || !digestPattern.test(link.originDigest) ||
       !['motion.master_verified','motion.partial'].includes(result.code) || !link.artifacts.length ||
       !link.artifacts.every(a=>a.role==='master' && a.type==='motion.clip' && a.path.endsWith('/motion.npz')) ||
-      !link.checks.some(c=>c.name==='master_integrity' && c.status==='passed') ||
-      !link.checks.some(c=>c.name==='auxiliary_integrity' && c.status==='not_verified'));
+      !link.checks.some(c=>c?.name==='master_integrity' && c.status==='passed') ||
+      !link.checks.some(c=>c?.name==='auxiliary_integrity' && c.status==='not_verified'));
   }
 
   // ---- kimodo_info, the grants and Motion Studio ----
@@ -48864,8 +48902,8 @@ const RuyiMotionModule=core=>{
       ctx.signal?.throwIfAborted();
       const status=await files.readJson(root,['jobs',id,'status.json']);
       if (status?.id!==id || !['done','partial'].includes(status.state)) continue;
-      const link=manifest(status);
-      if (!link) continue;
+      const link=library.manifest(status);
+      if (!link) continue; else link.checks=link.checks.filter(c=>c && typeof c.name==='string');
       const gate=verdict({...link,state:status.state},status.result);
       for (const a of link.artifacts) {
         if (a.type!=='motion.clip' || !a.path.endsWith('/motion.npz')) continue;
@@ -49016,12 +49054,12 @@ const RuyiMotionModule=core=>{
         const ref = /^rlink:([a-f0-9]{32}):([0-9]{1,3})$/.exec(c?.ref);
         const row = ref && await lookup(ref[1]);
         const a = row?.artifacts?.[Number(ref?.[2])];
-        if (row?.profile !== motion.id || !delivered(row) || !a || a.ref !== c.ref) return missing();
+        if (row?.profile !== motion.id || !delivered(row) || !a || a.ref !== c.ref) return missing(); else if (RuyiMotionEvidence.draft(row)) return problem('candidate',RuyiMotionBrief.draftNote);
         selected.set(c.ref, a);
       }
       return library.proposal(args, selected);
     },
-    patch:async ({args,lookup})=>library.patchPlan(args,await resolveRef(lookup,args.ref)),
+    patch:async ({args,lookup,tools:list})=>{ const item=await resolveRef(lookup,args.ref); return RuyiMotionBrief.cannotMake(item?.row,list)||library.patchPlan(args,item); },
   };
   // One receipt in full: which takes of this project its report speaks about.
   async function detail(receipt,row,args,{lookup,jobRun}) {
@@ -49120,7 +49158,7 @@ const RuyiMotionModule=core=>{
     clock:{unit:'frames',fps:30},
     studio,adopts,jobId:id=>typeof id==='string' && idPattern.test(id),
     keyOf:(tool,properties)=>tool?.key && properties?.idempotencyKey && properties.expectedSources?tool.key:'',
-    path:safePath,isMain,partial,agrees:RuyiMotionEvidence.agrees,artifact,receipt,byFiles:true,proof,unclear,doubted,broken,manifest:library.manifest,finish,
+    path:safePath,isMain,partial,artifact,receipt,byFiles:true,proof,unclear,stands,doubted,broken,manifest:library.manifest,finish,
     failed(row,result) { if (row.state==='failed' && result.quality) row.quality=qualityView(result.quality); },
     verdict,outcome,unrepeated,stage,queue,localState,localStatus,disowns,makes:row=>!row.operation || masterful.has(row.operation),scoped,asPart,wrongScope,
     enrich(rlink,row,link,result) { if (row.seams?.length && Array.isArray(link?.seams)) rlink.seams=joins(row.seams,link,result.result); },

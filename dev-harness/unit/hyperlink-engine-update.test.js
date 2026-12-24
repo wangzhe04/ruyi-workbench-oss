@@ -81,6 +81,17 @@ const changes = [
   ['a 25th check', cut, link => { while (link.checks.length < 25) link.checks.push({ name: 'later_check_' + link.checks.length, status: 'passed' }); }, 'unread'],
   ['a 129th file', cut, (link, all) => { while (link.artifacts.length < 129) extra(link, all, 'part_' + link.artifacts.length + '.bin'); }, 'unread', 'files'],
   ['a file one folder deeper', cut, (link, all) => extra(link, all, '01/parts/left/hand.bin'), 'unread', 'files'],
+  ['nothing where a check should be', cut, link => { link.checks.push(null); }, 'unread'],
+  ['the names of the files in another order', cut, (link, all) => { all.files.reverse(); }],
+  ['no plain list of names', cut, (link, all) => { delete all.files; }, 'unread'],
+  ['one name more in the plain list', cut, (link, all) => { all.files.push('jobs/' + all.id + '/later.bin'); }, 'unread'],
+  ['an empty file', cut, (link, all) => { extra(link, all); link.artifacts.at(-1).bytes = 0; }, '', 'files'],
+  ['a file of a review one folder deeper', recorded('32170a47'), (link, all) => { const file = 'motions/' + all.id + '/parts/a/b.bin'; all.files.push(file); link.artifacts.push({ path: file, role: 'metadata', type: 'report', bytes: 7, sha256: sha(file) }); }, 'unread', 'files'],
+  ['one source more, and it comes from the inbox', analysis, link => { link.sources.push('inbox/more.npz'); link.sourceHashes['inbox/more.npz'] = sha('inbox'); }, 'unread'],
+  ['the numbers of a failed search in a new form', batch(), link => { link.quality = { mode: 'strict', passed: false, attempts: Array(5).fill({}) }; }, 'unread'],
+  ['a loop that is measured in a new way', loop, link => { link.artifacts.find(a => a.role === 'master').loop = { schema: 'ruyi.motion.loop.v2' }; }, 'unread'],
+  ['cuts without their frames', cut, link => { link.timeline.ranges[0].startFrame = '0'; }, 'unread'],
+  ['an import whose root motion has a new word', brought.find(a => a.rlink.editor.targetRig), link => { link.editor.targetRig.rootMotion = 'rootBone'; }, 'unread'],
   ['a known check on another tool', cut, link => { link.checks.push({ name: 'effector_targets', status: 'invalid' }); }, 'unread'],
 ];
 for (const [name, value, change, unread, files] of changes) test('the job stays done: ' + name, async () => {
@@ -138,8 +149,61 @@ test('an approval does not outlive a contradiction', async () => {
   assert.deepEqual([now.state, now.quality_gate, now.differs, now.artifacts[0].frames], ['done', 'not_evaluated', ['report'], 60]);
 });
 
+test('settings that say more, or no longer what goes without saying, are no contradiction', async () => {
+  for (const change of [link => { link.settings.lockFeet = false; link.settings.groundMetres = 0; }, link => { link.settings = { lockFeet: false }; }, link => { delete link.settings; }]) {
+    const here = place(), before = (await here.ask(cut)).row, now = (await here.ask(changed(cut, change))).row;
+    assert.deepEqual([now.differs, warned(now), now.settings.unreal, app.RuyiMotionLibrary.reuseCandidate(now)], [undefined, false, before.settings.unreal, true], change.toString());
+  }
+});
+
+test('a source that is left out is none that was swapped, and nothing is lost by it', async () => {
+  const two = recorded('1a785dc6'), here = place(), before = (await here.ask(two)).row;
+  const fewer = changed(two, link => { const gone = link.sources.pop(); delete link.sourceHashes[gone]; });
+  for (const next of [fewer, two]) assert.deepEqual([(await here.ask(next)).row].map(r => [r.state, r.sources, r.differs]), [['done', before.sources, undefined]]);
+  // A record of 3.2, an answer that names one more, and the first one again.
+  const more = changed(two, link => { const q = 'jobs/' + sha('third').slice(0, 32) + '/01/motion.npz'; link.sources.push(q); link.sourceHashes[q] = sha('third'); });
+  for (const next of [more, two]) assert.equal((await here.ask(next)).row.state, 'done');
+  const swapped = changed(two, link => { const gone = link.sources.pop(), q = 'jobs/' + sha('third').slice(0, 32) + '/01/motion.npz'; delete link.sourceHashes[gone]; link.sources.push(q); link.sourceHashes[q] = sha('third'); });
+  assert.equal((await here.ask(swapped)).row.state, 'invalid');
+});
+
+test('a warning stays through a later assessment, and a failure that was understood stays one', async () => {
+  const failed = link => { link.checks.push({ name: 'wrist_total', status: 'failed' }); };
+  let here = place(); await here.ask(cut); await here.ask(changed(cut, link => { link.settings.unreal = !link.settings.unreal; }));
+  for (const next of [changed(cut, failed), cut]) { const now = (await here.ask(next)).row; assert.deepEqual([now.quality_gate, warned(now), now.differs], ['fail', true, ['report']]); }
+  here = place(); await here.ask(cut);
+  for (const next of [changed(cut, failed), changed(cut, link => { failed(link); link.settings.glb = true; }), cut]) {
+    const now = (await here.ask(next)).row; assert.deepEqual([now.quality_gate, now.conflicts.map(c => c.kind), app.RuyiMotionEvidence.unprompted(now)], ['fail', ['wrist_total'], false]);
+  }
+});
+
+test('a check that failed is never the one that finds no place', async () => {
+  const scene = changed(cut, link => { while (link.checks.length < 40) link.checks.push({ name: 'later_check_' + link.checks.length, status: 'passed' }); link.checks.push({ name: 'body_clearance', status: 'failed' }); });
+  const { row } = await place().ask(scene);
+  assert.deepEqual([row.checks.length, row.quality_gate, row.conflicts.map(c => c.kind), app.RuyiMotionEvidence.missed(row)], [24, 'fail', ['body_clearance'], ['clearance_unmet']]);
+  assert.ok(row.checks.some(c => c.name === 'artifact_integrity'));
+});
+
+test('a job of the engine that nobody recorded is found in the studio', async () => {
+  const dir = path.join(engine, 'studio', 'jobs', cut.id); fs.mkdirSync(dir, { recursive: true });
+  const here = place(), found = async value => { fs.writeFileSync(path.join(dir, 'status.json'), JSON.stringify(value)); return app.RuyiHyperLink.inspect({ action: 'studio', scan: true }, { ...here.ctx, viewer: true, recheckProject: async () => {} }, config); };
+  client.tools.push({ name: 'kimodo_info' });
+  try {
+    for (const value of [cut, changed(cut, link => { link.checks.push(null, { name: 7 }); })]) {
+      const reply = await found(value); assert.equal(reply.ok, true, JSON.stringify(reply));
+      assert.deepEqual([reply.ok, reply.jobCount, reply.items.map(i => [i.id, i.path])], [true, 1, [[cut.id, cut.rlink.artifacts.find(a => a.role === 'master').path]]], JSON.stringify(reply));
+    }
+  } finally { client.tools.pop(); fs.rmSync(path.join(engine, 'studio'), { recursive: true }); }
+});
+
+test('the short rows for the model say which take has an unread part', async () => {
+  const here = place(); await here.ask(changed(cut, link => { link.settings.rootMotion = 'rootBone'; }));
+  const list = await app.RuyiHyperLink.inspect({ action: 'library' }, here.ctx, config);
+  assert.deepEqual(app.RuyiMotionLibrary.concise({ action: 'library' }, list).items.map(i => i.differs), [['report']]);
+});
+
 test('two clear accounts of the same files: the first stays, with a warning that asking again never removes', async () => {
-  for (const change of [link => { link.timeline.ranges[0].sourceStart += 1; }, link => { link.settings.rootMotion = link.settings.rootMotion === 'travel' ? 'inPlace' : 'travel'; },
+  for (const change of [link => { link.timeline.ranges[0].sourceStart += 1; }, link => { link.settings.unreal = !link.settings.unreal; },
     link => { link.artifacts.find(a => a.role === 'master').frames += 1; }]) {
     const here = place(), before = (await here.ask(cut)).row, other = changed(cut, change), now = (await here.ask(other)).row;
     assert.deepEqual([now.state, now.differs, warned(now), now.quality_gate, now.digest], ['done', ['report'], true, 'not_evaluated', before.digest], change.toString());
@@ -188,6 +252,12 @@ test('very many files: every one counts, main files keep their path, and the res
   assert.equal((await here.ask(swapped)).row.state, 'invalid', 'also a file without a place in the record');
   const more = changed(many, (link, all) => extra(link, all));
   assert.equal((await place().ask(more)).row.state, 'invalid');
+  // Damaged, and back in another order: every row still names one file, or none.
+  const some = changed(cut, (link, all) => { while (link.artifacts.length < 300) extra(link, all, 'part_' + link.artifacts.length + '.bin'); }), turned = changed(some, (link, all) => { link.artifacts.reverse(); all.files.reverse(); });
+  const there = place(), kept = (await there.ask(some)).row; await there.ask(changed(some, link => { link.artifacts[299].sha256 = sha('damaged'); }));
+  for (const next of [turned, some, turned]) for (const [i, a] of (await there.ask(next)).row.artifacts.entries()) {
+    assert.ok(!(a.path && a.cut)); assert.deepEqual([a.ref, a.sha256], [kept.artifacts[i].ref, kept.artifacts[i].sha256]); if (a.path) assert.equal(a.path, some.files[i]);
+  }
 });
 
 const useless = [
@@ -212,14 +282,16 @@ for (const [name, change] of useless) test('still useless: ' + name, async () =>
 test('an import or a played set in another project, or from another file, than was asked for is useless', async () => {
   const properties = { idempotencyKey: { type: 'string' }, expectedSources: { type: 'object' } }, before = [...client.tools];
   client.tools.push(...['motion_editor_import', 'motion_editor_playback'].map(name => ({ name, inputSchema: { type: 'object', properties } })));
-  const send = async (toolName, value, change) => {
-    const here = place(), link = value.rlink, [source] = link.sources, editor = link.editor;
+  const send = async (toolName, value, change, here = place()) => {
+    const link = value.rlink, [source] = link.sources, editor = link.editor;
     const args = { project: editor.project, expectedSources: copy(link.sourceHashes), ...(toolName === 'motion_editor_import' ? { source } :
       { blendFrames: editor.blendFrames, actions: editor.names.map((name, i) => ({ name, asset: editor.sourceAssets[i].asset, source: link.sources.find(s => s.includes(editor.sourceAssets[i].asset.slice(5))) || link.sources[i] })) }) };
     change(args);
     // The id of a job comes from the key of the request.
     answer = sent => JSON.parse(JSON.stringify({ ok: true, ...value }).replaceAll(value.id, sha('ruyi.hyperlink.v1/motion/' + sent.idempotencyKey).slice(0, 32)));
-    return app.RuyiHyperLink.call(client, { serverId: server, toolName }, args, here.ctx);
+    let key; const real = answer; answer = sent => { key = sent.idempotencyKey; return real(sent); };
+    const reply = await app.RuyiHyperLink.call(client, { serverId: server, toolName }, args, here.ctx); answer = real;
+    return { ...reply, key };
   };
   try {
     for (const [tool, value] of [['motion_editor_import', brought[0]], ['motion_editor_playback', played]]) {
@@ -233,6 +305,10 @@ test('an import or a played set in another project, or from another file, than w
       assert.deepEqual([kept.ok, kept.rlink.state, kept.rlink.editor, kept.rlink.differs], [true, 'done', undefined, ['report']]);
     }
     assert.equal((await send('motion_editor_import', brought[0], args => { args.verifyOnlyId = 'a'.repeat(32); })).rlink.state, 'invalid', 'not the asset that was to be checked');
+    // Asking again does not say what was asked for, so it cannot make it right.
+    const here = place(), wrong = await send('motion_editor_import', brought[0], args => { args.project = 'other'; }, here);
+    assert.equal(wrong.rlink.state, 'invalid');
+    assert.equal((await here.ask({ ...answer({ idempotencyKey: wrong.key }), id: wrong.id })).row.state, 'invalid');
   } finally { client.tools.splice(0, client.tools.length, ...before); }
 });
 

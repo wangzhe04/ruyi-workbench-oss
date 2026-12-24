@@ -122,6 +122,20 @@ test('one more file in front does not turn a shortened delivery into another one
   assert.equal((await status()).rlink.state, 'done');
 });
 
+test('the places in the answer about a shortened record are those of the record', async () => {
+  const id = sha('places').slice(0, 32), first = done(id, 126);
+  answer = first;
+  const before = (await call('kimodo_status', { id })).rlink; assert.ok(before.reduced);
+  const extra = 'jobs/' + id + '/cover.png', next = structuredClone(first);
+  next.files.unshift(extra); next.rlink.artifacts.unshift({ path: extra, role: 'preview', type: 'image', bytes: 7, sha256: sha('cover') });
+  const turned = structuredClone(first); turned.files.reverse(); turned.rlink.artifacts.reverse();
+  for (const value of [next, turned]) {
+    answer = value; const now = (await call('kimodo_status', { id })).rlink;
+    assert.deepEqual(now.artifacts.map(a => [a.ref, a.path, a.sha256]), before.artifacts.map(a => [a.ref, a.path, a.sha256]));
+    assert.ok(now.artifacts[5].metrics, 'with everything that was measured');
+  }
+});
+
 test('a result within the limit is stored as before', async () => {
   const id = sha('small').slice(0, 32);
   answer = done(id, 40);
