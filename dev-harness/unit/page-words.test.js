@@ -58,3 +58,12 @@ test('a button that another text tells people to press has that name', () => {
     for (const name of [words['migration.action.applyAll'], list]) assert.ok(words['migration.error.referenced'].includes(name), name);
   }
 });
+
+test('an application that may use Ruyi stands in the list with its folder, without a stray character', async () => {
+  const page = openPage(), host = page.add('section', 'mcpConsumersPanel');
+  const { setLocale } = await page.load('i18n.js'); await setLocale('en-US');
+  const { state } = await page.load('state.js'); state.currentSession = { id: 's', cwd: 'D:\\project' };
+  page.api = () => ({ ok: true, consumers: [{ id: 'c', label: 'MyApp', workspace: 'D:\\project', enabled: true }] });
+  await (await page.load('mcp-consumers.js')).mountMcpConsumers(host);
+  assert.ok(host.querySelectorAll('span').some(row => row.textContent === 'MyApp · D:\\project'), host.textContent);
+});
