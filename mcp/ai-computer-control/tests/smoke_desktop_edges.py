@@ -8,6 +8,7 @@
   17  ocr_click / ocr_find_text match against EVERY recognized word; only ocr_screen / ocr_image responses are capped
   E   run_command: `powershell -Command ...` gets the UTF-8 output preamble spliced in (pure string rules + a real
       Windows run that needs no Chinese code page)
+  P   the Windows programs that the server starts itself come from %SystemRoot%\\System32, not from the current folder
 
 Pure logic: the win32 / pyautogui / WinRT layers are replaced by fakes (stubbed modules only when the real ones do not
 import, i.e. on Linux), so every check runs on Linux and Windows alike. The Windows-only checks at the end use the real
@@ -430,6 +431,57 @@ def test_powershell_utf8_splice():
         print("  [skip] real PowerShell run (Windows only)")
 
 
+# ------------------------------------------------------------------------------------------------ P
+def test_programs_of_windows():
+    """Under Claude Code the server stands in the user's work folder: a taskkill.exe there must not be started."""
+    print("P  programs of Windows: from System32, not from the current folder")
+    import subprocess
+    import time
+    from ai_computer_control.tools import desktop_extra, dialog
+    from ai_computer_control.utils.programs import system_program, windows_powershell
+    with mock.patch.dict(os.environ, {"SystemRoot": r"D:\Win"}):
+        check(system_program("taskkill.exe") == os.path.join(r"D:\Win", "System32", "taskkill.exe"), "%SystemRoot% decides")
+    with mock.patch.dict(os.environ, {"SystemRoot": "Win", "windir": ""}):
+        check(system_program("a.exe").startswith("C:\\Windows"), "a relative %SystemRoot% is not used")
+
+    started = []
+
+    def fake_run(argv, **kw):
+        started.append(argv[0])
+        return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    picture = touch(os.path.join(_TMP, "p.png"))
+    with Patch((subprocess, "run", fake_run), (subprocess, "Popen", fake_run)), \
+            mock.patch.dict(sys.modules, {"win10toast": None, "PIL": _AnyModule("PIL")}):
+        dialog.show_notification("t", "m")
+        desktop_extra.set_clipboard_image(picture)
+    check(started == [windows_powershell()] * 2, f"notification and clipboard image: PowerShell of Windows (got {started})")
+
+    if os.name != "nt":
+        print("  [skip] planted taskkill.exe (Windows only)")
+        return
+    # Development shells set this switch, and it hides the defect.
+    with mock.patch.dict(os.environ):
+        os.environ.pop("NoDefaultCurrentDirectoryInExePath", None)
+        folder = os.path.join(_TMP, "work")
+        os.makedirs(folder)
+        shutil.copyfile(system_program("whoami.exe"), os.path.join(folder, "taskkill.exe"))
+        before = os.getcwd()
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], stdin=subprocess.DEVNULL)
+        os.chdir(folder)
+        try:
+            shell._terminate_process_tree(child)
+            deadline = time.monotonic() + 10
+            while child.poll() is None and time.monotonic() < deadline:
+                time.sleep(0.05)
+            check(child.poll() is not None, "the real taskkill ended the child, a taskkill.exe in the current folder was not started")
+        finally:
+            os.chdir(before)
+            if child.poll() is None:
+                child.kill()
+            child.wait()
+
+
 def main() -> int:
     print("# desktop/file/OCR/shell edge-case smoke")
     try:
@@ -439,6 +491,7 @@ def main() -> int:
         test_scroll_bounds()
         test_ocr_full_matching()
         test_powershell_utf8_splice()
+        test_programs_of_windows()
     finally:
         shutil.rmtree(_TMP, ignore_errors=True)
     print()

@@ -310,3 +310,12 @@ test('[S1] every start in app/src is known, and none has a bare name', () => {
   const gone = Object.entries(STARTS).flatMap(([file, rows]) => Object.keys(rows).map(first => file + ' ' + first)).filter(row => !seen.includes(row));
   assert.deepEqual(gone, [], 'the table names a start that is not there any more');
 });
+
+test('[S2] the desktop tools name the programs of Windows by their full path', () => {
+  // Under Claude Code this server stands in the work folder. What it does there: mcp/ai-computer-control/tests/smoke_desktop_edges.py.
+  const root = path.resolve(__dirname, '../../mcp/ai-computer-control/src'), bare = [];
+  for (const file of fs.readdirSync(root, { recursive: true }).filter(name => name.endsWith('.py'))) {
+    for (const [, name] of fs.readFileSync(path.join(root, file), 'utf8').matchAll(/(?:Popen|subprocess\.run|check_output|check_call)\(\s*\[\s*f?["']([^"'\\/]+)["']/g)) bare.push(file + ': ' + name);
+  }
+  assert.deepEqual(bare.map(row => row.replace(/^.*[\\/]/, '')), ['browser.py: open', 'browser.py: xdg-open'], 'macOS and Linux only');
+});
