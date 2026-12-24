@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 194,
-    "providedSymbols": 5777,
-    "requiredSymbols": 5564,
+    "providedSymbols": 5778,
+    "requiredSymbols": 5572,
     "edges": 1238,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -2510,6 +2510,7 @@
         "sessionFullTextSourceSerial",
         "sessionFullTextSourceSerialValue",
         "sessionFullTextSourceSerialWatched",
+        "sessionGoneError",
         "sessionHeadIsWorkDataError",
         "sessionHeadStampOf",
         "sessionHeadStore",
@@ -3233,6 +3234,20 @@
           "symbol": "pendingQuestions",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "requestSessionExecutionStop",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "sessionExecutionSnapshot",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -9332,6 +9347,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "sessionSaveIsTombstoned",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "sessionTextPrefix",
           "kinds": [
             "call"
@@ -10555,6 +10577,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "sessionObjectIsStale",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionSaveIsTombstoned",
           "kinds": [
             "call"
           ]
@@ -18420,6 +18449,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "sessionDeleteTombstones",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "sessionDiskWriteSeqOf",
           "kinds": [
             "call"
@@ -18428,6 +18464,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "sessionFullTextSequence",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionGoneError",
           "kinds": [
             "call"
           ]
@@ -18449,6 +18492,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "sessionObjectIsStale",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionSaveIsTombstoned",
           "kinds": [
             "call"
           ]
@@ -19112,6 +19162,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "sessionMissionId",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionSaveIsTombstoned",
           "kinds": [
             "call"
           ]
@@ -47592,6 +47649,8 @@
         "pendingPermissions",
         "pendingPlans",
         "pendingQuestions",
+        "requestSessionExecutionStop",
+        "sessionExecutionSnapshot",
         "stopSession",
         "turnSettlers"
       ],
@@ -49666,6 +49725,7 @@
         "SESSION_BRIEF_TITLE_CHARS",
         "loadSession",
         "readSessionHeadText",
+        "sessionSaveIsTombstoned",
         "sessionTextPrefix",
         "sessionTitleOverrides",
         "updateSessionMeta"
@@ -49889,6 +49949,7 @@
         "readCommittedSessionMessageTail",
         "readSessionRouteHead",
         "sessionObjectIsStale",
+        "sessionSaveIsTombstoned",
         "sessionTextPrefix"
       ],
       "direction": "backward"
@@ -51953,11 +52014,14 @@
         "rememberLastUsedEngineRoute",
         "repairProviderHistoryPairing",
         "saveSession",
+        "sessionDeleteTombstones",
         "sessionDiskWriteSeqOf",
         "sessionFullTextSequence",
+        "sessionGoneError",
         "sessionMessagesDelta",
         "sessionMessagesStamp",
         "sessionObjectIsStale",
+        "sessionSaveIsTombstoned",
         "toolImageSessionTag",
         "withJournalWriteLock",
         "writeSessionNotes"
@@ -52218,6 +52282,7 @@
         "sessionAutoSummary",
         "sessionAutoTitle",
         "sessionMissionId",
+        "sessionSaveIsTombstoned",
         "sessionSchedulerTurnMatches",
         "sessionSchedulerTurnReceipt",
         "sessionTodosSignature",

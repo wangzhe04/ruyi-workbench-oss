@@ -2510,6 +2510,10 @@ function sessionSaveIsTombstoned(session) {
   const createdMs = Date.parse(String((session && session.createdAt) || ''));
   return !Number.isFinite(createdMs) || createdMs <= deleted.at;
 }
+// A turn for a thread that is gone. runSessionTurn (10) refuses with it: never a new thread in its place.
+function sessionGoneError() {
+  return Object.assign(new Error('目标线程已不存在,没有另开任务'), { code: 'SESSION_NOT_FOUND', apiCode: 'session.not_found', statusCode: 404 });
+}
 function sessionAssociatedSaveIsTombstoned(id) {
   const deleted = sessionDeleteTombstones.get(id);
   return !!(deleted && deleted.purgeAssociated);
@@ -2545,6 +2549,9 @@ async function deleteSession(id, { purgeAssociated = false } = {}) {
   // 落完,最后才 unlink —— 否则 unlink 与正在进行的 append/头写交错,删完还会剩下半份文件。
   markSessionDeleted(id, purgeAssociated);
   ThreadWorkspace.leave(id);
+  // The same stop as POST /api/stop: a turn that is being prepared or waits for a place is not in activeChildren yet, so
+  // stopSession alone does not see it, and it would start later and work in a thread that nobody can open any more.
+  requestSessionExecutionStop(id, sessionExecutionSnapshot(id), 'deleted');
   stopSession(id, 'deleted');
   if (typeof MediaImageHooks.revokeScope === 'function') await MediaImageHooks.revokeScope(id);
   // 后台班组不在 activeChildren 里。删除线程同样要停它们,否则它们仍会派发后续节点。

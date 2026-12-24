@@ -19856,6 +19856,10 @@ function sessionSaveIsTombstoned(session) {
   const createdMs = Date.parse(String((session && session.createdAt) || ''));
   return !Number.isFinite(createdMs) || createdMs <= deleted.at;
 }
+// A turn for a thread that is gone. runSessionTurn (10) refuses with it: never a new thread in its place.
+function sessionGoneError() {
+  return Object.assign(new Error('目标线程已不存在,没有另开任务'), { code: 'SESSION_NOT_FOUND', apiCode: 'session.not_found', statusCode: 404 });
+}
 function sessionAssociatedSaveIsTombstoned(id) {
   const deleted = sessionDeleteTombstones.get(id);
   return !!(deleted && deleted.purgeAssociated);
@@ -19891,6 +19895,9 @@ async function deleteSession(id, { purgeAssociated = false } = {}) {
   // 落完,最后才 unlink —— 否则 unlink 与正在进行的 append/头写交错,删完还会剩下半份文件。
   markSessionDeleted(id, purgeAssociated);
   ThreadWorkspace.leave(id);
+  // The same stop as POST /api/stop: a turn that is being prepared or waits for a place is not in activeChildren yet, so
+  // stopSession alone does not see it, and it would start later and work in a thread that nobody can open any more.
+  requestSessionExecutionStop(id, sessionExecutionSnapshot(id), 'deleted');
   stopSession(id, 'deleted');
   if (typeof MediaImageHooks.revokeScope === 'function') await MediaImageHooks.revokeScope(id);
   // 后台班组不在 activeChildren 里。删除线程同样要停它们,否则它们仍会派发后续节点。
@@ -57599,6 +57606,8 @@ async function threadBriefOnce(o, sid, policyBound = false, admitted = false) {
     const tries = THREAD_BRIEF_RETRY_BACKOFF_MS.length + 1;
     for (let attempt = 0; attempt < tries; attempt++) {
       if (attempt > 0) await new Promise(r => setTimeout(r, THREAD_BRIEF_RETRY_BACKOFF_MS[attempt - 1]));
+      // Deleted in the meantime (its file may still be there): the person's words do not leave for a thread that is gone.
+      if (sessionSaveIsTombstoned(head)) return null;
       const sc = await providerRawCompletion(provider, messages);
       // 记账:与 playbook-draft / json-repair 逐条同款(kind:'aux' + note)。usage 缺失直接跳过不估算。
       // **不计入 stewardMaxCostPerDay**(note 不是 'steward')—— 它不是管家回合,混进去会让管家因为
@@ -66624,6 +66633,7 @@ async function proposeMemoryFromSessionUnlocked(sessionId, judge) {
   // A new user turn can start while the auxiliary check is being prepared. Never
   // surface a proposal against a conversation that has already moved on.
   if (activeChildren.has(session.id)) return { ok: true, proposal: null, reason: 'turn_active' };
+  if (sessionSaveIsTombstoned(session)) return { ok: true, proposal: null, reason: 'session_deleted' };
   const sc = await providerRawCompletion(provider, [{ role: 'system', content: judgeSystem }, { role: 'user', content: judgeInput }]);
   recordMemoryProposalUsage(sc, provider, session);
   if (activeChildren.has(session.id)) return { ok: true, proposal: null, reason: 'turn_started_during_judge' };
@@ -90121,16 +90131,16 @@ async function runSessionTurn(input) {
   // A missing/corrupt session id must not crash the turn: fall back to a fresh session (loadSession
   // already isolated the corrupt file as .corrupt).
   const loadedSession = body.sessionId ? await loadSession(body.sessionId) : null;
-  if (['steward', 'thread_relay'].includes(source) && body.sessionId && !loadedSession) throw Object.assign(new Error('目标线程已不存在,没有另开任务'), { code: 'SESSION_NOT_FOUND', statusCode: 404 });
+  // 系统自己起的唤醒回合绝不顺手新建会话:HTTP 的「合法 id 但装载不到 → 新建」是给用户的兜底(损坏会话被隔离后继续聊),
+  // 对唤醒不成立 —— 线程在 runAgentWake 校验之后被删(或装载瞬时失败)时,新建只会冒出一条只有唤醒通知的孤儿会话。
+  // 用户删掉的线程也不在此列,不论这一回合是谁起的(定时任务、另一个窗口、还在路上的一句话):不许换个 id 又冒出来。
+  if (!loadedSession && (source === AGENT_WAKE_SOURCE || body.sessionId && (['steward', 'thread_relay'].includes(source) || sessionDeleteTombstones.has(body.sessionId)))) throw sessionGoneError();
   if (loadedSession && typeof body.expectedCwd === 'string' && String(loadedSession.cwd || '') !== body.expectedCwd) throw Object.assign(new Error('目标线程的工作区已变化,请重新选择目标'), { code: 'SESSION_WORKSPACE_CHANGED', statusCode: 409 });
   if (loadedSession && Number.isSafeInteger(body.expectedTurnSeq) && Number(loadedSession.turnSeq) !== body.expectedTurnSeq) throw Object.assign(new Error('目标任务已进入其它回合,请刷新交付卡后重试'), { code: 'DELIVERY_CHANGED', statusCode: 409 });
   if (loadedSession && body.expectedDelivery) {
     const sourceCheck = await StewardHooks.validateDeliveryReference(loadedSession.id, body.expectedDelivery, storedConfig);
     if (!sourceCheck.ok) throw Object.assign(new Error(sourceCheck.message || '修订来源已变化'), { code: 'DELIVERY_CHANGED', statusCode: 409 });
   }
-  // 系统自己起的唤醒回合绝不顺手新建会话:HTTP 的「合法 id 但装载不到 → 新建」是给用户的兜底(损坏会话被隔离后继续聊),
-  // 对唤醒不成立 —— 线程在 runAgentWake 校验之后被删(或装载瞬时失败)时,新建只会冒出一条只有唤醒通知的孤儿会话。
-  if (!loadedSession && source === AGENT_WAKE_SOURCE) throw Object.assign(new Error('session not found'), { code: 'SESSION_NOT_FOUND', statusCode: 404 });
   if (!loadedSession && typeof cliPathsProvisionalActive === 'function' && cliPathsProvisionalActive()) {
     // 新线程:先按 createSession 会给的路由(请求覆盖 > 「上一次用的」> 全局)预判引擎。判不出是 provider 就先关作用域重进,
     // 让新线程在等完探测之后才落盘(同修前次序;判错只会多等,不会让 CLI 回合拿到开机视图)。
@@ -90194,6 +90204,8 @@ async function runSessionTurn(input) {
   // (不计连败),唤醒侧(runAgentWake)则把账退回去等那一回合收尾时补唤醒。
   const attachments = await presentAttachments(body.attachments);   // 要等文件,所以在忙不忙的检查之前:从检查到登记不许有 await
   const relayAdmission = source === 'thread_relay' && body.relayLifecycle ? await body.relayLifecycle.prepareAdmission() : null;
+  // 装载之后、登记之前线程被删掉了:删除那边看不见还没登记的回合,停不了它,所以在这里拒。到登记为止不再有 await。
+  if (sessionSaveIsTombstoned(session)) throw sessionGoneError();
   const busySettler = turnSettlers.get(session.id) || null;
   const busySource = busySettler ? String(busySettler.source || '') : '';
   if (busySettler && busySource && (busySource !== source || EXCLUSIVE_TURN_SOURCES.has(source) || body.expectedDelivery)) {
@@ -91102,6 +91114,9 @@ const TurnEnd = (() => {
         if (receipt && !sessionSchedulerTurnMatches(committed.stewardLastTurn, { ...receipt, seq: Number(row.seq) })) throw new Error('Scheduler outcome identity changed before commit');
         over();
       } catch (cause) {
+        // The thread was deleted, before or during the write: there is no head left to write to, and nothing is uncertain.
+        // The task keeps its own record (13s); held back here, it would stay "running" until the next start.
+        if (sessionSaveIsTombstoned(session)) return over();
         // Keep this owner's pending fence and the scheduler's durable in-flight
         // occurrence. Recovery reports unknown; it must never replay the work.
         throw Object.assign(new Error('Scheduler outcome publication is uncertain'), { code: 'SCHEDULER_OUTCOME_UNCERTAIN', cause });
@@ -127857,8 +127872,8 @@ ThreadHooks.say = async function sayToThread(req, res, preset) {
   if (!message.trim() && !attachments.length) return send(res, apiFailure('request.field_required', { field: 'message' }, 'message or attachments is required', 400));
   const head = await stewardReadSessionHead(sid);
   if (stewardRawKind(head) === 'steward') return send(res, apiFailure('steward.forbidden', {}, 'the steward has its own entry', 403));
-  // A thread whose file is gone is made anew by the stream (a damaged one was put aside, the person talks on). Nobody waits
-  // for that in the other two forms.
+  // A thread whose file is gone is made anew by the stream (a damaged one was put aside, the person talks on), unless it
+  // was deleted (10). Nobody waits for that in the other two forms.
   if (!head && body.whenIdle !== 'stream') return send(res, apiSessionNotFound());
 
   // Marked before anything is awaited: a second sentence in the same moment waits and then goes into this turn (13q).
