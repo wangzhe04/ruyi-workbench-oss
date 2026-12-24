@@ -2101,6 +2101,7 @@ async function proposeMemoryFromSessionUnlocked(sessionId, judge) {
   // A new user turn can start while the auxiliary check is being prepared. Never
   // surface a proposal against a conversation that has already moved on.
   if (activeChildren.has(session.id)) return { ok: true, proposal: null, reason: 'turn_active' };
+  if (sessionSaveIsTombstoned(session)) return { ok: true, proposal: null, reason: 'session_deleted' };
   const sc = await providerRawCompletion(provider, [{ role: 'system', content: judgeSystem }, { role: 'user', content: judgeInput }]);
   recordMemoryProposalUsage(sc, provider, session);
   if (activeChildren.has(session.id)) return { ok: true, proposal: null, reason: 'turn_started_during_judge' };

@@ -1827,6 +1827,8 @@ async function threadBriefOnce(o, sid, policyBound = false, admitted = false) {
     const tries = THREAD_BRIEF_RETRY_BACKOFF_MS.length + 1;
     for (let attempt = 0; attempt < tries; attempt++) {
       if (attempt > 0) await new Promise(r => setTimeout(r, THREAD_BRIEF_RETRY_BACKOFF_MS[attempt - 1]));
+      // Deleted in the meantime (its file may still be there): the person's words do not leave for a thread that is gone.
+      if (sessionSaveIsTombstoned(head)) return null;
       const sc = await providerRawCompletion(provider, messages);
       // 记账:与 playbook-draft / json-repair 逐条同款(kind:'aux' + note)。usage 缺失直接跳过不估算。
       // **不计入 stewardMaxCostPerDay**(note 不是 'steward')—— 它不是管家回合,混进去会让管家因为

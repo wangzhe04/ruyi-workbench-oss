@@ -4,6 +4,7 @@
 //  [W3] the thread is deleted between "the turn has read it" and "the turn is registered": deleting cannot see that turn
 //  [W4] a turn for it that arrives afterwards, whoever starts it: refused, and no new thread in its place
 //  [W5] cleaning up the history: what it deletes does nothing afterwards, what it spares stays
+//  [N1] the name for a new thread and [M1] the look for something worth remembering, after the turn: not asked for either
 //  [S1] a scheduled run of the thread, waiting for a place or working: it ends and the task is free again
 // Before: the model was asked and the file was written in a thread that nobody could open.
 const { test, before, after } = require('node:test');
@@ -21,7 +22,7 @@ const { startFakeProvider, textFrames, toolCallFrames } = require('../lib/fake-o
 const S = loadServerInternals([
   'createSession', 'loadSession', 'listSessions', 'deleteSession', 'bulkDeleteUnpinnedSessions', 'runSessionTurn', 'flushSessionIndex',
   'turnSettlers', 'activeChildren', 'DataBackupHooks', 'schedulerTaskAdmission', 'schedulerSaveTasks', 'schedulerRuntime', 'schedulerLoad',
-  'schedulerRunNow', 'normalizeSchedulerTask', 'stopScheduler', 'killAllMcpClients', 'flushWorkbenchLogs',
+  'MediaImageHooks', 'proposeMemoryFromSession', 'schedulerRunNow', 'normalizeSchedulerTask', 'stopScheduler', 'killAllMcpClients', 'flushWorkbenchLogs',
 ]);
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -33,7 +34,7 @@ const within = (promise, what, ms = 30000) => Promise.race([promise, new Promise
 const folder = name => { const dir = path.join(home, 'work', name); fs.mkdirSync(dir, { recursive: true }); return dir; };
 const listed = async id => { await S.flushSessionIndex(); return (await S.listSessions()).some(meta => meta.id === id); };
 
-let fake = null, gate = null;
+let fake = null, gate = null, aside = () => textFrames('done');   // aside: the answer to what is asked beside the turns
 // "HOLD": the answer waits until the test lets it go. "WRITE <file>": the model writes that file, then says so.
 const hold = () => { let open; const wait = new Promise(resolve => { open = resolve; }); gate = { wait, open }; return open; };
 const askedFor = words => fake.requests.filter(request => JSON.stringify(request.body?.messages || []).includes(words)).length;
@@ -49,17 +50,18 @@ async function holdThePlace(t, name) {
 before(async () => {
   fake = await startFakeProvider({
     async handler(request) {
+      if (!request.stream) return aside();
       const talk = JSON.stringify(request.messages), words = request.messages.filter(m => m.role === 'user').map(m => String(m.content)).join('\n');
       if (talk.includes('HOLD')) await gate.wait;
       const file = /WRITE (\S+)/.exec(words);
       if (file && !request.messages.some(m => m.role === 'tool')) return toolCallFrames([{ id: 'c1', name: 'file_write', args: { path: file[1], content: 'x' } }]);
-      return textFrames('done');
+      return textFrames(talk.includes('AT LENGTH') ? 'I will always answer in short sentences from now on. ' + 'So it is agreed. '.repeat(8) : 'done');
     },
   });
   folder('');
   fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({
     configSchema: 12, permissionMode: 'bypass', defaultWorkspace: folder('default'), stewardEnabledV1: true, stewardMaxParallelThreads: 1,
-    schedulerEnabledV1: true, stewardThreadBriefV1: false, includeWorkbenchMcp: false, desktopMcp: { enabled: false, autodetect: false },
+    schedulerEnabledV1: true, includeWorkbenchMcp: false, desktopMcp: { enabled: false, autodetect: false },
     providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: fake.url, apiKey: 'k', model: 'm', models: [{ id: 'm' }] }], activeProvider: 'fake',
   }));
 });
@@ -158,6 +160,55 @@ test('[W5] cleaning up the history: what it deletes does nothing afterwards, wha
     assert.equal(askedFor('cleaned ' + row.name) > 0, !deleted, row.name);
     assert.equal(await listed(row.id), !deleted, row.name);
   }
+});
+
+// The file of the thread is there until the deletion has waited for everything else: what looks only at the file still finds it.
+function holdTheFile(t) {
+  const was = S.MediaImageHooks.revokeScope;
+  let go; const wait = new Promise(resolve => { go = resolve; });
+  S.MediaImageHooks.revokeScope = () => wait;
+  t.after(() => { go(); S.MediaImageHooks.revokeScope = was; aside = () => textFrames('done'); });
+  return go;
+}
+
+test('[N1] deleted during its first turn: no name is asked for, the words of the person do not leave again', async t => {
+  const open = hold(), cwd = folder('thirteen'), thread = await S.createSession({ title: '', cwd }), turn = said(thread.id, 'HOLD unnamed', cwd);
+  t.after(open);
+  await until(() => askedFor('HOLD unnamed') === 1, 'the turn works');
+  const go = holdTheFile(t), gone = S.deleteSession(thread.id);
+  assert.equal((await within(turn, 'the turn')).stopped, true);
+  await sleep(500);
+  assert.equal(askedFor('HOLD unnamed'), 1, 'only the turn itself was asked');
+  go();
+  await within(gone, 'the deletion');
+});
+
+test('[N1] deleted while the name is asked for again', async t => {
+  aside = () => ({ status: 500, json: { error: { message: 'not now' } } });
+  t.after(() => { aside = () => textFrames('done'); });
+  const cwd = folder('fourteen'), thread = await S.createSession({ title: '', cwd });
+  await within(said(thread.id, 'name me later', cwd), 'the turn');
+  await until(() => askedFor('name me later') === 2, 'the first question for a name');   // the turn, then the name; the next one after 1 s
+  await sleep(200);
+  const go = holdTheFile(t), gone = S.deleteSession(thread.id);
+  await sleep(1500);
+  assert.equal(askedFor('name me later'), 2);
+  go();
+  await within(gone, 'the deletion');
+});
+
+test('[M1] deleted before the look for something worth remembering: the provider is not asked', async t => {
+  aside = () => ({ status: 500, json: { error: { message: 'not now' } } });   // not answered, so the same turn may be looked at again
+  const words = 'From now on always answer briefly, remember this. AT LENGTH';
+  const cwd = folder('fifteen'), thread = await S.createSession({ title: 'fifteen', cwd });
+  await within(said(thread.id, words, cwd), 'the turn');
+  assert.equal((await S.proposeMemoryFromSession(thread.id)).reason, 'judge_unavailable', 'this turn is one that is looked at');
+  const asked = askedFor(words), go = holdTheFile(t), gone = S.deleteSession(thread.id);
+  assert.ok(asked > 1);
+  assert.equal((await S.proposeMemoryFromSession(thread.id)).reason, 'session_deleted');
+  assert.equal(askedFor(words), asked);
+  go();
+  await within(gone, 'the deletion');
 });
 
 test('[S1] a scheduled run of a deleted thread ends, and its task can run again', async t => {

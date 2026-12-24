@@ -5,7 +5,7 @@
   "summary": {
     "modules": 194,
     "providedSymbols": 5730,
-    "requiredSymbols": 5516,
+    "requiredSymbols": 5518,
     "edges": 1237,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -9210,6 +9210,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "sessionSaveIsTombstoned",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "sessionTextPrefix",
           "kinds": [
             "call"
@@ -10392,6 +10399,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "sessionObjectIsStale",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionSaveIsTombstoned",
           "kinds": [
             "call"
           ]
@@ -49254,6 +49268,7 @@
         "SESSION_INDEX_FILE",
         "loadSession",
         "readSessionHeadResilient",
+        "sessionSaveIsTombstoned",
         "sessionTextPrefix",
         "sessionTitleOverrides",
         "updateSessionMeta"
@@ -49472,6 +49487,7 @@
         "readCommittedSessionMessageTail",
         "readSessionRouteHead",
         "sessionObjectIsStale",
+        "sessionSaveIsTombstoned",
         "sessionTextPrefix"
       ],
       "direction": "backward"
