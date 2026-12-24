@@ -97,3 +97,23 @@ test('[C] markup that is no drawing of ours shows the source', async () => {
   const { view } = await draw(drawing('<g></g>') + '<label for="cfgPermBridge">x</label>');
   assert.deepEqual(view.childNodes.map(node => node.localName), ['svg']);
 });
+
+test('[D] second barrier: the boxes the user types in are kept, whatever is drawn above them later', async () => {
+  const { $ } = await load('util.js'), { byId } = await load('steward-chips.js');
+  const page = createDrawingPage(), before = globalThis.document;
+  globalThis.document = page;
+  try {
+    for (const [id, find] of [['promptInput', $], ['stewardComposerInput', byId], ['stewardDrawerInput', byId]]) {
+      const box = page.createElement('textarea'); box.id = id; page.body.append(box);
+      assert.equal(find(id), box);
+      const double = page.createElement('textarea'); double.id = id; box.before(double);
+      assert.equal(page.getElementById(id), double, 'the browser itself would give the one drawn above');
+      assert.equal(find(id), box, id);
+      box.remove();
+      assert.equal(find(id), double, id + ': a box that is gone is looked up anew');
+    }
+    const other = page.createElement('p'); other.id = 'toastTray'; page.body.append(other);
+    const newer = page.createElement('p'); newer.id = 'toastTray'; other.before(newer);
+    assert.equal($('toastTray'), newer, 'every other id is looked up each time, as before');
+  } finally { globalThis.document = before; }
+});
