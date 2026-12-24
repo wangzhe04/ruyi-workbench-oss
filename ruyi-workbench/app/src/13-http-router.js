@@ -618,7 +618,9 @@ async function handleApi(req, res, pathname) {
     const roles = await getAgentRoleLibrary(cwd, config);
     const builtinRoles = BUILTIN_AGENT_ROLES.map(r => normalizeAgentRole(r, { source: 'builtin', builtin: true }));
     const globalRoles = (config.agentRoleOverrides || []).map(r => normalizeAgentRole(r, { source: 'global' })).filter(Boolean);
-    const projectRoles = await readProjectAgentRoles(cwd, { forEdit: /[?&]edit=1\b/.test(req.url) });   // 角色编辑器会整份存回,读不了就报错;只拿来挑选的页面照旧
+    // 角色编辑器会整份存回:读不了就报错;写坏了就说明白(projectRolesError),页面不许把空名单存回去,全局角色照常能改。只拿来挑选的页面照旧。
+    let projectRolesError = null;
+    const projectRoles = await readProjectAgentRoles(cwd, { forEdit: /[?&]edit=1\b/.test(req.url) }).catch(error => { if (error.code !== 'storage.file_damaged') throw error; projectRolesError = { code: error.code, params: error.apiParams, message: error.message }; return []; });
     const nativeClaudeRoles = await readClaudeProjectAgentRoles(cwd);
     const claudeDefs = await buildClaudeAgentDefinitions(cwd, config);
     const mcpServers = [{ id: RUYI_MCP_SERVER_ID, label: 'Ruyi Workbench' }, ...resolveExternalMcpServers(config).map(s => ({ id: s.id, label: s.label || s.id }))];
@@ -627,7 +629,7 @@ async function handleApi(req, res, pathname) {
     const parentModeForRoles = config.permissionMode;
     const projectRolesView = projectRoles.map(r => annotateAgentRoleEffective(r, parentModeForRoles));
     const nativeClaudeRolesView = nativeClaudeRoles.map(r => annotateAgentRoleEffective(r, parentModeForRoles));
-    return send(res, json({ ok: true, cwd, roles, builtinRoles, globalRoles, projectRoles: projectRolesView, nativeClaudeRoles: nativeClaudeRolesView, mcpServers, drivers: { openai: { mode: 'workbench-native' }, claude: { mode: 'claude-native', flag: '--agents', synced: Object.keys(claudeDefs.definitions), omitted: claudeDefs.omitted } } }));
+    return send(res, json({ ok: true, cwd, roles, builtinRoles, globalRoles, projectRoles: projectRolesView, ...(projectRolesError ? { projectRolesError } : {}), nativeClaudeRoles: nativeClaudeRolesView, mcpServers, drivers: { openai: { mode: 'workbench-native' }, claude: { mode: 'claude-native', flag: '--agents', synced: Object.keys(claudeDefs.definitions), omitted: claudeDefs.omitted } } }));
   }
   if (req.method === 'POST' && pathname === '/api/agent-roles') {
     const body = await readJsonBody(req);

@@ -1217,16 +1217,15 @@ async function readUserPlaybookText(fileName) {
 // 修前按目录里的先后:改完保存了,显示的还是旧的那一份。
 const ownFileOf = row => row.file.toLowerCase() === (row.value.id + '.json').toLowerCase();
 const ownFileLast = rows => rows.sort((a, b) => Number(ownFileOf(a)) - Number(ownFileOf(b)));
-// 删一份:只删列表里显示的那个文件和 <id>.json。写着同一个 id 的别的文件(自己复制出来留底的,或者是另一份、只是没改 id)从没在列表里出现过:
+// 删一份:只删列表里显示的那个文件;一份都没显示时(<id>.json 写坏了)才删 <id>.json。写着同一个 id 的别的文件(自己复制出来留底的,或者是另一份、只是没改 id)从没在列表里出现过:
 // 改个名字留着(不再以 .json 结尾,列表不读它),不删。先改名、后删,中途停下什么都没少。rows 是这个文件夹里读得懂的每一份,按 ownFileLast 排好。
 async function deleteOwnFile(dir, id, rows) {
-  const own = (id + '.json').toLowerCase(), plain = name => process.platform === 'win32' ? name.toLowerCase() : name;
-  const mine = rows.filter(row => row.value.id === id).map(row => row.file), shown = mine[mine.length - 1];
-  const gone = new Set((await fsp.readdir(dir).catch(() => [])).filter(name => plain(name) === own && !rows.some(row => row.file === name && row.value.id !== id)));
-  if (shown) gone.add(shown);
+  const plain = name => process.platform === 'win32' ? name.toLowerCase() : name, mine = rows.filter(row => row.value.id === id).map(row => row.file), shown = mine[mine.length - 1];
+  const own = (await fsp.readdir(dir).catch(() => [])).filter(name => plain(name) === plain(id + '.json') && !rows.some(row => row.file === name && row.value.id !== id));
+  const gone = shown ? [shown] : own;
   const step = (file, work) => work().then(() => 1, error => { if (error.code === 'ENOENT') return 0; throw storageFailure('storage.delete_failed', file, error); });
   let done = 0;
-  for (const file of mine) if (!gone.has(file)) {
+  for (const file of new Set([...mine, ...own])) if (!gone.includes(file)) {
     let aside = file + '.removed'; for (let n = 2; await fsp.lstat(path.join(dir, aside)).then(() => true, () => false); n++) aside = file + '.removed-' + n;
     done += await step(file, () => fsp.rename(path.join(dir, file), path.join(dir, aside)));
   }

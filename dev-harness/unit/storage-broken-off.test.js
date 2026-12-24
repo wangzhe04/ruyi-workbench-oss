@@ -73,6 +73,8 @@ test('a head that is no chat, or that has two marks before it, while the old fil
   }
   // Without an old file nothing else happens than before.
   const lone = await api.createSession({ title: 'x', cwd: root }); await settle(); fs.writeFileSync(at(lone.id, '.json'), '{}'); await open(lone.id); assert.ok(!beside(lone.id).some(end => end.includes('corrupt')));
+  // With words but without an old file: they stay on the disk.
+  const said = await api.createSession({ title: 'y', cwd: root }); said.messages.push({ role: 'user', content: 'bleibt' }); await api.saveSession(said); await settle(); fs.writeFileSync(at(said.id, '.json'), '{}'); await open(said.id); await settle(); assert.match(read(at(said.id, '.messages.ndjson')), /bleibt/);
 });
 
 test('two readers of the same damaged head: the slower one does not put the old head over what was said meanwhile', async () => {
@@ -80,6 +82,8 @@ test('two readers of the same damaged head: the slower one does not put the old 
   disk = async (step, file) => { if (first && step === 'rename' && file.includes('.json.corrupt')) { first = false; waits(); await gate; } }; const slow = open(id); await there;
   const chat = await open(id); chat.turnSeq = 3; chat.messages.push({ role: 'user', content: 'inzwischen', turnSeq: 3 }); await api.saveSession(chat); go(); const late = await slow; disk = null;
   assert.deepEqual([words(late), late.turnSeq], [[...SAID, 'inzwischen'], 3]); const kept = await open(id); assert.deepEqual([words(kept), kept.turnSeq], [[...SAID, 'inzwischen'], 3]);
+  // The same when the other one comes between the last look and the save: the save is not made, and the reader is told so.
+  const old = { ...kept, messages: kept.messages.slice(0, 3), turnSeq: 2 }; assert.equal((await api.saveSession(old, { ifUnwrittenSince: -1, tellSuperseded: true })).superseded, true); assert.equal((await open(id)).turnSeq, 3);
 });
 
 test('a virus scanner that holds a fresh copy for a moment does not cost the copy', async () => {
@@ -197,12 +201,15 @@ test('after a power cut in the middle of a run the scheduler starts again, also 
   assert.equal(await boot(during(), row(1, 'registered') + 'KAPUTT\n'), true); assert.equal(runs().at(-1).outcome, 'unknown');
   // The same when the end of the history was cut off: that half row may have said "given out".
   for (const half of ['{"seq":2,"pha', '\0'.repeat(300)]) { assert.equal(await boot(during(), row(1, 'registered') + half), true); assert.deepEqual(runs().filter(entry => entry.runId === 'srun_1').map(entry => [entry.phase, entry.outcome]).at(-1), ['reconciled', 'unknown']); assert.equal(api.schedulerRuntime.lateQueue.length, 0, 'not once more'); }
+  // The half row is not cut off before "unknown" is written, so a start that stops in between does not make the next one believe that nothing had begun.
+  { const was = fsp.appendFile; fsp.appendFile = async (file, ...rest) => { if (String(file) === RUNS) fails('EBUSY'); return was(file, ...rest); }; try { await boot(during(), row(1, 'registered') + '{"seq":2,"pha'); } catch { /* it may say so */ } finally { fsp.appendFile = was; } start(); assert.equal(await again(), true); assert.deepEqual([runs().at(-1).outcome, api.schedulerRuntime.lateQueue.length], ['unknown', 0]); }
   assert.equal(await boot(during(), row(1, 'registered')), true); assert.equal(runs().find(entry => entry.phase === 'reconciled').outcome, 'skipped', 'a whole history proves that nothing had begun');
 });
 
 test('a history that cannot be written for one moment at the start does not keep the scheduled tasks from running', async t => {
   const was = { truncate: fsp.truncate, appendFile: fsp.appendFile }; t.after(() => Object.assign(fsp, was)); const row = (seq, runId, phase) => JSON.stringify({ seq, at: iso(-HOUR), taskId: 'sch_1', title: 'Titel', occurrenceKey: 'k' + runId, dueAt: iso(-HOUR), runId, executionGeneration: 1, mode: 'ontime', phase }) + '\n';
   for (const name of ['truncate', 'appendFile']) { let left = 1; fsp[name] = async (file, ...rest) => { if (String(file) === RUNS && left-- > 0) fails('EBUSY'); return was[name](file, ...rest); }; assert.equal(await boot([task('sch_1')], row(1, 'srun_1', 'registered') + row(2, 'srun_1', 'running') + '{"seq":3,"pha'), true, name); assert.ok(left < 1, name + ' was tried'); assert.ok(api.schedulerRuntime.timer, name); Object.assign(fsp, was); }
+  for (const name of ['truncate', 'appendFile']) { let left = 1; fsp[name] = async (file, ...rest) => { if (String(file) === RUNS && left-- > 0) fails('EBUSY'); return was[name](file, ...rest); }; assert.equal(await boot([task('sch_1', { inFlightRunId: 'srun_1', lastFiredAt: iso(-HOUR), lastMode: 'ontime', nextFireAt: iso(-HOUR) })], row(1, 'srun_1', 'registered') + '{"seq":2,"pha'), true, name + ', in the middle of a run'); assert.ok(left < 1); assert.deepEqual(runs().filter(entry => entry.phase === 'reconciled').map(entry => entry.outcome), ['unknown'], 'once'); Object.assign(fsp, was); }
 });
 
 test('the history after a program that ended: a run without its first line has a time, a run without its last line gets one', async () => {

@@ -868,7 +868,9 @@ async function removeAgentInstructionEntries(key, record, keepIds = []) {
   // 兜底:按 id 前缀把同来源的残留(上次写到一半的)也清掉。只动 agentmd-<key>- 开头的全局条目。
   try { for (const f of await fsp.readdir(memoryGlobalDir())) { const id = f.replace(/\.md$/i, ''); if (f.toLowerCase().endsWith('.md') && agentInstructionSourceKeyOf(id) === key) ids.add(id); } } catch { /* 目录还没有 */ }
   const keep = new Set(keepIds);
-  for (const id of ids) if (!keep.has(id)) await deleteMemory(id, 'global', '').catch(error => { if (memoryBodyIsWorkDataError(error)) throw error; });
+  let held = '';   // 正被别的程序占着、删不掉的:其余照删,最后报出来。当成删好了的话,那条记忆还在,却再也没有人管它
+  for (const id of ids) if (!keep.has(id)) { const done = await deleteMemory(id, 'global', '').catch(error => { if (memoryBodyIsWorkDataError(error)) throw error; }); if (done && done.unlinkFailed) held = held || id; }
+  if (held) throw storageFailure('storage.delete_failed', held + '.md');
   return ids.size;
 }
 

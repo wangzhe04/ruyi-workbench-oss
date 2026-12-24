@@ -203,10 +203,11 @@ async function loadAgentRoles(opts) {
   }
   const cwd = currentWorkspace();
   try {
-    const data = await api(`/api/agent-roles?edit=1&cwd=${encodeURIComponent(cwd)}`); agentRoleLibraryData = data; agentRoleLoadedFor = cwd;
+    const data = await api(`/api/agent-roles?edit=1&cwd=${encodeURIComponent(cwd)}`); agentRoleLibraryData = data; agentRoleLoadedFor = data.projectRolesError ? null : cwd;
     const d = data.drivers || {}, omitted = d.claude?.omitted || [];
     $('agentRoleDriverStatus').textContent = `${t('role.driverStatus', {openai: 'OpenAI', claudeSynced: (d.claude?.synced || []).length, omitted: omitted.length || 0})}`;
     resetAgentRoleDraft();
+    if (data.projectRolesError) toast(t("toast.rolesLoadFail", { p1: apiErrText({ error: data.projectRolesError }) }), 'err');
   } catch (e) {
     agentRoleLibraryData = null; agentRoleLoadedFor = null; agentRoleDraft = []; agentRoleDirty = false; renderAgentRoleEditors();
     toast(t("toast.rolesLoadFail", { p1: apiErrText(e) }), 'err');

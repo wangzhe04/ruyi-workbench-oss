@@ -2772,7 +2772,8 @@ async function readProjectAgentRoles(cwd, opts = {}) {
   }
   try {
     const st = await fsp.stat(file); if (!st.isFile() || st.size > 512 * 1024) return [];
-    const parsed = safeJsonParse(await readForUpdate(file), null);
+    const text = await readForUpdate(file), parsed = safeJsonParse(text, null);
+    if (opts.forEdit && parsed === null && String(text || '').trim()) throw storageFailure('storage.file_damaged', file);
     const rawRoles = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.roles) ? parsed.roles : []);
     return rawRoles.map(r => normalizeAgentRole(r, { source: 'project' })).filter(Boolean).slice(0, 32);
   } catch (error) {

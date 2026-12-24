@@ -53,7 +53,7 @@ function fixture() {
     },
   };
   const names = [...personalNames, ...visitNames];
-  vm.runInNewContext(storageReadSource(source('01-config.js')) + '\n' + ['ownFileOf', 'ownFileLast'].map(name => constBlock(source('06-provider-engine.js'), name)).join('\n') + '\n' + constBlock(source('08-agent-runs.js'), 'projectWorkflowChains') + '\n' + blocks('08-agent-runs.js', personalNames) + '\n' + blocks('13q-steward-runner-turn.js', visitNames) + '\nglobalThis.api = {' + names.join(',') + '};', sandbox);
+  vm.runInNewContext(storageReadSource(source('01-config.js')) + '\n' + ['ownFileOf', 'ownFileLast'].map(name => constBlock(source('06-provider-engine.js'), name)).join('\n') + '\n' +  blocks('06-provider-engine.js', ['deleteOwnFile']) + '\n' + constBlock(source('08-agent-runs.js'), 'projectWorkflowChains') + '\n' + blocks('08-agent-runs.js', personalNames) + '\n' + blocks('13q-steward-runner-turn.js', visitNames) + '\nglobalThis.api = {' + names.join(',') + '};', sandbox);
   return { api: sandbox.api, state, dir, key, file: id => path.join(dir, 'workflows', id + '.json'), close: () => key.fill(0) };
 }
 const workflow = { id: 'private_flow', title: '保密个人工作流', description: '保密描述', nodes: [{ id: 'one', task: '保密步骤正文' }] };

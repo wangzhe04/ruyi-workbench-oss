@@ -21998,11 +21998,15 @@ async function ensureSessionV1Backup(id) {
 // 头坏了(断电后整份是 0),而正文与头是分开写的。2.x 会话刚转换完、旧文件还在旁边时用旧文件恢复 —— 修前只有正文坏了才想到它,
 // 头坏了就整条隔离,完整的旧文件白白躺在旁边。旧文件或正文这一刻读不了:什么都不动,下次再来。
 // 有得恢复时坏头只抄一份、不挪走,由新头原子地替掉它:挪走之后写新头失败(磁盘满、进程没了),这条会话在盘上就没有头,再也不会被看见。
-// wellFormed:头是合法 JSON、只是不像一条会话。没有旧文件可用就什么都不动、返回 undefined,照旧处理。
+// wellFormed:头是合法 JSON、只是不像一条会话。没有旧文件可用、也没说过话,就什么都不动、返回 undefined,照旧处理。
 async function loadSessionDamagedHead(id, wellFormed = false) {
   const seenAt = sessionDiskWriteSeqOf(id), head = sessionPath(id), backup = await readSessionV1BackupRecord(id), bp = sessionBodyPaths(id);
   if (backup && backup.unreadable) return null;
-  if (!backup || !sessionV1BackupShape(safeJsonParse(backup.text, null), id)) { if (wellFormed) return undefined; await fsp.rename(head, head + '.corrupt').catch(() => {}); return null; }
+  if (!backup || !sessionV1BackupShape(safeJsonParse(backup.text, null), id)) {
+    // 只有一句话都没有时才照旧当空会话打开:正文里有话,当空会话写回去就全没了。
+    if (wellFormed && !await fsp.stat(bp.messages).then(stat => stat.size > 0, error => error.code !== 'ENOENT')) return undefined;
+    await fsp.rename(head, head + '.corrupt').catch(() => {}); return null;
+  }
   const bodies = [await readSessionBodyFile(bp.messages), await readSessionBodyFile(bp.provider)];
   if (bodies.some(body => body && (body.unreadable || body.locked))) return null;
   // 列表和打开可能同时撞上同一个坏头:先到的那个已经写好新头,就照常打开它。
@@ -22030,7 +22034,7 @@ async function loadSessionV1Backup(id, record, bodies = [], seenAt) {
   const { session } = normalizeSession(parsed);
   if (session.id == null) session.id = id;
   Object.defineProperty(session, '__v1bakPending', { value: true, enumerable: false, configurable: true, writable: true });
-  const saved = await saveSession(session, { writer: 'load_v1bak_restore', keepUpdatedAt: true, ifUnwrittenSince: seenAt }).catch(error => {
+  const saved = await saveSession(session, { writer: 'load_v1bak_restore', keepUpdatedAt: true, ifUnwrittenSince: seenAt, tellSuperseded: true }).catch(error => {
     if (sessionHeadIsWorkDataError(error)) throw error;
   });
   return saved && saved.superseded ? loadSession(id) : session;
@@ -22330,6 +22334,7 @@ async function saveSession(session, opts) {
         code: 'SESSION_STALE_SAVE', staleGen: dropped.staleGen, highWater: dropped.highWater,
       });
     }
+    if (opts && opts.tellSuperseded && dropped.superseded) return dropped;   // 盘上已经是别人后写的那份,手里这份别再用(loadSessionV1Backup)
     return session;
   }
   // PF2: queue the sidebar metadata index update (cheap sync Map.set; the write is debounced + coalesced). The
@@ -56786,16 +56791,15 @@ async function readUserPlaybookText(fileName) {
 // 修前按目录里的先后:改完保存了,显示的还是旧的那一份。
 const ownFileOf = row => row.file.toLowerCase() === (row.value.id + '.json').toLowerCase();
 const ownFileLast = rows => rows.sort((a, b) => Number(ownFileOf(a)) - Number(ownFileOf(b)));
-// 删一份:只删列表里显示的那个文件和 <id>.json。写着同一个 id 的别的文件(自己复制出来留底的,或者是另一份、只是没改 id)从没在列表里出现过:
+// 删一份:只删列表里显示的那个文件;一份都没显示时(<id>.json 写坏了)才删 <id>.json。写着同一个 id 的别的文件(自己复制出来留底的,或者是另一份、只是没改 id)从没在列表里出现过:
 // 改个名字留着(不再以 .json 结尾,列表不读它),不删。先改名、后删,中途停下什么都没少。rows 是这个文件夹里读得懂的每一份,按 ownFileLast 排好。
 async function deleteOwnFile(dir, id, rows) {
-  const own = (id + '.json').toLowerCase(), plain = name => process.platform === 'win32' ? name.toLowerCase() : name;
-  const mine = rows.filter(row => row.value.id === id).map(row => row.file), shown = mine[mine.length - 1];
-  const gone = new Set((await fsp.readdir(dir).catch(() => [])).filter(name => plain(name) === own && !rows.some(row => row.file === name && row.value.id !== id)));
-  if (shown) gone.add(shown);
+  const plain = name => process.platform === 'win32' ? name.toLowerCase() : name, mine = rows.filter(row => row.value.id === id).map(row => row.file), shown = mine[mine.length - 1];
+  const own = (await fsp.readdir(dir).catch(() => [])).filter(name => plain(name) === plain(id + '.json') && !rows.some(row => row.file === name && row.value.id !== id));
+  const gone = shown ? [shown] : own;
   const step = (file, work) => work().then(() => 1, error => { if (error.code === 'ENOENT') return 0; throw storageFailure('storage.delete_failed', file, error); });
   let done = 0;
-  for (const file of mine) if (!gone.has(file)) {
+  for (const file of new Set([...mine, ...own])) if (!gone.includes(file)) {
     let aside = file + '.removed'; for (let n = 2; await fsp.lstat(path.join(dir, aside)).then(() => true, () => false); n++) aside = file + '.removed-' + n;
     done += await step(file, () => fsp.rename(path.join(dir, file), path.join(dir, aside)));
   }
@@ -65168,7 +65172,9 @@ async function removeAgentInstructionEntries(key, record, keepIds = []) {
   // 兜底:按 id 前缀把同来源的残留(上次写到一半的)也清掉。只动 agentmd-<key>- 开头的全局条目。
   try { for (const f of await fsp.readdir(memoryGlobalDir())) { const id = f.replace(/\.md$/i, ''); if (f.toLowerCase().endsWith('.md') && agentInstructionSourceKeyOf(id) === key) ids.add(id); } } catch { /* 目录还没有 */ }
   const keep = new Set(keepIds);
-  for (const id of ids) if (!keep.has(id)) await deleteMemory(id, 'global', '').catch(error => { if (memoryBodyIsWorkDataError(error)) throw error; });
+  let held = '';   // 正被别的程序占着、删不掉的:其余照删,最后报出来。当成删好了的话,那条记忆还在,却再也没有人管它
+  for (const id of ids) if (!keep.has(id)) { const done = await deleteMemory(id, 'global', '').catch(error => { if (memoryBodyIsWorkDataError(error)) throw error; }); if (done && done.unlinkFailed) held = held || id; }
+  if (held) throw storageFailure('storage.delete_failed', held + '.md');
   return ids.size;
 }
 
@@ -74683,7 +74689,8 @@ async function readProjectAgentRoles(cwd, opts = {}) {
   }
   try {
     const st = await fsp.stat(file); if (!st.isFile() || st.size > 512 * 1024) return [];
-    const parsed = safeJsonParse(await readForUpdate(file), null);
+    const text = await readForUpdate(file), parsed = safeJsonParse(text, null);
+    if (opts.forEdit && parsed === null && String(text || '').trim()) throw storageFailure('storage.file_damaged', file);
     const rawRoles = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.roles) ? parsed.roles : []);
     return rawRoles.map(r => normalizeAgentRole(r, { source: 'project' })).filter(Boolean).slice(0, 32);
   } catch (error) {
@@ -108445,7 +108452,9 @@ async function handleApi(req, res, pathname) {
     const roles = await getAgentRoleLibrary(cwd, config);
     const builtinRoles = BUILTIN_AGENT_ROLES.map(r => normalizeAgentRole(r, { source: 'builtin', builtin: true }));
     const globalRoles = (config.agentRoleOverrides || []).map(r => normalizeAgentRole(r, { source: 'global' })).filter(Boolean);
-    const projectRoles = await readProjectAgentRoles(cwd, { forEdit: /[?&]edit=1\b/.test(req.url) });   // 角色编辑器会整份存回,读不了就报错;只拿来挑选的页面照旧
+    // 角色编辑器会整份存回:读不了就报错;写坏了就说明白(projectRolesError),页面不许把空名单存回去,全局角色照常能改。只拿来挑选的页面照旧。
+    let projectRolesError = null;
+    const projectRoles = await readProjectAgentRoles(cwd, { forEdit: /[?&]edit=1\b/.test(req.url) }).catch(error => { if (error.code !== 'storage.file_damaged') throw error; projectRolesError = { code: error.code, params: error.apiParams, message: error.message }; return []; });
     const nativeClaudeRoles = await readClaudeProjectAgentRoles(cwd);
     const claudeDefs = await buildClaudeAgentDefinitions(cwd, config);
     const mcpServers = [{ id: RUYI_MCP_SERVER_ID, label: 'Ruyi Workbench' }, ...resolveExternalMcpServers(config).map(s => ({ id: s.id, label: s.label || s.id }))];
@@ -108454,7 +108463,7 @@ async function handleApi(req, res, pathname) {
     const parentModeForRoles = config.permissionMode;
     const projectRolesView = projectRoles.map(r => annotateAgentRoleEffective(r, parentModeForRoles));
     const nativeClaudeRolesView = nativeClaudeRoles.map(r => annotateAgentRoleEffective(r, parentModeForRoles));
-    return send(res, json({ ok: true, cwd, roles, builtinRoles, globalRoles, projectRoles: projectRolesView, nativeClaudeRoles: nativeClaudeRolesView, mcpServers, drivers: { openai: { mode: 'workbench-native' }, claude: { mode: 'claude-native', flag: '--agents', synced: Object.keys(claudeDefs.definitions), omitted: claudeDefs.omitted } } }));
+    return send(res, json({ ok: true, cwd, roles, builtinRoles, globalRoles, projectRoles: projectRolesView, ...(projectRolesError ? { projectRolesError } : {}), nativeClaudeRoles: nativeClaudeRolesView, mcpServers, drivers: { openai: { mode: 'workbench-native' }, claude: { mode: 'claude-native', flag: '--agents', synced: Object.keys(claudeDefs.definitions), omitted: claudeDefs.omitted } } }));
   }
   if (req.method === 'POST' && pathname === '/api/agent-roles') {
     const body = await readJsonBody(req);
@@ -129024,7 +129033,9 @@ function schedulerCountAttempt(attempts, row) {
   if (row.phase === 'registered') attempts.set(key, n + 1);
   else if (row.phase === 'reconciled' && row.error === SCHEDULER_NOT_STARTED) { if (n > 1) attempts.set(key, n - 1); else attempts.delete(key); }
 }
-async function schedulerFirePreflight() {
+// cut:false —— 启动恢复用:那半行先留着,到恢复自己追加第一行时才截(连同「不明」一起落盘)。先截掉、随后又没写成,下一次启动就看不出
+// 历史曾经断过,会把派出去过的那一次当成「还没开始」再跑一遍。
+async function schedulerFirePreflight({ cut = true } = {}) {
   return withSchedulerFireLock(() => {
     const journal = schedulerFireJournal();
     return journal.withOperation(async operation => {
@@ -129046,13 +129057,13 @@ async function schedulerFirePreflight() {
       const state = await journal.preflight(operation);
       // 断电留下的半行:追加时本来就会截掉它,但崩溃后的恢复要先把历史读一遍,留着它就读不下去、定时任务再也起不来。
       // 截掉的那半行也许正是「已经派出去了」:记下来,恢复时不把这样的登记当成「还没开始」再跑一遍。日志只是这一刻写不了,不拦启动:下一次追加还会截。
-      if (!operation.enabled && state.tornBytes) { schedulerRuntime.firesTailCut = true; await repairMissionChangeTornTail(schedulerFiresPath()).catch(() => {}); }
+      if (cut && !operation.enabled && state.tornBytes) { schedulerRuntime.firesTailCut = true; await repairMissionChangeTornTail(schedulerFiresPath()).catch(() => {}); }
     });
   });
 }
 function schedulerAppendFire(schedRow) {
   const at = new Date(schedulerClockNow()).toISOString();
-  return withSchedulerFireLock(async () => {
+  const write = () => {
     const journal = schedulerFireJournal();
     return journal.withOperation(async operation => {
       await journal.preflight(operation);
@@ -129066,6 +129077,13 @@ function schedulerAppendFire(schedRow) {
       schedulerRuntime.fireSeq = seq;
       return row;
     });
+  };
+  // 日志只是这一刻被别的程序占着(杀毒、备份):等一等再写。没写成的那半截 journal.append 已经收回,不会写出两行。
+  return withSchedulerFireLock(async () => {
+    for (let attempt = 0; ; attempt++) {
+      try { return await write(); }
+      catch (error) { if (!STORAGE_READ_TRANSIENT.has(String(error?.code || '')) || attempt >= 4) throw error; await new Promise(resolve => setTimeout(resolve, 20 + attempt * 40)); }
+    }
   });
 }
 async function schedulerReadLegacyFiresText() {
@@ -129246,7 +129264,8 @@ async function schedulerReadRecoveryEntries(sessionId = '', runIds = null) {
           }
           visit(row);
         }, false, null, operation);
-        if (proof.tornBytes) throw schedulerStorageFailure('fire_history_incomplete');
+        // 末尾只有半行(断电):收拾自己的任务时同样只是「不敢断言还没开始」,不停在这里。
+        if (proof.tornBytes) { if (runIds && !operation.enabled) byRun.incomplete = true; else throw schedulerStorageFailure('fire_history_incomplete'); }
         return proof;
       };
       const first = runIds ? null : await scan(row => { if (row.sessionId === sessionId && row.runId) wanted.add(String(row.runId)); });
@@ -129328,7 +129347,7 @@ async function schedulerCloseOpenRuns(rows, handled) {
 }
 async function schedulerRecover(schedFireRows) {
   return schedulerTaskAdmission(async operation => {
-    await schedulerFirePreflight();
+    await schedulerFirePreflight({ cut: false });
     const now = schedulerClockNow();
     let dirty = false;
 

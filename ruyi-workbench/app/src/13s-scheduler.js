@@ -374,7 +374,9 @@ function schedulerCountAttempt(attempts, row) {
   if (row.phase === 'registered') attempts.set(key, n + 1);
   else if (row.phase === 'reconciled' && row.error === SCHEDULER_NOT_STARTED) { if (n > 1) attempts.set(key, n - 1); else attempts.delete(key); }
 }
-async function schedulerFirePreflight() {
+// cut:false —— 启动恢复用:那半行先留着,到恢复自己追加第一行时才截(连同「不明」一起落盘)。先截掉、随后又没写成,下一次启动就看不出
+// 历史曾经断过,会把派出去过的那一次当成「还没开始」再跑一遍。
+async function schedulerFirePreflight({ cut = true } = {}) {
   return withSchedulerFireLock(() => {
     const journal = schedulerFireJournal();
     return journal.withOperation(async operation => {
@@ -396,13 +398,13 @@ async function schedulerFirePreflight() {
       const state = await journal.preflight(operation);
       // 断电留下的半行:追加时本来就会截掉它,但崩溃后的恢复要先把历史读一遍,留着它就读不下去、定时任务再也起不来。
       // 截掉的那半行也许正是「已经派出去了」:记下来,恢复时不把这样的登记当成「还没开始」再跑一遍。日志只是这一刻写不了,不拦启动:下一次追加还会截。
-      if (!operation.enabled && state.tornBytes) { schedulerRuntime.firesTailCut = true; await repairMissionChangeTornTail(schedulerFiresPath()).catch(() => {}); }
+      if (cut && !operation.enabled && state.tornBytes) { schedulerRuntime.firesTailCut = true; await repairMissionChangeTornTail(schedulerFiresPath()).catch(() => {}); }
     });
   });
 }
 function schedulerAppendFire(schedRow) {
   const at = new Date(schedulerClockNow()).toISOString();
-  return withSchedulerFireLock(async () => {
+  const write = () => {
     const journal = schedulerFireJournal();
     return journal.withOperation(async operation => {
       await journal.preflight(operation);
@@ -416,6 +418,13 @@ function schedulerAppendFire(schedRow) {
       schedulerRuntime.fireSeq = seq;
       return row;
     });
+  };
+  // 日志只是这一刻被别的程序占着(杀毒、备份):等一等再写。没写成的那半截 journal.append 已经收回,不会写出两行。
+  return withSchedulerFireLock(async () => {
+    for (let attempt = 0; ; attempt++) {
+      try { return await write(); }
+      catch (error) { if (!STORAGE_READ_TRANSIENT.has(String(error?.code || '')) || attempt >= 4) throw error; await new Promise(resolve => setTimeout(resolve, 20 + attempt * 40)); }
+    }
   });
 }
 async function schedulerReadLegacyFiresText() {
@@ -596,7 +605,8 @@ async function schedulerReadRecoveryEntries(sessionId = '', runIds = null) {
           }
           visit(row);
         }, false, null, operation);
-        if (proof.tornBytes) throw schedulerStorageFailure('fire_history_incomplete');
+        // 末尾只有半行(断电):收拾自己的任务时同样只是「不敢断言还没开始」,不停在这里。
+        if (proof.tornBytes) { if (runIds && !operation.enabled) byRun.incomplete = true; else throw schedulerStorageFailure('fire_history_incomplete'); }
         return proof;
       };
       const first = runIds ? null : await scan(row => { if (row.sessionId === sessionId && row.runId) wanted.add(String(row.runId)); });
@@ -678,7 +688,7 @@ async function schedulerCloseOpenRuns(rows, handled) {
 }
 async function schedulerRecover(schedFireRows) {
   return schedulerTaskAdmission(async operation => {
-    await schedulerFirePreflight();
+    await schedulerFirePreflight({ cut: false });
     const now = schedulerClockNow();
     let dirty = false;
 

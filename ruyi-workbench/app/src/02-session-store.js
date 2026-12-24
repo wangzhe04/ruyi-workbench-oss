@@ -4670,11 +4670,15 @@ async function ensureSessionV1Backup(id) {
 // 头坏了(断电后整份是 0),而正文与头是分开写的。2.x 会话刚转换完、旧文件还在旁边时用旧文件恢复 —— 修前只有正文坏了才想到它,
 // 头坏了就整条隔离,完整的旧文件白白躺在旁边。旧文件或正文这一刻读不了:什么都不动,下次再来。
 // 有得恢复时坏头只抄一份、不挪走,由新头原子地替掉它:挪走之后写新头失败(磁盘满、进程没了),这条会话在盘上就没有头,再也不会被看见。
-// wellFormed:头是合法 JSON、只是不像一条会话。没有旧文件可用就什么都不动、返回 undefined,照旧处理。
+// wellFormed:头是合法 JSON、只是不像一条会话。没有旧文件可用、也没说过话,就什么都不动、返回 undefined,照旧处理。
 async function loadSessionDamagedHead(id, wellFormed = false) {
   const seenAt = sessionDiskWriteSeqOf(id), head = sessionPath(id), backup = await readSessionV1BackupRecord(id), bp = sessionBodyPaths(id);
   if (backup && backup.unreadable) return null;
-  if (!backup || !sessionV1BackupShape(safeJsonParse(backup.text, null), id)) { if (wellFormed) return undefined; await fsp.rename(head, head + '.corrupt').catch(() => {}); return null; }
+  if (!backup || !sessionV1BackupShape(safeJsonParse(backup.text, null), id)) {
+    // 只有一句话都没有时才照旧当空会话打开:正文里有话,当空会话写回去就全没了。
+    if (wellFormed && !await fsp.stat(bp.messages).then(stat => stat.size > 0, error => error.code !== 'ENOENT')) return undefined;
+    await fsp.rename(head, head + '.corrupt').catch(() => {}); return null;
+  }
   const bodies = [await readSessionBodyFile(bp.messages), await readSessionBodyFile(bp.provider)];
   if (bodies.some(body => body && (body.unreadable || body.locked))) return null;
   // 列表和打开可能同时撞上同一个坏头:先到的那个已经写好新头,就照常打开它。
@@ -4702,7 +4706,7 @@ async function loadSessionV1Backup(id, record, bodies = [], seenAt) {
   const { session } = normalizeSession(parsed);
   if (session.id == null) session.id = id;
   Object.defineProperty(session, '__v1bakPending', { value: true, enumerable: false, configurable: true, writable: true });
-  const saved = await saveSession(session, { writer: 'load_v1bak_restore', keepUpdatedAt: true, ifUnwrittenSince: seenAt }).catch(error => {
+  const saved = await saveSession(session, { writer: 'load_v1bak_restore', keepUpdatedAt: true, ifUnwrittenSince: seenAt, tellSuperseded: true }).catch(error => {
     if (sessionHeadIsWorkDataError(error)) throw error;
   });
   return saved && saved.superseded ? loadSession(id) : session;
@@ -5002,6 +5006,7 @@ async function saveSession(session, opts) {
         code: 'SESSION_STALE_SAVE', staleGen: dropped.staleGen, highWater: dropped.highWater,
       });
     }
+    if (opts && opts.tellSuperseded && dropped.superseded) return dropped;   // 盘上已经是别人后写的那份,手里这份别再用(loadSessionV1Backup)
     return session;
   }
   // PF2: queue the sidebar metadata index update (cheap sync Map.set; the write is debounced + coalesced). The
