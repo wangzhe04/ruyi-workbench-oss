@@ -29,7 +29,7 @@
     "public/js/external-bots.js#createExternalBotsPanel": 697,
     "public/js/chat-static-renderer.js#createChatStaticRenderer": 673,
     "public/js/motion-stage.js#mountStage": 643,
-    "public/js/interaction-prompts.js#createInteractionPromptsDomain": 638,
+    "public/js/interaction-prompts.js#createInteractionPromptsDomain": 632,
     "src/04jyz-motion-brief.js#create": 632,
     "src/13aq-work-data-native-adapters.js#create": 605,
     "src/05b-kimi-bridge.js#runKimiAcpTurnPrepared": 553,

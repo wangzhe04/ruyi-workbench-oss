@@ -353,7 +353,7 @@ test('a server that wants something from the user is not taken for a finished ca
   const { client } = await remote(t, { speaks: 'new' });
   await client.start();
   const result = await client.callTool('asks', {});
-  assert.deepEqual([result.ok, result.code], [false, 'mcp.interim_result']);
+  assert.deepEqual([result.ok, result.code], [false, 'mcp.needs_person']);
 });
 
 test('the list of tools is read again when its time is over, behind the back of the one who asks', async t => {
@@ -439,7 +439,8 @@ async function everything(client) {
   await said('count_slowly', {}, { ok: true, text: 'counted to 3' });
   await said('weather', { city: 'Paris' }, { ok: true, city: 'Paris', degrees: 21.5 });
   assert.equal((await client.callTool('always_fails', {})).ok, false);
-  for (const name of ['book_room', 'retry_later']) assert.equal((await client.callTool(name, {})).ok, false, 'asks something, and we did not offer to answer');
+  assert.equal((await client.callTool('retry_later', {})).ok, true, 'wants nothing but to be asked again');
+  assert.deepEqual([(await client.callTool('book_room', {})).code, (await client.callTool('open_page', {})).code], ['mcp.needs_person', 'mcp.needs_person'], 'nobody is at hand');
 }
 const objections = problems => problems.filter(row => row.method !== 'initialize').map(row => row.level + ': ' + row.problem);
 

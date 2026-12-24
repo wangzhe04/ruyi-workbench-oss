@@ -13,7 +13,7 @@
 // connections and time limits belong to the two clients in 04-permission-runtime.
 const McpProtocol = (() => {
   const META = 'io.modelcontextprotocol/', MARK = 'x-mcp-header', NEWEST = '2026-07-28';
-  const HEADERS_DIFFER = -32020, VERSION_UNKNOWN = -32022;
+  const HEADERS_DIFFER = -32020, NEEDS_MORE = -32021, VERSION_UNKNOWN = -32022;
   const plain = v => !!v && typeof v === 'object' && !Array.isArray(v);
 
   // What a server answered instead of a result, with what is needed to tell the cases apart.
@@ -90,7 +90,9 @@ const McpProtocol = (() => {
   const stateless = identity => Object.freeze({
     stateless: true, version: NEWEST,
     // The arguments stay the same object: they were checked, and they are compared once more right before they are sent.
-    params: given => ({ ...given, _meta: { ...given?._meta, [META + 'protocolVersion']: NEWEST, [META + 'clientCapabilities']: {}, [META + 'clientInfo']: identity } }),
+    // asks: a person is at hand, so the server may answer with a form or a web address (04m). Never offered: calling a model
+    // for the server, lists of folders.
+    params: (given, asks) => ({ ...given, _meta: { ...given?._meta, [META + 'protocolVersion']: NEWEST, [META + 'clientCapabilities']: asks ? { elicitation: { form: {}, url: {} } } : {}, [META + 'clientInfo']: identity } }),
     headers,
     // How long a list may be used, in milliseconds. A hint of the server, kept between five minutes and a day.
     goodFor: listed => Math.min(DAY, Math.max(5 * MINUTE, Number(listed?.ttlMs) || 0)),
@@ -133,5 +135,5 @@ const McpProtocol = (() => {
     }
   }
 
-  return Object.freeze({ session, open, refusal, refused, doubtful, sortOut, HEADERS_DIFFER });
+  return Object.freeze({ session, open, refusal, refused, doubtful, sortOut, HEADERS_DIFFER, NEEDS_MORE });
 })();

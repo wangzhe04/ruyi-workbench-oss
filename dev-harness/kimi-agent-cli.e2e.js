@@ -731,7 +731,7 @@ async function verifyKimiPlanFilePathGuard() {
           sessionId, questionId: event.questionId,
           answers: event.questions.map(question => ({
             questionId: question.id,
-            selectedOptionIds: [question.header === 'Strategy' ? 'kimi_strategy_1' : 'kimi_confirm_0'],
+            selectedOptionIds: [question.options[question.header === 'Strategy' ? 1 : 0].id],
           })),
         });
       });

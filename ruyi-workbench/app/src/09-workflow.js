@@ -1936,6 +1936,21 @@ function toolsUnavailableNotice(locale, unclear) {
     : '[这个模型或服务端点不支持工具调用,在这里只能用文字回答:不能读写文件、执行命令或联网。需要这些请换一个支持工具的模型]\n\n';
 }
 
+// A connector may ask the user something in the middle of its call (04 connectorQuestions). The folder that the call holds is free
+// meanwhile and is taken again before the answer goes out: whoever thinks overnight keeps nobody from writing. hold.token is the
+// lease. A call that keeps a copy of a file from before holds on to it (03 journalBridgedWrite), and a program that serves one at a
+// time stays taken (06ga), for it is in the middle of something.
+function leaseAside(hold, checkpoint, again, work) {
+  if (checkpoint && !checkpoint.aside) return work();
+  const free = async () => {
+    releaseResourceLease(hold.token); hold.token = '';
+    const result = await work();
+    try { hold.token = await again(); }
+    catch (error) { throw error?.name === 'AbortError' ? error : new Error('用户已经回答,但这次调用没有继续:' + (error?.message || error) + '。回答没有发给服务,调用没有完成;再调用一次会重新问用户'); }
+    return result;
+  };
+  return checkpoint ? checkpoint.aside(free) : free();
+}
 async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, provider, config, driverAuto, agentTeam, messageMeta, executionOwner, delegationPlan }) {
   if (typeof ManagedMcp !== 'undefined' && ManagedMcp.active()?.owner !== arguments[0]) return ManagedMcp.runTurn(arguments[0], () => runOpenAiTurn(arguments[0]));
   if (typeof PrivacyGateway !== 'undefined' && PrivacyGateway.enabled(config) && !PrivacyGateway.active()) return PrivacyGateway.run(session.id, config, () => runOpenAiTurn(arguments[0]));
@@ -3040,16 +3055,16 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   const stoppedBeforeDispatch = () => ({ ok: false, aborted: true, error: '回合已被停止，工具未执行' });
   // Stop ends the conversation's wait, not an already running file operation. Transfer ownership only
   // on that path. Normal completion, a failed permission recheck and a pre-cancelled call all release here.
-  const awaitProviderTool = async (tc, lease, runner, interruptible = false) => {
-    let detached;
+  const awaitProviderTool = async (tc, lease, runner, interruptible = false) => {   // lease: a token, or the one that a call holds and may give away for a while (leaseAside)
+    let detached; const held = () => lease && typeof lease === 'object' ? lease.token : lease, owns = Boolean(held());
     try {
       return await observeProviderTool(tc, runner, interruptible, running => { detached = running; });
     } finally {
-      if (lease && detached) {
+      if (owns && detached) {
         detachedToolRuns.add(detached);
-        const release = () => { detachedToolRuns.delete(detached); releaseResourceLease(lease); };
+        const release = () => { detachedToolRuns.delete(detached); releaseResourceLease(held()); };
         void detached.then(release, release);
-      } else releaseResourceLease(lease);
+      } else releaseResourceLease(held());
     }
   };
   const observeProviderTool = async (tc, runner, interruptible, detach) => {
@@ -3057,8 +3072,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     const startedAt = Date.now();
     const toolAbort = interruptible ? new AbortController() : null;
     const turnSignal = ctrl && ctrl.signal;
-    let turnAbortHandler = null;
-    let interrupted = false;
+    let turnAbortHandler = null, interrupted = false;
     const interrupt = () => {
       if (!toolAbort || toolAbort.signal.aborted) return;
       interrupted = true;
@@ -3074,8 +3088,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     // 用独立计时器保证精度,沿既有 steer/turn 取消路径杀树(toolAbort),配对 tool_result 照常写,
     // 回合继续。shadow 模式只落脱敏「本应触发」事件,不动作。双双关闭时零定时器、零事件。
     const ttbActive = interruptible && (ttbEnforce || ttbShadow);
-    let ttbWarned = false;
-    let ttbHardTimer = null;
+    let ttbWarned = false, ttbHardTimer = null;
     if (ttbActive && ttbHardMs > 0) {
       ttbHardTimer = setTimeout(() => {
         const elapsedMs = Date.now() - startedAt;
@@ -4239,12 +4252,14 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             : gateWithLiveMode(tier, tc.name, args);
           // 等共用的程序可能等上几分钟:这期间档位收紧了,就不能照等之前的判定执行。
           const gateBefore = gate;
-          let shared;
+          let shared; const hold = {}, stopped = () => Boolean(ctrl?.signal?.aborted);
           const recheckAfterWait = () => {
             const now = gateWithLiveMode(tier, tc.name, args);
             if (now === 'block' && !(isProviderPlanMode && planApproved) || now === 'ask' && gateBefore === 'allow')
               throw new Error(`等待期间权限模式变成了 '${effectivePermissionModeNow()}',这次调用没有发出;仍然需要就再调用一次`);
           };
+          const asksFor = (resources, signal = ctrl?.signal) => (client, checkpoint) => connectorQuestions(client, { session, config, owner: executionOwner, attended: !driverAuto, reg, signal, onEvent, context: assistantText, id: tc.id, open: openWebAddress,
+            meanwhile: work => leaseAside(hold, checkpoint, async () => { const token = await acquireToolResourceLease(turnGroup, resources, signal, onEvent); try { recheckAfterWait(); return token; } catch (error) { releaseResourceLease(token); throw error; } }, work) });
           // v0.9-S5 (真流程 plan mode): once the user APPROVED this turn's plan, plan mode's blanket block on
           // mutating tools is lifted for THIS turn only (planApproved is a turn-local closure flag — it does
           // NOT change config.permissionMode, so the next turn re-blocks until a fresh plan is approved). We
@@ -4314,10 +4329,10 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                     try {
                       shared = await enterShared(tc, tc.name, args, bridge, recheckAfterWait);
                       const toolResources = inferToolResources(tc.name, args, bridge, workingDir, tier).concat(shared.specs);
-                      const toolLease = await acquireTurnToolLease(tc, toolResources);
+                      hold.token = await acquireTurnToolLease(tc, toolResources);
                       shared.begin();
                       resultObj = await awaitProviderTool(
-                        tc, toolLease,
+                        tc, hold,
                         async signal => {
                           const checkpoint = await journalBridgedWrite(tc.name, args, session, config, { sessionId: session.id, turnSeq: session.turnSeq });
                           try {
@@ -4325,7 +4340,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                             if (executionOwner && executionOwner.authority) await revalidateSessionExecutionPermission(session.id, executionOwner);
                             if (ctrl?.signal?.aborted) return stoppedBeforeDispatch();
                             const result = await RuyiHyperLink.call(client, bridge, args, {
-                              session, config, workingDir, signal,
+                              session, config, workingDir, signal, stopped, ask: asksFor(toolResources, signal)(client, checkpoint),
                               canPoll: (cfg = config) => TOOL_TIER_RANK[tier] >= TOOL_TIER_RANK[bridgedToolTier({ ...bridge, toolName: RuyiHyperLink.statusToolOf(bridge.serverId) || bridge.toolName }, cfg, {})],
                               recheck: async () => {
                                 if (executionOwner?.authority) await revalidateSessionExecutionPermission(session.id, executionOwner);
@@ -4410,13 +4425,13 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                   // signal and never ends the engine process; other proxied bridged targets keep their behaviour.
                   const target = providerToolLease(tc.name, args, bridgedRoute, workingDir, tier, config);
                   shared = await enterShared(tc, target.name, target.args, target.bridge, recheckAfterWait);
-                  const toolLease = await acquireTurnToolLease(tc, target.resources.concat(shared.specs));
+                  const resources = target.resources.concat(shared.specs); hold.token = await acquireTurnToolLease(tc, resources);
                   shared.begin();
                   resultObj = await awaitProviderTool(
-                    tc, toolLease,
+                    tc, hold,
                     // mainTurn:会话自己的主回合标记(08 子代理、MCP 子进程、/api/tools 都不带)。只写本会话旁车的工具(C2 scratchpad_write)
                     // 据此 fail-closed;代理 tool_invoke_* 把同一个 ctx 原样转给目标(12 invokeAdaptiveMcpTool)。
-                    signal => toolCall(tc.name, args, preparedToolMedia.bind({ resourceLease: toolLease, sessionId: session.id, turnSeq: session.turnSeq, session, config, provider, execution, workingDir, signal, mainTurn: true, executionOwner, workspaceFiles, textReadMax, contextWindow, skillPageOwner })),
+                    signal => toolCall(tc.name, args, preparedToolMedia.bind({ resourceLease: hold.token, stopped, asks: asksFor(resources, signal || undefined), sessionId: session.id, turnSeq: session.turnSeq, session, config, provider, execution, workingDir, signal, mainTurn: true, executionOwner, workspaceFiles, textReadMax, contextWindow, skillPageOwner })),
                     // 审计 N1:tool_invoke_* 代理的目标是 powershell_run/script_run 时同样可被 steer/stop 中断(信号经 ctx 一路转发到目标)。
                     INTERRUPTIBLE_NATIVE_TOOLS.has(target.name) || RuyiHyperLink.speaks(target.bridge?.serverId),
                   ); // P3-4: workingDir 单一真源(skill_read 优先用它)

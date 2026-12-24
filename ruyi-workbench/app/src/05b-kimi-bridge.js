@@ -1797,90 +1797,7 @@ async function handleKimiAcpFsRequest(method, params, context) {
   return {};
 }
 
-function kimiAcpElicitationOptions(schema) {
-  if (!schema || typeof schema !== 'object') return [];
-  if (Array.isArray(schema.oneOf)) return schema.oneOf.map(row => ({ value: String(row && row.const || ''), label: String(row && row.title || row && row.const || ''), description: String(row && row.description || '') }));
-  if (Array.isArray(schema.enum)) return schema.enum.map(value => ({ value: String(value), label: String(value), description: '' }));
-  const items = schema.items && typeof schema.items === 'object' ? schema.items : {};
-  if (Array.isArray(items.anyOf)) return items.anyOf.map(row => ({ value: String(row && row.const || ''), label: String(row && row.title || row && row.const || ''), description: String(row && row.description || '') }));
-  if (Array.isArray(items.enum)) return items.enum.map(value => ({ value: String(value), label: String(value), description: '' }));
-  return [];
-}
-
-function kimiAcpElicitationQuestion(key, schema, required, message, fieldIndex) {
-  const type = String(schema && schema.type || 'string');
-  const title = String(schema && schema.title || key);
-  const description = [String(schema && schema.description || ''), schema && schema.default != null ? `默认值：${JSON.stringify(schema.default)}` : ''].filter(Boolean).join('\n');
-  const row = { key, type, schema, required, values: new Map(), skipId: `kimi_skip_${key}` };
-  let choices = kimiAcpElicitationOptions(schema);
-  if (type === 'boolean') choices = [{ value: true, label: '是', description: '' }, { value: false, label: '否', description: '' }];
-  const options = choices.slice(0, 11).map((choice, index) => {
-    const id = `kimi_${key}_${index}`.slice(0, 80);
-    row.values.set(id, choice.value);
-    return { id, label: choice.label, description: choice.description };
-  });
-  if (!required) options.push({ id: row.skipId.slice(0, 80), label: '跳过此项', description: '不提交这个可选字段' });
-  const hasChoices = options.length > (required ? 0 : 1);
-  row.ui = {
-    id: `kimi_field_${fieldIndex}`.slice(0, 80), header: title.slice(0, 80),
-    question: [message, title, description].filter(Boolean).join('\n').slice(0, 1000),
-    answerMode: type === 'array' ? 'multiple' : (hasChoices || !required ? 'single' : 'text'),
-    allowOther: !hasChoices && !required, options,
-  };
-  return row;
-}
-
-function kimiAcpElicitationValue(row, answers) {
-  const answer = (answers || []).find(item => item && item.questionId === row.ui.id);
-  // need / limit: the rule that the value breaks. The person reads it in plain words (question.value_invalid).
-  const wrong = (text, need, limit) => Object.assign(kimiAcpRequestError(-32602, `${row.key} ${text}`), { need, limit });
-  if (!answer || typeof answer !== 'object') {
-    if (!row.required) return { present: false };
-    throw wrong('is required', 'required');
-  }
-  const selected = Array.isArray(answer && answer.selectedOptionIds) ? answer.selectedOptionIds : [];
-  if (selected.includes(row.skipId.slice(0, 80))) return { present: false };
-  let value;
-  if (row.type === 'array') value = selected.filter(id => row.values.has(id)).map(id => row.values.get(id));
-  else if (selected.length && row.values.has(selected[0])) value = row.values.get(selected[0]);
-  else value = String(answer && answer.otherText || (answer && answer.answer && answer.answer[0]) || '');
-  if (row.type !== 'array' && row.values.size && !selected.some(id => row.values.has(id))) {
-    throw wrong('must use one of the offered values', 'choice');
-  }
-  const schema = row.schema || {};
-  if (row.type === 'number' || row.type === 'integer') {
-    const number = Number(value);
-    if (!Number.isFinite(number) || (row.type === 'integer' && !Number.isInteger(number))) throw wrong(`must be a valid ${row.type}`, row.type);
-    if (schema.minimum != null && number < Number(schema.minimum)) throw wrong('is below its minimum', 'min', schema.minimum);
-    if (schema.maximum != null && number > Number(schema.maximum)) throw wrong('exceeds its maximum', 'max', schema.maximum);
-    value = number;
-  } else if (row.type === 'string') {
-    value = String(value);
-    if (schema.minLength != null && value.length < Number(schema.minLength)) throw wrong('is shorter than minLength', 'minLength', schema.minLength);
-    if (schema.maxLength != null && value.length > Number(schema.maxLength)) throw wrong('exceeds maxLength', 'maxLength', schema.maxLength);
-    if (schema.pattern) { let pattern; try { pattern = new RegExp(String(schema.pattern)); } catch { pattern = null; } if (pattern && !pattern.test(value)) throw wrong('does not match the requested pattern', 'pattern', String(schema.pattern).slice(0, 80)); }
-    if (schema.format === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) throw wrong('must be an email address', 'email');
-    if (schema.format === 'uri') { try { new URL(value); } catch { throw wrong('must be a URI', 'uri'); } }
-    if (schema.format === 'date' && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(`${value}T00:00:00Z`)))) throw wrong('must be a date', 'date');
-    if (schema.format === 'date-time' && Number.isNaN(Date.parse(value))) throw wrong('must be a date-time', 'datetime');
-  } else if (row.type === 'boolean') {
-    if (value !== true && value !== false) throw wrong('must be a boolean', 'choice');
-  } else if (row.type === 'array') {
-    if (schema.minItems != null && value.length < Number(schema.minItems)) throw wrong('has too few selections', 'minItems', schema.minItems);
-    if (schema.maxItems != null && value.length > Number(schema.maxItems)) throw wrong('has too many selections', 'maxItems', schema.maxItems);
-  }
-  return { present: true, value };
-}
-
-// Asked before the answer is settled (04 `check`): a wrong value used to end the whole form while the page said that it was answered.
-function kimiAcpFormRefusal(rows, answers) {
-  for (const row of rows) {
-    try { kimiAcpElicitationValue(row, answers); }
-    catch (error) { return { ok: false, reason: 'value_invalid', message: error.message, params: { field: row.ui.header, need: error.need, ...(error.limit == null ? {} : { limit: error.limit }) } }; }
-  }
-  return null;
-}
-
+const KIMI_FORM_WORDS = Object.freeze({ id: 'kimi', yes: '是', no: '否', skip: '跳过此项', skipAbout: '不提交这个可选字段', default: '默认值：', oneOf: '从这些里选，打字填写：' });
 async function handleKimiAcpElicitation(params, context, requestMeta) {
   const mode = String(params && params.mode || 'form');
   const message = String(params && params.message || 'Kimi 需要你的输入。');
@@ -1903,8 +1820,7 @@ async function handleKimiAcpElicitation(params, context, requestMeta) {
       if (selected !== 'open') return { action: selected === 'decline' ? 'decline' : 'cancel' };
       try {
         // 异步启动失败(ENOENT/EPERM)也要落进下面的 catch 回 -32000,而不是成为 uncaughtException 带崩服务。
-        const open = buildOpenSpawn(url.href);
-        const started = await spawnDetachedChecked(open.command, open.args, { detached: true, windowsHide: false, stdio: 'ignore' });
+        const started = await openWebAddress(url.href);
         if (!started.ok) throw new Error(started.error);
       }
       catch (error) { throw kimiAcpRequestError(-32000, `Unable to open elicitation URL: ${error && error.message || error}`); }
@@ -1912,21 +1828,19 @@ async function handleKimiAcpElicitation(params, context, requestMeta) {
       return { action: 'accept' };
     }
     if (mode !== 'form') throw kimiAcpRequestError(-32602, `Unsupported elicitation mode: ${mode}`);
-    const requested = params && params.requestedSchema && typeof params.requestedSchema === 'object' ? params.requestedSchema : {};
-    const required = new Set(Array.isArray(requested.required) ? requested.required.map(String) : []);
-    const properties = Object.entries(requested.properties && typeof requested.properties === 'object' ? requested.properties : {});
-    if (properties.length > 60) throw kimiAcpRequestError(-32602, 'Elicitation form exceeds the 60-field Ruyi limit');
-    const rows = properties.map(([key, schema], index) => kimiAcpElicitationQuestion(key, schema || {}, required.has(key), message, index));
+    const rows = QuestionForm.read(params && params.requestedSchema, message, KIMI_FORM_WORDS);
+    if (rows.length > 60) throw kimiAcpRequestError(-32602, 'Elicitation form exceeds the 60-field Ruyi limit');
     const content = Object.create(null);
     for (let start = 0; start < rows.length; start += 3) {
       const batch = rows.slice(start, start + 3);
       const answer = await awaitKimiAcpWithSignal(requestUserQuestion(
         context.session.id, String(params.toolCallId || makeId('kimi_elicitation')), batch.map(row => row.ui),
-        context.onEvent, context.config.questionTimeoutMs, context.state.assistantText, { reg: context.reg, owner: context.reg?.executionOwner, signal: requestMeta?.signal, check: answer => kimiAcpFormRefusal(batch, answer.answers) }
+        context.onEvent, context.config.questionTimeoutMs, context.state.assistantText, { reg: context.reg, owner: context.reg?.executionOwner, signal: requestMeta?.signal, check: answer => QuestionForm.refusal(batch, answer.answers) }
       ), requestMeta && requestMeta.signal);
       if (!answer || answer.ok === false) return { action: 'cancel' };
       for (const row of batch) {
-        const result = kimiAcpElicitationValue(row, answer.answers);
+        let result;
+        try { result = QuestionForm.value(row, answer.answers); } catch (error) { throw kimiAcpRequestError(-32602, error.message); }
         if (result.present) content[row.key] = result.value;
       }
     }

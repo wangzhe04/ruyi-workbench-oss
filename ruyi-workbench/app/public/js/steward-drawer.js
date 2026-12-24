@@ -5,6 +5,7 @@ import { getLocale } from './i18n.js';
 import { appendRunFaults, appendResourceReadHealth, validProjectedRunHealth, validExecutionSnapshot, validExecutionObservation } from './run-health.js';
 // 失败常常是 409 的结构化信封，直接 String() 会把整个 JSON 打进抽屉那行小字，所以要 apiErrorInfo。
 import { apiErrorInfo } from './net.js';
+import { questionText } from './direct-question.js';
 import { acceptanceItems, acceptanceRecorded, activeAcceptanceIndex, taskProgress, elapsedLabel, stewardAskText, stewardWaitText, threadAwaitingReview, threadIsBlank, threadShownTitle } from './thread-facts.js';
 import { describeTurnActivity } from './turn-activity.js';
 // 121-K2b（34 号文 §6.2）：线上事件名的那一份登记表（与 13r 的显式登记一一对拍，不各写一遍）。
@@ -185,7 +186,7 @@ export const STEWARD_ASK_PENDING_KINDS = Object.freeze(['question', 'permission'
 export function asksYouFrom({ pending = null, rowAsksYou = null, lastAssistantText = '', live = false, translate = null } = {}) {
   if (pending && String(pending.type) === 'question') {
     const questions = (Array.isArray(pending.questions) ? pending.questions : [])
-      .map(q => String((q && (q.question || q.title)) || '').trim()).filter(Boolean);
+      .map(q => questionText(q).trim()).filter(Boolean);
     return {
       kind: 'question',
       questionId: String(pending.id || ''),
@@ -266,11 +267,11 @@ export function stewardThreadToolLabel(tool, t = key => key) {
 // 右栏的卡不另做一张表：不止一问、选项摆不下、可以多选的题，去答题窗口里答（哪种引擎都一样）。那一句话的框只给收得下话的题。
 export function questionNeedsWindow(pending) {
   const questions = Array.isArray(pending && pending.questions) ? pending.questions : [], only = questions[0] || {};
-  return questions.length > 1 || (only.options || []).length > STEWARD_QUICK_REPLIES_MAX || only.answerMode === 'multiple' || only.multiSelect === true;
+  return questions.length > 1 || Boolean(only.from) || (only.options || []).length > STEWARD_QUICK_REPLIES_MAX || only.answerMode === 'multiple' || only.multiSelect === true;
 }
 export function questionTakesWords(pending) {
   const questions = Array.isArray(pending && pending.questions) ? pending.questions : [];
-  return !questions.length || questions.length === 1 && (questions[0].allowOther !== false || questions[0].answerMode === 'text');
+  return !questions.length || questions.length === 1 && !questions[0].from && (questions[0].allowOther !== false || questions[0].answerMode === 'text');
 }
 export function quickRepliesFor({ pending = null, lastAssistantText = '', state = '', t = key => key } = {}) {
   const label = key => String(t(key));

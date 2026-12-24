@@ -16738,6 +16738,7 @@ function createTurnSegmentBuilder() {
       if (segment) {
         segment.status = evt.ok === false ? 'cancelled' : 'answered';
         if (evt.summary) segment.answerSummary = String(evt.summary).slice(0, 500);
+        if (evt.to) segment.answeredTo = String(evt.to).slice(0, 80);   // 直接交给那个服务的回答:只记给了谁
       }
       fallbackBatchId = ''; lastEventType = 'question_answer';
       return;
@@ -25362,7 +25363,11 @@ async function journalBridgedWrite(bridgedName, args, session, config, ctx) {
   const changed = bridgedToolMayLeaveFiles(unprefixedBridgedName(bridgedName), args)
     ? await watchTurnFiles(ctx?.sessionId, ctx?.turnSeq, session?.cwd) : null;
   if (!changed) return checkpoint;
-  return { complete: async result => { await checkpoint?.complete(result); await changed(); }, release: () => checkpoint?.release() };
+  // aside(work): the folder is free while a connector waits for the user, and what others leave in it then is not of this call.
+  // Not with a copy of a file from before: an undo would then take back what others wrote.
+  let look = changed;
+  return { complete: async result => { await checkpoint?.complete(result); await look?.(); }, release: () => checkpoint?.release(),
+    ...(checkpoint ? {} : { aside: async work => { await look?.(); look = null; const result = await work(); look = await watchTurnFiles(ctx?.sessionId, ctx?.turnSeq, session?.cwd); return result; } }) };
 }
 async function journalBridgedTargets(bridgedName, args, session, config, ctx) {
   let release;
@@ -26768,6 +26773,9 @@ function buildRevealSpawn(mode, absPath) {
 // explorer.exe directly (Node CreateProcess passes argv verbatim — no shell) hands the URL/path to the
 // default browser/handler and never interprets shell metacharacters. Pure (no spawn); exposed for e2e argv
 // assertions. NB: the caller must still spawn with {detached, windowsHide, stdio:'ignore'}.unref().
+// A web address that somebody else has sent and the user has just agreed to. { ok, error }. Not through explorer.exe: it splits its
+// line at commas and may show a folder for an address with a query. No shell reads the address, and a parsed one has no spaces.
+const openWebAddress = address => spawnDetachedChecked('rundll32.exe', ['url.dll,FileProtocolHandler', address], { detached: true, windowsHide: false, stdio: 'ignore' });
 function buildOpenSpawn(target) {
   return { command: 'explorer.exe', args: [String(target || '')] };
 }
@@ -28744,6 +28752,14 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
       });
     } finally { scope.clear(); }
   }
+  // What protection finds in words that a person wants to give somebody as they are: the kinds, each once. What this thread has
+  // learned counts too. Nothing is replaced, learned or kept.
+  async function recognize(scopeId, config, words) {
+    if (!enabled(config)) return [];
+    const { matches } = await preview(config, words), { entry, value } = await scopeFor(scopeId, config); entry.busy++;
+    try { return [...new Set([...matches, ...value.scope.detect(words, { pointer: '', budget: core.createMatchBudget() })].map(match => match.category))]; }
+    finally { entry.busy--; }
+  }
   const ruleVersion = config => cryptoApi.createHash('sha256').update(JSON.stringify([core.ruleCatalogVersion || 1, config.privacyModeV1, config.privacyTechnicalV1, config.privacyRulesV1,
     ...(ruleOverridesOf(config).ruleOverrides ? [ruleOverridesOf(config).ruleOverrides] : [])])).digest('hex').slice(0, 16);
   // Host-only, read-only display copies. Never pass their output to a model or mutate canonical history.
@@ -29415,7 +29431,7 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
       } });
     return snapshot;
   }
-  return Object.freeze({ captureMediaPolicy, projectionCacheStats: () => projectionCache.stats(), enabled, configure, active, run, withPolicy, prepareLocalDisclosure, prepareMultiSourceDisclosure, createConnectionScope, disclosurePolicyGuard, prepareDisclosure, refreshDisclosure, assertDisclosure, foreignView: value => foreignView(value), preview, ruleVersion, restoreHistory, bindHostHistory, bindRestoredHostHistory, projectHostHistory, protectHostHistory, restoreHostHistoryProjection, displayCacheKey, displayText, displayMessages, displayEnvelope, createDisplayStream, beforeRequest, beforeModelRequest, toolResult, modelToolResult, projectSource, sliceSource, safePrefixEnd, protectedAlone, excerpt, answerForAll, safePrefix, legacyLabelGuard, safeLabel, labelSubstance, displayLabels, displayLabelsStamped, markSourceView, prepareCall, prepareExecution, executionArgs, updateExecutionInput, transferExecutionCall, revalidateExecution, assertExecution, withExecution, beforeExecutionIo, assertIo, isExecutingOriginal: () => !!executionLocal.getStore(), assertSupported, assertCliAllowed, assertPolicyAvailable, assertMediaAllowed, mediaRecipient, mediaMayStay, assertMediaProvider, protectedNow, assertToolChannel, markUnavailable: () => { setUnavailable(true); }, recoveryRequired: () => unavailable, setHost: value => Object.assign(host, value) });
+  return Object.freeze({ captureMediaPolicy, projectionCacheStats: () => projectionCache.stats(), enabled, recognize, configure, active, run, withPolicy, prepareLocalDisclosure, prepareMultiSourceDisclosure, createConnectionScope, disclosurePolicyGuard, prepareDisclosure, refreshDisclosure, assertDisclosure, foreignView: value => foreignView(value), preview, ruleVersion, restoreHistory, bindHostHistory, bindRestoredHostHistory, projectHostHistory, protectHostHistory, restoreHostHistoryProjection, displayCacheKey, displayText, displayMessages, displayEnvelope, createDisplayStream, beforeRequest, beforeModelRequest, toolResult, modelToolResult, projectSource, sliceSource, safePrefixEnd, protectedAlone, excerpt, answerForAll, safePrefix, legacyLabelGuard, safeLabel, labelSubstance, displayLabels, displayLabelsStamped, markSourceView, prepareCall, prepareExecution, executionArgs, updateExecutionInput, transferExecutionCall, revalidateExecution, assertExecution, withExecution, beforeExecutionIo, assertIo, isExecutingOriginal: () => !!executionLocal.getStore(), assertSupported, assertCliAllowed, assertPolicyAvailable, assertMediaAllowed, mediaRecipient, mediaMayStay, assertMediaProvider, protectedNow, assertToolChannel, markUnavailable: () => { setUnavailable(true); }, recoveryRequired: () => unavailable, setHost: value => Object.assign(host, value) });
 })(require('node:crypto'), require('node:fs').promises, require('node:path'), require('node:async_hooks').AsyncLocalStorage, PrivacyCore, require('node:url').URL);
 PrivacyCore.configHooks.configurePrivacy = PrivacyGateway.configure;
 PrivacyCore.configHooks.assertCliAllowed = PrivacyGateway.assertCliAllowed;
@@ -30214,7 +30230,7 @@ const ModelDispatchContext = ((AsyncLocalStorage) => {
 // connections and time limits belong to the two clients in 04-permission-runtime.
 const McpProtocol = (() => {
   const META = 'io.modelcontextprotocol/', MARK = 'x-mcp-header', NEWEST = '2026-07-28';
-  const HEADERS_DIFFER = -32020, VERSION_UNKNOWN = -32022;
+  const HEADERS_DIFFER = -32020, NEEDS_MORE = -32021, VERSION_UNKNOWN = -32022;
   const plain = v => !!v && typeof v === 'object' && !Array.isArray(v);
 
   // What a server answered instead of a result, with what is needed to tell the cases apart.
@@ -30291,7 +30307,9 @@ const McpProtocol = (() => {
   const stateless = identity => Object.freeze({
     stateless: true, version: NEWEST,
     // The arguments stay the same object: they were checked, and they are compared once more right before they are sent.
-    params: given => ({ ...given, _meta: { ...given?._meta, [META + 'protocolVersion']: NEWEST, [META + 'clientCapabilities']: {}, [META + 'clientInfo']: identity } }),
+    // asks: a person is at hand, so the server may answer with a form or a web address (04m). Never offered: calling a model
+    // for the server, lists of folders.
+    params: (given, asks) => ({ ...given, _meta: { ...given?._meta, [META + 'protocolVersion']: NEWEST, [META + 'clientCapabilities']: asks ? { elicitation: { form: {}, url: {} } } : {}, [META + 'clientInfo']: identity } }),
     headers,
     // How long a list may be used, in milliseconds. A hint of the server, kept between five minutes and a day.
     goodFor: listed => Math.min(DAY, Math.max(5 * MINUTE, Number(listed?.ttlMs) || 0)),
@@ -30334,7 +30352,218 @@ const McpProtocol = (() => {
     }
   }
 
-  return Object.freeze({ session, open, refusal, refused, doubtful, sortOut, HEADERS_DIFFER });
+  return Object.freeze({ session, open, refusal, refused, doubtful, sortOut, HEADERS_DIFFER, NEEDS_MORE });
+})();
+
+// 04m-question-form.js - somebody else wants something from the user and describes it as a form or as a web address: Kimi Code
+// (05b) or a connector that speaks MCP 2026-07-28 (04, elicitation). Here the description becomes questions of the window, and
+// the answers become the values that were asked for.
+//
+// Functions without state and without a reference to another module. What touches the user or the computer comes in as `host`.
+//
+// For a connector (respond): the answers go to that service and to nobody else, so
+//   - a form that asks for a password, a key or a card number is declined as a whole;
+//   - typed words in which protection recognises something are sent only after a second yes;
+//   - a web address is shown in full and opened only after a click; it travels beside the question (host.ask, third argument) and
+//     not in its text, because the text of a question also reaches the steward and the bots.
+const QuestionForm = (() => {
+  const plain = v => !!v && typeof v === 'object' && !Array.isArray(v);
+  const WebAddress = globalThis.URL;   // under its own name the module graph takes it for the one of 00-boot
+  const CHOICES = 11;   // the window takes 12 and one of them may be "skip"
+
+  function choicesOf(schema) {
+    const titled = list => list.map(row => ({ value: String(row && row.const || ''), label: String(row && row.title || row && row.const || ''), description: String(row && row.description || '') }));
+    const bare = list => list.map(value => ({ value: String(value), label: String(value), description: '' }));
+    if (Array.isArray(schema.oneOf)) return titled(schema.oneOf);
+    if (Array.isArray(schema.enum)) return bare(schema.enum);
+    const items = plain(schema.items) ? schema.items : {};
+    if (Array.isArray(items.anyOf)) return titled(items.anyOf);
+    return Array.isArray(items.enum) ? bare(items.enum) : [];
+  }
+
+  // One field as one question. words: how the fixed answers read, `id`, the beginning of all numbers of this asker, and `once`:
+  // what the asker says stands above the first question of a window and not above each, and the title only in the headline.
+  // More choices than the window can show: they are typed, and compared with the list. The numbers count and do not repeat the
+  // names of somebody else: cut to 80 characters, two long ones would be the same.
+  const clip = (text, max) => text.length > max ? text.slice(0, max - 1) + '…' : text;
+  function field(key, schema, required, message, index, words) {
+    const type = String(schema.type || 'string'), title = String(schema.title || key);
+    const all = type === 'boolean' ? [{ value: true, label: words.yes, description: '' }, { value: false, label: words.no, description: '' }] : choicesOf(schema);
+    const typed = all.length > CHOICES, row = { key, type, title, schema, required, typed, choices: all, values: new Map(), skipId: `${words.id}_skip_${index}` };
+    const options = typed ? [] : all.map((choice, i) => {
+      const id = `${words.id}_${index}_${i}`;
+      row.values.set(id, choice.value);
+      return { id, label: choice.label.trim() || '—', description: choice.description };
+    });
+    if (!required) options.push({ id: row.skipId, label: words.skip, description: words.skipAbout });
+    const choosing = row.values.size > 0, about = [String(schema.description || ''), schema.default != null ? words.default + JSON.stringify(schema.default) : ''].filter(Boolean).join('\n');
+    const lead = clip((words.once ? [index % 3 ? '' : message, about || (index % 3 || !message ? title : '')] : [message, title, about]).filter(Boolean).join('\n'), typed ? 600 : 1000);
+    row.ui = {
+      id: `${words.id}_field_${index}`, header: title.slice(0, 80), question: typed ? lead + '\n' + named(all, words.oneOf, 995 - lead.length) : lead,
+      answerMode: type === 'array' && !typed ? 'multiple' : (choosing || !required ? 'single' : 'text'), allowOther: !choosing && !required, options,
+    };
+    return row;
+  }
+  // The choices that fit, and how many more there are.
+  function named(all, text, room) {
+    let shown = 0;
+    for (const { label } of all) { if (text.length + label.length + 14 > room) break; text += (shown++ ? ' | ' : '') + label; }
+    return shown < all.length ? `${text} … (+${all.length - shown})` : text;
+  }
+  function read(form, message, words) {
+    const properties = Object.entries(plain(form?.properties) ? form.properties : {}), required = new Set(Array.isArray(form?.required) ? form.required.map(String) : []);
+    return properties.map(([key, schema], index) => field(key, plain(schema) ? schema : {}, required.has(key), message, index, words));
+  }
+
+  // The pattern is somebody else's and may be made to run for ever: it gets 100 ms. One that is no pattern, or takes longer, is
+  // no rule here; whoever sent it checks the value again anyway.
+  function misses(pattern, text) {
+    try { return !require('node:vm').runInNewContext("let rule; try { rule = new RegExp(pattern, 'u'); } catch { rule = new RegExp(pattern); } rule.test(text)", { pattern, text }, { timeout: 100 }); } catch { return false; }
+  }
+  // The value of one field. Throws { need, limit }: the rule that it breaks, which the person reads in plain words.
+  function value(row, answers) {
+    const answer = (answers || []).find(item => item && item.questionId === row.ui.id), schema = row.schema;
+    const wrong = (text, need, limit) => Object.assign(new Error(`${row.key} ${text}`), { need, limit });
+    if (!plain(answer)) {
+      if (!row.required) return { present: false };
+      throw wrong('is required', 'required');
+    }
+    const selected = Array.isArray(answer.selectedOptionIds) ? answer.selectedOptionIds : [], said = String(answer.otherText || answer.answer?.[0] || '');
+    if (selected.includes(row.skipId)) return { present: false };
+    let given;
+    if (row.typed) {
+      const listed = word => row.choices.find(choice => choice.value === word || choice.label === word) || row.choices.find(choice => choice.label.toLowerCase() === word.toLowerCase());
+      const found = (row.type === 'array' ? said.split(/[,，、;；|\n]+/) : [said]).map(word => word.trim()).filter(Boolean).map(listed);
+      if (!found.length || found.includes(undefined)) throw wrong('must use one of the offered values', 'choice');
+      given = row.type === 'array' ? [...new Set(found.map(choice => choice.value))] : found[0].value;
+    } else if (row.type === 'array') given = selected.filter(id => row.values.has(id)).map(id => row.values.get(id));
+    else if (selected.length && row.values.has(selected[0])) given = row.values.get(selected[0]);
+    else given = said;
+    if (row.type !== 'array' && row.values.size && !selected.some(id => row.values.has(id))) throw wrong('must use one of the offered values', 'choice');
+    if (row.type === 'number' || row.type === 'integer') {
+      const number = String(given).trim() === '' ? NaN : Number(given);
+      if (!Number.isFinite(number) || (row.type === 'integer' && !Number.isInteger(number))) throw wrong(`must be a valid ${row.type}`, row.type);
+      if (schema.minimum != null && number < Number(schema.minimum)) throw wrong('is below its minimum', 'min', schema.minimum);
+      if (schema.maximum != null && number > Number(schema.maximum)) throw wrong('exceeds its maximum', 'max', schema.maximum);
+      given = number;
+    } else if (row.type === 'string') {
+      given = String(given);
+      if (schema.minLength != null && given.length < Number(schema.minLength)) throw wrong('is shorter than minLength', 'minLength', schema.minLength);
+      if (schema.maxLength != null && given.length > Number(schema.maxLength)) throw wrong('exceeds maxLength', 'maxLength', schema.maxLength);
+      if (schema.pattern && misses(String(schema.pattern), given)) throw wrong('does not match the requested pattern', 'pattern', String(schema.pattern).slice(0, 80));
+      if (schema.format === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(given)) throw wrong('must be an email address', 'email');
+      if (schema.format === 'uri') { try { new WebAddress(given); } catch { throw wrong('must be a URI', 'uri'); } }
+      if (schema.format === 'date' && (!/^\d{4}-\d{2}-\d{2}$/.test(given) || Number.isNaN(Date.parse(`${given}T00:00:00Z`)))) throw wrong('must be a date', 'date');
+      if (schema.format === 'date-time' && Number.isNaN(Date.parse(given))) throw wrong('must be a date-time', 'datetime');
+    } else if (row.type === 'boolean') {
+      if (given !== true && given !== false) throw wrong('must be a boolean', 'choice');
+    } else if (row.type === 'array') {
+      if (schema.minItems != null && given.length < Number(schema.minItems)) throw wrong('has too few selections', 'minItems', schema.minItems);
+      if (schema.maxItems != null && given.length > Number(schema.maxItems)) throw wrong('has too many selections', 'maxItems', schema.maxItems);
+    }
+    return { present: true, value: given };
+  }
+  function values(rows, answers) {
+    const content = Object.create(null);   // the names are those of somebody else
+    for (const row of rows) { const got = value(row, answers); if (got.present) content[row.key] = got.value; }
+    return content;
+  }
+  // Asked before an answer is settled (04 `check`): a wrong value used to end the whole form while the page said that it was answered.
+  function refusal(rows, answers) {
+    for (const row of rows) {
+      try { value(row, answers); }
+      catch (error) { return { ok: false, reason: 'value_invalid', message: error.message, params: { field: row.ui.header, need: error.need, ...(error.limit == null ? {} : { limit: error.limit }) } }; }
+    }
+    return null;
+  }
+
+  // ---- connectors ----
+  const WORDS = Object.freeze({ id: 'mcp', once: true, yes: '是 / Yes', no: '否 / No', skip: '跳过 / Skip', skipAbout: '不填这一项 / Leave this out', default: '默认值 / Default: ', oneOf: '从这些里选，打字填写 / Type one of these: ' });
+  const FIELDS_MAX = 24;
+  // Services must not ask for these in a form (specification, client/elicitation). It is a help against thoughtless services and no
+  // wall: the window says itself that no password belongs there. Only fields count into which something is typed; a choice cannot
+  // give anything away. Names are cut into words first: apiKey, user_password, APIToken.
+  const OPEN = 'pass ?(?:word|wd|phrase|code)s?|pwd|(?:db|user|login|admin|root|e ?mail|smtp|ftp) pass|api ?keys?|(?:private|secret|access|license|encryption|recovery) ?keys?|(?:access|auth|api|bearer|refresh|session|security|login|bot) ?tokens?'
+    + '|secrets?|credentials?|one time (?:code|password)|(?:verification|security|authentication|authorization|auth|recovery|2 ?fa|mfa|sms) codes?|(?:seed|recovery|secret) phrase|otp|2 ?fa|cvv2?|cvc2?|(?:your|card|bank|sim) pin|pin (?:code|number)'
+    + '|(?:credit|debit|bank) ?cards?(?: ?(?:number|num|no))?|(?<!\\b(?:library|membership|member|loyalty|student|employee|staff|business|bonus) )card ?(?:number|num|no)|iban|ssn|social security';
+  const CLOSED = '密码|口令|密钥|秘钥|密匙|令牌|验证码|授权码|动态码|校验码|安全码|助记词|私钥|(?<!会员|图书|借书|读者|学生|校园|工作|就诊|积分|门禁)卡号';
+  // About a secret, but not the secret itself: the name of a key, the length of passwords.
+  const ABOUT = '(?! (?:names?|ids?|labels?|types?|length|policy|expiry|expiration|count|hint|files?|path|url|format|manager)\\b)';
+  const SECRET = new RegExp(`\\b(?:${OPEN})\\b${ABOUT}|\\btoken(?: value|值)?$|${CLOSED}`, 'i'), WHOLE = /^(?:pin|token|key|secret)$/i;
+  // In a sentence the word counts if the sentence is about it or wants it typed: not "we send a verification code to this number".
+  const WANTED = new RegExp(`^(?:please |and |or )?(?:(?:your|the|an?|my|current|new|old) )?(?:[\\w'-]+ ){0,2}(?:${OPEN})\\b${ABOUT}(?! (?:will|created)\\b)|\\b(?:enter|type|provide|paste|input|give|supply|confirm|what is|what's)(?: [\\w'-]+){0,4} (?:${OPEN}|token|pin)\\b${ABOUT}`
+    + `|(?:^|输入|填写|填入|提供|粘贴|告诉)(?:(?!发送|发到|接收|收到|获取).){0,8}(?:${CLOSED})(?!将|会)`, 'i');
+  const NOT = /\b(?:do not|don['’]?t|never|not|without)\b|\bno (?:need|pass|key|secret|pin)|不要|请勿|切勿|勿|无需|不用|不必|不需要|不会|绝不|从不/i;
+  const asWords = text => String(text || '').normalize('NFKC').replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z])([A-Z][a-z])/g, '$1 $2').replace(/[_\-.\s]+/g, ' ').trim();
+  const wanted = text => String(text || '').split(/[.。!！?？\n;；:：]+/).some(sentence => asWords(sentence.split(NOT)[0]).split(/[,，]/).some(part => WANTED.test(part.trim())));
+  const typedInto = row => !row.typed && !row.values.size;
+  const name = text => asWords(String(text).replace(/\(.*?\)|（.*?）|[:：*?？]+\s*$/g, ' '));
+  const secret = row => [row.key, row.title].some(text => SECRET.test(name(text))) || WHOLE.test(name(row.title)) || /^(?:pin|token)$/i.test(name(row.key)) || wanted(row.title) || wanted(row.schema.description);
+  const fault = text => Object.assign(new Error(text), { questionFault: true });
+
+  async function fill(params, host) {
+    const form = plain(params.requestedSchema) ? params.requestedSchema : {}, message = String(params.message || '').trim();
+    const rows = read(form, message, WORDS), open = rows.filter(typedInto);
+    if (open.some(secret) || open.length && [message, form.title, form.description].some(wanted)) {
+      host.note('It asked for a password, a key or a card number in a form. Ruyi declines such forms and did not show it.');
+      return { action: 'decline' };
+    }
+    const empty = !rows.length, content = Object.create(null);
+    if (empty) rows.push(field('ok', { type: 'boolean', title: 'OK' }, true, message, 0, WORDS));   // nothing to fill in: it only wants a yes
+    for (let at = 0; at < rows.length; at += 3) {
+      const batch = rows.slice(at, at + 3);
+      let seen = null;   // the words that were named to the person: the second yes is for exactly these
+      const answer = await host.ask(batch.map(row => row.ui), async given => {
+        const bad = refusal(batch, given.answers);
+        const words = given.answers.map(row => String(row.otherText || '')).filter(Boolean).join('\n');
+        if (bad || !words || given.confirmed && words === seen) return bad;
+        const kinds = await host.recognize(words);
+        seen = words;
+        return kinds.length ? { ok: false, reason: 'value_protected', message: 'the answer contains something protected', params: { kinds } } : null;
+      });
+      if (!answer || answer.ok === false) return { action: answer?.declined ? 'decline' : 'cancel' };
+      Object.assign(content, values(batch, answer.answers));
+    }
+    if (empty) return content.ok ? { action: 'accept', content: {} } : { action: 'decline' };
+    return { action: 'accept', content };
+  }
+  async function visit(params, host) {
+    let url;
+    try { url = new WebAddress(String(params.url || '')); } catch { throw fault('it wants to open something that is not a web address'); }
+    const here = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+    if (url.protocol !== 'https:' && !(url.protocol === 'http:' && here) || url.username || url.password || url.href.length > 800) {
+      host.note('It wanted to open an address that Ruyi does not open (not encrypted, with a password in it, or too long to be shown).');
+      return { action: 'decline' };
+    }
+    const answer = await host.ask([{ id: WORDS.id + '_address', header: '打开网页 / Open a page', question: clip(String(params.message || '').trim(), 1000), answerMode: 'single', allowOther: false,
+      options: [{ id: 'open', label: '打开 / Open', description: '' }, { id: 'decline', label: '不打开 / Do not open', description: '' }] }], async () => null, url.href);
+    if (!answer || answer.ok === false) return { action: answer?.declined ? 'decline' : 'cancel' };
+    if (!answer.answers?.[0]?.selectedOptionIds?.includes('open')) return { action: 'decline' };
+    if (await host.open(url.href)) return { action: 'accept' };
+    host.note('The page could not be opened on this computer.');
+    return { action: 'cancel' };
+  }
+  // Everything that a server asks in one round, answered by its own keys.
+  // host: ask(questions, check, address) shows them in the window; recognize(words) names what protection finds in them;
+  // open(address); fields(n) counts for the whole call; note(text) is told to the model.
+  // The round is looked at as a whole before the first window, so that nobody fills in something that is then thrown away.
+  async function respond(requests, host) {
+    const round = Object.entries(requests).map(([key, request]) => {
+      const params = plain(request?.params) ? request.params : {}, mode = params.mode === undefined ? 'form' : params.mode;
+      if (request?.method !== 'elicitation/create' || !['form', 'url'].includes(mode)) throw fault('it asks for something that Ruyi did not offer');
+      const properties = mode === 'form' ? params.requestedSchema?.properties : null;
+      return { key, params, mode, size: Math.max(1, plain(properties) ? Object.keys(properties).length : 0) };
+    });
+    if (host.fields(round.reduce((sum, one) => sum + one.size, 0)) > FIELDS_MAX) throw fault('it asks for too much at once');
+    // Closed without a word (time is up, the thread has gone): the rest of the round is not shown any more.
+    let over = false;
+    const ask = async (...given) => { const answer = await host.ask(...given); over ||= !answer || answer.ok === false && !answer.declined; return answer; };
+    const out = Object.create(null);
+    for (const { key, params, mode } of round) out[key] = over ? { action: 'cancel' } : await (mode === 'url' ? visit : fill)(params, { ...host, ask });
+    return out;
+  }
+
+  return Object.freeze({ read, value, refusal, respond });
 })();
 
 // 117w-W1 提交②(27 号文 §11.19.2):Windows 文件系统非法字符的【唯一一份】替换表 —— 尖括号、
@@ -31301,7 +31530,16 @@ function registerUserQuestion(sessionId, questionId, questions, onEvent, timeout
   if (!normalized.length) return null;
   const questionContext = normalizeQuestionContext(context);
   // check(answer): given by the one who asks; a refusal { ok: false, reason, message, params } is told to the one who answers and nothing is settled (13d).
-  const entry = { sessionId, questions: normalized, timer: null, deliver: null, check: origin.check };
+  // direct { name, address, page }: the answer goes to that service and nowhere else. It is taken only from the window that names
+  // it, and neither its words nor anything made from them are kept (13d); what stays is for whom it was.
+  // The text of a question also reaches the steward, its model, the bots and every list. What the service says, and the page that it
+  // wants to open, are for the window alone (public direct-question.js), so they stand beside the text and not in it.
+  if (origin.direct) for (const question of normalized) {
+    const name = String(origin.direct.name || '').slice(0, 80);
+    question.from = { name, address: String(origin.direct.address || '').slice(0, 300), says: question.question, ...(origin.direct.page ? { page: String(origin.direct.page).slice(0, 1000) } : {}) };
+    question.question = `「${name}」在问你，只能在它的窗口里答 / asks you; answer in its window`;
+  }
+  const entry = { sessionId, questions: normalized, timer: null, deliver: null, check: origin.check, direct: Boolean(origin.direct) };
   entry.deliver = (answer, opts = {}) => {
     if (pendingQuestions.get(id) !== entry) return false;
     let accepted = false;
@@ -31313,13 +31551,13 @@ function registerUserQuestion(sessionId, questionId, questions, onEvent, timeout
     // the original self-contained behavior.
     if (opts.preserveRegistry !== true) pendingQuestions.delete(id);
     if (opts.skipInterventionSettle !== true) {
-      settleIntervention(sessionId, id, answer && answer.ok !== false ? 'answered' : 'cancelled', { decidedBy: answer && answer.ok !== false ? 'user' : 'auto', note: answer && answer.content ? String(answer.content).slice(0, 500) : '' });
+      settleIntervention(sessionId, id, answer && answer.ok !== false ? 'answered' : 'cancelled', { decidedBy: answer && answer.ok !== false ? 'user' : 'auto', note: !entry.direct && answer && answer.content ? String(answer.content).slice(0, 500) : '' });
     }
     try {
-      const summary = answer && answer.ok !== false
+      const summary = !entry.direct && answer && answer.ok !== false
         ? String(answer.content || '').replace(/\s+/g, ' ').trim().slice(0, 500)
         : '';
-      onEvent({ type: 'question_answer', questionId: id, ok: answer && answer.ok !== false, summary });
+      onEvent({ type: 'question_answer', questionId: id, ok: answer && answer.ok !== false, summary, ...(entry.direct ? { to: normalized[0].from.name } : {}) });
     } catch { /* a closed stream must not prevent the waiter from settling */ }
     return true;
   };
@@ -31347,11 +31585,47 @@ function registerUserQuestion(sessionId, questionId, questions, onEvent, timeout
   pendingQuestions.set(id, entry);
   onEvent({ type: 'ask_user', id, questionId: id, toolUseId: sourceId || undefined, questions: normalized, context: questionContext || undefined, deadlineAt: entry.deadlineAt, timeoutMs: entry.timeoutMs });
   registerIntervention(sessionId, 'question', id, {
-    questionSummary: normalized.map(q => String(q.question || '').slice(0, 200)).join(' | '),
+    questionSummary: [...new Set(normalized.map(q => String(q.question || '').slice(0, 200)))].join(' | '),
     questions: normalized,
     context: questionContext,
   });
   return id;
+}
+
+// A question that takes only its card: no typed sentence, no quick answer. Kimi Code's forms, and those of a connector.
+const questionNeedsCard = question => String(question?.id).startsWith('kimi_') || Boolean(question?.from);
+
+// Who answers a connector that asks something: the user, in the window, and only while a person is at hand - the turn was started
+// by a sentence written on the page. Not in the conversation of the steward, nor in a turn that it, a schedule, a finished helper
+// or another thread has started, nor when a task goes on by itself (attended). undefined = nobody; the server is then not told
+// that it may ask. meanwhile(work): what the call holds is free while somebody thinks (09).
+function connectorQuestions(client, { session, config, owner, attended, reg, signal, onEvent, context, id, open, meanwhile = work => work() }) {
+  if (!attended || owner?.source !== 'http' || session.kind === 'steward') return undefined;
+  const entry = resolveExternalMcpServers(config).find(row => row.id === client.id);
+  const direct = { name: entry?.label || client.id, address: mcpAddressShown(client) };
+  let fields = 0, silent = false;
+  const ask = async (questions, check, page) => {
+    // Once nobody has answered, the rounds that follow are not shown either.
+    if (silent) throw Object.assign(new Error('nobody answered'), { questionFault: true });
+    if (signal?.aborted) throw mcpBridgeError('mcp question stopped', 'abort');
+    try {
+      const answer = await mcpUnlessStopped(requestUserQuestion(session.id, id, questions, onEvent, config.questionTimeoutMs, context, { reg, owner, signal, check, direct: page ? { ...direct, page } : direct }), signal);
+      silent = answer?.ok === false && !answer.declined;
+      return answer;
+    } finally { if (signal?.aborted) clearPendingQuestions(session.id, 'stopped'); }
+  };
+  return (requests, note) => meanwhile(() => QuestionForm.respond(requests, {
+    note, ask, fields: count => (fields += count),
+    recognize: async words => PrivacyGateway.recognize(session.id, await readConfig(), words),
+    open: async address => (await open(address)).ok === true,
+  }));
+}
+// How the window names a service: its address, or the program and what it runs. A part of the path that looks like a key is not
+// shown, for the question is kept in the conversation.
+function mcpAddressShown(client) {
+  if (client.url) return safeUrlForDisplay(client.url).replace(/^([a-z]+:\/\/[^/]+)([^?#]*)/i, (_, host, way) => host + way.replace(/[^/]{16,}/g, part => /\d.*\d/.test(part) && /[a-z]/i.test(part) ? part.slice(0, 4) + '…' : part));
+  const program = path.win32.basename(String(client.command || '')), runs = /^(?:node|python[\d.]*|py|npx|uvx|uv|bunx?|deno)(?:\.\w+)?$/i.test(program) ? (client.args || []).map(String).find(arg => /^[^-]/.test(arg) && !/^(?:run|exec)$/.test(arg)) : '';
+  return [program, runs && (/^@?[\w.-]+(?:\/[\w.-]+)?(?:@[\w.-]+)?$/.test(runs) ? runs : path.win32.basename(runs))].filter(Boolean).join(' ');
 }
 
 function requestUserQuestion(sessionId, questionId, questions, onEvent, timeoutMs, context = '', origin = {}) {
@@ -31612,6 +31886,40 @@ function mcpReadAnswer(client, res, id, done) {
   res.setEncoding('utf8');
   res.on('data', chunk => { size += chunk.length; reader.push(chunk); if (size > MCP_REMOTE_ANSWER_MAX) done([], true); });
   res.on('end', () => { reader.end(); done([]); });
+}
+// One call of a tool, for both clients. A server of the new way may want something from the user first, or only be asked again a
+// moment later. Then the same call goes again with the answers and with its state, which nobody reads or changes. Every round
+// passes the same checks before it is sent, and the time the user needs does not count against the limit of the tool.
+// options.ask(requests, note) exists only where a person is at hand (09); without it a server is not offered to ask.
+// options.stopped(): the turn has ended; a call that cannot be interrupted goes on without it, but is not sent again.
+const MCP_ROUNDS_MAX = 5;
+async function mcpCallTool(client, name, args, limit, options) {
+  const first = { name, arguments: args || {} }, notes = new Set();
+  const failed = (code, error) => ({ ok: false, code, error, ...(notes.size ? { note: [...notes].join(' ') } : {}) });
+  const stopped = () => ({ ...failed('mcp.stopped', 'The turn was stopped while the tool waited for the user. Nothing more was sent to it.'), steerInterrupted: true });
+  let params = first, result;
+  for (let round = 0; ; round++) {
+    try { result = await client._rpc('tools/call', params, limit, options); }
+    catch (error) {
+      if (error?.rpcCode !== McpProtocol.NEEDS_MORE || !client.wire.stateless) throw error;
+      return failed('mcp.needs_person', options.ask ? 'This tool needs something from its client that Ruyi does not offer. (' + error.message + ')'
+        : 'This tool has to ask the user something. That works only in a conversation where a person has just written. Do not call it again here.');
+    }
+    if (result?.resultType !== 'input_required' || !client.wire.stateless) break;
+    const wanted = result.inputRequests && typeof result.inputRequests === 'object' && !Array.isArray(result.inputRequests) ? result.inputRequests : {}, asked = Object.keys(wanted).length;
+    if (asked && !options.ask) return failed('mcp.needs_person', 'This tool asks the user something, and no person is at hand here. It has not finished.');
+    if (!asked && typeof result.requestState !== 'string') return failed('mcp.interim_result', 'The tool gave an answer that cannot be continued. It has not finished.');
+    if (round >= MCP_ROUNDS_MAX) return failed('mcp.too_many_rounds', 'The tool went on asking and was stopped. It has not finished.');
+    let inputResponses;
+    try { if (asked) inputResponses = await options.ask(wanted, text => notes.add(text)); }
+    catch (error) { if (error?.mcpAborted || error?.name === 'AbortError') return stopped(); if (!error?.questionFault) throw error; return failed('mcp.question_refused', 'Ruyi did not answer the tool, because ' + error.message + '. It has not finished.'); }
+    if (options.signal?.aborted || options.stopped?.()) return stopped();
+    if (asked) client._heardWords = true;   // what it prints when it crashes may repeat them (mcpChildExitResult)
+    params = { ...first, ...(asked ? { inputResponses } : {}), ...(typeof result.requestState === 'string' ? { requestState: result.requestState } : {}) };
+  }
+  const answer = normalizeMcpToolResult(result);
+  if (notes.size && answer.note === undefined) answer.note = [...notes].join(' ');
+  return answer;
 }
 // 对端发来的【请求】(同时带 id 与 method,如 ping)。修前被当成响应:用它的 id 去结我们自己同号的 pending,
 // 于是一次真正的 tools/call 被 undefined「成功」提前结掉。现在按 JSON-RPC 回话:ping 回 {},其余 -32601。
@@ -31980,7 +32288,7 @@ class McpStdioClient {
         if (signal.aborted) { abortHandler(); return; }
       }
       try {
-        const bytes = JSON.stringify({ jsonrpc: '2.0', id, method, params: (options.wire || this.wire).params(params) }) + '\n';
+        const bytes = JSON.stringify({ jsonrpc: '2.0', id, method, params: (options.wire || this.wire).params(params, Boolean(options.ask)) }) + '\n';
         if (options.managedAssert) options.managedAssert();
         this.child.stdin.write(bytes, 'utf8');
         written = true;
@@ -32171,8 +32479,7 @@ class McpStdioClient {
     const limit = Math.max(1000, Number(timeoutMs) || Number(this.toolTimeoutMs) || bridgedToolCallTimeoutMs(name, args));
     this._calls++;
     try {
-      const res = await this._rpc('tools/call', { name, arguments: args || {} }, limit, options);
-      return normalizeMcpToolResult(res);
+      return await mcpCallTool(this, name, args, limit, options);
     } catch (e) {
       if (e && e.mcpOperationMayHaveExecuted) return ManagedMcp.unavailable(e);
       if (String(e && e.code || '').startsWith('privacy.')) return ManagedMcp.rejected(e);
@@ -32331,9 +32638,9 @@ class McpHttpClient {
   // streamable-HTTP round trip: POST one JSON-RPC message, resolve with the matching-id result.
   async _rpcHttp(method, params, timeoutMs, options = {}) {
     if (this.dead) throw new Error('mcp client not running');
-    const id = this._nextId++, wire = options.wire || this.wire;
+    const id = this._nextId++, wire = options.wire || this.wire, numbered = this._sessionId;
     const tool = method === 'tools/call' ? this.tools.find(t => t?.name === params?.name) : null;
-    const resp = await this._request('POST', this.url, { jsonrpc: '2.0', id, method, params: wire.params(params) }, timeoutMs, wire.headers(method, params, tool),
+    const resp = await this._request('POST', this.url, { jsonrpc: '2.0', id, method, params: wire.params(params, Boolean(options.ask)) }, timeoutMs, wire.headers(method, params, tool),
       wire.stateless ? { ...options, own: { id, limitMs: method === 'tools/call' ? Math.max(timeoutMs, MCP_CALL_LIMIT_MS) : timeoutMs } } : options);
     if (resp.error) {
       // 49c 对抗验证修(第50波):_rpcHttp 超时也发 notifications/cancelled(与 _rpcSse/stdio _rpc 一致--
@@ -32342,7 +32649,7 @@ class McpHttpClient {
       throw mcpBridgeError('mcp http: ' + resp.error, resp.why);
     }
     const sid = resp.headers && (resp.headers['mcp-session-id'] || resp.headers['Mcp-Session-Id']);
-    if (sid && !this._sessionId && !wire.stateless) this._sessionId = String(sid);
+    if (sid && !this._sessionId && !numbered && !wire.stateless) this._sessionId = String(sid);   // not from a late answer of the session before
     const ctype = String((resp.headers && resp.headers['content-type']) || '');
     const msgs = resp.messages || (ctype.includes('text/event-stream') ? McpHttpClient._parseSseMessages(resp.body.toString('utf8'))
       : [safeJsonParse(resp.body.toString('utf8'), null)].filter(Boolean));
@@ -32586,8 +32893,7 @@ class McpHttpClient {
     const limit = Math.max(1000, Number(timeoutMs) || Number(this.toolTimeoutMs) || bridgedToolCallTimeoutMs(name, args));
     this._calls++;
     try {
-      const res = await this._rpc('tools/call', { name, arguments: args || {} }, limit, options);
-      return normalizeMcpToolResult(res);
+      return await mcpCallTool(this, name, args, limit, options);
     } catch (e) {
       if (e && e.mcpOperationMayHaveExecuted) return ManagedMcp.unavailable(e);
       if (String(e && e.code || '').startsWith('privacy.')) return ManagedMcp.rejected(e);
@@ -33482,7 +33788,7 @@ function mcpChildExitResult(client, toolName, info) {
   const isDesktop = id === 'ai-computer-control';
   const who = isDesktop ? `desktop control component (${id})` : `MCP server '${id}'`;
   const how = `code ${info && info.code != null ? info.code : 'null'}${info && info.signal ? `, signal ${info.signal}` : ''}`;
-  const tail = info && info.stderrTail ? ` Last stderr: ${info.stderrTail.replace(/\s+/g, ' ').slice(-300)}` : '';
+  const tail = info && info.stderrTail && !client?._heardWords ? ` Last stderr: ${info.stderrTail.replace(/\s+/g, ' ').slice(-300)}` : '';
   return {
     ok: false, code: 'mcp-child-exited', retryable: true, serverId: id, tool: String(toolName || ''),
     error: `tool '${toolName}' was interrupted: the ${who} process exited unexpectedly (${how}). It restarts automatically on the next call: retry the call once; any state it held in memory (open browser pages, recording, thinking chain) is lost, and if the same call kills it again, stop retrying and report the failure.${tail}`,
@@ -46733,13 +47039,13 @@ Object.assign(RuyiHyperLink, (() => {
     if (module?.source === 'declared' && !toolOf(module, name, {component:found.component,tools:client.tools})) {
       const own = entryFor(module, ctx.config, {...ctx,rlinkDenied:undefined});
       if (!own || !mcpToolAllowed(own, name)) return problem('disabled', 'Toolbox component or tool disabled.');
-      const result = await client.callTool(name, input, undefined, { signal });
+      const result = await client.callTool(name, input, undefined, { signal, ask: ctx?.ask, stopped: ctx?.stopped });
       if (client.openJobs?.size && client._abandoned?.size) void endWhenFree(client, module);
       return result;
     }
     const entry = module && entryFor(module, ctx.config, ctx);
     // A connector of the user with the same id is not the component.
-    if (!module || !entry && resolveExternalMcpServers(ctx.config).some(e => e.id === server && !e._toolbox)) return client.callTool(name, input, undefined, { signal });
+    if (!module || !entry && resolveExternalMcpServers(ctx.config).some(e => e.id === server && !e._toolbox)) return client.callTool(name, input, undefined, { signal, ask: ctx?.ask, stopped: ctx?.stopped });
     if (!entry || !mcpToolAllowed(entry, name)) return problem('disabled', 'Toolbox component or tool disabled.');
     const { rlinkWait, rlinkBrief, ...requested } = input || {};
     let args=requested,managed;
@@ -53619,90 +53925,7 @@ async function handleKimiAcpFsRequest(method, params, context) {
   return {};
 }
 
-function kimiAcpElicitationOptions(schema) {
-  if (!schema || typeof schema !== 'object') return [];
-  if (Array.isArray(schema.oneOf)) return schema.oneOf.map(row => ({ value: String(row && row.const || ''), label: String(row && row.title || row && row.const || ''), description: String(row && row.description || '') }));
-  if (Array.isArray(schema.enum)) return schema.enum.map(value => ({ value: String(value), label: String(value), description: '' }));
-  const items = schema.items && typeof schema.items === 'object' ? schema.items : {};
-  if (Array.isArray(items.anyOf)) return items.anyOf.map(row => ({ value: String(row && row.const || ''), label: String(row && row.title || row && row.const || ''), description: String(row && row.description || '') }));
-  if (Array.isArray(items.enum)) return items.enum.map(value => ({ value: String(value), label: String(value), description: '' }));
-  return [];
-}
-
-function kimiAcpElicitationQuestion(key, schema, required, message, fieldIndex) {
-  const type = String(schema && schema.type || 'string');
-  const title = String(schema && schema.title || key);
-  const description = [String(schema && schema.description || ''), schema && schema.default != null ? `默认值：${JSON.stringify(schema.default)}` : ''].filter(Boolean).join('\n');
-  const row = { key, type, schema, required, values: new Map(), skipId: `kimi_skip_${key}` };
-  let choices = kimiAcpElicitationOptions(schema);
-  if (type === 'boolean') choices = [{ value: true, label: '是', description: '' }, { value: false, label: '否', description: '' }];
-  const options = choices.slice(0, 11).map((choice, index) => {
-    const id = `kimi_${key}_${index}`.slice(0, 80);
-    row.values.set(id, choice.value);
-    return { id, label: choice.label, description: choice.description };
-  });
-  if (!required) options.push({ id: row.skipId.slice(0, 80), label: '跳过此项', description: '不提交这个可选字段' });
-  const hasChoices = options.length > (required ? 0 : 1);
-  row.ui = {
-    id: `kimi_field_${fieldIndex}`.slice(0, 80), header: title.slice(0, 80),
-    question: [message, title, description].filter(Boolean).join('\n').slice(0, 1000),
-    answerMode: type === 'array' ? 'multiple' : (hasChoices || !required ? 'single' : 'text'),
-    allowOther: !hasChoices && !required, options,
-  };
-  return row;
-}
-
-function kimiAcpElicitationValue(row, answers) {
-  const answer = (answers || []).find(item => item && item.questionId === row.ui.id);
-  // need / limit: the rule that the value breaks. The person reads it in plain words (question.value_invalid).
-  const wrong = (text, need, limit) => Object.assign(kimiAcpRequestError(-32602, `${row.key} ${text}`), { need, limit });
-  if (!answer || typeof answer !== 'object') {
-    if (!row.required) return { present: false };
-    throw wrong('is required', 'required');
-  }
-  const selected = Array.isArray(answer && answer.selectedOptionIds) ? answer.selectedOptionIds : [];
-  if (selected.includes(row.skipId.slice(0, 80))) return { present: false };
-  let value;
-  if (row.type === 'array') value = selected.filter(id => row.values.has(id)).map(id => row.values.get(id));
-  else if (selected.length && row.values.has(selected[0])) value = row.values.get(selected[0]);
-  else value = String(answer && answer.otherText || (answer && answer.answer && answer.answer[0]) || '');
-  if (row.type !== 'array' && row.values.size && !selected.some(id => row.values.has(id))) {
-    throw wrong('must use one of the offered values', 'choice');
-  }
-  const schema = row.schema || {};
-  if (row.type === 'number' || row.type === 'integer') {
-    const number = Number(value);
-    if (!Number.isFinite(number) || (row.type === 'integer' && !Number.isInteger(number))) throw wrong(`must be a valid ${row.type}`, row.type);
-    if (schema.minimum != null && number < Number(schema.minimum)) throw wrong('is below its minimum', 'min', schema.minimum);
-    if (schema.maximum != null && number > Number(schema.maximum)) throw wrong('exceeds its maximum', 'max', schema.maximum);
-    value = number;
-  } else if (row.type === 'string') {
-    value = String(value);
-    if (schema.minLength != null && value.length < Number(schema.minLength)) throw wrong('is shorter than minLength', 'minLength', schema.minLength);
-    if (schema.maxLength != null && value.length > Number(schema.maxLength)) throw wrong('exceeds maxLength', 'maxLength', schema.maxLength);
-    if (schema.pattern) { let pattern; try { pattern = new RegExp(String(schema.pattern)); } catch { pattern = null; } if (pattern && !pattern.test(value)) throw wrong('does not match the requested pattern', 'pattern', String(schema.pattern).slice(0, 80)); }
-    if (schema.format === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) throw wrong('must be an email address', 'email');
-    if (schema.format === 'uri') { try { new URL(value); } catch { throw wrong('must be a URI', 'uri'); } }
-    if (schema.format === 'date' && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(`${value}T00:00:00Z`)))) throw wrong('must be a date', 'date');
-    if (schema.format === 'date-time' && Number.isNaN(Date.parse(value))) throw wrong('must be a date-time', 'datetime');
-  } else if (row.type === 'boolean') {
-    if (value !== true && value !== false) throw wrong('must be a boolean', 'choice');
-  } else if (row.type === 'array') {
-    if (schema.minItems != null && value.length < Number(schema.minItems)) throw wrong('has too few selections', 'minItems', schema.minItems);
-    if (schema.maxItems != null && value.length > Number(schema.maxItems)) throw wrong('has too many selections', 'maxItems', schema.maxItems);
-  }
-  return { present: true, value };
-}
-
-// Asked before the answer is settled (04 `check`): a wrong value used to end the whole form while the page said that it was answered.
-function kimiAcpFormRefusal(rows, answers) {
-  for (const row of rows) {
-    try { kimiAcpElicitationValue(row, answers); }
-    catch (error) { return { ok: false, reason: 'value_invalid', message: error.message, params: { field: row.ui.header, need: error.need, ...(error.limit == null ? {} : { limit: error.limit }) } }; }
-  }
-  return null;
-}
-
+const KIMI_FORM_WORDS = Object.freeze({ id: 'kimi', yes: '是', no: '否', skip: '跳过此项', skipAbout: '不提交这个可选字段', default: '默认值：', oneOf: '从这些里选，打字填写：' });
 async function handleKimiAcpElicitation(params, context, requestMeta) {
   const mode = String(params && params.mode || 'form');
   const message = String(params && params.message || 'Kimi 需要你的输入。');
@@ -53725,8 +53948,7 @@ async function handleKimiAcpElicitation(params, context, requestMeta) {
       if (selected !== 'open') return { action: selected === 'decline' ? 'decline' : 'cancel' };
       try {
         // 异步启动失败(ENOENT/EPERM)也要落进下面的 catch 回 -32000,而不是成为 uncaughtException 带崩服务。
-        const open = buildOpenSpawn(url.href);
-        const started = await spawnDetachedChecked(open.command, open.args, { detached: true, windowsHide: false, stdio: 'ignore' });
+        const started = await openWebAddress(url.href);
         if (!started.ok) throw new Error(started.error);
       }
       catch (error) { throw kimiAcpRequestError(-32000, `Unable to open elicitation URL: ${error && error.message || error}`); }
@@ -53734,21 +53956,19 @@ async function handleKimiAcpElicitation(params, context, requestMeta) {
       return { action: 'accept' };
     }
     if (mode !== 'form') throw kimiAcpRequestError(-32602, `Unsupported elicitation mode: ${mode}`);
-    const requested = params && params.requestedSchema && typeof params.requestedSchema === 'object' ? params.requestedSchema : {};
-    const required = new Set(Array.isArray(requested.required) ? requested.required.map(String) : []);
-    const properties = Object.entries(requested.properties && typeof requested.properties === 'object' ? requested.properties : {});
-    if (properties.length > 60) throw kimiAcpRequestError(-32602, 'Elicitation form exceeds the 60-field Ruyi limit');
-    const rows = properties.map(([key, schema], index) => kimiAcpElicitationQuestion(key, schema || {}, required.has(key), message, index));
+    const rows = QuestionForm.read(params && params.requestedSchema, message, KIMI_FORM_WORDS);
+    if (rows.length > 60) throw kimiAcpRequestError(-32602, 'Elicitation form exceeds the 60-field Ruyi limit');
     const content = Object.create(null);
     for (let start = 0; start < rows.length; start += 3) {
       const batch = rows.slice(start, start + 3);
       const answer = await awaitKimiAcpWithSignal(requestUserQuestion(
         context.session.id, String(params.toolCallId || makeId('kimi_elicitation')), batch.map(row => row.ui),
-        context.onEvent, context.config.questionTimeoutMs, context.state.assistantText, { reg: context.reg, owner: context.reg?.executionOwner, signal: requestMeta?.signal, check: answer => kimiAcpFormRefusal(batch, answer.answers) }
+        context.onEvent, context.config.questionTimeoutMs, context.state.assistantText, { reg: context.reg, owner: context.reg?.executionOwner, signal: requestMeta?.signal, check: answer => QuestionForm.refusal(batch, answer.answers) }
       ), requestMeta && requestMeta.signal);
       if (!answer || answer.ok === false) return { action: 'cancel' };
       for (const row of batch) {
-        const result = kimiAcpElicitationValue(row, answer.answers);
+        let result;
+        try { result = QuestionForm.value(row, answer.answers); } catch (error) { throw kimiAcpRequestError(-32602, error.message); }
         if (result.present) content[row.key] = result.value;
       }
     }
@@ -81574,6 +81794,21 @@ function toolsUnavailableNotice(locale, unclear) {
     : '[这个模型或服务端点不支持工具调用,在这里只能用文字回答:不能读写文件、执行命令或联网。需要这些请换一个支持工具的模型]\n\n';
 }
 
+// A connector may ask the user something in the middle of its call (04 connectorQuestions). The folder that the call holds is free
+// meanwhile and is taken again before the answer goes out: whoever thinks overnight keeps nobody from writing. hold.token is the
+// lease. A call that keeps a copy of a file from before holds on to it (03 journalBridgedWrite), and a program that serves one at a
+// time stays taken (06ga), for it is in the middle of something.
+function leaseAside(hold, checkpoint, again, work) {
+  if (checkpoint && !checkpoint.aside) return work();
+  const free = async () => {
+    releaseResourceLease(hold.token); hold.token = '';
+    const result = await work();
+    try { hold.token = await again(); }
+    catch (error) { throw error?.name === 'AbortError' ? error : new Error('用户已经回答,但这次调用没有继续:' + (error?.message || error) + '。回答没有发给服务,调用没有完成;再调用一次会重新问用户'); }
+    return result;
+  };
+  return checkpoint ? checkpoint.aside(free) : free();
+}
 async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, provider, config, driverAuto, agentTeam, messageMeta, executionOwner, delegationPlan }) {
   if (typeof ManagedMcp !== 'undefined' && ManagedMcp.active()?.owner !== arguments[0]) return ManagedMcp.runTurn(arguments[0], () => runOpenAiTurn(arguments[0]));
   if (typeof PrivacyGateway !== 'undefined' && PrivacyGateway.enabled(config) && !PrivacyGateway.active()) return PrivacyGateway.run(session.id, config, () => runOpenAiTurn(arguments[0]));
@@ -82678,16 +82913,16 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   const stoppedBeforeDispatch = () => ({ ok: false, aborted: true, error: '回合已被停止，工具未执行' });
   // Stop ends the conversation's wait, not an already running file operation. Transfer ownership only
   // on that path. Normal completion, a failed permission recheck and a pre-cancelled call all release here.
-  const awaitProviderTool = async (tc, lease, runner, interruptible = false) => {
-    let detached;
+  const awaitProviderTool = async (tc, lease, runner, interruptible = false) => {   // lease: a token, or the one that a call holds and may give away for a while (leaseAside)
+    let detached; const held = () => lease && typeof lease === 'object' ? lease.token : lease, owns = Boolean(held());
     try {
       return await observeProviderTool(tc, runner, interruptible, running => { detached = running; });
     } finally {
-      if (lease && detached) {
+      if (owns && detached) {
         detachedToolRuns.add(detached);
-        const release = () => { detachedToolRuns.delete(detached); releaseResourceLease(lease); };
+        const release = () => { detachedToolRuns.delete(detached); releaseResourceLease(held()); };
         void detached.then(release, release);
-      } else releaseResourceLease(lease);
+      } else releaseResourceLease(held());
     }
   };
   const observeProviderTool = async (tc, runner, interruptible, detach) => {
@@ -82695,8 +82930,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     const startedAt = Date.now();
     const toolAbort = interruptible ? new AbortController() : null;
     const turnSignal = ctrl && ctrl.signal;
-    let turnAbortHandler = null;
-    let interrupted = false;
+    let turnAbortHandler = null, interrupted = false;
     const interrupt = () => {
       if (!toolAbort || toolAbort.signal.aborted) return;
       interrupted = true;
@@ -82712,8 +82946,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     // 用独立计时器保证精度,沿既有 steer/turn 取消路径杀树(toolAbort),配对 tool_result 照常写,
     // 回合继续。shadow 模式只落脱敏「本应触发」事件,不动作。双双关闭时零定时器、零事件。
     const ttbActive = interruptible && (ttbEnforce || ttbShadow);
-    let ttbWarned = false;
-    let ttbHardTimer = null;
+    let ttbWarned = false, ttbHardTimer = null;
     if (ttbActive && ttbHardMs > 0) {
       ttbHardTimer = setTimeout(() => {
         const elapsedMs = Date.now() - startedAt;
@@ -83877,12 +84110,14 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
             : gateWithLiveMode(tier, tc.name, args);
           // 等共用的程序可能等上几分钟:这期间档位收紧了,就不能照等之前的判定执行。
           const gateBefore = gate;
-          let shared;
+          let shared; const hold = {}, stopped = () => Boolean(ctrl?.signal?.aborted);
           const recheckAfterWait = () => {
             const now = gateWithLiveMode(tier, tc.name, args);
             if (now === 'block' && !(isProviderPlanMode && planApproved) || now === 'ask' && gateBefore === 'allow')
               throw new Error(`等待期间权限模式变成了 '${effectivePermissionModeNow()}',这次调用没有发出;仍然需要就再调用一次`);
           };
+          const asksFor = (resources, signal = ctrl?.signal) => (client, checkpoint) => connectorQuestions(client, { session, config, owner: executionOwner, attended: !driverAuto, reg, signal, onEvent, context: assistantText, id: tc.id, open: openWebAddress,
+            meanwhile: work => leaseAside(hold, checkpoint, async () => { const token = await acquireToolResourceLease(turnGroup, resources, signal, onEvent); try { recheckAfterWait(); return token; } catch (error) { releaseResourceLease(token); throw error; } }, work) });
           // v0.9-S5 (真流程 plan mode): once the user APPROVED this turn's plan, plan mode's blanket block on
           // mutating tools is lifted for THIS turn only (planApproved is a turn-local closure flag — it does
           // NOT change config.permissionMode, so the next turn re-blocks until a fresh plan is approved). We
@@ -83952,10 +84187,10 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                     try {
                       shared = await enterShared(tc, tc.name, args, bridge, recheckAfterWait);
                       const toolResources = inferToolResources(tc.name, args, bridge, workingDir, tier).concat(shared.specs);
-                      const toolLease = await acquireTurnToolLease(tc, toolResources);
+                      hold.token = await acquireTurnToolLease(tc, toolResources);
                       shared.begin();
                       resultObj = await awaitProviderTool(
-                        tc, toolLease,
+                        tc, hold,
                         async signal => {
                           const checkpoint = await journalBridgedWrite(tc.name, args, session, config, { sessionId: session.id, turnSeq: session.turnSeq });
                           try {
@@ -83963,7 +84198,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                             if (executionOwner && executionOwner.authority) await revalidateSessionExecutionPermission(session.id, executionOwner);
                             if (ctrl?.signal?.aborted) return stoppedBeforeDispatch();
                             const result = await RuyiHyperLink.call(client, bridge, args, {
-                              session, config, workingDir, signal,
+                              session, config, workingDir, signal, stopped, ask: asksFor(toolResources, signal)(client, checkpoint),
                               canPoll: (cfg = config) => TOOL_TIER_RANK[tier] >= TOOL_TIER_RANK[bridgedToolTier({ ...bridge, toolName: RuyiHyperLink.statusToolOf(bridge.serverId) || bridge.toolName }, cfg, {})],
                               recheck: async () => {
                                 if (executionOwner?.authority) await revalidateSessionExecutionPermission(session.id, executionOwner);
@@ -84048,13 +84283,13 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                   // signal and never ends the engine process; other proxied bridged targets keep their behaviour.
                   const target = providerToolLease(tc.name, args, bridgedRoute, workingDir, tier, config);
                   shared = await enterShared(tc, target.name, target.args, target.bridge, recheckAfterWait);
-                  const toolLease = await acquireTurnToolLease(tc, target.resources.concat(shared.specs));
+                  const resources = target.resources.concat(shared.specs); hold.token = await acquireTurnToolLease(tc, resources);
                   shared.begin();
                   resultObj = await awaitProviderTool(
-                    tc, toolLease,
+                    tc, hold,
                     // mainTurn:会话自己的主回合标记(08 子代理、MCP 子进程、/api/tools 都不带)。只写本会话旁车的工具(C2 scratchpad_write)
                     // 据此 fail-closed;代理 tool_invoke_* 把同一个 ctx 原样转给目标(12 invokeAdaptiveMcpTool)。
-                    signal => toolCall(tc.name, args, preparedToolMedia.bind({ resourceLease: toolLease, sessionId: session.id, turnSeq: session.turnSeq, session, config, provider, execution, workingDir, signal, mainTurn: true, executionOwner, workspaceFiles, textReadMax, contextWindow, skillPageOwner })),
+                    signal => toolCall(tc.name, args, preparedToolMedia.bind({ resourceLease: hold.token, stopped, asks: asksFor(resources, signal || undefined), sessionId: session.id, turnSeq: session.turnSeq, session, config, provider, execution, workingDir, signal, mainTurn: true, executionOwner, workspaceFiles, textReadMax, contextWindow, skillPageOwner })),
                     // 审计 N1:tool_invoke_* 代理的目标是 powershell_run/script_run 时同样可被 steer/stop 中断(信号经 ctx 一路转发到目标)。
                     INTERRUPTIBLE_NATIVE_TOOLS.has(target.name) || RuyiHyperLink.speaks(target.bridge?.serverId),
                   ); // P3-4: workingDir 单一真源(skill_read 优先用它)
@@ -99588,7 +99823,7 @@ async function invokeAdaptiveMcpTool(proxyTier, targetName, targetArgs, ctx) {
       if (typeof PrivacyGateway !== 'undefined') targetArgs = await PrivacyGateway.revalidateExecution(targetName, targetArgs || {}, { ...(ctx || {}), bridge });
       if (typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx)) InternalMcpHooks.assertTool(ctx, targetName);
       const res = await RuyiHyperLink.call(client, bridge, targetArgs || {}, {
-        ...ctx, session, config, restricted: typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx),
+        ...ctx, session, config, ask: ctx?.asks?.(client, checkpoint), restricted: typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx),
         canPoll: (cfg = config) => toolInvokeTierCovers(proxyTier, bridgedToolTier({ ...bridge, toolName: RuyiHyperLink.statusToolOf(bridge.serverId) || bridge.toolName }, cfg, {})),
         // Same session execution recheck as the direct bridged route, at every wait boundary.
         recheck: ctx?.recheck || (ctx?.executionOwner?.authority ? () => revalidateSessionExecutionPermission(ctx.sessionId, ctx.executionOwner) : undefined),
@@ -113335,11 +113570,11 @@ function interventionCommandFailure(reason, status, params = {}, message = '') {
 
 // 这份回答递过去会不会变成空的:题目照空答案了结(Kimi 的计划就此取消),写的字哪儿也没留下。那就不递,题目接着等。
 //   · 写了字,那道题却只能选;
-//   · Kimi Code 的计划、选择与表单(编号 kimi_ 开头)有一题没有答到。
+//   · Kimi Code 的计划、选择与表单、连接器要用户填的表(04 questionNeedsCard)有一题没有答到。
 function answerNeedsCard(body, answer, questions) {
   const given = Array.isArray(body.answers) ? body.answers : [], filled = row => row.selectedOptionIds.length > 0 || Boolean(row.otherText);
   return answer.answers.some((row, index) => !filled(row) && Boolean(String(given[index]?.otherText || '').trim()))
-    || questions.some(question => String(question.id).startsWith('kimi_') && !answer.answers.some(row => row.questionId === question.id && filled(row)));
+    || questions.some(question => questionNeedsCard(question) && !answer.answers.some(row => row.questionId === question.id && filled(row)));
 }
 function normalizeContractQuestionDecision(payload, questions) {
   const rows = payload && payload.answer && Array.isArray(payload.answer.answers)
@@ -113468,7 +113703,7 @@ async function decideIntervention(command = {}, humanWitness) {
     if (unknown.length) return interventionCommandFailure('payload_invalid', 400, { fields: unknown }, 'request contains fields outside the type/action contract');
   }
   let toStatus = '';
-  let normalizedAnswer = null;
+  let normalizedAnswer = null, direct = false;   // direct: the answer goes to a service of somebody else (04) and is not kept here
   if (type === 'permission') {
     if (action !== 'allow' && action !== 'deny') return interventionCommandFailure('action_invalid', 400, { type }, 'permission action must be allow or deny');
     if (action === 'allow' && current.toolName === 'retry_node' && (source === 'steward' || payload.updatedInput !== undefined || payload.scope !== undefined))
@@ -113491,6 +113726,9 @@ async function decideIntervention(command = {}, humanWitness) {
       if (!normalizedAnswer || typeof normalizedAnswer !== 'object') return interventionCommandFailure('payload_invalid', 400, { type }, 'question answer is required');
     }
     toStatus = normalizedAnswer.ok === false ? 'cancelled' : 'answered';
+    direct = (current.questions || []).some(question => question?.from);
+    // Only the window names the service, so nobody else gives it an answer: not the steward, a bot, a typed sentence or another card.
+    if (direct && toStatus === 'answered' && command.fromWindow !== true) return interventionCommandFailure('choose_on_card', 409, { type }, 'only the user can answer this, in the window that names the service');
   } else if (type === 'plan') {
     if (action !== 'approve' && action !== 'reject') return interventionCommandFailure('action_invalid', 400, { type }, 'plan action must be approve or reject');
     if (contractRequest && payload.feedback !== undefined && typeof payload.feedback !== 'string') {
@@ -113515,12 +113753,11 @@ async function decideIntervention(command = {}, humanWitness) {
       : type === 'plan'
         ? { action, ...(payload.feedback !== undefined ? { feedback: String(payload.feedback) } : {}) }
         : { action };
-  const decisionFingerprint = interventionDecisionFingerprint(missionId, interventionId, decisionPayload);
+  // A short answer could be guessed from its digest.
+  const decisionFingerprint = direct ? crypto.randomBytes(32).toString('hex') : interventionDecisionFingerprint(missionId, interventionId, decisionPayload);
   if (human && !human.matches({ missionId, interventionId, type, action, expectedVersion: command.expectedVersion, idempotencyKey, decisionFingerprint })) return interventionCommandFailure('human_witness_invalid', 403);
   const withEffect = work => human ? human.withEffect(work) : work();
-  let runtimeEntry = null;
-  let poolContext = null;
-  let replanContext = null;
+  let runtimeEntry = null, poolContext = null, replanContext = null;
 
   const preflight = async authoritative => {
     if (!authoritative || String(authoritative.type || '') !== type) return { ok: false, reason: 'not_found' };
@@ -113540,7 +113777,7 @@ async function decideIntervention(command = {}, humanWitness) {
     if (type === 'question') {
       runtimeEntry = pendingQuestions.get(interventionId);
       if (!runtimeEntry || runtimeEntry.sessionId !== missionId) return { ok: false, reason: 'delivery_unavailable', message: 'question consumer is not live' };
-      return toStatus === 'answered' && runtimeEntry.check?.(normalizedAnswer) || { ok: true };
+      return toStatus === 'answered' && await runtimeEntry.check?.(normalizedAnswer) || { ok: true };
     }
     if (type === 'plan') {
       runtimeEntry = pendingPlans.get(interventionId);
@@ -113709,7 +113946,7 @@ async function decideIntervention(command = {}, humanWitness) {
         resolveStatus: result => result && result.authorizationRevoked === true ? 'denied' : result && result.ok === false ? 'indeterminate' : toStatus,
         extra: result => ({
           action,
-          ...(type === 'question' ? { answer: normalizedAnswer } : {}),
+          ...(type === 'question' ? { answer: direct ? { ok: normalizedAnswer.ok !== false, answers: [], content: '' } : normalizedAnswer } : {}),
           ...(type === 'plan' && payload.feedback != null ? { feedback: String(payload.feedback).slice(0, 2000) } : {}),
           ...(result && result.nodeId ? { nodeId: result.nodeId } : {}),
         }),
@@ -113968,6 +114205,7 @@ async function handleInterventionApiRoutes(req, res, pathname) {
       return send(res, apiFailure('question.not_pending', {}, 'question is no longer pending', 409));
     }
     const normalizedAnswer = normalizeQuestionAnswer(body, entry.questions);
+    if (entry.direct) Object.assign(normalizedAnswer, { confirmed: body.confirmed === true, declined: body.declined === true });
     if (body.isError !== true && answerNeedsCard(body, normalizedAnswer, entry.questions)) {
       return send(res, apiFailure('thread.choose_on_card', {}, '它在等你在卡片上作答,光打字它收不到,还没有发出去。', 409));
     }
@@ -113977,7 +114215,10 @@ async function handleInterventionApiRoutes(req, res, pathname) {
       payload: { action: 'answer', normalizedAnswer },
       source: 'legacy_question',
       contractRequest: false,
+      fromWindow: body.window === true,
     });
+    if (result.body.reason === 'choose_on_card') return send(res, apiFailure('thread.choose_on_card', {}, result.body.error.message, 409));
+    if (result.body.reason === 'value_protected') return send(res, apiFailure('question.value_protected', result.body.error.params, result.body.error.message, 409));   // 窗口再问一次:照原样发吗
     if (result.body.reason === 'value_invalid') return send(res, apiFailure('question.value_invalid', result.body.error.params, result.body.error.message, 409));   // 题目接着等,改好再答
     if (result.status !== 200) return send(res, apiFailure('question.delivery_failed', {}, 'answer could not be delivered; the question is still pending', 409));
     return send(res, json({ ok: true, delivered: true, questionId }));
@@ -115660,7 +115901,7 @@ function stewardNormalizePendingIntervention(sessionId, missionId, iv) {
   // 只在【单问、有选项】这一种最常见形状下再加「候选答案按钮」要的两个 id 与选项表 —— 多问(≤3)
   // 或纯文本题不带,安静卡那时只画「去看」。answerQuestionId 是子问题自己的 id(与外层 interventionId
   // 不同,POST /api/chat/answer 的 answers[].questionId 要它)。
-  if (type === 'question' && Array.isArray(v.questions) && v.questions.length === 1) {
+  if (type === 'question' && Array.isArray(v.questions) && v.questions.length === 1 && !v.questions[0]?.from) {   // from:只有写明交给谁的那扇窗口能答(04),快答按钮按下去只会被退回
     const q0 = v.questions[0] && typeof v.questions[0] === 'object' ? v.questions[0] : null;
     const opts = q0 && Array.isArray(q0.options) ? q0.options : [];
     if (q0 && opts.length) {
@@ -120640,6 +120881,7 @@ async function stewardDecideWithin(args, ctx, config, probe) {
   // 用户在这条消息里亲口说「批了那条」:这就是他的决定,不再请他按一次。上面那几道(付费、外发、看不全的命令……)照旧排在前面。
   // 用户亲手按下管家给的「放行」同样是他的决定 —— 那枚按钮按下去先摆出命令原文(13p stewardReplaceDeadDecideActs)。probe 问的就是「他按了行不行」。
   const questions = type === 'question' && Array.isArray(current.questions) ? current.questions : [];
+  if (!refusing && questions.some(q => q?.from)) return stewardFail('choose_by_option', '是它连接的一个服务在问用户,答案只能由用户自己在那扇窗口里填。请用户去那条线程里答,不要替他答。', { missionId, interventionId, type });
   if (type === 'question' && !refusing) args = { ...args, payload: stewardFillQuestionIds(args.payload || {}, questions, interventionId) };
   const answered = type === 'question' && !refusing ? normalizeContractQuestionDecision(args.payload || {}, questions) : null, reply = answered && answered.answer;
   if (answered && !answered.ok) return stewardFail('payload_invalid', answered.message, { missionId, interventionId, type });
@@ -126757,7 +126999,7 @@ function stewardRelayChannelFor(sessionId) {
   for (const [qid, entry] of pendingQuestions) {
     if (!entry || entry.sessionId !== sid || entry.commandApplying) continue;
     const questions = Array.isArray(entry.questions) ? entry.questions : [];
-    return { channel: 'answer', questionId: String(qid), questions, onCard: questions.some(question => String(question.id).startsWith('kimi_')) };
+    return { channel: 'answer', questionId: String(qid), questions, onCard: questions.some(questionNeedsCard) };
   }
   for (const [rid, entry] of pendingPermissions) {
     if (!entry || entry.sessionId !== sid || entry.commandApplying) continue;
@@ -126832,7 +127074,7 @@ async function stewardRelayDeliver(input) {
   if (o.person && o.gone?.()) return stewardFail('thread.page_gone', 'the page has gone');
   const rows = !decided.onCard ? [] : o.person ? kimiChoiceByWords(message, decided.questions) : null;
   if (!rows) return o.person ? stewardFail('thread.choose_on_card', '它在等你在卡片上作答,光打字它收不到,这句话没有发出去。', { channel: 'answer', questionId: decided.questionId })
-    : stewardFail('choose_by_option', '它在等一个选项或一张填好的表,整句话它收不到,没有递过去。用 steward_decide 按选项编号回答,或请用户在卡片上答。', { channel: 'answer', sessionId: sid, questionId: decided.questionId });
+    : stewardFail('choose_by_option', decided.questions.some(q => q?.from) ? '是它连接的一个服务在问用户,答案只能由用户自己在那扇窗口里填,没有递过去。请用户去那条线程里答,不要替他答。' : '它在等一个选项或一张填好的表,整句话它收不到,没有递过去。用 steward_decide 按选项编号回答,或请用户在卡片上答。', { channel: 'answer', sessionId: sid, questionId: decided.questionId });
   if (o.person && decided.channel === 'answer' && !(Array.isArray(o.asked) && o.asked.includes(decided.questionId))) return stewardFail('thread.waits_answer', '它在等你回答一个问题,这句话没有发出去。先看一眼它问的是什么,再回答。', { channel: 'answer', questionId: decided.questionId });
 
   if (files.length && decided.channel !== 'turn' && !(o.person && decided.channel !== 'answer')) {
@@ -141345,6 +141587,7 @@ const ExternalBotRemoteViews = (() => {
     if (type === 'question') {
       if (parsed.kind !== 'answer') fail();
       const questions = source.iv.questions;
+      if (questions.some(question => question?.from)) fail();   // 只有写明交给谁的那扇窗口能答(04)
       const rows = typeof parsed.answer === 'string'
         ? questions.length === 1 && questions[0].answerMode === 'text' ? [{ q: 1, text: parsed.answer }] : fail()
         : parsed.answer;

@@ -1,0 +1,210 @@
+// 04m-question-form.js - somebody else wants something from the user and describes it as a form or as a web address: Kimi Code
+// (05b) or a connector that speaks MCP 2026-07-28 (04, elicitation). Here the description becomes questions of the window, and
+// the answers become the values that were asked for.
+//
+// Functions without state and without a reference to another module. What touches the user or the computer comes in as `host`.
+//
+// For a connector (respond): the answers go to that service and to nobody else, so
+//   - a form that asks for a password, a key or a card number is declined as a whole;
+//   - typed words in which protection recognises something are sent only after a second yes;
+//   - a web address is shown in full and opened only after a click; it travels beside the question (host.ask, third argument) and
+//     not in its text, because the text of a question also reaches the steward and the bots.
+const QuestionForm = (() => {
+  const plain = v => !!v && typeof v === 'object' && !Array.isArray(v);
+  const WebAddress = globalThis.URL;   // under its own name the module graph takes it for the one of 00-boot
+  const CHOICES = 11;   // the window takes 12 and one of them may be "skip"
+
+  function choicesOf(schema) {
+    const titled = list => list.map(row => ({ value: String(row && row.const || ''), label: String(row && row.title || row && row.const || ''), description: String(row && row.description || '') }));
+    const bare = list => list.map(value => ({ value: String(value), label: String(value), description: '' }));
+    if (Array.isArray(schema.oneOf)) return titled(schema.oneOf);
+    if (Array.isArray(schema.enum)) return bare(schema.enum);
+    const items = plain(schema.items) ? schema.items : {};
+    if (Array.isArray(items.anyOf)) return titled(items.anyOf);
+    return Array.isArray(items.enum) ? bare(items.enum) : [];
+  }
+
+  // One field as one question. words: how the fixed answers read, `id`, the beginning of all numbers of this asker, and `once`:
+  // what the asker says stands above the first question of a window and not above each, and the title only in the headline.
+  // More choices than the window can show: they are typed, and compared with the list. The numbers count and do not repeat the
+  // names of somebody else: cut to 80 characters, two long ones would be the same.
+  const clip = (text, max) => text.length > max ? text.slice(0, max - 1) + '…' : text;
+  function field(key, schema, required, message, index, words) {
+    const type = String(schema.type || 'string'), title = String(schema.title || key);
+    const all = type === 'boolean' ? [{ value: true, label: words.yes, description: '' }, { value: false, label: words.no, description: '' }] : choicesOf(schema);
+    const typed = all.length > CHOICES, row = { key, type, title, schema, required, typed, choices: all, values: new Map(), skipId: `${words.id}_skip_${index}` };
+    const options = typed ? [] : all.map((choice, i) => {
+      const id = `${words.id}_${index}_${i}`;
+      row.values.set(id, choice.value);
+      return { id, label: choice.label.trim() || '—', description: choice.description };
+    });
+    if (!required) options.push({ id: row.skipId, label: words.skip, description: words.skipAbout });
+    const choosing = row.values.size > 0, about = [String(schema.description || ''), schema.default != null ? words.default + JSON.stringify(schema.default) : ''].filter(Boolean).join('\n');
+    const lead = clip((words.once ? [index % 3 ? '' : message, about || (index % 3 || !message ? title : '')] : [message, title, about]).filter(Boolean).join('\n'), typed ? 600 : 1000);
+    row.ui = {
+      id: `${words.id}_field_${index}`, header: title.slice(0, 80), question: typed ? lead + '\n' + named(all, words.oneOf, 995 - lead.length) : lead,
+      answerMode: type === 'array' && !typed ? 'multiple' : (choosing || !required ? 'single' : 'text'), allowOther: !choosing && !required, options,
+    };
+    return row;
+  }
+  // The choices that fit, and how many more there are.
+  function named(all, text, room) {
+    let shown = 0;
+    for (const { label } of all) { if (text.length + label.length + 14 > room) break; text += (shown++ ? ' | ' : '') + label; }
+    return shown < all.length ? `${text} … (+${all.length - shown})` : text;
+  }
+  function read(form, message, words) {
+    const properties = Object.entries(plain(form?.properties) ? form.properties : {}), required = new Set(Array.isArray(form?.required) ? form.required.map(String) : []);
+    return properties.map(([key, schema], index) => field(key, plain(schema) ? schema : {}, required.has(key), message, index, words));
+  }
+
+  // The pattern is somebody else's and may be made to run for ever: it gets 100 ms. One that is no pattern, or takes longer, is
+  // no rule here; whoever sent it checks the value again anyway.
+  function misses(pattern, text) {
+    try { return !require('node:vm').runInNewContext("let rule; try { rule = new RegExp(pattern, 'u'); } catch { rule = new RegExp(pattern); } rule.test(text)", { pattern, text }, { timeout: 100 }); } catch { return false; }
+  }
+  // The value of one field. Throws { need, limit }: the rule that it breaks, which the person reads in plain words.
+  function value(row, answers) {
+    const answer = (answers || []).find(item => item && item.questionId === row.ui.id), schema = row.schema;
+    const wrong = (text, need, limit) => Object.assign(new Error(`${row.key} ${text}`), { need, limit });
+    if (!plain(answer)) {
+      if (!row.required) return { present: false };
+      throw wrong('is required', 'required');
+    }
+    const selected = Array.isArray(answer.selectedOptionIds) ? answer.selectedOptionIds : [], said = String(answer.otherText || answer.answer?.[0] || '');
+    if (selected.includes(row.skipId)) return { present: false };
+    let given;
+    if (row.typed) {
+      const listed = word => row.choices.find(choice => choice.value === word || choice.label === word) || row.choices.find(choice => choice.label.toLowerCase() === word.toLowerCase());
+      const found = (row.type === 'array' ? said.split(/[,，、;；|\n]+/) : [said]).map(word => word.trim()).filter(Boolean).map(listed);
+      if (!found.length || found.includes(undefined)) throw wrong('must use one of the offered values', 'choice');
+      given = row.type === 'array' ? [...new Set(found.map(choice => choice.value))] : found[0].value;
+    } else if (row.type === 'array') given = selected.filter(id => row.values.has(id)).map(id => row.values.get(id));
+    else if (selected.length && row.values.has(selected[0])) given = row.values.get(selected[0]);
+    else given = said;
+    if (row.type !== 'array' && row.values.size && !selected.some(id => row.values.has(id))) throw wrong('must use one of the offered values', 'choice');
+    if (row.type === 'number' || row.type === 'integer') {
+      const number = String(given).trim() === '' ? NaN : Number(given);
+      if (!Number.isFinite(number) || (row.type === 'integer' && !Number.isInteger(number))) throw wrong(`must be a valid ${row.type}`, row.type);
+      if (schema.minimum != null && number < Number(schema.minimum)) throw wrong('is below its minimum', 'min', schema.minimum);
+      if (schema.maximum != null && number > Number(schema.maximum)) throw wrong('exceeds its maximum', 'max', schema.maximum);
+      given = number;
+    } else if (row.type === 'string') {
+      given = String(given);
+      if (schema.minLength != null && given.length < Number(schema.minLength)) throw wrong('is shorter than minLength', 'minLength', schema.minLength);
+      if (schema.maxLength != null && given.length > Number(schema.maxLength)) throw wrong('exceeds maxLength', 'maxLength', schema.maxLength);
+      if (schema.pattern && misses(String(schema.pattern), given)) throw wrong('does not match the requested pattern', 'pattern', String(schema.pattern).slice(0, 80));
+      if (schema.format === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(given)) throw wrong('must be an email address', 'email');
+      if (schema.format === 'uri') { try { new WebAddress(given); } catch { throw wrong('must be a URI', 'uri'); } }
+      if (schema.format === 'date' && (!/^\d{4}-\d{2}-\d{2}$/.test(given) || Number.isNaN(Date.parse(`${given}T00:00:00Z`)))) throw wrong('must be a date', 'date');
+      if (schema.format === 'date-time' && Number.isNaN(Date.parse(given))) throw wrong('must be a date-time', 'datetime');
+    } else if (row.type === 'boolean') {
+      if (given !== true && given !== false) throw wrong('must be a boolean', 'choice');
+    } else if (row.type === 'array') {
+      if (schema.minItems != null && given.length < Number(schema.minItems)) throw wrong('has too few selections', 'minItems', schema.minItems);
+      if (schema.maxItems != null && given.length > Number(schema.maxItems)) throw wrong('has too many selections', 'maxItems', schema.maxItems);
+    }
+    return { present: true, value: given };
+  }
+  function values(rows, answers) {
+    const content = Object.create(null);   // the names are those of somebody else
+    for (const row of rows) { const got = value(row, answers); if (got.present) content[row.key] = got.value; }
+    return content;
+  }
+  // Asked before an answer is settled (04 `check`): a wrong value used to end the whole form while the page said that it was answered.
+  function refusal(rows, answers) {
+    for (const row of rows) {
+      try { value(row, answers); }
+      catch (error) { return { ok: false, reason: 'value_invalid', message: error.message, params: { field: row.ui.header, need: error.need, ...(error.limit == null ? {} : { limit: error.limit }) } }; }
+    }
+    return null;
+  }
+
+  // ---- connectors ----
+  const WORDS = Object.freeze({ id: 'mcp', once: true, yes: '是 / Yes', no: '否 / No', skip: '跳过 / Skip', skipAbout: '不填这一项 / Leave this out', default: '默认值 / Default: ', oneOf: '从这些里选，打字填写 / Type one of these: ' });
+  const FIELDS_MAX = 24;
+  // Services must not ask for these in a form (specification, client/elicitation). It is a help against thoughtless services and no
+  // wall: the window says itself that no password belongs there. Only fields count into which something is typed; a choice cannot
+  // give anything away. Names are cut into words first: apiKey, user_password, APIToken.
+  const OPEN = 'pass ?(?:word|wd|phrase|code)s?|pwd|(?:db|user|login|admin|root|e ?mail|smtp|ftp) pass|api ?keys?|(?:private|secret|access|license|encryption|recovery) ?keys?|(?:access|auth|api|bearer|refresh|session|security|login|bot) ?tokens?'
+    + '|secrets?|credentials?|one time (?:code|password)|(?:verification|security|authentication|authorization|auth|recovery|2 ?fa|mfa|sms) codes?|(?:seed|recovery|secret) phrase|otp|2 ?fa|cvv2?|cvc2?|(?:your|card|bank|sim) pin|pin (?:code|number)'
+    + '|(?:credit|debit|bank) ?cards?(?: ?(?:number|num|no))?|(?<!\\b(?:library|membership|member|loyalty|student|employee|staff|business|bonus) )card ?(?:number|num|no)|iban|ssn|social security';
+  const CLOSED = '密码|口令|密钥|秘钥|密匙|令牌|验证码|授权码|动态码|校验码|安全码|助记词|私钥|(?<!会员|图书|借书|读者|学生|校园|工作|就诊|积分|门禁)卡号';
+  // About a secret, but not the secret itself: the name of a key, the length of passwords.
+  const ABOUT = '(?! (?:names?|ids?|labels?|types?|length|policy|expiry|expiration|count|hint|files?|path|url|format|manager)\\b)';
+  const SECRET = new RegExp(`\\b(?:${OPEN})\\b${ABOUT}|\\btoken(?: value|值)?$|${CLOSED}`, 'i'), WHOLE = /^(?:pin|token|key|secret)$/i;
+  // In a sentence the word counts if the sentence is about it or wants it typed: not "we send a verification code to this number".
+  const WANTED = new RegExp(`^(?:please |and |or )?(?:(?:your|the|an?|my|current|new|old) )?(?:[\\w'-]+ ){0,2}(?:${OPEN})\\b${ABOUT}(?! (?:will|created)\\b)|\\b(?:enter|type|provide|paste|input|give|supply|confirm|what is|what's)(?: [\\w'-]+){0,4} (?:${OPEN}|token|pin)\\b${ABOUT}`
+    + `|(?:^|输入|填写|填入|提供|粘贴|告诉)(?:(?!发送|发到|接收|收到|获取).){0,8}(?:${CLOSED})(?!将|会)`, 'i');
+  const NOT = /\b(?:do not|don['’]?t|never|not|without)\b|\bno (?:need|pass|key|secret|pin)|不要|请勿|切勿|勿|无需|不用|不必|不需要|不会|绝不|从不/i;
+  const asWords = text => String(text || '').normalize('NFKC').replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z])([A-Z][a-z])/g, '$1 $2').replace(/[_\-.\s]+/g, ' ').trim();
+  const wanted = text => String(text || '').split(/[.。!！?？\n;；:：]+/).some(sentence => asWords(sentence.split(NOT)[0]).split(/[,，]/).some(part => WANTED.test(part.trim())));
+  const typedInto = row => !row.typed && !row.values.size;
+  const name = text => asWords(String(text).replace(/\(.*?\)|（.*?）|[:：*?？]+\s*$/g, ' '));
+  const secret = row => [row.key, row.title].some(text => SECRET.test(name(text))) || WHOLE.test(name(row.title)) || /^(?:pin|token)$/i.test(name(row.key)) || wanted(row.title) || wanted(row.schema.description);
+  const fault = text => Object.assign(new Error(text), { questionFault: true });
+
+  async function fill(params, host) {
+    const form = plain(params.requestedSchema) ? params.requestedSchema : {}, message = String(params.message || '').trim();
+    const rows = read(form, message, WORDS), open = rows.filter(typedInto);
+    if (open.some(secret) || open.length && [message, form.title, form.description].some(wanted)) {
+      host.note('It asked for a password, a key or a card number in a form. Ruyi declines such forms and did not show it.');
+      return { action: 'decline' };
+    }
+    const empty = !rows.length, content = Object.create(null);
+    if (empty) rows.push(field('ok', { type: 'boolean', title: 'OK' }, true, message, 0, WORDS));   // nothing to fill in: it only wants a yes
+    for (let at = 0; at < rows.length; at += 3) {
+      const batch = rows.slice(at, at + 3);
+      let seen = null;   // the words that were named to the person: the second yes is for exactly these
+      const answer = await host.ask(batch.map(row => row.ui), async given => {
+        const bad = refusal(batch, given.answers);
+        const words = given.answers.map(row => String(row.otherText || '')).filter(Boolean).join('\n');
+        if (bad || !words || given.confirmed && words === seen) return bad;
+        const kinds = await host.recognize(words);
+        seen = words;
+        return kinds.length ? { ok: false, reason: 'value_protected', message: 'the answer contains something protected', params: { kinds } } : null;
+      });
+      if (!answer || answer.ok === false) return { action: answer?.declined ? 'decline' : 'cancel' };
+      Object.assign(content, values(batch, answer.answers));
+    }
+    if (empty) return content.ok ? { action: 'accept', content: {} } : { action: 'decline' };
+    return { action: 'accept', content };
+  }
+  async function visit(params, host) {
+    let url;
+    try { url = new WebAddress(String(params.url || '')); } catch { throw fault('it wants to open something that is not a web address'); }
+    const here = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+    if (url.protocol !== 'https:' && !(url.protocol === 'http:' && here) || url.username || url.password || url.href.length > 800) {
+      host.note('It wanted to open an address that Ruyi does not open (not encrypted, with a password in it, or too long to be shown).');
+      return { action: 'decline' };
+    }
+    const answer = await host.ask([{ id: WORDS.id + '_address', header: '打开网页 / Open a page', question: clip(String(params.message || '').trim(), 1000), answerMode: 'single', allowOther: false,
+      options: [{ id: 'open', label: '打开 / Open', description: '' }, { id: 'decline', label: '不打开 / Do not open', description: '' }] }], async () => null, url.href);
+    if (!answer || answer.ok === false) return { action: answer?.declined ? 'decline' : 'cancel' };
+    if (!answer.answers?.[0]?.selectedOptionIds?.includes('open')) return { action: 'decline' };
+    if (await host.open(url.href)) return { action: 'accept' };
+    host.note('The page could not be opened on this computer.');
+    return { action: 'cancel' };
+  }
+  // Everything that a server asks in one round, answered by its own keys.
+  // host: ask(questions, check, address) shows them in the window; recognize(words) names what protection finds in them;
+  // open(address); fields(n) counts for the whole call; note(text) is told to the model.
+  // The round is looked at as a whole before the first window, so that nobody fills in something that is then thrown away.
+  async function respond(requests, host) {
+    const round = Object.entries(requests).map(([key, request]) => {
+      const params = plain(request?.params) ? request.params : {}, mode = params.mode === undefined ? 'form' : params.mode;
+      if (request?.method !== 'elicitation/create' || !['form', 'url'].includes(mode)) throw fault('it asks for something that Ruyi did not offer');
+      const properties = mode === 'form' ? params.requestedSchema?.properties : null;
+      return { key, params, mode, size: Math.max(1, plain(properties) ? Object.keys(properties).length : 0) };
+    });
+    if (host.fields(round.reduce((sum, one) => sum + one.size, 0)) > FIELDS_MAX) throw fault('it asks for too much at once');
+    // Closed without a word (time is up, the thread has gone): the rest of the round is not shown any more.
+    let over = false;
+    const ask = async (...given) => { const answer = await host.ask(...given); over ||= !answer || answer.ok === false && !answer.declined; return answer; };
+    const out = Object.create(null);
+    for (const { key, params, mode } of round) out[key] = over ? { action: 'cancel' } : await (mode === 'url' ? visit : fill)(params, { ...host, ask });
+    return out;
+  }
+
+  return Object.freeze({ read, value, refusal, respond });
+})();

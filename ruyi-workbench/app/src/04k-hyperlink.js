@@ -470,13 +470,13 @@ Object.assign(RuyiHyperLink, (() => {
     if (module?.source === 'declared' && !toolOf(module, name, {component:found.component,tools:client.tools})) {
       const own = entryFor(module, ctx.config, {...ctx,rlinkDenied:undefined});
       if (!own || !mcpToolAllowed(own, name)) return problem('disabled', 'Toolbox component or tool disabled.');
-      const result = await client.callTool(name, input, undefined, { signal });
+      const result = await client.callTool(name, input, undefined, { signal, ask: ctx?.ask, stopped: ctx?.stopped });
       if (client.openJobs?.size && client._abandoned?.size) void endWhenFree(client, module);
       return result;
     }
     const entry = module && entryFor(module, ctx.config, ctx);
     // A connector of the user with the same id is not the component.
-    if (!module || !entry && resolveExternalMcpServers(ctx.config).some(e => e.id === server && !e._toolbox)) return client.callTool(name, input, undefined, { signal });
+    if (!module || !entry && resolveExternalMcpServers(ctx.config).some(e => e.id === server && !e._toolbox)) return client.callTool(name, input, undefined, { signal, ask: ctx?.ask, stopped: ctx?.stopped });
     if (!entry || !mcpToolAllowed(entry, name)) return problem('disabled', 'Toolbox component or tool disabled.');
     const { rlinkWait, rlinkBrief, ...requested } = input || {};
     let args=requested,managed;
