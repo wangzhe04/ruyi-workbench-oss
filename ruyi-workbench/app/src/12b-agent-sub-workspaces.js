@@ -452,7 +452,7 @@ async function subwsDetachLinks(iso) {
   iso.detached = [...new Set([...(iso.detached || []), ...(iso.links || [])])];
   iso.links = [];
 }
-async function subwsOpen({ cwd, auto, sessionId, runId, nodeId, encrypted, signal, intent = '' }) {
+async function subwsOpen({ cwd, auto, sessionId, runId, nodeId, signal, intent = '' }) {
   await fsp.mkdir(paths.agentWorktrees, { recursive: true });
   await subwsSweep().catch(() => {});
   const repo = await subwsInspect(cwd, signal);
@@ -463,10 +463,10 @@ async function subwsOpen({ cwd, auto, sessionId, runId, nodeId, encrypted, signa
     const kept = (await fsp.readdir(paths.agentWorktrees)).filter(name => name.endsWith('.json')).length;
     if (kept >= SUBWS_LIMITS.folders) throw subwsFail('too_many_folders', kept + ' folders');
     // 明说要 worktree 的照旧给开：带不过去的写进给助手的说明，别的照带。
-    const ignored = encrypted ? { links: [], files: [], bytes: 0, left: [] } : await subwsIgnored(repo.root, { signal, mode: auto ? 'auto' : 'asked' });
+    const ignored = await subwsIgnored(repo.root, { signal, mode: auto ? 'auto' : 'asked' });
     // 改数据库的活要在项目里做：副本里的数据库不会带回来。
     // git 会顺着没被忽略的联接把别处的文件夹整个收进来，写进去的又合不回去：默认留在项目里，明说要开的不带它。
-    const { empty, links: found } = encrypted ? { empty: [], links: [] } : await subwsScanDirs(repo.root, ignored.left.map(row => row.path)), outer = [];
+    const { empty, links: found } = await subwsScanDirs(repo.root, ignored.left.map(row => row.path)), outer = [];
     for (const rel of found) {   // 真的符号链接 git 只记一个链接，不进去；目录联接它会进去
       const seen = await subwsList(repo.root, ['--literal-pathspecs', 'ls-files', '-co', '--exclude-standard', '-z', '--', rel], { signal });
       if (seen.length !== 1 || seen[0] !== rel) outer.push(rel);
@@ -476,7 +476,7 @@ async function subwsOpen({ cwd, auto, sessionId, runId, nodeId, encrypted, signa
     const databases = ignored.files.some(file => SUBWS_DATABASE.test(file.path)) || names.some(file => SUBWS_DATABASE.test(file));
     if (auto && databases && SUBWS_DATABASE_WORK.test(intent)) throw subwsFail('needs_project', 'Work on a database in the project');
     const name = subwsRandom(), folder = path.join(paths.agentWorktrees, name);
-    const iso = { mode: 'worktree', v: 2, auto, status: 'running', path: folder, repoRoot: repo.root, prefix: repo.prefix, base: '', head: '', branch: repo.branch, createdAt: nowIso(), links: [], left: ignored.left.slice(0, SUBWS_LIMITS.listed), ...(outer.length ? { outer } : {}), ...(databases ? { databases } : {}), ...(encrypted ? { bare: true } : {}), ...(repo.given ? { given: repo.given } : {}) };
+    const iso = { mode: 'worktree', v: 2, auto, status: 'running', path: folder, repoRoot: repo.root, prefix: repo.prefix, base: '', head: '', branch: repo.branch, createdAt: nowIso(), links: [], left: ignored.left.slice(0, SUBWS_LIMITS.listed), ...(outer.length ? { outer } : {}), ...(databases ? { databases } : {}), ...(repo.given ? { given: repo.given } : {}) };
     let staged = null;
     try {
       await subwsSnapshot(repo.root, { parent: repo.head, links: outer, signal, message: 'Ruyi: project as the helper found it', staged: true }, async snap => {
@@ -489,7 +489,7 @@ async function subwsOpen({ cwd, auto, sessionId, runId, nodeId, encrypted, signa
         const disk = await fsp.statfs(paths.agentWorktrees);
         if (disk.bavail * disk.bsize < Math.max(SUBWS_LIMITS.freeBytes, 3 * (bytes + ignored.bytes))) throw subwsFail('disk', 'Not enough free disk space');
         iso.base = snap.commit; iso.dirty = snap.tree !== repo.headTree || snap.tree !== snap.staged; staged = snap;
-        if (!encrypted) await fsp.writeFile(subwsMetaFile(folder), JSON.stringify({ v: 1, auto, sessionId, runId, nodeId, repoRoot: repo.root, createdAt: iso.createdAt }));
+        await fsp.writeFile(subwsMetaFile(folder), JSON.stringify({ v: 1, auto, sessionId, runId, nodeId, repoRoot: repo.root, createdAt: iso.createdAt }));
         await subwsGit(repo.root, ['worktree', 'add', '--detach', folder, snap.commit], { signal });
         // 检出会按仓库设置转换换行；项目里那份不是这个样子的，逐字节换成项目里的。
         const eol = async (dir, index) => new Map((await subwsList(dir, ['ls-files', '--eol', '-z'], { index, signal })).map(row => [row.slice(row.indexOf('\t') + 1), /w\/(\S*)/.exec(row)?.[1]]));
@@ -526,7 +526,7 @@ async function subwsOpen({ cwd, auto, sessionId, runId, nodeId, encrypted, signa
         await subwsLinkModules(subwsJoin(repo.root, rel), subwsJoin(folder, rel), repo, folder);
       }
       if (repo.prefix) await fsp.mkdir(subwsJoin(folder, repo.prefix), { recursive: true });
-      if (!encrypted) await fsp.writeFile(subwsMetaFile(folder), JSON.stringify({ v: 1, auto, sessionId, runId, nodeId, repoRoot: repo.root, createdAt: iso.createdAt, copies, empty }));
+      await fsp.writeFile(subwsMetaFile(folder), JSON.stringify({ v: 1, auto, sessionId, runId, nodeId, repoRoot: repo.root, createdAt: iso.createdAt, copies, empty }));
       return iso;
     } catch (error) {
       await subwsRemove(iso);
@@ -1035,6 +1035,7 @@ async function subwsDatabaseHeld(iso, rel, confirmed) {
 }
 // 被忽略的文件(构建输出、本地数据) git 看不见，单独带回来：只带助手新建的、和它确实改过而项目里没动过的。动没动按内容比。
 async function subwsChangedIgnored(iso, { include } = {}) {
+  // bare：3.1 在工作数据加密时开的副本，没带任何被忽略的文件，也没有记录文件。转换成普通数据以后，它的改动照样能带回来。
   const meta = safeJsonParse(await fsp.readFile(subwsMetaFile(iso.path), 'utf8').catch(() => ''), null), copies = meta?.copies || (iso.bare ? {} : null);
   const out = { rows: [], refused: [], outputs: 0, gone: 0 };
   if (!copies) return out;
@@ -1400,7 +1401,7 @@ function subwsSharedReason(run, node, config, context = '') {
   if ((node.resources || []).some(value => /^(?:read:)?(?:file|office|workspace)/i.test(String(value)))) return 'declared';
   // 命令行助手的调用不经过我们，没法在用那个程序之前先把改动合进去。
   if (node.engine === 'claude' && (node.resources || []).some(value => /^shared:/i.test(String(value)))) return 'shared_program';
-  if (config.workDataEncryptionV1 === true || PrivacyGateway.enabled(config) || PrivacyGateway.active()) return 'privacy';
+  if (PrivacyGateway.enabled(config) || PrivacyGateway.active()) return 'privacy';
   const text = [node.task, node.nodeContext, context].filter(Boolean).join('\n').replace(SUBWS_NEGATED, ' ');
   if (SUBWS_NEEDS_PROJECT.test(text)) return 'needs_project';
   return '';
@@ -1490,7 +1491,7 @@ function subwsHelper(options) {
     dirty = true;
     return true;
   }
-  const open = (signal, command = '') => subwsOpen({ cwd, auto, sessionId: run.sessionId, runId: run.id, nodeId: node.id, encrypted: config.workDataEncryptionV1 === true, signal,
+  const open = (signal, command = '') => subwsOpen({ cwd, auto, sessionId: run.sessionId, runId: run.id, nodeId: node.id, signal,
     intent: [node.task, node.nodeContext, run.contextText, command].filter(Boolean).join('\n') });
   // 用到只有一份的程序(开着的编辑器、测试机)之前调用：先把改动合进项目，那个程序才看得到，然后接着在自己的文件夹里干。
   // ok:false 时别去用那个程序，把 note 交给模型。等不到项目文件夹时和跑命令一样抛「忙」。
