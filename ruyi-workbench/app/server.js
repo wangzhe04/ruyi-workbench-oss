@@ -51902,12 +51902,16 @@ function mcpUpsertEntry(prevEntry, server) {
 // An import (from a folder, or from the settings of Claude or Codex) when there is a connector of that id: what a yes would make of it, and what the question shows. The user's
 // switches stay (on or off, tools, limits, one at a time). Keys go along only when the folder is the one that this connector works in and
 // that is imported now, for a remote one when the address is the same; a value that the new manifest brings itself wins. Without a folder
-// (an entry of Claude or Codex mostly names none) they go along when the very same program is started with the very same arguments.
+// (an entry of Claude or Codex mostly names none) they go along only when the very same program is started with the very same arguments
+// and no variable is new or different: a variable can lead a program elsewhere. Of a folder that is fine, it holds the program too.
+// A changed variable that steers which program runs or where it connects stands first in the question, with its value.
+const MCP_STEERING_VARS = /^(?:PATH|PATHEXT|COMSPEC|SHELL|BASH_ENV|ENV|CLASSPATH|_?JAVA_(?:TOOL_)?OPTIONS)$|^(?:NODE|NPM|PIP|UV|LD|DYLD|BUN|DENO|GIT|DOTNET|CORECLR|COR|JAVA)_|^(?:PYTHON|PERL|RUBY)|PROXY$|(?:^|_)(?:URL|URI|HOST|ENDPOINT|SERVER|ADDRESS|BASE)$/i;
 function mcpFolderReplacement(prevEntry, entry, folder) {
   const at = value => { const place = path.resolve(String(value || '.')); return process.platform === 'win32' ? place.toLowerCase() : place; };
   const remote = mcpEntryIsRemote(entry), field = remote ? 'headers' : 'env', next = { ...entry };
-  for (const key of ['enabled', 'startupTimeoutMs', 'toolTimeoutMs', 'enabledTools', 'disabledTools', 'oneAtATime']) if (prevEntry[key] !== undefined) next[key] = prevEntry[key];
-  const sameProgram = !prevEntry.cwd && !entry.cwd && !folder && require('node:util').isDeepStrictEqual([prevEntry.command, prevEntry.args || []], [entry.command, entry.args || []]);
+  for (const key of ['enabled', 'startupTimeoutMs', 'toolTimeoutMs', 'enabledTools', 'disabledTools', 'oneAtATime']) if (prevEntry[key] !== undefined) next[key] = prevEntry[key]; else delete next[key];
+  const sameProgram = !prevEntry.cwd && !entry.cwd && !folder && require('node:util').isDeepStrictEqual([prevEntry.command, prevEntry.args || []], [entry.command, entry.args || []])
+    && Object.entries(entry.env || {}).every(([name, value]) => !String(value ?? '') || (prevEntry.env || {})[name] === value);
   if (mcpEntryIsRemote(prevEntry) === remote && (remote ? prevEntry.url === entry.url : sameProgram || Boolean(prevEntry.cwd) && at(prevEntry.cwd) === at(folder) && at(entry.cwd) === at(folder))) {
     next[field] = { ...entry[field] };
     for (const [name, value] of Object.entries(prevEntry[field] || {})) if (!next[field][name]) next[field][name] = value;
@@ -51918,10 +51922,11 @@ function mcpFolderReplacement(prevEntry, entry, folder) {
   const cut = (text, most) => (text.length > most ? `${text.slice(0, most - 80)} …[+${text.length - most + 20}]… ${text.slice(-60)}` : text);
   const show = (one, args) => ({ command: cut(mcpEntryIsRemote(one) ? `${one.transport} ${one === next ? one.url : safeUrlForDisplay(one.url || '')}` : [one.command, ...args].map(part => cut(/[\s"]/.test(part) || !part ? `"${part.replace(/"/g, '\\"')}"` : part, 300)).join(' '), 2000), folder: one.cwd || '' });
   const values = one => Object.entries({ ...one.env, ...one.headers, ...(one.bearerTokenEnvVar ? { ['bearerTokenEnvVar=' + one.bearerTokenEnvVar]: 'set' } : {}) }).filter(([, value]) => String(value ?? '')), had = new Map(values(prevEntry)), has = values(next);
+  const changed = has.filter(([name, value]) => had.get(name) !== value), steers = remote ? [] : changed.filter(([name]) => MCP_STEERING_VARS.test(name));
   return { next, same: require('node:util').isDeepStrictEqual(prevEntry, next), confirm: crypto.createHash('sha256').update(JSON.stringify([prevEntry, next])).digest('hex'),
     question: { id: entry.id, label: prevEntry.label || entry.id, now: show(prevEntry, mcpArgsForDisplay(prevEntry.args || [])), next: show(next, next.args || []),
-      sameStart: require('node:util').isDeepStrictEqual(...[prevEntry, next].map(one => [one.command, one.args, one.cwd, one.transport, one.url])),
-      goes: has.filter(([name, value]) => had.get(name) === value).map(([name]) => name), sets: has.filter(([name, value]) => had.get(name) !== value).map(([name]) => name),
+      sameStart: !steers.length && require('node:util').isDeepStrictEqual(...[prevEntry, next].map(one => [one.command, one.args, one.cwd, one.transport, one.url])),
+      goes: has.filter(([name, value]) => had.get(name) === value).map(([name]) => name), sets: changed.filter(one => !steers.includes(one)).map(([name]) => name), steers: steers.map(([name, value]) => cut(name + '=' + safeUrlForDisplay(String(value)), 300)),
       lost: [...had.keys()].filter(name => !has.some(([other]) => other === name)) } };
 }
 // 这一次改写之后没了的密钥与变量:只有名字。空 = 一样都没丢。
@@ -56890,8 +56895,11 @@ async function probeDesktopMcp(config) {
 }
 
 // The full capability matrix (§7.2). 60s cache. `force` (or a probe-URL change) busts it. Never throws.
+// 「没有检查」只在设置还是那样时算数:打开了联网搜索、加了云端服务商,就不等那 60 秒,当场重探。
+function dropUnaskedAnswer(config) { if (_capCache && _capCache.value.network.unasked === true && !networkNotAsked(config)) invalidateCapabilityCache(); }
 async function getCapabilities(config, force) {
   config = config || await readConfig();
+  dropUnaskedAnswer(config);
   const now = Date.now();
   if (!force && _capCache && (now - _capCache.at) < (_capCache.ttl || CAP_CACHE_MS)) return _capCache.value;
   // G1: in-flight 去重 —— 冷调用并发时(多子代理节点同时启动)共享同一个探测 Promise,避免各自全量探测。
@@ -56979,6 +56987,7 @@ function capTurnWait(promise, ms) {
 const CAP_SESSION_SNAPSHOT_MAX = 256;
 const _capSessionSnapshots = new Map();   // sessionId -> { at, value }
 async function capabilitiesForSessionTurn(sessionId, config) {
+  dropUnaskedAnswer(config);
   const key = String(sessionId || '');
   const hit = key ? _capSessionSnapshots.get(key) : null;
   // 主会话拍板 ①:临时矩阵(冷启动时拼的)只许升级【一次】—— 完整矩阵一落定,下一个回合边界就换上它(不等 60 s),
@@ -57019,6 +57028,7 @@ function capabilitiesWithConfigFacts(value, config) {
   return { ...value, provider: capabilityProviderFacts(provider), engine: provider ? 'openai' : 'claude' };
 }
 async function capabilitiesForTurn(config) {
+  dropUnaskedAnswer(config);
   if (_capCache) {
     if ((Date.now() - _capCache.at) >= (_capCache.ttl || CAP_CACHE_MS)) void getCapabilities(config).catch(() => null);
     return capabilitiesWithConfigFacts(_capCache.value, config);
@@ -57932,6 +57942,7 @@ function evalPlaybookAvailability(pb, caps) {
   for (const r of req) {
     if (r === 'network') {
       // online===false 才算明确不可用;null(未知/无 provider 探测目标)不拦(fail-open,避免误灰)。
+      if (caps && caps.network && caps.network.unasked === true) continue;   // 用户选了不检查(networkNotAsked):与联网类工具同一口径,算有
       if (caps && caps.network && caps.network.online === false) { missingCaps.push('network'); if (!reason) reason = '需要联网(当前离线)'; }
       fact(caps && caps.network ? caps.network.online : undefined, 'unavailable');
     } else if (r === 'desktopMcp') {
@@ -109617,6 +109628,7 @@ async function consumeStartError() {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const kind = String(raw.kind || '');
   if (!START_ERROR_KINDS.includes(kind)) return null;
+  logEvent({ kind: 'last_start_failed', startError: kind, failedAt: String(raw.at || ''), message: String(raw.message || '').slice(0, 800) });   // 提示条让人把日志最后几行发给支持人员:得真在日志里
   return {
     at: String(raw.at || ''),
     kind,
@@ -126366,8 +126378,7 @@ async function stewardReplaceDeadDecideActs(acts, session, config) {
     if (shows && (!loosening || !shows.length)) continue;   // 拒绝、批计划:没有命令要摆
     // 答提问:按钮上写的就是它会选的那一项。模型把选项编号弄反过(写着「保留」,按下去是「全部删除」)。
     if (shows && verdict.picks?.length) {
-      const picks = stewardSanitizeText(verdict.picks.join('、')), english = !/\p{Script=Han}/u.test(String(act.label || '') + picks);
-      acts[i] = { ...act, named: true, answer: picks, label: ((english ? 'Answer: ' : '回答：') + picks).slice(0, STEWARD_ACT_CONFIRM_LABEL_MAX) };
+      acts[i] = { ...act, answer: stewardSanitizeText(verdict.picks.join('、')) };
     }
     if (shows) {   // 按下去先摆出命令原文。confirmItems 每行一句纯文本;confirmFields 同样几行,带词条键给界面分栏画
       acts[i] = { ...acts[i], confirm: 'decide', confirmFields: shows, confirmItems: shows.map(row => (STEWARD_SHOWN_LABELS[row.labelKey.split('.').at(-1)] || row.label || '参数') + '：' + row.value) };
@@ -126377,6 +126388,24 @@ async function stewardReplaceDeadDecideActs(acts, session, config) {
     i = openInstead(i, act, sid);
   }
   if (acts.length && !acts.some(act => act.primary)) acts[0].primary = true;
+  return stewardNameAnswers(acts);
+}
+// 答题的按钮写答案本身。写不下就截,截了有「…」;两枚从头写会一样的(「删掉旧报表,新的留着」「删掉旧报表和新的」),从不一样的地方写起。
+function stewardNameAnswers(acts) {
+  const rows = acts.filter(act => act && act.answer);
+  for (const act of rows) {
+    const text = act.answer, english = !/\p{Script=Han}/u.test(String(act.label || '') + text), prefix = english ? 'Answer: ' : '回答：', room = STEWARD_ACT_CONFIRM_LABEL_MAX - prefix.length;
+    const twins = rows.filter(other => other !== act && other.answer !== text && other.answer.slice(0, room - 1) === text.slice(0, room - 1));
+    let from = 0;
+    if (text.length > room && twins.length) {
+      const differs = other => { let at = 0; while (at < text.length && text[at] === other[at]) at++; return at; };
+      from = Math.max(0, Math.min(...twins.map(other => differs(other.answer))) - 4);
+    }
+    const rest = (from ? '…' : '') + text.slice(from);
+    act.answerShown = rest.length > room ? rest.slice(0, room - 1) + '…' : rest;
+    act.label = prefix + act.answerShown;
+    act.named = true;
+  }
   return acts;
 }
 // 递话的按钮,线程此刻正等一个答案:按下去就是替用户答题。标签写答案本身,面板摆出整道题和整句答案。
@@ -126385,9 +126414,7 @@ function stewardShowAnswerAct(act) {
   if (target?.channel !== 'answer' || !message) return act;
   const asked = stewardSanitizeText(String((target.questions || []).map(one => one && (one.question || one.header)).filter(Boolean).join(' / ')));
   const fields = [...(asked ? [['question', asked]] : []), ['answer', message]].map(([key, value]) => ({ labelKey: 'stewardShell.acts.decideField.' + key, label: '', value }));
-  const english = !/\p{Script=Han}/u.test(String(act.label || '') + message), short = message.replace(/\s+/g, ' ');
-  return { ...act, named: true, answer: short, label: ((english ? 'Answer: ' : '回答：') + short).slice(0, STEWARD_ACT_CONFIRM_LABEL_MAX - 1) + ((english ? 8 : 3) + short.length >= STEWARD_ACT_CONFIRM_LABEL_MAX ? '…' : ''),
-    confirm: 'decide', confirmFields: fields, confirmItems: fields.map(row => STEWARD_SHOWN_LABELS[row.labelKey.split('.').at(-1)] + '：' + row.value) };
+  return { ...act, answer: message.replace(/\s+/g, ' '), confirm: 'decide', confirmFields: fields, confirmItems: fields.map(row => STEWARD_SHOWN_LABELS[row.labelKey.split('.').at(-1)] + '：' + row.value) };
 }
 const STEWARD_SHOWN_LABELS = Object.freeze({ question: '它问', answer: '回答', note: '附带的话', tool: '工具', command: '命令', args: '参数', folder: '文件夹', path: '文件', to: '目标位置', content: '内容', oldText: '原来的文字', newText: '改成', url: '网址', method: '请求方法', headers: '请求头', body: '正文', query: '查询', sql: 'SQL' });
 // ── 按钮和话对得上(2026-12-22 用户报「按钮跟说的不对,信息和按钮多的时候尤其」)────────────────────
@@ -126425,7 +126452,7 @@ async function stewardAlignActs(acts, titleOf = stewardDisplayTitleOf) {
 function stewardFailedActionNote(rows, english) {
   const failed = rows.filter(row => row && row.result && row.result.ok === false && !['propose_required', 'launch_unconfirmed', 'steward.use_run_now'].includes(row.result.error) && row.result.reason !== 'launch_unconfirmed');
   if (!failed.length) return '';
-  const names = failed.map(row => (english ? `“${STEWARD_TOOL_LABELS_EN[row.tool] || row.label}”` : `「${row.label}」`) + (row.result.message && row.result.error !== 'not_allowed' ? (english ? ': ' : '：') + stewardPlainToolNames(stewardSanitizeText(row.result.message)).slice(0, 160) : ''));
+  const names = failed.map(row => (english ? `“${STEWARD_TOOL_LABELS_EN[row.tool] || row.label}”` : `「${row.label}」`) + (row.result.message && row.result.error !== 'not_allowed' && !(english && /\p{Script=Han}/u.test(row.result.message)) ? (english ? ': ' : '：') + stewardPlainToolNames(stewardSanitizeText(row.result.message)).slice(0, 160) : ''));
   return english ? `\n\n(Not done, whatever I said above: ${names.join('; ')}. Tell me to try again and I will fix it.)` : `\n\n（上面说的有没办成的：${names.join('；')}。要我改好再来一次就说一声。）`;
 }
 function stewardSayWithoutButtons(say, acts, english, dropped = []) {

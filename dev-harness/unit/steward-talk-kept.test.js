@@ -652,6 +652,15 @@ test('on the English page a button says what it really does, and the words of th
       row('steward_decide', { action: 'allow' }, { ok: true, exemptDelegation: { categories: ['delete_data', 'outbound_send'], labels: ['删除数据', '对外发送'] } }, { label: '代批「删除数据」「对外发送」 · 线程「Backup」', about: 'Backup' })] });
     assert.match(receipts[0], /Done: Deny /); assert.match(receipts[1], /Done: Stop /); assert.match(receipts[2], /Delete this scheduled task/); assert.doesNotMatch(receipts[2], /Deleted/);
     assert.match(receipts[3], /Approved for you: .+, .+ · thread “Backup”/); assert.doesNotMatch(receipts[3], /\p{Script=Han}/u);
+    // A receipt about the permission says what was changed; one from before the thread's name was sent along still names it.
+    const { receipts: more } = await drawn({ actions: [row('steward_thread_permission', { sessionId: 'sess_T', capabilities: { watch: false } }, { ok: true }), row('steward_thread_permission', { sessionId: 'sess_T', permissionMode: 'plan' }, { ok: true }),
+      { tool: 'steward_decide', args: { action: 'allow' }, label: '代批「删除数据」 · 线程「Backup」', result: { ok: true, exemptDelegation: { categories: ['delete_data'], labels: ['删除数据'] } } }] });
+    assert.match(more[0], /Done: Stop watching it /); assert.match(more[1], /Done: Switch it to /); assert.match(more[2], /thread “Backup”/);
+    // Long answers: cut with a sign, and never cut to the same words.
+    const long = require('../lib/server-internals').loadServerInternals(['stewardNameAnswers']).stewardNameAnswers([['Delete the old reports and keep the new ones', ''], ['Delete the old reports and the new ones', ''], ['Yes', '']].map(([answer, label]) => ({ kind: 'tool', tool: 'steward_decide', args: { action: 'answer' }, answer, label })));
+    assert.equal(new Set(long.map(act => act.label)).size, 3); assert.deepEqual(long.map(act => act.label.includes('…')), [true, true, false]); assert.match(long[0].label, /keep/);
+    assert.deepEqual((await drawn({ acts: long })).buttons, long.map(act => act.label));
+    assert.equal(page.feed.lastElementChild.querySelectorAll('.steward-act')[0].title, 'Delete the old reports and keep the new ones');
     // An empty value is said in the language of the page.
     const [empty] = held('steward_config_set', { patch: { schedulerEnabledV1: true, permissionMode: '' } });
     assert.doesNotMatch((await drawn({ acts: [empty] })).buttons[0], /\p{Script=Han}/u);

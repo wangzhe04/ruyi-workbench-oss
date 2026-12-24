@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 195 | 5918 | 5673 | 1261 | 74 | 0 | 1 |
+| 195 | 5922 | 5673 | 1261 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -104,11 +104,11 @@
 | 86 | `04ka-motion-library.js` | unclassified | 1 | 6 | 5 |
 | 87 | `04kb-motion-module.js` | unclassified | 1 | 17 | 12 |
 | 88 | `04kc-media-modules.js` | unclassified | 0 | 5 | 4 |
-| 89 | `05-claude-engine.js` | engine | 88 | 155 | 27 |
+| 89 | `05-claude-engine.js` | engine | 89 | 155 | 27 |
 | 90 | `05b-kimi-bridge.js` | engine | 136 | 85 | 17 |
 | 91 | `05c-kimi-search-policy.js` | engine | 42 | 11 | 2 |
 | 92 | `05d-kimi-prompt-parts.js` | engine | 15 | 4 | 2 |
-| 93 | `06-provider-engine.js` | engine | 181 | 88 | 20 |
+| 93 | `06-provider-engine.js` | engine | 182 | 88 | 20 |
 | 94 | `06b-prompt-registry.js` | engine | 10 | 1 | 1 |
 | 95 | `06c-agent-loop-hooks.js` | engine | 1 | 3 | 2 |
 | 96 | `06h-retrieval-index.js` | engine | 12 | 0 | 0 |
@@ -146,7 +146,7 @@
 | 128 | `13f-native-tool-schemas.js` | transport | 5 | 1 | 1 |
 | 129 | `13-http-router.js` | transport | 79 | 298 | 40 |
 | 130 | `13bq-hyperlink-page.js` | unclassified | 2 | 16 | 6 |
-| 131 | `13b-api-domain-routes.js` | transport | 44 | 77 | 13 |
+| 131 | `13b-api-domain-routes.js` | transport | 45 | 77 | 13 |
 | 132 | `13c-overlay-routes.js` | transport | 12 | 15 | 4 |
 | 133 | `13d-core-domain-routes.js` | transport | 45 | 152 | 15 |
 | 134 | `13e-pretender-index.js` | transport | 61 | 44 | 9 |
@@ -159,7 +159,7 @@
 | 141 | `13m-steward-runner-base.js` | transport | 48 | 20 | 8 |
 | 142 | `13n-steward-arbiter.js` | transport | 42 | 18 | 6 |
 | 143 | `13o-steward-runner-prompt.js` | transport | 27 | 72 | 19 |
-| 144 | `13p-steward-runner-actions.js` | transport | 46 | 74 | 15 |
+| 144 | `13p-steward-runner-actions.js` | transport | 47 | 74 | 15 |
 | 145 | `13p1-steward-checks.js` | unclassified | 25 | 28 | 13 |
 | 146 | `13q-steward-runner-turn.js` | transport | 49 | 100 | 21 |
 | 147 | `13h-steward-runner.js` | transport | 7 | 49 | 13 |

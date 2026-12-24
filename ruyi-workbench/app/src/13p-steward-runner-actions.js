@@ -178,8 +178,7 @@ async function stewardReplaceDeadDecideActs(acts, session, config) {
     if (shows && (!loosening || !shows.length)) continue;   // 拒绝、批计划:没有命令要摆
     // 答提问:按钮上写的就是它会选的那一项。模型把选项编号弄反过(写着「保留」,按下去是「全部删除」)。
     if (shows && verdict.picks?.length) {
-      const picks = stewardSanitizeText(verdict.picks.join('、')), english = !/\p{Script=Han}/u.test(String(act.label || '') + picks);
-      acts[i] = { ...act, named: true, answer: picks, label: ((english ? 'Answer: ' : '回答：') + picks).slice(0, STEWARD_ACT_CONFIRM_LABEL_MAX) };
+      acts[i] = { ...act, answer: stewardSanitizeText(verdict.picks.join('、')) };
     }
     if (shows) {   // 按下去先摆出命令原文。confirmItems 每行一句纯文本;confirmFields 同样几行,带词条键给界面分栏画
       acts[i] = { ...acts[i], confirm: 'decide', confirmFields: shows, confirmItems: shows.map(row => (STEWARD_SHOWN_LABELS[row.labelKey.split('.').at(-1)] || row.label || '参数') + '：' + row.value) };
@@ -189,6 +188,24 @@ async function stewardReplaceDeadDecideActs(acts, session, config) {
     i = openInstead(i, act, sid);
   }
   if (acts.length && !acts.some(act => act.primary)) acts[0].primary = true;
+  return stewardNameAnswers(acts);
+}
+// 答题的按钮写答案本身。写不下就截,截了有「…」;两枚从头写会一样的(「删掉旧报表,新的留着」「删掉旧报表和新的」),从不一样的地方写起。
+function stewardNameAnswers(acts) {
+  const rows = acts.filter(act => act && act.answer);
+  for (const act of rows) {
+    const text = act.answer, english = !/\p{Script=Han}/u.test(String(act.label || '') + text), prefix = english ? 'Answer: ' : '回答：', room = STEWARD_ACT_CONFIRM_LABEL_MAX - prefix.length;
+    const twins = rows.filter(other => other !== act && other.answer !== text && other.answer.slice(0, room - 1) === text.slice(0, room - 1));
+    let from = 0;
+    if (text.length > room && twins.length) {
+      const differs = other => { let at = 0; while (at < text.length && text[at] === other[at]) at++; return at; };
+      from = Math.max(0, Math.min(...twins.map(other => differs(other.answer))) - 4);
+    }
+    const rest = (from ? '…' : '') + text.slice(from);
+    act.answerShown = rest.length > room ? rest.slice(0, room - 1) + '…' : rest;
+    act.label = prefix + act.answerShown;
+    act.named = true;
+  }
   return acts;
 }
 // 递话的按钮,线程此刻正等一个答案:按下去就是替用户答题。标签写答案本身,面板摆出整道题和整句答案。
@@ -197,9 +214,7 @@ function stewardShowAnswerAct(act) {
   if (target?.channel !== 'answer' || !message) return act;
   const asked = stewardSanitizeText(String((target.questions || []).map(one => one && (one.question || one.header)).filter(Boolean).join(' / ')));
   const fields = [...(asked ? [['question', asked]] : []), ['answer', message]].map(([key, value]) => ({ labelKey: 'stewardShell.acts.decideField.' + key, label: '', value }));
-  const english = !/\p{Script=Han}/u.test(String(act.label || '') + message), short = message.replace(/\s+/g, ' ');
-  return { ...act, named: true, answer: short, label: ((english ? 'Answer: ' : '回答：') + short).slice(0, STEWARD_ACT_CONFIRM_LABEL_MAX - 1) + ((english ? 8 : 3) + short.length >= STEWARD_ACT_CONFIRM_LABEL_MAX ? '…' : ''),
-    confirm: 'decide', confirmFields: fields, confirmItems: fields.map(row => STEWARD_SHOWN_LABELS[row.labelKey.split('.').at(-1)] + '：' + row.value) };
+  return { ...act, answer: message.replace(/\s+/g, ' '), confirm: 'decide', confirmFields: fields, confirmItems: fields.map(row => STEWARD_SHOWN_LABELS[row.labelKey.split('.').at(-1)] + '：' + row.value) };
 }
 const STEWARD_SHOWN_LABELS = Object.freeze({ question: '它问', answer: '回答', note: '附带的话', tool: '工具', command: '命令', args: '参数', folder: '文件夹', path: '文件', to: '目标位置', content: '内容', oldText: '原来的文字', newText: '改成', url: '网址', method: '请求方法', headers: '请求头', body: '正文', query: '查询', sql: 'SQL' });
 // ── 按钮和话对得上(2026-12-22 用户报「按钮跟说的不对,信息和按钮多的时候尤其」)────────────────────
@@ -237,7 +252,7 @@ async function stewardAlignActs(acts, titleOf = stewardDisplayTitleOf) {
 function stewardFailedActionNote(rows, english) {
   const failed = rows.filter(row => row && row.result && row.result.ok === false && !['propose_required', 'launch_unconfirmed', 'steward.use_run_now'].includes(row.result.error) && row.result.reason !== 'launch_unconfirmed');
   if (!failed.length) return '';
-  const names = failed.map(row => (english ? `“${STEWARD_TOOL_LABELS_EN[row.tool] || row.label}”` : `「${row.label}」`) + (row.result.message && row.result.error !== 'not_allowed' ? (english ? ': ' : '：') + stewardPlainToolNames(stewardSanitizeText(row.result.message)).slice(0, 160) : ''));
+  const names = failed.map(row => (english ? `“${STEWARD_TOOL_LABELS_EN[row.tool] || row.label}”` : `「${row.label}」`) + (row.result.message && row.result.error !== 'not_allowed' && !(english && /\p{Script=Han}/u.test(row.result.message)) ? (english ? ': ' : '：') + stewardPlainToolNames(stewardSanitizeText(row.result.message)).slice(0, 160) : ''));
   return english ? `\n\n(Not done, whatever I said above: ${names.join('; ')}. Tell me to try again and I will fix it.)` : `\n\n（上面说的有没办成的：${names.join('；')}。要我改好再来一次就说一声。）`;
 }
 function stewardSayWithoutButtons(say, acts, english, dropped = []) {

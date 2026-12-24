@@ -301,7 +301,8 @@ export function toast(msg, kind = '', action = null) {
 }
 // 窄窗口（≤980）里左栏的搜索框不在屏上：从 Ctrl+K「在所有线程里找」留下的词看不见，自己放掉，不然左栏一直少着线程。
 // 框看得见时不动它。回 true = 放掉了（框的 input 事件会把左栏重画）。
-export function hiddenRailSearch() { const box = $('sessionSearch'); return box?.value && !box.getClientRects().length ? box : null; }
+export const railIsNarrow = () => { const box = $('sessionSearch'); return Boolean(box) && !box.getClientRects().length; };
+export function hiddenRailSearch() { return railIsNarrow() && $('sessionSearch').value ? $('sessionSearch') : null; }
 export function dropHiddenSearch() {
   const box = hiddenRailSearch();
   if (box) { box.value = ''; box.dispatchEvent(new Event('input', { bubbles: true })); }

@@ -100,7 +100,7 @@ function actName(tool, args, t) {
 function serverActText(act, t) {
   const said = String((act && act.label) || '');
   if (!act || !act.named || speaksPage(said, t)) return said;
-  if (act.answer) return clipped(t('stewardShell.acts.answerWith', { answer: act.answer }), 48);
+  if (act.answer) return clipped(t('stewardShell.acts.answerWith', { answer: act.answerShown || act.answer }), 48);
   if (act.kind === 'open_thread') return t('stewardShell.acts.open');
   if (act.kind === 'dismiss') return t('stewardShell.acts.dismiss');
   return settingActText(act, t)?.label || actName(act.tool, act.args, t) || said;
@@ -110,7 +110,8 @@ const clipped = (text, max) => { const chars = [...text]; return chars.length > 
 function serverReceiptText(row, t) {
   const kinds = row.tool === 'steward_decide' && Array.isArray(row.result?.exemptDelegation?.categories) ? row.result.exemptDelegation.categories.map(one => stewardExemptCategoryLabel(one, t)) : [];
   if (!kinds.length) return actName(row.tool, row.args, t);
-  return t(row.about ? 'stewardShell.chat.delegatedFor' : 'stewardShell.chat.delegated', { kinds: kinds.join(', '), title: row.about || '' });
+  const title = row.about || /线程「(.+)」$/.exec(String(row.label || ''))?.[1] || '';   // 老回执没有 about，标题写在那句话里
+  return t(title ? 'stewardShell.chat.delegatedFor' : 'stewardShell.chat.delegated', { kinds: kinds.join(', '), title });
 }
 // 117l D3（用户第四轮走查⑥「要能让用户连续发消息」）：管家在跑时用户还能接着说，第二句立刻上屏、
 // 标「排队中」、按序发。上限 5 条 —— 再多就不是「连着说两句」而是刷屏，超了在输入框旁如实说一句。
@@ -1238,7 +1239,7 @@ export function createStewardConversation({
       actButtons.set(btn, { at: said.indexOf(original), choice: choices.get(original), need: act && act.need, stays: stays(act), dismiss: act?.kind === 'dismiss' });
       // 主动作只有一个（后端已归一过 primary；这里再守一道，防手工构造的 acts 出现第二个金色按钮）。
       if (act && act.primary === true && !primaryTaken) { btn.classList.add(STEWARD_PRIMARY_CLASS); primaryTaken = true; }
-      if (act && act.about) btn.title = act.about;
+      if (act && (act.answer || act.about)) btn.title = act.answer || act.about;   // 答案太长时按钮上只有一段，整句在这里和确认面板里
       actsRow.appendChild(btn);
     }
     box.appendChild(actsRow);
@@ -2252,7 +2253,7 @@ export function createStewardConversation({
     const backend = String((row && row.label) || '').trim();
     if (backend && speaksPage(backend, t)) return backend;
     const key = STEWARD_TOOL_LABEL_KEYS[String((row && row.tool) || '')];
-    return backend && serverReceiptText(row, t) || (key ? String(t(key)) : backend || String((row && row.tool) || ''));
+    return backend && (permissionActText(row)?.label || serverReceiptText(row, t)) || (key ? String(t(key)) : backend || String((row && row.tool) || ''));
   }
 
   // ── §8.12 递话：Enter 直接递给线程，不经管家回合 ─────────────────────────────

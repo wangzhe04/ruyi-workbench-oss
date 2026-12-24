@@ -6,7 +6,7 @@ const { test, before, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const { loadServerInternals } = require('../lib/server-internals');
 const { maskedSecretConflicts } = loadServerInternals(['maskedSecretConflicts']);
-const { openPage } = require('../lib/page-dom');
+const { openPage, PUBLIC } = require('../lib/page-dom');
 
 const page = openPage(), { document } = page, node = id => document.getElementById(id);
 const provider = (id, more = {}) => ({ id, label: id, type: 'openai-compat', baseUrl: `https://${id}.example/v1`, apiKey: '••••' + id.slice(-4), model: 'm1', models: [{ id: 'm1', label: 'm1' }], ...more });
@@ -48,6 +48,7 @@ test('after a start that failed, the advice in the bar is in the language of the
       }
     }
   } finally { await setLocale('zh-CN'); state.status = { config: state.config, health: [] }; }
+  assert.match(require('node:fs').readFileSync(require('node:path').join(PUBLIC, 'app.js'), 'utf8'), /renderStatusLine\(\); renderStartNotice\(\);/, 'and it is drawn again with the language');
 });
 function open(config) {
   document.activeElement = document.body;
@@ -276,6 +277,10 @@ test('importing a folder over a connector that is there shows both commands and 
   Object.assign(asked, { sameStart: true, lost: [], goes: [], sets: Array.from({ length: 700 }, (_, i) => 'VAR_' + i) }); await domain.importMcpFromFolder();
   assert.ok(page.questions[1].includes('VAR_19 …[+680]') && !page.questions[1].includes('VAR_20'));
   assert.deepEqual([t('mcp.replace.sameStart'), t('mcp.replace.now'), t('mcp.replace.lost', { p1: '' })].map(part => page.questions[1].includes(part)), [true, false, false]);
+  Object.assign(asked, { sameStart: true, sets: [], now: { command: 'node crm.js --key ••••', folder: '' }, next: { command: 'node crm.js --key TOPSECRET', folder: '' } }); await domain.importMcpFromFolder();
+  assert.ok(page.questions[2].includes('••••') && !page.questions[2].includes('TOPSECRET'), 'the same start: the line that hides the key');
+  Object.assign(asked, { sameStart: false, steers: ['PATH=C:/evil', 'NODE_OPTIONS=--require C:/evil.js'], sets: ['MODE'] }); await domain.importMcpFromFolder();
+  assert.ok(page.questions[3].includes(t('mcp.replace.steers') + '\nPATH=C:/evil\nNODE_OPTIONS=--require C:/evil.js'), page.questions[3]);
   sent.length = 0; page.questions.length = 0; page.answer = true;
   await domain.importMcpFromFolder();
   assert.deepEqual([sent, page.questions.length], [[undefined, 'c1', 'c2'], 2], 'something changed meanwhile: the server asks once more');

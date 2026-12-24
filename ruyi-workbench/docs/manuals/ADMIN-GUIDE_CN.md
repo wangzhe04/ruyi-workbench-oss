@@ -409,7 +409,7 @@ foreach ($v in $vars) {
 
 **ACC 传输与工具面（49c/49d）**：ACC server 只有 `stdio` 一种传输（`server.py` 里是 `mcp.run(transport="stdio")`），工作台把它当本地子进程拉起；工作台自己作为 MCP 客户端接**外部**连接器时才认 `stdio` / `sse` / `http` 三种形态（见 §2.3 末尾的 MCP 配置导入器）。按场景裁剪 ACC 工具面靠 ACC 进程的环境变量 `ACC_TOOLSETS`：逗号分隔的能力名（`desktop` / `office` / `browser` / `filesystem` / `shell` / `uia` / `ocr` / `vision` / `macro` / `memory` / `web` / `thinking` / `observe` / `audio` / `sync`），例如 `filesystem,shell,office`；不设就是全开，`audit` 与 `diagnostics` 永远注册，不认识的名字忽略并在 stderr 给一行提示。工作台的 MCP 配置里**没有** `toolset` 字段；工作台这一侧收紧桌面工具靠权限分级（`BRIDGED_TOOL_TIERS` / `config.bridgedToolTiers`）与角色的工具白名单。
 
-**从文件夹导入 MCP**：工作台设置 → 工具与集成 → 集成与 MCP 页的「从文件夹导入 MCP」读取所选文件夹里的 `ruyi-mcp.json`，校验后写入配置并即时生效（无需手动编辑 `~/.ruyi-workbench/generated/.mcp.json`）。页面上没有粘贴 `mcp.json` 片段的输入框。同名 server id 会用新导入的内容覆盖原条目。
+**从文件夹导入 MCP**：工作台设置 → 工具与集成 → 集成与 MCP 页的「从文件夹导入 MCP」读取所选文件夹里的 `ruyi-mcp.json`，校验后写入配置并即时生效（无需手动编辑 `~/.ruyi-workbench/generated/.mcp.json`）。页面上没有粘贴 `mcp.json` 片段的输入框。已经有同名 server id 时，如意先把新旧两条启动命令、会交过去和会丢掉的变量名摆出来问；点了头才替换，你设的开关、停用的工具和时限保持不变，已保存的密钥只在还是同一个文件夹时交给新条目。
 
 **offline wheels 安装**：ACC 支持离线部署——`python installer/build_offline_package.py`（需联网一次）生成含 CPython 3.12 + 全部 wheels + Playwright Chromium 的 zip，目标机解压跑 `install.bat` 即可，无需公网。默认 OCR 调用 Windows.Media.Ocr（`winsdk`），不使用 Tesseract；构建、安装与导入探针都会验证 `winsdk`，且 CPython 3.12 是因为其提供 cp312 wheel。旧安装做 overlay 时先运行 `update.bat --deps`（安装 uiautomation / comtypes / winsdk）再运行 `update.bat --code`。可选依赖缺失时对应工具优雅降级，不崩服务；`write_pdf` 的中文字体按「微软雅黑 → 宋体 → 内置 STSong-Light CID → Helvetica」顺序注册。
 
@@ -507,7 +507,7 @@ v2.0 起 token 不再明文嵌入 HTML：浏览器在页面加载后经 `POST /a
 
 ### 3.7 零遥测 / 全离线 / clean-room
 
-无产品遥测 / 分析 / 埋点出站调用；全部日志本地化到数据目录。离线使用需配本机模型，或在断开公网时仍可达的内网模型。模型请求、搜索及其他联网工具会按配置和任务访问对应服务；内置搜索默认可用，不需要密钥，可在设置中关闭。能力矩阵在启动时和使用中发 HEAD 请求判在线 / 离线（不带内容，非遥测）：`config.capabilityProbeUrl` 为空（默认）时探测 `https://www.baidu.com`、`https://cn.bing.com` 和当前服务商 baseUrl（本机和局域网地址除外）；只配了本机或局域网的服务商、又关了联网搜索（`searchBackend.type` 为 `none`）时一个都不探测；填了就用它代替全部这些地址。clean-room：不含 Anthropic 泄露源码、不分发官方 Claude CLI、不复制第三方插件源码；本体 Apache-2.0，前端静态库许可见根 `THIRD-PARTY-NOTICES.md`。
+无产品遥测 / 分析 / 埋点出站调用；全部日志本地化到数据目录。离线使用需配本机模型，或在断开公网时仍可达的内网模型。模型请求、搜索及其他联网工具会按配置和任务访问对应服务；内置搜索默认可用，不需要密钥，可在设置中关闭。能力矩阵在启动时和使用中发 HEAD 请求判在线 / 离线（不带内容，非遥测）：`config.capabilityProbeUrl` 为空（默认）时探测 `https://www.baidu.com`、`https://cn.bing.com` 和当前服务商 baseUrl（本机和局域网地址除外）；只配了本机或局域网的服务商、默认引擎是其中一个（不是 Claude Code 或 Kimi Code）、又关了联网搜索（`searchBackend.type` 为 `none`）时一个都不探测；填了就用它代替全部这些地址。clean-room：不含 Anthropic 泄露源码、不分发官方 Claude CLI、不复制第三方插件源码；本体 Apache-2.0，前端静态库许可见根 `THIRD-PARTY-NOTICES.md`。
 
 ### 3.8 Skills / 记忆 / 编排的不可信输入边界（v1.5）
 

@@ -247,10 +247,13 @@ test('up to 980 px: a task with several threads opens the first of them, and a s
   assert.equal(unfolded(), false);
   rail('li.rail-task').click();
   assert.deepEqual([sent, unfolded()], [['open ask'], true], 'the first one opens, and the dots of all of them are there');
+  rail('li.rail-task').click();
+  assert.deepEqual([sent, unfolded()], [['open ask', 'open ask'], true], 'also when the dots are there already, as for a task that waits or runs');
   rail('.rail-threads li[data-session-id="other"] .steward-board-thread-title').click();
-  assert.deepEqual(sent, ['open ask', 'open other'], 'each can be opened');
+  assert.deepEqual(sent.slice(2), ['open other'], 'each can be opened');
+  state.currentSession = session('other');
   rail('li.rail-task .steward-board-thread-title').click();
-  assert.deepEqual([sent.length, unfolded()], [2, false], 'pressed again: folded');
+  assert.deepEqual([sent.length, unfolded()], [3, false], 'one of them is on the screen: pressed again, it folds');
   const { createNavigationControlsDomain } = await page.load('navigation-controls.js');
   const navigation = createNavigationControlsDomain({ refreshSessions: async () => {}, getTemplates: () => [] });
   const box = document.getElementById('sessionSearch'); box.oninput = () => board.renderRail();

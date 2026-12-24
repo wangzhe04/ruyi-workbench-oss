@@ -191,6 +191,7 @@ async function consumeStartError() {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const kind = String(raw.kind || '');
   if (!START_ERROR_KINDS.includes(kind)) return null;
+  logEvent({ kind: 'last_start_failed', startError: kind, failedAt: String(raw.at || ''), message: String(raw.message || '').slice(0, 800) });   // 提示条让人把日志最后几行发给支持人员:得真在日志里
   return {
     at: String(raw.at || ''),
     kind,

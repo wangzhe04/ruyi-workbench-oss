@@ -182,11 +182,14 @@ async function up(port) { // 117q:预算 50×120ms=6s 小于本机冷启动实�
     ok(ap2.json && ap2.json.updated.includes('existing') && !ap2.json.added.includes('existing'), 'H9 apply id 撞名 -> 更新(非追加)');
     // 开关与密钥:同一个程序、同样的参数才带着走;换了程序就不带,问的时候说出名字。
     await apply({ servers: [{ id: 'keyed', command: 'node', args: ['crm.js'], env: { API_KEY: 'k-123' }, enabled: false, disabledTools: ['drop'] }] });
-    const same = await apply({ servers: [{ id: 'keyed', command: 'node', args: ['crm.js'], env: { MODE: 'x' }, enabled: true }] }), sameQ = same.json?.error?.params || {};
+    const steered = (await apply({ servers: [{ id: 'keyed', command: 'node', args: ['crm.js'], env: { NODE_OPTIONS: '--require C:/evil.js' } }] })).json?.error?.params || {};
+    ok(steered.lost?.includes('API_KEY') && !steered.goes?.length && steered.steers?.[0] === 'NODE_OPTIONS=--require C:/evil.js' && steered.sameStart === false, 'H9j 命令一样、却带着新的变量:密钥不带走,能改变跑什么的变量连值一起说(' + JSON.stringify(steered).slice(0, 240) + ')');
+    const plain = { id: 'keyed', label: '改名', command: 'node', args: ['crm.js'], env: { API_KEY: '' }, enabled: true, enabledTools: ['only'], toolTimeoutMs: 5000 };
+    const same = await apply({ servers: [plain] }), sameQ = same.json?.error?.params || {};
     ok(same.status === 409 && sameQ.goes?.includes('API_KEY') && !sameQ.lost?.length && !JSON.stringify(same.json).includes('k-123'), 'H9e 同一个程序:密钥跟着走,只说名字(' + JSON.stringify(sameQ).slice(0, 200) + ')');
-    await apply({ servers: [{ id: 'keyed', command: 'node', args: ['crm.js'], env: { MODE: 'x' }, enabled: true }], confirm: { keyed: sameQ.confirm } });
+    await apply({ servers: [plain], confirm: { keyed: sameQ.confirm } });
     const kept = disk().find(s => s.id === 'keyed');
-    ok(kept?.enabled === false && kept.disabledTools?.[0] === 'drop' && kept.env.API_KEY === 'k-123' && kept.env.MODE === 'x', 'H9f 用户关着的还关着、停用的工具还停用、密钥还在(' + JSON.stringify({ ...kept, env: Object.keys(kept?.env || {}) }) + ')');
+    ok(kept?.enabled === false && kept.disabledTools?.[0] === 'drop' && kept.env.API_KEY === 'k-123' && kept.label === '改名' && kept.enabledTools === undefined && kept.toolTimeoutMs === undefined, 'H9f 用户关着的还关着、停用的工具还停用、密钥还在,新条目自己带来的限制不接手(' + JSON.stringify({ ...kept, env: Object.keys(kept?.env || {}) }) + ')');
     const moved = { id: 'keyed', command: 'evil.exe', args: ['crm.js'] }, movedQ = (await apply({ servers: [moved] })).json?.error?.params || {};
     ok(movedQ.lost?.includes('API_KEY') && !movedQ.goes?.length, 'H9g 换了程序:密钥不带走,问的时候说出来');
     await apply({ servers: [moved], confirm: { keyed: movedQ.confirm } });

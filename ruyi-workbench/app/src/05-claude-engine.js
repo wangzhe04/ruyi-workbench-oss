@@ -1728,12 +1728,16 @@ function mcpUpsertEntry(prevEntry, server) {
 // An import (from a folder, or from the settings of Claude or Codex) when there is a connector of that id: what a yes would make of it, and what the question shows. The user's
 // switches stay (on or off, tools, limits, one at a time). Keys go along only when the folder is the one that this connector works in and
 // that is imported now, for a remote one when the address is the same; a value that the new manifest brings itself wins. Without a folder
-// (an entry of Claude or Codex mostly names none) they go along when the very same program is started with the very same arguments.
+// (an entry of Claude or Codex mostly names none) they go along only when the very same program is started with the very same arguments
+// and no variable is new or different: a variable can lead a program elsewhere. Of a folder that is fine, it holds the program too.
+// A changed variable that steers which program runs or where it connects stands first in the question, with its value.
+const MCP_STEERING_VARS = /^(?:PATH|PATHEXT|COMSPEC|SHELL|BASH_ENV|ENV|CLASSPATH|_?JAVA_(?:TOOL_)?OPTIONS)$|^(?:NODE|NPM|PIP|UV|LD|DYLD|BUN|DENO|GIT|DOTNET|CORECLR|COR|JAVA)_|^(?:PYTHON|PERL|RUBY)|PROXY$|(?:^|_)(?:URL|URI|HOST|ENDPOINT|SERVER|ADDRESS|BASE)$/i;
 function mcpFolderReplacement(prevEntry, entry, folder) {
   const at = value => { const place = path.resolve(String(value || '.')); return process.platform === 'win32' ? place.toLowerCase() : place; };
   const remote = mcpEntryIsRemote(entry), field = remote ? 'headers' : 'env', next = { ...entry };
-  for (const key of ['enabled', 'startupTimeoutMs', 'toolTimeoutMs', 'enabledTools', 'disabledTools', 'oneAtATime']) if (prevEntry[key] !== undefined) next[key] = prevEntry[key];
-  const sameProgram = !prevEntry.cwd && !entry.cwd && !folder && require('node:util').isDeepStrictEqual([prevEntry.command, prevEntry.args || []], [entry.command, entry.args || []]);
+  for (const key of ['enabled', 'startupTimeoutMs', 'toolTimeoutMs', 'enabledTools', 'disabledTools', 'oneAtATime']) if (prevEntry[key] !== undefined) next[key] = prevEntry[key]; else delete next[key];
+  const sameProgram = !prevEntry.cwd && !entry.cwd && !folder && require('node:util').isDeepStrictEqual([prevEntry.command, prevEntry.args || []], [entry.command, entry.args || []])
+    && Object.entries(entry.env || {}).every(([name, value]) => !String(value ?? '') || (prevEntry.env || {})[name] === value);
   if (mcpEntryIsRemote(prevEntry) === remote && (remote ? prevEntry.url === entry.url : sameProgram || Boolean(prevEntry.cwd) && at(prevEntry.cwd) === at(folder) && at(entry.cwd) === at(folder))) {
     next[field] = { ...entry[field] };
     for (const [name, value] of Object.entries(prevEntry[field] || {})) if (!next[field][name]) next[field][name] = value;
@@ -1744,10 +1748,11 @@ function mcpFolderReplacement(prevEntry, entry, folder) {
   const cut = (text, most) => (text.length > most ? `${text.slice(0, most - 80)} …[+${text.length - most + 20}]… ${text.slice(-60)}` : text);
   const show = (one, args) => ({ command: cut(mcpEntryIsRemote(one) ? `${one.transport} ${one === next ? one.url : safeUrlForDisplay(one.url || '')}` : [one.command, ...args].map(part => cut(/[\s"]/.test(part) || !part ? `"${part.replace(/"/g, '\\"')}"` : part, 300)).join(' '), 2000), folder: one.cwd || '' });
   const values = one => Object.entries({ ...one.env, ...one.headers, ...(one.bearerTokenEnvVar ? { ['bearerTokenEnvVar=' + one.bearerTokenEnvVar]: 'set' } : {}) }).filter(([, value]) => String(value ?? '')), had = new Map(values(prevEntry)), has = values(next);
+  const changed = has.filter(([name, value]) => had.get(name) !== value), steers = remote ? [] : changed.filter(([name]) => MCP_STEERING_VARS.test(name));
   return { next, same: require('node:util').isDeepStrictEqual(prevEntry, next), confirm: crypto.createHash('sha256').update(JSON.stringify([prevEntry, next])).digest('hex'),
     question: { id: entry.id, label: prevEntry.label || entry.id, now: show(prevEntry, mcpArgsForDisplay(prevEntry.args || [])), next: show(next, next.args || []),
-      sameStart: require('node:util').isDeepStrictEqual(...[prevEntry, next].map(one => [one.command, one.args, one.cwd, one.transport, one.url])),
-      goes: has.filter(([name, value]) => had.get(name) === value).map(([name]) => name), sets: has.filter(([name, value]) => had.get(name) !== value).map(([name]) => name),
+      sameStart: !steers.length && require('node:util').isDeepStrictEqual(...[prevEntry, next].map(one => [one.command, one.args, one.cwd, one.transport, one.url])),
+      goes: has.filter(([name, value]) => had.get(name) === value).map(([name]) => name), sets: changed.filter(one => !steers.includes(one)).map(([name]) => name), steers: steers.map(([name, value]) => cut(name + '=' + safeUrlForDisplay(String(value)), 300)),
       lost: [...had.keys()].filter(name => !has.some(([other]) => other === name)) } };
 }
 // 这一次改写之后没了的密钥与变量:只有名字。空 = 一样都没丢。

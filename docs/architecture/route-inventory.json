@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-24T17:59:28.696Z",
+  "generatedAt": "2026-12-24T18:26:37.271Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -1476,6 +1476,7 @@
         "dev-harness\\provider-protocol-display.browser.e2e.js",
         "dev-harness\\service-match.browser.e2e.js",
         "dev-harness\\thread-two-views.browser.e2e.js",
+        "dev-harness\\unit\\page-words.test.js",
         "dev-harness\\unit\\work-data-setup.test.js"
       ]
     },
@@ -2855,7 +2856,8 @@
         "dev-harness\\changes-diff.e2e.js",
         "dev-harness\\checkpoint-reviewed-restore.browser.e2e.js",
         "dev-harness\\frontend-domains.static.e2e.js",
-        "dev-harness\\i18n.e2e.js"
+        "dev-harness\\i18n.e2e.js",
+        "dev-harness\\unit\\tool-pane-kept.test.js"
       ]
     },
     {
@@ -4077,9 +4079,9 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\action-feedback.static.e2e.js",
-        "dev-harness\\copy-path-guard.static.e2e.js",
         "dev-harness\\mcp-import-config.e2e.js",
-        "dev-harness\\mcp-import-origin.e2e.js"
+        "dev-harness\\mcp-import-origin.e2e.js",
+        "dev-harness\\unit\\provider-settings-page.test.js"
       ]
     },
     {
@@ -4096,6 +4098,7 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\config-mutate-mcp-parity.e2e.js",
+        "dev-harness\\mcp-import-config.e2e.js",
         "dev-harness\\mcp-ops-closure.e2e.js",
         "dev-harness\\mcp-ops-gui.static.e2e.js",
         "dev-harness\\repo-hygiene.e2e.js",
@@ -4153,6 +4156,7 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\config-mutate-mcp-parity.e2e.js",
+        "dev-harness\\mcp-import-config.e2e.js",
         "dev-harness\\mcp-ops-closure.e2e.js",
         "dev-harness\\mcp-ops-gui.static.e2e.js",
         "dev-harness\\repo-hygiene.e2e.js",

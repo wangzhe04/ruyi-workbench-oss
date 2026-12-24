@@ -472,8 +472,10 @@ permission tiers (`BRIDGED_TOOL_TIERS` / `config.bridgedToolTiers`) and a role's
 
 **Import MCP from folder.** "Import MCP from folder" on the Integrations and MCP page reads `ruyi-mcp.json` in the
 chosen folder, validates it, writes it to the configuration and applies it at once (no hand-editing of
-`~/.ruyi-workbench/generated/.mcp.json`). The page has no box for pasting an `mcp.json` fragment. An entry with the
-same server id is overwritten by the imported one.
+`~/.ruyi-workbench/generated/.mcp.json`). The page has no box for pasting an `mcp.json` fragment. If there is an
+entry with the same server id, Ruyi first shows both start commands and the names of the variables that go along or are
+lost, and asks. After a yes your switches, blocked tools and time limits stay; saved keys go to the new entry only if the
+folder is the same.
 
 **Offline wheels.** ACC supports offline deployment: `python installer/build_offline_package.py` (needs internet
 once) builds a zip with CPython 3.12, every wheel and Playwright Chromium; on the target, unzip and run `install.bat`.
@@ -637,7 +639,7 @@ gate: any journal failure is swallowed and **never blocks the tool**. `GET /api/
 `POST /api/session/rewind` rewinds the conversation. Each session keeps its latest 20 turns, with a lazy global
 200 MB GC.
 
-There is no product telemetry, analytics or beacon; every log stays in the data root. Offline use requires a local model, or an intranet model that remains reachable without public internet. Model requests, search and other network tools contact services according to the configuration and task. Built-in search is enabled without a key and can be disabled in settings. At start-up and while in use the capability matrix sends HEAD requests with no content to check connectivity (not telemetry): with `config.capabilityProbeUrl` empty (the default) to `https://www.baidu.com`, `https://cn.bing.com` and the current provider `baseUrl` (not a local or LAN address); with only local or LAN providers and web search off (`searchBackend.type` is `none`) nothing is probed; a value there replaces all of these. Clean-room: no leaked
+There is no product telemetry, analytics or beacon; every log stays in the data root. Offline use requires a local model, or an intranet model that remains reachable without public internet. Model requests, search and other network tools contact services according to the configuration and task. Built-in search is enabled without a key and can be disabled in settings. At start-up and while in use the capability matrix sends HEAD requests with no content to check connectivity (not telemetry): with `config.capabilityProbeUrl` empty (the default) to `https://www.baidu.com`, `https://cn.bing.com` and the current provider `baseUrl` (not a local or LAN address); with only local or LAN providers, one of them as the default engine (not Claude Code or Kimi Code), and web search off (`searchBackend.type` is `none`) nothing is probed; a value there replaces all of these. Clean-room: no leaked
 Anthropic source, no bundled official Claude CLI, no copied third-party plugin source; the product is Apache-2.0, and
 the front-end static libraries are covered in the root `THIRD-PARTY-NOTICES.md`.
 

@@ -275,8 +275,11 @@ async function probeDesktopMcp(config) {
 }
 
 // The full capability matrix (§7.2). 60s cache. `force` (or a probe-URL change) busts it. Never throws.
+// 「没有检查」只在设置还是那样时算数:打开了联网搜索、加了云端服务商,就不等那 60 秒,当场重探。
+function dropUnaskedAnswer(config) { if (_capCache && _capCache.value.network.unasked === true && !networkNotAsked(config)) invalidateCapabilityCache(); }
 async function getCapabilities(config, force) {
   config = config || await readConfig();
+  dropUnaskedAnswer(config);
   const now = Date.now();
   if (!force && _capCache && (now - _capCache.at) < (_capCache.ttl || CAP_CACHE_MS)) return _capCache.value;
   // G1: in-flight 去重 —— 冷调用并发时(多子代理节点同时启动)共享同一个探测 Promise,避免各自全量探测。
@@ -364,6 +367,7 @@ function capTurnWait(promise, ms) {
 const CAP_SESSION_SNAPSHOT_MAX = 256;
 const _capSessionSnapshots = new Map();   // sessionId -> { at, value }
 async function capabilitiesForSessionTurn(sessionId, config) {
+  dropUnaskedAnswer(config);
   const key = String(sessionId || '');
   const hit = key ? _capSessionSnapshots.get(key) : null;
   // 主会话拍板 ①:临时矩阵(冷启动时拼的)只许升级【一次】—— 完整矩阵一落定,下一个回合边界就换上它(不等 60 s),
@@ -404,6 +408,7 @@ function capabilitiesWithConfigFacts(value, config) {
   return { ...value, provider: capabilityProviderFacts(provider), engine: provider ? 'openai' : 'claude' };
 }
 async function capabilitiesForTurn(config) {
+  dropUnaskedAnswer(config);
   if (_capCache) {
     if ((Date.now() - _capCache.at) >= (_capCache.ttl || CAP_CACHE_MS)) void getCapabilities(config).catch(() => null);
     return capabilitiesWithConfigFacts(_capCache.value, config);
@@ -1317,6 +1322,7 @@ function evalPlaybookAvailability(pb, caps) {
   for (const r of req) {
     if (r === 'network') {
       // online===false 才算明确不可用;null(未知/无 provider 探测目标)不拦(fail-open,避免误灰)。
+      if (caps && caps.network && caps.network.unasked === true) continue;   // 用户选了不检查(networkNotAsked):与联网类工具同一口径,算有
       if (caps && caps.network && caps.network.online === false) { missingCaps.push('network'); if (!reason) reason = '需要联网(当前离线)'; }
       fact(caps && caps.network ? caps.network.online : undefined, 'unavailable');
     } else if (r === 'desktopMcp') {

@@ -1,6 +1,6 @@
 'use strict';
 
-import { dropHiddenSearch } from './util.js';
+import { dropHiddenSearch, railIsNarrow } from './util.js';
 import './mission-state.js';
 import { apiRaw } from './net.js';
 import { getLocale } from './i18n.js';
@@ -1299,10 +1299,11 @@ export function createStewardBoard({
     head.appendChild(moreButton(item, actions));
     return item;
   }
-  // 图标栏那一档（≤980）没有名字可看：点一下打开领头那一条（行序由服务端排好：等你的在最前），同时把它的几条线程的点摆出来；再点收起。
+  // 图标栏那一档（≤980）没有名字可看：点一下打开领头那一条（行序由服务端排好：等你的在最前），几条线程的点都摆出来；
+  // 眼前的已经是它的一条时，再点才是收起、展开。
   function pressTask(group, open) {
-    const list = [...(byId('railList')?.querySelectorAll('.rail-threads') || [])].find(node => node.dataset.missionId === group.missionId);
-    if (list && globalThis.getComputedStyle?.(list).display === 'none') openRow(String((group.rows[0] || {}).sessionId || ''));
+    const here = railSelectedId(), first = String((group.rows[0] || {}).sessionId || '');
+    if (first && railIsNarrow() && !group.rows.some(row => row && row.sessionId === here)) { openRow(first); return toggleTask(group.missionId, true); }
     return toggleTask(group.missionId, open);
   }
 

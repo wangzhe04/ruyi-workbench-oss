@@ -67,3 +67,13 @@ test('an application that may use Ruyi stands in the list with its folder, witho
   await (await page.load('mcp-consumers.js')).mountMcpConsumers(host);
   assert.ok(host.querySelectorAll('span').some(row => row.textContent === 'MyApp · D:\\project'), host.textContent);
 });
+
+test('the matrix says "not checked" when nobody was asked whether there is a network', async () => {
+  const page = openPage(); page.fromIndex();
+  const { setLocale } = await page.load('i18n.js'); await setLocale('en-US');
+  const { popover } = await page.load('popover.js'), { createNavigationControlsDomain } = await page.load('navigation-controls.js');
+  page.api = url => (url.startsWith('/api/capabilities') ? { ok: true, network: { online: null, unasked: true }, capabilities: { network: { online: null, unasked: true } } } : { ok: true });
+  const nav = createNavigationControlsDomain({ popover });
+  await nav.fetchCapabilities(true); nav.openCapPopover(); await page.wait(10);
+  assert.match(page.document.querySelector('.cap-pop').textContent, /NetworkNot checked/);
+});

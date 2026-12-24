@@ -20,7 +20,7 @@ delete process.env.WCW_TEST_NO_NET_ANCHORS;
 delete process.env.WCW_TEST_LOCAL_PROVIDER_ANCHOR;
 after(() => fs.rmSync(root, { recursive: true, force: true }));
 const { loadServerInternals } = require('../lib/server-internals');
-const { networkAnchors, getCapabilities, toolRequirementsMet } = loadServerInternals(['networkAnchors', 'getCapabilities', 'toolRequirementsMet']);
+const { networkAnchors, getCapabilities, toolRequirementsMet, evalPlaybookAvailability, capabilitiesForSessionTurn, peekCapabilities, webFetch } = loadServerInternals(['networkAnchors', 'getCapabilities', 'toolRequirementsMet', 'evalPlaybookAvailability', 'capabilitiesForSessionTurn', 'peekCapabilities', 'webFetch']);
 
 const FIXED = ['https://www.baidu.com', 'https://cn.bing.com'];
 const cfg = baseUrl => ({ providers: [{ id: 'p', type: 'openai-compat', baseUrl, apiKey: 'k', model: 'm' }], activeProvider: 'p' });
@@ -79,5 +79,14 @@ test('[N5] 只用本机 / 局域网模型、又关了联网搜索:一个地址�
     assert.deepEqual([caps.network.online, caps.network.unasked], [null, true]);
     for (const name of ['web_fetch', 'http_download']) assert.equal(toolRequirementsMet(name, caps, local).met, true, name);
     assert.equal(toolRequirementsMet('web_search', caps, local).met, false, '搜索关着');
+    assert.equal(evalPlaybookAvailability({ requires: ['network'] }, caps).status, 'available', '要联网的一键任务不会永远停在「还没检测过」');
+    // 一次抓取失败时也不去问别人,「没问过」不记成「在线」
+    fs.writeFileSync(path.join(root, 'config.json'), JSON.stringify(local));
+    const failed = await webFetch({ url: 'http://no-such-host.invalid/' }, { config: local });
+    assert.equal(failed.ok, false); assert.equal(peekCapabilities().network.online, null);
+    assert.deepEqual(asked.filter(url => /baidu|bing/.test(url)), []);
+    // 打开联网搜索:下一个回合就重探,不拿着「没检查」等一分钟
+    await capabilitiesForSessionTurn('s', { ...local, externalMcpServers: [], bridgeExternalToolsToProvider: false, searchBackend: { type: 'builtin' } });
+    assert.ok(asked.some(url => /baidu|bing/.test(url)), '重探了');
   } finally { globalThis.fetch = real; }
 });
