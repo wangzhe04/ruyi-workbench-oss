@@ -6014,9 +6014,10 @@ async function captureGitWorkspaceBaseline(scopeRoot, deadline) {
   // (RUNNER~1) or a junction, while Git's rev-parse --show-toplevel always returns the long/real spelling.
   // Comparing those two spellings would silently downgrade the git fast path to a full tree scan.
   scopeRoot = await realpathForContainment(scopeRoot);
-  // Outside a repository, or in a folder whose git data belongs to another place: the tree fallback, as for any other folder.
+  // Outside a repository, or in one that the read-only tools do not read: the tree fallback, as for any other folder. It leaves out build folders
+  // and the like, whose tracked files git would have listed, so in the second case the record says that it is not complete.
   const guard = await gitReadOnlyGuard(scopeRoot, remaining);
-  if (!guard.ok) return null;
+  if (!guard.ok) return guard.res && !guard.top ? null : { partial: 'repository_not_read' };
   const repoRoot = guard.top;
   remaining = workspaceBaselineRemainingMs(deadline, 5000);
   if (!remaining) return null;
@@ -6078,14 +6079,14 @@ async function captureWorkspaceTurnBaseline(cwd) {
     if (!st.isDirectory()) return null;
     if (Date.now() >= deadline) return workspaceBaselineBudgetOnly(root, budgetMs, startedAt);
     const gitBaseline = await captureGitWorkspaceBaseline(root, deadline);
-    if (gitBaseline) return { ...gitBaseline, budgetMs, elapsedMs: Math.max(0, Date.now() - startedAt) };
+    if (gitBaseline?.kind) return { ...gitBaseline, budgetMs, elapsedMs: Math.max(0, Date.now() - startedAt) };
     if (Date.now() >= deadline) return workspaceBaselineBudgetOnly(root, budgetMs, startedAt);
     // A session accidentally rooted at the drive or user-home level must not scan thousands of unrelated
     // personal files. Git repositories are handled above; the bounded tree fallback is for actual projects.
     const home = path.resolve(os.homedir());
     if (root === path.parse(root).root || workspaceBaselinePathKey(root) === workspaceBaselinePathKey(home)) return null;
     const treeBaseline = await captureTreeWorkspaceBaseline(root, deadline);
-    return { ...treeBaseline, budgetMs, elapsedMs: Math.max(0, Date.now() - startedAt) };
+    return { ...treeBaseline, ...gitBaseline, budgetMs, elapsedMs: Math.max(0, Date.now() - startedAt) };
   } catch { return null; }
 }
 
@@ -6195,8 +6196,8 @@ async function reconcileWorkspaceBaseline(baseline, sessionId, turnSeq) {
       .map(e => workspaceBaselinePathKey(e.path));
     const existingPaths = new Set(existing);
     const candidates = new Map();
-    let reconcileTruncated = !!baseline.truncated;
-    let truncatedReason = baseline.truncatedReason || '';
+    let reconcileTruncated = !!(baseline.truncated || baseline.partial);
+    let truncatedReason = baseline.truncatedReason || baseline.partial || '';
     if (baseline.kind === 'git') {
       for (const row of baseline.dirty.values()) candidates.set(workspaceBaselinePathKey(row.path), row.path);
       // A partial start scan cannot prove that an unseen path was clean before the turn. Only expand the

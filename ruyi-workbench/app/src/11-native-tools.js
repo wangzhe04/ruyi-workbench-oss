@@ -2309,8 +2309,9 @@ const GIT_READ_ONLY_FLAGS = ['-c', 'status.submoduleSummary=false', '-c', 'log.s
   '-c', 'safe.bareRepository=explicit', '-c', 'core.hooksPath=' + process.execPath];
 // The working copy that git's answers for this folder come from: { ok, top } or a refusal. Outside a repository `git diff` compares any two
 // files of the disk, and a prepared folder can point git at the files (core.worktree) or the history (.git file, commondir) of another place.
-// So the folder must lie in the working copy, and .git there must be the git folder itself, or name one that names this working copy in
-// return, as git writes it for linked worktrees and submodules.
+// So the folder must lie in the working copy, and .git there must be the git folder itself, or a file or link to one that names this working
+// copy in return. Git writes that for linked worktrees and submodules. Who keeps the git data apart writes it once as ruyi.worktree, which
+// git does not read: core.worktree would stop their own git as soon as the folder has another name.
 async function gitWorkingCopy(cwd, timeoutMs) {
   const res = await runGit([...GIT_READ_ONLY_FLAGS, '-C', cwd, 'rev-parse', '--show-toplevel', '--absolute-git-dir', '--git-common-dir'], cwd, timeoutMs);
   if (!res.ok) return { ok: false, res, redirected: /cannot use bare repository|must be run in a work tree/i.test(String(res.stderr || '')) };
@@ -2325,24 +2326,30 @@ async function gitWorkingCopy(cwd, timeoutMs) {
   if (same(gitDir, entry)) return same(common, gitDir) ? { ok: true, top } : refused;
   const read = file => fsp.readFile(file, 'utf8').catch(() => '');
   const named = /^gitdir: (.+)/.exec(await read(entry));
-  if (!named || !same(await real(top, named[1]), gitDir)) return refused;
+  if (!same(await real(top, named ? named[1] : '.git'), gitDir)) return refused;
   if (!same(common, gitDir)) {   // linked worktree: listed in the repository itself, with the way back
     const back = same(path.dirname(gitDir), path.join(common, 'worktrees')) ? (await read(path.join(gitDir, 'gitdir'))).trim() : '';
     return back && same(await real(gitDir, back), entry) ? { ok: true, top } : refused;
   }
-  const back = await runGit(['-C', cwd, 'config', '--get', 'core.worktree'], cwd, timeoutMs);   // submodule
-  return back.ok && same(await real(gitDir, back.stdout), top) ? { ok: true, top } : refused;
+  const claims = await runGit(['-C', cwd, 'config', '-z', '--get-regexp', '^(core|ruyi)\\.worktree$'], cwd, timeoutMs);
+  for (const row of claims.ok ? String(claims.stdout || '').split('\0') : []) {
+    const at = row.indexOf('\n');
+    if (at > 0 && same(await real(gitDir, row.slice(at + 1)), top)) return { ok: true, top };
+  }
+  return refused;
 }
 async function gitReadOnlyGuard(cwd, timeoutMs) {
   const until = Date.now() + (Number(timeoutMs) || 15000);
   const copy = await gitWorkingCopy(cwd, timeoutMs || 15000);
   if (!copy.ok) return copy;
-  const res = await runGit(['-C', cwd, 'config', '-z', '--get-regexp', '^(filter\\..*\\.(clean|smudge|process)|hook\\..*\\.(command|event))$'], cwd, Math.max(1, until - Date.now()));
+  const res = await runGit(['-C', cwd, 'config', '-z', '--get-regexp', '^(filter\\..*\\.(clean|smudge|process)|hook\\..*\\.(command|event)|remote\\..*\\.(promisor|partialclonefilter)|extensions\\.partialclone)$'], cwd, Math.max(1, until - Date.now()));
   // exit 1 = 没有匹配的键(也包括「不是仓库」时只剩全局/系统配置且没有过滤器);其余非零 = 读配置本身就失败了。
-  if (!res.ok && res.code !== 1) return { ok: false, res };
+  if (!res.ok && res.code !== 1) return { ok: false, res, top: copy.top };
   const names = [], hooks = [];
+  let partial = false;   // a clone without all of the content
   for (const entry of String(res.stdout || '').split('\0')) {
     const key = entry.split('\n')[0];
+    if (/^(?:remote|extensions)\./i.test(key)) partial = true;
     const m = /^(filter|hook)\.(.+)\.(?:clean|smudge|process|command|event)$/i.exec(key);
     const list = m && m[1].toLowerCase() === 'hook' ? hooks : names;
     if (m && !list.includes(m[2])) list.push(m[2]);
@@ -2352,12 +2359,12 @@ async function gitReadOnlyGuard(cwd, timeoutMs) {
   const flags = [...GIT_READ_ONLY_FLAGS];
   for (const n of hooks) flags.push('-c', `hook.${n}.enabled=false`, '-c', `hook.${n}.event=`);
   for (const n of names) flags.push('-c', `filter.${n}.clean=`, '-c', `filter.${n}.smudge=`, '-c', `filter.${n}.process=`, '-c', `filter.${n}.required=false`);
-  return { ok: true, flags, names, top: copy.top };
+  return { ok: true, flags, names, top: copy.top, partial };
 }
 function gitReadOnlyGuardError(guard, cwd) {
   if (guard && guard.redirected) {
     return { ok: false, code: 'repository_redirected', error: '这个文件夹不是普通的 Git 工作目录,已拒绝读取', cwd,
-      hint: '它本身是一个 Git 数据文件夹,或它的 Git 数据指向别处(core.worktree、.git 文件或 commondir),而那边并不认这个文件夹。请在仓库自己的工作目录里重试;如果是用户自己手动移动过的 worktree,请用户在终端运行 git worktree repair;如果是用户自己用 --separate-git-dir 分开放的,请用户在这里运行 git config core.worktree "<这个文件夹>"。' };
+      hint: '它本身是一个 Git 数据文件夹,或它的 Git 数据在别处(core.worktree、.git 文件或链接、commondir),而那边并不认这个文件夹。请在仓库自己的工作目录里重试;如果是用户自己手动移动过的 worktree,请用户在终端运行 git worktree repair;如果是用户自己把 Git 数据分开放的(--separate-git-dir,或 .git 是一个链接),请用户在这里运行 git config ruyi.worktree "<仓库文件夹的完整路径>"。这一项只给如意看,不影响 Git;文件夹改名或移动后要再运行一次。' };
   }
   if (guard && guard.refused) {
     return { ok: false, error: '这个仓库的 git 配置里有无法安全关闭的过滤器或钩子,已拒绝执行只读 git 命令', hint: '名字含「=」。请在终端里检查 .git/config 的 [filter] / [hook] 段后再试。', cwd };
@@ -2380,7 +2387,7 @@ function gitCwdMissingError(raw) {
 }
 // Map a failed git invocation to a 中文人话引导错误. Order matters: binary-missing first (nothing else is
 // meaningful without git), then the common "not a repo" and "missing identity" cases, else the raw stderr.
-function gitHumanError(res, cwd) {
+function gitHumanError(res, cwd, partial = false) {
   // ENOENT (or the wrapper's -1 with an ENOENT-shaped error) → git isn't installed / not on PATH.
   const err = res && res.error;
   if (err && (err.code === 'ENOENT' || /ENOENT/.test(String(err.message || '')))) {
@@ -2407,7 +2414,7 @@ function gitHumanError(res, cwd) {
   if (/unknown revision or path|bad revision|ambiguous argument|bad object|not a valid object name|invalid revision range/.test(low)) {
     return { ok: false, error: '指定的 ref(提交/分支/范围)不存在或写法不对', hint: '用 git_log 看有哪些提交(hash 列),分支名可用 `git branch` 确认;范围写成 A..B。', cwd, detail: stderr.slice(0, 500) };
   }
-  if (/lazy fetching disabled|transport '[^']*' not allowed/.test(low)) {
+  if (/lazy fetching disabled|transport '[^']*' not allowed/.test(low) || (partial && /unable to read (?:tree|[0-9a-f]{40})|bad tree object/.test(low))) {
     return { ok: false, error: '这个仓库只取了一部分内容(部分克隆),这次要看的内容不在本机', hint: '只读的 git 工具不联网补取。需要时让 AI 用命令运行同样的 git 命令(会连接该仓库的远端)。', cwd, detail: stderr.slice(0, 500) };
   }
   // git_commit without a configured identity — DO NOT auto-inject a fake user; guide the human instead.
@@ -2522,26 +2529,43 @@ async function gitStatus(args = {}) {
     ...(guard.names.length ? { filtersNeutralized: guard.names } : {}) };
 }
 
-// The app's own data is not shown by git_diff either: a repository above the data folder (the home folder, for example) can list its files,
-// also by a short name or through a junction. Returns the failure to report, or null.
-async function gitDiffAppDataProblem(top, args, cwd, timeoutMs) {
+// git_diff shows nothing that file_read would refuse. readable(path) is the check of file_read; ups leads from cwd to the highest folder of the
+// working copy that may be read: the top, or the work folder when the repository reaches above it. cwd itself was checked before.
+async function gitReadablePart(cwd, top, readable) {
+  const here = await realpathForContainment(cwd), ups = readable ? path.relative(here, top).split(path.sep).filter(Boolean) : [];
+  for (; ups.length; ups.pop()) {
+    const real = path.resolve(here, ...ups), spelled = path.resolve(cwd, ...ups);   // a mapped drive is known by its letter
+    if ((await readable(await realpathForContainment(spelled) === real ? spelled : real)).ok) break;
+  }
+  const base = readable ? path.resolve(here, ...ups) : top;
+  return { base, spec: path.relative(base, top) === '' ? null : ups.join('/') || '.' };
+}
+// The names first. The app's own data is never shown: a repository above the data folder (the home folder, for example) can list its files,
+// also by a short name or through a junction. A folder that a junction puts outside base is asked about. Returns the failure to report, or null.
+async function gitDiffNamesProblem(guard, base, readable, args, cwd, timeoutMs) {
   const res = await runGit(args, cwd, timeoutMs);
-  if (!res.ok) return gitHumanError(res, cwd);
+  if (!res.ok) return gitHumanError(res, cwd, guard.partial);
   await ensureDataRootReal();
   const names = String(res.stdout || '').split('\0').filter(Boolean), folders = new Map();
   for (let i = 0; i < names.length; i += 1) {
     if (i % 200 === 199) await new Promise(setImmediate);   // thousands of files must not hold up the other conversations
-    const file = path.resolve(top, names[i]), folder = path.dirname(file), base = path.basename(file);
-    if (!folders.has(folder)) folders.set(folder, await realpathForContainment(folder));
-    const real = base.includes('~') ? await realpathForContainment(file) : path.join(folders.get(folder), base);
-    if (!isSensitiveDataPath(file) && (path.relative(file, real) === '' || !isSensitiveDataPath(real))) continue;
-    return { ok: false, code: 'not-allowed', error: '这次对比里有应用内部数据(配置/会话/记忆/日志等),已禁止读取', hint: '用 path 参数只看需要的文件或文件夹。', cwd };
+    const file = path.resolve(guard.top, names[i]), folder = path.dirname(file), name = path.basename(file);
+    if (!folders.has(folder)) {
+      const place = await realpathForContainment(folder);
+      folders.set(folder, { place, gate: !readable || pathWithinRoot(place, base) ? { ok: true } : await readable(folder) });
+    }
+    const { place, gate } = folders.get(folder), real = name.includes('~') ? await realpathForContainment(file) : path.join(place, name);
+    if (isSensitiveDataPath(file) || (path.relative(file, real) !== '' && isSensitiveDataPath(real))) {
+      return { ok: false, code: 'not-allowed', error: '这次对比里有应用内部数据(配置/会话/记忆/日志等),已禁止读取', hint: '用 path 参数只看需要的文件或文件夹。', cwd };
+    }
+    if (!gate.ok) return { ok: false, code: gate.code, error: gate.error, hint: `这次对比里的 ${names[i].slice(0, 200)} 在工作文件夹外面(或经过指向外面的链接)。用 path 参数只看工作文件夹里的文件或文件夹。`, cwd };
   }
   return null;
 }
 // git_diff {cwd?, path?, staged?, contextLines?}: unified diff text. tier: read.
 // SECURITY: any model-controllable path goes AFTER `--`; a lone `-`-leading path with no separator is refused.
 // opts.budget(base):回合按实际生效窗口给的预算缩放(12 toolBudgetFor);不传 = 今日的 40K / 6K。
+// opts.readable(path):file_read 的那道工作区围栏(12 传入);不传 = 只挡应用内部数据。
 async function gitDiff(args = {}, opts = {}) {
   const budget = typeof opts.budget === 'function' ? opts.budget : (base => base);
   const diffMaxChars = budget(GIT_DIFF_MAX_CHARS), statMaxChars = budget(GIT_DIFF_STAT_MAX_CHARS);
@@ -2571,21 +2595,23 @@ async function gitDiff(args = {}, opts = {}) {
   if (Number.isFinite(ctx)) gitArgs.push('-U' + String(Math.max(0, Math.min(50, Math.floor(ctx)))));
   // path is UNTRUSTED. Place it strictly after `--` so a value like `--output=x` is treated as a pathspec,
   // never a git flag. (We still pass it verbatim — execFile means no shell, so no further quoting needed.)
-  const rawPath = (args.path != null && String(args.path).trim() !== '') ? String(args.path) : null;
+  const askedPath = (args.path != null && String(args.path).trim() !== '') ? String(args.path) : null;
+  const part = await gitReadablePart(cwd, guard.top, opts.readable), limited = !askedPath && part.spec !== null;
+  const rawPath = askedPath || part.spec;
   // ref(修订/范围):校验过的、不以 `-` 开头的单个参数,放在 `--` 之前;有 ref 就一定补 `--`,即便没给 path ——
   // 这样 git 永远不会把它当成路径、路径也永远不会被当成修订。
   if (ref) gitArgs.push(ref);
   if (rawPath || ref) gitArgs.push('--');
   if (rawPath) gitArgs.push(rawPath);
-  // The names first. Both sides of a rename, and from the top of the working copy whatever the repository sets (diff.relative).
-  const problem = await gitDiffAppDataProblem(guard.top, [...baseArgs, '--name-only', '--no-renames', '--no-relative', '-z', ...(staged ? ['--cached'] : []),
+  // Both sides of a rename, and names from the top of the working copy whatever the repository sets (as a setting: git before 2.28 has no --no-relative).
+  const problem = await gitDiffNamesProblem(guard, part.base, opts.readable, ['-c', 'diff.relative=false', ...baseArgs, '--name-only', '--no-renames', '-z', ...(staged ? ['--cached'] : []),
     ...(ref ? [ref] : []), ...(rawPath || ref ? ['--'] : []), ...(rawPath ? [rawPath] : [])], cwd, args.timeoutMs || 15000);
   if (problem) return problem;
   // diff 按原始字节取、再按行判 UTF-8/GBK(GBK 源文件的 diff 不再变成 U+FFFD);maxBuffer 8MB —— 撞上限不算失败,按「太大」处理。
   const res = await runGit(gitArgs, cwd, args.timeoutMs || 15000, { encoding: 'buffer', maxBuffer: GIT_DIFF_MAX_BUFFER });
   const asText = b => (Buffer.isBuffer(b) ? decodeConsoleText(b) : String(b || ''));
   const overflow = !res.ok && res.error && res.error.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER';
-  if (!res.ok && !overflow) return gitHumanError({ ...res, stdout: asText(res.stdout), stderr: asText(res.stderr) }, cwd);
+  if (!res.ok && !overflow) return gitHumanError({ ...res, stdout: asText(res.stdout), stderr: asText(res.stderr) }, cwd, guard.partial);
   let full = asText(res.stdout), privacyDiffView = null;
   if (privacySourceActive()) {
     if (overflow) throw Object.assign(new Error('Privacy diff snapshot exceeds the complete source budget.'), { code: 'privacy.source_limit' });
@@ -2696,7 +2722,7 @@ async function gitDiff(args = {}, opts = {}) {
       } else stat = gitHeadToJsonBudget(asText(st.stdout), statMaxChars).text.trimEnd();
     }
   }
-  const out = { ok: true, cwd, staged, path: rawPath || undefined, ...(ref ? { ref } : {}), truncated };
+  const out = { ok: true, cwd, staged, path: askedPath || undefined, ...(ref ? { ref } : {}), truncated };
   // NE-7:git diff 不含未跟踪文件 —— 只有新文件时不能对模型说「没有改动」。列出来(≤50)并提示用 file_read 看内容。
   // 给了 ref 就是在比修订,未跟踪文件与之无关,不列。
   let untracked = [];
@@ -2727,9 +2753,13 @@ async function gitDiff(args = {}, opts = {}) {
       out.hint = '未暂存的改动是空的,但暂存区里有改动;传 staged:true 查看。';
     }
   }
-  if (rawPath && out.empty && !out.hint) {
-    const missing = gitMissingPathHint(cwd, rawPath);
+  if (askedPath && out.empty && !out.hint) {
+    const missing = gitMissingPathHint(cwd, askedPath);
     if (missing) out.hint = missing;
+  }
+  if (limited) {
+    out.limitedTo = part.base;
+    out.hint = (out.hint || '') + '这个仓库比工作文件夹大:只对比了工作文件夹里的部分,仓库其余部分的改动没有列出。';
   }
   if (stat) out.stat = stat;
   if (stat && privacyStatView) { out.statFormat = 'numstat'; PrivacyGateway.markSourceView(out, ['/stat'], privacyStatView); }
@@ -2786,7 +2816,7 @@ async function gitLog(args = {}) {
     if (/does not have any commits yet|bad default revision 'HEAD'|unknown revision or path not in the working tree/i.test(String(res.stderr || '')) && !refV.ref) {
       return { ok: true, cwd, count: 0, maxCount: n, path: rawPath || undefined, commits: [], unborn: true, hint: '这个仓库还没有任何提交(git_commit 做第一次提交后这里才有历史)。' };
     }
-    return gitHumanError(res, cwd);
+    return gitHumanError(res, cwd, guard.partial);
   }
   const commits = String(res.stdout || '').split('\n').filter(l => l.length > 0).map(line => {
     // 字段间用 \x1f(单元分隔符):修前用 `|`,作者名里带竖线就把 subject 拆坏了。

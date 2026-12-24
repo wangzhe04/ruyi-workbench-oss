@@ -3591,10 +3591,10 @@ const CODE_TOOL_HANDLERS = {
       if (!g.ok) return g;
       return gitStatus({ ...args, cwd: g.cwd });
   } },
-  git_diff: { paths: null, guardNote: "同 git_status;另 --no-ext-diff/--no-textconv 关外部执行面", handler: async (args, ctx) => {
+  git_diff: { paths: null, guardNote: "同 git_status;另 --no-ext-diff/--no-textconv 关外部执行面;要显示的文件逐个按 file_read 的围栏判", handler: async (args, ctx) => {
       const g = await resolveGitToolCwd(args, ctx);
       if (!g.ok) return g;
-      return gitDiff({ ...args, cwd: g.cwd, ...fileToolPrivacySourceOptions(ctx, 'git_diff') }, { budget: toolBudgetFor(ctx) });
+      return gitDiff({ ...args, cwd: g.cwd, ...fileToolPrivacySourceOptions(ctx, 'git_diff') }, { budget: toolBudgetFor(ctx), readable: target => guardFileToolPath(target, ctx, { tool: 'git_diff', write: false }) });
   } },
   git_log: { paths: null, guardNote: "同 git_status", handler: async (args, ctx) => {
       const g = await resolveGitToolCwd(args, ctx);

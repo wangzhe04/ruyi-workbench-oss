@@ -5,6 +5,7 @@
 //   [B] an embedded or redirected repository is refused (core.worktree, a git folder of another name, .git file, commondir)
 //   [C] a repository above the data folder does not show the app's own files
 //   [D] hooks and the command of a lazily fetching remote do not run; the hooks of git_commit still do
+//   [F] git_diff shows no file that file_read would refuse for the same model: a junction out of the work folder, a repository above it
 //   [E] ordinary repositories, linked worktrees, submodules, a subfolder, a repository in a repository and safe.directory still work
 // Everything is made here with the real git, in folders of its own; the "commands" only write a marker file.
 const { test, after } = require('node:test');
@@ -154,6 +155,13 @@ test('[B] a .git file or a commondir that leads to another repository', opts, as
   assert.equal(gitRun(common, ['log', '--format=%s']).stdout.trim(), 'first', 'the prepared folder is a real one');
   await assertRefused(common, ctx, 'commondir in .git', ['git_log']);
 
+  // The other repository says whose it is, and it is not this folder.
+  const link = make('link');
+  fs.symlinkSync(path.join(other, '.git'), path.join(link, '.git'), 'junction');
+  git(other, 'config', 'ruyi.worktree', fwd(other));
+  assert.ok(gitRun(link, ['log', '--format=%s']).stdout.includes('first'), 'the prepared folder is a real one');
+  await assertRefused(link, ctx, '.git as a link', ['git_log']);
+
   // Everything that the prepared folder can say about itself fits; only the other repository does not know it.
   const forged = make('forged'), own = path.join(forged, 'worktrees', 'x');
   put(own, 'HEAD', 'ref: refs/heads/main\n');
@@ -196,10 +204,15 @@ test('[C] a repository above the data folder does not show the app\'s own files'
   git(home, 'config', 'diff.relative', 'true');
   assert.equal((await call('git_diff', { cwd: path.join(data, 'uploads') }, ctx)).code, 'not-allowed');
   git(home, 'config', '--unset', 'diff.relative');
-  for (const [file, text] of [['notes.txt', '+two'], ['.ruyi-workbench/uploads/u.txt', '+mine']]) {
-    const one = await call('git_diff', { path: file }, ctx);
-    assert.ok(String(one.diff).includes(text), 'other files of that repository are still shown: ' + JSON.stringify(one).slice(0, 200));
-  }
+  // A git before 2.28 does not know --no-relative and stops at it.
+  const execFile = cp.execFile;
+  cp.execFile = (file, args, ...rest) => execFile(file, args.map(arg => arg === '--no-relative' ? '--not-known-here' : arg), ...rest);
+  try {
+    for (const [file, text] of [['notes.txt', '+two'], ['.ruyi-workbench/uploads/u.txt', '+mine']]) {
+      const one = await call('git_diff', { path: file }, ctx);
+      assert.ok(String(one.diff).includes(text), 'other files of that repository are still shown: ' + JSON.stringify(one).slice(0, 200));
+    }
+  } finally { cp.execFile = execFile; }
   // Committed once, then moved: both names of a rename count.
   git(home, 'add', '-f', names[0]); git(home, 'commit', '-q', '-m', 'key');
   git(home, 'rm', '-qf', '--cached', names[0]); put(home, 'moved.txt', fs.readFileSync(path.join(data, 'config.json')) + 'x\n');
@@ -267,6 +280,58 @@ test('[D] a missing object starts no command of the remote', opts, async () => {
   put(repo, 'code.js', 'let a;\n');
   await srv.reconcileWorkspaceTurnBaseline(baseline, 'sess_git_look', 2);
   assert.equal(fs.existsSync(marker), false, 'no command of the remote ran');
+  // Without a remote to fetch from, the same missing object is damage, and nothing else is claimed.
+  git(repo, 'config', '--remove-section', 'remote.origin'); git(repo, 'config', '--unset', 'extensions.partialClone');
+  const damaged = await call('git_diff', {}, ctx);
+  assert.equal(damaged.ok, false);
+  assert.doesNotMatch(String(damaged.error), /部分克隆/);
+});
+
+test('[D] a clone without old trees: the tools say what is missing', opts, async () => {
+  const from = mkRepo(path.join(root, 'full')), clone = path.join(root, 'treeless'), ctx = ctxFor(clone);
+  put(from, 'a.txt', 'two\n'); git(from, 'commit', '-qam', 'second'); git(from, 'config', 'uploadpack.allowFilter', 'true');
+  git(root, 'clone', '-q', '--filter=tree:0', 'file:///' + fwd(from), clone);
+  for (const [tool, args] of [['git_diff', { commit: 'HEAD' }], ['git_diff', { ref: 'HEAD~1' }], ['git_log', { path: 'a.txt' }]]) {
+    const r = await call(tool, args, ctx);
+    assert.equal(r.ok, false, tool);
+    assert.match(String(r.error), /部分克隆/, tool + JSON.stringify(r).slice(0, 300));
+  }
+  assert.equal((await call('git_diff', {}, ctx)).ok, true);
+  assert.equal((await call('git_log', {}, ctx)).count, 2);
+});
+
+test('[F] a junction that leaves the work folder', opts, async () => {
+  const ws = mkRepo(path.join(root, 'ws-junction')), outside = path.join(root, 'elsewhere'), ctx = ctxFor(ws);
+  put(outside, 'private.txt', KEY + '\n'); put(ws, 'a.txt', 'two\n');
+  fs.symlinkSync(outside, path.join(ws, 'link'), 'junction');
+  listAsEmpty(path.join(ws, '.git'), ws, ['link/private.txt']);
+  if (process.platform === 'win32') assert.ok(gitRun(ws, ['diff']).stdout.includes(KEY), 'plain git reads through the junction');
+  assert.equal((await call('file_read', { path: path.join(ws, 'link', 'private.txt') }, ctx)).code, 'not-allowed');
+  for (const args of [{}, { path: 'link' }]) {
+    const r = await call('git_diff', args, ctx);
+    assert.equal(r.code, 'not-allowed', JSON.stringify(r).slice(0, 300));
+    assert.ok(!secretIn(r));
+  }
+  assert.ok(String((await call('git_diff', { path: 'a.txt' }, ctx)).diff).includes('+two'), 'the other files are still shown');
+  const all = await call('git_diff', {}, { ...ctx, config: { ...ctx.config, allowOutsideWorkspace: true } });
+  assert.equal(all.ok, true, 'the user may allow it, as for file_read');
+});
+
+test('[F] a repository that reaches above the work folder is compared inside the work folder only', opts, async () => {
+  const above = mkRepo(path.join(root, 'above'), 'private.txt', KEY + '\n'), work = path.join(above, 'work [1]'), ctx = ctxFor(work);
+  put(work, 'w.txt', 'one\n'); put(work, 'deep/d.txt', 'one\n'); git(above, 'add', '-A'); git(above, 'commit', '-q', '-m', 'all');
+  put(above, 'private.txt', TOKEN + '\n'); put(work, 'w.txt', 'two\n'); put(work, 'deep/d.txt', 'three\n');
+  for (const [args, shown] of [[{}, ['+two', '+three']], [{ cwd: path.join(work, 'deep') }, ['+two', '+three']], [{ ref: '4b825dc642cb6eb9a060e54bf8d69288fbee4904' }, ['+two', '+three']]]) {
+    const r = await call('git_diff', args, ctx);
+    assert.equal(r.ok, true, JSON.stringify(r).slice(0, 300));
+    assert.ok(!secretIn(r), JSON.stringify(args));
+    for (const text of shown) assert.ok(r.diff.includes(text), JSON.stringify(args) + text);
+    assert.equal(r.limitedTo, work); assert.match(r.hint, /工作文件夹/);
+  }
+  const outside = await call('git_diff', { path: '../private.txt' }, ctx);
+  assert.equal(outside.code, 'not-allowed'); assert.ok(!secretIn(outside));
+  const whole = await call('git_diff', { cwd: work }, ctxFor(work, above));
+  assert.ok(whole.diff.includes('+' + TOKEN), 'with the whole repository as a work folder all of it is shown'); assert.equal(whole.limitedTo, undefined);
 });
 
 test('[E] ordinary layouts keep working', opts, async () => {
@@ -312,6 +377,32 @@ test('[E] ordinary layouts keep working', opts, async () => {
   assert.equal((await call('git_status', { cwd: unborn }, ctx)).unborn, true);
   assert.equal((await call('git_log', { cwd: unborn }, ctx)).unborn, true);
   assert.equal((await call('git_diff', { cwd: unborn }, ctx)).ok, true);
+});
+
+test('[E] git data that the user keeps apart: one command lets the tools look again, and git itself never notices', opts, async () => {
+  for (const kind of ['link', 'file']) {
+    const dir = path.join(root, 'apart-' + kind), store = path.join(root, 'store', kind), ctx = ctxFor(root);
+    fs.mkdirSync(path.dirname(store), { recursive: true });
+    if (kind === 'link') { mkRepo(dir, 'build/a.js'); fs.renameSync(path.join(dir, '.git'), store); fs.symlinkSync(store, path.join(dir, '.git'), 'junction'); }
+    else { fs.mkdirSync(dir); git(dir, 'init', '-q', '-b', 'main', '--separate-git-dir', store); put(dir, 'build/a.js', 'one\n'); git(dir, 'add', '-A'); git(dir, 'commit', '-q', '-m', 'first'); }
+    await assertRefused(dir, ctx, kind, ['git_log']);
+    assert.match((await call('git_status', { cwd: dir }, ctx)).hint, /git config ruyi\.worktree/);
+    // Meanwhile the record of a turn does not cover folders like build/, and says that it is not complete.
+    const before = await srv.captureWorkspaceTurnBaseline(dir);
+    put(dir, 'new.js', 'let a;\n');
+    const record = await srv.reconcileWorkspaceTurnBaseline(before, 'sess_git_apart_' + kind, 1);
+    assert.deepEqual([record.recorded, record.truncated, record.truncatedReason], [1, true, 'repository_not_read']);
+
+    git(dir, 'config', 'ruyi.worktree', fwd(dir));
+    put(dir, 'build/a.js', 'two\n');
+    for (const tool of LOOKS) assert.equal((await call(tool, { cwd: dir }, ctx)).ok, true, kind + ' ' + tool);
+    assert.equal((await srv.captureWorkspaceTurnBaseline(dir)).kind, 'git');
+    const moved = dir + '-moved'; fs.renameSync(dir, moved);
+    assert.equal(gitRun(moved, ['status']).status, 0, 'git goes on after the folder has another name');
+    assert.equal((await call('git_status', { cwd: moved }, ctx)).code, 'repository_redirected');
+    git(moved, 'config', '--unset', 'ruyi.worktree'); git(moved, 'config', 'core.worktree', fwd(moved));
+    assert.equal((await call('git_status', { cwd: moved }, ctx)).ok, true, 'the way submodules say it counts too');
+  }
 });
 
 test('[E] a repository of another owner: safe.directory of the user decides, as before', opts, async () => {
