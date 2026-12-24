@@ -18,7 +18,7 @@ after(async () => {
     fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
   }
 });
-const app = loadServerInternals(['asrHyperlinkReceipt', 'transcribeAudioViaProvider', 'ToolboxHooks', 'flushWorkbenchLogs']);
+const app = loadServerInternals(['asrHyperlinkReceipt', 'transcribeAudioViaProvider', 'ToolboxHooks', 'toolboxServices', 'flushWorkbenchLogs']);
 const audio = Buffer.from('synthetic-audio'), text = '今日🌞 OK';
 const item = (type, role, content) => ({
   type, role, sha256: createHash('sha256').update(content).digest('hex'), bytes: Buffer.byteLength(content),
@@ -99,6 +99,7 @@ test('only registered, running, matching local ASR receives HyperLink opt-in, no
     stewardEnabledV1: false, schedulerEnabledV1: false, autoImportMcpServers: false }));
   const local = { id: 'asr-shim', kind: 'service', enabled: true, state: 'running', port: fake.port, provides: ['asr'] };
   app.ToolboxHooks.ensureForProvider = async () => {};
+  app.toolboxServices.set('asr-shim', { state: 'running', owned: true, child: { exitCode: null }, port: fake.port });
   app.ToolboxHooks.statusView = () => ({ components: [local] });
   const run = (hyperlink, p = provider) => app.transcribeAudioViaProvider(p, provider.model,
     { audio, contentType: 'audio/wav', filename: 'fixture.wav', hyperlink });

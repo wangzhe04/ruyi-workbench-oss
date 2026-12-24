@@ -23,8 +23,9 @@ process.env.KIMI_CODE_HOME = path.join(home, '.kimi-code');
 delete process.env.CODEX_HOME;
 fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ configSchema: 7, version: '1.4.0', autoImportClaudeCodeMcp: false, activeProvider: '' }, null, 2));
 const { loadServerInternals } = require('../lib/server-internals');
-const { migrationTomlSections, migrationTomlReplace, migrationCollectRefs, migrationRewriteRefs, migrationUndo, readConfig, migrationCurrentRoot } = loadServerInternals([
+const { migrationTomlSections, migrationTomlReplace, migrationCollectRefs, migrationRewriteRefs, migrationUndo, readConfig, migrationCurrentRoot, migrationRecycle, mutateConfig, createSession, PrivacyRecipientHooks } = loadServerInternals([
   'migrationTomlSections', 'migrationTomlReplace', 'migrationCollectRefs', 'migrationRewriteRefs', 'migrationUndo', 'readConfig', 'migrationCurrentRoot',
+  'migrationRecycle', 'mutateConfig', 'createSession', 'PrivacyRecipientHooks',
 ]);
 
 const write = (file, text) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text, 'utf8'); };
@@ -183,3 +184,64 @@ test('[U2] 全部成功的撤销形状不变(restored / skipped / 写 undoneAt);
 });
 
 process.on('exit', () => { try { fs.rmSync(root, { recursive: true, force: true }); } catch { /* best-effort */ } });
+
+// ───────────── [R] Moving an old version to the recycle bin takes the whole folder ─────────────
+const bin = path.join(root, 'bin');
+function oldPackage(name) {
+  const at = path.join(home, name);
+  write(path.join(at, 'app', 'server.js'), '// fake old\n'); write(path.join(at, 'package.json'), JSON.stringify({ name: 'ruyi-workbench', version: '1.0.0' }));
+  for (const file of ['Start-Workbench.cmd', 'LICENSE', 'Ruyi.exe', '.overlay-applied.json', path.join('runtime', 'node', 'node.exe'), path.join('mcp', 'x', 'y.py')]) write(path.join(at, file), 'x');
+  const file = path.join(data, 'install-registry.json'), known = fs.existsSync(file) ? JSON.parse(read(file)) : { schema: 1, packages: [] };
+  known.packages.push({ packageRoot: at, version: '1.0.0', launchMode: 'node', firstSeenAt: '2026-01-01T00:00:00.000Z', lastLaunchedAt: '', pid: 0 }); write(file, JSON.stringify(known));
+  return at;
+}
+const recycle = at => migrationRecycle({ root: at, confirm: at });
+const drives = kind => { PrivacyRecipientHooks.queryDrives = async roots => new Map(roots.map(at => [at, kind])); };
+test('[R1] a folder in use inside the old version: nothing is moved, and the folder is named', async () => {
+  process.env.RUYI_MIGRATION_RECYCLE_STUB_DIR = bin; drives('Fixed');
+  const at = oldPackage('Ruyi'), offer = path.join(at, 'app', 'Tender 2026', 'offer.docx'), folder = path.dirname(offer); write(offer, 'offer');
+  const settings = [{ workspaces: [{ path: home }, { path: folder }] }, { recentWorkspaces: [folder] }, { defaultWorkspace: folder, workspaces: [{ path: folder }] }, { stewardWorkspaceRoot: folder }, { stewardManagedWorkspaces: [{ path: folder }] }, { additionalDirectories: [folder] }];
+  const clean = { workspaces: [{ path: home }], recentWorkspaces: [], defaultWorkspace: home, stewardWorkspaceRoot: path.join(home, 'elsewhere'), stewardManagedWorkspaces: [], additionalDirectories: [] };
+  for (const one of settings) {
+    await mutateConfig(config => { Object.assign(config, clean, one); });
+    const result = await recycle(at);
+    assert.deepEqual([result.ok, result.error, result.status, result.params?.folder], [false, 'contains-workspace', 409, folder], JSON.stringify([one, result]));
+  }
+  await mutateConfig(config => { Object.assign(config, clean, { stewardWorkspaceRoot: at }); });
+  assert.equal((await recycle(at)).error, 'contains-workspace', 'the package is the folder of the steward');
+  if (process.platform === 'win32') {
+    const link = path.join(home, 'link'); fs.symlinkSync(folder, link, 'junction');
+    await mutateConfig(config => { Object.assign(config, clean, { recentWorkspaces: [link] }); });
+    assert.equal((await recycle(at)).params?.folder, link, 'a folder that leads into it');
+  }
+  await mutateConfig(config => { Object.assign(config, clean); });
+  await createSession({ title: 'offer', cwd: folder });
+  assert.equal((await recycle(at)).params?.folder, folder, 'the folder of a thread');
+  assert.equal(read(offer), 'offer'); assert.equal(fs.existsSync(bin), false);
+});
+test('[R2] things at the top that no package has are named; without them the version goes to the bin', async () => {
+  const at = oldPackage('Ruyi-1'); write(path.join(at, 'Letters', 'a.txt'), 'mine'); write(path.join(at, 'notes.txt'), 'mine');
+  const refused = await recycle(at);
+  assert.deepEqual([refused.error, refused.status, refused.params?.names.split(', ').sort()], ['unknown-entries', 409, ['Letters', 'notes.txt']]); assert.equal(read(path.join(at, 'notes.txt')), 'mine');
+  fs.rmSync(path.join(at, 'Letters'), { recursive: true }); fs.rmSync(path.join(at, 'notes.txt'));
+  const done = await recycle(at); assert.equal(done.ok, true, JSON.stringify(done)); assert.equal(fs.existsSync(at), false); assert.equal(fs.readdirSync(bin).length, 1);
+});
+test('[R3] a drive without a recycle bin, or one that Windows says nothing about: nothing is deleted', { skip: process.platform !== 'win32' }, async () => {
+  const at = oldPackage('Ruyi-2');
+  for (const kind of ['Network', 'Removable', 'Unknown', undefined]) { drives(kind); assert.deepEqual([(await recycle(at)).error, fs.existsSync(at)], ['no-recycle-bin', true], String(kind)); }
+  PrivacyRecipientHooks.queryDrives = async () => { throw new Error('no answer'); }; assert.deepEqual([(await recycle(at)).error, fs.existsSync(at)], ['no-recycle-bin', true]);
+  drives('Fixed'); assert.equal((await recycle(at)).ok, true);
+});
+test('[R4] every file and folder the packager puts at the top is known, and the page has a sentence for each refusal', () => {
+  const repo = path.resolve(__dirname, '../..'), { MIGRATION_PACKAGE_FILES, PROGRAM_FOLDERS } = loadServerInternals(['MIGRATION_PACKAGE_FILES', 'PROGRAM_FOLDERS']);
+  const script = read(path.join(repo, 'ruyi-workbench', 'tools', 'package-offline.ps1'));
+  const names = [...script.matchAll(/Join-Path \$stage ['"]([\w.-]+)/g)].map(m => m[1]);
+  for (const list of script.matchAll(/foreach \(\$(?:desktopFile|releaseDocument) in @\(([^)]+)\)/g)) names.push(...[...list[1].matchAll(/['"]([^'"]+)['"]/g)].map(m => m[1]));
+  assert.ok(names.length >= 25, 'read the packager: ' + names);
+  assert.deepEqual([...new Set(names)].filter(name => ![...PROGRAM_FOLDERS, ...MIGRATION_PACKAGE_FILES].includes(name.toLowerCase())), []);
+  for (const language of ['zh-CN', 'en-US']) {
+    const words = JSON.parse(read(path.join(repo, 'ruyi-workbench', 'app', 'public', 'locales', language + '.json')));
+    assert.match(words['migration.error.contains_workspace'], /\{\{folder\}\}/); assert.match(words['migration.error.unknown_entries'], /\{\{names\}\}/); assert.ok(words['migration.error.no_recycle_bin']); assert.match(words['migration.recycle.body'], /\{\{root\}\}/);
+    assert.match(words['migration.recycle.body'], language === 'zh-CN' ? /更里面的文件夹不检查/ : /further inside are not checked/, 'only the top level is compared, and the question says so');
+  }
+});

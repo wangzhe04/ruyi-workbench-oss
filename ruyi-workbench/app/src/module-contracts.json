@@ -3437,6 +3437,7 @@
         "CLI_WRITE_TOOLS",
         "CODE_EDITOR_ASSOCIATION_EXTS",
         "CODE_EDITOR_KINDS",
+        "COMPONENT_SCRIPT",
         "EXTERNAL_DIFF_CACHE_TTL_MS",
         "GITCLI_CACHE_MS",
         "OFFICE_WRITER_LIB_RE",
@@ -3489,6 +3490,8 @@
         "cleanupExternalDiffCache",
         "cliWriteTarget",
         "codeEditorLabel",
+        "componentPlaces",
+        "componentProgramOf",
         "componentResultOf",
         "consumerCeilingRoots",
         "consumerFileCeiling",
@@ -3546,8 +3549,10 @@
         "probeGitCliAsync",
         "programRoots",
         "providerIsLocal",
+        "readComponentPlaces",
         "readFilePreview",
         "readdirTimed",
+        "realPathOrSame",
         "realUncWorkspaceRoots",
         "realpathForContainment",
         "remoteUncDenial",
@@ -3910,6 +3915,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "sanitizeServerId",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "scanToolboxComponents",
           "kinds": [
             "call"
           ]
@@ -4857,6 +4869,8 @@
         "TOOLBOX_CONFIRM_TIMEOUT_MS",
         "TOOLBOX_HEALTH_DEADLINE_MS",
         "TOOLBOX_HEALTH_POLL_MS",
+        "TOOLBOX_OWNER_SCRIPT",
+        "TOOLBOX_OWNER_TIMEOUT_MS",
         "TOOLBOX_PROBE_TIMEOUT_MS",
         "TOOLBOX_REPLY_MAX",
         "TOOLBOX_STDERR_TAIL",
@@ -4868,6 +4882,7 @@
         "stopToolboxService",
         "syncToolboxProviders",
         "toolboxAsk",
+        "toolboxAssertAnswering",
         "toolboxChildAlive",
         "toolboxDesiredProviders",
         "toolboxEntry",
@@ -4876,6 +4891,8 @@
         "toolboxKillTree",
         "toolboxListenOnce",
         "toolboxLocalRecipient",
+        "toolboxOwnListener",
+        "toolboxPidAlive",
         "toolboxPortFree",
         "toolboxProbe",
         "toolboxProgram",
@@ -4887,7 +4904,8 @@
         "toolboxStatusView",
         "toolboxStaysHere",
         "toolboxUnloadForProvider",
-        "toolboxUnloadTargets"
+        "toolboxUnloadTargets",
+        "toolboxWatchAdopted"
       ],
       "requires": [
         {
@@ -36582,6 +36600,7 @@
         "MIGRATION_CENSUS_BUDGET",
         "MIGRATION_CENSUS_LIMITS",
         "MIGRATION_LOG_SCHEMA",
+        "MIGRATION_PACKAGE_FILES",
         "MIGRATION_SIZE_BUDGET_MS",
         "MIGRATION_SIZE_FILE_CAP",
         "MIGRATION_SIZE_TTL_MS",
@@ -36653,9 +36672,11 @@
         "migrationFileHash",
         "migrationFileHashCache",
         "migrationFinishPlainHistory",
+        "migrationForeignInPackage",
         "migrationForgetPackage",
         "migrationGetAt",
         "migrationGetField",
+        "migrationHasRecycleBin",
         "migrationHash",
         "migrationImportMcp",
         "migrationLastLogTime",
@@ -36967,6 +36988,27 @@
           ]
         },
         {
+          "provider": "02-session-store.js",
+          "symbol": "listSessions",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "PrivacyRecipientHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "PROGRAM_FOLDERS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "04-desktop-shell.js",
           "symbol": "DesktopShell",
           "kinds": [
@@ -36989,6 +37031,13 @@
         },
         {
           "provider": "04-permission-runtime.js",
+          "symbol": "componentWorkRoot",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
           "symbol": "logEvent",
           "kinds": [
             "call"
@@ -37004,6 +37053,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "safeUrlForDisplay",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "toolboxComponentsDir",
           "kinds": [
             "call"
           ]

@@ -719,6 +719,51 @@ function isProgramFilePath(p) {
   const parts = path.relative(root, p).split(path.sep), first = parts[0].replace(/:.*$/, '').replace(/[. ]+$/, '');   // as in isSensitiveDataPath
   return PROGRAM_FOLDERS.includes((first || parts[0]).toLowerCase()) || parts.length === 1 && (!first || /\.(?:exe|dll|com|cmd|bat|ps1|psm1|vbs|m?js|cjs|json|node|lnk|config|manifest|local|ini|pyd?|pth)$/i.test(first));
 }
+// What a registered component is started from. Its registration names it, and Ruyi runs it at the next start: the program, the script files
+// among its arguments (or a module after -m), and the working folder if one of these lies in it. A registration may also name python.exe
+// of the system or a folder the person works in. So a working folder that holds the user folder is no program folder, a folder listed as
+// a workspace stays open, and so does the component for a thread at its source: in the component's own folder, or in the checkout it
+// belongs to (.git/config, which the file tools never write). The studio inside a working folder holds the clips and the results of the
+// person, not the program: that of our motion engine (04kb studio), and one that a registration declares.
+const COMPONENT_SCRIPT = /\.(?:pyw?|pyz|m?js|cjs|m?ts|ps1|cmd|bat|exe|jar|rb|pl|sh|vbs|lua|php)$/i;
+let componentPlaces = { list: null, places: [], studios: [] };
+function realPathOrSame(p) { try { return fs.realpathSync.native(p); } catch { return p; } }
+function readComponentPlaces() {
+  const list = scanToolboxComponents();   // the same array until it is read again (2 s)
+  if (componentPlaces.list === list) return componentPlaces;
+  const homes = [...userHomeFolders()], both = all => [...new Set(all.flatMap(at => [at, realPathOrSame(at)]))];
+  const places = list.filter(c => !c.bundled).map(({ name, run }) => {
+    const cwd = path.resolve(run.cwd), files = [path.resolve(run.command)], own = [];
+    run.args.forEach((arg, i) => {
+      if (run.args[i - 1] === '-m') own.push(...[arg.replaceAll('.', path.sep), arg.replaceAll('.', path.sep) + '.py'].map(at => path.join(cwd, at)));
+      else if (COMPONENT_SCRIPT.test(arg)) own.push(path.resolve(cwd, arg.replace(/^--?[\w-]+=/, '')));
+    });
+    files.push(...own.filter(at => fs.existsSync(at)));
+    const folder = files.some(at => pathWithinRoot(at, cwd)) && !homes.some(home => pathWithinRoot(home, cwd)) ? cwd : '';
+    const sources = [folder, ...files.slice(1).map(at => path.dirname(at))].filter(at => at && !homes.some(home => pathWithinRoot(home, at)));
+    return { name, files: both(files), folders: folder ? both([folder]) : [], sources: both(sources) };
+  });
+  const studios = both(list.filter(c => !c.bundled && c.kind === 'mcp').map(c => c.id === 'kimodo' ? path.resolve(c.run.cwd, 'studio') : c.hyperlink?.studio)
+    .filter(at => typeof at === 'string' && path.isAbsolute(at)).map(at => path.resolve(at)))
+    .filter(at => !places.some(c => [...c.files, ...c.folders].some(program => pathWithinRoot(program, at))));   // one that holds a program is no studio
+  return componentPlaces = { list, places, studios };
+}
+// The name of the component a path belongs to, '' if none.
+function componentProgramOf(p, ctx, config) {
+  if (!p) return '';
+  const { places, studios } = readComponentPlaces();
+  if (!places.length) return '';
+  p = String(p).split(/([\\/])/).map(seg => /^[a-z]:$/i.test(seg) ? seg : seg.replace(/:.*$/, '').replace(/([^. ])[. ]+$/, '$1')).join('');   // as in isWriteProtectedDataPath
+  const hit = places.filter(c => pathWithinAnyRoot(p, c.files) || pathWithinAnyRoot(p, c.folders) && !pathWithinAnyRoot(p, studios));
+  if (!hit.length) return '';
+  const listed = [...(config?.workspaces || []).map(w => w?.path), ...(config?.recentWorkspaces || []), config?.defaultWorkspace]
+    .filter(at => typeof at === 'string' && at.trim()).map(at => realPathOrSame(path.resolve(at.trim())));
+  const cwd = ctx?.workingDir || ctx?.session?.cwd, thread = cwd ? realPathOrSame(path.resolve(String(cwd))) : '';
+  const checkout = thread && ![...userHomeFolders()].some(home => pathWithinRoot(home, thread)) && fs.existsSync(path.join(thread, '.git', 'config'));
+  const theirs = c => c.folders.some(folder => listed.some(at => pathWithinRoot(at, folder) && pathWithinRoot(p, at)));
+  const atSource = c => thread && c.sources.some(at => pathWithinRoot(thread, at) || checkout && pathWithinRoot(at, thread));
+  return hit.find(c => !atSource(c) && (pathWithinAnyRoot(p, c.files) || !theirs(c)))?.name || '';
+}
 // v1.0.2-S3: shared allowed-root guard for the file endpoints (/api/file/preview borrows the inline version;
 // /api/file/reveal uses this). Resolves BOTH the target and every root via fs.realpath (symlink-agnostic) —
 // a symlink inside an allowed root but pointing outside must NOT pass. Returns {ok, code?, error?, absPath?}:
@@ -1327,6 +1372,11 @@ async function guardFileToolPath(rawPath, ctx, opts) {
     if (isProgramFilePath(abs) || isProgramFilePath(real)) {
       logEvent({ kind: 'workspace_boundary', tool, op: 'write', decision: 'deny-program', pathLen: abs.length });
       return { ok: false, code: 'not-allowed', error: '这是如意自己的程序文件,不能用文件工具写入、移动或删除。请把文件放到别的文件夹。 / This file belongs to the Ruyi program; the file tools do not write, move or delete it. Use another folder.' };
+    }
+    const component = componentProgramOf(abs, ctx, config) || componentProgramOf(real, ctx, config);
+    if (component) {
+      logEvent({ kind: 'workspace_boundary', tool, op: 'write', decision: 'deny-component', pathLen: abs.length });
+      return { ok: false, code: 'not-allowed', error: `这是组件「${component}」的程序文件,不能用文件工具写入、移动或删除。要改它的源码,请在它自己的文件夹里开一条线程。 / This file belongs to the component "${component}"; the file tools do not write, move or delete it. To change its source, open a thread in its own folder.` };
     }
     const normAbs = normalizeAutoexecPath(abs);
     const normReal = normalizeAutoexecPath(real);

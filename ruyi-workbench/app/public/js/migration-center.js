@@ -91,14 +91,14 @@ export function migrationRefSummary(ref) {
   return t('migration.ref.rewrite', { field: first.field, to: String(first.to || '') }) + ((ref.changes || []).length > 1 ? ' ' + t('migration.ref.more', { count: ref.changes.length - 1 }) : '');
 }
 // 服务端稳定码 migration.<原因> → 人话。只翻登记过的码(t() 对缺键会告警),其余退回服务端原文。
-const ERROR_CODES = new Set(['confirm_mismatch', 'root_required', 'current_package', 'contains_data', 'contains_home', 'not_an_old_package',
+const ERROR_CODES = new Set(['confirm_mismatch', 'root_required', 'current_package', 'contains_data', 'contains_home', 'contains_workspace', 'unknown_entries', 'no_recycle_bin', 'not_an_old_package',
   'running', 'referenced', 'recycle_failed', 'unsupported_platform', 'nothing_applied', 'nothing_to_apply', 'no_migration_to_undo', 'already_undone', 'undo_incomplete']);
 export function migrationErrorText(e) {
   let src = e;
   if (src && typeof src === 'object' && !(src instanceof Error) && typeof src.error === 'string') src = { error: { code: 'migration.' + src.error.replace(/-/g, '_'), message: src.error } };
   const info = apiErrorInfo(src);
   const code = String(info.code || '').replace(/^migration\./, '');
-  if (ERROR_CODES.has(code)) return t('migration.error.' + code);
+  if (ERROR_CODES.has(code)) return t('migration.error.' + code, info.params);
   // 151 阶段 1 · W10：迁移中心也会收到 work_data_backup.* 等工作数据码（13u）—— 有专属文案就用；绝不把响应体 JSON 原样端上屏。
   const copy = apiErrorCopyKey(info.code);
   if (copy) return t(copy, info.params);
