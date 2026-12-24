@@ -1282,8 +1282,8 @@ test('audition preserves feasibility before scores, binds each source and reject
   assert.equal(measurements.jointMetrics.length,40);
   assert(measurements.jointMetrics.includes('upperSpineTwist'));
   // Another file is another job. A report that this host cannot follow is no evidence, and the job stays done.
-  for (const change of [x=>x.candidates[0].sha256=sha('swapped'),x=>x.candidates[1].index=2]) assert.equal((await run(change)).rlink.state,'invalid');
-  for (const change of [x=>x.candidates[1].eligible=true,x=>x.candidates[0].checks.space='inconclusive',
+  assert.equal((await run(x=>x.candidates[0].sha256=sha('swapped'))).rlink.state,'invalid');
+  for (const change of [x=>x.candidates[1].index=2,x=>x.candidates[1].eligible=true,x=>x.candidates[0].checks.space='inconclusive',
     x=>x.candidates[1].issues[0].frames=[59,61],x=>x.candidates[1].issues[0].action='read_private_data']) {
     const {rlink}=await run(change);
     assert.deepEqual([rlink.state,rlink.audition,rlink.differs,rlink.quality_gate],['done',undefined,['report'],'not_evaluated']);
