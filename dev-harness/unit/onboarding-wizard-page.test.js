@@ -32,6 +32,7 @@ async function guide(answer = { ok: true }, startStep = '') {
     const body = options?.body ? JSON.parse(options.body) : null;
     calls.push({ url, body });
     if (url === '/api/config') { Object.assign(state.config, body); return { ok: true, config: state.config }; }
+    if (url === '/api/status' && answer.elsewhere) return { ok: true, config: { ...state.config, providers: answer.elsewhere } };
     return url === '/api/provider/test' ? answer : { ok: true };
   };
   const domain = make({ state, api, el, t, toast, doc: document, openSettings,
@@ -71,8 +72,8 @@ test('the guide can be called from the settings while it waits behind them', asy
   assert.equal(document.querySelectorAll('.onboard-wizard-backdrop').length, 1);
 });
 
-async function tested(models, typed) {
-  const g = await guide({ ok: true, models }, 'provider');
+async function tested(models, typed, elsewhere) {
+  const g = await guide({ ok: true, models, elsewhere }, 'provider');
   page.type(field('key'), 'abcdefghijklmnop');
   page.type(field('baseurl'), 'https://ark.example.com/api/v3');
   page.type(field('model'), typed);
@@ -89,6 +90,12 @@ test('the typed model that passed the test stays selected and is saved, also whe
   field('save').click();
   await page.wait(20);
   assert.equal(state.config.providers[0].model, 'ep-my-endpoint');
+});
+test('saving the first service keeps one that another window added meanwhile', async () => {
+  const { state } = await tested(listed, 'list-a', [{ id: 'beta', apiKey: '••••beta' }]);
+  field('save').click();
+  await page.wait(20);
+  assert.deepEqual([state.config.providers.length, state.config.providers[0]], [2, { id: 'beta', apiKey: '••••beta' }]);
 });
 test('a listed name and an empty field choose from the list as before', async () => {
   await tested(listed, 'list-b');

@@ -48,6 +48,43 @@ export const fileBasename = pathValue => {
 // 开的、用户还没亲手加进常用的(config.stewardManagedWorkspaces 里 adopted !== true 的那些)。
 // 判据与服务端 06i 的 stewardRuyiOwnedPath 同一口径:分隔符两种写法都认、不分大小写、前缀按整段比。
 export const workspaceKey = value => String(value == null ? '' : value).replace(/[\\/]+/g, '/').replace(/\/+$/, '').toLowerCase();
+// Lists and maps of the settings go to the server whole. A window that has been open for a while does not know what another window
+// changed: sent as it is, its list would bring back a folder's old rights or a rule that was taken away, and delete what was added.
+// So read the newest settings right before sending. If they cannot be read, what is at hand is used, as before.
+export async function newestConfig(api, atHand) {
+  try { const fresh = await api('/api/status'); return fresh && fresh.config || atHand || {}; } catch { return atHand || {}; }
+}
+export const REBASED_SETTINGS = Object.freeze(['workspaces', 'toolAllowRules', 'bridgedToolTiers']);
+// Puts what this page changed (from `base`, the settings it showed, to `patch`) onto `latest`. Everything else stays as it is there.
+export function rebaseSettings(patch, base, latest) {
+  const out = { ...patch }, same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  for (const key of ['toolAllowRules', 'bridgedToolTiers']) {
+    if (!patch[key]) continue;
+    const before = base?.[key] || {}, now = { ...latest?.[key] };
+    for (const name of new Set([...Object.keys(before), ...Object.keys(patch[key])])) {
+      if (same(before[name], patch[key][name])) continue;
+      if (Object.hasOwn(patch[key], name)) now[name] = patch[key][name]; else delete now[name];
+    }
+    out[key] = now;
+  }
+  if (!Array.isArray(patch.workspaces)) return out;
+  const id = row => workspaceKey(row?.path), list = value => (Array.isArray(value) ? value : []), mine = patch.workspaces;
+  const had = new Map(list(base?.workspaces).map(row => [id(row), row])), want = new Map(mine.map(row => [id(row), row]));
+  const rows = list(latest?.workspaces).filter(row => want.has(id(row)) || !had.has(id(row))).map(row => {
+    const own = want.get(id(row)), old = had.get(id(row)), next = { ...row };
+    if (own && old) for (const right of ['read', 'write', 'execute']) if ((own[right] !== false) !== (old[right] !== false)) next[right] = own[right] !== false;
+    return next;
+  });
+  rows.push(...mine.filter(row => !had.has(id(row)) && !rows.some(other => id(other) === id(row))));
+  // The order counts: the first folder is the default one. Moved here = this order, with the unknown ones after it; put first here = first.
+  const common = from => from.map(id).filter(key => had.has(key) && want.has(key)), first = id(mine[0]), oldFirst = id(list(base?.workspaces)[0]);
+  const front = first !== oldFirst && (want.has(oldFirst) || !had.has(first));
+  if (!same(common(mine), common(list(base?.workspaces)))) { const place = row => { const at = mine.findIndex(own => id(own) === id(row)); return at < 0 ? mine.length : at; }; rows.sort((a, b) => place(a) - place(b)); }
+  else if (front) rows.sort((a, b) => (id(b) === first) - (id(a) === first));
+  out.workspaces = rows;
+  if (typeof patch.defaultWorkspace === 'string' && rows.length) out.defaultWorkspace = rows[0].path;
+  return out;
+}
 // dataRootAliases:/api/status 给的数据根其它写法(改名迁移后旧位置上的联接;改名前存的工作区写的是旧前缀)。
 export function isRuyiOwnedWorkspace(pathValue, { dataRoot = '', dataRootAliases = [], owned = [] } = {}) {
   const target = workspaceKey(pathValue);

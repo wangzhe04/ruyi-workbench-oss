@@ -922,7 +922,7 @@ export function createOnboardingWizardDomain({
       }
       wiz.saving = true;
       render();
-      const providers = asArray(asObject(state.config).providers).filter(p => p && p.id !== draft.id);
+      const newest = (await api('/api/status').catch(() => null))?.config || state.config, providers = asArray(asObject(newest).providers).filter(p => p && p.id !== draft.id);   // the list goes back whole: util.js newestConfig
       const saved = await persist({ providers: [...providers, draft], activeProvider: draft.id });
       wiz.saving = false;
       if (!saved) { render(); return; }

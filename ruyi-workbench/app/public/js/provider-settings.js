@@ -11,7 +11,7 @@ import { fillProviderSelect } from './model-catalog.js';   // W6：「模型分�
 
 import { api, apiErrorInfo, openPlace } from './net.js';   // 107-S2：掩码闸的拒绝要按【码】分支，不按中文（否则又是一句「请求失败。」）
 import { $, el, escapeHtml, autoGrow, setStatus, setStatusDetail, toast, chatProviders, presetDisplayLabel, stripWrappingQuotes, looksAbsolutePath, workspaceKey } from './util.js';
-import { canonicalJson, rebaseProvidersDraft, parseContextWindow, announceConfigChanged, pathMiddleEllipsis } from './util.js';   // 走查 P0：配置换新的那一个事件（管家「先接模型」闸听它）；走查 P1：长路径中间省略
+import { REBASED_SETTINGS, newestConfig, rebaseSettings, canonicalJson, rebaseProvidersDraft, parseContextWindow, announceConfigChanged, pathMiddleEllipsis } from './util.js';   // 走查 P0：配置换新的那一个事件（管家「先接模型」闸听它）；走查 P1：长路径中间省略
 import { getLocale, ownName, setLocale, t, tCount } from './i18n.js';
 import { componentLines, componentNews, componentNewsMark } from './component-rules.js';   // 扩展组件自己声明的规矩与「先更新哪一个」,写成句子
 // 118b: 体检项 id -> 人话(label/hint/next/severity)的唯一映射表,以及「怎么办」的落点定义。
@@ -389,15 +389,14 @@ function fillMainEngineSelects() {
 async function setGlobalEngineDefault(engineValue, modelId) {
   const pick = parseMainEngineValue(engineValue);
   const pid = pick.providerId, model = String(modelId || '');
-  const patch = { activeProvider: pid };
-  if (pid) patch.providers = (Array.isArray(state.config.providers) ? state.config.providers : []).map(p => (p && p.id === pid ? { ...p, model } : p));
-  else { patch.model = model; patch.agentCliType = pick.cli; }
+  const patch = pid ? { activeProvider: pid } : { activeProvider: pid, model, agentCliType: pick.cli };
   const cliChanged = !pid && pick.cli !== settingsAgentCliType();
   // 修前页脚「保存」里的那一段原样搬来：全局命令行引擎换了、而正打开的这条线程走的就是命令行引擎 —— 这条线程跟着换。
   // 判据必须在落盘【之前】取：没钉路由的线程会回落到全局，落盘之后再问就问成了新值。
   const followOpened = cliChanged && Boolean(state.currentSession?.id && currentConversationRoute().engine === 'agent');
   const provSel = $('cfgMainProvider'), modelSel = $('cfgMainModel');
   if (provSel) provSel.disabled = true; if (modelSel) modelSel.disabled = true;
+  if (pid) patch.providers = ((await newestConfig(api, state.config)).providers || []).map(p => (p && p.id === pid ? { ...p, model } : p));
   const saved = await saveConfigPartial(patch);
   if (provSel) provSel.disabled = false; if (modelSel) modelSel.disabled = false;
   if (!saved) { fillMainEngineSelects(); return false; }
@@ -657,8 +656,9 @@ function keepModelCaps(next, previous) {
   return out;
 }
 async function saveConfigPartial(patch) {
-  configWritesInFlight += 1;
+  const shown = state.config; configWritesInFlight += 1;
   try {
+    if (REBASED_SETTINGS.some(key => patch[key])) patch = rebaseSettings(patch, shown, await newestConfig(api, shown));
     const res = await api('/api/config', { method: 'POST', body: JSON.stringify(patch) });
     state.config = res.config;
     configWriteSeq += 1;   // W6：在飞的 refreshStatus 回来时认得出「我那份 config 已经过期」（见 refreshStatus 头注）
@@ -1015,7 +1015,7 @@ function asrProtocolGuess(p) {
   return /dashscope(-intl)?\.aliyuncs\.com|\.maas\.aliyuncs\.com|xiaomimimo\.com/.test(base) ? 'chat-audio' : 'transcriptions';
 }
 async function addAsrModel(providerId, modelId, protocol) {
-  const providersNext = withAsrModel(state.config && state.config.providers, providerId, modelId, protocol);
+  const providersNext = withAsrModel((await newestConfig(api, state.config)).providers, providerId, modelId, protocol);
   const saved = await saveConfigPartial({ providers: providersNext, asrProviderId: providerId, asrModel: modelId });
   if (saved && state.providersDraftSeeded === true && Array.isArray(state.providersDraft)) {
     state.providersDraft = withAsrModel(state.providersDraft, providerId, modelId, protocol);

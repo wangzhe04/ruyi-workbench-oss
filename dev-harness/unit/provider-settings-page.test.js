@@ -154,3 +154,80 @@ test('taking away the price of a model can be saved', async () => {
   await domain.saveSettings();
   assert.equal(state.config.providers[0].pricing.models, undefined);
 });
+
+// Two windows. Lists and maps go to the server whole, and this window has been open for a while: `elsewhere` is what another window saved.
+const folder = (path, more = {}) => ({ path, read: true, write: true, execute: true, ...more });
+const ways = rows => rows.map(row => [row.path, row.write]);
+function twoWindows(config, elsewhere) {
+  open(structuredClone(config));
+  const saved = { ...structuredClone(config), ...elsewhere }, sent = [];
+  page.api = (url, { body, method }) => {
+    if (url === '/api/config' && method === 'POST') { sent.push(body); Object.assign(saved, structuredClone(body)); }
+    return { ok: true, config: structuredClone(saved), health: [] };
+  };
+  return { saved, sent };
+}
+const A = folder('C:\\work\\A'), B = folder('C:\\work\\B'), C = folder('C:\\work\\C');
+
+test('choosing a folder keeps the rights and the folders as another window left them', async () => {
+  const { saved } = twoWindows({ workspaces: [A, B, C], defaultWorkspace: A.path }, { workspaces: [A, folder(B.path, { write: false, note: 'contracts' }), folder('D:\\new', { write: false })] });
+  const workspace = (await page.load('workspace-preferences.js')).createWorkspacePreferencesDomain({ saveConfigPartial: domain.saveConfigPartial });
+  state.currentSession = { id: 's1' };
+  assert.equal((await workspace.setWorkspace('E:\\mine')).ok, true);
+  state.currentSession = null;
+  assert.deepEqual(ways(saved.workspaces), [[A.path, true], [B.path, false], ['D:\\new', false], ['E:\\mine', true]], 'B stays read-only, C stays away, D stays');
+  assert.deepEqual([saved.workspaces[1].note, saved.defaultWorkspace], ['contracts', A.path]);
+  // As the default folder it stands first, and nothing else moves.
+  state.config = { ...state.config, workspaces: [A, B, C] };
+  await workspace.setWorkspace('F:\\first', { alsoDefault: true });
+  assert.deepEqual([ways(saved.workspaces).map(row => row[0]), saved.workspaces[2].write, saved.defaultWorkspace], [['F:\\first', A.path, B.path, 'D:\\new', 'E:\\mine'], false, 'F:\\first']);
+});
+test('one box, one move and one removal in the list of folders change only that', async () => {
+  const theirs = { workspaces: [A, folder(B.path, { write: false }), folder('D:\\new', { write: false })] };
+  const rows = () => node('workspacePermList').children, box = (row, at) => rows()[row].querySelectorAll('input')[at];
+  let { saved } = twoWindows({ workspaces: [A, B], defaultWorkspace: A.path }, structuredClone(theirs));
+  box(0, 2).checked = false; page.fire(box(0, 2), 'change'); await page.wait(20);
+  assert.deepEqual(saved.workspaces.map(row => [row.path, row.write, row.execute]), [[A.path, true, false], [B.path, false, true], ['D:\\new', false, true]]);
+  ({ saved } = twoWindows({ workspaces: [A, B], defaultWorkspace: A.path }, structuredClone(theirs)));
+  rows()[1].querySelectorAll('button')[0].click(); await page.wait(20);
+  assert.deepEqual([ways(saved.workspaces), saved.defaultWorkspace], [[[B.path, false], [A.path, true], ['D:\\new', false]], B.path]);
+  ({ saved } = twoWindows({ workspaces: [A, B], defaultWorkspace: A.path }, structuredClone(theirs)));
+  rows()[0].querySelectorAll('button')[2].click(); await page.wait(20);
+  assert.deepEqual([ways(saved.workspaces), saved.defaultWorkspace], [[[B.path, false], ['D:\\new', false]], B.path]);
+});
+test('a rule for a tool: one more or one less, and what another window took back stays taken back', async () => {
+  let { saved } = twoWindows({ toolAllowRules: { file_write: 'allow', file_edit: 'allow' } }, { toolAllowRules: { file_edit: 'allow', web_fetch: 'allow' } });
+  await domain.saveConfigPartial({ toolAllowRules: { ...state.config.toolAllowRules, file_copy: 'allow' } });   // interaction-prompts.js, "always allow"
+  assert.deepEqual(saved.toolAllowRules, { file_edit: 'allow', web_fetch: 'allow', file_copy: 'allow' });
+  ({ saved } = twoWindows({ toolAllowRules: { file_write: 'allow', file_edit: 'allow' } }, { toolAllowRules: { file_edit: 'allow', web_fetch: 'allow' } }));
+  page.button(t('settings.catalog.allowRules.revoke'), document).click(); await page.wait(20);   // the first one: file_edit
+  assert.deepEqual(saved.toolAllowRules, { web_fetch: 'allow' });
+  ({ saved } = twoWindows({ bridgedToolTiers: { a: 'read', b: 'read' } }, { bridgedToolTiers: { a: 'exec' } }));
+  await domain.saveConfigPartial({ bridgedToolTiers: { a: 'read', b: 'read', c: 'edit' } });
+  assert.deepEqual(saved.bridgedToolTiers, { a: 'exec', c: 'edit' });
+});
+test('without an answer about the newest settings the list at hand is sent, as before', async () => {
+  const { sent } = twoWindows({ workspaces: [A, B], defaultWorkspace: A.path }, {});
+  const { api } = page;
+  page.api = (url, options) => (url.startsWith('/api/status') ? Response.json({ ok: false }, { status: 500 }) : api(url, options));
+  await domain.saveConfigPartial({ workspaces: [B, folder(A.path, { write: false })], defaultWorkspace: B.path });
+  assert.deepEqual([ways(sent[0].workspaces), sent[0].defaultWorkspace], [[[B.path, true], [A.path, false]], B.path]);
+});
+test('the default model and a model for speech leave a service alone that another window added', async () => {
+  const added = provider('beta', { apiKey: '••••beta' }), config = { activeProvider: 'alpha', providers: [provider('alpha', { models: [{ id: 'm1', label: 'm1' }, { id: 'm2', label: 'm2' }] })] };
+  const theirs = () => ({ providers: [{ ...structuredClone(config.providers[0]), label: 'renamed' }, structuredClone(added)] });
+  let { saved } = twoWindows(config, theirs());
+  page.choose(node('cfgMainModel'), 'm2'); await page.wait(20);
+  assert.deepEqual(saved.providers.map(row => [row.id, row.label, row.model, row.apiKey]), [['alpha', 'renamed', 'm2', config.providers[0].apiKey], ['beta', 'beta', 'm1', '••••beta']]);
+  ({ saved } = twoWindows(config, theirs()));
+  document.querySelector('.asr-add-model').value = 'my-asr'; document.querySelector('.asr-add-btn').click(); await page.wait(20);
+  assert.deepEqual([saved.asrModel, saved.providers.map(row => row.id), saved.providers[0].label], ['my-asr', ['alpha', 'beta'], 'renamed']);
+  // "Make it the default for new tasks" in the menu of a thread.
+  ({ saved } = twoWindows(config, theirs()));
+  const chips = (await page.load('steward-chips.js')).createQuickSwitchChips({ api: async (url, options = {}) => page.api(url, { ...options, body: options.body ? JSON.parse(options.body) : undefined }), t, state });
+  const host = document.createElement('div'); document.body.append(host);
+  chips.mount(host); chips.setSession({ id: 's1', engineRoute: { engine: 'openai', providerId: 'alpha', model: 'm2' } });
+  host.querySelectorAll('button').find(button => button.textContent.includes('m2')).click(); await page.wait(20);
+  document.querySelector('[data-chip-action="setDefault"]').click(); await page.wait(20);
+  assert.deepEqual([saved.activeProvider, saved.providers.map(row => [row.id, row.label, row.model])], ['alpha', [['alpha', 'renamed', 'm2'], ['beta', 'beta', 'm1']]]);
+});
