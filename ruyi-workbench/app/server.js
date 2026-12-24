@@ -11674,6 +11674,8 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
     }
     return now;
   };
+  // Is the file what it was at `before`? A plain one (grows) may also have become longer; every other one compares exactly, and at once.
+  const fits = async (file, before, grows) => grows ? sameOrLonger(before, await settledStamp(before, () => fileStamp(file))) : await fileStamp(file) === before;
   const rememberPlain = (key, value) => {
     plainFiles.delete(key); plainFiles.set(key, value);
     while (plainFiles.size > CACHE_MAX) plainFiles.delete(plainFiles.keys().next().value);
@@ -11798,8 +11800,8 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
     if (metadata.sealed && refuseSealed) fail('downgrade_refused');
     if (!visit && !sink && !metadata.sealed && !(includeTorn && metadata.tornReserved)) return metadata;
     if (includeTorn && metadata.tornReserved && metadata.tornBytes > MAX_CIPHER_RECORD_BYTES) fail('physical_record_limit');
-    const strict = metadata.sealed || metadata.tornReserved, look = () => fileStamp(file), seen = strict ? await look() : await settledStamp(metadata.stamp, look);
-    if (strict ? seen !== metadata.stamp : !sameOrLonger(metadata.stamp, seen)) fail('source_changed');
+    const strict = metadata.sealed || metadata.tornReserved;
+    if (!await fits(file, metadata.stamp, !strict)) fail('source_changed');
     if (metadata.stamp === 'missing') return metadata;
     const handle = await fsp.open(file, 'r'), buffer = Buffer.alloc(64 * 1024);
     let count = 0, committedBytes = 0, rowBytes = 0, authStamp = '', sealed = false, sealedTail = false, probe = WorkDataRecords.lineProbe();
@@ -11990,7 +11992,7 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
         }
       };
       const result = await scan(target, host, owner, visit, false, true, includeInvalidTorn, proof, sink, digestSink);
-      if (result.sealed || result.tornReserved ? await fileStamp(target) !== before : !sameOrLonger(before, await fileStamp(target))) fail('source_changed');
+      if (!await fits(target, before, !result.sealed && !result.tornReserved)) fail('source_changed');
       const gate = recoveryGates.get(cacheKey); let recoveryTicket;
       // Only explicit full visitors can attest that the domain rebuilt all state.
       if (gate && visit) {
@@ -12008,11 +12010,11 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
       // A plain file may have become longer since: the same first part is read again. `exact` is for a caller that deletes the file.
       const plain = !result.sealed && !result.tornReserved;
       const check = ({ exact = false } = {}) => withOperation(async owner => {
-        const still = plain && !exact ? sameOrLonger : (a, b) => a === b;
-        if (file() !== target || !still(expected.stamp, await fileStamp(target))) fail('source_changed');
+        const still = () => fits(target, expected.stamp, plain && !exact);
+        if (file() !== target || !await still()) fail('source_changed');
         const current = await scan(target, host, owner, null, false, true, false, plain ? result : null, () => {}, true);
         if (current.digest !== expected.digest || current.authStamp !== expected.authStamp) fail('source_changed');
-        if (!still(expected.stamp, await fileStamp(target))) fail('source_changed');
+        if (!await still()) fail('source_changed');
       });
       return { ...result, check };
     };
