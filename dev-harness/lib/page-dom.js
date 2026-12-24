@@ -9,6 +9,7 @@
 //   page.add('div', 'toastTray');
 //   const { createX } = await page.load('x.js');
 //
+// page.fromIndex() fills the page with the elements of index.html, in their real order.
 // One page per process: the page modules keep their state for as long as the process runs.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -17,7 +18,7 @@ const { pathToFileURL } = require('node:url');
 const PUBLIC = path.resolve(__dirname, '../../ruyi-workbench/app/public');
 const kebab = key => 'data-' + key.replace(/[A-Z]/g, c => '-' + c.toLowerCase());
 
-// ── selectors: tag, #id, .class, [attribute], [attribute="value"], :not(…), a few states, "a b", "a > b", "a, b" ─────────
+// ── selectors: tag, #id, .class, [attribute], [attribute="value"] (also ^= $= *=), :not(…), a few states, "a b", "a > b", "a, b" ─────────
 function splitTop(text, separator) {
   const out = [];
   let depth = 0, quote = '', part = '';
@@ -43,9 +44,9 @@ function fits(node, compound, root) {
     if ((m = /^\*/.exec(rest))) ok = true;
     else if ((m = /^#([\w-]+)/.exec(rest))) ok = node.id === m[1];
     else if ((m = /^\.([\w-]+)/.exec(rest))) ok = node.classList.contains(m[1]);
-    else if ((m = /^\[([\w-]+)(?:=(?:"([^"]*)"|'([^']*)'|([^\]]*)))?\]/.exec(rest))) {
-      const want = m[2] ?? m[3] ?? m[4], value = node.getAttribute(m[1]);
-      ok = want === undefined ? value !== null : value === want;
+    else if ((m = /^\[([\w-]+)(?:([\^$*]?)=(?:"([^"]*)"|'([^']*)'|([^\]]*)))?\]/.exec(rest))) {
+      const want = m[3] ?? m[4] ?? m[5], value = node.getAttribute(m[1]);
+      ok = value !== null && (want === undefined || { '': value === want, '^': value.startsWith(want), $: value.endsWith(want), '*': value.includes(want) }[m[2] || '']);
     } else if ((m = /^:not\(((?:[^()]|\([^()]*\))*)\)/.exec(rest))) ok = !matches(node, m[1], root);
     else if ((m = /^:([\w-]+)/.exec(rest)) && STATES[m[1]]) ok = STATES[m[1]](node, root);
     else if ((m = /^[a-zA-Z][\w-]*/.exec(rest))) ok = node.tagName === m[0].toUpperCase();
@@ -204,7 +205,10 @@ function openPage({ api = () => ({ ok: true }) } = {}) {
   Object.assign(document, {
     nodeType: 9, hidden: false, parentNode: null, documentElement: make('html'), head: make('head'), body: make('body'),
     createElement: make, createElementNS: (_, tag) => make(tag), createTextNode: text => new Text(text), createDocumentFragment: () => make('fragment'),
-    getElementById: id => document.documentElement.querySelectorAll('*').find(node => node.id === id) || null,
+    getElementById(id) {
+      const find = at => { for (const node of at.childNodes) { if (node.nodeType !== 1) continue; const found = node.attributes_.id === id ? node : find(node); if (found) return found; } return null; };
+      return find(document.documentElement);
+    },
     querySelector: selector => document.documentElement.querySelector(selector), querySelectorAll: selector => document.documentElement.querySelectorAll(selector),
     elementFromPoint: () => null,
   });
@@ -226,11 +230,37 @@ function openPage({ api = () => ({ ok: true }) } = {}) {
       if (locale) return new Response(fs.readFileSync(path.join(PUBLIC, 'locales', locale[1] + '.json')));
       const body = typeof options.body === 'string' ? JSON.parse(options.body) : undefined;
       page.calls.push({ url: href, method: options.method || 'GET', body });
-      return Response.json(await page.api(href, { ...options, body }) ?? { ok: true });
+      const answer = await page.api(href, { ...options, body }) ?? { ok: true };
+      return answer instanceof Response ? answer : Response.json(answer);
     },
   });
 
+  const EMPTY = new Set(['area', 'base', 'br', 'col', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
+  const FLAGS = new Set(['hidden', 'disabled', 'checked', 'open', 'multiple']);
+  function fromIndex() {
+    const html = fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8').replace(/<!--[\s\S]*?-->/g, '').replace(/<(script|style)\b[\s\S]*?<\/\1>/g, '');
+    let at = document.body;
+    for (const [, end, tag, attributes, text] of html.slice(html.indexOf('>', html.indexOf('<body')) + 1).matchAll(/<(\/?)([a-zA-Z][\w-]*)((?:"[^"]*"|'[^']*'|[^>"'])*)>([^<]*)/g)) {
+      if (end) at = at.closest(tag.toLowerCase())?.parentNode || at;
+      else {
+        const node = make(tag);
+        for (const [, name, double, single] of attributes.matchAll(/([\w:-]+)(?:=(?:"([^"]*)"|'([^']*)'))?/g)) {
+          const value = double ?? single ?? '';
+          if (FLAGS.has(name)) node[name] = true;
+          else if (name === 'value' || name === 'type' || name === 'title') node[name] = value;
+          else node.setAttribute(name, value);
+          if (name === 'selected') at.closest('select').value_ = node;
+        }
+        at.append(node);
+        if (!EMPTY.has(tag.toLowerCase()) && !/\/$/.test(attributes)) at = node;
+      }
+      if (text.trim()) at.append(text.trim());
+    }
+    for (const select of document.querySelectorAll('select')) if (typeof select.value_ === 'object') select.value_ = select.value_.value;
+  }
+
   return Object.assign(page, {
+    fromIndex,
     load: name => import(pathToFileURL(path.join(PUBLIC, 'js', name)).href),
     add(tag, id = '', className = '', parent = document.body) { const node = make(tag); if (id) node.id = id; if (className) node.className = className; parent.append(node); return node; },
     fire(node, type, init = {}) { node.dispatchEvent(new PageEvent(type, { bubbles: true, ...init })); },

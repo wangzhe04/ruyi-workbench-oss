@@ -1706,6 +1706,7 @@ function announceNewToolboxComponents() {
 // none → 都藏。不改任何值，只切 .hidden。
 // v1.0-S6 (A): tavily/bocha → 显 API 密钥 + 显 Base URL（Base URL 可选，留空用官方地址）。Base URL 的 label
 // 文案随类型切换：tavily/bocha 时注明「可选」，其余类型保持「Base URL」。
+const SEARCH_TYPES_WITH_KEY = ['bing', 'brave', 'tavily', 'bocha', 'deepseek'];
 function updateSearchBackendVisibility() {
   const sel = $('cfgSearchType'); if (!sel) return;
   const type = sel.value;
@@ -1713,7 +1714,7 @@ function updateSearchBackendVisibility() {
   const keyRow = $('cfgSearchApiKeyRow');
   const optionalBase = type === 'tavily' || type === 'bocha' || type === 'deepseek'; // 官方地址已内置 → baseUrl 仅作覆写，可留空
   const showBase = type === 'searxng' || type === 'custom' || optionalBase;
-  const showKey = type === 'bing' || type === 'brave' || type === 'tavily' || type === 'bocha' || type === 'deepseek';
+  const showKey = SEARCH_TYPES_WITH_KEY.includes(type);
   if (baseRow) {
     baseRow.classList.toggle('hidden', !showBase);
     const lbl = baseRow.querySelector('label');
@@ -1933,14 +1934,15 @@ const INSTANT_SETTINGS = Object.freeze([
   { ids: ['cfgDiscoverModels'], patch: () => ({ discoverModelsFromProxy: $('cfgDiscoverModels').checked }), after: () => refreshModels() },
   { ids: ['cfgExtraModels'], patch: () => ({ extraModels: lineList('cfgExtraModels') }), after: () => refreshModels() },
   // ── 联网搜索：apiKey 走 providers 同款掩码回存 —— 框内仍是 ••••<last4>（用户没动它）就原样回传，后端 unmaskSecrets 还原真 key。
+  // 换到不用密钥的那几种（不启用、内置、SearXNG、自定义）时密钥一起清掉：掩码跟着换了的类型回传会被服务端整份拒绝，而密钥框这时是藏起来的。
   { ids: ['cfgSearchType', 'cfgSearchBaseUrl', 'cfgSearchApiKey'], patch: () => ({
     searchBackend: {
       type: $('cfgSearchType') ? $('cfgSearchType').value : ((state.config.searchBackend && state.config.searchBackend.type) || 'none'),
       baseUrl: $('cfgSearchBaseUrl') ? $('cfgSearchBaseUrl').value.trim() : '',
-      apiKey: $('cfgSearchApiKey') ? $('cfgSearchApiKey').value : '',
+      apiKey: $('cfgSearchApiKey') && (SEARCH_TYPES_WITH_KEY.includes($('cfgSearchType')?.value) || $('cfgSearchType')?.value === state.config.searchBackend?.type) ? $('cfgSearchApiKey').value : '',
       ...(state.config.searchBackend && state.config.searchBackend.fallbackToBuiltin === true ? { fallbackToBuiltin: true } : {}),   // 无界面开关,保存时别丢
     },
-  }) },
+  }), after: () => { if ($('cfgSearchApiKeyRow')?.classList.contains('hidden')) $('cfgSearchApiKey').value = state.config.searchBackend?.apiKey || ''; } },
   // ── 集成与 MCP。v0.7d: autodetect stays on so a blank command keeps auto-discovering. ──
   { ids: ['cfgDesktopMcpEnabled', 'cfgDesktopMcpCommand', 'cfgDesktopMcpArgs', 'cfgDesktopMcpCwd'], patch: () => ({
     desktopMcp: {
@@ -2555,7 +2557,7 @@ function providerCard(p, idx) {
     const rowOutput = el('input'); rowOutput.type = 'number'; rowOutput.min = '0'; rowOutput.step = '0.01'; rowOutput.placeholder = t('provider.pricing.outputShort'); rowOutput.value = value.outputPerM === 0 || value.outputPerM ? String(value.outputPerM) : ''; rowOutput.dataset.modelPriceOutput = 'true';
     const remove = el('button', 'prov-model-price-remove', '×'); remove.type = 'button'; remove.title = t('provider.pricing.removeModel'); remove.setAttribute('aria-label', remove.title);
     for (const input of [modelInput, rowInput, rowCached, rowOutput]) input.oninput = syncPricing;
-    remove.onclick = () => { row.remove(); syncPricing(); };
+    remove.onclick = () => { row.remove(); syncPricing(); markProvidersDirty(); };   // 点一下不派发 input/change，保存条要自己点亮
     row.append(modelInput, rowInput, rowCached, rowOutput, remove); modelRows.appendChild(row);
   };
   for (const row of initialModelPrices) appendModelPriceRow(row);
@@ -2641,9 +2643,11 @@ function paintProviderTestFailure(status, provider, payload) {
 }
 async function testProvider(idx, btn) {
   const p = state.providersDraft[idx]; if (!p) return;
-  const status = $(`provStatus_${idx}`);
+  // 等回包的这段时间卡片可能重画、可能删掉一张：结果写到这家服务商【现在】的那张卡上。
+  const statusNow = () => $(`provStatus_${(state.providersDraft || []).findIndex(row => row.id === p.id)}`);
   // 走查 W1-8：空地址不发请求（服务端会回一句生硬的英文 no base URL）—— 当场用本地化人话说清。
   if (!String(p.baseUrl || '').trim()) {
+    const status = statusNow();
     if (status) { status.textContent = '✗ ' + t('onboarding.wizard.validate.urlEmpty'); status.classList.remove('good'); status.classList.add('bad'); }
     return;
   }
@@ -2658,14 +2662,13 @@ async function testProvider(idx, btn) {
         publishProviderModels(p, r.models, [...(state.config.providers || []), ...(state.providersDraft || [])]);
         onEngineConfigChanged();
       }
-      // 走查 W1-7：renderProviders 整张重画，旧的状态节点连同刚写的绿字一起被擦掉 —— 重画之后在新节点上写。
-      renderProviders();
-      const fresh = $(`provStatus_${idx}`);
+      // 不整张重画：publishProviderModels 已经把这张卡的清单、下拉与计数刷新；重画会打断别的卡里正在填的密钥，也擦掉别的卡的测试结果。
+      const fresh = statusNow();
       const okText = r.modelsUnavailable ? t('provider.testSuccessNoList', { model: String(r.model || '') })
         : tCount('provider.testSuccess', r.models ? r.models.length : 0) + (r.modelSlow ? ' ' + t('provider.testSuccessSlow', { model: String(r.model || '') }) : '');
       if (fresh) { fresh.textContent = okText; fresh.classList.remove('bad'); fresh.classList.add('good'); }
-    } else if (status) { paintProviderTestFailure(status, p, r); }
-  } catch (e) { if (status) { status.textContent = `✗ ${apiErrText(e)}`; status.classList.add('bad'); } }
+    } else if (statusNow()) { paintProviderTestFailure(statusNow(), p, r); }
+  } catch (e) { const status = statusNow(); if (status) { status.textContent = `✗ ${apiErrText(e)}`; status.classList.add('bad'); } }
   finally { if (btn) { btn.disabled = false; btn.textContent = t('provider.testConnection'); } }
 }
 
