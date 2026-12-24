@@ -287,7 +287,7 @@ function stewardDowngradeActions(executed, acts, priorReceipts = []) {
     const confirmSpec = stewardActConfirmSpec(row.tool, row.args);
     if (confirmSpec) {
       act.label = stewardActLabel(row.tool, row.args);
-      act.confirmItems = stewardActConfirmLines(confirmSpec);
+      stewardActAsk(act, confirmSpec);
     }
     // 129g:代答被判「没有依据」之后降级成的这一枚,按下去之前必须把【那句话本身】摆出来。
     // 不摆的话这一刀等于白做:按钮上只有「接着办」三个字(thread_continue 的通用标签),用户一点,

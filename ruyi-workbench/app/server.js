@@ -124531,7 +124531,7 @@ const STEWARD_TOOL_LABELS = Object.freeze({
   steward_memory_write: '记下', steward_memory_veto: '别记',
   steward_thread_prioritize: '插到最前',
   steward_thread_stop: '暂停这条线程',                            // 117m-A4
-  steward_thread_note: '补一句',
+  steward_thread_note: '补一句', steward_quick_ask: '开线程去查',
   steward_config_set: '改设置', steward_skill_toggle: '改技能',   // 116-2e
   // 117z-E2b 提交①:这是行动流水与兜底用的总称;真正降级成按钮的只有 capabilities.desktop === true
   // 那一支,13o 的 stewardActLabel 按 args 把它写成「给它开桌面」(按钮上写用户要做的那件事,§8.4)。
@@ -125824,6 +125824,18 @@ function stewardActConfirmLines(spec) {
     return plain ? `${plain}（${line}）` : line;
   });
 }
+// 同一份清单的结构化写法,给不是中文的页面自己起话(同样的两道掩码;main = 按钮上写的那一项;on 只给开关类)。
+function stewardActSettingRows(spec) {
+  if (!spec || spec.watch || spec.threadPermission) return null;
+  return spec.items.map(item => ({ key: stewardSanitizeText(item.key), value: item.value === undefined ? '' : stewardActConfirmValueText(item),
+    ...(item.key === spec.keys[0] ? { main: true } : {}), ...(stewardSwitchText(item) ? { on: item.value } : {}) }));
+}
+// 确认清单按上act:纯文本一份,改设置的另有一份结构化的。
+function stewardActAsk(act, spec) {
+  act.confirmItems = stewardActConfirmLines(spec);
+  const rows = stewardActSettingRows(spec);
+  if (rows) act.confirmRows = rows;
+}
 // 开关类设置说人话:「打开定时任务」。模型写的字一个都不用。
 const STEWARD_SWITCH_NAMES = Object.freeze({ schedulerEnabledV1: '定时任务', stewardEnabledV1: '管家', semanticRetrievalV1: '本地语义检索', bridgeExternalToolsToProvider: 'MCP 连接器' });
 function stewardSwitchText(item) {
@@ -125950,7 +125962,7 @@ function stewardNormalizeAct(raw) {
   if (kind === 'tool') {
     act.tool = tool;
     act.args = args;
-    if (confirmSpec) act.confirmItems = stewardActConfirmLines(confirmSpec);
+    if (confirmSpec) stewardActAsk(act, confirmSpec);
   }
   const sessionId = raw.sessionId ? safeSessionId(raw.sessionId) : '';
   if (kind === 'open_thread' && !sessionId) return null;
@@ -126343,7 +126355,7 @@ function stewardDowngradeActions(executed, acts, priorReceipts = []) {
     const confirmSpec = stewardActConfirmSpec(row.tool, row.args);
     if (confirmSpec) {
       act.label = stewardActLabel(row.tool, row.args);
-      act.confirmItems = stewardActConfirmLines(confirmSpec);
+      stewardActAsk(act, confirmSpec);
     }
     // 129g:代答被判「没有依据」之后降级成的这一枚,按下去之前必须把【那句话本身】摆出来。
     // 不摆的话这一刀等于白做:按钮上只有「接着办」三个字(thread_continue 的通用标签),用户一点,

@@ -507,6 +507,18 @@ function stewardActConfirmLines(spec) {
     return plain ? `${plain}（${line}）` : line;
   });
 }
+// 同一份清单的结构化写法,给不是中文的页面自己起话(同样的两道掩码;main = 按钮上写的那一项;on 只给开关类)。
+function stewardActSettingRows(spec) {
+  if (!spec || spec.watch || spec.threadPermission) return null;
+  return spec.items.map(item => ({ key: stewardSanitizeText(item.key), value: item.value === undefined ? '' : stewardActConfirmValueText(item),
+    ...(item.key === spec.keys[0] ? { main: true } : {}), ...(stewardSwitchText(item) ? { on: item.value } : {}) }));
+}
+// 确认清单按上act:纯文本一份,改设置的另有一份结构化的。
+function stewardActAsk(act, spec) {
+  act.confirmItems = stewardActConfirmLines(spec);
+  const rows = stewardActSettingRows(spec);
+  if (rows) act.confirmRows = rows;
+}
 // 开关类设置说人话:「打开定时任务」。模型写的字一个都不用。
 const STEWARD_SWITCH_NAMES = Object.freeze({ schedulerEnabledV1: '定时任务', stewardEnabledV1: '管家', semanticRetrievalV1: '本地语义检索', bridgeExternalToolsToProvider: 'MCP 连接器' });
 function stewardSwitchText(item) {
@@ -633,7 +645,7 @@ function stewardNormalizeAct(raw) {
   if (kind === 'tool') {
     act.tool = tool;
     act.args = args;
-    if (confirmSpec) act.confirmItems = stewardActConfirmLines(confirmSpec);
+    if (confirmSpec) stewardActAsk(act, confirmSpec);
   }
   const sessionId = raw.sessionId ? safeSessionId(raw.sessionId) : '';
   if (kind === 'open_thread' && !sessionId) return null;

@@ -202,7 +202,7 @@ const STEWARD_TOOL_LABELS = Object.freeze({
   steward_memory_write: '记下', steward_memory_veto: '别记',
   steward_thread_prioritize: '插到最前',
   steward_thread_stop: '暂停这条线程',                            // 117m-A4
-  steward_thread_note: '补一句',
+  steward_thread_note: '补一句', steward_quick_ask: '开线程去查',
   steward_config_set: '改设置', steward_skill_toggle: '改技能',   // 116-2e
   // 117z-E2b 提交①:这是行动流水与兜底用的总称;真正降级成按钮的只有 capabilities.desktop === true
   // 那一支,13o 的 stewardActLabel 按 args 把它写成「给它开桌面」(按钮上写用户要做的那件事,§8.4)。

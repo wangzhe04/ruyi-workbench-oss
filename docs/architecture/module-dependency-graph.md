@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 195 | 5905 | 5667 | 1261 | 74 | 0 | 1 |
+| 195 | 5907 | 5667 | 1261 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -158,7 +158,7 @@
 | 140 | `13g-steward.js` | transport | 26 | 85 | 14 |
 | 141 | `13m-steward-runner-base.js` | transport | 47 | 20 | 8 |
 | 142 | `13n-steward-arbiter.js` | transport | 42 | 18 | 6 |
-| 143 | `13o-steward-runner-prompt.js` | transport | 23 | 72 | 19 |
+| 143 | `13o-steward-runner-prompt.js` | transport | 25 | 72 | 19 |
 | 144 | `13p-steward-runner-actions.js` | transport | 46 | 73 | 15 |
 | 145 | `13p1-steward-checks.js` | unclassified | 25 | 28 | 13 |
 | 146 | `13q-steward-runner-turn.js` | transport | 49 | 100 | 21 |
@@ -1305,7 +1305,7 @@
 | `13p-steward-runner-actions.js` | `13j-steward-tool-base.js` | backward | `stewardAppendDecision`, `stewardFail`, `stewardLastAssistantText`, `stewardQuickThread`, `stewardReadSessionHead`, `stewardThreadPermissionMode`, `stewardTurnTaintedBy` |
 | `13p-steward-runner-actions.js` | `13l-steward-ops.js` | backward | `stewardReadRunSnapshot`, `stewardRunResumeTier` |
 | `13p-steward-runner-actions.js` | `13m-steward-runner-base.js` | backward | `STEWARD_ACTION_HOOKS`, `STEWARD_ACTS_MAX`, `STEWARD_ACT_CONFIRM_LABEL_MAX`, `STEWARD_ACT_LABEL_MAX`, `STEWARD_CONTINUE_FRESH_MS`, `STEWARD_CONTINUE_PROMPT`, `STEWARD_INBOX_DELIVERABLE_CHARS`, `STEWARD_INBOX_EVENTS_PER_TURN`, `STEWARD_INBOX_EVENT_CHARS`, `STEWARD_INBOX_MESSAGE_CHARS`, `STEWARD_INTERRUPTED_PROMPT`, `STEWARD_PLAIN_STATES`, `STEWARD_PLAIN_TOOL_NAMES`, `STEWARD_SELF_SERVE_ATTEMPT_MAX`, `STEWARD_SELF_SERVE_RETRY_WINDOW_MS`, `STEWARD_TURN_DAY_MS`, `STEWARD_TURN_WINDOW_MS`, `stewardFailureExplain`, `stewardRunnerRuntime` |
-| `13p-steward-runner-actions.js` | `13o-steward-runner-prompt.js` | backward | `stewardActConfirmLines`, `stewardActLabel`, `stewardNormalizeAct`, `stewardThreadDigestRows` |
+| `13p-steward-runner-actions.js` | `13o-steward-runner-prompt.js` | backward | `stewardActAsk`, `stewardActLabel`, `stewardNormalizeAct`, `stewardThreadDigestRows` |
 | `13p1-steward-checks.js` | `00-boot.js` | backward | `appendUsageLedger`, `cachedInputTokensFromUsage`, `computeProviderCost` |
 | `13p1-steward-checks.js` | `01-config.js` | backward | `readConfig` |
 | `13p1-steward-checks.js` | `01h-privacy-core.js` | backward | `PrivacyCore` |

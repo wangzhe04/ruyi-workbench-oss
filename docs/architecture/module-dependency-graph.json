@@ -4,7 +4,7 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 195,
-    "providedSymbols": 5905,
+    "providedSymbols": 5907,
     "requiredSymbols": 5667,
     "edges": 1261,
     "forwardEdges": 74,
@@ -33020,9 +33020,11 @@
         "STEWARD_TOOL_MARKUP_RE",
         "_stewardDigestHeadCache",
         "buildStewardSystemPrompt",
+        "stewardActAsk",
         "stewardActConfirmLines",
         "stewardActConfirmValueText",
         "stewardActLabel",
+        "stewardActSettingRows",
         "stewardContextBudget",
         "stewardDigestHead",
         "stewardKnownWorkspaceRows",
@@ -34085,7 +34087,7 @@
         },
         {
           "provider": "13o-steward-runner-prompt.js",
-          "symbol": "stewardActConfirmLines",
+          "symbol": "stewardActAsk",
           "kinds": [
             "call"
           ]
@@ -59786,7 +59788,7 @@
       "from": "13p-steward-runner-actions.js",
       "to": "13o-steward-runner-prompt.js",
       "symbols": [
-        "stewardActConfirmLines",
+        "stewardActAsk",
         "stewardActLabel",
         "stewardNormalizeAct",
         "stewardThreadDigestRows"

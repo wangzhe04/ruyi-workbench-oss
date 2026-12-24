@@ -7,12 +7,13 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { install, make, tick } = require('../lib/page-dom');
+require('../lib/self-isolate-home.js');
+const { install, make, tick, PUBLIC } = require('../lib/page-dom');
 const { functionBlock } = require('../lib/source-slice');
-const PUBLIC = path.resolve(__dirname, '../../ruyi-workbench/app/public');
 const load = name => import(pathToFileURL(path.join(PUBLIC, 'js', name)).href);
-const zh = JSON.parse(fs.readFileSync(path.join(PUBLIC, 'locales/zh-CN.json'), 'utf8'));
-const t = (key, params = {}) => String(zh[key] ?? `[${key}]`).replace(/\{\{(\w+)\}\}/g, (_, name) => params[name] ?? '');
+const [zh, en] = ['zh-CN', 'en-US'].map(name => JSON.parse(fs.readFileSync(path.join(PUBLIC, 'locales', name + '.json'), 'utf8')));
+let words = zh;
+const t = (key, params = {}) => String(words[key] ?? `[${key}]`).replace(/\{\{(\w+)\}\}/g, (_, name) => params[name] ?? '');
 const VISIT = '2026-12-24T00:00:00.000Z';
 
 let page;   // the world of one test
@@ -592,4 +593,34 @@ test('an answer to a sentence of another window, or from before a reload, is dra
   assert.equal(await poll([null, fresh]), 1, 'also the first answer since Ruyi was started');
   assert.equal(await poll([null, { ...fresh, trigger: 'inbox' }]), 1);
   assert.equal(await poll([old, fresh], true), 0, 'this page is drawing it itself');
+});
+
+test('on the English page the receipts and the buttons that the server names are English, on the Chinese page as before', async () => {
+  const server = require('../../ruyi-workbench/app/server.js');
+  const HELD = { ok: false, error: 'propose_required', reason: 'confirm_required' }, SAFE = /\p{Script=Han}/u;
+  const settings = { patch: { schedulerEnabledV1: true, permissionMode: 'plan' } }, secret = { patch: { schedulerEnabledV1: false, openaiApiKey: 'sk-abcdefghijklmnop' } };
+  const tools = [['steward_thread_new', { title: 'Letter' }], ['steward_quick_ask', { question: 'When?' }], ['steward_decide', { action: 'allow', sessionId: 'sess_T' }]];
+  const label = (tool, args) => server.stewardActLabel(tool, args);
+  assert.equal(label('steward_quick_ask', {}), '开线程去查', 'no tool is only called "do it"');
+  const actions = tools.map(([tool, args]) => ({ tool, args, label: label(tool, args), result: { ok: true } }));
+  const acts = server.stewardDowngradeActions([settings, secret].map(args => ({ tool: 'steward_config_set', args, label: label('steward_config_set', args), result: HELD })), []);
+  acts.push(...server.stewardDowngradeActions([{ tool: 'steward_thread_continue', args: { sessionId: 'sess_T', message: 'go on' }, label: label('steward_thread_continue', {}), result: HELD }], []));
+  acts.push({ kind: 'tool', tool: 'steward_thread_new', args: {}, label: '按我说的开一条' });   // words of the model, which speaks the language of the person
+  assert.doesNotMatch(JSON.stringify(acts), /sk-abcdefghijklmnop.*sk-abcdefghijklmnop/, 'the key stands in the arguments, nowhere in the words');
+  const drawn = async () => { page.streams.length = 0; await say('go'); page.streams[0].reply({ actions, acts }); await tick(); const row = page.feed.lastElementChild; return { row, receipts: row.querySelectorAll('[data-receipt="action"]').map(line => line.textContent), buttons: page.buttons(row) }; };
+  try {
+    words = en;
+    const { row, receipts, buttons } = await drawn();
+    assert.equal(receipts.length, 3);
+    for (const line of receipts) assert.doesNotMatch(line, SAFE);
+    assert.match(receipts[0], /Opened a thread/);
+    assert.deepEqual(buttons, ['Turn on scheduled tasks (2 settings in all)', 'Turn off scheduled tasks (2 settings in all)', 'Carry on', '按我说的开一条']);
+    page.press(buttons[1], row); await tick();
+    const asked = document.body.querySelectorAll('.modal-backdrop li').map(line => line.textContent);
+    assert.deepEqual(asked, ['Turn off scheduled tasks (schedulerEnabledV1 = false)', 'openaiApiKey = ••••'], 'it asks first, and shows no key');
+    words = zh;
+    const chinese = await drawn();
+    assert.match(chinese.receipts[0], /新开线程/);
+    assert.deepEqual(chinese.buttons.slice(0, 3), ['打开定时任务 等 2 项', '关闭定时任务 等 2 项', '接着办']);
+  } finally { words = zh; }
 });
