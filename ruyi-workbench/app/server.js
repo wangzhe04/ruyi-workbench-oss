@@ -56847,7 +56847,10 @@ function kimiAcpSearchControlPlaneInside(candidate, dataInfo) {
   const roots = [dataInfo.lexical, dataInfo.canonical, ...(typeof dataRootAliases === 'function' ? dataRootAliases() : []), ...work, ...(former.guardRoots ? former.guardRoots() : [])].filter(Boolean).map(root => path.resolve(root));
   const named = [...roots.flatMap(root => [root, root + '-components', path.join(root, '.work-data')]), ...(former.guardFolders ? former.guardFolders() : [])];
   const folders = [...new Set(named.flatMap(folder => { try { return [folder, fs.realpathSync.native(folder)]; } catch { return [folder]; } }))];
-  if (folders.some(folder => kimiAcpSearchPathEqual(folder, candidate)) || roots.some(root => kimiAcpSearchWithin(candidate, path.join(root, '.work-data')))) return null;
+  // Plain data that 3.1 left in a generation lies in .work-data. Below such a folder the read guard decides, as below the data folder itself.
+  const control = folder => roots.some(root => kimiAcpSearchWithin(folder, path.join(root, '.work-data')));
+  const inGeneration = work.some(root => control(root) && kimiAcpSearchWithin(candidate, root));
+  if (folders.some(folder => kimiAcpSearchPathEqual(folder, candidate)) || control(candidate) && !inGeneration) return null;
   // Without this, ripgrep would walk through Ruyi's sessions/config/memory/logs. Safe children of the data folder such as uploads are
   // still subject to the normal read guard, one by one.
   return folders.filter(folder => kimiAcpSearchWithin(folder, candidate));

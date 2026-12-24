@@ -38,13 +38,13 @@ async function fixture(mode = 'encrypted', baseAlias = false) {
 }
 function guards(f, hooks = f.context.WorkDataRootHooks) {
   const text = source('03-bridge-guard.js'), kimi = source('05c-kimi-search-policy.js');
-  const context = { path, fsp, process, dataRoot: () => f.base, dataRootAliases: () => [], _dataRootReal: f.real, paths: f.paths, WorkDataRootHooks: hooks };
+  const context = { path, fs, fsp, process, dataRoot: () => f.base, dataRootAliases: () => [], _dataRootReal: f.real, paths: f.paths, WorkDataRootHooks: hooks };
   if (hooks === null) delete context.WorkDataRootHooks;
   const chunks = [functionBlock(text, 'pathWithinRoot'), functionBlock(text, 'isSensitiveDataPath'),
     constBlock(text, 'WRITE_PROTECTED_DATA_DIRS'), constBlock(text, 'WRITE_PROTECTED_DATA_FILES'), functionBlock(text, 'isWriteProtectedDataPath'),
     constBlock(text, 'SENSITIVE_HARDLINK_FILES'), functionBlock(text, 'sensitiveFileIdentities'), functionBlock(text, 'isSensitiveHardlinkStat'), functionBlock(text, 'isSensitiveHardlinkAlias'),
-    functionBlock(source('11-native-tools.js'), 'sensitiveGlobsForRg'), functionBlock(kimi, 'kimiAcpSearchWithin'), functionBlock(kimi, 'kimiAcpSearchIsControlPlaneRoot')];
-  return vm.runInNewContext(chunks.join('\n') + '\n({isSensitiveDataPath,isWriteProtectedDataPath,sensitiveFileIdentities,isSensitiveHardlinkAlias,sensitiveGlobsForRg,kimiAcpSearchIsControlPlaneRoot});', context);
+    functionBlock(source('11-native-tools.js'), 'sensitiveGlobsForRg'), functionBlock(kimi, 'kimiAcpSearchPathEqual'), functionBlock(kimi, 'kimiAcpSearchWithin'), functionBlock(kimi, 'kimiAcpSearchControlPlaneInside')];
+  return vm.runInNewContext(chunks.join('\n') + '\n({isSensitiveDataPath,isWriteProtectedDataPath,sensitiveFileIdentities,isSensitiveHardlinkAlias,sensitiveGlobsForRg,kimiAcpSearchControlPlaneInside});', context);
 }
 
 test('no manifest, including a missing base, keeps legacy root strings and exact paths without creating anything; the folder is plain, whatever its settings say', async () => {
@@ -140,8 +140,9 @@ test('unknown identity census under a selected authority refuses aliases rather 
 });
 test('native ripgrep rejects control/generation roots but allows active ordinary content directories', async () => {
   const f = await fixture(); await f.factory.bind(f.owner); const g = guards(f), info = { lexical: f.base, canonical: f.real };
-  for (const candidate of [f.real, path.join(f.real, '.work-data'), path.join(f.real, '.work-data', 'generations'), f.active, f.retained]) assert.equal(g.kimiAcpSearchIsControlPlaneRoot(candidate, info), true);
-  assert.equal(g.kimiAcpSearchIsControlPlaneRoot(path.join(f.active, 'uploads'), info), false);
+  for (const candidate of [f.real, path.join(f.real, '.work-data'), path.join(f.real, '.work-data', 'generations'), f.active, f.retained]) assert.equal(g.kimiAcpSearchControlPlaneInside(candidate, info), null, candidate);
+  assert.deepEqual([...g.kimiAcpSearchControlPlaneInside(path.join(f.active, 'uploads'), info)], []);
+  assert.ok(g.kimiAcpSearchControlPlaneInside(f.root, info).some(folder => folder.toLowerCase() === f.real.toLowerCase()), 'a search in the folder above leaves the data out');
   const globs = g.sensitiveGlobsForRg(f.real); assert.ok(globs.some(value => value.includes('/generations/*/sessions'))); assert.equal(globs.includes('!/.work-data'), false);
 });
 test('each legacy OFF fallback in a managed writer is forced by an active manifest or rejects an unknown authority', async () => {
@@ -207,7 +208,7 @@ test('serve selects under the existing OS owner before inner startup; an invalid
   for (const bad of [false, true]) {
     const f = await fixture(); if (bad) await fsp.writeFile(f.pointer, '{'); const events = [], owner = { ...f.owner, release: async () => events.push('release') };
     // The look at the start passes here, so that the check at the opening is asked. Its answer is judged by the real rule.
-    const { damaged } = vm.runInNewContext(constBlock(source('13bs-data-stop-page.js'), 'DataStop') + '\nDataStop;', { dataRoot: () => f.base, leaveDataRootAlone: () => events.push('left alone'), DataSigns: { BUSY: new Set(['EBUSY']) }, DataStopHooks: {} });
+    const { damaged } = vm.runInNewContext(constBlock(source('13bs-data-stop-page.js'), 'DataStop') + '\nDataStop;', { dataRoot: () => f.base, leaveDataRootAlone: () => events.push('left alone'), DataSigns: { missing: error => error.code === 'ENOENT' }, DataStopHooks: {} });
     const context = { DataBackupHooks: {}, DataStopHooks: { look: async () => null, damaged, serve: async found => { events.push('page ' + found.stop); return 'page'; } },
       path, fs, process, paths: f.paths, dataRoot: () => f.base, dataRootSource: () => 'default', resolveBindHost: () => '127.0.0.1', defaultDataRoots: () => ({ next: f.base, legacy: f.base }), lstatOrNull: () => null,
       isDirectServeInvocation: () => false, ServerOwnership: { acquire: async () => { events.push('owner'); return owner; } }, WorkDataRootHooks: f.factory, WorkDataMaintenanceHooks: { anyHelperMayStillRun: () => false }, WorkDataMaintenanceRuntimeHooks: {},
