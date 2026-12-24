@@ -10,7 +10,7 @@ Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(p
 const api = require('../lib/server-internals').loadServerInternals(['paths', 'RUNTIME', 'handleApi', 'send', 'sendError', 'flushWorkbenchLogs', 'flushSessionIndex', 'sessionWriteChains', 'EventStreamHooks',
   'createSession', 'loadSession', 'saveSession', 'backgroundJobFile', 'readBackgroundJobs', 'persistBackgroundJob', 'stewardMemoryPath', 'stewardMutateMemory',
   'saveMemory', 'readMemoryItem', 'migrateMemory', 'projectKeyForCwd', 'memoryProjectDir', 'memoryUsageFile', 'touchMemoryUsage', 'readMemoryUsageState', 'memoryRelationsFile', 'proposeMemoryRelation', 'confirmMemoryRelation',
-  'deleteMemoryRelation', 'readMemoryRelations', 'memoryProposalStateFile', 'readMemoryProposalState', 'writeMemoryProposalState', 'decideMemoryProposal', 'replayPendingMemoryProposal',
+  'deleteMemoryRelation', 'readMemoryRelations', 'memoryProposalStateFile', 'readMemoryProposalState', 'writeMemoryProposalState', 'decideMemoryProposal', 'replayPendingMemoryProposal', 'applyMemoryBatchProposal', 'deleteSession',
   'saveAgentWorkflow', 'deleteAgentWorkflow', 'getAgentWorkflowLayers', 'projectAgentWorkflowsFile', 'projectAgentRoleFile', 'saveProjectAgentRoles', 'saveUserPlaybook', 'deleteUserPlaybook', 'loadAllPlaybooks', 'setSessionSkillsCore'], { withEval: true });
 for (const name of ['detectClaudePath', 'detectKimiPath']) api.__eval(name + " = () => ''");     // asking this computer for its CLI takes seconds
 
@@ -75,6 +75,18 @@ test('a damaged file that cannot be kept beside it is not written over', async (
   await refused(file, () => api.stewardMutateMemory(async () => ({ persist: true, result: 1 }))); fs.rmdirSync(copy); fs.rmSync(file);
 });
 
+test('a damaged file is kept once, however often it is looked at, also when two look at the same time; with the chat its copies go, too', async () => {
+  const file = api.stewardMemoryPath(), copies = where => fs.readdirSync(path.dirname(where)).filter(name => name.startsWith(path.basename(where) + '.corrupt')), look = () => api.__eval('() => stewardReadMemoryStore()')();
+  for (const name of copies(file)) fs.rmSync(path.join(path.dirname(file), name)); put(file, '{"first'); await Promise.all([look(), look(), look()]); put(file, '{"second'); for (let i = 0; i < 4; i++) await look(); await Promise.all([look(), look()]);
+  assert.deepEqual(copies(file).map(name => read(path.join(path.dirname(file), name))).sort(), ['{"first', '{"second']); assert.ok(copies(file).every(name => /\.corrupt(?:-\d{1,20})?$/.test(name)), 'names that the cleaning of the data folder knows'); fs.rmSync(file);
+  const chat = await api.createSession({ title: 'weg', cwd: PROJECT }), list = put(api.backgroundJobFile(chat.id), '[{"output":"GEHEIM"'); await api.persistBackgroundJob({ id: 'job_1', sessionId: chat.id, status: 'succeeded', output: 'x', completedAt: '2026-12-01T00:00:00.000Z' });
+  assert.equal(copies(list).length, 1); await api.deleteSession(chat.id); assert.deepEqual(fs.readdirSync(path.dirname(list)).filter(name => name.startsWith(chat.id)), []);
+});
+
+test('the steward\'s memory saved with Notepad is read', async () => {
+  const file = api.stewardMemoryPath(); put(file, '\uFEFF' + JSON.stringify({ schema: 1, entries: [{ id: 'mem_n', kind: 'preference', text: 'Tee', state: 'active' }] })); assert.deepEqual((await api.__eval('() => stewardReadMemoryStore()')()).entries.map(row => row.id), ['mem_n']);
+});
+
 // ---- notes
 
 test('an edited note keeps its first day, its place in the core, its importance and its dates, or the edit is refused', async () => {
@@ -111,6 +123,18 @@ test('the card that waits for a word of the user is not lost to a read that fail
   hold(file); await refused(file, () => api.decideMemoryProposal(chat.id, 'karte_1', 'dismissed')); assert.equal((await api.replayPendingMemoryProposal(chat.id)).proposal, null, 'only showing it is quietly put off'); release();
   assert.equal((await api.replayPendingMemoryProposal(chat.id)).proposalId, 'karte_1'); assert.equal((await api.decideMemoryProposal(chat.id, 'karte_1', 'dismissed')).ok, true);
   assert.equal((await api.readMemoryProposalState(chat.id)).history.length, 2);
+});
+
+test('a card with several changes: one note that is held does not keep the others from being saved, and the answer names both', async () => {
+  const chat = await api.createSession({ title: 'Karte 2', cwd: PROJECT }), fileOf = id => path.join(api.paths.memory, 'global', id + '.md'); for (const id of ['k1', 'k2']) await api.saveMemory({ id, scope: 'global', name: id, description: 'd', body: 'alt', core: true }, PROJECT);
+  const allowed = api.__eval('() => { const was = memoryMaintenanceAllowed; memoryMaintenanceAllowed = async () => true; return () => { memoryMaintenanceAllowed = was; }; }')();
+  try {
+    const row = id => ({ kind: 'memory_revise', status: 'pending', targetId: id, targetScope: 'global', name: id, description: 'd', type: 'reference', body: 'neu', dates: {} });
+    await api.writeMemoryProposalState(chat.id, { current: { id: 'karte_2', status: 'pending', proposal: { kind: 'memory_batch', items: [row('k1'), row('k2')] } }, history: [] });
+    hold(fileOf('k1')); const first = await api.applyMemoryBatchProposal(chat.id, 'karte_2', PROJECT, [0, 1]); release();
+    assert.deepEqual([first.ok, first.saved.map(at => at.index), first.failed.map(at => at.index)], [false, [1], [0]]); assert.deepEqual([/alt/.test(read(fileOf('k1'))), /neu/.test(read(fileOf('k2')))], [true, true]);
+    assert.equal((await api.applyMemoryBatchProposal(chat.id, 'karte_2', PROJECT, [0, 1])).ok, true); assert.match(read(fileOf('k1')), /neu/);
+  } finally { allowed(); }
 });
 
 test('the core button and an edit at the same time: both count', async () => {
@@ -169,6 +193,6 @@ test('a template or an own workflow whose file has another name than its id: the
 test('the skills chosen for a chat stay when the list of skills cannot be made', async t => {
   const chat = await api.createSession({ title: 'Skills', cwd: PROJECT }); chat.skills = [{ id: 'eins', source: 'user' }]; await api.saveSession(chat);
   const list = api.__eval('work => { const was = loadSkillRegistry; loadSkillRegistry = work || was; return was; }'), was = list(async () => { throw busy(); }); t.after(() => list(was));
-  await assert.rejects(api.setSessionSkillsCore(chat.id, ['eins', 'zwei']), { code: 'storage.read_failed' }); assert.deepEqual((await api.loadSession(chat.id)).skills.map(row => row.id), ['eins']);
-  const said = await answer('POST', '/api/session/skills', { sessionId: chat.id, skills: ['eins'] }); assert.deepEqual([said.status, said.body.error?.code], [503, 'storage.read_failed']);
+  await assert.rejects(api.setSessionSkillsCore(chat.id, ['eins', 'zwei']), { code: 'skills.list_unreadable' }); assert.deepEqual((await api.loadSession(chat.id)).skills.map(row => row.id), ['eins']);
+  const said = await answer('POST', '/api/session/skills', { sessionId: chat.id, skills: ['eins'] }); assert.deepEqual([said.status, said.body.error?.code], [503, 'skills.list_unreadable']);
 });

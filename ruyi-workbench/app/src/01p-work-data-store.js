@@ -425,7 +425,7 @@ const WorkDataStore = ((fsp, pathModule) => {
       try { rawText = plainBytes ? plainBytes.toString('utf8') : await fsp.readFile(target, 'utf8'); }
       catch (error) { if (error && error.code === 'ENOENT') return fallback(); throw error; }
       let parsed;
-      try { parsed = JSON.parse(rawText); } catch (error) {
+      try { parsed = JSON.parse(rawText.replace(/^\uFEFF/, '')); } catch (error) {   // saved with Notepad: a byte order mark is no damage
         if (/"workData"\s*:\s*3\b/.test(rawText)) fail('chunked_unsupported');
         if (containerMarker(rawText)) fail('corrupt');
         return await corrupt(error);   // legacy "invalid means empty" contract for plaintext only

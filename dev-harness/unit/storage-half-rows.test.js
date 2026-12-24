@@ -49,11 +49,19 @@ test('the log can be read while rows are added to it all the time', async () => 
   assert.ok(added > 20, 'there was something to disturb the reading: ' + added); await written();
 });
 
-test('a file that was changed while it was read, not only made longer, is still refused', async () => {
-  const file = LOG(); await log('davor'); let touched = 0;
-  fsp.stat = async (name, options) => { if (String(name) === file && options?.bigint && !touched++) { const text = fs.readFileSync(file, 'utf8'); fs.writeFileSync(file, text.replace(/davor/g, 'danach')); fs.utimesSync(file, 1, 1); } return real.stat(name, options); };
-  const outcome = await api.readLogTailSnapshot(5).then(() => '', error => error.code); fsp.stat = real.stat;
-  assert.ok(outcome === '' || /source_changed|read_failed/.test(outcome), outcome); assert.ok(touched > 1);
+test('a file that is written anew while it is read is refused, also when the new one is longer', async () => {
+  const file = LOG(); await log('davor'); await log('davor'); const old = fs.readFileSync(file, 'utf8');
+  for (const [what, text] of Object.entries({ 'longer, other rows': old.replace(/davor/g, 'danach') + old, 'the end is another one': old.slice(0, -30) + 'x'.repeat(200) + '\n', 'the same length': old.replace(/davor/g, 'jetzt') })) {
+    fs.writeFileSync(file, old); let looks = 0; fsp.stat = async (name, options) => { if (String(name) === file && options?.bigint && ++looks === 2) fs.writeFileSync(file, text); return real.stat(name, options); };
+    await assert.rejects(api.readLogTailSnapshot(5), { code: 'work_data_journal.source_changed' }, what); fsp.stat = real.stat; assert.ok(looks > 1, what);
+  }
+  fs.writeFileSync(file, old); assert.ok((await api.readLogTailSnapshot(5)).lines.length);
+});
+
+test('a failed write takes back only its own beginning: a row that another process added to the same log stays', async () => {
+  const file = path.join(root, 'zwei.ndjson'), owner = api.__eval('file => WorkDataJournals.create({ file, context: { kind: "steward-decisions", sessionId: "steward" }, enabled: async () => false })')(file), full = () => { throw Object.assign(Error('full'), { code: 'ENOSPC' }); };
+  await owner.append(['{"n":1}'], () => real.appendFile(file, '{"n":1}\n')); await assert.rejects(owner.append(['{"n":2}', '{"n":3}'], async () => { await real.appendFile(file, '{"n":2}\n{"n'); full(); }), { code: 'ENOSPC' }); assert.equal(fs.readFileSync(file, 'utf8'), '{"n":1}\n');
+  await assert.rejects(owner.append(['{"n":2}'], async () => { await real.appendFile(file, '{"o":9}\n'); full(); }), { code: 'ENOSPC' }); assert.equal(fs.readFileSync(file, 'utf8'), '{"n":1}\n{"o":9}\n');
 });
 
 test('the cleaner: a row that comes at the last moment is kept, and one day that cannot be cleaned does not stop the rest', async () => {
@@ -92,4 +100,11 @@ test('what an older version left after such a run is put together, and it no lon
   assert.equal(fs.existsSync(file), false); assert.deepEqual(await events(run), ['eins', 'zwei', 'drei']);
   // Two files that contradict each other are left alone.
   fs.writeFileSync(file, row(1, 'anders')); await assert.rejects(pack(), { code: 'work_data_journal.archive_mismatch' }); assert.equal(fs.readFileSync(file, 'utf8').includes('anders'), true); fs.rmSync(file); assert.deepEqual(await events(run), ['eins', 'zwei', 'drei']);
+});
+
+test('a packing that broke off after such a run is finished by the next one; a damaged pack is left alone and does not silence the run', async () => {
+  const run = { id: 'run_c3', sessionId: 'sess_broken', eventSeq: 0 }, row = (seq, type) => JSON.stringify({ seq, ts: now(), runId: run.id, type }) + '\n', file = ended(run, 'succeeded'), unlink = fsp.unlink;
+  fs.writeFileSync(file + '.gz', zlib.gzipSync(row(1, 'eins'))); fs.writeFileSync(file, row(2, 'zwei')); fsp.unlink = async name => { if (String(name) === file) throw Object.assign(Error('busy'), { code: 'EBUSY' }); return unlink(name); }; await pack(); fsp.unlink = unlink;
+  assert.equal(fs.existsSync(file), true); await pack(); assert.equal(fs.existsSync(file), false); assert.deepEqual(await events(run), ['eins', 'zwei']);
+  const other = { id: 'run_c4', sessionId: 'sess_broken', eventSeq: 0 }, gone = ended(other, 'failed') + '.gz'; fs.writeFileSync(gone, Buffer.alloc(64)); await event(other, 'geht weiter'); assert.deepEqual(await events(other), ['geht weiter']); assert.equal(fs.statSync(gone).size, 64);
 });

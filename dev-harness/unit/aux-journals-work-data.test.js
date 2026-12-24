@@ -54,7 +54,7 @@ function fixture(t) {
   });
   const i = source('13i-steward-inbox.js'), j = source('13j-steward-tool-base.js'), e = source('08-agent-runs.js');
   const names = ['agentRunEventsFile', 'agentRunEventsJournal', 'agentRunEventsArchiveStore', 'agentRunEventsArchiveText',
-    'agentRunEventWindow', 'syncRunEventSeqWithin', 'syncRunEventSeq', 'appendAgentRunEvent', 'flushAgentRunEvents', 'parseEventWindow', 'readAgentRunEvents'];
+    'agentRunEventWindow', 'syncRunEventSeqWithin', 'syncRunEventSeq', 'unpackAgentRunEvents', 'appendAgentRunEvent', 'flushAgentRunEvents', 'parseEventWindow', 'readAgentRunEvents'];
   const jNames = ['stewardDecisionJournal', 'stewardPreflightDecision', 'stewardAppendDecision', 'stewardReadDecisionsLegacyText', 'stewardReadDecisionsText'];
   const archiveHook = e.slice(e.indexOf('EventStreamHooks.archiveAgentRunEvents ='), e.indexOf('// 对抗轮修(第25波): 从磁盘装载 run 后'));
   const code = [functionBlock(source('00-boot.js'), 'runKeyedChain'), functionBlock(source('02-session-store.js'), 'repairMissionChangeTornTail'), i,

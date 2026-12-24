@@ -314,7 +314,8 @@ async function bootRootFolderLease(base, refusal) {
   catch (error) {
     if (!error?.held) return null;
     const record = safeJsonParse(await fsp.readFile(path.join(base, 'runtime.json'), 'utf8').catch(() => ''), null) || {};
-    const known = Number.isInteger(record.pid) && record.pid > 0, port = Number.isInteger(record.port) && record.port > 0 ? record.port : 0;
+    const alive = pid => { try { process.kill(pid, 0); return true; } catch (gone) { return gone.code !== 'ESRCH'; } };   // the file stays after a normal end
+    const known = Number.isInteger(record.pid) && record.pid > 0 && alive(record.pid), port = Number.isInteger(record.port) && record.port > 0 ? record.port : 0;
     const text = `有一个如意正开着这个文件夹：${base}\n请先退出它${known ? `（进程号 ${record.pid}${port ? `，网址 http://127.0.0.1:${port}` : ''}）` : ''}，再运行一次这条命令。现在什么都没有改动。\n`
       + `A Ruyi is running on this folder: ${base}\nClose it first${known ? ` (process ${record.pid}${port ? `, http://127.0.0.1:${port}` : ''})` : ''}, then run this command again. Nothing was changed.`;
     throw Object.assign(refusal('root_preference_in_use', error), { message: text, stack: text });

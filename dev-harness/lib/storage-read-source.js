@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const { constBlock, functionBlock } = require('./source-slice');
 
 const CONSTS = ['STORAGE_READ_TRANSIENT', 'STORAGE_FAILURES', 'isStorageFailure'];
-const FUNCTIONS = ['storageFailure', 'readForUpdate', 'keepDamagedCopy', 'readJsonForUpdate'];
+const FUNCTIONS = ['storageFailure', 'readForUpdate', 'keepDamagedCopy', 'dropDamagedCopies', 'readJsonForUpdate'];
 
 // config: the text of 01-config.js.
 function storageReadSource(config) {

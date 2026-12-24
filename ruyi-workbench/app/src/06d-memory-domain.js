@@ -695,8 +695,8 @@ function agentInstructionSources() {
 }
 function agentInstructionImportFile() { return path.join(paths.memory, '.agent-instructions-import-v1.json'); }
 // 架构还债批 2 B3:所有权 sidecar 走 DurableJsonStore(01),盘上字节与恢复口径与手写版逐字节相同:
-//   · 缺失 / 读不动 / 不是 JSON / 根不是对象 / schema 不是 1(含缺 schema)/ sources 不是普通对象 = 空表
-//     { schema:1, sources:{} };坏文件原样留着、不复制成 .corrupt(quarantine:false),不记事件;
+//   · 缺失 / 不是 JSON / 根不是对象 / schema 不是 1(含缺 schema)/ sources 不是普通对象 = 空表
+//     { schema:1, sources:{} };坏文件先另存一份(keepDamagedCopy),下一次写才能盖掉它;
 //   · 合格的文件原样读回(含 updatedAt 与任何多余的键),不缓存(每次同步都重读盘);
 //   · 写:mkdir memory 目录 + atomicWriteJson,形状固定 { schema, updatedAt, sources }。
 //   读-改-写的串行仍由 agentInstructionChain 负责(整段同步是一个临界区),store 自己的写链只是再串一层。
@@ -704,7 +704,7 @@ const agentInstructionImportStore = WorkDataStore.createJson({
   id: 'agent-instructions-import',
   file: () => agentInstructionImportFile(),
   schemaVersion: AGENT_INSTRUCTION_IMPORT_SCHEMA,
-  quarantine: false,
+  quarantine: keepDamagedCopy,
   defaultValue: () => ({ schema: AGENT_INSTRUCTION_IMPORT_SCHEMA, sources: {} }),
   sanitize: value => (value.schema === AGENT_INSTRUCTION_IMPORT_SCHEMA && value.sources && typeof value.sources === 'object' && !Array.isArray(value.sources)
     ? value : { schema: AGENT_INSTRUCTION_IMPORT_SCHEMA, sources: {} }),
@@ -889,8 +889,9 @@ async function writeAgentInstructionEntries(src, read, displayPath) {
 async function inspectAgentInstructionEntries(record) {
   let missing = 0, modified = 0;
   for (const e of (record && Array.isArray(record.entries) ? record.entries : [])) {
-    let content = null;
-    try { content = await memoryBodyStore(memoryGlobalDir(), String(e.id)).read(); } catch (error) { if (memoryBodyIsWorkDataError(error)) throw error; missing++; continue; }
+    // 只有文件不在才算用户删了它;读不了就抛,这一次不判断 —— 修前一次占用就把整个来源记成「不要了」,名单也清空。
+    const content = await readForUpdate(path.join(memoryGlobalDir(), String(e.id) + '.md'), () => memoryBodyStore(memoryGlobalDir(), String(e.id)).read());
+    if (content === undefined) { missing++; continue; }
     if (sha256Hex(content).slice(0, 32) !== e.hash) modified++;
   }
   return { missing, modified };
@@ -2288,7 +2289,7 @@ async function applyMemoryBatchProposal(sid, proposalId, cwd, accept, overrides)
     }
     await writeMemoryProposalState(sid, state);
   }
-  const failed = [];
+  const failed = [], notNow = error => { if (isStorageFailure(error)) return { ok: false, error: error.message }; throw error; };   // 这一条的文件此刻读不了:留在卡上,其余照做
   for (let index = 0; index < items.length; index++) {
     const item = items[index];
     if (!item || item.status !== 'pending' || !picked.has(index)) continue;
@@ -2296,7 +2297,7 @@ async function applyMemoryBatchProposal(sid, proposalId, cwd, accept, overrides)
     // 修前偏好/惯例默认进核心 = 每条新记忆默认每轮注入(150 号文 U13,用户确认非有意)。用户事后可在工具箱改。
     // 卡上每条都有作用域下拉与「加入核心」开关(overrides),前端只在用户改过时才传,所以这里的兜底必须与卡上画的默认相同。
     if (item.kind === 'memory_revise' || item.kind === 'memory_delete') {
-      const applied = await applyMemoryMaintenanceItem(item, cwd, sid, () => writeMemoryProposalState(sid, state));
+      const applied = await applyMemoryMaintenanceItem(item, cwd, sid, () => writeMemoryProposalState(sid, state)).catch(notNow);
       if (applied?.ok) {
         Object.assign(item, { status: 'saved', memoryId: item.targetId, memoryScope: item.newScope || item.targetScope, decidedAt: nowIso() });
         await writeMemoryProposalState(sid, state);
@@ -2307,7 +2308,7 @@ async function applyMemoryBatchProposal(sid, proposalId, cwd, accept, overrides)
     const id = 'mem_' + crypto.createHash('sha256').update(proposalId + '/' + index).digest('hex').slice(0, 24);
     const r = await saveMemory({ id, name: item.name, description: item.description, type: item.type, body: item.body,
       scope, core, sourceSessionId: p.sourceSessionId || sid }, cwd, { createOnly: true })
-      .catch(error => { if (isStorageFailure(error)) return { ok: false, error: error.message }; throw error; });   // 这一条读不了:留在卡上,其余照存
+      .catch(notNow);
     if (r && r.ok) {
       Object.assign(item, { status: 'saved', memoryId: id, memoryScope: scope, savedCore: core, decidedAt: nowIso() });
       await writeMemoryProposalState(sid, state);

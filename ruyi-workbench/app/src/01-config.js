@@ -1835,7 +1835,7 @@ async function readFileTail(file, maxBytes) {
 // read:正文怎么读,缺省直接读文件;走存储适配器的传它自己的 read。work_data_* 是存储层自己的错误,原样往上抛。
 const STORAGE_READ_TRANSIENT = new Set(['EBUSY', 'EPERM', 'EACCES', 'EMFILE', 'ENFILE', 'EAGAIN']);
 const STORAGE_FAILURES = Object.freeze({
-  'storage.read_failed': [503, name => `现在读不了 ${name}，可能有别的程序正开着它。什么都没有改，也没有保存；请过一会儿再试。`],
+  'storage.read_failed': [503, name => `现在读不了 ${name}，可能有别的程序正开着它。这一步没有完成，这个文件也没有改动；请过一会儿再试。`],
   'storage.file_damaged': [409, name => `${name} 里有写错的地方，读不懂。为了不盖掉里面原有的内容，没有保存；请先改好这个文件，再保存一次。`],
   'storage.delete_failed': [409, name => `删不掉 ${name}，可能有别的程序正开着它。请先关掉那个程序，再删一次。`],
 });
@@ -1856,20 +1856,26 @@ async function readForUpdate(file, read = () => fsp.readFile(file, 'utf8')) {
     }
   }
 }
-// 坏文件原样另存一份。早先存过的那份不盖掉:内容一样就用它,不一样就另起一个带时间的名字。存不下来就抛 —— 没有留底不许覆盖。
+// 坏文件原样另存一份。早先存过的那份不盖掉:内容一样就用它,不一样就另起一个名字(后面的数字由内容算出来,同一份坏内容读多少次都只有一份)。
+// 存不下来就抛 —— 没有留底不许覆盖。
 async function keepDamagedCopy(file) {
-  let copy = file + '.corrupt', made = false;
+  const temp = file + '.' + process.pid + '.' + crypto.randomBytes(4).toString('hex') + '.tmp';
   try {
-    const bytes = await fsp.readFile(file);
-    const kept = await fsp.readFile(copy).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
-    if (kept && kept.equals(bytes)) return copy;
-    if (kept) copy += '-' + nowIso().replace(/[^0-9]/g, '').slice(0, 17);
-    made = true; await fsp.writeFile(copy, bytes, { flag: 'wx' });
+    const bytes = await fsp.readFile(file), same = name => fsp.readFile(name).then(kept => kept.equals(bytes), error => { if (error.code === 'ENOENT') return null; throw error; });
+    let copy = file + '.corrupt', there = await same(copy);
+    if (there === false) { copy += '-' + parseInt(crypto.createHash('sha256').update(bytes).digest('hex').slice(0, 12), 16); there = await same(copy); }
+    if (there) return copy;
+    await fsp.writeFile(temp, bytes, { flag: 'wx' }); await fsp.rename(temp, copy);
     return copy;
   } catch (error) {
-    if (made && error.code !== 'EEXIST') await fsp.unlink(copy).catch(() => {});
+    await fsp.unlink(temp).catch(() => {});
     throw storageFailure('storage.read_failed', file, error);
   }
+}
+// 这份内容要彻底删掉时(删会话),它的坏副本一起删。
+async function dropDamagedCopies(file) {
+  const base = path.basename(file) + '.corrupt';
+  for (const name of await fsp.readdir(path.dirname(file)).catch(() => [])) if (name.startsWith(base)) await fsp.unlink(path.join(path.dirname(file), name)).catch(() => {});
 }
 async function readJsonForUpdate(file, valid, { read, damaged = 'copy' } = {}) {
   const body = await readForUpdate(file, read);

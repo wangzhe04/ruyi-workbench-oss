@@ -4356,7 +4356,8 @@ function migrationPromptKeys(parts) {
 
 async function migrationCollect(opts = {}) {
   const config = await readConfig();
-  const instr = await syncAgentInstructionImports({ auto: config.importAgentInstructions !== false });
+  // 导入记录或一条导入来的记忆此刻读不了:这一块先空着,技能、工具和旧安装照常显示。
+  const instr = await syncAgentInstructionImports({ auto: config.importAgentInstructions !== false }).catch(error => { if (isStorageFailure(error)) return { sources: [] }; throw error; });
   const mcp = await migrationScanMcp(config);
   const skills = await migrationScanSkills(config);
   const refs = await migrationCollectRefs(config);
@@ -4591,8 +4592,9 @@ async function migrationApply(body) {
       }
     }
     if (importKeys.length || dismissKeys.length) {
-      const r = await syncAgentInstructionImports({ auto: false, importKeys, dismissKeys });
-      out.instructions = r.sources.filter(s => importKeys.includes(s.key) || dismissKeys.includes(s.key));
+      // 上面的设置已经存好了:这里读不了只报这一项,不让整个请求看起来像什么都没做。
+      const r = await syncAgentInstructionImports({ auto: false, importKeys, dismissKeys }).catch(error => { if (isStorageFailure(error)) return { failed: error }; throw error; });
+      if (r.failed) { out.ok = false; out.error = { code: r.failed.code, params: r.failed.apiParams, message: r.failed.message }; } else out.instructions = r.sources.filter(s => importKeys.includes(s.key) || dismissKeys.includes(s.key));
     }
     if (Array.isArray(b.importMcp) && b.importMcp.length) out.mcp = await migrationImportMcp(b.importMcp);
     if (Array.isArray(b.rewriteRefs) && b.rewriteRefs.length) {

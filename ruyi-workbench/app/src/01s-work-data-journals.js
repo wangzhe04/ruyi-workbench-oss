@@ -52,6 +52,18 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
     const again = await edgesOf(handle, size);
     return !!again && !!edges && again.head.equals(edges.head) && again.tail.equals(edges.tail);
   };
+  // After a failed plain append: take away what it left, but only when that is a beginning of these very rows. Another process of the
+  // program (an MCP child) may have added a row to the same log meanwhile; that one stays.
+  const takeBack = async (file, from, rows) => {
+    const ours = Buffer.from(rows.join('\n') + '\n', 'utf8'), handle = await fsp.open(file, 'r');
+    let left; try { left = (await handle.stat()).size - from; if (left > 0 && left <= ours.length) left = (await readPart(handle, from, left)).equals(ours.subarray(0, left)) ? left : 0; else left = 0; } finally { await handle.close(); }
+    if (left) await fsp.truncate(file, from);
+  };
+  const readPart = async (handle, start, length) => {
+    const bytes = Buffer.alloc(length); let used = 0;
+    while (used < length) { const { bytesRead } = await handle.read(bytes, used, length - used, start + used); if (!bytesRead) break; used += bytesRead; }
+    return bytes.subarray(0, used);
+  };
   // The same for a path, but only while it still names the file with exactly this stamp.
   async function readEdges(file, stamp) {
     let handle;
@@ -404,7 +416,7 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
         if (state.tornBytes) await fsp.truncate(target, state.committedBytes);
         // A full disk may have taken the first rows of a batch. Take them back, or the next try writes them a second time.
         try { await legacyAppend(); }
-        catch (error) { await fsp.truncate(target, state.committedBytes).catch(() => {}); throw error; }
+        catch (error) { await takeBack(target, state.committedBytes, rows).catch(() => {}); throw error; }
         await learnAppend(target, before, rows, tip);
         return { sealed: false, authStamp: '' };
       }

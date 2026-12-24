@@ -226,7 +226,8 @@ async function setSessionSkillsCore(sessionId, skills) {
   const cwd = normalizeCwd(session.cwd, config.defaultWorkspace);
   // 技能库读不出来就不改这条会话:修前当成「一个技能也没有」,用户勾上的全被清空,还回 ok:true。
   const registry = await loadSkillRegistry(cwd, config).catch(error => {
-    throw /^(?:work_data|privacy\.)/.test(String(error?.code || '')) || isStorageFailure(error) ? error : storageFailure('storage.read_failed', paths.skills, error);
+    throw /^(?:work_data|privacy\.)/.test(String(error?.code || '')) ? error
+      : Object.assign(new Error('技能列表现在读不出来，这条会话选的技能没有改动；请过一会儿再试。'), { code: 'skills.list_unreadable', apiCode: 'skills.list_unreadable', statusCode: 503, cause: error });
   });
   const requested = sessionSkillRecords(registry, skills);
   // 在 mutateSession 的最新快照上应用更新，避免撤回期间静默丢失选择。

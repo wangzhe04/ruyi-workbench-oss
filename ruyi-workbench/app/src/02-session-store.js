@@ -2096,7 +2096,8 @@ async function listSessions() {
       if (!item && all.includes(file + '.v1bak')) item = await loadSession(fileId).catch(() => null);
       let meta = null;
       if (item) { try { meta = sessionMeta(item); } catch { meta = null; } }
-      if (!meta) { badSeen.add(fileId); await noteSessionIndexBadHead(fileId); continue; }   // Ignore corrupt session files (记下,别让它拖死快路径)
+      // Ignore corrupt session files (记下,别让它拖死快路径)。旧文件还在旁边的不记:它这一刻读不了而已,下一次列表再试着恢复。
+      if (!meta) { badSeen.add(fileId); if (!all.includes(file + '.v1bak')) await noteSessionIndexBadHead(fileId); continue; }
       sessions.push(meta);
       if (sessionIndexRebuildScanHook) { try { await sessionIndexRebuildScanHook(String(item.id || '')); } catch { /* 测试钩子的异常不影响重建 */ } }
     }
@@ -4667,23 +4668,31 @@ async function ensureSessionV1Backup(id) {
   } finally { await fsp.unlink(staged).catch(() => {}); }
 }
 // 头坏了(断电后整份是 0),而正文与头是分开写的。2.x 会话刚转换完、旧文件还在旁边时用旧文件恢复 —— 修前只有正文坏了才想到它,
-// 头坏了就整条隔离,完整的旧文件白白躺在旁边。头是最后写的,正文里可能已经有转换之后说的话:哪一份长就用哪一份。
-// 旧文件或正文这一刻读不了:什么都不动,下次再来。
+// 头坏了就整条隔离,完整的旧文件白白躺在旁边。旧文件或正文这一刻读不了:什么都不动,下次再来。
+// 有得恢复时坏头只抄一份、不挪走,由新头原子地替掉它:挪走之后写新头失败(磁盘满、进程没了),这条会话在盘上就没有头,再也不会被看见。
 async function loadSessionDamagedHead(id) {
-  const backup = await readSessionV1BackupRecord(id), bp = sessionBodyPaths(id);
-  const bodies = backup ? [await readSessionBodyFile(bp.messages), await readSessionBodyFile(bp.provider)] : [];
-  if (backup && backup.unreadable || bodies.some(body => body && (body.unreadable || body.locked))) return null;
-  await fsp.rename(sessionPath(id), sessionPath(id) + '.corrupt').catch(() => {});
-  if (!backup) return null;
+  const head = sessionPath(id), backup = await readSessionV1BackupRecord(id), bp = sessionBodyPaths(id);
+  if (backup && backup.unreadable) return null;
+  if (!backup || !sessionV1BackupShape(safeJsonParse(backup.text, null), id)) { await fsp.rename(head, head + '.corrupt').catch(() => {}); return null; }
+  const bodies = [await readSessionBodyFile(bp.messages), await readSessionBodyFile(bp.provider)];
+  if (bodies.some(body => body && (body.unreadable || body.locked))) return null;
+  // 列表和打开可能同时撞上同一个坏头:先到的那个已经写好新头,就照常打开它。
+  if (safeJsonParse(await readSessionHeadText(id).catch(() => ''), null)) return loadSession(id);
+  try { await fsp.copyFile(head, head + '.corrupt'); } catch { return null; }
   dropSessionBodyState(id);
   return loadSessionV1Backup(id, backup, bodies);
 }
+// bodies(只在头坏了的时候给):头是最后写的,正文里可能已经有转换之后说的话,哪一份长就用哪一份。旧文件里的回合数与接续位置跟着走 ——
+// 回合数不跟,下一问会和已经说过的一轮同号,撤回时一起被撤掉;接续位置不跟,下一回合会把转换之后的话再给模型抄一遍。
 async function loadSessionV1Backup(id, record, bodies = []) {
   const backup = record === undefined ? await readSessionV1BackupRecord(id) : record;
   if (!backup || backup.unreadable) return null;
   const parsed = safeJsonParse(backup.text, null);
   if (!sessionV1BackupShape(parsed, id)) return null;
-  ['messages', 'providerHistory'].forEach((key, i) => { if (bodies[i] && !bodies[i].corrupt && bodies[i].entries.length > (parsed[key] || []).length) parsed[key] = bodies[i].entries; });
+  const longer = (body, own) => body && !body.corrupt && body.entries.length > (own || []).length ? body.entries : null;
+  const said = longer(bodies[0], parsed.messages), told = bodies[0] && !bodies[0].corrupt ? longer(bodies[1], parsed.providerHistory) : null;
+  if (said) { parsed.messages = said; parsed.turnSeq = said.reduce((high, m) => Math.max(high, Number(m?.turnSeq) || 0, Number(m?.turnSummary?.turnSeq) || 0), Number(parsed.turnSeq) || 0); }
+  if (told) { parsed.providerHistory = told; delete parsed.providerHistoryCursor; }
   const { session } = normalizeSession(parsed);
   if (session.id == null) session.id = id;
   Object.defineProperty(session, '__v1bakPending', { value: true, enumerable: false, configurable: true, writable: true });

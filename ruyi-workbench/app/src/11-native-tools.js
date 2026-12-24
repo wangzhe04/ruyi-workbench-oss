@@ -172,6 +172,7 @@ EventStreamHooks.rewindBackgroundJobs = (sessionId, jobIds, rollback, discarded 
 EventStreamHooks.deleteBackgroundJobs = sessionId => runKeyedChain(backgroundJobChains, sessionId, async () => {
   const file = backgroundJobFile(sessionId);
   if (file) await fsp.unlink(file).catch(error => { if (error?.code !== 'ENOENT') throw error; });
+  if (file) await dropDamagedCopies(file);
 });
 // 135c(真机走查):PowerShell 把进度流序列化成 CLIXML 写进 stderr —— 一行 `#< CLIXML` 加一大行 `<Objs …>…</Objs>`
 // (里面还常是乱码的本地化进度文字)。它原样进了完成回执(对话里、模型下一轮都看得到)和「看输出」。

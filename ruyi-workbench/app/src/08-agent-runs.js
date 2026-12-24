@@ -60,9 +60,10 @@ EventStreamHooks.archiveAgentRunEvents = (sessionId, runId) => runKeyedChain(age
     // rows are put back first (unpackAgentRunEvents); older versions went on in a new file, so the rows of the pack belong before the new ones.
     const seqs = text => parseEventWindow(text, 0, false).matched.map(row => Number(row.seq));
     const packed = await fsp.stat(file + '.gz').then(() => read(), error => { if (error.code === 'ENOENT') return ''; throw error; });
-    const earlier = packed && !source.text.startsWith(packed)
+    const done = packed.endsWith(source.text);   // packed already, only the file of rows could not be removed
+    const earlier = packed && !done && !source.text.startsWith(packed)
       && seqs(packed).reduce((high, seq) => Math.max(high, seq), 0) < seqs(source.text).reduce((low, seq) => Math.min(low, seq), Infinity);
-    const whole = earlier ? packed + (packed.endsWith('\n') ? '' : '\n') + source.text : source.text;
+    const whole = done ? packed : earlier ? packed + (packed.endsWith('\n') ? '' : '\n') + source.text : source.text;
     if (packed !== whole && (!packed || earlier || source.text.startsWith(packed)))
       await agentRunEventsArchiveStore(sessionId, runId, operation).write(zlib.gzipSync(Buffer.from(whole, 'utf8')));
     if (await read() !== whole) throw Object.assign(new Error('work_data_journal.archive_mismatch'), { code: 'work_data_journal.archive_mismatch', apiCode: 'work_data_journal.archive_mismatch', statusCode: 503 });
@@ -128,7 +129,9 @@ async function syncRunEventSeq(run) {
 async function unpackAgentRunEvents(sessionId, runId, operation) {
   const file = agentRunEventsFile(sessionId, runId), there = name => fsp.stat(name).then(() => true, error => { if (error.code === 'ENOENT') return false; throw error; });
   if (operation.enabled || await there(file) || !await there(file + '.gz')) return;
-  await atomicWriteJson(file, await agentRunEventsArchiveText(sessionId, runId, operation));
+  // A damaged pack must not keep the run from telling anything: it stays where it is, and the run goes on in a new file.
+  let text; try { text = await agentRunEventsArchiveText(sessionId, runId, operation); } catch (error) { if (String(error && error.code || '').startsWith('work_data')) throw error; return; }
+  await atomicWriteJson(file, text);
   await fsp.unlink(file + '.gz').catch(() => {});   // the next packing compares and replaces it
 }
 function appendAgentRunEvent(run, evt) {

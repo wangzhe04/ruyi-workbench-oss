@@ -36,11 +36,17 @@ function chat2x(id) { const raw = JSON.stringify({ id, title: '旧 ' + id, cwd: 
 
 test('a chat whose new head is destroyed right after the conversion comes back from the old file, with what was said since, and is in the list', async () => {
   for (const [n, damage] of [Buffer.alloc(400), Buffer.from('{"id":"sess_half","title":"x"'), Buffer.alloc(0)].entries()) {
-    const id = 'sess_kopf' + n, raw = chat2x(id), chat = await open(id); chat.messages.push({ role: 'user', content: 'danach gesagt' }); await api.saveSession(chat); assert.equal(read(at(id, '.json.v1bak')), raw); await settle();
+    const id = 'sess_kopf' + n, raw = chat2x(id), chat = await open(id); chat.turnSeq = 3; chat.messages.push({ role: 'user', content: 'danach gesagt', turnSeq: 3 }); await api.saveSession(chat); assert.equal(read(at(id, '.json.v1bak')), raw); await settle();
     fs.writeFileSync(at(id, '.json'), damage); fs.rmSync(api.sessionIndexPath(), { force: true }); start();
     assert.ok((await api.listSessions()).some(row => row.id === id), 'in the list, without being opened first'); assert.deepEqual(words(await open(id)), [...SAID, 'danach gesagt']);
-    assert.equal(read(at(id, '.json.corrupt')), damage.toString(), 'the damaged file is kept'); assert.deepEqual(words(await open(id)), [...SAID, 'danach gesagt'], 'and once more');
+    assert.equal(read(at(id, '.json.corrupt')), damage.toString(), 'the damaged file is kept'); const again = await open(id); assert.deepEqual([words(again), again.turnSeq], [[...SAID, 'danach gesagt'], 3], 'and once more; the next question gets a number of its own');
   }
+});
+
+test('a full disk while such a chat is brought back costs nothing: it is shown, and the next time it is saved', async () => {
+  const id = 'sess_platz', raw = chat2x(id); await open(id); fs.writeFileSync(at(id, '.json'), Buffer.alloc(80)); disk = (step, file) => { if (step === 'rename' && file === at(id, '.json')) fails('ENOSPC'); };
+  assert.deepEqual(words(await open(id)), SAID); disk = null; assert.ok(beside(id).includes('.json'), 'the chat still has a head file, so the list and the next start find it'); assert.equal(read(at(id, '.json.v1bak')), raw);
+  assert.ok((await api.listSessions()).some(row => row.id === id)); assert.deepEqual(words(await open(id)), SAID); assert.equal(JSON.parse(read(at(id, '.json'))).storageVersion, 2);
 });
 
 test('a destroyed head without an old file is set aside as before; while the old file cannot be read nothing is moved', async () => {
@@ -111,9 +117,9 @@ function user(name) {
 }
 
 test('the record is not removed while a Ruyi runs on that folder, and the answer names the one to close', async () => {
-  const one = user('eins'); put(one.file, one.record); const lease = await api.ServerOwnership.acquire([one.base]); put(path.join(one.base, 'runtime.json'), JSON.stringify({ pid: 4711, port: 8123, token: 'GEHEIM' }));
+  const one = user('eins'); put(one.file, one.record); const lease = await api.ServerOwnership.acquire([one.base]); put(path.join(one.base, 'runtime.json'), JSON.stringify({ pid: process.pid, port: 8123, token: 'GEHEIM' }));
   const no = await one.clear().finally(() => lease.release()); assert.equal(no.code, 1); assert.equal(no.out, ''); assert.equal(read(one.file), one.record);
-  for (const part of [one.base, '进程号 4711', 'process 4711', 'http://127.0.0.1:8123']) assert.ok(no.err.includes(part), part + ' is missing in: ' + no.err); assert.doesNotMatch(no.err, /GEHEIM|\n\s+at /);
+  for (const part of [one.base, '进程号 ' + process.pid, 'process ' + process.pid, 'http://127.0.0.1:8123']) assert.ok(no.err.includes(part), part + ' is missing in: ' + no.err); assert.doesNotMatch(no.err, /GEHEIM|\n\s+at /);
   const yes = await one.clear(); assert.deepEqual([yes.code, yes.out, fs.existsSync(one.file)], [0, 'boot-root preference: cleared', false]);
 });
 

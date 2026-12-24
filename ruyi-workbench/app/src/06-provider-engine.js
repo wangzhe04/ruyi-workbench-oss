@@ -881,7 +881,7 @@ const engineTranscriptLedgerStore = WorkDataStore.createJson({
   defaultValue: () => ({ version: 1, known: {} }),
   sanitize: value => ({ version: 1, known: (value && value.known && typeof value.known === 'object' && !Array.isArray(value.known)) ? value.known : {} }),
   validate: value => value.version === 1 && Boolean(value.known) && typeof value.known === 'object' && !Array.isArray(value.known),
-  quarantine: false,
+  quarantine: keepDamagedCopy,
   purpose: 'cache', scopeId: 'global', recordId: 'engine-transcript-index',
   keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
   writeJson: atomicWriteJson,
