@@ -4553,6 +4553,7 @@
   "common.noChange": "(内容未变化)",
   "common.none": "（暂无）",
   "common.custom": "自定义",
+  "workflow.deleteUnmergedConfirm": "这些助手的改动还没有合进项目：{{helpers}}。删除记录会把这些改动一起删掉，不能恢复。仍要删除？",
   "workflow.deleteConfirm": "删除这条 Agent 工作流记录？",
   "workflow.canvas.quickSelect": "快速选择节点",
   "workflow.canvas.arrowStartAdjusted": "已调整箭头起点",

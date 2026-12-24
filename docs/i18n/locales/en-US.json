@@ -4553,6 +4553,7 @@
   "common.noChange": "(No changes)",
   "common.none": "(None)",
   "common.custom": "Custom",
+  "workflow.deleteUnmergedConfirm": "The changes of these helpers are not in the project yet: {{helpers}}. Deleting the record deletes these changes as well, and they cannot be restored. Delete anyway?",
   "workflow.deleteConfirm": "Delete this agent workflow record?",
   "workflow.canvas.quickSelect": "Quick Select Node",
   "workflow.canvas.arrowStartAdjusted": "Arrow start adjusted",
