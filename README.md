@@ -61,7 +61,7 @@
 
 **不写代码也能用，全程不需要打开命令行。** 拿到发布包（Full 或 Slim 版的 `Ruyi-<版本>-*.zip`）之后：
 
-1. **先完整解压**，不要在压缩包预览里直接运行。建议解压到 `C:\Ruyi` 这类短路径；解压器提示路径过长时不要选「跳过」。
+1. **先完整解压**，不要在压缩包预览里直接运行。建议解压到自己的用户文件夹里，如 `%USERPROFILE%\RuyiApp`（就是 `C:\Users\你的用户名\RuyiApp`）；不要直接放在 `C:\` 下面，那里的新文件夹，这台电脑的其他用户也能改。解压器提示路径过长时不要选「跳过」。
 2. **双击 `Start-Workbench.cmd`**。包里自带 Node 运行时，不用装任何东西；有桌面壳 `RuyiDesktop.exe` 时它会以独立窗口打开，没有就开浏览器。
 3. **跟着欢迎向导走**：语言 → 引擎 → 模型服务商 → 管家模型 → 工作文件夹 → 安全档 → 完成。按所选引擎填写需要的步骤；模型服务商要填好地址与模型名，再测试连接。
    - **本机模型**：装好 Ollama 或 LM Studio 并拉一个模型，向导里选它，不需要密钥。
@@ -91,7 +91,7 @@
 |---|---|
 | **单文件、零依赖** | 后端运行产物是一个 `app/server.js`（由 `app/src/` 的有序模块拼接，字节级可复现），**零 npm 运行时依赖**，只用 Node 内建模块；前端采用原生 ES 模块，无框架、无构建。 |
 | **128 个原生工具 · 108 个 ACC 工具** | 包含文件、终端、搜索、Git、联网、Office 交接、跨线程回读、子代理编排及管家工具；可选的桌面控制组件 ACC 再提供截图 / OCR / UIA / 键鼠 / 窗口 / 浏览器 / Office / PDF 等 108 个工具。 |
-| **8 套模板 · 10 种角色 · 737 项 e2e** | 内置 8 套多 Agent 工作流与 10 种节点角色。仓库里有 737 项 e2e（默认回归收录 730 项，另有 7 项需要真实 API / 桌面环境的 live probe 按需启用），另含 736 组 unit suite 与 25 组 ACC smoke。Windows CI 运行离线回归、单测及无需真实桌面的 ACC 子集。 |
+| **8 套模板 · 10 种角色 · 737 项 e2e** | 内置 8 套多 Agent 工作流与 10 种节点角色。仓库里有 737 项 e2e（默认回归收录 730 项，另有 7 项需要真实 API / 桌面环境的 live probe 按需启用），另含 737 组 unit suite 与 25 组 ACC smoke。Windows CI 运行离线回归、单测及无需真实桌面的 ACC 子集。 |
 
 > 原名 **Win Claude Workbench**，自 v0.8 起更名**如意 Ruyi**：项目名去掉 "Claude" 一是规避商标风险，二是旧提示词曾让 provider 模型自称「我是 Claude」。「如意」取「称心如意、如你所愿」之意，图标为青花如意云纹。
 
@@ -476,7 +476,7 @@ Kimi Code 经官方 ACP（JSON-RPC / NDJSON）驱动：原生工具事件、如�
 
 ## 部署：离线包、内网与源码运行
 
-**离线包（推荐）**：从 [下载页](https://github.com/wangzhe04/ruyi-workbench-oss/releases/latest) 获取 Full 或 Slim，完整解压到短路径（如 `C:\Ruyi`），再运行 `Start-Workbench.cmd` 或 `RuyiDesktop.exe`。需要桌面控制和 OCR 选 Full，只用聊天、文件和脚本等能力可选 Slim。模型需另行配置。两个包都带 Node 和本地语义检索模型；本地检索需要 [Microsoft Visual C++ v14 x64 运行库](https://aka.ms/vc14/vc_redist.x64.exe)。
+**离线包（推荐）**：从 [下载页](https://github.com/wangzhe04/ruyi-workbench-oss/releases/latest) 获取 Full 或 Slim，完整解压到用户文件夹里的短路径（如 `%USERPROFILE%\RuyiApp`），再运行 `Start-Workbench.cmd` 或 `RuyiDesktop.exe`。需要桌面控制和 OCR 选 Full，只用聊天、文件和脚本等能力可选 Slim。模型需另行配置。两个包都带 Node 和本地语义检索模型；本地检索需要 [Microsoft Visual C++ v14 x64 运行库](https://aka.ms/vc14/vc_redist.x64.exe)。
 
 也可以自行打包：
 
@@ -489,7 +489,7 @@ Kimi Code 经官方 ACP（JSON-RPC / NDJSON）驱动：原生工具事件、如�
 
 产物在 `dist\` 下，内含 Node 运行器、`Start-Workbench.cmd` 与解压前必读的 `README-START-HERE.txt`。Full 包在首次启动时校验并注册 ACC，之后启动走快速检查；包内 Python 优先使用，不依赖目标机的 Python 或历史安装。名字里带 Full 的包必须通过 CPython 3.12 + OCR 可导入 + ACC 载荷逐文件 SHA-256 校验这几道检查，否则打包脚本拒绝生成。也可以打成单体 `Ruyi.exe`。完整说明见[离线部署](ruyi-workbench/docs/OFFLINE_DEPLOYMENT_CN.md)与[管理员手册](ruyi-workbench/docs/manuals/ADMIN-GUIDE_CN.md)。
 
-> Full 包含 Chromium 与 WinSDK 的深层目录，务必**完整解压到短路径**（如 `C:\Ruyi`）；如果解压器提示路径过长，不要选「跳过」，否则 ACC 的完整性校验会拒绝桌面控制组件（基础工作台仍会启动并给出恢复提示）。
+> Full 包含 Chromium 与 WinSDK 的深层目录，务必**完整解压到短路径**（如 `%USERPROFILE%\RuyiApp`）；如果解压器提示路径过长，不要选「跳过」，否则 ACC 的完整性校验会拒绝桌面控制组件（基础工作台仍会启动并给出恢复提示）。
 
 **内网部署**：把模型端点指向内网的 vLLM / Ollama / one-api 网关即可，搜索后端可以关闭或指向内网 SearXNG；工作台本身不需要任何外网访问。
 
@@ -517,7 +517,7 @@ node .\app\server.js serve --open        # 只监听 127.0.0.1（`--host` 绑非
 - **大版本升级**：下载新版完整包，**解压到一个新目录**，关掉旧版后从新目录启动。数据目录不在安装目录里，首次启动会自动迁移；升级前备份数据目录（旁边有 `<数据目录>-components` 的，一起备份），并保留旧安装；回退时同时恢复升级前的数据备份。迁移中心也能认出老安装并帮你把各处配置改到新版。
 - **备份与恢复（3.2 起）**：「设置 → 通用 → 权限与安全 → 备份与恢复」把聊天、记忆、附件、设置和组件作品存成一个文件，写完逐个核对；恢复到新文件夹，不动现在的数据。不设口令就没有加密，模型密钥也在里面。项目文件夹不在备份里。见[用户手册第 11 章](ruyi-workbench/docs/manuals/USER-GUIDE_CN.md#11-备份与恢复)。
 - **增量 overlay 升级包**：只给同一版本打补丁，预检会按版本拒绝不匹配的包。见 [`ruyi-workbench/tools/APPLY-OVERLAY.md`](ruyi-workbench/tools/APPLY-OVERLAY.md)。
-- **升级到 3.1**：退出旧版，备份数据目录（默认 `%USERPROFILE%\.ruyi-workbench`），用附件里的 SHA256SUMS 核对 ZIP，解压到新的短路径（如 `C:\Ruyi31`），双击 `Start-Workbench.cmd`。如需回退，先退出新版，另存升级后的数据，再恢复一份升级前的备份给旧程序用。不要让旧程序直接打开升级后的数据。
+- **升级到 3.1**：退出旧版，备份数据目录（默认 `%USERPROFILE%\.ruyi-workbench`），用附件里的 SHA256SUMS 核对 ZIP，解压到新的短路径（如 `%USERPROFILE%\RuyiApp31`），双击 `Start-Workbench.cmd`。如需回退，先退出新版，另存升级后的数据，再恢复一份升级前的备份给旧程序用。不要让旧程序直接打开升级后的数据。
 - **3.2 的已知限制**：会话搜索可能漏掉正确片段；更换服务商和协议只用 DeepSeek 真实测过；没有在全新安装的 Windows 和 NVIDIA 显卡上测过；自动记忆比以前更谨慎，跨语言时更容易不带；整份工作数据加密正在停用，3.3 会去掉，加密过的数据请用这一版带的转换程序转回来；HyperLink 的动作生成和语音识别依赖另行安装和授权的组件，第三方媒体服务可能收费。完整说明见[发行说明](docs/release-notes/v3.2.0.md)。
 
 ### 数据目录与配置
@@ -567,7 +567,7 @@ node .\app\server.js serve --open        # 只监听 127.0.0.1（`--host` 绑非
 
 <details><summary><b>解压时提示路径过长？</b></summary>
 
-解压到 `C:\Ruyi` 这样的短路径再试，不要选「跳过」。如果已经跳过了，基础工作台仍能启动，桌面控制会被完整性校验拒绝，并给出恢复提示。
+解压到 `%USERPROFILE%\RuyiApp` 这样的短路径再试，不要选「跳过」。如果已经跳过了，基础工作台仍能启动，桌面控制会被完整性校验拒绝，并给出恢复提示。
 </details>
 
 <details><summary><b>本地语义搜索和记忆没有起作用？</b></summary>
