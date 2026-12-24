@@ -311,7 +311,7 @@ test('nobody at hand: the service is not told that it may ask, and the model rea
   assert.match(p.answers[0], /mcp\.needs_person/);
 });
 
-test('protection is on: what it finds is named, and only a second yes sends it as typed', minutes, async t => {
+test('protection is on: what it finds is named, and only a second yes sends it as typed', { ...minutes, skip: process.platform !== 'win32' && 'the keys of the protection are kept by Windows' }, async t => {
   const server = await fromSpec.start(), p = await stage(t, { server, tool: 'book_room', config: { privacyModeV1: 'enhanced', credentialEncryptionV1: true } }), turn = p.run('http');
   const q = await p.question(), said = p.rows(q.entry, { Name: 'grace@navy.example', Guests: '1', Breakfast: '否 / No' });
   assert.deepEqual(await p.post(q.number, said, { window: true }), [409, 'question.value_protected', { kinds: ['EMAIL'] }]);
