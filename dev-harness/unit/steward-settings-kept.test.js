@@ -17,7 +17,7 @@ const index = fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8');
 const group = index.slice(index.indexOf('<section class="steward-settings-group" id="cfgStewardGroupSchedule"'));
 const SCHEDULE = group.slice(0, group.indexOf('</section>') + '</section>'.length);
 const $ = id => document.getElementById(id), form = name => $('cfgStewardSchedule' + name);
-const refused = (code, message = code) => Object.assign(new Error(JSON.stringify({ ok: false, error: { code, message, params: {} } })), { status: 409 });
+const refused = (code, message = code, params = {}) => Object.assign(new Error(JSON.stringify({ ok: false, error: { code, message, params } })), { status: 409 });
 const TASK = { id: 'task_1', title: 'Weekly report', schedule: { kind: 'weekly', at: '18:30', days: [6], tz: 'local' }, payload: { kind: 'prompt', text: 'Write the report' },
   target: { mode: 'existing-session', sessionId: 'sess_old' }, autonomy: { permissionMode: 'auto' }, policy: { onMissed: 'skip', graceMinutes: 5 }, state: {}, nextRunAt: '2026-12-26T10:30:00.000Z' };
 
@@ -79,9 +79,9 @@ test('what is not filled in is named before anything is sent, a wrong cron line 
       await openNew(); page.calls.length = 0;
       const tryIt = async expected => { await submit(); assert.equal(said(), expected); assert.doesNotMatch(said(), /required|title |schedule\.|\[/); };
       form('Title').value = ''; form('Text').value = ''; await tryIt(need('title'));
-      form('Title').value = 'Report'; form('Kind').value = 'once'; form('Date').value = ''; await tryIt(need('date'));
+      form('Title').value = 'Report'; form('Kind').value = 'once'; form('Date').value = ''; await tryIt(need('date')); form('Date').value = '20261-01-01'; await tryIt(need('date'));
       form('Kind').value = 'weekly'; for (const day of form('DaysBlock').querySelectorAll('input')) day.checked = false; await tryIt(need('days'));
-      form('Kind').value = 'monthly'; form('Dom').value = '45'; await tryIt(need('dayOfMonth'));
+      form('Kind').value = 'monthly'; form('Dom').value = '45'; await tryIt(need('dayOfMonth')); form('Dom').value = ''; await tryIt(need('dayOfMonth'));
       form('Kind').value = 'daily'; form('At').value = ''; await tryIt(need('at'));
       form('At').value = '09:00'; await tryIt(need('text'));
       form('Text').value = 'Write it'; form('PayloadKind').value = 'prompt'; form('Target').value = 'existing-session'; form('SessionId').selectedIndex = -1; await tryIt(need('thread'));
@@ -93,6 +93,8 @@ test('what is not filled in is named before anything is sent, a wrong cron line 
       form('Kind').value = 'cron'; form('Cron').value = '99 9 * * *'; await tryIt(failed('settings.steward.schedule.form.cronInvalid'));
       page.answers['/api/scheduler/tasks'] = () => { throw refused('scheduler.already_past', 'in the past'); };
       form('Kind').value = 'once'; form('Date').value = '2020-01-01'; await tryIt(failed('settings.steward.schedule.form.past'));
+      page.answers['/api/scheduler/tasks'] = () => { throw refused('scheduler.capacity_exceeded', 'at most 200 scheduler tasks', { max: 200 }); };
+      await tryIt(failed('error.code.schedulerCapacityExceeded'));
       form('CancelBtn').click();
     }
   } finally { zh = texts['zh-CN']; }

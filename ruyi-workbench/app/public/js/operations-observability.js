@@ -169,9 +169,9 @@ export function createOperationsObservabilityDomain({
       const result = await api('/api/audit?limit=200' + (source ? '&source=' + source : ''));
       auditState.entries = Array.isArray(result.entries) ? result.entries : [];
       auditState.sources = result.sources || null;
-      auditState.loaded = true;
+      auditState.loaded = true; auditState.old = false;
     } catch (error) {
-      if (auditState.loaded && chosenSource() === source) { auditState.loading = false; return; }   // read again behind a list that stands: it stays
+      if (auditState.loaded && chosenSource() === source) { auditState.loading = false; auditState.old = true; return; }   // read again behind a list that stands: it stays, until the page is opened again
       auditState.entries = [];
       auditState.sources = null;
       if (list) {
@@ -435,7 +435,7 @@ export function createOperationsObservabilityDomain({
 
   function openAuditTab(force) {
     // force=每轮对话结束自动刷新:重拉,屏上的留到新的来(滚到哪、展开着哪条都不动);否则保持「打开时懒加载/缓存重绘」。
-    if (force || !auditState.loaded) loadAudit();
+    if (force || !auditState.loaded || auditState.old) loadAudit();
     else renderAuditList();
   }
 

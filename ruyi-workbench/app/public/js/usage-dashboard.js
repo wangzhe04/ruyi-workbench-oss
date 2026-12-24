@@ -61,8 +61,10 @@ async function loadUsage() {
     const same = usageState.data && JSON.stringify(usageState.data) === JSON.stringify(r), place = host.scrollTop;
     usageState.data = r; usageState.loaded = true;
     if (same) return;
+    const focused = host.contains(document.activeElement) ? document.activeElement.dataset.sessionId : '';
     renderUsage(r);
     host.scrollTop = place;
+    if (focused) [...host.querySelectorAll('[data-session-id]')].find(row => row.dataset.sessionId === focused)?.focus({ preventScroll: true });
   } catch (e) {
     if (seq !== usageLoadSeq) return;
     // 失败不算「已加载」：修前记成 loaded=true、data=null，之后每次打开页签都只画「暂不可用」、再也不重拉。
@@ -72,7 +74,7 @@ async function loadUsage() {
   } finally { if (seq === usageLoadSeq) host.removeAttribute('aria-busy'); }
 }
 // 用户自己按的（换范围、刷新）：先清空，看得出按到了。
-function reloadUsage() { usageState.data = null; return loadUsage(); }
+function reloadUsage() { usageState.data = null; usageState.loaded = false; return loadUsage(); }
 function setUsageRange(range) {
   if (!['today', 'week', 'month', 'all'].includes(range) || usageState.range === range) return;
   usageState.range = range;
@@ -195,7 +197,7 @@ function usageBar(entry, tok, max, kind) {
   if (plan) { const pb = el('span', 'usage-bar-plan', t('usage.planIncluded')); pb.title = t('usage.planIncluded.title'); labelWrap.appendChild(pb); } // v3 (§2.8): 术语人话 tooltip
   // 会话条可点击 → 打开该会话（openSession 走 /api/sessions/:id）。键盘可达。
   if (kind === 'session' && entry.sessionId) {
-    row.classList.add('clickable'); row.setAttribute('role', 'button'); row.tabIndex = 0;
+    row.classList.add('clickable'); row.setAttribute('role', 'button'); row.tabIndex = 0; row.dataset.sessionId = entry.sessionId;
     row.setAttribute('aria-label', t('usage.openSession', { title: usageEntryName(entry, kind) }));
     const go = () => { openSession(entry.sessionId).catch(e => toast(t('usage.openSession.failed', { reason: apiErrText(e) }), 'err')); };
     row.onclick = go; row.onkeydown = ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); go(); } };

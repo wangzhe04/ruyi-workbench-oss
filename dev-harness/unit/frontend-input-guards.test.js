@@ -19,7 +19,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { bracedBlock, sliceBlock } = require('../lib/source-slice');
 
-const PUBLIC = path.resolve(__dirname, '..', '..', 'ruyi-workbench', 'app', 'public');
+const { PUBLIC } = require('../lib/page-dom');
 const read = rel => fs.readFileSync(path.join(PUBLIC, rel), 'utf8');
 
 const IME_GUARD = /isComposing[\s\S]*keyCode\s*[!=]==\s*229|keyCode\s*[!=]==\s*229[\s\S]*isComposing/;

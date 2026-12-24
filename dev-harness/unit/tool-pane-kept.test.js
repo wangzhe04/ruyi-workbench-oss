@@ -136,6 +136,9 @@ test('the activity record keeps the open entry, its focus and the place', async 
   assert.deepEqual([row.classList.contains('open'), Boolean(row.querySelector('.audit-detail')), page.document.activeElement === row.querySelector('.audit-head'), list.scrollTop], [true, true, true, 120]);
   server.down = true; await turnEnds();
   assert.equal(list.querySelectorAll('.audit-row').length, 30, 'a reading that failed takes nothing away');
+  server.down = false; server.entries = [{ ts: new Date(1e12 + 9000).toISOString(), source: 'workbench', type: 'turn_end', summary: 'later', detail: { ok: true } }, ...server.entries.slice(0, 29)];
+  views.record.openAuditTab(); await page.wait(10);
+  assert.ok(list.querySelectorAll('.audit-row')[0].textContent !== '' && list.querySelectorAll('.audit-row')[7] === row, 'and the page is read again when it is opened again');
 });
 
 test('usage keeps its numbers and the place until the new ones are there', async () => {
@@ -148,6 +151,13 @@ test('usage keeps its numbers and the place until the new ones are there', async
   await page.wait(20);
   assert.match(panel.textContent, /20/);
   assert.equal(panel.scrollTop, place);
+  const row = panel.querySelectorAll('.usage-bar-row.clickable')[3], name = row.textContent; row.focus();
+  server.turns = 3; await turnEnds();
+  assert.equal(page.document.activeElement.textContent, name, 'the keyboard stays on its line');
+  node('usageRefreshBtn').click(); views.usage.openUsageDashboard();   // another tab and back before the answer
+  assert.doesNotMatch(panel.textContent, /拿不到/, 'loading is no failure');
+  await page.wait(20);
+  assert.ok(panel.querySelector('.usage-agg'));
   server.down = true; await turnEnds();
   assert.ok(panel.querySelector('.usage-agg'));
 });

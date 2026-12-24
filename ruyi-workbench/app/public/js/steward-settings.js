@@ -101,7 +101,7 @@ function scheduleRefusal(code, t) {
 // 表单里第一处没填的（按屏上的次序）；给的是文案键，都填了是空串。写错的由服务端说，见上面那张表。
 function scheduleFormGap({ title, schedule, payload, target }) {
   if (!title) return 'settings.steward.schedule.form.needs.title';
-  if (schedule.kind === 'once' && !schedule.date) return 'settings.steward.schedule.form.needs.date';
+  if (schedule.kind === 'once' && !/^\d{4}-\d\d-\d\d$/.test(schedule.date)) return 'settings.steward.schedule.form.needs.date';
   if (schedule.kind === 'weekly' && !schedule.days.length) return 'settings.steward.schedule.form.needs.days';
   if (schedule.kind === 'monthly' && !(Number.isInteger(schedule.dayOfMonth) && schedule.dayOfMonth >= 1 && schedule.dayOfMonth <= 31)) return 'settings.steward.schedule.form.needs.dayOfMonth';
   if (schedule.kind !== 'cron' && !schedule.at) return 'settings.steward.schedule.form.needs.at';
@@ -1230,7 +1230,7 @@ export function createStewardSettingsDomain({
       const days = box ? [...box.querySelectorAll('input[data-dow]')].filter(node => node.checked).map(node => Number(node.dataset.dow)) : [];
       return { kind, at, days };
     }
-    if (kind === 'monthly') return { kind, at, dayOfMonth: Number((byId('cfgStewardScheduleDom') || {}).value || 1) };
+    if (kind === 'monthly') return { kind, at, dayOfMonth: Number((byId('cfgStewardScheduleDom') || {}).value) };
     return { kind, at };
   }
   // 走查 W1-14：「建这一条」没有在途锁，网慢时双击就 POST 两次建出两条任务。在途标志 + 禁用按钮，finally 恢复。
@@ -1297,7 +1297,7 @@ export function createStewardSettingsDomain({
     }
     return body;
   }
-  const scheduleErrorReason = response => scheduleRefusal(apiErrorInfo(response?.error || response).code, t) || stewardPlainReason(stewardErrorText(response?.error || response), t);
+  const scheduleErrorReason = response => scheduleRefusal(apiErrorInfo(response?.error || response).code, t) || apiErrorSentence(apiErrorInfo(response?.error || response), t) || stewardPlainReason(stewardErrorText(response?.error || response), t);
   function scheduleFormIncomplete(body) {
     const gap = scheduleFormGap(body);
     if (gap) scheduleFormError(t('settings.steward.schedule.form.failed', { reason: t(gap) }));
