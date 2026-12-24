@@ -293,7 +293,7 @@ test('downstream jobs in invalid, failed, cancelled or partial states are never 
         // A delivered receipt whose producer check now fails.
         const failed = complete(down.value.id, down.rlink.artifacts[0].sha256);
         failed.rlink.checks = [{ name:'artifact_integrity', status:'passed' },
-          { name:'scene_constraints', status:'failed' }];
+          { name:'outside_unchanged', status:'failed' }];
         const reply = await status(failed, context);
         assert.equal(reply.ok, false, JSON.stringify(reply).slice(0, 400));
         assert.equal(reply.rlink.state, 'invalid');

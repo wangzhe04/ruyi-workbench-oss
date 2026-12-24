@@ -149,6 +149,8 @@ Object.assign(RuyiHyperLink, (() => {
 
   // ---- calling a component ----
   const progressOf = r => Number.isFinite(r.progress) && r.progress >= 0 && r.progress <= 1 ? { progress: Math.round(r.progress*100)/100 } : {};
+  const inFull = (row, kept) => ({ ...row, digest: kept.digest, created: kept.created, updated: kept.updated, reduced: kept.reduced,
+    ...(kept.differs ? { differs: kept.differs, warnings: kept.warnings, quality_gate: kept.quality_gate } : {}) });
   // One answer of a component about one job as a receipt. `base` says which job of whom it is.
   function readAnswer(module, result, base, {toolRow,name,args,part,stage,queue}) {
     const done = result.state === 'done' || result.state==='partial';
@@ -542,8 +544,9 @@ Object.assign(RuyiHyperLink, (() => {
         try {
           const raw = await client.callTool(tool, value);
           const result = ['submit','status','cancel'].includes(spec?.role) ? ending(module, settled(raw)) : raw;
-          if (spec?.role === 'info') {
-            connection.snapshot = result?.ok ? computeSnapshot(result.compute) : null;
+          // Another question of this kind says nothing about the card.
+          if (spec?.role === 'info' && result?.compute !== undefined) {
+            connection.snapshot = result.ok ? computeSnapshot(result.compute) : null;
             // A job can predate our first authorized capability query.
             for (const owner of [...activeCalls.values(), ...pendingGpu.values()]) {
               if (owner.connection === connection) owner.guarded = !!connection.snapshot;
@@ -656,7 +659,7 @@ Object.assign(RuyiHyperLink, (() => {
       try {
         const kept = await put(module, dir, row, false, asked);
         // The caller still gets everything the component measured, under the digest of the shortened record.
-        return kept.reduced && kept.state === row.state ? { ...row, digest: kept.digest, created: kept.created, updated: kept.updated, reduced: kept.reduced } : kept;
+        return kept.reduced && kept.state === row.state ? inFull(row, kept) : kept;
       } catch { return { ...row, recorded: false }; }
     };
     const base = id => ({ schema, identity: ownerOf(id), profile: module.id, run: runFor(id), jobId: id, ...(submits ? { operation: name } : {}) });
@@ -813,7 +816,7 @@ Object.assign(RuyiHyperLink, (() => {
     if (dir && received === 'invalid' && module.adopts) for (const copy of await studio.records(dir, id).catch(() => []))
       if (copy.run !== row.run && delivered(copy) && !!copy.scope === !!part)
         await put(module, dir, { ...base(id), identity: copy.identity, run: copy.run, state: 'invalid' }).catch(() => {});
-    if (row.state !== received && row.state !== 'invalid') return problem('stale_response', 'Engine state conflicts with the recorded terminal job.', {id, rlink: view(row)});
+    if (row.state !== received && row.state !== 'invalid' && !(delivered(row) && delivered(told))) return problem('stale_response', 'Engine state conflicts with the recorded terminal job.', {id, rlink: view(row)});
     const pending = ['running', 'cancelling'].includes(row.state);
     const rlink = { ...view(row), ...(pending ? { reason, ...(statusTool ? { resume: resume(id, part?.args) } : {}) } : {}) };
     const notes = advice(link);

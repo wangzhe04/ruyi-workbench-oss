@@ -663,6 +663,8 @@ const RuyiMotionAssessment=(()=>{
   }
   // Compact generation summaries and detailed diagnostic evidence both
   // require matching producer checks. A score never overrides a hard gate.
+  // False only for other files or sources. Whatever else does not fit together is no evidence: it is left out, and the
+  // job stays done with a warning ('report').
   function reconcile(row,link,limits,evidence) {
     const generated=row.operation==='kimodo_generate', diagnostic=row.operation==='motion_analyze';
     const editing=['motion_compose','motion_loop','motion_keyframe'].includes(row.operation);
@@ -671,23 +673,27 @@ const RuyiMotionAssessment=(()=>{
       const found=row.checks.filter(c=>c.name===name);
       return status?found.length===1 && found[0].status===status:found.length===0;
     };
-    if (!RuyiMotionTiming.reconcile(row,link,check)) return false;
-    const differs=new Set();
+    const differs=new Set(row.differs), doubt=(rows=[],...keys)=>{
+      differs.add('report');
+      for (const r of rows) for (const k of r?keys:[]) delete r[k];
+    };
+    const timed=RuyiMotionTiming.reconcile(row,link,check);
+    if (timed==='source') return false;
+    if (!timed) doubt();
     if (row.operation==='motion_audition') {
-      const a=row.artifacts[0];
-      if (row.artifacts.length!==1 || a.type!=='motion.audition' || a.role!=='metadata' ||
-          a.path!=='jobs/'+row.jobId+'/audition.json' || !bound(link)) return false;
+      if (!row.artifacts.some(a=>a.type==='motion.audition' && a.role==='metadata' &&
+          a.path==='jobs/'+row.jobId+'/audition.json') || !bound(link)) return false;
       const read=audition(link,limits,evidence.sameSettings,differs);
       if (read) row.audition=read;
       // Words this build does not know, or a report that contradicts itself: no evidence, and no reason to lose the job.
       else { differs.clear(); differs.add('report'); }
       if (read && !check('audition_constraints',read.status)) differs.add('count');
-    } else if (link.audition!==undefined || !check('audition_constraints')) return false;
-    for (const [i,file] of link.artifacts.entries()) {
+    } else if (link.audition!==undefined || !check('audition_constraints')) doubt();
+    for (const [i,file] of link.artifacts.slice(0,row.artifacts.length).entries()) {
       for (const key of ['space','biomechanics','sceneSummary','spaceSummary']) {
         if (file[key]===undefined) continue;
         if (!row.artifacts[i]?.[key] || file.role!=='master' || file.type!=='motion.clip' ||
-            !(key==='biomechanics'?generated||editing:key==='space'?editing:generated)) return false;
+            !(key==='biomechanics'?generated||editing:key==='space'?editing:generated)) doubt([row.artifacts[i]],key);
       }
     }
     for (const k of ['space','scene']) {
@@ -696,26 +702,26 @@ const RuyiMotionAssessment=(()=>{
       const report=diagnostic?row.analysis?.[k]:masters[0]?.[k];
       if (generated && delivered.length) {
         if (delivered.length!==masters.length || delivered.some(m=>m[k+'Summary'].status!=='passed') ||
-            !check(k+'_constraints','passed')) return false;
-      } else if (!check(k+'_constraints',report?.status)) return false;
+            !check(k+'_constraints','passed')) doubt(masters,k+'Summary');
+      } else if (!check(k+'_constraints',report?.status)) doubt([diagnostic?row.analysis:masters[0]],k);
       if (editing && (link.settings?.[k]!==undefined || report)) {
-        if (masters.length!==1 || !row.settings?.[k] || !space(report,0,masters[0].frames,row.settings[k],evidence.sameSettings)) return false;
+        if (masters.length!==1 || !row.settings?.[k] || !space(report,0,masters[0].frames,row.settings[k],evidence.sameSettings)) doubt(masters,k);
       }
     }
-    const bio=diagnostic?row.analysis?.biomechanics:masters[0]?.biomechanics;
-    if (!check('biomechanics_limits',bio?.status==='measured'?undefined:bio?.status)) return false;
-    if (generated && (bio || masters.some(m=>m.biomechanics))) {
+    const bio=diagnostic?row.analysis?.biomechanics:masters[0]?.biomechanics, measured=diagnostic?[row.analysis]:masters;
+    if (!check('biomechanics_limits',bio?.status==='measured'?undefined:bio?.status)) doubt(measured,'biomechanics');
+    else if (generated && (bio || masters.some(m=>m.biomechanics))) {
       if (!bio || masters.some(m=>!m.biomechanics?.eligible || m.biomechanics.status!==bio.status ||
-        m.biomechanics.activity!==bio.activity || m.biomechanics.style!==bio.style)) return false;
-      if (!row.promptBatch) {
+        m.biomechanics.activity!==bio.activity || m.biomechanics.style!==bio.style)) doubt(measured,'biomechanics');
+      else if (!row.promptBatch) {
         row.ranking=ranking(link.ranking,masters,differs);
         if (!row.ranking) { delete row.ranking; differs.add('report'); }
-      } else if (link.ranking!==undefined) return false;
-    } else if (link.ranking!==undefined && row.operation!=='kimodo_score') return false;
+      } else if (link.ranking!==undefined) doubt();
+    } else if (link.ranking!==undefined && row.operation!=='kimodo_score') doubt();
     if (editing && (bio || link.settings?.biomechanics!==undefined || link.settings?.repairBiomechanics)) {
       const policy=row.settings?.biomechanics;
       if (!bio || !policy || (policy.activity??'general')!==bio.activity || (policy.style??'neutral')!==bio.style ||
-          !!policy.limits?.some(r=>r.kind==='hard')!==(bio.status!=='measured')) return false;
+          !!policy.limits?.some(r=>r.kind==='hard')!==(bio.status!=='measured')) doubt(masters,'biomechanics');
     }
     if (differs.size) row.differs=['order','recommendation','score','count','report'].filter(k=>differs.has(k));
     return true;

@@ -119,7 +119,10 @@ test('one performer of a scene or one take of a fit can go into an editor projec
     const row = (await link.inspect({ action: 'library', limit: 40 }, to, config)).items.find(x => x.sha256 === master.sha256);
     assert.equal(row.editor.project, 'show', 'the import stands at exactly this take');
   }
-  for (const [i, wrong] of ['/2/motion.npz', '/02/edit.json', '/02/03/motion.npz'].entries()) assert.equal((await bring(i + 3, 'jobs/' + answers.scene.id + wrong, hash('x'))).rlink?.state === 'done', false, wrong);
+  for (const [i, wrong] of ['/2/motion.npz', '/02/edit.json', '/02/03/motion.npz'].entries()) {
+    const got = await bring(i + 3, 'jobs/' + answers.scene.id + wrong, hash('x'));
+    assert.deepEqual([got.rlink.state, got.rlink.editor, got.rlink.differs], ['done', undefined, ['report']], wrong);
+  }
 });
 
 for (const operation of ['motion_scene', 'motion_compose', 'motion_loop', 'motion_fit', 'motion_perform'])
@@ -132,10 +135,11 @@ for (const operation of ['motion_scene', 'motion_compose', 'motion_loop', 'motio
     assert.equal(app.RuyiMotionEvidence.unprompted(got.rlink), false);
   });
 
-test('an ordinary cut still cannot carry a check that belongs to poses', async () => {
+test('a check that belongs to poses is not understood on an ordinary cut, and nobody picks that cut alone', async () => {
   const answer = structuredClone(answers.perform);
   answer.rlink.operation = 'motion_compose'; answer.rlink.checks = [{ name: 'body_clearance', status: 'failed' }, { name: 'artifact_integrity', status: 'passed' }];
-  assert.equal((await deliver(answer, elsewhere('ordinary'))).rlink.state, 'invalid');
+  const got = (await deliver(answer, elsewhere('ordinary'))).rlink;
+  assert.deepEqual([got.state, got.differs, got.quality_gate, app.RuyiMotionEvidence.unprompted(got)], ['done', ['report'], 'fail', false]);
 });
 
 test('a job recorded before performers had names stays the same job', async () => {

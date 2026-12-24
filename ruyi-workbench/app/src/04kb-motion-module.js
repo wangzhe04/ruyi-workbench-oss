@@ -4,7 +4,7 @@
 // tool that is missing in the table below is still waited for and recorded.
 const RuyiMotionModule=core=>{
   const {schema,token,digestPattern,idPattern,bounded,problem,fileFields,sizes,delivered,resolveRef,files}=core;
-  const {safePath,bodyParts,metricKeys,metricsView,qualityView,qualityLimits}=RuyiMotionLibrary, library=RuyiMotionLibrary;
+  const {safePath,bodyParts,metricKeys,metricsView,qualityView,qualityLimits}=RuyiMotionLibrary, library=RuyiMotionLibrary, {proof,broken,unclear,doubt,doubted}=RuyiMotionEvidence;
   // Existing animation: shown only while the connected engine offers the import.
   const assetGuide = "Check kimodo_info for inbox, paths and actual tools. Read motion_guide topics=['engine'] to choose a workflow and topics=['assets'] for animation files. "
     + 'Sample a granted UE sequence with motion_asset_ue. Read any other file with motion_asset_inspect. Then motion_asset_import with its next.arguments, or next.common plus your action and mapping, including expectedSources. '
@@ -77,12 +77,6 @@ const RuyiMotionModule=core=>{
     if (typeof a?.skeleton === 'string' && /^[a-zA-Z0-9_.-]{1,48}$/.test(a.skeleton)) row.skeleton = a.skeleton;
     return sizes(row,a,['bytes', 'fps', 'frames', 'joints']);
   }
-  // Builds up to 3.1.0-rc.13 did not record which take a viewer file or a GLB belongs to, nor who plays which part.
-  const before=a=>{ const {performer,characters,fit,...rest}=a; if (rest.candidate>8) delete rest.candidate; if (library.companion(a)) delete rest.sourceSha256; return rest; };
-  function digestBefore(item) {
-    const older=JSON.stringify(item.artifacts.map(before));
-    return older===JSON.stringify(item.artifacts)?undefined:core.sha(older);
-  }
   function receipt(item,link) {
     if (link.sourceHashes) {
       // Retain hashes of inbox inputs without storing their filenames.
@@ -118,30 +112,16 @@ const RuyiMotionModule=core=>{
   }
   const shortBatch = row=>row.quality?.mode==='per_candidate' && row.quality.passed===false &&
     row.quality.acceptedCount>0 && row.quality.acceptedCount<row.quality.targetAccepted;
-  const partial = row => row.operation==='kimodo_generate' && (shortBatch(row) || row.reviewUnavailable?.reason==='preview_failed');
-  function manifest(status) {
-    const link = status.rlink;
-    const files = status.files;
-    if (!Array.isArray(files) || files.length > 128 || new Set(files).size !== files.length ||
-        !files.every(p => safePath(p) && p.split('/')[1] === status.id)) return null;
-    if (link === undefined) {
-      // v1.1.0 names are useful for navigation, never for a verified edit.
-      return { profile: 'motion', artifacts: files.map(p => ({
-        path: p, type: p.endsWith('/motion.npz') ? 'motion.clip' : p.endsWith('/motion.json') ? 'motion.proxy' : 'file',
-        role: p.endsWith('/motion.json') ? 'proxy' : 'unknown'
-      })), checks: [{ name: 'artifact_integrity', status: 'not_verified' }], legacy: true };
-    }
-    if (link?.schema !== schema || link.profile !== 'motion' || !Array.isArray(link.artifacts) ||
-        (!files.length && link.operation !== 'kimodo_score') ||
-        link.artifacts.length !== files.length || !Array.isArray(link.checks) || link.checks.length > 24 ||
-        !link.checks.every(c => typeof c?.name === 'string' && token.test(c.name) && typeof c.status === 'string' && token.test(c.status)) ||
-        (files.length && !link.checks.some(c => c.name === 'artifact_integrity' && c.status === 'passed')) ||
-        !link.artifacts.every((a, i) => a?.path === files[i] && bounded(a.bytes, 2 ** 40) && a.bytes > 0 &&
-          typeof a.sha256 === 'string' && digestPattern.test(a.sha256) && typeof a.type === 'string' && typeof a.role === 'string' && token.test(a.type) && token.test(a.role))) return null;
-    return link;
-  }
-  // Everything the engine reports about a finished job beside its files. A report that contradicts itself ends the receipt.
+  const partial = row => row.operation==='kimodo_generate' && (shortBatch(row) || row.reviewUnavailable?.reason==='preview_failed') ||
+    !!row.differs?.includes('report') && !!row.artifacts?.some(isMain);
+  // Everything the engine reports about a finished job beside its files. Only other files, other sources, another job or
+  // another project than the request asked for end the receipt.
   function finish(row,link,{name,args,id,result,part}) {
+    const odd=link.checks.some(c=>typeof c?.name!=='string' || !token.test(c.name) || typeof c.status!=='string' || !token.test(c.status)) ||
+      link.artifacts.some(a=>typeof a.type!=='string' || typeof a.role!=='string' || !token.test(a.type) || !token.test(a.role)) ||
+      row.unlisted || RuyiMotionEvidence.misplaced(link.checks,link.operation,link);
+    delete row.unlisted;
+    if (odd) doubt(row);
     if (link.timing) row.timing=RuyiMotionEvidence.timing(link.timing);
     // The name of the car or door stands beside the take. It is no part of the digest.
     if (row.operation==='motion_fit') for (const take of Array.isArray(result.result?.takes)?result.result.takes.slice(0,12):[]) {
@@ -158,7 +138,7 @@ const RuyiMotionModule=core=>{
     if (link.promptBatch!==undefined) {
       const masters=row.artifacts.filter(a=>a.role==='master' && a.type==='motion.clip');
       row.promptBatch=RuyiMotionEvidence.promptBatch(link.promptBatch,masters);
-      if (!row.promptBatch || row.operation!=='kimodo_generate') row.state='invalid';
+      if (!row.promptBatch || row.operation!=='kimodo_generate') { delete row.promptBatch; doubt(row); }
     }
     if (part) { row.scope='masters'; row.originDigest=link.originDigest; }
     if (link.sourceHashes && row.sources) row.sourceHashes = Object.fromEntries(row.sources.filter(p => safePath(p) &&
@@ -170,18 +150,20 @@ const RuyiMotionModule=core=>{
     row.delivery = row.artifacts.some(a => a.type === 'unreal.bundle') ? 'ue_package_only' : 'engine_output';
     if (row.operation === 'motion_editor_import') {
       const {engine,project,asset,frames,fps,tracks,revision,sha256,bytes,sampledFrames,reloaded,verifyOnlyId} = link.editor || {};
+      // The asset has to come from the file, and lie in the project, that were asked for.
+      const asked=name!=='motion_editor_import' || project===args.project && row.sources?.length===1 && args.source===row.sources[0] &&
+        args.expectedSources?.[args.source]===row.sourceHashes?.[args.source] && verifyOnlyId===args.verifyOnlyId;
+      if (!asked) row.state='invalid';
       // Also one performer of a scene and one take of a fit.
-      if (row.sources?.length!==1 || !/^jobs\/[a-f0-9]{32}\/(?:\d{2}\/)?motion\.npz$/.test(row.sources[0]) || !row.sourceHashes?.[row.sources[0]] ||
-          name==='motion_editor_import' && (project!==args.project || args.source!==row.sources[0] || args.expectedSources?.[args.source]!==row.sourceHashes[args.source]) ||
+      else if (row.sources?.length!==1 || !/^jobs\/[a-f0-9]{32}\/(?:\d{2}\/)?motion\.npz$/.test(row.sources[0]) || !row.sourceHashes?.[row.sources[0]] ||
           verifyOnlyId!==undefined && (typeof verifyOnlyId!=='string' || !idPattern.test(verifyOnlyId) || verifyOnlyId===id) ||
-          name==='motion_editor_import' && verifyOnlyId!==args.verifyOnlyId ||
           reloaded!==true || !['ue','blender','godot'].includes(engine) || asset!=='Ruyi_'+(verifyOnlyId??id) ||
           typeof project!=='string' || !/^[a-z][a-z0-9_-]{0,31}$/.test(project) ||
           !bounded(frames,3600) || frames<3 || fps!==30 || !bounded(tracks,1024) || !tracks ||
           !digestPattern.test(revision) || !digestPattern.test(sha256) || !bounded(bytes,2**40) || !bytes ||
           !Array.isArray(sampledFrames) || !sampledFrames.length || sampledFrames.length>128 ||
           !sampledFrames.every(i=>bounded(i,frames-1)) || !row.checks.some(c=>c.name==='editor_asset_reload' && c.status==='passed') ||
-          row.artifacts.length!==1 || row.artifacts[0].type!=='editor.report') row.state='invalid';
+          !row.artifacts.some(a=>a.type==='editor.report')) doubt(row);
       else {
         row.editor={engine,project,asset,frames,fps,tracks,revision,sha256,bytes,sampledFrames,reloaded};
         if (verifyOnlyId) row.editor.verifyOnlyId=verifyOnlyId;
@@ -192,12 +174,12 @@ const RuyiMotionModule=core=>{
           if (near(spot?.xMetres,10000) && near(spot.zMetres,10000) && (spot.yawDegrees===undefined || near(spot.yawDegrees,180)))
             row.editor.placement={xMetres:spot.xMetres,zMetres:spot.zMetres,
               ...(spot.yawDegrees!==undefined?{yawDegrees:spot.yawDegrees}:{})};
-          else row.state='invalid';
+          else doubt(row);
         }
         if (size!==undefined) {
           // The asset is already in the project. An odd size is for the user to see, not a reason to import again.
           if (near(size,100) && size>0) row.editor.characterScale=size;
-          else row.state='invalid';
+          else doubt(row);
         }
         const rig=link.editor.targetRig;
         if (rig && typeof rig.profile==='string' && digestPattern.test(rig.profile) && bounded(rig.mapped,1024) &&
@@ -215,40 +197,41 @@ const RuyiMotionModule=core=>{
         if (rig?.comparison!==undefined) {
           const checked=engine==='godot' && row.editor.targetRig &&
             RuyiMotionAssessment.rigComparison(rig.comparison,frames,rig.rootMotion);
-          if (!checked) row.state='invalid';
+          if (!checked) doubt(row);
           else row.editor.targetRig.comparison=checked;
         }
         if (rig?.footLock!==undefined) {
           const lock=RuyiMotionAssessment.footLock(rig.footLock,row.editor.targetRig);
-          if (!lock) row.state='invalid';
+          if (!lock) doubt(row);
           else row.editor.targetRig.footLock=lock;
         }
         if (rig?.cycleClosure!==undefined) {
           const cycle=RuyiMotionAssessment.cycleClosure(rig.cycleClosure,row.editor.targetRig);
-          if (!cycle) row.state='invalid';
+          if (!cycle) doubt(row);
           else row.editor.targetRig.cycleClosure=cycle;
         }
         row.delivery='editor_asset_reloaded';
       }
     }
     if (row.operation==='motion_editor_playback') {
-      const editor=RuyiMotionEvidence.playback(link.editor,row,name==='motion_editor_playback'?args:null);
-      if (!editor) row.state='invalid';
+      const submitted=name==='motion_editor_playback'?args:null, editor=RuyiMotionEvidence.playback(link.editor,row,submitted);
+      if (RuyiMotionEvidence.otherPlayback(link.editor,row,submitted)) row.state='invalid';
+      else if (!editor) doubt(row);
       else { row.editor=editor; row.delivery='editor_playback_verified'; }
     }
     if (row.operation==='motion_analyze') {
-      const a=link.artifacts[0], src=row.sources?.[0];
+      const a=link.artifacts.find(a=>a.path.endsWith('/analysis.json')), src=row.sources?.[0];
       const analysis=RuyiMotionEvidence.analysis(link.analysis,metricsView,qualityLimits);
       const numeric=analysis?.numericStatus??analysis?.status;
-      if (!analysis || row.sources?.length!==1 || !a?.sourceSha256 || !digestPattern.test(a.sourceSha256) ||
-          (row.sourceHashes?.[src]||src)!==a.sourceSha256 || !a.path.endsWith('/analysis.json') ||
-          !['measured','passed'].includes(numeric) && !row.checks.some(c=>c.name==='analysis_limits' && c.status===numeric))
-        row.state='invalid';
+      const from=row.sourceHashes?.[src]||src, measured=digestPattern.test(a?.sourceSha256) && digestPattern.test(from);
+      if (measured && from!==a.sourceSha256) row.state='invalid';
+      else if (!analysis || row.sources?.length!==1 || !measured ||
+          !['measured','passed'].includes(numeric) && !row.checks.some(c=>c.name==='analysis_limits' && c.status===numeric)) doubt(row);
       else row.analysis=analysis;
     }
     if (editing.has(row.operation) && link.settings!==undefined) {
-      row.settings=RuyiMotionEvidence.settings(link.settings);
-      if (!row.settings) row.state='invalid';
+      row.settings=RuyiMotionEvidence.settings(link.settings,()=>doubt(row));
+      if (!row.settings) { delete row.settings; doubt(row); }
     }
     const scenes=row.checks.filter(c=>c.name==='scene_constraints');
     const authored=link.artifacts.filter(a=>a.scene!==undefined);
@@ -261,8 +244,11 @@ const RuyiMotionModule=core=>{
       if (!measured || scenes.length!==1 || measured.status!==scenes[0].status ||
           (diagnostic ? authored.length || measured.repair.requested :
             !['motion_compose','motion_loop'].includes(row.operation) || authored.length!==1 || file.role!=='master' ||
-            !row.settings?.scene || measured.repair.requested!==!!row.settings.repairScene))
-        row.state='invalid';
+            !row.settings?.scene || measured.repair.requested!==!!row.settings.repairScene)) {
+        if (row.analysis) delete row.analysis.scene;
+        for (const a of row.artifacts) delete a.scene;
+        doubt(row);
+      }
     }
     if (!row.legacy && !RuyiMotionAssessment.reconcile(row,link,qualityLimits,RuyiMotionEvidence)) row.state='invalid';
     row.delivery=RuyiMotionEvidence.missed(row)[0]||row.delivery;
@@ -277,7 +263,7 @@ const RuyiMotionModule=core=>{
           (bodyPart==='fullbody'||row.checks.some(c=>c.name==='unselected_unchanged' && c.status==='passed')))
         row.replaceRange={source,startFrame,endFrame,generatedFrames,preservedFrames,bodyPart,strength,
           ...(blendFrames!==undefined?{blendFrames}:{})};
-      else row.state='invalid';
+      else doubt(row);
     }
     if (link.quality) row.quality=qualityView(link.quality);
     const previewCheck=link.checks?.find(c=>c.name==='preview_unavailable');
@@ -293,8 +279,10 @@ const RuyiMotionModule=core=>{
           row.checks.some(c=>c.name==='numerical_quality' && c.status==='passed') && masters.length===row.quality.acceptedCount);
       if (row.state==='done' && row.operation==='kimodo_generate' && result.code==='motion.partial' && approved &&
           (!previewCheck || row.reviewUnavailable) && masters.length>0 && masters.every((m,i)=>m.candidate===i+1 && m.metrics)) row.state='partial';
+      // Not finished for a reason that is new here. What it made can still be looked at.
+      else if (row.state==='done' && masters.length) { row.state='partial'; doubt(row); }
       else row.state='invalid';
-    } else if (row.quality?.passed===false || previewCheck) row.state='invalid';
+    } else if (row.quality?.passed===false || previewCheck) doubt(row);
   }
   // Execution, file integrity and artistic/functional checks are independent.
   // Persist only bounded codes, never free-form notes from the engine.
@@ -391,6 +379,7 @@ const RuyiMotionModule=core=>{
       }
       result.nextActions=['Inspect conflicts before use. Correct the failed phase or key poses and reassess. A preview is not approval.'];
     }
+    if (row.differs?.includes('report')) result.nextActions=[...(result.nextActions||[]),'The files are verified. This workbench could not use a part of the engine report and left it out. Show the result to the user before relying on it.'];
     if (answer.reasons?.includes('insufficient_budget') && answer.reasons.includes('review_required'))
       result.nextActions=[...(result.nextActions||[]),'Review budget exhausted. Preview existing files locally or ask before increasing budget.reviews. Do not regenerate.'];
     return result;
@@ -774,7 +763,7 @@ const RuyiMotionModule=core=>{
     clock:{unit:'frames',fps:30},
     studio,adopts,jobId:id=>typeof id==='string' && idPattern.test(id),
     keyOf:(tool,properties)=>tool?.key && properties?.idempotencyKey && properties.expectedSources?tool.key:'',
-    path:safePath,isMain,partial,agrees:RuyiMotionEvidence.agrees,artifact,digestBefore,receipt,broken:RuyiMotionEvidence.broken,manifest,finish,
+    path:safePath,isMain,partial,agrees:RuyiMotionEvidence.agrees,artifact,receipt,byFiles:true,proof,unclear,doubted,broken,manifest:library.manifest,finish,
     failed(row,result) { if (row.state==='failed' && result.quality) row.quality=qualityView(result.quality); },
     verdict,outcome,unrepeated,stage,queue,localState,localStatus,disowns,makes:row=>!row.operation || masterful.has(row.operation),scoped,asPart,wrongScope,
     enrich(rlink,row,link,result) { if (row.seams?.length && Array.isArray(link?.seams)) rlink.seams=joins(row.seams,link,result.result); },

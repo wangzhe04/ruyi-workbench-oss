@@ -3593,7 +3593,7 @@
   "hl.historyHint": "勾选要收录的作业，让 AI 核对文件后再加进来。",
   "hl.qualityFail": "执行结束 · 质量未通过",
   "hl.assessmentDiffers": "引擎给的排序或分数，和这里核对的不一样。文件没有问题，选用前请自己看一遍。",
-  "hl.assessmentUnread": "引擎的比较报告里有这个版本看不懂的内容，没有显示。文件没有问题。",
+  "hl.assessmentUnread": "引擎的报告里有一部分这个版本看不懂，或者和之前的记录对不上，所以没有显示。文件没有问题。",
   "hl.reduced": "这份记录太长，只保留了文件和结论。要看完整数值，可以让 Ruyi 再查一次这个任务。",
   "hl.checkFailed": "检查未通过：{{name}}",
   "hl.needsVerification": "引擎已结束，待复核文件",

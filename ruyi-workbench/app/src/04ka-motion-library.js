@@ -3,6 +3,31 @@ const RuyiMotionLibrary=(()=>{
   const {schema,token,digestPattern,bounded,problem,short,delivered,maxMs}=HyperLinkReceipts, {resolveRef}=HyperLinkTimeline;
   // jobs/<job>/…  or motions/<job>/… inside the studio of the engine.
   const safePath = p => typeof p === 'string' && /^(jobs|motions)\/[0-9a-f]{32}\/(?:[0-9]{2}\/)?[a-zA-Z0-9_-]{1,60}(?:\.[a-zA-Z0-9_-]{1,16}){1,3}$/.test(p);
+  // Only wrong files or another job make a report useless. What this build does not know in it is left out or kept
+  // without a path, and the rest counts.
+  const ownFile = (p,id) => typeof p==='string' && p.length<=1024 && p.startsWith('jobs/'+id+'/') && !p.split('/').some(part=>!part || part==='.' || part==='..');
+  function manifest(status) {
+    const link = status.rlink;
+    const files = status.files;
+    if (!Array.isArray(files) || files.length > 512 || new Set(files).size !== files.length) return null;
+    if (link === undefined) {
+      if (files.length > 128 || !files.every(p => safePath(p) && p.split('/')[1] === status.id)) return null;
+      // v1.1.0 names are useful for navigation, never for a verified edit.
+      return { profile: 'motion', artifacts: files.map(p => ({
+        path: p, type: p.endsWith('/motion.npz') ? 'motion.clip' : p.endsWith('/motion.json') ? 'motion.proxy' : 'file',
+        role: p.endsWith('/motion.json') ? 'proxy' : 'unknown'
+      })), checks: [{ name: 'artifact_integrity', status: 'not_verified' }], legacy: true };
+    }
+    if (link?.schema !== schema || link.profile !== 'motion' || !Array.isArray(link.artifacts) ||
+        (!files.length && link.operation !== 'kimodo_score') ||
+        link.artifacts.length !== files.length || !Array.isArray(link.checks) ||
+        // What a proof of the files says has to be readable.
+        link.checks.some(c => RuyiMotionEvidence.proof(c) && (typeof c.status !== 'string' || !token.test(c.status))) ||
+        (files.length && !link.checks.some(c => c?.name === 'artifact_integrity' && c.status === 'passed')) ||
+        !link.artifacts.every((a, i) => a?.path === files[i] && (safePath(a.path) ? a.path.split('/')[1] === status.id : ownFile(a.path,status.id)) &&
+          bounded(a.bytes, 2 ** 40) && a.bytes > 0 && typeof a.sha256 === 'string' && digestPattern.test(a.sha256))) return null;
+    return link;
+  }
   const bodyParts = new Set(['fullbody','upper-body','lower-body','left-arm','right-arm','left-hand','right-hand','left-leg','right-leg','head']);
   const metricKeys = ['maxRootStepMetres','peakRotationDegrees','maxContactStepMetres','contactPairs','contactChannelPairs',
     'maxContactDriftMetres','maxContactPathMetres','maxContactNetMetres','maxPenetrationMetres','minFootHeightMetres','groundMetres',
@@ -150,7 +175,7 @@ const RuyiMotionLibrary=(()=>{
   }
   // A finished take that can stand in a new edit without a second look at what made it.
   function reuseCandidate(row) {
-    return row?.state==='done' && row.quality_gate!=='fail' && !row.scope && !row.legacy && !row.settings?.incomplete &&
+    return row?.state==='done' && row.quality_gate!=='fail' && !row.scope && !RuyiMotionEvidence.unclear(row) &&
       row.delivery!=='time_map_reverted' && !RuyiMotionEvidence.missed(row).length && row.artifacts?.length>0 &&
       row.artifacts.every(a=>digestPattern.test(a.sha256)) &&
       row.checks?.some(c=>c.name==='artifact_integrity' && c.status==='passed');
@@ -469,6 +494,6 @@ const RuyiMotionLibrary=(()=>{
     return edit?.source===old.a.path && next.row.sourceHashes?.[old.a.path]===old.a.sha256?edit:null;
   };
   const untouched=(a,spans,lo,hi)=>a.fps===30 && spans.every(s=>missesEdit(s,lo,hi));
-  return Object.freeze({safePath,bodyParts,metricKeys,metricsView,qualityView,qualityLimits,shows,companion,belongs,sceneOf,proposal,patchPlan,reuseCandidate,
+  return Object.freeze({safePath,manifest,bodyParts,metricKeys,metricsView,qualityView,qualityLimits,shows,companion,belongs,sceneOf,proposal,patchPlan,reuseCandidate,
     influenceRanges,candidates,concise,observation,dialogue,interchangeable,provenEdit,untouched,rebuild:Object.freeze({tool:'motion_compose',request,made,tasks})});
 })();

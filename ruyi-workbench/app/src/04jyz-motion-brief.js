@@ -384,7 +384,7 @@ const RuyiMotionBrief=(()=>{
           ...(c.metrics?.footClearance?{footClearance:c.metrics.footClearance}:{}),
           ...(c.intent?{intentStatus:c.intent.status,intentScore:c.intent.score,reasons:c.intent.reasons}:{}),
           ...(c.reference?{referenceScore:c.reference.score,selectionScore:c.selectionScore}:{}),issues:c.issues.slice(0,2)}))};
-      if (auditionStep.row.differs) output.guidance.push('This workbench orders or scores these takes in another way than the engine. Show them to the user before choosing one.');
+      if (auditionStep.row.differs) output.guidance.push((auditionStep.row.differs.includes('report')?'A part of the engine report could not be used here.':'This workbench orders or scores these takes in another way than the engine.')+' Show them to the user before choosing one.');
       if (p.sequence) {
         output.audition.phases=phase.report(c);
         output.audition.measuredRef=master.ref;

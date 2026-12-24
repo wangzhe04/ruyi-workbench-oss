@@ -26,7 +26,7 @@ fs.writeFileSync(path.join(registry, 'kimodo.json'), JSON.stringify({
   run:{ cwd:root, command:process.execPath, args:['--version'] }
 }));
 const app = loadServerInternals(['RuyiHyperLink','resolveExternalMcpServers','mcpClients','mcpEntryFingerprint',
-  'RuyiMotionAssessment','RuyiMotionBrief','RuyiMotionIntent','toolCall','RuyiMotionCoach','RuyiMotionEvidence','RuyiMotionPolicy','RuyiMotionPhases','RuyiMotionSequence','RuyiMotionTiming',
+  'RuyiMotionAssessment','RuyiMotionLibrary','RuyiMotionBrief','RuyiMotionIntent','toolCall','RuyiMotionCoach','RuyiMotionEvidence','RuyiMotionPolicy','RuyiMotionPhases','RuyiMotionSequence','RuyiMotionTiming',
   'buildVolatileParts','buildBridgedCatalog','classifyToolPacks','invalidateToolboxCache',
   'mcpClientFingerprints','recordNodeContinuation','evaluateNodeToolEvidence','classifyNodeResumeRisk','flushWorkbenchLogs','ManagedMcp']);
 const link = app.RuyiHyperLink;
@@ -224,14 +224,22 @@ test('typed receipts require real hash evidence and scalar type and role fields'
   let i = 5;
   for (const change of [
     v => { v.rlink.checks = []; },
-    v => { delete v.rlink.artifacts[0].role; },
-    v => { v.rlink.artifacts[0].type = ['motion.clip']; },
+    v => { v.rlink.checks[0].status = ['passed']; },
+    v => { v.rlink.checks.push({name:'source_integrity',status:'not good'}); },
     v => { v.rlink.artifacts[0].sha256 = 'bad'; },
     v => { v.rlink.artifacts[0].path = v.files[0] = 'jobs/'+'f'.repeat(32)+'/01/motion.npz'; }
   ]) {
     const value = complete(String(i++).repeat(32));
     change(value);
     assert.equal((await status(value)).ok,false);
+  }
+  // A file whose role or type cannot be read is there, and nobody takes it for a main file.
+  for (const change of [v => { delete v.rlink.artifacts[0].role; }, v => { v.rlink.artifacts[0].type = ['motion.clip']; }]) {
+    const value = complete(sha('unnamed '+i++).slice(0,32)), context = contextFor(fs.mkdtempSync(path.join(root,'unnamed-')));
+    change(value);
+    const reply = await status(value,context);
+    assert.deepEqual([reply.rlink.state,reply.rlink.differs,reply.rlink.quality_gate],['done',['report'],'not_evaluated']);
+    assert.equal((await link.inspect({action:'library'},context,config)).total,0);
   }
 });
 
@@ -317,8 +325,11 @@ test('partial batches are never success, can only be selected explicitly and mus
     {quality:{mode:'per_candidate',attempts:2,targetAccepted:3,maxRootStepMetres:1}}]) assert.equal((await edit(invalid)).ok,false);
   const bad=structuredClone(partial);
   bad.rlink.artifacts[0].candidate=2;
-  assert.equal((await status(bad,context)).rlink.state,'invalid');
-  assert.equal((await link.inspect({action:'library'},context,config)).total,0);
+  const other=(await status(bad,context)).rlink;
+  assert.deepEqual([other.state,other.artifacts[0].candidate,other.differs],['partial',1,['report']],'the recorded number stays, with a warning');
+  const first=await status(bad,contextFor(fs.mkdtempSync(path.join(root,'partial-first-'))));
+  assert.deepEqual([first.ok,first.rlink.state,first.rlink.differs,first.rlink.quality_gate],[false,'partial',['report'],'fail']);
+  assert.equal(app.RuyiMotionEvidence.unprompted(first.rlink),false);
 });
 
 test('an automatic preview failure is partial even when every motion master passed its numerical checks',async()=>{
@@ -341,7 +352,9 @@ test('an automatic preview failure is partial even when every motion master pass
     assert.deepEqual(lib.items[0].reviewUnavailable,cause);
     assert.equal(lib.items[0].previews.length,0);
     batch.rlink.checks[1].candidate=2;
-    assert.equal((await status(batch,context)).rlink.state,'invalid');
+    assert.deepEqual((await status(batch,context)).rlink.reviewUnavailable,cause,'what cannot be read takes nothing away');
+    const first=(await status(batch,contextFor(fs.mkdtempSync(path.join(root,'review-first-'))))).rlink;
+    assert.deepEqual([first.state,first.reviewUnavailable,first.differs],['partial',undefined,['report']]);
   }
 });
 
@@ -495,8 +508,13 @@ test('verification-only reports bind the original asset to the new job without a
       artifacts:[{type:'editor.report',role:'report',bytes:128,sha256:sha('report'),path:file}]});
     v.rlink.checks.push({name:'editor_asset_reload',status:'passed'});
     const outcome=await status(v);
-    assert.equal(outcome.ok,expected,JSON.stringify(extra));
-    if (!expected) continue;
+    // The files are there either way. An asset that is not shown to be the right one, or a place that cannot be read, is left out.
+    assert.deepEqual([outcome.ok,outcome.rlink.differs],[true,expected?undefined:['report']],JSON.stringify(extra));
+    if (!expected) {
+      assert.equal(!!outcome.rlink.editor,!!extra);
+      for (const key of Object.keys(extra||{})) assert.equal(outcome.rlink.editor[key],undefined);
+      continue;
+    }
     assert.equal(outcome.rlink.editor.verifyOnlyId,prior);
     const {receipt}=await link.inspect({action:'inspect',run:outcome.rlink.run,query:'motion'},ctx,config);
     assert.deepEqual([receipt.editor.placement,receipt.editor.characterScale],[spot,extra?.characterScale??1.12]);
@@ -1152,7 +1170,9 @@ test('a shared model batch must bind its own ordered durations and account for e
   assert.deepEqual(items[0].promptBatch,{count:2,modelLoads:1,reuses:1,frames:[60,30],maxSeconds:900});
   assert(!JSON.stringify(items).includes('private data'));
   b.frames.reverse();
-  assert.equal((await status(value,context)).rlink.state,'invalid');
+  assert.deepEqual((await status(value,context)).rlink.promptBatch.frames,[60,30]);
+  const first=(await status(value,contextFor(fs.mkdtempSync(path.join(root,'batch-first-'))))).rlink;
+  assert.deepEqual([first.state,first.promptBatch,first.differs],['done',undefined,['report']]);
 });
 
 test('scene violations remain diagnostic and cannot be reused as a passed delivery or claim a different box',async()=>{
@@ -1189,7 +1209,8 @@ test('scene violations remain diagnostic and cannot be reused as a passed delive
     const changed=structuredClone(item);
     vary(changed);
     const ctx=contextFor(fs.mkdtempSync(path.join(root,'scene-')));
-    assert.equal((await status(changed,ctx)).rlink.state,'invalid');
+    const told=(await status(changed,ctx)).rlink;
+    assert.deepEqual([told.state,told.differs,told.artifacts[0].scene,app.RuyiMotionLibrary.reuseCandidate(told)],['done',['report'],undefined,false]);
   }
 });
 
@@ -1213,8 +1234,12 @@ test('negative analysis is diagnostic evidence, and can never claim a different 
   assert.equal(list.items[0].analysis.status,'failed');
   assert.deepEqual(list.items[0].analysis.issues[0].frames,[24,57]);
   analysis.status='passed';
-  assert.equal((await status(job,context)).rlink.state,'invalid');
-  assert.equal((await link.inspect({action:'library'},context,config)).items[0].analysis,undefined);
+  assert.equal((await status(job,context)).rlink.analysis.status,'failed');
+  assert.equal((await link.inspect({action:'library'},context,config)).items[0].analysis.status,'failed');
+  const first=(await status(job,contextFor(fs.mkdtempSync(path.join(root,'analyze-first-'))))).rlink;
+  assert.deepEqual([first.state,first.analysis,first.differs],['done',undefined,['report']],'a false pass is never shown');
+  job.rlink.artifacts[0].sourceSha256=sha('another take');
+  assert.equal((await status(job,contextFor(fs.mkdtempSync(path.join(root,'analyze-other-'))))).rlink.state,'invalid');
 });
 
 test('audition preserves feasibility before scores, binds each source and rejects a forged recommendation',async()=>{
@@ -1663,6 +1688,34 @@ async function controlled(work) {
     return await work(scoped,sent,statusById);
   } finally { client.tools=tools;client.callTool=call; }
 }
+
+test('a plan that stopped at a report nobody here could read goes on once a later build reads it',()=>controlled(async(c,sent,cache)=>{
+  const first=complete(sha('later-build').slice(0,32));
+  Object.assign(first.rlink.artifacts[0],{fidelity:'generated',skeleton:'somaskel77'});
+  const [a]=(await status(first,c)).rlink.artifacts, body={activity:'general',seconds:2,refs:[a.ref],budget:{generations:0,candidates:0,reviews:1}};
+  const engine=client.callTool;
+  let known;
+  client.callTool=async(name,args)=>{
+    const out=await engine(name,args);
+    if (name!=='motion_audition') return out;
+    known=structuredClone(out);
+    Object.assign(out.rlink.audition.candidates[0],{issues:[{metric:'wristOverbend',action:'review_wrist',value:3}],issueCount:1,eligible:false,status:'failed'});
+    return out;
+  };
+  const plan=await getBrief(body,c);
+  assert.equal(plan.next.tool,'motion_audition',JSON.stringify(plan));
+  const {run}=(await runner(plan,c)).rlink, unread=(await link.inspect({action:'inspect',run},c,config)).receipt;
+  assert.deepEqual([unread.state,unread.differs,unread.audition],['done',['report'],undefined]);
+  const halted=await getBrief({id:plan.briefId},c);
+  assert.deepEqual([halted.stage,halted.reasons,halted.next],['stop',['scope_changed'],undefined]);
+  // The same job, asked for again after the workbench was updated. No new job, and the same digest.
+  cache.set(known.id,known);
+  const count=sent.filter(s=>s.name!=='kimodo_status').length, read=(await status(known,c)).rlink;
+  assert.deepEqual([read.state,read.differs,read.digest,read.audition.recommendedIndex],['done',undefined,unread.digest,1]);
+  const on=await getBrief({id:plan.briefId},c);
+  assert.deepEqual([on.stage,on.next.tool],['review','kimodo_review'],JSON.stringify(on));
+  assert.equal(sent.filter(s=>s.name!=='kimodo_status').length,count);
+}));
 
 test('a timing repair consumes exactly one edit and preserves original and rollback evidence',()=>controlled(async(c,sent)=>{
   const first=complete(sha('timing-brief').slice(0,32));
@@ -3023,11 +3076,12 @@ test('a limb out of reach or a body in an obstacle is delivered with every miss 
     const {constraintWarnings}=await panel('hyperlink-body.js');
     assert.equal(constraintWarnings(made.rlink).length,codes.length);
   }
-  // The two checks belong to key poses. Elsewhere a failure still stops the receipt.
+  // The two checks belong to key poses. Elsewhere a failure is not understood: the files stay, nobody picks them alone.
   for (const check of [wall,far]) {
     const other=keyed(sha('other '+check[0]).slice(0,32),{more:[check]});
     other.rlink.operation='motion_compose';
-    assert.equal((await status(other,c)).rlink.state,'invalid');
+    const told=(await status(other,c)).rlink;
+    assert.deepEqual([told.state,told.quality_gate,told.differs,app.RuyiMotionEvidence.unprompted(told)],['done','fail',['report'],false]);
   }
 }));
 
@@ -3541,8 +3595,10 @@ test('craft notes beside space or joint checks never fail a receipt, reach the l
     };
     const {rlink}=await submit(make(key==='space'?'d1':'d2',craft));
     assert.deepEqual([rlink.state,rlink.delivery,rlink.settings],['done','engine_output',{unreal:false,[key]:asked}],key);
-    for (const bad of [true,{types:'burst'},{types:[]}])
-      assert.equal((await submit(make('d3',bad))).rlink.state,'invalid',key+JSON.stringify(bad));
+    for (const [i,bad] of [true,{types:'burst'},{types:[]}].entries()) {
+      const told=(await status(make('d3',bad),contextFor(fs.mkdtempSync(path.join(root,'craft-'+key+i))))).rlink;
+      assert.deepEqual([told.state,told.differs,told.settings.incomplete],['done',['report'],true],key+JSON.stringify(bad));
+    }
   }
   const plan=await read({action:'rebuild',ref:origin.artifacts[0].ref,replacement:replacement.artifacts[0].ref});
   const replays=plan.tasks.filter(t=>t.tool==='motion_compose');
@@ -3551,7 +3607,7 @@ test('craft notes beside space or joint checks never fail a receipt, reach the l
   assert(!fs.readdirSync(store).some(f=>/"craft"|cueFrame|PRIVATE/.test(fs.readFileSync(path.join(store,f),'utf8'))));
 });
 
-test('an edit without settings keeps its misses, malformed settings fail alone and newer ones are never reused',async()=>{
+test('an edit without settings keeps its misses, malformed and newer settings are never reused',async()=>{
   const {read,submit,base,a,patch,compose}=recoveryFixture();
   const origin=(await submit(base)).rlink, replacement=(await submit(patch)).rlink;
   const make=(id,settings,...checks)=>{
@@ -3560,15 +3616,19 @@ test('an edit without settings keeps its misses, malformed settings fail alone a
     cut.rlink.checks.push(...checks.map(name=>({name,status:'failed'})));
     return cut;
   };
-  for (const [i,bad] of [null,'bogus',[],true,0,{unreal:'yes'},{groundMetres:'0'},{craft:true},{craft:{types:'burst'}},{craft:{types:[]}}].entries())
-    assert.equal((await submit(make('b'+i,bad))).rlink.state,'invalid',JSON.stringify(bad));
+  const malformed=[];
+  for (const [i,bad] of [null,'bogus',[],true,0,{unreal:'yes'},{groundMetres:'0'},{craft:true},{craft:{types:'burst'}},{craft:{types:[]}}].entries()) {
+    const told=(await submit(make('b'+i,bad))).rlink;
+    assert.deepEqual([told.state,told.differs,app.RuyiMotionEvidence.unprompted(told)],['done',['report'],false],JSON.stringify(bad));
+    malformed.push(told.run);
+  }
   const clean=(await submit(make('d4'))).rlink, missed=(await submit(make('d5',undefined,'effector_targets'))).rlink;
   assert.deepEqual([clean.delivery,missed.state,missed.delivery],['engine_output','done','targets_unmet']);
   const newer=(await submit(make('d6',{unreal:false,laterOption:1}))).rlink;
   assert.deepEqual([newer.state,newer.delivery,newer.settings],['done','engine_output',{unreal:false,incomplete:true}]);
   const plan=await read({action:'rebuild',ref:origin.artifacts[0].ref,replacement:replacement.artifacts[0].ref});
   assert.deepEqual(plan.reused,[clean.run]);
-  assert.deepEqual(plan.tasks.filter(t=>t.reason==='delivery_unavailable' && t.state==='done').map(t=>t.run).sort(),[missed.run,newer.run].sort());
+  assert.deepEqual(plan.tasks.filter(t=>t.reason==='delivery_unavailable' && t.state==='done').map(t=>t.run).sort(),[missed.run,newer.run,...malformed].sort());
   // A later host may understand what an older one recorded as incomplete.
   const known=(await submit(make('d6',{unreal:false,craft:{types:['everyday']}}))).rlink;
   assert.deepEqual([known.state,known.run,known.artifacts.length],['done',newer.run,1]);
@@ -3584,12 +3644,12 @@ test('an incomplete record is completed only when every setting both readings kn
     // Still not everything is understood, so the first record stays.
     ['e3',{unreal:false,blender:false,groundMetres:0,laterOption:1},'done',{unreal:false,groundMetres:0,incomplete:true}],
     ['e4',{unreal:false,laterOption:1,otherOption:1},'done',{unreal:false,groundMetres:0,incomplete:true}],
-    ['e5',{unreal:true,groundMetres:0},'invalid'],
-    ['e6',{unreal:false,groundMetres:.01},'invalid'],
+    ['e5',{unreal:true,groundMetres:0},'warned'],
+    ['e6',{unreal:false,groundMetres:.01},'warned'],
     // A reading that understands everything cannot lack a setting that was recorded.
-    ['e7',{unreal:false},'invalid'],
-    ['e8',undefined,'invalid'],
-    ['e9',{unreal:true,groundMetres:0,laterOption:1},'invalid']
+    ['e7',{unreal:false},'warned'],
+    ['e8',undefined,'done',{unreal:false,groundMetres:0,incomplete:true}],
+    ['e9',{unreal:true,groundMetres:0,laterOption:1},'warned']
   ];
   for (const [id,next,state,settings] of cases) {
     const report=value=>{
@@ -3600,11 +3660,13 @@ test('an incomplete record is completed only when every setting both readings kn
     const old=(await submit(report(first))).rlink;
     assert.deepEqual([old.state,old.settings],['done',{unreal:false,groundMetres:0,incomplete:true}]);
     const now=(await submit(report(next))).rlink;
-    assert.equal(now.state,state,id);
-    if (state==='done') assert.deepEqual(now.settings,settings,id);
-    else {
-      assert.deepEqual(now.artifacts,[],id);
-      assert.equal((await submit(report(first))).rlink.state,'invalid',id);
+    // The files are the same, so the job stays. Two accounts that contradict each other are never settled by asking again.
+    assert.deepEqual([now.state,now.digest,now.artifacts],['done',old.digest,old.artifacts],id);
+    if (state==='done') assert.deepEqual([now.settings,now.differs],[settings,undefined],id);
+    else for (const next of [now,(await submit(report(first))).rlink,(await submit(report({unreal:false,groundMetres:0}))).rlink]) {
+      if (id==='e9' && !next.settings.incomplete) continue;
+      assert.deepEqual([next.settings,next.differs,next.quality_gate],[old.settings,['report'],'not_evaluated'],id);
+      assert(next.warnings.some(w=>w.kind==='assessment_differs'));
     }
   }
 });

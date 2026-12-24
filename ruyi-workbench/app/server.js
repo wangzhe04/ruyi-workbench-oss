@@ -40673,15 +40673,17 @@ const HyperLinkReceipts=(()=>{
   // The last step, for very many files with very long names: no display names, and main files first until the space is
   // used up. The rest keeps its place in the list, because a reference counts places, and its digest. Without a path it
   // can no longer be opened.
+  const withoutPath = a => ({ ref: a.ref, role: a.role, type: a.type, bytes: a.bytes, sha256: a.sha256, cut: true });
   function fewer(module, artifacts) {
-    let room = 80 * 1024;
+    // More than 128 files need room for the rows without a path.
+    let room = 80 * 1024 - Math.max(0, artifacts.length - 128) * 200;
     const kept = new Set();
     for (const mainFiles of [true, false]) for (const [i, a] of artifacts.entries()) {
       if (module.isMain(a) !== mainFiles) continue;
       room -= Buffer.byteLength(JSON.stringify(a));
       if (room >= 0) kept.add(i);
     }
-    return artifacts.map((a, i) => kept.has(i) ? a : { ref: a.ref, role: a.role, type: a.type, bytes: a.bytes, sha256: a.sha256, cut: true });
+    return artifacts.map((a, i) => kept.has(i) ? a : withoutPath(a));
   }
   // Some room is left for what a later check adds to the record.
   function fitting(module, item) {
@@ -40694,7 +40696,6 @@ const HyperLinkReceipts=(()=>{
   const delivered = row => row?.state==='done' || row?.state==='partial' && !!moduleOf(row.profile).partial(row);
   // Whether an answer describes other files, or another request, than the recorded delivery.
   // An invalid receipt keeps what it recorded before.
-  // A field that an older build did not record yet is no difference (module.digestBefore).
   // `module.words`: a component that is known by its declaration. After an update it may describe the same files in more
   // detail or name more of them. Its delivery is the bytes: every recorded file has to be there again with the same name,
   // size and digest. The record stays as it was written.
@@ -40704,9 +40705,61 @@ const HyperLinkReceipts=(()=>{
     const path = ![...(rows||[]), ...(now||[])].some(a => a.cut), all = new Set((now||[]).map(a => bytesOf(a, path)));
     return !!rows?.length && rows.every(a => all.has(bytesOf(a, path)));
   };
-  const sameFiles = (module, old, item) => item.digest === old.digest || !!old.digest && (module.digestBefore(item) === old.digest ||
-    !!module.words && again(old.state === 'invalid' ? old.invalidated : old.artifacts, item.artifacts));
-  const differs = (module, old, item) => !delivered(item) || !sameFiles(module, old, item) ||
+  // `module.byFiles`: a component whose reports are read in detail. A new version of it, or of the workbench, finds other
+  // details in the same finished job. Only another job, another file or another source ends such a record. For the rest the
+  // module has two words: `unclear` for a reading that had to leave something out, and `doubted`, which makes a record
+  // that a later reading contradicts out of a record.
+  const recorded = row => (row.state === 'invalid' ? row.invalidated : null) || row.artifacts || [];
+  // The same file in another list. A component so old that it sends no digests has only names.
+  const twin = (a, rows, names) => {
+    if (names) return rows.find(b => !!a.path && a.path === b.path);
+    const same = rows.filter(b => !!a.sha256 && a.sha256 === b.sha256 && a.bytes === b.bytes);
+    return same.find(b => a.path === b.path) || same.find(b => a.cut || b.cut);
+  };
+  function sameSources(old, item) {
+    const digests = row => new Set([...Object.values(row.sourceHashes||{}), ...(row.sources||[])].filter(v => digestPattern.test(v)));
+    const now = digests(item);
+    return Object.entries(old.sourceHashes||{}).every(([p, h]) => (item.sourceHashes?.[p]??h) === h) && (!now.size || [...digests(old)].every(h => now.has(h)));
+  }
+  const sameJob = (old, item) => (old.jobId ?? item.jobId) === item.jobId && sameSources(old, item) && (item.digest === old.digest ||
+    recorded(old).length > 0 && recorded(old).every(a => twin(a, item.artifacts, old.legacy || item.legacy)));
+  // Whether a later reading says again what was recorded. It may say more, and what it leaves out contradicts nothing.
+  const repeats = (a, b) => a === b || !!a && !!b && typeof a === 'object' && typeof b === 'object' && Array.isArray(a) === Array.isArray(b) &&
+    (!Array.isArray(a) || a.length === b.length) && Object.keys(a).every(k => repeats(a[k], b[k]));
+  const sameAccount = (module, old, item) => (old.state === 'invalid' ? old.execution_state || item.state : old.state) === item.state &&
+    ['operation','timeline','replaceRange','originDigest','scope'].every(k => old[k] === undefined || item[k] === undefined || repeats(old[k], item[k])) &&
+    (!item.sources || (old.sources||[]).every(s => item.sources.includes(s))) &&
+    recorded(old).every(a => { const b = twin(a, item.artifacts); return !b || Object.keys(a).every(k => ['ref','path','cut'].includes(k) || b[k] === undefined || repeats(a[k], b[k])); }) &&
+    (!old.settings || !item.settings || module.agrees(old.settings, item.settings) || !!item.settings.incomplete &&
+      Object.keys(old.settings).every(k => item.settings[k] === undefined || repeats(old.settings[k], item.settings[k])));
+  // The recorded files, each with what a later reading knows about it. A choice names the place in the list and the
+  // digest, so both stay as they were.
+  const reread = (old, item) => ({ artifacts: recorded(old).map(a => { const b = twin(a, item.artifacts); return b ? { ...b, ...(a.cut ? { ref: a.ref } : a) } : a; }), digest: old.digest });
+  // What a finished record becomes after another reading of the same files.
+  function retold(module, old, item) {
+    if (item.legacy) return old;
+    const kept = { created: old.created, updated: old.updated };
+    if (old.legacy) return { ...item, ...kept };
+    if (!sameAccount(module, old, item)) return old.contradicted ? old :
+      // Two clear accounts of the same files are never settled by repeating one of them.
+      { ...module.doubted(old), ...(module.unclear(item) ? {} : { contradicted: true }) };
+    // Made with more than was recorded, and nobody here knows with what.
+    if (item.settings?.incomplete && old.settings && !old.settings.incomplete) return { ...old, settings: { ...old.settings, incomplete: true } };
+    if (module.unclear(item) || old.contradicted) return old;
+    // Everything is understood now. A record that lacks something gets it, and one that carried a mark loses it.
+    const {differs:mark, ...known} = old, {differs:doubt, ...now} = item, better = module.unclear(old) || mark?.length && !doubt?.length;
+    return { ...known, ...now, ...(better ? doubt && { differs: doubt } : old), ...reread(old, item), ...kept };
+  }
+  // The files of a record that had ended are back.
+  function returned(module, old, item) {
+    if (!old.digest || !old.invalidated || old.legacy) return item;
+    const own = module.unclear(old) ? reread(old, item) : { artifacts: old.invalidated, digest: old.digest };
+    if (!old.contradicted && sameAccount(module, old, item)) return { ...item, ...own };
+    return { ...module.doubted(item), ...own, ...(old.contradicted || !module.unclear(item) ? { contradicted: true } : {}) };
+  }
+  const sameFiles = (module, old, item) => item.digest === old.digest || !!old.digest &&
+    !!module.words && again(old.state === 'invalid' ? old.invalidated : old.artifacts, item.artifacts);
+  const differs = (module, old, item) => module.byFiles ? !delivered(item) || !sameJob(old, item) : !delivered(item) || !sameFiles(module, old, item) ||
     (old.state === 'invalid' ? old.execution_state || item.state : old.state) !== item.state || !module.words &&
     ['operation','sources','sourceHashes','timeline','replaceRange','originDigest','scope'].some(k=>
       old[k]!==undefined && JSON.stringify(old[k])!==JSON.stringify(item[k])) ||
@@ -40714,7 +40767,7 @@ const HyperLinkReceipts=(()=>{
   async function put(module, dir, item, masterFailure=false, asked=0) {
     const file = path.join(dir, item.run + '.json');
     return runKeyedChain(writers, file, async () => {
-      let old = await read(dir, item.run + '.json');
+      let old = await read(dir, item.run + '.json'), digest;
       if (old === damaged) old = null;
       if (old && (old.identity !== item.identity || old.profile !== item.profile)) throw Error('receipt identity changed');
       // A shortened record is compared with, and replaced by, an answer shortened in the same way.
@@ -40726,24 +40779,29 @@ const HyperLinkReceipts=(()=>{
         // The component compares every file with its own seal before it answers. An answer requested after the damage
         // was seen that names the recorded files again shows that they are back. A late answer shows nothing, and
         // two different accounts of the same files are never settled by repeating one of them.
-        if (!item.verifiedAt || asked < old.updated || old.contradicted || old.digest && differs(module, old, item)) return old;
+        if (!item.verifiedAt || asked < old.updated || old.contradicted && (!module.byFiles || old.contradicted === 'sources') ||
+            old.digest && differs(module, old, item)) return old;
         // Choices name the recorded digest, so the recorded list comes back as it was.
-        if (old.digest && item.digest !== old.digest && old.invalidated) Object.assign(item, { artifacts: old.invalidated, digest: old.digest });
+        if (module.byFiles) { item = returned(module, old, item); if (item.digest === old.digest) digest = old.digest; }
+        else if (old.digest && item.digest !== old.digest && old.invalidated) Object.assign(item, { artifacts: old.invalidated, digest: old.digest });
       } else if (delivered(old) && (['invalid','failed','cancelled'].includes(item.state) || delivered(item) && differs(module, old, item))) {
         item = { ...old, state: 'invalid', invalidated: old.artifacts, artifacts: [], checks: [{ name: 'artifact_integrity', status: 'failed' }],
-          ...(delivered(item) && item.digest === old.digest ? { contradicted: true } : {}) };
+          ...(delivered(item) && item.digest === old.digest ? { contradicted: module.byFiles ? 'sources' : true } : {}) };
       } else if (old && ['done', 'partial', 'failed', 'cancelled'].includes(old.state)) {
         // A plan may only rely on a cached side branch after the component
         // rehashed it. Never advance the watermark for a late progress packet.
         if (delivered(old) && delivered(item)) {
-          const fresh=item.verifiedAt>(old.verifiedAt||0);
-          // The digest matches, so this is the same report read by a host that understands all of it.
-          const learned=old.settings?.incomplete && item.settings && !item.settings.incomplete;
-          if (fresh) old.verifiedAt=item.verifiedAt;
-          if (learned) old.settings=item.settings;
-          const assessed = item.quality_gate && (!old.quality_gate || old.quality_gate!=='fail' && item.quality_gate==='fail');
-          if (assessed) Object.assign(old,{execution_state:item.state,quality_gate:item.quality_gate,conflicts:item.conflicts,warnings:item.warnings});
-          if (fresh || learned || assessed) await saveReceipt(file,old);
+          let next = item.quality_gate && (!old.quality_gate || old.quality_gate!=='fail' && item.quality_gate==='fail') ?
+            { ...old, execution_state:item.state, quality_gate:item.quality_gate, conflicts:item.conflicts, warnings:item.warnings, ...(item.differs ? { differs:item.differs } : {}) } : old;
+          if (module.byFiles) {
+            const now = retold(module, next, item), small = row => Buffer.byteLength(JSON.stringify(row)) <= limit - 64;
+            // A record that is only longer than it may be keeps what it says. One that was not understood is worth shortening.
+            const placed = small(now) || !module.unclear(next) ? now : { ...fitting(module, now), digest: now.digest };
+            if (small(placed)) next = placed;
+          }
+          if (item.verifiedAt>(old.verifiedAt||0)) next = { ...next, verifiedAt:item.verifiedAt };
+          if (next !== old && JSON.stringify(next) !== JSON.stringify(old)) await saveReceipt(file,next);
+          return next;
         }
         return old;
       }
@@ -40753,7 +40811,7 @@ const HyperLinkReceipts=(()=>{
       if (old?.operation && !item.operation) item.operation = old.operation;
       item.created = old?.created || Date.now();
       item.updated = Date.now();
-      item = fitting(module, item);
+      item = { ...fitting(module, item), ...(digest ? { digest } : {}) };
       await saveReceipt(file,item);
       return item;
     });
@@ -40792,20 +40850,32 @@ const HyperLinkReceipts=(()=>{
     return [...text].length > max ? [...text].slice(0, max - 1).join('') + '\u2026' : text;
   }
   function compact(module, link, run, identity) {
-    const artifacts = (Array.isArray(link.artifacts) ? link.artifacts : []).slice(0, 128)
-      .map((a,i) => module.artifact(baseArtifact(a, i, run), a, link));
-    const checks = (Array.isArray(link.checks) ? link.checks : []).slice(0, 24)
-      .filter(c => typeof c?.name === 'string' && token.test(c.name) && typeof c.status === 'string' && token.test(c.status))
+    const files = Array.isArray(link.artifacts) ? link.artifacts : [], said = Array.isArray(link.checks) ? link.checks : [];
+    const readable = c => typeof c?.name === 'string' && token.test(c.name) && typeof c.status === 'string' && token.test(c.status);
+    // Every file counts and every check is looked at. What finds no place in the record, or lies where this build does not
+    // look, keeps its size and digest. Without a path it can never be opened. Main files have their place first.
+    const main = a => Number(module.isMain(a||{}));
+    const placed = new Set((module.byFiles && files.length > 128 ? [...files.keys()].sort((a, b) => main(files[b]) - main(files[a])) : [...files.keys()]).slice(0, 128));
+    const listed = i => placed.has(i) && (!module.byFiles || module.path(files[i]?.path));
+    const artifacts = (module.byFiles ? files : files.slice(0, 128)).map((a, i) => {
+      const row = baseArtifact(a, i, run);
+      return listed(i) ? module.artifact(row, a, link) : withoutPath({ ...row, bytes: a.bytes, sha256: a.sha256 });
+    });
+    // A failed proof of the files is never the one that finds no place.
+    const weight = c => !module.byFiles || !module.proof(c) ? 0 : failing(c) ? 2 : 1;
+    const chosen = module.byFiles && said.length > 24 ? new Set([...said].filter(readable).sort((a, b) => weight(b) - weight(a)).slice(0, 24)) : new Set(said.slice(0, 24));
+    const checks = said.filter(c => chosen.has(c)).filter(readable)
       .map(c => ({ name: c.name, status: c.status, ...(module.words && c.status !== 'passed' && sentence(c.reason, 300) ? { reason: sentence(c.reason, 300) } : {}) }));
     // The digest is about files. Another title for the same file is not another delivery.
     const item = { schema, run, identity, profile: link.profile, state: 'done', artifacts, checks,
       digest: sha(JSON.stringify(module.words ? artifacts.map(({ name, ...a }) => a) : artifacts)) };
     if (Array.isArray(link.sources)) item.sources = link.sources.slice(0, 128)
       .map(s => module.path(s) ? s : digestPattern.test(s?.sha256) ? s.sha256 : null).filter(Boolean);
+    if (module.byFiles && (said.length > 24 || files.some((_, i) => !listed(i)))) item.unlisted = true;
     module.receipt(item, link);
     // A negative result is valid diagnostic evidence. Keep the measured
     // issue, never turn a failed constraint into a positive delivery check.
-    if (module.broken(checks, link.operation, link).length) item.state = 'invalid';
+    if (module.broken(module.byFiles ? said.filter(readable) : checks, link.operation, link).length) item.state = 'invalid';
     return item;
   }
   // A timeline in milliseconds, as a component reports it. Text and speakers are not kept.
@@ -40851,10 +40921,8 @@ const HyperLinkReceipts=(()=>{
     onShelf(a) { return this.isMain(a); },
     partial: row => row.artifacts?.some(a => a.role === 'master'),
     agrees: (old, now) => JSON.stringify(old) === JSON.stringify(now),
-    // The digest that a build before the last change of artifact() would have written for these files, or nothing.
-    digestBefore: () => undefined,
-    // The digest of a receipt covers these fields. Whoever adds one here or in a module also needs digestBefore, or the
-    // next status call turns every recorded job into a changed one.
+    // The digest of a receipt covers these fields. In a module that is neither `words` nor `byFiles`, one more field here
+    // turns every recorded job into a changed one at its next status call.
     artifact(row, a) {
       fileFields(this, row, a);
       sizes(row, a, ['bytes','fps','frames','startMs','durationMs','width','height']);
@@ -42053,8 +42121,10 @@ const RuyiMotionTiming=(()=>{
         v.status!==(v.reason==='accepted'?'applied':'reverted')) return;
     return v;
   }
+  // 'source': made from another file than the job says. false: the parts do not fit together.
   function reconcile(row,link,check) {
-    const tagged=link.artifacts.filter(a=>a.timeMap!==undefined);
+    const tagged=link.artifacts.filter(a=>a.timeMap!==undefined), from=row.sources?.length===1 && (row.sourceHashes?.[row.sources[0]]||row.sources[0]);
+    if (tagged.some(a=>typeof a.sourceSha256==='string' && /^[a-f0-9]{64}$/.test(from) && a.sourceSha256!==from)) return 'source';
     if (!tagged.length && link.settings?.timeMap===undefined) return check('time_map_guard');
     const settings=row.settings, master=row.artifacts.find(a=>a.timeMap);
     if (row.operation!=='motion_compose' || tagged.length!==1 || !master || master.role!=='master' ||
@@ -42995,6 +43065,8 @@ const RuyiMotionAssessment=(()=>{
   }
   // Compact generation summaries and detailed diagnostic evidence both
   // require matching producer checks. A score never overrides a hard gate.
+  // False only for other files or sources. Whatever else does not fit together is no evidence: it is left out, and the
+  // job stays done with a warning ('report').
   function reconcile(row,link,limits,evidence) {
     const generated=row.operation==='kimodo_generate', diagnostic=row.operation==='motion_analyze';
     const editing=['motion_compose','motion_loop','motion_keyframe'].includes(row.operation);
@@ -43003,23 +43075,27 @@ const RuyiMotionAssessment=(()=>{
       const found=row.checks.filter(c=>c.name===name);
       return status?found.length===1 && found[0].status===status:found.length===0;
     };
-    if (!RuyiMotionTiming.reconcile(row,link,check)) return false;
-    const differs=new Set();
+    const differs=new Set(row.differs), doubt=(rows=[],...keys)=>{
+      differs.add('report');
+      for (const r of rows) for (const k of r?keys:[]) delete r[k];
+    };
+    const timed=RuyiMotionTiming.reconcile(row,link,check);
+    if (timed==='source') return false;
+    if (!timed) doubt();
     if (row.operation==='motion_audition') {
-      const a=row.artifacts[0];
-      if (row.artifacts.length!==1 || a.type!=='motion.audition' || a.role!=='metadata' ||
-          a.path!=='jobs/'+row.jobId+'/audition.json' || !bound(link)) return false;
+      if (!row.artifacts.some(a=>a.type==='motion.audition' && a.role==='metadata' &&
+          a.path==='jobs/'+row.jobId+'/audition.json') || !bound(link)) return false;
       const read=audition(link,limits,evidence.sameSettings,differs);
       if (read) row.audition=read;
       // Words this build does not know, or a report that contradicts itself: no evidence, and no reason to lose the job.
       else { differs.clear(); differs.add('report'); }
       if (read && !check('audition_constraints',read.status)) differs.add('count');
-    } else if (link.audition!==undefined || !check('audition_constraints')) return false;
-    for (const [i,file] of link.artifacts.entries()) {
+    } else if (link.audition!==undefined || !check('audition_constraints')) doubt();
+    for (const [i,file] of link.artifacts.slice(0,row.artifacts.length).entries()) {
       for (const key of ['space','biomechanics','sceneSummary','spaceSummary']) {
         if (file[key]===undefined) continue;
         if (!row.artifacts[i]?.[key] || file.role!=='master' || file.type!=='motion.clip' ||
-            !(key==='biomechanics'?generated||editing:key==='space'?editing:generated)) return false;
+            !(key==='biomechanics'?generated||editing:key==='space'?editing:generated)) doubt([row.artifacts[i]],key);
       }
     }
     for (const k of ['space','scene']) {
@@ -43028,26 +43104,26 @@ const RuyiMotionAssessment=(()=>{
       const report=diagnostic?row.analysis?.[k]:masters[0]?.[k];
       if (generated && delivered.length) {
         if (delivered.length!==masters.length || delivered.some(m=>m[k+'Summary'].status!=='passed') ||
-            !check(k+'_constraints','passed')) return false;
-      } else if (!check(k+'_constraints',report?.status)) return false;
+            !check(k+'_constraints','passed')) doubt(masters,k+'Summary');
+      } else if (!check(k+'_constraints',report?.status)) doubt([diagnostic?row.analysis:masters[0]],k);
       if (editing && (link.settings?.[k]!==undefined || report)) {
-        if (masters.length!==1 || !row.settings?.[k] || !space(report,0,masters[0].frames,row.settings[k],evidence.sameSettings)) return false;
+        if (masters.length!==1 || !row.settings?.[k] || !space(report,0,masters[0].frames,row.settings[k],evidence.sameSettings)) doubt(masters,k);
       }
     }
-    const bio=diagnostic?row.analysis?.biomechanics:masters[0]?.biomechanics;
-    if (!check('biomechanics_limits',bio?.status==='measured'?undefined:bio?.status)) return false;
-    if (generated && (bio || masters.some(m=>m.biomechanics))) {
+    const bio=diagnostic?row.analysis?.biomechanics:masters[0]?.biomechanics, measured=diagnostic?[row.analysis]:masters;
+    if (!check('biomechanics_limits',bio?.status==='measured'?undefined:bio?.status)) doubt(measured,'biomechanics');
+    else if (generated && (bio || masters.some(m=>m.biomechanics))) {
       if (!bio || masters.some(m=>!m.biomechanics?.eligible || m.biomechanics.status!==bio.status ||
-        m.biomechanics.activity!==bio.activity || m.biomechanics.style!==bio.style)) return false;
-      if (!row.promptBatch) {
+        m.biomechanics.activity!==bio.activity || m.biomechanics.style!==bio.style)) doubt(measured,'biomechanics');
+      else if (!row.promptBatch) {
         row.ranking=ranking(link.ranking,masters,differs);
         if (!row.ranking) { delete row.ranking; differs.add('report'); }
-      } else if (link.ranking!==undefined) return false;
-    } else if (link.ranking!==undefined && row.operation!=='kimodo_score') return false;
+      } else if (link.ranking!==undefined) doubt();
+    } else if (link.ranking!==undefined && row.operation!=='kimodo_score') doubt();
     if (editing && (bio || link.settings?.biomechanics!==undefined || link.settings?.repairBiomechanics)) {
       const policy=row.settings?.biomechanics;
       if (!bio || !policy || (policy.activity??'general')!==bio.activity || (policy.style??'neutral')!==bio.style ||
-          !!policy.limits?.some(r=>r.kind==='hard')!==(bio.status!=='measured')) return false;
+          !!policy.limits?.some(r=>r.kind==='hard')!==(bio.status!=='measured')) doubt(masters,'biomechanics');
     }
     if (differs.size) row.differs=['order','recommendation','score','count','report'].filter(k=>differs.has(k));
     return true;
@@ -43822,20 +43898,33 @@ const RuyiMotionEvidence=(()=>{
   // checks decide, so a receipt without settings or an older record says the same.
   const missed=row=>Object.entries(needs).filter(([name,code])=>row?.delivery===code || posed.includes(row?.operation) &&
     Array.isArray(row.checks) && row.checks.some(c=>c?.name===name && c.status!=='passed')).map(([,code])=>code);
-  // A failed finding is measured and kept when it comes from one of these operations. The same name from
-  // another operation contradicts itself. Only failed proof of the files themselves ends a receipt.
+  // A failed finding is measured and kept. These operations are known to report it. The same name from another operation,
+  // or a status that is no measurement, is not understood here. Only failed proof of the files themselves ends a receipt.
   const shaped=['motion_analyze','motion_loop','motion_compose'];
   const findings={scene_constraints:shaped,space_constraints:shaped,biomechanics_limits:shaped,audition_constraints:['motion_audition'],
     time_map_guard:['motion_compose'],analysis_limits:['motion_analyze'],effector_targets:posed,
     limb_reach:reaching,body_clearance:reaching,numerical_quality:[]};
   const integrity=/(?:^|_)integrity$|_unchanged$|_asset_reload$/;
   const bad=c=>['failed','invalid'].includes(c?.status);
+  const proof=c=>integrity.test(c?.name);
+  const broken=checks=>checks.filter(c=>bad(c) && proof(c)).map(c=>c.name);
   // A cut or a loop of a whole scene is measured like the scene.
-  const broken=(checks,operation,link)=>{
+  const misplaced=(checks,operation,link)=>{
     const made=link?.artifacts?.some?.(a=>a?.type==='motion.scene')?'motion_scene':operation;
-    return checks.filter(c=>bad(c) && (integrity.test(c.name) ||
-      Object.hasOwn(findings,c.name) && (c.status==='invalid' || !findings[c.name].includes(made)))).map(c=>c.name);
+    return checks.some(c=>bad(c) && Object.hasOwn(findings,c.name) && (c.status==='invalid' || !findings[c.name].includes(made)));
   };
+  const parts=['order','recommendation','score','count','report'];
+  // The report says something that this build does not know or that does not fit together. That part is no evidence.
+  function doubt(row) { row.differs=parts.filter(k=>k==='report' || row.differs?.includes(k)); }
+  const unclear = row => !!row.legacy || !!row.settings?.incomplete || !!row.differs?.includes('report');
+  // A later account of the same files contradicts the recorded one. The record stays, nothing is approved on it any more.
+  function doubted(row) {
+    const next={...row};
+    doubt(next);
+    next.warnings=[...(row.warnings||[]).filter(w=>w.kind!=='assessment_differs'),{kind:'assessment_differs',parts:next.differs}].slice(-24);
+    if (next.quality_gate!=='fail') next.quality_gate='not_evaluated';
+    return next;
+  }
   // Failed checks of a newer engine. They have no code here, so they are passed on by name.
   const unfamiliar=row=>(Array.isArray(row?.checks)?row.checks:[]).filter(c=>bad(c) && !integrity.test(c.name) &&
     !Object.hasOwn(findings,c.name)).map(c=>c.name);
@@ -43861,14 +43950,15 @@ const RuyiMotionEvidence=(()=>{
   // A take nobody named must come from a job that met its own checks and whose
   // settings are all understood here. Anything else is used only by its ref.
   // A job for several cars in which one take did not fit is for somebody who looks at the takes.
-  const unprompted=row=>!!row && !row.settings?.incomplete && !missed(row).length && !unfamiliar(row).length &&
+  // The same holds where the report of the engine and this build do not agree.
+  const unprompted=row=>!!row && !row.settings?.incomplete && !row.differs?.length && !missed(row).length && !unfamiliar(row).length &&
     !row.checks?.some(c=>c?.name==='fit_takes' && c.status!=='passed');
   const unclearNote=list=>list.join(', ')+': made with settings this workbench does not know. It can be previewed and imported, '+
     'but not rebuilt here. Say so before the user relies on it.';
   const known=new Set(['alignHeading','stabilizeFeet','blender','unreal','repair','repairSeams','lockFeet','repairScene','scene','space',
     'biomechanics','repairBiomechanics','rootMotion','loopMode','groundMetres','timeMap','phaseSearchFrames','searchFrames',
     'expectedFrames','blendFrames','loopBlendFrames','targets','craft']);
-  function settings(input) {
+  function settings(input,unclear=()=>{}) {
     if (!input || typeof input!=='object' || Array.isArray(input)) return;
     const out={};
     let unknown=false;
@@ -43887,10 +43977,12 @@ const RuyiMotionEvidence=(()=>{
           k==='expectedFrames' && integer(v,3,3600) ||
           ['blendFrames','loopBlendFrames'].includes(k) && integer(v,3,120) ||
           k==='targets' && validTargets(v)) out[k]=v;
-      else if (known.has(k)) return;
-      // A newer engine may report more. The take stays usable, but nothing here
-      // can repeat it or tell what else it depends on.
-      else unknown=true;
+      // A newer engine may report more, or a known option with a value that is new. The take stays usable, but nothing
+      // here can repeat it or tell what else it depends on.
+      else {
+        unknown=true;
+        if (known.has(k)) unclear();
+      }
     }
     return unknown?{...out,incomplete:true}:out;
   }
@@ -43926,6 +44018,9 @@ const RuyiMotionEvidence=(()=>{
       repairSeams:v.repairSeams===true,contactEvidence:metricsView(v).contactEvidence,before:metricsView(v.before),
       after:metricsView(v.after),delivered:metricsView(v.delivered)};
   }
+  // Whether the report is about another project or other files than the request asked for.
+  const otherPlayback=(v,row,submitted)=>!!submitted && (v?.project!==submitted.project || !!submitted.actions?.some(a=>
+    !row.sources?.includes(a?.source) || submitted.expectedSources?.[a.source]!==row.sourceHashes?.[a.source]));
   function playback(v,row,submitted) {
     if (!v || v.engine!=='godot' || !/^RuyiSet_[0-9a-f]{32}$/.test(v.asset) || v.reloaded!==true ||
         !sha(v.revision) || !sha(v.sha256) || !sha(v.profile) || !integer(v.bytes,1,2**40) ||
@@ -43936,7 +44031,7 @@ const RuyiMotionEvidence=(()=>{
         !Array.isArray(v.sourceAssets) || v.sourceAssets.length!==v.names.length ||
         !Array.isArray(v.seams) || v.transitions!==v.names.length-1 || v.transitions!==v.seams.length ||
         !row.checks.some(c=>c.name==='editor_asset_reload' && c.status==='passed') ||
-        row.artifacts.length!==1 || row.artifacts[0].type!=='editor.report' ||
+        !row.artifacts.some(a=>a.type==='editor.report') ||
         !row.sources?.length || !row.sources.every(p=>/^jobs\/[a-f0-9]{32}\/editor\.json$/.test(p) && sha(row.sourceHashes?.[p])) ||
         submitted && (v.project!==submitted.project || v.blendFrames!==(submitted.blendFrames??6) ||
           submitted.actions?.length!==v.names.length || new Set(submitted.actions.map(a=>a.source)).size!==row.sources.length)) return;
@@ -43970,7 +44065,7 @@ const RuyiMotionEvidence=(()=>{
       'previewMs','analysisMs','editorMs','validationMs','totalMs']),rounds,
       firstPreviewMs:finite(v.firstPreviewMs,0,v.totalMs)?v.firstPreviewMs:null};
   }
-  return Object.freeze({profile,loop,targets,analysis,settings,agrees,sameSettings,repair,playback,timing,scene,sceneRequest,validTargets,promptBatch,facing,missed,broken,unfamiliar,revised,settled,unmetNote,unprompted,unclearNote});
+  return Object.freeze({profile,loop,targets,analysis,settings,agrees,sameSettings,repair,playback,otherPlayback,timing,scene,sceneRequest,validTargets,promptBatch,facing,missed,proof,broken,misplaced,doubt,doubted,unclear,unfamiliar,revised,settled,unmetNote,unprompted,unclearNote});
 })();
 
 // Compile a bounded, user-authored motion brief before costly work. A
@@ -45612,7 +45707,7 @@ const RuyiMotionBrief=(()=>{
           ...(c.metrics?.footClearance?{footClearance:c.metrics.footClearance}:{}),
           ...(c.intent?{intentStatus:c.intent.status,intentScore:c.intent.score,reasons:c.intent.reasons}:{}),
           ...(c.reference?{referenceScore:c.reference.score,selectionScore:c.selectionScore}:{}),issues:c.issues.slice(0,2)}))};
-      if (auditionStep.row.differs) output.guidance.push('This workbench orders or scores these takes in another way than the engine. Show them to the user before choosing one.');
+      if (auditionStep.row.differs) output.guidance.push((auditionStep.row.differs.includes('report')?'A part of the engine report could not be used here.':'This workbench orders or scores these takes in another way than the engine.')+' Show them to the user before choosing one.');
       if (p.sequence) {
         output.audition.phases=phase.report(c);
         output.audition.measuredRef=master.ref;
@@ -46392,6 +46487,8 @@ Object.assign(RuyiHyperLink, (() => {
 
   // ---- calling a component ----
   const progressOf = r => Number.isFinite(r.progress) && r.progress >= 0 && r.progress <= 1 ? { progress: Math.round(r.progress*100)/100 } : {};
+  const inFull = (row, kept) => ({ ...row, digest: kept.digest, created: kept.created, updated: kept.updated, reduced: kept.reduced,
+    ...(kept.differs ? { differs: kept.differs, warnings: kept.warnings, quality_gate: kept.quality_gate } : {}) });
   // One answer of a component about one job as a receipt. `base` says which job of whom it is.
   function readAnswer(module, result, base, {toolRow,name,args,part,stage,queue}) {
     const done = result.state === 'done' || result.state==='partial';
@@ -46785,8 +46882,9 @@ Object.assign(RuyiHyperLink, (() => {
         try {
           const raw = await client.callTool(tool, value);
           const result = ['submit','status','cancel'].includes(spec?.role) ? ending(module, settled(raw)) : raw;
-          if (spec?.role === 'info') {
-            connection.snapshot = result?.ok ? computeSnapshot(result.compute) : null;
+          // Another question of this kind says nothing about the card.
+          if (spec?.role === 'info' && result?.compute !== undefined) {
+            connection.snapshot = result.ok ? computeSnapshot(result.compute) : null;
             // A job can predate our first authorized capability query.
             for (const owner of [...activeCalls.values(), ...pendingGpu.values()]) {
               if (owner.connection === connection) owner.guarded = !!connection.snapshot;
@@ -46899,7 +46997,7 @@ Object.assign(RuyiHyperLink, (() => {
       try {
         const kept = await put(module, dir, row, false, asked);
         // The caller still gets everything the component measured, under the digest of the shortened record.
-        return kept.reduced && kept.state === row.state ? { ...row, digest: kept.digest, created: kept.created, updated: kept.updated, reduced: kept.reduced } : kept;
+        return kept.reduced && kept.state === row.state ? inFull(row, kept) : kept;
       } catch { return { ...row, recorded: false }; }
     };
     const base = id => ({ schema, identity: ownerOf(id), profile: module.id, run: runFor(id), jobId: id, ...(submits ? { operation: name } : {}) });
@@ -47056,7 +47154,7 @@ Object.assign(RuyiHyperLink, (() => {
     if (dir && received === 'invalid' && module.adopts) for (const copy of await studio.records(dir, id).catch(() => []))
       if (copy.run !== row.run && delivered(copy) && !!copy.scope === !!part)
         await put(module, dir, { ...base(id), identity: copy.identity, run: copy.run, state: 'invalid' }).catch(() => {});
-    if (row.state !== received && row.state !== 'invalid') return problem('stale_response', 'Engine state conflicts with the recorded terminal job.', {id, rlink: view(row)});
+    if (row.state !== received && row.state !== 'invalid' && !(delivered(row) && delivered(told))) return problem('stale_response', 'Engine state conflicts with the recorded terminal job.', {id, rlink: view(row)});
     const pending = ['running', 'cancelling'].includes(row.state);
     const rlink = { ...view(row), ...(pending ? { reason, ...(statusTool ? { resume: resume(id, part?.args) } : {}) } : {}) };
     const notes = advice(link);
@@ -47749,6 +47847,31 @@ const RuyiMotionLibrary=(()=>{
   const {schema,token,digestPattern,bounded,problem,short,delivered,maxMs}=HyperLinkReceipts, {resolveRef}=HyperLinkTimeline;
   // jobs/<job>/…  or motions/<job>/… inside the studio of the engine.
   const safePath = p => typeof p === 'string' && /^(jobs|motions)\/[0-9a-f]{32}\/(?:[0-9]{2}\/)?[a-zA-Z0-9_-]{1,60}(?:\.[a-zA-Z0-9_-]{1,16}){1,3}$/.test(p);
+  // Only wrong files or another job make a report useless. What this build does not know in it is left out or kept
+  // without a path, and the rest counts.
+  const ownFile = (p,id) => typeof p==='string' && p.length<=1024 && p.startsWith('jobs/'+id+'/') && !p.split('/').some(part=>!part || part==='.' || part==='..');
+  function manifest(status) {
+    const link = status.rlink;
+    const files = status.files;
+    if (!Array.isArray(files) || files.length > 512 || new Set(files).size !== files.length) return null;
+    if (link === undefined) {
+      if (files.length > 128 || !files.every(p => safePath(p) && p.split('/')[1] === status.id)) return null;
+      // v1.1.0 names are useful for navigation, never for a verified edit.
+      return { profile: 'motion', artifacts: files.map(p => ({
+        path: p, type: p.endsWith('/motion.npz') ? 'motion.clip' : p.endsWith('/motion.json') ? 'motion.proxy' : 'file',
+        role: p.endsWith('/motion.json') ? 'proxy' : 'unknown'
+      })), checks: [{ name: 'artifact_integrity', status: 'not_verified' }], legacy: true };
+    }
+    if (link?.schema !== schema || link.profile !== 'motion' || !Array.isArray(link.artifacts) ||
+        (!files.length && link.operation !== 'kimodo_score') ||
+        link.artifacts.length !== files.length || !Array.isArray(link.checks) ||
+        // What a proof of the files says has to be readable.
+        link.checks.some(c => RuyiMotionEvidence.proof(c) && (typeof c.status !== 'string' || !token.test(c.status))) ||
+        (files.length && !link.checks.some(c => c?.name === 'artifact_integrity' && c.status === 'passed')) ||
+        !link.artifacts.every((a, i) => a?.path === files[i] && (safePath(a.path) ? a.path.split('/')[1] === status.id : ownFile(a.path,status.id)) &&
+          bounded(a.bytes, 2 ** 40) && a.bytes > 0 && typeof a.sha256 === 'string' && digestPattern.test(a.sha256))) return null;
+    return link;
+  }
   const bodyParts = new Set(['fullbody','upper-body','lower-body','left-arm','right-arm','left-hand','right-hand','left-leg','right-leg','head']);
   const metricKeys = ['maxRootStepMetres','peakRotationDegrees','maxContactStepMetres','contactPairs','contactChannelPairs',
     'maxContactDriftMetres','maxContactPathMetres','maxContactNetMetres','maxPenetrationMetres','minFootHeightMetres','groundMetres',
@@ -47896,7 +48019,7 @@ const RuyiMotionLibrary=(()=>{
   }
   // A finished take that can stand in a new edit without a second look at what made it.
   function reuseCandidate(row) {
-    return row?.state==='done' && row.quality_gate!=='fail' && !row.scope && !row.legacy && !row.settings?.incomplete &&
+    return row?.state==='done' && row.quality_gate!=='fail' && !row.scope && !RuyiMotionEvidence.unclear(row) &&
       row.delivery!=='time_map_reverted' && !RuyiMotionEvidence.missed(row).length && row.artifacts?.length>0 &&
       row.artifacts.every(a=>digestPattern.test(a.sha256)) &&
       row.checks?.some(c=>c.name==='artifact_integrity' && c.status==='passed');
@@ -48215,7 +48338,7 @@ const RuyiMotionLibrary=(()=>{
     return edit?.source===old.a.path && next.row.sourceHashes?.[old.a.path]===old.a.sha256?edit:null;
   };
   const untouched=(a,spans,lo,hi)=>a.fps===30 && spans.every(s=>missesEdit(s,lo,hi));
-  return Object.freeze({safePath,bodyParts,metricKeys,metricsView,qualityView,qualityLimits,shows,companion,belongs,sceneOf,proposal,patchPlan,reuseCandidate,
+  return Object.freeze({safePath,manifest,bodyParts,metricKeys,metricsView,qualityView,qualityLimits,shows,companion,belongs,sceneOf,proposal,patchPlan,reuseCandidate,
     influenceRanges,candidates,concise,observation,dialogue,interchangeable,provenEdit,untouched,rebuild:Object.freeze({tool:'motion_compose',request,made,tasks})});
 })();
 
@@ -48225,7 +48348,7 @@ const RuyiMotionLibrary=(()=>{
 // tool that is missing in the table below is still waited for and recorded.
 const RuyiMotionModule=core=>{
   const {schema,token,digestPattern,idPattern,bounded,problem,fileFields,sizes,delivered,resolveRef,files}=core;
-  const {safePath,bodyParts,metricKeys,metricsView,qualityView,qualityLimits}=RuyiMotionLibrary, library=RuyiMotionLibrary;
+  const {safePath,bodyParts,metricKeys,metricsView,qualityView,qualityLimits}=RuyiMotionLibrary, library=RuyiMotionLibrary, {proof,broken,unclear,doubt,doubted}=RuyiMotionEvidence;
   // Existing animation: shown only while the connected engine offers the import.
   const assetGuide = "Check kimodo_info for inbox, paths and actual tools. Read motion_guide topics=['engine'] to choose a workflow and topics=['assets'] for animation files. "
     + 'Sample a granted UE sequence with motion_asset_ue. Read any other file with motion_asset_inspect. Then motion_asset_import with its next.arguments, or next.common plus your action and mapping, including expectedSources. '
@@ -48298,12 +48421,6 @@ const RuyiMotionModule=core=>{
     if (typeof a?.skeleton === 'string' && /^[a-zA-Z0-9_.-]{1,48}$/.test(a.skeleton)) row.skeleton = a.skeleton;
     return sizes(row,a,['bytes', 'fps', 'frames', 'joints']);
   }
-  // Builds up to 3.1.0-rc.13 did not record which take a viewer file or a GLB belongs to, nor who plays which part.
-  const before=a=>{ const {performer,characters,fit,...rest}=a; if (rest.candidate>8) delete rest.candidate; if (library.companion(a)) delete rest.sourceSha256; return rest; };
-  function digestBefore(item) {
-    const older=JSON.stringify(item.artifacts.map(before));
-    return older===JSON.stringify(item.artifacts)?undefined:core.sha(older);
-  }
   function receipt(item,link) {
     if (link.sourceHashes) {
       // Retain hashes of inbox inputs without storing their filenames.
@@ -48339,30 +48456,16 @@ const RuyiMotionModule=core=>{
   }
   const shortBatch = row=>row.quality?.mode==='per_candidate' && row.quality.passed===false &&
     row.quality.acceptedCount>0 && row.quality.acceptedCount<row.quality.targetAccepted;
-  const partial = row => row.operation==='kimodo_generate' && (shortBatch(row) || row.reviewUnavailable?.reason==='preview_failed');
-  function manifest(status) {
-    const link = status.rlink;
-    const files = status.files;
-    if (!Array.isArray(files) || files.length > 128 || new Set(files).size !== files.length ||
-        !files.every(p => safePath(p) && p.split('/')[1] === status.id)) return null;
-    if (link === undefined) {
-      // v1.1.0 names are useful for navigation, never for a verified edit.
-      return { profile: 'motion', artifacts: files.map(p => ({
-        path: p, type: p.endsWith('/motion.npz') ? 'motion.clip' : p.endsWith('/motion.json') ? 'motion.proxy' : 'file',
-        role: p.endsWith('/motion.json') ? 'proxy' : 'unknown'
-      })), checks: [{ name: 'artifact_integrity', status: 'not_verified' }], legacy: true };
-    }
-    if (link?.schema !== schema || link.profile !== 'motion' || !Array.isArray(link.artifacts) ||
-        (!files.length && link.operation !== 'kimodo_score') ||
-        link.artifacts.length !== files.length || !Array.isArray(link.checks) || link.checks.length > 24 ||
-        !link.checks.every(c => typeof c?.name === 'string' && token.test(c.name) && typeof c.status === 'string' && token.test(c.status)) ||
-        (files.length && !link.checks.some(c => c.name === 'artifact_integrity' && c.status === 'passed')) ||
-        !link.artifacts.every((a, i) => a?.path === files[i] && bounded(a.bytes, 2 ** 40) && a.bytes > 0 &&
-          typeof a.sha256 === 'string' && digestPattern.test(a.sha256) && typeof a.type === 'string' && typeof a.role === 'string' && token.test(a.type) && token.test(a.role))) return null;
-    return link;
-  }
-  // Everything the engine reports about a finished job beside its files. A report that contradicts itself ends the receipt.
+  const partial = row => row.operation==='kimodo_generate' && (shortBatch(row) || row.reviewUnavailable?.reason==='preview_failed') ||
+    !!row.differs?.includes('report') && !!row.artifacts?.some(isMain);
+  // Everything the engine reports about a finished job beside its files. Only other files, other sources, another job or
+  // another project than the request asked for end the receipt.
   function finish(row,link,{name,args,id,result,part}) {
+    const odd=link.checks.some(c=>typeof c?.name!=='string' || !token.test(c.name) || typeof c.status!=='string' || !token.test(c.status)) ||
+      link.artifacts.some(a=>typeof a.type!=='string' || typeof a.role!=='string' || !token.test(a.type) || !token.test(a.role)) ||
+      row.unlisted || RuyiMotionEvidence.misplaced(link.checks,link.operation,link);
+    delete row.unlisted;
+    if (odd) doubt(row);
     if (link.timing) row.timing=RuyiMotionEvidence.timing(link.timing);
     // The name of the car or door stands beside the take. It is no part of the digest.
     if (row.operation==='motion_fit') for (const take of Array.isArray(result.result?.takes)?result.result.takes.slice(0,12):[]) {
@@ -48379,7 +48482,7 @@ const RuyiMotionModule=core=>{
     if (link.promptBatch!==undefined) {
       const masters=row.artifacts.filter(a=>a.role==='master' && a.type==='motion.clip');
       row.promptBatch=RuyiMotionEvidence.promptBatch(link.promptBatch,masters);
-      if (!row.promptBatch || row.operation!=='kimodo_generate') row.state='invalid';
+      if (!row.promptBatch || row.operation!=='kimodo_generate') { delete row.promptBatch; doubt(row); }
     }
     if (part) { row.scope='masters'; row.originDigest=link.originDigest; }
     if (link.sourceHashes && row.sources) row.sourceHashes = Object.fromEntries(row.sources.filter(p => safePath(p) &&
@@ -48391,18 +48494,20 @@ const RuyiMotionModule=core=>{
     row.delivery = row.artifacts.some(a => a.type === 'unreal.bundle') ? 'ue_package_only' : 'engine_output';
     if (row.operation === 'motion_editor_import') {
       const {engine,project,asset,frames,fps,tracks,revision,sha256,bytes,sampledFrames,reloaded,verifyOnlyId} = link.editor || {};
+      // The asset has to come from the file, and lie in the project, that were asked for.
+      const asked=name!=='motion_editor_import' || project===args.project && row.sources?.length===1 && args.source===row.sources[0] &&
+        args.expectedSources?.[args.source]===row.sourceHashes?.[args.source] && verifyOnlyId===args.verifyOnlyId;
+      if (!asked) row.state='invalid';
       // Also one performer of a scene and one take of a fit.
-      if (row.sources?.length!==1 || !/^jobs\/[a-f0-9]{32}\/(?:\d{2}\/)?motion\.npz$/.test(row.sources[0]) || !row.sourceHashes?.[row.sources[0]] ||
-          name==='motion_editor_import' && (project!==args.project || args.source!==row.sources[0] || args.expectedSources?.[args.source]!==row.sourceHashes[args.source]) ||
+      else if (row.sources?.length!==1 || !/^jobs\/[a-f0-9]{32}\/(?:\d{2}\/)?motion\.npz$/.test(row.sources[0]) || !row.sourceHashes?.[row.sources[0]] ||
           verifyOnlyId!==undefined && (typeof verifyOnlyId!=='string' || !idPattern.test(verifyOnlyId) || verifyOnlyId===id) ||
-          name==='motion_editor_import' && verifyOnlyId!==args.verifyOnlyId ||
           reloaded!==true || !['ue','blender','godot'].includes(engine) || asset!=='Ruyi_'+(verifyOnlyId??id) ||
           typeof project!=='string' || !/^[a-z][a-z0-9_-]{0,31}$/.test(project) ||
           !bounded(frames,3600) || frames<3 || fps!==30 || !bounded(tracks,1024) || !tracks ||
           !digestPattern.test(revision) || !digestPattern.test(sha256) || !bounded(bytes,2**40) || !bytes ||
           !Array.isArray(sampledFrames) || !sampledFrames.length || sampledFrames.length>128 ||
           !sampledFrames.every(i=>bounded(i,frames-1)) || !row.checks.some(c=>c.name==='editor_asset_reload' && c.status==='passed') ||
-          row.artifacts.length!==1 || row.artifacts[0].type!=='editor.report') row.state='invalid';
+          !row.artifacts.some(a=>a.type==='editor.report')) doubt(row);
       else {
         row.editor={engine,project,asset,frames,fps,tracks,revision,sha256,bytes,sampledFrames,reloaded};
         if (verifyOnlyId) row.editor.verifyOnlyId=verifyOnlyId;
@@ -48413,12 +48518,12 @@ const RuyiMotionModule=core=>{
           if (near(spot?.xMetres,10000) && near(spot.zMetres,10000) && (spot.yawDegrees===undefined || near(spot.yawDegrees,180)))
             row.editor.placement={xMetres:spot.xMetres,zMetres:spot.zMetres,
               ...(spot.yawDegrees!==undefined?{yawDegrees:spot.yawDegrees}:{})};
-          else row.state='invalid';
+          else doubt(row);
         }
         if (size!==undefined) {
           // The asset is already in the project. An odd size is for the user to see, not a reason to import again.
           if (near(size,100) && size>0) row.editor.characterScale=size;
-          else row.state='invalid';
+          else doubt(row);
         }
         const rig=link.editor.targetRig;
         if (rig && typeof rig.profile==='string' && digestPattern.test(rig.profile) && bounded(rig.mapped,1024) &&
@@ -48436,40 +48541,41 @@ const RuyiMotionModule=core=>{
         if (rig?.comparison!==undefined) {
           const checked=engine==='godot' && row.editor.targetRig &&
             RuyiMotionAssessment.rigComparison(rig.comparison,frames,rig.rootMotion);
-          if (!checked) row.state='invalid';
+          if (!checked) doubt(row);
           else row.editor.targetRig.comparison=checked;
         }
         if (rig?.footLock!==undefined) {
           const lock=RuyiMotionAssessment.footLock(rig.footLock,row.editor.targetRig);
-          if (!lock) row.state='invalid';
+          if (!lock) doubt(row);
           else row.editor.targetRig.footLock=lock;
         }
         if (rig?.cycleClosure!==undefined) {
           const cycle=RuyiMotionAssessment.cycleClosure(rig.cycleClosure,row.editor.targetRig);
-          if (!cycle) row.state='invalid';
+          if (!cycle) doubt(row);
           else row.editor.targetRig.cycleClosure=cycle;
         }
         row.delivery='editor_asset_reloaded';
       }
     }
     if (row.operation==='motion_editor_playback') {
-      const editor=RuyiMotionEvidence.playback(link.editor,row,name==='motion_editor_playback'?args:null);
-      if (!editor) row.state='invalid';
+      const submitted=name==='motion_editor_playback'?args:null, editor=RuyiMotionEvidence.playback(link.editor,row,submitted);
+      if (RuyiMotionEvidence.otherPlayback(link.editor,row,submitted)) row.state='invalid';
+      else if (!editor) doubt(row);
       else { row.editor=editor; row.delivery='editor_playback_verified'; }
     }
     if (row.operation==='motion_analyze') {
-      const a=link.artifacts[0], src=row.sources?.[0];
+      const a=link.artifacts.find(a=>a.path.endsWith('/analysis.json')), src=row.sources?.[0];
       const analysis=RuyiMotionEvidence.analysis(link.analysis,metricsView,qualityLimits);
       const numeric=analysis?.numericStatus??analysis?.status;
-      if (!analysis || row.sources?.length!==1 || !a?.sourceSha256 || !digestPattern.test(a.sourceSha256) ||
-          (row.sourceHashes?.[src]||src)!==a.sourceSha256 || !a.path.endsWith('/analysis.json') ||
-          !['measured','passed'].includes(numeric) && !row.checks.some(c=>c.name==='analysis_limits' && c.status===numeric))
-        row.state='invalid';
+      const from=row.sourceHashes?.[src]||src, measured=digestPattern.test(a?.sourceSha256) && digestPattern.test(from);
+      if (measured && from!==a.sourceSha256) row.state='invalid';
+      else if (!analysis || row.sources?.length!==1 || !measured ||
+          !['measured','passed'].includes(numeric) && !row.checks.some(c=>c.name==='analysis_limits' && c.status===numeric)) doubt(row);
       else row.analysis=analysis;
     }
     if (editing.has(row.operation) && link.settings!==undefined) {
-      row.settings=RuyiMotionEvidence.settings(link.settings);
-      if (!row.settings) row.state='invalid';
+      row.settings=RuyiMotionEvidence.settings(link.settings,()=>doubt(row));
+      if (!row.settings) { delete row.settings; doubt(row); }
     }
     const scenes=row.checks.filter(c=>c.name==='scene_constraints');
     const authored=link.artifacts.filter(a=>a.scene!==undefined);
@@ -48482,8 +48588,11 @@ const RuyiMotionModule=core=>{
       if (!measured || scenes.length!==1 || measured.status!==scenes[0].status ||
           (diagnostic ? authored.length || measured.repair.requested :
             !['motion_compose','motion_loop'].includes(row.operation) || authored.length!==1 || file.role!=='master' ||
-            !row.settings?.scene || measured.repair.requested!==!!row.settings.repairScene))
-        row.state='invalid';
+            !row.settings?.scene || measured.repair.requested!==!!row.settings.repairScene)) {
+        if (row.analysis) delete row.analysis.scene;
+        for (const a of row.artifacts) delete a.scene;
+        doubt(row);
+      }
     }
     if (!row.legacy && !RuyiMotionAssessment.reconcile(row,link,qualityLimits,RuyiMotionEvidence)) row.state='invalid';
     row.delivery=RuyiMotionEvidence.missed(row)[0]||row.delivery;
@@ -48498,7 +48607,7 @@ const RuyiMotionModule=core=>{
           (bodyPart==='fullbody'||row.checks.some(c=>c.name==='unselected_unchanged' && c.status==='passed')))
         row.replaceRange={source,startFrame,endFrame,generatedFrames,preservedFrames,bodyPart,strength,
           ...(blendFrames!==undefined?{blendFrames}:{})};
-      else row.state='invalid';
+      else doubt(row);
     }
     if (link.quality) row.quality=qualityView(link.quality);
     const previewCheck=link.checks?.find(c=>c.name==='preview_unavailable');
@@ -48514,8 +48623,10 @@ const RuyiMotionModule=core=>{
           row.checks.some(c=>c.name==='numerical_quality' && c.status==='passed') && masters.length===row.quality.acceptedCount);
       if (row.state==='done' && row.operation==='kimodo_generate' && result.code==='motion.partial' && approved &&
           (!previewCheck || row.reviewUnavailable) && masters.length>0 && masters.every((m,i)=>m.candidate===i+1 && m.metrics)) row.state='partial';
+      // Not finished for a reason that is new here. What it made can still be looked at.
+      else if (row.state==='done' && masters.length) { row.state='partial'; doubt(row); }
       else row.state='invalid';
-    } else if (row.quality?.passed===false || previewCheck) row.state='invalid';
+    } else if (row.quality?.passed===false || previewCheck) doubt(row);
   }
   // Execution, file integrity and artistic/functional checks are independent.
   // Persist only bounded codes, never free-form notes from the engine.
@@ -48612,6 +48723,7 @@ const RuyiMotionModule=core=>{
       }
       result.nextActions=['Inspect conflicts before use. Correct the failed phase or key poses and reassess. A preview is not approval.'];
     }
+    if (row.differs?.includes('report')) result.nextActions=[...(result.nextActions||[]),'The files are verified. This workbench could not use a part of the engine report and left it out. Show the result to the user before relying on it.'];
     if (answer.reasons?.includes('insufficient_budget') && answer.reasons.includes('review_required'))
       result.nextActions=[...(result.nextActions||[]),'Review budget exhausted. Preview existing files locally or ask before increasing budget.reviews. Do not regenerate.'];
     return result;
@@ -48995,7 +49107,7 @@ const RuyiMotionModule=core=>{
     clock:{unit:'frames',fps:30},
     studio,adopts,jobId:id=>typeof id==='string' && idPattern.test(id),
     keyOf:(tool,properties)=>tool?.key && properties?.idempotencyKey && properties.expectedSources?tool.key:'',
-    path:safePath,isMain,partial,agrees:RuyiMotionEvidence.agrees,artifact,digestBefore,receipt,broken:RuyiMotionEvidence.broken,manifest,finish,
+    path:safePath,isMain,partial,agrees:RuyiMotionEvidence.agrees,artifact,receipt,byFiles:true,proof,unclear,doubted,broken,manifest:library.manifest,finish,
     failed(row,result) { if (row.state==='failed' && result.quality) row.quality=qualityView(result.quality); },
     verdict,outcome,unrepeated,stage,queue,localState,localStatus,disowns,makes:row=>!row.operation || masterful.has(row.operation),scoped,asPart,wrongScope,
     enrich(rlink,row,link,result) { if (row.seams?.length && Array.isArray(link?.seams)) rlink.seams=joins(row.seams,link,result.result); },
