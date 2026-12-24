@@ -186,7 +186,7 @@ const FileVisualIo = (() => {
         if (!row || !keys.has(row.path)) continue;
         const before = begun.get(row.path);
         if (before && typeof row.text === 'string') { row.text = textOf(before) + '\n\n' + row.text; row.notRead = [...new Set([...(before.notRead || []), ...(row.notRead || [])])].sort(); }
-        if (before && typeof row.text !== 'string') continue;
+        if (before && typeof row.text !== 'string') { if (ahead) found.set(row.path, row); continue; }
         row = keep(row);
         if (ahead && !roomAhead(sizeOf(row))) { found.full = true; break; }
         found.set(row.path, row);

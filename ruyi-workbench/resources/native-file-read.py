@@ -335,6 +335,14 @@ def opened(filename, opts):
     return io.BytesIO(opts['data']) if 'data' in opts else open(filename, 'rb')
 
 
+def long_path(filename):
+    """Windows opens paths of 260 characters and more only in this form."""
+    if os.name != 'nt' or len(filename) < 240 or filename.startswith('\\\\?\\'):
+        return filename
+    full = os.path.abspath(filename)
+    return '\\\\?\\UNC\\' + full[2:] if full.startswith('\\\\') else '\\\\?\\' + full
+
+
 def whole_file(filename):
     """Reads a file in one go, so that it is not open while it is taken apart. On Windows it may be renamed and deleted meanwhile, too:
     that is how Word saves, and Python's own open() forbids it."""
@@ -1441,21 +1449,22 @@ def search_main():
             break
         out = {}
         try:
-            info = os.stat(filename)
+            place = long_path(filename)
+            info = os.stat(place)
             too_large = info.st_size > MAX_DOCUMENT
             # Offline, recall on open, recall on data access: the file is only in the cloud, and reading would download it.
             cloud = opts.get('background') and getattr(info, 'st_file_attributes', 0) & 0x441000
             read.pop('data', None)
             if opts.get('background') and not too_large and not cloud:
-                read['data'] = whole_file(filename)
+                read['data'] = whole_file(place)
             if too_large:
                 out = {'code': 'file_too_large'}
             elif cloud:
                 out = {'code': 'only_in_the_cloud', 'partial': True}
             elif filename.lower().endswith('.pdf'):
-                part = read_pdf(filename, {**read, 'pageOffset': first})
+                part = read_pdf(place, {**read, 'pageOffset': first})
             else:
-                part = read_zip(filename, read)
+                part = read_zip(place, read)
             if 'code' not in out:
                 out = {'code': part['code']} if not part['ok'] else {
                     'text': part['content'], **{key: part[key] for key in ('notRead', 'headings') if part.get(key)}, **({'partial': True} if part['truncated'] or part.get('nextPageOffset') else {}),

@@ -25,7 +25,7 @@ function reader(files, more = {}) {
   const at = file => { const f = files[file]; return f === undefined ? null : typeof f === 'object' ? f : { size: f }; };
   const pages = new Map();
   const reading = app.DocumentReading.create({
-    quiet: () => state.quiet, sealed: () => state.sealed, full: () => state.full, allowed: async () => state.folder, processors: () => { ticks += 1; idle += state.calm ? 1 : 0; return { idle, all: ticks }; }, waits: { watch: 2, turn: 2, look: 1, busy: 2 }, log: row => log.push(row),
+    quiet: () => state.quiet, sealed: () => state.sealed, full: () => state.full, allowed: async () => state.folder, processors: () => { ticks += 1; idle += state.calm ? 1 : 0; return { idle, all: ticks }; }, waits: { watch: 2, turn: 2, look: 1, busy: 2, held: 60 }, log: row => log.push(row),
     lastSearch: app.DocumentReading.host.lastSearch, list: async () => Object.keys(files),
     stat: async file => { const f = at(file); if (!f) throw Error('gone'); return { isFile: () => true, size: BigInt(f.size), blocks: BigInt(f.blocks ?? 8), mtimeNs: 1n }; },
     async read(list, seconds, signal) {
@@ -91,7 +91,8 @@ test('files that went away cost nothing, one that was held for a moment and a lo
   r.state.quiet = true; assert.ok(await until(() => r.calls.length === 1)); for (const name in files) delete files[name]; await r.reading.settled(); assert.ok(r.calls.length <= 4, r.calls.length + ' rounds for 900 files that are away');
   let free = false;
   const h = reader({ b: 2 }, { read: async list => { h.calls.push(list); return new Map(list.map(file => [file, free ? { shared: 1 } : { code: 'document_invalid', partial: true }])); } });
-  h.want(); await h.reading.settled(); assert.equal(h.log.length, 0); free = true; h.want(); await h.reading.settled(); assert.equal(h.log.at(-1).files, 1);
+  // It is asked for once and then left alone for some minutes: a longer time would not help.
+  h.want(); await h.reading.settled(); h.want(); await h.reading.settled(); assert.equal(h.calls.length, 1); assert.equal(h.log.length, 0); free = true; await soon(70); h.want(); await h.reading.settled(); assert.equal(h.log.at(-1).files, 1);
   // A turn begins each time before the next pages of a long PDF are there.
   const long = reader({ pdf: { size: 9, pages: 100, ms: 15 } }); long.want();
   for (let i = 0; i < 6; i += 1) { const n = long.calls.length; assert.ok(await until(() => long.calls.length > n)); long.state.quiet = false; await soon(30); long.state.quiet = true; }
@@ -105,6 +106,8 @@ test('nothing of the turn that asks lives on, and little free memory stops it', 
   // A turn that begins while it is looked whether the computer is free: the folder is not even asked for.
   let n = 0, asked = 0; const begins = reader({ a: 1 }, { allowed: async () => { asked += 1; return 'F'; }, processors: () => { n += 1; if (n === 2) begins.state.quiet = false; return { idle: n, all: n }; } });
   begins.want(); await soon(40); assert.equal(asked, 0); begins.state.quiet = true; await begins.reading.settled(); assert.equal(begins.calls.length, 1);
+  // An error where nobody expects one ends the reading, it does not go round and round.
+  let looked = 0; const wrong = reader({ a: 1 }, { processors: () => { looked += 1; throw Error('no'); } }); wrong.want(); await wrong.reading.settled(); assert.equal(looked, 1); assert.deepEqual(wrong.reading.state().folders, []);
   // A question that fails means no, and never ends the program.
   const odd = reader({ a: 1 }, { quiet: () => { if (bad) throw Error('not now'); return true; } }); let bad = true; odd.want(); await soon(30); assert.equal(odd.calls.length, 0); bad = false; await odd.reading.settled(); assert.equal(odd.calls.length, 1);
 });
@@ -183,7 +186,23 @@ test('what is read is asked once more: the settings of the thread, private folde
   const seen = [], priority = [], real = { execFile: cp.execFile, setPriority: os.setPriority }; cp.execFile = (exe, args, ...rest) => { seen.push(args.join(' ')); return real.execFile(exe, args, ...rest); }; os.setPriority = (pid, n) => { priority.push(n); return real.setPriority(pid, n); };
   let got; try { got = await host.read([path.join(ws, 'a.docx'), alias, part, path.join(ws, 'away.docx')], 20, new AbortController().signal, root); } finally { Object.assign(cp, { execFile: real.execFile }); os.setPriority = real.setPriority; }
   assert.ok(got.get(path.join(ws, 'a.docx')).shared); for (const file of [alias, part, path.join(ws, 'away.docx')]) assert.deepEqual(got.get(file), { gone: true }, file);
+  // Protection is switched on after the last look at it and before the reading begins.
+  const asks = app.PrivacyGateway.configure, all = await app.readConfig(), late = host.read([path.join(ws, 'a.docx')], 20, new AbortController().signal, root); asks({ ...all, credentialEncryptionV1: true, privacyModeV1: 'basic' }); try { assert.equal((await late).size, 0); } finally { asks({ ...all, privacyModeV1: 'off' }); }
   assert.match(seen[0], /"background":true/); assert.deepEqual(priority, [19]);
+});
+
+test('a path longer than Windows usually allows, and a long PDF that is held half way', { skip: python ? false : 'no Python' }, async () => {
+  const { host } = app.DocumentReading, deep = path.join(root, 'deep', ...Array.from({ length: 8 }, () => 'x'.repeat(40))); fs.mkdirSync(deep, { recursive: true }); const file = path.join(deep, 'a.docx'); fs.writeFileSync(file, word('weit unten')); assert.ok(file.length > 300);
+  assert.ok((await host.read([file], 20, new AbortController().signal, root)).get(file).shared);
+  const found = await app.FileVisualIo.documentTexts([file], path.join(__dirname, '..', '..', 'ruyi-workbench', 'resources', 'native-file-read.py'), undefined, 20); assert.ok(found.get(file).shared, 'also in the search itself');
+  // Pages 1 to 10 are kept; then the file cannot be opened. The answer says so, and what was kept stays.
+  const real = cp.execFile, long = path.join(root, 'long.pdf'); fs.writeFileSync(long, 'x'.repeat(5000)); let reply = { path: long, text: '## Page 1\nhallo', partial: true, nextPage: 11 };
+  cp.execFile = (exe, args, options, done) => { setImmediate(() => done(null, JSON.stringify(reply) + '\n')); return { pid: 0, stdin: { on() {}, end() {} } }; };
+  try {
+    assert.equal((await host.read([long], 20, new AbortController().signal, root)).get(long).nextPage, 11);
+    reply = { path: long, code: 'document_invalid', partial: true }; assert.equal((await host.read([long], 20, new AbortController().signal, root)).get(long).code, 'document_invalid');
+    reply = { path: long, text: '## Page 11\nwelt' }; const row = (await host.read([long], 20, new AbortController().signal, root)).get(long); assert.match(app.FileVisualIo.textOf(row), /hallo[\s\S]*welt/); assert.equal(row.partial, undefined);
+  } finally { cp.execFile = real; }
 });
 
 test('a file in the background is free for others, and one in the cloud stays there', { skip: python && process.platform === 'win32' ? false : 'Windows only' }, async () => {
