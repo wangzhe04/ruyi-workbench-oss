@@ -22,7 +22,7 @@ const api = loadServerInternals(['paths', 'readConfig', 'listSessions', 'loadSes
   'saveAgentRun', 'listAgentRuns', 'listAgentRunDigests', 'agentRunDigestStats', 'agentRunFile', 'readAgentRunSnapshot', 'stewardThreadLastRunIncomplete',
   'markInterruptedInterventions', 'readInterventions', 'interventionFilePath', 'interventionWriteChains',
   'saveMemory', 'readMemoryItem', 'loadMemoryRegistry', 'listMemoryProjectGroups', 'memoryGlobalDir', 'memoryProjectDir', 'proposeMemoryRelation', 'analyzeMemoryMaintenance', 'deleteMemory',
-  'saveUserPlaybook', 'loadAllPlaybooks', 'saveAgentWorkflow', 'getAgentWorkflowLayers', 'createMissionContainer', 'listMissionContainers', 'readMissionContainer', 'missionContainerPath', 'EventStreamHooks',
+  'saveUserPlaybook', 'loadAllPlaybooks', 'deleteUserPlaybook', 'saveAgentWorkflow', 'deleteAgentWorkflow', 'getAgentWorkflowLayers', 'createMissionContainer', 'listMissionContainers', 'readMissionContainer', 'missionContainerPath', 'EventStreamHooks',
   'sealedNoteLasts', 'buildMissionCard', 'stewardThreadStateFromCard', 'stewardThreadStateFromHead', 'BUILTIN_AGENT_WORKFLOWS', 'resolveMemoryPreflight', 'buildMemoryConflictMap', 'memoryUsageFile', 'touchMemoryUsage',
   'memoryRelationsFile', 'confirmMemoryRelation', 'deleteMemoryRelation', 'listMemoryRelations', 'createSession', 'mutateSession', 'handleApi', 'RUNTIME']);
 const MissionState = require('../../ruyi-workbench/app/public/js/mission-state.js');
@@ -204,6 +204,10 @@ test('剧本、个人工作流、事项:各有一份密文,其余照列', async 
   assert.deepEqual((await api.getAgentWorkflowLayers(cwd)).saved.personal, ['flow-two']);
   assert.deepEqual((await api.listMissionContainers()).map(row => row.missionId), [missions[1]]); await assert.rejects(api.readMissionContainer(missions[0]), refused);
   await assert.rejects(api.saveUserPlaybook({ id: 'book-one', title: 'over it', promptTemplate: 'x' }), refused);
+  // 删除只删看得见的那一份:密文那份不删,也不改名让开。
+  assert.equal((await api.deleteUserPlaybook('book-one')).ok, false); assert.equal(await api.deleteAgentWorkflow('personal', cwd, 'flow-one'), false);
+  const twin = path.join(api.paths.playbooks, 'mein Buch.json'); fs.writeFileSync(twin, JSON.stringify({ id: 'book-one', title: 'copy', promptTemplate: 'x' })); assert.equal((await api.deleteUserPlaybook('book-one')).ok, true); assert.equal(fs.existsSync(twin), false);
+  assert.deepEqual([api.paths.playbooks, api.paths.agentWorkflows].flatMap(dir => fs.readdirSync(dir)).filter(name => name.includes('.removed')), []);
   for (const check of same) check(); assert.deepEqual((await told('playbooks'))[0].detail.files.sort(), ['book-one.json', 'book-wide.json']);
 });
 
