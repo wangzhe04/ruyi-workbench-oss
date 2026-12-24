@@ -55,7 +55,7 @@ function look(layout) {
   const result = JSON.parse(out.stdout.split('@@')[1]);
   const real = fs.realpathSync.native(folder);
   return { ...result, started: result.started.map(file => path.relative(fs.existsSync(file) ? real : folder, fs.existsSync(file) ? fs.realpathSync.native(file) : file).replace(/\\/g, '/'))
-    .filter(file => !file.startsWith('../')) };   // a Python that is installed on this computer is looked up too, and is not the question here
+    .filter(file => !file.startsWith('../') && !path.isAbsolute(file)) };   // a Python that is installed on this computer is looked up too, and is not the question here
 }
 const NEIGHBOUR = 'drive/mcp/ai-computer-control', PYTHON = '/python_embed/python.exe';
 const release = (folder, { node = true } = {}) => {
