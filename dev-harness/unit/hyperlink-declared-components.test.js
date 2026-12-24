@@ -76,6 +76,11 @@ test('a component cannot take back that a tool costs money, and cannot say it ab
   assert.equal(app.nativeToolGate('acceptEdits', 'edit', 'file_write', {}), 'allow');
 });
 
+test('the scan component: asking how far it is and reading the text need no approval, handing in files does', () => {
+  const config = { bridgedToolTiers: {} }, tier = (toolName, toolbox) => app.bridgedToolTier({ serverId: 'toolbox-scan-text', toolName, toolbox }, config);
+  assert.deepEqual(['scan_status', 'scan_text', 'scan_read', 'scan_cancel'].map(name => tier(name, 'scan-text')), ['read', 'read', 'exec', 'exec']);
+  assert.deepEqual(['scan_status', 'scan_text'].map(name => tier(name, undefined)), ['exec', 'exec'], 'the same names from another server are unknown tools');
+});
 test('a tool that starts work is not a reading tool because of its name', () => {
   register('songs', { get_song: { role: 'submit' }, get_state: { role: 'status' } });
   const tier = (toolName, more) => app.bridgedToolTier({ serverId: 'toolbox-songs', toolName, toolbox: 'songs' }, { ...config, ...more });

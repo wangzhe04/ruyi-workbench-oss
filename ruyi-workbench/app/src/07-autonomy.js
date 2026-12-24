@@ -622,6 +622,7 @@ function bridgedCallTierFloor(unprefixedName, args) {
 // (登记发现写的,见 04 buildBridgedCatalog),不认工具名:别的服务器报同名工具,仍按未知工具落 exec。
 const TOOLBOX_TOOL_TIERS = Object.freeze({
   kimodo: new Map([['motion_plan', 'read'], ['motion_guide', 'read']]),
+  'scan-text': new Map([['scan_status', 'read'], ['scan_text', 'read']]),   // 只看进度、只取已经读好的文字;交文件(scan_read)和停止照旧要问
   'bundled/voice': new Map([['voice_status', 'read'], ['voice_voices', 'read'], ['voice_generate', 'edit'], ['voice_cancel', 'edit']]),
 });
 // Resolve a bridged tool's tier: user override (config.bridgedToolTiers) wins, then the built-in table,
