@@ -40,7 +40,7 @@ export function helperFolder(node, live = false) {
   const state = settled && ['running', 'merging', 'resolving'].includes(iso.status) ? 'stopped' : String(iso.status || 'running');
   const summary = Array.isArray(iso.changeSummary) ? iso.changeSummary : [], merged = iso.mergedCount || 0, inProject = ['merged', 'partial'].includes(state);
   const said = state === 'running' && !iso.auto ? 'runningAsk' : state === 'stopped' && iso.changed === undefined ? 'interrupted' : state === 'blocked' && !iso.blocked?.path ? 'blockedNow'
-    : state === 'conflict' && iso.conflicts?.some(file => iso.marked?.includes(file)) ? 'conflictMarked' : state;
+    : state === 'conflict' && iso.conflicts?.some(file => iso.marked?.includes(file)) ? 'conflictMarked' : state === 'error' && ['redirected', 'unreachable'].includes(iso.gitState) ? iso.gitState : state;
   const lines = [row(said, { count: inProject ? merged : iso.changed ?? summary.length, error: iso.error || '' })];
   if (merged && !inProject) lines.push(row('mergedBefore', { count: merged }));
   if (iso.mergedOver && inProject) lines.push(row('mergedOver'));

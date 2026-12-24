@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 195,
-    "providedSymbols": 5865,
-    "requiredSymbols": 5650,
+    "providedSymbols": 5873,
+    "requiredSymbols": 5651,
     "edges": 1259,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -20262,6 +20262,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "SubWorkspaceHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "URL",
           "kinds": [
             "call",
@@ -22977,6 +22984,7 @@
         "SUBWS_SHOWING_TOOLS",
         "SUBWS_TEXT_KEYS",
         "SUBWS_TREE_DELETE",
+        "SUBWS_UNFILTERED",
         "SUBWS_WHY",
         "subwsAct",
         "subwsActing",
@@ -22993,6 +23001,8 @@
         "subwsCollect",
         "subwsCommandRefusal",
         "subwsCommandTexts",
+        "subwsCommon",
+        "subwsCopies",
         "subwsCopyExact",
         "subwsCopyIndex",
         "subwsCount",
@@ -23015,8 +23025,11 @@
         "subwsGit",
         "subwsGitCalls",
         "subwsGitEol",
+        "subwsGitFile",
         "subwsGitRefusal",
         "subwsGitRestore",
+        "subwsGitState",
+        "subwsGitStateError",
         "subwsGitVersion",
         "subwsHash",
         "subwsHelper",
@@ -23060,6 +23073,7 @@
         "subwsPlaceOf",
         "subwsPlain",
         "subwsPrepareOps",
+        "subwsProjectFilters",
         "subwsRandom",
         "subwsRebuilt",
         "subwsRecord",
@@ -23082,6 +23096,7 @@
         "subwsShort",
         "subwsShowState",
         "subwsSlash",
+        "subwsSmall",
         "subwsSnapshot",
         "subwsStamp",
         "subwsState",
@@ -53118,6 +53133,7 @@
         "RUYI_EVENTS",
         "RUYI_PATH_BEFORE_VENDOR",
         "SharedResources",
+        "SubWorkspaceHooks",
         "URL",
         "WorkDataMaintenanceHooks",
         "WorkDataRootHooks",

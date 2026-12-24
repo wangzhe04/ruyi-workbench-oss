@@ -20,8 +20,8 @@ const write = (dir, file, text) => { fs.mkdirSync(path.dirname(path.join(dir, fi
 const has = (dir, file) => fs.existsSync(path.join(dir, file));
 
 let count = 0;
-function repo(files = {}, { config = {}, dirty } = {}) {
-  const dir = path.join(base, 'p' + ++count);
+function repo(files = {}, { config = {}, dirty, name = 'p' } = {}) {
+  const dir = path.join(base, name + ++count);
   fs.mkdirSync(dir);
   git(dir, 'init', '-q', '-b', 'main');
   for (const [key, value] of Object.entries({ 'user.name': 'U', 'user.email': 'u@x', 'core.autocrlf': 'false', ...config })) git(dir, 'config', key, value);
@@ -32,9 +32,9 @@ function repo(files = {}, { config = {}, dirty } = {}) {
 }
 const config = { permissionMode: 'bypass', agentSubWorkspacesV1: true };
 function helper(cwd, { task = 'work', id = 'n1', isolationMode = 'auto', node: more = {}, run: extra = {} } = {}) {
-  const session = { id: 'ses_' + path.basename(cwd), createdAt: 'x', cwd, turnSeq: 1 };
+  const session = { id: 'ses_' + path.basename(cwd).replace(/\W/g, '_'), createdAt: 'x', cwd, turnSeq: 1 };
   const node = { id, task, toolTier: 'exec', engine: 'openai', isolationMode, status: 'running', resources: [], ...more };
-  const run = { id: 'run_' + path.basename(cwd), sessionId: session.id, kind: 'orchestrate_agents', background: true, nodes: [node], ...extra };
+  const run = { id: 'run_' + path.basename(cwd).replace(/\W/g, '_'), sessionId: session.id, kind: 'orchestrate_agents', background: true, nodes: [node], ...extra };
   const tracker = srv.joinAgentWorkspace(session, cwd, run.id);
   const place = srv.SubWorkspaceHooks.helper({ run, node, parentSession: session, config, cwd, files: tracker.files(id), group: run.id + ':' + id });
   const end = (status, options = {}) => { node.status = status; return place.finish({ again: async () => {}, ...options }); };

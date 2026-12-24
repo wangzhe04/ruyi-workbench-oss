@@ -20012,6 +20012,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "SubWorkspaceHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "URL",
           "kinds": [
             "call",
@@ -22711,6 +22718,7 @@
         "SUBWS_SHOWING_TOOLS",
         "SUBWS_TEXT_KEYS",
         "SUBWS_TREE_DELETE",
+        "SUBWS_UNFILTERED",
         "SUBWS_WHY",
         "subwsAct",
         "subwsActing",
@@ -22727,6 +22735,8 @@
         "subwsCollect",
         "subwsCommandRefusal",
         "subwsCommandTexts",
+        "subwsCommon",
+        "subwsCopies",
         "subwsCopyExact",
         "subwsCopyIndex",
         "subwsCount",
@@ -22749,8 +22759,11 @@
         "subwsGit",
         "subwsGitCalls",
         "subwsGitEol",
+        "subwsGitFile",
         "subwsGitRefusal",
         "subwsGitRestore",
+        "subwsGitState",
+        "subwsGitStateError",
         "subwsGitVersion",
         "subwsHash",
         "subwsHelper",
@@ -22794,6 +22807,7 @@
         "subwsPlaceOf",
         "subwsPlain",
         "subwsPrepareOps",
+        "subwsProjectFilters",
         "subwsRandom",
         "subwsRebuilt",
         "subwsRecord",
@@ -22816,6 +22830,7 @@
         "subwsShort",
         "subwsShowState",
         "subwsSlash",
+        "subwsSmall",
         "subwsSnapshot",
         "subwsStamp",
         "subwsState",
