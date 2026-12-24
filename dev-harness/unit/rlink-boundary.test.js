@@ -4402,7 +4402,7 @@ test('the agent sees motion planning guidance only when a current engine and its
       assert.match(prompt({...config,locale}),/rlinkBrief/);
       assert.match(prompt({...config,locale}),/motion_audition/);
     }
-    for (const excluded of [{privacyModeV1:'strict'},{workDataEncryptionV1:true},{toolbox:{disabled:['kimodo']}}])
+    for (const excluded of [{privacyModeV1:'strict'},{toolbox:{disabled:['kimodo']}}])
       assert.doesNotMatch(prompt({...config,...excluded}),/rlinkBrief/);
     assert.doesNotMatch(prompt(config,[]),/rlinkBrief/);
     for (const title of ['做一套角色走路、转身和急停','Ruyi Motion Engine','请检查滑脚','skeletal animation']) {

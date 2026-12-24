@@ -2507,9 +2507,9 @@ function buildMemoryPromptSection(entries, engine, config, conflicts, opts) {
   const coreSection = part === 'related' ? '' : buildCoreMemoryPromptSection(core, config, marks);
   if (part === 'core' || !mems.length) return coreSection;
   const fence = t => neutralizeFenceTag(t, 'workbench-memory'); // P2-8: 单一事实源见 00-boot.js
-  const byId = engine !== 'claude' || config?.workDataEncryptionV1 === true;
+  const byId = engine !== 'claude';
   const pack = getPromptPack(config && config.locale);
-  let header = pack.memoryHeader(byId ? opts?.readTool || 'workbench_memory_read' : 'Read', byId);
+  let header = pack.memoryHeader(byId ? 'workbench_memory_read' : 'Read', byId);
   // R4: conflicts=Map<memoryId,Set<conflictId>>(仅 confirmed contradicts,由 buildMemoryConflictMap 产出)。
   // 处于冲突的记忆追加 [冲突:见 id] 标记,两条都注入,不由模型静默择一(设计稿 §4 红线)。undefined -> 无标记,向后兼容。
   const conflictMap = (conflicts && typeof conflicts.has === 'function') ? conflicts : null;
@@ -2556,13 +2556,7 @@ function memorySemanticBudgetSafe(entries, config, requiredCount = entries.lengt
   const pack = getPromptPack(config && config.locale), cap = memoryIndexCharCap(config);
   const truncationLength = requiredCount < entries.length ? 1 + pack.memoryTruncated.length : 0;
   for (const engine of ['claude', 'openai']) {
-    let readTool;
-    if (engine === 'claude' && config?.workDataEncryptionV1 === true) {
-      if (typeof MemoryCliHooks.readerTool !== 'function') return false;
-      readTool = MemoryCliHooks.readerTool(config);
-      if (typeof readTool !== 'string' || !readTool) return false;
-    }
-    const rendered = buildMemoryPromptSection(required, engine, { ...config, memoryIndexCharCapV1: 100000 }, marks, { part: 'related', readTool });
+    const rendered = buildMemoryPromptSection(required, engine, { ...config, memoryIndexCharCapV1: 100000 }, marks, { part: 'related' });
     // The renderer returns no related section when even its header and
     // truncation notice cannot fit. An empty result never proves rows fit.
     if (!rendered || rendered.length + truncationLength > cap || rendered.includes(pack.memoryTruncated)) return false;
@@ -3420,7 +3414,7 @@ const memoryScanSlots = (() => {
   return {enter, pressure: () => active + queue.length};
 })();
 function loadSendMemoryRegistry(cwd, token, config) {
-  if (!token || !token.libraryTrusted || !token.configTrusted || config?.workDataEncryptionV1 === true
+  if (!token || !token.libraryTrusted || !token.configTrusted
       || (typeof PrivacyGateway !== 'undefined' && PrivacyGateway.enabled(config))) return loadMemoryRegistry(cwd);
   const key = JSON.stringify([cwd, token.library, token.config]);
   if (!memoryReadsStarting.has(key)) {

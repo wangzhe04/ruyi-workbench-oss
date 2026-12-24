@@ -3,10 +3,10 @@
   "generatedFrom": "ruyi-workbench/app/src/manifest.json + module source",
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
-    "modules": 196,
-    "providedSymbols": 5837,
-    "requiredSymbols": 5633,
-    "edges": 1260,
+    "modules": 194,
+    "providedSymbols": 5830,
+    "requiredSymbols": 5590,
+    "edges": 1247,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -48,7 +48,6 @@
         "LEGACY_DATA_DIR_NAME",
         "MAX_BODY_BYTES",
         "MediaImageHooks",
-        "MemoryCliHooks",
         "MemorySemanticHooks",
         "MigrationHooks",
         "OVERLAY_ID",
@@ -83,7 +82,6 @@
         "USAGE_DICT_COLUMNS",
         "UsageRowView",
         "VERSION",
-        "WorkDataAttachmentUploadHooks",
         "WorkDataMaintenanceHooks",
         "WorkDataMaintenanceRuntimeHooks",
         "WorkDataMaintenanceWorkerHooks",
@@ -2960,13 +2958,6 @@
         {
           "provider": "00-boot.js",
           "symbol": "ThreadWorkspace",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "WorkDataAttachmentUploadHooks",
           "kinds": [
             "read"
           ]
@@ -7369,13 +7360,6 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "MemoryCliHooks",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
           "symbol": "normalizePricing",
           "kinds": [
             "call"
@@ -8605,13 +8589,6 @@
         {
           "provider": "00-boot.js",
           "symbol": "MAX_BODY_BYTES",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "MemoryCliHooks",
           "kinds": [
             "read"
           ]
@@ -10922,13 +10899,6 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "MemoryCliHooks",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
           "symbol": "MemorySemanticHooks",
           "kinds": [
             "read"
@@ -12719,13 +12689,6 @@
           "symbol": "makeId",
           "kinds": [
             "call",
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "MemoryCliHooks",
-          "kinds": [
             "read"
           ]
         },
@@ -15529,13 +15492,6 @@
           "symbol": "makeId",
           "kinds": [
             "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "MemoryCliHooks",
-          "kinds": [
-            "read"
           ]
         },
         {
@@ -18881,13 +18837,6 @@
           "symbol": "URL",
           "kinds": [
             "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "WorkDataAttachmentUploadHooks",
-          "kinds": [
-            "read"
           ]
         },
         {
@@ -23957,7 +23906,6 @@
         "sessionSkillRecords",
         "setProxyModelsCache",
         "setSessionSkillsCore",
-        "singleByteRange",
         "startErrorNextText",
         "startMcp",
         "startServer",
@@ -24226,13 +24174,6 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "MemoryCliHooks",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
           "symbol": "MemorySemanticHooks",
           "kinds": [
             "read"
@@ -24360,13 +24301,6 @@
         {
           "provider": "00-boot.js",
           "symbol": "VERSION",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "WorkDataAttachmentUploadHooks",
           "kinds": [
             "read"
           ]
@@ -38547,187 +38481,8 @@
       ]
     },
     {
-      "file": "13ad-memory-cli-relay.js",
-      "order": 162,
-      "layer": "unclassified",
-      "note": "Per-execution read-only memory relay for native CLI consumers",
-      "provides": [
-        "MemoryCliRelay"
-      ],
-      "requires": [
-        {
-          "provider": "00-boot.js",
-          "symbol": "crypto",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "dataRoot",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "fsp",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "json",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "MemoryCliHooks",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "path",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "paths",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "VERSION",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00b-ruyi-names.js",
-          "symbol": "RUYI_MCP_SERVER_ID",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "atomicWriteJson",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "commandForSelfMcp",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "readConfig",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "requestIsLoopback",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "RUNTIME",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "safeSessionId",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "send",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "03a-privacy-gateway.js",
-          "symbol": "PrivacyGateway",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "activeChildren",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "turnSettlers",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "06d-memory-domain.js",
-          "symbol": "listWorkbenchMemories",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06d-memory-domain.js",
-          "symbol": "readWorkbenchMemory",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "activeAgentRuns",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "AGENT_RUN_TERMINAL",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "13f-native-tool-schemas.js",
-          "symbol": "MCP_TOOLS",
-          "kinds": [
-            "read"
-          ]
-        }
-      ]
-    },
-    {
       "file": "13ae-cli-business-services.js",
-      "order": 163,
+      "order": 162,
       "layer": "unclassified",
       "note": "M3-3: CLI business services shared by HTTP and serve-owned internal MCP, late-bound through boot hooks",
       "provides": [
@@ -39247,7 +39002,7 @@
     },
     {
       "file": "13af-internal-mcp-relay.js",
-      "order": 164,
+      "order": 163,
       "layer": "unclassified",
       "note": "M3-3: exact execution capability relay; default stdio has no data-root writer",
       "provides": [
@@ -39545,7 +39300,7 @@
     },
     {
       "file": "13ag-work-data-maintenance.js",
-      "order": 165,
+      "order": 164,
       "layer": "unclassified",
       "note": "M3-3: work-data-maintenance",
       "provides": [
@@ -39598,13 +39353,6 @@
         {
           "provider": "00-boot.js",
           "symbol": "MediaImageHooks",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "MemoryCliHooks",
           "kinds": [
             "read"
           ]
@@ -40250,7 +39998,7 @@
     },
     {
       "file": "13at-work-data-restore-uploads.js",
-      "order": 166,
+      "order": 165,
       "layer": "unclassified",
       "note": "K3 production restore-upload custody: host-owned sealed upload store with exclusive ownership re-checks and one job-bound private job/nonce handoff consumed by the cold restore worker; HTTP upload custody and the warm runtime keeper are wired, and a restore recovers into an independent fresh target whose private successor is started on that target root under the TEMP activation receipt (B2). The receipt remains a single-handoff TEMP record — never a migration, ownership or long-lived serving-root authority; the persistent boot-root preference is a separate record (B3).",
       "provides": [
@@ -40268,7 +40016,7 @@
     },
     {
       "file": "13av-work-data-handoff-claim.js",
-      "order": 167,
+      "order": 166,
       "layer": "unclassified",
       "note": "M3-3: durable warm/cold handoff claim with exact identity CAS and fail-closed cleanup, plus the separate activation-v1 TEMP namespace that binds one committed restore to its canonical fresh target, target identity/authority, successor nonce, cold parent and source result proof with create-only writes and sha/dev/ino CAS removal; never a migration or ownership authority",
       "provides": [
@@ -40278,7 +40026,7 @@
     },
     {
       "file": "13ah-work-data-setup.js",
-      "order": 168,
+      "order": 167,
       "layer": "unclassified",
       "note": "K3 authenticated setup jobs plus HTTP maintenance admission for enable, export, disable, restore, status, jobs and upload; restore admission requires the real worker and upload broker, resolves exactly one job-bound grant after directory and authority checks, and recovers into a separate fresh target whose private successor is then started on that target root under the TEMP activation receipt; the persistent source result still expresses no serving-root preference (restored target metadata only, no restartRoot or activation preference)",
       "provides": [
@@ -40468,7 +40216,7 @@
     },
     {
       "file": "13ai-work-data-worker.js",
-      "order": 169,
+      "order": 168,
       "layer": "unclassified",
       "note": "K3 cold maintenance worker: authenticated private IPC plus proof of parent death before it touches the base, restore-upload handoff validation and execute()-only mutation; the parent reads no config or store, releases no ownership and switches no warm root",
       "provides": [
@@ -40500,7 +40248,7 @@
     },
     {
       "file": "13aj-work-data-control.js",
-      "order": 170,
+      "order": 169,
       "layer": "unclassified",
       "note": "K3 durable single pending maintenance intent with its per-write receipts: a private issued receipt gates every update/removal, an interrupted write never authorizes the next mutation, and boot refuses unfinished intent/result state before normal recovery",
       "provides": [
@@ -40518,7 +40266,7 @@
     },
     {
       "file": "13al-work-data-maintenance-http.js",
-      "order": 171,
+      "order": 170,
       "layer": "unclassified",
       "note": "K3 bounded cold-worker progress HTTP: loopback-only status transport whose caller has already proved parent death and current exclusive OS ownership; it opens no data root and starts no maintenance",
       "provides": [
@@ -40550,7 +40298,7 @@
     },
     {
       "file": "13an-work-data-disposable-tree.js",
-      "order": 172,
+      "order": 171,
       "layer": "unclassified",
       "note": "K3 disposal of the owned disposable native rehearsal tree: requires the real native namespace census plus WorkDataTree's private identity proof and refuses any capture above the existing 96 MB bound instead of omitting tail, stream or unknown objects",
       "provides": [
@@ -40560,7 +40308,7 @@
     },
     {
       "file": "13ak-work-data-cold-operations.js",
-      "order": 173,
+      "order": 172,
       "layer": "unclassified",
       "note": "K3 cold operation bodies for the fresh maintenance worker: backup, restore and rehearsal run on host-supplied real owner lifetimes and the reviewed snapshot/codec/native owners; never starts a normal server or changes process-global paths",
       "provides": [
@@ -40641,7 +40389,7 @@
     },
     {
       "file": "13am-work-data-maintenance-runtime.js",
-      "order": 174,
+      "order": 173,
       "layer": "unclassified",
       "note": "K3 warm/cold process composition: warm capture/activation, cold runCold and successor maintenance; in production the successor is WorkDataRuntimeHost startSuccessorMaintenance driving the prepare/complete two-phase handoff into a fresh serve that must re-prove the same listener and authority, while runSuccessor remains only the legacy harness path; only a reviewed production host may configure it",
       "provides": [
@@ -40729,7 +40477,7 @@
     },
     {
       "file": "13ap-session-fulltext-index.js",
-      "order": 175,
+      "order": 174,
       "layer": "unclassified",
       "note": "M3-4 committed-message text index owner",
       "provides": [
@@ -40954,7 +40702,7 @@
     },
     {
       "file": "13as-session-fulltext-consumers.js",
-      "order": 176,
+      "order": 175,
       "layer": "unclassified",
       "note": "M3-4 authorized UI/model/MCP fulltext consumers",
       "provides": [
@@ -41205,7 +40953,7 @@
     },
     {
       "file": "13ba-media-image-contract.js",
-      "order": 177,
+      "order": 176,
       "layer": "unclassified",
       "note": "M4 bounded in-memory image contract; production media owners unbound",
       "provides": [
@@ -41223,7 +40971,7 @@
     },
     {
       "file": "13bb-media-derived-store.js",
-      "order": 178,
+      "order": 177,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -41248,7 +40996,7 @@
     },
     {
       "file": "13bc-media-image-processor.js",
-      "order": 179,
+      "order": 178,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -41266,7 +41014,7 @@
     },
     {
       "file": "13bd-media-image-service.js",
-      "order": 180,
+      "order": 179,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -41284,7 +41032,7 @@
     },
     {
       "file": "13be-media-image-host.js",
-      "order": 181,
+      "order": 180,
       "layer": "unclassified",
       "note": "M4 production image candidate; resource and actual processing/send acceptance pending",
       "provides": [
@@ -41512,7 +41260,7 @@
     },
     {
       "file": "13aq-work-data-native-adapters.js",
-      "order": 182,
+      "order": 181,
       "layer": "unclassified",
       "note": "K1 reviewed production native/fullSnapshot adapter building blocks; operation caps false",
       "provides": [
@@ -41663,7 +41411,7 @@
     },
     {
       "file": "13ar-work-data-verifier-entry.js",
-      "order": 183,
+      "order": 182,
       "layer": "unclassified",
       "note": "K2 private IPC verifier entry; no runtime configure or public worker capability",
       "provides": [
@@ -41695,7 +41443,7 @@
     },
     {
       "file": "13aw-work-data-root-preference.js",
-      "order": 184,
+      "order": 183,
       "layer": "unclassified",
       "note": "B3: <home>/.ruyi/boot-root-v1.json records the long-lived boot root after a restore commits a fresh target; strict eight-key codec/validator owned by 00-boot, exact previous-receipt CAS, independent wx 0600 stage with sync/native flush/rename/readback, and target alias+dev/ino re-checks; byte-identical content is never rewritten, a read never repairs or deletes a bad record, and TEMP activation is never promoted",
       "provides": [
@@ -41713,7 +41461,7 @@
     },
     {
       "file": "13bk-data-backup-format.js",
-      "order": 185,
+      "order": 184,
       "layer": "unclassified",
       "note": "3.2 backup: the file format (tar in gzip, optional password frames); bytes only, no data folder, no routes",
       "provides": [
@@ -41723,7 +41471,7 @@
     },
     {
       "file": "13bl-data-folders.js",
-      "order": 186,
+      "order": 185,
       "layer": "unclassified",
       "note": "3.2 backup: folders of the data: what is left out, listing without following links, checked writing, signs of encrypted data",
       "provides": [
@@ -41748,7 +41496,7 @@
     },
     {
       "file": "13bm-data-backup.js",
-      "order": 187,
+      "order": 186,
       "layer": "unclassified",
       "note": "3.2 backup: makes a backup while the program runs; two passes, short pause, read back before the final name",
       "provides": [
@@ -41773,7 +41521,7 @@
     },
     {
       "file": "13bn-data-restore.js",
-      "order": 188,
+      "order": 187,
       "layer": "unclassified",
       "note": "3.2 backup: unpacks into a new empty folder and checks every file; locked secrets; nothing is switched here",
       "provides": [
@@ -41798,7 +41546,7 @@
     },
     {
       "file": "13bo-data-home.js",
-      "order": 189,
+      "order": 188,
       "layer": "unclassified",
       "note": "3.2 backup: start place, moving back to the usual place, old copies; exchanges complete folders only, resumable after a kill",
       "provides": [
@@ -41830,7 +41578,7 @@
     },
     {
       "file": "13bp-data-backup-host.js",
-      "order": 190,
+      "order": 189,
       "layer": "unclassified",
       "note": "3.2 backup: one job at a time, /api/data-backup/*, the converter child process, hooks for closing and starting",
       "provides": [
@@ -42129,7 +41877,7 @@
     },
     {
       "file": "13bs-data-stop-page.js",
-      "order": 191,
+      "order": 190,
       "layer": "unclassified",
       "note": "3.3: the start that opens no data: one page (and the same words for the commands) that names the converter or the damaged list; writes nothing",
       "provides": [
@@ -42294,7 +42042,7 @@
     },
     {
       "file": "13ax-desktop-lifetime.js",
-      "order": 192,
+      "order": 191,
       "layer": "unclassified",
       "note": "M3-D1 private desktop lifetime transport and owner-composed cooperative close; no data-root or maintenance authority",
       "provides": [
@@ -42413,84 +42161,8 @@
       ]
     },
     {
-      "file": "13ax-work-data-attachment-upload.js",
-      "order": 193,
-      "layer": "unclassified",
-      "note": "M3 attachments: registers the sealed-upload hook through WorkDataAttachmentUploadHooks so 13-http-router keeps no static edge to the attachment runtime; derived media work is not wired",
-      "provides": [
-        "attachmentRuntimes",
-        "sealUpload",
-        "sealedOriginalUploadRuntime"
-      ],
-      "requires": [
-        {
-          "provider": "00-boot.js",
-          "symbol": "nowIso",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "path",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "paths",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "WorkDataAttachmentUploadHooks",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "readConfig",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01ak-work-data-attachment-runtime.js",
-          "symbol": "WorkDataAttachmentRuntime",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "toolImageSessionTag",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "workDataKeys",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "sanitizeFsSegmentName",
-          "kinds": [
-            "call"
-          ]
-        }
-      ]
-    },
-    {
       "file": "13au-work-data-runtime-host.js",
-      "order": 194,
+      "order": 192,
       "layer": "unclassified",
       "note": "K3 checked SourceKeeper production host: loading the module only installs the maintenance-runtime hooks and performs no acquisition, configure, IO, ready probe or process startup; startServer calls acquireServe/configureServe explicitly. installWarm installs the snapshot descriptor as upload-only (worker:false) and sets no worker capability; once activated, the warm runtime exposes the cold worker according to live readiness. One fresh-root activation owner is installed on those hooks from the claim owner's activation-v1 TEMP namespace (same TEMP root and native flush, never a parallel instance) and is role-scoped: the cold worker writes and inspects the receipt, the successor/warm inspects and removes it by CAS, so a private successor can serve the committed target root. download and crashClaim remain unavailable, and restore is not completed in this process. It also installs one idempotent boot-root preference owner from the already-loaded 13aw (created with the user home and the same native flush, never replaced; a missing module only turns the post-ready preference write into diagnosis).",
       "provides": [
@@ -42635,7 +42307,7 @@
     },
     {
       "file": "14-main.js",
-      "order": 195,
+      "order": 193,
       "layer": "entrypoint",
       "note": "main()/module.exports",
       "provides": [
@@ -48002,7 +47674,6 @@
         "SessionExecutionHooks",
         "SessionFullTextHooks",
         "ThreadWorkspace",
-        "WorkDataAttachmentUploadHooks",
         "WorkDataMaintenanceHooks",
         "WorkDataRootHooks",
         "crypto",
@@ -49667,7 +49338,6 @@
       "symbols": [
         "EventStreamHooks",
         "InternalMcpHooks",
-        "MemoryCliHooks",
         "ObservationRecoveryHooks",
         "RUYI_EVENTS",
         "RuyiHyperLink",
@@ -50012,7 +49682,6 @@
       "symbols": [
         "InternalMcpHooks",
         "MAX_BODY_BYTES",
-        "MemoryCliHooks",
         "RUYI_EVENTS",
         "RuyiHyperLink",
         "SessionExecutionHooks",
@@ -50535,7 +50204,6 @@
       "from": "06d-memory-domain.js",
       "to": "00-boot.js",
       "symbols": [
-        "MemoryCliHooks",
         "MemorySemanticHooks",
         "SKILL_ID_RE",
         "WorkDataMaintenanceHooks",
@@ -51102,7 +50770,6 @@
         "AGENT_LIMITS",
         "EventStreamHooks",
         "InternalMcpHooks",
-        "MemoryCliHooks",
         "RUYI_EVENTS",
         "RuyiHyperLink",
         "TOOL_TIER_RANK",
@@ -51854,7 +51521,6 @@
       "symbols": [
         "AGENT_LIMITS",
         "EventStreamHooks",
-        "MemoryCliHooks",
         "RUYI_EVENTS",
         "RuyiHyperLink",
         "SessionExecutionHooks",
@@ -52641,7 +52307,6 @@
         "SessionExecutionHooks",
         "ThreadRelayHooks",
         "URL",
-        "WorkDataAttachmentUploadHooks",
         "WorkDataMaintenanceHooks",
         "apiSessionIdInvalid",
         "appendUsageLedger",
@@ -54032,7 +53697,6 @@
         "InternalMcpHooks",
         "LEGACY_API_ERROR_CODES",
         "MediaImageHooks",
-        "MemoryCliHooks",
         "MemorySemanticHooks",
         "MigrationHooks",
         "OVERLAY_ID",
@@ -54044,7 +53708,6 @@
         "ThreadRelayHooks",
         "URL",
         "VERSION",
-        "WorkDataAttachmentUploadHooks",
         "WorkDataMaintenanceHooks",
         "WorkDataMaintenanceRuntimeHooks",
         "WorkDataRootHooks",
@@ -54964,86 +54627,6 @@
       "direction": "backward"
     },
     {
-      "from": "13ad-memory-cli-relay.js",
-      "to": "00-boot.js",
-      "symbols": [
-        "MemoryCliHooks",
-        "VERSION",
-        "crypto",
-        "dataRoot",
-        "fsp",
-        "json",
-        "path",
-        "paths"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "13ad-memory-cli-relay.js",
-      "to": "00b-ruyi-names.js",
-      "symbols": [
-        "RUYI_MCP_SERVER_ID"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "13ad-memory-cli-relay.js",
-      "to": "01-config.js",
-      "symbols": [
-        "RUNTIME",
-        "atomicWriteJson",
-        "commandForSelfMcp",
-        "readConfig",
-        "requestIsLoopback",
-        "safeSessionId",
-        "send"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "13ad-memory-cli-relay.js",
-      "to": "03a-privacy-gateway.js",
-      "symbols": [
-        "PrivacyGateway"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "13ad-memory-cli-relay.js",
-      "to": "04-permission-runtime.js",
-      "symbols": [
-        "activeChildren",
-        "turnSettlers"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "13ad-memory-cli-relay.js",
-      "to": "06d-memory-domain.js",
-      "symbols": [
-        "listWorkbenchMemories",
-        "readWorkbenchMemory"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "13ad-memory-cli-relay.js",
-      "to": "07-autonomy.js",
-      "symbols": [
-        "AGENT_RUN_TERMINAL",
-        "activeAgentRuns"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "13ad-memory-cli-relay.js",
-      "to": "13f-native-tool-schemas.js",
-      "symbols": [
-        "MCP_TOOLS"
-      ],
-      "direction": "backward"
-    },
-    {
       "from": "13ae-cli-business-services.js",
       "to": "00-boot.js",
       "symbols": [
@@ -55366,7 +54949,6 @@
         "DesktopLifetimeHooks",
         "InternalMcpHooks",
         "MediaImageHooks",
-        "MemoryCliHooks",
         "MigrationHooks",
         "SemanticRuntimeHooks",
         "SessionFullTextHooks",
@@ -56508,50 +56090,6 @@
       "to": "13s-scheduler.js",
       "symbols": [
         "stopScheduler"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "13ax-work-data-attachment-upload.js",
-      "to": "00-boot.js",
-      "symbols": [
-        "WorkDataAttachmentUploadHooks",
-        "nowIso",
-        "path",
-        "paths"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "13ax-work-data-attachment-upload.js",
-      "to": "01-config.js",
-      "symbols": [
-        "readConfig"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "13ax-work-data-attachment-upload.js",
-      "to": "01ak-work-data-attachment-runtime.js",
-      "symbols": [
-        "WorkDataAttachmentRuntime"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "13ax-work-data-attachment-upload.js",
-      "to": "02-session-store.js",
-      "symbols": [
-        "toolImageSessionTag",
-        "workDataKeys"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "13ax-work-data-attachment-upload.js",
-      "to": "04-permission-runtime.js",
-      "symbols": [
-        "sanitizeFsSegmentName"
       ],
       "direction": "backward"
     },

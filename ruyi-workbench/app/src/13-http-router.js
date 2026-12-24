@@ -90,23 +90,6 @@ const HELP_DOC_FILES = Object.freeze({
   'admin-guide': Object.freeze({ 'zh-CN': 'ADMIN-GUIDE_CN.md', 'en-US': 'ADMIN-GUIDE_EN.md' }),
 });
 const HELP_DOC_LANGS = Object.freeze(['zh-CN', 'en-US']);
-// Single byte range for attachment downloads (raw and sealed share the parser).
-// Unknown units, multi-ranges and unsatisfiable bounds return null so callers
-// answer 416 with `bytes */size` instead of serving the whole body.
-function singleByteRange(header, total) {
-  const parsed = /^bytes=(\d*)-(\d*)$/.exec(String(header || '').trim());
-  if (!parsed || !Number.isSafeInteger(total) || total < 1) return null;
-  const [, from, to] = parsed;
-  let start = -1, end = -1;
-  if (from === '' && to === '') return null;
-  if (from === '') { const suffix = Number(to); if (!Number.isSafeInteger(suffix) || suffix <= 0) return null; start = Math.max(0, total - suffix); end = total - 1; }
-  else {
-    start = Number(from); end = to === '' ? total - 1 : Number(to);
-    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end)) return null;
-    end = Math.min(end, total - 1); if (end < start || start >= total) return null;
-  }
-  return { start, end };
-}
 // 手册体量在 30~60KB 量级;512KB 上限只是防止有人把巨型文件放进 docs/manuals 后一次性灌进浏览器。
 const HELP_DOC_MAX_BYTES = 512 * 1024;
 
@@ -348,9 +331,7 @@ async function handleApi(req, res, pathname) {
   if(typeof DesktopLifetimeHooks!=='undefined'&&DesktopLifetimeHooks.closing?.()&&typeof WorkDataSetupHooks.bypasses==='function'&&!WorkDataSetupHooks.bypasses(req,pathname))DesktopLifetimeHooks.admit();
   if (typeof WorkDataSetupHooks !== 'undefined' && WorkDataSetupHooks.runHttp && !WorkDataSetupHooks.bypasses(req, pathname) && !WorkDataMaintenanceHooks.entered('http')) return WorkDataSetupHooks.runHttp(req, pathname, () => handleApi(req, res, pathname));
 
-  if (pathname === '/api/mcp/internal/request' && await InternalMcpHooks.handle(req, res, pathname)) return;
-  if (req.method === 'POST' && pathname === '/api/memory-cli' && typeof MemoryCliHooks.handle === 'function'
-    && await MemoryCliHooks.handle(req, res, pathname)) return;
+  if (req.method === 'POST' && pathname === '/api/mcp/internal/request' && await InternalMcpHooks.handle(req, res, pathname)) return;
   if (typeof PrivacyCore !== 'undefined' && typeof PrivacyCore.configHooks.handleApiRoutes === 'function' && await PrivacyCore.configHooks.handleApiRoutes(req, res, pathname)) return;
 
   if (req.method === 'POST' && pathname === '/api/bootstrap') {
@@ -1632,20 +1613,7 @@ async function handleApi(req, res, pathname) {
   // 再造一个 Hooks 只会让清册多一个看不见的入口(13g/13r 走 Hooks 是因为它们【必须】,不是偏好)。
   await handleSchedulerApiRoutes(req, res, pathname); if (res.writableEnded) return;
   if (req.method === 'POST' && pathname === '/api/upload') {
-    const body = await readJsonBody(req), uploadConfig = await readConfig();
-    if (uploadConfig.workDataEncryptionV1 === true) {
-      // Encryption is on: the attachment must never touch the disk as plaintext.
-      // The sealed writer lives in a transport module loaded after this one
-      // (13ax), reached through a hook namespace so 13 keeps no static edge to it.
-      if (typeof WorkDataAttachmentUploadHooks === 'undefined' || typeof WorkDataAttachmentUploadHooks.sealUpload !== 'function') {
-        return send(res, apiFailure('upload.sealed_unavailable', {}, 'attachment could not be sealed', 503));
-      }
-      let sealedFile;
-      try { sealedFile = await WorkDataAttachmentUploadHooks.sealUpload(body); }
-      catch (error) { return send(res, apiFailure('upload.sealed_unavailable', {}, 'attachment could not be sealed', 503)); }
-      if (!sealedFile) return send(res, apiFailure('upload.empty', {}, 'attachment is empty', 400));
-      return send(res, json({ ok: true, file: sealedFile }));
-    }
+    const body = await readJsonBody(req);
     const file = await makeAttachmentRecord(body);
     // 127-114c②:音频附件尽力转写(函数内部绝不 throw —— 未配置零行为,失败只落 transcribeError,
     // 文件已落盘可下载,转写是增量)。13→13b 既有边,委派行形状同下楼几条域路由。
@@ -1668,28 +1636,6 @@ async function handleApi(req, res, pathname) {
     // name 只许纯 basename(无分隔符/无 ..);与 makeAttachmentRecord 的 safeName 同域。
     if (!name || name.length > 255 || name !== path.basename(name) || name === '.' || name === '..') {
       return send(res, apiFailure('upload.name_invalid', {}, 'invalid attachment name', 400));
-    }
-    // Sealed attachments (encryption on): resolve through the transport hook before
-    // any raw-path containment check, because a sealed attachment has no raw file.
-    const downloadConfig = await readConfig();
-    if (downloadConfig.workDataEncryptionV1 === true && typeof WorkDataAttachmentUploadHooks !== 'undefined'
-      && typeof WorkDataAttachmentUploadHooks.info === 'function' && typeof WorkDataAttachmentUploadHooks.read === 'function') {
-      let info = null;
-      try { info = await WorkDataAttachmentUploadHooks.info(id); } catch { info = null; }
-      if (info) {
-        const sealedHeaders = { 'content-type': info.mime, 'cache-control': 'private, max-age=86400', 'accept-ranges': 'bytes' };
-        const header = req.headers && req.headers.range;
-        try {
-          if (!header) {
-            const whole = await WorkDataAttachmentUploadHooks.read({ id, start: 0, end: info.totalBytes });
-            return send(res, { status: 200, headers: { ...sealedHeaders, 'content-length': String(whole.bytes.length) }, body: whole.bytes });
-          }
-          const range = singleByteRange(header, info.totalBytes);
-          if (!range) return send(res, { status: 416, headers: { ...sealedHeaders, 'content-range': 'bytes */' + info.totalBytes }, body: '' });
-          const part = await WorkDataAttachmentUploadHooks.read({ id, start: range.start, end: range.end + 1 });
-          return send(res, { status: 206, headers: { ...sealedHeaders, 'content-range': `bytes ${range.start}-${range.end}/${info.totalBytes}`, 'content-length': String(part.bytes.length) }, body: part.bytes });
-        } catch (error) { return send(res, apiFailure('upload.not_found', {}, 'attachment not found', 404)); }
-      }
     }
     const uploadsRoot = await fsp.realpath(paths.uploads).catch(() => paths.uploads);
     const target = path.resolve(path.join(paths.uploads, id, name));
@@ -2617,10 +2563,6 @@ async function discoverModels(config) {
 // 110-1: MCP_TOOLS 原生工具 schema 数组抽至 13f-native-tool-schemas.js。
 
 async function startMcp() {
-  if (process.argv.includes('--memory-read-only')) {
-    if (typeof MemoryCliHooks.startRelay !== 'function') throw new Error('memory_cli.unavailable');
-    return MemoryCliHooks.startRelay();
-  }
   if (process.argv.includes('--consumer') || process.env.RUYI_MCP_CONSUMER_ID || process.env.RUYI_MCP_CONSUMER_TOKEN) return PrivacyCore.configHooks.startConsumerMcp();
   return InternalMcpHooks.startRelay();
 }

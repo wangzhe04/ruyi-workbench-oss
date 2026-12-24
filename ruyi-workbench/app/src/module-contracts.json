@@ -36,7 +36,6 @@
         "LEGACY_DATA_DIR_NAME",
         "MAX_BODY_BYTES",
         "MediaImageHooks",
-        "MemoryCliHooks",
         "MemorySemanticHooks",
         "MigrationHooks",
         "OVERLAY_ID",
@@ -71,7 +70,6 @@
         "USAGE_DICT_COLUMNS",
         "UsageRowView",
         "VERSION",
-        "WorkDataAttachmentUploadHooks",
         "WorkDataMaintenanceHooks",
         "WorkDataMaintenanceRuntimeHooks",
         "WorkDataMaintenanceWorkerHooks",
@@ -2860,13 +2858,6 @@
         {
           "provider": "00-boot.js",
           "symbol": "ThreadWorkspace",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "WorkDataAttachmentUploadHooks",
           "kinds": [
             "read"
           ]
@@ -7173,13 +7164,6 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "MemoryCliHooks",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
           "symbol": "normalizePricing",
           "kinds": [
             "call"
@@ -8407,13 +8391,6 @@
         {
           "provider": "00-boot.js",
           "symbol": "MAX_BODY_BYTES",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "MemoryCliHooks",
           "kinds": [
             "read"
           ]
@@ -10702,13 +10679,6 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "MemoryCliHooks",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
           "symbol": "MemorySemanticHooks",
           "kinds": [
             "read"
@@ -12477,13 +12447,6 @@
           "symbol": "makeId",
           "kinds": [
             "call",
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "MemoryCliHooks",
-          "kinds": [
             "read"
           ]
         },
@@ -15279,13 +15242,6 @@
           "symbol": "makeId",
           "kinds": [
             "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "MemoryCliHooks",
-          "kinds": [
-            "read"
           ]
         },
         {
@@ -18627,13 +18583,6 @@
           "symbol": "URL",
           "kinds": [
             "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "WorkDataAttachmentUploadHooks",
-          "kinds": [
-            "read"
           ]
         },
         {
@@ -23679,7 +23628,6 @@
         "sessionSkillRecords",
         "setProxyModelsCache",
         "setSessionSkillsCore",
-        "singleByteRange",
         "startErrorNextText",
         "startMcp",
         "startServer",
@@ -23948,13 +23896,6 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "MemoryCliHooks",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
           "symbol": "MemorySemanticHooks",
           "kinds": [
             "read"
@@ -24082,13 +24023,6 @@
         {
           "provider": "00-boot.js",
           "symbol": "VERSION",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "WorkDataAttachmentUploadHooks",
           "kinds": [
             "read"
           ]
@@ -38213,183 +38147,6 @@
       ]
     },
     {
-      "file": "13ad-memory-cli-relay.js",
-      "layer": "unclassified",
-      "provides": [
-        "MemoryCliRelay"
-      ],
-      "requires": [
-        {
-          "provider": "00-boot.js",
-          "symbol": "crypto",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "dataRoot",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "fsp",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "json",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "MemoryCliHooks",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "path",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "paths",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "VERSION",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00b-ruyi-names.js",
-          "symbol": "RUYI_MCP_SERVER_ID",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "atomicWriteJson",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "commandForSelfMcp",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "readConfig",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "requestIsLoopback",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "RUNTIME",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "safeSessionId",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "send",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "03a-privacy-gateway.js",
-          "symbol": "PrivacyGateway",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "activeChildren",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "turnSettlers",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "06d-memory-domain.js",
-          "symbol": "listWorkbenchMemories",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06d-memory-domain.js",
-          "symbol": "readWorkbenchMemory",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "activeAgentRuns",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "AGENT_RUN_TERMINAL",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "13f-native-tool-schemas.js",
-          "symbol": "MCP_TOOLS",
-          "kinds": [
-            "read"
-          ]
-        }
-      ]
-    },
-    {
       "file": "13ae-cli-business-services.js",
       "layer": "unclassified",
       "provides": [
@@ -39256,13 +39013,6 @@
         {
           "provider": "00-boot.js",
           "symbol": "MediaImageHooks",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "MemoryCliHooks",
           "kinds": [
             "read"
           ]
@@ -42010,80 +41760,6 @@
         {
           "provider": "13s-scheduler.js",
           "symbol": "stopScheduler",
-          "kinds": [
-            "call"
-          ]
-        }
-      ]
-    },
-    {
-      "file": "13ax-work-data-attachment-upload.js",
-      "layer": "unclassified",
-      "provides": [
-        "attachmentRuntimes",
-        "sealUpload",
-        "sealedOriginalUploadRuntime"
-      ],
-      "requires": [
-        {
-          "provider": "00-boot.js",
-          "symbol": "nowIso",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "path",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "paths",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "WorkDataAttachmentUploadHooks",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "readConfig",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01ak-work-data-attachment-runtime.js",
-          "symbol": "WorkDataAttachmentRuntime",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "toolImageSessionTag",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "workDataKeys",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "sanitizeFsSegmentName",
           "kinds": [
             "call"
           ]

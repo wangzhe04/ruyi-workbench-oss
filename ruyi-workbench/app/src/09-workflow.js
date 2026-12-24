@@ -1021,7 +1021,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
           parentSession, provider: subProvider, config, engine: failedNode.engine || 'openai',
           task: reviewTask, displayTask: '重规划审查 ' + failedNode.id, agentKey: failedNode.id + '-replan-review',
           toolTier: 'read', maxIters: 12, model: failedNode.model, onEvent: () => {}, subagentId: makeId('sub'), depth: 1,
-          ctrl: rctrl || undefined, memoryCliContext: { runtime, runId, node: failedNode, attempt: failedNode.attempts, ctrl: rctrl, session: parentSession, workingDir: normalizeCwd(parentSession.cwd, config.defaultWorkspace), review: true }, roleDefinition: (() => { const r = roleLibrary.get('reviewer'); return r ? { ...r, claudeTools: [], openaiTools: [] } : null; })(),
+          ctrl: rctrl || undefined, cliNodeContext: { runtime, runId, node: failedNode, attempt: failedNode.attempts, ctrl: rctrl, session: parentSession, workingDir: normalizeCwd(parentSession.cwd, config.defaultWorkspace), review: true }, roleDefinition: (() => { const r = roleLibrary.get('reviewer'); return r ? { ...r, claudeTools: [], openaiTools: [] } : null; })(),
           outputSchema: reviewSchema,
         });
         if (timer) clearTimeout(timer);
@@ -1097,7 +1097,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
         // #15:openai 节点走 runSubAgentCore,它现在把【核心胶囊】放进子代理系统提示 —— 这里只补相关索引,免得胶囊在同一次请求里出现两遍;
         // claude 节点不经 runSubAgentCore(自己 spawn CLI),仍整段(核心 + 相关)进任务正文。
         // 读取线索按引擎分叉(#6):openai 节点是 [id](scope) + workbench_memory_read,claude 节点仍是绝对路径 + Read。
-        buildMemoryPromptSection(nodeMemoryEntries, node.engine === 'claude' ? 'claude' : 'openai', config, nodeMemoryConflicts, node.engine === 'claude' ? { readTool: config.workDataEncryptionV1 === true ? MemoryCliHooks.readerTool(config) : undefined } : { part: 'related' }),
+        buildMemoryPromptSection(nodeMemoryEntries, node.engine === 'claude' ? 'claude' : 'openai', config, nodeMemoryConflicts, node.engine === 'claude' ? undefined : { part: 'related' }),
       ].filter(Boolean).join('\n');
       const effectiveTask = contextPrefix + nodeContextPrefix + (priorText ? `${node.task}\n\n以下是前序节点结果，请基于它们继续：\n\n${priorText}` : node.task) + iterationText + continuationText + rlinkPendingText + reliabilityInstruction + throttlingInstruction + toolEvidenceInstruction + qualityInstruction + evidenceInstruction + (memoryInstruction ? '\n\n' + memoryInstruction : '') + schemaInstruction;
       let place = null;        // 这个助手的子工作区(12b);null = 就在项目文件夹里干活
@@ -1189,7 +1189,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
               workspaceFiles: place ? place.files : projectFiles,
               dependsOn: (Array.isArray(node.reportedDependsOn) && node.reportedDependsOn.length) ? node.reportedDependsOn : node.dependsOn, toolTier: node.toolTier, maxIters: node.adaptiveIters ? undefined : node.maxIters, model: modelForNode(node),
               onEvent: nodeEvent, subagentId: makeId('sub'), depth: 1, ctrl: nodeCtrl, permModeOverride: permissionModeNow(), runId,
-              memoryCliContext: { runtime, runId, node, attempt: node.attempts, ctrl: nodeCtrl, session: parentSession, workingDir: wfCwd, ...(place && place.dir ? { place } : {}) },
+              cliNodeContext: { runtime, runId, node, attempt: node.attempts, ctrl: nodeCtrl, session: parentSession, workingDir: wfCwd, ...(place && place.dir ? { place } : {}) },
               // 116-2b:节点的工具迭代预算耗尽 → run_budget_tripped(收件箱的 budget 类)。
               onBudgetTripped: info => recordRunBudgetTrippedEvent(run, { ...info, nodeId: node.id }),
               interactivePermissions: run.kind === 'steward_delegation',

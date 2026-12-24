@@ -62,7 +62,6 @@ const WorkDataMaintenanceHooks = {};
 const WorkDataSetupHooks = {};
 const DataBackupHooks = {}; // 3.2: 13bp (backup, restore, moving) → 13 routes, 13ax closing, 14 start
 const DataStopHooks = {}; // 3.3: 13bs (data that is not opened) → 13 startServer. Without it the start fails; it never goes on unlooked.
-const WorkDataAttachmentUploadHooks = {};
 const WorkDataMaintenanceWorkerHooks = {};
 const WorkDataMaintenanceRuntimeHooks = {};
 // Desktop capabilities are consumed before any provider/CLI/helper can inherit env.
@@ -1646,8 +1645,6 @@ const SubAgentMemoryHooks = {};
 // 子工作区(12b-agent-sub-workspaces.js)的延迟绑定口：08 / 09 / 13d 只经它调进去，12b 零入边，不进依赖环。
 const SubWorkspaceHooks = {};
 
-// Per-execution read-only CLI memory relay. Filled late, without a forward module dependency.
-const MemoryCliHooks = {};
 // Late internal MCP adapters keep capability/CLI business owners outside the runtime module cycle.
 const InternalMcpHooks = {};
 const CliBusinessHooks = {};

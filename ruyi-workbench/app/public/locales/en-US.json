@@ -4763,7 +4763,6 @@
   "settings.toolbox.state.disabled": "Turned off",
   "settings.toolbox.state.withheld": "Not offered now",
   "settings.toolbox.state.registered": "Added to the connector list",
-  "settings.toolbox.withheld.encryption": "Not offered while work-data encryption is on, because it keeps the text of your lines unencrypted on this computer. It comes back when you turn encryption off. Voice files made earlier are still there, also unencrypted.",
   "settings.toolbox.withheld.privacy": "Not offered while privacy protection is on, because it keeps the text of your lines unencrypted on this computer. It comes back when you turn protection off. Voice files made earlier are still there, also unencrypted.",
   "settings.toolbox.folder": "Its files are in: {{path}}",
   "settings.toolbox.openFolder": "Open folder",
@@ -6662,11 +6661,9 @@
   ,"error.code.threadBatchSourceUnavailable": "Use Thread actions in a workspace thread, then select the threads to organize."
   ,"error.code.workspaceGroupInvalid": "Open an available workspace and enter a group name of 1 to 40 letters, numbers, spaces, dots, dashes, or underscores."
   ,"error.code.toolFailed": "This tool did not finish. Adjust based on the reason given and try again."
-  ,"error.code.uploadEmpty": "The attachment is empty and was not uploaded. Choose a file with content."
   ,"error.code.uploadIdInvalid": "The attachment ID is invalid. Add the attachment again."
   ,"error.code.uploadNameInvalid": "The attachment name was rejected (invalid characters or too long) and nothing was uploaded. Rename the file and try again."
   ,"error.code.uploadNotFound": "This attachment was not found; it may have been cleaned up. Add it again."
-  ,"error.code.uploadSealedUnavailable": "The attachment could not be stored encrypted, so it was not uploaded. Try again later; if it persists, check work data encryption in settings."
   ,"error.code.voiceLexiconBadRequest": "The voice word-list update was malformed and the list was not changed. Reload and try again."
   ,"error.code.voiceLexiconUnreadable": "The voice word list could not be read, and nothing was changed. Try again later; restart Ruyi if it persists."
   ,"error.code.voiceObserveBadRequest": "The voice learning request was malformed and nothing was recorded. This does not affect the current transcription."

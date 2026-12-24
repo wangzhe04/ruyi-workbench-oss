@@ -1,6 +1,6 @@
 // Default internal MCP has no disk owner in its stdio process. Only a capability bound to
-// the exact registered CLI execution may dispatch its RPCs in serve. Consumer and memory
-// transports retain separate registries, credentials and tool surfaces.
+// the exact registered CLI execution may dispatch its RPCs in serve. The consumer transport
+// has its own registry, credentials and tools.
 const InternalMcpRelay = (() => {
   const route = '/api/mcp/internal/request', bodyCap = MAX_BODY_BYTES, frameCap = 64 * 1024 * 1024;
   const grants = new Set(), contexts = new WeakMap(), issuedContexts = new WeakSet();
@@ -203,7 +203,7 @@ const InternalMcpRelay = (() => {
             const modelResult = images.length ? VisualPipeline.stripToolImageFields(result, '[image attached in MCP content]') : result;
             const serialized = JSON.stringify(modelToolView(name, modelResult), null, 2);
             const memoryRead = name === 'workbench_memory_list' || name === 'workbench_memory_read';
-            if (memoryRead && Buffer.byteLength(serialized, 'utf8') > 2 * 1024 * 1024) throw new Error('memory_cli.result_too_large');
+            if (memoryRead && Buffer.byteLength(serialized, 'utf8') > 2 * 1024 * 1024) throw new Error('internal_mcp.memory_result_too_large');
             const text = memoryRead || verbatim ? serialized : truncateToolResult(name, serialized);
             return ({
               content: [{ type: 'text', text }, ...(await VisualPipeline.modelImageParts(images)).map(part => {
@@ -320,7 +320,7 @@ const InternalMcpRelay = (() => {
   }
   async function startRelay() {
     const http = require('node:http'), token = process.env.RUYI_INTERNAL_MCP_CAP, port = Number(process.env.RUYI_INTERNAL_MCP_PORT);
-    for (const key of ['RUYI_INTERNAL_MCP_CAP', 'RUYI_INTERNAL_MCP_PORT', 'WCW_TOKEN', 'WCW_SESSION_ID', 'WCW_PORT', 'WCW_HOST', 'RUYI_MEMORY_CAP', 'RUYI_MEMORY_PORT', 'RUYI_MEMORY_SESSION']) delete process.env[key];
+    for (const key of ['RUYI_INTERNAL_MCP_CAP', 'RUYI_INTERNAL_MCP_PORT', 'WCW_TOKEN', 'WCW_SESSION_ID', 'WCW_PORT', 'WCW_HOST']) delete process.env[key];
     // This branch never resolves data paths, reads configuration, or executes tools locally.
     const output = value => process.stdout.write(JSON.stringify(value) + '\n');
     const requests = new Set(); let closed = false, inputEnded = false, active = 0, buffer = '';

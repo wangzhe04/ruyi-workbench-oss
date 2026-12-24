@@ -280,7 +280,6 @@ WorkDataMaintenanceHooks.stewardTick = () => workDataMaintenance.accepting() ? w
 WorkDataMaintenanceHooks.schedulerTick = () => workDataMaintenance.accepting() ? workDataMaintenance.fresh('scheduler-tick', () => schedulerTick()) : Promise.resolve({ skipped: true });
 WorkDataMaintenanceHooks.deferWake = (sessionId, reason) => { workDataDeferredAgentWakes.set(sessionId, reason); };
 InternalMcpHooks.Hooks.run = (work, owner) => workDataMaintenance.continueOwner(owner, work);
-MemoryCliHooks.Hooks.run = (work, owner) => workDataMaintenance.continueOwner(owner, work);
 // Every request passes here (handleApi). While a backup, a switch or a move pauses the program, a new request is refused
 // before anything is done for it, a GET as well: reading can write a cache. What running work needs to come to its end gets
 // through: the answer to its question, its stop button, its own tools. The body of such a request is read here, to find out
@@ -300,7 +299,7 @@ const WorkDataIntake = (() => {
   }
   function create(host) {
     const cachedBodies=new WeakMap();
-    const bypasses=(req,pathname)=>pathname==='/api/mcp/internal/request'||req.method==='POST'&&pathname==='/api/memory-cli'
+    const bypasses=(req,pathname)=>pathname==='/api/mcp/internal/request'
       ||req.method==='GET'&&['/api/events/stream','/api/chat/follow'].includes(pathname)||req.method==='POST'&&pathname==='/api/bootstrap';
     async function runHttp(req,pathname,work) {
       if(host.maintenance.entered('http'))return work();

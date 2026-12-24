@@ -378,7 +378,7 @@
       ],
       "recipient": "independent consumer of workbench startMcp stdio server",
       "purpose": "Return workbench MCP tools/resources/errors and publish progress notifications",
-      "productionRelation": "13-http-router startMcp dispatches to three stdio relays, each writing its own output -> process.stdout.write (13af InternalMcpRelay.startRelay is the one classified here; 13ac consumer relay and 13ad memory relay are classified separately; the in-process sendMcp/sendMcpNotification server was removed in 3.1); initialize/tools-list/tools-call/resources-list/resources-read/unknown-method/error and timer progress paths; distinct from managed MCP clients and independent ACC server",
+      "productionRelation": "13-http-router startMcp dispatches to two stdio relays, each writing its own output -> process.stdout.write (13af InternalMcpRelay.startRelay is the one classified here; the 13ac consumer relay is classified separately; the in-process sendMcp/sendMcpNotification server was removed in 3.1); initialize/tools-list/tools-call/resources-list/resources-read/unknown-method/error and timer progress paths; distinct from managed MCP clients and independent ACC server",
       "evidence": "tools/resources list hide unsupported capabilities with privacy on; tools-call rechecks external-tool-result after execution, resources-read checks external-resource and masks config; catch rechecks external-error. the relay output serializers (the removed sendMcp path included) have no authenticated connection-bound privacy scope or common final disclosure contract. Off-mode may return original text/image results; initialization/progress/errors have separate behavior. Existing conditional refusal is not protected MCP delivery."
     },
     "process-stdout": {
@@ -558,33 +558,6 @@
       "purpose": "Register serve/maintenance/successor roles, report serving/deferred/finished/uncertain and transfer lifetime grants",
       "productionRelation": "13ax DesktopLifetime connect/open/request/issue/serving/transfer/reportUncertain/receive; 13-http-router startServer and 14-main maintenance roles call DesktopLifetimeHooks.connect before serving",
       "evidence": "151 3F source review: pipe names must match ruyi-desktop-<64 hex> from the removed bootstrap environment descriptor, replies are shape/sequence checked and issued pipes/caps are single-use. No conversation, model or work-data body is written to the pipe. Same-account pipe squatting and OS isolation are not proven by this classification."
-    },
-    "memory-cli-loopback": {
-      "privacyStatus": "local-only",
-      "transport": "fixed authenticated loopback HTTP POST 127.0.0.1:/api/memory-cli",
-      "dataClasses": [
-        "memory-tool-request",
-        "memory-scope",
-        "per-execution-capability"
-      ],
-      "recipient": "running local Ruyi serve process",
-      "purpose": "Memory CLI stdio relay forwards workbench_memory_list/read to the host",
-      "productionRelation": "13ad MemoryCliRelay startRelay post: literal 127.0.0.1, RUYI_MEMORY_CAP 64-hex capability, bounded body/result; host handle re-checks the live CLI or node grant, PrivacyGateway.assertSupported(config, cli) and the two-tool allow list",
-      "evidence": "151 3F source review of startRelay/handle. The relay deletes inherited WCW/internal MCP tokens before serving. Local hop only; what the CLI does with the returned memory is classified by memory-cli-output."
-    },
-    "memory-cli-output": {
-      "privacyStatus": "unknown",
-      "transport": "stdio JSON-RPC (MCP) process.stdout.write",
-      "dataClasses": [
-        "memory-text",
-        "memory-identifiers",
-        "error-codes",
-        "tool-schemas"
-      ],
-      "recipient": "Claude/Kimi CLI process that launched the memory relay, and its upstream model/plugins",
-      "purpose": "Return read-only memory tool results to the agent CLI",
-      "productionRelation": "13ad MemoryCliRelay startRelay output for initialize/ping/tools-list/tools-call; only reachable while the issuing CLI execution owner or agent-run node is current",
-      "evidence": "151 3F source review. The host refuses protected privacy mode for CLI via PrivacyGateway.assertSupported(config, cli); in OFF mode memory text leaves through the unmanaged CLI path exactly like the cli group. Not labelled protected or model-only."
     },
     "semantic-runtime-child": {
       "privacyStatus": "unknown",
@@ -886,7 +859,6 @@
     {"file":"ruyi-workbench/app/src/13aa-steward-delivery.js","fingerprint":"9250168aec95a1a1ef80428d83d0ed3812cb4481c7879e4b1c276b87f51331f1"},
     {"file":"ruyi-workbench/app/src/13ab-privacy-api.js","fingerprint":"d514a00a573cc9671c6c57f8cc9728fd4c68cfeed9b2fd60127e68fade14eab4"},
     {"file":"ruyi-workbench/app/src/13ac-mcp-consumer.js","fingerprint":"6c0eed788dafa1eab2da8d0465f4a9ab4d8238b90f91fc8dad0c7ccadc21859a"},
-    {"file":"ruyi-workbench/app/src/13ad-memory-cli-relay.js","fingerprint":"f7962098066264637dfd145331265487a6ad7f27a77fbd20c63eefd39cfc457b"},
     {"file":"ruyi-workbench/app/src/13ae-cli-business-services.js","fingerprint":"bb782375626acb0cd5459794da8a74dd7922bbf87920af8ed03fecb7c96910a6"},
     {"file":"ruyi-workbench/app/src/13af-internal-mcp-relay.js","fingerprint":"f1e9424d4242ac9cc6603607575d0d6641568d039a4579d3bcfa611eb53d42ea"},
     {"file":"ruyi-workbench/app/src/13ag-work-data-maintenance.js","fingerprint":"c6c283f20f8dbfc73724020caca74c46e3afb81eee9aefc106170bdca0afff30"},
@@ -906,7 +878,6 @@
     {"file":"ruyi-workbench/app/src/13av-work-data-handoff-claim.js","fingerprint":"a7007b1337aeef097743bce6b5ec09eeff9867fbe464ae93a5f67e63be884b43"},
     {"file":"ruyi-workbench/app/src/13aw-work-data-root-preference.js","fingerprint":"8bc7d82aa814723d08399911e034e4c382fa8c3972f74e526c2b9082fba1fc5b"},
     {"file":"ruyi-workbench/app/src/13ax-desktop-lifetime.js","fingerprint":"493e6295bccde08aca7116c9df59ab8e3773e4368a7e547d6075946adb65b243"},
-    {"file":"ruyi-workbench/app/src/13ax-work-data-attachment-upload.js","fingerprint":"a447805ce7547b3fe59c74970d14cee0051ae725068a1128af62fd4439923410"},
     {"file":"ruyi-workbench/app/src/13b-api-domain-routes.js","fingerprint":"145efa8b3ef41d377e6e31ca8020807a39f683782e805c961ddcf80e15361cc4"},
     {"file":"ruyi-workbench/app/src/13ba-media-image-contract.js","fingerprint":"5b8e01c4c1ca7ae1e9f4ad091d5d231c8db65a8454bee55b64a1df832626ba14"},
     {"file":"ruyi-workbench/app/src/13bb-media-derived-store.js","fingerprint":"7845016d17dd148ce3200914158d6476d6cb30d2a1bc93210c11af44370c3cc3"},
@@ -1714,7 +1685,6 @@
     {"id":"ruyi-workbench/app/src/13-http-router.js#fetchProxyModels#fetch#1","fingerprint":"b6da00313c59cfd521c3d5c349986f5c7c9262353da467a9347d2f6028bb4bb5","group":"provider-metadata"},
     {"id":"ruyi-workbench/app/src/13-http-router.js#handleApi#exec#1","fingerprint":"9486585e96676c617ce89ff49656449758989d4653902ec765109462e3d4cae8","group":"regex"},
     {"id":"ruyi-workbench/app/src/13-http-router.js#resetOrphanedMissionDrivers#exec#1","fingerprint":"a2228f7ed32008ee8b066b9c7e298a61819ae73163873d5e3ce708b8de7341a9","group":"regex"},
-    {"id":"ruyi-workbench/app/src/13-http-router.js#singleByteRange#exec#1","fingerprint":"8dfe93c5703f58392404e3c169f1d3ba3df581fedf3eeebfa43ba1f52b032255","group":"regex"},
     {"id":"ruyi-workbench/app/src/13-http-router.js#startServer#connect#1","fingerprint":"69767d23437fc8d36eff28d0d3e62a262b4cd3b4e38b9a1352c7b762800e51d4","group":"desktop-lifetime-ipc"},
     {"id":"ruyi-workbench/app/src/13-http-router.js#startServerInner#spawnDetachedChecked#1","fingerprint":"9280311cb2445a34e4cf5eac3b5c9e6da654f48d71cd37c8b6f0a8e6141382c8","group":"process"},
     {"id":"ruyi-workbench/app/src/13ac-mcp-consumer.js#checkSubscriptions#run#1","fingerprint":"85e76107f054e6cf59c128f415106ae0d1fbef335c94a7558f2b702ea41217cb","group":"local-callback"},
@@ -1728,10 +1698,6 @@
     {"id":"ruyi-workbench/app/src/13ac-mcp-consumer.js#run#run#3","fingerprint":"7ba8000ab811b508284f50516a8ab4c33949cd45438d1fcee6af1902662df3e7","group":"local-callback"},
     {"id":"ruyi-workbench/app/src/13ac-mcp-consumer.js#verifyInternal#<transport-import>#1","fingerprint":"957f86e0434ff92d00c5d54ec64e7bc934f21b0071d215e6f93c591c26335f1a","group":"capability"},
     {"id":"ruyi-workbench/app/src/13ac-mcp-consumer.js#verifyInternal#request#1","fingerprint":"eec4360ceebd1c7042c982daea999ccfe4aa7c62cf85e86e9ea960c9cabbe3b4","group":"mcp-authenticated-loopback"},
-    {"id":"ruyi-workbench/app/src/13ad-memory-cli-relay.js#handle#run#1","fingerprint":"2f613528241917c925a279c1a5d0cb81125509c167383c8abdee1a35b8db447b","group":"local-callback"},
-    {"id":"ruyi-workbench/app/src/13ad-memory-cli-relay.js#startRelay#<transport-import>#1","fingerprint":"957f86e0434ff92d00c5d54ec64e7bc934f21b0071d215e6f93c591c26335f1a","group":"capability"},
-    {"id":"ruyi-workbench/app/src/13ad-memory-cli-relay.js#startRelay#request#1","fingerprint":"fdb3364ef0017df722d77f6296b0c2df7e6a6fa1b4a1f825b911c747c87881a9","group":"memory-cli-loopback"},
-    {"id":"ruyi-workbench/app/src/13ad-memory-cli-relay.js#startRelay#write#1","fingerprint":"2b489e21d482203ec85d9534c04404d03a6cf1fed4aa49dccbacd6ec3ebd0c2b","group":"memory-cli-output"},
     {"id":"ruyi-workbench/app/src/13ae-cli-business-services.js#cliAgentLaunchService#run#1","fingerprint":"8aed12893104f341b3c7d2d15169dcb75eadf01a0351d16d0a8682986c5b4c9c","group":"local-callback"},
     {"id":"ruyi-workbench/app/src/13af-internal-mcp-relay.js#forward#request#1","fingerprint":"c71f4a29be31062a03bfa791cdf6406fd9f1b8bb2edc6d35eaeb6e3514b06e9d","group":"internal-mcp-execution-loopback"},
     {"id":"ruyi-workbench/app/src/13af-internal-mcp-relay.js#handle#run#1","fingerprint":"2938235c38ab2bb5fe3cc3b2322575d3856d8773083dfb413bba09ea11b72bcf","group":"local-callback"},

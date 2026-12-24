@@ -3012,7 +3012,7 @@ function claudeSubAgentTurnBudget(maxIters, role) {
   if (maxIters != null && maxIters !== '' && Number.isFinite(Number(maxIters))) return Math.max(0, Math.round(Number(maxIters)));
   return Math.max(0, Math.round(Number(explicitAgentRoleBudget(role, 'claude')) || 0));
 }
-async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask, agentKey, dependsOn, toolTier, maxIters, model, onEvent, subagentId, ctrl, permModeOverride, roleDefinition, cwd, getSteer, steerReminder, memoryCliContext, enterCliAttempt }) {
+async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask, agentKey, dependsOn, toolTier, maxIters, model, onEvent, subagentId, ctrl, permModeOverride, roleDefinition, cwd, getSteer, steerReminder, cliNodeContext, enterCliAttempt }) {
   if (typeof PrivacyGateway !== 'undefined') { PrivacyGateway.assertSupported(config, 'cli'); PrivacyGateway.assertSupported(await readConfig(), 'cli'); }
   const started = Date.now();
   // 150 S17:provider 回合的配置可能是开机视图(CLI 路径探测没落定时 claudePath 自动那一格暂为空,见 01 readConfig 头注)。
@@ -3051,10 +3051,8 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
   const pm = claudePermissionMode(effMode); if (pm) args.push('--permission-mode', pm);
   if (subModel && subModel !== 'inherit') args.push('--model', subModel);
   if (config.claudeThinkingEffort) args.push('--effort', config.claudeThinkingEffort);
-  const cliTools = config.workDataEncryptionV1 === true
-    ? [...new Set([...grant.tools, MemoryCliHooks.readerTool(config).replace(/workbench_memory_read$/, 'workbench_memory_list'), MemoryCliHooks.readerTool(config)])] : grant.tools;
-  if (cliTools.length) args.push('--allowed-tools', cliTools.join(','));
-  // read / edit 节点与按档收紧的节点不挂桥接面(下面 nodeFullMcpPath 的安全裁定),而 CLI 照样从用户级配置加载 ACC、照样认用户自己的放行规则:明着拒。
+  if (grant.tools.length) args.push('--allowed-tools', grant.tools.join(','));
+  // read / edit 节点与按档收紧的节点不挂桥接面(下面 mcpConfigPath 的安全裁定),而 CLI 照样从用户级配置加载 ACC、照样认用户自己的放行规则:明着拒。
   const denied = [...new Set([...grant.deny, ...claudeSwitchedOffTools(config, sessionDesktopToolsOf(parentSession), { component: tier === 'exec' && !grant.capped, servers: [role?.mcpServers?.length ? role.mcpServers : null, parentSession?.mcpServers] })])];
   if (denied.length) args.push('--disallowed-tools', denied.join(',')); // 节点档位硬上限,下面的命令行阶梯永不丢它
   // 内置角色的 100/150 是旧的工具检查点，不能偷偷变成 CLI 的强制停机回合数。
@@ -3078,10 +3076,8 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
   // role.mcpServers narrows an exec-tier node to just those servers; empty/absent means everything the
   // workbench has configured (generateAgentNodeMcpConfig mirrors generateSessionMcpConfig, keyed by subagentId).
   const roleMcpServers = (role && role.mcpServers) || [];
-  const nodeFullMcpPath = (tier === 'exec' && !grant.capped && (config.workDataEncryptionV1 !== true || config.includeWorkbenchMcp))
+  const mcpConfigPath = (tier === 'exec' && !grant.capped)
     ? await generateAgentNodeMcpConfig(subagentId, config.mcpCommandMode, roleMcpServers, parentSession?.mcpServers) : '';
-  const mcpConfigPath = config.workDataEncryptionV1 === true
-    ? path.join(paths.generated, `workbench.memory-mcp.${subagentId}.json`) : nodeFullMcpPath;
   if (mcpConfigPath) args.push('--mcp-config', mcpConfigPath);
 
   // cmd8191 防线(子代理): 子代理 args 小(无技能索引),但自定义 role.claudeTools/超长路径仍可能顶爆 cmd 上限。
@@ -3143,23 +3139,21 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
     if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertSupported(await readConfig(), 'cli');
     const shared = readOnly && await fsp.stat(workingDir).then(s => s.isDirectory(), () => false);
     const leave = await enterCliAttempt?.(shared ? 'read' : 'write');
-    let closed, memoryGrant;
+    let closed;
     try {
       ctrl?.signal?.throwIfAborted();
       if (!shared) await fsp.mkdir(workingDir, { recursive: true }).catch(() => {});
       // Mint the per-attempt credentials only after directory admission.
       let internalMcpGrant = null;
-      if (nodeFullMcpPath) {
-        const raw = JSON.parse(await fsp.readFile(nodeFullMcpPath, 'utf8'));
+      if (mcpConfigPath) {
+        const raw = JSON.parse(await fsp.readFile(mcpConfigPath, 'utf8'));
         const own = raw.mcpServers?.[RUYI_MCP_SERVER_ID];
         if (own) {
-          internalMcpGrant = InternalMcpHooks.createNode({ config, context: memoryCliContext });
+          internalMcpGrant = InternalMcpHooks.createNode({ config, context: cliNodeContext });
           own.env = InternalMcpHooks.launchEnv(internalMcpGrant);
-          await atomicWriteJson(nodeFullMcpPath, raw);
+          await atomicWriteJson(mcpConfigPath, raw);
         }
       }
-      memoryGrant = config.workDataEncryptionV1 === true
-        ? await MemoryCliHooks.createNode({ config, context: memoryCliContext, subagentId, baseConfigPath: nodeFullMcpPath }) : null;
       // Recheck after a potentially long resource wait, adjacent to spawn.
       ctrl?.signal?.throwIfAborted();
       if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertCliAllowed();
@@ -3169,10 +3163,6 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
     currentChild = child;
     if (internalMcpGrant) {
       try { InternalMcpHooks.bindNode(internalMcpGrant, child); }
-      catch (error) { try { child.stdin.end(); } catch {} killChildTree(child.pid); throw error; }
-    }
-    if (memoryGrant) {
-      try { MemoryCliHooks.bindNode(memoryGrant, child); }
       catch (error) { try { child.stdin.end(); } catch {} killChildTree(child.pid); throw error; }
     }
     let lastEventAt = Date.now();
@@ -3275,7 +3265,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
       // A child error or failed relay binding can precede process teardown.
       // Keep the directory protected until the pipes and process have closed.
       if (closed) await closed;
-      try { leave?.(); } finally { await memoryGrant?.cleanup(); }
+      leave?.();
     }
   };
   const MAX_ATTEMPTS = 3;

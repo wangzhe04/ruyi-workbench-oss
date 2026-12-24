@@ -62,7 +62,6 @@ const WorkDataMaintenanceHooks = {};
 const WorkDataSetupHooks = {};
 const DataBackupHooks = {}; // 3.2: 13bp (backup, restore, moving) → 13 routes, 13ax closing, 14 start
 const DataStopHooks = {}; // 3.3: 13bs (data that is not opened) → 13 startServer. Without it the start fails; it never goes on unlooked.
-const WorkDataAttachmentUploadHooks = {};
 const WorkDataMaintenanceWorkerHooks = {};
 const WorkDataMaintenanceRuntimeHooks = {};
 // Desktop capabilities are consumed before any provider/CLI/helper can inherit env.
@@ -1646,8 +1645,6 @@ const SubAgentMemoryHooks = {};
 // 子工作区(12b-agent-sub-workspaces.js)的延迟绑定口：08 / 09 / 13d 只经它调进去，12b 零入边，不进依赖环。
 const SubWorkspaceHooks = {};
 
-// Per-execution read-only CLI memory relay. Filled late, without a forward module dependency.
-const MemoryCliHooks = {};
 // Late internal MCP adapters keep capability/CLI business owners outside the runtime module cycle.
 const InternalMcpHooks = {};
 const CliBusinessHooks = {};
@@ -2104,7 +2101,6 @@ const ROUTE_AUTH = [
   { m: 'POST', p: '/api/work-data/hygiene/quarantine', auth: 'token' },
   { m: 'POST', p: '/api/work-data/hygiene/undo', auth: 'token' },
   { m: 'POST', p: '/api/mcp/internal/request', auth: 'internal-mcp' },
-  { m: 'POST', p: '/api/memory-cli', auth: 'memory-cli' },
   { m: 'POST', p: '/api/mcp/consumer', auth: 'mcp-consumer' },
   { m: 'POST', p: '/api/mcp/consumers', auth: 'token' },
   { m: 'POST', p: '/api/mcp/internal/verify', auth: 'token' },
@@ -9225,13 +9221,6 @@ function authorizeRoute(req, method, pathname) {
         && typeof req.headers['x-ruyi-internal-mcp-cap'] === 'string' && /^[a-f0-9]{64}$/.test(req.headers['x-ruyi-internal-mcp-cap'])
         && (!req.headers['content-length'] || /^\d{1,9}$/.test(req.headers['content-length']) && Number(req.headers['content-length']) <= MAX_BODY_BYTES)
         ? null : 'internal relay request not authorized';
-    }
-    if (r.auth === 'memory-cli') {
-      return m === 'POST' && !r.prefix && pathname === '/api/memory-cli' && !remote && !browser
-        && typeof req.headers['x-ruyi-memory-cap'] === 'string'
-        && /^[a-f0-9]{64}$/.test(req.headers['x-ruyi-memory-cap'])
-        && (!req.headers['content-length'] || /^\d{1,7}$/.test(req.headers['content-length']) && Number(req.headers['content-length']) <= 16384)
-        ? null : 'memory relay request not authorized';
     }
     if (r.auth === 'mcp-consumer') {
       return m === 'POST' && !r.prefix && pathname === '/api/mcp/consumer' && !remote && !browser
@@ -20466,14 +20455,6 @@ async function removeSessionToolImages(sessionId) {
     if (!name.startsWith(prefix)) continue;
     await fsp.rm(path.join(paths.uploads, name), { recursive: true, force: true }).then(() => { n += 1; }).catch(() => {});
   }
-  // Sealed tool images (encryption on) live under <opaque>/<revision>, so the
-  // prefix sweep cannot see them; the attachment runtime retires them by id.
-  try {
-    if (typeof WorkDataAttachmentUploadHooks !== 'undefined' && typeof WorkDataAttachmentUploadHooks.removeToolImages === 'function') {
-      const removed = await WorkDataAttachmentUploadHooks.removeToolImages(sessionId);
-      n += (removed && removed.removed ? removed.removed.length : 0);
-    }
-  } catch { /* a failed retire leaves the rows for explicit cleanup */ }
   return n;
 }
 async function deleteSession(id, { purgeAssociated = false, keepRow = false } = {}) {
@@ -34373,7 +34354,7 @@ function sanitizeToolboxComponent(raw, fileId) {
 // <安装目录>/components/<id>/component.json,和登记文件同一种格式、同一套校验,进同一张清单,也用同一个 toolbox.disabled 停用。
 // 只有四处不同:command 写 "node" = 工作台自带的 Node;没写 cwd = 组件自己的文件夹;platforms 限定系统;
 // hyperlink.studio 写相对名字 = 组件的作品文件夹下面(componentWorkDir)。用户主目录里不登记任何东西。
-// rules.storesText:它把用户的文字(例如台词)明文存盘(没声明也这样算),所以工作数据加密或隐私保护开着时不提供(componentWithheld)。
+// rules.storesText:它把用户的文字(例如台词)明文存盘(没声明也这样算),所以隐私保护开着时不提供(componentWithheld)。
 // 用户登记了同一个 id 的组件时用用户那份。RUYI_BUNDLED_COMPONENTS:'0' = 不带,绝对路径 = 换一个文件夹(测试)。
 function bundledComponentsDir() {
   const override = String(process.env.RUYI_BUNDLED_COMPONENTS || '').trim();
@@ -34382,8 +34363,8 @@ function bundledComponentsDir() {
   // (单测、脚本)不替别人起程序。
   return override === '0' || require.main !== module ? '' : path.join(externalRoot(), 'components');
 }
-// 作品放在数据目录【旁边】的 <数据目录>-components/<id>/:加密迁移、导出、恢复会整读数据目录且有大小上限,一段长配音就能把它们卡住。
-// 按 dataRoot()(稳定的根)算,不随加密代际变。文件工具当应用内部数据拦,只放行本项目自己做出来的结果(03 guardFileToolPath)。
+// 作品放在数据目录【旁边】的 <数据目录>-components/<id>/:它们可以很大,与聊天、设置分开放;备份会把两个文件夹一起带上(13bl)。
+// 按 dataRoot()(稳定的根)算,不随 .work-data 里用着哪一代数据变。文件工具当应用内部数据拦,只放行本项目自己做出来的结果(03 guardFileToolPath)。
 function componentWorkRoot() { return path.resolve(dataRoot()) + '-components'; }
 function componentWorkDir(id) { return path.join(componentWorkRoot(), id); }
 // 版本对不上的先不接:等用起来才失败,不如现在就说清先更新哪一个(statusView 的 update,设置页照着写成一句话)。
@@ -34409,7 +34390,6 @@ function toolboxMcpEntry(c) {
 function componentWithheld(component, config) {
   if (componentUpdate(component)) return 'version';
   if (!component.bundled || !component.rules.storesText || !config) return '';
-  if (config.workDataEncryptionV1) return 'encryption';
   if (config.privacyModeV1 && config.privacyModeV1 !== 'off') return 'privacy';
   // 声明没通过 = 没有作品记录,也就分不清一段配音属于哪个项目:不提供。数据目录是盘符根时,旁边没有地方放作品。
   return RuyiHyperLink.takesPart(component) ? '' : path.parse(path.resolve(dataRoot())).root === path.resolve(dataRoot()) ? 'place' : 'declaration';
@@ -34485,7 +34465,7 @@ function enabledToolboxComponents(config) {
   const disabled = new Set(Array.isArray(tb.disabled) ? tb.disabled : []);
   return scanToolboxComponents().filter(c => !disabled.has(c.id) && !componentWithheld(c, config));
 }
-// 不再提供的组件(停用、关掉自动发现、加密或隐私保护打开)连进程一起收:工具从清单里消失不等于程序结束了。
+// 不再提供的组件(停用、关掉自动发现、隐私保护打开)连进程一起收:工具从清单里消失不等于程序结束了。
 function dropStrayToolboxClients(config) {
   const running = [...new Set([...mcpClients.keys(), ...mcpStartingClients.keys()])].filter(id => id.startsWith('toolbox-'));
   if (!running.length) return;
@@ -35108,7 +35088,7 @@ async function getMcpClient(entry) {
   if (mcpClientPending.has(entry.id)) return mcpClientPending.get(entry.id);
   const gen = (mcpClientGen.get(entry.id) || 0);
   const p = (async () => {
-    // 组件可能在这一轮开始之后被停用(或打开了加密/隐私保护),而这一轮还拿着旧配置:起新进程之前按【现在】的配置再认一次。
+    // 组件可能在这一轮开始之后被停用(或打开了隐私保护),而这一轮还拿着旧配置:起新进程之前按【现在】的配置再认一次。
     if (entry._toolbox && !resolveExternalMcpServers(await readConfig()).some(e => e.id === entry.id)) return null;
     const client = (entry.transport === 'sse' || entry.transport === 'http') ? new McpHttpClient(entry) : new McpStdioClient(entry);
     if (entry._toolbox) client.hyperlink = RuyiHyperLink.speaks(entry.id);
@@ -51180,7 +51160,7 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
     id: 'claude',
     interactive: config => config.engineMode === 'interactive',
     slashCommandVerbatim: false,
-    async buildArgs({ config, session, basePrompt, attachments, interactive, memoryReadOnlyConfigPath, internalMcpGrant }) {
+    async buildArgs({ config, session, basePrompt, attachments, interactive, internalMcpGrant }) {
       const args = ['-p', '--output-format', 'stream-json', '--verbose'];
       if (interactive) args.push('--input-format', 'stream-json');
       if (config.includePartialMessages) args.push('--include-partial-messages');
@@ -51194,13 +51174,9 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
       // envelopes. Route questions through our MCP tool instead of Claude's terminal-only native prompt.
       const denied = [...(interactive && config.includeWorkbenchMcp ? ['AskUserQuestion'] : []), ...claudeSwitchedOffTools(config, sessionDesktopToolsOf(session), { servers: [session?.mcpServers] })];
       if (denied.length) args.push('--disallowedTools', denied.join(','));
-      if (!config.includeWorkbenchMcp && memoryReadOnlyConfigPath) {
-        args.push('--mcp-config', memoryReadOnlyConfigPath, '--allowedTools',
-          [RUYI_MCP_CLI_TOOL_PREFIX + 'workbench_memory_list', RUYI_MCP_CLI_TOOL_PREFIX + 'workbench_memory_read'].join(','));
-      }
       // cmd8191 防线: --agents 的推送延后到 runClaudeTurn 的「预算核算与降级阶梯」——角色定义吃 append 之后的剩余预算。
       // v1.4.3: 'auto' mode uses the CLI's built-in risk classifier, no workbench bridge needed.
-      if (config.permissionBridge && (config.includeWorkbenchMcp || config.workDataEncryptionV1 !== true) && config.permissionMode !== 'bypass' && config.permissionMode !== 'auto') {
+      if (config.permissionBridge && config.permissionMode !== 'bypass' && config.permissionMode !== 'auto') {
         // permission-prompt-tool 名派生自 MCP server id,须与之一致(RUYI_MCP_CLI_TOOL_PREFIX)。
         args.push('--permission-prompt-tool', `${RUYI_MCP_CLI_TOOL_PREFIX}permission_prompt`);
       }
@@ -51225,7 +51201,6 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
     cmdLineBudget: command => cmdLineBudgetFor(command),
     appendSystemPromptFlag: '--append-system-prompt',
     runPreparedTurn: null,
-    memoryMcpViaLifecycle: false,
     buildAgentDefinitions: (workingDir, config, budget) => buildClaudeAgentDefinitions(workingDir, config, budget),
     // v1.4.4: effectiveAnthropicEnv overlays the config-driven third-party endpoint/model (modelsApiBase/
     // modelsApiKey/claudeAuthMode/model) onto process.env, so a frontend change to any of those actually
@@ -51310,7 +51285,6 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
     cmdLineBudget: () => 0,
     appendSystemPromptFlag: '',
     runPreparedTurn: context => runKimiAcpTurnPrepared(context),
-    memoryMcpViaLifecycle: true,
     buildAgentDefinitions: async () => ({ definitions: {}, roles: [], omitted: [] }),
     buildEnv: (config, common) => ({ ...process.env, ...common }),
     async beforeSpawn(config, onEvent) {
@@ -51526,9 +51500,7 @@ async function runClaudeTurn({
 
   // 回合主参数(输出格式/MCP/权限/模型/思考强度……)由适配器给;--agents 的推送延后到下方「预算核算与降级阶梯」。
   const internalMcpGrant = InternalMcpHooks.create({ session, executionOwner, config, packs: classifyToolPacks(basePrompt, attachments, config) });
-  const memoryCliGrant = config.workDataEncryptionV1 === true && (!config.includeWorkbenchMcp || adapter.memoryMcpViaLifecycle)
-    ? await MemoryCliHooks.create({ session, executionOwner, config }) : null;
-  const args = await adapter.buildArgs({ config, session, basePrompt, attachments, interactive, memoryReadOnlyConfigPath: memoryCliGrant?.configPath, internalMcpGrant });
+  const args = await adapter.buildArgs({ config, session, basePrompt, attachments, interactive, internalMcpGrant });
   const memoryPreflight = await resolveMemoryPreflight(session, workingDir, promptTaskContext,
     (id, was, now) => { try { onEvent({ type: 'stderr', text: `[记忆] 记忆 ${id} 来源项目已变化(启用时项目组 ${was || '未知'},当前 ${now || '未知'}),已暂停注入,请在记忆库重新启用。` }); } catch { /* 通知失败不阻断 */ } },
     config, // 113a: 召回层开关的唯一数据源；不传则 06d 会自己再读一次配置文件
@@ -51553,7 +51525,7 @@ async function runClaudeTurn({
     const memDirs = new Set();
     if (memDirEntries.some(e => e && e.scope === 'global')) memDirs.add(memoryGlobalDir());
     if (memDirEntries.some(e => e && e.scope === 'project')) memDirs.add(memoryProjectDir(workingDir));
-    if (config.workDataEncryptionV1 !== true) for (const d of memDirs) { if (path.resolve(d) !== path.resolve(workingDir || '')) tailArgs.push('--add-dir', d); }
+    for (const d of memDirs) { if (path.resolve(d) !== path.resolve(workingDir || '')) tailArgs.push('--add-dir', d); }
   } catch { /* ignore */ }
   // v1.4.3: additional directories from config
   if (Array.isArray(config.additionalDirectories)) {
@@ -51694,9 +51666,9 @@ async function runClaudeTurn({
       // #10:稳定索引(经 hash 去重、resume 时不重发)里只放跨回合稳定的核心胶囊;随每条消息变化的相关记忆索引改拼进每回合信封
       // (下面 turnMemoryEnvelope,与检索回执同处)。修前相关索引也在 indexSecs 里:召回一变 hash 就变,整块 <workbench-context>
       // (playbook 索引、记忆指南…≈5KB)带着新的相关列表全量重发进 transcript,旧回合的列表还不标过期。
-      const memSec = buildMemoryPromptSection(memEntries, 'claude', config, memoryConflicts, { part: 'core', readTool: memoryCliGrant ? MemoryCliHooks.readerTool(config) : undefined });
+      const memSec = buildMemoryPromptSection(memEntries, 'claude', config, memoryConflicts, { part: 'core' });
       if (memSec) indexSecs.push(memSec);
-      const relatedSec = buildMemoryPromptSection(memEntries, 'claude', config, memoryConflicts, { part: 'related', readTool: memoryCliGrant ? MemoryCliHooks.readerTool(config) : undefined });
+      const relatedSec = buildMemoryPromptSection(memEntries, 'claude', config, memoryConflicts, { part: 'related' });
       if (relatedSec) memoryTurnCheck = memoryTurnCheck ? memoryTurnCheck + '\n' + relatedSec : relatedSec;
     } catch { /* 记忆注入绝不可阻断回合 */ }
     // 第26波b(两引擎对称): 任务账本 digest 并入 append —— 与 Provider 侧 buildMissionPromptSection 同源,
@@ -51778,7 +51750,7 @@ async function runClaudeTurn({
     return adapter.runPreparedTurn({
       executionOwner,
       session, message, attachments, onEvent, toPage: downstreamEvent, config, cliDriver, agentCliLabel, claude, workingDir, fullPrompt,
-      additionalDirectories, memoryCliGrant, internalMcpGrant, turnStartedAt, turnSegments, activeTraceId, currentClaudeModel,
+      additionalDirectories, internalMcpGrant, turnStartedAt, turnSegments, activeTraceId, currentClaudeModel,
       currentResumeRouteKey, historyRecoveryInjected, indexInjection, indexPayloadHash, memoryPreflight,
       resumeResetReason, promptTaskContext, workspaceTurnBaseline, agentRecoverySummary, kimiNativeSlashCommand, heard,
     });
@@ -51895,10 +51867,6 @@ async function runClaudeTurn({
   registerSessionExecutionChild(session.id, reg, executionOwner);
   try { InternalMcpHooks.bind(internalMcpGrant, reg, executionOwner); }
   catch (error) { try { child.stdin.end(); } catch {} killChildTree(child.pid); await tellWords(session, heard, false).catch(() => {}); throw error; }
-  if (memoryCliGrant) {
-    try { MemoryCliHooks.bind(memoryCliGrant, reg, executionOwner); }
-    catch (error) { try { child.stdin.end(); } catch {} killChildTree(child.pid); await tellWords(session, heard, false).catch(() => {}); throw error; }
-  }
   RUYI_EVENTS.emit('thread.state', { sessionId: session.id });
   // 121-K2a:回合此刻起是「在跑」(§6.3 指标 a)
   onEvent({ type: 'process', state: 'running', pid: child.pid, interactive });
@@ -55856,9 +55824,11 @@ async function kimiAcpRestoreSession(rpc, nativeSessionId, lifecycle, capabiliti
   throw lastError || new Error('Kimi ACP session restore failed');
 }
 
-function kimiAcpLifecycle(capabilities, workingDir, additionalDirectories, onEvent, mcpServers = []) {
+function kimiAcpLifecycle(capabilities, workingDir, additionalDirectories, onEvent) {
   const extraState = kimiAcpCapabilityState(capabilities || {}, 'additionalDirectories', ['additionalDirs']);
-  const lifecycle = { cwd: workingDir, mcpServers: [...mcpServers] };
+  // The protocol asks for the list in session/new, session/resume and session/load, also when it is empty. Kimi reads its
+  // servers from its own mcp.json (01-config syncMcpServersToKimi).
+  const lifecycle = { cwd: workingDir, mcpServers: [] };
   if (extraState === false) {
     onEvent({ type: 'stderr', text: '[Kimi ACP 能力] agent 未声明 additionalDirectories；已省略附加目录' });
   } else {
@@ -56093,7 +56063,7 @@ function unheardWords(session, slashCommand) {
 async function runKimiAcpTurnPrepared(context) {
   const {
     session, message, onEvent, toPage, config, executionOwner, cliDriver, agentCliLabel, claude, workingDir, fullPrompt,
-    additionalDirectories, memoryCliGrant, internalMcpGrant, turnStartedAt, turnSegments, activeTraceId, currentClaudeModel,
+    additionalDirectories, internalMcpGrant, turnStartedAt, turnSegments, activeTraceId, currentClaudeModel,
     currentResumeRouteKey, historyRecoveryInjected, indexInjection, indexPayloadHash, memoryPreflight,
     resumeResetReason, promptTaskContext, agentRecoverySummary, attachments, kimiNativeSlashCommand, heard,
   } = context;
@@ -56324,10 +56294,6 @@ async function runKimiAcpTurnPrepared(context) {
     registerSessionExecutionChild(session.id, reg, executionOwner);
     try { InternalMcpHooks.bind(internalMcpGrant, reg, executionOwner); }
     catch (error) { try { child.stdin.end(); } catch {} killChildTree(child.pid); throw error; }
-    if (memoryCliGrant) {
-      try { MemoryCliHooks.bind(memoryCliGrant, reg, executionOwner); }
-      catch (error) { try { child.stdin.end(); } catch {} killChildTree(child.pid); throw error; }
-    }
     // 121-K3(34 号文 §13.4 登记项①):Kimi ACP 这一路在 K2a 漏了起跑/收尾两帧。形状照 05/09 逐字
     // 一样(同一个事件名、同一个载荷键),位置也一样 —— 紧跟 activeChildren.set,此刻这条线程对
     // 任何读 activeChildren 的判据来说都已经是「在跑」了,派晚一行就会出现「订阅者算出来还是停着」。
@@ -56456,8 +56422,7 @@ async function runKimiAcpTurnPrepared(context) {
     }, 15000);
     session.kimiAcpAgentInfo = initialized && initialized.agentInfo || null;
     session.kimiAcpCapabilities = initialized && initialized.agentCapabilities || null;
-    const lifecycle = kimiAcpLifecycle(session.kimiAcpCapabilities, workingDir, additionalDirectories, onEvent,
-      memoryCliGrant ? [MemoryCliHooks.kimiDefinition(memoryCliGrant)] : []);
+    const lifecycle = kimiAcpLifecycle(session.kimiAcpCapabilities, workingDir, additionalDirectories, onEvent);
     let activated;
     if (config.autoResumeClaudeSessions && session.claudeSessionId) {
       nativeSessionId = String(session.claudeSessionId);
@@ -60099,7 +60064,7 @@ function buildVolatileParts(provider, tools, caps, config, projectMemory, skillE
   const addState = text => { state.push(text); add('turn', text); };
   add('turn', state[0]);
   const offeredNames = new Set((tools || []).map(t => t && t.function && t.function.name).filter(Boolean));
-  if (offeredNames.has('hyperlink') && process.env.RUYI_HYPERLINK!=='0' && !config?.workDataEncryptionV1 &&
+  if (offeredNames.has('hyperlink') && process.env.RUYI_HYPERLINK!=='0' &&
       (!config?.privacyModeV1 || config.privacyModeV1==='off') &&
       enabledToolboxComponents(config||{}).some(c=>c.kind==='mcp' && c.id==='kimodo' && Number.parseInt(c.version,10)>=2)) {
     add('rules',getPromptPack(config && config.locale).capability.motionBrief);
@@ -68951,9 +68916,9 @@ function buildMemoryPromptSection(entries, engine, config, conflicts, opts) {
   const coreSection = part === 'related' ? '' : buildCoreMemoryPromptSection(core, config, marks);
   if (part === 'core' || !mems.length) return coreSection;
   const fence = t => neutralizeFenceTag(t, 'workbench-memory'); // P2-8: 单一事实源见 00-boot.js
-  const byId = engine !== 'claude' || config?.workDataEncryptionV1 === true;
+  const byId = engine !== 'claude';
   const pack = getPromptPack(config && config.locale);
-  let header = pack.memoryHeader(byId ? opts?.readTool || 'workbench_memory_read' : 'Read', byId);
+  let header = pack.memoryHeader(byId ? 'workbench_memory_read' : 'Read', byId);
   // R4: conflicts=Map<memoryId,Set<conflictId>>(仅 confirmed contradicts,由 buildMemoryConflictMap 产出)。
   // 处于冲突的记忆追加 [冲突:见 id] 标记,两条都注入,不由模型静默择一(设计稿 §4 红线)。undefined -> 无标记,向后兼容。
   const conflictMap = (conflicts && typeof conflicts.has === 'function') ? conflicts : null;
@@ -69000,13 +68965,7 @@ function memorySemanticBudgetSafe(entries, config, requiredCount = entries.lengt
   const pack = getPromptPack(config && config.locale), cap = memoryIndexCharCap(config);
   const truncationLength = requiredCount < entries.length ? 1 + pack.memoryTruncated.length : 0;
   for (const engine of ['claude', 'openai']) {
-    let readTool;
-    if (engine === 'claude' && config?.workDataEncryptionV1 === true) {
-      if (typeof MemoryCliHooks.readerTool !== 'function') return false;
-      readTool = MemoryCliHooks.readerTool(config);
-      if (typeof readTool !== 'string' || !readTool) return false;
-    }
-    const rendered = buildMemoryPromptSection(required, engine, { ...config, memoryIndexCharCapV1: 100000 }, marks, { part: 'related', readTool });
+    const rendered = buildMemoryPromptSection(required, engine, { ...config, memoryIndexCharCapV1: 100000 }, marks, { part: 'related' });
     // The renderer returns no related section when even its header and
     // truncation notice cannot fit. An empty result never proves rows fit.
     if (!rendered || rendered.length + truncationLength > cap || rendered.includes(pack.memoryTruncated)) return false;
@@ -69864,7 +69823,7 @@ const memoryScanSlots = (() => {
   return {enter, pressure: () => active + queue.length};
 })();
 function loadSendMemoryRegistry(cwd, token, config) {
-  if (!token || !token.libraryTrusted || !token.configTrusted || config?.workDataEncryptionV1 === true
+  if (!token || !token.libraryTrusted || !token.configTrusted
       || (typeof PrivacyGateway !== 'undefined' && PrivacyGateway.enabled(config))) return loadMemoryRegistry(cwd);
   const key = JSON.stringify([cwd, token.library, token.config]);
   if (!memoryReadsStarting.has(key)) {
@@ -77351,7 +77310,7 @@ function claudeSubAgentTurnBudget(maxIters, role) {
   if (maxIters != null && maxIters !== '' && Number.isFinite(Number(maxIters))) return Math.max(0, Math.round(Number(maxIters)));
   return Math.max(0, Math.round(Number(explicitAgentRoleBudget(role, 'claude')) || 0));
 }
-async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask, agentKey, dependsOn, toolTier, maxIters, model, onEvent, subagentId, ctrl, permModeOverride, roleDefinition, cwd, getSteer, steerReminder, memoryCliContext, enterCliAttempt }) {
+async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask, agentKey, dependsOn, toolTier, maxIters, model, onEvent, subagentId, ctrl, permModeOverride, roleDefinition, cwd, getSteer, steerReminder, cliNodeContext, enterCliAttempt }) {
   if (typeof PrivacyGateway !== 'undefined') { PrivacyGateway.assertSupported(config, 'cli'); PrivacyGateway.assertSupported(await readConfig(), 'cli'); }
   const started = Date.now();
   // 150 S17:provider 回合的配置可能是开机视图(CLI 路径探测没落定时 claudePath 自动那一格暂为空,见 01 readConfig 头注)。
@@ -77390,10 +77349,8 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
   const pm = claudePermissionMode(effMode); if (pm) args.push('--permission-mode', pm);
   if (subModel && subModel !== 'inherit') args.push('--model', subModel);
   if (config.claudeThinkingEffort) args.push('--effort', config.claudeThinkingEffort);
-  const cliTools = config.workDataEncryptionV1 === true
-    ? [...new Set([...grant.tools, MemoryCliHooks.readerTool(config).replace(/workbench_memory_read$/, 'workbench_memory_list'), MemoryCliHooks.readerTool(config)])] : grant.tools;
-  if (cliTools.length) args.push('--allowed-tools', cliTools.join(','));
-  // read / edit 节点与按档收紧的节点不挂桥接面(下面 nodeFullMcpPath 的安全裁定),而 CLI 照样从用户级配置加载 ACC、照样认用户自己的放行规则:明着拒。
+  if (grant.tools.length) args.push('--allowed-tools', grant.tools.join(','));
+  // read / edit 节点与按档收紧的节点不挂桥接面(下面 mcpConfigPath 的安全裁定),而 CLI 照样从用户级配置加载 ACC、照样认用户自己的放行规则:明着拒。
   const denied = [...new Set([...grant.deny, ...claudeSwitchedOffTools(config, sessionDesktopToolsOf(parentSession), { component: tier === 'exec' && !grant.capped, servers: [role?.mcpServers?.length ? role.mcpServers : null, parentSession?.mcpServers] })])];
   if (denied.length) args.push('--disallowed-tools', denied.join(',')); // 节点档位硬上限,下面的命令行阶梯永不丢它
   // 内置角色的 100/150 是旧的工具检查点，不能偷偷变成 CLI 的强制停机回合数。
@@ -77417,10 +77374,8 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
   // role.mcpServers narrows an exec-tier node to just those servers; empty/absent means everything the
   // workbench has configured (generateAgentNodeMcpConfig mirrors generateSessionMcpConfig, keyed by subagentId).
   const roleMcpServers = (role && role.mcpServers) || [];
-  const nodeFullMcpPath = (tier === 'exec' && !grant.capped && (config.workDataEncryptionV1 !== true || config.includeWorkbenchMcp))
+  const mcpConfigPath = (tier === 'exec' && !grant.capped)
     ? await generateAgentNodeMcpConfig(subagentId, config.mcpCommandMode, roleMcpServers, parentSession?.mcpServers) : '';
-  const mcpConfigPath = config.workDataEncryptionV1 === true
-    ? path.join(paths.generated, `workbench.memory-mcp.${subagentId}.json`) : nodeFullMcpPath;
   if (mcpConfigPath) args.push('--mcp-config', mcpConfigPath);
 
   // cmd8191 防线(子代理): 子代理 args 小(无技能索引),但自定义 role.claudeTools/超长路径仍可能顶爆 cmd 上限。
@@ -77482,23 +77437,21 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
     if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertSupported(await readConfig(), 'cli');
     const shared = readOnly && await fsp.stat(workingDir).then(s => s.isDirectory(), () => false);
     const leave = await enterCliAttempt?.(shared ? 'read' : 'write');
-    let closed, memoryGrant;
+    let closed;
     try {
       ctrl?.signal?.throwIfAborted();
       if (!shared) await fsp.mkdir(workingDir, { recursive: true }).catch(() => {});
       // Mint the per-attempt credentials only after directory admission.
       let internalMcpGrant = null;
-      if (nodeFullMcpPath) {
-        const raw = JSON.parse(await fsp.readFile(nodeFullMcpPath, 'utf8'));
+      if (mcpConfigPath) {
+        const raw = JSON.parse(await fsp.readFile(mcpConfigPath, 'utf8'));
         const own = raw.mcpServers?.[RUYI_MCP_SERVER_ID];
         if (own) {
-          internalMcpGrant = InternalMcpHooks.createNode({ config, context: memoryCliContext });
+          internalMcpGrant = InternalMcpHooks.createNode({ config, context: cliNodeContext });
           own.env = InternalMcpHooks.launchEnv(internalMcpGrant);
-          await atomicWriteJson(nodeFullMcpPath, raw);
+          await atomicWriteJson(mcpConfigPath, raw);
         }
       }
-      memoryGrant = config.workDataEncryptionV1 === true
-        ? await MemoryCliHooks.createNode({ config, context: memoryCliContext, subagentId, baseConfigPath: nodeFullMcpPath }) : null;
       // Recheck after a potentially long resource wait, adjacent to spawn.
       ctrl?.signal?.throwIfAborted();
       if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertCliAllowed();
@@ -77508,10 +77461,6 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
     currentChild = child;
     if (internalMcpGrant) {
       try { InternalMcpHooks.bindNode(internalMcpGrant, child); }
-      catch (error) { try { child.stdin.end(); } catch {} killChildTree(child.pid); throw error; }
-    }
-    if (memoryGrant) {
-      try { MemoryCliHooks.bindNode(memoryGrant, child); }
       catch (error) { try { child.stdin.end(); } catch {} killChildTree(child.pid); throw error; }
     }
     let lastEventAt = Date.now();
@@ -77614,7 +77563,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
       // A child error or failed relay binding can precede process teardown.
       // Keep the directory protected until the pipes and process have closed.
       if (closed) await closed;
-      try { leave?.(); } finally { await memoryGrant?.cleanup(); }
+      leave?.();
     }
   };
   const MAX_ATTEMPTS = 3;
@@ -83012,7 +82961,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
           parentSession, provider: subProvider, config, engine: failedNode.engine || 'openai',
           task: reviewTask, displayTask: '重规划审查 ' + failedNode.id, agentKey: failedNode.id + '-replan-review',
           toolTier: 'read', maxIters: 12, model: failedNode.model, onEvent: () => {}, subagentId: makeId('sub'), depth: 1,
-          ctrl: rctrl || undefined, memoryCliContext: { runtime, runId, node: failedNode, attempt: failedNode.attempts, ctrl: rctrl, session: parentSession, workingDir: normalizeCwd(parentSession.cwd, config.defaultWorkspace), review: true }, roleDefinition: (() => { const r = roleLibrary.get('reviewer'); return r ? { ...r, claudeTools: [], openaiTools: [] } : null; })(),
+          ctrl: rctrl || undefined, cliNodeContext: { runtime, runId, node: failedNode, attempt: failedNode.attempts, ctrl: rctrl, session: parentSession, workingDir: normalizeCwd(parentSession.cwd, config.defaultWorkspace), review: true }, roleDefinition: (() => { const r = roleLibrary.get('reviewer'); return r ? { ...r, claudeTools: [], openaiTools: [] } : null; })(),
           outputSchema: reviewSchema,
         });
         if (timer) clearTimeout(timer);
@@ -83088,7 +83037,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
         // #15:openai 节点走 runSubAgentCore,它现在把【核心胶囊】放进子代理系统提示 —— 这里只补相关索引,免得胶囊在同一次请求里出现两遍;
         // claude 节点不经 runSubAgentCore(自己 spawn CLI),仍整段(核心 + 相关)进任务正文。
         // 读取线索按引擎分叉(#6):openai 节点是 [id](scope) + workbench_memory_read,claude 节点仍是绝对路径 + Read。
-        buildMemoryPromptSection(nodeMemoryEntries, node.engine === 'claude' ? 'claude' : 'openai', config, nodeMemoryConflicts, node.engine === 'claude' ? { readTool: config.workDataEncryptionV1 === true ? MemoryCliHooks.readerTool(config) : undefined } : { part: 'related' }),
+        buildMemoryPromptSection(nodeMemoryEntries, node.engine === 'claude' ? 'claude' : 'openai', config, nodeMemoryConflicts, node.engine === 'claude' ? undefined : { part: 'related' }),
       ].filter(Boolean).join('\n');
       const effectiveTask = contextPrefix + nodeContextPrefix + (priorText ? `${node.task}\n\n以下是前序节点结果，请基于它们继续：\n\n${priorText}` : node.task) + iterationText + continuationText + rlinkPendingText + reliabilityInstruction + throttlingInstruction + toolEvidenceInstruction + qualityInstruction + evidenceInstruction + (memoryInstruction ? '\n\n' + memoryInstruction : '') + schemaInstruction;
       let place = null;        // 这个助手的子工作区(12b);null = 就在项目文件夹里干活
@@ -83180,7 +83129,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
               workspaceFiles: place ? place.files : projectFiles,
               dependsOn: (Array.isArray(node.reportedDependsOn) && node.reportedDependsOn.length) ? node.reportedDependsOn : node.dependsOn, toolTier: node.toolTier, maxIters: node.adaptiveIters ? undefined : node.maxIters, model: modelForNode(node),
               onEvent: nodeEvent, subagentId: makeId('sub'), depth: 1, ctrl: nodeCtrl, permModeOverride: permissionModeNow(), runId,
-              memoryCliContext: { runtime, runId, node, attempt: node.attempts, ctrl: nodeCtrl, session: parentSession, workingDir: wfCwd, ...(place && place.dir ? { place } : {}) },
+              cliNodeContext: { runtime, runId, node, attempt: node.attempts, ctrl: nodeCtrl, session: parentSession, workingDir: wfCwd, ...(place && place.dir ? { place } : {}) },
               // 116-2b:节点的工具迭代预算耗尽 → run_budget_tripped(收件箱的 budget 类)。
               onBudgetTripped: info => recordRunBudgetTrippedEvent(run, { ...info, nodeId: node.id }),
               interactivePermissions: run.kind === 'steward_delegation',
@@ -88458,20 +88407,14 @@ async function boundToolResultForDisplay(name, resultObj, opts = null) {
         const fname = `${String(name || 'tool').replace(/^.+?__/, '').replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 40) || 'tool'}.${ext}`;
         let stored = false;
         try {
-          let sealed = false;
-          if (typeof WorkDataAttachmentUploadHooks !== 'undefined' && typeof WorkDataAttachmentUploadHooks.sealToolImage === 'function') {
-            sealed = await WorkDataAttachmentUploadHooks.sealToolImage({ id, name: fname, mime, data: buf }) === true;
-          }
-          if (!sealed) {
-            await fsp.mkdir(path.join(paths.uploads, id), { recursive: true });
-            const target = path.join(paths.uploads, id, fname);
-            // 先写临时文件再 rename:崩在半路只会留下 .tmp,不会留下「id = 内容哈希 → 永远被当成完整」的截断图。
-            await fsp.access(target).catch(async () => {
-              const tmp = `${target}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
-              try { await fsp.writeFile(tmp, buf); await fsp.rename(tmp, target); }
-              catch (e) { fsp.unlink(tmp).catch(() => {}); throw e; }
-            });
-          }
+          await fsp.mkdir(path.join(paths.uploads, id), { recursive: true });
+          const target = path.join(paths.uploads, id, fname);
+          // 先写临时文件再 rename:崩在半路只会留下 .tmp,不会留下「id = 内容哈希 → 永远被当成完整」的截断图。
+          await fsp.access(target).catch(async () => {
+            const tmp = `${target}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+            try { await fsp.writeFile(tmp, buf); await fsp.rename(tmp, target); }
+            catch (e) { fsp.unlink(tmp).catch(() => {}); throw e; }
+          });
           stored = true;
         } catch { stored = false; }
         const parent = cowToolResultParent(resultObj, img.path, cloneOf);
@@ -110467,23 +110410,6 @@ const HELP_DOC_FILES = Object.freeze({
   'admin-guide': Object.freeze({ 'zh-CN': 'ADMIN-GUIDE_CN.md', 'en-US': 'ADMIN-GUIDE_EN.md' }),
 });
 const HELP_DOC_LANGS = Object.freeze(['zh-CN', 'en-US']);
-// Single byte range for attachment downloads (raw and sealed share the parser).
-// Unknown units, multi-ranges and unsatisfiable bounds return null so callers
-// answer 416 with `bytes */size` instead of serving the whole body.
-function singleByteRange(header, total) {
-  const parsed = /^bytes=(\d*)-(\d*)$/.exec(String(header || '').trim());
-  if (!parsed || !Number.isSafeInteger(total) || total < 1) return null;
-  const [, from, to] = parsed;
-  let start = -1, end = -1;
-  if (from === '' && to === '') return null;
-  if (from === '') { const suffix = Number(to); if (!Number.isSafeInteger(suffix) || suffix <= 0) return null; start = Math.max(0, total - suffix); end = total - 1; }
-  else {
-    start = Number(from); end = to === '' ? total - 1 : Number(to);
-    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end)) return null;
-    end = Math.min(end, total - 1); if (end < start || start >= total) return null;
-  }
-  return { start, end };
-}
 // 手册体量在 30~60KB 量级;512KB 上限只是防止有人把巨型文件放进 docs/manuals 后一次性灌进浏览器。
 const HELP_DOC_MAX_BYTES = 512 * 1024;
 
@@ -110725,9 +110651,7 @@ async function handleApi(req, res, pathname) {
   if(typeof DesktopLifetimeHooks!=='undefined'&&DesktopLifetimeHooks.closing?.()&&typeof WorkDataSetupHooks.bypasses==='function'&&!WorkDataSetupHooks.bypasses(req,pathname))DesktopLifetimeHooks.admit();
   if (typeof WorkDataSetupHooks !== 'undefined' && WorkDataSetupHooks.runHttp && !WorkDataSetupHooks.bypasses(req, pathname) && !WorkDataMaintenanceHooks.entered('http')) return WorkDataSetupHooks.runHttp(req, pathname, () => handleApi(req, res, pathname));
 
-  if (pathname === '/api/mcp/internal/request' && await InternalMcpHooks.handle(req, res, pathname)) return;
-  if (req.method === 'POST' && pathname === '/api/memory-cli' && typeof MemoryCliHooks.handle === 'function'
-    && await MemoryCliHooks.handle(req, res, pathname)) return;
+  if (req.method === 'POST' && pathname === '/api/mcp/internal/request' && await InternalMcpHooks.handle(req, res, pathname)) return;
   if (typeof PrivacyCore !== 'undefined' && typeof PrivacyCore.configHooks.handleApiRoutes === 'function' && await PrivacyCore.configHooks.handleApiRoutes(req, res, pathname)) return;
 
   if (req.method === 'POST' && pathname === '/api/bootstrap') {
@@ -112009,20 +111933,7 @@ async function handleApi(req, res, pathname) {
   // 再造一个 Hooks 只会让清册多一个看不见的入口(13g/13r 走 Hooks 是因为它们【必须】,不是偏好)。
   await handleSchedulerApiRoutes(req, res, pathname); if (res.writableEnded) return;
   if (req.method === 'POST' && pathname === '/api/upload') {
-    const body = await readJsonBody(req), uploadConfig = await readConfig();
-    if (uploadConfig.workDataEncryptionV1 === true) {
-      // Encryption is on: the attachment must never touch the disk as plaintext.
-      // The sealed writer lives in a transport module loaded after this one
-      // (13ax), reached through a hook namespace so 13 keeps no static edge to it.
-      if (typeof WorkDataAttachmentUploadHooks === 'undefined' || typeof WorkDataAttachmentUploadHooks.sealUpload !== 'function') {
-        return send(res, apiFailure('upload.sealed_unavailable', {}, 'attachment could not be sealed', 503));
-      }
-      let sealedFile;
-      try { sealedFile = await WorkDataAttachmentUploadHooks.sealUpload(body); }
-      catch (error) { return send(res, apiFailure('upload.sealed_unavailable', {}, 'attachment could not be sealed', 503)); }
-      if (!sealedFile) return send(res, apiFailure('upload.empty', {}, 'attachment is empty', 400));
-      return send(res, json({ ok: true, file: sealedFile }));
-    }
+    const body = await readJsonBody(req);
     const file = await makeAttachmentRecord(body);
     // 127-114c②:音频附件尽力转写(函数内部绝不 throw —— 未配置零行为,失败只落 transcribeError,
     // 文件已落盘可下载,转写是增量)。13→13b 既有边,委派行形状同下楼几条域路由。
@@ -112045,28 +111956,6 @@ async function handleApi(req, res, pathname) {
     // name 只许纯 basename(无分隔符/无 ..);与 makeAttachmentRecord 的 safeName 同域。
     if (!name || name.length > 255 || name !== path.basename(name) || name === '.' || name === '..') {
       return send(res, apiFailure('upload.name_invalid', {}, 'invalid attachment name', 400));
-    }
-    // Sealed attachments (encryption on): resolve through the transport hook before
-    // any raw-path containment check, because a sealed attachment has no raw file.
-    const downloadConfig = await readConfig();
-    if (downloadConfig.workDataEncryptionV1 === true && typeof WorkDataAttachmentUploadHooks !== 'undefined'
-      && typeof WorkDataAttachmentUploadHooks.info === 'function' && typeof WorkDataAttachmentUploadHooks.read === 'function') {
-      let info = null;
-      try { info = await WorkDataAttachmentUploadHooks.info(id); } catch { info = null; }
-      if (info) {
-        const sealedHeaders = { 'content-type': info.mime, 'cache-control': 'private, max-age=86400', 'accept-ranges': 'bytes' };
-        const header = req.headers && req.headers.range;
-        try {
-          if (!header) {
-            const whole = await WorkDataAttachmentUploadHooks.read({ id, start: 0, end: info.totalBytes });
-            return send(res, { status: 200, headers: { ...sealedHeaders, 'content-length': String(whole.bytes.length) }, body: whole.bytes });
-          }
-          const range = singleByteRange(header, info.totalBytes);
-          if (!range) return send(res, { status: 416, headers: { ...sealedHeaders, 'content-range': 'bytes */' + info.totalBytes }, body: '' });
-          const part = await WorkDataAttachmentUploadHooks.read({ id, start: range.start, end: range.end + 1 });
-          return send(res, { status: 206, headers: { ...sealedHeaders, 'content-range': `bytes ${range.start}-${range.end}/${info.totalBytes}`, 'content-length': String(part.bytes.length) }, body: part.bytes });
-        } catch (error) { return send(res, apiFailure('upload.not_found', {}, 'attachment not found', 404)); }
-      }
     }
     const uploadsRoot = await fsp.realpath(paths.uploads).catch(() => paths.uploads);
     const target = path.resolve(path.join(paths.uploads, id, name));
@@ -112994,10 +112883,6 @@ async function discoverModels(config) {
 // 110-1: MCP_TOOLS 原生工具 schema 数组抽至 13f-native-tool-schemas.js。
 
 async function startMcp() {
-  if (process.argv.includes('--memory-read-only')) {
-    if (typeof MemoryCliHooks.startRelay !== 'function') throw new Error('memory_cli.unavailable');
-    return MemoryCliHooks.startRelay();
-  }
   if (process.argv.includes('--consumer') || process.env.RUYI_MCP_CONSUMER_ID || process.env.RUYI_MCP_CONSUMER_TOKEN) return PrivacyCore.configHooks.startConsumerMcp();
   return InternalMcpHooks.startRelay();
 }
@@ -142604,250 +142489,6 @@ PrivacyCore.configHooks.consumerListen = McpConsumers.listen;
 PrivacyCore.configHooks.startConsumerMcp = McpConsumers.relay;
 PrivacyCore.configHooks.verifyInternalMcp = McpConsumers.verifyInternal;
 
-// A per-execution capability for the two read-only memory tools. The capability grants no
-// general API authority, no key access and no global MCP configuration changes.
-const MemoryCliRelay = (() => {
-  const tools = Object.freeze(['workbench_memory_list', 'workbench_memory_read']);
-  const allowed = new Set(tools), bodyCap = 16384, resultCap = 2 * 1024 * 1024;
-  const nodeGrants = new Set();
-  const Hooks = { run: work => work() };
-  const serverId = config => RUYI_MCP_SERVER_ID + (config.includeWorkbenchMcp ? '-memory' : '');
-  const readerTool = config => 'mcp__' + serverId(config) + '__workbench_memory_read';
-  const fail = code => { throw Object.assign(new Error('memory_cli.' + code), { code: 'memory_cli.' + code, statusCode: 403 }); };
-  const digest = token => crypto.createHash('sha256').update(token).digest();
-  const same = (one, two) => Buffer.isBuffer(one) && Buffer.isBuffer(two) && one.length === two.length && crypto.timingSafeEqual(one, two);
-  function nodeCurrent(context) {
-    const runtime = context?.runtime, node = context?.node;
-    if (!runtime || activeAgentRuns.get(context.runId) !== runtime || runtime.run.sessionId !== context.session?.id
-      || runtime.stopRequested || runtime.paused || runtime.ctrl?.signal?.aborted || AGENT_RUN_TERMINAL.has(runtime.run.status)
-      || !node || !runtime.run.nodes.includes(node) || node.attempts !== context.attempt || !context.ctrl || context.ctrl.signal.aborted
-      || !context.review && (runtime.nodeControls.get(node.id) !== context.ctrl || node.status !== 'running')) fail('unavailable');
-    return context.session;
-  }
-  function current(grant, reg) {
-    if (grant?.nodeContext) {
-      if (grant.revoked || !nodeGrants.has(grant) || grant.reg !== reg || !reg?.child
-        || reg.child.exitCode !== null || reg.child.signalCode !== null) fail('unavailable');
-      return nodeCurrent(grant.nodeContext);
-    }
-    if (!grant || grant.revoked || !reg || grant.reg !== reg || activeChildren.get(grant.sessionId) !== reg || reg.memoryCliGrant !== grant
-      || reg.exited || reg.state !== 'running' || !['claude', 'kimi-acp'].includes(reg.kind)
-      || !reg.child || reg.child.exitCode !== null || reg.child.signalCode !== null
-      || !grant.executionOwner || grant.executionOwner.cancelRequested || reg.executionOwner !== grant.executionOwner
-      || turnSettlers.get(grant.sessionId) !== grant.executionOwner || !reg.session || reg.session.id !== grant.sessionId) fail('unavailable');
-    return reg.session;
-  }
-  async function create({ session, executionOwner, config }) {
-    const sessionId = safeSessionId(session?.id || '');
-    if (!sessionId || !executionOwner || executionOwner.cancelRequested || turnSettlers.get(sessionId) !== executionOwner) fail('owner_unavailable');
-    const token = crypto.randomBytes(32).toString('hex'), self = commandForSelfMcp(config.mcpCommandMode);
-    const definition = { type: 'stdio', command: self.command, args: [...self.args, '--memory-read-only'], env: {
-      RUYI_HOME: dataRoot(), RUYI_MEMORY_SESSION: sessionId, RUYI_MEMORY_PORT: String(RUNTIME.port), RUYI_MEMORY_CAP: token,
-      WCW_SESSION_ID: '', WCW_PORT: '', WCW_HOST: '', WCW_TOKEN: '', RUYI_INTERNAL_MCP_CAP: '', RUYI_INTERNAL_MCP_PORT: '',
-    } };
-    const configPath = path.join(paths.generated, `workbench.mcp.${sessionId}.json`);
-    await fsp.mkdir(paths.generated, { recursive: true });
-    if (executionOwner.cancelRequested || turnSettlers.get(sessionId) !== executionOwner) fail('owner_unavailable');
-    await atomicWriteJson(configPath, { mcpServers: { [serverId(config)]: definition } }, { mode: 0o600 });
-    if (executionOwner.cancelRequested || turnSettlers.get(sessionId) !== executionOwner) fail('owner_unavailable');
-    return { sessionId, executionOwner, tokenHash: digest(token), configPath, definition, serverId: serverId(config), revoked: false, reg: null };
-  }
-  function revoke(grant, reg) {
-    if (!grant || grant.reg !== reg) return;
-    grant.revoked = true; grant.tokenHash.fill(0); nodeGrants.delete(grant);
-    if (grant.detach) { grant.detach(); grant.detach = null; }
-    if (reg.memoryCliGrant === grant) reg.memoryCliGrant = null;
-  }
-  function bind(grant, reg, executionOwner) {
-    if (!grant || grant.reg || grant.executionOwner !== executionOwner || reg.executionOwner !== executionOwner
-      || activeChildren.get(grant.sessionId) !== reg || turnSettlers.get(grant.sessionId) !== executionOwner) fail('owner_unavailable');
-    grant.reg = reg; reg.memoryCliGrant = grant;
-    try { current(grant, reg); } catch (error) { revoke(grant, reg); throw error; }
-    reg.child.once('close', () => revoke(grant, reg));
-    reg.child.once('error', () => revoke(grant, reg));
-  }
-  async function createNode({ config, context, subagentId, baseConfigPath }) {
-    nodeCurrent(context);
-    const token = crypto.randomBytes(32).toString('hex'), self = commandForSelfMcp(config.mcpCommandMode);
-    const definition = { type: 'stdio', command: self.command, args: [...self.args, '--memory-read-only'], env: {
-      RUYI_HOME: dataRoot(), RUYI_MEMORY_PORT: String(RUNTIME.port), RUYI_MEMORY_CAP: token,
-      WCW_SESSION_ID: '', WCW_PORT: '', WCW_HOST: '', WCW_TOKEN: '', RUYI_INTERNAL_MCP_CAP: '', RUYI_INTERNAL_MCP_PORT: '',
-    } };
-    const configPath = path.join(paths.generated, `workbench.memory-mcp.${safeSessionId(subagentId)}.json`);
-    let servers = {};
-    if (config.includeWorkbenchMcp && baseConfigPath) {
-      const previous = JSON.parse(await fsp.readFile(baseConfigPath, 'utf8')); nodeCurrent(context);
-      servers = previous.mcpServers || {};
-      if (Object.hasOwn(servers, serverId(config))) fail('server_conflict');
-    }
-    await fsp.mkdir(paths.generated, { recursive: true }); nodeCurrent(context);
-    // Preserve explicitly enabled full Ruyi/external servers. The restricted reader has its
-    // own name in that mode; disabled full MCP still gets only this read-only transport.
-    // This private launch file has no reader until createNode returns. Claim it
-    // exclusively so a colliding ID cannot overwrite a user's or live node's file.
-    const body = Buffer.from(JSON.stringify({ mcpServers: { ...servers, [serverId(config)]: definition } }));
-    const file = await fsp.open(configPath, 'wx', 0o600);
-    let created, removing, written = false;
-    const cleanup = () => removing ||= (async () => {
-      if (!created) return;
-      const current = await fsp.lstat(configPath, {bigint:true});
-      if (!current.isFile() || current.dev !== created.dev || current.ino !== created.ino ||
-          (written ? current.size !== BigInt(body.length) : current.size > BigInt(body.length))) return;
-      const bytes = await fsp.readFile(configPath);
-      if (!bytes.equals(body.subarray(0,bytes.length))) return;
-      const last = await fsp.lstat(configPath, {bigint:true});
-      if (last.dev === current.dev && last.ino === current.ino && last.ctimeNs === current.ctimeNs) await fsp.unlink(configPath);
-    })().catch(() => { /* missing, replaced or no longer accessible */ });
-    try {
-      try {
-        created = await file.stat({bigint:true});
-        await file.writeFile(body);
-        written = true;
-      } finally { await file.close(); }
-      nodeCurrent(context);
-      return { sessionId: context.session.id, nodeContext: context, tokenHash: digest(token), configPath, definition,
-        serverId: serverId(config), revoked: false, reg: null, cleanup };
-    } catch (error) {
-      await cleanup();
-      throw error;
-    }
-  }
-  function bindNode(grant, child) {
-    nodeCurrent(grant.nodeContext);
-    const reg = { child }; grant.reg = reg; nodeGrants.add(grant);
-    try { current(grant, reg); } catch (error) { revoke(grant, reg); throw error; }
-    child.once('close', () => revoke(grant, reg)); child.once('error', () => revoke(grant, reg));
-    const abort = () => revoke(grant, reg), signal = grant.nodeContext.ctrl.signal;
-    signal.addEventListener('abort', abort, { once: true }); grant.detach = () => signal.removeEventListener('abort', abort);
-  }
-  function kimiDefinition(grant) {
-    const value = grant.definition;
-    return { name: grant.serverId, command: value.command, args: [...value.args],
-      env: Object.entries(value.env).map(([name, value]) => ({ name, value: String(value) })) };
-  }
-  const schemas = () => MCP_TOOLS.filter(tool => allowed.has(tool.name));
-  function argumentsOf(name, value) {
-    if (!value || typeof value !== 'object' || Array.isArray(value)) fail('arguments_invalid');
-    const keys = name === 'workbench_memory_read' ? ['id', 'scope'] : ['query', 'scope', 'limit'];
-    if (Object.keys(value).some(key => !keys.includes(key))) fail('arguments_invalid');
-    if (name === 'workbench_memory_read' && (typeof value.id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(value.id))) fail('arguments_invalid');
-    if (value.query !== undefined && (typeof value.query !== 'string' || value.query.length > 4096)) fail('arguments_invalid');
-    const scopes = name === 'workbench_memory_read' ? ['global', 'project'] : ['global', 'project', 'all'];
-    if (value.scope !== undefined && !scopes.includes(value.scope)) fail('arguments_invalid');
-    if (value.limit !== undefined && (!Number.isSafeInteger(value.limit) || value.limit < 1 || value.limit > 128)) fail('arguments_invalid');
-    return value;
-  }
-  async function handle(req, res, pathname) {
-    if (pathname !== '/api/memory-cli') return false;
-    const refuse = (status = 403, code = 'memory_cli.unavailable') => send(res, json({ ok: false, code }, status, { 'cache-control': 'no-store' }));
-    let grant, reg;
-    try {
-      const token = req.headers['x-ruyi-memory-cap'];
-      if (req.method !== 'POST' || !requestIsLoopback(req) || req.headers.origin || req.headers['sec-fetch-site'] || req.headers['sec-fetch-mode']
-        || typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token) || Number(req.headers['content-length'] || 0) > bodyCap) fail('unavailable');
-      // Authenticate before buffering a body. Iterate active CLI owners only; no caller-provided
-      // session or turn identity grants authority and an ordinary API token is never accepted.
-      const tokenHash = digest(token);
-      for (const candidate of activeChildren.values()) {
-        const found = candidate.memoryCliGrant;
-        if (found && !found.revoked && same(found.tokenHash, tokenHash)) { grant = found; reg = candidate; break; }
-      }
-      if (!grant) for (const found of nodeGrants) { if (!found.revoked && same(found.tokenHash, tokenHash)) { grant = found; reg = found.reg; break; } }
-      tokenHash.fill(0); current(grant, reg);
-      const work = async () => {
-      const controller = new AbortController();
-      res.once('close', () => { if (!res.writableEnded) controller.abort(); }); res.once('error', () => controller.abort());
-      const chunks = []; let bytes = 0;
-      for await (const chunk of req) { current(grant, reg); bytes += chunk.length; if (bytes > bodyCap) fail('body_limit'); chunks.push(chunk); }
-      current(grant, reg);
-      let body; try { body = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { fail('message_invalid'); }
-      if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(key => !['op', 'name', 'args'].includes(key))) fail('message_invalid');
-      const config = await readConfig(); current(grant, reg); PrivacyGateway.assertSupported(config, 'cli');
-      if (controller.signal.aborted) fail('unavailable');
-      if (body.op === 'list') {
-        if (Object.hasOwn(body, 'name') || Object.hasOwn(body, 'args')) fail('message_invalid');
-        current(grant, reg); send(res, json({ ok: true, tools: schemas() }, 200, { 'cache-control': 'no-store' })); return true;
-      }
-      if (body.op !== 'call' || !allowed.has(body.name)) fail('tool_not_allowed');
-      const args = argumentsOf(body.name, body.args || {}), session = current(grant, reg);
-      const ctx = { config, session, sessionId: grant.sessionId, turnSeq: session.turnSeq, workingDir: grant.nodeContext?.workingDir || session.cwd,
-        memoryLiveRead: true, memoryReadOwner: () => { try { current(grant, reg); return true; } catch { return false; } }, signal: controller.signal };
-      const result = await (body.name === 'workbench_memory_list' ? listWorkbenchMemories(args, ctx) : readWorkbenchMemory(args, ctx));
-      current(grant, reg); if (controller.signal.aborted) fail('unavailable');
-      if (Buffer.byteLength(JSON.stringify(result), 'utf8') > resultCap) fail('result_too_large');
-      send(res, json({ ok: true, result }, 200, { 'cache-control': 'no-store' })); return true;
-      };
-      return await Hooks.run(work, grant.executionOwner || grant.nodeContext?.runtime);
-    } catch (error) {
-      // No private exception message or partial tool result escapes a lost execution owner.
-      if (res.destroyed || res.writableEnded) return true;
-      const code = String(error?.code || '');
-      if (code.startsWith('work_data') && grant && reg) {
-        try { current(grant, reg); refuse(503, code); return true; } catch { /* owner lost */ }
-      }
-      refuse(); return true;
-    }
-  }
-  async function startRelay() {
-    const http = require('node:http'), token = process.env.RUYI_MEMORY_CAP, port = Number(process.env.RUYI_MEMORY_PORT);
-    for (const key of ['WCW_TOKEN', 'WCW_SESSION_ID', 'WCW_PORT', 'WCW_HOST', 'RUYI_INTERNAL_MCP_CAP', 'RUYI_INTERNAL_MCP_PORT']) delete process.env[key];
-    const post = body => new Promise((resolve, reject) => {
-      if (!/^[a-f0-9]{64}$/.test(String(token)) || !Number.isSafeInteger(port) || port < 1 || port > 65535) { reject(Error('memory_cli.unavailable')); return; }
-      const payload = Buffer.from(JSON.stringify(body));
-      const request = http.request({ hostname: '127.0.0.1', port, path: '/api/memory-cli', method: 'POST', agent: false,
-        headers: { 'content-type': 'application/json', 'content-length': payload.length, 'x-ruyi-memory-cap': token } }, response => {
-        const decoder = new TextDecoder('utf-8', { fatal: true }); let text = '', bytes = 0;
-        response.on('data', chunk => { try { bytes += chunk.length; if (bytes > resultCap) throw Error('memory_cli.result_too_large'); text += decoder.decode(chunk, { stream: true }); } catch (error) { response.destroy(error); } });
-        response.on('error', reject); response.on('end', () => {
-          try { text += decoder.decode(); const value = JSON.parse(text); if (response.statusCode !== 200 || !value.ok) throw Error(/^work_data/.test(value.code || '') ? value.code : 'memory_cli.unavailable'); resolve(value); } catch (error) { reject(error); }
-        });
-      });
-      request.once('error', reject); request.setTimeout(15000, () => request.destroy(Error('memory_cli.unavailable'))); request.end(payload);
-    });
-    const output = value => process.stdout.write(JSON.stringify(value) + '\n');
-    const safeId = id => typeof id === 'string' && id.length <= 128 || typeof id === 'number' && Number.isFinite(id);
-    async function dispatch(message) {
-      if (!message || message.jsonrpc !== '2.0' || typeof message.method !== 'string') return;
-      if (!Object.hasOwn(message, 'id')) return;
-      const id = safeId(message.id) ? message.id : null;
-      try {
-        let result;
-        if (message.method === 'initialize') { await post({ op: 'list' }); result = { protocolVersion: message.params?.protocolVersion || '2024-11-05', capabilities: { tools: {} }, serverInfo: { name: RUYI_MCP_SERVER_ID, version: VERSION } }; }
-        else if (message.method === 'ping') { await post({ op: 'list' }); result = {}; }
-        else if (message.method === 'tools/list') { const value = await post({ op: 'list' }); result = { tools: value.tools }; }
-        else if (message.method === 'tools/call') {
-          const name = message.params?.name; if (!allowed.has(name)) fail('tool_not_allowed');
-          const value = await post({ op: 'call', name, args: argumentsOf(name, message.params?.arguments || {}) });
-          result = { content: [{ type: 'text', text: JSON.stringify(value.result, null, 2) }], isError: value.result?.ok === false };
-        } else { output({ jsonrpc: '2.0', id, error: { code: -32601, message: 'memory_cli.method_not_allowed' } }); return; }
-        output({ jsonrpc: '2.0', id, result });
-      } catch (error) { output({ jsonrpc: '2.0', id, error: { code: -32000, message: /^work_data/.test(String(error.message)) ? error.message : 'memory_cli.unavailable' } }); }
-    }
-    let buffer = '', busy = false; const queue = [];
-    const pump = async () => { if (busy) return; busy = true; try { while (queue.length) await dispatch(queue.shift()); } finally { busy = false; } };
-    process.stdin.setEncoding('utf8');
-    process.stdin.on('data', chunk => {
-      buffer += chunk;
-      let end;
-      while ((end = buffer.indexOf('\n')) >= 0) {
-        const line = buffer.slice(0, end); buffer = buffer.slice(end + 1);
-        if (!line.trim()) continue;
-        if (Buffer.byteLength(line, 'utf8') > bodyCap) { output({ jsonrpc: '2.0', id: null, error: { code: -32000, message: 'memory_cli.body_limit' } }); continue; }
-        let message; try { message = JSON.parse(line); } catch { output({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'memory_cli.message_invalid' } }); continue; }
-        if (queue.length >= 8) {
-          if (Object.hasOwn(message || {}, 'id')) output({ jsonrpc: '2.0', id: safeId(message.id) ? message.id : null, error: { code: -32000, message: 'memory_cli.busy' } });
-          continue;
-        }
-        queue.push(message);
-      }
-      if (Buffer.byteLength(buffer, 'utf8') > bodyCap) { buffer = ''; process.stdin.pause(); }
-      void pump();
-    });
-  }
-  return Object.freeze({ create, bind, createNode, bindNode, revoke, readerTool, kimiDefinition, handle, startRelay, Hooks });
-})();
-Object.assign(MemoryCliHooks, MemoryCliRelay);
-
 // Shared CLI business services. HTTP adapters own authentication; the internal relay supplies
 // an exact registered execution owner and rechecks it before business mutations.
 async function cliTodoService(body, { method = 'POST', trusted = false, ownerReg = null, ownerCheck = () => {}, isClosed = () => false } = {}) {
@@ -143351,8 +142992,8 @@ async function cliAgentResultService(body, kind, { ownerReg = null, ownerCheck =
 Object.assign(CliBusinessHooks, { todo: cliTodoService, mission: cliMissionService, agentLaunch: cliAgentLaunchService, question: cliQuestionService, permission: cliPermissionService, agentResult: cliAgentResultService });
 
 // Default internal MCP has no disk owner in its stdio process. Only a capability bound to
-// the exact registered CLI execution may dispatch its RPCs in serve. Consumer and memory
-// transports retain separate registries, credentials and tool surfaces.
+// the exact registered CLI execution may dispatch its RPCs in serve. The consumer transport
+// has its own registry, credentials and tools.
 const InternalMcpRelay = (() => {
   const route = '/api/mcp/internal/request', bodyCap = MAX_BODY_BYTES, frameCap = 64 * 1024 * 1024;
   const grants = new Set(), contexts = new WeakMap(), issuedContexts = new WeakSet();
@@ -143555,7 +143196,7 @@ const InternalMcpRelay = (() => {
             const modelResult = images.length ? VisualPipeline.stripToolImageFields(result, '[image attached in MCP content]') : result;
             const serialized = JSON.stringify(modelToolView(name, modelResult), null, 2);
             const memoryRead = name === 'workbench_memory_list' || name === 'workbench_memory_read';
-            if (memoryRead && Buffer.byteLength(serialized, 'utf8') > 2 * 1024 * 1024) throw new Error('memory_cli.result_too_large');
+            if (memoryRead && Buffer.byteLength(serialized, 'utf8') > 2 * 1024 * 1024) throw new Error('internal_mcp.memory_result_too_large');
             const text = memoryRead || verbatim ? serialized : truncateToolResult(name, serialized);
             return ({
               content: [{ type: 'text', text }, ...(await VisualPipeline.modelImageParts(images)).map(part => {
@@ -143672,7 +143313,7 @@ const InternalMcpRelay = (() => {
   }
   async function startRelay() {
     const http = require('node:http'), token = process.env.RUYI_INTERNAL_MCP_CAP, port = Number(process.env.RUYI_INTERNAL_MCP_PORT);
-    for (const key of ['RUYI_INTERNAL_MCP_CAP', 'RUYI_INTERNAL_MCP_PORT', 'WCW_TOKEN', 'WCW_SESSION_ID', 'WCW_PORT', 'WCW_HOST', 'RUYI_MEMORY_CAP', 'RUYI_MEMORY_PORT', 'RUYI_MEMORY_SESSION']) delete process.env[key];
+    for (const key of ['RUYI_INTERNAL_MCP_CAP', 'RUYI_INTERNAL_MCP_PORT', 'WCW_TOKEN', 'WCW_SESSION_ID', 'WCW_PORT', 'WCW_HOST']) delete process.env[key];
     // This branch never resolves data paths, reads configuration, or executes tools locally.
     const output = value => process.stdout.write(JSON.stringify(value) + '\n');
     const requests = new Set(); let closed = false, inputEnded = false, active = 0, buffer = '';
@@ -144026,7 +143667,6 @@ WorkDataMaintenanceHooks.stewardTick = () => workDataMaintenance.accepting() ? w
 WorkDataMaintenanceHooks.schedulerTick = () => workDataMaintenance.accepting() ? workDataMaintenance.fresh('scheduler-tick', () => schedulerTick()) : Promise.resolve({ skipped: true });
 WorkDataMaintenanceHooks.deferWake = (sessionId, reason) => { workDataDeferredAgentWakes.set(sessionId, reason); };
 InternalMcpHooks.Hooks.run = (work, owner) => workDataMaintenance.continueOwner(owner, work);
-MemoryCliHooks.Hooks.run = (work, owner) => workDataMaintenance.continueOwner(owner, work);
 // Every request passes here (handleApi). While a backup, a switch or a move pauses the program, a new request is refused
 // before anything is done for it, a GET as well: reading can write a cache. What running work needs to come to its end gets
 // through: the answer to its question, its stop button, its own tools. The body of such a request is read here, to find out
@@ -144046,7 +143686,7 @@ const WorkDataIntake = (() => {
   }
   function create(host) {
     const cachedBodies=new WeakMap();
-    const bypasses=(req,pathname)=>pathname==='/api/mcp/internal/request'||req.method==='POST'&&pathname==='/api/memory-cli'
+    const bypasses=(req,pathname)=>pathname==='/api/mcp/internal/request'
       ||req.method==='GET'&&['/api/events/stream','/api/chat/follow'].includes(pathname)||req.method==='POST'&&pathname==='/api/bootstrap';
     async function runHttp(req,pathname,work) {
       if(host.maintenance.entered('http'))return work();
@@ -154093,78 +153733,6 @@ Object.assign(DesktopLifetimeHooks, {
     return grant ? { ...clean, RUYI_DESKTOP_CONTROL_V1: JSON.stringify(grant) } : clean;
   },
 });
-
-// Transport adapter: registers the sealed-upload hook so 13-http-router keeps no
-// static edge to the attachment runtime (SCC ceiling). Loaded after the router.
-const sealedOriginalUploadRuntime = () =>
-  WorkDataAttachmentRuntime.create({ root: paths.uploads, keys: workDataKeys, enabled: () => true });
-WorkDataAttachmentUploadHooks.sealUpload = async function sealUpload(body) {
-  const rawName = typeof body?.name === 'string' ? body.name : '';
-  let safeName = sanitizeFsSegmentName(path.win32.basename(rawName)).replace(/[. ]+$/, '').slice(0, 200);
-  if (!safeName || /^[. ]*$/.test(safeName)) safeName = 'upload.bin';
-  const encoded = String(body?.data || '').includes(',') ? String(body.data).split(',').pop() : String(body?.data || '');
-  const bytes = Buffer.from(encoded, 'base64');
-  if (!bytes.length) return null;
-  const mime = typeof body?.mime === 'string' && /^[-A-Za-z0-9.+]+[/][-A-Za-z0-9.+]+$/.test(body.mime) ? body.mime : 'application/octet-stream';
-  const id = 'file_' + require('node:crypto').randomBytes(8).toString('hex');
-  const runtime = sealedOriginalUploadRuntime();
-  await runtime.seal({ id, kind: 'original', logicalName: safeName, mime, data: bytes });
-  const webmVideo = /\.webm$/i.test(safeName) && (mime === 'video/webm' || /^data:video\/webm[;,]/i.test(body.data));
-  const audioLike = !webmVideo && /\.(wav|mp3|m4a|webm|ogg|flac)$/i.test(safeName);
-  const imageLike = /\.(png|jpe?g|gif|webp|bmp)$/i.test(safeName);
-  return Object.freeze({ id, name: safeName, size: bytes.length, createdAt: nowIso(), sealed: true,
-    ...(audioLike ? { kind: 'audio' } : {}), ...(imageLike ? { kind: 'image' } : {}) });
-};
-WorkDataAttachmentUploadHooks.captureImageSource = ({ id, name, signal, sourceLimit }) =>
-  sealedOriginalUploadRuntime().read(id, 0, undefined, { originalName: name, signal, sourceLimit });
-
-const attachmentRuntimes = () => ({
-  attachment: sealedOriginalUploadRuntime(),
-  toolImage: WorkDataAttachmentRuntime.create({ root: paths.uploads, keys: workDataKeys, enabled: () => true, face: 'toolImage' }),
-});
-WorkDataAttachmentUploadHooks.sealToolImage = async ({ id, name, mime, data }) => {
-  const config = await readConfig();
-  if (config.workDataEncryptionV1 !== true) return null;
-  const runtime = WorkDataAttachmentRuntime.create({ root: paths.uploads, keys: workDataKeys, enabled: () => true, face: 'toolImage' });
-  try {
-    await runtime.seal({ id, kind: 'tool-image', logicalName: name, mime, data });
-    return true;
-  } catch (error) {
-    // The id is content-derived, so a repeated tool image hits id_exists; that is
-    // the sealed equivalent of the raw path's "already present, skip the write".
-    if (error && String(error.code || '').endsWith('id_exists') && await runtime.has(id)) return true;
-    throw error;
-  }
-};
-WorkDataAttachmentUploadHooks.removeToolImages = async sessionId => {
-  const prefix = 'toolimg_' + toolImageSessionTag(sessionId) + '_';
-  const runtime = WorkDataAttachmentRuntime.create({ root: paths.uploads, keys: workDataKeys, enabled: () => true, face: 'toolImage', allowSealedRemoval: true });
-  const removed = [];
-  for (const row of await runtime.list()) {
-    if (row.state !== 'sealed' || !row.id.startsWith(prefix)) continue;
-    try { await runtime.retireSealed(row.id); removed.push(row.id); }
-    catch { /* a single damaged row must not stop the rest of the sweep */ }
-  }
-  return Object.freeze({ removed: Object.freeze(removed) });
-};
-WorkDataAttachmentUploadHooks.info = async id => {
-  for (const runtime of Object.values(attachmentRuntimes())) {
-    if (await runtime.has(id)) {
-      const stat = await runtime.stat(id);
-      return Object.freeze({ totalBytes: stat.totalBytes, sha256: stat.sha256, mime: stat.metadata?.mime || 'application/octet-stream' });
-    }
-  }
-  return null;
-};
-WorkDataAttachmentUploadHooks.read = async ({ id, start, end }) => {
-  for (const runtime of Object.values(attachmentRuntimes())) {
-    if (!(await runtime.has(id))) continue;
-    const lease = await runtime.read(id, start, end);
-    try { return Object.freeze({ bytes: Buffer.from(lease.bytes), totalBytes: lease.totalBytes, sha256: lease.sha256, mime: lease.metadata?.mime || 'application/octet-stream' }); }
-    finally { try { lease.release(); } catch {} }
-  }
-  throw Object.assign(Error('work_data_attachment_runtime.id_missing'), { code: 'work_data_attachment_runtime.id_missing', statusCode: 404 });
-};
 
 // Explicit production host assembly. Loading this module only installs the
 // maintenance-runtime hooks (no acquisition, configure, IO, ready or process

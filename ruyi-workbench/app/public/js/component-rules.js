@@ -2,7 +2,7 @@
 
 // What a component says about itself, in sentences for the settings page (155 号文 §4.3). The server reads the registration
 // (03c ComponentRules) and sends the result with /api/status; nothing is decided here. Pure functions, no DOM.
-const WITHHELD = Object.freeze({ encryption: 'settings.toolbox.withheld.encryption', privacy: 'settings.toolbox.withheld.privacy',
+const WITHHELD = Object.freeze({ privacy: 'settings.toolbox.withheld.privacy',
   place: 'settings.toolbox.withheld.place', declaration: 'settings.toolbox.withheld.declaration' });
 
 // Which of the two has to be updated first. null when they fit.

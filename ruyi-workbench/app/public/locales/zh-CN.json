@@ -4763,7 +4763,6 @@
   "settings.toolbox.state.disabled": "已停用",
   "settings.toolbox.state.withheld": "暂不提供",
   "settings.toolbox.state.registered": "已加入连接器列表",
-  "settings.toolbox.withheld.encryption": "工作数据加密开着时不提供，因为它会把台词原文不加密地存在这台电脑上。关掉加密后自动恢复。以前生成的配音文件还在，也没有加密。",
   "settings.toolbox.withheld.privacy": "隐私保护开着时不提供，因为它会把台词原文不加密地存在这台电脑上。关掉隐私保护后自动恢复。以前生成的配音文件还在，也没有加密。",
   "settings.toolbox.folder": "它存的文件在：{{path}}",
   "settings.toolbox.openFolder": "打开文件夹",
@@ -6662,11 +6661,9 @@
   ,"error.code.threadBatchSourceUnavailable": "请在有工作目录的普通线程中打开线程操作，再选择要整理的线程。"
   ,"error.code.workspaceGroupInvalid": "请在有工作目录的线程中输入组名，长度为 1 至 40 个字符。组名可包含字母、数字、空格、点、短横线和下划线。"
   ,"error.code.toolFailed": "这个工具没有执行完。请根据给出的原因调整后再试。"
-  ,"error.code.uploadEmpty": "附件是空文件，没有上传。请选择有内容的文件。"
   ,"error.code.uploadIdInvalid": "附件标识无效，找不到这份附件。请重新添加附件。"
   ,"error.code.uploadNameInvalid": "附件文件名不被接受（含有不允许的字符或过长），没有上传。请改个文件名后再试。"
   ,"error.code.uploadNotFound": "找不到这份附件，可能已被清理。请重新添加附件。"
-  ,"error.code.uploadSealedUnavailable": "附件没能加密保存，没有上传。请稍后重试；一直这样请在设置中检查工作数据加密的状态。"
   ,"error.code.voiceLexiconBadRequest": "语音词表的修改请求格式不对，词表没有改变。请刷新页面后重试。"
   ,"error.code.voiceLexiconUnreadable": "语音词表暂时读不出来，没有做任何改动。请稍后重试；一直这样请重启如意。"
   ,"error.code.voiceObserveBadRequest": "语音学习请求格式不对，没有记录。不影响本次识别结果。"

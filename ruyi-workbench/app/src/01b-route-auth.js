@@ -20,7 +20,6 @@ const ROUTE_AUTH = [
   { m: 'POST', p: '/api/work-data/hygiene/quarantine', auth: 'token' },
   { m: 'POST', p: '/api/work-data/hygiene/undo', auth: 'token' },
   { m: 'POST', p: '/api/mcp/internal/request', auth: 'internal-mcp' },
-  { m: 'POST', p: '/api/memory-cli', auth: 'memory-cli' },
   { m: 'POST', p: '/api/mcp/consumer', auth: 'mcp-consumer' },
   { m: 'POST', p: '/api/mcp/consumers', auth: 'token' },
   { m: 'POST', p: '/api/mcp/internal/verify', auth: 'token' },

@@ -152,17 +152,6 @@ test('real setup directory validation creates nothing and refuses base overlap, 
  await fsp.mkdir(target);await assert.rejects(run({base,backupDirectory:backup,targetDirectory:target}),/path_invalid/);assert.equal(fs.existsSync(target),true);
 });
 
-test('actual signed memory relay retains an admitted root after its CLI owner disappears during a possible config write',async t=>{
- const root=await fsp.mkdtemp(path.join(os.tmpdir(),'ruyi-setup-memory-'));t.after(async()=>{assert.equal(path.dirname(root),path.resolve(os.tmpdir()));await fsp.rm(root,{recursive:true,force:true});});
- const f=fixture(),entered=deferred(),held=deferred(),children=new Map(),settlers=new Map(),runs=new Map();let configFinished=false;
- const context={dataRoot:()=>root,require,Buffer,TextDecoder,AbortController,crypto,path,fsp,activeChildren:children,turnSettlers:settlers,activeAgentRuns:runs,AGENT_RUN_TERMINAL:new Set(),safeSessionId:value=>String(value||''),commandForSelfMcp:()=>({command:process.execPath,args:['synthetic-only.js']}),paths:{data:root,generated:root},RUNTIME:{port:12345},RUYI_MCP_SERVER_ID:'ruyi',VERSION:'unit',MCP_TOOLS:[{name:'workbench_memory_list'},{name:'workbench_memory_read'}],PrivacyGateway:{assertSupported:()=>{}},readConfig:async()=>{entered.resolve();await held.promise;configFinished=true;return{workDataEncryptionV1:true};},atomicWriteJson:async(file,value)=>fsp.writeFile(file,JSON.stringify(value)),requestIsLoopback:()=>true,json:(body,status=200)=>({body,status}),send:(res,value)=>{res.payload=value;res.writableEnded=true;}};
- const relay=vm.runInNewContext(constBlock(fs.readFileSync(sourceFile('13ad-memory-cli-relay.js'),'utf8'),'MemoryCliRelay')+'\nMemoryCliRelay',context),owner={driverRunId:'owned'},session={id:'sess_owner',cwd:root,turnSeq:1};settlers.set(session.id,owner);f.owners.add(owner);
- const grant=await relay.create({session,executionOwner:owner,config:{workDataEncryptionV1:true,includeWorkbenchMcp:false}}),child=Object.assign(new EventEmitter(),{exitCode:null,signalCode:null}),reg={child,kind:'claude',state:'running',exited:false,session,executionOwner:owner};children.set(session.id,reg);relay.bind(grant,reg,owner);relay.Hooks.run=(work,actual)=>f.m.continueOwner(actual,work);
- const req=Readable.from([Buffer.from('{"op":"list"}')]);req.method='POST';req.headers={'x-ruyi-memory-cap':grant.definition.env.RUYI_MEMORY_CAP};const res=Object.assign(new EventEmitter(),{destroyed:false,writableEnded:false}),pending=relay.handle(req,res,'/api/memory-cli');await entered.promise;
- settlers.clear();children.clear();f.owners.delete(owner);const lease=f.m.begin();let idle=false;const wait=lease.idle().then(()=>{idle=true;});for(let i=0;i<8;i++)await tick();const idleWhileConfigPending=idle;
- held.resolve();await pending;await wait;lease.resume();assert.equal(idleWhileConfigPending,false);assert.equal(configFinished,true);assert.equal(res.payload.status,403);assert.equal(res.payload.body.result,undefined);
-});
-
 test('upload broker refusals keep their own code as the client-visible apiCode',async t=>{
  const f=fixture(),{broker}=await bindRestoreUpload(f,t);
  await assert.rejects(broker.put(Buffer.from([0xff,0xfe,0xfd])),error=>error.code==='work_data_upload.sealed_required'&&error.apiCode==='work_data_upload.sealed_required'&&error.statusCode===409&&error.retry===false);

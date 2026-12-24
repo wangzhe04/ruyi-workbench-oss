@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-24T20:18:33.001Z",
+  "generatedAt": "2026-12-24T22:03:57.774Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -22,10 +22,10 @@
     ]
   },
   "summary": {
-    "routeAuthEntries": 188,
-    "decisionPoints": 201,
+    "routeAuthEntries": 187,
+    "decisionPoints": 200,
     "byKind": {
-      "exact": 174,
+      "exact": 173,
       "prefix": 15,
       "regex": 12
     },
@@ -34,7 +34,6 @@
       "host-gate",
       "internal-mcp",
       "mcp-consumer",
-      "memory-cli",
       "open",
       "token",
       "token-browser"
@@ -150,12 +149,6 @@
       "m": "POST",
       "p": "/api/mcp/internal/request",
       "auth": "internal-mcp",
-      "prefix": false
-    },
-    {
-      "m": "POST",
-      "p": "/api/memory-cli",
-      "auth": "memory-cli",
       "prefix": false
     },
     {
@@ -1189,26 +1182,7 @@
       "coveredBy": [
         "dev-harness\\observation-messages.e2e.js",
         "dev-harness\\unit\\http-admission.test.js",
-        "dev-harness\\unit\\internal-mcp-relay.test.js",
-        "dev-harness\\unit\\memory-cli-relay.test.js"
-      ]
-    },
-    {
-      "kind": "exact",
-      "path": "/api/memory-cli",
-      "file": "13-http-router.js",
-      "handler": "handleApi",
-      "methods": [
-        "POST"
-      ],
-      "selfChecksToken": false,
-      "methodOverride": false,
-      "domain": "core-inline",
-      "auth": "memory-cli",
-      "coveredBy": [
-        "dev-harness\\memory-cli-relay.e2e.js",
-        "dev-harness\\unit\\memory-cli-relay.test.js",
-        "dev-harness\\unit\\work-data-setup.test.js"
+        "dev-harness\\unit\\internal-mcp-relay.test.js"
       ]
     },
     {
@@ -1975,7 +1949,6 @@
         "dev-harness\\internal-mcp-cli-lifecycle.e2e.js",
         "dev-harness\\memory-auto-proposal-api.e2e.js",
         "dev-harness\\memory-batch-proposal.e2e.js",
-        "dev-harness\\memory-cli-relay.e2e.js",
         "dev-harness\\memory-recall-injection.e2e.js",
         "dev-harness\\memory-scope-card.browser.e2e.js",
         "dev-harness\\memory-scope.e2e.js",
@@ -1985,11 +1958,9 @@
         "dev-harness\\thread-memory.browser.e2e.js",
         "dev-harness\\unit\\frontend-failure-paths.test.js",
         "dev-harness\\unit\\http-input-hardening.test.js",
-        "dev-harness\\unit\\memory-cli-relay.test.js",
         "dev-harness\\unit\\memory-scope-fixes.test.js",
         "dev-harness\\unit\\page-words.test.js",
         "dev-harness\\unit\\storage-read-refusal.test.js",
-        "dev-harness\\unit\\work-data-setup.test.js",
         "dev-harness\\workbench-memory.e2e.js"
       ]
     },
@@ -2143,7 +2114,6 @@
         "dev-harness\\internal-mcp-cli-lifecycle.e2e.js",
         "dev-harness\\memory-auto-proposal-api.e2e.js",
         "dev-harness\\memory-batch-proposal.e2e.js",
-        "dev-harness\\memory-cli-relay.e2e.js",
         "dev-harness\\memory-recall-injection.e2e.js",
         "dev-harness\\memory-scope-card.browser.e2e.js",
         "dev-harness\\memory-scope.e2e.js",
@@ -2153,11 +2123,9 @@
         "dev-harness\\thread-memory.browser.e2e.js",
         "dev-harness\\unit\\frontend-failure-paths.test.js",
         "dev-harness\\unit\\http-input-hardening.test.js",
-        "dev-harness\\unit\\memory-cli-relay.test.js",
         "dev-harness\\unit\\memory-scope-fixes.test.js",
         "dev-harness\\unit\\page-words.test.js",
         "dev-harness\\unit\\storage-read-refusal.test.js",
-        "dev-harness\\unit\\work-data-setup.test.js",
         "dev-harness\\workbench-memory.e2e.js"
       ]
     },
@@ -3341,7 +3309,6 @@
         "dev-harness\\unit\\http-input-hardening.test.js",
         "dev-harness\\unit\\http-request-addresses.test.js",
         "dev-harness\\unit\\internal-mcp-relay.test.js",
-        "dev-harness\\unit\\memory-cli-relay.test.js",
         "dev-harness\\unit\\release-audit-w4-gates.test.js",
         "dev-harness\\unit\\tool-pane-kept.test.js",
         "dev-harness\\workbench-self-status.e2e.js"

@@ -650,10 +650,6 @@
       "note": "Authenticated independent stdio consumer relay, bounded host-owned scopes and grants"
     },
     {
-      "file": "13ad-memory-cli-relay.js",
-      "note": "Per-execution read-only memory relay for native CLI consumers"
-    },
-    {
       "file": "13ae-cli-business-services.js",
       "note": "M3-3: CLI business services shared by HTTP and serve-owned internal MCP, late-bound through boot hooks"
     },
@@ -772,10 +768,6 @@
     {
       "file": "13ax-desktop-lifetime.js",
       "note": "M3-D1 private desktop lifetime transport and owner-composed cooperative close; no data-root or maintenance authority"
-    },
-    {
-      "file": "13ax-work-data-attachment-upload.js",
-      "note": "M3 attachments: registers the sealed-upload hook through WorkDataAttachmentUploadHooks so 13-http-router keeps no static edge to the attachment runtime; derived media work is not wired"
     },
     {
       "file": "13au-work-data-runtime-host.js",
