@@ -9,6 +9,7 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 //   A 卡出来（工作台、坐在别的线程上、静默窗避开此刻——与 quiet-card.browser 同一套前提）；
 //   B 点「稍后」→ 卡收了，**并且** GET /api/scheduler/tasks 真的多出一条 once reminder，
 //     payload.sourceRef 的 sessionId／kind 与那张卡逐字对得上、inboxSeq 是它来源那一行的行号；
+//   E／F（3.2.1）排在 D 之后跑：提醒在管家视角里也看得见；静默时段里的提醒在时段过去后补上。
 //   C 把假时钟（WCW_SCHEDULER_CLOCK_FILE）拨过那个时点 → 卡再来一次，kind 是 reminder，
 //     文案带「稍后」二字（i18n 在客户端拼，服务端只把 payload.text 原样当那句事实印出来）；
 //   D 右上角「×」照旧【只收卡、不进调度器】：任务表条数一条不变。
@@ -412,6 +413,57 @@ try {
   await sleep(600);
   const afterClose = (await listTasks()).length;
   ok(afterClose === before, `D2 「×」不进调度器：任务表条数一条不变（前 ${before} 后 ${afterClose}）`);
+
+  /* ═════════ E 管家视角（默认视角）里到点的提醒也看得见；「去看」切到工作台那条线程 ═════════
+     3.2.1：修前 quiet-card.js 只在工作台出卡、样式表又在管家视角里藏掉整个挂点 —— 在默认视角里一张都看不到。 */
+  let clockMs = wantMs + 90000;   // C 段拨到的时刻；调度器只认时钟文件，往后只往前拨。
+  const remind = async (text, sourceRef) => {
+    const due = new Date(Math.ceil(clockMs / 60000) * 60000 + 2 * 60000);
+    const p2 = n => String(n).padStart(2, '0');
+    const made = await request(appPort, 'POST', '/api/scheduler/tasks', {
+      title: text,
+      schedule: { kind: 'once', date: `${due.getFullYear()}-${p2(due.getMonth() + 1)}-${p2(due.getDate())}`, at: `${p2(due.getHours())}:${p2(due.getMinutes())}` },
+      payload: { kind: 'reminder', text, ...(sourceRef ? { sourceRef } : {}) },
+    }, token);
+    await sleep(TICK_MS * 3);   // 先让调度器按旧时刻看过这条，再拨表
+    clockMs = due.getTime() + 30000;
+    setClock(clockMs);
+    return Boolean(made && made.json && made.json.ok);
+  };
+  // 屏上真看得见：卡有尺寸，它正中那一点打到的就是它自己（不是只在 DOM 里）。
+  const seen = text => `(() => [...document.querySelectorAll('#quietCardHost .quiet-card[data-kind="reminder"]')].some(node => {
+    if (!node.textContent.includes('${text}')) return false;
+    const box = node.getBoundingClientRect();
+    const hit = box.width && box.height && document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    return Boolean(hit) && node.contains(hit);
+  }) ? 1 : null)()`;
+  // 「other」那一问还挂着：它的提问弹窗会盖在右下角上面（弹窗本就在卡之上），先答掉，下面量的是卡自己看不看得见。
+  for (const item of ((await request(appPort, 'GET', '/api/interventions?limit=100', null, token)).json.pending || [])) {
+    await request(appPort, 'POST', '/api/chat/answer', { sessionId: item.sessionId, questionId: item.id, answers: [{ questionId: item.questions[0].id, selectedOptionIds: ['wait'] }] }, token);
+  }
+  ok(Boolean(await waitForEval(cdp, `(() => document.querySelector('.ask-modal') ? null : 1)()`, 300)), 'E0a 没有提问弹窗盖在屏上');
+  ok(Boolean(await setLens('steward')), 'E0 切到管家视角');
+  ok(await remind('给张工打电话', { inboxSeq: 1, sessionId: created.other, kind: 'needs_you' }), 'E1 建了一条到点提醒');
+  ok(Boolean(await waitForEval(cdp, seen('给张工打电话'), 400)), 'E2 管家视角里到点 → 提醒卡在屏上看得见');
+  await cdp.evaluate(`(() => { const b = document.querySelector('#quietCardHost .quiet-card[data-kind="reminder"] .quiet-card-btn-go'); if (b) b.click(); return Boolean(b); })()`);
+  ok(Boolean(await waitForEval(cdp, `(() => (document.documentElement.getAttribute('data-shell-mode') === 'classic'
+    && window.state && window.state.currentSession && window.state.currentSession.id === '${created.other}') ? 1 : null)()`, 200)),
+    'E3 管家视角里点「去看」→ 切到工作台、打开那条线程（不是在看不见的那一层里换会话）');
+
+  /* ═════════ F 静默时段里到点：当时不出，时段过了补上 ═════════ */
+  ok(Boolean(await setLens('steward')), 'F0 回到管家视角');
+  {
+    const here = new Date().getHours() * 60 + new Date().getMinutes();
+    const clock = m => { const v = (m + 1440) % 1440; return String(Math.floor(v / 60)).padStart(2, '0') + ':' + String(v % 60).padStart(2, '0'); };
+    await cdp.evaluate(`(() => { localStorage.setItem('wcw.notifyPolicy.v1', JSON.stringify({ version: 1, enabled: true, quietStart: '${clock(here - 60)}', quietEnd: '${clock(here + 60)}' })); return true; })()`);
+  }
+  ok(await remind('交周报'), 'F1 建了第二条提醒（不属于任何线程）');
+  ok(Boolean(await waitForHttp(appPort, 'GET', '/api/steward/inbox?limit=200', result => String(result.text || '').includes('交周报'), token, 200)),
+    'F2 提醒已经到点（收件箱里有这一行，服务端事实）');
+  await sleep(2000);
+  ok(!(await cdp.evaluate(seen('交周报'))), 'F3 静默时段里不出卡');
+  await cdp.evaluate(`(() => { localStorage.setItem('wcw.notifyPolicy.v1', JSON.stringify({ version: 1, enabled: false })); return true; })()`);
+  ok(Boolean(await waitForEval(cdp, seen('交周报'), 1000)), 'F4 静默时段过去之后，这条提醒补上来了');
 
   const shot = path.join(shotDir, 'quiet-card-snooze-final.png');
   fs.writeFileSync(shot, Buffer.from((await cdp.send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));

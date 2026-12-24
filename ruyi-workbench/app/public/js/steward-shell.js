@@ -552,7 +552,8 @@ export function createStewardShellDomain({
     api, state, t,
     shellModeOf: () => (isStewardMode() ? 'steward' : 'classic'),
     missionRowOf: sessionId => (boardHandle ? boardHandle.missionRowFor(sessionId) : null),
-    openSession,
+    // 提醒卡在管家视角里也出：那里点「去看」要切到工作台，只换会话的话屏上什么都不变。
+    openSession: sessionId => (isStewardMode() ? openInWorkbench(sessionId) : openSession(sessionId)),
     // 123-M2（37 号文 §3.5）：「稍后」＝真 snooze。推迟多少分钟只有服务端那一份（01-config 已钳
     // [1,1440]，客户端不抄第二份）；建不成时 toast 一句、卡不动（成功才收卡）。
     snoozeMinutesOf: () => (state && state.config ? state.config.quietCardSnoozeMinutes : undefined),
