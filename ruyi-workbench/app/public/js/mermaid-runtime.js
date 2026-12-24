@@ -2,7 +2,7 @@
 import { bindDisclosureSource, disclosureSourceFor, assertDisclosureSource, beginClipboardWrite } from './disclosure-source.js';
 import { installFocusTrap } from './modal.js';
 import { prepareMermaidSource, repairMermaidSource } from './mermaid-source.js';
-import { polishMermaidSvg } from './mermaid-postprocess.js';
+import { placeDrawing, polishMermaidSvg } from './mermaid-postprocess.js';
 // 109a: Mermaid 图表渲染运行时(纯离线、懒加载、失败即降级)。
 //
 // 设计约束(与 CONTRIBUTING 五条红线对齐):
@@ -11,7 +11,8 @@ import { polishMermaidSvg } from './mermaid-postprocess.js';
 //      调用方保留原始代码块并补一行提示。缺库是正式路径之一,不是错误,不刷控制台、不重试风暴
 //      (首次失败的结果被永久缓存,后续调用直接拿到 null)。
 //   3. 安全:securityLevel: 'strict' 由 mermaid 自身消毒输出;我们不调用 bindFunctions,
-//      因此 click 回调永远不会接线;click href / 标签里的 <a href> 画出来的链接由 mermaid-postprocess.js 摘掉 href。SVG 注入点在 sanitizeNode() 跑完之后,不经过 Markdown 白名单。
+//      因此 click 回调永远不会接线。SVG 注入点在 sanitizeNode() 跑完之后,不经过 Markdown 白名单,而 strict 会留下 <label for>、
+//      输入框、按钮与 id:画好的图一律经 mermaid-postprocess.js 的 placeDrawing 进页面(只留字与画),不直接写 innerHTML。
 //   4. 流式:聊天流式期间正文是纯文本节点,只有封段(sealLiveTextSegment)与整会话重绘才走 Markdown。
 //      重绘会重建 DOM,所以按「源码哈希 + 主题」在包裹节点上做缓存键,源码未变则跳过重渲染。
 //
@@ -596,15 +597,12 @@ function openMermaidViewer(doc, markup, t) {
   const stage = doc.createElement('div');
   stage.className = 'mermaid-lightbox-stage';
   stage.style.padding = `${VIEWER_STAGE_PAD}px`;
-  // 与 .mermaid-view 同源的一段:strict 消毒之后、受控写入,不再过第二道解析器。
-  stage.innerHTML = markup;
-  const diagram = stage.querySelector('svg');
-  if (diagram) {
-    const size = svgNaturalSize(diagram);
-    diagram.style.maxWidth = 'none';
-    diagram.setAttribute('width', String(size.width));
-    diagram.setAttribute('height', String(size.height));
-  }
+  const diagram = placeDrawing(stage, markup);
+  if (!diagram) return;
+  const size = svgNaturalSize(diagram);
+  diagram.style.maxWidth = 'none';
+  diagram.setAttribute('width', String(size.width));
+  diagram.setAttribute('height', String(size.height));
   overlay.appendChild(stage);
 
   const state = { scale: 1, x: 0, y: 0 };
@@ -778,7 +776,7 @@ function diagramExport(doc, context, format, plaintext, t, toast) {
           const theme = mermaidThemeFor(isDarkTheme(doc));
           const outcome = await enqueueRender(() => renderOneSvg(doc, lib, { source: selected, wrapper }, theme, appFontFamily(doc))); assertCurrent();
           if (!outcome.markup) throw new Error('protected Mermaid render failed');
-          const view = doc.createElement('div'); view.innerHTML = outcome.markup;
+          const view = doc.createElement('div'); placeDrawing(view, outcome.markup);
           blob = format === 'svg' ? svgExportBlob(view) : await pngExportBlob(doc, view);
         }
         assertCurrent();
@@ -852,16 +850,13 @@ function paintSvgBackground(svg, theme) {
 }
 
 // 在离屏宿主里收尾(它已挂进文档、有确定宽度):甘特图要量字宽,而调用方的容器可能还没进文档
-// (逐条画好再一次性挂上的那些路径)。写入的仍是 mermaid 在 strict 下消毒过的那段 SVG,与写进视图同级。
+// (逐条画好再一次性挂上的那些路径)。放不进来的(placeDrawing 认不出)按画失败处理,不把原样输出交出去。
 function finishSvgInHost(host, markup, theme, source, labels) {
-  try {
-    host.innerHTML = markup;
-    const svg = typeof host.querySelector === 'function' ? host.querySelector('svg') : null;
-    if (!svg) return markup;
-    paintSvgBackground(svg, theme);
-    polishMermaidSvg(svg, { palette: MERMAID_PALETTES[theme === 'light' ? 'light' : 'dark'], source, labels });
-    return host.innerHTML || markup;
-  } catch { return markup; }
+  const svg = placeDrawing(host, markup);
+  if (!svg) throw new Error('no drawing');
+  paintSvgBackground(svg, theme);
+  polishMermaidSvg(svg, { palette: MERMAID_PALETTES[theme === 'light' ? 'light' : 'dark'], source, labels });
+  return svg.outerHTML;
 }
 
 // 解析器原话的第一行(「Parse error on line 3:」之类),回落提示里给出来,好让用户把它连同源码贴回给模型。
@@ -905,6 +900,7 @@ async function renderAttempt(doc, lib, item, source, theme, labels) {
   const renderHost = doc.createElement('div');
   renderHost.className = 'mermaid-render-host';
   renderHost.setAttribute('aria-hidden', 'true');
+  renderHost.setAttribute('inert', '');   // mermaid 量版面时标签还没洗过:这一会儿里谁也拿不到焦点、点不着
   renderHost.style.position = 'fixed';
   renderHost.style.left = '-100000px';
   renderHost.style.width = `${renderWidthFor(item.wrapper)}px`;
@@ -1116,9 +1112,7 @@ function mountDiagram(doc, item, svgMarkup, repaired, t, toast) {
   view.className = 'mermaid-view';
   view.setAttribute('role', 'img');
   view.setAttribute('aria-label', t('mermaid.diagramAria'));
-  // securityLevel: 'strict' 下 mermaid 自行消毒输出,且我们从不调用 bindFunctions,
-  // 所以 click 指令不会接线。此处赋值发生在 sanitizeNode() 之后,是有意的受控写入。
-  view.innerHTML = svgMarkup;
+  placeDrawing(view, svgMarkup);
   const sourceOpen = Boolean(item.previous && item.previous.sourceOpen);
   const toolbar = buildToolbar(doc, { pre: item.pre, view, source: item.source, t, toast, sourceOpen, exportContext: item.exportContext });
   if (typeof item.pre.before === 'function') {

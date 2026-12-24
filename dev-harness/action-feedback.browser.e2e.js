@@ -24,7 +24,7 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib �
 //      R1d 扣住所有 GET /api/missions(补拉与推送都落不了地)再删 —— 只有「删完立刻不画」(state.sessionRemoval.done)能让它消失;
 //      R1e 扣住事件流(推送来不了)再在管家视角改名 —— 只有 syncRail 在管家视角的补拉能让新名字上屏;
 //      推送那一道(thread.removed)由 R3 单独钉。
-//   R5 管家视角「清理历史」:删掉的那些几秒内全部从左栏消失,当前那条留着。
+//   R5 管家视角「清理历史」:删掉的那些几秒内全部从左栏消失;工作台里打开着的那条、右栏正开着的那条都留着(3.2.0 只留前一条,正在看的那条被删掉)。
 //   RA 设置里把「同时并行线程上限」改掉:左栏头上那个数当场跟上(审计 F;修前它读仲裁面,要等整份刷新那一拍)。
 // 判定行:`ACTION FEEDBACK BROWSER E2E: ALL PASS`。
 const { startBrowserFixture, sleep } = require('./lib/browser-fixture');
@@ -270,12 +270,16 @@ const TITLES = ['反馈甲', '反馈乙', '反馈丙', '反馈丁', '反馈戊',
     /* ── R5 管家视角「清理历史」 ── */
     ok(Boolean(await fx.setLens('steward')), 'R5a 回到管家视角');
     const current = await fx.evaluate('(window.state && window.state.currentSession && window.state.currentSession.id) || ""');
-    const survivors = [ids['反馈甲'], ids['反馈丙']];   // R6／R7 之后当前那条是「反馈甲」;庚在 R6f、己在 R1d 删掉了
+    const inColumn = [ids['反馈甲'], ids['反馈丙']].find(id => id !== current);   // R6／R7 之后当前那条是「反馈甲」;庚在 R6f、己在 R1d 删掉了
+    const old = await fx.request('POST', '/api/sessions', { title: '反馈辛', cwd: fx.work });
+    const expectGone = [old && old.json && old.json.session && old.json.session.id];
+    ok(Boolean(await fx.waitForEval(`document.querySelector('${rowSel(expectGone[0])}') ? 1 : null`, 125)), 'R5a2 再开一条「反馈辛」,左栏有它');
+    await fx.evaluate(`(document.querySelector('${rowSel(inColumn)} .steward-board-thread-title').click(), true)`);
+    ok(Boolean(await fx.waitForEval(`document.getElementById('stewardDrawer').dataset.sessionId === '${inColumn}' ? 1 : null`, 125)), 'R5a3 点左栏一行,右栏开着的是它(不是工作台里那条)');
     await fx.evaluate(`(document.getElementById('bulkCleanupBtn').click(), true)`);
     const go = await fx.waitForEval(`(() => { const btn = [...document.querySelectorAll('.modal button.danger')].pop(); return btn ? 1 : null; })()`, 100);
     ok(Boolean(go), 'R5b 「清理历史」确认框打开');
     await fx.evaluate(`([...document.querySelectorAll('.modal button.danger')].pop().click(), true)`);
-    const expectGone = survivors.filter(id => id !== current);
     const t0 = Date.now();
     let allGone = false;
     while (Date.now() - t0 < 5000 && !allGone) {
@@ -285,6 +289,8 @@ const TITLES = ['反馈甲', '反馈乙', '反馈丙', '反馈丁', '反馈戊',
     }
     ok(allGone, `R5 清理掉的 ${expectGone.length} 条都从左栏消失(${allGone ? Date.now() - t0 : -1} ms;当前那条「${current || '无'}」不在清理之列)`);
     if (current) ok((await rowState(current)).present, 'R5c 当前那条留着');
+    const kept = ((await fx.request('GET', '/api/sessions')).json?.sessions || []).map(item => item.id);
+    ok((await rowState(inColumn)).present && kept.includes(inColumn) && !kept.includes(expectGone[0]), 'R5d 右栏正开着的那条也留着(服务端的清单里在)');
 
     /* ── RA 设置里改并发上限 → 左栏头上的数当场跟上 ── */
     const boardMax = () => fx.evaluate(`(document.getElementById('stewardBoardMax') || {}).value || ''`);

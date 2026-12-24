@@ -8,7 +8,7 @@
 //   ② 一行进度文字：命令只给最近一行输出；子代理/班组多于 1 步才给「N/M 步」；暂停/正在停要说出来；
 //   ③ 左栏标记：只画【别的】线程、只画件数 >0 的 —— 自己这条已经有输入框上沿那一枚了。
 
-const { describe, it } = require('node:test');
+const { describe, it, mock } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
@@ -16,6 +16,7 @@ const { pathToFileURL } = require('node:url');
 const MODULE_PATH = path.resolve(__dirname, '..', '..', 'ruyi-workbench', 'app', 'public', 'js', 'background-tray.js');
 let modulePromise;
 const load = () => (modulePromise ||= import(pathToFileURL(MODULE_PATH).href));
+const { openPage } = require('../lib/page-dom-modules');
 const t = (key, p = {}) => key + (Object.keys(p).length ? JSON.stringify(p) : '');
 
 describe('background-tray 纯函数', () => {
@@ -49,5 +50,33 @@ describe('background-tray 纯函数', () => {
     const marks = railMarks({ sess_a: 2, sess_b: 0, sess_cur: 3, sess_c: '1' }, 'sess_cur');
     assert.deepEqual([...marks.entries()].sort(), [['sess_a', 2], ['sess_c', 1]]);
     assert.equal(railMarks(null, 'x').size, 0);
+  });
+});
+
+describe('background-tray 在页面里（lib/page-dom-modules.js）', () => {
+  it('④ 正在输出里选字时，新来的几行不冲掉选区；选区没了就接着刷', async () => {
+    const page = openPage(), { document } = page, { createBackgroundTray } = await load();
+    const el = (tag, className = '', text = '') => { const node = page.add(tag, '', className); node.remove(); node.textContent = text; return node; };
+    page.add('div', '', 'chat-pane').append(el('div', 'composer'));
+    let output = 'line 1', selection = null;
+    document.getSelection = () => selection;
+    mock.timers.enable({ apis: ['setInterval'] });
+    const tray = createBackgroundTray({ el, t, shellMode: () => 'classic', currentSessionId: () => 'sess_a',
+      api: async url => (url.includes('/output') ? { output } : { items: [{ id: 'a', kind: 'shell', shellId: 'a', name: 'build', startedAt: new Date().toISOString() }] }) });
+    const round = async text => { output = text; mock.timers.tick(2000); await page.wait(); return document.querySelector('.bg-tray-output').textContent; };
+    try {
+      await tray.refresh();
+      document.querySelector('.bg-tray-chip').click();
+      page.button('bgTray.action.output').click();
+      assert.equal(await round('line 1\nerror 2'), 'line 1\nerror 2');
+      const marked = document.querySelector('.bg-tray-output').firstChild;
+      selection = { isCollapsed: false, anchorNode: marked, focusNode: marked };
+      assert.equal(await round('line 1\nerror 2\nline 3'), 'line 1\nerror 2');
+      assert.equal(marked.parentNode, document.querySelector('.bg-tray-output'), '选区所在的那段文字还是原来那一段');
+      selection = { isCollapsed: false, anchorNode: document.body, focusNode: document.body };
+      assert.equal(await round('line 1\nerror 2\nline 3'), 'line 1\nerror 2\nline 3', '选的是别处的字，照常刷新');
+      selection = { isCollapsed: true, anchorNode: document.querySelector('.bg-tray-output').firstChild };
+      assert.equal(await round('line 4'), 'line 4', '只点了一下，没有选中什么');
+    } finally { tray._stopForTests(); mock.timers.reset(); }
   });
 });

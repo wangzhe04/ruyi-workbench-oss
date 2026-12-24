@@ -13,6 +13,7 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 //  ④ 116-2a: PATCH /api/sessions/:id {permissionMode:'plan'} on ONE session, with the GLOBAL mode still
 //     'default' → that session's edit-tier call is BLOCKED outright (no permission_request, no 6s wait,
 //     no file). Proves the session level beats the global default in the real gate, not just in a getter.
+//  ⑤ 3.2.1: file_delete of a 6 MB file (over the checkpoint limit) → the question must NOT say it can be undone.
 const { killOwnTree } = require('./lib/kill-own-tree'); // 128c:只杀自己的树(核创建时间),取代 taskkill /T
 const cp = require('child_process'), http = require('http'), path = require('path'), fs = require('fs'), os = require('os');
 const { getFreePort } = require('./free-port.js');
@@ -24,7 +25,7 @@ const FAKE_PORT = await getFreePort(), WB_PORT = await getFreePort();
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 function health(port) { return new Promise(res => { const r = http.get({ host: '127.0.0.1', port, path: '/health', timeout: 800 }, resp => { let b = ''; resp.on('data', c => (b += c)); resp.on('end', () => { try { res(JSON.parse(b)); } catch { res(null); } }); }); r.on('error', () => res(null)); r.on('timeout', () => { r.destroy(); res(null); }); }); }
-function getJson(port, p, headers) { return new Promise((resolve, reject) => { const r = http.get({ host: '127.0.0.1', port, path: p, timeout: 4000, headers: headers || {} }, resp => { let b = ''; resp.on('data', c => (b += c)); resp.on('end', () => { try { resolve({ status: resp.statusCode, body: JSON.parse(b) }); } catch (e) { reject(new Error('bad json: ' + b)); } }); }); r.on('error', reject); r.on('timeout', () => { r.destroy(); reject(new Error('timeout')); }); }); }
+function getJson(port, p, headers) { return new Promise((resolve, reject) => { const r = http.get({ host: '127.0.0.1', port, path: p, timeout: 30000, headers: headers || {} }, resp => { let b = ''; resp.on('data', c => (b += c)); resp.on('end', () => { try { resolve({ status: resp.statusCode, body: JSON.parse(b) }); } catch (e) { reject(new Error('bad json: ' + b)); } }); }); r.on('error', reject); r.on('timeout', () => { r.destroy(); reject(new Error('timeout')); }); }); }
 function postJson(port, p, payload, headers) {
   return new Promise((resolve, reject) => {
     const data = JSON.stringify(payload || {});
@@ -162,6 +163,21 @@ async function withWb(allowRules, fn) {
       ok(!fs.existsSync(target4), '④ file NOT written under session-level plan');
     });
     killp(f4); await waitFakeDown();
+
+    // ============ ⑤ a file too large for a checkpoint: the question makes no promise ============
+    const big = path.join(HOME, 'recording.mp4');
+    fs.writeFileSync(big, Buffer.alloc(6 * 1024 * 1024));
+    const f5 = spawnFake('file_delete', { path: big }); fakes.push(f5);
+    ok(await waitFakeUp(), '⑤ fake up');
+    await withWb(null, async up => {
+      ok(up, '⑤ workbench up');
+      const created = await postJson(WB_PORT, '/api/sessions', { title: 'perm t5', cwd: HOME });
+      const ev = await postStream(WB_PORT, { sessionId: created.body.session.id, message: 'delete the recording', cwd: HOME });
+      const pr = ev.find(e => e.type === 'permission_request');
+      ok(pr && pr.toolName === 'file_delete' && pr.revertible === false, '⑤ deleting 6 MB is asked about with revertible === false (got ' + (pr && pr.revertible) + ')');
+      ok(fs.existsSync(big), '⑤ nobody answered: the file is still there');
+    });
+    killp(f5); await waitFakeDown();
   } catch (e) { console.log('ERROR ' + (e && e.stack || e.message || e)); fail++; }
   finally {
     for (const c of fakes) killp(c);

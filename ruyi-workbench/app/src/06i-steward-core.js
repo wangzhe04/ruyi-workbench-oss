@@ -600,9 +600,29 @@ const STEWARD_AUTO_ASK_EGRESS_PATTERNS = Object.freeze([
 // 单独的 `config.json` 在普通工程里太常见,所以只认「数据根目录名后面跟着这些名字」「runtime.json」「config.json 备份族」与数据根 / token 的环境变量名。
 const STEWARD_DATAROOT_STATE = '(?:sessions|memory|usage|logs|steward|missions|scheduler|engine-transcripts|claude-settings-sync)\\b';
 const STEWARD_DATAROOT_TAIL = `[^\\n]{0,160}?(?:\\b(?:config|runtime)\\.json\\b|[\\\\/'"\\s,]${STEWARD_DATAROOT_STATE})`;
+// A command that names the data folder is asked about, unless the next part of the path is a folder with things of the user (OPEN).
+// OWN: what 03 isSensitiveDataPath keeps from the file tools (unit/auto-exec-egress-gate compares the lists). OWN and a pattern or
+// short name count only directly below the folder: helpers work in agent-worktrees, where a project has its own "generated" and
+// "migrations". SEP: the ways to join two parts, also as in ('a', 'b') and 'a' / 'b'. GENERATION: where converted data keeps the same
+// folders. The works of components lie beside the folder and hold no keys, so they are not meant.
+const STEWARD_DATAROOT_SEP = `(?:['"]?[\\\\/]{1,16}['"]?|['"][\\s,+)\\\\/]{1,8}['"])`;
+const STEWARD_DATAROOT_OWN = `(?:${['config.json', 'runtime.json', 'sessions', 'memory', 'usage', 'logs', 'generated', 'agent-runs', 'hyperlink', 'steward', 'missions', 'scheduler',
+  'migrations', 'engine-transcripts.json', 'credential-vault-v1.json', 'credential-import-v1.json', 'mcp-consumers-v1.json', 'privacy-scopes', 'external-bot-credentials.json', 'external-bots',
+  'desktop', 'gemma2-resident-owners', 'work-data-key-v1.json', 'key-rewrap-backups', 'locked-from-backup', 'locked-from-backup-2', 'locked-from-backup-3', 'not-converted',
+  'kimi-mcp-sync.json'].join('|').replace(/\./g, '\\.')})(?![\\w-])`;
+const STEWARD_DATAROOT_CHILD = `(?:\\.[\\\\/]{1,16}){0,8}(?:${STEWARD_DATAROOT_OWN}|[^\\\\/\\s'"]{0,80}(?:[*?[{]|~\\d))`;
+const STEWARD_DATAROOT_GENERATION = `(?:${STEWARD_DATAROOT_SEP}\\.work-data${STEWARD_DATAROOT_SEP}generations${STEWARD_DATAROOT_SEP}[\\w-]{1,80}(?![\\w.~*?[{-]))?`;
+const STEWARD_DATAROOT_USERS = '(?:uploads|skills|playbooks|webcache|checkpoints|agent-worktrees)(?![\\w.~*?[{-])';
+const STEWARD_DATAROOT_OPEN = STEWARD_DATAROOT_GENERATION + STEWARD_DATAROOT_SEP + STEWARD_DATAROOT_USERS;
+const STEWARD_DATAROOT_NAME = '(?:\\.ruyi-workbench|\\.win-claude-workbench|\\.(?:ruyi|win-cl)[\\w-]*[*?][\\w*?-]*|\\b(?:ruyi-w|win-cl)~\\d)';
 const STEWARD_AUTO_ASK_DATAROOT_PATTERNS = Object.freeze([
   /\bruntime\.json\b/i,
   new RegExp('(?:\\.ruyi-workbench|\\.win-claude-workbench)' + STEWARD_DATAROOT_TAIL, 'i'),
+  new RegExp(`${STEWARD_DATAROOT_NAME}(?![\\w-])(?!${STEWARD_DATAROOT_OPEN})`, 'i'),
+  // Names that only these files have, wherever they are named, and the same files in a plain backup (13bm: Ruyi-<date>.tar.gz, data/…).
+  // Other names in data/ say nothing: many projects pack data/*.csv or data/logs.
+  /\b(?:workbench\.(?:memory-)?mcp[\w.-]{0,80}|kimi-mcp-sync|mcp-consumers-v1|credential-(?:vault|import)-v1|external-bot-credentials|work-data-key-v1)\.json\b/i,
+  new RegExp(`\\btar(?:file|\\.exe)?\\b[^\\n]{0,200}?(?:\\bdata[\\\\/]{1,4}(?:\\.[\\\\/]{1,4}){0,8}config\\.json(?![\\w-])|\\bruyi-\\d{8}-)`, 'i'),
   /\bconfig\.json\.(?:prev|bak)/i,
   /\b(?:RUYI_HOME|WIN_CLAUDE_WORKBENCH_HOME|WCW_TOKEN)\b/,
 ]);
@@ -636,6 +656,9 @@ function stewardAutoAskSensitiveKind(toolName, input) {
   const composed = stewardExemptInputText(stewardCwdFirst(input)).slice(0, STEWARD_EXEMPT_INPUT_CHARS);
   if (!composed) return '';
   if ([...STEWARD_AUTO_ASK_DATAROOT_PATTERNS, ...(StewardHooks.dataRootPatterns?.() || [])].some(pattern => pattern.test(composed))) return 'dataroot';
+  // A data folder with another name, named as a whole. As a working folder alone it says nothing about what the command reads.
+  if (StewardHooks.dataRootOther?.()?.itself?.test(stewardAutoAskEgressText(input))) return 'dataroot';
+  if (stewardDataRootReached(toolName, input)) return 'dataroot';
   // 第三波(复核 #8):网络外发那张表【不】看工作目录这一叶子 —— cwd 是 `D:\src\curl` / `axios` / `httpx` 的人,每条无害命令都不该因为目录名里有 curl 而停问。
   // 命令本身写在别的叶子里照扫;读数据根那张表仍看 cwd(目录就在数据根里时,相对路径的 config.json 也要认)。
   const egressText = stewardAutoAskEgressText(input);
@@ -643,6 +666,71 @@ function stewardAutoAskSensitiveKind(toolName, input) {
   return '';
 }
 const STEWARD_AUTO_ASK_CWD_KEY_RE = /^(?:cwd|workdir|working_?dir(?:ectory)?)$/i;
+// Does a path of the command come back to the data folder: "<data>\uploads\..", "cd <data>\uploads" and on a later line
+// "..\config.json", or "..\..\generated\x.json" from the working copy of a helper? Every path is followed part by part and counted in
+// folders below the data folder (0), so "..\migrations" inside such a copy is not meant. A rule over text, like the ones above.
+// folder: where the command runs when it does not say so itself.
+const STEWARD_DATAROOT_MARK = '\u0001';   // stands for the data folder in the text
+const STEWARD_DATAROOT_MINE_RE = new RegExp('^' + STEWARD_DATAROOT_OWN, 'i'), STEWARD_DATAROOT_USERS_RE = new RegExp('^' + STEWARD_DATAROOT_USERS, 'i');
+const STEWARD_PATH_MOVE_RE = /(?:^|[^\w-])(?:cd|chdir|pushd|sl|(?:set|push)-location|setcurrentdirectory)(?![\w-])[^\n;|&]{0,80}$/i;
+const STEWARD_PATH_TOKENS = Object.freeze([/"([^"\n]*)"|'([^'\n]*)'|[^\s'"`;|&,()<>=]+/g, /[^\s'"`;|&,()<>=]+/g]);   // with spaces inside quotes, and without
+function stewardDataRootReached(toolName, input, folder = '') {
+  const other = StewardHooks.dataRootOther?.()?.place;
+  return [[STEWARD_DATAROOT_NAME + '(?![\\w-])', true], ...(other ? [[other, false]] : [])].some(([place, usual]) => {
+    const root = new RegExp(place + STEWARD_DATAROOT_GENERATION, 'giu'), mark = part => part.slice(0, STEWARD_EXEMPT_INPUT_CHARS).replace(root, STEWARD_DATAROOT_MARK);
+    return stewardExemptCallTree(toolName, input).leaves.some(call => {
+      const fields = call.input && typeof call.input === 'object' && !Array.isArray(call.input) ? Object.entries(call.input) : [['', call.input]];
+      const own = fields.find(([key, value]) => STEWARD_AUTO_ASK_CWD_KEY_RE.test(key) && typeof value === 'string' && value.trim())?.[1].trim() || '';
+      const cwd = mark(own && !/^(?:[\\/~$%]|[a-z]:)/i.test(own) && folder ? folder + '/' + own : own || String(folder || ''));
+      const parts = [];
+      stewardExemptInputText(fields.filter(([key]) => !STEWARD_AUTO_ASK_CWD_KEY_RE.test(key)).map(([, value]) => value), 0, null, parts);
+      const texts = parts.map(mark), start = cwd.includes(STEWARD_DATAROOT_MARK) ? stewardPathDepth(cwd.slice(cwd.lastIndexOf(STEWARD_DATAROOT_MARK) + 1), 0, usual) : NaN;
+      if (start === true) return true;
+      if (Number.isNaN(start) && !texts.some(part => part.includes(STEWARD_DATAROOT_MARK))) return false;
+      const joined = texts.map(part => part.replace(/['"][\s,+)\\/]{1,8}['"]/g, '/'));   // 'a', 'b' and 'a' + '\b'
+      return [texts, joined].some(list => STEWARD_PATH_TOKENS.some(tokens => stewardPathsReach(list, tokens, start, usual)));
+    });
+  });
+}
+function stewardPathsReach(texts, tokens, start, usual) {
+  let at = start, lowest = NaN;   // where the command works, and the highest folder below the data folder that it names
+  for (const part of texts) for (const found of part.matchAll(tokens)) {
+    const token = (found[1] ?? found[2] ?? found[0]).replace(/^[{@!]+|[}\]]+$/g, ''), cut = token.lastIndexOf(STEWARD_DATAROOT_MARK);
+    if (/^(?:popd|pop-location)$/i.test(token)) at = start;
+    if (cut < 0 && /^(?:-|~|[a-z]:)|^[\\/](?!\.\.)/i.test(token)) continue;   // an option, or a place that is written out
+    const before = part.slice(Math.max(0, found.index - 100), found.index), moves = STEWARD_PATH_MOVE_RE.test(before);
+    // A name for a folder: $d\.., %D%\.., d + '\..', chdir(d).
+    const named = cut < 0 && (/^(?:[$%\\/]|\w+\})/.test(token) || moves && before.endsWith('(') && found[0] === token);
+    const here = Number.isNaN(at) || named && !(Number.isNaN(lowest) && token.includes('..')) ? lowest : at;
+    // One folder below the data folder, "..\x" can only mean the data folder. Deeper it may be a line of code that the command writes to a file.
+    const depth = cut >= 0 ? stewardPathDepth(token.slice(cut + 1), 0, usual) : stewardPathDepth(named ? token.replace(/^[^\\/]*/, '') : token, here, usual && here === 1);
+    if (depth === true) return true;
+    if (cut >= 0 && !(depth >= lowest)) lowest = depth;
+    if (moves && !Number.isNaN(depth)) at = depth;
+  }
+  return false;
+}
+// The depth a path ends at, or true when it comes back to the data folder itself, to a pattern there or to what Ruyi keeps in it.
+function stewardPathDepth(text, depth, usual) {
+  const steps = text.split(/[\\/]+/).filter(step => step && step !== '.');
+  let back = depth === 0 && (/[\\/]/.test(text) || /\.json\b/i.test(text));
+  for (const [i, step] of steps.entries()) {
+    if (step === '..') {
+      depth -= 1; back = true;
+      if (depth <= 0 && i === steps.length - 1) return true;
+    } else {
+      if (back && depth <= 0 && (/[*?[{]|~\d/.test(step) || depth === 0 && (STEWARD_DATAROOT_MINE_RE.test(step) || usual && !STEWARD_DATAROOT_USERS_RE.test(step)))) return true;
+      depth += 1;
+    }
+  }
+  return depth;
+}
+// The own copy of a helper lies in the data folder, and its commands run there whether they name the folder or not. The gate sees only what
+// the command says, so this looks once more when the place is known (08). A refusal, not a question: a helper cannot ask.
+function stewardHelperPlace(place, mode, tier, toolName) {
+  if (place.refusal || mode !== 'auto' || tier !== 'exec' || !stewardDataRootReached(toolName, place.args, place.dir)) return place;
+  return { ...place, refusal: { ok: false, code: 'data_folder', error: `这条命令没有执行:它从你的工作副本退到了如意的数据目录。路径请留在副本里。 / Not run: a path in this command leaves your copy of the project and reaches Ruyi's data folder. Keep the paths inside your copy.` } };
+}
 function stewardCwdFirst(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return input;
   const rank = ([key]) => STEWARD_AUTO_ASK_CWD_KEY_RE.test(key) ? 0 : 1;
@@ -673,7 +761,7 @@ function stewardAutoAskReason(toolName, input) {
   if (hit) return hit.category && STEWARD_EXEMPT_CATEGORY_LABELS[hit.category] ? STEWARD_EXEMPT_CATEGORY_LABELS[hit.category] : '高风险工具';
   if (stewardAutoAskIndirect(input)) return '命令是拼接 / 编码 / 求值出来的,看不出真正要跑什么';
   const kind = stewardAutoAskSensitiveKind(toolName, input);
-  if (kind === 'dataroot') return '会读取如意数据目录里的密钥 / 状态文件';
+  if (kind === 'dataroot') return '点到了如意的数据目录,或可能退回到那里(里面有密钥和状态文件)';
   if (kind === 'egress') return '会访问外部网络';
   if (stewardAutoAskScanIncomplete(toolName, input)) return '命令文本过长,超出了安全检查的范围';
   return '';

@@ -274,7 +274,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
     if (!nodes.length) return { ok: false, error: '运行记录没有节点', startedCount: 0 };
     resumeInFlight.add(runId);
     try {
-    await syncRunEventSeq(run); // Authenticate events before changing nodes or launching work.
+    await syncRunEventSeq(run, { unpack: true }); // Authenticate events before changing nodes or launching work.
     const reset = new Set();
     if (retryNodeId) {
       const target = nodes.find(n => n.id === retryNodeId);
@@ -1642,7 +1642,7 @@ async function launchPersistedAgentRun({ sessionId, runId, retryNodeId, retryCas
   if (!run) return { ok: false, error: 'agent run not found' };
   if (run.kind === 'thread_relay') return { ok: false, error: 'thread_relay.contract_not_executable' };
   if (run.kind === 'existing_thread_relay') ThreadRelayHooks.admit(run, relayAdmission);
-  await syncRunEventSeq(run);   // 对抗轮修: 磁盘装载点快进 eventSeq(见 syncRunEventSeq 注释)
+  await syncRunEventSeq(run, { unpack: true });   // 对抗轮修: 磁盘装载点快进 eventSeq(见 syncRunEventSeq 注释)
   if (interventionKind) bumpRunIntervention(run, interventionKind); // 29c: 冷 resume/retry_node 是人工干预(boot 自动续跑不传,不计)
   // 第40波: boot 自动续跑扫到 N 个 run 时,逐个 readConfig 是 N 次盘 IO;调用方(boot sweep)已持有刚读的
   // config,直接传入。人工 HTTP resume 不传 —— 用户可能刚改完 permissionMode,必须读新鲜值。
@@ -2784,13 +2784,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       if (!'自检通过。'.startsWith(held.text.trim())) held.release();
     };
   };
-  // 各迭代的文字之间补一个空行再拼:修前直接首尾相接,「我先看一下文件。」+「结论:…」粘成一句。前后任一侧为空不补;
-  // 两侧已有的换行算数(别在 '\n\n[…提示]' 之后再多补)。
-  const iterationTextGap = (prev, next) => {
-    if (!String(prev).trim() || !String(next).trim()) return '';
-    const have = /\n*$/.exec(String(prev))[0].length + /^\n*/.exec(String(next))[0].length;
-    return '\n'.repeat(Math.max(0, 2 - have));
-  };
+  // 各迭代的文字之间用 iterationTextGap(02c)补一个空行再拼。
   // 一个无工具的迭代(最终回答后的自检 / 插话续跑)之后还要再转一圈:上一段文字与下一轮文字之间在【事件流】里也隔一个空行 ——
   // 两段之间没有工具卡,叙事账本里它们是同一个文本段,不补就在界面与落盘 segments 里粘在一起。
   const separateNextIterationText = () => {
@@ -4434,7 +4428,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                 // 存档暂停开始:置 reg.pausePending 令 idle 看门狗豁免(否则 TTL 内先杀回合)。onPause 闭包持 reg(runOpenAiTurn 作用域)。
                 onPause: rid => { reg.pausePending = true; try { logEvent({ kind: 'permission_paused', sessionId: session.id, tool: tc.name, tier, requestId: rid }); } catch { /* ignore */ } saveSession(session, turnSaveOpts).catch(() => {}); },
               } : null;
-              const decision = await requestNativePermission(session.id, tc.name, args, onEvent, permissionWaitMs(session.id, config, session), tier, pauseOpts, { reg, owner: executionOwner, signal: ctrl?.signal, bridge: resolveBridge(bridgedRoute, unwrapToolInvokeCall({ name: tc.name, input: args }).name),
+              const decision = await requestNativePermission(session.id, tc.name, args, onEvent, permissionWaitMs(session.id, config, session), tier, pauseOpts, { alwaysAsk: !bridge && await nativeWriteAlwaysAsks(tc.name, args, { session, config, workingDir }), reg, owner: executionOwner, signal: ctrl?.signal, canUndo: await toolCallCanUndo(tc.name, args, { session, config, workingDir }), bridge: resolveBridge(bridgedRoute, unwrapToolInvokeCall({ name: tc.name, input: args }).name),
                 stillAsks: () => gateWithLiveMode(tier, tc.name, args) !== 'allow' });   // 128f-⑪
               reg.pausePending = false; // 决定/TTL-deny/clearPending 任一使 await 返回 → 解除暂停豁免;并把看门狗时钟重置(暂停不算空闲)
               reg.lastEventAt = Date.now();

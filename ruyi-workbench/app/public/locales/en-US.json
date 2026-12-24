@@ -165,6 +165,7 @@
   "changes.openingExternal": "Opening…",
   "changes.openTurnExternalDiff": "View turn locally",
   "changes.localEditor": "local editor",
+  "changes.keptCopies": "What the undo took away is kept in this folder: {{place}}",
   "changes.revert": "Revert",
   "changes.revert.confirm": "Revert the changes to “{{path}}”? It goes back to how it was before this turn; its current content is overwritten.",
   "changes.revert.confirm.create": "“{{path}}” was created in this turn. Reverting deletes it, and it can't be brought back.",
@@ -264,6 +265,10 @@
   "chat.rewindToast": "Rewound, deleted {{removed}} messages",
   "chat.rewindToastFailed": " · {{failed}} could not revert",
   "chat.rewindToastFiles": " · reverted {{reverted}} files",
+  "chat.rewindFilesLost.one": "{{count}} file cannot be brought fully back to how it was before this message: some turns have no earlier contents stored (at most the newest 20 turns with file changes are kept).",
+  "chat.rewindFilesLost.other": "{{count}} files cannot be brought fully back to how they were before this message: some turns have no earlier contents stored (at most the newest 20 turns with file changes are kept).",
+  "chat.rewindToastLost.one": " · {{count}} file could not be fully restored",
+  "chat.rewindToastLost.other": " · {{count}} files could not be fully restored",
   "chat.rewinding": "Rewinding…",
   "chat.saveMemoryBtn": "Save as memory",
   "chat.send": "Send",
@@ -749,7 +754,7 @@
   "navigation.uiMode.simple": "Interface: Simple",
   "navigation.workbench": "Workbench",
   "onboarding.description": "First, choose a workspace folder, then describe what you want to do.",
-  "onboarding.drop.description": "Choose a folder as the AI workspace. It works in that folder and only changes files inside it.",
+  "onboarding.drop.description": "Choose a folder as the AI workspace; this is where it works. In Smart auto and Fully automatic it can also change files elsewhere.",
   "onboarding.drop.title": "Drop a folder here, or select one",
   "onboarding.engine.advancedClaude": "Advanced: I have an Agent CLI",
   "onboarding.engine.configureClaude": "Configure Agent CLI →",
@@ -876,7 +881,7 @@
   "onboarding.wizard.validate.urlSpace": "The base URL cannot contain spaces",
   "onboarding.wizard.workspace.choose": "Choose a folder",
   "onboarding.wizard.workspace.current": "Current: {{path}}",
-  "onboarding.wizard.workspace.hint": "The AI works only inside this folder, and you can change it at any time.",
+  "onboarding.wizard.workspace.hint": "The AI works in this folder, and you can change it at any time.",
   "onboarding.wizard.workspace.none": "No folder chosen yet",
   "onboarding.wizard.workspace.homeWarning": "Your working folder is your whole user folder, which lets the AI read, change and run commands across far too much. A dedicated folder is safer.",
   "onboarding.wizard.workspace.homeRemoved": "Removed your whole user folder ({{path}}) from the workspace list. You can add it back under Workspace permissions in Settings.",
@@ -1366,7 +1371,7 @@
   "settings.workspacePerm.title": "Workspace permissions",
   "settings.workspacePerm.add": "Add workspace",
   "settings.workspacePerm.allowOutside": "Allow read/write outside workspace",
-  "settings.workspacePerm.hint": "Workspaces are ordered by priority (first is the default workspace); each workspace can toggle read/write/execute independently.",
+  "settings.workspacePerm.hint": "Workspaces are ordered by priority (first is the default workspace); each workspace can toggle read/write/execute independently. In Smart auto, file tools do not change a folder whose Write is off, and neither do those of Desktop control, but a thread that itself works in that folder still can. In “Ask me every step” and “Edit files without asking”, a change you allow is still made there; if the folder lies inside one whose Write is on, or “Allow read/write outside workspace” is ticked, “Edit files without asking” changes it without a question. Fully automatic, terminal commands, other connectors and Claude Code's own tools are not limited by Write.",
   "settings.workspacePerm.empty": "No workspaces yet",
   "settings.workspacePerm.read": "Read",
   "settings.workspacePerm.write": "Write",
@@ -1612,7 +1617,7 @@
   "settings.modelDiscovery": "Model discovery",
   "settings.monthlyBudget.amount": "Monthly budget amount",
   "settings.monthlyBudget.amountPlaceholder": "e.g. 200 (leave blank for no budget)",
-  "settings.monthlyBudget.hint": "Set a monthly cost cap to show progress in Usage. Going over it shows a non-blocking reminder. Leave it blank for no budget; amounts are estimates, not actual charges.",
+  "settings.monthlyBudget.hint": "Set a monthly cost cap to show progress in Usage. Going over it shows a non-blocking reminder. Only costs in the chosen currency count; others are neither converted nor added. Leave it blank for no budget; amounts are estimates, not actual charges.",
   "settings.monthlyBudget.title": "Monthly cost budget (optional)",
   "settings.network": "Web search",
   "settings.network.hint": "Once configured, AI can search the web and automatically use the local cache while offline.",
@@ -1884,7 +1889,7 @@
   "status.claudeMissing": "Claude CLI was not found (configure it in Settings).",
   "status.agentCliMissing": "{{engine}} was not found (configure it under Agent CLI in Settings).",
   "status.connecting": "Connecting to local service…",
-  "startNotice.portFallback": "Now using port {{actual}} because {{requested}} was taken by another program. Nothing else changes.",
+  "startNotice.portFallback": "Now using port {{actual}} because {{requested}} is taken by another program or reserved by Windows.",
   "startNotice.error.portUnavailable": "The previous launch failed: ten consecutive ports were all held by other programs.",
   "startNotice.error.dataDirUnwritable": "The previous launch failed: Ruyi could not write to its data folder.",
   "startNotice.error.startupFailed": "The previous launch failed to start.",
@@ -1982,6 +1987,7 @@
   "toast.rewindStopTurn": "Stop the current turn before rewinding",
   "toast.roleSaveFail": "Failed to save role: {{p1}}",
   "toast.roleSaved": "Agent role saved",
+  "toast.rolesNotLoaded": "The roles of the present project have not been read, so nothing was saved. Choose Refresh first, then make the change again.",
   "toast.rolesLoadFail": "Failed to load role library: {{p1}}",
   "toast.rollbackDone": "Rolled back: {{p1}}",
   "toast.rollbackFail": "Rollback failed: {{p1}}",
@@ -4103,8 +4109,8 @@
   "tools.verb.web_search": "Search the web",
   "tools.verb.workbench_self_status": "Workbench status",
   "usage.budget": "Budget",
-  "usage.budget.over": "This month: about {{spent}} / budget {{budget}}, over by about {{over}} (estimate)",
-  "usage.budget.progress": "Monthly budget: about {{spent}} / {{budget}} · {{percent}}% (estimate)",
+  "usage.budget.over": "This month (this currency only): about {{spent}} / budget {{budget}}, over by about {{over}} (estimate)",
+  "usage.budget.progress": "Monthly budget (this currency only): about {{spent}} / {{budget}} · {{percent}}% (estimate)",
   "usage.budget.unlimited": "This month: about {{spent}} (no budget cap)",
   "usage.context": "Context usage",
   "usage.cost.estimate": "Estimated cost",
@@ -4880,7 +4886,7 @@
   "settings.mcp.cat.startup": "Process failed to start — check the command path",
   "settings.mcp.cat.network": "Network unreachable — check the URL and network",
   "settings.mcp.cat.timeout": "Connection timed out",
-  "settings.mcp.cat.security": "Blocked by security policy (internal or invalid URL)",
+  "settings.mcp.cat.security": "Blocked by a safety rule (the address is internal, invalid or not the connector's own)",
   "settings.mcp.cat.toolRegistration": "Failed to list tools",
   "settings.mcp.cat.protocol": "Protocol handshake failed (the peer may not be an MCP server)",
   "settings.mcp.cat.unknown": "Unknown error",
@@ -5279,8 +5285,9 @@
   ,"stewardShell.drawer.resume": "Resume"
   ,"stewardShell.drawer.stop": "Stop"
   ,"stewardShell.drawer.rewindAll": "Rewind the whole thread"
-  ,"stewardShell.drawer.rewindConfirm": "Rewinding takes this thread back to before its first message and undoes the files it changed since. Go ahead?"
+  ,"stewardShell.drawer.rewindConfirm": "Rewinding takes this thread back to before its first message and undoes the files it changed since. File changes can be undone for at most the newest 20 turns that changed files; older changes stay. Go ahead?"
   ,"stewardShell.drawer.rewindDone": "Rewound the whole thread."
+  ,"stewardShell.drawer.rewindDonePartly": "Rewound the whole thread, but not every file is fully restored ({{count}} left)."
   ,"stewardShell.drawer.rewindNoTarget": "This thread has no turn to rewind yet."
   ,"stewardShell.drawer.threadSwitchedCancelled": "You switched threads while confirming, so this was cancelled and nothing was changed."
   ,"stewardShell.drawer.noPausableRun": "This thread has no orchestration run to pause."
@@ -5335,7 +5342,7 @@
   ,"stewardShell.permission.confirm1": "It can change files and run commands while you are away."
   ,"stewardShell.permission.confirm2": "Ruyi will answer its questions on your behalf."
   ,"stewardShell.permission.confirm3": "The permanently exempt actions still stop: payments, shutting down or formatting, changing system settings, sending mail and spliced or encoded commands whose real intent cannot be read always wait for you; deleting files, closing programs by name, installing software, pushing and outbound requests may be approved by the steward under its rules with a stated reason, but never pushing or sending out after the thread read web content."
-  ,"stewardShell.permission.confirm4": "Every action is booked and can be undone."
+  ,"stewardShell.permission.confirm4": "Every action is recorded. File changes can usually be undone; commands, outgoing requests and desktop actions cannot."
   ,"stewardShell.permission.confirm5": "The stop switch stays there, always one click away."
   ,"stewardShell.permission.confirmCancel": "Not for now"
   ,"stewardShell.permission.confirmOk": "Use smart auto"
@@ -5738,6 +5745,7 @@
   ,"composer.voice.errorShort": "Failed"
   ,"composer.voice.error.denied": "Microphone permission was not granted. The input box is unchanged"
   ,"composer.voice.error.noDevice": "No microphone was found. The input box is unchanged"
+  ,"composer.voice.error.micGone": "The microphone was disconnected, so recording ended. What was recognized so far is in the input box"
   ,"composer.voice.error.mic": "The microphone could not be started. The input box is unchanged"
   ,"composer.voice.error.notConfigured": "Speech recognition is not set up yet. The input box is unchanged"
   ,"composer.voice.error.componentWaiting": "The speech component waits for an update and cannot be used now. See under Settings → Add-on components what to update first."
@@ -5979,7 +5987,7 @@
   ,"settings.catalog.taskPool.auto-capped": "Auto-approve up to a cap"
   ,"settings.catalog.taskPool.off": "Don't allow new tasks"
   ,"settings.catalog.stewardWorkspaceRoot.placeholder": "e.g. D:\\Ruyi"
-  ,"settings.catalog.capabilityProbeUrl.placeholder": "Empty = probe the current provider"
+  ,"settings.catalog.capabilityProbeUrl.placeholder": "Empty = provider, baidu.com, bing.com"
   ,"settings.catalog.theme": "Theme"
   ,"settings.catalog.theme.hint": "\"Follow system\" switches with the Windows light/dark setting; also available from the gear menu."
   ,"settings.catalog.appendSystemPrompt": "Instructions for every thread"
@@ -6043,7 +6051,7 @@
   ,"settings.catalog.searchBackend.fallbackToBuiltin": "Fall back to built-in search"
   ,"settings.catalog.searchBackend.fallbackToBuiltin.hint": "If your configured search service fails, fall back to the free public built-in search. Note: queries go to the public internet."
   ,"settings.catalog.capabilityProbeUrl": "Connectivity probe URL"
-  ,"settings.catalog.capabilityProbeUrl.hint": "The address used to check network access; point it at an intranet host in closed networks."
+  ,"settings.catalog.capabilityProbeUrl.hint": "The address used to check network access. When empty: the current provider address (unless it is on this computer or the local network), www.baidu.com and cn.bing.com. When set: only this one; in closed networks use an intranet host."
   ,"settings.catalog.includeWorkbenchMcp": "Offer Ruyi's tools to CLI engines"
   ,"settings.catalog.includeWorkbenchMcp.hint": "Lets Claude Code and Kimi Code use Ruyi's file, search and desktop tools via MCP. When off, they use only their own tools."
   ,"settings.catalog.enableMcpDropIn": "Auto-discover drop-in connectors"
@@ -7868,4 +7876,8 @@
   ,"settings.toolbox.rules.licenceWeights": "Model licence: {{licences}}."
   ,"settings.toolbox.rules.licenceUnknown": "It does not state a licence."
   ,"settings.toolbox.rules.faults": "Entries in its registration that are not valid and have no effect: {{fields}}."
+  ,"error.code.storageReadFailed": "{{file}} cannot be read right now; another program may have it open. This step was not completed, and the file was not changed. Try again in a moment."
+  ,"error.code.storageFileDamaged": "{{file}} contains a mistake and cannot be understood. Nothing was saved, so that its contents are not overwritten. Correct the file first, then save again."
+  ,"error.code.storageDeleteFailed": "{{file}} cannot be deleted; another program may have it open. Close that program first, then delete it again."
+  ,"error.code.skillsListUnreadable": "The list of skills cannot be read right now, so the skills of this thread were not changed. Try again in a moment."
 }

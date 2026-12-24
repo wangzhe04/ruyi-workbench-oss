@@ -209,7 +209,7 @@ def verify_offline_payload():
                 "offline payload is missing or truncated: "
                 + rel
                 + "\nThe ZIP was not fully extracted. Extract the entire package to a short path "
-                + r"such as C:\Ruyi; never run it inside the ZIP preview or choose Skip."
+                + r"in your own user folder, such as %USERPROFILE%\RuyiApp; never run it inside the ZIP preview or choose Skip."
             )
         digest = hashlib.sha256()
         with open(native, "rb") as src:
@@ -220,7 +220,7 @@ def verify_offline_payload():
                 "offline payload checksum mismatch: "
                 + rel
                 + "\nThe extraction or download is incomplete. Verify the release SHA256 and "
-                + r"extract again to a short path such as C:\Ruyi."
+                + r"extract again to a short path in your own user folder, such as %USERPROFILE%\RuyiApp."
             )
         if index % 1000 == 0:
             print(f"     verified {index}/{len(files)} files", flush=True)
@@ -499,7 +499,7 @@ if __name__ == "__main__":
         print(f"Diagnostic log: {ERROR_LOG}", file=sys.stderr, flush=True)
         if isinstance(exc, OSError) and getattr(exc, "winerror", None) in {3, 5, 206}:
             print(
-                "Recovery: fully extract the ZIP to C:\\Ruyi and retry. "
+                "Recovery: fully extract the ZIP to %USERPROFILE%\\RuyiApp and retry. "
                 "If access is denied, close old Ruyi/ACC processes first.",
                 file=sys.stderr,
                 flush=True,

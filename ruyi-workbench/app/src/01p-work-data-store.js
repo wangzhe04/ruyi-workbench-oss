@@ -387,7 +387,10 @@ const WorkDataStore = ((fsp, pathModule) => {
       // quarantine:true mirrors DurableJsonStore's default (keep a .corrupt copy for forensics);
       // quarantine:false leaves the file untouched so the next write replaces it. The copy is
       // size-aware because a cacheless store can hit the same bad file several times in one request.
-      if (host.quarantine === true) {
+      // quarantine:function keeps the copy itself (01 keepDamagedCopy: never over an earlier, different copy). When it cannot,
+      // the read fails: a writer must not replace the only copy.
+      if (typeof host.quarantine === 'function') await host.quarantine(file());
+      else if (host.quarantine === true) {
         try {
           const target = file(), copy = target + '.corrupt';
           const [stat, prev] = await Promise.all([fsp.stat(target), fsp.stat(copy).catch(() => null)]);
@@ -422,7 +425,7 @@ const WorkDataStore = ((fsp, pathModule) => {
       try { rawText = plainBytes ? plainBytes.toString('utf8') : await fsp.readFile(target, 'utf8'); }
       catch (error) { if (error && error.code === 'ENOENT') return fallback(); throw error; }
       let parsed;
-      try { parsed = JSON.parse(rawText); } catch (error) {
+      try { parsed = JSON.parse(rawText.replace(/^\uFEFF/, '')); } catch (error) {   // saved with Notepad: a byte order mark is no damage
         if (/"workData"\s*:\s*3\b/.test(rawText)) fail('chunked_unsupported');
         if (containerMarker(rawText)) fail('corrupt');
         return await corrupt(error);   // legacy "invalid means empty" contract for plaintext only

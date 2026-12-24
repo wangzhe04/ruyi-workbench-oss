@@ -8,6 +8,7 @@
 //   S5 同一刻两句:一句开回合、一句进那一回合,谁也没丢。
 //   S6 话是用户自己的:不带管家的出身标,也不把你开的线程记成管家的。
 //   S7 递不进去的明说,线程里没有那句话;不合法的请求各有各的码。
+//   S10 线程的文件正被别的程序占着:这一刻不收,也不另开一条线程;放开之后照旧(真的独占打开,只在 Windows 上测)。
 // 判定行:`THREAD SAY E2E: ALL PASS`。
 require('./lib/self-isolate-home.js');
 const { spawn } = require('node:child_process');
@@ -20,6 +21,14 @@ const { killOwnTree } = require('./lib/kill-own-tree');
 const { getFreePort } = require('./free-port');
 const runner = createRunner('THREAD SAY'), { ok } = runner;
 const q = value => JSON.stringify(value).slice(0, 300);
+// 备份、同步软件那样把一个文件独占打开(连读都不让)。收尾时只管自己起的这一个。
+const holders = new Set();
+function holdFile(file) {
+  const ps = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "$f=[IO.File]::Open($env:RUYI_HOLD,'Open','Read','None');[Console]::Out.WriteLine('held');[Console]::In.ReadLine()|Out-Null;$f.Close()"], { env: { ...process.env, RUYI_HOLD: file }, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
+  const gone = new Promise(done => ps.once('close', () => { holders.delete(ps); done(); })), letGo = () => { ps.stdin.end('\n'); return gone; };
+  holders.add(ps);
+  return Promise.race([new Promise(done => ps.stdout.once('data', () => done(letGo))), gone.then(() => null)]);
+}
 async function until(read, tries = 200) { for (let i = 0; i < tries; i++) { const value = await read(); if (value) return value; await delay(50); } return null; }
 
 (async () => {
@@ -153,6 +162,22 @@ async function until(read, tries = 200) { for (let i = 0; i < tries; i++) { cons
     }
     ok(q(seen.user) === q(seen.steward) && JSON.stringify(seen.user) === JSON.stringify(seen.steward), `S8 两条线程的每一步结果逐项相同(got ${JSON.stringify(seen.user.map((row, i) => (JSON.stringify(row) === JSON.stringify(seen.steward[i]) ? null : [row, seen.steward[i]])).filter(Boolean))})`);
 
+    // S10 文件被占着
+    if (process.platform === 'win32') {
+      const id = threads.user, sessions = path.join(home, 'sessions'), all = () => fs.readdirSync(sessions).filter(name => /^sess_[^.]+\.json$/.test(name)).sort().join(' ');
+      for (const [what, end, doors] of [['正文', '.messages.ndjson', ['stream', 'run']], ['头', '.json', ['stream', 'run', 'tell']]]) {
+        await idle(id);
+        const before = all(), letGo = await holdFile(path.join(sessions, id + end)), got = [];
+        for (const door of doors) got.push([door, await say(id, '占着时说的' + end + door, door)]);
+        if (letGo) await letGo();
+        ok(Boolean(letGo) && got.every(([, r]) => r.status === 503 && r.code === 'storage.read_failed' && r.json.error.params.file === id + '.json'), `S10 ${what}被占着:明说现在读不了(got ${q(got.map(([door, r]) => [door, r.status, r.stream ? 'stream' : r.code]))})`);
+        const after = all(), asked = fake.requests.some(r => JSON.stringify(r.messages).includes('占着时说的')), stored = texts(await idle(id)).some(text => text.startsWith('占着时说的'));
+        ok(after === before && !asked && !stored, `S10 ${what}被占着:没有另开线程,没有问过模型,原来的线程里也没有这句话(got ${q([after === before, asked, stored])})`);
+        const again = await say(id, '放开之后' + end, 'stream');
+        ok(again.stream && texts(await idle(id)).includes('放开之后' + end), `S10 ${what}放开之后,照旧接着说`);
+      }
+    } else console.log('SKIP S10 独占打开只在 Windows 上有');
+
     // 不合法的请求
     const id = threads.user;
     for (const [name, body, want] of [['坏编号', { sessionId: '../config', message: 'x', whenIdle: 'run' }, [400, 'session.id_invalid']], ['没有话', { sessionId: id, message: '  ', whenIdle: 'run' }, [400, 'request.field_required']],
@@ -166,6 +191,7 @@ async function until(read, tries = 200) { for (let i = 0; i < tries; i++) { cons
   } catch (error) { runner.fail('fatal: ' + (error && error.stack || error)); }
   finally {
     for (const go of held.values()) go();
+    for (const ps of holders) ps.kill();
     if (child && child.exitCode === null) { const gone = new Promise(resolve => child.once('close', resolve)); killOwnTree(child); await gone; }
     await fake.close();
     try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* Windows 句柄 */ }

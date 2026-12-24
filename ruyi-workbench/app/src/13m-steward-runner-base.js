@@ -311,6 +311,12 @@ async function ensureStewardSession(config) {
     if (dirty) await saveSession(existing).catch(() => {});
     return { ok: true, session: existing, route: resolved.route };
   }
+  // 读不到不等于没有:头还在盘上就是这一刻读不了(被占着)。这时建一条新的,会用空的正文盖掉和管家说过的所有话。
+  // 头已经收到一边、正文读不懂:重新开始之前把它们原样留一份。
+  try {
+    await refuseHeldSession(STEWARD_SESSION_ID);
+    for (const file of Object.values(sessionBodyPaths(STEWARD_SESSION_ID))) if (await fsp.stat(file).then(stat => stat.size > 0, error => error.code !== 'ENOENT')) await keepDamagedCopy(file);
+  } catch (failure) { return { ok: false, error: failure.code, message: failure.message, params: failure.apiParams }; }
   const now = nowIso();
   const session = {
     id: STEWARD_SESSION_ID,
