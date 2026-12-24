@@ -2165,6 +2165,7 @@
         "dirSize",
         "dropInterventionSessionState",
         "dropSessionBodyState",
+        "dropSessionNotesFrom",
         "encodeSessionJournalReplacement",
         "ensureSessionV1Backup",
         "evaluateMissionCheck",

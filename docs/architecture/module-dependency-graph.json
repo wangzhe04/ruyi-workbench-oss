@@ -4,7 +4,7 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 194,
-    "providedSymbols": 5785,
+    "providedSymbols": 5786,
     "requiredSymbols": 5583,
     "edges": 1241,
     "forwardEdges": 74,
@@ -2261,6 +2261,7 @@
         "dirSize",
         "dropInterventionSessionState",
         "dropSessionBodyState",
+        "dropSessionNotesFrom",
         "encodeSessionJournalReplacement",
         "ensureSessionV1Backup",
         "evaluateMissionCheck",

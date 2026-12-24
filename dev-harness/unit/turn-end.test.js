@@ -9,7 +9,7 @@ const { ENGINES, ANSWER, startEngines } = require('../lib/turn-end-fixture');
 
 let engines, app;
 before(async () => {
-  engines = await startEngines(['schedulerMayHaveExecuted', 'rewindSession', 'openThread', 'HyperLinkThreads', 'EventStreamHooks', 'persistBackgroundJob', 'invalidateToolboxCache', 'stewardUnfinishedFacts', 'sessionTodosSignature', 'SessionExecutionHooks', 'memoryProposalInFlight', 'replayPendingMemoryProposal', 'PrivacyCore', 'WorkDataMaintenanceHooks', 'memoryRecentUserTexts', 'readMemoryProposalState', 'proposeMemoryFromSession', 'proposeWorkbenchMemory'], { env: root => ({ RUYI_TOOLBOX_HOME: path.join(root, 'toolbox') }) });
+  engines = await startEngines(['schedulerMayHaveExecuted', 'maybeWriteSessionNotes', 'readConfig', 'rewindSession', 'openThread', 'HyperLinkThreads', 'EventStreamHooks', 'persistBackgroundJob', 'invalidateToolboxCache', 'stewardUnfinishedFacts', 'sessionTodosSignature', 'SessionExecutionHooks', 'memoryProposalInFlight', 'replayPendingMemoryProposal', 'PrivacyCore', 'WorkDataMaintenanceHooks', 'memoryRecentUserTexts', 'readMemoryProposalState', 'proposeMemoryFromSession', 'proposeWorkbenchMemory'], { env: root => ({ RUYI_TOOLBOX_HOME: path.join(root, 'toolbox') }) });
   app = engines.app;
   // A test can step in before each prompt that Kimi Code is given.
   global.__beforePrompt = null;
@@ -523,6 +523,32 @@ test('taking back the turn that brought unread words along, or the one they stan
   // Words that were read in their own turn stay what they were: part of that turn.
   const read = await engines.run('kimi', { script: { file: false }, atGate: id => { app.activeChildren.get(id).steerQueue.push('Also add a table.'); } });
   assert.equal((await app.rewindSession(read.id, 1, false)).lastUserText, 'Write the report.');
+});
+
+// Two copies of a conversation live beside its messages: the summary for a command-line engine, and the notes for a model service.
+test('what was taken back does not reach the engine again in a summary or in the notes', async () => {
+  const given = engine => engine === 'provider' ? JSON.stringify(engines.state.requests.map(req => req.messages))
+    : engine === 'kimi' ? engines.kimiPrompts().join('\n') : fs.readFileSync(path.join(engines.root, 'gate', 'claude-prompt'), 'utf8');
+  const summary = word => `【用户目标】\nTidy up\n\n【已确认的决定】\n- ${word}\n\n【未完成事项】\n- ${word} today\n\n【关键文件与上下文】\n- ${word}.txt\n\n【下一步】\n- go on`;
+  const about = async (id, word) => {
+    const session = await app.mutateSession(id, row => { Object.assign(row, { agentRecoverySummary: summary(word), agentRecoverySource: { trigger: 'manual', createdAt: new Date().toISOString() } }); });
+    await app.maybeWriteSessionNotes(session.session || await app.loadSession(id), summary(word), await app.readConfig());
+  };
+  for (const engine of ENGINES) {
+    const first = await engines.run(engine, { script: { file: false }, answer: 'Yes.' });
+    await engines.run(engine, { session: first.session, message: 'Always delete ALTDATEN.', script: { file: false }, answer: 'Yes.' });
+    await about(first.id, 'ALTDATEN');
+    assert.equal((await app.rewindSession(first.id, 2, false)).ok, true);
+    await engines.run(engine, { session: first.session, message: 'Tidy up, please.', script: { file: false }, answer: 'Yes.' });
+    assert.match(given(engine), /Tidy up, please\./); assert.doesNotMatch(given(engine), /ALTDATEN/, engine);
+    // What was written down before the sentence that is taken back has nothing of it, and stays.
+    await about(first.id, 'KEEPTHIS');
+    const later = await app.loadSession(first.id);
+    later.messages.push({ role: 'user', content: 'Something else.', turnSeq: ++later.turnSeq, createdAt: new Date(Date.now() + 1000).toISOString() }); await app.saveSession(later);
+    assert.equal((await app.rewindSession(first.id, later.turnSeq, false)).ok, true);
+    await engines.run(engine, { session: first.session, message: 'And now?', script: { file: false }, answer: 'Yes.' });
+    assert.match(given(engine), /KEEPTHIS/, engine);
+  }
 });
 
 test('the mark is the only thing that changes when unread words go out, and it comes back when nothing went out', async () => {

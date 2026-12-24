@@ -224,6 +224,12 @@ async function writeSessionNotes(id, markdown) {
     await atomicWriteJson(file, body);                    // 字符串直写,同 25.1 md 先例
   });
 }
+// 撤回了第 turnSeq 回合起的对话:那时或之后写的备注里有撤掉的话,下一次请求不能再带上。更早写的留着;读不了、看不出是哪一回合写的,也清空。
+async function dropSessionNotesFrom(id, turnSeq) {
+  const notes = await readSessionNotes(id, { strict: true }).catch(() => 'unknown');
+  if (!notes || Number(/^<!-- schema:1 .*turnSeq:(\d+) -->$/m.exec(notes)?.[1]) < turnSeq) return;
+  await writeSessionNotes(id, '').catch(error => logEvent({ kind: 'session_notes_not_dropped', sessionId: id, code: String(error?.code || error) }));
+}
 // strict:马上要清空它的调用方(管家的新对话)用 —— 读不了就抛,不当成没有备注。
 async function readSessionNotes(id, { strict = false } = {}) {
   try { return await readForUpdate(sessionNotesPath(id)) ?? null; }
@@ -7502,6 +7508,8 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
   session.providerHistoryCursor = 0;
   // turnSeq NOT rewound (monotonic journal key); todos KEPT (rewind ≠ abandon task list).
   session.claudeSessionId = null; // stale --resume context must not splice removed history back in
+  // The summary for a command-line engine: only one from before the first sentence that goes has nothing of it.
+  if (!(String(session.agentRecoverySource?.createdAt || '\uffff') < String(messages[cutIndex].createdAt || ''))) { delete session.agentRecoverySummary; delete session.agentRecoverySource; }
   // Refresh the derived summary/title tail off the surviving messages (best-effort).
   const lastAssistant = [...session.messages].reverse().find(m => m && m.role === 'assistant');
   session.summary = lastAssistant ? sessionAutoSummary(lastAssistant.content || '') : '';
@@ -7518,6 +7526,7 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
     }
     throw error;
   }
+  await dropSessionNotesFrom(sessionId, target);
   // 撤回已落盘:停掉被撤回回合里模型起的仍在跑的后台 run,并让后台代理唤醒(10 onSessionRewound)记「叫停过」—— 别把改写过的线程自动叫醒,
   // 信封留在账本里随用户下一句话送达。旁路,失败不影响撤回本身。
   try { cancelModelRunsOfDiscardedTurns(sessionId, discarded); } catch { /* 旁路 */ }
