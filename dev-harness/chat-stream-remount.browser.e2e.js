@@ -80,7 +80,7 @@ window.__mk = async function (opts = {}) {
       : u === '/api/stop' ? { ok: true, stopped: true } : { ok: true }),
     apiErrText: e => String((e && e.message) || e),
     agentCliMeta: () => ({ id: 'claude', nativeCompact: 'slash-command', alwaysInteractive: false }),
-    appendToolOutput() {}, autoGrow() {}, saidToNobody: () => false,
+    appendToolOutput() {}, autoGrow() {}, words: { begun: () => 0, sending() {}, fly() {}, landed() {}, gone() {}, back() {} },
     sayToThread: async (words, options) => ({ channel: 'turn', stream: await window.fetch('/api/chat/stream', { ...options, body: JSON.stringify(words) }) }), cliMissingCard: () => el('div'),
     compactNarrativeProcessRuns() {}, createTurnActivity: ta.createTurnActivity, describeTurnActivity: ta.describeTurnActivity,
     currentEngineMeta: () => ({ agentCliType: 'claude', engine: 'claude' }), currentWorkspace: () => '', engineLabel: () => 'x',

@@ -1835,17 +1835,31 @@ function memoryAnswerJson(text) {
 // 模型写回来的 JSON,代号换回用户的原话。隐私保护开着时模型看到的、写回来的都是代号,代号只在这条线程里认得:原样存成记忆,同一个
 // 文件夹的其它线程就每一句话都发不出去。先换再按字段裁长度(一个代号 54 个字,裁掉半截就谁也认不出来);模型自己编的代号换不回来,
 // 当作没写出合法的 JSON。
+// 有的值只因为旁边写着「密码:」「客户姓名:」才受保护。记忆里没有那句上下文,别的线程就会把它原样发出去。所以每个换回来的值在每一栏
+// (按存下来的样子;没写说明时清单拿正文第一段顶上,也算一栏)都要单独认得出来,这条线程学到的东西不算;有一处认不出来就不出卡、不起草。
 async function memoryAnswerInWords(sessionId, text) {
-  const raw = memoryAnswerJson(text);
-  return raw && typeof raw === 'object' ? PrivacyGateway.restoreHistory(sessionId, raw, false).catch(() => null) : null;
+  const raw = memoryAnswerJson(text), code = /\[\[RUYI_PVT:[A-Z]+:[a-f0-9]{32}\]\]/g;
+  if (!raw || typeof raw !== 'object') return null;
+  try {
+    const values = new Map(), words = { ...raw };
+    for (const one of new Set(JSON.stringify(raw).match(code) || [])) values.set(one, String(await PrivacyGateway.restoreHistory(sessionId, one, false)));
+    // 逐个原样换:整份交给网关换的话,一栏本身是 JSON 时换回来的值会带上转义,下面就对不上了。
+    for (const key of ['name', 'description', 'body', 'reason']) if (raw[key] != null) words[key] = String(raw[key]).replace(code, one => values.get(one));
+    const fields = [fmVal(words.name), fmVal(words.description), String(words.body ?? '').trim(), firstParaDesc(String(words.body ?? ''))];
+    if (fields.some(field => field.includes('[[RUYI_PVT:'))) return null;   // 残缺的代号换不回来
+    const hidden = [...values.values()].flatMap(value => [value, value.trim(), fmVal(value)]);
+    return fields.every(field => PrivacyGateway.protectedAlone(field, hidden)) ? words : null;
+  } catch { return null; }
 }
+// 一栏的长度限制落在受保护的值中间时退到它前面:半个号码谁也认不出来。
+const memoryField = (value, limit) => sessionTextPrefix(value, limit);
 function memoryDraftFromObject(raw) {
   if (!raw || typeof raw !== 'object') return null;
-  const name = fmVal(raw.name).slice(0, 120);
+  const name = memoryField(fmVal(raw.name), 120);
   const body = String(raw.body || '').trim();
   if (!name || !body) return null;
   const type = MEMORY_TYPES.has(raw.type) ? raw.type : 'reference';
-  const description = fmVal(raw.description).slice(0, 400);
+  const description = memoryField(fmVal(raw.description), 400);
   return { name, description, type, body };
 }
 
@@ -1900,13 +1914,13 @@ function parseMemoryProposalDecision(text) {
   const confidence = Number(raw.confidence);
   if (!Number.isFinite(confidence) || confidence < 0.82) return null;
   if (raw.durability !== 'durable') return null;
-  const name = fmVal(raw.name).slice(0, 120);
-  const description = fmVal(raw.description).slice(0, 400);
-  const body = String(raw.body || '').trim().slice(0, 4000);
+  const name = memoryField(fmVal(raw.name), 120);
+  const description = memoryField(fmVal(raw.description), 400);
+  const body = memoryField(String(raw.body || '').trim(), 4000);
   if (!name || !description || !body) return null;
   const type = MEMORY_TYPES.has(raw.type) ? raw.type : 'reference';
   const scope = raw.scope === 'global' ? 'global' : 'project';
-  const reason = fmVal(raw.reason).slice(0, 240);
+  const reason = memoryField(fmVal(raw.reason), 240);
   return { name, description, body, type, scope, reason, confidence };
 }
 
@@ -2194,7 +2208,7 @@ async function decideMemoryProposal(sessionId, proposalId, decision) {
 
 async function decideMemoryProposalUnlocked(sid, proposalId, decided) {
   const state = await readMemoryProposalState(sid);
-  if (!state.current || state.current.id !== String(proposalId || '') || state.current.status !== 'pending') return { ok: false, error: 'proposal not found' };
+  if (!state.current || state.current.id !== String(proposalId || '') || state.current.status !== 'pending') return { ok: false, errorCode: 'memory.proposal_gone', error: 'proposal not found' };
   const p = state.current.proposal || {};
   let status = decided;
   if (p.kind === 'memory_batch') {
@@ -2221,7 +2235,7 @@ async function decideMemoryProposalUnlocked(sid, proposalId, decided) {
 // 只认这两个字段、只对勾上的条目生效;没给的条目按提议原值(scope 取 proposal 上的最终 scope;core 沿用弹窗默认:不进核心)。
 async function applyMemoryBatchProposal(sid, proposalId, cwd, accept, overrides) {
   const state = await readMemoryProposalState(sid);
-  if (!state.current || state.current.id !== proposalId || state.current.status !== 'pending') return { ok: false, error: 'proposal not found' };
+  if (!state.current || state.current.id !== proposalId || state.current.status !== 'pending') return { ok: false, errorCode: 'memory.proposal_gone', error: 'proposal not found' };
   if (state.current.projectKey && state.current.projectKey !== projectKeyForCwd(cwd)) return { ok: false, conflict: true, error: '候选来源项目已变化，请回到原项目后再操作' };
   if (!Array.isArray(accept)) return { ok: false, error: 'accept (indexes of the items the user confirmed) is required for a batch proposal' };
   const p = state.current.proposal;
@@ -2298,7 +2312,7 @@ async function applyMemoryRelationProposal(sessionId, proposalId, cwd, opts = {}
 
 async function applyMemoryRelationProposalUnlocked(sid, proposalId, cwd, opts) {
   const state = await readMemoryProposalState(sid);
-  if (!state.current || state.current.id !== String(proposalId) || state.current.status !== 'pending') return { ok: false, error: 'proposal not found' };
+  if (!state.current || state.current.id !== String(proposalId) || state.current.status !== 'pending') return { ok: false, errorCode: 'memory.proposal_gone', error: 'proposal not found' };
   if (state.current.projectKey && state.current.projectKey !== projectKeyForCwd(cwd)) return { ok: false, conflict: true, error: '候选来源项目已变化，请回到原项目后再操作' };
   const p = state.current.proposal || {};
   const kind = p.kind || 'memory';
@@ -2410,7 +2424,7 @@ async function saveConfirmedNewMemory(sessionId, proposalId, input, cwd) {
     const { current } = state;
     if (!current || current.id !== proposalId || current.status !== 'pending' ||
         (current.proposal?.kind && current.proposal.kind !== 'memory'))
-      return { ok: false, missingProposal: true, error: 'single memory proposal not found' };
+      return { ok: false, missingProposal: true, errorCode: 'memory.proposal_gone', error: 'single memory proposal not found' };
     if (current.projectKey && current.projectKey !== projectKeyForCwd(cwd))
       return { ok: false, conflict: true, error: '候选来源项目已变化，请回到原项目后再保存' };
     const session = await loadSession(sid);
@@ -2466,7 +2480,7 @@ function buildMemoryPromptSection(entries, engine, config, conflicts, opts) {
   const body = [];
   let anySuperseded = false;
   for (const m of mems) {
-    const desc = fence(String(m.description || '').replace(/\s+/g, ' ').trim().slice(0, 160));
+    const desc = fence(sessionTextPrefix(String(m.description || '').replace(/\s+/g, ' ').trim(), 160));   // 裁在半个号码上的话,那半个谁也认不出来
     const name = fence(String(m.name || m.id));
     let line = '- ' + name + ' [' + m.id + '](' + (byId ? m.scope : m.file) + '):' + desc;
     if (conflictMap && conflictMap.has(m.id)) {

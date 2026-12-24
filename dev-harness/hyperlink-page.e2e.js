@@ -1,5 +1,5 @@
 'use strict';
-// The HyperLink window of a person (13bk; 155, 3.2): what may be SEEN is more than what the thread may CALL.
+// The HyperLink window of a person (13bq; 155, 3.2): what may be SEEN is more than what the thread may CALL.
 //   A  A thread that may only use other MCP servers sees the works that exist, and the component hears nothing of it.
 //   B  A thread that changed its folder still shows its own works of the old one, and nobody else's.
 //   Models, other switches that hide, and every action that does something are as before.

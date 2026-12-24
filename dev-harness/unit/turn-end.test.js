@@ -288,6 +288,22 @@ test('and neither are they when one of them brings a recording, which the ended 
   } finally { engines.state.config = {}; }
 });
 
+test('a picture that cannot be read any more costs neither the words nor the turn', async () => {
+  const { vault } = require('../lib/privacy-test-fixture').fixture(), local = app.PrivacyCore.configHooks, kept = { sealLocal: local.sealLocal, openLocal: local.openLocal };
+  Object.assign(local, { sealLocal: vault.sealLocal, openLocal: vault.openLocal });
+  engines.state.config = { privacyModeV1: 'enhanced', credentialEncryptionV1: true, providers: engines.config.providers.map(row => ({ ...row, apiKey: '', vision: true })) };
+  try {
+    for (const end of ['ok', 'stop', 'fail']) {
+      // A protected picture is kept for a minute. This reference is well formed, and the service has it no longer.
+      const picture = { id: 'file_x', name: 'a.png', kind: 'image', mime: 'image/png', path: path.join(engines.work, 'gone.png'), protectedImage: { reference: 'https://ruyi.invalid/protected-image/' + 'ab'.repeat(16) } };
+      const turn = await engines.run('provider', { end, script: { file: false }, atGate: id => { app.activeChildren.get(id).steerQueue.push('Before.', { text: 'Look at this.', mode: 'queue', attachments: [picture] }, 'And use a table.'); } });
+      assert.deepEqual(turn.session.messages.filter(row => row.steered).map(row => row.content), ['Before.', 'Look at this.', 'And use a table.'], end);
+      if (end === 'ok') assert.equal(turn.events.findLast(event => event.type === 'result').ok, true, JSON.stringify(turn.events.findLast(event => event.type === 'result')));
+      assert.ok(turn.events.some(event => event.type === 'stderr' && /附件没有读到/.test(event.text)), end + ': it is said');
+    }
+  } finally { engines.state.config = {}; Object.assign(local, kept); }
+});
+
 test('taking a later turn back keeps the news that a job of an earlier turn has ended', async () => {
   for (const heardByModel of [false, true]) {
     const first = await engines.run('provider', { atGate: id => heard(id, job(RUN, 'running')) }), { session } = first;

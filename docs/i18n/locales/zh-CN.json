@@ -270,7 +270,11 @@
   "chat.steer": "插话",
   "chat.agentWake.one": "后台任务已完成（{{n}} 个），工作台已自动唤醒本对话，把结果交给模型继续处理",
   "chat.agentWake.other": "后台任务已完成（{{n}} 个），工作台已自动唤醒本对话，把结果交给模型继续处理",
-  "chat.turnBusyElsewhere": "这条线程此刻正被别处起的回合占着（多半是后台代理的结果正在处理），这句话没有发出，已放回输入框；等它结束再发，或现在按发送当作插话。",
+  "chat.notSent": "这句话没有发出去。",
+  "chat.sentUnknown": "连接断了，不知道这句话有没有发出去。先看看线程里有没有，再决定要不要重发。",
+  "chat.stopTooLate": "停得晚了一点，它已经开始做了。再按一次停止。",
+  "chat.buttonNotSentElsewhere": "给「{{title}}」的那句话没有发出去。{{reason}}",
+  "chat.notSentElsewhere": "给「{{title}}」的那句话没有发出去，留在它的输入框里。{{reason}}",
   "chat.steerCancel": "撤回",
   "chat.steerCancelAria": "撤回此插话",
   "chat.steerClearAll": "清空队列",
@@ -3364,6 +3368,14 @@
   "error.code.threadWaitsPermission": "它在等你批准一个动作，这句话还没发出去。先在那张卡片上允许或拒绝，再跟它说。",
   "error.code.threadQueued": "它还在排队等着开跑，这句话还没发出去。等它开跑后再发一次。",
   "error.code.threadAnswerTextOnly": "它在等你回答一个问题，回答里不能带附件，所以还没发出去。先去掉附件回答它，附件等它接着做时再发。",
+  "error.code.threadChooseOnCard": "它在等你在卡片上作答（选一项，或填好每一格），光打字它收不到，所以没有发出去。先在那张卡片上答；想说的话，答完再发给它。",
+  "error.code.threadWaitsAnswer": "它在等你回答一个问题，所以这句话没有发出去。先看一眼它问的是什么，再回答。",
+  "error.code.threadAnswerMissed": "那个问题刚刚已经结束（超时了，或者在别处答过了），这句话没有发出去。再发一次，它会当成新的一句话。",
+  "error.code.threadAnswerTooLong": "它在等你回答一个问题，但这段话太长（最多 {{maxChars}} 个字符），所以没有发出去。缩短一些，或者写进文件里再告诉它文件在哪儿。",
+  "error.code.threadWordsTooLong": "它正在做事，中途插的话最多 {{maxChars}} 个字符，这段太长，所以没有发出去。等它做完再发，或者把内容放进附件。",
+  "error.code.threadFilesUnusable": "附件带不过去，所以这句话没有发出去。最多带 12 个；也可能是文件已经不在了，去掉它重新添加一次。",
+  "error.code.threadPageGone": "页面已经关掉，或者你按了停止，所以这句话没有发出去。",
+  "error.code.steerAnswerPending": "它刚问了你一个问题，这句话还没发出去。先回答它，再发一次。",
   "error.code.threadNotStarted": "这一回合没有开跑，这句话没有发出去。",
   "error.code.steerQueueFull": "插话已经排满了，这句话还没发出去。等它往下做一步再发。",
   "error.code.steerKimiSettling": "这一回合正在收尾，这句话还没发出去。等几秒再发一次。",
@@ -6197,6 +6209,7 @@
   ,"memory.proposal.coreOff": "不加入核心"
   ,"memory.proposal.batchBodyCount": "（{{count}} 字）"
   ,"memory.edit.scopeMoveHint": "改变范围会把这条记忆移到新的范围（另存并删除原来的）；它与其它记忆的关系边不能跨范围保留，会被移除。"
+  ,"error.api.memoryProposalGone": "这张候选卡已经处理过了（在别处保存或忽略过），所以没有再存。想留下这段内容，就在记忆里新建一条。"
   ,"error.api.memoryProposalStale": "「{{name}}」在这条修改建议提出之后又被改过了；为免覆盖你的改动，这张卡没有应用。请忽略它，需要的话让 AI 对着最新内容重新提议"
   ,"error.api.memoryMoveConflict": "目标作用域里已经有同 id 的记忆（{{id}}），没有移动"
   ,"migration.import.sensitiveSkipped.one": "{{count}} 段疑似含口令或密钥，已跳过不导入"
@@ -7509,7 +7522,7 @@
   ,"settings.catalog.agentSubWorkspacesV1.hint": "几个助手同时在一个 Git 项目里跑命令时，各自在一份副本里工作，不用互相等。做完后改动自动合进项目，你的提交和暂存区不受影响。会冲掉你没提交内容的改动先不合，点名列出来由你决定。关掉后，它们在项目文件夹里轮流运行命令。"
   ,"error.code.agentFolderRunning": "这个助手还在运行，等它停下再试。"
   ,"error.code.agentFolderGone": "这个助手的文件夹已经不在了。"
-  ,"error.code.agentFolderIncomplete": "这个助手的文件夹不完整：备份或转换数据的时候，里面有文件没读到。合进项目可能会删掉项目里的文件，所以没有合。请打开它的文件夹，自己取出需要的内容。"
+  ,"error.code.agentFolderIncomplete": "这个助手的文件夹不完整：备份或转换数据的时候，里面有文件没读到。合进项目可能会删掉项目里的文件，所以没有合。卡片上的「打开文件夹」能看到它写过的内容。"
   ,"error.code.agentFolderOpenFailed": "打不开这个文件夹，它可能已经被移走或删除。"
   ,"error.turn.key.title": "{{provider}} 不认这把密钥"
   ,"error.turn.key.next": "密钥可能填错或过期，也可能没有用这个模型的权限。换一把，再重试。"
@@ -7816,8 +7829,8 @@
   ,"error.code.workDataUploadRootUnavailable": "恢复包要先存进系统临时文件夹，但没有存成；恢复包没有上传，也没有改动任何数据。请检查临时文件夹所在磁盘的剩余空间和写入权限，然后重新上传。"
   ,"workData.withdrawalNotice": "工作数据加密会在以后的版本里停用，从 3.1.0 起不能再新启用。你已加密的数据照常读写；请在升级到去掉它的版本之前，在这里转为明文，也可以导出或恢复。转为明文和导出按整个数据根（含各代与保留的旧明文根）计入 120 MiB 上限，超过时会被拒绝，拒绝时不会改动任何数据；文件多时会很慢。上面“备份与恢复”里的“转成普通数据”没有这个上限，建议用它。"
   ,"error.code.workDataSetupEnableWithdrawn": "从 3.1.0 起不能再启用工作数据加密，这次没有启用，也没有改动任何数据。这个功能会在以后的版本里停用；已经加密的数据照常可用，转为明文、导出与恢复不受影响。"
-  ,"privacy.failure.voice": "隐私保护开着时，录音只交给写明「内容不会离开这台电脑」的本机语音识别组件。现在选的识别服务没有这样写明，所以录音没有发出去。如果它是工具箱里的本机识别组件，更新到新版就可以用。请继续打字，或在「设置 → 扩展组件」里查看各个组件的说明。"
-  ,"privacy.failure.recognizer": "本机语音识别组件现在不能用：它没有在运行，或者答话的不是登记的那个程序和版本。录音没有发出去。请再试一次；还不行就重新启动如意，并在「设置 → 扩展组件」里看它的状态。"
+  ,"privacy.failure.voice": "隐私保护开着时，录音只交给写明「内容不会离开这台电脑」的本机语音识别组件。现在选的识别服务没有这样写明，所以录音没有发出去。如果它是工具箱里的本机识别组件，用组件管理器更新或重新安装它。请继续打字，或在「设置 → 扩展组件」里查看各个组件的说明。"
+  ,"privacy.failure.recognizer": "本机语音识别组件现在不能用：它没有在运行，或者答话的不是登记的那个程序和版本。录音没有发出去。如果它是你自己启动的，请先关掉它，如意会自己启动。请再试一次；还不行就重新启动如意，并在「设置 → 扩展组件」里看它的状态。"
   ,"settings.toolbox.update.workbench": "这个组件需要如意 {{needs}} 或更新的版本，现在是 {{have}}。请先更新如意，之后它会自动接上。"
   ,"settings.toolbox.update.workbenchNewer": "这个组件需要更新的如意（现在是 {{have}}）。请先更新如意，之后它会自动接上。"
   ,"settings.toolbox.update.component": "这个组件太旧，和现在的如意对不上。请先更新这个组件，之后它会自动接上。"
@@ -7828,7 +7841,7 @@
   ,"settings.toolbox.rules.sendsNo": "它写明交给它的内容不会离开这台电脑。"
   ,"settings.toolbox.rules.sendsYes": "交给它的内容可能会离开这台电脑。"
   ,"settings.toolbox.rules.sendsUnknown": "它没有说明内容会不会离开这台电脑，如意按「可能会」对待。"
-  ,"settings.toolbox.rules.sendsKnown": "这是如意发布的版本，文件已核对：交给它的内容不会离开这台电脑。"
+  ,"settings.toolbox.rules.sendsKnown": "这是如意发布的版本，程序文件已核对（自带的 Python 和运行库没有核对）：交给它的内容不会离开这台电脑。"
   ,"settings.toolbox.rules.noRecordings": "隐私保护开着时，如意不把录音交给它。"
   ,"settings.toolbox.rules.licenceCode": "程序许可：{{licences}}。"
   ,"settings.toolbox.rules.licenceLibraries": "另含 {{count}} 个各有许可的运行库。"

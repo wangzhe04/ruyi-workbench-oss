@@ -3,12 +3,14 @@
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const { loadServerInternals } = require('../lib/server-internals');
 const { startFakeProvider, textFrames } = require('../lib/fake-openai-provider');
+const { sayTo } = require('../lib/say-in-process');
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-one-entry-'));
 for (const key of ['WIN_CLAUDE_WORKBENCH_HOME', 'RUYI_HOME', 'HOME', 'USERPROFILE']) process.env[key] = HOME;
 const WORK = path.join(HOME, 'work'); fs.mkdirSync(WORK);
-fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({ configSchema: 7, defaultWorkspace: WORK, workspaces: [{ path: WORK, read: true, write: true, execute: true }], stewardEnabledV1: true, schedulerEnabledV1: false, includeWorkbenchMcp: false }));
+fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({ configSchema: 7, defaultWorkspace: WORK, workspaces: [{ path: WORK, read: true, write: true, execute: true }], stewardEnabledV1: true, schedulerEnabledV1: false, includeWorkbenchMcp: false, desktopMcp: { enabled: false, autodetect: false } }));
 const s = loadServerInternals(['openThread', 'createSession', 'loadSession', 'handleApi', 'RUNTIME', 'RUYI_EVENTS', 'StewardHooks', 'readConfig', 'flushWorkbenchLogs', 'THREAD_OPENERS', 'MemorySemanticHooks',
-  'ensureStewardSession', 'writeConfig', 'runSessionTurn', 'turnSettlers', 'turnOutcomePending', 'stewardLaunchingTurns', 'classifyToolPacks', 'toolsNamedByWords', 'stewardAssignmentReceipt']);
+  'ensureStewardSession', 'writeConfig', 'runSessionTurn', 'turnSettlers', 'turnOutcomePending', 'stewardLaunchingTurns', 'classifyToolPacks', 'toolsNamedByWords', 'stewardAssignmentReceipt', 'ThreadHooks',
+  'handleKimiAcpPermissionRequest', 'handleKimiAcpElicitation', 'activeChildren', 'pendingQuestions', 'stewardRelayChannelFor', 'decideIntervention', 'normalizeQuestionAnswer']);
 const src = name => fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/src', name), 'utf8');
 const onDisk = id => JSON.parse(fs.readFileSync(path.join(HOME, 'sessions', id + '.json'), 'utf8'));
 test.after(async () => { await s.flushWorkbenchLogs(); fs.rmSync(HOME, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); });
@@ -86,4 +88,80 @@ test('the same first words bring the same tools, whoever opened the thread', asy
     assert.ok(mine.toolSchemaNames.length > 5);
     assert.deepEqual(theirs.toolSchemaNames, mine.toolSchemaNames);
   } finally { await fake.close(); }
+});
+
+// 话要等一等才有去处(上一回合正在收尾、另一句刚开了头)。等的时候页面走了,它手里还留着这句话:这边再递,就成了两份。
+test('while words wait for their place, a page that goes takes them along', async () => {
+  const fake = await startFakeProvider({ handler: () => textFrames('好') });
+  try {
+    await s.writeConfig({ ...(await s.readConfig()), activeProvider: 'f', providers: [{ id: 'f', label: 'F', type: 'openai-compat', baseUrl: fake.url, apiKey: 'k', model: 'm', models: [{ id: 'm', label: 'M' }] }] });
+    const { id } = await s.openThread({ by: 'user', title: '等一等', cwd: WORK });
+    const wait = ms => new Promise(go => setTimeout(go, ms)), said = async () => (await s.loadSession(id)).messages.filter(m => m.role === 'user').map(m => m.content);
+    const waiting = async (text, gone) => {
+      const page = { destroyed: false };
+      s.stewardLaunchingTurns.add(id);
+      const answer = sayTo(s, id, text, {}, page);
+      await wait(200); page.destroyed = gone; s.stewardLaunchingTurns.delete(id);
+      return answer;
+    };
+    assert.equal((await waiting('走掉的那句', true)).error, 'thread.page_gone');
+    assert.deepEqual(await said(), []);
+    const kept = await waiting('留下的那句', false);
+    assert.deepEqual([kept.ok, kept.channel], [true, 'turn']);
+    for (let i = 0; i < 1200 && (s.turnSettlers.has(id) || s.turnOutcomePending.has(id) || s.stewardLaunchingTurns.has(id)); i++) await wait(25);
+    assert.deepEqual(await said(), ['留下的那句']);
+    // 走在更后面:入口已经放行,线程还在装载。回合没有登记,话也没有进去。
+    let looks = 0; const page = Object.defineProperty({ on() {}, write() {}, flushHeaders() {} }, 'destroyed', { get: () => ++looks > 1 });
+    await assert.rejects(sayTo(s, id, '装载时走掉的', { whenIdle: 'stream' }, page), /JSON/, '没有人在等回话'); assert.ok(looks > 1);
+    assert.deepEqual([await said(), s.turnSettlers.has(id), s.stewardLaunchingTurns.has(id)], [['留下的那句'], false, false]);
+  } finally { await fake.close(); }
+});
+
+// Kimi Code 的计划、提问与表单只认「选了哪一项、填了什么」。修前打的整句话被当成回答递过去:计划被取消,话哪儿也没留下,页面却说递到了。
+test('words typed while Kimi waits at its card: an exact choice counts, everything else stays with the person, and no word approves a plan', async () => {
+  const { id } = await s.openThread({ by: 'user', title: 'Kimi', cwd: WORK }), session = await s.loadSession(id), wait = ms => new Promise(go => setTimeout(go, ms));
+  const reg = { kind: 'kimi-acp', state: 'running', steerQueue: [], acceptingSteer: true, onEvent() {}, session };
+  const context = { session, config: await s.readConfig(), reg, state: { assistantText: '' }, onEvent() {}, workingDir: WORK };
+  const asks = async work => { const answer = work.then(value => value, error => 'refused: ' + error.message); for (let i = 0; i < 100 && s.stewardRelayChannelFor(id).channel !== 'answer'; i++) await wait(20); return { answer, question: s.stewardRelayChannelFor(id).questionId }; };
+  const request = (toolCallId, title, options) => asks(s.handleKimiAcpPermissionRequest({ sessionId: 'k', toolCall: { toolCallId, title, content: [{ type: 'content', content: { type: 'text', text: '怎么办?' } }] }, options }, context));
+  const say = (message, question) => sayTo(s, id, message, { whenIdle: 'tell', asked: [question] });
+  const now = answer => Promise.race([answer, wait(100).then(() => 'still waiting')]);
+  s.activeChildren.set(id, reg);
+  try {
+    const plan = await request('plan_1', 'ExitPlanMode', [{ optionId: 'plan_approve', name: '批准', kind: 'allow_once' }, { optionId: 'plan_revise', name: '修改', kind: 'reject_once' }]);
+    for (const words of ['第二步改成先备份再删除', '批准', 'plan_approve']) {
+      const said = await say(words, plan.question); assert.deepEqual([said.status, said.error], [409, 'thread.choose_on_card'], words);
+      assert.equal(await now(plan.answer), 'still waiting', words);
+    }
+    const questions = s.pendingQuestions.get(plan.question).questions;
+    await s.decideIntervention({ missionId: id, interventionId: plan.question, source: 'legacy_question', contractRequest: false,
+      payload: { action: 'answer', normalizedAnswer: s.normalizeQuestionAnswer({ answers: [{ questionId: 'kimi_plan', selectedOptionIds: ['plan_revise'] }] }, questions) } });
+    assert.deepEqual(await plan.answer, { outcome: { outcome: 'selected', optionId: 'plan_revise' } }, '卡片照样能选');
+
+    const choice = await request('ask_1', 'AskUserQuestion', [{ optionId: 'q0_opt_0', name: '走 A' }, { optionId: 'q0_opt_1', name: '走 B' }]);
+    assert.equal((await say('都行', choice.question)).error, 'thread.choose_on_card'); assert.equal(await now(choice.answer), 'still waiting');
+    assert.equal((await say(' 走 B ', choice.question)).channel, 'answer');
+    assert.deepEqual(await choice.answer, { outcome: { outcome: 'selected', optionId: 'q0_opt_1' } });
+
+    // 管家递来的整句话同样不递:告诉它按选项答。
+    const again = await request('ask_2', 'AskUserQuestion', [{ optionId: 'q0_opt_0', name: '走 A' }, { optionId: 'q0_opt_1', name: '走 B' }]);
+    const relayed = await s.StewardHooks.relayDeliver({ sessionId: id, message: '走 A', launch: () => ({}) });
+    assert.deepEqual([relayed.ok, relayed.reason, await now(again.answer)], [false, 'choose_by_option', 'still waiting']);
+    // 卡片上的答题框与弹窗走另一个口子(/api/chat/answer):写了字、题目却只能选,也不许照空答案了结。
+    const http = require('node:http'), server = http.createServer((req, res) => s.handleApi(req, res, req.url)); s.RUNTIME.token = 't'; await new Promise(done => server.listen(0, '127.0.0.1', done));
+    const card = async (questionId, answers, more = {}) => { const r = await fetch(`http://127.0.0.1:${server.address().port}/api/chat/answer`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-wcw-token': 't' }, body: JSON.stringify({ sessionId: id, questionId, answers, ...more }) }); return [r.status, (await r.json()).error?.code]; };
+    try {
+      assert.deepEqual(await card(again.question, [{ questionId: 'kimi_question', selectedOptionIds: [], otherText: '都行' }]), [409, 'thread.choose_on_card']); assert.equal(await now(again.answer), 'still waiting');
+      assert.deepEqual(await card(again.question, [{ questionId: 'kimi_question', selectedOptionIds: ['q0_opt_0'] }]), [200, undefined]); assert.equal((await again.answer).outcome.optionId, 'q0_opt_0');
+      const text = title => ({ type: 'string', title });
+      const form = await asks(s.handleKimiAcpElicitation({ mode: 'form', requestId: 1, message: '发布到哪里?', toolCallId: 'form', requestedSchema: { properties: { target: text('目标'), when: text('什么时候') }, required: ['target', 'when'] } }, context, {}));
+      assert.equal((await say('测试环境', form.question)).error, 'thread.choose_on_card', '填表不靠打字');
+      assert.deepEqual(await card(form.question, [{ questionId: 'kimi_field_0', selectedOptionIds: [], otherText: '测试环境' }]), [409, 'thread.choose_on_card'], '两格只填了一格'); assert.equal(await now(form.answer), 'still waiting');
+      assert.deepEqual(await card(form.question, [{ questionId: 'kimi_field_0', selectedOptionIds: [], otherText: '测试环境' }, { questionId: 'kimi_field_1', selectedOptionIds: [], otherText: '今晚' }]), [200, undefined]);
+      assert.deepEqual(JSON.parse(JSON.stringify(await form.answer)), { action: 'accept', content: { target: '测试环境', when: '今晚' } });
+      const cancelled = await request('plan_2', 'ExitPlanMode', [{ optionId: 'plan_approve', name: '批准', kind: 'allow_once' }]);
+      assert.deepEqual(await card(cancelled.question, [], { isError: true }), [200, undefined]); assert.equal((await cancelled.answer).outcome.outcome, 'cancelled', '按「取消」照旧');
+    } finally { server.closeAllConnections(); server.close(); }
+    assert.deepEqual([reg.steerQueue, (await s.loadSession(id)).messages.length], [[], 0]);
+  } finally { s.activeChildren.delete(id); }
 });

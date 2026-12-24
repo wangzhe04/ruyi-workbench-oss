@@ -270,7 +270,11 @@
   "chat.steer": "Steer",
   "chat.agentWake.one": "{{n}} background task finished — the Workbench woke this conversation so the model can pick up the result",
   "chat.agentWake.other": "{{n}} background tasks finished — the Workbench woke this conversation so the model can pick up the results",
-  "chat.turnBusyElsewhere": "This thread is busy with a turn started elsewhere (usually a background agent result being handled), so your message was not sent and is back in the box. Send it again when the thread is idle, or now as a steer.",
+  "chat.notSent": "This message was not sent.",
+  "chat.sentUnknown": "The connection was lost, and it is unknown whether this message was sent. Look in the thread before you send it again.",
+  "chat.stopTooLate": "That was a moment too late, it has already started. Press Stop again.",
+  "chat.buttonNotSentElsewhere": "The message to “{{title}}” was not sent. {{reason}}",
+  "chat.notSentElsewhere": "Your message to “{{title}}” was not sent and is kept in its message box. {{reason}}",
   "chat.steerCancel": "Cancel",
   "chat.steerCancelAria": "Cancel this steer",
   "chat.steerClearAll": "Clear all",
@@ -3364,6 +3368,14 @@
   "error.code.threadWaitsPermission": "It is waiting for your permission, so this message was not sent. Allow or deny the action on its card first, then write to it.",
   "error.code.threadQueued": "It is still waiting for its turn to start, so this message was not sent. Send it again once it has started.",
   "error.code.threadAnswerTextOnly": "It is waiting for your answer, and an answer cannot carry files, so nothing was sent. Remove the files and answer first; send them once it goes on.",
+  "error.code.threadChooseOnCard": "It is waiting for an answer on its card (choose an option or fill in every field). It cannot read typed words there, so nothing was sent. Answer on the card first, then send your message.",
+  "error.code.threadWaitsAnswer": "It is waiting for your answer, so this message was not sent. Read what it asks first, then answer.",
+  "error.code.threadAnswerMissed": "That question has just ended (it timed out or was answered elsewhere), so this message was not sent. Send it again and it counts as a new message.",
+  "error.code.threadAnswerTooLong": "It is waiting for your answer, but this text is too long (at most {{maxChars}} characters), so it was not sent. Shorten it, or put it into a file and name the file.",
+  "error.code.threadWordsTooLong": "It is working, and a message in between can have at most {{maxChars}} characters. This one is longer and was not sent. Send it when the turn is done, or attach it as a file.",
+  "error.code.threadFilesUnusable": "The files could not be sent along, so nothing was sent. At most 12 files are possible; a file may also be gone, then remove it and add it again.",
+  "error.code.threadPageGone": "The page was closed or the message was stopped, so it was not sent.",
+  "error.code.steerAnswerPending": "It has just asked you something, so this message was not sent. Answer first, then send it again.",
   "error.code.threadNotStarted": "The turn did not start, and this message was not sent.",
   "error.code.steerQueueFull": "Too many messages are already waiting for this turn, so this one was not sent. Send it again after its next step.",
   "error.code.steerKimiSettling": "This turn is just finishing, so the message was not sent. Send it again in a few seconds.",
@@ -6197,6 +6209,7 @@
   ,"memory.proposal.coreOff": "Not added to core"
   ,"memory.proposal.batchBodyCount": " ({{count}} chars)"
   ,"memory.edit.scopeMoveHint": "Changing the scope moves this memory to the new scope (saved there, then removed from the old one). Relation edges to other memories cannot cross scopes and will be removed."
+  ,"error.api.memoryProposalGone": "This card was already saved or ignored somewhere else, so nothing was saved again. To keep this text, add a new memory."
   ,"error.api.memoryProposalStale": "“{{name}}” was edited after this revision was suggested. To avoid overwriting your changes the card was not applied. Dismiss it and, if you still want a change, ask the AI to suggest it again from the latest content."
   ,"error.api.memoryMoveConflict": "The target scope already has a memory with the same id ({{id}}); nothing was moved."
   ,"migration.import.sensitiveSkipped.one": "{{count}} section that looks like it holds a password or key was skipped"
@@ -7509,7 +7522,7 @@
   ,"settings.catalog.agentSubWorkspacesV1.hint": "When several helpers run commands in one Git project at the same time, each works in its own copy and does not wait for the others. The changes are then merged into the project by themselves. Your commits and your index stay as they are. Changes that would undo your uncommitted work are held back and listed for you to decide. When this is off, helpers take turns in the project folder."
   ,"error.code.agentFolderRunning": "This helper is still running. Try again when it has stopped."
   ,"error.code.agentFolderGone": "The folder of this helper no longer exists."
-  ,"error.code.agentFolderIncomplete": "The folder of this helper is not complete: some files could not be read when the data was backed up or converted. Merging it could delete files in the project, so nothing was merged. Open its folder and take over what you need."
+  ,"error.code.agentFolderIncomplete": "The folder of this helper is not complete: some files could not be read when the data was backed up or converted. Merging it could delete files in the project, so nothing was merged. “Open folder” on the card shows what it wrote."
   ,"error.code.agentFolderOpenFailed": "The folder could not be opened. It may have been moved or deleted."
   ,"error.turn.key.title": "{{provider}} does not accept this key"
   ,"error.turn.key.next": "The key may be wrong or expired, or it may not be allowed to use this model. Change it, then try again."
@@ -7816,8 +7829,8 @@
   ,"error.code.workDataUploadRootUnavailable": "A recovery package is first stored in the system temp folder, and that did not work. The package was not uploaded and no data was changed. Check the free space and write access of the disk that holds the temp folder, then upload it again."
   ,"workData.withdrawalNotice": "Work data encryption will be withdrawn in a later version, and as of 3.1.0 it can no longer be turned on. Your encrypted data is read and written as before. Switch it to plaintext here before you update to a version without encryption; you can also export or restore it. Switching to plaintext and exporting count the whole data root (including earlier generations and the retained plaintext root) against the 120 MiB limit and are refused above it without changing any data. They are slow with many files. “Turn into normal data” under “Backup and restore” above has no such limit; please use that."
   ,"error.code.workDataSetupEnableWithdrawn": "As of 3.1.0, work data encryption can no longer be turned on. It was not turned on and no data was changed. The feature will be withdrawn in a later version. Data that is already encrypted stays usable, and switching to plaintext, exporting and restoring are not affected."
-  ,"privacy.failure.voice": "While privacy protection is on, a recording only goes to a speech component on this computer that states that nothing leaves it. The recognizer you chose does not state this, so no recording was sent. If it is a local recognizer from the toolbox, updating it is enough. Continue by typing, or look at what each component says under Settings → Add-on components."
-  ,"privacy.failure.recognizer": "The speech component on this computer is not usable now: it is not running, or what answers is not the program and version that is registered. The recording was not sent. Try again; if that does not help, restart Ruyi and see its state under Settings → Add-on components."
+  ,"privacy.failure.voice": "While privacy protection is on, a recording only goes to a speech component on this computer that states that nothing leaves it. The recognizer you chose does not state this, so no recording was sent. If it is a local recognizer from the toolbox, update or reinstall it with the component manager. Continue by typing, or look at what each component says under Settings → Add-on components."
+  ,"privacy.failure.recognizer": "The speech component on this computer is not usable now: it is not running, or what answers is not the program and version that is registered. The recording was not sent. If you started it yourself, close it: Ruyi starts it itself. Try again; if that does not help, restart Ruyi and see its state under Settings → Add-on components."
   ,"settings.toolbox.update.workbench": "This component needs Ruyi {{needs}} or later, this is {{have}}. Update Ruyi first, then it is connected automatically."
   ,"settings.toolbox.update.workbenchNewer": "This component needs a later Ruyi (this is {{have}}). Update Ruyi first, then it is connected automatically."
   ,"settings.toolbox.update.component": "This component is too old for this version of Ruyi. Update the component first, then it is connected automatically."
@@ -7828,7 +7841,7 @@
   ,"settings.toolbox.rules.sendsNo": "It states that what it is given does not leave this computer."
   ,"settings.toolbox.rules.sendsYes": "What it is given may leave this computer."
   ,"settings.toolbox.rules.sendsUnknown": "It does not say whether anything leaves this computer, so Ruyi assumes that it may."
-  ,"settings.toolbox.rules.sendsKnown": "This is a version published by Ruyi and its files are unchanged: what it is given does not leave this computer."
+  ,"settings.toolbox.rules.sendsKnown": "This is a version published by Ruyi and its program files are unchanged (its Python and libraries are not checked): what it is given does not leave this computer."
   ,"settings.toolbox.rules.noRecordings": "While privacy protection is on, Ruyi gives it no recordings."
   ,"settings.toolbox.rules.licenceCode": "Program licence: {{licences}}."
   ,"settings.toolbox.rules.licenceLibraries": "Libraries with licences of their own: {{count}}."

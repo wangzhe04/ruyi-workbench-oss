@@ -8,7 +8,7 @@
 import { api } from './net.js';
 
 export function createThreadMemory({ byId, thread }) {
-  let draw = null, asked = '';
+  let draw = null, asked = '', touched = false;
   const host = () => byId('stewardDrawerMemory');
   async function look() {
     const session = thread.session(), box = host(), id = thread.id();
@@ -16,11 +16,11 @@ export function createThreadMemory({ byId, thread }) {
     const mine = asked = JSON.stringify([id, session.turnSeq, session.messages?.length]);
     let result = null;
     try { result = await api('/api/memory/proposal', { method: 'POST', body: JSON.stringify({ sessionId: id, replay: true }) }); }
-    catch { return; }
+    catch { if (asked === mine) asked = ''; return; }   // asked again with the next look at the thread
     if (thread.id() !== id || asked !== mine) return;
     const waits = result?.ok && result.proposal && result.proposalId ? String(result.proposalId) : '';
     if (waits && box.querySelector('.memory-proposal-card')?.dataset.proposalId === waits) return;
-    box.replaceChildren();
+    box.replaceChildren(); touched = false;
     if (waits) draw(id, box, result, { cwd: String(session.cwd || ''), again: () => { box.replaceChildren(); return look(); } });
   }
   function sync() {
@@ -28,7 +28,7 @@ export function createThreadMemory({ byId, thread }) {
     if (session && asked !== JSON.stringify([thread.id(), session.turnSeq, session.messages?.length])) void look();
   }
   // Another thread: the card of the one before goes at once, its buttons would write for that one.
-  function clear() { asked = ''; host()?.replaceChildren(); }
+  function clear() { asked = ''; touched = false; host()?.replaceChildren(); }
   // In "process" it is read after the last words; on the pages of files it is not shown.
   function place(page) {
     const box = host(), after = byId(page === 'process' ? 'stewardProcessList' : 'stewardDrawerLastSay');
@@ -36,6 +36,8 @@ export function createThreadMemory({ byId, thread }) {
     box.hidden = !['overview', 'process'].includes(page);
     if (after && after.nextElementSibling !== box) after.after(box);
   }
+  // Somebody ticks and chooses on the card: the column stays, or the next thread's card would stand under the same finger.
+  const busy = () => touched && Boolean(host()?.querySelector('.memory-proposal-card:not(.settled)'));
   const listen = stream => stream.on('memory.proposal', data => { if (data?.sessionId === thread.id()) void look(); });
-  return Object.freeze({ sync, clear, place, listen, connect: handler => { draw = typeof handler === 'function' ? handler : null; void look(); } });
+  return Object.freeze({ sync, clear, place, listen, busy, connect: handler => { for (const name of ['input', 'click']) host()?.addEventListener(name, () => { touched = true; }); draw = typeof handler === 'function' ? handler : null; void look(); } });
 }

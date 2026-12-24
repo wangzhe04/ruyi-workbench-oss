@@ -4588,6 +4588,13 @@
           ]
         },
         {
+          "provider": "03c-component-rules.js",
+          "symbol": "PublishedComponents",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "04-permission-runtime.js",
           "symbol": "componentUpdate",
           "kinds": [
@@ -9710,6 +9717,7 @@
         "memoryExclusionSet",
         "memoryExplicitRetrievalText",
         "memoryFailureResponse",
+        "memoryField",
         "memoryGlobalDir",
         "memoryGlobalScopeAllowed",
         "memoryHabitStandsApart",
@@ -10115,6 +10123,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "sessionObjectIsStale",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionTextPrefix",
           "kinds": [
             "call"
           ]
@@ -20273,6 +20288,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "sessionTextPrefix",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "TURN_FILE_BACKGROUND_TOOLS",
           "kinds": [
             "read"
@@ -24335,7 +24357,7 @@
       ]
     },
     {
-      "file": "13bk-hyperlink-page.js",
+      "file": "13bq-hyperlink-page.js",
       "layer": "unclassified",
       "provides": [
         "HyperLinkPage",
@@ -25146,6 +25168,7 @@
         "SESSION_SEARCH_MIN_QUERY",
         "addMissionCostBucket",
         "agentRunActionCommand",
+        "answerNeedsCard",
         "buildMissionAggregateRows",
         "buildMissionCard",
         "canonicalDecisionValue",
@@ -32835,6 +32858,7 @@
         "STEWARD_COMMITMENT_TEXT",
         "STEWARD_RELAY_SETTLE_WAIT_MS",
         "STEWARD_VISIT_DIGEST_PAGES",
+        "kimiChoiceByWords",
         "runStewardTurn",
         "stewardActAttemptId",
         "stewardActAttemptPrune",
@@ -33923,10 +33947,12 @@
       ]
     },
     {
-      "file": "13bl-thread-say.js",
+      "file": "13br-thread-say.js",
       "layer": "unclassified",
       "provides": [
+        "DECIDE_AGAIN",
         "SAY_REFUSED",
+        "sayRefusedAs",
         "sayToThread"
       ],
       "requires": [

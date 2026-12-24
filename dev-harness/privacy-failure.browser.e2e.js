@@ -12,7 +12,8 @@ async function probes(fx){await fx.evaluate(`(()=>{
   window.p0Writes=[];window.p0Warmups=[];window.p0ImagePrepare=[];window.p0Mic=0;window.p0RecorderStarts=0;window.p0Graphs=0;
   const realFetch=window.fetch;window.fetch=async(...args)=>{
     const method=String(args[1]?.method||'GET').toUpperCase(),url=new URL(String(args[0]),location.href);
-    if(method!=='GET')window.p0Writes.push({method,path:url.pathname});
+    // 回合收尾时问一次「有没有等确认的记忆卡片」走的是 POST,但那条路由只读;慢机器上它落在点按钮之后,不算点按钮引起的写入。
+    if(method!=='GET'&&!url.pathname.endsWith('/memory/proposal'))window.p0Writes.push({method,path:url.pathname});
     const response=await realFetch(...args);
     if(method==='POST'&&url.pathname==='/api/audio/warmup'){const body=await response.clone().json();window.p0Warmups.push({status:response.status,ready:body.ready,skipped:body.skipped});}
     if(method==='POST'&&url.pathname==='/api/media/images/prepare'){
@@ -136,6 +137,7 @@ async function selectCardAction(fx,label,keyboard=false){
       await fx.evaluate(`window.state.config.asrStreamProviderId='';window.state.config.asrStreamModel='';true`);
       await probes(fx);
       await engine(fx,'agent:claude');
+      if(Number(process.env.RUYI_E2E_CPU_SLOWDOWN)>1)await fx.cdp.send('Emulation.setCPUThrottlingRate',{rate:Number(process.env.RUYI_E2E_CPU_SLOWDOWN)});
       await send(fx,'P0_SYNTHETIC_CLI_REFUSAL');
       t.ok(await fx.waitForEval(`document.getElementById('messages').textContent.includes(${JSON.stringify(strings['privacy.failure.engine'])})`),locale+': actual protected CLI chat displays actionable localized refusal');
       t.ok(providerRequests===0&&!fs.existsSync(path.join(fx.work,'unexpected-cli-business.txt')),locale+': refused chat starts neither CLI business nor provider transport');

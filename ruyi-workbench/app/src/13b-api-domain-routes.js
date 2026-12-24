@@ -44,7 +44,7 @@ async function handleMigrationApiRoutes(req, res, pathname) {
 }
 
 // ── MCP 域:/api/mcp/import-folder、/api/mcp/import-config/scan|apply ─────────────────────────
-// The HyperLink window (13bk): review is local and never starts an engine. Session, workspace and registry come from the host.
+// The HyperLink window (13bq): review is local and never starts an engine. Session, workspace and registry come from the host.
 async function handleMcpApiRoutes(req, res, pathname) {
   if (req.method === 'POST' && pathname === '/api/hyperlink/project') return RuyiHyperLink.page(req,res,false);
   if (req.method === 'POST' && pathname === '/api/hyperlink/preview') return RuyiHyperLink.page(req,res,'preview');

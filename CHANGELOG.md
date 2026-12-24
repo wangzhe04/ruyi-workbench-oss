@@ -1,5 +1,131 @@
 # 发行说明 · Changelog
 
+## [3.2.0](docs/release-notes/v3.2.0.md) · Windows x64 · 2026-12-24
+
+### 安全修复
+
+如意发现一个网址或搜索词里像是夹带了大段数据时，会先问你，再发出去。3.1.0 有两种情况下这一问来得太晚，请求在你回答之前已经发出，这时点「不允许」没有用：
+
+- 模型一次要同时读好几样东西时；
+- 模型通过「代为调用」的方式发起网页请求时。
+
+现在都会先等你回答。排队等待时你收紧了权限，后面的请求也按新的权限重新判断。另外，以前对这类请求点一次「在本线程允许」，之后同一条线程里所有带数据的网页请求都会直接放行；现在每一次都会问。
+
+### 一条线程，一套逻辑
+
+- **同一个结果面板。** 产物、改动、「HyperLink 作品」和撤销，在两个视角里打开的是同一份。线程换过文件夹，仍能看到它以前的作品。你说过「只用某某」的线程，只限制它能调用什么，已有的作品照常显示。
+- **管家右栏有了四页**：概览、过程、产物、改动。「过程」是这条线程的整段对话，和工作台里一样，只读。
+- **发话只有一个入口。** 线程空闲、正忙，或在等你回答时，走哪条路由程序判断，两边一致。右栏现在可以带附件，没发出去的话两边是同一份草稿。
+- **开线程只有一个入口。** 你开的、管家开的、定时任务开的，走同一条路。
+- **「记住这条吗」不用开着页面也会出现**，管家右栏里也能看到。只看你自己说的话。
+
+有意保留的不同：管家的线程不走 Claude Code 和 Kimi Code；没人在场时不放宽权限；分步任务按顺序做，失败就停下。
+
+### 备份与恢复
+
+**新增**
+- 「设置 → 通用 → 权限与安全 → 备份与恢复」：把聊天、记忆、附件、设置和组件作品存成一个文件。备份时可以继续用如意，只在最后停几秒；写完后逐个核对。没有大小限制，不用重启。
+- 可以给备份设口令。**不设口令就没有加密**，拿到文件的人能看到全部内容，包括保存的模型密钥。
+- 恢复到一个新文件夹，不动现在的数据；由你决定要不要切换，切换前可以反悔。
+- 「搬回普通位置」：把恢复到别处的数据搬回原来的地方。中途被打断也不会丢。
+- 「旧的数据副本」：列出换下来的数据。内容在现在的数据里都有的，才能在页面上删除；设置和密钥不比较，删之前请先看一下。
+
+**有变化**
+- 备份现在也带上 HyperLink 记录和组件作品（例如本地配音的声音），以前没有。
+- 有内容没读到时，结果写「有缺口」和缺了什么，不再写成完成。
+
+### 加密过的工作数据，请这一版转回来
+
+3.1 预览版和候选版的「工作数据加密」正在分步取消。
+
+- 3.2.0 带了一个转换程序 `Convert-Encrypted-Data.cmd`，也可以在「备份与恢复」页里点「转成普通数据」。没有以前约 120 MB 的限制，如意打不开时也能用。原件只读取，不改动。以前的恢复包也用它打开。
+- 用 preview.1、preview.2、preview.4 和 rc.14 加密过的测试数据都转换过，逐个文件比对。
+- **3.3 会去掉加密本身。** 到时遇到没转换的数据，如意只会停下来说明，不改任何文件；转换程序会一直随包带着。
+- 发送前隐私保护和模型密钥加密不受影响，会保留。
+
+### 其它改进
+
+**少花钱**
+- 联网状态、任务账本、任务卡一变，以前会改写已经发出的消息，后面整段对话按原价重读。现在不会了。
+
+**每一轮怎么结束**
+- 三种引擎（服务商、Claude Code、Kimi Code）共用一份收尾。回合失败或没有回答时，都会在那条消息里说明，刷新后也在。
+- 被停止或被顶替的回合，不再带走作品和作业结果；如意重启之后，也不会丢失或重复。
+
+**组件**
+- 组件要写明会不会存你的文字、会不会外发、需要哪一版如意。版本不合时，会说清该先更新哪一个。
+- 发送前隐私保护开着时，只在这台电脑上运行的语音识别也能用，以前一律拒绝。组件管理器 0.1.0 里的两款语音识别不用重装：如意核对过程序文件，由它自己启动的那份就能用；你手动启动的不算。
+
+**启动和关闭**
+- 关掉如意后，不再留下后台浏览器。
+- 刚关掉就重新打开，会等旧的退干净，不再直接说「已在使用」。
+- 右栏刷新时，光标不会再自己停到「允许」按钮上，按回车不会误批。
+- 备份助手退得慢一点时，导出不再一直锁到重启。
+
+<details><summary>English</summary>
+
+### Security fix
+
+When an address or a search text looks as if it carries a lot of data away, Ruyi asks you before it sends the request. In 3.1.0 this question came too late in two cases. The request had already left when you were asked, and "do not allow" changed nothing:
+
+- when the model read several things at the same time;
+- when the model started the web request through another tool on its behalf.
+
+Both now wait for your answer. If you tighten the permission while requests are queued, the later ones follow the new permission. Also, one "allow in this thread" for such a request used to let every later web request with data in that thread go out. Now each one asks.
+
+### One thread, one logic
+
+- **One result panel.** Artifacts, changes, "HyperLink works" and undo are the same in both views. A thread that changed its folder still shows its earlier works. If you told a thread to use only one connector, this limits what it may call. Works that exist are still shown.
+- **The steward's column has four pages**: overview, process, artifacts, changes. "Process" is the whole conversation of the thread, as in the workbench, for reading.
+- **One way to talk to a thread.** The program decides what happens when the thread is idle, busy or waiting for your answer, and it is the same in both views. The column takes attachments now, and words you have not sent are one draft in both views.
+- **One way to open a thread**, whether you, the steward or a scheduled task opens it.
+- **"Worth remembering?" appears without an open page**, and in the steward's column too. Only your own words count.
+
+Different on purpose: threads of the steward do not run on Claude Code or Kimi Code; permissions are not loosened while nobody is there; steps of a plan run in order and stop at a failure.
+
+### Backup and restore
+
+**New**
+- "Settings → General → Permissions & safety → Backup and restore" puts chats, memories, attachments, settings and the works of components into one file. You can go on using Ruyi; only the end needs a pause of a few seconds. Every entry is compared after writing. There is no size limit and no restart.
+- A backup can have a password. **Without a password it is not encrypted**, and whoever has the file can read everything in it, including saved model keys.
+- A restore goes into a new folder and does not touch the present data. You decide whether to switch to it, and can take the switch back until you open Ruyi again.
+- "Move back to the usual place" moves data that was restored elsewhere to its normal folder. An interruption loses nothing.
+- "Old copies of the data" lists data that was replaced. The page deletes a copy only if everything in it is in the present data. Settings and keys are not compared, so have a look before you delete.
+
+**Changed**
+- A backup now contains the HyperLink records and the works of components, such as the sound of the local voice. It did not before.
+- If something could not be read, the result says "with gaps" and names them. It no longer says "finished".
+
+### Encrypted work data: please turn it back with this version
+
+The "work data encryption" of the 3.1 previews and candidates is being withdrawn step by step.
+
+- 3.2.0 brings a converter, `Convert-Encrypted-Data.cmd`. "Turn into normal data" on the page "Backup and restore" does the same. The former limit of about 120 MB is gone, and it works when Ruyi does not open. The original is only read. It also opens the recovery packages of earlier versions.
+- Test data encrypted by preview.1, preview.2, preview.4 and rc.14 was converted and compared file by file.
+- **3.3 removes the encryption itself.** If it then finds data that was not converted, Ruyi stops, explains and changes no file. The converter stays in the package for good.
+- The protection before sending and the encryption of model keys are not affected and stay.
+
+### Other improvements
+
+**Less cost**
+- When the network, the task ledger or the task cards changed, messages that had been sent were rewritten, and the provider read the whole conversation behind them again at full price. This no longer happens.
+
+**How a turn ends**
+- The three engines (provider, Claude Code, Kimi Code) share one way to end a turn. If a turn fails or gives no answer, the message itself says so, also after a reload.
+- A turn that was stopped or replaced no longer takes works and results of jobs with it. After a restart they are neither lost nor doubled.
+
+**Components**
+- A component states whether it keeps your words, whether anything leaves the PC, and which version of Ruyi it needs. If versions do not fit, Ruyi says what to update first.
+- With the protection before sending on, speech recognition that runs only on this PC works. It used to be refused. The two recognizers of component manager 0.1.0 need no new installation: Ruyi compares their program files, and the one it starts itself can be used. One that you started by hand does not count.
+
+**Start and close**
+- No background browser stays behind when Ruyi is closed.
+- Opening Ruyi right after closing it waits until the old one is gone and no longer says "already in use".
+- When the column refreshes, the cursor no longer lands on "Allow" by itself, so Enter approves nothing by mistake.
+- If the backup helper is slow to end, exports are no longer locked until a restart.
+
+</details>
+
 ## [3.1.0](docs/release-notes/v3.1.0.md) · Windows x64 · 2026-12-24
 
 3.1 的正式版。下面是相对 RC14 的变化；从 3.0 升级的，先看[发行说明](docs/release-notes/v3.1.0.md)里「升级后默认会变的地方」，其中每天的花费上限提高了。

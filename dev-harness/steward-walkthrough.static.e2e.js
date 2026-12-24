@@ -73,8 +73,9 @@ const ok = (condition, label) => {
       conversation.indexOf('function actionWhyLines'));
     ok(finishReplyRule.length > 0
       && /const opened = executedThreadSessionId\(reply\.actions\);/.test(finishReplyRule)
-      && /focusThread\(opened\);/.test(finishReplyRule),
-      'A8 回合结束、且这一回合真开出了线程就派 steward:focus-thread（宽屏切「现在这一件」，窄屏开抽屉，两者接同一个事件）');
+      && /focusThread\(opened, true\);/.test(finishReplyRule)
+      && /if \(opened\) focusThread\(opened, true\);/.test(conversation) && /focusThread\(sid\);/.test(conversation),
+      'A8 回合结束、且这一回合真开出了线程就派 steward:focus-thread，标明是管家自己换的（3.2：人正写着字就不换；人点的不带这个标）（宽屏切「现在这一件」，窄屏开抽屉，两者接同一个事件）');
   }
 
   /* ── B：W2-2 候选列表开合 ───────────────────────────────────────────────────── */

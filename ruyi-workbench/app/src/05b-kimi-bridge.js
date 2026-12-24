@@ -1142,8 +1142,9 @@ async function handleKimiAcpPermissionRequest(params, context) {
         ? { outcome: { outcome: 'selected', optionId: reject.optionId } }
         : { outcome: { outcome: 'cancelled' } };
     }
-    const explicitSession = !autoEditRequested && decision.scope === 'session'
-      || autoEditFallback && decision.scope === 'session';
+    // "This thread" for a web tool stays with Ruyi. Kimi would never ask again after allow_always, also not for an address that carries data.
+    const webTool = String(toolCall.kind || '').toLowerCase() === 'fetch' || /^(fetchurl|web_?fetch|web_?search)$/i.test(title.replace(/^.+?__/, ''));
+    const explicitSession = decision.scope === 'session' && !webTool && (!autoEditRequested || autoEditFallback);
     const wantedKind = autoEditRequested ? 'allow_once' : (explicitSession ? 'allow_always' : 'allow_once');
     // Exact scope matching is fail-closed for a once decision: never turn a user's one-shot approval into
     // an ACP allow_always merely because that is the only advertised option. A requested session scope may

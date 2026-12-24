@@ -935,11 +935,12 @@ ok(/\.steward-board-pill\.has-icon \{ display: inline-flex;/.test(cssCode)
     'S2 三态只由 syncNow 一处写（hidden ＋ data-collapsed），抽屉不碰它');
   ok(/let openGate = \(\) => true;/.test(drawerCode)
     && /addEventListener\('steward:open-thread', event => \{ if \(openGate\(\)\) openThread\(/.test(drawerCode)
-    && /addEventListener\('steward:focus-thread', event => \{ if \(openGate\(\)\) openThread\(/.test(drawerCode)
+    && /addEventListener\('steward:focus-thread', event => \{ if \(openGate\(\) && !yields\(event\?\.detail\)\) openThread\(/.test(drawerCode)
+    && /if \(!id \|\| drawer\?\.yields\?\.\(event\.detail\)\) return;/.test(boardCode)
     && /setOpenGate: handler =>/.test(drawerCode)
     && /drawer\.setOpenGate\(\(\) => !sideCollapsedActive\(\)\);/.test(boardCode)
     && count(boardCode, /function sideCollapsedActive\(\)/g) === 1,
-    'S3 抽屉两条事件路先过 openGate；门由看板迟绑定注入，判据 sideCollapsedActive 只住看板一处');
+    'S3 抽屉两条事件路先过 openGate；门由看板迟绑定注入，判据 sideCollapsedActive 只住看板一处；管家自己换的线程（auto）两处都让给正在写字、正在决定的人');
   const sideMarkup = html.slice(html.indexOf('id="stewardSide"'), html.indexOf('</aside>', html.indexOf('id="stewardSide"')));
   ok(/<button type="button" id="stewardSideToggleBtn" class="icon-btn steward-side-toggle"/.test(sideMarkup)
     && /<button type="button" id="stewardSideStrip" class="steward-side-strip" hidden><\/button>/.test(sideMarkup)

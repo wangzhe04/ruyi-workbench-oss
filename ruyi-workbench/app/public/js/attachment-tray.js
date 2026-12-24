@@ -127,9 +127,14 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
   }
   // 「＋ 新线程」可能失败或被后一次取代：先记下此刻手上的是哪几个，等那条线程真的成了当前线程，这几个留给原来那条，
   // 这中间新加的归新线程。
+  const captures = new Set();
+  globalThis.document?.addEventListener('ruyi:thread-not-created', () => captures.clear());
   function captureAttachmentCleanup() {
-    const uploads = new Set(pendingUploads), records = new Set(state.attachments);
+    const first = [...captures].find(capture => capture.id === owner);   // 没等建好又按了一次：这中间加的仍归新线程
+    const uploads = new Set(first ? first.uploads : pendingUploads), records = new Set(first ? first.records : state.attachments), mine = { id: owner, records, uploads };
+    captures.add(mine);
     return () => {
+      for (const capture of [...captures]) if (capture.id === mine.id) captures.delete(capture);   // 连同被取代的那几次
       for (const slot of uploads) if (slot.record) records.add(slot.record);
       const newer = { attachments: state.attachments.filter(record => !records.has(record)), uploads: pendingUploads.filter(slot => !uploads.has(slot)) };
       state.attachments = state.attachments.filter(record => records.has(record));
@@ -152,8 +157,7 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
     const list = [...files].filter(Boolean);
     const slots = list.map(file => ({ name: file.name, size: file.size, cancelled: false, owner: to, controller: typeof AbortController === 'function' ? new AbortController() : { abort() {} } }));
     if (to && to !== owner && id) {
-      if (!kept.has(to)) kept.set(to, { attachments: [], uploads: [] });
-      kept.get(to).uploads.push(...slots);
+      keptFor(to).uploads.push(...slots);
     } else pendingUploads.push(...slots);
     state.uploading = pendingUploads.length;
     renderAttachments();
@@ -181,18 +185,27 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
     }
   }
 
-  // 第二处托盘：{ host(), id() }。发出去之后由那一处说哪几个走了。
+  const keptFor = id => { if (!kept.has(id)) kept.set(id, { attachments: [], uploads: [] }); return kept.get(id); };
+  // 附件跟着它们那句话走，与 composer-drafts.js 的 gone / back 同一条规矩：按线程记，不看屏幕上此刻是谁。
+  function filesGone(id, files) {
+    const { attachments } = trayAtHand(id);
+    for (const file of files) { const at = attachments.indexOf(file); if (at >= 0) attachments.splice(at, 1); revokeAttachmentPreview(file); }
+    renderAttachments();
+  }
+  function filesBack(id, files) {
+    if (!id || !files.length) return;
+    const attachments = id === owner ? state.attachments : keptFor(id).attachments;
+    attachments.unshift(...files.filter(file => !attachments.includes(file)));
+    for (const capture of captures) if (capture.id === id) for (const file of files) capture.records.add(file);   // 正在新建线程：它们不是写给新线程的
+    renderAttachments();
+  }
+  // 第二处托盘：{ host(), id() }。
   function trayAt(place) {
     places.push(place);
     return Object.freeze({
       render: renderAttachments, add: uploadFiles, list: id => trayAtHand(id).attachments.slice(), uploading: id => trayAtHand(id).uploads.length,
-      sent(id, files) {
-        const { attachments } = trayAtHand(id);
-        for (const file of files) { const at = attachments.indexOf(file); if (at >= 0) attachments.splice(at, 1); revokeAttachmentPreview(file); }
-        renderAttachments();
-      },
     });
   }
 
-  return Object.freeze({ trayAt, renderAttachments, revokeAttachmentPreview, uploadFiles, captureAttachmentCleanup });
+  return Object.freeze({ trayAt, filesGone, filesBack, renderAttachments, revokeAttachmentPreview, uploadFiles, captureAttachmentCleanup });
 }

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-23T22:25:23.742Z",
+  "generatedAt": "2026-12-24T00:01:31.108Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -1464,6 +1464,7 @@
         "dev-harness\\prefix-stability.e2e.js",
         "dev-harness\\provider-protocol-display.browser.e2e.js",
         "dev-harness\\service-match.browser.e2e.js",
+        "dev-harness\\thread-two-views.browser.e2e.js",
         "dev-harness\\unit\\work-data-setup.test.js"
       ]
     },
@@ -1757,6 +1758,7 @@
         "dev-harness\\theme-default.browser.e2e.js",
         "dev-harness\\thread-arbiter.e2e.js",
         "dev-harness\\thread-batch.e2e.js",
+        "dev-harness\\thread-say-in-flight.browser.e2e.js",
         "dev-harness\\thread-say.browser.e2e.js",
         "dev-harness\\thread-say.e2e.js",
         "dev-harness\\toolbox-discovery.e2e.js",
@@ -3241,7 +3243,6 @@
         "dev-harness\\thread-relay-nested.e2e.js",
         "dev-harness\\thread-relay.browser.e2e.js",
         "dev-harness\\thread-relay.e2e.js",
-        "dev-harness\\thread-say.browser.e2e.js",
         "dev-harness\\thread-two-views.browser.e2e.js",
         "dev-harness\\thread-workspace-concurrency.e2e.js",
         "dev-harness\\thread-workspace-group.browser.e2e.js",
@@ -3296,9 +3297,10 @@
         "dev-harness\\steward-shell-wave1.browser.e2e.js",
         "dev-harness\\steward-walkthrough.static.e2e.js",
         "dev-harness\\thread-memory.browser.e2e.js",
-        "dev-harness\\thread-say.browser.e2e.js",
+        "dev-harness\\thread-say-in-flight.browser.e2e.js",
         "dev-harness\\thread-say.e2e.js",
-        "dev-harness\\tool-audit-r2-steward.e2e.js"
+        "dev-harness\\tool-audit-r2-steward.e2e.js",
+        "dev-harness\\turn-undo.browser.e2e.js"
       ]
     },
     {
@@ -4446,6 +4448,7 @@
         "dev-harness\\media-image-http-lifecycle.e2e.js",
         "dev-harness\\media-resource-profile.e2e.js",
         "dev-harness\\privacy-failure.browser.e2e.js",
+        "dev-harness\\thread-say-in-flight.browser.e2e.js",
         "dev-harness\\unit\\media-image-timing.test.js",
         "dev-harness\\unit\\media-resource-profile.test.js",
         "dev-harness\\work-data-root-authority.e2e.js"
@@ -4467,6 +4470,7 @@
         "dev-harness\\media-image-http-lifecycle.e2e.js",
         "dev-harness\\media-resource-profile.e2e.js",
         "dev-harness\\privacy-failure.browser.e2e.js",
+        "dev-harness\\thread-say-in-flight.browser.e2e.js",
         "dev-harness\\unit\\media-image-timing.test.js",
         "dev-harness\\unit\\media-resource-profile.test.js",
         "dev-harness\\work-data-root-authority.e2e.js"
@@ -4488,6 +4492,7 @@
         "dev-harness\\media-image-http-lifecycle.e2e.js",
         "dev-harness\\media-resource-profile.e2e.js",
         "dev-harness\\privacy-failure.browser.e2e.js",
+        "dev-harness\\thread-say-in-flight.browser.e2e.js",
         "dev-harness\\unit\\media-image-timing.test.js",
         "dev-harness\\unit\\media-resource-profile.test.js",
         "dev-harness\\work-data-root-authority.e2e.js"
@@ -4968,6 +4973,7 @@
         "dev-harness\\thread-relay-nested.e2e.js",
         "dev-harness\\thread-relay.browser.e2e.js",
         "dev-harness\\thread-relay.e2e.js",
+        "dev-harness\\thread-say-in-flight.browser.e2e.js",
         "dev-harness\\thread-say.browser.e2e.js",
         "dev-harness\\thread-say.e2e.js",
         "dev-harness\\thread-switch-race.browser.e2e.js",
@@ -5336,6 +5342,7 @@
         "dev-harness\\thread-relay-nested.e2e.js",
         "dev-harness\\thread-relay.browser.e2e.js",
         "dev-harness\\thread-relay.e2e.js",
+        "dev-harness\\thread-say-in-flight.browser.e2e.js",
         "dev-harness\\thread-say.browser.e2e.js",
         "dev-harness\\thread-say.e2e.js",
         "dev-harness\\thread-switch-race.browser.e2e.js",
@@ -6205,6 +6212,7 @@
         "dev-harness\\steward-drawer.static.e2e.js",
         "dev-harness\\steward-shell-wave1.browser.e2e.js",
         "dev-harness\\unit\\net-errors.test.js",
+        "dev-harness\\unit\\thread-one-entry.test.js",
         "dev-harness\\unit\\work-data-setup.test.js"
       ]
     },
@@ -6291,7 +6299,6 @@
         "dev-harness\\steward-exempt-no-swap.e2e.js",
         "dev-harness\\steward-exempt-shell-send.e2e.js",
         "dev-harness\\steward-inbox.e2e.js",
-        "dev-harness\\thread-say.browser.e2e.js",
         "dev-harness\\thread-say.e2e.js",
         "dev-harness\\unit\\release-audit-w4-gates.test.js",
         "dev-harness\\unit\\work-data-setup.test.js"
@@ -6999,7 +7006,6 @@
         "dev-harness\\thread-commission.browser.e2e.js",
         "dev-harness\\thread-index-visibility.e2e.js",
         "dev-harness\\thread-memory.browser.e2e.js",
-        "dev-harness\\thread-say.browser.e2e.js",
         "dev-harness\\thread-say.e2e.js",
         "dev-harness\\thread-two-views.browser.e2e.js",
         "dev-harness\\unit\\steward-act-buttons.test.js"
