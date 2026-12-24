@@ -57,7 +57,7 @@ The feature descriptions and development counts below track the current source a
 
 **No coding and no command line required.** Once you have a release package (the Full or Slim `Ruyi-<version>-*.zip`):
 
-1. **Extract the whole ZIP first** — do not run anything from the ZIP preview. A short path such as `C:\Ruyi` is recommended; if the extractor complains about long paths, do not choose "Skip".
+1. **Extract the whole ZIP first** — do not run anything from the ZIP preview. A short path in your own user folder is recommended, such as `%USERPROFILE%\RuyiApp` (that is `C:\Users\<your name>\RuyiApp`). Do not put it directly below `C:\`: other users of the computer can change files in a new folder there. If the extractor complains about long paths, do not choose "Skip".
 2. **Double-click `Start-Workbench.cmd`.** The package ships its own Node runtime, so there is nothing to install. With the desktop shell `RuyiDesktop.exe` present it opens in its own window; otherwise it opens in your browser.
 3. **Follow the welcome wizard**: language → engine → model provider → steward model → workspace → safety → done. Complete the steps needed for your chosen engine; enter the provider address and model name before testing the connection.
    - **Local models**: install Ollama or LM Studio, pull a model, and choose it in the wizard — no key needed.
@@ -87,7 +87,7 @@ Most AI tools fall into one of three camps: cloud chat apps (they can only talk)
 |---|---|
 | **One file, zero dependencies** | The backend runtime is a single `app/server.js` (concatenated from the ordered modules in `app/src/`, byte-reproducible) with **zero npm runtime dependencies** — Node built-ins only. The frontend uses framework-free ES modules with no build step. |
 | **128 native tools · 108 ACC tools** | Files, terminal, search, Git, web, Office hand-off, cross-thread history, sub-agent orchestration and steward tools; the optional ACC desktop-control component adds 108 more (screenshot, OCR, UIA, keyboard and mouse, windows, browser, Office, PDF). |
-| **8 templates · 10 roles · tested** | 8 built-in multi-agent workflows and 10 node roles. The repository contains **737 e2e cases** (730 listed in the default regression and 7 opt-in live probes that need a real API or desktop), plus 731 unit suites and 25 ACC smoke groups. Windows CI runs the offline regression, unit tests and the ACC subset that does not require a real desktop. |
+| **8 templates · 10 roles · tested** | 8 built-in multi-agent workflows and 10 node roles. The repository contains **737 e2e cases** (730 listed in the default regression and 7 opt-in live probes that need a real API or desktop), plus 739 unit suites and 25 ACC smoke groups. Windows CI runs the offline regression, unit tests and the ACC subset that does not require a real desktop. |
 
 > Formerly **Win Claude Workbench**, renamed **Ruyi** at v0.8 — partly for trademark caution, partly because an old system prompt made provider models introduce themselves as "Claude". *Ruyi* (如意) means "as you wish"; the mark is a blue-and-white *ruyi* cloud motif.
 
@@ -470,7 +470,7 @@ On the upstream O×P×S score Hermes leads with 79.6 and Ruyi follows with 75.7;
 
 ## Deployment: offline packages, intranets and running from source
 
-**Offline packages (recommended)**: get Full or Slim from the [release page](https://github.com/wangzhe04/ruyi-workbench-oss/releases/latest), extract completely to a short path such as `C:\Ruyi`, then run `Start-Workbench.cmd` or `RuyiDesktop.exe`. Choose Full for desktop control and OCR, or Slim for a smaller download covering chat, files and scripts. Configure a model separately. Both packages include Node and the local semantic model; local search needs the [Microsoft Visual C++ v14 x64 runtime](https://aka.ms/vc14/vc_redist.x64.exe).
+**Offline packages (recommended)**: get Full or Slim from the [release page](https://github.com/wangzhe04/ruyi-workbench-oss/releases/latest), extract completely to a short path in your user folder such as `%USERPROFILE%\RuyiApp`, then run `Start-Workbench.cmd` or `RuyiDesktop.exe`. Choose Full for desktop control and OCR, or Slim for a smaller download covering chat, files and scripts. Configure a model separately. Both packages include Node and the local semantic model; local search needs the [Microsoft Visual C++ v14 x64 runtime](https://aka.ms/vc14/vc_redist.x64.exe).
 
 To build your own package:
 
@@ -483,7 +483,7 @@ To build your own package:
 
 The output lands in `dist\` and contains a Node runner, `Start-Workbench.cmd` and `README-START-HERE.txt` to read before extracting. A Full package verifies and registers ACC on first launch and uses a fast check afterwards; the bundled Python is preferred, with no dependence on the target's Python or earlier installs. A package named Full must pass every gate — CPython 3.12, importable OCR projections, every ACC runtime file covered by the SHA-256 manifest — or the packager refuses to build it. A single-file `Ruyi.exe` is also possible. See [Offline Deployment](ruyi-workbench/docs/OFFLINE_DEPLOYMENT_EN.md) and the [Administrator Guide](ruyi-workbench/docs/manuals/ADMIN-GUIDE_EN.md).
 
-> The Full package contains deep Chromium and WinSDK folders: **extract the whole package to a short path** such as `C:\Ruyi`. If the extractor reports paths that are too long, do not choose "Skip" — ACC's integrity check would then reject the desktop-control component (the base workbench still starts and shows recovery steps).
+> The Full package contains deep Chromium and WinSDK folders: **extract the whole package to a short path** such as `%USERPROFILE%\RuyiApp`. If the extractor reports paths that are too long, do not choose "Skip" — ACC's integrity check would then reject the desktop-control component (the base workbench still starts and shows recovery steps).
 
 **Intranets**: point the model endpoint at an internal vLLM / Ollama / one-api gateway, and switch search off or at an internal SearXNG. The workbench itself needs no outside access.
 
@@ -511,7 +511,7 @@ Set `RUYI_HOME` to the original data root and close its old instance before runn
 - **Major versions**: download the new full package, **extract it to a new folder**, close the old version and start from the new folder. The data directory lives outside the install folder and migrates automatically on first launch. Back it up before upgrading, together with the folder `<data directory>-components` beside it if there is one, and keep the old installation; restore both the old installation and the pre-upgrade data backup if you need to roll back. The migration center can also detect the old install and repoint your configurations to the new one.
 - **Backup and restore (from 3.2)**: Settings → General → Permissions & safety → Backup and restore saves threads, memory, attachments, settings and works of components into one file and compares every entry after writing. A restore goes into a new folder and does not touch the present data. Without a password the file is not encrypted, and it contains the model keys. Project folders are not included. See [chapter 11 of the user guide](ruyi-workbench/docs/manuals/USER-GUIDE_EN.md#11-backup-and-restore).
 - **Incremental overlay packages**: patch the same version only; the pre-check refuses packages for a different version. See [`ruyi-workbench/tools/APPLY-OVERLAY.md`](ruyi-workbench/tools/APPLY-OVERLAY.md).
-- **Upgrading to 3.1**: exit the old version, back up the data directory (by default `%USERPROFILE%\.ruyi-workbench`), check the ZIP against the attached SHA256SUMS, extract to a new short path such as `C:\Ruyi31` and double-click `Start-Workbench.cmd`. To roll back, exit the new version, save the upgraded data separately and restore a copy of the pre-upgrade backup for the old version. Do not let the old version open the upgraded data directly.
+- **Upgrading to 3.1**: exit the old version, back up the data directory (by default `%USERPROFILE%\.ruyi-workbench`), check the ZIP against the attached SHA256SUMS, extract to a new short path such as `%USERPROFILE%\RuyiApp31` and double-click `Start-Workbench.cmd`. To roll back, exit the new version, save the upgraded data separately and restore a copy of the pre-upgrade backup for the old version. Do not let the old version open the upgraded data directly.
 - **Known limitations of 3.2**: session search can miss the right passage; changing provider and protocol was tested for real only with DeepSeek; nothing was tested on a freshly installed Windows or with an NVIDIA card; automatic memory is more careful and adds nothing more often across languages; work data encryption is being withdrawn and leaves in 3.3, so turn encrypted data back with the converter of this version; HyperLink motion generation and speech recognition depend on components that are installed and authorized separately, and third-party media services may charge. See the [release notes](docs/release-notes/v3.2.0_EN.md).
 
 ### Data directory and configuration
@@ -561,7 +561,7 @@ In the data directory (default `~/.ruyi-workbench`, changeable with `RUYI_HOME`)
 
 <details><summary><b>The extractor says paths are too long?</b></summary>
 
-Extract to a short path such as `C:\Ruyi` and try again — do not choose "Skip". If you already skipped, the base workbench still starts; desktop control is rejected by the integrity check with recovery steps.
+Extract to a short path such as `%USERPROFILE%\RuyiApp` and try again — do not choose "Skip". If you already skipped, the base workbench still starts; desktop control is rejected by the integrity check with recovery steps.
 </details>
 
 <details><summary><b>Local semantic search and memory do not seem to work?</b></summary>

@@ -1018,3 +1018,6 @@ semantic/both 两色;150 U5),其余各层逐字未动。算法自证:只把 stew
 // 与 css/views/chat-shell.css（任务条停更态、带按钮的提示条）。将这两层替回 HEAD 复现前值 eb27bf72…（算法自证已做）。D51 和 F3 均已按新值重钉。
 // 右栏抽屉档（≤1180）：css/layout.css 加一条 `.app-shell .tool-pane { bottom: var(--side-clear, 0px) }`，抽屉只盖到输入区上沿。
 // 前值 ff89dec0…（算法自证未单独做：只加了这一条规则，其余各层未动）。
+// rc.14：HyperLink 作品页的模块与 3D 播放器、右下角处理权限的小窗、管家按线程分组的按钮、步骤折叠、配音与确认面板。改了 17 层：
+// components/chat-composer.css、components/chat-primitives.css、components/onboarding.css、components/tool-pane.css、layout.css、states/chat-live.css、themes/ui-modes.css、views/background-tray.css、views/chat-narrative.css、views/chat-shell.css、views/hyperlink.css、views/prompt-dock.css、views/steward-board.css、views/steward-conversation.css、views/steward-shell.css、views/workbench.css、views/workspace.css。
+// 将这些层替回 HEAD 复现前值 746c61ed…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。

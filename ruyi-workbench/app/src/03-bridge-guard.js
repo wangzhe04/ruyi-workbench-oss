@@ -557,7 +557,7 @@ function isSensitiveDataPath(p) {
   // 【有意不进】checkpoints/:检查点的 before 快照内容本来就是模型自己改过的文件(用户让模型「看一下改之前长什么样」是合法读),
   // 且只在写侧受保护(WRITE_PROTECTED_DATA_DIRS);unit/write-guard-autoload.test.js 钉着「检查点内容仍可 file_read」。
   const names = ['config.json', 'runtime.json', 'sessions', 'memory', 'usage', 'logs', 'generated', 'agent-runs', 'hyperlink',
-    'steward', 'missions', 'scheduler', 'migrations', 'engine-transcripts.json', 'credential-vault-v1.json', 'credential-import-v1.json', 'mcp-consumers-v1.json', 'privacy-scopes', 'external-bot-credentials.json', 'external-bots', 'desktop', 'gemma2-resident-owners', 'work-data-key-v1.json', 'key-rewrap-backups', 'locked-from-backup', 'locked-from-backup-2', 'locked-from-backup-3', 'not-converted'];
+    'steward', 'missions', 'scheduler', 'migrations', 'engine-transcripts.json', 'credential-vault-v1.json', 'credential-import-v1.json', 'mcp-consumers-v1.json', 'privacy-scopes', 'external-bot-credentials.json', 'external-bots', 'desktop', 'gemma2-resident-owners', 'work-data-key-v1.json', 'key-rewrap-backups', 'locked-from-backup', 'locked-from-backup-2', 'locked-from-backup-3', 'not-converted', 'kimi-mcp-sync.json'];
   // 3.0:迁移后旧目录名是指回数据根的联接(00-boot dataRootAliases),经它的词法路径同样要命中。
   const bases = [...new Set([root, ...(_dataRootReal ? [_dataRootReal] : []), ...dataRootAliases(),
     ...(typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guardRoots ? WorkDataRootHooks.guardRoots(p) : []),
@@ -702,6 +702,23 @@ function isAutoLoadedLaunchConfigPath(p) {
   }
   return false;
 }
+// The folder a release was unpacked to. Ruyi runs these files as the user at the next start, and the folder may lie inside the workspace
+// (%USERPROFILE%\RuyiApp in the user folder). Meant are the folders of a package (tools/package-offline.ps1) and files that can run or be
+// loaded directly in it. A folder of the user in there, a document and the data folder stay open. Only a release brings node.exe or is
+// one exe: in a checkout of the source the program is the project itself.
+const PROGRAM_FOLDERS = Object.freeze(['app', 'components', 'config', 'converter', 'docs', 'mcp', 'resources', 'runtime', 'semantic-runtime', 'tools', '.overlay-backups']);
+let programRoots = null;
+function isProgramFilePath(p) {
+  if (!programRoots) {
+    const root = path.resolve(externalRoot());
+    programRoots = isPkg() || fs.existsSync(path.join(root, 'runtime', 'node', 'node.exe')) ? [root] : [];
+    try { if (programRoots.length) programRoots.push(fs.realpathSync.native(root)); } catch { /* the plain path has to do */ }
+  }
+  const root = p ? programRoots.find(at => pathWithinRoot(p, at)) : '';
+  if (!root || [dataRoot(), _dataRootReal].some(at => at && at !== root && pathWithinRoot(p, at))) return false;
+  const parts = path.relative(root, p).split(path.sep), first = parts[0].replace(/:.*$/, '').replace(/[. ]+$/, '');   // as in isSensitiveDataPath
+  return PROGRAM_FOLDERS.includes((first || parts[0]).toLowerCase()) || parts.length === 1 && (!first || /\.(?:exe|dll|com|cmd|bat|ps1|psm1|vbs|m?js|cjs|json|node|lnk|config|manifest|local|ini|pyd?|pth)$/i.test(first));
+}
 // v1.0.2-S3: shared allowed-root guard for the file endpoints (/api/file/preview borrows the inline version;
 // /api/file/reveal uses this). Resolves BOTH the target and every root via fs.realpath (symlink-agnostic) —
 // a symlink inside an allowed root but pointing outside must NOT pass. Returns {ok, code?, error?, absPath?}:
@@ -789,8 +806,15 @@ const AUTOEXEC_DENYLIST = [
   // 走查 W1·F2:子模块 / 链接工作树的 git 目录不在 .git 的直接子项下,而在 .git/modules/<名字,名字里可以有斜杠>/ 与 .git/worktrees/<id>/ ——
   // 它们各带一套 hooks/ 与 config(.worktree)。上面 .git/hooks/、.git/config 两条只认 .git 的直接子项,可写的 hook 或
   // core.hooksPath 就从这里绕过去(子模块里一次 git commit 即触发)。按段匹配,嵌套子模块(modules/a/modules/b/)也在内。
-  /(^|[\\/])\.git[\\/]modules[\\/](?:[^\\/]+[\\/])*(?:hooks[\\/]|config(?:\.worktree)?$)/i,
-  /(^|[\\/])\.git[\\/]worktrees[\\/][^\\/]+[\\/](?:hooks[\\/]|config(?:\.worktree)?$)/i,
+  // 链接工作树里的子模块在 .git/worktrees/<id>/modules/<名字>/,同一条管。
+  /(^|[\\/])\.git[\\/](?:modules|worktrees)[\\/](?:[^\\/]+[\\/])*(?:hooks[\\/]|config(?:\.worktree)?$)/i,
+  // git 还会从这些文件得知「设置在别处」或「接下来运行什么」(gitrepository-layout、git-rebase、git-fetch 的 REMOTES 一节):commondir 换掉整份 config 与
+  // hooks;worktrees/<id>/gitdir 说工作树在哪;objects/info/alternates 借用别处的对象;变基未完时 git-rebase-todo 里的 exec 行会被执行,strategy 与 sequencer/opts 里的合并策略名会当成程序启动;
+  // remotes/ 与 branches/ 是旧式的远端地址。info/attributes 不在内:它和 .gitattributes 一样只能点名 config 里已有的过滤器。
+  /(^|[\\/])\.git[\\/](?:(?:modules|worktrees)[\\/](?:[^\\/]+[\\/])*)?(?:commondir|gitdir|objects[\\/]info[\\/]alternates|rebase-merge[\\/](?:git-rebase-todo|strategy)|sequencer[\\/]opts)$/i,
+  /(^|[\\/])\.git[\\/](?:remotes|branches)[\\/]/i,
+  // 文件 .git 本身(链接工作树、子模块):里面一行 gitdir: 就把整个 git 目录换成别处的。
+  /(^|[\\/])\.git$/i,
   // 安全走查 S4:用户级【自启动 / 登录即执行 / 全局信任配置】落点。auto / bypass 宽写 + 出厂「家目录就是工作区」时,一次 file_write
   // 就能在这些位置留下下次登录 / 下次开终端 / 下次开 agent CLI 就替攻击者执行或改写提示词的东西。这里是【形状】判据(与路径在
   // 不在家目录下无关,Windows 形:大小写不敏感、\ / 都认,调用方已按 abs 与 realpath 各判一遍);必须挂在用户家目录根下才算的那批
@@ -1300,6 +1324,10 @@ async function guardFileToolPath(rawPath, ctx, opts) {
       logEvent({ kind: 'workspace_boundary', tool, op: 'write', decision: 'deny-protected-data', pathLen: abs.length });
       return { ok: false, code: 'not-allowed', error: '该路径属于应用内部数据(MCP 连接器/工作流/检查点/定时任务等),已禁止文件工具写入' };
     }
+    if (isProgramFilePath(abs) || isProgramFilePath(real)) {
+      logEvent({ kind: 'workspace_boundary', tool, op: 'write', decision: 'deny-program', pathLen: abs.length });
+      return { ok: false, code: 'not-allowed', error: '这是如意自己的程序文件,不能用文件工具写入、移动或删除。请把文件放到别的文件夹。 / This file belongs to the Ruyi program; the file tools do not write, move or delete it. Use another folder.' };
+    }
     const normAbs = normalizeAutoexecPath(abs);
     const normReal = normalizeAutoexecPath(real);
     if (AUTOEXEC_DENYLIST.some(re => re.test(normAbs) || re.test(normReal)) || isAutoLoadedLaunchConfigPath(abs) || isAutoLoadedLaunchConfigPath(real)) {
@@ -1539,8 +1567,21 @@ async function bridgedReadPathGate(bridgedName, args, ctx) {
     }
     const g = await guardFileToolPath(raw, ctx, { tool: bare, write: false });
     if (!g.ok) return { ok: false, error: g.error, code: g.code, path: raw };
+    if (!isDesktopComponentTool(bridgedName, ctx?.config || await readConfig().catch(() => null))) continue;
+    // These tools read something that is there, under the name that was checked: they open a name with dots or spaces at its end
+    // without them, and a colon behind it names a part of the file. Node reads such a name as it is written.
+    const other = process.platform === 'win32' && raw.replace(/^\\\\[?.]\\/, '').replace(/^[A-Za-z]:/, '').split(/[\\/]/).some(part => /[. ]$|:/.test(part) && !/^\.\.?$/.test(part));
+    if (other || !await fsp.lstat(raw).then(() => true, () => false)) {
+      return { ok: false, code: 'not_found', error: '没有叫这个名字的文件或文件夹', path: raw, hint: 'Check the path with file_list or glob. Write the full name, without dots or spaces at its end and without a colon behind it.' };
+    }
   }
   return null;
+}
+// A tool of the desktop component, also when the user added it under a name of his own (04 knows such an entry by its command). Any other
+// connector may read a disk of its own: in a container, in WSL, on another computer.
+function isDesktopComponentTool(bridgedName, config) {
+  const name = String(bridgedName || '').replace(/^mcp__/, ''), server = sanitizeServerId(name.slice(0, Math.max(0, name.lastIndexOf('__'))));
+  return server === 'ai_computer_control' || (Array.isArray(config?.externalMcpServers) ? config.externalMcpServers : []).some(entry => entry && sanitizeServerId(entry.id) === server && isEquivalentDesktopAccServer(entry));
 }
 // v2.7 (workspace permissions): exec gate. A configured workspace with execute === false denies the exec-tier
 // command/shell tools (powershell_run / script_run / shell_*) when their effective cwd resolves inside it.

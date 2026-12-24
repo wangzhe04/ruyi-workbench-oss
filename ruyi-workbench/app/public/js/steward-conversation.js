@@ -20,7 +20,7 @@ import { icon } from './icons.js';
 import { attachStewardDeliveryPanel, invalidateStewardDeliveryPanels } from './steward-delivery.js';
 // 33 号文 §4：stewardShortTitle 与 STEWARD_TITLE_MAX 搬去 util.js（无状态格式化叶子）—— 两个壳
 // 共用同一份截短口径，且 2.0 侧不必为了一个纯字符串函数 import 本模块（1481 行）。函数体逐字未改。
-import { stewardShortTitle, chatProviders, CONFIG_CHANGED_EVENT } from './util.js';   // chatProviders:兜底取端点时不把只做语音的服务商当对话端点
+import { stewardShortTitle, chatProviders, toastKeptCopies, CONFIG_CHANGED_EVENT } from './util.js';   // chatProviders:兜底取端点时不把只做语音的服务商当对话端点
 // 121-K6b（34 号文 §13.3 ①）：新任务的验收里程碑生产者。全仓只有这一份（thread-facts.js 是纯函数
 // 叶子，零 DOM 零 fetch），本文件只在「这一回合真开出了一条新线程」那一刻调它一次。
 import { dispatchAcceptanceMilestones, focusThreadFor, threadShownTitle } from './thread-facts.js';   // 124 还债④：焦点线程的判据与看板同一份（§8.5 ④）
@@ -1458,8 +1458,9 @@ export function createStewardConversation({
     return id;
   }
   // auto：不是人点的，是管家这一轮开／续了它。人正在别的线程里写字或做决定时，右栏不跟过去（steward-drawer.js yields），卡头上有「打开」。
-  function focusThread(sessionId, auto = false) {
-    const detail = { sessionId: String(sessionId || ''), auto };
+  // asked：人点了要看这一条，右栏是滑出层的宽度（1000–1180）里看板替他滑出来；把话交给线程也走这里，那不是要看它，不带。
+  function focusThread(sessionId, auto = false, asked = false) {
+    const detail = { sessionId: String(sessionId || ''), auto, asked };
     try { doc().dispatchEvent(new CustomEvent(STEWARD_FOCUS_THREAD_EVENT, { detail })); } catch { /* 同上 */ }
   }
 
@@ -1469,7 +1470,7 @@ export function createStewardConversation({
   function attachSource(row, source) {
     if (!row || !source || !source.sessionId) return null;
     const label = t('stewardShell.chat.fromThread', { title: stewardShortTitle(source.title || source.sessionId) });
-    const chip = button('steward-source', label, () => focusThread(source.sessionId));
+    const chip = button('steward-source', label, () => focusThread(source.sessionId, false, true));
     chip.setAttribute('aria-label', label);
     chip.dataset.sessionId = source.sessionId;
     const say = row.querySelector('.steward-say');
@@ -2436,7 +2437,7 @@ export function createStewardConversation({
           || t('stewardShell.chat.errGeneric', { error: stewardPlainReason(stewardErrorText(rewound && rewound.error), t) }));
         return false;
       }
-      filesReverted = Array.isArray(rewound.filesReverted) ? rewound.filesReverted.length : 0;
+      filesReverted = Array.isArray(rewound.filesReverted) ? rewound.filesReverted.length : 0; toastKeptCopies(rewound.filesReverted);
     } catch (error) {
       showActProblem(actsRow, stewardActErrorMessage(error, t) || t('stewardShell.chat.errGeneric', { error: stewardPlainReason(stewardErrorText(error), t) }));
       return false;

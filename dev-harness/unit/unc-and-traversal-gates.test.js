@@ -258,7 +258,7 @@ describe('S7 · 敏感名单两份一致(03 isSensitiveDataPath 与 11 sensitive
   it('每个敏感名字:文件工具判敏感,rg 的排除 glob 也有它(改一份忘了另一份就红)', () => {
     let J;
     try { J = loadServerInternals(['isSensitiveDataPath', 'sensitiveGlobsForRg']); } catch (e) { if (e instanceof ReferenceError) return; throw e; }   // 同一进程里再 load 一份只为取这两个纯函数(状态无关)
-    const NAMES = ['config.json', 'runtime.json', 'sessions', 'memory', 'usage', 'logs', 'generated', 'agent-runs', 'steward', 'missions', 'scheduler', 'migrations', 'engine-transcripts.json', 'desktop', 'gemma2-resident-owners'];
+    const NAMES = ['config.json', 'runtime.json', 'sessions', 'memory', 'usage', 'logs', 'generated', 'agent-runs', 'steward', 'missions', 'scheduler', 'migrations', 'engine-transcripts.json', 'desktop', 'gemma2-resident-owners', 'kimi-mcp-sync.json'];
     const globs = J.sensitiveGlobsForRg(home);
     const miss = NAMES.filter(n => !J.isSensitiveDataPath(path.join(dataRootDir, n)) || !globs.includes('!/.ruyi-workbench/' + n));
     assert.deepEqual(miss, [], '两份名单不一致或漏名字');
@@ -276,6 +276,24 @@ describe('S7 · 敏感名单两份一致(03 isSensitiveDataPath 与 11 sensitive
     assert.equal(J.isSensitiveDataPath(path.join(path.dirname(dataRootDir), 'ordinary-sibling', 'a.txt')), false);
     assert.ok(J.sensitiveGlobsForRg(home).includes('!/.ruyi-work-data-rehearsal-*'), 'rg 从数据根父目录搜也排除演练目录');
     assert.ok(J.sensitiveGlobsForRg(path.dirname(home)).includes('!/' + path.basename(home) + '/.ruyi-work-data-rehearsal-*'), 'rg 从更上层搜同样排除');
+  });
+});
+
+describe('S7 · 接管 Kimi 连接器时留下的原条目(kimi-mcp-sync.json)', () => {
+  const file = path.join(dataRootDir, 'kimi-mcp-sync.json'), KEY = 'made-up-kimi-key-0123456789';
+  it('file_read / file_search / archive_zip 都拿不到里面的密钥;如意自己照常读写', async () => {
+    fs.writeFileSync(file, JSON.stringify({ managedIds: ['x'], previous: { x: { command: 'x', env: { KEY } } } }));
+    try {
+      const ctx = ctxFor(ws, 'bypass', { allowOutsideWorkspace: true });
+      const read = await I.toolCall('file_read', { path: file }, ctx);
+      assert.equal(read.ok, false, dump(read).slice(0, 200));
+      const found = await I.toolCall('file_search', { root: home, pattern: 'made-up-kimi-key|managedIds', maxResults: 100 }, ctx);
+      assert.equal(found.ok, true, dump(found).slice(0, 200));
+      const zip = path.join(ws, 'kimi.zip'), packed = await I.toolCall('archive_zip', { paths: [dataRootDir], dest: zip }, ctx);
+      assert.equal(packed.ok, true, dump(packed).slice(0, 200));
+      assert.ok(!fs.readFileSync(zip).toString('latin1').includes('kimi-mcp-sync.json'));
+      for (const answer of [read, found]) assert.ok(!dump(answer).includes(KEY) && !/kimi-mcp-sync\.json:|"path":"[^"]*kimi-mcp-sync/.test(dump(answer.matches || '')), dump(answer).slice(0, 300));
+    } finally { fs.rmSync(file); fs.rmSync(path.join(ws, 'kimi.zip'), { force: true }); }
   });
 });
 
