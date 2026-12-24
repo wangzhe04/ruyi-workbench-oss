@@ -8521,7 +8521,8 @@
           "provider": "00-boot.js",
           "symbol": "dataRootAliases",
           "kinds": [
-            "call"
+            "call",
+            "read"
           ]
         },
         {

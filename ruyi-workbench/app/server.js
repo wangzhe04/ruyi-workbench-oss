@@ -55601,7 +55601,7 @@ function kimiAcpSearchControlPlaneInside(candidate, dataInfo) {
   if (!dataInfo || dataInfo.unavailable) return null;
   const work = typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guardRoots ? WorkDataRootHooks.guardRoots(candidate) : [];
   const former = typeof DataBackupHooks !== 'undefined' ? DataBackupHooks : {};
-  const roots = [dataInfo.lexical, dataInfo.canonical, ...dataRootAliases(), ...work, ...(former.guardRoots ? former.guardRoots() : [])].filter(Boolean).map(root => path.resolve(root));
+  const roots = [dataInfo.lexical, dataInfo.canonical, ...(typeof dataRootAliases === 'function' ? dataRootAliases() : []), ...work, ...(former.guardRoots ? former.guardRoots() : [])].filter(Boolean).map(root => path.resolve(root));
   const named = [...roots.flatMap(root => [root, root + '-components', path.join(root, '.work-data')]), ...(former.guardFolders ? former.guardFolders() : [])];
   const folders = [...new Set(named.flatMap(folder => { try { return [folder, fs.realpathSync.native(folder)]; } catch { return [folder]; } }))];
   if (folders.some(folder => kimiAcpSearchPathEqual(folder, candidate)) || roots.some(root => kimiAcpSearchWithin(candidate, path.join(root, '.work-data')))) return null;
