@@ -40,7 +40,7 @@ function compound(text) {
   const tests = [];
   for (let rest = text; rest;) {
     const hit = TOKENS.map(([re, make]) => [re.exec(rest), make]).find(([m]) => m);
-    if (!hit) throw new Error('page-dom: selector not supported: ' + text);
+    if (!hit) throw new Error('page-in-memory: selector not supported: ' + text);
     tests.push(hit[1](hit[0])); rest = rest.slice(hit[0][0].length);
   }
   return (node, scope) => tests.every(test => test(node, scope));
@@ -97,6 +97,7 @@ function installPage({ lang = 'en-US', width = 1440, height = 900 } = {}) {
     }
     get ownerDocument() { return document; }
     get children() { return this.childNodes.filter(node => node.nodeType === 1); }
+    get options() { return this.querySelectorAll('option'); }
     get firstChild() { return this.childNodes[0] || null; }
     get lastChild() { return this.childNodes[this.childNodes.length - 1] || null; }
     get parentElement() { return this.parentNode; }

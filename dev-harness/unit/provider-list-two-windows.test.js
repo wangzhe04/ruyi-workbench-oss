@@ -3,7 +3,7 @@
 // A window that has been open for a while does not know what another window added, so it asks before it sends.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { installPage } = require('../lib/page-dom');
+const { installPage } = require('../lib/page-in-memory');
 
 const page = installPage();
 const provider = (id, over = {}) => ({ id, label: id, type: 'openai-compat', baseUrl: `https://${id}.example/v1`, apiKey: '••••' + id, model: 'one', models: ['one', 'two'], ...over });

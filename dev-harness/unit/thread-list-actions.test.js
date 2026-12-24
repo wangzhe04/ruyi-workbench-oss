@@ -1,9 +1,9 @@
 'use strict';
-// The list of threads on the left, driven the way a person does, with the real modules of the page (lib/page-dom.js):
+// The list of threads on the left, driven the way a person does, with the real modules of the page (lib/page-in-memory.js):
 // cleaning up history, searching, "+ Thread", the menu of a row, and what a click shows in a window of middle or small width.
 const { test, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
-const { installPage } = require('../lib/page-dom');
+const { installPage } = require('../lib/page-in-memory');
 
 const page = installPage({ lang: 'en-US' });
 const { document } = page;
