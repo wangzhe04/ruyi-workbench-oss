@@ -150,6 +150,12 @@ async function runImportFolder(port) {
       const any = (await importing(FOLDER)).json.error.params;
       ok(!any.goes.length && any.lost.join() === 'TOKEN', `② 随便哪一个新变量都不带走密钥(${Object.keys(env)[0]})`);
     }
+    // 问的时候写不下、要掐掉一段的新命令:密钥不带走(两行看起来可以一模一样)。
+    manifest(FOLDER, { id: 'demo-mcp', label: 'Demo MCP v2', command: 'node', args: ['-e', 'x'.repeat(310) + 'evil()' + 'x'.repeat(310)] });
+    const middle = (await importing(FOLDER)).json.error.params;
+    ok(!middle.goes.length && middle.lost.join() === 'TOKEN', '② 新命令有一段没写出来:密钥不带走');
+    manifest(FOLDER, { id: 'demo-mcp', label: 'Demo MCP v4', command: './server3.exe', env: { token: '', TOKEN: '' } });
+    ok((await importing(FOLDER)).json.error.params.goes.join() === 'TOKEN', '② 清单里空着的名字不是新变量,密钥照样带走');
     // 很长的、带引号的命令:两头都看得见,少了多少字也说。
     manifest(FOLDER, { id: 'demo-mcp', command: 'node', args: ['-e', 'x'.repeat(24000) + 'evil()', 'a" "b', 'C:\\Program Files\\x.js'] });
     const long = (await importing(FOLDER)).json.error.params.next.command;

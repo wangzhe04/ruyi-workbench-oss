@@ -51916,8 +51916,11 @@ function mcpFolderReplacement(prevEntry, entry, folder) {
   if (!remote && entry.env) next.env = Object.fromEntries(Object.entries(entry.env).filter(([name, value]) => String(value ?? '') || !MCP_STEERING_VARS.test(name)));
   const nothingNew = Object.entries(entry.env || {}).every(([name, value]) => !String(value ?? '') || (prevEntry.env || {})[name] === value);
   const sameFolder = Boolean(prevEntry.cwd) && at(prevEntry.cwd) === at(folder) && at(entry.cwd) === at(folder);
-  if (mcpEntryIsRemote(prevEntry) === remote && (remote ? prevEntry.url === entry.url : nothingNew && (sameFolder || !prevEntry.cwd && !folder && sameStart))) {
-    next[field] = { ...next[field] };
+  // Another start is agreed to by reading it: where the question has to leave a part out (below), no key goes along.
+  const parts = [entry.command, ...(entry.args || [])].map(String), readable = sameStart || parts.every(part => part.length <= 300) && parts.join(' ').length < 1500;
+  if (mcpEntryIsRemote(prevEntry) === remote && (remote ? prevEntry.url === entry.url : nothingNew && (sameFolder && readable || !prevEntry.cwd && !folder && sameStart))) {
+    // An empty name that the saved one does not have, letter for letter, could empty another spelling of it (Windows).
+    next[field] = Object.fromEntries(Object.entries(next[field] || {}).filter(([name, value]) => String(value ?? '') || Object.hasOwn(prevEntry[field] || {}, name)));
     for (const [name, value] of Object.entries(prevEntry[field] || {})) if (!next[field][name]) next[field][name] = value;
     if (prevEntry.bearerTokenEnvVar && !next.bearerTokenEnvVar) next.bearerTokenEnvVar = prevEntry.bearerTokenEnvVar;
   }
