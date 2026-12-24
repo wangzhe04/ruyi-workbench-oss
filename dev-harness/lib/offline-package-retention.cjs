@@ -1,7 +1,7 @@
 'use strict';
 // Keep original ChildProcess/provider-startup owners after a caller's close
 // deadline. This never reacquires a PID or declares descendant kernel closure.
-const { knownCleanup } = require('./external-bots-c2/actual-http-fixture.cjs');
+const { knownCleanup } = require('./held-child.cjs');
 const retained = new Set();
 function ownersClosed(actors, provider) {
   return actors.every(row => knownCleanup(row)) && (!provider || provider.snapshot().closeStatus === 'closed');

@@ -626,32 +626,12 @@
       "note": "W2 迁移中心(56 号文 §3):从 Claude Code / Codex / Kimi 导入(指令文件→核心记忆、MCP、技能)与老版本如意→当前包(登记表+各处配置里的绝对路径认老包、备份后改写、按日志撤销、只移进回收站)。零入边(13b 路由经 00-boot 的 MigrationHooks 迟绑定),故不进任何环"
     },
     {
-      "file": "13v-external-channel-protocols.js",
-      "note": "External QQ/Feishu signed protocol normalization; pure built-in crypto helpers"
-    },
-    {
-      "file": "13x-external-channel-delivery.js",
-      "note": "Single bounded official QQ/Feishu reply delivery, explicit sent/failed/unknown outcomes"
-    },
-    {
       "file": "13y-external-bot-credentials.js",
       "note": "Bounded Windows DPAPI bot credential vault with explicit env precedence and credential revision CAS"
     },
     {
-      "file": "13z-external-bot-discovery.js",
-      "note": "Owner-initiated fixed official-host Feishu identity probe, bounded and never persisted"
-    },
-    {
       "file": "13ab-privacy-api.js",
       "note": "81-P2: token-authenticated security settings and recovery API"
-    },
-    {
-      "file": "13w-external-bots.js",
-      "note": "Opt-in owner remote control with durable inbox, execution and reply delivery worker"
-    },
-    {
-      "file": "13w1-external-remote-views.js",
-      "note": "C1 private typed source/protected view and volatile offer preparation; no public ingress or decision authority"
     },
     {
       "file": "13ac-mcp-consumer.js",

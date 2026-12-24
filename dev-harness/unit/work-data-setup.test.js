@@ -158,7 +158,7 @@ test('real inspect reads bound manifest and bounded raw config without any readC
 test('actual router checks auth first and holds a GET with hidden writes inside admission across awaits',async()=>{
  const f=fixture(),raw=fs.readFileSync(sourceFile('13-http-router.js'),'utf8'),held=deferred();let authorized=false,reads=0,responses=0;
  const context={DataBackupHooks:{},WorkDataSetupHooks:f.api,WorkDataMaintenanceHooks:f.m,authorizeRoute:()=>authorized?null:'missing or invalid workbench token',apiFailure:(code,_data,_message,status)=>({code,status}),json:(body,status=200)=>({body,status}),send:()=>{responses++;},
-  InternalMcpHooks:{},MemoryCliHooks:{},ExternalBotHooks:{},readConfig:async()=>{reads++;await held.promise;return{};},URL,getCapabilities:async()=>({ok:true})};
+  InternalMcpHooks:{},MemoryCliHooks:{},readConfig:async()=>{reads++;await held.promise;return{};},URL,getCapabilities:async()=>({ok:true})};
  const run=vm.runInNewContext(functionBlock(raw,'handleApi')+'\nhandleApi',context),req={method:'GET',url:'/api/capabilities',headers:{}};
  await run(req,{},'/api/capabilities');assert.equal(reads,0);assert.equal(responses,1);authorized=true;const old=run(req,{},'/api/capabilities');await until(()=>reads===1);const lease=f.m.begin();
  await assert.rejects(run(req,{},'/api/capabilities'),/busy/);assert.equal(reads,1);let idle=false;const wait=lease.idle().then(()=>{idle=true;});await tick();assert.equal(idle,false);held.resolve();await old;await wait;assert.equal(responses,2);lease.resume();

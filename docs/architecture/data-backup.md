@@ -37,7 +37,7 @@ comes with Windows leaves out names that the computer's code page cannot show; t
 With a password (`*.ruyi-backup`): one line of JSON header (scrypt N=2^17 r=8 p=1, 32-byte salt), then frames
 `length | AES-256-GCM(1 MiB)`; nonce = frame number, last frame marked, header as additional data. The key is
 new for every backup, so nonces never repeat. A key check value tells "wrong password" from "damaged file".
-Only then the backup also carries the key of the model-key vault and the robot secrets in portable form. The page says
+Only then the backup also carries the key of the model-key vault in portable form. The page says
 that anyone who has a backup without password can read it, **including model keys** (they are plain text in `config.json`
 unless the user turned the vault on). The result of a backup without password says when keys are locked to this Windows account
 and have to be entered again elsewhere.
@@ -91,7 +91,7 @@ stays and can never be taken for a backup; the next backup into that folder remo
 4. Portable secrets are locked to this Windows account. Without them, if the vault cannot be opened here, everything
    sealed with it goes to `locked-from-backup/` (`-2`, … if the data already has one) (vault, import journal, privacy scopes, older config copies) and the
    references leave the settings, else the server would refuse to start. The result says what must be entered again.
-5. Scheduled tasks and robots are switched off in the restored settings (default, can be declined): else
+5. Scheduled tasks are switched off in the restored settings (default, can be declined): else
    the first start would run missed tasks again, or run them on two computers.
 6. Rename works, then data. Nothing is switched yet; the program keeps running all the time.
 7. Separate button "switch": begin → idle; write the start preference (`13aw`, now with its own flush: `open(dir,'r+')`
@@ -199,8 +199,9 @@ not read these copies, nor a restored one: they hold the same chats and keys as 
    (`skills/.ruyi-retired-…`, `.ruyi-copy-…`) is finished here by the rules of the program, because the sealed list it would need
    stays behind: a skill that has no place gets it back, what was only being removed is dropped. Without a name it is a gap. Two
    different versions of one skill and time lie under `<time>` and `<time>~2`; the program passes over the second folder.
-5. Model keys and robot keys are locked to the Windows account apart from the data's key. If they do not open here, they
-   are locked again with what the recovery package holds, or set aside as in restore; the program would not start otherwise.
+5. Model keys are locked to the Windows account apart from the data's key. If they do not open here, they are locked
+   again with what the recovery package holds, or set aside as in restore; the program would not start otherwise. The keys of
+   the former bots are locked again, too, or stay as they are: since 3.3 nothing reads them.
 6. Read all targets back and compare; the source's sizes and times must be unchanged (except the program's own log).
    Report, then rename as in restore.
 

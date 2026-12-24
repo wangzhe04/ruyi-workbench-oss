@@ -79,25 +79,16 @@ const DataRestore = ((io, p, cryptoApi) => {
           if (config) { for (const key of ['credentialRefsV1', 'credentialWithheldRefsV1']) delete config[key]; await Folders.writeDurable(at('config.json'), JSON.stringify(config, null, 2)); }
         }
       }
-      if (await Folders.exists(at('external-bot-credentials.json'))) {
-        let open = false; const state = secrets?.bots ? await host.locks.relockBots(await readJson(at('external-bot-credentials.json')), Buffer.from(secrets.bots, 'base64')) : null;
-        if (state) { await Folders.writeDurable(at('external-bot-credentials.json'), JSON.stringify(state)); open = result.relocked = true; }
-        if (!open && !await host.locks.botsOpen(at('external-bot-credentials.json'))) await move('external-bot-credentials.json');
-      }
       return result;
     }
-    // The first start of a restored copy must not run missed tasks again, nor answer for a robot that another computer runs.
+    // The first start of a restored copy must not run missed tasks again.
     async function quiet(root) {
       // The program takes the previous settings while the present ones are damaged; so does this.
       const settings = async name => { const value = await readJson(p.join(root, name)); return value && typeof value === 'object' && !Array.isArray(value) ? value : null; };
-      const config = await settings('config.json') || await settings('config.json.prev') || {}, paused = [], tasks = await readJson(p.join(root, 'scheduler', 'tasks-v1.json')), bots = await readJson(p.join(root, 'external-bots', 'state-v1.json'));
+      const config = await settings('config.json') || await settings('config.json.prev') || {}, paused = [], tasks = await readJson(p.join(root, 'scheduler', 'tasks-v1.json'));
       if (config.schedulerEnabledV1 !== false && Object.keys(tasks?.tasks || {}).length) {
         config.schedulerEnabledV1 = false; if (Array.isArray(config.configExplicitKeysV1)) config.configExplicitKeysV1 = [...new Set([...config.configExplicitKeysV1, 'schedulerEnabledV1'])].sort();
         await Folders.writeDurable(p.join(root, 'config.json'), JSON.stringify(config, null, 2)); paused.push('tasks');
-      }
-      if (Array.isArray(bots?.connections) && bots.connections.some(row => row?.enabled)) {
-        for (const row of bots.connections) if (row?.enabled) row.enabled = false;
-        await Folders.writeDurable(p.join(root, 'external-bots', 'state-v1.json'), JSON.stringify(bots, null, 2)); paused.push('robots');
       }
       return paused;
     }

@@ -563,7 +563,7 @@ async function journeys(bundle, variant) {
   const cases = ['steward-read-routing.e2e.js', 'steward-attachments-search.e2e.js', 'steward-delivery.e2e.js',
     'steward-task-decisions.e2e.js', 'steward-settings-scope.e2e.js', 'steward-multistep.e2e.js', 'playbook-reuse.e2e.js',
     'memory-active-scope.e2e.js', 'steward-handoff-recovery.browser.e2e.js', 'steward-delivery.browser.e2e.js', 'surface-hardening-w2.e2e.js',
-    'session-stop-execution.e2e.js', 'session-get-etag.e2e.js', 'external-bot-setup.browser.e2e.js', 'live-full-text.browser.e2e.js',
+    'session-stop-execution.e2e.js', 'session-get-etag.e2e.js', 'live-full-text.browser.e2e.js',
     'privacy-gateway.e2e.js', 'privacy-protocols.e2e.js', 'privacy-channels.e2e.js', 'credential-vault.e2e.js'];
   const env = environment(path.join(root, 'home'), path.join(root, 'data'));
   const runtimeFiles = ['app/server.js', 'app/src/manifest.json'];

@@ -39,7 +39,7 @@ test('轻量读取契约不放开污染、写执行、原话和权限边界', ()
 
 test('发给管家的schema与稳定提示同口径,受限读取schema保持原形', () => {
   const tools = new Map(srv.buildOpenAiTools(srv.defaultConfig(), null, { stewardSession: true }).map(t => [t.function.name, t.function]));
-  assert.equal(tools.size, 44);
+  assert.equal(tools.size, 43);
   const batch = tools.get('steward_threads_batch_propose');
   assert.match(batch.description, /用户一次确认/);
   assert.deepEqual(batch.parameters.required, ['items']);
@@ -59,4 +59,4 @@ test('发给管家的schema与稳定提示同口径,受限读取schema保持原�
   assert.match(tools.get('steward_thread_new').description, /少量受限只读就能完整回答的问题/);
 });
 
-test('bot setup discipline is bilingual, local and keeps secrets out of model tools',()=>{for(const locale of ['zh-CN','en-US']){const prompt=srv.getPromptPack(locale).steward.stable;assert.match(prompt,/steward_bot_setup inspect/);assert.match(prompt,/prepare/);assert.match(prompt,/密钥|never chat secrets/);assert.match(prompt,/真实收发|confirmed traffic/);}assert.equal(srv.PROMPT_PACK_VERSION,'2026-w138-6','ordinary motion guidance changed, steward-only changes still do not bump');});
+test('the former bots are in no prompt and no tool',()=>{for(const locale of ['zh-CN','en-US'])assert.doesNotMatch(srv.getPromptPack(locale).steward.stable,/steward_bot_setup|QQ|飞书|Feishu/);assert.equal(srv.TOOL_HANDLERS.steward_bot_setup,undefined);assert.equal(srv.PROMPT_PACK_VERSION,'2026-w138-6','ordinary motion guidance changed, steward-only changes still do not bump');});

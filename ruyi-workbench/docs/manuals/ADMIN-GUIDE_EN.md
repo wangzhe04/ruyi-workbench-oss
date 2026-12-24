@@ -156,7 +156,7 @@ troubleshooting.
 quit Ruyi first and then copy two folders: `<data root>` and `<data root>-components`. Do not copy them while Ruyi is running;
 the files may not fit together.
 
-Such a copy works directly only in the **same Windows account**. With credential encryption, a bot, or data that 3.1 encrypted,
+Such a copy works directly only in the **same Windows account**. With credential encryption, or data that 3.1 encrypted,
 the keys are locked to that account, and on another computer Ruyi may refuse to start with the copy. To be safe against a lost
 disk or for a new computer, also make a backup with a password.
 
@@ -165,7 +165,7 @@ disk or for a new computer, also make a backup with a password.
 - Without a password: `Ruyi-<date>-<time>.tar.gz`, an ordinary archive. **Its content is plain text**, including the model keys in
   `config.json` unless credential encryption is on.
 - With a password: `Ruyi-<date>-<time>.ruyi-backup`, AES-256-GCM with a key made from the password by scrypt (N=2^17). Only this
-  kind carries the credential vault and the bot secrets in a form that opens on another computer.
+  kind carries the credential vault in a form that opens on another computer.
 - The time in the file name is UTC.
 - Inside: `data/` is the data, `components/` the works of components, and `ruyi-backup/index.ndjson` the list with path, size and
   SHA-256 on each line. A path may occur twice; the later one counts. On a computer without a Chinese code page the `tar` that
@@ -182,10 +182,10 @@ disk or for a new computer, also make a backup with a password.
 1. Make a backup **with a password** on the old computer.
 2. Install 3.2 or newer on the new one and open it once.
 3. Restore into a new folder, switch, and open Ruyi again.
-4. Turn on scheduled tasks and bots in the settings. Do not keep Ruyi running on the old computer, or things are done twice.
+4. Turn on scheduled tasks in the settings. Do not keep Ruyi running on the old computer, or things are done twice.
 5. Set up connections to Ruyi in other programs (for example Claude Code) again. Project folders have to be copied separately.
 
-If a backup without a password is restored and the vault or the bot secrets are locked to the former Windows account, the files
+If a backup without a password is restored and the vault is locked to the former Windows account, the files
 concerned go to `locked-from-backup`, and the keys have to be entered again. Otherwise the service would refuse to start. If
 privacy protection before sending was used, the list of code names of old threads (`privacy-scopes`) is in there too, and
 entering the keys again does not bring it back. So use a backup with a password for a new computer.
@@ -1016,29 +1016,31 @@ agents finish, on from the factory) are in the root `CHANGELOG.md`. The recorded
 2.8.0 ↔ 2.7.0; the 3.0 release does not establish that a 3.0 → 2.8.0 downgrade passed the same drill. Back up the whole data
 root first as in section 8.4.
 
-## External bots and remote control
+## The former bots
 
-For assisted setup, give the Steward the QQ AppID, or the Feishu App ID, tenant key and bot open_id. It checks missing information and prepares a disabled connection. With only the Feishu App ID and App Secret, use "Discover from app credentials" in the External bots panel: the local instance probes the fixed official endpoints once, reads the tenant key and bot open_id and stores the app secret in the local credential ledger; verification of an existing connection reports whether tenant and bot still match. Open the setup entry in the conversation, enter the remaining secrets in dedicated password fields, start a five-minute pairing window and send the one-time code to the bot. Fully verified platform messages identify the owner and conversation; local review of the shared context and group visibility is still required before enabling control. Pairing does not call the model, execute tasks or send platform messages. Configuration/credential changes, expiry and restart invalidate old pairing. External instructions cannot authorize a new control entry.
+Up to 3.2, Ruyi could be connected to official QQ bots and Feishu app bots. 3.3 removed this: Ruyi no longer receives, handles
+or answers messages from there. The addresses under `/api/external-bots/` and `external-bot-gateway.js` in the offline package
+are gone.
 
-On Windows, the setup stores credentials with current-user DPAPI, outside ordinary chat, model calls and general config APIs. Protection failures do not fall back to plaintext. This is not a portable cross-machine secret backup and does not defend against malicious software running as the same user. Other platforms retain environment references in this iteration. An explicit environment reference always selects that source; a missing value never silently falls back to an older local credential. Disable the connection before rotating credentials and authorize it again afterward. The manual environment procedure below remains available; its HTTPS and platform-permission steps also apply to assisted setup.
+**What is left** lies in the data folder. Ruyi does not delete it by itself:
 
-First enable the Steward locally and verify that its configured model can handle a request. Remote control uses that same configuration, including existing DeepSeek or Qwen endpoints; installing a local model is not required. Platform failures do not raise task permissions or switch models automatically.
+- `external-bots/state-v1.json`: the former connections, the messages and the answers. Plain JSON, readable in any editor.
+- `external-bot-credentials.json`: the keys of the bots, locked to the Windows account of that time. Other accounts and other
+  computers cannot open them, but a program that runs under that account still could. That is why step 1 below resets the secret.
+- The earlier conversation with the steward: the files in `sessions/` that begin with `steward`, or `steward/visits/` if you
+  chose to archive each visit. What came from QQ or Feishu is in there, too, with who wrote it and where.
 
-The integration accepts text from official QQ direct/group-mention events and Feishu app bot direct/group-mention events. An explicitly authorized owner can control the same Steward remotely and receive the current reply in the original conversation. Inbox-only/manual draft mode remains optional. Feishu custom group webhooks are a different integration.
+If the data was encrypted, it has to be converted first (3.3 says so when it starts); then the first file can be read.
 
-1. Create a dedicated platform application and obtain its app identity and permitted sender/conversation IDs. Feishu also requires its tenant ID, the bot's own open_id, Verification Token and Encrypt Key; outbound replies additionally need App Secret. QQ requires its official Bot Secret. Configure both receiving and sending permissions and application availability.
-2. Supply secrets in the environment of the process that starts Ruyi. Use names beginning with `RUYI_BOT_`, such as `RUYI_BOT_FEISHU_TOKEN`, `RUYI_BOT_FEISHU_ENCRYPT_KEY`, `RUYI_BOT_FEISHU_APP_SECRET` and `RUYI_BOT_QQ_SECRET`. Enter only these names in Settings. Environment changes require restarting Ruyi after dealing with active work.
-3. Under **Settings → Steward → External bots**, add a connection and both allowlists. Both the sender and conversation must match; group messages must mention this bot. New connections start disabled. Choose **Remote control** to bind your owner sender ID, conversation ID and direct/group type, then confirm locally. This account represents you in the same Steward, sharing its context, tasks and existing tool permissions. Group replies are visible to members; other members do not gain control. Platform/app identity is immutable: use a new connection ID for a different app. Deleted IDs cannot be reused, and historical inbox messages remain.
-4. Keep the main server on loopback. From the extracted offline package root, start the separate gateway with `.\runtime\node\node.exe .\tools\external-bot-gateway.js --upstream http://127.0.0.1:8765 --host 127.0.0.1 --port 8788`. Source checkouts can use `node ruyi-workbench/tools/external-bot-gateway.js` with the same arguments. Use Ruyi's actual upstream port. Configure an HTTPS entry point that leads only to this gateway. Use the callback path shown in Settings: `/api/external-bots/callback/feishu?connectionId=…` or `/api/external-bots/callback/qq?connectionId=…`. Never expose Ruyi's whole site, bootstrap or administration APIs through a reverse proxy. The gateway rejects those paths and needs no workbench token.
-5. Send a low-risk command, such as a task status query, from the designated test conversation. In control mode, check the actual Steward turn and platform reply before testing delegation, continuation and stopping. In inbox-only mode, check receipt only. Callback acknowledgement means acceptance; local readiness does not prove platform connectivity.
+**To clean up completely, in this order:**
 
-Enable Feishu Encrypt Key: the initial challenge must decrypt successfully and match the verification token. Message events require a valid raw-byte signature, timestamp and app/tenant identity. QQ challenge and message verification follow their separate protocol paths. Feishu long connections are a later stage; exposing the whole Ruyi site is not a substitute for a dedicated callback entry point.
+1. Switch the bot off on the QQ or Feishu open platform and reset its secret. Remove the callback address that points to Ruyi.
+2. If you ran the separate gateway, stop it and close the port or the forwarding that you opened for it.
+3. If you used environment variables that begin with `RUYI_BOT_`, remove them.
+4. Close Ruyi and delete the two files above. To keep the messages, copy the first file somewhere else before. Earlier backups
+   contain both files, too.
 
-The data-root file `external-bots/state-v1.json` stores connection metadata, environment references, received messages, deduplication records, current Steward replies and execution/delivery states. It does not store bot credential values. Limits are 16 connections and 1000 messages. Marking read does not delete a message; a full inbox rejects new receipts. Do not delete the state file to clear it, as this loses configuration and deduplication evidence. Retention/archive management is a later stage; disable the connection, back up its state and assess volume first. Environment-based credentials must be supplied again after restoring a backup; locally saved credentials use a separate DPAPI ciphertext ledger and must be entered again if the destination cannot decrypt them. A backup with a password (3.2 or newer) takes the locally saved ones along.
-
-Corruption, unknown schemas and read/write failures reject receipt instead of rebuilding an empty ledger and acknowledging delivery. HTTPS, account permissions and actual platform traffic need their own integration check; offline protocol tests do not replace it. See repository document `docs/optimization-plan/66-external-bots-and-steward-channels.md` for the phased design.
-
-Execution and delivery have separate durable records. Redelivery does not repeat a command. After restart, previously running commands and previously sending replies without confirmed results become unknown and are not automatically replayed. Commands still queued may resume after authorization is rechecked. Disabling/rebinding stops queued and subsequent new actions; already started tasks retain the normal stop workflow. QQ imposes a time window on passive replies, so work can succeed while a late reply fails. Query task state before repeating the work.
+After that the sentence at the start does not appear any more.
 
 ## Brand and compatibility
 

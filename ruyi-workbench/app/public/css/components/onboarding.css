@@ -237,7 +237,7 @@
 .prov-local-manual { margin-left: var(--sp-2); }
 .prov-key-optional { margin: 4px 0 0; }
 
-/* 118c: 启动提示条。上次启动失败的人话 + 本次自动改用的端口。中栏顶部整条,可关闭;
+/* 118c: 启动提示条。上次启动失败的人话 + 本次自动改用的端口。两个视角上方整条,可关闭;
    不抢焦点(role=status/aria-live=polite),不阻塞任何操作。 */
 .start-notice {
   display: flex; align-items: flex-start; gap: var(--sp-2);

@@ -224,7 +224,7 @@ const DataBackup = ((io, p, cryptoApi, streams, zip) => {
         if (where.leftovers || first.omitted.some(row => row.reason === 'old-key')) for (const name of records.keys()) if (/^data\/agent-runs\/.+\.events\.ndjson\.gz$/i.test(name) && await sealedInside(last.rows.get(name).file)) sealed.add(name);
         if (sealed.size) fail('sealed_leftovers', { count: sealed.size, files: [...sealed].slice(0, 20) });
         const text = Format.indexText(records, last.empty, [...seen].filter(name => !records.has(name)));
-        const bytes = [...records.values()].reduce((sum, row) => sum + row.size, 0); summary = { files: records.size, bytes, unreadable: gone, links: last.links, omitted: first.omitted, keysMissing, keysHere: password === undefined && ['data/credential-vault-v1.json', 'data/external-bot-credentials.json'].some(name => records.has(name)), complete: !gone.length && !last.links.length && !keysMissing.length };
+        const bytes = [...records.values()].reduce((sum, row) => sum + row.size, 0); summary = { files: records.size, bytes, unreadable: gone, links: last.links, omitted: first.omitted, keysMissing, keysHere: password === undefined && records.has('data/credential-vault-v1.json'), complete: !gone.length && !last.links.length && !keysMissing.length };
         yield Format.entry(Format.INDEX, text, created.getTime());
         yield Format.entry(Format.END, JSON.stringify({ files: records.size, bytes, index: cryptoApi.createHash('sha256').update(text).digest('hex'), complete: summary.complete, unreadable: gone, links: last.links }), created.getTime());
         yield Format.tarEnd();

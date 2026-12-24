@@ -47,7 +47,7 @@ export function workDataJobCause(job, errorCode) {
 }
 // 151 阶段 3B · W14：维护准备期（draining）谁在阻塞、多少、等了多久；超时失败后同一份快照留在作业上。
 // 只认后台给的已知种类（13ah BLOCKER_KINDS 加 requests/writes/pendingWrites/other），形状不对就不说。
-const BLOCKER_KINDS = new Set(['turns', 'agentRuns', 'scheduler', 'steward', 'externalBots', 'consumers', 'internalMcp', 'index', 'shells', 'services',
+const BLOCKER_KINDS = new Set(['turns', 'agentRuns', 'scheduler', 'steward', 'consumers', 'internalMcp', 'index', 'shells', 'services',
   'helperRequests', 'requests', 'writes', 'pendingWrites', 'other']);
 export function workDataDrainLines(job) {
   const drain = job && job.drain && typeof job.drain === 'object' ? job.drain : null;
