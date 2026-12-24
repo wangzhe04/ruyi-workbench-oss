@@ -57160,6 +57160,15 @@ const AUDIT_SUMMARY_MAP = {
   autonomy_grant_revoked: '撤销授权',
   autonomy_grant_expired: '授权过期',
 };
+// 平常摆出来的那些:你做的、你准的、送出去的、改掉的,和回合的头尾(GET /api/audit?view=plain)。其余是机器自己的记账,
+// 页面上「技术记录」一开照样看得到,一条不删。每一种都要有 audit.kind.* 的话(unit/activity-and-storage-page 逐条核对)。
+const AUDIT_PLAIN_KINDS = new Set(['turn_start', 'turn_end', 'turn_kill', 'server_start', 'intervention', 'tool_call_completed', 'autonomy_grant_issued', 'autonomy_grant_consume',
+  'autonomy_grant_revoked', 'autonomy_grant_expired', 'steward_relay', 'steward_self_serve', 'steward_act_dismissed', 'mcp_import', 'mcp_connector_upsert', 'mcp_connector_toggle', 'mcp_connector_delete',
+  'skill_delete', 'overlay_apply', 'overlay_rollback', 'data_backup_job', 'data_root_migration', 'migration_apply', 'migration_undo', 'migration_undo_partial', 'migration_skill_copy', 'migration_recycle',
+  'voice_lexicon_save', 'memory_relation_confirm', 'memory_relation_delete', 'checkpoint_external_open', 'file_reveal', 'open_path']);
+const AUDIT_PLAIN_LINE = new RegExp('"kind":"(?:' + [...AUDIT_PLAIN_KINDS].join('|') + ')"');   // 先看一眼再解析:一天的日志里九成是遥测
+// 工具只摆会改东西、会执行的;只看不动的不算「改掉的」。
+const auditIsPlain = rec => AUDIT_PLAIN_KINDS.has(rec.kind) && (rec.kind !== 'tool_call_completed' || rec.tier === 'edit' || rec.tier === 'exec');
 // Fields worth surfacing per kind in the timeline row's one-line summary suffix (kept short; full record
 // goes to `detail`). Purely cosmetic — absent fields are skipped.
 function auditSummaryFor(rec) {
@@ -57198,7 +57207,7 @@ async function readWorkbenchAudit(limit, opts) {
   const out = [];
   const kinds = opts && opts.kinds instanceof Set && opts.kinds.size ? opts.kinds : null;
   const excludeKinds = opts && opts.excludeKinds instanceof Set && opts.excludeKinds.size ? opts.excludeKinds : null;
-  const maxFiles = Math.max(1, Math.min(7, Number(opts && opts.maxFiles) || 1));
+  const plain = Boolean(opts && opts.plain), maxFiles = Math.max(1, Math.min(7, plain ? 3 : Number(opts && opts.maxFiles) || 1));
   let files;
   try { files = await fsp.readdir(paths.logs); } catch { return out; }
   const logs = files.filter(f => /^workbench-\d{4}-\d{2}-\d{2}\.ndjson$/.test(f)).sort();
@@ -57214,9 +57223,9 @@ async function readWorkbenchAudit(limit, opts) {
     const lines = raw.split('\n').filter(l => l.trim());
     const recs = [];
     // 没有 kind 过滤时先取尾再解析(与修前同一个代价:大日志不必整份 JSON.parse)。
-    for (const line of (kinds || excludeKinds) ? lines : lines.slice(-(limit - picked.length))) {
+    for (const line of plain ? lines.filter(one => AUDIT_PLAIN_LINE.test(one)) : (kinds || excludeKinds) ? lines : lines.slice(-(limit - picked.length))) {
       const rec = safeJsonParse(line, null);
-      if (!rec || typeof rec !== 'object') continue;   // corrupt line → skip
+      if (!rec || typeof rec !== 'object' || plain && !auditIsPlain(rec)) continue;   // corrupt line → skip
       const kind = String(rec.kind || 'event');
       if (kinds && !kinds.has(kind)) continue;
       if (excludeKinds && excludeKinds.has(kind)) continue;
@@ -57742,7 +57751,7 @@ async function readDesktopAudit(config, limit) {
 
 // Aggregate both sources → merged, filtered, ts-descending, limit-capped timeline. `sourceFilter` (one of
 // 'workbench'|'desktop') restricts to a single source; `typeFilter` matches entry.type exactly.
-async function collectAudit(config, { limit, sourceFilter, typeFilter, kinds, excludeKinds, maxFiles }) {
+async function collectAudit(config, { limit, sourceFilter, typeFilter, kinds, excludeKinds, maxFiles, plain }) {
   const cap = Math.max(1, Math.min(500, Number(limit) || 100)); // clamp 1..500 (default 100)
   const sources = { workbench: false, desktop: false };
   let entries = [];
@@ -57750,7 +57759,7 @@ async function collectAudit(config, { limit, sourceFilter, typeFilter, kinds, ex
   const wantDesktop = !sourceFilter || sourceFilter === 'desktop';
 
   if (wantWorkbench) {
-    const wb = await readWorkbenchAudit(cap, { kinds, excludeKinds, maxFiles });
+    const wb = await readWorkbenchAudit(cap, { kinds, excludeKinds, maxFiles, plain });
     entries = entries.concat(wb);
     sources.workbench = true; // the workbench log source is always available (empty is still "available")
   }
@@ -111059,7 +111068,7 @@ async function handleApi(req, res, pathname) {
     const typeFilter = (q.get('type') || '').trim() || null;
     const config = await readConfig();
     try {
-      return send(res, json(await collectAudit(config, { limit, sourceFilter, typeFilter })));
+      return send(res, json(await collectAudit(config, { limit, sourceFilter, typeFilter, plain: q.get('view') === 'plain' })));
     } catch (e) {
       if (String(e && e.code || '').startsWith('work_data')) return sendError(res, e);
       return send(res, json({ ok: false, error: String(e && e.message || e) }, 500));

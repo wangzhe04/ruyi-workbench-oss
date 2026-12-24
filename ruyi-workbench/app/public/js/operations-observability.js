@@ -42,7 +42,8 @@ export function formatObservabilityTime(timestamp) {
 // 审计行的一句话摘要。服务端(06-provider-engine.js 的 auditSummaryFor)写的是中文,英文界面不能照单全收:
 // 工作台来源的行,type 就是日志的 kind、detail 是同一条记录(已脱敏),有 audit.kind.<type> 就在前端按同一套取词重拼;
 // 桌面来源的结构化成功/失败按当前语言重拼;自带摘要与未知 kind 回落服务端 summary。
-export function auditSummaryText(entry) {
+const AUDIT_ANSWERS = Object.freeze({ allow: 'allowed', approve: 'allowed', deny: 'denied', reject: 'denied' });
+export function auditSummaryText(entry, toolName = name => name) {
   const type = String((entry && entry.type) || '');
   const key = 'audit.kind.' + type;
   const fallback = String((entry && entry.summary) || '');
@@ -75,13 +76,22 @@ export function auditSummaryText(entry) {
   } else if (type === 'autonomy_grant_revoked') {
     if (detail.count != null) bits.push(tCount('audit.bit.grants', Number(detail.count)));
     else if (detail.tool) bits.push(String(detail.tool));
-  }
-  const base = t(key);
+  } else if (type === 'intervention') {
+    if (AUDIT_ANSWERS[detail.action]) bits.push(t('audit.bit.' + AUDIT_ANSWERS[detail.action]));
+  } else if (type === 'tool_call_completed') {
+    bits.push(toolName(String(detail.name || '')));
+    if (detail.status !== 'completed') bits.push(t(detail.status === 'failed' ? 'audit.bit.failed' : 'audit.bit.notDone'));
+  } else if (/^(?:mcp_|skill_)/.test(type)) {
+    if (detail.id || detail.ids) bits.push([detail.id, ...(detail.ids || [])].filter(Boolean).join(', '));
+    if (typeof detail.enabled === 'boolean') bits.push(t(detail.enabled ? 'audit.bit.on' : 'audit.bit.off'));
+  } else if (detail.ok === false) bits.push(t('audit.bit.failed'));
+  const did = 'audit.did.' + detail.source;   // 你的决定有好几种：答了题、准了一步、插了一句话
+  const base = t(type === 'intervention' && hasTranslation(did) ? did : key);
   return bits.length ? t('audit.summaryWithBits', { base, bits: bits.join(' · ') }) : base;
 }
 
 // One line of the record; a click opens and closes what lies behind it.
-function auditRow(entry) {
+function auditRow(entry, technical, toolName) {
   if (entry.note) return el('div', entry.note, entry.text);
   const row = el('div', 'audit-row');
   const head = el('div', 'audit-head');
@@ -92,8 +102,8 @@ function auditRow(entry) {
     ? t('audit.source.desktop')
     : t('audit.source.workbench')));
   head.appendChild(badge);
-  head.appendChild(el('span', 'audit-type', String(entry.type || '')));
-  head.appendChild(el('span', 'audit-summary', auditSummaryText(entry)));
+  head.appendChild(Object.assign(el('span', 'audit-type', String(entry.type || '')), { hidden: !technical }));
+  head.appendChild(el('span', 'audit-summary', auditSummaryText(entry, toolName)));
   const caret = el('span', 'audit-caret', '▸');
   caret.setAttribute('aria-hidden', 'true');
   head.appendChild(caret);
@@ -126,7 +136,6 @@ function auditRow(entry) {
   };
   return row;
 }
-const auditKey = entry => JSON.stringify([getLocale(), entry]);
 
 // Brings a list up to date without taking away what stays: a row that is open, has the focus or is being read is the same one
 // afterwards. New rows come in between, those that are gone go.
@@ -146,32 +155,34 @@ function fillInPlace(list, items, keyOf, make) {
 }
 
 export function createOperationsObservabilityDomain({
-  apiErrText = fallbackApiErrText,
+  apiErrText = fallbackApiErrText, humanizeToolName = name => name,
 } = {}) {
   const auditState = { entries: [], sources: null, loaded: false, loading: false };
   const storageState = { loaded: false, loading: false, data: null };
   const metricsState = { loaded: false, loading: false, data: null };
 
-  const chosenSource = () => $('auditSourceFilter')?.value || '';
+  // What is asked for: one source or both, and without the switch only what a person did or allowed, and what went out or was changed.
+  const technical = () => Boolean($('auditTechnical')?.checked), source = () => $('auditSourceFilter')?.value || '';
+  const chosen = () => (source() ? '&source=' + source() : '') + (technical() ? '' : '&view=plain');
 
   async function loadAudit() {
     if (auditState.loading) return;
     auditState.loading = true;
     // The server gives the newest 200 of what it is asked for, so the chosen source goes along: behind 200 rows of the other
     // one its records would seem not to exist.
-    const source = chosenSource();
+    const asked = chosen();
     const list = $('auditList');
     if (list && !auditState.loaded) {
       list.textContent = '';
       list.appendChild(el('div', 'audit-empty', t('audit.loading')));
     }
     try {
-      const result = await api('/api/audit?limit=200' + (source ? '&source=' + source : ''));
+      const result = await api('/api/audit?limit=200' + asked);
       auditState.entries = Array.isArray(result.entries) ? result.entries : [];
       auditState.sources = result.sources || null;
       auditState.loaded = true; auditState.old = false;
     } catch (error) {
-      if (auditState.loaded && chosenSource() === source) { auditState.loading = false; auditState.old = true; return; }   // read again behind a list that stands: it stays, until the page is opened again
+      if (auditState.loaded && chosen() === asked) { auditState.loading = false; auditState.old = true; return; }   // read again behind a list that stands: it stays, until the page is opened again
       auditState.entries = [];
       auditState.sources = null;
       if (list) {
@@ -179,11 +190,11 @@ export function createOperationsObservabilityDomain({
         list.appendChild(el('div', 'audit-empty', t('audit.loadFailed', { reason: apiErrText(error) })));
       }
       auditState.loading = false;
-      if (chosenSource() !== source) loadAudit();
+      if (chosen() !== asked) loadAudit();
       return;
     }
     auditState.loading = false;
-    if (chosenSource() !== source) { auditState.loaded = false; loadAudit(); return; }   // chosen while this one was on the way
+    if (chosen() !== asked) { auditState.loaded = false; loadAudit(); return; }   // chosen while this one was on the way
     renderAuditList();
   }
 
@@ -192,14 +203,14 @@ export function createOperationsObservabilityDomain({
     if (!list) return;
     const notes = auditState.sources && auditState.sources.desktop === 'unavailable' ? [{ note: 'audit-note', text: t('audit.desktopUnavailable') }] : [];
     const sourceFilter = $('auditSourceFilter')?.value || '';
-    const typeFilter = ($('auditTypeFilter')?.value || '').trim().toLowerCase();
+    const typeFilter = technical() ? ($('auditTypeFilter')?.value || '').trim().toLowerCase() : '';
     const rows = auditState.entries.filter(entry => {
       if (sourceFilter && entry.source !== sourceFilter) return false;
       if (typeFilter && !String(entry.type || '').toLowerCase().includes(typeFilter)) return false;
       return true;
     });
     if (!rows.length) notes.push({ note: 'audit-empty', text: t('audit.empty') });
-    fillInPlace(list, [...notes, ...rows], auditKey, auditRow);
+    fillInPlace(list, [...notes, ...rows], entry => JSON.stringify([getLocale(), technical(), entry]), entry => auditRow(entry, technical(), humanizeToolName));
   }
 
   // What the four boxes hold: a number that was typed and is not saved yet is 'typed', an empty box says nothing.
@@ -467,11 +478,9 @@ export function createOperationsObservabilityDomain({
     const savePolicy = $('storagePolicySaveBtn');
     if (savePolicy) savePolicy.onclick = saveStoragePolicy;
     const sourceFilter = $('auditSourceFilter');
-    if (sourceFilter) sourceFilter.onchange = () => {
-      auditState.loaded = false;
-      loadAudit();
-    };
-    const typeFilter = $('auditTypeFilter');
+    const typeFilter = $('auditTypeFilter'), all = $('auditTechnical');
+    if (sourceFilter) sourceFilter.onchange = () => { auditState.loaded = false; loadAudit(); };
+    if (all) all.onchange = () => { if (typeFilter) typeFilter.hidden = !all.checked; auditState.loaded = false; loadAudit(); };
     if (typeFilter) typeFilter.oninput = renderAuditList;
   }
 

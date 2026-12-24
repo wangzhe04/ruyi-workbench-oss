@@ -4,7 +4,7 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 195,
-    "providedSymbols": 5923,
+    "providedSymbols": 5926,
     "requiredSymbols": 5675,
     "edges": 1261,
     "forwardEdges": 74,
@@ -9246,6 +9246,8 @@
       "layer": "engine",
       "note": "provider 引擎助手/能力探测/metrics/转录 GC/存储管家/playbooks",
       "provides": [
+        "AUDIT_PLAIN_KINDS",
+        "AUDIT_PLAIN_LINE",
         "AUDIT_SUMMARY_MAP",
         "CAP_CACHE_MS",
         "CAP_PROBE_STALL_SLACK_MS",
@@ -9293,6 +9295,7 @@
         "appendMemorySection",
         "appendResponseLanguagePolicy",
         "appendTurnPolicies",
+        "auditIsPlain",
         "auditSummaryFor",
         "buildAgentTeamHint",
         "buildBrowserAutomationHint",

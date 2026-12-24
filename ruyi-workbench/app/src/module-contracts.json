@@ -9048,6 +9048,8 @@
       "file": "06-provider-engine.js",
       "layer": "engine",
       "provides": [
+        "AUDIT_PLAIN_KINDS",
+        "AUDIT_PLAIN_LINE",
         "AUDIT_SUMMARY_MAP",
         "CAP_CACHE_MS",
         "CAP_PROBE_STALL_SLACK_MS",
@@ -9095,6 +9097,7 @@
         "appendMemorySection",
         "appendResponseLanguagePolicy",
         "appendTurnPolicies",
+        "auditIsPlain",
         "auditSummaryFor",
         "buildAgentTeamHint",
         "buildBrowserAutomationHint",

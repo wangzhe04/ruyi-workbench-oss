@@ -7,8 +7,8 @@ require('../lib/self-isolate-home.js');
 const { test, before, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const { loadServerInternals } = require('../lib/server-internals');
-const server = loadServerInternals(['desktopAuditEntriesFromResult', 'collectAudit', 'normalizeStoragePolicy'], { withEval: true });
-const { openPage } = require('../lib/page-dom');
+const server = loadServerInternals(['desktopAuditEntriesFromResult', 'collectAudit', 'normalizeStoragePolicy', 'readWorkbenchAudit'], { withEval: true });
+const { openPage, PUBLIC } = require('../lib/page-dom');
 
 const desktop = times => ({ ok: true, records: times.map(ts => ({ ts, tool: 'click', ok: true, args: '{}' })) });
 const workbench = times => times.map(ts => ({ ts, source: 'workbench', type: 'turn_end', summary: '', detail: {} }));
@@ -40,7 +40,7 @@ before(async () => {
   const i18n = await page.load('i18n.js');
   await i18n.setLocale('zh-CN');
   t = i18n.t;
-  domain = (await page.load('operations-observability.js')).createOperationsObservabilityDomain();
+  domain = (await page.load('operations-observability.js')).createOperationsObservabilityDomain({ humanizeToolName: name => ({ file_write: '写入文件' })[name] || name });
   domain.bindOperationsObservability();
 });
 beforeEach(() => {
@@ -119,4 +119,32 @@ test('an emptied box keeps the saved value instead of setting it to nothing', as
   node('storagePolicySaveBtn').click();
   await page.wait(20);
   assert.deepEqual([policy, form()], [server.normalizeStoragePolicy({}), ['30', '14', '0', '30']]);
+});
+
+test('the ordinary view says what a person did or allowed and what was changed; everything else is behind the switch', async () => {
+  const fs = require('node:fs'), path = require('node:path'), kinds = server.__eval('[...AUDIT_PLAIN_KINDS]');
+  for (const locale of ['zh-CN', 'en-US']) {
+    const table = JSON.parse(fs.readFileSync(path.join(PUBLIC, 'locales', locale + '.json'), 'utf8'));
+    for (const kind of kinds) assert.equal(typeof table['audit.kind.' + kind], 'string', kind + ' has words in ' + locale);
+  }
+  // The server: the few that count are found behind many others, and nothing is lost without the word "plain".
+  const logs = server.__eval('paths.logs'); fs.mkdirSync(logs, { recursive: true });
+  const line = (kind, more = {}) => JSON.stringify({ ts: '2026-12-25T05:00:00.000Z', kind, ...more });
+  const written = [line('intervention', { source: 'permission_decision', action: 'deny' }), line('tool_call_completed', { name: 'file_write', tier: 'edit', status: 'completed' }), line('tool_call_completed', { name: 'file_read', tier: 'read', status: 'completed' }),
+    ...Array(300).fill(line('model_call_started', { note: '"kind":"intervention"' }))];
+  fs.writeFileSync(path.join(logs, 'workbench-2026-12-25.ndjson'), written.join('\n') + '\n');
+  globalThis.auditFile = file => fs.readFileSync(file, 'utf8'); server.__eval('readWorkbenchLogFile = async file => ({ text: globalThis.auditFile(file) })');
+  const read = plain => server.readWorkbenchAudit(200, { plain });
+  const few = await read(true); assert.deepEqual(few.map(row => [row.type, row.detail.name || row.detail.source]), [['intervention', 'permission_decision'], ['tool_call_completed', 'file_write']]);
+  assert.equal((await read(false)).length, 200);
+  // The page.
+  const all = node('auditTechnical'), type = node('auditTypeFilter'), said = () => node('auditList').querySelectorAll('.audit-summary').map(row => row.textContent);
+  entries = few; domain.openAuditTab(true); await page.wait(20);
+  assert.match(page.calls.at(-1).url, /&view=plain$/); assert.equal(type.hidden, true);
+  assert.deepEqual(said(), ['你对一步操作作了决定（拒绝）', '动手（写入文件）']);
+  assert.ok(node('auditList').querySelectorAll('.audit-type').every(row => row.hidden), 'no internal names');
+  all.checked = true; all.onchange(); await page.wait(20);
+  assert.doesNotMatch(page.calls.at(-1).url, /view=/); assert.equal(type.hidden, false);
+  assert.ok(node('auditList').querySelectorAll('.audit-type').every(row => !row.hidden));
+  all.checked = false; all.onchange(); await page.wait(20);
 });

@@ -110,6 +110,10 @@ async function waitFakeUp() { for (let i = 0; i < 50; i++) { if (await fakeReach
     ok(noTok.status === 403, '(b) GET /api/audit without UI token → 403 (got ' + noTok.status + ')');
 
     // ============ (c) source=workbench filter → every entry is source:workbench ============
+    // 3.3: the ordinary view of the page. A turn has its beginning and end there, the bookkeeping of the machine does not; without the word nothing is left out.
+    const plain = await getJson(WB_PORT, '/api/audit?limit=100&view=plain', { 'x-wcw-token': token }), kindsOf = res => new Set(((res.json && res.json.entries) || []).map(row => row.type));
+    ok(plain.status === 200 && kindsOf(plain).has('turn_end') && ![...kindsOf(plain)].some(kind => /^(model_call|econ_|layout_|tool_schema|iter_)/.test(kind)), '(c0) view=plain leaves the bookkeeping out: ' + [...kindsOf(plain)].join(','));
+    ok([...kindsOf(aRes)].some(kind => /^(model_call|econ_|layout_|tool_schema|iter_)/.test(kind)), '(c0b) without it everything is there');
     const wbOnly = await getJson(WB_PORT, '/api/audit?limit=100&source=workbench', { 'x-wcw-token': token });
     const wbEntries = (wbOnly.json && wbOnly.json.entries) || [];
     ok(wbEntries.length > 0 && wbEntries.every(e => e.source === 'workbench'), '(c) source=workbench filter → all entries source:workbench');

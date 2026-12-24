@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 195 | 5923 | 5675 | 1261 | 74 | 0 | 1 |
+| 195 | 5926 | 5675 | 1261 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -108,7 +108,7 @@
 | 90 | `05b-kimi-bridge.js` | engine | 136 | 85 | 17 |
 | 91 | `05c-kimi-search-policy.js` | engine | 42 | 11 | 2 |
 | 92 | `05d-kimi-prompt-parts.js` | engine | 15 | 4 | 2 |
-| 93 | `06-provider-engine.js` | engine | 182 | 88 | 20 |
+| 93 | `06-provider-engine.js` | engine | 185 | 88 | 20 |
 | 94 | `06b-prompt-registry.js` | engine | 10 | 1 | 1 |
 | 95 | `06c-agent-loop-hooks.js` | engine | 1 | 3 | 2 |
 | 96 | `06h-retrieval-index.js` | engine | 12 | 0 | 0 |

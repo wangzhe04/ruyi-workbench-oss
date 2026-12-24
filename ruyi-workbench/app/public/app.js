@@ -130,7 +130,7 @@ const {
   openAuditTab,
   openStorageTab,
   refreshLocalizedObservability,
-} = createOperationsObservabilityDomain({ apiErrText });
+} = createOperationsObservabilityDomain({ apiErrText, humanizeToolName: name => humanizeToolName(name) });
 
 const {
   bindUsageDashboard,

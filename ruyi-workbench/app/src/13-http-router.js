@@ -1572,7 +1572,7 @@ async function handleApi(req, res, pathname) {
     const typeFilter = (q.get('type') || '').trim() || null;
     const config = await readConfig();
     try {
-      return send(res, json(await collectAudit(config, { limit, sourceFilter, typeFilter })));
+      return send(res, json(await collectAudit(config, { limit, sourceFilter, typeFilter, plain: q.get('view') === 'plain' })));
     } catch (e) {
       if (String(e && e.code || '').startsWith('work_data')) return sendError(res, e);
       return send(res, json({ ok: false, error: String(e && e.message || e) }, 500));

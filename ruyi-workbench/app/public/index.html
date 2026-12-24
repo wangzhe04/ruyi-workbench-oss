@@ -614,7 +614,8 @@
               <option value="workbench" data-i18n="audit.source.workbench">工作台</option>
               <option value="desktop" data-i18n="audit.source.desktop">桌面</option>
             </select>
-            <input id="auditTypeFilter" type="text" class="mini-input" placeholder="按类型过滤（如 turn_start）" data-i18n-attr="placeholder:audit.typeFilterPlaceholder" />
+            <input id="auditTypeFilter" type="text" class="mini-input" placeholder="按类型过滤（如 turn_start）" data-i18n-attr="placeholder:audit.typeFilterPlaceholder" hidden />
+            <label class="check"><input type="checkbox" id="auditTechnical" /> <span data-i18n="audit.technical">技术记录</span></label>
           </div>
           <div id="auditList" class="audit-list"></div>
         </section>
