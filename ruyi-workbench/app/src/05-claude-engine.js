@@ -1710,6 +1710,28 @@ function restoreExternalMcpServerSecrets(mcpEntry, prevEntry, urlRestores) {
   if (mcpEntry.headers && typeof mcpEntry.headers === 'object') out.headers = restoreMcpSecretValues(mcpEntry.headers, valuesFrom && valuesFrom.headers);
   return out;
 }
+// mcp_configure upsert:没送来的字段照旧。现有的那条先换成显示形(密钥是掩码)再铺在底下,真值还不还由上面那条规则定 ——
+// 程序、参数、文件夹(远程是地址)都没变才还,所以密钥不会跟着换到另一个程序上。换了种类(本地 ↔ 远程)的,启动那几项不沿用。
+const MCP_START_FIELDS = Object.freeze(['transport', 'command', 'args', 'cwd', 'env', 'url', 'headers', 'bearerTokenEnvVar']);
+function mcpUpsertEntry(prevEntry, server) {
+  const sent = Object.fromEntries(Object.entries(server || {}).filter(([, value]) => value !== undefined && value !== null));
+  if (!prevEntry) return sent;
+  const wasRemote = mcpEntryIsRemote(prevEntry), kept = maskExternalMcpServerForDisplay(prevEntry);
+  const remote = sent.type || sent.transport ? mcpEntryIsRemote(sent) : sent.command !== undefined ? false : sent.url !== undefined || wasRemote;
+  if (remote !== wasRemote) for (const field of MCP_START_FIELDS) delete kept[field];
+  // 名字指着的那个令牌会发给这条地址:换了地址就不沿用。
+  else if (remote && sent.url !== undefined && ![prevEntry.url, kept.url].includes(String(sent.url).trim())) delete kept.bearerTokenEnvVar;
+  return { ...kept, ...sent };
+}
+// 这一次改写之后没了的密钥与变量:只有名字。空 = 一样都没丢。
+function mcpLostValues(prevEntry, entry) {
+  if (!prevEntry) return [];
+  const lost = ['env', 'headers'].flatMap(field => Object.entries(prevEntry[field] || {}).filter(([name, value]) => String(value ?? '') && !(entry[field] || {})[name]).map(([name]) => name));
+  if (prevEntry.bearerTokenEnvVar && !entry.bearerTokenEnvVar) lost.push('bearerTokenEnvVar');
+  const blanks = args => mcpEntryArgStrings(args).filter(arg => !arg).length;
+  if (blanks(entry.args) > blanks(prevEntry.args)) lost.push('args(被遮住的那一项)');
+  return lost;
+}
 function mcpEntryIdKey(mcpEntry) {
   return String((mcpEntry && mcpEntry.id) || '').trim().slice(0, 64);   // 与 sanitizeExternalMcpServer 的 id 归一同口径
 }

@@ -187,6 +187,36 @@ const baseConfig = extra => ({
     'T12e 改了 command 的 upsert 带着掩码 -> 清空(不改接、不落掩码)');
   await cfgTool()({ operation: 'remove', id: 'tool-s' });
 
+  // T13:改一处只动那一处。模型在 mcp_list 里看不到密钥、停用的工具和时限,送不回来 —— 没送来的都照旧,丢了什么要点名。
+  const T13_KEY = 'crmKey' + 'S0b' + '556677';
+  const crm = { id: 'crm', label: 'CRM', command: process.execPath, args: [FAKE_MCP, '--token', T12_ARG], env: { API_TOKEN: T13_KEY, REGION: 'eu' }, cwd: '', enabled: false, startupTimeoutMs: 9000, toolTimeoutMs: 70000, disabledTools: ['delete_all', 'send_mail'] };
+  const put = async entry => { await srv.mutateConfig(cfg => { cfg.externalMcpServers = [...cfg.externalMcpServers.filter(s => s.id !== entry.id), entry]; return {}; }); return JSON.stringify(await entryOf(entry.id)); };
+  const entryOf = async id => ((await srv.readConfig()).externalMcpServers || []).find(s => s && s.id === id) || null;
+  let was = await put(crm), one = await cfgTool()({ operation: 'upsert', id: 'crm', server: { label: '客户系统' } });
+  ok(one.ok === true && !one.warning && JSON.stringify({ ...await entryOf('crm'), label: 'CRM' }) === was, `T13a 只改名字:密钥、停用的工具、时限、「停用」都还在(${JSON.stringify([one.error, one.warning])})`);
+  ok(one.server.enabled === false && /停用/.test(one.note) && !JSON.stringify(one).includes(T13_KEY), 'T13b 回包说清它仍是停用的,不带密钥');
+  // 命令和参数照 mcp_list 给的显示形送回来,只多一个工作目录。
+  was = await put(crm); one = await cfgTool()({ operation: 'upsert', id: 'crm', server: { command: crm.command, args: srv.maskSecrets(await srv.readConfig()).externalMcpServers.find(s => s.id === 'crm').args, cwd: HOME } });
+  let now = await entryOf('crm');
+  ok(one.ok === true && now.cwd === HOME && now.enabled === false && JSON.stringify([now.disabledTools, now.toolTimeoutMs, now.label]) === JSON.stringify([crm.disabledTools, 70000, 'CRM']), 'T13c 改工作目录:停用的工具、时限、「停用」、名字照旧');
+  ok(now.env.API_TOKEN === '' && now.args[2] === '' && ['API_TOKEN', 'REGION', 'args'].every(name => one.warning?.includes(name)) && !JSON.stringify(one).includes(T13_KEY), `T13d 密钥不跟着换过去,并点名要重新填写的(${one.warning})`);
+  was = await put(crm); one = await cfgTool()({ operation: 'upsert', id: 'crm', server: { command: path.join(HOME, 'other-launcher.exe') } }); now = await entryOf('crm');
+  ok(now.command.endsWith('other-launcher.exe') && now.env.API_TOKEN === '' && !JSON.stringify(now).includes(T12_ARG) && /API_TOKEN/.test(one.warning) && now.disabledTools.length === 2, 'T13e 换了程序:密钥和参数里的令牌都不交给它');
+  await put(crm); one = await cfgTool()({ operation: 'upsert', id: 'crm', server: { env: { REGION: 'us', API_TOKEN: 'typed-new' }, enabled: true } }); now = await entryOf('crm');
+  ok(!one.warning && JSON.stringify(now.env) === JSON.stringify({ REGION: 'us', API_TOKEN: 'typed-new' }) && now.enabled === true && now.args[2] === T12_ARG, 'T13f 送来的照送来的写');
+  await put(crm); one = await cfgTool()({ operation: 'upsert', id: 'crm', server: { env: { REGION: 'us' } } });
+  ok(/API_TOKEN/.test(one.warning) && !/REGION/.test(one.warning), 'T13g 送来的 env 里少了一个:说出是哪个没了');
+  const mail = { id: 'mail', label: 'Mail', transport: 'http', url: 'https://mail.example/mcp', headers: { 'X-Key': T13_KEY }, bearerTokenEnvVar: 'MAIL_TOKEN', enabled: true, disabledTools: ['send'] };
+  was = await put(mail); one = await cfgTool()({ operation: 'upsert', id: 'mail', server: { label: '邮件' } });
+  ok(!one.warning && JSON.stringify({ ...await entryOf('mail'), label: 'Mail' }) === was, 'T13h 远程连接器只改名字:请求头与令牌都还在');
+  one = await cfgTool()({ operation: 'upsert', id: 'mail', server: { url: 'https://other.example/mcp' } }); now = await entryOf('mail');
+  ok(now.url === 'https://other.example/mcp' && now.transport === 'http' && !now.headers['X-Key'] && !now.bearerTokenEnvVar && now.disabledTools.length === 1 && ['X-Key', 'bearerTokenEnvVar'].every(name => one.warning.includes(name)), 'T13i 换了地址:令牌和请求头不发给新地址,并点名');
+  one = await cfgTool()({ operation: 'upsert', id: 'crm', server: { url: 'https://other.example/mcp' } });
+  ok(one.ok === false && (await entryOf('crm')).command === crm.command, 'T13j 本地连接器只给一个地址:照旧拒绝,不假装改好了');
+  await put(mail); one = await cfgTool()({ operation: 'upsert', id: 'mail', server: { command: process.execPath, args: [FAKE_MCP] } }); now = await entryOf('mail');
+  ok(one.ok === true && now.command === process.execPath && now.url === undefined && !JSON.stringify(now).includes(T13_KEY) && now.disabledTools.length === 1, 'T13k 远程改成本地:启动那几项全换,不带走密钥');
+  for (const id of ['crm', 'mail']) await cfgTool()({ operation: 'remove', id });
+
   // ────────────────────────────── C 段: 并发丢失更新(HTTP 真身)────────────────────────────────
   console.log('── C 段: 配置读-改-写临界区(并发丢失更新)──');
   fs.rmSync(HOME2, { recursive: true, force: true });

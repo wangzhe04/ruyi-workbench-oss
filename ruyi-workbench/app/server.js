@@ -33498,6 +33498,7 @@ async function mutateMcpConnector({ op, id, enabled, server, oneAtATime }) {
   const wantId = String(id || '').trim();
   if (!wantId) return { ok: false, status: 400, error: 'id is required' };
   const on = enabled !== false;
+  let lost = [];
   const r = await mutateConfig(async (config) => {
     const guard = mcpConnectorMutateError(wantId, config, { allowMissing: op === 'upsert' });
     if (guard) return { abort: { ok: false, status: guard.status, error: guard.error } };
@@ -33520,11 +33521,12 @@ async function mutateMcpConnector({ op, id, enabled, server, oneAtATime }) {
       // 107-S2:远程 url 的显示脱敏(`?api_key=••••cdef`)也在这里对回真值 —— 模型从 mcp_list／
       // steward_config_get 读到的就是脱敏形,原样 upsert 回来是常态。对不回去的(改了一半的掩码)
       // 活不过 sanitize -> 下面那句 400,不会把掩码写进 config.json,也不会把连接器静默改接到别处。
-      const clean = sanitizeExternalMcpServer(restoreExternalMcpServerSecrets({ ...(server || {}), id: wantId }, idx >= 0 ? list[idx] : null, collectDisplayUrlRestores(config)));
+      const clean = sanitizeExternalMcpServer(restoreExternalMcpServerSecrets({ ...mcpUpsertEntry(list[idx], server), id: wantId }, idx >= 0 ? list[idx] : null, collectDisplayUrlRestores(config)));
       if (!clean) return { abort: { ok: false, status: 400, error: 'MCP 配置无效：upsert 至少需要 id 与 command，args 必须是字符串数组。' } };
       // 122-§2.6:用户/工具显式 upsert = 接管这条连接器 —— 清掉来源标记,它从此算 Ruyi 自己的、照常同步回
       // Claude Code。显式删掉(不是让 sanitize 缺省丢弃):调用方可能把读出来的整条 server 原样回传。
       delete clean.origin;
+      lost = mcpLostValues(list[idx], clean);
       // 「一次只给一个代理用」只在连接器页面里改;改写连接器的其余部分不动它。
       delete clean.oneAtATime;
       if (typeof list[idx]?.oneAtATime === 'boolean') clean.oneAtATime = list[idx].oneAtATime;
@@ -33547,7 +33549,8 @@ async function mutateMcpConnector({ op, id, enabled, server, oneAtATime }) {
   invalidateMcpRuntime(wantId); // 杀活客户端 / 清失败冷却:停用后不再重连,启用后可立即重测
   await generateMcpConfig().catch(() => {}); // 与 import 路径一致:启用集变化后再生成 .mcp.json
   const shadowKind = op === 'remove' ? 'remove' : (op === 'set-enabled' && !on ? 'disable' : '');
-  const warning = (shadowKind && scanMcpDropIns().some(d => d && d.id === wantId)) ? MCP_DROPIN_SHADOW_WARNING[shadowKind] : null;
+  const warning = (shadowKind && scanMcpDropIns().some(d => d && d.id === wantId)) ? MCP_DROPIN_SHADOW_WARNING[shadowKind]
+    : lost.length ? `这些值没有了,连接器可能连不上:${lost.join('、')}。换了启动命令、参数、工作目录或地址时,原来的密钥不会跟着换过去;送来的 env、headers 里没写的键也会去掉。请告诉用户要重新填写哪几项。` : null;
   if (op === 'remove') logEvent({ kind: 'mcp_connector_delete', id: wantId });
   else if (op === 'set-enabled') logEvent({ kind: 'mcp_connector_toggle', id: wantId, enabled: on });
   else logEvent({ kind: 'mcp_connector_upsert', id: wantId });
@@ -33637,7 +33640,7 @@ async function configureMcpFromTool(args, currentConfig) {
   const saved = r.server;
   return { ok: true, operation, id, removed: r.removed, ...(r.warning ? { warning: r.warning } : {}),
     server: saved ? { id: saved.id, label: saved.label, command: saved.command, args: mcpArgsForDisplay(saved.args), cwd: saved.cwd, enabled: saved.enabled, envKeys: Object.keys(saved.env || {}) } : null,   // 107-S0b:args 显示脱敏
-    note: '配置已原子保存并刷新工具目录；若工具仍不可用，请读取 MCP 列表与启动诊断。' };
+    note: '配置已原子保存并刷新工具目录；若工具仍不可用，请读取 MCP 列表与启动诊断。' + (saved && saved.enabled === false && operation === 'upsert' ? '这个连接器仍是停用的;要用它,再用 set-enabled 启用。' : '') };
 }
 
 // 审计 A14:桥接子进程在一次调用中途退出(崩溃 / 被外部杀 / OOM)。返回给模型的错误说明是哪个工具、哪个组件、退出码、
@@ -51171,6 +51174,28 @@ function restoreExternalMcpServerSecrets(mcpEntry, prevEntry, urlRestores) {
   if (mcpEntry.env && typeof mcpEntry.env === 'object') out.env = restoreMcpSecretValues(mcpEntry.env, valuesFrom && valuesFrom.env);
   if (mcpEntry.headers && typeof mcpEntry.headers === 'object') out.headers = restoreMcpSecretValues(mcpEntry.headers, valuesFrom && valuesFrom.headers);
   return out;
+}
+// mcp_configure upsert:没送来的字段照旧。现有的那条先换成显示形(密钥是掩码)再铺在底下,真值还不还由上面那条规则定 ——
+// 程序、参数、文件夹(远程是地址)都没变才还,所以密钥不会跟着换到另一个程序上。换了种类(本地 ↔ 远程)的,启动那几项不沿用。
+const MCP_START_FIELDS = Object.freeze(['transport', 'command', 'args', 'cwd', 'env', 'url', 'headers', 'bearerTokenEnvVar']);
+function mcpUpsertEntry(prevEntry, server) {
+  const sent = Object.fromEntries(Object.entries(server || {}).filter(([, value]) => value !== undefined && value !== null));
+  if (!prevEntry) return sent;
+  const wasRemote = mcpEntryIsRemote(prevEntry), kept = maskExternalMcpServerForDisplay(prevEntry);
+  const remote = sent.type || sent.transport ? mcpEntryIsRemote(sent) : sent.command !== undefined ? false : sent.url !== undefined || wasRemote;
+  if (remote !== wasRemote) for (const field of MCP_START_FIELDS) delete kept[field];
+  // 名字指着的那个令牌会发给这条地址:换了地址就不沿用。
+  else if (remote && sent.url !== undefined && ![prevEntry.url, kept.url].includes(String(sent.url).trim())) delete kept.bearerTokenEnvVar;
+  return { ...kept, ...sent };
+}
+// 这一次改写之后没了的密钥与变量:只有名字。空 = 一样都没丢。
+function mcpLostValues(prevEntry, entry) {
+  if (!prevEntry) return [];
+  const lost = ['env', 'headers'].flatMap(field => Object.entries(prevEntry[field] || {}).filter(([name, value]) => String(value ?? '') && !(entry[field] || {})[name]).map(([name]) => name));
+  if (prevEntry.bearerTokenEnvVar && !entry.bearerTokenEnvVar) lost.push('bearerTokenEnvVar');
+  const blanks = args => mcpEntryArgStrings(args).filter(arg => !arg).length;
+  if (blanks(entry.args) > blanks(prevEntry.args)) lost.push('args(被遮住的那一项)');
+  return lost;
 }
 function mcpEntryIdKey(mcpEntry) {
   return String((mcpEntry && mcpEntry.id) || '').trim().slice(0, 64);   // 与 sanitizeExternalMcpServer 的 id 归一同口径
@@ -103646,7 +103671,7 @@ const INTEGRATION_TOOL_HANDLERS = {
       const selection = (await policySessionFor(ctx))?.mcpServers;
       const servers = safeMcpInventory(cfg).filter(s => !Array.isArray(selection) || selection.includes(s.id));
       const disabled = (Array.isArray(cfg.externalMcpServers) ? cfg.externalMcpServers : []).filter(s => s && s.enabled === false && (!Array.isArray(selection) || selection.includes(s.id))).map(s => ({ id: s.id, label: s.label || s.id }));
-      return { ok: true, servers, ...(disabled.length ? { disabled, disabledNote: '这些连接器已配置但停用;mcp_configure 的 set-enabled 可启用,upsert 同 id 会覆盖它。' } : {}), browserAutomation: cfg.browserAutomation || defaultConfig().browserAutomation,
+      return { ok: true, servers, ...(disabled.length ? { disabled, disabledNote: '这些连接器已配置但停用;mcp_configure 的 set-enabled 可启用,upsert 只改送来的字段,停用的仍然停用。' } : {}), browserAutomation: cfg.browserAutomation || defaultConfig().browserAutomation,
         note: 'env 仅返回键名，不返回可能含密钥的值。' };
   } },
   mcp_resource: { paths: null, guardNote: '只读受管 MCP 资源；仅宿主签发 resourceId/cursor，不接受任意 URI 或原值还原许可', handler: async (args, ctx) => nativeToolAvailableInContext('mcp_resource') ? ManagedMcp.resource(args, ctx) : ManagedMcp.rejected({ code: 'privacy.mcp_native_turn_required' }) },
@@ -106982,7 +107007,7 @@ const MCP_TOOLS = [
         operation: { type: 'string', enum: ['upsert', 'remove', 'set-enabled', 'set-browser'], description: 'set-browser needs browser; others need id' },
         id: { type: 'string', description: 'External MCP id for upsert/remove/set-enabled.' },
         enabled: { type: 'boolean', description: 'For set-enabled.' },
-        server: { type: 'object', description: 'For upsert: {id,label,command,args[],cwd,env{},enabled}. Keep credentials only in env and never echo them after saving.' },
+        server: { type: 'object', description: 'For upsert: {id,label,command,args[],cwd,env{},enabled}; what is left out stays. Keep credentials only in env and never echo them after saving.' },
         browser: { type: 'object', description: 'For set-browser: {mode:system|managed|custom|cdp|bundled, executable?, cdpUrl?}. system is the safe default and uses the user browser plus desktop UIA/OCR.' },
       },
       required: ['operation'],
