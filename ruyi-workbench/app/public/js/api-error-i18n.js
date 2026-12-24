@@ -47,7 +47,7 @@ const CODE_COPY = new Set([
   'converter.password_needed', 'converter.password_or_package', 'converter.package_damaged', 'converter.package_unknown', 'converter.package_newer',
   'converter.package_other_folder', 'converter.target_not_empty', 'converter.target_busy', 'converter.target_in_source', 'converter.disk_space', 'converter.disk_full',
   'converter.unreadable', 'converter.written_differs', 'converter.source_changed', 'converter.not_started', 'converter.failed',
-  'rlink.brief',
+  'rlink.brief', 'rlink.models',
   'rlink.manifest', 'rlink.binding', 'rlink.cycle',
   'rlink.action', 'rlink.changed', 'rlink.denied', 'rlink.home', 'rlink.limited', 'rlink.limit', 'rlink.unavailable',
   'rlink.stale', 'rlink.disabled', 'rlink.protected', 'rlink.conflict', 'rlink.anchor',

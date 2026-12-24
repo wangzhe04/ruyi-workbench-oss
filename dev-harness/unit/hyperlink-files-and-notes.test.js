@@ -124,12 +124,14 @@ test('a job recorded before viewer files named their take stays the same job, al
   const first = await ask();
   reply = done(master, view);
   const now = await ask();
-  assert.deepEqual([now.state, now.digest, now.artifacts], ['done', first.digest, first.artifacts]);
+  // The record learns which take the viewer file belongs to. Its digest stays, because a choice of the user names it.
+  const known = [first.artifacts[0], { ...first.artifacts[1], sourceSha256: hash('m') }];
+  assert.deepEqual([now.state, now.digest, now.artifacts], ['done', first.digest, known]);
   reply = { ok: true, id: jobId, state: 'failed', code: 'motion.artifact_changed' };
   assert.equal((await ask()).state, 'invalid');
   reply = done(master, view);
   const back = await ask();
-  assert.deepEqual([back.state, back.digest, back.artifacts], ['done', first.digest, first.artifacts]);
+  assert.deepEqual([back.state, back.digest, back.artifacts], ['done', first.digest, known]);
   reply = done(master, { ...view, sha256: hash('other') });
   assert.equal((await ask()).state, 'invalid', 'other bytes are still another delivery');
 });

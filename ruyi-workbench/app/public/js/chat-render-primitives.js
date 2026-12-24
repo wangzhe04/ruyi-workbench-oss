@@ -122,7 +122,8 @@ export function hyperlinkSummary(name, result, t, tCount) {
     Array.isArray(link.artifacts) && link.artifacts.some(a=>a?.role==='master' && a.type==='motion.clip');
   if (link?.schema !== 'ruyi.hyperlink.v1' || (result?.ok !== true && !partial) ||
       !['motion','asr','reference','video','asset'].includes(link.profile) ||
-      !/^(?:hyperlink|motion_build|audio_transcribe|file_read|toolbox_kimodo__(?:kimodo_[a-z]+|motion_compose|motion_editor_import|motion_editor_playback|motion_analyze|motion_audition|motion_loop|motion_keyframe|motion_follow|motion_asset_inspect|motion_asset_import|motion_asset_ue))$/.test(name)) return [];
+      // Every tool of the engine, also one that a later version brings. Another program may write the same words into its answer.
+      !/^(?:hyperlink|motion_build|audio_transcribe|file_read|toolbox_kimodo__[a-z][a-z0-9_]{0,63})$/.test(name)) return [];
   const labels = [];
   if (result.quality_gate==='fail' || link.quality_gate==='fail') labels.push(t('hl.qualityFail'));
   if (link.profile === 'video' && Array.isArray(link.frameIndices)) {
@@ -168,8 +169,15 @@ export function hyperlinkSummary(name, result, t, tCount) {
     const scene=Array.isArray(link.checks) && link.checks.find(c=>c?.name==='scene_constraints');
     if (link.delivery!=='scene_unmet' && ['passed','failed','inconclusive'].includes(scene?.status))
       labels.push(t('hl.scene')+' · '+t('hl.analysis.'+scene.status));
+    // A first look at key poses. All three checks of the poses say that nothing was measured, which is no missed target.
+    const posed=['effector_targets','limb_reach','body_clearance'], open=name=>Array.isArray(link.checks) && link.checks.some(c=>c?.name===name && c.status==='not_verified');
+    const draft=link.operation==='motion_fit' && open('fit_takes') || posed.every(open);
+    // Takes for several cars or doors, and not every one of them fits.
+    if (Array.isArray(link.checks) && link.checks.some(c=>c?.name==='fit_takes' && ['failed','inconclusive'].includes(c.status))) labels.push(t('hl.fitSome'));
+    if (draft) labels.push(t('hl.draftUnchecked'));
     for (const [name,delivery,key] of [['effector_targets','targets_unmet','targetsUnmet'],['biomechanics_limits','biomechanics_unmet','bodyUnmet'],['space_constraints','space_unmet','spaceUnmet'],
       ['body_clearance','clearance_unmet','clearanceUnmet'],['limb_reach','reach_unmet','reachUnmet']]) {
+      if (draft && posed.includes(name)) continue;
       const flag=Array.isArray(link.checks) && link.checks.find(c=>c?.name===name)?.status;
       if (link.delivery===delivery || ['failed','inconclusive','not_verified'].includes(flag)) labels.push(t('hl.'+key));
     }
@@ -192,6 +200,9 @@ export function hyperlinkSummary(name, result, t, tCount) {
       labels.push(t('hyperlink.contact'));
     }
   }
+  // A finished job without a take and without numbers, such as the beats of a sound, can be opened too.
+  if (Array.isArray(link.differs) && link.differs.includes('report')) labels.push(t('hl.partUnread'));
+  if (!labels.length && link.profile==='motion' && link.state==='done' && link.artifacts?.length) labels.push(t('hl.state.done'));
   if (labels.length && result.cached) labels.unshift(t('hyperlink.snapshot'));
   return labels;
 }

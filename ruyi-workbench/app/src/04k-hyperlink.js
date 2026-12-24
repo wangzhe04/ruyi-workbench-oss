@@ -3,7 +3,7 @@
 // the modules (*-motion-*, *-media-*). Nothing here names one of them. dev-harness/unit/hyperlink-core-boundary.test.js
 // keeps it that way. Receipts use the backward-compatible format ruyi.hyperlink.v1.
 Object.assign(RuyiHyperLink, (() => {
-  const {schema,idPattern,digestPattern,sha,short,bounded,problem,maxMs,project,read,put,sweep,damaged,delivered,compact,advice,view,general}=HyperLinkReceipts;
+  const {schema,idPattern,digestPattern,sha,short,bounded,problem,maxMs,project,read,put,mayReturn,inFull,sweep,damaged,delivered,compact,advice,view,general}=HyperLinkReceipts;
   const {wait,INTERRUPTED,answer,settled,ending,reserve,heard,holds,queueOf,stageOf,connectionOf,computeSnapshot,admit,admitSubmission,lineOf,activeCalls,pendingGpu,over}=HyperLinkTasks;
   const {parseRef,resolveRef,mainOf}=HyperLinkTimeline;
   const {toolOf,kindOf}=RuyiHyperLinkModules;
@@ -191,12 +191,15 @@ Object.assign(RuyiHyperLink, (() => {
       if (said.wrongScope || row.state === 'unknown') return;
       // Nothing proves that a job failed. It may end a record that is still open, and never one with a delivery. A module
       // with a state file of its own reads that instead (localState).
-      const open = async () => { const old = await read(dir, run + '.json'); return old && old !== damaged && ['submitting','running','cancelling'].includes(old.state); };
+      const since = Date.now(), open = async () => { const old = await read(dir, run + '.json'); return old && old !== damaged && ['submitting','running','cancelling'].includes(old.state); };
       if (!own && row.state !== 'running' && !(!module.localState && ['failed','cancelled'].includes(row.state) && await open()) &&
         !await proven(module, studio.root, row)) return;
       if (own && delivered(row) && !row.legacy && spec.role === 'status') row.verifiedAt = Date.now();
       if (done && delivered(row)) Object.assign(row, module.verdict(row, answer.result));
-      return await put(module, dir, row, false, asked);
+      // Nobody knows how old an overheard answer is. It brings back a record that had ended when its files lie there now.
+      // What the engine brought into another program is not looked at; its next answer to the workbench itself shows that.
+      const back = !own && delivered(row) && mayReturn(module, await read(dir, run + '.json')) && await lie(studio.root, row);
+      return await put(module, dir, row, false, back ? since : asked, back);
     } catch { /* the answer itself is what counts */ }
   }
   // Whether the component says that it has no such job: with the code for it (<component>.unknown_job), or in the way the
@@ -211,10 +214,11 @@ Object.assign(RuyiHyperLink, (() => {
     if (!old || old === damaged || delivered(old)) return undefined;
     return HyperLinkThreads.pending.includes(old.state) ? await put(module, dir, { ...row, state: 'unknown' }) : old;
   }
-  // Whether the files of a receipt really lie in this studio.
-  async function proven(module, root, row) {
+  // Whether the receipt belongs to this studio: the list of its job names the same files, or they lie there.
+  const proven = async (module, root, row) => module.adopts && root ? !!row.artifacts?.length && await module.adopts(row, root) : await lie(root, row);
+  // Whether the files of a receipt really lie in this studio, byte for byte.
+  async function lie(root, row) {
     if (!root) return false;
-    if (module.adopts) return !!row.artifacts?.length && await module.adopts(row, root);
     for (const a of row.artifacts||[]) {
       const at = a.bytes <= HyperLinkFiles.limit && await HyperLinkFiles.inStudio(root, a.path).catch(() => null);
       if (!at || at.st.size !== a.bytes || (await HyperLinkFiles.digest(at.file)).sha256 !== a.sha256) return false;
@@ -542,8 +546,9 @@ Object.assign(RuyiHyperLink, (() => {
         try {
           const raw = await client.callTool(tool, value);
           const result = ['submit','status','cancel'].includes(spec?.role) ? ending(module, settled(raw)) : raw;
-          if (spec?.role === 'info') {
-            connection.snapshot = result?.ok ? computeSnapshot(result.compute) : null;
+          // Another question of this kind says nothing about the card.
+          if (spec?.role === 'info' && result?.compute !== undefined) {
+            connection.snapshot = result.ok ? computeSnapshot(result.compute) : null;
             // A job can predate our first authorized capability query.
             for (const owner of [...activeCalls.values(), ...pendingGpu.values()]) {
               if (owner.connection === connection) owner.guarded = !!connection.snapshot;
@@ -656,7 +661,7 @@ Object.assign(RuyiHyperLink, (() => {
       try {
         const kept = await put(module, dir, row, false, asked);
         // The caller still gets everything the component measured, under the digest of the shortened record.
-        return kept.reduced && kept.state === row.state ? { ...row, digest: kept.digest, created: kept.created, updated: kept.updated, reduced: kept.reduced } : kept;
+        return kept.reduced && kept.state === row.state ? inFull(row, kept) : kept;
       } catch { return { ...row, recorded: false }; }
     };
     const base = id => ({ schema, identity: ownerOf(id), profile: module.id, run: runFor(id), jobId: id, ...(submits ? { operation: name } : {}) });
@@ -813,7 +818,7 @@ Object.assign(RuyiHyperLink, (() => {
     if (dir && received === 'invalid' && module.adopts) for (const copy of await studio.records(dir, id).catch(() => []))
       if (copy.run !== row.run && delivered(copy) && !!copy.scope === !!part)
         await put(module, dir, { ...base(id), identity: copy.identity, run: copy.run, state: 'invalid' }).catch(() => {});
-    if (row.state !== received && row.state !== 'invalid') return problem('stale_response', 'Engine state conflicts with the recorded terminal job.', {id, rlink: view(row)});
+    if (row.state !== received && row.state !== 'invalid' && !(delivered(row) && delivered(told))) return problem('stale_response', 'Engine state conflicts with the recorded terminal job.', {id, rlink: view(row)});
     const pending = ['running', 'cancelling'].includes(row.state);
     const rlink = { ...view(row), ...(pending ? { reason, ...(statusTool ? { resume: resume(id, part?.args) } : {}) } : {}) };
     const notes = advice(link);

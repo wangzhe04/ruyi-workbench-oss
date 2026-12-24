@@ -70,7 +70,10 @@ test('the order of the engine is kept, and a take that failed is never the recom
 
 test('a report with words this workbench does not know is no evidence and no reason to drop the job', async () => {
   for (const change of [a => { a.candidates[0].issues = [{ metric: 'wristOverbend', action: 'review_wrist', value: 3 }]; a.candidates[0].issueCount = 1; },
-    a => { a.schema = 'ruyi.motion.audition.v2'; }, a => { a.candidates[1].eligible = false; }, (a, link) => { delete link.audition; }]) {
+    a => { a.schema = 'ruyi.motion.audition.v2'; }, a => { a.candidates[1].eligible = false; }, (a, link) => { delete link.audition; },
+    a => { a.reference = null; }, a => { a.pinTargets = null; }, a => { a.candidates[1].index = 2; }, a => { for (const c of a.candidates) c.index--; }, a => { delete a.candidates[0].sha256; }, (a, link) => { delete link.sourceHashes[clips[1]]; },
+    (a, link) => { delete link.sources; }, (a, link) => { link.artifacts[0].type = 'motion.audition.v2'; },
+    (a, link, body) => { const file = 'jobs/' + body.id + '/other.json'; link.artifacts[0].path = file; body.files = [file]; }]) {
     const { reply, row, warned } = await differs(change);
     assert.deepEqual([reply.ok, row.state, warned, row.audition, row.differs, row.quality_gate], [true, 'done', true, undefined, ['report'], 'not_evaluated']);
     assert.ok(!JSON.stringify(row).includes('wrist'));
@@ -78,9 +81,8 @@ test('a report with words this workbench does not know is no evidence and no rea
 });
 
 test('other files, other sources and another job are still useless', async () => {
-  for (const change of [a => { a.candidates[0].sha256 = sha('swapped'); }, a => { a.candidates[1].index = 2; }, (a, link) => { link.sourceHashes[clips[0]] = sha('other'); }, (a, link) => { delete link.sourceHashes[clips[1]]; },
-    (a, link, body) => { const file = 'jobs/' + sha('elsewhere').slice(0, 32) + '/audition.json'; link.artifacts[0].path = file; body.files = [file]; },
-    (a, link, body) => { const file = 'jobs/' + body.id + '/other.json'; link.artifacts[0].path = file; body.files = [file]; }]) {
+  for (const change of [a => { a.candidates[0].sha256 = sha('swapped'); }, a => { a.reference = { sourceSha256: sha('swapped') }; }, (a, link) => { link.sourceHashes[clips[0]] = sha('other'); },
+    (a, link, body) => { const file = 'jobs/' + sha('elsewhere').slice(0, 32) + '/audition.json'; link.artifacts[0].path = file; body.files = [file]; }]) {
     const reply = await status(report(change));
     assert.deepEqual([reply.ok, reply.rlink?.state], [false, 'invalid'], change.toString());
   }

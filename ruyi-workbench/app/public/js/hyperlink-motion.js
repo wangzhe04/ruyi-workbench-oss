@@ -8,7 +8,7 @@ import { mountDelivery } from './hyperlink-delivery.js';
 import { mountCatalog, catalogLine } from './hyperlink-catalog.js';
 import { timingSource, revertedTime } from './hyperlink-timing-model.js';
 import { referenceSource, inventorySource } from './hyperlink-brief-model.js';
-import { auditionDetails, constraintWarnings, evidenceShortcut } from './hyperlink-body.js';
+import { auditionDetails, constraintWarnings, evidenceShortcut, unmeasuredDraft } from './hyperlink-body.js';
 import { bodyRank } from './hyperlink-body-model.js';
 import { mountSelection, mountIntervals, showComparison } from './hyperlink-actions.js';
 import { mountSearch, motionDetails, editorDetails, playbackDetails, reportSummary, jobTiming } from './hyperlink-library.js';
@@ -33,7 +33,7 @@ function entry(row) {
   line.append(caption,el('span','hl-id',row.run.slice(0,6)));
   parts.push(el('span','hl-sub',[(row.frames/row.fps).toFixed(1)+' s',date(row.updated)].filter(Boolean).join(' · ')));
   if (row.state==='partial') parts.push(badge(partialStatus(row),'warn'));
-  if (row.fit?.passed===false) parts.push(badge(text('fitFailed'),'warn'));
+  if (row.fit?.passed===false && !unmeasuredDraft(row)) parts.push(badge(text('fitFailed'),'warn'));
   if (row.scope==='masters') parts.push(badge(text('masterReceipt'),'warn'));
   if (row.quality_gate==='fail') parts.push(badge(text('qualityFail'),'warn'));
   if (row.awaitingVerification) parts.push(badge(text('needsVerification'),'warn'));
@@ -54,7 +54,7 @@ function facts(item) {
   if (revertedTime(item)) hints.append(badge(text('mapRevertedNotice'),'warn'));
   const cast=castOf(item);
   if (cast) hints.append(badge(text('castCount',{n:cast.count})));
-  if (item.fit?.passed===false) hints.append(badge(text('fitFailed'),'warn'));
+  if (item.fit?.passed===false && !unmeasuredDraft(item)) hints.append(badge(text('fitFailed'),'warn'));
   if (item.state==='partial') hints.append(badge(partialStatus(item),'warn'));
   if (item.scope==='masters') hints.append(badge(text('mastersOnly'),'warn'));
   for (const warning of constraintWarnings(item)) hints.append(badge(warning,'warn'));

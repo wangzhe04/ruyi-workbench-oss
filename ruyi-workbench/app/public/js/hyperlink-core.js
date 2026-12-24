@@ -133,10 +133,11 @@ export async function checkedManifest(data) {
     const token=v=>typeof v==='string' && /^[a-z][a-z0-9_.-]{0,47}$/.test(v);
     for (const [index,a] of data.assets.entries()) {
       if (!namedFields(a,['key','type','role','sha256','profile','bytes','fps','frames','joints','skeleton','fidelity','candidate','sourceKey',
-        'sourceSha256','sourceStart','sourceEnd','sourceFps','frameAligned','studioPath','audioSha256','timingSha256']) ||
+        'sourceSha256','sourceStart','sourceEnd','sourceFps','frameAligned','durationMs','width','height','studioPath','audioSha256','timingSha256']) ||
         a.key!=='a'+(index+1) || !digest(a.sha256) || !positive(a.bytes) || !token(a.type) || !token(a.role) ||
-        !['motion','asset','asr','reference'].includes(a.profile)) return false;
-      if (a.candidate!==undefined && (a.profile!=='motion' || !positive(a.candidate) || a.candidate>8)) return false;
+        // Any component, like the server: it need not be installed here.
+        typeof a.profile!=='string' || !/^[a-z0-9][a-z0-9-]{0,39}$/.test(a.profile)) return false;
+      if (a.candidate!==undefined && (a.profile!=='motion' || !positive(a.candidate) || a.candidate>12)) return false;
       if (a.sourceKey!==undefined) {
         const parent=data.assets.find(row=>row?.key===a.sourceKey);
         if (a.profile!=='motion' || a.type!=='video' || a.role!=='preview' || parent?.profile!=='motion' ||
