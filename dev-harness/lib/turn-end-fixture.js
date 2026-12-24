@@ -104,7 +104,7 @@ async function startEngines(names = [], options = {}) {
     return [...textFrames(go.answer), usageFrame(100, 7)];
   } });
   const config = { privacyModeV1: 'off', defaultWorkspace: work, includeWorkbenchMcp: false, autoImportClaudeCodeMcp: false, autoImportMcpServers: false, desktopMcp: { enabled: false, autodetect: false }, externalMcpServers: [],
-    killPortOnStart: false, permissionMode: 'bypass', engineMode: 'legacy', stewardEnabledV1: true, agentAutoWake: false, autoResumeClaudeSessions: false, kimiPath: kimi, claudePath: claude,
+    killPortOnStart: false, permissionMode: 'bypass', engineMode: 'legacy', stewardEnabledV1: true, stewardGlobalMaxTurnsPerHour: 2000, agentAutoWake: false, autoResumeClaudeSessions: false, kimiPath: kimi, claudePath: claude,
     providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: fake.url + '/v1', apiKey: 'test', model: 'fake-model', models: ['fake-model'], enabled: true, pricing: { inputPerM: 1, outputPerM: 1, currency: 'USD' } }], ...(options.config || {}) };
   const app = loadServerInternals([...new Set(['createSession', 'loadSession', 'saveSession', 'mutateSession', 'runSessionTurn', 'updateSessionMeta', 'normalizeMission', 'activeChildren', 'turnSettlers', 'turnOutcomePending',
     'requestSessionExecutionStop', 'sessionExecutionSnapshot', 'AgentLoopHooks', 'RUYI_EVENTS', 'flushWorkbenchLogs', ...names])], { withEval: true });
@@ -149,7 +149,7 @@ async function startEngines(names = [], options = {}) {
     steps.length = 0;
     const events = [], running = app.runSessionTurn({ sessionId: session.id, message, cwd: work, ...input, onEvent: event => { events.push(event); if (['mission', 'turn_summary', 'process', 'result', 'error'].includes(event.type)) note('event ' + event.type, event); } });
     let over = false; void running.finally(() => { over = true; }).catch(() => {});
-    for (let i = 0; engine !== 'provider' && !over && i < 8000 && !fs.existsSync(path.join(gate, 'waiting')); i++) await sleep(15);
+    for (let i = 0; engine !== 'provider' && !over && i < 2000 && !fs.existsSync(path.join(gate, 'waiting')); i++) await sleep(15);
     if (engine === 'provider') await Promise.race([waits, running]);
     let broken;
     if (atGate && !over) await Promise.resolve().then(() => atGate(session.id, app.activeChildren.get(session.id)?.session)).catch(error => { broken = error; });

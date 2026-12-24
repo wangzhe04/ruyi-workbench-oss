@@ -736,7 +736,7 @@ async function runClaudeTurn({
   if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.admitHelper)WorkDataMaintenanceHooks.admitHelper();
   if (spawnFence) SessionExecutionHooks.assertDispatch(executionOwner, spawnFence);
   child = cp.spawn(spawnCmd, spawnArgs, { cwd: workingDir, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], ...spawnOpts }); if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.trackChild)WorkDataMaintenanceHooks.trackChild(child);
-  } catch (error) { await tellWords(session, heard, false); throw error; }   // 没有起来,那几句还是没读到
+  } catch (error) { await tellWords(session, heard, false).catch(() => {}); throw error; }   // 没有起来,那几句还是没读到
   // P2-3: hold a reference to the in-memory session so a mid-turn POST /api/session/skills can update
   // session.skills on the LIVE turn object (otherwise the turn's end-of-turn saveSession clobbers it).
   const reg = { buildSteerAttachmentPrompt: buildAttachmentPrompt, child, pid: child.pid, exited: false, pausePending: false, state: 'running', startedAt: Date.now(), lastEventAt: Date.now(), interactive, onEvent: null, session, kind: 'claude', traceId: activeTraceId, questionContext: '', liveTail: { text: '', tool: '', updatedAt: '' }, permissionMode: String(config.permissionMode || ''), liveSegments: turnSegments }; // 审计 C:permissionMode = 本回合 spawn CLI 时用的解析档(请求级 > 会话级 > 全局),13d 的 CLI 权限桥按它判而不是按全局档;47a: kind 供 /api/steer 按引擎分派;117l: liveTail 同 09;117o-A7: liveSegments 同 09(活回合的有序叙事账本,13d 只读它的 liveSnapshot())
@@ -749,10 +749,10 @@ async function runClaudeTurn({
   liveTailReg = reg;   // 117l D4:从此刻起,上面那个包装把尾巴攒到这份 reg 上
   registerSessionExecutionChild(session.id, reg, executionOwner);
   try { InternalMcpHooks.bind(internalMcpGrant, reg, executionOwner); }
-  catch (error) { try { child.stdin.end(); } catch {} killChildTree(child.pid); await tellWords(session, heard, false); throw error; }
+  catch (error) { try { child.stdin.end(); } catch {} killChildTree(child.pid); await tellWords(session, heard, false).catch(() => {}); throw error; }
   if (memoryCliGrant) {
     try { MemoryCliHooks.bind(memoryCliGrant, reg, executionOwner); }
-    catch (error) { try { child.stdin.end(); } catch {} killChildTree(child.pid); await tellWords(session, heard, false); throw error; }
+    catch (error) { try { child.stdin.end(); } catch {} killChildTree(child.pid); await tellWords(session, heard, false).catch(() => {}); throw error; }
   }
   RUYI_EVENTS.emit('thread.state', { sessionId: session.id });
   // 121-K2a:回合此刻起是「在跑」(§6.3 指标 a)

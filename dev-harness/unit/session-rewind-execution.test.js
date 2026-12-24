@@ -43,6 +43,8 @@ function fixture(overrides = {}) {
     logEvent: () => {}, setTimeout, clearTimeout,
     journalRollbackContents: async () => { calls.push(['rollback']); return { ok: true, reverted: [], failed: [] }; },
     journalRevertLogPrune: async () => {}, bumpMissionChangeSeq: async () => {},
+    // Which added sentences count as unread again is tried with real turns in turn-end.test.js.
+    turnOnlyLooked: () => false, wordsWereNotRead: () => {},
     cancelModelRunsOfDiscardedTurns: () => {}, EventStreamHooks: {}, RUYI_EVENTS: { emit() {} },
     ...overrides,
   });
