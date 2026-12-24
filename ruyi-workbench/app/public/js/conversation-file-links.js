@@ -53,6 +53,7 @@ export function bindConversationFileLinks({ revealArtifact, currentSessionId, t 
   menu.addEventListener('keydown', event => {
     if (event.key === 'Escape') {
       event.preventDefault();
+      event.stopPropagation();   // this Esc closes the menu; the window's own handler would stop the running turn with it
       menu.hidePopover();
       trigger?.focus({ preventScroll: true });
     } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {

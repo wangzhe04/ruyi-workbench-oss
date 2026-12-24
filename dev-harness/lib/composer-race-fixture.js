@@ -49,7 +49,7 @@ function fixture({ imageApi, waitForSkillSelection, ...more } = {}) {
     CustomEvent: class { constructor(type, options) { this.type = type; Object.assign(this, options); } },
     localStorage: { removeItem: key => store.delete(key) },
     Date: class extends Date { static now() { return Date.now() + fx.ahead; } },   // fx.ahead: so much later it is for the page
-    AbortController, TextDecoder, setTimeout, clearTimeout, setInterval, clearInterval,
+    AbortController, TextDecoder, setTimeout, clearTimeout, setInterval: (...args) => setInterval(...args).unref(), clearInterval, performance, requestAnimationFrame: run => setTimeout(run, 0), cancelAnimationFrame: clearTimeout,
     prepareProtectedImages: imageBindings(state, imageApi).prepareProtectedImages,
   };
   const source = fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/public/js/chat-stream-runtime.js'), 'utf8');
