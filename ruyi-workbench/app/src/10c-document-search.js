@@ -1,8 +1,10 @@
 // 10c-document-search.js - which hits file_search shows first in a folder with documents (3.4).
 // 修前在有几千份文档的文件夹里搜「公司名|2024|违约金」,回来的是每一行含任何一个词的字,按文件夹顺序,真正写着答案的那一处排在中间或者已经截掉。
 // 现在先给最合适的几段:pattern 按顶层的 | 拆成几个部分,一段里占得越多越靠前,少见的部分算得重,同一份文件别处和路径里有的也算一些。
-// 没有模型,没有索引,没有要维护的东西。找和排都在 11 的搜索线程里做(REGEX_SCAN_WORKER_SRC 的 best);本模块不认识别的模块,线程的正文由调用方给。只在文件夹里真有 Office/PDF 时这样做(连同 .md/.txt/.csv);代码等其它文本仍逐行全给 ——
-// 改名字的人要的是每一处。allLines:true 时文档也逐行全给。
+// 没有模型,没有索引,没有要维护的东西。找在 11 的搜索线程里做(REGEX_SCAN_WORKER_SRC 的 best),这里只拆 pattern、收结果、排先后;
+// 本模块不认识别的模块,线程的正文由调用方给。用户的正则只在线程里跑;文件名和路径只按字面比 —— 正则可能一跑几分钟。
+// 只在文件夹里真有 Office/PDF 时这样做(连同 .md/.txt/.csv);代码等其它文本仍逐行全给 —— 改名字的人要的是每一处。
+// allLines:true 时文档也逐行全给。
 const DocumentSearch = (() => {
   const PROSE_EXT = /\.(?:md|markdown|txt|csv|tsv)$/i, PROSE_GLOB = '*.{md,markdown,txt,csv,tsv}';
   const PASSAGE_CHARS = 4000, PASSAGES_MAX = 40, FILES_LISTED = 20, PARTS_MAX = 30;
@@ -29,31 +31,70 @@ const DocumentSearch = (() => {
     // A part with a group number or a name belongs to the whole pattern; it means something else alone.
     return found.length > 1 && found.length <= PARTS_MAX && !/\\[1-9k]/.test(text) ? found : [String(pattern || '')];
   }
+  // The parts that are plain words, for names of files and folders; null for the others.
+  function words(list, ignoreCase = true) {
+    return list.map(part => { const plain = part.replace(/\\([^A-Za-z0-9])/g, '$1'); return /[.*+?^${}()|[\]\\]/.test(part.replace(/\\[^A-Za-z0-9]/g, '')) ? null : ignoreCase ? plain.toLowerCase() : plain; });
+  }
+  const inName = (list, name, ignoreCase = true) => { const text = ignoreCase ? name.toLowerCase() : name; return list.reduce((bits, word, k) => (word && text.includes(word) ? bits | (1 << k) : bits), 0); };
 
-  // files: [{ path, relativePath, shared? }], those with hits at least; total = how many there are in the folder. shared = the kept text of a document, in memory that the thread sees without a copy.
-  // Never rejects: { passages: [{ at, line, text, hits }], files: [{ at, hits }], hits, encs, timedOut, error }.
+  // Which lines of which files have what part of the pattern. files: [{ shared, headings }] = the kept text of a document, in memory that the
+  // thread sees without a copy, or [{ rows: [[line, text]], hits }] = lines that were found already.
   // thread: { source, heading, limitMs } = the text of the search thread, what a heading of the reader looks like, the longest time.
-  function rank(files, pattern, thread, { flags = 'i', context = 0, maxResults = PASSAGES_MAX, regexTimeoutMs = 0, total = files.length } = {}) {
-    const budgetMs = Math.max(50, Math.min(thread.limitMs, Number(regexTimeoutMs) || thread.limitMs));
+  // Never rejects: { files: [{ at, hits, all, found: [{ from, to, bits, hits }], cuts }], done, error }; done = so many files were looked at.
+  function find(files, pattern, list, thread, { flags = 'i', regexTimeoutMs = 0, signal } = {}) {
     return new Promise(resolve => {
-      let worker = null, settled = false;
-      const finish = found => {
+      const got = { files: [], done: 0, error: '' }; let worker = null, settled = false;
+      const finish = error => {
         if (settled) return;
-        settled = true; clearTimeout(timer);
+        settled = true; clearTimeout(timer); signal?.removeEventListener('abort', stop);
         try { worker?.terminate(); } catch { /* already gone */ }
-        resolve({ passages: [], files: [], hits: 0, encs: [], timedOut: false, error: '', ...found });
+        resolve({ ...got, error: error || '' });
       };
-      const timer = setTimeout(() => finish({ timedOut: true }), budgetMs);
+      const stop = () => finish(), timer = setTimeout(stop, Math.max(50, Math.min(thread.limitMs, Number(regexTimeoutMs) || thread.limitMs)));
+      if (signal?.aborted) { stop(); return; }
+      signal?.addEventListener('abort', stop, { once: true });
       try {
         const { Worker } = require('worker_threads');
-        worker = new Worker(thread.source, { eval: true, workerData: { files, pattern, flags, best: {
-          parts: parts(pattern), heading: thread.heading, ctx: Math.max(0, Math.min(5, Number(context) || 0)), budgetMs: budgetMs * 0.8,
-          total, passages: Math.max(1, Math.min(PASSAGES_MAX, Number(maxResults) || PASSAGES_MAX)), chars: PASSAGE_CHARS } } });
-      } catch (e) { finish({ error: String((e && e.message) || e) }); return; }
-      worker.on('message', m => { if (m?.type === 'best') finish(m.found); else if (m?.type === 'error') finish({ error: String(m.error || 'regex error') }); });
-      worker.on('error', e => finish({ error: String((e && e.message) || e) }));
-      worker.on('exit', () => finish({ error: 'the search worker stopped early' }));
+        worker = new Worker(thread.source, { eval: true, workerData: { files, pattern, flags, best: { parts: list, heading: thread.heading } } });
+      } catch (e) { finish(String((e && e.message) || e)); return; }
+      worker.on('message', m => {
+        if (settled || !m) return;
+        if (m.type === 'error') { finish(String(m.error || 'regex error')); return; }
+        if (m.type !== 'best') return;
+        if (m.batch.length) got.done = m.batch[m.batch.length - 1].at + 1;
+        got.files.push(...m.batch.filter(file => file.hits));
+        if (m.done) { got.done = files.length; finish(); }
+      });
+      worker.on('error', e => finish(String((e && e.message) || e)));
+      worker.on('exit', () => finish('the search worker stopped early'));
     });
   }
-  return Object.freeze({ PROSE_EXT, PROSE_GLOB, FILES_LISTED, parts, rank });
+
+  // The order. files as from find, each with inPath = the parts that its name has; total = how many files there are in the folder;
+  // textOf(file, passage) gives the text that is shown. Returns { passages: [{ file, from, to, hits, text }], rest: [file], hits, shown }.
+  async function order(files, count, { total, most = PASSAGES_MAX, chars = PASSAGE_CHARS, textOf }) {
+    const inFiles = Array.from({ length: count }, () => 0), list = [];
+    for (const file of files) { file.has = file.all | file.inPath; for (let k = 0; k < count; k += 1) if (file.has & (1 << k)) inFiles[k] += 1; }
+    // A part that few files have says more. What the passage itself has counts fully, the rest of its file and its path a little less.
+    const weight = inFiles.map(n => Math.log(1 + Math.max(total, files.length) / (n || 1))), sum = bits => weight.reduce((n, w, k) => n + (bits & (1 << k) ? w : 0), 0);
+    for (const file of files) {
+      for (const p of file.found) { p.file = file; p.score = sum(p.bits) + 0.8 * sum(file.has & ~p.bits); }
+      file.found.sort((a, b) => b.score - a.score || a.from - b.from);
+      file.found.forEach((p, rank) => { p.rank = rank; list.push(p); });
+      file.score = file.found.length ? file.found[0].score : 0.8 * sum(file.has);
+    }
+    list.sort((a, b) => b.score - a.score || a.rank - b.rank || a.file.at - b.file.at || a.from - b.from);
+    // Three passages of a file at most, until every file had its turn; then what is left of the room.
+    const passages = []; let room = chars;
+    for (const again of [false, true]) for (const p of list) {
+      if (passages.length >= Math.min(most, PASSAGES_MAX) || room < 100) break;
+      if (p.rank >= 3 !== again) continue;
+      const text = await textOf(p.file, p), size = text.length + p.file.relativePath.length + 60;   // with the name of the file and the marks around it
+      if (!text || size > room && passages.length) continue;
+      room -= size; p.file.shown = true;
+      passages.push({ file: p.file, from: p.from, to: p.to, hits: p.hits, text });
+    }
+    return { passages, rest: files.filter(file => !file.shown).sort((a, b) => b.score - a.score || a.at - b.at), hits: files.reduce((n, file) => n + file.hits, 0), shown: passages.reduce((n, p) => n + p.hits, 0) };
+  }
+  return Object.freeze({ PROSE_EXT, PROSE_GLOB, FILES_LISTED, parts, words, inName, find, order });
 })();

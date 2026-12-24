@@ -13,7 +13,7 @@ fs.mkdirSync(data, { recursive: true });
 const python = [process.env.RUYI_BUNDLED_PYTHON, 'python', 'python3'].filter(Boolean).map(exe => { const r = cp.spawnSync(exe, ['-I', '-B', '-c', 'import zipfile, sys; print(sys.executable)'], { windowsHide: true, encoding: 'utf8', timeout: 20000 }); return r.status === 0 ? r.stdout.trim() : ''; }).find(Boolean);
 if (python) process.env.RUYI_BUNDLED_PYTHON = python;
 const needsPython = { skip: python ? false : 'no Python' };
-const app = require('../lib/server-internals').loadServerInternals(['DocumentSearch', 'FileVisualIo', 'toolCall', 'zipWrite', 'killAllMcpClients', 'encodeModelToolResult']);
+const app = require('../lib/server-internals').loadServerInternals(['DocumentSearch', 'FileVisualIo', 'toolCall', 'zipWrite', 'killAllMcpClients', 'encodeModelToolResult'], { withEval: true });
 after(() => { try { app.killAllMcpClients(); } catch {} try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }); } catch {} });
 
 let n = 0;
@@ -53,17 +53,21 @@ test('the passage that has most of the question comes first, with the other file
 });
 
 test('allLines, and a folder without documents, give every line as before', async () => {
-  const text = { 'a.md': '甲 一\n乙\n甲 二\n', 'b.txt': '甲 三\n' }, line = r => r.matches.map(hit => [hit.relativePath, hit.line, hit.text]);
+  const text = { 'a.md': '甲 一\n乙\n甲 二\n', 'b.txt': '甲 三\n' }, line = r => r.matches.map(hit => [hit.relativePath, hit.line, hit.text]).sort((a, b) => (a[0] + a[1] < b[0] + b[1] ? -1 : 1));   // rg gives files in any order
   const lines = [['a.md', 1, '甲 一'], ['a.md', 3, '甲 二'], ['b.txt', 1, '甲 三']];
   assert.deepEqual(line(await folder(text).search('甲')), lines);
   const mixed = folder({ ...text, 'c.docx': word('无关') });
   assert.deepEqual(line(await mixed.search('甲', { allLines: true })), lines);
-  const best = await mixed.search('甲'); assert.deepEqual(line(best).sort(), [['a.md', 1, '甲 一\n乙\n甲 二'], ['b.txt', 1, '甲 三']], 'hits side by side are one passage'); assert.equal(best.bestFirst, undefined, 'and all of them are there');
+  const best = await mixed.search('甲'); assert.deepEqual(line(best), [['a.md', 1, '甲 一\n乙\n甲 二'], ['b.txt', 1, '甲 三']], 'hits side by side are one passage'); assert.equal(best.bestFirst, undefined, 'and all of them are there');
 });
 
 test('text files that fill the room no longer hide the hits in code', async () => {
   const files = { 'c.docx': word('无关'), 'z.js': 'let 甲;\n' }; for (let i = 0; i < 8; i += 1) files[`a${i}.md`] = '甲\n';
-  const r = await folder(files).search('甲', { maxResults: 5 }); assert.ok(names(r).includes('z.js'), JSON.stringify(names(r)));
+  const f = folder(files), r = await f.search('甲', { maxResults: 5 }); assert.ok(names(r).includes('z.js'), JSON.stringify(names(r))); assert.equal(r.matches.length, 5);
+  // maxResults is for both together, and what does not fit is said.
+  const one = await f.search('甲', { maxResults: 1 }); assert.equal(one.matches.length, 1); assert.equal(one.moreFilesCount, 8); assert.match(one.bestFirst, /0 of 8/);
+  for (let i = 0; i < 6; i += 1) fs.writeFileSync(path.join(f.ws, `k${i}.js`), 'let 甲;\n');
+  for (const more of [{}, { group: true }]) { const both = await f.search('甲', { maxResults: 4, ...more }), rows = more.group ? both.matches.flatMap(file => file.matches) : both.matches; assert.equal(rows.length, 4); assert.ok(both.truncated); assert.ok(names(both).some(name => name.endsWith('.js')) && names(both).some(name => name.endsWith('.md'))); }
 });
 
 test('a long line is cut to the part that holds what was asked for, and other encodings are read', async () => {
@@ -77,6 +81,46 @@ test('a pattern that matches nothing is searched as plain text, and one that nev
   const f = folder({ 'c.docx': word('无关'), 'a.md': 'call handler1(req) here\n', 'b.md': 'a'.repeat(40) + '!\n' });
   const literal = await f.search('handler1(req)'); assert.deepEqual(names(literal), ['a.md']); assert.match(literal.patternNote, /literal text/);
   const slow = await f.search('(a+)+(?=$)', { regexTimeoutMs: 400 }); assert.ok(slow.truncated); assert.match(slow.patternNote, /time budget/);
+});
+
+test('what rg found is not lost to the rules of JavaScript, and a pattern that hangs on one line loses only that', needsPython, async () => {
+  const f = folder({ 'c.docx': word('合同编号 8 号'), 'a.md': '合同编号 7 号\n', 'code.js': '// 合同编号 6 号\n' });
+  for (const pattern of ['\\p{Han}+编号', '合同\\w+', '\\b合同编号\\b']) assert.ok(names(await f.search(pattern)).includes('a.md'), pattern);
+  // The name of a file is compared as a word, never with the pattern: this one would run for minutes.
+  const g = folder({ 'Lieferantenvertrag_Mueller_2024.docx': word('wert: 1'), 'Lieferantenvertrag_Mueller_2025.md': 'wert: 1\n' }), from = Date.now();
+  assert.equal(names(await g.search('(\\w+\\s?)+: 1')).length, 2); assert.ok(Date.now() - from < 30000);
+  const h = folder({ 'a.docx': word('treffer hier'), 'b.docx': word('a'.repeat(40) + '!') }), slow = await h.search('treffer|(a+)+(?=$)', { regexTimeoutMs: 3000 });
+  assert.deepEqual(names(slow), ['a.docx']); assert.ok(slow.truncated); assert.deepEqual(slow.documentsNotSearched.map(d => [d.relativePath, d.reason]), [['b.docx', 'time_limit']]); assert.equal(slow.documentsSearched, 1);
+});
+
+test('without rg the same files are found, also when the pattern is plain text', async () => {
+  const f = folder({ 'x.docx': word('无关'), 'notes.md': 'nothing\n', 'code.js': 'handler1(req);\n', 'a.txt': '甲 乙\n' });
+  app.__eval('globalThis.__rg = hasRgAsync; hasRgAsync = async () => false');
+  try { const r = await f.search('handler1(req)'); assert.equal(r.engine, 'js'); assert.deepEqual(names(r), ['code.js']); assert.match(r.patternNote, /literal/); assert.deepEqual(names(await f.search('甲|乙')), ['a.txt']); }
+  finally { app.__eval('hasRgAsync = globalThis.__rg'); }
+});
+
+test('very many hits in a table do not hide the ones in code', async () => {
+  const row = '甲,' + 'x'.repeat(180) + '\n', files = { 'c.docx': word('无关'), 'a.js': '// 甲\n', 'b.py': '# 甲\n' }; for (let i = 0; i < 3; i += 1) files[`data${i}.csv`] = row.repeat(60000);
+  const r = await folder(files).search('甲'); assert.ok(['a.js', 'b.py'].every(name => names(r).includes(name)), JSON.stringify(names(r)));
+  assert.equal(new Set(names(r).filter(name => name.endsWith('.csv'))).size + (r.moreFilesCount || 0), 3); assert.match(r.bestFirst, /of 180000/);
+});
+
+test('protected files leave no trace: not in the numbers, not in the room', async () => {
+  const secret = path.join(data, 'config.json'); fs.writeFileSync(secret, 'sk-SECRET 甲\n');
+  const f = folder({ 'c.docx': word('无关'), 'mine.md': '甲 mine\n' }); fs.linkSync(secret, path.join(f.ws, 'alias.txt')); fs.linkSync(secret, path.join(f.ws, 'alias.docx'));
+  const r = await f.search('甲|sk-S'); assert.deepEqual(names(r), ['mine.md']); assert.deepEqual([r.moreFiles, r.moreFilesCount, r.bestFirst], [undefined, undefined, undefined]);
+  assert.ok(!JSON.stringify(r).includes('alias'), JSON.stringify(r));
+  const whole = (pattern, more) => app.toolCall('file_search', { pattern, root, ...more }, { sessionId: 'sess_root', turnSeq: 1, workingDir: root, session: { cwd: root }, config: {} });
+  fs.mkdirSync(path.join(data + '-components', 'voice'), { recursive: true }); for (let i = 0; i < 60; i += 1) fs.writeFileSync(path.join(data + '-components', 'voice', i + '.txt'), '甲 线 private\n');
+  const above = await whole('线|private'); assert.ok(!JSON.stringify(above).includes('components'), JSON.stringify(above).slice(0, 500)); assert.equal(above.matches.length, 0);
+});
+
+test('notes say what is true', needsPython, async () => {
+  const mixed = await folder({ 'c.docx': word('call f(x) now'), 'a.js': 'f(x);\n' }).search('f(x)'); assert.deepEqual(names(mixed), ['a.js']); assert.match(mixed.patternNote, /literal text/);
+  const only = await folder({ 'c.docx': word('call f(x) now') }).search('f(x)'); assert.deepEqual(names(only), ['c.docx']); assert.match(only.patternNote, /literal text/);
+  const gbk = Buffer.from([0xce, 0xa5, 0xd4, 0xbc, 0xbd, 0xf0, 0x0a]), two = await folder({ 'c.docx': word('无关'), 'a.txt': gbk, 'b.js': gbk }).search('违约金');
+  assert.equal(two.nonUtf8Count, 2); assert.deepEqual(names(two).sort(), ['a.txt', 'b.js']);
 });
 
 test('every document is searched, not the first 60, and says where the hit is', needsPython, async () => {
@@ -98,4 +142,22 @@ test('documents whose name has to do with the question are read first', needsPyt
   const files = ['aaa.docx', '很大 海棠物流.docx'].map(name => path.join(f.ws, name));
   assert.deepEqual([...(await app.FileVisualIo.documentTexts(files, helper, undefined, 20, file => +/海棠物流/.test(file))).keys()], [files[1]]);
   app.FileVisualIo.forgetTexts(); assert.deepEqual([...(await app.FileVisualIo.documentTexts(files, helper, undefined, 20)).keys()], [files[0]], 'otherwise the small one');
+});
+
+test('when there is more text than is kept, every document still has its turn', needsPython, async () => {
+  // A reader that gives 20 MB for each file and does two at a time: 96 MB hold four of the eight.
+  const files = {}; for (let i = 0; i < 8; i += 1) files[`${i}.docx`] = word('x'.repeat(i + 1));
+  const f = folder(files), helper = path.join(f.ws, 'helper.py'), seen = new Set(), names = Object.keys(files).map(name => path.join(f.ws, name));
+  fs.writeFileSync(helper, "import json,sys\nfor path, first in json.loads(sys.stdin.buffer.read().decode('utf-8'))[:2]: print(json.dumps({'path': path, 'text': 'x' * 20000000}))");
+  app.FileVisualIo.forgetTexts();
+  for (let i = 0; i < 6; i += 1) for (const file of (await app.FileVisualIo.documentTexts(names, helper, undefined, 30)).keys()) seen.add(path.basename(file));
+  assert.equal(seen.size, 8, [...seen].join()); app.FileVisualIo.forgetTexts();
+});
+
+test('nothing is kept of what was being read when protection was switched on, and a file with other content and the old time is read again', needsPython, async () => {
+  const f = folder({ 'a.docx': word('AAAA') }), file = path.join(f.ws, 'a.docx'), helper = path.join(f.ws, 'helper.py'), text = async () => app.FileVisualIo.textOf((await app.FileVisualIo.documentTexts([file], helper, undefined, 20)).get(file));
+  fs.writeFileSync(helper, "import json,sys,time\ntime.sleep(1)\nfor path, first in json.loads(sys.stdin.buffer.read().decode('utf-8')): print(json.dumps({'path': path, 'text': str(time.time())}))");
+  const reading = text(); await new Promise(resolve => setTimeout(resolve, 300)); app.FileVisualIo.forgetTexts(); const first = await reading;
+  const second = await text(); assert.notEqual(second, first, 'the text that was on its way was not kept'); assert.equal(await text(), second, 'the next one is');
+  const { atime, mtime } = fs.statSync(file); fs.writeFileSync(file, word('BBBB')); fs.utimesSync(file, atime, mtime); assert.notEqual(await text(), second);
 });

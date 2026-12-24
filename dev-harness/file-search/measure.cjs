@@ -34,7 +34,7 @@ globalThis.__documentTexts = async (files, _helper, _signal, seconds, wanted = (
     const all = sum[set] ||= { questions: 0, searches: 0, passage: 0, file: 0, characters: 0, slowest: 0, ms: 0 }; let passage = false, file = false; all.questions += 1; if (cold) kept = new Set();
     for (const { root: under = '', ...rest } of searches) {
       const from = Date.now(), got = await app.TOOL_HANDLERS.file_search.handler({ ...rest, root: path.join(folder, under) }, ctx), ms = Date.now() - from; all.ms += ms; all.slowest = Math.max(all.slowest, ms);
-      if (!got.ok) { if (got.code !== 'not_a_directory') throw Error(JSON.stringify(got).slice(0, 300)); got.matches = []; }   // the model once gave a file as the folder
+      if (!got.ok) { if (!['not_a_directory', 'not_found'].includes(got.code)) throw Error(JSON.stringify(got).slice(0, 300)); got.matches = []; }   // the model once gave a file as the folder; and a folder of another collection does not exist
       const want = q.file.replace(/^files\//, ''), name = row => path.join(under, row.relativePath).replaceAll('\\', '/'), hits = got.matches.filter(row => name(row) === want).flatMap(row => row.matches || [row]).map(hit => [hit.text, ...(hit.context || []).map(line => line.text)].join('\n'));
       if (hits.length && q.expect.every(e => hits.some(text => new RegExp(e, 'i').test(text)))) passage = true;
       if (hits.length || Object.keys(got.moreFiles || {}).some(relativePath => name({ relativePath }) === want)) file = true;

@@ -25778,6 +25778,34 @@ function isSensitiveDataPath(p) {
   } catch { /* 非法路径按不敏感处理，由其它围栏兜底 */ }
   return false;
 }
+// Can anything below this folder be private at all? Most folders have nothing of Ruyi in or around them, and to ask isSensitiveDataPath
+// about 10,000 files one by one takes seconds in which nothing else runs. The folders are the ones that it knows; unit/sensitive-folders.test.js
+// compares the two.
+function mayHoldSensitiveData(dir) {
+  const bases = [dataRoot(), ...(_dataRootReal ? [_dataRootReal] : []), ...dataRootAliases(),
+    ...(typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guardRoots ? WorkDataRootHooks.guardRoots(dir) : []),
+    ...(typeof DataBackupHooks !== 'undefined' && DataBackupHooks.guardRoots ? DataBackupHooks.guardRoots() : [])].map(base => path.resolve(base));
+  const folders = [...bases.flatMap(base => [base, base + '-components']), ...(typeof DataBackupHooks !== 'undefined' && DataBackupHooks.guardFolders ? DataBackupHooks.guardFolders() : [])];
+  if (folders.some(folder => pathWithinRoot(folder, dir) || pathWithinRoot(dir, folder))) return true;
+  return bases.some(base => pathWithinRoot(path.dirname(base), dir) || /^\.ruyi-work-data-rehearsal-/i.test(path.relative(path.dirname(base), path.resolve(dir)).split(/[\\/]/)[0]));
+}
+// The files among rows ({ path }) that are not private. One question per folder; file by file only in a data folder itself, where private and
+// other files lie side by side.
+async function withoutSensitivePaths(rows, root) {
+  if (!mayHoldSensitiveData(root)) return rows;
+  const folders = new Map(), kept = [];
+  for (const row of rows) {
+    const dir = path.dirname(row.path);
+    if (!folders.has(dir)) {
+      folders.set(dir, isSensitiveDataPath(dir) ? 'all' : isSensitiveDataPath(path.join(dir, 'config.json')) || /[\\/]\.work-data(?:[\\/]|$)/i.test(dir) ? 'each' : 'none');
+      if (folders.size % 50 === 0) await new Promise(setImmediate);
+    }
+    const how = folders.get(dir);
+    if (how === 'all' || (how === 'each' || /[\\/]\.ruyi-[^\\/]*$/i.test(row.path)) && isSensitiveDataPath(row.path)) continue;
+    kept.push(row);
+  }
+  return kept;
+}
 // 安全走查 S7(硬链接):isSensitiveDataPath 是按路径(词法 / realpath)比的,工作区里 `ln config.json hard.json` 造出的硬链接
 // 是同一个 inode 的另一个名字,路径上与数据根毫无关系 —— file_read / file_search / archive_zip 都会把里面的明文密钥读出来。
 // 所以对两份最要命的文件(config.json 明文 provider 密钥、runtime.json WCW token)再按 dev+ino 比一道:
@@ -91158,8 +91186,10 @@ SessionExecutionHooks.proposeMemory = TurnEnd.proposeMemory;
 // 10c-document-search.js - which hits file_search shows first in a folder with documents (3.4).
 // 修前在有几千份文档的文件夹里搜「公司名|2024|违约金」,回来的是每一行含任何一个词的字,按文件夹顺序,真正写着答案的那一处排在中间或者已经截掉。
 // 现在先给最合适的几段:pattern 按顶层的 | 拆成几个部分,一段里占得越多越靠前,少见的部分算得重,同一份文件别处和路径里有的也算一些。
-// 没有模型,没有索引,没有要维护的东西。找和排都在 11 的搜索线程里做(REGEX_SCAN_WORKER_SRC 的 best);本模块不认识别的模块,线程的正文由调用方给。只在文件夹里真有 Office/PDF 时这样做(连同 .md/.txt/.csv);代码等其它文本仍逐行全给 ——
-// 改名字的人要的是每一处。allLines:true 时文档也逐行全给。
+// 没有模型,没有索引,没有要维护的东西。找在 11 的搜索线程里做(REGEX_SCAN_WORKER_SRC 的 best),这里只拆 pattern、收结果、排先后;
+// 本模块不认识别的模块,线程的正文由调用方给。用户的正则只在线程里跑;文件名和路径只按字面比 —— 正则可能一跑几分钟。
+// 只在文件夹里真有 Office/PDF 时这样做(连同 .md/.txt/.csv);代码等其它文本仍逐行全给 —— 改名字的人要的是每一处。
+// allLines:true 时文档也逐行全给。
 const DocumentSearch = (() => {
   const PROSE_EXT = /\.(?:md|markdown|txt|csv|tsv)$/i, PROSE_GLOB = '*.{md,markdown,txt,csv,tsv}';
   const PASSAGE_CHARS = 4000, PASSAGES_MAX = 40, FILES_LISTED = 20, PARTS_MAX = 30;
@@ -91186,33 +91216,72 @@ const DocumentSearch = (() => {
     // A part with a group number or a name belongs to the whole pattern; it means something else alone.
     return found.length > 1 && found.length <= PARTS_MAX && !/\\[1-9k]/.test(text) ? found : [String(pattern || '')];
   }
+  // The parts that are plain words, for names of files and folders; null for the others.
+  function words(list, ignoreCase = true) {
+    return list.map(part => { const plain = part.replace(/\\([^A-Za-z0-9])/g, '$1'); return /[.*+?^${}()|[\]\\]/.test(part.replace(/\\[^A-Za-z0-9]/g, '')) ? null : ignoreCase ? plain.toLowerCase() : plain; });
+  }
+  const inName = (list, name, ignoreCase = true) => { const text = ignoreCase ? name.toLowerCase() : name; return list.reduce((bits, word, k) => (word && text.includes(word) ? bits | (1 << k) : bits), 0); };
 
-  // files: [{ path, relativePath, shared? }], those with hits at least; total = how many there are in the folder. shared = the kept text of a document, in memory that the thread sees without a copy.
-  // Never rejects: { passages: [{ at, line, text, hits }], files: [{ at, hits }], hits, encs, timedOut, error }.
+  // Which lines of which files have what part of the pattern. files: [{ shared, headings }] = the kept text of a document, in memory that the
+  // thread sees without a copy, or [{ rows: [[line, text]], hits }] = lines that were found already.
   // thread: { source, heading, limitMs } = the text of the search thread, what a heading of the reader looks like, the longest time.
-  function rank(files, pattern, thread, { flags = 'i', context = 0, maxResults = PASSAGES_MAX, regexTimeoutMs = 0, total = files.length } = {}) {
-    const budgetMs = Math.max(50, Math.min(thread.limitMs, Number(regexTimeoutMs) || thread.limitMs));
+  // Never rejects: { files: [{ at, hits, all, found: [{ from, to, bits, hits }], cuts }], done, error }; done = so many files were looked at.
+  function find(files, pattern, list, thread, { flags = 'i', regexTimeoutMs = 0, signal } = {}) {
     return new Promise(resolve => {
-      let worker = null, settled = false;
-      const finish = found => {
+      const got = { files: [], done: 0, error: '' }; let worker = null, settled = false;
+      const finish = error => {
         if (settled) return;
-        settled = true; clearTimeout(timer);
+        settled = true; clearTimeout(timer); signal?.removeEventListener('abort', stop);
         try { worker?.terminate(); } catch { /* already gone */ }
-        resolve({ passages: [], files: [], hits: 0, encs: [], timedOut: false, error: '', ...found });
+        resolve({ ...got, error: error || '' });
       };
-      const timer = setTimeout(() => finish({ timedOut: true }), budgetMs);
+      const stop = () => finish(), timer = setTimeout(stop, Math.max(50, Math.min(thread.limitMs, Number(regexTimeoutMs) || thread.limitMs)));
+      if (signal?.aborted) { stop(); return; }
+      signal?.addEventListener('abort', stop, { once: true });
       try {
         const { Worker } = require('worker_threads');
-        worker = new Worker(thread.source, { eval: true, workerData: { files, pattern, flags, best: {
-          parts: parts(pattern), heading: thread.heading, ctx: Math.max(0, Math.min(5, Number(context) || 0)), budgetMs: budgetMs * 0.8,
-          total, passages: Math.max(1, Math.min(PASSAGES_MAX, Number(maxResults) || PASSAGES_MAX)), chars: PASSAGE_CHARS } } });
-      } catch (e) { finish({ error: String((e && e.message) || e) }); return; }
-      worker.on('message', m => { if (m?.type === 'best') finish(m.found); else if (m?.type === 'error') finish({ error: String(m.error || 'regex error') }); });
-      worker.on('error', e => finish({ error: String((e && e.message) || e) }));
-      worker.on('exit', () => finish({ error: 'the search worker stopped early' }));
+        worker = new Worker(thread.source, { eval: true, workerData: { files, pattern, flags, best: { parts: list, heading: thread.heading } } });
+      } catch (e) { finish(String((e && e.message) || e)); return; }
+      worker.on('message', m => {
+        if (settled || !m) return;
+        if (m.type === 'error') { finish(String(m.error || 'regex error')); return; }
+        if (m.type !== 'best') return;
+        if (m.batch.length) got.done = m.batch[m.batch.length - 1].at + 1;
+        got.files.push(...m.batch.filter(file => file.hits));
+        if (m.done) { got.done = files.length; finish(); }
+      });
+      worker.on('error', e => finish(String((e && e.message) || e)));
+      worker.on('exit', () => finish('the search worker stopped early'));
     });
   }
-  return Object.freeze({ PROSE_EXT, PROSE_GLOB, FILES_LISTED, parts, rank });
+
+  // The order. files as from find, each with inPath = the parts that its name has; total = how many files there are in the folder;
+  // textOf(file, passage) gives the text that is shown. Returns { passages: [{ file, from, to, hits, text }], rest: [file], hits, shown }.
+  async function order(files, count, { total, most = PASSAGES_MAX, chars = PASSAGE_CHARS, textOf }) {
+    const inFiles = Array.from({ length: count }, () => 0), list = [];
+    for (const file of files) { file.has = file.all | file.inPath; for (let k = 0; k < count; k += 1) if (file.has & (1 << k)) inFiles[k] += 1; }
+    // A part that few files have says more. What the passage itself has counts fully, the rest of its file and its path a little less.
+    const weight = inFiles.map(n => Math.log(1 + Math.max(total, files.length) / (n || 1))), sum = bits => weight.reduce((n, w, k) => n + (bits & (1 << k) ? w : 0), 0);
+    for (const file of files) {
+      for (const p of file.found) { p.file = file; p.score = sum(p.bits) + 0.8 * sum(file.has & ~p.bits); }
+      file.found.sort((a, b) => b.score - a.score || a.from - b.from);
+      file.found.forEach((p, rank) => { p.rank = rank; list.push(p); });
+      file.score = file.found.length ? file.found[0].score : 0.8 * sum(file.has);
+    }
+    list.sort((a, b) => b.score - a.score || a.rank - b.rank || a.file.at - b.file.at || a.from - b.from);
+    // Three passages of a file at most, until every file had its turn; then what is left of the room.
+    const passages = []; let room = chars;
+    for (const again of [false, true]) for (const p of list) {
+      if (passages.length >= Math.min(most, PASSAGES_MAX) || room < 100) break;
+      if (p.rank >= 3 !== again) continue;
+      const text = await textOf(p.file, p), size = text.length + p.file.relativePath.length + 60;   // with the name of the file and the marks around it
+      if (!text || size > room && passages.length) continue;
+      room -= size; p.file.shown = true;
+      passages.push({ file: p.file, from: p.from, to: p.to, hits: p.hits, text });
+    }
+    return { passages, rest: files.filter(file => !file.shown).sort((a, b) => b.score - a.score || a.at - b.at), hits: files.reduce((n, file) => n + file.hits, 0), shown: passages.reduce((n, p) => n + p.hits, 0) };
+  }
+  return Object.freeze({ PROSE_EXT, PROSE_GLOB, FILES_LISTED, parts, words, inName, find, order });
 })();
 
 // ===================================================================================================
@@ -92837,7 +92906,7 @@ async function searchFileContent(root, pattern, opts = {}) {
   // `handler1(req)` 这样的代码是合法的正则,括号成了分组,零命中也没有任何提示。同 docs_search:按字面再搜一遍,命中了就说明。
   const literal = norm.pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const nothing = found => !found.length && !found.prose?.length;
-  if (nothing(results) && !results.regexTimedOut && !results.walkTruncated && !norm.note && literal !== norm.pattern && !(results.prose && DocumentSearch.parts(norm.pattern).length > 1)) {
+  if (nothing(results) && !results.regexTimedOut && !results.walkTruncated && !norm.note && literal !== norm.pattern) {
     const retry = await searchFileContentOnce(root, literal, effOpts);
     if (!nothing(retry)) { results = retry; norm.note = 'regex matched nothing; matches below are for the pattern as literal text'; }
   }
@@ -92856,7 +92925,7 @@ async function searchFileContentOnce(root, pattern, effOpts) {
   // Fast path: ripgrep, if vendored. Failure/timeout → silent fallback to the JS scanner below.
   if (!privacySourceActive() && await hasRgAsync()) {
     try {
-      const viaRg = await searchFileContentRg(root, pattern, effOpts);
+      const viaRg = await (effOpts.ranked ? searchFileContentRanked : searchFileContentRg)(root, pattern, effOpts);
       if (viaRg) {
         results = viaRg;
         // rg 不报被剪掉的目录;补一次有界探查,让「没搜到」不再静默地可能落在 build/dist/out/target 里。
@@ -92869,6 +92938,13 @@ async function searchFileContentOnce(root, pattern, effOpts) {
 }
 
 // Group flat match records by file (stable order of first appearance) when opts.group is set.
+// The first n hits of a list that maybeGroup may have put into files already.
+function firstHits(matches, n) {
+  if (!matches.some(row => Array.isArray(row.matches))) return matches.slice(0, n);
+  const out = [];
+  for (const file of matches) { if (n <= 0) break; out.push({ ...file, matches: file.matches.slice(0, n) }); n -= file.matches.length; }
+  return out;
+}
 function maybeGroup(results, group) {
   if (!group) return results;
   const byFile = new Map();
@@ -92924,68 +93000,47 @@ const REGEX_SCAN_WORKER_SRC = `
     try { return { text: new TextDecoder('gb18030', { fatal: true }).decode(buf), enc: 'gb18030' }; } catch { /* 也不是 GBK / 运行时无 GB18030 */ }
     return { text: buf.toString('utf8'), enc: 'utf8', lossy: true };
   };
-  // best: the passages that hold most of what was asked for, for folders with documents (10c). Everything is answered at once at the end.
+  // best: which lines of which files have what part of the pattern, for folders with documents (10c puts them in order). A file comes as the
+  // kept text of a document (shared) or as lines that were found already (rows). What is done is sent on as it goes: a pattern that never
+  // ends on one line loses that line and what comes after it, not what was found before.
   if (workerData.best) {
-    const { parts, heading, ctx: around, budgetMs, passages: most, chars, total } = workerData.best, until = Date.now() + budgetMs;
+    const { parts, heading } = workerData.best;
     let each; try { each = parts.map(part => new RegExp(part, flags)); } catch (e) { parentPort.postMessage({ type: 'error', error: String((e && e.message) || e) }); return; }
-    const linesOf = file => {
-      if (file.shared) return Buffer.from(file.shared.buffer, file.shared.byteOffset, file.shared.byteLength).toString('utf8').split(/\\r?\\n/).map(line => heading.test(line) ? '' : line);
-      const dec = decodeFile(fs.readFileSync(file.path));
-      if (dec && (dec.enc !== 'utf8' || dec.lossy)) encs.push({ path: file.path, relativePath: file.relativePath, enc: dec.lossy ? 'lossy' : dec.enc });
-      return dec ? dec.text.split(/\\r?\\n/) : [];
+    let batch = [], sent = Date.now();
+    const send = done => { parentPort.postMessage({ type: 'best', batch, done }); batch = []; sent = Date.now(); };
+    // Where to begin a line of more than 500 characters: the piece that has the most parts in it.
+    const begin = text => {
+      const spots = each.map(part => text.search(part)).filter(at => at >= 0).sort((a, b) => a - b);
+      let start = 0, most = 0;
+      for (const at of spots) { const from = Math.max(0, at - 60), n = spots.filter(spot => spot >= from && spot < from + 480).length; if (n > most) { most = n; start = from; } }
+      return Math.max(0, Math.min(start, text.length - 500));
     };
-    const mask = text => { let bits = 0; for (let k = 0; k < each.length; k += 1) if (each[k].test(text)) bits |= 1 << k; return bits; };
-    const encs = [], hit = [], inFiles = parts.map(() => 0); let hits = 0, timedOut = false;
     for (let at = 0; at < files.length; at += 1) {
-      if (Date.now() > until) { timedOut = true; break; }
-      let lines; try { lines = linesOf(files[at]); } catch { continue; }
-      // Hits that stand together are one passage: at most one line between them, and not more than 600 characters.
-      const found = []; let last = null, size = 0, count = 0, all = 0;
-      for (let i = 0; i < lines.length; i += 1) {
-        if (!lines[i] || !re.test(lines[i])) continue;
-        const bits = mask(lines[i]); count += 1; all |= bits;
-        if (last && i - last.to <= 2 && size + lines[i].length <= 600) { last.to = i; last.bits |= bits; last.hits += 1; size += lines[i].length; }
-        else if (found.length < 5000) { last = { from: i, to: i, bits, hits: 1 }; size = lines[i].length; found.push(last); }
+      // Hits that stand together are one passage: at most one line between them, not more than 600 characters, and not across the
+      // beginning of a page, a sheet or a chapter (a passage names the place where it stands).
+      const file = files[at], found = [], cuts = {}; let last = null, size = 0, count = 0, all = 0;
+      const add = (i, text) => {
+        let bits = 0; for (let k = 0; k < each.length; k += 1) if (each[k].test(text)) bits |= 1 << k;
+        count += 1; all |= bits;
+        if (text.length > 500) cuts[i] = begin(text);
+        if (last && i - last.to <= 2 && size + text.length <= 600) { last.to = i; last.bits |= bits; last.hits += 1; size += text.length; }
+        else { last = { from: i, to: i, bits, hits: 1 }; size = text.length; found.push(last); }
+      };
+      if (file.rows) for (const [line, text] of file.rows) add(line - 1, text);
+      else {
+        const begins = new Set((file.headings || []).map(row => row[0] - 1)), lines = Buffer.from(file.shared.buffer).toString('utf8').split(/\\r?\\n/);
+        for (let i = 0; i < lines.length; i += 1) {
+          const own = heading.test(lines[i]);
+          if (own || begins.has(i)) last = null;
+          if (!own && lines[i] && re.test(lines[i])) add(i, lines[i]);
+        }
       }
-      if (!count) continue;
-      hits += count; all |= mask(files[at].relativePath);
-      for (let k = 0; k < parts.length; k += 1) if (all & (1 << k)) inFiles[k] += 1;
-      hit.push({ at, hits: count, all, found });
+      const ones = bits => { let n = 0; for (; bits; bits &= bits - 1) n += 1; return n; };
+      if (found.length > 50) { found.sort((a, b) => ones(b.bits) - ones(a.bits) || a.from - b.from); found.length = 50; }
+      batch.push({ at, hits: file.hits || count, all, found, cuts });
+      if (count || Date.now() - sent > 100) send(false);   // hits at once: the next line may be the one that never ends
     }
-    // A part that few files have says more. What the passage itself has counts fully, the rest of its file and the path a little less.
-    const weight = inFiles.map(n => Math.log(1 + total / (n || 1)));
-    const sum = bits => weight.reduce((n, w, k) => n + (bits & (1 << k) ? w : 0), 0);
-    const list = [];
-    for (const file of hit) {
-      for (const p of file.found) { p.file = file; p.score = sum(p.bits) + 0.8 * sum(file.all & ~p.bits); }
-      file.found.sort((a, b) => b.score - a.score || a.from - b.from); file.score = file.found[0].score;
-      file.found.forEach((p, rank) => { p.rank = rank; list.push(p); });
-    }
-    list.sort((a, b) => b.score - a.score || a.rank - b.rank || a.file.at - b.file.at || a.from - b.from);
-    // A long line is cut to the 500 characters that hold the most of what was asked for.
-    const cut = line => {
-      if (line.length <= 500) return line;
-      const spots = each.map((r, k) => ({ at: line.search(r), w: weight[k] })).filter(s => s.at >= 0).sort((a, b) => a.at - b.at);
-      let start = 0, top = -1;
-      for (const s of spots) { const from = Math.max(0, s.at - 60), w = spots.reduce((n, o) => n + (o.at >= from && o.at < from + 480 ? o.w : 0), 0); if (w > top) { top = w; start = from; } }
-      start = Math.max(0, Math.min(start, line.length - 500));
-      return (start ? '…' : '') + line.slice(start, start + 500) + (start + 500 < line.length ? '…' : '');
-    };
-    // Three passages of a file at most, until every file had its turn; then what is left of the room.
-    const texts = new Map(), passages = []; let room = chars;
-    const textOf = p => {
-      if (!texts.has(p.file)) { let lines = []; try { lines = linesOf(files[p.file.at]); } catch { /* gone in the meantime */ } texts.set(p.file, lines); }
-      return texts.get(p.file).slice(Math.max(0, p.from - around), p.to + 1 + around).filter(line => line.trim()).map(cut).join('\\n');
-    };
-    for (const again of [false, true]) for (const p of list) {
-      if (passages.length >= most || room < 100) break;
-      if (p.rank >= 3 !== again) continue;
-      const text = textOf(p), size = text.length + files[p.file.at].relativePath.length + 60;   // with the name of the file and the marks around it
-      if (!text || size > room && passages.length) continue;
-      room -= size; p.file.shown = true;
-      passages.push({ at: p.file.at, line: p.from + 1, text, hits: p.hits });
-    }
-    parentPort.postMessage({ type: 'best', found: { passages, files: hit.filter(f => !f.shown).sort((a, b) => b.score - a.score || a.at - b.at).map(f => ({ at: f.at, hits: f.hits })), hits, encs: encs.filter((e, i) => encs.findIndex(o => o.path === e.path) === i), timedOut } });
+    send(true);
     return;
   }
   let count = 0, privacySourceBytes = 0, privacySourceFiles = 0;
@@ -93152,7 +93207,7 @@ async function discoverPrunedDirs(root, opts, names) {
   return found;
 }
 
-const SEARCH_DOCUMENT_EXT = /\.(?:pdf|docx|docm|dotx|pptx|pptm|xlsx|xlsm|odt|ods|odp)$/i;
+const SEARCH_DOCUMENT_EXT = /\.(?:pdf|docx|docm|dotx|pptx|pptm|xlsx|xlsm|odt|ods|odp)$/i, SEARCH_DOCUMENT_GLOB = '*.{pdf,docx,docm,dotx,pptx,pptm,xlsx,xlsm,odt,ods,odp}';
 async function searchFileContentJs(root, pattern, opts = {}) {
   // 不含 '/' 的 glob(`*.js`)按文件名在任意层级匹配(与 rg 的 -g 同一语义;修前 JS 引擎只配根下的文件)。
   const globRe = opts.glob ? globToRegExp(/[\\/]/.test(String(opts.glob)) ? String(opts.glob) : '**/' + String(opts.glob)) : null;
@@ -93175,14 +93230,14 @@ async function searchFileContentJs(root, pattern, opts = {}) {
   });
   // F2: extraFlags carries m/s harvested from a stripped inline-flag prefix (normalizeSearchPattern).
   const flags = (opts.ignoreCase === false ? 'g' : 'gi') + (opts.extraFlags || '');
-  const maxFileBytes = searchMaxFileBytes(opts), hasDocuments = opts.ranked === true && files.some(f => f.type === 'file' && SEARCH_DOCUMENT_EXT.test(f.relativePath));
+  const maxFileBytes = searchMaxFileBytes(opts), ranked = opts.ranked === true && files.some(f => f.type === 'file' && SEARCH_DOCUMENT_EXT.test(f.relativePath));
   const scanFiles = [], prose = [];
   const skippedLarge = [];
   const documents = [];   // Word / Excel / PPT / PDF 不是文本,另走文档读取(file_search 的处理器)
   for (const f of files) {
     if (f.type !== 'file') continue;
     if (SEARCH_DOCUMENT_EXT.test(f.relativePath)) documents.push({ path: f.path, relativePath: f.relativePath });
-    else if (f.size > maxFileBytes) skippedLarge.push(f.relativePath); else if (hasDocuments && DocumentSearch.PROSE_EXT.test(f.relativePath)) prose.push({ path: f.path, relativePath: f.relativePath }); else scanFiles.push(f);
+    else if (f.size > maxFileBytes) skippedLarge.push(f.relativePath); else if (ranked && DocumentSearch.PROSE_EXT.test(f.relativePath)) prose.push(f); else scanFiles.push(f);
   }
   // 多要一条用来判「是否还有更多」:恰好 maxResults 条命中时不该报 truncated(修前 `>= maxResults` 一律报截断)。
   const wantMax = Math.max(1, Number(opts.maxResults || 200));
@@ -93190,15 +93245,17 @@ async function searchFileContentJs(root, pattern, opts = {}) {
   await privacyProjectSearch(scan, opts);
   // 线程坏了不能当成「没有匹配」。
   if (scan.error) throw new Error('搜索没有完成,不能当作没有匹配:' + scan.error);
+  const beside = ranked ? await regexScanFilesBounded(prose, pattern, flags, { regexTimeoutMs: opts.regexTimeoutMs, maxResults: PROSE_ROWS_MAX }) : null;
+  if (beside?.error) throw new Error('搜索没有完成,不能当作没有匹配:' + beside.error);
   const moreMatches = scan.results.length > wantMax;
   if (moreMatches) scan.results.length = wantMax;
   const grouped = maybeGroup(scan.results, opts.group);
   if (moreMatches) grouped.moreMatches = true;
-  applyNonUtf8Report(grouped, scan.encs);
-  if (scan.timedOut) grouped.regexTimedOut = true;
+  applyNonUtf8Report(grouped, [...scan.encs, ...(beside?.encs || [])]);
+  if (scan.timedOut || beside?.timedOut) grouped.regexTimedOut = true;
+  if (ranked) { grouped.prose = proseFiles(beside.results); grouped.proseCut = beside.results.length >= PROSE_ROWS_MAX; grouped.rankedFiles = documents.length + prose.length; }
   grouped.engine = 'js';
   if (documents.length) grouped.documents = documents;
-  if (hasDocuments) { grouped.prose = prose; grouped.rankedFiles = documents.length + prose.length; }
   grouped.scannedFiles = scanFiles.length + prose.length;
   grouped.maxFileBytes = maxFileBytes;
   if (files.truncated) { grouped.walkTruncated = true; grouped.walkTruncatedReason = files.truncatedReason || 'maxFiles'; }
@@ -93330,26 +93387,19 @@ async function rgRepairNonUtf8(c) {
 // everything back to the identical JS-path record shape (absolute path + relativePath + line + text
 // [+ context]). Bounded by a 10s timeout; on non-zero-with-no-output / spawn error we return null so
 // the caller falls back to the JS scanner.
-function searchFileContentRg(root, pattern, opts = {}) {
-  const rg = probeRg();
-  const base = path.resolve(root || process.cwd());
-  const ctx = Math.max(0, Math.min(5, Number(opts.context || 0) || 0));
-  const maxResults = Number(opts.maxResults || 200);
+// filt = 决定「搜哪些文件」的那部分参数(隐藏/忽略/glob/体积/深度);非 UTF-8 文件的补扫(rgRepairNonUtf8)、文档清单、文本的命中用同一份,保证范围一致。
+function rgFilter(base, opts) {
   // 与 JS 引擎同一口径:跳二进制、默认不搜隐藏(.ssh/.aws/.env …,includeHidden:true 才搜;glob 字面点名的隐藏段例外)、
   // 目录忽略靠共用清单。rg 额外遵守 .gitignore(仅在 git 仓库内生效,rg 的默认行为),includeIgnored:true 或调用方
   // 显式点名了默认清单里的目录(dist/**)时才 --no-ignore —— 否则 gitignore 会把点名的 dist 又吞掉。
   const names = searchExplicitNames(base, opts);
   // --crlf:CRLF 文件里 `$` 也锚在 \r 之前(修前 `hello$` / `^b$` 在 Windows 换行的文件里一条都配不上,
   // 而空结果被当成「确实没有」)。
-  // filt = 决定「搜哪些文件」的那部分参数(隐藏/忽略/glob/体积/深度);非 UTF-8 文件的补扫(rgRepairNonUtf8)用同一份,保证范围一致。
-  const args = ['--json', '--no-messages', '--crlf'];
   const filt = [];
   if (opts.includeHidden === true || names.allowHidden.length) filt.push('--hidden');
   const defaultNames = new Set(DEFAULT_IGNORE_DIRS.filter(x => !x.includes('/')).map(x => (process.platform === 'win32' ? x.toLowerCase() : x)));
   const namedIgnored = names.allowDirs.some(x => defaultNames.has(process.platform === 'win32' ? String(x).toLowerCase() : String(x)));
   if (opts.includeIgnored === true || namedIgnored) filt.push('--no-ignore');
-  if (opts.ignoreCase !== false) args.push('-i');
-  if (ctx > 0) { args.push('-C', String(ctx)); }
   // rg 的 -g 区分大小写(Windows 也是),而忽略清单在 Windows 上是小写化、不分大小写剪的(Build/、用户的 ignoreDirs:['Vendor'])。
   // 所以 win32 上排除类 glob 走 --iglob(不分大小写);调用方自己的 glob 仍用 -g,原样不动。
   const exclFlag = process.platform === 'win32' ? '--iglob' : '-g';
@@ -93360,28 +93410,89 @@ function searchFileContentRg(root, pattern, opts = {}) {
   // 深度:调用方没传就不限(见 searchMaxDepth);传了按路径段 +1 与 JS 对齐。
   const depthCap = searchMaxDepth(opts);
   if (depthCap) filt.push('--max-depth', String(depthCap + 1));
+  return filt;
+}
+const PROSE_ROWS_MAX = 20000, PROSE_FILE_ROWS = 5000, PROSE_CHARS_MAX = 24_000_000;
+// Lines that were found, by file: [{ path, relativePath, hits, rows: [[line, text]] }].
+function proseFiles(rows) {
+  const files = new Map();
+  for (const row of rows) {
+    if (!files.has(row.path)) files.set(row.path, { path: row.path, relativePath: row.relativePath, hits: 0, rows: [] });
+    const file = files.get(row.path); file.hits += 1; file.rows.push([row.line, row.text]);
+  }
+  return [...files.values()];
+}
+// The hits of rg in .md/.txt/.csv beside documents: every file with its number of hits, and its lines as far as there is room for them.
+// Taken as rg found them. A second look with JavaScript would know neither \w for Chinese nor \p{Han}, and hits would vanish without a word.
+async function rgProseHits(rg, base, filt, pattern, opts) {
+  const only = opts.glob ? filt : ['--iglob', DocumentSearch.PROSE_GLOB, ...filt], files = new Map(), odd = new Set(); let room = PROSE_CHARS_MAX, now = null, said = false;
+  const cut = await new Promise(resolve => {
+    const child = cp.spawn(rg, ['--json', '--no-messages', '--crlf', ...(opts.ignoreCase !== false ? ['-i'] : []), ...only, '--', String(pattern), base], { cwd: base, windowsHide: true });
+    let late = false; const timer = setTimeout(() => { late = true; try { child.kill('SIGTERM'); } catch {} }, Number(opts.rgTimeoutMs || 10000));
+    const lines = createNdjsonLineFeeder(line => {
+      let ev; try { ev = JSON.parse(line); } catch { return; }
+      said = true;
+      if (ev.type === 'begin') { const file = ev.data?.path?.text && path.resolve(base, ev.data.path.text); now = file && DocumentSearch.PROSE_EXT.test(file) ? { path: file, relativePath: path.relative(base, file) || '.', hits: 0, rows: [] } : null; }
+      if (ev.type !== 'match' || !now) return;
+      const data = ev.data.lines || {}, text = (typeof data.text === 'string' ? data.text : Buffer.from(data.bytes || '', 'base64').toString('utf8')).replace(/\r?\n$/, '').slice(0, 20000);
+      if (typeof data.text !== 'string') odd.add(now.path);
+      if (!now.hits) files.set(now.path, now);
+      now.hits += 1;
+      if (now.rows.length < PROSE_FILE_ROWS && room > 0) { now.rows.push([ev.data.line_number, text]); room -= text.length; }
+    });
+    child.stdout.on('data', chunk => lines.push(chunk));
+    child.on('error', () => { clearTimeout(timer); resolve(null); });
+    child.on('close', code => { clearTimeout(timer); resolve(code === 2 && !said ? null : late); });
+  });
+  if (cut === null) return null;
+  const repaired = await rgRepairNonUtf8({ rg, base, filt: only, pattern, opts, results: [], suspectPaths: odd, maxResults: PROSE_ROWS_MAX }).catch(() => null);
+  for (const file of proseFiles(repaired?.results || [])) if (DocumentSearch.PROSE_EXT.test(file.path)) files.set(file.path, file);
+  return { files: [...files.values()], encs: (repaired?.encs || []).filter(row => DocumentSearch.PROSE_EXT.test(row.path)), cut: cut || room <= 0 };
+}
+// The usual search. A folder without documents is searched exactly as by searchFileContentRg, with nothing lost by the question. With
+// documents, .md/.txt/.csv are searched apart from the rest, because they are put in order together with the documents (10c).
+async function searchFileContentRanked(root, pattern, opts) {
+  const rg = probeRg(), base = path.resolve(root || process.cwd()), filt = rgFilter(base, opts), first = {};
+  const documentList = rgListedFiles(rg, base, opts.glob ? filt : ['--iglob', SEARCH_DOCUMENT_GLOB, '--iglob', DocumentSearch.PROSE_GLOB, ...filt], 8000).catch(() => null);
+  const plain = searchFileContentRg(root, pattern, { ...opts, documentList, cancel: first }), listed = await documentList;
+  if (!listed || !listed.some(file => SEARCH_DOCUMENT_EXT.test(file))) {
+    const found = await plain;
+    if (found && !listed) found.documentsUnknown = true;   // the list did not come in time: nobody may read this as "no documents"
+    return found;
+  }
+  first.kill?.();
+  const [found, prose] = await Promise.all([searchFileContentRg(root, pattern, { ...opts, documentList, withoutProse: true }), rgProseHits(rg, base, filt, pattern, opts)]);
+  if (!found || !prose) return null;
+  if (prose.encs.length) applyNonUtf8Report(found, [...(found.encs || []), ...prose.encs]);
+  return Object.assign(found, { prose: prose.files, proseCut: prose.cut, rankedFiles: listed.length });
+}
+function searchFileContentRg(root, pattern, opts = {}) {
+  const rg = probeRg();
+  const base = path.resolve(root || process.cwd());
+  const ctx = Math.max(0, Math.min(5, Number(opts.context || 0) || 0));
+  const maxResults = Number(opts.maxResults || 200);
+  const whole = rgFilter(base, opts), filt = opts.withoutProse ? [...whole, '--iglob', '!' + DocumentSearch.PROSE_GLOB] : whole;
+  const args = ['--json', '--no-messages', '--crlf'];
+  if (opts.ignoreCase !== false) args.push('-i');
+  if (ctx > 0) { args.push('-C', String(ctx)); }
   args.push(...filt, '--', String(pattern), base);
   // 范围里有哪些文档:与主搜索同一套筛选;没给 glob 时只列文档扩展名,省得把整棵树列一遍。
-  const documentList = rgListedFiles(rg, base, opts.glob ? filt : ['--iglob', '*.{pdf,docx,docm,dotx,pptx,pptm,xlsx,xlsm,odt,ods,odp}', ...(opts.ranked ? ['--iglob', DocumentSearch.PROSE_GLOB] : []), ...filt], 8000).catch(() => null);
+  const documentList = opts.documentList || rgListedFiles(rg, base, opts.glob ? filt : ['--iglob', SEARCH_DOCUMENT_GLOB, ...filt]).catch(() => null);
   return new Promise(resolve => {
-    let stdout = '', stderr = '', done = false;
+    let stdout = '', stderr = '', done = false, cutShort = false;
     const finish = v => { if (!done) { done = true; try { clearTimeout(timer); } catch {} resolve(v); } };
-    const rel = full => path.relative(base, full) || '.';
     const child = cp.spawn(rg, args, { cwd: base, windowsHide: true });
     const timer = setTimeout(() => { try { child.kill('SIGTERM'); } catch {} finish(null); }, Number(opts.rgTimeoutMs || 10000));
     child.stdout.setEncoding('utf8');   // 同上:按块 toString 会把跨块的中文路径 / 命中行劈成 U+FFFD
     child.stderr.setEncoding('utf8');
-    let cutShort = false;
+    if (opts.cancel) opts.cancel.kill = () => { try { child.kill('SIGTERM'); } catch {} finish(null); };
     child.stdout.on('data', d => { stdout += d; if (stdout.length > 32_000_000) { cutShort = true; try { child.kill('SIGTERM'); } catch {} } });
     child.stderr.on('data', d => { stderr += d; });
     child.on('error', () => finish(null));
     child.on('close', async code => {
+      if (done) return;
       // rg exit 1 = no matches (valid: empty result). exit 2 = error → fall back.
       if (code === 2 && !stdout) return finish(null);
-      const known = await documentList, listed = known || [], at = file => ({ path: path.resolve(base, file), relativePath: rel(path.resolve(base, file)) });
-      const documents = listed.filter(p => SEARCH_DOCUMENT_EXT.test(p)).map(at);
-      // Beside documents, .md/.txt/.csv are ranked with them (10c): here only which of these files have hits, all of them, and no lines.
-      const ranked = opts.ranked === true && documents.length > 0, isProse = file => ranked && DocumentSearch.PROSE_EXT.test(file), prose = new Set();
       const results = [];
       const suspectPaths = new Set();   // 命中行不是合法 UTF-8(rg 给的是 bytes 而非 text)的文件 —— 多半是 GBK
       let sweepEncs = null;
@@ -93393,8 +93504,9 @@ function searchFileContentRg(root, pattern, opts = {}) {
       // shared line once), whereas the JS path gives every match its full ±ctx window — an acceptable
       // display-level difference.
       let pendingCtx = [];
-      let moreMatches = cutShort;   // 上限之后还见到了命中 → 才算「还有更多」
+      let moreMatches = cutShort;   // 上限之后还见到了命中(或者 rg 的输出太长、没有读完)→ 才算「还有更多」
       let lastMatch = null; // most recent match record (for trailing-context attachment)
+      const rel = full => path.relative(base, full) || '.';
       const decode = data => {
         if (!data || !data.lines) return '';
         if (typeof data.lines.text === 'string') return data.lines.text.replace(/\r?\n$/, '');
@@ -93403,17 +93515,11 @@ function searchFileContentRg(root, pattern, opts = {}) {
       };
       const lineIsBytes = data => !!(data && data.lines && typeof data.lines.text !== 'string' && data.lines.bytes);
       const finalizeBlock = rec => { if (rec && rec.context) rec.context.sort((a, b) => a.line - b.line); };
-      let skip = false;
       for (const line of stdout.split(/\r?\n/)) {
-        if (!line.trim() || skip && !line.startsWith('{"type":"begin"')) continue;
+        if (!line.trim()) continue;
         let ev; try { ev = JSON.parse(line); } catch { continue; }
         if (!ev || !ev.type) continue;
-        if (ev.type === 'begin') {
-          finalizeBlock(lastMatch); pendingCtx = []; lastMatch = null;
-          const file = ev.data?.path?.text;
-          skip = !!file && isProse(file); if (skip) prose.add(path.resolve(base, file)); else skip = ranked && moreMatches;
-          continue;
-        }
+        if (ev.type === 'begin') { finalizeBlock(lastMatch); pendingCtx = []; lastMatch = null; continue; }
         if (ev.type === 'end') { finalizeBlock(lastMatch); lastMatch = null; continue; }
         if (ev.type === 'context' && ctx > 0) {
           const d = ev.data || {};
@@ -93428,7 +93534,7 @@ function searchFileContentRg(root, pattern, opts = {}) {
           continue;
         }
         if (ev.type === 'match') {
-          if (results.length >= maxResults) { moreMatches = true; if (!ranked) break; skip = true; continue; }
+          if (results.length >= maxResults) { moreMatches = true; break; }
           finalizeBlock(lastMatch);
           const d = ev.data || {};
           const full = d.path && d.path.text ? path.resolve(base, d.path.text) : base;
@@ -93454,26 +93560,19 @@ function searchFileContentRg(root, pattern, opts = {}) {
       for (const p of suspectPaths) if (SEARCH_DOCUMENT_EXT.test(p)) suspectPaths.delete(p);
       let finalResults = textResults;
       try {
-        const rep = await rgRepairNonUtf8({ rg, base, filt, pattern, opts, results: textResults, suspectPaths, maxResults: ranked ? 5000 : maxResults });
-        if (rep) {
-          finalResults = rep.results; if (rep.moreMatches) moreMatches = true; sweepEncs = rep.encs;
-          if (ranked) {
-            for (const row of finalResults) if (isProse(row.path)) prose.add(row.path);
-            finalResults = finalResults.filter(row => !isProse(row.path)); if (finalResults.length > maxResults) { finalResults.length = maxResults; moreMatches = true; }
-          }
-        }
+        const rep = await rgRepairNonUtf8({ rg, base, filt, pattern, opts, results: textResults, suspectPaths, maxResults });
+        if (rep) { finalResults = rep.results; if (rep.moreMatches) moreMatches = true; sweepEncs = rep.encs; }
       } catch { /* 补扫是增强,失败就用 rg 原结果 */ }
       const grouped = maybeGroup(finalResults, opts.group);
       grouped.engine = 'rg';
       if (moreMatches) grouped.moreMatches = true;
-      if (sweepEncs) applyNonUtf8Report(grouped, sweepEncs);
+      if (sweepEncs) { applyNonUtf8Report(grouped, sweepEncs); grouped.encs = sweepEncs; }
       grouped.maxFileBytes = searchMaxFileBytes(opts);
-      if (documents.length) grouped.documents = documents;
-      if (!known) grouped.documentsUnknown = true;   // the list did not come in time: whoever reads this must not take it for "no documents"
-      if (ranked) { grouped.prose = [...prose].map(at); grouped.rankedFiles = listed.length; }
+      const listed = await documentList;
+      if (listed && listed.length) grouped.documents = listed.filter(p => SEARCH_DOCUMENT_EXT.test(p)).map(p => ({ path: path.resolve(base, p), relativePath: rel(path.resolve(base, p)) }));
       if (!moreMatches) {
         clearTimeout(timer);   // 搜索已经做完:列大文件另有自己的时限,不能让它把结果拖到作废
-        const large = await rgSkippedLargeFiles(rg, base, filt).catch(() => []);
+        const large = await rgSkippedLargeFiles(rg, base, whole).catch(() => []);
         if (large.length) grouped.skippedLargeFiles = large;
       }
       finish(grouped);
@@ -98117,8 +98216,9 @@ const FileVisualIo = (() => {
   const KEPT_BYTES = 96 * 1024 * 1024;
   // 读取器自己加的小标题(## Page 3、## Sheet "订单" (xl/…)、## word/document.xml)不是文档里的字:定位用它,匹配时不看它。
   const HEADING = /^## (?:Page \d+$|Sheet ".*" (?:\(hidden\) )?\(xl\/[^)]*\)$|[\w./-]+\.xml$)/;
-  const textCache = new Map();
-  let keptBytes = 0;
+  // dropped:哪些因为满了被丢过、第几个丢的。再有时间时先读从没读过的,再按丢的先后来 —— 否则总是同样几份小的读了又丢,别的永远轮不到。
+  const textCache = new Map(), dropped = new Map();
+  let keptBytes = 0, turn = 0, generation = 0;
   const sizeOf = row => 200 + (row.shared ? row.shared.byteLength : 0), textOf = row => (row.shared ? Buffer.from(row.shared.buffer).toString('utf8') : '');
   function keep({ text, ...row }) {
     if (typeof text !== 'string') return row;
@@ -98126,7 +98226,7 @@ const FileVisualIo = (() => {
     Buffer.from(shared.buffer).write(text, 'utf8');
     return { ...row, shared, blank: !text.split(/\r?\n/).some(line => /\S/.test(line) && !HEADING.test(line)) };
   }
-  function forgetTexts() { textCache.clear(); keptBytes = 0; }
+  function forgetTexts() { textCache.clear(); dropped.clear(); keptBytes = 0; generation += 1; }   // 正在读的那一批也不再留下
   function rememberText(key, value) {
     const before = textCache.get(key);
     // 两次搜索同时在读同一份长 PDF:读得更远的那份留下。
@@ -98136,24 +98236,27 @@ const FileVisualIo = (() => {
     for (const [old, item] of textCache) {
       // 最新的一份总留着:否则一份特别长的文档每次都把自己的进度清掉,永远读不完。
       if (keptBytes <= KEPT_BYTES || textCache.size === 1) break;
-      textCache.delete(old); keptBytes -= sizeOf(item);
+      textCache.delete(old); keptBytes -= sizeOf(item); dropped.set(old, turn += 1);
+      if (dropped.size > 100000) dropped.delete(dropped.keys().next().value);
     }
   }
   // wanted(file) = how much the name of the file has to do with the search: those are read first, then the small ones.
-  async function documentTexts(files, helperPath, signal, seconds, wanted = () => 0) {
-    const found = new Map(), keys = new Map(), ask = [], begun = new Map(), stats = [];
-    for (let i = 0; i < files.length; i += 64) stats.push(...await Promise.all(files.slice(i, i + 64).map(file => io.stat(file).catch(() => null))));
+  // refuse(stat): files that must not be read (another name of a protected file); they come back as { refused: true }.
+  async function documentTexts(files, helperPath, signal, seconds, wanted = () => 0, refuse = null) {
+    const found = new Map(), keys = new Map(), ask = [], begun = new Map(), stats = [], since = generation;
+    for (let i = 0; i < files.length; i += 64) stats.push(...await Promise.all(files.slice(i, i + 64).map(file => io.stat(file, { bigint: true }).catch(() => null))));
     for (const [i, file] of files.entries()) {
       const st = stats[i];
       if (!st || !st.isFile()) continue;
-      const key = file + '\0' + st.size + '\0' + st.mtimeMs;
+      if (refuse && await refuse(st)) { found.set(file, { refused: true }); continue; }
+      const key = [file, st.size, st.mtimeNs, st.ctimeNs].join('\0');
       const hit = textCache.get(key);
       if (hit) { textCache.delete(key); textCache.set(key, hit); found.set(file, hit); }
       if (hit && hit.nextPage) begun.set(file, hit);   // 上次时间到了只读了前一部分:接着往后读
       if (hit && !hit.nextPage) continue;
-      keys.set(file, key); ask.push({ file, size: st.size, wanted: wanted(file) });
+      keys.set(file, key); ask.push({ file, size: Number(st.size), wanted: wanted(file), dropped: dropped.get(key) || 0 });
     }
-    ask.sort((a, b) => b.wanted - a.wanted || a.size - b.size);   // 名字对得上的先读;一样的,小的先读:时限内能搜到的份数最多
+    ask.sort((a, b) => b.wanted - a.wanted || a.dropped - b.dropped || a.size - b.size);   // 名字对得上的先读;一样的,小的先读:时限内能搜到的份数最多
     if (!ask.length || typeof seconds === 'function' && !(seconds = seconds(found.size))) return found;
     const candidates = [];
     if (process.env.RUYI_BUNDLED_PYTHON) candidates.push([process.env.RUYI_BUNDLED_PYTHON, []]);
@@ -98175,7 +98278,7 @@ const FileVisualIo = (() => {
         if (before && typeof row.text !== 'string') continue;
         row = keep(row);
         found.set(row.path, row);
-        if ((!row.partial || row.nextPage) && row.code !== 'reader_unavailable') rememberText(keys.get(row.path), row);
+        if ((!row.partial || row.nextPage) && row.code !== 'reader_unavailable' && since === generation) rememberText(keys.get(row.path), row);
       }
       return found;
     }
@@ -100175,13 +100278,15 @@ function officeToolsAvailable(config) {
 const SEARCH_DOCUMENTS_SECONDS = 12;
 async function readDocuments(documents, pattern, opts, signal) {
   const helper = path.join(externalRoot(), 'resources', 'native-file-read.py');
-  // 名字里有要找的词的先读。
-  const words = DocumentSearch.parts(normalizeSearchPattern(pattern).pattern).map(part => new RegExp(part, opts.ignoreCase === false ? '' : 'i')), names = new Map(documents.map(d => [d.path, d.relativePath]));
-  const texts = await FileVisualIo.documentTexts(documents.map(d => d.path), helper, signal, opts.seconds || SEARCH_DOCUMENTS_SECONDS, file => words.reduce((n, word) => n + word.test(names.get(file)), 0));
+  // 名字里有要找的词的先读。只按字面比:用户的正则不在主线程上跑。
+  const ignoreCase = opts.ignoreCase !== false, words = DocumentSearch.words(DocumentSearch.parts(normalizeSearchPattern(pattern).pattern), ignoreCase), names = new Map(documents.map(d => [d.path, d.relativePath]));
+  const wanted = file => { let n = 0; for (let bits = DocumentSearch.inName(words, names.get(file), ignoreCase); bits; bits &= bits - 1) n += 1; return n; };
+  const texts = await FileVisualIo.documentTexts(documents.map(d => d.path), helper, signal, opts.seconds || SEARCH_DOCUMENTS_SECONDS, wanted, opts.refuse);
   const tells = name => !['links', 'open-action', 'additional-actions'].includes(name);   // 这几样里没有人写的字
   const read = [], partly = [], unread = [];
   for (const d of documents) {
     const got = texts.get(d.path);
+    if (got?.refused) continue;
     if (got?.shared) {
       // 扫描件、纯图片的文稿:读得开,但没有字可搜。算「搜过了没有」就是在骗人。
       // 字可能只写在表单、批注里:那不是「只有图片」,要说出哪些没读。
@@ -100221,22 +100326,46 @@ async function searchDocuments(documents, pattern, opts, signal) {
     norm.pattern, flags, { context: opts.context, maxResults: opts.maxResults + 1 });
   return { results: placeDocumentHits(scan.results, read), unread, partly, searched: read.length, timedOut: scan.timedOut === true };
 }
-// The best passages of the documents and of the text files beside them, and what else has hits (10c).
+// The text of a passage. A document: from the kept text. A text file: the lines that were found; the lines between and around them are read from
+// the file if there are any, unless it is very long.
+async function passageText(file, passage, context) {
+  const show = (line, i) => { if (line.length <= 500) return line; const at = file.cuts[i] || 0; return (at ? '…' : '') + line.slice(at, at + 500) + (at + 500 < line.length ? '…' : ''); };
+  let lines = file.shared ? file.lines ||= FileVisualIo.textOf(file.row).split(/\r?\n/) : null;
+  const hits = file.rows && new Map(file.rows.map(([line, text]) => [line - 1, text]));
+  if (hits && (context || passage.to - passage.from + 1 > passage.hits)) {
+    lines = file.lines ??= await fsp.stat(file.path).then(st => (st.size <= 2 * 1024 * 1024 ? fsp.readFile(file.path) : null)).then(bytes => (bytes ? decodeTextFileBytes(bytes).split(/\r?\n/) : false)).catch(() => false);
+  }
+  const out = [];
+  for (let i = Math.max(0, passage.from - context); i <= passage.to + context; i += 1) {
+    const line = hits?.get(i) ?? (lines ? lines[i] : undefined);
+    if (line && line.trim() && !(file.shared && FileVisualIo.HEADING.test(line))) out.push(show(line, i));
+    else if (hits && !lines && i > passage.from && i < passage.to) out.push('…');
+  }
+  return out.join('\n');
+}
+// The best passages of the documents and of the text files beside them, and what else has hits (10c). prose = the text files with hits, by file.
 async function bestPassages(documents, prose, pattern, opts, signal) {
-  const norm = normalizeSearchPattern(pattern), { read, unread, partly } = await readDocuments(documents, pattern, opts, signal);
-  const files = [...read, ...prose].sort((a, b) => (a.relativePath < b.relativePath ? -1 : 1)), flags = (opts.ignoreCase === false ? '' : 'i') + (norm.extraFlags || '');
-  const ask = text => DocumentSearch.rank(files.map(({ path: file, relativePath, shared }) => ({ path: file, relativePath, shared })), text, { source: REGEX_SCAN_WORKER_SRC, heading: FileVisualIo.HEADING, limitMs: REGEX_SCAN_MAX_MS }, { flags, context: opts.context, maxResults: opts.maxResults, regexTimeoutMs: opts.regexTimeoutMs, total: opts.total });
-  let found = await ask(norm.pattern), note = '';
-  // As for lines: code such as handler1(req) is a valid regex that matches nothing.
-  const literal = norm.pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  if (!found.hits && !found.timedOut && !found.error && literal !== norm.pattern) {
-    const again = await ask(literal);
-    if (again.hits) { found = again; note = 'regex matched nothing; matches below are for the pattern as literal text'; }
+  const norm = normalizeSearchPattern(pattern), ignoreCase = opts.ignoreCase !== false, { read, unread, partly } = await readDocuments(documents, pattern, opts, signal);
+  const files = [...read, ...prose].sort((a, b) => (a.relativePath < b.relativePath ? -1 : 1)), flags = (ignoreCase ? 'i' : '') + (norm.extraFlags || ''), context = Math.max(0, Math.min(5, Number(opts.context) || 0));
+  const thread = { source: REGEX_SCAN_WORKER_SRC, heading: FileVisualIo.HEADING, limitMs: REGEX_SCAN_MAX_MS };
+  const ask = (text, list) => DocumentSearch.find(files.map(({ shared, row, rows, hits }) => (rows ? { rows, hits } : { shared, headings: row.headings })), text, list, thread, { flags, regexTimeoutMs: opts.regexTimeoutMs, signal });
+  let parts = DocumentSearch.parts(norm.pattern), found = await ask(norm.pattern, parts), literal = false;
+  // Nothing anywhere: code such as handler1(req) is a valid regex that matches nothing. The text files were asked like that already (11).
+  const plain = norm.pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (!found.files.length && !opts.others && found.done === files.length && !found.error && plain !== norm.pattern) {
+    const again = await ask(plain, [plain]);
+    if (again.files.length) { found = again; parts = [plain]; literal = true; }
   }
   if (found.error) throw new Error('搜索没有完成,不能当作没有匹配:' + found.error);
-  const results = found.passages.map(p => ({ path: files[p.at].path, relativePath: files[p.at].relativePath, line: p.line, text: p.text }));
-  return { results: placeDocumentHits(results, read), more: found.files.map(f => ({ relativePath: files[f.at].relativePath, hits: f.hits })), hits: found.hits, shown: found.passages.reduce((n, p) => n + p.hits, 0), encs: found.encs, note,
-    unread, partly, searched: read.length, timedOut: found.timedOut };
+  // A text file that the time did not reach still has its hits: found by rg, only not in order.
+  const words = DocumentSearch.words(parts, ignoreCase), late = files.slice(found.done);
+  const hit = [...found.files, ...late.flatMap((file, i) => (file.rows ? [{ at: found.done + i, hits: file.hits, all: 0, found: [], cuts: {} }] : []))]
+    .map(row => Object.assign(row, files[row.at], { hits: row.hits, inPath: DocumentSearch.inName(words, files[row.at].relativePath, ignoreCase) }));
+  const best = await DocumentSearch.order(hit, parts.length, { total: opts.total || files.length, most: opts.maxResults, textOf: (file, passage) => passageText(file, passage, context) });
+  const results = best.passages.map(p => ({ path: p.file.path, relativePath: p.file.relativePath, line: p.from + 1, text: p.text }));
+  for (const file of late) if (!file.rows) unread.push({ relativePath: file.relativePath, reason: 'time_limit' });
+  return { results: placeDocumentHits(results, read), more: best.rest, hits: best.hits, shown: best.shown, several: parts.length > 1, literal,
+    unread, partly, searched: read.length - late.filter(file => !file.rows).length, timedOut: found.done < files.length };
 }
 
 async function checkpointListResult(sessionId, args) {
@@ -102490,49 +102619,51 @@ const FILE_TOOL_HANDLERS = {
         matches = kept;
         respellWalkPaths(matches, walkRoot, root);   // 第三波(复核 #6):敏感名单与硬链接判据已按 realpath 判完,回给模型的 path 换回调用方的写法
       }
-      const resp = { ok: true, root, matches }, textRows = Array.isArray(matches) ? matches.length : 0;
+      const resp = { ok: true, root, matches };
       if (meta.documentsUnknown) resp.documentsHint = 'The list of Word/Excel/PowerPoint/PDF files did not come in time: such files were NOT searched, no hit proves nothing. Narrow root or pass a glob.';
       if (Array.isArray(meta.documents) && meta.documents.length) {
-        // Protected files: the walk leaves them out, and what goes back is checked again, one by one. Not every file of the folder:
-        // with 10,000 of them that took longer than the search.
-        const ids = await sensitiveFileIdentities(), allowed = async (rows, most = Infinity) => {
-          const kept = [];
-          for (const d of rows) {
-            if (kept.length >= most) break;
-            const file = d.path || path.join(walkRoot, d.relativePath);
-            if ((g.own || !isSensitiveDataPath(file)) && !(ids.size && await isSensitiveHardlinkAlias(file, ids))) kept.push(d);
-          }
-          return kept;
-        };
-        const documents = meta.documents, prose = meta.prose || [];
+        // Protected files go before anything is read, put in order or counted: a number or a gap would tell of them, too.
+        const ids = await sensitiveFileIdentities(), open = async rows => (g.own ? rows : withoutSensitivePaths(rows, walkRoot)), refuse = ids.size ? st => isSensitiveHardlinkStat(st, ids) : null;
+        const documents = await open(meta.documents), prose = [], hit = await open(meta.prose || []);
+        for (let i = 0; i < hit.length; i += 64) {
+          const part = hit.slice(i, i + 64), alias = await Promise.all(part.map(file => (ids.size ? isSensitiveHardlinkAlias(file.path, ids) : false)));
+          prose.push(...part.filter((file, k) => !alias[k]));
+        }
         const room = maxResults - (args.group ? matches.reduce((n, m) => n + m.matches.length, 0) : matches.length);
-        let unread = documents.map(d => ({ relativePath: d.relativePath, reason: sealed ? 'privacy_protection' : 'result_limit' }));
+        let unread = documents.map(d => ({ path: d.path, relativePath: d.relativePath, reason: sealed ? 'privacy_protection' : 'result_limit' }));
         if (!sealed && (ranked || room > 0 && !meta.moreMatches)) {
-          // Text that is already kept needs no time; a folder that was searched before gets less of it for new files.
-          const opts = { ignoreCase: args.ignoreCase, context: args.context, regexTimeoutMs: args.regexTimeoutMs, total: meta.rankedFiles, maxResults: ranked ? maxResults : room, seconds: known => (matches.length ? 5 : known >= 60 ? 4 : SEARCH_DOCUMENTS_SECONDS) };
+          // Text that is already kept needs no time; a folder that was searched before gets less of it for new files. Hits in code leave at
+          // least half of the places to the documents.
+          const opts = { ignoreCase: args.ignoreCase, context: args.context, regexTimeoutMs: args.regexTimeoutMs, total: meta.rankedFiles, others: room < maxResults, refuse,
+            maxResults: ranked ? Math.max(Math.floor(maxResults / 2), room) : room, seconds: known => (matches.length ? 5 : known >= 60 ? 4 : SEARCH_DOCUMENTS_SECONDS) };
           const found = await (ranked ? bestPassages(documents, prose, String(args.pattern || ''), opts, ctx && ctx.signal) : searchDocuments(documents, String(args.pattern || ''), opts, ctx && ctx.signal));
-          found.results = await allowed(found.results);
-          if (!ranked && found.results.length > room || found.timedOut) { found.results.length = Math.min(ranked ? Infinity : room, found.results.length); resp.truncated = true; }
-          if (found.note) resp.patternNote = found.note;
-          if (ranked && found.timedOut) resp.patternNote = 'regex search hit its time budget (pattern too slow, or too many files); results may be incomplete';
-          if (found.encs?.length) { const report = {}; applyNonUtf8Report(report, found.encs); for (const key in report) meta[key] ??= report[key]; }
-          if (found.more?.length) {
-            resp.moreFiles = Object.fromEntries((await allowed(found.more, DocumentSearch.FILES_LISTED)).map(f => [f.relativePath, f.hits])); resp.moreFilesCount = found.more.length;
+          if (!ranked && found.results.length > room || found.timedOut || ranked && meta.proseCut) resp.truncated = true;
+          if (!ranked && found.results.length > room) found.results.length = room;
+          if (ranked) {
+            if (found.results.length > room) { matches = resp.matches = firstHits(matches, maxResults - found.results.length); resp.truncated = true; }
+            const textLiteral = /literal text$/.test(meta.patternNote || '');
+            if (found.literal) meta.patternNote = 'regex matched nothing; matches below are for the pattern as literal text';
+            else if (textLiteral && found.results.some(hit => hit.document)) meta.patternNote = 'in text files the regex matched nothing; matches there are for the pattern as literal text';
+            if (found.timedOut) meta.patternNote = (meta.patternNote ? meta.patternNote + '; ' : '') + 'regex search hit its time budget (pattern too slow, possible catastrophic backtracking); results may be incomplete';
+            if (found.more.length) { resp.moreFiles = Object.fromEntries(found.more.slice(0, DocumentSearch.FILES_LISTED).map(file => [file.relativePath, file.hits])); resp.moreFilesCount = found.more.length; }
+            if (found.hits > found.shown) resp.bestFirst = (found.several ? 'Best passages first: most parts of the pattern (a|b|c), rare ones before. ' : '') + found.shown + ' of ' + found.hits + ' matching lines of documents and .md/.txt/.csv shown'
+              + (found.more.length ? '; moreFiles: other files, matching lines' + (found.more.length > DocumentSearch.FILES_LISTED ? ' (the first ' + DocumentSearch.FILES_LISTED + ')' : '') : '') + '. More: add words, narrow root/glob, or allLines:true.';
           }
-          if (found.hits > found.shown) resp.bestFirst = `Best passages first: most parts of the pattern (a|b|c), rare ones before. ${found.shown} of ${found.hits} matching lines shown; moreFiles: other files, matching lines. More: add words, narrow root/glob, or allLines:true.`;
           unread = found.unread;
           respellWalkPaths(found.results, walkRoot, root);
           matches.push(...maybeGroup(found.results, args.group));
           resp.documentsSearched = found.searched;
           if (found.partly.length) {
-            resp.documentsPartlySearched = await allowed(found.partly, 20); resp.documentsPartlySearchedCount = found.partly.length;
+            resp.documentsPartlySearched = found.partly.slice(0, 20); resp.documentsPartlySearchedCount = found.partly.length;
             resp.documentsPartlyHint = 'In these documents, what notRead names was not searched (comments, form fields, attachments, link addresses, drawings, …): a word that stands only there is not found. file_read refuses most of these files as they are.';
           }
           if (found.results.length) resp.documentNote = 'document = where in the Word/Excel/PowerPoint/PDF file; line counts its extracted text. file_read shows the text around it' + (found.partly.length ? '; for files in documentsPartlySearched search again with context (up to 5) instead.' : '.')
             + (found.results.some(hit => hit.document === 'drawing') ? ' Hits with document "drawing" stand in SmartArt, a chart or a text box, which file_read does not show: search again with context (up to 5).' : '');
         }
         if (unread.length) {
-          resp.documentsNotSearched = await allowed(unread, 20); resp.documentsNotSearchedCount = unread.length;
+          const named = [];   // another name of a protected file is not named either
+          for (const { path: file, ...d } of unread) { if (named.length >= 20) break; if (!(ids.size && await isSensitiveHardlinkAlias(file || path.join(walkRoot, d.relativePath), ids))) named.push(d); }
+          resp.documentsNotSearched = named; resp.documentsNotSearchedCount = unread.length;
           resp.documentsHint = 'These documents were NOT searched (completely); no hit there proves nothing. Narrow root or glob, or file_read them (as:"image" for a scanned PDF; it refuses most rows that have notRead). Searching again goes on where the time ran out.';
         }
       }
@@ -102558,7 +102689,7 @@ const FILE_TOOL_HANDLERS = {
       if (meta.nonUtf8Files) { resp.nonUtf8Files = meta.nonUtf8Files; resp.nonUtf8Count = meta.nonUtf8Count; resp.nonUtf8Hint = 'these files are not UTF-8 (GBK / UTF-16); they were decoded accordingly before matching - file_read decodes them the same way'; }
       if (meta.skippedNonUtf8) { resp.skippedNonUtf8 = meta.skippedNonUtf8; resp.skippedNonUtf8Count = meta.skippedNonUtf8Count; resp.skippedNonUtf8Hint = 'these files are neither valid UTF-8 nor GBK; they were matched as lossy UTF-8 so hits may be missing or garbled - try file_read with an explicit encoding'; }
       // F2: literal-fallback marker (invalid regex was searched as escaped literal text) — additive field.
-      if (meta.patternNote && !(ranked && meta.documents && /literal text$/.test(meta.patternNote) && !textRows)) resp.patternNote = meta.patternNote;
+      if (meta.patternNote) resp.patternNote = meta.patternNote;
       // 被默认清单剪掉的目录(build/dist/out/target/coverage …):两个引擎都报,并说怎么放开(修前 handler 把它丢了)。
       if (Array.isArray(meta.prunedDirs) && meta.prunedDirs.length) { resp.prunedDirs = meta.prunedDirs; resp.prunedHint = prunedDirsHint('file_search'); }
       // rg 引擎在 git 仓库里遵守 .gitignore(既有设计),被忽略的文件不搜、返回里却没有任何信号:零命中时如实说一句,

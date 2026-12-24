@@ -112,8 +112,9 @@ const FileVisualIo = (() => {
   const KEPT_BYTES = 96 * 1024 * 1024;
   // 读取器自己加的小标题(## Page 3、## Sheet "订单" (xl/…)、## word/document.xml)不是文档里的字:定位用它,匹配时不看它。
   const HEADING = /^## (?:Page \d+$|Sheet ".*" (?:\(hidden\) )?\(xl\/[^)]*\)$|[\w./-]+\.xml$)/;
-  const textCache = new Map();
-  let keptBytes = 0;
+  // dropped:哪些因为满了被丢过、第几个丢的。再有时间时先读从没读过的,再按丢的先后来 —— 否则总是同样几份小的读了又丢,别的永远轮不到。
+  const textCache = new Map(), dropped = new Map();
+  let keptBytes = 0, turn = 0, generation = 0;
   const sizeOf = row => 200 + (row.shared ? row.shared.byteLength : 0), textOf = row => (row.shared ? Buffer.from(row.shared.buffer).toString('utf8') : '');
   function keep({ text, ...row }) {
     if (typeof text !== 'string') return row;
@@ -121,7 +122,7 @@ const FileVisualIo = (() => {
     Buffer.from(shared.buffer).write(text, 'utf8');
     return { ...row, shared, blank: !text.split(/\r?\n/).some(line => /\S/.test(line) && !HEADING.test(line)) };
   }
-  function forgetTexts() { textCache.clear(); keptBytes = 0; }
+  function forgetTexts() { textCache.clear(); dropped.clear(); keptBytes = 0; generation += 1; }   // 正在读的那一批也不再留下
   function rememberText(key, value) {
     const before = textCache.get(key);
     // 两次搜索同时在读同一份长 PDF:读得更远的那份留下。
@@ -131,24 +132,27 @@ const FileVisualIo = (() => {
     for (const [old, item] of textCache) {
       // 最新的一份总留着:否则一份特别长的文档每次都把自己的进度清掉,永远读不完。
       if (keptBytes <= KEPT_BYTES || textCache.size === 1) break;
-      textCache.delete(old); keptBytes -= sizeOf(item);
+      textCache.delete(old); keptBytes -= sizeOf(item); dropped.set(old, turn += 1);
+      if (dropped.size > 100000) dropped.delete(dropped.keys().next().value);
     }
   }
   // wanted(file) = how much the name of the file has to do with the search: those are read first, then the small ones.
-  async function documentTexts(files, helperPath, signal, seconds, wanted = () => 0) {
-    const found = new Map(), keys = new Map(), ask = [], begun = new Map(), stats = [];
-    for (let i = 0; i < files.length; i += 64) stats.push(...await Promise.all(files.slice(i, i + 64).map(file => io.stat(file).catch(() => null))));
+  // refuse(stat): files that must not be read (another name of a protected file); they come back as { refused: true }.
+  async function documentTexts(files, helperPath, signal, seconds, wanted = () => 0, refuse = null) {
+    const found = new Map(), keys = new Map(), ask = [], begun = new Map(), stats = [], since = generation;
+    for (let i = 0; i < files.length; i += 64) stats.push(...await Promise.all(files.slice(i, i + 64).map(file => io.stat(file, { bigint: true }).catch(() => null))));
     for (const [i, file] of files.entries()) {
       const st = stats[i];
       if (!st || !st.isFile()) continue;
-      const key = file + '\0' + st.size + '\0' + st.mtimeMs;
+      if (refuse && await refuse(st)) { found.set(file, { refused: true }); continue; }
+      const key = [file, st.size, st.mtimeNs, st.ctimeNs].join('\0');
       const hit = textCache.get(key);
       if (hit) { textCache.delete(key); textCache.set(key, hit); found.set(file, hit); }
       if (hit && hit.nextPage) begun.set(file, hit);   // 上次时间到了只读了前一部分:接着往后读
       if (hit && !hit.nextPage) continue;
-      keys.set(file, key); ask.push({ file, size: st.size, wanted: wanted(file) });
+      keys.set(file, key); ask.push({ file, size: Number(st.size), wanted: wanted(file), dropped: dropped.get(key) || 0 });
     }
-    ask.sort((a, b) => b.wanted - a.wanted || a.size - b.size);   // 名字对得上的先读;一样的,小的先读:时限内能搜到的份数最多
+    ask.sort((a, b) => b.wanted - a.wanted || a.dropped - b.dropped || a.size - b.size);   // 名字对得上的先读;一样的,小的先读:时限内能搜到的份数最多
     if (!ask.length || typeof seconds === 'function' && !(seconds = seconds(found.size))) return found;
     const candidates = [];
     if (process.env.RUYI_BUNDLED_PYTHON) candidates.push([process.env.RUYI_BUNDLED_PYTHON, []]);
@@ -170,7 +174,7 @@ const FileVisualIo = (() => {
         if (before && typeof row.text !== 'string') continue;
         row = keep(row);
         found.set(row.path, row);
-        if ((!row.partial || row.nextPage) && row.code !== 'reader_unavailable') rememberText(keys.get(row.path), row);
+        if ((!row.partial || row.nextPage) && row.code !== 'reader_unavailable' && since === generation) rememberText(keys.get(row.path), row);
       }
       return found;
     }

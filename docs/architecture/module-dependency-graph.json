@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 193,
-    "providedSymbols": 5608,
-    "requiredSymbols": 5418,
+    "providedSymbols": 5620,
+    "requiredSymbols": 5422,
     "edges": 1225,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -3380,6 +3380,7 @@
         "listChildDirs",
         "madeForProject",
         "materializeCheckpointEditorDiff",
+        "mayHoldSensitiveData",
         "nameSetJaccard",
         "normalizeAutoexecPath",
         "normalizeCwd",
@@ -3422,6 +3423,7 @@
         "windowsFileAssociationExecutable",
         "windowsRegistryString",
         "withFileAccessCeiling",
+        "withoutSensitivePaths",
         "workspaceChangeDisplayPath",
         "workspaceWriteRoots"
       ],
@@ -19086,6 +19088,9 @@
         "PATH_MATCH_WORKER_SRC",
         "PROFILE_CELL_MAX_CHARS",
         "PROFILE_DELIMITER_NAMES",
+        "PROSE_CHARS_MAX",
+        "PROSE_FILE_ROWS",
+        "PROSE_ROWS_MAX",
         "READ_PAGE_JSON_BUDGET",
         "REGEX_SCAN_MAX_MS",
         "REGEX_SCAN_WORKER_SRC",
@@ -19093,6 +19098,7 @@
         "SEARCH_CJK_RE",
         "SEARCH_DEFAULT_MAX_FILE_BYTES",
         "SEARCH_DOCUMENT_EXT",
+        "SEARCH_DOCUMENT_GLOB",
         "SEARCH_JS_DEFAULT_MAX_FILES",
         "SEARCH_MAX_FILE_BYTES_CEILING",
         "SECRET_PLACEHOLDER_RE",
@@ -19184,6 +19190,7 @@
         "explicitSegmentsOfRegex",
         "extractMainText",
         "findExternalAssetHost",
+        "firstHits",
         "frontendAudit",
         "genShellId",
         "gitCommit",
@@ -19262,6 +19269,7 @@
         "profileJsonArrayHead",
         "profileJsonColumns",
         "profileRows",
+        "proseFiles",
         "proxyConnectTunnel",
         "proxyForUrl",
         "proxyIpv4ToInt",
@@ -19276,10 +19284,12 @@
         "resolveGitCwd",
         "responseBodyStream",
         "rgExeName",
+        "rgFilter",
         "rgListHighByteFiles",
         "rgListedFiles",
         "rgProbeCandidates",
         "rgProbeResolve",
+        "rgProseHits",
         "rgRepairNonUtf8",
         "rgSkippedLargeFiles",
         "runGit",
@@ -19290,6 +19300,7 @@
         "searchFileContent",
         "searchFileContentJs",
         "searchFileContentOnce",
+        "searchFileContentRanked",
         "searchFileContentRg",
         "searchLineWindow",
         "searchMaxDepth",
@@ -19371,6 +19382,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "createConsoleLineDecoder",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "createNdjsonLineFeeder",
           "kinds": [
             "call"
           ]
@@ -20190,6 +20208,7 @@
         "openToolUncDenied",
         "parseFrontmatter",
         "parseSkillRequires",
+        "passageText",
         "placeDocumentHits",
         "planPrivacyToolDisclosure",
         "policySessionFor",
@@ -20260,6 +20279,13 @@
           "symbol": "DataBackupHooks",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "decodeTextFileBytes",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -20868,6 +20894,13 @@
         },
         {
           "provider": "03-bridge-guard.js",
+          "symbol": "isSensitiveHardlinkStat",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
           "symbol": "journalBridgedWrite",
           "kinds": [
             "call"
@@ -20964,6 +20997,13 @@
           "symbol": "UNC_DENIED_ERROR",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "withoutSensitivePaths",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -21586,13 +21626,6 @@
         },
         {
           "provider": "11-native-tools.js",
-          "symbol": "applyNonUtf8Report",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "11-native-tools.js",
           "symbol": "binaryReadHint",
           "kinds": [
             "call"
@@ -21706,6 +21739,13 @@
         {
           "provider": "11-native-tools.js",
           "symbol": "explicitSegmentsOfRegex",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "11-native-tools.js",
+          "symbol": "firstHits",
           "kinds": [
             "call"
           ]
@@ -51102,6 +51142,7 @@
         "WorkDataRootHooks",
         "cp",
         "createConsoleLineDecoder",
+        "createNdjsonLineFeeder",
         "crypto",
         "dataRoot",
         "dataRootAliases",
@@ -51376,6 +51417,7 @@
         "URL",
         "agentCliHomes",
         "crypto",
+        "decodeTextFileBytes",
         "externalRoot",
         "fs",
         "fsp",
@@ -51513,6 +51555,7 @@
         "isBrowserDocumentTarget",
         "isSensitiveDataPath",
         "isSensitiveHardlinkAlias",
+        "isSensitiveHardlinkStat",
         "journalBridgedWrite",
         "normalizeCwd",
         "pathWithinRoot",
@@ -51522,7 +51565,8 @@
         "realpathForContainment",
         "remoteUncDenialResolved",
         "resolveExecCwd",
-        "sensitiveFileIdentities"
+        "sensitiveFileIdentities",
+        "withoutSensitivePaths"
       ],
       "direction": "backward"
     },
@@ -51743,7 +51787,6 @@
         "ZIP_MAX_SINGLE_FILE",
         "ZIP_MAX_TOTAL",
         "adaptiveCatalogForMcp",
-        "applyNonUtf8Report",
         "binaryReadHint",
         "boundedReadPage",
         "classifyListPattern",
@@ -51761,6 +51804,7 @@
         "explicitAllowDirs",
         "explicitSegmentsOfGlob",
         "explicitSegmentsOfRegex",
+        "firstHits",
         "frontendAudit",
         "gitCommit",
         "gitDiff",
