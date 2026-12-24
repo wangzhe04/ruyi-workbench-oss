@@ -1181,8 +1181,8 @@ function bindEvents() {
     return /^(INPUT|TEXTAREA|SELECT)$/.test(String(target.tagName || '')) || Boolean(target.isContentEditable);
   };
   window.addEventListener('keydown', e => {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!document.querySelector('#paletteModal ~ .modal-backdrop:not(.hidden)')) openPalette(); }   // 上面盖着别的弹窗:面板会开在它底下,还把键盘拿走
-    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n') { e.preventDefault(); void startFromRail(); }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!document.querySelector('#paletteModal ~ .modal-backdrop:not(.hidden), .attachment-viewer-backdrop, .mermaid-lightbox')) openPalette(); }   // 上面盖着别的弹窗:面板会开在它底下,还把键盘拿走
+    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n') { e.preventDefault(); if (!document.querySelector('.modal-backdrop:not(.hidden), .attachment-viewer-backdrop, .mermaid-lightbox')) void startFromRail(); }   // 开着的窗口底下不换线程
     // 输入法组合中的 Esc 是「取消选字」,不是关模态/停回合;别处已经用掉的那一下(defaultPrevented)也不再算一次。
     else if (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing && e.keyCode !== 229) {
       const open = [...document.querySelectorAll('.modal-backdrop:not(.hidden)')];
