@@ -1182,7 +1182,7 @@ async function runClaudeTurn({
     text: finalText, unheard: !assistantText.trim(), thinking: thinkingText.trim(), toolCalls, nativeAgents: nativeClaudeAgentRecords, usage, usageOf: usage && usage.usage ? { ...usage.usage } : undefined, stderr: stderrText.trim(),
     ok: exit.code === 0, stopped: wasStopped, exitCode: exit.code, errorClass: failed ? 'claude_cli_error' : undefined,
     error: failed ? said : undefined, reasonInText: Boolean(frameError) && said === redact(frameError).slice(0, 2000) && assistantText.includes(frameError), idleMs: reg.state === 'watchdog-timeout' ? idleLimitMs : 0,
-    ledger: adapter.turnUsageRows({ session, config, usage, billInMax, billOutMax }), heard, recovered: Boolean(agentRecoverySummary),
+    ledger: adapter.turnUsageRows({ session, config, usage, billInMax, billOutMax }), heard: exit.code === 0 && !wasStopped || toolCalls.length || (assistantText.replace(frameError || '\0', '') + thinkingText).trim() ? heard : [], recovered: Boolean(agentRecoverySummary),
   });
 }
 

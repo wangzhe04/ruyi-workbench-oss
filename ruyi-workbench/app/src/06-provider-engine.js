@@ -1480,8 +1480,8 @@ async function draftPlaybookBound(sessionId, options) {
     } catch { /* accounting must never break drafting */ }
     if (!sc.ok) { if (attempt === 1) return { ok: false, error: sc.error }; continue; }
     // 草稿存下来是给别的线程用的:代号换回原话,离了这条线程就认不出来的不能留在里面(03a answerForAll)。先看整份、再按栏裁长度,
-    // 裁过的半个值谁也认不出来。编号不是话,带代号的另起一个。
-    const answer = memoryAnswerJson(sc.content); if (answer && /RUYI_PVT/.test(String(answer.id))) delete answer.id;
+    // 裁过的半个值谁也认不出来。编号不是话,带代号的另起一个;reuse 由用户选定的成果来定,不归模型写。
+    const answer = memoryAnswerJson(sc.content); if (answer) { delete answer.reuse; if (/RUYI_PVT/.test(String(answer.id))) delete answer.id; }
     const words = await PrivacyGateway.answerForAll(session.id, answer, playbookTexts), draft = parsePlaybookDraft(words);
     withheld = !!answer && !words;
     if (draft) {

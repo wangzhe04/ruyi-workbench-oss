@@ -7785,7 +7785,8 @@
         "syncKimiTurnPreferences",
         "trimKimiAcpTerminalOutput",
         "unheardWords",
-        "watchKimiWire"
+        "watchKimiWire",
+        "wordsWereRead"
       ],
       "requires": [
         {
@@ -18590,6 +18591,13 @@
           "symbol": "turnOutcomePending",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "05b-kimi-bridge.js",
+          "symbol": "wordsWereRead",
+          "kinds": [
+            "call"
           ]
         },
         {

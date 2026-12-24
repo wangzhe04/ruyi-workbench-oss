@@ -375,6 +375,22 @@ test('words that were answered are not brought along again: a stopped answer, a 
   await engines.run('kimi', { session: turn.session, message: 'And now?', script: { file: false }, input: { engineRoute: { engine: 'agent', agentCliType: 'kimi' } } }); assert.equal(again(), false);
 });
 
+test('nor do they count as read when only a program or the workbench has spoken', async () => {
+  const claude = { engineRoute: { engine: 'agent', agentCliType: 'claude' } }, openai = { engineRoute: { engine: 'openai', providerId: 'fake' } };
+  const after = async (engine, input, options) => {
+    const { session } = await engines.run('kimi', { end: 'stop', script: { file: false }, atGate: id => { app.activeChildren.get(id).steerQueue.push('Send the mail to Li.'); } });
+    const turn = await engines.run(engine, { session, message: 'Go on.', script: { file: false }, input, ...options });
+    return turn.session.messages.filter(row => row.steered).map(row => row.unheard === true)[0];
+  };
+  assert.equal(await after('claude', claude), false, 'an answer');
+  assert.equal(await after('claude', claude, { end: 'fail', reason: { result: 'Invalid API key. Please run /login' } }), true, 'not logged in');
+  assert.equal(await after('claude', claude, { end: 'fail', reason: { print: 'npm warn something' } }), true, 'a line of the program');
+  assert.equal(await after('claude', claude, { end: 'stop' }), true, 'stopped before a word');
+  assert.equal(await after('provider', openai, { end: 'fail' }), true, 'refused by the provider');
+  engines.state.config = { runtimeBudgetGuardV1: true, budgetGuardTurnTokensV1: 60 };
+  try { assert.deepEqual([await after('provider', openai), engines.state.requests.length], [true, 0], 'the budget guard spoke, nothing was sent'); } finally { engines.state.config = {}; }
+});
+
 test('a stop between two prompts of Kimi Code loses neither its answer nor the words, and leaves alone what the page has written meanwhile', async () => {
   let prompts = 0, stopAt = 0, id = '', meanwhile = null;
   global.__beforePrompt = async () => {

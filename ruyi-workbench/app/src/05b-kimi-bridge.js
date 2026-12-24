@@ -2348,9 +2348,10 @@ function kimiAcpTakeSteers(reg, session, onEvent) {
     return row;
   });
 }
+const wordsWereRead = rows => { for (const row of rows) delete row.unheard; };
 const kimiAcpSaid = state => state.assistantText.length + state.thinkingText.length + state.toolCalls.length;
 // 上一回合没轮到读的插话,整句带着附件放在这条消息前面。对话的恢复副本不够:它不带附件,长句会截短,压缩过之后根本不发。
-// 斜杠命令必须在最前面,那一回合不带,留到下一条。模型一有回应就算读到了,10b 收尾时去掉这几句的 unheard:读过的话再给一遍,事情会做两次。
+// 斜杠命令必须在最前面,那一回合不带,留到下一条。模型一有回应就算读到了(读过的话再给一遍,事情会做两次);程序自己打出来的话、预算保护的说明不算回应。
 function unheardWords(session, slashCommand) {
   const rows = slashCommand ? [] : session.messages.filter(row => row?.unheard === true);
   return { rows, text: rows.map(row => `[用户插话,上一回合没有读到] ${row.content}${buildAttachmentPrompt(row.attachments)}\n\n`).join('') };
@@ -2395,7 +2396,7 @@ async function runKimiAcpTurnPrepared(context) {
   let rpc = null;
   let reg = null;
   let updateQueue = Promise.resolve();
-  let undelivered = 0, asking = null;   // 收下了、回合结束时还没轮到的插话有几句;正在问的那一条 { row: 它是哪一句插话, said: 问之前 Kimi 已经说了多少 }
+  let undelivered = 0, asking = null;   // 收下了、回合结束时还没轮到的插话有几句;正在问的那一条 { rows: 里面有哪几句插话, said: 问之前 Kimi 已经说了多少 }
   let promptDelivered = false;   // session/prompt 已得到 Kimi 的应答(见 catch 里清「已注入索引」hash 的判据)
   const markActivity = () => { if (reg) reg.lastEventAt = Date.now(); };
   const emitUpdate = async params => {
@@ -2852,12 +2853,11 @@ async function runKimiAcpTurnPrepared(context) {
     if (state.model) session.claudeSessionModel = state.model;
     stopKimiWireWatch = watchKimiWire(nativeSessionId, reg.onEvent, session.kimiContextStatus && session.kimiContextStatus.contextWindow, reg.kimiAcpWire);
 
-    const prompts = [{ text: fullPrompt, attachments: Array.isArray(attachments) ? attachments : [], nativeSlash: kimiNativeSlashCommand === true }];
+    const prompts = [{ rows: heard, text: fullPrompt, attachments: Array.isArray(attachments) ? attachments : [], nativeSlash: kimiNativeSlashCommand === true }];
     while (prompts.length && reg.state === 'running') {
       const promptItem = prompts.shift();
       const prompt = typeof promptItem === 'string' ? promptItem : String(promptItem && promptItem.text || '');
       const checkpoint = kimiAcpWireCheckpoint(nativeSessionId);
-      asking = { row: promptItem?.row, said: kimiAcpSaid(state) };
       const usageTickBefore = state.usageTick;
       const promptParts = typeof buildKimiAcpPromptParts === 'function'
         ? await buildKimiAcpPromptParts(prompt, promptItem && promptItem.attachments || [], session.kimiAcpCapabilities, {
@@ -2871,11 +2871,12 @@ async function runKimiAcpTurnPrepared(context) {
       assertSessionExecutionOwner(session.id, executionOwner);
       if (promptFence) SessionExecutionHooks.assertDispatch(executionOwner, promptFence, true);
       workspaceView?.assert();
+      asking = { rows: promptItem.rows, said: kimiAcpSaid(state) };
       const response = await rpc.request('session/prompt', {
         sessionId: nativeSessionId,
         prompt: workspaceView ? [{type:'text', text:ThreadWorkspace.notice(workspaceView)}, ...outboundParts] : outboundParts,
       }, 0);
-      promptDelivered = true; delete asking.row?.unheard;
+      promptDelivered = true; wordsWereRead(asking.rows);
       // Notifications can arrive just before/after the prompt result. Preserve their wire order and make
       // the final plan/config snapshot visible before this prompt is considered complete.
       await updateQueue;
@@ -2894,7 +2895,7 @@ async function runKimiAcpTurnPrepared(context) {
       if (state.stopReason === 'refusal') throw new Error('Kimi 拒绝了本次请求');
       if (reg.steerQueue.length) {
         for (const row of kimiAcpTakeSteers(reg, session, onEvent)) {
-          prompts.push({ row, text: `[用户插话] ${row.content}\n\n请在同一会话中结合刚才已完成的工作继续处理这条补充指令。`, attachments: row.attachments || [], nativeSlash: false });
+          prompts.push({ rows: [row], text: `[用户插话] ${row.content}\n\n请在同一会话中结合刚才已完成的工作继续处理这条补充指令。`, attachments: row.attachments || [], nativeSlash: false });
         }
         await saveSession(session, { executionOwner });
       } else reg.acceptingSteer = false;
@@ -2912,7 +2913,7 @@ async function runKimiAcpTurnPrepared(context) {
     // hunt2-engines#6:循环以 break / throw / 看门狗中止离开时,acceptingSteer 原先还是 true —— 下面的收尾要等好几个
     // await(队列、终端清理、关进程最多 350ms),这期间 /api/steer 仍回 queued:1,然后插话随回合结束被静默丢掉。
     // 一进收尾就关门,晚到的插话拿到 kimiSettling 拒绝(请作为下一条消息发送);已经收下的写进对话。
-    if (asking && kimiAcpSaid(state) > asking.said) delete asking.row?.unheard;   // 问到一半被叫停,但它已经在回应这一句了
+    if (asking && kimiAcpSaid(state) > asking.said) wordsWereRead(asking.rows);   // 问到一半被叫停,但它已经在回应这一句了
     if (reg) {
       reg.acceptingSteer = false;
       undelivered = kimiAcpTakeSteers(reg, session, onEvent).length;
@@ -2960,6 +2961,6 @@ async function runKimiAcpTurnPrepared(context) {
     who: { engine: 'claude', agentCliType: 'kimi', agentCliLabel, model: state.model || config.model || '' }, source: 'kimi-acp', log: { agentDriver: 'kimi-acp' },
     text: state.assistantText.trim(), thinking: state.thinkingText.trim(), toolCalls, usage: state.usage, usageOf: state.usage && state.usage.usage ? { ...state.usage.usage } : undefined, stderr: stderrCapture.toString().trim(),
     ok: turnOk, stopped: wasStopped, exitCode: turnOk ? 0 : 1, errorClass: turnOk || wasStopped ? undefined : 'kimi_acp_error', error: turnOk || wasStopped ? undefined : redact(errorText).slice(0, 2000),
-    idleMs: reg && reg.state === 'watchdog-timeout' ? idleLimitMs : 0, ownTodos: state.planTouched, heard, recovered: Boolean(agentRecoverySummary && kimiNativeSlashCommand !== true),
+    idleMs: reg && reg.state === 'watchdog-timeout' ? idleLimitMs : 0, ownTodos: state.planTouched, recovered: Boolean(agentRecoverySummary && kimiNativeSlashCommand !== true),
   });
 }

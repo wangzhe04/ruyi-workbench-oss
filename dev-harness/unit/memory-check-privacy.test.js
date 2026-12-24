@@ -76,7 +76,7 @@ test('the draft of a playbook has the words as well, and never a value that anot
       assert.match(checks.at(-1) || '', CODE, where + ': the thread itself protects it'); assert.deepEqual([answer.ok, JSON.stringify(answer).includes('Tianhe')], [false, false], where);
     }
     assert.match(checks.at(-1), /上一次的输出里还留着受保护内容的代号/, 'the second try is told what was wrong');
-    field = code => ({ ...good, id: 'weekly-' + code, note: code });
+    field = code => ({ ...good, id: 'weekly-' + code, note: code, reuse: { schema: 1, source: { sessionId: 's', resultRef: 'a'.repeat(64), turnSeq: 1 }, corrections: [], checks: ['连接串里的 ' + code + ' 可用'] } });
     const named = await draftOf('数据库密码:Tianhe2026x\n把周报按部门汇总。'); assert.equal(named.ok, true, named.error); assert.equal(/Tianhe|RUYI/.test(JSON.stringify(named)), false, 'an id is no text: it gets another one, and what is not stored does not count');
     // With a selection the inputs are given. A model that does as it is told must get a draft.
     field = () => good;
