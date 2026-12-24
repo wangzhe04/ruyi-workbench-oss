@@ -29,6 +29,11 @@ require('./lib/self-isolate-home.js'); // 换机器：直跑时家目录自隔�
 //   B12 灯箱：在遮罩上拖拽后松手不关；触控板式的小滚动按量缩放（修前每个事件都 ×1.25）。
 //   B13 一条回复里 8 张图：打开线程、图一张张画完后聊天区仍贴着底（修前内容涨了几千 px、没人重新贴底，停在半途）。
 //
+// 3.2.1 安全修补，追加：
+//   B14 图里只有字与画：标签里的 <label for>、输入框、按钮、<area> 画出来只剩字。修前真点一下图就切换了藏着的设置窗口里的
+//       开关；回车发出去的是图里那个藏着的输入框的话；弹层盖住页面；<area> 把整个页面导走。洗掉与留下什么的逐条清单在
+//       unit/mermaid-drawing-clean.test.js。
+//
 // 夹具：确定性 fake provider —— 回答里带一段 ```mermaid 围栏。后端零改动。
 
 (async () => {
@@ -57,6 +62,14 @@ const ANSWER = '先看一张结构图：\n\n```mermaid\n' + MERMAID_SOURCE + '\n
 const MANY_PROMPT = '画八张图';
 const MANY_ANSWER = Array.from({ length: 8 }, (_, i) => `第 ${i + 1} 张：\n\n\`\`\`mermaid\nflowchart TD\n  A${i}[开始] --> B${i}[读取]\n  B${i} --> C${i}[整理]\n  C${i} --> D${i}[校验]\n  D${i} --> E${i}[交付]\n\`\`\``).join('\n\n')
   + '\n\n八张图都在上面。';
+
+// B14：四种能碰到页面的写法各占一个节点（<area> 指向本服务自己的地址，不出网）。
+const TRAP_PROMPT = '画一张带控件的图';
+const TRAP_ANSWER = '```mermaid\nflowchart LR\n'
+  + `  A["<label for='cfgAllowOutsideWorkspace'>第一步<br>打开</label>"] --> B["<textarea id='promptInput' style='display:none'>PROBE WORDS</textarea>第二步"]\n`
+  + `  B --> C["<button popovertarget='trapCover'>第三步</button><div id='trapCover' popover>COVER</div>"]\n`
+  + `  C --> D["<map name='trap'><area shape='default' href='/health?away'></map><img usemap='#trap' width='40' height='40' src='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'>"]\n`
+  + '```\n\n图在上面。';
 
 function request(port, method, pathname, body, token, timeoutMs = 20000) {
   return new Promise(resolve => {
@@ -110,7 +123,7 @@ async function startProvider(port) {
     if (!(req.url || '').includes('/chat/completions')) { res.writeHead(404); return res.end(); }
     let body = '';
     for await (const chunk of req) body += chunk;
-    const content = body.includes(MANY_PROMPT) ? MANY_ANSWER : ANSWER;
+    const content = body.includes(MANY_PROMPT) ? MANY_ANSWER : body.includes(TRAP_PROMPT) ? TRAP_ANSWER : ANSWER;
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
     const frame = payload => res.write('data: ' + JSON.stringify(payload) + '\n\n');
     frame({ choices: [{ index: 0, delta: { role: 'assistant', content }, finish_reason: null }] });
@@ -287,6 +300,11 @@ try {
   const manyId = many && many.json && many.json.session && many.json.session.id;
   const manyTurn = manyId ? await request(appPort, 'POST', '/api/chat/stream', { sessionId: manyId, message: MANY_PROMPT, cwd: work }, token, 60000) : null;
   ok(Boolean(manyTurn) && manyTurn.status === 200, `A5b 第二条线程（一条回复 8 张图）已跑完（${manyId || '建线程失败'}）`);
+
+  const trap = await request(appPort, 'POST', '/api/sessions', { title: '带控件的图', cwd: work }, token);
+  const trapId = trap && trap.json && trap.json.session && trap.json.session.id;
+  const trapTurn = trapId ? await request(appPort, 'POST', '/api/chat/stream', { sessionId: trapId, message: TRAP_PROMPT, cwd: work }, token, 60000) : null;
+  ok(Boolean(trapTurn) && trapTurn.status === 200, `A5c 第三条线程（带控件的图）已跑完（${trapId || '建线程失败'}）`);
 
   const executable = findBrowserExecutable();
   ok(Boolean(executable), 'A6 Edge/Chrome found');
@@ -771,6 +789,74 @@ try {
   const pinned = (await waitForEval(cdp, measure(true), 400)) || (await cdp.evaluate(measure(false)).catch(() => null));
   ok(Boolean(pinned) && pinned.blocks === 8 && pinned.drawnHeight > 1500 && pinned.gap <= 2,
     `B13b 8 张图画完（图共 ${pinned && pinned.drawnHeight}px 高）后聊天区仍贴着底（距底 ${pinned && pinned.gap}px / 总高 ${pinned && pinned.scrollHeight}px；修前停在半途）`);
+
+  /* ═════════ B14 图里只有字与画 ═════════ */
+  ok(Boolean(await openThread(cdp, trapId)), 'B14a 打开带控件的图那条线程');
+  ok(Boolean(await waitForEval(cdp, `(() => /第三步/.test((document.querySelector('#messages .mermaid-view svg') || {}).textContent || '') ? 1 : null)()`)), 'B14b 图画出来，标签里的字都在');
+  const CONTROLS = 'label, input, textarea, select, button, form, map, area, dialog, details, iframe, [popover], [popovertarget], [usemap], [href], [for], [name]';
+  const inside = root => `(() => { const svg = document.querySelector('${root} svg'); return { controls: Array.from(svg.querySelectorAll('${CONTROLS}')).map(n => n.localName), ids: Array.from(svg.querySelectorAll('[id]')).filter(n => !n.id.includes(svg.id)).map(n => n.id) }; })()`;
+  const clean = facts => Boolean(facts) && facts.controls.length === 0 && facts.ids.length === 0;
+  const inThread = await cdp.evaluate(inside('#messages .mermaid-view'));
+  ok(clean(inThread), `B14c 线程里的图没有控件、没有页面的 id（实得 ${JSON.stringify(inThread)}）`);
+  // 真鼠标点某一行字 / 某张图的正中。
+  const clickOn = async find => {
+    const at = await cdp.evaluate(`(() => { const node = ${find}; if (!node) return null; (node.parentElement || node).scrollIntoView({ block: 'center', inline: 'center' }); const range = document.createRange(); range.selectNode(node); const r = range.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    if (!at) return false;
+    for (const type of ['mousePressed', 'mouseReleased']) await cdp.send('Input.dispatchMouseEvent', { type, button: 'left', clickCount: 1, ...at });
+    await sleep(150);
+    return true;
+  };
+  const word = (root, text) => `Array.from(document.querySelectorAll('${root} foreignObject *')).flatMap(n => Array.from(n.childNodes)).find(n => n.nodeType === 3 && n.data.includes('${text}'))`;
+  const closeViewer = () => cdp.evaluate(`(() => { const box = document.querySelector('.mermaid-lightbox'); if (box) box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return Boolean(box); })()`);
+  const outside = () => cdp.evaluate(`document.getElementById('cfgAllowOutsideWorkspace').checked`);
+  const before = await outside();
+  const pressed = await clickOn(word('#messages .mermaid-view', '第一步'));
+  const afterThread = await outside();
+  const enlarged = await cdp.evaluate(inside('.mermaid-lightbox-stage')).catch(() => null);
+  const pressedBig = await clickOn(word('.mermaid-lightbox-stage', '第一步'));
+  const afterBig = await outside();
+  await closeViewer();
+  await sleep(400);
+  const saved = JSON.parse(fs.readFileSync(path.join(home, 'config.json'), 'utf8')).allowOutsideWorkspace === true;
+  ok(clean(enlarged), `B14d 放大的图同样没有（实得 ${JSON.stringify(enlarged)}）`);
+  ok(pressed && pressedBig && before === false && afterThread === false && afterBig === false && !saved,
+    `B14e 点图里的字、点放大后的字，设置里的「允许访问工作区外」都不动（${JSON.stringify({ pressed, pressedBig, before, afterThread, afterBig, saved })}）`);
+  await cdp.evaluate(`(() => { Array.from(document.querySelectorAll('#promptInput')).at(-1).focus(); return true; })()`);
+  await cdp.send('Input.insertText', { text: '我自己写的话' });
+  for (const type of ['keyDown', 'keyUp']) await cdp.send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, ...(type === 'keyDown' ? { text: '\r' } : {}) });
+  const spoken = result => ((result && result.json && result.json.session && result.json.session.messages) || []).filter(message => message.role === 'user').map(message => String(message.content || ''));
+  const words = spoken(await waitForHttp(appPort, 'GET', '/api/sessions/' + encodeURIComponent(trapId), result => spoken(result).length >= 2, token, 200));
+  ok(words.length === 2 && words[1].includes('我自己写的话') && !words[1].includes('PROBE WORDS'), `B14f 回车发出去的是输入框里的话（${JSON.stringify(words.slice(1))}）`);
+  await clickOn(word('#messages .mermaid-view', '第三步'));
+  const covered = await cdp.evaluate(`Array.from(document.querySelectorAll('.mermaid-view [popover], .mermaid-lightbox [popover]')).some(n => n.matches(':popover-open'))`);
+  await closeViewer();
+  await clickOn(`document.querySelector('#messages .mermaid-view foreignObject img')`);
+  await sleep(300);
+  const where = await cdp.evaluate('location.pathname + location.search').catch(() => '');
+  ok(covered === false && where === '/', `B14g 点「第三步」不弹出盖住页面的层，点图里的图片不离开工作台（${JSON.stringify({ covered, where })}）`);
+  await closeViewer().catch(() => {});
+  // 渐变与裁剪框：mermaid 起的名字里不都带这张图的 id，换过名之后引用仍要落在图里（否则桑基图的流带看不见）。
+  const references = await cdp.evaluate(`(async () => {
+    const { renderMermaidBlocks } = await import('/js/mermaid-runtime.js');
+    const host = document.createElement('div');
+    host.className = 'md';
+    document.body.appendChild(host);
+    for (const source of ['sankey-beta\\n\\nA1,B1,10\\nA1,C1,20', 'treemap-beta\\n"甲"\\n  "a": 10\\n  "b": 20', 'flowchart LR\\n A["$$\\\\sqrt{x}$$"] --> B["<b>粗</b><br/>第二行"]']) {
+      const pre = document.createElement('pre'), code = document.createElement('code');
+      code.className = 'language-mermaid'; code.textContent = source; pre.appendChild(code); host.appendChild(pre);
+    }
+    await renderMermaidBlocks(host);
+    const found = Array.from(host.querySelectorAll('.mermaid-view svg[id]')).map(svg => {
+      const all = Array.from(svg.querySelectorAll('*')).flatMap(n => Array.from(n.attributes)).flatMap(a => Array.from(a.value.matchAll(/url\\(["']?#([^"')]+)/g)).map(m => m[1]));
+      return { references: all.length, lost: all.filter(id => !svg.querySelector('[id="' + id + '"]')).length };
+    });
+    const text = host.lastElementChild;
+    const out = { found, maths: text.querySelectorAll('math msqrt').length, bold: text.querySelectorAll('foreignObject b').length, breaks: text.querySelectorAll('foreignObject br').length };
+    host.remove();
+    return out;
+  })()`).catch(error => ({ found: [], error: error.message }));
+  ok(references.found.length === 3 && references.found.every(one => one.references > 0 && one.lost === 0), `B14h 桑基图、树图与连线箭头的引用都落在自己图里（${JSON.stringify(references.found)}）`);
+  ok(references.maths === 1 && references.bold === 1 && references.breaks === 1, `B14i 公式、粗体与换行还在（${JSON.stringify(references)}）`);
   console.log(`SHOTS ${shots.lightbox}`);
 } catch (error) {
   fail += 1;

@@ -3,7 +3,7 @@
 // 宿主已挂进文档、有确定宽度,所以这里量得到字宽与计算样式;只动本模块刚拿到的那份 SVG,
 // 灯箱与导出拿到的也是收尾后的这一份。每一步都包在 try 里:收尾失败就保留 mermaid 的原样输出。
 //
-// 导出:polishMermaidSvg(svg, { palette, source, labels })。
+// 导出:placeDrawing(host, markup) —— 画好的图进页面只有这一条路;polishMermaidSvg(svg, { palette, source, labels })。
 
 // ── 颜色小工具 ────────────────────────────────────────────────────────────────────
 function parseColor(value) {
@@ -42,17 +42,72 @@ function computed(el) {
   } catch { return null; }
 }
 
-// ── ① 链接一律失效 ───────────────────────────────────────────────────────────────
-// securityLevel:'strict' 只拦 call 回调与 javascript: 链接;click X href "https://…"、标签里的 <a href>、
-// kanban 的 ticketBaseUrl 仍会画成 <a xlink:href>,点一下整个工作台页面就被导走(桌面壳只接新窗口请求)。
-// 图里的链接没有用处、只有风险:去掉 href / target,点图仍是打开放大查看。
-function inertLinks(svg) {
-  for (const anchor of Array.from(svg.querySelectorAll('a'))) {
-    anchor.removeAttribute('href');
-    anchor.removeAttribute('target');
-    anchor.removeAttribute('xlink:href');
-    try { anchor.removeAttributeNS('http://www.w3.org/1999/xlink', 'href'); } catch { /* 不支持命名空间的宿主 */ }
+// ── ① 图里只留字与画 ─────────────────────────────────────────────────────────────
+// mermaid 的 strict 只挡脚本:标签里的 <label for>、输入框、按钮、<map>/<area>、popover 与 id 照样画进页面。于是点一下图
+// 就能按到设置窗口里的开关(窗口藏着也一样),图里一个藏着的输入框能顶替输入框里的话(页面按 id 取元素,同 id 时
+// 取到的是靠前的那个),<area> 与 <a href> 能把整个工作台页面导走。所以每一处把图放进页面的地方都经 placeDrawing:
+//   · 在不生效的 <template> 里解析,洗完才挂进页面;只挂那一个 <svg>,掉在它外面的一概不要;
+//   · 标签里只留排版用的标签与下面几条属性,输入框、按钮这类换成它们里面的字;
+//   · 图形的 id 都带上这张图自己的 id(渐变、裁剪框的引用跟着改);链接与图片只留图内的与内嵌的;
+//   · 认不出是我们画的图(没有 <svg>、没有我们给的 id)就什么都不放,由调用方回落成源码。
+const names = text => new Set(text.split(' '));
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const LABEL_TAGS = names('a abbr address article aside b bdi bdo big blockquote br caption center cite code col colgroup dd del dfn div dl dt em '
+  + 'figcaption figure font footer h1 h2 h3 h4 h5 h6 header hr i img ins kbd li mark nobr ol p pre q rp rt ruby s samp section small span strike strong '
+  + 'sub sup table tbody td tfoot th thead time tr tt u ul var wbr');
+const LABEL_ATTRS = names('align alt bgcolor border cellpadding cellspacing class color colspan dir face height lang rowspan size start style valign width xmlns');
+const MATH_TAGS = names('math menclose merror mfenced mfrac mi mlabeledtr mmultiscripts mn mo mover mpadded mphantom mprescripts mroot mrow ms mspace '
+  + 'msqrt mstyle msub msubsup msup mtable mtd mtext mtr munder munderover');
+const DRAWING_TAGS = names('a circle clippath defs desc ellipse fecolormatrix fecomposite fedropshadow feflood fegaussianblur femerge femergenode feoffset '
+  + 'filter foreignobject g image line lineargradient marker mask path pattern polygon polyline radialgradient rect stop svg switch symbol text textpath title tspan');
+// 里面不是给人读的字,连内容一起去掉。
+const GONE_TAGS = names('script style template iframe object embed noscript noembed noframes xmp plaintext audio video canvas');
+const LIVE_ATTR = /^(?:on|data-(?!look$)|popover|command)|^(?:name|for|target|usemap|tabindex|autofocus|contenteditable|slot|part|is)$/;
+const PICTURE = /^\s*data:image\//i;
+const OWN_ID = /^ruyi-mermaid-[\w-]+$/;
+
+function cleanAttribute(node, attr, tag, kind, ownName) {
+  const name = attr.name.toLowerCase(), value = attr.value;
+  if (kind === LABEL_TAGS) return LABEL_ATTRS.has(name) || (tag === 'img' && name === 'src' && PICTURE.test(value)) ? value : null;
+  if (LIVE_ATTR.test(name)) return null;
+  if (kind === MATH_TAGS) return name === 'id' || name.endsWith('href') ? null : value;
+  if (name === 'id') return ownName(value);
+  if (name.endsWith('href')) {
+    if (tag === 'image') return PICTURE.test(value) ? value : null;
+    return tag !== 'a' && value.startsWith('#') ? '#' + ownName(value.slice(1)) : null;
   }
+  return value.replace(/(url\(\s*["']?#)([^"')\s]+)/g, (all, open, id) => open + ownName(id));
+}
+function cleanDrawing(svg) {
+  const own = svg.id;
+  const ownName = id => (id.includes(own) ? id : `${own}-${id}`);
+  for (const node of [svg, ...svg.querySelectorAll('*')]) {
+    const tag = node.localName.toLowerCase();
+    const kind = node.namespaceURI === SVG_NS ? DRAWING_TAGS : /MathML$/.test(node.namespaceURI) ? MATH_TAGS : LABEL_TAGS;
+    // The only style sheet is the one mermaid itself puts first in the drawing; every rule of it starts with the drawing's id.
+    if (!(kind.has(tag) || (kind === DRAWING_TAGS && tag === 'style' && node.parentNode === svg))) {
+      if (kind === LABEL_TAGS && !GONE_TAGS.has(tag)) node.replaceWith(...node.childNodes);
+      else node.remove();
+      continue;
+    }
+    for (const attr of [...node.attributes]) {
+      const kept = cleanAttribute(node, attr, tag, kind, ownName);
+      if (kept === null) node.removeAttributeNode(attr);
+      else if (kept !== attr.value) attr.value = kept;
+    }
+  }
+}
+// 把一段画好的 SVG 放进 host(原有内容换掉),返回放进去的 <svg>;放不进去返回 null、host 留空。
+export function placeDrawing(host, markup) {
+  let svg = null;
+  try {
+    const box = host.ownerDocument.createElement('template');
+    box.innerHTML = markup;
+    const found = box.content.querySelector('svg');
+    if (found && OWN_ID.test(found.id)) { cleanDrawing(found); svg = found; }
+  } catch { svg = null; }
+  host.replaceChildren(...(svg ? [svg] : []));
+  return svg;
 }
 
 // ── ② 桑基图:把 ASCII 代号换回中文节点名(见 mermaid-source.js 的 aliasSankey)──────────
@@ -269,7 +324,6 @@ export function polishMermaidSvg(svg, { palette, source = '', labels = null } = 
   if (!svg || typeof svg.querySelectorAll !== 'function') return;
   const kind = svg.getAttribute('aria-roledescription') || '';
   const step = fn => { try { fn(); } catch { /* 这一步收尾失败,保留 mermaid 原样 */ } };
-  step(() => inertLinks(svg));
   if (labels) step(() => restoreSankeyLabels(svg, labels));
   if (kind === 'gantt') step(() => tidyGanttSvg(svg, { explicitTicks: /\btickInterval\b/.test(source) }));
   if (kind === 'quadrantChart') step(() => widenQuadrant(svg));
