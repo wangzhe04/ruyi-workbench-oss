@@ -9,6 +9,7 @@
   E   run_command: `powershell -Command ...` gets the UTF-8 output preamble spliced in (pure string rules + a real
       Windows run that needs no Chinese code page)
   P   the Windows programs that the server starts itself come from %SystemRoot%\\System32, not from the current folder
+  N   launch_application with a name alone takes the program from PATH or the registered apps, not from the current folder
 
 Pure logic: the win32 / pyautogui / WinRT layers are replaced by fakes (stubbed modules only when the real ones do not
 import, i.e. on Linux), so every check runs on Linux and Windows alike. The Windows-only checks at the end use the real
@@ -482,6 +483,55 @@ def test_programs_of_windows():
             child.wait()
 
 
+def test_launch_by_name():
+    print("N  launch_application by name: not from the current folder")
+    folder, tools = os.path.join(_TMP, "project"), os.path.join(_TMP, "tools")
+    names = ["acc-tool.exe", "acc-panel.msc", "acc-only-here.exe"] if os.name == "nt" else ["acc-tool", "acc-panel.msc", "acc-only-here"]
+    for file in names:
+        os.chmod(touch(os.path.join(folder, file)), 0o755)
+    for file in names[:2]:
+        os.chmod(touch(os.path.join(tools, file)), 0o755)
+    touch(os.path.join(folder, "report.docx"))
+    touch(os.path.join(tools, "report.docx"))
+    os.makedirs(os.path.join(folder, "pictures"))
+    real = os.path.join(tools, names[0])
+    opened, before = [], os.getcwd()
+    os.chdir(folder)
+    try:
+        with mock.patch.dict(os.environ, {"PATH": os.pathsep.join(["", ".", folder, '"' + tools + '"'])}), \
+                Patch((os, "startfile", opened.append)):
+            os.environ.pop("NoDefaultCurrentDirectoryInExePath", None)
+            for name in {"acc-tool", names[0]}:
+                check(application._resolve_executable(name) == real, f"{name}: the one on PATH (got {application._resolve_executable(name)})")
+            for name in ("acc-only-here", names[2], names[2] + ".", '"acc-only-here"'):
+                r = application.launch_application(name)
+                check(r.get("ok") is False and "full path" in r.get("error", "") and names[2] in r["error"] and not opened,
+                      f"{name}: lies only in the current folder, is not started, and the answer names the full path (got {r})")
+            r = application.launch_application(names[2], args="x")
+            check(r.get("ok") is False and "full path" in r.get("error", ""), "the same with args")
+            if os.name == "nt":
+                application.launch_application("acc-panel.msc")
+                check(opened == [os.path.join(tools, "acc-panel.msc")], f"a console of Windows comes from PATH (got {opened})")
+            opened.clear()
+            for name in ("report.docx", "pictures", "acc-unknown"):
+                application.launch_application(name)
+            here = os.getcwd()
+            check(opened == [os.path.join(here, "report.docx"), os.path.join(here, "pictures"), "acc-unknown"],
+                  f"a document and a folder of the current folder still open; an unknown name goes to the shell (got {opened})")
+            explicit = os.path.join(".", names[2])
+            check(application._resolve_executable(explicit) == os.path.join(here, names[2]), "a written path still means that file")
+        if os.name == "nt":
+            shutil.copyfile(os.path.join(os.environ["SystemRoot"], "System32", "whoami.exe"), os.path.join(folder, "notepad.exe"))
+            with mock.patch.dict(os.environ):
+                os.environ.pop("NoDefaultCurrentDirectoryInExePath", None)
+                got = application._resolve_executable("notepad")
+            check(bool(got) and os.path.isabs(got) and os.path.dirname(got).lower() != os.getcwd().lower(), f"notepad is that of Windows (got {got})")
+            r = application.launch_application("whoami", wait=True)
+            check(r.get("return_code") == 0 and r.get("stdout"), f"a program on PATH still runs (got {r})")
+    finally:
+        os.chdir(before)
+
+
 def main() -> int:
     print("# desktop/file/OCR/shell edge-case smoke")
     try:
@@ -492,6 +542,7 @@ def main() -> int:
         test_ocr_full_matching()
         test_powershell_utf8_splice()
         test_programs_of_windows()
+        test_launch_by_name()
     finally:
         shutil.rmtree(_TMP, ignore_errors=True)
     print()
