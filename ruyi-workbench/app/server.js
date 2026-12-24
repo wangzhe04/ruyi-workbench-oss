@@ -2732,18 +2732,21 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
       throw ownershipError('DATA_ROOT_OWNER_UNKNOWN', '无法读取旧服务身份记录；为保护任务，本次没有执行启动恢复。 / Cannot verify the previous data directory owner.');
     }
     let record;
-    try { if (typeof runtimeText === 'string') record = JSON.parse(runtimeText); } catch { /* unknown owner: do not guess */ }
+    // The caller holds this folder's lock. A text that is no JSON (empty, zeros, half a record: what a power cut leaves)
+    // names no server. A read that gave no text at all stays unknown, and so does a whole record without a process number.
+    try { if (typeof runtimeText === 'string') record = JSON.parse(runtimeText); } catch { return; }
     if (!record || !Number.isInteger(record.pid) || record.pid <= 0) {
       throw ownershipError('DATA_ROOT_OWNER_UNKNOWN', '无法确认数据目录中旧服务的身份；为保护任务，本次没有执行启动恢复。请先确认旧服务已退出并检查 runtime.json。 / Previous data directory owner is unknown.');
     }
     if (record.pid === process.pid) return;
+    // Only versions that hold the lock write processStartFileTime, and every version from 3.1 on holds it, also one that
+    // could not read its own start time. The lock is held by this start now, so whatever has that number today, a Windows
+    // service after a restart perhaps, is not a server of this folder. By version on Windows only: see endpointFor.
+    if (typeof record.processStartFileTime === 'string' && windowsFileTime.test(record.processStartFileTime)) return;
+    if (process.platform === 'win32' && /^(3\.[1-9]|[4-9]\.)/.test(record.version)) return;
     try { process.kill(record.pid, 0); }
     catch (error) { if (error.code === 'ESRCH') return; } // EPERM and all other uncertainty fail closed.
-    const recordedStart = record.processStartFileTime;
-    if (typeof recordedStart === 'string' && windowsFileTime.test(recordedStart)) {
-      const currentStart = await windowsProcessStart(record.pid);
-      if (currentStart && BigInt(currentStart) > BigInt(recordedStart)) return;
-    } else if (process.platform === 'win32' && !Object.hasOwn(record, 'processStartFileTime')
+    if (process.platform === 'win32' && !Object.hasOwn(record, 'processStartFileTime')
       && typeof record.startedAt === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(record.startedAt)) {
       // Older servers publish startedAt after listening. Require independent
       // file evidence too. An ambiguous PID, recent rewrite or bad clock still blocks.
@@ -108284,8 +108287,9 @@ function openPathTargetDir(target, session) {
 // route-inventory 不动;两个字段都是进程内常量派生,不读盘、不做任何探测。
 const LAST_START_ERROR_FILE = 'last-start-error.json';
 // 端口自动改用的搜索宽度:原端口 +1 .. +9。够覆盖「本机同时开了几个自建服务」的现实场景,
-// 又不会在真的全被占满时无限试下去(九个都不行时报错并留下 last-start-error.json)。
+// 又不会在真的全被占满时无限试下去(之后只再试几个固定端口和一个系统端口,见 listenOnNextFreePort)。
 const PORT_FALLBACK_SPAN = 9;
+const PORT_FALLBACK_FAR = Object.freeze([18765, 28765, 38765]);
 // 只认这三类:端口拿不到 / 数据目录写不进 / 其它启动异常。文件里出现别的 kind 一律当作损坏丢弃。
 const START_ERROR_KINDS = Object.freeze(['port-unavailable', 'data-dir-unwritable', 'startup-failed']);
 const START_NOTICE = { lastError: null, portFallback: null };
@@ -109901,16 +109905,18 @@ function listenOnce(server, port, host) {
   });
 }
 
-// 118c: 原端口拿不到时,顺序试 port+1 .. port+PORT_FALLBACK_SPAN,第一个能监听的就用它,并把
+// 118c: 原端口拿不到时,顺序试 port+1 .. port+PORT_FALLBACK_SPAN,再试 PORT_FALLBACK_FAR,最后让系统挑(端口 0);
+// Windows 一次保留一百个端口,后面九个往往在同一段里。远处那几个是固定的,几次启动之间地址不变(页面存在浏览器里的
+// 模板和没发出的话按地址分开)。第一个能监听的就用它,并把
 // 「原端口 -> 实际端口」登记进 START_NOTICE 让前端顶部条说清楚(「已改用 8766(原 8765 被占用)」)。
 // 全部不可用才抛错,错误带上 ruyiStartErrorKind 供 startServer 写 last-start-error.json。
 // 返回值是【实际】端口:runtime.json、控制台 URL、--open 一律用它,不存在「文件写 8765 实际在 8766」的分裂。
 async function listenOnNextFreePort(server, port, host, why) {
-  for (let step = 1; step <= PORT_FALLBACK_SPAN; step++) {
-    const candidate = port + step;
-    if (candidate > 65535) break;
+  const near = Array.from({ length: PORT_FALLBACK_SPAN }, (_, i) => port + 1 + i).filter(next => next <= 65535);
+  for (let candidate of [...near, ...PORT_FALLBACK_FAR, 0]) {
     try {
       await listenOnce(server, candidate, host);
+      candidate = server.address().port;
       START_NOTICE.portFallback = { requested: port, actual: candidate };
       console.log(`[port] :${port} unavailable (${why}) -- listening on :${candidate} instead.`);
       return candidate;
@@ -109918,22 +109924,23 @@ async function listenOnNextFreePort(server, port, host, why) {
       if (e.code !== 'EADDRINUSE' && e.code !== 'EACCES') throw e;
     }
   }
-  const error = new Error(`${why} 随后自动改用的 ${port + 1}-${port + PORT_FALLBACK_SPAN} 端口也全部不可用。`);
+  const error = new Error(`${why} 随后自动改用的 ${port + 1}-${port + PORT_FALLBACK_SPAN} 等端口也全部不可用。`);
   error.ruyiStartErrorKind = 'port-unavailable';
   throw error;
 }
 
-// Listen; on EADDRINUSE never kill the holder -- hand over to listenOnNextFreePort (118c).
+// Listen; on a port that cannot be had never kill the holder -- hand over to listenOnNextFreePort (118c).
 // 3.1 精简:修前的「接管陈旧实例」链(freeStalePort / pidsOnPort / killPid …)自 62 号所有权闸起已无调用点,整段删除。
 async function listenWithFallback(server, port, host, config) {
   const attempt = () => listenOnce(server, port, host);
   try { await attempt(); return port; }
   catch (e) {
-    if (e.code !== 'EADDRINUSE') throw e;
+    // EACCES:Windows 保留了这个端口,或一个服务在全部地址上独占着它。和「被占用」一样,换一个端口。
+    if (e.code !== 'EADDRINUSE' && e.code !== 'EACCES') throw e;
     // 62: ownership is decided before recovery by the data-directory IPC gate.
     // A listening process is never made "stale" by a runtime.json record; do not kill it.
     return await listenOnNextFreePort(server, port, host,
-      `端口 ${port} 已被占用，没有结束占用它的进程。`);
+      `端口 ${port} 已被占用或被系统保留，没有结束任何进程。`);
   }
 }
 
