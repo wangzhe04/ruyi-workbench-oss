@@ -388,13 +388,14 @@ test('[G] the file tools cannot give the user\'s own git other settings', opts, 
   for (const [file, content, cwd, args] of [
     [path.join(common, '.git/commondir'), '../../evil\n', common, ['status']],
     [path.join(sup, '.git/worktrees/linked/modules/sm/config'), settings + '\tworktree = ' + fwd(path.join(linked, 'sm')) + '\n', path.join(linked, 'sm'), ['status']],
+    [path.join(linked, '.git'), 'gitdir: ../evil\n', linked, ['status']],
     [path.join(rebase, '.git/rebase-merge/git-rebase-todo'), 'exec ' + run + '\n', rebase, ['rebase', '--continue']],
   ]) {
     const before = fs.existsSync(file) ? fs.readFileSync(file) : null;
     const r = await call('file_write', { path: file, content, overwrite: true }, ctx);
     assert.deepEqual([r.ok, r.code], [false, 'autoexec-denied'], file + JSON.stringify(r).slice(0, 300));
     assert.deepEqual(fs.existsSync(file) ? fs.readFileSync(file) : null, before, file);
-    fs.rmSync(marker, { force: true });
+    for (const old of [marker, file]) fs.rmSync(old, { force: true });   // git hides the file .git, and Windows does not overwrite a hidden one
     fs.writeFileSync(file, content); gitRun(cwd, args, { env });
     assert.ok(fs.existsSync(marker), file + ': git really starts the program');
   }

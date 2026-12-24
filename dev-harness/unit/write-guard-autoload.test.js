@@ -308,6 +308,7 @@ describe('走查 W1·F2 · 子模块 / 链接工作树的 git 目录里的 hooks
     '.git/objects/info/alternates', '.git/modules/libs/deep/objects/info/alternates',
     '.git/rebase-merge/git-rebase-todo', '.git/worktrees/wt1/rebase-merge/git-rebase-todo',
     '.git/remotes/origin', '.git/branches/origin',
+    '.git', 'deps/sub/.git', '.GIT', '.git.', // 文件 .git 的那一行 gitdir: 指向整个 git 目录
     '.GIT/CommonDir', '.git/commondir.', '.git./commondir', '.git/Objects/Info/Alternates ',
     '.GIT/Modules/Sub/Hooks/Pre-Commit',                    // Windows 不分大小写
   ];

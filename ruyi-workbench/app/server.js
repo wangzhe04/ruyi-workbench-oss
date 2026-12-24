@@ -26115,6 +26115,8 @@ const AUTOEXEC_DENYLIST = [
   // remotes/ 与 branches/ 是旧式的远端地址。info/attributes 不在内:它和 .gitattributes 一样只能点名 config 里已有的过滤器。
   /(^|[\\/])\.git[\\/](?:(?:modules|worktrees)[\\/](?:[^\\/]+[\\/])*)?(?:commondir|gitdir|objects[\\/]info[\\/]alternates|rebase-merge[\\/]git-rebase-todo)$/i,
   /(^|[\\/])\.git[\\/](?:remotes|branches)[\\/]/i,
+  // 文件 .git 本身(链接工作树、子模块):里面一行 gitdir: 就把整个 git 目录换成别处的。
+  /(^|[\\/])\.git$/i,
   // 安全走查 S4:用户级【自启动 / 登录即执行 / 全局信任配置】落点。auto / bypass 宽写 + 出厂「家目录就是工作区」时,一次 file_write
   // 就能在这些位置留下下次登录 / 下次开终端 / 下次开 agent CLI 就替攻击者执行或改写提示词的东西。这里是【形状】判据(与路径在
   // 不在家目录下无关,Windows 形:大小写不敏感、\ / 都认,调用方已按 abs 与 realpath 各判一遍);必须挂在用户家目录根下才算的那批
