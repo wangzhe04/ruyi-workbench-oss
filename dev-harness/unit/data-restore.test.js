@@ -4,6 +4,7 @@
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const { loadDataBackup } = require('../lib/data-backup-modules');
 const { seed, census, hash } = require('../lib/work-data-seed');
+const { startTasks, task } = require('../lib/restored-tasks-start');
 const { DataBackup, DataRestore, DataFolders } = loadDataBackup(['DataRestore']);
 const PASSWORD = 'synthetic only 2026', code = suffix => error => { assert.equal(error.code, 'data_backup.' + suffix, error.stack); return true; };
 
@@ -97,6 +98,23 @@ test('scheduled tasks and robots rest after a restore unless the user declines',
   const w = await world(t, { prepare }), result = await w.run(); assert.deepEqual(result.paused, ['tasks', 'robots']);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(w.target, 'config.json'))), { configExplicitKeysV1: ['locale', 'schedulerEnabledV1'], locale: 'zh-CN', schedulerEnabledV1: false }); assert.equal(JSON.parse(fs.readFileSync(path.join(w.target, 'external-bots', 'state-v1.json'))).connections[0].enabled, false);
   const second = path.join(w.dir, 'second'); assert.deepEqual((await w.run({ target: second, pauseAutomation: false })).paused, []); same(w, second);
+});
+
+test('a task that ran between backup and restore does not run again when scheduled tasks are switched on; later runs are not lost', async t => {
+  // Backup on Monday evening. The tasks of Tuesday 08:00 run. Restore at 10:00, then the user switches scheduled tasks on.
+  const HOUR = 3600000, eight = new Date(2026, 4, 5, 8, 0, 0).getTime(), day = 24 * HOUR, daily = { kind: 'daily', at: '08:00', tz: 'local' }, once = { kind: 'once', date: '2026-05-05', at: '08:00', tz: 'local' };
+  const queued = task('queued', daily, eight + day); queued.state.queuedOccurrence = { dueMs: eight, snapshot: task('queued', daily, eight) };
+  const put = (base, enabled) => { fs.writeFileSync(path.join(base, 'config.json'), JSON.stringify({ schedulerEnabledV1: enabled })); fs.writeFileSync(path.join(base, 'scheduler', 'tasks-v1.json'), JSON.stringify({ schema: 1, tasks: [task('daily', daily, eight), task('once', once, eight), queued] })); fs.writeFileSync(path.join(base, 'scheduler', 'fires-v1.ndjson'), ''); };
+  const w = await world(t, { prepare: base => put(base, true) }); assert.deepEqual((await w.run()).paused, ['tasks']); assert.deepEqual(census(w.base), w.before);
+  const first = startTasks(w.target, { now: eight + 2 * HOUR, enable: true }); assert.deepEqual(first.runs, []); const next = id => first.tasks.find(row => row.id === id).state.nextFireAt;
+  assert.deepEqual([next('daily'), next('queued'), next('once')], [new Date(eight + day).toISOString(), new Date(eight + day).toISOString(), '']);
+  // Ruyi was closed on Wednesday at 08:00: that run was made by nobody, and is made up as always.
+  assert.deepEqual(startTasks(w.target, { now: eight + day + HOUR }).runs.sort(), [['daily', 'late', new Date(eight + day).toISOString()], ['queued', 'late', new Date(eight + day).toISOString()]]);
+  // They were off at the time of the backup: the same. The page says so too, because a one-time task has to be set again.
+  const off = await world(t, { prepare: base => put(base, false) }); assert.deepEqual((await off.run()).paused, ['tasks']);
+  assert.ok(JSON.parse(fs.readFileSync(path.join(off.target, 'scheduler', 'tasks-v1.json'))).tasks.every(row => !('nextFireAt' in row.state) && !('queuedOccurrence' in row.state)));
+  // Without the tick nothing is changed.
+  const kept = path.join(w.dir, 'kept'); await w.run({ target: kept, pauseAutomation: false }); same(w, kept);
 });
 
 // ── found by the independent review of 3.2 ──────────────────────────────────────────────────────────────────────────

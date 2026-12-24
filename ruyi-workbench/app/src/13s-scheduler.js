@@ -118,6 +118,7 @@ const schedulerRuntime = {
   // 不区分的话它会被 missedOccurrence 认成错过、以 mode:'late' 补跑 —— 界面上就成了「补跑」,
   // 而事实是准时。(实测:scheduler.e2e 的 B3 当场红成「succeeded/late」。)
   loadedFromDisk: new Set(),
+  nextTimesUnsaved: false,   // 装载时有任务的下一次是现算的、盘上没有(见 schedulerRestorePersistedState)
   // hunt2-P6:盘上归一化不过 / 没有 id / 超出 maxTasks 的行。不调度、不上 API,只在写盘时原样带回去 ——
   // 修前装载时跳过、下一次写盘就把它们永久删掉(注释写着「不静默改写用户的定义」,写盘却静默删了)。
   opaqueTasks: [],
@@ -472,6 +473,9 @@ function schedulerRestorePersistedState(schedTask, schedRawTask) {
   const rawState = (schedRawTask && schedRawTask.state && typeof schedRawTask.state === 'object') ? schedRawTask.state : {};
   const persistedNext = Date.parse(String(rawState.nextFireAt || ''));
   if (Number.isFinite(persistedNext)) schedTask.state.nextFireAt = new Date(persistedNext).toISOString();
+  // 恢复备份 / 换回旧数据时时点被拿掉了(13bl dropDueTimes),这里的是刚按「现在」算的。启动恢复要把它落盘一次,
+  // 否则每次启动都重算,关着机错过的那一次就永远认不出来。
+  else if (schedTask.state.nextFireAt) schedulerRuntime.nextTimesUnsaved = true;
   const persistedUpdated = Date.parse(String(schedRawTask && schedRawTask.updatedAt));
   if (Number.isFinite(persistedUpdated)) schedTask.updatedAt = new Date(persistedUpdated).toISOString();
   for (const key of ['queuedOccurrence', 'inFlightSnapshot']) {
@@ -690,7 +694,7 @@ async function schedulerRecover(schedFireRows) {
   return schedulerTaskAdmission(async operation => {
     await schedulerFirePreflight({ cut: false });
     const now = schedulerClockNow();
-    let dirty = false;
+    let dirty = schedulerRuntime.nextTimesUnsaved;
 
     // 只走「装载那一刻盘上就有的」那些任务(见 loadedFromDisk 的头注)。
     const fromDisk = schedulerRuntime.tasks.filter(task => schedulerRuntime.loadedFromDisk.has(task.id));
@@ -787,6 +791,7 @@ async function schedulerRecover(schedFireRows) {
     }
     // 恢复只做一次:清掉集合,此后任何任务都只能走正常的 tick(mode:'ontime')。
     schedulerRuntime.loadedFromDisk = new Set();
+    schedulerRuntime.nextTimesUnsaved = false;
     if (dirty) await schedulerSaveTasks(operation);
     schedulerRuntime.firesTailCut = false;
   });

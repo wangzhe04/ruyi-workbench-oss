@@ -7731,7 +7731,7 @@
   ,"dataBackup.done.lockedHere": "保存的模型密钥或机器人密钥锁在原来的 Windows 账户，这里打不开，已经放到 {{folder}} 文件夹。请重新填写密钥。"
   ,"dataBackup.done.keysMissing": "模型密钥或机器人密钥没能放进这个备份。在这台电脑上恢复没有影响；换电脑以后要重新填写。"
   ,"dataBackup.done.keysHere": "模型密钥或机器人密钥锁在这个 Windows 账户里。换电脑或重装系统以后恢复这个备份，要重新填写；用口令保护的备份会把它们带上。"
-  ,"dataBackup.done.paused": "定时任务和机器人已停用，切换后可以在设置里打开。"
+  ,"dataBackup.done.paused": "定时任务和机器人已停用，切换后可以在设置里打开。备份之后到点的任务不会补跑；时间已过的一次性任务不再执行，仍需要的话请重新设置。"
   ,"dataBackup.done.outside": "项目文件夹、Claude Code 和 Kimi Code 自己的记录不在备份里；其他程序里登记的如意连接要重新登记。"
   ,"dataBackup.done.move": "完成，{{files}} 个文件全部核对过。数据现在在 {{target}}。"
   ,"dataBackup.done.moveGaps": "做完了，但有缺口：{{files}} 个文件核对过。数据在 {{target}}。"
