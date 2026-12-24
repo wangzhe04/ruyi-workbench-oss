@@ -118,6 +118,18 @@ test('a refused value names the field and what it wants, in both languages', asy
   }
 });
 
+// The page "Backup and restore" names what a backup waits for by its kind, and joins the key from it (data-backup-settings.js).
+test('every kind of work that a backup can wait for has its words in both languages', () => {
+  const { bracedBlock } = require('../lib/source-slice.js'), source = file => fs.readFileSync(path.join(root, 'ruyi-workbench/app/src', file), 'utf8');
+  const counted = [...bracedBlock(source('13ag-work-data-maintenance.js'), /\bbusy:(?= \{\r?\n)/).matchAll(/\b([a-zA-Z]+): /g)].map(m => m[1]).filter(name => name !== 'busy');
+  const named = [...source('13bm-data-backup.js').matchAll(/kind: '([a-zA-Z]+)', count/g)].map(m => m[1]);
+  for (const name of ['turns', 'agentRuns', 'scheduler', 'services']) assert.ok(counted.includes(name), name + ' in ' + counted.join());
+  for (const name of ['questions', 'requests', 'pendingWrites', 'writes', 'other']) assert.ok(named.includes(name), name + ' in ' + named.join());
+  for (const kind of new Set([...counted, ...named])) for (const [lang, catalog] of Object.entries(catalogs)) {
+    const text = catalog['workData.blocker.' + kind]; assert.ok(typeof text === 'string' && text.trim().length >= 4, lang + ' ' + kind); assert.equal(CJK.test(text), /^(?:zh|docsZh)$/.test(lang), text);
+  }
+});
+
 test('privacy failure table covers gateway, regex and credential vault codes with mirrored copy', async () => {
   const { privacyFailure } = await esm('js/privacy-failure.js');
   const { collectEmitted } = require('../lib/experience-gates-codes.js');

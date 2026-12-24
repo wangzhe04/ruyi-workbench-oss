@@ -669,7 +669,7 @@ function createWorld({root,evidence,target}){
   try{
    ctx.phase='submit-'+spec.operation;
    const request={operation:spec.operation,password:PASSWORD,expectedAuthority:source,backupDirectory:f.backups,...(spec.operation==='disable'?{confirmPlaintext:true}:{})};
-   const jobId=await (spec.submit ? spec.submit(request) : submitJob(ref,request));
+   const jobId=await submitJob(ref,request);
    record({kind:'round-start',round:state.round,operation:spec.operation,jobId,sourceAuthority:source,successorBudgetMs});
    ctx.phase='busy-package-'+spec.operation;
    await assertBusyPackage(ref,'round '+state.round+' '+spec.operation);
@@ -1104,14 +1104,14 @@ async function enableAgainConflicts(ref){
  const after=await upload.makeHttp({port:ref.port,token:ref.token},'/api/work-data/status',undefined,{timeout:BUDGET.request});
  a.equal(after.value?.job,null,'no job was registered');a.deepEqual(after.value?.authority,ref.status.authority);
 }
-async function runActual(argv=process.argv.slice(2),{browserEntry}={}){
+async function runActual(argv=process.argv.slice(2)){
  const fault=argv.length===1&&['--capsule-before-publish','--capsule-after-publish'].includes(argv[0])?argv[0].slice('--capsule-'.length):null;
  const legacy=argv[0]==='--legacy-nonempty-capsule';
- const capsule=argv.length===1&&(argv[0]==='--nonempty-capsule'||legacy||fault!==null)&&!browserEntry;
- const label=browserEntry?'WORK DATA PRODUCTION DISABLE BROWSER':capsule?'WORK DATA NONEMPTY CAPSULE MAINTENANCE':'WORK DATA PRODUCTION MAINTENANCE';
+ const capsule=argv.length===1&&(argv[0]==='--nonempty-capsule'||legacy||fault!==null);
+ const label=capsule?'WORK DATA NONEMPTY CAPSULE MAINTENANCE':'WORK DATA PRODUCTION MAINTENANCE';
  a.ok(argv.length===0||capsule,'permanent E2E uses the current complete product build');
- if(process.platform!=='win32'){a.equal(argv.length,0,'ROOT candidate actual requires Windows');console.log(browserEntry?'SKIP Windows native browser disable acceptance':'SKIP Windows native production maintenance E2E');require(p.join(__dirname,'lib/harness')).createRunner(label).done();return{skipped:true};}
- const target=browserEntry?require('./work-data-production-restore.browser.e2e').bindTarget(browserEntry):targetFromArgs(capsule?[]:argv);
+ if(process.platform!=='win32'){a.equal(argv.length,0,'ROOT candidate actual requires Windows');console.log('SKIP Windows native production maintenance E2E');require(p.join(__dirname,'lib/harness')).createRunner(label).done();return{skipped:true};}
+ const target=targetFromArgs(capsule?[]:argv);
  if(capsule){
   const extra=['server-internals.js',...(fault?['work-data-capsule-fault-worker.cjs']:[])].map(name=>core.read(p.join(__dirname,'lib',name)).row);
   const original=target.recheck, priorDigest=target.executionInputSha256;
@@ -1125,9 +1125,9 @@ async function runActual(argv=process.argv.slice(2),{browserEntry}={}){
  const temp=p.resolve(os.tmpdir()),root=fs.mkdtempSync(p.join(temp,'ruyi-production-maintenance-')),evidence=p.join(root,'evidence');
  a.equal(core.norm(p.dirname(root)),core.norm(temp),'fixture root is a direct child of the tool temp');fs.mkdirSync(evidence);
  const w=createWorld({root,evidence,target});w.openJournal();
- let keeper=null,keeperExit=null,assigned=false,passed=false,browser=null,capsuleFixture=null;
+ let keeper=null,keeperExit=null,assigned=false,passed=false,capsuleFixture=null;
  try{
-  w.record({kind:'fixture-owner',root,temp,nonce:c.randomBytes(32).toString('hex'),targetServer:target.server,executionInputSha256:target.executionInputSha256,executionInputs:target.boundFiles.length,inputFiles:target.boundFiles,scope:browserEntry?'Synthetic settings browser switch to plaintext on an already encrypted root; the native folder picker is the only substituted route.':'Synthetic production maintenance E2E only;not restore, activation or complete 3.1.'});
+  w.record({kind:'fixture-owner',root,temp,nonce:c.randomBytes(32).toString('hex'),targetServer:target.server,executionInputSha256:target.executionInputSha256,executionInputs:target.boundFiles.length,inputFiles:target.boundFiles,scope:'Synthetic production maintenance E2E only;not restore, activation or complete 3.1.'});
   const keeperEnv={...process.env,RUYI_PM_ROOT:root};
   if(capsule)keeperEnv.RUYI_PM_TARGET_WAIT_MS=String(NONEMPTY_CAPSULE_KEEPER_TARGET_MS);
   keeper=cp.spawn('powershell.exe',['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',p.join(harness,'lib/work-data-production-maintenance-outer-job.ps1')],
@@ -1137,12 +1137,6 @@ async function runActual(argv=process.argv.slice(2),{browserEntry}={}){
   keeper.unref();
   await w.waitFile(p.join(root,'job-ready.json'),30000,'owned outer Job keeper');
   const f=w.fixture('main');
-  if(browserEntry){
-   const file=p.join(f.base,'config.json'),config=core.json(file);
-   a.equal(config.locale,'en-US','the serving DOM assertion uses the fixture English locale');
-   config.onboarding={completedAt:'2026-11-01T00:00:00.000Z',version:1,skipped:false};
-   fs.writeFileSync(file,JSON.stringify(config));
-  }
   const port=await getFreePort('127.0.0.1');
   const handle=w.spawnServe(f,'main-server',port);
   await handle.spawned;w.healthy();
@@ -1152,28 +1146,7 @@ async function runActual(argv=process.argv.slice(2),{browserEntry}={}){
   w.checkpoint('initial-status',{authority:ready.authority,capabilities:ready.capabilities,lastResult:ready.lastResult,job:ready.job,maintenance:ready.maintenance});
   w.checked('real serve advertises the worker only after the runtime reports readiness');
   let current=initial;const state={round:0,priorIds:[]};
-  if(browserEntry){
-   const {attachProductionBrowser}=require('./lib/work-data-production-browser-attach');
-   // 先用测试放行造出一份已加密的数据根,再像已加密的用户那样,在真设置页里把它转回明文(155 号文:这条路必须一直能走)。
-   current=await w.runRound(f,current,{operation:'enable'},state);state.round++;
-   const encrypted=await w.waitWorkerReady(current);a.equal(encrypted.authority.mode,'encrypted');
-   const expectedJob={operation:'disable',password:PASSWORD,expectedAuthority:encrypted.authority,backupDirectory:f.backups,confirmPlaintext:true};
-   w.ctx.phase='browser-prepare-disable';
-   browser=await attachProductionBrowser({harness,root,url:'http://127.0.0.1:'+port+'/',directories:[f.backups],
-    expectedJob,record:w.record,guard:w.healthy});
-   // App boot opens the seeded session. Let the real browser finish that read before runRound pins the source.
-   await browser.prepare({sessionId:SESSION_ID});
-   await w.waitWorkerReady(current);
-   current=await w.runRound(f,current,{operation:'disable',submit(request){
-    a.deepEqual(request,expectedJob,'browser form authority matches the immediate pre-submit observation');
-    return browser.submit();
-   }},state);
-   w.ctx.phase='browser-plain-serving';
-   await browser.assertPlainServing(current.status.lastResult.id);
-   await browser.close();
-   a.equal(browser.facts.jobs.length,1,'exactly one browser job POST through browser close');
-   w.checked('one real settings switch to plaintext reaches the cold worker, then the same page shows the published plain generation');
-  }else if(capsule){
+  if(capsule){
    capsuleFixture=await runNonemptyCapsule(w,f,current,state,{fault,legacy});
    current=capsuleFixture.current;
   }else{
@@ -1231,11 +1204,9 @@ async function runActual(argv=process.argv.slice(2),{browserEntry}={}){
   t.done();return{passed:true,root};
  }catch(error){
   w.latch(error);
-  if(browser){try{await browser.close({failure:true});}catch{/* The maintenance failure remains authoritative. */}}
   const projected={schema:1,stage:w.ctx.phase,lastPassed:w.ctx.checks.at(-1)||null,
    code:typeof error?.code==='string'&&/^[A-Z0-9_.-]{1,80}$/i.test(error.code)?error.code:'E2E_FAILURE',
-   rawMessagesAndBodiesOmitted:true,...safeFailureLocation(error),diagnostics:w.ctx.diagnostics||null,
-   ...(browserEntry?{browser:browser?.failureDiagnostic()||error?.browserFailure||null}:{})};
+   rawMessagesAndBodiesOmitted:true,...safeFailureLocation(error),diagnostics:w.ctx.diagnostics||null};
   try{fs.writeFileSync(p.join(evidence,'failure-summary.json'),JSON.stringify(projected,null,2)+'\n',{flag:'wx'});}catch{}
   // A failure keeps the scene: the owned Job is never closed by the test. The
   // keeper is told either way so it cannot outlive the run; before a target is

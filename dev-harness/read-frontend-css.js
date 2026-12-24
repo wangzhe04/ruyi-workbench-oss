@@ -80,8 +80,6 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 //      并把最老的一条挪进 read-frontend-css.PIN-HISTORY.md 末尾(这里只留最近三条)。
 //   同一波里只让一处改 CSS 的改动自己重钉;几刀都动 CSS 时由主会话在都落地之后统一重钉一次。
 // 更早的全部记录(第66波起,七百多行)见同目录 read-frontend-css.PIN-HISTORY.md。最近三条:
-// 右栏抽屉档（≤1180）：css/layout.css 加一条 `.app-shell .tool-pane { bottom: var(--side-clear, 0px) }`，抽屉只盖到输入区上沿。
-// 前值 ff89dec0…（算法自证未单独做：只加了这一条规则，其余各层未动）。
 // rc.14：HyperLink 作品页的模块与 3D 播放器、右下角处理权限的小窗、管家按线程分组的按钮、步骤折叠、配音与确认面板。改了 17 层：
 // components/chat-composer.css、components/chat-primitives.css、components/onboarding.css、components/tool-pane.css、layout.css、states/chat-live.css、themes/ui-modes.css、views/background-tray.css、views/chat-narrative.css、views/chat-shell.css、views/hyperlink.css、views/prompt-dock.css、views/steward-board.css、views/steward-conversation.css、views/steward-shell.css、views/workbench.css、views/workspace.css。
 // 将这些层替回 HEAD 复现前值 746c61ed…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
@@ -98,7 +96,9 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 3.2 合并：上面三条（设置页的备份卡片、右栏的几页、过程页）来自两条分支，合到一起后统一重钉一次。
 // 3.3 连接器提问（前值 15c9b00f…）：css/components/tool-pane.css 加 .ask-direct-*（服务的网页地址、密码类拒填、隐私保护二次确认），.ask-question-text 保留换行。其余层未动。
 // 将该层替回 v3.2.0 复现前值 15c9b00f…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
-const LEGACY_STYLES_SHA256 = '62421d169b2859bcff122da583a55f1bcd4e834ca0d67f02957d14734e8dd2ac';
+// 3.3 旧的加密设置面板没有了（前值 62421d16…）：views/settings.css 去掉只有它用的样式（.work-data-hygiene*、-scope、-retained、-unavailable、-blockers、-path、
+// -submit-reason，以及面板里的 form、select 和确认框里的列表）。将该层替回 621c46557 复现前值 62421d16…（算法自证已做）。
+const LEGACY_STYLES_SHA256 = '386b2ef386495e5c24b81d9c506db18760da256a91941b9f217e2a104baeef40';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));
