@@ -60,7 +60,7 @@
     "public/js/chat-stream-runtime.js#handleStreamLine": 339,
     "src/13av-work-data-handoff-claim.js#create": 336,
     "src/13d-core-domain-routes.js#decideIntervention": 334,
-    "public/js/background-tray.js#createBackgroundTray": 330,
+    "public/js/background-tray.js#createBackgroundTray": 332,
     "src/13ah-work-data-setup.js#create": 330,
     "src/04k-hyperlink.js#answerCall": 326,
     "src/10-context-governance.js#runSessionTurn": 319,
