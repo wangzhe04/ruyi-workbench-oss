@@ -1900,6 +1900,8 @@ const ROUTE_AUTH = [
   { m: 'POST', p: '/api/sessions', auth: 'token-browser' },
   { m: 'POST', p: '/api/session/thread-batch', auth: 'token' },
   { m: 'POST', p: '/api/session/workspace-group', auth: 'token' },
+  // Clears many threads at once: the token from everybody, like the other routes that change much. Before the prefix below.
+  { m: 'POST', p: '/api/sessions/bulk-delete', auth: 'token' },
   { m: 'POST', p: '/api/sessions/', auth: 'token-browser', prefix: true },
   { m: 'PATCH', p: '/api/sessions/', auth: 'token-browser', prefix: true },
   { m: 'DELETE', p: '/api/sessions/', auth: 'token-browser', prefix: true },
@@ -13422,7 +13424,7 @@ const WorkDataRootAuthority = ((fsApi, pathApi) => {
       }
       const names = ['config.json', 'runtime.json', 'sessions', 'memory', 'usage', 'logs', 'generated', 'agent-runs', 'steward',
         'missions', 'scheduler', 'migrations', 'engine-transcripts.json', 'credential-vault-v1.json', 'credential-import-v1.json',
-        'mcp-consumers-v1.json', 'privacy-scopes', 'external-bot-credentials.json', 'external-bots', 'desktop', 'gemma2-resident-owners', 'work-data-key-v1.json'];
+        'mcp-consumers-v1.json', 'privacy-scopes', 'external-bot-credentials.json', 'external-bots', 'desktop', 'gemma2-resident-owners', 'work-data-key-v1.json', 'kimi-mcp-sync.json'];
       const base = selected?.canonicalBase || await host.canonical(host.base());
       for (const root of [base, ...reserved.generations.values()]) {
         for (const name of names) await scan(p.join(root, name));
@@ -26087,7 +26089,7 @@ function isSensitiveDataPath(p) {
   // 【有意不进】checkpoints/:检查点的 before 快照内容本来就是模型自己改过的文件(用户让模型「看一下改之前长什么样」是合法读),
   // 且只在写侧受保护(WRITE_PROTECTED_DATA_DIRS);unit/write-guard-autoload.test.js 钉着「检查点内容仍可 file_read」。
   const names = ['config.json', 'runtime.json', 'sessions', 'memory', 'usage', 'logs', 'generated', 'agent-runs', 'hyperlink',
-    'steward', 'missions', 'scheduler', 'migrations', 'engine-transcripts.json', 'credential-vault-v1.json', 'credential-import-v1.json', 'mcp-consumers-v1.json', 'privacy-scopes', 'external-bot-credentials.json', 'external-bots', 'desktop', 'gemma2-resident-owners', 'work-data-key-v1.json', 'key-rewrap-backups', 'locked-from-backup', 'locked-from-backup-2', 'locked-from-backup-3', 'not-converted'];
+    'steward', 'missions', 'scheduler', 'migrations', 'engine-transcripts.json', 'credential-vault-v1.json', 'credential-import-v1.json', 'mcp-consumers-v1.json', 'privacy-scopes', 'external-bot-credentials.json', 'external-bots', 'desktop', 'gemma2-resident-owners', 'work-data-key-v1.json', 'key-rewrap-backups', 'locked-from-backup', 'locked-from-backup-2', 'locked-from-backup-3', 'not-converted', 'kimi-mcp-sync.json'];
   // 3.0:迁移后旧目录名是指回数据根的联接(00-boot dataRootAliases),经它的词法路径同样要命中。
   const bases = [...new Set([root, ...(_dataRootReal ? [_dataRootReal] : []), ...dataRootAliases(),
     ...(typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guardRoots ? WorkDataRootHooks.guardRoots(p) : []),
@@ -26231,6 +26233,23 @@ function isAutoLoadedLaunchConfigPath(p) {
     try { if (pathWithinRoot(p, path.resolve(kimiHome, 'mcp.json'))) return true; } catch { /* 同上 */ }
   }
   return false;
+}
+// The folder a release was unpacked to. Ruyi runs these files as the user at the next start, and the folder may lie inside the workspace
+// (%USERPROFILE%\RuyiApp in the user folder). Meant are the folders of a package (tools/package-offline.ps1) and files that can run or be
+// loaded directly in it. A folder of the user in there, a document and the data folder stay open. Only a release brings node.exe or is
+// one exe: in a checkout of the source the program is the project itself.
+const PROGRAM_FOLDERS = Object.freeze(['app', 'components', 'config', 'converter', 'docs', 'mcp', 'resources', 'runtime', 'semantic-runtime', 'tools', '.overlay-backups']);
+let programRoots = null;
+function isProgramFilePath(p) {
+  if (!programRoots) {
+    const root = path.resolve(externalRoot());
+    programRoots = isPkg() || fs.existsSync(path.join(root, 'runtime', 'node', 'node.exe')) ? [root] : [];
+    try { if (programRoots.length) programRoots.push(fs.realpathSync.native(root)); } catch { /* the plain path has to do */ }
+  }
+  const root = p ? programRoots.find(at => pathWithinRoot(p, at)) : '';
+  if (!root || [dataRoot(), _dataRootReal].some(at => at && at !== root && pathWithinRoot(p, at))) return false;
+  const parts = path.relative(root, p).split(path.sep), first = parts[0].replace(/:.*$/, '').replace(/[. ]+$/, '');   // as in isSensitiveDataPath
+  return PROGRAM_FOLDERS.includes((first || parts[0]).toLowerCase()) || parts.length === 1 && (!first || /\.(?:exe|dll|com|cmd|bat|ps1|psm1|vbs|m?js|cjs|json|node|lnk|config|manifest|local|ini|pyd?|pth)$/i.test(first));
 }
 // v1.0.2-S3: shared allowed-root guard for the file endpoints (/api/file/preview borrows the inline version;
 // /api/file/reveal uses this). Resolves BOTH the target and every root via fs.realpath (symlink-agnostic) —
@@ -26830,6 +26849,10 @@ async function guardFileToolPath(rawPath, ctx, opts) {
       logEvent({ kind: 'workspace_boundary', tool, op: 'write', decision: 'deny-protected-data', pathLen: abs.length });
       return { ok: false, code: 'not-allowed', error: '该路径属于应用内部数据(MCP 连接器/工作流/检查点/定时任务等),已禁止文件工具写入' };
     }
+    if (isProgramFilePath(abs) || isProgramFilePath(real)) {
+      logEvent({ kind: 'workspace_boundary', tool, op: 'write', decision: 'deny-program', pathLen: abs.length });
+      return { ok: false, code: 'not-allowed', error: '这是如意自己的程序文件,不能用文件工具写入、移动或删除。请把文件放到别的文件夹。 / This file belongs to the Ruyi program; the file tools do not write, move or delete it. Use another folder.' };
+    }
     const normAbs = normalizeAutoexecPath(abs);
     const normReal = normalizeAutoexecPath(real);
     if (AUTOEXEC_DENYLIST.some(re => re.test(normAbs) || re.test(normReal)) || isAutoLoadedLaunchConfigPath(abs) || isAutoLoadedLaunchConfigPath(real)) {
@@ -27069,8 +27092,21 @@ async function bridgedReadPathGate(bridgedName, args, ctx) {
     }
     const g = await guardFileToolPath(raw, ctx, { tool: bare, write: false });
     if (!g.ok) return { ok: false, error: g.error, code: g.code, path: raw };
+    if (!isDesktopComponentTool(bridgedName, ctx?.config || await readConfig().catch(() => null))) continue;
+    // These tools read something that is there, under the name that was checked: they open a name with dots or spaces at its end
+    // without them, and a colon behind it names a part of the file. Node reads such a name as it is written.
+    const other = process.platform === 'win32' && raw.replace(/^\\\\[?.]\\/, '').replace(/^[A-Za-z]:/, '').split(/[\\/]/).some(part => /[. ]$|:/.test(part) && !/^\.\.?$/.test(part));
+    if (other || !await fsp.lstat(raw).then(() => true, () => false)) {
+      return { ok: false, code: 'not_found', error: '没有叫这个名字的文件或文件夹', path: raw, hint: 'Check the path with file_list or glob. Write the full name, without dots or spaces at its end and without a colon behind it.' };
+    }
   }
   return null;
+}
+// A tool of the desktop component, also when the user added it under a name of his own (04 knows such an entry by its command). Any other
+// connector may read a disk of its own: in a container, in WSL, on another computer.
+function isDesktopComponentTool(bridgedName, config) {
+  const name = String(bridgedName || '').replace(/^mcp__/, ''), server = sanitizeServerId(name.slice(0, Math.max(0, name.lastIndexOf('__'))));
+  return server === 'ai_computer_control' || (Array.isArray(config?.externalMcpServers) ? config.externalMcpServers : []).some(entry => entry && sanitizeServerId(entry.id) === server && isEquivalentDesktopAccServer(entry));
 }
 // v2.7 (workspace permissions): exec gate. A configured workspace with execute === false denies the exec-tier
 // command/shell tools (powershell_run / script_run / shell_*) when their effective cwd resolves inside it.
@@ -32406,6 +32442,18 @@ class McpStdioClient {
   }
 }
 
+// The address a service of the older kind names for the messages. Every message carries the keys of the connector, so it goes only to the
+// connector's own address: the same scheme, host and port. The names of this computer count as one host (a service often names localhost
+// or the address it listens on, 0.0.0.0); the messages then go to the host that the user entered.
+const MCP_THIS_COMPUTER = /^(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\])$/;
+function mcpSseMessageAddress(raw, own) {
+  let to = null; try { to = new URL(raw.trim(), own); } catch { /* not an address */ }
+  const said = to && to.host ? `${to.protocol}//${to.host}`.slice(0, 100) : '-';
+  if (to && MCP_THIS_COMPUTER.test(to.hostname) && MCP_THIS_COMPUTER.test(own.hostname)) to.hostname = own.hostname;
+  if (to && to.protocol === own.protocol && to.host === own.host) return to.toString();
+  throw new Error(`mcp sse: 服务让消息发到 ${said},连接器的地址却是 ${own.origin},所以没有发送。两边的协议、主机和端口要一致:把连接器的地址改成服务报出的那个,或者让服务(或它前面的代理)报出你填的那个 / the service wants the messages at ${said}, on another origin than the connector (${own.origin}), so nothing was sent. Scheme, host and port must be the same: enter the connector with the address that the service names, or let the service, or the proxy in front of it, name the address you entered`);
+}
+
 // ===================================================================================================
 // 49c — zero-dependency remote MCP client (03 §4.2). Two transports:
 //   * 'http'  — streamable HTTP (2025-03-26): POST JSON-RPC to one endpoint; the response is either
@@ -32443,6 +32491,7 @@ class McpHttpClient {
     this._sseReq = null;           // legacy-sse GET stream (http.ClientRequest)
     this._ssePostUrl = null;       // legacy-sse endpoint uri
     this._sseBuf = '';
+    this._lineMax = MCP_STDIO_LINE_MAX_CHARS;   // sse: what one event may hold before its end
     this._toolsStale = false;      // tools/list_changed 通知标记
   }
 
@@ -32644,15 +32693,24 @@ class McpHttpClient {
         this._sseReq = req;
         res.setEncoding('utf8');
         // 干净的事件累积器:event:/data: 逐行累积,空行派发(多行 data 以 \n 连接 —— e5-multiline-sse 教训)。
-        let evtName = 'message', evtData = [];
+        let evtName = 'message', evtData = [], evtSize = 0;
+        // Whatever is wrong with the stream ends this connector only.
+        const drop = error => {
+          clearTimeout(openTimer);
+          reject(error);   // 已 open 时是空操作
+          this.dead = true; this._sseBuf = ''; evtData = [];
+          this._failAllPending(error);
+          req.destroy();
+        };
         const dispatch = () => {
+          evtSize = 0;
           if (!evtData.length) { evtName = 'message'; return; }
           const raw = evtData.join('\n');
           const name = evtName;
           evtName = 'message'; evtData = [];
           if (name === 'endpoint' && !opened) {
+            this._ssePostUrl = mcpSseMessageAddress(raw, u);   // throws for a foreign address: ends this connector
             opened = true; clearTimeout(openTimer);
-            this._ssePostUrl = new URL(raw.trim(), this.url).toString();
             resolve();
             return;
           }
@@ -32674,18 +32732,21 @@ class McpHttpClient {
             ManagedMcp.notify(this, msgObj.method, msgObj.params);
           }
         };
-        res.on('data', chunk => {
+        const read = chunk => {
           this._sseBuf += chunk;
           let nl;
-          while ((nl = this._sseBuf.indexOf('\n')) >= 0) {
+          while (!this.dead && chunk.includes('\n') && (nl = this._sseBuf.indexOf('\n')) >= 0) {
             const line = this._sseBuf.slice(0, nl).replace(/\r$/, '');
             this._sseBuf = this._sseBuf.slice(nl + 1);
             if (line === '') { dispatch(); continue; }
+            evtSize += line.length + 1;   // every line: a kept line of data holds the whole piece it came in
             if (line.startsWith(':')) continue; // heartbeat/comment
             const em = line.match(/^event:\s?(.*)$/); if (em) { evtName = em[1].trim() || 'message'; continue; }
             const dm = line.match(/^data:\s?(.*)$/); if (dm) { evtData.push(dm[1]); continue; }
           }
-        });
+          if (this._sseBuf.length + evtSize > this._lineMax) throw new Error('mcp sse: 单条事件超过上限 / one event is larger than the limit');
+        };
+        res.on('data', chunk => { if (!this.dead) try { read(chunk); } catch (error) { drop(error); } });
         res.on('end', () => { this.dead = true; this._failAllPending(new Error('mcp sse: 事件流断开')); });
         res.on('error', e => { this.dead = true; this._failAllPending(new Error('mcp sse: ' + (e && e.message))); });
       });
@@ -34184,8 +34245,8 @@ function classifyMcpError(err, entry) {
   if (/cancelled|canceled|aborted by user steer/.test(msg)) return { category: 'cancelled', message: raw };
   // timeout:rpc/请求/探针超时
   if (/timed out|timeout/.test(msg)) return { category: 'timeout', message: raw };
-  // security:SSRF / sanitize 拒绝 / 非 http(s) url
-  if (/ssrf|内网|sanitize|invalid entry|non-http|ftp:/.test(msg)) return { category: 'security', message: raw };
+  // security:SSRF / sanitize 拒绝 / 非 http(s) url / 消息地址不是连接器自己的
+  if (/ssrf|内网|sanitize|invalid entry|non-http|ftp:|another origin/.test(msg)) return { category: 'security', message: raw };
   // tool_registration:tools/list 失败或空目录
   if (/tools\/list|no tools|empty tools/.test(msg)) return { category: 'tool_registration', message: raw };
   // protocol:握手失败 / 非 MCP 响应 / JSON-RPC 错误 / initialize 被拒
@@ -61969,9 +62030,29 @@ const STEWARD_AUTO_ASK_EGRESS_PATTERNS = Object.freeze([
 // 单独的 `config.json` 在普通工程里太常见,所以只认「数据根目录名后面跟着这些名字」「runtime.json」「config.json 备份族」与数据根 / token 的环境变量名。
 const STEWARD_DATAROOT_STATE = '(?:sessions|memory|usage|logs|steward|missions|scheduler|engine-transcripts|claude-settings-sync)\\b';
 const STEWARD_DATAROOT_TAIL = `[^\\n]{0,160}?(?:\\b(?:config|runtime)\\.json\\b|[\\\\/'"\\s,]${STEWARD_DATAROOT_STATE})`;
+// A command that names the data folder is asked about, unless the next part of the path is a folder with things of the user (OPEN).
+// OWN: what 03 isSensitiveDataPath keeps from the file tools (unit/auto-exec-egress-gate compares the lists). OWN and a pattern or
+// short name count only directly below the folder: helpers work in agent-worktrees, where a project has its own "generated" and
+// "migrations". SEP: the ways to join two parts, also as in ('a', 'b') and 'a' / 'b'. GENERATION: where converted data keeps the same
+// folders. The works of components lie beside the folder and hold no keys, so they are not meant.
+const STEWARD_DATAROOT_SEP = `(?:['"]?[\\\\/]{1,16}['"]?|['"][\\s,+)\\\\/]{1,8}['"])`;
+const STEWARD_DATAROOT_OWN = `(?:${['config.json', 'runtime.json', 'sessions', 'memory', 'usage', 'logs', 'generated', 'agent-runs', 'hyperlink', 'steward', 'missions', 'scheduler',
+  'migrations', 'engine-transcripts.json', 'credential-vault-v1.json', 'credential-import-v1.json', 'mcp-consumers-v1.json', 'privacy-scopes', 'external-bot-credentials.json', 'external-bots',
+  'desktop', 'gemma2-resident-owners', 'work-data-key-v1.json', 'key-rewrap-backups', 'locked-from-backup', 'locked-from-backup-2', 'locked-from-backup-3', 'not-converted',
+  'kimi-mcp-sync.json'].join('|').replace(/\./g, '\\.')})(?![\\w-])`;
+const STEWARD_DATAROOT_CHILD = `(?:\\.[\\\\/]{1,16}){0,8}(?:${STEWARD_DATAROOT_OWN}|[^\\\\/\\s'"]{0,80}(?:[*?[{]|~\\d))`;
+const STEWARD_DATAROOT_GENERATION = `(?:${STEWARD_DATAROOT_SEP}\\.work-data${STEWARD_DATAROOT_SEP}generations${STEWARD_DATAROOT_SEP}[\\w-]{1,80}(?![\\w.~*?[{-]))?`;
+const STEWARD_DATAROOT_USERS = '(?:uploads|skills|playbooks|webcache|checkpoints|agent-worktrees)(?![\\w.~*?[{-])';
+const STEWARD_DATAROOT_OPEN = STEWARD_DATAROOT_GENERATION + STEWARD_DATAROOT_SEP + STEWARD_DATAROOT_USERS;
+const STEWARD_DATAROOT_NAME = '(?:\\.ruyi-workbench|\\.win-claude-workbench|\\.(?:ruyi|win-cl)[\\w-]*[*?][\\w*?-]*|\\b(?:ruyi-w|win-cl)~\\d)';
 const STEWARD_AUTO_ASK_DATAROOT_PATTERNS = Object.freeze([
   /\bruntime\.json\b/i,
   new RegExp('(?:\\.ruyi-workbench|\\.win-claude-workbench)' + STEWARD_DATAROOT_TAIL, 'i'),
+  new RegExp(`${STEWARD_DATAROOT_NAME}(?![\\w-])(?!${STEWARD_DATAROOT_OPEN})`, 'i'),
+  // Names that only these files have, wherever they are named, and the same files in a plain backup (13bm: Ruyi-<date>.tar.gz, data/…).
+  // Other names in data/ say nothing: many projects pack data/*.csv or data/logs.
+  /\b(?:workbench\.(?:memory-)?mcp[\w.-]{0,80}|kimi-mcp-sync|mcp-consumers-v1|credential-(?:vault|import)-v1|external-bot-credentials|work-data-key-v1)\.json\b/i,
+  new RegExp(`\\btar(?:file|\\.exe)?\\b[^\\n]{0,200}?(?:\\bdata[\\\\/]{1,4}(?:\\.[\\\\/]{1,4}){0,8}config\\.json(?![\\w-])|\\bruyi-\\d{8}-)`, 'i'),
   /\bconfig\.json\.(?:prev|bak)/i,
   /\b(?:RUYI_HOME|WIN_CLAUDE_WORKBENCH_HOME|WCW_TOKEN)\b/,
 ]);
@@ -62005,6 +62086,9 @@ function stewardAutoAskSensitiveKind(toolName, input) {
   const composed = stewardExemptInputText(stewardCwdFirst(input)).slice(0, STEWARD_EXEMPT_INPUT_CHARS);
   if (!composed) return '';
   if ([...STEWARD_AUTO_ASK_DATAROOT_PATTERNS, ...(StewardHooks.dataRootPatterns?.() || [])].some(pattern => pattern.test(composed))) return 'dataroot';
+  // A data folder with another name, named as a whole. As a working folder alone it says nothing about what the command reads.
+  if (StewardHooks.dataRootOther?.()?.itself?.test(stewardAutoAskEgressText(input))) return 'dataroot';
+  if (stewardDataRootReached(toolName, input)) return 'dataroot';
   // 第三波(复核 #8):网络外发那张表【不】看工作目录这一叶子 —— cwd 是 `D:\src\curl` / `axios` / `httpx` 的人,每条无害命令都不该因为目录名里有 curl 而停问。
   // 命令本身写在别的叶子里照扫;读数据根那张表仍看 cwd(目录就在数据根里时,相对路径的 config.json 也要认)。
   const egressText = stewardAutoAskEgressText(input);
@@ -62012,6 +62096,71 @@ function stewardAutoAskSensitiveKind(toolName, input) {
   return '';
 }
 const STEWARD_AUTO_ASK_CWD_KEY_RE = /^(?:cwd|workdir|working_?dir(?:ectory)?)$/i;
+// Does a path of the command come back to the data folder: "<data>\uploads\..", "cd <data>\uploads" and on a later line
+// "..\config.json", or "..\..\generated\x.json" from the working copy of a helper? Every path is followed part by part and counted in
+// folders below the data folder (0), so "..\migrations" inside such a copy is not meant. A rule over text, like the ones above.
+// folder: where the command runs when it does not say so itself.
+const STEWARD_DATAROOT_MARK = '\u0001';   // stands for the data folder in the text
+const STEWARD_DATAROOT_MINE_RE = new RegExp('^' + STEWARD_DATAROOT_OWN, 'i'), STEWARD_DATAROOT_USERS_RE = new RegExp('^' + STEWARD_DATAROOT_USERS, 'i');
+const STEWARD_PATH_MOVE_RE = /(?:^|[^\w-])(?:cd|chdir|pushd|sl|(?:set|push)-location|setcurrentdirectory)(?![\w-])[^\n;|&]{0,80}$/i;
+const STEWARD_PATH_TOKENS = Object.freeze([/"([^"\n]*)"|'([^'\n]*)'|[^\s'"`;|&,()<>=]+/g, /[^\s'"`;|&,()<>=]+/g]);   // with spaces inside quotes, and without
+function stewardDataRootReached(toolName, input, folder = '') {
+  const other = StewardHooks.dataRootOther?.()?.place;
+  return [[STEWARD_DATAROOT_NAME + '(?![\\w-])', true], ...(other ? [[other, false]] : [])].some(([place, usual]) => {
+    const root = new RegExp(place + STEWARD_DATAROOT_GENERATION, 'giu'), mark = part => part.slice(0, STEWARD_EXEMPT_INPUT_CHARS).replace(root, STEWARD_DATAROOT_MARK);
+    return stewardExemptCallTree(toolName, input).leaves.some(call => {
+      const fields = call.input && typeof call.input === 'object' && !Array.isArray(call.input) ? Object.entries(call.input) : [['', call.input]];
+      const own = fields.find(([key, value]) => STEWARD_AUTO_ASK_CWD_KEY_RE.test(key) && typeof value === 'string' && value.trim())?.[1].trim() || '';
+      const cwd = mark(own && !/^(?:[\\/~$%]|[a-z]:)/i.test(own) && folder ? folder + '/' + own : own || String(folder || ''));
+      const parts = [];
+      stewardExemptInputText(fields.filter(([key]) => !STEWARD_AUTO_ASK_CWD_KEY_RE.test(key)).map(([, value]) => value), 0, null, parts);
+      const texts = parts.map(mark), start = cwd.includes(STEWARD_DATAROOT_MARK) ? stewardPathDepth(cwd.slice(cwd.lastIndexOf(STEWARD_DATAROOT_MARK) + 1), 0, usual) : NaN;
+      if (start === true) return true;
+      if (Number.isNaN(start) && !texts.some(part => part.includes(STEWARD_DATAROOT_MARK))) return false;
+      const joined = texts.map(part => part.replace(/['"][\s,+)\\/]{1,8}['"]/g, '/'));   // 'a', 'b' and 'a' + '\b'
+      return [texts, joined].some(list => STEWARD_PATH_TOKENS.some(tokens => stewardPathsReach(list, tokens, start, usual)));
+    });
+  });
+}
+function stewardPathsReach(texts, tokens, start, usual) {
+  let at = start, lowest = NaN;   // where the command works, and the highest folder below the data folder that it names
+  for (const part of texts) for (const found of part.matchAll(tokens)) {
+    const token = (found[1] ?? found[2] ?? found[0]).replace(/^[{@!]+|[}\]]+$/g, ''), cut = token.lastIndexOf(STEWARD_DATAROOT_MARK);
+    if (/^(?:popd|pop-location)$/i.test(token)) at = start;
+    if (cut < 0 && /^(?:-|~|[a-z]:)|^[\\/](?!\.\.)/i.test(token)) continue;   // an option, or a place that is written out
+    const before = part.slice(Math.max(0, found.index - 100), found.index), moves = STEWARD_PATH_MOVE_RE.test(before);
+    // A name for a folder: $d\.., %D%\.., d + '\..', chdir(d).
+    const named = cut < 0 && (/^(?:[$%\\/]|\w+\})/.test(token) || moves && before.endsWith('(') && found[0] === token);
+    const here = Number.isNaN(at) || named && !(Number.isNaN(lowest) && token.includes('..')) ? lowest : at;
+    // One folder below the data folder, "..\x" can only mean the data folder. Deeper it may be a line of code that the command writes to a file.
+    const depth = cut >= 0 ? stewardPathDepth(token.slice(cut + 1), 0, usual) : stewardPathDepth(named ? token.replace(/^[^\\/]*/, '') : token, here, usual && here === 1);
+    if (depth === true) return true;
+    if (cut >= 0 && !(depth >= lowest)) lowest = depth;
+    if (moves && !Number.isNaN(depth)) at = depth;
+  }
+  return false;
+}
+// The depth a path ends at, or true when it comes back to the data folder itself, to a pattern there or to what Ruyi keeps in it.
+function stewardPathDepth(text, depth, usual) {
+  const steps = text.split(/[\\/]+/).filter(step => step && step !== '.');
+  let back = depth === 0 && (/[\\/]/.test(text) || /\.json\b/i.test(text));
+  for (const [i, step] of steps.entries()) {
+    if (step === '..') {
+      depth -= 1; back = true;
+      if (depth <= 0 && i === steps.length - 1) return true;
+    } else {
+      if (back && depth <= 0 && (/[*?[{]|~\d/.test(step) || depth === 0 && (STEWARD_DATAROOT_MINE_RE.test(step) || usual && !STEWARD_DATAROOT_USERS_RE.test(step)))) return true;
+      depth += 1;
+    }
+  }
+  return depth;
+}
+// The own copy of a helper lies in the data folder, and its commands run there whether they name the folder or not. The gate sees only what
+// the command says, so this looks once more when the place is known (08). A refusal, not a question: a helper cannot ask.
+function stewardHelperPlace(place, mode, tier, toolName) {
+  if (place.refusal || mode !== 'auto' || tier !== 'exec' || !stewardDataRootReached(toolName, place.args, place.dir)) return place;
+  return { ...place, refusal: { ok: false, code: 'data_folder', error: `这条命令没有执行:它从你的工作副本退到了如意的数据目录。路径请留在副本里。 / Not run: a path in this command leaves your copy of the project and reaches Ruyi's data folder. Keep the paths inside your copy.` } };
+}
 function stewardCwdFirst(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return input;
   const rank = ([key]) => STEWARD_AUTO_ASK_CWD_KEY_RE.test(key) ? 0 : 1;
@@ -62042,7 +62191,7 @@ function stewardAutoAskReason(toolName, input) {
   if (hit) return hit.category && STEWARD_EXEMPT_CATEGORY_LABELS[hit.category] ? STEWARD_EXEMPT_CATEGORY_LABELS[hit.category] : '高风险工具';
   if (stewardAutoAskIndirect(input)) return '命令是拼接 / 编码 / 求值出来的,看不出真正要跑什么';
   const kind = stewardAutoAskSensitiveKind(toolName, input);
-  if (kind === 'dataroot') return '会读取如意数据目录里的密钥 / 状态文件';
+  if (kind === 'dataroot') return '点到了如意的数据目录,或可能退回到那里(里面有密钥和状态文件)';
   if (kind === 'egress') return '会访问外部网络';
   if (stewardAutoAskScanIncomplete(toolName, input)) return '命令文本过长,超出了安全检查的范围';
   return '';
@@ -74108,31 +74257,40 @@ function httpRequestInternalTargetReason(toolName, input) {
 // 数据目录可以叫别的名字(RUYI_HOME、便携版、用户自己选的位置),06i 那张表按默认名认就全漏了:走查里 Get-Content <数据根>\config.json 一声不问就读了。
 // 自定义名可能很普通(data),所以不能像默认名那样见名就算:要么前面跟着它真正的上一级(目录名、盘符、~、指到那里的环境变量),要么是 cd 进去,
 // 要么紧接着就是 config.json。只按路径写法认,不碰盘;默认名不进这里,行为不变。
-let stewardDataRootMemo = { root: '', patterns: [] };
+// 再加两种(与默认名同一套,06i OWN / CHILD):紧接着是如意自己的名字、通配或短名;整个文件夹加通配或递归。
+// itself:整个文件夹被点名;place:路径里数据目录的写法,06i stewardDataRootReached 从它往下数(先进用户的文件夹再用 .. 退出来)。
+let stewardDataRootMemo = { root: '', patterns: [], itself: null, place: '' };
 function stewardDataRootPatterns(root = dataRoot()) {
   if (stewardDataRootMemo.root === root) return stewardDataRootMemo.patterns;
   const parts = String(root).split(/[\\/]+/).filter(Boolean), patterns = [];
   const name = parts.pop() || '', above = parts[parts.length - 1] || '';
-  if (/^[a-z]:$/i.test(name)) patterns.push(new RegExp(`\\b${name}[\\\\/]{1,4}(?:config\\.json\\b|${STEWARD_DATAROOT_STATE})`, 'i'));   // 数据目录就是盘符根
+  let itself = null, place = '';
+  if (/^[a-z]:$/i.test(name)) patterns.push(new RegExp(`\\b${name}[\\\\/]{1,4}(?:config\\.json\\b|${STEWARD_DATAROOT_STATE}|${STEWARD_DATAROOT_CHILD})`, 'i')), place = `\\b${name}(?=[\\\\/])`;   // 数据目录就是盘符根
   else if (name && !['.ruyi-workbench', '.win-claude-workbench'].includes(name.toLowerCase())) {
-    const word = text => `(?<![\\p{L}\\p{N}_.-])${text.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&').replace(/ /g, '[\\\\^`]? ')}(?![\\p{L}\\p{N}_.-])`;
+    const word = (text, tail = '') => `(?<![\\p{L}\\p{N}_.-])${text.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&').replace(/ /g, '[\\\\^`]? ')}${tail}(?![\\p{L}\\p{N}_.-])`;
     const same = (a, b) => !!a && path.resolve(String(a)).toLowerCase() === path.resolve(b).toLowerCase(), dir = path.dirname(root);
     const drive = /^[a-z]:$/i.test(above);
     const parents = drive ? [above, `[\\\\/]${above[0]}(?=[\\\\/])`] : above ? [word(above)] : [];
     for (const [key, value] of Object.entries(process.env)) if (/^\w+$/.test(key) && path.isAbsolute(String(value)) && same(value, dir)) parents.push(word(key));
     if (same(os.homedir(), dir)) parents.push('~', word('HOME'), word('homedir'), word('USERPROFILE'));
     const leaf = word(name), parent = `(?:${parents.join('|') || '(?!)'})`;
-    const join = `(?:['"]?[\\\\/]{1,4}['"]?|['"][\\s,+\\\\/]{1,8}['"])`;   // data\config.json、'data', 'config.json'
+    const join = STEWARD_DATAROOT_SEP;   // data\config.json、'data', 'config.json'
+    const whole = parent + `(?!\\s)[\\\\/'"\\s,+()}%\\]]{1,12}` + word(name, '\\.?');   // Windows 不看文件夹名末尾的点
+    const end = `(?=['"]?[\\\\/]{0,4}['"]?(?:[\\s;|&),\\]]|$))`;
+    itself = new RegExp(whole + end, 'iu'); place = whole;
     for (const source of [
+      whole + join + STEWARD_DATAROOT_CHILD,
+      whole + end + `[^\\n]{0,160}?(?:[*?]|\\s-r(?:ec\\w*)?\\b|\\s/s\\b)`,
       parent + `[\\\\/'"\\s,+()}%\\]]{1,12}` + leaf + STEWARD_DATAROOT_TAIL,
       `\\b(?:cd|chdir|pushd|sl|(?:set|push)-location)\\s[^\\n;&|]{0,200}?` + leaf + STEWARD_DATAROOT_TAIL,
       leaf + join + 'config\\.json\\b',
       parent + '[^\\n]{0,160}?' + leaf + join + STEWARD_DATAROOT_STATE,
     ]) patterns.push(new RegExp(source, 'iu'));
   }
-  stewardDataRootMemo = { root, patterns };
+  stewardDataRootMemo = { root, patterns, itself, place };
   return patterns;
 }
+StewardHooks.dataRootOther = () => { stewardDataRootPatterns(); return stewardDataRootMemo; };
 StewardHooks.dataRootPatterns = stewardDataRootPatterns;   // 用的人在 06i(stewardAutoAskSensitiveKind),它不引用 00-boot 的 path / os / dataRoot
 StewardHooks.paidTool = name => RuyiHyperLink.paidTool(name);   // 同上:06i stewardPaidSubmissionReason 问的「这个组件工具要不要花钱」
 function nativeToolGate(mode, tier, toolName, input, resolve = null) {
@@ -77202,7 +77360,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
                   // 模型才知道换哪种写法;认不出具体类别时仍回整张清单。
                   ? { ok: false, error: `子代理在「智能自动」档下不能执行这条命令:它命中了需要用户确认的高风险判据(${stewardAutoAskReason(tc.name, args) || '网络外发、递归删除、推送 / 发布、改系统设置、读如意数据目录密钥,或命令是拼接 / 编码出来的'}),子代理无法征求确认,已拒绝;请改用更安全的写法,或让主线程发起` }
                   : { ok: false, error: `子代理无权执行 ${ntier} 级工具(权限模式 '${effMode}')` });
-            } else if ((place = await enterSubWorkspace(tc.name, args, bridge, ntier)).refusal) {
+            } else if ((place = stewardHelperPlace(await enterSubWorkspace(tc.name, args, bridge, ntier), permissionApproved ? '' : effMode, ntier, tc.name)).refusal) {
               resultObj = place.refusal;
             } else if (bridge) {
               args = place.args;
@@ -93189,7 +93347,7 @@ function sensitiveGlobsForRg(base) {
     const roots = [...new Set([dataRoot(), ...(_dataRootReal ? [_dataRootReal] : []), ...dataRootAliases(),
       ...(typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guardRoots ? WorkDataRootHooks.guardRoots() : [])])];
     for (const r of roots) {
-      for (const n of ['config.json', 'runtime.json', 'sessions', 'memory', 'usage', 'logs', 'generated', 'agent-runs', 'hyperlink', 'steward', 'missions', 'scheduler', 'migrations', 'engine-transcripts.json', 'credential-vault-v1.json', 'credential-import-v1.json', 'mcp-consumers-v1.json', 'privacy-scopes', 'external-bot-credentials.json', 'external-bots', 'desktop', 'gemma2-resident-owners', 'work-data-key-v1.json', 'key-rewrap-backups', 'locked-from-backup', 'locked-from-backup-2', 'locked-from-backup-3', 'not-converted']) {
+      for (const n of ['config.json', 'runtime.json', 'sessions', 'memory', 'usage', 'logs', 'generated', 'agent-runs', 'hyperlink', 'steward', 'missions', 'scheduler', 'migrations', 'engine-transcripts.json', 'credential-vault-v1.json', 'credential-import-v1.json', 'mcp-consumers-v1.json', 'privacy-scopes', 'external-bot-credentials.json', 'external-bots', 'desktop', 'gemma2-resident-owners', 'work-data-key-v1.json', 'key-rewrap-backups', 'locked-from-backup', 'locked-from-backup-2', 'locked-from-backup-3', 'not-converted', 'kimi-mcp-sync.json']) {
         const rel = path.relative(base, path.join(r, n));
         if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) globs.push('!/' + rel.split(path.sep).join('/'));
         const generationRel = path.relative(base, path.join(r, '.work-data', 'generations'));
@@ -96982,9 +97140,10 @@ async function zipCollectEntries(rootPaths, opts = {}) {
   entries.skippedDest = false;
   entries.dedupedInputs = [];
   entries.renamedInputs = [];
-  const addFile = async (absPath, zipName, relFromTop) => {
+  // realPath: the same place in its one resolved spelling (opts.realPaths, from the guard). The app's own data is known by it.
+  const addFile = async (absPath, zipName, relFromTop, realPath) => {
     if (skipSet.has(foldP(path.resolve(absPath)))) { entries.skippedDest = true; return; }
-    if (isSensitiveDataPath(absPath)) { entries.skippedSensitive += 1; return; }
+    if (isSensitiveDataPath(absPath) || isSensitiveDataPath(realPath)) { entries.skippedSensitive += 1; return; }
     const st = await fsp.lstat(absPath);
     if (st.isSymbolicLink()) { entries.skippedLinks += 1; return; } // 安全：符号链接不入包（避免打进包外内容）
     if (st.isFile() && st.nlink > 1 && await isSensitiveHardlinkAlias(absPath)) { entries.skippedSensitive += 1; return; } // 安全走查 S7:config.json / runtime.json 的硬链接别名不入包
@@ -97000,7 +97159,7 @@ async function zipCollectEntries(rootPaths, opts = {}) {
           if (entries.excludedDirs.length < 12 && !entries.excludedDirs.includes(kidRel)) entries.excludedDirs.push(kidRel);
           continue;
         }
-        await addFile(path.join(absPath, kid.name), zipName + '/' + kid.name, kidRel);
+        await addFile(path.join(absPath, kid.name), zipName + '/' + kid.name, kidRel, path.join(realPath, kid.name));
       }
       return;
     }
@@ -97027,7 +97186,7 @@ async function zipCollectEntries(rootPaths, opts = {}) {
     const st = await fsp.lstat(abs).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
     if (!st) throw new Error(`路径不存在：${abs}`);
     if (topNames[i] !== path.win32.basename(abs)) entries.renamedInputs.push({ path: abs, zipName: topNames[i] });
-    await addFile(abs, topNames[i], '');
+    await addFile(abs, topNames[i], '', opts.realPaths?.get(abs) || abs);
   }
   // 兜底:仍有重名条目(例如 ['d1', 'd1/n.txt'] 被改名后撞上 d1 里的 n.txt)—— 一个包里两个同名条目解压时后者静默覆盖前者,宁可拒绝。
   const seenNames = new Map();
@@ -102520,9 +102679,11 @@ const ARCHIVE_TOOL_HANDLERS = {
       // 边界检查(与 file_copy 的 from 侧护栏不对称),模型可 archive_zip({paths:['~/.ssh/id_rsa', dataRoot/config.json,
       // dataRoot/runtime.json], dest:工作区/a.zip})把敏感控制面/越界文件静默打包 → 解压 → file_read 出明文密钥+token。
       // 源按【读】判(敏感 denylist 恒拒 + 远端模型越界读拒);dest 按【写】判(越界写恒拒)。与 guardFileToolPath 同 sink。
+      const realPaths = new Map();
       for (const raw of inputs) {
-        const gp = await guardFileToolPath(path.resolve(String(raw)), ctx, { tool: 'archive_zip', write: false });
+        const abs = path.resolve(String(raw)), gp = await guardFileToolPath(abs, ctx, { tool: 'archive_zip', write: false });
         if (!gp.ok) return { ok: false, error: gp.error, code: gp.code, path: raw };
+        realPaths.set(abs, gp.absPath);
       }
       { const gd = await guardFileToolPath(dest, ctx, { tool: 'archive_zip', write: true }); if (!gd.ok) return { ok: false, error: gd.error, code: gd.code, path: dest }; }
       // 2026-10 走查(R2):dest 是已存在的目录 —— 修前读它当「旧 zip」做检查点,抛裸 EISDIR。
@@ -102532,7 +102693,7 @@ const ARCHIVE_TOOL_HANDLERS = {
       // F9:子目录默认按共用忽略清单剪枝(node_modules/.git/__pycache__/venv/dist/build …);exclude 追加目录名,
       // includeIgnored:true 全部放开。被剪掉的在结果里如实报告(skippedExcluded / excludedDirs)。
       // skipPaths:[dest] —— 输出文件自己不入包(dest 落在被打包的目录里时,第二次打包不再把上一次的 zip 装进去)。
-      try { entries = await zipCollectEntries(inputs, { ignoreDirs: Array.isArray(args.exclude) ? args.exclude.filter(x => typeof x === 'string') : [], includeIgnored: args.includeIgnored === true, skipPaths: [dest] }); }
+      try { entries = await zipCollectEntries(inputs, { ignoreDirs: Array.isArray(args.exclude) ? args.exclude.filter(x => typeof x === 'string') : [], includeIgnored: args.includeIgnored === true, skipPaths: [dest], realPaths }); }
       catch (e) { return { ok: false, error: (e && e.message) || String(e) }; }
       if (!entries.length) return { ok: false, error: '没有可打包的文件（源为空、全是符号链接,或只有 dest 自己）', ...(entries.skippedLinks ? { skippedLinks: entries.skippedLinks } : {}) };
       const zipBuf = await zipWriteAsync(entries);   // F9:压缩走线程池 + 让出事件循环,不再同步卡住服务
@@ -120964,7 +121125,7 @@ async function stewardDecideWithin(args, ctx, config, probe) {
   // 安全走查 S2:命令里读如意数据目录的密钥 / 状态文件(06i stewardAutoAskSensitiveKind):放行类一律交回用户,拒绝类照常可以。
   // 不管命令还命中了别的哪一类都查 —— 修前命中一类豁免就跳过这里,「关掉某程序; 读 config.json」管家能替他批。
   if (sensitiveKind === 'dataroot') {
-    return stewardFail('propose_required', `工具 ${stewardSanitizeText(toolName)} 这次要执行的命令会读取如意数据目录里的密钥 / 状态文件 —— 这一条必须由用户在线程里亲自决定,不要替他拒绝`, {
+    return stewardFail('propose_required', `工具 ${stewardSanitizeText(toolName)} 这次要执行的命令点到了如意的数据目录,或可能退回到那里(里面有密钥和状态文件) —— 这一条必须由用户在线程里亲自决定,不要替他拒绝`, {
       reason: 'dataroot_read', missionId, interventionId, type, toolName, tier, permissionMode,
       delegable: false, blockedBy: 'dataroot_read',
     });

@@ -2848,9 +2848,11 @@ const ARCHIVE_TOOL_HANDLERS = {
       // 边界检查(与 file_copy 的 from 侧护栏不对称),模型可 archive_zip({paths:['~/.ssh/id_rsa', dataRoot/config.json,
       // dataRoot/runtime.json], dest:工作区/a.zip})把敏感控制面/越界文件静默打包 → 解压 → file_read 出明文密钥+token。
       // 源按【读】判(敏感 denylist 恒拒 + 远端模型越界读拒);dest 按【写】判(越界写恒拒)。与 guardFileToolPath 同 sink。
+      const realPaths = new Map();
       for (const raw of inputs) {
-        const gp = await guardFileToolPath(path.resolve(String(raw)), ctx, { tool: 'archive_zip', write: false });
+        const abs = path.resolve(String(raw)), gp = await guardFileToolPath(abs, ctx, { tool: 'archive_zip', write: false });
         if (!gp.ok) return { ok: false, error: gp.error, code: gp.code, path: raw };
+        realPaths.set(abs, gp.absPath);
       }
       { const gd = await guardFileToolPath(dest, ctx, { tool: 'archive_zip', write: true }); if (!gd.ok) return { ok: false, error: gd.error, code: gd.code, path: dest }; }
       // 2026-10 走查(R2):dest 是已存在的目录 —— 修前读它当「旧 zip」做检查点,抛裸 EISDIR。
@@ -2860,7 +2862,7 @@ const ARCHIVE_TOOL_HANDLERS = {
       // F9:子目录默认按共用忽略清单剪枝(node_modules/.git/__pycache__/venv/dist/build …);exclude 追加目录名,
       // includeIgnored:true 全部放开。被剪掉的在结果里如实报告(skippedExcluded / excludedDirs)。
       // skipPaths:[dest] —— 输出文件自己不入包(dest 落在被打包的目录里时,第二次打包不再把上一次的 zip 装进去)。
-      try { entries = await zipCollectEntries(inputs, { ignoreDirs: Array.isArray(args.exclude) ? args.exclude.filter(x => typeof x === 'string') : [], includeIgnored: args.includeIgnored === true, skipPaths: [dest] }); }
+      try { entries = await zipCollectEntries(inputs, { ignoreDirs: Array.isArray(args.exclude) ? args.exclude.filter(x => typeof x === 'string') : [], includeIgnored: args.includeIgnored === true, skipPaths: [dest], realPaths }); }
       catch (e) { return { ok: false, error: (e && e.message) || String(e) }; }
       if (!entries.length) return { ok: false, error: '没有可打包的文件（源为空、全是符号链接,或只有 dest 自己）', ...(entries.skippedLinks ? { skippedLinks: entries.skippedLinks } : {}) };
       const zipBuf = await zipWriteAsync(entries);   // F9:压缩走线程池 + 让出事件循环,不再同步卡住服务

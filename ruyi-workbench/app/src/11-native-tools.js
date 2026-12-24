@@ -1944,7 +1944,7 @@ function sensitiveGlobsForRg(base) {
     const roots = [...new Set([dataRoot(), ...(_dataRootReal ? [_dataRootReal] : []), ...dataRootAliases(),
       ...(typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guardRoots ? WorkDataRootHooks.guardRoots() : [])])];
     for (const r of roots) {
-      for (const n of ['config.json', 'runtime.json', 'sessions', 'memory', 'usage', 'logs', 'generated', 'agent-runs', 'hyperlink', 'steward', 'missions', 'scheduler', 'migrations', 'engine-transcripts.json', 'credential-vault-v1.json', 'credential-import-v1.json', 'mcp-consumers-v1.json', 'privacy-scopes', 'external-bot-credentials.json', 'external-bots', 'desktop', 'gemma2-resident-owners', 'work-data-key-v1.json', 'key-rewrap-backups', 'locked-from-backup', 'locked-from-backup-2', 'locked-from-backup-3', 'not-converted']) {
+      for (const n of ['config.json', 'runtime.json', 'sessions', 'memory', 'usage', 'logs', 'generated', 'agent-runs', 'hyperlink', 'steward', 'missions', 'scheduler', 'migrations', 'engine-transcripts.json', 'credential-vault-v1.json', 'credential-import-v1.json', 'mcp-consumers-v1.json', 'privacy-scopes', 'external-bot-credentials.json', 'external-bots', 'desktop', 'gemma2-resident-owners', 'work-data-key-v1.json', 'key-rewrap-backups', 'locked-from-backup', 'locked-from-backup-2', 'locked-from-backup-3', 'not-converted', 'kimi-mcp-sync.json']) {
         const rel = path.relative(base, path.join(r, n));
         if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) globs.push('!/' + rel.split(path.sep).join('/'));
         const generationRel = path.relative(base, path.join(r, '.work-data', 'generations'));
@@ -5737,9 +5737,10 @@ async function zipCollectEntries(rootPaths, opts = {}) {
   entries.skippedDest = false;
   entries.dedupedInputs = [];
   entries.renamedInputs = [];
-  const addFile = async (absPath, zipName, relFromTop) => {
+  // realPath: the same place in its one resolved spelling (opts.realPaths, from the guard). The app's own data is known by it.
+  const addFile = async (absPath, zipName, relFromTop, realPath) => {
     if (skipSet.has(foldP(path.resolve(absPath)))) { entries.skippedDest = true; return; }
-    if (isSensitiveDataPath(absPath)) { entries.skippedSensitive += 1; return; }
+    if (isSensitiveDataPath(absPath) || isSensitiveDataPath(realPath)) { entries.skippedSensitive += 1; return; }
     const st = await fsp.lstat(absPath);
     if (st.isSymbolicLink()) { entries.skippedLinks += 1; return; } // 安全：符号链接不入包（避免打进包外内容）
     if (st.isFile() && st.nlink > 1 && await isSensitiveHardlinkAlias(absPath)) { entries.skippedSensitive += 1; return; } // 安全走查 S7:config.json / runtime.json 的硬链接别名不入包
@@ -5755,7 +5756,7 @@ async function zipCollectEntries(rootPaths, opts = {}) {
           if (entries.excludedDirs.length < 12 && !entries.excludedDirs.includes(kidRel)) entries.excludedDirs.push(kidRel);
           continue;
         }
-        await addFile(path.join(absPath, kid.name), zipName + '/' + kid.name, kidRel);
+        await addFile(path.join(absPath, kid.name), zipName + '/' + kid.name, kidRel, path.join(realPath, kid.name));
       }
       return;
     }
@@ -5782,7 +5783,7 @@ async function zipCollectEntries(rootPaths, opts = {}) {
     const st = await fsp.lstat(abs).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
     if (!st) throw new Error(`路径不存在：${abs}`);
     if (topNames[i] !== path.win32.basename(abs)) entries.renamedInputs.push({ path: abs, zipName: topNames[i] });
-    await addFile(abs, topNames[i], '');
+    await addFile(abs, topNames[i], '', opts.realPaths?.get(abs) || abs);
   }
   // 兜底:仍有重名条目(例如 ['d1', 'd1/n.txt'] 被改名后撞上 d1 里的 n.txt)—— 一个包里两个同名条目解压时后者静默覆盖前者,宁可拒绝。
   const seenNames = new Map();

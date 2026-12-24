@@ -9,7 +9,7 @@
 
 ## 安装
 
-必须先**完整解压**离线包，不能在 ZIP 预览窗口里直接运行脚本。建议解压到 `C:\Ruyi` 等短路径；如果 Windows 提示路径过长，不能选择“跳过”。解压完成后，在包根目录运行：
+必须先**完整解压**离线包，不能在 ZIP 预览窗口里直接运行脚本。建议解压到用户文件夹里的短路径，如 `%USERPROFILE%\RuyiApp`；不要直接放在 `C:\` 下面，那里的新文件夹，这台电脑的其他用户也能改。多人共用的电脑，请放在只有管理员或你自己能改的文件夹里。如果 Windows 提示路径过长，不能选择“跳过”。解压完成后，在包根目录运行：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\resources\scripts\install-workbench.ps1

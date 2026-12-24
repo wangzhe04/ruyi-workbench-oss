@@ -93,7 +93,7 @@ const I = loadServerInternals([
   'readConfig', 'writeConfigAtomic', 'paths', 'toolCall', 'nativeToolGate', 'TOOL_HANDLERS', 'httpRequest',
   'isSensitiveDataPath', 'isWriteProtectedDataPath', 'dataRoot', 'WRITE_PROTECTED_DATA_DIRS',
   'syncAgentRolesToClaude', 'RUYI_AGENT_FILE_MARKER', 'authorizeRoute', 'RUNTIME',
-  'stewardMarkTurnTainted', 'openToolUncDenied', 'stewardCollectSessionTurn', 'stewardRuntime', 'turnSettlers',
+  'stewardMarkTurnTainted', 'openToolUncDenied', 'stewardCollectSessionTurn', 'stewardRuntime', 'turnSettlers', 'bridgedReadPathGate',
 ]);
 
 const writeCfg = obj => fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify(obj, null, 2), 'utf8');
@@ -230,6 +230,63 @@ test('[S] 敏感闸 / 写保护闸:NTFS 流后缀与尾随点不能绕过', () =
   const protectedDir = I.WRITE_PROTECTED_DATA_DIRS[0];
   assert.equal(I.isWriteProtectedDataPath(path.join(dr, protectedDir + '::$INDEX_ALLOCATION', 'x.json')), true);
   assert.equal(I.isSensitiveDataPath(path.join(ws, 'config.json::$DATA')), false, '工作区里的同名文件不受影响');
+});
+
+test('[S] 打包:数据文件夹换一种写法,内部文件也不进包;用户的附件照旧打包', { skip: process.platform !== 'win32' }, async t => {
+  const key = 'sk-MADE-UP-PACK-0123456789';
+  writeCfg(baseCfg({ providers: [{ id: 'p1', name: 'P1', base: 'https://api.example.com/v1', apiKey: key, model: 'm1', apiStyle: 'chat' }], activeProvider: 'p1' }));
+  const made = path.join(root, 'pack'), real = fs.realpathSync.native(data);
+  fs.mkdirSync(made); fs.mkdirSync(path.join(data, 'uploads'), { recursive: true });
+  fs.writeFileSync(path.join(data, 'uploads', 'note.txt'), 'an ordinary attachment');
+  fs.writeFileSync(path.join(data, 'sessions', 'made-up.json'), 'made-up conversation');
+  fs.symlinkSync(root, path.join(ws, 'link'), 'junction');
+  const spellings = [real, '\\\\?\\' + real, '\\\\localhost\\' + real[0] + '$' + real.slice(2), path.join(ws, 'link', 'data')];
+  const ctx = { session: { id: 'w4pack', cwd: ws, permissionMode: 'acceptEdits', turnSeq: 1 }, workingDir: ws };
+  try {
+    for (const [i, folder] of spellings.entries()) {
+      if (!fs.existsSync(folder)) { t.diagnostic('this computer cannot open ' + folder); continue; }
+      const dest = path.join(ws, 'pack' + i + '.zip'), out = path.join(ws, 'unpacked' + i);
+      const packed = await I.toolCall('archive_zip', { paths: [folder], dest }, ctx);
+      assert.equal(packed.ok, true, folder + ': ' + brief(packed));
+      assert.ok(packed.skippedSensitive > 0, folder + ': the result says that something was left out');
+      assert.equal((await I.toolCall('archive_unzip', { src: dest, destDir: out }, ctx)).ok, true);
+      const names = fs.readdirSync(out, { recursive: true }).map(String);
+      assert.ok(names.some(n => n.endsWith(path.join('uploads', 'note.txt'))), folder + ': ' + names.slice(0, 20));
+      assert.deepEqual(names.filter(n => /config\.json|made-up\.json/.test(n)), [], folder);
+      for (const name of names) { const at = path.join(out, name); if (fs.statSync(at).isFile()) assert.equal(fs.readFileSync(at, 'utf8').includes(key), false, folder + ': ' + name); }
+    }
+  } finally { fs.rmSync(path.join(ws, 'link')); fs.rmSync(path.join(data, 'sessions', 'made-up.json')); }
+});
+
+test('[S] 桌面控制读文件:名字要逐字对得上;Windows 会改读的写法与不存在的路径都不放行', { skip: process.platform !== 'win32' }, async t => {
+  writeCfg(baseCfg({ allowOutsideWorkspace: true }));
+  const config = await I.readConfig(), ctx = { session: { id: 'w4read', cwd: ws, permissionMode: 'bypass' }, config };
+  const gate = (at, tool = 'read_file', field = 'path') => I.bridgedReadPathGate('ai-computer-control__' + tool, { [field]: at }, ctx);
+  const dr = fs.realpathSync.native(data), note = path.join(ws, 'a note.txt');
+  fs.writeFileSync(note, 'x'); fs.writeFileSync(path.join(dr, 'runtime.json'), '{}');
+  const short = name => cp.spawnSync(path.join(process.env.SystemRoot, 'System32/cmd.exe'), ['/d', '/s', '/c', `"for %I in ("${name}") do @echo %~sI"`], { encoding: 'utf8', windowsVerbatimArguments: true, windowsHide: true }).stdout.trim();
+  const config8 = short(path.join(dr, 'config.json')), runtime8 = short(path.join(dr, 'runtime.json'));
+  if (!/~\d/.test(path.basename(config8))) t.diagnostic('this drive makes no short names: only the long names are checked');
+  for (const file of [config8, runtime8, path.join(dr, 'config.json')]) {
+    const folder = path.dirname(file), name = path.basename(file);
+    for (const at of [file, file + '.', file + ' .', file + '::$DATA', file + '::$DATA.', path.join(folder) + '.\\' + name, folder + '.\\' + name + '.', '\\\\.\\' + file + '.']) {
+      for (const [tool, field] of [['read_file', 'path'], ['read_document', 'path'], ['find_template', 'template_path']]) {
+        assert.equal((await gate(at, tool, field))?.ok, false, tool + ' ' + at);
+      }
+    }
+  }
+  // Also when a file with exactly the written name lies there.
+  const literal = path.join(dr, path.basename(config8) + '.');
+  fs.writeFileSync(literal, '');
+  try { assert.equal((await gate(literal))?.ok, false, literal); } finally { fs.rmSync(literal); }
+  assert.equal((await gate(path.join(ws, 'missing.txt')))?.code, 'not_found');
+  // The same component under a name of the user's own. Any other connector may read its own disk: a container, WSL, a NAS.
+  const named = { ...config, externalMcpServers: [{ id: 'my-desk', command: 'python', args: ['-m', 'ai_computer_control.server'] }, { id: 'nas', command: 'node', args: ['nas.js'] }] };
+  const other = (name, at) => I.bridgedReadPathGate(name, { path: at }, { ...ctx, config: named });
+  for (const name of ['ai_computer_control__read_file', 'mcp__ai-computer-control__read_file', 'my_desk__read_file', 'mcp__my-desk__read_file']) assert.equal((await other(name, config8 + '.'))?.ok, false, name);
+  for (const [name, at] of [['filesystem__read_file', '/projects/app/README.md'], ['mcp__filesystem__list_directory', '/projects'], ['nas__list_directory', '/volume1/photos'], ['wsl__read_file', '/home/me/notes.txt']]) assert.equal(await other(name, at), null, name);
+  assert.equal((await other('nas__read_file', path.join(dr, 'config.json')))?.ok, false, 'the data folder stays closed for every connector');
+  for (const at of [note, ws, ws + '\\', path.join(ws) + '\\.\\a note.txt', ws + '\\..\\ws\\a note.txt', note.replace(/\\/g, '/'), '\\\\?\\' + note]) assert.equal(await gate(at), null, at);
 });
 
 // ── [A] 旧版写进 ~/.claude/agents 的免问档 ───────────────────────────────────
