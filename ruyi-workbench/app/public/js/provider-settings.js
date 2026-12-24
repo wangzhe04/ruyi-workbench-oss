@@ -2667,7 +2667,7 @@ async function testProvider(idx, btn) {
       const okText = r.modelsUnavailable ? t('provider.testSuccessNoList', { model: String(r.model || '') })
         : tCount('provider.testSuccess', r.models ? r.models.length : 0) + (r.modelSlow ? ' ' + t('provider.testSuccessSlow', { model: String(r.model || '') }) : '');
       if (fresh) { fresh.textContent = okText; fresh.classList.remove('bad'); fresh.classList.add('good'); }
-    } else if (statusNow()) { paintProviderTestFailure(statusNow(), p, r); }
+    } else { const status = statusNow(); if (status) paintProviderTestFailure(status, p, r); }
   } catch (e) { const status = statusNow(); if (status) { status.textContent = `✗ ${apiErrText(e)}`; status.classList.add('bad'); } }
   finally { if (btn) { btn.disabled = false; btn.textContent = t('provider.testConnection'); } }
 }
