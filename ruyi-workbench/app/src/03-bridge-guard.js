@@ -1385,6 +1385,12 @@ async function bridgedReadPathGate(bridgedName, args, ctx) {
     }
     const g = await guardFileToolPath(raw, ctx, { tool: bare, write: false });
     if (!g.ok) return { ok: false, error: g.error, code: g.code, path: raw };
+    // These tools read something that is there, under the name that was checked: they open a name with dots or spaces at its end
+    // without them, and a colon behind it names a part of the file. Node reads such a name as it is written.
+    const other = process.platform === 'win32' && raw.replace(/^\\\\[?.]\\/, '').replace(/^[A-Za-z]:/, '').split(/[\\/]/).some(part => /[. ]$|:/.test(part) && !/^\.\.?$/.test(part));
+    if (other || !await fsp.lstat(raw).then(() => true, () => false)) {
+      return { ok: false, code: 'not_found', error: '没有叫这个名字的文件或文件夹', path: raw, hint: 'Check the path with file_list or glob. Write the full name, without dots or spaces at its end and without a colon behind it.' };
+    }
   }
   return null;
 }

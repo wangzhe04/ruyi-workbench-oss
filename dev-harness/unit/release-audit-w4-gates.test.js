@@ -93,7 +93,7 @@ const I = loadServerInternals([
   'readConfig', 'writeConfigAtomic', 'paths', 'toolCall', 'nativeToolGate', 'TOOL_HANDLERS', 'httpRequest',
   'isSensitiveDataPath', 'isWriteProtectedDataPath', 'dataRoot', 'WRITE_PROTECTED_DATA_DIRS',
   'syncAgentRolesToClaude', 'RUYI_AGENT_FILE_MARKER', 'authorizeRoute', 'RUNTIME',
-  'stewardMarkTurnTainted', 'openToolUncDenied', 'stewardCollectSessionTurn', 'stewardRuntime', 'turnSettlers',
+  'stewardMarkTurnTainted', 'openToolUncDenied', 'stewardCollectSessionTurn', 'stewardRuntime', 'turnSettlers', 'bridgedReadPathGate',
 ]);
 
 const writeCfg = obj => fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify(obj, null, 2), 'utf8');
@@ -256,6 +256,31 @@ test('[S] 打包:数据文件夹换一种写法,内部文件也不进包;用户�
       for (const name of names) { const at = path.join(out, name); if (fs.statSync(at).isFile()) assert.equal(fs.readFileSync(at, 'utf8').includes(key), false, folder + ': ' + name); }
     }
   } finally { fs.rmSync(path.join(ws, 'link')); fs.rmSync(path.join(data, 'sessions', 'made-up.json')); }
+});
+
+test('[S] 桌面控制读文件:名字要逐字对得上;Windows 会改读的写法与不存在的路径都不放行', { skip: process.platform !== 'win32' }, async t => {
+  writeCfg(baseCfg({ allowOutsideWorkspace: true }));
+  const config = await I.readConfig(), ctx = { session: { id: 'w4read', cwd: ws, permissionMode: 'bypass' }, config };
+  const gate = (at, tool = 'read_file', field = 'path') => I.bridgedReadPathGate('ai-computer-control__' + tool, { [field]: at }, ctx);
+  const dr = fs.realpathSync.native(data), note = path.join(ws, 'a note.txt');
+  fs.writeFileSync(note, 'x'); fs.writeFileSync(path.join(dr, 'runtime.json'), '{}');
+  const short = name => cp.spawnSync(path.join(process.env.SystemRoot, 'System32/cmd.exe'), ['/d', '/s', '/c', `"for %I in ("${name}") do @echo %~sI"`], { encoding: 'utf8', windowsVerbatimArguments: true, windowsHide: true }).stdout.trim();
+  const config8 = short(path.join(dr, 'config.json')), runtime8 = short(path.join(dr, 'runtime.json'));
+  if (!/~\d/.test(path.basename(config8))) t.diagnostic('this drive makes no short names: only the long names are checked');
+  for (const file of [config8, runtime8, path.join(dr, 'config.json')]) {
+    const folder = path.dirname(file), name = path.basename(file);
+    for (const at of [file, file + '.', file + ' .', file + '::$DATA', file + '::$DATA.', path.join(folder) + '.\\' + name, folder + '.\\' + name + '.', '\\\\.\\' + file + '.']) {
+      for (const [tool, field] of [['read_file', 'path'], ['read_document', 'path'], ['find_template', 'template_path']]) {
+        assert.equal((await gate(at, tool, field))?.ok, false, tool + ' ' + at);
+      }
+    }
+  }
+  // Also when a file with exactly the written name lies there.
+  const literal = path.join(dr, path.basename(config8) + '.');
+  fs.writeFileSync(literal, '');
+  try { assert.equal((await gate(literal))?.ok, false, literal); } finally { fs.rmSync(literal); }
+  assert.equal((await gate(path.join(ws, 'missing.txt')))?.code, 'not_found');
+  for (const at of [note, ws, ws + '\\', path.join(ws) + '\\.\\a note.txt', ws + '\\..\\ws\\a note.txt', note.replace(/\\/g, '/'), '\\\\?\\' + note]) assert.equal(await gate(at), null, at);
 });
 
 // ── [A] 旧版写进 ~/.claude/agents 的免问档 ───────────────────────────────────
