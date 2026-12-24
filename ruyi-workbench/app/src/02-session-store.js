@@ -6921,7 +6921,8 @@ function journalUndoOrder(targets, index, beforeImages) {
 // The start and the end of a turn show that a file changed, not who changed it: it can be what the user wrote meanwhile.
 // So what the undo of such a row takes away is kept first, as a plain file that opens with its usual program.
 async function journalKeepUndone(sessionId, row) {
-  const folder = path.join(journalDir(sessionId), 'undone'), name = path.win32.basename(row.path).slice(-150);
+  const folder = path.join(journalDir(sessionId), 'undone'), name = path.win32.basename(row.path).slice(-150)
+    .replace(/\.(?=(?:tmp|corrupt)(?:[.-]|$))/gi, '_');   // data.tmp.json: a backup refuses names of our own unfinished files
   await fsp.mkdir(folder, { recursive: true });
   for (let n = 1; ; n++) {
     const copy = path.join(folder, `${row.turnSeq}-${row.entrySeq}-${n > 1 ? n + '-' : ''}${name}`);
