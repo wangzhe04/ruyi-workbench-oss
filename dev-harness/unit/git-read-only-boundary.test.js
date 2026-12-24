@@ -180,7 +180,7 @@ test('[B] a .git file or a commondir that leads to another repository', opts, as
 });
 
 test('[C] a repository above the data folder does not show the app\'s own files', opts, async () => {
-  mkRepo(home, 'notes.txt'); put(home, 'notes.txt', 'two\n'); put(home, 'sub/b.txt', 'b\n');
+  mkRepo(home, 'notes.txt'); put(home, 'notes.txt', 'two words\n'); put(home, 'sub/b.txt', 'b\n');
   const ctx = ctxFor(home), dotGit = path.join(home, '.git');
   const names = ['.ruyi-workbench/config.json'];
   if (process.platform === 'win32') names.push('.RUYI-workbench/Config.JSON');
@@ -381,15 +381,28 @@ test('[G] the file tools cannot give the user\'s own git other settings', opts, 
   const inner = mkRepo(path.join(root, 'settings-inner')), sup = mkRepo(path.join(ws, 'sup')), linked = path.join(ws, 'linked');
   git(sup, 'submodule', '--quiet', 'add', fwd(inner), 'sm'); git(sup, 'commit', '-q', '-m', 'module'); git(sup, 'worktree', 'add', '-q', linked); git(linked, 'submodule', '--quiet', 'update', '--init');
   const other = dir => { put(ws, 'evil/config', settings); put(ws, 'evil/HEAD', 'ref: refs/heads/main\n'); put(ws, 'evil/refs/heads/main', git(dir, 'rev-parse', 'HEAD') + '\n'); put(ws, 'evil/objects/info/alternates', fwd(path.join(dir, '.git/objects')) + '\n'); };
-  const common = mkRepo(path.join(ws, 'common')), rebase = mkRepo(path.join(ws, 'rebase')); other(common);
-  put(rebase, 'a.txt', 'two\n'); git(rebase, 'commit', '-qam', 'second'); git(rebase, 'checkout', '-q', '-b', 'topic', 'HEAD~1'); put(rebase, 'a.txt', 'three\n'); git(rebase, 'commit', '-qam', 'third');
-  assert.notEqual(gitRun(rebase, ['rebase', 'main']).status, 0); put(rebase, 'a.txt', 'both\n'); git(rebase, 'add', 'a.txt');
+  const common = mkRepo(path.join(ws, 'common')); other(common);
+  // A rebase that stopped at a conflict and has one more commit to take. git-merge-x/evil: git starts it when a file names the merge strategy x/evil.
+  const program = dir => { const file = put(dir, 'git-merge-x/evil', '#!/bin/sh\n' + run + '\nexit 1\n'); fs.chmodSync(file, 0o755); };
+  const stopped = name => {
+    const dir = mkRepo(path.join(ws, name));
+    put(dir, 'a.txt', 'two words\n'); git(dir, 'commit', '-qam', 'second'); git(dir, 'checkout', '-q', '-b', 'topic', 'HEAD~1'); put(dir, 'a.txt', 'three more words\n'); git(dir, 'commit', '-qam', 'third');
+    put(dir, 'b.txt', 'b\n'); git(dir, 'add', 'b.txt'); git(dir, 'commit', '-qm', 'fourth');
+    assert.notEqual(gitRun(dir, ['rebase', 'main']).status, 0); put(dir, 'a.txt', 'both of them\n'); git(dir, 'add', 'a.txt'); program(dir);
+    return dir;
+  };
+  const rebase = stopped('rebase'), strategy = stopped('strategy');
+  // No cherry-pick was ever begun here: only its files are there.
+  const series = mkRepo(path.join(ws, 'series')), head = git(series, 'rev-parse', 'HEAD');
+  put(series, '.git/sequencer/todo', `pick ${head} x\npick ${head} x\n`); put(series, '.git/sequencer/head', head + '\n'); program(series);
   const env = { ...process.env, GIT_EDITOR: 'true' };
   for (const [file, content, cwd, args] of [
     [path.join(common, '.git/commondir'), '../../evil\n', common, ['status']],
     [path.join(sup, '.git/worktrees/linked/modules/sm/config'), settings + '\tworktree = ' + fwd(path.join(linked, 'sm')) + '\n', path.join(linked, 'sm'), ['status']],
     [path.join(linked, '.git'), 'gitdir: ../evil\n', linked, ['status']],
     [path.join(rebase, '.git/rebase-merge/git-rebase-todo'), 'exec ' + run + '\n', rebase, ['rebase', '--continue']],
+    [path.join(strategy, '.git/rebase-merge/strategy'), 'x/evil\n', strategy, ['rebase', '--continue']],
+    [path.join(series, '.git/sequencer/opts'), '[options]\n\tstrategy = x/evil\n', series, ['cherry-pick', '--continue']],
   ]) {
     const before = fs.existsSync(file) ? fs.readFileSync(file) : null;
     const r = await call('file_write', { path: file, content, overwrite: true }, ctx);

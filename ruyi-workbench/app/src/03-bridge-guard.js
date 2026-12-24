@@ -788,9 +788,9 @@ const AUTOEXEC_DENYLIST = [
   // 链接工作树里的子模块在 .git/worktrees/<id>/modules/<名字>/,同一条管。
   /(^|[\\/])\.git[\\/](?:modules|worktrees)[\\/](?:[^\\/]+[\\/])*(?:hooks[\\/]|config(?:\.worktree)?$)/i,
   // git 还会从这些文件得知「设置在别处」或「接下来运行什么」(gitrepository-layout、git-rebase、git-fetch 的 REMOTES 一节):commondir 换掉整份 config 与
-  // hooks;worktrees/<id>/gitdir 说工作树在哪;objects/info/alternates 借用别处的对象;变基未完时 git-rebase-todo 里的 exec 行会被执行;
+  // hooks;worktrees/<id>/gitdir 说工作树在哪;objects/info/alternates 借用别处的对象;变基未完时 git-rebase-todo 里的 exec 行会被执行,strategy 与 sequencer/opts 里的合并策略名会当成程序启动;
   // remotes/ 与 branches/ 是旧式的远端地址。info/attributes 不在内:它和 .gitattributes 一样只能点名 config 里已有的过滤器。
-  /(^|[\\/])\.git[\\/](?:(?:modules|worktrees)[\\/](?:[^\\/]+[\\/])*)?(?:commondir|gitdir|objects[\\/]info[\\/]alternates|rebase-merge[\\/]git-rebase-todo)$/i,
+  /(^|[\\/])\.git[\\/](?:(?:modules|worktrees)[\\/](?:[^\\/]+[\\/])*)?(?:commondir|gitdir|objects[\\/]info[\\/]alternates|rebase-merge[\\/](?:git-rebase-todo|strategy)|sequencer[\\/]opts)$/i,
   /(^|[\\/])\.git[\\/](?:remotes|branches)[\\/]/i,
   // 文件 .git 本身(链接工作树、子模块):里面一行 gitdir: 就把整个 git 目录换成别处的。
   /(^|[\\/])\.git$/i,

@@ -307,6 +307,7 @@ describe('走查 W1·F2 · 子模块 / 链接工作树的 git 目录里的 hooks
     '.git/worktrees/wt1/gitdir', '.git/modules/sub/worktrees/wt1/gitdir',
     '.git/objects/info/alternates', '.git/modules/libs/deep/objects/info/alternates',
     '.git/rebase-merge/git-rebase-todo', '.git/worktrees/wt1/rebase-merge/git-rebase-todo',
+    '.git/rebase-merge/strategy', '.git/worktrees/wt1/rebase-merge/strategy', '.git/sequencer/opts', '.git/modules/sub/sequencer/opts',
     '.git/remotes/origin', '.git/branches/origin',
     '.git', 'deps/sub/.git', '.GIT', '.git.', // 文件 .git 的那一行 gitdir: 指向整个 git 目录
     '.GIT/CommonDir', '.git/commondir.', '.git./commondir', '.git/Objects/Info/Alternates ',
