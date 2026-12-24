@@ -6,6 +6,7 @@ const fs = require('node:fs'), fsp = require('node:fs/promises'), path = require
 const { createRunner } = require('./lib/harness');
 const { functionBlock, constBlock, bracedBlock } = require('./lib/source-slice');
 const { loadWorkDataJournals } = require('./lib/work-data-journals-fixture');
+const { storageReadSource } = require('./lib/storage-read-source');
 const t = createRunner('SCHEDULED PLAYBOOK COLD EFFECTS STATIC');
 const repo = path.resolve(__dirname, '..'), flag = process.argv.find(arg => arg.startsWith('--baseline-root='));
 const root = flag ? path.resolve(flag.slice('--baseline-root='.length)) : repo;
@@ -70,7 +71,7 @@ async function fixture({ newTarget = false, legacy = false, legacyPrompt = false
     const pb = names(provider, ['PLAYBOOK_INPUT_TYPES', 'PLAYBOOK_REQUIRES', 'PLAYBOOK_SERVICES', 'PLAYBOOK_REUSE_OPEN'], constBlock) + '\n' + names(provider, ['normalizePlaybookReuse', 'playbookReuseTemplate', 'normalizePlaybook']);
     const workspace = functionBlock(shared('03aa-thread-workspace.js'), 'createThreadWorkspace') + '\nconst ThreadWorkspace = createThreadWorkspace({});';
     const source = workspace + '\n' + constants + '\n' + names(boot, ['RUYI_EVENT_SUBSCRIBERS', 'RUYI_EVENTS'], constBlock) + '\n' + functionBlock(boot, 'runKeyedChain')
-      + '\n' + functionBlock(shared('01-config.js'), 'readFileTail') + '\n' + methods + '\n' + calendar + '\n' + pb + '\n' + functionBlock(core, 'stewardAssemblePlaybookPrompt')
+      + '\n' + functionBlock(shared('01-config.js'), 'readFileTail') + '\n' + storageReadSource(shared('01-config.js')) + '\n' + methods + '\n' + calendar + '\n' + pb + '\n' + functionBlock(core, 'stewardAssemblePlaybookPrompt')
       + '\nconst sessionMetaPatchNow = (id, patch) => patch;\n' + scheduler + '\n' + collector + '\nStewardHooks.normalizePlaybook=normalizePlaybook; SchedulerHooks.onSchedulerNotice=async row=>__notices.push(row); schedulerClockNow=()=>__now;';
     context.__notices = notices; context.__now = now;
     api = vm.runInContext(source + '\n({saveSession,readSessionHeadText,updateSessionMeta,schedulerRuntime,normalizePlaybook,normalizeSchedulerTask,schedulerOccurrenceSnapshot,occurrenceKey,schedulerSaveTasks,schedulerAppendFire,schedulerLoad,schedulerRecover,schedulerReadFireRows,schedulerMergeRuns,schedulerFiresPath,schedulerTasksPath,schedulerFireOnce,schedulerRunNow,handleSchedulerApiRoutes,schedulerBindPlaybookBody,schedulerNormalizePlaybookPayload,schedulerRestorePersistedState,schedulerPermissionModeFor,schedulerTaskAdmission,schedulerTaskPayload,schedulerReadTasksFile,sessionSchedulerTurnReceipt,nextFireAt,missedOccurrence,collect:stewardCollectSessionTurn})', context, { timeout: 2000 });

@@ -13,7 +13,7 @@ const { getFreePort } = require(fromRepo('dev-harness/free-port.js'));
 const { startFakeProvider, textFrames, toolCallFrames } = require(fromRepo('dev-harness/lib/fake-openai-provider.js'));
 const { FAKE_BOT_ENV, qqWire, feishuWire, feishuEvent } = require(fromRepo('dev-harness/lib/external-bot-fixtures.js'));
 const { assertThat, platformText, findView, assertStagedPage } = require('./journey-contract.cjs');
-const { assertSameDirectory } = require('./sealed-observer.cjs');
+const { assertSameDirectory } = require('../same-directory');
 const { assertRunCoordinates, assertCompleteRun, inspectSealedRunBytes } = require('./sealed-run-contract.cjs');
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 // Caller caps, not product performance claims. Original request cap is 45s;
@@ -162,7 +162,13 @@ function scriptModel(work, { output, io = fs } = {}) {
       return textFrames('C2_NATIVE_TOOL_COMPLETE');
     } catch (error) { errors.push(error.message); throw error; }
   }
-  return { handler, requests, received, errors, held,
+  // The steward looks into its inbox (a waiting question, a failed run) whenever it gets to it. Such a turn is no
+  // effect of the step under test, so a count of effects leaves it out.
+  const asked = () => requests.filter(body => {
+    const content = (body?.messages || []).findLast(row => row.role === 'user')?.content;
+    return !/^\[(?:收件箱|Inbox)\] /.test(typeof content === 'string' ? content : JSON.stringify(content ?? ''));
+  });
+  return { handler, requests, asked, received, errors, held,
     expectForge(value) { if (expected) throw Error('forge expectation already owned'); expected = value; },
     finishForge(value) { if (expected !== value) throw Error('forge expectation owner changed'); expected = null; },
     release: kind => { held.get(kind)?.(); held.delete(kind); } };
@@ -440,72 +446,78 @@ async function createActualFixture(options = {}) {
       decodedItems: state.items.length, decodedJournalRows: rows.length, forbiddenStrings: forbidden.length };
   };
   const readRun = async (sid, runId) => { const r = await request('GET', '/api/agent-runs/' + runId + '?sessionId=' + sid); assertThat(r.status === 200 && r.json?.run, 'original run reader'); return r.json.run; };
-  const assertSealedRun = async (sid, runId, forbidden, { coldRestart = false, requiredPlaintext } = {}) => {
+  const runFile = (sid, runId) => { assertRunCoordinates(sid, runId); return path.join(data, 'agent-runs', sid, runId + '.json'); };
+  const storedRun = (sid, runId) => options.sealed ? observation('run', sid, runId) : JSON.parse(fs.readFileSync(runFile(sid, runId), 'utf8'));
+  const readRunBytes = (sid, runId) => {
+    const file = runFile(sid, runId), before = fs.lstatSync(file, { bigint: true });
+    assertThat(before.isFile() && !before.isSymbolicLink() && before.nlink === 1n && before.ino > 0n, 'run snapshot is an original single-link regular file');
+    const canonical = fs.realpathSync.native(file), fold = value => process.platform === 'win32' ? value.toLowerCase() : value;
+    // The home without a browser may lie below a short Windows name (RUNNER~1); the encrypted root is always canonical.
+    if (options.sealed) assert.equal(fold(canonical), fold(file), 'run snapshot has no path alias');
+    const bytes = fs.readFileSync(file), after = fs.lstatSync(file, { bigint: true });
+    for (const key of ['dev', 'ino', 'size', 'mtimeNs', 'ctimeNs', 'nlink']) assert.equal(after[key], before[key], 'run snapshot changed while observing physical bytes');
+    return bytes;
+  };
+  const finishedRun = async (sid, runId, witnesses) => {
+    assertThat(Array.isArray(witnesses) && witnesses.length >= 2
+      && witnesses.every(value => typeof value === 'string' && value.length > 0), 'explicit source/result plaintext witnesses required');
+    const run = await wait(async () => {
+      const value = await readRun(sid, runId);
+      return value.live !== true && value.status === 'succeeded' && value;
+    }, 'finished pool leaves original live map before its snapshot is observed');
+    assertThat(run.persistenceDegraded !== true, 'finished run persistence is not degraded');
+    const text = JSON.stringify(run);
+    for (const witness of witnesses) assertThat(text.includes(witness), 'source/result witness is present in the complete logical run');
+    return run;
+  };
+  // A finished run stays the same over a real restart, over HTTP and in its file, and nothing runs or is sent again.
+  const assertColdRun = async (sid, runId, witnesses) => {
+    const expected = await finishedRun(sid, runId, witnesses), raw = readRunBytes(sid, runId);
+    assertCompleteRun(expected, await storedRun(sid, runId), sid, runId);
+    const original = server, previous = JSON.parse(fs.readFileSync(path.join(home, 'runtime.json'), 'utf8'));
+    assertThat(original?.pid === previous.pid && previous.token === token && previous.overlayId, 'held pre-cold server matches its published runtime');
+    const journalBytes = fs.readFileSync(journalFile(sid)), queueBytes = fs.readFileSync(ledgerFile());
+    const effects = { model: model.asked().length, outbound: outbound.length };
+    await stop();
+    const closed = facts().actors.find(row => row.pid === original.pid);
+    assertThat(closed?.exit && closed.close, 'old held server has actual exit and close before pool cold spawn');
+    await start();
+    const current = JSON.parse(fs.readFileSync(path.join(home, 'runtime.json'), 'utf8'));
+    const health = await request('GET', '/health', undefined, { admin: false });
+    assertThat(server !== original && server.pid === current.pid && current.pid !== previous.pid
+      && current.overlayId !== previous.overlayId && current.token !== previous.token && health.status === 200
+      && health.json?.overlayId === current.overlayId, 'new actual serve boot on the same selected home');
+    const cold = await readRun(sid, runId);
+    assertCompleteRun(expected, cold, sid, runId);
+    assertCompleteRun(cold, await storedRun(sid, runId), sid, runId);
+    assert.deepEqual(readRunBytes(sid, runId), raw, 'actual cold serve preserves the exact run snapshot bytes');
+    assert.deepEqual(fs.readFileSync(journalFile(sid)), journalBytes, 'pool cold read has no extra intervention phase');
+    assert.deepEqual(fs.readFileSync(ledgerFile()), queueBytes, 'pool cold read has no extra queue state');
+    assert.deepEqual({ model: model.asked().length, outbound: outbound.length }, effects, 'cold snapshot verification never re-executes or sends');
+    if (options.sealed) assertThat(!fs.existsSync(path.join(home, 'agent-runs', sid, runId + '.json')), 'cold run reader has no stable-base fallback');
+    return { previousPid: previous.pid, pid: current.pid, previousOverlayId: previous.overlayId,
+      overlayId: current.overlayId, oldHeldExit: closed.exit, oldHeldClose: closed.close,
+      status: 'complete-run-exact-after-actual-cold-serve', nodeCount: expected.nodes.length, fullRunUnchanged: true, bytesUnchanged: true,
+      queueAndJournalUnchanged: true, modelAndOutboundUnchanged: true };
+  };
+  const assertSealedRun = async (sid, runId, forbidden, requiredPlaintext) => {
     assertThat(options.sealed, 'sealed run assertion must not silently accept OFF');
-    assertThat(Array.isArray(requiredPlaintext) && requiredPlaintext.length >= 2
-      && requiredPlaintext.every(value => typeof value === 'string' && value.length > 0), 'explicit source/result plaintext witnesses required');
-    assertRunCoordinates(sid, runId);
-    const file = path.join(data, 'agent-runs', sid, runId + '.json');
-    const readBytes = () => {
-      const before = fs.lstatSync(file, { bigint: true });
-      assertThat(before.isFile() && !before.isSymbolicLink() && before.nlink === 1n && before.ino > 0n, 'run snapshot is an original single-link regular file');
-      const canonical = fs.realpathSync.native(file), fold = value => process.platform === 'win32' ? value.toLowerCase() : value;
-      assert.equal(fold(canonical), fold(file), 'run snapshot has no path alias');
-      const bytes = fs.readFileSync(file), after = fs.lstatSync(file, { bigint: true });
-      for (const key of ['dev', 'ino', 'size', 'mtimeNs', 'ctimeNs', 'nlink']) assert.equal(after[key], before[key], 'run snapshot changed while observing physical bytes');
-      return bytes;
-    };
-    const expected = await wait(async () => {
-      const run = await readRun(sid, runId);
-      return run.live !== true && run.status === 'succeeded' && run;
-    }, 'finished pool leaves original live map before sealed snapshot observation');
-    assertThat(expected.persistenceDegraded !== true, 'finished run persistence is not degraded');
-    const plain = JSON.stringify(expected);
-    for (const text of requiredPlaintext) assertThat(plain.includes(text), 'source/result witness is present in the complete logical run');
+    const expected = await finishedRun(sid, runId, requiredPlaintext);
     assertThat(Array.isArray(forbidden), 'explicit forbidden strings required');
-    const canaries = [...forbidden, ...requiredPlaintext];
-    const raw = readBytes(), observed = await observation('run', sid, runId);
-    assertCompleteRun(expected, observed, sid, runId);
-    assert.deepEqual(readBytes(), raw, 'independent production read does not rewrite the run snapshot');
+    const raw = readRunBytes(sid, runId);
+    assertCompleteRun(expected, await storedRun(sid, runId), sid, runId);
+    assert.deepEqual(readRunBytes(sid, runId), raw, 'independent production read does not rewrite the run snapshot');
     const keyHeader = JSON.parse(fs.readFileSync(path.join(data, 'work-data-key-v1.json'), 'utf8'));
-    const physical = inspectSealedRunBytes(raw, { sid, runId, instanceId: keyHeader.instanceId, forbidden: canaries });
+    const physical = inspectSealedRunBytes(raw, { sid, runId, instanceId: keyHeader.instanceId, forbidden: [...forbidden, ...requiredPlaintext] });
     assertThat(!fs.existsSync(path.join(home, 'agent-runs', sid, runId + '.json')), 'run has no plaintext fallback in the stable control base');
-    const result = { mode: 'encrypted', reader: 'independent process readAgentRunSnapshot(strict), outside active-run map',
+    return { mode: 'encrypted', reader: 'independent process readAgentRunSnapshot(strict), outside active-run map',
       observerInitialization: 'original fixture seed before execution; the snapshot read occurs after run settlement',
-      physical, logicalSha256: require('node:crypto').createHash('sha256').update(plain).digest('hex'),
-      status: expected.status, nodeCount: expected.nodes.length, requiredPlaintextWitnesses: requiredPlaintext.length, coldRestart: null };
-    if (coldRestart) {
-      const original = server, previous = JSON.parse(fs.readFileSync(path.join(home, 'runtime.json'), 'utf8'));
-      assertThat(original?.pid === previous.pid && previous.token === token && previous.overlayId, 'held pre-cold server matches its published runtime');
-      const journalBytes = fs.readFileSync(journalFile(sid)), queueBytes = fs.readFileSync(ledgerFile());
-      const effects = { model: model.requests.length, outbound: outbound.length };
-      await stop();
-      const closed = facts().actors.find(row => row.pid === original.pid);
-      assertThat(closed?.exit && closed.close, 'old held server has actual exit and close before pool cold spawn');
-      await start();
-      const current = JSON.parse(fs.readFileSync(path.join(home, 'runtime.json'), 'utf8'));
-      const health = await request('GET', '/health', undefined, { admin: false });
-      assertThat(server !== original && server.pid === current.pid && current.pid !== previous.pid
-        && current.overlayId !== previous.overlayId && current.token !== previous.token && health.status === 200
-        && health.json?.overlayId === current.overlayId, 'new actual serve boot on the same selected home');
-      const cold = await readRun(sid, runId);
-      assertCompleteRun(expected, cold, sid, runId);
-      assertCompleteRun(cold, await observation('run', sid, runId), sid, runId);
-      assert.deepEqual(readBytes(), raw, 'actual cold serve and isolated production reader preserve exact run ciphertext');
-      assert.deepEqual(fs.readFileSync(journalFile(sid)), journalBytes, 'pool cold read has no extra intervention phase');
-      assert.deepEqual(fs.readFileSync(ledgerFile()), queueBytes, 'pool cold read has no extra queue state');
-      assert.deepEqual({ model: model.requests.length, outbound: outbound.length }, effects, 'cold snapshot verification never re-executes or sends');
-      assertThat(!fs.existsSync(path.join(home, 'agent-runs', sid, runId + '.json')), 'cold run reader has no stable-base fallback');
-      result.coldRestart = { previousPid: previous.pid, pid: current.pid, previousOverlayId: previous.overlayId,
-        overlayId: current.overlayId, oldHeldExit: closed.exit, oldHeldClose: closed.close,
-        status: 'complete-run-exact-after-actual-cold-serve', fullRunUnchanged: true, ciphertextUnchanged: true,
-        queueAndJournalUnchanged: true, modelAndOutboundUnchanged: true };
-    }
-    return result;
+      physical, logicalSha256: require('node:crypto').createHash('sha256').update(JSON.stringify(expected)).digest('hex'),
+      status: expected.status, nodeCount: expected.nodes.length, requiredPlaintextWitnesses: requiredPlaintext.length };
   };
   const launch = async (sid, nodes, poolPolicy = 'off') => { const r = await request('POST', '/api/agent-workflow/launch', { token, sessionId: sid, nodes, poolPolicy, async: true }); assertThat(r.status === 200 && r.json?.runId, 'original workflow launch: ' + r.text); return r.json.runId; };
   return { get home() { return home; }, get work() { return work; }, get data() { return data; }, get port() { return port; }, get token() { return token; }, get server() { return server; }, sealed: !!options.sealed, output: options.output, browser, model, outbound, tokenRequests, stderr,
-    request, configure, connection, wire, callback, nextId, items, item, delivered, settledCallback, sent, command, offer, createSession, stream, pending, journalFile, ledgerFile, journal, ledger, assertSealed, assertSealedRun, readRun, launch, start, stop, close, faultDir, bounded, wait,
+    request, configure, connection, wire, callback, nextId, items, item, delivered, settledCallback, sent, command, offer, createSession, stream, pending, journalFile, ledgerFile, journal, ledger, assertSealed, assertSealedRun, assertColdRun, readRun, launch, start, stop, close, faultDir, bounded, wait,
     setFault: spec => fs.writeFileSync(path.join(faultDir, 'fault.json'), JSON.stringify(spec)),
     clearFault: () => { try { fs.unlinkSync(path.join(faultDir, 'fault.json')); } catch (error) { if (error.code !== 'ENOENT') throw error; } },
     evidence: facts,

@@ -1986,6 +1986,7 @@
   "toast.rewindStopTurn": "请先停止当前回合再回溯",
   "toast.roleSaveFail": "角色保存失败：{{p1}}",
   "toast.roleSaved": "Agent 角色已保存",
+  "toast.rolesNotLoaded": "还没有读到当前项目的角色，所以没有保存。请先点「刷新」，再改一次。",
   "toast.rolesLoadFail": "角色库加载失败：{{p1}}",
   "toast.rollbackDone": "已回撤：{{p1}}",
   "toast.rollbackFail": "回撤失败：{{p1}}",
@@ -7874,4 +7875,8 @@
   ,"settings.toolbox.rules.licenceWeights": "模型许可：{{licences}}。"
   ,"settings.toolbox.rules.licenceUnknown": "它没有写明许可。"
   ,"settings.toolbox.rules.faults": "登记里有写得不对、没有生效的地方：{{fields}}。"
+  ,"error.code.storageReadFailed": "现在读不了 {{file}}，可能有别的程序正开着它。这一步没有完成，这个文件也没有改动；请过一会儿再试。"
+  ,"error.code.storageFileDamaged": "{{file}} 里有写错的地方，读不懂。为了不盖掉里面原有的内容，没有保存；请先改好这个文件，再保存一次。"
+  ,"error.code.storageDeleteFailed": "删不掉 {{file}}，可能有别的程序正开着它。请先关掉那个程序，再删一次。"
+  ,"error.code.skillsListUnreadable": "技能列表现在读不出来，这条线程选的技能没有改动；请过一会儿再试。"
 }

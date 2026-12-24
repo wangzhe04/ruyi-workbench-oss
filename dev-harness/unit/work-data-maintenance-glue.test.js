@@ -128,7 +128,7 @@ const clearContext=(owner,extra={})=>{
   startWorkbenchServe:()=>{throw Error('serve forbidden');},
   installIntegration:()=>{throw Error('install forbidden');},startMcp:()=>{throw Error('mcp forbidden');},
   ...extra};
- const fn=vm.runInNewContext(parse+'\n'+functionBlock(main,'clearBootRootPreference')+'\n'+functionBlock(main,'main')+'\nmain;',context);
+ const fn=vm.runInNewContext(parse+'\n'+functionBlock(main,'clearBootRootPreference')+'\n'+functionBlock(main,'bootRootFolderLease')+'\n'+functionBlock(main,'main')+'\nmain;',context);
  return {fn,context,calls,lines};
 };
 const clearOwner=({present=true,remove=null}={})=>{
@@ -179,7 +179,7 @@ test('doctor --clear-boot-root asks the 13au seam before refusing a missing owne
   WorkDataRuntimeHost:{installRootPreference:()=>{calls.push('install');hooks.rootPreference=owner;return owner;}},
   withSelectedWorkDataRoot:()=>{throw Error('root acquisition forbidden');},doctor:()=>{throw Error('ordinary doctor forbidden');},
   startWorkbenchServe:()=>{throw Error('serve forbidden');}};
- const fn=vm.runInNewContext(parse+'\n'+functionBlock(main,'clearBootRootPreference')+'\n'+functionBlock(main,'main')+'\nmain;',context);
+ const fn=vm.runInNewContext(parse+'\n'+functionBlock(main,'clearBootRootPreference')+'\n'+functionBlock(main,'bootRootFolderLease')+'\n'+functionBlock(main,'main')+'\nmain;',context);
  await fn();
  assert.deepEqual(calls,['install','inspect'],'the idempotent seam runs before the refusal path');
  assert.deepEqual(lines,['boot-root preference: absent']);
@@ -204,7 +204,7 @@ test('doctor --clear-boot-root drives the real 13aw owner against the real home 
    resultId:'a'.repeat(48),resultSha256:'c'.repeat(64),createdAt:'2026-10-28T00:00:00.000Z'},null);
  assert.equal(fs.existsSync(file),true);
 
- const lines=[],fn=vm.runInNewContext(functionBlock(main,'clearBootRootPreference')+'\nclearBootRootPreference;',
+ const lines=[],fn=vm.runInNewContext(functionBlock(main,'clearBootRootPreference')+'\n'+functionBlock(main,'bootRootFolderLease')+'\nclearBootRootPreference;',
    {console:{log:line=>lines.push(line)},WorkDataMaintenanceRuntimeHooks:{rootPreference:owner}});
  await fn();
  assert.equal(fs.existsSync(file),false,'the real record is deleted once');

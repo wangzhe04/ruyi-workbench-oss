@@ -2803,10 +2803,14 @@ async function readProjectAgentRoles(cwd, opts = {}) {
   }
   try {
     const st = await fsp.stat(file); if (!st.isFile() || st.size > 512 * 1024) return [];
-    const parsed = safeJsonParse(await fsp.readFile(file, 'utf8'), null);
+    const parsed = opts.forEdit ? await readJsonForUpdate(file, projectRolesShape, { damaged: 'refuse' }) || null : safeJsonParse(await readForUpdate(file), null);
     const rawRoles = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.roles) ? parsed.roles : []);
     return rawRoles.map(r => normalizeAgentRole(r, { source: 'project' })).filter(Boolean).slice(0, 32);
-  } catch { return []; }
+  } catch (error) {
+    // forEdit:设置页的编辑器整份存回。读不了却显示成「没有角色」,下一次保存就把原来的全盖掉。
+    if (opts.forEdit && isStorageFailure(error)) throw error;
+    return [];
+  }
 }
 function parseSimpleYamlValue(value) {
   const s = String(value || '').trim();
@@ -2865,8 +2869,11 @@ async function projectCwdDirectoryFailure(cwd) {
   try { if ((await fsp.stat(path.resolve(String(cwd || '')))).isDirectory()) return null; } catch { /* 不存在:同样按「不是目录」答 */ }
   return apiFailure('project.cwd_not_directory', {}, '工作文件夹不存在或不是目录,无法保存项目级配置', 400);
 }
+const projectRolesShape = value => Array.isArray(value) || typeof value === 'object' && (value.roles === undefined || Array.isArray(value.roles));
 async function saveProjectAgentRoles(cwd, roles) {
   const file = projectAgentRoleFile(cwd), dir = path.dirname(file);
+  // 这份文件在用户的项目里,多半是手写的:写错了读不懂时不许盖掉(编辑器此刻显示的是空)。
+  await readJsonForUpdate(file, projectRolesShape, { damaged: 'refuse' });
   await fsp.mkdir(dir, { recursive: true });
   const payload = { schemaVersion: 1, roles: roles.map(r => normalizeAgentRole(r, { source: 'project' })).filter(Boolean).slice(0, 32) };
   await atomicWriteJson(file, payload);   // 25.1 收编

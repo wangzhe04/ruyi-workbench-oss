@@ -12,7 +12,7 @@
     "public/js/steward-drawer.js#createStewardDrawer": 1322,
     "public/js/steward-settings.js#createStewardSettingsDomain": 1301,
     "public/js/chat-render-primitives.js#createChatRenderPrimitives": 1203,
-    "src/13-http-router.js#handleApi": 1147,
+    "src/13-http-router.js#handleApi": 1141,
     "public/js/navigation-controls.js#createNavigationControlsDomain": 1022,
     "src/09-workflow.js#runAgentWorkflow": 1002,
     "public/js/workbench.js#createWorkbenchDomain": 988,

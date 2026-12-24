@@ -6232,6 +6232,69 @@ async function readFileTail(file, maxBytes) {
   } finally { if (fh) await fh.close().catch(() => {}); }
 }
 
+// 3.3「读 → 改 → 写回」的共同规则:【读失败是错误,绝不当成空】。修前十几处把「这一刻读不了」当成「里面什么都没有」,
+// 接着把新的一条写回去:原来的内容没了,还回 ok:true。现在只有三种结果:
+//   · 没有这个文件(或是空文件)→ undefined,调用方从空的开始;
+//   · 这一刻读不了(别的程序开着它)→ 等一小会儿再读几次,还不行就抛 storage.read_failed:这次不保存,原来的一个字节都没动;
+//   · 读得到但内容坏了 → 程序自己的文件先原样另存一份 .corrupt 再从空的开始;用户自己写的文件(damaged:'refuse')抛
+//     storage.file_damaged,请他先改好 —— 多一个逗号就丢掉其余全部内容,另存一份也太重了。
+// 只给人看的读取(列表、面板)不归这条管:读不到时照旧显示成空,因为它不会写回去。
+// read:正文怎么读,缺省直接读文件;走存储适配器的传它自己的 read。work_data_* 是存储层自己的错误,原样往上抛。
+const STORAGE_READ_TRANSIENT = new Set(['EBUSY', 'EPERM', 'EACCES', 'EMFILE', 'ENFILE', 'EAGAIN']);
+const STORAGE_FAILURES = Object.freeze({
+  'storage.read_failed': [503, name => `现在读不了 ${name}，可能有别的程序正开着它。这一步没有完成，这个文件也没有改动；请过一会儿再试。`],
+  'storage.file_damaged': [409, name => `${name} 里有写错的地方，读不懂。为了不盖掉里面原有的内容，没有保存；请先改好这个文件，再保存一次。`],
+  'storage.delete_failed': [409, name => `删不掉 ${name}，可能有别的程序正开着它。请先关掉那个程序，再删一次。`],
+});
+function storageFailure(code, file, cause) {
+  const name = path.basename(String(file || '')), [statusCode, text] = STORAGE_FAILURES[code];
+  return Object.assign(new Error(text(name)), { code, apiCode: code, apiParams: { file: name }, statusCode, cause });
+}
+const isStorageFailure = error => String((error && error.code) || '').startsWith('storage.');
+async function readForUpdate(file, read = () => fsp.readFile(file, 'utf8')) {
+  for (let attempt = 0; ; attempt++) {
+    try { return await read(); }
+    catch (error) {
+      const code = String((error && error.code) || '');
+      if (code === 'ENOENT') return undefined;
+      if (code.startsWith('work_data') || isStorageFailure(error)) throw error;
+      if (!STORAGE_READ_TRANSIENT.has(code) || attempt >= 4) throw storageFailure('storage.read_failed', file, error);
+      await new Promise(resolve => setTimeout(resolve, 20 + attempt * 40));
+    }
+  }
+}
+// 坏文件原样另存一份。早先存过的那份不盖掉:内容一样就用它,不一样就另起一个名字(后面的数字由内容算出来,同一份坏内容读多少次都只有一份)。
+// 存不下来就抛 —— 没有留底不许覆盖。
+async function keepDamagedCopy(file) {
+  const temp = file + '.' + process.pid + '.' + crypto.randomBytes(4).toString('hex') + '.tmp';
+  try {
+    const bytes = await fsp.readFile(file), same = name => fsp.readFile(name).then(kept => kept.equals(bytes), error => { if (error.code === 'ENOENT') return null; throw error; });
+    let copy = file + '.corrupt', there = await same(copy);
+    if (there === false) { copy += '-' + parseInt(crypto.createHash('sha256').update(bytes).digest('hex').slice(0, 12), 16); there = await same(copy); }
+    if (there) return copy;
+    await fsp.writeFile(temp, bytes, { flag: 'wx' });
+    for (let attempt = 0; ; attempt++) { try { await fsp.rename(temp, copy); break; } catch (error) { if (!STORAGE_READ_TRANSIENT.has(error.code) || attempt >= 6) throw error; await new Promise(resolve => setTimeout(resolve, 20 + attempt * 40)); } }   // 刚写下的文件常被杀毒软件拿住一下
+    return copy;
+  } catch (error) {
+    await fsp.unlink(temp).catch(() => {});
+    throw storageFailure('storage.read_failed', file, error);
+  }
+}
+// 这份内容要彻底删掉时(删会话),它的坏副本一起删。
+async function dropDamagedCopies(file) {
+  const base = path.basename(file) + '.corrupt';
+  for (const name of await fsp.readdir(path.dirname(file)).catch(() => [])) if (name.startsWith(base)) await fsp.unlink(path.join(path.dirname(file), name)).catch(() => {});
+}
+async function readJsonForUpdate(file, valid, { read, damaged = 'copy' } = {}) {
+  const body = await readForUpdate(file, read);
+  if (body === undefined || !String(body).trim()) return undefined;
+  const value = safeJsonParse(String(body), null);
+  if (value !== null && valid(value)) return value;
+  if (damaged === 'refuse') throw storageFailure('storage.file_damaged', file);
+  await keepDamagedCopy(file);
+  return undefined;
+}
+
 // ── 103c: composable lifecycle for small durable JSON state ──────────────────
 // This is deliberately narrower than a database abstraction. NDJSON append logs, session v2 bodies,
 // exit-time synchronous snapshots and externally-owned files keep their dedicated protocols. The helper
@@ -6898,12 +6961,11 @@ async function syncClaudeCliSettings(config) {
     let prevSyncedThinking = null;
     let prevSyncedDefaultMode = null;
     let prevDefaultModePrior = null;
-    try {
-      const sc = safeJsonParse(await fsp.readFile(sidecarPath, 'utf8'), null);
-      if (sc && typeof sc.model === 'string') prevSyncedModel = sc.model;
-      if (sc && typeof sc.maxThinkingTokens === 'string') prevSyncedThinking = sc.maxThinkingTokens;
-      if (sc && typeof sc.defaultMode === 'string') { prevSyncedDefaultMode = sc.defaultMode; prevDefaultModePrior = typeof sc.defaultModePrior === 'string' ? sc.defaultModePrior : null; }
-    } catch { /* no sidecar yet */ }
+    // 这份记录决定哪些值是我们写的、可以撤回。读不了就整次跳过(外层 catch):当成「没有记录」会把它重写成别的归属。
+    const sc = await readJsonForUpdate(sidecarPath, value => typeof value === 'object' && !Array.isArray(value));
+    if (sc && typeof sc.model === 'string') prevSyncedModel = sc.model;
+    if (sc && typeof sc.maxThinkingTokens === 'string') prevSyncedThinking = sc.maxThinkingTokens;
+    if (sc && typeof sc.defaultMode === 'string') { prevSyncedDefaultMode = sc.defaultMode; prevDefaultModePrior = typeof sc.defaultModePrior === 'string' ? sc.defaultModePrior : null; }
     const permsNow = (settings.permissions && typeof settings.permissions === 'object' && !Array.isArray(settings.permissions)) ? settings.permissions : null;
     const currentDefaultMode = permsNow && typeof permsNow.defaultMode === 'string' ? permsNow.defaultMode : null;
     const ownsDefaultMode = prevSyncedDefaultMode !== null && currentDefaultMode === prevSyncedDefaultMode;
@@ -7126,8 +7188,8 @@ async function syncMcpServersToKimiNow(config, kimiDir) {
     }
     const current = read.value;
     if (!current.mcpServers || typeof current.mcpServers !== 'object' || Array.isArray(current.mcpServers)) current.mcpServers = {};
-    let ownership = { managedIds: [], previous: {} };
-    try { ownership = { ...ownership, ...(safeJsonParse(await fsp.readFile(sidecar, 'utf8'), {}) || {}) }; } catch { /* first sync */ }
+    // 哪些条目是我们写进去的、接管前用户原来写的是什么。读不了就整次跳过(外层 catch):当成空的,用户原来的条目就再也还不回去了。
+    const ownership = { managedIds: [], previous: {}, ...await readJsonForUpdate(sidecar, value => typeof value === 'object' && !Array.isArray(value)) };
     if (!Array.isArray(ownership.managedIds)) ownership.managedIds = [];
     if (!ownership.previous || typeof ownership.previous !== 'object') ownership.previous = {};
     let generatedServers = {};
@@ -8609,7 +8671,7 @@ function send(res, response) {
 
 function sendError(res, err) {
   const status = err.statusCode || 500;
-  send(res, apiFailure(err.apiCode || 'api.internal_error', {}, err.message || String(err), status));
+  send(res, apiFailure(err.apiCode || 'api.internal_error', err.apiParams || {}, err.message || String(err), status));
 }
 
 function contentTypeFor(file) {
@@ -10751,7 +10813,10 @@ const WorkDataStore = ((fsp, pathModule) => {
       // quarantine:true mirrors DurableJsonStore's default (keep a .corrupt copy for forensics);
       // quarantine:false leaves the file untouched so the next write replaces it. The copy is
       // size-aware because a cacheless store can hit the same bad file several times in one request.
-      if (host.quarantine === true) {
+      // quarantine:function keeps the copy itself (01 keepDamagedCopy: never over an earlier, different copy). When it cannot,
+      // the read fails: a writer must not replace the only copy.
+      if (typeof host.quarantine === 'function') await host.quarantine(file());
+      else if (host.quarantine === true) {
         try {
           const target = file(), copy = target + '.corrupt';
           const [stat, prev] = await Promise.all([fsp.stat(target), fsp.stat(copy).catch(() => null)]);
@@ -10786,7 +10851,7 @@ const WorkDataStore = ((fsp, pathModule) => {
       try { rawText = plainBytes ? plainBytes.toString('utf8') : await fsp.readFile(target, 'utf8'); }
       catch (error) { if (error && error.code === 'ENOENT') return fallback(); throw error; }
       let parsed;
-      try { parsed = JSON.parse(rawText); } catch (error) {
+      try { parsed = JSON.parse(rawText.replace(/^\uFEFF/, '')); } catch (error) {   // saved with Notepad: a byte order mark is no damage
         if (/"workData"\s*:\s*3\b/.test(rawText)) fail('chunked_unsupported');
         if (containerMarker(rawText)) fail('corrupt');
         return await corrupt(error);   // legacy "invalid means empty" contract for plaintext only
@@ -11331,6 +11396,10 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
   const fail = suffix => { throw Object.assign(new Error('work_data_journal.' + suffix), { code: 'work_data_journal.' + suffix, apiCode: 'work_data_journal.' + suffix, statusCode: 503 }); };
   const stampOf = stat => stat ? [stat.size, stat.mtimeNs, stat.ctimeNs, stat.dev, stat.ino].join('|') : 'missing';
   const volumeAndFile = stamp => stamp.split('|').slice(3).join('|');
+  // A plain file that only became longer: somebody (mostly this program itself, writing the log) added rows behind the part that is
+  // being read, and that part is what it was. Refusing it made one reading in five of a busy log fail. Writers still compare exactly.
+  const sameOrLonger = (before, now) => now === before || before !== 'missing' && now !== 'missing'
+    && volumeAndFile(before) === volumeAndFile(now) && Number(now.split('|')[0]) > Number(before.split('|')[0]);
   const fileStamp = async file => {
     try { return stampOf(await fsp.stat(file, { bigint: true })); }
     catch (error) { if (error.code === 'ENOENT') return 'missing'; throw error; }
@@ -11353,6 +11422,27 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
     const head = await part(0), tail = head && await part(size - length);
     return tail ? { head, tail } : null;
   }
+  // The first `size` bytes are what they were when `edges` was taken: nothing happened to the file, or it is a plain one that only became
+  // longer and still begins and ends (at `size`) with the same bytes. A file that was written anew meanwhile is refused.
+  const stillThere = async (handle, file, stamp, size, edges, strict) => {
+    const now = [stampOf(await handle.stat({ bigint: true })), await fileStamp(file)];
+    if (now.every(value => value === stamp)) return true;
+    if (strict || !now.every(value => sameOrLonger(stamp, value))) return false;
+    const again = await edgesOf(handle, size);
+    return !!again && !!edges && again.head.equals(edges.head) && again.tail.equals(edges.tail);
+  };
+  // After a failed plain append: take away what it left, but only when that is a beginning of these very rows. Another process of the
+  // program (an MCP child) may have added a row to the same log meanwhile; that one stays.
+  const takeBack = async (file, from, rows) => {
+    const ours = Buffer.from(rows.join('\n') + '\n', 'utf8'), handle = await fsp.open(file, 'r');
+    let left; try { left = (await handle.stat()).size - from; if (left > 0 && left <= ours.length) left = (await readPart(handle, from, left)).equals(ours.subarray(0, left)) ? left : 0; else left = 0; } finally { await handle.close(); }
+    if (left) await fsp.truncate(file, from);
+  };
+  const readPart = async (handle, start, length) => {
+    const bytes = Buffer.alloc(length); let used = 0;
+    while (used < length) { const { bytesRead } = await handle.read(bytes, used, length - used, start + used); if (!bytesRead) break; used += bytesRead; }
+    return bytes.subarray(0, used);
+  };
   // The same for a path, but only while it still names the file with exactly this stamp.
   async function readEdges(file, stamp) {
     let handle;
@@ -11380,10 +11470,12 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
     try { handle = await fsp.open(file, 'r'); }
     catch (error) { if (error.code === 'ENOENT') return { count: 0, committedBytes: 0, tornBytes: 0, sealed: false, authStamp: '', stamp: 'missing' }; throw error; }
     try {
-      const stamp = stampOf(await handle.stat({ bigint: true })), buffer = Buffer.alloc(64 * 1024);
+      const stamp = stampOf(await handle.stat({ bigint: true })), buffer = Buffer.alloc(64 * 1024), size = Number(stamp.split('|')[0]); let left = size;
+      const edges = await edgesOf(handle, size);
       let probe = WorkDataRecords.lineProbe(), rowBytes = 0, count = 0, committedBytes = 0, sealed = false;
       for (;;) {
-        const { bytesRead } = await handle.read(buffer, 0, buffer.length, null); if (!bytesRead) break;
+        const { bytesRead } = await handle.read(buffer, 0, Math.min(buffer.length, left), null); if (!bytesRead) break;
+        left -= bytesRead;
         let start = 0;
         while (start < bytesRead) {
           const newline = buffer.indexOf(10, start), end = newline < 0 || newline >= bytesRead ? bytesRead : newline;
@@ -11397,7 +11489,7 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
         }
       }
       if (learned && !sealed && !rowBytes) learned.edges = await edgesOf(handle, committedBytes);
-      if (stampOf(await handle.stat({ bigint: true })) !== stamp || await fileStamp(file) !== stamp) fail('source_changed');
+      if (left || !await stillThere(handle, file, stamp, size, edges, sealed || probe.reserved())) fail('source_changed');
       return { count, committedBytes, tornBytes: rowBytes, tornReserved: probe.reserved(), sealed, authStamp: '', stamp };
     } finally { await handle.close(); }
   }
@@ -11435,13 +11527,17 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
     if (metadata.sealed && refuseSealed) fail('downgrade_refused');
     if (!visit && !sink && !metadata.sealed && !(includeTorn && metadata.tornReserved)) return metadata;
     if (includeTorn && metadata.tornReserved && metadata.tornBytes > MAX_CIPHER_RECORD_BYTES) fail('physical_record_limit');
-    if (await fileStamp(file) !== metadata.stamp) fail('source_changed');
+    const strict = metadata.sealed || metadata.tornReserved, seen = await fileStamp(file);
+    if (strict ? seen !== metadata.stamp : !sameOrLonger(metadata.stamp, seen)) fail('source_changed');
     if (metadata.stamp === 'missing') return metadata;
     const handle = await fsp.open(file, 'r'), buffer = Buffer.alloc(64 * 1024);
     let count = 0, committedBytes = 0, rowBytes = 0, authStamp = '', sealed = false, sealedTail = false, probe = WorkDataRecords.lineProbe();
+    const size = metadata.committedBytes + metadata.tornBytes; let left = size;   // only what the first pass has classified
     const digest = visit || digestSink ? cryptoApi.createHash('sha256') : null;
     const output = part => { if (digestSink && !visit) digest.update(part); sink(part); };
-    const emit = async (reserved, committed) => {
+    // `whole`: the row, when all of it is in the block that was just read. Fetching it from the disk once more, row by row, made reading
+    // a log of a thousand rows take a thousand disk accesses: many seconds on a busy computer.
+    const emit = async (reserved, committed, whole = null) => {
       let plain;
       if (reserved) {
         if (refuseSealed) fail('downgrade_refused');
@@ -11453,7 +11549,8 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
         await validateSealed(host, plain, count);
         if (!committed) sealedTail = true;
         sealed = true; authStamp = authority(credential);
-      } else if (visit) {
+      } else if (visit && whole) plain = whole.toString('utf8');
+      else if (visit) {
         // Full maintenance visitors preserve the old full-row legacy semantics.
         const parts = []; let used = 0;
         while (used < rowBytes) {
@@ -11466,6 +11563,7 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
       if (visit) { digest.update(plain, 'utf8'); if (committed) digest.update('\n'); await visit(plain, count, committed); }
       if (sink) {
         if (reserved) output(Buffer.from(plain, 'utf8'));
+        else if (whole) { if (whole.length) output(Buffer.from(whole)); }   // a copy: the block is used again
         else {
           let used = 0;
           while (used < rowBytes) {
@@ -11478,20 +11576,22 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
       }
     };
     try {
+      const edges = await edgesOf(handle, size);
       for (;;) {
-        const { bytesRead } = await handle.read(buffer, 0, buffer.length, null); if (!bytesRead) break;
+        const { bytesRead } = await handle.read(buffer, 0, Math.min(buffer.length, left), null); if (!bytesRead) break;
+        left -= bytesRead;
         let start = 0;
         while (start < bytesRead) {
           const newline = buffer.indexOf(10, start), end = newline < 0 || newline >= bytesRead ? bytesRead : newline;
           const part = buffer.subarray(start, end); probe.feed(part); rowBytes += part.length;
           if (probe.reserved() && rowBytes > MAX_CIPHER_RECORD_BYTES) fail('physical_record_limit');
           if (end === bytesRead) break;
-          await emit(probe.reserved(), true);
+          await emit(probe.reserved(), true, part.length === rowBytes ? part : null);
           count++; committedBytes += rowBytes + 1; rowBytes = 0; probe = WorkDataRecords.lineProbe(); start = end + 1;
         }
       }
       if (includeTorn && rowBytes) await emit(probe.reserved(), false);
-      if (stampOf(await handle.stat({ bigint: true })) !== metadata.stamp || await fileStamp(file) !== metadata.stamp) fail('source_changed');
+      if (left || !await stillThere(handle, file, metadata.stamp, size, edges, strict)) fail('source_changed');
       return { ...metadata, count, committedBytes, tornBytes: rowBytes, sealed, sealedTail, authStamp, digest: digest ? digest.digest('hex') : '' };
     } finally { await handle.close(); }
   }
@@ -11619,7 +11719,7 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
         }
       };
       const result = await scan(target, host, owner, visit, false, true, includeInvalidTorn, proof, sink, digestSink);
-      if (await fileStamp(target) !== before) fail('source_changed');
+      if (result.sealed || result.tornReserved ? await fileStamp(target) !== before : !sameOrLonger(before, await fileStamp(target))) fail('source_changed');
       const gate = recoveryGates.get(cacheKey); let recoveryTicket;
       // Only explicit full visitors can attest that the domain rebuilt all state.
       if (gate && visit) {
@@ -11634,11 +11734,14 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
     const readProof = async (fullBytes, tailBytes) => {
       const target = file(), result = await readWindow(fullBytes, tailBytes, null, false, null, null, true);
       const expected = { digest: result.digest, authStamp: result.authStamp, stamp: result.stamp };
-      const check = () => withOperation(async owner => {
-        if (file() !== target || await fileStamp(target) !== expected.stamp) fail('source_changed');
-        const current = await scan(target, host, owner, null, false, true, false, null, () => {}, true);
+      // A plain file may have become longer since: the same first part is read again. `exact` is for a caller that deletes the file.
+      const plain = !result.sealed && !result.tornReserved;
+      const check = ({ exact = false } = {}) => withOperation(async owner => {
+        const still = plain && !exact ? sameOrLonger : (a, b) => a === b;
+        if (file() !== target || !still(expected.stamp, await fileStamp(target))) fail('source_changed');
+        const current = await scan(target, host, owner, null, false, true, false, plain ? result : null, () => {}, true);
         if (current.digest !== expected.digest || current.authStamp !== expected.authStamp) fail('source_changed');
-        if (await fileStamp(target) !== expected.stamp) fail('source_changed');
+        if (!still(expected.stamp, await fileStamp(target))) fail('source_changed');
       });
       return { ...result, check };
     };
@@ -11692,7 +11795,11 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
         const before = state.committedBytes + state.tornBytes === 0 ? { count: 0, committedBytes: 0, tornBytes: 0, head: empty, tail: empty }
           : known && known.stamp === state.stamp ? known : null;
         plainFiles.delete(keyFor(target));   // a failed append leaves nothing remembered
-        await legacyAppend();
+        // Half a last row (power cut, full disk): cut it off, or the next row is welded to it and both are lost.
+        if (state.tornBytes) await fsp.truncate(target, state.committedBytes);
+        // A full disk may have taken the first rows of a batch. Take them back, or the next try writes them a second time.
+        try { await legacyAppend(); }
+        catch (error) { await takeBack(target, state.committedBytes, rows).catch(() => {}); throw error; }
         await learnAppend(target, before, rows, tip);
         return { sealed: false, authStamp: '' };
       }
@@ -17280,7 +17387,9 @@ function sessionHeadStore(id, metadata = {}) {
   });
 }
 const sessionHeadIsWorkDataError = error => String((error && error.code) || '').startsWith('work_data');
-async function readSessionHeadText(id) { return sessionHeadStore(id).read(); }
+async function readSessionHeadText(id) { return String(await sessionHeadStore(id).read()).replace(/^\uFEFF+/, ''); }   // 记事本存过的头(带 BOM,也许不止一个)照样是好头
+// 能当头用的:新格式的头,或者正文还写在里面的老文件。`null`、`{}` 这类虽是合法 JSON,却什么都没说。
+const sessionHeadUsable = value => Boolean(value && typeof value === 'object' && (Number(value.storageVersion) >= SESSION_STORAGE_VERSION || Array.isArray(value.messages)));
 const sessionFullTextHeadWriteSeq = new Map();
 const sessionFullTextHeadWrites = new Map();
 async function writeSessionHead(id, text) {
@@ -17461,9 +17570,10 @@ async function writeSessionNotes(id, markdown) {
     await atomicWriteJson(file, body);                    // 字符串直写,同 25.1 md 先例
   });
 }
-async function readSessionNotes(id) {
-  try { return await fsp.readFile(sessionNotesPath(id), 'utf8'); }
-  catch { return null; } // ENOENT 与其他读错同处理:notes 是旁车副本,缺文件不是错误
+// strict:马上要清空它的调用方(管家的新对话)用 —— 读不了就抛,不当成没有备注。
+async function readSessionNotes(id, { strict = false } = {}) {
+  try { return await readForUpdate(sessionNotesPath(id)) ?? null; }
+  catch (error) { if (strict) throw error; return null; } // 平常:notes 是旁车副本,缺文件、读不了都不是错误
 }
 
 // ── C2(61 号文):会话草稿本 sessions/<id>.scratchpad.json ──────────────────────────────────────
@@ -17692,15 +17802,19 @@ function normalizeMissionChangePayload(payload) {
 // fd.read 的 bytesRead,直接对整段已分配 buffer 取最后一字节 / lastIndexOf;若实际读到的字节数少于
 // 请求的 65536(stat 与 read 之间文件被截短等罕见竞态),就是在对未初始化/陈旧内存算截断点——而这个
 // 截断点会被拿去 fsp.truncate()。这里【一律按 bytesRead 定界】(不用 buf.length/请求的窗口大小),
-// 这就是修 bug 的那一步;尾窗起点 start 仍按原请求窗口(size - 65536)计算,与原逻辑一致。
+// 这就是修 bug 的那一步。
+// 3.3:先只看最后一个字节(平常每次追加只多读这一个字节);真有半行时窗口一直放大到看见上一行的行尾或文件开头 —— 修前
+// 只看 64 KiB,比它长的半行截完还剩前半截,下一行照样焊上去。
 async function repairMissionChangeTornTail(file) {
-  const TAIL = 65536;
-  const { buf, bytesRead, size } = await readFileTail(file, TAIL);
-  if (size <= 0 || !bytesRead) return; // 不存在(-1)/空文件(0)/尾窗读到 0 字节(无数据可判)
-  if (buf[bytesRead - 1] === 0x0a) return; // 按 bytesRead 定界:只看已实际读到的最后一个字节
-  const lastNl = buf.lastIndexOf(0x0a, bytesRead - 1); // 搜索起点同样钉在 bytesRead-1,不扫未读区
-  const start = Math.max(0, size - TAIL);
-  await fsp.truncate(file, lastNl === -1 ? start : start + lastNl + 1);
+  for (let window = 1; ; window = Math.max(65536, window * 8)) {
+    const { buf, bytesRead, size } = await readFileTail(file, window);
+    if (size <= 0 || !bytesRead) return; // 不存在(-1)/空文件(0)/尾窗读到 0 字节(无数据可判)
+    if (buf[bytesRead - 1] === 0x0a) return; // 按 bytesRead 定界:只看已实际读到的最后一个字节
+    const lastNl = buf.lastIndexOf(0x0a, bytesRead - 1), start = Math.max(0, size - window); // 搜索起点同样钉在 bytesRead-1,不扫未读区
+    if (lastNl === -1 && start > 0) continue;
+    await fsp.truncate(file, lastNl === -1 ? 0 : start + lastNl + 1);
+    return;
+  }
 }
 function appendMissionChangeRecord(sessionId, record) {
   const sid = String(sessionId || '');
@@ -19325,10 +19439,13 @@ async function listSessions() {
       let raw;
       try { raw = await readSessionHeadText(fileId); }
       catch (error) { if (sessionHeadIsWorkDataError(error)) throw error; continue; }   // ordinary transient I/O stays skippable; encrypted authority does not
-      const item = parseSessionHeadForIndex(raw, fileId);
+      let item = parseSessionHeadForIndex(raw, fileId);
+      // 2.x 会话刚转换完就断了电:头坏了,完整的旧文件还在旁边。进不了列表的会话用户没有地方点开,所以在这里就恢复(loadSessionDamagedHead)。
+      if (!item && all.includes(file + '.v1bak')) item = await loadSession(fileId).catch(() => null);
       let meta = null;
       if (item) { try { meta = sessionMeta(item); } catch { meta = null; } }
-      if (!meta) { badSeen.add(fileId); await noteSessionIndexBadHead(fileId); continue; }   // Ignore corrupt session files (记下,别让它拖死快路径)
+      // Ignore corrupt session files (记下,别让它拖死快路径)。旧文件还在旁边的不记:它这一刻读不了而已,下一次列表再试着恢复。
+      if (!meta) { badSeen.add(fileId); if (!all.includes(file + '.v1bak')) await noteSessionIndexBadHead(fileId); continue; }
       sessions.push(meta);
       if (sessionIndexRebuildScanHook) { try { await sessionIndexRebuildScanHook(String(item.id || '')); } catch { /* 测试钩子的异常不影响重建 */ } }
     }
@@ -19812,9 +19929,7 @@ async function deleteSession(id, { purgeAssociated = false } = {}) {
     fsp.unlink(bp.messages).catch(() => {}),
     fsp.unlink(bp.provider).catch(() => {}),
     fsp.unlink(sessionPath(id) + '.v1bak').catch(() => {}),
-    fsp.unlink(sessionPath(id) + '.corrupt').catch(() => {}),
-    fsp.unlink(bp.messages + '.corrupt').catch(() => {}),
-    fsp.unlink(bp.provider + '.corrupt').catch(() => {}),
+    ...[sessionPath(id), bp.messages, bp.provider].map(file => dropDamagedCopies(file)),
     fsp.unlink(bp.messages + '.prevbody').catch(() => {}),
     fsp.unlink(bp.provider + '.prevbody').catch(() => {}),
     fsp.unlink(interventionFilePath(id)).catch(() => {}),
@@ -21620,11 +21735,10 @@ async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null) {
   let parsed;
   try {
     parsed = JSON.parse(raw);
-  } catch {
-    await fsp.rename(sessionPath(id), sessionPath(id) + '.corrupt').catch(() => {});
-    return null;
-  }
+  } catch { return loadSessionDamagedHead(id); }
   if (Array.isArray(parsed)) return null; // sessions/index.json is an array, not a session; never load it as one
+  // 旧文件还在旁边时用它恢复:不然下面会把它当成一条空会话写回去,正文被清空,旧文件也在下一次打开时删掉。
+  if (!sessionHeadUsable(parsed)) { const restored = await loadSessionDamagedHead(id, true); if (restored !== undefined) return restored; }
   let legacy = true;
   const omitView = view === SESSION_LOAD_OMIT_PROVIDER;
   const lite = omitView && parsed && parsed.storageVersion === SESSION_STORAGE_VERSION
@@ -21642,7 +21756,6 @@ async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null) {
     const bp = sessionBodyPaths(id);
     // Prove an existing encrypted recovery artifact before any repair/retirement can touch it.
     const backupRecord = await readSessionV1BackupRecord(id);
-    if (backupRecord && backupRecord.unreadable) return null;
     // 缺席但头声明 0 行的正文按空正文读(见 sessionBodyAbsentAsEmpty);其余缺席照旧是 null,由下面的 bodyBad() 判坏。
     let msg = sessionBodyAbsentAsEmpty(await readSessionBodyFile(bp.messages), parsed.messageCount);
     let prov = sessionBodyAbsentAsEmpty(await readSessionBodyFile(bp.provider), parsed.providerHistoryCount);
@@ -21711,6 +21824,7 @@ async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null) {
       if (unreadable(msg) || unreadable(prov)) return null;   // hunt2-P3:同上,读不出来就不动手
     }
     if (bodyBad()) {
+      if (backupRecord && backupRecord.unreadable) return null;   // 要用旧文件时它这一刻读不了:什么都不动。正文好着就不关它的事(修前好好的会话也打不开)
       // 磁盘正文已不可信 → 先作废进程内镜像,否则 save 的快路径会拿旧 hash 往坏正文上 append。
       dropSessionBodyState(id);
       // 正文缺失/损坏 → 迁移备份回退(v1 原文重走迁移,等价于回到迁移前一刻)。
@@ -21871,19 +21985,23 @@ async function ensureSessionV1Backup(id) {
   const existing = await readSessionV1BackupRecord(id);
   if (existing && existing.unreadable) { if (sealing) throw existing.error; return; }
   if (existing) {
+    const whole = sessionV1BackupShape(safeJsonParse(existing.text, null), id);
     if (sealing) {
-      if (!sessionV1BackupShape(safeJsonParse(existing.text, null), id)) throw Object.assign(new Error('work_data_store.validate'), { code: 'work_data_store.validate', statusCode: 503 });
+      if (!whole) throw Object.assign(new Error('work_data_store.validate'), { code: 'work_data_store.validate', statusCode: 503 });
       const credential = await sessionArtifactCredential(); await credential.release();
     }
-    return; // The pristine backup is immutable, including an old plaintext migration artifact.
+    if (whole || sealing) return; // The pristine backup is immutable, including an old plaintext migration artifact.
   }
   if (!sealing) {
-    // OFF retains COPYFILE_EXCL and exact source bytes. A sealed legacy head cannot be copied as a
+    // OFF keeps the exact source bytes. A sealed legacy head cannot be copied as a
     // differently-bound backup or silently downgraded to plaintext without an explicit migration.
+    // 先写到旁边再改名:修前直接往最终的名字上拷,拷到一半进程没了,下一次启动就把那半份当成完整的备份。
+    // 那样留下的半份(existing 在、却不是一份完整的旧会话),趁旧文件还在,在这里重做。
     try {
       const raw = await fsp.readFile(sessionPath(id), 'utf8'), parsed = safeJsonParse(raw, null);
       if (parsed && typeof parsed === 'object' && Object.hasOwn(parsed, 'workData')) throw Object.assign(new Error('work_data_store.downgrade_refused'), { code: 'work_data_store.downgrade_refused', statusCode: 503 });
-      await fsp.copyFile(sessionPath(id), sessionV1BackupPath(id), fs.constants.COPYFILE_EXCL);
+      if (existing && !sessionV1BackupShape(parsed, id)) return;
+      await atomicWriteJson(sessionV1BackupPath(id), raw);
     } catch (error) { if (sessionHeadIsWorkDataError(error)) throw error; /* original OFF backup is best effort */ }
     return;
   }
@@ -21902,18 +22020,49 @@ async function ensureSessionV1Backup(id) {
     }
   } finally { await fsp.unlink(staged).catch(() => {}); }
 }
-async function loadSessionV1Backup(id, record) {
+// 头坏了(断电后整份是 0),而正文与头是分开写的。2.x 会话刚转换完、旧文件还在旁边时用旧文件恢复 —— 修前只有正文坏了才想到它,
+// 头坏了就整条隔离,完整的旧文件白白躺在旁边。旧文件或正文这一刻读不了:什么都不动,下次再来。
+// 有得恢复时坏头只抄一份、不挪走,由新头原子地替掉它:挪走之后写新头失败(磁盘满、进程没了),这条会话在盘上就没有头,再也不会被看见。
+// wellFormed:头是合法 JSON、只是不像一条会话。没有旧文件可用、也没说过话,就什么都不动、返回 undefined,照旧处理。
+async function loadSessionDamagedHead(id, wellFormed = false) {
+  const seenAt = sessionDiskWriteSeqOf(id), head = sessionPath(id), backup = await readSessionV1BackupRecord(id), bp = sessionBodyPaths(id);
+  if (backup && backup.unreadable) return null;
+  if (!backup || !sessionV1BackupShape(safeJsonParse(backup.text, null), id)) {
+    // 只有一句话都没有时才照旧当空会话打开:正文里有话,当空会话写回去就全没了。
+    if (wellFormed && !await fsp.stat(bp.messages).then(stat => stat.size > 0, error => error.code !== 'ENOENT')) return undefined;
+    await fsp.rename(head, head + '.corrupt').catch(() => {}); return null;
+  }
+  const bodies = [await readSessionBodyFile(bp.messages), await readSessionBodyFile(bp.provider)];
+  if (bodies.some(body => body && (body.unreadable || body.locked))) return null;
+  // 列表和打开可能同时撞上同一个坏头:先到的那个已经写好新头,就照常打开它。
+  // 判法与 loadSession 相同:它认不得的,这里也不能当成好头转回去,否则两边互相推、永远没有回答。
+  let now = null; try { now = JSON.parse(await readSessionHeadText(id)); } catch { /* 还是坏的 */ }
+  if (sessionHeadUsable(now)) return loadSession(id);
+  // 坏的头和坏的正文各留一份原样的:接下来的保存会把正文整份重写。
+  try { await keepDamagedCopy(head); for (const [n, file] of [bp.messages, bp.provider].entries()) if (bodies[n] && bodies[n].corrupt) await keepDamagedCopy(file); } catch { return null; }
+  // 留底的这一会儿里别人已经写好了(也许又说过话):用盘上的,不拿手里这份旧的盖回去。
+  if (sessionDiskWriteSeqOf(id) !== seenAt) return loadSession(id);
+  dropSessionBodyState(id);
+  return loadSessionV1Backup(id, backup, bodies, seenAt);
+}
+// bodies(只在头坏了的时候给):头是最后写的,正文里可能已经有转换之后说的话,哪一份长就用哪一份。旧文件里的回合数与接续位置跟着走 ——
+// 回合数不跟,下一问会和已经说过的一轮同号,撤回时一起被撤掉;接续位置不跟,下一回合会把转换之后的话再给模型抄一遍。
+async function loadSessionV1Backup(id, record, bodies = [], seenAt) {
   const backup = record === undefined ? await readSessionV1BackupRecord(id) : record;
   if (!backup || backup.unreadable) return null;
   const parsed = safeJsonParse(backup.text, null);
   if (!sessionV1BackupShape(parsed, id)) return null;
+  const longer = (body, own) => body && !body.corrupt && body.entries.length > (own || []).length ? body.entries : null;
+  const said = longer(bodies[0], parsed.messages), told = bodies[0] && !bodies[0].corrupt ? longer(bodies[1], parsed.providerHistory) : null;
+  if (said) { parsed.messages = said; parsed.turnSeq = said.reduce((high, m) => Math.max(high, Number(m?.turnSeq) || 0, Number(m?.turnSummary?.turnSeq) || 0), Number(parsed.turnSeq) || 0); }
+  if (told) { parsed.providerHistory = told; delete parsed.providerHistoryCursor; }
   const { session } = normalizeSession(parsed);
   if (session.id == null) session.id = id;
   Object.defineProperty(session, '__v1bakPending', { value: true, enumerable: false, configurable: true, writable: true });
-  await saveSession(session, { writer: 'load_v1bak_restore', keepUpdatedAt: true }).catch(error => {
+  const saved = await saveSession(session, { writer: 'load_v1bak_restore', keepUpdatedAt: true, ifUnwrittenSince: seenAt, tellSuperseded: true }).catch(error => {
     if (sessionHeadIsWorkDataError(error)) throw error;
   });
-  return session;
+  return saved && saved.superseded ? loadSession(id) : session;
 }
 
 // Atomic write: serialize to <id>.json.tmp then rename over the target. rename is atomic within a
@@ -22210,6 +22359,7 @@ async function saveSession(session, opts) {
         code: 'SESSION_STALE_SAVE', staleGen: dropped.staleGen, highWater: dropped.highWater,
       });
     }
+    if (opts && opts.tellSuperseded && dropped.superseded) return dropped;   // 盘上已经是别人后写的那份,手里这份别再用(loadSessionV1Backup)
     return session;
   }
   // PF2: queue the sidebar metadata index update (cheap sync Map.set; the write is debounced + coalesced). The
@@ -30639,7 +30789,7 @@ async function readWorkbenchLogFile(file, { tailBytes = Infinity, stable = false
     catch (error) { if (String(error?.code || '').startsWith('work_data')) throw auditLogError(error); throw error; }
   };
   const snapshot = await protect(() => stable ? journal.readProof(tailBytes, tailBytes) : journal.readWindow(tailBytes, tailBytes));
-  if (snapshot.check) { const check = snapshot.check; snapshot.check = () => protect(check); }
+  if (snapshot.check) { const check = snapshot.check; snapshot.check = options => protect(() => check(options)); }
   return snapshot;
 }
 
@@ -56183,6 +56333,7 @@ async function buildOpsMetrics(days) {
 //                        ~/.claude/projects 转录(见 sweepEngineTranscriptsStore 块注释的红线)。
 // ============================================================================
 const STORAGE_STEWARD = { sweeping: false, lastAt: null, lastResult: null };
+// 真跑完的(succeeded / partial)眼下不打包:一放开,每个人升级后第一次启动都要改写一大批旧文件。3.3 再放。
 const STORAGE_ARCHIVE_TERMINAL = new Set(['completed', 'failed', 'stopped', 'cancelled']);
 
 function normalizeStoragePolicy(raw) {
@@ -56278,7 +56429,7 @@ async function readStorageTrend() {
 }
 async function maybeRecordStorageTrend(stats) {
   try {
-    const trend = await readStorageTrend();
+    const trend = await readJsonForUpdate(storageTrendPath(), Array.isArray) || [];   // 读不了就这次不记(外层 catch),不拿一条新点盖掉整份历史
     const last = trend[trend.length - 1];
     if (last && Date.now() - Date.parse(last.ts) < STORAGE_TREND_MIN_GAP_MS) return;
     const stores = {};
@@ -56342,6 +56493,12 @@ async function buildMetricsPayload(config) {
   };
 }
 
+// 一处接一处地清:有一处清不掉(一天的日志里有一行认不出),其余照清;第一个错误留到最后照样报给调用方。
+async function sweepEach(rows, work) {
+  let failed = null;
+  for (const row of rows) { try { await work(row); } catch (error) { failed = failed || error; } }
+  if (failed) throw failed;
+}
 // logs 保留:workbench-YYYY-MM-DD.ndjson 按文件名日期与 cutoff 字典序比较(零填充日期可序)。
 async function sweepLogsStore(policy, result) {
   await flushWorkbenchLogs();
@@ -56349,9 +56506,9 @@ async function sweepLogsStore(policy, result) {
   const cutoff = new Date(Date.now() - keep * 86400000).toISOString().slice(0, 10);
   let files = [];
   try { files = await fsp.readdir(paths.logs); } catch { return; }
-  for (const f of files) {
+  await sweepEach(files, async f => {
     const m = /^workbench-(\d{4}-\d{2}-\d{2})\.ndjson$/.exec(f);
-    if (!m || m[1] >= cutoff) continue;
+    if (!m || m[1] >= cutoff) return;
     const p = path.join(paths.logs, f);
     // Deletion is a mutation: OFF sealed data and unresolved write recovery are
     // refused before the independent full authenticated retirement proof.
@@ -56359,14 +56516,16 @@ async function sweepLogsStore(policy, result) {
     // A retention decision never turns locked/tampered audit into successful GC.
     const proof = await readWorkbenchLogFile(p, { tailBytes: 0, stable: true });
     if (proof.sealedTail || proof.tornReserved) throw auditLogError({ code: 'work_data_journal.sealed_tail_uncommitted' });
-    const st = await fsp.stat(p).catch(() => null);
-    await proof.check();
+    await proof.check({ exact: true });
     // Recheck mutation admission after the read proof's awaits as well: readable
     // sealed bytes never grant an OFF deletion, including same-stat replacement.
     await workbenchAuditJournal(p).preflight(null, { complete: true });
-    try { await fsp.unlink(p); } catch { continue; }
-    if (st) { result.freedBytes += st.size; result.actions.push({ store: 'logs', action: 'delete', detail: f, bytes: st.size }); }
-  }
+    // 最后一眼:检查这一会儿里又有一行写进来(午夜前排着队的),这一天就留到下一次再清。
+    const st = await fsp.stat(p).catch(() => null);
+    if (!st || st.size !== proof.committedBytes + proof.tornBytes) return;
+    try { await fsp.unlink(p); } catch { return; }
+    result.freedBytes += st.size; result.actions.push({ store: 'logs', action: 'delete', detail: f, bytes: st.size });
+  });
 }
 
 // 终态 run 事件日志 gzip 归档:<runId>.events.ndjson → .events.ndjson.gz(tmp+rename 原子替换后再删原文;
@@ -56375,7 +56534,7 @@ async function sweepAgentRunEventsStore(policy, result) {
   const days = policy.agentRunEventsCompressDays;
   if (days <= 0) return;
   const cutoffMs = Date.now() - days * 86400000;
-  let sessionDirs = [];
+  let sessionDirs = [], failed = null;   // 有一个运行打包不了,其余照做;错误留到最后报
   try { sessionDirs = await fsp.readdir(paths.agentRuns, { withFileTypes: true }); } catch { return; }
   for (const dirent of sessionDirs) {
     if (!dirent.isDirectory() || !safeSessionId(dirent.name)) continue;
@@ -56385,19 +56544,20 @@ async function sweepAgentRunEventsStore(policy, result) {
     for (const f of files) {
       const m = /^(run_[A-Za-z0-9_-]+)\.json$/.exec(f);
       if (!m) continue;
+      // 正在退出或要开始备份:停在这里,下次启动接着打包,不让人等完一大批旧记录。
+      if (typeof WorkDataMaintenanceHooks !== 'undefined' && typeof WorkDataMaintenanceHooks.accepting === 'function' && !WorkDataMaintenanceHooks.accepting()) { if (failed) throw failed; return; }
       const runId = m[1];
       let run = null;
       try {
         if (typeof EventStreamHooks.readAgentRunSnapshot !== 'function') throw Object.assign(new Error('work_data_store.not_initialised'), { code: 'work_data_store.not_initialised', statusCode: 503 });
         run = await EventStreamHooks.readAgentRunSnapshot(dirent.name, runId);
-      } catch (error) { if (String(error && error.code || '').startsWith('work_data')) throw error; continue; }
+      } catch (error) { if (String(error && error.code || '').startsWith('work_data')) failed = failed || error; continue; }
       if (!run || !STORAGE_ARCHIVE_TERMINAL.has(String(run.status || ''))) continue;
       let basis = Date.parse(run.updatedAt || run.completedAt || '');
       if (!Number.isFinite(basis)) { const st = await fsp.stat(path.join(dir, f)).catch(() => null); basis = st ? st.mtimeMs : NaN; }
       if (!Number.isFinite(basis) || basis > cutoffMs) continue;
       const eventsFile = path.join(dir, `${runId}.events.ndjson`);
       const gzFile = eventsFile + '.gz';
-      const gzTmp = gzFile + '.tmp'; // 单一 tmp 名(tmp+rename 原子替换;崩溃留 .tmp 孤儿由 catch 清理)
       const st = await fsp.stat(eventsFile).catch(() => null);
       if (!st || st.size === 0) continue;
       try {
@@ -56406,9 +56566,10 @@ async function sweepAgentRunEventsStore(policy, result) {
         const gzSize = (await fsp.stat(gzFile).catch(() => null) || {}).size || 0;
         result.freedBytes += Math.max(0, st.size - gzSize);
         result.actions.push({ store: 'agentRuns', action: 'gzip', detail: `${dirent.name}/${runId}.events.ndjson`, bytes: Math.max(0, st.size - gzSize) });
-      } catch (error) { if (String(error && error.code || '').startsWith('work_data')) throw error; /* best-effort: 下次 sweep 重试 */ }
+      } catch (error) { if (String(error && error.code || '').startsWith('work_data')) failed = failed || error; /* best-effort: 下次 sweep 重试 */ }
     }
   }
+  if (failed) throw failed;
 }
 
 // webcache LRU:超上限按 mtime 删最旧(默认 0=不限,尊重"离线无价"设计,仅用户 opt-in 生效)。
@@ -56448,7 +56609,7 @@ function claudeProjectsRoot() {
 function claudeProjectDirKey(cwd) { return String(cwd || '').replace(/[^a-zA-Z0-9]/g, '-'); }
 const ENGINE_TRANSCRIPT_ID_RE = /^[A-Za-z0-9_-]{8,128}$/; // claude sessionId 形状(UUID/hex);脏值拒绝入账
 const engineTranscriptKnown = new Map(); // sessionId -> { cwd, firstSeen }
-let engineTranscriptLedgerLoaded = false;
+let engineTranscriptLedgerLoading = null;   // 第一次读的那个 promise:后来的调用一起等它,修前不等就往下走,拿着还没读完的空表写回去
 let engineTranscriptLedgerChain = Promise.resolve();
 function engineTranscriptLedgerPath() { return path.join(paths.data, 'engine-transcripts.json'); }
 // M3-2d: 转录账本接整文件适配器（purpose=cache / scope=global）。开关关时与旧 atomicWriteJson 字节一致。
@@ -56464,17 +56625,16 @@ const engineTranscriptLedgerStore = WorkDataStore.createJson({
   defaultValue: () => ({ version: 1, known: {} }),
   sanitize: value => ({ version: 1, known: (value && value.known && typeof value.known === 'object' && !Array.isArray(value.known)) ? value.known : {} }),
   validate: value => value.version === 1 && Boolean(value.known) && typeof value.known === 'object' && !Array.isArray(value.known),
-  quarantine: false,
+  quarantine: keepDamagedCopy,
   purpose: 'cache', scopeId: 'global', recordId: 'engine-transcript-index',
   keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
   writeJson: atomicWriteJson,
   enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true).catch(() => typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.mode ? WorkDataRootHooks.mode(false) : false),
 });
-async function engineTranscriptLedgerLoad() {
-  if (engineTranscriptLedgerLoaded) return;
-  engineTranscriptLedgerLoaded = true;
+function engineTranscriptLedgerLoad() { return engineTranscriptLedgerLoading || (engineTranscriptLedgerLoading = engineTranscriptLedgerRead()); }
+async function engineTranscriptLedgerRead() {
   try {
-    const raw = await engineTranscriptLedgerStore.read();
+    const raw = await readForUpdate(engineTranscriptLedgerPath(), () => engineTranscriptLedgerStore.read());
     const known = raw && raw.known;
     if (known && typeof known === 'object' && !Array.isArray(known)) {
       for (const [sid, meta] of Object.entries(known)) {
@@ -56483,8 +56643,9 @@ async function engineTranscriptLedgerLoad() {
       }
     }
   } catch (error) {
-    // 无账本/坏明文 → 空起步(保守:不认识的一律不碰)；解不开 → 空起步但冻结写入，别拿空账本覆盖密文。
+    // 无账本/坏明文 → 空起步(保守:不认识的一律不碰)；读不了、解不开 → 空起步但冻结写入，别拿空账本盖掉它。
     if (String((error && error.code) || '').startsWith('work_data')) engineTranscriptLedgerFrozen = true;
+    if (isStorageFailure(error)) { engineTranscriptLedgerLoading = null; throw error; }   // 只是此刻读不了:这一次不记,下一次从头再读
   }
 }
 async function engineTranscriptLedgerSave() {
@@ -56510,21 +56671,22 @@ async function recordEngineTranscript(claudeSessionId, cwd) {
 async function engineTranscriptCwd(claudeSessionId) {
   const sid = String(claudeSessionId || '').trim();
   if (!ENGINE_TRANSCRIPT_ID_RE.test(sid)) return '';
-  await engineTranscriptLedgerLoad();
+  await engineTranscriptLedgerLoad().catch(() => {});
   const meta = engineTranscriptKnown.get(sid);
   return String((meta && meta.cwd) || '');
 }
 // 活引用扫描:所有会话头(v2 头/legacy 全文都有 claudeSessionId 字段;头很小,全扫便宜)。
+// 有一个头读不出来,就说不准哪些记录还有人用:抛错,这一次一份也不删。修前读不出来算「没人用」,活着的会话的记录过了 30 天就被删掉,接不上原来的对话。
 async function collectLiveClaudeSessionIds() {
   const live = new Set();
   let files = [];
-  try { files = await fsp.readdir(paths.sessions); } catch { return live; }
+  try { files = await fsp.readdir(paths.sessions); } catch (error) { if (error.code === 'ENOENT') return live; throw storageFailure('storage.read_failed', paths.sessions, error); }
   for (const f of files) {
-    if (!f.endsWith('.json') || f === SESSION_INDEX_FILE) continue;
-    try {
-      const o = await readSessionHeadResilient(String(f).slice(0, -5));   // M3-2c: 开关开时先解密,否则密文头读不到
-      if (o && typeof o.claudeSessionId === 'string' && ENGINE_TRANSCRIPT_ID_RE.test(o.claudeSessionId)) live.add(o.claudeSessionId);
-    } catch { /* 单个坏文件不阻塞扫描 */ }
+    if (!f.endsWith('.json') || safeSessionId(f.slice(0, -5)) === null) continue;
+    const id = f.slice(0, -5), text = await readForUpdate(path.join(paths.sessions, f), () => readSessionHeadText(id)); if (text === undefined) continue;   // 刚删掉
+    // 写坏了的头也认:编号照样在文字里。整份都不剩的,那条会话反正接不上原来的记录了。
+    const head = safeJsonParse(text, null), found = head ? head.claudeSessionId : /"claudeSessionId"\s*:\s*"([A-Za-z0-9_-]{8,128})"/.exec(text)?.[1];
+    if (typeof found === 'string' && ENGINE_TRANSCRIPT_ID_RE.test(found)) live.add(found);
   }
   return live;
 }
@@ -56572,14 +56734,13 @@ async function storageSweep(policy, targets = null) {
   const result = { ok: true, freedBytes: 0, actions: [] };
   try {
     const p = normalizeStoragePolicy(policy);
-    const want = k => !targets || targets.has(k);
-    if (want('logs')) await sweepLogsStore(p, result);
-    if (want('agent-runs')) await sweepAgentRunEventsStore(p, result);
-    if (want('webcache')) await sweepWebcacheStore(p, result);
-    if (want('engine-transcripts')) await sweepEngineTranscriptsStore(p, result);
+    const stores = [['logs', sweepLogsStore], ['agent-runs', sweepAgentRunEventsStore], ['webcache', sweepWebcacheStore], ['engine-transcripts', sweepEngineTranscriptsStore]];
+    let failed = null;
+    await sweepEach(stores.filter(([name]) => !targets || targets.has(name)), ([, sweep]) => sweep(p, result)).catch(error => { failed = error; });
     STORAGE_STEWARD.lastAt = nowIso();
     STORAGE_STEWARD.lastResult = { freedBytes: result.freedBytes, actions: result.actions.length };
     if (result.actions.length) logEvent({ kind: 'storage_sweep', freedBytes: result.freedBytes, actions: result.actions.slice(0, 20) });
+    if (failed) throw failed;
   } finally { STORAGE_STEWARD.sweeping = false; }
   return result;
 }
@@ -56796,12 +56957,31 @@ async function readUserPlaybookText(fileName) {
   return userPlaybookStore(fileName).read();
 }
 
-// Read every *.json in a dir, normalize each; skip unreadable/invalid. Returns a Map<id, playbook>.
-async function readPlaybooksFromDir(dir) {
-  const out = new Map();
+// 用户自己放进来的文件,名字不一定等于里面写的 id。如意保存时写的总是 <id>.json,所以同一个 id 有两份时以它为准(排在最后 = 后写覆盖)。
+// 修前按目录里的先后:改完保存了,显示的还是旧的那一份。
+const ownFileOf = row => row.file.toLowerCase() === (row.value.id + '.json').toLowerCase();
+const ownFileLast = rows => rows.sort((a, b) => Number(ownFileOf(a)) - Number(ownFileOf(b)));
+// 删一份:只删列表里显示的那个文件;一份都没显示时(<id>.json 写坏了)才删 <id>.json。写着同一个 id 的别的文件(自己复制出来留底的,或者是另一份、只是没改 id)从没在列表里出现过:
+// 改个名字留着(不再以 .json 结尾,列表不读它),不删。先改名、后删,中途停下什么都没少。rows 是这个文件夹里读得懂的每一份,按 ownFileLast 排好。
+async function deleteOwnFile(dir, id, rows) {
+  const plain = name => process.platform === 'win32' ? name.toLowerCase() : name, mine = rows.filter(row => row.value.id === id).map(row => row.file), shown = mine[mine.length - 1];
+  const own = (await fsp.readdir(dir).catch(() => [])).filter(name => plain(name) === plain(id + '.json') && !rows.some(row => row.file === name && row.value.id !== id));
+  const gone = shown ? [shown] : own;
+  const step = (file, work) => work().then(() => 1, error => { if (error.code === 'ENOENT') return 0; throw storageFailure('storage.delete_failed', file, error); });
+  let done = 0;
+  for (const file of new Set([...mine, ...own])) if (!gone.includes(file)) {
+    let aside = file + '.removed'; for (let n = 2; await fsp.lstat(path.join(dir, aside)).then(() => true, () => false); n++) aside = file + '.removed-' + n;
+    done += await step(file, () => fsp.rename(path.join(dir, file), path.join(dir, aside)));
+  }
+  for (const file of gone) done += await step(file, () => fsp.unlink(path.join(dir, file)));
+  return done;
+}
+// Read every *.json in a dir, normalize each; skip unreadable/invalid.
+async function readPlaybookFiles(dir) {
+  const rows = [];
   const userFiles = path.resolve(dir) === path.resolve(paths.playbooks);
   let files = [];
-  try { files = await fsp.readdir(dir); } catch { return out; } // dir absent → empty
+  try { files = await fsp.readdir(dir); } catch { return rows; } // dir absent → empty
   for (const f of files) {
     if (!f.toLowerCase().endsWith('.json')) continue;
     try {
@@ -56813,16 +56993,17 @@ async function readPlaybooksFromDir(dir) {
         const buf = await fsp.readFile(path.join(dir, f));
         text = (buf[0] === 0xFF && buf[1] === 0xFE) ? buf.toString('utf16le') : buf.toString('utf8');
       }
-      const raw = safeJsonParse(text.replace(/^\uFEFF/, ''), null);
-      const pb = normalizePlaybook(raw);
-      if (pb) out.set(pb.id, pb);
+      const value = normalizePlaybook(safeJsonParse(text.replace(/^\uFEFF/, ''), null));
+      if (value) rows.push({ file: f, value });
     } catch (error) {
       if (String(error && error.code || '').startsWith('work_data')) throw error;
       /* skip unreadable/corrupt legacy records */
     }
   }
-  return out;
+  return ownFileLast(rows);
 }
+// Returns a Map<id, playbook>.
+async function readPlaybooksFromDir(dir) { return new Map((await readPlaybookFiles(dir)).map(row => [row.value.id, row.value])); }
 
 // Built-ins ∪ user (user id collisions OVERRIDE built-in). Returns an array; each entry carries `builtin`
 // (true when it came from resources/, and no同名 user override) so the DELETE route can refuse built-in删除.
@@ -56964,16 +57145,13 @@ async function saveUserPlaybook(pb) {
 async function deleteUserPlaybook(id) {
   const safe = String(id || '');
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(safe)) return { ok: false, error: 'invalid playbook id' };
-  const userFile = path.join(paths.playbooks, `${safe}.json`);
-  let hasUser = false;
-  try { await fsp.access(userFile); hasUser = true; } catch { hasUser = false; }
-  if (!hasUser) {
+  // 名字不一样、里面写着同一个 id 的文件也要让开(见 deleteOwnFile):修前那样的模板删不掉,或者删了自己那份、旧的又冒出来。
+  if (!await deleteOwnFile(paths.playbooks, safe, await readPlaybookFiles(paths.playbooks))) {
     // No user file — is it a built-in? Then refusing (built-ins不可删). Else genuinely not found.
     const builtins = await readPlaybooksFromDir(builtinPlaybooksDir());
     if (builtins.has(safe)) return { ok: false, builtin: true, error: '内置 playbook 不可删除' };
     return { ok: false, error: 'playbook not found' };
   }
-  await fsp.unlink(userFile).catch(() => {});
   return { ok: true, deleted: safe };
 }
 
@@ -64349,7 +64527,7 @@ const memoryUsageStore = WorkDataStore.createJson({
     return { ...(value && typeof value === 'object' ? value : {}), schema: 1, entries };
   },
   validate: value => value.schema === 1 && Boolean(value.entries) && typeof value.entries === 'object' && !Array.isArray(value.entries),
-  quarantine: false,
+  quarantine: keepDamagedCopy,   // 坏文件先另存一份,下一次记账才能盖掉它
   purpose: 'memory', scopeId: 'global', recordId: 'memory-usage',
   keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
   writeJson: atomicWriteJson,
@@ -64378,11 +64556,12 @@ function memoryReviewDue(entry, nowMs = Date.now()) {
   return Number.isFinite(ms) && ms <= nowMs;
 }
 
-async function readMemoryUsageState() {
-  try { return await memoryUsageStore.read(); }
+// update:读完要写回去(记一次使用、删一条、换键)。这时读不了是错误,不是空账 —— 修前一次读不了,全部条目的使用次数都归零。
+async function readMemoryUsageState({ update = false } = {}) {
+  try { return await (update ? readForUpdate(memoryUsageFile(), () => memoryUsageStore.read()) : memoryUsageStore.read()); }
   catch (error) {
     // 明文坏文件沿用旧契约（当空 + 诊断由适配器记）；加密类错误一律冒泡，绝不回空。
-    if (!String((error && error.code) || '').startsWith('work_data')) return { schema: 1, entries: {} };
+    if (!update && !String((error && error.code) || '').startsWith('work_data')) return { schema: 1, entries: {} };
     throw error;
   }
 }
@@ -64392,7 +64571,7 @@ async function touchMemoryUsage(entries, cwd, reason = 'relevant') {
   const items = (Array.isArray(entries) ? entries : []).filter(e => e && e.id);
   if (!items.length) return;
   const job = memoryUsageWriteChain.then(async () => {
-    const state = await readMemoryUsageState();
+    const state = await readMemoryUsageState({ update: true });
     const nowMs = Date.now(), now = new Date(nowMs).toISOString();
     let changed = false;
     for (const entry of items) {
@@ -64417,7 +64596,7 @@ async function touchMemoryUsage(entries, cwd, reason = 'relevant') {
 }
 async function mutateMemoryUsageState(mutator) {
   const job = memoryUsageWriteChain.then(async () => {
-    const state = await readMemoryUsageState();
+    const state = await readMemoryUsageState({ update: true });
     if (mutator(state.entries) === false) return;
     memoryUsageWriteGeneration++; try { await memoryUsageStore.write({ schema: 1, updatedAt: nowIso(), entries: state.entries }); } finally { memoryUsageWriteGeneration++; }
   }).catch(() => {});
@@ -64454,7 +64633,7 @@ async function writeMemoryMeta(dir, cwd) {
   try {
     const abs = path.resolve(String(cwd || ''));
     let createdAt = nowIso();
-    const prev = await readMemoryProjectMeta(dir);
+    const prev = safeJsonParse(await readForUpdate(path.join(dir, 'meta.json'), () => memoryProjectMetaStore(dir).read()), null);
     if (prev && prev.createdAt) createdAt = prev.createdAt;
     const meta = { path: abs, label: path.basename(abs) || abs, createdAt };
     await memoryProjectMetaStore(dir).write(JSON.stringify(meta, null, 2));
@@ -64695,10 +64874,11 @@ async function readMemoryItem(id, scope, cwd, opts = {}) {
   if (!SKILL_ID_RE.test(safe)) return { ok: false, error: 'invalid memory id' };
   const dir = scope === 'global' ? memoryGlobalDir() : memoryProjectDir(cwd);
   const file = path.join(dir, safe + '.md');
-  let raw = '';
-  try { raw = await memoryBodyStore(dir, safe).read(); } catch (error) { if (memoryBodyIsWorkDataError(error)) throw error; return { ok: false, missing: error.code === 'ENOENT', error: 'memory not found' }; }
+  // 读不了 ≠ 没有:别的程序正开着这条记忆时抛 storage.read_failed(01 readForUpdate),不回「记忆不存在」。
+  const raw = await readForUpdate(file, () => memoryBodyStore(dir, safe).read());
+  if (raw === undefined) return { ok: false, missing: true, error: 'memory not found' };
   const fm = parseFrontmatter(raw);
-  const body = raw.replace(/^---\s*\r?\n[\s\S]*?\r?\n---\s*\r?\n?/, '');
+  const body = raw.replace(/^\uFEFF/, '').replace(/^---\s*\r?\n[\s\S]*?\r?\n---\s*\r?\n?/, '');   // 记事本存过的开头带 BOM:修前整段头部都留在正文里
   const type = MEMORY_TYPES.has(fm.type) ? fm.type : 'reference';
   return { ok: true, memory: { id: safe, scope, name: fm.name || safe, description: fm.description || '', type, body,
     createdAt: fm.createdat || '', updatedAt: fm.updatedat || fm.createdat || '',
@@ -64738,7 +64918,9 @@ async function saveMemoryUnlocked(mem, cwd, opts = {}) {
   let createdAt = nowIso();
   let prevFm = {};
   let hadPrev = false;
-  try { const prev = await memoryBodyStore(dir, id).read(); prevFm = parseFrontmatter(prev); hadPrev = true; if (prevFm.createdat) createdAt = prevFm.createdat; } catch (error) { if (memoryBodyIsWorkDataError(error)) throw error; /* 新建 */ }
+  // 只有「文件不存在」才算新建。读不了就拒绝这次保存:修前当成新建,创建时间、核心、重要、过期日全部丢掉。
+  const prev = await readForUpdate(dest, () => memoryBodyStore(dir, id).read());
+  if (prev !== undefined) { prevFm = parseFrontmatter(prev); hadPrev = true; if (prevFm.createdat) createdAt = prevFm.createdat; }
   if (hadPrev && opts.createOnly) {
     const prior = await readMemoryItem(id, scope, cwd);
     if (prior.ok && prior.memory.sourceSessionId === m.sourceSessionId && prior.memory.name === name &&
@@ -64781,6 +64963,22 @@ async function saveMemoryUnlocked(mem, cwd, opts = {}) {
   return { ok: true, memory: { id, scope, name, description, type, file: dest, createdAt, updatedAt, core, coreSummary, importance, reviewAfter, expiresAt } };
 }
 
+// 「核心」「重要」、复核日、过期日的快捷操作:读原条目、只改这几项、正文原样存回,整段排在这条记忆的写链里。
+// 修前读在链外:点一下「核心」会把同一刻刚存下的正文盖回旧的。
+function patchMemoryMetadata(id, scope, cwd, patch) {
+  return runKeyedChain(memoryItemWriteChains, String(id || ''), async () => {
+    const item = await readMemoryItem(id, scope, cwd);
+    if (!item.ok) return { ...item, notFound: true };
+    const memory = { ...item.memory }, has = key => Object.prototype.hasOwnProperty.call(patch, key);
+    if (has('core')) memory.core = patch.core === true;
+    if (has('importance')) memory.importance = patch.importance === 'important' ? 'important' : 'normal';
+    if (has('reviewAfter')) memory.reviewAfter = patch.reviewAfter;
+    if (has('expiresAt')) memory.expiresAt = patch.expiresAt;
+    return saveMemoryUnlocked(memory, cwd);
+  });
+}
+
+const memoryUnlinkFailedText = error => `记忆文件删除失败(${(error && error.code) || 'UNKNOWN'}):文件可能正被其它程序占用或没有删除权限,请关闭占用它的程序后重试`;
 function deleteMemory(id, scope, cwd) {
   return runKeyedChain(memoryItemWriteChains, id, () => deleteMemoryUnlocked(id, scope, cwd));
 }
@@ -64798,10 +64996,7 @@ async function deleteMemoryUnlocked(id, scope, cwd) {
   try { await fsp.unlink(file); memoryLibraryWriteGeneration++; }
   catch (error) {
     memoryLibraryWriteGeneration++;
-    if (!(error && error.code === 'ENOENT')) {
-      const code = (error && error.code) || 'UNKNOWN';
-      return { ok: false, unlinkFailed: true, error: `记忆文件删除失败(${code}):文件可能正被其它程序占用或没有删除权限,请关闭占用它的程序后重试` };
-    }
+    if (!(error && error.code === 'ENOENT')) return { ok: false, unlinkFailed: true, error: memoryUnlinkFailedText(error) };
   }
   if (typeof MemorySemanticHooks !== 'undefined') MemorySemanticHooks.changed?.(cwd, memoryRetrievalKey({scope,id:safe}));
   await mutateMemoryUsageState(entries => { const key = scope === 'global' ? 'global:' + safe : 'project:' + projectKeyForCwd(cwd) + ':' + safe; if (!entries[key]) return false; delete entries[key]; });
@@ -64839,7 +65034,7 @@ async function moveMemoryScopeUnlocked(mem, fromScope, cwd, opts = {}) {
       error: `目标作用域(${toScope === 'global' ? '全局' : '当前项目'})里已经有同 id 的记忆(${id}),未移动` };
   }
   const oldKey = memoryUsageKey({ scope: from, id }, cwd), newKey = memoryUsageKey({ scope: toScope, id }, cwd);
-  const prevUsage = (await readMemoryUsageState()).entries[oldKey] || null;   // deleteMemory 会清掉旧键,先取走
+  const prevUsage = (await readMemoryUsageState({ update: true })).entries[oldKey] || null;   // deleteMemory 会清掉旧键,先取走
   const saved = resume ? dup : await saveMemoryUnlocked({ ...m, id, scope: toScope }, cwd, { ...opts, createdAt: src.memory.createdAt });
   if (!saved.ok) return saved;
   const removed = await deleteMemoryUnlocked(id, from, cwd);
@@ -64850,10 +65045,12 @@ async function moveMemoryScopeUnlocked(mem, fromScope, cwd, opts = {}) {
   if (prevUsage) await mutateMemoryUsageState(entries => { if (entries[newKey]) return false; entries[newKey] = prevUsage; });
   let relationsDropped = 0;
   try {
-    const rels = await readMemoryRelations(from, cwd);
-    const kept = rels.filter(r => r.from !== id && r.to !== id);
-    relationsDropped = rels.length - kept.length;
-    if (relationsDropped) await writeMemoryRelations(from, cwd, kept);
+    await updateMemoryRelations(from, cwd, async rels => {
+      const kept = rels.filter(r => r.from !== id && r.to !== id);
+      if (kept.length === rels.length) return;
+      await writeMemoryRelations(from, cwd, kept);
+      relationsDropped = rels.length - kept.length;
+    });
   } catch { /* 关系文件读写失败不阻断移动;残留的边会在维护建议里作为孤边列出 */ }
   return { ok: true, memory: saved.memory, moved: { from, to: toScope, relationsDropped, usageMoved: !!prevUsage } };
 }
@@ -64972,8 +65169,8 @@ function agentInstructionSources() {
 }
 function agentInstructionImportFile() { return path.join(paths.memory, '.agent-instructions-import-v1.json'); }
 // 架构还债批 2 B3:所有权 sidecar 走 DurableJsonStore(01),盘上字节与恢复口径与手写版逐字节相同:
-//   · 缺失 / 读不动 / 不是 JSON / 根不是对象 / schema 不是 1(含缺 schema)/ sources 不是普通对象 = 空表
-//     { schema:1, sources:{} };坏文件原样留着、不复制成 .corrupt(quarantine:false),不记事件;
+//   · 缺失 / 不是 JSON / 根不是对象 / schema 不是 1(含缺 schema)/ sources 不是普通对象 = 空表
+//     { schema:1, sources:{} };坏文件先另存一份(keepDamagedCopy),下一次写才能盖掉它;
 //   · 合格的文件原样读回(含 updatedAt 与任何多余的键),不缓存(每次同步都重读盘);
 //   · 写:mkdir memory 目录 + atomicWriteJson,形状固定 { schema, updatedAt, sources }。
 //   读-改-写的串行仍由 agentInstructionChain 负责(整段同步是一个临界区),store 自己的写链只是再串一层。
@@ -64981,7 +65178,7 @@ const agentInstructionImportStore = WorkDataStore.createJson({
   id: 'agent-instructions-import',
   file: () => agentInstructionImportFile(),
   schemaVersion: AGENT_INSTRUCTION_IMPORT_SCHEMA,
-  quarantine: false,
+  quarantine: keepDamagedCopy,
   defaultValue: () => ({ schema: AGENT_INSTRUCTION_IMPORT_SCHEMA, sources: {} }),
   sanitize: value => (value.schema === AGENT_INSTRUCTION_IMPORT_SCHEMA && value.sources && typeof value.sources === 'object' && !Array.isArray(value.sources)
     ? value : { schema: AGENT_INSTRUCTION_IMPORT_SCHEMA, sources: {} }),
@@ -65007,8 +65204,8 @@ function filterMemoryForNativeCli(entries, cliType) {
 }
 function sha256Hex(text) { return crypto.createHash('sha256').update(String(text), 'utf8').digest('hex'); }
 
-async function readAgentInstructionState() {
-  return agentInstructionImportStore.read();
+async function readAgentInstructionState() {   // 读完要写回去:读不了就抛,绝不拿空表盖掉「哪几条是导入来的」
+  return readForUpdate(agentInstructionImportFile(), () => agentInstructionImportStore.read());
 }
 async function writeAgentInstructionState(state) {
   await agentInstructionImportStore.write({ schema: AGENT_INSTRUCTION_IMPORT_SCHEMA, updatedAt: nowIso(), sources: state.sources });
@@ -65145,11 +65342,13 @@ async function removeAgentInstructionEntries(key, record, keepIds = []) {
   // 兜底:按 id 前缀把同来源的残留(上次写到一半的)也清掉。只动 agentmd-<key>- 开头的全局条目。
   try { for (const f of await fsp.readdir(memoryGlobalDir())) { const id = f.replace(/\.md$/i, ''); if (f.toLowerCase().endsWith('.md') && agentInstructionSourceKeyOf(id) === key) ids.add(id); } } catch { /* 目录还没有 */ }
   const keep = new Set(keepIds);
-  for (const id of ids) if (!keep.has(id)) await deleteMemory(id, 'global', '').catch(error => { if (memoryBodyIsWorkDataError(error)) throw error; });
+  let held = '';   // 正被别的程序占着、删不掉的:其余照删,最后报出来。当成删好了的话,那条记忆还在,却再也没有人管它
+  for (const id of ids) if (!keep.has(id)) { const done = await deleteMemory(id, 'global', '').catch(error => { if (memoryBodyIsWorkDataError(error)) throw error; }); if (done && done.unlinkFailed) held = held || id; }
+  if (held) throw storageFailure('storage.delete_failed', held + '.md');
   return ids.size;
 }
 
-async function writeAgentInstructionEntries(src, read, displayPath) {
+async function writeAgentInstructionEntries(src, read, displayPath, written = () => {}) {
   const importedAt = nowIso();
   const plan = planAgentInstructionEntries(src, read, displayPath);
   await fsp.mkdir(memoryGlobalDir(), { recursive: true });
@@ -65157,7 +65356,7 @@ async function writeAgentInstructionEntries(src, read, displayPath) {
   for (const entry of plan) {
     const content = renderAgentInstructionMemory(entry, src, read, importedAt);
     memoryLibraryWriteGeneration++; try { await memoryBodyStore(memoryGlobalDir(), entry.id).write(content); } finally { memoryLibraryWriteGeneration++; }
-    entries.push({ id: entry.id, hash: sha256Hex(content).slice(0, 32), core: entry.core });
+    entries.push({ id: entry.id, hash: sha256Hex(content).slice(0, 32), core: entry.core }); written(entries[entries.length - 1]);
   }
   return { importedAt, entries, skippedSensitive: plan.skippedSensitive || 0 };
 }
@@ -65166,8 +65365,9 @@ async function writeAgentInstructionEntries(src, read, displayPath) {
 async function inspectAgentInstructionEntries(record) {
   let missing = 0, modified = 0;
   for (const e of (record && Array.isArray(record.entries) ? record.entries : [])) {
-    let content = null;
-    try { content = await memoryBodyStore(memoryGlobalDir(), String(e.id)).read(); } catch (error) { if (memoryBodyIsWorkDataError(error)) throw error; missing++; continue; }
+    // 只有文件不在才算用户删了它;读不了就抛,这一次不判断 —— 修前一次占用就把整个来源记成「不要了」,名单也清空。
+    const content = await readForUpdate(path.join(memoryGlobalDir(), String(e.id) + '.md'), () => memoryBodyStore(memoryGlobalDir(), String(e.id)).read());
+    if (content === undefined) { missing++; continue; }
     if (sha256Hex(content).slice(0, 32) !== e.hash) modified++;
   }
   return { missing, modified };
@@ -65191,7 +65391,9 @@ async function syncAgentInstructionImportsUnlocked(opts) {
   const state = await readAgentInstructionState();
   let dirty = false;
   const out = [];
-  for (const src of agentInstructionSources()) {
+  const syncOne = async src => {
+    // 写到一半停下的来源:已经换成新内容的条目当场记账,否则下一次会把我们自己写的当成「用户改过」。
+    const noteEntry = entry => { const had = state.sources[src.key]; if (!had || had.dismissed || !Array.isArray(had.entries)) return; state.sources[src.key] = { ...had, entries: [...had.entries.filter(e => e.id !== entry.id), entry] }; dirty = true; };
     let record = state.sources[src.key] || null;
     const read = await readAgentInstructionSource(src);
     const file = read ? read.file : src.files[src.files.length - 1];
@@ -65203,14 +65405,14 @@ async function syncAgentInstructionImportsUnlocked(opts) {
       dirty = true;
       logEvent({ kind: 'agent_instructions_dismiss', source: src.key });
       out.push({ ...row, status: 'dismissed' });
-      continue;
+      return;
     }
     if (read && read.error) {
       out.push({ ...row, status: read.error === 'too-large' ? 'too-large' : 'absent', error: read.error });
-      continue;
+      return;
     }
     const forced = importKeys.has(src.key);
-    if (record && record.dismissed && !forced) { out.push({ ...row, status: read ? 'dismissed' : 'absent' }); continue; }
+    if (record && record.dismissed && !forced) { out.push({ ...row, status: read ? 'dismissed' : 'absent' }); return; }
     if (record && !record.dismissed && Array.isArray(record.entries) && record.entries.length && !forced) {
       const inspect = await inspectAgentInstructionEntries(record);
       if (inspect.missing) {
@@ -65219,7 +65421,7 @@ async function syncAgentInstructionImportsUnlocked(opts) {
         dirty = true;
         logEvent({ kind: 'agent_instructions_dismiss', source: src.key, reason: 'entry-deleted' });
         out.push({ ...row, status: read ? 'dismissed' : 'absent' });
-        continue;
+        return;
       }
       const userModified = inspect.modified > 0;
       const sourceChanged = Boolean(read && read.hash !== record.sourceHash);
@@ -65231,13 +65433,13 @@ async function syncAgentInstructionImportsUnlocked(opts) {
         if (!needsRescan) { record = { ...record, scanVersion: AGENT_INSTRUCTION_SCAN_VERSION }; state.sources[src.key] = record; dirty = true; }
       }
       if ((sourceChanged || needsRescan) && !userModified && auto) {
-        const written = await writeAgentInstructionEntries(src, read, displayPath);
+        const written = await writeAgentInstructionEntries(src, read, displayPath, noteEntry);
         await removeAgentInstructionEntries(src.key, record, written.entries.map(entry => entry.id));
         state.sources[src.key] = { key: src.key, file: read.file, sourceHash: read.hash, importedAt: written.importedAt, entries: written.entries, dismissed: false, skippedSensitive: written.skippedSensitive, scanVersion: AGENT_INSTRUCTION_SCAN_VERSION };
         dirty = true;
         logEvent({ kind: 'agent_instructions_import', source: src.key, entries: written.entries.length, reason: sourceChanged ? 'source-updated' : 'sensitive-rescan', skippedSensitive: written.skippedSensitive });
         out.push({ ...row, status: 'imported', entries: written.entries.length, coreEntries: written.entries.filter(e => e.core).length, importedAt: written.importedAt, sensitiveSkipped: written.skippedSensitive });
-        continue;
+        return;
       }
       if (Boolean(record.sourceChanged) !== sourceChanged || Boolean(record.userModified) !== userModified) {
         state.sources[src.key] = { ...record, sourceChanged, userModified };
@@ -65246,18 +65448,32 @@ async function syncAgentInstructionImportsUnlocked(opts) {
       out.push({ ...row, status: sourceChanged ? 'source-updated' : 'imported', entries: record.entries.length,
         coreEntries: record.entries.filter(e => e && e.core).length, importedAt: record.importedAt || '', userModified, sourceChanged, sourceMissing: !read,
         sensitiveSkipped: Math.max(0, Math.floor(Number(record.skippedSensitive) || 0)) });
-      continue;
+      return;
     }
-    if (!read) { out.push(row); continue; }
-    if ((!auto || src.autoImport === false) && !forced) { out.push({ ...row, status: 'importable', sensitiveSkipped: planAgentInstructionEntries(src, read, displayPath).skippedSensitive }); continue; }
-    const written = await writeAgentInstructionEntries(src, read, displayPath);
+    if (!read) { out.push(row); return; }
+    if ((!auto || src.autoImport === false) && !forced) { out.push({ ...row, status: 'importable', sensitiveSkipped: planAgentInstructionEntries(src, read, displayPath).skippedSensitive }); return; }
+    const written = await writeAgentInstructionEntries(src, read, displayPath, noteEntry);
     await removeAgentInstructionEntries(src.key, record, written.entries.map(entry => entry.id));
     state.sources[src.key] = { key: src.key, file: read.file, sourceHash: read.hash, importedAt: written.importedAt, entries: written.entries, dismissed: false, skippedSensitive: written.skippedSensitive, scanVersion: AGENT_INSTRUCTION_SCAN_VERSION };
     dirty = true;
     logEvent({ kind: 'agent_instructions_import', source: src.key, entries: written.entries.length, reason: forced ? 'explicit' : 'auto', skippedSensitive: written.skippedSensitive });
     out.push({ ...row, status: 'imported', entries: written.entries.length, coreEntries: written.entries.filter(e => e.core).length, importedAt: written.importedAt, sensitiveSkipped: written.skippedSensitive });
+  };
+  // 一个来源的条目此刻读不了:只有它这一次不动,别的照做,名单照样写回。修前一处读不了就整段停下,前面已经改好的来源没有记账,
+  // 下一次启动拿新条目对旧账,就把它当成「用户删了」或「用户改过」,从此不再跟着源文件更新。
+  let failed = null;   // 点了「导入 / 移除」的那一个没做成:别的照做、名单写回之后再报出来,不能让页面说「已导入」
+  for (const src of agentInstructionSources()) {
+    try { await syncOne(src); }
+    catch (error) {
+      if (String(error?.code || '').startsWith('work_data')) throw error;
+      if (importKeys.has(src.key) || dismissKeys.has(src.key)) failed = failed || error;
+      const record = state.sources[src.key], had = Boolean(record && !record.dismissed && Array.isArray(record.entries) && record.entries.length);
+      out.push({ key: src.key, tool: src.tool, label: src.label, nativeCli: src.nativeCli, file: src.files[src.files.length - 1], displayPath: tildePath(src.files[src.files.length - 1]), status: had ? 'imported' : 'importable', entries: had ? record.entries.length : 0, coreEntries: 0, importedAt: had ? record.importedAt || '' : '', userModified: false, sourceChanged: false, error: 'unreadable' });
+      logEvent({ kind: 'agent_instructions_unreadable', source: src.key, file: String(error?.apiParams?.file || ''), code: String(error?.cause?.code || error?.code || '') });
+    }
   }
   if (dirty) await writeAgentInstructionState(state);
+  if (failed) throw failed;
   return { ok: true, sources: out };
 }
 
@@ -66023,15 +66239,18 @@ async function proposeMemoryRelationRevoke(args, ctx) {
 }
 
 // 迁移一条项目记忆到当前 cwd 的项目组(C1:项目移动/改名后 projectKey 变,旧组记忆搬到新组)。移动文件。
-async function migrateMemory(id, fromKey, targetCwd) {
+function migrateMemory(id, fromKey, targetCwd) {
+  return runKeyedChain(memoryItemWriteChains, String(id || ''), () => migrateMemoryUnlocked(id, fromKey, targetCwd));
+}
+async function migrateMemoryUnlocked(id, fromKey, targetCwd) {
   const safe = String(id || '');
   if (!SKILL_ID_RE.test(safe)) return { ok: false, error: 'invalid memory id' };
   if (!/^[a-f0-9]{16}$/.test(String(fromKey || ''))) return { ok: false, error: 'invalid source project key' };
   const targetKey = projectKeyForCwd(targetCwd);
   if (targetKey === fromKey) return { ok: false, error: '该记忆已在当前项目组' };
   const srcFile = path.join(paths.memory, 'project', fromKey, safe + '.md');
-  let content = '';
-  try { content = await memoryBodyStore(path.dirname(srcFile), safe).read(); } catch (error) { if (memoryBodyIsWorkDataError(error)) throw error; return { ok: false, error: 'source memory not found' }; }
+  const content = await readForUpdate(srcFile, () => memoryBodyStore(path.dirname(srcFile), safe).read());
+  if (content === undefined) return { ok: false, error: 'source memory not found' };
   const destDir = memoryProjectDir(targetCwd);
   const dest = path.join(destDir, safe + '.md');
   // P2-4: 目标项目组已存在同名记忆 → 拒绝迁移(不覆盖、不删源),让用户先重命名或删除。探测在建目录前做,避免为
@@ -66040,7 +66259,13 @@ async function migrateMemory(id, fromKey, targetCwd) {
   try { await fsp.mkdir(destDir, { recursive: true }); } catch { /* 已存在 */ }
   await writeMemoryMeta(destDir, targetCwd);
   memoryLibraryWriteGeneration++; try { await memoryBodyStore(destDir, safe).write(content); } finally { memoryLibraryWriteGeneration++; }   // authenticate source, then rebind to the destination project
-  await fsp.unlink(srcFile).catch(() => {}).finally(() => { memoryLibraryWriteGeneration++; });
+  // 原件删不掉就把刚写的那份撤回(同 moveMemoryScope),如实回失败:修前照样回 ok:true,同一条记忆从此两处各一份。
+  const held = await fsp.unlink(srcFile).then(() => null, error => (error.code === 'ENOENT' ? null : error)).finally(() => { memoryLibraryWriteGeneration++; });
+  if (held) {
+    memoryLibraryWriteGeneration++;
+    await fsp.unlink(dest).catch(() => {}).finally(() => { memoryLibraryWriteGeneration++; });
+    return { ok: false, error: memoryUnlinkFailedText(held) };
+  }
   await mutateMemoryUsageState(entries => {
     const from = 'project:' + fromKey + ':' + safe, to = 'project:' + targetKey + ':' + safe;
     if (!entries[from]) return false;
@@ -66277,14 +66502,16 @@ async function readMemoryProposalState(sessionId) {
       // 密文的 base64 膨胀不计入明文容量；确认是容器后解封，再核对明文大小。
       if (!(await WorkDataStore.hasContainerMarker(file))) return { schema: 1, history: [] };
     }
-    const text = await memoryProposalStateStore(sessionId).read();
-    if (Buffer.byteLength(text, 'utf8') > MEMORY_PROPOSAL_STATE_MAX_BYTES) return { schema: 1, history: [] };
+    // 几乎每个读它的都要写回去,所以读不了就抛(01 readForUpdate):修前当成「没有卡片」,等着确认的那张卡和去重历史一起没了。
+    const text = await readForUpdate(file, () => memoryProposalStateStore(sessionId).read());
+    if (text === undefined || Buffer.byteLength(text, 'utf8') > MEMORY_PROPOSAL_STATE_MAX_BYTES) return { schema: 1, history: [] };
     const raw = safeJsonParse(text, null);
     if (!raw || typeof raw !== 'object') return { schema: 1, history: [] };
     return { schema: 1, lastEvaluatedTurn: Math.max(0, Number(raw.lastEvaluatedTurn) || 0), lastShownTurn: Math.max(0, Number(raw.lastShownTurn) || 0), current: raw.current && typeof raw.current === 'object' ? raw.current : null, history: Array.isArray(raw.history) ? raw.history.slice(-MEMORY_PROPOSAL_HISTORY_MAX) : [] };
   } catch (error) {
-    if (String(error && error.code || '').startsWith('work_data')) throw error;
-    return { schema: 1, history: [] };
+    if (memoryBodyIsWorkDataError(error) || isStorageFailure(error)) throw error;
+    if (error && error.code === 'ENOENT') return { schema: 1, history: [] };
+    throw storageFailure('storage.read_failed', file, error);
   }
 }
 
@@ -66464,7 +66691,8 @@ async function replayPendingMemoryProposal(sessionId) {
   const sid = safeSessionId(sessionId);
   if (!sid) return { ok: true, proposal: null, reason: 'invalid_session' };
   if (activeChildren.has(sid)) return { ok: true, proposal: null, reason: 'turn_active' };
-  const state = await readMemoryProposalState(sid);
+  // 只是把等着确认的卡片拿来看:这一刻读不了就先不显示,下次打开这条会话再拿。
+  const state = await readMemoryProposalState(sid).catch(error => { if (isStorageFailure(error)) return { current: null }; throw error; });
   const cur = state.current;
   if (!cur || cur.status !== 'pending' || !cur.proposal || typeof cur.proposal !== 'object') return { ok: true, proposal: null, reason: 'none_pending' };
   const session = await readSessionRouteHead(sid);
@@ -66534,7 +66762,7 @@ async function applyMemoryBatchProposal(sid, proposalId, cwd, accept, overrides)
     }
     await writeMemoryProposalState(sid, state);
   }
-  const failed = [];
+  const failed = [], notNow = error => { if (isStorageFailure(error)) return { ok: false, error: error.message }; throw error; };   // 这一条的文件此刻读不了:留在卡上,其余照做
   for (let index = 0; index < items.length; index++) {
     const item = items[index];
     if (!item || item.status !== 'pending' || !picked.has(index)) continue;
@@ -66542,7 +66770,7 @@ async function applyMemoryBatchProposal(sid, proposalId, cwd, accept, overrides)
     // 修前偏好/惯例默认进核心 = 每条新记忆默认每轮注入(150 号文 U13,用户确认非有意)。用户事后可在工具箱改。
     // 卡上每条都有作用域下拉与「加入核心」开关(overrides),前端只在用户改过时才传,所以这里的兜底必须与卡上画的默认相同。
     if (item.kind === 'memory_revise' || item.kind === 'memory_delete') {
-      const applied = await applyMemoryMaintenanceItem(item, cwd, sid, () => writeMemoryProposalState(sid, state));
+      const applied = await applyMemoryMaintenanceItem(item, cwd, sid, () => writeMemoryProposalState(sid, state)).catch(notNow);
       if (applied?.ok) {
         Object.assign(item, { status: 'saved', memoryId: item.targetId, memoryScope: item.newScope || item.targetScope, decidedAt: nowIso() });
         await writeMemoryProposalState(sid, state);
@@ -66552,7 +66780,8 @@ async function applyMemoryBatchProposal(sid, proposalId, cwd, accept, overrides)
     const scope = item.confirmedScope, core = item.confirmedCore;
     const id = 'mem_' + crypto.createHash('sha256').update(proposalId + '/' + index).digest('hex').slice(0, 24);
     const r = await saveMemory({ id, name: item.name, description: item.description, type: item.type, body: item.body,
-      scope, core, sourceSessionId: p.sourceSessionId || sid }, cwd, { createOnly: true });
+      scope, core, sourceSessionId: p.sourceSessionId || sid }, cwd, { createOnly: true })
+      .catch(notNow);
     if (r && r.ok) {
       Object.assign(item, { status: 'saved', memoryId: id, memoryScope: scope, savedCore: core, decidedAt: nowIso() });
       await writeMemoryProposalState(sid, state);
@@ -66950,17 +67179,23 @@ function memoryRelationsStore(scope, cwd) {
 }
 
 // 读一个 scope 的关系数组(空文件/不存在 -> [])。不做过滤,过滤由 listMemoryRelations 按 confirmed 分桶。
-async function readMemoryRelations(scope, cwd) {
+// update:读完要写回去(只由 updateMemoryRelations 用)。读不了就抛,坏文件先另存一份(01 readJsonForUpdate)。
+async function readMemoryRelations(scope, cwd, { update = false } = {}) {
   try {
-    const raw = await memoryRelationsStore(scope, cwd).read();
-    const arr = safeJsonParse(raw, null);
+    const read = () => memoryRelationsStore(scope, cwd).read();
+    const arr = update ? await readJsonForUpdate(memoryRelationsFile(scope, cwd), Array.isArray, { read }) : safeJsonParse(await read(), null);
     if (!Array.isArray(arr)) return [];
     return arr.filter(r => r && typeof r === 'object' && SKILL_ID_RE.test(r.id)
       && MEMORY_RELATION_TYPES.has(r.type) && SKILL_ID_RE.test(String(r.from)) && SKILL_ID_RE.test(String(r.to)));
   } catch (error) {
-    if (String(error && error.code || '').startsWith('work_data')) throw error;
+    if (update || memoryBodyIsWorkDataError(error)) throw error;
     return [];
   }
+}
+// 改关系边的唯一入口:同一份文件的「读 → 改 → 写回」一个接一个做。修前同时来三条,最后只剩一条。
+const memoryRelationChains = new Map();
+function updateMemoryRelations(scope, cwd, work) {
+  return runKeyedChain(memoryRelationChains, memoryRelationsFile(scope, cwd), async () => work(await readMemoryRelations(scope, cwd, { update: true })));
 }
 
 async function writeMemoryRelations(scope, cwd, arr) {
@@ -66997,7 +67232,10 @@ async function proposeMemoryRelation(rel, cwd, opts = {}) {
   const dir = scope === 'global' ? memoryGlobalDir() : memoryProjectDir(cwd);
   const reg = await readMemoryDir(dir, scope);
   if (!reg.has(from) || !reg.has(to)) return { ok: false, error: 'from 或 to 在目标 scope 内不存在(拒绝跨 scope 建边)' };
-  const all = await readMemoryRelations(scope, cwd);
+  return updateMemoryRelations(scope, cwd, all => addMemoryRelation(all, { ...r, type, from, to, scope }, cwd, opts));
+}
+async function addMemoryRelation(all, r, cwd, opts) {
+  const { type, from, to, scope } = r;
   if (all.length >= MEMORY_RELATION_CAP) return { ok: false, error: '该 scope 关系边已达上限 ' + MEMORY_RELATION_CAP + '(清理 pending 后重试)' };
   const dup = all.find(x => x.from === from && x.to === to && x.type === type);
   if (dup) return { ok: false, error: dup.confirmed ? '同形关系已确认,无需重复' : '同形关系已处于 pending', relation: dup };
@@ -67033,14 +67271,16 @@ async function proposeMemoryRelation(rel, cwd, opts = {}) {
 async function confirmMemoryRelation(id, cwd) {
   if (!SKILL_ID_RE.test(String(id || ''))) return { ok: false, error: '无效的关系 id' };
   for (const scope of ['project', 'global']) {
-    const all = await readMemoryRelations(scope, cwd);
-    const idx = all.findIndex(x => x.id === id);
-    if (idx < 0) continue;
-    if (all[idx].confirmed === true) return { ok: false, error: '该关系已确认', relation: all[idx] };
-    all[idx].confirmed = true; // 仅此一字段;其余忽略(防偷换)
-    await writeMemoryRelations(scope, cwd, all);
-    try { logEvent({ kind: 'memory_relation_confirm', id, scope }); } catch { /* 审计失败不阻断 */ }
-    return { ok: true, relation: all[idx] };
+    const done = await updateMemoryRelations(scope, cwd, async all => {
+      const idx = all.findIndex(x => x.id === id);
+      if (idx < 0) return null;
+      if (all[idx].confirmed === true) return { ok: false, error: '该关系已确认', relation: all[idx] };
+      all[idx].confirmed = true; // 仅此一字段;其余忽略(防偷换)
+      await writeMemoryRelations(scope, cwd, all);
+      try { logEvent({ kind: 'memory_relation_confirm', id, scope }); } catch { /* 审计失败不阻断 */ }
+      return { ok: true, relation: all[idx] };
+    });
+    if (done) return done;
   }
   return { ok: false, error: '关系不存在' };
 }
@@ -67049,13 +67289,15 @@ async function confirmMemoryRelation(id, cwd) {
 async function deleteMemoryRelation(id, cwd) {
   if (!SKILL_ID_RE.test(String(id || ''))) return { ok: false, error: '无效的关系 id' };
   for (const scope of ['project', 'global']) {
-    const all = await readMemoryRelations(scope, cwd);
-    const idx = all.findIndex(x => x.id === id);
-    if (idx < 0) continue;
-    const removed = all.splice(idx, 1)[0];
-    await writeMemoryRelations(scope, cwd, all);
-    try { logEvent({ kind: 'memory_relation_delete', id, scope, type: removed.type }); } catch { /* 审计失败不阻断 */ }
-    return { ok: true, relation: removed };
+    const done = await updateMemoryRelations(scope, cwd, async all => {
+      const idx = all.findIndex(x => x.id === id);
+      if (idx < 0) return null;
+      const removed = all.splice(idx, 1)[0];
+      await writeMemoryRelations(scope, cwd, all);
+      try { logEvent({ kind: 'memory_relation_delete', id, scope, type: removed.type }); } catch { /* 审计失败不阻断 */ }
+      return { ok: true, relation: removed };
+    });
+    if (done) return done;
   }
   return { ok: false, error: '关系不存在' };
 }
@@ -74648,10 +74890,14 @@ async function readProjectAgentRoles(cwd, opts = {}) {
   }
   try {
     const st = await fsp.stat(file); if (!st.isFile() || st.size > 512 * 1024) return [];
-    const parsed = safeJsonParse(await fsp.readFile(file, 'utf8'), null);
+    const parsed = opts.forEdit ? await readJsonForUpdate(file, projectRolesShape, { damaged: 'refuse' }) || null : safeJsonParse(await readForUpdate(file), null);
     const rawRoles = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.roles) ? parsed.roles : []);
     return rawRoles.map(r => normalizeAgentRole(r, { source: 'project' })).filter(Boolean).slice(0, 32);
-  } catch { return []; }
+  } catch (error) {
+    // forEdit:设置页的编辑器整份存回。读不了却显示成「没有角色」,下一次保存就把原来的全盖掉。
+    if (opts.forEdit && isStorageFailure(error)) throw error;
+    return [];
+  }
 }
 function parseSimpleYamlValue(value) {
   const s = String(value || '').trim();
@@ -74710,8 +74956,11 @@ async function projectCwdDirectoryFailure(cwd) {
   try { if ((await fsp.stat(path.resolve(String(cwd || '')))).isDirectory()) return null; } catch { /* 不存在:同样按「不是目录」答 */ }
   return apiFailure('project.cwd_not_directory', {}, '工作文件夹不存在或不是目录,无法保存项目级配置', 400);
 }
+const projectRolesShape = value => Array.isArray(value) || typeof value === 'object' && (value.roles === undefined || Array.isArray(value.roles));
 async function saveProjectAgentRoles(cwd, roles) {
   const file = projectAgentRoleFile(cwd), dir = path.dirname(file);
+  // 这份文件在用户的项目里,多半是手写的:写错了读不懂时不许盖掉(编辑器此刻显示的是空)。
+  await readJsonForUpdate(file, projectRolesShape, { damaged: 'refuse' });
   await fsp.mkdir(dir, { recursive: true });
   const payload = { schemaVersion: 1, roles: roles.map(r => normalizeAgentRole(r, { source: 'project' })).filter(Boolean).slice(0, 32) };
   await atomicWriteJson(file, payload);   // 25.1 收编
@@ -75276,12 +75525,18 @@ EventStreamHooks.archiveAgentRunEvents = (sessionId, runId) => runKeyedChain(age
   return journal.withOperation(async operation => {
     const state = await journal.preflight(operation, { complete: true });
     if (state.stamp === 'missing' || state.committedBytes + state.tornBytes === 0) return false;
-    const source = await agentRunEventWindow(sessionId, runId, Infinity, 1, operation);
-    let archiveExists = true;
-    try { await fsp.stat(file + '.gz'); } catch (error) { if (error.code !== 'ENOENT') throw error; archiveExists = false; }
-    if (!archiveExists) await agentRunEventsArchiveStore(sessionId, runId, operation).write(zlib.gzipSync(Buffer.from(source.text, 'utf8')));
-    const archived = await agentRunEventsArchiveText(sessionId, runId, operation);
-    if (archived !== source.text) throw Object.assign(new Error('work_data_journal.archive_mismatch'), { code: 'work_data_journal.archive_mismatch', apiCode: 'work_data_journal.archive_mismatch', statusCode: 503 });
+    const source = await agentRunEventWindow(sessionId, runId, Infinity, 1, operation), read = () => agentRunEventsArchiveText(sessionId, runId, operation);
+    // A pack may be there already: a cleaning that broke off left the same rows, or the run was tried again after it had been packed. Today the
+    // rows are put back first (unpackAgentRunEvents); older versions went on in a new file, so the rows of the pack belong before the new ones.
+    const seqs = text => parseEventWindow(text, 0, false).matched.map(row => Number(row.seq));
+    const packed = await fsp.stat(file + '.gz').then(() => read(), error => { if (error.code === 'ENOENT') return ''; throw error; });
+    const done = packed.endsWith(source.text);   // packed already, only the file of rows could not be removed
+    const earlier = packed && !done && !source.text.startsWith(packed)
+      && seqs(packed).reduce((high, seq) => Math.max(high, seq), 0) < seqs(source.text).reduce((low, seq) => Math.min(low, seq), Infinity);
+    const whole = done ? packed : earlier ? packed + (packed.endsWith('\n') ? '' : '\n') + source.text : source.text;
+    if (packed !== whole && (!packed || earlier || source.text.startsWith(packed)))
+      await agentRunEventsArchiveStore(sessionId, runId, operation).write(zlib.gzipSync(Buffer.from(whole, 'utf8')));
+    if (await read() !== whole) throw Object.assign(new Error('work_data_journal.archive_mismatch'), { code: 'work_data_journal.archive_mismatch', apiCode: 'work_data_journal.archive_mismatch', statusCode: 503 });
     const current = await agentRunEventWindow(sessionId, runId, Infinity, 1, operation);
     if (current.text !== source.text || current.stamp !== source.stamp || await journal.fileStamp() !== current.stamp)
       throw Object.assign(new Error('work_data_journal.source_changed'), { code: 'work_data_journal.source_changed', apiCode: 'work_data_journal.source_changed', statusCode: 503 });
@@ -75313,7 +75568,7 @@ async function syncRunEventSeqWithin(run, journal, operation) {
     if (!maxSeq && window.droppedHead) maxSeq = scanMax((await agentRunEventWindow(run.sessionId, run.id, Infinity, 1, operation)).text);
     if (window.stamp === 'missing') {
       try {
-        const archived = await agentRunEventsArchiveText(run.sessionId, run.id, operation);
+        const archived = await readForUpdate(agentRunEventsFile(run.sessionId, run.id) + '.gz', () => agentRunEventsArchiveText(run.sessionId, run.id, operation)); if (archived === undefined) return 0;
         if (!operation.enabled) {
           const handle = await fsp.open(agentRunEventsFile(run.sessionId, run.id) + '.gz', 'r');
           try {
@@ -75324,20 +75579,36 @@ async function syncRunEventSeqWithin(run, journal, operation) {
         }
         maxSeq = Math.max(maxSeq, scanMax(archived));
       }
-      catch (error) { if (String(error && error.code || '').startsWith('work_data')) throw error; }
+      // Only a damaged pack counts as empty. One that is held may be readable a moment later, and then a number would be used twice.
+      catch (error) { if (!/^(?:Z_|ERR_)/.test(String(error?.cause?.code || ''))) throw error; }
     }
   }
   return maxSeq;
 }
-async function syncRunEventSeq(run) {
+// unpack:这条 run 马上要接着跑。打了包的事件在动任何东西之前就放回原处:包这一刻被别的程序占着,就不开始 —— 等到第一条事件才放,占着的那几条就丢了。
+// 放回去时写不下(磁盘满)不拦:照旧由第一条事件再试一次。
+async function syncRunEventSeq(run, { unpack = false } = {}) {
   return runKeyedChain(agentRunEventChains, run.id, () => {
     const journal = agentRunEventsJournal(run.sessionId, run.id);
     return journal.withOperation(async operation => {
       const maxSeq = await syncRunEventSeqWithin(run, journal, operation);
+      if (unpack) await unpackAgentRunEvents(run.sessionId, run.id, operation).catch(error => { if (isStorageFailure(error)) throw error; });
       await journal.preflight(operation);
       if (maxSeq > (Number(run.eventSeq) || 0)) run.eventSeq = maxSeq;
     });
   });
+}
+// A packed run is tried again: its events go back to where they were, and the new ones follow them. Before, the run went on in an
+// empty file: the earlier events were not shown any more, and every later cleaning stopped at this run.
+async function unpackAgentRunEvents(sessionId, runId, operation) {
+  const file = agentRunEventsFile(sessionId, runId), there = name => fsp.stat(name).then(() => true, error => { if (error.code === 'ENOENT') return false; throw error; });
+  if (operation.enabled || await there(file) || !await there(file + '.gz')) return;
+  // A damaged pack must not keep the run from telling anything: it stays where it is, and the run goes on in a new file.
+  // One that is only held for the moment is not damaged: this event is not recorded then, and the run goes on.
+  let text; try { text = await readForUpdate(file + '.gz', () => agentRunEventsArchiveText(sessionId, runId, operation)); } catch (error) { if (/^(?:Z_|ERR_)/.test(String(error?.cause?.code || ''))) return; throw error; }
+  if (text === undefined) return;
+  await atomicWriteJson(file, text);
+  await fsp.unlink(file + '.gz').catch(() => {});   // the next packing compares and replaces it
 }
 function appendAgentRunEvent(run, evt) {
   try {
@@ -75352,6 +75623,7 @@ function appendAgentRunEvent(run, evt) {
         // 没开加密、且文件还是我们上次追加完的样子:最大序号就是上次写的那个,不必再读一遍尾巴。
         const tip = await journal.plainTip(operation);
         const recoveredSeq = Number.isSafeInteger(tip) ? tip : await syncRunEventSeqWithin(run, journal, operation);
+        if (!Number.isSafeInteger(tip)) await unpackAgentRunEvents(run.sessionId, run.id, operation);
         await journal.preflight(operation);
         const seq = Math.max(Number(run.eventSeq) || 0, recoveredSeq) + 1;
         const rec = JSON.stringify({ seq, ts, runId: run.id, ...event });
@@ -77720,19 +77992,23 @@ function personalAgentWorkflowStore(fileName) {
     },
   });
 }
-async function readPersonalAgentWorkflows() {
+// 每一行 { file, value };同一个 id 有两份时,如意自己写的 <id>.json 排在最后(06 ownFileLast)。
+async function readPersonalAgentWorkflowFiles() {
   let files = []; try { files = await fsp.readdir(paths.agentWorkflows); } catch { return []; }
-  const out = [];
+  const rows = [];
   for (const file of files.filter(x => x.endsWith('.json'))) {
     try {
-      const wf = normalizeAgentWorkflow(safeJsonParse(await personalAgentWorkflowStore(file).read()), { source: 'personal' });
-      if (wf) out.push(wf);
+      const value = normalizeAgentWorkflow(safeJsonParse(await personalAgentWorkflowStore(file).read()), { source: 'personal' });
+      if (value) rows.push({ file, value });
     } catch (error) {
       // Legacy bad plaintext is still skipped. Sealed failures cannot hide a missing personal layer.
       if (String(error && error.code || '').startsWith('work_data')) throw error;
     }
   }
-  return out;
+  return ownFileLast(rows);
+}
+async function readPersonalAgentWorkflows() {
+  return [...new Map((await readPersonalAgentWorkflowFiles()).map(row => [row.value.id, row.value])).values()];
 }
 async function readProjectAgentWorkflows(cwd) {
   try { const raw = safeJsonParse(await fsp.readFile(projectAgentWorkflowsFile(cwd), 'utf8'), {}); return (Array.isArray(raw.workflows) ? raw.workflows : []).map(x => normalizeAgentWorkflow(x, { source: 'project' })).filter(Boolean); } catch { return []; }
@@ -78071,20 +78347,35 @@ function agentWorkflowSaveProblem(wf, roleIds) {
   }
   return null;
 }
+// 改项目的 .ruyi/workflows.json 的唯一入口。这份文件在用户的项目里,跟着仓库走,也常是手写的:
+//   · 同时来的几次保存一个接一个做(修前三条只剩一条);
+//   · 读不了、写错了读不懂时拒绝保存,原文件不动(01 readJsonForUpdate;修前多一个逗号,其余模板全没了);
+//   · 别的模板原样写回,包括这个版本认不出的那几条和顶层的其它键。
+const projectWorkflowChains = new Map();
+function updateProjectAgentWorkflows(cwd, change) {
+  const file = projectAgentWorkflowsFile(cwd);
+  const idOf = row => (normalizeAgentWorkflow(row, { source: 'project' }) || row || {}).id;
+  return runKeyedChain(projectWorkflowChains, process.platform === 'win32' ? file.toLowerCase() : file, async () => {
+    const current = await readJsonForUpdate(file, value => typeof value === 'object' && !Array.isArray(value)
+      && (value.workflows === undefined || Array.isArray(value.workflows)), { damaged: 'refuse' }) || {};
+    await fsp.mkdir(path.dirname(file), { recursive: true });
+    await atomicWriteJson(file, { ...current, schemaVersion: 1, workflows: change(current.workflows || [], idOf) });
+  });
+}
 async function saveAgentWorkflow(scope, cwd, raw) {
   const wf = normalizeAgentWorkflow(raw, { source: scope }); if (!wf) return null;
   // 对抗轮裁定(维持分层设计): personal/project 是覆盖分层(project 覆 personal,删除覆盖版显露底层,契约见
   // agent-workflow-templates e2e),同 id 跨 scope 并存是特性而非僵尸——跨 scope 互斥删除会毁掉服务于其他项目的
   // 个人模板,属数据丢失,故明确不做。编辑器切换保存范围本质是"新增一层覆盖",不是移动。
   if (scope === 'project') {
-    const dest = projectAgentWorkflowsFile(cwd); await fsp.mkdir(path.dirname(dest), { recursive: true }); const list = await readProjectAgentWorkflows(cwd); const next = list.filter(x => x.id !== wf.id); next.push(wf); await atomicWriteJson(dest, { schemaVersion: 1, workflows: next });   // 25.1 收编
+    await updateProjectAgentWorkflows(cwd, (rows, idOf) => [...rows.filter(x => idOf(x) !== wf.id), wf]);
   } else { await fsp.mkdir(paths.agentWorkflows, { recursive: true }); await personalAgentWorkflowStore(wf.id + '.json').write(JSON.stringify(wf, null, 2)); }   // 25.1 收编
   return wf;
 }
 async function deleteAgentWorkflow(scope, cwd, id) {
   if (!/^[a-z0-9_-]{1,64}$/.test(id)) return false;
-  if (scope === 'project') { const dest = projectAgentWorkflowsFile(cwd); const list = (await readProjectAgentWorkflows(cwd)).filter(x => x.id !== id); await fsp.mkdir(path.dirname(dest), { recursive: true }); await atomicWriteJson(dest, { schemaVersion: 1, workflows: list }); return true; }   // 25.1 收编
-  try { await fsp.unlink(path.join(paths.agentWorkflows, id + '.json')); return true; } catch { return false; }
+  if (scope === 'project') { await updateProjectAgentWorkflows(cwd, (rows, idOf) => rows.filter(x => idOf(x) !== id)); return true; }
+  return await deleteOwnFile(paths.agentWorkflows, id, await readPersonalAgentWorkflowFiles()) > 0;   // 名字不一样、同一个 id 的文件也让开(06)
 }
 function workflowValueAt(value, pathText) {
   if (!pathText) return value;
@@ -79734,7 +80025,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
     if (!nodes.length) return { ok: false, error: '运行记录没有节点', startedCount: 0 };
     resumeInFlight.add(runId);
     try {
-    await syncRunEventSeq(run); // Authenticate events before changing nodes or launching work.
+    await syncRunEventSeq(run, { unpack: true }); // Authenticate events before changing nodes or launching work.
     const reset = new Set();
     if (retryNodeId) {
       const target = nodes.find(n => n.id === retryNodeId);
@@ -81102,7 +81393,7 @@ async function launchPersistedAgentRun({ sessionId, runId, retryNodeId, retryCas
   if (!run) return { ok: false, error: 'agent run not found' };
   if (run.kind === 'thread_relay') return { ok: false, error: 'thread_relay.contract_not_executable' };
   if (run.kind === 'existing_thread_relay') ThreadRelayHooks.admit(run, relayAdmission);
-  await syncRunEventSeq(run);   // 对抗轮修: 磁盘装载点快进 eventSeq(见 syncRunEventSeq 注释)
+  await syncRunEventSeq(run, { unpack: true });   // 对抗轮修: 磁盘装载点快进 eventSeq(见 syncRunEventSeq 注释)
   if (interventionKind) bumpRunIntervention(run, interventionKind); // 29c: 冷 resume/retry_node 是人工干预(boot 自动续跑不传,不计)
   // 第40波: boot 自动续跑扫到 N 个 run 时,逐个 readConfig 是 N 次盘 IO;调用方(boot sweep)已持有刚读的
   // config,直接传入。人工 HTTP resume 不传 —— 用户可能刚改完 permissionMode,必须读新鲜值。
@@ -90903,13 +91194,16 @@ function withBackgroundJobOperation(sessionId, work) {
       writeJson: atomicWriteJson, validateSealedText: validate,
     });
     const operation = {
-      read: async () => {
+      // update: the rows go back into the file. Then a read that fails is an error (01 readJsonForUpdate), never "no rows".
+      read: async ({ update = false } = {}) => {
         // An absent sidecar has no receipt to disclose or mutate. Do not turn every
         // legacy session read/save into configuration recovery merely to merge nothing.
         // A later write always admits the switch/key before mkdir or any receipt effect.
         try { await fsp.stat(file); } catch (error) { if (error?.code === 'ENOENT') return []; }
-        try { await admit(); const rows = safeJsonParse(await store.read(), null); return Array.isArray(rows) ? rows.slice(-100) : []; }
-        catch (error) { if (String(error?.code || '').startsWith('work_data')) throw error; return []; }
+        try {
+          await admit(); if (update) return (await readJsonForUpdate(file, Array.isArray, { read: () => store.read() }) || []).slice(-100);
+          const rows = safeJsonParse(await store.read(), null); return Array.isArray(rows) ? rows.slice(-100) : [];
+        } catch (error) { if (update || String(error?.code || '').startsWith('work_data')) throw error; return []; }
       },
       write: async rows => {
         if (sessionDeleteTombstones.has(sessionId)) throw backgroundJobError('session_deleted');
@@ -90961,7 +91255,7 @@ async function persistBackgroundJob(input) {
   let persisted = false;
   try {
     await withBackgroundJobOperation(job.sessionId, async operation => {
-      const rows = (await operation.read()).filter(row => row.id !== job.id);
+      const rows = (await operation.read({ update: true })).filter(row => row.id !== job.id);
       rows.push(job);
       await operation.write(rows);
       persisted = true;
@@ -90998,7 +91292,7 @@ EventStreamHooks.forgetBackgroundJobs = (sessionId, jobIds) => withBackgroundJob
   const file = backgroundJobFile(sessionId);
   const drop = new Set((jobIds || []).filter(Boolean));
   if (!file || !drop.size) return 0;
-  const rows = await operation.read();
+  const rows = await operation.read({ update: true });
   const kept = rows.filter(row => !drop.has(row.id));
   if (kept.length === rows.length) return 0;
   await operation.write(kept);
@@ -91010,7 +91304,7 @@ EventStreamHooks.forgetBackgroundJobs = (sessionId, jobIds) => withBackgroundJob
 // stands in the conversation. When that turn stays, the row stays: the next save puts it back and the next turn tells it (again), so its id
 // comes back to be taken out of the ones already told.
 EventStreamHooks.rewindBackgroundJobs = (sessionId, jobIds, rollback, discarded = null) => withBackgroundJobOperation(sessionId, async operation => {
-  const rows = await operation.read(), drop = new Set(jobIds), stays = [];
+  const rows = await operation.read({ update: true }), drop = new Set(jobIds), stays = [];   // before any file goes back: a list that cannot be read refuses the rewind
   if (discarded) for (const row of rows) if (drop.has(row.id) && row.kind === 'component' && Number(row.work?.turn) > 0 && !discarded.has(Number(row.work.turn))) { drop.delete(row.id); stays.push(row.id); }
   const kept = rows.filter(row => !drop.has(row.id));
   if (kept.length !== rows.length) await operation.assertWritable();
@@ -91021,6 +91315,7 @@ EventStreamHooks.rewindBackgroundJobs = (sessionId, jobIds, rollback, discarded 
 EventStreamHooks.deleteBackgroundJobs = sessionId => runKeyedChain(backgroundJobChains, sessionId, async () => {
   const file = backgroundJobFile(sessionId);
   if (file) await fsp.unlink(file).catch(error => { if (error?.code !== 'ENOENT') throw error; });
+  if (file) await dropDamagedCopies(file);
 });
 // 135c(真机走查):PowerShell 把进度流序列化成 CLIXML 写进 stderr —— 一行 `#< CLIXML` 加一大行 `<Objs …>…</Objs>`
 // (里面还常是乱码的本地化进度文字)。它原样进了完成回执(对话里、模型下一轮都看得到)和「看输出」。
@@ -103780,10 +104075,12 @@ async function readSkillImportRecord(dir) {
 // v1 技能体系: 扫描一个 base 目录下的 <id>/SKILL.md,解析成技能条目 Map<id, entry>。用户/项目技能共用。
 // frontmatter 范式仿 readClaudeProjectAgentRoles(name/description/requires);id=目录名,须过 SKILL_ID_RE(防穿越)。
 // 无 frontmatter 时 name 回退目录名、description 回退首个正文段(firstParaDesc)——与内置技能同回退策略。
-async function readSkillDir(baseDir, source, caps) {
+// unreadable(可选,一个 Set):此刻读不了的技能 id 记在里面,整个目录列不出来记 '*' —— 「读不了」和「没有」对调用方不是一回事。
+async function readSkillDir(baseDir, source, caps, unreadable = null) {
+  const heldBy = (error, id) => { if (unreadable && !['ENOENT', 'ENOTDIR'].includes(error?.code)) unreadable.add(id); };
   const out = new Map();
   let ents = [];
-  try { ents = await fsp.readdir(baseDir, { withFileTypes: true }); } catch { return out; } // 目录不存在 → 空
+  try { ents = await fsp.readdir(baseDir, { withFileTypes: true }); } catch (error) { heldBy(error, '*'); return out; } // 目录不存在 → 空
   for (const d of ents) {
     const id = d.name;
     if (!SKILL_ID_RE.test(id)) continue; // 非法/穿越名跳过
@@ -103806,7 +104103,7 @@ async function readSkillDir(baseDir, source, caps) {
       const st = local.isSymbolicLink() ? await fsp.stat(file) : local;
       if (!st.isFile() || st.size > 256 * 1024) continue;
       raw = await fsp.readFile(file, 'utf8');
-    } catch { continue; }
+    } catch (error) { heldBy(error, id); continue; }
     const meta = docMeta(raw); // { name, description(含 firstParaDesc 回退) }
     const requires = parseSkillRequires(parseFrontmatter(raw).requires);
     const avail = evalPlaybookAvailability({ requires }, caps); // 复用 playbook 能力矩阵门控
@@ -103981,9 +104278,9 @@ async function readEnabledSkill(args, ctx, migrationOwned = false) {
   return { ok: false, id, error: '技能说明无法放入工具结果预算' };
 }
 
-async function loadSkillRegistry(cwd, config, caps, migrationOwned = false) {
+async function loadSkillRegistry(cwd, config, caps, migrationOwned = false, unreadable = null) {
   if (!migrationOwned && typeof MigrationHooks !== 'undefined' && typeof MigrationHooks.withSkillRead === 'function') {
-    return MigrationHooks.withSkillRead(() => loadSkillRegistry(cwd, config, caps, true));
+    return MigrationHooks.withSkillRead(() => loadSkillRegistry(cwd, config, caps, true, unreadable));
   }
   if (caps === undefined) caps = await getCapabilities(config).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
   const out = [];
@@ -104010,17 +104307,17 @@ async function loadSkillRegistry(cwd, config, caps, migrationOwned = false) {
   //   builtin < claude-plugin(Claude Code 已安装插件自带的技能)< kimi(~/.kimi-code/skills)< codex(~/.codex/skills)
   //   < claude-code(~/.claude/skills)< user < project。同名时高优先级那份生效,来源标签随条目走(技能库里看得见)。
   for (const dir of await claudePluginSkillDirs()) {
-    for (const [id, e] of await readSkillDir(dir.skillsDir, 'claude-plugin', caps)) skillMap.set(id, { ...e, plugin: dir.plugin });
+    for (const [id, e] of await readSkillDir(dir.skillsDir, 'claude-plugin', caps, unreadable)) skillMap.set(id, { ...e, plugin: dir.plugin });
   }
   const cliHomes = agentCliHomes();
-  for (const [id, e] of await readSkillDir(path.join(cliHomes.kimi, 'skills'), 'kimi', caps)) skillMap.set(id, e);
-  for (const [id, e] of await readSkillDir(path.join(cliHomes.codex, 'skills'), 'codex', caps)) skillMap.set(id, e);
+  for (const [id, e] of await readSkillDir(path.join(cliHomes.kimi, 'skills'), 'kimi', caps, unreadable)) skillMap.set(id, e);
+  for (const [id, e] of await readSkillDir(path.join(cliHomes.codex, 'skills'), 'codex', caps, unreadable)) skillMap.set(id, e);
   // 本机 Claude Code 个人技能(~/.claude/skills/<id>/SKILL.md)作为第 4 源映射进来(只读直连,不复制)。
   // 优先级:builtin < claude-code < user < project -- 放在 user 之前,让 Ruyi 自己的 user 技能可覆盖同名 Claude Code 技能。
   // 目录缺失时 readSkillDir 返回空 Map(优雅 no-op),与 ~/.claude/commands 的读取同精神。
-  for (const [id, e] of await readSkillDir(path.join(os.homedir(), '.claude', 'skills'), 'claude-code', caps)) skillMap.set(id, e);
-  for (const [id, e] of await readSkillDir(paths.skills, 'user', caps)) skillMap.set(id, e);
-  if (cwd) for (const [id, e] of await readSkillDir(path.join(path.resolve(String(cwd)), '.ruyi', 'skills'), 'project', caps)) skillMap.set(id, e);
+  for (const [id, e] of await readSkillDir(path.join(os.homedir(), '.claude', 'skills'), 'claude-code', caps, unreadable)) skillMap.set(id, e);
+  for (const [id, e] of await readSkillDir(paths.skills, 'user', caps, unreadable)) skillMap.set(id, e);
+  if (cwd) for (const [id, e] of await readSkillDir(path.join(path.resolve(String(cwd)), '.ruyi', 'skills'), 'project', caps, unreadable)) skillMap.set(id, e);
   for (const e of skillMap.values()) out.push(e);
 
   // ---- 命令: builtin(toolkit commands)+ user(~/.claude/commands),沿用旧 scanSkills 的 '/'+name 语义 ----
@@ -107960,8 +108257,15 @@ async function setSessionSkillsCore(sessionId, skills) {
   if (!session) return { ok: false, error: 'session not found' };
   const config = await readConfig();
   const cwd = normalizeCwd(session.cwd, config.defaultWorkspace);
-  const registry = await loadSkillRegistry(cwd, config).catch(error => { if (String(error?.code || '').startsWith('work_data')) throw error; return []; });
-  const requested = sessionSkillRecords(registry, skills);
+  // 技能库读不出来就不改这条会话:修前当成「一个技能也没有」,用户勾上的全被清空,还回 ok:true。
+  const unreadable = new Set();
+  const registry = await loadSkillRegistry(cwd, config, undefined, false, unreadable).catch(error => {
+    throw /^(?:work_data|privacy\.)/.test(String(error?.code || '')) ? error
+      : Object.assign(new Error('技能列表现在读不出来，这条线程选的技能没有改动；请过一会儿再试。'), { code: 'skills.list_unreadable', apiCode: 'skills.list_unreadable', statusCode: 503, cause: error });
+  });
+  // 早已选上、此刻只是文件被占着的技能照样算在:页面把它一起送来了,漏掉它就等于替用户取消。
+  const held = (session.skills || []).filter(s => s?.id && (unreadable.has(s.id) || unreadable.has('*')) && !registry.some(e => e.kind === 'skill' && e.id === s.id)).map(s => ({ kind: 'skill', id: s.id, source: s.source }));
+  const requested = sessionSkillRecords([...registry, ...held], skills);
   // 在 mutateSession 的最新快照上应用更新，避免撤回期间静默丢失选择。
   // 已启用的 id 保留服务端记录的来源。勾选另一项不能同时授权同名覆盖项，须先取消再启用。
   let written;
@@ -108347,7 +108651,9 @@ async function handleApi(req, res, pathname) {
     const roles = await getAgentRoleLibrary(cwd, config);
     const builtinRoles = BUILTIN_AGENT_ROLES.map(r => normalizeAgentRole(r, { source: 'builtin', builtin: true }));
     const globalRoles = (config.agentRoleOverrides || []).map(r => normalizeAgentRole(r, { source: 'global' })).filter(Boolean);
-    const projectRoles = await readProjectAgentRoles(cwd);
+    // 角色编辑器会整份存回:读不了就报错;写坏了就说明白(projectRolesError),页面不许把空名单存回去,全局角色照常能改。只拿来挑选的页面照旧。
+    let projectRolesError = null;
+    const projectRoles = await readProjectAgentRoles(cwd, { forEdit: /[?&]edit=1\b/.test(req.url) }).catch(error => { if (error.code !== 'storage.file_damaged') throw error; projectRolesError = { code: error.code, params: error.apiParams, message: error.message }; return []; });
     const nativeClaudeRoles = await readClaudeProjectAgentRoles(cwd);
     const claudeDefs = await buildClaudeAgentDefinitions(cwd, config);
     const mcpServers = [{ id: RUYI_MCP_SERVER_ID, label: 'Ruyi Workbench' }, ...resolveExternalMcpServers(config).map(s => ({ id: s.id, label: s.label || s.id }))];
@@ -108356,7 +108662,7 @@ async function handleApi(req, res, pathname) {
     const parentModeForRoles = config.permissionMode;
     const projectRolesView = projectRoles.map(r => annotateAgentRoleEffective(r, parentModeForRoles));
     const nativeClaudeRolesView = nativeClaudeRoles.map(r => annotateAgentRoleEffective(r, parentModeForRoles));
-    return send(res, json({ ok: true, cwd, roles, builtinRoles, globalRoles, projectRoles: projectRolesView, nativeClaudeRoles: nativeClaudeRolesView, mcpServers, drivers: { openai: { mode: 'workbench-native' }, claude: { mode: 'claude-native', flag: '--agents', synced: Object.keys(claudeDefs.definitions), omitted: claudeDefs.omitted } } }));
+    return send(res, json({ ok: true, cwd, roles, builtinRoles, globalRoles, projectRoles: projectRolesView, ...(projectRolesError ? { projectRolesError } : {}), nativeClaudeRoles: nativeClaudeRolesView, mcpServers, drivers: { openai: { mode: 'workbench-native' }, claude: { mode: 'claude-native', flag: '--agents', synced: Object.keys(claudeDefs.definitions), omitted: claudeDefs.omitted } } }));
   }
   if (req.method === 'POST' && pathname === '/api/agent-roles') {
     const body = await readJsonBody(req);
@@ -108683,16 +108989,9 @@ async function handleApi(req, res, pathname) {
     const cwd = normalizeCwd((body && body.cwd) || config.defaultWorkspace, config.defaultWorkspace);
     const scope = body && body.scope === 'global' ? 'global' : 'project';
     if (scope === 'project' && !pathWithinAnyRoot(path.resolve(cwd), fileAllowedRoots(null, config))) return send(res, json({ ok: false, error: 'cwd 不在允许的工作区内' }, 400));
-    const item = await readMemoryItem(String(body && body.id || ''), scope, cwd);
-    if (!item.ok) return send(res, json(item, 404));
     const patch = body && body.patch && typeof body.patch === 'object' ? body.patch : {};
-    const memory = { ...item.memory };
-    if (Object.prototype.hasOwnProperty.call(patch, 'core')) memory.core = patch.core === true;
-    if (Object.prototype.hasOwnProperty.call(patch, 'importance')) memory.importance = patch.importance === 'important' ? 'important' : 'normal';
-    if (Object.prototype.hasOwnProperty.call(patch, 'reviewAfter')) memory.reviewAfter = patch.reviewAfter;
-    if (Object.prototype.hasOwnProperty.call(patch, 'expiresAt')) memory.expiresAt = patch.expiresAt;
-    const r = await saveMemory(memory, cwd);
-    return send(res, json(r, r.ok ? 200 : 400));
+    const { notFound, ...r } = await patchMemoryMetadata(String(body && body.id || ''), scope, cwd, patch);
+    return send(res, json(r, r.ok ? 200 : notFound ? 404 : 400));
   }
   // POST /api/memory {memory:{id?,scope,name,description,type,body}, cwd} —— 保存(id 缺省合成,原子写)。
   if (req.method === 'POST' && pathname === '/api/memory') {
@@ -117302,7 +117601,8 @@ const stewardMemoryStore = WorkDataStore.createJson({
   defaultValue: () => stewardEmptyMemoryStore(),
   sanitize: value => ({ ...(value && typeof value === 'object' ? value : {}), schema: STEWARD_MEMORY_SCHEMA, entries: Array.isArray(value && value.entries) ? value.entries : [] }),
   validate: value => value.schema === STEWARD_MEMORY_SCHEMA && Array.isArray(value.entries),
-  quarantine: false,
+  // 坏文件先原样另存一份:下一次写回会把它盖掉,那是用户的记忆,不能连底都没有。存不下来就当读失败(写的一边不许覆盖)。
+  quarantine: keepDamagedCopy,
   purpose: 'memory', scopeId: 'global', recordId: 'steward-memory',
   keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
   writeJson: atomicWriteJson,
@@ -117364,12 +117664,12 @@ function stewardNormalizeMemoryEntry(raw) {
       : [],
   };
 }
-async function stewardReadMemoryStore() {
+async function stewardReadMemoryStore({ update = false } = {}) {
   let raw = null;
-  try { raw = await stewardMemoryStore.read(); }
+  try { raw = await (update ? readForUpdate(stewardMemoryPath(), () => stewardMemoryStore.read()) : stewardMemoryStore.read()); }
   catch (error) {
-    // 加密类读失败绝不当空库：读-改-写链会拿空库覆盖密文（同 voice-lexicon 的 H1）。
-    if (String((error && error.code) || '').startsWith('work_data')) throw error;
+    // 读失败绝不当空库:读-改-写(update)会拿空库盖掉原来的记忆(01 readForUpdate)。只是给人看的读取照旧当空,加密类的除外。
+    if (update || String((error && error.code) || '').startsWith('work_data')) throw error;
     raw = null;
   }
   // 损坏/缺失/错 schema = 空库(不抢救、不 mkdir):记忆是旁路增强,坏了不该拖住任何回合。
@@ -117396,7 +117696,7 @@ async function stewardReadMemoryStore() {
 // 读-改-写全程串在一条 per-process 链上(同 usage/inbox 纪律),两次并发写不会互相盖掉。
 function stewardMutateMemory(mutator) {
   const next = stewardMemoryChain.then(async () => {
-    const store = await stewardReadMemoryStore();
+    const store = await stewardReadMemoryStore({ update: true });
     const outcome = await mutator(store);
     if (outcome && outcome.persist) {
       stewardMemoryWriteEpoch++;
@@ -126416,6 +126716,7 @@ async function stewardResetConversation() {
       logEvent({ kind: 'steward_conversation_reset', archived: archive.archived });
       return { ok: true, archive, startedAt: stewardRunnerRuntime.visit.startedAt };
     } catch (error) {
+      if (isStorageFailure(error)) return stewardFail(error.code, error.message, { params: error.apiParams });
       return stewardFail('steward.reset_failed', String(error?.message || error));
     } finally {
       if (stewardRunnerRuntime.inflight === entry) stewardRunnerRuntime.inflight = null;
@@ -126438,10 +126739,14 @@ async function stewardArchiveConversation(config, startedAt, options = {}) {
       if (String(error && error.code || '').startsWith('work_data')) throw error;
       return null;
     });
-    if (!session) return { archived: 0, file: '', kept: 0 };
+    // null 有两种:没有这条会话,或这一刻读不了(别的程序正开着它)。后一种什么都不许动 —— 修前「新对话」没有归档就把备注清空,还回 ok:true。
+    if (!session && await fsp.stat(sessionPath(STEWARD_SESSION_ID)).then(() => true, error => error.code !== 'ENOENT'))
+      throw storageFailure('storage.read_failed', sessionPath(STEWARD_SESSION_ID));
+    const notes = options.reset ? await readSessionNotes(STEWARD_SESSION_ID, { strict: true }) : null;
+    if (!session && !notes) return { archived: 0, file: '', kept: 0 };   // 会话没了而备注还在:那是那段对话仅剩的文字,照样先归档
     if (options.generation !== undefined && options.generation !== stewardRunnerRuntime.conversationGeneration) throw new Error('conversation changed');
-    const baseGen = Number(session.rewindGen) || 0;   // 128b:归档文件与截断必须基于同一份正文
-    const messages = Array.isArray(session.messages) ? session.messages : [];
+    const baseGen = Number(session?.rewindGen) || 0;   // 128b:归档文件与截断必须基于同一份正文
+    const messages = Array.isArray(session?.messages) ? session.messages : [];
     if (!messages.length && !options.reset) return { archived: 0, file: '', kept: 0 };
     const cutoff = Date.now() - 24 * 60 * 60 * 1000;
     const keepFrom = retention === '24h'
@@ -126464,10 +126769,11 @@ async function stewardArchiveConversation(config, startedAt, options = {}) {
       archivedAt: at,
       retention,
       messages: archived,
-      ...(options.reset ? { sessionNotes: await readSessionNotes(STEWARD_SESSION_ID) } : {}),
+      ...(options.reset ? { sessionNotes: notes } : {}),
     };
     // Preserve the old JSON bytes while OFF. While ON, sealing must finish before live truncation.
     await stewardVisitStore(file).write(JSON.stringify(archive, null, 2));
+    if (!session) return { archived: 0, file: path.basename(file), kept: 0 };
     // 正文按保留策略截断。providerHistory 与消息不是一一对应(工具轮次更多),整段清空是唯一
     // 安全的做法:留半截会让下一回合带着孤儿 tool_calls 去请求(strict provider 直接 400)。
     // 128b:修前是裸 saveSession(...).catch —— 被撤回闸丢掉时,归档文件已经写了、会话里那几条却还在(同一段对话存两份,
@@ -127284,7 +127590,7 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
   if (req.method === 'POST' && pathname === '/api/steward/reset') {
     if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403));
     const result = await stewardResetConversation();
-    if (!result.ok) return send(res, apiFailure(result.error, {}, result.message || result.error, 409));
+    if (!result.ok) return send(res, apiFailure(result.error, result.params || {}, result.message || result.error, 409));
     return send(res, json(result));
   }
 
@@ -128669,6 +128975,7 @@ const schedulerRuntime = {
   ticking: false,       // tick 重入闸(防同一个定时器触发两次并发 tick,不再是「等全部到点任务跑完」的闸)
   tasks: [],
   fireSeq: 0,
+  firesTailCut: false,  // 启动时从触发日志末尾截掉过半行(schedulerFirePreflight),恢复完就清
   globalRuns: { date: '', count: 0 },
   lateQueue: [],        // [{ taskId, dueMs }] —— 启动恢复排的补跑,只排一次(29 号文 §4「只补一次」)
   // C18 已知债修复(见 schedulerDispatchFire 与 schedulerTick 头注):某条任务的回合还没收尾(在跑,
@@ -128865,32 +129172,26 @@ async function schedulerTaskAdmission(work, growthBytes = 0) {
 
 // ── 落盘:tasks-v1.json(atomicWriteJson)────────────────────────────────────────────────────
 async function schedulerReadTasksFile() {
-  const file = schedulerTasksPath();
-  let text = '';
+  const file = schedulerTasksPath(), empty = { tasks: [], globalRuns: { date: '', count: 0 }, missing: false };
+  const unreadable = error => ({ ...empty, unreadable: true, code: String((error.cause && error.cause.code) || error.code || 'EREAD') });
+  let text;
   // hunt2-P6:只有 ENOENT 才是「还没有任务表」。修前任何读失败(Windows 上杀软/备份软件短暂持锁的
   // EBUSY/EPERM、句柄耗尽)都答成 missing:true,调度器按空表装载 —— 下一次 schedulerSaveTasks 就把
-  // 用户整张任务表冲成空的。瞬时错误先有界重试,仍失败回 unreadable:schedulerLoad 不置 loaded、不许写盘。
-  for (let attempt = 0; ; attempt++) {
-    try { text = await withSchedulerTaskOperation(operation => schedulerTaskStore(operation).read()); break; }
-    catch (e) {
-      if (schedulerIsWorkDataError(e)) throw e;
-      const code = String((e && e.code) || '');
-      if (code === 'ENOENT') return { tasks: [], globalRuns: { date: '', count: 0 }, missing: true };
-      if (!['EBUSY', 'EPERM', 'EACCES', 'EMFILE', 'ENFILE', 'EAGAIN'].includes(code) || attempt >= 4) {
-        return { tasks: [], globalRuns: { date: '', count: 0 }, missing: false, unreadable: true, code: code || 'EREAD' };
-      }
-      await new Promise(resolve => setTimeout(resolve, 5 + attempt * 10));
-    }
-  }
-  let parsed = null;
-  try { parsed = JSON.parse(text); } catch { parsed = null; }
+  // 用户整张任务表冲成空的。瞬时错误先有界重试(01 readForUpdate),仍失败回 unreadable:schedulerLoad 不置 loaded、不许写盘。
+  try { text = await readForUpdate(file, () => withSchedulerTaskOperation(operation => schedulerTaskStore(operation).read())); }
+  catch (error) { if (schedulerIsWorkDataError(error)) throw error; return unreadable(error); }
+  if (text === undefined) return { ...empty, missing: true };
+  const parsed = safeJsonParse(text, null);   // 记事本存过的文件开头带 BOM,照样读得懂
   if (!parsed || parsed.schema !== SCHEDULER_TASKS_SCHEMA || !Array.isArray(parsed.tasks)) {
-    // 隔离而不是就地丢:用户的任务定义是他自己写下的东西,坏了要留一份原件给他捞。
-    // rename 而不是 copy —— 留在原地会每次读都重新隔离一次,并且永远报「存在但读不出来」。
-    try { await fsp.rename(file, file + '.corrupt'); } catch { /* best-effort */ }
-    schedulerRuntime.lastError = 'tasks-v1.json 损坏或版本不符,已隔离为 tasks-v1.json.corrupt,本次按空表启动';
+    // 隔离而不是就地丢:用户的任务定义是他自己写下的东西,坏了要留一份原件给他捞。存不下来就按「读不了」处理:不装载、不写盘 ——
+    // 修前改名失败也按空表启动,下一次写盘就盖掉了唯一的一份;第二次坏掉还会盖掉第一次留下的 .corrupt。
+    // 存好之后把原处的删掉 —— 留在原地会永远报「存在但读不出来」。删不掉也不要紧:留底已经有了。
+    let copy;
+    try { copy = path.basename(await keepDamagedCopy(file)); } catch (error) { return unreadable(error); }
+    await fsp.unlink(file).catch(() => {});
+    schedulerRuntime.lastError = 'tasks-v1.json 损坏或版本不符,已隔离为 ' + copy + ',本次按空表启动';
     try { logEvent({ kind: 'scheduler_tasks_corrupt', detail: schedulerRuntime.lastError }); } catch { /* ignore */ }
-    return { tasks: [], globalRuns: { date: '', count: 0 }, missing: false };
+    return empty;
   }
   const runs = (parsed.globalRuns && typeof parsed.globalRuns === 'object') ? parsed.globalRuns : {};
   return {
@@ -128946,7 +129247,9 @@ function schedulerCountAttempt(attempts, row) {
   if (row.phase === 'registered') attempts.set(key, n + 1);
   else if (row.phase === 'reconciled' && row.error === SCHEDULER_NOT_STARTED) { if (n > 1) attempts.set(key, n - 1); else attempts.delete(key); }
 }
-async function schedulerFirePreflight() {
+// cut:false —— 启动恢复用:那半行先留着,到恢复自己追加第一行时才截(连同「不明」一起落盘)。先截掉、随后又没写成,下一次启动就看不出
+// 历史曾经断过,会把派出去过的那一次当成「还没开始」再跑一遍。
+async function schedulerFirePreflight({ cut = true } = {}) {
   return withSchedulerFireLock(() => {
     const journal = schedulerFireJournal();
     return journal.withOperation(async operation => {
@@ -128965,13 +129268,16 @@ async function schedulerFirePreflight() {
         try { await journal.acknowledgeRecovery(proof.recoveryTicket); }
         catch (error) { schedulerRuntime.fireSeq = previousSeq; schedulerRuntime.attempts = previousAttempts; throw error; }
       }
-      await journal.preflight(operation);
+      const state = await journal.preflight(operation);
+      // 断电留下的半行:追加时本来就会截掉它,但崩溃后的恢复要先把历史读一遍,留着它就读不下去、定时任务再也起不来。
+      // 截掉的那半行也许正是「已经派出去了」:记下来,恢复时不把这样的登记当成「还没开始」再跑一遍。日志只是这一刻写不了,不拦启动:下一次追加还会截。
+      if (cut && !operation.enabled && state.tornBytes) { schedulerRuntime.firesTailCut = true; await repairMissionChangeTornTail(schedulerFiresPath()).catch(() => {}); }
     });
   });
 }
 function schedulerAppendFire(schedRow) {
   const at = new Date(schedulerClockNow()).toISOString();
-  return withSchedulerFireLock(async () => {
+  const write = () => {
     const journal = schedulerFireJournal();
     return journal.withOperation(async operation => {
       await journal.preflight(operation);
@@ -128985,6 +129291,13 @@ function schedulerAppendFire(schedRow) {
       schedulerRuntime.fireSeq = seq;
       return row;
     });
+  };
+  // 日志只是这一刻被别的程序占着(杀毒、备份):等一等再写。没写成的那半截 journal.append 已经收回,不会写出两行。
+  return withSchedulerFireLock(async () => {
+    for (let attempt = 0; ; attempt++) {
+      try { return await write(); }
+      catch (error) { if (!STORAGE_READ_TRANSIENT.has(String(error?.code || '')) || attempt >= 4) throw error; await new Promise(resolve => setTimeout(resolve, 20 + attempt * 40)); }
+    }
   });
 }
 async function schedulerReadLegacyFiresText() {
@@ -129156,11 +129469,17 @@ async function schedulerReadRecoveryEntries(sessionId = '', runIds = null) {
       const scan = async visit => {
         const proof = await journal.readWindow(0, 0, text => {
           if (!String(text).trim()) return;
-          let row; try { row = JSON.parse(text); } catch { throw schedulerStorageFailure('fire_history_incomplete'); }
-          if (!schedulerFireRowValid(row)) throw schedulerStorageFailure('fire_history_incomplete');
+          const row = safeJsonParse(text, null);
+          if (!schedulerFireRowValid(row)) {
+            // 收拾自己的任务(runIds)时,历史里有一行读不懂不能让定时任务从此再也起不来(修前每次启动都停在这里):跳过它,
+            // 只是不再断言哪一次「还没开始」(byRun.incomplete → 那一次记「不明」,不重做)。
+            if (runIds) { byRun.incomplete = true; return; }
+            throw schedulerStorageFailure('fire_history_incomplete');
+          }
           visit(row);
         }, false, null, operation);
-        if (proof.tornBytes) throw schedulerStorageFailure('fire_history_incomplete');
+        // 末尾只有半行(断电):收拾自己的任务时同样只是「不敢断言还没开始」,不停在这里。
+        if (proof.tornBytes) { if (runIds && !operation.enabled) byRun.incomplete = true; else throw schedulerStorageFailure('fire_history_incomplete'); }
         return proof;
       };
       const first = runIds ? null : await scan(row => { if (row.sessionId === sessionId && row.runId) wanted.add(String(row.runId)); });
@@ -129218,9 +129537,31 @@ function schedulerRefundRun(task, day) {
   if (task.state.runsToday && task.state.runsToday.date === day) task.state.runsToday = { date: day, count: Math.max(0, task.state.runsToday.count - 1) };
   if (schedulerRuntime.globalRuns.date === day) schedulerRuntime.globalRuns = { date: day, count: Math.max(0, schedulerRuntime.globalRuns.count - 1) };
 }
+// 任务已经记着「正在跑」,历史里却一行也没有:进程正好断在存任务与记第一行之间。时点以任务自己记着的为准 —— 修前没有模板的任务在历史里
+// 显示成没有时间的一次。原定的时点还没推进过就是它;已经推进了(补跑)就用开始的那一刻。
+function schedulerUnloggedRun(task, bound, now) {
+  if (bound) return { occurrenceKey: bound.key, dueAt: bound.dueAt, mode: bound.mode, reconciled: false };
+  const started = Date.parse(task.state.lastFiredAt), planned = Date.parse(task.state.nextFireAt);
+  const dueMs = planned <= started && task.state.lastMode !== 'manual' ? planned : started;
+  return { occurrenceKey: occurrenceKey(task.id, Number.isFinite(dueMs) ? dueMs : now), dueAt: Number.isFinite(dueMs) ? new Date(dueMs).toISOString() : '',
+    mode: task.state.lastMode || 'ontime', reconciled: false };
+}
+// 收尾时先存任务、再记最后一行。进程断在两者之间,那一次在历史里会一直显示「进行中」:启动时补上最后一行,结果以任务上记着的为准
+// (只有它最近的那一次说得准,更早的记「不明」)。
+async function schedulerCloseOpenRuns(rows, handled) {
+  const entries = [...schedulerRecoveryEntries(rows || []).values()], newest = new Map(entries.map(entry => [entry.taskId, entry.runId]));
+  for (const entry of entries) {
+    if (entry.reconciled || handled.has(entry.runId) || schedulerRuntime.inFlightTaskIds.has(entry.taskId)) continue;
+    const task = schedulerRuntime.tasks.find(row => row.id === entry.taskId);
+    const known = task && newest.get(entry.taskId) === entry.runId && SCHEDULER_OUTCOMES.includes(task.state.lastResult) ? task.state.lastResult : 'unknown';
+    await schedulerAppendFire({ taskId: entry.taskId, title: String((task && task.title) || '').slice(0, SCHEDULER_TITLE_IN_FIRE_MAX), occurrenceKey: entry.occurrenceKey,
+      dueAt: entry.dueAt, runId: entry.runId, executionGeneration: schedulerRuntime.attempts.get(entry.occurrenceKey) || 1, mode: entry.mode, phase: 'reconciled', outcome: known,
+      ...(known === 'unknown' ? { error: 'interrupted' } : {}), ...(entry.sessionId ? { sessionId: entry.sessionId } : {}), ...(entry.snapshot ? { snapshot: entry.snapshot } : {}) });
+  }
+}
 async function schedulerRecover(schedFireRows) {
   return schedulerTaskAdmission(async operation => {
-    await schedulerFirePreflight();
+    await schedulerFirePreflight({ cut: false });
     const now = schedulerClockNow();
     let dirty = false;
 
@@ -129235,10 +129576,10 @@ async function schedulerRecover(schedFireRows) {
       const runId = String(task.state.inFlightRunId || '');
       if (!runId) continue;
       const bound = task.state.inFlightSnapshot && task.state.inFlightSnapshot.occurrence;
-      const entry = byRun.get(runId) || { occurrenceKey: bound ? bound.key : occurrenceKey(task.id, now), dueAt: bound ? bound.dueAt : '', mode: bound ? bound.mode : 'ontime', reconciled: false };
+      const entry = byRun.get(runId) || schedulerUnloggedRun(task, bound, now);
       // 只登记、没派出去(账上没有 dispatched,那一行总在真正起回合 / 发提醒之前落盘):什么都还没做,通常是在等管家选线程时如意被关掉了。
       // 这一次不是「结果不明」,是「错过了」—— 收掉这条登记、退回计数,时点放回去,由下面 ② 按任务自己的补跑策略处理。
-      if (entry.phase === 'registered' && !entry.reconciled && !entry.sessionId) {
+      if (entry.phase === 'registered' && !entry.reconciled && !entry.sessionId && !byRun.incomplete && !schedulerRuntime.firesTailCut) {
         await schedulerAppendFire({ taskId: task.id, title: String(task.title).slice(0, SCHEDULER_TITLE_IN_FIRE_MAX), occurrenceKey: entry.occurrenceKey, dueAt: entry.dueAt, runId,
           executionGeneration: 0, mode: entry.mode, phase: 'reconciled', outcome: 'skipped', error: SCHEDULER_NOT_STARTED, ...(task.state.inFlightSnapshot ? { snapshot: task.state.inFlightSnapshot } : {}) });
         schedulerCountAttempt(schedulerRuntime.attempts, { occurrenceKey: entry.occurrenceKey, phase: 'reconciled', error: SCHEDULER_NOT_STARTED });
@@ -129294,6 +129635,9 @@ async function schedulerRecover(schedFireRows) {
       dirty = true;
     }
 
+    // 只是给历史补上结尾:这一刻写不进去就留到下次启动,定时任务照常开工。
+    await schedulerCloseOpenRuns(schedFireRows, byRun).catch(error => logEvent({ kind: 'scheduler_history_unclosed', code: String(error?.code || '') }));
+
     // ② 错过的时点
     for (const task of fromDisk) {
       if (!task.state.enabled) continue;
@@ -129317,6 +129661,7 @@ async function schedulerRecover(schedFireRows) {
     // 恢复只做一次:清掉集合,此后任何任务都只能走正常的 tick(mode:'ontime')。
     schedulerRuntime.loadedFromDisk = new Set();
     if (dirty) await schedulerSaveTasks(operation);
+    schedulerRuntime.firesTailCut = false;
   });
 }
 
@@ -129407,9 +129752,9 @@ function schedulerTurnOutcome(result, options = {}) {
   return { outcome, error, patch: {
     seq: Math.max(0, Number(result?.turnSeq) || 0), ok: outcome === 'succeeded',
     aborted: inner ? turnResultStopped(inner) : !!result?.stopped,
-    // 「可能已经执行」优先于回合自带的 errorClass(死循环护栏停下的回合自带 tool_loop):管家读这一格判断要不要动手
-    // (13p stewardSelfServePlan),它不能被盖掉。等你批准(permission_denied)的口径不变。
-    errorClass: String((mayHaveExecuted && error) || inner?.errorClass || (options.timedOut ? 'timeout' : error)), at: nowIso(),
+    // 要用户来看的两种原因(操作可能已经执行、等你批准)优先于回合自带的 errorClass(死循环护栏停下的回合自带 tool_loop):管家读这一格判断要不要
+    // 自己接着做(13p stewardSelfServePlan)。修前「等你批准」会被 tool_loop 盖掉:已经发过信、又被拒了一步的回合,管家可能替它再做一遍。
+    errorClass: String((outcome === 'needs_you' && error) || inner?.errorClass || (options.timedOut ? 'timeout' : error)), at: nowIso(),
     ...(options.quiet && outcome === 'succeeded' ? { quiet: true } : {}),
   } };
 }
@@ -135081,7 +135426,6 @@ async function migrationCopyOneSkill(row, ts) {
     return { ok: true, action: existing ? 'updated' : 'created', copyTreeHash, backup,
       ...(backup && migrationBackupAuthority ? { backupRef: migrationBackupAuthority.makeRef(ts, row.id) } : {}), skippedLinks: tree.links };
   } catch (e) {
-    if (ownsStage) await fsp.rm(stage, { recursive: true, force: true }).catch(() => {});
     if (movedPlainBackup) {
       try {
         const occupied = await fsp.lstat(dest).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
@@ -135092,8 +135436,35 @@ async function migrationCopyOneSkill(row, ts) {
           operationMayHaveExecuted: true, resultUnavailable: true, retry: false });
       }
     }
+    if (ownsStage) await fsp.rm(stage, { recursive: true, force: true }).catch(() => {});   // 搬不回去时它要留着:migrationRestoreSkillFolders 凭它的名字把留底放回原处
     if (String(e?.code || '').startsWith('work_data') || e.operationMayHaveExecuted) throw e;
     return { ok: false, reason: 'copy-failed', detail: String((e && e.message) || e).slice(0, 200) };
+  }
+}
+
+// 换一个技能要改两次名(旧的出去、新的进来)。进程正好断在中间,技能目录里就少了它,而两份内容都还在。启动时、下一次复制之前收拾:
+//   .ruyi-copy-<id>-<时间>    更新:旧的已挪进留底、新的还没进来 → 留底搬回来,等于没更新过;新技能只暂存到一半的 → 删掉;
+//   .ruyi-copy-~<id>-<时间>   撤回更新:现在这份挪到了一边、早先那份还没进来 → 放回原处,撤回可以再点一次。
+// 它们不是技能:名字过不了 SKILL_ID_RE,注册表本来就不读。被别的程序开着的先留着,下次再来。
+// 带「~」的在启动时会被放回去,所以删之前先去掉它:删到一半的那份绝不能再被当成完整的技能。改不了名(被占着)就整份留着。
+async function migrationDropSkillAside(aside) {
+  const doomed = path.join(path.dirname(aside), path.basename(aside).replace('~', ''));
+  if (doomed !== aside) { try { await fsp.rename(aside, doomed); } catch { return; } }
+  await fsp.rm(doomed, { recursive: true, force: true }).catch(() => {});
+}
+async function migrationRestoreSkillFolders() {
+  for (const name of await fsp.readdir(paths.skills).catch(() => [])) {
+    if (!name.startsWith(MIGRATION_SKILL_STAGE_PREFIX)) continue;
+    const aside = path.join(paths.skills, name), [, undo, id, at] = /^\.ruyi-copy-(~?)([A-Za-z0-9_-]{1,64})-(\d{4}-\d\d-\d\dT[\dTZ-]+)$/.exec(name) || [];
+    try {
+      const dest = id && migrationSkillTarget(id), from = undo ? aside : id && !migrationBackupAuthority && path.join(migrationBackupRoot(), at, id);
+      const gone = file => fsp.lstat(file).then(() => false, error => { if (error.code === 'ENOENT') return true; throw error; });
+      if (dest && from && await gone(dest) && !await gone(from)) {
+        await fsp.rename(from, dest);
+        try { logEvent({ kind: 'migration_skill_put_back', id, undo: Boolean(undo) }); } catch { /* diagnostics */ }
+      }
+      await migrationDropSkillAside(aside);
+    } catch { /* 被占着:留着 */ }
   }
 }
 
@@ -135106,12 +135477,7 @@ async function migrationCopySkills(body) {
     if (!keys.length) return { ok: false, error: 'keys-required', status: 400 };
     const overwrite = b.overwrite === true;
     await migrationStoragePreflight();
-    // 上一次崩在半路留下的暂存目录先清掉(它们不是技能:名字过不了 SKILL_ID_RE,注册表本来就不读)。
-    try {
-      for (const d of await fsp.readdir(paths.skills, { withFileTypes: true })) {
-        if (d.name.startsWith(MIGRATION_SKILL_STAGE_PREFIX)) await fsp.rm(path.join(paths.skills, d.name), { recursive: true, force: true }).catch(() => {});
-      }
-    } catch { /* 还没有 skills 目录 */ }
+    await migrationRestoreSkillFolders();   // 上一次断在半路留下的
     const config = await readConfig();
     const rows = await migrationSkillRows(config);
     const ts = await migrationNextLogStamp();
@@ -135197,13 +135563,17 @@ async function migrationUndoSkillCopy(f, logId) {
     const prior = backup && await fsp.lstat(backup);
     if (!prior || !prior.isDirectory() || prior.isSymbolicLink()) throw new Error('Previous skill backup is unavailable');
   }
-  await fsp.rm(dest, { recursive: true, force: true });
+  // 现在这份先挪到一边,早先那份进来了才删它。修前先删再挪:那一下挪不动(被别的程序开着),或进程正好断在中间,用户的技能就不见了,
+  // 再撤回一次却回答「没了,保留现状」并把记录收掉。断在中间的由 migrationRestoreSkillFolders 放回(「~」= 要放回去的那一种)。
+  const aside = path.join(path.dirname(dest), MIGRATION_SKILL_STAGE_PREFIX + (hasBackup ? '~' : '') + item.id + '-' + new Date().toISOString().replace(/[:.]/g, '-'));
+  await fsp.rename(dest, aside);
   if (hasBackup) {
-    await fsp.rename(backup, dest);
+    try { await fsp.rename(backup, dest); }
+    catch (error) { await fsp.rename(aside, dest).catch(() => {}); throw error; }
     await fsp.rmdir(path.dirname(backup)).catch(() => {}); // 这一批的留底目录空了就顺手收掉
-    return { id: item.id, outcome: 'restored-previous' };
   }
-  return { id: item.id, outcome: 'removed' };
+  await migrationDropSkillAside(aside);   // 删不干净的,下一次启动或复制时再收
+  return { id: item.id, outcome: hasBackup ? 'restored-previous' : 'removed' };
 }
 
 async function migrationLogs() {
@@ -135238,7 +135608,8 @@ function migrationPromptKeys(parts) {
 
 async function migrationCollect(opts = {}) {
   const config = await readConfig();
-  const instr = await syncAgentInstructionImports({ auto: config.importAgentInstructions !== false });
+  // 导入记录或一条导入来的记忆此刻读不了:这一块先空着,技能、工具和旧安装照常显示。
+  const instr = await syncAgentInstructionImports({ auto: config.importAgentInstructions !== false }).catch(error => { if (isStorageFailure(error)) return { sources: [], unreadable: true }; throw error; });
   const mcp = await migrationScanMcp(config);
   const skills = await migrationScanSkills(config);
   const refs = await migrationCollectRefs(config);
@@ -135247,7 +135618,7 @@ async function migrationCollect(opts = {}) {
   const keys = migrationPromptKeys({ instructions: instr.sources, mcp, skills, packages });
   const seen = new Set(Array.isArray(config.migrationSeenKeys) ? config.migrationSeenKeys : []);
   const fresh = keys.filter(k => !seen.has(k));
-  return { config, instructions: instr.sources, mcp, skills, refs, packages, keys, fresh };
+  return { config, instructions: instr.sources, instructionsUnreadable: instr.unreadable === true, mcp, skills, refs, packages, keys, fresh };
 }
 
 async function migrationScan() {
@@ -135268,7 +135639,7 @@ async function migrationScan() {
       ok: true,
       current: { root: migrationCurrentRoot(), version: VERSION },
       settings: { importAgentInstructions: c.config.importAgentInstructions !== false, autoImportClaudeCodeMcp: c.config.autoImportClaudeCodeMcp !== false },
-      instructions: c.instructions, mcp: c.mcp, skills: c.skills, refs: c.refs, packages: c.packages,
+      instructions: c.instructions, instructionsUnreadable: c.instructionsUnreadable, mcp: c.mcp, skills: c.skills, refs: c.refs, packages: c.packages,
       lastMigration: last ? { id: last.id, createdAt: last.createdAt, items: (last.files || []).reduce((n, f) => n + (f.items || []).length, 0) } : null,
       prompt: { show: c.fresh.length > 0, fresh: c.fresh.length, counts },
     };
@@ -135473,8 +135844,9 @@ async function migrationApply(body) {
       }
     }
     if (importKeys.length || dismissKeys.length) {
-      const r = await syncAgentInstructionImports({ auto: false, importKeys, dismissKeys });
-      out.instructions = r.sources.filter(s => importKeys.includes(s.key) || dismissKeys.includes(s.key));
+      // 上面的设置已经存好了:这里读不了只报这一项,不让整个请求看起来像什么都没做。
+      const r = await syncAgentInstructionImports({ auto: false, importKeys, dismissKeys }).catch(error => { if (isStorageFailure(error)) return { failed: error }; throw error; });
+      if (r.failed) { out.ok = false; out.error = { code: r.failed.code, params: r.failed.apiParams, message: r.failed.message }; } else out.instructions = r.sources.filter(s => importKeys.includes(s.key) || dismissKeys.includes(s.key));
     }
     if (Array.isArray(b.importMcp) && b.importMcp.length) out.mcp = await migrationImportMcp(b.importMcp);
     if (Array.isArray(b.rewriteRefs) && b.rewriteRefs.length) {
@@ -138277,7 +138649,7 @@ Object.assign(MigrationHooks, {
     base,ownership,assertExclusive,assertExclusiveSync:assertExclusive,readActive,sourceKeys,
   }).activate({recoverPending:false,allowAbsent:true,lazyArtifacts:true}),
   helperMayStillRun: () => migrationCapsuleBroker.helperMayStillRun === true,
-  recover: () => migrationSerial(async () => {}),
+  recover: () => migrationSerial(migrationRestoreSkillFolders),
   withSkillRead: work => migrationSerial(work),
   scan: migrationScan,
   apply: migrationApply,
@@ -143636,7 +144008,7 @@ const workDataMaintenance = WorkDataMaintenance.create({
     const maps = [kimiMcpSyncChains, sessionWriteChains, sessionNotesWriteChains, sessionScratchpadChains,
       interventionWriteChains, missionChangeWriteChains, sessionMetaDeferChains, sessionMutateChains,
       journalWriteChains, journalRevertChains, missionContainerChains, voiceLexiconChains,
-      memoryProposalStateChains, memoryItemWriteChains, agentRunWriteChains, agentRunEventChains, backgroundJobChains,
+      memoryProposalStateChains, memoryItemWriteChains, memoryRelationChains, projectWorkflowChains, agentRunWriteChains, agentRunEventChains, backgroundJobChains,
       fileToolWriteChains, proxyModelsCacheChains, stewardArchiveChains, externalBotChains];
     const consumers = McpConsumers.maintenanceState();
     const fulltext = SessionFullTextHooks.maintenanceState ? SessionFullTextHooks.maintenanceState() : { pending: [], active: 0 };
@@ -152103,7 +152475,36 @@ const WorkDataRootPreference = ((io, p, c) => {
         throw fail('remove_failed', error);
       } finally { mutating = false; }
     }
-    return Object.freeze({ inspect, write, remove, validate: value => codec().validate(value) });
+    // A record that nobody can read any more (half written in a power cut): no start uses it, and nothing else may touch it. Only the command
+    // `doctor --clear-boot-root` calls this. The bytes are kept beside it first; a link, a folder or a file that is sound after all is refused.
+    async function discardDamaged() {
+      if (mutating) throw fail('busy');
+      mutating = true;
+      try {
+        const loc = location(), look = () => io.lstat(loc.file, { bigint: true });
+        await homeDirectory(loc.home);
+        if (!await recordDirectory(loc, true)) throw fail('record_changed');
+        await sweep(loc, await io.readdir(loc.dir));
+        const before = await look();
+        if (!before.isFile() || alias(before) || before.nlink !== 1n || before.size > BigInt(64 * LIMIT)) throw fail('record_invalid');
+        const bytes = await io.readFile(loc.file);
+        if (codec().decode(bytes)) throw fail('record_changed');
+        let kept = loc.file + '.corrupt';
+        for (let turn = 1; ; turn++) {
+          try { await io.writeFile(kept, bytes, { flag: 'wx', mode: 0o600 }); break; }
+          catch (error) { if (error.code !== 'EEXIST' || turn > 99) throw error; if (hash(await io.readFile(kept)) === hash(bytes)) break; kept = loc.file + '.corrupt-' + turn; }
+        }
+        const now = await look();
+        if (!sameIdentity(identity(now), identity(before)) || now.size !== before.size || now.mtimeNs !== before.mtimeNs) throw fail('record_changed');
+        await io.unlink(loc.file);
+        await flush([loc.dir, loc.home]);
+        return kept;
+      } catch (error) {
+        if (String(error && error.code || '').startsWith('work_data_boot_root.')) throw error;
+        throw fail('remove_failed', error);
+      } finally { mutating = false; }
+    }
+    return Object.freeze({ inspect, write, remove, discardDamaged, validate: value => codec().validate(value) });
   }
   return Object.freeze({ DIR, NAME, STAGE, LIMIT, validate: value => codec().validate(value),
     decode: bytes => codec().decode(bytes), create });
@@ -155311,11 +155712,11 @@ async function serveWithWorkDataBootRecovery(argv) {
 function reportWorkDataRecoveryCauses(error) {
   try { const codes = workDataRecoveryCauseCodes(error); if (codes.length) console.error(WORK_DATA_RECOVERY_CAUSES_TAG + JSON.stringify(codes)); } catch { /* reporting never masks the failure */ }
 }
-// P2-4: the explicit operational exit for the boot-root preference. It never acquires
+// P2-4: the explicit operational exit for the boot-root preference. It never opens
 // the data root, starts a serve, runs a migration or the ordinary doctor: it asks the
 // single preference owner for its record and removes exactly that record through the
 // CAS receipt the owner just returned. A missing owner, an unreadable record and a
-// refused removal are typed refusals; no file is written, copied or fabricated here, and
+// refused removal are typed refusals; no data file is written or fabricated here, and
 // an absent record is an idempotent success.
 async function clearBootRootPreference() {
   const refusal = (suffix, cause) => Object.assign(Error('work_data_setup.' + suffix),
@@ -155333,16 +155734,42 @@ async function clearBootRootPreference() {
     throw refusal('root_preference_unavailable');
   let observed;
   try { observed = await owner.inspect(); }
-  catch (error) { throw refusal('root_preference_unreadable', error); }
+  catch (error) {
+    // 3.3: nobody can read a damaged record, so no start uses it. Its bytes are kept beside it, then it goes. Every other trouble stays a refusal.
+    if (error?.code !== 'work_data_boot_root.record_invalid' || typeof owner.discardDamaged !== 'function') throw refusal('root_preference_unreadable', error);
+    let kept;
+    try { kept = await owner.discardDamaged(); } catch (cause) { throw refusal('root_preference_unreadable', cause); }
+    console.log('boot-root preference: cleared (it was damaged; kept as ' + kept + ')');
+    return;
+  }
   if (!observed || observed.present !== true) { console.log('boot-root preference: absent'); return; }
-  // The inspected receipt is the only removal authority; it is never rebuilt or forged.
-  try { await owner.remove(observed.receipt); }
-  catch (error) { throw refusal('root_preference_remove_failed', error); }
-  let after;
-  try { after = await owner.inspect(); }
-  catch (error) { throw refusal('root_preference_unreadable', error); }
-  if (after && after.present === true) throw refusal('root_preference_clear_unverified');
+  const lease = await bootRootFolderLease(observed.value?.base, refusal);
+  try {
+    // The inspected receipt is the only removal authority; it is never rebuilt or forged.
+    try { await owner.remove(observed.receipt); }
+    catch (error) { throw refusal('root_preference_remove_failed', error); }
+    let after;
+    try { after = await owner.inspect(); }
+    catch (error) { throw refusal('root_preference_unreadable', error); }
+    if (after && after.present === true) throw refusal('root_preference_clear_unverified');
+  } finally { await lease?.release(); }
   console.log('boot-root preference: cleared');
+}
+// 3.3: a Ruyi that runs on the folder of the record would go on writing there, and the next start would open the usual folder without a word about
+// it. So the command takes the lock of that folder while it removes the record. Whoever holds it is named, and nothing is changed. A folder that is
+// gone, or an old runtime.json that cannot be read, is no reason to refuse: nobody holds the lock.
+async function bootRootFolderLease(base, refusal) {
+  if (!base || typeof ServerOwnership === 'undefined') return null;
+  try { return await ServerOwnership.acquire([base]); }
+  catch (error) {
+    if (!error?.held) return null;
+    const record = safeJsonParse(await fsp.readFile(path.join(base, 'runtime.json'), 'utf8').catch(() => ''), null) || {};
+    const alive = pid => { try { process.kill(pid, 0); return true; } catch (gone) { return gone.code !== 'ESRCH'; } };   // the file stays after a normal end
+    const known = Number.isInteger(record.pid) && record.pid > 0 && alive(record.pid), port = Number.isInteger(record.port) && record.port > 0 ? record.port : 0;
+    const text = `有一个如意正开着这个文件夹：${base}\n请先退出它${known ? `（进程号 ${record.pid}${port ? `，网址 http://127.0.0.1:${port}` : ''}）` : ''}，再运行一次这条命令。现在什么都没有改动。\n`
+      + `A Ruyi is running on this folder: ${base}\nClose it first${known ? ` (process ${record.pid}${port ? `, http://127.0.0.1:${port}` : ''})` : ''}, then run this command again. Nothing was changed.`;
+    throw Object.assign(refusal('root_preference_in_use', error), { message: text, stack: text });
+  }
 }
 // 150 W6: the rewrap host for the CLI below. Header/vault/bot-credential IO on the bound root, real
 // DPAPI staging (01o stageRecovered, 01k/13y recovery staging), the package opener (01t) and AEAD

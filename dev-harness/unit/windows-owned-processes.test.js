@@ -1,5 +1,5 @@
 'use strict';
-// Focused regression for dev-harness/lib/work-data-production-upload-process.js.
+// Focused regression for dev-harness/lib/windows-owned-processes.js.
 // The real Windows birth probe is exercised against actually absent PIDs; every
 // other case is a pure model. No service is started and no PID is ever killed.
 const { test } = require('node:test');
@@ -12,7 +12,7 @@ const { PassThrough } = require('node:stream');
 const { ownDescendants, snapshotProcessTable } = require('../lib/kill-own-tree');
 const {
   createProcesses, createStrictStop, makeBirthCaptureScript, parseBirthCapture, fixedSpawnCommandLine,
-} = require('../lib/work-data-production-upload-process');
+} = require('../lib/windows-owned-processes');
 
 const SHA = text => crypto.createHash('sha256').update(text).digest('hex');
 const windowsPowerShell = process.platform === 'win32' && (() => {
