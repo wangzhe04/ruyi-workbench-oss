@@ -3,7 +3,7 @@
 //   ① 09 providerTurnIncompleteReason —— 没有完整答复的原因:空回复 / 截断 / 拦截 / 死循环护栏 / 工具调用上限 / 回合 token 预算保护。
 //      修前只在「模型给了最终回答」那一支判,护栏或上限停下的回合不带原因,定时任务照样记 succeeded。
 //   ② 02 turnEffectsApplied —— 此前是否已经成功执行过有副作用的操作(回合摘要 + 不可逆账 + 权限分档,不另立名单)。
-//      定时任务据 ①② 记账(13s schedulerTurnOutcome,锁在 scheduler-tasks-work-data):没收尾 + 有副作用 → needs_you
+//      定时任务据 ①② 记账(13s schedulerTurnOutcome,锁在 scheduler-store):没收尾 + 有副作用 → needs_you
 //      + may_have_executed:<原因>(不计连败);没收尾 + 没副作用 → failed。回合级外显行为见 provider-turn-failure-surface [T6g]。
 //   ③ 13p stewardSelfServePlan —— 管家的「失败自动重试」不碰「操作可能已经执行」的定时回合(修前会自动发一句「继续」)。
 //   ④ 13m stewardFailureExplain —— 管家看到的那一行说得出「可能已经生效、先核对」与各个没收尾原因,而不是「未知类别」。
