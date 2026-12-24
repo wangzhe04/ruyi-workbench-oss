@@ -7,6 +7,7 @@ import { createPressGuard } from './prompt-press.js';
 import { stewardShortTitle } from './util.js';
 // 151 阶段 1E：历史消息的记忆尾标与实时回合同一个纯模块（同一样式、同一份文案），同样不经组合根注入。
 import { appendStaticMemoryBadge } from './memory-check-badge.js';
+import { withReadAloud } from './read-aloud.js';
 // A failed tool_call card names the tool that was meant (pure leaf function, no deps).
 import { toolCardName } from './chat-render-primitives.js';
 import { splitTurnFailure, turnErrorView } from './turn-error.js';
@@ -724,7 +725,7 @@ export function createChatStaticRenderer(deps = {}) {
     const usageRow = msg.usage ? usageLine(msg.usage, meta) : null;
     if (usageRow) main.appendChild(usageRow);
     if (msg.role === 'assistant' && msg.memoryCheck) appendStaticMemoryBadge(main, msg, usageRow, { t });
-    if (!options.readonly) main.appendChild(msgActions(msg));
+    if (!options.readonly) main.appendChild(msg.role === 'assistant' && messageKey && !options.running ? withReadAloud(msgActions(msg), messageKey) : msgActions(msg));
     if (messageKey) row.dataset.messageKey = messageKey;
     if (renderSignature) row.dataset.renderSignature = renderSignature;
     return row;

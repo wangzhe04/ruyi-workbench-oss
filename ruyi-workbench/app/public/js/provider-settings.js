@@ -28,6 +28,7 @@ import { PROVIDER_API_STYLE_DEFAULT, PROVIDER_API_STYLES, normalizeProviderApiSt
 import { stripProviderEndpointSuffix, inferProviderApiStyleFromUrl, isAnthropicOfficialUrl, stepAutoProviderStyle, providerBaseIsLocalOrLan } from './provider-api-styles.js';
 // 2026-10 设置补全：修前没有任何控件的约 70 个 config 键，由这一张目录统一渲染、回填、即存。
 import { mountSettingsCatalog, fillSettingsCatalog, catalogPatch } from './settings-catalog.js';
+import { mountReadAloudSettings } from './read-aloud.js';
 
 export function renderPrivacyIndicators(onOpen) {
   renderSavedPrivacyIndicators(state.config, onOpen);
@@ -1975,7 +1976,7 @@ async function saveCatalogField(field, stored) {
   return saved;
 }
 function refreshSettingsCatalog() {
-  mountSettingsCatalog({ t, onSave: saveCatalogField });
+  mountSettingsCatalog({ t, onSave: saveCatalogField }); mountReadAloudSettings();
   fillSettingsCatalog({ t, config: state.config || {}, onSave: saveCatalogField, status: state.status || null });   // 150 U10：语义模型状态句读 status.semanticRuntime
 }
 let instantSettingsBound = false;

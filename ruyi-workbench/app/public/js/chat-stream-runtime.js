@@ -138,7 +138,7 @@ export function createChatStreamRuntime(deps = {}) {
     loadAutonomyGrants,
     maybeScrollToBottom,
     messageShell,
-    msgActions,
+    msgActions, offerReadAloud = () => {},
     narrativeQuestionCard,
     narrativeSemanticCard,
     narrativeToolAnchor,
@@ -936,7 +936,7 @@ export function createChatStreamRuntime(deps = {}) {
         if (state.currentSession?.id === turnSessionId) {
           state.currentSession = r.session; state.resumable = r.resumable || null; unsent.over(r);
           noteDisplayTitle(turnSessionId, r.displayTitle);
-          rebindOptimisticUserRow(r.session); // 第69波:乐观行的「回溯到此处」重绑到持久化真身
+          rebindOptimisticUserRow(r.session); offerReadAloud(turnState.main, r.session); // 第69波:乐观行的「回溯到此处」重绑到持久化真身;刚说完的回答补上「朗读」
           // The live DOM already contains this complete turn. Rebuilding it here parses/highlights the same long
           // answer a second time and causes the characteristic end-of-stream stall.
           paintSessionTitle(r.session);   // 线程头与左栏／抽屉同一个名字（session-experience.js paintSessionTitle → thread-facts.js）
