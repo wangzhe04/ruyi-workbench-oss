@@ -1,6 +1,6 @@
 'use strict';
-// The work copy of a helper has a file .git that says where git keeps its data. The file tools can write there. The program notes the
-// file when it makes the copy: a changed one is refused with a sentence, and no program named by another configuration starts.
+// The work copy of a helper has a file .git that says where git keeps its data. The file tools do not write it; a command can. The program
+// notes the file when it makes the copy: a changed one is refused with a sentence, and no program named by another configuration starts.
 delete process.env.NoDefaultCurrentDirectoryInExePath;   // set by some shells; a user's Windows does not have it
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -18,6 +18,13 @@ const writer = own => async (file, content) => {
   const out = await srv.toolCall('file_write', { path: path.join(own, file), content }, { session: { id: 's', cwd: own }, config: { permissionMode: 'acceptEdits', workspaces: [{ path: own, read: true, write: true, execute: true }] } });
   assert.equal(out.ok, true, file + ' ' + JSON.stringify(out));
 };
+// The file .git itself: the file tool refuses it, so it is written as a command would do it.
+async function point(dir, text) {
+  const refused = await srv.toolCall('file_write', { path: path.join(dir, '.git'), content: text, overwrite: true }, { session: { id: 's', cwd: dir }, config: { permissionMode: 'acceptEdits', workspaces: [{ path: dir, read: true, write: true, execute: true }] } });
+  assert.deepEqual([refused.ok, refused.code], [false, 'autoexec-denied'], JSON.stringify(refused));
+  fs.rmSync(path.join(dir, '.git'), { force: true });   // git hides it, and Windows does not overwrite a hidden file
+  fs.writeFileSync(path.join(dir, '.git'), text);
+}
 async function prepared(own, at, { store, head, ran, worktree }) {
   const put = writer(path.join(own, at));
   await put('evil/HEAD', head + '\n');
@@ -26,7 +33,7 @@ async function prepared(own, at, { store, head, ran, worktree }) {
   await put('evil/refs/keep', '\n');
   await put('.gitattributes', '*.dat filter=x\n');
   await put('x.dat', 'changed\n');
-  await put('.git', 'gitdir: evil\n');
+  await point(path.join(own, at), 'gitdir: evil\n');
 }
 const opened = async (dir, options) => { const h = helper(dir, options); if (options?.isolationMode) await h.place.start(); else await h.command('npm run check'); assert.ok(h.iso?.path, JSON.stringify(h.node)); return h; };
 
