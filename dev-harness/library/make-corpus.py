@@ -140,7 +140,10 @@ class Maker:
         tail = f'-v{version}' if version else ''
         title = f'{A}与{B}供货合同 {year}' + (f'（第{version}版）' if version else '') if zh else f'Supply contract {year} between {A} and {B}' + (f' (version {version})' if version else '')
         name = f'{base}/{A}/合同/{year}/{B}-供货合同{tail}' if zh else f'{base}/{A}/Contracts/{year}/{B} supply contract{tail}'
-        intro = [f'甲方（买方）：{A}。乙方（卖方）：{B}。签订日期：{self.day(True, r.randint(1, 3), r.randint(1, 28), year)}。' if zh else f'Buyer: {A}. Seller: {B}. Signed on {self.day(False, r.randint(1, 3), r.randint(1, 28), year)}.']
+        # The numbers are drawn as before, so nothing else changes; but a later version is signed later (found in the first run:
+        # with dates at random "the valid version" had two right answers).
+        month, day = r.randint(1, 3), r.randint(1, 28); month = version or month
+        intro = [f'甲方（买方）：{A}。乙方（卖方）：{B}。签订日期：{self.day(True, month, day, year)}。' if zh else f'Buyer: {A}. Seller: {B}. Signed on {self.day(False, month, day, year)}.']
         doc = self.add(name + (ext or r.choice(['.docx', '.docx', '.pdf', '.md'])), zh, title, [('', intro)] + sections, facts, late, scan)
         doc.update(kind='contract', A=A, B=B, year=year, version=version); return doc
 
@@ -373,7 +376,7 @@ OFF_TOPIC = [(True, '我们公司食堂星期三的菜单是什么？'), (True, 
 
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument('out'); ap.add_argument('--fill', type=int, default=9600); ap.add_argument('--seed', type=int, default=34); a = ap.parse_args()
+    ap = argparse.ArgumentParser(); ap.add_argument('out'); ap.add_argument('--fill', type=int, default=9600); ap.add_argument('--seed', type=int, default=34); ap.add_argument('--only', default='', help='write only the documents whose path matches'); a = ap.parse_args()
     m = Maker(a.seed); codes = iter(random.Random(a.seed + 1).sample([f'{x}{y}-{n}' for x in 'VWZ' for y in 'QXYZ' for n in range(100, 1000, 7)], 48))
     for names, partners, zh in ((ZH_COMPANIES, ZH_PARTNERS, True), (EN_COMPANIES, EN_PARTNERS, False)):
         for A, own in zip(names, partners): m.company('files', A, own, zh, [next(codes) for _ in range(6)])
@@ -387,7 +390,9 @@ def main():
     for doc in m.docs:
         base, ext = os.path.splitext(doc['path']); path, n = doc['path'], 2
         while path.lower() in taken: path = f'{base} ({n}){ext}'; n += 1
-        taken.add(path.lower()); doc['path'] = path; file = os.path.join(a.out, *path.split('/')); os.makedirs(os.path.dirname(file), exist_ok=True); write(doc, file); written += 1
+        taken.add(path.lower()); doc['path'] = path
+        if a.only and not re.search(a.only, path): continue
+        file = os.path.join(a.out, *path.split('/')); os.makedirs(os.path.dirname(file), exist_ok=True); write(doc, file); written += 1
         if written % 1000 == 0: print(written, flush=True)
     qs = questions(m, a.seed + 2)
     with open(os.path.join(a.out, 'questions.json'), 'w', encoding='utf-8') as f: json.dump(qs, f, ensure_ascii=False, indent=1)

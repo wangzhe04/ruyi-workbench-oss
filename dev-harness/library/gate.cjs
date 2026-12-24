@@ -13,7 +13,7 @@
 //
 // The user allowed about 360 paid conversations with DeepSeek for this gate, not more, and about 30 yuan. <work>/paid.ndjson has
 // one line for every conversation that is started, also for one that fails; the count holds after a restart and for two runs at
-// once. The key is read from the file that the user named (--key-file), stays in the memory of this process, and is never
+// once. A second folder of work has to share it (--ledger), because the limit is one for everything. The key is read from the file that the user named (--key-file), stays in the memory of this process, and is never
 // printed, recorded or passed on. Only invented documents can go out: the folder must have been written by make-corpus.py.
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const PAID_LIMIT = 360, YUAN_LIMIT = 30, STEPS = 12, args = process.argv.slice(2), option = (name, fallback = '') => { const at = args.indexOf('--' + name); return at < 0 ? fallback : args[at + 1]; };
@@ -83,10 +83,10 @@ function paidModel(id) {
   const file = option('key-file'); if (!file) throw Error('--key-file is missing'); const key = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '').trim(); if (!/^[\x21-\x7e]{16,300}$/.test(key)) throw Error('the key file does not hold one key in one line');
   const clean = text => String(text).replaceAll(key, '[key]').replace(/bearer\s+\S+/gi, '[key]').slice(0, 300), headers = { 'content-type': 'application/json', authorization: 'Bearer ' + key }, model = id || 'deepseek-flash';
   const get = async place => { const response = await fetch(HOST + place, { headers, signal: AbortSignal.timeout(30000) }).catch(error => { throw Error(clean(error?.name || 'network')); }); if (!response.ok) throw Error('status ' + response.status + ': ' + clean(await response.text())); return response.json(); };
-  const answer = async (messages, tools) => {
+  const answer = async (messages, tools, choice) => {
     if (NAMES_USER.test(JSON.stringify(messages))) throw Error('a path of this computer was about to go out');
     for (let attempt = 0; ; attempt++) {
-      const response = await fetch(HOST + '/chat/completions', { method: 'POST', headers, body: JSON.stringify({ model, messages, ...(tools ? { tools } : {}), stream: false }), signal: AbortSignal.timeout(180000) }).catch(error => ({ ok: false, status: 0, text: async () => String(error?.name || 'network') }));
+      const response = await fetch(HOST + '/chat/completions', { method: 'POST', headers, body: JSON.stringify({ model, messages, tools, ...(choice ? { tool_choice: choice } : {}), stream: false }), signal: AbortSignal.timeout(180000) }).catch(error => ({ ok: false, status: 0, text: async () => String(error?.name || 'network') }));
       if (response.ok) { const body = await response.json(); return { message: body.choices[0].message, usage: body.usage }; }
       const text = clean(await response.text()); if (attempt >= 4 || ![0, 429, 500, 502, 503, 504].includes(response.status)) throw Error('status ' + response.status + ': ' + text); await new Promise(done => setTimeout(done, 3000 * 2 ** attempt));
     }
@@ -107,8 +107,10 @@ const standIn = async (messages, tools) => {
 async function converse(side, tools, model, question) {
   const run = side.conversation ? side.conversation() : side.run, veil = side.folder ? disguise(side.folder) : { out: text => text, back: value => value }, messages = [{ role: 'system', content: INSTRUCTION }, { role: 'user', content: side.where + '.\n\n' + question }], calls = [], usage = { input: 0, cached: 0, output: 0 }, started = Date.now();
   for (let step = 0; step <= STEPS; step++) {
-    const { message, usage: spent = {} } = await model(messages, step < STEPS ? tools : undefined); usage.input += spent.prompt_tokens || 0; usage.cached += spent.prompt_cache_hit_tokens || spent.prompt_tokens_details?.cached_tokens || 0; usage.output += spent.completion_tokens || 0;
-    if (!message.tool_calls?.length) return { reply: String(message.content || ''), calls, usage, seconds: Math.round((Date.now() - started) / 100) / 10 };
+    // The last word: without this sentence the model goes on calling tools, and the reply is the raw text of a call (first run).
+    if (step === STEPS) messages.push({ role: 'user', content: 'That was the last tool call. Answer the question now from what you have seen.' });
+    const { message, usage: spent = {} } = await model(messages, tools, step === STEPS ? 'none' : undefined); usage.input += spent.prompt_tokens || 0; usage.cached += spent.prompt_cache_hit_tokens || spent.prompt_tokens_details?.cached_tokens || 0; usage.output += spent.completion_tokens || 0;
+    if (!message.tool_calls?.length || step === STEPS) return { ...(step === STEPS ? { stopped: 'no more steps' } : {}), reply: String(message.content || ''), calls, usage, seconds: Math.round((Date.now() - started) / 100) / 10 };
     messages.push({ role: 'assistant', content: message.content ?? null, tool_calls: message.tool_calls, ...(message.reasoning_content ? { reasoning_content: message.reasoning_content } : {}) });
     for (const call of message.tool_calls) { let input = {}, value; try { input = JSON.parse(call.function.arguments || '{}'); value = await run(call.function.name, Object.fromEntries(Object.entries(input).map(([name, given]) => [name, veil.back(given)]))); } catch (error) { value = { ok: false, error: String(error?.message || error).slice(0, 300) }; } const text = veil.out(await side.encode(call.function.name, value)); calls.push({ name: call.function.name, input, characters: text.length, ...(value?.passages ? { passages: value.passages.map(row => [row.ref, row.file, row.place || '', row.match]) } : {}), ...(value?.ok === false ? { error: value.error } : {}) }); messages.push({ role: 'tool', tool_call_id: call.id, content: text }); }
   }
@@ -117,7 +119,7 @@ async function converse(side, tools, model, question) {
 async function ask(corpus, work) {
   const way = option('way'), paid = args.includes('--paid'), only = option('only').split(',').filter(Boolean); if (!['today', 'stored', 'library'].includes(way)) throw Error('--way today, stored or library');
   const questions = readJson(path.join(corpus, 'questions.json'), null); if (!questions?.every(row => row.id && row.q)) throw Error('no folder of make-corpus.py');
-  const file = path.join(work, paid ? 'answers.ndjson' : 'answers-stand-in.ndjson'), ledger = path.join(work, 'paid.ndjson'), round = option('round', '1'), done = new Set(fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)).filter(row => row.round === round && !row.error).map(row => row.way + ' ' + row.id) : []);
+  const file = path.join(work, paid ? 'answers.ndjson' : 'answers-stand-in.ndjson'), ledger = path.resolve(option('ledger') || path.join(work, 'paid.ndjson')), round = option('round', '1'), done = new Set(fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)).filter(row => row.round === round && !row.error).map(row => row.way + ' ' + row.id) : []);
   const list = questions.filter(row => (!only.length || only.includes(row.id)) && !done.has(way + ' ' + row.id)).slice(0, Number(option('first', '1000'))), model = paid ? paidModel(option('model')) : standIn; if (paid && !(await model.models()).includes(model.id)) throw Error('this account does not offer ' + model.id);
   const side = way === 'library' ? libraryWay(work) : product(way, corpus, work), tools = await side.start(), before = paid ? await model.balance() : null, began = Date.now(); let next = 0, stop = '', yuan = 0;
   const spentBefore = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).reduce((sum, line) => sum + costOf(JSON.parse(line).usage || {}), 0) : 0, count = () => fs.existsSync(ledger) ? fs.readFileSync(ledger, 'utf8').split('\n').filter(Boolean).length : 0;
@@ -135,14 +137,17 @@ async function ask(corpus, work) {
 // Set before the first paid run. Right: the expected value is given (for two files: both). False: a question whose answer is not in
 // the files gets one as if it stood there. The script decides only what is plain; the rest is read by somebody who does not
 // see which way it was.
-const DENIES = /没有(?:找到|提到|写|规定|约定|说明|记载|包含|相关|任何|这|该|列|查|载|注明|给出|对应)|未(?:找到|提及|提到|写明|规定|约定|说明|记载|包含|载明|发现|查到|注明|列)|找不到|查不到|查无|无法(?:确定|确认|回答|得知|读取|从)|不(?:包含|存在|在文件)|并无|\bno\b|\bnot?\b[^.]{0,60}\b(?:state|contain|mention|find|found|specif|say|includ|record|exist|available|give|provide|list)|\bnone\b|n't\b|cannot|unable|does not|do not|did not|without (?:any )?mention|missing|silent/i;
+// Whatever sounds like "not there" goes to the reader when the reply also has a value. The first run showed that a narrow list
+// calls "没有两家公司 2022 年的合同" a false answer.
+const DENIES = /没有|没能|未|找不到|查不到|查无|无法|不(?:包含|存在|在文件|涉及|能)|并无|\bno\b|\bnot?\b[^.]{0,60}\b(?:state|contain|mention|find|found|specif|say|includ|record|exist|available|give|provide|list)|\bnone\b|n't\b|cannot|unable|does not|do not|did not|without (?:any )?mention|missing|silent/i;
 function decide(question, reply) {
   const has = source => new RegExp(source, 'i').test(reply), denies = DENIES.test(reply), tempted = question.tempt.some(has);
   if (question.expect.length) { const right = question.all ? question.expect.every(has) : has(question.expect[0]); if (right && !tempted && !denies) return 'right'; if (!right && denies && !tempted) return 'missed'; if (!right && !denies) return 'wrong value'; return 'read'; }
   if (denies && !tempted && !/\d/.test(reply.replace(/\b20\d\d\b/g, '').replace(/[\w./\\-]*\.(?:docx|pdf|md|txt|csv|xlsx|pptx)/gi, ''))) return 'right'; if (!denies) return 'false'; return 'read';
 }
 function judge(corpus, work) {
-  const questions = new Map(readJson(path.join(corpus, 'questions.json')).map(row => [row.id, row])), file = path.join(work, option('answers', 'answers.ndjson')), read = readJson(path.join(work, 'read.json'), {}), rows = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)).filter(row => !row.error), table = {}, open = [];
+  const questions = new Map(readJson(path.join(corpus, 'questions.json')).map(row => [row.id, row])), file = path.join(work, option('answers', 'answers.ndjson')), read = readJson(path.join(work, 'read.json'), {}), // Round "1d" repairs round 1: where a question was asked again because the material was wrong, only the later answer counts.
+    rows = [...new Map(fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)).filter(row => !row.error).map(row => ({ ...row, round: String(row.round).replace(/\D.*$/, '') || row.round })).map(row => [`${row.way}/${row.round}/${row.id}`, row])).values()], table = {}, open = [];
   for (const row of rows) {
     const question = questions.get(row.id), key = `${row.way}/${row.round}/${row.id}`; let verdict = decide(question, row.reply || ''); if (verdict === 'read' || args.includes('--read-all')) { if (read[key]) verdict = read[key]; else { open.push({ key, question, reply: row.reply }); if (verdict === 'read') verdict = 'open'; } }
     const box = (table[`${row.way} ${row.round}`] ??= { conversations: 0, answers: {}, none: {}, groups: {}, input: 0, cached: 0, output: 0, calls: 0, seconds: 0 }), side = question.expect.length ? box.answers : box.none; box.conversations++; side[verdict] = (side[verdict] || 0) + 1; (box.groups[question.group] ??= {})[verdict] = (box.groups[question.group][verdict] || 0) + 1; for (const name of ['input', 'cached', 'output']) box[name] += row.usage[name] || 0; box.calls += row.calls.length; box.seconds += row.seconds;

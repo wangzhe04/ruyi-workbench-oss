@@ -16,6 +16,7 @@ test('stops at 360 conversations, counts on after a restart, and does not ask an
   const s = await setup(t); fs.writeFileSync(path.join(s.work, 'paid.ndjson'), '{}\n'.repeat(355)); const first = await s.run('--first', '3'); assert.equal(first.code, 0, first.out); assert.equal(s.lines('paid.ndjson'), 358); assert.match(first.out, /paid so far: 358 of 360/);
   const second = await s.run(); assert.equal(second.code, 1); assert.match(second.out, /STOPPED: the limit of 360/); assert.equal(s.lines('paid.ndjson'), 360); const ids = fs.readFileSync(path.join(s.work, 'answers.ndjson'), 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line).id); assert.equal(new Set(ids).size, ids.length); assert.equal(ids.length, 5);
   const sent = s.seen.length; await s.run(); assert.equal(s.seen.length, sent, 'nothing goes out any more');
+  const other = await setup(t), shared = await other.run('--ledger', path.join(s.work, 'paid.ndjson')); assert.match(shared.out, /STOPPED: the limit of 360/); assert.equal(other.seen.length, 0, 'another folder with the same count');
 });
 test('stops when about 30 yuan are spent, also over several runs', async t => {
   const s = await setup(t, { usage: { prompt_tokens: 3e6, completion_tokens: 0 } }); const out = await s.run('--first', '1'); assert.equal(out.code, 0, out.out); const next = await s.run(); assert.match(next.out, /STOPPED: about 30 yuan/); assert.ok(s.lines('paid.ndjson') < 12, next.out);
