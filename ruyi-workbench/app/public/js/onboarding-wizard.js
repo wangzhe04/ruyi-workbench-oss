@@ -249,6 +249,11 @@ export function errorMessageOf(payload) {
 // Module-level singleton guard. Two shells may each build a domain instance; only one wizard may be open.
 let openBackdrop = null;
 
+// 清单只能整张送回去：先读最新的，别的窗口刚加的一家才不会连同密钥一起被抹掉（与 util.js 的 latestProviders 同一段；本模块零 import）。
+async function latestProviders(api, held) {
+  try { const fresh = await api('/api/status'); if (Array.isArray(fresh?.config?.providers)) return fresh.config.providers; } catch { /* 用手里的 */ }
+  return Array.isArray(held) ? held : [];
+}
 export function createOnboardingWizardDomain({
   state = { config: {}, sessions: [], status: null, playbooks: [] },
   api = async () => ({}),
@@ -922,9 +927,7 @@ export function createOnboardingWizardDomain({
       }
       wiz.saving = true;
       render();
-      // 清单整张送回去：先读最新的，别的窗口刚加的一家才不会连同密钥一起被抹掉（同 util.js latestProviders；本模块零 import）。
-      const fresh = await api('/api/status').catch(() => null);
-      const providers = asArray(Array.isArray(fresh?.config?.providers) ? fresh.config.providers : asObject(state.config).providers).filter(p => p && p.id !== draft.id);
+      const providers = (await latestProviders(api, asObject(state.config).providers)).filter(p => p && p.id !== draft.id);
       const saved = await persist({ providers: [...providers, draft], activeProvider: draft.id });
       wiz.saving = false;
       if (!saved) { render(); return; }

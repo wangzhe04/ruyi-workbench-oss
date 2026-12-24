@@ -88,6 +88,14 @@ export const STEWARD_SETTINGS_TAB = 'steward';     // data-stab 值，头像菜�
 const RESUME_TO_SELECT = Object.freeze({ true: 'on', false: 'off' });
 const SELECT_TO_RESUME = Object.freeze({ on: true, off: false });
 
+// 这三条上限归管家的仲裁执行（13n）：管家关着时一条也不管用，不让人以为设了就拦得住。
+function limitsNeedSteward(fields, enabled) {
+  for (const node of fields) {
+    if (!node) continue;
+    node.disabled = !enabled;
+    const only = node.parentElement.querySelector('[data-i18n="settings.limits.stewardOnly"]'); if (only) only.hidden = enabled;
+  }
+}
 export function createStewardSettingsDomain({
   // 117j UX-F1：总开关关掉的那一刻，如果用户正站在管家壳里，必须【立刻】回经典。修前只把配置写了，
   // 壳还留在原地，而状态行已经说「已回到经典」—— 说的和看到的不是一回事。壳的准入判定单点在
@@ -1363,12 +1371,7 @@ export function createStewardSettingsDomain({
       const parallel = byId('cfgStewardMaxParallelThreads'); if (parallel) parallel.value = String(Number(c.stewardMaxParallelThreads || 5));
       const globalTurns = byId('cfgStewardGlobalMaxTurnsPerHour'); if (globalTurns) globalTurns.value = String(Number(c.stewardGlobalMaxTurnsPerHour || 120));
       const globalCost = byId('cfgStewardGlobalMaxCostPerDay'); if (globalCost) globalCost.value = String(Number(c.stewardGlobalMaxCostPerDay ?? 50));
-      // 这三条上限归管家的仲裁执行（13n）：管家关着时一条也不管用，不让人以为设了就拦得住。
-      for (const node of [globalCost, globalTurns, parallel]) {
-        if (!node) continue;
-        node.disabled = !enabled;
-        const only = node.parentElement.querySelector('[data-i18n="settings.limits.stewardOnly"]'); if (only) only.hidden = enabled;
-      }
+      limitsNeedSteward([globalCost, globalTurns, parallel], enabled);
       // 116-5b:默认开(缺字段 = 开),所以判的是 !== false 而不是 === true。
       const brief = byId('cfgStewardThreadBrief'); if (brief) brief.checked = c.stewardThreadBriefV1 !== false;
       // 127 波 2-quater B2：管家代批。默认开（缺字段 = 开），与上面那一格同方向：判 !== false。
