@@ -2348,6 +2348,13 @@ export function createStewardBoard({
     return rows.length;
   }
 
+  // 「清理历史」（session-experience.js）不许动的线程，除了工作台那条：管家视角里左栏标着选中的／右栏开着的那条，和左栏此刻说在干活的。
+  if (state) state.threadsInUse = () => {
+    const atWork = row => row.activeTurn === true || row.queued === true || [row.lastRun, ...(Array.isArray(row.healthRuns) ? row.healthRuns : [])].some(runIsLive);
+    const shown = isStewardMode() ? [currentFocusId(), drawer?.isOpen?.() ? drawer.currentSessionId() : ''] : [];
+    return [...new Set([...shown, ...rows.filter(atWork).map(row => row.sessionId)].map(id => String(id || '')).filter(Boolean))];
+  };
+
   return Object.freeze({
     bindStewardBoard,
     setEventStream, // 121-K2b：组合根那一条推送（迟绑定，与 setOnClosed／setMissionRows 同纪律）

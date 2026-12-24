@@ -1,0 +1,80 @@
+'use strict';
+// The list of threads on the left, driven the way a person does, with the real modules of the page (lib/page-dom.js):
+// cleaning up history, searching, "+ Thread", the menu of a row, and what a click shows in a window of middle or small width.
+const { test, beforeEach } = require('node:test');
+const assert = require('node:assert/strict');
+const { installPage } = require('../lib/page-dom');
+
+const page = installPage({ lang: 'en-US' });
+const { document } = page;
+const old = days => new Date(Date.now() - days * 86400000).toISOString();
+const row = (id, over = {}) => ({ sessionId: id, missionId: id, missionTitle: over.title || id, title: over.title || id, displayTitle: over.title || id, origin: 'user', turnSeq: 2, runCount: 0,
+  activeTurn: false, queued: false, lastTurn: { ok: true }, updatedAt: new Date().toISOString(), aggregateState: 'done', threadCount: 1, acceptance: { done: 0, total: 0 }, pending: {}, ...over });
+const asking = { aggregateState: 'needs_you', pending: { permissions: 1 }, asksYou: { kind: 'permission', toolName: 'file_write', target: 'letter.docx', text: '等你放行:写入文件「letter.docx」' } };
+const session = (id, over = {}) => ({ id, title: over.title || id, cwd: 'C:/work', pinned: false, updatedAt: old(1), permissionMode: null, ...over });
+
+let server, state, board, drawer, sent, closed;
+const rail = selector => document.querySelector('#railList ' + selector);
+const rowOf = id => rail(`li[data-session-id="${id}"]`);
+const openMenu = id => rowOf(id).querySelector('.steward-board-more').click();
+const seen = node => { for (let at = node; at && at !== document.body; at = at.parentNode) if (at.classList.contains('rail-group') && at.classList.contains('is-collapsed')) return false; return true; };
+const search = word => { document.getElementById('sessionSearch').value = word; board.renderRail(); };
+
+async function open({ rows = [], sessions = rows.map(item => session(item.sessionId, { title: item.title })), lens = 'classic', width = 1440, current = null } = {}) {
+  const { popoverAnchor, closePopover } = await page.load('popover.js'); if (popoverAnchor()) closePopover();
+  const { setLocale, t } = await page.load('i18n.js'); await setLocale('en-US');
+  await page.load('mission-state.js');
+  document.body.replaceChildren(); document.listeners = {}; page.width = width; page.calls.length = 0; localStorage.removeItem('wcw.stewardSideCollapsed');
+  page.style = () => ({ display: 'block' }); page.rect = () => ({ top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0 });
+  server = { rows, sessions };
+  page.api = (url, options) => {
+    if (url.startsWith('/api/missions')) return { ok: true, missions: server.rows };
+    if (url.startsWith('/api/steward/arbiter')) return { ok: true, running: [], queue: [], maxParallel: 5 };
+    if (url === '/api/sessions/bulk-delete') { const kept = new Set([].concat(JSON.parse(options.body).preserveSessionId)); const deleted = server.sessions.filter(item => !kept.has(item.id)).map(item => item.id); return { ok: true, deleted, deletedCount: deleted.length }; }
+    if (url === '/api/sessions') return { ok: true, sessions: server.sessions };
+    const one = /^\/api\/sessions\/([^/?]+)$/.exec(url), found = one && server.sessions.find(item => item.id === one[1]);
+    const method = options.headers?.['x-http-method'] || options.method;
+    if (found && method === 'DELETE') server.sessions = server.sessions.filter(item => item !== found);
+    if (found && method === 'PATCH') Object.assign(found, JSON.parse(options.body));
+    return { ok: true, session: found ? { ...found } : null };
+  };
+  page.add('div', 'appFrame', 'app-frame');
+  for (const [tag, id, cls] of [['ul', 'railList'], ['input', 'sessionSearch'], ['button', 'newSessionBtn'], ['span', 'newSessionBtnLabel'], ['div', 'stewardSide'], ['div', 'stewardFocus'], ['button', 'stewardSideToggleBtn'], ['button', 'appSideToggleBtn'],
+    ['button', 'stewardStatusLine'], ['button', 'stewardStatusNeedsYouBtn'], ['strong', 'sessionTitle'], ['span', 'sessionMeta'], ['div', 'resumeBanner', 'hidden'], ['div', 'messages'], ['div', 'toastTray'], ['div', 'lensSeg'], ['div', 'paletteModal', 'hidden'], ['input', 'paletteInput'], ['div', 'paletteList']]) page.add(tag, id, cls || '');
+  const lensButton = page.add('button', '', '', document.getElementById('lensSeg')); lensButton.dataset.lens = 'steward'; lensButton.onclick = () => page.lens('steward');
+  document.getElementById('appSideToggleBtn').onclick = () => document.getElementById('appFrame').classList.toggle('side-open');
+  sent = []; document.addEventListener('steward:new-thread', event => sent.push(event.detail.missionId));
+  ({ state } = await page.load('state.js'));
+  Object.assign(state, { config: { stewardEnabledV1: true, permissionMode: 'default', providers: [{ id: 'p', label: 'P', model: 'm', models: ['m'] }], activeProvider: 'p' }, sessions: server.sessions, currentSession: current, resumable: null, sessionRemoval: null, status: {} });
+  state.displayTitles.clear();
+  let mount = 'overlay', shown = '';
+  drawer = { setOnClosed: run => { closed = run; }, mountMode: () => mount, setMount: next => { mount = next; }, currentSessionId: () => shown, isOpen: () => Boolean(shown), openThread: id => { shown = id; }, closeDrawer: () => { shown = ''; }, refreshOnce: async () => {} };
+  document.documentElement.setAttribute('data-shell-mode', lens);
+  const { createStewardBoard } = await page.load('steward-board.js'), { api } = await page.load('net.js');
+  board = createStewardBoard({ api, state, t, drawer, isStewardMode: () => document.documentElement.getAttribute('data-shell-mode') === 'steward', openSession: async id => { sent.push('open ' + id); } });
+  board.bindStewardBoard();
+  await page.wait(30);
+}
+async function sessions(extra = {}) {
+  const { createSessionExperienceDomain } = await page.load('session-experience.js'), modal = await page.load('modal.js');
+  const domain = createSessionExperienceDomain({ buildModal: (title, body, foot) => modal.buildModal({ title, body, foot }), ...extra });
+  domain.setRailRenderer(() => board.syncRail()); domain.bindRailSessionActions();
+  return domain;
+}
+beforeEach(() => { page.api = () => ({ ok: true }); });
+
+test('cleaning up history keeps the thread in the column, the one of the workbench and those the list calls running', async () => {
+  await open({ lens: 'steward', rows: [row('bench'), row('column'), row('crew', { healthRuns: [{ id: 'r', status: 'running', live: true, paused: false, health: { persistenceDegraded: false, idleAborted: false, idleNodeId: '', resourceBlockedNodeId: '', resourceBlockedCount: 0 } }] }), row('waiting', { queued: true }), row('done')], current: session('bench') });
+  const domain = await sessions();
+  rowOf('column').querySelector('.steward-board-thread-title').click(); await page.wait(10);
+  assert.equal(board.focusThreadId(), 'column');
+  server.sessions = [...server.sessions, session('opened by the steward')];   // this page has not heard of it yet
+  await domain.openBulkCleanupModal();
+  const go = document.querySelector('button.danger');
+  assert.match(go.textContent, /2/, 'the number says what will go: ' + go.textContent);
+  go.click(); await page.wait(30);
+  const { body } = page.calls.find(call => call.url === '/api/sessions/bulk-delete');
+  assert.deepEqual(new Set(body.preserveSessionId), new Set(['bench', 'column', 'crew', 'waiting']));
+  assert.equal(rowOf('done'), null);
+  assert.ok(rowOf('column'));
+});

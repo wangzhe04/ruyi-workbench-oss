@@ -1239,11 +1239,18 @@ async function openThreadBatchModal(proposalId = '') {
   }catch(error){modal.close();showError(error);}
 }
 
-function openBulkCleanupModal() {
-  const currentId = state.currentSession?.id || '';
+// Two threads can be "current": the one of the workbench, and in the steward's view the one that the list marks and
+// the column shows (state.threadsInUse, steward-board.js, which also names the threads the list calls running).
+function threadsToKeep() {
+  return [state.currentSession?.id, ...(typeof state.threadsInUse === 'function' ? state.threadsInUse() : [])].filter(Boolean).map(String);
+}
+async function openBulkCleanupModal() {
+  // The server deletes by its own list. Threads opened elsewhere (by the steward, in another window) must be in the number too.
+  await refreshSessions().catch(() => {});
+  const keep = new Set(threadsToKeep());
   // The server repeats these guards authoritatively. Keeping the preview aligned makes the destructive
   // action legible before the user confirms it.
-  const candidates = state.sessions.filter(s => s && !s.pinned && s.id !== currentId && !activeTurns.has(s.id));
+  const candidates = state.sessions.filter(s => s && !s.pinned && !keep.has(String(s.id)) && !activeTurns.has(s.id));
   if (!candidates.length) { toast(t('session.bulkCleanup.empty'), ''); return; }
 
   const count = candidates.length;
@@ -1269,7 +1276,7 @@ function openBulkCleanupModal() {
     try {
       const r = await api('/api/sessions/bulk-delete', {
         method: 'POST',
-        body: JSON.stringify({ preserveSessionId: currentId, purgeAssociated: purgeBox.checked }),
+        body: JSON.stringify({ preserveSessionId: [...new Set([...keep, ...threadsToKeep()])], purgeAssociated: purgeBox.checked }),
       });
       if (!r || !r.ok) throw new Error(apiErrText(r && r.error) || 'unknown error');
       modal.close();
