@@ -1733,7 +1733,7 @@
   "skills.builtin.playbook.folderInventory.name": "生成文件夹清单表",
   "skills.builtin.playbook.meetingMinutes.description": "把录音转写或零散笔记整理成结论、行动项和待定问题",
   "skills.builtin.playbook.meetingMinutes.name": "整理会议纪要",
-  "skills.builtin.playbook.mergeExcel.description": "把一个文件夹里的多个 xlsx 表格按列对齐合并成一个总表",
+  "skills.builtin.playbook.mergeExcel.description": "把一个文件夹里的多个 Excel 和 CSV 表格合成一张总表：列名、单位、重复和合计行都理清，并说明哪些没合进去",
   "skills.builtin.playbook.mergeExcel.name": "合并多个 Excel 表格",
   "skills.builtin.playbook.ocrScan.description": "把扫描件图片通过 OCR 识别成可编辑文字；带文字层的 PDF 直接提取文字",
   "skills.builtin.playbook.ocrScan.name": "扫描件 OCR 转文字",

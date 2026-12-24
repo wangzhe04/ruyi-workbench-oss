@@ -132,7 +132,12 @@ While privacy protection or work-data encryption is on, three things are not off
 
 ### Combine Excel workbooks
 
-Ask Ruyi to align columns, combine files, add a source-file column, and remove exact duplicates. Example:
+Ruyi joins the Excel and CSV files of a folder into one table. Columns with different names for the same thing are
+brought together, amounts in thousands or ten-thousands (万元) are converted, subtotals, totals and unrelated tables are
+left out, and the same slip submitted twice counts once. A source-file column shows where each row comes from. At the end Ruyi says how many
+rows and what sums there are, what was left out and why, and where it is not sure. **Please read the points it is not sure
+about**: whether two columns mean the same, or whether amounts include tax, is sometimes known only to you. Say which
+columns and rules you want in the same sentence for a steadier result. Save old .xls files as .xlsx first. Example:
 Combine all Excel files in D:\Reports\October and save the result as Summary.xlsx.
 
 ### Rename a group of files

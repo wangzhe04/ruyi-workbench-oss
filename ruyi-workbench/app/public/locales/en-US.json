@@ -1733,7 +1733,7 @@
   "skills.builtin.playbook.folderInventory.name": "Create a Folder Inventory",
   "skills.builtin.playbook.meetingMinutes.description": "Turn a transcript or rough notes into decisions, action items, and open questions.",
   "skills.builtin.playbook.meetingMinutes.name": "Prepare Meeting Minutes",
-  "skills.builtin.playbook.mergeExcel.description": "Align columns and merge spreadsheets in a folder into one master workbook.",
+  "skills.builtin.playbook.mergeExcel.description": "Join the Excel and CSV tables in a folder into one clean table: columns, units, duplicates and total rows are sorted out, and it says what was left out.",
   "skills.builtin.playbook.mergeExcel.name": "Merge Excel Workbooks",
   "skills.builtin.playbook.ocrScan.description": "Use OCR to turn scanned images into editable text; PDFs with a text layer are extracted directly.",
   "skills.builtin.playbook.ocrScan.name": "OCR Scans to Text",
