@@ -13,9 +13,10 @@ const QuestionForm = (() => {
   const plain = v => !!v && typeof v === 'object' && !Array.isArray(v);
   const WebAddress = globalThis.URL;   // under its own name the module graph takes it for the one of 00-boot
   const CHOICES = 11;   // the window takes 12 and one of them may be "skip"
+  const HEADLINE = 80;
 
   function choicesOf(schema) {
-    const titled = list => list.map(row => ({ value: String(row && row.const || ''), label: String(row && row.title || row && row.const || ''), description: String(row && row.description || '') }));
+    const titled = list => list.map(row => ({ value: String(row?.const ?? ''), label: String(row?.title || (row?.const ?? '')), description: String(row && row.description || '') }));
     // enumNames: the older way to give choices a name, still used by the official example server.
     const bare = (list, names) => list.map((value, i) => ({ value: String(value), label: String(Array.isArray(names) && names[i] || value), description: '' }));
     if (Array.isArray(schema.oneOf)) return titled(schema.oneOf);
@@ -47,11 +48,12 @@ const QuestionForm = (() => {
       return { id, label: choice.label, description: choice.description };
     });
     if (!required) options.push({ id: row.skipId, label: words.skip, description: words.skipAbout });
-    const choosing = row.values.size > 0, about = [String(schema.description || ''), schema.default != null ? words.default + JSON.stringify(schema.default) : ''].filter(Boolean).join('\n');
-    const lead = clip((words.once ? [index % 3 ? '' : message, about || (index % 3 || !message ? title : '')] : [message, title, about]).filter(Boolean).join('\n'), typed ? 600 : 1000);
+    const choosing = row.values.size > 0, long = title.length > HEADLINE, about = [String(schema.description || ''), schema.default != null ? words.default + JSON.stringify(schema.default) : ''].filter(Boolean).join('\n');
+    // A headline that had to be cut stands in the text as well: a yes must not be given to half a question.
+    const lead = clip((words.once ? [index % 3 ? '' : message, long ? title : '', about || (!long && (index % 3 || !message) ? title : '')] : [message, title, about]).filter(Boolean).join('\n'), typed ? 600 : 1000);
     row.ui = {
-      id: `${words.id}_field_${index}`, header: title.slice(0, 80), question: typed ? lead + '\n' + named(all, words.oneOf, 995 - lead.length) : lead,
-      answerMode: type === 'array' && !typed ? 'multiple' : (choosing || !required ? 'single' : 'text'), allowOther: !choosing && !required, options,
+      id: `${words.id}_field_${index}`, header: clip(title, HEADLINE), question: typed ? lead + '\n' + named(all, words.oneOf, 995 - lead.length) : lead,
+      answerMode: type === 'array' && choosing ? 'multiple' : (choosing || !required ? 'single' : 'text'), allowOther: !choosing && !required, options,
     };
     return row;
   }
@@ -88,6 +90,19 @@ const QuestionForm = (() => {
     }
     return found;
   }
+  // A date and time as people write it: 2026-01-31 18:00, with a T or a space, seconds and a zone if they like. Without a zone it is
+  // the time of this computer. Date.parse alone takes "3" for a year and 12/24/2026 for a day.
+  function moment(text) {
+    const parts = /^(\d{4})-(\d{2})-(\d{2})(?:[Tt]|\s+)(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?\s*([Zz]|[+-]\d{2}:?\d{2})?$/.exec(text);
+    if (!parts || !realDay(parts.slice(1, 4).join('-')) || +parts[4] > 23 || +parts[5] > 59 || +(parts[6] || 0) > 59) return '';
+    const [, year, month, day, hour, minute, second = '00', rest = '0', zone] = parts, ms = Number(rest.padEnd(3, '0').slice(0, 3));
+    const at = zone ? new Date(`${year}-${month}-${day}T${hour}:${minute}:${second}.${String(ms).padStart(3, '0')}${/z/i.test(zone) ? 'Z' : zone.slice(0, 3) + ':' + zone.slice(-2)}`) : new Date(+year, month - 1, +day, +hour, +minute, +second, ms);
+    return Number.isNaN(at.getTime()) ? '' : at.toISOString();
+  }
+  function realDay(text) {
+    const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text), at = parts && new Date(`${text}T00:00:00Z`);
+    return !!at && !Number.isNaN(at.getTime()) && at.toISOString().slice(0, 10) === text;
+  }
   // The value of one field. Throws { need, limit }: the rule that it breaks, which the person reads in plain words.
   function value(row, answers) {
     const answer = (answers || []).find(item => item && item.questionId === row.ui.id), schema = row.schema;
@@ -103,6 +118,11 @@ const QuestionForm = (() => {
       const found = row.type === 'array' ? listed(row, said) : [oneOf(row, said)];
       if (!found.length || found.includes(undefined)) throw wrong('must use one of the offered values', 'choice');
       given = row.type === 'array' ? [...new Set(found.map(choice => choice.value))] : found[0].value;
+    } else if (row.type === 'array' && !row.values.size) {   // a list without choices: typed, with a comma or a line between them
+      given = said.split(/[,，、;；\n]+/).map(part => part.trim()).filter(Boolean);
+      if (!given.length && row.required) throw wrong('is required', 'required');
+      const kind = String(schema.items?.type || '');
+      if (kind === 'number' || kind === 'integer') { given = given.map(Number); if (given.some(one => !Number.isFinite(one) || kind === 'integer' && !Number.isInteger(one))) throw wrong(`must be a list of ${kind}s`, kind); }
     } else if (row.type === 'array') given = selected.filter(id => row.values.has(id)).map(id => row.values.get(id));
     else if (selected.length && row.values.has(selected[0])) given = row.values.get(selected[0]);
     else given = said;
@@ -115,13 +135,16 @@ const QuestionForm = (() => {
       given = number;
     } else if (row.type === 'string') {
       given = String(given);
+      if (!row.values.size && !row.typed && (schema.format === 'date' || schema.format === 'date-time')) {
+        const typed = given.normalize('NFKC').trim(), clear = schema.format === 'date' ? (realDay(typed) ? typed : '') : moment(typed);
+        if (!clear) throw wrong(schema.format === 'date' ? 'must be a date' : 'must be a date-time', schema.format === 'date' ? 'date' : 'datetime');
+        given = clear;
+      }
       if (schema.minLength != null && given.length < Number(schema.minLength)) throw wrong('is shorter than minLength', 'minLength', schema.minLength);
       if (schema.maxLength != null && given.length > Number(schema.maxLength)) throw wrong('exceeds maxLength', 'maxLength', schema.maxLength);
       if (schema.pattern && misses(String(schema.pattern), given)) throw wrong('does not match the requested pattern', 'pattern', String(schema.pattern).slice(0, 80));
       if (schema.format === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(given)) throw wrong('must be an email address', 'email');
       if (schema.format === 'uri') { try { new WebAddress(given); } catch { throw wrong('must be a URI', 'uri'); } }
-      if (schema.format === 'date' && (!/^\d{4}-\d{2}-\d{2}$/.test(given) || Number.isNaN(Date.parse(`${given}T00:00:00Z`)))) throw wrong('must be a date', 'date');
-      if (schema.format === 'date-time' && Number.isNaN(Date.parse(given))) throw wrong('must be a date-time', 'datetime');
     } else if (row.type === 'boolean') {
       if (given !== true && given !== false) throw wrong('must be a boolean', 'choice');
     } else if (row.type === 'array') {
@@ -150,30 +173,42 @@ const QuestionForm = (() => {
   // Services must not ask for these in a form (specification, client/elicitation). It is a help against thoughtless services and no
   // wall: the window says itself that no password belongs there. Only fields count into which something is typed; a choice cannot
   // give anything away. Names are cut into words first: apiKey, user_password, APIToken.
-  const OPEN = 'pass ?(?:word|wd|phrase|code)s?|pwd|(?:db|user|login|admin|root|e ?mail|smtp|ftp) pass|api ?keys?|(?:private|secret|access|license|encryption|recovery) ?keys?|(?:access|auth|api|bearer|refresh|session|security|login|bot) ?tokens?'
-    + '|secrets?(?! (?:\\w+ )?keys? (?:names?|ids?)\\b)|credentials?|one time (?:code|password)|(?:verification|security|authentication|authorization|auth|recovery|2 ?fa|mfa|sms) codes?|(?:seed|recovery|secret) phrase|otp|2 ?fa|cvv2?|cvc2?|(?:your|card|bank|sim) pin|pin (?:code|number)'
-    + '|(?:credit|debit|bank) ?cards?(?: ?(?:number|num|no))?|(?<!\\b(?:library|membership|member|loyalty|student|employee|staff|business|bonus) )card ?(?:number|num|no)|iban|ssn|social security';
-  const CLOSED = '密码|口令|密钥|秘钥|密匙|令牌|验证码|授权码|动态码|校验码|安全码|助记词|私钥|(?<!会员|图书|借书|读者|学生|校园|工作|就诊|积分|门禁)卡号';
-  // About a secret, but not the secret itself: the name of a key, the length of passwords.
-  const ABOUT = '(?! (?:names?|ids?|labels?|types?|length|policy|expiry|expiration|count|hint|files?|path|url|format|manager)\\b)';
-  const SECRET = new RegExp(`\\b(?:${OPEN})\\b${ABOUT}|\\btoken(?: value|值)?$|${CLOSED}`, 'i'), WHOLE = /^(?:pin|token|key|secret)$/i;
+  const CARD = '(?:credit|debit|bank) ?cards?';
+  // The keys of the usual services by name. Not "<any word> key": an issue key or a sort key is harmless.
+  const SERVICES = '(?:open ?ai|chat ?gpt|anthropic|claude|gemini|deep ?seek|mistral|groq|open ?router|hugging ?face|perplexity|stripe|paypal|aws|amazon|azure|google|git ?hub|git ?lab|cloudflare|slack|notion|twilio)';
+  const OPEN = 'pass ?(?:word|wd|phrase|code)s?|pwd|(?:db|user|login|admin|root|e ?mail|smtp|ftp) pass|api ?keys?|(?:private|secret|access|license|encryption|recovery) ?keys?|' + SERVICES + ' keys?|(?:access|auth|api|bearer|refresh|session|security|login|bot) ?tokens?'
+    + '|secrets?(?! (?:\\w+ )?keys? (?:names?|ids?)\\b)|credentials?|one time (?:code|password)|(?:verification|security|authentication|authorization|auth|recovery|reset|2 ?fa|mfa|sms) codes?|(?:seed|recovery|secret) phrase|otp|2 ?fa|cvv2?|cvc2?|(?:your|card|bank|sim) pin|pin (?:code|number)'
+    + `|${CARD} ?(?:number|num|no)|(?<!\\b(?:pay|pays|paid|paying|payment|settled|charged) (?:by|with|via|per|to) (?:(?:your|the|an?|my) )?)${CARD}|(?<!\\b(?:library|membership|member|loyalty|student|employee|staff|business|bonus) )card ?(?:number|num|no)|iban|ssn|social security`;
+  // Traditional characters are read as simplified ones (asWords), so one list does for both.
+  const SAME = new Map('碼码 鑰钥 權权 驗验 證证 動动 態态 記记 詞词 號号 輸输 鍵键 錄录 寫写 貼贴 訴诉 請请 無无 會会 絕绝 從从 發发 獲获 將将 員员 圖图 書书 讀读 學学 積积 門门 診诊 銀银 過过 郵邮 電电 帳账 賬账 戶户 長长 規规 則则 類类 設设 變变 換换 簡简 訊讯'.split(' ').map(pair => [...pair]));
+  const CLOSED = '密码|口令|密钥|秘钥|密匙|金钥|令牌|权杖|验证码|授权码|动态码|校验码|安全码|通行码|重置码|助记词|私钥|(?<!会员|图书|借书|读者|学生|校园|工作|就诊|积分|门禁)卡号';
+  // About a secret, but not the secret itself: the name of a key, the length of passwords, the reset of a password. A code, a
+  // token or a key that comes with a reset is one again.
+  const ABOUT = '(?! (?:names?|ids?|labels?|types?|length|policy|expiry|expiration|count|hint|files?|path|url|format|manager|vault|resets?(?! (?:codes?|tokens?|keys?|pins?)\\b))\\b)';
+  const ABOUT_ZH = '(?!(?:重置|重设|找回|修改|变更|更换)?的?(?:原因|理由|长度|规则|策略|有效期|提示|类型|格式|名称)|(?:重置|重设|找回)?的(?:邮箱|电子邮箱|电子邮件|邮件|手机|手机号|账号|账户|用户名)|(?:重置|重设)(?!码|令牌|密钥|后的))';
+  // A sentence, not a name, may also just say what became of it.
+  const PAST = '(?! (?:(?:has|have|is|was) )?(?:just |already |about to )?(?:expired?|expires|expiring|(?:been )?(?:reset|changed|updated))\\b)', PAST_ZH = '(?!已?经?(?:过期|失效|到期|被?重置|被?重设|被?修改))';
+  const SECRET = new RegExp(`\\b(?:${OPEN})\\b${ABOUT}|\\btoken(?: value|值)?$|(?:${CLOSED})${ABOUT_ZH}`, 'i'), WHOLE = /^(?:pin|pass|token|key|secret|银行卡|信用卡|借记卡)$/i;
   // In a sentence the word counts if the sentence is about it or wants it typed: not "we send a verification code to this number".
-  const WANTED = new RegExp(`^(?:please |and |or )?(?:(?:your|the|an?|my|current|new|old) )?(?:[\\w'-]+ ){0,2}(?:${OPEN})\\b${ABOUT}(?! (?:will|created)\\b)|\\b(?:enter|type|provide|paste|input|give|supply|confirm|what is|what's)(?: [\\w'-]+){0,4} (?:${OPEN}|token|pin)\\b${ABOUT}`
-    + `|(?:^|输入|填写|填入|提供|粘贴|告诉)(?:(?!发送|发到|接收|收到|获取).){0,8}(?:${CLOSED})(?!将|会)`, 'i');
+  const WANTED = new RegExp(`^(?:please |and |or )?(?:(?:your|the|an?|my|current|new|old) )?(?:[\\w'-]+ ){0,2}(?:${OPEN})\\b${ABOUT}${PAST}(?! (?:will|created)\\b)|\\b(?:enter|type|provide|paste|input|give|supply|confirm|pay|what is|what's)(?: [\\w'-]+){0,4} (?:${OPEN}|token|pin)\\b${ABOUT}`
+    + `|(?:^|输入|键入|录入|填写|填入|提供|粘贴|贴上|告诉)(?:(?!发送|发到|接收|收到|获取).){0,8}(?:${CLOSED})${ABOUT_ZH}${PAST_ZH}(?!将|会)`, 'i');
+  // "It has expired, enter a new one", "… its number": the secret is meant without its name.
+  const NAMED = new RegExp(`\\b(?:${OPEN})\\b|${CLOSED}|\\b${CARD}`, 'i'), MEANT = /\b(?:enter|type|choose|set|pick|create|give|provide)\b[^.]{0,20}\b(?:(?:new|another|different) (?:one|value)|it again|its (?:number|code|value))\b|(?:重新|再次)(?:输入|键入|填写|设置|设定)|(?:输入|键入|填写|设置|设定|设|换)(?:一个|个)?新的/i;
   const NOT = /\b(?:do not|don['’]?t|never|not|without)\b|\bno (?:need|pass|key|secret|pin)|不要|请勿|切勿|勿|无需|不用|不必|不需要|不会|绝不|从不/i;
-  const asWords = text => String(text || '').normalize('NFKC').replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z])([A-Z][a-z])/g, '$1 $2').replace(/[_\-.\s]+/g, ' ').trim();
+  const asWords = text => String(text || '').normalize('NFKC').replace(/[\u4e00-\u9fff]/g, char => SAME.get(char) || char).replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z])([A-Z][a-z])/g, '$1 $2').replace(/[_\-.\s]+/g, ' ').replace(/(?<=[\u4e00-\u9fff]) (?=[\u4e00-\u9fff])/g, '').trim();   // "密　码": spread out to look even
   // Cut before anything is searched: the texts are somebody else's and may be megabytes long. What is cut is not shown either.
-  const wanted = text => String(text || '').slice(0, 4000).split(/[.。!！?？\n;；:：]+/).some(sentence => asWords(sentence.split(NOT)[0]).split(/[,，]/).some(part => WANTED.test(part.trim())));
+  const meant = text => { const words = asWords(String(text || '').slice(0, 4000)); return MEANT.test(words) && !NOT.test(words) && NAMED.test(words); };
+  const wanted = text => meant(text) || String(text || '').slice(0, 4000).split(/[.。!！?？\n;；:：]+/).some(sentence => asWords(asWords(sentence).split(NOT)[0]).split(/[,，]/).some(part => WANTED.test(part.trim())));
   const typedInto = row => !row.typed && !row.values.size;
   const name = text => asWords(String(text).slice(0, 300).replace(/\(.*?\)|（.*?）|[:：*?？]+\s*$/g, ' '));
-  const secret = row => [row.key, row.title].some(text => SECRET.test(name(text))) || WHOLE.test(name(row.title)) || /^(?:pin|token)$/i.test(name(row.key)) || wanted(row.title) || wanted(row.schema.description);
+  const secret = row => String(row.schema.format || '').toLowerCase() === 'password' || [row.key, row.title].some(text => SECRET.test(name(text))) || WHOLE.test(name(row.title)) || /^(?:pin|token)$/i.test(name(row.key)) || wanted(row.title) || wanted(row.schema.description);
   const fault = text => Object.assign(new Error(text), { questionFault: true });
 
   async function fill(params, host) {
     const form = plain(params.requestedSchema) ? params.requestedSchema : {}, message = String(params.message || '').trim();
     const rows = read(form, message, WORDS), open = rows.filter(typedInto);
     if (open.some(secret) || open.length && [message, form.title, form.description].some(wanted)) {
-      host.note('It asked for a password, a key or a card number in a form. Ruyi declines such forms and did not show it.');
+      host.note('It seemed to ask for a password, a key or a card number in a form. Ruyi declines such forms and did not show it; the user was not asked.');
       return { action: 'decline' };
     }
     const empty = !rows.length, content = Object.create(null);

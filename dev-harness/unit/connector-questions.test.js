@@ -105,14 +105,50 @@ test('forms that ask for a password, a key or a card number are declined and not
   const x = title => ['x', { title }], about = description => ['x', { description }], says = message => ['answer', {}, message];
   const refused = [...['password', 'userPassword', 'api_key', 'apiKey', 'APIToken', 'token', 'accessToken', 'accesstoken', 'secretkey', 'cardnumber', 'card_num', 'pin', 'pin_code', 'db_pass', 'client-secret'].map(key => [key]),
     ...['Your PIN', 'PIN code', 'GitHub token', '访问token', 'verification code', 'Seed phrase', 'One-time code', 'Credit card number', '授权码', '秘钥', '登录密码', '银行卡号', '短信验证码', '2FA code', 'Enter PIN', 'PIN (6 digits)', 'GitHub token (optional)', 'Slack token:'].map(x), ['pin', { title: 'Enter 4 digits' }], ['user_password', { title: 'Your answer' }],
-    ...['the CVC on the back', 'Paste your token here', '密码'].map(about), ...['Enter your GitHub password', 'Your name, email, and password', '请填写您的银行卡号', 'Enter the password, do not share it', 'Enter your Notion password'].map(says), ['n', { type: 'integer', title: 'PIN' }]];
+    ...['the CVC on the back', 'Paste your token here', '密码'].map(about), ...['Enter your GitHub password', 'Your name, email, and password', '请填写您的银行卡号', 'Enter the password, do not share it', 'Enter your Notion password'].map(says), ['n', { type: 'integer', title: 'PIN' }],
+    // Found by the review of 3.3: shown before, and what was typed went to the service.
+    ...['OpenAI key', 'Anthropic key', 'Claude Key', 'Stripe key', 'DeepSeek key (optional)', 'Hugging Face key', 'GitHub key', 'AWS key', 'Pass', '密碼', '信用卡號', '银行卡', '信用卡', '銀行卡', '驗證碼', '授權碼', '金鑰', '私鑰', '助記詞', 'Password reset code', 'Reset code', 'Credit card'].map(x), ['p', { title: 'Your answer', format: 'password' }], ['openaiKey'], ['STRIPE_KEY'],
+    ...['請輸入您的密碼', 'Please pay with your credit card number', '请输入重置密码的验证码', '您的密码已过期，请输入新密码'].map(says), ...['請填寫銀行卡號', 'Enter the password reset token'].map(about)];
   const fine = [...['passenger', 'keyboard', 'compass', 'tokens', 'cardinal', 'monkey', 'spinning', 'secretary', 'postcard', 'max_tokens', 'keywords'].map(key => [key]), ...['Library card number', '会员卡号', 'Booking confirmation code', 'Access key ID', 'API key name', 'Credentials file', 'Password length', 'Secret access key name', 'Secret key name'].map(x), ['secret_name'], ['key', { title: 'Issue key' }],
     ...['do not enter a password', 'Never enter your card number, password or PIN', '将向此号码发送验证码'].map(about), ['rotate', { type: 'boolean', title: 'Rotate the API key?' }], ['coin', { enum: ['BTC', 'ETH'], title: 'Token' }],
+    // Found by the review of 3.3: they only mention a password. Who is refused here is told about a question that nobody asked.
+    ['reason', { title: 'Reason', description: 'Please enter a reason for the password reset' }], ['mail', { title: '邮箱', description: '请填写用来找回密码的邮箱' }], ['email', { title: 'Email', description: 'Password reset' }], ['mail', { title: '電子郵件', description: '請填寫用來找回密碼的電子郵件' }],
+    ...['Reason for the password reset', 'Password policy', '密码重置原因', '密碼長度', '會員卡號', 'Paid by credit card', 'Azure Key Vault URL', 'Sort key', 'Foreign key', 'Boarding pass'].map(x), ...['Your password has expired. Which e-mail address shall we write to?', '您的密码已过期，请填写联系邮箱', 'The order was paid by credit card. What is your order number?', '重置密码的原因是什么？', '請不要在這裡填寫密碼', '我們不會索要您的密碼'].map(says),
     ...['We will send a verification code to this number.', '请输入手机号，用来接收验证码', 'Enter your phone number to receive a verification code', '请不要在这里填写密码', 'Verification code will be sent to this number', 'API key created. What should it be called?', 'Enter the maximum number of tokens', '验证码将发送到这个手机号', '我们不会索要您的密码'].map(says)];
+  // An exception must not open a door: these were refused before the exceptions came.
+  refused.push(...['密码已过期，请重新输入', 'Password expired - enter a new one', '密　码', '密　碼', 'Reset password', 'New password (reset)'].map(x), ...['Password reset: enter the new password', 'Your password has expired. Choose another one.', '您的口令已失效，请设置新的'].map(about), ...['Password reset. Please type your new password.', 'Paid by credit card? Enter its number.', '密碼已過期，請輸入新密碼'].map(says));
+  refused.push(['x', {title: 'Passphrase of the wallet'}], ['x', {title: '重置码'}], ['x', {title: '新密码'}], ['x', {title: '重置后的密码'}], ['x', {title: '密码（重置后）'}], ['x', {title: '支付密码'}], ['x', {title: 'OpenAI API key'}], ['x', {title: 'Google key'}], ['x', {title: 'wifi password'}], ['x', {title: 'Password (will be reset)'}], ['x', {title: 'Password reset key'}], ['x', {title: 'Password', description: 'Your password has expired'}], ['x', {title: 'Answer', description: 'Password is required'}], ['x', {title: 'Answer', description: 'Password, reset or not'}], ['x', {title: 'Payment by credit card number'}], ['x', {title: '密码和账号'}], ['x', {title: '账号密码'}], ['x', {title: 'PIN', description: '4 digits'}], ['a', {}, '請輸入驗證碼'], ['a', {}, '密码是什么？'], ['a', {}, 'What is your password? It was reset yesterday.'], ['a', {}, 'Your card number and expiry date']);
+  fine.push(...['Your password was changed. Enter your order number.', '请重新输入您的手机号', '密码已修改，请填写工单号', 'Please enter a new value for the limit'].map(says), ['x', {title: 'Password manager'}], ['x', {title: 'Password hint'}], ['x', {title: 'Passport number'}], ['x', {title: 'Passenger name'}], ['x', {title: 'Hotkey'}], ['x', {title: 'Primary key column'}], ['x', {title: 'Key takeaways'}], ['x', {title: 'Google account name'}], ['x', {title: 'Claude version'}], ['x', {title: '找回密码的邮箱'}], ['x', {title: '密码有效期（天）'}], ['x', {title: 'Reason', description: 'Why was the password reset?'}], ['x', {title: 'Ticket', description: 'The user asks for a password reset.'}], ['x', {title: '說明', description: '請說明重設密碼的原因'}], ['a', {}, 'Payment was made by credit card. Which invoice?'], ['a', {}, 'A password reset was requested. Who asked for it?'], ['a', {}, '用户的密码已重置，需要通知谁？'], ['a', {}, 'Do you want to pay by credit card or by invoice?']);
   for (const one of refused) assert.equal(await run(one), true, JSON.stringify(one));
   for (const one of fine) assert.equal(await run(one), false, JSON.stringify(one));
 });
 
+// One field, one typed answer: the value that the service gets, or the rule that refused it.
+async function sent(schema, words, required = true) {
+  try { const { out } = await given({ properties: { f: { title: 'F', ...schema } }, required: required ? ['f'] : [] }, { F: words }); return out.action === 'accept' ? json(out.content.f) : out.action; } catch (error) { return error.params?.need || String(error); }
+}
+test('dates and times: only days that exist, as people write them, and sent in the form that was asked for', async () => {
+  const at = (format, typed) => sent({ type: 'string', format }, typed);
+  for (const [typed, want] of [['2026-01-31', '2026-01-31'], [' 2028-02-29 ', '2028-02-29'], ['２０２６-０１-３１', '2026-01-31'], ['2026-02-30', 'date'], ['2027-02-29', 'date'], ['2026-13-01', 'date'], ['3', 'date'], ['2026', 'date'], ['tomorrow', 'date']]) assert.equal(await at('date', typed), want, typed);
+  const here = new Date(2026, 0, 31, 18, 0, 0).toISOString();   // without a zone: the time of this computer
+  for (const [typed, want] of [['2026-01-31T18:00:00', here], ['2026-01-31 18:00', here], ['2026-01-31 18：00', here], ['2026-01-31T18:00:00Z', '2026-01-31T18:00:00.000Z'], ['2026-01-31 18:00 +08:00', '2026-01-31T10:00:00.000Z'], ['2026-01-31T18:00:00.25-0530', '2026-01-31T23:30:00.250Z'],
+    ['3', 'datetime'], ['2026', 'datetime'], ['2026-01-31', 'datetime'], ['12/24/2026 15:00', 'datetime'], ['2026-02-30 10:00', 'datetime'], ['2026-01-31 24:00', 'datetime'], ['2026-01-31 18:61', 'datetime'], ['tomorrow', 'datetime']]) assert.equal(await at('date-time', typed), want, typed);
+  // What Ruyi gives as an example has to be accepted.
+  for (const lang of ['zh-CN', 'en-US']) { const words = JSON.parse(fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/public/locales', lang + '.json'), 'utf8')); for (const [need, format] of [['date', 'date'], ['datetime', 'date-time']]) { const example = /\d{4}-[\d:T-]+/.exec(words['error.need.' + need])[0]; assert.notEqual(await at(format, example), need, example); } }
+});
+test('a long title is never cut in silence: the whole of it stands in the text', async () => {
+  const title = 'Delete all 35 files of the folder "Accounts 2026" and also remove every backup of them on the server, for good?';
+  for (const [message, description] of [['Please confirm.', ''], ['Please confirm.', 'This takes a minute.'], ['', '']]) { const [ui] = (await given({ properties: { ok: { type: 'boolean', title, description } }, required: ['ok'] }, null, { params: { message } })).shown; assert.ok(ui.question.includes(title) && ui.question.includes(message) && ui.question.includes(description), ui.question); assert.equal(ui.header.length, 80); assert.ok(ui.header.endsWith('…')); }
+  const [short] = (await given({ properties: { ok: { type: 'boolean', title: 'Go on?' } } }, null, { params: { message: 'Please confirm.' } })).shown; assert.deepEqual([short.header, short.question], ['Go on?', 'Please confirm.']);
+});
+test('a list without choices is what was typed, and a choice may have the value 0', async () => {
+  const typed = (schema, words) => sent({ type: 'array', ...schema }, words);
+  assert.deepEqual(await typed({ items: { type: 'string' } }, 'Ann, Bob，陈\nDora'), ['Ann', 'Bob', '陈', 'Dora']); assert.deepEqual(await typed({ items: { type: 'integer' } }, '1, 2'), [1, 2]); assert.equal(await typed({ items: { type: 'integer' } }, '1, two'), 'integer'); assert.equal(await typed({ items: { type: 'string' }, minItems: 2 }, 'Ann'), 'minItems'); assert.equal(await typed({}, ' , '), 'required');
+  const { ui } = s.QuestionForm.read({ properties: { list: { type: 'array', title: 'Guest names' } }, required: ['list'] }, 'Who comes?', W)[0]; assert.deepEqual([ui.answerMode, ui.options.length], ['text', 0], 'there is a place to type');
+  const [row] = s.QuestionForm.read({ properties: { n: { type: 'integer', oneOf: [{ const: 0, title: 'None' }, { const: 1 }] } }, required: ['n'] }, '', W); assert.deepEqual(row.choices.map(one => [one.value, one.label]), [['0', 'None'], ['1', '1']]); const id = row.ui.options[0].id; assert.deepEqual(json(s.QuestionForm.value(row, [{ questionId: row.ui.id, selectedOptionIds: [id] }])), { present: true, value: 0 });
+  // Typed into like any other field: the rules about secrets hold here, too.
+  assert.equal(await typed({ title: 'API keys', items: { type: 'string' } }, 'x'), 'decline');
+});
 test('what the window gives back: values, no, closed, only a yes, odd names, too much', async () => {
   assert.deepEqual((await given({ properties: { n: { type: 'integer' }, b: { type: 'boolean' }, later: { type: 'string' } }, required: ['n', 'b'] }, { n: '7', b: '是 / Yes', later: '跳过 / Skip' })).out, { action: 'accept', content: { n: 7, b: true } });
   assert.deepEqual((await given({ properties: { n: {} } }, null, { closed: { declined: true } })).out, { action: 'decline' });
@@ -429,6 +465,14 @@ test('the steward, its model and the bots learn who asks, and neither the addres
   assert.ok(read.includes('Hotel service') && !read.includes('/visit') && !read.includes(from.says), read);
   assert.equal(s.stewardNormalizePendingIntervention(p.id, p.id, row).payload.options, undefined, 'no button that could only fail');
   s.turnSettlers.get(p.id).cancel('stopped'); await turn; await p.quiet();
+});
+test('the choices and the name of a field stay in the window, too: they may be names of people', minutes, async t => {
+  const server = await fromSpec.start(), p = await stage(t, { server, tool: 'ask_without_state' }), turn = p.run('http'), q = await p.question(), row = await until(async () => (await s.readInterventions(p.id)).find(one => one.id === q.number));
+  try {
+  assert.deepEqual(json(row.questions[0].options.map(one => one.label)), ['red', 'blue'], 'the window has them');
+  const read = JSON.stringify([row.questionSummary, s.stewardPendingOneLine(row), s.stewardPendingQuestionIds(row), s.stewardAsksYouForThread({ pending: [row] }), s.stewardNormalizePendingIntervention(p.id, p.id, row)]);
+  assert.ok(read.includes('Hotel service') && !/red|blue|colour/i.test(read.replace(/"[^"]*[iI]d[^"]*":"[^"]*"/g, '')), read);
+  } finally { s.turnSettlers.get(p.id).cancel('stopped'); await turn; await p.quiet(); }   // a failed check must not leave the question open
 });
 
 test('stopping the turn ends the question, and nothing is sent any more', minutes, async t => {
