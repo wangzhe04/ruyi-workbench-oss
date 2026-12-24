@@ -591,7 +591,7 @@ function classifyNodeResumeRisk(node) {
   }
   // OpenAI 引擎:tier 运行时硬enforce,edit 有 journal+幂等兜底 —— 保留证据逻辑。
   if (tier === 'edit') {
-    const steps = (node.continuation && Array.isArray(node.continuation.steps)) ? node.continuation.steps : [];
+    const steps = [...(node.continuation?.earlier || []), ...((node.continuation && Array.isArray(node.continuation.steps)) ? node.continuation.steps : [])];
     const pend = (node.continuation && node.continuation.pending && typeof node.continuation.pending === 'object') ? Object.values(node.continuation.pending) : [];
     // 对抗轮 P2(#18): 也扫 continuation.pending —— 崩溃瞬间在途的写(tool_use 已发、tool_result 未回,未晋升 steps)
     // 停在 pending,只扫 steps 会把"正在写"的 edit 节点误判 safe。pending 步无 ok 字段(尚未落定),命中写族即算已写。
@@ -754,8 +754,7 @@ async function markInterruptedAgentRuns() {
       for (const node of (run.nodes || [])) {
         if (node.status === 'running') {
           node.status = 'interrupted'; node.error = '应用在节点运行期间退出'; node.errorClass = 'interrupted'; node.completedAt = nowIso();
-          // 25.4: 记下被中断的 attempt —— 恢复重跑时,仅当 continuation 属于这个 attempt 才注入【断点续跑】
-          // (区别于 retry/loop 的常规重排,那些不该带"上次已完成勿重复"语义)。
+          // 25.4: 记下被中断的 attempt。只作记录:重跑时说不说「上次已做过这些」,看的是 continuation(09b nodeResumeNote)。
           if (Number(node.attempts) > 0) node.interruptedAttempt = Number(node.attempts);
         }
         else if (node.status === 'queued' || node.status === 'waiting_resource') { node.status = 'blocked'; node.error = '工作流已中断，尚未执行'; node.errorClass = 'blocked'; node.waitingForResources = []; }

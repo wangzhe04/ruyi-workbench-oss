@@ -14333,6 +14333,9 @@
         "REPLAN_PATCH_MAX",
         "REPLAN_TRIGGER_TYPES",
         "applyReplanPatch",
+        "nodeResumeNote",
+        "nodeStepOnlyLooks",
+        "nodeStepsDone",
         "proposeReplanPatch",
         "recordNodeContinuation",
         "rlinkJobId",
@@ -14374,6 +14377,20 @@
           "symbol": "TOOL_TIER_RANK",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "LOOKING_TOOLS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "nativeToolTier",
+          "kinds": [
+            "call"
           ]
         }
       ]
@@ -16740,6 +16757,13 @@
         },
         {
           "provider": "09b-replan-ledger.js",
+          "symbol": "nodeResumeNote",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "09b-replan-ledger.js",
           "symbol": "proposeReplanPatch",
           "kinds": [
             "call"
@@ -16762,13 +16786,6 @@
         {
           "provider": "09b-replan-ledger.js",
           "symbol": "rlinkPendingJobIds",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "09b-replan-ledger.js",
-          "symbol": "rlinkStepMark",
           "kinds": [
             "call"
           ]

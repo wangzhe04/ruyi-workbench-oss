@@ -105,3 +105,81 @@ test('failure categories and decision budget survive separate same-model attempt
   assert.equal(agentNodeFailure({ ...node, gate: { mode: 'vote' } }).remaining, 0);
   assert.equal(agentNodeFailure({ ...node, wait: { mode: 'timer' } }).remaining, 0);
 });
+// ── 3.2.2:重跑的助手要知道自己上次做到哪了。修前只有「程序没了」那一种会说,按停止、断线自动重试都不说,同一封信发两次。──
+const { startFakeProvider, textFrames, toolCallFrames, usageFrame } = require('../lib/fake-openai-provider');
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+async function helperRun(t, node, brain) {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-retry-steps-')), told = [], sent = [];
+  const s = loadServerInternals(['runAgentWorkflow', 'agentRunActionCommand', 'createSession', 'readConfig', 'activeAgentRuns', 'readAgentRunSnapshot', 'saveAgentRun', 'markInterruptedAgentRuns', 'killAllMcpClients', 'flushWorkbenchLogs']);
+  const step = (name, id) => { sent.push(name); return toolCallFrames('file_write', { path: path.join(work, name), content: 'to the customer' }, id || 'c' + sent.length); };
+  const done = text => [...textFrames(text), usageFrame({ prompt_tokens: 1, completion_tokens: 1 })];
+  const cut = ({ res, sse, open }) => { open(); sse(textFrames('Now I will wri', { finish: null })[0]); setTimeout(() => res.destroy(), 20); };
+  const fake = await startFakeProvider({ handler: req => {
+    const after = req.messages.filter(m => m.role === 'tool').length;
+    if (!after) told.push(String(req.messages.find(m => m.role === 'user').content));
+    return brain({ req, after, attempt: told.length, text: told.at(-1), step, done, cut: () => cut(req) });
+  } });
+  t.after(async () => { await s.killAllMcpClients(); await fake.close(); await s.flushWorkbenchLogs(); fs.rmSync(work, { recursive: true, force: true, maxRetries: 5 }); });
+  const provider = { id: 'fake', label: 'F', type: 'openai-compat', baseUrl: fake.url, apiKey: 'k', model: 'm', models: [{ id: 'm' }] };
+  const config = { ...await s.readConfig(), permissionMode: 'bypass', defaultWorkspace: work, providers: [provider], activeProvider: 'fake',
+    desktopMcp: { enabled: false, autodetect: false }, externalMcpServers: [], includeWorkbenchMcp: false, stewardEnabledV1: false };
+  const session = await s.createSession({ title: 't', cwd: work });
+  const go = more => s.runAgentWorkflow({ parentSession: session, provider, config, onEvent: () => {}, maxNodes: 10, permModeOverride: 'bypass', parentEngine: 'openai', parentModel: 'm', ...more });
+  const until = async f => { for (let i = 0; i < 800; i++) { const v = await f(); if (v) return v; await new Promise(r => setTimeout(r, 25)); } throw new Error('timeout ' + f); };
+  const start = () => go({ nodes: [{ id: 'mail', task: 'Send the offer.', toolTier: 'edit', ...node }] });
+  return { s, go, start, until, told, sent, session };
+}
+const again = run => { run.status = 'running'; return run; };
+test('a helper that is stopped and goes on is told what it did', async t => {
+  let hang = null;
+  const h = await helperRun(t, {}, x => {
+    if (!x.after) return /mail\.txt/.test(x.text) ? x.done('already sent') : x.step('mail.txt');
+    if (x.attempt > 1) return x.done('sent');
+    x.req.open(); hang = true; return null;
+  });
+  const first = h.start(); await h.until(() => hang);
+  const runId = [...h.s.activeAgentRuns.keys()][0];
+  await h.s.agentRunActionCommand({ sessionId: h.session.id, runId, action: 'stop' }); await first;
+  const run = await h.s.readAgentRunSnapshot(h.session.id, runId);
+  assert.equal(run.nodes[0].interruptedAttempt, undefined, 'nothing crashed here');
+  await h.go({ existingRun: again(run) });
+  assert.deepEqual(h.sent, ['mail.txt']); assert.match(h.told[1], /不要重复执行/);
+});
+test('the automatic retry is told, and a third attempt still knows the first', async t => {
+  const h = await helperRun(t, { failurePolicy: 'retry', maxRetries: 2 }, x => {
+    if (x.attempt === 1) return x.after ? x.cut() : x.step('mail.txt');
+    if (x.attempt === 2) return x.after ? x.cut() : x.step('invoice.txt');
+    return x.done('both are out');
+  });
+  const out = await h.start();
+  assert.equal(out.ok, true, JSON.stringify(out)); assert.equal(h.told.length, 3);
+  assert.doesNotMatch(h.told[0], /不要重复执行/);
+  assert.match(h.told[1], /mail\.txt/); assert.doesNotMatch(h.told[1], /invoice\.txt/);
+  assert.match(h.told[2], /mail\.txt[^]*invoice\.txt/);
+});
+test('a call that was still running when the program ended is named as one that may have happened', async t => {
+  const h = await helperRun(t, {}, x => x.done('checked'));
+  await h.start(); h.told.length = 0;
+  const runs = path.join(require('node:fs').realpathSync(process.env.RUYI_HOME || path.join(os.homedir(), '.ruyi-workbench')), 'agent-runs', h.session.id);
+  const file = path.join(runs, fs.readdirSync(runs).find(name => /^run_.*\.json$/.test(name))), run = JSON.parse(fs.readFileSync(file, 'utf8'));
+  Object.assign(run, { status: 'running', completedAt: null }); Object.assign(run.nodes[0], { status: 'running', completedAt: null, attempts: 1,
+    continuation: { attemptId: 1, steps: [], pending: { c1: { tool: 'powershell_run', argsHash: 'x', argsPreview: '{"command":"Send-MailMessage"}' }, c2: { tool: 'file_read', argsHash: 'y', argsPreview: '{"path":"a.txt"}' } }, updatedAt: '' } });
+  fs.writeFileSync(file, JSON.stringify(run)); await h.s.markInterruptedAgentRuns();
+  await h.go({ existingRun: again(await h.s.readAgentRunSnapshot(h.session.id, run.id)) });
+  assert.match(h.told[0], /powershell_run\(「\{"command":"Send-MailMessage"\}」\) \[[^\]]*可能已经生效/); assert.doesNotMatch(h.told[0], /file_read\(/);
+});
+test('the next round of a loop is a new job, not a repeat', async t => {
+  const h = await helperRun(t, { loop: { maxIterations: 2, noProgressLimit: 5 } }, x => x.after ? x.done('round ' + x.attempt) : x.step('round.txt'));
+  await h.start();
+  assert.deepEqual(h.sent, ['round.txt', 'round.txt']); assert.doesNotMatch(h.told[1], /不要重复执行/);
+});
+test('many looks do not push the one step that matters off the list', () => {
+  const { recordNodeContinuation, nodeResumeNote } = loadServerInternals(['recordNodeContinuation', 'nodeResumeNote']);
+  const node = { attempts: 1 }, call = (id, name, input) => { recordNodeContinuation(node, { type: 'tool_use', id, name, input }); recordNodeContinuation(node, { type: 'tool_result', id, content: { ok: true } }); };
+  call('m', 'mail__send_message', { to: 'customer' });
+  for (let i = 0; i < 60; i++) call('r' + i, i % 2 ? 'file_read' : 'Read', { path: i + '.txt' });
+  assert.equal(nodeResumeNote(node), '', 'the attempt itself is no earlier one');
+  node.attempts = 2; const note = nodeResumeNote(node);
+  assert.match(note, /mail__send_message/); assert.doesNotMatch(note, /\.txt/);
+  assert.equal(nodeResumeNote({ attempts: 2, continuation: { attemptId: 1, steps: [{ tool: 'file_read' }], pending: {} } }), '', 'looking again is free');
+});
