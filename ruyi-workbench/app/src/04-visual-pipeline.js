@@ -346,6 +346,29 @@ const VisualPipeline = (() => {
     }
     return changed;
   }
+  // An old picture that may not go out any more: the reference of a protected one lasts a minute, and an ordinary one stays behind
+  // when protection is switched on. It is part of every later request, so one of them would refuse all of them. The oldest one
+  // becomes a line of text, and the request is made again. Such a refusal comes before anything is sent. Old is what stands before
+  // the message that opened this turn (also when its own turn failed), and what the model has answered since. The picture of the
+  // message that is being sent now is never touched: that refusal is for the person. `tell` is called once.
+  const OLD_PICTURE_REFUSED = /^privacy\.(?:image_(?!cleanup|delivery_already)\w+|media_not_supported)$/;
+  async function sendWithoutOldPictures(historyNow, send, tell = () => {}) {
+    // With protection off nothing checks a reference that was left behind, and no provider can load it.
+    const left = part => VisualMediaHooks.leftBehind?.(part?.image_url?.url || part?.image_url || part?.source?.url) === true;
+    const useless = historyNow().filter(row => Array.isArray(row?.content) && row.content.some(left));
+    let told = compactMedia(useless, useless.length) > 0;
+    if (told) tell();
+    for (;;) {
+      try { return await send(); }
+      catch (error) {
+        const history = historyNow(), end = Math.max(turnStart(history), history.findLastIndex(row => row?.role === 'assistant'));
+        const old = history.find((row, i) => i < end && row?.role === 'user' && hasVisual(row));
+        if (!OLD_PICTURE_REFUSED.test(error?.code || '') || !old || !compactMedia([old], 1)) throw error;
+        if (!told) tell();
+        told = true;
+      }
+    }
+  }
   function textOnlyHistory(history) {
     return history.map(row=>{
       if (row?.role!=='user' || !Array.isArray(row.content)) return row;
@@ -413,5 +436,5 @@ const VisualPipeline = (() => {
     }
     return demoted;
   }
-  return Object.freeze({ modelImageParts, fitRetainedImages, buildUserContentParts, hasImageAttachment, extractToolImages, stripToolImageFields, pruneOldImages, turnStart, compactMedia, mediaText, textOnlyHistory, hasVisual, sniffImageMime, imageSizeFromBuffer });
+  return Object.freeze({ modelImageParts, sendWithoutOldPictures, fitRetainedImages, buildUserContentParts, hasImageAttachment, extractToolImages, stripToolImageFields, pruneOldImages, turnStart, compactMedia, mediaText, textOnlyHistory, hasVisual, sniffImageMime, imageSizeFromBuffer });
 })();

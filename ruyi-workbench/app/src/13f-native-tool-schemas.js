@@ -239,6 +239,9 @@ const MCP_TOOLS = [
   {
     name: 'permission_prompt',
     description: 'Internal: handles --permission-prompt-tool requests by asking the workbench UI to allow/deny a tool call.',
+    // The answer carries the whole input of the asked call. Without this Claude Code puts any answer above 25,000 tokens
+    // into a file and refuses the call that was allowed. 500000 is the most it accepts.
+    _meta: { 'anthropic/maxResultSizeChars': 500000 },
     inputSchema: {
       type: 'object',
       properties: {
@@ -600,7 +603,7 @@ const MCP_TOOLS = [
         operation: { type: 'string', enum: ['upsert', 'remove', 'set-enabled', 'set-browser'], description: 'set-browser needs browser; others need id' },
         id: { type: 'string', description: 'External MCP id for upsert/remove/set-enabled.' },
         enabled: { type: 'boolean', description: 'For set-enabled.' },
-        server: { type: 'object', description: 'For upsert: {id,label,command,args[],cwd,env{},enabled}. Keep credentials only in env and never echo them after saving.' },
+        server: { type: 'object', description: 'For upsert: {id,label,command,args[],cwd,env{},enabled}. A field left out stays; env/headers are replaced as a whole. Keep credentials only in env and never echo them after saving.' },
         browser: { type: 'object', description: 'For set-browser: {mode:system|managed|custom|cdp|bundled, executable?, cdpUrl?}. system is the safe default and uses the user browser plus desktop UIA/OCR.' },
       },
       required: ['operation'],
@@ -809,7 +812,7 @@ const MCP_TOOLS = [
     description: 'HTTP request to a local/intranet endpoint for API debugging. Object body is sent as JSON; timeoutMs is a hard total deadline; 4xx/5xx return ok:false with statusCode/body. Redirects are not followed (3xx returns `location`); binary responses return binary:true, no body (use http_download). Honors HTTPS_PROXY/NO_PROXY (loopback/private bypass the proxy).',
     inputSchema: {
       type: 'object',
-      properties: { url: { type: 'string', description: 'http(s) URL' }, method: { type: 'string', description: 'default GET' }, headers: { type: 'object', description: 'name/value map' }, body: { description: 'string as-is; object as JSON' }, timeoutMs: { type: 'number', description: 'hard deadline' }, maxBodyChars: { type: 'number', description: 'default 40000' } },
+      properties: { url: { type: 'string', description: 'http(s) URL' }, method: { type: 'string', description: 'default GET' }, headers: { type: 'object', description: 'name/value map' }, body: { description: 'string as-is; object as JSON' }, timeoutMs: { type: 'number', description: 'hard deadline' }, maxBodyChars: { type: 'number', description: 'default 40000' }, internal: { type: 'boolean', description: 'only after code internal_target' } },
       required: ['url'],
     },
   },

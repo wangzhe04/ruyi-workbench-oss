@@ -1,8 +1,9 @@
 'use strict';
-import { permissionPlainSummary, permissionPreviewText, permissionHeadline, permissionFolder, isCommandTool, permissionTierMeta, stewardExemptCategoryLabel, clipText } from './permission-summary.js';
+import { permissionPlainSummary, permissionPreviewText, permissionHeadline, permissionFolder, isCommandTool, permissionTierMeta, permissionReasons, clipText } from './permission-summary.js';
 import { el } from './util.js';
 import { buildModal } from './modal.js';
 import { apiErrorInfo } from './net.js';
+import { apiErrorSentence } from './api-error-i18n.js';
 import { EVENT_STREAM_ROW_EVENTS } from './event-stream.js';
 
 const CACHE_KEY = 'ruyi.steward.decisions.v1';
@@ -63,7 +64,7 @@ export function createStewardDecisions({ api, t, humanizeToolName, isStewardMode
     r.node.setAttribute('aria-busy', String(r.phase === 'sending'));
     const busy = stale || r.phase !== 'pending' && r.phase !== 'failed';
     for (const control of r.controls) control.disabled = busy || r.iv.deliverable !== true || control.dataset.incomplete === 'true';
-    text(r.receipt, 'decisions.phase.' + r.phase, { status: t('decisions.status.' + (r.status || 'unknown')) });
+    text(r.receipt, 'decisions.phase.' + r.phase, { status: t('decisions.status.' + (r.status || 'unknown')) }); if (r.phase === 'failed' && r.why) r.receipt.textContent = r.why;
     if (r.badge) {
       r.badge.hidden = r.phase === 'pending';
       text(r.badge, ['success', 'settled'].includes(r.phase) ? 'decisions.status.' + (r.status || 'unknown') : 'decisions.phase.' + r.phase);
@@ -100,7 +101,7 @@ export function createStewardDecisions({ api, t, humanizeToolName, isStewardMode
   }
   async function decide(r, action, payload = {}) {
     if (stale || !['pending', 'failed'].includes(r.phase) || !r.iv.deliverable) return;
-    r.attempt = 'steward-item-' + crypto.randomUUID(); r.action = action; r.at = Date.now();
+    r.why = ''; r.attempt = 'steward-item-' + crypto.randomUUID(); r.action = action; r.at = Date.now();
     r.phase = 'sending'; saveReceipts(); update(r);
     const body = { expectedVersion: r.iv.interventionVersion, idempotencyKey: r.attempt, action, ...payload };
     try {
@@ -109,8 +110,8 @@ export function createStewardDecisions({ api, t, humanizeToolName, isStewardMode
       if (result?.ok !== true || result.interventionId !== r.iv.id || result.missionId !== r.iv.sessionId || result.action !== action || result.status !== expected) throw new Error('unconfirmed decision');
       r.phase = 'success'; r.status = result.status;
     } catch (error) {
-      const code = apiErrorInfo(error).code.split('.').pop();
-      if (code === 'persist_failed' || code === 'payload_invalid' || code === 'delivery_unavailable' || code === 'run_not_live' || code === 'run_paused') r.phase = 'failed';
+      const info = apiErrorInfo(error), code = info.code.split('.').pop(); if (code === 'value_invalid') r.why = apiErrorSentence(info, t);
+      if (code === 'value_invalid' || code === 'persist_failed' || code === 'payload_invalid' || code === 'delivery_unavailable' || code === 'run_not_live' || code === 'run_paused') r.phase = 'failed';
       else if (['version_conflict', 'already_terminal', 'not_pending', 'expired', 'not_found'].includes(code)) r.phase = 'changed';
       else r.phase = 'unknown';
     }
@@ -161,9 +162,8 @@ export function createStewardDecisions({ api, t, humanizeToolName, isStewardMode
       const display = current.displayTarget || { name: current.toolName, input: current.input };
       headline.textContent = permissionHeadline(display.name, display.input, opts);
       const tier = permissionTierMeta(current.tier, t);
-      const categories = (current.exemptCategories || []).map(key => stewardExemptCategoryLabel(key, t));
       risk.replaceChildren(...(opts.ownFolder ? [] : [el('span', 'perm-tier ' + tier.cls, tier.label)]),
-        el('span', 'steward-decision-category', categories.join(' · ')),
+        el('span', 'steward-decision-category', permissionReasons(current, t)),
         ...(opts.ownFolder ? [] : [el('div', 'perm-revert ' + (current.revertible ? 'yes' : 'no'), t(current.revertible ? 'permission.revertible' : 'permission.notRevertible'))]));
       const plain = permissionPlainSummary(display.name, display.input, opts);
       if (plain) risk.append(el('p', 'perm-plain', plain.text));

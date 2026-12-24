@@ -1445,6 +1445,26 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
       return true;
     } catch { return false; }
   }
+  // The start of a text, for a model. Values are recognised in the whole text and the cut comes afterwards: nobody recognises half a value.
+  async function excerpt(text, limit) {
+    return text && active() ? sliceSource(await projectSource(text, true), 0, Math.min(text.length, limit)).text : text.slice(0, limit);
+  }
+  // What a model has written for other threads to read as well (a memory, a playbook), with the words of this thread in place of its codes:
+  // elsewhere a code means nothing, and a message that contains one is refused. Each code is replaced by exactly its value, also inside a
+  // field that is JSON itself. `stored(words)` gives every text as it will be stored. The words around a value ("password:") stay behind,
+  // so a value has to be recognised in each of these texts by a thread that has learned nothing. null = not fit to be stored.
+  async function answerForAll(scopeId, raw, stored) {
+    try {
+      const values = new Map();
+      for (const [one] of JSON.stringify(raw).matchAll(pattern())) if (!values.has(one)) values.set(one, String(await restoreHistory(scopeId, one)));
+      const inWords = value => typeof value === 'string' ? value.replace(pattern(), one => values.get(one)) : Array.isArray(value) ? value.map(inWords)
+        : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, row]) => [key, inWords(row)])) : value;
+      const words = inWords(raw), texts = stored(words);
+      if (texts.some(text => text.includes(PREFIX))) return null;   // a broken code, which nobody can turn back
+      const hidden = [...values.values()].flatMap(value => [value, value.trim(), value.replace(/[\r\n]+/g, ' ').trim()]);
+      return texts.every(text => protectedAlone(text, hidden)) ? words : null;
+    } catch { return null; }
+  }
   function safePrefix(text, limit, opts) { return typeof text === 'string' ? text.slice(0, safePrefixEnd(text, limit, opts)) : ''; }
   // 150 P1 review (legacy data): a label stored before this fix at exactly the old budget may end
   // inside a value its original identified. With protection on, an exit copy drops that last run.
@@ -2231,6 +2251,8 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
   // First, before anything is read or started: does the recipient say that nothing leaves?
   const mediaMayStay = (providerId, config) => !protectedNow(config) || host.staysHere?.(providerId, config) === true;
   function assertMediaProvider(providerId, config) { if (!mediaMayStay(providerId, config)) fail('media_not_supported'); }
+  // Protection off: the host only says whether the component that this address belonged to still answers there.
+  const assertAnswering = (url, providerId) => { host.assertAnswering?.(url, providerId); };
   // Then, right before every send: is the program that said so the one behind exactly this address? What the workbench
   // remembers is checked at once; `send` then asks the program itself who it is, checks everything again and sends over the
   // same connection. null = protection is off. Otherwise the recipient with its own direct way to send.
@@ -2277,7 +2299,7 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
       } });
     return snapshot;
   }
-  return Object.freeze({ captureMediaPolicy, projectionCacheStats: () => projectionCache.stats(), enabled, configure, active, run, withPolicy, prepareLocalDisclosure, prepareMultiSourceDisclosure, createConnectionScope, disclosurePolicyGuard, prepareDisclosure, refreshDisclosure, assertDisclosure, foreignView: value => foreignView(value), preview, ruleVersion, restoreHistory, bindHostHistory, bindRestoredHostHistory, projectHostHistory, protectHostHistory, restoreHostHistoryProjection, displayCacheKey, displayText, displayMessages, displayEnvelope, createDisplayStream, beforeRequest, beforeModelRequest, toolResult, modelToolResult, projectSource, sliceSource, safePrefixEnd, protectedAlone, safePrefix, legacyLabelGuard, safeLabel, labelSubstance, displayLabels, displayLabelsStamped, markSourceView, prepareCall, prepareExecution, executionArgs, updateExecutionInput, transferExecutionCall, revalidateExecution, assertExecution, withExecution, beforeExecutionIo, assertIo, isExecutingOriginal: () => !!executionLocal.getStore(), assertSupported, assertCliAllowed, assertPolicyAvailable, assertMediaAllowed, mediaRecipient, mediaMayStay, assertMediaProvider, protectedNow, assertToolChannel, markUnavailable: () => { setUnavailable(true); }, recoveryRequired: () => unavailable, setHost: value => Object.assign(host, value) });
+  return Object.freeze({ captureMediaPolicy, projectionCacheStats: () => projectionCache.stats(), enabled, configure, active, run, withPolicy, prepareLocalDisclosure, prepareMultiSourceDisclosure, createConnectionScope, disclosurePolicyGuard, prepareDisclosure, refreshDisclosure, assertDisclosure, foreignView: value => foreignView(value), preview, ruleVersion, restoreHistory, bindHostHistory, bindRestoredHostHistory, projectHostHistory, protectHostHistory, restoreHostHistoryProjection, displayCacheKey, displayText, displayMessages, displayEnvelope, createDisplayStream, beforeRequest, beforeModelRequest, toolResult, modelToolResult, projectSource, sliceSource, safePrefixEnd, protectedAlone, excerpt, answerForAll, safePrefix, legacyLabelGuard, safeLabel, labelSubstance, displayLabels, displayLabelsStamped, markSourceView, prepareCall, prepareExecution, executionArgs, updateExecutionInput, transferExecutionCall, revalidateExecution, assertExecution, withExecution, beforeExecutionIo, assertIo, isExecutingOriginal: () => !!executionLocal.getStore(), assertSupported, assertCliAllowed, assertPolicyAvailable, assertMediaAllowed, mediaRecipient, assertAnswering, mediaMayStay, assertMediaProvider, protectedNow, assertToolChannel, markUnavailable: () => { setUnavailable(true); }, recoveryRequired: () => unavailable, setHost: value => Object.assign(host, value) });
 })(require('node:crypto'), require('node:fs').promises, require('node:path'), require('node:async_hooks').AsyncLocalStorage, PrivacyCore, require('node:url').URL);
 PrivacyCore.configHooks.configurePrivacy = PrivacyGateway.configure;
 PrivacyCore.configHooks.assertCliAllowed = PrivacyGateway.assertCliAllowed;

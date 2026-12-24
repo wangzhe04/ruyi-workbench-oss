@@ -310,12 +310,7 @@ export function createFileBrowserDomain({
     const position = start + insert.length;
     input.setSelectionRange(position, position);
     input.focus();
-    autoGrow(input);
-    try {
-      localStorage.setItem('wcw.draft', input.value);
-    } catch {
-      // localStorage 不可用时仍保留当前输入框内容。
-    }
+    input.dispatchEvent(new Event('input', { bubbles: true }));   // 高度、发送钮、草稿都听它（app.js、composer-drafts.js）
   }
 
   function bindFileBrowser() {

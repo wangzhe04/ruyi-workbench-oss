@@ -16,6 +16,7 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
 //      FAKE_STREAM_DELAY_MS 把回合确定性摁在「进行中」窗口驱动回归。
 //  (e) 第69波静态锁:sendPrompt 乐观 user 行(合成对象,无 turnSeq/不在 messages)的操作条在回合拿到
 //      持久化真身后重绑 —— 否则其「回溯到此处」必弹「无法定位该消息的回合」(用户线上报告)。
+//  (f) 3.2.1: what the user wrote in the folder while the turn ran is taken back too, but it can be found again.
 const { killOwnTree } = require('./lib/kill-own-tree'); // 128c:只杀自己的树(核创建时间),取代 taskkill /T
 const cp = require('child_process'), http = require('http'), path = require('path'), fs = require('fs'), os = require('os');
 const { getFreePort } = require('./free-port.js');
@@ -23,6 +24,7 @@ const { getFreePort } = require('./free-port.js');
 const WB = path.resolve(__dirname, '..', 'ruyi-workbench');
 const HERE = __dirname;
 const HOME = path.join(os.tmpdir(), 'wcw-rewind-e2e');
+const WORK = HOME + '-work', ASKED = path.join(HOME, 'asked.ndjson');   // (f): a project folder outside the data
 const FAKE_PORT = await getFreePort(), WB_PORT = await getFreePort();
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -178,14 +180,34 @@ function spawnFake(seq, extraEnv) {
     const rtSrc = fs.readFileSync(path.join(WB, 'app', 'public', 'js', 'chat-stream-runtime.js'), 'utf8');
     const appSrc = fs.readFileSync(path.join(WB, 'app', 'public', 'app.js'), 'utf8');
     ok(/const optimisticUserRow = renderStaticMessage\(/.test(rtSrc), '(e) 乐观 user 行引用被捕获(optimisticUserRow)');
-    ok(/rebindOptimisticUserRow = sess =>/.test(rtSrc) && /bar\.replaceWith\(msgActions\(real\)\)/.test(rtSrc), '(e) rebindOptimisticUserRow 用真身重建 msgActions');
+    ok(/rebindOptimisticUserRow = sess =>/.test(rtSrc) && /actions = msg => sourcedActions\(msgActions\(msg\)/.test(rtSrc) && /\.replaceWith\(actions\(real\)\)/.test(rtSrc), '(e) rebindOptimisticUserRow 用真身重建 msgActions');
     ok((rtSrc.match(/rebindOptimisticUserRow\(/g) || []).length >= 2, '(e) 成功路径与失败路径都调重绑(>=2 处调用)');
     ok(/msgActions: \(\.\.\.args\) => msgActions\(\.\.\.args\),/.test(appSrc), '(e) app.js 把 msgActions 注入 stream runtime deps');
+
+    // ============ (f) 3.2.1: own text and an own new file, written while the turn ran ============
+    const notes = path.join(WORK, 'notizen.md'), offer = path.join(WORK, 'angebot.txt');
+    fs.rmSync(WORK, { recursive: true, force: true }); fs.mkdirSync(WORK, { recursive: true });
+    fs.writeFileSync(notes, 'old\n');
+    const own = (await postJson(WB_PORT, '/api/sessions', { title: 'own work', cwd: WORK })).body.session.id;
+    const f6 = spawnFake(null, { FAKE_STREAM_DELAY_MS: '6000', FAKE_LOG_BODY: ASKED }); procs.push(f6);
+    ok(await waitFakeUp(), '(f) fake up');
+    const coding = postStream(WB_PORT, { sessionId: own, message: 'fix the bug in the code module main.py', cwd: WORK });
+    // The model is asked only after the first look at the folder.
+    let asked = false; for (let i = 0; i < 600 && !asked; i++) { await sleep(100); asked = fs.existsSync(ASKED) && fs.readFileSync(ASKED, 'utf8').includes('main.py'); }
+    ok(asked, '(f) the turn is running');
+    fs.writeFileSync(notes, 'my new words\n'); fs.writeFileSync(offer, 'my offer\n');
+    await coding; killp(f6); await waitFakeDown();
+    const back = (await postJson(WB_PORT, '/api/session/rewind', { sessionId: own, targetTurnSeq: 1, rollbackFiles: true }, { 'x-wcw-token': token })).body;
+    ok(back.ok === true && (back.filesReverted || []).length === 2 && !(back.filesFailed || []).length, '(f) both files are taken back (got ' + JSON.stringify(back).slice(0, 600) + ')');
+    ok(fs.readFileSync(notes, 'utf8') === 'old\n' && !fs.existsSync(offer), '(f) the folder is as it was before the turn');
+    const kept = file => { try { return fs.readFileSync(back.filesReverted.find(row => row.path === file).keptCopy, 'utf8'); } catch (e) { return String(e && e.message); } };
+    ok(kept(notes) === 'my new words\n', '(f) the own text stands in the place that the answer names (got ' + kept(notes) + ')');
+    ok(kept(offer) === 'my offer\n', '(f) so does the own new file (got ' + kept(offer) + ')');
   } catch (e) { console.log('ERROR ' + (e && e.stack || e.message || e)); fail++; }
   finally {
     for (const c of procs) killp(c);
     await sleep(300);
-    fs.rmSync(HOME, { recursive: true, force: true });
+    fs.rmSync(HOME, { recursive: true, force: true }); fs.rmSync(WORK, { recursive: true, force: true });
     console.log('\nREWIND E2E: ' + (fail ? 'FAIL (' + fail + ')' : 'ALL PASS'));
     process.exit(fail ? 1 : 0);
   }

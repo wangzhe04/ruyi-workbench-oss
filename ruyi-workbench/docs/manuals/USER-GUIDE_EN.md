@@ -109,7 +109,7 @@ Ruyi separates recovery points, execution records and rollback controls. **Autom
 - **Activity** records tool and permission events for inspection.
 - **Changes** rolls back recoverable edits individually or by turn, reporting successful and unsuccessful restores separately.
 
-Renames, outbound messages, payments and arbitrary script side effects cannot all be undone. An audit entry shows what happened; it does not guarantee a recovery point.
+Renames that the file tools make of files up to 5 MB can be undone per round; larger files keep the new name. Renames by a script, outbound messages, payments and arbitrary script side effects cannot all be undone. An audit entry shows what happened; it does not guarantee a recovery point.
 
 ### Privacy before sending
 
@@ -184,7 +184,7 @@ top bar and the left rail are shared by both views, while the middle and the rig
 - **New thread** opens a thread (in the steward view the button reads **Start a task** and asks the steward to
   start it).
 - Threads are grouped by state: **Waiting on you** (a pending permission, question, plan or proposal),
-  **Running**, **Queued**, **New**, **Stopped today**, **Wrapped up today** and **Earlier**. "Max at once" and
+  **Running**, **Queued**, **New**, **Stopped today**, **Wrapped up today** and **Earlier**. "At most" and
   "Pause everything" control concurrency.
 - At the foot are four entries: **Scheduled tasks**, **Action log**, **What it remembers**, **Health · usage**.
 
@@ -220,7 +220,7 @@ Allow, Deny or Answer, and does not cover the whole screen. If a command is too 
 
 | Area | What is there |
 |---|---|
-| Thread header | The thread name and state, the **workspace folder** button (click it to change folder), the "hand to the steward" toggle and a way back to the steward, this thread's own **permission / model / engine** chips (affecting only this thread), the **context meter** (used / limit; click it to see usage, set the limit, or **Compact now**), and the connection status |
+| Thread header | The thread name and state, the **workspace folder** button (click it to change folder), the "Let the steward watch" toggle and a way back to the steward, this thread's own **permission / model / engine** chips (affecting only this thread), the **context meter** (used / limit; click it to see usage, set the limit, or **Compact now**), and the connection status |
 | Middle | **Conversation** and **Crew** (the live multi-agent canvas) tabs; under each answer: the turn record (tool calls), the turn's file changes (undoable) and the turn's usage |
 | Composer | See the next paragraph; while a turn runs you can steer it or stop it |
 | Right pane, seven tabs | Below |
@@ -259,7 +259,7 @@ General).
 
 Steward setting receipts show actual values, scope and effective timing in chat and the activity ledger. Simple settings that require no confirmation offer guarded undo: later changes to the same value block the old undo. If a response is unconfirmed, check current settings before submitting again. Other settings can be reviewed and changed in Settings.
 
-Choose a model in the task’s top menu for this task only. It applies from the next turn, preserves current execution and does not change new-task defaults, including the last-used route. Use the separate **Set as new-task default** action to change future defaults. Waiting limits apply to waits created with fresh configuration; existing waits keep their timers and current turns may retain old configuration. Global default permissions also affect existing tasks without an override. The proactive notification cap has no separate error exemption.
+Choose a model in the task’s top menu for this task only. It applies from the next turn, preserves current execution and does not change new-task defaults, including the last-used route. Use the separate **Make this the default for new tasks** action to change future defaults. Waiting limits apply to waits created with fresh configuration; existing waits keep their timers and current turns may retain old configuration. Global default permissions also affect existing tasks without an override. The proactive notification cap has no separate error exemption.
 
 Open the **gear** at the top right of the top bar and choose Settings. The left side has five groups: **General**
 (General / Permissions & safety / Usage & limits), **Steward**, **Models & Services** (Model assignment / Model
@@ -473,7 +473,7 @@ cheaper, but early details are lost more easily.
 
 **The AI handed work to background agents and then went quiet.** By default, when background agents, commands or component jobs (motion, voice) finish the
 workbench starts a turn by itself and hands the results to the AI, so you do not have to say anything (each delivered result wakes
-the conversation once; at most 6 wake-ups happen in a row and your next message resets the count; stopped, cancelled or
+the conversation once; wake-ups caused only by background commands or component jobs stop after 5 in a row, those by background agents have no fixed number, and your next message resets the count; stopped, cancelled or
 restart-interrupted agents and the steward conversation never wake it; neither do runs you started yourself from the Agent workflows panel, nor anything after you pressed Stop or rewound the conversation - those results wait for your next message). If you turned off "Wake the conversation when background tasks finish" under Settings →
 General → Usage & limits → Concurrency, the results arrive with your next message instead.
 
@@ -485,9 +485,9 @@ Ruyi can talk to a model running on your own computer. This route needs **no API
 
 1. Install Ollama or LM Studio on this computer and leave its local server running.
 2. In Ruyi, open step 3 of the welcome wizard (gear menu → Help → Reopen the setup guide brings it back any time) and pick the
-   **Ollama (local model, no key)** or **LM Studio (local model, no key)** preset card.
+   **Ollama (local models, no key needed)** or **LM Studio (local models, no key needed)** preset card.
 3. Leave the API key blank and press Test connection. Ruyi asks the local server which models it has and fills
-   the model list under Advanced; choose one, press Save and continue, and the top bar switches to it.
+   the model list under Advanced; choose one, press Save and continue, and Ruyi switches to it (the engine and model chips in the thread header show it).
 
 Settings → Models & Services → Model providers behaves the same way: neither preset requires a key, and the key field says so.
 
@@ -503,7 +503,7 @@ changed the port, edit the address under Advanced.
 
 Local models cost nothing, never leave the machine, and work offline, which suits tidying files, rewriting text,
 and translation. They are usually weaker than hosted models on long multi-step work, coding, and long-document
-analysis. Configuring both and switching in the top bar is the least painful setup.
+analysis. Configuring both and switching with the engine and model chips in the thread header is the least painful setup.
 
 ---
 
@@ -595,8 +595,9 @@ model with the file. A failed transcription never blocks the upload, and the ori
   for you**, and you press **Run now** when you are back. The whole run has its own cap (`timeoutMinutes`, also
   30 minutes by default) and is recorded as Failed if it runs over — two different clocks with the same default.
 - **Which model tier** (new in 2.8.0) — complex tasks · strong model / simple tasks · fast model / follow the
-  main model. Which provider each tier uses is set higher up the same page under "Model for new threads"; a
-  tier left empty follows the main model. **With this, you no longer change the global engine for one
+  main model. Which provider each tier uses is set under Settings > Models & Services > Model assignment,
+  in the "Model for new threads" group; an empty tier uses the steward's own provider, or the main model's provider
+  if the steward has none. **With this, you no longer change the global engine for one
   scheduled task.**
 
 **What you will see.** Tasks are listed in that block, each row showing the next firing time, **Pause/Resume**,
@@ -638,7 +639,7 @@ as long as its last run succeeded.
 
 **"Later" on a quiet card is a real scheduled task.** It does not merely dismiss the card: it schedules a one-off
 reminder N minutes out (N is set under Settings → Steward → Scheduled tasks, "Snooze a quiet card for how long
-(minutes)", between 1 and 1440) and puts the card away. The neighbouring "put this card away" is the one that
+(minutes)", between 1 and 1440) and puts the card away. The neighbouring "Dismiss this card" is the one that
 simply dismisses it.
 
 ### Service entry in the skill library: type a sentence, see what already exists
@@ -657,7 +658,7 @@ The six services are **Research & Compare, Organize, Writing, Coding Tasks, Sche
 | Service "Organize": 7 templates ready to run | This service has templates **and the capabilities they need are confirmed available** | Open a template card below, fill in the fields, and run it |
 | Service "Coding Tasks": check the network connection first | There are templates, but **one thing is missing**. You get **at most one configuration prompt** here; anything else collapses into "N more", so you are not handed a list of chores at once | Do that one thing, then search again |
 | Service "Watch": no templates yet | This service **genuinely has none** | Do not wait for one — describe the job in the conversation and let Ruyi run it as an ordinary thread |
-| Service "…": status unknown; the capabilities its N templates need have not been checked | **The one that matters most**: the capabilities this service needs **have not been probed**, so Ruyi **does not know** whether it will work | Open the capability badge in the top bar (that can trigger a check) and do not read "unknown" as "available" |
+| Service "…": status unknown; the capabilities its N templates need have not been checked | **The one that matters most**: the capabilities this service needs **have not been probed**, so Ruyi **does not know** whether it will work | Open "Capability matrix" in the gear menu (that can trigger a check) and do not read "unknown" as "available" |
 
 > **Why "unknown" is called out separately.** "Not probed yet" used to be folded into *both* "available" and
 > "unavailable" — two opposite directions. An unknown network state counted as available, so a card that could
@@ -886,7 +887,8 @@ Restoring does not touch your present data. The backup is unpacked into a **new 
 After switching you see the state of the backup. Threads made since then stay in the old copy; the two are not merged.
 
 In the restored data, scheduled tasks and bots are switched off at first, so that nothing is done twice. Turn them on in the
-settings after switching. Connections to Ruyi that you set up in other programs, for example in Claude Code, have to be set
+settings after switching. Tasks that were due since the backup are not made up; set a one-time task whose time has passed
+again if you still need it. Connections to Ruyi that you set up in other programs, for example in Claude Code, have to be set
 up again.
 
 A backup can be restored by version 3.2 or newer. Version 3.1 cannot open it.

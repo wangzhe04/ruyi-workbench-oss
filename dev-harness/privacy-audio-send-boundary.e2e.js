@@ -42,7 +42,8 @@ async function check(label, work) { try { await work(); runner.ok(true, label); 
     fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ privacyModeV1: 'off', credentialEncryptionV1: true,
       providers: [provider], activeProvider: provider.id, desktopMcp: { enabled: false, autodetect: false }, externalMcpServers: [],
       stewardEnabledV1: false, schedulerEnabledV1: false, autoImportMcpServers: false }));
-    const app = loadServerInternals(['PrivacyGateway', 'PrivacyCore', 'ToolboxHooks', 'readConfig', 'mutateConfig', 'transcribeAudioViaProvider', 'audioStreamUpstream'], { withEval: true });
+    const app = loadServerInternals(['PrivacyGateway', 'PrivacyCore', 'ToolboxHooks', 'toolboxServices', 'readConfig', 'mutateConfig', 'transcribeAudioViaProvider', 'audioStreamUpstream'], { withEval: true });
+    app.toolboxServices.set('asr-fixture', { state: 'running', owned: true, child: { exitCode: null }, port: Number(new URL(fake.url).port) });
     const control = app.__eval(`(() => {
       const originalRead = readConfig;
       const control = { calls: 0, failAt: 0, afterResolve: null };

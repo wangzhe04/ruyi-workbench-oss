@@ -55,12 +55,18 @@ EventStreamHooks.archiveAgentRunEvents = (sessionId, runId) => runKeyedChain(age
   return journal.withOperation(async operation => {
     const state = await journal.preflight(operation, { complete: true });
     if (state.stamp === 'missing' || state.committedBytes + state.tornBytes === 0) return false;
-    const source = await agentRunEventWindow(sessionId, runId, Infinity, 1, operation);
-    let archiveExists = true;
-    try { await fsp.stat(file + '.gz'); } catch (error) { if (error.code !== 'ENOENT') throw error; archiveExists = false; }
-    if (!archiveExists) await agentRunEventsArchiveStore(sessionId, runId, operation).write(zlib.gzipSync(Buffer.from(source.text, 'utf8')));
-    const archived = await agentRunEventsArchiveText(sessionId, runId, operation);
-    if (archived !== source.text) throw Object.assign(new Error('work_data_journal.archive_mismatch'), { code: 'work_data_journal.archive_mismatch', apiCode: 'work_data_journal.archive_mismatch', statusCode: 503 });
+    const source = await agentRunEventWindow(sessionId, runId, Infinity, 1, operation), read = () => agentRunEventsArchiveText(sessionId, runId, operation);
+    // A pack may be there already: a cleaning that broke off left the same rows, or the run was tried again after it had been packed. Today the
+    // rows are put back first (unpackAgentRunEvents); older versions went on in a new file, so the rows of the pack belong before the new ones.
+    const seqs = text => parseEventWindow(text, 0, false).matched.map(row => Number(row.seq));
+    const packed = await fsp.stat(file + '.gz').then(() => read(), error => { if (error.code === 'ENOENT') return ''; throw error; });
+    const done = packed.endsWith(source.text);   // packed already, only the file of rows could not be removed
+    const earlier = packed && !done && !source.text.startsWith(packed)
+      && seqs(packed).reduce((high, seq) => Math.max(high, seq), 0) < seqs(source.text).reduce((low, seq) => Math.min(low, seq), Infinity);
+    const whole = done ? packed : earlier ? packed + (packed.endsWith('\n') ? '' : '\n') + source.text : source.text;
+    if (packed !== whole && (!packed || earlier || source.text.startsWith(packed)))
+      await agentRunEventsArchiveStore(sessionId, runId, operation).write(zlib.gzipSync(Buffer.from(whole, 'utf8')));
+    if (await read() !== whole) throw Object.assign(new Error('work_data_journal.archive_mismatch'), { code: 'work_data_journal.archive_mismatch', apiCode: 'work_data_journal.archive_mismatch', statusCode: 503 });
     const current = await agentRunEventWindow(sessionId, runId, Infinity, 1, operation);
     if (current.text !== source.text || current.stamp !== source.stamp || await journal.fileStamp() !== current.stamp)
       throw Object.assign(new Error('work_data_journal.source_changed'), { code: 'work_data_journal.source_changed', apiCode: 'work_data_journal.source_changed', statusCode: 503 });
@@ -92,7 +98,7 @@ async function syncRunEventSeqWithin(run, journal, operation) {
     if (!maxSeq && window.droppedHead) maxSeq = scanMax((await agentRunEventWindow(run.sessionId, run.id, Infinity, 1, operation)).text);
     if (window.stamp === 'missing') {
       try {
-        const archived = await agentRunEventsArchiveText(run.sessionId, run.id, operation);
+        const archived = await readForUpdate(agentRunEventsFile(run.sessionId, run.id) + '.gz', () => agentRunEventsArchiveText(run.sessionId, run.id, operation)); if (archived === undefined) return 0;
         if (!operation.enabled) {
           const handle = await fsp.open(agentRunEventsFile(run.sessionId, run.id) + '.gz', 'r');
           try {
@@ -103,20 +109,36 @@ async function syncRunEventSeqWithin(run, journal, operation) {
         }
         maxSeq = Math.max(maxSeq, scanMax(archived));
       }
-      catch (error) { if (String(error && error.code || '').startsWith('work_data')) throw error; }
+      // Only a damaged pack counts as empty. One that is held may be readable a moment later, and then a number would be used twice.
+      catch (error) { if (!/^(?:Z_|ERR_)/.test(String(error?.cause?.code || ''))) throw error; }
     }
   }
   return maxSeq;
 }
-async function syncRunEventSeq(run) {
+// unpack:这条 run 马上要接着跑。打了包的事件在动任何东西之前就放回原处:包这一刻被别的程序占着,就不开始 —— 等到第一条事件才放,占着的那几条就丢了。
+// 放回去时写不下(磁盘满)不拦:照旧由第一条事件再试一次。
+async function syncRunEventSeq(run, { unpack = false } = {}) {
   return runKeyedChain(agentRunEventChains, run.id, () => {
     const journal = agentRunEventsJournal(run.sessionId, run.id);
     return journal.withOperation(async operation => {
       const maxSeq = await syncRunEventSeqWithin(run, journal, operation);
+      if (unpack) await unpackAgentRunEvents(run.sessionId, run.id, operation).catch(error => { if (isStorageFailure(error)) throw error; });
       await journal.preflight(operation);
       if (maxSeq > (Number(run.eventSeq) || 0)) run.eventSeq = maxSeq;
     });
   });
+}
+// A packed run is tried again: its events go back to where they were, and the new ones follow them. Before, the run went on in an
+// empty file: the earlier events were not shown any more, and every later cleaning stopped at this run.
+async function unpackAgentRunEvents(sessionId, runId, operation) {
+  const file = agentRunEventsFile(sessionId, runId), there = name => fsp.stat(name).then(() => true, error => { if (error.code === 'ENOENT') return false; throw error; });
+  if (operation.enabled || await there(file) || !await there(file + '.gz')) return;
+  // A damaged pack must not keep the run from telling anything: it stays where it is, and the run goes on in a new file.
+  // One that is only held for the moment is not damaged: this event is not recorded then, and the run goes on.
+  let text; try { text = await readForUpdate(file + '.gz', () => agentRunEventsArchiveText(sessionId, runId, operation)); } catch (error) { if (/^(?:Z_|ERR_)/.test(String(error?.cause?.code || ''))) return; throw error; }
+  if (text === undefined) return;
+  await atomicWriteJson(file, text);
+  await fsp.unlink(file + '.gz').catch(() => {});   // the next packing compares and replaces it
 }
 function appendAgentRunEvent(run, evt) {
   try {
@@ -131,6 +153,7 @@ function appendAgentRunEvent(run, evt) {
         // 没开加密、且文件还是我们上次追加完的样子:最大序号就是上次写的那个,不必再读一遍尾巴。
         const tip = await journal.plainTip(operation);
         const recoveredSeq = Number.isSafeInteger(tip) ? tip : await syncRunEventSeqWithin(run, journal, operation);
+        if (!Number.isSafeInteger(tip)) await unpackAgentRunEvents(run.sessionId, run.id, operation);
         await journal.preflight(operation);
         const seq = Math.max(Number(run.eventSeq) || 0, recoveredSeq) + 1;
         const rec = JSON.stringify({ seq, ts, runId: run.id, ...event });
@@ -568,7 +591,7 @@ function classifyNodeResumeRisk(node) {
   }
   // OpenAI 引擎:tier 运行时硬enforce,edit 有 journal+幂等兜底 —— 保留证据逻辑。
   if (tier === 'edit') {
-    const steps = (node.continuation && Array.isArray(node.continuation.steps)) ? node.continuation.steps : [];
+    const steps = [...(node.continuation?.earlier || []), ...((node.continuation && Array.isArray(node.continuation.steps)) ? node.continuation.steps : [])];
     const pend = (node.continuation && node.continuation.pending && typeof node.continuation.pending === 'object') ? Object.values(node.continuation.pending) : [];
     // 对抗轮 P2(#18): 也扫 continuation.pending —— 崩溃瞬间在途的写(tool_use 已发、tool_result 未回,未晋升 steps)
     // 停在 pending,只扫 steps 会把"正在写"的 edit 节点误判 safe。pending 步无 ok 字段(尚未落定),命中写族即算已写。
@@ -731,8 +754,7 @@ async function markInterruptedAgentRuns() {
       for (const node of (run.nodes || [])) {
         if (node.status === 'running') {
           node.status = 'interrupted'; node.error = '应用在节点运行期间退出'; node.errorClass = 'interrupted'; node.completedAt = nowIso();
-          // 25.4: 记下被中断的 attempt —— 恢复重跑时,仅当 continuation 属于这个 attempt 才注入【断点续跑】
-          // (区别于 retry/loop 的常规重排,那些不该带"上次已完成勿重复"语义)。
+          // 25.4: 记下被中断的 attempt。只作记录:重跑时说不说「上次已做过这些」,看的是 continuation(09b nodeResumeNote)。
           if (Number(node.attempts) > 0) node.interruptedAttempt = Number(node.attempts);
         }
         else if (node.status === 'queued' || node.status === 'waiting_resource') { node.status = 'blocked'; node.error = '工作流已中断，尚未执行'; node.errorClass = 'blocked'; node.waitingForResources = []; }
@@ -878,7 +900,8 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   // 【这个】子回合生效。只有在本子回合期间【被改过】才接管;没改过返回 '' → 下面的 effMode 逐字节
   // 走原来的优先级。角色自带的档(roleMode)与工作流下发的 permModeOverride 都排在它前面 —— 那两个
   // 是节点级的授权约束,不能被会话级快切放宽。
-  const parentPermissionModeAtStart = liveSessionPermissionMode(parentSession && parentSession.id);
+  // 改严是例外:permModeOverride 是派它时的档,线程之后改严了要跟(helperPermissionMode)。
+  const parentPermissionModeAtStart = liveSessionPermissionMode(parentSession && parentSession.id), overrideNow = helperPermissionMode(parentSession && parentSession.id, config, permModeOverride);
   const liveParentPermissionMode = () => {
     // 117m-A6（审查报回 P0-1，与 09 同一条判据）：父回合带了请求级档时，会话级中途改动不得接管。
     if (config && config.permissionModeFromRequest === true) return '';
@@ -1120,7 +1143,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
       const displayPath = target && pathWithinRoot(target, workingDir)
         ? workspaceChangeDisplayPath(path.relative(workingDir, target).split(path.sep).join('/')) : '';
       const file = displayPath && displayPath !== '[protected path]' ? `（${displayPath}）` : '';
-      const conflict = peerConflict ? '同组代理已更新目标文件' : '要替换的原文与文件当前内容不符';
+      const conflict = peerConflict ? '目标文件在读取之后又被改过（同组代理，或用户自己保存的）' : '要替换的原文与文件当前内容不符';
       const error = errorClass === 'workspace_file_conflict'
         ? `文件修改冲突${file}：${conflict}，请重新读取并合并修改后重试。`
         : result.code === 'tool_tier_exceeded' ? `权限拒绝${file}：${result.error}`
@@ -1554,28 +1577,29 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
             // 安全走查 S3:角色自带档(项目来源的先夹到不高于父档)排在 permModeOverride / 父线程实时档前面的优先级逐字不变 —— 只是项目角色那一档不再能比父档宽。
             const currentParentMode = () => interactivePermissions && config.permissionModeFromRequest !== true
               ? (liveSessionPermissionMode(parentSession && parentSession.id) || permModeOverride || config.permissionMode)
-              : (permModeOverride || liveParentPermissionMode() || config.permissionMode);
-            const parentModeNow = currentParentMode();
-            const roleMode = clampAgentRoleToParent(role, tier, parentModeNow).permissionMode;
-            let effMode = parentModeNow === 'plan' ? 'plan' : (roleMode || parentModeNow);
+              : (overrideNow() || liveParentPermissionMode() || config.permissionMode);
+            const modeNow = () => { const now = currentParentMode(); return now === 'plan' ? 'plan' : (clampAgentRoleToParent(role, tier, now).permissionMode || now); };
+            let effMode = modeNow();
             const routeOf = name => resolveBridge(bridgedRoute, name);
             let gate = nativeToolGate(effMode, ntier, tc.name, args, routeOf);
             let permissionApproved = false;
             const recheckDelegationPermission = () => {
               if (!interactivePermissions) return;
               if (ctrl && ctrl.signal.aborted) { delegationBlocked = true; throw Object.assign(new Error('delegation stopped'), { name: 'AbortError' }); }
-              const currentMode = currentParentMode();
-              effMode = currentMode === 'plan' ? 'plan' : (clampAgentRoleToParent(role, tier, currentMode).permissionMode || currentMode);
+              effMode = modeNow();
               const currentGate = nativeToolGate(effMode, ntier, tc.name, args, routeOf);
               if (currentGate === 'block' || (currentGate === 'ask' && !permissionApproved)) { delegationBlocked = true; throw new Error('delegation permission changed before execution'); }
             };
-            // 几个代理共用的程序、设备、端口(06ga):轮到了才往下走。等的时候档位可能变了,轮到时再判一次。
+            // 等的时候档位可能变了,轮到时再判一次;还放行的也按新档执行(effMode 随调用交给工具)。
+            const recheckAfterWait = () => {
+              recheckDelegationPermission();
+              const now = modeNow();
+              if (!permissionApproved && now !== effMode && nativeToolGate(now, ntier, tc.name, args, routeOf) !== 'allow') throw new Error(`子代理无权执行 ${ntier} 级工具(等待期间权限模式变成了 '${now}')`);
+              effMode = now;
+            };
+            // 几个代理共用的程序、设备、端口(06ga):轮到了才往下走。
             const enterShared = (name, input, target) => SharedResources.enter({ group: resourceGroup || subagentId, name, args: input, bridge: target, config, cwd: workingDir, projectRoot, beforeHold: subWorkspace && mergeBeforeShared,
-              signal: ctrl && ctrl.signal, slot: resourceSlot, actor: { subagentId, agentKey }, onEvent, recheck: () => {
-                recheckDelegationPermission();
-                const modeNow = currentParentMode(), modeForRole = modeNow === 'plan' ? 'plan' : (clampAgentRoleToParent(role, tier, modeNow).permissionMode || modeNow);
-                if (!permissionApproved && nativeToolGate(modeForRole, ntier, tc.name, args, routeOf) !== 'allow') throw new Error(`子代理无权执行 ${ntier} 级工具(等待期间权限模式变成了 '${modeForRole}')`);
-              } });
+              signal: ctrl && ctrl.signal, slot: resourceSlot, actor: { subagentId, agentKey }, onEvent, recheck: recheckAfterWait });
             // 2026-10 能力总闸补桥接面:内置桌面 MCP 里被设置关掉的工具在分发点拒绝(原生工具由下面的 toolCall 按 ctx 判,
             // 会话覆盖取 parentSession —— 这里取同一个,两边同口径)。
             const bridgedPolicyOff = bridge || interactivePermissions ? toolDisabledByPolicy(tc.name, config, sessionDesktopToolsOf(parentSession), bridge) : '';
@@ -1584,10 +1608,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
               if (boundary) throw new Error('delegation permission denied: ' + String(boundary.error?.message || boundary.error || 'write boundary'));
               let decision;
               if (typeof onPermissionWait === 'function') onPermissionWait(true);
-              try { decision = await requestDelegationPermission(parentSession, config, tc.name, args, ntier, evt => onEvent({ ...evt, subagentId }), ctrl && ctrl.signal, { bridge: resolveBridge(bridgedRoute, unwrapToolInvokeCall({ name: tc.name, input: args }).name), stillAsks: () => {
-                const now = currentParentMode();
-                return nativeToolGate(now === 'plan' ? 'plan' : (clampAgentRoleToParent(role, tier, now).permissionMode || now), ntier, tc.name, args, routeOf) !== 'allow';
-              } }); }
+              try { decision = await requestDelegationPermission(parentSession, config, tc.name, args, ntier, evt => onEvent({ ...evt, subagentId }), ctrl && ctrl.signal, { alwaysAsk: !bridge && await nativeWriteAlwaysAsks(tc.name, args, { session: parentSession, config, workingDir }), canUndo: await toolCallCanUndo(tc.name, args, { session: parentSession, config, workingDir }), bridge: resolveBridge(bridgedRoute, unwrapToolInvokeCall({ name: tc.name, input: args }).name), stillAsks: () => nativeToolGate(modeNow(), ntier, tc.name, args, routeOf) !== 'allow' }); }
               finally { if (typeof onPermissionWait === 'function') onPermissionWait(false); }
               if (ctrl && ctrl.signal.aborted) throw Object.assign(new Error('delegation stopped'), { name: 'AbortError' });
               if (decision && decision.behavior === 'allow') {
@@ -1613,7 +1634,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
                   // 模型才知道换哪种写法;认不出具体类别时仍回整张清单。
                   ? { ok: false, error: `子代理在「智能自动」档下不能执行这条命令:它命中了需要用户确认的高风险判据(${stewardAutoAskReason(tc.name, args) || '网络外发、递归删除、推送 / 发布、改系统设置、读如意数据目录密钥,或命令是拼接 / 编码出来的'}),子代理无法征求确认,已拒绝;请改用更安全的写法,或让主线程发起` }
                   : { ok: false, error: `子代理无权执行 ${ntier} 级工具(权限模式 '${effMode}')` });
-            } else if ((place = await enterSubWorkspace(tc.name, args, bridge, ntier)).refusal) {
+            } else if ((place = stewardHelperPlace(await enterSubWorkspace(tc.name, args, bridge, ntier), permissionApproved ? '' : effMode, ntier, tc.name)).refusal) {
               resultObj = place.refusal;
             } else if (bridge) {
               args = place.args;
@@ -1636,7 +1657,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
                     shared = await enterShared(tc.name, args, bridge);
                     const toolResources = inferToolResources(tc.name, args, bridge, place.dir, ntier).concat(shared.specs);
                     toolLease = await acquireToolResourceLease(resourceGroup || subagentId, toolResources, ctrl && ctrl.signal, onEvent, { subagentId, agentKey }, resourceSlot, true);
-                    recheckDelegationPermission();
+                    recheckAfterWait();
                     shared.begin();
                     checkpoint = await journalBridgedWrite(tc.name, args, place.session, config, { sessionId: parentSession.id, turnSeq: parentSession.turnSeq });
                     recheckDelegationPermission();
@@ -1661,10 +1682,10 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
                 const target = providerToolLease(tc.name, args, bridgedRoute, place.dir, ntier, config);
                 shared = await enterShared(target.name, target.args, target.bridge);
                 toolLease = await acquireToolResourceLease(resourceGroup || subagentId, target.resources.concat(shared.specs), ctrl && ctrl.signal, onEvent, { subagentId, agentKey }, resourceSlot, true);
-                recheckDelegationPermission();
+                recheckAfterWait();
                 shared.begin();
                 // 代理模式 v2:把节点的 abort 信号交给工具 —— 显式停止(后台任务条/stop 动作)能中断在跑的长命令,而不是等它自然结束。
-                resultObj = await toolCall(tc.name, args, preparedToolMedia.bind({ resourceLease: toolLease, rlinkDenied, sessionId: parentSession.id, turnSeq: parentSession.turnSeq, session: place.session, config, provider, execution, workingDir: place.dir, projectDir: place.project, effectivePermissionMode: effMode, signal: ctrl && ctrl.signal, workspaceFiles, workspaceScope, textReadMax, contextWindow }));
+                resultObj = await toolCall(tc.name, args, preparedToolMedia.bind({ resourceLease: toolLease, rlinkDenied, sessionId: parentSession.id, turnSeq: parentSession.turnSeq, session: place.session, config, provider, execution, workingDir: place.dir, projectDir: place.project, effectivePermissionMode: effMode, signal: ctrl && ctrl.signal, workspaceFiles, workspaceScope, fileReader: subagentId || agentKey, textReadMax, contextWindow }));
               }
               catch (e) { resultObj = toolFailureResult(e); } // 审计 N5:未知工具附 did-you-mean(N4 的命令/桌面开关由 toolCall 按 ctx.config 拒绝)
               finally { stopToolBeat(); releaseResourceLease(toolLease); if (shared) resultObj = shared.leave(resultObj); }
@@ -2499,19 +2520,23 @@ function personalAgentWorkflowStore(fileName) {
     },
   });
 }
-async function readPersonalAgentWorkflows() {
+// 每一行 { file, value };同一个 id 有两份时,如意自己写的 <id>.json 排在最后(06 ownFileLast)。
+async function readPersonalAgentWorkflowFiles() {
   let files = []; try { files = await fsp.readdir(paths.agentWorkflows); } catch { return []; }
-  const out = [];
+  const rows = [];
   for (const file of files.filter(x => x.endsWith('.json'))) {
     try {
-      const wf = normalizeAgentWorkflow(safeJsonParse(await personalAgentWorkflowStore(file).read()), { source: 'personal' });
-      if (wf) out.push(wf);
+      const value = normalizeAgentWorkflow(safeJsonParse(await personalAgentWorkflowStore(file).read()), { source: 'personal' });
+      if (value) rows.push({ file, value });
     } catch (error) {
       // Legacy bad plaintext is still skipped. Sealed failures cannot hide a missing personal layer.
       if (String(error && error.code || '').startsWith('work_data')) throw error;
     }
   }
-  return out;
+  return ownFileLast(rows);
+}
+async function readPersonalAgentWorkflows() {
+  return [...new Map((await readPersonalAgentWorkflowFiles()).map(row => [row.value.id, row.value])).values()];
 }
 async function readProjectAgentWorkflows(cwd) {
   try { const raw = safeJsonParse(await fsp.readFile(projectAgentWorkflowsFile(cwd), 'utf8'), {}); return (Array.isArray(raw.workflows) ? raw.workflows : []).map(x => normalizeAgentWorkflow(x, { source: 'project' })).filter(Boolean); } catch { return []; }
@@ -2850,20 +2875,35 @@ function agentWorkflowSaveProblem(wf, roleIds) {
   }
   return null;
 }
+// 改项目的 .ruyi/workflows.json 的唯一入口。这份文件在用户的项目里,跟着仓库走,也常是手写的:
+//   · 同时来的几次保存一个接一个做(修前三条只剩一条);
+//   · 读不了、写错了读不懂时拒绝保存,原文件不动(01 readJsonForUpdate;修前多一个逗号,其余模板全没了);
+//   · 别的模板原样写回,包括这个版本认不出的那几条和顶层的其它键。
+const projectWorkflowChains = new Map();
+function updateProjectAgentWorkflows(cwd, change) {
+  const file = projectAgentWorkflowsFile(cwd);
+  const idOf = row => (normalizeAgentWorkflow(row, { source: 'project' }) || row || {}).id;
+  return runKeyedChain(projectWorkflowChains, process.platform === 'win32' ? file.toLowerCase() : file, async () => {
+    const current = await readJsonForUpdate(file, value => typeof value === 'object' && !Array.isArray(value)
+      && (value.workflows === undefined || Array.isArray(value.workflows)), { damaged: 'refuse' }) || {};
+    await fsp.mkdir(path.dirname(file), { recursive: true });
+    await atomicWriteJson(file, { ...current, schemaVersion: 1, workflows: change(current.workflows || [], idOf) });
+  });
+}
 async function saveAgentWorkflow(scope, cwd, raw) {
   const wf = normalizeAgentWorkflow(raw, { source: scope }); if (!wf) return null;
   // 对抗轮裁定(维持分层设计): personal/project 是覆盖分层(project 覆 personal,删除覆盖版显露底层,契约见
   // agent-workflow-templates e2e),同 id 跨 scope 并存是特性而非僵尸——跨 scope 互斥删除会毁掉服务于其他项目的
   // 个人模板,属数据丢失,故明确不做。编辑器切换保存范围本质是"新增一层覆盖",不是移动。
   if (scope === 'project') {
-    const dest = projectAgentWorkflowsFile(cwd); await fsp.mkdir(path.dirname(dest), { recursive: true }); const list = await readProjectAgentWorkflows(cwd); const next = list.filter(x => x.id !== wf.id); next.push(wf); await atomicWriteJson(dest, { schemaVersion: 1, workflows: next });   // 25.1 收编
+    await updateProjectAgentWorkflows(cwd, (rows, idOf) => [...rows.filter(x => idOf(x) !== wf.id), wf]);
   } else { await fsp.mkdir(paths.agentWorkflows, { recursive: true }); await personalAgentWorkflowStore(wf.id + '.json').write(JSON.stringify(wf, null, 2)); }   // 25.1 收编
   return wf;
 }
 async function deleteAgentWorkflow(scope, cwd, id) {
   if (!/^[a-z0-9_-]{1,64}$/.test(id)) return false;
-  if (scope === 'project') { const dest = projectAgentWorkflowsFile(cwd); const list = (await readProjectAgentWorkflows(cwd)).filter(x => x.id !== id); await fsp.mkdir(path.dirname(dest), { recursive: true }); await atomicWriteJson(dest, { schemaVersion: 1, workflows: list }); return true; }   // 25.1 收编
-  try { await fsp.unlink(path.join(paths.agentWorkflows, id + '.json')); return true; } catch { return false; }
+  if (scope === 'project') { await updateProjectAgentWorkflows(cwd, (rows, idOf) => rows.filter(x => idOf(x) !== id)); return true; }
+  return await deleteOwnFile(paths.agentWorkflows, id, await readPersonalAgentWorkflowFiles()) > 0;   // 名字不一样、同一个 id 的文件也让开(06)
 }
 function workflowValueAt(value, pathText) {
   if (!pathText) return value;
@@ -2923,6 +2963,8 @@ function agentResultBoundary(text, index) {
 // 对抗轮 P3:含【两引擎】写族工具名 —— OpenAI 引擎原生名 + Claude CLI 原生名(Write/Edit/MultiEdit/NotebookEdit)。
 // 此前只列 OpenAI 名,Claude 引擎节点的 artifacts 恒空(续点 step.tool 直取 evt.name,不做引擎归一)。Bash 无法可靠归类,不列。
 const NODE_WRITE_FAMILY = new Set(['file_write', 'file_edit', 'file_delete', 'file_move', 'file_copy', 'archive_zip', 'archive_unzip', 'http_download', 'media_generate', 'motion_build', 'hyperlink_select', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
+// 只是看的工具(两个引擎的叫法都认)。连接器的工具和没见过的名字一律当会改动东西的。
+const nodeToolOnlyLooks = name => LOOKING_TOOLS.has(name) || nativeToolTier(name) === 'read';
 // 节点跑完后派生四分:summary(精简结论,下游默认吃它)· evidence(结构化证据 findings)· artifacts(写族工具动过的
 // 产物引用,best-effort 自续点步骤)· rawTranscript(=node.result 全文,完整留档,【不】默认灌下游)。纯函数,幂等。
 function deriveNodeOutputs(node) {
@@ -2942,7 +2984,7 @@ function deriveNodeOutputs(node) {
   // 产物:续点里写族工具动过的引用(argsPreview 已扁平化;honest 引用而非强解析路径)。
   const cont = node.continuation;
   node.artifacts = (cont && Array.isArray(cont.steps))
-    ? cont.steps.filter(s => s && NODE_WRITE_FAMILY.has(s.tool)).map(s => ({ tool: s.tool, ref: String(s.argsPreview || s.argsHash || '').slice(0, 120) })).slice(0, 20)
+    ? [...cont.steps, ...(cont.earlier || []).filter(s => s?.ok !== false)].filter(s => s && NODE_WRITE_FAMILY.has(s.tool)).map(s => ({ tool: s.tool, ref: String(s.argsPreview || s.argsHash || '').slice(0, 120) })).slice(0, 20)
     : [];
 }
 // R1(13-r1-evidence-graph.md): evidence 索引与 claim 引用校验。把节点 continuation.steps 升级为可校验证据

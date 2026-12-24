@@ -80,7 +80,7 @@ window.__mk = async function (opts = {}) {
       : u === '/api/stop' ? { ok: true, stopped: true } : { ok: true }),
     apiErrText: e => String((e && e.message) || e),
     agentCliMeta: () => ({ id: 'claude', nativeCompact: 'slash-command', alwaysInteractive: false }),
-    appendToolOutput() {}, autoGrow() {}, words: { begun: () => 0, sending() {}, fly() {}, landed() {}, gone() {}, back() {} },
+    appendToolOutput() {}, autoGrow() {}, words: { begun: () => 0, sending() {}, fly: () => '', landed() {}, loose() {}, seen: () => [], offer: () => true, gone() {}, back() {} },
     sayToThread: async (words, options) => ({ channel: 'turn', stream: await window.fetch('/api/chat/stream', { ...options, body: JSON.stringify(words) }) }), cliMissingCard: () => el('div'),
     compactNarrativeProcessRuns() {}, createTurnActivity: ta.createTurnActivity, describeTurnActivity: ta.describeTurnActivity,
     currentEngineMeta: () => ({ agentCliType: 'claude', engine: 'claude' }), currentWorkspace: () => '', engineLabel: () => 'x',
@@ -356,7 +356,7 @@ true`;
             return { ok: true };
           },
           renderStaticMessage: m => { const row = document.createElement('div'); row.className = 'user-row'; row.textContent = m.content; const bar = document.createElement('div'); bar.className = 'msg-actions'; row.appendChild(bar); return row; },
-          msgActions: m => { rec.rebound = canon(m); const d = document.createElement('div'); d.className = 'msg-actions'; return d; },
+          msgActions: m => { rec[m.role === 'user' ? 'rebound' : 'answer'] = canon(m); const d = document.createElement('div'); d.className = 'msg-actions'; return d; },
           // rc.13: the thread title is painted by session-experience.js (injected); the display name of the envelope goes through noteDisplayTitle first.
           noteDisplayTitle: (sid, name) => { if (typeof name === 'string' && name) { rec.shownNames[sid] = name; return true; } return false; },
           paintSessionTitle: s => { window.__h.$('sessionTitle').textContent = (s && rec.shownNames[s.id]) || (s && s.title) || ''; },
@@ -380,10 +380,10 @@ true`;
         out[mode] = { ...rec, state: canon(dropPH(h.state.currentSession)), hasPH: Array.isArray(h.state.currentSession.providerHistory),
           title: h.$('sessionTitle').textContent, baseLen: baseMessages.length, sameArray: h.state.currentSession.messages === baseMessages };
       }
-      return { out, expectState: canon(dropPH(FULL.session)), expectRebound: canon(u1) };
+      return { out, expectState: canon(dropPH(FULL.session)), expectRebound: canon(u1), expectAnswer: canon(a1) };
     })()`);
     {
-      const { out, expectState, expectRebound } = r11;
+      const { out, expectState, expectRebound, expectAnswer } = r11;
       ok(out.delta.paths.length === 1 && out.delta.paths[0] === `/api/sessions/A?fromIndex=2&prefixStamp=m1.2.${'a'.repeat(40)}`, `R11a 带戳的底子 → 只发一发增量(${out.delta.paths.join(' , ')})`);
       ok(out.full.paths.length === 1 && out.full.paths[0] === '/api/sessions/A', `R11b 不带戳 → 与修前同一发无参全量(${out.full.paths.join(' , ')})`);
       ok(out['server-full'].paths.length === 1 && out['bad-splice'].paths.length === 2 && out['bad-splice'].paths[1] === '/api/sessions/A',
@@ -392,10 +392,11 @@ true`;
         ok(out[mode].state === expectState, `R11d[${mode}] 收尾后的 state.currentSession 与全量(去掉 providerHistory)一致`);
       }
       ok(!out.delta.hasPH && out.full.hasPH, 'R11e 增量拼出来的会话不带 providerHistory(前端不读它);全量照旧带');
-      const fields = ['title', 'meta', 'todos', 'mission', 'usageInput', 'meter', 'resumable', 'rebound'];
+      const fields = ['title', 'meta', 'todos', 'mission', 'usageInput', 'meter', 'resumable', 'rebound', 'answer'];
       const diff = fields.filter(key => ['full', 'server-full', 'bad-splice'].some(mode => out[mode][key] !== out.delta[key]));
       ok(diff.length === 0 && out.delta.title === 'new title', `R11f 标题/元信息/步骤条/事项条/电量表/续跑横幅的输入四遍一致${diff.length ? '(不同:' + diff.join(',') + ')' : ''}`);
       ok(out.delta.rebound === expectRebound, 'R11g 乐观 user 行重绑到增量尾巴里那条持久化的 user 消息');
+      ok(out.delta.answer === expectAnswer, 'R11g2 刚收完的回答补上操作条,用的是它自己那条持久化消息');
       ok(out.delta.baseLen === 2 && !out.delta.sameArray, 'R11h 拼接出的是新数组,底子那份 messages 一条没多');
     }
     // R13:回合起点 session 事件的增量。底子 [u0,a0] 带戳 m1.2.aaa…;服务端起点事件只给尾巴 [u1](messagesFrom 2、共 3 条、新戳 m1.3.ccc…),

@@ -9,7 +9,7 @@ const { startFakeProvider } = require('./fake-openai-provider');
 const { killOwnTree } = require('./kill-own-tree');
 const { getFreePort } = require('../free-port');
 const { observeHeldChild, knownClosed, knownCleanup, retainProviderStartup, waitWithin } = require('./external-bots-c2/actual-http-fixture.cjs');
-const { assertSameDirectory } = require('./external-bots-c2/sealed-observer.cjs');
+const { assertSameDirectory } = require('./same-directory');
 const { retainUnknownOwners } = require('./offline-package-retention.cjs');
 const BUDGET = Object.freeze({ startup: 120000, ui: 600000, close: 90000, cleanup: 45000 });
 const sha = value => crypto.createHash('sha256').update(value).digest('hex');

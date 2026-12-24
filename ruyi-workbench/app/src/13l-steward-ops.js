@@ -378,7 +378,7 @@ async function stewardDecideWithin(args, ctx, config, probe) {
   // 安全走查 S2:命令里读如意数据目录的密钥 / 状态文件(06i stewardAutoAskSensitiveKind):放行类一律交回用户,拒绝类照常可以。
   // 不管命令还命中了别的哪一类都查 —— 修前命中一类豁免就跳过这里,「关掉某程序; 读 config.json」管家能替他批。
   if (sensitiveKind === 'dataroot') {
-    return stewardFail('propose_required', `工具 ${stewardSanitizeText(toolName)} 这次要执行的命令会读取如意数据目录里的密钥 / 状态文件 —— 这一条必须由用户在线程里亲自决定,不要替他拒绝`, {
+    return stewardFail('propose_required', `工具 ${stewardSanitizeText(toolName)} 这次要执行的命令点到了如意的数据目录,或可能退回到那里(里面有密钥和状态文件) —— 这一条必须由用户在线程里亲自决定,不要替他拒绝`, {
       reason: 'dataroot_read', missionId, interventionId, type, toolName, tier, permissionMode,
       delegable: false, blockedBy: 'dataroot_read',
     });
@@ -630,6 +630,7 @@ const STEWARD_SHOWN_CHARS = 600;
 function stewardPendingShown(iv) {
   if (!iv || String(iv.type || '') !== 'permission') return [];
   const input = iv.input && typeof iv.input === 'object' && !Array.isArray(iv.input) ? iv.input : {}, target = unwrapToolInvokeCall({ name: String(iv.toolName || ''), input });
+  if (input.valuesUnknown === true) return null;   // Kimi named no values: a sentence is not everything (05b kimiAcpCardInput)
   const body = target.input && typeof target.input === 'object' && !Array.isArray(target.input) ? target.input : input, rows = [];
   for (const [name, raw] of Object.entries(body)) {
     if (raw == null || raw === '') continue;
@@ -1312,8 +1313,8 @@ async function stewardImplPlaybooks(args, ctx, config) {
     .slice(0, STEWARD_CATALOG_ROWS)
     .map(pb => ({
       id: stewardSanitizeText(String((pb && pb.id) || '')),
-      title: stewardSanitizeText(String((pb && pb.title) || '')).slice(0, 60),
-      description: stewardSanitizeText(String((pb && pb.desc) || '')).slice(0, STEWARD_CATALOG_DESC_CHARS),
+      title: sessionTextPrefix(stewardSanitizeText(String((pb && pb.title) || '')), 60),
+      description: sessionTextPrefix(stewardSanitizeText(String((pb && pb.desc) || '')), STEWARD_CATALOG_DESC_CHARS),
       service: stewardSanitizeText(String((pb && pb.service) || '')),
       available: !(pb && pb.available === false),
       missingCaps: Array.isArray(pb && pb.missingCaps) ? pb.missingCaps.map(c => stewardSanitizeText(String(c || ''))).slice(0, 6) : [],
@@ -1323,7 +1324,7 @@ async function stewardImplPlaybooks(args, ctx, config) {
       // promptTemplate 一个字都不出 —— 模板正文不该占管家的上下文,它由服务端在开线程时直接附上。
       inputs: (Array.isArray(pb && pb.inputs) ? pb.inputs : []).slice(0, 12).map(inp => ({
         key: stewardSanitizeText(String((inp && inp.key) || '')),
-        label: stewardSanitizeText(String((inp && inp.label) || '')).slice(0, 60),
+        label: sessionTextPrefix(stewardSanitizeText(String((inp && inp.label) || '')), 60),
         type: stewardSanitizeText(String((inp && inp.type) || 'text')),
       })),
     }));

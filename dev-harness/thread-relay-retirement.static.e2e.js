@@ -235,7 +235,7 @@ async function additional() {
       finally {
         await vm.runInNewContext('(async()=>{' + finallyClause + '})()', {
           session: f.f.value('b'), settleEntry: owner, storedConfig: f.f.config, lastResult: null, turnError,
-          turnStopped: true, source: 'thread_relay', body: { relayLifecycle: input.relayLifecycle }, ThreadRelayHooks: {}, logEvent() {},
+          turnStopped: true, source: 'thread_relay', body: { relayLifecycle: input.relayLifecycle }, ThreadRelayHooks: {}, ThreadHooks: {}, logEvent() {},
         });
         f.f.owners.delete('b');
       }
@@ -414,7 +414,7 @@ async function additional() {
     finally {
       await vm.runInNewContext('(async()=>{' + finalClause + '})()', {
         session: k.value('b'), settleEntry: owner, storedConfig: k.config, lastResult: null, turnError,
-        turnStopped: false, source: 'thread_relay', body: { relayLifecycle: input.relayLifecycle }, ThreadRelayHooks: {}, logEvent() {},
+        turnStopped: false, source: 'thread_relay', body: { relayLifecycle: input.relayLifecycle }, ThreadRelayHooks: {}, ThreadHooks: {}, logEvent() {},
       });
       k.owners.delete('b'); k.journal.clear(); k.cache.clear(); k.sandbox.pendingPermissions.clear();
     }

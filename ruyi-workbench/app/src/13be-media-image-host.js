@@ -30,7 +30,7 @@ const MediaImageHost = (() => {
   }
   const LOCAL_SOURCE_LIMIT = 50 * 1024 * 1024;
   const localHelperHashes = Object.freeze({
-    'native-file-read.py': 'a90590cb0d969f0d053333b0ebd9b9d5753f73703ef7d2da7e9b32bfd24cd12d',
+    'native-file-read.py': '88dfa0e6ebc922645a8f2ea1189d2f005d24f0b492b5dcc3d6b2e7134b1dddad',
     'native-video-read.py': '6507276ec499d10ef249d20e6955d1877cd3cebd3f04e39720d5107600aaf32d',
   });
   const localPythonStartupHashes = Object.freeze({
@@ -505,9 +505,12 @@ const MediaImageHost = (() => {
       }
     }));
   }
-  function attachmentPrompt(file) {
+  // past: the message stands in the thread already. Its picture is not sent again, so nothing about it is checked: one that was
+  // refused, or whose reference ran out, would otherwise refuse every later turn of the thread.
+  function attachmentPrompt(file, past = false) {
     const policy = PrivacyGateway.captureMediaPolicy(); if (!policy) return null;
     if (!(file?.kind === 'image' || /\.(png|jpe?g|gif|webp|bmp)$/i.test(file?.name || file?.path || ''))) return null;
+    if (past) return '- protected.png: image of an earlier message, not attached here; original filename, path and OCR text withheld.';
     service.referenceFor(file);
     return '- protected.png: locally processed image attached below; original filename, path and OCR text withheld.';
   }
@@ -551,7 +554,9 @@ const MediaImageHost = (() => {
   }
   PrivacyGateway.setHost({ projectMediaPart: projectPart, invalidateMedia: () => { void service.invalidate().catch(() => {}); } });
   Object.assign(ProviderMediaHooks, { beforeModelPost });
-  Object.assign(VisualMediaHooks, { buildUserContentParts, hasPreparedAttachment,
+  // A reference in an old message while protection is off: it was made while it was on, and nobody can load it.
+  const leftBehind = url => !PrivacyGateway.active() && MediaImageService.referenceId(url) !== null;
+  Object.assign(VisualMediaHooks, { buildUserContentParts, hasPreparedAttachment, leftBehind,
     runtimeRoot: () => path.resolve(process.env.RUYI_MEDIA_RUNTIME_ROOT || path.join(externalRoot(), 'mcp', 'ai-computer-control')),
   });
   // Reopen by trusted upload identity only. Never follow an attachment's client-supplied path.

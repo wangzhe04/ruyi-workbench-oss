@@ -44,30 +44,31 @@ function fixture({ imageApi, waitForSkillSelection, ...more } = {}) {
   const calls = [], streams = [], toasts = [], rows = [], store = new Map();
   const win = {};
   const context = {
-    document: { activeElement: null, querySelector: () => null, createTextNode: () => new Element() }, window: win,
+    document: { activeElement: null, querySelector: () => null, createTextNode: () => Object.assign(new Element(), { data: '', appendData(text) { this.data += text; } }) }, window: win,
     Event: class { constructor(type, options) { this.type = type; Object.assign(this, options); } },
     CustomEvent: class { constructor(type, options) { this.type = type; Object.assign(this, options); } },
     localStorage: { removeItem: key => store.delete(key) },
-    AbortController, TextDecoder, setTimeout, clearTimeout, setInterval, clearInterval,
+    Date: class extends Date { static now() { return Date.now() + fx.ahead; } },   // fx.ahead: so much later it is for the page
+    AbortController, TextDecoder, setTimeout, clearTimeout, setInterval: (...args) => setInterval(...args).unref(), clearInterval, performance, requestAnimationFrame: run => setTimeout(run, 0), cancelAnimationFrame: clearTimeout,
     prepareProtectedImages: imageBindings(state, imageApi).prepareProtectedImages,
   };
   const source = fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/public/js/chat-stream-runtime.js'), 'utf8');
   const importLine = "import { prepareProtectedImages } from './attachment-tray.js';";
   if (!source.includes(importLine)) throw Error('image preparation import changed');
   const create = vm.runInNewContext(source.replace(importLine, '').replace(/^export /gm, '') + '\ncreateChatStreamRuntime', context);
-  const fx = { state, nodes, calls, streams, toasts, rows, store, sending: [], flown: [], landed: [], gone: [], back: [], offered: [], free: true, stored: [], busy: {}, paused: [], drawn: [], seq: 0, response: deferred(), preflight: null, creation: null, win };
+  const fx = { state, nodes, calls, streams, toasts, rows, store, sending: [], flown: [], landed: [], loosened: [], seen: [], returned: [], renders: 0, ahead: 0, gone: [], back: [], offered: [], free: true, stored: [], busy: {}, receipt: { ok: true, stopped: true }, paused: [], drawn: [], seq: 0, response: deferred(), preflight: null, creation: null, win };
   fx.choose = id => { fx.seq += 1; state.currentSession = id ? { id, messages: [] } : null; state.sessionRelay = null; fx.runtime.steerPendingList.length = 0; fx.runtime.steeredSeen.length = 0; };
   fx.runtime = create({
     state, $: id => nodes[id] || null, sessionSelectionSeq: () => fx.seq,
     t: key => key, toast: (...args) => toasts.push(args), apiErrText: error => String(error?.message || error),
     // 读线程(没有 body)立刻回盘上那份:fx.stored = messages
-    api: (url, options) => { if (!options?.body) return fx.stored ? Promise.resolve({ session: { id: 'A', messages: fx.stored }, ...fx.busy }) : Promise.reject(new TypeError('Failed to fetch')); calls.push({ url, body: JSON.parse(options.body) }); return fx.response.promise; },
+    api: (url, options) => { if (!options?.body) return fx.stored ? Promise.resolve({ session: { id: 'A', messages: fx.stored, turnSeq: Number(fx.stored.at(-1)?.turnSeq) || 0 }, ...fx.busy }) : Promise.reject(new TypeError('Failed to fetch')); calls.push({ url, body: JSON.parse(options.body) }); return url === '/api/stop' ? Promise.resolve(fx.receipt) : fx.response.promise; },
     // 唯一的发话入口(js/thread-say.js):开流的那种挂着不回,先问一声的那种由测试给回包。
     sayToThread: (words, { signal } = {}) => {
       if (words.whenIdle === 'stream') { const stream = { body: words, signal, ...deferred() }; streams.push(stream); return stream.promise; }   // stream.reject(拒绝) = 服务端没收
       calls.push({ say: true, body: words }); return fx.response.promise;
     },
-    words: { begun: () => 5, fly: (...args) => fx.flown.push(args), landed: (...args) => fx.landed.push(args), sending: (...args) => fx.sending.push(args), gone: (id, text, files) => { fx.gone.push([id, text, files]); if (state.currentSession?.id === id) state.attachments = state.attachments.filter(file => !files.includes(file)); }, back: (...args) => fx.back.push(args), offer: (...args) => { fx.offered.push(args); return fx.free; } },   // 按线程动草稿与附件:记下是哪一条的
+    words: { begun: () => 5, fly: (...args) => { fx.flown.push(args); return args[1]; }, landed: (...args) => fx.landed.push(args), loose: (id, key) => { fx.loosened.push([id, key]); return Boolean(key); }, seen: (...args) => { fx.seen.push(args); return fx.returned; }, sending: (...args) => fx.sending.push(args), gone: (id, text, files) => { fx.gone.push([id, text, files]); if (state.currentSession?.id === id) state.attachments = state.attachments.filter(file => !files.includes(file)); }, back: (id, text, files) => fx.back.push([id, text, files]), offer: (...args) => { fx.offered.push(args); return fx.free; } },   // 按线程动草稿与附件:记下是哪一条的
     waitForSkillSelection,
     syncContextWindowManual: () => fx.preflight ? fx.preflight.promise : Promise.resolve(),
     newSession: () => fx.creation.promise,
@@ -77,7 +78,7 @@ function fixture({ imageApi, waitForSkillSelection, ...more } = {}) {
     messageShell: () => ({ row: new Element(), main: new Element() }),
     renderStaticMessage: message => { rows.push(message); const row = new Element(); fx.drawn.push(row); return row; },
     // 一回合收尾要用到的
-    settleLiveThinking() {}, highlightIn() {}, renderMarkdown() {}, renderStepBar() {}, renderContextMeter() {}, latestUsage: () => null, refreshSessions: async () => {}, noteMaintenanceFailure: (...args) => fx.paused.push(args), renderMissionBar() {}, noteDisplayTitle() {}, renderResumeBanner() {}, ...more,
+    settleLiveThinking() {}, highlightIn() {}, renderMarkdown() {}, renderStepBar() {}, renderContextMeter() {}, latestUsage: () => null, refreshSessions: async () => {}, noteMaintenanceFailure: (...args) => fx.paused.push(args), renderMissionBar() {}, noteDisplayTitle() {}, renderResumeBanner() {}, renderCurrentSession: () => { fx.renders += 1; }, ...more,
   });
   fx.send = text => { nodes.promptInput.value = text; store.set('wcw.draft', text); return fx.runtime.sendPrompt(); };
   return fx;

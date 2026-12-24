@@ -41,16 +41,16 @@ export { pausableRunOf };
 // （不跟主题、不跟语言、焦点不归壳管），现在走 js/confirm-panel.js 那一套（建在 js/modal.js 上，
 // 与本文件底部的抽屉浮层共用同一份焦点陷阱/焦点归还语义）。
 import { confirmDanger } from './confirm-panel.js';
-import { toast, fmtTokens } from './util.js';
+import { toast, toastKeptCopies, fmtTokens } from './util.js';
 import { agentCliMeta } from './agent-cli-registry.js';
-import { describePermission, stewardExemptCategoryLabel } from './permission-summary.js';
+import { describePermission } from './permission-summary.js';
 import { createPressGuard } from './prompt-press.js';
 // 作品（动作、配音……）的那几行与它们的窗口：工作台的回合卡、交付卡、这里三处同一份。
 import { openWorks, warmWorks, worksList, worksOf } from './turn-works.js';
 import { createThreadPages, mountResultPages } from './steward-thread-pages.js';
 import { createThreadComposer } from './steward-thread-composer.js';
 import { createThreadMemory } from './steward-thread-memory.js';
-import { apiErrorCopyKey } from './api-error-i18n.js';
+import { apiErrorSentence } from './api-error-i18n.js';
 // 121-K7（§2.6 末条「接下来：定时任务最近两条」）：读口与排序判据只有 js/rail-pocket.js 那一份
 // —— 口袋上的那个计数与这里的两行读同一发 GET /api/scheduler/tasks、按同一条规则排序。抽屉
 // 【不自己拼那条请求】，也不写第二份「哪两条才算接下来」（同一件事一处判据的老规矩）。
@@ -263,12 +263,22 @@ export function stewardThreadToolLabel(tool, t = key => key) {
 // 「你可以说」的来源是【确定性优先级】，不是模型生成（§8.13）：
 //   待决的选项（question 的候选答案 / permission 的允许·拒绝） > 最后一句是问句 > 五态默认。
 // 纯函数、零 DOM、零 import 依赖 —— dev-harness/unit/steward-quick-replies.test.js 直接 import 跑真值表。
+// 右栏的卡不另做一张表：不止一问、选项摆不下、可以多选的题，去答题窗口里答（哪种引擎都一样）。那一句话的框只给收得下话的题。
+export function questionNeedsWindow(pending) {
+  const questions = Array.isArray(pending && pending.questions) ? pending.questions : [], only = questions[0] || {};
+  return questions.length > 1 || (only.options || []).length > STEWARD_QUICK_REPLIES_MAX || only.answerMode === 'multiple' || only.multiSelect === true;
+}
+export function questionTakesWords(pending) {
+  const questions = Array.isArray(pending && pending.questions) ? pending.questions : [];
+  return !questions.length || questions.length === 1 && (questions[0].allowOther !== false || questions[0].answerMode === 'text');
+}
 export function quickRepliesFor({ pending = null, lastAssistantText = '', state = '', t = key => key } = {}) {
   const label = key => String(t(key));
   const type = String((pending && pending.type) || '');
   if (type === 'question') {
     const questions = Array.isArray(pending.questions) ? pending.questions : [];
     const question = questions[0] || null;
+    if (questionNeedsWindow(pending)) return [{ kind: 'window', interventionId: String(pending.id || ''), label: label('stewardShell.drawer.reply.inWindow') }];
     const options = (question && Array.isArray(question.options)) ? question.options : [];
     const replies = options.slice(0, STEWARD_QUICK_REPLIES_MAX)
       .map(option => ({
@@ -579,8 +589,8 @@ export function createStewardDrawer({
       return;
     }
     // 对线程说的话没有递进去（13br）：每个码有自己的一句，说清它在等什么；开不了跑的那个再带上原因。
-    const why = /^(?:thread|steer)\./.test(code) && apiErrorCopyKey(code);
-    if (why) { note([t(why), code === 'thread.not_started' ? stewardPlainReason(stewardErrorText(info), t) : ''].filter(Boolean).join(' ')); return; }
+    const why = /^(?:thread|steer)\.|^question\.value_invalid$/.test(code) && apiErrorSentence({ code, params: info && info.params }, t);
+    if (why) { note([why, code === 'thread.not_started' ? stewardPlainReason(stewardErrorText(info), t) : ''].filter(Boolean).join(' ')); return; }
     note(t('stewardShell.drawer.failed', { error: stewardPlainReason(stewardErrorText(info), t) }));
   }
 
@@ -631,7 +641,7 @@ export function createStewardDrawer({
     if (sessionRes?.ok === true && sessionRes.session?.id === id && Array.isArray(sessionRes.session.messages)
       && (!Object.hasOwn(sessionRes, 'execution') || validExecutionSnapshot(sessionRes.execution))
       && (!Object.hasOwn(sessionRes, 'executionObservation') || validExecutionObservation(sessionRes.executionObservation))) {
-      session = sessionRes.session;
+      session = sessionRes.session; composer.seen(id, sessionRes);
       sessionExecution = Object.hasOwn(sessionRes, 'execution') ? sessionRes.execution : undefined;
       sessionExecutionObservation = Object.hasOwn(sessionRes, 'executionObservation') ? sessionRes.executionObservation : undefined;
       drawerReadQuality.session = { state: 'ok', lastSuccessAt: Date.now() };
@@ -792,9 +802,15 @@ export function createStewardDrawer({
     }
     openThread(id);
   }
+  // 线程在写的时候整栏每半秒重画一次：内容没变的按钮留着原来那一枚，正按下去的那一下才不会落空，键盘的焦点也不掉（同 renderWorks）。
+  let tabsPainted = '', repliesPainted = '';
   function renderTabs() {
-    const host = clear(byId('stewardDrawerTabs'));
+    const host = byId('stewardDrawerTabs');
     if (!host) return;
+    const key = JSON.stringify([getLocale(), sessionId, missionRows.map(row => [row.sessionId, threadStateOf(row), threadShownTitle(row, t('session.untitled')), row.title])]);
+    if (key === tabsPainted) return;
+    tabsPainted = key;
+    clear(host);
     for (const row of missionRows) {
       const tab = el('button', 'steward-drawer-tab');
       tab.type = 'button';
@@ -1133,7 +1149,7 @@ export function createStewardDrawer({
   function askOptionReplies() {
     const type = String((pendingForThread && pendingForThread.type) || '');
     if (type === 'question' || type === 'permission') {
-      return quickRepliesFor({ pending: pendingForThread, t }).filter(reply => reply.kind === type);
+      return quickRepliesFor({ pending: pendingForThread, t }).filter(reply => reply.kind === type || reply.kind === 'window');
     }
     if (type !== 'plan' && type !== 'pool') return [];
     const base = {
@@ -1192,8 +1208,8 @@ export function createStewardDrawer({
         tool: threadToolLabel(ask.toolName),
         tier: t(ASK_TIER_KEYS[String(ask.tier || '')] || ASK_TIER_KEYS.exec),
       })));
-      const reasons = ((request && request.exemptCategories) || []).map(key => stewardExemptCategoryLabel(key, t)).join(' · ');
-      if (reasons) meta.firstElementChild.textContent = reasons;   // 为什么停下来问（删数据 · 推送远端）比「会动系统」具体
+      const reasons = view ? view.note : '';
+      if (reasons) meta.firstElementChild.textContent = reasons;   // 为什么停下来问（删数据 · 对外发送）比「会动系统」「只看不动」具体
       if (request?.ownFolder !== true) {   // 只写组件自己的文件夹时没有要撤销的改动
         const badge = el('li', 'steward-drawer-ask-meta-line',
           t(ask.revertible === true ? 'stewardShell.drawer.askRevertible' : 'stewardShell.drawer.askIrreversible'));
@@ -1204,7 +1220,7 @@ export function createStewardDrawer({
     if (meta) meta.hidden = !meta.firstChild;
     // 自由输入只对「答一句话」有意义。permission／plan／pool 是按一下的事，留着输入框只会让人
     // 以为要打完字才算数（真机上那两枚「允许／拒绝」就是这么被当成背景的）。
-    if (answer) answer.hidden = kind === 'permission' || kind === 'plan' || kind === 'pool';
+    if (answer) answer.hidden = kind === 'permission' || kind === 'plan' || kind === 'pool' || kind === 'question' && !questionTakesWords(pendingForThread);
     // 换了一条要你决定的事，或同一条的说法变了：那一小会儿按了不算（prompt-press.js）。
     const signature = [kind, String(pendingForThread && pendingForThread.id || ''), lines.join('\n'), Boolean(view && view.complete)].join('|');
     if (kind === 'permission' && signature !== askSignature) press.changed();
@@ -1312,7 +1328,7 @@ export function createStewardDrawer({
   // ── ⑥ 你可以说 ──────────────────────────────────────────────────────────────
   function renderQuickReplies() {
     const section = byId('stewardDrawerQuickReplies');
-    const host = clear(byId('stewardDrawerQuickRepliesRow'));
+    const host = byId('stewardDrawerQuickRepliesRow');
     if (!host) return;
     // 117l D4：④ 已经把同一批选项按钮摆出来时，本区整块隐藏 —— 两排一模一样的按钮只会让人犹豫
     // 该点哪一排（走查③「太多太杂」）。判据就是 askOptionReplies 有没有东西，不另起一套。
@@ -1325,6 +1341,10 @@ export function createStewardDrawer({
       state: threadStateOf(missionRow),
       t,
     }).slice(0, STEWARD_QUICK_REPLIES_MAX);
+    const key = JSON.stringify([sessionId, replies]);
+    if (key === repliesPainted) return;
+    repliesPainted = key;
+    clear(host);
     for (const reply of replies) {
       const button = el('button', 'steward-drawer-reply', reply.label);
       button.type = 'button';
@@ -1636,7 +1656,7 @@ export function createStewardDrawer({
   const composer = createThreadComposer({ byId, id: () => sessionId, title: () => displayTitle, note, fail: failNote, after: refreshOnce });
 
   async function runQuickReply(reply) {
-    if (!reply) return;
+    if (!reply || reply.kind === 'window') { if (reply) doc().dispatchEvent(new CustomEvent('ruyi:open-prompt', { detail: { id: reply.interventionId } })); return; }
     try {
       if (reply.kind === 'permission') {
         const decided = await api('/api/permission/decision', {
@@ -1765,7 +1785,12 @@ export function createStewardDrawer({
         body: JSON.stringify({ sessionId: id, targetTurnSeq: target, rollbackFiles: true, guardExecution: true, expectedExecution, expectedIdleState }),
       });
       if (!rewound || rewound.ok !== true) { failNote((rewound && rewound.error) || 'rewind_failed'); return; }
-      note(t('stewardShell.drawer.rewindDone'));
+      // Files that did not come all the way back: a restore that failed, or a round without checkpoints. Several failures can name one file.
+      const files = [...(rewound.filesFailed || []).map(file => file?.path), ...(rewound.filesNotRestored || [])].map(file => String(file || ''));
+      const left = files.filter((file, at) => files.findIndex(other => other.toLowerCase() === file.toLowerCase()) === at);
+      const names = left.filter(Boolean).map(file => file.split(/[\\/]/).pop());
+      const which = names.length ? t('stewardShell.drawer.rewindLeftFiles', { names: names.slice(0, 5).join(t('common.listSeparator')) + (names.length > 5 ? '…' : '') }) : '';
+      note(left.length ? t('stewardShell.drawer.rewindDonePartly', { count: left.length }) + which : t('stewardShell.drawer.rewindDone')); toastKeptCopies(rewound.filesReverted);
     } catch (error) { failNote(error); return; }
     await refreshOnce();
   }
@@ -2257,10 +2282,12 @@ export function createStewardDrawer({
       // 2026-09-24：两条事件路先过 openGate —— 右栏收着时不开（看板那一侧只让窄条亮一颗点）。
       document_.addEventListener('steward:open-thread', event => { if (openGate()) openThread(event && event.detail && event.detail.sessionId); });
       document_.addEventListener('steward:focus-thread', event => { if (openGate() && !yields(event?.detail)) openThread(event && event.detail && event.detail.sessionId); });
+      // 常驻栏：人正在左栏的框里（搜索、并发上限），这一下 Esc 是给那一格的。顶栏两张菜单的 Esc 由它们自己用掉，到不了这里。
+      const inRailField = target => mountMode === 'docked' && target?.tagName === 'INPUT' && !byId('stewardDrawer')?.contains(target);
       document_.addEventListener('keydown', event => {
         // 第三波 M3：弹窗（快捷键／权限／设置…）叠在抽屉上时，这一下 Esc 是给弹窗的 —— 先前无条件收抽屉并 stopPropagation，
         // window 上关弹窗的那一处收不到，焦点还被抢回弹窗背后的输入框；要按第二下才关得掉弹窗。
-        if (event.key === 'Escape' && isOpen()) { if (document_.querySelector('.modal-backdrop:not(.hidden)')) return; event.stopPropagation(); closeDrawer({ focusComposer: true }); }
+        if (event.key === 'Escape' && isOpen()) { if (inRailField(event.target) || document_.querySelector('.modal-backdrop:not(.hidden)')) return; event.stopPropagation(); closeDrawer({ focusComposer: true }); }
       });
       document_.addEventListener('visibilitychange', syncPolling);
     }

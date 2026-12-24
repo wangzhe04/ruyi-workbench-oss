@@ -24,7 +24,7 @@ function fixture(extra={}){
   normalizeTodoItems:items=>items||[],loadSession:async()=>state.session,mutateSession:async(sid,work)=>{if(state.beforeMutate)await state.beforeMutate();const out=await work(state.session);state.mutations.push(sid);return{session:state.session,ok:true,value:out};},
   makeId:prefix=>prefix+'_one',nowIso:()=> '2026-10-24',MISSION_MAX_TEXT:1000,applyMissionUpdate:(mission,body,trusted)=>{state.trusted=trusted;return{...mission,...body};},maybeFinalizeMission:async()=>{},bumpMissionChangeSeq:async()=>1,
   requestUserQuestion:async(sid,id,questions,onEvent)=>{state.question={sid,id,questions};onEvent({type:'question'});return{ok:true,answers:{one:'two'},content:'answer'};},
-  toolDisabledByPolicy:()=>false,stewardPaidSubmissionReason:(name,args)=>state.paid?.(name,args)?'paid_generation':'',sessionDesktopToolsOf:()=>null,bridgedReadPathGate:async()=>null,CLI_TOOL_TIER:{Read:'read'},nativeToolTier:()=> 'exec',resolvePermissionMode:()=> 'auto',nativeToolGate:()=> 'allow',toolIsRevertible:()=>false,consumeGrant:()=>null,
+  inWorkFolder:(folder,work)=>work(),CLI_WRITE_TOOLS:['Write','Edit','MultiEdit','NotebookEdit'],cliWriteTarget:async()=>({}),liveSessionPermissionMode:()=>null,toolDisabledByPolicy:()=>false,stewardPaidSubmissionReason:(name,args)=>state.paid?.(name,args)?'paid_generation':'',sessionDesktopToolsOf:()=>null,bridgedReadPathGate:async()=>null,CLI_TOOL_TIER:{Read:'read'},nativeToolTier:()=> 'exec',resolvePermissionMode:()=> 'auto',nativeToolGate:()=> 'allow',toolIsRevertible:()=>false,consumeGrant:()=>null,
   logEvent:()=>{},driverAutoSessions:new Set(),permissionWaitMs:()=>3000,pendingPermissions:new Map(),registerIntervention:()=>{},
   EventStreamHooks:{markAgentEnvelopeDelivered:(session,id)=>{session.delivered=id;}},resolveWaitAgentsMs:value=>value||1000,waitForAgentRunResults:async(sid,ids,ms,signal,heartbeat)=>{heartbeat();return{ok:true,runIds:ids};},settleWaitEnvelopes:(session,out)=>{session.settled=out.runIds;},agentRunResultSlice:async args=>({ok:true,live:false,runStatus:'succeeded',runId:args.runId}),
   ...extra};
@@ -131,7 +131,7 @@ test('actual typed proxy and toolCall refuse CLI resource even with a live provi
   tool_invoke_read:{handler:(args,ctx)=>f.context.invokeAdaptiveMcpTool('read',args.name,args.arguments||{},ctx)},
   tool_invoke_exec:{handler:async(args,ctx)=>f.context.toolCall(args.name,args.arguments||{},ctx)}};
  f.context.TOOL_HANDLERS=handlers;
- vm.runInContext(functionBlock(read('12-tool-dispatch.js'),'invokeAdaptiveMcpTool')+'\n'+functionBlock(read('12-tool-dispatch.js'),'toolCall')+'\n'+functionBlock(read('12-tool-dispatch.js'),'mcpCatalogForContext'),f.context);
+ vm.runInContext(functionBlock(read('12-tool-dispatch.js'),'invokeAdaptiveMcpTool')+'\n'+'var resolveFileToolPath=async p=>p,realpathForContainment=async p=>p,nativeReadStamp=async()=>"",nativeReadStampOf=()=>"",rememberNativeRead=()=>{};'+['nativeReaderOf','toolCall','mcpCatalogForContext'].map(name=>functionBlock(read('12-tool-dispatch.js'),name)).join('\n'),f.context);
  const expected=plain(f.context.ManagedMcp.rejected({code:'privacy.mcp_native_turn_required'}));
  for(const args of [{name:'mcp_resource',arguments:{op:'list'}},{name:'tool_invoke_read',arguments:{name:'mcp_resource',arguments:{op:'read',resourceId:'forged'}}}]){
   const name=args.name==='tool_invoke_read'?'tool_invoke_exec':'tool_invoke_read';
@@ -183,6 +183,43 @@ test('trusted context business dispatch overrides caller SID and uses shared tod
  const permission=last(await f.request(g.token,rpc('permission_prompt',{tool_name:'Read',input:{file:'a'}}))).result;assert.equal(JSON.parse(permission.content[0].text).behavior,'allow');
  const mission=last(await f.request(g.token,rpc('mission_update',{goal:'new'}))).result;assert.equal(JSON.parse(mission.content[0].text).mission.goal,'new');assert.equal(f.state.trusted,false);
  await assert.rejects(f.relay.business('todo_write',{}, {sessionId:'sid'}),/internal_mcp.unavailable/);
+});
+// Claude Code runs the updatedInput it gets back: a shortened answer is a file with a hole (3.2.0 did that above about 60,000 characters).
+let realParts;
+function realServer(t){
+ if(realParts)return realParts;
+ const home=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'ruyi-relay-unit-')),before={};
+ for(const key of ['RUYI_HOME','WIN_CLAUDE_WORKBENCH_HOME']){before[key]=process.env[key];process.env[key]=home;}
+ t.after(()=>{for(const [key,value]of Object.entries(before))if(value===undefined)delete process.env[key];else process.env[key]=value;fs.rmSync(home,{recursive:true,force:true});});
+ return realParts=require(path.join(REPO,'dev-harness/lib/server-internals')).loadServerInternals(['truncateToolResult','modelToolView','VisualPipeline','MCP_TOOLS']);
+}
+test('what an allowed call gets back is its own input, whole, for every tool and every way of allowing; without the input it is refused',async t=>{
+ const {truncateToolResult,modelToolView,VisualPipeline}=realServer(t);
+ const zh='第一行，如意。\r\n\t"引号" \\ 反斜杠 \ud83d\ude00\n'.repeat(5000),code='const a = { b: `${c}` }; // x\n'.repeat(20000),png='data:image/png;base64,'+'iVBORw0KGgo'.repeat(9000);
+ assert.ok(truncateToolResult('any',JSON.stringify({content:zh})).length<zh.length/2,'the shortener is the real one');
+ const inputs={Write:{file_path:'C:/w/a.md',content:zh},Edit:{file_path:'C:/w/a.js',old_string:code,new_string:code+zh,replace_all:false},
+  MultiEdit:{file_path:'C:/w/a.js',edits:[{old_string:'a',new_string:code},{old_string:'b',new_string:zh}]},
+  NotebookEdit:{notebook_path:'C:/w/a.ipynb',cell_id:'1',new_source:code},Bash:{command:'echo '+code,description:zh},
+  mcp__ruyi__file_write:{path:'C:/w/a.svg',content:png,image:png,images:[{data:png}]},ExitPlanMode:{}};
+ const start=extra=>{const f=fixture({nativeToolGate:()=>'ask',resolvePermissionMode:()=>'default',setTimeout,clearTimeout,truncateToolResult,modelToolView,VisualPipeline,...extra});f.state.onCall=(name,args,ctx)=>f.relay.business(name,args,ctx);f.g=f.acquire();return f;};
+ const text=out=>last(out).result.content[0].text;
+ for(const [tool,input]of Object.entries(inputs)){
+  const call=rpc('permission_prompt',{tool_name:tool,input});
+  const f=start(),pending=f.request(f.g.token,call),entry=await permissionEntry(pending,f.context.pendingPermissions,'perm_one');
+  clearTimeout(entry.timer);entry.resolve({behavior:'allow',updatedInput:undefined});
+  const reply=last(await pending).result;assert.equal(reply.content.length,1,tool+': one text block, no picture beside it');
+  assert.deepEqual(JSON.parse(reply.content[0].text),{behavior:'allow',updatedInput:input},tool+': the person pressed Allow');
+  const rule=start({consumeGrant:()=>({id:'grant'})});assert.deepEqual(JSON.parse(text(await rule.request(rule.g.token,call))).updatedInput,input,tool+': allowed for this thread');
+  const auto=start({nativeToolGate:()=>'allow',resolvePermissionMode:()=>'auto'});assert.deepEqual(JSON.parse(text(await auto.request(auto.g.token,call))).updatedInput,input,tool+': allowed by the mode');
+ }
+ for(const args of [{tool_name:'Write'},{tool_name:'Write',input:null},{tool_name:'Write',input:'{"file_path":"a'},{tool_name:'Write',input:[]}]){
+  const f=start(),answer=JSON.parse(text(await f.request(f.g.token,rpc('permission_prompt',args))));
+  assert.equal(answer.behavior,'deny');assert.equal(answer.updatedInput,undefined);assert.equal(f.state.events.length,0,'nobody is asked about a call that cannot be shown');
+ }
+});
+test('the permission tool tells Claude Code that its answer may be long',t=>{
+ const tool=realServer(t).MCP_TOOLS.find(row=>row.name==='permission_prompt');
+ assert.equal(tool._meta['anthropic/maxResultSizeChars'],500000);
 });
 test('mutation owner check rejects lost registration while waiting for the real session chain',async()=>{
  const f=fixture(),g=f.acquire();f.state.onCall=(name,args,ctx)=>f.relay.business(name,args,ctx);f.state.beforeMutate=()=>{f.children.delete('sid');};const out=await f.request(g.token,rpc('todo_write',{items:[{text:'never'}]}));assert.equal(out.frames.length,0);assert.equal(f.state.mutations.length,0);assert.equal(f.state.session.todos,undefined);
@@ -338,7 +375,7 @@ test('actual nested toolCall cannot bypass node scope through a typed proxy and 
  const f=fixture(),c=nodeContext(f),grant=f.relay.createNode({config:f.state.config,context:c});f.relay.bindNode(grant,child());let effects=0,issued;
  const handlers={file_read:{handler:async(args,ctx)=>{issued=ctx;return{ok:true};}},todo_write:{handler:async()=>{effects++;return{ok:true};}},tool_invoke_exec:{handler:async(args,ctx)=>f.context.toolCall(args.name,args.arguments||{},ctx)}};
  Object.assign(f.context,{PrivacyGateway:{active:()=>false,assertSupported:()=>{},assertToolChannel:()=>{},withExecution:async(name,args,ctx,run)=>run(args)},TOOL_HANDLERS:handlers,NATIVE_COMMAND_TOOL_NAMES:new Set(),NATIVE_DESKTOP_TOOL_NAMES:new Set(),nativeToolDisabledByPolicy:()=>'',unknownToolError:()=>Error('unknown'),normalizeMetaToolArgs:(name,args)=>args,validateNativeToolArgs:()=>null,normalizeToolInvokeArgs:args=>args,toolInvokeMissingNameResult:()=>null});
- vm.runInContext(functionBlock(read('12-tool-dispatch.js'),'toolCall'),f.context);
+ vm.runInContext('var resolveFileToolPath=async p=>p,realpathForContainment=async p=>p,nativeReadStamp=async()=>"",nativeReadStampOf=()=>"",rememberNativeRead=()=>{};'+functionBlock(read('12-tool-dispatch.js'),'nativeReaderOf')+'\n'+functionBlock(read('12-tool-dispatch.js'),'toolCall'),f.context);
  const token=grant.definition.env.RUYI_INTERNAL_MCP_CAP;assert.ok(last(await f.request(token,rpc('tool_invoke_exec',{name:'todo_write'}))).error);assert.equal(effects,0);
  await f.request(token,rpc('file_read'));assert.ok(issued);await assert.rejects(f.context.toolCall('file_read',{},issued),/internal_mcp.unavailable/);
 });

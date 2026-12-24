@@ -64,7 +64,7 @@ test('100 agent run events read about the same amount, and one event scans a lon
   const source = fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/src/08-agent-runs.js'), 'utf8');
   const boot = fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/src/00-boot.js'), 'utf8');
   const names = ['agentRunEventsFile', 'agentRunEventsJournal', 'agentRunEventsArchiveStore', 'agentRunEventsArchiveText',
-    'agentRunEventWindow', 'syncRunEventSeqWithin', 'syncRunEventSeq', 'appendAgentRunEvent', 'flushAgentRunEvents', 'parseEventWindow', 'readAgentRunEvents'];
+    'agentRunEventWindow', 'syncRunEventSeqWithin', 'syncRunEventSeq', 'unpackAgentRunEvents', 'appendAgentRunEvent', 'flushAgentRunEvents', 'parseEventWindow', 'readAgentRunEvents'];
   const read = {};
   for (const count of [1000, 50000]) {
     const f = fixture(t), logs = [], run = { id: 'run_a1', sessionId: 'sess_a', eventSeq: 0 };
@@ -170,7 +170,7 @@ test('a half-written last line is seen again after our own append, and rewriting
 test('a failed or partial plain append is never remembered, and turning encryption on uses no plain shortcut', async t => {
   const f = fixture(t); await seed(f.file, 20); await f.append([line(21)]);
   await assert.rejects(f.journal.append([line(22)], async () => { await fsp.appendFile(f.file, line(22).slice(0, 30)); throw Object.assign(Error('disk full'), { code: 'ENOSPC' }); }), { code: 'ENOSPC' });
-  assert.equal((await f.journal.preflight()).tornBytes, 30);
+  assert.equal((await f.journal.preflight()).tornBytes, 0, 'what the failed write left is taken away at once');
   // 追加函数写了别的东西:大小对不上,下一次重新整份检查。
   const g = fixture(t); await seed(g.file, 20); await g.append([line(21)]);
   await g.journal.append([line(22)], () => fsp.appendFile(g.file, line(22) + '\n' + g.seal('{"seq":23}', 22) + '\n'));

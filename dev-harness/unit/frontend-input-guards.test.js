@@ -10,11 +10,13 @@
 //      Enter/空格激活、或 Ctrl/⌘+Enter 组合键,否则红。
 //   ② 工作流「提议池」两处的 i18n 插值名必须与语言包占位符一致({{iters}})—— 语言包是运行时 JSON,直接读值。
 //   ③ 已决行的任务摘要把空白压成一个空格:正则是 /\s+/,不是 /s+/(后者把字母 s 换成空格)。
+//   ④ 全局快捷键:Esc 不误停回合、Ctrl+K 不在别的弹窗底下开面板。
 
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 const { bracedBlock, sliceBlock } = require('../lib/source-slice');
 
 const PUBLIC = path.resolve(__dirname, '..', '..', 'ruyi-workbench', 'app', 'public');
@@ -76,6 +78,45 @@ describe('输入法组合守卫', () => {
       }
     }
     assert.deepEqual(offenders, [], '新写的回车处理器要加 `e.isComposing || e.keyCode === 229` 守卫');
+  });
+});
+
+// 组合根 app.js 进不了 Node：把那一个 keydown 处理器原样切出来，配上记账的假件跑它的行为。
+describe('全局快捷键（app.js）', () => {
+  function press(event, { open = [], covered = false, streaming = true, prompt = false } = {}) {
+    const block = bracedBlock(read('app.js'), "window.addEventListener('keydown', e =>");
+    assert.ok(block.length > 400, '切到了处理器');
+    const did = [], note = name => (...args) => { did.push(name + (args.length && typeof args[0] === 'string' ? ':' + args[0] : '')); };
+    let handler = null;
+    vm.runInNewContext(block + ');', {
+      window: { addEventListener: (type, fn) => { handler = fn; } },
+      document: {
+        querySelectorAll: () => open,
+        querySelector: selector => (selector.startsWith('#paletteModal ~ ') ? (covered ? {} : null) : { classList: { contains: () => false } }),
+      },
+      state: { streaming }, escBelongsToOtherField: () => false, exitRightFullscreen: () => false,
+      escapePrompt: () => { did.push('escapePrompt'); return prompt; },
+      openPalette: note('openPalette'), startFromRail: note('startFromRail'), closeModal: note('closeModal'), closeToolDrawer: note('closeToolDrawer'), stopTurn: note('stopTurn'), openModal: note('openModal'),
+    });
+    handler({ preventDefault() { did.push('preventDefault'); }, target: null, ...event });
+    return did.filter(name => name !== 'escapePrompt');
+  }
+  const esc = { key: 'Escape' };
+  it('Esc：小窗或刚收走的窗口用掉了这一下，就不停回合；按住不放的那一串也不停；单独一下照旧是停止', () => {
+    assert.deepEqual(press(esc, { prompt: true }), []);
+    assert.deepEqual(press({ ...esc, repeat: true }), []);
+    assert.deepEqual(press(esc), ['stopTurn']);
+    assert.deepEqual(press(esc, { open: [{ id: 'helpModal' }], prompt: true }), ['closeModal:helpModal'], '开着的弹窗在最上面');
+  });
+  it('Ctrl+K：别的弹窗盖在上面时面板不在底下打开（也不让浏览器接手这个键）；没盖着照旧', () => {
+    assert.deepEqual(press({ key: 'k', ctrlKey: true }, { covered: true }), ['preventDefault']);
+    assert.deepEqual(press({ key: 'k', ctrlKey: true }), ['preventDefault', 'openPalette']);
+  });
+  it('Ctrl+K 那条选择器认得的正是「排在面板后面的弹窗」：静态弹窗都是面板的兄弟，设置页在它前面', () => {
+    const html = read('index.html');
+    const at = [...html.matchAll(/^    <div class="modal-backdrop[^"]*" id="(\w+)">/gm)].map(m => m[1]);
+    assert.equal(at.length, (html.match(/class="modal-backdrop/g) || []).length, '全都直接挂在 body 下');
+    assert.deepEqual([at.indexOf('settingsModal') < at.indexOf('paletteModal'), at.indexOf('helpModal') > at.indexOf('paletteModal')], [true, true]);
   });
 });
 

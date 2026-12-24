@@ -3,6 +3,7 @@
 import asyncio
 import ctypes
 from ai_computer_control.server import mcp
+from ai_computer_control.utils.programs import windows_powershell
 
 # PowerShell toast fallback. Title/message are passed via environment variables (never string-
 # interpolated into the script) so quotes/newlines in the text can't break or inject into the script.
@@ -50,7 +51,7 @@ def show_notification(title: str, message: str, duration: int = 5) -> dict:
         env = dict(os.environ, WCW_TOAST_TITLE=str(title), WCW_TOAST_MSG=str(message),
                    WCW_TOAST_DURATION_MS=str(max(1000, int(float(duration) * 1000))))
         subprocess.Popen(
-            ["powershell", "-NoProfile", "-Command", _TOAST_PS],
+            [windows_powershell(), "-NoProfile", "-Command", _TOAST_PS],
             env=env,
             stdin=subprocess.DEVNULL,  # never inherit the MCP stdio pipe
             stdout=subprocess.DEVNULL,

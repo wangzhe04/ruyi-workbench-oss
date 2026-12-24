@@ -8,22 +8,32 @@
 //   · 发出去的那一刻就忘掉；手动清空也算忘掉。新线程不会把上一条的话带过去，也不会弄丢它；
 //   · 按了「新建」、新线程还没建好时接着打的字，是写给新线程的：跟着进去，旧线程留着按下那一刻的话（附件同此）。
 //   · 管家右栏的输入框用的是同一份（steward-thread-composer.js，经 write）：那边写了一半，这边接着写。
+//   · 发出去、线程里还没有的那句不是草稿：它记在 words-in-flight.js，线程说没有它时才回到这里。
 // 只存文字，只在本机（localStorage）。
+
+import { createWordsInFlight } from './words-in-flight.js';
 
 const KEY = 'wcw.drafts';
 const MAX_THREADS = 40;
 const MAX_CHARS = 100000;
 
+// 听写用（composer-voice.js）：话说给哪条线程，在开口那一刻就定了，字到的时候人可能已经去了别处。不分线程的框（管家）没有这一份。
+const byBox = new WeakMap();
+export const draftsOf = box => byBox.get(box) || null;
+
 export function createComposerDrafts({
   input,
   currentId = () => '',
   storage = globalThis.localStorage,
+  tabStorage = globalThis.sessionStorage,
   documentRef = globalThis.document,
   later = run => setTimeout(run, 0),
+  cameBack = () => {},      // (id, files)：一句没有人收下的话回到了草稿里，它的附件归调用方放回去
+  lookAgain = () => {},     // (id)：过一会儿再读一次这条线程
 } = {}) {
   let drafts = {};
-  // 已经从框里拿走、服务端还没说收下的那句：框里看不见它，本机那份里一直有，这一页这时关掉或刷新也不会丢。
-  const flight = new Map();   // 线程 -> 还在路上的那几句，先发的在前
+  const flight = createWordsInFlight({ storage, tabStorage });
+  let flownAt = 0, left = '';
   const watchers = new Set();
   function load(raw) {
     drafts = {};
@@ -31,12 +41,12 @@ export function createComposerDrafts({
       const saved = JSON.parse(raw || '{}');
       if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
         for (const [id, text] of Object.entries(saved)) if (typeof text === 'string' && text) drafts[id] = text;
-        for (const [id, texts] of flight) for (const text of texts) if (drafts[id]?.startsWith(text) && !(drafts[id] = drafts[id].slice(text.length).trimStart())) delete drafts[id];
       }
     } catch { drafts = {}; }
   }
   try { load(storage?.getItem(KEY)); } catch { /* 本机存储不可用：只在这一页里记着 */ }
   let owner = '', echo = false;
+  let boot = ''; try { boot = storage?.getItem('wcw.draft') || ''; } catch { /* 同上 */ }   // 上次关掉时框里的字，整扇窗只有这一份
   // 按下「新建」那一刻：在哪条线程、手上是什么（first）、之后又打过字没有（typed）。typed 之后框里的字归新线程，旧线程的话是 text。
   let creating = null;
   const forNew = id => Boolean(creating?.typed && creating.owner === id);
@@ -45,6 +55,8 @@ export function createComposerDrafts({
   function touch(id, text) { const sent = flying.get(id); if (sent && !String(text || '').trimStart().startsWith(sent)) flying.set(id, ''); }
   // 每条线程这一份是什么时候动笔的：线程问了话，动笔在它之前的那句不是写给它的（thread-say.js begun）。上次留下的算很久以前。
   const started = new Map(Object.keys(drafts).map(id => [id, 0]));
+  // 从线程里还回来的那句（handBack）：还回来之后草稿是什么样（now）、之前是什么样（was）、带来哪几个附件（files）。草稿一变就不作数。
+  const handed = new Map();
   // 另一个标签页存了草稿：整份是一起写的，先换成它那一份，这边再写就不会把它的抹掉。同一条线程两边都开着、这边又没动过的，跟着换 ——
   // 只在人不在这一页的时候换，也不再存一遍：晚到的回声会把那一页正打着的字盖掉。
   try {
@@ -52,7 +64,7 @@ export function createComposerDrafts({
       if (event.key !== KEY) return;
       const before = drafts; load(event.newValue);
       const now = String(drafts[owner] || '');
-      if (documentRef?.hasFocus?.()) return;
+      if (documentRef?.hasFocus?.() && (input.value || Date.now() - flownAt < 2000)) return;   // 框空着、也不是刚发出去：没人收下的那句由另一扇窗放回来，这边要看得见
       if (owner && !creating && now !== String(before[owner] || '') && input.value === String(before[owner] || '')) { echo = true; try { put(now); } finally { echo = false; } }
       for (const id of new Set([...Object.keys(before), ...Object.keys(drafts)])) if (before[id] !== drafts[id]) for (const tell of watchers) tell(id);
     });
@@ -62,17 +74,13 @@ export function createComposerDrafts({
     if (!id) return;
     delete drafts[id];                       // 重新放到最后：超出上限时先丢最久没动过的
     const value = String(text || '');
+    if (handed.get(id)?.now !== value) handed.delete(id);
     if (value.trim()) drafts[id] = value.slice(0, MAX_CHARS);
     if (!value.trim()) started.delete(id); else if (!started.has(id)) started.set(id, Date.now());
     const ids = Object.keys(drafts);
     for (const old of ids.slice(0, Math.max(0, ids.length - MAX_THREADS))) delete drafts[old];
-    save();
+    try { if (Object.keys(drafts).length) storage?.setItem(KEY, JSON.stringify(drafts)); else storage?.removeItem(KEY); } catch { /* 本机存不下就只在这一页里记着 */ }
     for (const tell of watchers) tell(id);
-  }
-  function save() {
-    const all = { ...drafts };
-    for (const [id, texts] of flight) all[id] = [...texts, ...(drafts[id] ? [drafts[id]] : [])].join('\n');
-    try { if (Object.keys(all).length) storage?.setItem(KEY, JSON.stringify(all)); else storage?.removeItem(KEY); } catch { /* 本机存不下就只在这一页里记着 */ }
   }
 
   // 框里的字由程序换掉：input 事件把高度、发送钮、开机恢复的那一份一起对上，也把草稿记下。
@@ -90,6 +98,14 @@ export function createComposerDrafts({
     return was.text + (was.text.trim() && added.trim() && added === box ? '\n' : '') + added;
   }
 
+  // 打开第一条线程时框里已经有字：开机恢复的（boot，整扇窗只有一份），也许人又改过、接着写过。
+  // 这条线程自己存的以 boot 收尾：那一段换成框里此刻的字，前面的留着。boot 是别的线程的草稿：留在那边，只带上之后打的。都不是，就两份都留。
+  function joined(id, box) {
+    const own = String(drafts[id] || '');
+    if (boot && own.endsWith(boot)) return own.slice(0, -boot.length) + box;
+    if (boot && box.startsWith(boot) && Object.entries(drafts).some(([other, text]) => other !== id && text.endsWith(boot))) { const typed = box.slice(boot.length); return own + (own && typed ? '\n' : '') + typed; }
+    return !own || box.includes(own) ? box : own + '\n' + box;
+  }
   function show(event) {
     const id = String(currentId() || '');
     if (id === owner) return;
@@ -98,10 +114,8 @@ export function createComposerDrafts({
     const held = made ? box : rejoin();
     owner = id;
     creating = null;
-    if (!from && held) {   // 开线程之前写的（或开机恢复的）：跟着进来。开机恢复的那份只认得框里的字，这条线程自己存的更全就用它的
-      if (String(drafts[id] || '').endsWith(held)) put(drafts[id]); else keep(id, held);
-      return;
-    }
+    const stale = left && held === left; left = '';
+    if (!from && held && !stale) { const text = joined(id, held); boot = ''; if (text === held) keep(id, held); else put(text); return; }   // 开线程之前写的（或开机恢复的）：跟着进来
     if (made && (made.typed || box !== made.first)) { keep(from, made.text); keep(id, box); return; }   // 插入的引用、模板没有 input 事件，所以也比字
     if (held) keep(from, held);
     const next = id ? String(drafts[id] || '') : '';
@@ -112,10 +126,14 @@ export function createComposerDrafts({
   // 发送之后输入框是被直接清空的，没有 input 事件；在飞时继续写的那几个字仍然算草稿。
   input.addEventListener('ruyi:composer-sent', () => { const id = owner; if (creating) Object.assign(creating, { text: '', first: '', typed: false }); later(() => { if (id === owner) keep(id, input.value); else keep(id, ''); }); });
   const mark = () => { const text = String(input.value || ''); creating = { owner, text, first: text, typed: false }; };
+  // 一条线程被删了：它的草稿、还没有定论的话跟着走。它若正在眼前，框里此刻的字（left）是写给它的，不带进下一条；人在这之后又接着写，才归接下来打开的那一条。
+  documentRef.addEventListener('ruyi:thread-gone', event => { const id = event.detail?.id; if (id && id === owner) { owner = ''; left = String(input.value || ''); } flight.drop(id); keep(id, ''); });
   documentRef.addEventListener('ruyi:thread-creating', () => { if (!forNew(owner)) mark(); });   // 没等建好又按了一次：框里仍是写给新线程的字
   // 手上的话正在交给旧线程（插话在飞、随「盯着」交给管家）：它不是写给新线程的，从此刻重新算起。
   documentRef.addEventListener('ruyi:composer-taken', () => { if (creating) mark(); });
-  documentRef.addEventListener('ruyi:thread-shown', show);
+  // 刚打开的线程先换上它的草稿，再把没到的那几句放到前面：反过来，开机恢复的字会把它们盖掉。
+  let afterShow = [];
+  documentRef.addEventListener('ruyi:thread-shown', event => { show(event); const work = afterShow; afterShow = []; for (const run of work) run(); });
   // 输入法正在组字时不动框里的字：那会把拼到一半的音节留下来。先记着，组完再做。
   // 组字的那个框可能没等到收尾就不在了（提问窗口在别处被答掉），所以看它还在不在、光标还在不在它里面，等的时候也自己再看一眼。
   let composing = null, looking = null;
@@ -142,7 +160,8 @@ export function createComposerDrafts({
   }
   // 发给一条线程的话，都按线程记，不看屏幕上此刻是谁：
   //   sending  在路上，字还摆在框里（插话、右栏）。
-  //   fly      在路上，字已经从框里拿走（工作台起一回合）；landed = 服务端收下了。
+  //   fly      在路上，字已经从框里拿走（工作台起一回合）。landed = 线程里有了；loose = 这一页不等了，也不知道到了没有；
+  //            seen = 读到了线程，由它说了算，回的是回到框里的那几句（words-in-flight.js）。
   //   gone     到了：从那条线程的草稿里拿掉；它后面接着写的字留着。
   //   back     没有递给任何人：放回那条线程的草稿，排在后来写的字前面。
   function sending(id, text) { flying.set(String(id || ''), String(text || '').trim()); }
@@ -153,27 +172,54 @@ export function createComposerDrafts({
     if (rest.startsWith(sent)) write(id, rest.slice(sent.length).trimStart());
     else if (rest.length >= MAX_CHARS && sent.startsWith(rest)) write(id, '');   // 草稿只存得下前一段
   });
-  const back = settled((id, text) => {
+  const inFront = settled((id, text) => {
     const words = String(text || '').trim(), now = draftOf(id);
-    flying.delete(id); settle(id, words);
+    flying.delete(id);
     if (id && words) { write(id, words + (now.trim() ? '\n' + now : '')); started.set(id, 0); }   // 它是从前写的，不是此刻动笔
   });
-  function fly(id, text) {
+  // 「回溯到此处」「编辑重发」把发过的一句连附件还给它的线程，人在不在那条线程都一样。上次还回来的原样没动过，就换成这一句：一步步往回退，
+  // 不攒成一摞；自己写的那些留着。草稿开头已经是它（还回来之后又接着改的），不再放一遍。place(gone)：附件归调用方放，gone 是上次带来、该先拿走的。
+  const handBack = settled((id, text, files, place) => {
+    const last = handed.get(id), same = last?.now === draftOf(id);
+    if (same) write(id, last.was);
+    const was = draftOf(id);
+    if (!was.trimStart().startsWith(String(text || '').trim())) inFront(id, text);
+    handed.set(id, { was, now: draftOf(id), files });
+    place(same ? last.files : []);
+  });
+  // key = 它从 fly 得来的编号。已经由别的一次读取放回去、或者已经到了的，不再来一遍。
+  function back(id, text, key) { if (key && !flight.landed(id, key)) return false; inFront(id, text); return true; }
+  function fly(id, text, seq, files = []) {
     const words = String(text || '').trim();
-    if (!id || !words) return;
-    flight.set(id, [...(flight.get(id) || []), words]); gone(id, words); keep(id, draftOf(id));
+    if (!id || !words && !files.length) return '';
+    const key = flight.leave(id, words, seq, files); gone(id, words); flownAt = Date.now();
+    keep(id, draftOf(id));   // 盘上那一份当场也不留它：这时刷新，它只从 words-in-flight.js 回来，不会成了两遍
+    return key;
   }
-  // 只了结它自己那一句：同一条线程可能还有一句在路上。
-  function settle(id, words) {
-    const texts = flight.get(id) || [], at = texts.indexOf(words);
-    if (at < 0) return false;
-    if (texts.length === 1) flight.delete(id); else flight.set(id, texts.filter((_, index) => index !== at));
-    return true;
+  const landed = (id, key) => flight.landed(id, key);
+  // 还没有定论的，隔一会儿自己再读一次线程：不靠别处正好来读。
+  const looks = new Map();
+  function lookLater(id, ms) {
+    if (looks.has(id)) return;
+    const timer = setTimeout(async () => { looks.delete(id); if (!flight.open(id)) return; await lookAgain(id); if (flight.open(id)) lookLater(id, 30000); }, ms);
+    timer?.unref?.(); looks.set(id, timer);
   }
-  function landed(id, text) { if (settle(id, String(text || '').trim())) save(); }
+  function loose(id, key) { const known = Boolean(key) && flight.loose(id, key); if (known) lookLater(id, 10000); return known; }
+  function seen(id, answer) {
+    if (id === String(currentId() || '') && id !== owner) { afterShow.push(() => seen(id, answer)); return []; }
+    const { back: rows, again } = flight.seen(id, answer);
+    for (const row of rows.slice().reverse()) inFront(id, row.text);
+    if (rows.length) cameBack(id, rows.flatMap(row => row.files));
+    if (again) lookLater(id, again + 200);
+    return rows.map(row => row.text);
+  }
 
   // 这一份是什么时候动笔的；没有草稿就是此刻。
   const begun = id => (started.has(id) ? started.get(id) : draftOf(id).trim() ? 0 : Date.now());
 
-  return Object.freeze({ show, write, sending, fly, landed, gone, back, draftOf, begun, forNew: () => forNew(owner), onChange: tell => { watchers.add(tell); } });
+  // 此刻起说的话归谁（'' = 归接下来打开的那一条）；框里此刻是不是这条线程自己的草稿。
+  const speaksFor = () => (creating ? '' : owner), holds = id => id === owner && !forNew(id);
+  const own = Object.freeze({ show, write, sending, fly, landed, loose, seen, gone, back, handBack, draftOf, begun, speaksFor, holds, forNew: () => forNew(owner), onChange: tell => { watchers.add(tell); } });
+  byBox.set(input, own);
+  return own;
 }

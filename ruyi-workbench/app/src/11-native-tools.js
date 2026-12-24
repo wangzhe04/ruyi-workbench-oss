@@ -51,13 +51,16 @@ function withBackgroundJobOperation(sessionId, work) {
       writeJson: atomicWriteJson, validateSealedText: validate,
     });
     const operation = {
-      read: async () => {
+      // update: the rows go back into the file. Then a read that fails is an error (01 readJsonForUpdate), never "no rows".
+      read: async ({ update = false } = {}) => {
         // An absent sidecar has no receipt to disclose or mutate. Do not turn every
         // legacy session read/save into configuration recovery merely to merge nothing.
         // A later write always admits the switch/key before mkdir or any receipt effect.
         try { await fsp.stat(file); } catch (error) { if (error?.code === 'ENOENT') return []; }
-        try { await admit(); const rows = safeJsonParse(await store.read(), null); return Array.isArray(rows) ? rows.slice(-100) : []; }
-        catch (error) { if (String(error?.code || '').startsWith('work_data')) throw error; return []; }
+        try {
+          await admit(); if (update) return (await readJsonForUpdate(file, Array.isArray, { read: () => store.read() }) || []).slice(-100);
+          const rows = safeJsonParse(await store.read(), null); return Array.isArray(rows) ? rows.slice(-100) : [];
+        } catch (error) { if (update || String(error?.code || '').startsWith('work_data')) throw error; return []; }
       },
       write: async rows => {
         if (sessionDeleteTombstones.has(sessionId)) throw backgroundJobError('session_deleted');
@@ -109,7 +112,7 @@ async function persistBackgroundJob(input) {
   let persisted = false;
   try {
     await withBackgroundJobOperation(job.sessionId, async operation => {
-      const rows = (await operation.read()).filter(row => row.id !== job.id);
+      const rows = (await operation.read({ update: true })).filter(row => row.id !== job.id);
       rows.push(job);
       await operation.write(rows);
       persisted = true;
@@ -146,7 +149,7 @@ EventStreamHooks.forgetBackgroundJobs = (sessionId, jobIds) => withBackgroundJob
   const file = backgroundJobFile(sessionId);
   const drop = new Set((jobIds || []).filter(Boolean));
   if (!file || !drop.size) return 0;
-  const rows = await operation.read();
+  const rows = await operation.read({ update: true });
   const kept = rows.filter(row => !drop.has(row.id));
   if (kept.length === rows.length) return 0;
   await operation.write(kept);
@@ -158,7 +161,7 @@ EventStreamHooks.forgetBackgroundJobs = (sessionId, jobIds) => withBackgroundJob
 // stands in the conversation. When that turn stays, the row stays: the next save puts it back and the next turn tells it (again), so its id
 // comes back to be taken out of the ones already told.
 EventStreamHooks.rewindBackgroundJobs = (sessionId, jobIds, rollback, discarded = null) => withBackgroundJobOperation(sessionId, async operation => {
-  const rows = await operation.read(), drop = new Set(jobIds), stays = [];
+  const rows = await operation.read({ update: true }), drop = new Set(jobIds), stays = [];   // before any file goes back: a list that cannot be read refuses the rewind
   if (discarded) for (const row of rows) if (drop.has(row.id) && row.kind === 'component' && Number(row.work?.turn) > 0 && !discarded.has(Number(row.work.turn))) { drop.delete(row.id); stays.push(row.id); }
   const kept = rows.filter(row => !drop.has(row.id));
   if (kept.length !== rows.length) await operation.assertWritable();
@@ -169,6 +172,7 @@ EventStreamHooks.rewindBackgroundJobs = (sessionId, jobIds, rollback, discarded 
 EventStreamHooks.deleteBackgroundJobs = sessionId => runKeyedChain(backgroundJobChains, sessionId, async () => {
   const file = backgroundJobFile(sessionId);
   if (file) await fsp.unlink(file).catch(error => { if (error?.code !== 'ENOENT') throw error; });
+  if (file) await dropDamagedCopies(file);
 });
 // 135c(真机走查):PowerShell 把进度流序列化成 CLIXML 写进 stderr —— 一行 `#< CLIXML` 加一大行 `<Objs …>…</Objs>`
 // (里面还常是乱码的本地化进度文字)。它原样进了完成回执(对话里、模型下一轮都看得到)和「看输出」。
@@ -422,8 +426,8 @@ function powershellUnavailable(extra = {}) {
   return {
     ok: false,
     code: win ? 'powershell_missing' : 'windows_only',
-    error: win ? '没有找到 PowerShell(powershell.exe 不在 PATH 上)' : `本机不是 Windows(${process.platform}),没有 powershell.exe;这个工具依赖 Windows PowerShell,在此无法使用`,
-    hint: extra.hint || (win ? '确认 Windows PowerShell 5.1 可用(系统自带),并且 %SystemRoot%\\System32\\WindowsPowerShell\\v1.0 在 PATH 上' : '改用 script_run 的 language:"python" 或 "node" 来执行脚本'),
+    error: win ? '没有找到 PowerShell(%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe 不存在或打不开)' : `本机不是 Windows(${process.platform}),没有 powershell.exe;这个工具依赖 Windows PowerShell,在此无法使用`,
+    hint: extra.hint || (win ? '确认 Windows PowerShell 5.1 可用(系统自带):上面那个文件要在' : '改用 script_run 的 language:"python" 或 "node" 来执行脚本'),
   };
 }
 // runProcess / runPowerShell 的结果里带 commandNotFound(找不到 powershell.exe 本身)→ 换成上面的统一回复;其余原样。
@@ -500,7 +504,7 @@ async function shellStart(args, config, ctx = {}) {
   let child;
   try {
     if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.admitHelper)WorkDataMaintenanceHooks.admitHelper();
-    child = cp.spawn('powershell.exe', launchArgs, {
+    child = cp.spawn(programToStart('powershell.exe'), launchArgs, {
       cwd, env: { ...process.env }, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
     });
     if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.trackChild)WorkDataMaintenanceHooks.trackChild(child);
@@ -521,7 +525,7 @@ async function shellStart(args, config, ctx = {}) {
       if (!sess.running) return;
       sess.timedOut = true;
       shellAppend(sess, '\n[background command timed out]\n');
-      try { killChildTree(child.pid); } catch { /* already exited */ }
+      try { endLiveChild(child); } catch { /* already exited */ }
     }, timeoutMs);
     deadline.unref();
   }
@@ -728,7 +732,7 @@ function shellKill(args, ctx) {
   const sess = shellLookup(shellId, ctx);
   if (!sess) return { ok: false, error: `未知 shellId '${shellId}'` };
   sess.cancelled = true;
-  try { if (sess.child && sess.child.pid) killChildTree(sess.child.pid); } catch { /* already gone */ }
+  try { endLiveChild(sess.child); } catch { /* already gone */ }
   sess.running = false;
   shellSessions.delete(shellId);
   return { ok: true };
@@ -808,7 +812,7 @@ SharedResources.shellBusy = shellId => {
 // Reap every live shell session (called on serve-process shutdown alongside killAllMcpClients).
 function killAllShellSessions() {
   // 随服务退出被收掉的命令不是「失败」:记 interrupted,下次启动不为它叫醒会话(与后台代理同一条规矩)。
-  for (const [, s] of shellSessions) { if (s.running) s.interrupted = true; try { if (s.child && s.child.pid) killChildTree(s.child.pid); } catch { /* ignore */ } }
+  for (const [, s] of shellSessions) { if (s.running) s.interrupted = true; try { endLiveChild(s.child); } catch { /* ignore */ } }
   shellSessions.clear();
 }
 
@@ -1049,9 +1053,8 @@ function rgProbeCandidates() {
   if (override) out.push({ command: override, source: 'env' });
   const vendorDir = ruyiVendorBinDir();
   if (vendorDir) out.push({ command: path.join(vendorDir, rgExeName()), source: 'bundled' });
-  for (const raw of RUYI_PATH_BEFORE_VENDOR.split(path.delimiter)) {
-    const dir = String(raw || '').trim().replace(/^"|"$/g, '');
-    if (!dir || !path.isAbsolute(dir) || (vendorDir && samePathEntry(dir, vendorDir))) continue;
+  for (const dir of programFolders({ env: { PATH: RUYI_PATH_BEFORE_VENDOR }, everywhere: true })) {
+    if (vendorDir && samePathEntry(dir, vendorDir)) continue;
     out.push({ command: path.join(dir, rgExeName()), source: 'system' });
   }
   return out;
@@ -1070,8 +1073,8 @@ async function probeRgAsync() {
     const runs = [];
     let systemSeen = false;
     for (const c of candidates) {
-      // 系统候选只认 PATH 上【第一个】存在的 rg(与 shell 的解析顺序一致),后面的不再探。
-      if (c.source === 'system' && systemSeen) { runs.push(false); continue; }
+      // 系统候选只认 PATH 上【第一个】存在的 rg(与 shell 的解析顺序一致),后面的不再探;随包那份能用时一个都不探。
+      if (c.source === 'system' && (systemSeen || candidates.some((one, i) => one.source === 'bundled' && runs[i]))) { runs.push(false); continue; }
       let exists = false;
       try { exists = (await fsp.stat(c.command)).isFile(); } catch { exists = false; }
       if (c.source === 'system' && exists) systemSeen = true;
@@ -1089,7 +1092,7 @@ function probeRgInfoSync() {
   const runs = [];
   let systemSeen = false;
   for (const c of candidates) {
-    if (c.source === 'system' && systemSeen) { runs.push(false); continue; }
+    if (c.source === 'system' && (systemSeen || candidates.some((one, i) => one.source === 'bundled' && runs[i]))) { runs.push(false); continue; }
     const exists = fs.existsSync(c.command);
     if (c.source === 'system' && exists) systemSeen = true;
     let ok = false;
@@ -1940,7 +1943,7 @@ function sensitiveGlobsForRg(base) {
     const roots = [...new Set([dataRoot(), ...(_dataRootReal ? [_dataRootReal] : []), ...dataRootAliases(),
       ...(typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guardRoots ? WorkDataRootHooks.guardRoots() : [])])];
     for (const r of roots) {
-      for (const n of ['config.json', 'runtime.json', 'sessions', 'memory', 'usage', 'logs', 'generated', 'agent-runs', 'hyperlink', 'steward', 'missions', 'scheduler', 'migrations', 'engine-transcripts.json', 'credential-vault-v1.json', 'credential-import-v1.json', 'mcp-consumers-v1.json', 'privacy-scopes', 'external-bot-credentials.json', 'external-bots', 'desktop', 'gemma2-resident-owners', 'work-data-key-v1.json', 'key-rewrap-backups', 'locked-from-backup', 'locked-from-backup-2', 'locked-from-backup-3', 'not-converted']) {
+      for (const n of ['config.json', 'runtime.json', 'sessions', 'memory', 'usage', 'logs', 'generated', 'agent-runs', 'hyperlink', 'steward', 'missions', 'scheduler', 'migrations', 'engine-transcripts.json', 'credential-vault-v1.json', 'credential-import-v1.json', 'mcp-consumers-v1.json', 'privacy-scopes', 'external-bot-credentials.json', 'external-bots', 'desktop', 'gemma2-resident-owners', 'work-data-key-v1.json', 'key-rewrap-backups', 'locked-from-backup', 'locked-from-backup-2', 'locked-from-backup-3', 'not-converted', 'kimi-mcp-sync.json']) {
         const rel = path.relative(base, path.join(r, n));
         if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) globs.push('!/' + rel.split(path.sep).join('/'));
         const generationRel = path.relative(base, path.join(r, '.work-data', 'generations'));
@@ -2046,8 +2049,8 @@ async function rgRepairNonUtf8(c) {
 // [+ context]). Bounded by a 10s timeout; on non-zero-with-no-output / spawn error we return null so
 // the caller falls back to the JS scanner.
 function searchFileContentRg(root, pattern, opts = {}) {
-  const rg = probeRg();
-  const base = path.resolve(root || process.cwd());
+  const base = path.resolve(root || process.cwd()), rg = probeRg();
+  if (!rg || (peekRgProbe()?.source === 'system' && ofWorkFolder(path.dirname(rg), { cwd: base }))) return null;   // an rg.exe of the searched folder is not run
   const ctx = Math.max(0, Math.min(5, Number(opts.context || 0) || 0));
   const maxResults = Number(opts.maxResults || 200);
   // 与 JS 引擎同一口径:跳二进制、默认不搜隐藏(.ssh/.aws/.env …,includeHidden:true 才搜;glob 字面点名的隐藏段例外)、
@@ -2192,7 +2195,7 @@ async function readIfExists(file, limit = 200000) {
 // ============================================================================
 // v1.0-S4 — git 工具族 (git_status / git_diff / git_log / git_commit)。
 // 面向非程序员:AI 替用户管版本(「帮我把这次改动存个版本」)。四个工具都走 ONE 条安全执行路径:
-//   • child_process.execFile('git', [...])   —— 无 shell,杜绝命令注入 / 旗标走私经由 shell 元字符。
+//   • execFile(00c 在 PATH 上找到的 git, [...])   —— 无 shell,杜绝命令注入 / 旗标走私经由 shell 元字符。
 //   • 一切模型可控的路径参数(path/paths)一律置于 `--` 分隔符之后;message 用 `-m <message>` 两元素传递。
 //   • windowsHide + 超时(默认 15s,commit 30s)+ maxBuffer 上限。
 //   • git 不存在(ENOENT) / 非仓库 / 缺身份 → 全部转「人话引导错误」,永不崩溃。
@@ -2257,11 +2260,14 @@ function runGit(args, cwd, timeoutMs, opts = {}) {
     };
     try {
       // 安全加固前缀(GIT_SAFE_FLAGS)必须在子命令之前;args 以 `-C <dir> <subcmd> …` 开头,故整体前置合法。
-      child = cp.execFile('git', [...GIT_SAFE_FLAGS, ...args], {
+      child = cp.execFile(programToStart('git', { cwd }), [...GIT_SAFE_FLAGS, ...args], {
         cwd: cwd || process.cwd(),
         windowsHide: true,
         maxBuffer: opts && opts.maxBuffer ? opts.maxBuffer : 24 * 1024 * 1024,
         encoding: opts && opts.encoding === 'buffer' ? 'buffer' : 'utf8',
+        // Only git_commit may do more than look. For every other call git fetches no missing object: a fetch starts the command that
+        // the repository names for its remote. The second switch is for git before 2.45, which does not know the first one.
+        env: opts && opts.commits ? process.env : { ...process.env, GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: 'none' },
       }, (error, stdout, stderr) => {
         const code = error && typeof error.code === 'number' ? error.code : (error ? -1 : 0);
         settle({ ok: !error, code, stdout: stdout || '', stderr: stderr || '', error: error || null });
@@ -2298,26 +2304,73 @@ const GIT_COMMIT_TIMEOUT_DEFAULT_MS = 90 * 1000;
 //   ③ 另外关掉会 spawn 子进程的展示项:status.submoduleSummary(跑子模块 log)、log.showSignature(跑 gpg.program)。
 // 代价:用 git-lfs 之类 clean 过滤器的仓库,stat 变过的受管文件会被报成「已修改」(按原始字节比);结果里
 // filtersNeutralized 如实列出被关掉的过滤器名。git_commit(exec 档,要真的按过滤器入库)不走这条。
-const GIT_READ_ONLY_FLAGS = ['-c', 'status.submoduleSummary=false', '-c', 'log.showSignature=false', '-c', 'diff.submodule=short'];
+//   ④ Hooks: status and diff refresh the index and then run post-index-change. Hooks are looked for "inside" the running program, which is
+//      a file: nobody can put one there, unlike in an empty folder. Hooks named in the configuration (git 2.54) are switched off by name.
+//      Not in GIT_SAFE_FLAGS: git_commit and gitHookNames need the real folder.
+//   ⑤ safe.bareRepository: a folder that only looks like a git folder is not taken for one. gitWorkingCopy checks the rest.
+const GIT_READ_ONLY_FLAGS = ['-c', 'status.submoduleSummary=false', '-c', 'log.showSignature=false', '-c', 'diff.submodule=short',
+  '-c', 'safe.bareRepository=explicit', '-c', 'core.hooksPath=' + process.execPath];
+// The working copy that git's answers for this folder come from: { ok, top } or a refusal. Outside a repository `git diff` compares any two
+// files of the disk, and a prepared folder can point git at the files (core.worktree) or the history (.git file, commondir) of another place.
+// So the folder must lie in the working copy, and .git there must be the git folder itself, or a file or link to one that names this working
+// copy in return. Git writes that for linked worktrees and submodules. Who keeps the git data apart writes it once as ruyi.worktree, which
+// git does not read: core.worktree would stop their own git as soon as the folder has another name.
+async function gitWorkingCopy(cwd, timeoutMs) {
+  const res = await runGit([...GIT_READ_ONLY_FLAGS, '-C', cwd, 'rev-parse', '--show-toplevel', '--absolute-git-dir', '--git-common-dir'], cwd, timeoutMs);
+  if (!res.ok) return { ok: false, res, redirected: /cannot use bare repository|must be run in a work tree/i.test(String(res.stderr || '')) };
+  // The git of MSYS2 or Cygwin writes /c/folder for C:\folder.
+  const spelled = p => process.platform === 'win32' ? p.replace(/^\/(?:cygdrive\/)?([a-z])(?=\/|$)/i, '$1:') : p;
+  const real = (base, p) => realpathForContainment(path.resolve(base, spelled(String(p || '').trim())));
+  const same = (a, b) => path.relative(a, b) === '';   // on Windows without regard to case
+  const here = await realpathForContainment(cwd), said = String(res.stdout || '').trim().split(/\r?\n/);
+  const [top, gitDir, common] = await Promise.all(said.map(p => real(here, p)));
+  const entry = path.join(top, '.git'), refused = { ok: false, redirected: true };
+  if (said.length !== 3 || !pathWithinRoot(here, top)) return refused;
+  if (same(gitDir, entry)) return same(common, gitDir) ? { ok: true, top } : refused;
+  const read = file => fsp.readFile(file, 'utf8').catch(() => '');
+  const named = /^gitdir: (.+)/.exec(await read(entry));
+  if (!same(await real(top, named ? named[1] : '.git'), gitDir)) return refused;
+  if (!same(common, gitDir)) {   // linked worktree: listed in the repository itself, with the way back
+    const back = same(path.dirname(gitDir), path.join(common, 'worktrees')) ? (await read(path.join(gitDir, 'gitdir'))).trim() : '';
+    return back && same(await real(gitDir, back), entry) ? { ok: true, top } : refused;
+  }
+  const claims = await runGit(['-C', cwd, 'config', '-z', '--get-regexp', '^(core|ruyi)\\.worktree$'], cwd, timeoutMs);
+  for (const row of claims.ok ? String(claims.stdout || '').split('\0') : []) {
+    const at = row.indexOf('\n');
+    if (at > 0 && same(await real(gitDir, row.slice(at + 1)), top)) return { ok: true, top };
+  }
+  return refused;
+}
 async function gitReadOnlyGuard(cwd, timeoutMs) {
-  const res = await runGit(['-C', cwd, 'config', '-z', '--get-regexp', '^filter\\..*\\.(clean|smudge|process)$'], cwd, timeoutMs || 15000);
+  const until = Date.now() + (Number(timeoutMs) || 15000);
+  const copy = await gitWorkingCopy(cwd, timeoutMs || 15000);
+  if (!copy.ok) return copy;
+  const res = await runGit(['-C', cwd, 'config', '-z', '--get-regexp', '^(filter\\..*\\.(clean|smudge|process)|hook\\..*\\.(command|event)|remote\\..*\\.(promisor|partialclonefilter)|extensions\\.partialclone)$'], cwd, Math.max(1, until - Date.now()));
   // exit 1 = 没有匹配的键(也包括「不是仓库」时只剩全局/系统配置且没有过滤器);其余非零 = 读配置本身就失败了。
-  if (!res.ok && res.code !== 1) return { ok: false, res };
-  const names = [];
+  if (!res.ok && res.code !== 1) return { ok: false, res, top: copy.top };
+  const names = [], hooks = [];
+  let partial = false;   // a clone without all of the content
   for (const entry of String(res.stdout || '').split('\0')) {
     const key = entry.split('\n')[0];
-    const m = /^filter\.(.+)\.(?:clean|smudge|process)$/i.exec(key);
-    if (m && !names.includes(m[1])) names.push(m[1]);
+    if (/^(?:remote|extensions)\./i.test(key)) partial = true;
+    const m = /^(filter|hook)\.(.+)\.(?:clean|smudge|process|command|event)$/i.exec(key);
+    const list = m && m[1].toLowerCase() === 'hook' ? hooks : names;
+    if (m && !list.includes(m[2])) list.push(m[2]);
   }
-  const bad = names.find(n => /[=\r\n]/.test(n));
+  const bad = [...names, ...hooks].find(n => /[=\r\n]/.test(n));
   if (bad) return { ok: false, refused: true, name: bad };
   const flags = [...GIT_READ_ONLY_FLAGS];
+  for (const n of hooks) flags.push('-c', `hook.${n}.enabled=false`, '-c', `hook.${n}.event=`);
   for (const n of names) flags.push('-c', `filter.${n}.clean=`, '-c', `filter.${n}.smudge=`, '-c', `filter.${n}.process=`, '-c', `filter.${n}.required=false`);
-  return { ok: true, flags, names };
+  return { ok: true, flags, names, top: copy.top, partial };
 }
 function gitReadOnlyGuardError(guard, cwd) {
+  if (guard && guard.redirected) {
+    return { ok: false, code: 'repository_redirected', error: '这个文件夹不是普通的 Git 工作目录,已拒绝读取', cwd,
+      hint: '它本身是一个 Git 数据文件夹,或它的 Git 数据在别处(core.worktree、.git 文件或链接、commondir),而那边并不认这个文件夹。请在仓库自己的工作目录里重试;如果是用户自己手动移动过的 worktree,请用户在终端运行 git worktree repair;如果是用户自己把 Git 数据分开放的(--separate-git-dir,或 .git 是一个链接),请用户在这里运行 git config ruyi.worktree "<仓库文件夹的完整路径>"。这一项只给如意看,不影响 Git;文件夹改名或移动后要再运行一次。' };
+  }
   if (guard && guard.refused) {
-    return { ok: false, error: '这个仓库的 git 配置里有无法安全关闭的过滤器,已拒绝执行只读 git 命令', hint: '过滤器名含「=」。请在终端里检查 .git/config 的 [filter] 段后再试。', cwd };
+    return { ok: false, error: '这个仓库的 git 配置里有无法安全关闭的过滤器或钩子,已拒绝执行只读 git 命令', hint: '名字含「=」。请在终端里检查 .git/config 的 [filter] / [hook] 段后再试。', cwd };
   }
   return gitHumanError(guard && guard.res, cwd);
 }
@@ -2337,11 +2390,11 @@ function gitCwdMissingError(raw) {
 }
 // Map a failed git invocation to a 中文人话引导错误. Order matters: binary-missing first (nothing else is
 // meaningful without git), then the common "not a repo" and "missing identity" cases, else the raw stderr.
-function gitHumanError(res, cwd) {
+function gitHumanError(res, cwd, partial = false) {
   // ENOENT (or the wrapper's -1 with an ENOENT-shaped error) → git isn't installed / not on PATH.
   const err = res && res.error;
   if (err && (err.code === 'ENOENT' || /ENOENT/.test(String(err.message || '')))) {
-    return { ok: false, error: '未检测到 Git', hint: '请安装 Git for Windows(https://git-scm.com/download/win)后重试,或让 AI 用命令确认 git 是否在 PATH 上。', cwd };
+    return { ok: false, error: '未检测到 Git', hint: '请安装 Git for Windows(https://git-scm.com/download/win)后重试,或让 AI 用命令确认 git 是否在 PATH 上(工作文件夹里的 git.exe 不会被启动)。', cwd };
   }
   // 走查 W1·F6:超时被杀(runGit 打 timedOut)—— 说「被终止」,不要落进下面的泛化报错,更不能被 gitCommit 归因成钩子拒绝。
   if (res && res.timedOut) {
@@ -2364,6 +2417,9 @@ function gitHumanError(res, cwd) {
   if (/unknown revision or path|bad revision|ambiguous argument|bad object|not a valid object name|invalid revision range/.test(low)) {
     return { ok: false, error: '指定的 ref(提交/分支/范围)不存在或写法不对', hint: '用 git_log 看有哪些提交(hash 列),分支名可用 `git branch` 确认;范围写成 A..B。', cwd, detail: stderr.slice(0, 500) };
   }
+  if (/lazy fetching disabled|transport '[^']*' not allowed/.test(low) || (partial && /unable to read (?:tree|[0-9a-f]{40})|bad tree object/.test(low))) {
+    return { ok: false, error: '这个仓库只取了一部分内容(部分克隆),这次要看的内容不在本机', hint: '只读的 git 工具不联网补取。需要时让 AI 用命令运行同样的 git 命令(会连接该仓库的远端)。', cwd, detail: stderr.slice(0, 500) };
+  }
   // git_commit without a configured identity — DO NOT auto-inject a fake user; guide the human instead.
   if (/please tell me who you are|user\.name|user\.email|empty ident/.test(low)) {
     return {
@@ -2383,6 +2439,7 @@ function validateGitRef(raw) {
   if (!ref) return { ref: '' };
   if (ref.length > 200) return { error: 'ref 过长(≤200 字符)' };
   if (ref.startsWith('-')) return { error: 'ref 不能以 - 开头(会被 git 当成选项)' };
+  if (/^(?:[A-Za-z]:)?\//.test(ref)) return { error: 'ref 是提交/分支/范围,不能是文件路径' };
   if (!GIT_REF_RE.test(ref)) return { error: 'ref 含非法字符;只允许字母数字和 . _ / ~ ^ @ { } : -(范围写成 A..B)' };
   return { ref };
 }
@@ -2475,9 +2532,66 @@ async function gitStatus(args = {}) {
     ...(guard.names.length ? { filtersNeutralized: guard.names } : {}) };
 }
 
+// git_diff shows nothing that file_read would refuse. readable(path) is the check of file_read; ups leads from cwd to the highest folder of the
+// working copy that may be read: the top, or the work folder when the repository reaches above it. cwd itself was checked before.
+async function gitReadablePart(cwd, top, readable) {
+  const here = await realpathForContainment(cwd), ups = readable ? path.relative(here, top).split(path.sep).filter(Boolean) : [];
+  for (; ups.length; ups.pop()) {
+    const real = path.resolve(here, ...ups), spelled = path.resolve(cwd, ...ups);   // a mapped drive is known by its letter
+    if ((await readable(await realpathForContainment(spelled) === real ? spelled : real)).ok) break;
+  }
+  const base = readable ? path.resolve(here, ...ups) : top;
+  return { base, spec: path.relative(base, top) === '' ? null : ups.join('/') || '.' };
+}
+// The names first. The app's own data is never shown: a repository above the data folder (the home folder, for example) can list its files,
+// also by a short name or through a junction. A folder that a junction puts outside base is asked about. Returns the failure to report, or null.
+async function gitDiffNamesProblem(guard, base, readable, args, cwd, timeoutMs) {
+  const res = await runGit(args, cwd, timeoutMs);
+  if (!res.ok) return gitHumanError(res, cwd, guard.partial);
+  await ensureDataRootReal();
+  const names = String(res.stdout || '').split('\0').filter(Boolean), folders = new Map();
+  for (let i = 0; i < names.length; i += 1) {
+    if (i % 200 === 199) await new Promise(setImmediate);   // thousands of files must not hold up the other conversations
+    const file = path.resolve(guard.top, names[i]), folder = path.dirname(file), name = path.basename(file);
+    if (!folders.has(folder)) {
+      const place = await realpathForContainment(folder);
+      folders.set(folder, { place, gate: !readable || pathWithinRoot(place, base) ? { ok: true } : await readable(folder) });
+    }
+    const { place, gate } = folders.get(folder), real = name.includes('~') ? await realpathForContainment(file) : path.join(place, name);
+    if (isSensitiveDataPath(file) || (path.relative(file, real) !== '' && isSensitiveDataPath(real))) {
+      return { ok: false, code: 'not-allowed', error: '这次对比里有应用内部数据(配置/会话/记忆/日志等),已禁止读取', hint: '用 path 参数只看需要的文件或文件夹。', cwd };
+    }
+    if (!gate.ok) return { ok: false, code: gate.code, error: gate.error, hint: `这次对比里的 ${names[i].slice(0, 200)} 在工作文件夹外面(或经过指向外面的链接)。用 path 参数只看工作文件夹里的文件或文件夹。`, cwd };
+  }
+  return null;
+}
+// What git_diff compares must be commits (or the empty tree), and git gets their full hashes. Against a version of one file (HEAD:name, or its
+// hash) git prints that file but names only the other side, and names below a version of a folder are not those of the working copy: the check
+// above would look at the wrong files. A..B and A...B are split where git splits them. Returns { ref } or { problem }.
+const GIT_EMPTY_TREES = ['4b825dc642cb6eb9a060e54bf8d69288fbee4904', '6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321'];
+async function gitDiffCommits(guard, cwd, ref, timeoutMs) {
+  const [, from, dots, to] = /^(.*?)(\.{2,3})(.*)$/.exec(ref) || [];
+  const sides = dots ? [from || 'HEAD', to || 'HEAD'] : [ref];
+  const refused = { problem: { ok: false, code: 'invalid_ref', cwd, error: `ref / commit 只能是已有的提交(分支、标签、提交 hash、HEAD~1)或提交之间的范围 A..B,不能是某个文件或文件夹的版本: ${ref}。 It must name an existing commit, or a range of commits.`,
+    hint: '用 git_log 看有哪些提交(hash 列)。只看某个文件的改动:ref 写提交,文件写在 path 里。' } };
+  if (sides.some(side => side.startsWith('-'))) return refused;   // the second side could be an option of rev-parse
+  // Two steps: in HEAD:name^{commit} and :/words^{commit} git takes the end for a part of the name or of the words.
+  let ids = sides;
+  for (const peel of ['', '^{commit}']) {
+    const asked = peel ? ids.filter(id => !GIT_EMPTY_TREES.includes(id)) : ids;
+    if (!asked.length) break;
+    const res = await runGit([...guard.flags, '-C', cwd, 'rev-parse', ...asked.map(id => id + peel)], cwd, timeoutMs);
+    if (!res.ok && (res.timedOut || res.code < 0)) return { problem: gitHumanError(res, cwd, guard.partial) };
+    const found = String(res.stdout || '').trim().split(/\r?\n/);
+    if (!res.ok || found.length !== asked.length || !found.every(id => /^[0-9a-f]{40,64}$/.test(id))) return refused;
+    ids = peel ? ids.map(id => GIT_EMPTY_TREES.includes(id) ? id : found.shift()) : found;
+  }
+  return { ref: ids.join(dots || '') };
+}
 // git_diff {cwd?, path?, staged?, contextLines?}: unified diff text. tier: read.
 // SECURITY: any model-controllable path goes AFTER `--`; a lone `-`-leading path with no separator is refused.
 // opts.budget(base):回合按实际生效窗口给的预算缩放(12 toolBudgetFor);不传 = 今日的 40K / 6K。
+// opts.readable(path):file_read 的那道工作区围栏(12 传入);不传 = 只挡应用内部数据。
 async function gitDiff(args = {}, opts = {}) {
   const budget = typeof opts.budget === 'function' ? opts.budget : (base => base);
   const diffMaxChars = budget(GIT_DIFF_MAX_CHARS), statMaxChars = budget(GIT_DIFF_STAT_MAX_CHARS);
@@ -2486,17 +2600,24 @@ async function gitDiff(args = {}, opts = {}) {
   const refV = validateGitRef(args.ref), commitV = validateGitRef(args.commit);
   if (refV.error || commitV.error) return { ok: false, error: refV.error || commitV.error, code: 'invalid_ref', cwd };
   if (commitV.ref && (refV.ref || args.staged === true || commitV.ref.includes('..'))) return { ok: false, error: 'commit takes one revision, without ref or staged.', code: 'invalid_ref', cwd };
-  let ref = refV.ref;
+  let ref = refV.ref, shownRef = ref;
   // 安全加固(对抗复核 CRITICAL 的 diff 面):--no-ext-diff 忽略仓库配置的 diff.external 外部差异器,
   // --no-textconv 关掉 gitattributes 指定的 textconv 过滤器 —— 两者都会执行仓库自带的外部程序,是 read 档
   // git_diff 下的代码执行面。用 diff 子命令专用选项关闭(不能用 `-c diff.external=` 空值,那会让 git 尝试
   // spawn 空命令而报错)。正常 diff 输出不受影响(已实弹验证:+/- 行照常产出、恶意 diff.external 不触发)。
   const guard = await gitReadOnlyGuard(cwd, args.timeoutMs || 15000);   // 审计 B:clean/smudge/process 过滤器与子模块递归
   if (!guard.ok) return gitReadOnlyGuardError(guard, cwd);
+  if (ref || commitV.ref) {
+    const named = await gitDiffCommits(guard, cwd, ref || commitV.ref, args.timeoutMs || 15000);
+    if (named.problem) return named.problem;
+    ref = named.ref;
+  }
   if (commitV.ref) {
     // The changes a commit made itself: against its first parent, and against the empty tree for the first commit.
-    const parent = await runGit([...guard.flags, '-C', cwd, 'rev-parse', '--verify', '--quiet', commitV.ref + '~1'], cwd, args.timeoutMs || 15000);
-    ref = (parent.ok || parent.error?.code !== 1 ? commitV.ref + '~1' : '4b825dc642cb6eb9a060e54bf8d69288fbee4904') + '..' + commitV.ref;
+    const parent = await runGit([...guard.flags, '-C', cwd, 'rev-parse', '--verify', '--quiet', ref + '~1'], cwd, args.timeoutMs || 15000);
+    const first = !parent.ok && parent.error?.code === 1, none = GIT_EMPTY_TREES.find(id => id.length === ref.length);
+    ref = (first ? none : ref + '~1') + '..' + ref;
+    shownRef = (first ? none : commitV.ref + '~1') + '..' + commitV.ref;
   }
   const baseArgs = [...guard.flags, '-C', cwd, 'diff', '--no-ext-diff', '--no-textconv', '--ignore-submodules=dirty', ...(privacySourceActive() ? ['--full-index'] : [])];
   const gitArgs = [...baseArgs];
@@ -2507,17 +2628,23 @@ async function gitDiff(args = {}, opts = {}) {
   if (Number.isFinite(ctx)) gitArgs.push('-U' + String(Math.max(0, Math.min(50, Math.floor(ctx)))));
   // path is UNTRUSTED. Place it strictly after `--` so a value like `--output=x` is treated as a pathspec,
   // never a git flag. (We still pass it verbatim — execFile means no shell, so no further quoting needed.)
-  const rawPath = (args.path != null && String(args.path).trim() !== '') ? String(args.path) : null;
+  const askedPath = (args.path != null && String(args.path).trim() !== '') ? String(args.path) : null;
+  const part = await gitReadablePart(cwd, guard.top, opts.readable), limited = !askedPath && part.spec !== null;
+  const rawPath = askedPath || part.spec;
   // ref(修订/范围):校验过的、不以 `-` 开头的单个参数,放在 `--` 之前;有 ref 就一定补 `--`,即便没给 path ——
   // 这样 git 永远不会把它当成路径、路径也永远不会被当成修订。
   if (ref) gitArgs.push(ref);
   if (rawPath || ref) gitArgs.push('--');
   if (rawPath) gitArgs.push(rawPath);
+  // Both sides of a rename, and names from the top of the working copy whatever the repository sets (as a setting: git before 2.28 has no --no-relative).
+  const problem = await gitDiffNamesProblem(guard, part.base, opts.readable, ['-c', 'diff.relative=false', ...baseArgs, '--name-only', '--no-renames', '-z', ...(staged ? ['--cached'] : []),
+    ...(ref ? [ref] : []), ...(rawPath || ref ? ['--'] : []), ...(rawPath ? [rawPath] : [])], cwd, args.timeoutMs || 15000);
+  if (problem) return problem;
   // diff 按原始字节取、再按行判 UTF-8/GBK(GBK 源文件的 diff 不再变成 U+FFFD);maxBuffer 8MB —— 撞上限不算失败,按「太大」处理。
   const res = await runGit(gitArgs, cwd, args.timeoutMs || 15000, { encoding: 'buffer', maxBuffer: GIT_DIFF_MAX_BUFFER });
   const asText = b => (Buffer.isBuffer(b) ? decodeConsoleText(b) : String(b || ''));
   const overflow = !res.ok && res.error && res.error.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER';
-  if (!res.ok && !overflow) return gitHumanError({ ...res, stdout: asText(res.stdout), stderr: asText(res.stderr) }, cwd);
+  if (!res.ok && !overflow) return gitHumanError({ ...res, stdout: asText(res.stdout), stderr: asText(res.stderr) }, cwd, guard.partial);
   let full = asText(res.stdout), privacyDiffView = null;
   if (privacySourceActive()) {
     if (overflow) throw Object.assign(new Error('Privacy diff snapshot exceeds the complete source budget.'), { code: 'privacy.source_limit' });
@@ -2628,7 +2755,7 @@ async function gitDiff(args = {}, opts = {}) {
       } else stat = gitHeadToJsonBudget(asText(st.stdout), statMaxChars).text.trimEnd();
     }
   }
-  const out = { ok: true, cwd, staged, path: rawPath || undefined, ...(ref ? { ref } : {}), truncated };
+  const out = { ok: true, cwd, staged, path: askedPath || undefined, ...(ref ? { ref: shownRef } : {}), truncated };
   // NE-7:git diff 不含未跟踪文件 —— 只有新文件时不能对模型说「没有改动」。列出来(≤50)并提示用 file_read 看内容。
   // 给了 ref 就是在比修订,未跟踪文件与之无关,不列。
   let untracked = [];
@@ -2659,9 +2786,13 @@ async function gitDiff(args = {}, opts = {}) {
       out.hint = '未暂存的改动是空的,但暂存区里有改动;传 staged:true 查看。';
     }
   }
-  if (rawPath && out.empty && !out.hint) {
-    const missing = gitMissingPathHint(cwd, rawPath);
+  if (askedPath && out.empty && !out.hint) {
+    const missing = gitMissingPathHint(cwd, askedPath);
     if (missing) out.hint = missing;
+  }
+  if (limited) {
+    out.limitedTo = part.base;
+    out.hint = (out.hint || '') + '这个仓库比工作文件夹大:只对比了工作文件夹里的部分,仓库其余部分的改动没有列出。';
   }
   if (stat) out.stat = stat;
   if (stat && privacyStatView) { out.statFormat = 'numstat'; PrivacyGateway.markSourceView(out, ['/stat'], privacyStatView); }
@@ -2700,7 +2831,9 @@ async function gitLog(args = {}) {
   if (sinceV.error) return { ok: false, error: sinceV.error, code: 'invalid_since', cwd };
   // 审计 B:log.showSignature=true 的仓库会让 git log 跑 gpg.program(仓库配置可指任意程序)—— 显式关掉。
   // 字段:短 hash / 完整 hash / 日期 / 作者 / 标题(\x1f 分隔)。
-  const gitArgs = [...GIT_READ_ONLY_FLAGS, '-C', cwd, 'log', '--date=iso', '--pretty=format:%h%x1f%H%x1f%ad%x1f%an%x1f%s', '-n', String(n)];
+  const guard = await gitReadOnlyGuard(cwd, args.timeoutMs || 15000);
+  if (!guard.ok) return gitReadOnlyGuardError(guard, cwd);
+  const gitArgs = [...guard.flags, '-C', cwd, 'log', '--date=iso', '--pretty=format:%h%x1f%H%x1f%ad%x1f%an%x1f%s', '-n', String(n)];
   // author / since 以 `--author=<值>` / `--since=<值>` 的单参数形式传入(前缀固定,值不可能变成另一个选项);
   // --fixed-strings 让 author 按字面子串匹配(否则是正则,作者名里的 . + 会误伤)。
   if (authorV.value) gitArgs.push('--fixed-strings', '--regexp-ignore-case', '--author=' + authorV.value);
@@ -2716,7 +2849,7 @@ async function gitLog(args = {}) {
     if (/does not have any commits yet|bad default revision 'HEAD'|unknown revision or path not in the working tree/i.test(String(res.stderr || '')) && !refV.ref) {
       return { ok: true, cwd, count: 0, maxCount: n, path: rawPath || undefined, commits: [], unborn: true, hint: '这个仓库还没有任何提交(git_commit 做第一次提交后这里才有历史)。' };
     }
-    return gitHumanError(res, cwd);
+    return gitHumanError(res, cwd, guard.partial);
   }
   const commits = String(res.stdout || '').split('\n').filter(l => l.length > 0).map(line => {
     // 字段间用 \x1f(单元分隔符):修前用 `|`,作者名里带竖线就把 subject 拆坏了。
@@ -2738,14 +2871,21 @@ async function gitCommit(args = {}) {
   if (!cwd) return gitCwdMissingError(args.cwd);
   const message = String(args.message != null ? args.message : '').trim();
   if (!message) return { ok: false, error: 'message 不能为空', hint: '请给这次提交写一句说明(例如「修好登录按钮」)。', cwd };
+  const copyState = await SubWorkspaceHooks.gitState?.(cwd);
+  if (copyState === 'unreachable') {
+    return { ok: false, code: 'repository_unreachable', error: '这份工作副本连不上项目的 Git 数据,没有提交', hint: '项目可能改了名、挪了位置,或者所在的盘没有连上。副本里的文件都还在;项目回到原处后再试。', cwd };
+  }
+  if (copyState) {
+    return { ok: false, code: 'repository_redirected', error: '这份工作副本的 .git 文件被改过,没有提交', hint: 'Git 会到别处去取数据和设置。副本里的文件都还在;需要提交时请在项目文件夹里提交。', cwd };
+  }
   const paths = Array.isArray(args.paths) ? args.paths.filter(p => typeof p === 'string' && p.trim() !== '') : [];
   const addAll = args.addAll === true && paths.length === 0; // b2-P1: addAll 默认 false —— 一次 git add -A + commit 会全量暂存(密钥/大文件/临时产物),必须显式 opt-in
   // Stage. addAll → `git add -A`; else `git add -- <paths...>` (paths strictly after `--`).
   if (addAll) {
-    const addRes = await runGit(['-C', cwd, 'add', '-A'], cwd, args.timeoutMs || 30000);
+    const addRes = await runGit(['-C', cwd, 'add', '-A'], cwd, args.timeoutMs || 30000, { commits: true });
     if (!addRes.ok) return gitHumanError(addRes, cwd);
   } else if (paths.length) {
-    const addRes = await runGit(['-C', cwd, 'add', '--', ...paths], cwd, args.timeoutMs || 30000);
+    const addRes = await runGit(['-C', cwd, 'add', '--', ...paths], cwd, args.timeoutMs || 30000, { commits: true });
     if (!addRes.ok) return gitHumanError(addRes, cwd);
   }
   // Commit. `-m <message>` as two separate array elements (no shell → no injection). No --no-verify: hooks
@@ -2755,7 +2895,7 @@ async function gitCommit(args = {}) {
   const commitArgs = paths.length
     ? ['-C', cwd, 'commit', '--only', '-m', message, '--', ...paths]
     : ['-C', cwd, 'commit', '-m', message];
-  const res = await runGit(commitArgs, cwd, args.timeoutMs || GIT_COMMIT_TIMEOUT_DEFAULT_MS);
+  const res = await runGit(commitArgs, cwd, args.timeoutMs || GIT_COMMIT_TIMEOUT_DEFAULT_MS, { commits: true });
   if (!res.ok) {
     // "nothing to commit" is a benign, common case — surface it as a clear 人话 result, not a scary error.
     const low = (String(res.stdout || '') + String(res.stderr || '')).toLowerCase();
@@ -4495,6 +4635,19 @@ async function evictWebCacheOverCap() {
   return n;
 }
 
+// Does an answer of the DNS lead to this computer or into the local network?
+function isPrivateAddress(row) {
+  const addr = String(row.address || '').toLowerCase();
+  if (row.family === 4) return isPrivateIpv4(addr);
+  // family 6: loopback / ULA / link-local, plus any embedded-v4 that is private.
+  if (addr === '::1' || addr === '::' || /^f[cd][0-9a-f]{0,2}:/.test(addr) || /^fe80:/.test(addr)) return true;
+  const v4 = embeddedIpv4FromV6(addr);
+  return !!v4 && isPrivateIpv4(v4);
+}
+// The `lookup` of a request that may reach only the addresses that were checked before.
+function pinnedLookup(pin) {
+  return (host, opts, done) => { if (opts && opts.all) done(null, pin); else done(null, pin[0].address, pin[0].family); };
+}
 // v0.9 F2: resolve a hostname and refuse if ANY resolved address is private/loopback (DNS-rebinding /
 // nip.io-style names that pass the literal ssrfCheck but resolve to internal IPs). Returns { blocked, host }
 // when a private address is found, else null. A lookup failure (ENOTFOUND, etc.) returns null — we do NOT
@@ -4506,15 +4659,7 @@ async function dnsResolvesToPrivate(hostname) {
   let addrs;
   try { addrs = await require('dns').promises.lookup(bare, { all: true }); }
   catch { return null; } // ENOTFOUND / no network → let the real fetch fail
-  for (const a of (addrs || [])) {
-    const addr = String(a.address || '').toLowerCase();
-    if (a.family === 4) { if (isPrivateIpv4(addr)) return { blocked: addr, host: bare }; continue; }
-    // family 6: loopback / ULA / link-local, plus any embedded-v4 that is private.
-    if (addr === '::1' || addr === '::') return { blocked: addr, host: bare };
-    if (/^f[cd][0-9a-f]{0,2}:/.test(addr) || /^fe80:/.test(addr)) return { blocked: addr, host: bare };
-    const v4 = embeddedIpv4FromV6(addr);
-    if (v4 && isPrivateIpv4(v4)) return { blocked: addr, host: bare };
-  }
+  for (const a of (addrs || [])) if (isPrivateAddress(a)) return { blocked: String(a.address || '').toLowerCase(), host: bare };
   // v1.4.1 (audit #2):全部解析地址均为公网 → 回传这批地址,供 httpGetGuarded【锁定】连接到它们(避免 DNS
   // 重绑定 TOCTOU:http/https 各自独立二次 getaddrinfo,第二次可换成内网/元数据 IP)。
   return (addrs && addrs.length) ? { pin: addrs } : null;
@@ -4652,7 +4797,13 @@ async function openHttpRequest(u, opts, cb, proxy, onPendingReq) {
   const host = u.hostname.replace(/^\[|\]$/g, '');
   delete o.agent; // agent 缺省 + createConnection 才会真的用它(agent:false 会新建 Agent 忽略 createConnection)
   // host 必须带上:tls.connect({socket}) 缺省按 'localhost' 校验证书身份,IP 字面量目标(https://<公网 IP>/)会因此永远验不过。
-  o.createConnection = () => require('tls').connect({ socket, host, servername: require('net').isIP(host) ? undefined : host });
+  // Node 24.24 起,http 接过一条连接时先看上面有没有还没读的字节,有就当成旧连接,报「socket hang up」。这条连接刚为这一个请求建好,没有旧东西:
+  // 等着读的是握手自己的字节(服务器的回话、会话票据),代理在本机时常常比请求先到。所以对它关掉这项检查;没有这项检查的 Node 上这一行不起作用。
+  o.createConnection = () => {
+    const connection = require('tls').connect({ socket, host, servername: require('net').isIP(host) ? undefined : host });
+    if (connection._handle) connection._handle.hasPendingRead = undefined;
+    return connection;
+  };
   return require('https').request(u, o, cb);
 }
 
@@ -4820,7 +4971,7 @@ function httpGetGuarded(rawUrl, { maxRedirects = 3, timeoutMs = 10000, totalTime
       const pin = !proxy && dnsRes && dnsRes.pin;
       if (pin && pin.length) {
         // 锁定到已验证公网地址(literal IP / 解析失败 → dnsRes 为 null → 不 pin,literal 已被 ssrfCheck 判过)。
-        reqOpts.lookup = (h, opts, cb) => { if (opts && opts.all) cb(null, pin); else cb(null, pin[0].address, pin[0].family); };
+        reqOpts.lookup = pinnedLookup(pin);
       }
       let req = null;
       const onRes = res => {
@@ -5637,7 +5788,18 @@ async function httpRequest(args = {}, opts = {}) {
       if (proxy && (failClass === 'dns' || failClass === 'connect')) { fail(`无法连接代理 ${proxy.display}: ${(e && e.message) || 'request error'}`, 'proxy'); return; }
       fail((e && e.message) || 'request error', failClass);
     };
-    openHttpRequest(u, { method, headers, timeout: timeoutMs }, onRes, proxy, pending => { req = pending; }).then(r => {
+    // opts.addressesFor(u, proxy): the caller looks the name up and says which addresses may be reached (http_request: 12 httpRequestAddresses).
+    // The connection then goes to those only, and it is a new one: one that is still open from before may lead somewhere else.
+    const open = async () => {
+      const reqOpts = { method, headers, timeout: timeoutMs };
+      const allowed = opts && opts.addressesFor ? await opts.addressesFor(u, proxy) : {};
+      if (allowed.refused) finish(allowed.refused);
+      if (done) return null;
+      if (allowed.pin) Object.assign(reqOpts, { agent: false, lookup: pinnedLookup(allowed.pin) });
+      return openHttpRequest(u, reqOpts, onRes, proxy, pending => { req = pending; });
+    };
+    open().then(r => {
+      if (!r) return;
       req = r;
       if (done) { try { req.destroy(); } catch { /* ignore */ } return; }
       req.on('timeout', () => { req.destroy(new Error(`timeout after ${timeoutMs}ms`)); });
@@ -5727,9 +5889,10 @@ async function zipCollectEntries(rootPaths, opts = {}) {
   entries.skippedDest = false;
   entries.dedupedInputs = [];
   entries.renamedInputs = [];
-  const addFile = async (absPath, zipName, relFromTop) => {
+  // realPath: the same place in its one resolved spelling (opts.realPaths, from the guard). The app's own data is known by it.
+  const addFile = async (absPath, zipName, relFromTop, realPath) => {
     if (skipSet.has(foldP(path.resolve(absPath)))) { entries.skippedDest = true; return; }
-    if (isSensitiveDataPath(absPath)) { entries.skippedSensitive += 1; return; }
+    if (isSensitiveDataPath(absPath) || isSensitiveDataPath(realPath)) { entries.skippedSensitive += 1; return; }
     const st = await fsp.lstat(absPath);
     if (st.isSymbolicLink()) { entries.skippedLinks += 1; return; } // 安全：符号链接不入包（避免打进包外内容）
     if (st.isFile() && st.nlink > 1 && await isSensitiveHardlinkAlias(absPath)) { entries.skippedSensitive += 1; return; } // 安全走查 S7:config.json / runtime.json 的硬链接别名不入包
@@ -5745,7 +5908,7 @@ async function zipCollectEntries(rootPaths, opts = {}) {
           if (entries.excludedDirs.length < 12 && !entries.excludedDirs.includes(kidRel)) entries.excludedDirs.push(kidRel);
           continue;
         }
-        await addFile(path.join(absPath, kid.name), zipName + '/' + kid.name, kidRel);
+        await addFile(path.join(absPath, kid.name), zipName + '/' + kid.name, kidRel, path.join(realPath, kid.name));
       }
       return;
     }
@@ -5772,7 +5935,7 @@ async function zipCollectEntries(rootPaths, opts = {}) {
     const st = await fsp.lstat(abs).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
     if (!st) throw new Error(`路径不存在：${abs}`);
     if (topNames[i] !== path.win32.basename(abs)) entries.renamedInputs.push({ path: abs, zipName: topNames[i] });
-    await addFile(abs, topNames[i], '');
+    await addFile(abs, topNames[i], '', opts.realPaths?.get(abs) || abs);
   }
   // 兜底:仍有重名条目(例如 ['d1', 'd1/n.txt'] 被改名后撞上 d1 里的 n.txt)—— 一个包里两个同名条目解压时后者静默覆盖前者,宁可拒绝。
   const seenNames = new Map();
@@ -6032,7 +6195,7 @@ function describeFsWriteError(e, target) {
     EISDIR: '目标路径是一个文件夹,不能当文件写',
     ENAMETOOLONG: '文件名或路径太长(单个名字上限 255 个字符,Windows 整条路径通常上限约 260)',
     EACCES: '没有写入权限',
-    EPERM: '没有写入权限(文件可能是只读,或被系统保护)',
+    EPERM: '写不进去:文件可能正被其它程序打开(关掉它再试),也可能是只读,或被系统保护',
     ENOENT: '目标路径的某一级不存在或无法创建',
     ENOTDIR: '目标路径中有一段是文件而不是文件夹',
     ENOSPC: '磁盘空间不足',

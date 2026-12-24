@@ -167,7 +167,7 @@ function getJson(pathname, token, timeoutMs) {
     // ── 39 号文的三把形状锁 ──
     ok(/async function detectDesktopMcpAsync\(\)/.test(src) && /async function pickPythonAsync\(/.test(src),
       's 异步孪生 detectDesktopMcpAsync／pickPythonAsync 都在');
-    ok(/function probeDesktopPythonAsync\(/.test(src) && /cp\.execFile\(candidate\.command/.test(src),
+    ok(/function probeDesktopPythonAsync\(/.test(src) && /cp\.execFile\(programToStart\(candidate\.command/.test(src),
       's 异步探针走 cp.execFile（不过 shell，与 spawnSync 那支同口径）');
     const warmAt = warm.indexOf('ensureDesktopMcpWarm(config).then(');
     const afterProbe = sliceBlock(warm, 'settle(ensureDesktopMcpWarm(config).then(()=>Promise.all([', '])))', { inclusive: true });

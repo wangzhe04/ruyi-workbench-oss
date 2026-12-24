@@ -69,6 +69,8 @@ describe('F5 等待原因本地化：stewardWaitText', () => {
     assert.match(stewardWaitText(server.needsYou(), tEn), /3 pending/);
     assert.match(stewardWaitText(server.lock(), tEn), /周报-W36/, '线程标题是用户自己的字，原样带出（它不是界面文案）');
     assert.match(stewardWaitText(server.budgetCost(), tEn), /21\.5.*20/);
+    const yuan = waitReasonFor({ pending: 0 }, { budget: { axis: 'cost_per_day', spent: 50.4, currency: 'CNY', limit: 50 } });
+    assert.match(stewardWaitText(yuan, tEn), /50\.4 CNY.*50/); assert.match(yuan.label, /50\.4 CNY.*50/);
     assert.match(stewardWaitText(server.budgetTurns(), tEn), /120.*120/);
     assert.match(stewardWaitText(server.slotAhead(), tEn), /2 ahead/);
   });
@@ -221,7 +223,7 @@ describe('Ctrl+K 只有一个监听；帮助弹窗快捷键表补全', () => {
     assert.ok(!/#sessionSearch|byId\('sessionSearch'\)/.test(code), 'app-frame.js 不该再去聚焦左栏搜索框');
     assert.match(code, /event\.key === '`'/, 'Ctrl+` 切视角仍在');
     const app = read(path.join(PUBLIC, 'app.js'));
-    assert.match(app, /toLowerCase\(\) === 'k'\) \{ e\.preventDefault\(\); openPalette\(\); \}/);
+    assert.match(app, /toLowerCase\(\) === 'k'\) \{ e\.preventDefault\(\); [^{}]*openPalette\(\); \}/);
   });
   it('帮助弹窗的快捷键表有 Ctrl+` 与 Ctrl+Enter，文案走键，两语言齐', () => {
     const html = read(path.join(PUBLIC, 'index.html'));

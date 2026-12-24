@@ -25,6 +25,13 @@ const STORAGE_STORE_KEYS = [
   'agentWorktrees',
 ];
 
+const STORAGE_POLICY_BOXES = {
+  logsKeepDays: 'storagePolicyLogsDays',
+  agentRunEventsCompressDays: 'storagePolicyCompressDays',
+  webcacheMaxEntries: 'storagePolicyWebcacheMax',
+  engineTranscriptDays: 'storagePolicyTranscriptDays',
+};
+
 export function formatObservabilityTime(timestamp) {
   if (!timestamp) return '—';
   const date = new Date(timestamp);
@@ -80,16 +87,21 @@ export function createOperationsObservabilityDomain({
   const storageState = { loaded: false, loading: false, data: null };
   const metricsState = { loaded: false, loading: false, data: null };
 
+  const chosenSource = () => $('auditSourceFilter')?.value || '';
+
   async function loadAudit() {
     if (auditState.loading) return;
     auditState.loading = true;
+    // The server gives the newest 200 of what it is asked for, so the chosen source goes along: behind 200 rows of the other
+    // one its records would seem not to exist.
+    const source = chosenSource();
     const list = $('auditList');
     if (list && !auditState.loaded) {
       list.textContent = '';
       list.appendChild(el('div', 'audit-empty', t('audit.loading')));
     }
     try {
-      const result = await api('/api/audit?limit=200');
+      const result = await api('/api/audit?limit=200' + (source ? '&source=' + source : ''));
       auditState.entries = Array.isArray(result.entries) ? result.entries : [];
       auditState.sources = result.sources || null;
       auditState.loaded = true;
@@ -101,9 +113,11 @@ export function createOperationsObservabilityDomain({
         list.appendChild(el('div', 'audit-empty', t('audit.loadFailed', { reason: apiErrText(error) })));
       }
       auditState.loading = false;
+      if (chosenSource() !== source) loadAudit();
       return;
     }
     auditState.loading = false;
+    if (chosenSource() !== source) { auditState.loaded = false; loadAudit(); return; }   // chosen while this one was on the way
     renderAuditList();
   }
 
@@ -171,16 +185,18 @@ export function createOperationsObservabilityDomain({
     }
   }
 
-  function applyStoragePolicyToForm(policy) {
+  // What the four boxes hold: a number that was typed and is not saved yet is 'typed', an empty box says nothing.
+  let shownPolicy = {};
+  function policyBoxes() {
+    return Object.entries(STORAGE_POLICY_BOXES).flatMap(([key, id]) => {
+      const box = $(id), value = box ? String(box.value).trim() : '';
+      return box ? [{ key, box, value, typed: value !== '' && value !== String(shownPolicy[key] ?? '') }] : [];
+    });
+  }
+  function applyStoragePolicyToForm(policy, { keepTyped = false } = {}) {
     if (!policy) return;
-    const logs = $('storagePolicyLogsDays');
-    const compress = $('storagePolicyCompressDays');
-    const webcache = $('storagePolicyWebcacheMax');
-    const transcripts = $('storagePolicyTranscriptDays');
-    if (logs) logs.value = policy.logsKeepDays;
-    if (compress) compress.value = policy.agentRunEventsCompressDays;
-    if (webcache) webcache.value = policy.webcacheMaxEntries;
-    if (transcripts) transcripts.value = policy.engineTranscriptDays;
+    for (const { key, box, typed } of policyBoxes()) if (!keepTyped || !typed) box.value = policy[key];
+    shownPolicy = policy;
   }
 
   async function loadStorage() {
@@ -195,7 +211,7 @@ export function createOperationsObservabilityDomain({
       const result = await api('/api/storage/summary');
       storageState.data = result;
       storageState.loaded = true;
-      applyStoragePolicyToForm(result && result.policy);
+      applyStoragePolicyToForm(result && result.policy, { keepTyped: true });
     } catch (error) {
       storageState.data = null;
       storageState.loaded = true;
@@ -255,12 +271,8 @@ export function createOperationsObservabilityDomain({
   }
 
   async function saveStoragePolicy() {
-    const body = {
-      logsKeepDays: Number($('storagePolicyLogsDays')?.value),
-      agentRunEventsCompressDays: Number($('storagePolicyCompressDays')?.value),
-      webcacheMaxEntries: Number($('storagePolicyWebcacheMax')?.value),
-      engineTranscriptDays: Number($('storagePolicyTranscriptDays')?.value),
-    };
+    // An empty box is left out: the server keeps the saved value then. As a number it would be 0: "never clean", for the logs the shortest time.
+    const body = Object.fromEntries(policyBoxes().filter(row => row.value !== '').map(row => [row.key, Number(row.value)]));
     try {
       const result = await api('/api/storage/policy', {
         method: 'POST',
@@ -268,14 +280,21 @@ export function createOperationsObservabilityDomain({
       });
       applyStoragePolicyToForm(result && result.policy);
       toast(t('toast.policySaved'), 'ok');
+      return true;
     } catch (error) {
       toast(t('toast.policySaveFail', { err: apiErrText(error) }), 'err');
+      return false;
     }
   }
 
   async function cleanStorage() {
     const button = $('storageCleanBtn');
     if (button) button.disabled = true;
+    // The server cleans by the saved days. What was just typed is meant, so it is saved first; without that nothing is cleaned.
+    if (policyBoxes().some(row => row.typed) && !await saveStoragePolicy()) {
+      if (button) button.disabled = false;
+      return;
+    }
     try {
       const result = await api('/api/storage/clean', {
         method: 'POST',
@@ -432,7 +451,10 @@ export function createOperationsObservabilityDomain({
     const savePolicy = $('storagePolicySaveBtn');
     if (savePolicy) savePolicy.onclick = saveStoragePolicy;
     const sourceFilter = $('auditSourceFilter');
-    if (sourceFilter) sourceFilter.onchange = renderAuditList;
+    if (sourceFilter) sourceFilter.onchange = () => {
+      auditState.loaded = false;
+      loadAudit();
+    };
     const typeFilter = $('auditTypeFilter');
     if (typeFilter) typeFilter.oninput = renderAuditList;
   }

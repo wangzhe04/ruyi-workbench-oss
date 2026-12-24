@@ -208,8 +208,14 @@ async function cliAgentLaunchService(body, { method = 'POST', trusted = false, o
     // 全局放。有活着的父回合就用它起回合时解析出的档(请求级 > 会话级 > 全局,05/09 登记在 reg.permissionMode),否则按
     // 会话级 > 全局解析(与续跑、恢复分级 agentRunPermissionMode 同一个解析器)。
     // provider 回合登记了 effectivePermissionMode()(回合中途在线程 chip 上收紧会被它看到),优先用它;其次是起回合时的快照。
-    const liveMode = reg && typeof reg.effectivePermissionMode === 'function' ? (() => { try { return reg.effectivePermissionMode(); } catch { return ''; } })() : (reg && reg.permissionMode);
-    const launchPermissionMode = PERMISSION_MODES.includes(liveMode) ? liveMode : resolvePermissionMode({ session, config });
+    // Claude Code / Kimi 的回合只登记起回合时的档:线程在那之后改严了,派出去的助手按严的来(改宽了不跟;回合自己带了档的不看线程的)。
+    const launchModeNow = () => {
+      const own = reg && typeof reg.effectivePermissionMode === 'function', live = own || !reg || reg.permissionModeFromRequest === true ? null : liveSessionPermissionMode(session.id);
+      const turn = own ? (() => { try { return reg.effectivePermissionMode(); } catch { return ''; } })() : (reg && reg.permissionMode);
+      const mode = PERMISSION_MODES.includes(turn) ? turn : resolvePermissionMode({ session, config });
+      return live && permissionModeStricter(live, mode) ? live : mode;
+    };
+    let launchPermissionMode = launchModeNow();
     // 代理模式 v2:事件只在【发起时的那个回合】仍是活回合时进它的流(回合结束后 run 继续跑,但不往关掉的 SSE
     // 写、也不串进后来的回合);run 自己的事件日志与 GET /api/agent-runs 始终是权威实时面。
     const onEvent = reg && reg.onEvent ? (evt => { try { ownerCheck(); } catch { return; } const live = activeChildren.get(sessionId); if (live === reg && live.onEvent) live.onEvent(evt); }) : () => {};
@@ -227,6 +233,7 @@ async function cliAgentLaunchService(body, { method = 'POST', trusted = false, o
     }
     const refused = await confirmNodeProviders(plan, session, config, launchPermissionMode, onEvent, undefined, { reg }); ownerCheck();
     if (refused) return (json(refused));
+    launchPermissionMode = launchModeNow();   // 上面可能停下来问过人
     // v1.4.4: a persisted DAG's node-count ceiling is agentWorkflowMaxNodes, NOT subagentMaxPerTurn (that's
     // an ad hoc, single-CHAT-TURN spawn_agent/orchestrate_agents fan-out budget — a 4-node default there
     // used to reject any real pipeline with 5+ nodes outright here, even though resuming the same run used
@@ -305,6 +312,10 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
       // No live UI stream to ask — fail closed.
       return (json({ behavior: 'deny', message: 'no active UI to prompt', requestId }));
     }
+    // Allowing hands this input back to be run. Without it there is nothing to show and nothing to hand back.
+    if (!body.input || typeof body.input !== 'object' || Array.isArray(body.input)) {
+      return (json({ behavior: 'deny', message: 'the input of this tool call did not arrive, so it was not allowed; make the call again', requestId }));
+    }
     // 审计 A② 后续(CLI 直挂面):toolLoadingMode:'full' 时桥接服务器(ACC 等)直接写进 --mcp-config,由 CLI 自己调,
     // 不经工作台的三个分发点 —— 唯一还能插手的地方就是这里:CLI 为 mcp__<server>__<tool> 来问权限时,按与分发点
     // 同一个 bridgedReadPathGate 判读路径,越界 / 内部数据 / 相对路径直接拒(不弹窗、不走授权书、不走 auto 短路)。
@@ -334,10 +345,17 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
         }
       }
     }
+    // Claude Code 自己的写文件工具:不许写的位置当场拒,工作文件夹外面的每一次都由人来答(03 cliWriteTarget)。
+    const writeTarget = CLI_WRITE_TOOLS.includes(String(body.toolName || '')) ? await cliWriteTarget(body.input, { session: reg.session, config }, 'cli_write') : {};
+    ownerCheck();
+    if (writeTarget.refusal) {
+      logEvent({ kind: 'permission_bridge_path_deny', sessionId, tool: String(body.toolName), code: writeTarget.refusal.code || '' });
+      return (json({ behavior: 'deny', message: writeTarget.refusal.error, requestId }));
+    }
     // v0.8-S4b: mirror the native path — carry tier + revertible so the popup renders the badge + the
     // revertibility line for CLI-bridge permission prompts too. The CLI reports its own tool names (Edit/
-    // Write/Bash/…); toolIsRevertible only matches the workbench file_* set, so a native CLI Edit shows
-    // 「无法自动撤销」(correct: CLI-native edits don't pass through toolCall → aren't journaled).
+    // Write/Bash/…, mcp__<server>__write_file) and runs them itself: nothing here stores the former content before the
+    // call. Whatever it asks about is therefore shown as 「无法自动撤销」, also when a connector's tool has a familiar name.
     // 第27波:CLI 桥授权书消耗点。命中直接 allow —— 连 permission_request 事件都不发(免弹窗静默放行)。工具名按 CLI
     // 弹窗实际显示的 Claude 名(Bash/Edit/Write)匹配,与签发卡片同名口径。范围外回落到下方正常弹窗。session 仅需 .id。
     const bridgeTier = Object.prototype.hasOwnProperty.call(CLI_TOOL_TIER, String(body.toolName || '')) ? CLI_TOOL_TIER[String(body.toolName)] : nativeToolTier(String(body.toolName || ''));   // CLI 报的是 Claude 名(Edit/Write/Bash),查 CLI 表;修前查原生表,一律落成 exec
@@ -350,7 +368,7 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
     const bridgeGate = nativeToolGate(bridgeMode, bridgeTier, String(body.toolName || ''), body.input || {});
     // auto 档的低风险动作在原生引擎里已经不弹窗了,CLI 桥必须同口径 —— 否则同一个「全自动」在两个引擎
     // 下行为不一致。只对 auto 档短路(其余档位一行不变:read/bypass 的既有落点仍走下面那条路)。
-    if (bridgeMode === 'auto' && bridgeGate === 'allow') {
+    if (bridgeMode === 'auto' && bridgeGate === 'allow' && !writeTarget.runs) {
       return (json({ behavior: 'allow', updatedInput: body.input || {} }));
     }
     // 对抗轮 P3(天花板对称):与 native 主 gate 对齐 —— 仅当工作台自身权限模式对该档判定为 'ask' 时才允许授权书降级。
@@ -362,9 +380,10 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
       // 裸 {behavior:'allow'} 会被 CLI 判 invalid_union 拒掉 → 回显原始输入。
       if (grantHit) return (json({ behavior: 'allow', updatedInput: body.input || {} }));
     }
-    ownerCheck(); reg.onEvent({ type: 'permission_request', requestId, toolName: body.toolName, input: body.input, tier: bridgeTier, revertible: toolIsRevertible(body.toolName), ...permissionExemptCategories(body.toolName, bridgeTier, body.input) });
+    const facts = { ...permissionCardFacts(body.toolName, bridgeTier, body.input), ...(writeTarget.alwaysAsk ? { alwaysAsk: true } : {}) };   // 为什么问(含「带着大段数据往外发」):与原生引擎同一份事实
+    ownerCheck(); reg.onEvent({ type: 'permission_request', requestId, toolName: body.toolName, input: body.input, tier: bridgeTier, revertible: false, ...facts });
     registerIntervention(sessionId, 'permission', requestId, {
-      toolName: String(body.toolName || ''), tier: bridgeTier, revertible: toolIsRevertible(body.toolName),
+      toolName: String(body.toolName || ''), tier: bridgeTier, revertible: false,
       input: body.input && typeof body.input === 'object' && !Array.isArray(body.input) ? body.input : {},
     });
     // 第27f波:CLI 桥超时→存档暂停(与 provider 路径对称)。仅【opt-in + 本会话处于无人值守 driverAuto 回合】才启用;
@@ -375,7 +394,7 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
     const decision = await new Promise(resolve => {
       // 128f-⑪:「等多久」问 04 的 permissionWaitMs(修前这一支只认 config,定时线程上的 CLI 引擎也是 120 s)。
       const baseMs = permissionWaitMs(sessionId, config, reg && reg.session);
-      const entry = { resolve, sessionId, timer: null, deadlineAt: Date.now() + baseMs };
+      const entry = { resolve, sessionId, timer: null, deadlineAt: Date.now() + baseMs, carriesData: facts.carriesData === true, alwaysAsk: facts.alwaysAsk === true };
       registerInterventionConsumer(entry, sessionId, { reg, owner: reg.executionOwner, assert: ownerCheck, isClosed, input: body.input, inputOf: () => body.input });
       const clearExpiredOwner = () => {
         if (ownerAlive()) return false;

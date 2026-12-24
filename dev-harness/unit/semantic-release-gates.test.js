@@ -166,8 +166,8 @@ test('3.1 release rejects pending gates and stale evidence while candidate 3.0 b
       packageQualification: write('final-packages.json', JSON.stringify(parts.packages)), regression: write('final-tests.json', JSON.stringify(parts.tests)) } };
     save();
   };
-  // 3.1.0 and 3.2.0, each with a decision, packages, a regression and notes of its own; nothing carries over.
-  for (current of ['3.1.0', '3.2.0']) {
+  // 3.1.0, 3.2.0 and 3.2.1, each with a decision, packages, a regression and notes of its own; nothing carries over.
+  for (current of ['3.1.0', '3.2.0', '3.2.1']) {
     saveFinal(); assert.deepEqual(check(root).acceptedExceptions, ['SR2']);
     const invalid = /exception is invalid/, unqualified = /SR8 preview or final/, unclean = /dirty, cancelled or of another version/, unsaid = /release notes that name the known limit/;
     for (const [change, expected] of [
@@ -206,7 +206,7 @@ test('3.1 release rejects pending gates and stale evidence while candidate 3.0 b
       [p => { p.decision.releaseNotes = write('elsewhere.md', 'SR2'); }, unsaid],
     ]) { saveFinal(change); assert.throws(() => check(root), expected, String(change)); }
     saveFinal(); write(notes(), 'SR2, reworded after the decision.\n'); assert.throws(() => check(root), unsaid);
-    for (const other of ['3.1.1', '3.1.10', '3.1.00', '3.1.0 ', '3.1.0+build', '3.2.1', '3.2.00', '3.2.0-rc.1', '3.3.0', '4.0.0']) {
+    for (const other of ['3.1.1', '3.1.10', '3.1.00', '3.1.0 ', '3.1.0+build', '3.2.2', '3.2.10', '3.2.00', '3.2.0-rc.1', '3.3.0', '4.0.0']) {
       saveFinal(() => {}, other); assert.throws(() => check(root), invalid, other);
     }
     // The search limit is all that was accepted: automatic memory and every other gate has to pass.
@@ -214,9 +214,10 @@ test('3.1 release rejects pending gates and stale evidence while candidate 3.0 b
       saveFinal(); gate.status = 'failed'; save();
       assert.throws(() => check(root), new RegExp(gate.id + ' is not accepted')); gate.status = 'pass';
     }
-    const before = current === '3.1.0' ? '3.2.0' : '3.1.0';
-    saveFinal(p => { p.decision.version = before; }); assert.throws(() => check(root), invalid);
-    saveFinal(p => { p.decision.releaseNotes = write(notes(before), 'SR2'); }); assert.throws(() => check(root), unsaid);
+    for (const before of ['3.1.0', '3.2.0', '3.2.1'].filter(version => version !== current)) {
+      saveFinal(p => { p.decision.version = before; }); assert.throws(() => check(root), invalid);
+      saveFinal(p => { p.decision.releaseNotes = write(notes(before), 'SR2'); }); assert.throws(() => check(root), unsaid);
+    }
   }
   current = '3.1.0';
   saveFinal(); data.gates[7].status = 'waived'; data.gates[7].waiver = write('sr8-waiver.json', JSON.stringify({ ...waiver, version: '3.1.0' })); save();

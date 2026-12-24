@@ -4,7 +4,7 @@
 // helper never calls that constructed window a production cold-worker crash.
 const fs = require('node:fs'), path = require('node:path'), cp = require('node:child_process'), assert = require('node:assert/strict');
 const core = require('./work-data-production-upload-core'), upload = require('../work-data-production-upload.e2e');
-const { createProcesses, createStrictStop } = require('./work-data-production-upload-process');
+const { createProcesses, createStrictStop } = require('./windows-owned-processes');
 const { snapshotProcessTable, ownDescendants } = require('./kill-own-tree');
 const {publishJsonOnce,markerFailure}=require('./work-data-fixture-marker');
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -15,7 +15,7 @@ function safeProducerError(error) {
   let errorName='UnknownError',stack='';
   try{if(['Error','SyntaxError','AssertionError','TypeError','RangeError'].includes(error?.name))errorName=error.name;}catch{}
   try{if(typeof error?.stack==='string')stack=error.stack;}catch{}
-  const frames=stack.split(/\r?\n/).filter(line=>/^\s*at /.test(line)).map(line=>/(?:[\\/()]|^)(work-data-owned-claim-fixture\.js|work-data-completed-intent-recovery\.e2e\.js|work-data-production-restore\.e2e\.js|work-data-production-upload-process\.js):(\d+):(\d+)\)?$/.exec(line))
+  const frames=stack.split(/\r?\n/).filter(line=>/^\s*at /.test(line)).map(line=>/(?:[\\/()]|^)(work-data-owned-claim-fixture\.js|work-data-completed-intent-recovery\.e2e\.js|work-data-production-restore\.e2e\.js|windows-owned-processes\.js):(\d+):(\d+)\)?$/.exec(line))
     .filter(Boolean).slice(0,4).map(frame=>({file:frame[1],line:Number(frame[2]),column:Number(frame[3])}));
   return {errorName,frames,marker:markerFailure(error)};
 }

@@ -165,6 +165,7 @@
   "changes.openingExternal": "正在打开…",
   "changes.openTurnExternalDiff": "本机查看本轮",
   "changes.localEditor": "本机编辑器",
+  "changes.keptCopies": "撤销拿走的内容留了一份，在这个文件夹里：{{place}}",
   "changes.revert": "撤销",
   "changes.revert.confirm": "撤销对“{{path}}”的修改？它会恢复到这一轮改动前的内容，当前内容会被覆盖。",
   "changes.revert.confirm.create": "“{{path}}”是这一轮新建的。撤销会把它删除，删除后不能再找回。",
@@ -264,6 +265,10 @@
   "chat.rewindToast": "已回溯,删除 {{removed}} 条消息",
   "chat.rewindToastFailed": " · {{failed}} 个未能撤销",
   "chat.rewindToastFiles": " · 撤销 {{reverted}} 个文件",
+  "chat.rewindFilesLost.one": "{{count}} 个文件不能完全恢复到这条消息之前的样子：有的轮次没有留下改动前的内容（最多保留最近 20 个改过文件的轮次）。",
+  "chat.rewindFilesLost.other": "{{count}} 个文件不能完全恢复到这条消息之前的样子：有的轮次没有留下改动前的内容（最多保留最近 20 个改过文件的轮次）。",
+  "chat.rewindToastLost.one": " · {{count}} 个文件没能完全恢复",
+  "chat.rewindToastLost.other": " · {{count}} 个文件没能完全恢复",
   "chat.rewinding": "回溯中…",
   "chat.saveMemoryBtn": "存为记忆",
   "chat.send": "发送",
@@ -272,6 +277,8 @@
   "chat.agentWake.other": "后台任务已完成（{{n}} 个），工作台已自动唤醒本对话，把结果交给模型继续处理",
   "chat.notSent": "这句话没有发出去。",
   "chat.sentUnknown": "连接断了，不知道这句话有没有发出去。先看看线程里有没有，再决定要不要重发。",
+  "chat.sentChecking": "还不知道这句话有没有发出去，会自己核对：没有发出去的，会放回输入框。",
+  "chat.broughtBack": "有一句话没有发出去，已经放回输入框。",
   "chat.stopTooLate": "停得晚了一点，它已经开始做了。再按一次停止。",
   "chat.buttonNotSentElsewhere": "给「{{title}}」的那句话没有发出去。{{reason}}",
   "chat.notSentElsewhere": "给「{{title}}」的那句话没有发出去，留在它的输入框里。{{reason}}",
@@ -386,6 +393,22 @@
   "error.api.pathNotAbsolute": "文件路径必须是绝对路径",
   "error.api.pathRequired": "请提供文件路径",
   "error.api.questionDeliveryFailed": "选择暂未送达，请重试",
+  "error.api.valueInvalid": "「{{field}}」填得不对：{{need}}。还没有交出去，改好再交。",
+  "error.need.required": "这一项要填",
+  "error.need.choice": "要从给出的选项里选",
+  "error.need.number": "要填一个数字",
+  "error.need.integer": "要填一个整数",
+  "error.need.min": "不能小于 {{limit}}",
+  "error.need.max": "不能大于 {{limit}}",
+  "error.need.minLength": "至少要 {{limit}} 个字",
+  "error.need.maxLength": "最多 {{limit}} 个字",
+  "error.need.pattern": "格式和要求的不一样（要求：{{limit}}）",
+  "error.need.email": "要填一个邮箱地址，例如 name@example.com",
+  "error.need.uri": "要填完整的网址，例如 https://example.com",
+  "error.need.date": "要填一个日期，例如 2026-01-31",
+  "error.need.datetime": "要填日期和时间，例如 2026-01-31T18:00:00",
+  "error.need.minItems": "至少选 {{limit}} 项",
+  "error.need.maxItems": "最多选 {{limit}} 项",
   "error.api.questionNotPending": "这个问题已结束或已被回答",
   "error.api.requestFailed": "请求失败。",
   "error.api.routeNotFound": "请求的接口不存在",
@@ -403,6 +426,8 @@
   "error.cliMissing.description": "推荐直接配置 API 引擎，无需安装 {{engine}} 即可开始。",
   "error.cliMissing.title": "未找到 {{engine}}",
   "error.generic.description": "操作未能完成，请检查信息后重试。",
+  "error.answerNotSaved": "回答没能存进对话",
+  "error.answerNotSaved.next": "另一个程序(例如备份、同步或杀毒软件)一直开着这条对话的文件，也可能是磁盘满了。回答还在屏幕上，请先把它复制下来，再关掉那个程序或腾出空间；重新打开对话后它就不在了。这一轮做过的事都已经做了，接着做之前请先核对。",
   "error.generic.title": "出现了一个问题",
   "error.idleTimeout": "回合空闲超时，已中止",
   "error.networkDown": "网络不可用（当前离线）",
@@ -731,7 +756,7 @@
   "navigation.uiMode.simple": "界面：精简",
   "navigation.workbench": "工作台",
   "onboarding.description": "第一步：选一个工作文件夹，然后描述你要做的事。",
-  "onboarding.drop.description": "选一个文件夹作为 AI 的工作区：它在这里面干活，改文件只改这里面的",
+  "onboarding.drop.description": "选一个文件夹作为 AI 的工作区，它在这里面干活。智能自动和全自动下，它也能改别处的文件。",
   "onboarding.drop.title": "把文件夹拖进来，或点击选择",
   "onboarding.engine.advancedClaude": "高级：我有 Agent CLI",
   "onboarding.engine.configureClaude": "配置 Agent CLI →",
@@ -858,7 +883,7 @@
   "onboarding.wizard.validate.urlSpace": "接口地址里不能有空格",
   "onboarding.wizard.workspace.choose": "选择文件夹",
   "onboarding.wizard.workspace.current": "当前：{{path}}",
-  "onboarding.wizard.workspace.hint": "AI 只在这个文件夹里干活，随时可换。",
+  "onboarding.wizard.workspace.hint": "AI 在这个文件夹里干活，随时可换。",
   "onboarding.wizard.workspace.none": "还没有选择文件夹",
   "onboarding.wizard.workspace.homeWarning": "现在的工作文件夹是你整个用户目录：AI 能读、改、在里面跑命令的范围太大了。建议换成一个专用文件夹。",
   "onboarding.wizard.workspace.homeRemoved": "已把整个用户目录（{{path}}）从工作区清单里拿掉。需要的话可以在设置的「工作区权限」里加回来。",
@@ -960,6 +985,7 @@
   "permission.plain.command": "在终端里运行这条命令：",
   "permission.plain.script": "运行一段 {{language}} 脚本：",
   "permission.plain.download": "从 {{url}} 下载，存成「{{file}}」",
+  "permission.plain.valuesUnknown": "{{verb}}：Kimi Code 没有说明这一步的具体内容",
   "permission.plain.onFile": "{{verb}}：「{{file}}」",
   "permission.plain.more": "……还有 {{count}} 行",
   "permission.plain.folder": "在文件夹：{{folder}}",
@@ -1020,6 +1046,7 @@
   "playbook.reuse.editCopy": "复制并修改规则",
   "playbook.reuse.noSources": "没有可供选择的成果，请先完成任务并打开其成果记录。",
   "playbook.reuse.changed": "这份成果已变化或超过提炼范围，请重新打开并选择。",
+  "draft.threadServiceGone": "这条线程用的模型服务已经不在设置里。先给这条线程选一个模型，再起草。",
   "playbook.reuse.providerRequired": "起草需要在设置中启用可用的模型服务商。当前没有可用端点，不会调用 CLI 代替起草。",
   "playbook.create.draftFailed": "起草失败：{{reason}}",
   "playbook.create.drafting": "起草中…",
@@ -1348,7 +1375,7 @@
   "settings.workspacePerm.title": "工作区权限",
   "settings.workspacePerm.add": "添加工作区",
   "settings.workspacePerm.allowOutside": "允许工作区外读写",
-  "settings.workspacePerm.hint": "工作区按优先级排序（首项为默认工作区）；每个工作区可单独开关读/写/执行权限。",
+  "settings.workspacePerm.hint": "工作区按优先级排序（首项为默认工作区）；每个工作区可单独开关读/写/执行权限。「写」关着的文件夹，智能自动不会用文件工具去改，桌面控制的也不会；但线程自己就在这个文件夹里工作时仍会改。用「每步都问」或「改文件不问」时，你同意过的改动照样写进去；如果它在另一个「写」开着的文件夹里，或者勾了「允许工作区外读写」，「改文件不问」不问你就会改。全自动、终端命令、其他连接器和 Claude Code 自带的工具不受「写」限制。",
   "settings.workspacePerm.empty": "尚未添加工作区",
   "settings.workspacePerm.read": "读",
   "settings.workspacePerm.write": "写",
@@ -1418,7 +1445,8 @@
   "settings.limits.tab": "用量与限额",
   "settings.limits.hint": "花多少、跑多少、同时跑几条，都在这一页；改了就生效。",
   "settings.limits.spendTitle": "花费",
-  "settings.limits.usdNote": "这两条每日上限按美元（USD）计，与上面月度预算选的币种无关。",
+  "settings.limits.usdNote": "这两条每日上限按「用量」里记下的花费算，每种货币分开算：填 50，就是人民币花到 50、美元花到 50 时各自停下。",
+  "settings.limits.stewardOnly": "这一项只在管家打开时起作用，管家现在关着。",
   "settings.limits.turnsTitle": "回合",
   "settings.limits.parallelTitle": "并发",
   "settings.limits.workflowTitle": "工作流与时限",
@@ -1543,7 +1571,7 @@
   "migration.ref.remove": "新版里没有对应文件：移除这一条",
   "migration.ref.manual": "请在设置里手动改（这一项不自动改写）",
   "migration.recycle.title": "把老版本移到回收站？",
-  "migration.recycle.body": "如意 {{version}}（{{root}}）会被移进系统回收站，需要时可以从回收站还原。数据（线程、记忆、设置）不在安装包里，不受影响。",
+  "migration.recycle.body": "整个文件夹 {{root}}（如意 {{version}}）会连同里面的所有内容移进系统回收站，需要时可以从回收站还原。数据（线程、记忆、设置）不在里面。如意只检查两件事：里面有没有你在用的工作文件夹，最外层有没有不属于安装包的内容；有就不移动，并告诉你是哪些。更里面的文件夹不检查，如果你往里面放过自己的文件，请先打开看一下。",
   "migration.toast.saved": "已保存",
   "migration.toast.imported": "已导入",
   "migration.toast.importedCount.one": "已导入 {{count}} 项",
@@ -1560,6 +1588,9 @@
   "migration.error.current_package": "这是正在使用的版本，不能移走。",
   "migration.error.contains_data": "这个目录里装着如意的数据，不能移走。",
   "migration.error.contains_home": "这个目录包含你的用户目录，不能移走。",
+  "migration.error.contains_workspace": "没有移动：这个版本的文件夹里有正在用的文件夹 {{folder}}（工作文件夹、线程的文件夹或数据）。请先把它移到别处，再在如意里改选新的位置。",
+  "migration.error.unknown_entries": "没有移动：这个版本的文件夹里有不属于安装包的内容：{{names}}。它们可能是你的，请先移到别处。",
+  "migration.error.no_recycle_bin": "没有移动：没能确认这个磁盘有回收站（网络盘和可移动磁盘没有，移过去就是永久删除）。不需要这个版本的话，请自己删除它的文件夹。",
   "migration.error.not_an_old_package": "这不是检测到的老版本安装包。",
   "migration.error.running": "这个版本还在运行，请先关掉它。",
   "migration.error.referenced": "还有配置指着这个版本，请先「全部改到新版」。",
@@ -1594,7 +1625,7 @@
   "settings.modelDiscovery": "模型清单发现",
   "settings.monthlyBudget.amount": "每月预算金额",
   "settings.monthlyBudget.amountPlaceholder": "如 200（留空 = 不设）",
-  "settings.monthlyBudget.hint": "设置每月成本上限后，「用量」页签会显示进度；超出时给一条不阻断的软提示。留空 = 不设预算。金额只作估算参照，非实际扣费。",
+  "settings.monthlyBudget.hint": "设置每月成本上限后，「用量」页签会显示进度；超出时给一条不阻断的软提示。只计所选币种的费用，别的币种不换算、不计入。留空 = 不设预算。金额只作估算参照，非实际扣费。",
   "settings.monthlyBudget.title": "月度成本预算（可选）",
   "settings.network": "联网搜索",
   "settings.network.hint": "配置后 AI 可以联网搜索；断网时自动读本地缓存。",
@@ -1866,7 +1897,7 @@
   "status.claudeMissing": "未找到 Claude CLI（点设置配置）",
   "status.agentCliMissing": "未找到 {{engine}}（请在设置的 Agent CLI 页配置）",
   "status.connecting": "正在连接本地服务…",
-  "startNotice.portFallback": "已改用端口 {{actual}}（原来的 {{requested}} 被别的程序占着）。功能不受影响。",
+  "startNotice.portFallback": "已改用端口 {{actual}}（原来的 {{requested}} 被别的程序占着，或被 Windows 保留）。",
   "startNotice.error.portUnavailable": "上次启动没能开起来：这台电脑上连着的十个端口都被别的程序占着。",
   "startNotice.error.dataDirUnwritable": "上次启动没能开起来：如意的数据文件夹写不进去。",
   "startNotice.error.startupFailed": "上次启动没能开起来。",
@@ -1964,6 +1995,7 @@
   "toast.rewindStopTurn": "请先停止当前回合再回溯",
   "toast.roleSaveFail": "角色保存失败：{{p1}}",
   "toast.roleSaved": "Agent 角色已保存",
+  "toast.rolesNotLoaded": "还没有读到当前项目的角色，所以没有保存。请先点「刷新」，再改一次。",
   "toast.rolesLoadFail": "角色库加载失败：{{p1}}",
   "toast.rollbackDone": "已回撤：{{p1}}",
   "toast.rollbackFail": "回撤失败：{{p1}}",
@@ -4085,8 +4117,8 @@
   "tools.verb.web_search": "联网搜索",
   "tools.verb.workbench_self_status": "查看工作台状态",
   "usage.budget": "预算",
-  "usage.budget.over": "本月已用约 {{spent}} / 预算 {{budget}}，超出约 {{over}}（估算）",
-  "usage.budget.progress": "本月预算：约 {{spent}} / {{budget}} · {{percent}}%（估算）",
+  "usage.budget.over": "本月已用（只计这个币种）约 {{spent}} / 预算 {{budget}}，超出约 {{over}}（估算）",
+  "usage.budget.progress": "本月预算（只计这个币种）：约 {{spent}} / {{budget}} · {{percent}}%（估算）",
   "usage.budget.unlimited": "本月已用约 {{spent}}（未设预算上限）",
   "usage.context": "上下文用量",
   "usage.cost.estimate": "成本估算",
@@ -4529,6 +4561,7 @@
   "common.noChange": "(内容未变化)",
   "common.none": "（暂无）",
   "common.custom": "自定义",
+  "workflow.deleteUnmergedConfirm": "这些助手的改动还没有合进项目：{{helpers}}。删除记录会把这些改动一起删掉，不能恢复。仍要删除？",
   "workflow.deleteConfirm": "删除这条 Agent 工作流记录？",
   "workflow.canvas.quickSelect": "快速选择节点",
   "workflow.canvas.arrowStartAdjusted": "已调整箭头起点",
@@ -4862,7 +4895,7 @@
   "settings.mcp.cat.startup": "进程启动失败 —— 检查命令路径是否正确",
   "settings.mcp.cat.network": "网络无法连接 —— 检查地址与网络",
   "settings.mcp.cat.timeout": "连接超时",
-  "settings.mcp.cat.security": "被安全策略拦截（内网或非法地址）",
+  "settings.mcp.cat.security": "被安全规则拦下（内网地址、无效的地址，或者不是连接器自己的地址）",
   "settings.mcp.cat.toolRegistration": "工具列表获取失败",
   "settings.mcp.cat.protocol": "协议握手失败（对方可能不是 MCP 服务）",
   "settings.mcp.cat.unknown": "未知错误",
@@ -4980,6 +5013,10 @@
   ,"turnActivity.waiting.someTool": "这个操作"
   ,"turnActivity.waiting.plan": "计划等你批准"
   ,"turnActivity.waiting.question": "有问题等你回答"
+  ,"turnActivity.waiting.budget": "今天的花费或这一小时的回合数到了上限。在「设置 → 用量与限额」调高，马上继续"
+  ,"turnActivity.waiting.budgetCost": "今天全部线程已花 {{p1}}，到了每日上限 {{p2}}。在「设置 → 用量与限额」调高，马上继续；不调就等到明天"
+  ,"turnActivity.waiting.budgetTurns": "这一小时全部线程已跑 {{p1}} 个回合，到了上限 {{p2}}。在「设置 → 用量与限额」调高，马上继续"
+  ,"turnActivity.waiting.slot": "同时在跑的线程到了上限，有一条跑完就轮到它。上限在「设置 → 用量与限额」"
   ,"turnActivity.waiting.resource": "等待资源：{{p1}}"
   ,"turnActivity.waiting.resourceBlocked": "等待资源：{{p1}}；被 {{p2}} 占着"
   ,"turnActivity.waiting.turn": "等着用「{{p1}}」：{{p2}}正在用，轮到就继续"
@@ -5261,8 +5298,10 @@
   ,"stewardShell.drawer.resume": "继续"
   ,"stewardShell.drawer.stop": "停止"
   ,"stewardShell.drawer.rewindAll": "整单回退"
-  ,"stewardShell.drawer.rewindConfirm": "整单回退会把这条线程退回到第一句话之前，并撤销这期间改过的文件。要退吗？"
+  ,"stewardShell.drawer.rewindConfirm": "整单回退会把这条线程退回到第一句话之前，并撤销这期间改过的文件。文件最多撤到最近 20 个改过文件的轮次，更早的改动撤不回。要退吗？"
   ,"stewardShell.drawer.rewindDone": "已整单回退。"
+  ,"stewardShell.drawer.rewindDonePartly": "已整单回退，但有 {{count}} 个文件没能完全恢复。"
+  ,"stewardShell.drawer.rewindLeftFiles": "没有完全恢复的是：{{names}}"
   ,"stewardShell.drawer.rewindNoTarget": "这条线程还没有可回退的回合。"
   ,"stewardShell.drawer.threadSwitchedCancelled": "确认期间你切换了线程，这次操作已取消，没有动任何东西。"
   ,"stewardShell.drawer.noPausableRun": "这条线程没有可暂停的编排运行。"
@@ -5281,6 +5320,7 @@
   ,"stewardShell.drawer.reply.continue": "继续"
   ,"stewardShell.drawer.reply.otherWay": "换个法子"
   ,"stewardShell.drawer.reply.holdOn": "先停一下"
+  ,"stewardShell.drawer.reply.inWindow": "在窗口里回答"
   ,"stewardShell.chips.permission": "权限"
   ,"stewardShell.chips.model": "模型"
   ,"stewardShell.chips.engine": "引擎"
@@ -5316,7 +5356,7 @@
   ,"stewardShell.permission.confirm1": "它可以在你不在的时候改文件、跑命令。"
   ,"stewardShell.permission.confirm2": "如意会替你答复它的提问。"
   ,"stewardShell.permission.confirm3": "永久豁免的动作仍会停下来：支付、关机格式化、改系统设置、发邮件，以及拼接、编码出来看不出真实意图的命令，永远等你按；删文件、按名字关程序、装卸软件、推送、对外请求管家可按规则写明理由替你批，读过网页后不替你推送或外发。"
-  ,"stewardShell.permission.confirm4": "每个动作都记账，可以撤销。"
+  ,"stewardShell.permission.confirm4": "每个动作都记账；文件改动一般可以撤销，命令、对外发送和桌面操作撤销不了。"
   ,"stewardShell.permission.confirm5": "停机键一直在，随时能按。"
   ,"stewardShell.permission.confirmCancel": "先不要"
   ,"stewardShell.permission.confirmOk": "就用智能自动"
@@ -5379,12 +5419,12 @@
   ,"settings.steward.pollSeconds": "多久看一次收件箱（秒）"
   ,"settings.steward.visitIdle": "多久没动算一次新到访（分钟）"
   ,"settings.steward.maxTurnsPerHour": "管家每小时最多跑几个回合"
-  ,"settings.steward.maxCostPerDay": "管家每天最多花（USD）"
+  ,"settings.steward.maxCostPerDay": "管家每天最多花"
   ,"settings.steward.workspaceParallel": "允许同一工作区的服务商线程并行"
   ,"settings.steward.workspaceParallelHint": "独立文件可并行处理，同文件写入和脚本执行仍会排队。服务商班组可并行，CLI 仍独占工作区。关闭后新回合按工作区排队。"
   ,"settings.steward.maxParallelThreads": "同时最多跑几条线程"
   ,"settings.steward.globalMaxTurnsPerHour": "全部线程每小时最多几个回合"
-  ,"settings.steward.globalMaxCostPerDay": "全部线程每天最多花（USD）"
+  ,"settings.steward.globalMaxCostPerDay": "全部线程每天最多花"
   ,"settings.steward.threadBrief": "自动给每条线程起名字"
   ,"settings.steward.threadBriefHint": "每开一条新线程，用管家的端点花一次小额调用生成一个短名字和一句概括，代替把你的整段原话当标题。工作台视角的线程列表和搜索结果也用它。原话不会被改写（悬停仍看得到全文）。"
   ,"settings.steward.retention": "和管家的对话保留多久"
@@ -5719,6 +5759,7 @@
   ,"composer.voice.errorShort": "未成功"
   ,"composer.voice.error.denied": "没有拿到麦克风权限，输入框没有改动"
   ,"composer.voice.error.noDevice": "没有找到可用的麦克风，输入框没有改动"
+  ,"composer.voice.error.micGone": "麦克风断开了，录音已结束。已经认出来的字在输入框里"
   ,"composer.voice.error.mic": "麦克风没能打开，输入框没有改动"
   ,"composer.voice.error.notConfigured": "语音识别还没配置好，输入框没有改动"
   ,"composer.voice.error.componentWaiting": "语音识别组件在等更新，现在不能用。请在「设置 → 扩展组件」里看先更新哪一个。"
@@ -5794,6 +5835,7 @@
   ,"stewardShell.chat.errFolder": "这个文件夹不在你的工作区里，没有改动。"
   ,"stewardShell.chat.errAlreadySent": "这句话已经送到了，没有再发一遍。"
   ,"stewardShell.chat.errUnsureSent": "不确定这句话有没有送到，请先到线程里看看。"
+  ,"stewardShell.chat.errChooseOnCard": "它在等一个选择，要在它的卡片上选。这句话没有发出去。"
   ,"stewardShell.chat.errNotRunning": "它现在没有在运行，这一步用不上。"
   ,"stewardShell.chat.errNoChange": "现在就是这样，没有改动。"
   ,"stewardShell.chat.errVetoed": "这条你否决过，没有再记下来。"
@@ -5959,7 +6001,7 @@
   ,"settings.catalog.taskPool.auto-capped": "自动批准，有上限"
   ,"settings.catalog.taskPool.off": "不允许加任务"
   ,"settings.catalog.stewardWorkspaceRoot.placeholder": "例如 D:\\Ruyi"
-  ,"settings.catalog.capabilityProbeUrl.placeholder": "留空 = 探测当前服务商地址"
+  ,"settings.catalog.capabilityProbeUrl.placeholder": "留空 = 探测服务商地址、百度和必应"
   ,"settings.catalog.theme": "界面主题"
   ,"settings.catalog.theme.hint": "跟随系统会随 Windows 的深浅色自动切换；顶栏齿轮菜单里也能切。"
   ,"settings.catalog.appendSystemPrompt": "给每条线程的话"
@@ -6023,7 +6065,7 @@
   ,"settings.catalog.searchBackend.fallbackToBuiltin": "搜索服务失败时改用内置搜索"
   ,"settings.catalog.searchBackend.fallbackToBuiltin.hint": "你配的搜索服务出错时，退回公网的内置免费搜索。注意：查询词会发到公网。"
   ,"settings.catalog.capabilityProbeUrl": "联网探测地址"
-  ,"settings.catalog.capabilityProbeUrl.hint": "检测「能不能上网」时访问的地址，适合内网环境改成内网地址。"
+  ,"settings.catalog.capabilityProbeUrl.hint": "检测「能不能上网」时访问的地址。留空时访问当前服务商地址（本机和局域网地址除外）、www.baidu.com 和 cn.bing.com；填了就只访问这一个，内网环境可填内网地址。"
   ,"settings.catalog.includeWorkbenchMcp": "把如意的工具提供给命令行引擎"
   ,"settings.catalog.includeWorkbenchMcp.hint": "Claude Code、Kimi Code 通过 MCP 用上如意的文件、搜索、桌面等工具。关掉后它们只用自己的工具。"
   ,"settings.catalog.enableMcpDropIn": "自动发现放进 mcp 文件夹的连接器"
@@ -6104,6 +6146,8 @@
   ,"settings.advanced.sectionTools": "工具与摘要"
   ,"settings.advanced.sectionVersion": "版本"
   ,"settings.update.sectionInstall": "安装更新包"
+  ,"settings.update.sha256Hint": "只使用官方下载页上的更新包，应用前请把上面的 SHA-256 与下载页上的值比对。"
+  ,"error.code.overlayToolMissing": "如意的程序文件夹里缺少更新工具（tools 文件夹中的 Manage-Overlay.ps1），不能预检、应用或回滚更新。请重新解压完整安装包，你的数据不受影响。"
   ,"settings.update.sectionHistory": "回滚与记录"
   ,"settings.agentCli.sectionEngine": "命令行引擎"
   ,"settings.agentCli.sectionLegacyThinking": "老模型思考选项（专家）"
@@ -6243,7 +6287,7 @@
   ,"stewardShell.askYou.permission": "等你放行:{{what}}"
   ,"stewardShell.askYou.permissionTarget": "{{verb}}「{{name}}」"
 ,"stewardShell.chat.newConversation": "新对话"
-,"stewardShell.chat.newConversationDone": "已开始新对话，旧聊天已归档，对话上下文已清空。"
+,"stewardShell.chat.newConversationDone": "已开始新对话，对话上下文已清空。旧聊天已存下来，但目前还不能在应用里打开。"
 ,"stewardShell.chat.newConversationFailed": "新对话未能完成，请稍后重试。"
   ,"workflow.overview.completed": "已完成 {{done}} / {{total}} 位成员"
   ,"workflow.overview.selectMember": "定位成员…"
@@ -7462,6 +7506,8 @@
   ,"workflow.isolation.interrupted": "中途停下了，改动还没有进项目。"
   ,"workflow.isolation.failed": "没有做完。没进项目的改动：{{count}} 个。"
   ,"workflow.isolation.error": "合并时出错，改动还没有进项目：{{error}}"
+  ,"workflow.isolation.redirected": "没有合进项目：这份副本里的 .git 文件被改过，Git 会改从别的位置取数据和设置。副本里的文件都还在，可以打开文件夹自己取用，或者丢弃。"
+  ,"workflow.isolation.unreachable": "没有合进项目：现在连不上项目的 Git 数据。项目可能改了名、挪了位置，或者所在的盘没有连上。副本里的文件都还在；项目回到原处后再合一次。"
   ,"workflow.isolation.ready": "改了 {{count}} 个文件，等你决定要不要合进项目。"
   ,"workflow.isolation.applied": "改动已合进项目。"
   ,"workflow.isolation.discarded": "改动已丢弃。"
@@ -7523,6 +7569,8 @@
   ,"error.code.agentFolderRunning": "这个助手还在运行，等它停下再试。"
   ,"error.code.agentFolderGone": "这个助手的文件夹已经不在了。"
   ,"error.code.agentFolderIncomplete": "这个助手的文件夹不完整：备份或转换数据的时候，里面有文件没读到。合进项目可能会删掉项目里的文件，所以没有合。卡片上的「打开文件夹」能看到它写过的内容。"
+  ,"error.code.agentFolderRedirected": "这份副本里的 .git 文件被改过，Git 会改从别的位置取数据和设置，所以什么也没有合进项目。副本里的文件都还在：可以用卡片上的「打开文件夹」自己取用，或者丢弃。"
+  ,"error.code.agentFolderUnreachable": "现在连不上项目的 Git 数据，所以什么也没有合进项目。项目可能改了名、挪了位置，或者所在的盘没有连上。副本里的文件都还在；项目回到原处后再合一次。"
   ,"error.code.agentFolderOpenFailed": "打不开这个文件夹，它可能已经被移走或删除。"
   ,"error.turn.key.title": "{{provider}} 不认这把密钥"
   ,"error.turn.key.next": "密钥可能填错或过期，也可能没有用这个模型的权限。换一把，再重试。"
@@ -7696,7 +7744,7 @@
   ,"dataBackup.done.lockedHere": "保存的模型密钥或机器人密钥锁在原来的 Windows 账户，这里打不开，已经放到 {{folder}} 文件夹。请重新填写密钥。"
   ,"dataBackup.done.keysMissing": "模型密钥或机器人密钥没能放进这个备份。在这台电脑上恢复没有影响；换电脑以后要重新填写。"
   ,"dataBackup.done.keysHere": "模型密钥或机器人密钥锁在这个 Windows 账户里。换电脑或重装系统以后恢复这个备份，要重新填写；用口令保护的备份会把它们带上。"
-  ,"dataBackup.done.paused": "定时任务和机器人已停用，切换后可以在设置里打开。"
+  ,"dataBackup.done.paused": "定时任务和机器人已停用，切换后可以在设置里打开。备份之后到点的任务不会补跑；时间已过的一次性任务不再执行，仍需要的话请重新设置。"
   ,"dataBackup.done.outside": "项目文件夹、Claude Code 和 Kimi Code 自己的记录不在备份里；其他程序里登记的如意连接要重新登记。"
   ,"dataBackup.done.move": "完成，{{files}} 个文件全部核对过。数据现在在 {{target}}。"
   ,"dataBackup.done.moveGaps": "做完了，但有缺口：{{files}} 个文件核对过。数据在 {{target}}。"
@@ -7848,4 +7896,8 @@
   ,"settings.toolbox.rules.licenceWeights": "模型许可：{{licences}}。"
   ,"settings.toolbox.rules.licenceUnknown": "它没有写明许可。"
   ,"settings.toolbox.rules.faults": "登记里有写得不对、没有生效的地方：{{fields}}。"
+  ,"error.code.storageReadFailed": "现在读不了 {{file}}，可能有别的程序正开着它。这一步没有完成，这个文件也没有改动；请过一会儿再试。"
+  ,"error.code.storageFileDamaged": "{{file}} 里有写错的地方，读不懂。为了不盖掉里面原有的内容，没有保存；请先改好这个文件，再保存一次。"
+  ,"error.code.storageDeleteFailed": "删不掉 {{file}}，可能有别的程序正开着它。请先关掉那个程序，再删一次。"
+  ,"error.code.skillsListUnreadable": "技能列表现在读不出来，这条线程选的技能没有改动；请过一会儿再试。"
 }

@@ -7,7 +7,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { actionCommand } = require('./journey-contract.cjs');
 const sha = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
-const counts = fx => ({ model: fx.model.requests.length, outbound: fx.outbound.length, tokenRequests: fx.tokenRequests.length });
+const counts = fx => ({ model: fx.model.asked().length, outbound: fx.outbound.length, tokenRequests: fx.tokenRequests.length });
 
 function assertOfferStillLive(offer, observedAt) {
   assert.equal(typeof offer.expiresAt, 'string', 'original offer deadline required');

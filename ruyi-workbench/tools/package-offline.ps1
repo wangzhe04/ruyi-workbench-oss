@@ -311,6 +311,8 @@ New-Item -ItemType Directory -Force -Path (Join-Path $stage "tools") | Out-Null
 Copy-Item -LiteralPath (Join-Path $root "Motion-Studio.cmd") -Destination (Join-Path $stage "Motion-Studio.cmd") -Force
 Copy-Item -LiteralPath (Join-Path $root "tools\motion-studio.js") -Destination (Join-Path $stage "tools\motion-studio.js") -Force
 Copy-Item -LiteralPath (Join-Path $root "tools\external-bot-gateway.js") -Destination (Join-Path $stage "tools\external-bot-gateway.js") -Force
+# The update center (app/src/13c) starts this copy only, never the one inside an update ZIP.
+Copy-Item -LiteralPath (Join-Path $root "tools\Manage-Overlay.ps1") -Destination (Join-Path $stage "tools\Manage-Overlay.ps1") -Force
 
 # Optional vendor payloads. The whole app/ tree copy above already carries them for EVERY variant
 # (slim and full alike); this block only checks and reports:
@@ -616,7 +618,8 @@ echo Do not run Start-Workbench.cmd from inside the ZIP preview.
 echo Right-click the downloaded ZIP, choose "Extract All", and then run
 echo Start-Workbench.cmd from the extracted folder.
 echo.
-echo Recommended location: C:\Ruyi
+echo Recommended location: "%USERPROFILE%\RuyiApp"
+echo Not directly below C:\ - other users of this computer can change files there.
 echo Avoid deep OneDrive/Desktop paths. Never choose "Skip" during extraction.
 echo See README-START-HERE.txt for Chinese and English instructions.
 echo.

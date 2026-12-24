@@ -78,7 +78,7 @@ function loadProductTarget(harness){
   const row=tree.files.find(r=>norm(r.file)===norm(captured.row.file));
   a.ok(row,'assembled input missing from source inventory');samePinned(row,captured.row);
  }
- const helperNames=['lib/self-isolate-home.js','lib/fixture-home.js','lib/fixture-home-guard.js','lib/release-checks.js','lib/kill-own-tree.js','lib/harness.js','free-port.js','lib/work-data-production-upload-core.js','lib/work-data-production-upload-process.js','work-data-production-upload.e2e.js','work-data-production-maintenance.e2e.js','work-data-production-restore.e2e.js','lib/work-data-production-maintenance-outer-job.ps1'];
+ const helperNames=['lib/self-isolate-home.js','lib/fixture-home.js','lib/fixture-home-guard.js','lib/release-checks.js','lib/kill-own-tree.js','lib/harness.js','free-port.js','lib/work-data-production-upload-core.js','lib/windows-owned-processes.js','work-data-production-upload.e2e.js','work-data-production-maintenance.e2e.js','work-data-production-restore.e2e.js','lib/work-data-production-maintenance-outer-job.ps1'];
  const files=[serverRead.row,...tree.files,read(p.join(repo,'ruyi-workbench/app/build.js')).row,read(p.join(repo,'ruyi-workbench/package.json')).row,read(process.execPath).row,...helperNames.map(n=>read(p.join(harness,n)).row)];
  // 1 server + every app/src input + build.js + package.json + node + the harness
  // helpers above: the files that actually execute these candidates are pinned

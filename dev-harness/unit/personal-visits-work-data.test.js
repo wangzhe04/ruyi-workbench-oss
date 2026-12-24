@@ -4,7 +4,8 @@ const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), fsp = require('node:fs/promises');
 const os = require('node:os'), path = require('node:path'), crypto = require('node:crypto'), vm = require('node:vm');
-const { functionBlock } = require('../lib/source-slice');
+const { constBlock, functionBlock } = require('../lib/source-slice');
+const { storageReadSource } = require('../lib/storage-read-source');
 const { loadWorkDataChunks } = require('../lib/work-data-chunks-fixture');
 const temp = path.resolve(os.tmpdir());
 const root = fs.mkdtempSync(path.join(temp, 'ruyi-personal-visits-unit-'));
@@ -13,7 +14,7 @@ const reference = require('../lib/server-internals').loadServerInternals(['norma
 const clone = value => JSON.parse(JSON.stringify(value));
 const privacyError = error => String(error && error.code || '').startsWith('work_data');
 const source = name => fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/src', name), 'utf8');
-const personalNames = ['personalAgentWorkflowStore', 'readPersonalAgentWorkflows', 'projectAgentWorkflowsFile', 'readProjectAgentWorkflows', 'getAgentWorkflowLayers', 'getAgentWorkflows', 'saveAgentWorkflow', 'deleteAgentWorkflow'];
+const personalNames = ['personalAgentWorkflowStore', 'readPersonalAgentWorkflowFiles', 'readPersonalAgentWorkflows', 'projectAgentWorkflowsFile', 'readProjectAgentWorkflows', 'getAgentWorkflowLayers', 'getAgentWorkflows', 'updateProjectAgentWorkflows', 'saveAgentWorkflow', 'deleteAgentWorkflow'];
 const visitNames = ['stewardVisitsDir', 'stewardVisitFileName', 'stewardVisitStore', 'stewardUnusedVisitFile', 'stewardTrimVisits', 'stewardArchiveConversation'];
 const blocks = (file, names) => names.map(name => {
   const block = functionBlock(source(file), name); assert.ok(block.length > 20, 'real function exists: ' + name); return block;
@@ -27,7 +28,7 @@ function fixture() {
       messages: [{ role: 'user', content: '保密原文甲', createdAt: '2026-10-22T01:00:00.000Z' }, { role: 'assistant', content: '保密答复乙', createdAt: '2026-10-22T01:01:00.000Z' }] },
     runtime: { conversationGeneration: 0 } };
   fx.store.Hooks.keys = { unlock: async () => { state.unlocks++; if (state.missing) throw Object.assign(new Error('absent'), { code: 'work_data_key.absent' }); return key; }, instance: async () => 'personal-visits-unit' };
-  const sandbox = { require, Buffer, process, console, path, crypto, fsp,
+  const sandbox = { require, Buffer, process, console, path, crypto, fsp, setTimeout,
     paths: { agentWorkflows: path.join(dir, 'workflows') }, WorkDataStore: fx.store,
     normalizeAgentWorkflow: reference.normalizeAgentWorkflow, BUILTIN_AGENT_WORKFLOWS: reference.BUILTIN_AGENT_WORKFLOWS, safeJsonParse: reference.safeJsonParse,
     readConfig: async () => ({ workDataEncryptionV1: state.enabled }),
@@ -52,7 +53,7 @@ function fixture() {
     },
   };
   const names = [...personalNames, ...visitNames];
-  vm.runInNewContext(blocks('08-agent-runs.js', personalNames) + '\n' + blocks('13q-steward-runner-turn.js', visitNames) + '\nglobalThis.api = {' + names.join(',') + '};', sandbox);
+  vm.runInNewContext(storageReadSource(source('01-config.js')) + '\n' + ['ownFileOf', 'ownFileLast'].map(name => constBlock(source('06-provider-engine.js'), name)).join('\n') + '\n' +  blocks('06-provider-engine.js', ['deleteOwnFile']) + '\n' + constBlock(source('08-agent-runs.js'), 'projectWorkflowChains') + '\n' + blocks('08-agent-runs.js', personalNames) + '\n' + blocks('13q-steward-runner-turn.js', visitNames) + '\nglobalThis.api = {' + names.join(',') + '};', sandbox);
   return { api: sandbox.api, state, dir, key, file: id => path.join(dir, 'workflows', id + '.json'), close: () => key.fill(0) };
 }
 const workflow = { id: 'private_flow', title: '保密个人工作流', description: '保密描述', nodes: [{ id: 'one', task: '保密步骤正文' }] };

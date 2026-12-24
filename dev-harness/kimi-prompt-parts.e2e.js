@@ -246,7 +246,7 @@ const resetCounters = () => { statCalls = 0; readCalls = 0; openCalls = 0; guard
       ${policySnippet}
       return { slashCommand, kimiNativeSlashCommand, recoveryHistory, historyRecoveryInjected, fullPrompt };
     })`, {
-      buildClaudeRecoveryHistory: () => 'claude-history',
+      recoveryCopy: () => 'claude-history',
       ObservationRecoveryHooks: { sealRuntimeText: async (id, text) => {
         if (id !== 'prompt-parts-fixture') throw Error('unexpected recovery session');
         return text;

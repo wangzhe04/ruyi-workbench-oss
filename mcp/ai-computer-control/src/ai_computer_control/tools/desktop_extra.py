@@ -12,6 +12,7 @@ from ctypes import wintypes
 
 from ai_computer_control.server import mcp
 from ai_computer_control.utils.errors import exc_text
+from ai_computer_control.utils.programs import windows_powershell
 from ai_computer_control.tools.safety import protected_path_reason
 from ai_computer_control.utils.waits import capped_fields, clamp_wait_s
 
@@ -183,7 +184,7 @@ def set_clipboard_image(path: str) -> dict:
     )
     try:
         env = dict(os.environ, WCW_CLIP_IMG=os.path.abspath(path))
-        r = subprocess.run(["powershell", "-NoProfile", "-STA", "-Command", ps],
+        r = subprocess.run([windows_powershell(), "-NoProfile", "-STA", "-Command", ps],
                            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=15, env=env)
         if r.returncode != 0:
             return {"error": (r.stderr or "powershell failed").strip()}

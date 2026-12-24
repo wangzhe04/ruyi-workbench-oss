@@ -19,7 +19,8 @@ const waitForGo = async () => { fs.writeFileSync(path.join(gate, 'waiting'), '')
 `;
 const CLAUDE = `'use strict'; const fs = require('fs'), path = require('path');` + WAIT + String.raw`
 const emit = row => process.stdout.write(JSON.stringify({ session_id: 'claude-native', ...row }) + '\n');
-require('readline').createInterface({ input: process.stdin }).once('line', async () => {
+require('readline').createInterface({ input: process.stdin }).once('line', async line => {
+  fs.writeFileSync(path.join(process.env.TURN_END_GATE, 'claude-prompt'), line);
   emit({ type: 'system', subtype: 'init', tools: [], model: 'claude-test' });
   const script = JSON.parse(process.env.TURN_END_SCRIPT || '{}'), file = path.join(process.cwd(), 'report.md');
   const tool = (id, name, args, content) => {
@@ -27,6 +28,7 @@ require('readline').createInterface({ input: process.stdin }).once('line', async
     emit({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, is_error: false, content }] } });
   };
   if (script.says) emit({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: script.says }] } });
+  for (const row of script.rows || []) emit(row);
   if (script.file !== false) { fs.writeFileSync(file, '# Report'); tool('write-1', 'Write', { file_path: file, content: '# Report' }, 'written'); }
   for (const [i, call] of (script.calls || []).entries()) tool('call-' + i, call.name, call.args, JSON.stringify(call.result));
   const go = await waitForGo();
@@ -57,6 +59,7 @@ readline.createInterface({ input: process.stdin }).on('line', async line => {
   if (msg.method === 'session/resume') return reply(msg.id, { configOptions: configOptions(), modes: modes() });
   if (msg.method === 'session/set_config_option') { chosen[msg.params.configId] = msg.params.value; return reply(msg.id, { configOptions: configOptions() }); }
   if (msg.method !== 'session/prompt') { if (msg.id !== undefined) reply(msg.id, {}); return; }
+  fs.appendFileSync(path.join(gate, 'prompts'), JSON.stringify(msg.params.prompt) + '\n');
   const sessionId = String(msg.params.sessionId), update = value => send({ method: 'session/update', params: { sessionId, update: value } });
   const script = JSON.parse(process.env.TURN_END_SCRIPT || '{}'), file = path.join(process.cwd(), 'report.md');
   const go = async () => {
@@ -103,7 +106,7 @@ async function startEngines(names = [], options = {}) {
     return [...textFrames(go.answer), usageFrame(100, 7)];
   } });
   const config = { privacyModeV1: 'off', defaultWorkspace: work, includeWorkbenchMcp: false, autoImportClaudeCodeMcp: false, autoImportMcpServers: false, desktopMcp: { enabled: false, autodetect: false }, externalMcpServers: [],
-    killPortOnStart: false, permissionMode: 'bypass', engineMode: 'legacy', stewardEnabledV1: true, agentAutoWake: false, autoResumeClaudeSessions: false, kimiPath: kimi, claudePath: claude,
+    killPortOnStart: false, permissionMode: 'bypass', engineMode: 'legacy', stewardEnabledV1: true, stewardGlobalMaxTurnsPerHour: 2000, agentAutoWake: false, autoResumeClaudeSessions: false, kimiPath: kimi, claudePath: claude,
     providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: fake.url + '/v1', apiKey: 'test', model: 'fake-model', models: ['fake-model'], enabled: true, pricing: { inputPerM: 1, outputPerM: 1, currency: 'USD' } }], ...(options.config || {}) };
   const app = loadServerInternals([...new Set(['createSession', 'loadSession', 'saveSession', 'mutateSession', 'runSessionTurn', 'updateSessionMeta', 'normalizeMission', 'activeChildren', 'turnSettlers', 'turnOutcomePending',
     'requestSessionExecutionStop', 'sessionExecutionSnapshot', 'AgentLoopHooks', 'RUYI_EVENTS', 'flushWorkbenchLogs', ...names])], { withEval: true });
@@ -133,13 +136,13 @@ async function startEngines(names = [], options = {}) {
     if (patch) await app.mutateSession(session.id, patch);
     return session;
   }
-  // `script` is what the engine does before the gate: { says, file: false, calls }. `atGate(session on disk, live session)` runs
+  // `script` is what the engine does before the gate: { says, file: false, calls }; rows: lines that Claude Code prints as they are. `atGate(session on disk, live session)` runs
   // while it waits. `end` is 'ok', 'fail', 'stop' or 'idle' (nothing more comes until the turn is given up). `reason`: how Claude Code
   // fails: { result } in its result frame, { print } on its output, other { stderr }, or { silent } without a word.
   async function run(engine, { session, message = 'Write the report.', script = {}, atGate, end = 'ok', reason = true, answer = ANSWER, input = {}, real = false } = {}) {
     use(engine);
     if (real) delete process.env.WCW_FAKE_CLAUDE;   // look for the program that the settings name
-    for (const name of ['waiting', 'go']) fs.rmSync(path.join(gate, name), { force: true });
+    for (const name of ['waiting', 'go', 'prompts']) fs.rmSync(path.join(gate, name), { force: true });
     process.env.TURN_END_SCRIPT = JSON.stringify(script);
     state.script = script; state.requests.length = 0; state.answered = false;
     let open; const waits = new Promise(resolve => { state.waiting = resolve; }); state.go = new Promise(resolve => { open = resolve; });
@@ -167,7 +170,9 @@ async function startEngines(names = [], options = {}) {
     delete global.__turnEndNote;
     await fs.promises.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
-  return { app, run, thread, close, root, data, work, state, fake, use, config, steps };
+  // What Kimi Code was given in the last turn, one text for each prompt.
+  const kimiPrompts = () => { try { return fs.readFileSync(path.join(gate, 'prompts'), 'utf8').trim().split('\n'); } catch { return []; } };
+  return { app, run, thread, close, root, data, work, state, fake, use, config, steps, kimiPrompts };
 }
 
 module.exports = { ENGINES, ANSWER, startEngines };

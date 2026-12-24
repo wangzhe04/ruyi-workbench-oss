@@ -21,6 +21,7 @@ const API_ERROR_I18N = {
   'agent_run.id_required': 'error.api.agentRunRequired',
   'question.not_pending': 'error.api.questionNotPending',
   'question.delivery_failed': 'error.api.questionDeliveryFailed',
+  'question.value_invalid': 'error.api.valueInvalid', 'intervention.value_invalid': 'error.api.valueInvalid',
   'steer.claude_requires_interactive': 'error.api.steerClaudeRequiresInteractive',
   // 128b:撤回与读改写冲突的三个稳定码(Brief §4.2 第 18 条:修前以原串 'rewind_superseded' 显示)。
   'session.rewind_superseded': 'error.api.rewindSuperseded',
@@ -33,6 +34,7 @@ const API_ERROR_I18N = {
 // unit/api-error-copy.test.js 钉住每枚码在两份 locale 都有非空译文、推出的键互不冲突。
 // 隐私网关与凭据库的码不在这里：它们走 privacy-failure.js 的 FAILURES（同一张表也给聊天里的隐私卡片用）。
 const CODE_COPY = new Set([
+  'overlay.tool_missing',
   'data_backup.truncated', 'data_backup.damaged', 'data_backup.not_a_backup', 'data_backup.old_package', 'data_backup.format_newer', 'data_backup.names_collide',
   'data_backup.password_invalid', 'data_backup.password_wrong', 'data_backup.password_needed', 'data_backup.still_busy', 'data_backup.directory_invalid',
   'data_backup.directory_inside_data', 'data_backup.directory_unusable', 'data_backup.encrypted_first', 'data_backup.unreadable', 'data_backup.sealed_leftovers',
@@ -109,7 +111,9 @@ const CODE_COPY = new Set([
   // 155 号文 BS-03：上传恢复包时才建的临时文件夹建不出来（磁盘满、权限、被占用）。
   'work_data_upload.root_unavailable',
   // 3.1:节点卡片上「合进项目 / 打开文件夹 / 丢弃改动」(13d)。
-  'agent_folder.running', 'agent_folder.merging', 'agent_folder.gone', 'agent_folder.open_failed', 'agent_folder.incomplete',
+  'agent_folder.running', 'agent_folder.merging', 'agent_folder.gone', 'agent_folder.open_failed', 'agent_folder.incomplete', 'agent_folder.redirected', 'agent_folder.unreachable',
+  // 3.3:「读 → 改 → 写回」时读不了,或读得到但写错了(01 storageFailure)。这次没有保存。
+  'storage.read_failed', 'storage.file_damaged', 'storage.delete_failed', 'skills.list_unreadable',
   // 3.2:对线程说的话没有递进去(13br)。话留在输入框里,每一句都说清它在等什么、接下来能做什么。
   'thread.waits_permission', 'thread.queued', 'thread.answer_text_only', 'thread.not_started', 'thread.waits_answer', 'thread.choose_on_card', 'thread.answer_missed',
   'thread.answer_too_long', 'thread.words_too_long', 'thread.files_unusable', 'thread.page_gone', 'steer.answer_pending', 'steer.queue_full', 'steer.kimi_settling', 'steer.engine_unsupported', 'steer.inject_failed', 'steer.no_live_turn',
@@ -121,6 +125,15 @@ export function apiErrorCopyKey(code) {
   const value = typeof code === 'string' ? code : '';
   if (Object.hasOwn(API_ERROR_I18N, value)) return API_ERROR_I18N[value];
   return CODE_COPY.has(value) ? 'error.code.' + value.replace(/[._]([a-z0-9])/g, (_, c) => c.toUpperCase()) : '';
+}
+// 填的值不合那一格的规矩（05b kimiAcpFormRefusal）：params.need 是哪一条，人话在这里。
+const VALUE_NEEDS = Object.freeze({ required: 'error.need.required', choice: 'error.need.choice', number: 'error.need.number', integer: 'error.need.integer', min: 'error.need.min', max: 'error.need.max',
+  minLength: 'error.need.minLength', maxLength: 'error.need.maxLength', pattern: 'error.need.pattern', email: 'error.need.email', uri: 'error.need.uri', date: 'error.need.date', datetime: 'error.need.datetime',
+  minItems: 'error.need.minItems', maxItems: 'error.need.maxItems' });
+// 一个码的那句人话；没有专属文案的回空串。
+export function apiErrorSentence({ code, params } = {}, t) {
+  const key = apiErrorCopyKey(code), need = params && VALUE_NEEDS[params.need];
+  return key ? t(key, need ? { ...params, need: t(need, params) } : params) : '';
 }
 // 响应体原文（JSON / HTML）不是给人看的：U3 走查里维护期发消息，气泡与 toast 直出了整段 JSON。
 export function looksLikeRawPayload(text) {
@@ -176,9 +189,8 @@ export function createApiErrorPresenter({ t, apiErrorInfo, rawApiErrText, privac
       const detail = humanizeEmbeddedPayload(info.message);
       return t('error.api.internalErrorDetail', { detail });
     }
-    const key = apiErrorCopyKey(info.code);
-    if (key) {
-      const text = t(key, info.params);
+    const text = apiErrorSentence(info, t);
+    if (text) {
       const message = String(info.message || '');
       const detail = WITH_DETAIL.has(info.code) && message && message !== info.code && !looksLikeRawPayload(message) ? humanizeEmbeddedPayload(message) : '';
       return detail ? t('error.code.withDetail', { text, detail }) : text;

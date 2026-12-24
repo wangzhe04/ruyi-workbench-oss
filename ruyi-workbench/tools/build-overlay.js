@@ -51,6 +51,7 @@ const PAYLOAD_FILES = [
   'app/public/js/chat-scroll.js',
   'app/public/js/turn-error.js',
   'app/public/js/composer-drafts.js',
+  'app/public/js/words-in-flight.js',
   'app/public/js/command-palette.js',
   'app/public/js/chat-render-primitives.js',
   'app/public/js/hyperlink-open.js',
@@ -372,6 +373,7 @@ const PAYLOAD_FILES = [
   'components/voice/lib/speech.js',
   'components/voice/lib/subtitles.js',
   'components/voice/lib/text.js',
+  'tools/Manage-Overlay.ps1', // the copy in the program folder is the one the update center starts, so a patch can repair it
   'tools/external-bot-gateway.js', // precise callback-only gateway; explicit deployment remains optional
   // 128g:tools/fake-claude.js(测试替身)与 tools/dev-serve.cmd(开发起服)不再随覆盖包发 —— 它们不属于部署面。
 ];

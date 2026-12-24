@@ -117,7 +117,7 @@ function modeledProducer({malformed=false,identityError=null}={}){
  const mockCore={...core,read:()=>({bytes:Buffer.from('pure modeled source'),row:{}})};
  const modules={'node:fs':f.io,'node:path':path,'node:child_process':{spawn(command,args,options){f.put(path.join(options.env.RUYI_PM_ROOT,'job-ready.json'),'{}');return{unref(){},exitCode:0};}},'node:assert/strict':assert,
   './work-data-production-upload-core':mockCore,'../work-data-production-upload.e2e':{loadPure:()=>({canonicalRoot:async value=>value})},
-  './work-data-production-upload-process':{createProcesses:()=>manager,createStrictStop:()=>()=>assert.fail('no stop')},'./kill-own-tree':{snapshotProcessTable:()=>assert.fail('no real snapshot'),ownDescendants:()=>assert.fail('no real lineage')},
+  './windows-owned-processes':{createProcesses:()=>manager,createStrictStop:()=>()=>assert.fail('no stop')},'./kill-own-tree':{snapshotProcessTable:()=>assert.fail('no real snapshot'),ownDescendants:()=>assert.fail('no real lineage')},
   './work-data-fixture-marker':{publishJsonOnce:(file,value)=>publish(file,value,f),markerFailure}};
  const context={require:name=>{assert.ok(Object.hasOwn(modules,name),name);return modules[name];},module:{exports:{}},__dirname:lib,__filename:fixturePath,process:{execPath:'PURE NODE'},Buffer,Date,setTimeout:()=>assert.fail('no deadline wait')};
  vm.runInNewContext(fixture,context,{filename:fixturePath});

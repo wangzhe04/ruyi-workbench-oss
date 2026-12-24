@@ -24,7 +24,7 @@ fs.writeFileSync(path.join(registry, 'kimodo.json'), JSON.stringify({
   schema:1, id:'kimodo', kind:'mcp', version:'1.2.0', run:{cwd:root,command:process.execPath,args:['--version']}
 }));
 const app = loadServerInternals(['RuyiHyperLink','resolveExternalMcpServers','mcpClients','mcpEntryFingerprint',
-  'mcpClientFingerprints','transcribeAudioViaProvider','ToolboxHooks','flushWorkbenchLogs']);
+  'mcpClientFingerprints','transcribeAudioViaProvider','ToolboxHooks','toolboxServices','flushWorkbenchLogs']);
 const link = app.RuyiHyperLink;
 const entry = app.resolveExternalMcpServers(config).find(r=>r.id===serverId);
 const client = {id:serverId, toolboxKimodo:true,
@@ -297,6 +297,7 @@ test('the verified shim and engine can delegate to v1 together; missing evidence
   app.ToolboxHooks.ensureForProvider = async()=>{};
   app.ToolboxHooks.statusView = ()=>({components:[{id:'asr-shim',kind:'service',enabled:true,state:'running',port:fake.port,provides:['asr']}]});
   app.ToolboxHooks.healthForProvider = async()=>({running:true,body:{compute:health}});
+  app.toolboxServices.set('asr-shim',{state:'running',owned:true,child:{exitCode:null},port:fake.port});   // a recording goes only to a component that runs
   const transcribe = () => app.transcribeAudioViaProvider(provider,provider.model,
     {audio:Buffer.from('test'),contentType:'audio/wav',filename:'f.wav'});
   const sent = [];

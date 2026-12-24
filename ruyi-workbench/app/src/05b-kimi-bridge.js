@@ -61,12 +61,13 @@ async function ensureKimiServer(config) {
     const driver = selectedAgentCli({ ...config, agentCliType: 'kimi' });
     if (!driver.path || !(await agentCliLauncherUsable(driver.path))) throw new Error('未检测到 Kimi Code CLI');   // 异步 + 记忆,超时不算缺失(见 01 agentCliLauncherUsable)
     const port = await freeLoopbackPort();
-    const launch = prepareAgentCliSpawn('kimi', driver.path, ['web', '--port', String(port), '--no-open', '--log-level', 'warn']);
+    const cwd = normalizeCwd(config.defaultWorkspace, os.homedir());
+    const launch = prepareAgentCliSpawn('kimi', driver.path, ['web', '--port', String(port), '--no-open', '--log-level', 'warn'], { cwd });
     if(kimiServerClosing)throw Error('desktop_lifetime.closing');
     if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.admitHelper)WorkDataMaintenanceHooks.admitHelper();
     const child = cp.spawn(launch.command, launch.args, {
-      cwd: normalizeCwd(config.defaultWorkspace, os.homedir()), env: process.env,
-      windowsHide: true, stdio: ['ignore', 'ignore', 'ignore'], ...launch.opts,
+      cwd, env: process.env,
+      windowsHide: true, stdio: ['ignore', 'ignore', 'ignore'], ...launchOptions(launch),
     });
     if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.trackChild)WorkDataMaintenanceHooks.trackChild(child);
     kimiChildCloses.set(child,new Promise((resolve,reject)=>{
@@ -1015,6 +1016,18 @@ function kimiAcpInferConcreteToolInput(toolCall) {
   return unique.size === 1 ? [...unique.values()][0] : null;
 }
 
+// What the card shows when the request itself carries no values. Kimi sends them before it, as the text of the same call, and a helper's
+// call sends only a sentence or a diff. This is for the eyes: approvals and the automatic edit go by rawInput and never read it.
+function kimiAcpCardInput(input, toolCall) {
+  if (Object.keys(input).length) return input;
+  const streamed = kimiAcpContentJsonTexts(toolCall.streamedArguments).map(text => { try { return kimiAcpObjectInput(JSON.parse(text)); } catch { return null; } }).filter(Boolean);
+  if (streamed.length === 1) return streamed[0];
+  const [diff, more] = (Array.isArray(toolCall.content) ? toolCall.content : []).filter(row => row && row.type === 'diff' && row.path);
+  if (diff && !more) return { path: String(diff.path), ...(diff.oldText == null ? {} : { oldText: String(diff.oldText) }), newText: String(diff.newText ?? '') };
+  const request = kimiAcpContentText(toolCall.content).trim();
+  return { ...(request ? { request } : {}), valuesUnknown: true };
+}
+
 function kimiAcpPermissionToolCall(params, context) {
   const raw = params && params.toolCall && typeof params.toolCall === 'object' ? params.toolCall : {};
   const id = String(raw.toolCallId || params && params.toolCallId || '');
@@ -1044,6 +1057,7 @@ function kimiAcpPermissionToolCall(params, context) {
     ...(raw.kind == null && activePrior ? { kind: activePrior.kind } : {}),
     ...(Object.keys(rawInput).length ? { rawInput: rawInput } : { rawInput: mergedInput }),
     ...(raw.content == null && activePrior ? { content: activePrior.content } : {}),
+    streamedArguments: activePrior ? activePrior.content : undefined,
     ...(id ? { toolCallId: id } : {}),
   };
 }
@@ -1109,7 +1123,7 @@ async function handleKimiAcpPermissionRequest(params, context) {
       return { outcome: { outcome: 'selected', optionId: String(selected) } };
     }
     const title = String(toolCall.title || 'KimiTool');
-    const input = kimiAcpPermissionInput(toolCall, context);
+    const input = kimiAcpPermissionInput(toolCall, context), shown = kimiAcpCardInput(input, toolCall);
     const tier = kimiAcpToolTier(toolCall);
     const nativeBash = kimiAcpNativeBashApprovalDescriptor(toolCall, input, context);
     const acceptEditsCandidate = String(context.config && context.config.permissionMode || '') === 'acceptEdits'
@@ -1117,13 +1131,15 @@ async function handleKimiAcpPermissionRequest(params, context) {
       : null;
     let acceptEditsAuto = Boolean(acceptEditsCandidate && acceptEditsCandidate.ok === true);
     const autoEditRequested = acceptEditsAuto;
+    // 写到工作文件夹外面的(或看不出写到哪儿的),每一次都由人来答;不许写的位置仍由写文件那一步拒。计划文件是 Kimi 自己的,照旧。
+    const alwaysAsk = tier === 'edit' && !await resolveKimiAcpPlanFilePath(input.path, context) && Object.keys(await cliWriteTarget({ path: input.path }, context, 'kimi_acp_ask')).length > 0;
     // Native ACP still expects a permission outcome even though Ruyi's acceptEdits policy has already
     // authorized this exact Write/Edit operation. Return allow_once only; never manufacture a session
     // grant, and leave question/plan/exec/unknown requests on the normal interactive path.
     let decision = acceptEditsAuto
       ? { behavior: 'allow', scope: 'once', kimiAutoEdit: true }
       : await requestNativePermission(
-        context.session.id, title, input, context.onEvent, permissionWaitMs(context.session.id, context.config, context.session), tier, undefined, { reg: context.reg, owner: context.reg?.executionOwner, signal: context.requestSignal }   // 128f-⑪
+        context.session.id, title, shown, context.onEvent, permissionWaitMs(context.session.id, context.config, context.session), tier, undefined, { alwaysAsk, reg: context.reg, owner: context.reg?.executionOwner, signal: context.requestSignal }   // 128f-⑪
       );
     // A native agent that omits allow_once cannot be safely auto-approved: selecting allow_always would
     // widen the scope beyond Ruyi's acceptEdits policy. Fall back to the ordinary UI permission request.
@@ -1132,7 +1148,7 @@ async function handleKimiAcpPermissionRequest(params, context) {
     if (autoEditFallback) {
       acceptEditsAuto = false;
       decision = await requestNativePermission(
-        context.session.id, title, input, context.onEvent, permissionWaitMs(context.session.id, context.config, context.session), tier, undefined, { reg: context.reg, owner: context.reg?.executionOwner, signal: context.requestSignal }   // 128f-⑪
+        context.session.id, title, shown, context.onEvent, permissionWaitMs(context.session.id, context.config, context.session), tier, undefined, { alwaysAsk, reg: context.reg, owner: context.reg?.executionOwner, signal: context.requestSignal }   // 128f-⑪
       );
     }
     if (!decision || decision.behavior !== 'allow') {
@@ -1144,7 +1160,7 @@ async function handleKimiAcpPermissionRequest(params, context) {
     }
     // "This thread" for a web tool stays with Ruyi. Kimi would never ask again after allow_always, also not for an address that carries data.
     const webTool = String(toolCall.kind || '').toLowerCase() === 'fetch' || /^(fetchurl|web_?fetch|web_?search)$/i.test(title.replace(/^.+?__/, ''));
-    const explicitSession = decision.scope === 'session' && !webTool && (!autoEditRequested || autoEditFallback);
+    const explicitSession = decision.scope === 'session' && !webTool && !alwaysAsk && (!autoEditRequested || autoEditFallback);
     const wantedKind = autoEditRequested ? 'allow_once' : (explicitSession ? 'allow_always' : 'allow_once');
     // Exact scope matching is fail-closed for a once decision: never turn a user's one-shot approval into
     // an ACP allow_always merely because that is the only advertised option. A requested session scope may
@@ -1276,9 +1292,7 @@ function kimiAcpEffectiveCwd(rawCwd, context) {
     || process.cwd();
   let value = String(rawCwd || '').trim() || String(base || '').trim();
   if (!value) return '';
-  if (process.platform === 'win32' && /^\/[A-Za-z](?:\/|$)/.test(value)) {
-    value = value[1].toUpperCase() + ':' + value.slice(2).replaceAll('/', '\\');
-  }
+  value = gitBashPathToWindows(value);
   if (!path.isAbsolute(value)) value = path.resolve(base, value);
   return path.isAbsolute(value) ? path.resolve(value) : '';
 }
@@ -1502,9 +1516,10 @@ async function ensureKimiAcpOperationPermission(context, kind, input) {
   if (consumeKimiAcpApproval(context, kind === 'write' ? 'write' : 'terminal', input)) return;
   const visibleInput = input && typeof input === 'object' && !Array.isArray(input) ? { ...input } : input;
   if (visibleInput && typeof visibleInput === 'object') delete visibleInput.__kimiAcpNativeBashWrapper;
+  const alwaysAsk = kind !== 'terminal' && Object.keys(await cliWriteTarget({ path: input.path }, context, 'kimi_acp_ask')).length > 0;
   const decision = await requestNativePermission(
     context.session.id, kind === 'terminal' ? 'Bash' : 'Write', visibleInput,
-    context.onEvent, permissionWaitMs(context.session.id, context.config, context.session), kind === 'terminal' ? 'exec' : 'edit', undefined, { reg: context.reg, owner: context.reg?.executionOwner, signal: context.requestSignal }   // 128f-⑪
+    context.onEvent, permissionWaitMs(context.session.id, context.config, context.session), kind === 'terminal' ? 'exec' : 'edit', undefined, { alwaysAsk, reg: context.reg, owner: context.reg?.executionOwner, signal: context.requestSignal }   // 128f-⑪
   );
   if (!decision || decision.behavior !== 'allow') throw kimiAcpRequestError(-32000, 'Operation denied by user');
   if (decision.scope === 'session') {
@@ -1688,7 +1703,7 @@ async function handleKimiAcpTerminalCreate(params, context, requestMeta) {
   }
   const outputByteLimit = Math.min(8 * 1024 * 1024, Math.max(4096, Number(params.outputByteLimit) || 1024 * 1024));
   const terminalId = makeId('kimi_terminal');
-  const spawnCommand = nativeBashWrapper ? nativeBashWrapper.canonicalExecutable : command;
+  const spawnCommand = nativeBashWrapper ? nativeBashWrapper.canonicalExecutable : inWorkFolder(context.session.cwd, () => programToStart(command, { cwd, env, written: true }));
   const spawnArgs = nativeBashWrapper ? nativeBashWrapper.argv : args;
   let child;
   try {
@@ -1791,7 +1806,7 @@ async function handleKimiAcpFsRequest(method, params, context) {
   }
   await ensureKimiAcpOperationPermission(context, 'write', { path: guard.absPath });
   const result = await toolCall('file_write', { path: guard.absPath, content, createDirs: true }, {
-    session: context.session, config: context.config, workingDir: context.session.cwd,
+    session: context.session, config: context.config, workingDir: context.session.cwd, fileReader: null,   // 它用自己的方式读文件(上面的 fs/read_text_file)
   });
   if (!result || result.ok === false) throw kimiAcpRequestError(-32000, result && result.error || 'File write failed');
   return {};
@@ -1830,10 +1845,13 @@ function kimiAcpElicitationQuestion(key, schema, required, message, fieldIndex) 
   return row;
 }
 
-function kimiAcpElicitationValue(row, answer) {
+function kimiAcpElicitationValue(row, answers) {
+  const answer = (answers || []).find(item => item && item.questionId === row.ui.id);
+  // need / limit: the rule that the value breaks. The person reads it in plain words (question.value_invalid).
+  const wrong = (text, need, limit) => Object.assign(kimiAcpRequestError(-32602, `${row.key} ${text}`), { need, limit });
   if (!answer || typeof answer !== 'object') {
     if (!row.required) return { present: false };
-    throw kimiAcpRequestError(-32602, `${row.key} is required`);
+    throw wrong('is required', 'required');
   }
   const selected = Array.isArray(answer && answer.selectedOptionIds) ? answer.selectedOptionIds : [];
   if (selected.includes(row.skipId.slice(0, 80))) return { present: false };
@@ -1842,31 +1860,40 @@ function kimiAcpElicitationValue(row, answer) {
   else if (selected.length && row.values.has(selected[0])) value = row.values.get(selected[0]);
   else value = String(answer && answer.otherText || (answer && answer.answer && answer.answer[0]) || '');
   if (row.type !== 'array' && row.values.size && !selected.some(id => row.values.has(id))) {
-    throw kimiAcpRequestError(-32602, `${row.key} must use one of the offered values`);
+    throw wrong('must use one of the offered values', 'choice');
   }
   const schema = row.schema || {};
   if (row.type === 'number' || row.type === 'integer') {
     const number = Number(value);
-    if (!Number.isFinite(number) || (row.type === 'integer' && !Number.isInteger(number))) throw kimiAcpRequestError(-32602, `${row.key} must be a valid ${row.type}`);
-    if (schema.minimum != null && number < Number(schema.minimum)) throw kimiAcpRequestError(-32602, `${row.key} is below its minimum`);
-    if (schema.maximum != null && number > Number(schema.maximum)) throw kimiAcpRequestError(-32602, `${row.key} exceeds its maximum`);
+    if (!Number.isFinite(number) || (row.type === 'integer' && !Number.isInteger(number))) throw wrong(`must be a valid ${row.type}`, row.type);
+    if (schema.minimum != null && number < Number(schema.minimum)) throw wrong('is below its minimum', 'min', schema.minimum);
+    if (schema.maximum != null && number > Number(schema.maximum)) throw wrong('exceeds its maximum', 'max', schema.maximum);
     value = number;
   } else if (row.type === 'string') {
     value = String(value);
-    if (schema.minLength != null && value.length < Number(schema.minLength)) throw kimiAcpRequestError(-32602, `${row.key} is shorter than minLength`);
-    if (schema.maxLength != null && value.length > Number(schema.maxLength)) throw kimiAcpRequestError(-32602, `${row.key} exceeds maxLength`);
-    if (schema.pattern) { let pattern; try { pattern = new RegExp(String(schema.pattern)); } catch { pattern = null; } if (pattern && !pattern.test(value)) throw kimiAcpRequestError(-32602, `${row.key} does not match the requested pattern`); }
-    if (schema.format === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) throw kimiAcpRequestError(-32602, `${row.key} must be an email address`);
-    if (schema.format === 'uri') { try { new URL(value); } catch { throw kimiAcpRequestError(-32602, `${row.key} must be a URI`); } }
-    if (schema.format === 'date' && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(`${value}T00:00:00Z`)))) throw kimiAcpRequestError(-32602, `${row.key} must be a date`);
-    if (schema.format === 'date-time' && Number.isNaN(Date.parse(value))) throw kimiAcpRequestError(-32602, `${row.key} must be a date-time`);
+    if (schema.minLength != null && value.length < Number(schema.minLength)) throw wrong('is shorter than minLength', 'minLength', schema.minLength);
+    if (schema.maxLength != null && value.length > Number(schema.maxLength)) throw wrong('exceeds maxLength', 'maxLength', schema.maxLength);
+    if (schema.pattern) { let pattern; try { pattern = new RegExp(String(schema.pattern)); } catch { pattern = null; } if (pattern && !pattern.test(value)) throw wrong('does not match the requested pattern', 'pattern', String(schema.pattern).slice(0, 80)); }
+    if (schema.format === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) throw wrong('must be an email address', 'email');
+    if (schema.format === 'uri') { try { new URL(value); } catch { throw wrong('must be a URI', 'uri'); } }
+    if (schema.format === 'date' && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(`${value}T00:00:00Z`)))) throw wrong('must be a date', 'date');
+    if (schema.format === 'date-time' && Number.isNaN(Date.parse(value))) throw wrong('must be a date-time', 'datetime');
   } else if (row.type === 'boolean') {
-    if (value !== true && value !== false) throw kimiAcpRequestError(-32602, `${row.key} must be a boolean`);
+    if (value !== true && value !== false) throw wrong('must be a boolean', 'choice');
   } else if (row.type === 'array') {
-    if (schema.minItems != null && value.length < Number(schema.minItems)) throw kimiAcpRequestError(-32602, `${row.key} has too few selections`);
-    if (schema.maxItems != null && value.length > Number(schema.maxItems)) throw kimiAcpRequestError(-32602, `${row.key} has too many selections`);
+    if (schema.minItems != null && value.length < Number(schema.minItems)) throw wrong('has too few selections', 'minItems', schema.minItems);
+    if (schema.maxItems != null && value.length > Number(schema.maxItems)) throw wrong('has too many selections', 'maxItems', schema.maxItems);
   }
   return { present: true, value };
+}
+
+// Asked before the answer is settled (04 `check`): a wrong value used to end the whole form while the page said that it was answered.
+function kimiAcpFormRefusal(rows, answers) {
+  for (const row of rows) {
+    try { kimiAcpElicitationValue(row, answers); }
+    catch (error) { return { ok: false, reason: 'value_invalid', message: error.message, params: { field: row.ui.header, need: error.need, ...(error.limit == null ? {} : { limit: error.limit }) } }; }
+  }
+  return null;
 }
 
 async function handleKimiAcpElicitation(params, context, requestMeta) {
@@ -1910,11 +1937,11 @@ async function handleKimiAcpElicitation(params, context, requestMeta) {
       const batch = rows.slice(start, start + 3);
       const answer = await awaitKimiAcpWithSignal(requestUserQuestion(
         context.session.id, String(params.toolCallId || makeId('kimi_elicitation')), batch.map(row => row.ui),
-        context.onEvent, context.config.questionTimeoutMs, context.state.assistantText, { reg: context.reg, owner: context.reg?.executionOwner, signal: requestMeta?.signal }
+        context.onEvent, context.config.questionTimeoutMs, context.state.assistantText, { reg: context.reg, owner: context.reg?.executionOwner, signal: requestMeta?.signal, check: answer => kimiAcpFormRefusal(batch, answer.answers) }
       ), requestMeta && requestMeta.signal);
       if (!answer || answer.ok === false) return { action: 'cancel' };
       for (const row of batch) {
-        const result = kimiAcpElicitationValue(row, (answer.answers || []).find(item => item && item.questionId === row.ui.id));
+        const result = kimiAcpElicitationValue(row, answer.answers);
         if (result.present) content[row.key] = result.value;
       }
     }
@@ -2311,8 +2338,8 @@ function friendlyKimiAcpError(error) {
   return raw;
 }
 
-function prepareKimiAcpSpawn(command) {
-  const base = prepareAgentCliSpawn('kimi', command, ['acp']);
+function prepareKimiAcpSpawn(command, at) {
+  const base = prepareAgentCliSpawn('kimi', command, ['acp'], at);
   const entry = String(base.args && base.args[0] || '');
   const register = path.join(externalRoot(), 'resources', 'kimi-acp-compat-register.mjs');
   // Only direct npm-package launches can use Node's ESM loader. Native Kimi executables retain their
@@ -2337,12 +2364,39 @@ function prepareKimiAcpSpawn(command) {
   };
 }
 
+// 收下的插话写进对话,页面上那条「插话」也落成。回合里:接着作为下一条 prompt 发给 Kimi。回合结束时还没轮到的也写进来(同 09
+// recordSteersAtHardStop):修前只说一句「没有送达」,话就没了。unheard:Kimi 还没读到这一句,读到了就去掉。
+function kimiAcpTakeSteers(reg, session, onEvent) {
+  return reg.steerQueue.splice(0).map(item => {
+    const text = typeof item === 'string' ? item : item.text, attachments = Array.isArray(item.attachments) ? item.attachments : [];
+    const row = { role: 'user', content: text, ...(attachments.length ? { attachments } : {}), turnSeq: session.turnSeq, steered: true, unheard: true, createdAt: nowIso() };
+    session.messages.push(row);
+    try { onEvent({ type: 'steered', text, ...(attachments.length ? { attachments } : {}), queued: false, protocol: 'kimi-acp-followup' }); } catch { /* stream gone */ }
+    return row;
+  });
+}
+// 引擎处理这几句可能要几分钟。这段时间里服务没了,盘上不能还写着「没读到」:下一条消息会把同一件事再吩咐一遍,邮件就发两次。
+// 所以交出去之前先在盘上去掉标记;到最后都没有回应,再由收尾标回来。只改标记:页面这时写进线程的别的东西都留着。
+async function tellWords(session, rows, told = true) {
+  if (!rows.length) return;
+  const mark = told ? list => wordsWereRead(list, session.turnSeq) : wordsWereNotRead;
+  await mutateSession(session.id, saved => mark(saved.messages.filter(m => m?.steered && rows.some(row => row.createdAt === m.createdAt && row.turnSeq === m.turnSeq && row.content === m.content))), { writer: 'words_told' });
+  mark(rows);
+}
+const kimiAcpSaid = state => state.assistantText.length + state.thinkingText.length + state.toolCalls.length;
+// 上一回合没轮到读的插话,整句带着附件放在这条消息前面。对话的恢复副本不够:它不带附件,长句会截短,压缩过之后根本不发。
+// 斜杠命令必须在最前面,那一回合不带,留到下一条。模型一有回应就算读到了(读过的话再给一遍,事情会做两次);程序自己打出来的话、预算保护的说明不算回应。
+function unheardWords(session, slashCommand) {
+  const rows = slashCommand ? [] : session.messages.filter(row => row?.unheard === true);
+  return { rows, text: rows.map(row => `[用户插话,上一回合没有读到] ${row.content}${buildAttachmentPrompt(row.attachments, { past: true })}\n\n`).join('') };
+}
+
 async function runKimiAcpTurnPrepared(context) {
   const {
     session, message, onEvent, toPage, config, executionOwner, cliDriver, agentCliLabel, claude, workingDir, fullPrompt,
     additionalDirectories, memoryCliGrant, internalMcpGrant, turnStartedAt, turnSegments, activeTraceId, currentClaudeModel,
     currentResumeRouteKey, historyRecoveryInjected, indexInjection, indexPayloadHash, memoryPreflight,
-    resumeResetReason, promptTaskContext, agentRecoverySummary, attachments, kimiNativeSlashCommand,
+    resumeResetReason, promptTaskContext, agentRecoverySummary, attachments, kimiNativeSlashCommand, heard,
   } = context;
   assertSessionExecutionOwner(session.id, executionOwner);
   let workspaceTurnBaseline = context.workspaceTurnBaseline;
@@ -2358,11 +2412,11 @@ async function runKimiAcpTurnPrepared(context) {
   Object.assign(env, InternalMcpHooks.launchEnv(internalMcpGrant));
   if (config.includeWorkbenchMcp) await syncMcpServersToKimi(config);
   else for (const key of ['WCW_SESSION_ID', 'WCW_PORT', 'WCW_HOST', 'WCW_TOKEN', 'RUYI_INTERNAL_MCP_CAP', 'RUYI_INTERNAL_MCP_PORT']) delete env[key];
-  const spawn = prepareKimiAcpSpawn(claude);
+  const spawn = prepareKimiAcpSpawn(claude, { cwd: workingDir, env });
   if (spawn.kimiAcpCompat) env.RUYI_KIMI_ACP_COMPAT = '1';
   const cwdWarn = cwdWarning(workingDir);
   const state = {
-    assistantText: '', thinkingText: '', usage: null, model: String(session.claudeSessionModel || ''),
+    assistantText: '', gapAfterTools: createToolGap(), thinkingText: '', usage: null, model: String(session.claudeSessionModel || ''),
     usageTick: 0, turnUsage: null, planTouched: false, toolCalls: [], toolMap: new Map(), availableCommands: [], error: null, stopReason: '',
   };
   let rawSeq = 0;
@@ -2376,6 +2430,7 @@ async function runKimiAcpTurnPrepared(context) {
   let rpc = null;
   let reg = null;
   let updateQueue = Promise.resolve();
+  let undelivered = 0, asking = null;   // 收下了、回合结束时还没轮到的插话有几句;正在问、还没答完的那一条 { rows: 里面有哪几句插话, said: 问之前 Kimi 已经说了多少 }
   let promptDelivered = false;   // session/prompt 已得到 Kimi 的应答(见 catch 里清「已注入索引」hash 的判据)
   const markActivity = () => { if (reg) reg.lastEventAt = Date.now(); };
   const emitUpdate = async params => {
@@ -2385,7 +2440,7 @@ async function runKimiAcpTurnPrepared(context) {
     if (reg && reg.kimiAcpLoadReplay && !['config_option_update', 'current_mode_update', 'session_info_update'].includes(type)) return;
     if (type === 'agent_message_chunk') {
       const text = kimiAcpContentText(update.content);
-      if (text) { state.assistantText += text; if (reg) reg.questionContext = state.assistantText; onEvent({ type: 'assistant_delta', text }); }
+      if (text) { state.assistantText += state.gapAfterTools(state.assistantText, text, state.toolCalls.length) + text; if (reg) reg.questionContext = state.assistantText; onEvent({ type: 'assistant_delta', text }); }
     } else if (type === 'agent_thought_chunk') {
       const text = kimiAcpContentText(update.content);
       if (text) { state.thinkingText += text; onEvent({ type: 'thinking_delta', text }); }
@@ -2411,7 +2466,8 @@ async function runKimiAcpTurnPrepared(context) {
         const previousKind = record.kind;
         if (displayName) record.name = String(displayName);
         if (nativeInput && Object.keys(nativeInput).length) record.input = nativeInput;
-        if (record.content == null && update.content !== undefined) record.content = update.content;
+        // The text of a call grows, and each update replaces the last one. What comes with the values or at the end is not arguments any more.
+        if (update.content !== undefined && !Object.keys(record.input).length && !['completed', 'failed'].includes(String(update.status || ''))) record.content = update.content;
         if (update.kind) record.kind = String(update.kind);
         if (record.name !== previousName || record.input !== previousInput || record.kind !== previousKind) {
           onEvent({ type: 'tool_use_update', id, name: record.name, input: record.input, kind: record.kind || undefined });
@@ -2551,12 +2607,12 @@ async function runKimiAcpTurnPrepared(context) {
     if (activeChildren.has(session.id)) stopSession(session.id, 'superseded');
     if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.admitHelper)WorkDataMaintenanceHooks.admitHelper();
     if (spawnFence) SessionExecutionHooks.assertDispatch(executionOwner, spawnFence);
-    child = cp.spawn(spawn.command, spawn.args, { cwd: workingDir, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], ...spawn.opts });
+    child = cp.spawn(spawn.command, spawn.args, { cwd: workingDir, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], ...launchOptions(spawn, env) });
     if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.trackChild)WorkDataMaintenanceHooks.trackChild(child);
     reg = {
       child, pid: child.pid, exited: false, pausePending: false, state: 'running', startedAt: Date.now(),
       lastEventAt: Date.now(), interactive: true, onEvent: null, session, kind: 'kimi-acp', traceId: activeTraceId,
-      permissionMode: String(config.permissionMode || ''),   // Kimi 整回合按起跑时的档位走;用户中途收紧,付费的调用由内部转发按这一份判断该不该问
+      permissionModeFromRequest: config.permissionModeFromRequest === true, permissionMode: String(config.permissionMode || ''),   // Kimi 整回合按起跑时的档位走;用户中途收紧,付费的调用由内部转发按这一份判断该不该问
       questionContext: '', steerQueue: [], acceptingSteer: true, abort: null,
       nativeSessionId: '', kimiAcpApprovals: [], kimiAcpTerminals: new Map(), kimiAcpTerminalResults: new Map(), kimiAcpElicitations: new Map(),
       kimiAcpPlanFile: '', kimiAcpPlanPaths: new Map(), kimiAcpPlanApproved: false, kimiAcpPlanApprovalTurn: 0,
@@ -2832,7 +2888,7 @@ async function runKimiAcpTurnPrepared(context) {
     if (state.model) session.claudeSessionModel = state.model;
     stopKimiWireWatch = watchKimiWire(nativeSessionId, reg.onEvent, session.kimiContextStatus && session.kimiContextStatus.contextWindow, reg.kimiAcpWire);
 
-    const prompts = [{ text: fullPrompt, attachments: Array.isArray(attachments) ? attachments : [], nativeSlash: kimiNativeSlashCommand === true }];
+    const prompts = [{ rows: heard, text: fullPrompt, attachments: Array.isArray(attachments) ? attachments : [], nativeSlash: kimiNativeSlashCommand === true }];
     while (prompts.length && reg.state === 'running') {
       const promptItem = prompts.shift();
       const prompt = typeof promptItem === 'string' ? promptItem : String(promptItem && promptItem.text || '');
@@ -2844,19 +2900,20 @@ async function runKimiAcpTurnPrepared(context) {
         })
         : [{ type: 'text', text: prompt }];
       if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertSupported(await readConfig(), 'cli');
+      asking = { rows: promptItem.rows, said: Infinity }; await tellWords(session, asking.rows);
       const promptFence = executionOwner?.prepareDispatch ? await executionOwner.prepareDispatch() : null;
       const workspaceView = !promptItem?.nativeSlash ? await ThreadWorkspace.view(await ThreadWorkspace.membership(session, workingDir)) : null;
       const outboundParts = Array.isArray(promptParts) && promptParts.length ? promptParts : [{ type: 'text', text: prompt }];
       assertSessionExecutionOwner(session.id, executionOwner);
       if (promptFence) SessionExecutionHooks.assertDispatch(executionOwner, promptFence, true);
       workspaceView?.assert();
+      asking.said = kimiAcpSaid(state);
       const response = await rpc.request('session/prompt', {
         sessionId: nativeSessionId,
         prompt: workspaceView ? [{type:'text', text:ThreadWorkspace.notice(workspaceView)}, ...outboundParts] : outboundParts,
       }, 0);
       promptDelivered = true;
-      // Notifications can arrive just before/after the prompt result. Preserve their wire order and make
-      // the final plan/config snapshot visible before this prompt is considered complete.
+      // Notifications can arrive just before/after the prompt result: keep their order, and show the final plan/config first.
       await updateQueue;
       if (response && response.usage && typeof response.usage === 'object') state.turnUsage = response.usage;
       state.stopReason = String(response && response.stopReason || 'end_turn');
@@ -2869,19 +2926,11 @@ async function runKimiAcpTurnPrepared(context) {
       if (wireOutcome && (wireOutcome.reason === 'failed' || wireOutcome.reason === 'blocked')) {
         throw new Error(wireOutcome.error || `Kimi turn ${wireOutcome.reason}`);
       }
-      if (state.stopReason === 'cancelled') { if (reg.state === 'running') reg.state = 'cancelled'; break; }
+      asking = null; if (state.stopReason === 'cancelled') { if (reg.state === 'running') reg.state = 'cancelled'; break; }
       if (state.stopReason === 'refusal') throw new Error('Kimi 拒绝了本次请求');
       if (reg.steerQueue.length) {
-        const steers = reg.steerQueue.splice(0, reg.steerQueue.length);
-        for (const item of steers) {
-          const text = typeof item === 'string' ? item : item.text;
-          const attachments = Array.isArray(item && item.attachments) ? item.attachments : [];
-          session.messages.push({ role: 'user', content: text, ...(attachments.length ? { attachments } : {}), turnSeq: session.turnSeq, steered: true, createdAt: nowIso() });
-          onEvent({ type: 'steered', text, ...(attachments.length ? { attachments } : {}), queued: false, protocol: 'kimi-acp-followup' });
-          prompts.push({
-            text: `[用户插话] ${text}\n\n请在同一会话中结合刚才已完成的工作继续处理这条补充指令。`,
-            attachments, nativeSlash: false,
-          });
+        for (const row of kimiAcpTakeSteers(reg, session, onEvent)) {
+          prompts.push({ rows: [row], text: `[用户插话] ${row.content}\n\n请在同一会话中结合刚才已完成的工作继续处理这条补充指令。`, attachments: row.attachments || [], nativeSlash: false });
         }
         await saveSession(session, { executionOwner });
       } else reg.acceptingSteer = false;
@@ -2898,15 +2947,15 @@ async function runKimiAcpTurnPrepared(context) {
   } finally {
     // hunt2-engines#6:循环以 break / throw / 看门狗中止离开时,acceptingSteer 原先还是 true —— 下面的收尾要等好几个
     // await(队列、终端清理、关进程最多 350ms),这期间 /api/steer 仍回 queued:1,然后插话随回合结束被静默丢掉。
-    // 一进收尾就关门,晚到的插话拿到 kimiSettling 拒绝(请作为下一条消息发送);已经排进队列却没被消费的,明说没送达。
+    // 一进收尾就关门,晚到的插话拿到 kimiSettling 拒绝(请作为下一条消息发送);已经收下的写进对话。
+    if (asking && !(kimiAcpSaid(state) > asking.said)) wordsWereNotRead(asking.rows);   // 问到一半被叫停,它也还没有回应这一句
     if (reg) {
       reg.acceptingSteer = false;
-      const undelivered = Array.isArray(reg.steerQueue) ? reg.steerQueue.splice(0, reg.steerQueue.length) : [];
-      if (undelivered.length) onEvent({ type: 'stderr', text: `[插话未送达] Kimi 回合已结束,${undelivered.length} 条插话没有送进本回合,请作为下一条消息重新发送。` });
+      undelivered = kimiAcpTakeSteers(reg, session, onEvent).length;
+      if (undelivered) onEvent({ type: 'stderr', text: `[插话] 这一回合不再调用模型了,${undelivered} 条插话已记入会话,下一条消息时模型会看到` });
     }
     await updateQueue.catch(() => {});
-    if (watchdog) clearInterval(watchdog);
-    stopKimiWireWatch();
+    if (watchdog) clearInterval(watchdog); stopKimiWireWatch();
     if (reg && activeChildren.get(session.id) === reg) {
       clearPendingPermissions(session.id, 'turn ended');
       clearPendingQuestions(session.id, 'turn ended');
@@ -2919,7 +2968,8 @@ async function runKimiAcpTurnPrepared(context) {
     if (activeChildren.get(session.id) === reg) activeChildren.delete(session.id);
   }
 
-  if (state.error && state.error.code === 'STEWARD_TURN_CANCELLED') throw state.error;
+  // 在两次问 Kimi 之间被叫停。什么都还没发生的交给 10 按「已停止」收;已经有回答、或收下过插话的照平常收尾,不然它们都丢了。
+  if (state.error?.code === 'STEWARD_TURN_CANCELLED' && !promptDelivered && !undelivered && !asking?.rows.length) throw state.error;
   const wasStopped = Boolean(reg && reg.state !== 'running');
   // ACP 0.37+ emits authoritative used/size after every turn. Only fall back to wire/Server API when an
   // older adapter omitted that update; otherwise starting a separate Web bridge adds latency and can read a

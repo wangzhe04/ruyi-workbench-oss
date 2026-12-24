@@ -320,6 +320,27 @@ describe('turn-activity: 112b 补齐的六族事件', () => {
   });
 });
 
+describe('turn-activity: Kimi 自己的计划清单不是要人批准的计划', () => {
+  it('清单来了、更新、撤掉都不说「等你拍板」;真的来问时才说,答完就过去', async () => {
+    const { createTurnActivity } = await loadModule();
+    const activity = createTurnActivity({ now: clock().now });
+    const phase = evt => { activity.consume(evt); return activity.snapshot().phase; };
+    const list = status => ({ type: 'kimi_plan_snapshot', planId: 'p1', markdown: '- [x] a', status, source: 'kimi-acp', readOnly: true });
+    phase({ type: 'meta' });
+    assert.equal(phase(list('active')), 'thinking');
+    assert.notEqual(phase({ type: 'assistant_delta', text: '在写' }), 'waiting_you');
+    assert.equal(phase({ type: 'ask_user', questionId: 'q1', questions: [] }), 'waiting_you', '真的要批准时来的是一个提问');
+    assert.equal(phase(list('active')), 'waiting_you', '清单更新不替人回答');
+    assert.equal(phase({ type: 'question_answer', questionId: 'q1', ok: true }), 'thinking');
+    phase({ type: 'kimi_plan_decision', planId: 'p1', outcome: 'approved' });
+    assert.equal(phase({ type: 'tool_use', id: 'a', name: 'file_read' }), 'calling_tool');
+    assert.equal(phase(list('removed')), 'calling_tool');
+    phase({ type: 'tool_result', id: 'a', content: 'x' }); phase({ type: 'result', ok: true });
+    activity.settle();
+    assert.equal(activity.snapshot().phase, 'idle', '回合结束后不挂着「计划等你批准」');
+  });
+});
+
 describe('turn-activity: 事件登记表与服务端枚举同构的前置条件', () => {
   it('CONSUMED 与 IGNORED 无交集,且 CONSUMED 每一项在 consume 里真有分支', async () => {
     const { TURN_ACTIVITY_CONSUMED, TURN_ACTIVITY_IGNORED } = await loadModule();
@@ -389,6 +410,19 @@ describe('turn-activity: 渲染层', () => {
     other.consume({ type: 'tool_use', id: 'a', name: 'powershell_run' });
     other.consume({ type: 'tool_progress', id: 'a', state: 'budget_hard', elapsedMs: 1000, deadlineMs: 1000 });
     assert.equal(describeTurnActivity(other.snapshot(), t).severity, 'attention');
+  });
+
+  it('等上限与并发位时说人话:哪条上限、花了多少、哪种货币,不露机器名', async () => {
+    const { createTurnActivity, describeTurnActivity } = await loadModule();
+    const said = (resource, wait) => {
+      const activity = createTurnActivity({ now: clock().now });
+      activity.consume({ type: 'agent_resource', state: 'waiting', resources: [resource], ...(wait ? { wait } : {}) });
+      return describeTurnActivity(activity.snapshot(), t).action;
+    };
+    assert.equal(said('steward:budget', { reason: 'budget', axis: 'cost_per_day', spent: 50.4, currency: 'CNY', limit: 50 }), 'turnActivity.waiting.budgetCost(50.4 CNY,50)');
+    assert.equal(said('steward:budget', { reason: 'budget', axis: 'turns_per_hour', spent: 120, limit: 120 }), 'turnActivity.waiting.budgetTurns(120,120)');
+    assert.equal(said('steward:budget'), 'turnActivity.waiting.budget()', '老记录里没有细节');
+    assert.equal(said('steward:slot', { reason: 'slot', ahead: 2 }), 'turnActivity.waiting.slot()');
   });
 
   it('通知渲染成人话;未知通知不渲染空壳', async () => {

@@ -3,6 +3,7 @@ const fs = require('node:fs'), fsp = require('node:fs/promises'), os = require('
 const crypto = require('node:crypto'), vm = require('node:vm'), assert = require('node:assert/strict'), { EventEmitter } = require('node:events');
 const { loadWorkDataJournals } = require('./work-data-journals-fixture');
 const { functionBlock } = require('./source-slice');
+const { storageReadSource } = require('./storage-read-source');
 function backgroundLedgerFixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-ledger-source-'));
   t.after(() => { assert.equal(path.dirname(root), path.resolve(os.tmpdir())); fs.rmSync(root, { recursive: true, force: true }); });
@@ -33,6 +34,7 @@ function backgroundLedgerFixture(t) {
   const source = file => fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/src', file), 'utf8');
   const code = functionBlock(source('00-boot.js'), 'runKeyedChain') + '\n'
     + functionBlock(source('01-config.js'), 'atomicWriteJson') + '\n'
+    + storageReadSource(source('01-config.js')) + '\n'
     + source('11-native-tools.js').split('function shellIdValid')[0];
   const api = vm.runInContext(code + '\n({readBackgroundJobs,persistBackgroundJob,completeBackgroundJob,backgroundJobFile,backgroundJobChains,withBackgroundJobOperation,EventStreamHooks,activeChildren,activeAgentRuns,sessionDeleteTombstones})', context);
   const session = (id = 'sess_ledger') => { fs.writeFileSync(sessionPath(id), '{}'); return { id, messages: [], providerHistory: [] }; };

@@ -123,17 +123,18 @@ function streamWithQuestion(body, token, onAsk) {
     ok(cseqAfterTurn >= 3, `(a) 回合后 changeSeq>=3(立单+pending+settle 均未被回合 saveSession clobber;实际 ${cseqAfterTurn})`);
 
     // ============ (b) 单调:连续 transition 推进;POST /api/mission update 保留 ============
+    const risen = async from => { for (let n = 0; n < 80 && !(readChangeSeq(sid) > from); n++) await sleep(100); }; // 推进是落盘后才看得见的:机器忙时 150 ms 不够
     const before = readChangeSeq(sid);
     seedPending(sid, 'cseq_t1');
     let r = await requestJson(WB_PORT, '/api/_test/intervention-cas', { sessionId: sid, ivId: 'cseq_t1', expectedVersion: 0, toStatus: 'allowed' }, token);
     ok(r.status === 200 && r.json?.ok === true, '(b) transition #1 成功');
-    await sleep(150);
+    await risen(before);
     ok(readChangeSeq(sid) > before, `(b) transition #1 推进 changeSeq(${before} -> ${readChangeSeq(sid)})`);
     const before2 = readChangeSeq(sid);
     seedPending(sid, 'cseq_t2');
     r = await requestJson(WB_PORT, '/api/_test/intervention-cas', { sessionId: sid, ivId: 'cseq_t2', expectedVersion: 0, toStatus: 'allowed' }, token);
     ok(r.status === 200 && r.json?.ok === true, '(b) transition #2 成功');
-    await sleep(150);
+    await risen(before2);
     ok(readChangeSeq(sid) > before2, `(b) transition #2 单调推进(${before2} -> ${readChangeSeq(sid)})`);
     // POST /api/mission update(loadSession 读最新 changeSeq + saveSession 保留,不回写旧值)
     const beforeUpd = readChangeSeq(sid);

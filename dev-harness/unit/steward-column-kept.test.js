@@ -1,0 +1,77 @@
+'use strict';
+// Esc in the steward's view (3.2.1) closes what is on top and nothing else: a menu of the header, or the word in the search box,
+// is not the right column. The whole view runs as it is, on the page of index.html (lib/page-dom.js), with a server of fixed answers.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+const { install, markup, tick } = require('../lib/page-dom');
+const PUBLIC = path.resolve(__dirname, '../../ruyi-workbench/app/public');
+const load = name => import(pathToFileURL(path.join(PUBLIC, 'js', name)).href);
+
+let world;
+test('Esc closes the open menu or leaves the search box, the right column stays; a plain Esc still folds it', async () => {
+  install();
+  const every = globalThis.setInterval;
+  globalThis.setInterval = (...args) => every(...args).unref();   // the polls of the view do not keep this process
+  const html = fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8'), body = html.slice(html.indexOf('<body'), html.indexOf('</body>'));
+  markup(body.slice(body.indexOf('>') + 1).replace(/<script[\s\S]*?<\/script>/g, ''));
+  document.documentElement.setAttribute('data-shell-mode', 'steward');
+  globalThis.matchMedia = query => { const least = /min-width:\s*(\d+)/.exec(query); return { matches: least ? innerWidth >= Number(least[1]) : false, addEventListener() {}, removeEventListener() {} }; };
+  globalThis.getComputedStyle = () => ({ getPropertyValue: () => '' });
+  globalThis.MutationObserver = class { observe() {} disconnect() {} };
+  globalThis.ResizeObserver = globalThis.MutationObserver;
+  await load('mission-state.js');
+  const heard = new Map(), eventStream = { on: (name, work) => { heard.set(name, [...(heard.get(name) || []), work]); return () => {}; }, isConnected: () => true, sync() {} };
+  const row = { sessionId: 'sess_A', missionId: 'sess_A', title: 'Budget', displayTitle: 'Budget', status: 'none', turnSeq: 1, lastTurn: { ok: true }, updatedAt: new Date().toISOString(), aggregateState: 'done', threadCount: 1, acceptance: { done: 0, total: 0 }, pending: {} };
+  const rows = [row, { ...row, sessionId: 'sess_B', title: 'Letter', displayTitle: 'Letter' }];
+  globalThis.fetch = async () => new Response(JSON.stringify({ ok: true, missions: rows }), { headers: { 'content-type': 'application/json' } });
+  const api = async url => (url.startsWith('/api/sessions/') ? { ok: true, session: { id: 'sess_A', title: 'Budget', turnSeq: 1, messages: [] }, displayTitle: 'Budget' } : { ok: true, missions: rows, pending: [] });
+  const state = { config: { stewardEnabledV1: true, permissionMode: 'default', providers: [{ id: 'p', type: 'openai', model: 'm' }], activeProvider: 'p' }, sessions: [], status: {}, activeTurns: new Map() };
+  const { createStewardShellDomain } = await load('steward-shell.js'), { createAppFrame } = await load('app-frame.js');
+  // Bound in the order of app.js.
+  const shell = createStewardShellDomain({ api, state, eventStream, t: key => key, applyShellMode: mode => mode });
+  createAppFrame({ applyShellMode: mode => mode }).bindAppFrame();
+  shell.bindStewardShell();
+  await tick(20);
+  const $ = id => document.getElementById(id), column = () => [shell.drawer.isOpen(), localStorage.getItem('wcw.stewardSideCollapsed')];
+  world = { shell, heard, $ };
+  if (!shell.drawer.isOpen()) { await shell.drawer.openThread('sess_A'); await tick(20); }
+  assert.deepEqual(column(), [true, null]);
+  const esc = () => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  for (const [button, menu] of [['stewardShieldBtn', 'stewardShieldMenu'], ['appGearBtn', 'appGearMenu']]) {
+    $(button).focus(); $(button).click();
+    assert.equal($(menu).hidden, false, menu + ' is open');
+    esc();
+    assert.equal($(menu).hidden, true, menu + ' is closed');
+    assert.deepEqual(column(), [true, null], 'the column stays after ' + menu);
+    assert.notEqual(document.activeElement.id, 'stewardComposerInput');
+  }
+  $('sessionSearch').focus(); esc();
+  assert.deepEqual(column(), [true, null], 'the column stays after the search box');
+  assert.equal(document.activeElement.id, 'sessionSearch');
+  $('stewardDrawerMaxBtn').click(); assert.equal(document.activeElement.id, 'stewardBoardMax'); esc();
+  assert.deepEqual(column(), [true, null], 'nor after the limit above the list, where a button of the column leads');
+  let reached = 0; const later = () => { reached += 1; }; document.addEventListener('keydown', later);
+  $('appGearBtn').click(); esc();
+  assert.equal(reached, 0, 'the Esc of the gear menu is used up, whoever else listens');
+  document.removeEventListener('keydown', later);
+  $('stewardDrawerInput').focus(); esc();
+  assert.equal(shell.drawer.isOpen(), false);
+});
+
+test('while the thread writes, the buttons of the column stay the same ones', async () => {
+  const { shell, heard, $ } = world;
+  await shell.drawer.openThread('sess_A'); await tick(20);
+  const buttons = () => ['stewardDrawerTabs', 'stewardDrawerQuickRepliesRow'].flatMap(id => $(id).querySelectorAll('button')), live = textTail => heard.get('thread.live').forEach(work => work({ sessionId: 'sess_A', textTail, tool: '', iterations: 1 }));
+  live('one'); await tick();
+  const before = buttons();
+  assert.ok(before.length >= 4, 'two threads, "+ Thread" and a quick reply: ' + before.map(button => button.textContent));
+  before.at(-1).focus();
+  live('one two'); await tick();
+  assert.deepEqual(buttons().map((button, i) => button === before[i]), before.map(() => true));
+  assert.equal(document.activeElement, before.at(-1));
+  await shell.drawer.openThread('sess_B'); await tick(20);
+  assert.equal($('stewardDrawerTabs').querySelector('[aria-selected="true"]').dataset.sessionId, 'sess_B', 'another thread is drawn');
+});

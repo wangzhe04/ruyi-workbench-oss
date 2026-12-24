@@ -1,7 +1,9 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
 const { fixture, deferred } = require('../lib/composer-race-fixture');
+const { appWiring } = require('../lib/app-wiring');
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
 test('failed skill save while synchronizing the context window stops send and preserves the draft', async () => {
@@ -223,14 +225,18 @@ test('the words of a button say that nobody typed them, and are not put into a d
   same(fx.toasts.map(toast => toast[0]), ['thread.waits_answer']);
 });
 
-test('no answer at all: the thread itself tells whether the words arrived; if it cannot be read either, that is what is said', async () => {
-  for (const [name, stored, back, told] of [['arrived', [{ role: 'user', content: '给 A 的', turnSeq: 1 }], [], []],
-    ['not arrived', [], [['A', '给 A 的', [file]]], ['chat.notSent']], ['nobody knows', null, [['A', '给 A 的', [file]]], ['chat.sentUnknown']]]) {
+test('no answer at all: the thread itself tells whether the words arrived; if it cannot be read, they are neither lost nor put back twice', async () => {
+  for (const [name, stored, back, landed, told] of [['arrived', [{ role: 'user', content: '给 A 的', turnSeq: 1 }], [], 1, []], ['not arrived', [], [['A', '给 A 的', [file]]], 0, ['chat.notSent']]]) {
     const fx = fixture(); fx.choose('A'); fx.state.attachments = [file];
-    const pending = fx.send('给 A 的'); await tick(); fx.stored = stored;
+    const pending = fx.send('给 A 的'); await tick(); fx.stored = stored; same(fx.flown.map(row => [row[0], row[1], row[3]]), [['A', '给 A 的', [file]]], 'with its files');
     fx.streams[0].reject(new TypeError('Failed to fetch')); await pending; for (let i = 0; i < 5; i++) await tick();
-    same(fx.back, back); same(fx.toasts.map(toast => toast[0]), told, name);
+    same(fx.back, back); same([fx.landed.length, fx.renders], [landed, landed]); same(fx.toasts.map(toast => toast[0]), told, name);
   }
+  // The service is away. It may have the words or not: nothing goes into the box, the next look at the thread decides (words-in-flight.js).
+  const fx = fixture(); fx.choose('A'); const pending = fx.send('给 A 的'); await tick(); fx.stored = null; fx.streams[0].reject(new TypeError('Failed to fetch')); await pending;
+  await new Promise(go => setTimeout(go, 400)); same([fx.back, fx.loosened, fx.toasts], [[], [], []], 'it may be back in a moment');
+  fx.ahead = 9000; await new Promise(go => setTimeout(go, 400));
+  same([fx.back, fx.landed, fx.loosened], [[], [], [['A', '给 A 的']]]); same(fx.toasts.map(toast => toast[0]), ['chat.sentChecking']); assert.notEqual(fx.drawn[0].removed, true, 'the sentence stays on the screen');
 });
 
 test('Stop while the words still wait takes them back, unless they had arrived', async () => {
@@ -239,9 +245,11 @@ test('Stop while the words still wait takes them back, unless they had arrived',
     const pending = fx.send('给 A 的'); await tick();
     fx.stored = [{ role: 'user', content: '早先的', turnSeq: 3 }, { role: 'user', content: '别处来的一句', turnSeq: 4 }, ...(arrived ? [{ role: 'user', content: '给 A 的', turnSeq: 5 }] : [])];
     let aborted = false; fx.streams[0].signal.addEventListener('abort', () => { aborted = true; fx.streams[0].reject(Object.assign(new Error('aborted'), { name: 'AbortError' })); });
+    if (arrived) fx.busy = { resumable: { live: true } };
     await fx.runtime.stopTurn(); assert.equal(aborted, true); assert.deepEqual(fx.calls, [], '还没有回合，没有什么要服务端停'); await pending; for (let i = 0; i < 5; i++) await tick();
+    if (arrived) { fx.busy = {}; await new Promise(go => setTimeout(go, 400)); assert.equal(fx.renders, 1); }
     same(fx.back, arrived ? [] : [['A', '给 A 的', []]]);
-    same(fx.toasts.map(toast => toast[0]), [arrived ? 'chat.stopTooLate' : 'chat.notSent']);
+    same(fx.toasts.map(toast => toast[0]), [arrived ? 'toast.turnStopped' : 'chat.notSent']); assert.equal(fx.calls.length, arrived ? 1 : 0, '它已经在跑：这时才停得到它');
   }
 });
 
@@ -252,8 +260,8 @@ test('while the thread is at work nobody says that the words were not sent: they
     fx.streams[0].signal.addEventListener('abort', () => fx.streams[0].reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
     await fx.runtime.stopTurn(); await pending; await new Promise(go => setTimeout(go, 700)); same([fx.back, fx.toasts], [[], []], '还在忙:先不下结论');
     if (lands) fx.stored = [{ role: 'user', content: '给 A 的', turnSeq: 1 }]; else fx.busy = {};
-    await new Promise(go => setTimeout(go, 700));
-    same(fx.back, lands ? [] : [['A', '给 A 的', []]]); same(fx.landed, lands ? [['A', '给 A 的']] : []); same(fx.toasts.map(toast => toast[0]), [lands ? 'chat.stopTooLate' : 'chat.notSent']);
+    await new Promise(go => setTimeout(go, 700)); if (lands) { assert.equal(fx.renders, 0, 'the stop is not stored yet'); fx.busy = {}; await new Promise(go => setTimeout(go, 400)); assert.equal(fx.renders, 1); }
+    same(fx.back, lands ? [] : [['A', '给 A 的', []]]); same(fx.landed.length > 0, lands); same(fx.toasts.map(toast => toast[0]), [lands ? 'toast.turnStopped' : 'chat.notSent']);
   }
 });
 
@@ -264,11 +272,73 @@ test('a thread that waits in the queue takes nothing in: stopped words come back
   same(fx.back, [['A', '给 A 的', []]]); same(fx.toasts.map(toast => toast[0]), ['chat.notSent']);
 });
 
+test('the server has the words and their turn waits in the queue: Stop ends that turn, and nobody says that they were not sent', async () => {
+  for (const ended of [true, false]) {
+    const fx = fixture(); fx.choose('A'); fx.receipt = ended ? { ok: true, stopped: true, queuedStopped: true } : { ok: false };
+    fx.busy = { execution: { serverInstanceId: 's', driverRunId: 'r' }, resumable: { live: true }, relay: { channel: 'queued', wait: { reason: 'slot' } }, accepted: [{ text: '给 A 的', files: [] }] };
+    const pending = fx.send('给 A 的'); await tick(); fx.streams[0].signal.addEventListener('abort', () => fx.streams[0].reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+    await fx.runtime.stopTurn(); await pending; for (let i = 0; i < 8; i++) await tick();
+    same([fx.back, fx.landed], [[], []], 'only the memory of the server has them: they are not let go yet'); same(fx.calls, [{ url: '/api/stop', body: { sessionId: 'A', expectedExecution: { serverInstanceId: 's', driverRunId: 'r' } } }]);
+    same(fx.toasts.map(toast => toast[0]), [ended ? 'toast.turnStopped' : 'chat.stopTooLate']);
+    fx.busy = {}; fx.stored = [{ role: 'user', content: '给 A 的', turnSeq: 1 }, { role: 'assistant', content: '', source: 'aborted', turnSeq: 1 }]; await new Promise(go => setTimeout(go, 400));
+    same([fx.back, fx.landed, fx.renders, fx.calls.length], [[], [['A', '给 A 的']], 1, 1], 'now they stand in the thread');
+  }
+  // The connection breaks while they wait there. They are on their way, nothing is said; the next look at the thread decides.
+  const waits = fixture(); waits.choose('A'); waits.busy = { resumable: { live: true }, relay: { channel: 'queued', wait: { reason: 'slot' } }, accepted: [{ text: '给 A 的', files: [] }] };
+  const broken = waits.send('给 A 的'); await tick(); waits.streams[0].reject(new TypeError('Failed to fetch')); await broken; for (let i = 0; i < 5; i++) await tick();
+  same([waits.back, waits.landed, waits.loosened, waits.toasts], [[], [], [['A', '给 A 的']], []]);
+  // Words of somebody else that wait there are not these.
+  const other = fixture(); other.choose('A'); other.busy = { resumable: { live: true }, relay: { channel: 'queued', wait: { reason: 'slot' } }, accepted: [{ text: '别的话', files: [] }] };
+  const pending = other.send('给 A 的'); await tick(); other.streams[0].reject(new TypeError('Failed to fetch')); await pending; for (let i = 0; i < 5; i++) await tick();
+  same(other.back, [['A', '给 A 的', []]]);
+});
+
+const stream = (events, breaks) => { const bytes = new TextEncoder().encode(events.map(event => JSON.stringify(event) + '\n').join('')); let sent = false; return { body: { getReader: () => ({ read: async () => { if (!sent) { sent = true; return { done: false, value: bytes }; } if (breaks) throw new TypeError('network error'); return { done: true }; } }) } }; };
+test('the stream breaks: words that an engine has answered are in the thread, the others are looked for', async () => {
+  const waiting = [{ type: 'agent_resource', state: 'waiting' }];
+  for (const [name, events, stored, back, landed] of [['answered', [{ type: 'assistant_delta', text: 'x' }], [], [], true], ['waiting, and it went on', waiting, [{ role: 'user', content: '给 A 的', turnSeq: 1 }], [], true], ['waiting, and it is gone', waiting, [], [['A', '给 A 的', []]], false]]) {
+    const fx = fixture({ handleStreamLine() {} }); fx.choose('A'); const pending = fx.send('给 A 的'); await tick(); fx.stored = stored;
+    fx.streams[0].resolve({ stream: stream(events, true) }); await pending; for (let i = 0; i < 8; i++) await tick();
+    same(fx.back, back, name); same(fx.landed.length > 0, landed, name);
+  }
+});
+
+test('the stream ends and the words were never seen in the thread: this page waits no longer, and what the thread says is shown', async () => {
+  for (const [returned, gone] of [[[], false], [['给 A 的'], true], [['早先没定论的另一句'], false]]) {
+    const fx = fixture({ handleStreamLine() {} }); fx.choose('A'); fx.returned = returned; const pending = fx.send('给 A 的'); await tick();
+    fx.streams[0].resolve({ stream: stream([{ type: 'error', error: 'x' }], false) }); await pending; for (let i = 0; i < 5; i++) await tick();
+    same(fx.loosened[0], ['A', '给 A 的']); assert.ok(fx.seen.length >= 1); assert.equal(fx.drawn[0].removed === true, gone, 'only when this very sentence is back in the box, the row that looked sent goes away');
+  }
+});
+
+const abortable = fx => fx.streams[0].signal.addEventListener('abort', () => fx.streams[0].reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+test('Stop, and the sentence is taken back while the turn still ends: it is not put into the box a second time', async () => {
+  const fx = fixture(); fx.choose('A'); fx.busy = { resumable: { live: true } }; const pending = fx.send('给 A 的'); await tick(); abortable(fx); fx.stored = [{ role: 'user', content: '给 A 的', turnSeq: 1 }];
+  await fx.runtime.stopTurn(); await pending; for (let i = 0; i < 5; i++) await tick(); same(fx.landed, [['A', '给 A 的']]);
+  fx.stored = []; fx.busy = {}; await new Promise(go => setTimeout(go, 700)); same([fx.back, fx.loosened], [[], []]); same(fx.toasts.map(toast => toast[0]), ['toast.turnStopped']);
+});
+
+test('Stop ends only the turn that carries the sentence', async () => {
+  for (const [name, stored, live, calls, told] of [['a turn of somebody else runs by now', [{ role: 'user', content: '给 A 的', turnSeq: 1 }, { role: 'user', content: '别人的', turnSeq: 2 }], true, 0, ['chat.stopTooLate']],
+    ['it went into a running turn', [{ role: 'user', content: '给 A 的', turnSeq: 1, steered: true }], true, 0, ['chat.stopTooLate']], ['its turn is over', [{ role: 'user', content: '给 A 的', turnSeq: 1 }], false, 0, []]]) {
+    const fx = fixture(); fx.choose('A'); const pending = fx.send('给 A 的'); await tick(); abortable(fx); fx.stored = stored; fx.busy = { resumable: { live } };
+    await fx.runtime.stopTurn(); await pending; for (let i = 0; i < 6; i++) await tick(); same([fx.calls.length, fx.back.length], [calls, 0], name); same(fx.toasts.map(toast => toast[0]), told, name); fx.busy = {}; await new Promise(go => setTimeout(go, 350));
+  }
+});
+
+test('the thread works on and on and shows nothing: typed words stay undecided, the words of a button go back as before', async () => {
+  for (const typed of [true, false]) {
+    const fx = fixture(); fx.choose('A'); fx.busy = { resumable: { live: true } }; const pending = typed ? fx.send('给 A 的') : fx.runtime.sendPrompt('给 A 的'); await tick(); fx.streams[0].reject(new TypeError('Failed to fetch')); await pending;
+    fx.ahead = 9000; await new Promise(go => setTimeout(go, 400));
+    same([fx.back, fx.offered.length], [[], typed ? 0 : 1]); same(fx.toasts.map(toast => toast[0]), [typed ? 'chat.sentChecking' : 'chat.sentUnknown']);
+  }
+});
+
 test('the turn ran and a read after it failed: that is no refusal, the words are not offered again', async () => {
   const fx = fixture({ refreshSessions: async () => { throw refused(503, 'work_data.busy'); } }); fx.choose('A');
   const pending = fx.send('给 A 的'); await tick();
   fx.streams[0].resolve({ stream: { body: { getReader: () => ({ read: async () => ({ done: true }) }) } } }); await pending;
-  same(fx.back, []); same(fx.toasts.map(toast => toast[0]), ['toast.error']); same([fx.flown, fx.landed], [[['A', '给 A 的']], [['A', '给 A 的']]], '在路上的那句记在本机，收下了才放手');
+  same(fx.back, []); same(fx.toasts.map(toast => toast[0]), ['toast.error']); same([fx.flown.map(row => row.slice(0, 2)), fx.landed], [[['A', '给 A 的']], []], '流里什么都没有：不当它到了，由线程说'); assert.ok(fx.seen.length >= 1);
 });
 
 // 3.2: a backup or a move of the data pauses the program for a moment. What it refuses then reached nobody.
@@ -291,3 +361,156 @@ for (const code of ['work_data_setup.busy', 'work_data.maintenance_busy', 'deskt
     }
   });
 }
+
+// ── 3.2.1: what the page draws of a turn. The rows need a real (small) tree here: they are looked for and taken away again.
+class Row {
+  constructor(tag, cls = '', text = '') { this.tag = tag; this.className = cls; this.children = []; this.dataset = {}; this.style = {}; this.said = text; const row = this;
+    this.classList = { add: name => { if (!this.classList.contains(name)) this.className += ' ' + name; }, remove: (...names) => { this.className = this.className.split(' ').filter(name => !names.includes(name)).join(' '); }, toggle() {}, contains: name => row.className.split(' ').includes(name) }; }
+  get isConnected() { return this.root === true || Boolean(this.parent?.isConnected); }
+  get parentNode() { return this.parent || null; }
+  get textContent() { return this.said + this.children.map(child => child.textContent || '').join(''); } set textContent(text) { this.said = String(text); this.children = []; }
+  get childElementCount() { return this.children.length; }
+  append(...rows) { for (const row of rows) { if (row.parent) row.remove(); row.parent = this; this.children.push(row); } } appendChild(row) { this.append(row); return row; }
+  replaceChildren(...rows) { for (const row of this.children) row.parent = null; this.children = []; this.append(...rows); }
+  replaceWith(row) { this.before(row); this.remove(); }
+  before(row) { const all = this.parent.children; row.parent = this.parent; all.splice(all.indexOf(this), 0, row); }
+  remove() { if (this.parent) this.parent.children = this.parent.children.filter(row => row !== this); this.parent = null; }
+  closest() { return null; } setAttribute() {} addEventListener() {}
+  all() { return this.children.flatMap(row => row.all ? [row, ...row.all()] : []); }
+  querySelectorAll(what) { const own = what.startsWith(':scope > '), name = what.replace(':scope > ', ''); return (own ? this.children : this.all()).filter(row => name === '[data-steered="true"]' ? row.dataset.steered === 'true' : row.classList?.contains(name.slice(1))); }
+  querySelector(what) { return this.querySelectorAll(what)[0] || null; }
+}
+const page = (more = {}) => {
+  const el = (tag, cls, text) => new Row(tag, cls, text), tools = [];
+  const fx = fixture({ el, messageShell: () => { const row = el('div', 'message'), main = el('div', 'main'); row.append(main); return { row, main }; },
+    renderStaticMessage: message => { const row = el('div', 'message user'); row.append(el('div', 'bubble', message.content), el('div', 'msg-actions', 'old')); return row; },
+    msgActions: message => el('div', 'msg-actions', 'actions of ' + message.role + ': ' + message.content),
+    toolCard: ({ input }) => { tools.push(input.n); return { d: el('details'), status: el('span'), statusbar: el('span'), dur: el('span'), resPre: el('pre') }; }, narrativeToolAnchor: () => 'turn-tool-', toolGroupSummaryText: () => '', renderToolResultInto() {}, renderGitDiffInto() {}, safeStringify: String, turnToolIndexCard: () => null, turnSummaryCard: () => null, ...more });
+  const box = fx.nodes.messages = new Row('div', 'messages'); box.root = true; fx.nodes.composerHint = new Row('div');
+  const waiting = [], lines = [];
+  const next = value => waiting.length ? waiting.shift()(value) : lines.push(value);
+  return Object.assign(fx, { box, tools, steers: () => box.querySelectorAll('[data-steered="true"]').map(row => row.querySelector('.bubble').textContent),
+    // A turn that this page began and that goes on: say(event) is one line of its stream.
+    begin: async words => { fx.choose('A'); fx.turn = fx.send(words); await tick(); await tick(); fx.streams.at(-1).resolve({ stream: { body: { getReader: () => ({ read: () => lines.length ? Promise.resolve(lines.shift()) : new Promise(go => waiting.push(go)) }) } } }); await tick(); },
+    say: async event => { next({ done: false, value: new TextEncoder().encode(JSON.stringify(event) + '\n') }); await tick(); await tick(); }, end: async (how = { done: true }) => { next(how); await fx.turn; },
+    add: async (words, answer = { ok: true, channel: 'steer', queued: 1 }) => { const sent = fx.send(words); await tick(); fx.response.resolve(answer); fx.response = deferred(); await sent; },
+    // Another thread is opened and this one again: the page is drawn anew, as openSession does it.
+    away: () => { fx.choose('B'); box.replaceChildren(); }, back: () => { fx.choose('A'); box.replaceChildren(); fx.state.streaming = true; fx.runtime.mountActiveTurn('A'); } });
+};
+const mouse = { detail: 1 }, keyboard = { detail: 0 };
+
+test('a double click on "add" or on Send does not stop the turn; a later click and the keyboard do', async () => {
+  const fx = page(); await fx.begin('write the report'); await fx.say({ type: 'session', execution: { serverInstanceId: 's', driverRunId: 'r' } });
+  const button = fx.nodes.sendBtn, stops = () => fx.calls.filter(call => call.url === '/api/stop').length;
+  fx.nodes.promptInput.value = 'page 4 too'; fx.runtime.updateSendBtn();
+  const sent = button.onclick(mouse); await tick(); fx.response.resolve({ ok: true, channel: 'steer', queued: 1 }); await sent;
+  assert.equal(fx.nodes.promptInput.value, ''); button.onclick({ detail: 2 }); await tick(); assert.equal(stops(), 0, 'the second click of the same double click');
+  fx.runtime.updateSendBtn(); fx.ahead = 700; button.onclick(mouse); await tick(); assert.equal(stops(), 1, 'the button is still a stop button');
+  const idle = page(); idle.choose('A'); idle.nodes.promptInput.value = 'write the report'; idle.runtime.updateSendBtn(); const send = idle.nodes.sendBtn;
+  void send.onclick(mouse); await tick(); await tick(); send.onclick({ detail: 2 }); assert.equal(idle.streams[0].signal.aborted, false);
+  send.onclick(keyboard); assert.equal(idle.streams[0].signal.aborted, true, 'pressed with the keyboard it stops at once');
+});
+
+test('"compact" leaves the files in the tray to the message they were attached for', async () => {
+  const fx = fixture({ isProviderMode: () => false, agentCliMeta: () => ({ id: 'claude', nativeCompact: 'slash-command' }) }), file = { id: 'f1', name: 'contract.pdf' };
+  fx.choose('A'); fx.state.currentSession.messages = [{ role: 'user', content: 'x', turnSeq: 1 }]; fx.state.attachments = [file];
+  await fx.runtime.compactContext(); await tick(); await tick();
+  const left = fx.state.attachments.slice(); fx.streams[0].reject(refused(409, 'thread.waits_permission')); await tick(); await tick();   // the turn is over, and the clock of its notice with it
+  assert.equal(fx.streams[0].body.message, '/compact'); same([fx.streams[0].body.attachments, left], [[], [file]]);
+});
+
+test('an addition that still waits is there again after a look at another thread, until the model has taken it', async () => {
+  const fx = page(), file = { id: 'f1', name: 'plan.pdf' }; await fx.begin('make the report'); await fx.say({ type: 'tool_use', id: 't1', name: 'x', input: { n: 1 } });
+  await fx.add('leave page 4 out'); fx.state.attachments = [file]; await fx.add('and see the plan');
+  same([fx.steers(), fx.runtime.steerPendingList.length], [['leave page 4 out', 'and see the plan'], 2]);
+  fx.away(); fx.back();
+  same(fx.steers(), ['leave page 4 out', 'and see the plan']); same(fx.runtime.steerPendingList.map(item => item.text), ['leave page 4 out', 'and see the plan']);
+  // Taken while this page looks elsewhere: the replay has it, the queue has not.
+  fx.away(); await fx.say({ type: 'steered', text: 'leave page 4 out' }); fx.back();
+  same(fx.steers(), ['leave page 4 out', 'and see the plan']); same(fx.runtime.steerPendingList.map(item => item.text), ['and see the plan']);
+  // Sent, and the answer comes when another thread is open.
+  const late = fx.send('one more'); await tick(); fx.away(); fx.response.resolve({ ok: true, channel: 'steer', queued: 1 }); await late; fx.back();
+  same(fx.steers(), ['leave page 4 out', 'and see the plan', 'one more']);
+  await fx.say({ type: 'steered', text: 'and see the plan', attachments: [file] }); same(fx.runtime.steerPendingList.map(item => item.text), ['one more']); same(fx.steers().length, 3, 'drawn once');
+});
+
+test('a withdrawn addition leaves the conversation and goes back into the box; what the server did not give back stays', async () => {
+  const fx = page(), file = { id: 'f1', name: 'plan.pdf' }; await fx.begin('make the report');
+  await fx.add('do not touch the budget'); fx.state.attachments = [file]; await fx.add('see the plan');
+  let gone = fx.win.cancelSteer(encodeURIComponent('see the plan'), false, fx.runtime.steerPendingList[1].attachmentKey); fx.response.resolve({ ok: true }); fx.response = deferred(); await gone;
+  same([fx.steers(), fx.offered], [['do not touch the budget'], [['A', 'see the plan', [file]]]]);
+  fx.away(); fx.back(); same(fx.steers(), ['do not touch the budget'], 'not back after a look at another thread either');
+  gone = fx.win.cancelSteer('', true); fx.response.resolve({ ok: false, error: 'taken' }); fx.response = deferred(); await gone;
+  same([fx.steers(), fx.runtime.steerPendingList.length], [['do not touch the budget'], 1], 'the model has it already');
+  gone = fx.win.cancelSteer('', true); fx.response.resolve({ ok: true }); fx.response = deferred(); await gone; same([fx.steers(), fx.runtime.steerPendingList.length, fx.runtime.steeredSeen.length], [[], 0, 0]);
+});
+
+test('a turn too long to be replayed whole says so, and is drawn whole when it is done', async () => {
+  const fx = page(); fx.stored = [{ role: 'user', content: 'long work', turnSeq: 1 }, { role: 'assistant', content: 'done', turnSeq: 1 }]; await fx.begin('long work');
+  const work = async (from, to) => { for (let n = from; n <= to; n++) { await fx.say({ type: 'tool_use', id: 't' + n, name: 'x', input: { n } }); await fx.say({ type: 'tool_result', id: 't' + n, content: 'y'.repeat(300000), isError: true }); } };
+  const notes = () => fx.box.querySelectorAll('.msg-note').map(row => row.textContent);
+  await work(1, 3); fx.away(); fx.back(); same(notes(), [], 'still whole');
+  await work(4, 9); fx.away(); fx.tools.length = 0; fx.back(); assert.ok(fx.tools[0] > 1); same(notes(), ['chat.liveTurn.truncated']);
+  fx.renders = 0; await fx.end(); assert.equal(fx.renders, 1);
+});
+
+test('an answer that has just arrived has its buttons, also after a stop, and only its own', async () => {
+  const fx = page(); fx.stored = [{ role: 'user', content: 'before', turnSeq: 1 }, { role: 'assistant', content: 'old answer', turnSeq: 1 }, { role: 'user', content: 'question', turnSeq: 2 }, { role: 'assistant', content: 'the answer', turnSeq: 2 }];
+  await fx.begin('question'); await fx.end();
+  same(fx.box.querySelectorAll('.msg-actions').map(row => row.textContent), ['actions of user: question', 'actions of assistant: the answer']);
+  const stopped = page(); stopped.stored = fx.stored; await stopped.begin('question'); await stopped.end(Promise.reject(Object.assign(new Error('stopped'), { name: 'AbortError' }))); await tick(); await tick();
+  same(stopped.box.querySelectorAll('.msg-actions').map(row => row.textContent), ['actions of user: question', 'actions of assistant: the answer']);
+  const none = page(); none.stored = fx.stored.slice(0, 3); await none.begin('question'); await none.end();
+  same(none.box.querySelectorAll('.msg-actions').map(row => row.textContent), ['actions of user: question'], 'no answer of this turn: not the one before it');
+  // The same words as last time, and the thread that was read does not have them yet.
+  const again = page(); again.stored = fx.stored; const choose = again.choose; again.choose = id => { choose(id); if (id) again.state.currentSession.turnSeq = 2; };
+  await again.begin('question'); await again.end(); assert.ok(!again.box.querySelectorAll('.msg-actions').some(row => row.textContent.includes('the answer')));
+});
+
+// The real copy of a message: privacy-export.js on disclosure-source.js, with a clipboard and a server that answer.
+function copier(state) {
+  const source = ['disclosure-source.js', 'privacy-export.js'].map(name => fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/public/js', name), 'utf8').replace(/^import .*;\r?\n/gm, '').replace(/^export /gm, '').replace(/^'use strict';/, '')).join('\n');
+  const calls = [], said = [], context = { state, calls, structuredClone, TextEncoder, Blob, crypto: require('node:crypto').webcrypto, t: key => key, toast: text => said.push(text), apiErrorInfo: error => ({ code: error.code || '' }),
+    navigator: { clipboard: { write: async ([item]) => { await item.data['text/plain']; } } }, ClipboardItem: class { constructor(data) { this.data = data; } },
+    api: async (_url, options) => { const body = JSON.parse(options.body); if (body.op !== 'validate') calls.push(body); return body.op === 'validate' ? {} : { ok: true, content: 'x', proof: 'p', hash: 'h', protected: true }; } };
+  context.globalThis = context;
+  return Object.assign(vm.runInNewContext(source + '\n({ bindDisclosureSource, disclosureSourceFor, copyDisclosureSource })', context), { calls, said });
+}
+test('with protection on, a fresh answer and its question can be copied at once: the copy names the stored message', async () => {
+  const shared = { get currentSession() { return fx.state.currentSession; }, get config() { return fx.state.config; } }, copy = copier(shared), buttons = {};
+  const wired = appWiring('createChatStreamRuntime', { drafts: {}, bindDisclosureSource: copy.bindDisclosureSource, createMemoryBadgeAttacher: () => null }).bindDisclosureSource;
+  const el = (tag, cls, text) => new Row(tag, cls, text);
+  const fx = page({ bindDisclosureSource: wired, msgActions: message => { const bar = el('div', 'msg-actions'), button = buttons[message.role] = el('button', '', 'copy'); bar.append(button); button.press = () => copy.copyDisclosureSource(button, { kind: 'message', localText: () => message.content }); return bar; } });
+  fx.state.config = { privacyModeV1: 'enhanced' };
+  const before = [{ role: 'user', content: 'before', turnSeq: 1 }, { role: 'assistant', content: 'old answer', turnSeq: 1 }], now = { user: { id: 'm3', role: 'user', content: 'question', createdAt: 'c3', turnSeq: 2 }, assistant: { role: 'assistant', content: 'the answer', createdAt: 'c4', turnSeq: 2 } };
+  fx.stored = [...before, now.user, now.assistant]; await fx.begin('question'); await fx.end();
+  for (const [role, messageIndex] of [['user', 2], ['assistant', 3]]) {
+    copy.calls.length = copy.said.length = 0; await buttons[role].press();
+    same(copy.said, ['privacy.copy.protected'], role);
+    const { kind, sessionId, slot, messageIndex: at, messageIdentity } = copy.calls[0];
+    same([kind, sessionId, slot, at, messageIdentity], ['clipboard-source', 'A', 'content', messageIndex, { id: now[role].id || '', role, createdAt: now[role].createdAt, turnSeq: 2 }]);
+  }
+  // A code block of the live answer has no source of its own. It must not be taken for the whole answer: with protection off it is copied as it stands.
+  const block = el('code', '', 'x = 1'); fx.box.children.at(-1).children[0].append(block); assert.equal(copy.disclosureSourceFor(block), null);
+  fx.state.config = { privacyModeV1: 'off' }; copy.calls.length = 0; await copy.copyDisclosureSource(block, { kind: 'code' }); same(copy.calls.map(call => [call.kind, call.text]), [['clipboard-local', 'x = 1']]);
+});
+
+test('with protection on, a code block of a fresh answer can be copied at once too: the copy names the part of the stored message', async () => {
+  const shared = { get currentSession() { return fx.state.currentSession; }, get config() { return fx.state.config; } }, copy = copier(shared);
+  const fx = page({ bindDisclosureSource: copy.bindDisclosureSource }), first = 'Run this:\n```\nx = 1\n```', second = 'and that:\n```\ny = 2\n```';
+  const segments = [{ type: 'text', text: first }, { type: 'tool', toolCallId: 't1' }, { type: 'text', text: second }];
+  const old = { role: 'assistant', content: 'old answer', turnSeq: 1 }, now = { role: 'assistant', content: first + second, createdAt: 'c4', turnSeq: 2, segments };
+  fx.stored = [{ role: 'user', content: 'before', turnSeq: 1 }, old, { role: 'user', content: 'question', turnSeq: 2 }, now];
+  await fx.begin('question'); await fx.say({ type: 'assistant_delta', text: first }); await fx.say({ type: 'tool_use', id: 't1', name: 'x', input: { n: 1 } }); await fx.say({ type: 'assistant_delta', text: second }); await fx.end();
+  const bubbles = fx.box.children.at(-1).querySelectorAll('.md');
+  same(bubbles.length, 2);
+  same(bubbles.map(bubble => { const { locator, document } = copy.disclosureSourceFor(bubble) || { locator: {} }; return [locator.slot, locator.segmentIndex, locator.messageIndex, document]; }), [['segment-text', 0, 3, first], ['segment-text', 2, 3, second]]);
+  // What was stored otherwise than it was shown has no source: a copy must not take one text for another.
+  const other = page({ bindDisclosureSource: copy.bindDisclosureSource }); other.stored = [...fx.stored.slice(0, 3), { ...now, segments: [{ type: 'text', text: 'shortened' }] }];
+  await other.begin('question'); await other.say({ type: 'assistant_delta', text: first }); await other.end();
+  assert.equal(copy.disclosureSourceFor(other.box.children.at(-1).querySelector('.md')), null);
+  // An answer without parts is its own source.
+  const plain = page({ bindDisclosureSource: copy.bindDisclosureSource }); plain.stored = [...fx.stored.slice(0, 3), { ...now, segments: undefined, content: first }];
+  await plain.begin('question'); await plain.say({ type: 'assistant_delta', text: first }); await plain.end();
+  same(copy.disclosureSourceFor(plain.box.children.at(-1).querySelector('.md'))?.locator.slot, 'content');
+});

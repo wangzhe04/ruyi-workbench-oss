@@ -3,7 +3,7 @@
 // 修前是裸 `git commit`:用户仓库里有 pre-commit(lint / 测试)、commit-msg、prepare-commit-msg 钩子,
 // 或 commit.gpgsign=true 而本机没有可用的 gpg 时,快照提交失败 → finalize 抛错 → 整个隔离节点失败。
 //   [W1] 四种钩子都「会失败 / 会留痕」+ gpgsign 指向不存在的 gpg:照样能开、能收、能合回项目,
-//        钩子一个都没跑(留痕文件不存在),快照提交的作者是 Ruyi Agent。
+//        钩子一个都没跑(留痕文件不存在),快照提交的作者是 Ruyi Agent。别人放进 agent-worktrees/.no-hooks 的也不跑。
 //   [W2] 没有改动的文件夹:status clean、被清掉。
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -51,6 +51,11 @@ test('[W1] 钩子会失败 + gpgsign 要签名而 gpg 不存在:开文件夹、�
   assert.throws(() => git(['commit', '-m', 'probe']), '前提:裸 commit 在这套配置下失败');
   git(['reset', '--hard', 'HEAD']);
   try { fs.unlinkSync(TRACE); } catch { /* ignore */ }
+
+  // agent-worktrees 是文件工具写得进去的地方:从前当作「空的钩子目录」的那个文件夹,现在里面有什么都不算数。
+  const once = path.join(process.env.RUYI_HOME, 'agent-worktrees', '.no-hooks');
+  fs.mkdirSync(once, { recursive: true });
+  for (const name of ['post-checkout', 'post-index-change', 'reference-transaction', 'pre-commit']) { fs.writeFileSync(path.join(once, name), traceHook(name)); fs.chmodSync(path.join(once, name), 0o755); }
 
   const { place, node, run, session, config } = helper();
   await place.start();

@@ -105,7 +105,7 @@ const mod = await import(pathToFileURL(path.join(PUBLIC, 'js', 'steward-conversa
 // 2026-12-22 重钉：2 → 6（用户「给出的按钮似乎和说的不对，尤其按钮多的时候」）。121-K6b 只收了**渲染层**
 // 那一处 slice，后端照旧给三枚，多的那一枚在 renderActs 里被切掉 —— 正是病根。
 ok(mod.STEWARD_ACTS_MAX === 6, `B1 STEWARD_ACTS_MAX === 6（与后端 13m 同一个数；修前这里 2、后端 3，第三枚被悄悄丢掉；实测 ${mod.STEWARD_ACTS_MAX}）`);
-ok(/const list = \(Array\.isArray\(acts\) \? acts : \[\]\)\.slice\(0, STEWARD_ACTS_MAX\);/.test(conversation),
+ok(/const said = Array\.isArray\(acts\) \? acts : \[\], list = said\.filter\(shown\)\.slice\(0, STEWARD_ACTS_MAX\);/.test(conversation),
   'B2 渲染 acts 时按 STEWARD_ACTS_MAX 截断');
 ok(fs.readFileSync(path.join(ROOT, 'ruyi-workbench', 'app', 'src', '13m-steward-runner-base.js'), 'utf8').includes('const STEWARD_ACTS_MAX = 6;'), 'B2a 前后端是同一个上限');
 const primarySites = (conversation.match(/'is-primary'/g) || []).length;   // 只该出现在常量声明那一行
@@ -327,6 +327,9 @@ ok(!/String\([^)]*\berror\b/.test(afterHelpers),
   ok(mod.stewardActErrorKey('seated_by_user') === 'stewardShell.chat.errSeated' && mod.stewardPlainReason('线程正在等你', say) === '线程正在等你'
     && mod.stewardPlainReason('Failed to fetch', say) === 'Failed to fetch' && mod.stewardPlainReason('', say) === say('stewardShell.chat.errNoReason'),
   'K7 人话原样带出去，空的与内部代号换成同一句');
+  const en = JSON.parse(fs.readFileSync(path.join(ROOT, 'ruyi-workbench', 'app', 'public', 'locales', 'en-US.json'), 'utf8')), fill = words => (key, params = {}) => String(words[key] || '[' + key + ']').replace(/\{\{(\w+)\}\}/g, (_, name) => params[name]);
+  const held = words => mod.stewardResultReason({ error: 'storage.read_failed', message: '现在读不了 steward.json', params: { file: 'steward.json' } }, fill(words));
+  ok(held(zh).startsWith('现在读不了 steward.json') && held(en).startsWith('steward.json cannot be read right now'), `K8 管家的会话这一刻读不了：两种语言都说得出是哪个文件、过一会儿再试（实测 ${held(en)}）`);
 }
 
 // ─── L 117l：连发队列（D3）与 ※ 的两个小标题（D5）────────────────────────────────
@@ -533,7 +536,7 @@ ok(mod.stewardInboxSource('线程「x」(' + 'a'.repeat(65) + ')') === null,
   'O5 越界的 id 不认（与服务端 safeSessionId 的 1..64 同一把尺）');
 ok(/if \(stamp && stamp\.trigger === 'inbox'\) \{/.test(conversation),
   `O6 小头只加给 trigger==='inbox' 的那一条（用户自己问的那条不加）`);
-ok(/const chip = button\('steward-source', label, \(\) => focusThread\(source\.sessionId\)\);/.test(conversation),
+ok(/const chip = button\('steward-source', label, \(\) => focusThread\(source\.sessionId, false, true\)\);/.test(conversation),
   'O7 点小头走的是既有的 steward:focus-thread（focusThread 一处派发，不新增第二条聚焦通道）');
 for (const key of ['stewardShell.chat.fromThread']) {
   ok(typeof zh[key] === 'string' && zh[key].includes('{{title}}')
@@ -666,7 +669,8 @@ ok(/deliverableCache\.set\(key, task\);/.test(conversationCode)
 // 151 阶段 1E：工作数据维护闸门（work-data-maintenance-gate.js）是零 import、零顶层副作用的纯叶子；管家输入框的 disabled
 // 与闸门共管（setComposerDisabled）、发送失败时让闸门复查（reportMaintenanceFailure 只派 window 事件），不借别的域的实现。
 // 155 §3：privacy-failure.js 是零 import 的纯叶子（保护拦下时的那句人话，工作台与语音用的同一份）。
-const CONVERSATION_IMPORTS = ['./confirm-panel.js', './icons.js', './net.js', './popover.js', './privacy-failure.js', './steward-chips.js', './steward-delivery.js', './steward-handoff-recovery.js', './steward-settings-receipt.js', './thread-facts.js', './turn-error.js', './util.js', './work-data-maintenance-gate.js'];
+// 3.3：api-error-i18n.js 是零 import 的纯叶子（填的值不合规矩时的那句人话，答题窗口、右栏用的同一份）。
+const CONVERSATION_IMPORTS = ['./api-error-i18n.js', './confirm-panel.js', './icons.js', './net.js', './popover.js', './privacy-failure.js', './steward-chips.js', './steward-delivery.js', './steward-handoff-recovery.js', './steward-settings-receipt.js', './thread-facts.js', './turn-error.js', './util.js', './work-data-maintenance-gate.js'];
 const conversationImports = [...conversation.matchAll(/^import .* from '([^']+)';/gm)].map(match => match[1]);
 ok(JSON.stringify([...new Set(conversationImports)].sort()) === JSON.stringify(CONVERSATION_IMPORTS),
   `P10 import 仅登记的本域内相对路径，含共享设置回执和递话恢复叶子（实测 ${JSON.stringify([...new Set(conversationImports)].sort())}）`);
@@ -943,7 +947,7 @@ ok(mod.STEWARD_UNDO_RING_PROP === '--steward-undo-left'
   && cssCode.includes('var(' + mod.STEWARD_UNDO_RING_PROP),
   `Y3 环由 CSS 画：JS 写的属性名与 CSS 读的是同一个（导出常量 ${mod.STEWARD_UNDO_RING_PROP}），改一边另一边立刻对不上`);
 ok(startUndoBody.length > 0 && !/btn\.textContent/.test(startUndoBody)
-  && /const undoBtn = button\('steward-act', t\('stewardShell\.chat\.undo'\), \(\) => \{/.test(conversationCode),
+  && /const undoBtn = button\('steward-act', t\('stewardShell\.chat\.undo'\), async \(\) => \{/.test(conversationCode),
   'Y4 按钮的文字一辈子只写过一次（建它的时候那句「撤回」）：整个 startUndoCountdown 里零 btn.textContent —— 宽度不跳的根据就是这一条');
 ok(/face\.setAttribute\('aria-hidden', 'true'\);/.test(conversationCode)
   && /btn\.setAttribute\('aria-label', t\('stewardShell\.chat\.undo'\)\);/.test(conversationCode)
