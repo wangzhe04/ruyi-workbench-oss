@@ -13,7 +13,7 @@ const { startFakeProvider, textFrames, toolCallFrames } = require('./fake-openai
 const { killOwnTree } = require('./kill-own-tree');
 const { getFreePort } = require('../free-port');
 const { observeHeldChild, knownClosed, knownCleanup, retainProviderStartup } = require('./held-child.cjs');
-const { assertSameDirectory } = require('./held-child.cjs');
+const { assertSameDirectory } = require('./same-directory');
 const { ownersClosed, retainUnknownOwners } = require('./offline-package-retention.cjs');
 const BUDGET = Object.freeze({ archive: 600000, startup: 120000, productionChild: 90000, request: 90000, mediaPrepare: 180000, cleanup: 45000 });
 const sha = bytes => crypto.createHash('sha256').update(bytes).digest('hex');
@@ -100,6 +100,11 @@ function bitmap() {
   bytes.writeInt32LE(width, 18); bytes.writeInt32LE(height, 22); bytes.writeUInt16LE(1, 26); bytes.writeUInt16LE(24, 28);
   for (let i = 54; i < bytes.length; i += 3) { bytes[i] = 208; bytes[i + 1] = 128; bytes[i + 2] = 96; }
   return bytes;
+}
+
+// The picture test belongs to plain data. The encrypted mode repeats it for as long as that mode exists.
+function packageScenarios({ fullMedia }) {
+  return ['plain', 'encrypted'].map(mode => ({ mode, pictureTest: fullMedia === true }));
 }
 
 async function qualify(options, runner = createRunner('OFFLINE PACKAGE QUALIFICATION')) {
@@ -220,12 +225,12 @@ async function qualify(options, runner = createRunner('OFFLINE PACKAGE QUALIFICA
 
     // Each mode has a completely new data root and profile. Only the encrypted
     // case invokes the stage Node production seed before the genuine EXE boots.
-    for (const mode of ['plain', 'encrypted']) {
+    for (const { mode, pictureTest } of packageScenarios(options)) {
       phase = mode;
       const dir = path.join(output, mode), data = path.join(dir, 'data'), work = path.join(dir, 'workspace'), home = path.join(dir, 'profile');
       fs.mkdirSync(data, { recursive: true }); fs.mkdirSync(work);
       const env = childEnv(home, data, nonce), port = await getFreePort();
-      if (mode === 'encrypted' && options.fullMedia) env.RUYI_MEDIA_OCR_LANGUAGE = 'en-US';
+      if (pictureTest) env.RUYI_MEDIA_OCR_LANGUAGE = 'en-US';
       const config = { configSchema: 14, engineMode: 'interactive', privacyModeV1: 'off', credentialEncryptionV1: false, workDataEncryptionV1: mode === 'encrypted',
         activeProvider: 'qualification', providers: [{ id: 'qualification', type: 'openai-compat', baseUrl: fake.url, model: 'fixture', vision: true }],
         permissionMode: 'bypass', defaultWorkspace: work, workspaces: [{ path: work, read: true, write: true, execute: false }], toolLoadingMode: 'full',
@@ -291,9 +296,9 @@ async function qualify(options, runner = createRunner('OFFLINE PACKAGE QUALIFICA
       const outcome = { mode, selected, embeddedNode: metrics.json.node, bundledNode: report.bundledNode, pid: runtime.pid, port, overlayId: runtime.overlayId,
         sessionId: sid, fileSha256: sha(Buffer.from(scenario.payload)), providerPosts: 3, writeCalls: scenario.writeCalls };
 
-      if (mode === 'encrypted' && options.fullMedia) {
-        phase = 'Full actual EXE protected image';
-        await protectedImage(request, scenario, sid, work, selected.root, check, dir);
+      if (pictureTest) {
+        phase = mode + ': Full actual EXE protected image';
+        await protectedImage(request, scenario, sid, work, selected.root, check, dir, mode);
         outcome.fullMedia = { status: 'PASS', apiStyle: 'chat', payloadSha256: scenario.mediaReceived, originalUnchanged: true,
           runtimeAndSources: 'actual stage defaults; no path/profile override', explicitLanguage: 'en-US',
           prepareCallerMs: BUDGET.mediaPrepare, productTtlAndJobBudgetsUnchanged: true };
@@ -365,7 +370,7 @@ async function qualify(options, runner = createRunner('OFFLINE PACKAGE QUALIFICA
   return report;
 }
 
-async function protectedImage(request, scenario, sid, work, activeRoot, check, dir) {
+async function protectedImage(request, scenario, sid, work, activeRoot, check, dir, mode) {
   const settings = await request('/api/privacy/settings', { body: { encryption: true, mode: 'enhanced', rules: [], technical: false } });
   fs.writeFileSync(path.join(dir, 'privacy-settings-apply-response.json'), JSON.stringify({ status: settings.status,
     body: settings.json, rawText: settings.bytes.toString('utf8') }, null, 2), { flag: 'wx' });
@@ -397,11 +402,11 @@ async function protectedImage(request, scenario, sid, work, activeRoot, check, d
   assert.deepEqual((await download()).bytes, original); assert.equal((await census(path.join(activeRoot, 'uploads'))).sha256, uploads.sha256);
   const discarded = await request('/api/media/images/' + issued.id, { method: 'DELETE' }); assert.equal(discarded.status, 200);
   const history = await request('/api/sessions/' + sid); assert.equal(history.status, 200); scenario.finalHttpSession = plainSession(history.json.session);
-  check(true, 'Full compiled EXE prepares an authenticated PNG and sends those exact bytes once without original BMP/name/reference; original remains intact');
+  check(true, mode + ': Full compiled EXE prepares an authenticated PNG and sends those exact bytes once without original BMP/name/reference; original remains intact');
 }
 
 if (require.main === module) {
   const runner = createRunner('OFFLINE PACKAGE QUALIFICATION');
   Promise.resolve().then(() => qualify(parseArgs(process.argv.slice(2)), runner)).catch(error => runner.fail(error.stack || String(error))).finally(() => runner.done());
 }
-module.exports = { BUDGET, parseArgs, safeRelative, census, validateZipReport, childEnv, plainSession, successfulTurn, qualify };
+module.exports = { BUDGET, parseArgs, safeRelative, census, validateZipReport, childEnv, plainSession, successfulTurn, packageScenarios, qualify };

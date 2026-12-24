@@ -19,7 +19,8 @@ const waitForGo = async () => { fs.writeFileSync(path.join(gate, 'waiting'), '')
 `;
 const CLAUDE = `'use strict'; const fs = require('fs'), path = require('path');` + WAIT + String.raw`
 const emit = row => process.stdout.write(JSON.stringify({ session_id: 'claude-native', ...row }) + '\n');
-require('readline').createInterface({ input: process.stdin }).once('line', async () => {
+require('readline').createInterface({ input: process.stdin }).once('line', async line => {
+  fs.writeFileSync(path.join(process.env.TURN_END_GATE, 'claude-prompt'), line);
   emit({ type: 'system', subtype: 'init', tools: [], model: 'claude-test' });
   const script = JSON.parse(process.env.TURN_END_SCRIPT || '{}'), file = path.join(process.cwd(), 'report.md');
   const tool = (id, name, args, content) => {
@@ -27,6 +28,7 @@ require('readline').createInterface({ input: process.stdin }).once('line', async
     emit({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, is_error: false, content }] } });
   };
   if (script.says) emit({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: script.says }] } });
+  for (const row of script.rows || []) emit(row);
   if (script.file !== false) { fs.writeFileSync(file, '# Report'); tool('write-1', 'Write', { file_path: file, content: '# Report' }, 'written'); }
   for (const [i, call] of (script.calls || []).entries()) tool('call-' + i, call.name, call.args, JSON.stringify(call.result));
   const go = await waitForGo();
@@ -104,7 +106,7 @@ async function startEngines(names = [], options = {}) {
     return [...textFrames(go.answer), usageFrame(100, 7)];
   } });
   const config = { privacyModeV1: 'off', defaultWorkspace: work, includeWorkbenchMcp: false, autoImportClaudeCodeMcp: false, autoImportMcpServers: false, desktopMcp: { enabled: false, autodetect: false }, externalMcpServers: [],
-    killPortOnStart: false, permissionMode: 'bypass', engineMode: 'legacy', stewardEnabledV1: true, agentAutoWake: false, autoResumeClaudeSessions: false, kimiPath: kimi, claudePath: claude,
+    killPortOnStart: false, permissionMode: 'bypass', engineMode: 'legacy', stewardEnabledV1: true, stewardGlobalMaxTurnsPerHour: 2000, agentAutoWake: false, autoResumeClaudeSessions: false, kimiPath: kimi, claudePath: claude,
     providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: fake.url + '/v1', apiKey: 'test', model: 'fake-model', models: ['fake-model'], enabled: true, pricing: { inputPerM: 1, outputPerM: 1, currency: 'USD' } }], ...(options.config || {}) };
   const app = loadServerInternals([...new Set(['createSession', 'loadSession', 'saveSession', 'mutateSession', 'runSessionTurn', 'updateSessionMeta', 'normalizeMission', 'activeChildren', 'turnSettlers', 'turnOutcomePending',
     'requestSessionExecutionStop', 'sessionExecutionSnapshot', 'AgentLoopHooks', 'RUYI_EVENTS', 'flushWorkbenchLogs', ...names])], { withEval: true });
@@ -134,7 +136,7 @@ async function startEngines(names = [], options = {}) {
     if (patch) await app.mutateSession(session.id, patch);
     return session;
   }
-  // `script` is what the engine does before the gate: { says, file: false, calls }. `atGate(session on disk, live session)` runs
+  // `script` is what the engine does before the gate: { says, file: false, calls }; rows: lines that Claude Code prints as they are. `atGate(session on disk, live session)` runs
   // while it waits. `end` is 'ok', 'fail', 'stop' or 'idle' (nothing more comes until the turn is given up). `reason`: how Claude Code
   // fails: { result } in its result frame, { print } on its output, other { stderr }, or { silent } without a word.
   async function run(engine, { session, message = 'Write the report.', script = {}, atGate, end = 'ok', reason = true, answer = ANSWER, input = {}, real = false } = {}) {

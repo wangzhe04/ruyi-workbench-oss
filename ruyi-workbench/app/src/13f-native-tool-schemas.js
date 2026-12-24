@@ -239,6 +239,9 @@ const MCP_TOOLS = [
   {
     name: 'permission_prompt',
     description: 'Internal: handles --permission-prompt-tool requests by asking the workbench UI to allow/deny a tool call.',
+    // The answer carries the whole input of the asked call. Without this Claude Code puts any answer above 25,000 tokens
+    // into a file and refuses the call that was allowed. 500000 is the most it accepts.
+    _meta: { 'anthropic/maxResultSizeChars': 500000 },
     inputSchema: {
       type: 'object',
       properties: {
@@ -600,7 +603,7 @@ const MCP_TOOLS = [
         operation: { type: 'string', enum: ['upsert', 'remove', 'set-enabled', 'set-browser'], description: 'set-browser needs browser; others need id' },
         id: { type: 'string', description: 'External MCP id for upsert/remove/set-enabled.' },
         enabled: { type: 'boolean', description: 'For set-enabled.' },
-        server: { type: 'object', description: 'For upsert: {id,label,command,args[],cwd,env{},enabled}. Keep credentials only in env and never echo them after saving.' },
+        server: { type: 'object', description: 'For upsert: {id,label,command,args[],cwd,env{},enabled}. A field left out stays; env/headers are replaced as a whole. Keep credentials only in env and never echo them after saving.' },
         browser: { type: 'object', description: 'For set-browser: {mode:system|managed|custom|cdp|bundled, executable?, cdpUrl?}. system is the safe default and uses the user browser plus desktop UIA/OCR.' },
       },
       required: ['operation'],

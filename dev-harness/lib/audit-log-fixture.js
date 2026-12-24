@@ -51,7 +51,7 @@ function auditFixture(t) {
   const runtime = source('04-permission-runtime.js');
   const logCode = sliceBlock(runtime, 'const auditLogContext =', '// --- Active claude child'); assert.ok(logCode.length > 3000);
   const provider = source('06-provider-engine.js');
-  const api = vm.runInContext(logCode + '\n' + constBlock(provider, 'AUDIT_SUMMARY_MAP') + '\n' + ['auditSummaryFor', 'readWorkbenchAudit', 'buildOpsMetrics', 'sweepLogsStore'].map(name => functionBlock(provider, name)).join('\n') +
+  const api = vm.runInContext(logCode + '\n' + constBlock(provider, 'AUDIT_SUMMARY_MAP') + '\n' + ['auditSummaryFor', 'readWorkbenchAudit', 'buildOpsMetrics', 'sweepEach', 'sweepLogsStore'].map(name => functionBlock(provider, name)).join('\n') +
     '\n({logEvent,flushWorkbenchLogs,readLogTailSnapshot,readWorkbenchLogFile,workbenchAuditJournal,recoverWorkbenchAudit,readWorkbenchAudit,buildOpsMetrics,sweepLogsStore})', context);
   return { dir, logs, state, master, api, shared, context, file: day => path.join(logs, `workbench-${day || state.now.slice(0, 10)}.ndjson`) };
 }

@@ -84,3 +84,22 @@ test('[R3] Linux 真进程 killChildTree:根与 detached 孙子都没了', { ski
   if (!gone) { try { process.kill(grandPid, 'SIGKILL'); } catch { /* 已退 */ } }
   assert.ok(gone, '根与孙子都没了(修前只杀根,孙子一直在跑)');
 });
+
+// 3.2.2:命令早就结束了,它的进程号可能已经归了用户的别的程序。清理、关闭如意、断开连接器时,只能去结束【还活着】的那一个。
+test('a program that has ended is not ended again by its number', async () => {
+  const { loadServerInternals } = require('../lib/server-internals');
+  const s = loadServerInternals(['shellSessions', 'shellKill', 'killAllShellSessions', 'McpStdioClient'], { withEval: true });
+  const ended = global.__ended = []; s.__eval('killChildTree = pid => { __ended.push(pid); }');
+  const child = (pid, exitCode = null, signalCode = null) => ({ pid, exitCode, signalCode, stdin: { end() {} } });
+  const states = { alive: child(11), done: child(12, 0), killed: child(13, null, 'SIGKILL') };
+  const client = key => Object.assign(Object.create(s.McpStdioClient.prototype), { id: key, pid: states[key].pid, child: states[key], _failAllPending() {} });
+  try {
+    for (const key of Object.keys(states)) s.shellSessions.set(key, { child: states[key], running: key === 'alive' });
+    for (const key of Object.keys(states)) assert.deepEqual(s.shellKill({ shellId: key }), { ok: true });
+    assert.deepEqual([ended.splice(0), s.shellSessions.size], [[11], 0], 'the tool and the half-hourly clean-up');
+    for (const key of Object.keys(states)) s.shellSessions.set(key, { child: states[key], running: key === 'alive' });
+    s.killAllShellSessions(); assert.deepEqual(ended.splice(0), [11], 'when Ruyi closes');
+    const alive = client('alive'); alive.kill(); alive.kill(); client('done').kill(); client('killed').kill();
+    assert.deepEqual(ended.splice(0), [11], 'a connector');
+  } finally { delete global.__ended; }
+});

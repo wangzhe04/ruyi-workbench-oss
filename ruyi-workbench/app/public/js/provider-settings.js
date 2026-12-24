@@ -11,7 +11,7 @@ import { fillProviderSelect } from './model-catalog.js';   // W6：「模型分�
 
 import { api, apiErrorInfo, openPlace } from './net.js';   // 107-S2：掩码闸的拒绝要按【码】分支，不按中文（否则又是一句「请求失败。」）
 import { $, el, escapeHtml, autoGrow, setStatus, setStatusDetail, toast, chatProviders, presetDisplayLabel, stripWrappingQuotes, looksAbsolutePath, workspaceKey } from './util.js';
-import { canonicalJson, rebaseProvidersDraft, parseContextWindow, announceConfigChanged, pathMiddleEllipsis } from './util.js';   // 走查 P0：配置换新的那一个事件（管家「先接模型」闸听它）；走查 P1：长路径中间省略
+import { REBASED_SETTINGS, newestConfig, rebaseSettings, canonicalJson, rebaseProvidersDraft, parseContextWindow, announceConfigChanged, pathMiddleEllipsis } from './util.js';   // 走查 P0：配置换新的那一个事件（管家「先接模型」闸听它）；走查 P1：长路径中间省略
 import { getLocale, ownName, setLocale, t, tCount } from './i18n.js';
 import { componentLines, componentNews, componentNewsMark } from './component-rules.js';   // 扩展组件自己声明的规矩与「先更新哪一个」,写成句子
 // 118b: 体检项 id -> 人话(label/hint/next/severity)的唯一映射表,以及「怎么办」的落点定义。
@@ -91,6 +91,18 @@ export function providerTestErrorText(payload) {
   if (typeof raw === 'string' && raw) return raw;
   if (raw && typeof raw === 'object' && raw.message) return String(raw.message);
   return t('provider.testFailure');
+}
+
+// 有人正在这张卡的手动模型清单里写字：测试找到的模型等他离开那格再并进来，否则下一个字就把它们从草稿里抹掉。
+function whenManualListIsLeft(card, work) {
+  const list = document.activeElement;
+  if (list?.dataset?.provField !== 'manualModels' || !card?.contains(list)) { work(); return; }
+  const left = () => {
+    if (document.activeElement === list) return;   // 只是切走了窗口，光标还在这格里
+    list.removeEventListener('blur', left);
+    work();
+  };
+  list.addEventListener('blur', left);
 }
 
 // 数据不在平时的位置(13bp startNotice):设置页「备份与恢复」有同一句话;要带用户去别处看的两句,条上另有说法。
@@ -391,9 +403,8 @@ function fillMainEngineSelects() {
 async function setGlobalEngineDefault(engineValue, modelId) {
   const pick = parseMainEngineValue(engineValue);
   const pid = pick.providerId, model = String(modelId || '');
-  const patch = { activeProvider: pid };
-  if (pid) patch.providers = (Array.isArray(state.config.providers) ? state.config.providers : []).map(p => (p && p.id === pid ? { ...p, model } : p));
-  else { patch.model = model; patch.agentCliType = pick.cli; }
+  // 只送这一家的这一个字段：手里的整张清单可能是旧的（06k）
+  const patch = pid ? { activeProvider: pid, providerChange: { id: pid, fields: { model } } } : { activeProvider: pid, model, agentCliType: pick.cli };
   const cliChanged = !pid && pick.cli !== settingsAgentCliType();
   // 修前页脚「保存」里的那一段原样搬来：全局命令行引擎换了、而正打开的这条线程走的就是命令行引擎 —— 这条线程跟着换。
   // 判据必须在落盘【之前】取：没钉路由的线程会回落到全局，落盘之后再问就问成了新值。
@@ -658,11 +669,15 @@ function keepModelCaps(next, previous) {
   }
   return out;
 }
-async function saveConfigPartial(patch) {
-  configWritesInFlight += 1;
+// drawn：这次改动是照着哪一份画出来的清单做的；不给就是 state.config。
+async function saveConfigPartial(patch, drawn = {}) {
+  const shown = { ...state.config, ...drawn }; configWritesInFlight += 1;
   try {
+    if (REBASED_SETTINGS.some(key => patch[key])) patch = rebaseSettings(patch, shown, await newestConfig(api, shown));
     const res = await api('/api/config', { method: 'POST', body: JSON.stringify(patch) });
     state.config = res.config;
+    // 别处改过的文件夹与规则要重画：不然下一次勾选又照着旧的一张算。
+    if (REBASED_SETTINGS.some(key => canonicalJson(shown[key]) !== canonicalJson(state.config[key]))) { renderWorkspacePerms(); refreshSettingsCatalog(); }
     configWriteSeq += 1;   // W6：在飞的 refreshStatus 回来时认得出「我那份 config 已经过期」（见 refreshStatus 头注）
     for (const provider of state.config.providers || []) provider.models = providerModels(provider);
     refreshModelSelects();
@@ -1017,8 +1032,8 @@ function asrProtocolGuess(p) {
   return /dashscope(-intl)?\.aliyuncs\.com|\.maas\.aliyuncs\.com|xiaomimimo\.com/.test(base) ? 'chat-audio' : 'transcriptions';
 }
 async function addAsrModel(providerId, modelId, protocol) {
-  const providersNext = withAsrModel(state.config && state.config.providers, providerId, modelId, protocol);
-  const saved = await saveConfigPartial({ providers: providersNext, asrProviderId: providerId, asrModel: modelId });
+  const next = withAsrModel(state.config && state.config.providers, providerId, modelId, protocol).find(p => p && p.id === providerId);
+  const saved = await saveConfigPartial({ providerChange: { id: providerId, fields: { models: next?.models, asrProtocol: next?.asrProtocol || '' } }, asrProviderId: providerId, asrModel: modelId });
   if (saved && state.providersDraftSeeded === true && Array.isArray(state.providersDraft)) {
     state.providersDraft = withAsrModel(state.providersDraft, providerId, modelId, protocol);
     renderProviders();   // 卡片里的接口类型与模型清单跟着变（编辑值住在草稿对象上，重画不丢）
@@ -1720,6 +1735,7 @@ function announceNewToolboxComponents() {
 // none → 都藏。不改任何值，只切 .hidden。
 // v1.0-S6 (A): tavily/bocha → 显 API 密钥 + 显 Base URL（Base URL 可选，留空用官方地址）。Base URL 的 label
 // 文案随类型切换：tavily/bocha 时注明「可选」，其余类型保持「Base URL」。
+const SEARCH_TYPES_WITH_KEY = ['bing', 'brave', 'tavily', 'bocha', 'deepseek'];
 function updateSearchBackendVisibility() {
   const sel = $('cfgSearchType'); if (!sel) return;
   const type = sel.value;
@@ -1727,7 +1743,7 @@ function updateSearchBackendVisibility() {
   const keyRow = $('cfgSearchApiKeyRow');
   const optionalBase = type === 'tavily' || type === 'bocha' || type === 'deepseek'; // 官方地址已内置 → baseUrl 仅作覆写，可留空
   const showBase = type === 'searxng' || type === 'custom' || optionalBase;
-  const showKey = type === 'bing' || type === 'brave' || type === 'tavily' || type === 'bocha' || type === 'deepseek';
+  const showKey = SEARCH_TYPES_WITH_KEY.includes(type);
   if (baseRow) {
     baseRow.classList.toggle('hidden', !showBase);
     const lbl = baseRow.querySelector('label');
@@ -1947,14 +1963,15 @@ const INSTANT_SETTINGS = Object.freeze([
   { ids: ['cfgDiscoverModels'], patch: () => ({ discoverModelsFromProxy: $('cfgDiscoverModels').checked }), after: () => refreshModels() },
   { ids: ['cfgExtraModels'], patch: () => ({ extraModels: lineList('cfgExtraModels') }), after: () => refreshModels() },
   // ── 联网搜索：apiKey 走 providers 同款掩码回存 —— 框内仍是 ••••<last4>（用户没动它）就原样回传，后端 unmaskSecrets 还原真 key。
+  // 换到不用密钥的那几种（不启用、内置、SearXNG、自定义）时密钥一起清掉：掩码跟着换了的类型回传会被服务端整份拒绝，而密钥框这时是藏起来的。
   { ids: ['cfgSearchType', 'cfgSearchBaseUrl', 'cfgSearchApiKey'], patch: () => ({
     searchBackend: {
       type: $('cfgSearchType') ? $('cfgSearchType').value : ((state.config.searchBackend && state.config.searchBackend.type) || 'none'),
       baseUrl: $('cfgSearchBaseUrl') ? $('cfgSearchBaseUrl').value.trim() : '',
-      apiKey: $('cfgSearchApiKey') ? $('cfgSearchApiKey').value : '',
+      apiKey: $('cfgSearchApiKey') && (SEARCH_TYPES_WITH_KEY.includes($('cfgSearchType')?.value) || $('cfgSearchType')?.value === state.config.searchBackend?.type) ? $('cfgSearchApiKey').value : '',
       ...(state.config.searchBackend && state.config.searchBackend.fallbackToBuiltin === true ? { fallbackToBuiltin: true } : {}),   // 无界面开关,保存时别丢
     },
-  }) },
+  }), after: () => { if ($('cfgSearchApiKeyRow')?.classList.contains('hidden')) $('cfgSearchApiKey').value = state.config.searchBackend?.apiKey || ''; } },
   // ── 集成与 MCP。v0.7d: autodetect stays on so a blank command keeps auto-discovering. ──
   { ids: ['cfgDesktopMcpEnabled', 'cfgDesktopMcpCommand', 'cfgDesktopMcpArgs', 'cfgDesktopMcpCwd'], patch: () => ({
     desktopMcp: {
@@ -1981,9 +1998,9 @@ const INSTANT_SETTINGS = Object.freeze([
 ]);
 // 2026-10 设置补全：目录里每一项都是「改了就存」，与上面这张即存表同一个口径（saveConfigPartial 一处写盘、一处刷读面）。
 // 输入无效（数字框清空、非数字）→ 不写盘，直接按落盘值回显。存完重填一次：依赖项的置灰态、总是允许清单都跟着变。
-async function saveCatalogField(field, stored) {
+async function saveCatalogField(field, stored, drawn) {
   if (stored === undefined) { refreshSettingsCatalog(); return false; }
-  const saved = await saveConfigPartial(catalogPatch(field, stored, state.config));
+  const saved = await saveConfigPartial(catalogPatch(field, stored, state.config), drawn && { [field.key]: drawn });
   if (saved && field.key === 'theme') applyTheme(stored);
   refreshSettingsCatalog();
   return saved;
@@ -2415,7 +2432,8 @@ function providerCard(p, idx) {
   bindModelSelect(mi, { provider: () => p, value: p.model || '', emptyLabel: () => t('settings.models.firstInList'), onRefresh: () => {
     refreshMediaModels();
     modChip.textContent = tCount('provider.modelCount', providerModels(p).length);
-    if (document.activeElement !== modelListI) modelListI.value = providerModels(p).map(m => m.id).join('\n');
+    if (document.activeElement === modelListI) return;   // 光标在里面就不换字，对照用的清单也不换：不然没见过的新模型在离开时会被当成「被删掉的」
+    modelListI.value = providerModels(p).map(m => m.id).join('\n');
     if (!listDirty) listBaseline = providerModels(p).map(m => m.id);
   } });
   mi.onchange = () => { p.model = mi.value; refreshMediaModels(p.model); };
@@ -2424,7 +2442,7 @@ function providerCard(p, idx) {
   // A provider can be used even when its /models endpoint is unavailable or incomplete. Keep a manual list
   // of model IDs alongside the shared model selector. Custom IDs can be registered here.
   const modelListB = el('div', 'field-block'); modelListB.append(el('label', '', t('provider.manualModels')));
-  const modelListI = el('textarea'); modelListI.rows = 3; modelListI.placeholder = t('provider.manualModelsPlaceholder');
+  const modelListI = el('textarea'); modelListI.rows = 3; modelListI.placeholder = t('provider.manualModelsPlaceholder'); modelListI.dataset.provField = 'manualModels';
   modelListI.value = providerModels(p).map(m => m.id).join('\n');
   // 走查 W1-1：逐字输入时 oninput 每一下都跑「补默认模型」与「算 removed → hiddenModels」，于是敲第一个字母就把 p.model 永久
   // 设成 'd'，每敲一下又把上一个半截名字当成「被移除」写进隐藏名单。现在 oninput 只重建 p.models 并刷新下拉（半截内容无副作用）；
@@ -2442,7 +2460,7 @@ function providerCard(p, idx) {
     }
     return { seen, models };
   };
-  modelListI.addEventListener('focus', () => { if (!listDirty) listBaseline = providerModels(p).map(m => m.id); });
+  modelListI.addEventListener('focus', () => { if (!listDirty) listBaseline = [...parseManualList().seen]; });   // 以框里写着的为准：切走窗口再回来也会再来一次 focus
   modelListI.oninput = () => {
     listDirty = true;
     const { seen, models } = parseManualList();
@@ -2569,7 +2587,7 @@ function providerCard(p, idx) {
     const rowOutput = el('input'); rowOutput.type = 'number'; rowOutput.min = '0'; rowOutput.step = '0.01'; rowOutput.placeholder = t('provider.pricing.outputShort'); rowOutput.value = value.outputPerM === 0 || value.outputPerM ? String(value.outputPerM) : ''; rowOutput.dataset.modelPriceOutput = 'true';
     const remove = el('button', 'prov-model-price-remove', '×'); remove.type = 'button'; remove.title = t('provider.pricing.removeModel'); remove.setAttribute('aria-label', remove.title);
     for (const input of [modelInput, rowInput, rowCached, rowOutput]) input.oninput = syncPricing;
-    remove.onclick = () => { row.remove(); syncPricing(); };
+    remove.onclick = () => { row.remove(); syncPricing(); markProvidersDirty(); };   // 点一下不派发 input/change，保存条要自己点亮
     row.append(modelInput, rowInput, rowCached, rowOutput, remove); modelRows.appendChild(row);
   };
   for (const row of initialModelPrices) appendModelPriceRow(row);
@@ -2655,9 +2673,11 @@ function paintProviderTestFailure(status, provider, payload) {
 }
 async function testProvider(idx, btn) {
   const p = state.providersDraft[idx]; if (!p) return;
-  const status = $(`provStatus_${idx}`);
+  // 等回包的这段时间卡片可能重画、可能删掉一张：结果写到这家服务商【现在】的那张卡上。
+  const statusNow = () => $(`provStatus_${(state.providersDraft || []).findIndex(row => row.id === p.id)}`);
   // 走查 W1-8：空地址不发请求（服务端会回一句生硬的英文 no base URL）—— 当场用本地化人话说清。
   if (!String(p.baseUrl || '').trim()) {
+    const status = statusNow();
     if (status) { status.textContent = '✗ ' + t('onboarding.wizard.validate.urlEmpty'); status.classList.remove('good'); status.classList.add('bad'); }
     return;
   }
@@ -2668,18 +2688,17 @@ async function testProvider(idx, btn) {
     const r = await api('/api/provider/test', { method: 'POST', body: JSON.stringify({ provider: requested }) });
     if (p.baseUrl !== snapshot.baseUrl || p.apiKey !== snapshot.apiKey) return;
     if (r && r.ok) {
-      if (Array.isArray(r.models) && r.models.length) {
+      if (Array.isArray(r.models) && r.models.length) whenManualListIsLeft(statusNow()?.closest('.prov-card'), () => {
         publishProviderModels(p, r.models, [...(state.config.providers || []), ...(state.providersDraft || [])]);
         onEngineConfigChanged();
-      }
-      // 走查 W1-7：renderProviders 整张重画，旧的状态节点连同刚写的绿字一起被擦掉 —— 重画之后在新节点上写。
-      renderProviders();
-      const fresh = $(`provStatus_${idx}`);
+      });
+      // 不整张重画：publishProviderModels 已经把这张卡的清单、下拉与计数刷新；重画会打断别的卡里正在填的密钥，也擦掉别的卡的测试结果。
+      const fresh = statusNow();
       const okText = r.modelsUnavailable ? t('provider.testSuccessNoList', { model: String(r.model || '') })
         : tCount('provider.testSuccess', r.models ? r.models.length : 0) + (r.modelSlow ? ' ' + t('provider.testSuccessSlow', { model: String(r.model || '') }) : '');
       if (fresh) { fresh.textContent = okText; fresh.classList.remove('bad'); fresh.classList.add('good'); }
-    } else if (status) { paintProviderTestFailure(status, p, r); }
-  } catch (e) { if (status) { status.textContent = `✗ ${apiErrText(e)}`; status.classList.add('bad'); } }
+    } else { const status = statusNow(); if (status) paintProviderTestFailure(status, p, r); }
+  } catch (e) { const status = statusNow(); if (status) { status.textContent = `✗ ${apiErrText(e)}`; status.classList.add('bad'); } }
   finally { if (btn) { btn.disabled = false; btn.textContent = t('provider.testConnection'); } }
 }
 

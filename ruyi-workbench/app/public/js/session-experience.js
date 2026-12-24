@@ -6,7 +6,7 @@ import { state, MSG_WINDOW_STEP, MSG_WINDOW_TAIL, MSG_WINDOW_THRESHOLD } from '.
 import { api } from './net.js';
 import { invalidateImageOperations } from './protected-image-state.js';
 import { validExecutionSnapshot } from './run-health.js';
-import { $, el, autoGrow, fileBasename, toast, chatProviders, paintSessionMeta, workspaceKey, announceConfigChanged } from './util.js';
+import { $, el, autoGrow, fileBasename, toast, toastKeptCopies, chatProviders, paintSessionMeta, workspaceKey, announceConfigChanged } from './util.js';
 // 每个 Agent CLI 的品牌名、路径键、原生用量接口只问这一张登记表（ENGINEERING-SPEC §11.1）。
 import { agentCliMeta } from './agent-cli-registry.js';
 import { icon } from './icons.js';
@@ -31,6 +31,7 @@ import {
 } from './turn-narrative.js';
 import { ARTIFACT_KIND_ICON, isTextishPath } from './artifact-changes.js';
 import { confirmDanger } from './confirm-panel.js';
+import { closePopover } from './popover.js';
 import { turnErrorView } from './turn-error.js';
 import { decorateCommissionedFirstMessage } from './thread-transcript.js';
 import { validWork, worksList } from './turn-works.js';
@@ -312,7 +313,14 @@ function bindRailSessionActions() {
     const action = String(button.dataset.sessionAction || '');
     // 置顶失败要报出来（修前是一条没人接的 rejection：点了没反应，也不知道为什么）。
     if (action === 'pin') { patchSession(id, { pinned: !(session && session.pinned) }).catch(e => toast(apiErrText(e), 'err')); return; }
-    if (action === 'rename') { openRenamePopover(button, session); return; }
+    if (action === 'rename') {
+      // 从「⋯」菜单里点的：菜单一收，这枚按钮就不在屏上了，拿它定位会把框开在窗口左上角。先收菜单，再以那一行的名字为锚（「⋯」只在悬停或有光标时才在屏上；收菜单时左栏可能重画过，按 id 重找）。
+      const inMenu = button.closest('.steward-board-thread.is-actions-open');
+      if (inMenu) closePopover();
+      const row = inMenu && [...host.querySelectorAll('.steward-board-thread')].find(node => node.dataset.sessionId === id);
+      openRenamePopover((row && row.querySelector('.steward-board-thread-title')) || button, session);
+      return;
+    }
     if (action === 'workspace-group') {
       import('./thread-workspace-group.js').then(({ openThreadWorkspaceGroup }) =>
         openThreadWorkspaceGroup({session, api, t, el, buildModal, toast, apiErrText})).catch(e => toast(apiErrText(e), 'err'));
@@ -861,7 +869,7 @@ const ERROR_CLASS_I18N = {
   permission_denied: { title: 'error.permissionDenied', next: 'error.permissionDenied.next' },
   tool_error: { title: 'error.toolFailed' }, idle_timeout: { title: 'error.idleTimeout' }, tool_loop: { title: 'error.toolLoop' },
   // 命令行程序没有正常结束：说不出类别以外的话，它自己的那句（没有权限、额度用完）才要紧，直接摆出来。
-  claude_cli_error: { title: 'error.generic.title' }, kimi_acp_error: { title: 'error.generic.title' },
+  claude_cli_error: { title: 'error.generic.title' }, kimi_acp_error: { title: 'error.generic.title' }, 'may_have_executed:answer_not_saved': { title: 'error.answerNotSaved', next: 'error.answerNotSaved.next' },
 };
 const ERROR_CLASSES_LEGACY = {
   provider_misconfigured: { zh: () => t('error.providerMisconfigured'), next: () => t('error.providerMisconfigured.next') },
@@ -905,7 +913,7 @@ function turnErrorButtons(view, progressed) {
     providers: { label: t('error.turn.openProviders'), run: () => { openModal('settingsModal'); switchSettingsTab('providers'); } },
     // 这一轮已经做过事（跑过工具）就接着做，别把同一句话从头再发一遍。
     retry: progressed
-      ? { label: t('error.turn.resume'), act: 'resume', run: () => sendPrompt(t('chat.resume.prompt')) }
+      ? { label: t('error.turn.resume'), act: 'resume', run: () => sendPrompt(t('chat.resume.prompt'), { attachments: [] }) }   // 托盘里的附件是给他正在写的那一条的
       : { label: t('chat.retry'), act: 'retry', run: retryLastTurn },
   };
   const row = el('div', 'error-card-actions');
@@ -1026,7 +1034,7 @@ async function rollbackTurn(turnSeq, entrySeq, btn, label, sessionId) {
     // 代码走查 C6：撤回了一部分（比如改前内容太大没留底）时服务端仍回 ok:true ＋ failed[]。修前只看 ok，
     // 按钮写「已撤销」、提示也说成功；整轮撤完后逐个文件的「撤销」按钮也还在，再点就报「撤销失败」。
     const failed = Array.isArray(r.failed) ? r.failed : [];
-    const n = (r.reverted || []).length;
+    const n = (r.reverted || []).length; toastKeptCopies(r.reverted);
     markSummaryRowsReverted(btn && btn.closest ? btn.closest('.turn-summary') : null, r.reverted || []);
     if (btn) { setSummaryButtonLabel(btn,failed.length ? t('changes.revert.partialDone') : t('changes.revert.done')); btn.classList.add('done'); btn.disabled = true; }
     try { refreshToolPane(); } catch { /* 128f-⑫：右栏「变更」页签开着的话，刚撤掉的那几处要当场消失 */ }
@@ -1063,7 +1071,7 @@ function renderResumeBanner() {
     state.resumable = null;
     box.classList.add('hidden');
     box.innerHTML = '';
-    sendPrompt(t('chat.resume.prompt'));
+    sendPrompt(t('chat.resume.prompt'), { attachments: [] });
   };
   const dismiss = el('button', 'resume-banner-dismiss', '×');
   dismiss.type = 'button';
@@ -1190,7 +1198,7 @@ async function openThreadBatchModal(proposalId = '') {
           body.append(el('p','',t('session.threadBatch.result',{title:item.oldTitle,status:t('session.threadBatch.'+(applied?'applied':reasonKey))})));
           if(applied&&row.action==='delete'){
             sessionRemoval().done.add(row.sessionId);
-            if(state.currentSession?.id===row.sessionId){state.currentSession=null;syncEventStreamPresence();}
+            if(state.currentSession?.id===row.sessionId){state.currentSession=null;syncEventStreamPresence();}  document.dispatchEvent(new CustomEvent('ruyi:thread-gone',{detail:{id:row.sessionId}}));   // 与 removeSession 同一声：草稿与附件跟着走
           }
         }
         go.remove();close.textContent=t('common.close');
@@ -1220,12 +1228,13 @@ async function openThreadBatchModal(proposalId = '') {
     const fields=[];
     for(const row of targets){
       const line=el('div','thread-batch-row'),label=el('label'),box=el('input'),op=el('select'),title=el('input');
-      box.type='checkbox';label.append(box,document.createTextNode(' '+(row.title||row.id)));
+      const name=sessionHeadTitle(state.displayTitles,row,'');   // 左栏上看到的那个名字
+      box.type='checkbox';label.append(box,document.createTextNode(' '+(name||t('session.untitled'))));
       for(const [value,key] of [['rename','session.rename'],['delete','session.delete']]){
         const option=el('option','',t(key));option.value=value;op.append(option);
       }
       op.setAttribute('aria-label',t('session.threadBatch.action'));title.setAttribute('aria-label',t('session.threadBatch.newTitle'));
-      title.value=row.title||'';title.maxLength=200;title.disabled=op.disabled=true;
+      title.value=name;title.maxLength=200;title.disabled=op.disabled=true;
       const update=()=>{op.disabled=!box.checked;title.disabled=!box.checked||op.value==='delete';go.disabled=!fields.some(item=>item.box.checked);};
       box.onchange=op.onchange=update;
       line.append(label,op,title);body.append(line);fields.push({row,box,op,title});
@@ -1239,11 +1248,18 @@ async function openThreadBatchModal(proposalId = '') {
   }catch(error){modal.close();showError(error);}
 }
 
-function openBulkCleanupModal() {
-  const currentId = state.currentSession?.id || '';
+// Two threads can be "current": the one of the workbench, and in the steward's view the one that the list marks and
+// the column shows (state.threadsInUse, steward-board.js, which also names the threads the list calls running).
+function threadsToKeep() {
+  return [state.currentSession?.id, ...(typeof state.threadsInUse === 'function' ? state.threadsInUse() : [])].filter(Boolean).map(String);
+}
+async function openBulkCleanupModal() {
+  // The server deletes by its own list. Threads opened elsewhere (by the steward, in another window) must be in the number too.
+  await refreshSessions().catch(() => {});
+  const keep = new Set(threadsToKeep());
   // The server repeats these guards authoritatively. Keeping the preview aligned makes the destructive
   // action legible before the user confirms it.
-  const candidates = state.sessions.filter(s => s && !s.pinned && s.id !== currentId && !activeTurns.has(s.id));
+  const candidates = state.sessions.filter(s => s && !s.pinned && !keep.has(String(s.id)) && !activeTurns.has(s.id));
   if (!candidates.length) { toast(t('session.bulkCleanup.empty'), ''); return; }
 
   const count = candidates.length;
@@ -1269,7 +1285,7 @@ function openBulkCleanupModal() {
     try {
       const r = await api('/api/sessions/bulk-delete', {
         method: 'POST',
-        body: JSON.stringify({ preserveSessionId: currentId, purgeAssociated: purgeBox.checked }),
+        body: JSON.stringify({ preserveSessionId: [...new Set([...keep, ...threadsToKeep()])], purgeAssociated: purgeBox.checked }),
       });
       if (!r || !r.ok) throw new Error(apiErrText(r && r.error) || 'unknown error');
       modal.close();
@@ -1664,14 +1680,15 @@ function reconcileMessageChildren(box, wanted) {
 // 121-K8（§13.7 ⑤）：未命名线程的回落不再是 navigation.workbench「工作台」——那是视角名，印在线程标题上等于说「这条线程叫工作台」。
 function paintSessionTitle(session = state.currentSession) {
   const node = $('sessionTitle');
-  if (!node || !session) return;
-  const shown = sessionHeadTitle(state.displayTitles, session, t('session.untitled'));
+  if (!node) return;
+  const shown = sessionHeadTitle(state.displayTitles, session, t('session.untitled'));   // 没有线程（刚删掉）时也回到「未命名线程」，不留着上一条的名字
   if (node.textContent !== shown) node.textContent = shown;
-  node.title = shown;
+  node.title = session ? shown : '';
 }
 function renderCurrentSession() {
   const session = state.currentSession;
   state.shownUsage = null;
+  if (!session && state.resumable) { state.resumable = null; renderResumeBanner(); }   // 「上次任务未完成 · 接着做」说的是刚删掉的那条
   paintSessionTitle(session); // 121-K8（§13.7 ⑤）：未命名线程的回落不再是 navigation.workbench「工作台」——那是视角名，印在线程标题上等于说「这条线程叫工作台」
   paintSessionMeta($('sessionMeta'), session);
   renderWorkspacePicker(); // v0.9-S3 (C3): keep the top-bar picker in sync with this session's cwd

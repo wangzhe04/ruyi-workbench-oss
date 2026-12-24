@@ -177,6 +177,7 @@
   "changes.openingExternal": "Opening…",
   "changes.openTurnExternalDiff": "View turn locally",
   "changes.localEditor": "local editor",
+  "changes.keptCopies": "What the undo took away is kept in this folder: {{place}}",
   "changes.revert": "Revert",
   "changes.revert.confirm": "Revert the changes to “{{path}}”? It goes back to how it was before this turn; its current content is overwritten.",
   "changes.revert.confirm.create": "“{{path}}” was created in this turn. Reverting deletes it, and it can't be brought back.",
@@ -276,6 +277,10 @@
   "chat.rewindToast": "Rewound, deleted {{removed}} messages",
   "chat.rewindToastFailed": " · {{failed}} could not revert",
   "chat.rewindToastFiles": " · reverted {{reverted}} files",
+  "chat.rewindFilesLost.one": "{{count}} file cannot be brought fully back to how it was before this message: some turns have no earlier contents stored (at most the newest 20 turns with file changes are kept).",
+  "chat.rewindFilesLost.other": "{{count}} files cannot be brought fully back to how they were before this message: some turns have no earlier contents stored (at most the newest 20 turns with file changes are kept).",
+  "chat.rewindToastLost.one": " · {{count}} file could not be fully restored",
+  "chat.rewindToastLost.other": " · {{count}} files could not be fully restored",
   "chat.rewinding": "Rewinding…",
   "chat.saveMemoryBtn": "Save as memory",
   "chat.send": "Send",
@@ -433,6 +438,8 @@
   "error.cliMissing.description": "We recommend configuring an API engine. You can get started without installing {{engine}}.",
   "error.cliMissing.title": "{{engine}} was not found",
   "error.generic.description": "The operation could not be completed. Review the details and try again.",
+  "error.answerNotSaved": "The answer could not be saved to this thread",
+  "error.answerNotSaved.next": "Another program (a backup, a sync or a virus scanner, for example) kept this thread’s file open, or the disk is full. The answer is still on the screen: copy it first, then close that program or free some space. It will be gone when you open the thread again. What this turn did has already happened, so check it before you go on.",
   "error.generic.title": "Something went wrong",
   "error.idleTimeout": "The turn was stopped after being idle for too long",
   "error.networkDown": "Network unavailable (currently offline)",
@@ -761,7 +768,7 @@
   "navigation.uiMode.simple": "Interface: Simple",
   "navigation.workbench": "Workbench",
   "onboarding.description": "First, choose a workspace folder, then describe what you want to do.",
-  "onboarding.drop.description": "Choose a folder as the AI workspace. It works in that folder and only changes files inside it.",
+  "onboarding.drop.description": "Choose a folder as the AI workspace; this is where it works. In Smart auto and Fully automatic it can also change files elsewhere.",
   "onboarding.drop.title": "Drop a folder here, or select one",
   "onboarding.engine.advancedClaude": "Advanced: I have an Agent CLI",
   "onboarding.engine.configureClaude": "Configure Agent CLI →",
@@ -888,7 +895,7 @@
   "onboarding.wizard.validate.urlSpace": "The base URL cannot contain spaces",
   "onboarding.wizard.workspace.choose": "Choose a folder",
   "onboarding.wizard.workspace.current": "Current: {{path}}",
-  "onboarding.wizard.workspace.hint": "The AI works only inside this folder, and you can change it at any time.",
+  "onboarding.wizard.workspace.hint": "The AI works in this folder, and you can change it at any time.",
   "onboarding.wizard.workspace.none": "No folder chosen yet",
   "onboarding.wizard.workspace.homeWarning": "Your working folder is your whole user folder, which lets the AI read, change and run commands across far too much. A dedicated folder is safer.",
   "onboarding.wizard.workspace.homeRemoved": "Removed your whole user folder ({{path}}) from the workspace list. You can add it back under Workspace permissions in Settings.",
@@ -990,6 +997,7 @@
   "permission.plain.command": "Run this command in a terminal:",
   "permission.plain.script": "Run a {{language}} script:",
   "permission.plain.download": "Download from {{url}} and save it as “{{file}}”",
+  "permission.plain.valuesUnknown": "{{verb}}: Kimi Code did not say exactly what this step does",
   "permission.plain.onFile": "{{verb}}: “{{file}}”",
   "permission.plain.more": "…{{count}} more lines",
   "permission.plain.folder": "In folder: {{folder}}",
@@ -1050,6 +1058,7 @@
   "playbook.reuse.editCopy": "Copy and edit rules",
   "playbook.reuse.noSources": "No result is available to select. Complete a task and open its result first.",
   "playbook.reuse.changed": "This result changed or exceeds the extraction limit. Reopen it and select again.",
+  "draft.threadServiceGone": "The model service of this thread is no longer in the settings. Choose a model for this thread first, then draft again.",
   "playbook.reuse.providerRequired": "Drafting requires an enabled model provider in Settings. No provider is available; CLI engines cannot draft this template.",
   "playbook.create.draftFailed": "Could not draft the playbook: {{reason}}",
   "playbook.create.drafting": "Drafting…",
@@ -1378,7 +1387,7 @@
   "settings.workspacePerm.title": "Workspace permissions",
   "settings.workspacePerm.add": "Add workspace",
   "settings.workspacePerm.allowOutside": "Allow read/write outside workspace",
-  "settings.workspacePerm.hint": "Workspaces are ordered by priority (first is the default workspace); each workspace can toggle read/write/execute independently.",
+  "settings.workspacePerm.hint": "Workspaces are ordered by priority (first is the default workspace); each workspace can toggle read/write/execute independently. In Smart auto, file tools do not change a folder whose Write is off, and neither do those of Desktop control, but a thread that itself works in that folder still can. In “Ask me every step” and “Edit files without asking”, a change you allow is still made there; if the folder lies inside one whose Write is on, or “Allow read/write outside workspace” is ticked, “Edit files without asking” changes it without a question. Fully automatic, terminal commands, other connectors and Claude Code's own tools are not limited by Write.",
   "settings.workspacePerm.empty": "No workspaces yet",
   "settings.workspacePerm.read": "Read",
   "settings.workspacePerm.write": "Write",
@@ -1448,7 +1457,8 @@
   "settings.limits.tab": "Usage & limits",
   "settings.limits.hint": "How much to spend, how much to run and how many at once, all on this page. Changes save instantly.",
   "settings.limits.spendTitle": "Spending",
-  "settings.limits.usdNote": "These two daily caps are in US dollars (USD), whatever currency the monthly budget above uses.",
+  "settings.limits.usdNote": "These two daily caps count the spend recorded under Usage, each currency by itself: 50 stops at 50 yuan, and also at 50 US dollars.",
+  "settings.limits.stewardOnly": "This limit only works while the steward is on. The steward is off now.",
   "settings.limits.turnsTitle": "Turns",
   "settings.limits.parallelTitle": "Concurrency",
   "settings.limits.workflowTitle": "Workflows & timeouts",
@@ -1624,7 +1634,7 @@
   "settings.modelDiscovery": "Model discovery",
   "settings.monthlyBudget.amount": "Monthly budget amount",
   "settings.monthlyBudget.amountPlaceholder": "e.g. 200 (leave blank for no budget)",
-  "settings.monthlyBudget.hint": "Set a monthly cost cap to show progress in Usage. Going over it shows a non-blocking reminder. Leave it blank for no budget; amounts are estimates, not actual charges.",
+  "settings.monthlyBudget.hint": "Set a monthly cost cap to show progress in Usage. Going over it shows a non-blocking reminder. Only costs in the chosen currency count; others are neither converted nor added. Leave it blank for no budget; amounts are estimates, not actual charges.",
   "settings.monthlyBudget.title": "Monthly cost budget (optional)",
   "settings.network": "Web search",
   "settings.network.hint": "Once configured, AI can search the web and automatically use the local cache while offline.",
@@ -1896,7 +1906,7 @@
   "status.claudeMissing": "Claude CLI was not found (configure it in Settings).",
   "status.agentCliMissing": "{{engine}} was not found (configure it under Agent CLI in Settings).",
   "status.connecting": "Connecting to local service…",
-  "startNotice.portFallback": "Now using port {{actual}} because {{requested}} was taken by another program. Nothing else changes.",
+  "startNotice.portFallback": "Now using port {{actual}} because {{requested}} is taken by another program or reserved by Windows.",
   "startNotice.error.portUnavailable": "The previous launch failed: ten consecutive ports were all held by other programs.",
   "startNotice.error.dataDirUnwritable": "The previous launch failed: Ruyi could not write to its data folder.",
   "startNotice.formerBots": "The QQ and Feishu bots were removed from Ruyi and no longer send or receive anything.",
@@ -2003,6 +2013,7 @@
   "toast.rewindStopTurn": "Stop the current turn before rewinding",
   "toast.roleSaveFail": "Failed to save role: {{p1}}",
   "toast.roleSaved": "Agent role saved",
+  "toast.rolesNotLoaded": "The roles of the present project have not been read, so nothing was saved. Choose Refresh first, then make the change again.",
   "toast.rolesLoadFail": "Failed to load role library: {{p1}}",
   "toast.rollbackDone": "Rolled back: {{p1}}",
   "toast.rollbackFail": "Rollback failed: {{p1}}",
@@ -4130,8 +4141,8 @@
   "tools.verb.web_search": "Search the web",
   "tools.verb.workbench_self_status": "Workbench status",
   "usage.budget": "Budget",
-  "usage.budget.over": "This month: about {{spent}} / budget {{budget}}, over by about {{over}} (estimate)",
-  "usage.budget.progress": "Monthly budget: about {{spent}} / {{budget}} · {{percent}}% (estimate)",
+  "usage.budget.over": "This month (this currency only): about {{spent}} / budget {{budget}}, over by about {{over}} (estimate)",
+  "usage.budget.progress": "Monthly budget (this currency only): about {{spent}} / {{budget}} · {{percent}}% (estimate)",
   "usage.budget.unlimited": "This month: about {{spent}} (no budget cap)",
   "usage.context": "Context usage",
   "usage.cost.estimate": "Estimated cost",
@@ -4596,6 +4607,7 @@
   "common.noChange": "(No changes)",
   "common.none": "(None)",
   "common.custom": "Custom",
+  "workflow.deleteUnmergedConfirm": "The changes of these helpers are not in the project yet: {{helpers}}. Deleting the record deletes these changes as well, and they cannot be restored. Delete anyway?",
   "workflow.deleteConfirm": "Delete this agent workflow record?",
   "workflow.canvas.quickSelect": "Quick Select Node",
   "workflow.canvas.arrowStartAdjusted": "Arrow start adjusted",
@@ -4930,7 +4942,7 @@
   "settings.mcp.cat.startup": "Process failed to start — check the command path",
   "settings.mcp.cat.network": "Network unreachable — check the URL and network",
   "settings.mcp.cat.timeout": "Connection timed out",
-  "settings.mcp.cat.security": "Blocked by security policy (internal or invalid URL)",
+  "settings.mcp.cat.security": "Blocked by a safety rule (the address is internal, invalid or not the connector's own)",
   "settings.mcp.cat.toolRegistration": "Failed to list tools",
   "settings.mcp.cat.protocol": "Protocol handshake failed (the peer may not be an MCP server)",
   "settings.mcp.cat.version": "Protocol version newer than Ruyi",
@@ -5049,6 +5061,10 @@
   ,"turnActivity.waiting.someTool": "this action"
   ,"turnActivity.waiting.plan": "a plan needs your approval"
   ,"turnActivity.waiting.question": "a question needs your answer"
+  ,"turnActivity.waiting.budget": "The limit for today's spend or this hour's turns is reached. Raise it in Settings → Usage & limits and it goes on at once"
+  ,"turnActivity.waiting.budgetCost": "All threads spent {{p1}} today, the daily limit is {{p2}}. Raise it in Settings → Usage & limits and it goes on at once; otherwise it waits until tomorrow"
+  ,"turnActivity.waiting.budgetTurns": "All threads ran {{p1}} turns this hour, the limit is {{p2}}. Raise it in Settings → Usage & limits and it goes on at once"
+  ,"turnActivity.waiting.slot": "As many threads as allowed are running, it goes on when one of them ends. The limit is in Settings → Usage & limits"
   ,"turnActivity.waiting.resource": "waiting for {{p1}}"
   ,"turnActivity.waiting.resourceBlocked": "waiting for {{p1}}; held by {{p2}}"
   ,"turnActivity.waiting.turn": "waiting for a turn with {{p1}}; {{p2}} is using it"
@@ -5330,8 +5346,10 @@
   ,"stewardShell.drawer.resume": "Resume"
   ,"stewardShell.drawer.stop": "Stop"
   ,"stewardShell.drawer.rewindAll": "Rewind the whole thread"
-  ,"stewardShell.drawer.rewindConfirm": "Rewinding takes this thread back to before its first message and undoes the files it changed since. Go ahead?"
+  ,"stewardShell.drawer.rewindConfirm": "Rewinding takes this thread back to before its first message and undoes the files it changed since. File changes can be undone for at most the newest 20 turns that changed files; older changes stay. Go ahead?"
   ,"stewardShell.drawer.rewindDone": "Rewound the whole thread."
+  ,"stewardShell.drawer.rewindDonePartly": "Rewound the whole thread, but not every file is fully restored ({{count}} left)."
+  ,"stewardShell.drawer.rewindLeftFiles": " Not fully restored: {{names}}"
   ,"stewardShell.drawer.rewindNoTarget": "This thread has no turn to rewind yet."
   ,"stewardShell.drawer.threadSwitchedCancelled": "You switched threads while confirming, so this was cancelled and nothing was changed."
   ,"stewardShell.drawer.noPausableRun": "This thread has no orchestration run to pause."
@@ -5386,7 +5404,7 @@
   ,"stewardShell.permission.confirm1": "It can change files and run commands while you are away."
   ,"stewardShell.permission.confirm2": "Ruyi will answer its questions on your behalf."
   ,"stewardShell.permission.confirm3": "The permanently exempt actions still stop: payments, shutting down or formatting, changing system settings, sending mail and spliced or encoded commands whose real intent cannot be read always wait for you; deleting files, closing programs by name, installing software, pushing and outbound requests may be approved by the steward under its rules with a stated reason, but never pushing or sending out after the thread read web content."
-  ,"stewardShell.permission.confirm4": "Every action is booked and can be undone."
+  ,"stewardShell.permission.confirm4": "Every action is recorded. File changes can usually be undone; commands, outgoing requests and desktop actions cannot."
   ,"stewardShell.permission.confirm5": "The stop switch stays there, always one click away."
   ,"stewardShell.permission.confirmCancel": "Not for now"
   ,"stewardShell.permission.confirmOk": "Use smart auto"
@@ -5449,12 +5467,12 @@
   ,"settings.steward.pollSeconds": "How often to check the inbox (seconds)"
   ,"settings.steward.visitIdle": "Idle time that starts a new visit (minutes)"
   ,"settings.steward.maxTurnsPerHour": "Steward turns per hour"
-  ,"settings.steward.maxCostPerDay": "Steward spend per day (USD)"
+  ,"settings.steward.maxCostPerDay": "Steward spend per day"
   ,"settings.steward.workspaceParallel": "Run provider threads in parallel in one workspace"
   ,"settings.steward.workspaceParallelHint": "Separate files can be processed in parallel. Conflicting writes and scripts still queue. Provider teams can run in parallel. CLI turns retain exclusive access. Turn this off to queue new turns by workspace."
   ,"settings.steward.maxParallelThreads": "Threads running at once"
   ,"settings.steward.globalMaxTurnsPerHour": "Turns per hour across all threads"
-  ,"settings.steward.globalMaxCostPerDay": "Spend per day across all threads (USD)"
+  ,"settings.steward.globalMaxCostPerDay": "Spend per day across all threads"
   ,"settings.steward.threadBrief": "Name each thread automatically"
   ,"settings.steward.threadBriefHint": "Each new thread spends one small call on the Steward endpoint to produce a short name and a one-line gist, instead of using your whole opening message as the title. The Workbench view's thread list and search results use it too. Your original wording is never rewritten (hover still shows it in full)."
   ,"settings.steward.retention": "How long to keep the steward conversation"
@@ -5789,6 +5807,7 @@
   ,"composer.voice.errorShort": "Failed"
   ,"composer.voice.error.denied": "Microphone permission was not granted. The input box is unchanged"
   ,"composer.voice.error.noDevice": "No microphone was found. The input box is unchanged"
+  ,"composer.voice.error.micGone": "The microphone was disconnected, so recording ended. What was recognized so far is in the input box"
   ,"composer.voice.error.mic": "The microphone could not be started. The input box is unchanged"
   ,"composer.voice.error.notConfigured": "Speech recognition is not set up yet. The input box is unchanged"
   ,"composer.voice.error.componentWaiting": "The speech component waits for an update and cannot be used now. See under Settings → Add-on components what to update first."
@@ -6029,7 +6048,7 @@
   ,"settings.catalog.taskPool.auto-capped": "Auto-approve up to a cap"
   ,"settings.catalog.taskPool.off": "Don't allow new tasks"
   ,"settings.catalog.stewardWorkspaceRoot.placeholder": "e.g. D:\\Ruyi"
-  ,"settings.catalog.capabilityProbeUrl.placeholder": "Empty = probe the current provider"
+  ,"settings.catalog.capabilityProbeUrl.placeholder": "Empty = provider, baidu.com, bing.com"
   ,"settings.catalog.theme": "Theme"
   ,"settings.catalog.theme.hint": "\"Follow system\" switches with the Windows light/dark setting; also available from the gear menu."
   ,"settings.catalog.appendSystemPrompt": "Instructions for every thread"
@@ -6093,7 +6112,7 @@
   ,"settings.catalog.searchBackend.fallbackToBuiltin": "Fall back to built-in search"
   ,"settings.catalog.searchBackend.fallbackToBuiltin.hint": "If your configured search service fails, fall back to the free public built-in search. Note: queries go to the public internet."
   ,"settings.catalog.capabilityProbeUrl": "Connectivity probe URL"
-  ,"settings.catalog.capabilityProbeUrl.hint": "The address used to check network access; point it at an intranet host in closed networks."
+  ,"settings.catalog.capabilityProbeUrl.hint": "The address used to check network access. When empty: the current provider address (unless it is on this computer or the local network), www.baidu.com and cn.bing.com. When set: only this one; in closed networks use an intranet host."
   ,"settings.catalog.includeWorkbenchMcp": "Offer Ruyi's tools to CLI engines"
   ,"settings.catalog.includeWorkbenchMcp.hint": "Lets Claude Code and Kimi Code use Ruyi's file, search and desktop tools via MCP. When off, they use only their own tools."
   ,"settings.catalog.enableMcpDropIn": "Auto-discover drop-in connectors"
@@ -6313,7 +6332,7 @@
   ,"stewardShell.askYou.permission": "Waiting for your approval: {{what}}"
   ,"stewardShell.askYou.permissionTarget": "{{verb}} “{{name}}”"
 ,"stewardShell.chat.newConversation": "New conversation"
-,"stewardShell.chat.newConversationDone": "Started a new conversation. Previous conversation was archived and conversation context cleared."
+,"stewardShell.chat.newConversationDone": "Started a new conversation and cleared the conversation context. The previous conversation is stored, but it cannot be opened in the app yet."
 ,"stewardShell.chat.newConversationFailed": "Could not finish starting a new conversation. Please try again shortly."
   ,"workflow.overview.completed": "{{done}} / {{total}} members completed"
   ,"workflow.overview.selectMember": "Find a member…"
@@ -7531,7 +7550,7 @@
   ,"dataBackup.done.lockedHere": "The stored model keys are locked to the former Windows account and cannot be opened here. They are now in the folder {{folder}}. Please enter the keys again."
   ,"dataBackup.done.keysMissing": "The model keys could not be put into this backup. That does not matter on this computer; on another one you have to enter them again."
   ,"dataBackup.done.keysHere": "The model keys are locked to this Windows account. If you restore this backup on another computer, you have to enter them again; a backup with a password carries them along."
-  ,"dataBackup.done.paused": "Scheduled tasks are switched off; you can turn them on in the settings after switching."
+  ,"dataBackup.done.paused": "Scheduled tasks are switched off; you can turn them on in the settings after switching. Tasks that were due since the backup are not made up. A one-time task whose time has passed does not run any more; set it again if you still need it."
   ,"dataBackup.done.outside": "Your project folders and the records of Claude Code and Kimi Code are not part of the backup. Connections to Ruyi in other programs have to be set up again."
   ,"dataBackup.done.move": "Done; all {{files}} files were compared. The data is now in {{target}}."
   ,"dataBackup.done.moveGaps": "Finished, but with gaps: {{files}} files were checked. The data is in {{target}}."
@@ -7683,4 +7702,8 @@
   ,"settings.toolbox.rules.licenceWeights": "Model licence: {{licences}}."
   ,"settings.toolbox.rules.licenceUnknown": "It does not state a licence."
   ,"settings.toolbox.rules.faults": "Entries in its registration that are not valid and have no effect: {{fields}}."
+  ,"error.code.storageReadFailed": "{{file}} cannot be read right now; another program may have it open. This step was not completed, and the file was not changed. Try again in a moment."
+  ,"error.code.storageFileDamaged": "{{file}} contains a mistake and cannot be understood. Nothing was saved, so that its contents are not overwritten. Correct the file first, then save again."
+  ,"error.code.storageDeleteFailed": "{{file}} cannot be deleted; another program may have it open. Close that program first, then delete it again."
+  ,"error.code.skillsListUnreadable": "The list of skills cannot be read right now, so the skills of this thread were not changed. Try again in a moment."
 }

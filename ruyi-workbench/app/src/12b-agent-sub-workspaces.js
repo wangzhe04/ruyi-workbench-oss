@@ -44,7 +44,7 @@ const SUBWS_TREE_DELETE = /\b(?:rm|del|erase|rd|rmdir|ri|remove-item|rimraf)\b|\
 // 任务里提到这些，说明助手要动的是仓库历史，或者要留下一个活得比它长的进程：都得在项目文件夹里做。
 const SUBWS_NEEDS_PROJECT = /\bcommit(?:s|ted|ting)?\b|\bpush (?:to (?:origin|remote|github|gitlab|main|master)|(?:the |your |all |my )?(?:changes|branch|code|tags?)|origin|upstream)\b|\b(?:rebase|cherry-?pick|pull request|git\s+(?:add|push|pull|stash|tag|branch|checkout|switch|merge|reset|restore|clean|revert|worktree|clone|init))\b|\bclone\b[^.;\r\n]{0,60}(?:\brepo|https?:|git@|\.git\b)|克隆[^。；;，,\r\n]{0,20}(?:仓库|项目|https?:|git)|\b(?:discard|undo|revert|throw away)\b[^.;\r\n]{0,24}\bchanges\b|(?:撤销|还原|回退|丢弃|放弃)[^。；;，,\r\n]{0,12}(?:改动|修改|更改|变更)|\bdocker(?:\s+|-)compose\b|\bvagrant\b|\bdevcontainer\b|提交(?:代码|改动|更改|修改|变更|到|一次|一个|$|[。；;，,\r\n])|(?:git|并|再|然后|最后|帮我|请)\s*提交|推送|(?:新建|创建|切换|合并|删除).{0,6}分支|打标签|变基|\b(?:dev server|keep (?:it |them )?running|leave (?:it |them )?running|in the background|start (?:the |a )?(?:server|service|app))\b|启动(?:开发)?(?:服务|项目|应用)|常驻|后台运行|保持运行/i;
 const SUBWS_NEGATED = /(?:\b(?:do not|don't|never|without|no)\b|不要|不得|请勿|勿|禁止|无需|不用|别|不)\s*[^.。;；,，\r\n]{0,16}?(?:commit\w*|push\w*|提交|推送|分支|stash)[^.。;；\r\n]*/gi;
-const SUBWS_SETTLED = new Set(['succeeded', 'failed', 'rejected', 'skipped', 'stopped', 'interrupted']);
+const SUBWS_SETTLED = new Set(['succeeded', 'failed', 'rejected', 'skipped', 'stopped', 'interrupted', 'cancelled', 'blocked']);
 
 const subwsRepoChains = new Map();                 // 仓库 → 串行的开夹与合并
 const subwsInUse = new Set();                      // 正被某个助手使用的文件夹（清扫时跳过）
@@ -73,6 +73,7 @@ const subwsGapFile = folder => folder + '.incomplete';
 
 // ── git ─────────────────────────────────────────────────────────────────────────────────────────────
 // 钩子、签名、文件监视、自动回收都关掉：这些是如意自己的调用，不受仓库配置牵连，也不替用户触发任何东西。
+// 钩子到“正在运行的程序”里面去找：那是一个文件，谁也放不进东西。空文件夹不行，agent-worktrees 是文件工具写得进去的地方(同 11 GIT_READ_ONLY_FLAGS)。
 function subwsGit(cwd, args, { index, input, ok = [0], signal, timeout = 300000 } = {}) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(Object.assign(new Error('stopped'), { name: 'AbortError' }));
@@ -83,7 +84,7 @@ function subwsGit(cwd, args, { index, input, ok = [0], signal, timeout = 300000 
     // 只取了一部分内容的克隆：核对时缺什么就当不知道，不去连用户的服务器。检出和合并真要用到的照取。
     if (!args.includes('worktree') && !args.includes('merge-tree')) env.GIT_NO_LAZY_FETCH = '1';
     const child = cp.spawn('git', ['-C', cwd, '-c', 'core.longpaths=true', '-c', 'core.quotepath=false', '-c', 'core.fsmonitor=false',
-      '-c', 'core.hooksPath=' + path.join(paths.agentWorktrees, '.no-hooks'), '-c', 'commit.gpgsign=false', '-c', 'gc.auto=0', '-c', 'maintenance.auto=false',
+      '-c', 'core.hooksPath=' + process.execPath, '-c', 'commit.gpgsign=false', '-c', 'gc.auto=0', '-c', 'maintenance.auto=false',
       '-c', 'core.safecrlf=false', '-c', 'advice.detachedHead=false', ...args], { windowsHide: true, env });
     const out = [], err = [];
     let failure = null;
@@ -1690,10 +1691,11 @@ function subwsHere(iso) {
 }
 // 数据换过位置的,项目的 git 还记着文件夹从前的地方:动它之前改过来。已经对的不变;老 git 不认这个写法,就照旧。
 const subwsKnown = async iso => { if (DataBackupHooks.former?.().roots.length) await subwsGit(iso.repoRoot, ['worktree', 'repair', iso.path]).catch(() => {}); };
-const subwsWaiting = iso => subwsHere(iso)?.v === 2 && iso.auto !== true && !!iso.path && !['clean', 'merged', 'discarded', 'expired'].includes(iso.status) && fs.existsSync(iso.path);
-// 工作台中途退出时停在半路的，状态说明不了什么，看过文件夹才知道；看不成就当有。
-async function subwsHoldsWork(iso) {
-  if (!subwsWaiting(iso)) return false;
+const subwsUnmerged = iso => subwsHere(iso)?.v === 2 && !!iso.path && !['clean', 'merged', 'discarded', 'expired'].includes(iso.status) && fs.existsSync(iso.path);
+const subwsWaiting = iso => iso?.auto !== true && subwsUnmerged(iso);
+// 工作台中途退出时停在半路的，状态说明不了什么，看过文件夹才知道；看不成就当有。any：自动开的那份也算(删记录会连文件夹一起删掉)。
+async function subwsHoldsWork(iso, any = false) {
+  if (!(any ? subwsUnmerged(iso) : subwsWaiting(iso))) return false;
   return !['running', 'merging', 'resolving'].includes(iso.status) || await subwsLeftOver(iso, '').then(found => found.changed.length > 0, () => true);
 }
 const subwsShells = iso => [...shellSessions].filter(([, shell]) => shell.cwd && pathWithinRoot(path.resolve(shell.cwd), iso.path));

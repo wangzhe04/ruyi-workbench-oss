@@ -1775,6 +1775,15 @@ try {
     return Boolean(btn);
   })()`);
   ok(clickedSwitch === true, 'Z6 「换一条」可点（它的行为仍是「先回退再递」——同一个 undoHandOff）');
+  // 3.2.1：过了十秒，那条线程可能已经答完、改过文件 —— 撤回之前先问一声；答应了才回退。
+  const askedFirst = await waitForEval(cdp, `(() => {
+    const ok = document.querySelector('.confirm-panel [data-confirm="ok"]');
+    if (!ok) return null;
+    const before = window.__ruyiUndoBodies.length;
+    ok.click();
+    return { before };
+  })()`, 100);
+  ok(Boolean(askedFirst) && askedFirst.before === 0, `Z6b 过了撤回的十秒，按下去先问一声，这时一发回退都没有（实测 ${JSON.stringify(askedFirst)}）`);
   const undoSettled = await waitForEval(cdp, `(() => {
     const snapshot = ${UNDO_SHOT};
     return snapshot.receipt ? snapshot : null;

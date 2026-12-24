@@ -615,7 +615,8 @@ echo Do not run Start-Workbench.cmd from inside the ZIP preview.
 echo Right-click the downloaded ZIP, choose "Extract All", and then run
 echo Start-Workbench.cmd from the extracted folder.
 echo.
-echo Recommended location: C:\Ruyi
+echo Recommended location: "%USERPROFILE%\RuyiApp"
+echo Not directly below C:\ - other users of this computer can change files there.
 echo Avoid deep OneDrive/Desktop paths. Never choose "Skip" during extraction.
 echo See README-START-HERE.txt for Chinese and English instructions.
 echo.

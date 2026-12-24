@@ -3404,7 +3404,7 @@ function compactHistoryFromSession(session) {
   const out = [];
   for (const message of (session && Array.isArray(session.messages) ? session.messages : [])) {
     if (!message || !['user', 'assistant'].includes(message.role)) continue;
-    let content = String(message.content || '').trim();
+    let content = String(message.content || '').trim() || (message.role === 'assistant' && message.source === 'aborted' ? UNANSWERED_NOTE : '');
     if (message.role === 'user' && Array.isArray(message.attachments) && message.attachments.length) {
       const refs = message.attachments.map(item => String(item && (item.path || item.name || item.filename) || '')).filter(Boolean);
       if (refs.length) content += `\n\n[本轮附件]\n${refs.join('\n')}`;
@@ -3548,13 +3548,13 @@ async function runAgentExternalCompact(sessionId, configOverride, trigger = 'man
       const tool_calls = message.role === 'assistant' && Array.isArray(message.toolCalls) ? message.toolCalls.map((call, index) => ({
         id: 'compact-source-' + index, type: 'function', function: { name: String(call && call.name || ''), arguments: JSON.stringify(call && call.input !== undefined ? call.input : {}) },
       })) : [];
-      sourceRows.push({ role: message.role, content, ...(tool_calls.length ? { tool_calls } : {}) }); slots.push(slot);
+      sourceRows.push({ role: message.role, content, ...(tool_calls.length ? { tool_calls } : {}) }); slots.push(slot); slot.source = message.source;
     }
     const owner = {}; PrivacyGateway.bindHostHistory(owner, sourceRows);
     const protectedRows = await PrivacyGateway.protectHostHistory(owner, sourceRows);
     compactSource = { messages: protectedRows.map((row, index) => {
       const slot = slots[index], parts = Array.isArray(row.content) ? row.content : [{ text: String(row.content || '') }];
-      const next = { role: row.role, content: String(parts[0]?.text || '') };
+      const next = { role: row.role, content: String(parts[0]?.text || ''), source: slot.source };
       if (slot.attachments.length && Array.isArray(row.content)) next.attachments = slot.attachments.map(at => ({ path: String(parts[at]?.text || '') }));
       if (slot.summary !== undefined && Array.isArray(row.content)) {
         const text = String(parts[slot.summary]?.text || '');
@@ -4745,7 +4745,8 @@ async function runProviderCompact(sessionId, opts = {}) {
     if (marker) marker.usage = contextUsage(afterTokens);
     CompactionPlan.setWatermark(fresh, CompactionPlan.watermarkKey(config, provider, model, budgetPlan.budget),
       calibratedEstimate(provider, model, [sysMsg, ...fresh.providerHistory], promptShape.tools));
-    fresh.providerHistoryCursor = fresh.messages.length;
+    // 摘要只看了 providerHistory。光标后面的话(没有开始的回合、别的引擎的回合)还没告诉过它,光标不能越过它们:下一回合接在摘要后面补上。
+    if (!Number.isInteger(fresh.providerHistoryCursor)) fresh.providerHistoryCursor = fresh.messages.length;
   });
   if (!saved.ok) return saved;
   await maybeWriteSessionNotes(saved.session, summary, config); // Notes are ready before a following turn starts.
@@ -4893,16 +4894,16 @@ async function runSessionTurn(input) {
   // A missing/corrupt session id must not crash the turn: fall back to a fresh session (loadSession
   // already isolated the corrupt file as .corrupt).
   const loadedSession = body.sessionId ? await loadSession(body.sessionId) : null;
-  if (['steward', 'thread_relay'].includes(source) && body.sessionId && !loadedSession) throw Object.assign(new Error('目标线程已不存在,没有另开任务'), { code: 'SESSION_NOT_FOUND', statusCode: 404 });
+  // 系统自己起的唤醒回合绝不顺手新建会话:HTTP 的「合法 id 但装载不到 → 新建」是给用户的兜底(损坏会话被隔离后继续聊),
+  // 对唤醒不成立 —— 线程在 runAgentWake 校验之后被删(或装载瞬时失败)时,新建只会冒出一条只有唤醒通知的孤儿会话。
+  // 用户删掉的线程也不在此列,不论这一回合是谁起的(定时任务、另一个窗口、还在路上的一句话):不许换个 id 又冒出来。
+  if (!loadedSession && (source === AGENT_WAKE_SOURCE || body.sessionId && (['steward', 'thread_relay'].includes(source) || sessionDeleteTombstones.has(body.sessionId)))) throw sessionGoneError();
   if (loadedSession && typeof body.expectedCwd === 'string' && String(loadedSession.cwd || '') !== body.expectedCwd) throw Object.assign(new Error('目标线程的工作区已变化,请重新选择目标'), { code: 'SESSION_WORKSPACE_CHANGED', statusCode: 409 });
   if (loadedSession && Number.isSafeInteger(body.expectedTurnSeq) && Number(loadedSession.turnSeq) !== body.expectedTurnSeq) throw Object.assign(new Error('目标任务已进入其它回合,请刷新交付卡后重试'), { code: 'DELIVERY_CHANGED', statusCode: 409 });
   if (loadedSession && body.expectedDelivery) {
     const sourceCheck = await StewardHooks.validateDeliveryReference(loadedSession.id, body.expectedDelivery, storedConfig);
     if (!sourceCheck.ok) throw Object.assign(new Error(sourceCheck.message || '修订来源已变化'), { code: 'DELIVERY_CHANGED', statusCode: 409 });
   }
-  // 系统自己起的唤醒回合绝不顺手新建会话:HTTP 的「合法 id 但装载不到 → 新建」是给用户的兜底(损坏会话被隔离后继续聊),
-  // 对唤醒不成立 —— 线程在 runAgentWake 校验之后被删(或装载瞬时失败)时,新建只会冒出一条只有唤醒通知的孤儿会话。
-  if (!loadedSession && source === AGENT_WAKE_SOURCE) throw Object.assign(new Error('session not found'), { code: 'SESSION_NOT_FOUND', statusCode: 404 });
   if (!loadedSession && typeof cliPathsProvisionalActive === 'function' && cliPathsProvisionalActive()) {
     // 新线程:先按 createSession 会给的路由(请求覆盖 > 「上一次用的」> 全局)预判引擎。判不出是 provider 就先关作用域重进,
     // 让新线程在等完探测之后才落盘(同修前次序;判错只会多等,不会让 CLI 回合拿到开机视图)。
@@ -4913,7 +4914,8 @@ async function runSessionTurn(input) {
       return runSessionTurn(body);
     }
   }
-  const session = loadedSession || await createSession({ title: body.title, cwd: body.cwd });
+  // 文件只是被别的程序占着的线程也不许走到新建:新的一条不认识前面的对话,还换成了缺省的服务和权限。这时还没开流,话留在输入框里。
+  const session = loadedSession || await refuseHeldSession(body.sessionId) || await createSession({ title: body.title, cwd: body.cwd });
   if (typeof cliPathsProvisionalActive === 'function' && cliPathsProvisionalActive()) {
     // 与下面真正分派引擎的判据同一个(configForSessionEngineRoute + activeOpenAiProvider,路由覆盖同口径)。
     const route = body.engineRoute ? normalizeSessionEngineRoute(body.engineRoute) : null;
@@ -4966,6 +4968,8 @@ async function runSessionTurn(input) {
   // (不计连败),唤醒侧(runAgentWake)则把账退回去等那一回合收尾时补唤醒。
   const attachments = await presentAttachments(body.attachments);   // 要等文件,所以在忙不忙的检查之前:从检查到登记不许有 await
   const relayAdmission = source === 'thread_relay' && body.relayLifecycle ? await body.relayLifecycle.prepareAdmission() : null;
+  // 装载之后、登记之前线程被删掉了:删除那边看不见还没登记的回合,停不了它,所以在这里拒。到登记为止不再有 await。
+  if (sessionSaveIsTombstoned(session)) throw sessionGoneError();
   const busySettler = turnSettlers.get(session.id) || null;
   const busySource = busySettler ? String(busySettler.source || '') : '';
   if (busySettler && busySource && (busySource !== source || EXCLUSIVE_TURN_SOURCES.has(source) || body.expectedDelivery)) {
@@ -5274,7 +5278,7 @@ async function runSessionTurn(input) {
     // 单并发的本地端点(Ollama 默认一个槽)上主回合要排在它后面,首句出字被拖慢;而且起名的准备工作(读会话头、
     // 拼系统提示、过隐私网关)与主回合的发送前准备挤在同一个事件循环上。现在这里只登记「收工时要起名」,
     // 真正的那一发在 finally 的 settleThreadBrief 里、主回合收工之后才发(06 threadBriefOnce 头注)。
-    const briefFirstTurn = (Number(session.turnSeq) || 0) === 0 && !session.threadBrief;
+    const briefFirstTurn = ((Number(session.turnSeq) || 0) === 0 || session.messages?.length > 0 && session.messages.every(m => m?.meta?.imported)) && !session.threadBrief;   // 导入的线程接着旧号数(02 importedTurns)
     briefSettleCandidate = briefFirstTurn;
     briefSettleProvider = provider;
     await runTurn(String(body.message || ''), false);

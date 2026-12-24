@@ -289,6 +289,7 @@ RUYI_EVENTS.subscribe((name, payload) => {
     // 不属于任何线程的 reminder 要 taskId 当卡的身份)。两个都是序号/id,不承载正文。
     if (Number(data.inboxSeq) > 0) frame.inboxSeq = Number(data.inboxSeq);
     if (data.taskId) frame.taskId = String(data.taskId).slice(0, 64);
+    if (data.notice) frame.notice = String(data.notice).slice(0, 32);
     if (data.quiet === true) frame.quiet = true;
     if (data.ask) frame.ask = String(data.ask).slice(0, EVENT_STREAM_SUMMARY_MAX);
     if (data.interventionId) frame.interventionId = String(data.interventionId);

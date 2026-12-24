@@ -1,0 +1,262 @@
+'use strict';
+// The list of threads on the left, driven the way a person does, with the real modules of the page (lib/page-dom.js):
+// cleaning up history, searching, "+ Thread", the menu of a row, and what a click shows in a window of middle or small width.
+const { test, beforeEach } = require('node:test');
+const assert = require('node:assert/strict');
+const { installPage } = require('../lib/page-dom');
+
+const page = installPage({ lang: 'en-US' });
+const { document } = page;
+const old = days => new Date(Date.now() - days * 86400000).toISOString();
+const row = (id, over = {}) => ({ sessionId: id, missionId: id, missionTitle: over.title || id, title: over.title || id, displayTitle: over.title || id, origin: 'user', turnSeq: 2, runCount: 0,
+  activeTurn: false, queued: false, lastTurn: { ok: true }, updatedAt: new Date().toISOString(), aggregateState: 'done', threadCount: 1, acceptance: { done: 0, total: 0 }, pending: {}, ...over });
+const asking = { aggregateState: 'needs_you', pending: { permissions: 1 }, asksYou: { kind: 'permission', toolName: 'file_write', target: 'letter.docx', text: '等你放行:写入文件「letter.docx」' } };
+const session = (id, over = {}) => ({ id, title: over.title || id, cwd: 'C:/work', pinned: false, updatedAt: old(1), permissionMode: null, ...over });
+
+let server, state, board, drawer, sent, closed;
+const rail = selector => document.querySelector('#railList ' + selector);
+const rowOf = id => rail(`li[data-session-id="${id}"]`);
+const openMenu = id => rowOf(id).querySelector('.steward-board-more').click();
+const seen = node => { for (let at = node; at && at !== document.body; at = at.parentNode) if (at.classList.contains('rail-group') && at.classList.contains('is-collapsed')) return false; return true; };
+const search = word => { document.getElementById('sessionSearch').value = word; board.renderRail(); };
+
+async function open({ rows = [], sessions = rows.map(item => session(item.sessionId, { title: item.title })), lens = 'classic', width = 1440, current = null } = {}) {
+  const { popoverAnchor, closePopover } = await page.load('popover.js'); if (popoverAnchor()) closePopover();
+  const { setLocale, t } = await page.load('i18n.js'); await setLocale('en-US');
+  await page.load('mission-state.js');
+  document.body.replaceChildren(); document.listeners = {}; page.width = width; page.calls.length = 0; localStorage.removeItem('wcw.stewardSideCollapsed');
+  page.style = () => ({ display: 'block' }); page.rect = () => ({ top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0 });
+  server = { rows, sessions };
+  page.api = (url, options) => {
+    if (url.startsWith('/api/missions')) return { ok: true, missions: server.rows };
+    if (url.startsWith('/api/steward/arbiter')) return { ok: true, running: [], queue: [], maxParallel: 5 };
+    if (url === '/api/sessions/bulk-delete') { const kept = new Set([].concat(JSON.parse(options.body).preserveSessionId)); const deleted = server.sessions.filter(item => !kept.has(item.id)).map(item => item.id); return { ok: true, deleted, deletedCount: deleted.length }; }
+    if (url === '/api/sessions') return { ok: true, sessions: server.sessions };
+    const one = /^\/api\/sessions\/([^/?]+)$/.exec(url), found = one && server.sessions.find(item => item.id === one[1]);
+    const method = options.headers?.['x-http-method'] || options.method;
+    if (found && method === 'DELETE') server.sessions = server.sessions.filter(item => item !== found);
+    if (found && method === 'PATCH') Object.assign(found, JSON.parse(options.body));
+    return { ok: true, session: found ? { ...found } : null };
+  };
+  page.add('div', 'appFrame', 'app-frame');
+  for (const [tag, id, cls] of [['ul', 'railList'], ['input', 'sessionSearch'], ['button', 'newSessionBtn'], ['span', 'newSessionBtnLabel'], ['div', 'stewardSide'], ['div', 'stewardFocus'], ['button', 'stewardSideToggleBtn'], ['button', 'appSideToggleBtn'],
+    ['button', 'stewardStatusLine'], ['button', 'stewardStatusNeedsYouBtn'], ['strong', 'sessionTitle'], ['span', 'sessionMeta'], ['div', 'resumeBanner', 'hidden'], ['div', 'messages'], ['div', 'toastTray'], ['div', 'lensSeg'], ['div', 'paletteModal', 'hidden'], ['input', 'paletteInput'], ['div', 'paletteList']]) page.add(tag, id, cls || '');
+  const lensButton = page.add('button', '', '', document.getElementById('lensSeg')); lensButton.dataset.lens = 'steward'; lensButton.onclick = () => page.lens('steward');
+  document.getElementById('appSideToggleBtn').onclick = () => document.getElementById('appFrame').classList.toggle('side-open');
+  sent = []; document.addEventListener('steward:new-thread', event => sent.push(event.detail.missionId));
+  ({ state } = await page.load('state.js'));
+  Object.assign(state, { config: { stewardEnabledV1: true, permissionMode: 'default', providers: [{ id: 'p', label: 'P', model: 'm', models: ['m'] }], activeProvider: 'p' }, sessions: server.sessions, currentSession: current, resumable: null, sessionRemoval: null, status: {} });
+  state.displayTitles.clear();
+  let mount = 'overlay', shown = '';
+  drawer = { setOnClosed: run => { closed = run; }, mountMode: () => mount, setMount: next => { mount = next; }, currentSessionId: () => shown, isOpen: () => Boolean(shown), openThread: id => { shown = id; }, closeDrawer: () => { shown = ''; }, refreshOnce: async () => {} };
+  document.documentElement.setAttribute('data-shell-mode', lens);
+  const { createStewardBoard } = await page.load('steward-board.js'), { api } = await page.load('net.js');
+  board = createStewardBoard({ api, state, t, drawer, isStewardMode: () => document.documentElement.getAttribute('data-shell-mode') === 'steward', openSession: async id => { sent.push('open ' + id); } });
+  board.bindStewardBoard();
+  await page.wait(30);
+}
+async function sessions(extra = {}) {
+  const { createSessionExperienceDomain } = await page.load('session-experience.js'), modal = await page.load('modal.js');
+  const domain = createSessionExperienceDomain({ buildModal: (title, body, foot) => modal.buildModal({ title, body, foot }), ...extra });
+  domain.setRailRenderer(() => board.syncRail()); domain.bindRailSessionActions();
+  return domain;
+}
+beforeEach(() => { page.api = () => ({ ok: true }); });
+
+test('cleaning up history keeps the thread in the column, the one of the workbench and those the list calls running', async () => {
+  await open({ lens: 'steward', rows: [row('bench'), row('column'), row('crew', { healthRuns: [{ id: 'r', status: 'running', live: true, paused: false, health: { persistenceDegraded: false, idleAborted: false, idleNodeId: '', resourceBlockedNodeId: '', resourceBlockedCount: 0 } }] }), row('waiting', { queued: true }), row('done')], current: session('bench') });
+  const domain = await sessions();
+  rowOf('column').querySelector('.steward-board-thread-title').click(); await page.wait(10);
+  assert.equal(board.focusThreadId(), 'column');
+  server.sessions = [...server.sessions, session('opened by the steward')];   // this page has not heard of it yet
+  await domain.openBulkCleanupModal();
+  const go = document.querySelector('button.danger');
+  assert.match(go.textContent, /2/, 'the number says what will go: ' + go.textContent);
+  go.click(); await page.wait(30);
+  const { body } = page.calls.find(call => call.url === '/api/sessions/bulk-delete');
+  assert.deepEqual(new Set(body.preserveSessionId), new Set(['bench', 'column', 'crew', 'waiting']));
+  assert.equal(rowOf('done'), null);
+  assert.ok(rowOf('column'));
+});
+
+test('a search opens the groups and tasks that have hits, and leaves their usual state alone', async () => {
+  await open({ rows: [row('today'), row('lease', { title: 'Lease contract', updatedAt: old(4) }), row('letter', { title: 'Lease letter', missionId: 'flat', missionTitle: 'Flat', threadCount: 2, updatedAt: old(5) }), row('photos', { title: 'Photos', missionId: 'flat', missionTitle: 'Flat', threadCount: 2, updatedAt: old(5) })] });
+  const heading = () => rail('[data-group="earlier"] .rail-gh-toggle');
+  assert.equal(seen(rowOf('lease')), false, 'without a search older threads are folded away');
+  search('lease');
+  assert.equal(rowOf('today'), null);
+  assert.equal(seen(rowOf('lease')), true);
+  assert.equal(heading().getAttribute('aria-expanded'), 'true');
+  assert.ok(rail('.rail-threads[data-mission-id="flat"]').classList.contains('is-open'), 'the task that holds a hit shows its threads');
+  rail('li.rail-task .rail-chev').click(); heading().click();
+  assert.equal(seen(rowOf('lease')), false, 'closing by hand still works');
+  assert.equal(rail('.rail-threads[data-mission-id="flat"]').classList.contains('is-open'), false);
+  search('leas');
+  assert.equal(seen(rowOf('lease')), true, 'another word starts anew');
+  search('');
+  assert.equal(seen(rowOf('lease')), false, 'the usual state is back');
+  heading().click();
+  assert.equal(seen(rowOf('lease')), true);
+  assert.equal(rail('.rail-threads[data-mission-id="flat"]').classList.contains('is-open'), false);
+});
+
+test('"+ Thread" in the workbench does something: the empty list opens a thread, a menu hands the task to the steward', async () => {
+  await open();
+  let made = 0; document.getElementById('newSessionBtn').onclick = () => { made += 1; };
+  rail('[data-new-thread]').click();
+  assert.equal(made, 1);
+  await open({ rows: [row('a', { missionId: 'task' })] });
+  openMenu('a'); rowOf('a').querySelector('[data-new-thread]').click(); await page.wait(10);
+  assert.equal(document.documentElement.getAttribute('data-shell-mode'), 'steward');
+  assert.deepEqual(sent, ['task']);
+  await open({ rows: [row('a', { missionId: 'task' })] });
+  document.querySelector('#lensSeg [data-lens="steward"]').onclick = null;   // the steward is off: the switch says so itself
+  openMenu('a'); rowOf('a').querySelector('[data-new-thread]').click();
+  page.lens('steward'); await page.wait(10);
+  assert.deepEqual(sent, [], 'nothing is kept for a later switch');
+});
+
+test('the menu of a thread knows its pin and its permission although the list holds an older copy', async () => {
+  await open({ rows: [row('a')] });
+  const { createQuickSwitchChips } = await page.load('steward-chips.js'), { api } = await page.load('net.js'), { t } = await page.load('i18n.js');
+  const domain = await sessions(), head = page.add('div', 'head'), chips = createQuickSwitchChips({ api, t, state });
+  chips.mount(head); chips.setSession(state.sessions[0]);
+  server.sessions[0].updatedAt = new Date().toISOString();
+  head.querySelector('[data-chip="permission"]').click(); await page.wait(10);
+  head.querySelector('[data-permission-mode="acceptEdits"]').click(); await page.wait(10);
+  await domain.refreshSessions();
+  const shown = () => rowOf('a').querySelector('.steward-board-chips')?.textContent || '';
+  const label = () => rowOf('a').querySelector('[data-session-action="pin"]').textContent;
+  const before = shown();
+  assert.notEqual(before, '');
+  assert.equal(label(), 'Pin');
+  rowOf('a').querySelector('[data-session-action="pin"]').click(); await page.wait(10);
+  assert.equal(server.sessions[0].pinned, true);
+  assert.equal(label(), 'Unpin');
+  Object.assign(server.sessions[0], { permissionMode: 'plan', updatedAt: new Date(Date.now() + 5000).toISOString() });   // the steward or another window
+  await domain.refreshSessions(); board.renderRail();
+  assert.notEqual(shown(), before);
+  assert.equal(label(), 'Unpin');
+});
+
+test('Rename opens at the row, holds the name shown in the list, and gives the focus back', async () => {
+  await open({ rows: [row('a', { title: 'please put the PDFs into folders by month', displayTitle: 'Invoices' })] });
+  const { createNavigationControlsDomain } = await page.load('navigation-controls.js');
+  const saved = [], navigation = createNavigationControlsDomain({ patchSession: async (id, patch) => { saved.push(patch); } });
+  await sessions({ openRenamePopover: navigation.openRenamePopover });
+  // As in steward-board.css: a button inside a closed menu has no place on the page, and the three dots only while the row holds the focus.
+  const hidden = node => { const row = node.closest('li.steward-board-thread'), open = Boolean(row && row.classList.contains('is-actions-open'));
+    return Boolean(node.closest('.steward-board-actions')) ? !open : node.classList.contains('steward-board-more') && !open && !row.contains(document.activeElement); };
+  page.style = node => ({ display: hidden(node) ? 'none' : 'block' });
+  page.rect = node => (hidden(node) ? { top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0 } : { top: 500, bottom: 522, left: 40, right: 140, width: 100, height: 22 });
+  openMenu('a'); rowOf('a').querySelector('[data-session-action="rename"]').click();
+  const box = document.querySelector('.popover');
+  assert.notDeepEqual([box.style.top, box.style.left], ['8px', '8px'], 'not in the corner of the window');
+  assert.equal(box.style.left, '40px');
+  await page.wait(5);
+  const input = box.querySelector('.rename-input');
+  assert.deepEqual([input.value, document.activeElement === input], ['Invoices', true]);
+  window.dispatchEvent(new globalThis.Event('scroll'));
+  assert.equal(box.style.left, '40px', 'it stays at the row when the list is scrolled');
+  box.querySelector('button.primary').click(); await page.wait(5);
+  assert.deepEqual(saved, [], 'an unchanged name is not written');
+  assert.equal(document.querySelector('.popover'), null);
+  assert.equal(document.activeElement, rowOf('a').querySelector('.steward-board-thread-title'));
+});
+
+test('Ctrl+K finds a thread by the name shown in the list', async () => {
+  await open({ rows: [row('a', { title: 'please put the PDFs into folders by month', displayTitle: 'Invoices' })] });
+  const { createNavigationControlsDomain } = await page.load('navigation-controls.js');
+  const navigation = createNavigationControlsDomain({ refreshSessions: async () => {}, getTemplates: () => [], openSession: id => sent.push('open ' + id) });
+  document.getElementById('paletteInput').value = 'invoices'; navigation.renderPalette();
+  const hit = document.querySelectorAll('.palette-item').find(item => item.querySelector('.p-label').textContent === 'Invoices');
+  assert.ok(hit); hit.click();
+  assert.deepEqual(sent, ['open a']);
+});
+
+test('deleting the open thread takes its name and its "unfinished" bar away', async () => {
+  await open({ rows: [row('a', { title: 'Letter' })], current: { ...session('a', { title: 'Letter' }), messages: [] } });
+  const domain = await sessions();
+  state.resumable = { dangling: true, kind: 'interrupted', turnSeq: 2 };
+  domain.renderCurrentSession(); domain.renderResumeBanner();
+  const title = document.getElementById('sessionTitle'), bar = document.getElementById('resumeBanner');
+  assert.equal(title.textContent, 'Letter'); assert.equal(bar.classList.contains('hidden'), false);
+  rowOf('a').querySelector('[data-session-action="delete"]').click(); await page.wait(30);
+  const { t } = await page.load('i18n.js');
+  assert.deepEqual([title.textContent, title.title, state.resumable], [t('session.untitled'), '', null]);
+  assert.equal(bar.classList.contains('hidden'), true);
+});
+
+test('1000 to 1180 px: asking for a thread slides the column in, its own button slides it out and saves nothing', async () => {
+  await open({ lens: 'steward', width: 1100, rows: [row('a'), row('b', asking)] });
+  const slid = () => document.getElementById('appFrame').classList.contains('side-open'), toggle = document.getElementById('stewardSideToggleBtn');
+  assert.equal(slid(), false, 'the steward choosing a thread does not open it');
+  document.dispatchEvent(new CustomEvent('steward:focus-thread', { detail: { sessionId: 'a', auto: true } })); await page.wait(10);
+  assert.equal(slid(), false);
+  document.getElementById('stewardStatusNeedsYouBtn').click();
+  assert.deepEqual([slid(), drawer.currentSessionId()], [true, 'b']);
+  toggle.click();
+  assert.deepEqual([slid(), localStorage.getItem('wcw.stewardSideCollapsed')], [false, null]);
+  rowOf('a').querySelector('.steward-board-thread-title').click();
+  assert.deepEqual([slid(), drawer.currentSessionId()], [true, 'a']);
+  rowOf('b').querySelector('.steward-board-thread-title').click();
+  assert.equal(slid(), true, 'a second thread does not close it again');
+  closed('docked');
+  assert.equal(slid(), false, 'closing the thread in it (x, Esc) slides it out too');
+  rowOf('b').querySelector('.steward-board-thread-title').click();
+  page.lens('classic');
+  assert.equal(slid(), false, 'it does not stay over the conversation of the workbench');
+  page.lens('steward'); page.width = 1440; toggle.click();
+  assert.equal(localStorage.getItem('wcw.stewardSideCollapsed'), '1', 'in a wide window the button folds the column as before');
+});
+
+test('1000 to 1180 px: the chip "from thread X" above an answer shows that thread; words handed to a thread do not open it', async () => {
+  await open({ lens: 'steward', width: 1100, rows: [row('a'), row('b')] });
+  const slid = () => document.getElementById('appFrame').classList.contains('side-open');
+  document.dispatchEvent(new CustomEvent('steward:focus-thread', { detail: { sessionId: 'a', auto: false } })); await page.wait(10);   // what handOff sends
+  assert.equal(slid(), false);
+  page.add('div', 'stewardFeed');
+  const { createStewardConversation } = await page.load('steward-conversation.js'), { t } = await page.load('i18n.js'), now = new Date().toISOString();
+  const answer = { role: 'assistant', content: 'The letter is done.', createdAt: now, steward: { say: 'The letter is done.', why: '', acts: [], actions: [], trigger: { kind: 'inbox', sessionId: 'b', title: 'Letter' } } };
+  const talk = createStewardConversation({ state, t, isStewardMode: () => true, api: async url => (url.startsWith('/api/sessions/steward') ? { ok: true, session: { messages: [answer] } } : { ok: true }) });
+  assert.equal(await talk.appendSince(old(1)), 1);
+  document.querySelector('#stewardFeed .steward-source').click();
+  assert.deepEqual([slid(), drawer.currentSessionId()], [true, 'b']);
+});
+
+test('a column that slid in does not stay when the window gets another width', async () => {
+  await open({ lens: 'steward', width: 1100, rows: [row('a')] });
+  const slid = () => document.getElementById('appFrame').classList.contains('side-open'), show = () => rowOf('a').querySelector('.steward-board-thread-title').click();
+  for (const width of [960, 1440]) {
+    page.width = 1100; page.lens('steward'); show(); assert.equal(slid(), true);
+    page.width = width; page.lens('classic');
+    assert.equal(slid(), false, `${width} px: the mark would lay the tools over the conversation`);
+  }
+  page.width = 1100; page.lens('steward'); show(); page.width = 1440;
+  document.getElementById('stewardSideToggleBtn').click();
+  assert.equal(localStorage.getItem('wcw.stewardSideCollapsed'), '1', 'the button of a wide window folds the column at the first press');
+});
+
+test('up to 980 px: a task with several threads opens the first of them, and a search does not outlive the next Ctrl+K', async () => {
+  await open({ width: 960, rows: [row('ask', { missionId: 'm', missionTitle: 'Flat', threadCount: 2, ...asking }), row('other', { missionId: 'm', missionTitle: 'Flat', threadCount: 2, aggregateState: 'needs_you' })] });
+  rail('li.rail-task .steward-board-thread-title').click();
+  assert.deepEqual(sent, [], 'where the list of its threads can be seen, a click opens and closes that list');
+  page.style = node => ({ display: node.classList.contains('rail-threads') || node.id === 'sessionSearch' ? 'none' : 'block' });
+  rail('li.rail-task').click(); rail('li.rail-task .steward-board-thread-title').click();
+  assert.deepEqual(sent, ['open ask', 'open ask']);
+  const { createNavigationControlsDomain } = await page.load('navigation-controls.js');
+  const navigation = createNavigationControlsDomain({ refreshSessions: async () => {}, getTemplates: () => [] });
+  const box = document.getElementById('sessionSearch'); box.oninput = () => board.renderRail();
+  search('nothing like it'); assert.equal(rowOf('ask'), null);
+  navigation.openPalette();
+  assert.equal(box.value, ''); assert.ok(rowOf('ask'));
+  page.style = () => ({ display: 'block' }); box.value = 'flat'; navigation.openPalette();
+  assert.equal(box.value, 'flat', 'a word in a box that can be seen stays');
+});
+
+test('the small rows of the column speak the language of the page', async () => {
+  await open({ lens: 'steward', rows: [row('a'), row('b', { title: 'Letter', ...asking })] });
+  rowOf('a').querySelector('.steward-board-thread-title').click(); await page.wait(10);
+  const say = document.querySelector('.steward-now-thread[data-session-id="b"] .steward-now-thread-say').textContent;
+  assert.match(say, /letter\.docx/); assert.doesNotMatch(say, /[\u4e00-\u9fff]/);
+});

@@ -60,7 +60,7 @@ export function splitPlaybooks(list) {
   return { user, builtin };
 }
 
-const PLAYBOOK_BODY_KEYS = ['id', 'title', 'icon', 'desc', 'inputs', 'promptTemplate', 'requires', 'engineHint', 'uiMode', 'service'];
+const PLAYBOOK_BODY_KEYS = ['id', 'title', 'icon', 'desc', 'inputs', 'promptTemplate', 'requires', 'engineHint', 'uiMode', 'service', 'reuse'];
 
 // 改名：把这条 playbook 的可存字段原样带回、只换 title，POST /api/playbooks（服务端同 id 覆盖，并再清洗一遍）。
 // 新名为空 → null（调用方提示「名字不能空」）。可用性等运行时字段（available/status/builtin…）不带，服务端本来就丢。
@@ -145,6 +145,7 @@ export function createSettingsSkillsDomain({
   let playbooksError = '';
   let editingPlaybook = '';          // 正在改名的 playbook id
   let editingTemplate = -1;          // 正在编辑的模板在 wcw.templates 里的原下标
+  let templateDraft = null;          // 那张表单里改过、还没保存的字；重画时表单从这里填
   let seq = 0;                       // open() 的代号：迟到的旧回包不覆盖新页面
   const busy = new Set();            // 在途动作（防双击）
 
@@ -270,7 +271,8 @@ export function createSettingsSkillsDomain({
     if (sw0.locked) label.title = t('settings.skills.skills.residentFull', { max });
     sw.addEventListener('change', async () => {
       sw.disabled = true;
-      try { await skills.toggleResidentSkill(entry); } finally { renderSkills(); }
+      // toggleResidentSkill 是把存着的状态翻个面：别处已经改成开关上的样子时，再翻一次就反了，只重画。
+      try { if (residentIds().includes(entry.id) !== sw.checked) await skills.toggleResidentSkill(entry); } finally { renderSkills(); }
     });
     label.appendChild(sw);
     actions.appendChild(label);
@@ -293,7 +295,11 @@ export function createSettingsSkillsDomain({
 
   function skillsActions() {
     const actions = make(doc, 'div', 'setskill-footer');
-    actions.appendChild(button(t('settings.skills.skills.openLibrary'), 'mini setskill-open-library', () => openSkillPanel()));
+    actions.appendChild(button(t('settings.skills.skills.openLibrary'), 'mini setskill-open-library', () => {
+      // 技能库里能改常驻、能删技能：关上它之后这一段照新的画。
+      doc.getElementById('skillModal')?.addEventListener('ruyi:modalclosed', () => void reloadSkills(), { once: true });
+      openSkillPanel();
+    }));
     return actions;
   }
 
@@ -444,28 +450,35 @@ export function createSettingsSkillsDomain({
       const name = make(doc, 'input', 'setskill-input setskill-tpl-name');
       name.type = 'text';
       name.maxLength = TEMPLATE_NAME_MAX;
-      name.value = item.name;
+      name.value = templateDraft ? templateDraft.name : item.name;
       name.setAttribute('aria-label', t('settings.skills.templates.nameLabel'));
       const text = make(doc, 'textarea', 'setskill-input setskill-tpl-text');
       text.rows = 5;
       text.maxLength = TEMPLATE_TEXT_MAX;
-      text.value = item.text;
+      text.value = templateDraft ? templateDraft.text : item.text;
       text.setAttribute('aria-label', t('settings.skills.templates.textLabel'));
+      for (const field of [name, text]) field.addEventListener('input', () => { templateDraft = { name: name.value, text: text.value }; });
       form.append(name, text);
       const bar = make(doc, 'div', 'setskill-actions');
       bar.appendChild(button(t('common.save'), 'mini primary setskill-save', () => saveTemplate(item.index, name, text)));
-      bar.appendChild(button(t('common.cancel'), 'mini', () => { editingTemplate = -1; renderTemplates(); }));
+      bar.appendChild(button(t('common.cancel'), 'mini', () => { editTemplate(-1); renderTemplates(); }));
       node.append(form, bar);
       setTimeout(() => { try { name.focus(); } catch { /* ignore */ } }, 0);
       return node;
     }
     node.appendChild(textBlock(item.name, previewText(item.text)));
     const actions = make(doc, 'div', 'setskill-actions');
-    actions.appendChild(button(t('common.edit'), 'mini setskill-edit-btn', () => { editingTemplate = item.index; renderTemplates(); }, t('settings.skills.templates.editLabel', { name: item.name })));
+    actions.appendChild(button(t('common.edit'), 'mini setskill-edit-btn', () => {
+      const open = templateDraft && cleanTemplates(getTemplates()).find(other => other.index === editingTemplate);
+      if (open && (open.name !== templateDraft.name || open.text !== templateDraft.text) && !globalThis.confirm(t('modal.discardConfirm'))) return;
+      editTemplate(item.index); renderTemplates();
+    }, t('settings.skills.templates.editLabel', { name: item.name })));
     actions.appendChild(button(t('common.delete'), 'mini danger setskill-del', () => void deleteTemplate(item), t('settings.skills.templates.deleteLabel', { name: item.name })));
     node.appendChild(actions);
     return node;
   }
+
+  function editTemplate(index) { editingTemplate = index; templateDraft = null; }
 
   // 写回后重读一遍：浏览器禁了本地存储时 saveTemplates 会静默失败，这里要让人知道没存上。
   function persistTemplates(next) {
@@ -479,11 +492,11 @@ export function createSettingsSkillsDomain({
     if (!result.ok) {
       if (result.reason === 'name') { toast(t('settings.skills.templates.nameRequired'), 'err'); try { nameInput.focus(); } catch { /* ignore */ } }
       else if (result.reason === 'text') { toast(t('settings.skills.templates.textRequired'), 'err'); try { textInput.focus(); } catch { /* ignore */ } }
-      else { editingTemplate = -1; renderTemplates(); }
+      else { editTemplate(-1); renderTemplates(); }
       return;
     }
     if (!persistTemplates(result.list)) { toast(t('settings.skills.templates.saveFailed'), 'err'); return; }
-    editingTemplate = -1;
+    editTemplate(-1);
     toast(t('toast.templateSaved'), 'ok');
     renderTemplates();
   }
@@ -503,7 +516,8 @@ export function createSettingsSkillsDomain({
     const next = same ? templatesWithout(current, item.index) : null;
     if (!next) { renderTemplates(); return; }
     if (!persistTemplates(next)) { toast(t('settings.skills.templates.saveFailed'), 'err'); renderTemplates(); return; }
-    if (editingTemplate === item.index) editingTemplate = -1;
+    if (editingTemplate === item.index) editTemplate(-1);
+    else if (editingTemplate > item.index) editingTemplate -= 1;   // 前面少了一条，表单跟着它那条走
     toast(t('settings.skills.templates.deleted', { name: item.name }), 'ok');
     renderTemplates();
   }
@@ -521,7 +535,7 @@ export function createSettingsSkillsDomain({
     if (!mount()) return;
     const mine = ++seq;
     editingPlaybook = '';
-    editingTemplate = -1;
+    editTemplate(-1);
     renderAll();
     const [skillResult, playbookResult] = await Promise.allSettled([skills.refreshSkillRegistry(), api('/api/playbooks')]);
     if (mine !== seq) return;   // 又切了一次页签，这一轮的回包作废
@@ -532,7 +546,8 @@ export function createSettingsSkillsDomain({
       playbooks = (value && Array.isArray(value.playbooks)) ? value.playbooks : [];
       playbooksError = '';
     } else { playbooksError = apiErrText(playbookResult.reason) || t('common.unknownError'); if (!Array.isArray(playbooks)) playbooks = null; }
-    renderAll();
+    renderSkills();
+    renderPlaybooks();   // 模板是本地的、上面已经画好：这里再画会把正在填的表单冲掉
   }
 
   return Object.freeze({ mount, open, renderAll });

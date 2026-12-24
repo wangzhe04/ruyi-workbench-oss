@@ -1,5 +1,5 @@
 'use strict';
-// Loopback protocol receivers for the real encrypted browser media journey.
+// Loopback protocol receivers for the real browser media journey.
 const assert = require('node:assert/strict');
 const { startFakeProvider, textFrames } = require('./fake-openai-provider');
 const { startFakeAnthropic, messageEvents } = require('./fake-anthropic-provider');

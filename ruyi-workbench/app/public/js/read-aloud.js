@@ -339,8 +339,9 @@ export function withReadAloud(bar, key) {
 export function offerReadAloud(main, session) {
   const messages = Array.isArray(session?.messages) ? session.messages : [];
   const index = messages.findLastIndex(message => message?.role === 'assistant');
-  if (!main || index < 0 || index < messages.findLastIndex(message => message?.role === 'user') || main.querySelector(':scope > .msg-actions')) return;
-  main.appendChild(withReadAloud(el('div', 'msg-actions'), messageDomKey(messages[index], index, session.id)));
+  if (!main || index < 0 || index < messages.findLastIndex(message => message?.role === 'user')) return;
+  const bar = main.querySelector(':scope > .msg-actions') || main.appendChild(el('div', 'msg-actions'));   // 「复制」那一排多半已经在了（chat-stream-runtime.js rebindOptimisticUserRow）
+  if (!bar.querySelector('.read-aloud')) withReadAloud(bar, messageDomKey(messages[index], index, session.id));
 }
 
 /* ═══════════════ 设置 → 基础 → 朗读 ═══════════════ */

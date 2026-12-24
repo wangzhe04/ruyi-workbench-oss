@@ -175,3 +175,19 @@ test('broken or foreign settings fall back to automatic and normal speed', async
   for (const bad of [null, '', '{', '[]', 'null', '{"voice":3,"rate":99}']) assert.deepEqual(readAloudPrefs(store(bad)), { voice: '', rate: 1 });
   assert.deepEqual(readAloudPrefs({ getItem() { throw new Error('denied'); } }), { voice: '', rate: 1 });
 });
+
+test('an answer that has just ended gets one button, beside "Copy" if that row is there already', async () => {
+  const page = require('../lib/page-dom').installPage(), { offerReadAloud } = await load();
+  const session = { id: 's', messages: [{ role: 'user', content: 'a' }, { role: 'assistant', content: 'b', turnSeq: 1 }] };
+  for (const [name, bars] of [['no row yet', 0], ['the row of the finished turn', 1]]) {
+    const main = page.document.createElement('div');
+    if (bars) { const bar = main.appendChild(page.document.createElement('div')); bar.className = 'msg-actions'; bar.appendChild(page.document.createElement('button')); }
+    offerReadAloud(main, session); offerReadAloud(main, session);
+    assert.equal(main.querySelectorAll('.msg-actions').length, 1, name);
+    assert.equal(main.querySelectorAll('.msg-actions .read-aloud').length, 1, name);
+    assert.equal(main.querySelectorAll('button').length, 1 + bars, name);
+  }
+  const main = page.document.createElement('div');
+  offerReadAloud(main, { id: 's', messages: [...session.messages, { role: 'user', content: 'c' }] });
+  assert.equal(main.children.length, 0, 'the last word is the user\'s: nothing to read');
+});

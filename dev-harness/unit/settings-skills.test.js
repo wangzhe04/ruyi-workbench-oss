@@ -76,6 +76,13 @@ describe('一键任务：splitPlaybooks / playbookRenameBody', () => {
     assert.strictEqual(pb.title, '周报', '不改入参');
   });
 
+  it('改名不丢验收项、纠正与来源：reuse 原样带回', async () => {
+    const { playbookRenameBody } = await loadModule();
+    const ref = 'a'.repeat(64), reuse = { schema: 1, status: 'unverified', source: { sessionId: 's1', resultRef: ref, turnSeq: 3 },
+      corrections: [{ ref, turnSeq: 2, text: '不写空话' }], checks: ['数字与原表一致', '每条都注明出处'] };
+    assert.deepStrictEqual(playbookRenameBody({ id: 'weekly', title: '周报', promptTemplate: 'x', reuse }, '月报').reuse, reuse);
+  });
+
   it('空名字／空白名字 → null；超长名字截到服务端上限', async () => {
     const { playbookRenameBody, PLAYBOOK_TITLE_MAX } = await loadModule();
     const pb = { id: 'a', title: 'x', promptTemplate: 'y' };

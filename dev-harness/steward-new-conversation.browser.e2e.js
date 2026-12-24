@@ -36,6 +36,8 @@ let fx, oldStarted = false;
     const after = await fx.evaluate(`(() => ({ feed: document.getElementById('stewardFeed').textContent, queued: document.querySelectorAll('#stewardFeed .is-queued').length, typing: document.querySelectorAll('#stewardFeed .steward-typing').length, enabled: !document.getElementById('stewardComposerInput').disabled }))()`);
     run.ok(!/browser old|browser queued|OLD_REPLY/.test(after.feed) && after.queued === 0 && after.typing === 0, 'old streamed reply and queued UI rows never refill new conversation');
     run.ok(after.enabled, 'composer is ready after reset');
+    const back = await fx.evaluate(`(() => ({ words: document.getElementById('stewardComposerInput').value, note: document.getElementById('stewardComposerNote').textContent }))()`);
+    run.ok(back.words === 'browser queued one\nbrowser queued two' && back.note === zh['chat.notSent'], 'the waiting sentences stand in the box again, and the page says that they were not sent');
     const old = await fx.request('GET', '/api/sessions/steward');
     run.ok(old.json?.session?.messages?.length === 0, 'HTTP session is truly empty after UI reset');
     await send('browser fresh');

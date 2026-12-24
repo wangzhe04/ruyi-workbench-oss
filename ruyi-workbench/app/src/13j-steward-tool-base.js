@@ -347,7 +347,8 @@ const stewardMemoryStore = WorkDataStore.createJson({
   defaultValue: () => stewardEmptyMemoryStore(),
   sanitize: value => ({ ...(value && typeof value === 'object' ? value : {}), schema: STEWARD_MEMORY_SCHEMA, entries: Array.isArray(value && value.entries) ? value.entries : [] }),
   validate: value => value.schema === STEWARD_MEMORY_SCHEMA && Array.isArray(value.entries),
-  quarantine: false,
+  // 坏文件先原样另存一份:下一次写回会把它盖掉,那是用户的记忆,不能连底都没有。存不下来就当读失败(写的一边不许覆盖)。
+  quarantine: keepDamagedCopy,
   purpose: 'memory', scopeId: 'global', recordId: 'steward-memory',
   keys: { snapshot: () => WorkDataStore.acquireSnapshot(WorkDataStore.requireKeys()), unlock: () => WorkDataStore.requireKeys().unlock(), instance: () => WorkDataStore.requireKeys().instance() },
   writeJson: atomicWriteJson,
@@ -409,12 +410,12 @@ function stewardNormalizeMemoryEntry(raw) {
       : [],
   };
 }
-async function stewardReadMemoryStore() {
+async function stewardReadMemoryStore({ update = false } = {}) {
   let raw = null;
-  try { raw = await stewardMemoryStore.read(); }
+  try { raw = await (update ? readForUpdate(stewardMemoryPath(), () => stewardMemoryStore.read()) : stewardMemoryStore.read()); }
   catch (error) {
-    // 加密类读失败绝不当空库：读-改-写链会拿空库覆盖密文（同 voice-lexicon 的 H1）。
-    if (String((error && error.code) || '').startsWith('work_data')) throw error;
+    // 读失败绝不当空库:读-改-写(update)会拿空库盖掉原来的记忆(01 readForUpdate)。只是给人看的读取照旧当空,加密类的除外。
+    if (update || String((error && error.code) || '').startsWith('work_data')) throw error;
     raw = null;
   }
   // 损坏/缺失/错 schema = 空库(不抢救、不 mkdir):记忆是旁路增强,坏了不该拖住任何回合。
@@ -441,7 +442,7 @@ async function stewardReadMemoryStore() {
 // 读-改-写全程串在一条 per-process 链上(同 usage/inbox 纪律),两次并发写不会互相盖掉。
 function stewardMutateMemory(mutator) {
   const next = stewardMemoryChain.then(async () => {
-    const store = await stewardReadMemoryStore();
+    const store = await stewardReadMemoryStore({ update: true });
     const outcome = await mutator(store);
     if (outcome && outcome.persist) {
       stewardMemoryWriteEpoch++;

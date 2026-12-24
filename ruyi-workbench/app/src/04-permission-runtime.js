@@ -264,7 +264,7 @@ async function readWorkbenchLogFile(file, { tailBytes = Infinity, stable = false
     catch (error) { if (String(error?.code || '').startsWith('work_data')) throw auditLogError(error); throw error; }
   };
   const snapshot = await protect(() => stable ? journal.readProof(tailBytes, tailBytes) : journal.readWindow(tailBytes, tailBytes));
-  if (snapshot.check) { const check = snapshot.check; snapshot.check = () => protect(check); }
+  if (snapshot.check) { const check = snapshot.check; snapshot.check = options => protect(() => check(options)); }
   return snapshot;
 }
 
@@ -705,6 +705,11 @@ function killPosixChildTree(pid) {
     if (!now || now.created !== d.created) continue;
     try { process.kill(d.pid, 'SIGKILL'); } catch { /* already gone */ }
   }
+}
+// 手里的程序也许早就结束了(收尾、空闲清理、关闭如意时),它的进程号可能已经归了用户的别的程序:只结束还活着的。
+// 根没了时脚本本来就什么也找不到(ROOT-GONE),所以不会因此漏收谁。
+function endLiveChild(child) {
+  if (child && child.pid && child.exitCode == null && child.signalCode == null) killChildTree(child.pid);
 }
 // 发出去就算(修前的调用形状,14 处调用点零改动):不等它。怎么「发出去」是 128i 取证定的:
 //   · Node 的 detached(DETACHED_PROCESS,没有控制台)起 powershell.exe:退出码 0、**脚本一行都没跑**(实测 3/3);
@@ -1243,15 +1248,19 @@ function mcpKeepToolsFresh(client) {
   }).catch(() => { client._toolsUntil = Date.now() + 300000; }).finally(() => { client._reading = null; });
 }
 // Reads an event stream piece by piece. onEvent(name, data) for every complete event, data of several lines joined with \n.
-function mcpEventReader(onEvent) {
-  let rest = '', name = 'message', data = [];
+// With broken(error) the stream is over at the first event that onEvent refuses (throws), or that is larger than max: broken is told once,
+// and nothing more is read or kept. Without it one bad event ends neither the stream nor the process.
+function mcpEventReader(onEvent, { max = Infinity, broken = null } = {}) {
+  let rest = '', name = 'message', data = [], size = 0, over = false;
+  const stop = error => { over = true; rest = ''; data = []; broken(error); };
   const line = said => {
     if (!said) {
       const event = [name, data.join('\n')], full = data.length > 0;
-      name = 'message'; data = [];
-      if (full) try { onEvent(...event); } catch { /* one bad event ends neither the stream nor the process */ }
+      name = 'message'; data = []; size = 0;
+      if (full) try { onEvent(...event); } catch (error) { if (broken) stop(error); }
       return;
     }
+    size += said.length + 1;   // every line: a kept line of data holds the whole piece it came in
     const value = field => said.slice(field.length).replace(/^\s/, '');
     if (said.startsWith('data:')) data.push(value('data:'));
     else if (said.startsWith('event:')) name = value('event:').trim() || 'message';
@@ -1259,8 +1268,10 @@ function mcpEventReader(onEvent) {
   return {
     push(chunk) {
       let from = 0;
-      for (let at; (at = chunk.indexOf('\n', from)) >= 0; from = at + 1) { const whole = rest + chunk.slice(from, at); rest = ''; line(whole.endsWith('\r') ? whole.slice(0, -1) : whole); }
+      for (let at; !over && (at = chunk.indexOf('\n', from)) >= 0; from = at + 1) { const whole = rest + chunk.slice(from, at); rest = ''; line(whole.endsWith('\r') ? whole.slice(0, -1) : whole); }
+      if (over) return;
       rest += chunk.slice(from);
+      if (broken && rest.length + size > max) stop(new Error('mcp sse: 单条事件超过上限 / one event is larger than the limit'));
     },
     end() { if (rest) line(rest.endsWith('\r') ? rest.slice(0, -1) : rest); rest = ''; line(''); },
   };
@@ -1908,9 +1919,21 @@ class McpStdioClient {
     this.dead = true;
     this._failAllPending(new Error('mcp client killed'));
     try { if (this.child && this.child.stdin) this.child.stdin.end(); } catch { /* ignore */ }
-    if (this.pid) killChildTree(this.pid);
+    endLiveChild(this.child);
     this.child = null;
   }
+}
+
+// The address a service of the older kind names for the messages. Every message carries the keys of the connector, so it goes only to the
+// connector's own address: the same scheme, host and port. The names of this computer count as one host (a service often names localhost
+// or the address it listens on, 0.0.0.0); the messages then go to the host that the user entered.
+const MCP_THIS_COMPUTER = /^(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\])$/;
+function mcpSseMessageAddress(raw, own) {
+  let to = null; try { to = new URL(raw.trim(), own); } catch { /* not an address */ }
+  const said = to && to.host ? `${to.protocol}//${to.host}`.slice(0, 100) : '-';
+  if (to && MCP_THIS_COMPUTER.test(to.hostname) && MCP_THIS_COMPUTER.test(own.hostname)) to.hostname = own.hostname;
+  if (to && to.protocol === own.protocol && to.host === own.host) return to.toString();
+  throw new Error(`mcp sse: 服务让消息发到 ${said},连接器的地址却是 ${own.origin},所以没有发送。两边的协议、主机和端口要一致:把连接器的地址改成服务报出的那个,或者让服务(或它前面的代理)报出你填的那个 / the service wants the messages at ${said}, on another origin than the connector (${own.origin}), so nothing was sent. Scheme, host and port must be the same: enter the connector with the address that the service names, or let the service, or the proxy in front of it, name the address you entered`);
 }
 
 // ===================================================================================================
@@ -1949,6 +1972,7 @@ class McpHttpClient {
     this._sessionId = null;
     this._sseReq = null;           // legacy-sse GET stream (http.ClientRequest)
     this._ssePostUrl = null;       // legacy-sse endpoint uri
+    this._lineMax = MCP_STDIO_LINE_MAX_CHARS;   // sse: what one event may hold before its end
     this._toolsStale = false;      // tools/list_changed 通知标记
     this.wire = McpProtocol.session;
   }
@@ -2190,9 +2214,17 @@ class McpHttpClient {
         if (res.statusCode >= 400) { clearTimeout(openTimer); reject(new Error('mcp sse: HTTP ' + res.statusCode)); res.resume(); return; }
         this._sseReq = req;
         res.setEncoding('utf8');
+        // Whatever is wrong with the stream ends this connector only.
+        const drop = error => {
+          clearTimeout(openTimer);
+          reject(error);   // 已 open 时是空操作
+          this.dead = true;
+          this._failAllPending(error);
+          req.destroy();
+        };
         const reader = mcpEventReader((name, raw) => {
           if (name === 'endpoint' && !opened) {
-            this._ssePostUrl = new URL(raw.trim(), this.url).toString();   // not an address: the start ends with the time limit
+            this._ssePostUrl = mcpSseMessageAddress(raw, u);   // throws for a foreign address: ends this connector
             opened = true; clearTimeout(openTimer);
             resolve();
             return;
@@ -2214,8 +2246,8 @@ class McpHttpClient {
           } else if (msgObj.method) {
             ManagedMcp.notify(this, msgObj.method, msgObj.params);
           }
-        });
-        res.on('data', chunk => reader.push(chunk));
+        }, { max: this._lineMax, broken: drop });
+        res.on('data', chunk => { if (!this.dead) reader.push(chunk); });
         res.on('end', () => { this.dead = true; this._failAllPending(new Error('mcp sse: 事件流断开')); });
         res.on('error', e => { this.dead = true; this._failAllPending(new Error('mcp sse: ' + (e && e.message))); });
       });
@@ -3035,6 +3067,7 @@ async function mutateMcpConnector({ op, id, enabled, server, oneAtATime }) {
   const wantId = String(id || '').trim();
   if (!wantId) return { ok: false, status: 400, error: 'id is required' };
   const on = enabled !== false;
+  let lost = [];
   const r = await mutateConfig(async (config) => {
     const guard = mcpConnectorMutateError(wantId, config, { allowMissing: op === 'upsert' });
     if (guard) return { abort: { ok: false, status: guard.status, error: guard.error } };
@@ -3057,11 +3090,12 @@ async function mutateMcpConnector({ op, id, enabled, server, oneAtATime }) {
       // 107-S2:远程 url 的显示脱敏(`?api_key=••••cdef`)也在这里对回真值 —— 模型从 mcp_list／
       // steward_config_get 读到的就是脱敏形,原样 upsert 回来是常态。对不回去的(改了一半的掩码)
       // 活不过 sanitize -> 下面那句 400,不会把掩码写进 config.json,也不会把连接器静默改接到别处。
-      const clean = sanitizeExternalMcpServer(restoreExternalMcpServerSecrets({ ...(server || {}), id: wantId }, idx >= 0 ? list[idx] : null, collectDisplayUrlRestores(config)));
+      const clean = sanitizeExternalMcpServer(restoreExternalMcpServerSecrets({ ...mcpUpsertEntry(list[idx], server), id: wantId }, idx >= 0 ? list[idx] : null, collectDisplayUrlRestores(config)));
       if (!clean) return { abort: { ok: false, status: 400, error: 'MCP 配置无效：upsert 至少需要 id 与 command，args 必须是字符串数组。' } };
       // 122-§2.6:用户/工具显式 upsert = 接管这条连接器 —— 清掉来源标记,它从此算 Ruyi 自己的、照常同步回
       // Claude Code。显式删掉(不是让 sanitize 缺省丢弃):调用方可能把读出来的整条 server 原样回传。
       delete clean.origin;
+      lost = mcpLostValues(list[idx], clean);
       // 「一次只给一个代理用」只在连接器页面里改;改写连接器的其余部分不动它。
       delete clean.oneAtATime;
       if (typeof list[idx]?.oneAtATime === 'boolean') clean.oneAtATime = list[idx].oneAtATime;
@@ -3084,7 +3118,8 @@ async function mutateMcpConnector({ op, id, enabled, server, oneAtATime }) {
   invalidateMcpRuntime(wantId); // 杀活客户端 / 清失败冷却:停用后不再重连,启用后可立即重测
   await generateMcpConfig().catch(() => {}); // 与 import 路径一致:启用集变化后再生成 .mcp.json
   const shadowKind = op === 'remove' ? 'remove' : (op === 'set-enabled' && !on ? 'disable' : '');
-  const warning = (shadowKind && scanMcpDropIns().some(d => d && d.id === wantId)) ? MCP_DROPIN_SHADOW_WARNING[shadowKind] : null;
+  const warning = (shadowKind && scanMcpDropIns().some(d => d && d.id === wantId)) ? MCP_DROPIN_SHADOW_WARNING[shadowKind]
+    : lost.length ? `这些值没有了,连接器可能连不上:${lost.join('、')}。换了启动命令、参数、工作目录或地址时,原来的密钥不会跟着换过去,换了程序连参数也不带过去;送来的 env、headers 里没写的键也会去掉。请告诉用户要重新填写哪几项。` : null;
   if (op === 'remove') logEvent({ kind: 'mcp_connector_delete', id: wantId });
   else if (op === 'set-enabled') logEvent({ kind: 'mcp_connector_toggle', id: wantId, enabled: on });
   else logEvent({ kind: 'mcp_connector_upsert', id: wantId });
@@ -3174,7 +3209,7 @@ async function configureMcpFromTool(args, currentConfig) {
   const saved = r.server;
   return { ok: true, operation, id, removed: r.removed, ...(r.warning ? { warning: r.warning } : {}),
     server: saved ? { id: saved.id, label: saved.label, command: saved.command, args: mcpArgsForDisplay(saved.args), cwd: saved.cwd, enabled: saved.enabled, envKeys: Object.keys(saved.env || {}) } : null,   // 107-S0b:args 显示脱敏
-    note: '配置已原子保存并刷新工具目录；若工具仍不可用，请读取 MCP 列表与启动诊断。' };
+    note: '配置已原子保存并刷新工具目录；若工具仍不可用，请读取 MCP 列表与启动诊断。' + (saved && saved.enabled === false && operation === 'upsert' ? '这个连接器仍是停用的;要用它,再用 set-enabled 启用。' : '') };
 }
 
 // 审计 A14:桥接子进程在一次调用中途退出(崩溃 / 被外部杀 / OOM)。返回给模型的错误说明是哪个工具、哪个组件、退出码、
@@ -3727,8 +3762,8 @@ function classifyMcpError(err, entry) {
   if (/cancelled|canceled|aborted by user steer/.test(msg)) return { category: 'cancelled', message: raw };
   // timeout:rpc/请求/探针超时
   if (/timed out|timeout/.test(msg)) return { category: 'timeout', message: raw };
-  // security:SSRF / sanitize 拒绝 / 非 http(s) url
-  if (/ssrf|内网|sanitize|invalid entry|non-http|ftp:/.test(msg)) return { category: 'security', message: raw };
+  // security:SSRF / sanitize 拒绝 / 非 http(s) url / 消息地址不是连接器自己的
+  if (/ssrf|内网|sanitize|invalid entry|non-http|ftp:|another origin/.test(msg)) return { category: 'security', message: raw };
   // tool_registration:tools/list 失败或空目录
   if (/tools\/list|no tools|empty tools/.test(msg)) return { category: 'tool_registration', message: raw };
   // protocol:握手失败 / 非 MCP 响应 / JSON-RPC 错误 / initialize 被拒
@@ -4273,19 +4308,24 @@ function isClaudeResumeMissingError(text) {
 
 // 停下来的回合没有回答:给模型看的历史里要说一声,不然那句话读起来还等着它去做。
 const UNANSWERED_NOTE = '[stopped before answering]';
-function buildClaudeRecoveryHistory(messages) {
+// filesOf(attachments):这一行带过的文件写成什么样,由调用方给(05)。接在截短之后的正文后面,长句子也不会把它挤掉。
+// 文件最多占总长的四分之一,从最近的往前给:名字再多也不能把对话本身挤出去。
+function buildClaudeRecoveryHistory(messages, filesOf = files => files.map(file => `[file: ${file?.name || ''}]`).join('\n')) {
   const source = (Array.isArray(messages) ? messages : []).filter(m => m && (
     m.role === 'user' || m.role === 'assistant' || (m.role === 'system' && m.source === 'compact')
   ));
   if (!source.length) return '';
   const rows = [];
-  let chars = 0;
+  let chars = 0, fileChars = 0;
   let omitted = false;
   for (let i = source.length - 1; i >= 0; i--) {
-    const m = source[i];
-    let content = String(m.content || '').trim() || (m.role === 'user' ? (m.attachments || []).map(file => `[file: ${file?.name || ''}]`).join('\n') : m.source === 'aborted' ? UNANSWERED_NOTE : '');
-    if (!content) continue;
+    const m = source[i], said = String(m.content || '').trim();
+    const files = m.role === 'user' && Array.isArray(m.attachments) && m.attachments.length && (!said || fileChars < CLAUDE_RECOVERY_HISTORY_CHARS / 4) ? filesOf(m.attachments).trim() : '';
+    fileChars += files.length;
+    let content = said || (m.role === 'assistant' && m.source === 'aborted' ? UNANSWERED_NOTE : '');
+    if (!content && !files) continue;
     if (content.length > CLAUDE_RECOVERY_MESSAGE_CHARS) content = content.slice(0, CLAUDE_RECOVERY_MESSAGE_CHARS) + '\n[message truncated]';
+    content = [content, files].filter(Boolean).join('\n');
     const label = m.role === 'assistant' ? 'assistant' : (m.role === 'system' ? 'system-context-management' : 'user');
     const row = `<${label}>\n${content}\n</${label}>`;
     if (chars + row.length > CLAUDE_RECOVERY_HISTORY_CHARS) { omitted = true; break; }
