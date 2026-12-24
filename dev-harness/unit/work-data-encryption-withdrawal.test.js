@@ -16,8 +16,11 @@ const authority = mode => ({ generation: mode === 'plain' ? 0 : 1, id: mode === 
 test('A no text still offers to turn encryption on, and encrypted data is sent to the converter', () => {
   for (const file of LOCALES) {
     const table = JSON.parse(read(file));
-    for (const code of ['workDataStoreDowngradeRefused', 'workDataJournalDowngradeRefused', 'workDataEncryptionRequiresSetup']) assert.match(table['error.code.' + code], /Convert-Encrypted-Data\.cmd/, file + ' ' + code);
+    for (const code of ['workDataStoreDowngradeRefused', 'workDataJournalDowngradeRefused', 'workDataEncryptionRequiresSetup', 'workDataAuthenticateFailed']) assert.match(table['error.code.' + code], /Convert-Encrypted-Data\.cmd/, file + ' ' + code);
+    // The export of the old panel is gone; the backup page is where data can be saved first.
+    for (const code of ['workDataJournalArchiveMismatch', 'workDataJournalShape', 'workDataStoreValidate']) assert.match(table['error.code.' + code], /备份与恢复|Backup and restore/, file + ' ' + code);
     for (const key of Object.keys(table)) {
+      assert.doesNotMatch(table[key], /加密与迁移|encryption and migration/i, file + ' ' + key + ' names the removed panel');
       // workData.operation.enable stays: it names a job that an older version had already started, it offers nothing.
       assert.doesNotMatch(key, /workData\.(?:confirmEnable|experimental)|workDataEncryptionExperimental|ExperimentalDisabled|experimentalFeatures/, file);
       if (!key.startsWith('workData.') || key === 'workData.operation.enable') continue;
@@ -63,11 +66,12 @@ test('B2 export, restore and switching to plaintext reach their own admission ch
   const conflict = backend({ mode: 'encrypted' });
   await assert.rejects(conflict.api.submit(conflict.body()), { code: 'work_data_setup.mode_conflict' }, 'an encrypted root keeps its own code');
 });
-test('B3 the refusal has its own text in all four catalogs', () => {
-  const key = 'error.code.workDataSetupEnableWithdrawn';
+test('B3 the refusal of the old switch in a settings change has its own text in all four catalogs', () => {
+  const key = 'error.code.workDataEncryptionRequiresSetup';
   for (const file of LOCALES) assert.ok(JSON.parse(read(file))[key].length > 40, file);
   const { apiErrorCopyKey } = vm.runInNewContext(read('ruyi-workbench/app/public/js/api-error-i18n.js').replace(/^export /gm, '') + '\n({ apiErrorCopyKey });', {});
-  assert.equal(apiErrorCopyKey('work_data_setup.enable_withdrawn'), key);
+  assert.equal(apiErrorCopyKey('work_data.encryption_requires_setup'), key);
+  assert.equal(apiErrorCopyKey('work_data_setup.enable_withdrawn'), '', 'no page can ask for the encryption any more, so nobody reads that refusal');
 });
 
 /* ═══════════ C. 生产组装 ═══════════ */
