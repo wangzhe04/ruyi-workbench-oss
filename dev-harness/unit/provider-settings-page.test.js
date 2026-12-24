@@ -256,7 +256,8 @@ test('importing a folder over a connector that is there shows both commands and 
   assert.deepEqual([sent, page.questions.length], [[undefined], 1]);
   const text = page.questions[0];
   for (const part of ['CRM ⏎ Replace nothing', 'node old.js', 'C:\\old', './new.exe⟨U+202E⟩', 'D:\\new', t('mcp.replace.now'), t('mcp.replace.sets', { p1: 'MODE' }), t('mcp.replace.goes', { p1: 'REGION' }), t('mcp.replace.lost', { p1: 'API_TOKEN' }), t('mcp.replace.keeps')]) assert.ok(text.includes(part), part);
-  Object.assign(asked, { sameStart: true, lost: [], goes: [] }); await domain.importMcpFromFolder();
+  Object.assign(asked, { sameStart: true, lost: [], goes: [], sets: Array.from({ length: 700 }, (_, i) => 'VAR_' + i) }); await domain.importMcpFromFolder();
+  assert.ok(page.questions[1].includes('VAR_19 …[+680]') && !page.questions[1].includes('VAR_20'));
   assert.deepEqual([t('mcp.replace.sameStart'), t('mcp.replace.now'), t('mcp.replace.lost', { p1: '' })].map(part => page.questions[1].includes(part)), [true, false, false]);
   sent.length = 0; page.questions.length = 0; page.answer = true;
   await domain.importMcpFromFolder();

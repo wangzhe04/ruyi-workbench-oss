@@ -4918,7 +4918,7 @@
   "settings.mcp.retestOk": "\"{{p1}}\" is healthy, {{p2}} tools available",
   "settings.mcp.enabledOk": "Connector \"{{p1}}\" enabled",
   "settings.mcp.claudeKeeps": "Claude Code still has a “{{p1}}” in its own settings. Ruyi cannot be sure that it wrote that entry, so it left it there, and Claude threads go on using it.",
-  "settings.mcp.claudeKeepsValues": "The “{{p1}}” in Claude Code’s own settings still has its former content. Ruyi cannot be sure that it wrote that entry, so it left it there, and Claude threads go on with the former command and keys.",
+  "settings.mcp.claudeKeepsValues": "The “{{p1}}” in Claude Code’s own settings still has its former content. Ruyi cannot be sure that it wrote that entry, so it left it there, and Claude threads may go on with the former command and keys.",
   "settings.mcp.disabledOk": "Connector \"{{p1}}\" disabled",
   "settings.mcp.removedOk": "Connector \"{{p1}}\" removed",
   "settings.mcp.removeConfirm": "Remove connector \"{{p1}}\"? It will be deleted from config and will not come back after restart.",

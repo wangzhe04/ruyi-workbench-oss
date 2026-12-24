@@ -4918,7 +4918,7 @@
   "settings.mcp.retestOk": "「{{p1}}」连接正常，{{p2}} 个工具可用",
   "settings.mcp.enabledOk": "连接器「{{p1}}」已启用",
   "settings.mcp.claudeKeeps": "Claude Code 自己的设置里还有一个同名的「{{p1}}」。不能确定那一条是如意写的，所以没有动它，Claude 线程照样会用到。",
-  "settings.mcp.claudeKeepsValues": "Claude Code 自己的设置里，同名的「{{p1}}」还是原来的内容。不能确定那一条是如意写的，所以没有动它，Claude 线程用的仍是原来的命令和密钥。",
+  "settings.mcp.claudeKeepsValues": "Claude Code 自己的设置里，同名的「{{p1}}」还是原来的内容。不能确定那一条是如意写的，所以没有动它，Claude 线程可能仍用原来的命令和密钥。",
   "settings.mcp.disabledOk": "连接器「{{p1}}」已停用",
   "settings.mcp.removedOk": "连接器「{{p1}}」已移除",
   "settings.mcp.removeConfirm": "确定移除连接器「{{p1}}」？将从配置中删除，重启后不会恢复。",

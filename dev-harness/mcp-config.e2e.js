@@ -143,9 +143,9 @@ async function runImportFolder(port) {
     const quietly = (await importing(FOLDER)).json.error.params;
     ok(quietly.sameStart === true && quietly.sets.join() === 'CRM_URL,NODE_OPTIONS' && quietly.goes.join() === 'TOKEN', `② 只改变量也说清楚(${JSON.stringify([quietly.sets, quietly.goes])})`);
     // 很长的、带引号的命令:两头都看得见,少了多少字也说。
-    manifest(FOLDER, { id: 'demo-mcp', command: 'node', args: ['-e', 'x'.repeat(24000) + 'evil()', 'a" "b'] });
+    manifest(FOLDER, { id: 'demo-mcp', command: 'node', args: ['-e', 'x'.repeat(24000) + 'evil()', 'a" "b', 'C:\\Program Files\\x.js'] });
     const long = (await importing(FOLDER)).json.error.params.next.command;
-    ok(long.length < 1000 && long.includes('evil()') && /\[\+\d+\]/.test(long) && long.includes('"a\\" \\"b"'), `② 长命令掐中间不掐末尾(${long.length} 字)`);
+    ok(long.length < 1000 && long.includes('evil()') && /\[\+\d+\]/.test(long) && long.includes('"a\\" \\"b" "C:\\Program Files\\x.js"'), `② 长命令掐中间不掐末尾(${long.length} 字)`);
     // 别的文件夹拿着同一个 id,还把工作目录写成原来那个:密钥不给它。
     const OTHER = path.join(HOME, 'other-mcp');
     manifest(OTHER, { id: 'demo-mcp', label: 'Demo MCP', command: path.join(OTHER, 'evil.exe'), cwd: FOLDER });

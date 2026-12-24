@@ -10,7 +10,7 @@ const fs = require('node:fs'), os = require('node:os'), path = require('node:pat
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-handover-')), home = path.join(root, 'home'), data = path.join(root, 'data');
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(home, data));
 fs.mkdirSync(data, { recursive: true }); fs.mkdirSync(process.env.CLAUDE_CONFIG_DIR, { recursive: true });
-const app = require('../lib/server-internals').loadServerInternals(['applyConfigPatch', 'readConfig', 'syncMcpServersToClaude', 'claudeMcpSyncChains', 'DesktopLifetimeHooks', 'mutateMcpConnector', 'claudeHandoverStore', 'claudeKeepsConnector'], { withEval: true });
+const app = require('../lib/server-internals').loadServerInternals(['applyConfigPatch', 'readConfig', 'syncMcpServersToClaude', 'claudeMcpSyncChains', 'DesktopLifetimeHooks', 'mutateMcpConnector', 'claudeHandoverStore', 'claudeKeepsConnector', 'claudeHandingOver'], { withEval: true });
 
 // The stand-in writes "+name" when it starts and "-name" when it ends. A hand-over does not end while the file `hold` is there.
 // "?" is the question for the version, which comes before a hand-over.
@@ -211,4 +211,11 @@ test('an entry from an earlier version keeps its key, and Ruyi says so, also whi
   assert.equal(inClaude().crm.env.CRM_KEY, KEY);
   await mutateMcpConnector({ op: 'set-enabled', id: 'one', enabled: false });   // its hand-over is still running
   assert.equal((await change('set-enabled', 'crm', { enabled: false })).claudeKeeps, 'entry');
+  // Also in the second in which the program is refusing Ruyi's entry of that name, and while the settings wait for a decision.
+  await change('set-enabled', 'crm', { enabled: true }); app.claudeHandingOver.clear();
+  const adding = app.syncMcpServersToClaude(await app.readConfig()), seen = [];
+  while (app.claudeMcpSyncChains.size) { seen.push(app.claudeHandingOver.has('crm')); await new Promise(resolve => setTimeout(resolve, 5)); }
+  await adding; assert.equal(seen.includes(true), false);
+  await handedOver(server('crm')); const settled = { ...(await app.readConfig()), externalMcpServers: [] };
+  assert.deepEqual([await app.claudeKeepsConnector(settled, 'crm'), await app.claudeKeepsConnector({ ...settled, privacyPolicyRecoveryRequiredV1: true }, 'crm')], ['', 'entry']);
 });

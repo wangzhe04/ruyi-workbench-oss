@@ -2715,8 +2715,8 @@ const claudeHandingOver = new Set();   // ids that are being added right now and
 async function claudeKeepsConnector(config, id) {
   if (claudeHandingOver.has(id)) return '';
   const { file, servers } = await claudeUserMcpServers();
-  // Without the program (not found, not set up) nobody can take out even our own.
-  if (!Object.hasOwn(servers, id) || config.claudePath && (await claudeHandoverMarks(file))[id] === claudeHandoverMark(servers[id])) return '';
+  // Without the program (not found, not set up), or while the settings wait for a decision after a recovery, nobody takes out even our own.
+  if (!Object.hasOwn(servers, id) || config.claudePath && config.privacyPolicyRecoveryRequiredV1 !== true && (await claudeHandoverMarks(file))[id] === claudeHandoverMark(servers[id])) return '';
   const mine = (Array.isArray(config.externalMcpServers) ? config.externalMcpServers : []).find(item => item && item.id === id && item.enabled !== false);
   if (!mine) return 'entry';
   return mine.origin && mine.origin !== 'ruyi' || sameMcpEntry(servers[id], { command: mine.command, args: mine.args || [], env: mine.env || {}, cwd: mine.cwd }) ? '' : 'values';
@@ -2780,7 +2780,7 @@ async function syncMcpServersToClaudeNow(config, over) {
     // Ours is what the program took from us (it refuses a name that it has) and what is there afterwards.
     const asked = [];
     for (const [id, entry] of missing) {
-      if (!stays.has(id)) claudeHandingOver.add(id);
+      if (!stays.has(id) && (!Object.hasOwn(known, id) || gone.includes(id))) claudeHandingOver.add(id);   // not one of the user's, which the program will refuse
       const done = await run('add-json', id, JSON.stringify(entry));
       if (!done) break;
       if (done.ok && !stays.has(id)) asked.push([id, entry]);
