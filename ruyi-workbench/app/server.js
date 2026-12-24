@@ -8356,6 +8356,7 @@ function bridgedCliServerEnv(ownEnv, baseEnv = process.env) {
 // 启动环境 —— 把 07 toolDisabledByPolicy 判下来被关掉的 ACC 工具名(accPolicyHiddenToolNames,与分发面同一张表)经
 // ACC_HIDE_TOOLS 交给 ACC,它在注册表里摘掉:tools/list 里没有,batch_actions / macro_run 也转调不到。只给内置桌面 MCP
 // 条目;一个都没关时不加这个键(生成的配置与修前逐字节相同)。旧版 ACC 不认这个变量 —— 那时只剩 13d 权限桥那道纵深。
+// Claude 线程不靠它:用户级条目写过一次就不再变,靠的是每回合的 --disallowedTools(07 claudeSwitchedOffTools)。
 function desktopMcpPolicyEnv(entryId, config, desktopOverride = null) {
   if (entryId !== DESKTOP_MCP_SERVER_ID || !config) return {};
   const hidden = accPolicyHiddenToolNames(config, desktopOverride);
@@ -49708,10 +49709,11 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
         const claudeToolPacks = classifyToolPacks(basePrompt, attachments, config);
         // 会话级 desktopTools 一并交过去:full 模式直挂的 ACC 按这条线程的桌面闸裁剪(01 desktopMcpPolicyEnv)。
         args.push('--mcp-config', await generateSessionMcpConfig(session.id, config.mcpCommandMode, claudeToolPacks, { desktopOverride: sessionDesktopToolsOf(session), internalMcpGrant }));
-        // In print mode the documented stream-json input accepts text user messages, not arbitrary tool_result
-        // envelopes. Route questions through our MCP tool instead of Claude's terminal-only native prompt.
-        if (interactive) args.push('--disallowedTools', 'AskUserQuestion');
       }
+      // In print mode the documented stream-json input accepts text user messages, not arbitrary tool_result
+      // envelopes. Route questions through our MCP tool instead of Claude's terminal-only native prompt.
+      const denied = [...(interactive && config.includeWorkbenchMcp ? ['AskUserQuestion'] : []), ...claudeSwitchedOffTools(config, sessionDesktopToolsOf(session), { servers: [session?.mcpServers] })];
+      if (denied.length) args.push('--disallowedTools', denied.join(','));
       if (!config.includeWorkbenchMcp && memoryReadOnlyConfigPath) {
         args.push('--mcp-config', memoryReadOnlyConfigPath, '--allowedTools',
           [RUYI_MCP_CLI_TOOL_PREFIX + 'workbench_memory_list', RUYI_MCP_CLI_TOOL_PREFIX + 'workbench_memory_read'].join(','));
@@ -58233,6 +58235,7 @@ function engineBriefFacts({ engine, config, session, rg } = {}) {
     orchestrate: Number(cfg.subagentMaxPerTurn) > 0,
     desktop: !!(cfg.desktopMcp && cfg.desktopMcp.enabled) && allowDesk,
     rgShell,
+    commandsOff: cfg.allowCommandTools === false,
     permissionMode: PERMISSION_MODES.includes(cfg.permissionMode) ? cfg.permissionMode : 'default',
     stewardOpened: !!(session && (session.createdBy === 'steward' || session.origin === 'steward')),
   };
@@ -58243,7 +58246,9 @@ function renderCliEnvBrief(f) {
   const b = pack.engineBrief;
   const lines = [ENGINE_BRIEF_OPEN];
   lines.push(b.cliIdentity({ appName: APP_NAME, version: f.version, launchMode: f.launchMode, engineName: b.engineName[f.engine] }));
-  lines.push(b.nativeTools[f.engine]);
+  // 「允许执行命令」关着时,自己的命令工具真的被拿掉的那家(07 claudeSwitchedOffTools)才有这一句;Kimi 的 Bash 目前不看这个开关。
+  const noCommands = f.commandsOff && b.nativeToolsNoCommands[f.engine];
+  lines.push(noCommands || b.nativeTools[f.engine]);
   if (f.mcp) {
     lines.push(b.mcpIntro({ prefix: RUYI_MCP_TOOL_PREFIX }));
     lines.push(b.mcpMemory);
@@ -58256,7 +58261,7 @@ function renderCliEnvBrief(f) {
     lines.push(b.askNative);
   }
   lines.push(f.desktop ? b.desktopOn : b.desktopOff);
-  lines.push(b.rgShell[f.rgShell || 'none']);
+  if (!noCommands) lines.push(b.rgShell[f.rgShell || 'none']);   // 没有命令行,就谈不上在里面用 rg
   lines.push([b.renderMarkdown, b.renderDiagram].join(f.locale === 'en-US' ? ' ' : ''));
   lines.push(b.workspace);
   lines.push(b.permission(b.permissionModes[f.permissionMode] || b.permissionModes.default) + b.permissionRefusal);
@@ -58780,6 +58785,7 @@ const PROMPT_ZH = {
       claude: '工具分工：原生工具（Read、Edit、Write、Bash、Grep、Glob、Agent 等）是主力，读写文件、搜代码、跑命令都优先用它们；项目说明 CLAUDE.md 由你按原生方式读取，如意不重复注入。',
       kimi: '工具分工：原生工具（Read、Write、Edit、Bash、Glob、Grep 等）是主力，读写文件、搜代码、跑命令都优先用它们；Bash 命令由如意代为执行，按当前权限弹窗或放行。',
     },
+    nativeToolsNoCommands: { claude: '工具分工：原生工具（Read、Edit、Write、Grep、Glob、Agent 等）是主力，读写文件、搜代码都优先用它们；项目说明 CLAUDE.md 由你按原生方式读取，如意不重复注入。用户关掉了「允许执行命令」，所以这条线程里没有 Bash 和 PowerShell：不要找别的办法跑命令，非跑不可的就说清楚，请用户打开开关。' },
     mcpIntro: ({ prefix }) => `如意自己的能力以 MCP 工具提供（名字前缀 ${prefix}），原生工具做不到时再用：`,
     mcpMemory: '· 工作台记忆：workbench_memory_list、workbench_memory_read、workbench_memory_propose（只提候选，用户确认后才写入）',
     mcpAsk: '· 向用户提问：request_user_input（界面会弹出提问卡，用户点选的结果回到你这里）',
@@ -59170,6 +59176,7 @@ const PROMPT_EN = {
       claude: 'Division of tools: your native tools (Read, Edit, Write, Bash, Grep, Glob, Agent, etc.) are the primary ones; prefer them for reading and writing files, searching code and running commands. Read the project CLAUDE.md natively; Ruyi does not inject it again.',
       kimi: 'Division of tools: your native tools (Read, Write, Edit, Bash, Glob, Grep, etc.) are the primary ones; prefer them for reading and writing files, searching code and running commands. Ruyi executes your Bash commands on your behalf and applies the current permission mode.',
     },
+    nativeToolsNoCommands: { claude: 'Division of tools: your native tools (Read, Edit, Write, Grep, Glob, Agent, etc.) are the primary ones; prefer them for reading and writing files and searching code. Read the project CLAUDE.md natively; Ruyi does not inject it again. The user switched off "Allow running commands", so this thread has no Bash and no PowerShell: do not look for another way to run commands; if one is needed, say so and ask the user to switch it on.' },
     mcpIntro: ({ prefix }) => `Ruyi's own capabilities are MCP tools (name prefix ${prefix}); use them when native tools cannot do the job:`,
     mcpMemory: '- Workbench memory: workbench_memory_list, workbench_memory_read, workbench_memory_propose (proposes a candidate only; it is saved after the user confirms)',
     mcpAsk: '- Asking the user: request_user_input (the interface shows a question card and the user\'s choice comes back to you)',
@@ -71745,7 +71752,7 @@ async function applyConfigPatch(rawBody, options = {}) {
   } else if (body && ['allowCommandTools', 'allowDesktopTools'].some(k => Object.prototype.hasOwnProperty.call(body, k)
       && (current && current[k]) !== (next && next[k]))) {
     // 2026-10 能力总闸:两个开关一变,写给 CLI 的直挂 ACC 条目里的 ACC_HIDE_TOOLS(01 desktopMcpPolicyEnv)就过时了 —— 推一次
-    // Claude 的用户级条目与 Kimi 的 mcp.json(同一次保存里 externalMcpServers 也改了的话上面那支已经推过)。不等它,同上;Kimi 每个回合起手还会再推一次(05b),这里只是把空窗缩短。
+    // Claude 的用户级条目(只补缺的:Claude 不改已有的同名条目,如意的 Claude 线程靠启动参数,07 claudeSwitchedOffTools)与 Kimi 的 mcp.json(同一次保存里 externalMcpServers 也改了的话上面那支已经推过)。不等它,同上;Kimi 每个回合起手还会再推一次(05b),这里只是把空窗缩短。
     void syncMcpServersToClaude(next).catch(() => {});
     void syncAgentCliMcpManifests(next, null, { requireWorkbenchMcp: true }).catch(() => {});
   }
@@ -72644,6 +72651,17 @@ function toolDisabledByPolicy(name, config, desktopOverride = null, bridge = nul
 function accPolicyHiddenToolNames(config, desktopOverride = null) {
   const names = [...ACC_POLICY_TOOL_FAMILIES.command, ...ACC_POLICY_TOOL_FAMILIES.desktop, ...ACC_POLICY_TOOL_FAMILIES.dispatcher];
   return names.filter(n => bridgedToolDisabledByPolicy({ serverId: DESKTOP_MCP_SERVER_ID, toolName: n }, config, desktopOverride)).sort();
+}
+// 3.3:如意起的 Claude 线程与节点,把关掉的工具放进自己的启动参数(--disallowedTools)。ACC_HIDE_TOOLS 到不了那里:Claude 从用户级配置
+// (~/.claude.json)加载 ACC,而 `claude mcp add-json` 不改已有的同名条目;那份配置归用户,如意不去动它。
+//   · 「允许执行命令」关着:Claude 自己能起命令的内建工具也拒 —— 设置里写的就是「不能跑命令」;
+//   · 组件关着、这条线程或这个角色没选它(servers)、节点本来就不挂桥接面(component:false):拒整个服务。
+const CLAUDE_COMMAND_TOOLS = ['Bash', 'PowerShell', 'Monitor'];
+function claudeSwitchedOffTools(config, desktopOverride = null, { component = true, servers = [] } = {}) {
+  const own = () => { try { return resolveExternalMcpServers(config).some(entry => entry.id === DESKTOP_MCP_SERVER_ID); } catch { return false; } };   // 用户自己配的同名连接器照用
+  const wanted = component && servers.every(list => !Array.isArray(list) || list.includes(DESKTOP_MCP_SERVER_ID)) && (config?.desktopMcp?.enabled !== false || own());
+  return [...(config?.allowCommandTools === false ? CLAUDE_COMMAND_TOOLS : []),
+    ...(wanted ? accPolicyHiddenToolNames(config, desktopOverride).map(name => `mcp__${DESKTOP_MCP_SERVER_ID}__${name}`) : ['mcp__' + DESKTOP_MCP_SERVER_ID])];
 }
 // offer 面:从 [openai fn schema] 里去掉被设置关掉的【桥接】工具(原生工具由 buildOpenAiTools 自己滤)。route 不动 ——
 // 分发面要靠它认出「这是被关掉的 ACC 工具」,回 tool-disabled 而不是 unknown-tool。
@@ -75406,7 +75424,9 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
   const cliTools = config.workDataEncryptionV1 === true
     ? [...new Set([...grant.tools, MemoryCliHooks.readerTool(config).replace(/workbench_memory_read$/, 'workbench_memory_list'), MemoryCliHooks.readerTool(config)])] : grant.tools;
   if (cliTools.length) args.push('--allowed-tools', cliTools.join(','));
-  if (grant.deny.length) args.push('--disallowed-tools', grant.deny.join(',')); // 节点档位硬上限,下面的命令行阶梯永不丢它
+  // read / edit 节点与按档收紧的节点不挂桥接面(下面 nodeFullMcpPath 的安全裁定),而 CLI 照样从用户级配置加载 ACC、照样认用户自己的放行规则:明着拒。
+  const denied = [...new Set([...grant.deny, ...claudeSwitchedOffTools(config, sessionDesktopToolsOf(parentSession), { component: tier === 'exec' && !grant.capped, servers: [role?.mcpServers?.length ? role.mcpServers : null, parentSession?.mcpServers] })])];
+  if (denied.length) args.push('--disallowed-tools', denied.join(',')); // 节点档位硬上限,下面的命令行阶梯永不丢它
   // 内置角色的 100/150 是旧的工具检查点，不能偷偷变成 CLI 的强制停机回合数。
   const turnBudget = claudeSubAgentTurnBudget(maxIters, role);
   if (turnBudget > 0) args.push('--max-turns', String(Math.round(turnBudget)));

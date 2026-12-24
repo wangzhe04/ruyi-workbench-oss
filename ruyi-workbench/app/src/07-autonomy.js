@@ -254,6 +254,17 @@ function accPolicyHiddenToolNames(config, desktopOverride = null) {
   const names = [...ACC_POLICY_TOOL_FAMILIES.command, ...ACC_POLICY_TOOL_FAMILIES.desktop, ...ACC_POLICY_TOOL_FAMILIES.dispatcher];
   return names.filter(n => bridgedToolDisabledByPolicy({ serverId: DESKTOP_MCP_SERVER_ID, toolName: n }, config, desktopOverride)).sort();
 }
+// 3.3:如意起的 Claude 线程与节点,把关掉的工具放进自己的启动参数(--disallowedTools)。ACC_HIDE_TOOLS 到不了那里:Claude 从用户级配置
+// (~/.claude.json)加载 ACC,而 `claude mcp add-json` 不改已有的同名条目;那份配置归用户,如意不去动它。
+//   · 「允许执行命令」关着:Claude 自己能起命令的内建工具也拒 —— 设置里写的就是「不能跑命令」;
+//   · 组件关着、这条线程或这个角色没选它(servers)、节点本来就不挂桥接面(component:false):拒整个服务。
+const CLAUDE_COMMAND_TOOLS = ['Bash', 'PowerShell', 'Monitor'];
+function claudeSwitchedOffTools(config, desktopOverride = null, { component = true, servers = [] } = {}) {
+  const own = () => { try { return resolveExternalMcpServers(config).some(entry => entry.id === DESKTOP_MCP_SERVER_ID); } catch { return false; } };   // 用户自己配的同名连接器照用
+  const wanted = component && servers.every(list => !Array.isArray(list) || list.includes(DESKTOP_MCP_SERVER_ID)) && (config?.desktopMcp?.enabled !== false || own());
+  return [...(config?.allowCommandTools === false ? CLAUDE_COMMAND_TOOLS : []),
+    ...(wanted ? accPolicyHiddenToolNames(config, desktopOverride).map(name => `mcp__${DESKTOP_MCP_SERVER_ID}__${name}`) : ['mcp__' + DESKTOP_MCP_SERVER_ID])];
+}
 // offer 面:从 [openai fn schema] 里去掉被设置关掉的【桥接】工具(原生工具由 buildOpenAiTools 自己滤)。route 不动 ——
 // 分发面要靠它认出「这是被关掉的 ACC 工具」,回 tool-disabled 而不是 unknown-tool。
 function dropPolicyDisabledBridgedTools(tools, bridgedRoute, config, desktopOverride = null) {
@@ -3015,7 +3026,9 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
   const cliTools = config.workDataEncryptionV1 === true
     ? [...new Set([...grant.tools, MemoryCliHooks.readerTool(config).replace(/workbench_memory_read$/, 'workbench_memory_list'), MemoryCliHooks.readerTool(config)])] : grant.tools;
   if (cliTools.length) args.push('--allowed-tools', cliTools.join(','));
-  if (grant.deny.length) args.push('--disallowed-tools', grant.deny.join(',')); // 节点档位硬上限,下面的命令行阶梯永不丢它
+  // read / edit 节点与按档收紧的节点不挂桥接面(下面 nodeFullMcpPath 的安全裁定),而 CLI 照样从用户级配置加载 ACC、照样认用户自己的放行规则:明着拒。
+  const denied = [...new Set([...grant.deny, ...claudeSwitchedOffTools(config, sessionDesktopToolsOf(parentSession), { component: tier === 'exec' && !grant.capped, servers: [role?.mcpServers?.length ? role.mcpServers : null, parentSession?.mcpServers] })])];
+  if (denied.length) args.push('--disallowed-tools', denied.join(',')); // 节点档位硬上限,下面的命令行阶梯永不丢它
   // 内置角色的 100/150 是旧的工具检查点，不能偷偷变成 CLI 的强制停机回合数。
   const turnBudget = claudeSubAgentTurnBudget(maxIters, role);
   if (turnBudget > 0) args.push('--max-turns', String(Math.round(turnBudget)));

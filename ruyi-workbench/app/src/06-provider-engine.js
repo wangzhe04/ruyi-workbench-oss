@@ -2303,6 +2303,7 @@ function engineBriefFacts({ engine, config, session, rg } = {}) {
     orchestrate: Number(cfg.subagentMaxPerTurn) > 0,
     desktop: !!(cfg.desktopMcp && cfg.desktopMcp.enabled) && allowDesk,
     rgShell,
+    commandsOff: cfg.allowCommandTools === false,
     permissionMode: PERMISSION_MODES.includes(cfg.permissionMode) ? cfg.permissionMode : 'default',
     stewardOpened: !!(session && (session.createdBy === 'steward' || session.origin === 'steward')),
   };
@@ -2313,7 +2314,9 @@ function renderCliEnvBrief(f) {
   const b = pack.engineBrief;
   const lines = [ENGINE_BRIEF_OPEN];
   lines.push(b.cliIdentity({ appName: APP_NAME, version: f.version, launchMode: f.launchMode, engineName: b.engineName[f.engine] }));
-  lines.push(b.nativeTools[f.engine]);
+  // 「允许执行命令」关着时,自己的命令工具真的被拿掉的那家(07 claudeSwitchedOffTools)才有这一句;Kimi 的 Bash 目前不看这个开关。
+  const noCommands = f.commandsOff && b.nativeToolsNoCommands[f.engine];
+  lines.push(noCommands || b.nativeTools[f.engine]);
   if (f.mcp) {
     lines.push(b.mcpIntro({ prefix: RUYI_MCP_TOOL_PREFIX }));
     lines.push(b.mcpMemory);
@@ -2326,7 +2329,7 @@ function renderCliEnvBrief(f) {
     lines.push(b.askNative);
   }
   lines.push(f.desktop ? b.desktopOn : b.desktopOff);
-  lines.push(b.rgShell[f.rgShell || 'none']);
+  if (!noCommands) lines.push(b.rgShell[f.rgShell || 'none']);   // 没有命令行,就谈不上在里面用 rg
   lines.push([b.renderMarkdown, b.renderDiagram].join(f.locale === 'en-US' ? ' ' : ''));
   lines.push(b.workspace);
   lines.push(b.permission(b.permissionModes[f.permissionMode] || b.permissionModes.default) + b.permissionRefusal);

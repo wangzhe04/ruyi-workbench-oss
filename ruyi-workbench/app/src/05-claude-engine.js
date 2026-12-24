@@ -53,10 +53,11 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
         const claudeToolPacks = classifyToolPacks(basePrompt, attachments, config);
         // 会话级 desktopTools 一并交过去:full 模式直挂的 ACC 按这条线程的桌面闸裁剪(01 desktopMcpPolicyEnv)。
         args.push('--mcp-config', await generateSessionMcpConfig(session.id, config.mcpCommandMode, claudeToolPacks, { desktopOverride: sessionDesktopToolsOf(session), internalMcpGrant }));
-        // In print mode the documented stream-json input accepts text user messages, not arbitrary tool_result
-        // envelopes. Route questions through our MCP tool instead of Claude's terminal-only native prompt.
-        if (interactive) args.push('--disallowedTools', 'AskUserQuestion');
       }
+      // In print mode the documented stream-json input accepts text user messages, not arbitrary tool_result
+      // envelopes. Route questions through our MCP tool instead of Claude's terminal-only native prompt.
+      const denied = [...(interactive && config.includeWorkbenchMcp ? ['AskUserQuestion'] : []), ...claudeSwitchedOffTools(config, sessionDesktopToolsOf(session), { servers: [session?.mcpServers] })];
+      if (denied.length) args.push('--disallowedTools', denied.join(','));
       if (!config.includeWorkbenchMcp && memoryReadOnlyConfigPath) {
         args.push('--mcp-config', memoryReadOnlyConfigPath, '--allowedTools',
           [RUYI_MCP_CLI_TOOL_PREFIX + 'workbench_memory_list', RUYI_MCP_CLI_TOOL_PREFIX + 'workbench_memory_read'].join(','));
