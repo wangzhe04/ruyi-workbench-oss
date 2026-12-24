@@ -2032,6 +2032,7 @@
         "JOURNAL_REVERT_LOG_MAX",
         "JOURNAL_REVERT_PATHS_MAX",
         "JOURNAL_SWEEP_BACKOFF_MS",
+        "LOOKING_TOOLS",
         "MISSIONS_DIR_NAME",
         "MISSION_CHANGE_TYPES",
         "MISSION_CONTAINER_LIMITS",
@@ -2149,6 +2150,7 @@
         "foldTurnSummaries",
         "followupAcceptanceCriterion",
         "healStalePendingSegments",
+        "importedTurns",
         "inAgentWorkspace",
         "inflightSessionIndex",
         "interventionAppendCounts",
@@ -2476,6 +2478,7 @@
         "turnFileLedgers",
         "turnFilePauses",
         "turnJournalEntries",
+        "turnOnlyLooked",
         "turnSummaryWork",
         "turnSummaryWorks",
         "updateSessionMeta",
@@ -2489,6 +2492,8 @@
         "withMissionContainerLock",
         "withSessionIndexLock",
         "withSessionMutateLock",
+        "wordsWereNotRead",
+        "wordsWereRead",
         "workDataKeys",
         "workspaceAttributionOwners",
         "workspaceBaselineBudgetMs",
@@ -6983,6 +6988,13 @@
           ]
         },
         {
+          "provider": "02-session-store.js",
+          "symbol": "wordsWereNotRead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "02c-turn-segments.js",
           "symbol": "createTurnSegmentBuilder",
           "kinds": [
@@ -7385,6 +7397,13 @@
         {
           "provider": "05b-kimi-bridge.js",
           "symbol": "syncKimiTurnPreferences",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "05b-kimi-bridge.js",
+          "symbol": "tellWords",
           "kinds": [
             "call"
           ]
@@ -7799,10 +7818,10 @@
         "stopKimiServer",
         "syncKimiSessionUsage",
         "syncKimiTurnPreferences",
+        "tellWords",
         "trimKimiAcpTerminalOutput",
         "unheardWords",
-        "watchKimiWire",
-        "wordsWereRead"
+        "watchKimiWire"
       ],
       "requires": [
         {
@@ -8082,6 +8101,21 @@
         {
           "provider": "02-session-store.js",
           "symbol": "watchTurnFiles",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "wordsWereNotRead",
+          "kinds": [
+            "call",
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "wordsWereRead",
           "kinds": [
             "call"
           ]
@@ -18602,6 +18636,13 @@
           ]
         },
         {
+          "provider": "02-session-store.js",
+          "symbol": "wordsWereRead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "04-permission-runtime.js",
           "symbol": "logEvent",
           "kinds": [
@@ -18620,13 +18661,6 @@
           "symbol": "turnOutcomePending",
           "kinds": [
             "read"
-          ]
-        },
-        {
-          "provider": "05b-kimi-bridge.js",
-          "symbol": "wordsWereRead",
-          "kinds": [
-            "call"
           ]
         },
         {

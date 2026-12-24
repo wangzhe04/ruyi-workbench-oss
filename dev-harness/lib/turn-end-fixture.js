@@ -105,7 +105,7 @@ async function startEngines(names = [], options = {}) {
     return [...textFrames(go.answer), usageFrame(100, 7)];
   } });
   const config = { privacyModeV1: 'off', defaultWorkspace: work, includeWorkbenchMcp: false, autoImportClaudeCodeMcp: false, autoImportMcpServers: false, desktopMcp: { enabled: false, autodetect: false }, externalMcpServers: [],
-    killPortOnStart: false, permissionMode: 'bypass', engineMode: 'legacy', stewardEnabledV1: true, agentAutoWake: false, autoResumeClaudeSessions: false, kimiPath: kimi, claudePath: claude,
+    killPortOnStart: false, permissionMode: 'bypass', engineMode: 'legacy', stewardEnabledV1: true, stewardGlobalMaxTurnsPerHour: 2000, agentAutoWake: false, autoResumeClaudeSessions: false, kimiPath: kimi, claudePath: claude,
     providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: fake.url + '/v1', apiKey: 'test', model: 'fake-model', models: ['fake-model'], enabled: true, pricing: { inputPerM: 1, outputPerM: 1, currency: 'USD' } }], ...(options.config || {}) };
   const app = loadServerInternals([...new Set(['createSession', 'loadSession', 'saveSession', 'mutateSession', 'runSessionTurn', 'updateSessionMeta', 'normalizeMission', 'activeChildren', 'turnSettlers', 'turnOutcomePending',
     'requestSessionExecutionStop', 'sessionExecutionSnapshot', 'AgentLoopHooks', 'RUYI_EVENTS', 'flushWorkbenchLogs', ...names])], { withEval: true });
