@@ -97258,23 +97258,31 @@ const FileTextIo = (() => {
   // EPERM/EBUSY/EACCES/EEXIST 退避重试 8 次(参数同 01-config atomicWriteJson)。
   // 目标是符号链接 / 多硬链接时改走原地写(rename 会让链接指向旧 inode / 断开硬链接)。
   // rename 永久失败时最后再试一次原地写(与旧行为等价),两者都失败才抛。
+  // data 也可以是函数 (文件) => Promise,由它把内容写进给它的那个文件(file_copy 的大文件不经过内存)。
   async function writeFileAtomic(target, data, opts = {}) {
     const io = (paths, write, work) => typeof opts.io === 'function' ? opts.io(paths, write, work) : work();
     let st = null;
     try { st = await io(target, false, () => nodeFsp.lstat(target)); } catch (error) { if (String(error?.code || '').startsWith('privacy.')) throw error; st = null; }
-    const inPlace = async () => { await io(target, true, () => nodeFsp.writeFile(target, data)); };
+    const fill = file => (typeof data === 'function' ? data(file) : nodeFsp.writeFile(file, data));
+    const inPlace = async () => { await io(target, true, () => fill(target)); };
     // 符号链接 / 多硬链接:直接原地写(writeFile 自己会在无权时报 EACCES)。必须在 access 之前 —— 悬空链接的 access 会
     // 跟随链接报 ENOENT(假的 not_found),而原地写正好会经链接把目标创建出来(与改前 writeFile 行为一致)。
     // opts.inPlace === false:只许整份换上去,换不了就报原错误 —— 目标可能是别的程序正开着的数据库,原地盖写会把它写坏(12b 合并)。
-    const replaceOnly = opts.inPlace === false;
-    if (!replaceOnly && st && (st.isSymbolicLink() || st.nlink > 1)) { await inPlace(); return { atomic: false, reason: st.isSymbolicLink() ? 'symlink' : 'hardlink' }; }
+    // opts.inPlace === 'links':同样只许整份换,唯独链接照旧写穿过去;写到一半失败、内容已经动了的,错误上带 targetTouched。
+    const replaceOnly = opts.inPlace === false || opts.inPlace === 'links';
+    if (opts.inPlace !== false && st && (st.isSymbolicLink() || st.nlink > 1)) {
+      const seen = () => nodeFsp.stat(target).then(x => x.size + '/' + x.mtimeMs, () => '');
+      const old = await seen();
+      try { await inPlace(); } catch (e) { if (await seen() !== old) e.targetTouched = true; throw e; }
+      return { atomic: false, reason: st.isSymbolicLink() ? 'symlink' : 'hardlink' };
+    }
     // rename 会无视目标文件自身的只读位(只看目录权限),原地写不会 —— 先确认我们本来就有权写它,保持「只读文件写不进去」的语义。
     if (st) await io(target, false, () => nodeFsp.access(target, 2));
     const dir = nodePath.dirname(target);
     // 只许整份换时没有原地写兜底,临时名要短:文件名本来就很长的,加长之后会建不出来。
     const tmp = nodePath.join(dir, (replaceOnly ? '.ruyi' : '.' + nodePath.basename(target)) + '.' + process.pid + '.' + nodeCrypto.randomBytes(4).toString('hex') + '.tmp');
     const cleanTemp = async () => { try { if (typeof opts.cleanup === 'function') await opts.cleanup(tmp, () => nodeFsp.unlink(tmp)); else await nodeFsp.unlink(tmp); } catch { /* owned temporary cleanup is best effort */ } };
-    try { await io({ path: tmp, temporaryFor: target }, true, () => nodeFsp.writeFile(tmp, data)); }
+    try { await io({ path: tmp, temporaryFor: target }, true, () => fill(tmp)); }
     catch (e) {
       if (String(e?.code || '').startsWith('privacy.')) { await cleanTemp(); throw e; }
       await cleanTemp();
@@ -100566,6 +100574,14 @@ async function fileToolDropPhantom(jctx, tool, p, jr) {
   if (!seqs.length) return { ok: true, dropped: 0 };
   return journalDropEntries(jctx.sessionId, jctx.turnSeq, tool, [p], seqs).catch(() => ({ ok: false }));
 }
+// 复制 / 解压 / 下载落盘:整份写好再换上去,换不了就报错,旧文件一个字节不动(链接照旧写穿过去)。
+const FILE_PUT_WHOLE = Object.freeze({ inPlace: 'links' });
+// 这三个写失败时回给模型的那几项。写穿链接写到一半才失败的,旧内容已经动了:检查点留着,不能说原文件没变。
+async function fileToolPutFailed(jctx, tool, p, jr, e) {
+  if (e && e.targetTouched) return { partial: true, checkpointRetained: true, hint: '这个文件是链接,只能直接往里写;写到一半失败,现在的内容不完整。' + (journalCheckpointWarn(jr) || '旧内容还在检查点里,可以在改动对比里恢复。') };
+  const dropped = await fileToolDropPhantom(jctx, tool, p, jr);
+  return { checkpointRolledBack: !!(dropped && dropped.ok), phantomJournal: !(dropped && dropped.ok) };
+}
 // file_edit 编码类拒绝(not_utf8 / not_roundtrip)的指路。以前写「可用 powershell_run 按原编码读写」—— 模型会直接 Get-Content /
 // Set-Content,而 Windows PowerShell 5.1 对无 BOM 文件按【系统 ANSI 代码页】读写:中文系统恰好是 GBK 勉强能用,非中文代码页
 // (en-US 的 1252)的机器上把 GBK 文件读成乱码、写回时再损坏一次。所以给可靠配方:优先 file_read / file_write(自动识别编码,
@@ -101824,12 +101840,13 @@ const FILE_TOOL_HANDLERS = {
         const jr = await checkpoints.record(jctx.sessionId, jctx.turnSeq, 'file_copy', to, toExists ? 'modify' : 'create', toExists ? toBefore : null, await journalCurrentFileImage(from));
         try {
           await privacyLocalIo(path.dirname(to), true, () => fsp.mkdir(path.dirname(to), { recursive: true }), 'mkdir');
-          await privacyLocalIo([from, to], true, () => fsp.copyFile(from, to));
+          await FileTextIo.writeFileAtomic(to, file => fsp.copyFile(from, file), { ...FILE_PUT_WHOLE, cleanup: privacyLocalCleanup,
+            io: (paths, write, work) => privacyLocalIo([from, ...(Array.isArray(paths) ? paths : [paths])], write, work) });
         } catch (e) {
-          // b3-P2: 复制失败(写满/权限等)时 to 未产生(或半写),检查点尚未对应真实变更 —— 回滚 phantom 条目。
-          const dropped = await journalDropEntries(jctx.sessionId, jctx.turnSeq, 'file_copy', [to]).catch(() => ({ ok: false }));
+          // 只撤这一次记下的那一条:同一回合先前那次复制的检查点(里面是用户的原件)不受牵连。
+          const undo = await fileToolPutFailed(jctx, 'file_copy', to, jr, e);
           const f = fileToolFsFailure(e, to);
-          return { ok: false, error: `复制失败: ${(e && e.message) || String(e)}。`, from, to, ...(f ? { code: f.code, hint: f.hint } : {}), checkpointRolledBack: !!(dropped && dropped.ok), phantomJournal: !(dropped && dropped.ok) };
+          return { ok: false, error: `复制失败: ${(e && e.message) || String(e)}。`, from, to, ...(f ? { code: f.code, hint: f.hint } : {}), ...undo };
         }
         const checkpointWarn = journalCheckpointWarn(jr) || await checkpoints.confirm([jr]);
         return { ok: true, from, to, op: 'copy', overwritten: toExists, ...(checkpointWarn ? { checkpointWarn } : {}) };
@@ -102190,12 +102207,12 @@ const ARCHIVE_TOOL_HANDLERS = {
           const b = batch[bi];
           try {
             await fsp.mkdir(path.dirname(b.absPath), { recursive: true });
-            await fsp.writeFile(b.absPath, b.data);
+            await FileTextIo.writeFileAtomic(b.absPath, b.data, FILE_PUT_WHOLE);
           } catch (e) {
-            writeErr = { e, absPath: b.absPath, name: b.name };
+            writeErr = { e, absPath: b.absPath, name: b.name, undo: await fileToolPutFailed(jctx, 'archive_unzip', b.absPath, results[bi], e) };
             checkpointWarn = (await confirmFileCheckpoints(results.slice(0,bi))) || checkpointWarn;
-            const rest = batch.slice(bi);
-            const seqs = rest.map((_, k) => results[bi + k] && results[bi + k].entrySeq).filter(Number.isFinite);
+            const rest = batch.slice(bi + 1);
+            const seqs = rest.map((_, k) => results[bi + 1 + k] && results[bi + 1 + k].entrySeq).filter(Number.isFinite);
             if (seqs.length) await journalDropEntries(jctx.sessionId, jctx.turnSeq, 'archive_unzip', rest.map(x => x.absPath), seqs).catch(() => ({ ok: false }));
             return;
           }
@@ -102210,7 +102227,7 @@ const ARCHIVE_TOOL_HANDLERS = {
         if (writeErr) {
           // 落盘失败优先于调用方想说的话:带上哪个条目、什么原因(并给 code/hint)。
           const f = fileToolFsFailure(writeErr.e, writeErr.absPath);
-          Object.assign(o, { error: `解压写入失败: ${(writeErr.e && writeErr.e.message) || String(writeErr.e)}`, path: writeErr.absPath, ...(writeErr.name ? { entry: writeErr.name } : {}), ...(f ? { code: f.code, hint: f.hint } : {}) });
+          Object.assign(o, { error: `解压写入失败: ${(writeErr.e && writeErr.e.message) || String(writeErr.e)}`, path: writeErr.absPath, ...(writeErr.name ? { entry: writeErr.name } : {}), ...(f ? { code: f.code, hint: f.hint } : {}), ...(writeErr.undo?.partial ? writeErr.undo : {}) });
         }
         if (written.length) o.partial = true;
         if (checkpointWarn) o.checkpointWarn = checkpointWarn;
@@ -102708,18 +102725,18 @@ const NETWORK_TOOL_HANDLERS = {
         dest = g2.absPath;
       }
       // ④ 检查点 + 落盘。fs 的失败(EISDIR / ENAMETOOLONG / EACCES …)翻成 {ok:false, code, error},不再把裸异常甩出去。
-      let exists = false, before = null, jr = null;
+      let exists = false, before = null, jctx = null, jr = null;
       try {
         const st2 = await fsp.stat(dest).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
         if (st2 && st2.isDirectory()) return { ok: false, code: 'EISDIR', error: `${dest} 是一个文件夹,不能当文件写`, hint: '给 dest 一个文件名,或以 / 结尾表示存进该文件夹' };
         exists = !!st2;
         before = exists ? await fileToolBeforeForCheckpoint(dest, st2.size) : null;   // 走查 W1·F8:先 stat,超检查点上限的旧文件不整份读进内存
-        const jctx = await journalSessionCtx(ctx);
+        jctx = await journalSessionCtx(ctx);
         jr = await journalRecord(jctx.sessionId, jctx.turnSeq, 'http_download', pathForJournal, exists ? 'modify' : 'create', exists ? before : null, journalBytesImage(got.body));
         await fsp.mkdir(path.dirname(dest), { recursive: true });
-        await fsp.writeFile(dest, got.body);
+        await FileTextIo.writeFileAtomic(dest, got.body, FILE_PUT_WHOLE);
       } catch (e) {
-        return describeFsWriteError(e, dest);
+        return { ...describeFsWriteError(e, dest), ...(jr ? await fileToolPutFailed(jctx, 'http_download', pathForJournal, jr, e) : {}) };
       }
       markNetworkOnline(); // 成功下载 = 在线证据，顺手刷新能力缓存
       const ret = { ok: true, path: dest, bytes: got.body.length, contentType: (got.contentType || null), op: exists ? 'modify' : 'create' };

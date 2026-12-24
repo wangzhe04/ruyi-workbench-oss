@@ -20,12 +20,17 @@
 //   #15 file_edit 未命中时的 firstDiff 长词元一轮真的在跑;
 //   #17 file_edit 等在检查点没存下时带 checkpointWarn;
 //   #18 索引一次瞬时读错误不会让下一次记账把整份索引盖掉;
-//   #19 删会话一并删掉后台任务账本。
+//   #19 删会话一并删掉后台任务账本;
+//   #20 同一回合第二次 file_copy 失败,只撤它自己那条检查点,第一次的撤销还在;
+//   #21 file_copy / archive_unzip / http_download 写到一半断掉:旧文件一个字节不变,不留半截文件、临时文件和检查点;
+//   #22 目标被别的程序开着、换不上去:报错,不改成直接往旧文件里写;
+//   #23 目标是硬链接:照旧写穿过去;写到一半断掉时旧内容已经动了,检查点留着并说明。
 'use strict';
 
 const assert = require('assert');
 const cp = require('child_process');
 const fs = require('fs');
+const http = require('http');
 const fsp = require('fs/promises');   // 与 server.js 里的 fsp 是同一个对象 —— 卡子装在它的属性上
 const os = require('os');
 const path = require('path');
@@ -39,10 +44,12 @@ const dataRootDir = path.join(home, '.ruyi-workbench');
 fs.mkdirSync(dataRootDir, { recursive: true });
 process.env.WIN_CLAUDE_WORKBENCH_HOME = dataRootDir;
 process.env.RUYI_HOME = dataRootDir;
+process.env.WCW_TEST_ALLOW_LOOPBACK = '1';
 const repo = path.resolve(__dirname, '../..');
 const srv = require(path.join(repo, 'ruyi-workbench', 'app', 'server.js'));
 
-after(() => { try { fs.rmSync(root, { recursive: true, force: true }); } catch { /* best-effort */ } });
+const servers = [];
+after(() => { for (const server of servers) { server.closeAllConnections(); server.close(); } try { fs.rmSync(root, { recursive: true, force: true }); } catch { /* best-effort */ } });
 
 let wsSeq = 0;
 function freshWs() {
@@ -438,4 +445,87 @@ describe('hunt2 · 写族文件工具与检查点完整性', () => {
     await srv.deleteSession(sid);
     assert.equal(fs.existsSync(ledger), false);
   });
+
+  // 每一次命中都失败的卡子;half:先真的写进去半截再失败(磁盘满、区段被锁、网络盘断开)。
+  function breakWrites(match, code, { half } = {}) {
+    const real = { writeFile: fsp.writeFile, copyFile: fsp.copyFile, rename: fsp.rename };
+    const fail = async file => { if (half) fs.writeFileSync(file, 'TORN'); throw errnoError(code)(); };
+    fsp.writeFile = async function (file, ...rest) { return match('writeFile', file) ? fail(file) : real.writeFile.call(this, file, ...rest); };
+    fsp.copyFile = async function (from, to, ...rest) { return match('copyFile', to) ? fail(to) : real.copyFile.call(this, from, to, ...rest); };
+    fsp.rename = async function (from, to) { if (match('rename', to)) throw errnoError(code)(); return real.rename.call(this, from, to); };
+    return () => Object.assign(fsp, real);
+  }
+  const within = (dir, file) => path.resolve(String(file)).startsWith(dir + path.sep);
+  // 三个工具各把 'new text' 写到 target 上。
+  async function overwriteWith(tool, ws, target, sid) {
+    const ctx = ctxFor(ws, sid, 1);
+    if (tool === 'file_copy') {
+      fs.writeFileSync(path.join(ws, 'src.txt'), 'new text');
+      return () => srv.toolCall(tool, { from: path.join(ws, 'src.txt'), to: target, overwrite: true }, ctx);
+    }
+    if (tool === 'archive_unzip') {
+      fs.writeFileSync(path.join(ws, 'in.zip'), srv.zipWrite([{ name: path.basename(target), data: Buffer.from('new text'), isDir: false }]));
+      return () => srv.toolCall(tool, { src: path.join(ws, 'in.zip'), destDir: path.dirname(target), overwrite: true }, ctx);
+    }
+    const server = http.createServer((req, res) => res.end('new text'));
+    await new Promise(done => server.listen(0, '127.0.0.1', done));
+    servers.push(server);
+    return () => srv.toolCall(tool, { url: `http://127.0.0.1:${server.address().port}/f`, dest: target }, ctx);
+  }
+
+  it('#20 第二次 file_copy 因目标被占用失败:第一次的撤销还在', async () => {
+    const ws = freshWs(), sid = await seedSession(1), ctx = ctxFor(ws, sid, 1);
+    const report = path.join(ws, 'report.xlsx'), one = path.join(ws, 'one.xlsx'), two = path.join(ws, 'two.xlsx');
+    fs.writeFileSync(report, 'original'); fs.writeFileSync(one, 'draft one'); fs.writeFileSync(two, 'draft two');
+    assert.equal((await srv.toolCall('file_copy', { from: one, to: report, overwrite: true }, ctx)).ok, true);
+    const restore = breakWrites((_, file) => path.resolve(String(file)) === report, 'EBUSY');
+    let second; try { second = await srv.toolCall('file_copy', { from: two, to: report, overwrite: true }, ctx); } finally { restore(); }
+    assert.equal(second.ok, false); assert.equal(second.code, 'locked');
+    assert.equal(fs.readFileSync(report, 'utf8'), 'draft one');
+    assert.equal(indexOf(sid).filter(e => e.tool === 'file_copy').length, 1, '只撤掉失败的那一条');
+    assert.equal((await srv.rewindSession(sid, 1, true)).ok, true);
+    assert.equal(fs.readFileSync(report, 'utf8'), 'original');
+  });
+
+  for (const tool of ['file_copy', 'archive_unzip', 'http_download']) {
+    it(`#21 ${tool} 写到一半断掉:旧文件不变,新文件不留半截`, async () => {
+      for (const old of ['the old report', null]) {
+        const ws = freshWs(), sid = 'sess_torn_' + tool + (old ? '_old' : '_new'), out = path.join(ws, 'out'), target = path.join(out, 'report.txt');
+        fs.mkdirSync(out); if (old) fs.writeFileSync(target, old);
+        const run = await overwriteWith(tool, ws, target, sid);
+        const restore = breakWrites((op, file) => op !== 'rename' && within(out, file), 'ENOSPC', { half: true });
+        let r; try { r = await run(); } finally { restore(); }
+        assert.equal(r.ok, false, JSON.stringify(r));
+        assert.deepEqual(fs.readdirSync(out), old ? ['report.txt'] : [], '不留半截文件和临时文件');
+        if (old) assert.equal(fs.readFileSync(target, 'utf8'), old);
+        assert.deepEqual(indexOf(sid), [], '没有发生的写入不留检查点');
+      }
+    });
+
+    it(`#22 ${tool}:旧文件换不下来就报错,不直接往里写`, async () => {
+      const ws = freshWs(), sid = 'sess_held_' + tool, out = path.join(ws, 'out'), target = path.join(out, 'report.txt');
+      fs.mkdirSync(out); fs.writeFileSync(target, 'the old report');
+      const run = await overwriteWith(tool, ws, target, sid);
+      const restore = breakWrites((_, file) => path.resolve(String(file)) === target, 'EBUSY', { half: true });
+      let r; try { r = await run(); } finally { restore(); }
+      assert.equal(r.ok, false, JSON.stringify(r));
+      assert.equal(fs.readFileSync(target, 'utf8'), 'the old report');
+      assert.deepEqual(fs.readdirSync(out), ['report.txt']);
+      assert.deepEqual(indexOf(sid), []);
+    });
+
+    it(`#23 ${tool}:硬链接照旧写穿;写坏了就留着检查点`, async () => {
+      const ws = freshWs(), sid = 'sess_link_' + tool, out = path.join(ws, 'out'), target = path.join(out, 'report.txt'), twin = path.join(ws, 'twin.txt');
+      fs.mkdirSync(out); fs.writeFileSync(target, 'the old report'); fs.linkSync(target, twin);
+      const run = await overwriteWith(tool, ws, target, sid);
+      const restore = breakWrites((op, file) => op !== 'rename' && within(out, file), 'ENOSPC', { half: true });
+      let r; try { r = await run(); } finally { restore(); }
+      assert.equal(r.ok, false); assert.equal(r.partial, true, JSON.stringify(r)); assert.equal(r.checkpointRetained, true);
+      assert.doesNotMatch(String(r.hint), /原文件未被改动/);
+      assert.equal(gzBefore(sid, indexOf(sid)[0]).toString(), 'the old report', '旧内容还拿得回来');
+      const again = await run();
+      assert.equal(again.ok, true, JSON.stringify(again));
+      assert.equal(fs.readFileSync(twin, 'utf8'), 'new text', '另一个名字看到的也是新内容');
+    });
+  }
 });
