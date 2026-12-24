@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 194,
-    "providedSymbols": 5758,
-    "requiredSymbols": 5546,
+    "providedSymbols": 5759,
+    "requiredSymbols": 5547,
     "edges": 1237,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -11815,6 +11815,7 @@
         "projectActionModelView",
         "projectAgentRoleFile",
         "projectCwdDirectoryFailure",
+        "projectRolesShape",
         "providerLooksLikeOllama",
         "rankToolCatalog",
         "readAgentRunSnapshot",
@@ -35291,6 +35292,13 @@
           "symbol": "send",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "STORAGE_READ_TRANSIENT",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -58996,6 +59004,7 @@
       "from": "13s-scheduler.js",
       "to": "01-config.js",
       "symbols": [
+        "STORAGE_READ_TRANSIENT",
         "atomicWriteJson",
         "keepDamagedCopy",
         "readConfig",

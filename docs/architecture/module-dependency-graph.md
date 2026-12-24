@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 194 | 5758 | 5546 | 1237 | 74 | 0 | 1 |
+| 194 | 5759 | 5547 | 1237 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -125,7 +125,7 @@
 | 107 | `06k-config-patch.js` | engine | 1 | 26 | 8 |
 | 108 | `06y-tool-directory.js` | engine | 36 | 2 | 2 |
 | 109 | `06z-turn-notes.js` | engine | 15 | 0 | 0 |
-| 110 | `07-autonomy.js` | orchestration | 177 | 145 | 23 |
+| 110 | `07-autonomy.js` | orchestration | 178 | 145 | 23 |
 | 111 | `08-agent-runs.js` | orchestration | 171 | 188 | 30 |
 | 112 | `09b-replan-ledger.js` | orchestration | 10 | 5 | 1 |
 | 113 | `09d-token-estimation.js` | orchestration | 26 | 2 | 2 |
@@ -165,7 +165,7 @@
 | 147 | `13br-thread-say.js` | unclassified | 5 | 27 | 8 |
 | 148 | `13l1-steward-resource-scope.js` | unclassified | 57 | 9 | 7 |
 | 149 | `13r-event-stream.js` | transport | 25 | 23 | 8 |
-| 150 | `13s-scheduler.js` | transport | 81 | 55 | 11 |
+| 150 | `13s-scheduler.js` | transport | 81 | 56 | 11 |
 | 151 | `13t-steward-schedule.js` | transport | 31 | 61 | 14 |
 | 152 | `13u-migration-center.js` | transport | 137 | 50 | 14 |
 | 153 | `13v-external-channel-protocols.js` | transport | 1 | 1 | 1 |
@@ -1327,7 +1327,7 @@
 | `13r-event-stream.js` | `08-agent-runs.js` | backward | `stewardThreadLastRunIncomplete` |
 | `13r-event-stream.js` | `13d-core-domain-routes.js` | backward | `missionPendingCounts` |
 | `13s-scheduler.js` | `00-boot.js` | backward | `RUYI_EVENTS`, `URL`, `WorkDataMaintenanceHooks`, `apiFailure`, `fs`, `fsp`, `json`, `makeId`, `nowIso`, `path`, `paths`, `safeDecodeURIComponent`, `safeJsonParse`, `text` |
-| `13s-scheduler.js` | `01-config.js` | backward | `atomicWriteJson`, `keepDamagedCopy`, `readConfig`, `readForUpdate`, `readJsonBody`, `send` |
+| `13s-scheduler.js` | `01-config.js` | backward | `STORAGE_READ_TRANSIENT`, `atomicWriteJson`, `keepDamagedCopy`, `readConfig`, `readForUpdate`, `readJsonBody`, `send` |
 | `13s-scheduler.js` | `01e-permission-modes.js` | backward | `PERMISSION_MODES`, `resolvePermissionMode` |
 | `13s-scheduler.js` | `01p-work-data-store.js` | backward | `WorkDataStore` |
 | `13s-scheduler.js` | `01s-work-data-journals.js` | backward | `WorkDataJournals` |

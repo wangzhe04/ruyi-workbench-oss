@@ -56165,8 +56165,8 @@ async function buildOpsMetrics(days) {
 //                        ~/.claude/projects 转录(见 sweepEngineTranscriptsStore 块注释的红线)。
 // ============================================================================
 const STORAGE_STEWARD = { sweeping: false, lastAt: null, lastResult: null };
-// 07 AGENT_RUN_TERMINAL 里除 interrupted(可续跑)之外的全部。修前写的是 completed,真跑完的(succeeded / partial)从来没有被打包过。
-const STORAGE_ARCHIVE_TERMINAL = new Set(['succeeded', 'partial', 'completed', 'failed', 'stopped', 'cancelled']);
+// 真跑完的(succeeded / partial)眼下不打包:一放开,每个人升级后第一次启动都要改写一大批旧文件。3.3 再放。
+const STORAGE_ARCHIVE_TERMINAL = new Set(['completed', 'failed', 'stopped', 'cancelled']);
 
 function normalizeStoragePolicy(raw) {
   const r = (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};
@@ -74689,8 +74689,7 @@ async function readProjectAgentRoles(cwd, opts = {}) {
   }
   try {
     const st = await fsp.stat(file); if (!st.isFile() || st.size > 512 * 1024) return [];
-    const text = await readForUpdate(file), parsed = safeJsonParse(text, null);
-    if (opts.forEdit && parsed === null && String(text || '').trim()) throw storageFailure('storage.file_damaged', file);
+    const parsed = opts.forEdit ? await readJsonForUpdate(file, projectRolesShape, { damaged: 'refuse' }) || null : safeJsonParse(await readForUpdate(file), null);
     const rawRoles = Array.isArray(parsed) ? parsed : (parsed && Array.isArray(parsed.roles) ? parsed.roles : []);
     return rawRoles.map(r => normalizeAgentRole(r, { source: 'project' })).filter(Boolean).slice(0, 32);
   } catch (error) {
@@ -74756,10 +74755,11 @@ async function projectCwdDirectoryFailure(cwd) {
   try { if ((await fsp.stat(path.resolve(String(cwd || '')))).isDirectory()) return null; } catch { /* 不存在:同样按「不是目录」答 */ }
   return apiFailure('project.cwd_not_directory', {}, '工作文件夹不存在或不是目录,无法保存项目级配置', 400);
 }
+const projectRolesShape = value => Array.isArray(value) || typeof value === 'object' && (value.roles === undefined || Array.isArray(value.roles));
 async function saveProjectAgentRoles(cwd, roles) {
   const file = projectAgentRoleFile(cwd), dir = path.dirname(file);
   // 这份文件在用户的项目里,多半是手写的:写错了读不懂时不许盖掉(编辑器此刻显示的是空)。
-  await readJsonForUpdate(file, value => Array.isArray(value) || typeof value === 'object' && (value.roles === undefined || Array.isArray(value.roles)), { damaged: 'refuse' });
+  await readJsonForUpdate(file, projectRolesShape, { damaged: 'refuse' });
   await fsp.mkdir(dir, { recursive: true });
   const payload = { schemaVersion: 1, roles: roles.map(r => normalizeAgentRole(r, { source: 'project' })).filter(Boolean).slice(0, 32) };
   await atomicWriteJson(file, payload);   // 25.1 收编

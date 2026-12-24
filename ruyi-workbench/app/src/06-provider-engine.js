@@ -591,8 +591,8 @@ async function buildOpsMetrics(days) {
 //                        ~/.claude/projects 转录(见 sweepEngineTranscriptsStore 块注释的红线)。
 // ============================================================================
 const STORAGE_STEWARD = { sweeping: false, lastAt: null, lastResult: null };
-// 07 AGENT_RUN_TERMINAL 里除 interrupted(可续跑)之外的全部。修前写的是 completed,真跑完的(succeeded / partial)从来没有被打包过。
-const STORAGE_ARCHIVE_TERMINAL = new Set(['succeeded', 'partial', 'completed', 'failed', 'stopped', 'cancelled']);
+// 真跑完的(succeeded / partial)眼下不打包:一放开,每个人升级后第一次启动都要改写一大批旧文件。3.3 再放。
+const STORAGE_ARCHIVE_TERMINAL = new Set(['completed', 'failed', 'stopped', 'cancelled']);
 
 function normalizeStoragePolicy(raw) {
   const r = (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};

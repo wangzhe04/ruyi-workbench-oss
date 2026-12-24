@@ -87,30 +87,30 @@ test('the cleaner: a row that comes at the last moment is kept, and one day that
 const pack = () => api.storageSweep({ agentRunEventsCompressDays: 1 }, new Set(['agent-runs']));
 function ended(run, status) { const file = api.agentRunFile(run.sessionId, run.id); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify({ id: run.id, sessionId: run.sessionId, status, updatedAt: '2020-01-01T00:00:00.000Z', nodes: [] })); return api.agentRunEventsFile(run.sessionId, run.id); }
 
-test('every finished run is packed after its days, one that can still go on is not, and packed events stay readable', async () => {
-  assert.deepEqual([...api.AGENT_RUN_TERMINAL].filter(status => !api.STORAGE_ARCHIVE_TERMINAL.has(status)), ['interrupted']);
+test('a run that failed or was stopped is packed after its days, the others are not, and packed events stay readable', async () => {
+  const stay = ['interrupted', 'partial', 'succeeded']; assert.deepEqual([...api.AGENT_RUN_TERMINAL].filter(status => !api.STORAGE_ARCHIVE_TERMINAL.has(status)).sort(), stay);
   for (const [n, status] of [...api.AGENT_RUN_TERMINAL].entries()) {
     const run = { id: 'run_b' + n, sessionId: 'sess_pack', eventSeq: 0 }; await event(run, 'eins'); await event(run, 'zwei'); const file = ended(run, status); await pack();
-    assert.deepEqual([fs.existsSync(file), fs.existsSync(file + '.gz')], status === 'interrupted' ? [true, false] : [false, true], status); assert.deepEqual(await events(run), ['eins', 'zwei'], status);
+    assert.deepEqual([fs.existsSync(file), fs.existsSync(file + '.gz')], stay.includes(status) ? [true, false] : [false, true], status); assert.deepEqual(await events(run), ['eins', 'zwei'], status);
   }
 });
 
 test('closing the program or a backup does not wait until all old runs are packed: the cleaner stops after the one at hand, the next start goes on', async t => {
   const dir = 'sess_viele', packed = () => fs.readdirSync(path.join(api.paths.agentRuns, dir)).filter(name => name.endsWith('.gz')).length, hooks = api.__eval('() => WorkDataMaintenanceHooks')(), was = hooks.accepting; t.after(() => { hooks.accepting = was; });
-  for (let n = 0; n < 4; n++) { const run = { id: 'run_v' + n, sessionId: dir, eventSeq: 0 }; await event(run, 'eins'); ended(run, 'succeeded'); }
+  for (let n = 0; n < 4; n++) { const run = { id: 'run_v' + n, sessionId: dir, eventSeq: 0 }; await event(run, 'eins'); ended(run, 'failed'); }
   hooks.accepting = () => packed() < 1; await pack(); assert.equal(packed(), 1); hooks.accepting = was; await pack(); assert.equal(packed(), 4);
 });
 
 test('a packed run that is tried again: its earlier events are still shown, new ones follow, and it is packed again', async () => {
   const run = { id: 'run_c1', sessionId: 'sess_again', eventSeq: 0 }; await event(run, 'eins'); await event(run, 'zwei'); const file = ended(run, 'failed'); await pack(); assert.equal(fs.existsSync(file), false);
   const again = { id: run.id, sessionId: run.sessionId, eventSeq: 0 }; await event(again, 'nochmal'); assert.equal(again.eventSeq, 3); assert.deepEqual(await events(run), ['eins', 'zwei', 'nochmal']);
-  ended(run, 'succeeded'); await pack(); assert.deepEqual([fs.existsSync(file), fs.existsSync(file + '.gz')], [false, true]); assert.deepEqual(await events(run), ['eins', 'zwei', 'nochmal']);
+  ended(run, 'failed'); await pack(); assert.deepEqual([fs.existsSync(file), fs.existsSync(file + '.gz')], [false, true]); assert.deepEqual(await events(run), ['eins', 'zwei', 'nochmal']);
 });
 
 test('a pack that another program holds for a while is not taken for a damaged one: the run tells everything in the end, and no number is used twice', async () => {
   const run = { id: 'run_h1', sessionId: 'sess_held', eventSeq: 0 }; await event(run, 'eins'); await event(run, 'zwei'); const file = ended(run, 'failed'); await pack(); const again = { id: run.id, sessionId: run.sessionId, eventSeq: 0 }, read = fsp.readFile, open = fsp.open, busy = name => { if (String(name) === file + '.gz') throw Object.assign(Error('EBUSY'), { code: 'EBUSY' }); };
   fsp.readFile = async (name, ...rest) => { busy(name); return read(name, ...rest); }; fsp.open = async (name, ...rest) => { busy(name); return open(name, ...rest); }; try { await event(again, 'verpasst'); } finally { Object.assign(fsp, { readFile: read, open }); } assert.equal(fs.existsSync(file), false, 'no second file beside a sound pack');
-  await event(again, 'danach'); assert.deepEqual((await events(run)).filter(type => type !== 'verpasst'), ['eins', 'zwei', 'danach']); const numbers = (await api.readAgentRunEvents(run.sessionId, run.id, 0, 500)).events.map(row => row.seq); assert.equal(new Set(numbers).size, numbers.length); ended(run, 'succeeded'); await pack(); assert.ok(fs.existsSync(file + '.gz') && !fs.existsSync(file));
+  await event(again, 'danach'); assert.deepEqual((await events(run)).filter(type => type !== 'verpasst'), ['eins', 'zwei', 'danach']); const numbers = (await api.readAgentRunEvents(run.sessionId, run.id, 0, 500)).events.map(row => row.seq); assert.equal(new Set(numbers).size, numbers.length); ended(run, 'failed'); await pack(); assert.ok(fs.existsSync(file + '.gz') && !fs.existsSync(file));
   // Held only while the highest number is looked for, and free again right after it.
   let left = 5; const third = { id: run.id, sessionId: run.sessionId, eventSeq: 0 }, once = name => { if (String(name) === file + '.gz' && left-- > 0) throw Object.assign(Error('EBUSY'), { code: 'EBUSY' }); }; fsp.readFile = async (name, ...rest) => { once(name); return read(name, ...rest); }; fsp.open = async (name, ...rest) => { once(name); return open(name, ...rest); };
   try { await event(third, 'vielleicht'); await event(third, 'zuletzt'); } finally { Object.assign(fsp, { readFile: read, open }); } const all = (await api.readAgentRunEvents(run.sessionId, run.id, 0, 500)).events; assert.equal(new Set(all.map(row => row.seq)).size, all.length, 'every number once: ' + all.map(row => row.seq + row.type)); assert.equal(all.at(-1).type, 'zuletzt');
@@ -124,7 +124,7 @@ test('a packed run is unpacked before it is started again, so a program that tak
 });
 
 test('what an older version left after such a run is put together, and it no longer stops the cleaning', async () => {
-  const run = { id: 'run_c2', sessionId: 'sess_older', eventSeq: 0 }, row = (seq, type) => JSON.stringify({ seq, ts: now(), runId: run.id, type }) + '\n', file = ended(run, 'succeeded');
+  const run = { id: 'run_c2', sessionId: 'sess_older', eventSeq: 0 }, row = (seq, type) => JSON.stringify({ seq, ts: now(), runId: run.id, type }) + '\n', file = ended(run, 'failed');
   fs.writeFileSync(file + '.gz', zlib.gzipSync(row(1, 'eins') + row(2, 'zwei'))); fs.writeFileSync(file, row(3, 'drei')); await pack();
   assert.equal(fs.existsSync(file), false); assert.deepEqual(await events(run), ['eins', 'zwei', 'drei']);
   // Two files that contradict each other are left alone.
@@ -132,7 +132,7 @@ test('what an older version left after such a run is put together, and it no lon
 });
 
 test('a packing that broke off after such a run is finished by the next one; a damaged pack is left alone and does not silence the run', async () => {
-  const run = { id: 'run_c3', sessionId: 'sess_broken', eventSeq: 0 }, row = (seq, type) => JSON.stringify({ seq, ts: now(), runId: run.id, type }) + '\n', file = ended(run, 'succeeded'), unlink = fsp.unlink;
+  const run = { id: 'run_c3', sessionId: 'sess_broken', eventSeq: 0 }, row = (seq, type) => JSON.stringify({ seq, ts: now(), runId: run.id, type }) + '\n', file = ended(run, 'failed'), unlink = fsp.unlink;
   fs.writeFileSync(file + '.gz', zlib.gzipSync(row(1, 'eins'))); fs.writeFileSync(file, row(2, 'zwei')); fsp.unlink = async name => { if (String(name) === file) throw Object.assign(Error('busy'), { code: 'EBUSY' }); return unlink(name); }; await pack(); fsp.unlink = unlink;
   assert.equal(fs.existsSync(file), true); await pack(); assert.equal(fs.existsSync(file), false); assert.deepEqual(await events(run), ['eins', 'zwei']);
   const other = { id: 'run_c4', sessionId: 'sess_broken', eventSeq: 0 }, gone = ended(other, 'failed') + '.gz'; fs.writeFileSync(gone, Buffer.alloc(64)); await event(other, 'geht weiter'); assert.deepEqual(await events(other), ['geht weiter']); assert.equal(fs.statSync(gone).size, 64);

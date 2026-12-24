@@ -177,7 +177,8 @@ test('roles of a project: a file that is held or written wrongly does not look e
   hold(file); assert.deepEqual([(await answer('GET', url)).body.error?.code, (await answer('POST', '/api/agent-roles', { scope: 'project', cwd: PROJECT, roles: [] })).body.error?.code], ['storage.read_failed', 'storage.read_failed']); { const pick = await answer('GET', url.replace('edit=1&', '')); assert.deepEqual([pick.status, pick.body.builtinRoles.length > 5], [200, true], 'a page that only chooses a role still gets the others'); } release(); assert.equal(json(file).roles.length, 1);
   put(file, '{ "roles": [ { "id": "pruefer", } ] }'); await refused(file, () => api.saveProjectAgentRoles(PROJECT, []), 'storage.file_damaged');
   const said = (await answer('GET', url)).body; assert.deepEqual([said.ok, said.projectRoles.length, said.projectRolesError.code, said.projectRolesError.params.file], [true, 0, 'storage.file_damaged', path.basename(file)], 'the editor is told; the other roles can still be edited');
-  assert.equal((await answer('GET', url.replace('edit=1&', ''))).body.projectRolesError, undefined); fs.writeFileSync(file, ''); assert.equal((await answer('GET', url)).body.projectRolesError, undefined, 'an empty file is no roles');
+  assert.equal((await answer('GET', url.replace('edit=1&', ''))).body.projectRolesError, undefined); fs.writeFileSync(file, '{"roles":{"id":"pruefer"}}'); assert.equal((await answer('GET', url)).body.projectRolesError?.code, 'storage.file_damaged', 'no list of roles');
+  for (const sound of ['', '[]', '{}', '\uFEFF{"roles":[]}']) { fs.writeFileSync(file, sound); const got = (await answer('GET', url)).body; assert.deepEqual([got.ok, got.projectRolesError], [true, undefined], sound); }
 });
 
 test('a template or an own workflow whose file has another name than its id: the edited version counts, and it can be deleted', async () => {
