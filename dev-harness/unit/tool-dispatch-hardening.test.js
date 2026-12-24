@@ -273,7 +273,7 @@ test('[A2] 桌面 audit_tail 的真实形状(records)出得了时间线行', () 
   assert.equal(rows.length, 3);
   assert.equal(rows[0].source, 'desktop');
   assert.equal(rows[0].type, 'write_file');
-  assert.equal(rows[0].ts, '2026-09-30T10:00:00');
+  assert.equal(rows[0].ts, new Date('2026-09-30T10:00:00').toISOString(), '组件写的是本机时间:换成和工作台自己那些行同一种,才排得对');
   assert.equal(typeof rows[0].detail.args, 'object', 'args 字符串被摊成对象,不再双重编码');
   assert.match(rows[1].summary, /失败/);
   assert.equal(rows[2].type, 'raw');
