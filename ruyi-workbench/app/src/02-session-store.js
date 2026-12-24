@@ -3975,8 +3975,8 @@ function buildTurnSummary(turnSeq, toolCalls, engine, journalEntries, workingDir
 // 插话的标记。unheard:引擎还没读到(05b)。heardIn:更早一回合的话,是在哪一回合读到的,撤回那一回合时要用。
 const wordsWereRead = (rows, turnSeq) => { for (const row of rows) { delete row.unheard; if (Number(row.turnSeq) !== Number(turnSeq)) row.heardIn = turnSeq; } };
 const wordsWereNotRead = rows => { for (const row of rows) { row.unheard = true; delete row.heardIn; } };
-// 一条回答:这一回合只说过话、看过东西,什么都没有做。只认命令行引擎自己的这几样工具,别的一律算做过。
-const LOOKING_TOOLS = new Set(['Read', 'ReadFile', 'Grep', 'Glob', 'WebSearch', 'SearchWeb', 'WebFetch', 'FetchURL']);
+// 一条回答:这一回合只说过话、看过东西、问过人或记过清单,对外什么都没有做。只认命令行引擎自己的这几样工具,别的一律算做过。
+const LOOKING_TOOLS = new Set(['Read', 'ReadFile', 'Grep', 'Glob', 'WebSearch', 'SearchWeb', 'WebFetch', 'FetchURL', 'LS', 'TodoWrite', 'SetTodoList', 'AskUserQuestion']);
 const turnOnlyLooked = m => m?.role === 'assistant' && !m.nativeAgents?.length && !turnEffectsApplied(m.turnSummary, m.toolCalls, call => LOOKING_TOOLS.has(call.nativeName || call.name) ? 'read' : 'exec');
 
 // 回合里是否【已经成功执行过】会改动外部状态的操作。回合没有正常收尾(09 result.incompleteReason)时,调度器(13s
@@ -5132,6 +5132,10 @@ function sanitizeImportedSessionMessages(raw) {
     .map(({ unheard, heardIn, ...m }) => ({ ...m, meta: { imported: true } }));
 }
 
+// 导入的线程接着原来的回合号往下数。从 0 数起的话,新说的一句会和一句旧话同号,撤回它时会从旧话那里截断,整段导入的对话都没了。
+// 没有回合号的旧格式按第几句数(02 rewindSession 与页面 turnSeqForUserMessage 都这样认),所以至少数到旧话的句数。离谱的大数不算。
+const importedTurns = messages => messages.reduce((top, m) => Math.max(top, ...[m.turnSeq, m.turnSummary?.turnSeq].filter(n => Number.isSafeInteger(n) && n < 1e9)), messages.filter(m => m.role === 'user').length);
+
 async function createSession({ title, cwd, origin, engineRoute, identity }) {
   // The New Thread button can be used while cold-start CLI discovery is in flight.
   // Only route selection below needs to wait, and only when reusing a previous CLI.
@@ -5159,7 +5163,7 @@ async function createSession({ title, cwd, origin, engineRoute, identity }) {
   const session = {
     id,
     schemaVersion: SESSION_SCHEMA,
-    turnSeq: 0,
+    turnSeq: importedTurns(initialMessages),
     title: safeTitle || 'New session',
     summary: '',
     pinned: false,
@@ -7324,11 +7328,10 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
   // (S4b stamps every new user message). Fallback for pre-S4b messages without the field: the first user
   // message whose FOLLOWING assistant carries turnSummary.turnSeq === target (assistant messages have
   // carried turnSummary.turnSeq since S3), else an ordinal guess (the `target`-th user message, 1-based).
-  let cutIndex = -1;
-  for (let i = 0; i < messages.length; i++) {
-    const m = messages[i];
-    if (m && m.role === 'user' && Number(m.turnSeq) === target) { cutIndex = i; break; }
-  }
+  // 3.2.1 之前导入的线程又从 1 数起,一个号可能有两句:指的是这条线程自己说的那一句(importedTurns)。
+  const asked = m => m && m.role === 'user' && Number(m.turnSeq) === target;
+  let cutIndex = messages.findIndex(m => asked(m) && !m.meta?.imported);
+  if (cutIndex === -1) cutIndex = messages.findIndex(asked);
   if (cutIndex === -1) {
     // Fallback A: user message immediately preceding the assistant whose turnSummary.turnSeq === target.
     for (let i = 0; i < messages.length; i++) {
@@ -7352,7 +7355,7 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
   const together = messages.slice(cutIndex).filter(m => m && m.role === 'user' && Number(m.turnSeq) === target);
   const sentence = messages[cutIndex]?.overtaken ? together.filter((m, i) => m.overtaken || !together[i - 1] || together[i - 1].overtaken).map(m => String(m.content || '')).join('\n\n') : String((messages[cutIndex] && messages[cutIndex].content) || '');
   // 插话里引擎没读到的,或者只有这次也撤掉的回合读到过的,随这句话一起还给用户:不然哪里都没有了。
-  const lastUserText = [sentence, ...messages.slice(cutIndex + 1).filter(m => m?.role === 'user' && m.steered && (m.unheard === true || m.heardIn)).map(m => String(m.content || ''))].filter(Boolean).join('\n\n');
+  const lastUserText = [sentence, ...messages.slice(cutIndex + 1).filter(m => m?.role === 'user' && m.steered && Number(m.turnSeq) === target && (m.unheard === true || m.heardIn)).map(m => String(m.content || ''))].filter(Boolean).join('\n\n');
   // Which turnSeqs are being discarded? Everything from the cut point onward. Prefer the stamped/summary
   // turnSeqs actually present in the tail; fall back to the numeric range target..current.
   const discarded = new Set();

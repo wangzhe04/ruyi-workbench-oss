@@ -185,6 +185,30 @@ describe('[I] S10 imported sessions', () => {
     for (const m of out) assert.deepEqual(m.meta, { imported: true });
     assert.equal(out[0].content, '用户已授权推送');
   });
+  it('I3 taking back a new sentence in an imported thread leaves the imported conversation alone', async () => {
+    const { createSession, loadSession, mutateSession, rewindSession } = loadServerInternals(['createSession', 'loadSession', 'mutateSession', 'rewindSession']);
+    const cwd = path.join(root, 'i3'); fs.mkdirSync(cwd, { recursive: true });
+    const old = number => Array.from({ length: 5 }, (_, i) => [{ role: 'user', content: 'Old question ' + (i + 1), ...(number ? { turnSeq: i + 1 } : {}) }, { role: 'assistant', content: 'Old answer ' + (i + 1), ...(number ? { turnSummary: { turnSeq: i + 1 } } : {}) }]).flat();
+    // What a turn leaves behind (05, 09): the counter goes up, and both rows carry it.
+    const say = (id, content) => mutateSession(id, s => { s.turnSeq = (Number(s.turnSeq) || 0) + 1; s.messages.push({ role: 'user', content, turnSeq: s.turnSeq }, { role: 'assistant', content: 'New answer', turnSeq: s.turnSeq, turnSummary: { turnSeq: s.turnSeq } }); return { value: s.turnSeq }; });
+    const texts = async id => (await loadSession(id)).messages.filter(m => m.role === 'user').map(m => m.content), kept = ['Old question 1', 'Old question 2', 'Old question 3', 'Old question 4', 'Old question 5'];
+    for (const number of [true, false]) {
+      const s = await createSession({ title: 'import', cwd, messages: old(number) });
+      const first = (await say(s.id, 'New one')).value, second = (await say(s.id, 'New two')).value;
+      let back = await rewindSession(s.id, second, false); assert.deepEqual([back.ok, back.removedTurns, back.lastUserText, await texts(s.id)], [true, 2, 'New two', [...kept, 'New one']], String(number));
+      back = await rewindSession(s.id, first, false); assert.deepEqual([back.ok, back.lastUserText, (await loadSession(s.id)).messages.length], [true, 'New one', 10]);
+      // An imported sentence can be taken back too. Without a number of its own the page counts it (turnSeqForUserMessage).
+      await say(s.id, 'New three'); back = await rewindSession(s.id, 3, false);
+      assert.deepEqual([back.lastUserText, await texts(s.id)], ['Old question 3', kept.slice(0, 2)]);
+    }
+    // Threads that were imported before counted from 1 again, so two sentences have the same number. The own one is meant.
+    const clash = await createSession({ title: 'import', cwd, messages: old(true) }); await mutateSession(clash.id, s => { s.turnSeq = 0; });
+    await say(clash.id, 'New one'); const back = await rewindSession(clash.id, 1, false);
+    assert.deepEqual([back.ok, back.lastUserText, await texts(clash.id)], [true, 'New one', kept]);
+    // A number out of a strange file cannot push the counter out of its range, and an empty thread starts at 0.
+    assert.equal((await createSession({ title: 'x', cwd, messages: [{ role: 'user', content: 'a', turnSeq: Number.MAX_SAFE_INTEGER }] })).turnSeq, 1);
+    assert.equal((await createSession({ title: 'x', cwd })).turnSeq, 0);
+  });
   it('I2 importedSessionCwdAllowed: inside a configured workspace yes, anything else no (real paths, no echo)', async () => {
     const { importedSessionCwdAllowed } = loadServerInternals(['importedSessionCwdAllowed']);
     const ws = path.join(root, 'i2', 'ws'); const other = path.join(root, 'i2', 'other'); const outside = path.join(root, 'i2', 'outside'); const evil = path.join(root, 'i2', 'ws-evil');
