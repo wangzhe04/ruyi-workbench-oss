@@ -272,6 +272,8 @@
   "chat.agentWake.other": "{{n}} background tasks finished — the Workbench woke this conversation so the model can pick up the results",
   "chat.notSent": "This message was not sent.",
   "chat.sentUnknown": "The connection was lost, and it is unknown whether this message was sent. Look in the thread before you send it again.",
+  "chat.sentChecking": "It is not known yet whether this message was sent. This is checked on its own: if it was not sent, it returns to the message box.",
+  "chat.broughtBack": "A message was not sent. It is back in the message box.",
   "chat.stopTooLate": "That was a moment too late, it has already started. Press Stop again.",
   "chat.buttonNotSentElsewhere": "The message to “{{title}}” was not sent. {{reason}}",
   "chat.notSentElsewhere": "Your message to “{{title}}” was not sent and is kept in its message box. {{reason}}",

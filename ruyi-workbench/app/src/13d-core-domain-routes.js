@@ -126,8 +126,15 @@ function sessionEnvelopeLiveParts(id) {
   const relay = relayDecision && relayDecision.channel && relayDecision.channel !== 'turn'
     ? { channel: String(relayDecision.channel), ...(relayDecision.wait ? { wait: relayDecision.wait } : {}) }
     : null;
-  return { live, liveTail, liveTurn, relay, execution: sessionExecutionSnapshot(id), executionObservation: sessionExecutionObservation(id) };
+  // 收下了、还没写进线程的话(回合在排队、在压缩):只在内存里,页面靠它分得清「在等的是我这句」还是别人的。
+  const waiting = turnSettlers.get(id), accepted = waiting?.userWords?.length
+    ? { turnSeq: Number(waiting.turnSeqAtStart) || 0, words: waiting.userWords.map(said => ({ text: String(said.content || ''), files: (said.attachments || []).map(file => String(file?.name || '')) })) } : null;
+  return { live, liveTail, liveTurn, relay, accepted, execution: sessionExecutionSnapshot(id), executionObservation: sessionExecutionObservation(id) };
 }
+
+// 线程的回合号还停在那一回合开始之前 = 话还没写进去。写进去了就不再带。
+// 两次取样(earlier:读线程之前):中间那一回合正好存完、放手,手上读到的还是旧的那份 —— 只看后一次就成了「没有人拿着这句话」。
+const acceptedWords = ({ accepted }, turnSeq, earlier) => earlier && !accepted ? acceptedWords(earlier, turnSeq) : (accepted && accepted.turnSeq === (Number(turnSeq) || 0) ? { accepted: accepted.words } : {});
 
 // 安全走查 S10:导入会话 JSON(POST /api/sessions 带 messages)时,文件里写的 cwd 不能原样当工作区 —— 一份被分享来的会话文件
 // 写个 cwd:'/' 就把本会话的文件工具写根放大到整盘。前端 importSession 已不再上送文件里的 cwd;这里是服务端的第二道:
@@ -323,7 +330,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
             ok: true, view: 'live', execution, executionObservation,
             session: { id, updatedAt: String(head.updatedAt || ''), turnSeq, messageCount: count(head.messageCount, head.messages), providerHistoryCount: historyLength },
             resumable: { dangling: false, kind: null, turnSeq, historyLength, live: true },
-            ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}),
+            ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}), ...acceptedWords(liveParts, turnSeq),
           }, { 'cache-control': 'no-store' });
         }
       }
@@ -394,7 +401,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
           return displayReply({
             ok: true, execution, executionObservation, session: { ...sessionHead, messages: delta.tail }, resumable, displayTitle: sessionDisplayTitle(session),
             messagesFrom: delta.from, messageCount: delta.count, messagesStamp: delta.stamp,
-            ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}),
+            ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}), ...acceptedWords(liveParts, session.turnSeq, preLive),
           }, envelopeHeaders);
         }
       }
@@ -408,7 +415,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
       }
       return displayReply({ ok: true, execution, executionObservation, session: displaySession,
         ...(transcriptView && !displayPrivate ? { messagesStamp: sessionMessagesStamp(session.messages) } : {}),
-        resumable, displayTitle: sessionDisplayTitle(session), ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}) }, envelopeHeaders);
+        resumable, displayTitle: sessionDisplayTitle(session), ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}), ...acceptedWords(liveParts, session.turnSeq, preLive) }, envelopeHeaders);
     }
     if (req.method === 'PATCH' || (req.method === 'POST' && req.headers['x-http-method'] === 'PATCH')) {
       const body = await readJsonBody(req);

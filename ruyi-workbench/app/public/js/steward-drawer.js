@@ -641,7 +641,7 @@ export function createStewardDrawer({
     if (sessionRes?.ok === true && sessionRes.session?.id === id && Array.isArray(sessionRes.session.messages)
       && (!Object.hasOwn(sessionRes, 'execution') || validExecutionSnapshot(sessionRes.execution))
       && (!Object.hasOwn(sessionRes, 'executionObservation') || validExecutionObservation(sessionRes.executionObservation))) {
-      session = sessionRes.session;
+      session = sessionRes.session; composer.seen(id, sessionRes);
       sessionExecution = Object.hasOwn(sessionRes, 'execution') ? sessionRes.execution : undefined;
       sessionExecutionObservation = Object.hasOwn(sessionRes, 'executionObservation') ? sessionRes.executionObservation : undefined;
       drawerReadQuality.session = { state: 'ok', lastSuccessAt: Date.now() };

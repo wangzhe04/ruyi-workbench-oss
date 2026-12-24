@@ -272,6 +272,8 @@
   "chat.agentWake.other": "后台任务已完成（{{n}} 个），工作台已自动唤醒本对话，把结果交给模型继续处理",
   "chat.notSent": "这句话没有发出去。",
   "chat.sentUnknown": "连接断了，不知道这句话有没有发出去。先看看线程里有没有，再决定要不要重发。",
+  "chat.sentChecking": "还不知道这句话有没有发出去，会自己核对：没有发出去的，会放回输入框。",
+  "chat.broughtBack": "有一句话没有发出去，已经放回输入框。",
   "chat.stopTooLate": "停得晚了一点，它已经开始做了。再按一次停止。",
   "chat.buttonNotSentElsewhere": "给「{{title}}」的那句话没有发出去。{{reason}}",
   "chat.notSentElsewhere": "给「{{title}}」的那句话没有发出去，留在它的输入框里。{{reason}}",

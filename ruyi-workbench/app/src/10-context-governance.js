@@ -5129,7 +5129,7 @@ async function runSessionTurn(input) {
   if (previousOwner && typeof previousOwner.cancel === 'function') previousOwner.cancel('superseded');
   // 用户连着发两条:前一条还在做发送前的准备(记忆检索、连接器启动)时就被这一条顶掉,它的话还没写进对话。修前那句话就此消失;
   // 现在由接替的回合先替它补上(可能连着顶掉好几条,所以一路带着)。
-  const userWords = source === 'http' && String(body.message || '').trim() ? [{ content: String(body.message), attachments, createdAt: nowIso() }] : [];
+  const userWords = source === 'http' && (String(body.message || '').trim() || attachments.length) ? [{ content: String(body.message || ''), attachments, createdAt: nowIso() }] : [];
   const overtaken = previousOwner?.userWords || [];
   const driverRunId = makeId('drun');
   bindDriverRun(session.id, driverRunId);
@@ -5160,8 +5160,7 @@ async function runSessionTurn(input) {
   // 这个变量恒为 null,收尾的 release 是一次 if 判空 —— runSessionTurn 的既有路径逐字节不变。
   let stewardSlot = null;
   // 116-5a:finally 里要用,但 provider 与「这是不是首回合」都是在 try 内部才算出来的。
-  let briefSettleCandidate = false;
-  let briefSettleProvider = null;
+  let briefSettleCandidate = false, briefSettleProvider = null;
   try {
     // Only an in-process relay supplies lifecycle functions. Persist the stable
     // identity receipt under the registered execution owner before any engine IO.
@@ -5314,6 +5313,8 @@ async function runSessionTurn(input) {
           turnSeq: Number(session.turnSeq) || 0, result: lastResult, error: turnError, deliveryCompletion });
       } catch (error) { turnError = String(error.code || error.message || error); }
     }
+    // 收下了、回合却没有开始(排队时按了停止、地址用不了):那几句话记进线程(13br)。被下一句顶掉的不归这里,由接替的回合补(上面 overtaken)。
+    await ThreadHooks.keepWords?.(session, settleEntry, { body, error: turnError }).catch(error => logEvent({ kind: 'words_not_kept', sessionId: session.id, code: String(error?.code || error?.message || error).slice(0, 200) }));
     finished = true;
     // 116h:并发位无条件释放(settle / abort / 异常三条路都经这里),释放即唤醒队列。release 幂等。
     if (stewardSlot && typeof stewardSlot.release === 'function') { try { stewardSlot.release(); } catch { /* best-effort */ } }

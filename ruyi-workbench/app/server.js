@@ -22393,6 +22393,7 @@ async function createSession({ title, cwd, origin, engineRoute, identity }) {
   return session;
 }
 
+// ThreadHooks.keepWords(session, owner, { body, error })  收下的话在回合开始之前就没有了回合:记进线程(13br;10 的收尾调)。
 // ThreadHooks.say(req, res)  人对线程说话的唯一入口,由 13br 填(它要够到引擎、待决与仲裁器,路由在它前面)。
 const ThreadHooks = {};
 
@@ -34290,6 +34291,8 @@ function isClaudeResumeMissingError(text) {
     || /session(?:\s+ID)?[\s\S]{0,120}(?:not found|does not exist)/i.test(s);
 }
 
+// 停下来的回合没有回答:给模型看的历史里要说一声,不然那句话读起来还等着它去做。
+const UNANSWERED_NOTE = '[stopped before answering]';
 function buildClaudeRecoveryHistory(messages) {
   const source = (Array.isArray(messages) ? messages : []).filter(m => m && (
     m.role === 'user' || m.role === 'assistant' || (m.role === 'system' && m.source === 'compact')
@@ -34300,7 +34303,7 @@ function buildClaudeRecoveryHistory(messages) {
   let omitted = false;
   for (let i = source.length - 1; i >= 0; i--) {
     const m = source[i];
-    let content = String(m.content || '').trim();
+    let content = String(m.content || '').trim() || (m.role === 'user' ? (m.attachments || []).map(file => `[file: ${file?.name || ''}]`).join('\n') : m.source === 'aborted' ? UNANSWERED_NOTE : '');
     if (!content) continue;
     if (content.length > CLAUDE_RECOVERY_MESSAGE_CHARS) content = content.slice(0, CLAUDE_RECOVERY_MESSAGE_CHARS) + '\n[message truncated]';
     const label = m.role === 'assistant' ? 'assistant' : (m.role === 'system' ? 'system-context-management' : 'user');
@@ -80917,7 +80920,6 @@ async function launchPersistedAgentRun({ sessionId, runId, retryNodeId, retryCas
 
 // 停止或掉线时没写完的回答进历史时带的记号。修前这一段根本不进历史:用户说「接着写」,模型看到的是两条连着的提问,只好从头另写一份。
 const INTERRUPTED_ANSWER_NOTE = '[interrupted here]';
-const UNANSWERED_NOTE = '[stopped before answering]';
 
 // Mirror display messages that were created outside the Provider engine (Claude turns and workflow
 // summaries) into its stateless API history exactly once. Provider-native tool traces stay intact; the cursor
@@ -80927,13 +80929,14 @@ function appendDisplayMessagesToProviderHistory(session, start) {
   const from = Math.max(0, Math.min(Number(start) || 0, messages.length));
   for (let i = from; i < messages.length; i++) {
     const m = messages[i];
-    if (!m || typeof m.content !== 'string' || !m.content.trim()) continue;
+    const files = m?.role === 'user' ? buildAttachmentPrompt(m.attachments) : '', stopped = m?.role === 'assistant' && m.source === 'aborted';
+    if (!m || typeof m.content !== 'string' || !m.content.trim() && !files && !stopped) continue;   // 只带文件的话、没有回答就停下的回合,模型也要知道
     if (m.role === 'user') {
       // Historical images are represented by their attachment prompt only. Re-embedding pixels from every
       // earlier turn would make an engine switch unexpectedly huge and bypass the live image cap.
-      session.providerHistory.push({ role: 'user', content: m.content + buildAttachmentPrompt(m.attachments) + buildDeliveryRevisionPrompt(m.meta) + stewardAssignmentReceipt(session, m.turnSeq), ...(m.meta ? { meta: m.meta } : {}) });
+      session.providerHistory.push({ role: 'user', content: m.content + files + buildDeliveryRevisionPrompt(m.meta) + stewardAssignmentReceipt(session, m.turnSeq), ...(m.meta ? { meta: m.meta } : {}) });
     } else if (m.role === 'assistant') {
-      session.providerHistory.push({ role: 'assistant', content: m.source === 'aborted' ? m.content + '\n\n' + INTERRUPTED_ANSWER_NOTE : m.content });
+      session.providerHistory.push({ role: 'assistant', content: !stopped ? m.content : m.content.trim() ? m.content + '\n\n' + INTERRUPTED_ANSWER_NOTE : UNANSWERED_NOTE });
     }
   }
   session.providerHistoryCursor = messages.length;
@@ -89817,7 +89820,7 @@ async function runSessionTurn(input) {
   if (previousOwner && typeof previousOwner.cancel === 'function') previousOwner.cancel('superseded');
   // 用户连着发两条:前一条还在做发送前的准备(记忆检索、连接器启动)时就被这一条顶掉,它的话还没写进对话。修前那句话就此消失;
   // 现在由接替的回合先替它补上(可能连着顶掉好几条,所以一路带着)。
-  const userWords = source === 'http' && String(body.message || '').trim() ? [{ content: String(body.message), attachments, createdAt: nowIso() }] : [];
+  const userWords = source === 'http' && (String(body.message || '').trim() || attachments.length) ? [{ content: String(body.message || ''), attachments, createdAt: nowIso() }] : [];
   const overtaken = previousOwner?.userWords || [];
   const driverRunId = makeId('drun');
   bindDriverRun(session.id, driverRunId);
@@ -89848,8 +89851,7 @@ async function runSessionTurn(input) {
   // 这个变量恒为 null,收尾的 release 是一次 if 判空 —— runSessionTurn 的既有路径逐字节不变。
   let stewardSlot = null;
   // 116-5a:finally 里要用,但 provider 与「这是不是首回合」都是在 try 内部才算出来的。
-  let briefSettleCandidate = false;
-  let briefSettleProvider = null;
+  let briefSettleCandidate = false, briefSettleProvider = null;
   try {
     // Only an in-process relay supplies lifecycle functions. Persist the stable
     // identity receipt under the registered execution owner before any engine IO.
@@ -90002,6 +90004,8 @@ async function runSessionTurn(input) {
           turnSeq: Number(session.turnSeq) || 0, result: lastResult, error: turnError, deliveryCompletion });
       } catch (error) { turnError = String(error.code || error.message || error); }
     }
+    // 收下了、回合却没有开始(排队时按了停止、地址用不了):那几句话记进线程(13br)。被下一句顶掉的不归这里,由接替的回合补(上面 overtaken)。
+    await ThreadHooks.keepWords?.(session, settleEntry, { body, error: turnError }).catch(error => logEvent({ kind: 'words_not_kept', sessionId: session.id, code: String(error?.code || error?.message || error).slice(0, 200) }));
     finished = true;
     // 116h:并发位无条件释放(settle / abort / 异常三条路都经这里),释放即唤醒队列。release 幂等。
     if (stewardSlot && typeof stewardSlot.release === 'function') { try { stewardSlot.release(); } catch { /* best-effort */ } }
@@ -111824,8 +111828,15 @@ function sessionEnvelopeLiveParts(id) {
   const relay = relayDecision && relayDecision.channel && relayDecision.channel !== 'turn'
     ? { channel: String(relayDecision.channel), ...(relayDecision.wait ? { wait: relayDecision.wait } : {}) }
     : null;
-  return { live, liveTail, liveTurn, relay, execution: sessionExecutionSnapshot(id), executionObservation: sessionExecutionObservation(id) };
+  // 收下了、还没写进线程的话(回合在排队、在压缩):只在内存里,页面靠它分得清「在等的是我这句」还是别人的。
+  const waiting = turnSettlers.get(id), accepted = waiting?.userWords?.length
+    ? { turnSeq: Number(waiting.turnSeqAtStart) || 0, words: waiting.userWords.map(said => ({ text: String(said.content || ''), files: (said.attachments || []).map(file => String(file?.name || '')) })) } : null;
+  return { live, liveTail, liveTurn, relay, accepted, execution: sessionExecutionSnapshot(id), executionObservation: sessionExecutionObservation(id) };
 }
+
+// 线程的回合号还停在那一回合开始之前 = 话还没写进去。写进去了就不再带。
+// 两次取样(earlier:读线程之前):中间那一回合正好存完、放手,手上读到的还是旧的那份 —— 只看后一次就成了「没有人拿着这句话」。
+const acceptedWords = ({ accepted }, turnSeq, earlier) => earlier && !accepted ? acceptedWords(earlier, turnSeq) : (accepted && accepted.turnSeq === (Number(turnSeq) || 0) ? { accepted: accepted.words } : {});
 
 // 安全走查 S10:导入会话 JSON(POST /api/sessions 带 messages)时,文件里写的 cwd 不能原样当工作区 —— 一份被分享来的会话文件
 // 写个 cwd:'/' 就把本会话的文件工具写根放大到整盘。前端 importSession 已不再上送文件里的 cwd;这里是服务端的第二道:
@@ -112021,7 +112032,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
             ok: true, view: 'live', execution, executionObservation,
             session: { id, updatedAt: String(head.updatedAt || ''), turnSeq, messageCount: count(head.messageCount, head.messages), providerHistoryCount: historyLength },
             resumable: { dangling: false, kind: null, turnSeq, historyLength, live: true },
-            ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}),
+            ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}), ...acceptedWords(liveParts, turnSeq),
           }, { 'cache-control': 'no-store' });
         }
       }
@@ -112092,7 +112103,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
           return displayReply({
             ok: true, execution, executionObservation, session: { ...sessionHead, messages: delta.tail }, resumable, displayTitle: sessionDisplayTitle(session),
             messagesFrom: delta.from, messageCount: delta.count, messagesStamp: delta.stamp,
-            ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}),
+            ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}), ...acceptedWords(liveParts, session.turnSeq, preLive),
           }, envelopeHeaders);
         }
       }
@@ -112106,7 +112117,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
       }
       return displayReply({ ok: true, execution, executionObservation, session: displaySession,
         ...(transcriptView && !displayPrivate ? { messagesStamp: sessionMessagesStamp(session.messages) } : {}),
-        resumable, displayTitle: sessionDisplayTitle(session), ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}) }, envelopeHeaders);
+        resumable, displayTitle: sessionDisplayTitle(session), ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}), ...acceptedWords(liveParts, session.turnSeq, preLive) }, envelopeHeaders);
     }
     if (req.method === 'PATCH' || (req.method === 'POST' && req.headers['x-http-method'] === 'PATCH')) {
       const body = await readJsonBody(req);
@@ -118703,7 +118714,7 @@ function stewardLaunchTurn(input, tool) {
   // told:登记交出去的是什么(null = 还没交)。earlyError:用户亲手打的话,登记之后头一个事件就是报错。
   let own = null, told = null, earlyError = false;
   const tell = value => { if (!told) told = { value }; registered(told.value); };
-  const drive = () => runSessionTurn({ ...(input.byUser === true ? {} : { messageMeta: { origin: 'steward', tool: String(tool || '') } }), ...input, outcomeMeta, onEvent: event => {
+  const drive = () => runSessionTurn({ ...(input.byUser === true ? {} : { messageMeta: { origin: 'steward', tool: String(tool || '') } }), ...input, outcomeMeta, callerHolds: () => input.byUser === true && !told, onEvent: event => {
     // Capture the identity and anchor emitted by THIS driver, never a later current-session lookup.
     if (event && event.type === 'session' && event.session && event.session.id === launchSid) {
       const execution = event.execution;
@@ -127309,6 +127320,35 @@ ThreadHooks.say = async function sayToThread(req, res, preset) {
     }
   }
 };
+
+// Accepted words end up in the thread, whatever becomes of their turn. Until an engine takes them they are only in the memory of
+// this process (10, `userWords` of the turn that is registered). If the turn ends before that, stopped while it waited for a
+// place or failed because its address cannot be used, they are stored here, with "stopped" or with the reason, as if it had
+// been stopped a moment later: the person can read them, take them back or send them again. The model reads them with the next
+// turn. Whoever still holds the words and is told at once that nothing began keeps them (`callerHolds`, 13k).
+// Whether they are there already is asked of the disk: an engine counts the turn and adds the sentence in memory some steps
+// before it saves them (09, 05), and a stop in between leaves nothing behind. For the same reason the copy in the hands of the
+// turn is not saved. While it waited the thread went on, too, and under protection that copy holds clear text.
+ThreadHooks.keepWords = async function keepWords(session, owner, { body, error }) {
+  if (!owner.userWords.length || !SessionExecutionHooks.owns(session.id, owner) || body.callerHolds?.()) return;
+  const head = await readSessionHeadResilient(session.id);
+  if (head && Number(head.turnSeq || 0) !== owner.turnSeqAtStart) return;
+  const thread = await loadSession(session.id);
+  if (!thread) throw Object.assign(new Error('the thread cannot be read'), { code: 'session.unreadable' });
+  const messages = thread.messages;
+  const words = owner.userWords.filter(said => !messages.some(m => m.role === 'user' && m.content === said.content && String(m.createdAt || '') >= said.createdAt));
+  if (!words.length) return;
+  // The reason in words, if there is one in words: a bare code says nothing to a person (the page has its own sentence for it).
+  const english = stewardSpeaksEnglish(await readConfig()), why = /^[a-z][\w.:-]*$/i.test(String(error)) ? '' : redact(String(error || '')).slice(0, 500);
+  const turnSeq = owner.turnSeqAtStart + 1, last = words.length - 1, text = !error ? '' : (english ? 'This turn did not begin. ' : '这一回合没有开始。') + why;
+  // Several sentences in a row are one turn, also when it is taken back (02, `overtaken`).
+  messages.push(...words.map((said, i) => ({ role: 'user', content: said.content, attachments: said.attachments || [], turnSeq, createdAt: said.createdAt, ...(i < last ? { overtaken: true } : {}) })),
+    { role: 'assistant', content: text, ...(text ? { segments: [{ id: 'segment-1', type: 'text', text }] } : {}), turnSeq, createdAt: nowIso(), source: text ? 'fallback' : 'aborted' });
+  thread.turnSeq = turnSeq;
+  if (isUntitledSessionTitle(thread.title)) thread.title = sessionAutoTitle(words[0].content) || thread.title;
+  if (await saveTurnFinalSession(thread, 'accepted_words', { executionOwner: owner })) Object.assign(session, { messages, turnSeq, title: thread.title });
+};
+
 const DECIDE_AGAIN = new Set(['steer.no_live_turn', 'steer.answer_pending', 'steer.kimi_settling']);
 // The refusals of the steward's tool speak to a model. A person gets the same facts under codes that have a sentence each
 // (public/js/api-error-i18n.js), and every sentence says that the words were not sent and what to do.

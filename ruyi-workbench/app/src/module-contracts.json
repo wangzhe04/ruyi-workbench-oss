@@ -3742,6 +3742,7 @@
         "TOOLBOX_COMPONENT_MAX",
         "TOOLBOX_PROVIDES_TYPES",
         "ToolboxHooks",
+        "UNANSWERED_NOTE",
         "_dropInCache",
         "_expandMcpVar",
         "_nativeToolNameSet",
@@ -14050,7 +14051,6 @@
         "PROXY_UNWRAP_AGENT_TARGETS",
         "PROXY_UNWRAP_TARGETS",
         "RETIER_SKIP_TARGETS",
-        "UNANSWERED_NOTE",
         "WAIT_AGENTS_DEFAULT_MS",
         "WAIT_AGENTS_MAX_MS",
         "agentNodeTimeLimits",
@@ -14923,6 +14923,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "turnSettlers",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "UNANSWERED_NOTE",
           "kinds": [
             "read"
           ]
@@ -17849,6 +17856,13 @@
           "symbol": "sessionObjectIsStale",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "ThreadHooks",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -25167,6 +25181,7 @@
         "MISSION_FAILURE_PARAM_KEYS",
         "MISSION_SEARCH_HIT_CARD_CACHE_MAX",
         "SESSION_SEARCH_MIN_QUERY",
+        "acceptedWords",
         "addMissionCostBucket",
         "agentRunActionCommand",
         "answerNeedsCard",
@@ -33953,6 +33968,7 @@
       "provides": [
         "DECIDE_AGAIN",
         "SAY_REFUSED",
+        "keepWords",
         "sayRefusedAs",
         "sayToThread"
       ],
@@ -33986,8 +34002,29 @@
           ]
         },
         {
+          "provider": "00-boot.js",
+          "symbol": "nowIso",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "SessionExecutionHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "01-config.js",
           "symbol": "keepJsonBody",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "readConfig",
           "kinds": [
             "call"
           ]
@@ -34009,6 +34046,41 @@
         {
           "provider": "01-config.js",
           "symbol": "send",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "isUntitledSessionTitle",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "loadSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "readSessionHeadResilient",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "saveTurnFinalSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionAutoTitle",
           "kinds": [
             "call"
           ]
@@ -34065,6 +34137,13 @@
         {
           "provider": "13j-steward-tool-base.js",
           "symbol": "stewardReadSessionHead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardSpeaksEnglish",
           "kinds": [
             "call"
           ]
