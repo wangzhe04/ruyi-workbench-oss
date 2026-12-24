@@ -484,7 +484,7 @@ function handlePermissionRequest(evt, streamSessionId) {
   // Session-scoped auto-allow: skip the popup entirely for a tool the user already blessed this session.
   // 自动允许请求失败(网络、503)时不能当它已经放行:那条申请还在服务端等着,撤了队就再没人看见、直到超时被自动拒绝。
   // 所以先等结果:成功才出队;失败就落回普通弹窗 / 小窗,由用户亲手点。在飞期间同一条的重放不再重复发。
-  if (evt.carriesData !== true && sessionAllowHas(sid, tool)) {   // 网址带着大段数据的那一问从不自动答
+  if (evt.carriesData !== true && activeTurns.get(sid)?.following !== true && sessionAllowHas(sid, tool)) {   // 网址带着大段数据的那一问、别处起的回合的，从不自动答
     if (autoAllowing.has(id)) return;
     autoAllowing.add(id);
     void decide(id, 'allow').then(ok => {

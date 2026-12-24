@@ -1,7 +1,7 @@
 # 路由清册(第 103 波 103a · 机器生成)
 
 > 由 `dev-harness/route-inventory.js` 生成,`route-inventory.static.e2e.js` 重算比对;手改无效。
-> 判定点 214(精确 187 / 前缀 15 / 正则 12),ROUTE_AUTH 200 条,生成于 2026-12-24T01:20:10.093Z。
+> 判定点 215(精确 188 / 前缀 15 / 正则 12),ROUTE_AUTH 201 条,生成于 2026-12-24T02:55:08.267Z。
 
 鉴权级别:`open` 低敏读 · `origin` 同源 · `token` 始终 token · `token-browser` 浏览器须 token/loopback 须同源 · `body-token` handler 自查 body token · `host-gate` 顶层 host 门(非 /api)。`self` = handler 内另有 tokenOk 纵深自查。
 
@@ -47,7 +47,7 @@
 | POST | `/api/checkpoints/rollback` | exact | token | 13b-api-domain-routes.js · `handleCheckpointApiRoutes` | action-feedback.static.e2e.js, agent-sub-workspaces.e2e.js, agent-workspace-changes.e2e.js 等 12 件 |
 | POST | `/api/session/rewind` | exact | token | 13b-api-domain-routes.js · `handleCheckpointApiRoutes` | action-feedback.static.e2e.js, agent-wake.e2e.js, checkpoint-visibility.e2e.js 等 17 件 |
 
-## core-inline(75)
+## core-inline(76)
 
 | 方法 | 路径 | 形态 | auth | handler | 测试覆盖 |
 |---|---|---|---|---|---|
@@ -66,7 +66,7 @@
 | POST | `/api/workspace/dedicated` | exact | token | 13-http-router.js · `handleApi` | onboarding-workspace.browser.e2e.js, onboarding.static.e2e.js |
 | POST | `/api/pick-file` | exact | token | 13-http-router.js · `handleApi` | overlay-update-gui.static.e2e.js, settings-wave1.browser.e2e.js |
 | GET | `/api/models` | exact | open | 13-http-router.js · `handleApi` | asr-config-ui.static.e2e.js, claude-models-cache.e2e.js, context-window.e2e.js 等 11 件 |
-| POST | `/api/config` | exact | token | 13-http-router.js · `handleApi` | agent-coordination.e2e.js, agent-sub-workspaces.e2e.js, agent-team-mode.e2e.js 等 89 件 |
+| POST | `/api/config` | exact | token | 13-http-router.js · `handleApi` | agent-coordination.e2e.js, agent-sub-workspaces.e2e.js, agent-team-mode.e2e.js 等 90 件 |
 | GET | `/api/agent-roles` | exact | token-browser | 13-http-router.js · `handleApi` | auth-deny-default.e2e.js, config-mutate-mcp-parity.e2e.js, frontend-domains.static.e2e.js 等 7 件 |
 | POST | `/api/agent-roles` | exact | token | 13-http-router.js · `handleApi` | auth-deny-default.e2e.js, config-mutate-mcp-parity.e2e.js, frontend-domains.static.e2e.js 等 7 件 |
 | GET | `/api/agent-workflows` | exact | token-browser | 13-http-router.js · `handleApi` | agent-workflow-audit-fixes.e2e.js, auth-deny-default.e2e.js, meta-guard.e2e.js 等 7 件 |
@@ -123,6 +123,7 @@
 | GET | `/api/upload/content` | exact | token self | 13-http-router.js · `handleApi` | attachment-http-roundtrip.e2e.js, media-image-http-lifecycle.e2e.js, media-resource-profile.e2e.js 等 9 件 |
 | POST | `/api/chat/stream` | exact | token-browser | 13-http-router.js · `handleApi` | a11y-lint.browser.e2e.js, a11y-walkthrough.browser.e2e.js, acc-capability-gates.e2e.js 等 232 件 |
 | POST | `/api/chat/say` | exact | token | 13-http-router.js · `handleApi` | composer-session-races.browser.e2e.js, navigation-integrity.browser.e2e.js, new-thread-engine-default.e2e.js 等 13 件 |
+| GET | `/api/chat/follow` | exact | token-browser | 13-http-router.js · `handleApi` | live-full-text.browser.e2e.js, thread-follow.browser.e2e.js, thread-follow.test.js |
 | POST | `/api/steward/relay` | exact | token | 13-http-router.js · `handleApi` | steward-drawer.static.e2e.js, thread-say.e2e.js |
 | POST | `/api/tools/` | prefix | token | 13-http-router.js · `handleApi` | audit-w23.e2e.js, autonomy-shell-sandbox.e2e.js, background-completion.e2e.js 等 23 件 |
 | * | `/health` | exact | host-gate | 13-http-router.js · `startServerInner` | — |

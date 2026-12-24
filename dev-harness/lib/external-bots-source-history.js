@@ -73,6 +73,11 @@ function beforeRetention(value) {
   assert.equal(hash(value),history.baseSha256);return value;
 }
 function beforeCollaborationAuth(value) {
+  // 3.3 added one row for reading a running turn from another page.
+  if (hash(value)==='c3ce260e872eb069862a0fd521b21921f2e62fbce3b262d8d786a4a62e6f1071') {
+    const rows=value.match(/  \/\/ 3\.3:从中途看[^\n]*\n  \{ m: 'GET', p: '\/api\/chat\/follow', auth: 'token-browser' \},\n/);
+    assert.ok(rows);value=value.replace(rows[0],()=>'');
+  }
   // 3.2 added one row for the words of a person to a thread. The row of 3.1 for the same (/api/steward/relay) stays for one version.
   if (hash(value)==='4595fe78a025dcbffebac5efe2338d59a1c32af15dfdf00b671788949ede7fc1') {
     const rows=value.match(/  \/\/ 3\.2:两个视角发话[^\n]*\n  \{ m: 'POST', p: '\/api\/chat\/say', auth: 'token' \},\n/);

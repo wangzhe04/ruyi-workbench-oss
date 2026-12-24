@@ -112,7 +112,7 @@ export function createStewardShellDomain({
   renderMarkdownInto = null,
   renderFilePreviewInto = null,
   highlightIn = null,
-  resultViews = null, transcript = null,   // 产物与改动面板（artifact-changes.js）、过程（thread-transcript.js）：右栏的三页用它们
+  tailFollow = null, resultViews = null, transcript = null,   // 产物与改动面板（artifact-changes.js）、过程（thread-transcript.js）：右栏的三页用它们
   // 122-L1b（36 号文 §2.13）：首跑向导。组合根手里那一个（session-experience.js 的
   // openOnboardingWizard，工作台空态那枚「开始引导」点的也是它），本文件只做转注入。
   openOnboardingWizard = null,
@@ -573,7 +573,7 @@ export function createStewardShellDomain({
   conversation.setWorksThread(sessionId => drawer.worksThread(sessionId));   // 交付卡与右栏的「作品」用同一条线程
   // 3.1 走查：「它最后说」与对话流交付卡走同一条 markdown＋净化路径（本文件只转注入，不 import 渲染器）。
   drawer.setMarkdownRenderer(renderMarkdownInto);
-  drawer.setHighlighter(highlightIn);   // 155 F19：回答里的图要另外去取，只画 markdown 会留一个空白小方块
+  if (tailFollow) drawer.setTailFollow(tailFollow); drawer.setHighlighter(highlightIn);   // 3.3：在跑的回合逐字听着。 155 F19：回答里的图要另外去取，只画 markdown 会留一个空白小方块
   // 155 F20：「现在屏幕上是哪条线程」只在这里答一次。工作台视角 = 中栏那条；管家视角 = 右栏开着的那条，没开就是空串 ——
   // 工作台里上次打开的那条此刻看不见，停止、压缩、导出、Esc 都不许落到它头上。
   function visibleThreadId() {

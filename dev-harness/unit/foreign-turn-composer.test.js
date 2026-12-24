@@ -72,7 +72,7 @@ test('server snapshots immediately refresh the composer on start and completion'
   const source = fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/public/js/session-experience.js'), 'utf8');
   const body = source.slice(source.indexOf('function captureLiveTurn('), source.indexOf('\n// 该不该画'));
   const capture = vm.runInNewContext('let liveTurnSessionId, liveTurnTail, liveTurnNarrative, liveTurnLive;\n' + body + '\ncaptureLiveTurn', {
-    state, sessionExecutionReadSeq: 1, validExecutionSnapshot: value => value === null || Boolean(value?.serverInstanceId && value?.driverRunId), updateSendBtn: () => runtime.updateSendBtn(), wordsSeen() {},
+    state, sessionExecutionReadSeq: 1, validExecutionSnapshot: value => value === null || Boolean(value?.serverInstanceId && value?.driverRunId), updateSendBtn: () => runtime.updateSendBtn(), wordsSeen() {}, follow: { look() {} }, liveTurnVisible: () => false,
   });
   capture('delegated', { session: { id: 'delegated' }, execution: { serverInstanceId: 'fixture', driverRunId: 'remote' }, resumable: { live: true }, relay: { channel: 'steer' } }, 1);
   assert.equal(nodes.sendBtn.label, 'common.stop');

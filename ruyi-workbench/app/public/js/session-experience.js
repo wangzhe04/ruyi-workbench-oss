@@ -55,7 +55,7 @@ export function backgroundToastOutcome(status) {
 }
 export function createSessionExperienceDomain({
   openChangeDiff = null,
-  rememberMessagesStamp = () => {}, wordsSeen = () => {},   // wordsSeen：读到了线程，还在路上的话由它说了算（words-in-flight.js）
+  rememberMessagesStamp = () => {}, wordsSeen = () => {}, follow = { look() {}, leave: () => false, pending: () => false },   // follow：看着别处起的回合（thread-follow.js）。 wordsSeen：读到了线程，还在路上的话由它说了算（words-in-flight.js）
   resetThreadChanges = () => {},
   // 121-K2b（34 号文 §6.2）：组合根那【一条】事件流。工作台视角用它两件事：①「它正在跑」那张卡
   // 改吃 thread.live（3 s 轮询降为断连兜底）；②换会话时报一次新的在场信号（§4.3 —— 服务端只在
@@ -1345,7 +1345,7 @@ function captureLiveTurn(sessionId, res, executionRead) {
   state.sessionRelay = res && res.relay && typeof res.relay === 'object'
     ? { sessionId: String(sessionId || ''), live: liveTurnLive, channel: String(res.relay.channel || ''), wait: res.relay.wait || null }
     : liveTurnLive ? { sessionId: String(sessionId || ''), live: true, channel: '' } : null;
-  updateSendBtn();
+  updateSendBtn(); follow.look(liveTurnSessionId, liveTurnVisible());
 }
 // 该不该画这张气泡。四条都为真才画 —— 任一为否，renderCurrentSession 就当它不存在。
 function liveTurnVisible() {
@@ -1452,7 +1452,7 @@ function bindLiveEventStream() {
   const docEl = globalThis.document && globalThis.document.documentElement;
   if (docEl && typeof globalThis.MutationObserver === 'function') {
     new globalThis.MutationObserver(() => {
-      if (docEl.getAttribute('data-shell-mode') !== 'classic' || !currentChangedWhileAway) return;
+      if (docEl.getAttribute('data-shell-mode') !== 'classic') { if (follow.leave()) currentChangedWhileAway = true; return; } if (!currentChangedWhileAway) return;
       currentChangedWhileAway = false;
       void reloadCurrentSessionAfterAway();
     }).observe(docEl, { attributes: true, attributeFilter: ['data-shell-mode'] });
@@ -1505,7 +1505,7 @@ async function refreshLiveTurn() {
   if (rememberDisplayTitle(state.displayTitles, id, res.displayTitle)) paintSessionTitle();
   captureLiveTurn(id, res, executionRead);
   if (liveTurnVisible()) {
-    if (!paintLiveTurnCard()) renderCurrentSession(); // 气泡不在 DOM 上（刚切回来）才重绘一次
+    if (!follow.pending(id) && !paintLiveTurnCard()) renderCurrentSession(); // 气泡不在 DOM 上（刚切回来）才重绘一次；马上要逐字看着它的（follow）先不画
   } else if (wasLive && !state.streaming && !activeTurns.has(id)) {
     // 要把整份会话换上来的这一支必须拿【刚读的】那份:304 回的 res.session 是上一拍的旧引用(期间可能被本地改过/换过),
     // 与信封无关,信封才是 304 保证「没变」的那部分。所以撞上 304 就无条件重读一发;轻量信封(view:'live')里没有会话本身,同理。
@@ -1744,7 +1744,7 @@ function renderCurrentSession() {
   if (activeRow && activeRow.isConnected) nodes.push(activeRow);
   // 117m-A5：在途回合的临时气泡挂在会话末尾。它不是消息，上面那一圈窗口化／签名复用逻辑一个字没改，
   // state.currentSession.messages 也一个字没多 —— 回合结束后 liveTurnVisible() 转假，它就自己不见了。
-  if (liveTurnVisible()) nodes.push(buildLiveTurnCard());
+  if (liveTurnVisible() && !follow.pending(session.id)) nodes.push(buildLiveTurnCard());
   else liveTurnCardEls = null;
   reconcileMessageChildren(box, nodes);
   settleLog();
@@ -2222,7 +2222,7 @@ function buildEmptyCTA() {
     openOnboardingWizard,
     openPlaybookModal,
     openSession,
-    patchSession,
+    patchSession, pushLiveTurn,
     previewGrant,
     refreshPlaybooks,
     refreshSessions,

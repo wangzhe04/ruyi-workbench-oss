@@ -98,6 +98,8 @@ const ROUTE_AUTH = [
   { m: 'POST', p: '/api/chat/stream', auth: 'token-browser' },
   // 3.2:两个视角发话的唯一入口(13br)。它也能插进正在跑的回合,所以与 /api/steer 同档(token),不比原来任何一条松。
   { m: 'POST', p: '/api/chat/say', auth: 'token' },
+  // 3.3:从中途看一个正在跑的回合(13bs)。只读,下发的就是发起它的那条流上的同一批事件,所以与那条流同档。
+  { m: 'GET', p: '/api/chat/follow', auth: 'token-browser' },
   // 第121波 K2a(34 号文 §6.1):服务端推送(SSE)。与上面那条写流【同档】—— 它下发的是同一批
   // 会话事实(哪条线程在跑、在调什么工具、有什么等你),只是方向反过来。浏览器须带 token;
   // 非浏览器 loopback 须同源。**后果**:`EventSource` 不能设请求头,所以客户端(K2b)要用
