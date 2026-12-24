@@ -463,9 +463,9 @@ async function searchDocuments(documents, pattern, opts, signal) {
       if (!/\S/.test(body)) { unread.push({ relativePath: d.relativePath, reason: got.partial ? 'time_limit' : /\.pdf$/i.test(d.relativePath) && !got.notRead?.some(tells) ? 'no_text_only_images' : 'no_text', ...(got.notRead?.length ? { notRead: got.notRead } : {}) }); continue; }
       read.push({ ...d, text: got.text, body, headings: got.headings || [] });
       if (got.notRead?.length) partly.push({ relativePath: d.relativePath, notRead: got.notRead });
-      if (got.partial) unread.push({ relativePath: d.relativePath, reason: 'only_the_first_part_was_read' });
+      if (got.partial) { unread.push({ relativePath: d.relativePath, reason: 'only_the_first_part_was_read' }); continue; }
       // 封面有字、后面全是扫描页:有字的搜过了,大半份没有。只有几张空白页的普通文件不列。
-      const { empty, seen } = /\.pdf$/i.test(d.relativePath) ? pdfPagesWithoutText({ content: got.text, truncated: got.partial }) : { empty: [] };
+      const { empty, seen } = /\.pdf$/i.test(d.relativePath) ? pdfPagesWithoutText({ content: got.text }) : { empty: [] };
       if (empty.length * 2 > seen) unread.push({ relativePath: d.relativePath, reason: 'most_pages_have_no_text', pages: pageSpans(empty) });
     } else unread.push({ relativePath: d.relativePath, reason: got ? got.code : 'time_limit' });
   }
@@ -488,7 +488,7 @@ async function searchDocuments(documents, pattern, opts, signal) {
 
 // 扫描件读得开,页上却没有字。装着组件「扫描件识字」就交给它(管家自己没有这个工具,线程有);没装、模型又看不了图,就让它告诉用户有这么个组件。
 const getsNoPictures = ctx => ctx?.steward ? !ctx.steward.vision : !!ctx?.provider && ctx.provider.vision !== true;
-const SCAN_COMPONENT_MISSING = ' You get no pictures here. Tell the user that the optional component 扫描件识字 (Scan text) reads scans on this computer: 设置 → 工具与集成 → 扩展组件 (Settings → Tools & integrations → Add-on components).';
+const SCAN_COMPONENT_MISSING = ' You get no pictures here. If these are scans, tell the user that the optional component 扫描件识字 (Scan text) reads them on this computer: 设置 → 工具与集成 → 扩展组件 (Settings → Tools & integrations → Add-on components).';
 async function scanReader(ctx) {
   const config = ctx?.config || await readConfig().catch(() => null);
   if (!enabledToolboxComponents(config || {}).some(c => c.kind === 'mcp' && c.id === 'scan-text')) return '';
@@ -509,10 +509,10 @@ const pageSpans = pages => pages.filter(n => !pages.includes(n - 1)).map(first =
 async function sayPagesWithoutText(read, file, args, ctx) {
   const blind = getsNoPictures(ctx);
   if (!read || args.as === 'image' && !blind || !/\.pdf$/i.test(file)) return read;   // 点名要图、也看得到图的,已经拿到了
-  const drawn = read.code === 'document_visual_required';   // 不只是扫描件:页上画了一条线、有颜色的字也这样
+  const drawn = read.code === 'document_visual_required';   // 不只是扫描件:页上画了一条线、有颜色的字、嵌入的字体(多数办公软件导出的 PDF)也这样
   if (drawn && blind) {
     const reader = await scanReader(ctx);
-    return { ...read, hint: 'Something on these pages is drawn (a scan, a picture, a line, a colour), and the protected text reader takes only plain text. A text copy (.txt) can be read.'
+    return { ...read, hint: 'The protected text reader takes only plain black text in a standard font, and there is something else on these pages: a scan, a picture, a line, a colour or an embedded font. A text copy (.txt) can be read.'
       + (reader ? ' Or ' + reader + ' It reads pages as pictures: figures and names can be wrong.' : SCAN_COMPONENT_MISSING) };
   }
   if (drawn || read.code === 'document_hidden_content') {
@@ -521,10 +521,10 @@ async function sayPagesWithoutText(read, file, args, ctx) {
   }
   const { empty, seen } = read.ok ? pdfPagesWithoutText(read) : { empty: [] };
   if (!empty.length) return read;
-  const many = empty.length > 1, reader = await scanReader(ctx);
+  const many = empty.length > 1, telling = many || (read.totalPages || seen) === 1, reader = await scanReader(ctx);   // 最后一窗里孤零零的一张空白页,不值得叫人去装组件
   const pictures = blind ? '' : empty.every(n => read.images?.some(image => image.name === `page-${n}.png`)) ? (many ? ' Their pictures are attached.' : ' Its picture is attached.') : ctx?.steward ? '' : ` as:"image" shows ${many ? 'them' : 'it'}.`;
-  return { ...read, hint: `${many ? 'Pages' : 'Page'} ${pageSpans(empty)} ${many ? 'have' : 'has'} no text: scanned, drawn or blank` + (empty.length === seen ? ', which is not the same as an empty document.' : '.') + pictures
-    + (reader ? (many ? ' If they are scans, ' : ' If it is a scan, ') + reader : blind && empty.length * 2 > seen ? SCAN_COMPONENT_MISSING : '') };   // 一份普通文件里的一张空白页,不值得叫人去装组件
+  return { ...read, hint: `${many ? 'Pages' : 'Page'} ${pageSpans(empty)} ${many ? 'have' : 'has'} no text: scanned, drawn or blank` + (telling && empty.length === seen ? ', which is not the same as an empty document.' : '.') + pictures
+    + (reader ? (many ? ' If they are scans, ' : ' If it is a scan, ') + reader : blind && telling && empty.length * 2 > seen ? SCAN_COMPONENT_MISSING : '') };
 }
 
 async function checkpointListResult(sessionId, args) {
@@ -2816,9 +2816,9 @@ const FILE_TOOL_HANDLERS = {
             + (found.results.some(hit => hit.document === 'drawing') ? ' Hits with document "drawing" stand in SmartArt, a chart or a text box, which file_read does not show: search again with context (up to 5).' : '');
         }
         if (unread.length) {
-          resp.documentsNotSearched = unread.slice(0, 20); resp.documentsNotSearchedCount = unread.length;
-          resp.documentsHint = 'These documents were NOT searched (completely); no hit there proves nothing. Narrow root or glob, or file_read them (as:"image" for a scanned PDF; it refuses most rows that have notRead). Searching again goes on where the time ran out.';
           const scans = unread.filter(row => ['no_text_only_images', 'most_pages_have_no_text'].includes(row.reason) || row.reason === 'no_text' && /\.pdf$/i.test(row.relativePath));
+          resp.documentsNotSearched = [...scans, ...unread.filter(row => !scans.includes(row))].slice(0, 20); resp.documentsNotSearchedCount = unread.length;   // 扫描件在前:它们有办法读
+          resp.documentsHint = 'These documents were NOT searched (completely); no hit there proves nothing. Narrow root or glob, or file_read them (as:"image" for a scanned PDF; it refuses most rows that have notRead). Searching again goes on where the time ran out.';
           const reader = scans.length ? await scanReader(ctx) : '';
           if (reader || scans.length && getsNoPictures(ctx)) resp.documentsHint += ` Most likely scans: ${scans.length} (${[...new Set(scans.map(row => row.reason))].join(', ')}).` + (reader ? ' ' + reader : SCAN_COMPONENT_MISSING);
         }

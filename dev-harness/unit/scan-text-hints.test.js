@@ -64,7 +64,9 @@ test('without the component nobody is sent to it; a model without vision learns 
 });
 
 test('a blank page among pages with words is named, and nobody is sent to the add-ons for it', needsPdf, async () => {
-  const call = folder({ 'report.pdf': pdf('one', 'two', '') });
+  const call = folder({ 'report.pdf': pdf('one', 'two', ''), 'long.pdf': pdf('one', 'two', 'three', 'four', '') });
+  const last = (await call('file_read', { path: 'long.pdf', as: 'text', pageOffset: 5 }, BLIND)).hint;
+  assert.match(last || '', /^Page 5 has no text: scanned, drawn or blank\.$/, 'alone in the last window it is still one page of five');
   const read = await call('file_read', { path: 'report.pdf', as: 'text' }, BLIND);
   assert.match(read.hint || '', /^Page 3 has no text: scanned, drawn or blank\.$/);
   install();
@@ -99,10 +101,14 @@ test('a PDF whose pages are mostly scans was not searched completely; one blank 
   install();
   const r = await call('file_search', { pattern: 'harborword' }, SEES);
   assert.equal(r.matches.length, 2); assert.deepEqual(r.documentsNotSearched, [{ relativePath: 'cover.pdf', reason: 'most_pages_have_no_text', pages: '2-4' }]);
+  const huge = await folder({ 'huge.pdf': pdf('harborword', ...Array(1003).fill('')) })('file_search', { pattern: 'harborword' }, SEES);
+  assert.deepEqual(huge.documentsNotSearched, [{ relativePath: 'huge.pdf', reason: 'only_the_first_part_was_read' }], 'nobody knows yet what most of its pages are');
   assert.match(r.documentsHint, /Most likely scans: 1 \(most_pages_have_no_text\)\. scan_read/);
 });
 
-test('documents that nothing was tried with stand behind the ones that say why', needsPdf, async () => {
+test('scans stand first in the list, documents that nothing was tried with last', needsPdf, async () => {
+  const mixed = folder({ ...Object.fromEntries(Array.from({ length: 25 }, (_, i) => ['b' + i + '.docx', Buffer.from('no zip')])), 'a.pdf': pdf(''), 'z.pdf': pdf('', '') });
+  assert.deepEqual((await mixed('file_search', { pattern: 'harborword' }, SEES)).documentsNotSearched.slice(0, 3).map(row => row.reason), ['no_text_only_images', 'no_text_only_images', 'document_invalid']);
   const call = folder(Object.fromEntries(Array.from({ length: 63 }, (_, i) => ['s' + String(i).padStart(2, '0') + '.pdf', pdf('')])));
   const r = await call('file_search', { pattern: 'harborword' }, SEES);
   assert.equal(r.documentsNotSearchedCount, 63); assert.ok(r.documentsNotSearched.slice(0, 10).every(row => row.reason === 'no_text_only_images'), JSON.stringify(r.documentsNotSearched.slice(0, 3)));
@@ -123,7 +129,7 @@ test('a refused PDF names the component, too, and does not call every page a sca
   const drawn = () => ({ ok: false, code: 'document_visual_required', hint: 'Use as:"image" to read selected pages through the protected image path.' }), signed = () => ({ ok: false, code: 'document_hidden_content', found: ['form'], hint: 'Flatten it.' });
   const ask = (read, more, file = 'C:/x/scan.pdf', args = {}) => app.sayPagesWithoutText(read, file, args, { config: {}, ...more });
   assert.deepEqual(await ask(drawn(), SEES), drawn()); assert.deepEqual(await ask(signed(), BLIND), signed());
-  const blind = (await ask(drawn(), BLIND)).hint; assert.match(blind, /text copy.*扫描件识字/); assert.doesNotMatch(blind, /as:"image"/, 'pictures are no use to it');
+  const blind = (await ask(drawn(), BLIND)).hint; assert.match(blind, /embedded font.*text copy.*If these are scans.*扫描件识字/, 'an ordinary office PDF is refused for its fonts'); assert.doesNotMatch(blind, /as:"image"/, 'pictures are no use to it');
   install();
   assert.match((await ask(drawn(), SEES)).hint, /^Use as:"image".* If they are scans, scan_read/); assert.match((await ask(signed(), SEES)).hint, /^Flatten it\. If its pages are scans, scan_read/);
   const read = (await ask(drawn(), BLIND)).hint; assert.match(read, /scan_read.*can be wrong/); assert.doesNotMatch(read, /as:"image"|扫描件识字/);
