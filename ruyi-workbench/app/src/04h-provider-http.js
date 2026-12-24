@@ -104,7 +104,8 @@ async function providerModelPostOnce({ url, headers, body, signal, assertRequest
     ? PrivacyGateway.withPolicy(PrivacyGateway.active()?.scopeId || 'auxiliary', postPreparedBody)
     : postPreparedBody();
 }
-// The only way a recording goes to a recognizer. Protection off: an ordinary fetch, as ever. Protection on: only to a
+// The only way a recording goes to a recognizer. Protection off: an ordinary fetch, to a component only while the process
+// that we started or checked is there (04f). Protection on: only to a
 // recipient the gate accepts for exactly this address, and then over that recipient's own direct connection. A form is
 // turned into bytes first, so nothing is awaited between the check and the send.
 async function sendRecording(url, providerId, init) {
@@ -116,7 +117,9 @@ async function sendRecording(url, providerId, init) {
   }
   const local = PrivacyGateway.mediaRecipient(url, providerId);
   init.signal?.throwIfAborted();
-  return local ? local.send(direct) : fetch(url, init);
+  if (local) return local.send(direct);
+  PrivacyGateway.assertAnswering(url, providerId);
+  return fetch(url, init);
 }
 // Hosted video belongs to the exact Responses endpoint that receives its reference.
 // Expiry also bounds retention if the process stops before DELETE or loses the upload receipt.

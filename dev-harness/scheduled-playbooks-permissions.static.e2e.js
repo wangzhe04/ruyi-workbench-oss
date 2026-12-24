@@ -48,6 +48,7 @@ function fixture(snapshotMode = 'auto', liveMode = snapshotMode, globalMode = 'a
     TOOL_HANDLERS: { file_write: { handler: () => { effects++; return { captureOnly: true }; } } },
     NATIVE_COMMAND_TOOL_NAMES: new Set(), NATIVE_DESKTOP_TOOL_NAMES: new Set(),
     nativeToolDisabledByPolicy: () => '', normalizeMetaToolArgs: (_name, args) => args, validateNativeToolArgs: () => null,
+    inWorkFolder: (folder, work) => work(),
   });
   let source = common;
   if (!baseline) source += '\n' + constBlock(boot, 'RUYI_EVENT_SUBSCRIBERS') + '\n' + constBlock(boot, 'RUYI_EVENTS') + '\n'

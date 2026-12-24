@@ -34,6 +34,7 @@ const API_ERROR_I18N = {
 // unit/api-error-copy.test.js 钉住每枚码在两份 locale 都有非空译文、推出的键互不冲突。
 // 隐私网关与凭据库的码不在这里：它们走 privacy-failure.js 的 FAILURES（同一张表也给聊天里的隐私卡片用）。
 const CODE_COPY = new Set([
+  'overlay.tool_missing',
   'data_backup.truncated', 'data_backup.damaged', 'data_backup.not_a_backup', 'data_backup.old_package', 'data_backup.format_newer', 'data_backup.names_collide',
   'data_backup.password_invalid', 'data_backup.password_wrong', 'data_backup.password_needed', 'data_backup.still_busy', 'data_backup.directory_invalid',
   'data_backup.directory_inside_data', 'data_backup.directory_unusable', 'data_backup.encrypted_first', 'data_backup.unreadable', 'data_backup.sealed_leftovers',
@@ -110,7 +111,7 @@ const CODE_COPY = new Set([
   // 155 号文 BS-03：上传恢复包时才建的临时文件夹建不出来（磁盘满、权限、被占用）。
   'work_data_upload.root_unavailable',
   // 3.1:节点卡片上「合进项目 / 打开文件夹 / 丢弃改动」(13d)。
-  'agent_folder.running', 'agent_folder.merging', 'agent_folder.gone', 'agent_folder.open_failed', 'agent_folder.incomplete',
+  'agent_folder.running', 'agent_folder.merging', 'agent_folder.gone', 'agent_folder.open_failed', 'agent_folder.incomplete', 'agent_folder.redirected', 'agent_folder.unreachable',
   // 3.3:「读 → 改 → 写回」时读不了,或读得到但写错了(01 storageFailure)。这次没有保存。
   'storage.read_failed', 'storage.file_damaged', 'storage.delete_failed', 'skills.list_unreadable',
   // 3.2:对线程说的话没有递进去(13br)。话留在输入框里,每一句都说清它在等什么、接下来能做什么。

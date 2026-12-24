@@ -1920,11 +1920,22 @@ function webPayloadReason(toolName, input) {
 // http_request 是「调本机 / 内网 API」用的,不做 SSRF 拦截(那是 web_fetch / http_download 的事);修前它在智能自动档只要不像载荷就
 // 免确认,被网页注入的模型可以 GET 本机其它服务、元数据端点,乃至如意自己的会话接口(token-browser 对无 Origin 的回环请求免 token)。
 // 判据:先用 WHATWG URL 规范化主机(0x7f.1 / 2130706433 / 0177.0.0.1 / ::ffff:7f00:1 都还原成标准写法),再交 04h 的本机 / 局域网判据。
+// 3.2.1:只看得见写着的名字。名字解析到内网时,工具自己先拒一次并请模型带 internal:true 重发(12 httpRequestAddresses),这个标记在这里等同于内网地址;
+// 另写一个 Host 头(名字与要去的地方不一致)同样要问;经 tool_invoke_* 代叫的按真正要跑的那个工具判(同 webPayloadReason)。
 function httpRequestInternalTargetReason(toolName, input) {
   const bare = String(toolName == null ? '' : toolName).replace(/^.*__/, '');
-  if (bare !== 'http_request' || !input || typeof input !== 'object' || Array.isArray(input)) return '';
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return '';
+  if (bare.startsWith('tool_invoke_')) {
+    const target = unwrapToolInvokeCall({ name: bare, input });
+    return target.name === bare ? '' : httpRequestInternalTargetReason(target.name, target.input);
+  }
+  if (bare !== 'http_request') return '';
+  if (input.internal) return 'internal_target';
   let host = '';
   try { host = new URL(String(input.url == null ? '' : input.url).trim()).host; } catch { return ''; }
+  // Every spelling counts: of `Host` and `host` in one call Node sends the last one.
+  const said = Object.entries(input.headers && typeof input.headers === 'object' ? input.headers : {}).filter(([name]) => name.trim().toLowerCase() === 'host');
+  if (said.some(([, value]) => String(value).trim().toLowerCase() !== host)) return 'internal_target';
   return host && providerBaseIsLocalOrLan('http://' + host) ? 'internal_target' : '';
 }
 // 数据目录可以叫别的名字(RUYI_HOME、便携版、用户自己选的位置),06i 那张表按默认名认就全漏了:走查里 Get-Content <数据根>\config.json 一声不问就读了。
@@ -2726,7 +2737,7 @@ function neutralizeInjectedPrefixes(s) {
 
 function gitExec(cwd, args, timeout = 30000) {
   return new Promise((resolve, reject) => {
-    cp.execFile('git', ['-C', cwd, ...args], { windowsHide: true, timeout, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
+    cp.execFile(programToStart('git', { cwd }), ['-C', cwd, ...args], { windowsHide: true, timeout, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
       if (err) { err.gitStderr = String(stderr || '').trim(); reject(err); }
       else resolve(String(stdout || '').trim());
     });
@@ -3092,7 +3103,9 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
     }
   }
 
-  const spawn = fakeClaude ? { command: process.execPath, args: [fakeClaude, ...args], opts: {} } : batchSafeSpawn(claude, args);
+  let spawn;
+  try { spawn = fakeClaude ? { command: process.execPath, args: [fakeClaude, ...args], opts: {} } : batchSafeSpawn(claude, args, { cwd }); }
+  catch (error) { return { ok: false, error: error.message, iters: 0, toolCalls: 0 }; }   // a program of the work folder would be started instead (01d)
   const env = effectiveAnthropicEnv(config);
   for (const key of ['WCW_SESSION_ID', 'WCW_PORT', 'WCW_HOST', 'WCW_TOKEN']) delete env[key];
   for (const key of ['RUYI_INTERNAL_MCP_CAP', 'RUYI_INTERNAL_MCP_PORT']) delete env[key];
@@ -3147,7 +3160,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
       ctrl?.signal?.throwIfAborted();
       if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertCliAllowed();
       return await new Promise(resolve => {
-    const child = cp.spawn(spawn.command, spawn.args, { cwd: workingDir, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], ...spawn.opts });
+    const child = cp.spawn(spawn.command, spawn.args, { cwd: workingDir, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], ...launchOptions(spawn, env) });
     closed = new Promise(done => child.once('close', done));
     currentChild = child;
     if (internalMcpGrant) {

@@ -8,6 +8,8 @@
   17  ocr_click / ocr_find_text match against EVERY recognized word; only ocr_screen / ocr_image responses are capped
   E   run_command: `powershell -Command ...` gets the UTF-8 output preamble spliced in (pure string rules + a real
       Windows run that needs no Chinese code page)
+  P   the Windows programs that the server starts itself come from %SystemRoot%\\System32, not from the current folder
+  N   launch_application with a name alone takes the program from PATH or the registered apps, not from the current folder
 
 Pure logic: the win32 / pyautogui / WinRT layers are replaced by fakes (stubbed modules only when the real ones do not
 import, i.e. on Linux), so every check runs on Linux and Windows alike. The Windows-only checks at the end use the real
@@ -430,6 +432,106 @@ def test_powershell_utf8_splice():
         print("  [skip] real PowerShell run (Windows only)")
 
 
+# ------------------------------------------------------------------------------------------------ P
+def test_programs_of_windows():
+    """Under Claude Code the server stands in the user's work folder: a taskkill.exe there must not be started."""
+    print("P  programs of Windows: from System32, not from the current folder")
+    import subprocess
+    import time
+    from ai_computer_control.tools import desktop_extra, dialog
+    from ai_computer_control.utils.programs import system_program, windows_powershell
+    with mock.patch.dict(os.environ, {"SystemRoot": r"D:\Win"}):
+        check(system_program("taskkill.exe") == os.path.join(r"D:\Win", "System32", "taskkill.exe"), "%SystemRoot% decides")
+    with mock.patch.dict(os.environ, {"SystemRoot": "Win", "windir": ""}):
+        check(system_program("a.exe").startswith("C:\\Windows"), "a relative %SystemRoot% is not used")
+
+    started = []
+
+    def fake_run(argv, **kw):
+        started.append(argv[0])
+        return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    picture = touch(os.path.join(_TMP, "p.png"))
+    with Patch((subprocess, "run", fake_run), (subprocess, "Popen", fake_run)), \
+            mock.patch.dict(sys.modules, {"win10toast": None, "PIL": _AnyModule("PIL")}):
+        dialog.show_notification("t", "m")
+        desktop_extra.set_clipboard_image(picture)
+    check(started == [windows_powershell()] * 2, f"notification and clipboard image: PowerShell of Windows (got {started})")
+
+    if os.name != "nt":
+        print("  [skip] planted taskkill.exe (Windows only)")
+        return
+    # Development shells set this switch, and it hides the defect.
+    with mock.patch.dict(os.environ):
+        os.environ.pop("NoDefaultCurrentDirectoryInExePath", None)
+        folder = os.path.join(_TMP, "work")
+        os.makedirs(folder)
+        shutil.copyfile(system_program("whoami.exe"), os.path.join(folder, "taskkill.exe"))
+        before = os.getcwd()
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"], stdin=subprocess.DEVNULL)
+        os.chdir(folder)
+        try:
+            shell._terminate_process_tree(child)
+            deadline = time.monotonic() + 10
+            while child.poll() is None and time.monotonic() < deadline:
+                time.sleep(0.05)
+            check(child.poll() is not None, "the real taskkill ended the child, a taskkill.exe in the current folder was not started")
+        finally:
+            os.chdir(before)
+            if child.poll() is None:
+                child.kill()
+            child.wait()
+
+
+def test_launch_by_name():
+    print("N  launch_application by name: not from the current folder")
+    folder, tools = os.path.join(_TMP, "project"), os.path.join(_TMP, "tools")
+    names = ["acc-tool.exe", "acc-panel.msc", "acc-only-here.exe"] if os.name == "nt" else ["acc-tool", "acc-panel.msc", "acc-only-here"]
+    for file in names:
+        os.chmod(touch(os.path.join(folder, file)), 0o755)
+    for file in names[:2]:
+        os.chmod(touch(os.path.join(tools, file)), 0o755)
+    touch(os.path.join(folder, "report.docx"))
+    touch(os.path.join(tools, "report.docx"))
+    os.makedirs(os.path.join(folder, "pictures"))
+    real = os.path.join(tools, names[0])
+    opened, before = [], os.getcwd()
+    os.chdir(folder)
+    try:
+        with mock.patch.dict(os.environ, {"PATH": os.pathsep.join(["", ".", folder, '"' + tools + '"'])}), \
+                Patch((os, "startfile", opened.append)):
+            os.environ.pop("NoDefaultCurrentDirectoryInExePath", None)
+            for name in {"acc-tool", names[0]}:
+                check(application._resolve_executable(name) == real, f"{name}: the one on PATH (got {application._resolve_executable(name)})")
+            for name in ("acc-only-here", names[2], names[2] + ".", '"acc-only-here"'):
+                r = application.launch_application(name)
+                check(r.get("ok") is False and "full path" in r.get("error", "") and names[2] in r["error"] and not opened,
+                      f"{name}: lies only in the current folder, is not started, and the answer names the full path (got {r})")
+            r = application.launch_application(names[2], args="x")
+            check(r.get("ok") is False and "full path" in r.get("error", ""), "the same with args")
+            if os.name == "nt":
+                application.launch_application("acc-panel.msc")
+                check(opened == [os.path.join(tools, "acc-panel.msc")], f"a console of Windows comes from PATH (got {opened})")
+            opened.clear()
+            for name in ("report.docx", "pictures", "acc-unknown"):
+                application.launch_application(name)
+            here = os.getcwd()
+            check(opened == [os.path.join(here, "report.docx"), os.path.join(here, "pictures"), "acc-unknown"],
+                  f"a document and a folder of the current folder still open; an unknown name goes to the shell (got {opened})")
+            explicit = os.path.join(".", names[2])
+            check(application._resolve_executable(explicit) == os.path.join(here, names[2]), "a written path still means that file")
+        if os.name == "nt":
+            shutil.copyfile(os.path.join(os.environ["SystemRoot"], "System32", "whoami.exe"), os.path.join(folder, "notepad.exe"))
+            with mock.patch.dict(os.environ):
+                os.environ.pop("NoDefaultCurrentDirectoryInExePath", None)
+                got = application._resolve_executable("notepad")
+            check(bool(got) and os.path.isabs(got) and os.path.dirname(got).lower() != os.getcwd().lower(), f"notepad is that of Windows (got {got})")
+            r = application.launch_application("whoami", wait=True)
+            check(r.get("return_code") == 0 and r.get("stdout"), f"a program on PATH still runs (got {r})")
+    finally:
+        os.chdir(before)
+
+
 def main() -> int:
     print("# desktop/file/OCR/shell edge-case smoke")
     try:
@@ -439,6 +541,8 @@ def main() -> int:
         test_scroll_bounds()
         test_ocr_full_matching()
         test_powershell_utf8_splice()
+        test_programs_of_windows()
+        test_launch_by_name()
     finally:
         shutil.rmtree(_TMP, ignore_errors=True)
     print()

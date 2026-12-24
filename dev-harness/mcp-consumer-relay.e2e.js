@@ -156,6 +156,10 @@ const bodyText = result => result?.result?.content?.[0]?.text || '';
   if(!Number.isFinite(overwritten.result?._meta?.turnSeq))throw Error('Actual overwrite did not return audit turn metadata');
   const overwriteRollback=await app.journalRollback(auditId, overwritten.result._meta.turnSeq);
   ok(overwriteRollback.ok&&fs.readFileSync(ownDestination, 'utf8') === 'BEFORE-CHECKPOINT', 'existing journal rollback restores exact overwrite bytes');
+  // Reads of a client run in its connection scope, its writes in the audit thread: what a write left behind can never be renewed by a read.
+  const reread=path.join(workspace,'changed-between.txt'), call=(name,args)=>a.send('tools/call',{name,arguments:{path:reread,...args}});
+  await call('file_write',{content:'FROM-CLIENT'}); fs.writeFileSync(reread,'FROM-SOMEBODY-ELSE'); const readAgain=await call('file_read',{}), writeAgain=await call('file_write',{content:'MERGED-BY-CLIENT'});
+  ok(bodyText(readAgain).includes('FROM-SOMEBODY-ELSE') && !writeAgain.result?.isError && fs.readFileSync(reread,'utf8')==='MERGED-BY-CLIENT', 'a client that read what somebody else changed in its file can write the file again');
   app.__eval('globalThis.__mcpAuditBusy={promise:Promise.resolve(),source:"test-ui",driverRunId:"fixture-ui",cancel(){}};recordSessionExecutionOwner(' + JSON.stringify(auditId) + ',globalThis.__mcpAuditBusy)');
   const busy = await a.send('tools/call', { name: 'file_write', arguments: { path: ownDestination, content: 'MUST-NOT-WRITE' } });
   ok(busy.result?.isError && fs.readFileSync(ownDestination, 'utf8') === 'BEFORE-CHECKPOINT', 'UI-owned audit thread refuses consumer write without superseding owner');

@@ -51,7 +51,7 @@ def _resolve_app_path(name: str) -> str | None:
             continue
         if val:
             val = os.path.expandvars(val.strip().strip('"'))
-            if os.path.isfile(val):
+            if os.path.isabs(val) and os.path.isfile(val):
                 return val
     return None
 
@@ -80,13 +80,85 @@ def _document_scheme(target: str) -> str:
     return "" if len(scheme) == 1 else scheme
 
 
+# Names that stand for a program although CreateProcess does not start them (services.msc, ncpa.cpl).
+_PROGRAM_LIKE_EXTS = {".msc", ".cpl", ".scr", ".pif", ".lnk"}
+
+
+def _is_bare_name(path: str) -> bool:
+    """A name alone (notepad, code.exe, report.docx): no folder, no drive, no URL scheme."""
+    return bool(path) and not any(ch in path for ch in "\\/:")
+
+
+def _extension(name: str) -> str:
+    # abspath first: Windows drops dots and spaces at the end of a file name.
+    return os.path.splitext(os.path.abspath(name))[1].lower()
+
+
+def _find_on_path(name: str) -> str | None:
+    """The file of that name in the absolute folders of PATH.
+
+    Under Claude Code this server stands in the user's work folder. shutil.which and CreateProcess look there first, so
+    a notepad.exe of an unpacked project would be started for "notepad". The current folder is left out here.
+    """
+    names = [name]
+    if os.name == "nt" and _extension(name) not in _program_exts():
+        names = [name + ext for ext in (".com", ".exe", ".bat", ".cmd")]   # python3.12 -> python3.12.exe
+    here = os.path.normcase(os.path.realpath(os.getcwd()))
+    for folder in os.environ.get("PATH", "").split(os.pathsep):
+        folder = folder.strip().strip('"')
+        if not os.path.isabs(folder) or (os.name == "nt" and not os.path.splitdrive(folder)[0]):
+            continue
+        if os.path.normcase(os.path.realpath(folder)) == here:
+            continue
+        for candidate in names:
+            file = os.path.join(folder, candidate)
+            if os.path.isfile(file) and (os.name == "nt" or os.access(file, os.X_OK)):
+                return file
+    return None
+
+
+def _program_exts() -> set[str]:
+    listed = os.environ.get("PATHEXT", "").lower().split(";") if os.name == "nt" else []
+    return {ext for ext in listed if ext.startswith(".")} | set(_EXECUTABLE_EXTS) | _PROGRAM_LIKE_EXTS
+
+
+def _target_of_bare_name(name: str) -> tuple[str, str]:
+    """What the default handler gets for a bare name that is no executable: (target, "") or ("", error).
+
+    A document or folder of the current folder is opened by its full path. A name that stands for a program is never
+    looked up there: the shell would start the file lying in the current folder.
+    """
+    here, ext, wanted = os.path.abspath(name), _extension(name), name.strip(' ."').lower()
+    if ext and ext not in _program_exts() and os.path.isfile(here):
+        return here, ""
+    if ext in _program_exts():
+        found = _find_on_path(name)
+        if found:
+            return found, ""
+    try:
+        lying = [entry for entry in os.listdir() if entry.lower() == wanted or entry.lower().startswith(wanted + ".")]
+    except OSError:
+        lying = []
+    if len(lying) == 1 and lying[0].lower() == wanted and os.path.isdir(here):
+        return here, ""
+    if lying:
+        return "", (f"'{name}' is not on PATH and not a registered app; a file of that name in the current folder is not "
+                    f"opened for a name alone. If you mean that file, pass its full path: {os.path.abspath(lying[0])}")
+    return name, ""
+
+
 def _resolve_executable(path: str) -> str | None:
     """Best-effort resolve `path` to a concrete executable file, or None if it isn't one.
 
     An existing file that is not an executable type (a document) resolves to None so the caller opens it with
-    its default handler instead of trying to execute it.
+    its default handler instead of trying to execute it. A bare name never means a file of the current folder.
     """
     import shutil
+    if _is_bare_name(path):
+        found = _find_on_path(path)
+        if found:
+            return found if _is_executable_file(found) else None
+        return _resolve_app_path(path)
     if os.path.isfile(path):
         return os.path.abspath(path) if _is_executable_file(path) else None
     found = shutil.which(path)
@@ -178,8 +250,11 @@ def launch_application(
 
     # Not a resolvable executable -> treat as a document/URL association (os.startfile).
     if exe is None:
+        target, problem = _target_of_bare_name(path) if _is_bare_name(path) else (path, "")
+        if problem:
+            return {"error": problem}
         if args:
-            if os.path.isfile(path):
+            if os.path.isfile(target):
                 return {"error": f"'{path}' is a document, not an executable: it opens with its default handler and "
                                  f"cannot take args. Drop args, or pass the program's own executable as path."}
             return {"error": f"could not resolve executable '{path}' (not a file, not on PATH, not a registered app). "
@@ -190,7 +265,7 @@ def launch_application(
             _scheme = _document_scheme(path)
             if _scheme and _scheme not in ("http", "https", "file"):
                 return {"error": "refused to open scheme " + repr(_scheme) + " via shell association; only http(s)/file and plain paths are allowed"}
-            os.startfile(path)  # raises FileNotFoundError on a bad path -> real error, not false success
+            os.startfile(target)  # raises FileNotFoundError on a bad path -> real error, not false success
         except Exception as e:  # noqa: BLE001
             return {"error": f"could not open '{path}': {type(e).__name__}: {e}"}
         return {

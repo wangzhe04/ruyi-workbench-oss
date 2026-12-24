@@ -66,6 +66,7 @@ function killFixture({ owner, desktop = true, platform = 'win32', args = ['-NoPr
     WorkDataMaintenanceHooks: owner?.hooks || {},
     DesktopLifetimeHooks: { environment },
     ownTreeKillCommand(pid) { commandRoots.push(pid); return args; },
+    programToStart: name => 'C:\\Windows\\' + name,   // 00c looks the program up; unit/program-start.test.js
     killPosixChildTree: pid => posixRoots.push(pid),
     cp: {
       spawn(...values) {
@@ -99,13 +100,13 @@ test('no-grant helper environment removes private control and Node diagnostics w
 test('ordinary Windows short/long fire-and-forget and POSIX cleanup keep their legacy behavior', () => {
   const short = killFixture({ desktop: false });
   short.kill(123);
-  assert.equal(short.calls[0][0], 'cmd.exe');
-  assert.deepEqual(plain(short.calls[0][1]), ['/d', '/s', '/c', '"start "" /b powershell.exe -NoProfile -EncodedCommand QUJD"']);
+  assert.equal(short.calls[0][0], 'C:\\Windows\\cmd.exe');
+  assert.deepEqual(plain(short.calls[0][1]), ['/d', '/s', '/c', '"start "" /b "C:\\Windows\\powershell.exe" -NoProfile -EncodedCommand QUJD"']);
   assert.deepEqual(plain(short.calls[0][2]), { windowsHide: true, stdio: 'ignore', windowsVerbatimArguments: true });
   assert.equal(short.children[0].unrefs, 1);
   const long = killFixture({ desktop: false, args: ['-EncodedCommand', 'A'.repeat(8000)] });
   long.kill(123);
-  assert.equal(long.calls[0][0], 'powershell.exe');
+  assert.equal(long.calls[0][0], 'C:\\Windows\\powershell.exe');
   assert.equal(long.calls[0][1], long.args);
   assert.deepEqual(plain(long.calls[0][2]), { windowsHide: true, stdio: 'ignore' });
   assert.equal(long.children[0].unrefs, 1);
@@ -123,7 +124,7 @@ test('closing Desktop cleanup tracks the direct original PowerShell, rejects fre
   assert.throws(() => owner.hooks.admitHelper(), { code: 'work_data.maintenance_busy' });
   fixture.kill(100);
   const helper = fixture.children[0];
-  assert.equal(fixture.calls[0][0], 'powershell.exe');
+  assert.equal(fixture.calls[0][0], 'C:\\Windows\\powershell.exe');
   assert.equal(fixture.calls[0][1], fixture.args, 'use the unchanged owned-tree command');
   assert.deepEqual(fixture.commandRoots, [100]);
   assert.deepEqual(plain(fixture.calls[0][2]), { windowsHide: true, stdio: 'ignore', env: { SAFE: 'kept' } });
@@ -218,5 +219,5 @@ test('missing close owner or synchronous Desktop spawn failure never starts untr
   const fixture = killFixture({ owner: { hooks: { trackChild() {} } }, spawnError: Error('synthetic spawn throw') });
   assert.throws(() => fixture.kill(100), /synthetic spawn throw/);
   assert.equal(fixture.calls.length, 1);
-  assert.equal(fixture.calls[0][0], 'powershell.exe');
+  assert.equal(fixture.calls[0][0], 'C:\\Windows\\powershell.exe');
 });

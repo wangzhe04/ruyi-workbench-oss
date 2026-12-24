@@ -114,7 +114,7 @@ test('links between notes: three at once are all kept, and none is lost to a rea
   const made = await Promise.all([link('l1', 'l2'), link('l2', 'l3'), link('l3', 'l4')]); assert.ok(made.every(row => row.ok)); assert.deepEqual(pairs().sort(), ['l1>l2', 'l2>l3', 'l3>l4']);
   hold(file); await refused(file, () => link('l1', 'l3')); await refused(file, () => api.confirmMemoryRelation(made[0].relation.id, PROJECT)); await refused(file, () => api.deleteMemoryRelation(made[0].relation.id, PROJECT)); release();
   const both = await Promise.all([api.confirmMemoryRelation(made[0].relation.id, PROJECT), api.deleteMemoryRelation(made[1].relation.id, PROJECT)]); assert.ok(both.every(row => row.ok));
-  assert.deepEqual(json(file).map(row => [row.from, row.confirmed]), [['l1', true], ['l3', false]]);
+  assert.deepEqual(json(file).map(row => [row.from, row.confirmed]).sort(), [['l1', true], ['l3', false]]);     // which of the three is stored first is open
   const damaged = read(file).replace(/\]\s*$/, ',]'); put(file, damaged); assert.equal((await link('l1', 'l4')).ok, true); assert.equal(read(file + '.corrupt'), damaged); assert.deepEqual(pairs(), ['l1>l4']);
 });
 

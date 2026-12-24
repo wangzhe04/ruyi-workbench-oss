@@ -27,7 +27,7 @@ test('离线包的 tools 目录里只有用户会用的那一个,少了就打包
     const wb = path.join(scratch, 'source'), stage = path.join(scratch, 'stage');
     fs.mkdirSync(path.join(wb, 'tools'), { recursive: true }); fs.mkdirSync(stage);
     fs.writeFileSync(path.join(wb, 'tools/developer-only.js'), 'must not ship');
-    for (const f of ['Motion-Studio.cmd', 'tools/motion-studio.js']) fs.copyFileSync(path.resolve(__dirname, '../../ruyi-workbench', f), path.join(wb, f));
+    for (const f of ['Motion-Studio.cmd', 'tools/motion-studio.js', 'tools/Manage-Overlay.ps1']) fs.copyFileSync(path.resolve(__dirname, '../../ruyi-workbench', f), path.join(wb, f));
     const packager = fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/tools/package-offline.ps1'), 'utf8');
     const copy = sliceBlock(packager, '# Only the tools that users start', '# Optional vendor payloads');
     assert.ok(copy.length > 100, 'slice contains the actual production packaging statements');
@@ -36,7 +36,7 @@ test('离线包的 tools 目录里只有用户会用的那一个,少了就打包
       env: { ...process.env, RUYI_TEST_PACKAGE_SOURCE: wb, RUYI_TEST_PACKAGE_STAGE: stage }, windowsHide: true, stdio: 'pipe',
     });
     stageTools();
-    assert.deepEqual(fs.readdirSync(path.join(stage, 'tools')), ['motion-studio.js']);
+    assert.deepEqual(fs.readdirSync(path.join(stage, 'tools')).sort(), ['Manage-Overlay.ps1', 'motion-studio.js']);
     fs.unlinkSync(path.join(wb, 'tools/motion-studio.js'));
     assert.throws(stageTools, 'packaging fails instead of silently omitting a missing tool');
   } finally { fs.rmSync(scratch, { recursive: true, force: true }); }

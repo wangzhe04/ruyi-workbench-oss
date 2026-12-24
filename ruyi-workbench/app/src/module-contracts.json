@@ -141,6 +141,7 @@
         "installRegistryPath",
         "isDirectServeInvocation",
         "isPkg",
+        "isSourceCheckout",
         "json",
         "localTurnTimeParts",
         "lstatOrNull",
@@ -170,7 +171,6 @@
         "safeJsonParse",
         "samePathEntry",
         "samePathKey",
-        "spawnDetachedChecked",
         "text",
         "tildePath",
         "usageColsSessionIds",
@@ -270,6 +270,27 @@
       "requires": []
     },
     {
+      "file": "00c-program-start.js",
+      "layer": "bootstrap",
+      "provides": [
+        "commandInterpreter",
+        "foldersOfConnector",
+        "inWorkFolder",
+        "launcherTarget",
+        "missingProgram",
+        "ofWorkFolder",
+        "passedOver",
+        "programFolders",
+        "programToStart",
+        "programsOfRuyi",
+        "spawnDetachedChecked",
+        "takenFromStartFolder",
+        "workFolders",
+        "workFoldersOfSettings"
+      ],
+      "requires": []
+    },
+    {
       "file": "01b-route-auth.js",
       "layer": "foundation",
       "provides": [
@@ -335,16 +356,48 @@
         "CMD_LINE_SAFE_BUDGET",
         "CMD_TEXT_VALUE_FLAGS",
         "DIRECT_SPAWN_LINE_BUDGET",
+        "batchCommandLine",
         "batchSafeSpawn",
         "cmdLineBudgetFor",
         "cmdLineBudgetSeam",
         "isBatchLauncher",
+        "launchOptions",
         "neutralizeCmdMetaChars",
         "neutralizeCmdTextArgs",
         "quoteWinArg",
-        "spawnCmdLineLength"
+        "spawnCmdLineLength",
+        "startsBatchFile"
       ],
-      "requires": []
+      "requires": [
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "commandInterpreter",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "launcherTarget",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "programToStart",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "takenFromStartFolder",
+          "kinds": [
+            "call"
+          ]
+        }
+      ]
     },
     {
       "file": "01e-permission-modes.js",
@@ -570,6 +623,7 @@
         "desktopMcpInstalledEnv",
         "desktopMcpInstalledPickOptions",
         "desktopMcpPolicyEnv",
+        "desktopMcpProductRoots",
         "desktopMcpRepoEnv",
         "desktopMcpRootPlan",
         "desktopMcpWarmInFlight",
@@ -715,6 +769,20 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "appRoot",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "BUNDLED_PYTHON_RUNTIME",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "CONFIG_SCHEMA",
           "kinds": [
             "read"
@@ -806,6 +874,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "isSourceCheckout",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "MAX_BODY_BYTES",
           "kinds": [
             "read"
@@ -849,6 +924,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "RUYI_EVENTS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "RUYI_VENDOR_BIN_ON_PATH",
           "kinds": [
             "read"
           ]
@@ -967,6 +1049,41 @@
           ]
         },
         {
+          "provider": "00c-program-start.js",
+          "symbol": "foldersOfConnector",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "programFolders",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "programsOfRuyi",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "programToStart",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "workFoldersOfSettings",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "01b-route-auth.js",
           "symbol": "ROUTE_AUTH",
           "kinds": [
@@ -983,6 +1100,20 @@
         {
           "provider": "01d-win-cmdline.js",
           "symbol": "isBatchLauncher",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01d-win-cmdline.js",
+          "symbol": "launchOptions",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01d-win-cmdline.js",
+          "symbol": "startsBatchFile",
           "kinds": [
             "call"
           ]
@@ -2059,6 +2190,8 @@
         "JOURNAL_REVERT_LOG_MAX",
         "JOURNAL_REVERT_PATHS_MAX",
         "JOURNAL_SWEEP_BACKOFF_MS",
+        "JOURNAL_YOUNG_MAX_BYTES",
+        "JOURNAL_YOUNG_MS",
         "LOOKING_TOOLS",
         "MISSIONS_DIR_NAME",
         "MISSION_CHANGE_TYPES",
@@ -2483,6 +2616,8 @@
         "sessionScratchpadChains",
         "sessionScratchpadPath",
         "sessionScratchpadStore",
+        "sessionShortEnd",
+        "sessionShortHistoryCursor",
         "sessionStampSchedulerTurn",
         "sessionTextPrefix",
         "sessionTitleOverrides",
@@ -3298,6 +3433,7 @@
         "CLI_WRITE_TOOLS",
         "CODE_EDITOR_ASSOCIATION_EXTS",
         "CODE_EDITOR_KINDS",
+        "COMPONENT_SCRIPT",
         "EXTERNAL_DIFF_CACHE_TTL_MS",
         "GITCLI_CACHE_MS",
         "OFFICE_WRITER_LIB_RE",
@@ -3350,6 +3486,8 @@
         "cleanupExternalDiffCache",
         "cliWriteTarget",
         "codeEditorLabel",
+        "componentPlaces",
+        "componentProgramOf",
         "componentResultOf",
         "consumerCeilingRoots",
         "consumerFileCeiling",
@@ -3408,8 +3546,10 @@
         "probeGitCliAsync",
         "programRoots",
         "providerIsLocal",
+        "readComponentPlaces",
         "readFilePreview",
         "readdirTimed",
+        "realPathOrSame",
         "realUncWorkspaceRoots",
         "realpathForContainment",
         "remoteUncDenial",
@@ -3512,7 +3652,7 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "isPkg",
+          "symbol": "isSourceCheckout",
           "kinds": [
             "call"
           ]
@@ -3561,13 +3701,6 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "spawnDetachedChecked",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
           "symbol": "URL",
           "kinds": [
             "call"
@@ -3578,6 +3711,20 @@
           "symbol": "WorkDataRootHooks",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "programToStart",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "spawnDetachedChecked",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -3603,7 +3750,14 @@
         },
         {
           "provider": "01d-win-cmdline.js",
-          "symbol": "isBatchLauncher",
+          "symbol": "launchOptions",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01d-win-cmdline.js",
+          "symbol": "startsBatchFile",
           "kinds": [
             "call"
           ]
@@ -3758,6 +3912,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "sanitizeServerId",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "scanToolboxComponents",
           "kinds": [
             "call"
           ]
@@ -4050,6 +4211,7 @@
         "mcpStartupRpcMs",
         "mcpToolAllowed",
         "mcpUnlessStopped",
+        "missingConnectorProgram",
         "mutateMcpConnector",
         "nativeClaudeAgentResultInfo",
         "normalizeMcpToolResult",
@@ -4064,6 +4226,7 @@
         "parseClaudeTaskNotification",
         "parseKimiStreamJsonEvent",
         "parseMcpConfigFile",
+        "passedOverByConnector",
         "pendingAuditLogFailure",
         "pendingPermissions",
         "pendingPlans",
@@ -4338,6 +4501,34 @@
           ]
         },
         {
+          "provider": "00c-program-start.js",
+          "symbol": "foldersOfConnector",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "missingProgram",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "passedOver",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "programToStart",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "01-config.js",
           "symbol": "atomicWriteJson",
           "kinds": [
@@ -4452,6 +4643,13 @@
         {
           "provider": "01d-win-cmdline.js",
           "symbol": "batchSafeSpawn",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01d-win-cmdline.js",
+          "symbol": "launchOptions",
           "kinds": [
             "call"
           ]
@@ -4655,7 +4853,21 @@
           ]
         },
         {
-          "provider": "00-boot.js",
+          "provider": "00c-program-start.js",
+          "symbol": "commandInterpreter",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "programToStart",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
           "symbol": "spawnDetachedChecked",
           "kinds": [
             "read"
@@ -4666,6 +4878,13 @@
           "symbol": "batchSafeSpawn",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "01d-win-cmdline.js",
+          "symbol": "launchOptions",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -4684,6 +4903,8 @@
         "TOOLBOX_CONFIRM_TIMEOUT_MS",
         "TOOLBOX_HEALTH_DEADLINE_MS",
         "TOOLBOX_HEALTH_POLL_MS",
+        "TOOLBOX_OWNER_SCRIPT",
+        "TOOLBOX_OWNER_TIMEOUT_MS",
         "TOOLBOX_PROBE_TIMEOUT_MS",
         "TOOLBOX_REPLY_MAX",
         "TOOLBOX_STDERR_TAIL",
@@ -4695,6 +4916,7 @@
         "stopToolboxService",
         "syncToolboxProviders",
         "toolboxAsk",
+        "toolboxAssertAnswering",
         "toolboxChildAlive",
         "toolboxDesiredProviders",
         "toolboxEntry",
@@ -4703,6 +4925,8 @@
         "toolboxKillTree",
         "toolboxListenOnce",
         "toolboxLocalRecipient",
+        "toolboxOwnListener",
+        "toolboxPidAlive",
         "toolboxPortFree",
         "toolboxProbe",
         "toolboxProgram",
@@ -4714,7 +4938,8 @@
         "toolboxStatusView",
         "toolboxStaysHere",
         "toolboxUnloadForProvider",
-        "toolboxUnloadTargets"
+        "toolboxUnloadTargets",
+        "toolboxWatchAdopted"
       ],
       "requires": [
         {
@@ -7132,6 +7357,13 @@
         },
         {
           "provider": "01d-win-cmdline.js",
+          "symbol": "launchOptions",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01d-win-cmdline.js",
           "symbol": "quoteWinArg",
           "kinds": [
             "call"
@@ -8219,6 +8451,20 @@
           ]
         },
         {
+          "provider": "00c-program-start.js",
+          "symbol": "inWorkFolder",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "programToStart",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "01-config.js",
           "symbol": "agentCliLauncherUsable",
           "kinds": [
@@ -8263,6 +8509,13 @@
         {
           "provider": "01-config.js",
           "symbol": "syncMcpServersToKimi",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01d-win-cmdline.js",
+          "symbol": "launchOptions",
           "kinds": [
             "call"
           ]
@@ -9162,6 +9415,13 @@
           "symbol": "RUYI_MCP_CLI_TOOL_PREFIX",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "programToStart",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -11134,6 +11394,8 @@
         "BRIEF_LEASE_WAIT_MAX_MS",
         "BRIEF_LEASE_WAIT_MS",
         "DEFAULT_RESOURCE_LEASE_TIMEOUT_MS",
+        "NATIVE_READERS_MAX",
+        "NATIVE_READ_FILES_MAX",
         "RESOURCE_LEASE_TIMEOUT_MS",
         "WORKSPACE_FREE_NATIVE_TOOLS",
         "acquireBriefLease",
@@ -11156,6 +11418,11 @@
         "joinSharedWorkspaceWrites",
         "liveAgentWorkspaces",
         "markReadsPastCommand",
+        "nativeReadChanged",
+        "nativeReadKey",
+        "nativeReadStamp",
+        "nativeReadStampOf",
+        "nativeReadStamps",
         "nodeScriptReadFiles",
         "normalizeAgentResource",
         "normalizeAgentResources",
@@ -11169,6 +11436,7 @@
         "refusedLeases",
         "releaseResourceLease",
         "remapAgentResources",
+        "rememberNativeRead",
         "resourceBlockers",
         "resourceLeases",
         "resourcePathContains",
@@ -12132,6 +12400,13 @@
           ]
         },
         {
+          "provider": "00c-program-start.js",
+          "symbol": "programToStart",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "01-config.js",
           "symbol": "atomicWriteJson",
           "kinds": [
@@ -12254,6 +12529,13 @@
         {
           "provider": "01d-win-cmdline.js",
           "symbol": "cmdLineBudgetFor",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01d-win-cmdline.js",
+          "symbol": "launchOptions",
           "kinds": [
             "call"
           ]
@@ -19582,6 +19864,7 @@
         "isBinaryReadPath",
         "isHighSurrogate",
         "isLowSurrogate",
+        "isPrivateAddress",
         "isPrivateIpv4",
         "isStrictUtf8",
         "judgeSecretValue",
@@ -19605,6 +19888,7 @@
         "patternMayMatchNonAscii",
         "peekRgProbe",
         "persistBackgroundJob",
+        "pinnedLookup",
         "powershellMissingOr",
         "powershellUnavailable",
         "privacyProfileSamples",
@@ -19874,6 +20158,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "SubWorkspaceHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "URL",
           "kinds": [
             "call",
@@ -19899,6 +20190,27 @@
           "symbol": "zlib",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "ofWorkFolder",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "programFolders",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "programToStart",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -20211,6 +20523,13 @@
           "kinds": [
             "read"
           ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "programToStart",
+          "kinds": [
+            "call"
+          ]
         }
       ]
     },
@@ -20233,6 +20552,27 @@
           "symbol": "MediaImageHooks",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "ofWorkFolder",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "programFolders",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "workFolders",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -20429,6 +20769,7 @@
         "EXEC_CACHE_ENTRY_MAX_BYTES",
         "EXEC_CACHE_MAX_SESSIONS",
         "EXEC_CACHE_WHITELIST",
+        "FAKE_IP",
         "FILE_BATCH_CHUNK",
         "FILE_BATCH_CHUNK_BYTES",
         "FILE_DELETE_UNASKED_MODES",
@@ -20441,6 +20782,7 @@
         "FILE_READ_CHAR_MAX",
         "FILE_READ_JSON_BUDGET",
         "FILE_READ_LINE_DEFAULT",
+        "FILE_READ_OPTION_ERRORS",
         "FILE_TOOL_HANDLERS",
         "INTEGRATION_TOOL_HANDLERS",
         "LAUNCH_MODE",
@@ -20454,6 +20796,7 @@
         "PLAYBOOK_READ_TEXT_MAX",
         "PLAYBOOK_TOOL_ROWS_MAX",
         "PRIVACY_LOCAL_TOOL_ADAPTERS",
+        "PROXIED_LOOKUP_WAIT_MS",
         "SCRATCHPAD_WRITE_NOTE",
         "SCREENSHOT_EMBED_MAX_BYTES",
         "SEARCH_DOCUMENTS_MAX",
@@ -20477,6 +20820,7 @@
         "accCpCategory",
         "accCpName",
         "adaptiveSessionOptions",
+        "addressOfThisComputer",
         "agentToolLoopback",
         "attachScreenshotImage",
         "binaryFormatHead",
@@ -20512,6 +20856,7 @@
         "fileBatchCheckpoints",
         "fileDeleteLiveTurnMode",
         "fileDeleteNotUndoableRefusal",
+        "fileDeleteTooMuchRefusal",
         "fileDeleteUnaskedMode",
         "fileMoveSameFileKind",
         "fileOverwriteNotUndoableRefusal",
@@ -20532,10 +20877,13 @@
         "foldLookalikes",
         "guardedWalkRoot",
         "hasTextLineBreak",
+        "httpRequestAddresses",
+        "httpRequestOwnServer",
         "httpRequestTargetsWorkbench",
         "invalidNameFailure",
         "invokeAdaptiveMcpTool",
         "isControlPlaneToolName",
+        "isWorkbenchPort",
         "journalCheckpointWarn",
         "jsonSchemaCoerceObject",
         "jsonSchemaCoerceValue",
@@ -20548,6 +20896,7 @@
         "motionSemanticRetrieval",
         "naClassify",
         "naIsCjkish",
+        "nativeReaderOf",
         "nearestGitignore",
         "normalizeTextLineEndings",
         "observationRecallError",
@@ -20593,6 +20942,7 @@
         "verifyManifest",
         "withFileToolWriteLock",
         "withNativeFileChange",
+        "withPassedOverPython",
         "withToolArgsGuide",
         "workbenchMemoryReadLoopback",
         "writeSkillImportRecord"
@@ -20768,13 +21118,6 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "spawnDetachedChecked",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
           "symbol": "TOOL_TIER_RANK",
           "kinds": [
             "read"
@@ -20783,6 +21126,34 @@
         {
           "provider": "00-boot.js",
           "symbol": "URL",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "inWorkFolder",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "passedOver",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "programToStart",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "spawnDetachedChecked",
           "kinds": [
             "call"
           ]
@@ -20838,6 +21209,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "desktopMcpProductRoots",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "ensureDesktopMcpWarm",
           "kinds": [
             "call"
@@ -20848,6 +21226,13 @@
           "symbol": "externalServerJs",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "isDesktopMcpRepo",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -20933,6 +21318,13 @@
           "symbol": "bridgedWriteRelativePathArg",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "JOURNAL_GLOBAL_MAX_BYTES",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -21480,6 +21872,13 @@
         },
         {
           "provider": "04h-provider-http.js",
+          "symbol": "providerBaseIsLocalOrLan",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04h-provider-http.js",
           "symbol": "providerBaseWithV1",
           "kinds": [
             "call"
@@ -21648,6 +22047,27 @@
         },
         {
           "provider": "06g-resource-leases.js",
+          "symbol": "nativeReadChanged",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06g-resource-leases.js",
+          "symbol": "nativeReadStamp",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06g-resource-leases.js",
+          "symbol": "nativeReadStampOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06g-resource-leases.js",
           "symbol": "nodeScriptReadFiles",
           "kinds": [
             "call"
@@ -21656,6 +22076,13 @@
         {
           "provider": "06g-resource-leases.js",
           "symbol": "noteReadPastCommand",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06g-resource-leases.js",
+          "symbol": "rememberNativeRead",
           "kinds": [
             "call"
           ]
@@ -22133,6 +22560,13 @@
         },
         {
           "provider": "11-native-tools.js",
+          "symbol": "isPrivateAddress",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "11-native-tools.js",
           "symbol": "levenshtein",
           "kinds": [
             "call",
@@ -22482,6 +22916,7 @@
         "SUBWS_SHOWING_TOOLS",
         "SUBWS_TEXT_KEYS",
         "SUBWS_TREE_DELETE",
+        "SUBWS_UNFILTERED",
         "SUBWS_WHY",
         "subwsAct",
         "subwsActing",
@@ -22498,6 +22933,8 @@
         "subwsCollect",
         "subwsCommandRefusal",
         "subwsCommandTexts",
+        "subwsCommon",
+        "subwsCopies",
         "subwsCopyExact",
         "subwsCopyIndex",
         "subwsCount",
@@ -22520,8 +22957,11 @@
         "subwsGit",
         "subwsGitCalls",
         "subwsGitEol",
+        "subwsGitFile",
         "subwsGitRefusal",
         "subwsGitRestore",
+        "subwsGitState",
+        "subwsGitStateError",
         "subwsGitVersion",
         "subwsHash",
         "subwsHelper",
@@ -22565,6 +23005,7 @@
         "subwsPlaceOf",
         "subwsPlain",
         "subwsPrepareOps",
+        "subwsProjectFilters",
         "subwsRandom",
         "subwsRebuilt",
         "subwsRecord",
@@ -22587,6 +23028,7 @@
         "subwsShort",
         "subwsShowState",
         "subwsSlash",
+        "subwsSmall",
         "subwsSnapshot",
         "subwsStamp",
         "subwsState",
@@ -22705,6 +23147,13 @@
           "symbol": "text",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "programToStart",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -23447,13 +23896,6 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "spawnDetachedChecked",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
           "symbol": "SubWorkspaceHooks",
           "kinds": [
             "read"
@@ -23527,6 +23969,13 @@
           "symbol": "RUYI_MCP_SERVER_ID",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "spawnDetachedChecked",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -23827,6 +24276,13 @@
         {
           "provider": "01c-runtime-flags.js",
           "symbol": "observationRecallEnabled",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01d-win-cmdline.js",
+          "symbol": "launchOptions",
           "kinds": [
             "call"
           ]
@@ -25869,16 +26325,24 @@
         "OVERLAY_PS1",
         "OVERLAY_PS1_TIMEOUT",
         "OVERLAY_TOOL_DIR",
-        "cacheOverlayPs1",
         "extractOverlayZip",
         "findOverlayRoot",
         "handleOverlayApiRoutes",
+        "overlayToolMissing",
+        "overlayZipSha256",
         "readOverlayStatusDirect",
         "runOverlayPs1",
         "stripBom",
         "tryParseJson"
       ],
       "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "apiFailure",
+          "kinds": [
+            "call"
+          ]
+        },
         {
           "provider": "00-boot.js",
           "symbol": "cp",
@@ -25940,6 +26404,13 @@
           "symbol": "path",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "programToStart",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -36213,6 +36684,7 @@
         "MIGRATION_CENSUS_BUDGET",
         "MIGRATION_CENSUS_LIMITS",
         "MIGRATION_LOG_SCHEMA",
+        "MIGRATION_PACKAGE_FILES",
         "MIGRATION_SIZE_BUDGET_MS",
         "MIGRATION_SIZE_FILE_CAP",
         "MIGRATION_SIZE_TTL_MS",
@@ -36284,9 +36756,11 @@
         "migrationFileHash",
         "migrationFileHashCache",
         "migrationFinishPlainHistory",
+        "migrationForeignInPackage",
         "migrationForgetPackage",
         "migrationGetAt",
         "migrationGetField",
+        "migrationHasRecycleBin",
         "migrationHash",
         "migrationImportMcp",
         "migrationLastLogTime",
@@ -36598,6 +37072,27 @@
           ]
         },
         {
+          "provider": "02-session-store.js",
+          "symbol": "listSessions",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "PrivacyRecipientHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "PROGRAM_FOLDERS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "04-desktop-shell.js",
           "symbol": "DesktopShell",
           "kinds": [
@@ -36620,6 +37115,13 @@
         },
         {
           "provider": "04-permission-runtime.js",
+          "symbol": "componentWorkRoot",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
           "symbol": "logEvent",
           "kinds": [
             "call"
@@ -36635,6 +37137,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "safeUrlForDisplay",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "toolboxComponentsDir",
           "kinds": [
             "call"
           ]
@@ -41412,13 +41921,6 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "spawnDetachedChecked",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
           "symbol": "ThreadWorkspace",
           "kinds": [
             "read"
@@ -41455,6 +41957,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "WorkDataRootHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "spawnDetachedChecked",
           "kinds": [
             "read"
           ]

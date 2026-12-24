@@ -1157,7 +1157,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
       const displayPath = target && pathWithinRoot(target, workingDir)
         ? workspaceChangeDisplayPath(path.relative(workingDir, target).split(path.sep).join('/')) : '';
       const file = displayPath && displayPath !== '[protected path]' ? `（${displayPath}）` : '';
-      const conflict = peerConflict ? '同组代理已更新目标文件' : '要替换的原文与文件当前内容不符';
+      const conflict = peerConflict ? '目标文件在读取之后又被改过（同组代理，或用户自己保存的）' : '要替换的原文与文件当前内容不符';
       const error = errorClass === 'workspace_file_conflict'
         ? `文件修改冲突${file}：${conflict}，请重新读取并合并修改后重试。`
         : result.code === 'tool_tier_exceeded' ? `权限拒绝${file}：${result.error}`
@@ -1498,7 +1498,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
             recheckAfterWait(tc, ntier, args, state);
             shared.begin();
             // 代理模式 v2:把节点的 abort 信号交给工具 —— 显式停止(后台任务条/stop 动作)能中断在跑的长命令,而不是等它自然结束。
-            result = await toolCall(tc.name, args, preparedToolMedia.bind({ resourceLease: toolLease, rlinkDenied, sessionId: parentSession.id, turnSeq: parentSession.turnSeq, session: place.session, config, provider, execution, workingDir: place.dir, projectDir: place.project, effectivePermissionMode: state.mode, signal: ctrl && ctrl.signal, workspaceFiles, workspaceScope, textReadMax, contextWindow }));
+            result = await toolCall(tc.name, args, preparedToolMedia.bind({ resourceLease: toolLease, rlinkDenied, sessionId: parentSession.id, turnSeq: parentSession.turnSeq, session: place.session, config, provider, execution, workingDir: place.dir, projectDir: place.project, effectivePermissionMode: state.mode, signal: ctrl && ctrl.signal, workspaceFiles, workspaceScope, fileReader: subagentId || agentKey, textReadMax, contextWindow }));
           }
           catch (e) { result = toolFailureResult(e); } // 审计 N5:未知工具附 did-you-mean(N4 的命令/桌面开关由 toolCall 按 ctx.config 拒绝)
           finally { stopToolBeat(); releaseResourceLease(toolLease); if (shared) result = shared.leave(result); }

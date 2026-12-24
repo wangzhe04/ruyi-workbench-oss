@@ -310,6 +310,8 @@ foreach ($file in @('gemma2-provider.cjs','gemma2-profile-validation.cjs','gemma
 New-Item -ItemType Directory -Force -Path (Join-Path $stage "tools") | Out-Null
 Copy-Item -LiteralPath (Join-Path $root "Motion-Studio.cmd") -Destination (Join-Path $stage "Motion-Studio.cmd") -Force
 Copy-Item -LiteralPath (Join-Path $root "tools\motion-studio.js") -Destination (Join-Path $stage "tools\motion-studio.js") -Force
+# The update center (app/src/13c) starts this copy only, never the one inside an update ZIP.
+Copy-Item -LiteralPath (Join-Path $root "tools\Manage-Overlay.ps1") -Destination (Join-Path $stage "tools\Manage-Overlay.ps1") -Force
 
 # Optional vendor payloads. The whole app/ tree copy above already carries them for EVERY variant
 # (slim and full alike); this block only checks and reports:

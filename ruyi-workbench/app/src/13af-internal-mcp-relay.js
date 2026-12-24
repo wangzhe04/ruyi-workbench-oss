@@ -293,7 +293,7 @@ const InternalMcpRelay = (() => {
           const session = current(grant);
           ctx = { config, session, sessionId: grant.sessionId, turnSeq: session.turnSeq,
             workingDir: grant.nodeContext?.workingDir || session.cwd, signal: controller.signal, mainTurn: false,
-            memoryLiveRead: true, memoryReadOwner: () => { try { check(); return true; } catch { return false; } } };
+            ...(grant.nodeContext ? { fileReader: grant.tokenHash.toString('hex') } : {}), memoryLiveRead: true, memoryReadOwner: () => { try { check(); return true; } catch { return false; } } };
           if (!grant.nodeContext && msg?.method === 'tools/call') {
             ctx.workspaceFiles = ThreadWorkspace.fileReceipts(await ThreadWorkspace.membership(session, ctx.workingDir));
             check();

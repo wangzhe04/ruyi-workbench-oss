@@ -61,12 +61,13 @@ async function ensureKimiServer(config) {
     const driver = selectedAgentCli({ ...config, agentCliType: 'kimi' });
     if (!driver.path || !(await agentCliLauncherUsable(driver.path))) throw new Error('未检测到 Kimi Code CLI');   // 异步 + 记忆,超时不算缺失(见 01 agentCliLauncherUsable)
     const port = await freeLoopbackPort();
-    const launch = prepareAgentCliSpawn('kimi', driver.path, ['web', '--port', String(port), '--no-open', '--log-level', 'warn']);
+    const cwd = normalizeCwd(config.defaultWorkspace, os.homedir());
+    const launch = prepareAgentCliSpawn('kimi', driver.path, ['web', '--port', String(port), '--no-open', '--log-level', 'warn'], { cwd });
     if(kimiServerClosing)throw Error('desktop_lifetime.closing');
     if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.admitHelper)WorkDataMaintenanceHooks.admitHelper();
     const child = cp.spawn(launch.command, launch.args, {
-      cwd: normalizeCwd(config.defaultWorkspace, os.homedir()), env: process.env,
-      windowsHide: true, stdio: ['ignore', 'ignore', 'ignore'], ...launch.opts,
+      cwd, env: process.env,
+      windowsHide: true, stdio: ['ignore', 'ignore', 'ignore'], ...launchOptions(launch),
     });
     if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.trackChild)WorkDataMaintenanceHooks.trackChild(child);
     kimiChildCloses.set(child,new Promise((resolve,reject)=>{
@@ -1702,7 +1703,7 @@ async function handleKimiAcpTerminalCreate(params, context, requestMeta) {
   }
   const outputByteLimit = Math.min(8 * 1024 * 1024, Math.max(4096, Number(params.outputByteLimit) || 1024 * 1024));
   const terminalId = makeId('kimi_terminal');
-  const spawnCommand = nativeBashWrapper ? nativeBashWrapper.canonicalExecutable : command;
+  const spawnCommand = nativeBashWrapper ? nativeBashWrapper.canonicalExecutable : inWorkFolder(context.session.cwd, () => programToStart(command, { cwd, env, written: true }));
   const spawnArgs = nativeBashWrapper ? nativeBashWrapper.argv : args;
   let child;
   try {
@@ -1805,7 +1806,7 @@ async function handleKimiAcpFsRequest(method, params, context) {
   }
   await ensureKimiAcpOperationPermission(context, 'write', { path: guard.absPath });
   const result = await toolCall('file_write', { path: guard.absPath, content, createDirs: true }, {
-    session: context.session, config: context.config, workingDir: context.session.cwd,
+    session: context.session, config: context.config, workingDir: context.session.cwd, fileReader: null,   // 它用自己的方式读文件(上面的 fs/read_text_file)
   });
   if (!result || result.ok === false) throw kimiAcpRequestError(-32000, result && result.error || 'File write failed');
   return {};
@@ -2251,8 +2252,8 @@ function friendlyKimiAcpError(error) {
   return raw;
 }
 
-function prepareKimiAcpSpawn(command) {
-  const base = prepareAgentCliSpawn('kimi', command, ['acp']);
+function prepareKimiAcpSpawn(command, at) {
+  const base = prepareAgentCliSpawn('kimi', command, ['acp'], at);
   const entry = String(base.args && base.args[0] || '');
   const register = path.join(externalRoot(), 'resources', 'kimi-acp-compat-register.mjs');
   // Only direct npm-package launches can use Node's ESM loader. Native Kimi executables retain their
@@ -2325,7 +2326,7 @@ async function runKimiAcpTurnPrepared(context) {
   Object.assign(env, InternalMcpHooks.launchEnv(internalMcpGrant));
   if (config.includeWorkbenchMcp) await syncMcpServersToKimi(config);
   else for (const key of ['WCW_SESSION_ID', 'WCW_PORT', 'WCW_HOST', 'WCW_TOKEN', 'RUYI_INTERNAL_MCP_CAP', 'RUYI_INTERNAL_MCP_PORT']) delete env[key];
-  const spawn = prepareKimiAcpSpawn(claude);
+  const spawn = prepareKimiAcpSpawn(claude, { cwd: workingDir, env });
   if (spawn.kimiAcpCompat) env.RUYI_KIMI_ACP_COMPAT = '1';
   const cwdWarn = cwdWarning(workingDir);
   const state = {
@@ -2520,7 +2521,7 @@ async function runKimiAcpTurnPrepared(context) {
     if (activeChildren.has(session.id)) stopSession(session.id, 'superseded');
     if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.admitHelper)WorkDataMaintenanceHooks.admitHelper();
     if (spawnFence) SessionExecutionHooks.assertDispatch(executionOwner, spawnFence);
-    child = cp.spawn(spawn.command, spawn.args, { cwd: workingDir, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], ...spawn.opts });
+    child = cp.spawn(spawn.command, spawn.args, { cwd: workingDir, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], ...launchOptions(spawn, env) });
     if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.trackChild)WorkDataMaintenanceHooks.trackChild(child);
     reg = {
       child, pid: child.pid, exited: false, pausePending: false, state: 'running', startedAt: Date.now(),

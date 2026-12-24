@@ -708,20 +708,65 @@ function isAutoLoadedLaunchConfigPath(p) {
 }
 // The folder a release was unpacked to. Ruyi runs these files as the user at the next start, and the folder may lie inside the workspace
 // (%USERPROFILE%\RuyiApp in the user folder). Meant are the folders of a package (tools/package-offline.ps1) and files that can run or be
-// loaded directly in it. A folder of the user in there, a document and the data folder stay open. Only a release brings node.exe or is
-// one exe: in a checkout of the source the program is the project itself.
+// loaded directly in it. A folder of the user in there, a document and the data folder stay open. In a checkout of the source
+// (00 isSourceCheckout, the same sign as for the desktop component) the program is the project itself.
 const PROGRAM_FOLDERS = Object.freeze(['app', 'components', 'config', 'converter', 'docs', 'mcp', 'resources', 'runtime', 'semantic-runtime', 'tools', '.overlay-backups']);
 let programRoots = null;
 function isProgramFilePath(p) {
   if (!programRoots) {
     const root = path.resolve(externalRoot());
-    programRoots = isPkg() || fs.existsSync(path.join(root, 'runtime', 'node', 'node.exe')) ? [root] : [];
+    programRoots = isSourceCheckout() ? [] : [root];
     try { if (programRoots.length) programRoots.push(fs.realpathSync.native(root)); } catch { /* the plain path has to do */ }
   }
   const root = p ? programRoots.find(at => pathWithinRoot(p, at)) : '';
   if (!root || [dataRoot(), _dataRootReal].some(at => at && at !== root && pathWithinRoot(p, at))) return false;
   const parts = path.relative(root, p).split(path.sep), first = parts[0].replace(/:.*$/, '').replace(/[. ]+$/, '');   // as in isSensitiveDataPath
   return PROGRAM_FOLDERS.includes((first || parts[0]).toLowerCase()) || parts.length === 1 && (!first || /\.(?:exe|dll|com|cmd|bat|ps1|psm1|vbs|m?js|cjs|json|node|lnk|config|manifest|local|ini|pyd?|pth)$/i.test(first));
+}
+// What a registered component is started from. Its registration names it, and Ruyi runs it at the next start: the program, the script files
+// among its arguments (or a module after -m), and the working folder if one of these lies in it. A registration may also name python.exe
+// of the system or a folder the person works in. So a working folder that holds the user folder is no program folder, a folder listed as
+// a workspace stays open, and so does the component for a thread at its source: in the component's own folder, or in the checkout it
+// belongs to (.git/config, which the file tools never write). The studio inside a working folder holds the clips and the results of the
+// person, not the program: that of our motion engine (04kb studio), and one that a registration declares.
+const COMPONENT_SCRIPT = /\.(?:pyw?|pyz|m?js|cjs|m?ts|ps1|cmd|bat|exe|jar|rb|pl|sh|vbs|lua|php)$/i;
+let componentPlaces = { list: null, places: [], studios: [] };
+function realPathOrSame(p) { try { return fs.realpathSync.native(p); } catch { return p; } }
+function readComponentPlaces() {
+  const list = scanToolboxComponents();   // the same array until it is read again (2 s)
+  if (componentPlaces.list === list) return componentPlaces;
+  const homes = [...userHomeFolders()], both = all => [...new Set(all.flatMap(at => [at, realPathOrSame(at)]))];
+  const places = list.filter(c => !c.bundled).map(({ name, run }) => {
+    const cwd = path.resolve(run.cwd), files = [path.resolve(run.command)], own = [];
+    run.args.forEach((arg, i) => {
+      if (run.args[i - 1] === '-m') own.push(...[arg.replaceAll('.', path.sep), arg.replaceAll('.', path.sep) + '.py'].map(at => path.join(cwd, at)));
+      else if (COMPONENT_SCRIPT.test(arg)) own.push(path.resolve(cwd, arg.replace(/^--?[\w-]+=/, '')));
+    });
+    files.push(...own.filter(at => fs.existsSync(at)));
+    const folder = files.some(at => pathWithinRoot(at, cwd)) && !homes.some(home => pathWithinRoot(home, cwd)) ? cwd : '';
+    const sources = [folder, ...files.slice(1).map(at => path.dirname(at))].filter(at => at && !homes.some(home => pathWithinRoot(home, at)));
+    return { name, files: both(files), folders: folder ? both([folder]) : [], sources: both(sources) };
+  });
+  const studios = both(list.filter(c => !c.bundled && c.kind === 'mcp').map(c => c.id === 'kimodo' ? path.resolve(c.run.cwd, 'studio') : c.hyperlink?.studio)
+    .filter(at => typeof at === 'string' && path.isAbsolute(at)).map(at => path.resolve(at)))
+    .filter(at => !places.some(c => [...c.files, ...c.folders].some(program => pathWithinRoot(program, at))));   // one that holds a program is no studio
+  return componentPlaces = { list, places, studios };
+}
+// The name of the component a path belongs to, '' if none.
+function componentProgramOf(p, ctx, config) {
+  if (!p) return '';
+  const { places, studios } = readComponentPlaces();
+  if (!places.length) return '';
+  p = String(p).split(/([\\/])/).map(seg => /^[a-z]:$/i.test(seg) ? seg : seg.replace(/:.*$/, '').replace(/([^. ])[. ]+$/, '$1')).join('');   // as in isWriteProtectedDataPath
+  const hit = places.filter(c => pathWithinAnyRoot(p, c.files) || pathWithinAnyRoot(p, c.folders) && !pathWithinAnyRoot(p, studios));
+  if (!hit.length) return '';
+  const listed = [...(config?.workspaces || []).map(w => w?.path), ...(config?.recentWorkspaces || []), config?.defaultWorkspace]
+    .filter(at => typeof at === 'string' && at.trim()).map(at => realPathOrSame(path.resolve(at.trim())));
+  const cwd = ctx?.workingDir || ctx?.session?.cwd, thread = cwd ? realPathOrSame(path.resolve(String(cwd))) : '';
+  const checkout = thread && ![...userHomeFolders()].some(home => pathWithinRoot(home, thread)) && fs.existsSync(path.join(thread, '.git', 'config'));
+  const theirs = c => c.folders.some(folder => listed.some(at => pathWithinRoot(at, folder) && pathWithinRoot(p, at)));
+  const atSource = c => thread && c.sources.some(at => pathWithinRoot(thread, at) || checkout && pathWithinRoot(at, thread));
+  return hit.find(c => !atSource(c) && (pathWithinAnyRoot(p, c.files) || !theirs(c)))?.name || '';
 }
 // v1.0.2-S3: shared allowed-root guard for the file endpoints (/api/file/preview borrows the inline version;
 // /api/file/reveal uses this). Resolves BOTH the target and every root via fs.realpath (symlink-agnostic) —
@@ -1332,6 +1377,11 @@ async function guardFileToolPath(rawPath, ctx, opts) {
       logEvent({ kind: 'workspace_boundary', tool, op: 'write', decision: 'deny-program', pathLen: abs.length });
       return { ok: false, code: 'not-allowed', error: '这是如意自己的程序文件,不能用文件工具写入、移动或删除。请把文件放到别的文件夹。 / This file belongs to the Ruyi program; the file tools do not write, move or delete it. Use another folder.' };
     }
+    const component = componentProgramOf(abs, ctx, config) || componentProgramOf(real, ctx, config);
+    if (component) {
+      logEvent({ kind: 'workspace_boundary', tool, op: 'write', decision: 'deny-component', pathLen: abs.length });
+      return { ok: false, code: 'not-allowed', error: `这是组件「${component}」的程序文件,不能用文件工具写入、移动或删除。要改它的源码,请在它自己的文件夹里开一条线程。 / This file belongs to the component "${component}"; the file tools do not write, move or delete it. To change its source, open a thread in its own folder.` };
+    }
     const normAbs = normalizeAutoexecPath(abs);
     const normReal = normalizeAutoexecPath(real);
     if (AUTOEXEC_DENYLIST.some(re => re.test(normAbs) || re.test(normReal)) || isAutoLoadedLaunchConfigPath(abs) || isAutoLoadedLaunchConfigPath(real)) {
@@ -1632,7 +1682,7 @@ async function guardWorkspaceExecute(cwd, ctx) {
   return { ok: true, cwd: abs };
 }
 // v1.0.2-S3: build the explorer.exe argv for /api/file/reveal WITHOUT touching a shell (路径含用户可控字符,
-// shell 拼接 = 命令注入)。绝不走 cmd.exe:调用方用 cp.spawn('explorer.exe', args, {detached,stdio:'ignore'}).unref()。
+// shell 拼接 = 命令注入)。绝不走 cmd.exe:调用方用 spawnDetachedChecked(command, args, {detached,stdio:'ignore'}),裸名由 00c 换成 %SystemRoot% 下的那一个。
 //   mode='select' → ['/select,' + absPath]  (注意 /select, 与路径是同一个参数, 逗号后直接拼路径, 资源管理器定位)
 //   mode='open'   → [absPath]               (explorer 按默认关联程序打开该文件)
 // 把关加固(收官复核):mode='open' 对可执行/脚本类扩展名自动降级为 'select'——否则被提示注入的模型可在
@@ -1847,7 +1897,7 @@ function windowsRegistryString(key, valueName) {
   if (process.platform !== 'win32') return '';
   try {
     const args = ['query', key, valueName == null ? '/ve' : '/v', ...(valueName == null ? [] : [valueName])];
-    const result = cp.spawnSync('reg.exe', args, { encoding: 'utf8', windowsHide: true, timeout: 1500 });
+    const result = cp.spawnSync(programToStart('reg.exe'), args, { encoding: 'utf8', windowsHide: true, timeout: 1500 });
     if (result.status !== 0) return '';
     const line = String(result.stdout || '').split(/\r?\n/).find(s => /\sREG_(?:EXPAND_)?SZ\s/.test(s));
     return line ? String(line).replace(/^.*?\sREG_(?:EXPAND_)?SZ\s+/, '').trim() : '';
@@ -1929,22 +1979,28 @@ async function readFilePreview(absPath, snapshot = null, known = '') {
 
 function existsExecutable(command) {
   if (!command) return false;
-  const s = batchSafeSpawn(command, ['--version']);
-  const result = cp.spawnSync(s.command, s.args, { stdio: 'ignore', windowsHide: true, timeout: 6000, ...s.opts });
+  let result;
+  try {
+    const s = batchSafeSpawn(command, ['--version'], { everywhere: true });
+    result = cp.spawnSync(s.command, s.args, { stdio: 'ignore', windowsHide: true, timeout: 6000, ...launchOptions(s) });
+  } catch { return false; }
   if (result.error) return false;
-  return !(isBatchLauncher(command) && result.status !== 0);   // 61-C6:判据同下方异步版(批处理启动器要求退出码 0)
+  return !(startsBatchFile(command, { everywhere: true }) && result.status !== 0);   // 61-C6:判据同下方异步版(批处理启动器要求退出码 0)
 }
 // 128f-⑬:同一个判据的异步版。服务在跑的时候(请求路径、回合入口、能力矩阵刷新)一律用它 —— 同步那一发会把整个
 // 服务钉住一次 CLI 冷启动(node 起一个进程,几百毫秒到秒级),期间所有请求与推送一起等。同步版只留给启动期与 CLI 子命令。
 async function existsExecutableAsync(command) {
   if (!command) return false;
-  const s = batchSafeSpawn(command, ['--version']);
-  const result = await spawnProbeAsync(s.command, s.args, s.opts, 6000);
+  let result;
+  try {
+    const s = batchSafeSpawn(command, ['--version'], { everywhere: true });
+    result = await spawnProbeAsync(s.command, s.args, launchOptions(s), 6000);
+  } catch { return false; }
   if (result.error) return false;
   // 61-C6:.cmd/.bat 启动器经 cmd.exe /c 探测 —— cmd 自己总能起来(spawn 不报错),目标不存在时它回 1/9009 并打印
   // 「系统找不到指定的路径」。修前只看 spawn 有没有报错,配了个不存在的 claude.cmd 也判「可执行」,真起节点时才报出
   // 那句看不懂的 cmd 错误。批处理启动器要求退出码 0(真 CLI 的 --version 都回 0);直启的可执行文件仍只看 spawn。
-  if (isBatchLauncher(command) && result.status !== 0) return false;
+  if (startsBatchFile(command, { everywhere: true }) && result.status !== 0) return false;
   return true;
 }
 

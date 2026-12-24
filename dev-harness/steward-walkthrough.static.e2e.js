@@ -129,10 +129,10 @@ const ok = (condition, label) => {
       'C2 move：搬的是同一个节点，不复制 SVG（presence 的 data-state/.pulse/.shake 因此原样生效）');
     ok(!/createElement\('svg'\)|cloneNode/.test(conversation),
       'C2b 对话流里零 SVG 复制、零 cloneNode（历史消息的小圆点由 CSS 画）');
-    // 六个销毁点：没送到的那句连同「重试」回到输入框、feed 整清、流失败移除那一行、熔断/引擎不支持移除那一行、首跑那一行随语言切换重画、重置时移除在途回复(走查 U14 引入,
+    // 七个销毁点：「重试」那一行（流失败与被退回的共用一处 offerRetry）、没送到的那句连同「重试」回到输入框、feed 整清、流失败移除那一行、熔断/引擎不支持移除那一行、首跑那一行随语言切换重画、重置时移除在途回复(走查 U14 引入,
     // 修前漏了 park —— 运行时切语言后头像跟着被删,locale-en-us U14d 钉行为)。少一个，头像就会被一起销毁。
     const parkSites = (conversation.match(/parkAvatar\(\);/g) || []).length;
-    ok(parkSites === 6, `C3 六个销毁点各 park 一次（实测 ${parkSites}）—— 漏一个头像就跟着那一行没了，之后 presence 再也画不出来`);
+    ok(parkSites === 7, `C3 七个销毁点各 park 一次（实测 ${parkSites}）—— 漏一个头像就跟着那一行没了，之后 presence 再也画不出来`);
     ok(/parkAvatar\(\);\s*activeStreamRow\.parentNode\.removeChild\(activeStreamRow\)/.test(conversation), 'C3c 新对话移除在途回复之前先 park');
     ok(/const redraw = \(row, draw\) => \{\s*parkAvatar\(\);[^\n]*\n\s*row\.remove\(\);/.test(conversation)
       && /firstRunRow = null;\s*redraw\(row, \(\) => renderFirstRun\(\)\)/.test(conversation),

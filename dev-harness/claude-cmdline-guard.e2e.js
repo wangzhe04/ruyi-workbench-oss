@@ -76,7 +76,7 @@ async function stopServer(wb) { if (wb && wb.pid) { try { killOwnTree(wb); } cat
 // 与服务端 spawnCmdLineLength 的 cmd 公式严格同构(测试缝开启时服务端对 node 直启也用此公式)。
 function cmdLineOf(argvAfterFake) {
   const comspec = process.env.ComSpec || 'cmd.exe';
-  const line = '"' + [process.execPath, ...argvAfterFake].map(srv.quoteWinArg).join(' ') + '"';
+  const line = '"' + ['"' + process.execPath + '"', ...argvAfterFake.map(srv.quoteWinArg)].join(' ') + '"';   // the launcher always stands in quotes
   return `${comspec} /d /s /c ${line}`.length;
 }
 function fenceBalance(text) {

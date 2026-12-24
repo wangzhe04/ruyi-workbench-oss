@@ -15,10 +15,12 @@ const { startFakeProvider, textFrames, toolCallFrames } = require('../lib/fake-o
 const { startFakeMcp, no, say, words } = require('../lib/fake-mcp-remote');
 const fromSpec = require('../lib/fake-mcp-from-spec');
 const s = require('../lib/server-internals').loadServerInternals(['QuestionForm', 'normalizeUserQuestions', 'mcpAddressShown', 'mcpChildExitResult', 'McpHttpClient', 'McpStdioClient', 'handleApi', 'RUNTIME', 'openThread', 'loadSession', 'runSessionTurn', 'mutateConfig', 'readConfig', 'pendingQuestions',
-  'readInterventions', 'decideIntervention', 'normalizeQuestionAnswer', 'StewardHooks', 'killAllMcpClients', 'flushWorkbenchLogs', 'PrivacyCore', 'turnSettlers', 'turnOutcomePending', 'connectorQuestions', 'normalizeMission', 'interventionDecisionFingerprint', 'saveSession', 'acquireToolResourceLease', 'resourceLeases', 'leaseAside', 'releaseResourceLease', 'normalizeAgentResource', 'stewardPendingOneLine', 'stewardPendingQuestionIds', 'stewardAsksYouForThread', 'stewardNormalizePendingIntervention'], { withEval: true });
+  'readInterventions', 'decideIntervention', 'normalizeQuestionAnswer', 'StewardHooks', 'killAllMcpClients', 'flushWorkbenchLogs', 'PrivacyCore', 'turnSettlers', 'turnOutcomePending', 'connectorQuestions', 'normalizeMission', 'interventionDecisionFingerprint', 'saveSession', 'acquireToolResourceLease', 'resourceLeases', 'leaseAside', 'releaseResourceLease', 'normalizeAgentResource', 'stewardPendingOneLine', 'stewardPendingQuestionIds', 'stewardAsksYouForThread', 'stewardNormalizePendingIntervention'], { withEval: true,
+  // No page is opened on this computer: what would be started is written down instead.
+  transform(source) { const own = 'const openWebAddress = address => spawnDetachedChecked('; assert.ok(source.includes(own)); return source.replace(own, () => 'const openWebAddress = address => globalThis.__start('); } });
 const vault = require('../lib/privacy-test-fixture').fixture().vault;
 s.PrivacyCore.configHooks.sealLocal = vault.sealLocal; s.PrivacyCore.configHooks.openLocal = vault.openLocal;
-s.__eval('globalThis.__opened = []; spawnDetachedChecked = async (command, args) => { globalThis.__opened.push([command, ...args].join(" ")); return { ok: globalThis.__openFails !== true }; };');
+globalThis.__opened = []; globalThis.__start = async (command, args) => { globalThis.__opened.push([command, ...args].join(' ')); return { ok: globalThis.__openFails !== true }; };
 after(async () => { s.killAllMcpClients(); try { await s.flushWorkbenchLogs(); fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }); } catch { /* still in use */ } });
 const json = value => JSON.parse(JSON.stringify(value)), wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 const until = async (what, ms = 20000) => { const end = Date.now() + ms; for (let got; ; await wait(20)) { if ((got = await what())) return got; if (Date.now() > end) assert.fail('waited in vain: ' + what); } };

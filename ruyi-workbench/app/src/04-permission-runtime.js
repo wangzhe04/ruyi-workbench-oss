@@ -665,7 +665,7 @@ function killOwnProcessTree(pid, opts = {}) {
   return new Promise(resolve => {
     if (!pid) return resolve({ lines: [] });
     if (process.platform !== 'win32') { try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ } return resolve({ lines: [] }); }
-    cp.execFile('powershell.exe', ownTreeKillCommand(pid, opts), { windowsHide: true, timeout: 20000, maxBuffer: 1024 * 1024 }, (err, stdout) => {
+    cp.execFile(programToStart('powershell.exe'), ownTreeKillCommand(pid, opts), { windowsHide: true, timeout: 20000, maxBuffer: 1024 * 1024 }, (err, stdout) => {
       resolve({ lines: String(stdout || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean), error: err ? String(err.message || err) : '' });
     });
   });
@@ -728,7 +728,7 @@ function killChildTree(pid) {
     if (typeof WorkDataMaintenanceHooks === 'undefined' || typeof WorkDataMaintenanceHooks.trackChild !== 'function'
       || typeof DesktopLifetimeHooks === 'undefined' || typeof DesktopLifetimeHooks.environment !== 'function')
       throw Error('desktop_lifetime.helper_unavailable');
-    const child = cp.spawn('powershell.exe', ownTreeKillCommand(pid), {
+    const child = cp.spawn(programToStart('powershell.exe'), ownTreeKillCommand(pid), {
       windowsHide: true, stdio: 'ignore', env: DesktopLifetimeHooks.environment(process.env, null),
     });
     WorkDataMaintenanceHooks.trackChild(child);
@@ -736,11 +736,11 @@ function killChildTree(pid) {
     return;
   }
   try {
-    const args = ownTreeKillCommand(pid);
-    const inner = `start "" /b powershell.exe ${args.join(' ')}`;
+    const args = ownTreeKillCommand(pid), powershell = programToStart('powershell.exe');
+    const inner = `start "" /b "${powershell}" ${args.join(' ')}`;
     const child = inner.length < 7800
-      ? cp.spawn('cmd.exe', ['/d', '/s', '/c', `"${inner}"`], { windowsHide: true, stdio: 'ignore', windowsVerbatimArguments: true })
-      : cp.spawn('powershell.exe', args, { windowsHide: true, stdio: 'ignore' });
+      ? cp.spawn(programToStart('cmd.exe'), ['/d', '/s', '/c', `"${inner}"`], { windowsHide: true, stdio: 'ignore', windowsVerbatimArguments: true })
+      : cp.spawn(powershell, args, { windowsHide: true, stdio: 'ignore' });
     child.on('error', () => { try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ } });
     child.unref();
   } catch {
@@ -1611,6 +1611,16 @@ const ManagedMcp = (() => {
 
 const MCP_RETIRE_LIMIT_MS = 600000;
 const MCP_CALL_LIMIT_MS = 1800000;   // new way: progress keeps a call alive, but not for ever
+// A connector names a program that is not there: said in plain words, with the way out. The same when one of a work folder was passed
+// over and the program that ran instead (file) did not answer: it may lack the packages of this connector.
+function missingConnectorProgram(name, at) {
+  return `没有找到程序 ${name}(ENOENT)。` + (passedOverByConnector(name, '', at)
+    || 'PATH 上没有它,连接器自己的文件夹里也没有。请安装它,或在连接器的命令里写它的完整路径。');
+}
+function passedOverByConnector(name, file, at) {
+  const passed = /[\\/]/.test(name) ? '' : passedOver(name, file, at);
+  return passed && `工作文件夹里的 ${passed} 没有被启动:那里的程序不按名字启动${file ? ',这次运行的是 ' + file : ''}。是你自己放的、确实要用它,就在连接器的命令里写这个完整路径。`;
+}
 class McpStdioClient {
   constructor({ id, command, args, cwd, env, startupTimeoutMs, toolTimeoutMs, enabledTools, disabledTools }) {
     this.id = id;
@@ -1813,15 +1823,20 @@ class McpStdioClient {
     if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.admitHelper)WorkDataMaintenanceHooks.admitHelper();
     if (this.started) return;
     this.started = true;
-    const s = batchSafeSpawn(this.command, this.args);   // transparently wrap .cmd/.bat
-    let child;
+    const env = bridgedServerSpawnEnv(process.env, this.env);
+    // Clients are shared by all conversations. What the user wrote into the settings of this connector (its folder, its PATH) counts.
+    const at = { cwd: this.cwd, env, own: foldersOfConnector(this.cwd, this.env), written: true, everywhere: true };
+    let child, s;
     try {
+      s = batchSafeSpawn(this.command, this.args, at);
+      const missing = missingProgram(s.command);
+      if (missing) throw new Error(missingConnectorProgram(missing, at));
       child = cp.spawn(s.command, s.args, {
         cwd: this.cwd,
-        env: bridgedServerSpawnEnv(process.env, this.env),
+        env,
         windowsHide: true,
         stdio: ['pipe', 'pipe', 'pipe'],
-        ...s.opts,
+        ...launchOptions(s, env),
       });
     } catch (e) {
       this.dead = true;
@@ -1854,7 +1869,8 @@ class McpStdioClient {
     } catch (e) {
       this.kill();
       this.dead = true;
-      throw new Error(`handshake failed: ${e && e.message ? e.message : e}${this._stderr ? ' | stderr: ' + this._stderr.slice(0, 300) : ''}`);
+      const passed = passedOverByConnector(this.command, s.command, at);
+      throw new Error(`handshake failed: ${e && e.message ? e.message : e}${this._stderr ? ' | stderr: ' + this._stderr.slice(0, 300) : ''}${passed ? ' | ' + passed : ''}`);
     }
     return this;
   }

@@ -403,6 +403,13 @@ function externalRoot() {
   return isPkg() ? path.dirname(process.execPath) : appRoot();
 }
 
+// True only in a checkout of the source, where the repository around ruyi-workbench/ belongs to the program. An unpacked release ends at its
+// own folder. The script that builds the packages is in every checkout and in no package. runtime/node/node.exe is not the sign, because
+// RuyiDesktop.exe also starts a release without that file, with the Node on PATH.
+function isSourceCheckout() {
+  return !isPkg() && fs.existsSync(path.join(appRoot(), 'tools', 'package-offline.ps1'));
+}
+
 // A Full offline release ships one verified CPython beside ACC. ACC already starts that interpreter
 // by absolute path, but ordinary task commands (`python ...`) inherit the server PATH. Without this
 // bridge a clean intranet machine either reports Python missing or falls through to an unrelated
@@ -559,24 +566,6 @@ function runKeyedChain(chains, key, work) {
   if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.track) WorkDataMaintenanceHooks.track(current, key);
   current.then(() => {}, () => {}).then(() => { if (chains.get(key) === current) chains.delete(key); });
   return current;
-}
-
-// 分离式外部启动(打开文件/网址/编辑器/资源管理器)的共用入口。病根:cp.spawn 找不到程序、没权限、被策略拦
-// (ENOENT / EACCES / EPERM)时【不】同步抛出,而是稍后在 ChildProcess 上发 'error' 事件;裸写
-// spawn(...).unref() 没有监听者,这个事件就成了 uncaughtException,startServerInner 的兜底会 process.exit(1)
-// —— 一次「打开」失败(注册表里残留的默认浏览器路径、卸掉的编辑器、被 AppLocker 拦的 explorer.exe)带走整个
-// 工作台:在飞回合、MCP 子进程、待决权限全丢,而工具先前已经回了「opened」。
-// 这里先挂 'error' 监听再 unref,并以 promise 交回启动结果:'spawn' 事件 → { ok:true },'error' → { ok:false, error }。
-// 同步抛出(参数非法)照旧同步抛给调用方,与原来 try { spawn().unref() } catch 的语义一致;成功路径的参数、
-// detached/stdio/windowsHide 全由调用方原样传入,行为不变。不关心结果的调用方可以不 await(错误已被吸收)。
-function spawnDetachedChecked(command, args, options) {
-  const child = cp.spawn(command, args || [], options);
-  const started = new Promise(resolve => {
-    child.on('error', error => resolve({ ok: false, error: (error && error.message) || String(error), code: (error && error.code) || null }));
-    child.once('spawn', () => resolve({ ok: true, pid: child.pid }));
-  });
-  child.unref();
-  return started;
 }
 
 // 路径段解码:decodeURIComponent 遇到坏的百分号编码(如 `%zz`)会抛 URIError,落到顶层就是 500 + http_unhandled。
@@ -1798,6 +1787,254 @@ function canonicalRuyiMcpServerId(id) {
   return isRuyiMcpServerId(id) ? RUYI_MCP_SERVER_ID : id;
 }
 
+// 00c-program-start.js - which file is started when Ruyi starts a program by its name.
+// Windows and Node look for a bare name in the START FOLDER of the child first and on PATH after that. Most children of
+// Ruyi start in the user's work folder, so a git.exe or powershell.exe lying there (cloned, unpacked, downloaded, put
+// into a shared folder by somebody else) was started instead of the real one, also by git_status, without a question.
+// Every start therefore looks its program up here and starts an absolute path:
+//   · parts of Windows (PowerShell, cmd, reg, tasklist, explorer …) come from %SystemRoot% and from nowhere else;
+//   · all others from PATH, without its empty and relative entries and without entries inside a work folder;
+//   · a name that is not found becomes a path that does not exist: the start fails with ENOENT as before, it is never
+//     tried with the bare name again.
+// Work folders are the folder of the conversation (inWorkFolder: 12 toolCall runs every tool in it) and the start folder of
+// the child. A start that belongs to no conversation, or whose answer is remembered for all of them, leaves out every work
+// folder of the settings. What the user wrote into the settings of ONE connector is not a work folder: foldersOfConnector.
+// Commands that the user or the model writes are text for a shell and are not touched: in cmd.exe a batch file still finds
+// its neighbours. That is why the switch NoDefaultCurrentDirectoryInExePath is not set: children inherit it.
+// unit/program-start.test.js; a static check there refuses a new start with a bare name.
+// The module refers to nothing in the others (module-dependency-graph): it has its own requires, and 01-config tells it what came with Ruyi.
+const {
+  programToStart, programFolders, passedOver, missingProgram, workFolders, ofWorkFolder, inWorkFolder, workFoldersOfSettings, foldersOfConnector,
+  commandInterpreter, launcherTarget, takenFromStartFolder, programsOfRuyi, spawnDetachedChecked,
+} = (() => {
+  const files = require('node:fs'), nodePath = require('node:path'), childProcess = require('node:child_process');
+  const onWindows = () => process.platform === 'win32';
+  const PARTS_OF_WINDOWS = {
+    powershell: ['System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'], explorer: ['explorer.exe'],
+    cmd: ['System32', 'cmd.exe'], reg: ['System32', 'reg.exe'], where: ['System32', 'where.exe'],
+    tasklist: ['System32', 'tasklist.exe'], taskkill: ['System32', 'taskkill.exe'], rundll32: ['System32', 'rundll32.exe'],
+  };
+  // Names that everybody expects to come from the machine, never from a project.
+  const COMMAND_FILE = /^(?:git|powershell|pwsh|python[\d.]*|pyw?|node|npm|npx|uvx?|cmd|bash|claude|kimi|rg)(?:\.(?:exe|com|cmd|bat))?$/i;
+  const isCommandFile = name => COMMAND_FILE.test(String(name || '').replace(/[ .]+$/, ''));   // Windows drops dots and spaces at the end of a file name
+
+  const windowsFolder = () => [process.env.SystemRoot, process.env.windir].find(dir => /^[a-z]:[\\/]/i.test(String(dir || ''))) || 'C:\\Windows';
+  const absolute = dir => (onWindows() ? /^(?:[a-z]:[\\/]|[\\/]{2})/i.test(dir) : nodePath.isAbsolute(dir));   // `\tools` and `C:tools` depend on where the process stands
+  const same = (one, two) => nodePath.relative(one, two) === '';
+  function programInside(file, folder) {
+    if (!file || !folder) return false;
+    const rel = nodePath.relative(nodePath.resolve(folder), nodePath.resolve(file));
+    return rel === '' || (rel !== '..' && !rel.startsWith('..' + nodePath.sep) && !nodePath.isAbsolute(rel));
+  }
+  const real = file => { try { return files.realpathSync.native(file); } catch { return nodePath.resolve(file); } };
+  const isFile = file => { try { return files.statSync(file).isFile(); } catch { return false; } };
+
+  // ── work folders ──────────────────────────────────────────────────────────────────────────────────────────────────
+  const conversation = new (require('node:async_hooks').AsyncLocalStorage)();
+  const inWorkFolder = (folder, work) => (folder ? conversation.run(String(folder), work) : work());
+  let ofSettings = [];
+  function workFoldersOfSettings(config) {
+    const { workspaces, recentWorkspaces, defaultWorkspace } = config && typeof config === 'object' ? config : {}, list = rows => (Array.isArray(rows) ? rows : []);
+    if (!workspaces && !recentWorkspaces && !defaultWorkspace) return;   // the defaults alone say nothing
+    ofSettings = [...list(workspaces).map(row => row && row.path), ...list(recentWorkspaces), defaultWorkspace]
+      .map(dir => (typeof dir === 'string' ? dir.trim() : '')).filter(dir => dir && absolute(dir));
+  }
+  //   cwd         the start folder of the child; own: folders that count as the user's word for this program (foldersOfConnector)
+  //   everywhere  the answer is kept for all conversations: no folder of any of them may give it
+  function workFolders({ cwd, own, everywhere } = {}) {
+    const folder = conversation.getStore();
+    return [...new Set([(own || []).some(dir => cwd && same(dir, cwd)) ? '' : cwd, cwd && folder ? '' : process.cwd(), folder, ...(everywhere || !folder ? ofSettings : [])].filter(Boolean))];
+  }
+  // The home folder or a whole drive as work folder: the user's own programs all lie "inside" it. Then only the folder itself is
+  // left out. Profiles are moved to other drives with junctions, so every folder counts as it is written and as where it leads.
+  function broad(folder) {
+    const known = [require('node:os').homedir(), process.env.ProgramFiles, process.env.APPDATA, process.env.LOCALAPPDATA].filter(Boolean).flatMap(dir => [dir, real(dir)]);
+    return [nodePath.resolve(folder), real(folder)].some(whole => nodePath.parse(whole).root === whole || known.some(dir => programInside(dir, whole)));
+  }
+  // What only an administrator can write to and what came with Ruyi is never part of a work folder.
+  let ownFolders = [];   // the ripgrep and the Python of the package
+  const ofMachineOrRuyi = dir => [...(onWindows() ? [windowsFolder(), process.env.ProgramFiles, process.env['ProgramFiles(x86)']] : []), ...ownFolders].some(folder => folder && programInside(dir, folder));
+  // → dir => does this folder of PATH belong to one of the work folders, itself or through a link?
+  function belongsTo(folders) {
+    const rows = folders.map(folder => ({ written: nodePath.resolve(folder), leads: real(folder), broad: broad(folder) }));
+    const part = (dir, form) => !ofMachineOrRuyi(dir) && rows.some(row => (row.broad ? same(dir, row[form]) : programInside(dir, row[form])));
+    return dir => part(dir, 'written') || (!ofMachineOrRuyi(dir) && part(real(dir), 'leads'));
+  }
+  const ofWorkFolder = (dir, at) => belongsTo(workFolders(at))(dir);
+  // The folders that the user named for one connector: the entries of the PATH in its own settings, and its start folder. A start
+  // folder that is a work folder (or the home folder, or a drive) is not the connector's own.
+  function foldersOfConnector(cwd, env) {
+    const named = entriesOf(pathOf(env || {})).filter(dir => dir && absolute(dir));
+    const works = () => workFolders({ everywhere: true }).some(folder => same(real(folder), real(cwd)));
+    return cwd && !broad(cwd) && !works() ? [nodePath.resolve(cwd), ...named] : named;
+  }
+
+  // ── PATH ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+  // The value that the child gets. Node does the same: of `PATH` and `Path` in one environment the first one in sorted order counts.
+  function valueOf(name, env = process.env) {
+    const key = onWindows() ? Object.keys(env).sort().find(key => key.toUpperCase() === name) : name;
+    return String((key && env[key]) || '');
+  }
+  const pathOf = env => valueOf('PATH', env);
+  const entriesOf = value => value.split(nodePath.delimiter).map(entry => entry.trim().replace(/^"|"$/g, ''));
+  // The folders in which a program may be looked for, in their order; each is judged only when it is reached.
+  function* programFolders(at = {}) {
+    const { cwd, own = [], env } = at, outside = belongsTo(workFolders(at)), allowed = dir => own.some(folder => same(folder, dir));
+    if (onWindows() && cwd && allowed(nodePath.resolve(cwd))) yield nodePath.resolve(cwd);
+    for (const dir of entriesOf(pathOf(env))) if (dir && absolute(dir) && (allowed(dir) || !outside(dir))) yield dir;
+  }
+
+  function startable(file) {
+    try {
+      const stat = files.statSync(file, { throwIfNoEntry: false });
+      if (!stat || !stat.isFile()) return false;
+      if (!onWindows()) files.accessSync(file, files.constants.X_OK);
+      return true;
+    } catch (error) {
+      // Programs of the Microsoft Store (python.exe in WindowsApps) can be started but not opened: only the link itself can be read.
+      if (!onWindows() || !['EACCES', 'EPERM', 'UNKNOWN'].includes(error && error.code)) return false;
+      try { return !files.lstatSync(file).isDirectory(); } catch { return false; }
+    }
+  }
+  // As CreateProcess does: .com before .exe, whatever PATHEXT says. Batch files only for callers that can start them, and only
+  // when there is no program of that name anywhere: a name that worked before still means the same file.
+  function fileNames(name, scripts) {
+    const kinds = ['.com', '.exe'], batch = ['.cmd', '.bat'];
+    if (!onWindows() || [...kinds, ...batch].includes(nodePath.extname(name).toLowerCase())) return [[name]];
+    const order = String(process.env.PATHEXT || '').toLowerCase().split(';');
+    return [kinds.map(ext => name + ext), ...(scripts ? [batch.sort((a, b) => order.indexOf(a) - order.indexOf(b)).map(ext => name + ext)] : [])];
+  }
+  function find(names, folders) {
+    for (const group of names) for (const dir of folders()) for (const name of group) {
+      const file = nodePath.join(dir, name);
+      if (startable(file)) return file;
+    }
+    return '';
+  }
+
+  const NOT_FOUND = 'not-found-on-PATH';
+  const found = new Map();   // looked up once; again when the file is gone
+  // name → the absolute path to start. A path (also a relative one, `.\tool.exe`) is returned as it is: whoever wrote it said where.
+  //   cwd, own, everywhere   see workFolders; env: the environment of the child (default: that of Ruyi)
+  //   scripts  .cmd and .bat are fine too (the caller goes through batchSafeSpawn)
+  //   written  the user or the model wrote this command itself: a program that is only in the start folder may be meant,
+  //            unless it has the name of a well-known command
+  function programToStart(name, at = {}) {
+    const asked = String(name || ''), { cwd, env, own = [], scripts = false, written = false } = at;
+    if (!asked || /[\\/]/.test(asked) || (onWindows() && asked.includes(':'))) return name;
+    const part = onWindows() && PARTS_OF_WINDOWS[asked.toLowerCase().replace(/\.exe$/, '')];
+    if (Array.isArray(part)) return nodePath.join(windowsFolder(), ...part);
+    const value = pathOf(env);
+    // Other systems look on PATH only. The start folder is searched just when PATH itself names it.
+    if (!onWindows() && (!value || entriesOf(value).every(absolute))) return name;
+    const key = [asked, scripts, written, cwd, ...workFolders(at), '', ...own, '', value].join('\0'), known = found.get(key);
+    if (known && startable(known)) return known;
+    let file = find(fileNames(asked, scripts), () => programFolders(at));
+    if (!file && written && !isCommandFile(asked)) file = find(fileNames(asked, scripts), () => [nodePath.resolve(cwd || process.cwd())]);
+    // Without .cmd: Node refuses to start a batch file (EINVAL), and what is to be said is that nothing is there (ENOENT).
+    if (!file) return nodePath.join(onWindows() ? windowsFolder() : '/', NOT_FOUND, asked.replace(/\.(?:cmd|bat)$/i, ''));
+    if (found.size >= 256) found.clear();
+    found.set(key, file);
+    return file;
+  }
+  // The name that was asked for when programToStart found nothing, for a message in plain words.
+  const missingProgram = file => (nodePath.basename(nodePath.dirname(String(file || ''))) === NOT_FOUND ? nodePath.basename(file) : '');
+  // The program of that name which comes first (with `written` also in the start folder) and was passed over because its folder belongs
+  // to a work folder: the virtual environment of the project, for example. '' when Windows would have come to `file` too.
+  function passedOver(name, file, at = {}) {
+    if (!onWindows()) return '';
+    const dirs = [at.written && at.cwd, ...entriesOf(pathOf(at.env))].filter(dir => dir && absolute(dir)), end = dirs.findIndex(dir => same(dir, nodePath.dirname(String(file || '.')))), belongs = belongsTo(workFolders(at));
+    return find(fileNames(name, false), () => (end < 0 ? dirs : dirs.slice(0, end)).filter(belongs));
+  }
+
+  // ── batch files ───────────────────────────────────────────────────────────────────────────────────────────────────
+  // The interpreter that Node and batchSafeSpawn put in front of a command line.
+  function commandInterpreter() {
+    const set = String(process.env.ComSpec || '');
+    return onWindows() && !absolute(set) ? programToStart('cmd.exe') : set || 'cmd.exe';
+  }
+  // cmd.exe looks for every bare name in the start folder first, so a launcher that says `node …\cli.js` starts the node.exe of the work
+  // folder. Package managers write launchers in a few fixed forms: npm since version 7 (`"%_prog%" "%dp0%\…"`), older npm, pnpm and
+  // corepack (`node "%~dp0\…"`), yarn (one line that calls another launcher). Those are not run: the interpreter they name is looked
+  // up like every program and started with the same script. → { command, args, env } or null for every other form.
+  const PREPARES = /^(?:$|rem\b.*|::.*|:\w+|echo off|goto \w+|setlocal|endlocal|exit \/b(?: %errorlevel%)?|call :find_dp0|\)(?: else \()?|if exist "[^"%]*" \(|if not defined NODE_PATH \(|set "?dp0=[^"%]*"?|set "?PATHEXT=%PATHEXT:;\.JS;=;%"?)$/i;
+  const CALLS = /^(?:endlocal & goto #_undefined_# 2>nul \|\| title %comspec% & )?(?:call )?("[^"]+"|[a-z][\w.-]*)((?:\s+(?:--[\w-]+(?:=[^\s"%]+)?|"[^"%]+"))*)\s+%\*$/i;
+  const INSIDE_CMD = /^(?:assoc|break|call|cd|chdir|cls|color|copy|date|del|dir|do|echo|else|endlocal|erase|exit|for|ftype|goto|if|in|md|mkdir|mklink|move|not|path|pause|popd|prompt|pushd|rd|rem|ren|rename|rmdir|set|setlocal|shift|start|time|title|type|ver|verify|vol)$/i;
+  function textOfLauncher(file) {
+    try { return files.statSync(file).size <= 65536 ? files.readFileSync(file, 'utf8') : ''; } catch { return ''; }
+  }
+  const hereIn = folder => text => text.replace(/%~dp0\\?|%dp0%\\?/gi, () => folder.replace(/\\?$/, '\\'));
+  function launcherTarget(file, { env } = {}) {
+    const folder = nodePath.dirname(nodePath.resolve(file)), here = hereIn(folder), calls = [], nodePaths = [], fixed = [];
+    let prog = '';
+    for (const line of textOfLauncher(file).split(/\r?\n/).map(raw => here(raw.trim().replace(/^@/, '')))) {
+      const set = /^set "?(_prog|NODE_PATH)=([^"]*?)"?$/i.exec(line), call = CALLS.exec(line);
+      if (set && set[1].toLowerCase() === '_prog') { if (absolute(set[2])) fixed.push(set[2]); else prog = set[2]; }
+      else if (set) nodePaths.push(set[2]);
+      else if (call && !PREPARES.test(line)) calls.push({ program: call[1] === '"%_prog%"' ? prog : call[1].replace(/"/g, ''), args: (call[2].match(/"[^"]+"|\S+/g) || []).map(arg => arg.replace(/"/g, '')) });
+      else if (!PREPARES.test(line)) return null;
+    }
+    const names = calls.map(call => call.program).filter(program => !absolute(program)), name = names[0] || '', beside = nodePath.join(folder, name + '.exe');
+    const { program, args } = calls[calls.length - 1] || {}, script = (args || []).find(arg => !arg.startsWith('--'));
+    if (!program || program.includes('%') || calls.some(call => JSON.stringify(call.args) !== JSON.stringify(args))) return null;
+    // One line that calls another launcher.
+    if (!names.length) return calls.length === 1 && !nodePaths.length && /\.(?:cmd|bat)$/i.test(program) && isFile(program) ? { command: nodePath.normalize(program), args, env: {} } : null;
+    if (names.length > 1 || INSIDE_CMD.test(name) || [...fixed, ...calls.map(call => call.program).filter(absolute)].some(one => !same(one, beside)) || !script || !absolute(script) || !isFile(script)) return null;
+    // pnpm tells the program where its packages are: one value for an environment without NODE_PATH, one that is put in front of it.
+    const before = valueOf('NODE_PATH', env), value = (nodePaths.find(one => /%NODE_PATH%/i.test(one) === !!before) ?? nodePaths[0] ?? '').replace(/%NODE_PATH%/gi, () => before);
+    return value.includes('%') ? null : { command: isFile(beside) ? beside : name, args: args.map(arg => (absolute(arg) ? nodePath.normalize(arg) : arg)), env: value ? { NODE_PATH: value } : {} };
+  }
+  // Every other batch file goes through cmd.exe. Does it call a program by its bare name that lies in the start folder? → { name, file } or null.
+  // Not asked for a batch file that lies there itself (its neighbours are meant) and in a connector's own folder.
+  function takenFromStartFolder(file, { cwd, env, own = [] } = {}) {
+    const folder = nodePath.resolve(cwd || process.cwd());
+    if (!onWindows() || own.some(dir => same(dir, folder)) || same(nodePath.dirname(nodePath.resolve(file)), folder)) return null;
+    const endings = ['', ...new Set(['.com', '.exe', '.bat', '.cmd', ...valueOf('PATHEXT', env).toLowerCase().split(';').filter(Boolean)])];
+    for (const name of namesCalledIn(nodePath.resolve(file))) for (const ending of endings) {
+      if ((ending || nodePath.extname(name)) && isFile(nodePath.join(folder, name + ending))) return { name, file: nodePath.join(folder, name + ending) };
+    }
+    return null;
+  }
+  // The places of a batch file where a command stands, and well-known commands in `SET NODE_EXE=node`; also in the batch files it calls by a path.
+  // At such a place a redirection, `start` with its title and options and `cmd /c` may come before the program.
+  const PLACE = /^[ \t@]*|[(&|'`][ \t@]*|\b(?:call|do|else)[ \t@]+|\bif[ \t]+(?:\/i[ \t]+)?(?:not[ \t]+)?(?:exist[ \t]+(?:"[^"\r\n]*"|\S+)|defined[ \t]+\S+|errorlevel[ \t]+\d+|\S+[ \t]*==[ \t]*\S+)[ \t@]+/;
+  const OPTION = /[ \t]+(?:\/d[ \t]+(?:"[^"\r\n]*"|[^\s"\/]\S*)|\/[^\s\/"]+)/.source;   // of start; the first words in quotes are its title
+  const BEFORE = /\d?[<>]{1,2}[ \t]*(?:&\d|"[^"\r\n]*"|[^\s"&|<>()]+)[ \t]+|"?(?:cmd(?:\.exe)?|%comspec%)"?(?:[ \t]*\/[^\s\/"]+)+[ \t]+"?/;
+  const COMMAND_STANDS = new RegExp(`(?<=(?:${PLACE.source})(?:${BEFORE.source}|start(?:${OPTION})*(?:[ \\t]+"[^"\\r\\n]*"(?:${OPTION})*[ \\t]+|[ \\t]+(?!")))*)"?([a-z][\\w.+-]*)"?(?=[\\s&|)'<>]|$)`, 'gim');
+  function namesCalledIn(file, depth = 0) {
+    const folder = nodePath.dirname(file), text = hereIn(folder)(textOfLauncher(file).replace(/^[ \t@]*(?:rem\b|::).*$/gim, '').replace(/\^(?=\w)/g, ''));
+    const commands = [...text.matchAll(COMMAND_STANDS)].map(match => match[1]).filter(name => !INSIDE_CMD.test(name));
+    const words = [...text.matchAll(/\bset[ \t]+"?[^=\r\n"]+=([a-z][\w.+-]*)(?=["\s&|)]|$)/gim)].map(match => match[1]).filter(isCommandFile);
+    const inner = depth < 3 ? [...text.matchAll(/"([a-z]:[^"%]*\.(?:cmd|bat))"|(?<![\w"])([a-z]:\\[^\s"%&|<>()]*\.(?:cmd|bat))\b/gi)].flatMap(match => namesCalledIn(nodePath.normalize(match[1] || match[2]), depth + 1)) : [];
+    // A launcher that asks for the program beside it takes that one: npx.cmd in the folder of Node.
+    const beside = name => text.toLowerCase().includes('\\' + name.toLowerCase() + '.exe"') && isFile(nodePath.join(folder, name + '.exe'));
+    return [...new Set([...words, ...commands])].filter(name => !beside(name)).concat(inner);
+  }
+
+  // 分离式外部启动(打开文件/网址/编辑器/资源管理器)的共用入口。病根:cp.spawn 找不到程序、没权限、被策略拦
+  // (ENOENT / EACCES / EPERM)时【不】同步抛出,而是稍后在 ChildProcess 上发 'error' 事件;裸写
+  // spawn(...).unref() 没有监听者,这个事件就成了 uncaughtException,startServerInner 的兜底会 process.exit(1)
+  // —— 一次「打开」失败(注册表里残留的默认浏览器路径、卸掉的编辑器、被 AppLocker 拦的 explorer.exe)带走整个
+  // 工作台:在飞回合、MCP 子进程、待决权限全丢,而工具先前已经回了「opened」。
+  // 这里先挂 'error' 监听再 unref,并以 promise 交回启动结果:'spawn' 事件 → { ok:true },'error' → { ok:false, error }。
+  // 同步抛出(参数非法)照旧同步抛给调用方,与原来 try { spawn().unref() } catch 的语义一致;成功路径的参数、
+  // detached/stdio/windowsHide 全由调用方原样传入,行为不变。不关心结果的调用方可以不 await(错误已被吸收)。
+  function spawnDetachedChecked(command, args, options) {
+    const child = childProcess.spawn(programToStart(command, options), args || [], options);
+    const started = new Promise(resolve => {
+      child.on('error', error => resolve({ ok: false, error: (error && error.message) || String(error), code: (error && error.code) || null }));
+      child.once('spawn', () => resolve({ ok: true, pid: child.pid }));
+    });
+    child.unref();
+    return started;
+  }
+  const programsOfRuyi = dirs => { ownFolders = dirs.filter(Boolean); };
+  return {
+    programToStart, programFolders, passedOver, missingProgram, workFolders, ofWorkFolder, inWorkFolder, workFoldersOfSettings, foldersOfConnector,
+    commandInterpreter, launcherTarget, takenFromStartFolder, programsOfRuyi, spawnDetachedChecked,
+  };
+})();
+
 // 01b-route-auth.js - 110-2a: 从 01-config.js 搬出的 ROUTE_AUTH 路由鉴权表(纯搬家,零行为变更)。
 const ROUTE_AUTH = [
   // 3.2:备份、恢复与数据位置(13bp)。整棵都要接口令牌:读得到本机路径,写得动整份数据。
@@ -2339,12 +2576,38 @@ function neutralizeCmdTextArgs(args) {
   }
   return out;
 }
+// The line that cmd.exe gets for a launcher; the outer quotes are stripped by /s. The launcher always stands in quotes: without them
+// cmd.exe ends its path at a comma, a semicolon or an equals sign.
+function batchCommandLine(file, args) {
+  const launcher = quoteWinArg(file);
+  return '"' + [launcher.startsWith('"') ? launcher : '"' + launcher + '"', ...neutralizeCmdTextArgs(args).map(quoteWinArg)].join(' ') + '"';
+}
 // Returns { command, args, opts } ready for cp.spawn/spawnSync — transparently wrapping .cmd/.bat.
-function batchSafeSpawn(command, args) {
-  if (!isBatchLauncher(command)) return { command, args, opts: {} };
-  const comspec = process.env.ComSpec || 'cmd.exe';
-  const line = '"' + [command, ...neutralizeCmdTextArgs(args)].map(quoteWinArg).join(' ') + '"'; // outer quotes stripped by /s
-  return { command: comspec, args: ['/d', '/s', '/c', line], opts: { windowsVerbatimArguments: true } };
+// at: { cwd, env, … } of the start (00c programToStart, workFolders). The launchers of package managers are not run: what they
+// start is started (00c launcherTarget). env in the answer: what such a launcher sets for its program (see launchOptions).
+// Throws when cmd.exe would take a program out of the start folder that the launcher calls by its bare name.
+function batchSafeSpawn(command, args, at = {}, depth = 0) {
+  const file = programToStart(command, { ...at, scripts: true });
+  if (!isBatchLauncher(file)) return { command: file, args, opts: {} };
+  const target = depth < 4 ? launcherTarget(file, at) : null;
+  if (target) {
+    const next = batchSafeSpawn(target.command, [...target.args, ...(args || [])], { ...at, written: false }, depth + 1);
+    return { ...next, env: { ...target.env, ...next.env } };
+  }
+  const taken = takenFromStartFolder(file, at);
+  if (taken) {
+    throw Object.assign(new Error(`没有启动 ${file}:它只按名字调用 ${taken.name},而工作文件夹里正好有 ${taken.file},Windows 会先启动那一个。`
+      + '不是你放的就删掉它;是你自己的,就给它改名,或者在设置里直接填要启动的程序的完整路径。'), { code: 'program_in_work_folder' });
+  }
+  return { command: commandInterpreter(), args: ['/d', '/s', '/c', batchCommandLine(file, args)], opts: { windowsVerbatimArguments: true } };
+}
+// The options of a prepared start, spread last into those of cp.spawn. env: the environment that the child gets anyway.
+function launchOptions(prepared, env = process.env) {
+  return { ...prepared.opts, ...(Object.keys(prepared.env || {}).length ? { env: { ...env, ...prepared.env } } : {}) };
+}
+// Is a batch file what starts under this name? cmd.exe always starts, so an exit code only says something when it is 0.
+function startsBatchFile(command, at = {}) {
+  return isBatchLauncher(programToStart(command, { ...at, scripts: true }));
 }
 
 // ============================================================================
@@ -2370,13 +2633,11 @@ function cmdLineBudgetFor(command) {
   if (process.platform !== 'win32') return 0;
   return isBatchLauncher(command) ? CMD_LINE_SAFE_BUDGET : DIRECT_SPAWN_LINE_BUDGET;
 }
-// 与 batchSafeSpawn 的行构造严格同构(改 batchSafeSpawn 必须同步改这里;e2e 有断言)。核算的就是 cmd.exe
+// 与 batchSafeSpawn 用同一个 batchCommandLine 构造整行(e2e 有断言)。核算的就是 cmd.exe
 // 实际解析的那一整行: "<comspec>" /d /s /c "<quoted join>"。测试缝开启时一律走 cmd 公式(模拟包装)。
 function spawnCmdLineLength(command, args) {
   if (isBatchLauncher(command) || cmdLineBudgetSeam()) {
-    const comspec = process.env.ComSpec || 'cmd.exe';
-    const line = '"' + [command, ...neutralizeCmdTextArgs(args)].map(quoteWinArg).join(' ') + '"';
-    return `${comspec} /d /s /c ${line}`.length;
+    return `${commandInterpreter()} /d /s /c ${batchCommandLine(programToStart(command, { scripts: true }), args)}`.length;
   }
   // 直启粗估(Node 自行 quoting): 只用于 32K 量级的宽松判断,无需精确。
   return String(command).length + args.reduce((n, a) => n + String(a).length + 3, 1);
@@ -2574,7 +2835,7 @@ function mergeAgentRole(base, override, source) {
 //   id / label / pathKey / detectedKey / streaming / interactive / mcp   数据(经 /api/status 的 agentCliDrivers 原样下发)
 //   installCandidates({ env, home, join })   默认安装位置候选(按序探测;Claude 有自己的启动器解析,为空)
 //   detectPath(cliHost)                      自动探测到的启动器路径('' = 没找到)
-//   prepareSpawn(cliHost, command, argv)     起子进程的 { command, args, opts }(.cmd 走 cmd.exe、npm 垫片改 Node 直启……)
+//   prepareSpawn(cliHost, command, argv, at) 起子进程的 { command, args, opts }(.cmd 走 cmd.exe、npm 垫片改 Node 直启……);at = { cwd, env },裸名按它找(00c)
 //   syncMcpManifest(cliHost, config) async   把如意的 MCP 清单推进这家 CLI 自己的用户配置(走命令行参数的 CLI 给空操作)
 // 函数成员在 JSON 里自然消失,所以 /api/status 下发的形状与只有数据成员时逐字节相同 —— 钩子一律是函数,
 // 不用 null 表示「没有这一步」(null 会出现在下发的 JSON 里)。
@@ -2585,7 +2846,7 @@ const AGENT_CLI_TYPES = Object.freeze({
     installCandidates: () => [],
     detectPath: cliHost => cliHost.detectClaudePath(),
     // Route the real CLI through cmd.exe when it's a .cmd/.bat (fixes "spawn EINVAL" on modern Node).
-    prepareSpawn: (cliHost, command, argv) => batchSafeSpawn(command, argv),
+    prepareSpawn: (cliHost, command, argv, at) => batchSafeSpawn(command, argv, at),
     // Claude 每回合经 --mcp-config 拿如意的 MCP 配置(05 适配器 buildArgs),没有用户配置文件要推。
     syncMcpManifest: async () => {},
   }),
@@ -2601,16 +2862,16 @@ const AGENT_CLI_TYPES = Object.freeze({
       ].filter(Boolean);
     },
     detectPath: cliHost => cliHost.detectFromInstallCandidates('kimi'),
-    prepareSpawn(cliHost, command, argv) {
+    prepareSpawn(cliHost, command, argv, at) {
       // npm's shim goes through cmd.exe (8191-char ceiling). Resolve its deterministic package-relative entry
       // and launch with Node directly, matching the Claude shim escape hatch's intent. This also handles
       // PowerShell's `kimi.ps1` shim, so a saved terminal launcher behaves the same as `kimi.cmd`.
-      const entry = cliHost.resolveKimiNpmEntry(command);
+      const entry = cliHost.resolveKimiNpmEntry(command, at);
       const nodeExe = cliHost.bundledNodeExe();
       // In a packaged release process.execPath is Ruyi.exe, not Node. The offline packages deliberately ship
       // runtime/node/node.exe; use that runtime so the same direct-entry launch works in both source and ZIP builds.
       if (entry && nodeExe) return { command: nodeExe, args: [entry, ...argv], opts: {} };
-      return batchSafeSpawn(command, argv);
+      return batchSafeSpawn(command, argv, at);
     },
     syncMcpManifest: (cliHost, config) => cliHost.syncMcpServersToKimi(config),
   }),
@@ -5236,7 +5497,7 @@ function applyConfigMigrations(config, ctx) {
 //   opts.inferExplicit(缺省 true):把 raw 里「不等于当前默认」的已知键记成显式 —— 读盘的语义。
 //     writeConfig 传 false:它手上是整份内存视图,显式与否由它按「这次写入里值变了没有」自己判。
 function normalizeConfig(raw, opts = {}) {
-  const base = defaultConfig();
+  workFoldersOfSettings(raw); const base = defaultConfig();   // first: the defaults look for programs, and those of a work folder do not count (00c)
   const config = { ...base, ...(raw && typeof raw === 'object' ? raw : {}) };
   const incomingConfigSchema = Number(raw && raw.configSchema) || 0;
   const rawExplicit = configExplicitKeysOf(raw);
@@ -7361,6 +7622,7 @@ function classifyAgentMcpCandidate(raw, origin, view, managedKimi) {
 }
 
 // 架构还债批 3·B: .cmd/.bat 包装(batchSafeSpawn)与 cmd8191 整行预算抽至 01d-win-cmdline.js。
+programsOfRuyi([RUYI_VENDOR_BIN_ON_PATH, BUNDLED_PYTHON_RUNTIME && path.dirname(BUNDLED_PYTHON_RUNTIME)]);   // 00c: these stay usable when the package itself is the work folder
 
 // ============================================================================
 // P1(cmd8191 根治): npm 版 Claude Code 的 claude.cmd 只是 4 行 shim —— 内容即转发到同目录
@@ -7382,8 +7644,7 @@ function claudeShimExeFor(p) {
   if (/[\\/]/.test(p) || path.isAbsolute(p)) {
     shim = path.resolve(p);
   } else {
-    for (const dir of String(process.env.PATH || '').split(path.delimiter)) {
-      if (!dir) continue;
+    for (const dir of programFolders({ everywhere: true })) {
       const cand = path.join(dir, p);
       if (fs.existsSync(cand)) { shim = cand; break; }
     }
@@ -7502,7 +7763,7 @@ function spawnProbeAsync(command, args, spawnOpts = {}, timeout = 4000) {
     const done = result => { if (!settled) { settled = true; resolve(result); } };
     let child = null;
     try {
-      child = cp.spawn(command, args, { stdio: 'ignore', windowsHide: true, timeout, ...spawnOpts });
+      child = cp.spawn(programToStart(command, { everywhere: true }), args, { stdio: 'ignore', windowsHide: true, timeout, ...spawnOpts });
     } catch (error) { done({ error, status: null }); return; }
     child.once('error', error => done({ error, status: null }));
     child.once('close', code => done({ error: null, status: code }));
@@ -7517,11 +7778,12 @@ function detectClaudePathUncached() {
   for (const { command, mustExist } of claudeProbeCandidates()) {
     try {
       if (mustExist && !fs.existsSync(command)) continue;
-      const s = batchSafeSpawn(command, ['--version']);
-      const ok = cp.spawnSync(s.command, s.args, { stdio: 'ignore', windowsHide: true, timeout: 4000, ...s.opts });
+      const s = batchSafeSpawn(command, ['--version'], { everywhere: true });
+      const ok = cp.spawnSync(s.command, s.args, { stdio: 'ignore', windowsHide: true, timeout: 4000, ...launchOptions(s) });
       // 61-C6:批处理启动器(claude.cmd)经 cmd.exe 探,没装时 cmd 也有退出码(1 / 9009)—— 修前「有退出码就算探到」,
       // 没装 Claude Code 的机器也报「Claude Code: claude.cmd」。批处理要求退出码 0;直启的 exe 仍是有退出码即可。
-      const found = !ok.error && ok.status !== null && (!isBatchLauncher(command) || ok.status === 0);
+      // 按【真正被启动的那个文件】判:裸名 claude 也会找到 claude.cmd,一个残留的坏启动器不能换个名字就算数。
+      const found = !ok.error && ok.status !== null && (!startsBatchFile(command, { everywhere: true }) || ok.status === 0);
       // P1: shim(claude.cmd)命中时优先解析出真身 claude.exe(绕过 cmd.exe 8191 上限);解析不出原样返回。
       if (found) return resolveClaudeLauncher(command);
     } catch {
@@ -7534,10 +7796,10 @@ async function detectClaudePathUncachedAsync() {
   for (const { command, mustExist } of claudeProbeCandidates()) {
     try {
       if (mustExist && !fs.existsSync(command)) continue;
-      const s = batchSafeSpawn(command, ['--version']);
-      const ok = await spawnProbeAsync(s.command, s.args, s.opts);
+      const s = batchSafeSpawn(command, ['--version'], { everywhere: true });
+      const ok = await spawnProbeAsync(s.command, s.args, launchOptions(s));
       // 判据与同步版逐字相同(61-C6:批处理启动器要求退出码 0)。
-      if (!ok.error && ok.status !== null && (!isBatchLauncher(command) || ok.status === 0)) return await resolveClaudeLauncherAsync(command);
+      if (!ok.error && ok.status !== null && (!startsBatchFile(command, { everywhere: true }) || ok.status === 0)) return await resolveClaudeLauncherAsync(command);
     } catch {
       // keep scanning
     }
@@ -7568,7 +7830,7 @@ function invalidateClaudePathCache() { _claudePathProbe = null; _cliProbeGenerat
 const AGENT_CLI_HOST = Object.freeze({
   detectClaudePath: () => detectClaudePath(),
   detectFromInstallCandidates: type => detectAgentCliPath(type),
-  resolveKimiNpmEntry: command => resolveKimiNpmEntry(command),
+  resolveKimiNpmEntry: (command, at) => resolveKimiNpmEntry(command, at),
   bundledNodeExe: () => bundledNodeExe(),
   syncMcpServersToKimi: config => syncMcpServersToKimi(config),
 });
@@ -7583,6 +7845,7 @@ function queueBootCliPathProbe(probe) {
 function beginBootCliPathProbes() {
   if (bootCliPathProbes) return;
   bootCliPathProbes = { beforeListen: true, pending: new Set() };
+  try { workFoldersOfSettings(safeJsonParse(fs.readFileSync(paths.config, 'utf8'), null)); } catch { /* no settings yet */ }   // the probes start before the first readConfig
   const generation = _cliProbeGeneration;
   if (!_claudePathProbe) {
     _claudePathProbe = { at: Date.now(), value: '' };
@@ -7617,16 +7880,16 @@ async function waitForBootCliPathProbes() {
 
 function agentCliProbeSpawn(command) {
   const isScript = /\.cjs$/i.test(command);
-  const kimiEntry = isScript ? '' : resolveKimiNpmEntry(command);
+  const kimiEntry = isScript ? '' : resolveKimiNpmEntry(command, { everywhere: true });
   const nodeExe = kimiEntry ? bundledNodeExe() : '';
   return isScript ? { command: process.execPath, args: [command, '--version'], opts: {} }
-    : (kimiEntry && nodeExe ? { command: nodeExe, args: [kimiEntry, '--version'], opts: {} } : batchSafeSpawn(command, ['--version']));
+    : (kimiEntry && nodeExe ? { command: nodeExe, args: [kimiEntry, '--version'], opts: {} } : batchSafeSpawn(command, ['--version'], { everywhere: true }));
 }
 function probeAgentCliLauncher(command) {
   if (!command) return false;
   try {
     const s = agentCliProbeSpawn(command);
-    const ok = cp.spawnSync(s.command, s.args, { stdio: 'ignore', windowsHide: true, timeout: 4000, ...s.opts });
+    const ok = cp.spawnSync(s.command, s.args, { stdio: 'ignore', windowsHide: true, timeout: 4000, ...launchOptions(s) });
     return !ok.error && ok.status === 0;
   } catch { return false; }
 }
@@ -7643,7 +7906,7 @@ async function probeAgentCliLauncherVerdictAsync(command) {
   if (!command) return 'missing';
   try {
     const s = agentCliProbeSpawn(command);
-    return agentCliProbeVerdict(await spawnProbeAsync(s.command, s.args, s.opts));
+    return agentCliProbeVerdict(await spawnProbeAsync(s.command, s.args, launchOptions(s)));
   } catch { return 'missing'; }
 }
 async function probeAgentCliLauncherAsync(command) {   // 128f-⑬:后台重探用,判据与上面同步版逐字相同(只有 'ok' 为真)
@@ -7691,15 +7954,13 @@ function selectedAgentCli(config) {
   const detected = meta.detectPath(AGENT_CLI_HOST);
   return { ...meta, path: String(config && config[meta.pathKey] || detected || ''), detected };
 }
-function resolveKimiNpmEntry(command) {
+function resolveKimiNpmEntry(command, at) {
   const raw = String(command || '').trim();
   if (!/(?:^|[\\/])kimi(?:\.(?:cmd|ps1))?$/i.test(raw)) return '';
   let shim = raw;
   if (!path.isAbsolute(shim) && !/[\\/]/.test(shim)) {
     const names = [...new Set([shim, 'kimi.cmd', 'kimi.ps1'])];
-    outer: for (const rawDir of String(process.env.PATH || '').split(path.delimiter)) {
-      const dir = rawDir.trim().replace(/^"|"$/g, '');
-      if (!dir) continue;
+    outer: for (const dir of programFolders(at)) {
       for (const name of names) {
         const candidate = path.join(dir, name);
         if (fs.existsSync(candidate)) { shim = candidate; break outer; }
@@ -7714,9 +7975,9 @@ function resolveKimiNpmEntry(command) {
   return entries.find(candidate => fs.existsSync(candidate)) || '';
 }
 // 未登记的类型同 selectedAgentCli 口径归到 claude(即 batchSafeSpawn)。
-function prepareAgentCliSpawn(type, command, args) {
+function prepareAgentCliSpawn(type, command, args, at) {
   const argv = Array.isArray(args) ? args : [];
-  return AGENT_CLI_TYPES[normalizeAgentCliType(type)].prepareSpawn(AGENT_CLI_HOST, command, argv);
+  return AGENT_CLI_TYPES[normalizeAgentCliType(type)].prepareSpawn(AGENT_CLI_HOST, command, argv, at);
 }
 // 128f-⑬:健康检查那一项「选中的 CLI 起不起得来」。修前 computeHealth 每一次都【同步】跑一遍「<cli> --version」、不记忆 ——
 // 而 /api/status 每换一次线程就调一次(session-experience openSession),于是换线程这个动作每次都把整个服务钉住一次
@@ -8055,7 +8316,7 @@ function desktopPythonCandidates(root) {
 
 function probeDesktopPython(candidate, cwd, desktopEnv) {
   try {
-    const result = cp.spawnSync(candidate.command, [...(candidate.args || []), '-X', 'utf8', '-c', DESKTOP_PYTHON_IMPORT_PROBE], {
+    const result = cp.spawnSync(programToStart(candidate.command, { cwd, own: foldersOfConnector(cwd), everywhere: true }), [...(candidate.args || []), '-X', 'utf8', '-c', DESKTOP_PYTHON_IMPORT_PROBE], {
       cwd: cwd || undefined,
       env: { ...process.env, ...(desktopEnv || {}) },
       windowsHide: true,
@@ -8076,7 +8337,7 @@ function probeDesktopPythonAsync(candidate, cwd, desktopEnv) {
     let settled = false;
     const finish = probed => { if (!settled) { settled = true; resolve(probed); } };
     try {
-      cp.execFile(candidate.command, [...(candidate.args || []), '-X', 'utf8', '-c', DESKTOP_PYTHON_IMPORT_PROBE], {
+      cp.execFile(programToStart(candidate.command, { cwd, own: foldersOfConnector(cwd), everywhere: true }), [...(candidate.args || []), '-X', 'utf8', '-c', DESKTOP_PYTHON_IMPORT_PROBE], {
         cwd: cwd || undefined,
         env: { ...process.env, ...(desktopEnv || {}) },
         windowsHide: true,
@@ -8250,6 +8511,13 @@ async function desktopMcpFromInstalledRootAsync(installRoot, options = {}) {
   const desktopEnv = desktopMcpInstalledEnv(root);
   return desktopMcpEntryFor(await pickPythonAsync(root, desktopEnv, desktopMcpInstalledPickOptions(root, options)), root, desktopEnv);
 }
+// Where the program itself brings the desktop component: in its own folder (externalRoot() is the folder of Ruyi.exe or of app/), and in a
+// checkout of the source also in the repository. The health item (12 desktopControlComponentOnDisk) asks the same list.
+function desktopMcpProductRoots() {
+  const roots = [path.join(externalRoot(), 'mcp', 'ai-computer-control')];
+  if (isSourceCheckout()) roots.push(path.join(appRoot(), '..', 'mcp', 'ai-computer-control'));
+  return roots;
+}
 // 39 号文:(a)(b)(c) 三段【看哪些根目录、按什么顺序看】—— 纯枚举,只碰 fs.existsSync,一发探针都不放。
 // 同步 detectDesktopMcp 与异步孪生 detectDesktopMcpAsync 走同一份,免得两条路在「先看谁」上分家:
 // 预热那趟暖热的必须正好是同步那趟会问的那几把缓存键,否则预热白做。
@@ -8270,11 +8538,7 @@ function desktopMcpRootPlan() {
     // <repo>/ruyi-workbench/app, or flattened with app/ at the package root), so the portable runtime
     // beats both a stale user checkout and any machine-local Python on a clean distribution target.
     const repoCandidates = [
-      // In a pkg executable __dirname points into the read-only compile snapshot, while the bundled
-      // MCP lives beside Ruyi.exe. externalRoot() resolves that real release directory.
-      path.join(externalRoot(), 'mcp', 'ai-computer-control'),
-      path.join(__dirname, '..', '..', 'mcp', 'ai-computer-control'),
-      path.join(__dirname, '..', 'mcp', 'ai-computer-control'),
+      ...desktopMcpProductRoots(),
       home && path.join(home, 'Documents', 'Claude Code', 'ai-computer-control'),
       home && path.join(home, 'Documents', 'ai-computer-control'),
       home && path.join(home, 'ai-computer-control'),
@@ -8308,7 +8572,7 @@ function desktopMcpConsoleScript() {
       home && path.join(home, '.local', 'bin'),
     ].filter(Boolean);
     // Also honor PATH entries.
-    const pathDirs = String(env.PATH || env.Path || '').split(path.delimiter).filter(Boolean);
+    const pathDirs = programFolders({ everywhere: true });
     const scriptNames = ['ai-computer-control.exe', 'ai-computer-control.cmd', 'ai-computer-control.bat', 'ai-computer-control'];
     for (const dir of [...scriptDirs, ...pathDirs]) {
       for (const n of scriptNames) {
@@ -11401,6 +11665,15 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
     try { return stampOf(await fsp.stat(file, { bigint: true })); }
     catch (error) { if (error.code === 'ENOENT') return 'missing'; throw error; }
   };
+  // Some systems (Linux) change the time of a file a moment before its size when a row is added. In that moment the file looks as if it had
+  // been written anew at the same length, so such a file is looked at a few times more. It stays refused when it does not become longer.
+  const settledStamp = async (before, look) => {
+    let now = await look();
+    for (let again = 0; again < 5 && now !== before && volumeAndFile(now) === volumeAndFile(before) && now.split('|')[0] === before.split('|')[0]; again++) {
+      await new Promise(resolve => setTimeout(resolve, 2)); now = await look();
+    }
+    return now;
+  };
   const rememberPlain = (key, value) => {
     plainFiles.delete(key); plainFiles.set(key, value);
     while (plainFiles.size > CACHE_MAX) plainFiles.delete(plainFiles.keys().next().value);
@@ -11422,7 +11695,8 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
   // The first `size` bytes are what they were when `edges` was taken: nothing happened to the file, or it is a plain one that only became
   // longer and still begins and ends (at `size`) with the same bytes. A file that was written anew meanwhile is refused.
   const stillThere = async (handle, file, stamp, size, edges, strict) => {
-    const now = [stampOf(await handle.stat({ bigint: true })), await fileStamp(file)];
+    const looks = [async () => stampOf(await handle.stat({ bigint: true })), () => fileStamp(file)], now = [];
+    for (const look of looks) now.push(strict ? await look() : await settledStamp(stamp, look));
     if (now.every(value => value === stamp)) return true;
     if (strict || !now.every(value => sameOrLonger(stamp, value))) return false;
     const again = await edgesOf(handle, size);
@@ -11524,7 +11798,7 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
     if (metadata.sealed && refuseSealed) fail('downgrade_refused');
     if (!visit && !sink && !metadata.sealed && !(includeTorn && metadata.tornReserved)) return metadata;
     if (includeTorn && metadata.tornReserved && metadata.tornBytes > MAX_CIPHER_RECORD_BYTES) fail('physical_record_limit');
-    const strict = metadata.sealed || metadata.tornReserved, seen = await fileStamp(file);
+    const strict = metadata.sealed || metadata.tornReserved, look = () => fileStamp(file), seen = strict ? await look() : await settledStamp(metadata.stamp, look);
     if (strict ? seen !== metadata.stamp : !sameOrLonger(metadata.stamp, seen)) fail('source_changed');
     if (metadata.stamp === 'missing') return metadata;
     const handle = await fsp.open(file, 'r'), buffer = Buffer.alloc(64 * 1024);
@@ -18682,6 +18956,31 @@ async function readSessionBodyFile(p) {
 // 不在,仍是真丢数据 —— 原样回 null,交给损坏处理(v1bak 回退 / 隔离)。
 // absent:盘上没有这个文件,也就没有文件戳。loadSession 据此把状态表记成 bodiesOk=false,下一次 save 走慢路径
 // 把两个正文整份重写,缺席的文件随之重建(快照成对见 saveSession 慢路径)。
+// 断电后只有结尾没落盘:头说有 200 行,正文里读得懂 199 行(后面是半行、一段 0,或者什么都没有)。读得懂的都留下。
+// 给模型看的那份历史读不了时(中间坏了、文件没了)清空,下一回合由会话里看得见的话重新补齐;会话自己的正文中间坏了、一行都没有的不归这里。
+// 返回 { msg, prov } 或 null(不是这种情形)。
+function sessionShortEnd(msg, prov, head) {
+  if (!msg || msg.corrupt || !msg.entries.length && head.messageCount !== 0) return null;
+  const empty = { entries: [], lines: [], lineEndBytes: [], tornAt: null, stamp: null, buf: Buffer.alloc(0), encoded: false, absent: true };
+  return { msg, prov: prov && !prov.corrupt ? prov : empty };
+}
+// 模型那份历史少了结尾:从哪一句起由会话里看得见的话补给它。认的是【问题】(答复在历史里只有最后一步的话,会话里是几步拼起来的,对不上):
+// 历史里最后几问对得上会话里的哪一处,就从那里接着。那一问已经答完,从下一问起;停在半路(工具调用、还没有答复),从它的答复起。
+function sessionShortHistoryCursor(history, messages) {
+  const last = history[history.length - 1]; if (!last) return 0;
+  const text = value => String(typeof value === 'string' ? value : Array.isArray(value) ? value.map(part => part?.text || '').join('') : '').trim();
+  const asked = messages.flatMap((m, i) => m && m.role === 'user' && text(m.content) ? [{ i, said: text(m.content) }] : []);
+  const told = history.flatMap(row => row && row.role === 'user' && asked.some(q => text(row.content).startsWith(q.said)) ? [text(row.content)] : []);
+  // 同一句话(「继续」)问过几次:往回多对几问,对得上最多的那一处才是。
+  let best = null;
+  for (let at = asked.length - 1; at >= 0; at--) {
+    let same = 0; while (same < 8 && same <= at && same < told.length && told[told.length - 1 - same].startsWith(asked[at - same].said)) same++;
+    if (same > (best ? best.same : 0)) best = { at, same };
+  }
+  if (!best) return asked.length ? asked[asked.length - 1].i : messages.length;
+  const whole = last.role === 'assistant' && !(last.tool_calls || []).length && text(last.content);
+  return !whole ? asked[best.at].i + 1 : asked[best.at + 1]?.i ?? messages.length;
+}
 function sessionBodyAbsentAsEmpty(body, count) {
   if (body !== null || count !== 0) return body;
   return { entries: [], lines: [], lineEndBytes: [], tornAt: null, stamp: null, buf: Buffer.alloc(0), encoded: false, absent: true };
@@ -21674,7 +21973,7 @@ async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null) {
   if (Array.isArray(parsed)) return null; // sessions/index.json is an array, not a session; never load it as one
   // 旧文件还在旁边时用它恢复:不然下面会把它当成一条空会话写回去,正文被清空,旧文件也在下一次打开时删掉。
   if (!sessionHeadUsable(parsed)) { const restored = await loadSessionDamagedHead(id, true); if (restored !== undefined) return restored; }
-  let legacy = true;
+  let legacy = true, rewrite = false;
   const omitView = view === SESSION_LOAD_OMIT_PROVIDER;
   const lite = omitView && parsed && parsed.storageVersion === SESSION_STORAGE_VERSION
     ? await readSessionBodiesOmittingProvider(id, parsed, sessionBodyPaths(id), writeSeqAtRead) : null;
@@ -21758,6 +22057,23 @@ async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null) {
       prov = sessionBodyAbsentAsEmpty(await readSessionBodyFile(bp.provider), parsed.providerHistoryCount);
       if (unreadable(msg) || unreadable(prov)) return null;   // hunt2-P3:同上,读不出来就不动手
     }
+    let shortEnd = false;
+    if (bodyBad() && !backupRecord) {
+      const kept = sessionShortEnd(msg, prov, parsed);
+      if (kept) {
+        // 坏的那份先原样抄在旁边;抄不下来就什么都不动,下次再来。
+        try {
+          for (const [body, count, file] of [[msg, parsed.messageCount, bp.messages], [prov, parsed.providerHistoryCount, bp.provider]])
+            if (body && (body.corrupt || body.tornAt != null || shortOf(body, count))) await keepDamagedCopy(file);
+        } catch { return null; }
+        logEvent({ kind: 'session_short_end', sessionId: id, messages: [kept.msg.entries.length, parsed.messageCount], history: [kept.prov.entries.length, parsed.providerHistoryCount] });
+        if (bodyBad() && (kept.prov !== prov || shortOf(prov, parsed.providerHistoryCount))) parsed.providerHistoryCursor = sessionShortHistoryCursor(kept.prov.entries, kept.msg.entries);
+        else if (Number.isInteger(parsed.providerHistoryCursor)) parsed.providerHistoryCursor = Math.min(parsed.providerHistoryCursor, msg.entries.length);
+        dropSessionBodyState(id);
+        ({ msg, prov } = kept); shortEnd = true;
+        parsed.messageCount = Math.min(msg.entries.length, parsed.messageCount ?? Infinity); parsed.providerHistoryCount = Math.min(prov.entries.length, parsed.providerHistoryCount ?? Infinity);
+      }
+    }
     if (bodyBad()) {
       if (backupRecord && backupRecord.unreadable) return null;   // 要用旧文件时它这一刻读不了:什么都不动。正文好着就不关它的事(修前好好的会话也打不开)
       // 磁盘正文已不可信 → 先作废进程内镜像,否则 save 的快路径会拿旧 hash 往坏正文上 append。
@@ -21771,25 +22087,27 @@ async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null) {
       return null;
     }
     // 撕裂尾行截断(从 readSessionBodyFile 挪到这里):到这一步已确认没有写者,半行是崩溃残留而非正在 append。
-    let truncatedOk = true;   // 任何一刀没落地 → 盘上正文与内存不符,只许走全量重写(见 truncateSessionBody)
+    // 只少了结尾的(shortEnd)不在盘上动刀:下面反正整份重写;同时打开的另一次装载也许已经写好了新的,照旧的位置去截会截掉它的一行。
+    let truncatedOk = !shortEnd;   // 任何一刀没落地 → 盘上正文与内存不符,只许走全量重写(见 truncateSessionBody)
     for (const body of [msg, prov]) body.cut = false;   // 这一趟动过刀的正文,读时取的文件戳作废(见 sessionBodyState 头注)
     for (const [body, file] of [[msg, bp.messages], [prov, bp.provider]]) {
-      if (body.tornAt != null) { body.cut = true; if (!await truncateSessionBody(file, body.tornAt)) truncatedOk = false; }
+      if (body.tornAt != null) { body.cut = true; if (!shortEnd && !await truncateSessionBody(file, body.tornAt)) truncatedOk = false; }
     }
     // 未提交尾巴截断:不物理截断的话,磁盘上多出的行会在下次快路径 append 后「复活」进会话。
     for (const [body, count, file] of [[msg, parsed.messageCount, bp.messages], [prov, parsed.providerHistoryCount, bp.provider]]) {
       if (Number.isInteger(count) && body.entries.length > count) {
         const cut = count > 0 ? body.lineEndBytes[count - 1] : 0;
         body.cut = true;
-        if (!await truncateSessionBody(file, cut)) truncatedOk = false;
+        if (!shortEnd && !await truncateSessionBody(file, cut)) truncatedOk = false;
         body.entries.length = count; body.lines.length = count;
       }
     }
     parsed.messages = msg.entries;
     parsed.providerHistory = prov.entries;
+    rewrite = shortEnd;   // 头和两个正文按实际的行数整份重写(见下面的装载回写)
     // 读完到这里期间有人落过盘 → 这份行记录已旧,交出去会让下一次快路径按旧前缀 append(重复行/丢行)。
     // 写者自己会把准确的状态放进来,这里什么都不放。
-    if (!truncatedOk) setSessionBodyState(id, { msg: null, prov: null, bodiesOk: false });
+    if (!truncatedOk) { if (!shortEnd || sessionDiskWriteSeqOf(id) === writeSeqAtRead) setSessionBodyState(id, { msg: null, prov: null, bodiesOk: false }); }
     else if (sessionDiskWriteSeqOf(id) === writeSeqAtRead && (msg.absent || prov.absent)) {
       // 缺席的正文(头声明 0 行,按空读)没有文件戳,快路径也不该在「文件不在」的前提上 append(0 增量时文件永远不会
       // 回来;加密档的序号与戳核对也无从谈起):记为待重写,下一次 save 走慢路径整份重写两个正文,缺席的文件随之重建。
@@ -21846,7 +22164,7 @@ async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null) {
     await saveSession(session, { writer: 'load_migrate', ifUnwrittenSince: writeSeqAtRead, keepUpdatedAt: true }).catch(error => {
       if (sessionHeadIsWorkDataError(error)) throw error;
     });
-  } else if (changed || healed) await saveSession(session, { writer: 'load_normalize', ifUnwrittenSince: writeSeqAtRead, keepUpdatedAt: true }).catch(() => {});
+  } else if (changed || healed || rewrite) await saveSession(session, { writer: 'load_normalize', ifUnwrittenSince: writeSeqAtRead, keepUpdatedAt: true }).catch(() => {});
   // 75a-2b (S3): seed the in-memory changeSeq high-water from the loaded mission, so bumpMissionChangeSeq
   // increments from the correct base and saveSession's max-preserve works. Reset on crash; re-seeded here.
   if (session.mission && typeof session.mission === 'object') {
@@ -24126,6 +24444,9 @@ async function journalRetireSealed(directory, operation, isProtected, flush) {
     return journalReclaimRetired(detached, operation, flush);
   }));
 }
+// 不问就删的前提是「可以一键撤销」:一天之内的回滚点不因为总量超了就整份清掉,只削旧的历史快照。
+// 到上限的十倍(2 GB)为止:再多就照旧从最旧的清起,不能把磁盘写满。
+const JOURNAL_YOUNG_MS = 24 * 60 * 60 * 1000, JOURNAL_YOUNG_MAX_BYTES = JOURNAL_GLOBAL_MAX_BYTES * 10;
 async function journalGlobalSweepContents(operation) {
   journalGcProbe.fullScans++;
   journalGcSinceScan = 0;
@@ -24158,7 +24479,7 @@ async function journalGlobalSweepContents(operation) {
       // 带内容哈希的整史快照,几十份就是上百 MB),清扫把它整个目录删光 —— 刚返回给上下文压缩的 rawRef 立刻 ENOENT,
       // observation_recall 回 `observation recall failed: ENOENT`,连它的文件回滚点也一并消失。现在:触发清扫的写者与有活回合的会话
       // 不整目录清;其余照旧最旧优先。仍超限时只削受保护会话自己最旧的历史快照(见 journalTrimProtectedSnapshots)。
-      const isProtected = d => { const name = path.basename(d.p); return journalSweepProtect.has(name) || activeChildren.has(name); };
+      const isProtected = d => { const name = path.basename(d.p); return journalSweepProtect.has(name) || activeChildren.has(name) || total <= JOURNAL_YOUNG_MAX_BYTES && Date.now() - d.mtime < JOURNAL_YOUNG_MS; };
       for (const d of dirs) {
         if (total <= JOURNAL_GLOBAL_MAX_BYTES) break;
         if (isProtected(d) || path.basename(d.p).startsWith(JOURNAL_RETIRED_PREFIX)) continue;
@@ -26222,20 +26543,65 @@ function isAutoLoadedLaunchConfigPath(p) {
 }
 // The folder a release was unpacked to. Ruyi runs these files as the user at the next start, and the folder may lie inside the workspace
 // (%USERPROFILE%\RuyiApp in the user folder). Meant are the folders of a package (tools/package-offline.ps1) and files that can run or be
-// loaded directly in it. A folder of the user in there, a document and the data folder stay open. Only a release brings node.exe or is
-// one exe: in a checkout of the source the program is the project itself.
+// loaded directly in it. A folder of the user in there, a document and the data folder stay open. In a checkout of the source
+// (00 isSourceCheckout, the same sign as for the desktop component) the program is the project itself.
 const PROGRAM_FOLDERS = Object.freeze(['app', 'components', 'config', 'converter', 'docs', 'mcp', 'resources', 'runtime', 'semantic-runtime', 'tools', '.overlay-backups']);
 let programRoots = null;
 function isProgramFilePath(p) {
   if (!programRoots) {
     const root = path.resolve(externalRoot());
-    programRoots = isPkg() || fs.existsSync(path.join(root, 'runtime', 'node', 'node.exe')) ? [root] : [];
+    programRoots = isSourceCheckout() ? [] : [root];
     try { if (programRoots.length) programRoots.push(fs.realpathSync.native(root)); } catch { /* the plain path has to do */ }
   }
   const root = p ? programRoots.find(at => pathWithinRoot(p, at)) : '';
   if (!root || [dataRoot(), _dataRootReal].some(at => at && at !== root && pathWithinRoot(p, at))) return false;
   const parts = path.relative(root, p).split(path.sep), first = parts[0].replace(/:.*$/, '').replace(/[. ]+$/, '');   // as in isSensitiveDataPath
   return PROGRAM_FOLDERS.includes((first || parts[0]).toLowerCase()) || parts.length === 1 && (!first || /\.(?:exe|dll|com|cmd|bat|ps1|psm1|vbs|m?js|cjs|json|node|lnk|config|manifest|local|ini|pyd?|pth)$/i.test(first));
+}
+// What a registered component is started from. Its registration names it, and Ruyi runs it at the next start: the program, the script files
+// among its arguments (or a module after -m), and the working folder if one of these lies in it. A registration may also name python.exe
+// of the system or a folder the person works in. So a working folder that holds the user folder is no program folder, a folder listed as
+// a workspace stays open, and so does the component for a thread at its source: in the component's own folder, or in the checkout it
+// belongs to (.git/config, which the file tools never write). The studio inside a working folder holds the clips and the results of the
+// person, not the program: that of our motion engine (04kb studio), and one that a registration declares.
+const COMPONENT_SCRIPT = /\.(?:pyw?|pyz|m?js|cjs|m?ts|ps1|cmd|bat|exe|jar|rb|pl|sh|vbs|lua|php)$/i;
+let componentPlaces = { list: null, places: [], studios: [] };
+function realPathOrSame(p) { try { return fs.realpathSync.native(p); } catch { return p; } }
+function readComponentPlaces() {
+  const list = scanToolboxComponents();   // the same array until it is read again (2 s)
+  if (componentPlaces.list === list) return componentPlaces;
+  const homes = [...userHomeFolders()], both = all => [...new Set(all.flatMap(at => [at, realPathOrSame(at)]))];
+  const places = list.filter(c => !c.bundled).map(({ name, run }) => {
+    const cwd = path.resolve(run.cwd), files = [path.resolve(run.command)], own = [];
+    run.args.forEach((arg, i) => {
+      if (run.args[i - 1] === '-m') own.push(...[arg.replaceAll('.', path.sep), arg.replaceAll('.', path.sep) + '.py'].map(at => path.join(cwd, at)));
+      else if (COMPONENT_SCRIPT.test(arg)) own.push(path.resolve(cwd, arg.replace(/^--?[\w-]+=/, '')));
+    });
+    files.push(...own.filter(at => fs.existsSync(at)));
+    const folder = files.some(at => pathWithinRoot(at, cwd)) && !homes.some(home => pathWithinRoot(home, cwd)) ? cwd : '';
+    const sources = [folder, ...files.slice(1).map(at => path.dirname(at))].filter(at => at && !homes.some(home => pathWithinRoot(home, at)));
+    return { name, files: both(files), folders: folder ? both([folder]) : [], sources: both(sources) };
+  });
+  const studios = both(list.filter(c => !c.bundled && c.kind === 'mcp').map(c => c.id === 'kimodo' ? path.resolve(c.run.cwd, 'studio') : c.hyperlink?.studio)
+    .filter(at => typeof at === 'string' && path.isAbsolute(at)).map(at => path.resolve(at)))
+    .filter(at => !places.some(c => [...c.files, ...c.folders].some(program => pathWithinRoot(program, at))));   // one that holds a program is no studio
+  return componentPlaces = { list, places, studios };
+}
+// The name of the component a path belongs to, '' if none.
+function componentProgramOf(p, ctx, config) {
+  if (!p) return '';
+  const { places, studios } = readComponentPlaces();
+  if (!places.length) return '';
+  p = String(p).split(/([\\/])/).map(seg => /^[a-z]:$/i.test(seg) ? seg : seg.replace(/:.*$/, '').replace(/([^. ])[. ]+$/, '$1')).join('');   // as in isWriteProtectedDataPath
+  const hit = places.filter(c => pathWithinAnyRoot(p, c.files) || pathWithinAnyRoot(p, c.folders) && !pathWithinAnyRoot(p, studios));
+  if (!hit.length) return '';
+  const listed = [...(config?.workspaces || []).map(w => w?.path), ...(config?.recentWorkspaces || []), config?.defaultWorkspace]
+    .filter(at => typeof at === 'string' && at.trim()).map(at => realPathOrSame(path.resolve(at.trim())));
+  const cwd = ctx?.workingDir || ctx?.session?.cwd, thread = cwd ? realPathOrSame(path.resolve(String(cwd))) : '';
+  const checkout = thread && ![...userHomeFolders()].some(home => pathWithinRoot(home, thread)) && fs.existsSync(path.join(thread, '.git', 'config'));
+  const theirs = c => c.folders.some(folder => listed.some(at => pathWithinRoot(at, folder) && pathWithinRoot(p, at)));
+  const atSource = c => thread && c.sources.some(at => pathWithinRoot(thread, at) || checkout && pathWithinRoot(at, thread));
+  return hit.find(c => !atSource(c) && (pathWithinAnyRoot(p, c.files) || !theirs(c)))?.name || '';
 }
 // v1.0.2-S3: shared allowed-root guard for the file endpoints (/api/file/preview borrows the inline version;
 // /api/file/reveal uses this). Resolves BOTH the target and every root via fs.realpath (symlink-agnostic) —
@@ -26846,6 +27212,11 @@ async function guardFileToolPath(rawPath, ctx, opts) {
       logEvent({ kind: 'workspace_boundary', tool, op: 'write', decision: 'deny-program', pathLen: abs.length });
       return { ok: false, code: 'not-allowed', error: '这是如意自己的程序文件,不能用文件工具写入、移动或删除。请把文件放到别的文件夹。 / This file belongs to the Ruyi program; the file tools do not write, move or delete it. Use another folder.' };
     }
+    const component = componentProgramOf(abs, ctx, config) || componentProgramOf(real, ctx, config);
+    if (component) {
+      logEvent({ kind: 'workspace_boundary', tool, op: 'write', decision: 'deny-component', pathLen: abs.length });
+      return { ok: false, code: 'not-allowed', error: `这是组件「${component}」的程序文件,不能用文件工具写入、移动或删除。要改它的源码,请在它自己的文件夹里开一条线程。 / This file belongs to the component "${component}"; the file tools do not write, move or delete it. To change its source, open a thread in its own folder.` };
+    }
     const normAbs = normalizeAutoexecPath(abs);
     const normReal = normalizeAutoexecPath(real);
     if (AUTOEXEC_DENYLIST.some(re => re.test(normAbs) || re.test(normReal)) || isAutoLoadedLaunchConfigPath(abs) || isAutoLoadedLaunchConfigPath(real)) {
@@ -27146,7 +27517,7 @@ async function guardWorkspaceExecute(cwd, ctx) {
   return { ok: true, cwd: abs };
 }
 // v1.0.2-S3: build the explorer.exe argv for /api/file/reveal WITHOUT touching a shell (路径含用户可控字符,
-// shell 拼接 = 命令注入)。绝不走 cmd.exe:调用方用 cp.spawn('explorer.exe', args, {detached,stdio:'ignore'}).unref()。
+// shell 拼接 = 命令注入)。绝不走 cmd.exe:调用方用 spawnDetachedChecked(command, args, {detached,stdio:'ignore'}),裸名由 00c 换成 %SystemRoot% 下的那一个。
 //   mode='select' → ['/select,' + absPath]  (注意 /select, 与路径是同一个参数, 逗号后直接拼路径, 资源管理器定位)
 //   mode='open'   → [absPath]               (explorer 按默认关联程序打开该文件)
 // 把关加固(收官复核):mode='open' 对可执行/脚本类扩展名自动降级为 'select'——否则被提示注入的模型可在
@@ -27361,7 +27732,7 @@ function windowsRegistryString(key, valueName) {
   if (process.platform !== 'win32') return '';
   try {
     const args = ['query', key, valueName == null ? '/ve' : '/v', ...(valueName == null ? [] : [valueName])];
-    const result = cp.spawnSync('reg.exe', args, { encoding: 'utf8', windowsHide: true, timeout: 1500 });
+    const result = cp.spawnSync(programToStart('reg.exe'), args, { encoding: 'utf8', windowsHide: true, timeout: 1500 });
     if (result.status !== 0) return '';
     const line = String(result.stdout || '').split(/\r?\n/).find(s => /\sREG_(?:EXPAND_)?SZ\s/.test(s));
     return line ? String(line).replace(/^.*?\sREG_(?:EXPAND_)?SZ\s+/, '').trim() : '';
@@ -27443,22 +27814,28 @@ async function readFilePreview(absPath, snapshot = null, known = '') {
 
 function existsExecutable(command) {
   if (!command) return false;
-  const s = batchSafeSpawn(command, ['--version']);
-  const result = cp.spawnSync(s.command, s.args, { stdio: 'ignore', windowsHide: true, timeout: 6000, ...s.opts });
+  let result;
+  try {
+    const s = batchSafeSpawn(command, ['--version'], { everywhere: true });
+    result = cp.spawnSync(s.command, s.args, { stdio: 'ignore', windowsHide: true, timeout: 6000, ...launchOptions(s) });
+  } catch { return false; }
   if (result.error) return false;
-  return !(isBatchLauncher(command) && result.status !== 0);   // 61-C6:判据同下方异步版(批处理启动器要求退出码 0)
+  return !(startsBatchFile(command, { everywhere: true }) && result.status !== 0);   // 61-C6:判据同下方异步版(批处理启动器要求退出码 0)
 }
 // 128f-⑬:同一个判据的异步版。服务在跑的时候(请求路径、回合入口、能力矩阵刷新)一律用它 —— 同步那一发会把整个
 // 服务钉住一次 CLI 冷启动(node 起一个进程,几百毫秒到秒级),期间所有请求与推送一起等。同步版只留给启动期与 CLI 子命令。
 async function existsExecutableAsync(command) {
   if (!command) return false;
-  const s = batchSafeSpawn(command, ['--version']);
-  const result = await spawnProbeAsync(s.command, s.args, s.opts, 6000);
+  let result;
+  try {
+    const s = batchSafeSpawn(command, ['--version'], { everywhere: true });
+    result = await spawnProbeAsync(s.command, s.args, launchOptions(s), 6000);
+  } catch { return false; }
   if (result.error) return false;
   // 61-C6:.cmd/.bat 启动器经 cmd.exe /c 探测 —— cmd 自己总能起来(spawn 不报错),目标不存在时它回 1/9009 并打印
   // 「系统找不到指定的路径」。修前只看 spawn 有没有报错,配了个不存在的 claude.cmd 也判「可执行」,真起节点时才报出
   // 那句看不懂的 cmd 错误。批处理启动器要求退出码 0(真 CLI 的 --version 都回 0);直启的可执行文件仍只看 spawn。
-  if (isBatchLauncher(command) && result.status !== 0) return false;
+  if (startsBatchFile(command, { everywhere: true }) && result.status !== 0) return false;
   return true;
 }
 
@@ -29801,6 +30178,8 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
   // First, before anything is read or started: does the recipient say that nothing leaves?
   const mediaMayStay = (providerId, config) => !protectedNow(config) || host.staysHere?.(providerId, config) === true;
   function assertMediaProvider(providerId, config) { if (!mediaMayStay(providerId, config)) fail('media_not_supported'); }
+  // Protection off: the host only says whether the component that this address belonged to still answers there.
+  const assertAnswering = (url, providerId) => { host.assertAnswering?.(url, providerId); };
   // Then, right before every send: is the program that said so the one behind exactly this address? What the workbench
   // remembers is checked at once; `send` then asks the program itself who it is, checks everything again and sends over the
   // same connection. null = protection is off. Otherwise the recipient with its own direct way to send.
@@ -29847,7 +30226,7 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
       } });
     return snapshot;
   }
-  return Object.freeze({ captureMediaPolicy, projectionCacheStats: () => projectionCache.stats(), enabled, recognize, configure, active, run, withPolicy, prepareLocalDisclosure, prepareMultiSourceDisclosure, createConnectionScope, disclosurePolicyGuard, prepareDisclosure, refreshDisclosure, assertDisclosure, foreignView: value => foreignView(value), preview, ruleVersion, restoreHistory, bindHostHistory, bindRestoredHostHistory, projectHostHistory, protectHostHistory, restoreHostHistoryProjection, displayCacheKey, displayText, displayMessages, displayEnvelope, createDisplayStream, beforeRequest, beforeModelRequest, toolResult, modelToolResult, projectSource, sliceSource, safePrefixEnd, protectedAlone, excerpt, answerForAll, safePrefix, legacyLabelGuard, safeLabel, labelSubstance, displayLabels, displayLabelsStamped, markSourceView, prepareCall, prepareExecution, executionArgs, updateExecutionInput, transferExecutionCall, revalidateExecution, assertExecution, withExecution, beforeExecutionIo, assertIo, isExecutingOriginal: () => !!executionLocal.getStore(), assertSupported, assertCliAllowed, assertPolicyAvailable, assertMediaAllowed, mediaRecipient, mediaMayStay, assertMediaProvider, protectedNow, assertToolChannel, markUnavailable: () => { setUnavailable(true); }, recoveryRequired: () => unavailable, setHost: value => Object.assign(host, value) });
+  return Object.freeze({ captureMediaPolicy, projectionCacheStats: () => projectionCache.stats(), enabled, recognize, configure, active, run, withPolicy, prepareLocalDisclosure, prepareMultiSourceDisclosure, createConnectionScope, disclosurePolicyGuard, prepareDisclosure, refreshDisclosure, assertDisclosure, foreignView: value => foreignView(value), preview, ruleVersion, restoreHistory, bindHostHistory, bindRestoredHostHistory, projectHostHistory, protectHostHistory, restoreHostHistoryProjection, displayCacheKey, displayText, displayMessages, displayEnvelope, createDisplayStream, beforeRequest, beforeModelRequest, toolResult, modelToolResult, projectSource, sliceSource, safePrefixEnd, protectedAlone, excerpt, answerForAll, safePrefix, legacyLabelGuard, safeLabel, labelSubstance, displayLabels, displayLabelsStamped, markSourceView, prepareCall, prepareExecution, executionArgs, updateExecutionInput, transferExecutionCall, revalidateExecution, assertExecution, withExecution, beforeExecutionIo, assertIo, isExecutingOriginal: () => !!executionLocal.getStore(), assertSupported, assertCliAllowed, assertPolicyAvailable, assertMediaAllowed, mediaRecipient, assertAnswering, mediaMayStay, assertMediaProvider, protectedNow, assertToolChannel, markUnavailable: () => { setUnavailable(true); }, recoveryRequired: () => unavailable, setHost: value => Object.assign(host, value) });
 })(require('node:crypto'), require('node:fs').promises, require('node:path'), require('node:async_hooks').AsyncLocalStorage, PrivacyCore, require('node:url').URL);
 PrivacyCore.configHooks.configurePrivacy = PrivacyGateway.configure;
 PrivacyCore.configHooks.assertCliAllowed = PrivacyGateway.assertCliAllowed;
@@ -31766,7 +32145,7 @@ function killOwnProcessTree(pid, opts = {}) {
   return new Promise(resolve => {
     if (!pid) return resolve({ lines: [] });
     if (process.platform !== 'win32') { try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ } return resolve({ lines: [] }); }
-    cp.execFile('powershell.exe', ownTreeKillCommand(pid, opts), { windowsHide: true, timeout: 20000, maxBuffer: 1024 * 1024 }, (err, stdout) => {
+    cp.execFile(programToStart('powershell.exe'), ownTreeKillCommand(pid, opts), { windowsHide: true, timeout: 20000, maxBuffer: 1024 * 1024 }, (err, stdout) => {
       resolve({ lines: String(stdout || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean), error: err ? String(err.message || err) : '' });
     });
   });
@@ -31829,7 +32208,7 @@ function killChildTree(pid) {
     if (typeof WorkDataMaintenanceHooks === 'undefined' || typeof WorkDataMaintenanceHooks.trackChild !== 'function'
       || typeof DesktopLifetimeHooks === 'undefined' || typeof DesktopLifetimeHooks.environment !== 'function')
       throw Error('desktop_lifetime.helper_unavailable');
-    const child = cp.spawn('powershell.exe', ownTreeKillCommand(pid), {
+    const child = cp.spawn(programToStart('powershell.exe'), ownTreeKillCommand(pid), {
       windowsHide: true, stdio: 'ignore', env: DesktopLifetimeHooks.environment(process.env, null),
     });
     WorkDataMaintenanceHooks.trackChild(child);
@@ -31837,11 +32216,11 @@ function killChildTree(pid) {
     return;
   }
   try {
-    const args = ownTreeKillCommand(pid);
-    const inner = `start "" /b powershell.exe ${args.join(' ')}`;
+    const args = ownTreeKillCommand(pid), powershell = programToStart('powershell.exe');
+    const inner = `start "" /b "${powershell}" ${args.join(' ')}`;
     const child = inner.length < 7800
-      ? cp.spawn('cmd.exe', ['/d', '/s', '/c', `"${inner}"`], { windowsHide: true, stdio: 'ignore', windowsVerbatimArguments: true })
-      : cp.spawn('powershell.exe', args, { windowsHide: true, stdio: 'ignore' });
+      ? cp.spawn(programToStart('cmd.exe'), ['/d', '/s', '/c', `"${inner}"`], { windowsHide: true, stdio: 'ignore', windowsVerbatimArguments: true })
+      : cp.spawn(powershell, args, { windowsHide: true, stdio: 'ignore' });
     child.on('error', () => { try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ } });
     child.unref();
   } catch {
@@ -32712,6 +33091,16 @@ const ManagedMcp = (() => {
 
 const MCP_RETIRE_LIMIT_MS = 600000;
 const MCP_CALL_LIMIT_MS = 1800000;   // new way: progress keeps a call alive, but not for ever
+// A connector names a program that is not there: said in plain words, with the way out. The same when one of a work folder was passed
+// over and the program that ran instead (file) did not answer: it may lack the packages of this connector.
+function missingConnectorProgram(name, at) {
+  return `没有找到程序 ${name}(ENOENT)。` + (passedOverByConnector(name, '', at)
+    || 'PATH 上没有它,连接器自己的文件夹里也没有。请安装它,或在连接器的命令里写它的完整路径。');
+}
+function passedOverByConnector(name, file, at) {
+  const passed = /[\\/]/.test(name) ? '' : passedOver(name, file, at);
+  return passed && `工作文件夹里的 ${passed} 没有被启动:那里的程序不按名字启动${file ? ',这次运行的是 ' + file : ''}。是你自己放的、确实要用它,就在连接器的命令里写这个完整路径。`;
+}
 class McpStdioClient {
   constructor({ id, command, args, cwd, env, startupTimeoutMs, toolTimeoutMs, enabledTools, disabledTools }) {
     this.id = id;
@@ -32914,15 +33303,20 @@ class McpStdioClient {
     if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.admitHelper)WorkDataMaintenanceHooks.admitHelper();
     if (this.started) return;
     this.started = true;
-    const s = batchSafeSpawn(this.command, this.args);   // transparently wrap .cmd/.bat
-    let child;
+    const env = bridgedServerSpawnEnv(process.env, this.env);
+    // Clients are shared by all conversations. What the user wrote into the settings of this connector (its folder, its PATH) counts.
+    const at = { cwd: this.cwd, env, own: foldersOfConnector(this.cwd, this.env), written: true, everywhere: true };
+    let child, s;
     try {
+      s = batchSafeSpawn(this.command, this.args, at);
+      const missing = missingProgram(s.command);
+      if (missing) throw new Error(missingConnectorProgram(missing, at));
       child = cp.spawn(s.command, s.args, {
         cwd: this.cwd,
-        env: bridgedServerSpawnEnv(process.env, this.env),
+        env,
         windowsHide: true,
         stdio: ['pipe', 'pipe', 'pipe'],
-        ...s.opts,
+        ...launchOptions(s, env),
       });
     } catch (e) {
       this.dead = true;
@@ -32955,7 +33349,8 @@ class McpStdioClient {
     } catch (e) {
       this.kill();
       this.dead = true;
-      throw new Error(`handshake failed: ${e && e.message ? e.message : e}${this._stderr ? ' | stderr: ' + this._stderr.slice(0, 300) : ''}`);
+      const passed = passedOverByConnector(this.command, s.command, at);
+      throw new Error(`handshake failed: ${e && e.message ? e.message : e}${this._stderr ? ' | stderr: ' + this._stderr.slice(0, 300) : ''}${passed ? ' | ' + passed : ''}`);
     }
     return this;
   }
@@ -35614,16 +36009,17 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
         return { head: condenseTerminalText(decodeBestEffort(st.head)), tail: condenseTerminalText(rawText(st)), gapBytes: st.dropped - st.head.length };
       };
       // Transparently wrap .cmd/.bat targets (e.g. claude.cmd) so they don't throw "spawn EINVAL".
-      const s = options.shell ? { command, args, opts: {} } : batchSafeSpawn(command, args);
+      const cwd = options.cwd || process.cwd(), env = { ...process.env, ...(options.env || {}) };
+      const s = options.shell ? { command, args, opts: {} } : batchSafeSpawn(command, args, { cwd, env });
       const child = cp.spawn(s.command, s.args, {
-        cwd: options.cwd || process.cwd(),
-        env: { ...process.env, ...(options.env || {}) },
+        cwd, env,
         windowsHide: true,
-        shell: options.shell || false,
+        // shell:true 时 Node 自己挑解释器(%ComSpec%,没有就是裸的 cmd.exe):换成 00c 找到的那一个。
+        shell: options.shell === true && process.platform === 'win32' ? commandInterpreter() : options.shell || false,
         // NE-3:一次性运行不给子进程一根永不关闭的 stdin 管道 —— 读 stdin / 弹提示(Read-Host、pause、input()、git commit 缺 -m)
         // 的程序会一直等到超时。'ignore' 让它们立刻读到 EOF / 得到错误;极少数要喂 stdin 的调用方传 options.stdin==='pipe'。
         stdio: options.stdin === 'pipe' ? 'pipe' : ['ignore', 'pipe', 'pipe'],
-        ...s.opts,
+        ...launchOptions(s, env),
       });
       let killGraceTimer = null;
       let exitTimer = null;
@@ -35927,7 +36323,7 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
     "  }",
     "}",
     "\"@",
-    "Start-Process explorer.exe -ArgumentList ('/select,' + $target)",
+    "Start-Process -FilePath (Join-Path $env:SystemRoot 'explorer.exe') -ArgumentList ('/select,' + $target)",
     "Start-Sleep -Milliseconds 500",
     "$folder = (Split-Path -Parent $target).TrimEnd('\\')",
     "$sh = New-Object -ComObject Shell.Application",
@@ -35944,7 +36340,7 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
     const tmpFile = path.join(os.tmpdir(), `ruyi-reveal-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}.ps1`);
     try {
       fs.writeFileSync(tmpFile, '﻿' + REVEAL_PS_SCRIPT, 'utf8'); // sync so the file exists before spawn reads it
-      const child = cp.spawn('powershell.exe', ['-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', tmpFile], {
+      const child = cp.spawn(programToStart('powershell.exe'), ['-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', tmpFile], {
         stdio: 'ignore', windowsHide: true, // hides PS console only; Start-Process'd explorer still shows + foregrounds
         env: { ...process.env, RUYI_REVEAL_PATH: absPath, RUYI_REVEAL_MODE: (mode === 'open' ? 'open' : 'select') },
       });
@@ -36146,7 +36542,9 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
 // 纪律:
 //   ① 绝不阻塞启动。startServer 里 void 调用;探活用 fetch(异步),拉起用 spawn(异步),一发 spawnSync 都没有
 //      (128f-⑬ 的教训:同步探测会把整个服务钉住)。进程退出那一刻的收尾也走 killChildTree(发出去就算,不等它)—— 那时已经没有请求要服务了。
-//   ② 已经有人起好了就不起第二个:端口上站着的 /health 回 component 对得上 → 直接用(owned:false,退出时也不杀它)。
+//   ② 已经有人起好了就不起第二个:端口上站着的 /health 回 component 对得上、而且那个进程和如意是同一个 Windows 账户的 → 直接用
+//      (owned:false,退出时也不杀它)。问不出是谁的就不用它,自己另起一个。
+//      自己起的那个第一次答话时也问一遍:它还在加载的那几秒里,端口可能已经被别人拿走。是别人的就收掉它,换一个空闲端口再起一次。
 //   ③ 端口被【别人】占了 → 另挑空闲端口经 portEnv 告诉组件。component 对不上的端口绝不配成端点。
 //   ④ 不经 shell、不拼接参数、不展开变量;windowsHide;stdin 忽略;stderr 只留尾巴给设置页看,不进日志正文。
 //   ⑤ 自动选成语音识别端点【每个组件只发生一次】(config.toolbox.seen),且只在用户还没配过语音识别时;
@@ -36189,6 +36587,45 @@ function toolboxListenOnce(port) {
     probe.listen(port, '127.0.0.1', () => { const got = probe.address().port; probe.close(() => resolve(got)); });
   });
 }
+// ── 端口上答话的是谁家的 ──
+// 端口是整台电脑共用的,/health 谁都能看、谁都能照着答:名字对得上什么也证明不了。所以接管一个不是我们起的程序之前,
+// 先问 Windows:在这个端口上监听的是哪个进程,它和如意是不是同一个账户。监听的可以不止一个(0.0.0.0 和 127.0.0.1 各一个),
+// 要每一个都是。前后各看一遍监听的是谁:中间换了人就不算。回进程号 = 是我们账户的;-1 = Windows 说不是;0 = 问不出来(超时、PowerShell 被禁用)。
+// 只用 Windows 自带的那两个模块,并且指名装入:让 PowerShell 自己去找命令,它头一次会把电脑上装的模块全分析一遍,装得多的要几十秒,
+// 这里就问不出来了。只用 cmdlet,不调 .NET 方法:受限语言模式的电脑上也问得出来。环境只给最少的:别的 PowerShell 留下的 PSModulePath 会让它找错模块。
+// 接管或起一次问一次;之后只看那个进程还在不在(见 toolboxPidAlive)。别的系统上照旧只认名字(回自己的 pid,永远「还在」)。
+const TOOLBOX_OWNER_TIMEOUT_MS = 20000;
+const TOOLBOX_OWNER_SCRIPT = `$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; $PSModuleAutoLoadingPreference = 'None'
+Import-Module Microsoft.PowerShell.Utility, CimCmdlets
+function Listening { @(Get-CimInstance -Namespace root/StandardCimv2 -ClassName MSFT_NetTCPConnection -Filter 'LocalPort=PORT AND State=2' | Where-Object { '127.0.0.1', '0.0.0.0', '::', '::ffff:127.0.0.1' -contains $_.LocalAddress } | ForEach-Object { $_.OwningProcess } | Sort-Object -Unique) }
+function Account($id) { (Get-CimInstance -ClassName Win32_Process -Filter ('ProcessId=' + $id) | Invoke-CimMethod -MethodName GetOwnerSid).Sid }
+$mine = Account $PID; $first = @(Listening)
+if (-not $mine) { exit 3 }
+if (-not $first.Count) { exit 4 }
+foreach ($id in $first) { if ((Account $id) -ne $mine) { exit 4 } }
+if (($first -join ',') -ne (@(Listening) -join ',')) { exit 4 }
+'own ' + $first[0]`;
+async function toolboxOwnListener(port) {
+  if (process.platform !== 'win32') return process.pid;
+  if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.admitHelper) WorkDataMaintenanceHooks.admitHelper();
+  const windows = process.env.SystemRoot || 'C:\\Windows', system = path.join(windows, 'System32'), env = { SystemRoot: windows, WINDIR: windows, PATH: system, PSModulePath: path.join(system, 'WindowsPowerShell', 'v1.0', 'Modules') };
+  for (const key of ['SystemDrive', 'TEMP', 'TMP', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'ProgramData', 'ProgramFiles']) if (process.env[key]) env[key] = process.env[key];
+  return new Promise(resolve => {
+    const child = cp.execFile(path.join(system, 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+      ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', TOOLBOX_OWNER_SCRIPT.replace('PORT', String(Number(port)))],
+      { cwd: system, env, windowsHide: true, timeout: TOOLBOX_OWNER_TIMEOUT_MS, encoding: 'utf8' },
+      (error, stdout) => { const said = /^own (\d+)\s*$/.exec(String(stdout || '')); resolve(!error && said ? Number(said[1]) : error?.code === 4 ? -1 : 0); });
+    if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.trackChild) WorkDataMaintenanceHooks.trackChild(child);
+  });
+}
+// 接管来的那个进程还在 = 端口还是它的。不在了,下一个在那里答话的就得从头问起。别的账户的进程问不动(EPERM),也算不在。
+function toolboxPidAlive(pid) { if (!(pid > 0)) return false; try { process.kill(pid, 0); return true; } catch { return false; } }
+// 进程号会被重新发给别的程序,所以平时也隔几秒看一眼,而不是等到下一段录音才看。
+function toolboxWatchAdopted(entry) {
+  clearInterval(entry.watch);
+  entry.watch = setInterval(() => { if (!entry.owned && toolboxPidAlive(entry.listener)) return; clearInterval(entry.watch); entry.listener = 0; }, 5000);
+  entry.watch.unref?.();
+}
 async function toolboxPortFree(port) { return (await toolboxListenOnce(port)) === port; }
 async function toolboxFreePort() { return toolboxListenOnce(0); }
 
@@ -36210,8 +36647,8 @@ function toolboxKillTree(child) {
 // 记着的状态不等于此刻谁在听(识别程序死了、启动器还在,端口已被别的程序拿走):每次发送前先问一声 /health,名字和版本都对才发,
 // 而且只用这一条连接接着发 —— 答话的和收录音的是同一个程序;它答完就挂断的话不另连,下一个来接的没被问过。没答上来也不发。
 const TOOLBOX_CONFIRM_TIMEOUT_MS = 5000;
-// 接管来的不是我们起的,登记里的启动命令说明不了它,不算在内。
-function toolboxProgram(component, adopted = false) { return JSON.stringify([component.id, component.version, adopted ? null : component.run, component.service.component, component.rules.sendsOut]); }
+// 接管来的不是我们起的,登记里的话说明不了它:保护开着时从不算在内,ensure 会另起自己的那个。
+function toolboxProgram(component) { return JSON.stringify([component.id, component.version, component.run, component.service.component, component.rules.sendsOut]); }
 const toolboxChildAlive = entry => Boolean(entry.child && entry.child.exitCode === null && !entry.child.signalCode);
 function toolboxLocalRecipient(address) {
   let url; try { url = new URL(address); } catch { return null; }
@@ -36220,8 +36657,8 @@ function toolboxLocalRecipient(address) {
   const there = [...toolboxServices.values()].filter(entry => String(entry.port) === url.port && (entry.state === 'running' || toolboxChildAlive(entry)));
   const states = entry => {
     const now = registered.find(c => c.id === entry.component.id);
-    // Known by its files (03c): that says something about the program we start from them, nothing about one we found running.
-    return entry.state === 'running' && (entry.owned ? toolboxChildAlive(entry) : !now?.rules.known) && now && !now.rules.sendsOut && entry.program === toolboxProgram(now, !entry.owned)
+    // The registration says something about the program we start from it, nothing about one we found running.
+    return entry.state === 'running' && entry.owned && toolboxChildAlive(entry) && now && !now.rules.sendsOut && entry.program === toolboxProgram(now)
       && !registered.some(c => c.rules.sendsOut && c.service.component === now.service.component && String(c.service.port) === url.port);
   };
   if (!there.length || !there.every(states)) return null;
@@ -36246,6 +36683,15 @@ function toolboxLocalRecipient(address) {
     },
     close: () => agent.destroy(),
   });
+}
+// 保护没开时,每一段录音发出去之前也看一眼:地址是这个组件此刻的端口,而且我们起的(或核对过账户的)那个进程还在。
+// 组件没起来的时候配置里还留着老地址,那里答话的可能是别人。
+function toolboxAssertAnswering(address, providerId) {
+  const id = String(providerId || '');
+  if (!id.startsWith('toolbox-')) return;
+  const entry = toolboxServices.get(id.slice('toolbox-'.length));
+  if (entry && entry.state === 'running' && (entry.owned ? toolboxChildAlive(entry) : toolboxPidAlive(entry.listener)) && new URL(address).origin === 'http://127.0.0.1:' + entry.port) return;
+  throw new Error('组件没有在运行');
 }
 // 还没起它的时候先问登记:没登记、停用了、没声明或声明会外传的,都不必起。
 function toolboxStaysHere(providerId, config) {
@@ -36272,7 +36718,7 @@ function toolboxSend(url, { method = 'POST', headers = {}, body, signal }, agent
 function toolboxEntry(component) {
   let entry = toolboxServices.get(component.id);
   if (!entry) {
-    entry = { component, state: 'idle', port: component.service.port, owned: false, child: null, pid: 0, error: '', stderrTail: '', starting: null, stopping: false, startedAt: 0, program: '' };
+    entry = { component, state: 'idle', port: component.service.port, owned: false, child: null, pid: 0, error: '', stderrTail: '', starting: null, stopping: false, startedAt: 0, program: '', listener: 0, adoptedVersion: '', watch: null };
     toolboxServices.set(component.id, entry);
   }
   entry.component = component;
@@ -36284,20 +36730,17 @@ function startToolboxService(component) {
   if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.admitHelper)WorkDataMaintenanceHooks.admitHelper();
   const entry = toolboxEntry(component);
   if (entry.starting) return entry.starting;
-  entry.starting = (async () => {
+  const start = async again => {
     const svc = component.service;
     const t0 = Date.now();
-    // 还活着就不动:自己起的看子进程,接管来的再探一次。
-    // 只凭文件认得的组件(03c PublishedComponents),保护开着时不接管别人起的那个:没和文件核对过。自己另起一个。
-    const ourOwn = component.rules.known === true && typeof PrivacyGateway !== 'undefined' && PrivacyGateway.protectedNow();
-    let moved = false;   // 刚收掉一个还占着原端口的:那个端口上答话的不作数,换一个端口起
-    const seen = {}, adopted = () => seen.version === component.version ? toolboxProgram(component, true) : '';
+    // 还活着就不动:自己起的看子进程,接管来的看核对过的那个进程,再探一次。
+    // 保护开着时不用别人起的那个:它没说过登记里的话,录音反正不会给它。自己另起一个。
+    const ourOwn = typeof PrivacyGateway !== 'undefined' && PrivacyGateway.protectedNow();
+    let moved = again;   // 刚收掉一个还占着原端口的:那个端口上答话的不作数,换一个端口起
+    const seen = {};
     if (entry.state === 'running') {
-      if (!entry.owned && !ourOwn && (await toolboxProbe(entry.port, svc.health, svc.component, seen)) === 'ours') {
-        // 接管来的只认得出版本:版本没变就当还是那个程序,接管时它没声明过的,事后改登记不算它说的。
-        if (!entry.program || seen.version !== entry.adoptedVersion) Object.assign(entry, { program: adopted(), adoptedVersion: seen.version });
-        return entry;
-      }
+      // 接管来的换了进程或换了版本:不当它还是那个程序,往下走,从头问一遍是谁家的。
+      if (!entry.owned && !ourOwn && toolboxPidAlive(entry.listener) && (await toolboxProbe(entry.port, svc.health, svc.component, seen)) === 'ours' && seen.version === entry.adoptedVersion) return entry;
       // 自己起的:子进程还在【且端口上真有人】才算活着。Windows 上 venv 的 python.exe 是启动器,真解释器(/health 报的
       // 那个 pid)死了之后启动器的 exit 要晚一拍才到 —— 修前这一拍里只看 exitCode,认定「还活着」不去重起,转写被转发到
       // 一个没人听的端口(toolbox-discovery I1 在 Windows CI 上偶发 502 的根)。只认「端口已经空了」这一种死法:
@@ -36318,12 +36761,16 @@ function startToolboxService(component) {
     }
     entry.error = ''; entry.stderrTail = ''; entry.stopping = false; entry.program = '';
     const first = moved ? 'other' : await toolboxProbe(svc.port, svc.health, svc.component, seen);
-    if (first === 'ours' && !ourOwn) {
-      Object.assign(entry, { state: 'running', port: svc.port, owned: false, child: null, pid: 0, startedAt: Date.now(), program: adopted(), adoptedVersion: seen.version });
+    const listener = first === 'ours' && !ourOwn ? await ToolboxHooks.ownListener(svc.port) : 0;
+    if (listener > 0) {
+      Object.assign(entry, { state: 'running', port: svc.port, owned: false, child: null, pid: 0, startedAt: Date.now(), listener, adoptedVersion: seen.version });
+      toolboxWatchAdopted(entry);
       logEvent({ kind: 'toolbox_service', action: 'adopt', id: component.id, port: svc.port });
       return entry;
     }
+    if (first === 'ours' && !ourOwn) logEvent({ kind: 'toolbox_service', action: 'adopt-refused', id: component.id, port: svc.port });
     const port = first === 'down' ? svc.port : await toolboxFreePort();
+    if (entry.stopping) return entry;
     if (!port) { Object.assign(entry, { state: 'failed', error: 'no-free-port' }); logEvent({ kind: 'toolbox_service', action: 'fail', id: component.id, reason: 'no-free-port' }); return entry; }
     // 只凭文件认得的组件:Python 编译过的副本没法核对,起之前清掉(只清它自己 app/ 里的)。清不掉就不算认得,保护开着时不给录音。
     const compared = component.rules.known !== true || PublishedComponents.clearCache(component);
@@ -36357,11 +36804,26 @@ function startToolboxService(component) {
       logEvent({ kind: 'toolbox_service', action: entry.stopping ? 'stop' : 'exit', id: component.id, pid: entry.pid, code, signal: signal || '' });
     });
     logEvent({ kind: 'toolbox_service', action: 'spawn', id: component.id, pid: entry.pid, port, command: path.basename(component.run.command) });
-    const deadline = t0 + TOOLBOX_HEALTH_DEADLINE_MS;
+    const deadline = Date.now() + TOOLBOX_HEALTH_DEADLINE_MS;
+    let taken = false;
     while (Date.now() < deadline) {
       if (spawnError || child.exitCode !== null || child.signalCode) break;
       if (entry.stopping) return entry;
       if ((await toolboxAsk(port, svc.health, svc.component)) === 'ours') {
+        // 答话的是我们账户的才算起来了。问不出来时:登记的端口不算,换一个;现挑的端口算(否则 PowerShell 被禁用的电脑上永远用不了)。
+        const whose = await ToolboxHooks.ownListener(port).catch(error => {   // 维护开始了,不许再起帮手:不留一个没人认领的子进程
+          if (!entry.stopping) { entry.child = null; entry.state = 'stopped'; toolboxKillTree(child); }
+          throw error;
+        });
+        if (entry.stopping) return entry;
+        if (first === 'down' && whose <= 0) {
+          logEvent({ kind: 'toolbox_service', action: 'port-taken', id: component.id, pid: entry.pid, port });
+          entry.child = null; entry.state = 'idle'; toolboxKillTree(child);   // 同上:旧子进程的 exit 不再改状态
+          return start(true);
+        }
+        if (whose < 0) { taken = true; break; }
+        // 端口上是我们账户的另一个(两个如意窗口同时起),自己的那个没抢到:不算起失败,下一次用的时候接管它。
+        if (child.exitCode !== null || child.signalCode) { entry.state = 'exited'; return entry; }
         Object.assign(entry, { state: 'running', startedAt: Date.now() });
         logEvent({ kind: 'toolbox_service', action: 'ready', id: component.id, pid: entry.pid, port, ms: Date.now() - t0 });
         return entry;
@@ -36374,10 +36836,11 @@ function startToolboxService(component) {
     // 设置页还显示「已停止」而不是「没起来」。现在用 gaveUp 标出「这一趟是我们放弃的」,exit 回调只记一笔、不动状态与 error。
     gaveUp = true;
     toolboxKillTree(child);
-    Object.assign(entry, { state: 'failed', error: spawnError || (child.exitCode !== null ? 'exit ' + child.exitCode : 'health-timeout') });
+    Object.assign(entry, { state: 'failed', error: spawnError || taken && 'port-taken' || (child.exitCode !== null ? 'exit ' + child.exitCode : 'health-timeout') });
     logEvent({ kind: 'toolbox_service', action: 'fail', id: component.id, pid: entry.pid, reason: entry.error });
     return entry;
-  })().finally(() => {
+  };
+  entry.starting = start(false).finally(() => {
     entry.starting = null;
     if (entry.state === 'failed') { entry.failures = (entry.failures || 0) + 1; entry.failedAt = Date.now(); }
     else if (entry.state === 'running') entry.failures = 0;
@@ -36617,7 +37080,8 @@ ToolboxHooks.ensureForProvider = ensureToolboxServiceForProvider;
 ToolboxHooks.statusView = toolboxStatusView;
 ToolboxHooks.asrSelectionChanged = onAsrSelectionChanged;
 ToolboxHooks.healthForProvider = toolboxHealthForProvider;
-if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.setHost({ localRecipient: toolboxLocalRecipient, staysHere: toolboxStaysHere });
+ToolboxHooks.ownListener = toolboxOwnListener;   // 这一条只有本模块自己用;放在这里,测试才换得掉「Windows 怎么说」
+if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.setHost({ localRecipient: toolboxLocalRecipient, staysHere: toolboxStaysHere, assertAnswering: toolboxAssertAnswering });
 
 // ── 架构还债批 2 · A:OpenAI 兼容服务商 HTTP 路径的原语只有这一个住处 ─────────────────────────────────────
 const ProviderMediaHooks = {};
@@ -36725,7 +37189,8 @@ async function providerModelPostOnce({ url, headers, body, signal, assertRequest
     ? PrivacyGateway.withPolicy(PrivacyGateway.active()?.scopeId || 'auxiliary', postPreparedBody)
     : postPreparedBody();
 }
-// The only way a recording goes to a recognizer. Protection off: an ordinary fetch, as ever. Protection on: only to a
+// The only way a recording goes to a recognizer. Protection off: an ordinary fetch, to a component only while the process
+// that we started or checked is there (04f). Protection on: only to a
 // recipient the gate accepts for exactly this address, and then over that recipient's own direct connection. A form is
 // turned into bytes first, so nothing is awaited between the check and the send.
 async function sendRecording(url, providerId, init) {
@@ -36737,7 +37202,9 @@ async function sendRecording(url, providerId, init) {
   }
   const local = PrivacyGateway.mediaRecipient(url, providerId);
   init.signal?.throwIfAborted();
-  return local ? local.send(direct) : fetch(url, init);
+  if (local) return local.send(direct);
+  PrivacyGateway.assertAnswering(url, providerId);
+  return fetch(url, init);
 }
 // Hosted video belongs to the exact Responses endpoint that receives its reference.
 // Expiry also bounds retention if the process stops before DELETE or loses the upload receipt.
@@ -50323,7 +50790,7 @@ Object.assign(RuyiHyperLink,{
 //   buildArgs(ctx)            async 回合主参数(续接/--add-dir/额外参数之外的全部;可能落盘 MCP 配置)
 //   resumeArgs(nativeSessionId)     续接原生会话的参数
 //   extraArgs(config)               用户配置的额外 CLI 参数(排在尾部参数最后)
-//   prepareSpawn(command, args)     起子进程的最终 { command, args, opts }(.cmd 走 cmd.exe、npm 入口直启等)
+//   prepareSpawn(command, args, at) 起子进程的最终 { command, args, opts }(.cmd 走 cmd.exe、npm 入口直启等)
 //   cmdLineBudget(command)          整行命令长度预算(0 = 不设防,提示词不走命令行时就是 0)
 //   appendSystemPromptFlag          追加系统提示的命令行旗标;'' = 改走 stdin 的 <ruyi-agent-cli-instructions> 段
 //   runPreparedTurn(context)        null | 自有传输层接管本回合(Kimi = ACP,见 05b);fake 缝下不接管
@@ -50394,7 +50861,7 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
     resumeArgs: nativeSessionId => ['--resume', nativeSessionId],
     extraArgs: config => (Array.isArray(config.extraClaudeArgs) ? config.extraClaudeArgs : []),
     // Route the real CLI through cmd.exe when it's a .cmd/.bat (fixes "spawn EINVAL" on modern Node).
-    prepareSpawn: (command, args) => prepareAgentCliSpawn('claude', command, args),
+    prepareSpawn: (command, args, at) => prepareAgentCliSpawn('claude', command, args, at),
     cmdLineBudget: command => cmdLineBudgetFor(command),
     appendSystemPromptFlag: '--append-system-prompt',
     runPreparedTurn: null,
@@ -50478,7 +50945,7 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
     buildArgs: async () => [],
     resumeArgs: nativeSessionId => ['--session', nativeSessionId],
     extraArgs: () => [],
-    prepareSpawn: (command, args) => prepareAgentCliSpawn('kimi', command, args),
+    prepareSpawn: (command, args, at) => prepareAgentCliSpawn('kimi', command, args, at),
     // ACP carries the prompt over stdin as JSON-RPC, so Windows' command-line ceiling is irrelevant to Kimi.
     cmdLineBudget: () => 0,
     appendSystemPromptFlag: '',
@@ -50740,7 +51207,7 @@ async function runClaudeTurn({
   // ③ 组装后整行复核(引号翻倍等二阶效应的最终闸口)仍超 → 砍 --agents → 围栏安全裁 append → 告警但绝不硬失败。
   const preflightLaunch = fakeClaude
     ? { command: process.execPath, args: [fakeClaude], opts: {} }
-    : adapter.prepareSpawn(claude, []);
+    : adapter.prepareSpawn(claude, [], { cwd: workingDir });
   const guardCmd = preflightLaunch.command;
   const guardPrefixArgs = preflightLaunch.args;
   // 提示词不走命令行的 CLI(Kimi ACP 走 stdin JSON-RPC)预算为 0 = 不设防。
@@ -51021,10 +51488,10 @@ async function runClaudeTurn({
   if (adapter.beforeSpawn) await adapter.beforeSpawn(config, onEvent);
 
   const spawn = fakeClaude ? { command: process.execPath, args: [fakeClaude, ...args], opts: {} }
-    : adapter.prepareSpawn(claude, args);
+    : adapter.prepareSpawn(claude, args, { cwd: workingDir, env });
   const spawnCmd = spawn.command;
   const spawnArgs = spawn.args;
-  const spawnOpts = spawn.opts;
+  const spawnOpts = launchOptions(spawn, env);
 
   const cwdWarn = cwdWarning(workingDir); // v0.8-S0: non-blocking guardrail when cwd is a user root
   const metaArgs = args.map((arg, i) => {
@@ -52930,12 +53397,13 @@ async function ensureKimiServer(config) {
     const driver = selectedAgentCli({ ...config, agentCliType: 'kimi' });
     if (!driver.path || !(await agentCliLauncherUsable(driver.path))) throw new Error('未检测到 Kimi Code CLI');   // 异步 + 记忆,超时不算缺失(见 01 agentCliLauncherUsable)
     const port = await freeLoopbackPort();
-    const launch = prepareAgentCliSpawn('kimi', driver.path, ['web', '--port', String(port), '--no-open', '--log-level', 'warn']);
+    const cwd = normalizeCwd(config.defaultWorkspace, os.homedir());
+    const launch = prepareAgentCliSpawn('kimi', driver.path, ['web', '--port', String(port), '--no-open', '--log-level', 'warn'], { cwd });
     if(kimiServerClosing)throw Error('desktop_lifetime.closing');
     if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.admitHelper)WorkDataMaintenanceHooks.admitHelper();
     const child = cp.spawn(launch.command, launch.args, {
-      cwd: normalizeCwd(config.defaultWorkspace, os.homedir()), env: process.env,
-      windowsHide: true, stdio: ['ignore', 'ignore', 'ignore'], ...launch.opts,
+      cwd, env: process.env,
+      windowsHide: true, stdio: ['ignore', 'ignore', 'ignore'], ...launchOptions(launch),
     });
     if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.trackChild)WorkDataMaintenanceHooks.trackChild(child);
     kimiChildCloses.set(child,new Promise((resolve,reject)=>{
@@ -54571,7 +55039,7 @@ async function handleKimiAcpTerminalCreate(params, context, requestMeta) {
   }
   const outputByteLimit = Math.min(8 * 1024 * 1024, Math.max(4096, Number(params.outputByteLimit) || 1024 * 1024));
   const terminalId = makeId('kimi_terminal');
-  const spawnCommand = nativeBashWrapper ? nativeBashWrapper.canonicalExecutable : command;
+  const spawnCommand = nativeBashWrapper ? nativeBashWrapper.canonicalExecutable : inWorkFolder(context.session.cwd, () => programToStart(command, { cwd, env, written: true }));
   const spawnArgs = nativeBashWrapper ? nativeBashWrapper.argv : args;
   let child;
   try {
@@ -54674,7 +55142,7 @@ async function handleKimiAcpFsRequest(method, params, context) {
   }
   await ensureKimiAcpOperationPermission(context, 'write', { path: guard.absPath });
   const result = await toolCall('file_write', { path: guard.absPath, content, createDirs: true }, {
-    session: context.session, config: context.config, workingDir: context.session.cwd,
+    session: context.session, config: context.config, workingDir: context.session.cwd, fileReader: null,   // 它用自己的方式读文件(上面的 fs/read_text_file)
   });
   if (!result || result.ok === false) throw kimiAcpRequestError(-32000, result && result.error || 'File write failed');
   return {};
@@ -55120,8 +55588,8 @@ function friendlyKimiAcpError(error) {
   return raw;
 }
 
-function prepareKimiAcpSpawn(command) {
-  const base = prepareAgentCliSpawn('kimi', command, ['acp']);
+function prepareKimiAcpSpawn(command, at) {
+  const base = prepareAgentCliSpawn('kimi', command, ['acp'], at);
   const entry = String(base.args && base.args[0] || '');
   const register = path.join(externalRoot(), 'resources', 'kimi-acp-compat-register.mjs');
   // Only direct npm-package launches can use Node's ESM loader. Native Kimi executables retain their
@@ -55194,7 +55662,7 @@ async function runKimiAcpTurnPrepared(context) {
   Object.assign(env, InternalMcpHooks.launchEnv(internalMcpGrant));
   if (config.includeWorkbenchMcp) await syncMcpServersToKimi(config);
   else for (const key of ['WCW_SESSION_ID', 'WCW_PORT', 'WCW_HOST', 'WCW_TOKEN', 'RUYI_INTERNAL_MCP_CAP', 'RUYI_INTERNAL_MCP_PORT']) delete env[key];
-  const spawn = prepareKimiAcpSpawn(claude);
+  const spawn = prepareKimiAcpSpawn(claude, { cwd: workingDir, env });
   if (spawn.kimiAcpCompat) env.RUYI_KIMI_ACP_COMPAT = '1';
   const cwdWarn = cwdWarning(workingDir);
   const state = {
@@ -55389,7 +55857,7 @@ async function runKimiAcpTurnPrepared(context) {
     if (activeChildren.has(session.id)) stopSession(session.id, 'superseded');
     if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.admitHelper)WorkDataMaintenanceHooks.admitHelper();
     if (spawnFence) SessionExecutionHooks.assertDispatch(executionOwner, spawnFence);
-    child = cp.spawn(spawn.command, spawn.args, { cwd: workingDir, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], ...spawn.opts });
+    child = cp.spawn(spawn.command, spawn.args, { cwd: workingDir, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], ...launchOptions(spawn, env) });
     if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.trackChild)WorkDataMaintenanceHooks.trackChild(child);
     reg = {
       child, pid: child.pid, exited: false, pausePending: false, state: 'running', startedAt: Date.now(),
@@ -57354,7 +57822,7 @@ async function sampleProcessRss(pids) {
   try {
     // 128f-⑬:execFileSync → 异步 execFile(tasklist 本机数百毫秒;同步那一发期间整个服务不答话)。
     const out = await new Promise((resolve, reject) => {
-      cp.execFile('tasklist', ['/fo', 'csv', '/nh'], { encoding: 'utf8', timeout: 5000, windowsHide: true }, (err, stdout) => (err ? reject(err) : resolve(stdout)));
+      cp.execFile(programToStart('tasklist.exe'), ['/fo', 'csv', '/nh'], { encoding: 'utf8', timeout: 5000, windowsHide: true }, (err, stdout) => (err ? reject(err) : resolve(stdout)));
     });
     const want = new Set(pids.map(String));
     const rss = {};
@@ -70755,6 +71223,30 @@ async function readStamp(file) {
   const late = new Promise(resolve => { timer = setTimeout(resolve, 2000, ''); });   // a share that does not answer: unknown
   try { return await Promise.race([stat, late]); } finally { clearTimeout(timer); }
 }
+// What a thread (or one of its helpers: ctx.fileReader) saw when it last read or wrote a file with the native tools. Receipts only know
+// writes of these tools; an editor leaves none, and a whole-file write from an old read would take away what was saved in between.
+// In memory only, across the turns of a thread: a file that was not read since the start is written as before.
+const nativeReadStamps = new Map();   // reader -> Map(file -> stamp), the longest unused first
+const NATIVE_READERS_MAX = 200, NATIVE_READ_FILES_MAX = 400;
+const nativeReadKey = file => process.platform === 'win32' ? file.toLowerCase() : file;
+// Only size and time: the file number of a network drive may change by itself.
+const nativeReadStamp = async file => { const stamp = await readStamp(file); return stamp.includes(':') ? stamp.split(':').slice(0, 2).join(':') : stamp; };
+const nativeReadStampOf = (reader, file) => nativeReadStamps.get(reader)?.get(nativeReadKey(file)) || '';
+// A read of a part does not renew what an earlier complete one saw. After a refusal any new read counts: a long file can only be read in
+// pages, and must not be refused for ever.
+function rememberNativeRead(reader, file, stamp, complete) {
+  if (!reader || !file || !stamp) return;
+  const seen = nativeReadStamps.get(reader) || new Map(), key = nativeReadKey(file);
+  if (!complete && seen.has(key) && ![stamp, 'refused'].includes(seen.get(key))) return;
+  nativeReadStamps.delete(reader); nativeReadStamps.set(reader, seen); seen.delete(key); seen.set(key, stamp);
+  for (const [map, most] of [[seen, NATIVE_READ_FILES_MAX], [nativeReadStamps, NATIVE_READERS_MAX]]) if (map.size > most) map.delete(map.keys().next().value);
+}
+// A share that does not answer, a file that is gone or cannot be asked: nothing that could be written over is known.
+async function nativeReadChanged(reader, file) {
+  const now = await nativeReadStamp(file), changed = now.includes(':') && now !== nativeReadStampOf(reader, file);
+  if (changed) nativeReadStamps.get(reader).set(nativeReadKey(file), 'refused');
+  return changed;
+}
 async function noteReadPastCommand(file, files, token) {
   const own = resourceLeases.get(token)?.group;
   const commands = () => [...resourceLeases.values()].filter(lease => lease.group !== own && !lease.lifetime
@@ -75233,11 +75725,22 @@ function webPayloadReason(toolName, input) {
 // http_request 是「调本机 / 内网 API」用的,不做 SSRF 拦截(那是 web_fetch / http_download 的事);修前它在智能自动档只要不像载荷就
 // 免确认,被网页注入的模型可以 GET 本机其它服务、元数据端点,乃至如意自己的会话接口(token-browser 对无 Origin 的回环请求免 token)。
 // 判据:先用 WHATWG URL 规范化主机(0x7f.1 / 2130706433 / 0177.0.0.1 / ::ffff:7f00:1 都还原成标准写法),再交 04h 的本机 / 局域网判据。
+// 3.2.1:只看得见写着的名字。名字解析到内网时,工具自己先拒一次并请模型带 internal:true 重发(12 httpRequestAddresses),这个标记在这里等同于内网地址;
+// 另写一个 Host 头(名字与要去的地方不一致)同样要问;经 tool_invoke_* 代叫的按真正要跑的那个工具判(同 webPayloadReason)。
 function httpRequestInternalTargetReason(toolName, input) {
   const bare = String(toolName == null ? '' : toolName).replace(/^.*__/, '');
-  if (bare !== 'http_request' || !input || typeof input !== 'object' || Array.isArray(input)) return '';
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return '';
+  if (bare.startsWith('tool_invoke_')) {
+    const target = unwrapToolInvokeCall({ name: bare, input });
+    return target.name === bare ? '' : httpRequestInternalTargetReason(target.name, target.input);
+  }
+  if (bare !== 'http_request') return '';
+  if (input.internal) return 'internal_target';
   let host = '';
   try { host = new URL(String(input.url == null ? '' : input.url).trim()).host; } catch { return ''; }
+  // Every spelling counts: of `Host` and `host` in one call Node sends the last one.
+  const said = Object.entries(input.headers && typeof input.headers === 'object' ? input.headers : {}).filter(([name]) => name.trim().toLowerCase() === 'host');
+  if (said.some(([, value]) => String(value).trim().toLowerCase() !== host)) return 'internal_target';
   return host && providerBaseIsLocalOrLan('http://' + host) ? 'internal_target' : '';
 }
 // 数据目录可以叫别的名字(RUYI_HOME、便携版、用户自己选的位置),06i 那张表按默认名认就全漏了:走查里 Get-Content <数据根>\config.json 一声不问就读了。
@@ -76039,7 +76542,7 @@ function neutralizeInjectedPrefixes(s) {
 
 function gitExec(cwd, args, timeout = 30000) {
   return new Promise((resolve, reject) => {
-    cp.execFile('git', ['-C', cwd, ...args], { windowsHide: true, timeout, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
+    cp.execFile(programToStart('git', { cwd }), ['-C', cwd, ...args], { windowsHide: true, timeout, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
       if (err) { err.gitStderr = String(stderr || '').trim(); reject(err); }
       else resolve(String(stdout || '').trim());
     });
@@ -76405,7 +76908,9 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
     }
   }
 
-  const spawn = fakeClaude ? { command: process.execPath, args: [fakeClaude, ...args], opts: {} } : batchSafeSpawn(claude, args);
+  let spawn;
+  try { spawn = fakeClaude ? { command: process.execPath, args: [fakeClaude, ...args], opts: {} } : batchSafeSpawn(claude, args, { cwd }); }
+  catch (error) { return { ok: false, error: error.message, iters: 0, toolCalls: 0 }; }   // a program of the work folder would be started instead (01d)
   const env = effectiveAnthropicEnv(config);
   for (const key of ['WCW_SESSION_ID', 'WCW_PORT', 'WCW_HOST', 'WCW_TOKEN']) delete env[key];
   for (const key of ['RUYI_INTERNAL_MCP_CAP', 'RUYI_INTERNAL_MCP_PORT']) delete env[key];
@@ -76460,7 +76965,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
       ctrl?.signal?.throwIfAborted();
       if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertCliAllowed();
       return await new Promise(resolve => {
-    const child = cp.spawn(spawn.command, spawn.args, { cwd: workingDir, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], ...spawn.opts });
+    const child = cp.spawn(spawn.command, spawn.args, { cwd: workingDir, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], ...launchOptions(spawn, env) });
     closed = new Promise(done => child.once('close', done));
     currentChild = child;
     if (internalMcpGrant) {
@@ -77836,7 +78341,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
       const displayPath = target && pathWithinRoot(target, workingDir)
         ? workspaceChangeDisplayPath(path.relative(workingDir, target).split(path.sep).join('/')) : '';
       const file = displayPath && displayPath !== '[protected path]' ? `（${displayPath}）` : '';
-      const conflict = peerConflict ? '同组代理已更新目标文件' : '要替换的原文与文件当前内容不符';
+      const conflict = peerConflict ? '目标文件在读取之后又被改过（同组代理，或用户自己保存的）' : '要替换的原文与文件当前内容不符';
       const error = errorClass === 'workspace_file_conflict'
         ? `文件修改冲突${file}：${conflict}，请重新读取并合并修改后重试。`
         : result.code === 'tool_tier_exceeded' ? `权限拒绝${file}：${result.error}`
@@ -78177,7 +78682,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
             recheckAfterWait(tc, ntier, args, state);
             shared.begin();
             // 代理模式 v2:把节点的 abort 信号交给工具 —— 显式停止(后台任务条/stop 动作)能中断在跑的长命令,而不是等它自然结束。
-            result = await toolCall(tc.name, args, preparedToolMedia.bind({ resourceLease: toolLease, rlinkDenied, sessionId: parentSession.id, turnSeq: parentSession.turnSeq, session: place.session, config, provider, execution, workingDir: place.dir, projectDir: place.project, effectivePermissionMode: state.mode, signal: ctrl && ctrl.signal, workspaceFiles, workspaceScope, textReadMax, contextWindow }));
+            result = await toolCall(tc.name, args, preparedToolMedia.bind({ resourceLease: toolLease, rlinkDenied, sessionId: parentSession.id, turnSeq: parentSession.turnSeq, session: place.session, config, provider, execution, workingDir: place.dir, projectDir: place.project, effectivePermissionMode: state.mode, signal: ctrl && ctrl.signal, workspaceFiles, workspaceScope, fileReader: subagentId || agentKey, textReadMax, contextWindow }));
           }
           catch (e) { result = toolFailureResult(e); } // 审计 N5:未知工具附 did-you-mean(N4 的命令/桌面开关由 toolCall 按 ctx.config 拒绝)
           finally { stopToolBeat(); releaseResourceLease(toolLease); if (shared) result = shared.leave(result); }
@@ -92555,8 +93060,8 @@ function powershellUnavailable(extra = {}) {
   return {
     ok: false,
     code: win ? 'powershell_missing' : 'windows_only',
-    error: win ? '没有找到 PowerShell(powershell.exe 不在 PATH 上)' : `本机不是 Windows(${process.platform}),没有 powershell.exe;这个工具依赖 Windows PowerShell,在此无法使用`,
-    hint: extra.hint || (win ? '确认 Windows PowerShell 5.1 可用(系统自带),并且 %SystemRoot%\\System32\\WindowsPowerShell\\v1.0 在 PATH 上' : '改用 script_run 的 language:"python" 或 "node" 来执行脚本'),
+    error: win ? '没有找到 PowerShell(%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe 不存在或打不开)' : `本机不是 Windows(${process.platform}),没有 powershell.exe;这个工具依赖 Windows PowerShell,在此无法使用`,
+    hint: extra.hint || (win ? '确认 Windows PowerShell 5.1 可用(系统自带):上面那个文件要在' : '改用 script_run 的 language:"python" 或 "node" 来执行脚本'),
   };
 }
 // runProcess / runPowerShell 的结果里带 commandNotFound(找不到 powershell.exe 本身)→ 换成上面的统一回复;其余原样。
@@ -92633,7 +93138,7 @@ async function shellStart(args, config, ctx = {}) {
   let child;
   try {
     if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.admitHelper)WorkDataMaintenanceHooks.admitHelper();
-    child = cp.spawn('powershell.exe', launchArgs, {
+    child = cp.spawn(programToStart('powershell.exe'), launchArgs, {
       cwd, env: { ...process.env }, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
     });
     if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.trackChild)WorkDataMaintenanceHooks.trackChild(child);
@@ -93182,9 +93687,8 @@ function rgProbeCandidates() {
   if (override) out.push({ command: override, source: 'env' });
   const vendorDir = ruyiVendorBinDir();
   if (vendorDir) out.push({ command: path.join(vendorDir, rgExeName()), source: 'bundled' });
-  for (const raw of RUYI_PATH_BEFORE_VENDOR.split(path.delimiter)) {
-    const dir = String(raw || '').trim().replace(/^"|"$/g, '');
-    if (!dir || !path.isAbsolute(dir) || (vendorDir && samePathEntry(dir, vendorDir))) continue;
+  for (const dir of programFolders({ env: { PATH: RUYI_PATH_BEFORE_VENDOR }, everywhere: true })) {
+    if (vendorDir && samePathEntry(dir, vendorDir)) continue;
     out.push({ command: path.join(dir, rgExeName()), source: 'system' });
   }
   return out;
@@ -93203,8 +93707,8 @@ async function probeRgAsync() {
     const runs = [];
     let systemSeen = false;
     for (const c of candidates) {
-      // 系统候选只认 PATH 上【第一个】存在的 rg(与 shell 的解析顺序一致),后面的不再探。
-      if (c.source === 'system' && systemSeen) { runs.push(false); continue; }
+      // 系统候选只认 PATH 上【第一个】存在的 rg(与 shell 的解析顺序一致),后面的不再探;随包那份能用时一个都不探。
+      if (c.source === 'system' && (systemSeen || candidates.some((one, i) => one.source === 'bundled' && runs[i]))) { runs.push(false); continue; }
       let exists = false;
       try { exists = (await fsp.stat(c.command)).isFile(); } catch { exists = false; }
       if (c.source === 'system' && exists) systemSeen = true;
@@ -93222,7 +93726,7 @@ function probeRgInfoSync() {
   const runs = [];
   let systemSeen = false;
   for (const c of candidates) {
-    if (c.source === 'system' && systemSeen) { runs.push(false); continue; }
+    if (c.source === 'system' && (systemSeen || candidates.some((one, i) => one.source === 'bundled' && runs[i]))) { runs.push(false); continue; }
     const exists = fs.existsSync(c.command);
     if (c.source === 'system' && exists) systemSeen = true;
     let ok = false;
@@ -94179,8 +94683,8 @@ async function rgRepairNonUtf8(c) {
 // [+ context]). Bounded by a 10s timeout; on non-zero-with-no-output / spawn error we return null so
 // the caller falls back to the JS scanner.
 function searchFileContentRg(root, pattern, opts = {}) {
-  const rg = probeRg();
-  const base = path.resolve(root || process.cwd());
+  const base = path.resolve(root || process.cwd()), rg = probeRg();
+  if (!rg || (peekRgProbe()?.source === 'system' && ofWorkFolder(path.dirname(rg), { cwd: base }))) return null;   // an rg.exe of the searched folder is not run
   const ctx = Math.max(0, Math.min(5, Number(opts.context || 0) || 0));
   const maxResults = Number(opts.maxResults || 200);
   // 与 JS 引擎同一口径:跳二进制、默认不搜隐藏(.ssh/.aws/.env …,includeHidden:true 才搜;glob 字面点名的隐藏段例外)、
@@ -94325,7 +94829,7 @@ async function readIfExists(file, limit = 200000) {
 // ============================================================================
 // v1.0-S4 — git 工具族 (git_status / git_diff / git_log / git_commit)。
 // 面向非程序员:AI 替用户管版本(「帮我把这次改动存个版本」)。四个工具都走 ONE 条安全执行路径:
-//   • child_process.execFile('git', [...])   —— 无 shell,杜绝命令注入 / 旗标走私经由 shell 元字符。
+//   • execFile(00c 在 PATH 上找到的 git, [...])   —— 无 shell,杜绝命令注入 / 旗标走私经由 shell 元字符。
 //   • 一切模型可控的路径参数(path/paths)一律置于 `--` 分隔符之后;message 用 `-m <message>` 两元素传递。
 //   • windowsHide + 超时(默认 15s,commit 30s)+ maxBuffer 上限。
 //   • git 不存在(ENOENT) / 非仓库 / 缺身份 → 全部转「人话引导错误」,永不崩溃。
@@ -94390,7 +94894,7 @@ function runGit(args, cwd, timeoutMs, opts = {}) {
     };
     try {
       // 安全加固前缀(GIT_SAFE_FLAGS)必须在子命令之前;args 以 `-C <dir> <subcmd> …` 开头,故整体前置合法。
-      child = cp.execFile('git', [...GIT_SAFE_FLAGS, ...args], {
+      child = cp.execFile(programToStart('git', { cwd }), [...GIT_SAFE_FLAGS, ...args], {
         cwd: cwd || process.cwd(),
         windowsHide: true,
         maxBuffer: opts && opts.maxBuffer ? opts.maxBuffer : 24 * 1024 * 1024,
@@ -94524,7 +95028,7 @@ function gitHumanError(res, cwd, partial = false) {
   // ENOENT (or the wrapper's -1 with an ENOENT-shaped error) → git isn't installed / not on PATH.
   const err = res && res.error;
   if (err && (err.code === 'ENOENT' || /ENOENT/.test(String(err.message || '')))) {
-    return { ok: false, error: '未检测到 Git', hint: '请安装 Git for Windows(https://git-scm.com/download/win)后重试,或让 AI 用命令确认 git 是否在 PATH 上。', cwd };
+    return { ok: false, error: '未检测到 Git', hint: '请安装 Git for Windows(https://git-scm.com/download/win)后重试,或让 AI 用命令确认 git 是否在 PATH 上(工作文件夹里的 git.exe 不会被启动)。', cwd };
   }
   // 走查 W1·F6:超时被杀(runGit 打 timedOut)—— 说「被终止」,不要落进下面的泛化报错,更不能被 gitCommit 归因成钩子拒绝。
   if (res && res.timedOut) {
@@ -95001,6 +95505,13 @@ async function gitCommit(args = {}) {
   if (!cwd) return gitCwdMissingError(args.cwd);
   const message = String(args.message != null ? args.message : '').trim();
   if (!message) return { ok: false, error: 'message 不能为空', hint: '请给这次提交写一句说明(例如「修好登录按钮」)。', cwd };
+  const copyState = await SubWorkspaceHooks.gitState?.(cwd);
+  if (copyState === 'unreachable') {
+    return { ok: false, code: 'repository_unreachable', error: '这份工作副本连不上项目的 Git 数据,没有提交', hint: '项目可能改了名、挪了位置,或者所在的盘没有连上。副本里的文件都还在;项目回到原处后再试。', cwd };
+  }
+  if (copyState) {
+    return { ok: false, code: 'repository_redirected', error: '这份工作副本的 .git 文件被改过,没有提交', hint: 'Git 会到别处去取数据和设置。副本里的文件都还在;需要提交时请在项目文件夹里提交。', cwd };
+  }
   const paths = Array.isArray(args.paths) ? args.paths.filter(p => typeof p === 'string' && p.trim() !== '') : [];
   const addAll = args.addAll === true && paths.length === 0; // b2-P1: addAll 默认 false —— 一次 git add -A + commit 会全量暂存(密钥/大文件/临时产物),必须显式 opt-in
   // Stage. addAll → `git add -A`; else `git add -- <paths...>` (paths strictly after `--`).
@@ -96758,6 +97269,19 @@ async function evictWebCacheOverCap() {
   return n;
 }
 
+// Does an answer of the DNS lead to this computer or into the local network?
+function isPrivateAddress(row) {
+  const addr = String(row.address || '').toLowerCase();
+  if (row.family === 4) return isPrivateIpv4(addr);
+  // family 6: loopback / ULA / link-local, plus any embedded-v4 that is private.
+  if (addr === '::1' || addr === '::' || /^f[cd][0-9a-f]{0,2}:/.test(addr) || /^fe80:/.test(addr)) return true;
+  const v4 = embeddedIpv4FromV6(addr);
+  return !!v4 && isPrivateIpv4(v4);
+}
+// The `lookup` of a request that may reach only the addresses that were checked before.
+function pinnedLookup(pin) {
+  return (host, opts, done) => { if (opts && opts.all) done(null, pin); else done(null, pin[0].address, pin[0].family); };
+}
 // v0.9 F2: resolve a hostname and refuse if ANY resolved address is private/loopback (DNS-rebinding /
 // nip.io-style names that pass the literal ssrfCheck but resolve to internal IPs). Returns { blocked, host }
 // when a private address is found, else null. A lookup failure (ENOTFOUND, etc.) returns null — we do NOT
@@ -96769,15 +97293,7 @@ async function dnsResolvesToPrivate(hostname) {
   let addrs;
   try { addrs = await require('dns').promises.lookup(bare, { all: true }); }
   catch { return null; } // ENOTFOUND / no network → let the real fetch fail
-  for (const a of (addrs || [])) {
-    const addr = String(a.address || '').toLowerCase();
-    if (a.family === 4) { if (isPrivateIpv4(addr)) return { blocked: addr, host: bare }; continue; }
-    // family 6: loopback / ULA / link-local, plus any embedded-v4 that is private.
-    if (addr === '::1' || addr === '::') return { blocked: addr, host: bare };
-    if (/^f[cd][0-9a-f]{0,2}:/.test(addr) || /^fe80:/.test(addr)) return { blocked: addr, host: bare };
-    const v4 = embeddedIpv4FromV6(addr);
-    if (v4 && isPrivateIpv4(v4)) return { blocked: addr, host: bare };
-  }
+  for (const a of (addrs || [])) if (isPrivateAddress(a)) return { blocked: String(a.address || '').toLowerCase(), host: bare };
   // v1.4.1 (audit #2):全部解析地址均为公网 → 回传这批地址,供 httpGetGuarded【锁定】连接到它们(避免 DNS
   // 重绑定 TOCTOU:http/https 各自独立二次 getaddrinfo,第二次可换成内网/元数据 IP)。
   return (addrs && addrs.length) ? { pin: addrs } : null;
@@ -97089,7 +97605,7 @@ function httpGetGuarded(rawUrl, { maxRedirects = 3, timeoutMs = 10000, totalTime
       const pin = !proxy && dnsRes && dnsRes.pin;
       if (pin && pin.length) {
         // 锁定到已验证公网地址(literal IP / 解析失败 → dnsRes 为 null → 不 pin,literal 已被 ssrfCheck 判过)。
-        reqOpts.lookup = (h, opts, cb) => { if (opts && opts.all) cb(null, pin); else cb(null, pin[0].address, pin[0].family); };
+        reqOpts.lookup = pinnedLookup(pin);
       }
       let req = null;
       const onRes = res => {
@@ -97906,7 +98422,18 @@ async function httpRequest(args = {}, opts = {}) {
       if (proxy && (failClass === 'dns' || failClass === 'connect')) { fail(`无法连接代理 ${proxy.display}: ${(e && e.message) || 'request error'}`, 'proxy'); return; }
       fail((e && e.message) || 'request error', failClass);
     };
-    openHttpRequest(u, { method, headers, timeout: timeoutMs }, onRes, proxy, pending => { req = pending; }).then(r => {
+    // opts.addressesFor(u, proxy): the caller looks the name up and says which addresses may be reached (http_request: 12 httpRequestAddresses).
+    // The connection then goes to those only, and it is a new one: one that is still open from before may lead somewhere else.
+    const open = async () => {
+      const reqOpts = { method, headers, timeout: timeoutMs };
+      const allowed = opts && opts.addressesFor ? await opts.addressesFor(u, proxy) : {};
+      if (allowed.refused) finish(allowed.refused);
+      if (done) return null;
+      if (allowed.pin) Object.assign(reqOpts, { agent: false, lookup: pinnedLookup(allowed.pin) });
+      return openHttpRequest(u, reqOpts, onRes, proxy, pending => { req = pending; });
+    };
+    open().then(r => {
+      if (!r) return;
       req = r;
       if (done) { try { req.destroy(); } catch { /* ignore */ } return; }
       req.on('timeout', () => { req.destroy(new Error(`timeout after ${timeoutMs}ms`)); });
@@ -99063,7 +99590,7 @@ const FileVisualIo = (() => {
     }
     const candidates = [];
     if (process.env.RUYI_BUNDLED_PYTHON) candidates.push([process.env.RUYI_BUNDLED_PYTHON, []]);
-    candidates.push(['python', []], process.platform === 'win32' ? ['py', ['-3']] : ['python3', []]);
+    candidates.push([programToStart('python'), []], process.platform === 'win32' ? [programToStart('py'), ['-3']] : [programToStart('python3'), []]);
     for (const [exe, pre] of candidates) {
       const res = await new Promise(resolve => {
         // Leave package-pinned Python bytecode untouched after ordinary reads.
@@ -99112,7 +99639,7 @@ const FileVisualIo = (() => {
     if (!ask.length) return found;
     const candidates = [];
     if (process.env.RUYI_BUNDLED_PYTHON) candidates.push([process.env.RUYI_BUNDLED_PYTHON, []]);
-    candidates.push(['python', []], process.platform === 'win32' ? ['py', ['-3']] : ['python3', []]);
+    candidates.push([programToStart('python'), []], process.platform === 'win32' ? [programToStart('py'), ['-3']] : [programToStart('python3'), []]);
     for (const [exe, pre] of candidates) {
       const out = await new Promise(resolve => {
         const child = cp.execFile(exe, [...pre, '-I', '-B', '-X', 'utf8', helperPath, '--search', JSON.stringify({ seconds })],
@@ -99641,7 +100168,7 @@ const MediaInspection = (() => {
     const found = [];
     for (const name of names.filter(Boolean)) {
       if (nodePath.isAbsolute(name)) { if ((await io.stat(name).catch(() => null))?.isFile()) found.push(name); continue; }
-      for (const dir of String(process.env.PATH || '').split(nodePath.delimiter).filter(Boolean)) {
+      for (const dir of programFolders()) {
         for (const suffix of process.platform === 'win32' ? ['.exe', ''] : ['']) {
           const candidate = nodePath.join(dir, name + suffix);
           if ((await io.stat(candidate).catch(() => null))?.isFile()) found.push(candidate);
@@ -99652,11 +100179,11 @@ const MediaInspection = (() => {
   }
 
   async function locate(kind, refresh = false) {
-    const key = [kind, process.env.PATH, process.env.RUYI_BUNDLED_PYTHON, process.env.VIRTUAL_ENV, process.env.IMAGEIO_FFMPEG_EXE, process.env.FFMPEG_BINARY].join('|');
+    const key = [kind, ...workFolders(), process.env.PATH, process.env.RUYI_BUNDLED_PYTHON, process.env.VIRTUAL_ENV, process.env.IMAGEIO_FFMPEG_EXE, process.env.FFMPEG_BINARY].join('|');
     const previous = cache.get(key);
     if (!refresh && previous && Date.now() - previous.at < 30000 && (!previous.value.path || await io.stat(previous.value.path).catch(() => null))) return previous.value;
     let names = [];
-    if (kind === 'python') names = [process.env.RUYI_BUNDLED_PYTHON, process.env.VIRTUAL_ENV && nodePath.join(process.env.VIRTUAL_ENV, process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python'), 'python3', 'python'];
+    if (kind === 'python') names = [process.env.RUYI_BUNDLED_PYTHON, process.env.VIRTUAL_ENV && !ofWorkFolder(process.env.VIRTUAL_ENV) && nodePath.join(process.env.VIRTUAL_ENV, process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python'), 'python3', 'python'];
     if (kind === 'node') names = [!process.pkg && process.execPath, 'node'];
     if (kind === 'ffmpeg') names = [process.env.IMAGEIO_FFMPEG_EXE, process.env.FFMPEG_BINARY, 'ffmpeg'];
     if (kind === 'ffprobe') names = ['ffprobe'];
@@ -100837,6 +101364,12 @@ async function confirmFileCheckpoints(results) {
   } catch {}
   return '文件已更改，但新版本未能写入检查点。恢复前请查看当前差异。';
 }
+// fileReader null: this caller reads in another way that is not seen here (Kimi's own reading, a check of the program), so nothing is kept for it.
+function nativeReaderOf(ctx) {
+  if (ctx?.fileReader === null) return '';
+  const id = safeSessionId(ctx?.sessionId || ctx?.session?.id);
+  return id ? id + '\0' + String(ctx.fileReader || '') : '';
+}
 async function withNativeFileChange(ctx, name, paths, work) {
   const sessionId = safeSessionId(ctx?.sessionId || ctx?.session?.id);
   if (!ctx?.workspaceFiles && !sessionId) return withFileToolWriteLock(paths, work);
@@ -100847,8 +101380,15 @@ async function withNativeFileChange(ctx, name, paths, work) {
     if (conflict) return conflict;
     const release = reserveWorkspaceJournalFiles(mutations);
     if (!release) return {ok:false,code:'workspace_file_busy',error:'该文件正在恢复检查点，请重新读取后重试。'};
+    // 读过之后用户自己(或别的程序)又存过:整份覆写会把那次保存悄悄盖掉。收据只认得如意自己的写入,这里比的是文件本身。
+    const reader = nativeReaderOf(ctx), known = new Map();
     try {
+      for (const file of physical) { const seen = nativeReadStampOf(reader, file); if (seen) known.set(file, await nativeReadStamp(file) === seen); }
+      if (name === 'file_write' && known.get(physical[0]) === false && await nativeReadChanged(reader, physical[0])) return { ok: false, code: 'workspace_file_changed',
+        error: '上次读取或写入之后,这个文件又被改过(可能是用户自己保存的),所以没有写入。请先用 file_read 完整读取当前文件,把里面的新内容合并进去再写;只改一部分请用 file_edit。' };
       const result = await work();
+      // 自己改的不算「别处改过」。改之前就已经对不上的(file_edit 合并进去的)照旧要重读:那段新内容模型还没见过。
+      if (result?.ok === true) for (const file of physical) if (known.get(file) || name === 'file_write') rememberNativeRead(reader, file, await nativeReadStamp(file), true);
       if (name === 'file_edit' && (result?.originalTextMismatch || result?.code === 'not_found') && ctx.workspaceFiles?.changedSinceRead?.(physical[0])) {
         // A patch can still apply after a sibling edit. Only mark a conflict if matching the original text failed.
         result.workspaceConflict = true;
@@ -102070,6 +102610,10 @@ function fileDeleteNotUndoableRefusal(mode, items, batch = false) {
     hint: `确实要删:改用终端删除命令(如 powershell_run 执行 Remove-Item -LiteralPath '<完整路径>'${batch ? '(文件夹加 -Recurse)' : ''};`
       + `这一档里删除命令会先停下来请用户确认),或请用户手动删除;不超过 ${capMb}MB 的文件仍可直接用 file_delete(可一键撤销)。` };
 }
+function fileDeleteTooMuchRefusal(mode, files, total) {
+  const refusal = fileDeleteNotUndoableRefusal(mode, files.map(file => ({ path: file.from, size: file.size })), true), mb = bytes => Math.round(bytes / 1048576 * 10) / 10;
+  return { ...refusal, totalBytes: total, error: `这批一共 ${files.length} 个文件、${mb(total)}MB,超过一键撤销能留底的总量(${mb(JOURNAL_GLOBAL_MAX_BYTES)}MB),删了撤不回来;` + refusal.error.slice(refusal.error.indexOf('当前权限档')) };
+}
 function fileOverwriteNotUndoableRefusal(mode, file, size) {
   const { permissionMode, path: target, sizeBytes } = fileDeleteNotUndoableRefusal(mode, [{ path: file, size }]), mb = bytes => +(bytes / 1048576).toFixed(1);
   return { ok: false, code: 'overwrite_not_undoable', permissionMode, path: target, sizeBytes, written: false,
@@ -102358,7 +102902,10 @@ async function fileToolBatch(operation, args, ctx) {
     // 逐个删时单文件那一层还会再判一次(预检之后文件长大的情形)。
     if (deleting) {
       const oversize = files.filter(file => file.size > JOURNAL_MAX_BEFORE_BYTES);
-      const unasked = oversize.length ? await fileDeleteUnaskedMode(ctx) : '';
+      // 一批删掉的总量超过回滚点能留的总量,同样撤不回来(单个都不大也一样)。
+      const total = files.reduce((sum, file) => sum + file.size, 0), tooMuch = total > JOURNAL_GLOBAL_MAX_BYTES;
+      const unasked = oversize.length || tooMuch ? await fileDeleteUnaskedMode(ctx) : '';
+      if (unasked && !oversize.length) return { ...fileDeleteTooMuchRefusal(unasked, files, total), partial: false };
       if (unasked) return { ...fileDeleteNotUndoableRefusal(unasked, oversize.map(file => ({ path: file.from, size: file.size })), true), partial: false };
     } else for (const file of files) {
       const refused = await fileOverwriteRefusal(ctx, file.to, file.lost);
@@ -102711,7 +103258,7 @@ const FILE_TOOL_HANDLERS = {
       // 一页最多 5 万字符,按 nextOffset 接着读完(上限 1 MB)—— 修前第二页起就说「太大」,其实离 1 MB 还远。
       content = '';
       for (let offset = 0; ;) {
-        const source = await toolCall('file_read', { path: p, limit: 50000, offset }, ctx);
+        const source = await toolCall('file_read', { path: p, limit: 50000, offset }, { ...ctx, fileReader: null });   // 模型看不到这份正文,不算它读过
         if (!source.ok) return source;
         if (typeof source.content !== 'string') return { ok: false, code: 'source_too_large', error: 'Supply the complete candidate content (maximum 1 MB) for a syntax check.' };
         content += source.content;
@@ -103882,9 +104429,10 @@ async function resolveGitToolCwd(args, ctx, { exec = false } = {}) {
 }
 // NE-13:python 解释器候选。Windows 全新机器上裸 `python` 常是 Microsoft Store 占位程序(退出码 9009)或根本没有,`py -3` 才是官方启动器;
 // 非 Windows 有些发行版只有 python3。找不到(ENOENT / 9009)才换下一个候选。
+// 批处理形式的 python(pyenv-win 放在 PATH 最前面的 python.bat)只在两者都没有时才用:它没选版本时以退出码 1 结束,那看上去是脚本自己失败了。
 async function runPythonScript(scriptPath, opts) {
   const win = process.platform === 'win32';
-  const candidates = win ? [['python', []], ['py', ['-3']]] : [['python', []], ['python3', []]];
+  const candidates = win ? [['python.exe', []], ['py.exe', ['-3']], ['python.bat', []], ['python.cmd', []]] : [['python', []], ['python3', []]];
   // NE-13:管道下 Windows 中文系统的 python 按 cp936 写 stdout / 读文件,脚本里的 ✓ → emoji 会 UnicodeEncodeError —— 强制 UTF-8。
   // PYTHONPATH 补上工作目录:脚本文件在应用目录里,修前 `import helper`(工作区里的 helper.py)找不到。
   const env = { PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8', PYTHONPATH: [opts && opts.cwd, process.env.PYTHONPATH].filter(Boolean).join(path.delimiter) };
@@ -103892,9 +104440,16 @@ async function runPythonScript(scriptPath, opts) {
   for (const [cmd, pre] of candidates) {
     last = await DesktopShell.runProcess(cmd, [...pre, scriptPath], { ...opts, env, shape: true });
     const notFound = (last.code === -1 && /ENOENT/i.test(String(last.stderr || ''))) || (win && last.code === 9009);
-    if (!notFound) return last;
+    if (!notFound) return withPassedOverPython(last, cmd, opts);
   }
-  return { ...last, error: '未找到可用的 Python 解释器', hint: '可改用 language:"powershell" 或 "node",或请用户安装 Python(python.org)后重试' };
+  return withPassedOverPython({ ...last, error: '未找到可用的 Python 解释器', hint: '可改用 language:"powershell" 或 "node",或请用户安装 Python(python.org)后重试;只有 PATH 上的 Python 会被启动,工作文件夹里的不算' }, '', opts);
+}
+// 项目的虚拟环境排在 PATH 前面(先激活 .venv 再开如意)时,00c 不按名字启动它:工作文件夹里的程序谁都可能放进去。换了一个 Python 要明说,
+// 否则看到的只是「少了某个包」。带上那个文件的完整路径:确实要用它时有路可走。
+function withPassedOverPython(result, used, opts) {
+  const at = { cwd: opts && opts.cwd }, passed = passedOver('python', used && programToStart(used, at), at);
+  if (!passed) return result;
+  return { ...result, passedOver: passed, note: [result.note, `PATH 上排在前面的 ${passed} 在工作文件夹里,没有用它${used ? ',这次运行的是另一个 Python,装的包可能不同' : ''}。用户确实要用它,就用 powershell_run 按完整路径启动: & '${passed.replace(/'/g, "''")}' <脚本>`].filter(Boolean).join('\n') };
 }
 
 const SHELL_TOOL_HANDLERS = {
@@ -104187,11 +104742,13 @@ const NETWORK_TOOL_HANDLERS = {
       // 3.0 收口走查(第四波):不许经这个工具调如意【自己】的本机接口 —— 那里有 /api/permission/decision、/api/tools/*、会话与记忆读接口,
       // 模型经它就能自己批自己的权限、绕开文件闸读别的线程(token-browser 对无 Origin 的回环请求免 token)。与 04 剥掉桥接 MCP 的
       // WCW_TOKEN 是同一条线。工作台内部的回环调用(agentToolLoopback 等)直接用 httpRequest,不经这个工具,不受影响。
-      if (httpRequestTargetsWorkbench(args && args.url)) {
-        return { ok: false, error: '不能用 http_request 调用如意自己的本机接口', failClass: 'blocked', hint: '要查看或操作如意自身的状态,请用对应的如意工具(例如 workbench_self_status),或请用户在界面上操作' };
-      }
+      if (httpRequestTargetsWorkbench(args && args.url)) return httpRequestOwnServer();
+      // The length of the body is counted by httpRequest. With a length of the model's own choice the body could carry a second request,
+      // one that no gate has seen.
+      const headers = Object.fromEntries(Object.entries(args.headers && typeof args.headers === 'object' ? args.headers : {}).filter(([name]) => !/^\s*(?:content-length|transfer-encoding)\s*$/i.test(name)));
+      const internal = args.internal === true || args.internal === 'true';
       // 缺省 4 万字符:排查接口够看;整页 20 万字符一次就占掉半个上下文。要更多由 maxBodyChars 指定。
-      return httpRequest({ ...args, maxBodyChars: args.maxBodyChars ?? 40000 }, { signal: ctx && ctx.signal });
+      return httpRequest({ ...args, headers, maxBodyChars: args.maxBodyChars ?? 40000 }, { signal: ctx && ctx.signal, addressesFor: (u, proxy) => httpRequestAddresses(u, proxy, internal, args.timeoutMs) });
   } },
   http_download: { paths: "write", guardNote: '', handler: async (args, ctx) => {
     // v1.1-W2 (T1) http_download(url, dest, maxBytes=100MB,上限即 100MB): 下载文件到工作区。复用 web_fetch 的 SSRF 全套护栏
@@ -104473,22 +105030,55 @@ async function openToolUncDenied(rawTarget, ctx) {
 function httpRequestTargetsWorkbench(rawUrl) {
   let u;
   try { u = new URL(String(rawUrl == null ? '' : rawUrl).trim()); } catch { return false; }
-  if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
-  const port = Number(u.port || (u.protocol === 'https:' ? 443 : 80));
-  const own = [Number(process.env.WCW_PORT) || 0, Number(RUNTIME && RUNTIME.port) || 0].filter(Boolean);
-  if (!own.includes(port)) return false;
+  if (u.protocol !== 'http:' && u.protocol !== 'https:' || !isWorkbenchPort(u)) return false;
   const host = u.hostname.replace(/^\[|\]$/g, '').replace(/\.+$/, '').toLowerCase();
   if (!host) return false;
-  if (host === 'localhost' || host.endsWith('.localhost') || host === '::1' || host === '::' || host === '0.0.0.0' || /^127\./.test(host)) return true;
-  const v4 = embeddedIpv4FromV6(host);
-  if (v4 && (/^127\./.test(v4) || v4 === '0.0.0.0')) return true;
-  try { if (host === String(os.hostname() || '').toLowerCase()) return true; } catch { /* 取不到主机名就不按名字认 */ }
-  try {
-    for (const list of Object.values(os.networkInterfaces() || {})) {
-      for (const a of (list || [])) if (String(a && a.address || '').toLowerCase() === host) return true;
-    }
-  } catch { /* 取不到网卡表就只认回环 */ }
-  return false;
+  if (host === 'localhost' || host.endsWith('.localhost') || addressOfThisComputer(host)) return true;
+  try { return host === String(os.hostname() || '').toLowerCase(); } catch { return false; /* 取不到主机名就不按名字认 */ }
+}
+const httpRequestOwnServer = () => ({ ok: false, error: '不能用 http_request 调用如意自己的本机接口', failClass: 'blocked', hint: '要查看或操作如意自身的状态,请用对应的如意工具(例如 workbench_self_status),或请用户在界面上操作' });   // a new object each time: callers add to a result
+function isWorkbenchPort(u) {
+  return [Number(process.env.WCW_PORT), Number(RUNTIME && RUNTIME.port)].filter(Boolean).includes(Number(u.port || (u.protocol === 'https:' ? 443 : 80)));
+}
+function addressOfThisComputer(address) {
+  const host = String(address || '').toLowerCase().replace(/%.*$/, ''), v4 = embeddedIpv4FromV6(host);
+  if (host === '::1' || host === '::' || [host, v4].some(ip => ip === '0.0.0.0' || /^127\./.test(ip || ''))) return true;
+  try { return Object.values(os.networkInterfaces() || {}).flat().some(card => [host, v4].includes(String(card && card.address || '').toLowerCase())); }
+  catch { return false; /* 取不到网卡表就只认回环 */ }
+}
+// 3.2.1: the URL says only a name. localtest.me and 127-0-0-1.nip.io lead to this computer, router.example to 192.168.1.1, and any name may.
+// So http_request looks the name up here, once, and the connection goes to the addresses found and to no others (as httpGetGuarded does):
+//   · an address of this computer with the port of Ruyi is refused, whatever the name and in every mode;
+//   · a name that does not look like this network but leads into it is refused with the way to ask for it: with internal:true the
+//     permission gate treats the call like one to the address itself (07 httpRequestInternalTargetReason).
+// Redirects are not followed by the tool, so the next address comes back here as a call of its own.
+// Behind a proxy the proxy looks the name up again and nothing can be pinned. The answer of this computer is still judged; a name that
+// only the proxy knows is let through, but not with the port of Ruyi. A DNS that does not answer at all (usual in networks that only let
+// the proxy out) counts as "unknown here" after a second: the time of the request belongs to the request.
+const PROXIED_LOOKUP_WAIT_MS = 1000;
+const FAKE_IP = /^198\.1[89]\./;   // 198.18.0.0/15: "the proxy program on this computer will know". Where that leads cannot be seen here.
+async function httpRequestAddresses(u, proxy, internal, timeoutMs) {
+  const host = u.hostname.replace(/^\[|\]$/g, '');
+  if (require('net').isIP(host)) return {};   // an address says itself where it leads: judged by the gate and httpRequestTargetsWorkbench
+  let found = [], timer = null;
+  const answer = require('dns').promises.lookup(host, { all: true });
+  if (!proxy) found = await answer;
+  else {
+    const wait = Math.min(PROXIED_LOOKUP_WAIT_MS, (Number(timeoutMs) || Infinity) / 3);
+    found = await Promise.race([answer.catch(() => []), new Promise(resolve => { timer = setTimeout(resolve, wait, []); })]);
+    clearTimeout(timer);
+  }
+  // Such a program that also speaks IPv6 answers with an fc00::/7 address of its own beside the 198.18 one. That is not the local
+  // network, and the connection does not need it: it goes to the 198.18 address alone, so nobody can hide a real one there.
+  if (found.some(row => FAKE_IP.test(row.address))) found = found.filter(row => !/^f[cd][0-9a-f]{2}:/i.test(row.address));
+  const own = row => addressOfThisComputer(row.address) || FAKE_IP.test(row.address);
+  if (isWorkbenchPort(u) && (found.some(own) || (proxy && u.port))) return { refused: httpRequestOwnServer() };
+  const inside = found.find(isPrivateAddress);
+  if (inside && !internal && !providerBaseIsLocalOrLan('http://' + u.host)) {
+    return { refused: { ok: false, code: 'internal_target', failClass: 'blocked', error: `按这台电脑的 DNS,${host} 指向本机或内网的地址 ${inside.address},这次没有发送`,
+      hint: '确实要访问这个本机 / 内网服务,或者这只是 DNS 屏蔽了一个外网名字' + (proxy ? '(请求照样会经代理送出)' : '') + ',就原样再调一次并加 internal:true(需要确认的模式下会先问用户)' } };
+  }
+  return proxy ? {} : { pin: found };
 }
 
 // 代理模式 v2:四个代理工具在 provider 回合内由 runOpenAiTurn 特判(需要活闭包);这里只处理【无回合上下文】的
@@ -104873,6 +105463,8 @@ function validateNativeToolArgs(name, args) {
   return { ok: false, code: 'invalid-arguments', tool: name, error: `${name}: ${problems.join('; ')}`, expected, hint: `fix the argument(s) and call ${name} again; required fields: ${Object.keys(expected).join(', ') || '(none)'}` };
 }
 
+// file_read 只因参数用错而失败(或只登记素材、不读内容):这次什么也没看到,改对参数就能读,不算读过。
+const FILE_READ_OPTION_ERRORS = new Set(['bad_encoding', 'not_image', 'not_text', 'video_options_invalid']);
 async function toolCall(name, args = {}, ctx = null) {
   if (typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx)) {
     const refusal = InternalMcpHooks.resourceRefusal(ctx, name); if (refusal) return refusal;
@@ -104921,7 +105513,9 @@ async function toolCall(name, args = {}, ctx = null) {
   if (args !== metaOriginal && typeof PrivacyGateway !== 'undefined') args = PrivacyGateway.updateExecutionInput(metaOriginal, args, name, ctx || {});   // todo_write/mission_update:content/completed 等同义词先归一,再校验
   const invalid = validateNativeToolArgs(name, args);
   if (invalid) return invalid;
-  const invoke = async checked => {
+  // 这条对话的工作文件夹:工具里按名字启动的程序不从它里面取,cwd 给成它的子文件夹时也一样(00c)。
+  const invoke = checked => inWorkFolder(ctx && (ctx.workingDir || ctx.session?.cwd), () => invokeHandler(checked));
+  const invokeHandler = async checked => {
     if (TURN_FILE_COMMAND_TOOLS.has(name) && ctx?.sessionId && !Array.isArray(checked?.readFiles)) {
       // The caller holds the folder for this command (06g), so what is new or changed afterwards is its work.
       const folder = ctx.workingDir || ctx.session?.cwd;
@@ -104934,17 +105528,21 @@ async function toolCall(name, args = {}, ctx = null) {
     }
     const tracker = name === 'file_read' && ctx?.workspaceFiles;
     if (!tracker && typeof checked?.path === 'string') ctx?.workspaceFiles?.touch?.(checked.path);   // data_profile、文档类工具也是读
-    if (!tracker?.readFile) return entry.handler(checked, ctx);
+    const reader = name === 'file_read' ? nativeReaderOf(ctx) : '';
+    if (!tracker?.readFile && !reader) return entry.handler(checked, ctx);
     // Snapshot before I/O. A sibling write during this read requires another read.
     const asked = await resolveFileToolPath(checked.path, ctx).then(realpathForContainment).catch(() => '');
-    const pastCommand = asked && await noteReadPastCommand(asked, tracker, ctx.resourceLease);
-    const version = tracker.version(), result = await entry.handler(checked, ctx);
+    const stamp = asked && reader ? await nativeReadStamp(asked) : '';
+    const pastCommand = asked && tracker?.readFile && await noteReadPastCommand(asked, tracker, ctx.resourceLease);
+    const version = tracker?.readFile ? tracker.version() : 0, result = await entry.handler(checked, ctx);
     if (result?.path && (result.ok || result.code === 'not_found')) {
       const fromStart = result.mode === 'lines' ? result.lineOffset === 1 : result.offset === 0;
       const complete = fromStart && result.truncated === false && !result.lineTruncated;
-      tracker.readFile(await realpathForContainment(result.path), version, result.code === 'not_found', complete);
+      if (tracker?.readFile) tracker.readFile(await realpathForContainment(result.path), version, result.code === 'not_found', complete);
+      rememberNativeRead(reader, asked, stamp, complete || result.code === 'not_found');
       if (pastCommand) pastCommand(complete || result.code === 'not_found');
-    }
+    // 读不出正文的文件(压缩包等):写入被拒之后照提示读过一次就算,不然永远写不了。只是被占用、没权限(errno)的不算,正文还没见过;参数用错的同理。
+    } else if (asked && !result?.errno && !FILE_READ_OPTION_ERRORS.has(result?.code) && checked.hyperlinkAsset !== true && nativeReadStampOf(reader, asked) === 'refused') rememberNativeRead(reader, asked, stamp, true);
     return result;
   };
   try {
@@ -105009,18 +105607,9 @@ async function verifyManifest() {
 }
 
 // 118b: 桌面控制(ACC)组件是否躺在盘上。只看文件,绝不 spawn python -- computeHealth 挂在 /api/status
-// 轮询路径上。与 detectDesktopMcp 的前两个候选同址:发布件把 mcp/ 放在 Ruyi.exe 同级(externalRoot),
-// 源码运行时在仓库根(<repo>/mcp/ai-computer-control)。
+// 轮询路径上。找的位置与 detectDesktopMcp 的随包候选是同一份清单(01 desktopMcpProductRoots)。
 function desktopControlComponentOnDisk() {
-  const roots = [
-    path.join(externalRoot(), 'mcp', 'ai-computer-control'),
-    path.join(__dirname, '..', '..', 'mcp', 'ai-computer-control'),
-  ];
-  for (const root of roots) {
-    try { if (fs.existsSync(path.join(root, 'src', 'ai_computer_control', 'server.py'))) return true; }
-    catch { /* 探测失败按不存在处理 */ }
-  }
-  return false;
+  return desktopMcpProductRoots().some(isDesktopMcpRepo);
 }
 
 // 118b: desktop-control 健康项的状态推导。数据只取工作台已经握在手里的三样东西:
@@ -105629,19 +106218,64 @@ const subwsMetaFile = folder => folder + '.json';
 // 恢复或转换数据时,这份副本里有文件没读到(13bn、转换工具写)。少了的文件合并时会被当成助手删掉的,所以不合。
 const subwsGapFile = folder => folder + '.incomplete';
 
+// ── 副本的 .git ───────────────────────────────────────────────────────────────────────────────────────
+// 副本里的 .git 是一个文件，写着 git 的数据在哪里。把它改指别处，我们自己的 git 就会照那里的配置跑过滤器。文件工具不写它(03 AUTOEXEC_DENYLIST)，
+// 命令写得到；这里是第二道。开的时候记下它的内容(iso.git，在运行记录里)。之后每次调用先核对，再把数据的位置直接交给 git，它不再去读这个文件。
+const subwsCopies = new Map();                     // 文件夹 → { file: .git 的内容, dir: git 数据的位置, project: 项目 }；没有记录、也认不出来的，一次 git 也不跑
+const subwsSmall = async file => { const stat = await fsp.lstat(file).catch(() => null); return stat?.isFile() && stat.size < 32768 ? fsp.readFile(file, 'utf8').catch(() => '') : ''; };
+const subwsCommon = at => path.resolve(at.dir, '..', '..');
+async function subwsGitFile(folder) {
+  const file = await subwsSmall(path.join(folder, '.git')), named = /^gitdir: ([^\r\n]+)\s*$/.exec(file);
+  return named ? { file, dir: path.resolve(folder, named[1]) } : null;
+}
+// ''：还是原来那样，commondir(说配置从哪里来)也是。redirected：被改过。unreachable：.git 没变，它指的地方现在读不到(项目改了名、挪了位置，盘没连上)，
+// 项目回来就能接着合，别说成有人改过。后两种都不跑 git。
+async function subwsGitState(folder, at) {
+  const now = await subwsGitFile(folder);
+  if (!now || at?.file && now.file !== at.file) return 'redirected';
+  if (!at?.file) return await subwsExists(now.dir) ? 'redirected' : 'unreachable';
+  const common = (await subwsSmall(path.join(at.dir, 'commondir'))).trim();
+  return !common ? 'unreachable' : subwsKey(path.resolve(at.dir, common)) === subwsKey(subwsCommon(at)) ? '' : 'redirected';
+}
+const subwsGitStateError = (folder, state) => subwsFail(state, state === 'unreachable'
+  ? `The Git data of the project cannot be reached from this copy (${folder}). The project may have been moved or renamed, or its drive is not connected. Nothing was taken over from the copy; its files are still there. Try again when the project is back in its place.`
+  : `The .git file of this copy (${folder}) is not the one the program made: Git would take its data and settings from another place. So nothing was taken over from the copy. Its files are still there.`);
+// 用户配的过滤器可以是项目里的一个脚本(node tools/strip.js)，git 在副本里跑它，用的就是助手改得动的那一份。
+// 让它们从项目文件夹里起：内容照样从管道进出，跑的是项目自己的脚本。
+// git 给过滤器的 GIT_WORK_TREE 是「.」，所以脚本自己问仓库在哪，得到的也是项目。git-lfs 不从当前文件夹找程序，照原样。
+// git 自己决定什么时候跑过滤器：write-tree、read-tree 遇到和索引一样新的文件会重读一遍，merge.renormalize 打开时 merge-tree 也跑。
+// 所以只列肯定不跑的，没列的都换成项目的脚本。
+const SUBWS_UNFILTERED = /^(?:config|rev-parse|diff-tree|ls-files|commit-tree|update-ref|stash list|cat-file (?:blob|--batch|--batch-check))(?: |$)/;
+async function subwsProjectFilters(folder, project, signal) {
+  const rows = await subwsList(folder, ['config', '-z', '--get-regexp', '^(filter\\..*\\.(clean|smudge|process)|lfs\\.extension\\..*)$'], { ok: [0, 1], signal });
+  const extended = rows.some(row => /^lfs\./i.test(row)), said = new Map();
+  for (const row of rows) { const at = row.indexOf('\n'); if (at > 0 && !/^lfs\./i.test(row)) said.set(row.slice(0, at), row.slice(at + 1)); }
+  const from = `cd '${subwsSlash(path.resolve(project)).replace(/'/g, "'\\''")}' || exit 1; `;
+  return [...said].filter(([, run]) => run.trim() && (extended || !/^\s*git[- ]lfs(?:\.exe)?(?:\s[^;&|<>`$()\r\n]*)?$/.test(run)))
+    .map(([key, run]) => [key, (key.endsWith('.process') ? from : from.replace(/%/g, '%%')) + run]);   // clean、smudge 里 git 把 %% 读成 %，process 照原样
+}
+
 // ── git ─────────────────────────────────────────────────────────────────────────────────────────────
 // 钩子、签名、文件监视、自动回收都关掉：这些是如意自己的调用，不受仓库配置牵连，也不替用户触发任何东西。
 // 钩子到“正在运行的程序”里面去找：那是一个文件，谁也放不进东西。空文件夹不行，agent-worktrees 是文件工具写得进去的地方(同 11 GIT_READ_ONLY_FLAGS)。
-function subwsGit(cwd, args, { index, input, ok = [0], signal, timeout = 300000 } = {}) {
+async function subwsGit(cwd, args, { index, input, ok = [0], signal, timeout = 300000 } = {}) {
+  const key = subwsKey(cwd), copy = subwsCopies.get(key);
+  const state = copy || pathWithinRoot(key, subwsKey(paths.agentWorktrees)) ? await subwsGitState(cwd, copy) : '';
+  if (state) throw subwsGitStateError(cwd, state);
+  const filters = copy && !SUBWS_UNFILTERED.test(args.join(' ')) ? await subwsProjectFilters(cwd, copy.project, signal) : [];
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(Object.assign(new Error('stopped'), { name: 'AbortError' }));
     const env = { ...process.env, LC_ALL: 'C', GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', GIT_EDITOR: 'true',
       GIT_AUTHOR_NAME: 'Ruyi Agent', GIT_AUTHOR_EMAIL: 'agent@ruyi.local', GIT_COMMITTER_NAME: 'Ruyi Agent', GIT_COMMITTER_EMAIL: 'agent@ruyi.local' };
     for (const key of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_COMMON_DIR', 'GIT_NAMESPACE', 'GIT_PREFIX']) delete env[key];
+    if (copy) Object.assign(env, { GIT_DIR: copy.dir, GIT_COMMON_DIR: subwsCommon(copy), GIT_WORK_TREE: path.resolve(cwd) });
+    // 经环境变量给，不用 -c：过滤器的名字里可以有等号。
+    const given = Number(env.GIT_CONFIG_COUNT) || 0;
+    filters.forEach(([key, run], i) => Object.assign(env, { ['GIT_CONFIG_KEY_' + (given + i)]: key, ['GIT_CONFIG_VALUE_' + (given + i)]: run, GIT_CONFIG_COUNT: String(given + i + 1) }));
     if (index) env.GIT_INDEX_FILE = index;
     // 只取了一部分内容的克隆：核对时缺什么就当不知道，不去连用户的服务器。检出和合并真要用到的照取。
     if (!args.includes('worktree') && !args.includes('merge-tree')) env.GIT_NO_LAZY_FETCH = '1';
-    const child = cp.spawn('git', ['-C', cwd, '-c', 'core.longpaths=true', '-c', 'core.quotepath=false', '-c', 'core.fsmonitor=false',
+    const child = cp.spawn(programToStart('git', { cwd }), ['-C', cwd, '-c', 'core.longpaths=true', '-c', 'core.quotepath=false', '-c', 'core.fsmonitor=false',
       '-c', 'core.hooksPath=' + process.execPath, '-c', 'commit.gpgsign=false', '-c', 'gc.auto=0', '-c', 'maintenance.auto=false',
       '-c', 'core.safecrlf=false', '-c', 'advice.detachedHead=false', ...args], { windowsHide: true, env });
     const out = [], err = [];
@@ -105747,7 +106381,7 @@ async function subwsCheckContent(repo, auto, signal) {
   // 过滤器（LFS 之类）在另一份文件夹里要跑外部程序、取大文件，说不准会怎样。
   for (const file of await subwsFiltered(repo.root, names, signal)) throw subwsFail('filters', file);
   let bytes = 0;
-  for (const row of await subwsList(repo.root, ['status', '--porcelain=v1', '-z', '--no-renames', '--untracked-files=all'], { signal })) {
+  for (const row of await subwsList(repo.root, ['status', '--porcelain=v1', '-z', '--no-renames', '--untracked-files=all', '--ignore-submodules=dirty'], { signal })) {
     bytes += (await fsp.lstat(subwsJoin(repo.root, row.slice(3))).catch(() => null))?.size || 0;
     if (bytes > SUBWS_LIMITS.changedBytes) throw subwsFail('too_large', 'Too much uncommitted content');
   }
@@ -105836,9 +106470,13 @@ async function subwsWithIndex(work) {
 // 把文件夹现在的样子放进索引。返回读不了的(别的程序独占着、还没有提交的内嵌仓库)：跳过它们，别的照放。
 async function subwsAddAll(dir, { index, links = [], signal }) {
   // git add 会顺着联接进到别处的文件夹里去：忽略规则挡不住的（助手改过规则），由我们排除。
+  // 登记过的内嵌仓库(子模块)也排除：git add 会在里面另起一个 git status，照那里的配置跑过滤器，而那里的 .git 同样改得了。
+  // 要的只是它现在在哪个提交，update-index 只读这个。
+  const nested = (await subwsList(dir, ['ls-files', '-s', '-z'], { index, signal })).filter(row => row.startsWith('160000 ')).map(row => row.slice(row.indexOf('\t') + 1));
   const ignored = new Set(links.length ? await subwsList(dir, ['check-ignore', '-z', '--stdin'], { index, signal, ok: [0, 1], input: subwsPathInput(links) }) : []);
   const done = await subwsGit(dir, ['add', '-A', '--ignore-errors', '--pathspec-from-file=-', '--pathspec-file-nul'],
-    { index, signal, ok: [0, 1], input: subwsPathInput(['.', ...links.filter(rel => !ignored.has(rel)).map(rel => ':(top,exclude,literal)' + rel)]) });
+    { index, signal, ok: [0, 1], input: subwsPathInput(['.', ...links.filter(rel => !ignored.has(rel)).concat(nested).map(rel => ':(top,exclude,literal)' + rel)]) });
+  if (nested.length) await subwsGit(dir, ['update-index', '--add', '--remove', '-z', '--stdin'], { index, signal, input: subwsPathInput(nested) });
   const out = [];
   // Windows 上名叫 nul、con 的文件是命令里写错了重定向留下的，谁也打不开它：不算成果。
   const junk = rel => process.platform === 'win32' && /^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i.test(path.posix.basename(rel));
@@ -105869,7 +106507,7 @@ async function subwsSnapshot(dir, { parent, base, links = [], signal, message, s
     const gitDir = path.resolve(await subwsText(dir, ['rev-parse', '--absolute-git-dir'], { signal }));
     const own = await subwsCopyIndex(path.join(gitDir, 'index'), index);
     // 用户暂存成什么样，助手那份的索引也照着来(见 subwsShowState)。noted：只登记过(git add -N)的新文件，写不进树里。
-    const noted = staged && own ? await subwsList(dir, ['diff-files', '--name-only', '--diff-filter=A', '-z'], { index, signal }) : [];
+    const noted = staged && own ? await subwsList(dir, ['diff-files', '--name-only', '--diff-filter=A', '--ignore-submodules=dirty', '-z'], { index, signal }) : [];
     const stagedTree = !staged ? '' : own ? await subwsText(dir, ['write-tree'], { index, signal }) : await subwsText(dir, ['rev-parse', 'HEAD^{tree}'], { signal });
     // 标了 assume-unchanged / skip-worktree 的文件 git add 会跳过，换一份干净索引才拍得到它们现在的内容。
     if (!own || (await subwsList(dir, ['ls-files', '-v', '-z'], { index, signal })).some(row => /^[a-zS] /.test(row))) {
@@ -106050,6 +106688,8 @@ async function subwsOpen({ cwd, auto, sessionId, runId, nodeId, encrypted, signa
         iso.base = snap.commit; iso.dirty = snap.tree !== repo.headTree || snap.tree !== snap.staged; staged = snap;
         if (!encrypted) await fsp.writeFile(subwsMetaFile(folder), JSON.stringify({ v: 1, auto, sessionId, runId, nodeId, repoRoot: repo.root, createdAt: iso.createdAt }));
         await subwsGit(repo.root, ['worktree', 'add', '--detach', folder, snap.commit], { signal });
+        iso.git = await subwsGitFile(folder);
+        subwsCopies.set(subwsKey(folder), { ...iso.git, project: repo.root });
         // 检出会按仓库设置转换换行；项目里那份不是这个样子的，逐字节换成项目里的。
         const eol = async (dir, index) => new Map((await subwsList(dir, ['ls-files', '--eol', '-z'], { index, signal })).map(row => [row.slice(row.indexOf('\t') + 1), /w\/(\S*)/.exec(row)?.[1]]));
         const mine = await eol(folder), theirs = await eol(repo.root, snap.index), files = tree.filter(row => row[1].startsWith('100'));
@@ -106104,6 +106744,7 @@ async function subwsRemove(iso) {
     await fsp.rm(subwsMetaFile(folder), { force: true });
     await fsp.rm(subwsGapFile(folder), { force: true });
     subwsLatest.delete(subwsKey(folder));
+    subwsCopies.delete(subwsKey(folder));
     iso.path = '';
     return true;
   } catch {
@@ -106795,7 +107436,7 @@ async function subwsMergeOnce(iso, ctx) {
     const { ops, refused } = await subwsPrepareOps([...await subwsDiff(iso.repoRoot, now.tree, merged.tree), ...extra.rows], iso, ctx, content, () => (dirtyNow ||= subwsDiff(iso.repoRoot, 'HEAD', now.tree).then(rows => new Set(rows.map(row => row.path)))));
     refused.push(...withheld); asks = subwsAsks(refused);
     // 拍完快照到现在，用户可能又存了一次。
-    const moved = new Set(await subwsList(iso.repoRoot, ['diff-files', '--name-only', '-z'], { index: now.index, signal: ctx.signal }));
+    const moved = new Set(await subwsList(iso.repoRoot, ['diff-files', '--name-only', '--ignore-submodules=dirty', '-z'], { index: now.index, signal: ctx.signal }));
     if (ops.some(op => moved.has(op.path))) return null;
     const written = ops.length ? await subwsWriteOps(ops, ctx) : { ok: true, ops, skipped: [] };
     if (written.changed) return null;
@@ -106827,7 +107468,7 @@ async function subwsBringRepo(iso, rel, ctx, realRoot) {
   const git = path.join(from, '.git');
   if (await fsp.lstat(path.join(git, 'commondir')).catch(() => null)) return false;   // 配置和钩子从别处取，下面那两道就看不到了
   if ((await fsp.readdir(path.join(git, 'hooks')).catch(() => [])).some(name => !name.endsWith('.sample'))) return false;
-  const keys = (await subwsText(from, ['config', '--file', path.join(git, 'config'), '--name-only', '--list'], { ok: [0, 1] }).catch(() => 'unreadable')).split(/\r?\n/).filter(Boolean);
+  const keys = (await subwsText(iso.path, ['config', '--file', path.join(git, 'config'), '--name-only', '--list'], { ok: [0, 1] }).catch(() => 'unreadable')).split(/\r?\n/).filter(Boolean);
   if (!keys.every(key => /^(?:core\.(?:repositoryformatversion|filemode|bare|logallrefupdates|symlinks|ignorecase|precomposeunicode|autocrlf|eol|longpaths)|user\.(?:name|email)|init\.defaultbranch|remote\..*\.(?:url|fetch|pushurl|tagopt)|branch\..*\.(?:remote|merge|rebase))$/i.test(key))) return false;
   const fits = async dir => {
     for (const entry of await fsp.readdir(dir, { withFileTypes: true })) {
@@ -107038,6 +107679,8 @@ function subwsHelper(options) {
     if (!auto || old?.v !== 2 || !old.path || !old.head || !(await subwsExists(old.path))) return false;
     if (await subwsExists(subwsGapFile(old.path))) { node.warning = ['上次的工作副本缺文件，没有接着用；需要的内容请自己取：' + old.path, node.warning].filter(Boolean).join(' ').slice(0, 500); return false; }
     await subwsKnown(old);
+    const state = await subwsGitState(old.path, old.git);
+    if (state) { node.warning = [(state === 'unreachable' ? '上次的工作副本连不上项目的 Git 数据' : '上次的工作副本里 .git 文件被改过') + '，没有接着用；需要的内容请自己取：' + old.path, node.warning].filter(Boolean).join(' ').slice(0, 500); return false; }
     delete old.withheld;
     old.status = 'running';
     for (const key of ['completedAt', 'conflicts', 'blocked', 'notMerged', 'repos']) delete old[key];   // repos：接着干可能又改了它，重新看
@@ -107215,7 +107858,7 @@ function subwsHelper(options) {
         await subwsRecord(iso, out);
       } catch (error) {
         const aborted = error.name === 'AbortError' || signal?.aborted;
-        Object.assign(iso, { status: aborted ? 'stopped' : 'error', ...(aborted ? {} : { error: String(error.gitStderr || error.message || error).slice(0, 1000) }) });
+        Object.assign(iso, { status: aborted ? 'stopped' : 'error', ...(aborted ? {} : { error: String(error.gitStderr || error.message || error).slice(0, 1000), gitState: ['redirected', 'unreachable'].includes(error.subws) ? error.subws : '' }) });
         if (!auto && status === 'succeeded' && !aborted) { node.status = 'failed'; node.error = '子工作区收尾失败：' + iso.error; node.errorClass = 'worktree_error'; return; }
       } finally {
         if (node.status === 'running' || node.status === 'waiting_resource') node.status = status;
@@ -107248,13 +107891,24 @@ function subwsHere(iso) {
   return iso;
 }
 // 数据换过位置的,项目的 git 还记着文件夹从前的地方:动它之前改过来。已经对的不变;老 git 不认这个写法,就照旧。
-const subwsKnown = async iso => { if (DataBackupHooks.former?.().roots.length) await subwsGit(iso.repoRoot, ['worktree', 'repair', iso.path]).catch(() => {}); };
+async function subwsKnown(iso) {
+  if (DataBackupHooks.former?.().roots.length) await subwsGit(iso.repoRoot, ['worktree', 'repair', iso.path]).catch(() => {});
+  const now = await subwsGitFile(iso.path);
+  if (now && now.file !== iso.git?.file) {
+    // 从前开的没有记，或者刚才由 git 重写过：项目的仓库里给这个文件夹登记的是哪一处，就只认那一处。
+    const common = iso.git ? subwsCommon(iso.git) : path.resolve(iso.repoRoot, await subwsText(iso.repoRoot, ['rev-parse', '--git-common-dir']).catch(() => ''));
+    const dir = path.join(common, 'worktrees', path.basename(iso.path));
+    const same = subwsKey(now.dir) === subwsKey(dir) || path.parse(now.dir).root.toLowerCase() === path.parse(dir).root.toLowerCase() && await realpathForContainment(now.dir) === await realpathForContainment(dir);
+    if (same) iso.git = { file: now.file, dir };   // 记项目那边的写法：文件里写的可以是绕着走的一条路(链接)，共用的配置就会从半路上取
+  }
+  subwsCopies.set(subwsKey(iso.path), { ...iso.git, project: iso.repoRoot });
+}
 const subwsUnmerged = iso => subwsHere(iso)?.v === 2 && !!iso.path && !['clean', 'merged', 'discarded', 'expired'].includes(iso.status) && fs.existsSync(iso.path);
 const subwsWaiting = iso => iso?.auto !== true && subwsUnmerged(iso);
 // 工作台中途退出时停在半路的，状态说明不了什么，看过文件夹才知道；看不成就当有。any：自动开的那份也算(删记录会连文件夹一起删掉)。
 async function subwsHoldsWork(iso, any = false) {
   if (!(any ? subwsUnmerged(iso) : subwsWaiting(iso))) return false;
-  return !['running', 'merging', 'resolving'].includes(iso.status) || await subwsLeftOver(iso, '').then(found => found.changed.length > 0, () => true);
+  return !['running', 'merging', 'resolving'].includes(iso.status) || await subwsKnown(iso).then(() => subwsLeftOver(iso, '')).then(found => found.changed.length > 0, () => true);
 }
 const subwsShells = iso => [...shellSessions].filter(([, shell]) => shell.cwd && pathWithinRoot(path.resolve(shell.cwd), iso.path));
 async function subwsStopShells(iso) {
@@ -107356,7 +108010,9 @@ async function subwsAction(options) {
   const who = options.runId + '\n' + options.nodeId;
   if (subwsActing.has(who)) return { ok: false, code: 'merging', error: 'A merge of this helper is already waiting for the project folder or running. Do not start another one.' };
   subwsActing.add(who);
-  try { return await subwsAct(options); } finally { subwsActing.delete(who); }
+  try { return await subwsAct(options); }
+  catch (error) { if (!['redirected', 'unreachable'].includes(error.subws)) throw error; return { ok: false, code: error.subws, error: error.message }; }
+  finally { subwsActing.delete(who); }
 }
 async function subwsAct({ sessionId, runId, nodeId, action, session, config, signal, byUser = false, include = [] }) {
   const live = activeAgentRuns.get(runId);
@@ -107411,6 +108067,8 @@ async function subwsAct({ sessionId, runId, nodeId, action, session, config, sig
 
 Object.assign(SubWorkspaceHooks, {
   helper: subwsHelper, here: subwsHere, describe: subwsDescribe, waiting: subwsWaiting, holdsWork: subwsHoldsWork, action: subwsAction, sweep: () => subwsSweep(true),
+  // git_commit 问的：这个文件夹在不在一份 .git 被改过、或者连不上项目的副本里。只看副本自己的 .git，不看里面子模块的。
+  gitState: async dir => { for (const [folder, at] of subwsCopies) if (pathWithinRoot(subwsKey(dir), folder)) return subwsGitState(folder, at); return ''; },
   // 自动开的文件夹，重试接着用里面的内容；其余照旧清掉重来。
   keeps: iso => iso?.v === 2 && iso.auto === true && !!iso.path,
 });
@@ -108229,7 +108887,7 @@ const MCP_TOOLS = [
     description: 'HTTP request to a local/intranet endpoint for API debugging. Object body is sent as JSON; timeoutMs is a hard total deadline; 4xx/5xx return ok:false with statusCode/body. Redirects are not followed (3xx returns `location`); binary responses return binary:true, no body (use http_download). Honors HTTPS_PROXY/NO_PROXY (loopback/private bypass the proxy).',
     inputSchema: {
       type: 'object',
-      properties: { url: { type: 'string', description: 'http(s) URL' }, method: { type: 'string', description: 'default GET' }, headers: { type: 'object', description: 'name/value map' }, body: { description: 'string as-is; object as JSON' }, timeoutMs: { type: 'number', description: 'hard deadline' }, maxBodyChars: { type: 'number', description: 'default 40000' } },
+      properties: { url: { type: 'string', description: 'http(s) URL' }, method: { type: 'string', description: 'default GET' }, headers: { type: 'object', description: 'name/value map' }, body: { description: 'string as-is; object as JSON' }, timeoutMs: { type: 'number', description: 'hard deadline' }, maxBodyChars: { type: 'number', description: 'default 40000' }, internal: { type: 'boolean', description: 'only after code internal_target' } },
       required: ['url'],
     },
   },
@@ -111612,7 +112270,6 @@ function discoverKimiModels(config) {
   const fallback = kimiModelList(config);
   const selected = selectedAgentCli({ ...(config || {}), agentCliType: 'kimi' });
   if (!selected.path) return Promise.resolve({ ok: false, models: fallback, discoveredCount: 0, error: '未检测到 Kimi Code CLI' });
-  const launch = prepareAgentCliSpawn('kimi', selected.path, ['provider', 'list', '--json']);
   return new Promise(resolve => {
     let child;
     let stdout = '';
@@ -111624,7 +112281,8 @@ function discoverKimiModels(config) {
       finish({ ok: false, models: fallback, discoveredCount: 0, error: '读取 Kimi Code 模型列表超时' });
     }, 10000);
     try {
-      child = cp.spawn(launch.command, launch.args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], ...launch.opts });
+      const launch = prepareAgentCliSpawn('kimi', selected.path, ['provider', 'list', '--json'], { everywhere: true });
+      child = cp.spawn(launch.command, launch.args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], ...launchOptions(launch) });
       if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.trackChild)WorkDataMaintenanceHooks.trackChild(child);
       kimiModelProbeChildren.add(child);child.once('close',()=>kimiModelProbeChildren.delete(child));
     } catch (error) {
@@ -112148,7 +112806,8 @@ async function handleMigrationApiRoutes(req, res, pathname) {
     const status = Number.isInteger(r.status) ? r.status : (r.ok === false ? 400 : 200);
     delete r.status;
     // 失败一律给稳定码 migration.<原因>(与 apiFailure 同形 {code, params, message}),前端按码分支不按句子。
-    if (r.ok === false && typeof r.error === 'string') r.error = { code: 'migration.' + r.error.replace(/-/g, '_'), params: {}, message: r.error };
+    if (r.ok === false && typeof r.error === 'string') r.error = { code: 'migration.' + r.error.replace(/-/g, '_'), params: r.params || {}, message: r.error };
+    delete r.params;
     send(res, json(r, status));
     return true;
   };
@@ -113218,21 +113877,34 @@ async function handleAudioTranscribe(req, res) {
 //
 // 不复制第二套更新实现 -- 只编排 tools/Manage-Overlay.ps1 这一份受测核心(precheck/apply/rollback/verify/audit)。
 // 路由(全 token 级,同 checkpoints/rollback 破坏性档):
-//   POST /api/overlay/precheck  { zipPath }                  解压 + precheck(写入前全检),返回预览
+//   POST /api/overlay/precheck  { zipPath }                  解压 + precheck(写入前全检),返回预览与 zip 的 SHA-256(zipSha256)
 //   POST /api/overlay/apply      { zipPath, force? }          解压 + apply(PS1 内联 precheck 后才写入)
 //   GET  /api/overlay/status                                  当前版本/备份/审计尾(直接读文件,无需 PS1)
-//   POST /api/overlay/rollback                                回滚到最近备份(需缓存 PS1)
+//   POST /api/overlay/rollback                                回滚到最近备份
 //
 // 安全纪律:
 //   - zipPath 必须绝对路径 + .zip 后缀 + 存在;解压到 dataRoot/overlay-tool/extract-<rand>/(工作区内)
 //   - 解压用 PowerShell Expand-Archive(零依赖;PS5.1+ 自身有 zip-slip 防护),precheck 再校验 manifest 条目路径
-//   - PS1 从解压包内取(包自带 Manage-Overlay.ps1),缓存到 dataRoot/overlay-tool/ 供后续 rollback/audit
+//   - 只起程序自带的 tools/Manage-Overlay.ps1(发布件与源码树同一个相对位置);zip 里那份是给命令行用的,这里不读也不起。
+//     更新包没有签名,所以预检把 zip 的 SHA-256 一并给出,由用户与官方下载页的值比对
 //   - 不在前端拼写启动命令;logEvent 审计每个动作
 // 共享作用域拼接(同 13b):readJsonBody/send/json/tokenOk/logEvent/externalRoot/dataRoot/fs/fsp/path/crypto/cp 均在 bundle 作用域。
 
 const OVERLAY_TOOL_DIR = () => path.join(dataRoot(), 'overlay-tool');
-const OVERLAY_PS1 = () => path.join(OVERLAY_TOOL_DIR(), 'Manage-Overlay.ps1');
+const OVERLAY_PS1 = () => path.join(externalRoot(), 'tools', 'Manage-Overlay.ps1');
 const OVERLAY_PS1_TIMEOUT = 300000; // 5min(apply 含 backup+copy+verify;run_command 类对齐桥 650s 但 overlay 更可控)
+
+// 程序自带的更新脚本不在时给出拒绝应答,在就给 null。没有它就什么都不做,也不解压。
+function overlayToolMissing() {
+  return fs.existsSync(OVERLAY_PS1()) ? null : apiFailure('overlay.tool_missing', {},
+    '如意的程序文件夹里缺少 tools\\Manage-Overlay.ps1,不能预检、应用或回滚更新。请重新解压完整安装包。 / tools\\Manage-Overlay.ps1 is missing in the program folder of Ruyi, so updates cannot be checked, applied or rolled back. Please unpack the full package again.', 409);
+}
+
+async function overlayZipSha256(zipPath) {
+  const digest = crypto.createHash('sha256');
+  for await (const part of fs.createReadStream(zipPath)) digest.update(part);
+  return digest.digest('hex');
+}
 
 // 解压 zip 到 destDir(PowerShell Expand-Archive,零依赖)。返回 {ok, error?}。
 async function extractOverlayZip(zipPath, destDir) {
@@ -113249,7 +113921,7 @@ async function extractOverlayZip(zipPath, destDir) {
     // -EncodedCommand(UTF-16LE Base64)而不是 -Command:无控制台起的 powershell.exe 解析 -Command 里的中文会在输入阶段
     // 就坏掉(04-desktop-shell runPowerShell 头注的实测),覆盖包放在中文路径下就解不出来。输出按行判 UTF-8 / GBK。
     const out = await new Promise((resolve, reject) => {
-      cp.execFile('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(ps, 'utf16le').toString('base64')], { encoding: 'buffer', timeout: 120000, maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (err, stdout) => (err ? reject(err) : resolve(decodeConsoleText(stdout))));
+      cp.execFile(programToStart('powershell.exe'), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(ps, 'utf16le').toString('base64')], { encoding: 'buffer', timeout: 120000, maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (err, stdout) => (err ? reject(err) : resolve(decodeConsoleText(stdout))));
     });
     const trimmed = String(out || '').trim();
     if (trimmed.startsWith('ERR:')) return { ok: false, error: trimmed.slice(4) };
@@ -113257,7 +113929,7 @@ async function extractOverlayZip(zipPath, destDir) {
   } catch (e) { return { ok: false, error: String(e && e.message || e) }; }
 }
 
-// 在解压目录里找 overlay 根(含 Manage-Overlay.ps1 + payload/update-manifest.json)。深度 ≤2(根或一层子目录)。
+// 在解压目录里找 overlay 根(含 payload/update-manifest.json)。深度 ≤2(根或一层子目录)。
 async function findOverlayRoot(extractedDir) {
   const candidates = [extractedDir];
   try {
@@ -113266,9 +113938,7 @@ async function findOverlayRoot(extractedDir) {
     }
   } catch { /* ignore */ }
   for (const c of candidates) {
-    const ps1 = path.join(c, 'Manage-Overlay.ps1');
-    const mani = path.join(c, 'payload', 'update-manifest.json');
-    if (fs.existsSync(ps1) && fs.existsSync(mani)) return c;
+    if (fs.existsSync(path.join(c, 'payload', 'update-manifest.json'))) return c;
   }
   return null;
 }
@@ -113283,7 +113953,7 @@ function runOverlayPs1(ps1Path, action, overlayRoot, target, extraArgs) {
   if (Array.isArray(extraArgs)) args.push(...extraArgs);
   return new Promise(resolve => {
     // 输出按行判 UTF-8 / GBK(00-boot decodeConsoleText):中文 Windows 上 PS1 的 JSON 里带中文路径 / 报错时是 GBK。
-    cp.execFile('powershell', args, { encoding: 'buffer', timeout: OVERLAY_PS1_TIMEOUT, maxBuffer: 16 * 1024 * 1024 }, (err, stdoutBuf, stderrBuf) => {
+    cp.execFile(programToStart('powershell.exe'), args, { encoding: 'buffer', timeout: OVERLAY_PS1_TIMEOUT, maxBuffer: 16 * 1024 * 1024 }, (err, stdoutBuf, stderrBuf) => {
       const stdout = decodeConsoleText(stdoutBuf || (err && err.stdout) || Buffer.alloc(0));
       const stderr = decodeConsoleText(stderrBuf || Buffer.alloc(0));
       const so = String(stdout || '');
@@ -113306,16 +113976,7 @@ function tryParseJson(raw) {
   try { return JSON.parse(trimmed.slice(start, end + 1)); } catch { return null; }
 }
 
-// 缓存 PS1(从解压包内拷到 dataRoot/overlay-tool/,供后续 rollback/audit)。best-effort。
-async function cacheOverlayPs1(overlayRoot) {
-  try {
-    await fsp.mkdir(OVERLAY_TOOL_DIR(), { recursive: true });
-    await fsp.copyFile(path.join(overlayRoot, 'Manage-Overlay.ps1'), OVERLAY_PS1());
-    return true;
-  } catch { return false; }
-}
-
-// 读部署根的 overlay 状态(直接读文件,无需 PS1;status 路由用,无 PS1 缓存也能工作)。
+// 读部署根的 overlay 状态(直接读文件,无需 PS1;status 路由用)。
 // 注意:PS1 用 Set-Content/Add-Content -Encoding UTF8 写文件(PS5.1 带BOM),Node JSON.parse 遇BOM会抛;
 // 故读后剥 BOM(﻿)。update-manifest.json 由 gen-manifest.js 写(无BOM),不受影响。
 function stripBom(s) { return String(s || '').replace(/^﻿/, ''); }
@@ -113353,26 +114014,28 @@ async function readOverlayStatusDirect(target) {
 async function handleOverlayApiRoutes(req, res, pathname) {
   // POST /api/overlay/precheck { zipPath } -- 解压 + precheck(写入前全检),返回预览。
   if (req.method === 'POST' && pathname === '/api/overlay/precheck') {
+    const refused = overlayToolMissing(); if (refused) return send(res, refused);
     const body = await readJsonBody(req);
     const zipPath = body && typeof body.zipPath === 'string' ? body.zipPath.trim() : '';
     if (!zipPath || !path.isAbsolute(zipPath)) return send(res, json({ ok: false, error: '请提供 overlay zip 包的绝对路径' }, 400));
     if (!zipPath.toLowerCase().endsWith('.zip') || !fs.existsSync(zipPath)) return send(res, json({ ok: false, error: 'zip 包不存在或不是 .zip 文件' }, 400));
+    const zipSha256 = await overlayZipSha256(zipPath);
     const extractDir = path.join(OVERLAY_TOOL_DIR(), 'extract-' + Date.now() + '-' + crypto.randomBytes(3).toString('hex'));
     const ext = await extractOverlayZip(zipPath, extractDir);
     if (!ext.ok) { await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {}); return send(res, json({ ok: false, error: '解压失败: ' + ext.error }, 500)); }
     const overlayRoot = await findOverlayRoot(extractDir);
-    if (!overlayRoot) { await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {}); return send(res, json({ ok: false, error: '解压后未找到 overlay 包(缺 Manage-Overlay.ps1 + payload/update-manifest.json)' }, 400)); }
-    await cacheOverlayPs1(overlayRoot);
+    if (!overlayRoot) { await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {}); return send(res, json({ ok: false, error: '解压后未找到 overlay 包(缺 payload/update-manifest.json)' }, 400)); }
     const target = externalRoot();
     const r = await runOverlayPs1(OVERLAY_PS1(), 'precheck', overlayRoot, target, []);
     await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {});
     logEvent({ kind: 'overlay_precheck', ok: !!(r.ok && r.json && r.json.ok), version: r.json && r.json.version });
     if (!r.ok || !r.json) return send(res, json({ ok: false, error: (r && r.error) || 'PS1 调用失败', raw: r && r.raw }, 500));
-    return send(res, json(r.json));
+    return send(res, json({ ...r.json, zipSha256 }));
   }
 
   // POST /api/overlay/apply { zipPath, force? } -- 解压 + apply(PS1 内联 precheck 后才写入)。
   if (req.method === 'POST' && pathname === '/api/overlay/apply') {
+    const refused = overlayToolMissing(); if (refused) return send(res, refused);
     const body = await readJsonBody(req);
     const zipPath = body && typeof body.zipPath === 'string' ? body.zipPath.trim() : '';
     const force = !!(body && body.force);
@@ -113383,7 +114046,6 @@ async function handleOverlayApiRoutes(req, res, pathname) {
     if (!ext.ok) { await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {}); return send(res, json({ ok: false, error: '解压失败: ' + ext.error }, 500)); }
     const overlayRoot = await findOverlayRoot(extractDir);
     if (!overlayRoot) { await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {}); return send(res, json({ ok: false, error: '解压后未找到 overlay 包' }, 400)); }
-    await cacheOverlayPs1(overlayRoot);
     const target = externalRoot();
     const r = await runOverlayPs1(OVERLAY_PS1(), 'apply', overlayRoot, target, force ? ['-Force'] : []);
     await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {});
@@ -113403,9 +114065,9 @@ async function handleOverlayApiRoutes(req, res, pathname) {
     }
   }
 
-  // POST /api/overlay/rollback -- 回滚到最近备份(需缓存 PS1;无则提示预检或 CLI 救援)。
+  // POST /api/overlay/rollback -- 回滚到最近备份。
   if (req.method === 'POST' && pathname === '/api/overlay/rollback') {
-    if (!fs.existsSync(OVERLAY_PS1())) return send(res, json({ ok: false, error: '未缓存 overlay 工具;请先对一个 overlay 包执行预检,或用 Manage-Overlay.cmd rollback 作为救援路径' }, 409));
+    const refused = overlayToolMissing(); if (refused) return send(res, refused);
     const target = externalRoot();
     // -Force:API 跑在服务内,PS1 rollback 默认拒(服务在跑);-Force 跳过端口拒,文件覆写后 restart 加载恢复的旧文件(同 apply 语义)。
     const r = await runOverlayPs1(OVERLAY_PS1(), 'rollback', null, target, ['-Force']);
@@ -115756,7 +116418,7 @@ async function handleAgentRunApiRoutes(req, res, pathname) {
         config: await readConfig(), byUser: true, include: (Array.isArray(body.include) ? body.include : []).filter(file => typeof file === 'string').slice(0, 200) }).catch(error => { if (String(error && error.code || '').startsWith('work_data')) throw error; return { message: String(error && (error.gitStderr || error.message) || error) }; });
       if (out.status && out.code !== 'gone') return send(res, json({ ...out, ok: true, ...(out.ok ? {} : { notMerged: true }) }));   // 试过了，结果写在卡片上
       if (out.ok) return send(res, json(out));
-      if (out.code !== 'old_record' || action !== 'apply_isolation') return send(res, out.code ? apiFailure({ running: 'agent_folder.running', merging: 'agent_folder.merging', open_failed: 'agent_folder.open_failed', incomplete: 'agent_folder.incomplete' }[out.code] || 'agent_folder.gone', {}, '', 409) : apiFailure('api.request_failed', {}, out.message, 409));
+      if (out.code !== 'old_record' || action !== 'apply_isolation') return send(res, out.code ? apiFailure({ running: 'agent_folder.running', merging: 'agent_folder.merging', open_failed: 'agent_folder.open_failed', incomplete: 'agent_folder.incomplete', redirected: 'agent_folder.redirected', unreachable: 'agent_folder.unreachable' }[out.code] || 'agent_folder.gone', {}, '', 409) : apiFailure('api.request_failed', {}, out.message, 409));
     }
     if (action === 'apply_isolation') {
       if (live) return send(res, json({ ok: false, error: '请先等待当前运行结束' }, 409));
@@ -135593,7 +136255,7 @@ async function migrationCapsuleBroker() {
   const bootstrap = "$ErrorActionPreference='Stop'; $ruyiSkillCapsuleSource=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:RUYI_SKILL_CAPSULE_SOURCE)); [Environment]::SetEnvironmentVariable('RUYI_SKILL_CAPSULE_SOURCE',$null,[EnvironmentVariableTarget]::Process); try { Add-Type -ReferencedAssemblies System.Web.Extensions -TypeDefinition $ruyiSkillCapsuleSource } finally { $ruyiSkillCapsuleSource=$null }; [RuyiSkillCapsule]::Run()";
   let child;
   try {
-    child = require('node:child_process').spawn(code?.executable || 'powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(code?.bootstrap || bootstrap, 'utf16le').toString('base64')], {
+    child = require('node:child_process').spawn(code?.executable || require('node:path').win32.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(code?.bootstrap || bootstrap, 'utf16le').toString('base64')], {
       env: code?.env || { ...process.env, RUYI_SKILL_CAPSULE_SOURCE: Buffer.from(MIGRATION_SKILL_CAPSULE_NATIVE, 'utf8').toString('base64') },
       windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
       // v2(审查 L3):助手不继承宿主的当前目录,否则它活着时宿主 cwd 所在目录无法改名/删除。
@@ -137126,6 +137788,35 @@ async function migrationSendToRecycleBin(root) {
   if (fs.existsSync(root)) return { error: 'recycle-failed', detail: String((r && (r.stderr || r.stdout)) || '').trim().slice(0, 400) };
   return { via: 'recycle-bin' };
 }
+// The files a package has at its top (tools/package-offline.ps1 of all versions, Manage-Overlay.ps1), and what Windows itself puts anywhere.
+// Its folders are PROGRAM_FOLDERS (03).
+const MIGRATION_PACKAGE_FILES = Object.freeze(['ruyi.exe', 'winclaudeworkbench.exe', 'ruyidesktop.exe', 'ruyitower.exe', 'ruyitower-private.cmd', 'webview2loader.dll',
+  'start-workbench.cmd', 'motion-studio.cmd', 'convert-encrypted-data.cmd', 'package.json', 'readme-start-here.txt', 'license', 'third-party-notices.md', 'security.md', 'support.md',
+  'local-media-qualification.txt', 'update-manifest.json', '.overlay-applied.json', '.overlay-audit.jsonl', 'desktop.ini', 'thumbs.db']);
+// The recycle bin takes the whole folder. What in it is the person's? A folder in use is named first, then what no package has at its top.
+async function migrationForeignInPackage(root, config) {
+  const real = p => /^[\\/]{2}/.test(p) ? p : fsp.realpath(p).catch(() => p);   // never ask another computer
+  const rootKeys = [samePathKey(root), samePathKey(await real(root))], seen = new Set();
+  const used = [...(config.workspaces || []), ...(config.stewardManagedWorkspaces || []), ...(await listSessions()).map(s => s.cwd)].map(row => typeof row === 'string' ? row : row?.path);
+  for (const p of [config.defaultWorkspace, config.stewardWorkspaceRoot, ...(config.recentWorkspaces || []), ...(config.additionalDirectories || []), ...used,
+    paths.data, componentWorkRoot(), path.dirname(toolboxComponentsDir())]) {
+    if (typeof p !== 'string' || !path.isAbsolute(p.trim()) || seen.has(samePathKey(p.trim()))) continue;
+    const folder = path.resolve(p.trim()); seen.add(samePathKey(folder));
+    const keys = [samePathKey(folder), samePathKey(await real(folder))];
+    if (keys.some(key => rootKeys.some(at => migrationPathInside(key, at))) && fs.existsSync(folder)) return { ok: false, error: 'contains-workspace', status: 409, params: { folder } };
+  }
+  const known = [...PROGRAM_FOLDERS, ...MIGRATION_PACKAGE_FILES], names = (await fsp.readdir(root)).filter(name => !known.includes(name.toLowerCase()));
+  if (!names.length) return null;
+  return { ok: false, error: 'unknown-entries', status: 409, params: { names: names.slice(0, 5).join(', ') + (names.length > 5 ? ' … +' + (names.length - 5) : '') } };
+}
+// Windows has a recycle bin only for fixed drives. Anywhere else the same call deletes for good and reports success.
+async function migrationHasRecycleBin(root) {
+  if (process.platform !== 'win32') return true;   // refused later, by its own reason
+  const at = path.parse(await fsp.realpath(root)).root;
+  if (!/^[A-Z]:\\$/i.test(at)) return false;
+  const ask = () => PrivacyRecipientHooks.queryDrives([at]);
+  return (await ask().catch(ask)).get(at) === 'Fixed';
+}
 async function migrationRecycle(body) {
   return migrationSerial(async () => {
     const root = String((body && body.root) || '').trim();
@@ -137146,6 +137837,9 @@ async function migrationRecycle(body) {
       return { ok: false, error: 'referenced', status: 409,
         refs: refs.filter(r => pkg.refIds.includes(r.id)).map(r => ({ id: r.id, file: r.displayFile, entry: r.entryLabel, action: r.action })) };
     }
+    const foreign = await migrationForeignInPackage(pkg.root, config);
+    if (foreign) return foreign;
+    if (!await migrationHasRecycleBin(pkg.root).catch(() => null)) return { ok: false, error: 'no-recycle-bin', status: 409 };
     const done = await migrationSendToRecycleBin(pkg.root);
     if (done.error) return { ok: false, error: done.error, detail: done.detail || '', status: 500 };
     migrationSizeCache.delete(key);
@@ -140871,7 +141565,8 @@ const McpConsumers = (() => {
         if (!toolAdvertised(params.name, config, session)) deny('permission_required');
         const scope = PrivacyGateway.active()?.scopeId || 'consumer-off-' + connection.id;
         const context = { sessionId: session?.id || scope, session: session || { id: scope, cwd: row.workspace },
-          ...(session ? { turnSeq: session.turnSeq } : {}), config, workingDir: row.workspace, signal: controller.signal };
+          ...(session ? { turnSeq: session.turnSeq } : {}), config, workingDir: row.workspace, signal: controller.signal,
+          fileReader: null };   // its reads run in the connection scope, its writes in the audit thread: a write could never be renewed by a read
         const call = await PrivacyGateway.prepareExecution({ name: params.name, rawArgs: JSON.stringify(args) }, context);
         if (call.privacyError) deny('private_arguments_denied');
         const input = PrivacyGateway.executionArgs(call);
@@ -142207,7 +142902,7 @@ const InternalMcpRelay = (() => {
           const session = current(grant);
           ctx = { config, session, sessionId: grant.sessionId, turnSeq: session.turnSeq,
             workingDir: grant.nodeContext?.workingDir || session.cwd, signal: controller.signal, mainTurn: false,
-            memoryLiveRead: true, memoryReadOwner: () => { try { check(); return true; } catch { return false; } } };
+            ...(grant.nodeContext ? { fileReader: grant.tokenHash.toString('hex') } : {}), memoryLiveRead: true, memoryReadOwner: () => { try { check(); return true; } catch { return false; } } };
           if (!grant.nodeContext && msg?.method === 'tools/call') {
             ctx.workspaceFiles = ThreadWorkspace.fileReceipts(await ThreadWorkspace.membership(session, ctx.workingDir));
             check();

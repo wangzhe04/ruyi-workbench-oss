@@ -89,7 +89,7 @@ const FileVisualIo = (() => {
     }
     const candidates = [];
     if (process.env.RUYI_BUNDLED_PYTHON) candidates.push([process.env.RUYI_BUNDLED_PYTHON, []]);
-    candidates.push(['python', []], process.platform === 'win32' ? ['py', ['-3']] : ['python3', []]);
+    candidates.push([programToStart('python'), []], process.platform === 'win32' ? [programToStart('py'), ['-3']] : [programToStart('python3'), []]);
     for (const [exe, pre] of candidates) {
       const res = await new Promise(resolve => {
         // Leave package-pinned Python bytecode untouched after ordinary reads.
@@ -138,7 +138,7 @@ const FileVisualIo = (() => {
     if (!ask.length) return found;
     const candidates = [];
     if (process.env.RUYI_BUNDLED_PYTHON) candidates.push([process.env.RUYI_BUNDLED_PYTHON, []]);
-    candidates.push(['python', []], process.platform === 'win32' ? ['py', ['-3']] : ['python3', []]);
+    candidates.push([programToStart('python'), []], process.platform === 'win32' ? [programToStart('py'), ['-3']] : [programToStart('python3'), []]);
     for (const [exe, pre] of candidates) {
       const out = await new Promise(resolve => {
         const child = cp.execFile(exe, [...pre, '-I', '-B', '-X', 'utf8', helperPath, '--search', JSON.stringify({ seconds })],

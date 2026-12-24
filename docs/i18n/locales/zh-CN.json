@@ -1583,7 +1583,7 @@
   "migration.ref.remove": "新版里没有对应文件：移除这一条",
   "migration.ref.manual": "请在设置里手动改（这一项不自动改写）",
   "migration.recycle.title": "把老版本移到回收站？",
-  "migration.recycle.body": "如意 {{version}}（{{root}}）会被移进系统回收站，需要时可以从回收站还原。数据（线程、记忆、设置）不在安装包里，不受影响。",
+  "migration.recycle.body": "整个文件夹 {{root}}（如意 {{version}}）会连同里面的所有内容移进系统回收站，需要时可以从回收站还原。数据（线程、记忆、设置）不在里面。如意只检查两件事：里面有没有你在用的工作文件夹，最外层有没有不属于安装包的内容；有就不移动，并告诉你是哪些。更里面的文件夹不检查，如果你往里面放过自己的文件，请先打开看一下。",
   "migration.toast.saved": "已保存",
   "migration.toast.imported": "已导入",
   "migration.toast.importedCount.one": "已导入 {{count}} 项",
@@ -1600,6 +1600,9 @@
   "migration.error.current_package": "这是正在使用的版本，不能移走。",
   "migration.error.contains_data": "这个目录里装着如意的数据，不能移走。",
   "migration.error.contains_home": "这个目录包含你的用户目录，不能移走。",
+  "migration.error.contains_workspace": "没有移动：这个版本的文件夹里有正在用的文件夹 {{folder}}（工作文件夹、线程的文件夹或数据）。请先把它移到别处，再在如意里改选新的位置。",
+  "migration.error.unknown_entries": "没有移动：这个版本的文件夹里有不属于安装包的内容：{{names}}。它们可能是你的，请先移到别处。",
+  "migration.error.no_recycle_bin": "没有移动：没能确认这个磁盘有回收站（网络盘和可移动磁盘没有，移过去就是永久删除）。不需要这个版本的话，请自己删除它的文件夹。",
   "migration.error.not_an_old_package": "这不是检测到的老版本安装包。",
   "migration.error.running": "这个版本还在运行，请先关掉它。",
   "migration.error.referenced": "还有配置指着这个版本，请先「全部改到新版」。",
@@ -6193,6 +6196,8 @@
   ,"settings.advanced.sectionTools": "工具与摘要"
   ,"settings.advanced.sectionVersion": "版本"
   ,"settings.update.sectionInstall": "安装更新包"
+  ,"settings.update.sha256Hint": "只使用官方下载页上的更新包，应用前请把上面的 SHA-256 与下载页上的值比对。"
+  ,"error.code.overlayToolMissing": "如意的程序文件夹里缺少更新工具（tools 文件夹中的 Manage-Overlay.ps1），不能预检、应用或回滚更新。请重新解压完整安装包，你的数据不受影响。"
   ,"settings.update.sectionHistory": "回滚与记录"
   ,"settings.agentCli.sectionEngine": "命令行引擎"
   ,"settings.agentCli.sectionLegacyThinking": "老模型思考选项（专家）"
@@ -7316,6 +7321,8 @@
   ,"workflow.isolation.interrupted": "中途停下了，改动还没有进项目。"
   ,"workflow.isolation.failed": "没有做完。没进项目的改动：{{count}} 个。"
   ,"workflow.isolation.error": "合并时出错，改动还没有进项目：{{error}}"
+  ,"workflow.isolation.redirected": "没有合进项目：这份副本里的 .git 文件被改过，Git 会改从别的位置取数据和设置。副本里的文件都还在，可以打开文件夹自己取用，或者丢弃。"
+  ,"workflow.isolation.unreachable": "没有合进项目：现在连不上项目的 Git 数据。项目可能改了名、挪了位置，或者所在的盘没有连上。副本里的文件都还在；项目回到原处后再合一次。"
   ,"workflow.isolation.ready": "改了 {{count}} 个文件，等你决定要不要合进项目。"
   ,"workflow.isolation.applied": "改动已合进项目。"
   ,"workflow.isolation.discarded": "改动已丢弃。"
@@ -7377,6 +7384,8 @@
   ,"error.code.agentFolderRunning": "这个助手还在运行，等它停下再试。"
   ,"error.code.agentFolderGone": "这个助手的文件夹已经不在了。"
   ,"error.code.agentFolderIncomplete": "这个助手的文件夹不完整：备份或转换数据的时候，里面有文件没读到。合进项目可能会删掉项目里的文件，所以没有合。卡片上的「打开文件夹」能看到它写过的内容。"
+  ,"error.code.agentFolderRedirected": "这份副本里的 .git 文件被改过，Git 会改从别的位置取数据和设置，所以什么也没有合进项目。副本里的文件都还在：可以用卡片上的「打开文件夹」自己取用，或者丢弃。"
+  ,"error.code.agentFolderUnreachable": "现在连不上项目的 Git 数据，所以什么也没有合进项目。项目可能改了名、挪了位置，或者所在的盘没有连上。副本里的文件都还在；项目回到原处后再合一次。"
   ,"error.code.agentFolderOpenFailed": "打不开这个文件夹，它可能已经被移走或删除。"
   ,"error.turn.key.title": "{{provider}} 不认这把密钥"
   ,"error.turn.key.next": "密钥可能填错或过期，也可能没有用这个模型的权限。换一把，再重试。"

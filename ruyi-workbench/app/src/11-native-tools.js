@@ -426,8 +426,8 @@ function powershellUnavailable(extra = {}) {
   return {
     ok: false,
     code: win ? 'powershell_missing' : 'windows_only',
-    error: win ? '没有找到 PowerShell(powershell.exe 不在 PATH 上)' : `本机不是 Windows(${process.platform}),没有 powershell.exe;这个工具依赖 Windows PowerShell,在此无法使用`,
-    hint: extra.hint || (win ? '确认 Windows PowerShell 5.1 可用(系统自带),并且 %SystemRoot%\\System32\\WindowsPowerShell\\v1.0 在 PATH 上' : '改用 script_run 的 language:"python" 或 "node" 来执行脚本'),
+    error: win ? '没有找到 PowerShell(%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe 不存在或打不开)' : `本机不是 Windows(${process.platform}),没有 powershell.exe;这个工具依赖 Windows PowerShell,在此无法使用`,
+    hint: extra.hint || (win ? '确认 Windows PowerShell 5.1 可用(系统自带):上面那个文件要在' : '改用 script_run 的 language:"python" 或 "node" 来执行脚本'),
   };
 }
 // runProcess / runPowerShell 的结果里带 commandNotFound(找不到 powershell.exe 本身)→ 换成上面的统一回复;其余原样。
@@ -504,7 +504,7 @@ async function shellStart(args, config, ctx = {}) {
   let child;
   try {
     if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.admitHelper)WorkDataMaintenanceHooks.admitHelper();
-    child = cp.spawn('powershell.exe', launchArgs, {
+    child = cp.spawn(programToStart('powershell.exe'), launchArgs, {
       cwd, env: { ...process.env }, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
     });
     if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.trackChild)WorkDataMaintenanceHooks.trackChild(child);
@@ -1053,9 +1053,8 @@ function rgProbeCandidates() {
   if (override) out.push({ command: override, source: 'env' });
   const vendorDir = ruyiVendorBinDir();
   if (vendorDir) out.push({ command: path.join(vendorDir, rgExeName()), source: 'bundled' });
-  for (const raw of RUYI_PATH_BEFORE_VENDOR.split(path.delimiter)) {
-    const dir = String(raw || '').trim().replace(/^"|"$/g, '');
-    if (!dir || !path.isAbsolute(dir) || (vendorDir && samePathEntry(dir, vendorDir))) continue;
+  for (const dir of programFolders({ env: { PATH: RUYI_PATH_BEFORE_VENDOR }, everywhere: true })) {
+    if (vendorDir && samePathEntry(dir, vendorDir)) continue;
     out.push({ command: path.join(dir, rgExeName()), source: 'system' });
   }
   return out;
@@ -1074,8 +1073,8 @@ async function probeRgAsync() {
     const runs = [];
     let systemSeen = false;
     for (const c of candidates) {
-      // 系统候选只认 PATH 上【第一个】存在的 rg(与 shell 的解析顺序一致),后面的不再探。
-      if (c.source === 'system' && systemSeen) { runs.push(false); continue; }
+      // 系统候选只认 PATH 上【第一个】存在的 rg(与 shell 的解析顺序一致),后面的不再探;随包那份能用时一个都不探。
+      if (c.source === 'system' && (systemSeen || candidates.some((one, i) => one.source === 'bundled' && runs[i]))) { runs.push(false); continue; }
       let exists = false;
       try { exists = (await fsp.stat(c.command)).isFile(); } catch { exists = false; }
       if (c.source === 'system' && exists) systemSeen = true;
@@ -1093,7 +1092,7 @@ function probeRgInfoSync() {
   const runs = [];
   let systemSeen = false;
   for (const c of candidates) {
-    if (c.source === 'system' && systemSeen) { runs.push(false); continue; }
+    if (c.source === 'system' && (systemSeen || candidates.some((one, i) => one.source === 'bundled' && runs[i]))) { runs.push(false); continue; }
     const exists = fs.existsSync(c.command);
     if (c.source === 'system' && exists) systemSeen = true;
     let ok = false;
@@ -2050,8 +2049,8 @@ async function rgRepairNonUtf8(c) {
 // [+ context]). Bounded by a 10s timeout; on non-zero-with-no-output / spawn error we return null so
 // the caller falls back to the JS scanner.
 function searchFileContentRg(root, pattern, opts = {}) {
-  const rg = probeRg();
-  const base = path.resolve(root || process.cwd());
+  const base = path.resolve(root || process.cwd()), rg = probeRg();
+  if (!rg || (peekRgProbe()?.source === 'system' && ofWorkFolder(path.dirname(rg), { cwd: base }))) return null;   // an rg.exe of the searched folder is not run
   const ctx = Math.max(0, Math.min(5, Number(opts.context || 0) || 0));
   const maxResults = Number(opts.maxResults || 200);
   // 与 JS 引擎同一口径:跳二进制、默认不搜隐藏(.ssh/.aws/.env …,includeHidden:true 才搜;glob 字面点名的隐藏段例外)、
@@ -2196,7 +2195,7 @@ async function readIfExists(file, limit = 200000) {
 // ============================================================================
 // v1.0-S4 — git 工具族 (git_status / git_diff / git_log / git_commit)。
 // 面向非程序员:AI 替用户管版本(「帮我把这次改动存个版本」)。四个工具都走 ONE 条安全执行路径:
-//   • child_process.execFile('git', [...])   —— 无 shell,杜绝命令注入 / 旗标走私经由 shell 元字符。
+//   • execFile(00c 在 PATH 上找到的 git, [...])   —— 无 shell,杜绝命令注入 / 旗标走私经由 shell 元字符。
 //   • 一切模型可控的路径参数(path/paths)一律置于 `--` 分隔符之后;message 用 `-m <message>` 两元素传递。
 //   • windowsHide + 超时(默认 15s,commit 30s)+ maxBuffer 上限。
 //   • git 不存在(ENOENT) / 非仓库 / 缺身份 → 全部转「人话引导错误」,永不崩溃。
@@ -2261,7 +2260,7 @@ function runGit(args, cwd, timeoutMs, opts = {}) {
     };
     try {
       // 安全加固前缀(GIT_SAFE_FLAGS)必须在子命令之前;args 以 `-C <dir> <subcmd> …` 开头,故整体前置合法。
-      child = cp.execFile('git', [...GIT_SAFE_FLAGS, ...args], {
+      child = cp.execFile(programToStart('git', { cwd }), [...GIT_SAFE_FLAGS, ...args], {
         cwd: cwd || process.cwd(),
         windowsHide: true,
         maxBuffer: opts && opts.maxBuffer ? opts.maxBuffer : 24 * 1024 * 1024,
@@ -2395,7 +2394,7 @@ function gitHumanError(res, cwd, partial = false) {
   // ENOENT (or the wrapper's -1 with an ENOENT-shaped error) → git isn't installed / not on PATH.
   const err = res && res.error;
   if (err && (err.code === 'ENOENT' || /ENOENT/.test(String(err.message || '')))) {
-    return { ok: false, error: '未检测到 Git', hint: '请安装 Git for Windows(https://git-scm.com/download/win)后重试,或让 AI 用命令确认 git 是否在 PATH 上。', cwd };
+    return { ok: false, error: '未检测到 Git', hint: '请安装 Git for Windows(https://git-scm.com/download/win)后重试,或让 AI 用命令确认 git 是否在 PATH 上(工作文件夹里的 git.exe 不会被启动)。', cwd };
   }
   // 走查 W1·F6:超时被杀(runGit 打 timedOut)—— 说「被终止」,不要落进下面的泛化报错,更不能被 gitCommit 归因成钩子拒绝。
   if (res && res.timedOut) {
@@ -2872,6 +2871,13 @@ async function gitCommit(args = {}) {
   if (!cwd) return gitCwdMissingError(args.cwd);
   const message = String(args.message != null ? args.message : '').trim();
   if (!message) return { ok: false, error: 'message 不能为空', hint: '请给这次提交写一句说明(例如「修好登录按钮」)。', cwd };
+  const copyState = await SubWorkspaceHooks.gitState?.(cwd);
+  if (copyState === 'unreachable') {
+    return { ok: false, code: 'repository_unreachable', error: '这份工作副本连不上项目的 Git 数据,没有提交', hint: '项目可能改了名、挪了位置,或者所在的盘没有连上。副本里的文件都还在;项目回到原处后再试。', cwd };
+  }
+  if (copyState) {
+    return { ok: false, code: 'repository_redirected', error: '这份工作副本的 .git 文件被改过,没有提交', hint: 'Git 会到别处去取数据和设置。副本里的文件都还在;需要提交时请在项目文件夹里提交。', cwd };
+  }
   const paths = Array.isArray(args.paths) ? args.paths.filter(p => typeof p === 'string' && p.trim() !== '') : [];
   const addAll = args.addAll === true && paths.length === 0; // b2-P1: addAll 默认 false —— 一次 git add -A + commit 会全量暂存(密钥/大文件/临时产物),必须显式 opt-in
   // Stage. addAll → `git add -A`; else `git add -- <paths...>` (paths strictly after `--`).
@@ -4629,6 +4635,19 @@ async function evictWebCacheOverCap() {
   return n;
 }
 
+// Does an answer of the DNS lead to this computer or into the local network?
+function isPrivateAddress(row) {
+  const addr = String(row.address || '').toLowerCase();
+  if (row.family === 4) return isPrivateIpv4(addr);
+  // family 6: loopback / ULA / link-local, plus any embedded-v4 that is private.
+  if (addr === '::1' || addr === '::' || /^f[cd][0-9a-f]{0,2}:/.test(addr) || /^fe80:/.test(addr)) return true;
+  const v4 = embeddedIpv4FromV6(addr);
+  return !!v4 && isPrivateIpv4(v4);
+}
+// The `lookup` of a request that may reach only the addresses that were checked before.
+function pinnedLookup(pin) {
+  return (host, opts, done) => { if (opts && opts.all) done(null, pin); else done(null, pin[0].address, pin[0].family); };
+}
 // v0.9 F2: resolve a hostname and refuse if ANY resolved address is private/loopback (DNS-rebinding /
 // nip.io-style names that pass the literal ssrfCheck but resolve to internal IPs). Returns { blocked, host }
 // when a private address is found, else null. A lookup failure (ENOTFOUND, etc.) returns null — we do NOT
@@ -4640,15 +4659,7 @@ async function dnsResolvesToPrivate(hostname) {
   let addrs;
   try { addrs = await require('dns').promises.lookup(bare, { all: true }); }
   catch { return null; } // ENOTFOUND / no network → let the real fetch fail
-  for (const a of (addrs || [])) {
-    const addr = String(a.address || '').toLowerCase();
-    if (a.family === 4) { if (isPrivateIpv4(addr)) return { blocked: addr, host: bare }; continue; }
-    // family 6: loopback / ULA / link-local, plus any embedded-v4 that is private.
-    if (addr === '::1' || addr === '::') return { blocked: addr, host: bare };
-    if (/^f[cd][0-9a-f]{0,2}:/.test(addr) || /^fe80:/.test(addr)) return { blocked: addr, host: bare };
-    const v4 = embeddedIpv4FromV6(addr);
-    if (v4 && isPrivateIpv4(v4)) return { blocked: addr, host: bare };
-  }
+  for (const a of (addrs || [])) if (isPrivateAddress(a)) return { blocked: String(a.address || '').toLowerCase(), host: bare };
   // v1.4.1 (audit #2):全部解析地址均为公网 → 回传这批地址,供 httpGetGuarded【锁定】连接到它们(避免 DNS
   // 重绑定 TOCTOU:http/https 各自独立二次 getaddrinfo,第二次可换成内网/元数据 IP)。
   return (addrs && addrs.length) ? { pin: addrs } : null;
@@ -4960,7 +4971,7 @@ function httpGetGuarded(rawUrl, { maxRedirects = 3, timeoutMs = 10000, totalTime
       const pin = !proxy && dnsRes && dnsRes.pin;
       if (pin && pin.length) {
         // 锁定到已验证公网地址(literal IP / 解析失败 → dnsRes 为 null → 不 pin,literal 已被 ssrfCheck 判过)。
-        reqOpts.lookup = (h, opts, cb) => { if (opts && opts.all) cb(null, pin); else cb(null, pin[0].address, pin[0].family); };
+        reqOpts.lookup = pinnedLookup(pin);
       }
       let req = null;
       const onRes = res => {
@@ -5777,7 +5788,18 @@ async function httpRequest(args = {}, opts = {}) {
       if (proxy && (failClass === 'dns' || failClass === 'connect')) { fail(`无法连接代理 ${proxy.display}: ${(e && e.message) || 'request error'}`, 'proxy'); return; }
       fail((e && e.message) || 'request error', failClass);
     };
-    openHttpRequest(u, { method, headers, timeout: timeoutMs }, onRes, proxy, pending => { req = pending; }).then(r => {
+    // opts.addressesFor(u, proxy): the caller looks the name up and says which addresses may be reached (http_request: 12 httpRequestAddresses).
+    // The connection then goes to those only, and it is a new one: one that is still open from before may lead somewhere else.
+    const open = async () => {
+      const reqOpts = { method, headers, timeout: timeoutMs };
+      const allowed = opts && opts.addressesFor ? await opts.addressesFor(u, proxy) : {};
+      if (allowed.refused) finish(allowed.refused);
+      if (done) return null;
+      if (allowed.pin) Object.assign(reqOpts, { agent: false, lookup: pinnedLookup(allowed.pin) });
+      return openHttpRequest(u, reqOpts, onRes, proxy, pending => { req = pending; });
+    };
+    open().then(r => {
+      if (!r) return;
       req = r;
       if (done) { try { req.destroy(); } catch { /* ignore */ } return; }
       req.on('timeout', () => { req.destroy(new Error(`timeout after ${timeoutMs}ms`)); });

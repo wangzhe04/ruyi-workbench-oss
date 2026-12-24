@@ -13,7 +13,8 @@ async function handleMigrationApiRoutes(req, res, pathname) {
     const status = Number.isInteger(r.status) ? r.status : (r.ok === false ? 400 : 200);
     delete r.status;
     // 失败一律给稳定码 migration.<原因>(与 apiFailure 同形 {code, params, message}),前端按码分支不按句子。
-    if (r.ok === false && typeof r.error === 'string') r.error = { code: 'migration.' + r.error.replace(/-/g, '_'), params: {}, message: r.error };
+    if (r.ok === false && typeof r.error === 'string') r.error = { code: 'migration.' + r.error.replace(/-/g, '_'), params: r.params || {}, message: r.error };
+    delete r.params;
     send(res, json(r, status));
     return true;
   };

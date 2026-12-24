@@ -25,6 +25,15 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
     try { return stampOf(await fsp.stat(file, { bigint: true })); }
     catch (error) { if (error.code === 'ENOENT') return 'missing'; throw error; }
   };
+  // Some systems (Linux) change the time of a file a moment before its size when a row is added. In that moment the file looks as if it had
+  // been written anew at the same length, so such a file is looked at a few times more. It stays refused when it does not become longer.
+  const settledStamp = async (before, look) => {
+    let now = await look();
+    for (let again = 0; again < 5 && now !== before && volumeAndFile(now) === volumeAndFile(before) && now.split('|')[0] === before.split('|')[0]; again++) {
+      await new Promise(resolve => setTimeout(resolve, 2)); now = await look();
+    }
+    return now;
+  };
   const rememberPlain = (key, value) => {
     plainFiles.delete(key); plainFiles.set(key, value);
     while (plainFiles.size > CACHE_MAX) plainFiles.delete(plainFiles.keys().next().value);
@@ -46,7 +55,8 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
   // The first `size` bytes are what they were when `edges` was taken: nothing happened to the file, or it is a plain one that only became
   // longer and still begins and ends (at `size`) with the same bytes. A file that was written anew meanwhile is refused.
   const stillThere = async (handle, file, stamp, size, edges, strict) => {
-    const now = [stampOf(await handle.stat({ bigint: true })), await fileStamp(file)];
+    const looks = [async () => stampOf(await handle.stat({ bigint: true })), () => fileStamp(file)], now = [];
+    for (const look of looks) now.push(strict ? await look() : await settledStamp(stamp, look));
     if (now.every(value => value === stamp)) return true;
     if (strict || !now.every(value => sameOrLonger(stamp, value))) return false;
     const again = await edgesOf(handle, size);
@@ -148,7 +158,7 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
     if (metadata.sealed && refuseSealed) fail('downgrade_refused');
     if (!visit && !sink && !metadata.sealed && !(includeTorn && metadata.tornReserved)) return metadata;
     if (includeTorn && metadata.tornReserved && metadata.tornBytes > MAX_CIPHER_RECORD_BYTES) fail('physical_record_limit');
-    const strict = metadata.sealed || metadata.tornReserved, seen = await fileStamp(file);
+    const strict = metadata.sealed || metadata.tornReserved, look = () => fileStamp(file), seen = strict ? await look() : await settledStamp(metadata.stamp, look);
     if (strict ? seen !== metadata.stamp : !sameOrLonger(metadata.stamp, seen)) fail('source_changed');
     if (metadata.stamp === 'missing') return metadata;
     const handle = await fsp.open(file, 'r'), buffer = Buffer.alloc(64 * 1024);
