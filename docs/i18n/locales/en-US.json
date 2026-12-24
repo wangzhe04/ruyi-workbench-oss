@@ -1093,7 +1093,6 @@
   "session.new": "New thread",
   "session.untitled": "Untitled thread",
   "session.meta.folder": "Working in “{{name}}”",
-  "session.noMatch": "No matching threads",
   "session.pin": "Pin",
   "session.rename": "Rename",
   "session.search": "Search threads",

@@ -1093,7 +1093,6 @@
   "session.new": "新线程",
   "session.untitled": "未命名线程",
   "session.meta.folder": "在「{{name}}」里干活",
-  "session.noMatch": "没有匹配的线程",
   "session.pin": "置顶",
   "session.rename": "重命名",
   "session.search": "搜索线程",
