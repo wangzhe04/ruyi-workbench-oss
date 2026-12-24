@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 195,
-    "providedSymbols": 5890,
-    "requiredSymbols": 5662,
+    "providedSymbols": 5905,
+    "requiredSymbols": 5667,
     "edges": 1261,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -2289,6 +2289,8 @@
         "JOURNAL_REVERT_LOG_MAX",
         "JOURNAL_REVERT_PATHS_MAX",
         "JOURNAL_SWEEP_BACKOFF_MS",
+        "JOURNAL_YOUNG_MAX_BYTES",
+        "JOURNAL_YOUNG_MS",
         "LOOKING_TOOLS",
         "MISSIONS_DIR_NAME",
         "MISSION_CHANGE_TYPES",
@@ -2719,6 +2721,8 @@
         "sessionScratchpadChains",
         "sessionScratchpadPath",
         "sessionScratchpadStore",
+        "sessionShortEnd",
+        "sessionShortHistoryCursor",
         "sessionStampSchedulerTurn",
         "sessionTextPrefix",
         "sessionTitleOverrides",
@@ -11578,6 +11582,8 @@
         "BRIEF_LEASE_WAIT_MAX_MS",
         "BRIEF_LEASE_WAIT_MS",
         "DEFAULT_RESOURCE_LEASE_TIMEOUT_MS",
+        "NATIVE_READERS_MAX",
+        "NATIVE_READ_FILES_MAX",
         "RESOURCE_LEASE_TIMEOUT_MS",
         "WORKSPACE_FREE_NATIVE_TOOLS",
         "acquireBriefLease",
@@ -11600,6 +11606,11 @@
         "joinSharedWorkspaceWrites",
         "liveAgentWorkspaces",
         "markReadsPastCommand",
+        "nativeReadChanged",
+        "nativeReadKey",
+        "nativeReadStamp",
+        "nativeReadStampOf",
+        "nativeReadStamps",
         "nodeScriptReadFiles",
         "normalizeAgentResource",
         "normalizeAgentResources",
@@ -11613,6 +11624,7 @@
         "refusedLeases",
         "releaseResourceLease",
         "remapAgentResources",
+        "rememberNativeRead",
         "resourceBlockers",
         "resourceLeases",
         "resourcePathContains",
@@ -20934,6 +20946,7 @@
         "FILE_READ_CHAR_MAX",
         "FILE_READ_JSON_BUDGET",
         "FILE_READ_LINE_DEFAULT",
+        "FILE_READ_OPTION_ERRORS",
         "FILE_TOOL_HANDLERS",
         "INTEGRATION_TOOL_HANDLERS",
         "LAUNCH_MODE",
@@ -21007,6 +21020,7 @@
         "fileBatchCheckpoints",
         "fileDeleteLiveTurnMode",
         "fileDeleteNotUndoableRefusal",
+        "fileDeleteTooMuchRefusal",
         "fileDeleteUnaskedMode",
         "fileMoveSameFileKind",
         "fileOverwriteNotUndoableRefusal",
@@ -21046,6 +21060,7 @@
         "motionSemanticRetrieval",
         "naClassify",
         "naIsCjkish",
+        "nativeReaderOf",
         "nearestGitignore",
         "normalizeTextLineEndings",
         "observationRecallError",
@@ -21467,6 +21482,13 @@
           "symbol": "bridgedWriteRelativePathArg",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "JOURNAL_GLOBAL_MAX_BYTES",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -22189,6 +22211,27 @@
         },
         {
           "provider": "06g-resource-leases.js",
+          "symbol": "nativeReadChanged",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06g-resource-leases.js",
+          "symbol": "nativeReadStamp",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06g-resource-leases.js",
+          "symbol": "nativeReadStampOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06g-resource-leases.js",
           "symbol": "nodeScriptReadFiles",
           "kinds": [
             "call"
@@ -22197,6 +22240,13 @@
         {
           "provider": "06g-resource-leases.js",
           "symbol": "noteReadPastCommand",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06g-resource-leases.js",
+          "symbol": "rememberNativeRead",
           "kinds": [
             "call"
           ]
@@ -53613,6 +53663,7 @@
       "from": "12-tool-dispatch.js",
       "to": "02-session-store.js",
       "symbols": [
+        "JOURNAL_GLOBAL_MAX_BYTES",
         "JOURNAL_KEEP_TURNS",
         "JOURNAL_MAX_BEFORE_BYTES",
         "SESSION_SCRATCHPAD_LIMITS",
@@ -53807,8 +53858,12 @@
       "to": "06g-resource-leases.js",
       "symbols": [
         "commandHoldsFolder",
+        "nativeReadChanged",
+        "nativeReadStamp",
+        "nativeReadStampOf",
         "nodeScriptReadFiles",
-        "noteReadPastCommand"
+        "noteReadPastCommand",
+        "rememberNativeRead"
       ],
       "direction": "backward"
     },

@@ -142,6 +142,12 @@ async function confirmFileCheckpoints(results) {
   } catch {}
   return '文件已更改，但新版本未能写入检查点。恢复前请查看当前差异。';
 }
+// fileReader null: this caller reads in another way that is not seen here (Kimi's own reading, a check of the program), so nothing is kept for it.
+function nativeReaderOf(ctx) {
+  if (ctx?.fileReader === null) return '';
+  const id = safeSessionId(ctx?.sessionId || ctx?.session?.id);
+  return id ? id + '\0' + String(ctx.fileReader || '') : '';
+}
 async function withNativeFileChange(ctx, name, paths, work) {
   const sessionId = safeSessionId(ctx?.sessionId || ctx?.session?.id);
   if (!ctx?.workspaceFiles && !sessionId) return withFileToolWriteLock(paths, work);
@@ -152,8 +158,15 @@ async function withNativeFileChange(ctx, name, paths, work) {
     if (conflict) return conflict;
     const release = reserveWorkspaceJournalFiles(mutations);
     if (!release) return {ok:false,code:'workspace_file_busy',error:'该文件正在恢复检查点，请重新读取后重试。'};
+    // 读过之后用户自己(或别的程序)又存过:整份覆写会把那次保存悄悄盖掉。收据只认得如意自己的写入,这里比的是文件本身。
+    const reader = nativeReaderOf(ctx), known = new Map();
     try {
+      for (const file of physical) { const seen = nativeReadStampOf(reader, file); if (seen) known.set(file, await nativeReadStamp(file) === seen); }
+      if (name === 'file_write' && known.get(physical[0]) === false && await nativeReadChanged(reader, physical[0])) return { ok: false, code: 'workspace_file_changed',
+        error: '上次读取或写入之后,这个文件又被改过(可能是用户自己保存的),所以没有写入。请先用 file_read 完整读取当前文件,把里面的新内容合并进去再写;只改一部分请用 file_edit。' };
       const result = await work();
+      // 自己改的不算「别处改过」。改之前就已经对不上的(file_edit 合并进去的)照旧要重读:那段新内容模型还没见过。
+      if (result?.ok === true) for (const file of physical) if (known.get(file) || name === 'file_write') rememberNativeRead(reader, file, await nativeReadStamp(file), true);
       if (name === 'file_edit' && (result?.originalTextMismatch || result?.code === 'not_found') && ctx.workspaceFiles?.changedSinceRead?.(physical[0])) {
         // A patch can still apply after a sibling edit. Only mark a conflict if matching the original text failed.
         result.workspaceConflict = true;
@@ -1369,6 +1382,10 @@ function fileDeleteNotUndoableRefusal(mode, items, batch = false) {
     hint: `确实要删:改用终端删除命令(如 powershell_run 执行 Remove-Item -LiteralPath '<完整路径>'${batch ? '(文件夹加 -Recurse)' : ''};`
       + `这一档里删除命令会先停下来请用户确认),或请用户手动删除;不超过 ${capMb}MB 的文件仍可直接用 file_delete(可一键撤销)。` };
 }
+function fileDeleteTooMuchRefusal(mode, files, total) {
+  const refusal = fileDeleteNotUndoableRefusal(mode, files.map(file => ({ path: file.from, size: file.size })), true), mb = bytes => Math.round(bytes / 1048576 * 10) / 10;
+  return { ...refusal, totalBytes: total, error: `这批一共 ${files.length} 个文件、${mb(total)}MB,超过一键撤销能留底的总量(${mb(JOURNAL_GLOBAL_MAX_BYTES)}MB),删了撤不回来;` + refusal.error.slice(refusal.error.indexOf('当前权限档')) };
+}
 function fileOverwriteNotUndoableRefusal(mode, file, size) {
   const { permissionMode, path: target, sizeBytes } = fileDeleteNotUndoableRefusal(mode, [{ path: file, size }]), mb = bytes => +(bytes / 1048576).toFixed(1);
   return { ok: false, code: 'overwrite_not_undoable', permissionMode, path: target, sizeBytes, written: false,
@@ -1657,7 +1674,10 @@ async function fileToolBatch(operation, args, ctx) {
     // 逐个删时单文件那一层还会再判一次(预检之后文件长大的情形)。
     if (deleting) {
       const oversize = files.filter(file => file.size > JOURNAL_MAX_BEFORE_BYTES);
-      const unasked = oversize.length ? await fileDeleteUnaskedMode(ctx) : '';
+      // 一批删掉的总量超过回滚点能留的总量,同样撤不回来(单个都不大也一样)。
+      const total = files.reduce((sum, file) => sum + file.size, 0), tooMuch = total > JOURNAL_GLOBAL_MAX_BYTES;
+      const unasked = oversize.length || tooMuch ? await fileDeleteUnaskedMode(ctx) : '';
+      if (unasked && !oversize.length) return { ...fileDeleteTooMuchRefusal(unasked, files, total), partial: false };
       if (unasked) return { ...fileDeleteNotUndoableRefusal(unasked, oversize.map(file => ({ path: file.from, size: file.size })), true), partial: false };
     } else for (const file of files) {
       const refused = await fileOverwriteRefusal(ctx, file.to, file.lost);
@@ -2010,7 +2030,7 @@ const FILE_TOOL_HANDLERS = {
       // 一页最多 5 万字符,按 nextOffset 接着读完(上限 1 MB)—— 修前第二页起就说「太大」,其实离 1 MB 还远。
       content = '';
       for (let offset = 0; ;) {
-        const source = await toolCall('file_read', { path: p, limit: 50000, offset }, ctx);
+        const source = await toolCall('file_read', { path: p, limit: 50000, offset }, { ...ctx, fileReader: null });   // 模型看不到这份正文,不算它读过
         if (!source.ok) return source;
         if (typeof source.content !== 'string') return { ok: false, code: 'source_too_large', error: 'Supply the complete candidate content (maximum 1 MB) for a syntax check.' };
         content += source.content;
@@ -4210,6 +4230,8 @@ function validateNativeToolArgs(name, args) {
   return { ok: false, code: 'invalid-arguments', tool: name, error: `${name}: ${problems.join('; ')}`, expected, hint: `fix the argument(s) and call ${name} again; required fields: ${Object.keys(expected).join(', ') || '(none)'}` };
 }
 
+// file_read 只因参数用错而失败(或只登记素材、不读内容):这次什么也没看到,改对参数就能读,不算读过。
+const FILE_READ_OPTION_ERRORS = new Set(['bad_encoding', 'not_image', 'not_text', 'video_options_invalid']);
 async function toolCall(name, args = {}, ctx = null) {
   if (typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx)) {
     const refusal = InternalMcpHooks.resourceRefusal(ctx, name); if (refusal) return refusal;
@@ -4273,17 +4295,21 @@ async function toolCall(name, args = {}, ctx = null) {
     }
     const tracker = name === 'file_read' && ctx?.workspaceFiles;
     if (!tracker && typeof checked?.path === 'string') ctx?.workspaceFiles?.touch?.(checked.path);   // data_profile、文档类工具也是读
-    if (!tracker?.readFile) return entry.handler(checked, ctx);
+    const reader = name === 'file_read' ? nativeReaderOf(ctx) : '';
+    if (!tracker?.readFile && !reader) return entry.handler(checked, ctx);
     // Snapshot before I/O. A sibling write during this read requires another read.
     const asked = await resolveFileToolPath(checked.path, ctx).then(realpathForContainment).catch(() => '');
-    const pastCommand = asked && await noteReadPastCommand(asked, tracker, ctx.resourceLease);
-    const version = tracker.version(), result = await entry.handler(checked, ctx);
+    const stamp = asked && reader ? await nativeReadStamp(asked) : '';
+    const pastCommand = asked && tracker?.readFile && await noteReadPastCommand(asked, tracker, ctx.resourceLease);
+    const version = tracker?.readFile ? tracker.version() : 0, result = await entry.handler(checked, ctx);
     if (result?.path && (result.ok || result.code === 'not_found')) {
       const fromStart = result.mode === 'lines' ? result.lineOffset === 1 : result.offset === 0;
       const complete = fromStart && result.truncated === false && !result.lineTruncated;
-      tracker.readFile(await realpathForContainment(result.path), version, result.code === 'not_found', complete);
+      if (tracker?.readFile) tracker.readFile(await realpathForContainment(result.path), version, result.code === 'not_found', complete);
+      rememberNativeRead(reader, asked, stamp, complete || result.code === 'not_found');
       if (pastCommand) pastCommand(complete || result.code === 'not_found');
-    }
+    // 读不出正文的文件(压缩包等):写入被拒之后照提示读过一次就算,不然永远写不了。只是被占用、没权限(errno)的不算,正文还没见过;参数用错的同理。
+    } else if (asked && !result?.errno && !FILE_READ_OPTION_ERRORS.has(result?.code) && checked.hyperlinkAsset !== true && nativeReadStampOf(reader, asked) === 'refused') rememberNativeRead(reader, asked, stamp, true);
     return result;
   };
   try {

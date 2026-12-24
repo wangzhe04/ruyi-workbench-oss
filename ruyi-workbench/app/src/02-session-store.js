@@ -1441,6 +1441,31 @@ async function readSessionBodyFile(p) {
 // 不在,仍是真丢数据 —— 原样回 null,交给损坏处理(v1bak 回退 / 隔离)。
 // absent:盘上没有这个文件,也就没有文件戳。loadSession 据此把状态表记成 bodiesOk=false,下一次 save 走慢路径
 // 把两个正文整份重写,缺席的文件随之重建(快照成对见 saveSession 慢路径)。
+// 断电后只有结尾没落盘:头说有 200 行,正文里读得懂 199 行(后面是半行、一段 0,或者什么都没有)。读得懂的都留下。
+// 给模型看的那份历史读不了时(中间坏了、文件没了)清空,下一回合由会话里看得见的话重新补齐;会话自己的正文中间坏了、一行都没有的不归这里。
+// 返回 { msg, prov } 或 null(不是这种情形)。
+function sessionShortEnd(msg, prov, head) {
+  if (!msg || msg.corrupt || !msg.entries.length && head.messageCount !== 0) return null;
+  const empty = { entries: [], lines: [], lineEndBytes: [], tornAt: null, stamp: null, buf: Buffer.alloc(0), encoded: false, absent: true };
+  return { msg, prov: prov && !prov.corrupt ? prov : empty };
+}
+// 模型那份历史少了结尾:从哪一句起由会话里看得见的话补给它。认的是【问题】(答复在历史里只有最后一步的话,会话里是几步拼起来的,对不上):
+// 历史里最后几问对得上会话里的哪一处,就从那里接着。那一问已经答完,从下一问起;停在半路(工具调用、还没有答复),从它的答复起。
+function sessionShortHistoryCursor(history, messages) {
+  const last = history[history.length - 1]; if (!last) return 0;
+  const text = value => String(typeof value === 'string' ? value : Array.isArray(value) ? value.map(part => part?.text || '').join('') : '').trim();
+  const asked = messages.flatMap((m, i) => m && m.role === 'user' && text(m.content) ? [{ i, said: text(m.content) }] : []);
+  const told = history.flatMap(row => row && row.role === 'user' && asked.some(q => text(row.content).startsWith(q.said)) ? [text(row.content)] : []);
+  // 同一句话(「继续」)问过几次:往回多对几问,对得上最多的那一处才是。
+  let best = null;
+  for (let at = asked.length - 1; at >= 0; at--) {
+    let same = 0; while (same < 8 && same <= at && same < told.length && told[told.length - 1 - same].startsWith(asked[at - same].said)) same++;
+    if (same > (best ? best.same : 0)) best = { at, same };
+  }
+  if (!best) return asked.length ? asked[asked.length - 1].i : messages.length;
+  const whole = last.role === 'assistant' && !(last.tool_calls || []).length && text(last.content);
+  return !whole ? asked[best.at].i + 1 : asked[best.at + 1]?.i ?? messages.length;
+}
 function sessionBodyAbsentAsEmpty(body, count) {
   if (body !== null || count !== 0) return body;
   return { entries: [], lines: [], lineEndBytes: [], tornAt: null, stamp: null, buf: Buffer.alloc(0), encoded: false, absent: true };
@@ -4433,7 +4458,7 @@ async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null) {
   if (Array.isArray(parsed)) return null; // sessions/index.json is an array, not a session; never load it as one
   // 旧文件还在旁边时用它恢复:不然下面会把它当成一条空会话写回去,正文被清空,旧文件也在下一次打开时删掉。
   if (!sessionHeadUsable(parsed)) { const restored = await loadSessionDamagedHead(id, true); if (restored !== undefined) return restored; }
-  let legacy = true;
+  let legacy = true, rewrite = false;
   const omitView = view === SESSION_LOAD_OMIT_PROVIDER;
   const lite = omitView && parsed && parsed.storageVersion === SESSION_STORAGE_VERSION
     ? await readSessionBodiesOmittingProvider(id, parsed, sessionBodyPaths(id), writeSeqAtRead) : null;
@@ -4517,6 +4542,23 @@ async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null) {
       prov = sessionBodyAbsentAsEmpty(await readSessionBodyFile(bp.provider), parsed.providerHistoryCount);
       if (unreadable(msg) || unreadable(prov)) return null;   // hunt2-P3:同上,读不出来就不动手
     }
+    let shortEnd = false;
+    if (bodyBad() && !backupRecord) {
+      const kept = sessionShortEnd(msg, prov, parsed);
+      if (kept) {
+        // 坏的那份先原样抄在旁边;抄不下来就什么都不动,下次再来。
+        try {
+          for (const [body, count, file] of [[msg, parsed.messageCount, bp.messages], [prov, parsed.providerHistoryCount, bp.provider]])
+            if (body && (body.corrupt || body.tornAt != null || shortOf(body, count))) await keepDamagedCopy(file);
+        } catch { return null; }
+        logEvent({ kind: 'session_short_end', sessionId: id, messages: [kept.msg.entries.length, parsed.messageCount], history: [kept.prov.entries.length, parsed.providerHistoryCount] });
+        if (bodyBad() && (kept.prov !== prov || shortOf(prov, parsed.providerHistoryCount))) parsed.providerHistoryCursor = sessionShortHistoryCursor(kept.prov.entries, kept.msg.entries);
+        else if (Number.isInteger(parsed.providerHistoryCursor)) parsed.providerHistoryCursor = Math.min(parsed.providerHistoryCursor, msg.entries.length);
+        dropSessionBodyState(id);
+        ({ msg, prov } = kept); shortEnd = true;
+        parsed.messageCount = Math.min(msg.entries.length, parsed.messageCount ?? Infinity); parsed.providerHistoryCount = Math.min(prov.entries.length, parsed.providerHistoryCount ?? Infinity);
+      }
+    }
     if (bodyBad()) {
       if (backupRecord && backupRecord.unreadable) return null;   // 要用旧文件时它这一刻读不了:什么都不动。正文好着就不关它的事(修前好好的会话也打不开)
       // 磁盘正文已不可信 → 先作废进程内镜像,否则 save 的快路径会拿旧 hash 往坏正文上 append。
@@ -4530,25 +4572,27 @@ async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null) {
       return null;
     }
     // 撕裂尾行截断(从 readSessionBodyFile 挪到这里):到这一步已确认没有写者,半行是崩溃残留而非正在 append。
-    let truncatedOk = true;   // 任何一刀没落地 → 盘上正文与内存不符,只许走全量重写(见 truncateSessionBody)
+    // 只少了结尾的(shortEnd)不在盘上动刀:下面反正整份重写;同时打开的另一次装载也许已经写好了新的,照旧的位置去截会截掉它的一行。
+    let truncatedOk = !shortEnd;   // 任何一刀没落地 → 盘上正文与内存不符,只许走全量重写(见 truncateSessionBody)
     for (const body of [msg, prov]) body.cut = false;   // 这一趟动过刀的正文,读时取的文件戳作废(见 sessionBodyState 头注)
     for (const [body, file] of [[msg, bp.messages], [prov, bp.provider]]) {
-      if (body.tornAt != null) { body.cut = true; if (!await truncateSessionBody(file, body.tornAt)) truncatedOk = false; }
+      if (body.tornAt != null) { body.cut = true; if (!shortEnd && !await truncateSessionBody(file, body.tornAt)) truncatedOk = false; }
     }
     // 未提交尾巴截断:不物理截断的话,磁盘上多出的行会在下次快路径 append 后「复活」进会话。
     for (const [body, count, file] of [[msg, parsed.messageCount, bp.messages], [prov, parsed.providerHistoryCount, bp.provider]]) {
       if (Number.isInteger(count) && body.entries.length > count) {
         const cut = count > 0 ? body.lineEndBytes[count - 1] : 0;
         body.cut = true;
-        if (!await truncateSessionBody(file, cut)) truncatedOk = false;
+        if (!shortEnd && !await truncateSessionBody(file, cut)) truncatedOk = false;
         body.entries.length = count; body.lines.length = count;
       }
     }
     parsed.messages = msg.entries;
     parsed.providerHistory = prov.entries;
+    rewrite = shortEnd;   // 头和两个正文按实际的行数整份重写(见下面的装载回写)
     // 读完到这里期间有人落过盘 → 这份行记录已旧,交出去会让下一次快路径按旧前缀 append(重复行/丢行)。
     // 写者自己会把准确的状态放进来,这里什么都不放。
-    if (!truncatedOk) setSessionBodyState(id, { msg: null, prov: null, bodiesOk: false });
+    if (!truncatedOk) { if (!shortEnd || sessionDiskWriteSeqOf(id) === writeSeqAtRead) setSessionBodyState(id, { msg: null, prov: null, bodiesOk: false }); }
     else if (sessionDiskWriteSeqOf(id) === writeSeqAtRead && (msg.absent || prov.absent)) {
       // 缺席的正文(头声明 0 行,按空读)没有文件戳,快路径也不该在「文件不在」的前提上 append(0 增量时文件永远不会
       // 回来;加密档的序号与戳核对也无从谈起):记为待重写,下一次 save 走慢路径整份重写两个正文,缺席的文件随之重建。
@@ -4605,7 +4649,7 @@ async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null) {
     await saveSession(session, { writer: 'load_migrate', ifUnwrittenSince: writeSeqAtRead, keepUpdatedAt: true }).catch(error => {
       if (sessionHeadIsWorkDataError(error)) throw error;
     });
-  } else if (changed || healed) await saveSession(session, { writer: 'load_normalize', ifUnwrittenSince: writeSeqAtRead, keepUpdatedAt: true }).catch(() => {});
+  } else if (changed || healed || rewrite) await saveSession(session, { writer: 'load_normalize', ifUnwrittenSince: writeSeqAtRead, keepUpdatedAt: true }).catch(() => {});
   // 75a-2b (S3): seed the in-memory changeSeq high-water from the loaded mission, so bumpMissionChangeSeq
   // increments from the correct base and saveSession's max-preserve works. Reset on crash; re-seeded here.
   if (session.mission && typeof session.mission === 'object') {
@@ -6885,6 +6929,9 @@ async function journalRetireSealed(directory, operation, isProtected, flush) {
     return journalReclaimRetired(detached, operation, flush);
   }));
 }
+// 不问就删的前提是「可以一键撤销」:一天之内的回滚点不因为总量超了就整份清掉,只削旧的历史快照。
+// 到上限的十倍(2 GB)为止:再多就照旧从最旧的清起,不能把磁盘写满。
+const JOURNAL_YOUNG_MS = 24 * 60 * 60 * 1000, JOURNAL_YOUNG_MAX_BYTES = JOURNAL_GLOBAL_MAX_BYTES * 10;
 async function journalGlobalSweepContents(operation) {
   journalGcProbe.fullScans++;
   journalGcSinceScan = 0;
@@ -6917,7 +6964,7 @@ async function journalGlobalSweepContents(operation) {
       // 带内容哈希的整史快照,几十份就是上百 MB),清扫把它整个目录删光 —— 刚返回给上下文压缩的 rawRef 立刻 ENOENT,
       // observation_recall 回 `observation recall failed: ENOENT`,连它的文件回滚点也一并消失。现在:触发清扫的写者与有活回合的会话
       // 不整目录清;其余照旧最旧优先。仍超限时只削受保护会话自己最旧的历史快照(见 journalTrimProtectedSnapshots)。
-      const isProtected = d => { const name = path.basename(d.p); return journalSweepProtect.has(name) || activeChildren.has(name); };
+      const isProtected = d => { const name = path.basename(d.p); return journalSweepProtect.has(name) || activeChildren.has(name) || total <= JOURNAL_YOUNG_MAX_BYTES && Date.now() - d.mtime < JOURNAL_YOUNG_MS; };
       for (const d of dirs) {
         if (total <= JOURNAL_GLOBAL_MAX_BYTES) break;
         if (isProtected(d) || path.basename(d.p).startsWith(JOURNAL_RETIRED_PREFIX)) continue;

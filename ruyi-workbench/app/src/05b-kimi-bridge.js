@@ -1806,7 +1806,7 @@ async function handleKimiAcpFsRequest(method, params, context) {
   }
   await ensureKimiAcpOperationPermission(context, 'write', { path: guard.absPath });
   const result = await toolCall('file_write', { path: guard.absPath, content, createDirs: true }, {
-    session: context.session, config: context.config, workingDir: context.session.cwd,
+    session: context.session, config: context.config, workingDir: context.session.cwd, fileReader: null,   // 它用自己的方式读文件(上面的 fs/read_text_file)
   });
   if (!result || result.ok === false) throw kimiAcpRequestError(-32000, result && result.error || 'File write failed');
   return {};

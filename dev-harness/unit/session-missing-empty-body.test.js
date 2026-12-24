@@ -103,15 +103,24 @@ test('[M2] 只有头声明 0 行才按空读:空线程两份正文都缺席照�
   assert.deepEqual(contents(reread.messages), ['第一句']);
   assert.deepEqual(contents(reread.providerHistory), ['第一句']);
 
-  // 头声明 provider 有 1 行而文件缺席 = 已提交数据真丢了:与修前同一处理(无 v1bak → 头与正文一起隔离)。
+  // 头声明 provider 有 1 行而文件缺席 = 给模型看的历史真丢了;说过的话都在,会话照样打开,历史由下一回合从会话里补齐
+  // (见 session-short-tail.test.js)。修前头与正文一起隔离,整条会话从列表里消失。
   const engine = await api.createSession({ title: 'engine-thread', cwd: HOME_DIR });
   engine.messages.push(message('问'));
   engine.providerHistory.push({ role: 'user', content: '问' });
   await api.saveSession(engine);
   restoreWithoutBody(engine.id, 'provider');
-  assert.equal(await api.loadSession(engine.id), null, '声明有行的正文缺席仍判坏');
-  assert.ok(fs.existsSync(api.sessionPath(engine.id) + '.corrupt'), '头隔离成 .corrupt(留取证)');
-  assert.ok(fs.existsSync(api.sessionBodyPaths(engine.id).messages + '.corrupt'), '在场的正文一并隔离');
+  const kept = await api.loadSession(engine.id);
+  assert.deepEqual([contents(kept.messages), kept.providerHistory], [['问'], []]);
+  assert.deepEqual(corruptLeft(engine.id), [], '没有任何文件被收到一边');
+
+  // 说过的话那一份缺席:没有东西可留,与修前同一处理(无 v1bak → 头与剩下的正文一起隔离)。
+  const lost = await api.createSession({ title: 'words-gone', cwd: HOME_DIR });
+  lost.messages.push(message('问'));
+  await api.saveSession(lost);
+  restoreWithoutBody(lost.id, 'messages');
+  assert.equal(await api.loadSession(lost.id), null, '声明有行的正文缺席仍判坏');
+  assert.ok(fs.existsSync(api.sessionPath(lost.id) + '.corrupt'), '头隔离成 .corrupt(留取证)');
 });
 
 test('[M3] 重建走的慢路径崩溃于头提交之前:空快照让 .prevbody 成对,收缩型重写回滚到崩溃前', async () => {
