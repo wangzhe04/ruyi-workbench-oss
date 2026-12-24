@@ -323,7 +323,7 @@ API key from the endpoint vendor.
    command line, so neither is affected.
 6. **Verify.** `claude mcp list` checks the registration; a standalone process may request a dedicated connection.
    A registration is not an independent-app grant. `node app\server.js doctor` should show `claudeWorks: true`.
-   Then pick the Claude CLI engine in the top bar. The model can be switched in the top-bar model drop-down or under
+   Then pick the Claude CLI engine on the engine chip in the thread header. The model can be switched on the model chip there or under
    Settings → Models & Services → Agent CLI; both take effect on the next turn. With no specific model, the vendor console decides.
 
 | Symptom | What to do |
@@ -459,10 +459,10 @@ capability names (`desktop`, `office`, `browser`, `filesystem`, `shell`, `uia`, 
 `toolset` field in the workbench's MCP configuration; on the workbench side, desktop tools are tightened through
 permission tiers (`BRIDGED_TOOL_TIERS` / `config.bridgedToolTiers`) and a role's tool allowlist.
 
-**MCP configuration importer (48c).** The Integrations and MCP page accepts a pasted or imported external `mcp.json`
-fragment, validates its schema, merges it into the current configuration and applies it at once (no hand-editing of
-`~/.ruyi-workbench/generated/.mcp.json`). Duplicates are handled as "keep the local one, report the conflict" by
-server id.
+**Import MCP from folder.** "Import MCP from folder" on the Integrations and MCP page reads `ruyi-mcp.json` in the
+chosen folder, validates it, writes it to the configuration and applies it at once (no hand-editing of
+`~/.ruyi-workbench/generated/.mcp.json`). The page has no box for pasting an `mcp.json` fragment. An entry with the
+same server id is overwritten by the imported one.
 
 **Offline wheels.** ACC supports offline deployment: `python installer/build_offline_package.py` (needs internet
 once) builds a zip with CPython 3.12, every wheel and Playwright Chromium; on the target, unzip and run `install.bat`.
@@ -626,7 +626,7 @@ gate: any journal failure is swallowed and **never blocks the tool**. `GET /api/
 `POST /api/session/rewind` rewinds the conversation. Each session keeps its latest 20 turns, with a lazy global
 200 MB GC.
 
-There is no product telemetry, analytics or beacon; every log stays in the data root. Offline use requires a local model, or an intranet model that remains reachable without public internet. Model requests, search and other network tools contact services according to the configuration and task. Built-in search is enabled without a key and can be disabled in settings. The capability matrix may also send a HEAD request to `config.capabilityProbeUrl` or the provider `baseUrl` to check connectivity; this is not telemetry, and `capabilityProbeUrl` is empty by default. Clean-room: no leaked
+There is no product telemetry, analytics or beacon; every log stays in the data root. Offline use requires a local model, or an intranet model that remains reachable without public internet. Model requests, search and other network tools contact services according to the configuration and task. Built-in search is enabled without a key and can be disabled in settings. At start-up and while in use the capability matrix sends HEAD requests with no content to check connectivity (not telemetry): with `config.capabilityProbeUrl` empty (the default) to `https://www.baidu.com`, `https://cn.bing.com` and the current provider `baseUrl` (not a local or LAN address); a value there replaces all of these. Clean-room: no leaked
 Anthropic source, no bundled official Claude CLI, no copied third-party plugin source; the product is Apache-2.0, and
 the front-end static libraries are covered in the root `THIRD-PARTY-NOTICES.md`.
 
@@ -834,10 +834,9 @@ today; only the test harness does.
 - **There is no UI editor for MCP `env` / `headers` today.** The Settings panel shows only `commandOrUrl`. "See
   the key names, replace the value" currently has to go through `POST /api/config`, the steward's
   `steward_config_set`, or the model's `mcp_configure`.
-- **Obfuscated commands are blocked from delegation, not from running.** Indirect construction (string
-  concatenation, `-enc`, `FromBase64String`, `iex`) stops the steward from approving on your behalf, but it does
-  not change what counts as a permanently exempt action, so a purely obfuscated command under smart auto still
-  does not stop to ask at all.
+- **Obfuscated commands are recognized only in part.** Under smart auto, strong signs such as `iex`, `FromBase64String`,
+  `-enc` or calling a name that is put together on the spot stop and ask you, and the steward does not approve them.
+  Forms such as storing the joined string in a variable and running `& $x` a few lines later are not recognized.
 - **The confirmation on steward setting-change buttons is front-end only.** The server still treats the `act`
   route as the single criterion for "the user pressed it", so a local process that does not go through the browser
   can still POST such an act directly. That route is covered by the route auth table and the UI token, but a
