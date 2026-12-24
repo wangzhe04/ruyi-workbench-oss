@@ -7910,4 +7910,5 @@
   ,"settings.steward.schedule.form.needs.thread": "请选由哪一条线程来做。"
   ,"settings.steward.schedule.form.cronInvalid": "cron 表达式写得不对，或者它说的时间永远不会到。要写五个字段：分 时 日 月 周；例如 0 9 * * 1-5 是周一到周五 9 点。"
   ,"settings.steward.schedule.form.past": "这个时间已经过去了，请选以后的时间。"
+  ,"composer.dropHint": "松开：文件当附件，文件夹设为工作文件夹"
 }

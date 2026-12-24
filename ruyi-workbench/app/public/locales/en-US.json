@@ -7910,4 +7910,5 @@
   ,"settings.steward.schedule.form.needs.thread": "Choose the thread that does it."
   ,"settings.steward.schedule.form.cronInvalid": "The cron line is not valid, or its time never comes. It needs five fields: minute, hour, day, month, weekday. For example, 0 9 * * 1-5 means 9:00 from Monday to Friday."
   ,"settings.steward.schedule.form.past": "That time has already passed. Choose a later one."
+  ,"composer.dropHint": "Drop to attach files, or to make a folder the working folder"
 }
