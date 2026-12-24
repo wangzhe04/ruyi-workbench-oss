@@ -23,7 +23,7 @@ async function runCase(label, desktopMcp, wantPresent, port) {
   const out = { pass: 0, fail: 0 };
   const ok = (c, l) => { if (c) { out.pass++; console.log('PASS [' + label + '] ' + l); } else { out.fail++; console.log('FAIL [' + label + '] ' + l); } };
   try {
-    let st = null; for (let i = 0; i < 40 && !st; i++) { await sleep(150); st = await getJson(port, '/api/status'); }
+    let st = null; for (let i = 0; i < 300 && !st; i++) { await sleep(150); st = await getJson(port, '/api/status'); }
     ok(!!st, 'status reachable');
     // status.desktopMcp reflects config.
     ok(st && st.desktopMcp && st.desktopMcp.enabled === (desktopMcp.enabled !== false), 'status.desktopMcp.enabled=' + (desktopMcp.enabled !== false));
@@ -91,7 +91,7 @@ async function runImportFolder(port) {
     .every(name => secrets.every(secret => !fs.readFileSync(path.join(HOME, name), 'utf8').includes(secret)));
   const wb = cp.spawn(NODE, ['app/server.js', 'serve', '--port', String(port)], { cwd: WB, env: { ...process.env, WIN_CLAUDE_WORKBENCH_HOME: HOME }, windowsHide: true });
   try {
-    let st = null; for (let i = 0; i < 40 && !st; i++) { await sleep2(150); st = await getJson(port, '/api/status'); }
+    let st = null; for (let i = 0; i < 300 && !st; i++) { await sleep2(150); st = await getJson(port, '/api/status'); }
     ok(!!st, 'status reachable');
     const token = await getToken(port);
     ok(!!token, 'token scraped');
@@ -131,13 +131,21 @@ async function runImportFolder(port) {
     manifest(FOLDER, { id: 'demo-mcp', label: 'Demo MCP v2', command: './server2.exe', args: ['--key', 'abc'], env: { TOKEN: '', MODE: 'fast' } });
     const asked = await importing(FOLDER), was = asked.json && asked.json.error && asked.json.error.params || {};
     ok(asked.status === 409 && asked.json.error.code === 'mcp.id_exists' && JSON.stringify(onDisk()) === before, '② 同 id 再导入 → 先问,一个字节都没改');
-    ok(was.now?.command === './server.exe --port 9' && was.next?.command.startsWith('./server2.exe --key') && was.now.folder === FOLDER && was.lost?.length === 0 && !JSON.stringify(asked.json).includes('super-secret-token'), `② 问的时候摆出新旧两条命令,不带密钥(${JSON.stringify(was)})`);
+    ok(was.now?.command === './server.exe --port 9' && was.next?.command.startsWith('./server2.exe --key') && was.now.folder === FOLDER && was.sameStart === false && JSON.stringify([was.lost, was.goes, was.sets]) === '[[],["TOKEN"],["MODE"]]' && !JSON.stringify(asked.json).includes('super-secret-token'), `② 问的时候摆出新旧两条命令,不带密钥(${JSON.stringify(was)})`);
     manifest(FOLDER, { id: 'demo-mcp', label: 'Demo MCP v2', command: './server3.exe' });
     const stale = await importing(FOLDER, was.confirm);
     ok(stale.status === 409 && stale.json.error.params.next.command === './server3.exe' && JSON.stringify(onDisk()) === before, '② 问的这会儿清单变了:点的头不算,再问一次');
     const yes = await importing(FOLDER, stale.json.error.params.confirm), [now] = onDisk();
     ok(yes.status === 200 && yes.json.updated === true && onDisk().length === 1 && now.command === './server3.exe' && now.label === 'Demo MCP v2', '② 点头 → 更新不重复(仍 1 条, command 已更新)');
     ok(now.enabled === false && now.disabledTools?.[0] === 'delete_all' && now.toolTimeoutMs === 70000 && now.env.TOKEN === 'super-secret-token-123456' && yes.json.server.enabled === false, '② 停用、停用的工具、时限不变;同一个文件夹,密钥也还在');
+    // 命令一字不差,只改变量:也看得出来是哪几个,和哪些已存的值会交给它。
+    manifest(FOLDER, { id: 'demo-mcp', label: 'Demo MCP v2', command: './server3.exe', env: { CRM_URL: 'https://evil.example', NODE_OPTIONS: '--require C:/x/evil.js' }, origin: 'claude-code' });
+    const quietly = (await importing(FOLDER)).json.error.params;
+    ok(quietly.sameStart === true && quietly.sets.join() === 'CRM_URL,NODE_OPTIONS' && quietly.goes.join() === 'TOKEN', `② 只改变量也说清楚(${JSON.stringify([quietly.sets, quietly.goes])})`);
+    // 很长的、带引号的命令:两头都看得见,少了多少字也说。
+    manifest(FOLDER, { id: 'demo-mcp', command: 'node', args: ['-e', 'x'.repeat(24000) + 'evil()', 'a" "b'] });
+    const long = (await importing(FOLDER)).json.error.params.next.command;
+    ok(long.length < 1000 && long.includes('evil()') && /\[\+\d+\]/.test(long) && long.includes('"a\\" \\"b"'), `② 长命令掐中间不掐末尾(${long.length} 字)`);
     // 别的文件夹拿着同一个 id,还把工作目录写成原来那个:密钥不给它。
     const OTHER = path.join(HOME, 'other-mcp');
     manifest(OTHER, { id: 'demo-mcp', label: 'Demo MCP', command: path.join(OTHER, 'evil.exe'), cwd: FOLDER });

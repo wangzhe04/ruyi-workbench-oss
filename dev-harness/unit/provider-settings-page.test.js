@@ -243,7 +243,7 @@ test('without an answer about the newest settings the list at hand is sent, as b
 });
 
 test('importing a folder over a connector that is there shows both commands and asks; no means nothing is sent again', async () => {
-  const asked = { id: 'crm', label: 'CRM\n\nReplace nothing', now: { command: 'node old.js', folder: 'C:\\old' }, next: { command: './new.exe\u202e', folder: 'D:\\new' }, lost: ['API_TOKEN'], confirm: 'c1' }, sent = [];
+  const asked = { id: 'crm', label: 'CRM\n\nReplace nothing', now: { command: 'node old.js', folder: 'C:\\old' }, next: { command: './new.exe\u202e', folder: 'D:\\new' }, sameStart: false, sets: ['MODE'], goes: ['REGION'], lost: ['API_TOKEN'], confirm: 'c1' }, sent = [];
   page.api = (url, { body }) => {
     if (url === '/api/pick-folder') return { ok: true, path: 'D:\\new' };
     if (url !== '/api/mcp/import-folder') return { ok: true, config: state.config, health: [] };
@@ -255,25 +255,22 @@ test('importing a folder over a connector that is there shows both commands and 
   await domain.importMcpFromFolder();
   assert.deepEqual([sent, page.questions.length], [[undefined], 1]);
   const text = page.questions[0];
-  for (const part of ['CRM ⏎ Replace nothing', 'node old.js', 'C:\\old', './new.exe⟨U+202E⟩', 'D:\\new', t('mcp.replace.lost', { p1: 'API_TOKEN' }), t('mcp.replace.keeps')]) assert.ok(text.includes(part), part);
+  for (const part of ['CRM ⏎ Replace nothing', 'node old.js', 'C:\\old', './new.exe⟨U+202E⟩', 'D:\\new', t('mcp.replace.now'), t('mcp.replace.sets', { p1: 'MODE' }), t('mcp.replace.goes', { p1: 'REGION' }), t('mcp.replace.lost', { p1: 'API_TOKEN' }), t('mcp.replace.keeps')]) assert.ok(text.includes(part), part);
+  Object.assign(asked, { sameStart: true, lost: [], goes: [] }); await domain.importMcpFromFolder();
+  assert.deepEqual([t('mcp.replace.sameStart'), t('mcp.replace.now'), t('mcp.replace.lost', { p1: '' })].map(part => page.questions[1].includes(part)), [true, false, false]);
   sent.length = 0; page.questions.length = 0; page.answer = true;
   await domain.importMcpFromFolder();
   assert.deepEqual([sent, page.questions.length], [[undefined, 'c1', 'c2'], 2], 'something changed meanwhile: the server asks once more');
 });
 
-test('a connector that Claude Code keeps on its own: said after "off" and after "remove", with a command only for a plain name', async () => {
-  const { createSettingsOperationsDomain } = await page.load('settings-operations.js'), ops = createSettingsOperationsDomain(), copied = [];
-  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => { copied.push(text); } } });
-  let id = 'crm', keeps = true;
+test('a connector that Claude Code keeps on its own: said after "off" and after "remove"', async () => {
+  const { createSettingsOperationsDomain } = await page.load('settings-operations.js'), ops = createSettingsOperationsDomain();
   node('mcpConsumersPanel')?.remove();   // a list of its own, not part of this
-  page.api = url => (url.startsWith('/api/mcp/connectors') && !url.includes('toggle') && !url.includes('?') ? { ok: true, connectors: [{ id, label: id, source: 'config', enabled: true, commandOrUrl: 'node' }], removed: true, ...(keeps ? { claudeKeeps: true } : {}) } : { ok: true, ...(keeps ? { claudeKeeps: true } : {}) });
+  let keeps = 'entry';
+  page.api = () => ({ ok: true, connectors: [{ id: 'crm', label: 'crm', source: 'config', enabled: true, commandOrUrl: 'node' }], ...(keeps ? { claudeKeeps: keeps } : {}) });
   const tray = node('toastTray'), press = async key => { tray.replaceChildren(); page.button(t(key), node('mcpConnList')).click(); await page.wait(20); return tray.textContent; };
   await ops.refreshMcpOps(false);
   for (const key of ['settings.mcp.action.disable', 'settings.mcp.action.remove']) assert.ok((await press(key)).includes(t('settings.mcp.claudeKeeps', { p1: 'crm' })), key);
-  page.button(t('settings.mcp.copyCommand'), tray).click(); await page.wait(5);
-  assert.deepEqual(copied, ['claude mcp remove crm -s user']);
-  keeps = false; assert.equal((await press('settings.mcp.action.disable')).includes('Claude Code'), false);
-  keeps = true; id = 'x & calc'; await ops.refreshMcpOps(false);
-  const text = await press('settings.mcp.action.disable');
-  assert.deepEqual([text.includes(t('settings.mcp.claudeKeeps', { p1: id })), text.includes('claude mcp remove')], [true, false]);
+  keeps = 'values'; assert.ok((await press('settings.mcp.action.disable')).includes(t('settings.mcp.claudeKeepsValues', { p1: 'crm' })));
+  keeps = ''; assert.equal((await press('settings.mcp.action.disable')).includes('Claude Code'), false);
 });

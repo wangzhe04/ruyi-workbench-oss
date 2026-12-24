@@ -7123,7 +7123,7 @@ async function claudeUserMcpServers() {
 // What Ruyi itself has put into Claude Code's settings: for each connector a digest of the entry as it was there afterwards, no values.
 // Only such an entry, and only while it is still exactly that, is taken out or replaced. One that just looks like ours can be the user's
 // own (imported from there, or typed twice): it stays, and whoever switches the connector off here is told so (claudeKeepsConnector).
-// `place`: this computer and this file. Data that was restored elsewhere proves nothing there.
+// `place`: this computer and this file. A backup leaves the record out (13bl): what was true once proves nothing after a restore.
 const claudeHandoverStore = DurableJsonStore.create({
   id: 'claude-mcp-sync', file: () => path.join(paths.data, 'claude-mcp-sync.json'), schemaVersion: 1, quarantine: false, cache: false,
   defaultValue: () => ({ schema: 1, place: '', entries: {} }),
@@ -7135,17 +7135,25 @@ async function claudeHandoverMarks(file) {
   const book = file ? await claudeHandoverStore.read() : null;
   return book && book.place === claudeHandoverPlace(file) ? book.entries : {};
 }
+const claudeHandingOver = new Set();   // ids that are being added right now and are not in the record yet
+// Does Claude Code go on with something of this name that Ruyi leaves alone? 'entry': it is off or gone here, but there. 'values': it is on
+// here, and there it is another one (another command, a former key). '' = nothing to tell.
 async function claudeKeepsConnector(config, id) {
-  if (!config.claudePath || claudeMcpSyncChains.size) return false;   // a hand-over that is under way settles it
+  if (claudeHandingOver.has(id)) return '';
   const { file, servers } = await claudeUserMcpServers();
-  return Object.hasOwn(servers, id) && (await claudeHandoverMarks(file))[id] !== claudeHandoverMark(servers[id]);
+  // Without the program (not found, not set up) nobody can take out even our own.
+  if (!Object.hasOwn(servers, id) || config.claudePath && (await claudeHandoverMarks(file))[id] === claudeHandoverMark(servers[id])) return '';
+  const mine = (Array.isArray(config.externalMcpServers) ? config.externalMcpServers : []).find(item => item && item.id === id && item.enabled !== false);
+  if (!mine) return 'entry';
+  return mine.origin && mine.origin !== 'ruyi' || sameMcpEntry(servers[id], { command: mine.command, args: mine.args || [], env: mine.env || {}, cwd: mine.cwd }) ? '' : 'values';
 }
 // The program drops the working folder when it stores an entry (seen with 2.1.202), so a missing one says nothing.
 const sameMcpEntry = (have, want) => have?.command === want.command && (!have.cwd || have.cwd === want.cwd)
   && require('node:util').isDeepStrictEqual([have.args || [], have.env || {}], [want.args, want.env]);
 async function syncMcpServersToClaudeNow(config, over) {
   try {
-    if (!config.claudePath) return;
+    // Settings that could not be read come as empty ones: they say nothing about what was removed.
+    if (!config.claudePath || configDegraded || config.privacyPolicyRecoveryRequiredV1 === true) return;
     var servers = resolveExternalMcpServers(config);
     // v2.7.1 (boot fix): claude mcp add-json 每次最多 10s,10 个串行可达 100s。加总预算(15s):超预算的余量丢弃,
     // 下次启动或保存自动补齐。启动与保存都不等它;只有命令行的 install 等(同样有预算兜底)。
@@ -7179,24 +7187,36 @@ async function syncMcpServersToClaudeNow(config, over) {
     // 跳过了谁要能查:否则「为什么这个连接器没同步过去」在真机上无从定位。
     if (skippedIds.length) logEvent({ kind: 'mcp_sync_skip_origin', origin: 'claude-code', ids: skippedIds.filter(id => fromClaudeCode.has(id)), otherCli: skippedIds.filter(id => fromOtherCli.has(id)) });
     // Switched off, removed or changed here, and still exactly what Ruyi wrote: take it out first. The program refuses a name that it has.
-    const written = { ...await claudeHandoverMarks(file) }, gone = Object.keys(written).filter(id => !stays.has(id) && Object.hasOwn(known, id) && written[id] === claudeHandoverMark(known[id]));
+    const written = { ...await claudeHandoverMarks(file) }, keep = () => claudeHandoverStore.write({ schema: 1, place: claudeHandoverPlace(file), entries: written });
+    // What the user has removed or changed there is not ours any more, also if the same entry comes back later.
+    const past = file ? Object.keys(written).filter(id => !Object.hasOwn(known, id) || written[id] !== claudeHandoverMark(known[id])) : [];
+    for (const id of past) delete written[id];
+    if (past.length) await keep();
+    const gone = Object.keys(written).filter(id => !stays.has(id));
     if (!missing.length && !gone.length || !(await existsExecutableAsync(config.claudePath))) return;   // 这一问也要起一次程序,没有要交的就不问
     const t0 = Date.now(), run = async (...args) => {
       const remain = SYNC_BUDGET_MS - (Date.now() - t0);
-      if (remain <= 0 || over()) return false;
-      try { await DesktopShell.runProcess(config.claudePath, ['mcp', ...args, '-s', 'user'], { timeoutMs: Math.min(remain, 10000) }); } catch {}
-      return true;
+      if (remain <= 0 || over()) return null;
+      try { return await DesktopShell.runProcess(config.claudePath, ['mcp', ...args, '-s', 'user'], { timeoutMs: Math.min(remain, 10000) }); } catch { return {}; }
     };
+    for (const id of gone) {
+      const { servers: live } = await claudeUserMcpServers();   // look again: every start of the program takes a second or two
+      if (Object.hasOwn(live, id) && claudeHandoverMark(live[id]) === written[id] && !await run('remove', id)) break;
+    }
+    // Ours is what the program took from us (it refuses a name that it has) and what is there afterwards.
     const asked = [];
-    for (const id of gone) if (!await run('remove', id)) break;
-    for (const [id, entry] of missing) { if (!await run('add-json', id, JSON.stringify(entry))) break; asked.push([id, entry]); }
-    // Read again: what is there now decides, not what the program was told. Without a look before and after, nothing is proven.
+    for (const [id, entry] of missing) {
+      if (!stays.has(id)) claudeHandingOver.add(id);
+      const done = await run('add-json', id, JSON.stringify(entry));
+      if (!done) break;
+      if (done.ok && !stays.has(id)) asked.push([id, entry]);
+    }
     const { file: same, servers: now } = await claudeUserMcpServers();
     if (!file || !same) return;
     for (const id of Object.keys(written)) if (!Object.hasOwn(now, id)) delete written[id];
-    for (const [id, entry] of asked) if (!stays.has(id) && Object.hasOwn(now, id) && sameMcpEntry(now[id], entry)) written[id] = claudeHandoverMark(now[id]);
-    await claudeHandoverStore.write({ schema: 1, place: claudeHandoverPlace(file), entries: written });
-  } catch { /* non-fatal */ }
+    for (const [id, entry] of asked) if (Object.hasOwn(now, id) && sameMcpEntry(now[id], entry)) written[id] = claudeHandoverMark(now[id]);
+    await keep();
+  } catch { /* non-fatal */ } finally { claudeHandingOver.clear(); }
 }
 
 // 架构还债批 4:把如意的 MCP 清单推给「从自己的用户配置文件读 MCP」的 CLI —— 登记表(01f)各项的 syncMcpManifest
@@ -33710,7 +33730,7 @@ async function mutateMcpConnector({ op, id, enabled, server, oneAtATime }) {
   }
   invalidateMcpRuntime(wantId); // 杀活客户端 / 清失败冷却:停用后不再重连,启用后可立即重测
   await generateMcpConfig().catch(() => {}); // 与 import 路径一致:启用集变化后再生成 .mcp.json
-  const claudeKeeps = (op === 'remove' || !on) && await claudeKeepsConnector(next, wantId).catch(() => false);
+  const claudeKeeps = await claudeKeepsConnector(next, wantId).catch(() => '');
   void syncMcpServersToClaude(next).catch(() => {});   // Claude Code 自己的设置里那一条跟着走:只动如意写过去的
   const shadowKind = op === 'remove' ? 'remove' : (op === 'set-enabled' && !on ? 'disable' : '');
   const warning = (shadowKind && scanMcpDropIns().some(d => d && d.id === wantId)) ? MCP_DROPIN_SHADOW_WARNING[shadowKind]
@@ -33805,7 +33825,7 @@ async function configureMcpFromTool(args, currentConfig) {
   return { ok: true, operation, id, removed: r.removed, ...(r.warning ? { warning: r.warning } : {}),
     server: saved ? { id: saved.id, label: saved.label, command: saved.command, args: mcpArgsForDisplay(saved.args), cwd: saved.cwd, enabled: saved.enabled, envKeys: Object.keys(saved.env || {}) } : null,   // 107-S0b:args 显示脱敏
     note: '配置已原子保存并刷新工具目录；若工具仍不可用，请读取 MCP 列表与启动诊断。' + (saved && saved.enabled === false && operation === 'upsert' ? '这个连接器仍是停用的;要用它,再用 set-enabled 启用。' : '')
-      + (r.claudeKeeps ? `Claude Code 自己的设置里还有同名的一条,不能确定是如意写的,所以没有动;Claude 线程照样会用到它。${MCP_CONNECTOR_ID_RE.test(id) ? `要去掉,请用户在终端运行:claude mcp remove ${id} -s user` : ''}` : '') };
+      + (r.claudeKeeps ? `Claude Code 自己的设置里${r.claudeKeeps === 'values' ? '那一条同名的还是原来的内容' : '还有同名的一条'},不能确定是如意写的,所以没有动;Claude 线程用的仍是它。请如实告诉用户。` : '') };
 }
 
 // 审计 A14:桥接子进程在一次调用中途退出(崩溃 / 被外部杀 / OOM)。返回给模型的错误说明是哪个工具、哪个组件、退出码、
@@ -51367,9 +51387,16 @@ function mcpFolderReplacement(prevEntry, entry, folder) {
     for (const [name, value] of Object.entries(prevEntry[field] || {})) if (!next[field][name]) next[field][name] = value;
     if (prevEntry.bearerTokenEnvVar && !next.bearerTokenEnvVar) next.bearerTokenEnvVar = prevEntry.bearerTokenEnvVar;
   }
-  const show = one => ({ command: mcpEntryIsRemote(one) ? safeUrlForDisplay(one.url || '') : [one.command, ...mcpArgsForDisplay(one.args || [])].map(part => (/\s/.test(part) ? `"${part}"` : part)).join(' '), folder: one.cwd || '' });
+  // The question. Of the present connector hidden values stay hidden; the new one is what a file says that the user has just picked, and what
+  // is agreed to has to be seen. Long parts lose their middle, with the number of characters that are missing.
+  const cut = (text, most) => (text.length > most ? `${text.slice(0, most - 80)} …[+${text.length - most + 20}]… ${text.slice(-60)}` : text);
+  const show = (one, args) => ({ command: cut(mcpEntryIsRemote(one) ? `${one.transport} ${one === next ? one.url : safeUrlForDisplay(one.url || '')}` : [one.command, ...args].map(part => cut(/[\s"]/.test(part) || !part ? JSON.stringify(part) : part, 300)).join(' '), 2000), folder: one.cwd || '' });
+  const values = one => Object.entries({ ...one.env, ...one.headers, ...(one.bearerTokenEnvVar ? { ['bearerTokenEnvVar=' + one.bearerTokenEnvVar]: 'set' } : {}) }).filter(([, value]) => String(value ?? '')), had = new Map(values(prevEntry)), has = values(next);
   return { next, same: require('node:util').isDeepStrictEqual(prevEntry, next), confirm: crypto.createHash('sha256').update(JSON.stringify([prevEntry, next])).digest('hex'),
-    question: { id: entry.id, label: prevEntry.label || entry.id, now: show(prevEntry), next: show(next), lost: mcpLostValues(prevEntry, next) } };
+    question: { id: entry.id, label: prevEntry.label || entry.id, now: show(prevEntry, mcpArgsForDisplay(prevEntry.args || [])), next: show(next, next.args || []),
+      sameStart: require('node:util').isDeepStrictEqual(...[prevEntry, next].map(one => [one.command, one.args, one.cwd, one.transport, one.url])),
+      goes: has.filter(([name, value]) => had.get(name) === value).map(([name]) => name), sets: has.filter(([name, value]) => had.get(name) !== value).map(([name]) => name),
+      lost: [...had.keys()].filter(name => !has.some(([other]) => other === name)) } };
 }
 // 这一次改写之后没了的密钥与变量:只有名字。空 = 一样都没丢。
 function mcpLostValues(prevEntry, entry) {
@@ -111663,7 +111690,8 @@ async function handleMcpApiRoutes(req, res, pathname) {
       return send(res, json({ ok: false, error: '该文件夹缺少有效的 ruyi-mcp.json 清单', template: MANIFEST_TEMPLATE }));
     }
     // cwd 缺省 = 该文件夹本身(相对 command 如 ./server.exe 由 cwd 保证; args 里的相对路径不改写)。
-    const withCwd = { ...raw, cwd: (typeof raw.cwd === 'string' && raw.cwd.trim()) ? raw.cwd : folder };
+    // 清单说自己「是从别家导进来的」(origin)不算数:用户亲手导入的就是如意自己的。
+    const withCwd = { ...raw, origin: undefined, cwd: (typeof raw.cwd === 'string' && raw.cwd.trim()) ? raw.cwd : folder };
     const cleaned = sanitizeExternalMcpServer(withCwd);
     if (!cleaned) return send(res, json({ ok: false, error: '清单无效:至少需要 id 与 command 两个字段', template: MANIFEST_TEMPLATE }));
     // 117n-M2:读-改-写整段进 mutateConfig 的临界区(此前裸 readConfig -> writeConfig,与并发的
@@ -111693,12 +111721,13 @@ async function handleMcpApiRoutes(req, res, pathname) {
     // hunt2-mcp:同 id 覆盖导入 = 用户修好了这条连接器;旧进程 / 在途启动 / 失败冷却按 id 记账,不作废就还是旧的。
     invalidateMcpRuntime(cleaned.id);
     await generateMcpConfig().catch(() => {}); // 再生成 .mcp.json(缺失时不阻断导入)
+    const claudeKeeps = await claudeKeepsConnector(next, cleaned.id).catch(() => '');
     void syncMcpServersToClaude(next).catch(() => {});
     logEvent({ kind: 'mcp_import', id: cleaned.id, updated, source: folder });
     // 响应附清洗后的条目, env 值掩码(参考 apiKey 掩码模式, 防泄漏 token 类环境变量)。
     // 107-S0b:改用与 GET /api/status 同一个 MCP 掩码 —— 修前只遮 env,远程清单的 headers 与 args 里的 `--token xyz` 原样回显。
     const serverEcho = maskExternalMcpServerForDisplay(next.externalMcpServers.find(s => s && s.id === cleaned.id) || cleaned);
-    return send(res, json({ ok: true, ...(updated ? { updated: true } : { added: true }), server: serverEcho }));
+    return send(res, json({ ok: true, ...(updated ? { updated: true } : { added: true }), ...(claudeKeeps ? { claudeKeeps } : {}), server: serverEcho }));
   }
   // 48c: MCP 配置导入器 v1 -- 从 Claude Code / Codex 配置导入(03 §4.1)。两步:scan(发现+冲突检测) -> apply(勾选写回)。
   //   POST /api/mcp/import-config/scan { paths?: [...] }  -- paths 缺省自动发现 ~/.claude.json + ~/.codex/config.toml
@@ -111800,7 +111829,7 @@ async function handleMcpApiRoutes(req, res, pathname) {
     // 审计,全部下沉进 mutateMcpConnector(04),与工具面 mcp_configure 共用同一条路径。这里只剩 HTTP 形状。
     const r = await mutateMcpConnector({ op: 'set-enabled', id, enabled });
     if (!r.ok) return send(res, json({ ok: false, error: r.error }, r.status));
-    return send(res, json({ ok: true, id, enabled, ...(r.warning ? { warning: r.warning } : {}), ...(r.claudeKeeps ? { claudeKeeps: true } : {}) }));
+    return send(res, json({ ok: true, id, enabled, ...(r.warning ? { warning: r.warning } : {}), ...(r.claudeKeeps ? { claudeKeeps: r.claudeKeeps } : {}) }));
   }
   // DELETE /api/mcp/connectors {id} -> 删除用户连接器(持久化;删后即卸载,重启不复活)。
   if (req.method === 'DELETE' && pathname === '/api/mcp/connectors') {
@@ -111811,7 +111840,7 @@ async function handleMcpApiRoutes(req, res, pathname) {
     // 遮蔽告知(55b 对抗审查那条:删除遮蔽同 id drop-in 的 config 条目后 drop-in 版本会静默接管)。
     const r = await mutateMcpConnector({ op: 'remove', id });
     if (!r.ok) return send(res, json({ ok: false, error: r.error }, r.status));
-    return send(res, json({ ok: true, id, removed: true, ...(r.warning ? { warning: r.warning } : {}), ...(r.claudeKeeps ? { claudeKeeps: true } : {}) }));
+    return send(res, json({ ok: true, id, removed: true, ...(r.warning ? { warning: r.warning } : {}), ...(r.claudeKeeps ? { claudeKeeps: r.claudeKeeps } : {}) }));
   }
   return false;
 }
@@ -153450,7 +153479,7 @@ const DataFolders = ((io, p, cryptoApi) => {
   // ── what is left out ───────────────────────────────────────────────────────────────────────────────────────────
   // OPTIONAL ones can be included on request. The others describe this run or this machine, or are older copies.
   const OPTIONAL = Object.freeze({ webcache: 'cache', 'agent-worktrees': 'worktrees' });
-  const TOP = Object.freeze({ ...OPTIONAL, '.work-data': 'old-copies', 'gemma2-resident-owners': 'runtime', 'runtime.json': 'runtime', 'mcp-host-v1.json': 'runtime', 'last-start-error.json': 'runtime', 'ruyi-incomplete.json': 'runtime' });
+  const TOP = Object.freeze({ ...OPTIONAL, '.work-data': 'old-copies', 'gemma2-resident-owners': 'runtime', 'runtime.json': 'runtime', 'mcp-host-v1.json': 'runtime', 'claude-mcp-sync.json': 'runtime', 'last-start-error.json': 'runtime', 'ruyi-incomplete.json': 'runtime' });
   const STAGE = /\.\d{1,10}\.[a-f0-9]{8}\.tmp$/;
   function omitReason(rel, include = []) {
     const low = rel.toLowerCase(), top = low.split('/')[0];

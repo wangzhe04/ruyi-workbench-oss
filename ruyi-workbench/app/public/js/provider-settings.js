@@ -12,6 +12,7 @@ import { fillProviderSelect } from './model-catalog.js';   // W6：「模型分�
 import { api, apiErrorInfo, openPlace } from './net.js';   // 107-S2：掩码闸的拒绝要按【码】分支，不按中文（否则又是一句「请求失败。」）
 import { $, el, escapeHtml, autoGrow, setStatus, setStatusDetail, toast, chatProviders, presetDisplayLabel, stripWrappingQuotes, looksAbsolutePath, workspaceKey } from './util.js';
 import { visibleText } from './permission-summary.js';
+import { tellMcpRest } from './settings-operations.js';
 import { REBASED_SETTINGS, newestConfig, rebaseSettings, canonicalJson, rebaseProvidersDraft, parseContextWindow, announceConfigChanged, pathMiddleEllipsis } from './util.js';   // 走查 P0：配置换新的那一个事件（管家「先接模型」闸听它）；走查 P1：长路径中间省略
 import { getLocale, ownName, setLocale, t, tCount } from './i18n.js';
 import { componentLines, componentNews, componentNewsMark } from './component-rules.js';   // 扩展组件自己声明的规矩与「先更新哪一个」,写成句子
@@ -116,8 +117,9 @@ async function importMcpFolder(folder, confirmed) {
     if (code !== 'mcp.id_exists') throw error;
     const plain = text => visibleText(String(text).replace(/[\r\n\u0085\u2028\u2029]+/g, ' ⏎ '));   // 清单里的换行不能装成下一行字
     const line = one => plain(one.command) + (one.folder ? '\n' + t('mcp.replace.folder', { p1: plain(one.folder) }) : '');
-    const ask = [t('mcp.replace.question', { p1: plain(was.label), p2: plain(was.id) }), t('mcp.replace.now') + '\n' + line(was.now), t('mcp.replace.next') + '\n' + line(was.next),
-      was.lost.length ? t('mcp.replace.lost', { p1: was.lost.map(plain).join(t('common.listSeparator')) }) : '', t('mcp.replace.keeps')].filter(Boolean).join('\n\n');
+    const names = (key, list) => (list.length ? t(key, { p1: list.map(plain).join(t('common.listSeparator')) }) : '');
+    const ask = [t('mcp.replace.question', { p1: plain(was.label), p2: plain(was.id) }), ...(was.sameStart ? [t('mcp.replace.sameStart') + '\n' + line(was.next)] : [t('mcp.replace.now') + '\n' + line(was.now), t('mcp.replace.next') + '\n' + line(was.next)]),
+      names('mcp.replace.sets', was.sets), names('mcp.replace.goes', was.goes), names('mcp.replace.lost', was.lost), t('mcp.replace.keeps')].filter(Boolean).join('\n\n');
     return confirm(ask) ? importMcpFolder(folder, was.confirm) : null;
   }
 }
@@ -2726,7 +2728,7 @@ async function importMcpFromFolder(btn) {
     if (r.ok) {
       const srv = r.server || {};
       const name = srv.label || srv.id || t('mcp.external');
-      toast((r.updated ? t('mcp.updated') : t('mcp.added')) + name, 'ok');
+      toast((r.updated ? t('mcp.updated') : t('mcp.added')) + name, 'ok'); tellMcpRest(r, srv.id);
       await refreshStatus(); // re-pull config → fillSettings re-seeds the integrations view
     } else {
       // 缺少/无效清单 → 弹模板说明 modal(若响应带 template);否则纯 toast。

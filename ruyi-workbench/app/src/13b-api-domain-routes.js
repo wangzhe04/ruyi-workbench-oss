@@ -71,7 +71,8 @@ async function handleMcpApiRoutes(req, res, pathname) {
       return send(res, json({ ok: false, error: '该文件夹缺少有效的 ruyi-mcp.json 清单', template: MANIFEST_TEMPLATE }));
     }
     // cwd 缺省 = 该文件夹本身(相对 command 如 ./server.exe 由 cwd 保证; args 里的相对路径不改写)。
-    const withCwd = { ...raw, cwd: (typeof raw.cwd === 'string' && raw.cwd.trim()) ? raw.cwd : folder };
+    // 清单说自己「是从别家导进来的」(origin)不算数:用户亲手导入的就是如意自己的。
+    const withCwd = { ...raw, origin: undefined, cwd: (typeof raw.cwd === 'string' && raw.cwd.trim()) ? raw.cwd : folder };
     const cleaned = sanitizeExternalMcpServer(withCwd);
     if (!cleaned) return send(res, json({ ok: false, error: '清单无效:至少需要 id 与 command 两个字段', template: MANIFEST_TEMPLATE }));
     // 117n-M2:读-改-写整段进 mutateConfig 的临界区(此前裸 readConfig -> writeConfig,与并发的
@@ -101,12 +102,13 @@ async function handleMcpApiRoutes(req, res, pathname) {
     // hunt2-mcp:同 id 覆盖导入 = 用户修好了这条连接器;旧进程 / 在途启动 / 失败冷却按 id 记账,不作废就还是旧的。
     invalidateMcpRuntime(cleaned.id);
     await generateMcpConfig().catch(() => {}); // 再生成 .mcp.json(缺失时不阻断导入)
+    const claudeKeeps = await claudeKeepsConnector(next, cleaned.id).catch(() => '');
     void syncMcpServersToClaude(next).catch(() => {});
     logEvent({ kind: 'mcp_import', id: cleaned.id, updated, source: folder });
     // 响应附清洗后的条目, env 值掩码(参考 apiKey 掩码模式, 防泄漏 token 类环境变量)。
     // 107-S0b:改用与 GET /api/status 同一个 MCP 掩码 —— 修前只遮 env,远程清单的 headers 与 args 里的 `--token xyz` 原样回显。
     const serverEcho = maskExternalMcpServerForDisplay(next.externalMcpServers.find(s => s && s.id === cleaned.id) || cleaned);
-    return send(res, json({ ok: true, ...(updated ? { updated: true } : { added: true }), server: serverEcho }));
+    return send(res, json({ ok: true, ...(updated ? { updated: true } : { added: true }), ...(claudeKeeps ? { claudeKeeps } : {}), server: serverEcho }));
   }
   // 48c: MCP 配置导入器 v1 -- 从 Claude Code / Codex 配置导入(03 §4.1)。两步:scan(发现+冲突检测) -> apply(勾选写回)。
   //   POST /api/mcp/import-config/scan { paths?: [...] }  -- paths 缺省自动发现 ~/.claude.json + ~/.codex/config.toml
@@ -208,7 +210,7 @@ async function handleMcpApiRoutes(req, res, pathname) {
     // 审计,全部下沉进 mutateMcpConnector(04),与工具面 mcp_configure 共用同一条路径。这里只剩 HTTP 形状。
     const r = await mutateMcpConnector({ op: 'set-enabled', id, enabled });
     if (!r.ok) return send(res, json({ ok: false, error: r.error }, r.status));
-    return send(res, json({ ok: true, id, enabled, ...(r.warning ? { warning: r.warning } : {}), ...(r.claudeKeeps ? { claudeKeeps: true } : {}) }));
+    return send(res, json({ ok: true, id, enabled, ...(r.warning ? { warning: r.warning } : {}), ...(r.claudeKeeps ? { claudeKeeps: r.claudeKeeps } : {}) }));
   }
   // DELETE /api/mcp/connectors {id} -> 删除用户连接器(持久化;删后即卸载,重启不复活)。
   if (req.method === 'DELETE' && pathname === '/api/mcp/connectors') {
@@ -219,7 +221,7 @@ async function handleMcpApiRoutes(req, res, pathname) {
     // 遮蔽告知(55b 对抗审查那条:删除遮蔽同 id drop-in 的 config 条目后 drop-in 版本会静默接管)。
     const r = await mutateMcpConnector({ op: 'remove', id });
     if (!r.ok) return send(res, json({ ok: false, error: r.error }, r.status));
-    return send(res, json({ ok: true, id, removed: true, ...(r.warning ? { warning: r.warning } : {}), ...(r.claudeKeeps ? { claudeKeeps: true } : {}) }));
+    return send(res, json({ ok: true, id, removed: true, ...(r.warning ? { warning: r.warning } : {}), ...(r.claudeKeeps ? { claudeKeeps: r.claudeKeeps } : {}) }));
   }
   return false;
 }

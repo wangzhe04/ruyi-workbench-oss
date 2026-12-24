@@ -2697,7 +2697,7 @@ async function claudeUserMcpServers() {
 // What Ruyi itself has put into Claude Code's settings: for each connector a digest of the entry as it was there afterwards, no values.
 // Only such an entry, and only while it is still exactly that, is taken out or replaced. One that just looks like ours can be the user's
 // own (imported from there, or typed twice): it stays, and whoever switches the connector off here is told so (claudeKeepsConnector).
-// `place`: this computer and this file. Data that was restored elsewhere proves nothing there.
+// `place`: this computer and this file. A backup leaves the record out (13bl): what was true once proves nothing after a restore.
 const claudeHandoverStore = DurableJsonStore.create({
   id: 'claude-mcp-sync', file: () => path.join(paths.data, 'claude-mcp-sync.json'), schemaVersion: 1, quarantine: false, cache: false,
   defaultValue: () => ({ schema: 1, place: '', entries: {} }),
@@ -2709,17 +2709,25 @@ async function claudeHandoverMarks(file) {
   const book = file ? await claudeHandoverStore.read() : null;
   return book && book.place === claudeHandoverPlace(file) ? book.entries : {};
 }
+const claudeHandingOver = new Set();   // ids that are being added right now and are not in the record yet
+// Does Claude Code go on with something of this name that Ruyi leaves alone? 'entry': it is off or gone here, but there. 'values': it is on
+// here, and there it is another one (another command, a former key). '' = nothing to tell.
 async function claudeKeepsConnector(config, id) {
-  if (!config.claudePath || claudeMcpSyncChains.size) return false;   // a hand-over that is under way settles it
+  if (claudeHandingOver.has(id)) return '';
   const { file, servers } = await claudeUserMcpServers();
-  return Object.hasOwn(servers, id) && (await claudeHandoverMarks(file))[id] !== claudeHandoverMark(servers[id]);
+  // Without the program (not found, not set up) nobody can take out even our own.
+  if (!Object.hasOwn(servers, id) || config.claudePath && (await claudeHandoverMarks(file))[id] === claudeHandoverMark(servers[id])) return '';
+  const mine = (Array.isArray(config.externalMcpServers) ? config.externalMcpServers : []).find(item => item && item.id === id && item.enabled !== false);
+  if (!mine) return 'entry';
+  return mine.origin && mine.origin !== 'ruyi' || sameMcpEntry(servers[id], { command: mine.command, args: mine.args || [], env: mine.env || {}, cwd: mine.cwd }) ? '' : 'values';
 }
 // The program drops the working folder when it stores an entry (seen with 2.1.202), so a missing one says nothing.
 const sameMcpEntry = (have, want) => have?.command === want.command && (!have.cwd || have.cwd === want.cwd)
   && require('node:util').isDeepStrictEqual([have.args || [], have.env || {}], [want.args, want.env]);
 async function syncMcpServersToClaudeNow(config, over) {
   try {
-    if (!config.claudePath) return;
+    // Settings that could not be read come as empty ones: they say nothing about what was removed.
+    if (!config.claudePath || configDegraded || config.privacyPolicyRecoveryRequiredV1 === true) return;
     var servers = resolveExternalMcpServers(config);
     // v2.7.1 (boot fix): claude mcp add-json 每次最多 10s,10 个串行可达 100s。加总预算(15s):超预算的余量丢弃,
     // 下次启动或保存自动补齐。启动与保存都不等它;只有命令行的 install 等(同样有预算兜底)。
@@ -2753,24 +2761,36 @@ async function syncMcpServersToClaudeNow(config, over) {
     // 跳过了谁要能查:否则「为什么这个连接器没同步过去」在真机上无从定位。
     if (skippedIds.length) logEvent({ kind: 'mcp_sync_skip_origin', origin: 'claude-code', ids: skippedIds.filter(id => fromClaudeCode.has(id)), otherCli: skippedIds.filter(id => fromOtherCli.has(id)) });
     // Switched off, removed or changed here, and still exactly what Ruyi wrote: take it out first. The program refuses a name that it has.
-    const written = { ...await claudeHandoverMarks(file) }, gone = Object.keys(written).filter(id => !stays.has(id) && Object.hasOwn(known, id) && written[id] === claudeHandoverMark(known[id]));
+    const written = { ...await claudeHandoverMarks(file) }, keep = () => claudeHandoverStore.write({ schema: 1, place: claudeHandoverPlace(file), entries: written });
+    // What the user has removed or changed there is not ours any more, also if the same entry comes back later.
+    const past = file ? Object.keys(written).filter(id => !Object.hasOwn(known, id) || written[id] !== claudeHandoverMark(known[id])) : [];
+    for (const id of past) delete written[id];
+    if (past.length) await keep();
+    const gone = Object.keys(written).filter(id => !stays.has(id));
     if (!missing.length && !gone.length || !(await existsExecutableAsync(config.claudePath))) return;   // 这一问也要起一次程序,没有要交的就不问
     const t0 = Date.now(), run = async (...args) => {
       const remain = SYNC_BUDGET_MS - (Date.now() - t0);
-      if (remain <= 0 || over()) return false;
-      try { await DesktopShell.runProcess(config.claudePath, ['mcp', ...args, '-s', 'user'], { timeoutMs: Math.min(remain, 10000) }); } catch {}
-      return true;
+      if (remain <= 0 || over()) return null;
+      try { return await DesktopShell.runProcess(config.claudePath, ['mcp', ...args, '-s', 'user'], { timeoutMs: Math.min(remain, 10000) }); } catch { return {}; }
     };
+    for (const id of gone) {
+      const { servers: live } = await claudeUserMcpServers();   // look again: every start of the program takes a second or two
+      if (Object.hasOwn(live, id) && claudeHandoverMark(live[id]) === written[id] && !await run('remove', id)) break;
+    }
+    // Ours is what the program took from us (it refuses a name that it has) and what is there afterwards.
     const asked = [];
-    for (const id of gone) if (!await run('remove', id)) break;
-    for (const [id, entry] of missing) { if (!await run('add-json', id, JSON.stringify(entry))) break; asked.push([id, entry]); }
-    // Read again: what is there now decides, not what the program was told. Without a look before and after, nothing is proven.
+    for (const [id, entry] of missing) {
+      if (!stays.has(id)) claudeHandingOver.add(id);
+      const done = await run('add-json', id, JSON.stringify(entry));
+      if (!done) break;
+      if (done.ok && !stays.has(id)) asked.push([id, entry]);
+    }
     const { file: same, servers: now } = await claudeUserMcpServers();
     if (!file || !same) return;
     for (const id of Object.keys(written)) if (!Object.hasOwn(now, id)) delete written[id];
-    for (const [id, entry] of asked) if (!stays.has(id) && Object.hasOwn(now, id) && sameMcpEntry(now[id], entry)) written[id] = claudeHandoverMark(now[id]);
-    await claudeHandoverStore.write({ schema: 1, place: claudeHandoverPlace(file), entries: written });
-  } catch { /* non-fatal */ }
+    for (const [id, entry] of asked) if (Object.hasOwn(now, id) && sameMcpEntry(now[id], entry)) written[id] = claudeHandoverMark(now[id]);
+    await keep();
+  } catch { /* non-fatal */ } finally { claudeHandingOver.clear(); }
 }
 
 // 架构还债批 4:把如意的 MCP 清单推给「从自己的用户配置文件读 MCP」的 CLI —— 登记表(01f)各项的 syncMcpManifest

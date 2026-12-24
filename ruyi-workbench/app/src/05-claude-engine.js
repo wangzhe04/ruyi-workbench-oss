@@ -1737,9 +1737,16 @@ function mcpFolderReplacement(prevEntry, entry, folder) {
     for (const [name, value] of Object.entries(prevEntry[field] || {})) if (!next[field][name]) next[field][name] = value;
     if (prevEntry.bearerTokenEnvVar && !next.bearerTokenEnvVar) next.bearerTokenEnvVar = prevEntry.bearerTokenEnvVar;
   }
-  const show = one => ({ command: mcpEntryIsRemote(one) ? safeUrlForDisplay(one.url || '') : [one.command, ...mcpArgsForDisplay(one.args || [])].map(part => (/\s/.test(part) ? `"${part}"` : part)).join(' '), folder: one.cwd || '' });
+  // The question. Of the present connector hidden values stay hidden; the new one is what a file says that the user has just picked, and what
+  // is agreed to has to be seen. Long parts lose their middle, with the number of characters that are missing.
+  const cut = (text, most) => (text.length > most ? `${text.slice(0, most - 80)} …[+${text.length - most + 20}]… ${text.slice(-60)}` : text);
+  const show = (one, args) => ({ command: cut(mcpEntryIsRemote(one) ? `${one.transport} ${one === next ? one.url : safeUrlForDisplay(one.url || '')}` : [one.command, ...args].map(part => cut(/[\s"]/.test(part) || !part ? JSON.stringify(part) : part, 300)).join(' '), 2000), folder: one.cwd || '' });
+  const values = one => Object.entries({ ...one.env, ...one.headers, ...(one.bearerTokenEnvVar ? { ['bearerTokenEnvVar=' + one.bearerTokenEnvVar]: 'set' } : {}) }).filter(([, value]) => String(value ?? '')), had = new Map(values(prevEntry)), has = values(next);
   return { next, same: require('node:util').isDeepStrictEqual(prevEntry, next), confirm: crypto.createHash('sha256').update(JSON.stringify([prevEntry, next])).digest('hex'),
-    question: { id: entry.id, label: prevEntry.label || entry.id, now: show(prevEntry), next: show(next), lost: mcpLostValues(prevEntry, next) } };
+    question: { id: entry.id, label: prevEntry.label || entry.id, now: show(prevEntry, mcpArgsForDisplay(prevEntry.args || [])), next: show(next, next.args || []),
+      sameStart: require('node:util').isDeepStrictEqual(...[prevEntry, next].map(one => [one.command, one.args, one.cwd, one.transport, one.url])),
+      goes: has.filter(([name, value]) => had.get(name) === value).map(([name]) => name), sets: has.filter(([name, value]) => had.get(name) !== value).map(([name]) => name),
+      lost: [...had.keys()].filter(name => !has.some(([other]) => other === name)) } };
 }
 // 这一次改写之后没了的密钥与变量:只有名字。空 = 一样都没丢。
 function mcpLostValues(prevEntry, entry) {

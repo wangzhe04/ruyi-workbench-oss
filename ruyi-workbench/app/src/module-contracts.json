@@ -525,6 +525,7 @@
         "buildUserEnvelope",
         "bundledNodeExe",
         "classifyAgentMcpCandidate",
+        "claudeHandingOver",
         "claudeHandoverMark",
         "claudeHandoverMarks",
         "claudeHandoverPlace",
@@ -25310,6 +25311,13 @@
         {
           "provider": "01-config.js",
           "symbol": "buildUserEnvelope",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "claudeKeepsConnector",
           "kinds": [
             "call"
           ]
