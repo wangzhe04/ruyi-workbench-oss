@@ -103,7 +103,7 @@ const InternalMcpRelay = (() => {
       ownerCheck: () => contextOwner(ctx), isClosed: () => state.signal.aborted };
     let response;
     if (name === 'permission_prompt') response = await cliPermissionService({ sessionId: grant.sessionId,
-      toolName: args.tool_name || args.toolName || args.name || 'unknown', input: args.input || args.tool_input || args.arguments || {} }, options);
+      toolName: args.tool_name || args.toolName || args.name || 'unknown', input: args.input || args.tool_input || args.arguments }, options);
     else if (name === 'request_user_input') response = await cliQuestionService(body, options);
     else if (name === 'todo_write') response = await cliTodoService(body, options);
     else if (name === 'mission_update') response = await cliMissionService({ sessionId: grant.sessionId,
@@ -196,12 +196,15 @@ const InternalMcpRelay = (() => {
             PrivacyGateway.assertSupported(await readConfig(), 'external-tool-result');
             // S1 修复:MCP tools/call 路径(Claude 引擎)原样直出大结果会灌爆 CLI context。
             // 经 truncateToolResult 截断(file_read 走 head/tail,其余 60KB+标记),与 OpenAI 引擎 push 路径一致。
-            const images = VisualPipeline.extractToolImages(result);
+            // The answer of permission_prompt is no reading for the model: its updatedInput is what Claude Code then runs.
+            // Nothing in it is shortened or replaced, or the file it writes has a hole.
+            const verbatim = name === 'permission_prompt';
+            const images = verbatim ? [] : VisualPipeline.extractToolImages(result);
             const modelResult = images.length ? VisualPipeline.stripToolImageFields(result, '[image attached in MCP content]') : result;
             const serialized = JSON.stringify(modelToolView(name, modelResult), null, 2);
             const memoryRead = name === 'workbench_memory_list' || name === 'workbench_memory_read';
             if (memoryRead && Buffer.byteLength(serialized, 'utf8') > 2 * 1024 * 1024) throw new Error('memory_cli.result_too_large');
-            const text = memoryRead ? serialized : truncateToolResult(name, serialized);
+            const text = memoryRead || verbatim ? serialized : truncateToolResult(name, serialized);
             return ({
               content: [{ type: 'text', text }, ...(await VisualPipeline.modelImageParts(images)).map(part => {
                 if (part.type === 'text') return part;
