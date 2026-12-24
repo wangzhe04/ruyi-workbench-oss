@@ -10,7 +10,7 @@ import { bindModelSelect, providerModels, agentModels, publishProviderModels, pu
 import { fillProviderSelect } from './model-catalog.js';   // W6：「模型分配」每一行服务商下拉的唯一选项构建器
 
 import { api, apiErrorInfo, openPlace } from './net.js';   // 107-S2：掩码闸的拒绝要按【码】分支，不按中文（否则又是一句「请求失败。」）
-import { $, el, escapeHtml, autoGrow, setStatus, setStatusDetail, toast, chatProviders, presetDisplayLabel, stripWrappingQuotes, looksAbsolutePath, workspaceKey } from './util.js';
+import { $, el, autoGrow, setStatus, setStatusDetail, toast, chatProviders, presetDisplayLabel, stripWrappingQuotes, looksAbsolutePath, workspaceKey } from './util.js';
 import { visibleText } from './permission-summary.js';
 import { tellMcpRest } from './settings-operations.js';
 import { REBASED_SETTINGS, newestConfig, rebaseSettings, canonicalJson, rebaseProvidersDraft, parseContextWindow, announceConfigChanged, pathMiddleEllipsis } from './util.js';   // 走查 P0：配置换新的那一个事件（管家「先接模型」闸听它）；走查 P1：长路径中间省略

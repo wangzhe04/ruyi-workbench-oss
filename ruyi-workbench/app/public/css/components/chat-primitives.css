@@ -23,8 +23,6 @@
 .empty-engine .empty-eng-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
 .empty-cta { margin: 4px 0 6px; }
 .starters { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 18px; }
-.starter-chip { background: var(--panel-2); border: 1px solid var(--line); border-radius: 20px; padding: 7px 14px; font-size: var(--fs-md); color: var(--ink-2); }
-.starter-chip:hover { border-color: var(--accent); color: var(--ink); }
 
 /* v0.9-S2 (C2): playbook card grid on the empty state. */
 .pb-section { margin: 22px 0 4px; text-align: left; }
@@ -145,9 +143,8 @@ button.pb-card:hover { border-color: var(--accent); transform: translateY(-2px);
   mask: var(--ruyi-cloud) no-repeat center top / contain;
 }
 
-/* v1.5 (§3.4): 密度联动点击区 —— 主画像入口面(起始 chip / 空状态 CTA)在 comfortable(简易)下更大更好点,
+/* v1.5 (§3.4): 密度联动点击区 —— 主画像入口面(空状态 CTA)在 comfortable(简易)下更大更好点,
    compact(专家)下等于/略小于原自然高度,不改布局。--tap-min 随 data-density 变(见 :root[data-density]). */
-.starter-chip { min-height: var(--tap-min); display: inline-flex; align-items: center; }
 .empty-cta { min-height: var(--tap-min); }
 
 /* v1.0-S7 (perf): 「加载更早」control for the windowed message list — a centered, understated pill above

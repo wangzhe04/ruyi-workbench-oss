@@ -145,7 +145,7 @@ ok(STEWARD_DIGEST_LIMITS.lastSayChars === 200 && STEWARD_DIGEST_LIMITS.lineChars
 }
 {
   // 反向保护:auto 与 bypass 不能是同一个词。修前两档都印「全自动」,界面上分不出自己在哪一档;
-  // bypass 的措辞【保持】「全自动」(它的 locale 键 permission.mode.bypass.short 就是这四个字)。
+  // bypass 的措辞【保持】「全自动」(与界面上那一档同一个词)。
   const autoLine = buildStewardDigestLine({ id: 't10', permissionMode: 'auto' });
   const bypassLine = buildStewardDigestLine({ id: 't10', permissionMode: 'bypass' });
   ok(bypassLine.includes('全自动') && !autoLine.includes('全自动') && autoLine !== bypassLine,

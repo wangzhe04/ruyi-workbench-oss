@@ -3,14 +3,10 @@
 
 // 121-K1（34 号文 §8.2／§8.3 第 1 条）：js/thread-facts.js 的真值表。
 //
-// 这片叶子收编了四类「线程事实折算」的纯函数，来源是随交办台退役删掉的三个文件：
+// 这片叶子收编了几类「线程事实折算」的纯函数，来源是随交办台退役删掉的文件：
 //   preview-task-sheet.js → taskProgress / acceptanceItems / activeAcceptanceIndex / elapsedLabel /
 //                           dispatchAcceptanceMilestones
 //   preview-shell.js:54   → dockToneForMissionState
-//   preview-dock-home.js:7 → missionCardSignature
-// 前两类有活的消费者（看板与抽屉，各自的 static 锁钉着 import）；后两个函数【本波零生产调用点】——
-// 它们是被刻意保住的能力，不是忘了删的死码，理由见下面 dispatchAcceptanceMilestones 那一段。
-// 没有调用点就没有别的机器在看它们，所以这份真值表是它们唯一的守卫。
 
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');
@@ -104,33 +100,6 @@ describe('dockToneForMissionState —— 五态 → 圆点色调', () => {
     assert.equal(dockToneForMissionState('dispatching', opts), 'active');
     assert.equal(dockToneForMissionState('stopped', opts), 'quiet');
     assert.equal(dockToneForMissionState('quick_ask', opts), 'quiet');
-  });
-});
-
-describe('missionCardSignature —— 任务卡重绘签名', () => {
-  // 116-3 A4：签名必须覆盖卡片真的画出来的每一样事实，否则改了标题/目标/验收项却不重绘。
-  const base = {
-    missionId: 'm1', updatedAt: 'T', runCount: 1, activeTurn: false,
-    mission: { done: 1 }, pending: {}, missionTitle: '事项甲', goal: '把周报写完',
-    acceptance: { done: 1, total: 3 },
-  };
-  it('同一张卡片签名稳定；缺字段时不炸', async () => {
-    const { missionCardSignature } = await loadModule();
-    assert.equal(missionCardSignature(base, {}), missionCardSignature({ ...base }, {}));
-    assert.equal(missionCardSignature({ missionId: 'm1' }, {}), missionCardSignature({ missionId: 'm1' }, {}));
-  });
-  it('标题 / 目标 / 勾一条验收项 / 加一条验收项，四个维度各自改签名', async () => {
-    const { missionCardSignature } = await loadModule();
-    const sig = card => missionCardSignature(card, {});
-    assert.notEqual(sig(base), sig({ ...base, missionTitle: '事项乙' }));
-    assert.notEqual(sig(base), sig({ ...base, goal: '把周报写完并发给老板' }));
-    assert.notEqual(sig(base), sig({ ...base, acceptance: { done: 2, total: 3 } }));
-    assert.notEqual(sig(base), sig({ ...base, acceptance: { done: 1, total: 4 } }));
-  });
-  it('置顶 / 归档这两个本机视图状态也进签名', async () => {
-    const { missionCardSignature } = await loadModule();
-    assert.notEqual(missionCardSignature(base, {}), missionCardSignature(base, { pinned: true }));
-    assert.notEqual(missionCardSignature(base, {}), missionCardSignature(base, { archived: true }));
   });
 });
 

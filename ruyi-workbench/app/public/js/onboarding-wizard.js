@@ -22,9 +22,6 @@ export const ONBOARDING_VERSION = 1;
 // 位置排在 provider 之后：那一步刚把服务商配好，这一步才有得挑（选了 CLI 引擎跳过 provider 的
 // 用户在这里仍然能填一个模型名或留空跟随主端点）。
 export const ONBOARDING_STEP_IDS = Object.freeze(['language', 'engine', 'provider', 'steward', 'workspace', 'safety', 'done']);
-// Engine choice on step 2. 'cloud' = a hosted preset, 'local' = any OpenAI-compatible endpoint (Ollama /
-// LM Studio / an intranet gateway), 'cli' = an already installed Claude Code / Kimi Code binary.
-export const ONBOARDING_ENGINE_CHOICES = Object.freeze(['cloud', 'local', 'cli']);
 // Human-worded safety profiles on step 5, mapped 1:1 to config.permissionMode values.
 export const ONBOARDING_SAFETY_MODES = Object.freeze(['auto', 'default', 'acceptEdits', 'plan']);   // 新装默认的那一档排第一
 // The three most universal built-in playbooks offered on the completion page.
@@ -99,7 +96,6 @@ export function openSharedOnboarding(options) {
     ? sharedOnboardingWizard.openOnboardingWizard(options)
     : null;
 }
-export function hasSharedOnboarding() { return Boolean(sharedOnboardingWizard); }
 
 const STEP_META = Object.freeze({
   language: { titleKey: 'onboarding.wizard.language.title', shortKey: 'onboarding.wizard.step.language' },

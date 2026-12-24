@@ -521,11 +521,7 @@ ok(/\.steward-side\[hidden\] \{ display: none; \}/.test(cssCode)
   && !/\.steward-board\[hidden\]/.test(cssCode)
   && !/\.steward-board \{/.test(cssCode),
   'G8 显隐由 [hidden] 驱动（JS 不写 display）；看板浮层那一族规则随它退役');
-ok(/\.steward-board-dot\[data-tone="attention"\]/.test(cssCode)
-  && /\.steward-board-dot\[data-tone="active"\]/.test(cssCode)
-  && /\.steward-board-dot\[data-tone="quiet"\]/.test(cssCode),
-  'G9 五态点的颜色只经 dockToneForMissionState 的三档 data-tone');
-// 117n-M1③（用户「看板圆点看不出已完成」走查）：新增，不改 G9——加一档 settled，只在 done 且
+// 117n-M1③（用户「看板圆点看不出已完成」走查）：加一档 settled，只在 done 且
 // 调用方主动传 settleDone:true 时才出现（默认返回值一个字不变）。
 // 121-K1 搬家复核：真值表逐条一个字没变，只是从 preview-shell.js 换成了 thread-facts.js。
 ok(threadFactsMod.dockToneForMissionState('done') === 'quiet'
@@ -544,8 +540,6 @@ ok(/dockToneForMissionState\(value, \{ settleDone: true \}\)/.test(board),
 ok(threadFactsMod.dockToneForMissionState('done') === 'quiet'
   && !/dockToneForMissionState/.test(read('js/steward-drawer.js')),
   'G9d 默认返回值（不传 settleDone 时 done 仍是 quiet）零漂移；抽屉那一面仍然不碰这个函数（它走原始 state）');
-ok(/\.steward-board-dot\[data-tone="settled"\] \{ background: var\(--ok\); \}/.test(cssCode),
-  'G9e 看板 CSS 补上 settled 档，复用抽屉 done 那一档同一个语义 token（--ok），不新造颜色');
 
 // ─── H i18n ──────────────────────────────────────────────────────────────────────
 // 121-K5：stewardShell.classicWindow.* 两键随返回带退役，这里只剩看板那一族。

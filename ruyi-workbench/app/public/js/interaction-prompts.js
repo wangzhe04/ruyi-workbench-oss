@@ -12,7 +12,7 @@ import { buildModal as openModal, focusFirstInteractive, installFocusTrap } from
 // 135：多条提问／权限排队 + 右下角「等你处理」小窗（排队、计时、对账都在叶子里，弹窗长相仍归本域）。
 import { createPromptQueue } from './prompt-queue.js';
 import { questions } from './thread-say.js';
-import { createPressGuard, PRESS_SETTLE_MS } from './prompt-press.js';
+import { createPressGuard } from './prompt-press.js';
 import { createViewingTracker } from './presence-viewing.js';
 import { askedBy, askIntro, declineButton, pageAddress, protectedNotice, questionText } from './direct-question.js';
 

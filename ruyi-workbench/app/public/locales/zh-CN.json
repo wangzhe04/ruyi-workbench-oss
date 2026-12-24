@@ -26,7 +26,6 @@
   "workspaceGroup.op.copy": "复制",
   "workspaceGroup.op.move": "移动",
   "mediaImage.preview": "预览待发送画面",
-  "mediaImage.coverage": "已完成本地文字和二维码/条码检测，识别置信度未知；发送前请检查头像、签名及漏识文字。",
   "mediaImage.prepareFailed": "受保护图片已不可用，请重新处理后发送。",
   "mediaImage.policyUnavailable": "隐私策略暂不可用，图片未发送。",
   "mediaImage.editRegions": "遮盖所选区域",
@@ -50,12 +49,8 @@
   "mediaImage.regionDescription": "区域 {{index}}：X {{x}}，Y {{y}}，宽 {{width}}，高 {{height}} 像素。",
   "mediaImage.removeRegion": "删除所选区域 {{index}}",
   "a11y.skipToComposer": "跳到输入框",
-  "agent.mailbox": "Agent 邮箱",
-  "agent.taskPool": "任务池",
-  "agent.title": "Agent",
   "app.title": "如意工作台",
   "ask.answerAll": "请回答全部问题后提交",
-  "ask.cancelled": "(用户取消，未选择)",
   "ask.chooseMany": "可多选",
   "ask.chooseOne": "选一项",
   "ask.introDetail": "由 {{engine}} 发起；你的回答会直接交还当前任务",
@@ -124,12 +119,9 @@
   "capability.desktopMcp": "桌面 MCP",
   "capability.engine.label": "引擎",
   "capability.engine.providerNative": "Provider（原生）",
-  "capability.gapCount.one": "缺口 {{count}}",
-  "capability.gapCount.other": "缺口 {{count}}",
   "capability.localTools": "本地工具",
   "capability.matrix": "能力矩阵",
   "capability.missing": "缺失",
-  "capability.missingBuiltinSearch": "缺失（用内置搜索）",
   "capability.network.label": "网络",
   "capability.network.offline": "离线",
   "capability.network.online": "在线",
@@ -140,7 +132,6 @@
   "capability.optionalModules": "可选模块",
   "capability.projectSearch": "项目搜索",
   "capability.reasoningModel": "推理模型",
-  "capability.ripgrep": "ripgrep 快搜",
   "capability.ripgrepAccelerated": "ripgrep 加速",
   "capability.builtinSearch": "内置搜索",
   "capability.supported": "支持",
@@ -240,9 +231,6 @@
   "chat.attachRemoveAria": "移除附件",
   "chat.attachCancelAria": "取消上传 {{name}}",
   "chat.attachmentUploading": "上传中…",
-  "chat.codeCopied": "已复制代码",
-  "chat.copyCode": "复制",
-  "chat.diffExpand": "展开全部（共 {{total}} 行）",
   "chat.editResend": "编辑重发",
   "chat.editResendKeepDraft": "输入框里已有一段没发出去的内容，先发送或清空它，再编辑重发",
   "chat.expandAll": "展开全部",
@@ -269,7 +257,6 @@
   "chat.retry": "重试",
   "chat.retryWaitTurn": "这条线程的回合还在进行，等它结束（或先停止）再重试",
   "chat.rewind": "回溯",
-  "chat.rewindBtn": "⏪ 回溯到此处",
   "chat.rewindConfirm.one": "回到这条消息之前?将删除之后的 {{turns}} 轮对话。",
   "chat.rewindConfirm.other": "回到这条消息之前?将删除之后的 {{turns}} 轮对话。",
   "chat.rewindFileCheck": " 同时撤销这些轮次的文件改动({{fileCount}} 个文件)",
@@ -282,7 +269,6 @@
   "chat.rewindToastLost.one": " · {{count}} 个文件没能完全恢复",
   "chat.rewindToastLost.other": " · {{count}} 个文件没能完全恢复",
   "chat.rewinding": "回溯中…",
-  "chat.saveMemoryBtn": "存为记忆",
   "chat.send": "发送",
   "chat.steer": "插话",
   "chat.agentWake.one": "后台任务已完成（{{n}} 个），工作台已自动唤醒本对话，把结果交给模型继续处理",
@@ -294,7 +280,6 @@
   "chat.stopTooLate": "停得晚了一点，它已经开始做了。再按一次停止。",
   "chat.buttonNotSentElsewhere": "给「{{title}}」的那句话没有发出去。{{reason}}",
   "chat.notSentElsewhere": "给「{{title}}」的那句话没有发出去，留在它的输入框里。{{reason}}",
-  "chat.steerCancel": "撤回",
   "chat.steerCancelAria": "撤回此插话",
   "chat.steerClearAll": "清空队列",
   "chat.steerEnable": "启用插话",
@@ -313,36 +298,21 @@
   "chat.steerDelivery.interrupt": "立即调整（中断当前工具）",
   "chat.steerInjectedBadge": "✓ 已注入",
   "chat.steerInjectedTitle": "已注入",
-  "chat.steerQueueEmpty": "队列已空",
   "chat.steerQueueTitle": "插话队列",
-  "chat.steerQueuedHint": "队列中 {{n}} 条插话 · 下一步生效",
-  "chat.stopGenerating": "停止生成",
-  "chat.thinking": "思考过程",
   "chat.thinkingLive": "思考中…",
-  "chat.thinkingWithCount": "思考 · {{n}} 字",
-  "chat.toolDetail": "详情",
   "chat.toolImage.collapse": "收起",
   "chat.toolImage.expand": "展开",
   "chat.toolImage.openInSidebar": "在侧栏预览",
-  "chat.toolWaiting": "（等待结果）",
-  "chat.turnStoppedNote": "已停止",
-  "chat.usageTurns.one": "{{count}} 轮",
-  "chat.usageTurns.other": "{{count}} 轮",
   "chat.waitCurrentTurn": "请先等待当前回合结束",
-  "common.add": "添加",
   "common.apply": "应用",
-  "common.back": "返回",
   "common.cancel": "取消",
   "common.listSeparator": "、",
   "common.close": "关闭",
   "common.confirm": "确认",
-  "common.continue": "继续",
   "common.copied": "已复制",
   "common.copy": "复制",
-  "common.create": "新建",
   "common.delete": "删除",
   "common.edit": "编辑",
-  "common.error": "错误",
   "common.loading": "正在加载…",
   "common.more": "更多",
   "common.no": "否",
@@ -351,16 +321,12 @@
   "common.clear": "清空",
   "common.refresh": "刷新",
   "common.remove": "移除",
-  "common.retry": "重试",
   "common.save": "保存",
   "common.saved": "已保存",
-  "common.search": "搜索",
   "common.stop": "停止",
   "common.unknown": "未知",
   "common.unknownError": "未知错误",
   "common.yes": "是",
-  "compact.btn": "⏳ 压缩中…",
-  "compact.indicator": "正在压缩上下文--这可能需要十几秒",
   "composer.agentTeam.active": "Agent 团队 · 本轮",
   "composer.agentTeam.activeTitle": "已启用：下一条消息必须调用代理编排（orchestrate_agents）组建团队，发送后自动关闭",
   "composer.agentTeam.label": "Agent 团队",
@@ -369,28 +335,19 @@
   "composer.attachFile": "添加文件",
   "composer.compactContext": "压缩上下文",
   "ctx.pop.hint": "该端点未报告真实上限，下面数字为按模型名推测、可能不准。点选实际上限即锁定（仅对当前模型生效）。",
-  "ctx.pop.model": "当前模型：{{model}} · 上限来源：{{src}}",
-  "ctx.pop.placeholder": "自定义上限（Enter 生效）",
   "ctx.pop.usage": "已用 {{used}} / 上限 {{limit}} · {{pct}}%",
   "ctx.pop.cacheRead": "本轮 {{calls}} 次有记录的调用中，缓存读取 {{read}} / {{input}}（{{pct}}%）",
   "ctx.pop.usageUnknown": "上限 {{limit}}（暂无用量数据）",
-  "ctx.sourceLabel.configFixed": "设置固定",
   "ctx.sourceLabel.guessed": "按名称推测",
-  "ctx.sourceLabel.manualLock": "手动锁定",
   "ctx.sourceLabel.probe": "接口探测",
   "ctx.tooltip.srcAuto": "上限来源:{{src}}",
   "ctx.tooltip.srcGuessed": "（该端点未报告真实上限，按模型名推测，可能不准；点电量表可手动锁定实际值）",
   "ctx.tooltip.summary": "上下文 ≈ {{n}} / 上限 {{win}} tokens",
   "ctx.tooltip.usageLine": "输入 {{input}} · 缓存读 {{cacheRead}} · 缓存写 {{cacheWrite}} · 输出 {{output}}",
-  "doctor.version": "版本",
   "emptyState.configureClaude": "设置 Agent CLI 路径",
   "emptyState.configureProviderKey": "填写 {{provider}} 密钥",
   "emptyState.currentEngine": "当前引擎：{{engine}} · {{model}}",
   "emptyState.description": "直接说，或把文件拖进来。",
-  "emptyState.starter.projectSummary": "阅读该项目并总结结构",
-  "emptyState.starter.reviewChanges": "审查未提交的改动",
-  "emptyState.starter.unitTests": "给这段代码写单元测试",
-  "emptyState.starter.windowsStartup": "修复 Windows 下的启动问题",
   "emptyState.title": "说说要做什么",
   "error.api.actionUnknown": "请求操作无效。",
   "error.api.agentRunRequired": "请提供线程和工作流运行标识",
@@ -553,7 +510,6 @@
   "help.doc.tocEmpty": "这份手册没有分节标题。",
   "help.doc.truncated": "手册很长，这里只显示了前面一部分。",
   "help.doc.unknown": "没有这份文档。",
-  "help.logs.copyAll": "复制全部",
   "help.logs.empty": "这份日志暂时还是空的。",
   "help.logs.fileLabel": "{{file}} · 最近 {{count}} 行",
   "help.logs.hint": "这是如意自己的运行记录。遇到问题时，把下面的内容整段复制发给支持人员就行。",
@@ -579,8 +535,6 @@
   "help.tabHelp": "这一页怎么用？",
   "help.thisHelp": "本帮助",
   "help.title": "快捷键",
-  "mcp.copyOk": "已复制 ✓",
-  "mcp.missing.title": "缺少 MCP 清单",
   "memory.check.disabled": "当前线程已关闭记忆",
   "memory.check.done": "已检索 {{candidates}} 条候选，匹配 {{matches}} 条（项目 {{project}} / 全局 {{global}}）",
   "memory.check.fill": "；另补入默认规则 {{fill}} 条",
@@ -721,8 +675,6 @@
   "mission.stop.success": "已停止自动推进",
   "mission.waitingConfirmation": "等待你的确认",
   "modal.discardConfirm": "有还没保存的改动，确定关闭并放弃吗？",
-  "modelMenu.chipTitle": "{{engine}} · {{model}}（点击切换引擎/模型）",
-  "modelMenu.chipTitleWithEffort": "{{engine}} · {{model}} · 思考强度：{{effort}}（点击切换）",
   "modelMenu.deleteCustomModel": "从列表删除此自定义模型",
   "modelMenu.deleteEndpointModel": "从该服务商的模型列表里移除（刷新也不会再回来）",
   "modelMenu.deleteFailed": "删除模型失败：{{error}}",
@@ -730,12 +682,8 @@
   "modelMenu.effortChangedNextTurn": "思考强度：{{effort}}（下回合生效）",
   "modelMenu.effortRebillHint": "对话中途改思考强度，有的服务商会把前面的内容按原价重新计费一次。",
   "modelMenu.manageProviders": "管理服务商",
-  "modelMenu.modelWithEffort": "{{model}} · 思考 {{effort}}",
-  "modelMenu.modelCount.one": "{{count}} 个模型",
-  "modelMenu.modelCount.other": "{{count}} 个模型",
   "modelMenu.modelDeleted": "已删除自定义模型 {{model}}",
   "modelMenu.modelRemoved": "已从模型列表移除 {{model}}",
-  "modelMenu.noModelsHint": "（先在「设置 → 模型与服务 → 模型服务商」里测试连接）",
   "modelMenu.noProtocolEndpoint": "要使用 {{model}}，请在「设置 → 模型与服务」中为 {{protocol}} 服务商添加该模型或刷新模型清单。",
   "modelMenu.refreshFailed": "刷新模型失败：{{error}}",
   "modelMenu.refreshModels": "刷新模型列表",
@@ -745,14 +693,10 @@
   "modelMenu.refreshUnchanged": "模型未变化",
   "modelMenu.selectionChanged": "引擎/模型：{{engine}} · {{model}}",
   "modelMenu.selectionChangedNextTurn": "引擎/模型：{{engine}} · {{model}}（下一轮生效）",
-  "modelMenu.switchesEngine": "选择将切换引擎",
   "modelMenu.thinkingEffort": "思考强度",
-  "modelMenu.unselected": "未选模型",
-  "navigation.collapseSidebar": "折叠侧栏",
   "navigation.conversation": "对话",
   "navigation.crew": "班组",
   "navigation.doctor": "体检",
-  "navigation.expandSidebar": "展开侧栏",
   "navigation.help": "帮助与快捷键",
   "navigation.settings": "设置",
   "navigation.shortcuts": "快捷键",
@@ -775,9 +719,7 @@
   "onboarding.engine.configureKey.action": "去配置 API Key",
   "onboarding.engine.configureKey.description": "填写模型服务的 API 地址和密钥，几分钟就能用起来。",
   "onboarding.engine.configureKey.title": "配置 API Key 即可开始",
-  "onboarding.engine.notReady": "请先配置一个 AI 引擎",
   "onboarding.engine.providerFallback": "Provider",
-  "onboarding.engine.ready": "AI 引擎已就绪",
   "onboarding.engine.readyWithName": "AI 引擎已就绪：{{name}}",
   "onboarding.title": "欢迎使用如意工作台",
   "onboarding.wizard.back": "上一步",
@@ -908,14 +850,12 @@
   "onboarding.wizard.workspace.title": "选一个工作文件夹",
   "palette.compactContext": "压缩上下文",
   "palette.current": "当前",
-  "palette.dataDirectoryUnknown": "数据目录未知",
   "palette.defaultModel": "默认",
   "palette.engine": "引擎 → {{engine}} · {{model}}",
   "palette.exportHtml": "导出线程 · HTML",
   "palette.exportJson": "导出线程 · JSON",
   "palette.exportMarkdown": "导出线程 · Markdown",
   "palette.importJson": "导入线程（JSON）",
-  "palette.mcpInspector": "MCP 工具检查器",
   "palette.memories": "工作台记忆（跨线程）",
   "palette.newSession": "新线程",
   "palette.openDataDirectory": "打开数据目录",
@@ -924,7 +864,6 @@
   "palette.placeholder": "去哪条线程，或者要做什么",
   "palette.refreshDiagnostics": "刷新体检",
   "palette.saveInputAsTemplate": "把当前输入存为模板",
-  "palette.session": "线程 → {{title}}",
   "palette.skills": "技能库（技能 / 命令 / 一键任务）",
   "palette.stopCurrentTurn": "停止当前回合",
   "palette.template": "模板 → {{name}}",
@@ -932,7 +871,6 @@
   "palette.toggleTheme": "切换主题",
   "permission.activeCount": "{{count}} 份授权",
   "permission.allow": "允许",
-  "permission.allowNetwork": "允许联网",
   "permission.allowPersistent": "以后所有线程都不再问我",
   "permission.allowSession": "这条线程里，这个操作不再问我",
   "permission.request.gone": "这条申请已经不在等待了（超时自动拒绝，或已在别处处理）",
@@ -942,7 +880,6 @@
   "permission.duration.hours": "{{hours}} 小时 {{minutes}} 分钟",
   "permission.duration.minutes": "{{minutes}} 分钟",
   "permission.edit": "修改",
-  "permission.everyStep": "每一步都询问",
   "permission.execute": "执行",
   "permission.execution.required": "执行授权必须至少填写一条允许的命令前缀",
   "permission.executionWarning": "高风险：你正在授予无人值守执行命令的能力。\n工具：{{tool}}\n允许命令前缀：{{commands}}\n联网：{{network}}\n次数：{{uses}}\n\n范围外命令仍会要求确认。确认签发？",
@@ -950,30 +887,10 @@
   "permission.grantIssued": "授权已签发",
   "permission.grantIssuedWithDrops": "授权已签发（{{count}} 条规则被裁剪）",
   "permission.grantRevoked": "已撤销授权",
-  "permission.mode": "权限模式",
-  "permission.mode.acceptEdits.description": "文件编辑自动执行，命令等敏感操作仍会问你",
-  "permission.mode.acceptEdits.option": "接受编辑",
   "permission.mode.acceptEdits.short": "改文件不问",
-  "permission.mode.auto.activated": "已切到智能自动模式",
-  "permission.mode.auto.confirm": "切换到「智能自动」模式？AI 将自动判断风险并执行低风险操作。确定切换？",
-  "permission.mode.auto.description": "AI 自动判断风险，低风险自动执行，高风险仍会问你",
-  "permission.mode.auto.option": "智能自动",
   "permission.mode.auto.short": "智能自动",
-  "permission.mode.bypass.activated": "⚠ 已切到跳过权限模式",
-  "permission.mode.bypass.confirm": "切换到「跳过权限」模式？模型无需确认即可修改文件、运行命令。确定切换？",
-  "permission.mode.bypass.description": "不再询问（警示样式）",
-  "permission.mode.bypass.option": "⚠ 跳过权限",
-  "permission.mode.bypass.short": "全自动",
-  "permission.mode.chipTitle": "安全 / 权限：{{mode}}（点击设置）",
-  "permission.mode.default.description": "每个操作先征得你同意，最稳妥",
-  "permission.mode.default.option": "默认（询问）",
   "permission.mode.default.short": "每步都问",
-  "permission.mode.footer": "文件改动都有检查点，可在「记录」里回看、可撤销",
-  "permission.mode.initialChipTitle": "安全 / 权限（点击设置）",
-  "permission.mode.plan.description": "AI 先给完整计划，你批准后才执行",
-  "permission.mode.plan.option": "计划模式",
   "permission.mode.plan.short": "只做计划",
-  "permission.mode.title": "安全 / 权限模式",
   "permission.network": "联网",
   "permission.notRevertible": "⚠ 此操作无法自动撤销，请确认",
   "permission.preview.commands": "允许命令前缀：{{commands}}",
@@ -984,7 +901,6 @@
   "permission.preview.truncated": "（计数已截断）",
   "permission.read": "读取",
   "permission.remaining": "剩余 {{duration}}",
-  "permission.request.cancelled": "用户取消",
   "permission.request.denied": "用户拒绝",
   "permission.request.title": "等你同意",
   "permission.revertible": "✓ 此操作可一键撤销",
@@ -1010,7 +926,6 @@
   "permission.plain.techDetails": "技术详情",
   "permission.revoke": "撤销",
   "permission.revoke.failed": "撤销失败：{{reason}}",
-  "permission.revokeAll": "撤销全部授权",
   "permission.revokeAll.confirm": "撤销本线程的全部授权？进行中的单次调用不受影响，之后的调用将重新询问。",
   "permission.revokeAll.success": "已撤销 {{count}} 份授权",
   "permission.scope.run": "本次运行",
@@ -1097,7 +1012,6 @@
   "provider.deleteConfirm": "删除 Provider「{{name}}」？其 API 密钥将一并移除",
   "provider.displayNamePlaceholder": "显示名",
   "provider.empty": "未配置 Provider。下方选模板（自定义 / 本机 Ollama、LM Studio）添加，再填地址和密钥。",
-  "provider.engineModel": "引擎与模型",
   "provider.model": "默认模型",
   "provider.manualModels": "手动模型 ID（每行一个）",
   "provider.manualModelsPlaceholder": "model-id-1\nmodel-id-2",
@@ -1176,18 +1090,12 @@
   "session.delete": "删除",
   "session.delete.confirm": "删除该线程？",
   "session.delete.failed": "删除失败：{{reason}}",
-  "session.empty": "暂无线程，点击“新线程”开始",
-  "session.messageCount.one": "{{count}} 条",
-  "session.messageCount.other": "{{count}} 条",
   "session.new": "新线程",
   "session.untitled": "未命名线程",
   "session.meta.folder": "在「{{name}}」里干活",
   "session.noMatch": "没有匹配的线程",
   "session.pin": "置顶",
-  "session.pinned": "置顶",
   "session.rename": "重命名",
-  "session.rename.placeholder": "线程名称",
-  "session.running": "运行中",
   "session.search": "搜索线程",
   "session.searchCoverage": "已索引 {{indexed}} / {{total}} 个线程。",
   "session.searchProgressUnavailable": "搜索超时，已暂停。可点「继续搜索」接着找。",
@@ -1229,10 +1137,8 @@
   "settings.advanced.agentAutoWake.hint": "模型把任务交给后台代理、后台命令或组件（动作、配音等）后先结束了回合，跑完时由工作台自动起一个回合把结果交给模型继续处理；关掉则等你下一句话时再送达。",
   "settings.advanced.subagentPreferredModel": "子代理用的模型",
   "settings.advanced.subagentPreferredModel.automatic": "自动（按角色或主模型）",
-  "settings.advanced.subagentPreferredModel.hint": "子代理默认模型 id；留空则按 角色 / 分级 / 主模型 兜底。",
   "settings.advanced.subagentPreferredProvider": "子代理用的服务商",
   "settings.advanced.subagentPreferredProvider.followPrimary": "跟随对话主模型",
-  "settings.advanced.subagentPreferredProvider.hint": "代理节点（orchestrate_agents / 工作流）的默认 Provider id（可跨端点）；留空则用当前主端点。复杂任务模型可经节点的 model 字段选同端点下别的模型（如 Pro 版）。",
   "settings.advanced.toolLoadingAuto": "智能按需（推荐）",
   "settings.advanced.toolLoadingFull": "全部常驻（兼容模式）",
   "settings.advanced.toolLoadingMode": "工具提示词装载",
@@ -1291,7 +1197,6 @@
   "settings.asrFix.followMain": "跟随对话主模型（{{name}}）",
   "settings.asrFix.noMain": "主模型不是 OpenAI 兼容端点，改字不可用",
   "settings.asrFix.gotoAssign": "选改字用的大模型…",
-  "settings.asrFix.defaultModel": "这家服务商的默认模型{{name}}",
   "settings.asrFix.hint.both": "现在：每句说完先用 {{audio}} 重听，再让 {{llm}} 把两版合成一句。改字时会关闭模型思考，并把转写当数据处理（里面像指令的话不会被执行）。",
   "settings.asrFix.hint.audio": "现在：每句说完用 {{audio}} 重听一遍。",
   "settings.asrFix.hint.llm": "现在：每句说完让 {{llm}} 只看文字改错（约半秒一句，不要显卡）。",
@@ -1364,7 +1269,6 @@
   "settings.chatEngine": "对话引擎",
   "settings.agentCli.tab": "Agent CLI",
   "settings.agentCli.current": "这里是命令行引擎（{{name}}）自己的设置；用哪个命令行引擎在「模型分配」里选。",
-  "settings.agentCli.driver": "Agent CLI 驱动",
   "settings.newThreadEngine": "新线程默认引擎",
   "settings.newThreadEngine.last": "上次用的",
   "settings.newThreadEngine.global": "跟随全局设置",
@@ -1414,7 +1318,6 @@
   "settings.doctor.retentionPolicy": "保留策略",
   "settings.doctor.savePolicy": "保存策略",
   "settings.doctor.storageDescription": "按保留策略清理过期日志、已结束工作流的归档和无人引用的引擎转录。检查点使用独立的自动上限。",
-  "settings.doctor.storageHint": "空间占用、保留策略和运行指标",
   "settings.doctor.storageTitle": "存储与性能",
   "settings.doctor.storageUsage": "存储占用",
   "settings.doctor.transcriptDays": "引擎转录保留天数(0=不清)",
@@ -1426,9 +1329,6 @@
   "settings.endpointBaseUrl": "端点 Base URL（留空=沿用系统环境变量 ANTHROPIC_BASE_URL）",
   "settings.engineMode.interactive": "interactive（可触发提问弹窗/权限）",
   "settings.engineMode.legacy": "legacy（稳定，单向）",
-  "settings.externalMcpServer": "外部 MCP 服务",
-  "settings.externalMcpServer.hint": "从含 ruyi-mcp.json 清单的文件夹一键导入一个外部 MCP 服务。",
-  "settings.externalMcpServer.import": "📁 从文件夹添加 MCP",
   "settings.extraArgs": "额外 CLI 参数（每行一个）",
   "settings.extraModels": "自定义模型（每行一个，可写 id 或 id|显示名）",
   "settings.extraModelsPlaceholder": "model-id|显示名\nmy-internal-model",
@@ -1436,9 +1336,6 @@
   "settings.fold.interface": "界面与语言",
   "settings.fold.reminders": "提醒",
   "settings.fold.other": "其他",
-  "settings.fold.engine": "对话主模型",
-  "settings.mainEngine.provider": "主端点与主模型",
-  "settings.mainEngine.cli": "Agent CLI（{{name}}，兼容用）",
   "settings.mainEngine.defaultModel": "{{name}} 自带的默认模型",
   "settings.mainEngine.hintLast": "这是全局默认：新线程按「上次用的」来，还没有记录时就用它；别处没单独选模型的也用它。在线程顶部换的只影响那一条线程。管家开的线程只用模型服务商，不用 Agent CLI。",
   "settings.mainEngine.hintGlobal": "这是全局默认：新线程都先用它；在线程顶部换的只影响那一条线程。管家开的线程只用模型服务商，不用 Agent CLI。",
@@ -1647,7 +1544,6 @@
   "settings.outputStyle.detailed": "详细（默认）",
   "settings.partialStreaming": "实时流式 (--include-partial-messages)",
   "settings.permissionBridge": "权限弹窗桥接（--permission-prompt-tool；需非「全自动」档）",
-  "settings.permissions": "安全与权限",
   "settings.preset": "预设",
   "settings.pricing.hint": "若上方端点是第三方 Coding Plan，此处单价供成本估算参考（后端支持时生效）。当前第三方计划内用量默认只显 token 消耗；计划内（订阅）计费不等于按量扣费，切勿当作实际花费。",
   "settings.pricing.input": "输入单价（每百万 token，可选）",
@@ -1661,7 +1557,6 @@
   "settings.providers.clean": "卡片改完点这里保存；其余设置改了就生效。",
   "settings.providers.saved": "服务商已保存",
   "settings.providers.hint": "这里管每家服务商的地址、密钥和模型清单；谁用哪个模型在「模型分配」里选。密钥只保存在本机 config.json。",
-  "settings.resumeClaude": "自动续接 Claude 会话",
   "settings.resumeAgentCli": "自动续接 Agent CLI 会话",
   "settings.saveHint": "普通设置改后即时保存；服务商和隐私设置需点击各自的保存按钮。",
   "settings.search.bing": "Bing 搜索 API",
@@ -1790,9 +1685,7 @@
   "skills.button.title": "技能库：启用技能 / 命令 / 一键任务 (/)",
   "skills.details": "查看细则",
   "skills.empty": "未发现技能/命令（可在数据目录 skills/ 或项目 .ruyi/skills/ 放置 SKILL.md）",
-  "skills.enable": "启用",
   "skills.enableForSession": "本线程启用",
-  "skills.enabled": "已启用",
   "skills.enabledForSession": "本线程已启用",
   "skills.group.commands": "命令",
   "skills.group.commandsDescription": "斜杠触发的动作",
@@ -1897,7 +1790,6 @@
   "skills.toast.deleted": "已删除技能：{{name}}",
   "skills.toast.deleteFailed": "删除失败：{{reason}}",
   "skills.delete": "删除",
-  "skills.delete.onlyUser": "仅用户技能可删除",
   "skills.deleteConfirm.title": "删除技能",
   "skills.deleteConfirm.body": "将永久删除技能「{{name}}」及其目录，此操作不可撤销。点击「确认删除」后需再次点击执行删除。",
   "skills.deleteConfirm.idLabel": "技能 id",
@@ -1907,7 +1799,6 @@
   "skills.unavailable": "当前不可用",
   "skills.unavailableReason": "此技能已不在注册表中（可能已删除，或随工作目录变化而不可见）。",
   "skills.viewTemplate": "查看模板",
-  "status.claudeMissing": "未找到 Claude CLI（点设置配置）",
   "status.agentCliMissing": "未找到 {{engine}}（请在设置的 Agent CLI 页配置）",
   "status.connecting": "正在连接本地服务…",
   "startNotice.portFallback": "已改用端口 {{actual}}（原来的 {{requested}} 被别的程序占着，或被 Windows 保留）。",
@@ -1973,13 +1864,10 @@
   "toast.compactWaitTurn": "请等当前回合结束再压缩",
   "toast.connectFail": "无法连接本地服务，请点「重试连接」",
   "toast.copied": "已复制",
-  "toast.copyCode": "已复制代码",
   "toast.copyFail": "复制失败，请手动选择文本复制",
-  "toast.createFail": "新建失败：{{p1}}",
   "toast.deleteFail": "删除失败：{{p1}}",
   "toast.draftFail": "起草失败：{{p1}}",
   "toast.dragPathLost": "未能自动定位「{{p1}}」——拖拽无法还原深层路径。可直接粘贴完整路径。",
-  "toast.endFail": "结束失败：{{p1}}",
   "toast.error": "出错：{{p1}}",
   "toast.failoverSwitched": "已切换到备用端点 {{p1}}",
   "toast.fileTooLarge": "{{p1}} 过大（>90MB）",
@@ -2024,8 +1912,6 @@
   "toast.saveFail": "保存失败：{{p1}}",
   "toast.sessionEndedNoAnswer": "线程已结束，无法回答",
   "toast.sessionImported": "已导入线程",
-  "toast.shellCreated": "已新建 shell 会话 {{p1}}",
-  "toast.shellEnded": "已结束 shell 会话",
   "toast.steerFail": "插话失败：{{p1}}",
   "toast.steerInjected": "已插话，即时注入生效",
   "toast.steerQueued": "已插话，下一步生效",
@@ -2069,22 +1955,14 @@
   "tool.activity": "记录",
   "tool.askRuyiForFiles": "需要找内容或读取文件？直接在对话里告诉 Ruyi，它会自动选择合适的工具。",
   "tool.closePanel": "关闭工作区",
-  "tool.debug": "调试",
-  "tool.desktop": "桌面",
-  "tool.developer": "开发者",
   "tool.files": "文件",
   "tool.group.completed.one": "已完成 {{count}} 个工具调用",
   "tool.group.completed.other": "已完成 {{count}} 个工具调用",
   "tool.group.count.one": "{{count}} 个工具调用",
   "tool.group.count.other": "{{count}} 个工具调用",
-  "tool.read": "读取",
-  "tool.readFile": "读取文件",
   "tool.revertibleChanges": "可回撤的文件变更",
   "tool.revertibleChanges.hint": "AI 用文件工具或桌面控制写文件后会出现在这里。撤销整轮请用对话里的「本轮变更」卡。",
-  "tool.searchProject": "搜索项目",
-  "tool.searchText": "搜索文本",
   "tool.sessionArtifacts": "本线程产物",
-  "tool.terminal": "终端",
   "tool.workspace": "工作区",
   "tool.workspaceFolder": "工作文件夹",
   "tool.workspaceFolder.hint": "单击文件即可安全预览",
@@ -3654,10 +3532,8 @@
   "hl.draftBusy": "输入框暂不可用，请稍后重试。",
   "hl.unavailable": "暂时无法读取，请刷新后重试。",
   "hl.denied": "当前线程无权查看这些项目记录。",
-  "hl.disabled": "当前设置未启用 HyperLink。请检查隐私模式和 Toolbox 自动发现。",
   "hl.protected": "保护工作数据时无法读取明文历史。",
   "hl.conflict": "时间轴刚被改过，请重新打开再选。",
-  "hl.damaged": "修订记录无法读取，请检查原任务。",
   "hl.missing": "当前项目中找不到这份记录。",
   "hl.stale": "之前的文件已更改或缺失。使用前请重新核验。",
   "hl.prevPage": "上一页",
@@ -4144,11 +4020,9 @@
   "tools.verb.web_fetch": "读取网页",
   "tools.verb.web_search": "联网搜索",
   "tools.verb.workbench_self_status": "查看工作台状态",
-  "usage.budget": "预算",
   "usage.budget.over": "本月已用（只计这个币种）约 {{spent}} / 预算 {{budget}}，超出约 {{over}}（估算）",
   "usage.budget.progress": "本月预算（只计这个币种）：约 {{spent}} / {{budget}} · {{percent}}%（估算）",
   "usage.budget.unlimited": "本月已用约 {{spent}}（未设预算上限）",
-  "usage.context": "上下文用量",
   "usage.cost.estimate": "成本估算",
   "usage.cost.prefix": "约 ",
   "usage.cost.unavailable": "暂无成本估算（未配置单价或为计划内计费）",
@@ -4188,11 +4062,8 @@
   "workflow.budget.loop": "循环",
   "workflow.budget.noProgress": "无进展 {{n}}",
   "workflow.canvas.layerTag": "第 {{L}} 层",
-  "workflow.connectionLost": "⚠ 连接中断，画布数据可能不是最新",
   "workflow.deleteRecord": "删除记录",
   "workflow.deleteRecordAria": "删除此运行记录",
-  "workflow.detail.budgetIter": "迭代",
-  "workflow.detail.budgetLoop": "循环",
   "workflow.detail.gateLabel": "质量门",
   "workflow.detail.placeholder": "点击画布中的节点，这里显示它的模型、进度、门判定与操作。",
   "workflow.detail.status": "状态",
@@ -4260,7 +4131,6 @@
   "workflow.empty.title": "本线程还没有 Agent 工作流",
   "workflow.isolation.apply": "合进项目",
   "workflow.isolation.applyAria": "把节点 {{node}} 的改动合进项目",
-  "workflow.loadFailed": "加载失败：{{err}}",
   "workflow.mail.delivered": "已送达 · {{time}}",
   "workflow.mail.dropped": "未送达",
   "workflow.mail.empty": "暂无 Agent 间消息。子代理可用 send_to_agent 互相传话，这里按时间列出。",
@@ -4375,9 +4245,6 @@
   "workflow.source.builtin": "内置",
   "workflow.source.personal": "个人",
   "workflow.source.project": "项目",
-  "workflow.stall.idle": "疑似停滞：工作流长时间无进展，已中止",
-  "workflow.stall.persistence": "进度持久化异常：运行记录连续写盘失败，当前进度可能无法恢复（请检查磁盘空间或杀毒软件占用）",
-  "workflow.stall.waiting": "疑似停滞：{{count}} 个节点在等待资源",
   "workflow.start": "启动工作流",
   "workflow.start.failed": "工作流启动失败：{{reason}}",
   "workflow.started": "工作流已启动：{{title}}",
@@ -4402,14 +4269,11 @@
   "workflow.usage.tokens": "令牌",
   "workflow.usage.viewDashboard": "查看用量看板 →",
   "workflow.usage.viewDashboardAria": "跳转到右栏用量看板",
-  "workflow.view": "查看",
   "workflow.viewError": "查看错误",
   "workflow.viewErrorAria": "查看节点 {{nodeId}} 的错误",
-  "workflow.viewStalled": "定位到停滞节点",
   "workspace.browse": "浏览文件夹",
   "workspace.browseHint": "打开 Windows 文件夹窗口：可在地址栏直接粘贴或输入路径",
   "workspace.chooseTitle": "选择工作文件夹",
-  "workspace.confirmDefault": " 同时设为默认工作区",
   "workspace.currentBadge": "当前",
   "workspace.favorites": "常用工作区",
   "workspace.favorites.down": "下移（降低优先级）",
@@ -4417,11 +4281,9 @@
   "workspace.favorites.hint": "点击切换；行尾按钮可调整顺序（越靠前越优先）或设为默认工作区",
   "workspace.favorites.promote": "设为默认工作区（排到最前）",
   "workspace.favorites.up": "上移（提高优先级）",
-  "workspace.name": "工作区",
   "workspace.pastePath": "或粘贴文件夹路径",
   "workspace.pastePlaceholder": "例如 D:\\项目\\网站",
   "workspace.pathAbsoluteRequired": "请输入完整的绝对路径（如 C:\\Users\\me\\project）",
-  "workspace.pathPlaceholder": "请输入完整的绝对路径，例如 C:\\Users\\me\\project",
   "workspace.pathRequired": "请输入文件夹路径",
   "workspace.picker.failed": "无法打开选择器：{{reason}}",
   "workspace.picker.opening": "正在打开文件夹选择器…",
@@ -4452,13 +4314,6 @@
   "bootFailure.reconnectingStatus": "正在重新连接（第 {{n}} 次）…",
   "bootFailure.diagHint": "上方是本机完整诊断；复制按钮只复制步骤、状态等安全摘要，省略原始错误、路径与调用栈。",
   "bootFailure.diagButton": "查看诊断",
-  "bootFailure.reason.portOccupied": "端口被占用",
-  "bootFailure.reason.portOccupiedDesc": "其他程序占用了 {{port}}",
-  "bootFailure.reason.serverNotStarted": "服务未启动",
-  "bootFailure.reason.serverNotStartedDesc": "node server.js 未运行",
-  "bootFailure.reason.securityBlock": "被安全软件拦截",
-  "bootFailure.reason.securityBlockDesc": "防火墙/安全软件阻止了连接",
-  "bootFailure.reason.offlineStatus": "无法连接本地服务",
   "bootFailure.stepTitle": "本地服务是通的，但启动时有一步没走通",
   "bootFailure.stepLead": "界面加载时有一步出错了 —— 这不是连接问题，不用去查端口或防火墙。点「重新加载」通常就好；还不行就打开诊断，把里面的原文发给开发者。",
   "bootFailure.stepRetry": "重新加载",
@@ -4583,28 +4438,13 @@
   "status.stopped": "已停止",
   "chat.noTextOutput": "（无文本输出）",
   "chat.toolResultMissing": "回合已结束，但未收到这次工具调用的结果；可刷新线程核对最终记录。",
-  "chat.inputPlaceholder": "输入回答",
-  "chat.submit": "提交",
-  "chat.userCancelled": "(用户取消，未选择)",
-  "chat.sending": "发送中…",
   "chat.startFailed": "启动失败",
-  "common.view": "查看",
-  "common.end": "结束",
   "common.run": "运行",
-  "common.collapse": "收起",
   "common.version": "版本",
   "common.default": "默认",
-  "common.modify": "修改",
-  "common.write": "写入",
-  "common.move": "移动",
   "common.compress": "压缩",
-  "common.extract": "解压",
-  "common.download": "下载",
   "common.other": "其他",
   "common.planned": "计划内",
-  "status.runningShort": "运行中",
-  "status.ended": "已结束",
-  "common.createFailed": "新建失败",
   "common.saving": "保存中…",
   "common.gotIt": "知道了",
   "common.drafting": "起草中…",
@@ -4695,7 +4535,6 @@
   "workflow.invalidFields": "检查器有字段无效，请修正后再保存",
   "workflow.saveFailed": "保存失败",
   "workflow.injectFailed": "插话失败",
-  "workflow.injectDelayed": "已记录延迟插话，节点结束后注入下游生效",
   "workflow.injectImmediate": "已插话，下一次调用前生效",
   "workflow.injectQueued": "已排队，节点开跑时投递（若节点被跳过/阻塞则丢弃）",
   "workflow.tabTitle": "工作流",
@@ -4743,14 +4582,6 @@
   "memory.migrateResult.conflicts": "{{count}} 条冲突跳过",
   "memory.migrateResult.failed": "{{count}} 条失败",
   "memory.migrateResult.separator": "，",
-  "tools.generateWord": "生成 Word",
-  "tools.generateExcel": "生成 Excel",
-  "tools.exportPdf": "导出 PDF",
-  "tools.beautifyExcel": "美化 Excel",
-  "tools.excelChart": "Excel 图表",
-  "tools.generatePpt": "生成 PPT",
-  "tools.createChart": "制图",
-  "tools.resizeImage": "缩放图片",
   "common.aboutPrefix": "约 ",
   "status.failed": "✗ 失败",
   "ctx.auto": "自动",
@@ -4819,9 +4650,6 @@
   "workflow.nativeClaude.failed": "原生子代理执行失败",
   "workflow.nativeClaude.interrupted": "CLI 已结束，未收到完整的子代理结果",
   "workflow.nativeClaude.readOnly": "这是 Claude CLI 原生子代理的只读观测图；内部步骤与插话/重试不由如意控制。",
-  "mcp.needOnline": "需要联网(当前离线)",
-  "mcp.needDesktop": "需要桌面控制(未检测到 ai-computer-control)",
-  "mcp.needVision": "需要视觉模型(当前引擎未开启视觉)",
   "role.openaiModel": "OpenAI 模型",
   "role.claudeModel": "Claude 模型",
   "role.inheritBudget": "跟随默认",
@@ -4849,7 +4677,6 @@
   "workflow.operationFailed": "操作失败",
   "workflow.canvas.zoomOut": "缩小",
   "workflow.canvas.zoomIn": "放大",
-  "chat.shellHint": "模型可通过 shell_start/send/poll 使用持久终端;仅 provider 引擎可用。",
   "chat.compactContextProvider": "压缩上下文：服务端摘要压缩对话历史，释放上下文空间",
   "chat.compactContextClaude": "压缩上下文：让 Claude 概括并压缩对话历史（/compact），释放上下文空间",
   "role.driverStatus": "OpenAI：工作台原生执行 · Claude：原生 --agents 已同步 {{claudeSynced}} 个，未同步 {{omitted}} 个",
@@ -4904,7 +4731,6 @@
   "chat.subtask": "子任务：{{desc}}",
   "chat.noDescription": "无描述",
   "settings.update": "更新中心",
-  "settings.mcp.tab": "MCP 运维",
   "settings.mcp.title": "MCP 连接器运维",
   "settings.mcp.hint": "查看全部连接器（内置桌面 / 用户导入 / drop-in 目录）的连接状态与失败原因，可重测、启停或移除，无需手改 JSON 配置。",
   "settings.mcp.refreshAll": "🔄 全部重测",
@@ -5106,14 +4932,11 @@
   ,"turnActivity.subagent.stalled": "连续 {{p1}} 轮没有新动作"
   ,"turnActivity.subagent.budget": "工具步数 {{p1}} → {{p2}}"
 
-  ,"session.searchResults": "搜到 {{p1}} 条"
-  ,"session.searching": "搜索中…"
 
   ,"stewardShell.label": "管家"
   ,"stewardShell.name": "如意"
   ,"stewardShell.feedLabel": "管家对话"
   ,"stewardShell.composerLabel": "对管家说"
-  ,"stewardShell.openClassic": "在工作台打开"
   ,"stewardShell.settingDisabledHint": "要用管家视角，先在设置里打开管家。"
   ,"stewardShell.recovery.disabled": "管家还没打开，已回到工作台视角；在设置里打开管家后可以再选。"
   ,"stewardShell.recovery.missingShell": "管家界面骨架不完整，已回到工作台视角。"
@@ -5195,7 +5018,6 @@
   ,"stewardShell.settings.onlyTitle": "只看「{{name}}」"
   ,"stewardShell.settings.showAll": "显示全部管家设置"
   ,"stewardShell.compose.placeholder": "跟如意说点什么"
-  ,"stewardShell.compose.attachNeedsSteward": "附件只能发给如意，直接递给线程时带不过去 —— 先把目标换回「→ 如意」，或者先取下附件。"
   ,"stewardShell.compose.needModel": "先接一个模型，管家才能回话"
   ,"stewardShell.compose.placeholderChange": "告诉我怎么改"
   ,"stewardShell.compose.targetLabel": "递给谁"
@@ -5208,7 +5030,6 @@
   ,"stewardShell.compose.attachMax": "最多带 {{n}} 个附件"
   ,"stewardShell.chat.attached": "附件：{{names}}"
   ,"stewardShell.acts.change": "改一下"
-  ,"stewardShell.acts.dismiss": "知道了"
   ,"stewardShell.acts.open": "打开"
   ,"stewardShell.acts.decideTitle": "放行这一步？"
   ,"stewardShell.acts.decideBody": "这条任务停在下面这一步，放行后它马上执行："
@@ -5257,18 +5078,12 @@
   ,"stewardShell.acts.need.note_not_from_user": "这句话会跟着批准一起交给任务，请你看过再点。"
   ,"stewardShell.acts.need.check_unanswered": "刚才没能核对这是不是你的意思，请你点一下确认。"
   ,"stewardShell.chat.openInWorkbench": "在工作台打开"
-  ,"stewardShell.channels.label": "线程频道"
-  ,"stewardShell.channels.only": "只看"
-  ,"stewardShell.channels.all": "全部"
-  ,"stewardShell.channels.steward": "管家本人"
-  ,"stewardShell.channels.board": "全部线程"
   ,"stewardShell.side.collapse": "收起右栏"
   ,"stewardShell.side.expand": "展开右栏"
   ,"stewardShell.side.fresh": "有新动静"
   ,"stewardShell.drawer.label": "线程抽屉"
   ,"stewardShell.drawer.close": "关闭"
   ,"stewardShell.drawer.handBack": "交回管家"
-  ,"stewardShell.drawer.missionSection": "任务"
   ,"stewardShell.drawer.loading": "读取中…"
   ,"stewardShell.drawer.missionUnfiled": "未归类任务"
   ,"stewardShell.drawer.acceptanceCount": "验收 {{done}}/{{total}}"
@@ -5293,7 +5108,6 @@
   ,"stewardShell.drawer.newThread": "＋ 线程"
   ,"stewardShell.drawer.newThreadHint": "在这个任务下再开一条线程"
   ,"stewardShell.drawer.classicView": "在工作台打开"
-  ,"stewardShell.drawer.headSection": "这条线程"
   ,"stewardShell.drawer.chipsSection": "快切"
   ,"stewardShell.drawer.lastSay": "它最后说"
   ,"stewardShell.drawer.liveSay": "它正在说"
@@ -5352,7 +5166,6 @@
   ,"threadProcess.empty": "这条线程还没有内容。"
   ,"threadProcess.running": "这一轮还在做，做完会接在这里。"
   ,"stewardShell.drawer.viewChanges": "看改动"
-  ,"stewardShell.drawer.footSection": "直接对它说"
   ,"stewardShell.drawer.composerLabel": "直接对这条线程说"
   ,"stewardShell.drawer.composerLabelLive": "递给它一句"
   ,"stewardShell.drawer.composerLabelDone": "接着说"
@@ -5472,8 +5285,6 @@
   ,"settings.steward.auto.answerHint": "答案在管家记忆或你的委托书里有原话的，照着答。没有现成答案、问的只是怎么做的，管家自己拿主意，并告诉线程这是它的主意。花钱、删除、对外发送、账号密码这类问题一律转给你。每一次都记进行动流水。"
   ,"settings.steward.auto.exemptDelegation": "线程停下来问永久豁免的动作时，管家可以按规则替我批"
   ,"settings.steward.auto.exemptDelegationHint": "只对按「智能自动」在跑、你此刻没在看着的线程生效（你按过「别盯了」的线程除外）。支付、关机格式化、改注册表、发邮件这些底线项永远等你按；线程读过网页后不替你推送或外发；每小时最多 20 次，每次都要写理由、出回执、记进行动流水。这一项管家自己改不了。"
-  ,"settings.steward.group.budget": "模型与预算"
-  ,"settings.steward.group.budgetHint": "管家自己跑回合也花钱。默认跟随主端点，也可以给它换一个便宜模型。"
   ,"settings.steward.group.rhythm": "节奏与上下文"
   ,"settings.steward.group.rhythmHint": "管家多久看一次、记多长的对话。它用哪个模型在「模型分配」里选，花费与回合上限在「用量与限额」里。"
   ,"settings.steward.providerId": "管家用的服务商"
@@ -5619,7 +5430,6 @@
   ,"settings.steward.memory.vetoDone": "不记这条了，同义的也不再自动写回。"
   ,"settings.steward.memory.restore": "恢复"
   ,"settings.steward.memory.restoreDone": "恢复了。"
-  ,"settings.steward.memory.exportDone": "已导出到你的下载文件夹。"
   ,"settings.steward.memory.kind.profile": "关于你"
   ,"settings.steward.memory.kind.preference": "偏好"
   ,"settings.steward.memory.kind.habit": "习惯"
@@ -5677,10 +5487,6 @@
   ,"settings.steward.tool.quickAsk": "开了一条线程去查"
   ,"settings.steward.tool.playbookDraft": "起草了 playbook"
   ,"stewardShell.menu.settings": "设置"
-  ,"stewardShell.menu.memory": "记得的关于你"
-  ,"stewardShell.menu.decisions": "行动流水"
-  ,"stewardShell.board.label": "看板"
-  ,"stewardShell.board.open": "打开看板"
   ,"stewardShell.board.statusRunning": "{{n}} 条在跑"
   ,"stewardShell.board.statusNeedsYou": "{{n}} 条等你"
   ,"stewardShell.board.needsYouGo": "去处理"
@@ -5700,9 +5506,6 @@
   ,"stewardShell.board.acceptance": "验收 {{done}}/{{total}}"
   ,"stewardShell.board.acceptanceNone": "没有验收项"
   ,"stewardShell.board.acceptanceUnrecorded": "未记录验收"
-  ,"stewardShell.board.cost": "已花 {{cost}}"
-  ,"stewardShell.board.costBudget": "已花 {{cost}} · 预算 {{budget}}"
-  ,"stewardShell.board.costNone": "还没花钱"
   ,"stewardShell.board.updated": "最后动静：{{elapsed}}"
   ,"stewardShell.board.pause": "暂停"
   ,"stewardShell.board.resume": "继续"
@@ -5714,19 +5517,14 @@
   ,"stewardShell.board.asksYou.permission": "它等你放行"
   ,"stewardShell.board.asksYou.plan": "等你批计划"
   ,"stewardShell.board.asksYou.pool": "等你批任务"
-  ,"stewardShell.board.classicView": "在工作台打开"
   ,"stewardShell.board.stopBlocker": "停掉占用者"
   ,"stewardShell.board.stopBlockerConfirm": "「{{title}}」正占着这个工作文件夹。停掉它这一回合？"
-  ,"stewardShell.board.stopBlockerDone": "已经停了「{{title}}」这一回合。"
   ,"stewardShell.board.paused": "已暂停。"
   ,"stewardShell.board.resumed": "已继续。"
-  ,"stewardShell.board.stopped": "已停止。"
   ,"stewardShell.board.prioritized": "插到最前了，下一个空位就给它。"
   ,"stewardShell.board.notQueued": "它没在排队，不用插。"
   ,"stewardShell.board.failed": "没做成：{{error}}"
-  ,"stewardShell.board.now": "现在这几件"
   ,"stewardShell.board.answerHere": "就地回答"
-  ,"stewardShell.board.nowClose": "关掉"
   ,"chat.liveTurn.empty": "它还没说出正文 —— 可能正在想，或者正在跑工具。"
   ,"chat.liveTurn.using": "正在用："
   ,"chat.liveTurn.truncated": "更早的内容已省略，只显示它最近说的这一段。"
@@ -5752,7 +5550,6 @@
   ,"notify.on": "通知已开启；{{p1}}–{{p2}} 为免打扰时段，静默的那几条不会延迟补发。"
   ,"notify.denied": "浏览器已拒绝通知权限；可在站点权限中重新允许。"
   ,"notify.unsupported": "当前浏览器不支持本机通知。"
-  ,"shell.brand": "如意"
   ,"shell.lens.label": "视角"
   ,"shell.lens.steward": "管家"
   ,"shell.lens.classic": "工作台"
@@ -6229,7 +6026,6 @@
   ,"provider.subagentModel": "子代理使用的模型"
   ,"provider.subagentModel.follow": "同默认模型"
   ,"provider.subagentModel.hint": "这家服务商上，子代理（主助手派出去干活的小助手）用哪个模型。留空就和主模型一样；想省钱可以选个便宜的小模型。"
-  ,"provider.anthropic.title": "Anthropic 协议专属设置"
   ,"provider.anthropicAuth": "认证方式"
   ,"provider.anthropicAuth.auto": "自动（推荐）"
   ,"provider.anthropicAuth.xApiKey": "x-api-key 请求头"
@@ -6372,17 +6168,14 @@
   ,"stewardShell.stop.failed": "停止请求被拒绝：{{error}}"
 ,
   "delivery.details": "交付文件与检查",
-  "delivery.source": "第 {{seq}} 轮交付记录",
   "delivery.outdated": "任务已进行到第 {{seq}} 轮；这里保留的是旧交付，不能代表后续要求已完成。",
   "delivery.evidenceUnrecorded": "这轮没有保存文件版本和检查快照，无法确认历史验证状态。",
   "delivery.filesNeedReview": "部分文件已变化、不可用或缺少版本记录；旧检查不能证明当前文件通过。",
-  "delivery.openFiles": "打开产物 · {{count}}",
   "delivery.showChecks": "查看检查 · {{count}}",
   "delivery.revise": "继续修改",
   "delivery.refresh": "刷新文件状态",
   "delivery.loading": "正在核对交付记录…",
   "delivery.loadFailed": "交付记录暂时读不到，可刷新重试；没有使用其它回合代替。",
-  "delivery.noFiles": "这轮未记录产物文件。",
   "delivery.noNarrative": "这轮已记录文件，未记录交付正文。",
   "delivery.filesTruncated": "这里只显示前 20 个文件，其余请到工作台查看。",
   "delivery.checksEmpty": "这轮尚未列出检查项。",
@@ -6500,13 +6293,9 @@
   ,"privacy.working": "处理中…"
   ,"privacy.failed": "操作未完成。请检查规则格式、密码或恢复包；预览有效期为两分钟，配置变化后请重新预览。"
   ,"privacy.encrypted": "本地凭据已加密"
-  ,"privacy.legacy": "凭据加密已关闭，凭据按原方式明文保存在本机配置中。脱敏默认关闭。"
-  ,"privacy.encryptionTitle": "凭据保存方式"
   ,"privacy.encryptionToggle": "加密保存本地凭据"
   ,"privacy.encryptionHelp": "可单独开启，使用当前 Windows 用户保护已有凭据。关闭脱敏后也可保留加密；选择改变后均需保存。"
   ,"privacy.confirmPlaintext": "我确认本次保存会关闭凭据加密，恢复向本机配置写入明文；已有加密记录与备份不会删除。"
-  ,"privacy.saveEncryption": "应用凭据保存方式"
-  ,"privacy.encryptionSaved": "凭据保存方式已更新。"
   ,"privacy.encryptionRequired": "开启脱敏必须同时启用本地加密；关闭加密须先将本次草稿设为关闭脱敏。"
   ,"privacy.plaintextRequired": "请勾选确认恢复明文保存，再应用关闭操作。"
   ,"privacy.encryptionUnsupported": "当前平台不支持此本地凭据加密方式；原有配置未改变。"
@@ -6525,7 +6314,6 @@
   ,"privacy.restored": "凭据已恢复。"
   ,"privacy.exported": "加密恢复包已导出。"
   ,"privacy.trialTitle": "试一段文字"
-  ,"privacy.trialHelp": "使用当前未保存的规则试验，同实际发送前检查。样本不写入配置、映射或日志；关闭档位返回原样。命中位置按各文本片段计数。涉及 JSON 结构或数字类型的敏感值会拒绝发送。"
   ,"privacy.sample": "试验样本（最多 64 KiB）"
   ,"privacy.testRules": "试验当前草稿"
   ,"privacy.savedVersion": "已保存规则版本："
@@ -6550,11 +6338,6 @@
   ,"privacy.jsonStructure": "命中跨越 JSON 结构或无法安全替换，已阻止发送。请改为匹配字段值或使用 field 规则。"
   ,"privacy.numericSensitive": "发现数字类型的敏感值，已阻止发送。请将这类数据改为文本。"
   ,"privacy.typedSensitive": "敏感字段的值类型暂不支持，已阻止发送。请改用文本值，或为文本字段设置规则。"
-  ,"privacy.nativeProvider": "原生服务商"
-  ,"privacy.useNative": "将此服务商设为默认引擎"
-  ,"privacy.nativeSelected": "已切换默认引擎。已有线程若固定了 CLI，请在该线程切换引擎或新建线程。"
-  ,"privacy.nativeHelp": "开启脱敏时，未覆盖通道会被阻止。此按钮只切换默认引擎，不改已有线程的固定路由；没有原生服务商时，请先在模型设置中添加。"
-  ,"privacy.covered": "已覆盖文本；登记工具在原权限检查前还原执行参数"
   ,"privacy.blocked": "开启脱敏时阻止"
   ,"privacy.channel.nativeText": "原生模型：聊天、子任务、摘要与重试"
   ,"privacy.channel.managedMcpText": "原生回合内受管 MCP：文字工具结果、资源与受限通知"
@@ -6573,7 +6356,6 @@
   ,"privacy.levelHelp.basic": "隐藏密钥、密码和认证信息；不包含个人信息规则。"
   ,"privacy.levelHelp.enhanced": "在密钥保护之上，识别身份证、电话、邮箱等个人信息。"
   ,"privacy.levelHelp.strict": "再隐藏带有标注的保密内容；仍可能漏检，建议先试验。"
-  ,"privacy.intro": "先选择保护范围，再点击保存。只在本机将命中的文字换成代号；这不会代替工具原有的权限检查。"
   ,"privacy.chooseLevel": "编辑草稿：选择脱敏范围"
   ,"privacy.savedHeading": "当前已生效"
   ,"privacy.savedOff": "脱敏未开启"
@@ -6656,7 +6438,6 @@
   ,"privacy.menuTitle": "隐私保护"
   ,"privacy.menuHint": "发送前替换敏感信息"
   ,"privacy.ruleEntryPending": "这条规则尚未加入草稿：请先添加或更新，或者取消编辑，再保存或重新读取。"
-  ,"privacy.nativeSavedRefreshFailed": "默认引擎已保存，但状态刷新未完成。旧恢复预览已作废，请重新打开设置后核对；不要重复提交。"
   ,"privacy.nativeCoverage": "所有服务商经工作台原生通道发出的模型文字请求，都会自动应用已保存的脱敏策略。更换模型或服务商，请使用原有的模型设置。",
   "privacy.export.changed": "来源或设置已变化，请重新导出。",
   "privacy.export.failed": "导出未完成，未下载文件。",
@@ -7436,7 +7217,6 @@
   ,"error.turn.openProviders": "去模型设置"
   ,"error.turn.resume": "接着做"
   ,"chat.stoppedByYou": "这一轮停在了这里。"
-  ,"changes.noneTouched": "没有改动任何文件"
   ,"memory.badge.summary.one": "带上了 1 条记忆"
   ,"chat.processDone.one": "做了 1 步"
   ,"chat.processDone.other": "做了 {{count}} 步"

@@ -26,7 +26,6 @@
   "workspaceGroup.op.copy": "Copied",
   "workspaceGroup.op.move": "Moved",
   "mediaImage.preview": "Preview pixels to send",
-  "mediaImage.coverage": "Local OCR and code detection completed. Recognition confidence is unknown; review any faces, signatures or missed text before sending.",
   "mediaImage.prepareFailed": "The protected image is unavailable. Prepare the image again before sending.",
   "mediaImage.policyUnavailable": "The privacy policy is unavailable. The image was not sent.",
   "mediaImage.editRegions": "Mask selected areas",
@@ -50,12 +49,8 @@
   "mediaImage.regionDescription": "Area {{index}}: X {{x}}, Y {{y}}, width {{width}}, height {{height}} pixels.",
   "mediaImage.removeRegion": "Remove selected area {{index}}",
   "a11y.skipToComposer": "Skip to the message box",
-  "agent.mailbox": "Agent mailbox",
-  "agent.taskPool": "Task pool",
-  "agent.title": "Agents",
   "app.title": "Ruyi Workbench",
   "ask.answerAll": "Answer every question to continue",
-  "ask.cancelled": "(Cancelled by user, no answer)",
   "ask.chooseMany": "Choose any",
   "ask.chooseOne": "Choose one",
   "ask.introDetail": "Asked by {{engine}}; your response goes directly back to the current task",
@@ -124,12 +119,9 @@
   "capability.desktopMcp": "Desktop MCP",
   "capability.engine.label": "Engine",
   "capability.engine.providerNative": "Provider (native)",
-  "capability.gapCount.one": "{{count}} gap",
-  "capability.gapCount.other": "{{count}} gaps",
   "capability.localTools": "Local tools",
   "capability.matrix": "Capability matrix",
   "capability.missing": "Missing",
-  "capability.missingBuiltinSearch": "Missing (built-in search will be used)",
   "capability.network.label": "Network",
   "capability.network.offline": "Offline",
   "capability.network.online": "Online",
@@ -140,7 +132,6 @@
   "capability.optionalModules": "Optional modules",
   "capability.projectSearch": "Project search",
   "capability.reasoningModel": "Reasoning model",
-  "capability.ripgrep": "ripgrep search",
   "capability.ripgrepAccelerated": "ripgrep accelerated",
   "capability.builtinSearch": "Built-in search",
   "capability.supported": "Supported",
@@ -240,9 +231,6 @@
   "chat.attachRemoveAria": "Remove attachment",
   "chat.attachCancelAria": "Cancel upload of {{name}}",
   "chat.attachmentUploading": "Uploading…",
-  "chat.codeCopied": "Code copied",
-  "chat.copyCode": "Copy",
-  "chat.diffExpand": "Expand all ({{total}} lines)",
   "chat.editResend": "Edit & resend",
   "chat.editResendKeepDraft": "The composer already has an unsent draft — send or clear it first, then edit & resend",
   "chat.expandAll": "Expand all",
@@ -269,7 +257,6 @@
   "chat.retry": "Retry",
   "chat.retryWaitTurn": "A turn is still running in this thread — wait for it to finish (or stop it) before retrying",
   "chat.rewind": "Rewind",
-  "chat.rewindBtn": "⏪ Rewind to here",
   "chat.rewindConfirm.one": "Go back before this message? The {{turns}} turn after will be deleted.",
   "chat.rewindConfirm.other": "Go back before this message? The {{turns}} turns after will be deleted.",
   "chat.rewindFileCheck": " Also revert file changes from these turns ({{fileCount}} files)",
@@ -282,7 +269,6 @@
   "chat.rewindToastLost.one": " · {{count}} file could not be fully restored",
   "chat.rewindToastLost.other": " · {{count}} files could not be fully restored",
   "chat.rewinding": "Rewinding…",
-  "chat.saveMemoryBtn": "Save as memory",
   "chat.send": "Send",
   "chat.steer": "Steer",
   "chat.agentWake.one": "{{n}} background task finished — the Workbench woke this conversation so the model can pick up the result",
@@ -294,7 +280,6 @@
   "chat.stopTooLate": "That was a moment too late, it has already started. Press Stop again.",
   "chat.buttonNotSentElsewhere": "The message to “{{title}}” was not sent. {{reason}}",
   "chat.notSentElsewhere": "Your message to “{{title}}” was not sent and is kept in its message box. {{reason}}",
-  "chat.steerCancel": "Cancel",
   "chat.steerCancelAria": "Cancel this steer",
   "chat.steerClearAll": "Clear all",
   "chat.steerEnable": "Enable steer",
@@ -313,36 +298,21 @@
   "chat.steerDelivery.interrupt": "Apply now (interrupt current tool)",
   "chat.steerInjectedBadge": "✓ Injected",
   "chat.steerInjectedTitle": "Injected",
-  "chat.steerQueueEmpty": "Queue empty",
   "chat.steerQueueTitle": "Steer queue",
-  "chat.steerQueuedHint": "Steer queue: {{n}} (applied next step)",
-  "chat.stopGenerating": "Stop generating",
-  "chat.thinking": "Thinking",
   "chat.thinkingLive": "Thinking…",
-  "chat.thinkingWithCount": "Thinking · {{n}} chars",
-  "chat.toolDetail": "Details",
   "chat.toolImage.collapse": "Collapse",
   "chat.toolImage.expand": "Expand",
   "chat.toolImage.openInSidebar": "Preview in sidebar",
-  "chat.toolWaiting": "(Awaiting result)",
-  "chat.turnStoppedNote": "Stopped",
-  "chat.usageTurns.one": "{{count}} turn",
-  "chat.usageTurns.other": "{{count}} turns",
   "chat.waitCurrentTurn": "Wait for the current turn to finish first",
-  "common.add": "Add",
   "common.apply": "Apply",
-  "common.back": "Back",
   "common.cancel": "Cancel",
   "common.listSeparator": ", ",
   "common.close": "Close",
   "common.confirm": "Confirm",
-  "common.continue": "Continue",
   "common.copied": "Copied",
   "common.copy": "Copy",
-  "common.create": "Create",
   "common.delete": "Delete",
   "common.edit": "Edit",
-  "common.error": "Error",
   "common.loading": "Loading…",
   "common.more": "More",
   "common.no": "No",
@@ -351,16 +321,12 @@
   "common.clear": "Clear",
   "common.refresh": "Refresh",
   "common.remove": "Remove",
-  "common.retry": "Retry",
   "common.save": "Save",
   "common.saved": "Saved",
-  "common.search": "Search",
   "common.stop": "Stop",
   "common.unknown": "Unknown",
   "common.unknownError": "Unknown error",
   "common.yes": "Yes",
-  "compact.btn": "⏳ Compacting…",
-  "compact.indicator": "Compacting context - this may take ten seconds or more",
   "composer.agentTeam.active": "Agent team · next turn",
   "composer.agentTeam.activeTitle": "Enabled: the next message must call agent orchestration (orchestrate_agents), then this turns off automatically",
   "composer.agentTeam.label": "Agent team",
@@ -369,28 +335,19 @@
   "composer.attachFile": "Attach file",
   "composer.compactContext": "Compact context",
   "ctx.pop.hint": "This endpoint did not report a real context limit. The numbers below are guessed by model name and may be inaccurate. Click a limit value to lock it (only affects the current model).",
-  "ctx.pop.model": "Current model: {{model}} · Limit source: {{src}}",
-  "ctx.pop.placeholder": "Custom limit (Enter to apply)",
   "ctx.pop.usage": "Used {{used}} / limit {{limit}} · {{pct}}%",
   "ctx.pop.cacheRead": "Cache reads across {{calls}} reporting calls this turn · {{read}} / {{input}} ({{pct}}%)",
   "ctx.pop.usageUnknown": "Limit {{limit}} (no usage data yet)",
-  "ctx.sourceLabel.configFixed": "Config fixed",
   "ctx.sourceLabel.guessed": "Guessed by name",
-  "ctx.sourceLabel.manualLock": "Manual lock",
   "ctx.sourceLabel.probe": "API probe",
   "ctx.tooltip.srcAuto": "Limit source: {{src}}",
   "ctx.tooltip.srcGuessed": "(This endpoint did not report a real limit; numbers below are guessed by model name and may be inaccurate. Click a limit to lock the actual value.)",
   "ctx.tooltip.summary": "Context ≈ {{n}} / limit {{win}} tokens",
   "ctx.tooltip.usageLine": "Input {{input}} · Cache read {{cacheRead}} · Cache write {{cacheWrite}} · Output {{output}}",
-  "doctor.version": "Version",
   "emptyState.configureClaude": "Configure Agent CLI path",
   "emptyState.configureProviderKey": "Configure a key for {{provider}}",
   "emptyState.currentEngine": "Current engine: {{engine}} · {{model}}",
   "emptyState.description": "Just say it, or drop files here.",
-  "emptyState.starter.projectSummary": "Read this project and summarize its structure",
-  "emptyState.starter.reviewChanges": "Review uncommitted changes",
-  "emptyState.starter.unitTests": "Write unit tests for this code",
-  "emptyState.starter.windowsStartup": "Fix the Windows startup issue",
   "emptyState.title": "What do you want to do?",
   "error.api.actionUnknown": "The requested action is invalid.",
   "error.api.agentRunRequired": "Provide both the thread and workflow-run identifiers",
@@ -553,7 +510,6 @@
   "help.doc.tocEmpty": "This manual has no section headings.",
   "help.doc.truncated": "The manual is long; only the first part is shown here.",
   "help.doc.unknown": "No such document.",
-  "help.logs.copyAll": "Copy all",
   "help.logs.empty": "This log file is empty so far.",
   "help.logs.fileLabel": "{{file}} · last {{count}} lines",
   "help.logs.hint": "This is Ruyi's own runtime log. If something goes wrong, copy the whole thing and send it to whoever supports you.",
@@ -579,8 +535,6 @@
   "help.tabHelp": "How does this page work?",
   "help.thisHelp": "This help",
   "help.title": "Keyboard shortcuts",
-  "mcp.copyOk": "Copied ✓",
-  "mcp.missing.title": "Missing MCP manifest",
   "memory.check.disabled": "Memory is off for this thread",
   "memory.check.done": "Checked {{candidates}} candidates, matched {{matches}} (project {{project}} / global {{global}})",
   "memory.check.fill": "; default rules added: {{fill}}",
@@ -721,8 +675,6 @@
   "mission.stop.success": "Automatic progress stopped",
   "mission.waitingConfirmation": "Waiting for your confirmation",
   "modal.discardConfirm": "You have unsaved changes. Close and discard them?",
-  "modelMenu.chipTitle": "{{engine}} · {{model}} (click to switch engine/model)",
-  "modelMenu.chipTitleWithEffort": "{{engine}} · {{model}} · thinking effort: {{effort}} (click to switch)",
   "modelMenu.deleteCustomModel": "Remove this custom model from the list",
   "modelMenu.deleteEndpointModel": "Remove this model from this provider's list (refreshing won't bring it back)",
   "modelMenu.deleteFailed": "Could not remove model: {{error}}",
@@ -730,12 +682,8 @@
   "modelMenu.effortChangedNextTurn": "Thinking effort: {{effort}} (takes effect next turn)",
   "modelMenu.effortRebillHint": "Changing the effort in the middle of a thread makes some providers charge the earlier messages at full price once more.",
   "modelMenu.manageProviders": "Manage providers",
-  "modelMenu.modelWithEffort": "{{model}} · thinking {{effort}}",
-  "modelMenu.modelCount.one": "{{count}} model",
-  "modelMenu.modelCount.other": "{{count}} models",
   "modelMenu.modelDeleted": "Removed custom model {{model}}",
   "modelMenu.modelRemoved": "Removed {{model}} from the model list",
-  "modelMenu.noModelsHint": "(Test the connection in Settings → Models & Services → Model providers first)",
   "modelMenu.noProtocolEndpoint": "To use {{model}}, add or refresh that model on a {{protocol}} provider in Settings → Models & Services.",
   "modelMenu.refreshFailed": "Could not refresh model list: {{error}}",
   "modelMenu.refreshModels": "Refresh model list",
@@ -745,14 +693,10 @@
   "modelMenu.refreshUnchanged": "Model list unchanged",
   "modelMenu.selectionChanged": "Engine/model: {{engine}} · {{model}}",
   "modelMenu.selectionChangedNextTurn": "Engine/model: {{engine}} · {{model}} (takes effect next turn)",
-  "modelMenu.switchesEngine": "Selecting switches engine",
   "modelMenu.thinkingEffort": "Thinking effort",
-  "modelMenu.unselected": "No model selected",
-  "navigation.collapseSidebar": "Collapse sidebar",
   "navigation.conversation": "Conversation",
   "navigation.crew": "Crew",
   "navigation.doctor": "Diagnostics",
-  "navigation.expandSidebar": "Expand sidebar",
   "navigation.help": "Help and shortcuts",
   "navigation.settings": "Settings",
   "navigation.shortcuts": "Keyboard shortcuts",
@@ -775,9 +719,7 @@
   "onboarding.engine.configureKey.action": "Configure API key",
   "onboarding.engine.configureKey.description": "Enter your model service API address and key to get started in minutes.",
   "onboarding.engine.configureKey.title": "Configure an API key to get started",
-  "onboarding.engine.notReady": "Configure an AI engine first",
   "onboarding.engine.providerFallback": "Provider",
-  "onboarding.engine.ready": "AI engine is ready",
   "onboarding.engine.readyWithName": "AI engine is ready: {{name}}",
   "onboarding.title": "Welcome to Ruyi Workbench",
   "onboarding.wizard.back": "Back",
@@ -908,14 +850,12 @@
   "onboarding.wizard.workspace.title": "Choose a working folder",
   "palette.compactContext": "Compact context",
   "palette.current": "Current",
-  "palette.dataDirectoryUnknown": "Data directory is unknown",
   "palette.defaultModel": "Default",
   "palette.engine": "Engine → {{engine}} · {{model}}",
   "palette.exportHtml": "Export thread · HTML",
   "palette.exportJson": "Export thread · JSON",
   "palette.exportMarkdown": "Export thread · Markdown",
   "palette.importJson": "Import thread (JSON)",
-  "palette.mcpInspector": "MCP tool inspector",
   "palette.memories": "Workbench memories (across threads)",
   "palette.newSession": "New thread",
   "palette.openDataDirectory": "Open data directory",
@@ -924,7 +864,6 @@
   "palette.placeholder": "Go to a thread, or find an action",
   "palette.refreshDiagnostics": "Refresh diagnostics",
   "palette.saveInputAsTemplate": "Save current input as template",
-  "palette.session": "Thread → {{title}}",
   "palette.skills": "Skills library (skills / commands / playbooks)",
   "palette.stopCurrentTurn": "Stop current turn",
   "palette.template": "Template → {{name}}",
@@ -932,7 +871,6 @@
   "palette.toggleTheme": "Toggle theme",
   "permission.activeCount": "{{count}} active grants",
   "permission.allow": "Allow",
-  "permission.allowNetwork": "Allow network access",
   "permission.allowPersistent": "Do not ask again in any thread",
   "permission.allowSession": "Do not ask again for this in this thread",
   "permission.request.gone": "This request is no longer waiting (it timed out and was denied, or was handled elsewhere).",
@@ -942,7 +880,6 @@
   "permission.duration.hours": "{{hours}} h {{minutes}} min",
   "permission.duration.minutes": "{{minutes}} min",
   "permission.edit": "Edit",
-  "permission.everyStep": "Ask every time",
   "permission.execute": "Run",
   "permission.execution.required": "Add at least one allowed command prefix for an execution grant",
   "permission.executionWarning": "High risk: you are granting unattended command execution.\nTool: {{tool}}\nAllowed command prefixes: {{commands}}\nNetwork: {{network}}\nUses: {{uses}}\n\nCommands outside this scope will still require confirmation. Issue this grant?",
@@ -950,30 +887,10 @@
   "permission.grantIssued": "Grant issued",
   "permission.grantIssuedWithDrops": "Grant issued ({{count}} entries dropped)",
   "permission.grantRevoked": "Grant revoked",
-  "permission.mode": "Permission mode",
-  "permission.mode.acceptEdits.description": "File edits run automatically; sensitive actions such as commands still require approval.",
-  "permission.mode.acceptEdits.option": "Accept edits",
   "permission.mode.acceptEdits.short": "Edit files without asking",
-  "permission.mode.auto.activated": "Switched to Smart auto mode",
-  "permission.mode.auto.confirm": "Switch to “Smart auto” mode? AI will assess risk and run low-risk actions automatically. Continue?",
-  "permission.mode.auto.description": "AI assesses risk; low-risk actions run automatically while high-risk actions still ask.",
-  "permission.mode.auto.option": "Smart auto",
   "permission.mode.auto.short": "Smart auto",
-  "permission.mode.bypass.activated": "⚠ Switched to Skip permissions mode",
-  "permission.mode.bypass.confirm": "Switch to “Skip permissions” mode? The model can edit files and run commands without confirmation. Continue?",
-  "permission.mode.bypass.description": "Do not ask again (warning mode).",
-  "permission.mode.bypass.option": "⚠ Skip permissions",
-  "permission.mode.bypass.short": "Fully automatic",
-  "permission.mode.chipTitle": "Security / permissions: {{mode}} (click to configure)",
-  "permission.mode.default.description": "Ask for your approval before every action; safest option.",
-  "permission.mode.default.option": "Ask every time",
   "permission.mode.default.short": "Ask me every step",
-  "permission.mode.footer": "File changes have checkpoints; review and revert them in Activity.",
-  "permission.mode.initialChipTitle": "Security / permissions (click to configure)",
-  "permission.mode.plan.description": "AI presents a complete plan for approval before it runs.",
-  "permission.mode.plan.option": "Plan mode",
   "permission.mode.plan.short": "Plan only",
-  "permission.mode.title": "Security / permission mode",
   "permission.network": "Network",
   "permission.notRevertible": "⚠ This action cannot be reverted automatically. Review before continuing.",
   "permission.preview.commands": "Allowed command prefixes: {{commands}}",
@@ -984,7 +901,6 @@
   "permission.preview.truncated": " (count truncated)",
   "permission.read": "Read",
   "permission.remaining": "{{duration}} remaining",
-  "permission.request.cancelled": "Cancelled by user",
   "permission.request.denied": "Denied by user",
   "permission.request.title": "Needs your OK",
   "permission.revertible": "✓ This action can be reverted with one click",
@@ -1010,7 +926,6 @@
   "permission.plain.techDetails": "Technical details",
   "permission.revoke": "Revoke",
   "permission.revoke.failed": "Could not revoke: {{reason}}",
-  "permission.revokeAll": "Revoke all grants",
   "permission.revokeAll.confirm": "Revoke all grants for this thread? A call already in progress is not affected; future calls will ask again.",
   "permission.revokeAll.success": "Revoked {{count}} grants",
   "permission.scope.run": "This run",
@@ -1097,7 +1012,6 @@
   "provider.deleteConfirm": "Delete Provider “{{name}}”? Its API key will also be removed.",
   "provider.displayNamePlaceholder": "Display name",
   "provider.empty": "No providers configured. Add one from a template below (Custom, or local Ollama / LM Studio), then enter its address and API key.",
-  "provider.engineModel": "Engine and model",
   "provider.model": "Default model",
   "provider.manualModels": "Manual model IDs (one per line)",
   "provider.manualModelsPlaceholder": "model-id-1\nmodel-id-2",
@@ -1176,18 +1090,12 @@
   "session.delete": "Delete",
   "session.delete.confirm": "Delete this thread?",
   "session.delete.failed": "Could not delete the thread: {{reason}}",
-  "session.empty": "No threads yet. Select New thread to begin.",
-  "session.messageCount.one": "{{count}} message",
-  "session.messageCount.other": "{{count}} messages",
   "session.new": "New thread",
   "session.untitled": "Untitled thread",
   "session.meta.folder": "Working in “{{name}}”",
   "session.noMatch": "No matching threads",
   "session.pin": "Pin",
-  "session.pinned": "Pinned",
   "session.rename": "Rename",
-  "session.rename.placeholder": "Thread name",
-  "session.running": "Running",
   "session.search": "Search threads",
   "session.searchCoverage": "Indexed {{indexed}} of {{total}} threads.",
   "session.searchProgressUnavailable": "Search timed out and paused. Use Continue search to resume.",
@@ -1229,10 +1137,8 @@
   "settings.advanced.agentAutoWake.hint": "When the model hands work to background agents, commands or components (motion, voice) and ends its turn, the Workbench starts a new turn once they finish so the model can continue with the results. Off: results are delivered with your next message.",
   "settings.advanced.subagentPreferredModel": "Sub-agent model",
   "settings.advanced.subagentPreferredModel.automatic": "Auto (role or main model)",
-  "settings.advanced.subagentPreferredModel.hint": "Default model id for subagents; empty = fall back to role / tier / main model.",
   "settings.advanced.subagentPreferredProvider": "Sub-agent provider",
   "settings.advanced.subagentPreferredProvider.followPrimary": "Follow the main model",
-  "settings.advanced.subagentPreferredProvider.hint": "Default Provider id for agent nodes (orchestrate_agents / workflows, cross-provider); empty = main provider. For hard tasks the model may pick another model under the same provider (e.g. Pro) via the node model field.",
   "settings.advanced.toolLoadingAuto": "Adaptive (recommended)",
   "settings.advanced.toolLoadingFull": "Always load all (compatibility)",
   "settings.advanced.toolLoadingMode": "Tool prompt loading",
@@ -1291,7 +1197,6 @@
   "settings.asrFix.followMain": "Follow the main model ({{name}})",
   "settings.asrFix.noMain": "main model is not an OpenAI-compatible endpoint, fixing unavailable",
   "settings.asrFix.gotoAssign": "Choose the fixing model…",
-  "settings.asrFix.defaultModel": "This provider's default model{{name}}",
   "settings.asrFix.hint.both": "Now: each finished sentence is re-listened by {{audio}}, then {{llm}} merges the two versions. Model thinking is disabled and the transcript is treated as data (instruction-like speech is never executed).",
   "settings.asrFix.hint.audio": "Now: each finished sentence is re-listened by {{audio}}.",
   "settings.asrFix.hint.llm": "Now: each finished sentence is text-corrected by {{llm}} (about half a second, no GPU).",
@@ -1364,7 +1269,6 @@
   "settings.chatEngine": "Conversation engine",
   "settings.agentCli.tab": "Agent CLI",
   "settings.agentCli.current": "Settings for the command-line engine ({{name}}) itself. Which command-line engine to use is chosen under Model assignment.",
-  "settings.agentCli.driver": "Agent CLI driver",
   "settings.newThreadEngine": "Default engine for new threads",
   "settings.newThreadEngine.last": "The last one you used",
   "settings.newThreadEngine.global": "Follow the global setting",
@@ -1414,7 +1318,6 @@
   "settings.doctor.retentionPolicy": "Retention policy",
   "settings.doctor.savePolicy": "Save policy",
   "settings.doctor.storageDescription": "Clean expired logs, completed workflow archives, and unreferenced engine transcripts according to the retention policy. Checkpoints use a separate automatic limit.",
-  "settings.doctor.storageHint": "Disk usage, retention, and runtime metrics",
   "settings.doctor.storageTitle": "Storage and performance",
   "settings.doctor.storageUsage": "Storage usage",
   "settings.doctor.transcriptDays": "Keep engine transcripts for days (0 = keep)",
@@ -1426,9 +1329,6 @@
   "settings.endpointBaseUrl": "Endpoint base URL (leave blank to use ANTHROPIC_BASE_URL)",
   "settings.engineMode.interactive": "interactive (can request answers and permissions)",
   "settings.engineMode.legacy": "legacy (stable, one-way)",
-  "settings.externalMcpServer": "External MCP server",
-  "settings.externalMcpServer.hint": "Import an external MCP server from a folder that contains a ruyi-mcp.json manifest.",
-  "settings.externalMcpServer.import": "📁 Add MCP from folder",
   "settings.extraArgs": "Additional CLI arguments (one per line)",
   "settings.extraModels": "Custom models (one per line; use id or id|display name)",
   "settings.extraModelsPlaceholder": "model-id|Display name\nmy-internal-model",
@@ -1436,9 +1336,6 @@
   "settings.fold.interface": "Interface & Language",
   "settings.fold.reminders": "Reminders",
   "settings.fold.other": "Other",
-  "settings.fold.engine": "Main model",
-  "settings.mainEngine.provider": "Main endpoint and model",
-  "settings.mainEngine.cli": "Agent CLI ({{name}}, compatibility)",
   "settings.mainEngine.defaultModel": "{{name}}'s own default model",
   "settings.mainEngine.hintLast": "This is the global default: new threads start on whatever you used last, and on this when there is no record yet; anything that does not pick its own model uses it too. Switching at the top of a thread only affects that thread. Threads opened by the steward always use a model provider, never an Agent CLI.",
   "settings.mainEngine.hintGlobal": "This is the global default: every new thread starts on it. Switching at the top of a thread only affects that thread. Threads opened by the steward always use a model provider, never an Agent CLI.",
@@ -1647,7 +1544,6 @@
   "settings.outputStyle.detailed": "Detailed (default)",
   "settings.partialStreaming": "Live streaming (--include-partial-messages)",
   "settings.permissionBridge": "Bridge permission prompts (--permission-prompt-tool; requires a mode other than Fully automatic)",
-  "settings.permissions": "Safety and permissions",
   "settings.preset": "Preset",
   "settings.pricing.hint": "If the endpoint above is a third-party Coding Plan, these prices are only for cost estimates when the backend supports them. By default, plan usage shows token consumption only; subscription billing is not pay-as-you-go spending, so do not treat it as actual cost.",
   "settings.pricing.input": "Input price (per million tokens, optional)",
@@ -1661,7 +1557,6 @@
   "settings.providers.clean": "Save here after editing the cards; every other setting saves instantly.",
   "settings.providers.saved": "Providers saved",
   "settings.providers.hint": "Endpoints, keys and model lists for each provider. Which model does what is chosen under Model assignment. Keys are stored only in local config.json.",
-  "settings.resumeClaude": "Automatically resume Claude sessions",
   "settings.resumeAgentCli": "Automatically resume Agent CLI sessions",
   "settings.saveHint": "Ordinary settings save immediately. Provider and privacy settings require their own Save buttons.",
   "settings.search.bing": "Bing Search API",
@@ -1790,9 +1685,7 @@
   "skills.button.title": "Skills library: enable skills / commands / playbooks (/)",
   "skills.details": "View guide",
   "skills.empty": "No skills or commands found. Place SKILL.md files in the data-directory skills/ folder or project .ruyi/skills/ folder.",
-  "skills.enable": "Enable",
   "skills.enableForSession": "Enable for this thread",
-  "skills.enabled": "Enabled",
   "skills.enabledForSession": "Enabled for this thread",
   "skills.group.commands": "Commands",
   "skills.group.commandsDescription": "Actions triggered with slash commands",
@@ -1897,7 +1790,6 @@
   "skills.toast.deleted": "Deleted skill: {{name}}",
   "skills.toast.deleteFailed": "Could not delete skill: {{reason}}",
   "skills.delete": "Delete",
-  "skills.delete.onlyUser": "Only user skills can be deleted",
   "skills.deleteConfirm.title": "Delete skill",
   "skills.deleteConfirm.body": "This permanently deletes the skill \"{{name}}\" and its directory. This cannot be undone. Click \"Delete permanently\", then click again to execute.",
   "skills.deleteConfirm.idLabel": "Skill id",
@@ -1907,7 +1799,6 @@
   "skills.unavailable": "Unavailable",
   "skills.unavailableReason": "This skill is no longer in the registry (it may have been deleted or become hidden after the workspace changed).",
   "skills.viewTemplate": "View template",
-  "status.claudeMissing": "Claude CLI was not found (configure it in Settings).",
   "status.agentCliMissing": "{{engine}} was not found (configure it under Agent CLI in Settings).",
   "status.connecting": "Connecting to local service…",
   "startNotice.portFallback": "Now using port {{actual}} because {{requested}} is taken by another program or reserved by Windows.",
@@ -1973,13 +1864,10 @@
   "toast.compactWaitTurn": "Wait for the current turn to finish before compacting",
   "toast.connectFail": "Cannot reach the local service — click \"Retry connection\"",
   "toast.copied": "Copied",
-  "toast.copyCode": "Code copied",
   "toast.copyFail": "Copy failed — select the text and copy manually",
-  "toast.createFail": "Create failed: {{p1}}",
   "toast.deleteFail": "Delete failed: {{p1}}",
   "toast.draftFail": "Draft failed: {{p1}}",
   "toast.dragPathLost": "Could not locate \"{{p1}}\" — drag & drop cannot restore deep paths. Paste the full path instead.",
-  "toast.endFail": "End failed: {{p1}}",
   "toast.error": "Error: {{p1}}",
   "toast.failoverSwitched": "Switched to failover endpoint {{p1}}",
   "toast.fileTooLarge": "{{p1}} is too large (>90MB)",
@@ -2024,8 +1912,6 @@
   "toast.saveFail": "Save failed: {{p1}}",
   "toast.sessionEndedNoAnswer": "Thread ended; cannot answer",
   "toast.sessionImported": "Thread imported",
-  "toast.shellCreated": "Shell created: {{p1}}",
-  "toast.shellEnded": "Shell ended",
   "toast.steerFail": "Steer failed: {{p1}}",
   "toast.steerInjected": "Steer injected (immediate)",
   "toast.steerQueued": "Steer queued (applied next step)",
@@ -2069,22 +1955,14 @@
   "tool.activity": "Activity",
   "tool.askRuyiForFiles": "Need to find content or read a file? Ask Ruyi in conversation and it will choose the right tool automatically.",
   "tool.closePanel": "Close workspace",
-  "tool.debug": "Debug",
-  "tool.desktop": "Desktop",
-  "tool.developer": "Developer",
   "tool.files": "Files",
   "tool.group.completed.one": "Completed {{count}} tool call",
   "tool.group.completed.other": "Completed {{count}} tool calls",
   "tool.group.count.one": "{{count}} tool call",
   "tool.group.count.other": "{{count}} tool calls",
-  "tool.read": "Read",
-  "tool.readFile": "Read file",
   "tool.revertibleChanges": "Revertible file changes",
   "tool.revertibleChanges.hint": "Files written by AI file tools or desktop control appear here. Use the Changes in this turn card in the conversation to revert an entire turn.",
-  "tool.searchProject": "Search project",
-  "tool.searchText": "Search text",
   "tool.sessionArtifacts": "Artifacts from this thread",
-  "tool.terminal": "Terminal",
   "tool.workspace": "Workspace",
   "tool.workspaceFolder": "Workspace folder",
   "tool.workspaceFolder.hint": "Select a file for a safe preview",
@@ -3654,10 +3532,8 @@
   "hl.draftBusy": "The composer is busy. Try again shortly.",
   "hl.unavailable": "The project is unavailable. Refresh to try again.",
   "hl.denied": "This thread cannot access these records.",
-  "hl.disabled": "HyperLink is unavailable. Check privacy mode and Toolbox discovery.",
   "hl.protected": "Plaintext history is unavailable while work data is protected.",
   "hl.conflict": "The timeline has just changed. Open it again before choosing.",
-  "hl.damaged": "This revision cannot be read. Check the original job.",
   "hl.missing": "This record is unavailable in the current project.",
   "hl.stale": "Files changed or went missing. Verify them before reuse.",
   "hl.prevPage": "Previous",
@@ -4144,11 +4020,9 @@
   "tools.verb.web_fetch": "Read web page",
   "tools.verb.web_search": "Search the web",
   "tools.verb.workbench_self_status": "Workbench status",
-  "usage.budget": "Budget",
   "usage.budget.over": "This month (this currency only): about {{spent}} / budget {{budget}}, over by about {{over}} (estimate)",
   "usage.budget.progress": "Monthly budget (this currency only): about {{spent}} / {{budget}} · {{percent}}% (estimate)",
   "usage.budget.unlimited": "This month: about {{spent}} (no budget cap)",
-  "usage.context": "Context usage",
   "usage.cost.estimate": "Estimated cost",
   "usage.cost.prefix": "about ",
   "usage.cost.unavailable": "No cost estimate (unit prices are not configured, or usage is subscription-billed)",
@@ -4188,11 +4062,8 @@
   "workflow.budget.loop": "Loop",
   "workflow.budget.noProgress": "No progress {{n}}",
   "workflow.canvas.layerTag": "Layer {{L}}",
-  "workflow.connectionLost": "⚠ Connection lost, canvas data may not be current",
   "workflow.deleteRecord": "Delete record",
   "workflow.deleteRecordAria": "Delete this workflow-run record",
-  "workflow.detail.budgetIter": "Iter",
-  "workflow.detail.budgetLoop": "Loop",
   "workflow.detail.gateLabel": "Quality gate",
   "workflow.detail.placeholder": "Click a node on the canvas to view its model, progress, gate verdict, and actions.",
   "workflow.detail.status": "Status",
@@ -4260,7 +4131,6 @@
   "workflow.empty.title": "No Agent workflows in this thread",
   "workflow.isolation.apply": "Merge into the project",
   "workflow.isolation.applyAria": "Merge the changes of node {{node}} into the project",
-  "workflow.loadFailed": "Load failed: {{err}}",
   "workflow.mail.delivered": "Delivered · {{time}}",
   "workflow.mail.dropped": "Dropped",
   "workflow.mail.empty": "No inter-agent messages yet. Sub-agents can talk via send_to_agent; they will be listed here.",
@@ -4375,9 +4245,6 @@
   "workflow.source.builtin": "Built-in",
   "workflow.source.personal": "Personal",
   "workflow.source.project": "Project",
-  "workflow.stall.idle": "Possible stall: the workflow made no progress for too long and was stopped.",
-  "workflow.stall.persistence": "Progress persistence is failing. The current progress may not be recoverable; check disk space or antivirus locks.",
-  "workflow.stall.waiting": "Possible stall: {{count}} nodes are waiting for resources.",
   "workflow.start": "Start workflow",
   "workflow.start.failed": "Could not start workflow: {{reason}}",
   "workflow.started": "Workflow started: {{title}}",
@@ -4402,14 +4269,11 @@
   "workflow.usage.tokens": "Tokens",
   "workflow.usage.viewDashboard": "View usage dashboard →",
   "workflow.usage.viewDashboardAria": "Navigate to usage dashboard in right panel",
-  "workflow.view": "View",
   "workflow.viewError": "View error",
   "workflow.viewErrorAria": "View the error for node {{nodeId}}",
-  "workflow.viewStalled": "Focus the stalled node",
   "workspace.browse": "Browse folders",
   "workspace.browseHint": "Opens the Windows folder window — paste or type a path in its address bar",
   "workspace.chooseTitle": "Choose workspace",
-  "workspace.confirmDefault": " Also set as default workspace",
   "workspace.currentBadge": "Current",
   "workspace.favorites": "Favorite workspaces",
   "workspace.favorites.down": "Move down (lower priority)",
@@ -4417,11 +4281,9 @@
   "workspace.favorites.hint": "Click to switch; the buttons at the end of a row reorder it (higher = preferred) or make it the default",
   "workspace.favorites.promote": "Make default workspace (move to top)",
   "workspace.favorites.up": "Move up (higher priority)",
-  "workspace.name": "Workspace",
   "workspace.pastePath": "or paste a folder path",
   "workspace.pastePlaceholder": "e.g. D:\\Projects\\site",
   "workspace.pathAbsoluteRequired": "Enter a complete absolute path, for example C:\\Users\\me\\project",
-  "workspace.pathPlaceholder": "Enter an absolute path, for example C:\\Users\\me\\project",
   "workspace.pathRequired": "Enter a folder path",
   "workspace.picker.failed": "Could not open folder picker: {{reason}}",
   "workspace.picker.opening": "Opening folder picker…",
@@ -4452,13 +4314,6 @@
   "bootFailure.reconnectingStatus": "Reconnecting (attempt {{n}})…",
   "bootFailure.diagHint": "Full diagnostics stay visible locally. Copying includes only safe steps and status, omitting raw errors, paths and stacks.",
   "bootFailure.diagButton": "Show diagnostics",
-  "bootFailure.reason.portOccupied": "Port occupied",
-  "bootFailure.reason.portOccupiedDesc": "Another program is using port {{port}}",
-  "bootFailure.reason.serverNotStarted": "Service not started",
-  "bootFailure.reason.serverNotStartedDesc": "node server.js is not running",
-  "bootFailure.reason.securityBlock": "Blocked by security software",
-  "bootFailure.reason.securityBlockDesc": "Firewall/security software blocked the connection",
-  "bootFailure.reason.offlineStatus": "Cannot connect to local service",
   "bootFailure.stepTitle": "The local service is up, but one startup step failed",
   "bootFailure.stepLead": "Something failed while the interface was loading. This is not a connection problem, so there is no need to check ports or firewalls. Click “Reload” — that usually fixes it; if not, open the diagnostics and send the raw text to the developer.",
   "bootFailure.stepRetry": "Reload",
@@ -4583,28 +4438,13 @@
   "status.stopped": "Stopped",
   "chat.noTextOutput": "(No text output)",
   "chat.toolResultMissing": "The turn ended before this tool result arrived. Refresh the thread to verify the final record.",
-  "chat.inputPlaceholder": "Type a response",
-  "chat.submit": "Submit",
-  "chat.userCancelled": "(User cancelled, nothing selected)",
-  "chat.sending": "Sending…",
   "chat.startFailed": "Start Failed",
-  "common.view": "View",
-  "common.end": "End",
   "common.run": "Run",
-  "common.collapse": "Collapse",
   "common.version": "Version",
   "common.default": "Default",
-  "common.modify": "Modify",
-  "common.write": "Write",
-  "common.move": "Move",
   "common.compress": "Compress",
-  "common.extract": "Extract",
-  "common.download": "Download",
   "common.other": "Other",
   "common.planned": "Planned",
-  "status.runningShort": "Running",
-  "status.ended": "Ended",
-  "common.createFailed": "Create Failed",
   "common.saving": "Saving…",
   "common.gotIt": "Got It",
   "common.drafting": "Drafting…",
@@ -4695,7 +4535,6 @@
   "workflow.invalidFields": "Inspector has invalid fields, fix before saving",
   "workflow.saveFailed": "Save Failed",
   "workflow.injectFailed": "Inject Failed",
-  "workflow.injectDelayed": "Delayed injection recorded, takes effect downstream after node ends",
   "workflow.injectImmediate": "Injected, takes effect before next call",
   "workflow.injectQueued": "Queued, delivered when node starts (discarded if node is skipped/blocked)",
   "workflow.tabTitle": "Workflow",
@@ -4743,14 +4582,6 @@
   "memory.migrateResult.conflicts": "{{count}} skipped (conflict)",
   "memory.migrateResult.failed": "{{count}} failed",
   "memory.migrateResult.separator": ", ",
-  "tools.generateWord": "Generate Word",
-  "tools.generateExcel": "Generate Excel",
-  "tools.exportPdf": "Export PDF",
-  "tools.beautifyExcel": "Beautify Excel",
-  "tools.excelChart": "Excel Chart",
-  "tools.generatePpt": "Generate PPT",
-  "tools.createChart": "Create Chart",
-  "tools.resizeImage": "Resize Image",
   "common.aboutPrefix": "~ ",
   "status.failed": "✗ Failed",
   "ctx.auto": "Auto",
@@ -4819,9 +4650,6 @@
   "workflow.nativeClaude.failed": "Native child Agent failed",
   "workflow.nativeClaude.interrupted": "Claude CLI ended before a complete child result was received",
   "workflow.nativeClaude.readOnly": "This is a read-only observation of Claude CLI native Agents; Ruyi cannot inspect, steer, or retry their internal steps.",
-  "mcp.needOnline": "Requires online (currently offline)",
-  "mcp.needDesktop": "Requires desktop control (ai-computer-control not detected)",
-  "mcp.needVision": "Requires vision model (current engine doesn't support vision)",
   "role.openaiModel": "OpenAI Model",
   "role.claudeModel": "Claude Model",
   "role.inheritBudget": "Inherit",
@@ -4849,7 +4677,6 @@
   "workflow.operationFailed": "Operation Failed",
   "workflow.canvas.zoomOut": "Zoom Out",
   "workflow.canvas.zoomIn": "Zoom In",
-  "chat.shellHint": "Model can use persistent terminal via shell_start/send/poll; provider engine only.",
   "chat.compactContextProvider": "Compact context: server summarizes conversation history, freeing context space",
   "chat.compactContextClaude": "Compact context: Claude summarizes and compacts conversation history (/compact), freeing context space",
   "role.driverStatus": "OpenAI: workbench native · Claude: --agents synced {{claudeSynced}}, {{omitted}} not synced",
@@ -4904,7 +4731,6 @@
   "chat.subtask": "Subtask: {{desc}}",
   "chat.noDescription": "No description",
   "settings.update": "Update Center",
-  "settings.mcp.tab": "MCP Ops",
   "settings.mcp.title": "MCP connector operations",
   "settings.mcp.hint": "See every connector (built-in desktop / user-imported / drop-in folder) with its status and failure reasons; retest, enable/disable or remove without editing JSON config.",
   "settings.mcp.refreshAll": "🔄 Retest all",
@@ -5106,14 +4932,11 @@
   ,"turnActivity.subagent.stalled": "no move for {{p1}} rounds"
   ,"turnActivity.subagent.budget": "tool steps {{p1}} → {{p2}}"
 
-  ,"session.searchResults": "{{p1}} found"
-  ,"session.searching": "Searching…"
 
   ,"stewardShell.label": "Steward"
   ,"stewardShell.name": "Ruyi"
   ,"stewardShell.feedLabel": "Steward conversation"
   ,"stewardShell.composerLabel": "Say something to the steward"
-  ,"stewardShell.openClassic": "Open in Workbench"
   ,"stewardShell.settingDisabledHint": "Turn the Steward on in settings before choosing the Steward view."
   ,"stewardShell.recovery.disabled": "Steward is off, so you are in the Workbench view; turn Steward on in Settings to pick it again."
   ,"stewardShell.recovery.missingShell": "The Steward layout is incomplete; back to the Workbench view."
@@ -5195,7 +5018,6 @@
   ,"stewardShell.settings.onlyTitle": "Showing only “{{name}}”"
   ,"stewardShell.settings.showAll": "Show all steward settings"
   ,"stewardShell.compose.placeholder": "Say something to Ruyi"
-  ,"stewardShell.compose.attachNeedsSteward": "Attachments can only go to Ruyi, not straight to a thread. Switch the target back to Ruyi, or remove the attachments first."
   ,"stewardShell.compose.needModel": "Connect a model first so the steward can reply"
   ,"stewardShell.compose.placeholderChange": "Tell me what to change"
   ,"stewardShell.compose.targetLabel": "Hand to"
@@ -5208,7 +5030,6 @@
   ,"stewardShell.compose.attachMax": "At most {{n}} attachments"
   ,"stewardShell.chat.attached": "Attached: {{names}}"
   ,"stewardShell.acts.change": "Change it"
-  ,"stewardShell.acts.dismiss": "Got it"
   ,"stewardShell.acts.open": "Open"
   ,"stewardShell.acts.decideTitle": "Let this step run?"
   ,"stewardShell.acts.decideBody": "The task is waiting on the step below. It runs as soon as you allow it:"
@@ -5257,18 +5078,12 @@
   ,"stewardShell.acts.need.note_not_from_user": "This note goes to the task together with the approval. Look before you press."
   ,"stewardShell.acts.need.check_unanswered": "I could not check just now whether you asked for this, so please press to confirm."
   ,"stewardShell.chat.openInWorkbench": "Open in the workbench"
-  ,"stewardShell.channels.label": "Thread channels"
-  ,"stewardShell.channels.only": "Only"
-  ,"stewardShell.channels.all": "All"
-  ,"stewardShell.channels.steward": "Ruyi itself"
-  ,"stewardShell.channels.board": "All threads"
   ,"stewardShell.side.collapse": "Hide the side panel"
   ,"stewardShell.side.expand": "Show the side panel"
   ,"stewardShell.side.fresh": "New activity"
   ,"stewardShell.drawer.label": "Thread drawer"
   ,"stewardShell.drawer.close": "Close"
   ,"stewardShell.drawer.handBack": "Hand back to Ruyi"
-  ,"stewardShell.drawer.missionSection": "Task"
   ,"stewardShell.drawer.loading": "Loading…"
   ,"stewardShell.drawer.missionUnfiled": "Unfiled task"
   ,"stewardShell.drawer.acceptanceCount": "Acceptance {{done}}/{{total}}"
@@ -5292,8 +5107,7 @@
   ,"stewardShell.drawer.tabsLabel": "Threads in this task"
   ,"stewardShell.drawer.newThread": "+ Thread"
   ,"stewardShell.drawer.newThreadHint": "Start another thread under this task"
-  ,"stewardShell.drawer.classicView": "Open in Workbench"
-  ,"stewardShell.drawer.headSection": "This thread"
+  ,"stewardShell.drawer.classicView": "Open in the workbench"
   ,"stewardShell.drawer.chipsSection": "Quick switch"
   ,"stewardShell.drawer.lastSay": "It last said"
   ,"stewardShell.drawer.liveSay": "It's saying"
@@ -5310,7 +5124,7 @@
   ,"stewardShell.drawer.tool.askYou": "waiting for your answer"
   ,"stewardShell.drawer.lastSayEmpty": "It has not said anything yet."
   ,"stewardShell.drawer.compacting": "Compacting the context of this thread…"
-  ,"stewardShell.drawer.compactInWorkbench": "This thread uses the compaction built into Claude Code. Choose “Open in Workbench” and compact it there."
+  ,"stewardShell.drawer.compactInWorkbench": "This thread uses the compaction built into Claude Code. Choose “Open in the workbench” and compact it there."
   ,"stewardShell.drawer.fullText": "Read it all"
   ,"stewardShell.drawer.quickReplies": "You can say"
   ,"stewardShell.drawer.asksYou": "It's asking you"
@@ -5352,7 +5166,6 @@
   ,"threadProcess.empty": "Nothing has been said in this thread yet."
   ,"threadProcess.running": "This turn is still running. It is added here when it is done."
   ,"stewardShell.drawer.viewChanges": "See the changes"
-  ,"stewardShell.drawer.footSection": "Talk to it directly"
   ,"stewardShell.drawer.composerLabel": "Say it straight to this thread"
   ,"stewardShell.drawer.composerLabelLive": "Pass it a line"
   ,"stewardShell.drawer.composerLabelDone": "Keep going"
@@ -5472,8 +5285,6 @@
   ,"settings.steward.auto.answerHint": "When the answer is in the steward’s memory or in your brief, it uses your words. When the question is only how to do something, the steward decides and tells the thread that it was its own call. Questions about money, deletion, sending things out, accounts or passwords always come to you. Every answer is in the activity log."
   ,"settings.steward.auto.exemptDelegation": "When a thread stops to ask about a permanently exempt action, the steward may approve it for me under its rules"
   ,"settings.steward.auto.exemptDelegationHint": "Only for threads running in smart auto that you are not looking at right now (except threads you told the steward to leave alone). Payments, shutting down or formatting, registry changes and sending mail always wait for you; after a thread reads web content it will not push or send out for you; at most 20 an hour, each with a stated reason, a receipt and a line in the action log. The steward cannot change this setting itself."
-  ,"settings.steward.group.budget": "Model and budget"
-  ,"settings.steward.group.budgetHint": "The steward's own turns cost money too. It follows your main endpoint by default, and you can give it a cheaper model."
   ,"settings.steward.group.rhythm": "Pace & context"
   ,"settings.steward.group.rhythmHint": "How often the steward looks, and how much conversation it keeps in mind. Its model is chosen under Model assignment; spending and turn caps live under Usage & limits."
   ,"settings.steward.providerId": "Provider for the steward"
@@ -5619,7 +5430,6 @@
   ,"settings.steward.memory.vetoDone": "Dropped, and nothing like it will be written back automatically."
   ,"settings.steward.memory.restore": "Restore"
   ,"settings.steward.memory.restoreDone": "Restored."
-  ,"settings.steward.memory.exportDone": "Exported to your downloads folder."
   ,"settings.steward.memory.kind.profile": "About you"
   ,"settings.steward.memory.kind.preference": "Preferences"
   ,"settings.steward.memory.kind.habit": "Habits"
@@ -5677,10 +5487,6 @@
   ,"settings.steward.tool.quickAsk": "Opened a thread to look it up"
   ,"settings.steward.tool.playbookDraft": "Drafted a playbook"
   ,"stewardShell.menu.settings": "Settings"
-  ,"stewardShell.menu.memory": "What it remembers"
-  ,"stewardShell.menu.decisions": "Action log"
-  ,"stewardShell.board.label": "Board"
-  ,"stewardShell.board.open": "Open the board"
   ,"stewardShell.board.statusRunning": "{{n}} running"
   ,"stewardShell.board.statusNeedsYou": "{{n}} waiting on you"
   ,"stewardShell.board.needsYouGo": "Go handle it"
@@ -5700,9 +5506,6 @@
   ,"stewardShell.board.acceptance": "Done {{done}}/{{total}}"
   ,"stewardShell.board.acceptanceNone": "No acceptance items"
   ,"stewardShell.board.acceptanceUnrecorded": "Acceptance not recorded"
-  ,"stewardShell.board.cost": "Spent {{cost}}"
-  ,"stewardShell.board.costBudget": "Spent {{cost}} · budget {{budget}}"
-  ,"stewardShell.board.costNone": "Nothing spent yet"
   ,"stewardShell.board.updated": "Last activity: {{elapsed}}"
   ,"stewardShell.board.pause": "Pause"
   ,"stewardShell.board.resume": "Resume"
@@ -5714,19 +5517,14 @@
   ,"stewardShell.board.asksYou.permission": "Waiting for your go-ahead"
   ,"stewardShell.board.asksYou.plan": "Plan needs your approval"
   ,"stewardShell.board.asksYou.pool": "Task needs your approval"
-  ,"stewardShell.board.classicView": "Open in Workbench"
   ,"stewardShell.board.stopBlocker": "Stop whoever holds it"
   ,"stewardShell.board.stopBlockerConfirm": "“{{title}}” is holding this work folder. Stop its current turn?"
-  ,"stewardShell.board.stopBlockerDone": "Stopped the current turn of “{{title}}”."
   ,"stewardShell.board.paused": "Paused."
   ,"stewardShell.board.resumed": "Resumed."
-  ,"stewardShell.board.stopped": "Stopped."
   ,"stewardShell.board.prioritized": "Moved to the front — the next free slot is its."
   ,"stewardShell.board.notQueued": "It is not queued, so there is nothing to jump."
   ,"stewardShell.board.failed": "That did not go through: {{error}}"
-  ,"stewardShell.board.now": "Right now"
   ,"stewardShell.board.answerHere": "Answer here"
-  ,"stewardShell.board.nowClose": "Close"
   ,"chat.liveTurn.empty": "No words yet — it may be thinking, or running a tool."
   ,"chat.liveTurn.using": "Using: "
   ,"chat.liveTurn.truncated": "Earlier output omitted; showing only the most recent stretch."
@@ -5752,7 +5550,6 @@
   ,"notify.on": "Notifications are on; {{p1}}–{{p2}} are quiet hours, and muted items are not delivered later."
   ,"notify.denied": "Notification permission was denied. Allow it again in the site's permissions."
   ,"notify.unsupported": "This browser does not support local notifications."
-  ,"shell.brand": "Ruyi"
   ,"shell.lens.label": "View"
   ,"shell.lens.steward": "Steward"
   ,"shell.lens.classic": "Workbench"
@@ -6229,7 +6026,6 @@
   ,"provider.subagentModel": "Model for sub-agents"
   ,"provider.subagentModel.follow": "Same as the default model"
   ,"provider.subagentModel.hint": "Which model the sub-agents (helpers the main assistant sends off to work) use on this provider. Empty = same as the main model; pick a cheaper, smaller one to save cost."
-  ,"provider.anthropic.title": "Anthropic protocol settings"
   ,"provider.anthropicAuth": "Authentication"
   ,"provider.anthropicAuth.auto": "Automatic (recommended)"
   ,"provider.anthropicAuth.xApiKey": "x-api-key header"
@@ -6372,17 +6168,14 @@
   ,"stewardShell.stop.failed": "Stop request rejected: {{error}}"
 ,
   "delivery.details": "Delivery files and checks",
-  "delivery.source": "Delivery from turn {{seq}}",
   "delivery.outdated": "The task is now on turn {{seq}}. This is an earlier delivery and does not complete later requests.",
   "delivery.evidenceUnrecorded": "No file versions or check snapshot were saved for this turn; historical verification is unknown.",
   "delivery.filesNeedReview": "Some files changed, are unavailable, or have no recorded version. Earlier checks do not verify the current files.",
-  "delivery.openFiles": "Open files · {{count}}",
   "delivery.showChecks": "View checks · {{count}}",
   "delivery.revise": "Request changes",
   "delivery.refresh": "Refresh file status",
   "delivery.loading": "Checking delivery records…",
   "delivery.loadFailed": "Delivery records could not be read. Refresh to retry; no other turn was substituted.",
-  "delivery.noFiles": "No output files were recorded for this turn.",
   "delivery.noNarrative": "Files were recorded for this turn, without delivery text.",
   "delivery.filesTruncated": "Showing the first 20 files. Open the workbench for the rest.",
   "delivery.checksEmpty": "No check items were listed for this turn.",
@@ -6500,13 +6293,9 @@
   ,"privacy.working": "Working…"
   ,"privacy.failed": "Operation failed. Check rules, password or recovery package. Preview expires after two minutes or a configuration change."
   ,"privacy.encrypted": "Local credentials encrypted"
-  ,"privacy.legacy": "Credential encryption is off. Credentials use the existing plaintext local configuration format. Privacy defaults to off."
-  ,"privacy.encryptionTitle": "Credential storage"
   ,"privacy.encryptionToggle": "Encrypt locally stored credentials"
   ,"privacy.encryptionHelp": "Can be enabled independently under the current Windows user. Encryption can stay on while redaction is off. Changes require saving."
   ,"privacy.confirmPlaintext": "I confirm this save will disable credential encryption and store credentials in plaintext locally. Existing encrypted records and backups will remain."
-  ,"privacy.saveEncryption": "Apply credential storage"
-  ,"privacy.encryptionSaved": "Credential storage updated."
   ,"privacy.encryptionRequired": "Redaction requires local encryption. Select Off in this draft before disabling encryption."
   ,"privacy.plaintextRequired": "Confirm plaintext storage before applying the disable operation."
   ,"privacy.encryptionUnsupported": "This platform does not support local credential encryption. Existing configuration was preserved."
@@ -6525,7 +6314,6 @@
   ,"privacy.restored": "Credentials restored."
   ,"privacy.exported": "Encrypted recovery package exported."
   ,"privacy.trialTitle": "Try a text sample"
-  ,"privacy.trialHelp": "Test unsaved rules through the actual outbound checks. Samples are not written to configuration, mappings, or logs. Off returns the original. Offsets refer to each text segment. Sensitive JSON structure or numeric values stop transmission."
   ,"privacy.sample": "Sample (up to 64 KiB)"
   ,"privacy.testRules": "Preview this draft"
   ,"privacy.savedVersion": "Saved rules version:"
@@ -6550,11 +6338,6 @@
   ,"privacy.jsonStructure": "A match crosses JSON structure or cannot be safely replaced. Sending was blocked. Match a field value or use a field rule."
   ,"privacy.numericSensitive": "Sensitive numeric data was found. Sending was blocked. Represent this data as text."
   ,"privacy.typedSensitive": "A sensitive field has an unsupported value type. Sending was blocked. Use a text value or a rule for a text field."
-  ,"privacy.nativeProvider": "Native provider"
-  ,"privacy.useNative": "Use this provider as the default engine"
-  ,"privacy.nativeSelected": "Default engine changed. Switch any existing conversation pinned to CLI, or create a new conversation."
-  ,"privacy.nativeHelp": "Uncovered channels are blocked while privacy is enabled. This changes the default engine; existing pinned routes stay in place. Add a native provider in model settings if none is available."
-  ,"privacy.covered": "Text covered; registered tools restore execution arguments before existing permission checks"
   ,"privacy.blocked": "Blocked while privacy is enabled"
   ,"privacy.channel.nativeText": "Native models: threads, subagents, summaries and retries"
   ,"privacy.channel.managedMcpText": "Managed MCP in native turns: text results, resources and bounded notifications"
@@ -6573,7 +6356,6 @@
   ,"privacy.levelHelp.basic": "Conceal keys, passwords and authentication data. Personal-data rules are excluded."
   ,"privacy.levelHelp.enhanced": "Also recognize identity numbers, phone numbers, email addresses and other personal data."
   ,"privacy.levelHelp.strict": "Also conceal labelled confidential text. Detection can miss data; try a sample first."
-  ,"privacy.intro": "Choose a scope, then save. Matching text is replaced locally with references. Tools still use their existing permission checks."
   ,"privacy.chooseLevel": "Draft: choose a protection scope"
   ,"privacy.savedHeading": "Currently applied"
   ,"privacy.savedOff": "Redaction is off"
@@ -6656,7 +6438,6 @@
   ,"privacy.menuTitle": "Privacy protection"
   ,"privacy.menuHint": "Replace sensitive text before sending"
   ,"privacy.ruleEntryPending": "This rule is not in the draft yet. Add or update it, or cancel editing, before saving or reloading."
-  ,"privacy.nativeSavedRefreshFailed": "The default engine was saved, but its status could not be refreshed. The old recovery preview was invalidated. Reopen Settings to verify; do not submit again."
   ,"privacy.nativeCoverage": "Text requests from every provider using Workbench’s native model channels automatically follow the saved redaction policy. Change models or providers in the existing model settings.",
   "privacy.export.changed": "Source or settings changed. Export again.",
   "privacy.export.failed": "Export incomplete; no file downloaded.",
@@ -7436,7 +7217,6 @@
   ,"error.turn.openProviders": "Open model settings"
   ,"error.turn.resume": "Continue"
   ,"chat.stoppedByYou": "This turn was stopped here."
-  ,"changes.noneTouched": "No files were changed"
   ,"memory.badge.summary.one": "1 memory used"
   ,"chat.processDone.one": "1 step"
   ,"chat.processDone.other": "{{count}} steps"

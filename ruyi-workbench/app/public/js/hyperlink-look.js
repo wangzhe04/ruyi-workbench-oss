@@ -1,7 +1,7 @@
 // Shows a take the moment it is opened: in 3D when the browser can draw it, with the rendered film one click away.
 // Two takes play side by side on one clock. When 3D is not possible the film section stands in its place.
 import { el } from './util.js';
-import { count, positive, refRun, digest, rows } from './hyperlink-core.js';
+import { count, positive, rows } from './hyperlink-core.js';
 import { markers, checkedAnalysis, issueRange, sceneEvidence, viewerOf, castOf } from './hyperlink-model.js';
 import { text, note, button, progress } from './hyperlink-controls.js';
 import { artifactBlob, masterBlob, maxArtifactBytes } from './hyperlink-files.js';

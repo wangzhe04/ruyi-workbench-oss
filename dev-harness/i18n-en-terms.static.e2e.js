@@ -18,11 +18,8 @@ const ALLOWED = {
     '"native session" 指 Agent CLI 的 --resume 原生会话目标（引擎原生概念），不是 Ruyi 线程。',
   'turnActivity.notice.resumeRecovery':
     '"engine session" 指底层引擎会话（引擎原生概念），不是 Ruyi 线程。',
-  'settings.resumeClaude':
-    '"Claude sessions" 指 config.autoResumeClaudeSessions 控制的 --resume 原生会话续接开关（引擎原生概念）；' +
-    '本波把原文里错用的 chats 改成了 sessions，让措辞对上它描述的真实机制。',
   'settings.resumeAgentCli':
-    '同 settings.resumeClaude，Agent CLI 版本。',
+    '"sessions" 指 --resume 的原生会话续接开关（引擎原生概念），不是 Ruyi 线程。',
   'provider.apiStyle.chat':
     '"Chat Completions" 是 OpenAI 兼容 Provider 的官方 API 风格名（第三方专有名词，不可意译）。',
   'provider.apiStyle.hint':

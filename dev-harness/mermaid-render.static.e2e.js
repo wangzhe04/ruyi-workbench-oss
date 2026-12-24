@@ -256,7 +256,6 @@ const COPY = {
   'mermaid.viewerFit': zh['mermaid.viewerFit'],
   'mermaid.viewerClose': zh['mermaid.viewerClose'],
   'common.copy': zh['common.copy'],
-  'toast.copyCode': zh['toast.copyCode'],
 };
 const t = key => COPY[key] || key;
 
