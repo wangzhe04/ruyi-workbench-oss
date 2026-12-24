@@ -7951,4 +7951,6 @@
   ,"startNotice.next.dataDirUnwritable": "磁盘可能满了，或者数据文件夹被安全软件锁住了。请腾出一些空间，免得下次又启动不了。"
   ,"startNotice.next.startupFailed": "如果又启动不了，请打开「帮助 → 查看日志」，把最后几行发给支持人员。"
   ,"usage.budget.uncounted": "另有其它币种的费用，没有算进预算：{{costs}}（估算）"
+  ,"palette.searchShown": "左栏现在只列内容或名称含“{{query}}”的线程。"
+  ,"palette.searchShowAll": "全部显示"
 }

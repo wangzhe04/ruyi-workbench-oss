@@ -7951,4 +7951,6 @@
   ,"startNotice.next.dataDirUnwritable": "The disk may be full, or security software may have locked the data folder. Free some space so that Ruyi can start next time."
   ,"startNotice.next.startupFailed": "If it happens again, open Help → View logs and send the last lines to support."
   ,"usage.budget.uncounted": "Costs in other currencies, not counted in the budget: {{costs}} (estimate)"
+  ,"palette.searchShown": "The list now shows only the threads with “{{query}}”."
+  ,"palette.searchShowAll": "Show all"
 }

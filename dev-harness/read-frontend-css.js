@@ -95,7 +95,9 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 将该层替回 HEAD 复现前值 15c9b00f…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
 // 3.2.1 提醒之二（合并后续钉，前值 8a37b6b7…）：views/quiet-card.css 让卡片避开输入框、四张起自己滚动；views/prompt-dock.css 改用同一个底边变量。其余层未动。
 // 将这两层替回 b73c0bf05 复现前值（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
-const LEGACY_STYLES_SHA256 = '058afc02fbb383e6b06bc6c53ba6e278fa63d12451f28278833ea63cef6c385c';
+// 3.3 窄左栏：layout.css 在 ≤980 时把展开着的任务的线程点摆出来（小一号、居中）。其余层未动。
+// 将该层替回 530acd21a 复现前值 058afc02…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
+const LEGACY_STYLES_SHA256 = '125f3644d3fd5bbd1ae75daf909ac8a6a549e796b78473d97eecd8b8b5ea406b';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));

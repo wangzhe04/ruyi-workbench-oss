@@ -6,7 +6,7 @@ import { isProviderApiStyle, providerDisplayLabel } from './provider-api-styles.
 // EC-D：命令面板、模型/能力弹层、模态、页签与工具栏布局领域。
 import { state } from './state.js';
 import { api } from './net.js';
-import { $, el, fmtTokens, parseContextWindow, toast, chatProviders } from './util.js';
+import { $, el, fmtTokens, parseContextWindow, toast, chatProviders, dropHiddenSearch, hiddenRailSearch } from './util.js';
 import { icon } from './icons.js';
 import { privacyComposerMenuItem } from './privacy-settings.js';
 import { followSemanticRuntimeStatus, paintSemanticStatus } from './settings-catalog.js';   // 150 U10：设置页语义模型状态的按访问跟随
@@ -179,9 +179,7 @@ function paletteActions() {
   return acts;
 }
 function openPalette() {
-  // 窄窗口（≤980）里左栏的搜索框不在屏上：上回「在所有线程里找」留下的词看不见也清不掉，左栏就一直少着线程。再开面板时放掉它。
-  const box = $('sessionSearch');
-  if (box?.value && !box.getClientRects().length) { box.value = ''; box.dispatchEvent(new Event('input', { bubbles: true })); }
+  dropHiddenSearch();
   openModal('paletteModal');
   const input = $('paletteInput'); input.value = ''; state.paletteIndex = 0;
   renderPalette(); input.focus();
@@ -195,6 +193,7 @@ function renderPalette() {
   all.push({ group: 'search', label: t('palette.searchAll', { query }), hint: '', run: () => {
     const box = $('sessionSearch'); if (!box) return;
     box.value = query; box.dispatchEvent(new Event('input', { bubbles: true })); box.focus();
+    if (hiddenRailSearch()) toast(t('palette.searchShown', { query }), '', { label: t('palette.searchShowAll'), onClick: dropHiddenSearch });   // 框不在屏上：说一声，给个退路
   } });
   const acts = rankPalette(all, query);
   state._paletteActs = acts;
