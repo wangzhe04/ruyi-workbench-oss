@@ -1209,12 +1209,16 @@ async function readUserPlaybookText(fileName) {
   return userPlaybookStore(fileName).read();
 }
 
-// Read every *.json in a dir, normalize each; skip unreadable/invalid. Returns a Map<id, playbook>.
-async function readPlaybooksFromDir(dir) {
-  const out = new Map();
+// 用户自己放进来的文件,名字不一定等于里面写的 id。如意保存时写的总是 <id>.json,所以同一个 id 有两份时以它为准(排在最后 = 后写覆盖)。
+// 修前按目录里的先后:改完保存了,显示的还是旧的那一份。
+const ownFileOf = row => row.file.toLowerCase() === (row.value.id + '.json').toLowerCase();
+const ownFileLast = rows => rows.sort((a, b) => Number(ownFileOf(a)) - Number(ownFileOf(b)));
+// Read every *.json in a dir, normalize each; skip unreadable/invalid.
+async function readPlaybookFiles(dir) {
+  const rows = [];
   const userFiles = path.resolve(dir) === path.resolve(paths.playbooks);
   let files = [];
-  try { files = await fsp.readdir(dir); } catch { return out; } // dir absent → empty
+  try { files = await fsp.readdir(dir); } catch { return rows; } // dir absent → empty
   for (const f of files) {
     if (!f.toLowerCase().endsWith('.json')) continue;
     try {
@@ -1226,16 +1230,17 @@ async function readPlaybooksFromDir(dir) {
         const buf = await fsp.readFile(path.join(dir, f));
         text = (buf[0] === 0xFF && buf[1] === 0xFE) ? buf.toString('utf16le') : buf.toString('utf8');
       }
-      const raw = safeJsonParse(text.replace(/^\uFEFF/, ''), null);
-      const pb = normalizePlaybook(raw);
-      if (pb) out.set(pb.id, pb);
+      const value = normalizePlaybook(safeJsonParse(text.replace(/^\uFEFF/, ''), null));
+      if (value) rows.push({ file: f, value });
     } catch (error) {
       if (String(error && error.code || '').startsWith('work_data')) throw error;
       /* skip unreadable/corrupt legacy records */
     }
   }
-  return out;
+  return ownFileLast(rows);
 }
+// Returns a Map<id, playbook>.
+async function readPlaybooksFromDir(dir) { return new Map((await readPlaybookFiles(dir)).map(row => [row.value.id, row.value])); }
 
 // Built-ins ∪ user (user id collisions OVERRIDE built-in). Returns an array; each entry carries `builtin`
 // (true when it came from resources/, and no同名 user override) so the DELETE route can refuse built-in删除.
@@ -1377,16 +1382,17 @@ async function saveUserPlaybook(pb) {
 async function deleteUserPlaybook(id) {
   const safe = String(id || '');
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(safe)) return { ok: false, error: 'invalid playbook id' };
-  const userFile = path.join(paths.playbooks, `${safe}.json`);
-  let hasUser = false;
-  try { await fsp.access(userFile); hasUser = true; } catch { hasUser = false; }
-  if (!hasUser) {
+  const userFile = `${safe}.json`, same = name => process.platform === 'win32' ? name.toLowerCase() === userFile.toLowerCase() : name === userFile;
+  // 连同名字不一样、里面写着同一个 id 的文件一起删:修前那样的模板删不掉,或者删了自己那份、旧的又冒出来。
+  const files = new Set((await fsp.readdir(paths.playbooks).catch(() => [])).filter(same));
+  for (const row of await readPlaybookFiles(paths.playbooks)) if (row.value.id === safe) files.add(row.file);
+  if (!files.size) {
     // No user file — is it a built-in? Then refusing (built-ins不可删). Else genuinely not found.
     const builtins = await readPlaybooksFromDir(builtinPlaybooksDir());
     if (builtins.has(safe)) return { ok: false, builtin: true, error: '内置 playbook 不可删除' };
     return { ok: false, error: 'playbook not found' };
   }
-  await fsp.unlink(userFile).catch(() => {});
+  for (const file of files) await fsp.unlink(path.join(paths.playbooks, file)).catch(error => { if (error.code !== 'ENOENT') throw storageFailure('storage.delete_failed', file, error); });
   return { ok: true, deleted: safe };
 }
 

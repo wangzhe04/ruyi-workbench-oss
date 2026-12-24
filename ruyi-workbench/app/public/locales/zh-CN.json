@@ -7850,4 +7850,5 @@
   ,"settings.toolbox.rules.faults": "登记里有写得不对、没有生效的地方：{{fields}}。"
   ,"error.code.storageReadFailed": "现在读不了 {{file}}，可能有别的程序正开着它。什么都没有改，也没有保存；请过一会儿再试。"
   ,"error.code.storageFileDamaged": "{{file}} 里有写错的地方，读不懂。为了不盖掉里面原有的内容，没有保存；请先改好这个文件，再保存一次。"
+  ,"error.code.storageDeleteFailed": "删不掉 {{file}}，可能有别的程序正开着它。请先关掉那个程序，再删一次。"
 }

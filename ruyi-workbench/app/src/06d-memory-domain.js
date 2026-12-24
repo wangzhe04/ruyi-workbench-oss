@@ -404,7 +404,7 @@ async function readMemoryItem(id, scope, cwd, opts = {}) {
   const raw = await readForUpdate(file, () => memoryBodyStore(dir, safe).read());
   if (raw === undefined) return { ok: false, missing: true, error: 'memory not found' };
   const fm = parseFrontmatter(raw);
-  const body = raw.replace(/^---\s*\r?\n[\s\S]*?\r?\n---\s*\r?\n?/, '');
+  const body = raw.replace(/^\uFEFF/, '').replace(/^---\s*\r?\n[\s\S]*?\r?\n---\s*\r?\n?/, '');   // 记事本存过的开头带 BOM:修前整段头部都留在正文里
   const type = MEMORY_TYPES.has(fm.type) ? fm.type : 'reference';
   return { ok: true, memory: { id: safe, scope, name: fm.name || safe, description: fm.description || '', type, body,
     createdAt: fm.createdat || '', updatedAt: fm.updatedat || fm.createdat || '',

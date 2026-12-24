@@ -7850,4 +7850,5 @@
   ,"settings.toolbox.rules.faults": "Entries in its registration that are not valid and have no effect: {{fields}}."
   ,"error.code.storageReadFailed": "{{file}} cannot be read right now; another program may have it open. Nothing was changed or saved. Try again in a moment."
   ,"error.code.storageFileDamaged": "{{file}} contains a mistake and cannot be understood. Nothing was saved, so that its contents are not overwritten. Correct the file first, then save again."
+  ,"error.code.storageDeleteFailed": "{{file}} cannot be deleted; another program may have it open. Close that program first, then delete it again."
 }

@@ -2513,19 +2513,23 @@ function personalAgentWorkflowStore(fileName) {
     },
   });
 }
-async function readPersonalAgentWorkflows() {
+// 每一行 { file, value };同一个 id 有两份时,如意自己写的 <id>.json 排在最后(06 ownFileLast)。
+async function readPersonalAgentWorkflowFiles() {
   let files = []; try { files = await fsp.readdir(paths.agentWorkflows); } catch { return []; }
-  const out = [];
+  const rows = [];
   for (const file of files.filter(x => x.endsWith('.json'))) {
     try {
-      const wf = normalizeAgentWorkflow(safeJsonParse(await personalAgentWorkflowStore(file).read()), { source: 'personal' });
-      if (wf) out.push(wf);
+      const value = normalizeAgentWorkflow(safeJsonParse(await personalAgentWorkflowStore(file).read()), { source: 'personal' });
+      if (value) rows.push({ file, value });
     } catch (error) {
       // Legacy bad plaintext is still skipped. Sealed failures cannot hide a missing personal layer.
       if (String(error && error.code || '').startsWith('work_data')) throw error;
     }
   }
-  return out;
+  return ownFileLast(rows);
+}
+async function readPersonalAgentWorkflows() {
+  return [...new Map((await readPersonalAgentWorkflowFiles()).map(row => [row.value.id, row.value])).values()];
 }
 async function readProjectAgentWorkflows(cwd) {
   try { const raw = safeJsonParse(await fsp.readFile(projectAgentWorkflowsFile(cwd), 'utf8'), {}); return (Array.isArray(raw.workflows) ? raw.workflows : []).map(x => normalizeAgentWorkflow(x, { source: 'project' })).filter(Boolean); } catch { return []; }
@@ -2892,7 +2896,10 @@ async function saveAgentWorkflow(scope, cwd, raw) {
 async function deleteAgentWorkflow(scope, cwd, id) {
   if (!/^[a-z0-9_-]{1,64}$/.test(id)) return false;
   if (scope === 'project') { await updateProjectAgentWorkflows(cwd, (rows, idOf) => rows.filter(x => idOf(x) !== id)); return true; }
-  try { await fsp.unlink(path.join(paths.agentWorkflows, id + '.json')); return true; } catch { return false; }
+  // 连同名字不一样、里面写着同一个 id 的文件一起删,否则旧的那份又冒出来(06 deleteUserPlaybook 同一口径)。
+  const files = new Set([id + '.json', ...(await readPersonalAgentWorkflowFiles()).filter(row => row.value.id === id).map(row => row.file)]); let gone = 0;
+  for (const file of files) await fsp.unlink(path.join(paths.agentWorkflows, file)).then(() => { gone++; }, error => { if (error.code !== 'ENOENT') throw storageFailure('storage.delete_failed', file, error); });
+  return gone > 0;
 }
 function workflowValueAt(value, pathText) {
   if (!pathText) return value;

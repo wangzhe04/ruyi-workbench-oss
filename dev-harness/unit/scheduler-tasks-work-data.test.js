@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs'), fsp = require('node:fs/promises'), path = require('node:path');
 const os = require('node:os'), vm = require('node:vm'), crypto = require('node:crypto');
 const { functionBlock, constBlock } = require('../lib/source-slice');
+const { storageReadSource } = require('../lib/storage-read-source');
 const repo = process.env.RUYI_SCHEDULER_REPO || path.resolve(__dirname, '../..');
 const candidate = process.env.RUYI_SCHEDULER_SOURCE || path.join(repo, 'ruyi-workbench/app/src');
 const { loadWorkDataChunks } = require(path.join(repo, 'dev-harness/lib/work-data-chunks-fixture'));
@@ -67,6 +68,7 @@ function fixture(options = {}) {
   } };
   const context = vm.createContext({ require, Buffer, console, crypto, fs, fsp: testFs, path,
     setTimeout, clearTimeout, setInterval, clearInterval, setImmediate, process: { env: {} },
+    safeJsonParse: (text, fallback = null) => { try { return JSON.parse(String(text).replace(/^\uFEFF/, '')); } catch { return fallback; } },
     WorkDataStore: fx.store, WorkDataJournals: observedJournals, paths: { data: dir }, atomicWriteJson: async (file, data, options) => { if (state.failSaves && String(file).endsWith('tasks-v1.json')) throw Object.assign(Error('synthetic disk full'), { code: 'ENOSPC' }); return fx.atomicWriteJson(file, data, options); },
     __clockNow: Date.parse('2026-10-23T12:00:00Z'),
     readConfig: async () => ({ schedulerEnabledV1: true, workDataEncryptionV1: state.enabled, permissionMode: 'default' }),

@@ -1834,10 +1834,14 @@ async function readFileTail(file, maxBytes) {
 // 只给人看的读取(列表、面板)不归这条管:读不到时照旧显示成空,因为它不会写回去。
 // read:正文怎么读,缺省直接读文件;走存储适配器的传它自己的 read。work_data_* 是存储层自己的错误,原样往上抛。
 const STORAGE_READ_TRANSIENT = new Set(['EBUSY', 'EPERM', 'EACCES', 'EMFILE', 'ENFILE', 'EAGAIN']);
+const STORAGE_FAILURES = Object.freeze({
+  'storage.read_failed': [503, name => `现在读不了 ${name}，可能有别的程序正开着它。什么都没有改，也没有保存；请过一会儿再试。`],
+  'storage.file_damaged': [409, name => `${name} 里有写错的地方，读不懂。为了不盖掉里面原有的内容，没有保存；请先改好这个文件，再保存一次。`],
+  'storage.delete_failed': [409, name => `删不掉 ${name}，可能有别的程序正开着它。请先关掉那个程序，再删一次。`],
+});
 function storageFailure(code, file, cause) {
-  const name = path.basename(String(file || '')), damaged = code === 'storage.file_damaged';
-  return Object.assign(new Error(damaged ? `${name} 里有写错的地方，读不懂。为了不盖掉里面原有的内容，没有保存；请先改好这个文件，再保存一次。`
-    : `现在读不了 ${name}，可能有别的程序正开着它。什么都没有改，也没有保存；请过一会儿再试。`), { code, apiCode: code, apiParams: { file: name }, statusCode: damaged ? 409 : 503, cause });
+  const name = path.basename(String(file || '')), [statusCode, text] = STORAGE_FAILURES[code];
+  return Object.assign(new Error(text(name)), { code, apiCode: code, apiParams: { file: name }, statusCode, cause });
 }
 const isStorageFailure = error => String((error && error.code) || '').startsWith('storage.');
 async function readForUpdate(file, read = () => fsp.readFile(file, 'utf8')) {
