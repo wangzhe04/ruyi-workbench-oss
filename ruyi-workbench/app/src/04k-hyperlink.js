@@ -3,7 +3,7 @@
 // the modules (*-motion-*, *-media-*). Nothing here names one of them. dev-harness/unit/hyperlink-core-boundary.test.js
 // keeps it that way. Receipts use the backward-compatible format ruyi.hyperlink.v1.
 Object.assign(RuyiHyperLink, (() => {
-  const {schema,idPattern,digestPattern,sha,short,bounded,problem,maxMs,project,read,put,inFull,sweep,damaged,delivered,compact,advice,view,general}=HyperLinkReceipts;
+  const {schema,idPattern,digestPattern,sha,short,bounded,problem,maxMs,project,read,put,mayReturn,inFull,sweep,damaged,delivered,compact,advice,view,general}=HyperLinkReceipts;
   const {wait,INTERRUPTED,answer,settled,ending,reserve,heard,holds,queueOf,stageOf,connectionOf,computeSnapshot,admit,admitSubmission,lineOf,activeCalls,pendingGpu,over}=HyperLinkTasks;
   const {parseRef,resolveRef,mainOf}=HyperLinkTimeline;
   const {toolOf,kindOf}=RuyiHyperLinkModules;
@@ -197,7 +197,8 @@ Object.assign(RuyiHyperLink, (() => {
       if (own && delivered(row) && !row.legacy && spec.role === 'status') row.verifiedAt = Date.now();
       if (done && delivered(row)) Object.assign(row, module.verdict(row, answer.result));
       // Nobody knows how old an overheard answer is. It brings back a record that had ended when its files lie there now.
-      const back = !own && delivered(row) && (await read(dir, run + '.json'))?.state === 'invalid' && await lie(studio.root, row);
+      // What the engine brought into another program is not looked at; its next answer to the workbench itself shows that.
+      const back = !own && delivered(row) && mayReturn(module, await read(dir, run + '.json')) && await lie(studio.root, row);
       return await put(module, dir, row, false, back ? since : asked, back);
     } catch { /* the answer itself is what counts */ }
   }

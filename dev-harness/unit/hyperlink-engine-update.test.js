@@ -232,9 +232,10 @@ test('a job that an older build called unusable is usable again when it is asked
 
 // Kimi Code and Claude Code can ask the engine themselves. Then the workbench only overhears the answer, and when it was given is unknown.
 test('it comes back through an overheard answer too, as long as its files lie there', async () => {
-  const take = batch(), jobs = path.join(engine, 'studio', 'jobs', take.id), clip = path.join(jobs, '01', 'motion.npz'), past = Date.now() - 60000;
+  const take = batch(), jobs = path.join(engine, 'studio', 'jobs', take.id), clip = path.join(jobs, '01', 'motion.npz'), note = path.join(jobs, 'note.bin'), past = Date.now() - 60000;
+  extra(take.rlink, take, 'note.bin'); Object.assign(take.rlink.artifacts[1], { bytes: 4, sha256: sha('note') });
   const status = value => fs.writeFileSync(path.join(jobs, 'status.json'), JSON.stringify({ ok: true, ...value }));
-  fs.mkdirSync(path.dirname(clip), { recursive: true }); fs.writeFileSync(clip, 'batch take'); status(take);
+  fs.mkdirSync(path.dirname(clip), { recursive: true }); fs.writeFileSync(clip, 'batch take'); fs.writeFileSync(note, 'note'); status(take);
   const ended = async (extra = {}) => {
     const here = place(), good = (await here.ask(take)).row, bad = { ...good, state: 'invalid', invalidated: good.artifacts, artifacts: [], checks: [{ name: 'artifact_integrity', status: 'failed' }], updated: past, ...extra };
     fs.writeFileSync(here.file(good.run), JSON.stringify(bad));
@@ -245,9 +246,11 @@ test('it comes back through an overheard answer too, as long as its files lie th
   assert.deepEqual([now.state, now.digest, now.artifacts, now.checks, now.differs], ['done', one.good.digest, one.good.artifacts, one.good.checks, undefined]);
   assert.equal(now.verifiedAt, undefined, 'the engine did not check it for a plan');
   // The list of the job still names a file that was changed or is gone, and the answer may be older than that.
-  for (const spoil of [() => fs.writeFileSync(clip, 'batch fake'), () => fs.rmSync(clip)]) {
-    const lost = await ended(); spoil(); assert.deepEqual(await lost.hear(), lost.bad, spoil.toString()); fs.writeFileSync(clip, 'batch take');
+  for (const spoil of [() => fs.writeFileSync(clip, 'batch fake'), () => fs.rmSync(clip), () => fs.writeFileSync(note, 'nope')]) {
+    const lost = await ended(); spoil(); assert.deepEqual(await lost.hear(), lost.bad, spoil.toString()); fs.writeFileSync(clip, 'batch take'); fs.writeFileSync(note, 'note');
   }
+  // Made from other files than was asked for: that is no matter of the files.
+  for (const contradicted of ['sources', 'request']) { const wrong = await ended({ contradicted }); assert.deepEqual(await wrong.hear(), wrong.bad); }
   // Ended while the files were being looked at: the later word counts.
   const later = await ended({ updated: Date.now() + 60000 }); assert.deepEqual(await later.hear(), later.bad);
   // Another file under the same number is another job, also when it lies there.

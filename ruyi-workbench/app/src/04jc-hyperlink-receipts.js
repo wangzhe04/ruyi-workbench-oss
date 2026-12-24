@@ -226,6 +226,9 @@ const HyperLinkReceipts=(()=>{
     ['operation','sources','sourceHashes','timeline','replaceRange','originDigest','scope'].some(k=>
       old[k]!==undefined && JSON.stringify(old[k])!==JSON.stringify(item[k])) ||
     !!old.settings && !moduleOf(old.profile).agrees(old.settings,item.settings);
+  // Whether a record that ended as unusable can come back at all. Two different accounts of the same files are never settled
+  // by repeating one of them.
+  const mayReturn = (module, old) => old?.state === 'invalid' && !(old.contradicted && (!module.byFiles || old.contradicted !== true));
   async function put(module, dir, item, masterFailure=false, asked=0, present=false) {
     const file = path.join(dir, item.run + '.json');
     return runKeyedChain(writers, file, async () => {
@@ -240,9 +243,8 @@ const HyperLinkReceipts=(()=>{
       if (old?.state === 'invalid') {
         // The component compares every file with its own seal before it answers. An answer requested after the damage
         // was seen that names the recorded files again shows that they are back. A late answer shows nothing, unless
-        // the files were looked at since then (`present`). Two different accounts of the same files are never settled by
-        // repeating one of them.
-        if (!item.verifiedAt && !present || asked < old.updated || old.contradicted && (!module.byFiles || old.contradicted !== true) ||
+        // the files were looked at since then (`present`).
+        if (!item.verifiedAt && !present || asked < old.updated || !mayReturn(module, old) ||
             old.digest && differs(module, old, item)) return old;
         // Choices name the recorded digest, so the recorded list comes back as it was.
         if (module.byFiles) { item = returned(module, old, item); if (item.digest === old.digest) digest = old.digest; }
@@ -507,6 +509,6 @@ const HyperLinkReceipts=(()=>{
       if (RuyiHyperLinkModules.ids().includes(topic)) return problem('unavailable','Only delivered '+topic+' evidence has a summary.');
     },
   };
-  return Object.freeze({schema,token,idPattern,digestPattern,sha,short,bounded,problem,maxMs,project,read,put,inFull,sweep,damaged,delivered,
+  return Object.freeze({schema,token,idPattern,digestPattern,sha,short,bounded,problem,maxMs,project,read,put,mayReturn,inFull,sweep,damaged,delivered,
     fileFields,sizes,compact,advice,view,general});
 })();

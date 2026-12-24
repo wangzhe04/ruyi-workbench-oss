@@ -40771,6 +40771,9 @@ const HyperLinkReceipts=(()=>{
     ['operation','sources','sourceHashes','timeline','replaceRange','originDigest','scope'].some(k=>
       old[k]!==undefined && JSON.stringify(old[k])!==JSON.stringify(item[k])) ||
     !!old.settings && !moduleOf(old.profile).agrees(old.settings,item.settings);
+  // Whether a record that ended as unusable can come back at all. Two different accounts of the same files are never settled
+  // by repeating one of them.
+  const mayReturn = (module, old) => old?.state === 'invalid' && !(old.contradicted && (!module.byFiles || old.contradicted !== true));
   async function put(module, dir, item, masterFailure=false, asked=0, present=false) {
     const file = path.join(dir, item.run + '.json');
     return runKeyedChain(writers, file, async () => {
@@ -40785,9 +40788,8 @@ const HyperLinkReceipts=(()=>{
       if (old?.state === 'invalid') {
         // The component compares every file with its own seal before it answers. An answer requested after the damage
         // was seen that names the recorded files again shows that they are back. A late answer shows nothing, unless
-        // the files were looked at since then (`present`). Two different accounts of the same files are never settled by
-        // repeating one of them.
-        if (!item.verifiedAt && !present || asked < old.updated || old.contradicted && (!module.byFiles || old.contradicted !== true) ||
+        // the files were looked at since then (`present`).
+        if (!item.verifiedAt && !present || asked < old.updated || !mayReturn(module, old) ||
             old.digest && differs(module, old, item)) return old;
         // Choices name the recorded digest, so the recorded list comes back as it was.
         if (module.byFiles) { item = returned(module, old, item); if (item.digest === old.digest) digest = old.digest; }
@@ -41052,7 +41054,7 @@ const HyperLinkReceipts=(()=>{
       if (RuyiHyperLinkModules.ids().includes(topic)) return problem('unavailable','Only delivered '+topic+' evidence has a summary.');
     },
   };
-  return Object.freeze({schema,token,idPattern,digestPattern,sha,short,bounded,problem,maxMs,project,read,put,inFull,sweep,damaged,delivered,
+  return Object.freeze({schema,token,idPattern,digestPattern,sha,short,bounded,problem,maxMs,project,read,put,mayReturn,inFull,sweep,damaged,delivered,
     fileFields,sizes,compact,advice,view,general});
 })();
 
@@ -46394,7 +46396,7 @@ function createHyperLinkPlanner({dir,read,jobRun,visible,lookup,ctx,of}) {
 // the modules (*-motion-*, *-media-*). Nothing here names one of them. dev-harness/unit/hyperlink-core-boundary.test.js
 // keeps it that way. Receipts use the backward-compatible format ruyi.hyperlink.v1.
 Object.assign(RuyiHyperLink, (() => {
-  const {schema,idPattern,digestPattern,sha,short,bounded,problem,maxMs,project,read,put,inFull,sweep,damaged,delivered,compact,advice,view,general}=HyperLinkReceipts;
+  const {schema,idPattern,digestPattern,sha,short,bounded,problem,maxMs,project,read,put,mayReturn,inFull,sweep,damaged,delivered,compact,advice,view,general}=HyperLinkReceipts;
   const {wait,INTERRUPTED,answer,settled,ending,reserve,heard,holds,queueOf,stageOf,connectionOf,computeSnapshot,admit,admitSubmission,lineOf,activeCalls,pendingGpu,over}=HyperLinkTasks;
   const {parseRef,resolveRef,mainOf}=HyperLinkTimeline;
   const {toolOf,kindOf}=RuyiHyperLinkModules;
@@ -46588,7 +46590,8 @@ Object.assign(RuyiHyperLink, (() => {
       if (own && delivered(row) && !row.legacy && spec.role === 'status') row.verifiedAt = Date.now();
       if (done && delivered(row)) Object.assign(row, module.verdict(row, answer.result));
       // Nobody knows how old an overheard answer is. It brings back a record that had ended when its files lie there now.
-      const back = !own && delivered(row) && (await read(dir, run + '.json'))?.state === 'invalid' && await lie(studio.root, row);
+      // What the engine brought into another program is not looked at; its next answer to the workbench itself shows that.
+      const back = !own && delivered(row) && mayReturn(module, await read(dir, run + '.json')) && await lie(studio.root, row);
       return await put(module, dir, row, false, back ? since : asked, back);
     } catch { /* the answer itself is what counts */ }
   }
