@@ -1363,6 +1363,12 @@ export function createStewardSettingsDomain({
       const parallel = byId('cfgStewardMaxParallelThreads'); if (parallel) parallel.value = String(Number(c.stewardMaxParallelThreads || 5));
       const globalTurns = byId('cfgStewardGlobalMaxTurnsPerHour'); if (globalTurns) globalTurns.value = String(Number(c.stewardGlobalMaxTurnsPerHour || 120));
       const globalCost = byId('cfgStewardGlobalMaxCostPerDay'); if (globalCost) globalCost.value = String(Number(c.stewardGlobalMaxCostPerDay ?? 50));
+      // 这三条上限归管家的仲裁执行（13n）：管家关着时一条也不管用，不让人以为设了就拦得住。
+      for (const node of [globalCost, globalTurns, parallel]) {
+        if (!node) continue;
+        node.disabled = !enabled;
+        const only = node.parentElement.querySelector('[data-i18n="settings.limits.stewardOnly"]'); if (only) only.hidden = enabled;
+      }
       // 116-5b:默认开(缺字段 = 开),所以判的是 !== false 而不是 === true。
       const brief = byId('cfgStewardThreadBrief'); if (brief) brief.checked = c.stewardThreadBriefV1 !== false;
       // 127 波 2-quater B2：管家代批。默认开（缺字段 = 开），与上面那一格同方向：判 !== false。

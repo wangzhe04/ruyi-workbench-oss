@@ -1441,6 +1441,7 @@
   "settings.limits.hint": "花多少、跑多少、同时跑几条，都在这一页；改了就生效。",
   "settings.limits.spendTitle": "花费",
   "settings.limits.usdNote": "这两条每日上限按美元（USD）计，与上面月度预算选的币种无关。",
+  "settings.limits.stewardOnly": "这一项只在管家打开时起作用，管家现在关着。",
   "settings.limits.turnsTitle": "回合",
   "settings.limits.parallelTitle": "并发",
   "settings.limits.workflowTitle": "工作流与时限",

@@ -1441,6 +1441,7 @@
   "settings.limits.hint": "How much to spend, how much to run and how many at once, all on this page. Changes save instantly.",
   "settings.limits.spendTitle": "Spending",
   "settings.limits.usdNote": "These two daily caps are in US dollars (USD), whatever currency the monthly budget above uses.",
+  "settings.limits.stewardOnly": "This limit only works while the steward is on. The steward is off now.",
   "settings.limits.turnsTitle": "Turns",
   "settings.limits.parallelTitle": "Concurrency",
   "settings.limits.workflowTitle": "Workflows & timeouts",

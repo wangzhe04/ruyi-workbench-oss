@@ -164,3 +164,21 @@ test('the activity log shows and filters by the day of this computer', async () 
   filter(''); page.domain.openPanel('decisions'); await tick();
   assert.equal($('cfgStewardDecisions').textContent, t('settings.steward.decisions.empty'));
 });
+
+test('the three limits for all threads say that they need the steward, and cannot be set while it is off', async () => {
+  for (const id of ['settingsSecSpend', 'settingsSecTurns', 'settingsSecParallel']) { const from = index.indexOf(`id="${id}"`); markup('<section ' + index.slice(from, index.indexOf('</section>', from) + '</section>'.length)); }
+  make('input', { id: 'stewardBoardMax' });
+  const limits = ['cfgStewardGlobalMaxCostPerDay', 'cfgStewardGlobalMaxTurnsPerHour', 'cfgStewardMaxParallelThreads'];
+  const said = id => $(id).closest('.field-block').querySelectorAll('[data-i18n="settings.limits.stewardOnly"]').filter(line => !line.hidden).length;
+  const { createStewardBoard } = await load('steward-board.js');
+  const board = createStewardBoard({ api: async () => ({ ok: true, running: [], queue: [], maxParallel: 5 }), state: page.state, t, isStewardMode: () => false });
+  for (const on of [false, true, false]) {
+    page.state.config.stewardEnabledV1 = on;
+    page.domain.fillStewardSettings(); await board.refreshBoard();
+    assert.deepEqual(limits.map(id => [$(id).disabled, said(id)]), limits.map(() => [!on, on ? 0 : 1]), 'steward on: ' + on);
+    assert.equal($('stewardBoardMax').disabled, !on, 'the same limit above the list of threads');
+    assert.equal($('stewardBoardMax').title, t(on ? 'stewardShell.board.maxParallelHint' : 'settings.limits.stewardOnly'));
+    assert.equal($('cfgSubagentMaxPerTurn').disabled, false, 'other limits work without it');
+  }
+  for (const file of ['zh-CN', 'en-US']) assert.ok(JSON.parse(fs.readFileSync(path.join(PUBLIC, `locales/${file}.json`), 'utf8'))['settings.limits.stewardOnly']);
+});

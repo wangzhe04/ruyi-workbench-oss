@@ -492,6 +492,11 @@ export function createStewardBoard({
   // ── ② 看板顶部：并发上限就地可调 + 在跑／排队计数 ───────────────────────────────
   function renderArbiterFacts() {
     const input = byId('stewardBoardMax');
+    if (input) {   // 同一条上限：管家关着时不起作用，设置页那一格也按不动
+      input.disabled = state?.config?.stewardEnabledV1 === false;
+      const hint = input.disabled ? 'settings.limits.stewardOnly' : 'stewardShell.board.maxParallelHint';
+      input.setAttribute('data-i18n-attr', 'title:' + hint); input.title = t(hint);
+    }
     if (input && doc().activeElement !== input) {
       const configured = Number(state && state.config && state.config.stewardMaxParallelThreads);
       const live = arbiter ? Number(arbiter.maxParallel) : NaN;
