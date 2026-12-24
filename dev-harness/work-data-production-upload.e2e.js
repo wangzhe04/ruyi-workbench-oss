@@ -2,7 +2,7 @@
 // Permanent offline E2E candidate. ROOT serial actual only. The normal complete
 // server is launched directly; no tiny HTTP, native/owner/Setup/broker stubs.
 const fs=require('node:fs'),p=require('node:path'),os=require('node:os'),vm=require('node:vm'),http=require('node:http'),net=require('node:net'),c=require('node:crypto'),a=require('node:assert/strict');
-const core=require('./lib/work-data-production-upload-core'),{createProcesses,createStrictStop}=require('./lib/work-data-production-upload-process');
+const core=require('./lib/work-data-production-upload-core'),{createProcesses,createStrictStop}=require('./lib/windows-owned-processes');
 const PASSWORD='SYNTHETIC full serve upload only 2026',SESSION_ID='sess_upload_synthetic';
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms)),BUDGET=Object.freeze({startup:20000,request:15000,childClose:20000});
 function safeJobResponse(response){
