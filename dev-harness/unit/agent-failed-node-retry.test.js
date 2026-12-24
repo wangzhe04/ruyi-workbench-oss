@@ -157,6 +157,15 @@ test('the automatic retry is told, and a third attempt still knows the first', a
   assert.match(h.told[1], /mail\.txt/); assert.doesNotMatch(h.told[1], /invoice\.txt/);
   assert.match(h.told[2], /mail\.txt[^]*invoice\.txt/);
 });
+test('Stop ends a helper that would be tried again: it is not put back into the queue', async t => {
+  let hang = null;
+  const h = await helperRun(t, { failurePolicy: 'retry', maxRetries: 2 }, x => { if (!x.after) return x.step('half.txt'); x.req.open(); hang = true; return null; });
+  const first = h.start(); await h.until(() => hang);
+  const runId = [...h.s.activeAgentRuns.keys()][0];
+  await h.s.agentRunActionCommand({ sessionId: h.session.id, runId, action: 'stop' }); await first;
+  const run = await h.s.readAgentRunSnapshot(h.session.id, runId);
+  assert.deepEqual([run.status, run.nodes[0].status, run.nodes[0].attempts, run.nodes[0].retryErrors], ['stopped', 'failed', 1, undefined]);
+});
 test('a call that was still running when the program ended is named as one that may have happened', async t => {
   const h = await helperRun(t, {}, x => x.done('checked'));
   await h.start(); h.told.length = 0;

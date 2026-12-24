@@ -1369,7 +1369,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
           onEvent({ type: 'agent_workflow', state: 'node_loop', id: runId, nodeId: node.id, iteration: node.loopIteration + 1, maxIterations: node.loop.maxIterations, noProgressCount: node.noProgressCount });
         } else node.loopStopReason = 'max_iterations';
       }
-      if (node.status === 'failed' && node.failurePolicy === 'retry' && node.attempts <= node.maxRetries) {
+      if (node.status === 'failed' && node.failurePolicy === 'retry' && node.attempts <= node.maxRetries && !runtime.stopRequested && !runAborted()) {
         // R1 对抗轮修:清掉本节点【旧 attempt】的证据再重试(旧 attempt 可能已失败/中止,残留 digest 污染校验)。
         purgeNodeEvidence(run, node.id);
         node.retryErrors = [...(Array.isArray(node.retryErrors) ? node.retryErrors : []), node.error].slice(-5);

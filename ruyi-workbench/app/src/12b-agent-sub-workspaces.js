@@ -44,7 +44,7 @@ const SUBWS_TREE_DELETE = /\b(?:rm|del|erase|rd|rmdir|ri|remove-item|rimraf)\b|\
 // 任务里提到这些，说明助手要动的是仓库历史，或者要留下一个活得比它长的进程：都得在项目文件夹里做。
 const SUBWS_NEEDS_PROJECT = /\bcommit(?:s|ted|ting)?\b|\bpush (?:to (?:origin|remote|github|gitlab|main|master)|(?:the |your |all |my )?(?:changes|branch|code|tags?)|origin|upstream)\b|\b(?:rebase|cherry-?pick|pull request|git\s+(?:add|push|pull|stash|tag|branch|checkout|switch|merge|reset|restore|clean|revert|worktree|clone|init))\b|\bclone\b[^.;\r\n]{0,60}(?:\brepo|https?:|git@|\.git\b)|克隆[^。；;，,\r\n]{0,20}(?:仓库|项目|https?:|git)|\b(?:discard|undo|revert|throw away)\b[^.;\r\n]{0,24}\bchanges\b|(?:撤销|还原|回退|丢弃|放弃)[^。；;，,\r\n]{0,12}(?:改动|修改|更改|变更)|\bdocker(?:\s+|-)compose\b|\bvagrant\b|\bdevcontainer\b|提交(?:代码|改动|更改|修改|变更|到|一次|一个|$|[。；;，,\r\n])|(?:git|并|再|然后|最后|帮我|请)\s*提交|推送|(?:新建|创建|切换|合并|删除).{0,6}分支|打标签|变基|\b(?:dev server|keep (?:it |them )?running|leave (?:it |them )?running|in the background|start (?:the |a )?(?:server|service|app))\b|启动(?:开发)?(?:服务|项目|应用)|常驻|后台运行|保持运行/i;
 const SUBWS_NEGATED = /(?:\b(?:do not|don't|never|without|no)\b|不要|不得|请勿|勿|禁止|无需|不用|别|不)\s*[^.。;；,，\r\n]{0,16}?(?:commit\w*|push\w*|提交|推送|分支|stash)[^.。;；\r\n]*/gi;
-const SUBWS_SETTLED = new Set(['succeeded', 'failed', 'rejected', 'skipped', 'stopped', 'interrupted']);
+const SUBWS_SETTLED = new Set(['succeeded', 'failed', 'rejected', 'skipped', 'stopped', 'interrupted', 'cancelled', 'blocked']);
 
 const subwsRepoChains = new Map();                 // 仓库 → 串行的开夹与合并
 const subwsInUse = new Set();                      // 正被某个助手使用的文件夹（清扫时跳过）
