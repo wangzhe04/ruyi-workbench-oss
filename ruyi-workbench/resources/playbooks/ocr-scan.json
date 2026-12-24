@@ -2,14 +2,14 @@
   "id": "ocr-scan",
   "title": "扫描件 OCR 转文字",
   "icon": "🔍",
-  "desc": "把扫描件图片识别成可编辑文字；PDF 有文字层就直接提取，扫描版由能看图的模型逐页转写",
+  "desc": "把扫描件和照片读成文字；PDF 有文字层就直接提取。装了组件「扫描件识字」会准得多，拿不准的数字会标出来",
   "service": "organize",
   "inputs": [
     { "key": "folder", "label": "扫描件所在文件夹", "type": "folder", "required": true },
     { "key": "output", "label": "识别结果保存文件名(.md)", "type": "text" }
   ],
-  "promptTemplate": "请对文件夹 {folder} 里的扫描件做 OCR 文字识别,结果写入 {output}。\n\n图片识别用桌面控制的 ocr_image(只收图片文件);桌面控制不可用时明确告诉我需要先启用,不要静默失败。PDF 用内置的 file_read。它返回 ok:false 时看 code:reader_unavailable 是没有能用的 Python 或 PDF 组件(Slim 包没有自带 Python),document_hidden_content 是文件里有它不提取的内容(found 写明是哪些;带网页链接的 PDF、带批注的 Word / Excel 都会这样),document_invalid、file_too_large 或 document_read_failed 多半是文件太大或结构特殊。这几种都改用桌面控制的 pdf_read_pages 取文字,并注明哪些内容没读到;还是读不了的 PDF 单独列出来,照返回的 error 和 hint 告诉我原因。\n\n步骤:\n1. 用 file_list(root 设为该文件夹)列出图片(png/jpg/jpeg/tiff/bmp)和 PDF,报告数量。\n2. 图片:逐个用 ocr_image(path 指向该文件)识别。不要用识别屏幕的 OCR 工具去处理文件。\n3. PDF:先用 file_read(as: 'text', pageLimit: 24)看有没有文字层;返回 nextPageOffset 就把它作为 pageOffset 接着读,同一段页里返回 nextOffset 就把它作为 offset 接着读。有文字就直接用提取出的文字,不必识别。几乎没有文字的是扫描版:再用 file_read(as: 'image', pageOffset: 起始页, pageLimit: 4)逐批取出页面图像,由你看图转写,并在该小节注明「看图转写,请核对数字」。当前模型看不了图、或返回里没有图像时,不要硬写,把它列进「需要先导出成图片」清单告诉我(可以在阅读器里另存为图片后再跑一次)。\n4. 尽量保留原文的段落与换行结构;识别不确定的地方用「[?]」标出,不要瞎猜。\n5. 每个文件的结果作为独立小节写入 {output},小节标题用原文件名;多页 PDF 按页标注(第 1 页 / 第 2 页……)。\n\n验收标准:每个图片都有对应的识别文本小节;扫描版 PDF 要么逐页转写完、要么在待导出清单里,没有只做了前几页的;识别失败的文件单独列出并说明原因(如图像太模糊);需要先导出成图片的 PDF 单独列出;输出是结构清晰的 Markdown。最后汇报:成功识别几个、失败几个、待导出几个、结果文件路径。",
-  "requires": ["desktopMcp"],
+  "promptTemplate": "请把文件夹 {folder} 里的扫描件读成文字,结果写入 {output}。\n\n先看手上有什么:\n- 工具清单里有 scan_read(组件「扫描件识字」):图片和扫描版 PDF 都用它。\n- 没有它:图片用桌面控制的 ocr_image(只收图片文件),扫描版 PDF 由你看图转写。开始前告诉我一句:装上工具箱里的组件「扫描件识字」会准得多,也能直接读扫描版 PDF。说完就接着做,不用等我答复。\n- 没有它,桌面控制也不可用:图片列进「没有读的文件」,说明要装组件或启用桌面控制,不要静默跳过。\n\n步骤:\n1. 用 file_list(root 设为该文件夹)列出图片(png/jpg/jpeg/tiff/bmp/webp)和 PDF,报告数量。\n2. PDF 先用内置的 file_read(as: 'text', pageLimit: 24)看有没有文字层;返回 nextPageOffset 就把它作为 pageOffset 接着读,同一段页里返回 nextOffset 就把它作为 offset 接着读。有文字就直接用提取出的文字,不必识别;要是里面有乱码或明显的错字,多半是扫描软件自己识别后藏进去的,当作扫描版重新识别。它返回 ok:false 时看 code:reader_unavailable 是没有能用的 Python 或 PDF 组件(Slim 包没有自带 Python),document_hidden_content 是文件里有它不提取的内容(found 写明是哪些;带网页链接的 PDF、带批注的 Word / Excel 都会这样),document_invalid、file_too_large 或 document_read_failed 多半是文件太大或结构特殊。这几种都改用桌面控制的 pdf_read_pages 取文字,并注明哪些内容没读到;还是读不了的 PDF 单独列出来,照返回的 error 和 hint 告诉我原因。\n3. 几乎没有文字的 PDF 页是扫描版,和图片一起识别:\n   - 有 scan_read:每个文件提交一次,path 写完整路径;一份 PDF 里只有几页是扫描的,就用 pages 写明这几页。用 scan_status 等它做完,再用 scan_text 取文字,返回 next 就接着取。它说哪几页有印章、哪几页没有读出来,都记下来。一次最多 300 页,更多就分几次。\n   - 没有 scan_read:图片逐个用 ocr_image(path 指向该文件),不要用识别屏幕的 OCR 工具去处理文件。扫描版 PDF 用 file_read(as: 'image', pageOffset: 起始页, pageLimit: 4)逐批取出页面图像,由你看图转写,并在该小节注明「看图转写,请核对数字」。当前模型看不了图、或返回里没有图像时,不要硬写,把它列进「没有读的文件」。\n4. 认出来的字照原样写,不要替它改字、补字,也不要按上下文猜数字。文字里的 [?] 是识别程序自己拿不准的地方,照样留着;你看图转写时拿不准的也标 [?]。\n5. 表格只会得到一行行文字,空着的格子看不出来:照原样写下来,不要拼成表格,也不要拿它算合计。哪几页有表格,最后告诉我。\n6. 每个文件的结果作为独立小节写入 {output},小节标题用原文件名;多页 PDF 按页标注(第 1 页 / 第 2 页……)。最后加一节「请核对」,先写一句:没有标 [?] 的地方也可能错,数字和人名都要对照原件。再列出带 [?] 的地方和盖着印章的页面各在哪个文件第几页,印章下面的字可能漏了。用 ocr_image 读的文件单独点名,它认数字常会出错。\n\n验收标准:每个图片都有对应的文字小节,或者在「没有读的文件」里写明原因;扫描版 PDF 的每一页都读了,没有只做前几页;[?] 一个都没有丢;输出是结构清晰的 Markdown。最后汇报:读了几个文件、几页,有几处要核对,哪几个没有读,结果文件路径。",
+  "requires": [],
   "engineHint": "",
   "uiMode": "both"
 }
