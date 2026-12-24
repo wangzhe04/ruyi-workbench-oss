@@ -148,10 +148,11 @@ renamed.
 
 ### Summarize PDFs or run OCR
 
-Ruyi can extract text from PDFs and write a Markdown summary. The optional component **Scan text** reads scanned PDFs,
-scans and photos most accurately, on your own PC. Without it, pictures go through desktop control, which you enable in
+Ruyi can extract text from PDFs and write a Markdown summary. The optional component **Scan text** reads the
+printed text in scanned PDFs, scans and photos, on your own PC. On our drawn test pages it read figures far more
+accurately than the recognition built into Windows; it has not been measured on real scans. Without it, pictures go through desktop control, which you enable in
 Settings, and scanned PDFs through a model that can see. If neither is available, Ruyi says so instead of claiming
-success. Tables come as lines of text, without cells. Places marked `[?]` are uncertain, and others can be wrong too:
+success. Handwriting cannot be read, and tables come as lines of text, without cells. Places marked `[?]` are uncertain, and others can be wrong too:
 **compare figures and names with the original**.
 
 ### Draft a report or export a PDF

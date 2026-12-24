@@ -74658,7 +74658,7 @@ function bridgedCallTierFloor(unprefixedName, args) {
 // (登记发现写的,见 04 buildBridgedCatalog),不认工具名:别的服务器报同名工具,仍按未知工具落 exec。
 const TOOLBOX_TOOL_TIERS = Object.freeze({
   kimodo: new Map([['motion_plan', 'read'], ['motion_guide', 'read']]),
-  'scan-text': new Map([['scan_status', 'read'], ['scan_text', 'read']]),   // 只看进度、只取已经读好的文字;交文件(scan_read)和停止照旧要问
+  'scan-text': new Map([['scan_status', 'read'], ['scan_text', 'read']]),   // 看进度(断过的接着做,那是已经同意过的)、取已经读好的文字;交文件(scan_read)和停止照旧要问
   'bundled/voice': new Map([['voice_status', 'read'], ['voice_voices', 'read'], ['voice_generate', 'edit'], ['voice_cancel', 'edit']]),
 });
 // Resolve a bridged tool's tier: user override (config.bridgedToolTiers) wins, then the built-in table,
@@ -75605,6 +75605,9 @@ function createToolLoadingState(config, message, attachments, tools, bridgedRout
   // Lines to be spoken: the bundled voice component begins with the tool that speaks and the one that lists the voices.
   if (!full && !settled && /配音|旁白|台词|对白|朗读|口型|(?:念|读|说)(?:出来|一遍)|开口说话|会说话|voice[ -]?over|text[ -]to[ -]speech|\btts\b|lip[ -]?sync|narrat(?:e|ion|or)|\bdialogue\b/i.test(String(message || '')))
     for (const item of catalog) if (item.bridged && /^toolbox_voice__voice_(?:generate|voices)$/.test(item.name)) activeNames.add(item.name);
+  // Scans and photos with text: the optional component reads them. Without its tools in the table a model takes it for not installed.
+  if (!full && !settled && /扫描件|扫描版|扫描的|识字|(?:图片|照片|截图)里的(?:文?字|内容)|\bocr\b|\bscann?ed\b|\bscans\b|text (?:in|from) (?:the |a |this |these )?(?:photo|picture|image)/i.test(String(message || '')))
+    for (const item of catalog) if (item.bridged && /^toolbox_scan_text__scan_(?:read|status|text)$/.test(item.name)) activeNames.add(item.name);
   // Load generation and inspection together for reference work, without adding the whole web pack.
   if (!full && !settled && catalog.some(x => !x.bridged && x.name === 'media_generate')
       && /参考图|生图|生成.{0,8}图|画一|banana|veo|generate.{0,18}image|reference image|视频|音频|台词|配音|音效|文生|转台|建模参考|动作参考|K\s*动画|关键帧|media_generate|video|audio|voiceover|sound effect|text.to.speech|turntable|keyfram/i.test(String(message || ''))) {

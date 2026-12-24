@@ -1656,7 +1656,7 @@
   "skills.builtin.playbook.meetingMinutes.name": "整理会议纪要",
   "skills.builtin.playbook.mergeExcel.description": "把一个文件夹里的多个 Excel 和 CSV 表格合成一张总表：列名、单位、重复和合计行都理清，并说明哪些没合进去",
   "skills.builtin.playbook.mergeExcel.name": "合并多个 Excel 表格",
-  "skills.builtin.playbook.ocrScan.description": "把扫描件和照片读成文字；PDF 有文字层就直接提取。装了组件「扫描件识字」会准得多，拿不准的数字会标出来",
+  "skills.builtin.playbook.ocrScan.description": "把扫描件和照片读成文字；PDF 有文字层就直接提取。装了组件「扫描件识字」能直接读扫描版 PDF，拿不准的数字会标出来",
   "skills.builtin.playbook.ocrScan.name": "扫描件 OCR 转文字",
   "skills.builtin.playbook.pdfSummarize.description": "把一个文件夹里的多份 PDF 提取文本,逐份摘要并汇总成一份总览",
   "skills.builtin.playbook.pdfSummarize.name": "PDF 文本汇总",
@@ -5795,7 +5795,7 @@
   ,"settings.nav.storage": "存储与数据"
   ,"settings.voice.pageHint": "输入框麦克风用哪个语音识别、实时还是整段、句尾要不要改错。"
   ,"settings.toolbox.pageHint": "本地语音识别、长录音转写、扫描件识字等可选组件，用「如意组件管理器」安装，在 github.com/wangzhe04/ruyi-toolbox/releases 下载。装好后重新打开如意，就会出现在这里；可以逐个停用。"
-  ,"settings.toolbox.empty": "还没有发现可选组件。装好以后会自动出现在这里。"
+  ,"settings.toolbox.empty": "还没有发现可选组件。装好并重新打开如意以后，会出现在这里。"
   ,"settings.skills.pageHint": "技能、存下来的一键任务和提示词模板都在这里管理。"
   ,"settings.migration.pageHint": "从 Claude Code、Codex、Kimi Code 和老版本如意导入指令、MCP 与技能；每一步都可以撤销。"
   ,"settings.storage.dataTitle": "数据与日志"

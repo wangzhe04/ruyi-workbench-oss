@@ -14,7 +14,7 @@ for (const dir of [data, components, engine, projects]) fs.mkdirSync(dir);
 Object.assign(process.env, releaseEnvironment(path.join(root, 'home'), data), { RUYI_TOOLBOX_HOME: root, RUYI_HYPERLINK: '1', RUYI_HYPERLINK_JOB_CHECK_MS: '300' });
 const config = { privacyModeV1: 'off', toolbox: { autoDiscover: true, disabled: [] }, desktopMcp: { enabled: false, autodetect: false }, externalMcpServers: [], autoImportMcpServers: false };
 fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify(config));
-const app = loadServerInternals(['RuyiHyperLink', 'invalidateToolboxCache', 'resolveExternalMcpServers', 'mcpClients', 'mcpEntryFingerprint', 'mcpClientFingerprints', 'bridgedToolTier', 'bridgedToolFunctionName', 'sanitizeServerId',
+const app = loadServerInternals(['RuyiHyperLink', 'createToolLoadingState', 'buildOpenAiTools', 'invalidateToolboxCache', 'resolveExternalMcpServers', 'mcpClients', 'mcpEntryFingerprint', 'mcpClientFingerprints', 'bridgedToolTier', 'bridgedToolFunctionName', 'sanitizeServerId',
   'nativeToolGate', 'stewardPaidSubmissionReason', 'inferToolResources', 'recordNodeContinuation', 'rlinkPendingJobIds', 'rlinkStepMark', 'flushWorkbenchLogs', 'getMcpClient', 'killAllMcpClients', 'addExternalMcpServersToMap']);
 const link = app.RuyiHyperLink, schema = 'ruyi.hyperlink.v1';
 after(async () => { app.mcpClients.clear(); await app.flushWorkbenchLogs(); if (path.dirname(root) === fs.realpathSync.native(temp)) // Windows can hold the working folder of a process for a moment after its exit. fs.rmSync gives up at once there.
@@ -74,6 +74,17 @@ test('a component cannot take back that a tool costs money, and cannot say it ab
   assert.deepEqual(['file_write', 'powershell_run', 'toolbox_kimodo__kimodo_generate', 'mcp__toolbox-kimodo__kimodo_generate', 'other__media_make'].map(reason), ['', '', '', '', '']);
   assert.equal(reason('toolbox_shop__file_write'), 'paid_generation');
   assert.equal(app.nativeToolGate('acceptEdits', 'edit', 'file_write', {}), 'allow');
+});
+
+test('a request about scans has the tools of the scan component in its table from the start', () => {
+  const names = ['scan_read', 'scan_status', 'scan_cancel', 'scan_text'], id = name => 'toolbox_scan_text__' + name;
+  const bridged = names.map(name => ({ type: 'function', function: { name: id(name), description: name, parameters: { type: 'object', properties: {} } } }));
+  const route = Object.fromEntries(names.map(name => [id(name), { serverId: 'toolbox-scan-text', toolName: name, toolbox: 'scan-text' }])), auto = { toolLoadingMode: 'auto', bridgedToolTiers: {} };
+  const table = (message, tools = bridged) => app.createToolLoadingState(auto, message, null, app.buildOpenAiTools(auto, null, {}).concat(tools), route, null).current().map(t => t.function.name).filter(n => n.includes('scan_'));
+  const playbook = file => JSON.parse(fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/resources/playbooks', file + '.json'), 'utf8')).promptTemplate;
+  for (const message of [playbook('ocr-scan'), playbook('pdf-summarize'), '把这张照片里的字读出来', 'read the text in this photo', 'scanned contracts']) assert.deepEqual(table(message).sort(), ['scan_read', 'scan_status', 'scan_text'].map(id), message.slice(0, 40));
+  assert.deepEqual(table('把这两个表格合并一下'), []);
+  assert.deepEqual(table(playbook('ocr-scan'), []), [], 'nothing without the component');
 });
 
 test('the scan component: asking how far it is and reading the text need no approval, handing in files does', () => {
