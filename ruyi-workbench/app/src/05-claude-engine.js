@@ -227,6 +227,14 @@ function memoryPreflightMustPropagate(error) {
   return SemanticFailurePolicy.isGuard(error);
 }
 
+// 恢复副本里,带过的文件写名字和位置,不带内容。
+const recoveryCopy = rows => buildClaudeRecoveryHistory(rows, files => buildAttachmentPrompt(files, { past: true, names: true }));
+// 外部压缩的摘要只到压缩的那一刻。那之后的话(排队时停下的、没有开始的回合)接在摘要后面,不然模型一个字都不知道。
+function recoveryAfterSummary(messages) {
+  const copy = recoveryCopy(messages.slice(messages.findLastIndex(m => m?.source === 'compact' && m.compactKind === 'external') + 1));
+  return copy && '\n' + copy;
+}
+
 async function runClaudeTurn({
   session, message, attachments, cwd, onEvent, config: turnConfig, driverAuto, agentTeam, messageMeta, executionOwner,
   _resumeRecoveryAttempt = false, _recoveryHistoryOverride = null, _traceId = '', _workspaceBaseline = null,
@@ -312,8 +320,8 @@ async function runClaudeTurn({
     : (typeof _recoveryHistoryOverride === 'string'
       ? _recoveryHistoryOverride
       : (agentRecoverySummary
-        ? `[Ruyi 已压缩的前文摘要；请把它作为此前会话的权威连续性上下文]\n${agentRecoverySummary}`
-        : (!slashCommand ? buildClaudeRecoveryHistory(recoverySource) : '')));
+        ? `[Ruyi 已压缩的前文摘要；请把它作为此前会话的权威连续性上下文]\n${agentRecoverySummary}${slashCommand ? '' : recoveryAfterSummary(session.messages)}`
+        : (!slashCommand ? recoveryCopy(recoverySource) : '')));
   const recoveryHistory = recoveryHistorySource
     ? await ObservationRecoveryHooks.sealRuntimeText(session.id, recoveryHistorySource)
     : '';

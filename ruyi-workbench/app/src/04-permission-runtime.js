@@ -4112,19 +4112,24 @@ function isClaudeResumeMissingError(text) {
 
 // 停下来的回合没有回答:给模型看的历史里要说一声,不然那句话读起来还等着它去做。
 const UNANSWERED_NOTE = '[stopped before answering]';
-function buildClaudeRecoveryHistory(messages) {
+// filesOf(attachments):这一行带过的文件写成什么样,由调用方给(05)。接在截短之后的正文后面,长句子也不会把它挤掉。
+// 文件最多占总长的四分之一,从最近的往前给:名字再多也不能把对话本身挤出去。
+function buildClaudeRecoveryHistory(messages, filesOf = files => files.map(file => `[file: ${file?.name || ''}]`).join('\n')) {
   const source = (Array.isArray(messages) ? messages : []).filter(m => m && (
     m.role === 'user' || m.role === 'assistant' || (m.role === 'system' && m.source === 'compact')
   ));
   if (!source.length) return '';
   const rows = [];
-  let chars = 0;
+  let chars = 0, fileChars = 0;
   let omitted = false;
   for (let i = source.length - 1; i >= 0; i--) {
-    const m = source[i];
-    let content = String(m.content || '').trim() || (m.role === 'user' ? (m.attachments || []).map(file => `[file: ${file?.name || ''}]`).join('\n') : m.source === 'aborted' ? UNANSWERED_NOTE : '');
-    if (!content) continue;
+    const m = source[i], said = String(m.content || '').trim();
+    const files = m.role === 'user' && Array.isArray(m.attachments) && m.attachments.length && (!said || fileChars < CLAUDE_RECOVERY_HISTORY_CHARS / 4) ? filesOf(m.attachments).trim() : '';
+    fileChars += files.length;
+    let content = said || (m.role === 'assistant' && m.source === 'aborted' ? UNANSWERED_NOTE : '');
+    if (!content && !files) continue;
     if (content.length > CLAUDE_RECOVERY_MESSAGE_CHARS) content = content.slice(0, CLAUDE_RECOVERY_MESSAGE_CHARS) + '\n[message truncated]';
+    content = [content, files].filter(Boolean).join('\n');
     const label = m.role === 'assistant' ? 'assistant' : (m.role === 'system' ? 'system-context-management' : 'user');
     const row = `<${label}>\n${content}\n</${label}>`;
     if (chars + row.length > CLAUDE_RECOVERY_HISTORY_CHARS) { omitted = true; break; }

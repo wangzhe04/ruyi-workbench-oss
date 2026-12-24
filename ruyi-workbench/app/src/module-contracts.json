@@ -6562,6 +6562,8 @@
         "providerMaskedUrlFields",
         "providerModelCaps",
         "providerVectorNotWidened",
+        "recoveryAfterSummary",
+        "recoveryCopy",
         "resolveAsrFixProvider",
         "resolveAsrProvider",
         "resolveAsrStreamProvider",

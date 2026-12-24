@@ -9,7 +9,7 @@ const PINS=Object.freeze({
  'ruyi-workbench/app/src/13x-external-channel-delivery.js':'fc8be61895159daa8b5ec219078b1c944f11fe3f3593c44a51473737348606d3',
  'ruyi-workbench/app/public/js/external-bots.js':'ae6ed77e9027153ba1f90975681d42ca8c29f50d829e356b621d2905cb384095',
  'ruyi-workbench/app/public/js/external-bot-retry-state.js':'5d265f023ceafe4fc12e769d782cd06d255995562e32cbe685d537706ad4e56a',
- "dev-harness/lib/browser-fixture.js":"bfd70280a012602b6ace0cb6bc68024564eababf487f76cc4fb711eb2ce19fc9",
+ "dev-harness/lib/browser-fixture.js":"38e1b7b661d0bcf722e43151af65caa1eb26e442fbfff33d8154b6466e560cff",
  "dev-harness/lib/external-channel-delivery-preload.js":"983925b6c43a47be1ac831147fa37c39746c222657a824750f925669c456b63f",
  "dev-harness/lib/external-bot-fixtures.js":"52df68555db7f9c89dcf3140e9a0b8856995ed62a6418928e71befecdcf07e02"
 });

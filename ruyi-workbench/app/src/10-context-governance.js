@@ -3403,7 +3403,7 @@ function compactHistoryFromSession(session) {
   const out = [];
   for (const message of (session && Array.isArray(session.messages) ? session.messages : [])) {
     if (!message || !['user', 'assistant'].includes(message.role)) continue;
-    let content = String(message.content || '').trim();
+    let content = String(message.content || '').trim() || (message.role === 'assistant' && message.source === 'aborted' ? UNANSWERED_NOTE : '');
     if (message.role === 'user' && Array.isArray(message.attachments) && message.attachments.length) {
       const refs = message.attachments.map(item => String(item && (item.path || item.name || item.filename) || '')).filter(Boolean);
       if (refs.length) content += `\n\n[本轮附件]\n${refs.join('\n')}`;
@@ -3547,13 +3547,13 @@ async function runAgentExternalCompact(sessionId, configOverride, trigger = 'man
       const tool_calls = message.role === 'assistant' && Array.isArray(message.toolCalls) ? message.toolCalls.map((call, index) => ({
         id: 'compact-source-' + index, type: 'function', function: { name: String(call && call.name || ''), arguments: JSON.stringify(call && call.input !== undefined ? call.input : {}) },
       })) : [];
-      sourceRows.push({ role: message.role, content, ...(tool_calls.length ? { tool_calls } : {}) }); slots.push(slot);
+      sourceRows.push({ role: message.role, content, ...(tool_calls.length ? { tool_calls } : {}) }); slots.push(slot); slot.source = message.source;
     }
     const owner = {}; PrivacyGateway.bindHostHistory(owner, sourceRows);
     const protectedRows = await PrivacyGateway.protectHostHistory(owner, sourceRows);
     compactSource = { messages: protectedRows.map((row, index) => {
       const slot = slots[index], parts = Array.isArray(row.content) ? row.content : [{ text: String(row.content || '') }];
-      const next = { role: row.role, content: String(parts[0]?.text || '') };
+      const next = { role: row.role, content: String(parts[0]?.text || ''), source: slot.source };
       if (slot.attachments.length && Array.isArray(row.content)) next.attachments = slot.attachments.map(at => ({ path: String(parts[at]?.text || '') }));
       if (slot.summary !== undefined && Array.isArray(row.content)) {
         const text = String(parts[slot.summary]?.text || '');
@@ -4744,7 +4744,8 @@ async function runProviderCompact(sessionId, opts = {}) {
     if (marker) marker.usage = contextUsage(afterTokens);
     CompactionPlan.setWatermark(fresh, CompactionPlan.watermarkKey(config, provider, model, budgetPlan.budget),
       calibratedEstimate(provider, model, [sysMsg, ...fresh.providerHistory], promptShape.tools));
-    fresh.providerHistoryCursor = fresh.messages.length;
+    // 摘要只看了 providerHistory。光标后面的话(没有开始的回合、别的引擎的回合)还没告诉过它,光标不能越过它们:下一回合接在摘要后面补上。
+    if (!Number.isInteger(fresh.providerHistoryCursor)) fresh.providerHistoryCursor = fresh.messages.length;
   });
   if (!saved.ok) return saved;
   await maybeWriteSessionNotes(saved.session, summary, config); // Notes are ready before a following turn starts.

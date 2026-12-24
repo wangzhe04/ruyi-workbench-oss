@@ -1721,7 +1721,7 @@ function appendDisplayMessagesToProviderHistory(session, start) {
   const from = Math.max(0, Math.min(Number(start) || 0, messages.length));
   for (let i = from; i < messages.length; i++) {
     const m = messages[i];
-    const files = m?.role === 'user' ? buildAttachmentPrompt(m.attachments) : '', stopped = m?.role === 'assistant' && m.source === 'aborted';
+    const files = m?.role === 'user' ? buildAttachmentPrompt(m.attachments, { past: true }) : '', stopped = m?.role === 'assistant' && m.source === 'aborted';
     if (!m || typeof m.content !== 'string' || !m.content.trim() && !files && !stopped) continue;   // 只带文件的话、没有回答就停下的回合,模型也要知道
     if (m.role === 'user') {
       // Historical images are represented by their attachment prompt only. Re-embedding pixels from every
@@ -3830,7 +3830,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
         // 服务商回了 Retry-After(07 openAiStreamOnce 带出 retryAfterMs,已封顶 30 s)就至少等这么久:修前固定 0.5/1/2 s 共约 3.5 s,
         // 限流窗口还没过就把 3 次重试用光,整回合失败。
         backoffMs: (n, c) => Math.max(Math.round(500 * 2 ** (n - 1) * (0.8 + Math.random() * 0.4)), c && c.retryAfterMs > 0 ? Math.min(30000, c.retryAfterMs) : 0),
-        attempt: () => streamWithFailover(requestBody, mediaEndpoint),
+        attempt: () => VisualPipeline.sendWithoutOldPictures(() => session.providerHistory, () => streamWithFailover(requestBody, mediaEndpoint), () => { logEvent({ kind: 'old_picture_retired', sessionId: session.id, turnSeq: session.turnSeq }); onEvent({ type: 'stderr', text: '[provider] 之前的图片现在不能再发给模型了,已换成一行文字;还需要的话请重新添加' }); }),
         // 已经切完可用端点。高占用下的断线先缩短请求，不把相同的大包再发三遍。
         classify: c => {
           if (c.disconnected && contextRecoveryReason(c, requestProvider, model, config, calibratedRequest, observedTokens)) return 'done';
