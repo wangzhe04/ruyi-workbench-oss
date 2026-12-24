@@ -41,7 +41,7 @@ export { pausableRunOf };
 // （不跟主题、不跟语言、焦点不归壳管），现在走 js/confirm-panel.js 那一套（建在 js/modal.js 上，
 // 与本文件底部的抽屉浮层共用同一份焦点陷阱/焦点归还语义）。
 import { confirmDanger } from './confirm-panel.js';
-import { toast, fmtTokens } from './util.js';
+import { toast, toastKeptCopies, fmtTokens } from './util.js';
 import { agentCliMeta } from './agent-cli-registry.js';
 import { describePermission } from './permission-summary.js';
 import { createPressGuard } from './prompt-press.js';
@@ -1787,7 +1787,7 @@ export function createStewardDrawer({
       if (!rewound || rewound.ok !== true) { failNote((rewound && rewound.error) || 'rewind_failed'); return; }
       // Files that did not come all the way back: a restore that failed, or a round without checkpoints. Several failures can name one file.
       const left = new Set([...(rewound.filesFailed || []).map(file => file?.path), ...(rewound.filesNotRestored || [])].map(file => String(file || '').toLowerCase())).size;
-      note(left ? t('stewardShell.drawer.rewindDonePartly', { count: left }) : t('stewardShell.drawer.rewindDone'));
+      note(left ? t('stewardShell.drawer.rewindDonePartly', { count: left }) : t('stewardShell.drawer.rewindDone')); toastKeptCopies(rewound.filesReverted);
     } catch (error) { failNote(error); return; }
     await refreshOnce();
   }
