@@ -235,7 +235,7 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
   const ensured = await ensureStewardSession(config);
   if (!ensured.ok) {
     if (trigger === 'inbox') stewardRequeueFailedInboxBatch(events, 'engine_unavailable');
-    return stewardFail(ensured.error, ensured.message || 'steward engine is unsupported', { engine: ensured.engine });
+    return stewardFail(ensured.error, ensured.message || 'steward engine is unsupported', { engine: ensured.engine, params: ensured.params });
   }
   const session = ensured.session;
   // 116-2b:自理动作【先于模型】跑。它是确定性处置(见 stewardSelfServeInbox 的头注),结果作为
@@ -1367,7 +1367,11 @@ async function stewardRunActOnce(act, config) {
   const hookKey = STEWARD_ACTION_HOOKS[tool];
   if (!hookKey) return stewardFail('not_allowed', `${stewardSanitizeText(tool)} 不能作为 act 执行`);
   const ensured = await ensureStewardSession(config);
-  if (!ensured.ok) return stewardFail(ensured.error, ensured.message || 'steward engine is unsupported');
+  if (!ensured.ok) {
+    const refused = stewardFail(ensured.error, ensured.message || 'steward engine is unsupported', { params: ensured.params });
+    // 管家的会话这一刻读不了:肯定什么都没做,按「没办成」回,按钮留着可以再按(回成 HTTP 错误,页面只会说「不知道做没做」)。
+    return isStorageFailure({ code: ensured.error }) ? { ok: true, kind: 'tool', tool, executed: false, result: refused } : refused;
+  }
   const args = (raw.args && typeof raw.args === 'object' && !Array.isArray(raw.args)) ? raw.args : {};
   // 这枚按钮是哪一回合提的:那一回合读过网页、文件的话,标记跟着这次动作走。只认会话里存着的那份,不信界面传回来的。
   const actTaint = [...new Set((ensured.session.messages || []).filter(m => m?.steward?.taintedBy && (m.steward.acts || []).some(one => one?.tool === tool && configValueEquals(one.args || {}, args))).flatMap(m => m.steward.taintedBy))];

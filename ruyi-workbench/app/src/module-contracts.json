@@ -31470,6 +31470,13 @@
       "requires": [
         {
           "provider": "00-boot.js",
+          "symbol": "fsp",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "nowIso",
           "kinds": [
             "call"
@@ -31487,6 +31494,13 @@
           "symbol": "SESSION_SCHEMA",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "keepDamagedCopy",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -31512,7 +31526,21 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "refuseHeldSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "saveSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionBodyPaths",
           "kinds": [
             "call"
           ]

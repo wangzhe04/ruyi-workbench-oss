@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 194 | 5760 | 5550 | 1237 | 74 | 0 | 1 |
+| 194 | 5760 | 5554 | 1238 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -155,7 +155,7 @@
 | 137 | `13k-steward-threads.js` | transport | 58 | 178 | 24 |
 | 138 | `13l-steward-ops.js` | transport | 68 | 179 | 26 |
 | 139 | `13g-steward.js` | transport | 26 | 85 | 14 |
-| 140 | `13m-steward-runner-base.js` | transport | 47 | 16 | 7 |
+| 140 | `13m-steward-runner-base.js` | transport | 47 | 20 | 8 |
 | 141 | `13n-steward-arbiter.js` | transport | 42 | 21 | 6 |
 | 142 | `13o-steward-runner-prompt.js` | transport | 23 | 72 | 19 |
 | 143 | `13p-steward-runner-actions.js` | transport | 45 | 76 | 15 |
@@ -1237,9 +1237,10 @@
 | `13l1-steward-resource-scope.js` | `13j-steward-tool-base.js` | backward | `stewardFail` |
 | `13l1-steward-resource-scope.js` | `13k-steward-threads.js` | backward | `stewardSkillWorkspace` |
 | `13l1-steward-resource-scope.js` | `13l-steward-ops.js` | backward | `stewardRankResources` |
-| `13m-steward-runner-base.js` | `00-boot.js` | backward | `SESSION_SCHEMA`, `nowIso`, `paths` |
+| `13m-steward-runner-base.js` | `00-boot.js` | backward | `SESSION_SCHEMA`, `fsp`, `nowIso`, `paths` |
+| `13m-steward-runner-base.js` | `01-config.js` | backward | `keepDamagedCopy` |
 | `13m-steward-runner-base.js` | `01f-agent-cli-types.js` | backward | `AGENT_CLI_TYPES`, `normalizeAgentCliType` |
-| `13m-steward-runner-base.js` | `02-session-store.js` | backward | `loadSession`, `saveSession` |
+| `13m-steward-runner-base.js` | `02-session-store.js` | backward | `loadSession`, `refuseHeldSession`, `saveSession`, `sessionBodyPaths` |
 | `13m-steward-runner-base.js` | `02e-session-engine-route.js` | backward | `normalizeSessionEngineRoute`, `sessionEngineRouteFromConfig` |
 | `13m-steward-runner-base.js` | `04-permission-runtime.js` | backward | `logEvent`, `stopSession` |
 | `13m-steward-runner-base.js` | `06-provider-engine.js` | backward | `ERROR_CLASSES` |

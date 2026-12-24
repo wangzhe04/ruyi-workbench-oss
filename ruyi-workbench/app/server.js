@@ -123131,6 +123131,12 @@ async function ensureStewardSession(config) {
     if (dirty) await saveSession(existing).catch(() => {});
     return { ok: true, session: existing, route: resolved.route };
   }
+  // 读不到不等于没有:头还在盘上就是这一刻读不了(被占着)。这时建一条新的,会用空的正文盖掉和管家说过的所有话。
+  // 头已经收到一边、正文读不懂:重新开始之前把它们原样留一份。
+  try {
+    await refuseHeldSession(STEWARD_SESSION_ID);
+    for (const file of Object.values(sessionBodyPaths(STEWARD_SESSION_ID))) if (await fsp.stat(file).then(stat => stat.size > 0, error => error.code !== 'ENOENT')) await keepDamagedCopy(file);
+  } catch (failure) { return { ok: false, error: failure.code, message: failure.message, params: failure.apiParams }; }
   const now = nowIso();
   const session = {
     id: STEWARD_SESSION_ID,
@@ -126009,7 +126015,7 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
   const ensured = await ensureStewardSession(config);
   if (!ensured.ok) {
     if (trigger === 'inbox') stewardRequeueFailedInboxBatch(events, 'engine_unavailable');
-    return stewardFail(ensured.error, ensured.message || 'steward engine is unsupported', { engine: ensured.engine });
+    return stewardFail(ensured.error, ensured.message || 'steward engine is unsupported', { engine: ensured.engine, params: ensured.params });
   }
   const session = ensured.session;
   // 116-2b:自理动作【先于模型】跑。它是确定性处置(见 stewardSelfServeInbox 的头注),结果作为
@@ -127141,7 +127147,11 @@ async function stewardRunActOnce(act, config) {
   const hookKey = STEWARD_ACTION_HOOKS[tool];
   if (!hookKey) return stewardFail('not_allowed', `${stewardSanitizeText(tool)} 不能作为 act 执行`);
   const ensured = await ensureStewardSession(config);
-  if (!ensured.ok) return stewardFail(ensured.error, ensured.message || 'steward engine is unsupported');
+  if (!ensured.ok) {
+    const refused = stewardFail(ensured.error, ensured.message || 'steward engine is unsupported', { params: ensured.params });
+    // 管家的会话这一刻读不了:肯定什么都没做,按「没办成」回,按钮留着可以再按(回成 HTTP 错误,页面只会说「不知道做没做」)。
+    return isStorageFailure({ code: ensured.error }) ? { ok: true, kind: 'tool', tool, executed: false, result: refused } : refused;
+  }
   const args = (raw.args && typeof raw.args === 'object' && !Array.isArray(raw.args)) ? raw.args : {};
   // 这枚按钮是哪一回合提的:那一回合读过网页、文件的话,标记跟着这次动作走。只认会话里存着的那份,不信界面传回来的。
   const actTaint = [...new Set((ensured.session.messages || []).filter(m => m?.steward?.taintedBy && (m.steward.acts || []).some(one => one?.tool === tool && configValueEquals(one.args || {}, args))).flatMap(m => m.steward.taintedBy))];
@@ -127500,7 +127510,7 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
         // 了 fetch、直接喂带 createdAt 的回执，够不着这一帧。缺省不写，与上面两个同口径。
         ...(reply.createdAt ? { createdAt: String(reply.createdAt) } : {}),
         circuit: reply.circuit || null,
-        ...(reply.ok === false && reply.error ? { error: reply.error, message: reply.message || '', ...(reply.errorClass ? { errorClass: reply.errorClass } : {}) } : {}),
+        ...(reply.ok === false && reply.error ? { error: reply.error, message: reply.message || '', ...(reply.params ? { params: reply.params } : {}), ...(reply.errorClass ? { errorClass: reply.errorClass } : {}) } : {}),
       });
     } finally {
       try {
