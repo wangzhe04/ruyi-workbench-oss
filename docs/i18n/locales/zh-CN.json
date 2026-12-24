@@ -5738,6 +5738,7 @@
   ,"composer.voice.errorShort": "未成功"
   ,"composer.voice.error.denied": "没有拿到麦克风权限，输入框没有改动"
   ,"composer.voice.error.noDevice": "没有找到可用的麦克风，输入框没有改动"
+  ,"composer.voice.error.micGone": "麦克风断开了，录音已结束。已经认出来的字在输入框里"
   ,"composer.voice.error.mic": "麦克风没能打开，输入框没有改动"
   ,"composer.voice.error.notConfigured": "语音识别还没配置好，输入框没有改动"
   ,"composer.voice.error.componentWaiting": "语音识别组件在等更新，现在不能用。请在「设置 → 扩展组件」里看先更新哪一个。"

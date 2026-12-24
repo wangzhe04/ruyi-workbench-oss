@@ -680,7 +680,7 @@ export function createComposerVoice({
     phase = 'recording';
     ticker = setInterval(tick, COMPOSER_VOICE_TICK_MS);
     // 流式路不经录音器，麦克风断了（拔掉、耳机关机）没人知道：照实说一句，已经认出来的字留下。
-    if (sx) for (const track of media.getAudioTracks?.() || []) track.addEventListener?.('ended', () => { if (session !== current || phase !== 'recording') return; notify(t('composer.voice.error.noDevice'), 'err'); stop(); });
+    if (sx) for (const track of media.getAudioTracks?.() || []) track.addEventListener?.('ended', () => { if (session !== current || phase !== 'recording') return; notify(t('composer.voice.error.micGone'), 'err'); stop(); });
     if (!sx) {
       vad = startVad(media);   // 宿主没有 AudioContext 就没有停顿侦听：整段录完再转，和从前一样
       if (vad) vadTimer = setInterval(vadTick, COMPOSER_VOICE_VAD_TICK_MS);

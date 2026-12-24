@@ -205,10 +205,11 @@ place('[G11] 转写回来时人在别的框里打字：字进输入框，光标�
   assert.ok(await p.until(() => p.voice.phase() === 'idle')); assert.equal(p.box.value, '一句话'); assert.equal(p.doc.activeElement, other);
   await p.click(); await p.click(); assert.ok(await p.until(() => p.voice.phase() === 'idle')); assert.equal(p.doc.activeElement, p.box, '焦点在麦克风上时照旧回到输入框');
 });
+const catalogs = ['zh-CN', 'en-US'].map(lang => JSON.parse(fs.readFileSync(path.join(repo, 'ruyi-workbench', 'app', 'public', 'locales', lang + '.json'), 'utf8')));
 place('[G12] 录满三分钟自动结束、麦克风断开：都说出来，认出来的字留下', { script: [P('念到一半')], finish: [{ text: '念到一半了', startMs: 0, endMs: 900 }] }, async p => {
   p.show('A'); await p.click(); await p.hear(); p.later(3 * 60 * 1000);
   assert.ok(await p.until(() => p.voice.phase() === 'idle')); assert.deepEqual(p.toasts, ['composer.voice.limitReached']); assert.equal(p.box.value, '念到一半了');
   p.sent('念到一半了'); await p.click(); assert.equal(p.voice.phase(), 'recording');
   p.track.dispatchEvent(new Event('ended'));
-  assert.ok(await p.until(() => p.voice.phase() === 'idle')); assert.deepEqual(p.toasts.slice(1), ['composer.voice.error.noDevice']); assert.equal(p.box.value, '念到一半了');
+  assert.ok(await p.until(() => p.voice.phase() === 'idle')); assert.equal(p.toasts.length, 2); for (const say of catalogs) { assert.match(say[p.toasts[1]], /麦克风|microphone/); assert.doesNotMatch(say[p.toasts[1]], /没有改动|unchanged/, '框里有刚念的字，不能说没有改动'); } assert.equal(p.box.value, '念到一半了');
 });
