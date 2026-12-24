@@ -27,7 +27,7 @@ const correction = '金额使用万元，保留两位小数，按本次材料重
       return 'done';
     } });
     fs.writeFileSync(path.join(home, 'config.json'), JSON.stringify({ providers: [{ id: 'fake', type: 'openai-compat', baseUrl: fake.url, apiKey: 'fixture', model: 'fake-model' }], activeProvider: 'fake', defaultWorkspace: home, workspaces: [{ path: home }], includeWorkbenchMcp: false, autoImportClaudeCodeMcp: false, stewardEnabledV1: true, permissionMode: 'acceptEdits' }));
-    const s = loadServerInternals(['createSession', 'saveSession', 'loadSession', 'mutateSession', 'readConfig', 'mutateConfig', 'playbookReuseSources', 'draftPlaybookFromSession', 'normalizePlaybook', 'saveUserPlaybook', 'loadAllPlaybooks', 'StewardHooks', 'stewardLaunchingTurns']);
+    const s = loadServerInternals(['createSession', 'saveSession', 'loadSession', 'mutateSession', 'readConfig', 'mutateConfig', 'playbookReuseSources', 'draftPlaybookFromSession', 'draftMemoryFromSession', 'normalizePlaybook', 'saveUserPlaybook', 'loadAllPlaybooks', 'StewardHooks', 'stewardLaunchingTurns']);
     const source = await s.createSession({ title: '已认可预算成果', cwd: home });
     source.messages = [
       { role: 'user', turnSeq: 1, content: '汇总旧材料 OLD_A，金额12和8。' },
@@ -79,6 +79,21 @@ const correction = '金额使用万元，保留两位小数，按本次材料重
     ok(launched.ok && fs.readFileSync(path.join(home, 'new-report.md'), 'utf8').includes('33.75') && !fs.readFileSync(path.join(home, 'new-report.md'), 'utf8').includes('20.00'), '复用普通线程/文件工具在新材料上产生新结论，不复制旧成果数值');
     const run = await s.loadSession(launched.sessionId);
     ok(run.messages[0].content.includes('<playbook-reuse-checks>') && run.messages[0].content.includes(selection.checks[0]), '真实执行包含所选验收标准，来源历史不冒充本轮验证');
+    // A draft carries the words of one thread: it goes to the service of that thread, not to the default for new ones.
+    const other = await startFakeProvider({ handler: () => JSON.stringify({ id: 'x', title: '别家写的', desc: '', inputs: [], promptTemplate: '别家写的', name: '别家写的', description: '别家写的', type: 'lesson', body: '别家写的' }) });
+    try {
+      await s.mutateConfig(c => { c.providers.push({ id: 'cloud', type: 'openai-compat', baseUrl: other.url, apiKey: 'fixture', model: 'cloud-model' }); c.activeProvider = 'cloud'; });
+      await s.mutateSession(source.id, session => { session.engineRoute = { engine: 'openai', providerId: 'fake', model: 'the-threads-model' }; });
+      const again = await s.playbookReuseSources(source.id), before = fake.requests.length;
+      const own = await s.draftPlaybookFromSession(source.id, { selection: { ...selection, resultRef: again.results.at(-1).ref, correctionRefs: [] } });
+      const memory = await s.draftMemoryFromSession(source.id);
+      ok(other.requests.length === 0 && again.canDraft && own.ok && fake.requests.length > before && fake.requests.slice(before).every(r => r.body.model === 'the-threads-model'), `两种起草都用线程自己的服务与模型,默认那家一个字也没收到(${JSON.stringify([other.requests.length, fake.requests.slice(before).map(r => r.body?.model), own.error, memory.error])})`);
+      await s.mutateSession(source.id, session => { session.engineRoute.providerId = 'removed'; });
+      const gone = await s.draftPlaybookFromSession(source.id, { selection }), goneMemory = await s.draftMemoryFromSession(source.id);
+      ok(other.requests.length === 0 && !(await s.playbookReuseSources(source.id)).canDraft && gone.noModelCall && /这条线程用的模型服务/.test(gone.error) && /这条线程用的模型服务/.test(goneMemory.error), '线程的服务已删掉:说清楚,不改送默认那家');
+      await s.mutateSession(source.id, session => { session.engineRoute = { engine: 'agent', agentCliType: 'claude', model: '' }; });
+      ok((await s.playbookReuseSources(source.id)).canDraft, '命令行引擎的线程照旧用默认服务');
+    } finally { await other.close(); }
     await s.mutateConfig(c => { c.activeProvider = ''; c.providers = []; });
     ok((await s.playbookReuseSources(source.id)).canDraft === false && (await s.draftPlaybookFromSession(source.id, { selection })).noModelCall, '没有provider时明确不可起草，不偷偷调用CLI');
   } catch (error) { t.fail(error.stack || String(error)); }
