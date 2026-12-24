@@ -31276,6 +31276,11 @@ function killPosixChildTree(pid) {
     try { process.kill(d.pid, 'SIGKILL'); } catch { /* already gone */ }
   }
 }
+// 手里的程序也许早就结束了(收尾、空闲清理、关闭如意时),它的进程号可能已经归了用户的别的程序:只结束还活着的。
+// 根没了时脚本本来就什么也找不到(ROOT-GONE),所以不会因此漏收谁。
+function endLiveChild(child) {
+  if (child && child.pid && child.exitCode == null && child.signalCode == null) killChildTree(child.pid);
+}
 // 发出去就算(修前的调用形状,14 处调用点零改动):不等它。怎么「发出去」是 128i 取证定的:
 //   · Node 的 detached(DETACHED_PROCESS,没有控制台)起 powershell.exe:退出码 0、**脚本一行都没跑**(实测 3/3);
 //   · 直接 spawn(不 detached)能跑,但它在本进程的 libuv job 里 —— 服务收尸完马上退出时,job 一关它也被杀,
@@ -32355,7 +32360,7 @@ class McpStdioClient {
     this.dead = true;
     this._failAllPending(new Error('mcp client killed'));
     try { if (this.child && this.child.stdin) this.child.stdin.end(); } catch { /* ignore */ }
-    if (this.pid) killChildTree(this.pid);
+    endLiveChild(this.child);
     this.child = null;
   }
 }
@@ -91735,7 +91740,7 @@ async function shellStart(args, config, ctx = {}) {
       if (!sess.running) return;
       sess.timedOut = true;
       shellAppend(sess, '\n[background command timed out]\n');
-      try { killChildTree(child.pid); } catch { /* already exited */ }
+      try { endLiveChild(child); } catch { /* already exited */ }
     }, timeoutMs);
     deadline.unref();
   }
@@ -91942,7 +91947,7 @@ function shellKill(args, ctx) {
   const sess = shellLookup(shellId, ctx);
   if (!sess) return { ok: false, error: `未知 shellId '${shellId}'` };
   sess.cancelled = true;
-  try { if (sess.child && sess.child.pid) killChildTree(sess.child.pid); } catch { /* already gone */ }
+  try { endLiveChild(sess.child); } catch { /* already gone */ }
   sess.running = false;
   shellSessions.delete(shellId);
   return { ok: true };
@@ -92022,7 +92027,7 @@ SharedResources.shellBusy = shellId => {
 // Reap every live shell session (called on serve-process shutdown alongside killAllMcpClients).
 function killAllShellSessions() {
   // 随服务退出被收掉的命令不是「失败」:记 interrupted,下次启动不为它叫醒会话(与后台代理同一条规矩)。
-  for (const [, s] of shellSessions) { if (s.running) s.interrupted = true; try { if (s.child && s.child.pid) killChildTree(s.child.pid); } catch { /* ignore */ } }
+  for (const [, s] of shellSessions) { if (s.running) s.interrupted = true; try { endLiveChild(s.child); } catch { /* ignore */ } }
   shellSessions.clear();
 }
 

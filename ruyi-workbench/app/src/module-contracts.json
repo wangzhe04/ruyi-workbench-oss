@@ -3935,6 +3935,7 @@
         "dropStrayToolboxClients",
         "eitherSchema",
         "enabledToolboxComponents",
+        "endLiveChild",
         "extendUserQuestion",
         "flushWorkbenchLogs",
         "formatQuestionGuidance",
@@ -19799,6 +19800,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "collectBridgedTools",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "endLiveChild",
           "kinds": [
             "call"
           ]

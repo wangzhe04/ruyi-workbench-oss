@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 194,
-    "providedSymbols": 5786,
-    "requiredSymbols": 5583,
+    "providedSymbols": 5787,
+    "requiredSymbols": 5584,
     "edges": 1241,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -4047,6 +4047,7 @@
         "dropStrayToolboxClients",
         "eitherSchema",
         "enabledToolboxComponents",
+        "endLiveChild",
         "extendUserQuestion",
         "flushWorkbenchLogs",
         "formatQuestionGuidance",
@@ -20047,6 +20048,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "collectBridgedTools",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "endLiveChild",
           "kinds": [
             "call"
           ]
@@ -52550,6 +52558,7 @@
       "symbols": [
         "activeChildren",
         "collectBridgedTools",
+        "endLiveChild",
         "killChildTree",
         "logEvent",
         "redact",

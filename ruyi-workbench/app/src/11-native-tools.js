@@ -525,7 +525,7 @@ async function shellStart(args, config, ctx = {}) {
       if (!sess.running) return;
       sess.timedOut = true;
       shellAppend(sess, '\n[background command timed out]\n');
-      try { killChildTree(child.pid); } catch { /* already exited */ }
+      try { endLiveChild(child); } catch { /* already exited */ }
     }, timeoutMs);
     deadline.unref();
   }
@@ -732,7 +732,7 @@ function shellKill(args, ctx) {
   const sess = shellLookup(shellId, ctx);
   if (!sess) return { ok: false, error: `未知 shellId '${shellId}'` };
   sess.cancelled = true;
-  try { if (sess.child && sess.child.pid) killChildTree(sess.child.pid); } catch { /* already gone */ }
+  try { endLiveChild(sess.child); } catch { /* already gone */ }
   sess.running = false;
   shellSessions.delete(shellId);
   return { ok: true };
@@ -812,7 +812,7 @@ SharedResources.shellBusy = shellId => {
 // Reap every live shell session (called on serve-process shutdown alongside killAllMcpClients).
 function killAllShellSessions() {
   // 随服务退出被收掉的命令不是「失败」:记 interrupted,下次启动不为它叫醒会话(与后台代理同一条规矩)。
-  for (const [, s] of shellSessions) { if (s.running) s.interrupted = true; try { if (s.child && s.child.pid) killChildTree(s.child.pid); } catch { /* ignore */ } }
+  for (const [, s] of shellSessions) { if (s.running) s.interrupted = true; try { endLiveChild(s.child); } catch { /* ignore */ } }
   shellSessions.clear();
 }
 
