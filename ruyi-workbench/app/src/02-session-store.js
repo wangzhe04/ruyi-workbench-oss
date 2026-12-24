@@ -5987,7 +5987,11 @@ async function workspaceBaselineFileSnapshot(filePath, memoryState) {
     const content = await fsp.readFile(filePath);
     memoryState.bytes += content.length;
     return { ...row, content };
-  } catch { return { exists: false }; }
+  } catch (error) {
+    // Held by another program, or the network drive is away: what is there is unknown. Taken for "not there", the file
+    // counted as created in this turn, and undo deleted it.
+    return ['ENOENT', 'ENOTDIR'].includes(error.code) ? { exists: false } : { exists: true, unknown: true };
+  }
 }
 
 function workspaceBaselineNulPaths(raw) {
@@ -6058,7 +6062,10 @@ async function captureTreeWorkspaceBaseline(scopeRoot, deadline = Number.POSITIV
   while (queue.length && visited < WORKSPACE_BASELINE_MAX_FILES) {
     if (Date.now() >= deadline) { truncated = true; truncatedReason = 'time_budget'; break; }
     const dir = queue.shift();
-    const rows = await fsp.readdir(dir, { withFileTypes: true }).catch(() => []);
+    const rows = await fsp.readdir(dir, { withFileTypes: true }).catch(error => {
+      if (!['ENOENT', 'ENOTDIR'].includes(error.code)) { truncated = true; truncatedReason = 'unreadable_folder'; }
+      return [];
+    });
     for (const row of rows) {
       if (Date.now() >= deadline) { truncated = true; truncatedReason = 'time_budget'; break; }
       if (visited >= WORKSPACE_BASELINE_MAX_FILES) { truncated = true; truncatedReason = 'file_limit'; break; }
@@ -6251,7 +6258,7 @@ async function reconcileWorkspaceBaseline(baseline, sessionId, turnSeq) {
       const before = baseline.kind === 'git'
         ? await workspaceBaselineGitBefore(baseline, filePath, after)
         : (baseline.files.get(key) || { snapshot: { exists: false } }).snapshot;
-      if (workspaceBaselineSnapshotsEqual(before, after)) continue;
+      if (before.unknown || after.unknown || workspaceBaselineSnapshotsEqual(before, after)) continue;
       const op = before.exists ? (after.exists ? 'modify' : 'delete') : 'create';
       const beforeContent = op === 'create' ? null
         : (Buffer.isBuffer(before.content) ? before.content : { skippedBytes: Number(before.skippedBytes || before.size || (JOURNAL_MAX_BEFORE_BYTES + 1)) });

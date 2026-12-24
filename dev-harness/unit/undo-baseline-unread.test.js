@@ -1,0 +1,105 @@
+'use strict';
+// 3.2.1: a file or folder that cannot be read for a moment when the turn begins was booked as "created" at its end, and
+// undo deleted it. What was not seen at the start is unknown: nothing is recorded for it, and undo leaves it alone.
+// RUYI_TEST_SERVER_JS points at another server.js, to see these tests fail without the repair.
+const test = require('node:test'), assert = require('node:assert/strict'), cp = require('node:child_process'), fs = require('node:fs'), path = require('node:path');
+const fsp = require('node:fs/promises');   // the same object as in server.js
+const { cleanup, base, git, repo } = require('../lib/sub-workspace-fixture');
+const api = require('../lib/server-internals').loadServerInternals(['captureWorkspaceTurnBaseline', 'reconcileWorkspaceTurnBaseline', 'journalRollback', 'journalReadIndex']);
+test.after(cleanup);
+process.env.RUYI_WORKSPACE_BASELINE_BUDGET_MS = '15000';   // a slow computer is not what is tested here
+
+let count = 0;
+function folder(files) {
+  const dir = path.join(base, 'plain' + ++count);
+  for (const [name, text] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true }); fs.writeFileSync(path.join(dir, name), text); }
+  return dir;
+}
+// One call of fs/promises fails for one place, as when another program holds it or the network drive is away.
+async function failing(name, place, code, work) {
+  const real = fsp[name];
+  let hits = 0;
+  fsp[name] = function (at, ...rest) {
+    if (path.resolve(String(at)).toLowerCase() === path.resolve(place).toLowerCase()) { hits++; return Promise.reject(Object.assign(new Error(code), { code })); }
+    return real.call(this, at, ...rest);
+  };
+  try { return await work(); } finally { fsp[name] = real; assert.ok(hits, `${name} of ${path.basename(place)} was asked for`); }
+}
+async function turn(dir, { start = work => work(), during = () => {}, end = work => work() }) {
+  const id = 'ses_unread' + ++count;
+  const seen = await start(() => api.captureWorkspaceTurnBaseline(dir));
+  during();
+  await end(() => api.reconcileWorkspaceTurnBaseline(seen, id, 1));
+  const rows = await api.journalReadIndex(id);
+  return { seen, rows: rows.map(row => row.op + ' ' + path.relative(dir, row.path).replace(/\\/g, '/')).sort(), undo: () => api.journalRollback(id, 1) };
+}
+const text = (dir, name) => { try { return fs.readFileSync(path.join(dir, name), 'utf8'); } catch (error) { return error.code; } };
+
+for (const code of ['EBUSY', 'EPERM', 'EACCES', 'EIO', 'UNKNOWN']) test('a file held at the start is not "created": ' + code, async () => {
+  const dir = folder({ 'notes.txt': 'mine\n', 'work.txt': 'old\n' });
+  for (const call of ['readFile', 'lstat']) {
+    fs.writeFileSync(path.join(dir, 'work.txt'), 'old\n');
+    const out = await turn(dir, { start: work => failing(call, path.join(dir, 'notes.txt'), code, work), during: () => { fs.writeFileSync(path.join(dir, 'work.txt'), 'new\n'); fs.writeFileSync(path.join(dir, 'made.txt'), 'made\n'); } });
+    assert.equal(out.seen.kind, 'tree');
+    assert.deepEqual(out.rows, ['create made.txt', 'modify work.txt'], 'the rest of the turn is still recorded');
+    const undone = await out.undo();
+    assert.deepEqual([undone.failed, text(dir, 'notes.txt'), text(dir, 'work.txt'), text(dir, 'made.txt')], [[], 'mine\n', 'old\n', 'ENOENT']);
+  }
+});
+
+test('a file held at the end is not "deleted"', async () => {
+  const dir = folder({ 'notes.txt': 'mine\n' });
+  const out = await turn(dir, { end: work => failing('readFile', path.join(dir, 'notes.txt'), 'EBUSY', work) });
+  assert.deepEqual(out.rows, []);
+});
+
+test('in a git folder: work that is not committed stays', async () => {
+  const dir = fs.realpathSync.native(repo({ 'main.py': 'committed\n' }));
+  fs.writeFileSync(path.join(dir, 'main.py'), 'my work\n'); fs.writeFileSync(path.join(dir, 'draft.md'), 'my draft\n');
+  for (const name of ['main.py', 'draft.md']) {
+    const out = await turn(dir, { start: work => failing('readFile', path.join(dir, name), 'EBUSY', work) });
+    assert.equal(out.seen.kind, 'git');
+    assert.deepEqual(out.rows, [], name);
+    await out.undo();
+    assert.deepEqual([text(dir, 'main.py'), text(dir, 'draft.md')], ['my work\n', 'my draft\n']);
+  }
+  assert.match(git(dir, 'status', '--porcelain'), /main\.py/);
+});
+
+test('a folder that could not be listed at the start: its files are nobody\'s creation', async () => {
+  const dir = folder({ 'work.txt': 'old\n', 'share/a.txt': 'a\n', 'share/b.md': 'b\n' });
+  const out = await turn(dir, { start: work => failing('readdir', path.join(dir, 'share'), 'EIO', work), during: () => fs.writeFileSync(path.join(dir, 'work.txt'), 'new\n') });
+  assert.equal(out.seen.truncated, true);
+  assert.deepEqual(out.rows, ['modify work.txt']);
+  assert.deepEqual((await out.undo()).failed, []);
+  assert.deepEqual([text(dir, 'work.txt'), text(dir, 'share/a.txt'), text(dir, 'share/b.md')], ['old\n', 'a\n', 'b\n']);
+});
+
+test('what is really made or deleted is still recorded, also when it goes while the folder is read', async () => {
+  const dir = folder({ 'gone.txt': 'x\n', 'short.txt': 'y\n', 'sub/z.txt': 'z\n' });
+  const out = await turn(dir, {
+    start: work => failing('lstat', path.join(dir, 'short.txt'), 'ENOENT', () => failing('readdir', path.join(dir, 'sub'), 'ENOENT', work)),
+    during: () => { fs.unlinkSync(path.join(dir, 'gone.txt')); fs.writeFileSync(path.join(dir, 'new.txt'), 'new\n'); },
+  });
+  assert.equal(out.seen.truncated, false);
+  assert.deepEqual(out.rows, ['create new.txt', 'create short.txt', 'create sub/z.txt', 'delete gone.txt']);
+});
+
+test('really held by another program', { skip: process.platform !== 'win32' && 'Windows only' }, async () => {
+  const dir = folder({ 'customers.csv': 'a;b\n' }), file = path.join(dir, 'customers.csv');
+  const holder = cp.spawn('powershell.exe', ['-NoProfile', '-Command', "$f=[IO.File]::Open($env:HELD_FILE,'Open','Read','None');'held';[Console]::In.ReadLine()|Out-Null;$f.Close()"],
+    { env: { ...process.env, HELD_FILE: file }, stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true });
+  const ended = new Promise(done => holder.once('exit', done));
+  let released = false;
+  const release = () => { if (!released) { released = true; holder.stdin.end('\n'); } return ended; };
+  try {
+    await new Promise((done, fail) => { holder.stdout.once('data', done); holder.once('error', fail); holder.once('exit', () => fail(Error('the holder ended'))); });
+    assert.throws(() => fs.readFileSync(file));
+    const seen = await api.captureWorkspaceTurnBaseline(dir);
+    await release();
+    await api.reconcileWorkspaceTurnBaseline(seen, 'ses_held', 1);
+    assert.deepEqual(await api.journalReadIndex('ses_held'), []);
+    await api.journalRollback('ses_held', 1);
+    assert.equal(text(dir, 'customers.csv'), 'a;b\n');
+  } finally { await release(); }
+});
