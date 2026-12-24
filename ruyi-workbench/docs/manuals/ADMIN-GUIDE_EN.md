@@ -96,9 +96,10 @@ again without the idempotence precheck calling it "already applied". Build an ov
 `node tools/build-overlay.js <version>`; `<version>` is required, and every package needs a different one.
 
 **In-app update.** **Settings → System → Update Center** drives four token-level routes
-(`POST /api/overlay/precheck|apply|rollback` and `GET /api/overlay/status`) and does not carry a second PowerShell
-implementation: pick a zip (native file picker) → preview (added / overwritten / unchanged / removed, host and
-minimum-version compatibility) → confirm apply → a "restart needed" prompt → on failure a recovery card (one-click
+(`POST /api/overlay/precheck|apply|rollback` and `GET /api/overlay/status`). It runs only
+`tools\Manage-Overlay.ps1` of the program folder, not the copy inside the zip, and refuses all three actions if that
+file is missing: pick a zip (native file picker) → preview (added / overwritten / unchanged / removed, host and
+minimum-version compatibility, and the SHA-256 of the zip, to be compared with the official download page) → confirm apply → a "restart needed" prompt → on failure a recovery card (one-click
 rollback, with the refusals described above) with the audit tail. The command line remains the rescue path.
 
 After applying, open `http://127.0.0.1:<port>/health`: it should return `{"ok":true,...}`, and the

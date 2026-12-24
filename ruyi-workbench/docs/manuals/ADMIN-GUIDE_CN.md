@@ -58,7 +58,7 @@ Manage-Overlay.ps1 -Action audit     -Target "C:\...\Ruyi-offline" [-Json]
 
 **桌面壳在运行时套用**：`RuyiDesktop.exe` / `WebView2Loader.dll` 被占用、不能直接覆盖，这两类文件改为先把旧映像改名挪开（`<名>.old-<时间戳>`，NTFS 允许改名运行中的映像）再放新文件，**重启桌面壳后才载入新版**；回执里的 `replacedInUse` 列出这样处理的文件，以往留下的 `.old-*` 在下一次 apply 时清掉。`rollback` 时 `.overlay-applied.json` 标记同步回到套用前（备份里存着上一份就放回原处，没有就清掉），所以回滚掉的版本可以再套，不会被幂等预检当成「已应用」。打覆盖包用 `node tools/build-overlay.js <version>`，`<version>` 必填，每包用不同的 version。
 
-**应用内更新（第53波 EC-B）**：设置 → 系统 →「更新中心」页签编排后端四条 token 级路由(`POST /api/overlay/precheck|apply|rollback` + `GET /api/overlay/status`),不复制第二套 PS1 实现。流程:选 zip(`/api/pick-file` 原生文件选择器) -> 预检预览(新增/覆盖/未变/移除 + 宿主/最低版本兼容) -> 确认 apply -> restartNeeded 提示 -> 失败恢复卡(一键回滚,上面说的拒绝条件同样适用) + 审计尾 + 回滚按钮。CLI 保留为救援路径。
+**应用内更新（第53波 EC-B）**：设置 → 系统 →「更新中心」页签编排后端四条 token 级路由(`POST /api/overlay/precheck|apply|rollback` + `GET /api/overlay/status`),只运行程序文件夹里的 `tools\Manage-Overlay.ps1`,不运行 zip 里的那份;这个文件缺失时三个动作都会拒绝。流程:选 zip(`/api/pick-file` 原生文件选择器) -> 预检预览(新增/覆盖/未变/移除 + 宿主/最低版本兼容 + zip 的 SHA-256,请与官方下载页上的值比对) -> 确认 apply -> restartNeeded 提示 -> 失败恢复卡(一键回滚,上面说的拒绝条件同样适用) + 审计尾 + 回滚按钮。CLI 保留为救援路径。
 
 > 套用后验证：浏览器打开 `http://127.0.0.1:<端口>/health` 应返回 `{"ok":true,...}`；「体检」页签的 `overlay-integrity` 应为 `verified`。
 

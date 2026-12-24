@@ -25589,16 +25589,24 @@
         "OVERLAY_PS1",
         "OVERLAY_PS1_TIMEOUT",
         "OVERLAY_TOOL_DIR",
-        "cacheOverlayPs1",
         "extractOverlayZip",
         "findOverlayRoot",
         "handleOverlayApiRoutes",
+        "overlayToolMissing",
+        "overlayZipSha256",
         "readOverlayStatusDirect",
         "runOverlayPs1",
         "stripBom",
         "tryParseJson"
       ],
       "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "apiFailure",
+          "kinds": [
+            "call"
+          ]
+        },
         {
           "provider": "00-boot.js",
           "symbol": "cp",

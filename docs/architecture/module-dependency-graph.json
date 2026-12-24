@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 194,
-    "providedSymbols": 5791,
-    "requiredSymbols": 5589,
+    "providedSymbols": 5792,
+    "requiredSymbols": 5590,
     "edges": 1239,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -25863,16 +25863,24 @@
         "OVERLAY_PS1",
         "OVERLAY_PS1_TIMEOUT",
         "OVERLAY_TOOL_DIR",
-        "cacheOverlayPs1",
         "extractOverlayZip",
         "findOverlayRoot",
         "handleOverlayApiRoutes",
+        "overlayToolMissing",
+        "overlayZipSha256",
         "readOverlayStatusDirect",
         "runOverlayPs1",
         "stripBom",
         "tryParseJson"
       ],
       "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "apiFailure",
+          "kinds": [
+            "call"
+          ]
+        },
         {
           "provider": "00-boot.js",
           "symbol": "cp",
@@ -56600,6 +56608,7 @@
       "from": "13c-overlay-routes.js",
       "to": "00-boot.js",
       "symbols": [
+        "apiFailure",
         "cp",
         "crypto",
         "dataRoot",

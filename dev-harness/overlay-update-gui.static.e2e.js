@@ -27,10 +27,11 @@ ok(html.includes('data-stab="update"'), 'G1 更新中心页签按钮在(index.ht
 ok(html.includes('id="stab-update"'), 'G2 stab-update 面板在');
 const btns = ['ovPickBtn', 'ovPrecheckBtn', 'ovApplyBtn', 'ovRollbackBtn', 'ovRefreshBtn', 'ovForceChk'];
 for (const b of btns) ok(html.includes(`id="${b}"`), `G3 ${b} 按钮在`);
-const fields = ['ovCurrent', 'ovZipPath', 'ovPreviewBox', 'ovNew', 'ovOverw', 'ovUnch', 'ovDel', 'ovCompat', 'ovErrors', 'ovResultBox', 'ovResult', 'ovAudit', 'ovRollbackHint', 'ovPrecheckHint'];
+const fields = ['ovCurrent', 'ovZipPath', 'ovPreviewBox', 'ovNew', 'ovOverw', 'ovUnch', 'ovDel', 'ovCompat', 'ovErrors', 'ovResultBox', 'ovResult', 'ovAudit', 'ovRollbackHint', 'ovPrecheckHint', 'ovSha256'];
 let fieldsOk = true;
 for (const f of fields) if (!html.includes(`id="${f}"`)) fieldsOk = false;
-ok(fieldsOk, 'G4 预览/状态/结果/审计字段全在(14 个)');
+ok(fieldsOk, 'G4 预览/状态/结果/审计字段与 SHA-256 全在(15 个)');
+ok(operations.includes("$('ovSha256')") && operations.includes('result.zipSha256'), 'G4b 预检结果旁显示 zip 的 SHA-256');
 
 // ── settings operations module + app.js composition root ──
 const fns = ['refreshOverlayStatus', 'overlayPickZip', 'overlayPrecheck', 'overlayApply', 'overlayRollback'];
@@ -47,10 +48,10 @@ ok(!/\.innerHTML\s*=/.test(operations) && operations.includes('function renderOv
   && operations.includes('audit.replaceChildren(fragment)'), 'G11b 运维模块零 innerHTML，更新审计/结果走安全 DOM');
 
 // ── locale:中英对等 + 关键键 ──
-const keys = ['settings.update', 'settings.update.current', 'settings.update.precheck', 'settings.update.apply', 'settings.update.rollback', 'settings.update.preview', 'settings.update.audit', 'settings.update.restartNeeded', 'settings.update.idempotent', 'settings.update.compatInfo'];
+const keys = ['settings.update', 'settings.update.current', 'settings.update.precheck', 'settings.update.apply', 'settings.update.rollback', 'settings.update.preview', 'settings.update.audit', 'settings.update.restartNeeded', 'settings.update.idempotent', 'settings.update.compatInfo', 'settings.update.sha256Hint'];
 let keysOk = true;
 for (const k of keys) { if (!zh[k] || !en[k]) { keysOk = false; console.error(`  missing key: ${k} zh=${!!zh[k]} en=${!!en[k]}`); } }
-ok(keysOk, 'G12 中英 locale 含 10 个关键 settings.update.* 键且对等');
+ok(keysOk, 'G12 中英 locale 含 11 个关键 settings.update.* 键且对等');
 // 占位符契约:compatInfo 用 {{p1}}/{{p2}},backupsCount 用 {{p1}}
 ok(zh['settings.update.compatInfo'].includes('{{p1}}') && zh['settings.update.compatInfo'].includes('{{p2}}'), 'G13 zh compatInfo 占位符 {{p1}}/{{p2}}');
 ok(en['settings.update.compatInfo'].includes('{{p1}}') && en['settings.update.compatInfo'].includes('{{p2}}'), 'G14 en compatInfo 占位符 {{p1}}/{{p2}}');
