@@ -341,6 +341,26 @@ function fireAndForget(fx, pathname, body) {
         ok(await left() > 200, `F12.${lens}.2 往上翻着看的人不被拉走（差 ${await left()}px）`);
         await ev(`document.getElementById('f12').remove(), document.getElementById('${box}').style.overflowAnchor = '', true`);
       }
+      // 输入框里有一长段字，右栏打开又关上：宽变了，两边都要重新折行。
+      await fx.setLens('classic'); await fx.resize(1400, 900);
+      const far = () => ev(`(() => { const b = document.getElementById('messages'); return Math.round(b.scrollHeight - b.scrollTop - b.clientHeight); })()`), tools = () => ev(`document.getElementById('toggleToolsBtn').click(), true`);
+      await ev(`(() => { const b = document.getElementById('messages'), lines = document.createElement('div'); lines.id = 'f12'; for (let i = 0; i < 60; i++) { const p = document.createElement('p'); p.textContent = '一行会折的字 '.repeat(20); lines.append(p); } b.append(lines);
+        const input = document.getElementById('promptInput'); input.value = '一长段还没发出去的字，'.repeat(45); input.dispatchEvent(new Event('input', { bubbles: true })); b.scrollTop = b.scrollHeight; return true; })()`);
+      await sleep(400); await tools(); await sleep(700); const opened = await far(); await tools(); await sleep(700);
+      ok(opened <= 2 && await far() <= 2, `F12.long 输入框里有一长段字，右栏开关之后还在末尾（差 ${opened} / ${await far()}px）`);
+      // 右栏正滑进来（对话变窄、变长）的时候往上拨滚轮：听人的。
+      if (await ev(`document.querySelector('.tool-pane').getBoundingClientRect().width > 100`)) { await tools(); await sleep(700); }
+      await ev(`(() => { const b = document.getElementById('messages'); b.scrollTop = b.scrollHeight; return true; })()`); await sleep(200);
+      await Promise.all([tools(), fx.cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: 640, y: 400, deltaX: 0, deltaY: -600 })]); await sleep(900);
+      ok(await far() > 300, `F12.wheel 栏正滑着时往上拨滚轮，不被拉回去（差 ${await far()}px）`);
+      await ev(`(() => { document.getElementById('f12').remove(); const input = document.getElementById('promptInput'); input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
+      // 起始页没有末尾：从头看起，打字、窗口变矮都不动。
+      await ev(`(() => { const b = document.getElementById('messages'); window.__kept = [...b.childNodes]; b.replaceChildren(); return true; })()`);   // 还空着：量出来「在末尾」
+      await sleep(300); await ev(`(document.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' })), true)`);
+      await ev(`(() => { const page = document.createElement('div'); page.className = 'empty-state'; page.style.height = '1500px'; document.getElementById('messages').replaceChildren(page); return true; })()`);
+      await sleep(200); await fx.resize(1400, 560); await sleep(300); await fx.resize(1000, 560); await sleep(500);
+      ok(await ev(`document.getElementById('messages').scrollTop`) === 0, 'F12.start 起始页停在开头');
+      await ev(`document.getElementById('messages').replaceChildren(...window.__kept), true`);
       await fx.setLens('classic'); await fx.resize(1280, 900);
     });
 
