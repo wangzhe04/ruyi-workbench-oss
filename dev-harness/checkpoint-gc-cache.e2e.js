@@ -229,7 +229,9 @@ async function checkSealedRetention(ok) {
     ok(['1-0.gz', '2-0.gz'].every(name => fs.existsSync(path.join(CK, YOUNG, name))), '⑤ 一天之内的回滚点一份不少,别的线程写再多也不清(删照片还撤得回来)');
     // The copies of the last day have a limit as well (ten times the ordinary one), so that they cannot fill the disk.
     for (let n = 0; n < 24; n++) for (const turn of [1, 2]) await srv.journalRecord('sess_ckgc_tag' + n, turn, 'file_move', path.join(HOME, 'm' + n + turn), 'delete', rnd(CHUNK));
-    await sleep(400); ok(dirSize(CK) <= CAP * 10 + 4 * CHUNK && !sessDirExists(YOUNG) && sessDirExists('sess_ckgc_tag23'), '⑤ 一天之内的也有上限(十倍):超过就从最旧的清起(' + dirSize(CK) + ' <= ' + CAP * 10 + ')');
+    // A sweep that could free nothing rests for 30 s; the one after that is asked for here.
+    { const now = Date.now; Date.now = () => now() + 31000; try { await srv.journalGc('sess_ckgc_tag23'); await srv.journalRecord('sess_ckgc_tag23', 3, 'file_edit', path.join(HOME, 'letzte'), 'modify', rnd(CHUNK)); await sleep(400); } finally { Date.now = now; } }
+    ok(dirSize(CK) <= CAP * 10 + 4 * CHUNK && !sessDirExists(YOUNG) && sessDirExists('sess_ckgc_tag23'), '⑤ 一天之内的也有上限(十倍):超过就从最旧的清起(' + dirSize(CK) + ' <= ' + CAP * 10 + ')');
     if (process.platform === 'win32') await checkSealedRetention(ok);
   } catch (e) {
     console.log('ERROR ' + (e && e.stack || e.message || e)); fail++;
