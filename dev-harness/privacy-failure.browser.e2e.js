@@ -13,7 +13,7 @@ async function probes(fx){await fx.evaluate(`(()=>{
   const realFetch=window.fetch;window.fetch=async(...args)=>{
     const method=String(args[1]?.method||'GET').toUpperCase(),url=new URL(String(args[0]),location.href);
     // 回合收尾时问一次「有没有等确认的记忆卡片」走的是 POST,但那条路由只读;慢机器上它落在点按钮之后,不算点按钮引起的写入。
-    if(method!=='GET'&&url.pathname!=='/api/memory/proposal')window.p0Writes.push({method,path:url.pathname});
+    if(method!=='GET'&&!url.pathname.endsWith('/memory/proposal'))window.p0Writes.push({method,path:url.pathname});
     const response=await realFetch(...args);
     if(method==='POST'&&url.pathname==='/api/audio/warmup'){const body=await response.clone().json();window.p0Warmups.push({status:response.status,ready:body.ready,skipped:body.skipped});}
     if(method==='POST'&&url.pathname==='/api/media/images/prepare'){
