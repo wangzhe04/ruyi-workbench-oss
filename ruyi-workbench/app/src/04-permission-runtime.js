@@ -1482,6 +1482,16 @@ const ManagedMcp = (() => {
 
 
 const MCP_RETIRE_LIMIT_MS = 600000;
+// A connector names a program that is not there: said in plain words, with the way out. The same when one of a work folder was passed
+// over and the program that ran instead (file) did not answer: it may lack the packages of this connector.
+function missingConnectorProgram(name, at) {
+  return `没有找到程序 ${name}(ENOENT)。` + (passedOverByConnector(name, '', at)
+    || 'PATH 上没有它,连接器自己的文件夹里也没有。请安装它,或在连接器的命令里写它的完整路径。');
+}
+function passedOverByConnector(name, file, at) {
+  const passed = /[\\/]/.test(name) ? '' : passedOver(name, file, at);
+  return passed && `工作文件夹里的 ${passed} 没有被启动:那里的程序不按名字启动${file ? ',这次运行的是 ' + file : ''}。是你自己放的、确实要用它,就在连接器的命令里写这个完整路径。`;
+}
 class McpStdioClient {
   constructor({ id, command, args, cwd, env, startupTimeoutMs, toolTimeoutMs, enabledTools, disabledTools }) {
     this.id = id;
@@ -1683,15 +1693,19 @@ class McpStdioClient {
     if (this.started) return;
     this.started = true;
     const env = bridgedServerSpawnEnv(process.env, this.env);
-    const s = batchSafeSpawn(this.command, this.args, { cwd: this.cwd, env, written: true });   // transparently wrap .cmd/.bat
-    let child;
+    // Clients are shared by all conversations. What the user wrote into the settings of this connector (its folder, its PATH) counts.
+    const at = { cwd: this.cwd, env, own: foldersOfConnector(this.cwd, this.env), written: true, everywhere: true };
+    let child, s;
     try {
+      s = batchSafeSpawn(this.command, this.args, at);
+      const missing = missingProgram(s.command);
+      if (missing) throw new Error(missingConnectorProgram(missing, at));
       child = cp.spawn(s.command, s.args, {
         cwd: this.cwd,
         env,
         windowsHide: true,
         stdio: ['pipe', 'pipe', 'pipe'],
-        ...s.opts,
+        ...launchOptions(s, env),
       });
     } catch (e) {
       this.dead = true;
@@ -1731,7 +1745,8 @@ class McpStdioClient {
     } catch (e) {
       this.kill();
       this.dead = true;
-      throw new Error(`handshake failed: ${e && e.message ? e.message : e}${this._stderr ? ' | stderr: ' + this._stderr.slice(0, 300) : ''}`);
+      const passed = passedOverByConnector(this.command, s.command, at);
+      throw new Error(`handshake failed: ${e && e.message ? e.message : e}${this._stderr ? ' | stderr: ' + this._stderr.slice(0, 300) : ''}${passed ? ' | ' + passed : ''}`);
     }
     return this;
   }

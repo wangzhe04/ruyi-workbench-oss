@@ -4005,6 +4005,7 @@
         "mcpStartingClients",
         "mcpStartupRpcMs",
         "mcpToolAllowed",
+        "missingConnectorProgram",
         "mutateMcpConnector",
         "nativeClaudeAgentResultInfo",
         "normalizeMcpToolResult",
@@ -4019,6 +4020,7 @@
         "parseClaudeTaskNotification",
         "parseKimiStreamJsonEvent",
         "parseMcpConfigFile",
+        "passedOverByConnector",
         "pendingAuditLogFailure",
         "pendingPermissions",
         "pendingPlans",
@@ -4294,6 +4296,27 @@
         },
         {
           "provider": "00c-program-start.js",
+          "symbol": "foldersOfConnector",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "missingProgram",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "passedOver",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
           "symbol": "programToStart",
           "kinds": [
             "call"
@@ -4414,6 +4437,13 @@
         {
           "provider": "01d-win-cmdline.js",
           "symbol": "batchSafeSpawn",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01d-win-cmdline.js",
+          "symbol": "launchOptions",
           "kinds": [
             "call"
           ]

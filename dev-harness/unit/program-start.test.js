@@ -320,6 +320,31 @@ function nodeAs(...parts) {
   return file.toLowerCase();
 }
 
+test('[C1] a connector starts what its own settings name: a program beside it, and the PATH entries of its own env', onlyWindows, async () => {
+  fs.writeFileSync(at('bin', 'server.js'), SERVER);
+  const beside = nodeAs('connA', 'python.exe'), venv = nodeAs('connB', '.venv', 'Scripts', 'python.exe'), own = nodeAs('connC', 'bin', 'my-server.exe');
+  await withPath([REAL_NODE, process.env.PATH].join(path.delimiter), async () => {
+    assert.equal(await connect({ command: 'python', cwd: at('connA') }), beside);
+    assert.equal(await connect({ command: 'python', cwd: at('connB'), env: { PATH: path.dirname(venv) + ';' + process.env.PATH } }), venv);
+    assert.equal(await connect({ command: 'my-server', cwd: at('connC'), env: { PATH: path.dirname(own) } }), own);
+    // Its folder may lie in a work folder, and may be written by the user in the settings of the connector.
+    assert.equal(await connect({ command: 'python', cwd: at('ws'), env: { PATH: path.dirname(venv) } }), venv);
+    const inner = nodeAs('ws', 'my-mcp', 'python.exe');
+    assert.equal(await connect({ command: 'python', cwd: at('ws', 'my-mcp') }), inner);
+  });
+});
+
+test('[C2] a connector whose start folder is a work folder does not take its program from there, and a missing one is named in plain words', onlyWindows, async () => {
+  configured([at('ws')]);
+  fs.writeFileSync(at('bin', 'server.js'), SERVER);
+  const tools = plant(at('ws', 'node_modules', '.bin'), ['node']);
+  await withPath([tools, REAL_NODE, SYSTEM].join(path.delimiter), async () => assert.equal(await connect({ command: 'node', cwd: at('ws') }), process.execPath.toLowerCase()));
+  await withPath([tools, SYSTEM].join(path.delimiter), () => assert.rejects(connect({ command: 'node', cwd: at('ws') }), error => /^spawn failed: 没有找到程序 node/.test(error.message) && error.message.includes(at('ws', 'node.exe'))));
+  // Another program of that name ran and did not answer: the one that was passed over is named.
+  await withPath([REAL_NODE, SYSTEM].join(path.delimiter), () => assert.rejects(connect({ command: 'node', cwd: at('ws'), args: ['-e', 'process.exit(3)'] }), error => /^handshake failed: /.test(error.message) && error.message.includes(at('ws', 'node.exe')) && /写这个完整路径/.test(error.message)));
+  await withPath(SYSTEM, () => assert.rejects(connect({ command: 'uvx', cwd: at('connA') }), error => /没有找到程序 uvx/.test(error.message) && !/not-found-on-PATH/.test(error.message)));
+});
+
 test('[R8] a connector with a bare command starts the program from PATH', onlyWindows, async () => {
   fs.writeFileSync(at('bin', 'server.js'), SERVER);
   const env = { PATH: path.dirname(process.execPath) + path.delimiter + process.env.PATH };
