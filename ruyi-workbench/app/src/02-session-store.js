@@ -7376,6 +7376,7 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
   // 用户看到「文件已回滚」会以为磁盘复原了,实际改动原封不动留着。这里把第二种如实说出来,
   // 让上层能在提示旁边补一句「以下回合的文件改动未被追踪,可能没有被撤销」。只加字段,不改行为。
   const filesReverted = [], filesFailed = [], turnsWithoutCheckpoint = [];
+  let filesNotRestored = [];   // changed in a round without checkpoints (most often: older than the newest JOURNAL_KEEP_TURNS), so not back at their state before it; may also be in filesReverted
   const removedTurns = messages.length - cutIndex;
   const removedJobIds = messages.slice(cutIndex).map(m => m && m.backgroundJobId).filter(Boolean);
   const rollbackDiscardedFiles = async () => {
@@ -7400,6 +7401,11 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
       } catch (e) { if (sessionHeadIsWorkDataError(e)) throw e; filesFailed.push({ path: '', reason: (e && e.message) ? e.message : String(e) }); }
     }
     turnsWithoutCheckpoint.sort((a, b) => a - b);
+    const lost = new Map();
+    for (const { turnSummary: summary } of messages.slice(cutIndex).filter(m => m?.turnSummary && turnsWithoutCheckpoint.includes(Number(m.turnSummary.turnSeq)))) {
+      for (const file of summary.filesChanged || []) if (file?.path && !file.reverted) lost.set(samePathKey(String(file.path)), String(file.path));
+    }
+    filesNotRestored = [...lost.values()];
   }
 
   };
@@ -7465,7 +7471,7 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
   // 128f-⑫:回退改的是对话本身(「它刚说」换成更早那一句),五态与等你数往往不变,13r 的「只在看得见的变了才推」
   // 那一路判不出来 —— 这里显式派一发,焦点栏与中栏据此重读。
   RUYI_EVENTS.emit('thread.state', { sessionId });
-  return { ok: true, removedTurns, lastUserText, filesReverted, filesFailed, turnsWithoutCheckpoint };
+  return { ok: true, removedTurns, lastUserText, filesReverted, filesFailed, turnsWithoutCheckpoint, filesNotRestored };
 }
 
 // Resolve the journal {sessionId, turnSeq} for a file-mutating toolCall. Priority:

@@ -264,6 +264,10 @@
   "chat.rewindToast": "Rewound, deleted {{removed}} messages",
   "chat.rewindToastFailed": " · {{failed}} could not revert",
   "chat.rewindToastFiles": " · reverted {{reverted}} files",
+  "chat.rewindFilesLost.one": "{{count}} file cannot be brought fully back to how it was before this message: some turns have no earlier contents stored (at most the newest 20 turns with file changes are kept).",
+  "chat.rewindFilesLost.other": "{{count}} files cannot be brought fully back to how they were before this message: some turns have no earlier contents stored (at most the newest 20 turns with file changes are kept).",
+  "chat.rewindToastLost.one": " · {{count}} file could not be fully restored",
+  "chat.rewindToastLost.other": " · {{count}} files could not be fully restored",
   "chat.rewinding": "Rewinding…",
   "chat.saveMemoryBtn": "Save as memory",
   "chat.send": "Send",
@@ -5279,8 +5283,9 @@
   ,"stewardShell.drawer.resume": "Resume"
   ,"stewardShell.drawer.stop": "Stop"
   ,"stewardShell.drawer.rewindAll": "Rewind the whole thread"
-  ,"stewardShell.drawer.rewindConfirm": "Rewinding takes this thread back to before its first message and undoes the files it changed since. Go ahead?"
+  ,"stewardShell.drawer.rewindConfirm": "Rewinding takes this thread back to before its first message and undoes the files it changed since. File changes can be undone for at most the newest 20 turns that changed files; older changes stay. Go ahead?"
   ,"stewardShell.drawer.rewindDone": "Rewound the whole thread."
+  ,"stewardShell.drawer.rewindDonePartly": "Rewound the whole thread, but not every file is fully restored ({{count}} left)."
   ,"stewardShell.drawer.rewindNoTarget": "This thread has no turn to rewind yet."
   ,"stewardShell.drawer.threadSwitchedCancelled": "You switched threads while confirming, so this was cancelled and nothing was changed."
   ,"stewardShell.drawer.noPausableRun": "This thread has no orchestration run to pause."

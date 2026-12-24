@@ -340,8 +340,8 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
     }
     // v0.8-S4b: mirror the native path — carry tier + revertible so the popup renders the badge + the
     // revertibility line for CLI-bridge permission prompts too. The CLI reports its own tool names (Edit/
-    // Write/Bash/…); toolIsRevertible only matches the workbench file_* set, so a native CLI Edit shows
-    // 「无法自动撤销」(correct: CLI-native edits don't pass through toolCall → aren't journaled).
+    // Write/Bash/…, mcp__<server>__write_file) and runs them itself: nothing here stores the former content before the
+    // call. Whatever it asks about is therefore shown as 「无法自动撤销」, also when a connector's tool has a familiar name.
     // 第27波:CLI 桥授权书消耗点。命中直接 allow —— 连 permission_request 事件都不发(免弹窗静默放行)。工具名按 CLI
     // 弹窗实际显示的 Claude 名(Bash/Edit/Write)匹配,与签发卡片同名口径。范围外回落到下方正常弹窗。session 仅需 .id。
     const bridgeTier = Object.prototype.hasOwnProperty.call(CLI_TOOL_TIER, String(body.toolName || '')) ? CLI_TOOL_TIER[String(body.toolName)] : nativeToolTier(String(body.toolName || ''));   // CLI 报的是 Claude 名(Edit/Write/Bash),查 CLI 表;修前查原生表,一律落成 exec
@@ -366,9 +366,9 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
       // 裸 {behavior:'allow'} 会被 CLI 判 invalid_union 拒掉 → 回显原始输入。
       if (grantHit) return (json({ behavior: 'allow', updatedInput: body.input || {} }));
     }
-    ownerCheck(); reg.onEvent({ type: 'permission_request', requestId, toolName: body.toolName, input: body.input, tier: bridgeTier, revertible: toolIsRevertible(body.toolName), ...permissionExemptCategories(body.toolName, bridgeTier, body.input) });
+    ownerCheck(); reg.onEvent({ type: 'permission_request', requestId, toolName: body.toolName, input: body.input, tier: bridgeTier, revertible: false, ...permissionExemptCategories(body.toolName, bridgeTier, body.input) });
     registerIntervention(sessionId, 'permission', requestId, {
-      toolName: String(body.toolName || ''), tier: bridgeTier, revertible: toolIsRevertible(body.toolName),
+      toolName: String(body.toolName || ''), tier: bridgeTier, revertible: false,
       input: body.input && typeof body.input === 'object' && !Array.isArray(body.input) ? body.input : {},
     });
     // 第27f波:CLI 桥超时→存档暂停(与 provider 路径对称)。仅【opt-in + 本会话处于无人值守 driverAuto 回合】才启用;

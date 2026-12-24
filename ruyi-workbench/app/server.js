@@ -24597,6 +24597,7 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
   // 用户看到「文件已回滚」会以为磁盘复原了,实际改动原封不动留着。这里把第二种如实说出来,
   // 让上层能在提示旁边补一句「以下回合的文件改动未被追踪,可能没有被撤销」。只加字段,不改行为。
   const filesReverted = [], filesFailed = [], turnsWithoutCheckpoint = [];
+  let filesNotRestored = [];   // changed in a round without checkpoints (most often: older than the newest JOURNAL_KEEP_TURNS), so not back at their state before it; may also be in filesReverted
   const removedTurns = messages.length - cutIndex;
   const removedJobIds = messages.slice(cutIndex).map(m => m && m.backgroundJobId).filter(Boolean);
   const rollbackDiscardedFiles = async () => {
@@ -24621,6 +24622,11 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
       } catch (e) { if (sessionHeadIsWorkDataError(e)) throw e; filesFailed.push({ path: '', reason: (e && e.message) ? e.message : String(e) }); }
     }
     turnsWithoutCheckpoint.sort((a, b) => a - b);
+    const lost = new Map();
+    for (const { turnSummary: summary } of messages.slice(cutIndex).filter(m => m?.turnSummary && turnsWithoutCheckpoint.includes(Number(m.turnSummary.turnSeq)))) {
+      for (const file of summary.filesChanged || []) if (file?.path && !file.reverted) lost.set(samePathKey(String(file.path)), String(file.path));
+    }
+    filesNotRestored = [...lost.values()];
   }
 
   };
@@ -24686,7 +24692,7 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
   // 128f-⑫:回退改的是对话本身(「它刚说」换成更早那一句),五态与等你数往往不变,13r 的「只在看得见的变了才推」
   // 那一路判不出来 —— 这里显式派一发,焦点栏与中栏据此重读。
   RUYI_EVENTS.emit('thread.state', { sessionId });
-  return { ok: true, removedTurns, lastUserText, filesReverted, filesFailed, turnsWithoutCheckpoint };
+  return { ok: true, removedTurns, lastUserText, filesReverted, filesFailed, turnsWithoutCheckpoint, filesNotRestored };
 }
 
 // Resolve the journal {sessionId, turnSeq} for a file-mutating toolCall. Priority:
@@ -26717,9 +26723,8 @@ async function guardFileToolPath(rawPath, ctx, opts) {
 // 返回 null = 放行去问;否则是与 handler 同形的失败结果。
 const WriteBoundaryHooks = {};
 const WRITE_PATH_ARGS = Object.freeze({ file_write: ['path'], file_edit: ['path'], file_delete: ['path'], file_move: ['from', 'to'], file_copy: ['to'], acceptance_report: ['path'] });
-async function preflightWriteBoundary(toolName, args, ctx) {
-  const keys = Object.prototype.hasOwnProperty.call(WRITE_PATH_ARGS, toolName) ? WRITE_PATH_ARGS[toolName] : null;
-  if (!keys || !args || typeof args !== 'object') return null;
+// The paths one call writes, removes or moves away: the named arguments, plus the lists of a batch.
+function writeTargetsOfCall(toolName, args, keys) {
   const targets = keys.map(k => args[k]);
   if (toolName === 'file_delete' && Array.isArray(args.paths)) targets.push(...args.paths);
   if ((toolName === 'file_copy' || toolName === 'file_move') && Array.isArray(args.items)) {
@@ -26728,8 +26733,12 @@ async function preflightWriteBoundary(toolName, args, ctx) {
       targets.push(item.to);
     }
   }
-  for (const target of targets) {
-    if (typeof target !== 'string' || !target.trim()) continue;
+  return targets.filter(target => typeof target === 'string' && target.trim());
+}
+async function preflightWriteBoundary(toolName, args, ctx) {
+  const keys = Object.prototype.hasOwnProperty.call(WRITE_PATH_ARGS, toolName) ? WRITE_PATH_ARGS[toolName] : null;
+  if (!keys || !args || typeof args !== 'object') return null;
+  for (const target of writeTargetsOfCall(toolName, args, keys)) {
     let p;
     try { p = typeof WriteBoundaryHooks.resolvePath === 'function' ? await WriteBoundaryHooks.resolvePath(target, ctx) : path.resolve(target); } catch { continue; }
     const g = await guardFileToolPath(p, ctx, { tool: toolName, write: true });
@@ -73805,7 +73814,7 @@ function nativeToolGate(mode, tier, toolName, input, resolve = null) {
 // card can't reassure a user who was scared off before allowing. Kept as a small set so the UI needn't
 // duplicate the tier table; the event carries the boolean directly.
 // v1.1-W2 (T1): move/copy/zip/unzip/download 全部走 journalRecord 存 before 快照 → 可撤销，进 REVERTIBLE。
-// 名字级承诺(与内建文件工具同保真度):实际快照仍可能因越界/超限被跳过,届时该条在「本轮变更」卡上回落为不可撤销。
+// 这里只按名字判「这类工具有没有快照」;权限窗上的那句承诺按【这一次】的目标文件判,见下面 toolCallCanUndo。
 const REVERTIBLE_TOOLS = new Set(['file_write', 'file_edit', 'file_delete', 'file_move', 'file_copy', 'archive_zip', 'archive_unzip', 'http_download']);
 function toolIsRevertible(toolName) {
   const n = String(toolName || '');
@@ -73820,6 +73829,35 @@ function toolIsRevertible(toolName) {
   // 「本轮变更」卡(按 journal 画)照样给撤销按钮,少承诺不会让用户失去撤销,多承诺会让用户按着一句假话批准。
   const spec = Object.prototype.hasOwnProperty.call(BRIDGED_WRITE_PATH_ARGS, unprefixedBridgedName(n)) ? BRIDGED_WRITE_PATH_ARGS[unprefixedBridgedName(n)] : null;
   return !!spec && spec.op !== 'delete';
+}
+// What the question says ("✓ 此操作可一键撤销") is a promise about THIS call, not about the kind of tool. The checkpoint keeps
+// the former content only up to JOURNAL_MAX_BEFORE_BYTES, so look at the files the call will replace, remove or move away.
+// Yes only when every one of them is either new or small enough to keep; a folder, a place outside or anything unclear is a no.
+// A no costs nothing: the change card still offers the undo when there turns out to be one.
+const UNDO_TARGET_ARGS = Object.freeze({ ...WRITE_PATH_ARGS, archive_zip: ['dest'], archive_unzip: ['destDir'], http_download: ['dest'] });
+async function toolCallCanUndo(toolName, input, ctx) {
+  const name = String(toolName || ''), args = input && typeof input === 'object' ? input : {};
+  if (!toolIsRevertible(name)) return false;
+  const native = REVERTIBLE_TOOLS.has(name);
+  const targets = native ? writeTargetsOfCall(name, args, UNDO_TARGET_ARGS[name]) : collectBridgedWriteTargets(name, args).map(target => target.path);
+  // Every place must be known. Another connector may call it file_path or from/to: it runs, and no checkpoint is taken.
+  const places = native ? 1 : (BRIDGED_WRITE_PATH_ARGS[unprefixedBridgedName(name)].multi || [name]).length;
+  if (targets.length < places) return false;
+  // The guard comes before the look: a refused place (another computer's share) must not even be contacted.
+  const look = async file => {
+    const guard = native ? await guardFileToolPath(file, ctx, { tool: name, write: true }) : await guardWorkspacePath(file, ctx.session, ctx.config);
+    if (!guard.ok) throw new Error('outside');
+    return fsp.stat(guard.absPath || file).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
+  };
+  try {
+    for (const target of targets) {
+      const stat = await look(native ? await WriteBoundaryHooks.resolvePath(target, ctx) : target);
+      if (!stat || (name === 'archive_unzip' && stat.isDirectory() && !args.overwrite)) continue;   // new files only ("true" and 1 count as yes when the call runs)
+      if (!stat.isFile() || stat.size > JOURNAL_MAX_BEFORE_BYTES) return false;
+    }
+    // A connector's copy_file also takes a folder, and a copied folder has no checkpoint.
+    return native || unprefixedBridgedName(name) !== 'copy_file' || (await look(args.source))?.isFile() === true;
+  } catch { return false; }
 }
 // ── 第 123 波 M1 §3.2「无人值守的 ask」(37 号文;29 号文 §10 红线二)────────────────────────────
 // 定时任务派出去的回合没人守着,120 s 的决定窗口对它毫无意义 —— 用户可能几小时后才回来。
@@ -73841,6 +73879,7 @@ PermissionWaitHooks.scheduler = schedulerAskWaitOverrideMs;
 
 // Ask the UI to approve a native tool call — reuses the pendingPermissions + /api/permission/decision bridge.
 // v0.8-S4b: the permission_request event now also carries `tier` (read|edit|exec) and `revertible` (bool)
+// `revertible` is origin.canUndo, which the caller asks of toolCallCanUndo. Not handed over = no promise.
 // so the popup can render a risk badge + a plain-language revertibility line without re-deriving them.
 // 第27f波:pause = { enabled, ttlMs, onPause(requestId) } —— 无人值守回合的权限超时【存档暂停】。基础超时到点后不立即拒杀,
 // 而是打检查点(onPause)+ 发 permission_paused 事件 + 把决定窗口延长到 ttlMs;窗口内仍可经 /api/permission/decision 决定,
@@ -73887,15 +73926,16 @@ function settlePromptsAfterModeChange(sessionId) {
 RUYI_EVENTS.subscribe((name, payload) => { if (name === 'session.permission_mode' && payload) setImmediate(settlePromptsAfterModeChange, String(payload.sessionId || '')); });
 
 function requestNativePermission(sessionId, toolName, input, onEvent, timeoutMs, tier, pause, origin = {}) {
+  const canUndo = !!origin && origin.canUndo === true;
   const stillAsks = origin && origin.stillAsks, bridge = origin && origin.bridge;   // bridge:这次调用真要走的那条桥接路由(没有 = 不是桥接工具)
   origin = captureInterventionConsumer(sessionId, origin);
   const owner = origin.owner;
   if (owner && owner.authority) assertSessionExecutionOwner(sessionId, owner);
   return new Promise(resolve => {
     const requestId = makeId('perm'), facts = permissionCardFacts(toolName, tier, input, bridge);
-    onEvent({ type: 'permission_request', requestId, toolName, input, displayTarget: permissionDisplayTarget(toolName, input), tier: tier || 'exec', revertible: toolIsRevertible(toolName), ...facts });
+    onEvent({ type: 'permission_request', requestId, toolName, input, displayTarget: permissionDisplayTarget(toolName, input), tier: tier || 'exec', revertible: canUndo, ...facts });
     registerIntervention(sessionId, 'permission', requestId, {
-      toolName: String(toolName || ''), tier: tier || 'exec', revertible: toolIsRevertible(toolName),
+      toolName: String(toolName || ''), tier: tier || 'exec', revertible: canUndo,
       // Wave 81: persist the concrete scope shown by the classic prompt so a cross-session
       // decision never degrades into a context-free approval.
       input: input && typeof input === 'object' && !Array.isArray(input) ? input : {},
@@ -76747,7 +76787,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
               if (boundary) throw new Error('delegation permission denied: ' + String(boundary.error?.message || boundary.error || 'write boundary'));
               let decision;
               if (typeof onPermissionWait === 'function') onPermissionWait(true);
-              try { decision = await requestDelegationPermission(parentSession, config, tc.name, args, ntier, evt => onEvent({ ...evt, subagentId }), ctrl && ctrl.signal, { bridge: resolveBridge(bridgedRoute, unwrapToolInvokeCall({ name: tc.name, input: args }).name), stillAsks: () => {
+              try { decision = await requestDelegationPermission(parentSession, config, tc.name, args, ntier, evt => onEvent({ ...evt, subagentId }), ctrl && ctrl.signal, { canUndo: await toolCallCanUndo(tc.name, args, { session: parentSession, config, workingDir }), bridge: resolveBridge(bridgedRoute, unwrapToolInvokeCall({ name: tc.name, input: args }).name), stillAsks: () => {
                 const now = currentParentMode();
                 return nativeToolGate(now === 'plan' ? 'plan' : (clampAgentRoleToParent(role, tier, now).permissionMode || now), ntier, tc.name, args, routeOf) !== 'allow';
               } }); }
@@ -83836,7 +83876,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                 // 存档暂停开始:置 reg.pausePending 令 idle 看门狗豁免(否则 TTL 内先杀回合)。onPause 闭包持 reg(runOpenAiTurn 作用域)。
                 onPause: rid => { reg.pausePending = true; try { logEvent({ kind: 'permission_paused', sessionId: session.id, tool: tc.name, tier, requestId: rid }); } catch { /* ignore */ } saveSession(session, turnSaveOpts).catch(() => {}); },
               } : null;
-              const decision = await requestNativePermission(session.id, tc.name, args, onEvent, permissionWaitMs(session.id, config, session), tier, pauseOpts, { reg, owner: executionOwner, signal: ctrl?.signal, bridge: resolveBridge(bridgedRoute, unwrapToolInvokeCall({ name: tc.name, input: args }).name),
+              const decision = await requestNativePermission(session.id, tc.name, args, onEvent, permissionWaitMs(session.id, config, session), tier, pauseOpts, { reg, owner: executionOwner, signal: ctrl?.signal, canUndo: await toolCallCanUndo(tc.name, args, { session, config, workingDir }), bridge: resolveBridge(bridgedRoute, unwrapToolInvokeCall({ name: tc.name, input: args }).name),
                 stillAsks: () => gateWithLiveMode(tier, tc.name, args) !== 'allow' });   // 128f-⑪
               reg.pausePending = false; // 决定/TTL-deny/clearPending 任一使 await 返回 → 解除暂停豁免;并把看门狗时钟重置(暂停不算空闲)
               reg.lastEventAt = Date.now();
@@ -142898,8 +142938,8 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
     }
     // v0.8-S4b: mirror the native path — carry tier + revertible so the popup renders the badge + the
     // revertibility line for CLI-bridge permission prompts too. The CLI reports its own tool names (Edit/
-    // Write/Bash/…); toolIsRevertible only matches the workbench file_* set, so a native CLI Edit shows
-    // 「无法自动撤销」(correct: CLI-native edits don't pass through toolCall → aren't journaled).
+    // Write/Bash/…, mcp__<server>__write_file) and runs them itself: nothing here stores the former content before the
+    // call. Whatever it asks about is therefore shown as 「无法自动撤销」, also when a connector's tool has a familiar name.
     // 第27波:CLI 桥授权书消耗点。命中直接 allow —— 连 permission_request 事件都不发(免弹窗静默放行)。工具名按 CLI
     // 弹窗实际显示的 Claude 名(Bash/Edit/Write)匹配,与签发卡片同名口径。范围外回落到下方正常弹窗。session 仅需 .id。
     const bridgeTier = Object.prototype.hasOwnProperty.call(CLI_TOOL_TIER, String(body.toolName || '')) ? CLI_TOOL_TIER[String(body.toolName)] : nativeToolTier(String(body.toolName || ''));   // CLI 报的是 Claude 名(Edit/Write/Bash),查 CLI 表;修前查原生表,一律落成 exec
@@ -142924,9 +142964,9 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
       // 裸 {behavior:'allow'} 会被 CLI 判 invalid_union 拒掉 → 回显原始输入。
       if (grantHit) return (json({ behavior: 'allow', updatedInput: body.input || {} }));
     }
-    ownerCheck(); reg.onEvent({ type: 'permission_request', requestId, toolName: body.toolName, input: body.input, tier: bridgeTier, revertible: toolIsRevertible(body.toolName), ...permissionExemptCategories(body.toolName, bridgeTier, body.input) });
+    ownerCheck(); reg.onEvent({ type: 'permission_request', requestId, toolName: body.toolName, input: body.input, tier: bridgeTier, revertible: false, ...permissionExemptCategories(body.toolName, bridgeTier, body.input) });
     registerIntervention(sessionId, 'permission', requestId, {
-      toolName: String(body.toolName || ''), tier: bridgeTier, revertible: toolIsRevertible(body.toolName),
+      toolName: String(body.toolName || ''), tier: bridgeTier, revertible: false,
       input: body.input && typeof body.input === 'object' && !Array.isArray(body.input) ? body.input : {},
     });
     // 第27f波:CLI 桥超时→存档暂停(与 provider 路径对称)。仅【opt-in + 本会话处于无人值守 driverAuto 回合】才启用;

@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 194,
-    "providedSymbols": 5740,
-    "requiredSymbols": 5516,
+    "providedSymbols": 5743,
+    "requiredSymbols": 5524,
     "edges": 1237,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -3441,7 +3441,8 @@
         "withFileAccessCeiling",
         "workspaceChangeDisplayPath",
         "workspaceWriteRoots",
-        "writeSwitchMode"
+        "writeSwitchMode",
+        "writeTargetsOfCall"
       ],
       "requires": [
         {
@@ -11688,6 +11689,7 @@
         "TOOL_SCHEMA_NAMES_MAX",
         "TOOL_SEARCH_EMPTY_NOTE",
         "TOOL_SEARCH_FULL_ARGS_TOP",
+        "UNDO_TARGET_ARGS",
         "WEB_PAYLOAD_LIMITS",
         "WEB_PAYLOAD_QUERY_TOOLS",
         "WEB_PAYLOAD_URL_TOOLS",
@@ -11791,6 +11793,7 @@
         "toolArgTypeText",
         "toolArgsResolveRef",
         "toolArgsSkeleton",
+        "toolCallCanUndo",
         "toolDisabledByPolicy",
         "toolDisabledResult",
         "toolIsRevertible",
@@ -12161,6 +12164,20 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "collectBridgedWriteTargets",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "JOURNAL_MAX_BEFORE_BYTES",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "registerIntervention",
           "kinds": [
             "call"
@@ -12224,6 +12241,20 @@
         },
         {
           "provider": "03-bridge-guard.js",
+          "symbol": "guardFileToolPath",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "guardWorkspacePath",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
           "symbol": "normalizeCwd",
           "kinds": [
             "call"
@@ -12232,6 +12263,27 @@
         {
           "provider": "03-bridge-guard.js",
           "symbol": "pathWithinRoot",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "WRITE_PATH_ARGS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "WriteBoundaryHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "writeTargetsOfCall",
           "kinds": [
             "call"
           ]
@@ -14021,6 +14073,13 @@
         {
           "provider": "07-autonomy.js",
           "symbol": "runClaudeSubAgentOnce",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "toolCallCanUndo",
           "kinds": [
             "call"
           ]
@@ -16147,6 +16206,13 @@
         {
           "provider": "07-autonomy.js",
           "symbol": "sanitizeToolSchemaNames",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "toolCallCanUndo",
           "kinds": [
             "call"
           ]
@@ -38316,13 +38382,6 @@
           ]
         },
         {
-          "provider": "07-autonomy.js",
-          "symbol": "toolIsRevertible",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
           "provider": "08-agent-runs.js",
           "symbol": "agentRunResultSlice",
           "kinds": [
@@ -50069,6 +50128,8 @@
       "to": "02-session-store.js",
       "symbols": [
         "BRIDGED_WRITE_PATH_ARGS",
+        "JOURNAL_MAX_BEFORE_BYTES",
+        "collectBridgedWriteTargets",
         "registerIntervention",
         "repairProviderHistoryPairing",
         "repairProviderHistoryToolArgs",
@@ -50090,10 +50151,15 @@
       "from": "07-autonomy.js",
       "to": "03-bridge-guard.js",
       "symbols": [
+        "WRITE_PATH_ARGS",
+        "WriteBoundaryHooks",
         "buildAttachmentPrompt",
         "existsExecutableAsync",
+        "guardFileToolPath",
+        "guardWorkspacePath",
         "normalizeCwd",
-        "pathWithinRoot"
+        "pathWithinRoot",
+        "writeTargetsOfCall"
       ],
       "direction": "backward"
     },
@@ -50576,6 +50642,7 @@
         "readAgentRunSnapshot",
         "requestNativePermission",
         "runClaudeSubAgentOnce",
+        "toolCallCanUndo",
         "toolDisabledByPolicy",
         "toolDisabledResult",
         "webPayloadReason"
@@ -51094,6 +51161,7 @@
         "requestPlanApproval",
         "resumeInFlight",
         "sanitizeToolSchemaNames",
+        "toolCallCanUndo",
         "toolDisabledByPolicy",
         "toolDisabledResult",
         "webPayloadReason"
@@ -53885,8 +53953,7 @@
         "nativeToolTier",
         "permissionExemptCategories",
         "toolDisabledByPolicy",
-        "toolDisabledResult",
-        "toolIsRevertible"
+        "toolDisabledResult"
       ],
       "direction": "backward"
     },
