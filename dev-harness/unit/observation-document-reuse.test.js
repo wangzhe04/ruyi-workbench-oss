@@ -41,7 +41,7 @@ function recallFixture(t) {
     isMethod: value => value === token, verify: reply => reply,
   };
   m._compile(code.replace(binding, 'const SemanticRuntimeTransportProof=module.testCodec;') + `
-    module.exports = { createSession, saveSession, observationCommittedMessages,
+    module.exports = { createSession, saveSession, observationCommittedMessages, writeHistorySnapshot, rememberObservationSnapshot, searchObservationSnapshots,
       PrivacyGateway, contract: SemanticWindowPolicy.CONTRACT,
       setScorer: (runtime, observe) => {
         const scorer = SemanticRetrieval.create(runtime);
@@ -145,4 +145,25 @@ test('cached observation vectors remain scoped to the session, current privacy p
     await assert.rejects(find(first), /scope_changed|cancelled cached request/);
     assert.deepEqual(documents, []);
   });
+});
+
+// The search over the tool results of a compacted history names the list of snapshots it searched. That name was once taken
+// from a list on the disk that is gone; with a scorer that answers, the search must still work.
+test('the snapshots of a compacted history are found by meaning, and a list that changed meanwhile ends the search', windowsOnly, async t => {
+  const { product, create, documents, hooks } = recallFixture(t);
+  const ctx = await create(['question']), { session } = ctx, text = 'record of the blue stamp';
+  const remember = async turn => {
+    session.turnSeq = turn; await product.saveSession(session);
+    const prefix = await product.writeHistorySnapshot(session.id, turn, session.providerHistory, true);
+    await product.rememberObservationSnapshot(session, session.providerHistory, prefix);
+  };
+  session.providerHistory = [{ role: 'user', content: 'question' }, { role: 'tool', tool_call_id: 'call_1', content: text }];
+  await remember(1); const search = () => product.searchObservationSnapshots(session, 'find prior note', ctx, 3000);
+  const found = await search();
+  assert.equal(found.semantic.status, 'ready'); assert.deepEqual(documents, [text]);
+  assert.equal(found.candidates.length, 1); assert.ok(JSON.stringify(found.candidates[0]).includes(text));
+
+  session.providerHistory = [...session.providerHistory, { role: 'tool', tool_call_id: 'call_2', content: 'another record' }];
+  await product.saveSession(session); hooks.onPrepare = async () => { hooks.onPrepare = null; await remember(2); };
+  await assert.rejects(search(), /observation_recall\.(?:scope|source)_changed/);
 });
