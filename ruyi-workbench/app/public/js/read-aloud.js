@@ -72,8 +72,13 @@ export function spokenText(text, language = 'zh') {
       : zh ? `${y}年${+m}月${+d}日` : `${MONTHS[+m - 1]} ${+d}, ${y}`))
     .replace(/(?<![\w-])((?:19|20)\d{2})-(0[1-9]|1[0-2])(?![\w-])/g, (_all, y, m) => (zh ? `${y}年${+m}月` : `${MONTHS[+m - 1]} ${y}`))
     .replace(/(?<![\d.,])\d{1,3}(?:,\d{3})+(?![\d,])/g, n => n.replace(/,/g, ''));                  // 1,234.50 → 1234.50
-  // 两个金额中间的短横是范围；等号后面又是一个数，才是算式。「¥0-¥100 = 低档」「= 5%」还是范围。
-  s = s.replace(/(?<=\d[KMB万亿]*元?)\s?[-–—−]\s?(?=[$€£¥]\d[\d.,]*[KMB万亿]*元?\s?[=＝]\s?[-−]?[$€£¥]?\d[\d.,]*(?![\d.,]*\s?[%％档级类折]))/g, zh ? ' 减 ' : ' minus ');
+  // 两个金额中间的短横是范围。等号后面又是一个数，而且前面的不比后面的小、或者得数是负的，才是算式：「¥100-¥200 = 10积分」还是范围。
+  const AMOUNT = '[$€£¥]\\d[\\d.,]*(?:[KMB]|万亿|[万亿])?元?';
+  const worth = text => parseFloat(text.slice(1).replace(/,/g, '')) * ({ K: 1e3, M: 1e6, B: 1e9, 万: 1e4, 亿: 1e8, 万亿: 1e12 }[text.replace(/^[^KMB万亿]*|元$/g, '')] || 1);
+  s = s.replace(new RegExp(`(${AMOUNT})((?:\\s?[-–—−]\\s?${AMOUNT})+)(?=\\s?[=＝][\\s*]*(?:大?约|about|≈)?\\s?([-−(]?)[$€£¥]?\\d[\\d.,]*(?![\\d.,]*\\s?[%％]))`, 'g'), (all, first, rest, below) => {
+    const parts = rest.split(/\s?[-–—−]\s?/).slice(1);
+    return parts.length > 1 || below || worth(first) >= worth(parts[0]) ? [first, ...parts].join(zh ? ' 减 ' : ' minus ') : all;
+  });
   if (zh) for (const [sign, unit] of MONEY) {
     s = s.replace(new RegExp(`${sign}\\s?(${NUMBER})(${MANY})${RANGE}(?:${sign})?\\s?(${NUMBER})(${MANY})${NOT_MONEY}(?:\\s?(?:${unit}|元))?`, 'g'),
       (_all, a, au, b, bu) => a + many(au) + w.to + b + many(bu) + unit)

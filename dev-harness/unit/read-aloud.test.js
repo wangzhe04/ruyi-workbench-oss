@@ -71,6 +71,13 @@ test('a sum is not a range, and a hexadecimal number is no multiplication', asyn
   // 等号后面不是数，就是在给一段价格起名字
   assert.equal(spokenText('¥0-¥100 = 低档，¥100-¥200 = 2 档', 'zh'), '0到100元 = 低档，100到200元 = 2 档');
   assert.equal(spokenText('$10-$20 = cheap, $20-$30 = 5% off', 'en'), '$10 to $20 = cheap, $20 to $30 = 5% off');
+  assert.equal(spokenText('¥100-¥200 = 10积分，¥200-¥300 = 1 张券', 'zh'), '100到200元 = 10积分，200到300元 = 1 张券');
+  assert.equal(spokenText('$50-$100 = 2 points', 'en'), '$50 to $100 = 2 points');
+  // 前面的比后面的大、得数是负的、连着减，都是算式
+  assert.equal(spokenText('¥1,200-¥800 = 约¥400', 'zh'), '1200元 减 800元 = 约400元');
+  assert.equal(spokenText('¥5万-¥8000 = 42000', 'zh'), '5万元 减 8000元 = 42000');
+  assert.equal(spokenText('¥1,200-¥800-¥100 = ¥300', 'zh'), '1200元 减 800元 减 100元 = 300元');
+  assert.match(spokenText('$1,200 - $1,500 = -$300', 'en'), /^\$1200 minus \$1500 = /);
   assert.equal(spokenText('光速 3.0x10^8', 'zh'), '光速 3.0乘10的8次方');
   assert.equal(spokenText('错误 0x80070005，10x20，0x1F', 'zh'), '错误 0x80070005，10乘20，0x1F');
 });
