@@ -4769,7 +4769,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       const bridge = resolveBridge(bridgedRoute, tc.name);
       return bridge ? bridgedToolTier(bridge, config, tc.input || {}) : nativeToolTier(tc.name);
     } },
-    ownTodos: true, ownHistory: true, ledger, logRows,
+    ownTodos: true, ownHistory: true, heard: lastIterationText || thinkingText.trim() || toolCalls.length ? session.messages.filter(row => row?.unheard) : [], ledger, logRows,
   });
 }
 

@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 196,
-    "providedSymbols": 5740,
-    "requiredSymbols": 5510,
-    "edges": 1242,
+    "providedSymbols": 5745,
+    "requiredSymbols": 5514,
+    "edges": 1243,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -7590,6 +7590,13 @@
         },
         {
           "provider": "05b-kimi-bridge.js",
+          "symbol": "unheardWords",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "05b-kimi-bridge.js",
           "symbol": "watchKimiWire",
           "kinds": [
             "call"
@@ -7941,11 +7948,13 @@
         "kimiAcpResponseActualConfigValue",
         "kimiAcpRestoreSession",
         "kimiAcpRpcError",
+        "kimiAcpSaid",
         "kimiAcpSamePath",
         "kimiAcpSessionRestoreMethods",
         "kimiAcpStoreConfigOptions",
         "kimiAcpSuccessfulEnterPlanMode",
         "kimiAcpSyncActualConfig",
+        "kimiAcpTakeSteers",
         "kimiAcpTerminal",
         "kimiAcpTerminalDisplayResult",
         "kimiAcpTerminalOutputText",
@@ -7992,7 +8001,9 @@
         "syncKimiSessionUsage",
         "syncKimiTurnPreferences",
         "trimKimiAcpTerminalOutput",
-        "watchKimiWire"
+        "unheardWords",
+        "watchKimiWire",
+        "wordsWereRead"
       ],
       "requires": [
         {
@@ -8272,6 +8283,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "watchTurnFiles",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "buildAttachmentPrompt",
           "kinds": [
             "call"
           ]
@@ -8816,6 +8834,7 @@
         "deleteUserPlaybook",
         "desktopAuditEntriesFromResult",
         "dirStat",
+        "draftPlaybookBound",
         "draftPlaybookFromSession",
         "engineBriefFacts",
         "engineTranscriptCwd",
@@ -8854,6 +8873,7 @@
         "playbookReuseMessages",
         "playbookReuseSources",
         "playbookReuseTemplate",
+        "playbookTexts",
         "probeAny",
         "probeDesktopMcp",
         "probeNetwork",
@@ -9437,6 +9457,13 @@
           ]
         },
         {
+          "provider": "06d-memory-domain.js",
+          "symbol": "memoryAnswerJson",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "06e-mission-domain.js",
           "symbol": "buildMissionPromptSection",
           "kinds": [
@@ -9952,7 +9979,6 @@
         "memoryDraftFromObject",
         "memoryEditWithin",
         "memoryEntriesUnchanged",
-        "memoryExcerpt",
         "memoryExclusionSet",
         "memoryExplicitRetrievalText",
         "memoryFailureResponse",
@@ -18903,6 +18929,13 @@
           "symbol": "turnOutcomePending",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "05b-kimi-bridge.js",
+          "symbol": "wordsWereRead",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -48837,6 +48870,7 @@
         "runKimiCompact",
         "syncKimiSessionUsage",
         "syncKimiTurnPreferences",
+        "unheardWords",
         "watchKimiWire"
       ],
       "direction": "forward"
@@ -49006,6 +49040,7 @@
       "from": "05b-kimi-bridge.js",
       "to": "03-bridge-guard.js",
       "symbols": [
+        "buildAttachmentPrompt",
         "buildOpenSpawn",
         "cwdWarning",
         "fileAllowedRoots",
@@ -49335,7 +49370,8 @@
       "to": "06d-memory-domain.js",
       "symbols": [
         "buildMemoryCheckPrompt",
-        "buildMemoryPromptSection"
+        "buildMemoryPromptSection",
+        "memoryAnswerJson"
       ],
       "direction": "forward"
     },
@@ -51827,6 +51863,14 @@
         "logEvent",
         "redact",
         "turnOutcomePending"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "10b-turn-end.js",
+      "to": "05b-kimi-bridge.js",
+      "symbols": [
+        "wordsWereRead"
       ],
       "direction": "backward"
     },

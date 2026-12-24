@@ -32,7 +32,7 @@
     "public/js/interaction-prompts.js#createInteractionPromptsDomain": 638,
     "src/04jyz-motion-brief.js#create": 632,
     "src/13aq-work-data-native-adapters.js#create": 605,
-    "src/05b-kimi-bridge.js#runKimiAcpTurnPrepared": 558,
+    "src/05b-kimi-bridge.js#runKimiAcpTurnPrepared": 553,
     "public/js/work-data-settings.js#mountWorkDataSettings": 521,
     "public/js/prompt-queue.js#createPromptQueue": 519,
     "src/01k-credential-vault.js#create": 507,

@@ -3840,8 +3840,8 @@ const INTEGRATION_TOOL_HANDLERS = {
       const limit = clampCatalogToolLimit(args && args.limit, 30, PLAYBOOK_TOOL_ROWS_MAX);
       const playbooks = hit.slice(0, limit).map(pb => ({
         id: pb.id,
-        title: neutralizeAuthoredText(pb.title).replace(/\s+/g, ' ').trim().slice(0, 60),
-        description: neutralizeAuthoredText(pb.desc).replace(/\s+/g, ' ').trim().slice(0, 160),
+        title: sessionTextPrefix(neutralizeAuthoredText(pb.title).replace(/\s+/g, ' ').trim(), 60),
+        description: sessionTextPrefix(neutralizeAuthoredText(pb.desc).replace(/\s+/g, ' ').trim(), 160),
         source: pb.builtin ? 'builtin' : 'user',
         service: pb.service || '',
         available: pb.available !== false,

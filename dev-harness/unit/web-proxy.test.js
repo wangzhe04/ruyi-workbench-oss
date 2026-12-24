@@ -9,6 +9,7 @@
 //   [P6] http_request 同样走代理
 //   [P7] 走代理时本机 DNS 预检照跑:名字在本机解析到回环 / 私网(nip.io、重绑定类)→ 拒绝、不发给代理;本机解析失败 → 放行
 //   [P9] https://<公网 IP 字面量> 经 CONNECT:按该 IP 校验证书(修前 servername 与 host 都缺,按 'localhost' 校验,永远验不过)
+//   [P10] 握手的字节比请求先到:Node 24.24 起的「连接上有没读的字节就当成旧连接」不许把刚建好的隧道当旧的
 //   [P8] CONNECT 握手也受整条请求的硬期限管:总期限到点时对代理的连接被掐断,不悬到 CONNECT 自己的超时
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -316,4 +317,29 @@ test('[P9] https://<IP 字面量> 经 CONNECT 隧道:证书按该 IP 校验,握�
   assert.equal(r.ok, true, out.so + out.se);
   assert.equal(r.body, 'ip-tunnel-ok');
   assert.deepEqual(proxy.seen.map(x => x.kind + ' ' + x.url), ['connect 93.184.216.34:443']);
+});
+
+// ── [P10] ───────────────────────────────────────────────────────────────────────────────────────────────
+// Found on Linux with Node 24.24: 217 of 360 first tunnels of a process ended with "socket hang up". The check of that Node is put in
+// front of the client here, and it always finds unread bytes, so the test says the same on every Node.
+test('[P10] 刚建好的隧道上有没读的字节(握手自己的)⇒ 请求照样成功,只建一条隧道', async t => {
+  const pki = opensslCert(root, '93.184.216.34', 'IP:93.184.216.34');
+  if (!pki) { t.skip('本机没有 openssl,跳过'); return; }
+  const target = https.createServer({ key: pki.key, cert: pki.cert }, (req, res) => { res.writeHead(200, { 'content-type': 'text/plain' }); res.end('first-tunnel-ok'); });
+  const proxy = await startProxy({ tlsPort: await listen(target) });
+  const check = `const tls=require('tls'),{ClientRequest}=require('http'),connect=tls.connect,onSocket=ClientRequest.prototype.onSocket;let looked=0;
+    tls.connect=(...a)=>{const socket=connect(...a);Object.getPrototypeOf(socket._handle).hasPendingRead=()=>true;return socket};
+    ClientRequest.prototype.onSocket=function(socket,error){if(socket.encrypted){looked++;if(!error&&typeof socket._handle?.hasPendingRead==='function'&&socket._handle.hasPendingRead())error=Object.assign(Error('socket hang up'),{code:'ECONNRESET'});}return onSocket.call(this,socket,error)};`;
+  const script = `${check}const s=require(${JSON.stringify(SERVER_JS)});s.toolCall('http_request',{url:'https://93.184.216.34/x',timeoutMs:8000},{config:{permissionMode:'default'}}).then(r=>{console.log(JSON.stringify({...r,looked}));process.exit(0)})`;
+  const env = Object.assign({}, process.env, { RUYI_HOME: path.join(root, 'child-home-fresh'), HTTPS_PROXY: proxy.url, NODE_EXTRA_CA_CERTS: pki.certPath, WCW_TEST_NO_NET_ANCHORS: '1' });
+  for (const k of PROXY_VARS) if (k !== 'HTTPS_PROXY') delete env[k];
+  const out = await new Promise((resolve, reject) => {
+    const c = cp.spawn(process.execPath, ['-e', script], { env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    let so = '', se = '';
+    c.stdout.on('data', d => { so += d; }); c.stderr.on('data', d => { se += d; });
+    c.on('close', () => resolve({ so, se })); c.on('error', reject);
+  });
+  const r = JSON.parse(out.so.trim().split('\n').pop());
+  assert.deepEqual([r.ok, r.body, r.looked], [true, 'first-tunnel-ok', 1], out.so + out.se);
+  assert.equal(proxy.seen.length, 1);
 });
