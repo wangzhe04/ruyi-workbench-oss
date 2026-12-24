@@ -11,6 +11,8 @@ import { fillProviderSelect } from './model-catalog.js';   // W6：「模型分�
 
 import { api, apiErrorInfo, openPlace } from './net.js';   // 107-S2：掩码闸的拒绝要按【码】分支，不按中文（否则又是一句「请求失败。」）
 import { $, el, escapeHtml, autoGrow, setStatus, setStatusDetail, toast, chatProviders, presetDisplayLabel, stripWrappingQuotes, looksAbsolutePath, workspaceKey } from './util.js';
+import { visibleText } from './permission-summary.js';
+import { tellMcpRest } from './settings-operations.js';
 import { REBASED_SETTINGS, newestConfig, rebaseSettings, canonicalJson, rebaseProvidersDraft, parseContextWindow, announceConfigChanged, pathMiddleEllipsis } from './util.js';   // 走查 P0：配置换新的那一个事件（管家「先接模型」闸听它）；走查 P1：长路径中间省略
 import { getLocale, ownName, setLocale, t, tCount } from './i18n.js';
 import { componentLines, componentNews, componentNewsMark } from './component-rules.js';   // 扩展组件自己声明的规矩与「先更新哪一个」,写成句子
@@ -121,6 +123,20 @@ export function formerBotsEntry(bots) {
   return { text: parts.join(' '), next: t('startNotice.formerBotsNext') };
 }
 function rememberFormerBots(bots) { if (bots) try { localStorage.setItem(FORMER_BOTS_READ, '1'); } catch { /* said again next time */ } }
+// 从文件夹导入。同一个 id 已经有了：先把新旧两条命令摆出来问，点了头才换；回 null = 不换。问的这会儿哪一份变了，服务端会再问一次。
+async function importMcpFolder(folder, confirmed) {
+  try { return await api('/api/mcp/import-folder', { method: 'POST', body: JSON.stringify({ path: folder, ...(confirmed ? { confirm: confirmed } : {}) }) }); }
+  catch (error) {
+    const { code, params: was } = apiErrorInfo(error);
+    if (code !== 'mcp.id_exists') throw error;
+    const plain = text => visibleText(String(text).replace(/[\r\n\u0085\u2028\u2029]+/g, ' ⏎ '));   // 清单里的换行不能装成下一行字
+    const line = one => plain(one.command) + (one.folder ? '\n' + t('mcp.replace.folder', { p1: plain(one.folder) }) : '');
+    const names = (key, list) => (list.length ? t(key, { p1: list.slice(0, 20).map(plain).join(t('common.listSeparator')) + (list.length > 20 ? ' …[+' + (list.length - 20) + ']' : '') }) : '');
+    const ask = [t('mcp.replace.question', { p1: plain(was.label), p2: plain(was.id) }), ...(was.sameStart ? [t('mcp.replace.sameStart') + '\n' + line(was.next)] : [t('mcp.replace.now') + '\n' + line(was.now), t('mcp.replace.next') + '\n' + line(was.next)]),
+      names('mcp.replace.goes', was.goes), names('mcp.replace.sets', was.sets), names('mcp.replace.lost', was.lost), t('mcp.replace.keeps')].filter(Boolean).join('\n\n');
+    return confirm(ask) ? importMcpFolder(folder, was.confirm) : null;
+  }
+}
 export function createProviderSettingsDomain({
   visibleThreadId = () => String(state.currentSession?.id || ''),
   apiErrText = error => String(error && error.message || error || ''),
@@ -2722,11 +2738,11 @@ async function importMcpFromFolder(btn) {
   if (!pf || !pf.ok) { toast(t('toast.pickerOpenFail', { err: apiErrText(pf && pf.error) || t('common.unknownError') }), 'err'); if (btn) btn.disabled = false; return; }
   if (pf.cancelled || !pf.path) { if (btn) btn.disabled = false; return; } // user backed out
   try {
-    const r = await api('/api/mcp/import-folder', { method: 'POST', body: JSON.stringify({ path: pf.path }) });
-    if (r && r.ok) {
+    const r = await importMcpFolder(pf.path); if (!r) return;
+    if (r.ok) {
       const srv = r.server || {};
       const name = srv.label || srv.id || t('mcp.external');
-      toast((r.updated ? t('mcp.updated') : t('mcp.added')) + name, 'ok');
+      toast((r.updated ? t('mcp.updated') : t('mcp.added')) + name, 'ok'); tellMcpRest(r, srv.id);
       await refreshStatus(); // re-pull config → fillSettings re-seeds the integrations view
     } else {
       // 缺少/无效清单 → 弹模板说明 modal(若响应带 template);否则纯 toast。

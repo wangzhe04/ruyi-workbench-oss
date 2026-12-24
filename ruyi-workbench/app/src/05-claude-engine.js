@@ -1726,6 +1726,29 @@ function mcpUpsertEntry(prevEntry, server) {
   else if (!remote && sent.command !== undefined && String(sent.command).trim() !== prevEntry.command) delete kept.args;
   return { ...kept, ...sent };
 }
+// "Import from folder" when there is a connector of that id: what a yes would make of it, and what the question shows. The user's
+// switches stay (on or off, tools, limits, one at a time). Keys go along only when the folder is the one that this connector works in and
+// that is imported now, for a remote one when the address is the same; a value that the new manifest brings itself wins.
+function mcpFolderReplacement(prevEntry, entry, folder) {
+  const at = value => { const place = path.resolve(String(value || '.')); return process.platform === 'win32' ? place.toLowerCase() : place; };
+  const remote = mcpEntryIsRemote(entry), field = remote ? 'headers' : 'env', next = { ...entry };
+  for (const key of ['enabled', 'startupTimeoutMs', 'toolTimeoutMs', 'enabledTools', 'disabledTools', 'oneAtATime']) if (prevEntry[key] !== undefined) next[key] = prevEntry[key];
+  if (mcpEntryIsRemote(prevEntry) === remote && (remote ? prevEntry.url === entry.url : Boolean(prevEntry.cwd) && at(prevEntry.cwd) === at(folder) && at(entry.cwd) === at(folder))) {
+    next[field] = { ...entry[field] };
+    for (const [name, value] of Object.entries(prevEntry[field] || {})) if (!next[field][name]) next[field][name] = value;
+    if (prevEntry.bearerTokenEnvVar && !next.bearerTokenEnvVar) next.bearerTokenEnvVar = prevEntry.bearerTokenEnvVar;
+  }
+  // The question. Of the present connector hidden values stay hidden; the new one is what a file says that the user has just picked, and what
+  // is agreed to has to be seen. Long parts lose their middle, with the number of characters that are missing.
+  const cut = (text, most) => (text.length > most ? `${text.slice(0, most - 80)} …[+${text.length - most + 20}]… ${text.slice(-60)}` : text);
+  const show = (one, args) => ({ command: cut(mcpEntryIsRemote(one) ? `${one.transport} ${one === next ? one.url : safeUrlForDisplay(one.url || '')}` : [one.command, ...args].map(part => cut(/[\s"]/.test(part) || !part ? `"${part.replace(/"/g, '\\"')}"` : part, 300)).join(' '), 2000), folder: one.cwd || '' });
+  const values = one => Object.entries({ ...one.env, ...one.headers, ...(one.bearerTokenEnvVar ? { ['bearerTokenEnvVar=' + one.bearerTokenEnvVar]: 'set' } : {}) }).filter(([, value]) => String(value ?? '')), had = new Map(values(prevEntry)), has = values(next);
+  return { next, same: require('node:util').isDeepStrictEqual(prevEntry, next), confirm: crypto.createHash('sha256').update(JSON.stringify([prevEntry, next])).digest('hex'),
+    question: { id: entry.id, label: prevEntry.label || entry.id, now: show(prevEntry, mcpArgsForDisplay(prevEntry.args || [])), next: show(next, next.args || []),
+      sameStart: require('node:util').isDeepStrictEqual(...[prevEntry, next].map(one => [one.command, one.args, one.cwd, one.transport, one.url])),
+      goes: has.filter(([name, value]) => had.get(name) === value).map(([name]) => name), sets: has.filter(([name, value]) => had.get(name) !== value).map(([name]) => name),
+      lost: [...had.keys()].filter(name => !has.some(([other]) => other === name)) } };
+}
 // 这一次改写之后没了的密钥与变量:只有名字。空 = 一样都没丢。
 function mcpLostValues(prevEntry, entry) {
   if (!prevEntry) return [];

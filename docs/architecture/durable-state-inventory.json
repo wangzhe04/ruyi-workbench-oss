@@ -2,12 +2,12 @@
   "schema": 1,
   "generatedBy": "dev-harness/durable-state-inventory.js",
   "scope": "workbench-managed JSON, JSONL/NDJSON and ownership sidecars plus consumed external state",
-  "count": 86,
+  "count": 87,
   "lifecycleCounts": {
     "dedicated-exemption": 31,
     "external-exemption": 10,
     "regenerable-exemption": 13,
-    "shared-lifecycle": 32
+    "shared-lifecycle": 33
   },
   "entries": [
     {
@@ -317,6 +317,20 @@
       "recovery": "recreated on next sync",
       "lifecycle": "shared-lifecycle",
       "exemptionReason": "small shared-atomic ownership sidecar"
+    },
+    {
+      "id": "claude-mcp-sidecar",
+      "pattern": "<data>/claude-mcp-sync.json",
+      "owner": "01-config.js",
+      "anchor": "'claude-mcp-sync.json'",
+      "schema": "object / schema 1 ({place, entries: id -> SHA-256 of the entry this workbench put into Claude Code user settings}; no values)",
+      "writePrimitive": "DurableJsonStore atomic write",
+      "corruption": "missing/damaged/other place proves nothing: no entry is removed",
+      "capacity": "one row per handed-over connector",
+      "cache": "none (cache:false)",
+      "recovery": "none; an unproven entry stays and the user is told",
+      "lifecycle": "shared-lifecycle",
+      "exemptionReason": "ownership proof for removing connectors from ~/.claude.json"
     },
     {
       "id": "kimi-mcp",

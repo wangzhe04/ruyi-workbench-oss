@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 193,
-    "providedSymbols": 5798,
-    "requiredSymbols": 5581,
+    "providedSymbols": 5805,
+    "requiredSymbols": 5586,
     "edges": 1247,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -618,7 +618,13 @@
         "claudeDesktopEntryFile",
         "claudeDesktopEntryGap",
         "claudeDesktopEntryStored",
+        "claudeHandingOver",
+        "claudeHandoverMark",
+        "claudeHandoverMarks",
+        "claudeHandoverPlace",
+        "claudeHandoverStore",
         "claudeInstallCandidates",
+        "claudeKeepsConnector",
         "claudeMcpSyncAsked",
         "claudeMcpSyncChains",
         "claudeProbeCandidates",
@@ -4684,6 +4690,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "claudeKeepsConnector",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "configDegraded",
           "kinds": [
             "read"
@@ -4762,6 +4775,13 @@
         {
           "provider": "01-config.js",
           "symbol": "selectedAgentCli",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "syncMcpServersToClaude",
           "kinds": [
             "call"
           ]
@@ -7194,6 +7214,7 @@
         "mcpEntryIdKey",
         "mcpEntryIsRemote",
         "mcpEntryTrimmed",
+        "mcpFolderReplacement",
         "mcpLostValues",
         "mcpSecretValueOrCleared",
         "mcpUpsertEntry",
@@ -26313,6 +26334,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "claudeKeepsConnector",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "generateMcpConfig",
           "kinds": [
             "call"
@@ -26356,6 +26384,13 @@
         {
           "provider": "01-config.js",
           "symbol": "send",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "syncMcpServersToClaude",
           "kinds": [
             "call"
           ]
@@ -26587,6 +26622,13 @@
         {
           "provider": "05-claude-engine.js",
           "symbol": "maskExternalMcpServerForDisplay",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "05-claude-engine.js",
+          "symbol": "mcpFolderReplacement",
           "kinds": [
             "call"
           ]
@@ -48082,6 +48124,7 @@
         "atomicWriteJson",
         "bridgedEnvKeyStripped",
         "bundledNodeExe",
+        "claudeKeepsConnector",
         "configDegraded",
         "configMutateChain",
         "configReadGeneration",
@@ -48093,7 +48136,8 @@
         "mutateConfig",
         "normalizeConfig",
         "readConfig",
-        "selectedAgentCli"
+        "selectedAgentCli",
+        "syncMcpServersToClaude"
       ],
       "direction": "backward"
     },
@@ -56177,6 +56221,7 @@
       "symbols": [
         "buildUserEnvelope",
         "claudeDesktopEntryGap",
+        "claudeKeepsConnector",
         "generateMcpConfig",
         "mutateConfig",
         "readConfig",
@@ -56184,6 +56229,7 @@
         "rewriteClaudeDesktopEntry",
         "safeSessionId",
         "send",
+        "syncMcpServersToClaude",
         "writeToChild"
       ],
       "direction": "backward"
@@ -56273,6 +56319,7 @@
         "asrFixModeOf",
         "asrFixSanity",
         "maskExternalMcpServerForDisplay",
+        "mcpFolderReplacement",
         "providerFixCompletion",
         "resolveAsrFixProvider",
         "resolveAsrProvider",
