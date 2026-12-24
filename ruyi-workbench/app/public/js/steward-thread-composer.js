@@ -23,7 +23,7 @@ const SAID = Object.freeze({
 
 export function createThreadComposer({ byId, id, title = () => '', note, fail, after }) {
   const own = new Map();
-  let drafts = { draftOf: sid => own.get(sid) || '', write: (sid, text) => { own.set(sid, text); }, sending: () => {}, begun: () => 0, gone: (sid, text) => { if ((own.get(sid) || '').trim() === text) own.delete(sid); }, onChange: () => {} };
+  let drafts = { draftOf: sid => own.get(sid) || '', write: (sid, text) => { own.set(sid, text); }, sending: () => {}, seen: () => {}, begun: () => 0, gone: (sid, text) => { if ((own.get(sid) || '').trim() === text) own.delete(sid); }, onChange: () => {} };
   let tray = null, prepare = async () => {}, filesGone = () => {}, explain = apiErrText;
   let shown = '', touched = false, lastKey = 0, askBegun = 0, picking = '';   // what the box was last filled with, whether a key was pressed since and when; the thread a file dialog is open for
   const sending = new Set();           // threads with a sentence on its way
@@ -130,5 +130,7 @@ export function createThreadComposer({ byId, id, title = () => '', note, fail, a
     if ([box(), open].some(input => input && input === document.activeElement && (input.value || Date.now() - lastKey < 60000))) return true;
     return Boolean(open?.value || box()?.value && (touched || box().value !== shown) || picking && picking === id() || tray?.uploading(id()));
   };
-  return Object.freeze({ bind, connect, show, leave, add, say, submit, addFiles, holds, writes });
+  // The thread was read: words that a reload left on their way are in it, or they come back into the box.
+  const seen = (sid, answer) => drafts.seen(sid, answer);
+  return Object.freeze({ bind, connect, show, leave, seen, add, say, submit, addFiles, holds, writes });
 }

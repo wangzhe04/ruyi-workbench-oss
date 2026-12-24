@@ -961,7 +961,8 @@ function registerUserQuestion(sessionId, questionId, questions, onEvent, timeout
   const normalized = normalizeUserQuestions(questions);
   if (!normalized.length) return null;
   const questionContext = normalizeQuestionContext(context);
-  const entry = { sessionId, questions: normalized, timer: null, deliver: null };
+  // check(answer): given by the one who asks; a refusal { ok: false, reason, message, params } is told to the one who answers and nothing is settled (13d).
+  const entry = { sessionId, questions: normalized, timer: null, deliver: null, check: origin.check };
   entry.deliver = (answer, opts = {}) => {
     if (pendingQuestions.get(id) !== entry) return false;
     let accepted = false;
@@ -4229,6 +4230,8 @@ function isClaudeResumeMissingError(text) {
     || /session(?:\s+ID)?[\s\S]{0,120}(?:not found|does not exist)/i.test(s);
 }
 
+// 停下来的回合没有回答:给模型看的历史里要说一声,不然那句话读起来还等着它去做。
+const UNANSWERED_NOTE = '[stopped before answering]';
 function buildClaudeRecoveryHistory(messages) {
   const source = (Array.isArray(messages) ? messages : []).filter(m => m && (
     m.role === 'user' || m.role === 'assistant' || (m.role === 'system' && m.source === 'compact')
@@ -4239,7 +4242,7 @@ function buildClaudeRecoveryHistory(messages) {
   let omitted = false;
   for (let i = source.length - 1; i >= 0; i--) {
     const m = source[i];
-    let content = String(m.content || '').trim();
+    let content = String(m.content || '').trim() || (m.role === 'user' ? (m.attachments || []).map(file => `[file: ${file?.name || ''}]`).join('\n') : m.source === 'aborted' ? UNANSWERED_NOTE : '');
     if (!content) continue;
     if (content.length > CLAUDE_RECOVERY_MESSAGE_CHARS) content = content.slice(0, CLAUDE_RECOVERY_MESSAGE_CHARS) + '\n[message truncated]';
     const label = m.role === 'assistant' ? 'assistant' : (m.role === 'system' ? 'system-context-management' : 'user');

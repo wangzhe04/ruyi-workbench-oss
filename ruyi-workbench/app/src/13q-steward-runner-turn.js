@@ -1111,7 +1111,8 @@ function stewardRelayChannelFor(sessionId) {
   if (!sid) return { channel: 'turn' };
   for (const [qid, entry] of pendingQuestions) {
     if (!entry || entry.sessionId !== sid || entry.commandApplying) continue;
-    return { channel: 'answer', questionId: String(qid), questions: Array.isArray(entry.questions) ? entry.questions : [] };
+    const questions = Array.isArray(entry.questions) ? entry.questions : [];
+    return { channel: 'answer', questionId: String(qid), questions, onCard: questions.some(question => String(question.id).startsWith('kimi_')) };
   }
   for (const [rid, entry] of pendingPermissions) {
     if (!entry || entry.sessionId !== sid || entry.commandApplying) continue;
@@ -1184,10 +1185,9 @@ async function stewardRelayDeliver(input) {
     decided = stewardRelayChannelFor(sid);
   }
   if (o.person && o.gone?.()) return stewardFail('thread.page_gone', 'the page has gone');
-  const onCard = decided.channel === 'answer' && decided.questions.some(question => String(question.id).startsWith('kimi_'));
-  const rows = !onCard ? [] : o.person ? kimiChoiceByWords(message, decided.questions) : null;
+  const rows = !decided.onCard ? [] : o.person ? kimiChoiceByWords(message, decided.questions) : null;
   if (!rows) return o.person ? stewardFail('thread.choose_on_card', '它在等你在卡片上作答,光打字它收不到,这句话没有发出去。', { channel: 'answer', questionId: decided.questionId })
-    : stewardFail('relay_failed', '它在等一个选项或一张填好的表,整句话它收不到,没有递过去。用 steward_decide 按选项编号回答,或请用户在卡片上答。', { channel: 'answer', reason: 'choose_by_option', sessionId: sid, questionId: decided.questionId });
+    : stewardFail('choose_by_option', '它在等一个选项或一张填好的表,整句话它收不到,没有递过去。用 steward_decide 按选项编号回答,或请用户在卡片上答。', { channel: 'answer', sessionId: sid, questionId: decided.questionId });
   if (o.person && decided.channel === 'answer' && !(Array.isArray(o.asked) && o.asked.includes(decided.questionId))) return stewardFail('thread.waits_answer', '它在等你回答一个问题,这句话没有发出去。先看一眼它问的是什么,再回答。', { channel: 'answer', questionId: decided.questionId });
 
   if (files.length && decided.channel !== 'turn' && !(o.person && decided.channel !== 'answer')) {

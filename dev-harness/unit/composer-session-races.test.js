@@ -223,14 +223,18 @@ test('the words of a button say that nobody typed them, and are not put into a d
   same(fx.toasts.map(toast => toast[0]), ['thread.waits_answer']);
 });
 
-test('no answer at all: the thread itself tells whether the words arrived; if it cannot be read either, that is what is said', async () => {
-  for (const [name, stored, back, told] of [['arrived', [{ role: 'user', content: '给 A 的', turnSeq: 1 }], [], []],
-    ['not arrived', [], [['A', '给 A 的', [file]]], ['chat.notSent']], ['nobody knows', null, [['A', '给 A 的', [file]]], ['chat.sentUnknown']]]) {
+test('no answer at all: the thread itself tells whether the words arrived; if it cannot be read, they are neither lost nor put back twice', async () => {
+  for (const [name, stored, back, landed, told] of [['arrived', [{ role: 'user', content: '给 A 的', turnSeq: 1 }], [], 1, []], ['not arrived', [], [['A', '给 A 的', [file]]], 0, ['chat.notSent']]]) {
     const fx = fixture(); fx.choose('A'); fx.state.attachments = [file];
-    const pending = fx.send('给 A 的'); await tick(); fx.stored = stored;
+    const pending = fx.send('给 A 的'); await tick(); fx.stored = stored; same(fx.flown.map(row => [row[0], row[1], row[3]]), [['A', '给 A 的', [file]]], 'with its files');
     fx.streams[0].reject(new TypeError('Failed to fetch')); await pending; for (let i = 0; i < 5; i++) await tick();
-    same(fx.back, back); same(fx.toasts.map(toast => toast[0]), told, name);
+    same(fx.back, back); same([fx.landed.length, fx.renders], [landed, landed]); same(fx.toasts.map(toast => toast[0]), told, name);
   }
+  // The service is away. It may have the words or not: nothing goes into the box, the next look at the thread decides (words-in-flight.js).
+  const fx = fixture(); fx.choose('A'); const pending = fx.send('给 A 的'); await tick(); fx.stored = null; fx.streams[0].reject(new TypeError('Failed to fetch')); await pending;
+  await new Promise(go => setTimeout(go, 400)); same([fx.back, fx.loosened, fx.toasts], [[], [], []], 'it may be back in a moment');
+  fx.ahead = 9000; await new Promise(go => setTimeout(go, 400));
+  same([fx.back, fx.landed, fx.loosened], [[], [], [['A', '给 A 的']]]); same(fx.toasts.map(toast => toast[0]), ['chat.sentChecking']); assert.notEqual(fx.drawn[0].removed, true, 'the sentence stays on the screen');
 });
 
 test('Stop while the words still wait takes them back, unless they had arrived', async () => {
@@ -239,9 +243,11 @@ test('Stop while the words still wait takes them back, unless they had arrived',
     const pending = fx.send('给 A 的'); await tick();
     fx.stored = [{ role: 'user', content: '早先的', turnSeq: 3 }, { role: 'user', content: '别处来的一句', turnSeq: 4 }, ...(arrived ? [{ role: 'user', content: '给 A 的', turnSeq: 5 }] : [])];
     let aborted = false; fx.streams[0].signal.addEventListener('abort', () => { aborted = true; fx.streams[0].reject(Object.assign(new Error('aborted'), { name: 'AbortError' })); });
+    if (arrived) fx.busy = { resumable: { live: true } };
     await fx.runtime.stopTurn(); assert.equal(aborted, true); assert.deepEqual(fx.calls, [], '还没有回合，没有什么要服务端停'); await pending; for (let i = 0; i < 5; i++) await tick();
+    if (arrived) { fx.busy = {}; await new Promise(go => setTimeout(go, 400)); assert.equal(fx.renders, 1); }
     same(fx.back, arrived ? [] : [['A', '给 A 的', []]]);
-    same(fx.toasts.map(toast => toast[0]), [arrived ? 'chat.stopTooLate' : 'chat.notSent']);
+    same(fx.toasts.map(toast => toast[0]), [arrived ? 'toast.turnStopped' : 'chat.notSent']); assert.equal(fx.calls.length, arrived ? 1 : 0, '它已经在跑：这时才停得到它');
   }
 });
 
@@ -252,8 +258,8 @@ test('while the thread is at work nobody says that the words were not sent: they
     fx.streams[0].signal.addEventListener('abort', () => fx.streams[0].reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
     await fx.runtime.stopTurn(); await pending; await new Promise(go => setTimeout(go, 700)); same([fx.back, fx.toasts], [[], []], '还在忙:先不下结论');
     if (lands) fx.stored = [{ role: 'user', content: '给 A 的', turnSeq: 1 }]; else fx.busy = {};
-    await new Promise(go => setTimeout(go, 700));
-    same(fx.back, lands ? [] : [['A', '给 A 的', []]]); same(fx.landed, lands ? [['A', '给 A 的']] : []); same(fx.toasts.map(toast => toast[0]), [lands ? 'chat.stopTooLate' : 'chat.notSent']);
+    await new Promise(go => setTimeout(go, 700)); if (lands) { assert.equal(fx.renders, 0, 'the stop is not stored yet'); fx.busy = {}; await new Promise(go => setTimeout(go, 400)); assert.equal(fx.renders, 1); }
+    same(fx.back, lands ? [] : [['A', '给 A 的', []]]); same(fx.landed.length > 0, lands); same(fx.toasts.map(toast => toast[0]), [lands ? 'toast.turnStopped' : 'chat.notSent']);
   }
 });
 
@@ -264,11 +270,73 @@ test('a thread that waits in the queue takes nothing in: stopped words come back
   same(fx.back, [['A', '给 A 的', []]]); same(fx.toasts.map(toast => toast[0]), ['chat.notSent']);
 });
 
+test('the server has the words and their turn waits in the queue: Stop ends that turn, and nobody says that they were not sent', async () => {
+  for (const ended of [true, false]) {
+    const fx = fixture(); fx.choose('A'); fx.receipt = ended ? { ok: true, stopped: true, queuedStopped: true } : { ok: false };
+    fx.busy = { execution: { serverInstanceId: 's', driverRunId: 'r' }, resumable: { live: true }, relay: { channel: 'queued', wait: { reason: 'slot' } }, accepted: [{ text: '给 A 的', files: [] }] };
+    const pending = fx.send('给 A 的'); await tick(); fx.streams[0].signal.addEventListener('abort', () => fx.streams[0].reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+    await fx.runtime.stopTurn(); await pending; for (let i = 0; i < 8; i++) await tick();
+    same([fx.back, fx.landed], [[], []], 'only the memory of the server has them: they are not let go yet'); same(fx.calls, [{ url: '/api/stop', body: { sessionId: 'A', expectedExecution: { serverInstanceId: 's', driverRunId: 'r' } } }]);
+    same(fx.toasts.map(toast => toast[0]), [ended ? 'toast.turnStopped' : 'chat.stopTooLate']);
+    fx.busy = {}; fx.stored = [{ role: 'user', content: '给 A 的', turnSeq: 1 }, { role: 'assistant', content: '', source: 'aborted', turnSeq: 1 }]; await new Promise(go => setTimeout(go, 400));
+    same([fx.back, fx.landed, fx.renders, fx.calls.length], [[], [['A', '给 A 的']], 1, 1], 'now they stand in the thread');
+  }
+  // The connection breaks while they wait there. They are on their way, nothing is said; the next look at the thread decides.
+  const waits = fixture(); waits.choose('A'); waits.busy = { resumable: { live: true }, relay: { channel: 'queued', wait: { reason: 'slot' } }, accepted: [{ text: '给 A 的', files: [] }] };
+  const broken = waits.send('给 A 的'); await tick(); waits.streams[0].reject(new TypeError('Failed to fetch')); await broken; for (let i = 0; i < 5; i++) await tick();
+  same([waits.back, waits.landed, waits.loosened, waits.toasts], [[], [], [['A', '给 A 的']], []]);
+  // Words of somebody else that wait there are not these.
+  const other = fixture(); other.choose('A'); other.busy = { resumable: { live: true }, relay: { channel: 'queued', wait: { reason: 'slot' } }, accepted: [{ text: '别的话', files: [] }] };
+  const pending = other.send('给 A 的'); await tick(); other.streams[0].reject(new TypeError('Failed to fetch')); await pending; for (let i = 0; i < 5; i++) await tick();
+  same(other.back, [['A', '给 A 的', []]]);
+});
+
+const stream = (events, breaks) => { const bytes = new TextEncoder().encode(events.map(event => JSON.stringify(event) + '\n').join('')); let sent = false; return { body: { getReader: () => ({ read: async () => { if (!sent) { sent = true; return { done: false, value: bytes }; } if (breaks) throw new TypeError('network error'); return { done: true }; } }) } }; };
+test('the stream breaks: words that an engine has answered are in the thread, the others are looked for', async () => {
+  const waiting = [{ type: 'agent_resource', state: 'waiting' }];
+  for (const [name, events, stored, back, landed] of [['answered', [{ type: 'assistant_delta', text: 'x' }], [], [], true], ['waiting, and it went on', waiting, [{ role: 'user', content: '给 A 的', turnSeq: 1 }], [], true], ['waiting, and it is gone', waiting, [], [['A', '给 A 的', []]], false]]) {
+    const fx = fixture({ handleStreamLine() {} }); fx.choose('A'); const pending = fx.send('给 A 的'); await tick(); fx.stored = stored;
+    fx.streams[0].resolve({ stream: stream(events, true) }); await pending; for (let i = 0; i < 8; i++) await tick();
+    same(fx.back, back, name); same(fx.landed.length > 0, landed, name);
+  }
+});
+
+test('the stream ends and the words were never seen in the thread: this page waits no longer, and what the thread says is shown', async () => {
+  for (const [returned, gone] of [[[], false], [['给 A 的'], true], [['早先没定论的另一句'], false]]) {
+    const fx = fixture({ handleStreamLine() {} }); fx.choose('A'); fx.returned = returned; const pending = fx.send('给 A 的'); await tick();
+    fx.streams[0].resolve({ stream: stream([{ type: 'error', error: 'x' }], false) }); await pending; for (let i = 0; i < 5; i++) await tick();
+    same(fx.loosened[0], ['A', '给 A 的']); assert.ok(fx.seen.length >= 1); assert.equal(fx.drawn[0].removed === true, gone, 'only when this very sentence is back in the box, the row that looked sent goes away');
+  }
+});
+
+const abortable = fx => fx.streams[0].signal.addEventListener('abort', () => fx.streams[0].reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+test('Stop, and the sentence is taken back while the turn still ends: it is not put into the box a second time', async () => {
+  const fx = fixture(); fx.choose('A'); fx.busy = { resumable: { live: true } }; const pending = fx.send('给 A 的'); await tick(); abortable(fx); fx.stored = [{ role: 'user', content: '给 A 的', turnSeq: 1 }];
+  await fx.runtime.stopTurn(); await pending; for (let i = 0; i < 5; i++) await tick(); same(fx.landed, [['A', '给 A 的']]);
+  fx.stored = []; fx.busy = {}; await new Promise(go => setTimeout(go, 700)); same([fx.back, fx.loosened], [[], []]); same(fx.toasts.map(toast => toast[0]), ['toast.turnStopped']);
+});
+
+test('Stop ends only the turn that carries the sentence', async () => {
+  for (const [name, stored, live, calls, told] of [['a turn of somebody else runs by now', [{ role: 'user', content: '给 A 的', turnSeq: 1 }, { role: 'user', content: '别人的', turnSeq: 2 }], true, 0, ['chat.stopTooLate']],
+    ['it went into a running turn', [{ role: 'user', content: '给 A 的', turnSeq: 1, steered: true }], true, 0, ['chat.stopTooLate']], ['its turn is over', [{ role: 'user', content: '给 A 的', turnSeq: 1 }], false, 0, []]]) {
+    const fx = fixture(); fx.choose('A'); const pending = fx.send('给 A 的'); await tick(); abortable(fx); fx.stored = stored; fx.busy = { resumable: { live } };
+    await fx.runtime.stopTurn(); await pending; for (let i = 0; i < 6; i++) await tick(); same([fx.calls.length, fx.back.length], [calls, 0], name); same(fx.toasts.map(toast => toast[0]), told, name); fx.busy = {}; await new Promise(go => setTimeout(go, 350));
+  }
+});
+
+test('the thread works on and on and shows nothing: typed words stay undecided, the words of a button go back as before', async () => {
+  for (const typed of [true, false]) {
+    const fx = fixture(); fx.choose('A'); fx.busy = { resumable: { live: true } }; const pending = typed ? fx.send('给 A 的') : fx.runtime.sendPrompt('给 A 的'); await tick(); fx.streams[0].reject(new TypeError('Failed to fetch')); await pending;
+    fx.ahead = 9000; await new Promise(go => setTimeout(go, 400));
+    same([fx.back, fx.offered.length], [[], typed ? 0 : 1]); same(fx.toasts.map(toast => toast[0]), [typed ? 'chat.sentChecking' : 'chat.sentUnknown']);
+  }
+});
+
 test('the turn ran and a read after it failed: that is no refusal, the words are not offered again', async () => {
   const fx = fixture({ refreshSessions: async () => { throw refused(503, 'work_data.busy'); } }); fx.choose('A');
   const pending = fx.send('给 A 的'); await tick();
   fx.streams[0].resolve({ stream: { body: { getReader: () => ({ read: async () => ({ done: true }) }) } } }); await pending;
-  same(fx.back, []); same(fx.toasts.map(toast => toast[0]), ['toast.error']); same([fx.flown, fx.landed], [[['A', '给 A 的']], [['A', '给 A 的']]], '在路上的那句记在本机，收下了才放手');
+  same(fx.back, []); same(fx.toasts.map(toast => toast[0]), ['toast.error']); same([fx.flown.map(row => row.slice(0, 2)), fx.landed], [[['A', '给 A 的']], []], '流里什么都没有：不当它到了，由线程说'); assert.ok(fx.seen.length >= 1);
 });
 
 // 3.2: a backup or a move of the data pauses the program for a moment. What it refuses then reached nobody.

@@ -55,7 +55,7 @@ export function backgroundToastOutcome(status) {
 }
 export function createSessionExperienceDomain({
   openChangeDiff = null,
-  rememberMessagesStamp = () => {},
+  rememberMessagesStamp = () => {}, wordsSeen = () => {},   // wordsSeen：读到了线程，还在路上的话由它说了算（words-in-flight.js）
   resetThreadChanges = () => {},
   // 121-K2b（34 号文 §6.2）：组合根那【一条】事件流。工作台视角用它两件事：①「它正在跑」那张卡
   // 改吃 thread.live（3 s 轮询降为断连兜底）；②换会话时报一次新的在场信号（§4.3 —— 服务端只在
@@ -1150,7 +1150,7 @@ async function removeSession(id) {
   }
   removal.pending.delete(id);
   removal.done.add(id);
-  if (state.currentSession?.id === id) { state.currentSession = null; syncEventStreamPresence(); }   // 走查 S-04：当前会话没了，在场信号别停在已删的线程上
+  if (state.currentSession?.id === id) { state.currentSession = null; syncEventStreamPresence(); }  document.dispatchEvent(new CustomEvent('ruyi:thread-gone', { detail: { id } }));   // 走查 S-04：当前会话没了，在场信号别停在已删的线程上
   await refreshSessions();
   renderCurrentSession();
   return true;
@@ -1336,7 +1336,7 @@ let sessionExecutionNeedsRefresh = false;
 function captureLiveTurn(sessionId, res, executionRead) {
   if (executionRead !== sessionExecutionReadSeq || !res || res.session?.id !== sessionId) return;
   state.sessionExecution = { sessionId, execution: Object.hasOwn(res, 'execution') && validExecutionSnapshot(res.execution) ? res.execution : undefined };
-  liveTurnSessionId = String(sessionId || '');
+  liveTurnSessionId = String(sessionId || ''); wordsSeen(liveTurnSessionId, res);
   liveTurnTail = res && res.liveTail && typeof res.liveTail === 'object' ? res.liveTail : null;
   liveTurnNarrative = res && res.liveTurn && typeof res.liveTurn === 'object' ? res.liveTurn : null;
   liveTurnLive = Boolean(res && res.resumable && res.resumable.live === true);
