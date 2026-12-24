@@ -10,6 +10,7 @@
 //   const { createX } = await page.load('x.js');
 //
 // page.fromIndex() fills the page with the elements of index.html, in their real order.
+// page.canvas is what every canvas gives as its context: nothing, unless a test puts something there.
 // One page per process: the page modules keep their state for as long as the process runs.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -101,7 +102,7 @@ class Target {
 
 function openPage({ api = () => ({ ok: true }) } = {}) {
   const document = new Target(), window = new Target();
-  const page = { document, api, calls: [], questions: [], answer: true };
+  const page = { document, api, calls: [], questions: [], answer: true, canvas: null };
   const leave = () => { if (document.activeElement && !document.activeElement.isConnected) document.activeElement = document.body; };
 
   class Text {
@@ -193,7 +194,7 @@ function openPage({ api = () => ({ ok: true }) } = {}) {
     blur() { if (document.activeElement === this) document.activeElement = document.body; }
     select() {} setSelectionRange() {} scrollIntoView() {} scrollTo() {} pause() {} load() {}
     play() { return Promise.resolve(); }
-    getContext() { return null; }
+    getContext() { return page.canvas; }
     checkVisibility() { return this.isConnected && !this.closest('.hidden'); }
     getClientRects() { return this.checkVisibility() ? [{}] : []; }
     getBoundingClientRect() { return { left: 0, top: 0, right: 600, bottom: 30, width: 600, height: 30 }; }
