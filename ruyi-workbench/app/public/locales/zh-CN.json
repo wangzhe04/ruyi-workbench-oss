@@ -7852,5 +7852,5 @@
   ,"error.code.storageReadFailed": "现在读不了 {{file}}，可能有别的程序正开着它。这一步没有完成，这个文件也没有改动；请过一会儿再试。"
   ,"error.code.storageFileDamaged": "{{file}} 里有写错的地方，读不懂。为了不盖掉里面原有的内容，没有保存；请先改好这个文件，再保存一次。"
   ,"error.code.storageDeleteFailed": "删不掉 {{file}}，可能有别的程序正开着它。请先关掉那个程序，再删一次。"
-  ,"error.code.skillsListUnreadable": "技能列表现在读不出来，这条会话选的技能没有改动；请过一会儿再试。"
+  ,"error.code.skillsListUnreadable": "技能列表现在读不出来，这条线程选的技能没有改动；请过一会儿再试。"
 }

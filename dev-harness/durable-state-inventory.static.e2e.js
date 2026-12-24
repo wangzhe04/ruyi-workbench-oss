@@ -34,9 +34,8 @@ try {
   ok(server.includes("const tmpRestore = e.path + '.rollback-' + crypto.randomBytes(10).toString('hex')")
     && /fsp\.open\(tmpRestore,\s*'wx'\)/.test(server), 'checkpoint restore stages exclusively under a random sibling name');
   const declared = [randomFinal, randomFinal,
-    // 3.3: a damaged file is kept beside itself (01 keepDamagedCopy), and the old file of a chat from 2.x (02), both under a random name first.
+    // 3.3: a damaged file is kept beside itself (01 keepDamagedCopy), under a random name first.
     "const temp = file + '.' + process.pid + '.' + crypto.randomBytes(4).toString('hex') + '.tmp'",
-    "const target = sessionV1BackupPath(id), staged = target + '.' + process.pid + '.' + crypto.randomBytes(4).toString('hex') + '.tmp'",
     "const tmp = nodePath.join(dir, (replaceOnly ? '.ruyi' : '.' + nodePath.basename(target)) + '.' + process.pid + '.' + nodeCrypto.randomBytes(4).toString('hex') + '.tmp')",
     "const staging = path.join(profile, crypto.randomUUID() + '.tmp')",
     // 3.2: the one durable small-file writer of backup and moving (13bl), random name, exclusive, renamed after fsync.

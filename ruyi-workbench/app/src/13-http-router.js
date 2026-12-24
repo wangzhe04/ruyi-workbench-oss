@@ -228,7 +228,7 @@ async function setSessionSkillsCore(sessionId, skills) {
   const unreadable = new Set();
   const registry = await loadSkillRegistry(cwd, config, undefined, false, unreadable).catch(error => {
     throw /^(?:work_data|privacy\.)/.test(String(error?.code || '')) ? error
-      : Object.assign(new Error('技能列表现在读不出来，这条会话选的技能没有改动；请过一会儿再试。'), { code: 'skills.list_unreadable', apiCode: 'skills.list_unreadable', statusCode: 503, cause: error });
+      : Object.assign(new Error('技能列表现在读不出来，这条线程选的技能没有改动；请过一会儿再试。'), { code: 'skills.list_unreadable', apiCode: 'skills.list_unreadable', statusCode: 503, cause: error });
   });
   // 早已选上、此刻只是文件被占着的技能照样算在:页面把它一起送来了,漏掉它就等于替用户取消。
   const held = (session.skills || []).filter(s => s?.id && (unreadable.has(s.id) || unreadable.has('*')) && !registry.some(e => e.kind === 'skill' && e.id === s.id)).map(s => ({ kind: 'skill', id: s.id, source: s.source }));
