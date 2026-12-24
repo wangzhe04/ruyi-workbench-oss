@@ -5,7 +5,7 @@ import { validExecutionSnapshot } from './run-health.js';
 import { createExternalBotsPanel } from './external-bots.js';
 import { appendSettingsReceipt } from './steward-settings-receipt.js';
 
-import { toast } from './util.js';
+import { toast, toastKeptCopies } from './util.js';
 import {
   STEWARD_PERMISSION_MODES,
   STEWARD_PERMISSION_CONFIRM_MODES,
@@ -647,7 +647,7 @@ export function createStewardSettingsDomain({
     });
     if (!response) return null;
     // 回退没成真就不说「已撤销」（§8.1 原则 2 诚实优先）。
-    note(response.ok === true ? t('settings.steward.decisions.undone') : t('settings.steward.decisions.undoFailed'), response.ok === true ? '' : 'err');
+    note(response.ok === true ? t('settings.steward.decisions.undone') : t('settings.steward.decisions.undoFailed'), response.ok === true ? '' : 'err'); toastKeptCopies(response.filesReverted);
     // 128f-⑫（审计 D）：修前表不重读 —— 那一行仍挂着「撤销」、仍是撤销之前的样子，要关了设置再打开才对。
     if (response.ok === true) await loadDecisions();
     return response;

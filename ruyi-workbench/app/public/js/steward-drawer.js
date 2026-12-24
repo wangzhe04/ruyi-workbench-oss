@@ -41,7 +41,7 @@ export { pausableRunOf };
 // （不跟主题、不跟语言、焦点不归壳管），现在走 js/confirm-panel.js 那一套（建在 js/modal.js 上，
 // 与本文件底部的抽屉浮层共用同一份焦点陷阱/焦点归还语义）。
 import { confirmDanger } from './confirm-panel.js';
-import { toast, fmtTokens } from './util.js';
+import { toast, toastKeptCopies, fmtTokens } from './util.js';
 import { agentCliMeta } from './agent-cli-registry.js';
 import { describePermission, stewardExemptCategoryLabel } from './permission-summary.js';
 import { createPressGuard } from './prompt-press.js';
@@ -1775,7 +1775,7 @@ export function createStewardDrawer({
         body: JSON.stringify({ sessionId: id, targetTurnSeq: target, rollbackFiles: true, guardExecution: true, expectedExecution, expectedIdleState }),
       });
       if (!rewound || rewound.ok !== true) { failNote((rewound && rewound.error) || 'rewind_failed'); return; }
-      note(t('stewardShell.drawer.rewindDone'));
+      note(t('stewardShell.drawer.rewindDone')); toastKeptCopies(rewound.filesReverted);
     } catch (error) { failNote(error); return; }
     await refreshOnce();
   }

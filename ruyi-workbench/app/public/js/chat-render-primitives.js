@@ -374,7 +374,7 @@ export function createChatRenderPrimitives(deps = {}) {
     state,
     t,
     tCount,
-    toast,
+    toast, toastKeptCopies = () => {},
   } = deps;
 
   function iconTextBtn(btn, name, label, size = 16) {
@@ -1707,7 +1707,7 @@ export function createChatRenderPrimitives(deps = {}) {
       let m = t('chat.rewindToast', { removed: r.removedTurns || 0 });
       if (reverted) m += t('chat.rewindToastFiles', { reverted });
       if (failed) m += t('chat.rewindToastFailed', { failed });
-      toast(m, failed ? '' : 'ok');
+      toast(m, failed ? '' : 'ok'); toastKeptCopies(r.filesReverted);
     };
   }
   return {

@@ -22462,6 +22462,7 @@ async function openThread({ by, title, cwd, messages, engineRoute, kind, titleSo
 // v0.8-S4a — Checkpoint journal (信任层核心). Layout under dataRoot/checkpoints/<sessionId>/:
 //   index.json                 [{turnSeq, entrySeq, tool, path, op:'create'|'modify'|'delete', bytes, skipped?, ts}]
 //   <turnSeq>-<entrySeq>.gz    zlib.gzipSync(before content) — op:'create' has NO .gz (before never existed)
+//   undone/<turnSeq>-<entrySeq>-<name>   what an undo took away and may be the user's own work (journalKeepUndone)
 //   history-<turnSeq>.json.gz  (S5 providerHistory snapshot — only the directory convention is reserved here)
 //
 // DUAL-PROCESS INVARIANT: the journal is FILESYSTEM-LEVEL shared state. Both engines write the SAME
@@ -24092,7 +24093,7 @@ async function dirSize(dir, operation) {
 // modify→write `before` back; create→unlink the current file. skipped:true entries fail (no stored
 // content) and are listed in `failed` without aborting the rest. Reverted entries are REMOVED from the
 // index (idempotent: rolling back the same turn again → {ok:false,error:'no entries'}). The rollback
-// action itself is NEVER journaled (anti-recursion). Returns {ok, reverted:[{path,op,turnSeq,entrySeq,tool,ts}], failed:[{path,reason}]}.
+// action itself is NEVER journaled (anti-recursion). Returns {ok, reverted:[{path,op,turnSeq,entrySeq,tool,ts,keptCopy?}], failed:[{path,reason}]}.
 // Takes away a folder that holds nothing but empty folders. Anything else in it, a link included, and it stays as it is.
 async function journalRemoveEmptyTree(dir) {
   const folders = [dir];
@@ -24128,6 +24129,23 @@ function journalUndoOrder(targets, index, beforeImages) {
       return [...(madeBelow.get(place(row)) || []), ...[...above(place(row))].map(up => makes.get(up)).filter(Boolean)].filter(one => one !== row && one.tool === row.tool);
     },
   };
+}
+// The start and the end of a turn show that a file changed, not who changed it: it can be what the user wrote meanwhile.
+// So what the undo of such a row takes away is kept first, as a plain file that opens with its usual program.
+async function journalKeepUndone(sessionId, row) {
+  const folder = path.join(journalDir(sessionId), 'undone'), name = path.win32.basename(row.path).slice(-150);
+  await fsp.mkdir(folder, { recursive: true });
+  for (let n = 1; ; n++) {
+    const copy = path.join(folder, `${row.turnSeq}-${row.entrySeq}-${n > 1 ? n + '-' : ''}${name}`);
+    try { await fsp.copyFile(row.path, copy, fs.constants.COPYFILE_EXCL); }
+    catch (error) {
+      if (error.code === 'EEXIST') continue;   // an older copy is never written over
+      await fsp.unlink(copy).catch(() => {});
+      throw error;
+    }
+    journalBytesAdjust(await fsp.stat(copy).then(stat => stat.size, () => 0));
+    return copy;
+  }
 }
 async function journalRollback(sessionId, turnSeq, entrySeq, operation = null, preparedBefore = null, reviewedCurrent = null) {
   return withJournalWriteLock(sessionId, () => withJournalArtifactOperation(scope =>
@@ -24185,7 +24203,7 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
     }
     done.add(e);
     const key = `${e.turnSeq}-${e.entrySeq}`;
-    let releaseMutation, pathKey;
+    let releaseMutation, pathKey, keptCopy = '';
     try {
       if (!Number.isSafeInteger(Number(e.turnSeq)) || !Number.isSafeInteger(Number(e.entrySeq))) {
         failed.push({ path: typeof e.path === 'string' ? e.path : '', reason: 'path-denied: malformed checkpoint entry' });
@@ -24236,6 +24254,18 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
           throw Error('workspace_file_changed: 当前文件已变化，或旧检查点缺少可靠版本。请查看当前差异后选择是否恢复。');
         }
       };
+      // Takes the present content away. No copy, no undo: the file then stays as it is and is named among the failed ones.
+      const takeAway = async act => {
+        await ensureCurrent();
+        if (e.tool === 'turn_baseline' && expected.state === 'file') keptCopy = await journalKeepUndone(sessionId, e);
+        try {
+          if (keptCopy) {
+            if (!journalImagesMatch(await journalCurrentFileImage(keptCopy), expected)) throw Error('workspace_file_changed: 当前文件在留底时又变化了。');
+            await ensureCurrent();
+          }
+          await act();
+        } catch (error) { if (keptCopy) await fsp.unlink(keptCopy).catch(() => {}); throw error; }
+      };
       const half = order.otherHalf(e, isUndone), sameSpot = half && !reviewed && typeof half.path === 'string' && workspaceBaselinePathKey(half.path) === workspaceBaselinePathKey(e.path);
       if (sameSpot && e.op === 'create' && targets.includes(half) && !done.has(half) && contents.get(`${half.turnSeq}-${half.entrySeq}`) === e.afterImage?.sha256) {
         await ensureCurrent();   // only the spelling changed: change it back, the content never leaves its place
@@ -24255,8 +24285,7 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
       if (e.op === 'delete' && expected?.state === 'missing' && reverted.some(row => row.op === 'create' && workspaceBaselinePathKey(row.path).startsWith(workspaceBaselinePathKey(e.path) + path.sep))
           && (await fsp.lstat(e.path).catch(() => null))?.isDirectory()) await journalRemoveEmptyTree(e.path).catch(() => false);   // the folder that had taken the name of this file, emptied just now
       if (e.op === 'create') {
-        await ensureCurrent();
-        await fsp.unlink(e.path).catch(error=>{if (error.code !== 'ENOENT') throw error;});
+        await takeAway(() => fsp.unlink(e.path).catch(error=>{if (error.code !== 'ENOENT') throw error;}));
       } else {
         // modify | delete → restore the gzipped before content
         const before = await journalReadBefore(sessionId, e.turnSeq, e.entrySeq, operation);
@@ -24275,8 +24304,7 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
         const tempHandle = await fsp.open(tmpRestore,'wx');
         try {
           try { await tempHandle.writeFile(before); } finally { await tempHandle.close(); }
-          await ensureCurrent();
-          await fsp.rename(tmpRestore,e.path);
+          await takeAway(() => fsp.rename(tmpRestore,e.path));
         } catch (error) {
           await fsp.unlink(tmpRestore).catch(()=>{});
           for (const at of made) await fsp.rmdir(at).catch(()=>{});   // only what is still empty
@@ -24286,7 +24314,7 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
         await fsp.unlink(path.join(dir, `${e.turnSeq}-${e.entrySeq}.gz`)).catch(() => {});
       }
       // C4:turnSeq / entrySeq / tool / ts 是加字段(既有读者只看 path / op)—— 路由据此给 reverts.json 记「哪一回合的哪次修改被撤了」。
-      reverted.push({ path: e.path, op: e.op, turnSeq: Number(e.turnSeq), entrySeq: Number(e.entrySeq), tool: typeof e.tool === 'string' ? e.tool : '', ts: typeof e.ts === 'string' ? e.ts : '' });
+      reverted.push({ path: e.path, op: e.op, turnSeq: Number(e.turnSeq), entrySeq: Number(e.entrySeq), tool: typeof e.tool === 'string' ? e.tool : '', ts: typeof e.ts === 'string' ? e.ts : '', ...(keptCopy ? { keptCopy } : {}) });
       revertedKeys.add(key);
     } catch (err) {
       if (pathKey) blockedPaths.add(pathKey);

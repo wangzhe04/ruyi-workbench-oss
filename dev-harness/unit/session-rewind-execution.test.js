@@ -275,17 +275,18 @@ test('completed A can rewind using bounded admission evidence; completed B inval
   }
 });
 
-function undoFixture(response = { ok: true, filesReverted: [] }) {
-  const calls = [], problems = [], settled = [];
+function undoFixture(response = { ok: true, filesReverted: [{ keptCopy: 'k' }] }) {
+  const calls = [], problems = [], settled = [], kept = [];
   const ctx = vm.createContext({
     api: async (url, options) => { calls.push({ url, body: JSON.parse(options.body) }); return response; },
     showActProblem: (_row, text) => problems.push(text), t: (key, params) => params?.error || key,
     stewardActErrorMessage: () => '',
     stewardErrorText: value => typeof value === 'object' ? value?.code : value, stewardPlainReason: value => String(value || ''),
     settleRow: (...args) => settled.push(args), appendSteward() {}, pickTarget() {},
+    toastKeptCopies: rows => kept.push(rows),
   });
   vm.runInContext(functionBlock(conversation, 'handOffRewindTarget') + '\n' + functionBlock(conversation, 'undoHandOff') + '\nthis.undo = undoHandOff;', ctx);
-  return { undo: ctx.undo, calls, problems, settled };
+  return { undo: ctx.undo, calls, problems, settled, kept };
 }
 
 test('hand-off undo sends one guarded rewind with captured identity and anchor, never a separate stop', async () => {
@@ -295,6 +296,7 @@ test('hand-off undo sends one guarded rewind with captured identity and anchor, 
   assert.deepEqual(f.calls, [{ url: '/api/session/rewind', body: {
     sessionId: 's', targetTurnSeq: 2, rollbackFiles: true, guardExecution: true, expectedExecution: identity,
   } }]);
+  assert.deepEqual(f.kept, [[{ keptCopy: 'k' }]], 'what the undo took away and kept is named');
   const missing = undoFixture();
   assert.equal(await missing.undo({ sessionId: 's', undoRef: { rewindTargetTurnSeq: 2 }, actsRow: {} }), false);
   assert.equal(missing.calls.length, 0);
@@ -407,14 +409,14 @@ test('words the user typed in the drawer are launched without the steward marks;
 async function decisionFixture(response) {
   const source = read('public/js/steward-settings.js');
   const { validExecutionSnapshot } = await import('../../ruyi-workbench/app/public/js/run-health.js');
-  const calls = [], notes = []; let reloaded = 0;
+  const calls = [], notes = [], kept = []; let reloaded = 0;
   const ctx = vm.createContext({ validExecutionSnapshot,
     call: async (url, options) => { calls.push({ url, body: JSON.parse(options.body) }); return response; },
-    note: (...args) => notes.push(args), t: key => key, loadDecisions: async () => { reloaded++; },
+    note: (...args) => notes.push(args), t: key => key, loadDecisions: async () => { reloaded++; }, toastKeptCopies: rows => { if (rows) kept.push(rows); },
   });
   vm.runInContext(functionBlock(source, 'undoTarget') + '\n' + functionBlock(source, 'undoDecision')
     + '\nthis.target = undoTarget; this.undo = undoDecision;', ctx);
-  return { target: ctx.target, undo: ctx.undo, calls, notes, reloads: () => reloaded };
+  return { target: ctx.target, undo: ctx.undo, calls, notes, kept, reloads: () => reloaded };
 }
 
 test('decision history offers only detail for old, idle or malformed undo identities', async () => {
@@ -429,7 +431,7 @@ test('decision history offers only detail for old, idle or malformed undo identi
 });
 
 test('decision history undo sends the persisted execution and original anchor in one guarded request', async () => {
-  const f = await decisionFixture({ ok: true });
+  const f = await decisionFixture({ ok: true, filesReverted: ['row'] });
   const identity = execution('captured-A');
   const row = { undoRef: { kind: 'turn', sessionId: 's', rewindTargetTurnSeq: 3, execution: identity } };
   const target = f.target(row); identity.driverRunId = 'changed-row';
@@ -440,6 +442,7 @@ test('decision history undo sends the persisted execution and original anchor in
     rollbackFiles: true, guardExecution: true, expectedExecution: identity } }]);
   assert.equal(f.notes[0][0], 'settings.steward.decisions.undone');
   assert.equal(f.reloads(), 1);
+  assert.deepEqual(f.kept, [['row']]);
 });
 
 test('decision history failed or malformed rewind never announces success or reloads as if undone', async () => {

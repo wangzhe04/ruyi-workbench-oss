@@ -2192,6 +2192,7 @@
         "journalImagesMatch",
         "journalIndexPath",
         "journalJsonStore",
+        "journalKeepUndone",
         "journalNextEntrySeq",
         "journalObservationOwnerMac",
         "journalObservationOwnersValid",
