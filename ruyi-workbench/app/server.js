@@ -26108,8 +26108,13 @@ const AUTOEXEC_DENYLIST = [
   // 走查 W1·F2:子模块 / 链接工作树的 git 目录不在 .git 的直接子项下,而在 .git/modules/<名字,名字里可以有斜杠>/ 与 .git/worktrees/<id>/ ——
   // 它们各带一套 hooks/ 与 config(.worktree)。上面 .git/hooks/、.git/config 两条只认 .git 的直接子项,可写的 hook 或
   // core.hooksPath 就从这里绕过去(子模块里一次 git commit 即触发)。按段匹配,嵌套子模块(modules/a/modules/b/)也在内。
-  /(^|[\\/])\.git[\\/]modules[\\/](?:[^\\/]+[\\/])*(?:hooks[\\/]|config(?:\.worktree)?$)/i,
-  /(^|[\\/])\.git[\\/]worktrees[\\/][^\\/]+[\\/](?:hooks[\\/]|config(?:\.worktree)?$)/i,
+  // 链接工作树里的子模块在 .git/worktrees/<id>/modules/<名字>/,同一条管。
+  /(^|[\\/])\.git[\\/](?:modules|worktrees)[\\/](?:[^\\/]+[\\/])*(?:hooks[\\/]|config(?:\.worktree)?$)/i,
+  // git 还会从这些文件得知「设置在别处」或「接下来运行什么」(gitrepository-layout、git-rebase、git-fetch 的 REMOTES 一节):commondir 换掉整份 config 与
+  // hooks;worktrees/<id>/gitdir 说工作树在哪;objects/info/alternates 借用别处的对象;变基未完时 git-rebase-todo 里的 exec 行会被执行;
+  // remotes/ 与 branches/ 是旧式的远端地址。info/attributes 不在内:它和 .gitattributes 一样只能点名 config 里已有的过滤器。
+  /(^|[\\/])\.git[\\/](?:(?:modules|worktrees)[\\/](?:[^\\/]+[\\/])*)?(?:commondir|gitdir|objects[\\/]info[\\/]alternates|rebase-merge[\\/]git-rebase-todo)$/i,
+  /(^|[\\/])\.git[\\/](?:remotes|branches)[\\/]/i,
   // 安全走查 S4:用户级【自启动 / 登录即执行 / 全局信任配置】落点。auto / bypass 宽写 + 出厂「家目录就是工作区」时,一次 file_write
   // 就能在这些位置留下下次登录 / 下次开终端 / 下次开 agent CLI 就替攻击者执行或改写提示词的东西。这里是【形状】判据(与路径在
   // 不在家目录下无关,Windows 形:大小写不敏感、\ / 都认,调用方已按 abs 与 realpath 各判一遍);必须挂在用户家目录根下才算的那批
@@ -93219,6 +93224,29 @@ async function gitDiffNamesProblem(guard, base, readable, args, cwd, timeoutMs) 
   }
   return null;
 }
+// What git_diff compares must be commits (or the empty tree), and git gets their full hashes. Against a version of one file (HEAD:name, or its
+// hash) git prints that file but names only the other side, and names below a version of a folder are not those of the working copy: the check
+// above would look at the wrong files. A..B and A...B are split where git splits them. Returns { ref } or { problem }.
+const GIT_EMPTY_TREES = ['4b825dc642cb6eb9a060e54bf8d69288fbee4904', '6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321'];
+async function gitDiffCommits(guard, cwd, ref, timeoutMs) {
+  const [, from, dots, to] = /^(.*?)(\.{2,3})(.*)$/.exec(ref) || [];
+  const sides = dots ? [from || 'HEAD', to || 'HEAD'] : [ref];
+  const refused = { problem: { ok: false, code: 'invalid_ref', cwd, error: `ref / commit 只能是已有的提交(分支、标签、提交 hash、HEAD~1)或提交之间的范围 A..B,不能是某个文件或文件夹的版本: ${ref}。 It must name an existing commit, or a range of commits.`,
+    hint: '用 git_log 看有哪些提交(hash 列)。只看某个文件的改动:ref 写提交,文件写在 path 里。' } };
+  if (sides.some(side => side.startsWith('-'))) return refused;   // the second side could be an option of rev-parse
+  // Two steps: in HEAD:name^{commit} and :/words^{commit} git takes the end for a part of the name or of the words.
+  let ids = sides;
+  for (const peel of ['', '^{commit}']) {
+    const asked = peel ? ids.filter(id => !GIT_EMPTY_TREES.includes(id)) : ids;
+    if (!asked.length) break;
+    const res = await runGit([...guard.flags, '-C', cwd, 'rev-parse', ...asked.map(id => id + peel)], cwd, timeoutMs);
+    if (!res.ok && (res.timedOut || res.code < 0)) return { problem: gitHumanError(res, cwd, guard.partial) };
+    const found = String(res.stdout || '').trim().split(/\r?\n/);
+    if (!res.ok || found.length !== asked.length || !found.every(id => /^[0-9a-f]{40,64}$/.test(id))) return refused;
+    ids = peel ? ids.map(id => GIT_EMPTY_TREES.includes(id) ? id : found.shift()) : found;
+  }
+  return { ref: ids.join(dots || '') };
+}
 // git_diff {cwd?, path?, staged?, contextLines?}: unified diff text. tier: read.
 // SECURITY: any model-controllable path goes AFTER `--`; a lone `-`-leading path with no separator is refused.
 // opts.budget(base):回合按实际生效窗口给的预算缩放(12 toolBudgetFor);不传 = 今日的 40K / 6K。
@@ -93231,17 +93259,24 @@ async function gitDiff(args = {}, opts = {}) {
   const refV = validateGitRef(args.ref), commitV = validateGitRef(args.commit);
   if (refV.error || commitV.error) return { ok: false, error: refV.error || commitV.error, code: 'invalid_ref', cwd };
   if (commitV.ref && (refV.ref || args.staged === true || commitV.ref.includes('..'))) return { ok: false, error: 'commit takes one revision, without ref or staged.', code: 'invalid_ref', cwd };
-  let ref = refV.ref;
+  let ref = refV.ref, shownRef = ref;
   // 安全加固(对抗复核 CRITICAL 的 diff 面):--no-ext-diff 忽略仓库配置的 diff.external 外部差异器,
   // --no-textconv 关掉 gitattributes 指定的 textconv 过滤器 —— 两者都会执行仓库自带的外部程序,是 read 档
   // git_diff 下的代码执行面。用 diff 子命令专用选项关闭(不能用 `-c diff.external=` 空值,那会让 git 尝试
   // spawn 空命令而报错)。正常 diff 输出不受影响(已实弹验证:+/- 行照常产出、恶意 diff.external 不触发)。
   const guard = await gitReadOnlyGuard(cwd, args.timeoutMs || 15000);   // 审计 B:clean/smudge/process 过滤器与子模块递归
   if (!guard.ok) return gitReadOnlyGuardError(guard, cwd);
+  if (ref || commitV.ref) {
+    const named = await gitDiffCommits(guard, cwd, ref || commitV.ref, args.timeoutMs || 15000);
+    if (named.problem) return named.problem;
+    ref = named.ref;
+  }
   if (commitV.ref) {
     // The changes a commit made itself: against its first parent, and against the empty tree for the first commit.
-    const parent = await runGit([...guard.flags, '-C', cwd, 'rev-parse', '--verify', '--quiet', commitV.ref + '~1'], cwd, args.timeoutMs || 15000);
-    ref = (parent.ok || parent.error?.code !== 1 ? commitV.ref + '~1' : '4b825dc642cb6eb9a060e54bf8d69288fbee4904') + '..' + commitV.ref;
+    const parent = await runGit([...guard.flags, '-C', cwd, 'rev-parse', '--verify', '--quiet', ref + '~1'], cwd, args.timeoutMs || 15000);
+    const first = !parent.ok && parent.error?.code === 1, none = GIT_EMPTY_TREES.find(id => id.length === ref.length);
+    ref = (first ? none : ref + '~1') + '..' + ref;
+    shownRef = (first ? none : commitV.ref + '~1') + '..' + commitV.ref;
   }
   const baseArgs = [...guard.flags, '-C', cwd, 'diff', '--no-ext-diff', '--no-textconv', '--ignore-submodules=dirty', ...(privacySourceActive() ? ['--full-index'] : [])];
   const gitArgs = [...baseArgs];
@@ -93379,7 +93414,7 @@ async function gitDiff(args = {}, opts = {}) {
       } else stat = gitHeadToJsonBudget(asText(st.stdout), statMaxChars).text.trimEnd();
     }
   }
-  const out = { ok: true, cwd, staged, path: askedPath || undefined, ...(ref ? { ref } : {}), truncated };
+  const out = { ok: true, cwd, staged, path: askedPath || undefined, ...(ref ? { ref: shownRef } : {}), truncated };
   // NE-7:git diff 不含未跟踪文件 —— 只有新文件时不能对模型说「没有改动」。列出来(≤50)并提示用 file_read 看内容。
   // 给了 ref 就是在比修订,未跟踪文件与之无关,不列。
   let untracked = [];

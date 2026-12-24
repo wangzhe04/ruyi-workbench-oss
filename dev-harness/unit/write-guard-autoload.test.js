@@ -300,6 +300,15 @@ describe('走查 W1·F2 · 子模块 / 链接工作树的 git 目录里的 hooks
     '.git/worktrees/wt1/config.worktree',
     '.git/worktrees/wt1/config',
     '.git/worktrees/wt1/hooks/pre-commit',
+    '.git/worktrees/wt1/modules/sub/config',                // 链接工作树里的子模块
+    '.git/worktrees/wt1/modules/sub/hooks/pre-commit',
+    // git 还会从这些文件得知「设置 / 对象 / 工作树在别处」,或接下来要运行的命令。
+    '.git/commondir', '.git/worktrees/wt1/commondir', '.git/modules/sub/commondir', '.git/worktrees/wt1/modules/sub/commondir',
+    '.git/worktrees/wt1/gitdir', '.git/modules/sub/worktrees/wt1/gitdir',
+    '.git/objects/info/alternates', '.git/modules/libs/deep/objects/info/alternates',
+    '.git/rebase-merge/git-rebase-todo', '.git/worktrees/wt1/rebase-merge/git-rebase-todo',
+    '.git/remotes/origin', '.git/branches/origin',
+    '.GIT/CommonDir', '.git/commondir.', '.git./commondir', '.git/Objects/Info/Alternates ',
     '.GIT/Modules/Sub/Hooks/Pre-Commit',                    // Windows 不分大小写
   ];
   it('AUTOEXEC_DENYLIST 命中这些路径(正反斜杠都认)', () => {
@@ -329,6 +338,8 @@ describe('走查 W1·F2 · 子模块 / 链接工作树的 git 目录里的 hooks
     const ws = freshWs();
     const ctx = ctxFor(ws, { permissionMode: 'acceptEdits' });
     for (const rel of ['.git/modules/sub/HEAD', '.git/modules/sub/index', '.git/modules/sub/refs/heads/main', '.git/worktrees/wt1/HEAD',
+      '.git/info/exclude', '.git/MERGE_MSG', '.git/rebase-merge/message', '.git/refs/remotes/origin/HEAD', '.git/modules/sub/refs/remotes/origin/HEAD', '.git/refs/heads/commondir-fix',
+      'commondir', 'docs/gitdir', 'objects/info/alternates', 'remotes/origin', '.gitignore', '.gitattributes', '.gitmodules',
       '.git/COMMIT_EDITMSG', 'modules/sub/hooks.md', 'worktrees/wt1/config.json', 'docs/modules/x/config.yml', 'src/hooks/useThing.js']) {
       const g = await srv.guardFileToolPath(path.join(ws, ...rel.split('/')), ctx, { tool: 'file_write', write: true });
       assert.strictEqual(g.ok, true, 'ordinary path must stay writable: ' + rel + ' → ' + JSON.stringify(g));

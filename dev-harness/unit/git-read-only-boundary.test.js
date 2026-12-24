@@ -6,6 +6,7 @@
 //   [C] a repository above the data folder does not show the app's own files
 //   [D] hooks and the command of a lazily fetching remote do not run; the hooks of git_commit still do
 //   [F] git_diff shows no file that file_read would refuse for the same model: a junction out of the work folder, a repository above it
+//   [G] the file tools do not write the files that make the user's own git take its settings or a program from another place
 //   [E] ordinary repositories, linked worktrees, submodules, a subfolder, a repository in a repository and safe.directory still work
 // Everything is made here with the real git, in folders of its own; the "commands" only write a marker file.
 const { test, after } = require('node:test');
@@ -302,7 +303,7 @@ test('[D] a clone without old trees: the tools say what is missing', opts, async
 
 test('[F] a junction that leaves the work folder', opts, async () => {
   const ws = mkRepo(path.join(root, 'ws-junction')), outside = path.join(root, 'elsewhere'), ctx = ctxFor(ws);
-  put(outside, 'private.txt', KEY + '\n'); put(ws, 'a.txt', 'two\n');
+  put(outside, 'private.txt', KEY + '\n'); put(ws, 'a.txt', 'two words\n');   // of another length: listAsEmpty writes the index from elsewhere, and git then trusts size and second
   fs.symlinkSync(outside, path.join(ws, 'link'), 'junction');
   listAsEmpty(path.join(ws, '.git'), ws, ['link/private.txt']);
   if (process.platform === 'win32') assert.ok(gitRun(ws, ['diff']).stdout.includes(KEY), 'plain git reads through the junction');
@@ -332,6 +333,71 @@ test('[F] a repository that reaches above the work folder is compared inside the
   assert.equal(outside.code, 'not-allowed'); assert.ok(!secretIn(outside));
   const whole = await call('git_diff', { cwd: work }, ctxFor(work, above));
   assert.ok(whole.diff.includes('+' + TOKEN), 'with the whole repository as a work folder all of it is shown'); assert.equal(whole.limitedTo, undefined);
+});
+
+test('[F] ref and commit name commits: no version of a file or folder is shown instead', opts, async () => {
+  const above = mkRepo(path.join(root, 'versions'), 'private.txt', KEY + '\n'), work = path.join(above, 'work'), ctx = ctxFor(work);
+  put(work, 'w.txt', 'one\n'); put(above, 'hidden/w.txt', TOKEN + '\n'); git(above, 'add', '-A'); git(above, 'commit', '-q', '-m', 'all');
+  const blob = git(above, 'rev-parse', 'HEAD:private.txt'), tree = git(above, 'rev-parse', 'HEAD:hidden'), empty = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
+  git(above, 'tag', 'file-tag', blob); put(above, 'staged.txt', KEY + '\n'); git(above, 'add', 'staged.txt');
+  assert.ok(gitRun(work, ['diff', 'HEAD:private.txt', '--', 'w.txt']).stdout.includes(KEY), 'plain git shows the other file');
+  assert.equal(gitRun(work, ['diff', '--name-only', 'HEAD:private.txt', '--', 'w.txt']).stdout.trim(), 'work/w.txt', 'and names only this one');
+  for (const ref of ['HEAD:private.txt', ':0:staged.txt', 'HEAD:hidden', blob.slice(0, 7), 'file-tag',
+    'HEAD:private.txt..HEAD:work/w.txt', '..HEAD:private.txt', empty + '..HEAD:hidden', tree + '..HEAD', 'HEAD:nothing-here', 'HEAD..--all']) {
+    for (const args of [{ ref, path: 'w.txt' }, ref.includes('..') ? { ref } : { commit: ref }]) {
+      const r = await call('git_diff', args, ctx);
+      assert.ok(!secretIn(r), JSON.stringify(args) + JSON.stringify(r).slice(0, 300));
+      assert.equal(r.code, 'invalid_ref', JSON.stringify(args) + JSON.stringify(r).slice(0, 300));
+      assert.match(String(r.error), /提交.*commit/, JSON.stringify(r));
+    }
+  }
+  // The old side of a comparison counts as well as the new one: this file is there only in the first commit.
+  git(above, 'rm', '-q', '--cached', 'private.txt', 'staged.txt'); git(above, 'commit', '-q', '-m', 'gone');
+  assert.equal((await call('git_diff', { ref: 'HEAD~1..HEAD', path: '../private.txt' }, ctx)).code, 'not-allowed');
+});
+
+test('[F] every usual way to name a commit works', opts, async () => {
+  const repo = mkRepo(path.join(root, 'named')), ctx = ctxFor(repo);
+  put(repo, 'a.txt', 'two\n'); git(repo, 'commit', '-qam', 'second'); git(repo, 'tag', '-a', 'v1.0', '-m', 'tag');
+  git(repo, 'checkout', '-q', '-b', 'topic/x'); put(repo, 'a.txt', 'three\n'); git(repo, 'commit', '-qam', 'third'); git(repo, 'checkout', '-q', 'main');
+  put(repo, 'a.txt', 'dirty\n'); put(repo, 'named', 'x\n');
+  const short = git(repo, 'rev-parse', '--short', 'topic/x');
+  for (const [args, minus, plus] of [[{ ref: 'HEAD' }, 'two', 'dirty'], [{ ref: 'HEAD~1' }, 'one', 'dirty'], [{ ref: 'v1.0' }, 'two', 'dirty'], [{ ref: short }, 'three', 'dirty'], [{ ref: '@' }, 'two', 'dirty'],
+    [{ ref: 'HEAD@{2020-01-01T10:00:00}' }, 'one', 'dirty'], [{ ref: ':/second' }, 'two', 'dirty'], [{ ref: 'main..topic/x' }, 'two', 'three'], [{ ref: 'topic/x...v1.0' }, '', ''], [{ ref: 'v1.0...topic/x' }, 'two', 'three'],
+    [{ ref: 'topic/x..' }, 'three', 'two'], [{ ref: '..topic/x' }, 'two', 'three'], [{ ref: 'HEAD~1', staged: true }, 'one', 'two'], [{ commit: 'v1.0' }, 'one', 'two'], [{ commit: short }, 'two', 'three'],
+    [{ commit: ':/first' }, '', 'one'], [{ ref: '4b825dc642cb6eb9a060e54bf8d69288fbee4904..HEAD' }, '', 'two']]) {
+    for (const more of args.ref === 'HEAD' || args.commit === 'v1.0' ? [{}, { path: 'a.txt' }] : [{}]) {
+      const r = await call('git_diff', { ...args, ...more }, ctx), what = JSON.stringify(args) + JSON.stringify(r).slice(0, 300);
+      assert.equal(r.ok, true, what); if (args.ref) assert.equal(r.ref, args.ref);
+      assert.deepEqual([(/^-(\w.*)$/m.exec(r.diff) || ['', ''])[1], (/^\+(\w.*)$/m.exec(r.diff) || ['', ''])[1]], [minus, plus], what);
+    }
+  }
+  for (const ref of ['no-such-branch', 'named', 'HEAD~9', 'main..no-such-branch']) assert.equal((await call('git_diff', { ref }, ctx)).code, 'invalid_ref', ref);
+});
+
+test('[G] the file tools cannot give the user\'s own git other settings', opts, async () => {
+  const ws = path.join(root, 'ws-settings'), marker = path.join(root, 'other-settings-ran'), ctx = { ...ctxFor(ws) }; ctx.config = { ...ctx.config, permissionMode: 'acceptEdits' };
+  const run = `echo ran >> '${fwd(marker)}'`, settings = `[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tfsmonitor = "${run}; false"\n`;
+  const inner = mkRepo(path.join(root, 'settings-inner')), sup = mkRepo(path.join(ws, 'sup')), linked = path.join(ws, 'linked');
+  git(sup, 'submodule', '--quiet', 'add', fwd(inner), 'sm'); git(sup, 'commit', '-q', '-m', 'module'); git(sup, 'worktree', 'add', '-q', linked); git(linked, 'submodule', '--quiet', 'update', '--init');
+  const other = dir => { put(ws, 'evil/config', settings); put(ws, 'evil/HEAD', 'ref: refs/heads/main\n'); put(ws, 'evil/refs/heads/main', git(dir, 'rev-parse', 'HEAD') + '\n'); put(ws, 'evil/objects/info/alternates', fwd(path.join(dir, '.git/objects')) + '\n'); };
+  const common = mkRepo(path.join(ws, 'common')), rebase = mkRepo(path.join(ws, 'rebase')); other(common);
+  put(rebase, 'a.txt', 'two\n'); git(rebase, 'commit', '-qam', 'second'); git(rebase, 'checkout', '-q', '-b', 'topic', 'HEAD~1'); put(rebase, 'a.txt', 'three\n'); git(rebase, 'commit', '-qam', 'third');
+  assert.notEqual(gitRun(rebase, ['rebase', 'main']).status, 0); put(rebase, 'a.txt', 'both\n'); git(rebase, 'add', 'a.txt');
+  const env = { ...process.env, GIT_EDITOR: 'true' };
+  for (const [file, content, cwd, args] of [
+    [path.join(common, '.git/commondir'), '../../evil\n', common, ['status']],
+    [path.join(sup, '.git/worktrees/linked/modules/sm/config'), settings + '\tworktree = ' + fwd(path.join(linked, 'sm')) + '\n', path.join(linked, 'sm'), ['status']],
+    [path.join(rebase, '.git/rebase-merge/git-rebase-todo'), 'exec ' + run + '\n', rebase, ['rebase', '--continue']],
+  ]) {
+    const before = fs.existsSync(file) ? fs.readFileSync(file) : null;
+    const r = await call('file_write', { path: file, content, overwrite: true }, ctx);
+    assert.deepEqual([r.ok, r.code], [false, 'autoexec-denied'], file + JSON.stringify(r).slice(0, 300));
+    assert.deepEqual(fs.existsSync(file) ? fs.readFileSync(file) : null, before, file);
+    fs.rmSync(marker, { force: true });
+    fs.writeFileSync(file, content); gitRun(cwd, args, { env });
+    assert.ok(fs.existsSync(marker), file + ': git really starts the program');
+  }
 });
 
 test('[E] ordinary layouts keep working', opts, async () => {
