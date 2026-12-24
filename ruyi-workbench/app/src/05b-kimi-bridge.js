@@ -2337,6 +2337,17 @@ function prepareKimiAcpSpawn(command) {
   };
 }
 
+// 收下的插话写进对话,页面上那条「插话」也落成。回合里:接着作为下一条 prompt 发给 Kimi。回合结束时还没轮到的也写进来(同 09
+// recordSteersAtHardStop):修前只说一句「没有送达」,话就没了。Kimi 每一回合都带着最近的对话,所以下一条消息时它看得到。
+function kimiAcpTakeSteers(reg, session, onEvent) {
+  return reg.steerQueue.splice(0).map(item => {
+    const text = typeof item === 'string' ? item : item.text, attachments = Array.isArray(item.attachments) ? item.attachments : [];
+    session.messages.push({ role: 'user', content: text, ...(attachments.length ? { attachments } : {}), turnSeq: session.turnSeq, steered: true, createdAt: nowIso() });
+    try { onEvent({ type: 'steered', text, ...(attachments.length ? { attachments } : {}), queued: false, protocol: 'kimi-acp-followup' }); } catch { /* stream gone */ }
+    return { text, attachments };
+  });
+}
+
 async function runKimiAcpTurnPrepared(context) {
   const {
     session, message, onEvent, toPage, config, executionOwner, cliDriver, agentCliLabel, claude, workingDir, fullPrompt,
@@ -2376,6 +2387,7 @@ async function runKimiAcpTurnPrepared(context) {
   let rpc = null;
   let reg = null;
   let updateQueue = Promise.resolve();
+  let undelivered = 0;   // 收下了、回合结束时还没轮到的插话
   let promptDelivered = false;   // session/prompt 已得到 Kimi 的应答(见 catch 里清「已注入索引」hash 的判据)
   const markActivity = () => { if (reg) reg.lastEventAt = Date.now(); };
   const emitUpdate = async params => {
@@ -2872,16 +2884,8 @@ async function runKimiAcpTurnPrepared(context) {
       if (state.stopReason === 'cancelled') { if (reg.state === 'running') reg.state = 'cancelled'; break; }
       if (state.stopReason === 'refusal') throw new Error('Kimi 拒绝了本次请求');
       if (reg.steerQueue.length) {
-        const steers = reg.steerQueue.splice(0, reg.steerQueue.length);
-        for (const item of steers) {
-          const text = typeof item === 'string' ? item : item.text;
-          const attachments = Array.isArray(item && item.attachments) ? item.attachments : [];
-          session.messages.push({ role: 'user', content: text, ...(attachments.length ? { attachments } : {}), turnSeq: session.turnSeq, steered: true, createdAt: nowIso() });
-          onEvent({ type: 'steered', text, ...(attachments.length ? { attachments } : {}), queued: false, protocol: 'kimi-acp-followup' });
-          prompts.push({
-            text: `[用户插话] ${text}\n\n请在同一会话中结合刚才已完成的工作继续处理这条补充指令。`,
-            attachments, nativeSlash: false,
-          });
+        for (const { text, attachments } of kimiAcpTakeSteers(reg, session, onEvent)) {
+          prompts.push({ text: `[用户插话] ${text}\n\n请在同一会话中结合刚才已完成的工作继续处理这条补充指令。`, attachments, nativeSlash: false });
         }
         await saveSession(session, { executionOwner });
       } else reg.acceptingSteer = false;
@@ -2898,11 +2902,10 @@ async function runKimiAcpTurnPrepared(context) {
   } finally {
     // hunt2-engines#6:循环以 break / throw / 看门狗中止离开时,acceptingSteer 原先还是 true —— 下面的收尾要等好几个
     // await(队列、终端清理、关进程最多 350ms),这期间 /api/steer 仍回 queued:1,然后插话随回合结束被静默丢掉。
-    // 一进收尾就关门,晚到的插话拿到 kimiSettling 拒绝(请作为下一条消息发送);已经排进队列却没被消费的,明说没送达。
+    // 一进收尾就关门,晚到的插话拿到 kimiSettling 拒绝(请作为下一条消息发送);已经收下的写进对话。
     if (reg) {
       reg.acceptingSteer = false;
-      const undelivered = Array.isArray(reg.steerQueue) ? reg.steerQueue.splice(0, reg.steerQueue.length) : [];
-      if (undelivered.length) onEvent({ type: 'stderr', text: `[插话未送达] Kimi 回合已结束,${undelivered.length} 条插话没有送进本回合,请作为下一条消息重新发送。` });
+      undelivered = kimiAcpTakeSteers(reg, session, onEvent).length;
     }
     await updateQueue.catch(() => {});
     if (watchdog) clearInterval(watchdog);
@@ -2919,6 +2922,8 @@ async function runKimiAcpTurnPrepared(context) {
     if (activeChildren.get(session.id) === reg) activeChildren.delete(session.id);
   }
 
+  // 还没开始就被叫停:下面的收尾存盘走不到,刚写进对话的话在这里存。
+  if (state.error?.code === 'STEWARD_TURN_CANCELLED' && undelivered) await saveTurnFinalSession(session, 'kimi-turn-cancelled', { executionOwner }).catch(() => {});
   if (state.error && state.error.code === 'STEWARD_TURN_CANCELLED') throw state.error;
   const wasStopped = Boolean(reg && reg.state !== 'running');
   // ACP 0.37+ emits authoritative used/size after every turn. Only fall back to wire/Server API when an

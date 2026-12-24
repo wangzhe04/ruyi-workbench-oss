@@ -57,6 +57,7 @@ readline.createInterface({ input: process.stdin }).on('line', async line => {
   if (msg.method === 'session/resume') return reply(msg.id, { configOptions: configOptions(), modes: modes() });
   if (msg.method === 'session/set_config_option') { chosen[msg.params.configId] = msg.params.value; return reply(msg.id, { configOptions: configOptions() }); }
   if (msg.method !== 'session/prompt') { if (msg.id !== undefined) reply(msg.id, {}); return; }
+  fs.appendFileSync(path.join(gate, 'prompts'), JSON.stringify(msg.params.prompt) + '\n');
   const sessionId = String(msg.params.sessionId), update = value => send({ method: 'session/update', params: { sessionId, update: value } });
   const script = JSON.parse(process.env.TURN_END_SCRIPT || '{}'), file = path.join(process.cwd(), 'report.md');
   const go = async () => {
@@ -139,7 +140,7 @@ async function startEngines(names = [], options = {}) {
   async function run(engine, { session, message = 'Write the report.', script = {}, atGate, end = 'ok', reason = true, answer = ANSWER, input = {}, real = false } = {}) {
     use(engine);
     if (real) delete process.env.WCW_FAKE_CLAUDE;   // look for the program that the settings name
-    for (const name of ['waiting', 'go']) fs.rmSync(path.join(gate, name), { force: true });
+    for (const name of ['waiting', 'go', 'prompts']) fs.rmSync(path.join(gate, name), { force: true });
     process.env.TURN_END_SCRIPT = JSON.stringify(script);
     state.script = script; state.requests.length = 0; state.answered = false;
     let open; const waits = new Promise(resolve => { state.waiting = resolve; }); state.go = new Promise(resolve => { open = resolve; });
@@ -167,7 +168,9 @@ async function startEngines(names = [], options = {}) {
     delete global.__turnEndNote;
     await fs.promises.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
-  return { app, run, thread, close, root, data, work, state, fake, use, config, steps };
+  // What Kimi Code was given in the last turn, one text for each prompt.
+  const kimiPrompts = () => { try { return fs.readFileSync(path.join(gate, 'prompts'), 'utf8').trim().split('\n'); } catch { return []; } };
+  return { app, run, thread, close, root, data, work, state, fake, use, config, steps, kimiPrompts };
 }
 
 module.exports = { ENGINES, ANSWER, startEngines };

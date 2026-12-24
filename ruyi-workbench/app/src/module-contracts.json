@@ -7729,6 +7729,7 @@
         "kimiAcpStoreConfigOptions",
         "kimiAcpSuccessfulEnterPlanMode",
         "kimiAcpSyncActualConfig",
+        "kimiAcpTakeSteers",
         "kimiAcpTerminal",
         "kimiAcpTerminalDisplayResult",
         "kimiAcpTerminalOutputText",
@@ -8048,6 +8049,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "saveSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "saveTurnFinalSession",
           "kinds": [
             "call"
           ]
@@ -8593,6 +8601,7 @@
         "deleteUserPlaybook",
         "desktopAuditEntriesFromResult",
         "dirStat",
+        "draftPlaybookBound",
         "draftPlaybookFromSession",
         "engineBriefFacts",
         "engineTranscriptCwd",
@@ -8631,6 +8640,7 @@
         "playbookReuseMessages",
         "playbookReuseSources",
         "playbookReuseTemplate",
+        "playbookTexts",
         "probeAny",
         "probeDesktopMcp",
         "probeNetwork",
@@ -9214,6 +9224,13 @@
           ]
         },
         {
+          "provider": "06d-memory-domain.js",
+          "symbol": "memoryAnswerJson",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "06e-mission-domain.js",
           "symbol": "buildMissionPromptSection",
           "kinds": [
@@ -9713,7 +9730,6 @@
         "memoryDraftFromObject",
         "memoryEditWithin",
         "memoryEntriesUnchanged",
-        "memoryExcerpt",
         "memoryExclusionSet",
         "memoryExplicitRetrievalText",
         "memoryFailureResponse",

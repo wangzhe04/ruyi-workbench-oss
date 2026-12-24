@@ -320,15 +320,32 @@ test('taking a later turn back keeps the news that a job of an earlier turn has 
 });
 
 test('words that a running turn has taken in are not lost when it is stopped or fails', async () => {
-  for (const end of ['stop', 'fail']) {
-    const turn = await engines.run('provider', { end, atGate: async id => { app.activeChildren.get(id).steerQueue.push({ text: 'Also add a table.', mode: 'queue' }, 'And a title.'); } });
+  for (const engine of ['provider', 'kimi']) for (const end of ['stop', 'fail']) {
+    const who = engine + ' ' + end;
+    const turn = await engines.run(engine, { end, atGate: async id => { app.activeChildren.get(id).steerQueue.push({ text: 'Also add a table.', mode: 'queue' }, 'And a title.'); } });
     const said = turn.session.messages.filter(row => row.role === 'user').map(row => [row.content, row.steered === true]);
-    assert.deepEqual(said, [['Write the report.', false], ['Also add a table.', true], ['And a title.', true]], end);
-    assert.deepEqual(turn.events.filter(event => event.type === 'steered').map(event => event.text), ['Also add a table.', 'And a title.'], end);
-    const next = await engines.run('provider', { session: turn.session, message: 'Go on.', script: { file: false } });
-    const sent = engines.state.requests[0].messages.filter(row => row.role !== 'system').map(row => row.role + ':' + JSON.stringify(row.content));
-    assert.ok(next.result, end); assert.ok(sent.some(row => row.includes('Also add a table.')) && sent.some(row => row.includes('And a title.')), end + ': the next answer knows them ' + sent.join(' | '));
+    assert.deepEqual(said, [['Write the report.', false], ['Also add a table.', true], ['And a title.', true]], who);
+    assert.deepEqual(turn.events.filter(event => event.type === 'steered').map(event => event.text), ['Also add a table.', 'And a title.'], who);
+    const next = await engines.run(engine, { session: turn.session, message: 'Go on.', script: { file: false } });
+    const sent = engine === 'kimi' ? engines.kimiPrompts() : engines.state.requests[0].messages.filter(row => row.role !== 'system').map(row => row.role + ':' + JSON.stringify(row.content));
+    assert.ok(next.result, who); assert.ok(sent.some(row => row.includes('Also add a table.')) && sent.some(row => row.includes('And a title.')), who + ': the next answer knows them ' + sent.join(' | '));
   }
+});
+
+test('nor when Kimi Code is stopped before it was given the first words', async () => {
+  // The words arrive and the user stops while the first prompt is being put together. Such a turn never gets to the end that all turns share.
+  global.__beforePrompt = null;
+  app.__eval('{ const real = buildKimiAcpPromptParts; buildKimiAcpPromptParts = async (...a) => { await __beforePrompt?.(); return real(...a); }; }');
+  try {
+    const session = await engines.thread('kimi');
+    global.__beforePrompt = async () => {
+      app.activeChildren.get(session.id).steerQueue.push('Also add a table.');
+      app.requestSessionExecutionStop(session.id, app.sessionExecutionSnapshot(session.id), 'stopped');
+    };
+    const turn = await engines.run('kimi', { session });
+    assert.deepEqual(engines.kimiPrompts(), [], 'Kimi Code was given nothing');
+    assert.deepEqual(turn.session.messages.filter(row => row.role === 'user').map(row => row.content), ['Write the report.', 'Also add a table.']);
+  } finally { global.__beforePrompt = null; }
 });
 
 test('what is worth remembering is looked for once at the end of a turn, and only in what the user said', async () => {
