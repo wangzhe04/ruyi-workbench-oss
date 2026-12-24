@@ -393,7 +393,8 @@ foreach ($v in $vars) {
 把本机的桌面控制 MCP（截图 / 控窗 / OCR / UIA / 键鼠 / 浏览器 / 读写 Office / **write_pdf 中文字体链导出 PDF** 等，共 108 个工具）接进工作台，两条线：
 
 - **供给 Claude CLI**：生成 `.mcp.json` 时把 `ai-computer-control` 与启用的 `externalMcpServers` 一并写入，CLI 原生调用。
-- **在 Claude 线程里关掉**：「允许执行命令」「允许操作桌面」、线程头上的桌面开关和桌面组件本身的开关，都随每一回合的启动参数（`--disallowedTools`）交给 Claude，它自己起的子代理也一样。关掉「允许执行命令」时，Claude 自带的 Bash、PowerShell 也一起拿掉。班组里的 Claude 节点只有执行档才用得上这个组件，角色文件里点名写了它的工具也一样。`~/.claude.json` 里的登记归用户，如意登记过一次就不再改；所以在如意以外直接用 Claude Code 时，后来改的开关不起作用。反过来，如果登记那一刻开关是关着的，那份登记会一直少这些工具：重新打开开关以后，运行 `claude mcp remove ai-computer-control -s user`，再启动一次如意，它会重新登记。组件要叫 `ai-computer-control`，用别的名字自己登记的一份不受影响。
+- **在 Claude 线程里关掉**：「允许执行命令」「允许操作桌面」、线程头上的桌面开关和桌面组件本身的开关，都随每一回合的启动参数（`--disallowedTools`）交给 Claude，它自己起的子代理也一样。关掉「允许执行命令」时，Claude 自带的 Bash、PowerShell 也一起拿掉。班组里的 Claude 节点只有执行档才用得上这个组件，角色文件里点名写了它的工具也一样。`~/.claude.json` 里的登记归用户，如意登记过一次就不再改；所以在如意以外直接用 Claude Code 时，后来改的开关不起作用。反过来，如果登记那一刻开关是关着的，那份登记会一直少这些工具：重新打开开关以后，「设置 → 通用 → 权限与安全」的两个开关下面会说少了哪些，点「重新写入」就补回来。如意只在你点的时候才写，只补这些工具，登记里别的内容不变；登记里有如意不会写的字段（说明有人手改过）时，这一句不出现，要自己改。组件要叫 `ai-computer-control`，用别的名字自己登记的一份不受影响。
+- **在 Kimi 线程里关掉**：「允许执行命令」关着时，如意在每个权限档（包括全自动）都不替 Kimi 执行 Bash，它自己起的子代理也一样，也不会来问你。线程里说明一次，工具卡上写着原因；读写文件和搜索不受影响。Kimi 2.11.0 起，如意还会在启动时用环境变量 `KIMI_CODE_TOOLS_DISABLED` 把关掉的工具拿走，线程头上的桌面开关也随之生效。这个变量会顶掉 Kimi 的 `config.toml` 里 `[tools] disabled` 那份名单，所以如意把你的名单一起带上；名单读不准时就不设这个变量，只靠上面的拒绝。Kimi 2.11.0 以前没有办法按线程关掉桌面工具，只认全局的开关。有两种情况如意管不到：你自己在 Kimi 的 `mcp.json` 里登记了 `ai-computer-control`，又在如意里关掉了这个组件或如意的 MCP，那么 2.11.0 以前的 Kimi 在全自动和「智能自动」两档仍能用它的 `run_command`；Kimi 还在试验的 tower 模式自己起的代理，命令不经过如意。
 - **供给 Provider 引擎**：开关 `bridgeExternalToolsToProvider` 打开时，同一批工具经**进程内 MCP stdio 客户端**桥接进原生工具循环。
 
 自动探测 `detectDesktopMcp()`：认 `ai-computer-control` 仓库（存在 `src/ai_computer_control/server.py`），优先读 `AI_COMPUTER_CONTROL_HOME`，找到即用 `python -X utf8 -m ai_computer_control.server` 启动。config：`desktopMcp { enabled, command, args, cwd, autodetect }`。

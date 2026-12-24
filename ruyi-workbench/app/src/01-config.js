@@ -2700,7 +2700,8 @@ const sameMcpEntry = (have, want) => have?.command === want.command && (!have.cw
 async function syncMcpServersToClaudeNow(config, over) {
   try {
     if (!config.claudePath) return;
-    var servers = resolveExternalMcpServers(config);
+    const waiting = await restoreClaudeDesktopEntry(config);
+    var servers = resolveExternalMcpServers(config).filter(s => !(waiting && s.id === DESKTOP_MCP_SERVER_ID));
     // v2.7.1 (boot fix): claude mcp add-json 每次最多 10s,10 个串行可达 100s。加总预算(15s):超预算的余量丢弃,
     // 下次启动或保存自动补齐。启动与保存都不等它;只有命令行的 install 等(同样有预算兜底)。
     const SYNC_BUDGET_MS = 15000;
@@ -2739,6 +2740,53 @@ async function syncMcpServersToClaudeNow(config, over) {
       try { await DesktopShell.runProcess(config.claudePath, ['mcp', 'add-json', id, entry, '-s', 'user'], { timeoutMs: Math.min(remain, 10000) }); } catch {}
     }
   } catch { /* non-fatal */ }
+}
+// An entry of the component that Ruyi wrote while a switch was off names the tools that the component has to leave out, and nobody changes
+// it afterwards: Claude Code lacks them for good, in Ruyi's own Claude threads too. The settings say so, and one click gives them back;
+// without the click nothing is touched. Only what is missing comes back: every other value of the entry, and tools hidden by hand, stay.
+// An entry with fields that Ruyi never writes was changed by hand and is left alone; so is a list without the two tools that call others:
+// Ruyi always names both.
+async function claudeDesktopEntryGap(config) {
+  const have = config?.claudePath && (await claudeUserMcpServers())[DESKTOP_MCP_SERVER_ID];
+  if (!have?.command || Object.keys(have).some(key => !['type', 'command', 'args', 'env'].includes(key))) return null;
+  const left = String(have.env?.ACC_HIDE_TOOLS || '').split(',').map(name => name.trim()).filter(Boolean);
+  const off = accPolicyHiddenToolNames(config), known = accPolicyHiddenToolNames({ allowCommandTools: false, allowDesktopTools: false });
+  const missing = left.filter(name => known.includes(name) && !off.includes(name));
+  if (!missing.length || !['batch_actions', 'macro_run'].every(name => left.includes(name))) return null;
+  const { ACC_HIDE_TOOLS, ...env } = have.env, keep = left.filter(name => !missing.includes(name));
+  return { missing, have, want: { ...have, args: have.args || [], env: { ...env, ...(keep.length ? { ACC_HIDE_TOOLS: keep.join(',') } : {}) } } };
+}
+// Claude's program does it, not Ruyi: that file is open in every Claude Code that runs. It refuses a name that is there, so the old entry
+// goes first. Until one of the two is there again, the new one lies in Ruyi's data: if Ruyi or the computer stops in between, the next
+// start brings it back (restoreClaudeDesktopEntry). Returns { written } or { failed: code }.
+const claudeDesktopEntryFile = () => path.join(paths.generated, 'claude-component-entry.json');
+const claudeDesktopEntryStored = async want => sameMcpEntry((await claudeUserMcpServers())[DESKTOP_MCP_SERVER_ID], want);
+async function writeClaudeDesktopEntry(config, want) {
+  await DesktopShell.runProcess(config.claudePath, ['mcp', 'add-json', DESKTOP_MCP_SERVER_ID, JSON.stringify(want), '-s', 'user'], { timeoutMs: 20000 }).catch(() => null);
+  return claudeDesktopEntryStored(want);
+}
+function rewriteClaudeDesktopEntry() {
+  return runKeyedChain(claudeMcpSyncChains, 'user', async () => {
+    const config = await readConfig(), gap = await claudeDesktopEntryGap(config);
+    if (!gap) return { written: false };
+    // Through a .cmd, Windows would put the value of a variable in the place of %NAME%.
+    if (startsBatchFile(config.claudePath) && /%[^%]+%/.test(JSON.stringify(gap.want))) return { failed: 'component_entry.unchanged' };
+    await ensureDirs(); await atomicWriteJson(claudeDesktopEntryFile(), gap.want);
+    await DesktopShell.runProcess(config.claudePath, ['mcp', 'remove', DESKTOP_MCP_SERVER_ID, '-s', 'user'], { timeoutMs: 20000 }).catch(() => null);
+    const old = { ...gap.have, args: gap.have.args || [] }, written = await writeClaudeDesktopEntry(config, gap.want);
+    if (!written && !await claudeDesktopEntryStored(old) && !await writeClaudeDesktopEntry(config, old)) return { failed: 'component_entry.lost' };
+    await fsp.rm(claudeDesktopEntryFile(), { force: true });
+    return written ? { written } : { failed: 'component_entry.unchanged' };
+  });
+}
+// true: the entry of an interrupted attempt still waits. Nothing else may take its place then, or the user's own values are lost.
+async function restoreClaudeDesktopEntry(config) {
+  let text; try { text = await readForUpdate(claudeDesktopEntryFile()); } catch { return true; }   // there, but not readable at the moment
+  const want = safeJsonParse(text || '', null);
+  if (!want?.command) return false;
+  if (!(await claudeUserMcpServers())[DESKTOP_MCP_SERVER_ID] && !await writeClaudeDesktopEntry(config, want)) return true;
+  await fsp.rm(claudeDesktopEntryFile(), { force: true });
+  return false;
 }
 
 // 架构还债批 4:把如意的 MCP 清单推给「从自己的用户配置文件读 MCP」的 CLI —— 登记表(01f)各项的 syncMcpManifest

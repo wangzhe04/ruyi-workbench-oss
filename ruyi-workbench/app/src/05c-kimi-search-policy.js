@@ -338,19 +338,34 @@ async function kimiAcpSearchDataRootInfo() {
   return { lexical, canonical: canonical || lexical };
 }
 
-function kimiAcpSearchIsControlPlaneRoot(candidate, dataInfo) {
-  if (!dataInfo || dataInfo.unavailable) return true;
-  const roots = [dataInfo.lexical, dataInfo.canonical,
-    ...(typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guardRoots ? WorkDataRootHooks.guardRoots(candidate) : [])].filter(Boolean);
-  const containers = typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guardRoots
-    ? roots.map(root => path.join(root, '.work-data', 'generations')) : [];
-  // A search directory that is an ancestor of dataRoot would let ripgrep traverse Ruyi's sessions/config/
-  // memory/logs control plane. Safe dataRoot children such as uploads are still individually subject to the
-  // normal read guard; the ancestor rule is the important fail-closed case.
-  return [...roots, ...containers].some(root => kimiAcpSearchWithin(root, candidate));
+// Ruyi's private folders that lie in the folder that is to be searched. A thread works in the home folder by default, and the data folder
+// lies in there: such a search leaves them out (kimiAcpSearchLeaveOut). The same folders as in 03 isSensitiveDataPath: the data folder by
+// every name, former ones, and the works of the components beside each. null: the search is one of them, or nobody knows.
+function kimiAcpSearchControlPlaneInside(candidate, dataInfo) {
+  if (!dataInfo || dataInfo.unavailable) return null;
+  const work = typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guardRoots ? WorkDataRootHooks.guardRoots(candidate) : [];
+  const former = typeof DataBackupHooks !== 'undefined' ? DataBackupHooks : {};
+  const roots = [dataInfo.lexical, dataInfo.canonical, ...(typeof dataRootAliases === 'function' ? dataRootAliases() : []), ...work, ...(former.guardRoots ? former.guardRoots() : [])].filter(Boolean).map(root => path.resolve(root));
+  const named = [...roots.flatMap(root => [root, root + '-components', path.join(root, '.work-data')]), ...(former.guardFolders ? former.guardFolders() : [])];
+  const folders = [...new Set(named.flatMap(folder => { try { return [folder, fs.realpathSync.native(folder)]; } catch { return [folder]; } }))];
+  if (folders.some(folder => kimiAcpSearchPathEqual(folder, candidate)) || roots.some(root => kimiAcpSearchWithin(candidate, path.join(root, '.work-data')))) return null;
+  // Without this, ripgrep would walk through Ruyi's sessions/config/memory/logs. Safe children of the data folder such as uploads are
+  // still subject to the normal read guard, one by one.
+  return folders.filter(folder => kimiAcpSearchWithin(folder, candidate));
 }
 
-async function kimiAcpSearchCanonicalReadPath(rawPath, context, label, requireDirectory, dataInfo) {
+// The folders to leave out, as globs. ripgrep reads them from its working folder, also for an absolute search path below it.
+function kimiAcpSearchLeaveOut(base, roots) {
+  const globs = [];
+  for (const root of new Set(roots)) {
+    const rel = path.relative(base, root), up = path.relative(base, path.dirname(root));
+    if (!rel || path.isAbsolute(rel) || rel.split(path.sep)[0] === '..' || /[*?[\]{}!]/.test(rel)) return null;
+    globs.push('!/' + rel.split(path.sep).join('/'), '!/' + (up ? up.split(path.sep).join('/') + '/' : '') + '.ruyi-work-data-rehearsal-*');
+  }
+  return [...new Set(globs)];
+}
+
+async function kimiAcpSearchCanonicalReadPath(rawPath, context, label, requireDirectory, dataInfo, leaveOut) {
   const text = kimiAcpSearchValidateText(rawPath, label, KIMI_ACP_SEARCH_MAX_COMMAND_LENGTH);
   if (text) return text;
   if (!path.isAbsolute(rawPath)) return kimiAcpSearchDeny('path', `${label} must be absolute`);
@@ -372,9 +387,9 @@ async function kimiAcpSearchCanonicalReadPath(rawPath, context, label, requireDi
   if (!stat || (requireDirectory && !stat.isDirectory()) || (!requireDirectory && !stat.isDirectory() && !stat.isFile())) {
     return kimiAcpSearchDeny(requireDirectory ? 'not-directory' : 'not-searchable', `${label} is not searchable`);
   }
-  if (stat.isDirectory() && kimiAcpSearchIsControlPlaneRoot(path.resolve(canonical), dataInfo)) {
-    return kimiAcpSearchDeny('sensitive-root', `${label} would contain Ruyi control-plane data`);
-  }
+  const inside = stat.isDirectory() ? kimiAcpSearchControlPlaneInside(path.resolve(canonical), dataInfo) : [];
+  if (!inside) return kimiAcpSearchDeny('sensitive-root', `${label} is Ruyi control-plane data`);
+  leaveOut.push(...inside);
   return path.resolve(canonical);
 }
 
@@ -561,6 +576,7 @@ function kimiAcpSearchBuildGlobArgs(state) {
   // Keep fixed exclusions after every model-supplied glob. In particular, --glob .git/** must not reopen
   // VCS metadata after the native Kimi shape has been normalized.
   kimiAcpSearchAppendNegativeGlobArgs(out, KIMI_ACP_SEARCH_VCS_GLOBS);
+  for (const glob of state.leaveOut) out.push('--iglob', glob);
   out.push('.');
   return out;
 }
@@ -590,6 +606,7 @@ function kimiAcpSearchBuildGrepArgs(state) {
   if (state.noIgnore) out.push('--no-ignore');
   kimiAcpSearchAppendNegativeGlobArgs(out, KIMI_ACP_SEARCH_SENSITIVE_GLOBS);
   kimiAcpSearchAppendNegativeGlobArgs(out, KIMI_ACP_SEARCH_VCS_GLOBS);
+  for (const glob of state.leaveOut) out.push('--iglob', glob);
   out.push('--', state.pattern, ...state.searchPaths);
   return out;
 }
@@ -615,7 +632,8 @@ async function classifyKimiAcpReadonlySearch(params, context) {
   const rawCwd = params.cwd == null || params.cwd === ''
     ? String(context && context.session && context.session.cwd || context && context.config && context.config.defaultWorkspace || '')
     : params.cwd;
-  const cwd = await kimiAcpSearchCanonicalReadPath(rawCwd, context, 'cwd', true, dataInfo);
+  const leaveOut = [];
+  let cwd = await kimiAcpSearchCanonicalReadPath(rawCwd, context, 'cwd', true, dataInfo, leaveOut);
   if (typeof cwd !== 'string') return cwd;
 
   const args = params.args;
@@ -630,16 +648,22 @@ async function classifyKimiAcpReadonlySearch(params, context) {
   if (!parsed || parsed.ok === false) return parsed || kimiAcpSearchDeny('shape', 'unsupported native search shape');
 
   if (!isGlob) {
+    leaveOut.length = 0;   // Grep reads its search paths, not the working folder
     const canonicalPaths = [];
     for (const rawPath of parsed.searchPaths) {
-      const canonical = await kimiAcpSearchCanonicalReadPath(rawPath, context, 'Grep search path', false, dataInfo);
+      const canonical = await kimiAcpSearchCanonicalReadPath(rawPath, context, 'Grep search path', false, dataInfo, leaveOut);
       if (typeof canonical !== 'string') return canonical;
       canonicalPaths.push(canonical);
     }
     parsed.searchPaths = canonicalPaths;
+    // A folder above the working folder: ripgrep starts there instead. A glob of the model with a path in it would then mean another place.
+    if (leaveOut.length && canonicalPaths.length === 1 && !kimiAcpSearchWithin(canonicalPaths[0], cwd) && !parsed.globs.some(glob => /[\\/]/.test(glob))) cwd = canonicalPaths[0];
   }
+  parsed.leaveOut = leaveOut.length ? kimiAcpSearchLeaveOut(cwd, leaveOut) : [];
+  if (!parsed.leaveOut) return kimiAcpSearchDeny('sensitive-root', 'the folder contains Ruyi control-plane data that cannot be left out');
   return {
     ok: true,
+    ask: parsed.leaveOut.length > 0,   // so wide a search (the home folder: settings of other programs) still asks in the modes that ask
     command,
     args: isGlob ? kimiAcpSearchBuildGlobArgs(parsed) : kimiAcpSearchBuildGrepArgs(parsed),
     cwd,

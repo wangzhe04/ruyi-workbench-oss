@@ -35,6 +35,7 @@ export const TURN_ACTIVITY_CONSUMED = Object.freeze([
   'ask_user',
   'assistant_delta',
   'budget_guard',
+  'commands_off',
   'compact',
   'context_estimate',
   'error',
@@ -297,6 +298,10 @@ export function createTurnActivity({ now = () => Date.now() } = {}) {
 
       case 'failover':
         pushNotice(state, 'failover', 'warn', { to: String(evt.to || ''), ...(evt.scope === 'subagent' ? { from: String(evt.from || ''), scope: 'subagent' } : {}) });
+        break;
+
+      case 'commands_off':
+        pushNotice(state, 'commands_off', 'warn', {});
         break;
 
       case 'resume_recovery':
@@ -593,6 +598,8 @@ export function describeTurnNotice(notice, t) {
       return translate('turnActivity.notice.loopRecovery', { p1: data.tool, p2: data.attempt, p3: data.max });
     case 'failover':
       return data.scope === 'subagent' ? translate('turnActivity.notice.subagentRoute', { p1: data.from, p2: data.to }) : translate('turnActivity.notice.failover', { p1: data.to });
+    case 'commands_off':
+      return translate('turnActivity.notice.commandsOff');
     case 'resume_recovery':
       return translate('turnActivity.notice.resumeRecovery');
     case 'subagent_no_progress':

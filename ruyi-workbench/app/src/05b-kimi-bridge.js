@@ -1630,6 +1630,48 @@ function awaitKimiAcpWithSignal(promise, signal) {
   });
 }
 
+// 「允许执行命令」关着的 Kimi 线程,任何权限档都不跑命令。三道:
+//   · 2.11.0 起 Kimi 认一个环境变量,工具真的被拿掉(kimiToolsOffEnv);那个变量会【顶掉】用户自己在 config.toml 里关掉的工具,所以要一起带上;
+//   · 更早的版本没有办法拿掉。Bash(它自己起的子代理也一样)经 terminal/create 交给如意来跑:在那里拒,全自动档也一样;
+//   · 会先来问的档位在问的那一步就拒,不拿一个本来就关着的东西去问人。
+const kimiAccTool = title => (title.startsWith(`mcp__${DESKTOP_MCP_SERVER_ID}__`) ? title.slice(DESKTOP_MCP_SERVER_ID.length + 7) : '');
+// {} = nothing to add: every switch is on, or the user's own list cannot be read for certain, and then theirs must stay as it is.
+async function kimiToolsOffEnv(config, session, env = process.env) {
+  const off = [...(config.allowCommandTools === false ? ['Bash'] : []),
+    ...accPolicyHiddenToolNames(config, sessionDesktopToolsOf(session)).map(name => `mcp__${DESKTOP_MCP_SERVER_ID}__${name}`)];
+  if (!off.length) return {};
+  const names = text => text.split(',').map(name => name.trim()).filter(Boolean);
+  let own = names(String(env.KIMI_CODE_TOOLS_DISABLED || ''));
+  if (!own.length) {
+    try { own = tomlToolsDisabled(await fsp.readFile(path.join(kimiCodeHome(), 'config.toml'), 'utf8')); }
+    catch (error) { if (error?.code !== 'ENOENT') return {}; }
+  }
+  // Kimi splits the variable at every comma, also inside mcp__x__{a,b}: such a list can only stay in the file.
+  return own && !own.some(name => name.includes(',')) ? { KIMI_CODE_TOOLS_DISABLED: [...new Set([...own, ...off])].join(',') } : {};
+}
+// The settings of this moment count, not those of the start of the turn.
+async function kimiSwitchedOff(title, context) {
+  const config = await readConfig().catch(() => context.config), tool = kimiAccTool(title);
+  if (tool) return toolDisabledByPolicy(title, config, sessionDesktopToolsOf(context.session), { serverId: DESKTOP_MCP_SERVER_ID, toolName: tool });
+  return title === 'Bash' && config.allowCommandTools === false ? 'allowCommandTools=false' : '';
+}
+// What the model and the tool card read. The line above the thread comes once per turn.
+function kimiRefusal(title, reason, context, toolCallId = '') {
+  const said = title === 'Bash' ? kimiCommandRefusedText(context.config) : toolDisabledResult(title, reason).error;
+  if (toolCallId) (context.reg.kimiRefused ||= new Map()).set(toolCallId, said);
+  if (title === 'Bash' && !context.reg.kimiCommandsOffTold) { context.reg.kimiCommandsOffTold = true; context.onEvent({ type: 'commands_off', agentCliType: 'kimi' }); }
+  return said;
+}
+async function refuseKimiPermission(params, context) {
+  if (kimiAcpQuestionKind(params) !== 'permission') return null;
+  const toolCall = kimiAcpPermissionToolCall(params, context), asked = String(toolCall.title || '').trim();
+  const title = /^bash$/i.test(asked) || String(toolCall.kind || '').toLowerCase() === 'execute' ? 'Bash' : asked;
+  const reason = await kimiSwitchedOff(title, context);
+  if (!reason) return null;
+  kimiRefusal(title, reason, context, String(toolCall.toolCallId || ''));
+  const reject = (params.options || []).find(option => String(option?.kind || '').startsWith('reject') || option?.optionId === 'reject');
+  return { outcome: reject ? { outcome: 'selected', optionId: reject.optionId } : { outcome: 'cancelled' } };
+}
 async function handleKimiAcpTerminalCreate(params, context, requestMeta) {
   kimiAcpAssertSession(params, context);
   let command = String(params && params.command || '');
@@ -1644,7 +1686,7 @@ async function handleKimiAcpTerminalCreate(params, context, requestMeta) {
   }
   let cwd = params && params.cwd ? String(params.cwd) : String(context.session.cwd || context.config.defaultWorkspace || os.homedir());
   if (!path.isAbsolute(cwd)) throw kimiAcpRequestError(-32602, 'terminal cwd must be an absolute path');
-  let readonlySearch = null;
+  let readonlySearch = null, searchRefused = '';
   if (typeof classifyKimiAcpReadonlySearch === 'function') {
     let classified;
     try {
@@ -1664,7 +1706,8 @@ async function handleKimiAcpTerminalCreate(params, context, requestMeta) {
     } else if (classified && classified.reason
       && (command === 'rg' || command.toLowerCase() === 'rg'
         || (path.isAbsolute(command) && path.basename(command).toLowerCase() === (process.platform === 'win32' ? 'rg.exe' : 'rg')))) {
-      context.onEvent({ type: 'stderr', text: `[Kimi ACP 搜索策略] ${redact(String(classified.reason))}` });
+      searchRefused = redact(String(classified.reason));
+      context.onEvent({ type: 'stderr', text: `[Kimi ACP 搜索策略] ${searchRefused}` });
     }
   }
   const stat = await fsp.stat(cwd).catch(() => null);
@@ -1675,13 +1718,20 @@ async function handleKimiAcpTerminalCreate(params, context, requestMeta) {
   if (!execGuard.ok) throw kimiAcpRequestError(-32000, execGuard.error);
   const shellCommand = args.length === 2 && args[0] === '-c' ? args[1] : [command, ...args].join(' ');
   const nativeBashWrapper = kimiAcpNativeBashWrapperCandidate({ command, args, cwd, env: params && params.env }, context);
-  if (!readonlySearch) {
+  if (!readonlySearch || readonlySearch.ask) {
+    // Only a command of the model is one: a search that Ruyi cannot check, or the git that Kimi starts for itself, is refused with its own words.
+    const refuseWhenOff = async () => {
+      const off = !readonlySearch && await kimiSwitchedOff('Bash', context);
+      if (off) throw kimiAcpRequestError(-32000, searchRefused ? `Ruyi did not run this search: ${searchRefused}` : args[0] === '-c' && args.length === 2 ? kimiRefusal('Bash', off, context) : kimiCommandRefusedText(context.config));
+    };
+    await refuseWhenOff();
     await awaitKimiAcpWithSignal(
       ensureKimiAcpOperationPermission(context, 'terminal', {
         command: shellCommand, cwd, ...(nativeBashWrapper ? { __kimiAcpNativeBashWrapper: nativeBashWrapper } : {}),
       }),
       requestMeta && requestMeta.signal,
     );
+    await refuseWhenOff();   // the question may have been open for an hour
   }
   let env;
   if (readonlySearch) {
@@ -2328,6 +2378,7 @@ async function runKimiAcpTurnPrepared(context) {
   else for (const key of ['WCW_SESSION_ID', 'WCW_PORT', 'WCW_HOST', 'WCW_TOKEN', 'RUYI_INTERNAL_MCP_CAP', 'RUYI_INTERNAL_MCP_PORT']) delete env[key];
   const spawn = prepareKimiAcpSpawn(claude, { cwd: workingDir, env });
   if (spawn.kimiAcpCompat) env.RUYI_KIMI_ACP_COMPAT = '1';
+  Object.assign(env, await kimiToolsOffEnv(config, session));
   const cwdWarn = cwdWarning(workingDir);
   const state = {
     assistantText: '', gapAfterTools: createToolGap(), thinkingText: '', usage: null, model: String(session.claudeSessionModel || ''),
@@ -2393,9 +2444,8 @@ async function runKimiAcpTurnPrepared(context) {
         if (kimiAcpSuccessfulEnterPlanMode(record, update)) contextResetKimiAcpPlanApproval(reg);
         const terminalId = kimiAcpTerminalRef(update.rawOutput) || kimiAcpTerminalRef(update.content);
         const terminalResult = terminalId ? kimiAcpTerminalDisplayResult(reg, terminalId) : null;
-        record.result = terminalResult != null
-          ? terminalResult
-          : (update.rawOutput !== undefined ? update.rawOutput : kimiAcpContentText(update.content));
+        record.result = terminalResult ?? reg?.kimiRefused?.get(id)
+          ?? (update.rawOutput !== undefined ? update.rawOutput : kimiAcpContentText(update.content));
         onEvent({ type: 'tool_result', id, content: record.result, isError: status === 'failed' });
         if (status === 'completed') RuyiHyperLink.overheard([record.nativeName, record.name], record.input, record.result, { session, config, workingDir });
       }
@@ -2621,7 +2671,7 @@ async function runKimiAcpTurnPrepared(context) {
         }
         const scoped = reverseRequestContext(requestMeta);
         try {
-          if (method === 'session/request_permission') return await handleKimiAcpPermissionRequest(params, scoped.context);
+          if (method === 'session/request_permission') return await refuseKimiPermission(params, scoped.context) || await handleKimiAcpPermissionRequest(params, scoped.context);
           if (method === 'fs/read_text_file' || method === 'fs/write_text_file') return await handleKimiAcpFsRequest(method, params, scoped.context);
           if (method.startsWith('terminal/')) return await handleKimiAcpTerminalRequest(method, params, scoped.context, requestMeta);
           if (method === 'elicitation/create') return await handleKimiAcpElicitation(params, scoped.context, requestMeta);

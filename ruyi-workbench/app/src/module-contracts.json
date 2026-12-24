@@ -577,6 +577,9 @@
         "buildUserEnvelope",
         "bundledNodeExe",
         "classifyAgentMcpCandidate",
+        "claudeDesktopEntryFile",
+        "claudeDesktopEntryGap",
+        "claudeDesktopEntryStored",
         "claudeInstallCandidates",
         "claudeMcpSyncAsked",
         "claudeMcpSyncChains",
@@ -710,6 +713,8 @@
         "resolveClaudeLauncher",
         "resolveClaudeLauncherAsync",
         "resolveKimiNpmEntry",
+        "restoreClaudeDesktopEntry",
+        "rewriteClaudeDesktopEntry",
         "runWithProvisionalCliPaths",
         "safeSessionId",
         "sameMcpEntry",
@@ -739,6 +744,7 @@
         "tokenOk",
         "waitForBootCliPathProbes",
         "withCredentialWriteLock",
+        "writeClaudeDesktopEntry",
         "writeConfig",
         "writeConfigAtomic",
         "writeDesktopPythonDiskEntry",
@@ -4089,6 +4095,7 @@
         "_parseTomlMcpServers",
         "_tomlDepth",
         "_tomlKeyPath",
+        "_tomlRows",
         "_tomlScan",
         "_tomlSplitTop",
         "_tomlStripComment",
@@ -4280,6 +4287,7 @@
         "subscribeActiveChildEvents",
         "tailLinesFromBuffer",
         "threadResourceInstruction",
+        "tomlToolsDisabled",
         "toolboxComponentsDir",
         "toolboxMcpEntry",
         "turnOutcomePending",
@@ -8160,6 +8168,7 @@
         "handleKimiAcpTerminalRequest",
         "isKimiAcpPlanFilePath",
         "killKimiAcpTerminal",
+        "kimiAccTool",
         "kimiAcpActivatedActualConfigValue",
         "kimiAcpActualConfigValue",
         "kimiAcpApplyPlan",
@@ -8236,9 +8245,12 @@
         "kimiContextWindow",
         "kimiHttp",
         "kimiHttpControllers",
+        "kimiRefusal",
         "kimiServerClosing",
         "kimiSessionStatus",
         "kimiStatusFingerprint",
+        "kimiSwitchedOff",
+        "kimiToolsOffEnv",
         "kimiUsageFromStatus",
         "kimiWireFile",
         "kimiWireLoopEvent",
@@ -8252,6 +8264,7 @@
         "parseKimiWireCompaction",
         "prepareKimiAcpSpawn",
         "readKimiWireRuntime",
+        "refuseKimiPermission",
         "rememberKimiAcpTerminal",
         "replaceSessionObject",
         "resolveKimiAcpPlanFilePath",
@@ -8585,6 +8598,13 @@
           ]
         },
         {
+          "provider": "02d-session-overrides.js",
+          "symbol": "sessionDesktopToolsOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "03-bridge-guard.js",
           "symbol": "buildAttachmentPrompt",
           "kinds": [
@@ -8776,6 +8796,13 @@
           ]
         },
         {
+          "provider": "04-permission-runtime.js",
+          "symbol": "tomlToolsDisabled",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "04m-question-form.js",
           "symbol": "QuestionForm",
           "kinds": [
@@ -8807,6 +8834,13 @@
         },
         {
           "provider": "06-provider-engine.js",
+          "symbol": "kimiCommandRefusedText",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
           "symbol": "softwareEngineeringTaskProfile",
           "kinds": [
             "call"
@@ -8821,7 +8855,35 @@
         },
         {
           "provider": "07-autonomy.js",
+          "symbol": "accPolicyHiddenToolNames",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "DESKTOP_MCP_SERVER_ID",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
           "symbol": "requestNativePermission",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "toolDisabledByPolicy",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "toolDisabledResult",
           "kinds": [
             "call"
           ]
@@ -8894,13 +8956,14 @@
         "kimiAcpSearchBuildGrepArgs",
         "kimiAcpSearchCanonicalReadPath",
         "kimiAcpSearchCanonicalRoot",
+        "kimiAcpSearchControlPlaneInside",
         "kimiAcpSearchDataRootInfo",
         "kimiAcpSearchDeniedRoots",
         "kimiAcpSearchDeny",
-        "kimiAcpSearchIsControlPlaneRoot",
         "kimiAcpSearchIsObject",
         "kimiAcpSearchIsRgName",
         "kimiAcpSearchKimiCacheRg",
+        "kimiAcpSearchLeaveOut",
         "kimiAcpSearchNegativeGlob",
         "kimiAcpSearchNormalizeInputEnv",
         "kimiAcpSearchParseBoundedInteger",
@@ -8928,9 +8991,31 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "DataBackupHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "dataRoot",
           "kinds": [
             "call",
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "dataRootAliases",
+          "kinds": [
+            "call",
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "fs",
+          "kinds": [
             "read"
           ]
         },
@@ -9166,6 +9251,7 @@
         "getCapabilities",
         "invalidateCapabilityCache",
         "isLongToolTask",
+        "kimiCommandRefusedText",
         "listPlaybooksNonBlocking",
         "listPlaybooksWithAvailability",
         "loadAllPlaybooks",
@@ -25940,6 +26026,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "claudeDesktopEntryGap",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "generateMcpConfig",
           "kinds": [
             "call"
@@ -25962,6 +26055,13 @@
         {
           "provider": "01-config.js",
           "symbol": "readJsonBody",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "rewriteClaudeDesktopEntry",
           "kinds": [
             "call"
           ]

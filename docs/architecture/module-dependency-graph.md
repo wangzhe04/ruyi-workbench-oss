@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 193 | 5783 | 5569 | 1246 | 74 | 0 | 1 |
+| 193 | 5798 | 5581 | 1247 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -28,7 +28,7 @@
 | 10 | `01h-privacy-core.js` | foundation | 1 | 1 | 1 |
 | 11 | `01m-privacy-regex.js` | foundation | 1 | 1 | 1 |
 | 12 | `01j-local-crypto.js` | foundation | 1 | 0 | 0 |
-| 13 | `01-config.js` | foundation | 232 | 81 | 14 |
+| 13 | `01-config.js` | foundation | 238 | 81 | 14 |
 | 14 | `01k-credential-vault.js` | foundation | 1 | 8 | 4 |
 | 15 | `01l-credential-recovery.js` | foundation | 2 | 13 | 3 |
 | 16 | `01n-work-data-crypto.js` | foundation | 1 | 1 | 1 |
@@ -68,7 +68,7 @@
 | 50 | `03c-model-dispatch-context.js` | foundation | 1 | 0 | 0 |
 | 51 | `04l-mcp-protocol.js` | foundation | 1 | 0 | 0 |
 | 52 | `04m-question-form.js` | foundation | 1 | 0 | 0 |
-| 53 | `04-permission-runtime.js` | foundation | 256 | 72 | 17 |
+| 53 | `04-permission-runtime.js` | foundation | 258 | 72 | 17 |
 | 54 | `04-desktop-shell.js` | foundation | 1 | 13 | 4 |
 | 55 | `04f-toolbox-services.js` | foundation | 40 | 25 | 5 |
 | 56 | `04h-provider-http.js` | foundation | 22 | 2 | 2 |
@@ -107,10 +107,10 @@
 | 89 | `04kb-motion-module.js` | unclassified | 1 | 17 | 12 |
 | 90 | `04kc-media-modules.js` | unclassified | 0 | 5 | 4 |
 | 91 | `05-claude-engine.js` | engine | 87 | 156 | 27 |
-| 92 | `05b-kimi-bridge.js` | engine | 133 | 85 | 18 |
-| 93 | `05c-kimi-search-policy.js` | engine | 42 | 11 | 2 |
+| 92 | `05b-kimi-bridge.js` | engine | 138 | 92 | 19 |
+| 93 | `05c-kimi-search-policy.js` | engine | 43 | 14 | 2 |
 | 94 | `05d-kimi-prompt-parts.js` | engine | 15 | 4 | 2 |
-| 95 | `06-provider-engine.js` | engine | 180 | 88 | 20 |
+| 95 | `06-provider-engine.js` | engine | 181 | 88 | 20 |
 | 96 | `06b-prompt-registry.js` | engine | 10 | 1 | 1 |
 | 97 | `06c-agent-loop-hooks.js` | engine | 1 | 3 | 2 |
 | 98 | `06h-retrieval-index.js` | engine | 12 | 0 | 0 |
@@ -149,7 +149,7 @@
 | 131 | `13f-native-tool-schemas.js` | transport | 5 | 1 | 1 |
 | 132 | `13-http-router.js` | transport | 80 | 297 | 40 |
 | 133 | `13bq-hyperlink-page.js` | unclassified | 2 | 16 | 6 |
-| 134 | `13b-api-domain-routes.js` | transport | 44 | 74 | 13 |
+| 134 | `13b-api-domain-routes.js` | transport | 44 | 76 | 13 |
 | 135 | `13c-overlay-routes.js` | transport | 12 | 15 | 4 |
 | 136 | `13d-core-domain-routes.js` | transport | 45 | 149 | 15 |
 | 137 | `13e-pretender-index.js` | transport | 61 | 44 | 9 |
@@ -498,19 +498,20 @@
 | `05b-kimi-bridge.js` | `01d-win-cmdline.js` | backward | `launchOptions` |
 | `05b-kimi-bridge.js` | `02-session-store.js` | backward | `captureWorkspaceTurnBaseline`, `loadSession`, `mutateSession`, `normalizeTodoItems`, `saveSession`, `watchTurnFiles`, `wordsWereNotRead`, `wordsWereRead` |
 | `05b-kimi-bridge.js` | `02c-turn-segments.js` | backward | `createToolGap` |
+| `05b-kimi-bridge.js` | `02d-session-overrides.js` | backward | `sessionDesktopToolsOf` |
 | `05b-kimi-bridge.js` | `03-bridge-guard.js` | backward | `buildAttachmentPrompt`, `cliWriteTarget`, `cwdWarning`, `fileAllowedRoots`, `gitBashPathToWindows`, `guardFileToolPath`, `guardWorkspaceExecute`, `normalizeCwd`, `openWebAddress`, `pathWithinRoot`, `realpathForContainment`, `workspaceWriteRoots` |
 | `05b-kimi-bridge.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
-| `05b-kimi-bridge.js` | `04-permission-runtime.js` | backward | `activeChildren`, `assertSessionExecutionOwner`, `clearPendingPermissions`, `clearPendingPlans`, `clearPendingQuestions`, `hasPendingPermissionForSession`, `killChildTree`, `logEvent`, `permissionWaitMs`, `redact`, `registerSessionExecutionChild`, `requestUserQuestion`, `runAutomaticInterventionDecision`, `stopSession` |
+| `05b-kimi-bridge.js` | `04-permission-runtime.js` | backward | `activeChildren`, `assertSessionExecutionOwner`, `clearPendingPermissions`, `clearPendingPlans`, `clearPendingQuestions`, `hasPendingPermissionForSession`, `killChildTree`, `logEvent`, `permissionWaitMs`, `redact`, `registerSessionExecutionChild`, `requestUserQuestion`, `runAutomaticInterventionDecision`, `stopSession`, `tomlToolsDisabled` |
 | `05b-kimi-bridge.js` | `04m-question-form.js` | backward | `QuestionForm` |
 | `05b-kimi-bridge.js` | `05c-kimi-search-policy.js` | forward | `KIMI_ACP_SEARCH_BLOCKED_ENV_RE`, `classifyKimiAcpReadonlySearch` |
 | `05b-kimi-bridge.js` | `05d-kimi-prompt-parts.js` | forward | `buildKimiAcpPromptParts` |
-| `05b-kimi-bridge.js` | `06-provider-engine.js` | forward | `softwareEngineeringTaskProfile` |
+| `05b-kimi-bridge.js` | `06-provider-engine.js` | forward | `kimiCommandRefusedText`, `softwareEngineeringTaskProfile` |
 | `05b-kimi-bridge.js` | `06c-agent-loop-hooks.js` | forward | `AgentLoopHooks` |
-| `05b-kimi-bridge.js` | `07-autonomy.js` | forward | `requestNativePermission` |
+| `05b-kimi-bridge.js` | `07-autonomy.js` | forward | `DESKTOP_MCP_SERVER_ID`, `accPolicyHiddenToolNames`, `requestNativePermission`, `toolDisabledByPolicy`, `toolDisabledResult` |
 | `05b-kimi-bridge.js` | `10-context-governance.js` | forward | `agentConversationContextMeta`, `lastSessionContextTokens`, `runAgentExternalCompact`, `upsertCompactMarker` |
 | `05b-kimi-bridge.js` | `12-tool-dispatch.js` | forward | `toolCall` |
 | `05b-kimi-bridge.js` | `13-http-router.js` | forward | `discoverKimiModels` |
-| `05c-kimi-search-policy.js` | `00-boot.js` | backward | `WorkDataRootHooks`, `appRoot`, `dataRoot`, `fsp`, `os`, `path` |
+| `05c-kimi-search-policy.js` | `00-boot.js` | backward | `DataBackupHooks`, `WorkDataRootHooks`, `appRoot`, `dataRoot`, `dataRootAliases`, `fs`, `fsp`, `os`, `path` |
 | `05c-kimi-search-policy.js` | `03-bridge-guard.js` | backward | `fileAllowedRoots`, `guardFileToolPath`, `isSensitiveDataPath`, `pathWithinRoot`, `realpathForContainment` |
 | `05d-kimi-prompt-parts.js` | `00-boot.js` | backward | `fsp`, `path` |
 | `05d-kimi-prompt-parts.js` | `03-bridge-guard.js` | backward | `guardFileToolPath`, `realpathForContainment` |
@@ -1057,7 +1058,7 @@
 | `13ax-work-data-attachment-upload.js` | `04-permission-runtime.js` | backward | `sanitizeFsSegmentName` |
 | `13b-api-domain-routes.js` | `00-boot.js` | backward | `ASR_MAX_BODY_BYTES`, `CheckpointDiffReviews`, `MediaImageHooks`, `MigrationHooks`, `RuyiHyperLink`, `URL`, `apiFailure`, `apiSessionIdInvalid`, `appendUsageLedger`, `computeProviderCost`, `crypto`, `fsp`, `json`, `nowIso`, `os`, `path`, `paths`, `safeJsonParse` |
 | `13b-api-domain-routes.js` | `00b-ruyi-names.js` | backward | `isToolboxServerId` |
-| `13b-api-domain-routes.js` | `01-config.js` | backward | `buildUserEnvelope`, `generateMcpConfig`, `mutateConfig`, `readConfig`, `readJsonBody`, `safeSessionId`, `send`, `writeToChild` |
+| `13b-api-domain-routes.js` | `01-config.js` | backward | `buildUserEnvelope`, `claudeDesktopEntryGap`, `generateMcpConfig`, `mutateConfig`, `readConfig`, `readJsonBody`, `rewriteClaudeDesktopEntry`, `safeSessionId`, `send`, `writeToChild` |
 | `13b-api-domain-routes.js` | `02-session-store.js` | backward | `bumpMissionChangeSeq`, `journalRevertLogRecord`, `journalRollback`, `mutateSession`, `rewindSession`, `saveSession` |
 | `13b-api-domain-routes.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
 | `13b-api-domain-routes.js` | `04-permission-runtime.js` | backward | `MCP_COMPAT_MATRIX`, `ToolboxHooks`, `activeChildren`, `buildMcpConnectorInventory`, `collectBridgedTools`, `getBridgedClient`, `hasPendingQuestionForSession`, `invalidateMcpRuntime`, `logEvent`, `mutateMcpConnector`, `probeMcpConnector`, `redact`, `resolveBridge`, `resolveExternalMcpServers`, `sanitizeFsSegmentName`, `scanMcpSources` |

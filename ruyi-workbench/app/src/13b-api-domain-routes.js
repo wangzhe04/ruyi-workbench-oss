@@ -215,6 +215,15 @@ async function handleMcpApiRoutes(req, res, pathname) {
     if (!r.ok) return send(res, json({ ok: false, error: r.error }, r.status));
     return send(res, json({ ok: true, id, removed: true, ...(r.warning ? { warning: r.warning } : {}) }));
   }
+  // GET: which tools the component entry of Claude Code lacks (01 claudeDesktopEntryGap). POST: write it again, only on the user's click.
+  if (req.method === 'GET' && pathname === '/api/mcp/claude-component') {
+    return send(res, json({ ok: true, missing: (await claudeDesktopEntryGap(await readConfig()))?.missing || [] }));
+  }
+  if (req.method === 'POST' && pathname === '/api/mcp/claude-component') {
+    const { failed, written = false } = await rewriteClaudeDesktopEntry();
+    logEvent({ kind: 'claude_component_entry', result: failed || (written ? 'written' : 'nothing') });
+    return send(res, failed ? apiFailure(failed, {}, 'the component entry of Claude Code was not written', 502) : json({ ok: true, written }));
+  }
   return false;
 }
 
