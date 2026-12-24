@@ -140,17 +140,17 @@ async function handleMcpApiRoutes(req, res, pathname) {
         // 解析期 unsupported 标记(如远程缺 url)仍跳过。
         if (raw && raw.unsupported) { skipped.push({ id: String(raw && raw.id || ''), reason: String(raw.unsupported) }); continue; }
         const srv = sanitizeExternalMcpServer(raw); // 复用 import-folder 同款清洗(stdio:需 id+command;远程:需 id+http(s) url)
-        if (!srv) { skipped.push({ id: String(raw && raw.id || ''), reason: '无效条目(缺 id/command/url)' }); continue; }
-        if (added.includes(srv.id) || updated.includes(srv.id)) { skipped.push({ id: srv.id, reason: '同一个 id 在这次导入里出现了两次,只用了前面那一条' }); continue; }
+        if (!srv) { skipped.push({ id: String(raw && raw.id || ''), code: 'mcp.manifest_invalid', reason: '无效条目(缺 id/command/url)' }); continue; }
+        if (added.includes(srv.id) || updated.includes(srv.id)) { skipped.push({ id: srv.id, code: 'mcp.named_twice', reason: '同一个 id 在这次导入里出现了两次,只用了前面那一条' }); continue; }
         const idx = list.findIndex(s => s && s.id === srv.id);
         if (idx >= 0) {
           const { next, same, confirm, question } = mcpFolderReplacement(list[idx], srv, srv.cwd);
           if (!same && !(Object.hasOwn(agreed, srv.id) && agreed[srv.id] === confirm)) return { abort: { ...question, confirm } };
           list[idx] = next; updated.push(srv.id);
         }
-        else if (isToolboxServerId(srv.id)) skipped.push({ id: srv.id, reason: 'toolbox- 开头的 id 留给扩展组件，请换一个 id' });
+        else if (isToolboxServerId(srv.id)) skipped.push({ id: srv.id, code: 'mcp.id_reserved', reason: 'toolbox- 开头的 id 留给扩展组件，请换一个 id' });
         else {
-          if (list.length >= 10) { skipped.push({ id: srv.id, reason: '外部 MCP 数量已达上限(10)' }); continue; }
+          if (list.length >= 10) { skipped.push({ id: srv.id, code: 'mcp.too_many', reason: '外部 MCP 数量已达上限(10)' }); continue; }
           list.push(srv); added.push(srv.id);
         }
       }
@@ -193,7 +193,7 @@ async function handleMcpApiRoutes(req, res, pathname) {
     if (!id) return send(res, json({ ok: false, error: 'id is required' }, 400));
     const config = await readConfig();
     const entry = resolveExternalMcpServers(config).find(e => e.id === id);
-    if (!entry) return send(res, json({ ok: false, error: '连接器不在当前启用清单内(可能已禁用或未配置): ' + id }, 404));
+    if (!entry) return send(res, apiFailure('mcp.connector_off', { id }, '连接器不在当前启用清单内(可能已禁用或未配置): ' + id, 404));
     const health = await probeMcpConnector(entry, { timeoutMs: Math.max(2000, Number(body.timeoutMs) || 10000) });
     logEvent({ kind: 'mcp_connector_probe', id, status: health.status, category: health.category || null });
     return send(res, json({ ok: true, health }));

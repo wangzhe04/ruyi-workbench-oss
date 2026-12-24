@@ -23927,6 +23927,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "LEGACY_API_ERROR_CODES",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "lstatOrNull",
           "kinds": [
             "call"
@@ -32619,6 +32626,7 @@
         "STEWARD_DEBOUNCE_MS",
         "STEWARD_DECIDE_LABELS",
         "STEWARD_DIGEST_KIND_TEXT",
+        "STEWARD_FAILED_EN",
         "STEWARD_INBOX_DELIVERABLE_CHARS",
         "STEWARD_INBOX_EVENTS_PER_TURN",
         "STEWARD_INBOX_EVENT_CHARS",
@@ -33942,6 +33950,13 @@
         {
           "provider": "13m-steward-runner-base.js",
           "symbol": "STEWARD_CONTINUE_PROMPT",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13m-steward-runner-base.js",
+          "symbol": "STEWARD_FAILED_EN",
           "kinds": [
             "read"
           ]

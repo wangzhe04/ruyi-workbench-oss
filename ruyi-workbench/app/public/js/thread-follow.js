@@ -141,13 +141,14 @@ export function createThreadFollow({ state, activeTurns, draw, mount, render, sy
   return Object.freeze({ look: follower.look, leave: () => Boolean(follower.leave()), pending: id => follower.following(id) && !activeTurns.has(id) });
 }
 
-const TAIL_CHARS = 4000;
+const TAIL_CHARS = 4000, NAME_STAYS_MS = 500;
 // tell({ sessionId, text, tool, updatedAt }): what the turn says at this moment. The words of one stretch, that is
-// since the last tool; a tool that works names itself, and the words before it stay until new ones come.
+// since the last tool; a tool that works names itself, and the words before it stay until new ones come. Most tools take a few
+// milliseconds, less than is collected here before it is told: the name of one that has just ended stays for a moment.
 export function createTailFollow({ open, unseen, tell, refresh, lines, documentRef = globalThis.document, later = setTimeout } = {}) {
   function reader(id, current) {
     const tail = { sessionId: id, text: '', tool: '', updatedAt: '' };
-    let fresh = false, waits = false, caught = false;
+    let fresh = false, waits = false, caught = false, uses = 0;
     const say = () => { if (!caught || waits) return; waits = true; later(() => { waits = false; if (current()) tell({ ...tail }); }, 50); };
     return {
       head() {},
@@ -156,8 +157,9 @@ export function createTailFollow({ open, unseen, tell, refresh, lines, documentR
         let event; try { event = JSON.parse(line); } catch { return; }
         if (event.subagentId) return;
         if (event.type === 'assistant_delta') { tail.text = ((fresh ? '' : tail.text) + (event.text || '')).slice(-TAIL_CHARS); fresh = false; tail.tool = ''; }
-        else if (event.type === 'tool_use') { fresh = true; tail.tool = String(event.name || ''); }
-        else if (event.type === 'tool_result') tail.tool = '';
+        else if (event.type === 'tool_use') { fresh = true; uses += 1; tail.tool = String(event.name || ''); }
+        else if (event.type === 'tool_result' && !caught) tail.tool = '';
+        else if (event.type === 'tool_result') { const ended = uses; later(() => { if (uses === ended && tail.tool) { tail.tool = ''; say(); } }, NAME_STAYS_MS); }
         else if (event.type !== 'thinking_delta') return;
         tail.updatedAt = event.ts || new Date().toISOString();
         say();

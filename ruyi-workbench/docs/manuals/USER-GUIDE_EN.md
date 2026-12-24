@@ -148,8 +148,12 @@ renamed.
 
 ### Summarize PDFs or run OCR
 
-Ruyi can extract text from PDFs and write a Markdown summary. For scans or image-based PDFs, enable desktop control
-through Settings; if it is unavailable, Ruyi reports that fact instead of claiming success.
+Ruyi can extract text from PDFs and write a Markdown summary. The optional component **Scan text** reads the
+printed text in scanned PDFs, scans and photos, on your own PC. On our drawn test pages it read figures far more
+accurately than the recognition built into Windows; it has not been measured on real scans. Without it, pictures go through desktop control, which you enable in
+Settings, and scanned PDFs through a model that can see. If neither is available, Ruyi says so instead of claiming
+success. Handwriting cannot be read, and tables come as lines of text, without cells. Places marked `[?]` are uncertain, and others can be wrong too:
+**compare figures and names with the original**.
 
 ### Draft a report or export a PDF
 
@@ -250,7 +254,7 @@ governed by permissions rather than manual runners. Connector management lives i
 integrations → Integrations and MCP; diagnostics, storage, metrics, and raw logs live in Settings → System →
 Diagnostics.
 
-The right tool panel can be closed and reopened; its category tabs remain at the top while long content scrolls. Optional ruyi-toolbox components are managed separately under **Settings → Tools & integrations → Add-on components**.
+The right tool panel can be closed and reopened; its category tabs remain at the top while long content scrolls. Optional components such as local speech recognition, long recordings to text and text from scans are installed with the Ruyi component manager: download it from the [ruyi-toolbox releases](https://github.com/wangzhe04/ruyi-toolbox/releases), extract the whole archive, double-click `组件管理器.cmd`, then reopen Ruyi. **Settings → Tools & integrations → Add-on components** shows what is installed and turns components off.
 
 ### Composer
 

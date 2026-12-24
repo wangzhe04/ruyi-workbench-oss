@@ -502,6 +502,47 @@ const LEGACY_API_ERROR_CODES = new Map([
   ['rewind_superseded', 'session.rewind_superseded'],
   ['session.rewound_during_write', 'session.rewound_during_write'],
   ['session.history_changed_during_compact', 'session.history_changed_during_compact'],
+  // 只有中文的那些句子:给稳定码,页面才能用自己的语言说(文案在 locales 的 error.code.*)。message 原样保留。
+  // 登记的是界面上按得出来的;只有命令行、接口调用才碰得到的不收。带变量的句子在路由里直接用 apiFailure。
+  ['回合进行中，请先停止或等待完成', 'thread.turn_running'],
+  ['回合进行中,请先停止', 'thread.turn_running'],
+  ['班组 Run 进行中,请先停止', 'agent_run.still_running'],
+  ['请先等待当前运行结束', 'agent_run.still_running'],
+  ['运行中的工作流不能删除', 'agent_run.delete_running'],
+  ['运行已结束;可在新运行中执行该任务', 'agent_run.already_ended'],
+  ['提案不存在', 'agent_run.proposal_gone'],
+  ['运行已结束或提案已处理', 'agent_run.proposal_handled'],
+  ['当前没有进行中的回合', 'steer.not_in_queue'],
+  ['队列为空', 'steer.not_in_queue'],
+  ['未找到该插话内容', 'steer.not_in_queue'],
+  ['Claude 引擎的插话已即时注入,无法撤回', 'steer.cannot_take_back'],
+  ['cwd 不在允许的工作区内', 'workspace.not_allowed'],
+  ['文件不存在', 'file.missing'],
+  ['当前文件不存在', 'file.missing'],
+  ['文件已删除，请使用 Diff 查看删除前内容', 'editor.file_deleted'],
+  ['不是支持的代码/文本文件', 'editor.not_text'],
+  ['该路径属于应用内部数据(配置/会话/记忆等),已禁止预览', 'file.internal_data'],
+  ['无法打开资源管理器(系统未提供 PowerShell/Explorer)', 'file.explorer_failed'],
+  ['无法确定此链接所属的工作目录', 'file.link_folder_unknown'],
+  ['请提供文件夹的绝对路径', 'mcp.folder_invalid'],
+  ['该文件夹缺少有效的 ruyi-mcp.json 清单', 'mcp.manifest_missing'],
+  ['清单无效:至少需要 id 与 command 两个字段', 'mcp.manifest_invalid'],
+  ['toolbox- 开头的 id 留给扩展组件，请在清单里换一个 id', 'mcp.id_reserved'],
+  ['外部 MCP 数量已达上限(最多 10 个),请先移除一个再导入', 'mcp.too_many'],
+  ['没有可导入的条目', 'mcp.nothing_to_import'],
+  ['请提供 overlay zip 包的绝对路径', 'overlay.zip_invalid'],
+  ['zip 包不存在或不是 .zip 文件', 'overlay.zip_invalid'],
+  ['解压后未找到 overlay 包(缺 payload/update-manifest.json)', 'overlay.not_a_package'],
+  ['解压后未找到 overlay 包', 'overlay.not_a_package'],
+  ['PS1 调用失败', 'overlay.tool_failed'],
+  ['无效工作流：需要唯一 id 和标题；节点 id 不重复、任务非空，依赖只能指向其它已有节点', 'agent_workflow.invalid'],
+  ['无效的 playbook(缺 id/title/promptTemplate)', 'playbook.incomplete'],
+  ['未检测到 Kimi Code CLI', 'kimi.cli_missing'],
+  ['读取 Kimi Code 模型列表超时', 'kimi.models_unreadable'],
+  ['Kimi Code 返回了无法识别的模型列表', 'kimi.models_unreadable'],
+  ['Kimi 原生会话尚未建立', 'kimi.no_session'],
+  ['Kimi 原生会话尚未建立，暂无可压缩上下文', 'kimi.no_session'],
+  ['Claude 默认压缩请使用原生 /compact；或先选择通用压缩模型', 'claude.compact_native'],
 ]);
 
 // Keep the legacy message as an optional diagnostic while ensuring every HTTP error has a stable,
@@ -74919,6 +74960,7 @@ function bridgedCallTierFloor(unprefixedName, args) {
 // (登记发现写的,见 04 buildBridgedCatalog),不认工具名:别的服务器报同名工具,仍按未知工具落 exec。
 const TOOLBOX_TOOL_TIERS = Object.freeze({
   kimodo: new Map([['motion_plan', 'read'], ['motion_guide', 'read']]),
+  'scan-text': new Map([['scan_status', 'read'], ['scan_text', 'read']]),   // 看进度(断过的接着做,那是已经同意过的)、取已经读好的文字;交文件(scan_read)和停止照旧要问
   'bundled/voice': new Map([['voice_status', 'read'], ['voice_voices', 'read'], ['voice_generate', 'edit'], ['voice_cancel', 'edit']]),
 });
 // Resolve a bridged tool's tier: user override (config.bridgedToolTiers) wins, then the built-in table,
@@ -75865,6 +75907,9 @@ function createToolLoadingState(config, message, attachments, tools, bridgedRout
   // Lines to be spoken: the bundled voice component begins with the tool that speaks and the one that lists the voices.
   if (!full && !settled && /配音|旁白|台词|对白|朗读|口型|(?:念|读|说)(?:出来|一遍)|开口说话|会说话|voice[ -]?over|text[ -]to[ -]speech|\btts\b|lip[ -]?sync|narrat(?:e|ion|or)|\bdialogue\b/i.test(String(message || '')))
     for (const item of catalog) if (item.bridged && /^toolbox_voice__voice_(?:generate|voices)$/.test(item.name)) activeNames.add(item.name);
+  // Scans and photos with text: the optional component reads them. Without its tools in the table a model takes it for not installed.
+  if (!full && !settled && /扫描件|扫描版|扫描的|识字|(?:图片|照片|截图)里的(?:文?字|内容)|\bocr\b|\bscann?ed\b|\bscans\b|text (?:in|from) (?:the |a |this |these )?(?:photo|picture|image)/i.test(String(message || '')))
+    for (const item of catalog) if (item.bridged && /^toolbox_scan_text__scan_(?:read|status|text)$/.test(item.name)) activeNames.add(item.name);
   // Load generation and inspection together for reference work, without adding the whole web pack.
   if (!full && !settled && catalog.some(x => !x.bridged && x.name === 'media_generate')
       && /参考图|生图|生成.{0,8}图|画一|banana|veo|generate.{0,18}image|reference image|视频|音频|台词|配音|音效|文生|转台|建模参考|动作参考|K\s*动画|关键帧|media_generate|video|audio|voiceover|sound effect|text.to.speech|turntable|keyfram/i.test(String(message || ''))) {
@@ -111000,9 +111045,9 @@ async function handleApi(req, res, pathname) {
     const draft = normalizeAgentWorkflow(body && body.workflow, { source: scope });
     if (!draft && Array.isArray(body?.workflow?.nodes)) {
       const submitted = body.workflow.nodes;
-      if (submitted.length > AGENT_LIMITS.nodes) return send(res, apiFailure('api.request_failed', {}, '工作流最多支持 ' + AGENT_LIMITS.nodes + ' 个节点，请拆分后再保存。', 400));
+      if (submitted.length > AGENT_LIMITS.nodes) return send(res, apiFailure('agent_workflow.too_many_nodes', { max: AGENT_LIMITS.nodes }, '工作流最多支持 ' + AGENT_LIMITS.nodes + ' 个节点，请拆分后再保存。', 400));
       const index = submitted.findIndex(n => [n?.task, n?.context].some(value => String(value || '').trim().length > AGENT_INSTRUCTION_MAX));
-      if (index >= 0) return send(res, apiFailure('api.request_failed', {}, '第 ' + (index + 1) + ' 个节点的任务或背景超过 ' + AGENT_INSTRUCTION_MAX + ' 字符，请拆分或改用文件。', 400));
+      if (index >= 0) return send(res, apiFailure('agent_workflow.text_too_long', { node: index + 1, max: AGENT_INSTRUCTION_MAX }, '第 ' + (index + 1) + ' 个节点的任务或背景超过 ' + AGENT_INSTRUCTION_MAX + ' 字符，请拆分或改用文件。', 400));
     }
     const problem = draft ? agentWorkflowSaveProblem(draft, new Set((await getAgentRoleLibrary(cwd, config)).map(r => r.id))) : null;
     if (problem) return send(res, apiFailure(problem.code, problem.params, `无效工作流：${problem.message}`, 400));
@@ -111145,8 +111190,8 @@ async function handleApi(req, res, pathname) {
     const config = await readConfig();
     const registry = await loadSkillRegistry('', config).catch(error => { if (String(error?.code || '').startsWith('work_data')) throw error; return []; });
     const entry = registry.find(e => e && e.id === id && e.kind === 'skill');
-    if (!entry) return send(res, json({ ok: false, error: '未找到该技能: ' + id }, 404));
-    if (entry.source !== 'user') return send(res, json({ ok: false, error: `仅可删除用户技能(当前来源: ${entry.source || '未知'})。内置/项目/Claude Code 技能请到对应位置管理。` }, 403));
+    if (!entry) return send(res, apiFailure('skill.not_found', { id }, '未找到该技能: ' + id, 404));
+    if (entry.source !== 'user') return send(res, apiFailure('skill.not_yours', { id, source: entry.source || '' }, `仅可删除用户技能(当前来源: ${entry.source || '未知'})。内置/项目/Claude Code 技能请到对应位置管理。`, 403));
     const expected = path.resolve(paths.skills, id);
     const actual = path.resolve(entry.dir || '');
     if (actual !== expected) return send(res, json({ ok: false, error: '路径校验失败:技能目录不在用户技能目录下' }, 400));
@@ -111641,7 +111686,7 @@ async function handleApi(req, res, pathname) {
     }
     if (!opened.length) {
       const reason = failed[0] && failed[0].reason || '没有可打开的代码改动';
-      return send(res, apiFailure('editor.open_failed', { failed: failed.length }, reason, 409));
+      return send(res, apiFailure(LEGACY_API_ERROR_CODES.get(reason) || 'editor.open_failed', { failed: failed.length }, reason, 409));
     }
     logEvent({ kind: 'checkpoint_external_open', sessionId, turnSeq, action, opened: opened.length,
       failed: failed.length, editor: opened[0].editor, mode: opened[0].mode });
@@ -111830,16 +111875,15 @@ async function handleApi(req, res, pathname) {
       if (q.get('playback') === '1') {
         const types = { '.mp4': 'video/mp4', '.webm': 'video/webm', '.mp3': 'audio/mpeg',
           '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.m4a': 'audio/mp4', '.flac': 'audio/flac' };
-        const mime = types[path.extname(real).toLowerCase()];
-        if (!mime) return send(res, apiFailure('file.playback_format', {}, 'Unsupported media format', 415));
+        const mime = types[path.extname(real).toLowerCase()]; if (!mime) return send(res, apiFailure('file.playback_format', {}, 'Unsupported media format', 415));
         const handle = await fsp.open(real, 'r');
         try {
-          const st = await handle.stat();
+          const st = await handle.stat(), version = Math.round(st.mtimeMs) + '-' + st.size;   // 播放器记着它放的是哪一版;version=1 只问现在是哪一版
+          if (q.get('version') === '1' && st.isFile()) return send(res, json({ ok: true, version }));
           if (!st.isFile() || !st.size || st.size > 128 * 1024 * 1024) {
             return send(res, apiFailure('file.playback_size', {}, 'Expected 1 byte to 128 MiB', 413));
           }
-          const headers = { 'content-type': mime, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' };
-          res.writeHead(200, { ...headers, 'content-length': String(st.size) });
+          res.writeHead(200, { 'content-type': mime, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'x-file-version': version, 'content-length': String(st.size) });
           await require('node:stream/promises').pipeline(handle.createReadStream({ end: st.size - 1, autoClose: false }), res);
           return;
         } catch (error) {
@@ -113429,17 +113473,17 @@ async function handleMcpApiRoutes(req, res, pathname) {
         // 解析期 unsupported 标记(如远程缺 url)仍跳过。
         if (raw && raw.unsupported) { skipped.push({ id: String(raw && raw.id || ''), reason: String(raw.unsupported) }); continue; }
         const srv = sanitizeExternalMcpServer(raw); // 复用 import-folder 同款清洗(stdio:需 id+command;远程:需 id+http(s) url)
-        if (!srv) { skipped.push({ id: String(raw && raw.id || ''), reason: '无效条目(缺 id/command/url)' }); continue; }
-        if (added.includes(srv.id) || updated.includes(srv.id)) { skipped.push({ id: srv.id, reason: '同一个 id 在这次导入里出现了两次,只用了前面那一条' }); continue; }
+        if (!srv) { skipped.push({ id: String(raw && raw.id || ''), code: 'mcp.manifest_invalid', reason: '无效条目(缺 id/command/url)' }); continue; }
+        if (added.includes(srv.id) || updated.includes(srv.id)) { skipped.push({ id: srv.id, code: 'mcp.named_twice', reason: '同一个 id 在这次导入里出现了两次,只用了前面那一条' }); continue; }
         const idx = list.findIndex(s => s && s.id === srv.id);
         if (idx >= 0) {
           const { next, same, confirm, question } = mcpFolderReplacement(list[idx], srv, srv.cwd);
           if (!same && !(Object.hasOwn(agreed, srv.id) && agreed[srv.id] === confirm)) return { abort: { ...question, confirm } };
           list[idx] = next; updated.push(srv.id);
         }
-        else if (isToolboxServerId(srv.id)) skipped.push({ id: srv.id, reason: 'toolbox- 开头的 id 留给扩展组件，请换一个 id' });
+        else if (isToolboxServerId(srv.id)) skipped.push({ id: srv.id, code: 'mcp.id_reserved', reason: 'toolbox- 开头的 id 留给扩展组件，请换一个 id' });
         else {
-          if (list.length >= 10) { skipped.push({ id: srv.id, reason: '外部 MCP 数量已达上限(10)' }); continue; }
+          if (list.length >= 10) { skipped.push({ id: srv.id, code: 'mcp.too_many', reason: '外部 MCP 数量已达上限(10)' }); continue; }
           list.push(srv); added.push(srv.id);
         }
       }
@@ -113482,7 +113526,7 @@ async function handleMcpApiRoutes(req, res, pathname) {
     if (!id) return send(res, json({ ok: false, error: 'id is required' }, 400));
     const config = await readConfig();
     const entry = resolveExternalMcpServers(config).find(e => e.id === id);
-    if (!entry) return send(res, json({ ok: false, error: '连接器不在当前启用清单内(可能已禁用或未配置): ' + id }, 404));
+    if (!entry) return send(res, apiFailure('mcp.connector_off', { id }, '连接器不在当前启用清单内(可能已禁用或未配置): ' + id, 404));
     const health = await probeMcpConnector(entry, { timeoutMs: Math.max(2000, Number(body.timeoutMs) || 10000) });
     logEvent({ kind: 'mcp_connector_probe', id, status: health.status, category: health.category || null });
     return send(res, json({ ok: true, health }));
@@ -114439,7 +114483,7 @@ async function extractOverlayZip(zipPath, destDir) {
     const trimmed = String(out || '').trim();
     if (trimmed.startsWith('ERR:')) return { ok: false, error: trimmed.slice(4) };
     return { ok: true };
-  } catch (e) { return { ok: false, error: String(e && e.message || e) }; }
+  } catch (e) { return { ok: false, error: e && e.killed ? 'timed out after 120 seconds' : String(e && e.message || e) }; }   // 超时那句是整条命令行,不给人看
 }
 
 // 在解压目录里找 overlay 根(含 payload/update-manifest.json)。深度 ≤2(根或一层子目录)。
@@ -114535,7 +114579,7 @@ async function handleOverlayApiRoutes(req, res, pathname) {
     const zipSha256 = await overlayZipSha256(zipPath);
     const extractDir = path.join(OVERLAY_TOOL_DIR(), 'extract-' + Date.now() + '-' + crypto.randomBytes(3).toString('hex'));
     const ext = await extractOverlayZip(zipPath, extractDir);
-    if (!ext.ok) { await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {}); return send(res, json({ ok: false, error: '解压失败: ' + ext.error }, 500)); }
+    if (!ext.ok) { await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {}); return send(res, apiFailure('overlay.unpack_failed', {}, String(ext.error || '解压失败'), 500)); }
     const overlayRoot = await findOverlayRoot(extractDir);
     if (!overlayRoot) { await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {}); return send(res, json({ ok: false, error: '解压后未找到 overlay 包(缺 payload/update-manifest.json)' }, 400)); }
     const target = externalRoot();
@@ -114556,7 +114600,7 @@ async function handleOverlayApiRoutes(req, res, pathname) {
     if (!zipPath.toLowerCase().endsWith('.zip') || !fs.existsSync(zipPath)) return send(res, json({ ok: false, error: 'zip 包不存在或不是 .zip 文件' }, 400));
     const extractDir = path.join(OVERLAY_TOOL_DIR(), 'extract-' + Date.now() + '-' + crypto.randomBytes(3).toString('hex'));
     const ext = await extractOverlayZip(zipPath, extractDir);
-    if (!ext.ok) { await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {}); return send(res, json({ ok: false, error: '解压失败: ' + ext.error }, 500)); }
+    if (!ext.ok) { await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {}); return send(res, apiFailure('overlay.unpack_failed', {}, String(ext.error || '解压失败'), 500)); }
     const overlayRoot = await findOverlayRoot(extractDir);
     if (!overlayRoot) { await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {}); return send(res, json({ ok: false, error: '解压后未找到 overlay 包' }, 400)); }
     const target = externalRoot();
@@ -116961,7 +117005,7 @@ async function handleAgentRunApiRoutes(req, res, pathname) {
         if (!live || live.closing) return send(res, json({ ok: false, error: '运行已结束;可在新运行中执行该任务' }, 409));
         if (reason === 'not_found') return send(res, json({ ok: false, error: '提案不存在' }, 404));
         const item = (Array.isArray(live.run.taskPool) ? live.run.taskPool : []).find(p => p && String(p.id) === poolId);
-        if (item && item.status !== 'proposed') return send(res, json({ ok: false, error: `该提案已处理(${item.status})` }, 409));
+        if (item && item.status !== 'proposed') return send(res, apiFailure('agent_run.proposal_handled', { status: item.status }, `该提案已处理(${item.status})`, 409));
         const message = result.body && result.body.error && result.body.error.message;
         return send(res, json({ ok: false, error: message || '运行已结束或提案已处理' }, result.status === 404 ? 404 : 409));
       }
@@ -125546,6 +125590,15 @@ const STEWARD_TOOL_LABELS_EN = Object.freeze({
   steward_schedule_create: 'schedule it', steward_schedule_pause: 'pause the scheduled task', steward_schedule_resume: 'resume the scheduled task', steward_schedule_run_now: 'run it now', steward_schedule_delete: 'delete the scheduled task',
   steward_decide: 'answer the pending request', steward_run_action: 'act on the crew run',
 });
+// 同一句里的原因:服务端那句是中文时,按码说一句英文的;没有登记的不说(不编)。
+const STEWARD_FAILED_EN = Object.freeze({
+  invalid_request: 'some details were missing or not allowed', not_found: 'it is not there any more', invalid_target: 'that thread cannot take it', outside_workspace: 'that folder is not one of the work folders',
+  'steward.busy': 'it is busy at the moment', 'steward.queued': 'it is still waiting in the queue', not_running: 'it is not running', no_agent_run: 'there is no crew at work in it', not_changed: 'it is like that already',
+  seated_by_user: 'you are in that thread yourself', already_sent: 'it had been sent already', relay_failed: 'it may not have arrived, please look at the thread', version_conflict: 'it had changed in the meantime', delivery_changed: 'it had changed in the meantime',
+  quota_exceeded: 'a limit is reached', capacity_exceeded: 'a limit is reached', budget_exceeded: 'a limit is reached', hourly_cap: 'a limit is reached', 'scheduler.capacity_exceeded': 'there are too many scheduled tasks',
+  'scheduler.disabled': 'scheduled tasks are switched off', 'scheduler.unavailable': 'the list of scheduled tasks cannot be read at the moment', attachment_missing: 'the attachment cannot be passed on, please add it again', attachment_protected: 'a protected picture cannot be passed on',
+  attachment_channel_unsupported: 'the thread cannot take attachments at the moment', scope_requires_thread: 'that is set in the thread itself',
+});
 
 // ────────────────────────────────────────────────────────────────────────────
 // 运行时状态。全部【只在内存】—— 管家的持久化面只有 13g 登记的四个 + 本切片的 visits 归档,
@@ -127327,7 +127380,11 @@ async function stewardAlignActs(acts, titleOf = stewardDisplayTitleOf) {
 function stewardFailedActionNote(rows, english) {
   const failed = rows.filter(row => row && row.result && row.result.ok === false && !['propose_required', 'launch_unconfirmed', 'steward.use_run_now'].includes(row.result.error) && row.result.reason !== 'launch_unconfirmed');
   if (!failed.length) return '';
-  const names = failed.map(row => (english ? `“${STEWARD_TOOL_LABELS_EN[row.tool] || row.label}”` : `「${row.label}」`) + (row.result.message && row.result.error !== 'not_allowed' && !(english && /\p{Script=Han}/u.test(row.result.message)) ? (english ? ': ' : '：') + stewardPlainToolNames(stewardSanitizeText(row.result.message)).slice(0, 160) : ''));
+  const names = failed.map(row => {
+    const { error, message } = row.result, chinese = /\p{Script=Han}/u.test(String(message || ''));
+    const why = error === 'not_allowed' ? '' : english && chinese ? STEWARD_FAILED_EN[error] || '' : message ? stewardPlainToolNames(stewardSanitizeText(message)).slice(0, 160) : '';
+    return (english ? `“${STEWARD_TOOL_LABELS_EN[row.tool] || row.label}”` : `「${row.label}」`) + (why ? (english ? ': ' : '：') + why : '');
+  });
   return english ? `\n\n(Not done, whatever I said above: ${names.join('; ')}. Tell me to try again and I will fix it.)` : `\n\n（上面说的有没办成的：${names.join('；')}。要我改好再来一次就说一声。）`;
 }
 function stewardSayWithoutButtons(say, acts, english, dropped = []) {
@@ -153500,7 +153557,7 @@ const DataHome = ((io, p, cryptoApi, fs) => {
       const orphans = later; if (!orphans) return; later = null;
       await orphans().catch(() => {}); await noticeRehearsals().catch(() => {}); await forget([await real(host.dataRoot()), await real(p.resolve(host.works()))]).catch(() => {}); await catchUp().catch(() => {});
     }
-    async function finishMove() {
+    async function finishMove(looks = 20) {
       // While a move is open the usual place can be missing for a moment. A folder of the former product name counts as the
       // usual place then, so the present name is asked first.
       const usual = [...(host.legacy() ? [host.next()] : []), host.usual()].map(dir => p.resolve(dir)).find((dir, n, all) => n === all.length - 1 || fsHas(journalFile(dir))), file = journalFile(usual), plan = await readPlan(file); if (plan === null) { later = () => noticeOrphans(usual, file); return null; }
@@ -153512,7 +153569,13 @@ const DataHome = ((io, p, cryptoApi, fs) => {
         notice = { kind: 'move-unreadable', path: file }; return null;
       }
       // Another Ruyi is at it, or works in one of these folders. This start checks its folder again when it has the lock.
-      const stays = Folders.same(plan.former, plan.data.usual), release = await host.own([...new Set([plan.data.usual, plan.data.incoming, ...(stays ? [] : [plan.former])])]); if (!release) return null;
+      // Every start holds its data folder for a few milliseconds before it comes here, so two starts at the same moment are in
+      // each other's way. Both would pass over the move then: look again for three seconds, also whether it is still open.
+      const stays = Folders.same(plan.former, plan.data.usual), release = await host.own([...new Set([plan.data.usual, plan.data.incoming, ...(stays ? [] : [plan.former])])]); if (!release) {
+        if (looks > 0) { await new Promise(resolve => { setTimeout(resolve, 150); }); return finishMove(looks - 1); }
+        // Between two renames the data folder can be missing. Going on would make an empty one.
+        return await Folders.exists(host.dataRoot()) ? null : fail('move_unfinished', { path: plan.data.usual });
+      }
       try {
         // Where the former data is now, and whether somebody (an older version) worked in it since the copy was made.
         const place = stays && !await isIt(plan.data.usual, plan.data.had) ? plan.data.aside : plan.former, there = await isIt(place, plan.formerId);

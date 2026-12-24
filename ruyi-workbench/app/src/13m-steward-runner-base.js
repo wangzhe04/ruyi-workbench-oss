@@ -219,6 +219,15 @@ const STEWARD_TOOL_LABELS_EN = Object.freeze({
   steward_schedule_create: 'schedule it', steward_schedule_pause: 'pause the scheduled task', steward_schedule_resume: 'resume the scheduled task', steward_schedule_run_now: 'run it now', steward_schedule_delete: 'delete the scheduled task',
   steward_decide: 'answer the pending request', steward_run_action: 'act on the crew run',
 });
+// 同一句里的原因:服务端那句是中文时,按码说一句英文的;没有登记的不说(不编)。
+const STEWARD_FAILED_EN = Object.freeze({
+  invalid_request: 'some details were missing or not allowed', not_found: 'it is not there any more', invalid_target: 'that thread cannot take it', outside_workspace: 'that folder is not one of the work folders',
+  'steward.busy': 'it is busy at the moment', 'steward.queued': 'it is still waiting in the queue', not_running: 'it is not running', no_agent_run: 'there is no crew at work in it', not_changed: 'it is like that already',
+  seated_by_user: 'you are in that thread yourself', already_sent: 'it had been sent already', relay_failed: 'it may not have arrived, please look at the thread', version_conflict: 'it had changed in the meantime', delivery_changed: 'it had changed in the meantime',
+  quota_exceeded: 'a limit is reached', capacity_exceeded: 'a limit is reached', budget_exceeded: 'a limit is reached', hourly_cap: 'a limit is reached', 'scheduler.capacity_exceeded': 'there are too many scheduled tasks',
+  'scheduler.disabled': 'scheduled tasks are switched off', 'scheduler.unavailable': 'the list of scheduled tasks cannot be read at the moment', attachment_missing: 'the attachment cannot be passed on, please add it again', attachment_protected: 'a protected picture cannot be passed on',
+  attachment_channel_unsupported: 'the thread cannot take attachments at the moment', scope_requires_thread: 'that is set in the thread itself',
+});
 
 // ────────────────────────────────────────────────────────────────────────────
 // 运行时状态。全部【只在内存】—— 管家的持久化面只有 13g 登记的四个 + 本切片的 visits 归档,

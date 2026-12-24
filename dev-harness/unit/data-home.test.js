@@ -316,3 +316,22 @@ test('a start that stops before the data is opened finishes a move, but changes 
   const stops = w.boot(); assert.equal(await stops.api.finishAtStart(), null); stops.end(); assert.deepEqual(control(), before);
   const opens = await w.serve(); assert.ok((await opens.api.oldCopies()).some(row => row.path === copyDir && row.reason === 'unfinished'), list); const after = control(); await opens.api.tidyAtStart(); assert.deepEqual(control(), after, 'only once for each start');
 });
+
+// Every start takes the lock of its data folder for a few milliseconds before it does anything else. Two starts at the same moment
+// after a kill saw each other's, and both passed over the move. held(): the lock of a folder is somebody else's for so many looks.
+const held = (w, dir, looks) => { const key = path.resolve(dir).toLowerCase(), has = w.locked.has.bind(w.locked); w.locked.has = root => root === key && looks-- > 0 || has(root); };
+const killedMove = async (t, setup, hit) => { const w = world(t, { setup }), me = await w.serve(); assert.equal(await killedAt(1, () => me.api.bringHome({}, ctx()), hit(w)), 'killed'); me.end(); return w; };
+const atRecord = w => (name, file) => name === 'unlink' && file === w.record, between = w => (name, from, to) => name === 'rename' && to === w.usual;
+
+test('two starts at the same moment after a kill: the move is finished, not passed over', async t => {
+  for (const [setup, hit] of [['restored', atRecord], ['restored', between], ['generation', between]]) {
+    const w = await killedMove(t, setup, hit); assert.equal(fs.existsSync(w.usual), hit === atRecord); held(w, w.away ? w.start : w.usual, 1);
+    const me = await w.serve(), at = setup + ' ' + hit.name; assert.equal(me.root, w.usual, at); assert.equal(which(me.root), CURRENT, at + ': no empty folder'); assert.equal(read(path.join(activeOf(me.root), 'sessions', 'chat.json')), 'chat', at);
+    assert.ok(!fs.readdirSync(path.join(w.user, '.ruyi')).some(name => name.startsWith('data-move')), at + ': finished'); me.end();
+  }
+});
+
+test('a folder that stays in use: the start goes on with the former data, but makes no folder where the data is only missing for the moment', async t => {
+  const there = await killedMove(t, 'restored', atRecord); held(there, there.start, Infinity); assert.equal(await there.boot().api.finishAtStart(), null); assert.equal(which(there.start), CURRENT);
+  const gone = await killedMove(t, 'generation', between), before = names(gone); held(gone, gone.usual, Infinity); await assert.rejects(gone.boot().api.finishAtStart(), code('move_unfinished')); assert.equal(names(gone), before);
+});

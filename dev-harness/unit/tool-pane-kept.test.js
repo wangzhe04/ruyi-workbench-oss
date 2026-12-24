@@ -146,6 +146,45 @@ test('an open preview of a file that the turn has changed shows the new words', 
   assert.deepEqual([rows(), box.classList.contains('hidden')], [['o.txt'], true]);
 });
 
+test('a sound that the turn has written anew: the open one goes on, the player says that there is a newer one and loads it on a click', async () => {
+  globalThis.customElements = { get: () => class {}, define() {} };
+  const create = page.document.createElement.bind(page.document); let broken = false; const freed = [];
+  page.document.createElement = tag => tag !== 'audio' ? create(tag) : Object.defineProperty(Object.assign(create(tag), { currentTime: 0, duration: 1 }), 'src',
+    { get() { return this.is || ''; }, set(value) { this.is = value; setTimeout(() => (broken ? this.onerror : this.onloadedmetadata)?.(), 1); } });
+  const { createObjectURL, revokeObjectURL } = URL; let made = 0; URL.createObjectURL = () => 'blob:' + (++made); URL.revokeObjectURL = url => { freed.push(url); };
+  tab('files'); server.folders['C:\\work'] = [file('C:\\work\\song.mp3')]; await views.files.loadFileTree();
+  let version = '1-10', asked = [], down = false, refuse = 0;
+  const before = page.api; page.api = (url, options) => {
+    if (!url.startsWith('/api/file/preview')) return before(url, options);
+    const query = new URL(url, 'http://x').searchParams; asked.push(query.get('version') || 'file');
+    if (query.get('version')) return down ? Response.json({ ok: false }, { status: 500 }) : { ok: true, version };
+    if (refuse) return new Response('{}', { status: refuse });
+    return new Response('abc', { headers: { 'content-type': 'audio/mpeg', 'x-file-version': version } });
+  };
+  node('fileTree').querySelector('.ftree-row').click(); await page.wait(20);
+  const box = node('filePreview'), player = box.querySelector('audio'), said = () => box.querySelectorAll('.reference-newer');
+  assert.ok(player, box.textContent);
+  await turnEnds(); assert.equal(said().length, 0, 'the same file');
+  down = true; version = '2-12'; await turnEnds(); assert.equal(said().length, 0, 'nobody knows');
+  down = false; await turnEnds(); await turnEnds();
+  assert.equal(said().length, 1); assert.ok(box.querySelector('audio') === player, 'not swapped under the eyes');
+  assert.match(said()[0].textContent, /之前那一份/);
+  // The file on the disk is written over: if the new one is no good, the open one is the last copy and stays.
+  const get = () => said()[0].querySelector('button'), kept = why => { assert.ok(box.querySelector('audio') === player, why); assert.deepEqual(freed.filter(url => url === 'blob:1'), [], why); assert.match(said()[0].textContent, /没能载入.*还是之前那一份/, why); assert.equal(get().disabled, false); };
+  broken = true; get().click(); assert.equal(get().disabled, true); await page.wait(30); kept('cannot be played'); assert.deepEqual(freed, ['blob:2']);
+  broken = false; refuse = 413; get().click(); await page.wait(30); kept('too large or empty');
+  refuse = 0; asked = []; get().click(); await page.wait(30);
+  assert.deepEqual([said().length, box.querySelector('audio') !== player, asked, freed.includes('blob:1')], [0, true, ['file'], true]);
+  await turnEnds(); assert.equal(said().length, 0, 'now it is the newest');
+  // It could be opened, but breaks off while it plays (written only in part): the one before can be put back.
+  const alive = () => made - new Set(freed).size;
+  assert.equal(alive(), 1); box.querySelector('audio').onerror(); assert.equal(box.querySelector('audio'), null);
+  asked = []; [...box.querySelectorAll('button')].find(one => /放回之前那一份/.test(one.textContent)).click(); await page.wait(30);
+  assert.deepEqual([Boolean(box.querySelector('audio')), asked, alive()], [true, [], 1], 'from memory, the file is not asked for');
+  await turnEnds(); assert.equal(said().length, 1, 'and there still is a newer one');
+  Object.assign(URL, { createObjectURL, revokeObjectURL });
+});
+
 test('the activity record keeps the open entry, its focus and the place', async () => {
   tab('audit'); views.record.openAuditTab(); await page.wait(10);
   const list = node('auditList'), row = list.querySelectorAll('.audit-row')[5];
@@ -191,6 +230,35 @@ test('"Open" on a file that is gone says so', async () => {
   assert.match(await said({ ok: false, code: 'not-allowed', error: 'x' }), /打开失败.*不允许访问这个位置/);
   assert.match(await said({ ok: false, error: 'explorer.exe: EPERM' }), /EPERM/);
   assert.equal(await said({ ok: true, opened: 'C:\\work\\a.xlsx' }), '');
+  // A program or a script is only shown in its folder: said in the words of the page, not with the sentence of the server.
+  const { createSessionExperienceDomain } = await page.load('session-experience.js'), { revealArtifact } = createSessionExperienceDomain();
+  page.api = () => ({ ok: true, degradedTo: 'select', note: '服务端的那句' }); tray.replaceChildren(); await revealArtifact('C:\\work\\a.bat', 'open');
+  assert.match(tray.textContent, /程序和脚本不会从这里直接打开/); assert.doesNotMatch(tray.textContent, /服务端的那句/);
+});
+
+test("a failed compaction from the steward's column and a folder that cannot be opened say why, in the language of the page", async () => {
+  const i18n = await page.load('i18n.js'), net = await page.load('net.js'), { createStewardDrawer } = await page.load('steward-drawer.js'), tray = node('toastTray'), { privacyFailure } = await page.load('privacy-failure.js');
+  const { createApiErrorPresenter } = await page.load('api-error-i18n.js'), present = createApiErrorPresenter({ t: i18n.t, apiErrorInfo: net.apiErrorInfo, rawApiErrText: net.apiErrText, privacyFailure: () => null });
+  let refusal; page.api = url => url.startsWith('/api/sessions/') ? { ok: true, session: { id: 'sess_C', cwd: 'C:\\work', engine: 'openai', engineRoute: { engine: 'openai' }, messages: [{ role: 'user', content: 'x' }] } }
+    : /compact|reveal/.test(url) ? refusal() : { ok: true, pending: [] };
+  const drawer = createStewardDrawer({ api: net.api, state: { config: { compactProviderId: 'p1' }, status: {} }, t: i18n.t, isStewardMode: () => true });
+  await drawer.openThread('sess_C'); await page.wait(20);
+  const said = async (code, message, status) => { refusal = () => Response.json({ ok: false, error: { code, params: {}, message } }, { status }); tray.replaceChildren(); await drawer.compactThread(); return tray.textContent; };
+  try {
+    for (const [lang, chinese] of [['zh-CN', /压缩等待超时/], ['en-US', /only a Chinese note.*压缩等待超时/]]) {
+      await i18n.setLocale(lang);
+      assert.match(await said('api.request_failed', 'no provider history to compact', 200), /no provider history to compact/);
+      assert.match(await said('api.request_failed', 'HTTP 401: {"error":{"message":"Incorrect API key"}}', 200), /Incorrect API key/);
+      assert.match(await said('api.internal_error', 'the disk is full', 500), /the disk is full/);
+      assert.match(await said('api.request_failed', 'Kimi 压缩等待超时', 400), chinese);
+      for (const [code, message] of [['privacy.regex_timeout', 'x'], ['api.request_failed', 'privacy.regex_timeout']]) for (const status of [200, 409])
+        assert.ok((await said(code, message, status)).includes(i18n.t(privacyFailure({ code: 'privacy.regex_timeout' }).key)), [lang, code, status, tray.textContent].join(' '));
+      refusal = () => ({ ok: false }); tray.replaceChildren(); await drawer.compactThread(); assert.ok(tray.textContent.includes(i18n.t('common.unknownError')), tray.textContent);
+      assert.ok((await said('thread.turn_running', '回合进行中，请先停止或等待完成', 409)).includes(i18n.t('error.code.threadTurnRunning')));
+      refusal = () => ({ ok: false, error: { code: 'file.explorer_failed', params: {}, message: '无法打开资源管理器' } });
+      await assert.rejects(net.openPlace('components'), error => present(error) === i18n.t('error.code.fileExplorerFailed'));
+    }
+  } finally { await i18n.setLocale('zh-CN'); }
 });
 
 test('the end of a turn asks for the quiet way, everybody else does not', () => {

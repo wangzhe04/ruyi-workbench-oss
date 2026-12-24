@@ -669,9 +669,9 @@ async function handleApi(req, res, pathname) {
     const draft = normalizeAgentWorkflow(body && body.workflow, { source: scope });
     if (!draft && Array.isArray(body?.workflow?.nodes)) {
       const submitted = body.workflow.nodes;
-      if (submitted.length > AGENT_LIMITS.nodes) return send(res, apiFailure('api.request_failed', {}, '工作流最多支持 ' + AGENT_LIMITS.nodes + ' 个节点，请拆分后再保存。', 400));
+      if (submitted.length > AGENT_LIMITS.nodes) return send(res, apiFailure('agent_workflow.too_many_nodes', { max: AGENT_LIMITS.nodes }, '工作流最多支持 ' + AGENT_LIMITS.nodes + ' 个节点，请拆分后再保存。', 400));
       const index = submitted.findIndex(n => [n?.task, n?.context].some(value => String(value || '').trim().length > AGENT_INSTRUCTION_MAX));
-      if (index >= 0) return send(res, apiFailure('api.request_failed', {}, '第 ' + (index + 1) + ' 个节点的任务或背景超过 ' + AGENT_INSTRUCTION_MAX + ' 字符，请拆分或改用文件。', 400));
+      if (index >= 0) return send(res, apiFailure('agent_workflow.text_too_long', { node: index + 1, max: AGENT_INSTRUCTION_MAX }, '第 ' + (index + 1) + ' 个节点的任务或背景超过 ' + AGENT_INSTRUCTION_MAX + ' 字符，请拆分或改用文件。', 400));
     }
     const problem = draft ? agentWorkflowSaveProblem(draft, new Set((await getAgentRoleLibrary(cwd, config)).map(r => r.id))) : null;
     if (problem) return send(res, apiFailure(problem.code, problem.params, `无效工作流：${problem.message}`, 400));
@@ -814,8 +814,8 @@ async function handleApi(req, res, pathname) {
     const config = await readConfig();
     const registry = await loadSkillRegistry('', config).catch(error => { if (String(error?.code || '').startsWith('work_data')) throw error; return []; });
     const entry = registry.find(e => e && e.id === id && e.kind === 'skill');
-    if (!entry) return send(res, json({ ok: false, error: '未找到该技能: ' + id }, 404));
-    if (entry.source !== 'user') return send(res, json({ ok: false, error: `仅可删除用户技能(当前来源: ${entry.source || '未知'})。内置/项目/Claude Code 技能请到对应位置管理。` }, 403));
+    if (!entry) return send(res, apiFailure('skill.not_found', { id }, '未找到该技能: ' + id, 404));
+    if (entry.source !== 'user') return send(res, apiFailure('skill.not_yours', { id, source: entry.source || '' }, `仅可删除用户技能(当前来源: ${entry.source || '未知'})。内置/项目/Claude Code 技能请到对应位置管理。`, 403));
     const expected = path.resolve(paths.skills, id);
     const actual = path.resolve(entry.dir || '');
     if (actual !== expected) return send(res, json({ ok: false, error: '路径校验失败:技能目录不在用户技能目录下' }, 400));
@@ -1310,7 +1310,7 @@ async function handleApi(req, res, pathname) {
     }
     if (!opened.length) {
       const reason = failed[0] && failed[0].reason || '没有可打开的代码改动';
-      return send(res, apiFailure('editor.open_failed', { failed: failed.length }, reason, 409));
+      return send(res, apiFailure(LEGACY_API_ERROR_CODES.get(reason) || 'editor.open_failed', { failed: failed.length }, reason, 409));
     }
     logEvent({ kind: 'checkpoint_external_open', sessionId, turnSeq, action, opened: opened.length,
       failed: failed.length, editor: opened[0].editor, mode: opened[0].mode });
@@ -1499,16 +1499,15 @@ async function handleApi(req, res, pathname) {
       if (q.get('playback') === '1') {
         const types = { '.mp4': 'video/mp4', '.webm': 'video/webm', '.mp3': 'audio/mpeg',
           '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.m4a': 'audio/mp4', '.flac': 'audio/flac' };
-        const mime = types[path.extname(real).toLowerCase()];
-        if (!mime) return send(res, apiFailure('file.playback_format', {}, 'Unsupported media format', 415));
+        const mime = types[path.extname(real).toLowerCase()]; if (!mime) return send(res, apiFailure('file.playback_format', {}, 'Unsupported media format', 415));
         const handle = await fsp.open(real, 'r');
         try {
-          const st = await handle.stat();
+          const st = await handle.stat(), version = Math.round(st.mtimeMs) + '-' + st.size;   // 播放器记着它放的是哪一版;version=1 只问现在是哪一版
+          if (q.get('version') === '1' && st.isFile()) return send(res, json({ ok: true, version }));
           if (!st.isFile() || !st.size || st.size > 128 * 1024 * 1024) {
             return send(res, apiFailure('file.playback_size', {}, 'Expected 1 byte to 128 MiB', 413));
           }
-          const headers = { 'content-type': mime, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' };
-          res.writeHead(200, { ...headers, 'content-length': String(st.size) });
+          res.writeHead(200, { 'content-type': mime, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'x-file-version': version, 'content-length': String(st.size) });
           await require('node:stream/promises').pipeline(handle.createReadStream({ end: st.size - 1, autoClose: false }), res);
           return;
         } catch (error) {

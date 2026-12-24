@@ -13,7 +13,7 @@ import { EVENT_STREAM_ROW_EVENTS, EVENT_STREAM_LIVE_EVENT, EVENT_STREAM_INSTANCE
 // 117u-G3（§11.15.7）：chipsWorthPrinting 是【看板与本文件共用】的那一份「跟全局一样吗」判据。
 // 它住在 steward-chips.js 而不是看板里，正是因为本文件不能反向 import 看板（steward-board.js 已经
 // import 本文件）—— 详见那边的函数头注释。本文件不自己比对任何会话字段。
-import { createQuickSwitchChips, doc, byId, el, clear, chipsWorthPrinting, bindEnterToSubmit, writeNote, STEWARD_POLL_MS_MIN, STEWARD_POLL_MS_DEFAULT, STEWARD_POLL_MS_CONNECTED, STEWARD_POLL_DUE_SLACK_MS, createPollLifecycle } from './steward-chips.js';   // 117n-M1：DOM 基础件复用（doc/byId/el/clear 不再本地重复）；33 号文 §4：回车发送的守卫、note 写手与轮询常量也只有那一条
+import { apiErrorWords, createQuickSwitchChips, doc, byId, el, clear, chipsWorthPrinting, bindEnterToSubmit, writeNote, STEWARD_POLL_MS_MIN, STEWARD_POLL_MS_DEFAULT, STEWARD_POLL_MS_CONNECTED, STEWARD_POLL_DUE_SLACK_MS, createPollLifecycle } from './steward-chips.js';   // 117n-M1：DOM 基础件复用（doc/byId/el/clear 不再本地重复）；33 号文 §4：回车发送的守卫、note 写手与轮询常量也只有那一条
 // F5a（27 号文 §11.13.1「F 追加」）：状态药丸里那枚字形。missionStateIcon 是【纯派生】
 // （五态值 → 字形名），不是第二份五态枚举 —— 谁处在哪一态仍然只由 mission-state.js 判，
 // 本文件也仍然一个五态字面量都没有（它只把 threadStateOf 的返回值原样递进去）。
@@ -1869,11 +1869,11 @@ export function createStewardDrawer({
     try {
       const endpoint = route.engine === 'openai' ? '/api/provider/compact' : '/api/agent/compact';
       const result = await api(endpoint, { method: 'POST', body: JSON.stringify({ sessionId: id }) });
-      if (!result || result.ok !== true) throw (result && result.error) || 'compact_failed';
+      if (!result || result.ok !== true) throw result && result.error ? new Error(JSON.stringify({ ok: false, error: result.error })) : '';   // 与 api() 抛的同形
       const words = result.level === 0 ? { p1: fmtTokens(result.freshTokens || 0), p2: fmtTokens(result.beforeTokens || 0) } : { p1: fmtTokens(result.beforeTokens || 0), p2: fmtTokens(result.afterTokens || 0) };
       toast(t(result.level === 0 ? 'toast.compactNothingSince' : result.level === 1 ? 'toast.compactL1Done' : 'toast.compactDone', words), result.level === 0 ? '' : 'ok');
     } catch (error) {
-      toast(t('toast.compactFail', { p1: stewardErrorText(error instanceof Error ? apiErrorInfo(error) : error) || t('common.unknownError') }), 'err');
+      toast(t('toast.compactFail', { p1: apiErrorWords(error, t) || t('common.unknownError') }), 'err');
       return false;
     } finally {
       compactingThreads.delete(id);

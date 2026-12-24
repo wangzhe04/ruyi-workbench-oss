@@ -381,7 +381,7 @@ const DataHome = ((io, p, cryptoApi, fs) => {
       const orphans = later; if (!orphans) return; later = null;
       await orphans().catch(() => {}); await noticeRehearsals().catch(() => {}); await forget([await real(host.dataRoot()), await real(p.resolve(host.works()))]).catch(() => {}); await catchUp().catch(() => {});
     }
-    async function finishMove() {
+    async function finishMove(looks = 20) {
       // While a move is open the usual place can be missing for a moment. A folder of the former product name counts as the
       // usual place then, so the present name is asked first.
       const usual = [...(host.legacy() ? [host.next()] : []), host.usual()].map(dir => p.resolve(dir)).find((dir, n, all) => n === all.length - 1 || fsHas(journalFile(dir))), file = journalFile(usual), plan = await readPlan(file); if (plan === null) { later = () => noticeOrphans(usual, file); return null; }
@@ -393,7 +393,13 @@ const DataHome = ((io, p, cryptoApi, fs) => {
         notice = { kind: 'move-unreadable', path: file }; return null;
       }
       // Another Ruyi is at it, or works in one of these folders. This start checks its folder again when it has the lock.
-      const stays = Folders.same(plan.former, plan.data.usual), release = await host.own([...new Set([plan.data.usual, plan.data.incoming, ...(stays ? [] : [plan.former])])]); if (!release) return null;
+      // Every start holds its data folder for a few milliseconds before it comes here, so two starts at the same moment are in
+      // each other's way. Both would pass over the move then: look again for three seconds, also whether it is still open.
+      const stays = Folders.same(plan.former, plan.data.usual), release = await host.own([...new Set([plan.data.usual, plan.data.incoming, ...(stays ? [] : [plan.former])])]); if (!release) {
+        if (looks > 0) { await new Promise(resolve => { setTimeout(resolve, 150); }); return finishMove(looks - 1); }
+        // Between two renames the data folder can be missing. Going on would make an empty one.
+        return await Folders.exists(host.dataRoot()) ? null : fail('move_unfinished', { path: plan.data.usual });
+      }
       try {
         // Where the former data is now, and whether somebody (an older version) worked in it since the copy was made.
         const place = stays && !await isIt(plan.data.usual, plan.data.had) ? plan.data.aside : plan.former, there = await isIt(place, plan.formerId);

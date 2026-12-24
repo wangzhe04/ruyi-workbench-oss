@@ -269,7 +269,7 @@ export function createOperationsObservabilityDomain({
       row.appendChild(el('span', 'storage-files muted', tCount('storage.fileCount', Number(store.files) || 0)));
       if (key === 'components' && Number(store.files) > 0) {
         const open = el('button', 'mini', t('settings.toolbox.openFolder')); open.type = 'button';
-        open.onclick = () => openPlace('components').catch(error => toast(t('file.open.failed', { reason: fallbackApiErrText(error) }), 'err'));
+        open.onclick = () => openPlace('components').catch(error => toast(t('file.open.failed', { reason: apiErrText(error) }), 'err'));
         row.appendChild(open);
       }
       table.appendChild(row);
