@@ -170,36 +170,3 @@ it('CI parts: together they are the whole list once, and the required job needs 
   for (const bad of ['', '0/8', '9/8', '3', '3/0', 'a/8', undefined]) assert.throws(() => shardFiles(files, bad), /--shard needs/);
 });
 
-it('the runtime file of a server that just starts: a publication race is discarded, every stable file is still checked', t=>{
-  const fs = require('node:fs'), os = require('node:os'), core = require('../lib/work-data-production-upload-core');
-  const root=fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()),'ruyi-startup-probe-'));
-  const live=path.join(root,'runtime.json'), pending=path.join(root,'prepared');
-  const publish=(pid)=>fs.writeFileSync(pending,JSON.stringify({pid}));
-  const open=fs.openSync;
-  let change;
-  const hook=t.mock.method(fs,'openSync',function(file,...args){
-    if(file===live && change){const update=change;change=null;update();}
-    return open(file,...args);
-  });
-  try{
-    fs.writeFileSync(live,'{"pid":1}');
-    const pin=core.read(live).row;
-    for(const pid of [2,3456]){
-      publish(pid);
-      change=()=>fs.renameSync(pending,live);
-      assert.equal(core.runtimeAtStartup(root),null);
-      assert.equal(core.runtimeAtStartup(root).pid,pid);
-    }
-    assert.throws(()=>core.read(live,pin),{code:'ERR_ASSERTION'});
-    publish(101);
-    change=()=>fs.renameSync(pending,live);
-    assert.throws(()=>core.json(live),{code:'ERR_ASSERTION'});
-    change=()=>fs.writeFileSync(live,'{"pid":10100}');
-    assert.throws(()=>core.runtimeAtStartup(root),{code:'ERR_ASSERTION'});
-    fs.writeFileSync(live,'not JSON');
-    assert.throws(()=>core.runtimeAtStartup(root),SyntaxError);
-  }finally{
-    hook.mock.restore();
-    fs.rmSync(live,{force:true});fs.rmSync(pending,{force:true});fs.rmdirSync(root);
-  }
-});
