@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 194,
-    "providedSymbols": 5734,
-    "requiredSymbols": 5514,
-    "edges": 1236,
+    "providedSymbols": 5740,
+    "requiredSymbols": 5516,
+    "edges": 1237,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -3310,6 +3310,7 @@
         "AUTOEXEC_DENYLIST",
         "BRIDGED_READ_PATH_ARGS",
         "BRIDGED_SCRIPT_TOOLS",
+        "BRIDGED_STEP_LIST_ARGS",
         "BRIDGED_WRITE_AUDIT_EXEMPT",
         "BRIDGED_WRITE_NAME_PATTERN",
         "CODE_EDITOR_ASSOCIATION_EXTS",
@@ -3350,8 +3351,10 @@
         "_homeRealCache",
         "assertFileAccessCeiling",
         "auditBridgedWriteCoverage",
+        "bridgedCallWriteTargets",
         "bridgedOfficeScriptGate",
         "bridgedReadPathGate",
+        "bridgedWriteSwitchGate",
         "buildAttachmentPrompt",
         "buildBrowserOpenSpawn",
         "buildCodeEditorSpawn",
@@ -3426,6 +3429,8 @@
         "statTimed",
         "stewardAssignmentReceipt",
         "stripWin32VerbatimPrefix",
+        "switchedOffWriteError",
+        "switchedOffWriteFolder",
         "uncHostAndPath",
         "uncIsLocalHost",
         "userHomePersistenceHit",
@@ -3435,7 +3440,8 @@
         "windowsRegistryString",
         "withFileAccessCeiling",
         "workspaceChangeDisplayPath",
-        "workspaceWriteRoots"
+        "workspaceWriteRoots",
+        "writeSwitchMode"
       ],
       "requires": [
         {
@@ -3593,6 +3599,13 @@
           ]
         },
         {
+          "provider": "01e-permission-modes.js",
+          "symbol": "resolvePermissionMode",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "02-session-store.js",
           "symbol": "BRIDGED_WRITE_PATH_ARGS",
           "kinds": [
@@ -3695,6 +3708,13 @@
           "symbol": "unprefixedBridgedName",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "activeChildren",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -47322,6 +47342,14 @@
     },
     {
       "from": "03-bridge-guard.js",
+      "to": "01e-permission-modes.js",
+      "symbols": [
+        "resolvePermissionMode"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "03-bridge-guard.js",
       "to": "02-session-store.js",
       "symbols": [
         "BRIDGED_WRITE_PATH_ARGS",
@@ -47353,6 +47381,7 @@
       "from": "03-bridge-guard.js",
       "to": "04-permission-runtime.js",
       "symbols": [
+        "activeChildren",
         "bundledComponentsDir",
         "logEvent",
         "mcpDropInDirs",

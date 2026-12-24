@@ -749,7 +749,7 @@
   "navigation.uiMode.simple": "界面：精简",
   "navigation.workbench": "工作台",
   "onboarding.description": "第一步：选一个工作文件夹，然后描述你要做的事。",
-  "onboarding.drop.description": "选一个文件夹作为 AI 的工作区：它在这里面干活，改文件只改这里面的",
+  "onboarding.drop.description": "选一个文件夹作为 AI 的工作区，它在这里面干活。智能自动和全自动下，它也能改别处的文件。",
   "onboarding.drop.title": "把文件夹拖进来，或点击选择",
   "onboarding.engine.advancedClaude": "高级：我有 Agent CLI",
   "onboarding.engine.configureClaude": "配置 Agent CLI →",
@@ -876,7 +876,7 @@
   "onboarding.wizard.validate.urlSpace": "接口地址里不能有空格",
   "onboarding.wizard.workspace.choose": "选择文件夹",
   "onboarding.wizard.workspace.current": "当前：{{path}}",
-  "onboarding.wizard.workspace.hint": "AI 只在这个文件夹里干活，随时可换。",
+  "onboarding.wizard.workspace.hint": "AI 在这个文件夹里干活，随时可换。",
   "onboarding.wizard.workspace.none": "还没有选择文件夹",
   "onboarding.wizard.workspace.homeWarning": "现在的工作文件夹是你整个用户目录：AI 能读、改、在里面跑命令的范围太大了。建议换成一个专用文件夹。",
   "onboarding.wizard.workspace.homeRemoved": "已把整个用户目录（{{path}}）从工作区清单里拿掉。需要的话可以在设置的「工作区权限」里加回来。",
@@ -1366,7 +1366,7 @@
   "settings.workspacePerm.title": "工作区权限",
   "settings.workspacePerm.add": "添加工作区",
   "settings.workspacePerm.allowOutside": "允许工作区外读写",
-  "settings.workspacePerm.hint": "工作区按优先级排序（首项为默认工作区）；每个工作区可单独开关读/写/执行权限。",
+  "settings.workspacePerm.hint": "工作区按优先级排序（首项为默认工作区）；每个工作区可单独开关读/写/执行权限。「写」关着的文件夹，智能自动不会用文件工具去改，桌面控制的也不会；但线程自己就在这个文件夹里工作时仍会改。用「每步都问」或「改文件不问」时，你同意过的改动照样写进去；如果它在另一个「写」开着的文件夹里，或者勾了「允许工作区外读写」，「改文件不问」不问你就会改。全自动、终端命令、其他连接器和 Claude Code 自带的工具不受「写」限制。",
   "settings.workspacePerm.empty": "尚未添加工作区",
   "settings.workspacePerm.read": "读",
   "settings.workspacePerm.write": "写",
@@ -5335,7 +5335,7 @@
   ,"stewardShell.permission.confirm1": "它可以在你不在的时候改文件、跑命令。"
   ,"stewardShell.permission.confirm2": "如意会替你答复它的提问。"
   ,"stewardShell.permission.confirm3": "永久豁免的动作仍会停下来：支付、关机格式化、改系统设置、发邮件，以及拼接、编码出来看不出真实意图的命令，永远等你按；删文件、按名字关程序、装卸软件、推送、对外请求管家可按规则写明理由替你批，读过网页后不替你推送或外发。"
-  ,"stewardShell.permission.confirm4": "每个动作都记账，可以撤销。"
+  ,"stewardShell.permission.confirm4": "每个动作都记账；文件改动一般可以撤销，命令、对外发送和桌面操作撤销不了。"
   ,"stewardShell.permission.confirm5": "停机键一直在，随时能按。"
   ,"stewardShell.permission.confirmCancel": "先不要"
   ,"stewardShell.permission.confirmOk": "就用智能自动"

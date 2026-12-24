@@ -749,7 +749,7 @@
   "navigation.uiMode.simple": "Interface: Simple",
   "navigation.workbench": "Workbench",
   "onboarding.description": "First, choose a workspace folder, then describe what you want to do.",
-  "onboarding.drop.description": "Choose a folder as the AI workspace. It works in that folder and only changes files inside it.",
+  "onboarding.drop.description": "Choose a folder as the AI workspace; this is where it works. In Smart auto and Fully automatic it can also change files elsewhere.",
   "onboarding.drop.title": "Drop a folder here, or select one",
   "onboarding.engine.advancedClaude": "Advanced: I have an Agent CLI",
   "onboarding.engine.configureClaude": "Configure Agent CLI →",
@@ -876,7 +876,7 @@
   "onboarding.wizard.validate.urlSpace": "The base URL cannot contain spaces",
   "onboarding.wizard.workspace.choose": "Choose a folder",
   "onboarding.wizard.workspace.current": "Current: {{path}}",
-  "onboarding.wizard.workspace.hint": "The AI works only inside this folder, and you can change it at any time.",
+  "onboarding.wizard.workspace.hint": "The AI works in this folder, and you can change it at any time.",
   "onboarding.wizard.workspace.none": "No folder chosen yet",
   "onboarding.wizard.workspace.homeWarning": "Your working folder is your whole user folder, which lets the AI read, change and run commands across far too much. A dedicated folder is safer.",
   "onboarding.wizard.workspace.homeRemoved": "Removed your whole user folder ({{path}}) from the workspace list. You can add it back under Workspace permissions in Settings.",
@@ -1366,7 +1366,7 @@
   "settings.workspacePerm.title": "Workspace permissions",
   "settings.workspacePerm.add": "Add workspace",
   "settings.workspacePerm.allowOutside": "Allow read/write outside workspace",
-  "settings.workspacePerm.hint": "Workspaces are ordered by priority (first is the default workspace); each workspace can toggle read/write/execute independently.",
+  "settings.workspacePerm.hint": "Workspaces are ordered by priority (first is the default workspace); each workspace can toggle read/write/execute independently. In Smart auto, file tools do not change a folder whose Write is off, and neither do those of Desktop control, but a thread that itself works in that folder still can. In “Ask me every step” and “Edit files without asking”, a change you allow is still made there; if the folder lies inside one whose Write is on, or “Allow read/write outside workspace” is ticked, “Edit files without asking” changes it without a question. Fully automatic, terminal commands, other connectors and Claude Code's own tools are not limited by Write.",
   "settings.workspacePerm.empty": "No workspaces yet",
   "settings.workspacePerm.read": "Read",
   "settings.workspacePerm.write": "Write",
@@ -5335,7 +5335,7 @@
   ,"stewardShell.permission.confirm1": "It can change files and run commands while you are away."
   ,"stewardShell.permission.confirm2": "Ruyi will answer its questions on your behalf."
   ,"stewardShell.permission.confirm3": "The permanently exempt actions still stop: payments, shutting down or formatting, changing system settings, sending mail and spliced or encoded commands whose real intent cannot be read always wait for you; deleting files, closing programs by name, installing software, pushing and outbound requests may be approved by the steward under its rules with a stated reason, but never pushing or sending out after the thread read web content."
-  ,"stewardShell.permission.confirm4": "Every action is booked and can be undone."
+  ,"stewardShell.permission.confirm4": "Every action is recorded. File changes can usually be undone; commands, outgoing requests and desktop actions cannot."
   ,"stewardShell.permission.confirm5": "The stop switch stays there, always one click away."
   ,"stewardShell.permission.confirmCancel": "Not for now"
   ,"stewardShell.permission.confirmOk": "Use smart auto"
