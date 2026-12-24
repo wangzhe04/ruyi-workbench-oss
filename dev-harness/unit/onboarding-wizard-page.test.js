@@ -1,10 +1,10 @@
 'use strict';
 // The welcome guide as somebody uses it: the way to the settings and back, and the model name that was typed.
-// The real page module runs in a small page (lib/page-dom.js).
+// The real page module runs in a small page (lib/page-dom-modules.js).
 require('../lib/self-isolate-home.js');
 const { test, before, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
-const { openPage } = require('../lib/page-dom');
+const { openPage } = require('../lib/page-dom-modules');
 
 const page = openPage(), { document } = page;
 let make, t, el, toast, settings;

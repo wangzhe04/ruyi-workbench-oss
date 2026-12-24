@@ -1,14 +1,14 @@
 'use strict';
 // The activity record: desktop steps and workbench entries in one true order, and a chosen source that is really asked
 // for. The storage page: the days somebody types are the ones "Clean now" works with. Server rules run in the real
-// server.js, the page module in a small page (lib/page-dom.js).
+// server.js, the page module in a small page (lib/page-dom-modules.js).
 process.env.TZ = 'Asia/Shanghai';   // the desktop component writes local time without a zone; in UTC nothing would show
 require('../lib/self-isolate-home.js');
 const { test, before, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const { loadServerInternals } = require('../lib/server-internals');
 const server = loadServerInternals(['desktopAuditEntriesFromResult', 'collectAudit', 'normalizeStoragePolicy'], { withEval: true });
-const { openPage } = require('../lib/page-dom');
+const { openPage } = require('../lib/page-dom-modules');
 
 const desktop = times => ({ ok: true, records: times.map(ts => ({ ts, tool: 'click', ok: true, args: '{}' })) });
 const workbench = times => times.map(ts => ({ ts, source: 'workbench', type: 'turn_end', summary: '', detail: {} }));

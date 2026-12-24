@@ -4,7 +4,7 @@
 // cannot capture the pointer, listeners can be "once" or end with a signal, a <select> only holds a value it offers.
 // It has no layout and no style sheets. What depends on those belongs into a browser suite.
 //
-//   const { openPage } = require('../lib/page-dom');
+//   const { openPage } = require('../lib/page-dom-modules');
 //   const page = openPage({ api: (url, options) => ({ ok: true }) });
 //   page.add('div', 'toastTray');
 //   const { createX } = await page.load('x.js');
@@ -51,7 +51,7 @@ function fits(node, compound, root) {
     } else if ((m = /^:not\(((?:[^()]|\([^()]*\))*)\)/.exec(rest))) ok = !matches(node, m[1], root);
     else if ((m = /^:([\w-]+)/.exec(rest)) && STATES[m[1]]) ok = STATES[m[1]](node, root);
     else if ((m = /^[a-zA-Z][\w-]*/.exec(rest))) ok = node.tagName === m[0].toUpperCase();
-    else throw new Error('page-dom.js does not know the selector ' + compound);
+    else throw new Error('page-dom-modules.js does not know the selector ' + compound);
     if (!ok) return false;
     rest = rest.slice(m[0].length);
   }
@@ -150,7 +150,7 @@ function openPage({ api = () => ({ ok: true }) } = {}) {
     get textContent() { return this.childNodes.map(node => node.textContent).join(''); }
     set textContent(value) { this.replaceChildren(...(value === '' || value == null ? [] : [String(value)])); }
     get innerHTML() { return ''; }
-    set innerHTML(value) { if (value) throw new Error('page-dom.js has no HTML parser'); this.replaceChildren(); }
+    set innerHTML(value) { if (value) throw new Error('page-dom-modules.js has no HTML parser'); this.replaceChildren(); }
     adopt(node) { const child = node && node.nodeType ? node : new Text(node); child.parentNode?.removeChild(child); child.parentNode = this; return child; }
     append(...nodes) { for (const node of nodes) { const child = this.adopt(node); this.childNodes.push(child); } }
     appendChild(node) { this.append(node); return node; }

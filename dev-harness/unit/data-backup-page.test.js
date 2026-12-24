@@ -1,10 +1,10 @@
 'use strict';
 // The backup card while a job runs and while somebody types: Cancel stays under the finger, a box can be emptied.
-// The real page module runs in a small page (lib/page-dom.js).
+// The real page module runs in a small page (lib/page-dom-modules.js).
 require('../lib/self-isolate-home.js');
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
-const { openPage } = require('../lib/page-dom');
+const { openPage } = require('../lib/page-dom-modules');
 
 const page = openPage(), { document } = page, node = id => document.getElementById(id);
 const suggested = { directory: 'C:\\Users\\me\\Documents\\Backup', target: 'C:\\Users\\me\\Restored', plain: 'C:\\Users\\me\\Plain' };
