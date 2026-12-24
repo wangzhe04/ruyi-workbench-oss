@@ -6,11 +6,10 @@
 // (全量历史重放属后续波);这里只保证:①步骤清单可核对;②不可逆副作用不被盲目重放(红线)。
 // steps 上限 40 条、参数/结果摘要各 ≤200/160 字符 —— 最坏 ~15KB,不吹爆 run JSON。
 // earlier = 更早几次尝试里会改动东西的步骤(同样最多 40 条):第三次尝试也要知道第一次发过信。
-// 只是看(读文件、搜索)的步骤:再做一遍没有害处,要的内容新的尝试手里也没有,所以不进「不要重复」的清单。连接器的工具一律当会改动东西的。
-const nodeStepOnlyLooks = step => LOOKING_TOOLS.has(step?.tool) || nativeToolTier(step?.tool) === 'read';
+// 只是看(读文件、搜索,step.looks,由 09 按 08 nodeToolOnlyLooks 给)的步骤:再做一遍没有害处,要的内容新的尝试手里也没有,所以不进「不要重复」的清单。
 function nodeStepsDone(c) {
   const open = c?.pending && typeof c.pending === 'object' ? Object.values(c.pending).map(step => ({ ...step, unfinished: true })) : [];
-  return [...(c?.earlier || []), ...(c?.steps || []), ...open].filter(step => step?.tool && !nodeStepOnlyLooks(step)).slice(-40);
+  return [...(c?.earlier || []), ...(c?.steps || []), ...open].filter(step => step?.tool && !step.looks).slice(-40);
 }
 // 重跑的助手要知道自己上次做到哪了:被停、断线、程序没了、自动重试都一样。循环的下一轮是新的一轮,那里会先清掉记录(09)。
 // 参数和结果以「」包成数据引文(采集侧已扁平化空白):工具返回的原始字节不得以可执行指令的形态出现在这个受信块里。
@@ -23,7 +22,7 @@ function nodeResumeNote(node) {
     + shown.map((s, i) => `${i + 1}. ${s.tool}(${quote(s.argsPreview || s.argsHash)})${s.unfinished ? ' [当时还没返回，可能已经生效，请先核实]' : rlinkStepMark(s)}${s.resultDigest ? ' → ' + quote(s.resultDigest) : ''}`).join('\n')
     + `\n请先核对现状，然后从下一步继续，不要从头开始。标着失败的可能已经做了一部分。只是查看的步骤没有列出，需要就再看。无法判定是否已生效的不可逆操作，请在结论中标注「需人工确认」，不要自行重做。`;
 }
-function recordNodeContinuation(node, evt) {
+function recordNodeContinuation(node, evt, looks = false) {
   if (!evt || (evt.type !== 'tool_use' && evt.type !== 'tool_result')) return;
   let c = node.continuation;
   if (!c || c.attemptId !== node.attempts) { const earlier = nodeStepsDone(c); c = node.continuation = { attemptId: node.attempts, steps: [], pending: {}, updatedAt: '', ...(earlier.length ? { earlier } : {}) }; }
@@ -40,7 +39,7 @@ function recordNodeContinuation(node, evt) {
     c.pending[evtId] = {
       tool: flat(evt.name).slice(0, 80),
       argsHash: hashArgs(argsStr), // P2-16: 单一事实源见 00-boot.js::hashArgs
-      argsPreview: flat(argsStr).slice(0, 200),
+      argsPreview: flat(argsStr).slice(0, 200), ...(looks ? { looks: true } : {}),
     };
     // 防泄压:极端情况下(只有 tool_use 没等到 result 的崩溃/异常流)pending 无界 —— 留最近 16 个。
     const keys = Object.keys(c.pending); if (keys.length > 16) delete c.pending[keys[0]];
@@ -64,7 +63,7 @@ function recordNodeContinuation(node, evt) {
     let digest = ''; try { digest = typeof evt.content === 'string' ? evt.content : JSON.stringify(evt.content); } catch { digest = ''; }
     step.resultDigest = flat(digest).slice(0, 160);
     c.steps.push(step);
-    if (c.steps.length > 40) c.steps.splice(Math.max(0, c.steps.findIndex(nodeStepOnlyLooks)), 1);   // 先丢只是看的
+    if (c.steps.length > 40) c.steps.splice(Math.max(0, c.steps.findIndex(row => row.looks)), 1);   // 先丢只是看的
   }
   c.updatedAt = nowIso();
 }

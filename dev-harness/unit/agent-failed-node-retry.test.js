@@ -172,7 +172,7 @@ test('a call that was still running when the program ended is named as one that 
   const runs = path.join(require('node:fs').realpathSync(process.env.RUYI_HOME || path.join(os.homedir(), '.ruyi-workbench')), 'agent-runs', h.session.id);
   const file = path.join(runs, fs.readdirSync(runs).find(name => /^run_.*\.json$/.test(name))), run = JSON.parse(fs.readFileSync(file, 'utf8'));
   Object.assign(run, { status: 'running', completedAt: null }); Object.assign(run.nodes[0], { status: 'running', completedAt: null, attempts: 1,
-    continuation: { attemptId: 1, steps: [], pending: { c1: { tool: 'powershell_run', argsHash: 'x', argsPreview: '{"command":"Send-MailMessage"}' }, c2: { tool: 'file_read', argsHash: 'y', argsPreview: '{"path":"a.txt"}' } }, updatedAt: '' } });
+    continuation: { attemptId: 1, steps: [], pending: { c1: { tool: 'powershell_run', argsHash: 'x', argsPreview: '{"command":"Send-MailMessage"}' }, c2: { tool: 'file_read', argsHash: 'y', argsPreview: '{"path":"a.txt"}', looks: true } }, updatedAt: '' } });
   fs.writeFileSync(file, JSON.stringify(run)); await h.s.markInterruptedAgentRuns();
   await h.go({ existingRun: again(await h.s.readAgentRunSnapshot(h.session.id, run.id)) });
   assert.match(h.told[0], /powershell_run\(「\{"command":"Send-MailMessage"\}」\) \[[^\]]*可能已经生效/); assert.doesNotMatch(h.told[0], /file_read\(/);
@@ -183,12 +183,12 @@ test('the next round of a loop is a new job, not a repeat', async t => {
   assert.deepEqual(h.sent, ['round.txt', 'round.txt']); assert.doesNotMatch(h.told[1], /不要重复执行/);
 });
 test('many looks do not push the one step that matters off the list', () => {
-  const { recordNodeContinuation, nodeResumeNote } = loadServerInternals(['recordNodeContinuation', 'nodeResumeNote']);
-  const node = { attempts: 1 }, call = (id, name, input) => { recordNodeContinuation(node, { type: 'tool_use', id, name, input }); recordNodeContinuation(node, { type: 'tool_result', id, content: { ok: true } }); };
+  const { recordNodeContinuation, nodeResumeNote, nodeToolOnlyLooks } = loadServerInternals(['recordNodeContinuation', 'nodeResumeNote', 'nodeToolOnlyLooks']);
+  const node = { attempts: 1 }, call = (id, name, input) => { recordNodeContinuation(node, { type: 'tool_use', id, name, input }, nodeToolOnlyLooks(name)); recordNodeContinuation(node, { type: 'tool_result', id, content: { ok: true } }); };
   call('m', 'mail__send_message', { to: 'customer' });
   for (let i = 0; i < 60; i++) call('r' + i, i % 2 ? 'file_read' : 'Read', { path: i + '.txt' });
   assert.equal(nodeResumeNote(node), '', 'the attempt itself is no earlier one');
   node.attempts = 2; const note = nodeResumeNote(node);
   assert.match(note, /mail__send_message/); assert.doesNotMatch(note, /\.txt/);
-  assert.equal(nodeResumeNote({ attempts: 2, continuation: { attemptId: 1, steps: [{ tool: 'file_read' }], pending: {} } }), '', 'looking again is free');
+  assert.equal(nodeResumeNote({ attempts: 2, continuation: { attemptId: 1, steps: [{ tool: 'file_read', looks: true }], pending: {} } }), '', 'looking again is free');
 });

@@ -12945,6 +12945,7 @@
         "missionLatestRun",
         "nodeDeliveryEligibility",
         "nodeResourceWaits",
+        "nodeToolOnlyLooks",
         "nodeWaitClocks",
         "normalizeAgentGate",
         "normalizeAgentWorkflow",
@@ -13311,6 +13312,13 @@
           "symbol": "isProviderToolArgsObject",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "LOOKING_TOOLS",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -14353,7 +14361,6 @@
         "REPLAN_TRIGGER_TYPES",
         "applyReplanPatch",
         "nodeResumeNote",
-        "nodeStepOnlyLooks",
         "nodeStepsDone",
         "proposeReplanPatch",
         "recordNodeContinuation",
@@ -14396,20 +14403,6 @@
           "symbol": "TOOL_TIER_RANK",
           "kinds": [
             "read"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "LOOKING_TOOLS",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "nativeToolTier",
-          "kinds": [
-            "call"
           ]
         }
       ]
@@ -16525,6 +16518,13 @@
         {
           "provider": "08-agent-runs.js",
           "symbol": "nodeDeliveryEligibility",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "08-agent-runs.js",
+          "symbol": "nodeToolOnlyLooks",
           "kinds": [
             "call"
           ]

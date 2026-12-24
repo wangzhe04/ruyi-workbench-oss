@@ -6,7 +6,7 @@
     "modules": 194,
     "providedSymbols": 5787,
     "requiredSymbols": 5584,
-    "edges": 1241,
+    "edges": 1239,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -13179,6 +13179,7 @@
         "missionLatestRun",
         "nodeDeliveryEligibility",
         "nodeResourceWaits",
+        "nodeToolOnlyLooks",
         "nodeWaitClocks",
         "normalizeAgentGate",
         "normalizeAgentWorkflow",
@@ -13545,6 +13546,13 @@
           "symbol": "isProviderToolArgsObject",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "LOOKING_TOOLS",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -14589,7 +14597,6 @@
         "REPLAN_TRIGGER_TYPES",
         "applyReplanPatch",
         "nodeResumeNote",
-        "nodeStepOnlyLooks",
         "nodeStepsDone",
         "proposeReplanPatch",
         "recordNodeContinuation",
@@ -14632,20 +14639,6 @@
           "symbol": "TOOL_TIER_RANK",
           "kinds": [
             "read"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "LOOKING_TOOLS",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "nativeToolTier",
-          "kinds": [
-            "call"
           ]
         }
       ]
@@ -16765,6 +16758,13 @@
         {
           "provider": "08-agent-runs.js",
           "symbol": "nodeDeliveryEligibility",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "08-agent-runs.js",
+          "symbol": "nodeToolOnlyLooks",
           "kinds": [
             "call"
           ]
@@ -50926,6 +50926,7 @@
       "from": "08-agent-runs.js",
       "to": "02-session-store.js",
       "symbols": [
+        "LOOKING_TOOLS",
         "MISSION_STALL_SIGNAL_WINDOW_MS",
         "bridgedWriteRelativePathArg",
         "isProviderToolArgsObject",
@@ -51712,6 +51713,7 @@
         "indexNodeEvidence",
         "materializePoolItem",
         "nodeDeliveryEligibility",
+        "nodeToolOnlyLooks",
         "normalizeAgentGate",
         "normalizeWaitSpec",
         "normalizeWorkflowCondition",
@@ -51841,22 +51843,6 @@
         "hashArgs",
         "makeId",
         "nowIso"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "09b-replan-ledger.js",
-      "to": "02-session-store.js",
-      "symbols": [
-        "LOOKING_TOOLS"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "09b-replan-ledger.js",
-      "to": "07-autonomy.js",
-      "symbols": [
-        "nativeToolTier"
       ],
       "direction": "backward"
     },
@@ -61315,8 +61301,6 @@
     "09-workflow.js->12-tool-dispatch.js",
     "09-workflow.js->13-http-router.js",
     "09b-replan-ledger.js->00-boot.js",
-    "09b-replan-ledger.js->02-session-store.js",
-    "09b-replan-ledger.js->07-autonomy.js",
     "09d-token-estimation.js->07-autonomy.js",
     "09d-token-estimation.js->10-context-governance.js",
     "10-context-governance.js->00-boot.js",
