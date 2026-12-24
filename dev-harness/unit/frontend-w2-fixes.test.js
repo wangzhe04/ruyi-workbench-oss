@@ -223,7 +223,7 @@ describe('Ctrl+K 只有一个监听；帮助弹窗快捷键表补全', () => {
     assert.ok(!/#sessionSearch|byId\('sessionSearch'\)/.test(code), 'app-frame.js 不该再去聚焦左栏搜索框');
     assert.match(code, /event\.key === '`'/, 'Ctrl+` 切视角仍在');
     const app = read(path.join(PUBLIC, 'app.js'));
-    assert.match(app, /toLowerCase\(\) === 'k'\) \{ e\.preventDefault\(\); openPalette\(\); \}/);
+    assert.match(app, /toLowerCase\(\) === 'k'\) \{ e\.preventDefault\(\); [^{}]*openPalette\(\); \}/);
   });
   it('帮助弹窗的快捷键表有 Ctrl+` 与 Ctrl+Enter，文案走键，两语言齐', () => {
     const html = read(path.join(PUBLIC, 'index.html'));

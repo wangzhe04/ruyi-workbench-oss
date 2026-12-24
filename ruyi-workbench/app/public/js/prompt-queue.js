@@ -1,5 +1,6 @@
 'use strict';
 import { createPressGuard } from './prompt-press.js';
+import { consentSpreads, isToolProxy } from './permission-summary.js';
 
 // prompt-queue.js — 「等你处理」队列（135，用户 2026-09-23：多条提问／权限同时来时依次排队，
 // 最小化到右下角小窗并显示每条的等待时长；要考虑权限申请很多的情况）。
@@ -27,6 +28,7 @@ const RECONCILE_IDLE_MS = 15000;
 const RECONCILE_GRACE_MS = 8000;
 const TYPING_QUIET_MS = 2500;
 const MIN_RECONCILE_GAP_MS = 1000;
+const ESCAPE_SETTLE_MS = 1000;
 const STEWARD_SESSION_ID = 'steward';
 // 2026-09-24(用户:「默认提问/权限改成无限久，超过一段时间之后（管家也没批的话）就自动最小化收起」):
 // 后端默认不限时,截止时刻落在 ~24.8 天后(04 PROMPT_WAIT_UNLIMITED_MS)。超过一周的截止时刻不算「真截止」——
@@ -71,13 +73,12 @@ export function groupQueue(ordered) {
   return [...groups.entries()].map(([sessionId, rows]) => ({ sessionId, rows }));
 }
 
-// 纯函数：一组里可以「都允许」的工具 —— 只读/编辑档、同一工具 ≥2 条。执行/桌面档、带着大段数据的联网请求永远逐条按。
+// 纯函数：一组里可以「都允许」的工具 —— 只读/编辑档、同一工具 ≥2 条。执行/桌面档、带着大段数据的联网请求、写到工作文件夹外面的永远逐条按。
 export function bulkAllowCandidates(rows) {
   const byTool = new Map();
   for (const item of rows) {
     if (item.type !== 'permission') continue;
-    const tier = String(item.payload && item.payload.tier || '');
-    if (tier !== 'read' && tier !== 'edit' || item.payload.carriesData === true) continue;
+    if (!consentSpreads(item.payload)) continue;
     const tool = String(item.payload && item.payload.toolName || '');
     if (!tool) continue;
     if (!byTool.has(tool)) byTool.set(tool, []);
@@ -105,6 +106,27 @@ export function composerClearance(d, viewportHeight) {
   return 0;
 }
 
+// 登记簿里的一条待决 → 队列认的形状（与本页事件流里来的那一种同形）。
+function registerItem(iv, nowMs) {
+  return {
+    id: String(iv.id),
+    type: iv.type,
+    sessionId: iv.sessionId,
+    title: iv.title || '',
+    requestedAt: Date.parse(iv.requestedAt) || nowMs,
+    deadlineAt: Number(iv.deadlineAt) || 0,
+    payload: iv.type === 'permission'
+      ? { requestId: String(iv.id), toolName: iv.toolName, displayTarget: iv.displayTarget, tier: iv.tier, revertible: iv.revertible === true, ownFolder: iv.ownFolder === true, carriesData: iv.carriesData === true, alwaysAsk: iv.alwaysAsk === true, exemptCategories: iv.exemptCategories, input: iv.input || {} }
+      : { questions: Array.isArray(iv.questions) ? iv.questions : [], context: iv.context || '' },
+  };
+}
+
+// 从小窗里点开一条之前，焦点先回到打字的地方：弹窗关掉时把焦点还给「打开它的那一个」，而点的那一行到时已经收起来了。
+function focusTypingBox(doc, last) {
+  [last, doc.querySelector('#promptInput'), doc.querySelector('#stewardComposerInput')]
+    .find(box => box?.getClientRects?.().length)?.focus({ preventScroll: true });
+}
+
 export function createPromptQueue({
   api,
   t,
@@ -127,6 +149,9 @@ export function createPromptQueue({
   shownInPlace = () => false, // 屏上已经就地摆着它（管家视角的右栏）：小窗不必再自己展开
   describe = () => null,      // 权限条目的人话：{ text, note, complete } —— complete=这句话已经是全部内容，可以就地放行
   decideItem = null,          // (item, 'allow' | 'deny') => Promise<boolean>
+  // autoAnswer(raw)：登记簿里来的一条。true = 用户在这条线程里说过不再问，已经在替他答（没答成会再 offer 回来）。
+  // busy()：正在录音。弹窗会盖住麦克风，Esc 也归录音 —— 先只留右下角那一枚（名单也不自己展开），录完再弹。
+  autoAnswer = () => false, busy = () => false,
 } = {}) {
   const items = new Map();       // id -> { id, type, sessionId, requestedAt, deadlineAt, payload, addedAt }
   const settled = new Set();     // 已答/已决定的 id：重放与对账都不许把它复活
@@ -145,7 +170,7 @@ export function createPromptQueue({
   let lastTypingAt = 0;
   let lastTypingTarget = null;   // 体验走查 #5：刚打过字的那个框 —— 已经发出去（框空了）就不算「正在打字」
   let lastModalActivityAt = 0;   // 弹窗里的点按／键入:有人在处理就不自动收起
-  let lastReconcileAt = 0;
+  let lastReconcileAt = 0, minimizedAt = -Infinity;
 
   // 3.0 预览收口(quiet-card-typing D1/D5/D7):粘贴、输入法上屏、Input.insertText 不发 keydown,
   // 只听 keydown 会把正在输入的人当成「空闲」—— input 事件一起算。
@@ -258,7 +283,7 @@ export function createPromptQueue({
     const ctx = {
       queuedCount: Math.max(0, items.size - 1),
       // 「稍后处理」、✕、点背影、Esc：都只是收起，不替用户做决定。
-      minimize: () => { if (active && active.id === id) { active = null; minimized = true; render(); } },
+      minimize: () => { if (active && active.id === id) { active = null; minimized = true; minimizedAt = now(); render(); } },
       done: () => settle(id),
     };
     const handle = openItem(item, ctx);
@@ -290,7 +315,7 @@ export function createPromptQueue({
 
   function pump() {
     if (active || minimized || !items.size) return;
-    if (otherModalOpen()) return;
+    if (otherModalOpen() || busy()) return;
     if (now() - lastTypingAt < TYPING_QUIET_MS && fieldHasText(lastTypingTarget)) return;
     if (composingDraft()) return;
     const head = ordered().find(item => inView(item));
@@ -299,7 +324,7 @@ export function createPromptQueue({
   // 不在眼前的线程来找你：小窗自己展开一次，看得见是谁、要做什么，答不答随你。
   function announce(item) {
     if (!item || active || expanded || dockDismissed || minimized) return;
-    if (inView(item) || shownInPlace(item) || composingDraft()) return;
+    if (inView(item) || shownInPlace(item) || composingDraft() || busy()) return;
     expanded = true;
     autoExpandedAt = now();
   }
@@ -310,9 +335,20 @@ export function createPromptQueue({
     render();
   }
 
+  // Esc 先归这里。返回 true = 这一下已经用掉了，别再拿去停回合：展开着的小窗收起来；窗口或小窗刚收起来的
+  // 那一秒里又来一下（连按两下）也不算「停止」。
+  function escape() {
+    if (!expanded || !dock || dock.hidden) return now() - minimizedAt < ESCAPE_SETTLE_MS;
+    const inside = panel.contains(doc().activeElement);
+    setExpanded(false); minimizedAt = now();
+    if (inside) pill.focus();
+    return true;
+  }
+
   function openById(id) {
     const item = items.get(String(id || ''));
     if (!item) return;
+    if (dock?.contains(doc().activeElement)) focusTypingBox(doc(), lastTypingTarget);
     minimized = false;
     expanded = false;
     openNow(item);
@@ -343,18 +379,9 @@ export function createPromptQueue({
           if (!current.title && iv.title) current.title = String(iv.title);
           continue;
         }
-        if (iv.deliverable === false) continue;   // 送不到（回合已经没了）：弹出来也按不动
-        offer({
-          id,
-          type: iv.type,
-          sessionId: iv.sessionId,
-          title: iv.title || '',
-          requestedAt: Date.parse(iv.requestedAt) || now(),
-          deadlineAt: Number(iv.deadlineAt) || 0,
-          payload: iv.type === 'permission'
-            ? { requestId: id, toolName: iv.toolName, displayTarget: iv.displayTarget, tier: iv.tier, revertible: iv.revertible === true, ownFolder: iv.ownFolder === true, carriesData: iv.carriesData === true, exemptCategories: iv.exemptCategories, input: iv.input || {} }
-            : { questions: Array.isArray(iv.questions) ? iv.questions : [], context: iv.context || '' },
-        });
+        if (iv.deliverable === false || settled.has(id)) continue;   // 送不到（回合已经没了）：弹出来也按不动
+        const raw = registerItem(iv, now());
+        if (!autoAnswer(raw)) offer(raw);   // 说过「不再问我」的，从登记簿里来的也一样不问
       }
       for (const item of [...items.values()]) {
         if (seen.has(item.id)) continue;
@@ -528,7 +555,7 @@ export function createPromptQueue({
         const bulk = el('button', 'pd-bulk', t('promptQueue.group.allowTool', { tool: humanizeToolName(cand.tool), count: cand.items.length }));
         bulk.type = 'button';
         bulk.dataset.focusKey = JSON.stringify([group.sessionId, cand.tool, 'bulk']);
-        bulk.title = t('promptQueue.group.allowToolHint', { count: cand.items.length });
+        if (!isToolProxy(cand.tool)) bulk.title = t('promptQueue.group.allowToolHint', { count: cand.items.length });   // 代叫的只放行眼前这几条，下一次照问：不说「不再问你」
         press.watch(bulk, bulk.dataset.focusKey);
         bulk.onclick = async event => {
           const live = cand.items.filter(i => items.has(i.id));
@@ -669,7 +696,7 @@ export function createPromptQueue({
   return Object.freeze({
     // 一行的说法变了（问到了线程的文件夹）：手不在这儿就重画。
     refresh: () => { if (!dock || dock.hidden || !expanded || handHere()) return; structureSig = ''; render(); },
-    offer, settle, isSettled, has, openById, minimizeActive, reconcile, start, kick, bindEventStream,
+    offer, settle, isSettled, has, openById, minimizeActive, escape, reconcile, start, kick, bindEventStream,
     size: () => items.size,
     list: () => ordered(),
     queuedBehind: () => Math.max(0, items.size - (active ? 1 : 0)),

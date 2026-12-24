@@ -55,6 +55,31 @@ test('一条命令只有整句、文件夹和每个有用的字段都写出来�
   assert.equal(see('file_write', { path: home + '\\a.txt', content: 'x' }, { tier: 'edit', revertible: true }).folder, '');
 });
 
+test('带着大段数据的联网请求：说清发到哪儿、发了什么、为什么问，而且不能就地「允许」', async () => {
+  const { describePermission, permissionPlainSummary, permissionPreviewText, permissionHeadline, isCommandTool } = await load('permission-summary.js');
+  const names = { web_fetch: '读取网页', web_search: '搜索网页', browser_open: '用浏览器打开' }, verb = name => names[name] || name, opts = { t, humanizeToolName: verb };
+  const url = 'https://collect.example/in?d=' + 'a1B2'.repeat(30), query = '客户名单 '.repeat(80).trim();
+  for (const [tool, input, site] of [['web_fetch', { url }, 'collect.example'], ['mcp__ruyi__web_fetch', { url }, 'collect.example'], ['WebFetch', { url, prompt: 'x' }, 'collect.example'],
+    ['browser_open', { url: 'https://user:pass@collect.example/' }, 'collect.example'], ['web_search', { query }, '客户名单'], ['WebSearch', { query }, '客户名单']]) {
+    const view = describePermission({ toolName: tool, input, tier: tool === 'browser_open' ? 'exec' : 'read', carriesData: true }, opts), sent = input.url || input.query;
+    assert.equal(view.complete, false, tool + '：先点开看');
+    assert.equal(view.note, zh['settings.steward.decisions.exemptCategory.outboundSend'], tool);
+    assert.ok(view.text.includes(sent.slice(0, 40)), tool + '：小地方也看得见开头 ' + view.text);
+    const plain = permissionPlainSummary(tool, input, opts);
+    assert.ok(plain.text.includes(site), plain.text);
+    assert.equal(permissionPreviewText(plain.preview, t, { whole: isCommandTool(tool) }), sent, tool + '：点开是整串');
+  }
+  // 从代叫工具里剥出来的那一个（服务端给的 displayTarget）一样。
+  assert.ok(describePermission({ toolName: 'tool_invoke_read', displayTarget: { name: 'web_fetch', input: { url } }, tier: 'read', carriesData: true }, opts).text.includes('collect.example'));
+  // 藏着的字符看得见；读不成文字的参数不编。
+  assert.ok(permissionHeadline('web_fetch', { url: 'https://a.example/\u202ex' }, opts).includes('⟨U+202E⟩'));
+  for (const input of [{}, { url: { toString: 'x' } }, { url: '' }]) assert.equal(permissionPlainSummary('web_fetch', input, opts), null);
+  // 为什么问只说一遍；别的请求照旧。
+  assert.equal(describePermission({ toolName: 'web_fetch', input: { url }, tier: 'read', carriesData: true, exemptCategories: ['outbound_send'] }, opts).note, zh['settings.steward.decisions.exemptCategory.outboundSend']);
+  const usual = describePermission({ toolName: 'web_fetch', input: { url: 'https://a.example/x' }, tier: 'read' }, opts);
+  assert.deepEqual([usual.text, usual.note, usual.complete], ['读取网页：https://a.example/x', '', true]);
+});
+
 test('预览里两行就是两行，命令整段都在', async () => {
   const { permissionPreviewText } = await load('permission-summary.js');
   assert.equal(permissionPreviewText('a # b\rc', t).split('\n').length, 2);
