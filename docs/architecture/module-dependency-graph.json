@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 194,
-    "providedSymbols": 5729,
-    "requiredSymbols": 5510,
-    "edges": 1237,
+    "providedSymbols": 5732,
+    "requiredSymbols": 5512,
+    "edges": 1238,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -3421,6 +3421,8 @@
         "statTimed",
         "stewardAssignmentReceipt",
         "stripWin32VerbatimPrefix",
+        "switchedOffWriteError",
+        "switchedOffWriteFolder",
         "uncHostAndPath",
         "uncIsLocalHost",
         "userHomePersistenceHit",
@@ -3430,7 +3432,8 @@
         "windowsRegistryString",
         "withFileAccessCeiling",
         "workspaceChangeDisplayPath",
-        "workspaceWriteRoots"
+        "workspaceWriteRoots",
+        "writeSwitchMode"
       ],
       "requires": [
         {
@@ -3588,6 +3591,13 @@
           ]
         },
         {
+          "provider": "01e-permission-modes.js",
+          "symbol": "resolvePermissionMode",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "02-session-store.js",
           "symbol": "BRIDGED_WRITE_PATH_ARGS",
           "kinds": [
@@ -3690,6 +3700,13 @@
           "symbol": "unprefixedBridgedName",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "activeChildren",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -47288,6 +47305,14 @@
     },
     {
       "from": "03-bridge-guard.js",
+      "to": "01e-permission-modes.js",
+      "symbols": [
+        "resolvePermissionMode"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "03-bridge-guard.js",
       "to": "02-session-store.js",
       "symbols": [
         "BRIDGED_WRITE_PATH_ARGS",
@@ -47319,6 +47344,7 @@
       "from": "03-bridge-guard.js",
       "to": "04-permission-runtime.js",
       "symbols": [
+        "activeChildren",
         "bundledComponentsDir",
         "logEvent",
         "mcpDropInDirs",

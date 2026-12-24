@@ -3323,6 +3323,8 @@
         "statTimed",
         "stewardAssignmentReceipt",
         "stripWin32VerbatimPrefix",
+        "switchedOffWriteError",
+        "switchedOffWriteFolder",
         "uncHostAndPath",
         "uncIsLocalHost",
         "userHomePersistenceHit",
@@ -3332,7 +3334,8 @@
         "windowsRegistryString",
         "withFileAccessCeiling",
         "workspaceChangeDisplayPath",
-        "workspaceWriteRoots"
+        "workspaceWriteRoots",
+        "writeSwitchMode"
       ],
       "requires": [
         {
@@ -3490,6 +3493,13 @@
           ]
         },
         {
+          "provider": "01e-permission-modes.js",
+          "symbol": "resolvePermissionMode",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "02-session-store.js",
           "symbol": "BRIDGED_WRITE_PATH_ARGS",
           "kinds": [
@@ -3592,6 +3602,13 @@
           "symbol": "unprefixedBridgedName",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "activeChildren",
+          "kinds": [
+            "read"
           ]
         },
         {

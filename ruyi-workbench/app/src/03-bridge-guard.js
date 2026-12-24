@@ -907,6 +907,34 @@ function wideWriteModeEnabled(ctx, config) {
   const m = String((ctx && ctx.effectivePermissionMode) || (config && config.permissionMode) || 'default');
   return m === 'bypass' || m === 'bypassPermissions' || m === 'auto';
 }
+// 3.2.1(走查 z1):智能自动的宽写不盖过用户在「工作区权限」里亲手关掉的「写」。全自动不看这个开关。
+// 档位不能只看 config.permissionMode:Claude Code / Kimi Code 经内部中继带来的是【全局】配置,回合中途也可能换档。
+// 依次认:子代理自带的档、请求级档(定时任务)、活回合此刻的档、线程自己的档、全局档。
+function writeSwitchMode(ctx, config) {
+  if (ctx && ctx.effectivePermissionMode) return String(ctx.effectivePermissionMode);
+  if (config && config.permissionModeFromRequest === true) return String(config.permissionMode || '');
+  const reg = activeChildren.get(String((ctx && (ctx.sessionId || (ctx.session && ctx.session.id))) || ''));
+  const live = reg && (typeof reg.effectivePermissionMode === 'function' ? reg.effectivePermissionMode() : reg.permissionMode);
+  return String(live || resolvePermissionMode({ session: ctx && ctx.session, config }));
+}
+// 智能自动下,离目标最近的那个文件夹说了算;它在表里且「写」关着 → 返回表里的写法,否则 ''。
+// 线程自己的文件夹与数据根算开着的(这一版有意不变:线程在关着的文件夹里工作时,照旧能改它自己的文件夹)。
+// 目标按两处判:解开链接后的落点,和名字所在的位置(删掉、移走一个链接,动的是链接所在的文件夹)。
+async function switchedOffWriteFolder(abs, real, ctx, config, locate) {
+  const list = (config && Array.isArray(config.workspaces) ? config.workspaces : []).filter(w => w && typeof w.path === 'string' && w.path.trim());
+  if (!list.some(w => w.write === false) || writeSwitchMode(ctx, config) !== 'auto') return '';
+  // 同一个文件夹出现几次时排在前面的算数。
+  const rows = [ctx && ctx.session && ctx.session.cwd, dataRoot()].filter(p => typeof p === 'string' && p.trim()).map(p => ({ path: p }))
+    .concat(list.filter(w => w.write === false), list.filter(w => w.write !== false));
+  const folders = [];
+  for (const w of rows) folders.push({ at: normalizeGuardPath(await locate(path.resolve(w.path.trim()))), off: w.write === false ? w.path.trim() : '' });
+  for (const target of [real, path.join(await locate(path.dirname(abs)), path.basename(abs))]) {
+    let nearest = null;
+    for (const f of folders) if (pathWithinRoot(target, f.at) && (!nearest || f.at.length > nearest.at.length)) nearest = f;
+    if (nearest && nearest.off) return nearest.off;
+  }
+  return '';
+}
 // v2.7.1 (对抗轮): 归一 Windows 扩展/UNC 路径形态供护栏判定(不改变实际 I/O 路径——handler 仍用调用方原路径)。
 // ① \\?\UNC\localhost\C$\... → C:\...: 本地回环主机(localhost/127.0.0.1/::1/本机名)的盘符$ 管理共享映射回盘符根,
 //    否则 guard 只查盘符路径地板, 而 fsp.realpath 把该形态解析为 \\host\C$\... 的 UNC → OS 地板/敏感地板全落空
@@ -1033,6 +1061,7 @@ const UNC_DENIED_ERROR = '不允许经文件工具访问网络共享(\\\\主机\
 // so dataRoot still bounds it. Returns { ok:true, absPath } or { ok:false, code:'not-allowed', error }.
 // 走查 U7:越界报错说人话、说清去哪儿改,不印配置键名(它也会原样出现在对话卡上)。
 const OUTSIDE_WORKSPACE_WRITE_ERROR = '这个位置在工作文件夹外面,已拒绝写入。要允许改工作文件夹外的文件,请在「设置 › 基础 › 工作区权限」勾选「允许工作区外读写」';
+const switchedOffWriteError = folder => `「${folder}」的「写」关着,智能自动不在这里写入、移动或删除。要改这里的文件,请用户到「设置 › 基础 › 工作区权限」打开它的「写」;不要换命令或连接器绕过去。 Write is off for "${folder}", so Smart auto does not write, move or delete anything there. To allow it, the user turns Write on for this folder in Settings › General › Workspace permissions. Do not work around this with a command or a connector.`;
 const OUTSIDE_WORKSPACE_READ_ERROR = '这个位置在工作文件夹外面,当前用的不是本机模型,已拒绝读取。要允许,请在「设置 › 基础 › 工作区权限」勾选「允许工作区外读写」';
 // Privacy's recipient proof is narrower than the workspace guard: authorized UNC/mapped
 // shares remain usable normally, but cannot receive restored private values through a local adapter.
@@ -1280,6 +1309,20 @@ async function guardFileToolPath(rawPath, ctx, opts) {
   // 三层硬地板(应用数据/autoexec/OS 关键目录)已在上方拦截,此处放行的仅是"越工作区但非系统保护"的用户路径。
   await assertFileAccessCeiling([absRaw]);
   if (own) return { ok: true, absPath: real, own: true };   // own:遍历这个根时,里面的条目也放行(11 walkFiles 的 ownRoot)
+  // 撤销(rootSet:'read')不在此列:要能把改过的写回去。
+  if (write && !(opts && opts.rootSet === 'read')) {
+    // 隐私模式不去碰没核实是本机的文件夹:核实不了的(网络盘、盘查超时)按字面比。一次盘查管这一趟的所有文件夹。
+    const locate = !privateOriginal ? realpathForContainment : async p => {
+      try { return (await privacyInspectLocalPath(p, ctx?.signal)).path; }
+      catch (error) { if (ctx?.signal?.aborted) throw error; return p; }
+    };
+    const look = () => switchedOffWriteFolder(abs, real, ctx, config, locate);
+    const off = await (privateOriginal && !privacyInspectionLocal.getStore() ? privacyInspectionSegment(look) : look());
+    if (off) {
+      logEvent({ kind: 'workspace_boundary', tool, op: 'write', decision: 'deny-write-off', pathLen: abs.length });
+      return { ok: false, code: 'not-allowed', error: switchedOffWriteError(off) };
+    }
+  }
   const wideWrite = write && wideWriteModeEnabled(ctx, config);
   if ((config && config.allowOutsideWorkspace === true) || wideWrite) {
     // The actual private destination already passed local-medium proof and every

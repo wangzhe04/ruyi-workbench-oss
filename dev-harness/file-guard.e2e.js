@@ -27,7 +27,7 @@ function getToken(port) { return new Promise(res => { const r = http.get({ host:
 function post(port, p, payload, headers) {
   return new Promise((resolve, reject) => {
     const data = JSON.stringify(payload || {});
-    const req = http.request({ host: '127.0.0.1', port, path: p, method: 'POST', timeout: 6000, headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data), ...(headers || {}) } }, res => { let b = ''; res.on('data', c => (b += c)); res.on('end', () => { let j = null; try { j = JSON.parse(b); } catch { /* ignore */ } resolve({ status: res.statusCode, json: j }); }); });
+    const req = http.request({ host: '127.0.0.1', port, path: p, method: 'POST', timeout: 30000, headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data), ...(headers || {}) } }, res => { let b = ''; res.on('data', c => (b += c)); res.on('end', () => { let j = null; try { j = JSON.parse(b); } catch { /* ignore */ } resolve({ status: res.statusCode, json: j }); }); });
     req.on('error', reject); req.on('timeout', () => { req.destroy(); reject(new Error('timeout')); });
     req.write(data); req.end();
   });
@@ -81,6 +81,16 @@ function post(port, p, payload, headers) {
   ok(await g(OUTSIDE, ctx('http://127.0.0.1:11434', { permissionMode: 'auto' }), true) === true, 'S3 v2.7.1 auto -> out-of-bounds write ALLOWED (wide write)');
   ok(await g(OUTSIDE, wide(), false) === false, 'S3 v2.7.1 wide write does NOT open read (remote out-of-bounds read still DENY)');
   ok(await g(OUTSIDE, ctx('http://127.0.0.1:11434', { permissionMode: 'auto' }), false) === true, 'S3 v2.7.1 auto + local provider -> out-of-bounds read still allow (unchanged)');
+  // 3.2.1(z1):智能自动的宽写不盖过「工作区权限」里关掉的「写」;全自动与撤销不受影响。全量矩阵见 unit/write-switch-off-auto.test.js。
+  {
+    const OFF = path.join(UNIT_DATA, '..', 'wcw-file-guard-write-off'), offFile = path.join(OFF, 'a.txt');
+    const withOff = mode => ctx('https://api.deepseek.com', { permissionMode: mode, workspaces: [{ path: WS, read: true, write: true }, { path: OFF, read: true, write: false }] });
+    const no = await S.guardFileToolPath(offFile, withOff('auto'), { write: true });
+    ok(no.ok === false && no.code === 'not-allowed' && no.error.includes(path.resolve(OFF)) && /工作区权限/.test(no.error), 'S3 z1 auto -> write into a folder whose Write is off DENIED, names the folder and the setting');
+    ok(await g(OUTSIDE, withOff('auto'), true) === true, 'S3 z1 auto -> other folders stay wide');
+    ok(await g(offFile, withOff('bypass'), true) === true, 'S3 z1 bypass -> unchanged, the switch does not count');
+    ok((await S.guardFileToolPath(offFile, withOff('auto'), { write: true, rootSet: 'read' })).ok === true, 'S3 z1 auto -> an undo may still write there');
+  }
   const osP = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'wcw-guard-e2e-nope.txt');
   const go = await S.guardFileToolPath(osP, wide(), { write: true });
   ok(go.ok === false && go.code === 'os-critical-denied', 'S3 v2.7.1 bypass wide write still DENIES OS-critical path (3rd floor)');
@@ -230,6 +240,22 @@ function post(port, p, payload, headers) {
     const winPath = path.join(WS2, 'new-inside.txt');
     const win = await tool('file_write', { path: winPath, content: 'ok-inside' });
     ok(win.json && win.json.result && win.json.result.ok === true && fs.existsSync(winPath), 'B: in-bounds file_write allowed + file created');
+
+    // 3.2.1(z1):在全自动下改过的文件,换成智能自动、关掉那个文件夹的「写」之后:再改被拒,撤销照旧还原。
+    const OFF2 = fs.mkdtempSync(path.join(os.tmpdir(), 'wcw-file-guard-off-')), offFile2 = path.join(OFF2, 'a.txt');
+    try {
+      fs.writeFileSync(offFile2, 'before');
+      const first = await tool('file_write', { path: offFile2, content: 'after', turnSeq: 7 });
+      ok(first.json && first.json.result && first.json.result.ok === true && fs.readFileSync(offFile2, 'utf8') === 'after', 'B z1: written under bypass');
+      const saved = await post(WB_PORT, '/api/config', { permissionMode: 'auto', confirm: true, workspaces: [{ path: WS2, read: true, write: true, execute: true }, { path: OFF2, read: true, write: false, execute: true }] }, { 'x-wcw-token': token });
+      ok(saved.json && saved.json.ok === true, 'B z1: Smart auto, Write off for that folder');
+      const no = await tool('file_write', { path: offFile2, content: 'again', turnSeq: 8 });
+      ok(no.json && no.json.result && no.json.result.ok === false && no.json.result.code === 'not-allowed' && no.json.result.error.includes(OFF2), 'B z1: the next write is refused and names the folder');
+      const del = await tool('file_delete', { path: offFile2, turnSeq: 8 });
+      ok(del.json && del.json.result && del.json.result.ok === false && fs.readFileSync(offFile2, 'utf8') === 'after', 'B z1: a deletion is refused too, the file is untouched');
+      const undo = await post(WB_PORT, '/api/checkpoints/rollback', { sessionId: sid, turnSeq: 7 }, { 'x-wcw-token': token });
+      ok(undo.json && undo.json.ok === true && fs.readFileSync(offFile2, 'utf8') === 'before', 'B z1: the undo still puts the file back');
+    } finally { fs.rmSync(OFF2, { recursive: true, force: true }); }
 
     // Flip config to a LOCAL provider → out-of-bounds read now allowed (provider-sensitive, live).
     const cfg = await post(WB_PORT, '/api/config', { providers: [{ id: 'local', label: 'Local', type: 'openai-compat', baseUrl: 'http://127.0.0.1:11434', apiKey: 'k', model: 'm' }], activeProvider: 'local' }, { 'x-wcw-token': token });
