@@ -145,6 +145,18 @@ export function createStewardComposer({
     if (target && target.deliverySource) label.textContent = t('delivery.target', { title: stewardShortTitle(target.title), seq: target.deliverySource.turnSeq });
     else if (target) label.textContent = t('stewardShell.compose.targetThread', { title: stewardShortTitle(target.title) });
     else label.textContent = t(stewardTargetKey(routeKind));
+    settleOwed();
+  }
+  // 没发出去的、撤回来的话和附件回到框里，排在已经写着的前面。框里那份是写给某条线程的（或要另起一件），就等它发走、取消了再放。
+  const owed = [];
+  function giveBack(words) { owed.push(words); settleOwed(); }
+  function settleOwed() {
+    const input = byId('stewardComposerInput');
+    if (!owed.length || !input || picked || newTarget) return;
+    const back = owed.splice(0, owed.length);
+    input.value = [...back.map(words => words.text), String(input.value || '')].filter(Boolean).join('\n');
+    attachments.unshift(...back.flatMap(words => words.attachments || []));
+    autoGrow(input); renderTray(); note(back.at(-1).note);
   }
   // ── 候选列表（点 chip／输入 @／Tab 循环共用同一份候选）────────────────────────
   // 117j W2-2 曾按标题去重（「同一件事开过好几条线程，三四行一模一样的字」）。62 号第三轮 E04 推翻了
@@ -267,6 +279,7 @@ export function createStewardComposer({
     // 151 阶段 1E：维护期间不发（发送键不归闸门管 —— 与工作台同口径），话原样留在输入框里，原因在输入区顶上的说明条。
     if (maintenanceBlocked(input)) return;
     if (pendingUploads) { renderTray(true); return; }
+    if (attachments.length > STEWARD_ATTACH_MAX) { note(t('stewardShell.compose.attachMax', { n: STEWARD_ATTACH_MAX })); return; }   // 回来的附件加在一起可能超过
     const target = currentTarget();
     const submittedGeneration = targetGeneration;
     // 受保护图片必须在接收线程内准备，管家的接收目标尚未绑定。保留原话和附件，允许移除图片后继续。
@@ -564,15 +577,15 @@ export function createStewardComposer({
     return true;
   }
 
-  // 离开管家壳：清去抖计时器并让过期响应作废（序号 +1），不留任何后台活动。
+  // 离开管家壳：收起候选列表、停掉录音。写了一半的草稿整份留着 —— 字、递给谁、附件（在途的也照样挂上来）；只留字的话，
+  // 回来按下回车，写给线程的那句就去了管家、还少了附件。框里什么都没有时，挑过的目标照旧放开。
   function resetComposer() {
     refreshedThreads = null;
+    voice.cancel();   // 127-⑦：离开管家壳时还在录的那一段直接丢弃（不转写、不回填）
+    closePicker();
+    if (String(byId('stewardComposerInput')?.value || '').trim() || attachments.length || pendingUploads || (picked && picked.deliverySource)) return;
     targetGeneration += 1;
     newTarget = false;
-    voice.cancel();   // 127-⑦：离开管家壳时还在录的那一段直接丢弃（不转写、不回填）
-    uploadGeneration += 1; pendingUploads = 0;   // 离开后，在途上传的旧回执不能挂入下一份草稿。
-    attachments.length = 0; renderTray();   // 133e：离开管家壳，托盘里没发出去的附件丢掉（已上传的文件留在 uploads 目录，与工作台同）
-    closePicker();
     picked = null;
     routeKind = 'steward';
     relabelComposerChrome(); note('');
@@ -590,6 +603,7 @@ export function createStewardComposer({
     importExternalReference,
     beginDeliveryRevision,
     restoreHandOffDraft,
+    giveBack,
     submit,
     // 117c：撤回／换一条之后由对话流回调，把候选列表就地打开 ——「那递给谁？」问完就得让用户
     // 能立刻挑，而不是让他自己再去点 chip（§8.12 第 3 条「改递时同样先回退再递」）。

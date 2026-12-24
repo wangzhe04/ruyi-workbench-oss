@@ -91,6 +91,85 @@ const stored = (createdAt, steward) => ({ role: 'assistant', content: '', create
 const AUTO = { kind: 'tool', tool: 'steward_thread_retry', args: { sessionId: 'sess_T' }, label: 'Run it again', need: 'self_serve_off', primary: true };
 const OPEN = { kind: 'open_thread', sessionId: 'sess_T', label: 'Open Weekly' };
 
+test('words that wait behind a running answer come back into the box when the person has gone to the workbench', async () => {
+  await say('first');
+  await attach('contract.docx');
+  await say('do not forget the contract');
+  assert.equal(page.input.value, '');
+  leave();
+  page.streams[0].reply(); await tick();
+  await back();
+  assert.deepEqual(page.posts.map(post => post.message), ['first'], 'nothing is sent while he is away');
+  assert.equal(page.input.value, 'do not forget the contract');
+  assert.match(page.tray(), /contract\.docx/);
+  assert.equal(page.note(), t('chat.notSent'));
+});
+
+test('they stand before what is in the box already, and never slip into a draft for a thread', async () => {
+  await say('first'); await say('second'); await say('third');
+  await pick('Weekly');
+  type('for the weekly report');
+  leave();
+  page.streams[0].reply(); await tick();
+  await back();
+  assert.equal(page.input.value, 'for the weekly report', 'the draft for the thread is not touched');
+  assert.match(page.target(), /Weekly/);
+  await page.composer.submit(); await tick();
+  assert.equal(page.calls.findLast(([route]) => route === '/api/steward/act')[1].act.args.message, 'for the weekly report');
+  assert.equal(page.input.value, 'second\nthird', 'then they come, for the steward');
+  assert.equal(page.target(), t('stewardShell.compose.targetSteward'));
+});
+
+test('a look at the workbench keeps the draft whole: words, thread and files, also a file on its way', async () => {
+  await pick('Weekly');
+  await attach('numbers.xlsx');
+  type('shorten paragraph 2');
+  const upload = attach('more.xlsx');
+  leave(); await upload; await back();
+  assert.equal(page.input.value, 'shorten paragraph 2');
+  assert.match(page.target(), /Weekly/);
+  assert.match(page.tray(), /numbers\.xlsx.*more\.xlsx/);
+  await page.composer.submit(); await tick();
+  const { act } = page.calls.findLast(([route]) => route === '/api/steward/act')[1];
+  assert.equal(act.args.sessionId, 'sess_T');
+  assert.equal(act.args.attachments.length, 2);
+  assert.equal(page.posts.length, 0, 'not to the steward');
+});
+
+test('without words and files a look at the workbench still lets go of the thread', async () => {
+  await pick('Weekly');
+  leave(); await back();
+  assert.equal(page.target(), t('stewardShell.compose.targetSteward'));
+});
+
+test('undo gives the words and the files back, for another thread', async () => {
+  await pick('Weekly'); await attach('numbers.xlsx');
+  await say('shorten paragraph 2');
+  page.press(t('stewardShell.chat.undo')); await tick();
+  assert.equal(page.input.value, 'shorten paragraph 2');
+  assert.match(page.tray(), /numbers\.xlsx/);
+  assert.equal(page.target(), t('stewardShell.compose.targetSteward'), 'no longer for the thread it was taken from');
+  document.getElementById('stewardTargetPicker').children.find(option => option.textContent === 'Budget').click();
+  await page.composer.submit(); await tick();
+  const { act } = page.calls.findLast(([route]) => route === '/api/steward/act')[1];
+  assert.equal(act.args.sessionId, 'sess_B');
+  assert.equal(act.args.message, 'shorten paragraph 2');
+  assert.equal(act.args.attachments[0].name, 'numbers.xlsx');
+});
+
+test('after the ten seconds taking it back asks first, because an answer may be there by now', async context => {
+  context.mock.timers.enable({ apis: ['setInterval'] });
+  await pick('Weekly'); await say('shorten paragraph 2');
+  context.mock.timers.tick(10000);
+  const rewinds = () => page.calls.filter(([route]) => route === '/api/session/rewind').length;
+  const answer = async which => { page.press(t('stewardShell.chat.switchTarget')); await tick(); const panel = document.querySelector('.confirm-panel'); assert.ok(panel, 'it asks'); panel.querySelector(`[data-confirm="${which}"]`).click(); await tick(); };
+  await answer('cancel');
+  assert.equal(rewinds(), 0, 'no is no');
+  await answer('ok');
+  assert.equal(rewinds(), 1);
+  assert.equal(page.input.value, 'shorten paragraph 2');
+});
+
 test('when the steward speaks first, its suggestion comes with the button and the reason', async () => {
   page.history.push(stored('2026-12-24T01:00:00.000Z', { acts: [OPEN, AUTO, { kind: 'dismiss', label: 'Not now' }], trigger: { kind: 'inbox' } }));
   await page.conversation.appendSince('');

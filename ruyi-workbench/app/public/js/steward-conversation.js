@@ -1811,8 +1811,13 @@ export function createStewardConversation({
     // 离开壳时正在跑的那条流仍会走到 finally，于是清队列恰好发生在它收尾的那一刻。
     if (!isStewardMode()) {
       // 连同还排在后面的那几行一起摘掉「排队中」—— 它们永远不会被发出去了，留着那枚小标是撒谎。
+      const unsent = [next, ...sendQueue];
       for (const row of [next, ...sendQueue]) markQueued(row.row, false);
       sendQueue.length = 0;
+      // 也不留在对话里装作发过：话和附件回到输入框，回来看得见、改得了、发得出去。
+      for (const item of unsent) item.row?.remove();
+      resealGroups();
+      giveBack({ text: unsent.map(item => item.message).join('\n'), attachments: unsent.flatMap(item => item.opts.attachments || []), note: t('chat.notSent') });
       return;
     }
     markQueued(next.row, false);
@@ -2152,6 +2157,8 @@ export function createStewardConversation({
   const handoffRecovery = createHandoffRecoveryStore();
   let restoreHandoffDraft = () => ({ ok: false });
   function setHandOffDraftHandler(handler) { if (typeof handler === 'function') restoreHandoffDraft = handler; }
+  let giveBack = () => {};   // 没递给任何人的话放回输入框（那一侧的 giveBack）
+  function setGiveBackHandler(handler) { if (typeof handler === 'function') giveBack = handler; }
   function forgetHandOff(attempt) { try { handoffRecovery.remove(attempt.attemptId); } catch { /* A retained row can still be checked, never automatically replayed. */ } }
   function prepareHandOff({ sessionId, title, message, attachments, deliverySource }) {
     const attempt = { attemptId: handOffAttemptId(), sessionId: String(sessionId || ''), title, text: String(message || '').trim(), attachments: (attachments || []).map(file => ({ ...file })), deliverySource, createdAt: Date.now() };
@@ -2280,9 +2287,12 @@ export function createStewardConversation({
       return { sessionId: sid, undoRef, row, actsRow: null };
     }
     const actsRow = el('div', 'steward-acts');
-    const undoBtn = button('steward-act', t('stewardShell.chat.undo'), () => {
+    let late = false;
+    const undoBtn = button('steward-act', t('stewardShell.chat.undo'), async () => {
+      // 过了那十秒，它可能已经答完、改过文件：撤回会把这些一起收走，先问一声。
+      if (late && !await confirmDanger({ titleKey: 'chat.rewindModalTitle', bodyKey: 'chat.rewindConfirm.one', bodyParams: { turns: 1 }, listKeys: ['changes.revertTurn.confirm'], okKey: 'stewardShell.chat.undo' })) return;
       stopUndoCountdown();
-      undoHandOff({ sessionId: sid, undoRef, actsRow });
+      undoHandOff({ sessionId: sid, undoRef, actsRow, attempt });
     });
     actsRow.appendChild(undoBtn);
     if (row) row.appendChild(actsRow);
@@ -2292,6 +2302,7 @@ export function createStewardConversation({
     // 手选列表沿用到访时已有的线程，输入内容不参与排序。
     // 事项视图一起到位。
     startUndoCountdown(undoBtn, () => {
+      late = true;
       // 窄窗到点：整枚按钮换成「换一条」——文字与 aria-label 一起换（倒计时那个 span 随之被丢掉）。
       undoBtn.textContent = t('stewardShell.chat.switchTarget');
       undoBtn.setAttribute('aria-label', t('stewardShell.chat.switchTarget'));
@@ -2383,7 +2394,7 @@ export function createStewardConversation({
   }
 
   // One guarded request owns stop, settlement and rewind, so a new execution cannot enter between them.
-  async function undoHandOff({ sessionId, undoRef, actsRow }) {
+  async function undoHandOff({ sessionId, undoRef, actsRow, attempt }) {
     const sid = String(sessionId || '');
     let filesReverted = 0;
     const target = handOffRewindTarget(undoRef);
@@ -2412,6 +2423,7 @@ export function createStewardConversation({
     // F5b 第三态：整行按钮退成一句安静的「✓ 已撤回」（设计稿「图标集」画板第二行末格）。
     settleRow(actsRow, filesReverted > 0 ? t('stewardShell.chat.undone') : t('stewardShell.chat.undoneFilesKept'), 'done');
     appendSteward(t('stewardShell.chat.whoInstead'), '');
+    giveBack({ text: attempt.text, attachments: attempt.attachments.map(file => ({ ...file })) });   // 递给别人的就是这句：连同附件回到框里，不用重打
     try { pickTarget(); } catch { /* 候选列表打不开不影响撤回本身已经完成 */ }
     return true;
   }
@@ -3031,6 +3043,7 @@ export function createStewardConversation({
     setWorksThread,
     setVisitSettledHandler,   // 150 U8：首屏定形闸（steward-shell.js armStewardBoot）
     setHandOffDraftHandler,
+    setGiveBackHandler,
     prepareHandOff,
     enterVisit,
     ensureVisit,

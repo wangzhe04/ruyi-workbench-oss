@@ -944,7 +944,7 @@ ok(mod.STEWARD_UNDO_RING_PROP === '--steward-undo-left'
   && cssCode.includes('var(' + mod.STEWARD_UNDO_RING_PROP),
   `Y3 环由 CSS 画：JS 写的属性名与 CSS 读的是同一个（导出常量 ${mod.STEWARD_UNDO_RING_PROP}），改一边另一边立刻对不上`);
 ok(startUndoBody.length > 0 && !/btn\.textContent/.test(startUndoBody)
-  && /const undoBtn = button\('steward-act', t\('stewardShell\.chat\.undo'\), \(\) => \{/.test(conversationCode),
+  && /const undoBtn = button\('steward-act', t\('stewardShell\.chat\.undo'\), async \(\) => \{/.test(conversationCode),
   'Y4 按钮的文字一辈子只写过一次（建它的时候那句「撤回」）：整个 startUndoCountdown 里零 btn.textContent —— 宽度不跳的根据就是这一条');
 ok(/face\.setAttribute\('aria-hidden', 'true'\);/.test(conversationCode)
   && /btn\.setAttribute\('aria-label', t\('stewardShell\.chat\.undo'\)\);/.test(conversationCode)

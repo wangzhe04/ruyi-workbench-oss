@@ -274,22 +274,23 @@ test('completed A can rewind using bounded admission evidence; completed B inval
 });
 
 function undoFixture(response = { ok: true, filesReverted: [] }) {
-  const calls = [], problems = [], settled = [];
+  const calls = [], problems = [], settled = [], returned = [];
   const ctx = vm.createContext({
-    api: async (url, options) => { calls.push({ url, body: JSON.parse(options.body) }); return response; },
+    api: async (url, options) => { calls.push({ url, body: JSON.parse(options.body) }); return response; }, giveBack: words => returned.push(words),
     showActProblem: (_row, text) => problems.push(text), t: (key, params) => params?.error || key,
     stewardActErrorMessage: () => '',
     stewardErrorText: value => typeof value === 'object' ? value?.code : value, stewardPlainReason: value => String(value || ''),
     settleRow: (...args) => settled.push(args), appendSteward() {}, pickTarget() {},
   });
   vm.runInContext(functionBlock(conversation, 'handOffRewindTarget') + '\n' + functionBlock(conversation, 'undoHandOff') + '\nthis.undo = undoHandOff;', ctx);
-  return { undo: ctx.undo, calls, problems, settled };
+  return { undo: ctx.undo, calls, problems, settled, returned };
 }
 
 test('hand-off undo sends one guarded rewind with captured identity and anchor, never a separate stop', async () => {
   const f = undoFixture();
   const identity = execution('A');
-  assert.equal(await f.undo({ sessionId: 's', undoRef: { kind: 'turn', rewindTargetTurnSeq: 2, execution: identity }, actsRow: {} }), true);
+  assert.equal(await f.undo({ sessionId: 's', undoRef: { kind: 'turn', rewindTargetTurnSeq: 2, execution: identity }, actsRow: {}, attempt: { text: 'words', attachments: [] } }), true);
+  assert.deepEqual(f.returned.map(words => words.text), ['words'], 'the words come back for another thread');
   assert.deepEqual(f.calls, [{ url: '/api/session/rewind', body: {
     sessionId: 's', targetTurnSeq: 2, rollbackFiles: true, guardExecution: true, expectedExecution: identity,
   } }]);
@@ -302,8 +303,9 @@ test('hand-off undo sends one guarded rewind with captured identity and anchor, 
 test('rejected or malformed guarded undo never reports success or sends a fallback request', async () => {
   for (const response of [null, {}, { ok: false, error: 'execution_changed' }, { ok: false, error: 'rewind_settle_timeout' }]) {
     const f = undoFixture(response);
-    assert.equal(await f.undo({ sessionId: 's', undoRef: { rewindTargetTurnSeq: 2, execution: execution('A') }, actsRow: {} }), false);
+    assert.equal(await f.undo({ sessionId: 's', undoRef: { rewindTargetTurnSeq: 2, execution: execution('A') }, actsRow: {}, attempt: { text: 'words', attachments: [] } }), false);
     assert.equal(f.calls.length, 1);
+    assert.equal(f.returned.length, 0);
     assert.equal(f.settled.length, 0);
   }
 });

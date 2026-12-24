@@ -591,6 +591,7 @@ export function createStewardShellDomain({
   // previewStreamSink），不让 conversation import composer。
   conversation.setPickTargetHandler(() => composer.openPicker());
   conversation.setHandOffDraftHandler(attempt => composer.restoreHandOffDraft(attempt));
+  conversation.setGiveBackHandler(words => composer.giveBack(words));
   // 150 U8（4C 审查建议 4）：到访失败时对话流一行都没有，首屏定形闸也要摘（否则 data-boot 一直挂着、每次切回都重放藏起）。
   conversation.setVisitSettledHandler(() => onBootVisitSettled());
 
