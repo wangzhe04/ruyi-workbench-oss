@@ -5,7 +5,7 @@
   "summary": {
     "modules": 196,
     "providedSymbols": 5812,
-    "requiredSymbols": 5627,
+    "requiredSymbols": 5628,
     "edges": 1259,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -37468,6 +37468,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "dataRoot",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "externalRoot",
           "kinds": [
             "call"
@@ -60348,6 +60355,7 @@
         "WorkDataMaintenanceHooks",
         "agentCliHomes",
         "crypto",
+        "dataRoot",
         "externalRoot",
         "findRuyiPackageRootFor",
         "fs",

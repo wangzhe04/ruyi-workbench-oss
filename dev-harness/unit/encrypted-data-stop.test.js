@@ -6,8 +6,8 @@
 require('../lib/self-isolate-home');
 const runner = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), fsp = require('node:fs/promises'), os = require('node:os'), path = require('node:path');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi 停 & 看-')), DATA = path.join(root, '数据 & Ordner'); Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(path.join(root, 'home'), DATA)); delete process.env.WIN_CLAUDE_WORKBENCH_HOME;
-const Seal = require('../lib/sealed-data-maker'), load = () => require('../lib/server-internals').loadServerInternals(['DataSigns', 'DataStop', 'ensureDirs', 'logEvent', 'flushWorkbenchLogs', 'paths', 'readConfig', 'ServerOwnership', 'desktopLifetimeStop', 'startWorkbenchServe', 'withSelectedWorkDataRoot']), app = load(), ID = 'c3'.repeat(24);
-const test = (name, body) => runner.test(name, { timeout: 60000 }, body); runner.after(() => { Object.assign(fsp, real); fs.rmSync(root, { recursive: true, force: true, maxRetries: 10 }); });
+const { windowsOnly } = require('../lib/windows-only'), Seal = require('../lib/sealed-data-maker'), load = () => require('../lib/server-internals').loadServerInternals(['DataSigns', 'DataStop', 'ensureDirs', 'logEvent', 'flushWorkbenchLogs', 'paths', 'readConfig', 'ServerOwnership', 'desktopLifetimeStop', 'startWorkbenchServe', 'withSelectedWorkDataRoot']), app = load(), ID = 'c3'.repeat(24);
+const test = (name, options, body = options) => runner.test(name, { ...(typeof options === 'object' ? options : {}), timeout: 60000 }, body); runner.after(() => { Object.assign(fsp, real); fs.rmSync(root, { recursive: true, force: true, maxRetries: 10 }); });
 const real = { readFile: fsp.readFile, open: fsp.open }; let folders = 0;
 const folder = (files = {}, base = path.join(root, 'f' + ++folders)) => { fs.mkdirSync(base, { recursive: true }); for (const [rel, body] of Object.entries(files)) { const file = path.join(base, ...rel.split('/')); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, body); } return base; };
 const list = (change = {}) => JSON.stringify({ schema: 1, generation: 1, id: ID, mode: 'plain', activeRoot: 'generations/' + ID, ...change }) + '\n', GEN = '.work-data/generations/' + ID + '/';
@@ -96,6 +96,22 @@ test('a refusal at the opening leads to a page as well: a list that cannot be fo
   const { damaged } = load().DataStop, error = (code, cause) => Object.assign(Error(code, { cause }), { code }), held = Object.assign(Error('EPERM'), { code: 'EPERM', syscall: 'lstat', path: 'C:\\Users' });
   for (const code of ['work_data_manifest.invalid', 'work_data_root.manifest_alias', 'work_data_root.generation_unrecognized', 'work_data_root.control_invalid']) assert.equal(damaged(error(code)).stop, 'damaged', code);
   assert.deepEqual([damaged(error('work_data_manifest.directory_unavailable', held)).stop, damaged(error('work_data_manifest.directory_unavailable', held)).file], ['busy', 'C:\\Users']); assert.equal(damaged(error('EIO')), null); assert.equal(damaged(error('work_data_root.already_bound')), null);
+  // Any disk error is told with the name of the file, with or without a word of the list around it. What is missing is a damaged list, or no matter for a page.
+  const disk = code => Object.assign(Error(code), { code, syscall: 'read', path: 'E:\\data\\x' });
+  for (const one of [disk('EIO'), disk('UNKNOWN'), error('work_data_manifest.invalid', disk('EIO'))]) assert.deepEqual([damaged(one).stop, damaged(one).file], ['busy', 'E:\\data\\x'], one.message);
+  assert.equal(damaged(error('work_data_manifest.directory_unavailable', disk('ENOENT'))).stop, 'damaged'); assert.equal(damaged(disk('ENOENT')), null);
+});
+
+test('a folder whose drive is away gets the page with its name; another Ruyi, the lock and other folders are told as ever', windowsOnly, async () => {
+  const free = [...'QRSTUVWXYZ'].map(letter => letter + ':\\').find(drive => !fs.existsSync(drive)); assert.ok(free, 'a free letter');
+  const other = load().DataStop, disk = (file, more) => Object.assign(Error('ENOENT'), { code: 'ENOENT', syscall: 'realpath', path: file, ...more }), at = [path.join(DATA, 'x')];
+  for (const [what, error] of Object.entries({ 'held by another Ruyi': disk(DATA, { held: [1] }), 'the lock is kept': disk(DATA, { ownershipRetained: true }), 'the lock itself': Object.assign(Error('EACCES'), { code: 'EACCES', syscall: 'listen', address: '\\\\.\\pipe\\x' }), 'another folder': disk(path.join(root, 'home', 'Temp')), 'no word of the disk': Error('x') })) assert.equal(other.away(error, at), null, what);
+  assert.equal(other.away(disk(DATA), at).file, DATA);
+  process.env.RUYI_HOME = free + 'Ruyi Daten'; let served = null;
+  try {
+    served = await load().startWorkbenchServe({ port: String(await require('../free-port').getFreePort()) }); assert.deepEqual([served.stopped, served.found.stop, served.found.file], [true, 'busy', free]);
+    const page = await (await fetch(served.url)).text(); for (const part of [/现在读不了你的数据/, /先接好它/, /connect it first/]) assert.match(page, part); assert.ok(page.includes(free + 'Ruyi Daten'));
+  } finally { process.env.RUYI_HOME = DATA; served?.server.close(); served?.server.closeAllConnections(); }
 });
 
 test('the page and the words for the commands: folder, program and way out in both languages; a damaged list is not sent to the converter', async () => {

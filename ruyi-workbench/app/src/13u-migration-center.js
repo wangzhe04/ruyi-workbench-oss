@@ -4286,7 +4286,12 @@ async function migrationUndoSkillCopy(f, logId) {
   const dest = migrationSkillTarget(item.id);
   const fileKey = samePathKey(await migrationPresentPath(String(f.file || '')));
   const legacyFile = migrationBackupAuthority?.legacySkillRoots.some(root => fileKey === samePathKey(path.join(root, String(item.id || ''))));
-  if (!dest || fileKey !== samePathKey(dest) && !legacyFile) return { id: String(item.id || ''), outcome: 'kept', reason: 'invalid-log' };
+  if (!dest || fileKey !== samePathKey(dest) && !legacyFile) {
+    // 存早先版本的库这次没打开(13 startServer 说过一声):写着从前那一代数据的记录现在对不上,不等于它写错了。抛出去算没做成,库好了还能再撤回;
+    // 回 invalid-log 就把它收掉了。
+    if (dest && !migrationBackupAuthority && migrationPathInside(fileKey, samePathKey(path.join(dataRoot(), '.work-data', 'generations')))) throw new Error('Previous skill backup is unavailable');
+    return { id: String(item.id || ''), outcome: 'kept', reason: 'invalid-log' };
+  }
   const historical = f.backupRef === undefined
     ? await migrationBackupAuthority?.resolveGenerationLegacy?.(f, logId, item) : null;
   let backup = historical?.backup;

@@ -1841,9 +1841,12 @@ async function startServer(opts) {
   const migrate = isDirectServeInvocation() && !process.env.RUYI_HOME && !process.env.WIN_CLAUDE_WORKBENCH_HOME
     && !bootRootPreference && !lstatOrNull(defaults.next) && old && old.isDirectory() && !old.isSymbolicLink();
   if (migrate) roots.push(defaults.legacy, defaults.next);
-  const ownership = typeof WorkDataMaintenanceRuntimeHooks.acquireServe === 'function'
-    ? await WorkDataMaintenanceRuntimeHooks.acquireServe({base:dataRoot(),roots})
-    : await ServerOwnership.acquire(roots); // Refusal must not touch the owner's files.
+  let ownership;
+  try {
+    ownership = typeof WorkDataMaintenanceRuntimeHooks.acquireServe === 'function'
+      ? await WorkDataMaintenanceRuntimeHooks.acquireServe({base:dataRoot(),roots})
+      : await ServerOwnership.acquire(roots); // Refusal must not touch the owner's files.
+  } catch (error) { const away = DataStopHooks.away(error, roots); if (!away) throw error; return DataStopHooks.serve(away, opts, bindHost); }
   const letGo = () => typeof WorkDataMaintenanceRuntimeHooks.abortUnconfiguredServe === 'function' ? WorkDataMaintenanceRuntimeHooks.abortUnconfiguredServe({ownership}) : ownership.release();
   // 3.3: looked at before the first write. Data that is not opened is not held either: the converter needs the folder while the page is shown.
   let notOpened = null;

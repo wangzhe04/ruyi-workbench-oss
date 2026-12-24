@@ -10,8 +10,8 @@ const DataStop = (() => {
     const data = at(dataRoot()), install = at(externalRoot()), named = variable(), missed = missedDataRoot();
     const away = missed?.path ? [[`登记的数据位置 ${at(missed.path)} 现在打不开。如果你已经转换过，请先接好那个硬盘，再打开如意。`], [`The registered place of your data, ${at(missed.path)}, cannot be opened now. If you have converted already, connect that disk first, then open Ruyi.`]] : [[], []];
     if (found.stop === 'busy') return {
-      zh: { title: '现在读不了你的数据', before: [`有一个文件打不开：${at(found.file)}`, `没有改动任何文件。数据文件夹：${data}`, ...away[0]], steps: ['关掉可能正开着它的程序，或者重新启动电脑。', '再打开如意。'], after: ['还是这样时，把这一页发给支持人员。'] },
-      en: { title: 'Your data cannot be read now', before: [`A file cannot be opened: ${at(found.file)}`, `No file was changed. Data folder: ${data}`, ...away[1]], steps: ['Close the program that may have it open, or restart the computer.', 'Open Ruyi again.'], after: ['If it stays like this, send this page to the support.'] },
+      zh: { title: '现在读不了你的数据', before: [`有一个文件打不开：${at(found.file)}`, `没有改动任何文件。数据文件夹：${data}`, ...away[0]], steps: ['数据在移动硬盘或网络硬盘上时，先接好它。否则关掉可能正开着它的程序，或者重新启动电脑。', '再打开如意。'], after: ['还是这样时，把这一页发给支持人员。'] },
+      en: { title: 'Your data cannot be read now', before: [`A file cannot be opened: ${at(found.file)}`, `No file was changed. Data folder: ${data}`, ...away[1]], steps: ['If your data is on an external or network drive, connect it first. Otherwise close the program that may have the file open, or restart the computer.', 'Open Ruyi again.'], after: ['If it stays like this, send this page to the support.'] },
     };
     if (found.stop === 'encrypted') return {
       zh: { title: '这份数据要先转成普通数据', before: [`如意 ${VERSION} 没有打开这个数据文件夹，也没有改动里面的任何文件：${data}`, '它是用 3.1 测试版里的「工作数据加密」保存的。这个功能已经取消，如意不能再直接打开它。', ...away[0]],
@@ -58,9 +58,19 @@ const DataStop = (() => {
   // The list or the key file cannot be read, or the settings beside a key file. Without them nobody can tell what the folder is.
   function unreadable(error) { if (!error?.syscall) throw error; return stop({ stop: 'busy', root: dataRoot(), sign: '', file: error.path || dataRoot(), cause: String(error.code) }); }
   // The check of the list when the folder is opened (01v WorkDataManifest, 01z) is stricter than the look: it also refuses links on the way.
+  // A disk that does not answer says nothing about the list: the page names the file then, whatever was being opened.
   function damaged(error) {
+    const disk = [error, error?.cause].find(row => row?.syscall && !DataSigns.missing(row)); if (disk) return unreadable(disk);
     if (!/^work_data_manifest\.|^work_data_root\.(?:manifest_alias|generation_unrecognized|control_invalid)$/.test(String(error?.code || ''))) return null;
-    return DataSigns.BUSY.has(error.cause?.code) ? unreadable(error.cause) : stop({ stop: 'damaged', root: dataRoot(), sign: 'list', file: '.work-data/active-v1.json' });
+    return stop({ stop: 'damaged', root: dataRoot(), sign: 'list', file: '.work-data/active-v1.json' });
+  }
+  // The folder could not even be locked (13 startServer), because its drive is away. Nobody holds anything then. Only an answer about the
+  // folder or one above it counts: another Ruyi that has it open, the lock itself and the folder for temporary files are told as ever.
+  function away(error, roots) {
+    if (error?.held || error?.ownershipRetained === true || error?.helperMayStillRun === true) return null;
+    const above = (file, root) => { const rest = path.relative(file, root); return rest !== '..' && !rest.startsWith('..' + path.sep) && !path.isAbsolute(rest); };
+    const disk = [error, error?.cause].find(row => row?.syscall && typeof row.path === 'string' && path.isAbsolute(row.path));
+    return disk && roots.some(root => above(disk.path, root)) ? unreadable(disk) : null;
   }
   // For the commands without a page: the same words, exit code 1.
   function refusal(found) { const text = print(found); return Object.assign(new Error(text), { code: 'data_signs.' + found.stop, stack: text }); }
@@ -85,6 +95,6 @@ const DataStop = (() => {
     if (opts?.open && !desktop) void spawnDetachedChecked('cmd.exe', ['/c', 'start', '', url], { detached: true, windowsHide: true, stdio: 'ignore' }).then(started => { if (!started.ok) console.error(`--open: ${started.error}. ${url}`); });
     return { stopped: true, found, server, url, port, host };
   }
-  return Object.freeze({ look, damaged, refusal, serve, page, print });
+  return Object.freeze({ look, damaged, away, refusal, serve, page, print });
 })();
-Object.assign(DataStopHooks, { look: DataStop.look, damaged: DataStop.damaged, serve: DataStop.serve });
+Object.assign(DataStopHooks, { look: DataStop.look, damaged: DataStop.damaged, away: DataStop.away, serve: DataStop.serve });
