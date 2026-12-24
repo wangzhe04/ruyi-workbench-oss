@@ -1564,8 +1564,9 @@ export function createStewardConversation({
   }
 
   // 相对时间的人话交给平台（见 stewardAgoParts 的头注）：算不出来就整段不说。
+  // 60 秒以内说「刚刚」，与左栏行、右栏同一条界线。
   function agoLabel(iso) {
-    return stewardAgoLabel(iso, doc() && doc().documentElement ? doc().documentElement.lang : '');
+    return Date.now() - Date.parse(String(iso || '')) < 60000 ? t('rail.justNow') : stewardAgoLabel(iso, doc() && doc().documentElement ? doc().documentElement.lang : '');
   }
 
   // 卡头（占位先上屏，事实随后填）。121-K6b 按 §2.4 文字预算收成五样，一样不多：
@@ -1653,19 +1654,19 @@ export function createStewardConversation({
     }
   });
 
+  // 卡头上的「多久以前」会过时：壳层每一拍叫一次 renewAges，字没变就不动它。修前只写一次，几分钟后还是「3 秒钟前」。
+  function paintAge(node) { const ago = agoLabel(node.dataset.at); if (node.textContent !== ago) node.textContent = ago; node.hidden = !ago; }
   async function fillThreadHead(head, parts, source) {
     let facts = null;
     try { const got = await loadDeliverable(source.sessionId, source.turnSeq); facts = stewardThreadFacts(got && got.envelope); }
     catch { facts = null; }   // 取不到信封就保持占位（名字来自事件行/回执），不编一个状态出来
-    if (!head.isConnected && head.parentNode === null) return null;   // 这一行已经被清屏收走了
-    if (!facts) return null;
+    if (!facts || !head.isConnected && head.parentNode === null) return null;   // 后一种：这一行已经被清屏收走了
     if (facts.title) parts.name.textContent = stewardShortTitle(facts.title);
     // 3.1 走查：登记表（左栏同源的活来源）说得出就以它为准；信封那一格是挂上那一刻的快照，只在登记表
     // 还没有这条线程时补位 —— 之后登记表一到，订阅那一路会把它改成活的。
     if (!paintThreadHeadFacts(head)) paintThreadStatePill(parts.state, facts.state);
     // §2.4：只剩相对时间一样（模型名已退出卡头，见 attachThreadHead 的头注）。
-    const ago = agoLabel(facts.updatedAt);
-    if (ago) { parts.meta.textContent = ago; parts.meta.hidden = false; }
+    parts.meta.dataset.at = String(facts.updatedAt || ''); paintAge(parts.meta);
     return head;
   }
 
@@ -3191,7 +3192,7 @@ export function createStewardConversation({
     // 117j W2-4：壳层的状态轮询发现 lastReply 变了且 trigger==='inbox' 时调它（对话流的写口只有
     // 本模块，壳层不碰 feed 的 DOM）。
     appendSince,
-    openDelivery,
+    openDelivery, renewAges: () => (feedEl()?.querySelectorAll('.steward-thread-meta') || []).forEach(paintAge),
     conversationGeneration: () => conversationGeneration,
     resetInProgress: () => resetBusy,
     detailsEnabled: () => detailsOn,

@@ -713,3 +713,18 @@ test('the greeting names a thread that stopped while the person was away, and on
     assert.doesNotMatch(await greeted('stopped', '2026-12-25T09:00:00.000Z', [{ kind: 'x', text: '1 条出了错' }]), /停下来了/, 'the list says it already');
   } finally { page.visit = null; }
 });
+
+test('the time in the head of a thread moves on', async () => {
+  const real = Date.now, at = real(), api = page.api;
+  page.api = (url, options) => (url.startsWith('/api/sessions/sess_T') ? Promise.resolve({ ok: true, session: { id: 'sess_T', title: 'Weekly', turnSeq: 1, updatedAt: new Date(at).toISOString(), messages: [] } }) : api(url, options));
+  await open();
+  try {
+    document.documentElement.lang = 'zh-CN';
+    page.history.push(stored(new Date(at).toISOString(), { trigger: { kind: 'inbox', sessionId: 'sess_T', title: 'Weekly', turnSeq: 1 } }));
+    leave(); await back(); await tick(20);
+    const meta = page.feed.querySelector('.steward-thread-meta');
+    assert.ok(meta, page.feed.textContent); assert.equal(meta.textContent, '刚刚');
+    Date.now = () => at + 5 * 60000; page.conversation.renewAges(); assert.match(meta.textContent, /5\s*分钟前/);
+    Date.now = () => at + 3 * 3600000; page.conversation.renewAges(); assert.match(meta.textContent, /3\s*小时前/);
+  } finally { Date.now = real; document.documentElement.lang = ''; }
+});
