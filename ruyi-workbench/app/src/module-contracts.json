@@ -3276,6 +3276,7 @@
         "CLI_WRITE_TOOLS",
         "CODE_EDITOR_ASSOCIATION_EXTS",
         "CODE_EDITOR_KINDS",
+        "COMPONENT_SCRIPT",
         "EXTERNAL_DIFF_CACHE_TTL_MS",
         "GITCLI_CACHE_MS",
         "OFFICE_WRITER_LIB_RE",
@@ -3328,6 +3329,9 @@
         "cleanupExternalDiffCache",
         "cliWriteTarget",
         "codeEditorLabel",
+        "componentPlaces",
+        "componentProgramOf",
+        "componentProgramPlaces",
         "componentResultOf",
         "consumerCeilingRoots",
         "consumerFileCeiling",
@@ -3387,6 +3391,7 @@
         "providerIsLocal",
         "readFilePreview",
         "readdirTimed",
+        "realPathOrSame",
         "realUncWorkspaceRoots",
         "realpathForContainment",
         "remoteUncDenial",
@@ -3735,6 +3740,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "sanitizeServerId",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "scanToolboxComponents",
           "kinds": [
             "call"
           ]
