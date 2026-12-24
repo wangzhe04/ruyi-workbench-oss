@@ -910,6 +910,7 @@ function wideWriteModeEnabled(ctx, config) {
 // 3.2.1(走查 z1):智能自动的宽写不盖过用户在「工作区权限」里亲手关掉的「写」。全自动不看这个开关。
 // 档位不能只看 config.permissionMode:Claude Code / Kimi Code 经内部中继带来的是【全局】配置,回合中途也可能换档。
 // 依次认:子代理自带的档、请求级档(定时任务)、活回合此刻的档、线程自己的档、全局档。
+// 「子代理自带的档」只有内置引擎的助手带得来;由 Claude Code 跑的助手经内部中继(13af)进来时不带,按线程的档算。
 function writeSwitchMode(ctx, config) {
   if (ctx && ctx.effectivePermissionMode) return String(ctx.effectivePermissionMode);
   if (config && config.permissionModeFromRequest === true) return String(config.permissionMode || '');
@@ -920,7 +921,8 @@ function writeSwitchMode(ctx, config) {
 // 智能自动下,离目标最近的那个文件夹说了算;它在表里且「写」关着 → 返回表里的写法,否则 ''。
 // 线程自己的文件夹与数据根算开着的(这一版有意不变:线程在关着的文件夹里工作时,照旧能改它自己的文件夹)。
 // 目标按两处判:解开链接后的落点,和名字所在的位置(删掉、移走一个链接,动的是链接所在的文件夹)。
-async function switchedOffWriteFolder(abs, real, ctx, config, locate) {
+// whole:连里面的东西一起删、一起移的调用,里面有一个关着的(真在盘上的)也算。real 不给就在这里解。
+async function switchedOffWriteFolder(abs, real, ctx, config, locate, whole = false) {
   const list = (config && Array.isArray(config.workspaces) ? config.workspaces : []).filter(w => w && typeof w.path === 'string' && w.path.trim());
   if (!list.some(w => w.write === false) || writeSwitchMode(ctx, config) !== 'auto') return '';
   // 同一个文件夹出现几次时排在前面的算数。
@@ -928,7 +930,9 @@ async function switchedOffWriteFolder(abs, real, ctx, config, locate) {
     .concat(list.filter(w => w.write === false), list.filter(w => w.write !== false));
   const folders = [];
   for (const w of rows) folders.push({ at: normalizeGuardPath(await locate(path.resolve(w.path.trim()))), off: w.write === false ? w.path.trim() : '' });
-  for (const target of [real, path.join(await locate(path.dirname(abs)), path.basename(abs))]) {
+  const targets = [real || normalizeGuardPath(await locate(abs)), path.join(await locate(path.dirname(abs)), path.basename(abs))];
+  if (whole) for (const f of folders) if (f.off && targets.slice(0, 2).some(t => pathWithinRoot(f.at, t)) && await fsp.stat(f.at).catch(() => null)) targets.push(f.at);
+  for (const target of targets) {
     let nearest = null;
     for (const f of folders) if (pathWithinRoot(target, f.at) && (!nearest || f.at.length > nearest.at.length)) nearest = f;
     if (nearest && nearest.off) return nearest.off;
@@ -1312,11 +1316,14 @@ async function guardFileToolPath(rawPath, ctx, opts) {
   // 撤销(rootSet:'read')不在此列:要能把改过的写回去。
   if (write && !(opts && opts.rootSet === 'read')) {
     // 隐私模式不去碰没核实是本机的文件夹:核实不了的(网络盘、盘查超时)按字面比。一次盘查管这一趟的所有文件夹。
+    // 盘查不展开 8.3 短名(ARCHIV~1):核实是本机之后再取一次真名来比,目标自己在上面已经核实过。
     const locate = !privateOriginal ? realpathForContainment : async p => {
-      try { return (await privacyInspectLocalPath(p, ctx?.signal)).path; }
+      let local;
+      try { local = (await privacyInspectLocalPath(p, ctx?.signal)).path; }
       catch (error) { if (ctx?.signal?.aborted) throw error; return p; }
+      return realpathForContainment(local);
     };
-    const look = () => switchedOffWriteFolder(abs, real, ctx, config, locate);
+    const look = async () => switchedOffWriteFolder(abs, privateOriginal ? await realpathForContainment(real) : real, ctx, config, locate);
     const off = await (privateOriginal && !privacyInspectionLocal.getStore() ? privacyInspectionSegment(look) : look());
     if (off) {
       logEvent({ kind: 'workspace_boundary', tool, op: 'write', decision: 'deny-write-off', pathLen: abs.length });
@@ -1414,7 +1421,34 @@ const BRIDGED_READ_PATH_ARGS = Object.freeze({
   find_on_screen: { required: ['template_path'] },
   find_template: { optional: ['template_path'] }, find_all_templates: { optional: ['template_path'] }, wait_for_image: { optional: ['template_path'] },
 });
+// 3.2.1:桌面控制自己也会写、改、移、删文件(write_excel、edit_file、move_file …,模型写办公文件走的就是它们)。智能自动下
+// 它们与原生文件工具认同一个「写」开关。这里只加这一条:别的写边界、别的档、全自动都照旧。
+// batch_actions / macro_run 一次带好几步,逐步看;步骤清单可能是 JSON 串,ACC 收到会自己解析(同 06i stewardExemptInnerCalls)。
+// 看不到的:工具装载设成 full 时 Claude Code 直接连桌面控制,智能自动下不来问我们;run_command 一类命令也不看。
+const BRIDGED_STEP_LIST_ARGS = new Map([['batch_actions', 'actions'], ['macro_run', 'steps']]);
+function bridgedCallWriteTargets(bridgedName, args) {
+  const key = BRIDGED_STEP_LIST_ARGS.get(unprefixedBridgedName(bridgedName));
+  if (!key) return collectBridgedWriteTargets(bridgedName, args);
+  let steps = args && typeof args === 'object' ? args[key] : null;
+  if (typeof steps === 'string') { try { steps = JSON.parse(steps); } catch { steps = null; } }
+  return (Array.isArray(steps) ? steps : []).flatMap(step => step && typeof step === 'object'
+    ? collectBridgedWriteTargets(step.tool || step.name, { ...step.arguments, ...step.args }) : []);
+}
+async function bridgedWriteSwitchGate(bridgedName, args, ctx) {
+  const targets = bridgedCallWriteTargets(bridgedName, args);
+  if (!targets.length) return null;
+  const config = ctx && ctx.config ? ctx.config : await readConfig().catch(() => ({}));
+  for (const target of targets) {
+    const off = await switchedOffWriteFolder(normalizeGuardPath(path.resolve(target.path)), '', ctx, config, realpathForContainment, target.mode === 'delete');
+    if (!off) continue;
+    logEvent({ kind: 'workspace_boundary', tool: unprefixedBridgedName(bridgedName), op: 'write', decision: 'deny-write-off', pathLen: target.path.length });
+    return { ok: false, code: 'not-allowed', error: switchedOffWriteError(off), path: target.path };
+  }
+  return null;
+}
 async function bridgedReadPathGate(bridgedName, args, ctx) {
+  const writeRefusal = await bridgedWriteSwitchGate(bridgedName, args, ctx);
+  if (writeRefusal) return writeRefusal;
   const bare = unprefixedBridgedName(bridgedName);
   if (!Object.prototype.hasOwnProperty.call(BRIDGED_READ_PATH_ARGS, bare)) return null;
   const a = (args && typeof args === 'object' && !Array.isArray(args)) ? args : {};

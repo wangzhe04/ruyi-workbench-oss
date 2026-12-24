@@ -3,11 +3,12 @@
 // 缺陷:03 guardFileToolPath 在智能自动 / 全自动下整段跳过写边界(宽写),用户在「工作区权限」里亲手关掉的「写」跟着失效 ——
 // 智能自动是出厂档,关掉 D:\Archive 的「写」再让它改那里的文件,不问也不拦。
 // 拍板(2026-12-24):智能自动下,离目标最近的那个文件夹的「写」关着就拒;全自动不变;线程自己就在那个文件夹里工作时,
-// 这一版也不变(文案里明说)。撤销照旧写得回去。
+// 这一版也不变(文案里明说)。撤销照旧写得回去。桌面控制自己的写文件工具(write_excel、edit_file、move_file …)认同一个开关。
 //
 // 反向验证:RUYI_TEST_SERVER_JS=<修前 server.js> node --test 本文件 → 「拒」的几条红,「不变」的几条绿。
 'use strict';
 const assert = require('node:assert/strict');
+const cp = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -22,8 +23,8 @@ process.env.RUYI_HOME = dataRoot;
 process.env.WIN_CLAUDE_WORKBENCH_HOME = dataRoot;
 delete process.env.WCW_SESSION_ID;
 const { loadServerInternals } = require('../lib/server-internals');
-const I = loadServerInternals(['guardFileToolPath', 'guardDownloadDest', 'toolCall', 'activeChildren', 'journalRollback', 'mutateConfig', 'readConfig', 'PrivacyRecipientHooks']);
-after(() => { try { fs.rmSync(home, { recursive: true, force: true }); } catch { /* best-effort */ } });
+const I = loadServerInternals(['guardFileToolPath', 'guardDownloadDest', 'toolCall', 'activeChildren', 'journalRollback', 'mutateConfig', 'readConfig', 'PrivacyRecipientHooks', 'bridgedReadPathGate', 'nativeToolGate', 'BRIDGED_WRITE_PATH_ARGS', 'killAllMcpClients']);
+after(() => { try { I.killAllMcpClients(); } catch { /* best-effort */ } try { fs.rmSync(home, { recursive: true, force: true }); } catch { /* best-effort */ } });
 afterEach(() => I.activeChildren.clear());
 
 let seq = 0;
@@ -86,13 +87,17 @@ describe('智能自动:「写」关着的文件夹不写', () => {
     assert.equal((await write(path.join(dataRoot, 'uploads', 's', 'a.txt'), ctx)).ok, true);
     assert.equal((await write(path.join(dataRoot, 'agent-worktrees', 's', 'a.txt'), ctx)).ok, true);
   });
-  it('「允许工作区外读写」不替这个开关做主;每步都问的那一档不变', async () => {
+  it('「允许工作区外读写」不替这个开关做主;「每步都问」和「改文件不问」不变', async () => {
     const d = place(), config = { allowOutsideWorkspace: true };
     refused(await write(path.join(d.archive, 'a.txt'), ctxOf(d, 'auto', { config })), d.archive);
-    assert.equal((await write(path.join(d.archive, 'a.txt'), ctxOf(d, 'default', { config }))).ok, true);
-    const plain = await write(path.join(d.archive, 'a.txt'), ctxOf(d, 'default'));
-    assert.equal(plain.ok, false); assert.match(plain.error, /工作文件夹外面/);
-    assert.equal((await write(path.join(d.secret, 'a.txt'), ctxOf(d, 'default'))).ok, true);
+    for (const mode of ['default', 'acceptEdits']) {
+      assert.equal((await write(path.join(d.archive, 'a.txt'), ctxOf(d, mode, { config }))).ok, true, mode);
+      const plain = await write(path.join(d.archive, 'a.txt'), ctxOf(d, mode));
+      assert.equal(plain.ok, false, mode); assert.match(plain.error, /工作文件夹外面/);
+      assert.equal((await write(path.join(d.secret, 'a.txt'), ctxOf(d, mode))).ok, true, mode + ' 开着的文件夹里面关着的');
+    }
+    // 设置页那句「改文件不问不问你就会改」说的就是这两件事。
+    assert.deepEqual(['default', 'acceptEdits'].map(mode => I.nativeToolGate(mode, 'edit', 'file_write', { path: path.join(d.secret, 'a.txt') })), ['ask', 'allow']);
   });
   it('全自动不看这个开关', async () => {
     const d = place();
@@ -122,6 +127,20 @@ describe('认的是这一次写真正按哪一档在跑', () => {
         asked = 0; refused(await write(path.join(d.archive, 'a.txt'), ctx, opts), d.archive);
         if (process.platform === 'win32') assert.equal(asked, 2, '目标一次,表里的文件夹一共一次');
         asked = 0; assert.equal((await write(path.join(d.photos, 'a.txt'), ctx, opts)).ok, true);
+      }
+    } finally { hooks.queryDrives = had; }
+  });
+  it('隐私模式里用 8.3 短名(ARCHIV~1)写也认得出来:目标用短名、表里用短名都一样', { skip: process.platform !== 'win32' && 'Windows only' }, async t => {
+    const d = place(), long = path.join(d.root, 'Archive Old Papers'); fs.mkdirSync(long); fs.writeFileSync(path.join(long, 'a.txt'), 'before');
+    const short = cp.execFileSync('cmd.exe', ['/d', '/c', `for %I in ("${long}") do @echo %~sI`], { encoding: 'utf8', windowsVerbatimArguments: true, windowsHide: true }).trim();
+    if (!/~\d/.test(path.basename(short))) return t.skip('no short names on this drive');
+    const hooks = I.PrivacyRecipientHooks, had = hooks.queryDrives;
+    hooks.queryDrives = async roots => new Map(roots.map(root => [root, 'Fixed']));
+    try {
+      for (const [listed, used] of [[long, short], [short, long]]) {
+        d.workspaces = [{ path: listed, read: true, write: false, execute: true }];
+        for (const privateOriginal of [false, true]) for (const file of ['a.txt', path.join('new', 'b.txt')])
+          refused(await write(path.join(used, file), ctxOf(d, 'auto'), { privateOriginal }), listed, [used, file, privateOriginal].join(' '));
       }
     } finally { hooks.queryDrives = had; }
   });
@@ -182,6 +201,60 @@ describe('每个会写文件的工具都一样,拒了就一个字节也不动', 
   });
 });
 
+describe('桌面控制自己的写文件工具认同一个开关', () => {
+  const gate = (name, args, ctx) => I.bridgedReadPathGate('ai-computer-control__' + name, args, ctx);
+  it('每一个会写、改、移、删的都拒;别处的、全自动的、要问的两档照旧', async () => {
+    const d = place(), off = path.join(d.archive, 'a.txt'), free = path.join(d.photos, 'a.txt');
+    for (const [name, spec] of Object.entries(I.BRIDGED_WRITE_PATH_ARGS)) for (const { field } of spec.multi || [spec]) {
+      const args = { source: free, [field]: off };
+      refused(await gate(name, args, ctxOf(d, 'auto')), d.archive, name + ' ' + field);
+      assert.equal(await gate(name, { ...args, [field]: free }, ctxOf(d, 'auto')), null, name + ' 别处');
+      for (const mode of ['bypass', 'default', 'acceptEdits']) assert.equal(await gate(name, args, ctxOf(d, mode)), null, name + ' ' + mode);
+    }
+    assert.equal(await gate('copy_file', { source: off, destination: path.join(d.photos, 'b.txt') }, ctxOf(d, 'auto')), null, '从里面复制出来是读');
+    assert.equal(await gate('write_file', { path: path.join(d.open, 'a.txt') }, ctxOf(d, 'auto')), null, '里面单独开着的');
+    assert.equal(await gate('write_file', { path: off }, ctxOf(d, 'auto', { cwd: d.archive })), null, '线程自己的文件夹');
+    assert.equal(await gate('get_clipboard_image', {}, ctxOf(d, 'auto')), null, '不落盘');
+    refused(await gate('write_file', { path: off }, ctxOf(d, 'bypass', { effectivePermissionMode: 'auto' })), d.archive, '子代理自己的档');
+  });
+  it('整个文件夹一起移、一起删时,里面有一个关着的就不动;表里写着、盘上没有的不算', async () => {
+    const d = place(), ctx = ctxOf(d, 'auto'), parent = path.join(d.photos, 'Year'), kept = path.join(parent, 'Kept'); fs.mkdirSync(parent);
+    d.workspaces.push({ path: kept, read: true, write: false, execute: true });
+    const move = { source: parent, destination: path.join(d.photos, 'Moved') };
+    assert.equal(await gate('move_file', move, ctx), null, '盘上没有');
+    fs.mkdirSync(kept);
+    refused(await gate('move_file', move, ctx), kept, 'move_file');
+    refused(await gate('delete_file', { path: parent }, ctx), kept, 'delete_file');
+    assert.equal(await gate('write_file', { path: path.join(parent, 'a.txt') }, ctx), null, '写旁边的文件不受影响');
+    assert.equal(await gate('move_file', move, { ...ctx, session: { ...ctx.session, cwd: kept } }), null, '那个就是线程自己的文件夹');
+  });
+  it('一次带好几步的逐步看,步骤清单是 JSON 串也一样', async () => {
+    const d = place(), ctx = ctxOf(d, 'auto'), bad = { path: path.join(d.archive, 'a.txt'), content: 'after' }, good = { path: path.join(d.photos, 'a.txt'), content: 'after' };
+    for (const [name, key] of [['batch_actions', 'actions'], ['macro_run', 'steps']]) for (const step of [{ tool: 'write_file', args: bad }, { name: 'write_file', arguments: bad }, { tool: 'write_file', args: {}, arguments: bad }]) {
+      const steps = [{ tool: 'screenshot' }, null, { tool: 'write_file', args: good }, step];
+      for (const list of [steps, JSON.stringify(steps)]) refused(await gate(name, { [key]: list }, ctx), d.archive, name);
+      assert.equal(await gate(name, { [key]: steps.slice(0, 3) }, ctx), null, name);
+      assert.equal(await gate(name, { [key]: 'not json' }, ctx), null, name);
+    }
+  });
+  it('真的经 tool_invoke_exec 走一遍:拒的一个字节不动,别处的照写', async () => {
+    const d = place(), off = path.join(d.archive, 'a.txt'), free = path.join(d.photos, 'a.txt');
+    await I.mutateConfig(c => {
+      Object.assign(c, { permissionMode: 'auto', toolLoadingMode: 'auto', bridgeExternalToolsToProvider: true, autoImportClaudeCodeMcp: false, enableMcpDropIn: false,
+        workspaces: d.workspaces, defaultWorkspace: d.work, desktopMcp: { enabled: false, command: '', args: [], cwd: '', autodetect: false },
+        externalMcpServers: [{ id: 'fake', label: 'Fake', command: process.execPath, args: [path.resolve(__dirname, '..', 'fake-mcp.js')], env: { FAKE_MCP_ACC_POLICY: '1' }, enabled: true }] });
+    });
+    const ctx = { ...ctxOf(d, 'auto'), config: await I.readConfig() };
+    const call = (name, args) => I.toolCall('tool_invoke_exec', { name: 'fake__' + name, arguments: args }, ctx);
+    refused(await call('write_file', { path: off, content: 'after' }), d.archive, 'write_file');
+    refused(await call('move_file', { source: off, destination: path.join(d.photos, 'taken.txt') }), d.archive, 'move_file');
+    refused(await call('batch_actions', { actions: [{ tool: 'write_file', args: { path: off, content: 'after' } }] }), d.archive, 'batch_actions');
+    assert.deepEqual([text(off), fs.existsSync(path.join(d.photos, 'taken.txt'))], ['before', false]);
+    const done = await call('write_file', { path: free, content: 'after' });
+    assert.equal(text(free), 'after', JSON.stringify(done));
+  });
+});
+
 describe('撤销照旧写得回去', () => {
   it('改完才关掉「写」:撤销把改过的、删掉的、新建的都还原', async () => {
     const d = place(), sid = 'sess_off_undo', ctx = { ...ctxOf(d, 'bypass'), sessionId: sid, session: { id: sid, cwd: d.work } };
@@ -212,6 +285,8 @@ describe('四句话说的是实情(两种语言,两处同文)', () => {
       for (const key of KEYS.slice(0, 2)) assert.doesNotMatch(shown[key], only, key);
       for (const key of [KEYS[0], KEYS[2]]) for (const mode of modes) assert.ok(shown[key].includes(mode), `${key} 提到「${mode}」`);
       assert.match(shown['settings.workspacePerm.hint'], own);
+      // 「写」不管的两档、那个勾选框和桌面控制,都用屏上的名字点出来。
+      for (const key of ['permission.mode.default.short', 'permission.mode.acceptEdits.short', 'settings.workspacePerm.allowOutside', 'settings.integrations.desktopTitle']) assert.ok(shown['settings.workspacePerm.hint'].includes(shown[key]), `提到「${shown[key]}」`);
       assert.match(shown['stewardShell.permission.confirm4'], undo);
     });
   }
