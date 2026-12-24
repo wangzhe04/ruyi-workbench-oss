@@ -226,7 +226,7 @@ const HyperLinkReceipts=(()=>{
     ['operation','sources','sourceHashes','timeline','replaceRange','originDigest','scope'].some(k=>
       old[k]!==undefined && JSON.stringify(old[k])!==JSON.stringify(item[k])) ||
     !!old.settings && !moduleOf(old.profile).agrees(old.settings,item.settings);
-  async function put(module, dir, item, masterFailure=false, asked=0) {
+  async function put(module, dir, item, masterFailure=false, asked=0, present=false) {
     const file = path.join(dir, item.run + '.json');
     return runKeyedChain(writers, file, async () => {
       let old = await read(dir, item.run + '.json'), digest;
@@ -239,9 +239,10 @@ const HyperLinkReceipts=(()=>{
       if (masterFailure && (!delivered(old) || !old.artifacts?.some(a=>module.isMain(a)))) return old;
       if (old?.state === 'invalid') {
         // The component compares every file with its own seal before it answers. An answer requested after the damage
-        // was seen that names the recorded files again shows that they are back. A late answer shows nothing, and
-        // two different accounts of the same files are never settled by repeating one of them.
-        if (!item.verifiedAt || asked < old.updated || old.contradicted && (!module.byFiles || old.contradicted !== true) ||
+        // was seen that names the recorded files again shows that they are back. A late answer shows nothing, unless
+        // the files were looked at since then (`present`). Two different accounts of the same files are never settled by
+        // repeating one of them.
+        if (!item.verifiedAt && !present || asked < old.updated || old.contradicted && (!module.byFiles || old.contradicted !== true) ||
             old.digest && differs(module, old, item)) return old;
         // Choices name the recorded digest, so the recorded list comes back as it was.
         if (module.byFiles) { item = returned(module, old, item); if (item.digest === old.digest) digest = old.digest; }

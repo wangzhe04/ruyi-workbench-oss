@@ -191,12 +191,14 @@ Object.assign(RuyiHyperLink, (() => {
       if (said.wrongScope || row.state === 'unknown') return;
       // Nothing proves that a job failed. It may end a record that is still open, and never one with a delivery. A module
       // with a state file of its own reads that instead (localState).
-      const open = async () => { const old = await read(dir, run + '.json'); return old && old !== damaged && ['submitting','running','cancelling'].includes(old.state); };
+      const since = Date.now(), open = async () => { const old = await read(dir, run + '.json'); return old && old !== damaged && ['submitting','running','cancelling'].includes(old.state); };
       if (!own && row.state !== 'running' && !(!module.localState && ['failed','cancelled'].includes(row.state) && await open()) &&
         !await proven(module, studio.root, row)) return;
       if (own && delivered(row) && !row.legacy && spec.role === 'status') row.verifiedAt = Date.now();
       if (done && delivered(row)) Object.assign(row, module.verdict(row, answer.result));
-      return await put(module, dir, row, false, asked);
+      // Nobody knows how old an overheard answer is. It brings back a record that had ended when its files lie there now.
+      const back = !own && delivered(row) && (await read(dir, run + '.json'))?.state === 'invalid' && await lie(studio.root, row);
+      return await put(module, dir, row, false, back ? since : asked, back);
     } catch { /* the answer itself is what counts */ }
   }
   // Whether the component says that it has no such job: with the code for it (<component>.unknown_job), or in the way the
@@ -211,10 +213,11 @@ Object.assign(RuyiHyperLink, (() => {
     if (!old || old === damaged || delivered(old)) return undefined;
     return HyperLinkThreads.pending.includes(old.state) ? await put(module, dir, { ...row, state: 'unknown' }) : old;
   }
-  // Whether the files of a receipt really lie in this studio.
-  async function proven(module, root, row) {
+  // Whether the receipt belongs to this studio: the list of its job names the same files, or they lie there.
+  const proven = async (module, root, row) => module.adopts && root ? !!row.artifacts?.length && await module.adopts(row, root) : await lie(root, row);
+  // Whether the files of a receipt really lie in this studio, byte for byte.
+  async function lie(root, row) {
     if (!root) return false;
-    if (module.adopts) return !!row.artifacts?.length && await module.adopts(row, root);
     for (const a of row.artifacts||[]) {
       const at = a.bytes <= HyperLinkFiles.limit && await HyperLinkFiles.inStudio(root, a.path).catch(() => null);
       if (!at || at.st.size !== a.bytes || (await HyperLinkFiles.digest(at.file)).sha256 !== a.sha256) return false;
