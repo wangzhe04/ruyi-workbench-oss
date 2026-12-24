@@ -1853,7 +1853,7 @@ function pendingInterventionItem(slice, iv) {
     toolName: iv.toolName || '', tier: iv.tier || '', revertible: iv.revertible === true,
     runId: iv.runId || '', proposedBy: iv.proposedBy || '', task: iv.task || '',
     displayTarget: iv.type === 'permission' ? permissionDisplayTarget(iv.toolName, iv.input) : undefined,
-    ...(iv.type === 'permission' ? { ...permissionExemptCategories(iv.toolName, iv.tier, iv.input), ...(pendingPermissions.get(String(iv.id))?.ownFolder === true ? { ownFolder: true } : {}), ...(pendingPermissions.get(String(iv.id))?.carriesData === true ? { carriesData: true } : {}) } : {}),
+    ...(iv.type === 'permission' ? { ...permissionExemptCategories(iv.toolName, iv.tier, iv.input), ...(pendingPermissions.get(String(iv.id))?.ownFolder === true ? { ownFolder: true } : {}), ...(pendingPermissions.get(String(iv.id))?.carriesData === true ? { carriesData: true } : {}), ...(pendingPermissions.get(String(iv.id))?.alwaysAsk === true ? { alwaysAsk: true } : {}) } : {}),
     input: iv.type === 'permission' && iv.input && typeof iv.input === 'object' && !Array.isArray(iv.input) ? iv.input : undefined,
     questionSummary: iv.type === 'question' ? String(iv.questionSummary || '') : '',
     questions: iv.type === 'question' && Array.isArray(iv.questions) ? iv.questions : [],
@@ -2339,7 +2339,7 @@ async function handleAgentRunApiRoutes(req, res, pathname) {
         config: await readConfig(), byUser: true, include: (Array.isArray(body.include) ? body.include : []).filter(file => typeof file === 'string').slice(0, 200) }).catch(error => { if (String(error && error.code || '').startsWith('work_data')) throw error; return { message: String(error && (error.gitStderr || error.message) || error) }; });
       if (out.status && out.code !== 'gone') return send(res, json({ ...out, ok: true, ...(out.ok ? {} : { notMerged: true }) }));   // 试过了，结果写在卡片上
       if (out.ok) return send(res, json(out));
-      if (out.code !== 'old_record' || action !== 'apply_isolation') return send(res, out.code ? apiFailure({ running: 'agent_folder.running', merging: 'agent_folder.merging', open_failed: 'agent_folder.open_failed', incomplete: 'agent_folder.incomplete' }[out.code] || 'agent_folder.gone', {}, '', 409) : apiFailure('api.request_failed', {}, out.message, 409));
+      if (out.code !== 'old_record' || action !== 'apply_isolation') return send(res, out.code ? apiFailure({ running: 'agent_folder.running', merging: 'agent_folder.merging', open_failed: 'agent_folder.open_failed', incomplete: 'agent_folder.incomplete', redirected: 'agent_folder.redirected', unreachable: 'agent_folder.unreachable' }[out.code] || 'agent_folder.gone', {}, '', 409) : apiFailure('api.request_failed', {}, out.message, 409));
     }
     if (action === 'apply_isolation') {
       if (live) return send(res, json({ ok: false, error: '请先等待当前运行结束' }, 409));
@@ -2383,14 +2383,18 @@ async function handleAgentRunApiRoutes(req, res, pathname) {
     return send(res, json({ ok: false, error: 'unknown action' }, 400));
   }
   if (req.method === 'DELETE' && pathname.startsWith('/api/agent-runs/')) {
-    const runId = safeSessionId(pathname.slice('/api/agent-runs/'.length));
-    const sessionId = safeSessionId(new URL(req.url, 'http://x').searchParams.get('sessionId'));
+    const runId = safeSessionId(pathname.slice('/api/agent-runs/'.length)), query = new URL(req.url, 'http://x').searchParams;
+    const sessionId = safeSessionId(query.get('sessionId'));
     if (!sessionId || !runId) return send(res, json({ ok: false, error: 'sessionId/runId required' }, 400));
     if (activeAgentRuns.has(runId)) return send(res, json({ ok: false, error: '运行中的工作流不能删除' }, 409));
     try {
       const file = agentRunFile(sessionId, runId);
       const run = await readAgentRunSnapshot(sessionId, runId, { strict: true });
-      for (const node of (run && run.nodes || [])) if (node.isolation) await cleanupAgentWorktree(node.isolation);
+      const own = (run && run.nodes || []).filter(node => node.isolation), unmerged = [];
+      // The folders of the helpers go with the record. Changes in them that are not in the project are lost for good: say whose, and ask first.
+      if (query.get('discard') !== '1') for (const { id, isolation } of own) if (isolation.v === 2 ? await SubWorkspaceHooks.holdsWork(isolation, true) : isolation.status === 'ready' && isolation.path) unmerged.push(String(id));
+      if (unmerged.length) return send(res, apiFailure('agent_run.unmerged_changes', { helpers: unmerged.join(', ') }, 'These helpers have changes that are not in the project yet: ' + unmerged.join(', ') + '. Deleting the record deletes them, too.', 409));
+      for (const node of own) await cleanupAgentWorktree(node.isolation);
       // Relay identities retain their original M3 receipt after history removal.
       // Removing both ordinary history rows must never make a used ID fresh.
       if (run?.kind === 'thread_relay' || run?.kind === 'existing_thread_relay') await ThreadRelayHooks.retireHistory(sessionId, runId);

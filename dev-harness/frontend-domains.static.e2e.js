@@ -105,7 +105,7 @@ for (const name of [
   ok(observability.includes(`function ${name}(`) || observability.includes(`async function ${name}(`),
     `D7 operations-observability 持有 ${name}()`);
 }
-ok(observability.includes("api('/api/audit?limit=200')")
+ok(observability.includes("api('/api/audit?limit=200' + (source ? '&source=' + source : ''))")
   && observability.includes("api('/api/storage/summary')")
   && observability.includes("api('/api/storage/policy'")
   && observability.includes("api('/api/storage/clean'")
@@ -220,7 +220,7 @@ for (const name of [
 ok(!/\b(agentRoleLibraryData|agentRoleDraft)\b/.test(app)
   && !/function (captureAgentRoleDraft|renderAgentRoleEditors|resetAgentRoleDraft|loadAgentRoles|saveAgentRoles|addAgentRole|populateSubagentPreferenceSelects)\(/.test(app),
   'D33 Agent 角色草稿状态与实现已从 app.js 清空');
-ok(agentRoles.includes("api(`/api/agent-roles?cwd=")
+ok(agentRoles.includes("api(`/api/agent-roles?edit=1&cwd=")
   && agentRoles.includes("api('/api/agent-roles'")
   && navigation.includes("if (name === 'agents') loadAgentRoles();"),
   'D34 Agent 角色 GET/POST 与页签懒加载契约齐');
@@ -240,7 +240,7 @@ const wave62Domains = [
   ['navigation-controls.js', navigation, ['switchTab', 'openModal', 'openContextPopover']],
   ['session-experience.js', sessionExperience, ['renderSessions', 'openSession', 'renderCurrentSession']],
   ['interaction-prompts.js', interactionPrompts, ['buildModal', 'handlePermissionRequest', 'showAskUserModal']],
-  ['tool-runtime.js', toolRuntime, ['runTool', 'updateShellPolling', 'handlePlanEvent']],
+  ['tool-runtime.js', toolRuntime, ['runTool', 'handlePlanEvent']],
   ['workspace-preferences.js', workspacePreferences, ['applyTheme', 'currentWorkspace', 'pickWorkspace']],
 ];
 for (const [file, source, functions] of wave62Domains) {

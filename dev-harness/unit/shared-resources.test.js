@@ -243,8 +243,8 @@ test('a stop while waiting leaves nothing behind', async () => {
 
 test('first come, first served, also for the one that used it before', async () => {
   await use(call('a'));
-  const order = [], waits = ['b', 'c', 'd'].map(group => start(call(group), async () => { order.push(group); return { ok: true }; }));
-  await settle();
+  const order = [], waits = [];     // one after the other: each reads the project file before it stands in the row, and the disk may answer in another order
+  for (const group of ['b', 'c', 'd']) { waits.push(start(call(group), async () => { order.push(group); return { ok: true }; })); await settle(); }
   S.release('a');
   await settle();
   waits.push(start(call('a'), async () => { order.push('a'); return { ok: true }; }));

@@ -15,7 +15,7 @@
 //   id / label / pathKey / detectedKey / streaming / interactive / mcp   数据(经 /api/status 的 agentCliDrivers 原样下发)
 //   installCandidates({ env, home, join })   默认安装位置候选(按序探测;Claude 有自己的启动器解析,为空)
 //   detectPath(cliHost)                      自动探测到的启动器路径('' = 没找到)
-//   prepareSpawn(cliHost, command, argv)     起子进程的 { command, args, opts }(.cmd 走 cmd.exe、npm 垫片改 Node 直启……)
+//   prepareSpawn(cliHost, command, argv, at) 起子进程的 { command, args, opts }(.cmd 走 cmd.exe、npm 垫片改 Node 直启……);at = { cwd, env },裸名按它找(00c)
 //   syncMcpManifest(cliHost, config) async   把如意的 MCP 清单推进这家 CLI 自己的用户配置(走命令行参数的 CLI 给空操作)
 // 函数成员在 JSON 里自然消失,所以 /api/status 下发的形状与只有数据成员时逐字节相同 —— 钩子一律是函数,
 // 不用 null 表示「没有这一步」(null 会出现在下发的 JSON 里)。
@@ -26,7 +26,7 @@ const AGENT_CLI_TYPES = Object.freeze({
     installCandidates: () => [],
     detectPath: cliHost => cliHost.detectClaudePath(),
     // Route the real CLI through cmd.exe when it's a .cmd/.bat (fixes "spawn EINVAL" on modern Node).
-    prepareSpawn: (cliHost, command, argv) => batchSafeSpawn(command, argv),
+    prepareSpawn: (cliHost, command, argv, at) => batchSafeSpawn(command, argv, at),
     // Claude 每回合经 --mcp-config 拿如意的 MCP 配置(05 适配器 buildArgs),没有用户配置文件要推。
     syncMcpManifest: async () => {},
   }),
@@ -42,16 +42,16 @@ const AGENT_CLI_TYPES = Object.freeze({
       ].filter(Boolean);
     },
     detectPath: cliHost => cliHost.detectFromInstallCandidates('kimi'),
-    prepareSpawn(cliHost, command, argv) {
+    prepareSpawn(cliHost, command, argv, at) {
       // npm's shim goes through cmd.exe (8191-char ceiling). Resolve its deterministic package-relative entry
       // and launch with Node directly, matching the Claude shim escape hatch's intent. This also handles
       // PowerShell's `kimi.ps1` shim, so a saved terminal launcher behaves the same as `kimi.cmd`.
-      const entry = cliHost.resolveKimiNpmEntry(command);
+      const entry = cliHost.resolveKimiNpmEntry(command, at);
       const nodeExe = cliHost.bundledNodeExe();
       // In a packaged release process.execPath is Ruyi.exe, not Node. The offline packages deliberately ship
       // runtime/node/node.exe; use that runtime so the same direct-entry launch works in both source and ZIP builds.
       if (entry && nodeExe) return { command: nodeExe, args: [entry, ...argv], opts: {} };
-      return batchSafeSpawn(command, argv);
+      return batchSafeSpawn(command, argv, at);
     },
     syncMcpManifest: (cliHost, config) => cliHost.syncMcpServersToKimi(config),
   }),

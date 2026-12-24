@@ -408,7 +408,7 @@ const WorkDataSetup = (() => {
         takeover:false,retry:false,error:value.error,operationMayHaveExecuted:false,recovered:true,...(reason?{reason}:{}),...(reason&&detail?{reasonDetail:detail}:{})});
     }
     const bypasses=(req,pathname)=>pathname==='/api/mcp/internal/request'||req.method==='POST'&&pathname==='/api/memory-cli'
-      ||req.method==='GET'&&pathname==='/api/events/stream'||req.method==='POST'&&pathname==='/api/bootstrap';
+      ||req.method==='GET'&&['/api/events/stream','/api/chat/follow'].includes(pathname)||req.method==='POST'&&pathname==='/api/bootstrap';
     async function runHttp(req,pathname,work) {
       if(host.maintenance.entered('http'))return work();
       if(bypasses(req,pathname))return work(); // own signed grants, or finite setup; never wait for stream lifetime

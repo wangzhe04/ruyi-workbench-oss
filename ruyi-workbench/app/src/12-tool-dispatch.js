@@ -142,6 +142,12 @@ async function confirmFileCheckpoints(results) {
   } catch {}
   return '文件已更改，但新版本未能写入检查点。恢复前请查看当前差异。';
 }
+// fileReader null: this caller reads in another way that is not seen here (Kimi's own reading, a check of the program), so nothing is kept for it.
+function nativeReaderOf(ctx) {
+  if (ctx?.fileReader === null) return '';
+  const id = safeSessionId(ctx?.sessionId || ctx?.session?.id);
+  return id ? id + '\0' + String(ctx.fileReader || '') : '';
+}
 async function withNativeFileChange(ctx, name, paths, work) {
   const sessionId = safeSessionId(ctx?.sessionId || ctx?.session?.id);
   if (!ctx?.workspaceFiles && !sessionId) return withFileToolWriteLock(paths, work);
@@ -152,8 +158,15 @@ async function withNativeFileChange(ctx, name, paths, work) {
     if (conflict) return conflict;
     const release = reserveWorkspaceJournalFiles(mutations);
     if (!release) return {ok:false,code:'workspace_file_busy',error:'该文件正在恢复检查点，请重新读取后重试。'};
+    // 读过之后用户自己(或别的程序)又存过:整份覆写会把那次保存悄悄盖掉。收据只认得如意自己的写入,这里比的是文件本身。
+    const reader = nativeReaderOf(ctx), known = new Map();
     try {
+      for (const file of physical) { const seen = nativeReadStampOf(reader, file); if (seen) known.set(file, await nativeReadStamp(file) === seen); }
+      if (name === 'file_write' && known.get(physical[0]) === false && await nativeReadChanged(reader, physical[0])) return { ok: false, code: 'workspace_file_changed',
+        error: '上次读取或写入之后,这个文件又被改过(可能是用户自己保存的),所以没有写入。请先用 file_read 完整读取当前文件,把里面的新内容合并进去再写;只改一部分请用 file_edit。' };
       const result = await work();
+      // 自己改的不算「别处改过」。改之前就已经对不上的(file_edit 合并进去的)照旧要重读:那段新内容模型还没见过。
+      if (result?.ok === true) for (const file of physical) if (known.get(file) || name === 'file_write') rememberNativeRead(reader, file, await nativeReadStamp(file), true);
       if (name === 'file_edit' && (result?.originalTextMismatch || result?.code === 'not_found') && ctx.workspaceFiles?.changedSinceRead?.(physical[0])) {
         // A patch can still apply after a sibling edit. Only mark a conflict if matching the original text failed.
         result.workspaceConflict = true;
@@ -1426,13 +1439,17 @@ function fileDeleteNotUndoableRefusal(mode, items, batch = false) {
     hint: `确实要删:改用终端删除命令(如 powershell_run 执行 Remove-Item -LiteralPath '<完整路径>'${batch ? '(文件夹加 -Recurse)' : ''};`
       + `这一档里删除命令会先停下来请用户确认),或请用户手动删除;不超过 ${capMb}MB 的文件仍可直接用 file_delete(可一键撤销)。` };
 }
+function fileDeleteTooMuchRefusal(mode, files, total) {
+  const refusal = fileDeleteNotUndoableRefusal(mode, files.map(file => ({ path: file.from, size: file.size })), true), mb = bytes => Math.round(bytes / 1048576 * 10) / 10;
+  return { ...refusal, totalBytes: total, error: `这批一共 ${files.length} 个文件、${mb(total)}MB,超过一键撤销能留底的总量(${mb(JOURNAL_GLOBAL_MAX_BYTES)}MB),删了撤不回来;` + refusal.error.slice(refusal.error.indexOf('当前权限档')) };
+}
 function fileOverwriteNotUndoableRefusal(mode, file, size) {
   const { permissionMode, path: target, sizeBytes } = fileDeleteNotUndoableRefusal(mode, [{ path: file, size }]), mb = bytes => +(bytes / 1048576).toFixed(1);
   return { ok: false, code: 'overwrite_not_undoable', permissionMode, path: target, sizeBytes, written: false,
     error: `原文件 ${mb(size)}MB 超过检查点快照上限(${mb(JOURNAL_MAX_BEFORE_BYTES)}MB),整份覆写后无法一键撤销;当前权限档不逐个询问,所以没有写入(原文件不变)。`,
     hint: '确实要换掉整份,先用 file_move 把原文件改名留作备份,再写新文件。只改其中一部分可以用 file_edit,但这么大的文件改了同样不能一键撤销。' };
 }
-// 复制、移动盖掉一个大文件,和整份覆写它是同一件事:目标的旧内容没有快照。
+// 复制、移动、打包、解压、下载盖掉一个大文件,和整份覆写它是同一件事:目标的旧内容没有快照。
 async function fileOverwriteRefusal(ctx, file, size) {
   const unasked = size > JOURNAL_MAX_BEFORE_BYTES ? await fileDeleteUnaskedMode(ctx) : '';
   return unasked ? fileOverwriteNotUndoableRefusal(unasked, file, size) : null;
@@ -1442,6 +1459,14 @@ async function fileToolDropPhantom(jctx, tool, p, jr) {
   const seqs = jr && Number.isFinite(jr.entrySeq) ? [jr.entrySeq] : [];
   if (!seqs.length) return { ok: true, dropped: 0 };
   return journalDropEntries(jctx.sessionId, jctx.turnSeq, tool, [p], seqs).catch(() => ({ ok: false }));
+}
+// 复制 / 打包 / 解压 / 下载落盘:整份写好再换上去,换不了就报错,旧文件一个字节不动(链接照旧写穿过去)。
+const FILE_PUT_WHOLE = Object.freeze({ inPlace: 'links' });
+// 这四个写失败时回给模型的那几项。写穿链接写到一半才失败的,旧内容已经动了:检查点留着,不能说原文件没变。
+async function fileToolPutFailed(jctx, tool, p, jr, e) {
+  if (e && e.targetTouched) return { partial: true, checkpointRetained: true, hint: '这个文件是链接,只能直接往里写;写到一半失败,现在的内容不完整。' + (journalCheckpointWarn(jr) || '旧内容还在检查点里,可以在改动对比里恢复。') };
+  const dropped = await fileToolDropPhantom(jctx, tool, p, jr);
+  return { checkpointRolledBack: !!(dropped && dropped.ok), phantomJournal: !(dropped && dropped.ok) };
 }
 // file_edit 编码类拒绝(not_utf8 / not_roundtrip)的指路。以前写「可用 powershell_run 按原编码读写」—— 模型会直接 Get-Content /
 // Set-Content,而 Windows PowerShell 5.1 对无 BOM 文件按【系统 ANSI 代码页】读写:中文系统恰好是 GBK 勉强能用,非中文代码页
@@ -1706,7 +1731,10 @@ async function fileToolBatch(operation, args, ctx) {
     // 逐个删时单文件那一层还会再判一次(预检之后文件长大的情形)。
     if (deleting) {
       const oversize = files.filter(file => file.size > JOURNAL_MAX_BEFORE_BYTES);
-      const unasked = oversize.length ? await fileDeleteUnaskedMode(ctx) : '';
+      // 一批删掉的总量超过回滚点能留的总量,同样撤不回来(单个都不大也一样)。
+      const total = files.reduce((sum, file) => sum + file.size, 0), tooMuch = total > JOURNAL_GLOBAL_MAX_BYTES;
+      const unasked = oversize.length || tooMuch ? await fileDeleteUnaskedMode(ctx) : '';
+      if (unasked && !oversize.length) return { ...fileDeleteTooMuchRefusal(unasked, files, total), partial: false };
       if (unasked) return { ...fileDeleteNotUndoableRefusal(unasked, oversize.map(file => ({ path: file.from, size: file.size })), true), partial: false };
     } else for (const file of files) {
       const refused = await fileOverwriteRefusal(ctx, file.to, file.lost);
@@ -2059,7 +2087,7 @@ const FILE_TOOL_HANDLERS = {
       // 一页最多 5 万字符,按 nextOffset 接着读完(上限 1 MB)—— 修前第二页起就说「太大」,其实离 1 MB 还远。
       content = '';
       for (let offset = 0; ;) {
-        const source = await toolCall('file_read', { path: p, limit: 50000, offset }, ctx);
+        const source = await toolCall('file_read', { path: p, limit: 50000, offset }, { ...ctx, fileReader: null });   // 模型看不到这份正文,不算它读过
         if (!source.ok) return source;
         if (typeof source.content !== 'string') return { ok: false, code: 'source_too_large', error: 'Supply the complete candidate content (maximum 1 MB) for a syntax check.' };
         content += source.content;
@@ -2701,12 +2729,13 @@ const FILE_TOOL_HANDLERS = {
         const jr = await checkpoints.record(jctx.sessionId, jctx.turnSeq, 'file_copy', to, toExists ? 'modify' : 'create', toExists ? toBefore : null, await journalCurrentFileImage(from));
         try {
           await privacyLocalIo(path.dirname(to), true, () => fsp.mkdir(path.dirname(to), { recursive: true }), 'mkdir');
-          await privacyLocalIo([from, to], true, () => fsp.copyFile(from, to));
+          await FileTextIo.writeFileAtomic(to, file => fsp.copyFile(from, file), { ...FILE_PUT_WHOLE, cleanup: privacyLocalCleanup,
+            io: (paths, write, work) => privacyLocalIo([from, ...(Array.isArray(paths) ? paths : [paths])], write, work) });
         } catch (e) {
-          // b3-P2: 复制失败(写满/权限等)时 to 未产生(或半写),检查点尚未对应真实变更 —— 回滚 phantom 条目。
-          const dropped = await journalDropEntries(jctx.sessionId, jctx.turnSeq, 'file_copy', [to]).catch(() => ({ ok: false }));
+          // 只撤这一次记下的那一条:同一回合先前那次复制的检查点(里面是用户的原件)不受牵连。
+          const undo = await fileToolPutFailed(jctx, 'file_copy', to, jr, e);
           const f = fileToolFsFailure(e, to);
-          return { ok: false, error: `复制失败: ${(e && e.message) || String(e)}。`, from, to, ...(f ? { code: f.code, hint: f.hint } : {}), checkpointRolledBack: !!(dropped && dropped.ok), phantomJournal: !(dropped && dropped.ok) };
+          return { ok: false, error: `复制失败: ${(e && e.message) || String(e)}。`, from, to, ...(f ? { code: f.code, hint: f.hint } : {}), ...undo };
         }
         const checkpointWarn = journalCheckpointWarn(jr) || await checkpoints.confirm([jr]);
         return { ok: true, from, to, op: 'copy', overwritten: toExists, ...(checkpointWarn ? { checkpointWarn } : {}) };
@@ -2939,25 +2968,32 @@ const ARCHIVE_TOOL_HANDLERS = {
       // 边界检查(与 file_copy 的 from 侧护栏不对称),模型可 archive_zip({paths:['~/.ssh/id_rsa', dataRoot/config.json,
       // dataRoot/runtime.json], dest:工作区/a.zip})把敏感控制面/越界文件静默打包 → 解压 → file_read 出明文密钥+token。
       // 源按【读】判(敏感 denylist 恒拒 + 远端模型越界读拒);dest 按【写】判(越界写恒拒)。与 guardFileToolPath 同 sink。
+      const realPaths = new Map();
       for (const raw of inputs) {
-        const gp = await guardFileToolPath(path.resolve(String(raw)), ctx, { tool: 'archive_zip', write: false });
+        const abs = path.resolve(String(raw)), gp = await guardFileToolPath(abs, ctx, { tool: 'archive_zip', write: false });
         if (!gp.ok) return { ok: false, error: gp.error, code: gp.code, path: raw };
+        realPaths.set(abs, gp.absPath);
       }
       { const gd = await guardFileToolPath(dest, ctx, { tool: 'archive_zip', write: true }); if (!gd.ok) return { ok: false, error: gd.error, code: gd.code, path: dest }; }
       // 2026-10 走查(R2):dest 是已存在的目录 —— 修前读它当「旧 zip」做检查点,抛裸 EISDIR。
       const destSt0 = await fsp.stat(dest).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
       if (destSt0 && destSt0.isDirectory()) return { ok: false, code: 'target_is_directory', error: 'dest 是一个已存在的目录,不是 .zip 文件', path: dest, hint: 'dest 要写成「目录/名字.zip」(含文件名)' };
+      // 换掉就撤不回来的大文件:打包之前就停住(打包要很久,期间文件可能变,落盘前再判一次)。
+      const refusedEarly = destSt0 && await fileOverwriteRefusal(ctx, dest, destSt0.size);
+      if (refusedEarly) return refusedEarly;
       let entries;
       // F9:子目录默认按共用忽略清单剪枝(node_modules/.git/__pycache__/venv/dist/build …);exclude 追加目录名,
       // includeIgnored:true 全部放开。被剪掉的在结果里如实报告(skippedExcluded / excludedDirs)。
       // skipPaths:[dest] —— 输出文件自己不入包(dest 落在被打包的目录里时,第二次打包不再把上一次的 zip 装进去)。
-      try { entries = await zipCollectEntries(inputs, { ignoreDirs: Array.isArray(args.exclude) ? args.exclude.filter(x => typeof x === 'string') : [], includeIgnored: args.includeIgnored === true, skipPaths: [dest] }); }
+      try { entries = await zipCollectEntries(inputs, { ignoreDirs: Array.isArray(args.exclude) ? args.exclude.filter(x => typeof x === 'string') : [], includeIgnored: args.includeIgnored === true, skipPaths: [dest], realPaths }); }
       catch (e) { return { ok: false, error: (e && e.message) || String(e) }; }
       if (!entries.length) return { ok: false, error: '没有可打包的文件（源为空、全是符号链接,或只有 dest 自己）', ...(entries.skippedLinks ? { skippedLinks: entries.skippedLinks } : {}) };
       const zipBuf = await zipWriteAsync(entries);   // F9:压缩走线程池 + 让出事件循环,不再同步卡住服务
       // 走查 W1·F8:已存在的旧 zip 先 stat、按检查点上限决定读不读(超限只记 skippedBytes 标记),不再不看大小整份读进内存。
       const destSt = await fsp.stat(dest).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
       const destExists = !!destSt;
+      const refused = destExists && await fileOverwriteRefusal(ctx, dest, destSt.size);
+      if (refused) return refused;
       let destBefore = null;
       if (destSt) {
         try { destBefore = await fileToolBeforeForCheckpoint(dest, destSt.size); }
@@ -2968,14 +3004,13 @@ const ARCHIVE_TOOL_HANDLERS = {
       }
       const jctx = await journalSessionCtx(ctx);
       const jr = await journalRecord(jctx.sessionId, jctx.turnSeq, 'archive_zip', dest, destExists ? 'modify' : 'create', destExists ? destBefore : null, journalBytesImage(zipBuf));
-      // 2026-10 走查(R2):原子写(同目录临时文件 + rename),与 file_write / file_edit 同一条路 —— 修前 writeFile 直写,
+      // 2026-10 走查(R2):原子写(同目录临时文件 + rename),换不上去就报错,不往旧包里直接写 —— 修前 writeFile 直写,
       // 中途失败(磁盘满 / 被占用)会留下半个 zip 并把旧包写坏;失败时撤掉刚记的检查点,把错误变成带 hint 的信封。
       try {
         await fsp.mkdir(path.dirname(dest), { recursive: true });
-        await FileTextIo.writeFileAtomic(dest, zipBuf);
+        await FileTextIo.writeFileAtomic(dest, zipBuf, FILE_PUT_WHOLE);
       } catch (e) {
-        const dropped = await fileToolDropPhantom(jctx, 'archive_zip', dest, jr);
-        const f = fileToolFsFailure(e, dest, { checkpointRolledBack: !!(dropped && dropped.ok) });
+        const f = fileToolFsFailure(e, dest, await fileToolPutFailed(jctx, 'archive_zip', dest, jr, e));
         if (f) return f;
         throw e;
       }
@@ -3073,6 +3108,12 @@ const ARCHIVE_TOOL_HANDLERS = {
           }
         }
       }
+      // 换掉就撤不回来的大文件:动手之前整包看一遍,有一个就一个文件都不写。
+      if (args.overwrite) for (const { rec, absPath } of plan) {
+        const old = await fsp.stat(absPath).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
+        const refused = old && old.isFile() && await fileOverwriteRefusal(ctx, absPath, old.size);
+        if (refused) return { ...refused, error: refused.error + '整个压缩包都没有解压。', entry: rec.name, filesExtracted: 0 };
+      }
       // ---- 第二遍：逐条解压 + 检查点。累计字节卡 500MB（zip 炸弹二次防御，inflate 后累加）----
       const jctx = await journalSessionCtx(ctx);
       const written = [];
@@ -3099,12 +3140,12 @@ const ARCHIVE_TOOL_HANDLERS = {
           const b = batch[bi];
           try {
             await fsp.mkdir(path.dirname(b.absPath), { recursive: true });
-            await fsp.writeFile(b.absPath, b.data);
+            await FileTextIo.writeFileAtomic(b.absPath, b.data, FILE_PUT_WHOLE);
           } catch (e) {
-            writeErr = { e, absPath: b.absPath, name: b.name };
+            writeErr = { e, absPath: b.absPath, name: b.name, undo: await fileToolPutFailed(jctx, 'archive_unzip', b.absPath, results[bi], e) };
             checkpointWarn = (await confirmFileCheckpoints(results.slice(0,bi))) || checkpointWarn;
-            const rest = batch.slice(bi);
-            const seqs = rest.map((_, k) => results[bi + k] && results[bi + k].entrySeq).filter(Number.isFinite);
+            const rest = batch.slice(bi + 1);
+            const seqs = rest.map((_, k) => results[bi + 1 + k] && results[bi + 1 + k].entrySeq).filter(Number.isFinite);
             if (seqs.length) await journalDropEntries(jctx.sessionId, jctx.turnSeq, 'archive_unzip', rest.map(x => x.absPath), seqs).catch(() => ({ ok: false }));
             return;
           }
@@ -3119,7 +3160,7 @@ const ARCHIVE_TOOL_HANDLERS = {
         if (writeErr) {
           // 落盘失败优先于调用方想说的话:带上哪个条目、什么原因(并给 code/hint)。
           const f = fileToolFsFailure(writeErr.e, writeErr.absPath);
-          Object.assign(o, { error: `解压写入失败: ${(writeErr.e && writeErr.e.message) || String(writeErr.e)}`, path: writeErr.absPath, ...(writeErr.name ? { entry: writeErr.name } : {}), ...(f ? { code: f.code, hint: f.hint } : {}) });
+          Object.assign(o, { error: `解压写入失败: ${(writeErr.e && writeErr.e.message) || String(writeErr.e)}`, path: writeErr.absPath, ...(writeErr.name ? { entry: writeErr.name } : {}), ...(f ? { code: f.code, hint: f.hint } : {}), ...(writeErr.undo?.partial ? writeErr.undo : {}) });
         }
         if (written.length) o.partial = true;
         if (checkpointWarn) o.checkpointWarn = checkpointWarn;
@@ -3246,9 +3287,10 @@ async function resolveGitToolCwd(args, ctx, { exec = false } = {}) {
 }
 // NE-13:python 解释器候选。Windows 全新机器上裸 `python` 常是 Microsoft Store 占位程序(退出码 9009)或根本没有,`py -3` 才是官方启动器;
 // 非 Windows 有些发行版只有 python3。找不到(ENOENT / 9009)才换下一个候选。
+// 批处理形式的 python(pyenv-win 放在 PATH 最前面的 python.bat)只在两者都没有时才用:它没选版本时以退出码 1 结束,那看上去是脚本自己失败了。
 async function runPythonScript(scriptPath, opts) {
   const win = process.platform === 'win32';
-  const candidates = win ? [['python', []], ['py', ['-3']]] : [['python', []], ['python3', []]];
+  const candidates = win ? [['python.exe', []], ['py.exe', ['-3']], ['python.bat', []], ['python.cmd', []]] : [['python', []], ['python3', []]];
   // NE-13:管道下 Windows 中文系统的 python 按 cp936 写 stdout / 读文件,脚本里的 ✓ → emoji 会 UnicodeEncodeError —— 强制 UTF-8。
   // PYTHONPATH 补上工作目录:脚本文件在应用目录里,修前 `import helper`(工作区里的 helper.py)找不到。
   const env = { PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8', PYTHONPATH: [opts && opts.cwd, process.env.PYTHONPATH].filter(Boolean).join(path.delimiter) };
@@ -3256,9 +3298,16 @@ async function runPythonScript(scriptPath, opts) {
   for (const [cmd, pre] of candidates) {
     last = await DesktopShell.runProcess(cmd, [...pre, scriptPath], { ...opts, env, shape: true });
     const notFound = (last.code === -1 && /ENOENT/i.test(String(last.stderr || ''))) || (win && last.code === 9009);
-    if (!notFound) return last;
+    if (!notFound) return withPassedOverPython(last, cmd, opts);
   }
-  return { ...last, error: '未找到可用的 Python 解释器', hint: '可改用 language:"powershell" 或 "node",或请用户安装 Python(python.org)后重试' };
+  return withPassedOverPython({ ...last, error: '未找到可用的 Python 解释器', hint: '可改用 language:"powershell" 或 "node",或请用户安装 Python(python.org)后重试;只有 PATH 上的 Python 会被启动,工作文件夹里的不算' }, '', opts);
+}
+// 项目的虚拟环境排在 PATH 前面(先激活 .venv 再开如意)时,00c 不按名字启动它:工作文件夹里的程序谁都可能放进去。换了一个 Python 要明说,
+// 否则看到的只是「少了某个包」。带上那个文件的完整路径:确实要用它时有路可走。
+function withPassedOverPython(result, used, opts) {
+  const at = { cwd: opts && opts.cwd }, passed = passedOver('python', used && programToStart(used, at), at);
+  if (!passed) return result;
+  return { ...result, passedOver: passed, note: [result.note, `PATH 上排在前面的 ${passed} 在工作文件夹里,没有用它${used ? ',这次运行的是另一个 Python,装的包可能不同' : ''}。用户确实要用它,就用 powershell_run 按完整路径启动: & '${passed.replace(/'/g, "''")}' <脚本>`].filter(Boolean).join('\n') };
 }
 
 const SHELL_TOOL_HANDLERS = {
@@ -3551,11 +3600,13 @@ const NETWORK_TOOL_HANDLERS = {
       // 3.0 收口走查(第四波):不许经这个工具调如意【自己】的本机接口 —— 那里有 /api/permission/decision、/api/tools/*、会话与记忆读接口,
       // 模型经它就能自己批自己的权限、绕开文件闸读别的线程(token-browser 对无 Origin 的回环请求免 token)。与 04 剥掉桥接 MCP 的
       // WCW_TOKEN 是同一条线。工作台内部的回环调用(agentToolLoopback 等)直接用 httpRequest,不经这个工具,不受影响。
-      if (httpRequestTargetsWorkbench(args && args.url)) {
-        return { ok: false, error: '不能用 http_request 调用如意自己的本机接口', failClass: 'blocked', hint: '要查看或操作如意自身的状态,请用对应的如意工具(例如 workbench_self_status),或请用户在界面上操作' };
-      }
+      if (httpRequestTargetsWorkbench(args && args.url)) return httpRequestOwnServer();
+      // The length of the body is counted by httpRequest. With a length of the model's own choice the body could carry a second request,
+      // one that no gate has seen.
+      const headers = Object.fromEntries(Object.entries(args.headers && typeof args.headers === 'object' ? args.headers : {}).filter(([name]) => !/^\s*(?:content-length|transfer-encoding)\s*$/i.test(name)));
+      const internal = args.internal === true || args.internal === 'true';
       // 缺省 4 万字符:排查接口够看;整页 20 万字符一次就占掉半个上下文。要更多由 maxBodyChars 指定。
-      return httpRequest({ ...args, maxBodyChars: args.maxBodyChars ?? 40000 }, { signal: ctx && ctx.signal });
+      return httpRequest({ ...args, headers, maxBodyChars: args.maxBodyChars ?? 40000 }, { signal: ctx && ctx.signal, addressesFor: (u, proxy) => httpRequestAddresses(u, proxy, internal, args.timeoutMs) });
   } },
   http_download: { paths: "write", guardNote: '', handler: async (args, ctx) => {
     // v1.1-W2 (T1) http_download(url, dest, maxBytes=100MB,上限即 100MB): 下载文件到工作区。复用 web_fetch 的 SSRF 全套护栏
@@ -3593,6 +3644,9 @@ const NETWORK_TOOL_HANDLERS = {
       if (intoDir && destStat && !destStat.isDirectory()) {
         return { ok: false, code: 'ENOTDIR', error: `dest 以 / 结尾表示文件夹,但 ${dest} 是一个已存在的文件`, hint: '去掉结尾的分隔符,或换一个文件夹路径' };
       }
+      // 换掉就撤不回来的大文件:文件名已经写明的,下载之前就停住(存进文件夹的,名字要等响应头,④ 再判一次)。
+      const refusedEarly = !intoDir && destStat && await fileOverwriteRefusal(ctx, dest, destStat.size);
+      if (refusedEarly) return refusedEarly;
       // ③ 下载（httpGetGuarded 逐跳 SSRF + DNS 重绑定防御 + Content-Length 预拒 + maxBytes 实收截断）。
       // timeoutMs:空闲超时(多久没收到数据就放弃)。修前只有这一道 —— 对端每秒滴一个字节能把下载拖到天荒地老(timeoutMs:1500 实测跑了 9 秒以上);
       // 现在显式给了 timeoutMs 就同时是整个下载的总期限,没给则空闲 30s、总期限 30 分钟(大文件慢网也够用)。ctx.signal = 用户 Stop,取消下载。
@@ -3617,18 +3671,20 @@ const NETWORK_TOOL_HANDLERS = {
         dest = g2.absPath;
       }
       // ④ 检查点 + 落盘。fs 的失败(EISDIR / ENAMETOOLONG / EACCES …)翻成 {ok:false, code, error},不再把裸异常甩出去。
-      let exists = false, before = null, jr = null;
+      let exists = false, before = null, jctx = null, jr = null;
       try {
         const st2 = await fsp.stat(dest).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
         if (st2 && st2.isDirectory()) return { ok: false, code: 'EISDIR', error: `${dest} 是一个文件夹,不能当文件写`, hint: '给 dest 一个文件名,或以 / 结尾表示存进该文件夹' };
         exists = !!st2;
+        const refused = exists && await fileOverwriteRefusal(ctx, dest, st2.size);
+        if (refused) return refused;
         before = exists ? await fileToolBeforeForCheckpoint(dest, st2.size) : null;   // 走查 W1·F8:先 stat,超检查点上限的旧文件不整份读进内存
-        const jctx = await journalSessionCtx(ctx);
+        jctx = await journalSessionCtx(ctx);
         jr = await journalRecord(jctx.sessionId, jctx.turnSeq, 'http_download', pathForJournal, exists ? 'modify' : 'create', exists ? before : null, journalBytesImage(got.body));
         await fsp.mkdir(path.dirname(dest), { recursive: true });
-        await fsp.writeFile(dest, got.body);
+        await FileTextIo.writeFileAtomic(dest, got.body, FILE_PUT_WHOLE);
       } catch (e) {
-        return describeFsWriteError(e, dest);
+        return { ...describeFsWriteError(e, dest), ...(jr ? await fileToolPutFailed(jctx, 'http_download', pathForJournal, jr, e) : {}) };
       }
       markNetworkOnline(); // 成功下载 = 在线证据，顺手刷新能力缓存
       const ret = { ok: true, path: dest, bytes: got.body.length, contentType: (got.contentType || null), op: exists ? 'modify' : 'create' };
@@ -3682,10 +3738,10 @@ const CODE_TOOL_HANDLERS = {
       if (!g.ok) return g;
       return gitStatus({ ...args, cwd: g.cwd });
   } },
-  git_diff: { paths: null, guardNote: "同 git_status;另 --no-ext-diff/--no-textconv 关外部执行面", handler: async (args, ctx) => {
+  git_diff: { paths: null, guardNote: "同 git_status;另 --no-ext-diff/--no-textconv 关外部执行面;要显示的文件逐个按 file_read 的围栏判", handler: async (args, ctx) => {
       const g = await resolveGitToolCwd(args, ctx);
       if (!g.ok) return g;
-      return gitDiff({ ...args, cwd: g.cwd, ...fileToolPrivacySourceOptions(ctx, 'git_diff') }, { budget: toolBudgetFor(ctx) });
+      return gitDiff({ ...args, cwd: g.cwd, ...fileToolPrivacySourceOptions(ctx, 'git_diff') }, { budget: toolBudgetFor(ctx), readable: target => guardFileToolPath(target, ctx, { tool: 'git_diff', write: false }) });
   } },
   git_log: { paths: null, guardNote: "同 git_status", handler: async (args, ctx) => {
       const g = await resolveGitToolCwd(args, ctx);
@@ -3832,22 +3888,55 @@ async function openToolUncDenied(rawTarget, ctx) {
 function httpRequestTargetsWorkbench(rawUrl) {
   let u;
   try { u = new URL(String(rawUrl == null ? '' : rawUrl).trim()); } catch { return false; }
-  if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
-  const port = Number(u.port || (u.protocol === 'https:' ? 443 : 80));
-  const own = [Number(process.env.WCW_PORT) || 0, Number(RUNTIME && RUNTIME.port) || 0].filter(Boolean);
-  if (!own.includes(port)) return false;
+  if (u.protocol !== 'http:' && u.protocol !== 'https:' || !isWorkbenchPort(u)) return false;
   const host = u.hostname.replace(/^\[|\]$/g, '').replace(/\.+$/, '').toLowerCase();
   if (!host) return false;
-  if (host === 'localhost' || host.endsWith('.localhost') || host === '::1' || host === '::' || host === '0.0.0.0' || /^127\./.test(host)) return true;
-  const v4 = embeddedIpv4FromV6(host);
-  if (v4 && (/^127\./.test(v4) || v4 === '0.0.0.0')) return true;
-  try { if (host === String(os.hostname() || '').toLowerCase()) return true; } catch { /* 取不到主机名就不按名字认 */ }
-  try {
-    for (const list of Object.values(os.networkInterfaces() || {})) {
-      for (const a of (list || [])) if (String(a && a.address || '').toLowerCase() === host) return true;
-    }
-  } catch { /* 取不到网卡表就只认回环 */ }
-  return false;
+  if (host === 'localhost' || host.endsWith('.localhost') || addressOfThisComputer(host)) return true;
+  try { return host === String(os.hostname() || '').toLowerCase(); } catch { return false; /* 取不到主机名就不按名字认 */ }
+}
+const httpRequestOwnServer = () => ({ ok: false, error: '不能用 http_request 调用如意自己的本机接口', failClass: 'blocked', hint: '要查看或操作如意自身的状态,请用对应的如意工具(例如 workbench_self_status),或请用户在界面上操作' });   // a new object each time: callers add to a result
+function isWorkbenchPort(u) {
+  return [Number(process.env.WCW_PORT), Number(RUNTIME && RUNTIME.port)].filter(Boolean).includes(Number(u.port || (u.protocol === 'https:' ? 443 : 80)));
+}
+function addressOfThisComputer(address) {
+  const host = String(address || '').toLowerCase().replace(/%.*$/, ''), v4 = embeddedIpv4FromV6(host);
+  if (host === '::1' || host === '::' || [host, v4].some(ip => ip === '0.0.0.0' || /^127\./.test(ip || ''))) return true;
+  try { return Object.values(os.networkInterfaces() || {}).flat().some(card => [host, v4].includes(String(card && card.address || '').toLowerCase())); }
+  catch { return false; /* 取不到网卡表就只认回环 */ }
+}
+// 3.2.1: the URL says only a name. localtest.me and 127-0-0-1.nip.io lead to this computer, router.example to 192.168.1.1, and any name may.
+// So http_request looks the name up here, once, and the connection goes to the addresses found and to no others (as httpGetGuarded does):
+//   · an address of this computer with the port of Ruyi is refused, whatever the name and in every mode;
+//   · a name that does not look like this network but leads into it is refused with the way to ask for it: with internal:true the
+//     permission gate treats the call like one to the address itself (07 httpRequestInternalTargetReason).
+// Redirects are not followed by the tool, so the next address comes back here as a call of its own.
+// Behind a proxy the proxy looks the name up again and nothing can be pinned. The answer of this computer is still judged; a name that
+// only the proxy knows is let through, but not with the port of Ruyi. A DNS that does not answer at all (usual in networks that only let
+// the proxy out) counts as "unknown here" after a second: the time of the request belongs to the request.
+const PROXIED_LOOKUP_WAIT_MS = 1000;
+const FAKE_IP = /^198\.1[89]\./;   // 198.18.0.0/15: "the proxy program on this computer will know". Where that leads cannot be seen here.
+async function httpRequestAddresses(u, proxy, internal, timeoutMs) {
+  const host = u.hostname.replace(/^\[|\]$/g, '');
+  if (require('net').isIP(host)) return {};   // an address says itself where it leads: judged by the gate and httpRequestTargetsWorkbench
+  let found = [], timer = null;
+  const answer = require('dns').promises.lookup(host, { all: true });
+  if (!proxy) found = await answer;
+  else {
+    const wait = Math.min(PROXIED_LOOKUP_WAIT_MS, (Number(timeoutMs) || Infinity) / 3);
+    found = await Promise.race([answer.catch(() => []), new Promise(resolve => { timer = setTimeout(resolve, wait, []); })]);
+    clearTimeout(timer);
+  }
+  // Such a program that also speaks IPv6 answers with an fc00::/7 address of its own beside the 198.18 one. That is not the local
+  // network, and the connection does not need it: it goes to the 198.18 address alone, so nobody can hide a real one there.
+  if (found.some(row => FAKE_IP.test(row.address))) found = found.filter(row => !/^f[cd][0-9a-f]{2}:/i.test(row.address));
+  const own = row => addressOfThisComputer(row.address) || FAKE_IP.test(row.address);
+  if (isWorkbenchPort(u) && (found.some(own) || (proxy && u.port))) return { refused: httpRequestOwnServer() };
+  const inside = found.find(isPrivateAddress);
+  if (inside && !internal && !providerBaseIsLocalOrLan('http://' + u.host)) {
+    return { refused: { ok: false, code: 'internal_target', failClass: 'blocked', error: `按这台电脑的 DNS,${host} 指向本机或内网的地址 ${inside.address},这次没有发送`,
+      hint: '确实要访问这个本机 / 内网服务,或者这只是 DNS 屏蔽了一个外网名字' + (proxy ? '(请求照样会经代理送出)' : '') + ',就原样再调一次并加 internal:true(需要确认的模式下会先问用户)' } };
+  }
+  return proxy ? {} : { pin: found };
 }
 
 // 代理模式 v2:四个代理工具在 provider 回合内由 runOpenAiTurn 特判(需要活闭包);这里只处理【无回合上下文】的
@@ -4042,7 +4131,7 @@ const INTEGRATION_TOOL_HANDLERS = {
       const selection = (await policySessionFor(ctx))?.mcpServers;
       const servers = safeMcpInventory(cfg).filter(s => !Array.isArray(selection) || selection.includes(s.id));
       const disabled = (Array.isArray(cfg.externalMcpServers) ? cfg.externalMcpServers : []).filter(s => s && s.enabled === false && (!Array.isArray(selection) || selection.includes(s.id))).map(s => ({ id: s.id, label: s.label || s.id }));
-      return { ok: true, servers, ...(disabled.length ? { disabled, disabledNote: '这些连接器已配置但停用;mcp_configure 的 set-enabled 可启用,upsert 同 id 会覆盖它。' } : {}), browserAutomation: cfg.browserAutomation || defaultConfig().browserAutomation,
+      return { ok: true, servers, ...(disabled.length ? { disabled, disabledNote: '这些连接器已配置但停用;mcp_configure 的 set-enabled 可启用,upsert 只改送来的字段,停用的仍然停用。' } : {}), browserAutomation: cfg.browserAutomation || defaultConfig().browserAutomation,
         note: 'env 仅返回键名，不返回可能含密钥的值。' };
   } },
   mcp_resource: { paths: null, guardNote: '只读受管 MCP 资源；仅宿主签发 resourceId/cursor，不接受任意 URI 或原值还原许可', handler: async (args, ctx) => nativeToolAvailableInContext('mcp_resource') ? ManagedMcp.resource(args, ctx) : ManagedMcp.rejected({ code: 'privacy.mcp_native_turn_required' }) },
@@ -4232,6 +4321,8 @@ function validateNativeToolArgs(name, args) {
   return { ok: false, code: 'invalid-arguments', tool: name, error: `${name}: ${problems.join('; ')}`, expected, hint: `fix the argument(s) and call ${name} again; required fields: ${Object.keys(expected).join(', ') || '(none)'}` };
 }
 
+// file_read 只因参数用错而失败(或只登记素材、不读内容):这次什么也没看到,改对参数就能读,不算读过。
+const FILE_READ_OPTION_ERRORS = new Set(['bad_encoding', 'not_image', 'not_text', 'video_options_invalid']);
 async function toolCall(name, args = {}, ctx = null) {
   if (typeof InternalMcpHooks !== 'undefined' && InternalMcpHooks.isContext(ctx)) {
     const refusal = InternalMcpHooks.resourceRefusal(ctx, name); if (refusal) return refusal;
@@ -4280,7 +4371,9 @@ async function toolCall(name, args = {}, ctx = null) {
   if (args !== metaOriginal && typeof PrivacyGateway !== 'undefined') args = PrivacyGateway.updateExecutionInput(metaOriginal, args, name, ctx || {});   // todo_write/mission_update:content/completed 等同义词先归一,再校验
   const invalid = validateNativeToolArgs(name, args);
   if (invalid) return invalid;
-  const invoke = async checked => {
+  // 这条对话的工作文件夹:工具里按名字启动的程序不从它里面取,cwd 给成它的子文件夹时也一样(00c)。
+  const invoke = checked => inWorkFolder(ctx && (ctx.workingDir || ctx.session?.cwd), () => invokeHandler(checked));
+  const invokeHandler = async checked => {
     if (TURN_FILE_COMMAND_TOOLS.has(name) && ctx?.sessionId && !Array.isArray(checked?.readFiles)) {
       // The caller holds the folder for this command (06g), so what is new or changed afterwards is its work.
       const folder = ctx.workingDir || ctx.session?.cwd;
@@ -4293,17 +4386,21 @@ async function toolCall(name, args = {}, ctx = null) {
     }
     const tracker = name === 'file_read' && ctx?.workspaceFiles;
     if (!tracker && typeof checked?.path === 'string') ctx?.workspaceFiles?.touch?.(checked.path);   // data_profile、文档类工具也是读
-    if (!tracker?.readFile) return entry.handler(checked, ctx);
+    const reader = name === 'file_read' ? nativeReaderOf(ctx) : '';
+    if (!tracker?.readFile && !reader) return entry.handler(checked, ctx);
     // Snapshot before I/O. A sibling write during this read requires another read.
     const asked = await resolveFileToolPath(checked.path, ctx).then(realpathForContainment).catch(() => '');
-    const pastCommand = asked && await noteReadPastCommand(asked, tracker, ctx.resourceLease);
-    const version = tracker.version(), result = await entry.handler(checked, ctx);
+    const stamp = asked && reader ? await nativeReadStamp(asked) : '';
+    const pastCommand = asked && tracker?.readFile && await noteReadPastCommand(asked, tracker, ctx.resourceLease);
+    const version = tracker?.readFile ? tracker.version() : 0, result = await entry.handler(checked, ctx);
     if (result?.path && (result.ok || result.code === 'not_found')) {
       const fromStart = result.mode === 'lines' ? result.lineOffset === 1 : result.offset === 0;
       const complete = fromStart && result.truncated === false && !result.lineTruncated;
-      tracker.readFile(await realpathForContainment(result.path), version, result.code === 'not_found', complete);
+      if (tracker?.readFile) tracker.readFile(await realpathForContainment(result.path), version, result.code === 'not_found', complete);
+      rememberNativeRead(reader, asked, stamp, complete || result.code === 'not_found');
       if (pastCommand) pastCommand(complete || result.code === 'not_found');
-    }
+    // 读不出正文的文件(压缩包等):写入被拒之后照提示读过一次就算,不然永远写不了。只是被占用、没权限(errno)的不算,正文还没见过;参数用错的同理。
+    } else if (asked && !result?.errno && !FILE_READ_OPTION_ERRORS.has(result?.code) && checked.hyperlinkAsset !== true && nativeReadStampOf(reader, asked) === 'refused') rememberNativeRead(reader, asked, stamp, true);
     return result;
   };
   try {
@@ -4368,18 +4465,9 @@ async function verifyManifest() {
 }
 
 // 118b: 桌面控制(ACC)组件是否躺在盘上。只看文件,绝不 spawn python -- computeHealth 挂在 /api/status
-// 轮询路径上。与 detectDesktopMcp 的前两个候选同址:发布件把 mcp/ 放在 Ruyi.exe 同级(externalRoot),
-// 源码运行时在仓库根(<repo>/mcp/ai-computer-control)。
+// 轮询路径上。找的位置与 detectDesktopMcp 的随包候选是同一份清单(01 desktopMcpProductRoots)。
 function desktopControlComponentOnDisk() {
-  const roots = [
-    path.join(externalRoot(), 'mcp', 'ai-computer-control'),
-    path.join(__dirname, '..', '..', 'mcp', 'ai-computer-control'),
-  ];
-  for (const root of roots) {
-    try { if (fs.existsSync(path.join(root, 'src', 'ai_computer_control', 'server.py'))) return true; }
-    catch { /* 探测失败按不存在处理 */ }
-  }
-  return false;
+  return desktopMcpProductRoots().some(isDesktopMcpRepo);
 }
 
 // 118b: desktop-control 健康项的状态推导。数据只取工作台已经握在手里的三样东西:
@@ -4596,10 +4684,12 @@ async function readSkillImportRecord(dir) {
 // v1 技能体系: 扫描一个 base 目录下的 <id>/SKILL.md,解析成技能条目 Map<id, entry>。用户/项目技能共用。
 // frontmatter 范式仿 readClaudeProjectAgentRoles(name/description/requires);id=目录名,须过 SKILL_ID_RE(防穿越)。
 // 无 frontmatter 时 name 回退目录名、description 回退首个正文段(firstParaDesc)——与内置技能同回退策略。
-async function readSkillDir(baseDir, source, caps) {
+// unreadable(可选,一个 Set):此刻读不了的技能 id 记在里面,整个目录列不出来记 '*' —— 「读不了」和「没有」对调用方不是一回事。
+async function readSkillDir(baseDir, source, caps, unreadable = null) {
+  const heldBy = (error, id) => { if (unreadable && !['ENOENT', 'ENOTDIR'].includes(error?.code)) unreadable.add(id); };
   const out = new Map();
   let ents = [];
-  try { ents = await fsp.readdir(baseDir, { withFileTypes: true }); } catch { return out; } // 目录不存在 → 空
+  try { ents = await fsp.readdir(baseDir, { withFileTypes: true }); } catch (error) { heldBy(error, '*'); return out; } // 目录不存在 → 空
   for (const d of ents) {
     const id = d.name;
     if (!SKILL_ID_RE.test(id)) continue; // 非法/穿越名跳过
@@ -4622,7 +4712,7 @@ async function readSkillDir(baseDir, source, caps) {
       const st = local.isSymbolicLink() ? await fsp.stat(file) : local;
       if (!st.isFile() || st.size > 256 * 1024) continue;
       raw = await fsp.readFile(file, 'utf8');
-    } catch { continue; }
+    } catch (error) { heldBy(error, id); continue; }
     const meta = docMeta(raw); // { name, description(含 firstParaDesc 回退) }
     const requires = parseSkillRequires(parseFrontmatter(raw).requires);
     const avail = evalPlaybookAvailability({ requires }, caps); // 复用 playbook 能力矩阵门控
@@ -4797,9 +4887,9 @@ async function readEnabledSkill(args, ctx, migrationOwned = false) {
   return { ok: false, id, error: '技能说明无法放入工具结果预算' };
 }
 
-async function loadSkillRegistry(cwd, config, caps, migrationOwned = false) {
+async function loadSkillRegistry(cwd, config, caps, migrationOwned = false, unreadable = null) {
   if (!migrationOwned && typeof MigrationHooks !== 'undefined' && typeof MigrationHooks.withSkillRead === 'function') {
-    return MigrationHooks.withSkillRead(() => loadSkillRegistry(cwd, config, caps, true));
+    return MigrationHooks.withSkillRead(() => loadSkillRegistry(cwd, config, caps, true, unreadable));
   }
   if (caps === undefined) caps = await getCapabilities(config).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
   const out = [];
@@ -4826,17 +4916,17 @@ async function loadSkillRegistry(cwd, config, caps, migrationOwned = false) {
   //   builtin < claude-plugin(Claude Code 已安装插件自带的技能)< kimi(~/.kimi-code/skills)< codex(~/.codex/skills)
   //   < claude-code(~/.claude/skills)< user < project。同名时高优先级那份生效,来源标签随条目走(技能库里看得见)。
   for (const dir of await claudePluginSkillDirs()) {
-    for (const [id, e] of await readSkillDir(dir.skillsDir, 'claude-plugin', caps)) skillMap.set(id, { ...e, plugin: dir.plugin });
+    for (const [id, e] of await readSkillDir(dir.skillsDir, 'claude-plugin', caps, unreadable)) skillMap.set(id, { ...e, plugin: dir.plugin });
   }
   const cliHomes = agentCliHomes();
-  for (const [id, e] of await readSkillDir(path.join(cliHomes.kimi, 'skills'), 'kimi', caps)) skillMap.set(id, e);
-  for (const [id, e] of await readSkillDir(path.join(cliHomes.codex, 'skills'), 'codex', caps)) skillMap.set(id, e);
+  for (const [id, e] of await readSkillDir(path.join(cliHomes.kimi, 'skills'), 'kimi', caps, unreadable)) skillMap.set(id, e);
+  for (const [id, e] of await readSkillDir(path.join(cliHomes.codex, 'skills'), 'codex', caps, unreadable)) skillMap.set(id, e);
   // 本机 Claude Code 个人技能(~/.claude/skills/<id>/SKILL.md)作为第 4 源映射进来(只读直连,不复制)。
   // 优先级:builtin < claude-code < user < project -- 放在 user 之前,让 Ruyi 自己的 user 技能可覆盖同名 Claude Code 技能。
   // 目录缺失时 readSkillDir 返回空 Map(优雅 no-op),与 ~/.claude/commands 的读取同精神。
-  for (const [id, e] of await readSkillDir(path.join(os.homedir(), '.claude', 'skills'), 'claude-code', caps)) skillMap.set(id, e);
-  for (const [id, e] of await readSkillDir(paths.skills, 'user', caps)) skillMap.set(id, e);
-  if (cwd) for (const [id, e] of await readSkillDir(path.join(path.resolve(String(cwd)), '.ruyi', 'skills'), 'project', caps)) skillMap.set(id, e);
+  for (const [id, e] of await readSkillDir(path.join(os.homedir(), '.claude', 'skills'), 'claude-code', caps, unreadable)) skillMap.set(id, e);
+  for (const [id, e] of await readSkillDir(paths.skills, 'user', caps, unreadable)) skillMap.set(id, e);
+  if (cwd) for (const [id, e] of await readSkillDir(path.join(path.resolve(String(cwd)), '.ruyi', 'skills'), 'project', caps, unreadable)) skillMap.set(id, e);
   for (const e of skillMap.values()) out.push(e);
 
   // ---- 命令: builtin(toolkit commands)+ user(~/.claude/commands),沿用旧 scanSkills 的 '/'+name 语义 ----

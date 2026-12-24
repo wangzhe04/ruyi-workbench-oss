@@ -96,10 +96,21 @@ again without the idempotence precheck calling it "already applied". Build an ov
 `node tools/build-overlay.js <version>`; `<version>` is required, and every package needs a different one.
 
 **In-app update.** **Settings → System → Update Center** drives four token-level routes
-(`POST /api/overlay/precheck|apply|rollback` and `GET /api/overlay/status`) and does not carry a second PowerShell
-implementation: pick a zip (native file picker) → preview (added / overwritten / unchanged / removed, host and
-minimum-version compatibility) → confirm apply → a "restart needed" prompt → on failure a recovery card (one-click
+(`POST /api/overlay/precheck|apply|rollback` and `GET /api/overlay/status`). It runs only
+`tools\Manage-Overlay.ps1` of the program folder, not the copy inside the zip, and refuses all three actions if that
+file is missing: pick a zip (native file picker) → preview (added / overwritten / unchanged / removed, host and
+minimum-version compatibility, and the SHA-256 of the zip, to be compared with the official download page) → confirm apply → a "restart needed" prompt → on failure a recovery card (one-click
 rollback, with the refusals described above) with the audit tail. The command line remains the rescue path.
+
+**Computers where a group policy enforces RemoteSigned.** Ruyi starts this script with `-ExecutionPolicy Bypass`, but a
+group policy takes precedence. A script that Explorer unpacked from a downloaded ZIP carries the "from the internet" mark,
+and Windows then refuses it, so precheck, apply and rollback in the Update Center all fail. Before unpacking the full
+package, tick **Unblock** in the properties of the ZIP; if it is unpacked already, run
+`Unblock-File tools\Manage-Overlay.ps1` in PowerShell from the program folder.
+
+**When applying breaks off.** Applying the same package again completes it, but do not roll it back afterwards: the backup
+of the second attempt already contains new files, so the rollback reports success and leaves a mixture of new and old
+program files. To go back, unpack the full package of the same version again; the data folder is not affected.
 
 After applying, open `http://127.0.0.1:<port>/health`: it should return `{"ok":true,...}`, and the
 `overlay-integrity` item in Diagnostics should read `verified`.
@@ -139,7 +150,7 @@ folder along.
 
 The default HTTP port is 8765 (`--port <n>` → `PORT` → 8765). Ruyi binds `127.0.0.1` only; `--host` with any non-loopback address is refused at startup unless you also pass `--allow-remote` explicitly (and even then non-local peers never receive the page token — see `SECURITY.md`). Ruyi is not a multi-user or public web service.
 
-Each data directory permits one service. Ownership is acquired before startup recovery or migration; a second service is refused even on a different port, preserving the first service's pending tasks and handshake. Use the existing window or stop the existing service first. Ruyi no longer ends any process to take its port. For a different data directory, it tries original+1 … original+9 and records the actual port in `runtime.json`, the console URL and the UI banner. Only when all candidates are occupied does startup fail. Since 3.1 the `killPortOnStart` setting is removed: a leftover key in an old configuration is ignored and dropped on read; `WCW_KILL_PORT` has no effect either.
+Each data directory permits one service. Ownership is acquired before startup recovery or migration; a second service is refused even on a different port, preserving the first service's pending tasks and handshake. Use the existing window or stop the existing service first. Ruyi no longer ends any process to take its port. A port cannot be had when another program uses it, when Windows has reserved it (Hyper-V, WSL and Docker reserve whole blocks) or when a service holds it on all addresses. Ruyi then tries original+1 … original+9, then the fixed ports 18765, 28765 and 38765, and at last a port that the system picks, which can differ from one start to the next. It records the actual port in `runtime.json`, the console URL and the UI banner; check firewall or proxy rules that name a port against it. Startup fails only when not even a port from the system can be opened. The browser keeps page data per address, port included, so templates and unsent text saved under one port are not shown under another. Since 3.1 the `killPortOnStart` setting is removed: a leftover key in an old configuration is ignored and dropped on read; `WCW_KILL_PORT` has no effect either.
 
 ### Windows 10/11 requirements
 
@@ -323,7 +334,7 @@ API key from the endpoint vendor.
    command line, so neither is affected.
 6. **Verify.** `claude mcp list` checks the registration; a standalone process may request a dedicated connection.
    A registration is not an independent-app grant. `node app\server.js doctor` should show `claudeWorks: true`.
-   Then pick the Claude CLI engine in the top bar. The model can be switched in the top-bar model drop-down or under
+   Then pick the Claude CLI engine on the engine chip in the thread header. The model can be switched on the model chip there or under
    Settings → Models & Services → Agent CLI; both take effect on the next turn. With no specific model, the vendor console decides.
 
 | Symptom | What to do |
@@ -436,9 +447,20 @@ window control, OCR, UIA, keyboard and mouse, browser, Word / Excel / PowerPoint
   well. Claude helpers in a team get this component only at the level that may run things, also when their role file names its
   tools. The entry in `~/.claude.json` belongs to the user, and Ruyi writes it only once: when you use Claude Code outside Ruyi,
   later changes of these switches have no effect. The other way round, an entry that was written while a switch was off lacks
-  those tools for good: after switching on, run `claude mcp remove ai-computer-control -s user` and start Ruyi once, which
-  writes it again. The component has to be named `ai-computer-control`; one that
+  those tools for good. After switching on, Settings → General → Permissions & safety says under the two switches which ones are missing, and
+  "Write again" brings them back. Ruyi writes only when you click, and only these tools; the rest of the entry stays. If the entry has
+  fields that Ruyi never writes (somebody changed it by hand), the line does not appear and you have to change it yourself. The component
+  has to be named `ai-computer-control`; one that
   you registered under another name is not affected.
+- **Switched off in Kimi threads**: with "Allow running commands" off, Ruyi runs no Bash for Kimi in any permission mode, the automatic
+  ones included, nor for helper agents that Kimi starts by itself, and it does not ask you either. The thread says so once and the tool
+  card gives the reason; reading, writing and searching go on. From Kimi 2.11.0 Ruyi also takes the tools away at the start, through the
+  environment variable `KIMI_CODE_TOOLS_DISABLED`, and then the desktop switch of a thread counts, too. That variable replaces the list
+  `[tools] disabled` in Kimi's `config.toml`, so Ruyi carries your list along; if the list cannot be read for certain, the variable is not
+  set and only the refusal above remains. Before 2.11.0 the desktop tools cannot be switched off for a single Kimi thread, only for all.
+  Two cases are out of Ruyi's reach. If you registered `ai-computer-control` in Kimi's `mcp.json` yourself and switched the component or
+  Ruyi's MCP off in Ruyi, Kimi before 2.11.0 can still use its `run_command` in the two automatic modes. And agents that Kimi's
+  experimental tower mode starts run commands without passing through Ruyi.
 - **Supplying the provider engine**: with `bridgeExternalToolsToProvider` on, the same tools are bridged through an
   in-process MCP stdio client into the native tool loop; off, the provider engine sees only the workbench's own
   tools. Bridged tools are tiered by `BRIDGED_TOOL_TIERS` (the ACC read-only family → read, everything else
@@ -468,10 +490,10 @@ capability names (`desktop`, `office`, `browser`, `filesystem`, `shell`, `uia`, 
 `toolset` field in the workbench's MCP configuration; on the workbench side, desktop tools are tightened through
 permission tiers (`BRIDGED_TOOL_TIERS` / `config.bridgedToolTiers`) and a role's tool allowlist.
 
-**MCP configuration importer (48c).** The Integrations and MCP page accepts a pasted or imported external `mcp.json`
-fragment, validates its schema, merges it into the current configuration and applies it at once (no hand-editing of
-`~/.ruyi-workbench/generated/.mcp.json`). Duplicates are handled as "keep the local one, report the conflict" by
-server id.
+**Import MCP from folder.** "Import MCP from folder" on the Integrations and MCP page reads `ruyi-mcp.json` in the
+chosen folder, validates it, writes it to the configuration and applies it at once (no hand-editing of
+`~/.ruyi-workbench/generated/.mcp.json`). The page has no box for pasting an `mcp.json` fragment. An entry with the
+same server id is overwritten by the imported one.
 
 **Offline wheels.** ACC supports offline deployment: `python installer/build_offline_package.py` (needs internet
 once) builds a zip with CPython 3.12, every wheel and Playwright Chromium; on the target, unzip and run `install.bat`.
@@ -635,7 +657,7 @@ gate: any journal failure is swallowed and **never blocks the tool**. `GET /api/
 `POST /api/session/rewind` rewinds the conversation. Each session keeps its latest 20 turns, with a lazy global
 200 MB GC.
 
-There is no product telemetry, analytics or beacon; every log stays in the data root. Offline use requires a local model, or an intranet model that remains reachable without public internet. Model requests, search and other network tools contact services according to the configuration and task. Built-in search is enabled without a key and can be disabled in settings. The capability matrix may also send a HEAD request to `config.capabilityProbeUrl` or the provider `baseUrl` to check connectivity; this is not telemetry, and `capabilityProbeUrl` is empty by default. Clean-room: no leaked
+There is no product telemetry, analytics or beacon; every log stays in the data root. Offline use requires a local model, or an intranet model that remains reachable without public internet. Model requests, search and other network tools contact services according to the configuration and task. Built-in search is enabled without a key and can be disabled in settings. At start-up and while in use the capability matrix sends HEAD requests with no content to check connectivity (not telemetry): with `config.capabilityProbeUrl` empty (the default) to `https://www.baidu.com`, `https://cn.bing.com` and the current provider `baseUrl` (not a local or LAN address); a value there replaces all of these. Clean-room: no leaked
 Anthropic source, no bundled official Claude CLI, no copied third-party plugin source; the product is Apache-2.0, and
 the front-end static libraries are covered in the root `THIRD-PARTY-NOTICES.md`.
 
@@ -739,7 +761,7 @@ timeline when escalating an issue; do not paste unmasked keys or chat content in
 
 | Symptom | What to do |
 |---|---|
-| **Port taken** | A second service sharing a data directory is refused. With a different directory, Ruyi leaves the existing process running and tries port+1 … port+9; the banner and `runtime.json` record the actual port. To pin a port, use `--port <n>` and stop its current owner first. |
+| **Port taken** | A second service sharing a data directory is refused. With a different directory, or with a port that another program holds or Windows has reserved, Ruyi leaves the existing process running and moves to another port (see "Port"); the banner and `runtime.json` record the actual port. To pin a port, use `--port <n>` and stop its current owner first. |
 | **Engine 401** | Claude CLI: check `ANTHROPIC_AUTH_TOKEN` / `ANTHROPIC_API_KEY` and `ANTHROPIC_BASE_URL` (or the model-endpoint base and key in Settings). Provider: check the apiKey. A **401 does not trigger endpoint failover** (the attribution is kept), so a backup endpoint will not help; fix the key first. |
 | **Stream drops / failover notice** | A `failover` event means the primary endpoint was unavailable before the first byte and a backup was used (connection failure or 502/503/504). If the backup is down too the turn finally errors. A break after the SSE body has started never switches endpoints (replay protection); resend the turn. |
 | **Search backend unreachable** | Check `searchBackend.type` and its baseUrl (required for searxng/custom) and apiKey (required for bing/brave and tavily, optional for bocha). The search backend is a **trusted endpoint, outside SSRF checks**, but must still be reachable. Offline, `web_fetch` falls back to the local webcache (`fromCache: true`). |
@@ -843,10 +865,9 @@ today; only the test harness does.
 - **There is no UI editor for MCP `env` / `headers` today.** The Settings panel shows only `commandOrUrl`. "See
   the key names, replace the value" currently has to go through `POST /api/config`, the steward's
   `steward_config_set`, or the model's `mcp_configure`.
-- **Obfuscated commands are blocked from delegation, not from running.** Indirect construction (string
-  concatenation, `-enc`, `FromBase64String`, `iex`) stops the steward from approving on your behalf, but it does
-  not change what counts as a permanently exempt action, so a purely obfuscated command under smart auto still
-  does not stop to ask at all.
+- **Obfuscated commands are recognized only in part.** Under smart auto, strong signs such as `iex`, `FromBase64String`,
+  `-enc` or calling a name that is put together on the spot stop and ask you, and the steward does not approve them.
+  Forms such as storing the joined string in a variable and running `& $x` a few lines later are not recognized.
 - **The confirmation on steward setting-change buttons is front-end only.** The server still treats the `act`
   route as the single criterion for "the user pressed it", so a local process that does not go through the browser
   can still POST such an act directly. That route is covered by the route auth table and the UI token, but a

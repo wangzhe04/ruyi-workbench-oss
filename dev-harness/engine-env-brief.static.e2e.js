@@ -100,7 +100,9 @@ async function finishEngineEnvBrief(failures = fail) {
   ok(!noOrch.includes('orchestrate_agents'), 'A21 编排关(subagentMaxPerTurn=0)时不提 orchestrate_agents');
   const noCommands = brief('claude', baseConfig({ allowCommandTools: false }), {}, RG_BUNDLED).text, noCommandsEn = brief('claude', baseConfig({ allowCommandTools: false, locale: 'en-US' }), {}, RG_BUNDLED).text;
   ok(/没有 Bash 和 PowerShell/.test(noCommands) && !/Write、Bash/.test(noCommands) && !/跑命令都优先/.test(noCommands) && !/直接用 rg/.test(noCommands) && /no Bash and no PowerShell/.test(noCommandsEn) && !/[%!]/.test(noCommands + noCommandsEn), 'A21b 「允许执行命令」关着:不再叫 Claude 用 Bash,也不提命令行里的 rg(中英)');
-  ok(/Bash 命令由如意代为执行/.test(brief('kimi', baseConfig({ allowCommandTools: false }), {}, RG_BUNDLED).text), 'A21c Kimi 的 Bash 不看这个开关,说明照旧(不许写成没有)');
+  const kimiOff = brief('kimi', baseConfig({ allowCommandTools: false }), {}, RG_BUNDLED).text;
+  ok(/关掉了「允许执行命令」/.test(kimiOff) && /不能用 Bash/.test(kimiOff) && !/代为执行|ripgrep/.test(kimiOff), 'A21c Kimi 的 Bash 也看这个开关:关着就说不能用,不再说由如意代执行,也不提命令行里的 rg');
+  ok(kimiOff.length <= 1800 && !/[%!]/.test(kimiOff), 'A21d 关着时的 Kimi 版同样 ≤ 1800 字且无 % !(实 ' + kimiOff.length + ')');
   const modes = ['default', 'acceptEdits', 'plan', 'auto', 'bypass'];
   const modeTexts = modes.map(m => brief('claude', baseConfig({ permissionMode: m }), {}, RG_BUNDLED).text);
   ok(new Set(modeTexts).size === modes.length && modeTexts.every(t => /权限：当前是「[^」]+」模式/.test(t)), 'A22 五个权限档各有自己的含义句');

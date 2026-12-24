@@ -1,15 +1,21 @@
 'use strict';
-// 内容保护开着时，工作台只启动摘要对得上的读取程序(13be localHelperHashes)。改了那两个 .py 而没有改摘要，
-// Word、Excel、PowerPoint 和 PDF 就一份也读不了，而别的测试照样是绿的:3.2.0 就这样发出去过。
-// 改摘要之前先看一遍改动:保护开着时它交出什么(--protected 那条路)。
-const { test } = require('node:test'), assert = require('node:assert/strict');
-const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
-const app = path.resolve(__dirname, '../../ruyi-workbench');
-const host = fs.readFileSync(path.join(app, 'app/src/13be-media-image-host.js'), 'utf8');
+// The program starts its own document and video readers only if they are byte for byte the ones it knows
+// (localHelperHashes in 13be). A reader that changed without its digest reads nothing at all, and the only message
+// is "use the Full offline package". This was so from 3.1.0 to 3.2.0.
+//
+// Red here? Somebody changed a reader. First read every changed line for what the reader hands out with --protected
+// (that is what a model sees while protection is on), then put in the new digest. Each branch needs its own.
+const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
+const { createHash } = require('node:crypto');
+const { constBlock } = require('../lib/source-slice');
+const APP = path.join(__dirname, '..', '..', 'ruyi-workbench'), RESOURCES = path.join(APP, 'resources');
 
-test('the pinned digests are those of the programs that are shipped', () => {
-  const block = host.slice(host.indexOf('const localHelperHashes'), host.indexOf('const localPythonStartupHashes'));
-  const pins = [...block.matchAll(/'([\w-]+\.py)': '([0-9a-f]{64})'/g)];
-  assert.deepEqual(pins.map(pin => pin[1]).sort(), ['native-file-read.py', 'native-video-read.py']);
-  for (const [, name, digest] of pins) assert.equal(digest, crypto.createHash('sha256').update(fs.readFileSync(path.join(app, 'resources', name))).digest('hex'), name + ' was changed: read what it hands out under protection, then put its digest into 13be-media-image-host.js');
+for (const file of ['app/src/13be-media-image-host.js', 'app/server.js']) test('the readers in resources are the ones that ' + file + ' knows', () => {
+  const block = constBlock(fs.readFileSync(path.join(APP, file), 'utf8'), 'localHelperHashes');
+  assert.ok(block, 'localHelperHashes not found');
+  const known = new Function(block + '\nreturn localHelperHashes;')();
+  const shipped = Object.fromEntries(fs.readdirSync(RESOURCES).filter(name => name.endsWith('.py'))
+    .map(name => [name, createHash('sha256').update(fs.readFileSync(path.join(RESOURCES, name))).digest('hex')]));
+  assert.deepEqual(Object.keys(shipped).sort(), ['native-file-read.py', 'native-video-read.py']);
+  assert.deepEqual(shipped, { ...known });
 });

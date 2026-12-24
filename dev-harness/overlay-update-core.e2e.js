@@ -153,6 +153,8 @@ function zipOverlayPkg(pkgDir, zipPath) {
   fs.mkdirSync(path.join(DEPLOY, 'app'), { recursive: true });
   fs.copyFileSync(SERVER_SRC, path.join(DEPLOY, 'app', 'server.js')); // 让 externalRoot()=DEPLOY(C 段跑这)
   fs.writeFileSync(path.join(DEPLOY, 'package.json'), JSON.stringify({ name: 'ruyi-test-deploy', version: '2.0.1' }));
+  fs.mkdirSync(path.join(DEPLOY, 'tools'), { recursive: true });
+  fs.copyFileSync(PS1_SRC, path.join(DEPLOY, 'tools', 'Manage-Overlay.ps1')); // C 段的接口只起程序文件夹里这一份(package-offline.ps1 随包带)
   // 一个会被覆盖的存量文件(验证 backup+rollback 恢复用户数据)
   fs.mkdirSync(path.join(DEPLOY, 'app', 'public'), { recursive: true });
   fs.writeFileSync(path.join(DEPLOY, 'app', 'public', 'hello.txt'), 'ORIGINAL-USER-DATA');
@@ -352,6 +354,7 @@ function zipOverlayPkg(pkgDir, zipPath) {
     ok(pcApi && pcApi.ok === true, 'C5 POST precheck 合法 zip ok=true，忽略父进程不兼容的 Archive 模块');
     ok(pcApi && pcApi.preview && pcApi.preview.overwritten.includes('app/public/hello.txt'), 'C6 precheck 预览含 overwritten hello.txt');
     ok(pcApi && pcApi.hostVersion === '2.0.1', 'C7 precheck 返回 hostVersion=2.0.1');
+    ok(pcApi && pcApi.zipSha256 === sha256(VALID_ZIP), 'C7b precheck 返回 zip 的 SHA-256');
 
     // precheck 非 zip 路径 -> 400
     const pcBad = await post(WP, '/api/overlay/precheck', { zipPath: path.join(HOME, 'not-a-zip.txt') }, hdr);

@@ -26,7 +26,7 @@ const DataFolders = ((io, p, cryptoApi) => {
   // ── what is left out ───────────────────────────────────────────────────────────────────────────────────────────
   // OPTIONAL ones can be included on request. The others describe this run or this machine, or are older copies.
   const OPTIONAL = Object.freeze({ webcache: 'cache', 'agent-worktrees': 'worktrees' });
-  const TOP = Object.freeze({ ...OPTIONAL, '.work-data': 'old-copies', 'gemma2-resident-owners': 'runtime', 'runtime.json': 'runtime', 'mcp-host-v1.json': 'runtime', 'last-start-error.json': 'runtime', 'ruyi-incomplete.json': 'runtime' });
+  const TOP = Object.freeze({ ...OPTIONAL, '.work-data': 'old-copies', 'gemma2-resident-owners': 'runtime', 'runtime.json': 'runtime', 'mcp-host-v1.json': 'runtime', 'claude-mcp-sync.json': 'runtime', 'last-start-error.json': 'runtime', 'ruyi-incomplete.json': 'runtime' });
   const STAGE = /\.\d{1,10}\.[a-f0-9]{8}\.tmp$/;
   function omitReason(rel, include = []) {
     const low = rel.toLowerCase(), top = low.split('/')[0];
@@ -86,7 +86,7 @@ const DataFolders = ((io, p, cryptoApi) => {
 
   // ── does another folder have everything that is in this one ────────────────────────────────────────────────────
   // What a program writes by itself at every start does not count, nor do settings and key stores, which a restore writes anew.
-  const MACHINE = /^(?:logs|webcache|desktop|gemma2-resident-owners|sessions\/_fulltext-index-v1)\/|^\.work-data\/(?!skill-backups\/)|^generated\/(?:workbench[^/]*$|scripts\/)|^sessions\/(?:index\.json$|_|\.pretender)|^(?:runtime|mcp-host-v1|last-start-error|storage-trend|proxy-models-cache|install-registry|claude-settings-sync|kimi-mcp-sync|data-origin-v1|ruyi-incomplete)\.json$|^memory\/(?:_usage-v1\.json$|\.)|^checkpoints\/[^/]+\/observation-owners-v1\.json$|^conversion-report\.txt$|\.tmp$/i;
+  const MACHINE = /^(?:logs|webcache|desktop|gemma2-resident-owners|sessions\/_fulltext-index-v1)\/|^\.work-data\/(?!skill-backups\/)|^generated\/(?:workbench[^/]*$|scripts\/)|^sessions\/(?:index\.json$|_|\.pretender)|^(?:runtime|mcp-host-v1|last-start-error|storage-trend|proxy-models-cache|install-registry|claude-settings-sync|claude-mcp-sync|kimi-mcp-sync|data-origin-v1|ruyi-incomplete)\.json$|^memory\/(?:_usage-v1\.json$|\.)|^checkpoints\/[^/]+\/observation-owners-v1\.json$|^conversion-report\.txt$|\.tmp$/i;
   const SETTINGS = /^(?:config\.json|credential-|external-bot-credentials|privacy-scopes\/)/i;
   const plainName = rel => rel.replace(/^\.work-data[\\/]generations[\\/][a-f0-9]{48}[\\/]/i, '');
   // A listing as one value. Whatever is new, gone or written again makes another one; the clock does not matter.
@@ -104,6 +104,29 @@ const DataFolders = ((io, p, cryptoApi) => {
       return true;
     } finally { await a.close(); await b?.close(); }
   }
+  // ── scheduled tasks of a copy ───────────────────────────────────────────────────────────────────────────────────
+  // Every task has its next time in the file, and a time that is past means a missed run that is made up. In a copy that
+  // lay aside this is wrong: the data in use made that run. Without a time the program counts from the present moment.
+  const TASKS = 'scheduler/tasks-v1.json';
+  // null: no such file, undefined: it is no JSON.
+  async function readTasks(root) {
+    let text; try { text = await patiently(() => io.readFile(at(root, TASKS), 'utf8')); } catch (error) { if (missing(error)) return null; throw error; }
+    try { return JSON.parse(text.replace(/^\uFEFF/, '')); } catch { return undefined; }
+  }
+  function takeDueTimes(tasks, ran = () => true) {
+    let taken = false;
+    for (const state of Object.values(tasks?.tasks || {}).filter(row => ran(row?.id)).map(row => row?.state)) if (state?.nextFireAt || state?.queuedOccurrence) { delete state.nextFireAt; delete state.queuedOccurrence; taken = true; }
+    return taken;
+  }
+  // `ran`: only for the tasks with these ids. Returns null if there was nothing to take out, else what puts the file back,
+  // with its time: an old copy is known by the size and time of its files. The half microsecond keeps the time from being cut.
+  async function dropDueTimes(root, ran) {
+    const tasks = await readTasks(root); if (!takeDueTimes(tasks, ran)) return null;
+    const file = at(root, TASKS), former = await patiently(() => io.readFile(file)), time = stamp(await io.lstat(file, { bigint: true })).mtimeMs / 1000 + 5e-7;
+    await writeDurable(file, JSON.stringify(tasks, null, 2)); return async () => { await writeDurable(file, former); await io.utimes(file, time, time); };
+  }
+  async function sameTasks(root, other) { const both = [await readTasks(root), await readTasks(other)]; both.forEach(tasks => takeDueTimes(tasks)); return !!both[0]?.tasks && JSON.stringify(both[0]) === JSON.stringify(both[1]); }
+
   // The first thing in `root` that `other` does not have: {path, why}, or null. The same size and time count as the same
   // file (copies keep the time); everything else is compared by content. A name alone says nothing: after an older backup
   // was restored, both folders can have gone on in the same chat. 'unread': something here could not be looked at.
@@ -113,6 +136,7 @@ const DataFolders = ((io, p, cryptoApi) => {
     for (const [rel, row] of listing.files) {
       const name = plainName(rel); if (MACHINE.test(name) || SETTINGS.test(name)) continue; const its = there.files.get(name);
       if (its && its.size === row.size && Math.abs(its.mtimeMs - row.mtimeMs) <= 5) continue;
+      if (its && name === TASKS && await sameTasks(p.dirname(p.dirname(at(root, rel))), other)) continue;
       if (!its || its.size < row.size || !await beginsWith(at(root, rel), at(other, name), row.size)) return { path: name, why: 'only' };
     }
     return null;
@@ -199,5 +223,5 @@ const DataFolders = ((io, p, cryptoApi) => {
   const helperCopy = (name, prefix = '') => typeof name === 'string' && name.startsWith(prefix) && /^agent-worktrees\/([^/]+?)(?:\.json|\.incomplete)?(?:\/|$)/i.exec(name.slice(prefix.length))?.[1] || null;
   // More names of one place are listed than places: as it was typed, as a link and as it really is.
   const places = (rows, more) => [...new Set([...(Array.isArray(rows) ? rows : []), ...more].filter(row => typeof row === 'string' && row))].slice(-60);
-  return Object.freeze({ former, below, helperCopy, places, key, same, contains, overlap, at, missing, patiently, each, OPTIONAL, SPENT_LISTS, omitReason, managed, looksSealed, encryptionSigns, list, exists, identity, isEmptyOrMissing, freeBytes, flush, writeDurable, hashFile, rename, removeTree, fingerprint, onlyHere });
+  return Object.freeze({ former, below, helperCopy, places, key, same, contains, overlap, at, missing, patiently, each, OPTIONAL, SPENT_LISTS, omitReason, managed, looksSealed, encryptionSigns, list, exists, identity, isEmptyOrMissing, freeBytes, flush, writeDurable, hashFile, rename, removeTree, fingerprint, onlyHere, readTasks, dropDueTimes });
 })(require('node:fs/promises'), require('node:path'), require('node:crypto'));

@@ -82,6 +82,8 @@ const ROUTE_AUTH = [
   { m: 'POST', p: '/api/chat/stream', auth: 'token-browser' },
   // 3.2:两个视角发话的唯一入口(13br)。它也能插进正在跑的回合,所以与 /api/steer 同档(token),不比原来任何一条松。
   { m: 'POST', p: '/api/chat/say', auth: 'token' },
+  // 3.3:从中途看一个正在跑的回合(13bs)。只读,下发的就是发起它的那条流上的同一批事件,所以与那条流同档。
+  { m: 'GET', p: '/api/chat/follow', auth: 'token-browser' },
   // 第121波 K2a(34 号文 §6.1):服务端推送(SSE)。与上面那条写流【同档】—— 它下发的是同一批
   // 会话事实(哪条线程在跑、在调什么工具、有什么等你),只是方向反过来。浏览器须带 token;
   // 非浏览器 loopback 须同源。**后果**:`EventSource` 不能设请求头,所以客户端(K2b)要用
@@ -97,6 +99,8 @@ const ROUTE_AUTH = [
   { m: 'POST', p: '/api/sessions', auth: 'token-browser' },
   { m: 'POST', p: '/api/session/thread-batch', auth: 'token' },
   { m: 'POST', p: '/api/session/workspace-group', auth: 'token' },
+  // Clears many threads at once: the token from everybody, like the other routes that change much. Before the prefix below.
+  { m: 'POST', p: '/api/sessions/bulk-delete', auth: 'token' },
   { m: 'POST', p: '/api/sessions/', auth: 'token-browser', prefix: true },
   { m: 'PATCH', p: '/api/sessions/', auth: 'token-browser', prefix: true },
   { m: 'DELETE', p: '/api/sessions/', auth: 'token-browser', prefix: true },
@@ -157,6 +161,8 @@ const ROUTE_AUTH = [
   // 55b:启停/删除持久化 -- 写配置路径,token 级同 import/apply。
   { m: 'POST', p: '/api/mcp/connectors/toggle', auth: 'token' },
   { m: 'DELETE', p: '/api/mcp/connectors', auth: 'token' },
+  { m: 'GET', p: '/api/mcp/claude-component', auth: 'token' },
+  { m: 'POST', p: '/api/mcp/claude-component', auth: 'token' },
   // W2 迁移中心:scan 回本机各处配置里的路径与指令文件摘要(内容型 GET);apply/undo 改写外部配置文件;
   // recycle 把老包目录移进回收站(handler 另要 body.confirm === body.root)。一律 token 级,同 import/apply。
   { m: 'GET', p: '/api/migration/scan', auth: 'token' },

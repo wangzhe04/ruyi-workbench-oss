@@ -137,7 +137,7 @@ describe('[F4] bindKeyboardClick', () => {
 describe('[F5] 英文单复数', () => {
   const PAIRS = [
     'storage.fileCount', 'storage.cleanDone', 'storage.lastSweepNote', 'storage.transcriptNote',
-    'chat.rewindConfirm', 'chat.usageTurns',
+    'chat.rewindConfirm',
     'session.bulkCleanup.action', 'session.bulkCleanup.description', 'session.bulkCleanup.success',
     'changes.roundCount',
     'stewardShell.chips.usedDaysAgo', 'stewardShell.chips.usageLine', 'stewardShell.chips.usageTurns',
@@ -279,7 +279,7 @@ describe('[F8] markdown breaks 选项', () => {
     const viewer = fs.readFileSync(path.join(PUBLIC, 'js', 'help-viewer.js'), 'utf8');
     assert.match(viewer, /renderMarkdownInto\(frame\.article, String\(res\.markdown \|\| ''\), \{ breaks: false \}\)/);
     const prims = fs.readFileSync(path.join(PUBLIC, 'js', 'chat-render-primitives.js'), 'utf8');
-    assert.match(prims, /function renderMarkdownInto\(container, text, opts\)/);
+    assert.match(prims, /function renderMarkdownInto\(container, text, opts = \{ conversation: true \}\)/);
     assert.match(prims, /renderMarkdown\(text, opts\)/);
     assert.match(prims, /cacheKey/);
   });

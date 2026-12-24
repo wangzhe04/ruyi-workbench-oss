@@ -9,7 +9,7 @@ const path = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
 const execute = require('node:util').promisify(execFile);
 const { releaseEnvironment } = require('./release-checks.js');
-const { fixedSpawnCommandLine } = require('./work-data-production-upload-process.js');
+const { fixedSpawnCommandLine } = require('./windows-owned-processes.js');
 const { processRows, sameProcess, processIdentity } = require('./windows-lifetime-processes.cjs');
 const { requestJson } = require('./lifetime-loopback-json.cjs');
 

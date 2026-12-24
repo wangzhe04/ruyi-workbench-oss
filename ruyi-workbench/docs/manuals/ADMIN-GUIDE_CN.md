@@ -58,7 +58,11 @@ Manage-Overlay.ps1 -Action audit     -Target "C:\...\Ruyi-offline" [-Json]
 
 **桌面壳在运行时套用**：`RuyiDesktop.exe` / `WebView2Loader.dll` 被占用、不能直接覆盖，这两类文件改为先把旧映像改名挪开（`<名>.old-<时间戳>`，NTFS 允许改名运行中的映像）再放新文件，**重启桌面壳后才载入新版**；回执里的 `replacedInUse` 列出这样处理的文件，以往留下的 `.old-*` 在下一次 apply 时清掉。`rollback` 时 `.overlay-applied.json` 标记同步回到套用前（备份里存着上一份就放回原处，没有就清掉），所以回滚掉的版本可以再套，不会被幂等预检当成「已应用」。打覆盖包用 `node tools/build-overlay.js <version>`，`<version>` 必填，每包用不同的 version。
 
-**应用内更新（第53波 EC-B）**：设置 → 系统 →「更新中心」页签编排后端四条 token 级路由(`POST /api/overlay/precheck|apply|rollback` + `GET /api/overlay/status`),不复制第二套 PS1 实现。流程:选 zip(`/api/pick-file` 原生文件选择器) -> 预检预览(新增/覆盖/未变/移除 + 宿主/最低版本兼容) -> 确认 apply -> restartNeeded 提示 -> 失败恢复卡(一键回滚,上面说的拒绝条件同样适用) + 审计尾 + 回滚按钮。CLI 保留为救援路径。
+**应用内更新（第53波 EC-B）**：设置 → 系统 →「更新中心」页签编排后端四条 token 级路由(`POST /api/overlay/precheck|apply|rollback` + `GET /api/overlay/status`),只运行程序文件夹里的 `tools\Manage-Overlay.ps1`,不运行 zip 里的那份;这个文件缺失时三个动作都会拒绝。流程:选 zip(`/api/pick-file` 原生文件选择器) -> 预检预览(新增/覆盖/未变/移除 + 宿主/最低版本兼容 + zip 的 SHA-256,请与官方下载页上的值比对) -> 确认 apply -> restartNeeded 提示 -> 失败恢复卡(一键回滚,上面说的拒绝条件同样适用) + 审计尾 + 回滚按钮。CLI 保留为救援路径。
+
+**组策略强制 RemoteSigned 的电脑**：如意用 `-ExecutionPolicy Bypass` 启动这个脚本，但组策略优先于它。资源管理器从下载的 ZIP 里解压出来的脚本带有「来自互联网」标记，这时会被 Windows 拒绝，更新中心的预检、应用、回滚都会失败。请在解压完整包之前，先在 ZIP 的「属性」里勾选「解除锁定」；已经解压的，在 PowerShell 里对程序文件夹里的这个文件运行 `Unblock-File tools\Manage-Overlay.ps1`。
+
+**应用中途失败**：重新应用同一个包即可补全，但补全之后不要再对它用回滚，见 `tools\APPLY-OVERLAY.md` 的「故障恢复」。
 
 > 套用后验证：浏览器打开 `http://127.0.0.1:<端口>/health` 应返回 `{"ok":true,...}`；「体检」页签的 `overlay-integrity` 应为 `verified`。
 
@@ -84,10 +88,11 @@ $env:RUYI_HOME = "D:\workbench-data"
 
 默认端口 **8765**（`DEFAULT_PORT`）。取值优先级：`--port <n>` → 环境变量 `PORT` → 8765。绑定 `127.0.0.1`（仅本机）；`--host` 绑任何非回环地址必须**显式再加 `--allow-remote`**，否则启动即拒绝并说明原因（放行后非本机对端也拿不到页面 token，见仓库根 `SECURITY.md`）。
 
-**端口被占时**（`listenWithFallback`，`EADDRINUSE`）：
+**端口用不了时**（`listenWithFallback`）：被别的程序占着（`EADDRINUSE`），或者被 Windows 保留、被某个服务在全部地址上独占（`EACCES`，Hyper-V、WSL、Docker 常会整段保留），处理方式相同。
 
 - **同一数据目录只开一个服务**：启动恢复与迁移之前取得数据目录独占权；已有实例运行时明确拒绝第二次启动，即使换端口也不会取消原任务的待决或覆盖握手。可继续使用原窗口，或先正常退出原服务。
-- **其余一律顺延**：自动改用「原端口 +1 … +9」里第一个能监听的端口；实际端口写进 `runtime.json` 与控制台 URL，界面顶部条会说明「已改用 X（原 Y 被占用）」。九个都不行才报错，并留下 `last-start-error.json` 供下次启动在界面里提示。
+- **其余一律顺延**：依次试「原端口 +1 … +9」，再试固定的 18765、28765、38765，仍不行就用系统分配的端口（端口号事先不定，每次启动可能不同）。实际端口写进 `runtime.json` 与控制台 URL，界面顶部条会说明已改用哪个端口。连系统分配的端口也监听不了才报错，并留下 `last-start-error.json` 供下次启动在界面里提示。按端口号放行的防火墙或反向代理规则，要以实际端口为准。
+- 浏览器按地址（含端口）分开保存页面数据：换了端口以后，原地址下保存的模板和没发出的话暂时看不到。
 - **不再自动结束任何占口进程**。3.1 起设置项 `killPortOnStart` 已删除，旧配置里残留的该键会被忽略并在读盘时清掉；`WCW_KILL_PORT` 同样不起作用；不同数据目录的服务遇到端口占用时同样顺延。
 - 要固定端口：用 `--port <n>`，并先自己关掉占用者；固定端口被占时如意仍会顺延，而不是硬抢。
 
@@ -241,7 +246,7 @@ $env:ANTHROPIC_MODEL = "厂商给出的模型名"
 
 以上 `setx` 步骤现在是可选的。打开工作台 → 设置 → 模型与服务 → Agent CLI →「第三方 Anthropic 兼容端点（Coding Plan）」，预设选「自定义」→ 按厂商文档填 Base URL、鉴权方式（多为 Bearer Token）、可选的模型清单 → 填入密钥 → 保存。
 
-这三个字段（`modelsApiBase` / `modelsApiKey` / `claudeAuthMode`）会直接覆盖下一轮对话时 `claude` 子进程收到的 `ANTHROPIC_BASE_URL` / `ANTHROPIC_AUTH_TOKEN`（或 `ANTHROPIC_API_KEY`），无需重启工作台或终端，也不再依赖继承的 OS 环境变量——**这修复了「改了模型/端点、实际对话还是老值」的已知问题**：只要在顶栏「模型」里选或输入一个具体模型名，保存后立即对下一轮生效；留空则沿用端点的默认模型（通常由厂商控制台管理）。
+这三个字段（`modelsApiBase` / `modelsApiKey` / `claudeAuthMode`）会直接覆盖下一轮对话时 `claude` 子进程收到的 `ANTHROPIC_BASE_URL` / `ANTHROPIC_AUTH_TOKEN`（或 `ANTHROPIC_API_KEY`），无需重启工作台或终端，也不再依赖继承的 OS 环境变量——**这修复了「改了模型/端点、实际对话还是老值」的已知问题**：只要在线程头的模型 chip 里选或输入一个具体模型名，保存后立即对下一轮生效；留空则沿用端点的默认模型（通常由厂商控制台管理）。
 
 无 UI 的无人值守部署（如后台服务）仍可继续用下面的 `setx` 手动方式，两者本质等价——工作台配置项优先于继承的 OS 环境变量（细节见下方「环境变量干扰与优先级」）。
 
@@ -288,7 +293,7 @@ claude mcp list                    # 仅检查登记；独立进程可能提示�
 node app\server.js doctor          # 应显示: claudeWorks: true
 ```
 
-在工作台 UI 顶栏点击「引擎」切到 Claude CLI 即可使用。模型可直接在顶栏「模型」下拉里热切（也可在设置 → 模型与服务 → Agent CLI → 第三方端点里指定具体模型名）——两者保存后立即对下一轮生效。若不指定具体模型，则由端点厂商的控制台决定当前实际使用的模型。
+在线程头点引擎 chip 切到 Claude CLI 即可使用。模型可直接在线程头的模型 chip 里热切（也可在设置 → 模型与服务 → Agent CLI → 第三方端点里指定具体模型名）——两者保存后立即对下一轮生效。若不指定具体模型，则由端点厂商的控制台决定当前实际使用的模型。
 
 **排障速查**
 
@@ -388,7 +393,8 @@ foreach ($v in $vars) {
 把本机的桌面控制 MCP（截图 / 控窗 / OCR / UIA / 键鼠 / 浏览器 / 读写 Office / **write_pdf 中文字体链导出 PDF** 等，共 108 个工具）接进工作台，两条线：
 
 - **供给 Claude CLI**：生成 `.mcp.json` 时把 `ai-computer-control` 与启用的 `externalMcpServers` 一并写入，CLI 原生调用。
-- **在 Claude 线程里关掉**：「允许执行命令」「允许操作桌面」、线程头上的桌面开关和桌面组件本身的开关，都随每一回合的启动参数（`--disallowedTools`）交给 Claude，它自己起的子代理也一样。关掉「允许执行命令」时，Claude 自带的 Bash、PowerShell 也一起拿掉。班组里的 Claude 节点只有执行档才用得上这个组件，角色文件里点名写了它的工具也一样。`~/.claude.json` 里的登记归用户，如意登记过一次就不再改；所以在如意以外直接用 Claude Code 时，后来改的开关不起作用。反过来，如果登记那一刻开关是关着的，那份登记会一直少这些工具：重新打开开关以后，运行 `claude mcp remove ai-computer-control -s user`，再启动一次如意，它会重新登记。组件要叫 `ai-computer-control`，用别的名字自己登记的一份不受影响。
+- **在 Claude 线程里关掉**：「允许执行命令」「允许操作桌面」、线程头上的桌面开关和桌面组件本身的开关，都随每一回合的启动参数（`--disallowedTools`）交给 Claude，它自己起的子代理也一样。关掉「允许执行命令」时，Claude 自带的 Bash、PowerShell 也一起拿掉。班组里的 Claude 节点只有执行档才用得上这个组件，角色文件里点名写了它的工具也一样。`~/.claude.json` 里的登记归用户，如意登记过一次就不再改；所以在如意以外直接用 Claude Code 时，后来改的开关不起作用。反过来，如果登记那一刻开关是关着的，那份登记会一直少这些工具：重新打开开关以后，「设置 → 通用 → 权限与安全」的两个开关下面会说少了哪些，点「重新写入」就补回来。如意只在你点的时候才写，只补这些工具，登记里别的内容不变；登记里有如意不会写的字段（说明有人手改过）时，这一句不出现，要自己改。组件要叫 `ai-computer-control`，用别的名字自己登记的一份不受影响。
+- **在 Kimi 线程里关掉**：「允许执行命令」关着时，如意在每个权限档（包括全自动）都不替 Kimi 执行 Bash，它自己起的子代理也一样，也不会来问你。线程里说明一次，工具卡上写着原因；读写文件和搜索不受影响。Kimi 2.11.0 起，如意还会在启动时用环境变量 `KIMI_CODE_TOOLS_DISABLED` 把关掉的工具拿走，线程头上的桌面开关也随之生效。这个变量会顶掉 Kimi 的 `config.toml` 里 `[tools] disabled` 那份名单，所以如意把你的名单一起带上；名单读不准时就不设这个变量，只靠上面的拒绝。Kimi 2.11.0 以前没有办法按线程关掉桌面工具，只认全局的开关。有两种情况如意管不到：你自己在 Kimi 的 `mcp.json` 里登记了 `ai-computer-control`，又在如意里关掉了这个组件或如意的 MCP，那么 2.11.0 以前的 Kimi 在全自动和「智能自动」两档仍能用它的 `run_command`；Kimi 还在试验的 tower 模式自己起的代理，命令不经过如意。
 - **供给 Provider 引擎**：开关 `bridgeExternalToolsToProvider` 打开时，同一批工具经**进程内 MCP stdio 客户端**桥接进原生工具循环。
 
 自动探测 `detectDesktopMcp()`：认 `ai-computer-control` 仓库（存在 `src/ai_computer_control/server.py`），优先读 `AI_COMPUTER_CONTROL_HOME`，找到即用 `python -X utf8 -m ai_computer_control.server` 启动。config：`desktopMcp { enabled, command, args, cwd, autodetect }`。
@@ -405,7 +411,7 @@ foreach ($v in $vars) {
 
 **ACC 传输与工具面（49c/49d）**：ACC server 只有 `stdio` 一种传输（`server.py` 里是 `mcp.run(transport="stdio")`），工作台把它当本地子进程拉起；工作台自己作为 MCP 客户端接**外部**连接器时才认 `stdio` / `sse` / `http` 三种形态（见 §2.3 末尾的 MCP 配置导入器）。按场景裁剪 ACC 工具面靠 ACC 进程的环境变量 `ACC_TOOLSETS`：逗号分隔的能力名（`desktop` / `office` / `browser` / `filesystem` / `shell` / `uia` / `ocr` / `vision` / `macro` / `memory` / `web` / `thinking` / `observe` / `audio` / `sync`），例如 `filesystem,shell,office`；不设就是全开，`audit` 与 `diagnostics` 永远注册，不认识的名字忽略并在 stderr 给一行提示。工作台的 MCP 配置里**没有** `toolset` 字段；工作台这一侧收紧桌面工具靠权限分级（`BRIDGED_TOOL_TIERS` / `config.bridgedToolTiers`）与角色的工具白名单。
 
-**MCP 配置导入器（48c）**：工作台设置 → 工具与集成 → 集成与 MCP 页支持直接粘贴或导入外部 `mcp.json` 片段，自动校验 schema、合并到现有配置并即时生效（无需手动编辑 `~/.ruyi-workbench/generated/.mcp.json`）。导入时会做去重——同名 server id 按「保留本地、提示冲突」处理。
+**从文件夹导入 MCP**：工作台设置 → 工具与集成 → 集成与 MCP 页的「从文件夹导入 MCP」读取所选文件夹里的 `ruyi-mcp.json`，校验后写入配置并即时生效（无需手动编辑 `~/.ruyi-workbench/generated/.mcp.json`）。页面上没有粘贴 `mcp.json` 片段的输入框。同名 server id 会用新导入的内容覆盖原条目。
 
 **offline wheels 安装**：ACC 支持离线部署——`python installer/build_offline_package.py`（需联网一次）生成含 CPython 3.12 + 全部 wheels + Playwright Chromium 的 zip，目标机解压跑 `install.bat` 即可，无需公网。默认 OCR 调用 Windows.Media.Ocr（`winsdk`），不使用 Tesseract；构建、安装与导入探针都会验证 `winsdk`，且 CPython 3.12 是因为其提供 cp312 wheel。旧安装做 overlay 时先运行 `update.bat --deps`（安装 uiautomation / comtypes / winsdk）再运行 `update.bat --code`。可选依赖缺失时对应工具优雅降级，不崩服务；`write_pdf` 的中文字体按「微软雅黑 → 宋体 → 内置 STSong-Light CID → Helvetica」顺序注册。
 
@@ -503,7 +509,7 @@ v2.0 起 token 不再明文嵌入 HTML：浏览器在页面加载后经 `POST /a
 
 ### 3.7 零遥测 / 全离线 / clean-room
 
-无产品遥测 / 分析 / 埋点出站调用；全部日志本地化到数据目录。离线使用需配本机模型，或在断开公网时仍可达的内网模型。模型请求、搜索及其他联网工具会按配置和任务访问对应服务；内置搜索默认可用，不需要密钥，可在设置中关闭。能力矩阵还可发送一次 HEAD（对 `config.capabilityProbeUrl` 或 provider baseUrl，用于判在线 / 离线，非遥测；默认 `capabilityProbeUrl` 为空）。clean-room：不含 Anthropic 泄露源码、不分发官方 Claude CLI、不复制第三方插件源码；本体 Apache-2.0，前端静态库许可见根 `THIRD-PARTY-NOTICES.md`。
+无产品遥测 / 分析 / 埋点出站调用；全部日志本地化到数据目录。离线使用需配本机模型，或在断开公网时仍可达的内网模型。模型请求、搜索及其他联网工具会按配置和任务访问对应服务；内置搜索默认可用，不需要密钥，可在设置中关闭。能力矩阵在启动时和使用中发 HEAD 请求判在线 / 离线（不带内容，非遥测）：`config.capabilityProbeUrl` 为空（默认）时探测 `https://www.baidu.com`、`https://cn.bing.com` 和当前服务商 baseUrl（本机和局域网地址除外）；填了就用它代替全部这些地址。clean-room：不含 Anthropic 泄露源码、不分发官方 Claude CLI、不复制第三方插件源码；本体 Apache-2.0，前端静态库许可见根 `THIRD-PARTY-NOTICES.md`。
 
 ### 3.8 Skills / 记忆 / 编排的不可信输入边界（v1.5）
 
@@ -530,7 +536,7 @@ v1.5 新增的技能、工作台记忆、节点间消息都可能来自**不可�
 - **git 族工具缺省 `cwd` 仍是家目录**（它们不过执行闸，不属于上面那一类「判的与跑的不一致」）。
 - **管家决策日志不回溯清洗**：2.8.0 之前若管家用 `steward_config_set` 改过 `externalMcpServers`，`steward/decisions-v1.ndjson` 里已有明文，`GET /api/steward/decisions` 原样下发 `undoRef`。需要的话手工清理那个文件。
 - **界面上今天没有 MCP `env`／`headers` 的编辑器**：设置页的运维面板只显示 `commandOrUrl`。「看见键名、换掉值」目前只能经 `POST /api/config`、管家 `steward_config_set` 或模型的 `mcp_configure`。
-- **混淆命令只拦代批，不拦执行。** 间接构造（字符串拼接、`-enc`、`FromBase64String`、`iex`）会让管家不代你批，但并不改变「什么算永久豁免动作」的判定，所以智能自动档下一条纯混淆的命令仍然**根本不会停下来问**。
+- **混淆命令的识别有限。** 智能自动档下，`iex`、`FromBase64String`、`-enc`、把拼出来的名字直接调用等强信号写法会停下来问你，管家也不代批；先把拼好的串存进变量、隔几行再 `& $x` 这类写法认不出来。
 - **管家提议的改设置按钮，确认面板只在前端。** 服务端仍把 `act` 路由当作「用户按下了」的唯一判据，所以一个不经浏览器的本机进程仍可直接 POST 这样的 act。该路由有路由鉴权表与 UI token 兜着，但 confirm 档在服务端再加一道独立凭据，不在本版范围内。
 
 ---

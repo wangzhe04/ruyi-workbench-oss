@@ -132,7 +132,7 @@ const workDataMaintenance = WorkDataMaintenance.create({
     const maps = [kimiMcpSyncChains, sessionWriteChains, sessionNotesWriteChains, sessionScratchpadChains,
       interventionWriteChains, missionChangeWriteChains, sessionMetaDeferChains, sessionMutateChains,
       journalWriteChains, journalRevertChains, missionContainerChains, voiceLexiconChains,
-      memoryProposalStateChains, memoryItemWriteChains, agentRunWriteChains, agentRunEventChains, backgroundJobChains,
+      memoryProposalStateChains, memoryItemWriteChains, memoryRelationChains, projectWorkflowChains, agentRunWriteChains, agentRunEventChains, backgroundJobChains,
       fileToolWriteChains, proxyModelsCacheChains, stewardArchiveChains];
     const consumers = McpConsumers.maintenanceState();
     const fulltext = SessionFullTextHooks.maintenanceState ? SessionFullTextHooks.maintenanceState() : { pending: [], active: 0 };

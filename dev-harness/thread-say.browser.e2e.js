@@ -15,7 +15,7 @@ const { ok } = runner;
 (async () => {
   let p = null;
   try {
-    p = await startTwoViews({ ok, prefix: 'ruyi-thread-say-',
+    p = await startTwoViews({ ok, prefix: 'ruyi-thread-say-', follow: false,
       // 「两格的表」:一道五选一,一格写字。
       provider(c) {
         const asked = [...c.messages].reverse().find(m => m.role === 'user');

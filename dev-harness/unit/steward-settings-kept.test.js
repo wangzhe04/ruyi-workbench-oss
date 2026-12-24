@@ -1,0 +1,200 @@
+'use strict';
+// The steward's settings page (3.2.1): a new scheduled task never takes over the thread and the permission of the last one,
+// a task keeps the thread it belongs to, the list says when it cannot be shown, an edited memory leaves the page alone, and
+// the activity log speaks the time of this computer. The page module runs as it is, on the form of index.html.
+process.env.TZ = 'Asia/Shanghai';
+const { test, beforeEach } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+const { install, make, markup, tick } = require('../lib/page-dom');
+const PUBLIC = path.resolve(__dirname, '../../ruyi-workbench/app/public');
+const load = name => import(pathToFileURL(path.join(PUBLIC, 'js', name)).href);
+const zh = JSON.parse(fs.readFileSync(path.join(PUBLIC, 'locales/zh-CN.json'), 'utf8'));
+const t = (key, params = {}) => String(zh[key] ?? `[${key}]`).replace(/\{\{(\w+)\}\}/g, (_, name) => params[name] ?? '');
+const index = fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8');
+const group = index.slice(index.indexOf('<section class="steward-settings-group" id="cfgStewardGroupSchedule"'));
+const SCHEDULE = group.slice(0, group.indexOf('</section>') + '</section>'.length);
+const $ = id => document.getElementById(id), form = name => $('cfgStewardSchedule' + name);
+const refused = (code, message = code) => Object.assign(new Error(JSON.stringify({ ok: false, error: { code, message, params: {} } })), { status: 409 });
+const TASK = { id: 'task_1', title: 'Weekly report', schedule: { kind: 'weekly', at: '18:30', days: [6], tz: 'local' }, payload: { kind: 'prompt', text: 'Write the report' },
+  target: { mode: 'existing-session', sessionId: 'sess_old' }, autonomy: { permissionMode: 'auto' }, policy: { onMissed: 'skip', graceMinutes: 5 }, state: {}, nextRunAt: '2026-12-26T10:30:00.000Z' };
+
+let page;
+beforeEach(async () => {
+  install();
+  make('div', { id: 'stab-steward' }); make('div', { id: 'settingsModal' });
+  markup(SCHEDULE);
+  make('div', { id: 'cfgStewardMemoryPanel' }); make('div', { id: 'cfgStewardDecisions' });
+  make('select', { id: 'cfgStewardDecisionsThread' }); make('input', { id: 'cfgStewardDecisionsDate' });
+  const calls = [];
+  const state = { config: { stewardEnabledV1: true, schedulerEnabledV1: true } };
+  page = { calls, state, answers: {
+    '/api/scheduler/tasks': () => ({ ok: true, tasks: [TASK] }),
+    '/api/missions?limit=50': () => ({ ok: true, missions: [{ sessionId: 'sess_new', title: 'Newest thread' }] }),
+    '/api/missions?sessionIds=sess_old': () => ({ ok: true, missions: [{ sessionId: 'sess_old', title: 'Old thread' }] }),
+    '/api/playbooks': () => ({ ok: true, playbooks: [] }) } };
+  const api = async (url, options = {}) => {
+    const body = options.body ? JSON.parse(options.body) : null;
+    calls.push([options.method || 'GET', url, body]);
+    const answer = page.answers[url];
+    return answer ? answer(body) : { ok: true };
+  };
+  const { createStewardSettingsDomain } = await load('steward-settings.js');
+  page.domain = createStewardSettingsDomain({ api, state, t });
+  page.domain.bindStewardSettings();
+});
+const press = async (label, within = form('')) => { within.querySelectorAll('button').find(button => button.textContent === label).click(); await tick(); };
+const submit = async () => { form('Form').dispatchEvent(new Event('submit')); await tick(); };
+const openNew = async () => { form('NewBtn').click(); await tick(); };
+const values = () => ({ title: form('Title').value, text: form('Text').value, kind: form('Kind').value, payload: form('PayloadKind').value, target: form('Target').value, permission: form('Permission').value,
+  missed: form('OnMissed').value, grace: form('Grace').value, days: form('DaysBlock').querySelectorAll('input').filter(day => day.checked).length });
+
+test('a new task starts empty after another one was edited or created', async () => {
+  await openNew();
+  const empty = values();
+  form('CancelBtn').click();
+  await page.domain.loadSchedule();
+  await press(t('settings.steward.schedule.edit'));
+  assert.equal(form('Title').value, 'Weekly report');
+  assert.equal(form('Permission').value, 'auto');
+  form('CancelBtn').click();
+  await openNew();
+  assert.deepEqual(values(), empty, 'after an edit that was given up');
+  form('Title').value = 'Second'; form('Text').value = 'Say it'; form('PayloadKind').value = 'prompt'; form('Permission').value = 'auto';
+  await submit();
+  const created = page.calls.find(([method]) => method === 'POST')[2];
+  assert.equal(created.title, 'Second');
+  assert.deepEqual(created.target, { mode: 'new-session' });
+  await openNew();
+  assert.deepEqual(values(), empty, 'after one was created');
+});
+
+test('a new task that was begun and put aside is still there', async () => {
+  await openNew();
+  form('Title').value = 'Half written';
+  $('settingsModal').dispatchEvent(new Event('ruyi:modalclosed'));
+  await openNew();
+  assert.equal(form('Title').value, 'Half written');
+});
+
+test('a task keeps its thread, also when that thread is not among the recent ones', async () => {
+  await page.domain.loadSchedule();
+  for (const found of [true, false]) {
+    if (!found) page.answers['/api/missions?sessionIds=sess_old'] = () => ({ ok: true, missions: [] });
+    await press(t('settings.steward.schedule.edit'));
+    assert.equal(form('SessionId').value, 'sess_old');
+    assert.deepEqual(form('SessionId').options.map(option => option.textContent), ['Newest thread', found ? 'Old thread' : 'sess_old']);
+    form('Title').value = 'Weekly report, renamed';
+    await submit();
+    assert.equal(page.calls.findLast(([method]) => method === 'PATCH')[2].target.sessionId, 'sess_old');
+  }
+});
+
+test('the list says that it is switched off or cannot be read, and comes back with the switch', async () => {
+  const list = () => form('').textContent, turn = on => { page.state.config = { ...page.state.config, schedulerEnabledV1: on }; document.dispatchEvent(new CustomEvent('ruyi:config-changed')); };
+  const tasks = page.answers['/api/scheduler/tasks'], off = () => { throw refused('scheduler.disabled'); };
+  page.answers['/api/scheduler/tasks'] = off;
+  page.state.config.schedulerEnabledV1 = false;
+  await page.domain.loadSchedule();
+  assert.equal(list(), t('error.code.schedulerDisabled'));
+  dispatchEvent(new Event('i18n:change'));
+  assert.equal(list(), t('error.code.schedulerDisabled'), 'also after the language was changed');
+  page.answers['/api/scheduler/tasks'] = tasks;
+  turn(true); await tick();
+  assert.match(list(), /Weekly report/);
+  const before = page.calls.length;
+  turn(true); await tick();
+  assert.equal(page.calls.length, before, 'another setting is no reason to ask again');
+  page.answers['/api/scheduler/tasks'] = off;
+  turn(false); await tick();
+  assert.equal(list(), t('error.code.schedulerDisabled'));
+  page.answers['/api/scheduler/tasks'] = () => { throw refused('scheduler.unavailable'); };
+  await page.domain.loadSchedule();
+  assert.equal(list(), t('error.code.schedulerUnavailable'));
+  page.answers['/api/scheduler/tasks'] = () => ({ ok: true, tasks: [] });
+  await page.domain.loadSchedule();
+  assert.equal(list(), t('settings.steward.schedule.empty'));
+});
+
+async function memories() {
+  const kind = (await load('steward-chips.js')).STEWARD_MEMORY_KINDS?.[0] || 'preference';
+  const entries = [{ id: 'm1', text: 'one', updatedAt: 'v1' }, { id: 'm2', text: 'two', updatedAt: 'v1' }];
+  page.answers['/api/steward/memory'] = () => ({ ok: true, groups: { [kind]: entries.map(entry => ({ ...entry })) } });
+  $('cfgStewardMemoryPanel');
+  page.domain.openPanel('memory'); await tick();
+  return { entries, boxes: () => $('cfgStewardMemoryPanel').querySelectorAll('textarea') };
+}
+test('after one memory was changed, the next one keeps the cursor and the words', async () => {
+  const { boxes } = await memories(), [first, second] = boxes(), sent = [];
+  page.answers['/api/steward/memory/edit'] = body => { sent.push(body); return { ok: true, entry: { id: body.id, text: body.text, updatedAt: 'v2' } }; };
+  first.focus(); first.value = 'one, changed';
+  second.focus(); second.value = 'two, chan';
+  await tick();
+  assert.ok(second.isConnected);
+  assert.equal(document.activeElement, second);
+  assert.equal(second.value, 'two, chan');
+  second.blur(); await tick();
+  first.focus(); first.value = 'one, again'; first.blur(); await tick();
+  assert.deepEqual(sent.map(body => [body.id, body.text, body.version]), [['m1', 'one, changed', 'v1'], ['m2', 'two, chan', 'v1'], ['m1', 'one, again', 'v2']]);
+});
+test('a change that was refused keeps the words of the person', async () => {
+  const { boxes, entries } = await memories();
+  page.answers['/api/steward/memory/edit'] = () => { entries[0].text = 'written elsewhere'; entries[0].updatedAt = 'v9'; throw refused('version_conflict'); };
+  const [first] = boxes();
+  first.focus(); first.value = 'my words'; first.blur(); await tick();
+  assert.equal(boxes()[0].value, 'my words');
+  const sent = [];
+  page.answers['/api/steward/memory/edit'] = body => { sent.push(body); return { ok: true, entry: { id: 'm1', text: body.text, updatedAt: 'v10' } }; };
+  boxes()[0].focus(); boxes()[0].blur(); await tick();
+  assert.deepEqual([sent[0].text, sent[0].version], ['my words', 'v9'], 'and can be saved over the other version');
+});
+
+test('the activity log shows and filters by the day of this computer', async () => {
+  page.answers['/api/steward/decisions?limit=50'] = () => ({ ok: true, total: 1, rows: [{ seq: 1, at: '2026-12-23T23:30:00.000Z', tool: 'steward_thread_new', targetSessionId: 'sess_1' }] });
+  page.domain.openPanel('decisions'); await tick();
+  const shown = () => $('cfgStewardDecisions').querySelectorAll('tbody td').map(cell => cell.textContent)[0];
+  assert.equal(shown(), '2026-12-24 07:30:00');
+  const filter = day => { $('cfgStewardDecisionsDate').value = day; $('cfgStewardDecisionsDate').dispatchEvent(new Event('change')); };
+  filter('2026-12-24'); assert.equal(shown(), '2026-12-24 07:30:00');
+  filter('2026-12-23'); assert.equal(shown(), undefined);
+  assert.equal($('cfgStewardDecisions').textContent, t('palette.empty'), 'there is something, only not on that day');
+  page.answers['/api/steward/decisions?limit=50'] = () => ({ ok: true, total: 0, rows: [] });
+  filter(''); page.domain.openPanel('decisions'); await tick();
+  assert.equal($('cfgStewardDecisions').textContent, t('settings.steward.decisions.empty'));
+});
+
+test('the three limits for all threads say that they need the steward, and cannot be set while it is off', async () => {
+  for (const id of ['settingsSecSpend', 'settingsSecTurns', 'settingsSecParallel']) { const from = index.indexOf(`id="${id}"`); markup('<section ' + index.slice(from, index.indexOf('</section>', from) + '</section>'.length)); }
+  make('input', { id: 'stewardBoardMax' });
+  const limits = ['cfgStewardGlobalMaxCostPerDay', 'cfgStewardGlobalMaxTurnsPerHour', 'cfgStewardMaxParallelThreads'];
+  const said = id => $(id).closest('.field-block').querySelectorAll('[data-i18n="settings.limits.stewardOnly"]').filter(line => !line.hidden).length;
+  const { createStewardBoard } = await load('steward-board.js');
+  const board = createStewardBoard({ api: async () => ({ ok: true, running: [], queue: [], maxParallel: 5 }), state: page.state, t, isStewardMode: () => false });
+  for (const on of [false, true, false]) {
+    page.state.config.stewardEnabledV1 = on;
+    page.domain.fillStewardSettings(); await board.refreshBoard();
+    assert.deepEqual(limits.map(id => [$(id).disabled, said(id)]), limits.map(() => [!on, on ? 0 : 1]), 'steward on: ' + on);
+    assert.equal($('stewardBoardMax').disabled, !on, 'the same limit above the list of threads');
+    assert.equal($('stewardBoardMax').title, t(on ? 'stewardShell.board.maxParallelHint' : 'settings.limits.stewardOnly'));
+    assert.equal($('cfgSubagentMaxPerTurn').disabled, false, 'other limits work without it');
+  }
+  for (const file of ['zh-CN', 'en-US']) assert.ok(JSON.parse(fs.readFileSync(path.join(PUBLIC, `locales/${file}.json`), 'utf8'))['settings.limits.stewardOnly']);
+});
+
+test('the switch of the steward frees and locks the limit above the list of threads at once', async () => {
+  make('input', { id: 'cfgStewardEnabled', type: 'checkbox' }); make('input', { id: 'stewardBoardMax' });
+  const { createStewardSettingsDomain } = await load('steward-settings.js'), { createStewardBoard } = await load('steward-board.js');
+  const heard = {}, stream = { on: (name, listener) => (heard[name] ??= []).push(listener), publishLocal: (name, data) => (heard[name] || []).forEach(listener => listener(data)) };
+  const api = async () => ({ ok: true, running: [], queue: [], maxParallel: 5 });
+  const domain = createStewardSettingsDomain({ api, state: page.state, t, saveConfigPartial: async patch => { Object.assign(page.state.config, patch); return true; } });
+  domain.bindStewardSettings(); domain.setEventStream(stream);
+  createStewardBoard({ api, state: page.state, t, isStewardMode: () => false }).setEventStream(stream);
+  for (const on of [false, true, false]) {
+    $('cfgStewardEnabled').checked = on; $('cfgStewardEnabled').dispatchEvent(new Event('change')); await tick();
+    assert.equal(page.state.config.stewardEnabledV1, on);
+    assert.equal($('stewardBoardMax').disabled, !on, 'steward on: ' + on);
+    assert.equal($('stewardBoardMax').title, t(on ? 'stewardShell.board.maxParallelHint' : 'settings.limits.stewardOnly'));
+  }
+});

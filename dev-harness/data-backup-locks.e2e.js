@@ -12,6 +12,7 @@ if (process.argv[2] === '--read') {
   const app = require('./lib/server-internals').loadServerInternals(['readConfig']); app.readConfig().then(config => { process.stdout.write('\nKEY=' + JSON.stringify(config.providers.find(row => row.id === 'fixture')?.apiKey ?? null)); process.exit(0); }, error => { process.stdout.write('\nKEY=error ' + error.code); process.exit(0); }); return;
 }
 const readKey = (place, root) => { const env = releaseEnvironment(place.user, root); return /KEY=(.*)$/.exec(cp.spawnSync(process.execPath, [__filename, '--read'], { env, encoding: 'utf8', windowsHide: true }).stdout)?.[1]; };
+if (process.platform !== 'win32') { console.log('SKIP only Windows can lock keys to an account (DPAPI); elsewhere the program stores no vault'); t.done({ exit: true }); }
 
 (async () => {
   const one = home('ruyi 旧电脑-'), two = home('ruyi 新电脑-'), servers = []; const up = async place => { const rt = await serve(place); servers.push(rt); return rt; };
@@ -34,7 +35,7 @@ const readKey = (place, root) => { const env = releaseEnvironment(place.user, ro
       const switched = await job(rt, { kind: 'switch', target }); ok(switched.state === 'done', `B ${name}: switched ` + JSON.stringify(switched.error)); await rt.call('POST', '/api/data-backup/exit', {}); await rt.closed;
       rt = await up(two); ok(path.basename(rt.data) === path.basename(target), `B ${name}: the program starts on it`);
       const saved = await rt.call('POST', '/api/config', { agentAutoWake: false }), config = JSON.parse(fs.readFileSync(path.join(target, 'config.json'), 'utf8')); ok(saved.status === 200 && config.agentAutoWake === false && config.providers.some(row => row.baseUrl === 'https://example.invalid/v1'), `B ${name}: a setting can be saved, the service is still listed (${saved.status})`); await rt.stop();
-      ok(readKey(two, target) === (password ? JSON.stringify(KEY) : '""'), `B ${name}: ` + (password ? 'the key works again' : 'the key has to be entered again')); if (!password) ok(fs.existsSync(path.join(target, 'locked-from-backup', 'credential-vault-v1.json')), `B ${name}: the locked file is kept aside`);
+      ok(readKey(two, target) === (password ? JSON.stringify(KEY) : '""'), `B ${name}: ` + (password ? 'the key works again' : 'the key has to be entered again')); if (!password) { const aside = path.join(target, 'locked-from-backup', 'credential-vault-v1.json'); ok(fs.existsSync(aside) && fs.readFileSync(aside).equals(fs.readFileSync(vault)), `B ${name}: the locked file is kept aside as it was`); }
       fs.rmSync(path.join(two.user, '.ruyi'), { recursive: true, force: true });
     }
   } catch (error) { t.fail('fatal: ' + (error?.stack || error)); }

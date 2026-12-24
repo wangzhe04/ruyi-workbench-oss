@@ -85,12 +85,15 @@ function pending(root) {
     const a = spawn(root, portA); const rtA = await ready(a, root);
     if (process.platform === 'win32') {
       ok(/^[1-9]\d{16,18}$/.test(rtA.processStartFileTime), 'serve publishes its Windows process creation identity');
-      const pinnedRoot = data('live-identity');
-      fs.writeFileSync(path.join(pinnedRoot, 'runtime.json'),
+      // A record with a creation identity comes from a version that holds the lock of its folder. Here the lock is free,
+      // so the live process of that number, another Ruyi even, does not serve this folder.
+      const copiedRoot = data('copied-record');
+      fs.writeFileSync(path.join(copiedRoot, 'runtime.json'),
         JSON.stringify({ pid: a.pid, processStartFileTime: rtA.processStartFileTime }));
-      const pinnedAttempt = spawn(pinnedRoot, await getFreePort());
-      ok(await exited(pinnedAttempt) === 1 && a.exitCode === null,
-        'a live PID that matches the recorded Windows creation identity still blocks startup');
+      const beside = spawn(copiedRoot, await getFreePort()); await ready(beside, copiedRoot);
+      ok(a.exitCode === null && (await request(portA))?.overlayId === rtA.overlayId,
+        'the number of a live process in the record of a present version does not stop a start on a free folder');
+      await stop(beside);
     }
     const pendingFile = pending(root);
     const beforePending = fs.readFileSync(pendingFile, 'utf8');
@@ -147,6 +150,16 @@ function pending(root) {
     const second = await until(() => again.find(child => child.exitCode !== null), 15000), firstOne = again.find(child => child !== second);
     ok(Boolean(second) && second.exitCode === 1 && /DATA_ROOT_IN_USE|数据目录已有/.test(second.output), 'two starts on a used folder: the second is refused, it does not wait half a minute (' + (Date.now() - from) + ' ms)');
     ok(Boolean(await until(() => runtime(reopenRoot)?.pid === firstOne.pid)), 'and the first one serves'); await stop(firstOne); if (second) await stop(second);
+
+    // A power cut can leave runtime.json empty. The start goes on, and the lock alone keeps a second server out.
+    const damagedRoot = data('damaged-record'); fs.writeFileSync(path.join(damagedRoot, 'runtime.json'), '');
+    const survivor = spawn(damagedRoot, await getFreePort()); await ready(survivor, damagedRoot);
+    ok(survivor.exitCode === null, 'an empty runtime.json does not stop a start');
+    fs.writeFileSync(path.join(damagedRoot, 'runtime.json'), '\0'.repeat(120));
+    const overDamaged = spawn(damagedRoot, await getFreePort());
+    ok(await exited(overDamaged) === 1 && /DATA_ROOT_IN_USE|数据目录已有/.test(overDamaged.output) && survivor.exitCode === null,
+      'with a damaged record beside a running server, a second serve is still refused');
+    await stop(survivor);
 
     const raceRoot = data('race'); const ports = await getFreePorts(2);
     const racers = [spawn(raceRoot, ports[0]), spawn(raceRoot, ports[1])];

@@ -68,7 +68,7 @@ assert.match(providersJs, /caps\.includes\('asr'\)/, '前端: 只列 caps 含 as
 assert.match(providersJs, /if \(!options\.length\) \{\n    block\.append\(label, roleHint, el\('p', 'field-help muted', t\('settings\.asr\.none'\)\), buildAsrAddRow\(\)\);/,
   '前端: 无候选也渲染这一栏（一句怎么办 ＋ 添加口），不再整块不渲染（130 起多一行「这一栏管校正」的说明）');
 assert.match(providersJs, /const streamBlock = buildAsrStreamBlock\(\);/, '前端: 130 实时识别那一栏在同一处渲染（先出字的在前）');
-assert.match(providersJs, /const saved = await saveConfigPartial\(\{ providers: providersNext, asrProviderId: providerId, asrModel: modelId \}\);/,
+assert.match(providersJs, /const saved = await saveConfigPartial\(\{ providerChange: \{ id: providerId, fields: \{ models: next\?\.models, asrProtocol: next\?\.asrProtocol \|\| '' \} \}, asrProviderId: providerId, asrModel: modelId \}\);/,
   '前端: 添加并启用 = 给那个模型加 asr 能力（没有就追加一条）＋ 选成语音识别模型，一次部分补丁');
 // 2026-09-20（用户实报「保存了语音模型后，再点保存会消失」）：添加只写了 config、没并进弹窗里的 providersDraft，
 // 底部「保存」把旧草稿整份盖回去 → caps:['asr'] 被抹掉。锁：同一处改动【并进】草稿（不是重播，别处没存的编辑不丢）。
@@ -116,7 +116,7 @@ assert.ok(providersJs.includes("if (saved && state.providersDraftSeeded === true
   const r1 = replaceStreamRegion('前缀你好世界后缀', { start: 2, end: 6 }, '你好世界', '你好，世界。');
   assert.deepEqual(r1, { value: '前缀你好，世界。后缀', region: { start: 2, end: 8 } }, '前端: 那一段没被碰过 → 整段换成校正后的文本，区间跟着变');
   assert.equal(replaceStreamRegion('前缀你好世X后缀', { start: 2, end: 6 }, '你好世界', '你好，世界。'), null, '前端: 那一段被用户改过一个字 → 不动（静默替换只动没碰过的字）');
-  assert.ok(voiceJs.includes("if (!text || text === item.text || s.session.discard) return;") && voiceJs.includes("if (!box || !streamReplace(s, box, item, text)) return;   // 那一句被用户碰过 → 一个字不动"),
+  assert.ok(voiceJs.includes("if (!text || text === item.text || s.session.discard) return;") && voiceJs.includes("if (streamReplace(s, box, item, text)) s.corrections += 1; });   // 那一句被用户碰过 → 一个字不动"),
     '前端: 第二遍回来相同／已取消 → 不替换；那一句被碰过 → 一个字不动（replaceStreamRegion 判）');
   assert.ok(voiceJs.includes("if (!composerVoiceCorrectConfigured(cfg)) return;   // 没配第二遍 = 不校正"), '前端: 131b 起按「句尾改错」配置判要不要跑第二遍');
   // 131b:第二遍改经 /api/audio/correct(服务端按 asrFixMode 编排),要重听时才带音频;三个纯函数真跑。
@@ -170,7 +170,7 @@ assert.ok(providersJs.includes("if (saved && state.providersDraftSeeded === true
   assert.ok(streamFailure.indexOf(privacyStop) < streamFailure.indexOf("notify(t('composer.voice.error.streamFallback')") && streamFailure.includes("sx = null; try { notify(t('composer.voice.error.streamFallback'), ''); }"), '前端: 非隐私流式失败仍提示并回落按停顿切段');
   for (const [name, dict] of [['zh-CN', zh], ['en-US', en]]) {
     for (const k of ['settings.asrStream.title', 'settings.asrStream.disabled', 'settings.asrStream.hintSet', 'settings.asrStream.hintUnset', 'settings.asrStream.none', 'settings.asr.roleHint', 'composer.voice.hintStream', 'composer.voice.streaming', 'composer.voice.error.streamFallback',
-      'settings.asrFix.title', 'settings.asrFix.mode.auto', 'settings.asrFix.mode.audio', 'settings.asrFix.mode.llm', 'settings.asrFix.mode.off', 'settings.asrFix.providerLabel', 'settings.asrFix.followMain', 'settings.asrFix.noMain', 'settings.asrFix.defaultModel',
+      'settings.asrFix.title', 'settings.asrFix.mode.auto', 'settings.asrFix.mode.audio', 'settings.asrFix.mode.llm', 'settings.asrFix.mode.off', 'settings.asrFix.providerLabel', 'settings.asrFix.followMain', 'settings.asrFix.noMain',
       'settings.asrFix.hint.both', 'settings.asrFix.hint.audio', 'settings.asrFix.hint.llm', 'settings.asrFix.hint.none', 'settings.asrFix.hint.off', 'settings.asrFix.toast',
       'settings.asrPreset.title', 'settings.asrPreset.off', 'settings.asrPreset.light', 'settings.asrPreset.standard', 'settings.asrPreset.heavy', 'settings.asrPreset.custom', 'settings.asrPreset.advanced', 'settings.asrPreset.toast',
       'settings.asrPreset.llmYes', 'settings.asrPreset.llmNo', 'settings.asrPreset.hint.off', 'settings.asrPreset.hint.light', 'settings.asrPreset.hint.standard', 'settings.asrPreset.hint.heavy', 'settings.asrPreset.hint.custom',
@@ -215,7 +215,7 @@ for (const flag of ['--use-fake-device-for-media-stream', '--use-fake-ui-for-med
 const voiceJs = fs.readFileSync(path.join(APP, 'public', 'js', 'composer-voice.js'), 'utf8');
 assert.match(voiceJs, /export const COMPOSER_VOICE_MIME = 'audio\/webm;codecs=opus';/, 'composer-voice: 唯一录制格式 webm/opus（§1.5：wav 录不了）');
 assert.match(voiceJs, /export const COMPOSER_VOICE_MAX_MS = 3 \* 60 \* 1000;/, 'composer-voice: 录满 3 分钟自动结束');
-assert.match(voiceJs, /String\(config\.asrProviderId \|\| ''\)\.trim\(\) \|\| !String\(config\.asrModel \|\| ''\)\.trim\(\)/, 'composer-voice: 显示判据含 asrProviderId && asrModel');
+assert.match(voiceJs, /String\(config\.asrProviderId \|\| ''\)\.trim\(\) && String\(config\.asrModel \|\| ''\)\.trim\(\)/, 'composer-voice: 显示判据含 asrProviderId && asrModel');
 assert.match(voiceJs, /env\.isSecureContext !== true/, 'composer-voice: 显示判据含安全上下文');
 assert.match(voiceJs, /nav\.mediaDevices/, 'composer-voice: 显示判据含 navigator.mediaDevices');
 assert.match(voiceJs, /Recorder\.isTypeSupported\(COMPOSER_VOICE_MIME\)/, 'composer-voice: 显示判据含 isTypeSupported(webm/opus)');

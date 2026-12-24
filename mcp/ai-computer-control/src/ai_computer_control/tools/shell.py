@@ -9,6 +9,7 @@ import tempfile
 from ai_computer_control.server import mcp
 from ai_computer_control.tools.safety import dangerous_command_reason
 from ai_computer_control.utils.errors import exc_text
+from ai_computer_control.utils.programs import system_program
 
 
 # Per-stream character budget returned to the model. The host cuts a tool result at ~60K chars from the
@@ -180,7 +181,7 @@ def _terminate_process_tree(proc: subprocess.Popen) -> None:
     if os.name == "nt":
         try:
             subprocess.run(
-                ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+                [system_program("taskkill.exe"), "/PID", str(proc.pid), "/T", "/F"],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 timeout=5,

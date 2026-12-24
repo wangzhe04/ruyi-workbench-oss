@@ -4,7 +4,7 @@
 import { state } from './state.js';
 import { api } from './net.js';
 import { $, el, toast } from './util.js';
-import { bundledToolName, describePermission as describeRequest, isCommandTool, permissionVerb, permissionPlainSummary, permissionPreviewText, permissionTier, permissionTierMeta, stewardExemptCategoryLabel } from './permission-summary.js';
+import { bundledToolName, consentLasts, describePermission as describeRequest, isCommandTool, isToolProxy, permissionVerb, permissionPlainSummary, permissionPreviewText, permissionTier, permissionTierMeta } from './permission-summary.js';
 import { t } from './i18n.js';
 // 32 号文 §4（M2-a）：模态原语（背影／焦点陷阱／焦点归还／__cancel）落在叶子 js/modal.js，
 // 3.0 管家壳的危险操作确认与这里共用同一份。
@@ -12,7 +12,7 @@ import { buildModal as openModal, focusFirstInteractive, installFocusTrap } from
 // 135：多条提问／权限排队 + 右下角「等你处理」小窗（排队、计时、对账都在叶子里，弹窗长相仍归本域）。
 import { createPromptQueue } from './prompt-queue.js';
 import { questions } from './thread-say.js';
-import { createPressGuard, PRESS_SETTLE_MS } from './prompt-press.js';
+import { createPressGuard } from './prompt-press.js';
 import { createViewingTracker } from './presence-viewing.js';
 import { askedBy, askIntro, declineButton, pageAddress, protectedNotice, questionText } from './direct-question.js';
 
@@ -20,6 +20,29 @@ import { askedBy, askIntro, declineButton, pageAddress, protectedNotice, questio
 function shownQuestions(queue) {
   questions.shown = (id, begun) => queue.list().filter(item => item.type === 'question' && item.sessionId === id && begun - item.addedAt > 800).map(item => item.id);
   questions.look = () => { void queue.reconcile(); };
+}
+
+// 哪一枚麦克风正开着（工作台、管家各一枚；状态写在按钮上，见 composer-voice.js）。
+const voiceBusy = () => Boolean(document.querySelector(['starting', 'warming', 'recording', 'transcribing'].map(state => `.composer-voice[data-state="${state}"]`).join()));
+
+// v0.8-S4b: session-scoped auto-allow (front-end only). sessionId → Map<toolName, tier>. Once a permission is
+// allowed with the "本次会话自动允许" box ticked, later permission_requests for the SAME tool in the SAME
+// session are auto-approved without a popup. Not persisted (cleared on reload); the PERSISTENT variant
+// (config.toolAllowRules) is a separate, read/edit-only opt-in below.
+function createThreadConsent() {
+  const sessionAllow = new Map();
+  // 记的是工具名和当时那一档：同名的请求换成更高的一档，照问。哪些请求能算数只有一处判据（permission-summary.js consentLasts）：
+  // 给不给那两个勾、一并放行排着的、替他答下一条，都问它。
+  const TIER_ORDER = ['read', 'edit', 'exec'];
+  const allowKey = payload => String(payload.toolName || 'unknown'), tierLevel = payload => TIER_ORDER.indexOf(permissionTier(payload.tier));
+  function covers(sid, payload) { return consentLasts(payload) && tierLevel(payload) <= (sessionAllow.get(sid)?.get(allowKey(payload)) ?? -1); }
+  function add(sid, payload) {
+    if (!consentLasts(payload)) return;
+    const tools = sessionAllow.get(sid) || new Map(), key = allowKey(payload);
+    tools.set(key, Math.max(tools.get(key) ?? -1, tierLevel(payload)));
+    sessionAllow.set(sid, tools);
+  }
+  return { covers, add };
 }
 
 export function createInteractionPromptsDomain({
@@ -57,13 +80,14 @@ const promptQueue = createPromptQueue({
   inView: item => shellIsClassic() && item.sessionId === String(state.currentSession?.id || ''),
   shownInPlace: item => !shellIsClassic() && openDrawerSession() === item.sessionId,
   describe: item => (item.type === 'permission' ? describePermission(item) : null),
-  decideItem: (item, behavior) => decidePermission(item.id, behavior),
+  decideItem: (item, behavior) => decidePermission(item.id, behavior), autoAnswer: raw => autoAnswer(raw), busy: voiceBusy,
   openItem: (item, ctx) => (item.type === 'question' ? renderAskModal(item, ctx) : renderPermissionModal(item, ctx)),
   // 批量「都允许」:返回【成功(或已了结)】的 requestId 清单 —— 队列只对这些出队。修前 Promise.all 之后无条件全部出队,
   // 请求失败(网络、503)的那几条也被撤掉,申请永久丢失。
   allowToolForThread: async (sessionId, tool, payloads) => {
-    sessionAllowAdd(sessionId, tool);
-    const results = await Promise.all(payloads.map(async p => ({ id: String(p.requestId || ''), ok: await decide(p.requestId, 'allow', { scope: 'session' }) })));
+    const keep = !isToolProxy(tool);   // 代叫的只放行眼前这几条
+    if (keep) payloads.forEach(p => sessionAllowAdd(sessionId, p));
+    const results = await Promise.all(payloads.map(async p => ({ id: String(p.requestId || ''), ok: await decide(p.requestId, 'allow', keep ? { scope: 'session' } : undefined) })));
     return results.filter(r => r.ok).map(r => r.id);
   },
 });
@@ -446,23 +470,18 @@ function humanizeToolName(name) {
   if (n.startsWith('ai_computer_control__')) return t('tools.verb.desktop', { name: n.slice('ai_computer_control__'.length) });
   return n;
 }
-// v0.8-S4b: session-scoped auto-allow (front-end only). sessionId → Set<toolName>. Once a permission is
-// allowed with the "本次会话自动允许" box ticked, later permission_requests for the SAME tool in the SAME
-// session are auto-approved without a popup. Not persisted (cleared on reload); the PERSISTENT variant
-// (config.toolAllowRules) is a separate, read/edit-only opt-in below.
-const sessionAllow = new Map();
-function sessionAllowHas(sid, tool) { const s = sessionAllow.get(sid); return !!(s && s.has(tool)); }
-function sessionAllowAdd(sid, tool) { let s = sessionAllow.get(sid); if (!s) { s = new Set(); sessionAllow.set(sid, s); } s.add(tool); }
+const { covers: sessionAllowCovers, add: sessionAllowAdd } = createThreadConsent();   // 「这条线程里不再问我」
 
 // 返回 true = 这条申请已有结论(决定送达了,或服务端说它早已了结 / 过期 = 404);false = 请求失败(网络、落盘 503……),
 // 申请其实还在等。调用方只在 true 时把它从队列撤掉、把卡上的按钮留成已决;false 时留着它、恢复按钮。
 // 修前吞成一句 toast 就当没事,调用方照样出队 —— 请求失败的那条申请永久丢失,直到服务端超时自动拒绝。
-async function decide(requestId, behavior, extra) {
+// quiet：这一发是替他答的。别的窗口抢先答过（404）时没有什么要告诉人的。
+async function decide(requestId, behavior, extra, quiet = false) {
   try {
     await api('/api/permission/decision', { method: 'POST', body: JSON.stringify({ requestId, behavior, ...(extra || {}) }) });
     return true;
   } catch (e) {
-    if (e && e.status === 404) { toast(t('permission.request.gone'), 'err'); return true; }
+    if (e && e.status === 404) { if (!quiet) toast(t('permission.request.gone'), 'err'); return true; }
     toast(apiErrText(e), 'err');
     return false;
   }
@@ -474,21 +493,23 @@ function handlePermissionRequest(evt, streamSessionId) {
   const sid = String(streamSessionId || state.currentSession?.id || '');
   const id = String(evt && evt.requestId || '');
   if (!id || promptQueue.isSettled(id)) return;   // 回到线程时事件重放:已决定的不再弹
-  const tool = evt.toolName || 'unknown';
-  // Session-scoped auto-allow: skip the popup entirely for a tool the user already blessed this session.
-  // 自动允许请求失败(网络、503)时不能当它已经放行:那条申请还在服务端等着,撤了队就再没人看见、直到超时被自动拒绝。
-  // 所以先等结果:成功才出队;失败就落回普通弹窗 / 小窗,由用户亲手点。在飞期间同一条的重放不再重复发。
-  if (evt.carriesData !== true && sessionAllowHas(sid, tool)) {   // 网址带着大段数据的那一问从不自动答
-    if (autoAllowing.has(id)) return;
-    autoAllowing.add(id);
-    void decide(id, 'allow').then(ok => {
-      autoAllowing.delete(id);
-      if (ok) promptQueue.settle(id);
-      else promptQueue.offer({ id, type: 'permission', sessionId: sid, payload: { ...evt, requestId: id } });
-    });
-    return;
-  }
-  promptQueue.offer({ id, type: 'permission', sessionId: sid, payload: { ...evt, requestId: id } });
+  const raw = { id, type: 'permission', sessionId: sid, payload: { ...evt, requestId: id } };
+  if (!autoAnswer(raw)) promptQueue.offer(raw);
+}
+// Session-scoped auto-allow: skip the popup entirely for a tool the user already blessed this session. 本页自己的事件流与
+// 登记簿(管家、定时任务起的回合,刷新之后还在跑的回合)两条来路都先过这里,返回 true = 已经在替他答。
+// 自动允许请求失败(网络、503)时不能当它已经放行:那条申请还在服务端等着,撤了队就再没人看见、直到超时被自动拒绝。
+// 所以先等结果:成功才出队;失败就落回普通弹窗 / 小窗,由用户亲手点。在飞期间同一条的重放不再重复发。
+function autoAnswer(raw) {
+  if (raw.type !== 'permission' || !sessionAllowCovers(raw.sessionId, raw.payload)) return false;
+  if (autoAllowing.has(raw.id)) return true;
+  autoAllowing.add(raw.id);
+  void decide(raw.id, 'allow', undefined, true).then(ok => {
+    autoAllowing.delete(raw.id);
+    if (ok) promptQueue.settle(raw.id);
+    else promptQueue.offer(raw);
+  });
+  return true;
 }
 // 事件流里看到了结果(permission_decision / question_answer):不论是谁、在哪儿决定的,出队。
 function settlePrompt(id) { promptQueue.settle(id); }
@@ -517,14 +538,13 @@ function renderPermissionModal(item, ctx) {
   const titleRow = el('div', 'perm-title-row');
   const own = evt.ownFolder === true, verb = permissionVerb(display.name, { humanizeToolName, ownFolder: own });
   titleRow.append(el('span', 'perm-verb', verb));
-  const badge = el('span', `perm-tier ${tierMeta.cls}`);
+  const badge = el('span', `perm-tier ${tierMeta.cls}`), view = describePermission(item);
   badge.append(el('span', 'perm-tier-dot'), el('span', '', tierMeta.label));
   if (!own) titleRow.append(badge);   // 「修改」说的是项目里的文件，这次一个都不碰
-  // 为什么停下来问(删数据 / 关程序 …),与管家「事项待决」同一份说法。
-  if (evt.exemptCategories?.length) titleRow.append(el('span', 'steward-decision-category', evt.exemptCategories.map(key => stewardExemptCategoryLabel(key, t)).join(' · ')));
+  // 为什么停下来问(删数据 / 关程序 / 往外发一大段数据 …),与管家「事项待决」同一份说法。
+  if (view.note) titleRow.append(el('span', 'steward-decision-category', view.note));
   body.append(titleRow);
   const plain = permissionPlainSummary(display.name, display.input, { t, humanizeToolName, ownFolder: own });
-  const view = describePermission(item);
   if (plain) body.appendChild(el('p', 'perm-plain', plain.text));
   if (view.folder) body.appendChild(el('p', 'perm-folder', view.folder));
   // Revertibility line — the decision-moment trust signal (B3). Uses the event's `revertible` field
@@ -540,7 +560,8 @@ function renderPermissionModal(item, ctx) {
   }
   const tech = document.createElement('details');
   tech.className = 'perm-tech';
-  tech.open = document.documentElement.getAttribute('data-ui-mode') === 'pro' && !plain;   // 认得的动作：人话已经说清，技术详情收起
+  // 认得的动作：人话已经说清，技术详情收起。带着大段数据往外发、又认不出的：直接摊开，不让人只看着一个动词按「允许」。
+  tech.open = !plain && (evt.carriesData === true || document.documentElement.getAttribute('data-ui-mode') === 'pro');
   tech.appendChild(el('summary', '', t('permission.plain.techDetails')));
   tech.appendChild(el('div', 's-title perm-rawname', tool));
   const pre = el('pre'); pre.style.cssText = preStyle;
@@ -553,14 +574,15 @@ function renderPermissionModal(item, ctx) {
   let permBox = null;
   // A persistent grant on a proxy would include unrelated targets of the same tier.
   // Neither does one yes to a web request that carries data answer for the next one.
-  if (!tool.startsWith('tool_invoke_') && evt.carriesData !== true && (tier === 'read' || tier === 'edit')) {
+  if (consentLasts(evt)) {
     const sessWrap = el('label', 'check');
     sessWrap.append(sessBox, document.createTextNode(' ' + t('permission.allowSession')));
     body.appendChild(sessWrap);
     const permWrap = el('label', 'check perm-persist');
     permBox = document.createElement('input'); permBox.type = 'checkbox';
     permWrap.append(permBox, document.createTextNode(' ' + t('permission.allowPersistent')));
-    body.appendChild(permWrap);
+    // 存得下来的才给这个勾:服务端只收原生工具的规则(01-config),Claude Code 的 Write / Edit、Kimi 与连接器的工具存了也会被丢掉。
+    if (Object.hasOwn(TOOL_VERB_MAP, tool)) body.appendChild(permWrap);
     // Ticking 永久 implies the session box (superset); keep them consistent.
     permBox.addEventListener('change', () => { if (permBox.checked) sessBox.checked = true; });
   }
@@ -603,20 +625,20 @@ function renderPermissionModal(item, ctx) {
     if (!press.accepts(item.id, event)) return;
     if (!await submit('allow', sessBox.checked ? { scope: 'session' } : undefined)) return;
     if (sessBox.checked) {
-      sessionAllowAdd(sid, tool);
+      sessionAllowAdd(sid, evt);
       // 同一线程里已经排着的同一工具申请:勾了「本次会话自动允许」就一并放行,不再一个个弹。
       for (const queued of promptQueue.list()) {
         if (queued.id === item.id || queued.type !== 'permission' || queued.sessionId !== sid) continue;
-        if (String(queued.payload.toolName || '') !== tool || queued.payload.carriesData === true) continue;
+        if (String(queued.payload.toolName || '') !== tool || !sessionAllowCovers(sid, queued.payload)) continue;
         void decide(queued.id, 'allow', { scope: 'session' }).then(ok => { if (ok) promptQueue.settle(queued.id); });   // 失败的留在队里,不替它出队
       }
     }
     if (permBox && permBox.checked) {
       // Persist a read/edit allow rule. normalizeConfig will drop it server-side if the tier disqualifies
-      // it, so this is safe even if the tier badge and the server disagree.
-      const rules = { ...(state.config.toolAllowRules || {}), [tool]: 'allow' };
-      saveConfigPartial({ toolAllowRules: rules });
-      toast(t('permission.alwaysAllowed', { tool: humanizeToolName(tool) }), 'ok');
+      // it, so this is safe even if the tier badge and the server disagree. 真存下了才说「以后都允许」。
+      // 本页以为早就记着(had)、存完却没有：别的窗口刚把它撤回了,撤回的作数(util.js rebaseSettings)。这一勾没有存下,要说出来。
+      const rule = () => state.config.toolAllowRules?.[tool] === 'allow', had = rule(), saved = await saveConfigPartial({ toolAllowRules: { ...(state.config.toolAllowRules || {}), [tool]: 'allow' } });
+      if (saved && (rule() || had)) toast(t(rule() ? 'permission.alwaysAllowed' : 'permission.alwaysTakenBack', { tool: humanizeToolName(tool) }), rule() ? 'ok' : '', rule() ? undefined : { label: t('common.gotIt'), onClick() {} });
     }
   };
   return modal;
@@ -742,7 +764,7 @@ function handleAgentWorkflowEvent(evt, live) {
     installFocusTrap,
     resolveClassicPromptIntervention,
     setComposerHint,
-    settlePrompt,
+    settlePrompt, escapePrompt: () => promptQueue.escape(),
     showAskUserModal,
     // 135:组合根把那一条共用的事件流交进来(app.js 里事件流建在本域之后)。
     bindPromptQueueEvents: eventStream => {

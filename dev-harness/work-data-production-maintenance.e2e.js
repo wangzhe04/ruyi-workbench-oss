@@ -20,7 +20,7 @@
 // exits), so the test never puts serve in a Job. A failure keeps the fixture, the
 // cold worker and its successor; nothing here kills a product process.
 const fs=require('node:fs'),p=require('node:path'),os=require('node:os'),vm=require('node:vm'),cp=require('node:child_process'),http=require('node:http'),c=require('node:crypto'),a=require('node:assert/strict');
-const core=require('./lib/work-data-production-upload-core'),{createProcesses,createStrictStop}=require('./lib/work-data-production-upload-process');
+const core=require('./lib/work-data-production-upload-core'),{createProcesses,createStrictStop}=require('./lib/windows-owned-processes');
 const upload=require('./work-data-production-upload.e2e');
 const {releaseEnvironment}=require('./lib/release-checks'),{snapshotProcessTable,ownDescendants}=require('./lib/kill-own-tree'),{getFreePort}=require('./free-port');
 // 155 号文拍板 1:产品不再接受新的启用。已加密的数据仍要在真实进程里证明能读写、导出、恢复、转回明文,而密文绑着本机密钥,

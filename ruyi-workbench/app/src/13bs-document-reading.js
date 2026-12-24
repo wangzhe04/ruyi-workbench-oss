@@ -19,8 +19,8 @@ const DocumentReading = ((io, os, { AsyncResource }) => {
   const free = (before, now) => now.all === before.all ? 1 : (now.idle - before.idle) / (now.all - before.all);
 
   // host: quiet() = nothing is at work; sealed() = privacy protection; full() = no more room for text; allowed(job) = the folder as the thread
-  // may read it now, or null; list(asked, folder, signal) = the documents that a search looks at; read(files, seconds, signal, folder) =
-  // Map file -> row (11c documentTexts, ahead).
+  // may read it now, or null; list(asked, folder, signal, job) = the documents that a search looks at; read(files, seconds, signal, folder,
+  // job) = Map file -> row (11c documentTexts, ahead).
   function create(host) {
     const plain = new AsyncResource('ruyi-document-reading'), seen = new Set(), givenUp = new Map(), wait = host.waits || { watch: 200, turn: 1000, look: 1000, busy: 15000, held: HELD_MS };
     const pause = ms => new Promise(resolve => setTimeout(resolve, ms).unref?.()), stat = host.stat || io.stat, load = host.processors || processors;
@@ -33,7 +33,7 @@ const DocumentReading = ((io, os, { AsyncResource }) => {
 
     // What there is to read, the small files first. Interrupted: everything once more, later.
     async function prepare(job, folder, signal) {
-      const files = [...new Set([...job.files || [], ...job.asked ? await host.list(job.asked, folder, signal) : []])], queue = [];
+      const files = [...new Set([...job.files || [], ...job.asked ? await host.list(job.asked, folder, signal, job) : []])], queue = [];
       for (let i = 0; i < files.length && queue.length < FILES_MAX; i += 64) {
         if (signal.aborted) return;
         const part = files.slice(i, i + 64), stats = await Promise.all(part.map(file => stat(file, { bigint: true }).catch(() => null)));
@@ -61,7 +61,7 @@ const DocumentReading = ((io, os, { AsyncResource }) => {
         batch.push(item); bytes += item.size;
       }
       if (job.source + batch[0].size > SOURCE_BYTES) return 'enough';
-      const before = load(), got = await host.read(batch.map(item => item.file), alone ? ALONE_SECONDS : BATCH_SECONDS, signal, folder);
+      const before = load(), got = await host.read(batch.map(item => item.file), alone ? ALONE_SECONDS : BATCH_SECONDS, signal, folder, job);
       if (got.noReader) return 'no reader';
       const again = []; let came = 0;
       for (const item of batch) {
@@ -130,19 +130,21 @@ const DocumentReading = ((io, os, { AsyncResource }) => {
   const AT_WORK = ['turns', 'agentRuns', 'scheduler', 'steward', 'consumers', 'internalMcp'];
   const quiet = () => { const { phase, busy } = WorkDataMaintenanceHooks.status(); return phase === 'open' && WorkDataMaintenanceHooks.accepting() && !AT_WORK.some(kind => busy[kind] > 0) && ServerOwnership.Hooks.dataMoves?.() !== true; };
   // The folder, if the thread may read it: asked like a search asks it, with the settings, the model and the folder of the thread as they are now.
-  async function allowed({ root, sessionId }) {
-    const head = await readSessionRouteHead(sessionId); if (!head) return null;
+  async function allowed(job) {
+    const { root, sessionId } = job, head = await readSessionRouteHead(sessionId); if (!head) return null;
+    job.cwd = head.cwd;
     const guard = await guardFileToolPath(root, { session: { id: sessionId, cwd: head.cwd, kind: head.kind }, sessionId, config: configForSessionEngineRoute(await readConfig(), head) }, { tool: 'file_search', write: false });
     if (!guard.ok || guard.own) return null;
     const folder = guardedWalkRoot(root, guard); return (await io.stat(folder).catch(() => null))?.isDirectory() ? folder : null;
   }
   const sealed = () => { try { return PrivacyGateway.protectedNow({}); } catch { return true; } };
   const open = async (files, folder) => (await withoutSensitivePaths(files.map(file => ({ path: file })), folder)).map(row => row.path);
-  async function read(files, seconds, signal, folder) {
+  // Programs are looked up as in a call of the thread itself: a python.exe or rg.exe in its folder is not started (00c).
+  async function read(files, seconds, signal, folder, job) {
     const ids = await sensitiveFileIdentities(), kept = new Set(await open(files, folder));
     // Asked in the same moment as the reading begins: protection that is switched on later throws away what still comes (11c generation).
     if (signal.aborted || sealed()) return new Map();
-    const got = await FileVisualIo.documentTexts([...kept], path.join(externalRoot(), 'resources', 'native-file-read.py'), signal, seconds, undefined, ids.size ? st => isSensitiveHardlinkStat(st, ids) : null, true);
+    const got = await inWorkFolder(job?.cwd, () => FileVisualIo.documentTexts([...kept], path.join(externalRoot(), 'resources', 'native-file-read.py'), signal, seconds, undefined, ids.size ? st => isSensitiveHardlinkStat(st, ids) : null, true));
     for (const file of files) if (!kept.has(file) || got.get(file)?.refused) got.set(file, { gone: true });
     return got;
   }
@@ -156,7 +158,7 @@ const DocumentReading = ((io, os, { AsyncResource }) => {
     return null;
   }
   const host = { quiet, allowed, read, lastSearch, sealed, full: () => !FileVisualIo.roomAhead(), log: logEvent,
-    list: async (asked, folder, signal) => open(await searchedDocuments(folder, asked, signal), folder) };
+    list: async (asked, folder, signal, job) => open(await inWorkFolder(job?.cwd, () => searchedDocuments(folder, asked, signal)), folder) };
   const start = (more = {}) => { const { want, opened, stop, state } = create({ ...host, ...more }); Object.assign(DocumentReadingHooks, { want, opened, stop, state }); };
   Object.assign(DocumentReadingHooks, { start });   // 13 calls it when the server listens; a program that is no server reads nothing ahead
   return Object.freeze({ create, host });

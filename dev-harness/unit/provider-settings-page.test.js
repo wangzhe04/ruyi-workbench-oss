@@ -1,0 +1,277 @@
+'use strict';
+// Settings, service providers and web search, as somebody uses them. The real page module runs in the elements of
+// index.html (lib/page-dom.js), and the server's own rule decides whether a masked key may be saved.
+require('../lib/self-isolate-home.js');
+const { test, before, beforeEach } = require('node:test');
+const assert = require('node:assert/strict');
+const { loadServerInternals } = require('../lib/server-internals');
+const { maskedSecretConflicts } = loadServerInternals(['maskedSecretConflicts']);
+const { openPage } = require('../lib/page-dom');
+
+const page = openPage(), { document } = page, node = id => document.getElementById(id);
+const provider = (id, more = {}) => ({ id, label: id, type: 'openai-compat', baseUrl: `https://${id}.example/v1`, apiKey: '••••' + id.slice(-4), model: 'm1', models: [{ id: 'm1', label: 'm1' }], ...more });
+let state, domain, t, answers;
+before(async () => {
+  page.fromIndex();
+  ({ state } = await page.load('state.js'));
+  state.config = { providers: [], workspaces: [] };
+  const i18n = await page.load('i18n.js');
+  await i18n.setLocale('zh-CN');
+  t = i18n.t;
+  domain = (await page.load('provider-settings.js')).createProviderSettingsDomain({ buildEmptyState: () => page.document.createElement('div') });
+  node('cfgSearchType').onchange = domain.updateSearchBackendVisibility;   // app.js
+});
+beforeEach(() => {
+  answers = {};
+  page.calls.length = 0;
+  page.api = (url, { body, method }) => {
+    if (url === '/api/provider/test') return new Promise(resolve => { answers[body.provider.id] = resolve; });
+    if (url.startsWith('/api/status')) return { ok: true, config: state.config, health: [] };
+    if (url !== '/api/config' || method !== 'POST') return { ok: true };
+    if (maskedSecretConflicts(body, state.config).length) return Response.json({ ok: false, error: { code: 'config.masked_secret_vector_changed', params: {}, message: 'enter the key again' } }, { status: 409 });
+    return { ok: true, config: { ...state.config, ...structuredClone(body) } };
+  };
+});
+function open(config) {
+  document.activeElement = document.body;
+  state.config = { workspaces: [], providers: [], ...config };
+  state.status = { config: state.config, health: [] };
+  Object.assign(state, { providersDraft: undefined, providersDraftSeeded: false, providersDraftDirty: false });
+  domain.fillSettings();
+}
+
+const search = () => state.config.searchBackend, hidden = id => node(id).classList.contains('hidden');
+async function choose(type) { page.choose(node('cfgSearchType'), type); await page.wait(20); }
+for (const type of ['none', 'builtin', 'searxng', 'custom']) test(`a saved search key does not stand in the way of "${type}"`, async () => {
+  open({ searchBackend: { type: 'tavily', baseUrl: '', apiKey: '••••1234' } });
+  await choose(type);
+  assert.deepEqual([search().type, search().apiKey, hidden('cfgSearchApiKeyRow')], [type, '', true]);
+  // Back again: the box is there and empty, as the saved key is, and a new key is taken.
+  await choose('tavily');
+  assert.deepEqual([search().type, node('cfgSearchApiKey').value, hidden('cfgSearchApiKeyRow')], ['tavily', '', false]);
+  page.choose(node('cfgSearchApiKey'), 'tvly-new');
+  await page.wait(20);
+  assert.equal(search().apiKey, 'tvly-new');
+});
+test('between two services with a key the old key is still not passed on, and the box to enter one is there', async () => {
+  open({ searchBackend: { type: 'tavily', baseUrl: '', apiKey: '••••1234' } });
+  await choose('brave');
+  assert.deepEqual([search().type, search().apiKey, hidden('cfgSearchApiKeyRow')], ['tavily', '••••1234', false]);
+  page.choose(node('cfgSearchApiKey'), 'brave-key');
+  await page.wait(20);
+  assert.deepEqual([search().type, search().apiKey], ['brave', 'brave-key']);
+});
+test('a save that fails leaves the saved key alone', async () => {
+  open({ searchBackend: { type: 'tavily', baseUrl: '', apiKey: '••••1234' } });
+  const { api } = page;
+  page.api = () => Response.json({ ok: false, error: 'disk full' }, { status: 500 });
+  await choose('none');
+  page.api = api;
+  await choose('tavily');
+  assert.deepEqual([search().type, search().apiKey], ['tavily', '••••1234']);
+});
+
+const cards = () => node('providersList').children;
+const check = index => page.button(t('provider.testConnection'), cards()[index]).click();
+const line = index => cards()[index].querySelector('.prov-status');
+test('an answer of one connection test leaves the other cards alone: the key being typed and the result of the other test', async () => {
+  open({ providers: [provider('alpha'), provider('beta'), provider('gamma')] });
+  check(1);
+  check(0);
+  await page.wait();
+  const key = cards()[2].querySelector('.prov-key-wrap input');
+  key.focus();
+  page.type(key, 'sk-hal');
+  answers.beta({ ok: false, error: 'the key was refused' });
+  await page.wait(20);
+  answers.alpha({ ok: true, models: [{ id: 'm1' }, { id: 'm2' }] });
+  await page.wait(20);
+  assert.deepEqual([key.isConnected, document.activeElement === key, state.providersDraft[2].apiKey], [true, true, 'sk-hal']);
+  assert.match(line(1).textContent, /^✗ ./);
+  assert.ok(line(1).classList.contains('bad') && line(0).classList.contains('good'), line(0).textContent);
+  // What the test found is on its card without a new drawing.
+  assert.deepEqual([cards()[0].querySelector('textarea').value, cards()[0].querySelector('.prov-modct').textContent], ['m1\nm2', t('provider.modelCount.other', { count: 2 })]);
+  assert.equal(page.button(t('provider.testConnection'), cards()[0]).disabled, false);
+});
+test('a failed test is shown on the card of its provider, also when the cards were drawn again meanwhile', async () => {
+  open({ providers: [provider('alpha'), provider('beta')] });
+  check(1);
+  await page.wait();
+  page.button(t('common.delete'), cards()[0]).click();
+  answers.beta({ ok: false, error: 'the key was refused' });
+  await page.wait(20);
+  assert.equal(cards().length, 1);
+  assert.match(line(0).textContent, /^✗ ./);
+});
+
+// A person in the manual list: the browser says "focus" again when its window comes back, and "change" before "blur" on leaving.
+const ids = models => models.map(model => model.id);
+const enter = list => { list.focus(); page.fire(list, 'focus', { bubbles: false }); };
+const lookAway = list => { page.fire(list, 'blur', { bubbles: false }); page.fire(list, 'focus', { bubbles: false }); };
+const leave = list => { list.blur(); page.fire(list, 'change'); page.fire(list, 'blur', { bubbles: false }); };
+for (const [id, name, before, after] of [['delta', 'before the first letter', 'm1', 'm1\nmy-model'], ['epsilon', 'in the middle of a name', 'm1\nmy-', 'm1\nmy-model']]) {
+  test(`models that a test finds while somebody is in the manual list are kept: the answer comes ${name}`, async () => {
+    open({ providers: [provider(id)] });
+    check(0);
+    await page.wait();
+    const list = cards()[0].querySelector('textarea');
+    enter(list);
+    if (before !== list.value) page.type(list, before);
+    answers[id]({ ok: true, models: [{ id: 'm1' }, { id: 'm2' }, { id: 'm3' }] });
+    await page.wait(20);
+    assert.ok(line(0).classList.contains('good'));
+    assert.deepEqual([list.value, document.activeElement === list], [before, true], 'nothing changes under the cursor');
+    lookAway(list);
+    page.type(list, after);
+    leave(list);
+    const [draft] = state.providersDraft;
+    assert.deepEqual([ids(draft.models).sort(), draft.hiddenModels], [['m1', 'm2', 'm3', 'my-model'], undefined]);
+    assert.deepEqual(list.value.split('\n').sort(), ids(draft.models).sort(), 'the box shows what will be saved');
+    assert.equal(cards()[0].querySelector('.prov-modct').textContent, t('provider.modelCount.other', { count: 4 }));
+    // What the person takes out himself still goes away and stays away.
+    enter(list);
+    page.type(list, 'm1\nmy-model');
+    leave(list);
+    assert.deepEqual([ids(draft.models), draft.hiddenModels], [['m1', 'my-model'], ['m2', 'm3']]);
+  });
+}
+test('models that come in from elsewhere while somebody is in the manual list are not taken for removed ones', async () => {
+  open({ providers: [provider('zeta')] });
+  const list = cards()[0].querySelector('textarea'), { publishProviderModels } = await page.load('model-catalog.js');
+  enter(list);
+  publishProviderModels(state.config.providers[0], [{ id: 'm2' }], state.providersDraft);
+  lookAway(list);
+  page.type(list, 'm1\nmy-model');
+  leave(list);
+  assert.equal(state.providersDraft[0].hiddenModels, undefined);
+});
+
+test('taking away the price of a model can be saved', async () => {
+  open({ providers: [provider('alpha', { pricing: { currency: 'CNY', inputPerM: 1, models: [{ model: 'm1', inputPerM: 9 }] } })] });
+  assert.equal(node('saveConfigBtn').disabled, true);
+  cards()[0].querySelector('.prov-model-price-remove').click();
+  assert.deepEqual([node('saveConfigBtn').disabled, state.providersDraft[0].pricing.models], [false, undefined]);
+  await domain.saveSettings();
+  assert.equal(state.config.providers[0].pricing.models, undefined);
+});
+
+// Two windows. Lists and maps go to the server whole, and this window has been open for a while: `elsewhere` is what another window saved.
+const folder = (path, more = {}) => ({ path, read: true, write: true, execute: true, ...more });
+const ways = rows => rows.map(row => [row.path, row.write]);
+function twoWindows(config, elsewhere) {
+  open(structuredClone(config));
+  const saved = { ...structuredClone(config), ...elsewhere }, sent = [];
+  page.api = (url, { body, method }) => {
+    if (url === '/api/config' && method === 'POST') { sent.push(body); Object.assign(saved, structuredClone(body)); }
+    return { ok: true, config: structuredClone(saved), health: [] };
+  };
+  return { saved, sent };
+}
+const A = folder('C:\\work\\A'), B = folder('C:\\work\\B'), C = folder('C:\\work\\C');
+
+test('choosing a folder keeps the rights and the folders as another window left them', async () => {
+  const { saved } = twoWindows({ workspaces: [A, B, C], defaultWorkspace: A.path }, { workspaces: [A, folder(B.path, { write: false, note: 'contracts' }), folder('D:\\new', { write: false })] });
+  const workspace = (await page.load('workspace-preferences.js')).createWorkspacePreferencesDomain({ saveConfigPartial: domain.saveConfigPartial });
+  state.currentSession = { id: 's1' };
+  assert.equal((await workspace.setWorkspace('E:\\mine')).ok, true);
+  state.currentSession = null;
+  assert.deepEqual(ways(saved.workspaces), [[A.path, true], [B.path, false], ['D:\\new', false], ['E:\\mine', true]], 'B stays read-only, C stays away, D stays');
+  assert.deepEqual([saved.workspaces[1].note, saved.defaultWorkspace], ['contracts', A.path]);
+  // As the default folder it stands first, and nothing else moves.
+  state.config = { ...state.config, workspaces: [A, B, C] };
+  await workspace.setWorkspace('F:\\first', { alsoDefault: true });
+  assert.deepEqual([ways(saved.workspaces).map(row => row[0]), saved.workspaces[2].write, saved.defaultWorkspace], [['F:\\first', A.path, B.path, 'D:\\new', 'E:\\mine'], false, 'F:\\first']);
+});
+test('one box, one move and one removal in the list of folders change only that', async () => {
+  const theirs = { workspaces: [A, folder(B.path, { write: false }), folder('D:\\new', { write: false })] };
+  const rows = () => node('workspacePermList').children, box = (row, at) => rows()[row].querySelectorAll('input')[at];
+  let { saved } = twoWindows({ workspaces: [A, B], defaultWorkspace: A.path }, structuredClone(theirs));
+  box(0, 2).checked = false; page.fire(box(0, 2), 'change'); await page.wait(20);
+  assert.deepEqual(saved.workspaces.map(row => [row.path, row.write, row.execute]), [[A.path, true, false], [B.path, false, true], ['D:\\new', false, true]]);
+  ({ saved } = twoWindows({ workspaces: [A, B], defaultWorkspace: A.path }, structuredClone(theirs)));
+  rows()[1].querySelectorAll('button')[0].click(); await page.wait(20);
+  assert.deepEqual([ways(saved.workspaces), saved.defaultWorkspace], [[[B.path, false], [A.path, true], ['D:\\new', false]], B.path]);
+  ({ saved } = twoWindows({ workspaces: [A, B], defaultWorkspace: A.path }, structuredClone(theirs)));
+  rows()[0].querySelectorAll('button')[2].click(); await page.wait(20);
+  assert.deepEqual([ways(saved.workspaces), saved.defaultWorkspace], [[[B.path, false], ['D:\\new', false]], B.path]);
+});
+test('a rule for a tool: one more or one less, and what another window took back stays taken back', async () => {
+  let { saved } = twoWindows({ toolAllowRules: { file_write: 'allow', file_edit: 'allow' } }, { toolAllowRules: { file_edit: 'allow', web_fetch: 'allow' } });
+  await domain.saveConfigPartial({ toolAllowRules: { ...state.config.toolAllowRules, file_copy: 'allow' } });   // interaction-prompts.js, "always allow"
+  assert.deepEqual(saved.toolAllowRules, { file_edit: 'allow', web_fetch: 'allow', file_copy: 'allow' });
+  ({ saved } = twoWindows({ toolAllowRules: { file_write: 'allow', file_edit: 'allow' } }, { toolAllowRules: { file_edit: 'allow', web_fetch: 'allow' } }));
+  page.button(t('settings.catalog.allowRules.revoke'), document).click(); await page.wait(20);   // the first one: file_edit
+  assert.deepEqual(saved.toolAllowRules, { web_fetch: 'allow' });
+  ({ saved } = twoWindows({ bridgedToolTiers: { a: 'read', b: 'read' } }, { bridgedToolTiers: { a: 'exec' } }));
+  await domain.saveConfigPartial({ bridgedToolTiers: { a: 'read', b: 'read', c: 'edit' } });
+  assert.deepEqual(saved.bridgedToolTiers, { a: 'exec', c: 'edit' });
+});
+test('a folder that was removed elsewhere and is chosen as the default one here is the default one', async () => {
+  const { saved } = twoWindows({ workspaces: [A, B, C], defaultWorkspace: A.path }, { workspaces: [A, B] });
+  const workspace = (await page.load('workspace-preferences.js')).createWorkspacePreferencesDomain({ saveConfigPartial: domain.saveConfigPartial });
+  assert.equal((await workspace.setWorkspace(C.path, { alsoDefault: true })).ok, true);
+  assert.deepEqual([saved.workspaces.map(row => row.path), saved.defaultWorkspace], [[C.path, A.path, B.path], C.path]);
+});
+test('a default folder that another window chose stays the default one when two others change places here', async () => {
+  const { saved } = twoWindows({ workspaces: [A, B, C], defaultWorkspace: A.path }, { workspaces: [folder('D:\\new'), A, B, C], defaultWorkspace: 'D:\\new' });
+  node('workspacePermList').children[2].querySelectorAll('button')[0].click(); await page.wait(20);
+  assert.deepEqual([saved.workspaces.map(row => row.path), saved.defaultWorkspace], [['D:\\new', A.path, C.path, B.path], 'D:\\new']);
+});
+test('another setting is saved first: the lists on the screen are the new ones, and so is what the next click changes', async () => {
+  const mine = () => ({ workspaces: [A, B], defaultWorkspace: A.path, outputStyle: 'detailed', toolAllowRules: { file_write: 'allow', file_edit: 'allow' }, bridgedToolTiers: { a: 'read', b: 'read' } });
+  const theirs = () => ({ workspaces: [A, folder(B.path, { write: false }), folder('D:\\new')], toolAllowRules: { file_edit: 'allow' }, bridgedToolTiers: { a: 'exec', b: 'read' } });
+  const { saved } = twoWindows(mine(), theirs());
+  page.choose(node('cfgOutputStyle'), 'concise'); await page.wait(20);
+  const rows = node('workspacePermList').children;
+  assert.deepEqual([rows.length, rows[1].querySelectorAll('input')[1].checked], [3, false]);
+  rows[0].querySelectorAll('input')[2].checked = false; page.fire(rows[0].querySelectorAll('input')[2], 'change'); await page.wait(20);
+  assert.deepEqual(saved.workspaces.map(row => [row.path, row.write, row.execute]), [[A.path, true, false], [B.path, false, true], ['D:\\new', true, true]]);
+  page.button(t('settings.catalog.allowRules.revoke'), document).click(); await page.wait(20);
+  assert.deepEqual(saved.toolAllowRules, {});
+  // While a name is being typed into the box of the tiers, that list is not drawn anew. The change goes by the list on the screen.
+  const later = twoWindows(mine(), theirs()).saved, box = document.querySelector('.setcat-tier-name');
+  box.focus(); page.choose(node('cfgOutputStyle'), 'concise'); box.focus(); await page.wait(20);
+  box.value = 'c'; page.button(t('settings.catalog.tierMap.add'), document).click(); await page.wait(20);
+  assert.deepEqual(later.bridgedToolTiers, { a: 'exec', b: 'read', c: 'read' });
+});
+test('without an answer about the newest settings the list at hand is sent, as before', async () => {
+  const { sent } = twoWindows({ workspaces: [A, B], defaultWorkspace: A.path }, {});
+  const { api } = page;
+  page.api = (url, options) => (url.startsWith('/api/status') ? Response.json({ ok: false }, { status: 500 }) : api(url, options));
+  await domain.saveConfigPartial({ workspaces: [B, folder(A.path, { write: false })], defaultWorkspace: B.path });
+  assert.deepEqual([ways(sent[0].workspaces), sent[0].defaultWorkspace], [[[B.path, true], [A.path, false]], B.path]);
+});
+
+test('importing a folder over a connector that is there shows both commands and asks; no means nothing is sent again', async () => {
+  const asked = { id: 'crm', label: 'CRM\n\nReplace nothing', now: { command: 'node old.js', folder: 'C:\\old' }, next: { command: './new.exe\u202e', folder: 'D:\\new' }, sameStart: false, sets: ['MODE'], goes: ['REGION'], lost: ['API_TOKEN'], confirm: 'c1' }, sent = [];
+  page.api = (url, { body }) => {
+    if (url === '/api/pick-folder') return { ok: true, path: 'D:\\new' };
+    if (url !== '/api/mcp/import-folder') return { ok: true, config: state.config, health: [] };
+    sent.push(body.confirm);
+    return body.confirm === 'c2' ? { ok: true, updated: true, server: { id: 'crm', label: 'CRM' } } : Response.json({ ok: false, error: { code: 'mcp.id_exists', params: { ...asked, confirm: body.confirm ? 'c2' : 'c1' }, message: 'there already' } }, { status: 409 });
+  };
+  open({});
+  page.questions.length = 0; page.answer = false;
+  await domain.importMcpFromFolder();
+  assert.deepEqual([sent, page.questions.length], [[undefined], 1]);
+  const text = page.questions[0];
+  for (const part of ['CRM ⏎ Replace nothing', 'node old.js', 'C:\\old', './new.exe⟨U+202E⟩', 'D:\\new', t('mcp.replace.now'), t('mcp.replace.sets', { p1: 'MODE' }), t('mcp.replace.goes', { p1: 'REGION' }), t('mcp.replace.lost', { p1: 'API_TOKEN' }), t('mcp.replace.keeps')]) assert.ok(text.includes(part), part);
+  Object.assign(asked, { sameStart: true, lost: [], goes: [], sets: Array.from({ length: 700 }, (_, i) => 'VAR_' + i) }); await domain.importMcpFromFolder();
+  assert.ok(page.questions[1].includes('VAR_19 …[+680]') && !page.questions[1].includes('VAR_20'));
+  assert.deepEqual([t('mcp.replace.sameStart'), t('mcp.replace.now'), t('mcp.replace.lost', { p1: '' })].map(part => page.questions[1].includes(part)), [true, false, false]);
+  sent.length = 0; page.questions.length = 0; page.answer = true;
+  await domain.importMcpFromFolder();
+  assert.deepEqual([sent, page.questions.length], [[undefined, 'c1', 'c2'], 2], 'something changed meanwhile: the server asks once more');
+});
+
+test('a connector that Claude Code keeps on its own: said after "off" and after "remove"', async () => {
+  const { createSettingsOperationsDomain } = await page.load('settings-operations.js'), ops = createSettingsOperationsDomain();
+  node('mcpConsumersPanel')?.remove();   // a list of its own, not part of this
+  let keeps = 'entry';
+  page.api = () => ({ ok: true, connectors: [{ id: 'crm', label: 'crm', source: 'config', enabled: true, commandOrUrl: 'node' }], ...(keeps ? { claudeKeeps: keeps } : {}) });
+  const tray = node('toastTray'), press = async key => { tray.replaceChildren(); page.button(t(key), node('mcpConnList')).click(); await page.wait(20); return tray.textContent; };
+  await ops.refreshMcpOps(false);
+  for (const key of ['settings.mcp.action.disable', 'settings.mcp.action.remove']) assert.ok((await press(key)).includes(t('settings.mcp.claudeKeeps', { p1: 'crm' })), key);
+  keeps = 'values'; assert.ok((await press('settings.mcp.action.disable')).includes(t('settings.mcp.claudeKeepsValues', { p1: 'crm' })));
+  keeps = ''; assert.equal((await press('settings.mcp.action.disable')).includes('Claude Code'), false);
+});

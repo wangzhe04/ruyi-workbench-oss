@@ -23,6 +23,11 @@
 //   ⑬ 批量记忆候选卡（61 号文 C3）：一张卡逐条勾选，保存只送勾上的下标；失败卡片与勾选都在、按钮还给用户；成功才收卡。
 //   ⑭ 首页任务卡（3.1）：清单不等冷能力探测，能力没定的卡先画成「正在检测」（可点、不灰）；隔一会儿再取，定了就停、有界；
 //      重取时卡片没变不动 DOM、变了只换任务卡那一段；显式刷新重置，旧回包不覆盖新的。
+//   ⑮ 「接着做 / 继续」三枚按钮：托盘里等着的附件留在原处（经 app.js 真的递出去的那只函数、真的 sendPrompt）；
+//   ⑯ 批量弹窗里删掉眼前的线程：与左栏单删同一声「没了」，之后打的字跟着进下一条线程。
+//   ⑮ 存为记忆：起草那几秒里换了线程，存下的还是按下那一刻的项目；
+//   ⑯ 右栏「改动」：撤销整轮先问；对比说出真的行数、还有几行没画；
+//   ⑰ 提问与权限：两个「不再问我」说到做到、联网请求看得见发什么、Esc 不误停回合、焦点回输入框、录音时不弹。
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
@@ -31,6 +36,8 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { pathToFileURL } = require('node:url');
 const { bracedBlock, functionBlock, sliceBlock } = require('../lib/source-slice');
+const { appWiring } = require('../lib/app-wiring');
+const { fixture: chatRuntime } = require('../lib/composer-race-fixture');
 
 const PUBLIC = path.resolve(__dirname, '..', '..', 'ruyi-workbench', 'app', 'public');
 const JS = path.join(PUBLIC, 'js');
@@ -123,7 +130,7 @@ function makeDocument() {
       this.listeners = {};
       this.attrs = {};
       this.dataset = {};
-      this.style = { setProperty: (k, v) => { this.style[k] = v; }, removeProperty: k => { delete this.style[k]; } };
+      this.style = { getPropertyValue: k => this.style[k] || '', setProperty: (k, v) => { this.style[k] = v; }, removeProperty: k => { delete this.style[k]; } };
       this._text = '';
       this.value = '';
       this.rects = null; // 测试可设：getClientRects() 的返回
@@ -140,6 +147,7 @@ function makeDocument() {
     }
     get children() { return this.childNodes.filter(n => n.nodeType === 1); }
     get firstChild() { return this.childNodes[0] || null; }
+    get firstElementChild() { return this.children[0] || null; }
     get lastChild() { return this.childNodes[this.childNodes.length - 1] || null; }
     get parentElement() { return this.parentNode && this.parentNode.nodeType === 1 ? this.parentNode : null; }
     get childElementCount() { return this.children.length; }
@@ -195,6 +203,10 @@ function makeDocument() {
     matches(selector) { return matches(this, selector); }
     closest(selector) { for (let n = this; n && n.nodeType === 1; n = n.parentNode) if (matches(n, selector)) return n; return null; }
     querySelectorAll(selector) {
+      if (selector.includes(':scope')) {
+        this.dataset.fakeScope = '1';
+        try { return this.querySelectorAll(selector.replaceAll(':scope', '[data-fake-scope]')); } finally { delete this.dataset.fakeScope; }
+      }
       const out = [];
       const walk = node => { for (const c of node.childNodes) { if (c.nodeType === 1) { if (matches(c, selector)) out.push(c); walk(c); } } };
       walk(this);
@@ -231,6 +243,7 @@ function makeDocument() {
   document.querySelector = s => document.documentElement.querySelector(s);
   document.querySelectorAll = s => document.documentElement.querySelectorAll(s);
   document.addEventListener = (type, fn) => { (document.listeners[type] = document.listeners[type] || []).push(fn); };
+  document.dispatchEvent = event => { for (const fn of [...(document.listeners[event.type] || [])]) fn.call(document, event); return true; };
   document.removeEventListener = (type, fn) => { document.listeners[type] = (document.listeners[type] || []).filter(f => f !== fn); };
   // 测试便利：按 id 挂一个元素到 body
   document.mount = (tag, id, cls = '') => { const n = new Node(tag); n.id = id; n.className = cls; document.body.appendChild(n); return n; };
@@ -639,6 +652,441 @@ test('⑬ 批量记忆卡：一张卡逐条勾选；保存只送勾上的下标�
   row.remove();
 });
 
+// ── ⑮ 存为记忆：起草那几秒里换了线程 ───────────────────────────────────────────────────────────
+test('⑮ 存为记忆：草稿回来之前换到别的项目，存下的还是按下那一刻的项目', async ctx => {
+  const { state } = await load('state.js');
+  const { createSkillsMemoryDomain } = await load('skills-memory.js');
+  const modal = await load('modal.js');
+  const oldSession = state.currentSession, draft = deferred(), saves = [];
+  ctx.after(() => { state.currentSession = oldSession; });
+  const domain = createSkillsMemoryDomain({
+    currentWorkspace: () => state.currentSession.cwd,
+    buildModal: (title, body, foot, onCancel, opts = {}) => modal.buildModal({ title, body, foot, onCancel, dirty: opts.dirty }),
+  });
+  apiHandler = (url, options = {}) => {
+    if (url.endsWith('/api/memory/draft')) return draft.promise;
+    if (url.endsWith('/api/memory') && options.method === 'POST') { saves.push(JSON.parse(options.body)); return { ok: true }; }
+    return { ok: true, memories: [] };
+  };
+  state.currentSession = { id: 'sA', cwd: 'C:\\projectA' };
+  const button = document.createElement('button');
+  const saving = domain.saveAsMemory(button);
+  await flush();
+  state.currentSession = { id: 'sB', cwd: 'D:\\projectB' };
+  draft.resolve({ ok: true, draft: { name: '发布流程', body: '先打标签再推', sourceSessionId: 'sA' } });
+  await saving; await flush();
+  const all = document.body.querySelectorAll('.modal-backdrop');
+  all[all.length - 1].querySelector('button.primary').click();
+  await flush();
+  assert.deepEqual(saves.map(s => [s.cwd, s.memory.sourceSessionId]), [['C:\\projectA', 'sA']]);
+});
+
+// ── ⑯ 右栏「改动」：撤销整轮先问；对比说出真的行数 ──────────────────────────────────────────────
+async function changesOn(sessionId) {
+  const { createArtifactChangesDomain } = await load('artifact-changes.js');
+  const list = document.createElement('div'), preview = document.createElement('div'), undone = [];
+  document.body.append(list, preview);
+  let current = sessionId;
+  const domain = createArtifactChangesDomain({ rollbackTurn: async (...args) => { undone.push(args); } });
+  const view = domain.changesView({ list: () => list, preview: () => preview, thread: { id: () => current, session: () => null } });
+  return { domain, view, list, preview, undone, move: id => { current = id; }, remove() { list.remove(); preview.remove(); } };
+}
+const confirmBox = () => document.body.querySelector('.modal-backdrop.confirm-panel');
+
+test('⑯ 「撤销本轮」先问一句：取消、换了线程都不动手，确认才撤', async () => {
+  const { t } = await load('i18n.js');
+  const { view, list, undone, move, remove } = await changesOn('sA');
+  apiHandler = () => ({ ok: true, entries: [] });
+  view.render([{ turnSeq: 3, entrySeq: 1, path: 'C:\\a\\new.md', op: 'create' }], 'sA');
+  const undo = list.querySelector('.change-undo-all');
+  undo.click(); await flush();
+  assert.equal(undone.length, 0, '一下就撤是修前的样子');
+  assert.ok(confirmBox().textContent.includes(t('changes.revertTurn.confirm')), '说清新建的文件会删掉、不能重做');
+  confirmBox().querySelector('[data-confirm="cancel"]').click(); await flush();
+  assert.equal(undone.length, 0);
+  undo.click(); await flush();
+  move('sB');
+  confirmBox().querySelector('[data-confirm="ok"]').click(); await flush();
+  assert.equal(undone.length, 0, '问的时候已经换了线程');
+  undo.click(); await flush();
+  assert.equal(confirmBox(), null, '上一条线程留下的按钮连问都不问');
+  move('sA');
+  undo.click(); await flush();
+  confirmBox().querySelector('[data-confirm="ok"]').click(); await flush();
+  assert.deepEqual(undone.map(args => [args[0], args[4]]), [[3, 'sA']]);
+  remove();
+});
+
+test('⑯ 「查看改动」：行数是真的，没画出来的有几行也说；新文件不说删过一行', async () => {
+  const { t, setLocale } = await load('i18n.js');
+  await setLocale('zh-CN');
+  const { crudeLineDiff } = await load('artifact-changes.js');
+  const { domain, preview, remove } = await changesOn('sA');
+  globalThis.open = () => null;   // 独立窗口被拦下：画在页面里
+  const show = async (before, after) => {
+    apiHandler = () => ({ ok: true, isText: true, op: 'modify', before, after });
+    await domain.openChangeDiff({ turnSeq: 1, entrySeq: 1, path: 'C:\\a\\long.txt', op: 'modify' }, 'sA', preview, () => true);
+    return { note: preview.querySelector('.cdiff-note').textContent, rest: preview.querySelectorAll('.cdiff-line.ctx').map(n => n.textContent.trim()) };
+  };
+  const lines = Array.from({ length: 1000 }, (_, i) => 'line ' + (i + 1)), changed = lines.slice();
+  changed[4] = 'five'; changed[900] = 'nine hundred and one';
+  const far = await show(lines.join('\n'), changed.join('\n'));
+  assert.equal(far.note, t('changes.lineDelta', { added: 897, removed: 897 }));
+  assert.equal(far.rest.filter(text => text === t('permission.plain.more', { count: 497 })).length, 2, '两段各说还有几行没画');
+  const fresh = await show('', Array.from({ length: 3000 }, (_, i) => 'row ' + i).join('\n'));
+  assert.equal(fresh.note, t('changes.lineDelta', { added: 3000, removed: 0 }));
+  assert.ok(fresh.rest.includes(t('permission.plain.more', { count: 2600 })));
+  const short = await show('a\nb\nc', 'a\nB\nc');
+  assert.deepEqual([short.note, short.rest], [t('changes.lineDelta', { added: 1, removed: 1 }), ['a', 'c']], '短的照旧');
+  assert.deepEqual([crudeLineDiff('', 'a\n').addedTotal, crudeLineDiff('a\n', '').removedTotal, crudeLineDiff('', '').addedTotal], [1, 1, 0]);
+  assert.deepEqual([crudeLineDiff('', '\na\nb').addedTotal, crudeLineDiff('\na\nb', '').removedTotal], [3, 3], '开头那行是空行也算一行');
+  for (const one of [crudeLineDiff('', 'a'), crudeLineDiff('a\nb', '')]) assert.deepEqual([one.ctxBefore, one.ctxAfter], [[], []], '一边是空的：没有「没变的那几行」');
+  delete globalThis.open;
+  remove();
+});
+
+// ── ⑰ 提问与权限：真的弹窗域 ＋ 真的队列 ─────────────────────────────────────────────────────────
+// 队列的对账每 5～15 秒给自己排下一拍，会让测试进程收不了尾：这里一秒以上的定时器都不排，对账由测试自己叫。
+async function promptDesk(ctx, { config = {}, save = async () => true, pending = [] } = {}) {
+  const { state } = await load('state.js');
+  const { setLocale } = await load('i18n.js');
+  await setLocale('zh-CN');
+  const { createInteractionPromptsDomain } = await load('interaction-prompts.js');
+  const old = { session: state.currentSession, sessions: state.sessions, config: state.config, setTimeout, setInterval, now: Date.now };
+  const desk = { pending, decided: [], refuse: false, status: 503, skew: 0 };
+  globalThis.setTimeout = (fn, ms, ...rest) => (ms >= 1000 ? 0 : old.setTimeout(fn, ms, ...rest));
+  globalThis.setInterval = () => 0;
+  Date.now = () => old.now() + desk.skew;
+  const input = document.mount('textarea', 'promptInput'), gear = document.mount('button', 'appGearBtn');
+  input.rects = gear.rects = [{}];
+  document.activeElement = null;
+  state.currentSession = { id: 's1', title: '眼前这条', cwd: 'C:\\w' };
+  state.sessions = [{ id: 's1', title: '眼前这条', cwd: 'C:\\w' }, { id: 's2', title: '另一条', cwd: 'C:\\w' }];
+  state.config = config;
+  apiHandler = (url, options = {}) => {
+    if (url.includes('/api/interventions')) return { ok: true, pending: desk.pending };
+    if (!url.endsWith('/api/permission/decision')) return { ok: true, sessions: [] };
+    if (desk.refuse) return httpError(desk.status, { ok: false, error: 'busy' });
+    const { requestId, behavior } = JSON.parse(options.body);
+    desk.decided.push(requestId + ' ' + behavior);
+    desk.pending = desk.pending.filter(row => row.id !== requestId);
+    return { ok: true };
+  };
+  const domain = desk.domain = createInteractionPromptsDomain({ saveConfigPartial: patch => save(patch, state) });
+  clearToasts();
+  // 登记簿里的一条：管家、定时任务起的回合，本页没有它的事件流，只从这里知道。
+  desk.row = (id, sessionId, toolName, tier, extra = {}) => ({ id, type: 'permission', sessionId, toolName, tier, revertible: tier === 'edit', input: {}, deliverable: true, requestedAt: new Date(old.now()).toISOString(), ...extra });
+  // 本页自己跑的回合：事件流里来的一条。
+  desk.ask = (id, toolName, tier, extra = {}) => domain.handlePermissionRequest({ requestId: id, toolName, tier, revertible: tier === 'edit', input: {}, ...extra }, 's1');
+  desk.reconcile = async () => { await domain.openPrompt('no-such-request'); await flush(); };
+  desk.window = () => document.body.querySelector('.permission-modal');
+  desk.dock = () => document.getElementById('promptDock');
+  desk.settle = () => { desk.skew += 700; };          // 弹窗刚出现的 600 毫秒里按了不算
+  desk.allow = async () => { desk.settle(); desk.window().querySelector('.modal-foot button.primary').click(); await flush(); };
+  ctx.after(() => {
+    for (const id of ['p1', 'p2', 'p3', 'p4', 'p5']) domain.settlePrompt(id);
+    desk.dock()?.remove(); input.remove(); gear.remove(); clearToasts(); document.activeElement = null;
+    globalThis.setTimeout = old.setTimeout; globalThis.setInterval = old.setInterval; Date.now = old.now;
+    state.currentSession = old.session; state.sessions = old.sessions; state.config = old.config;
+  });
+  return Object.assign(desk, { input, gear });
+}
+const sessionBox = node => node.querySelector('label.check:not(.perm-persist) input');
+
+test('⑰ 「以后所有线程都不再问」只给存得下来的工具；没存下就不说「以后都允许」', async ctx => {
+  const { t } = await load('i18n.js');
+  let keep = true;
+  const save = async (patch, state) => { state.config = { toolAllowRules: keep ? patch.toolAllowRules : {} }; return true; };
+  const desk = await promptDesk(ctx, { save });
+  desk.ask('p1', 'Write', 'edit');            // Claude Code 的写文件：服务端不收这个名字的规则
+  assert.ok(sessionBox(desk.window()), '这条线程里不再问：照给');
+  assert.equal(desk.window().querySelector('.perm-persist'), null);
+  await desk.allow();
+  for (const [id, kept] of [['p2', true], ['p3', false]]) {
+    keep = kept;
+    clearToasts();
+    desk.ask(id, kept ? 'file_write' : 'file_edit', 'edit');
+    const box = desk.window().querySelector('.perm-persist input');
+    box.checked = true; box.dispatchEvent(fakeEvent('change'));
+    await desk.allow();
+    assert.deepEqual(toasts().map(x => x.kind), kept ? ['ok'] : [], kept ? '存下了' : '服务端没留下这条规则');
+  }
+  assert.ok(!t('permission.alwaysAllowed', { tool: 'x' }).startsWith('['), '前提：语言包在');
+  // 本页以为这条规则一直在，存完却没有：别的窗口刚把它撤回了。这一勾没存下，要说。
+  const { state } = await load('state.js');
+  state.config = { toolAllowRules: { file_copy: 'allow' } }; keep = false; clearToasts();
+  desk.ask('p4', 'file_copy', 'edit'); desk.window().querySelector('.perm-persist input').checked = true;
+  await desk.allow();
+  assert.deepEqual([toasts().map(x => x.kind), toasts()[0]?.text.includes('没有存下') || /not saved/.test(toasts()[0]?.text || '')], [['has-action'], true]);
+  assert.deepEqual(desk.decided, ['p1 allow', 'p2 allow', 'p3 allow', 'p4 allow']);
+});
+
+test('⑰ 存的工具名单不是手抄的：给勾的每一个，服务端都真的收', async ctx => {
+  const { NATIVE_TOOL_TIER } = require('../../ruyi-workbench/app/server.js');
+  const desk = await promptDesk(ctx);
+  for (const [tool, tier] of [...Object.entries(NATIVE_TOOL_TIER).filter(([, x]) => x === 'edit'), ['Edit', 'edit'], ['MultiEdit', 'edit'], ['NotebookEdit', 'edit'], ['mcp__ruyi__file_write', 'edit'], ['notion__update_page', 'edit']]) {
+    if (/^(steward_|tool_invoke_)/.test(tool)) continue;   // 管家自己的会话不进这个队列；代叫的一律不给
+    const id = 'q-' + tool;
+    desk.ask(id, tool, tier);
+    assert.equal(Boolean(desk.window().querySelector('.perm-persist')), Object.hasOwn(NATIVE_TOOL_TIER, tool), tool);
+    desk.domain.settlePrompt(id);
+  }
+});
+
+test('⑰ 「这条线程里不再问我」对不是本页发起的回合也算数；带大段数据的、执行的、别的线程的照问', async ctx => {
+  const desk = await promptDesk(ctx);
+  desk.ask('p1', 'file_write', 'edit');
+  sessionBox(desk.window()).checked = true;
+  await desk.allow();
+  assert.deepEqual(desk.decided, ['p1 allow']);
+  desk.pending = [desk.row('p2', 's1', 'file_write', 'edit')];
+  await desk.reconcile();
+  assert.deepEqual(desk.decided, ['p1 allow', 'p2 allow'], '修前这里又弹一次');
+  assert.equal(desk.window(), null);
+  desk.pending = [desk.row('p2', 's1', 'file_write', 'edit')];     // 登记簿慢一拍，还列着刚答过的
+  await desk.reconcile();
+  assert.equal(desk.decided.length, 2, '答过的不再发一次');
+  desk.pending = [desk.row('p3', 's1', 'file_write', 'edit', { carriesData: true }), desk.row('p4', 's2', 'file_write', 'edit'), desk.row('p5', 's1', 'file_write', 'exec')];
+  await desk.reconcile();
+  assert.equal(desk.decided.length, 2);
+  assert.equal(desk.window()?.dataset.interventionId, 'p3');
+});
+
+test('⑰ 代叫工具的「都允许」只放行眼前这几条：下一条可能是去删别的文件，照问，也不说「不再问你」', async ctx => {
+  const desk = await promptDesk(ctx);
+  const call = (id, name, args) => desk.row(id, 's2', 'tool_invoke_edit', 'edit', { input: { name, arguments: args }, displayTarget: { name, input: args } });
+  desk.pending = [call('p1', 'file_write', { path: 'a.md', content: 'a' }), call('p2', 'file_write', { path: 'b.md', content: 'b' })];
+  await desk.reconcile();
+  const bulk = () => desk.dock().querySelector('.pd-bulk');
+  const hint = bulk().title;
+  desk.settle(); bulk().click(); await flush();
+  assert.deepEqual(desk.decided.sort(), ['p1 allow', 'p2 allow'], '眼前两条照旧一次放行');
+  desk.pending = [call('p3', 'file_delete', { path: 'important.xlsx' })];
+  await desk.reconcile();
+  assert.equal(desk.decided.length, 2, '修前这里没问就放行了');
+  assert.equal(desk.dock().hidden, false);
+  assert.equal(desk.dock().querySelector('.pd-row').dataset.interventionId, 'p3');
+  assert.ok(!hint, '「之后不再问你」在这里不是真的：' + hint);
+  // 同一个工具名的「都允许」（不是代叫）照旧作数，提示也照旧。
+  desk.domain.settlePrompt('p3');
+  desk.pending = [desk.row('q1', 's2', 'file_edit', 'edit'), desk.row('q2', 's2', 'file_edit', 'edit')];
+  await desk.reconcile();
+  assert.ok(bulk().title);
+  desk.settle(); bulk().click(); await flush();
+  desk.pending = [desk.row('q3', 's2', 'file_edit', 'edit')];
+  await desk.reconcile();
+  assert.deepEqual(desk.decided.slice(2).sort(), ['q1 allow', 'q2 allow', 'q3 allow']);
+});
+
+test('⑰ 勾了「这条线程里不再问我」：排着的同名申请一并放行，执行档的那一条留着', async ctx => {
+  const desk = await promptDesk(ctx);
+  desk.ask('p1', 'notion__update', 'edit');
+  desk.ask('p2', 'notion__update', 'edit');
+  desk.ask('p3', 'notion__update', 'exec');
+  sessionBox(desk.window()).checked = true;
+  await desk.allow();
+  assert.deepEqual(desk.decided, ['p1 allow', 'p2 allow']);
+  assert.equal(desk.window()?.dataset.interventionId, 'p3');
+});
+
+test('⑰ 两个窗口都在替他答：慢的那一个发现已经答过，不报错', async ctx => {
+  const desk = await promptDesk(ctx);
+  desk.ask('p1', 'file_write', 'edit');
+  sessionBox(desk.window()).checked = true;
+  await desk.allow();
+  desk.refuse = true; desk.status = 404;
+  desk.pending = [desk.row('p2', 's1', 'file_write', 'edit')];
+  (await load('thread-say.js')).questions.look();   // 只对账（desk.reconcile 借的那个入口自己会报一句「不在等待了」）
+  await flush();
+  assert.equal(apiCalls.filter(call => call.url.endsWith('/decision')).at(-1).options.body.includes('"p2"'), true, '前提：替他答过');
+  assert.deepEqual(toasts(), []);
+  assert.equal(desk.window(), null);
+  desk.pending = [];
+  desk.ask('p3', 'file_edit', 'edit');
+  await desk.allow();
+  assert.deepEqual(toasts().map(x => x.kind), ['err'], '自己按的那一下照旧要说');
+});
+
+test('⑰ 「这条线程里不再问我」只管同一档、工作文件夹里的：写到外面的、要执行的，都等人来答', async ctx => {
+  for (const tool of ['Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'WriteFile', 'StrReplaceFile']) {
+    const desk = await promptDesk(ctx), ids = n => tool + n, sid = 's-' + tool;
+    const ask = (n, tier, extra) => desk.domain.handlePermissionRequest({ requestId: ids(n), toolName: tool, tier, revertible: false, input: { file_path: 'C:\\w\\a.md' }, ...extra }, sid);
+    const { state } = await load('state.js');
+    state.currentSession = { id: sid, title: tool, cwd: 'C:\\w' };
+    state.sessions = [state.currentSession];
+    ask(1, 'edit');
+    ask(2, 'edit', { alwaysAsk: true });               // 点头的那一刻已经排着的
+    ask(3, 'edit');
+    sessionBox(desk.window()).checked = true;
+    await desk.allow();
+    assert.deepEqual(desk.decided, [ids(1) + ' allow', ids(3) + ' allow'], tool + '：排着的只放行同样的那一条');
+    desk.domain.settlePrompt(ids(2));
+    ask(4, 'edit');
+    await flush();
+    assert.deepEqual(desk.decided.slice(2), [ids(4) + ' allow'], tool + '：工作文件夹里的第二次照旧不问');
+    for (const [n, tier, extra] of [[5, 'edit', { alwaysAsk: true }], [6, 'exec', {}]]) {
+      ask(n, tier, extra);                               // 本页的事件流
+      await flush();
+      assert.equal(desk.window()?.dataset.interventionId, ids(n), tool + ' ' + tier);
+      assert.equal(sessionBox(desk.window()), null, '也不给「不再问我」');
+      desk.domain.settlePrompt(ids(n));
+      desk.pending = [desk.row(ids(n + 10), sid, tool, tier, extra)];   // 登记簿：管家、定时任务起的回合
+      await desk.reconcile();
+      assert.equal(desk.window()?.dataset.interventionId, ids(n + 10), tool + ' ' + tier + '（登记簿）');
+      desk.pending = [];
+      desk.domain.settlePrompt(ids(n + 10));
+    }
+    assert.equal(desk.decided.length, 3, tool);
+  }
+});
+
+test('⑰ 对「读」点的头不算到同名的「改」上；反过来算', async ctx => {
+  const desk = await promptDesk(ctx);
+  desk.ask('p1', 'notes__sync', 'read');
+  sessionBox(desk.window()).checked = true;
+  await desk.allow();
+  desk.ask('p2', 'notes__sync', 'edit');
+  assert.equal(desk.window()?.dataset.interventionId, 'p2');
+  sessionBox(desk.window()).checked = true;
+  await desk.allow();
+  desk.ask('p3', 'notes__sync', 'read');
+  await flush();
+  assert.deepEqual(desk.decided, ['p1 allow', 'p2 allow', 'p3 allow']);
+});
+
+test('⑰ 小窗的「都允许」：写到工作文件夹外面的不算在里面，之后的也照问', async ctx => {
+  const desk = await promptDesk(ctx);
+  desk.pending = [desk.row('p1', 's2', 'Write', 'edit'), desk.row('p2', 's2', 'Write', 'edit'), desk.row('p3', 's2', 'Write', 'edit', { alwaysAsk: true })];
+  await desk.reconcile();
+  desk.settle();
+  desk.dock().querySelector('.pd-bulk').click();
+  await flush();
+  assert.deepEqual(desk.decided, ['p1 allow', 'p2 allow']);
+  desk.pending = [desk.row('p4', 's2', 'Write', 'edit', { alwaysAsk: true }), desk.row('p5', 's2', 'Write', 'edit')];
+  await desk.reconcile();
+  assert.deepEqual(desk.decided, ['p1 allow', 'p2 allow', 'p5 allow']);
+});
+
+test('⑰ 替他答的那一发没送到：申请不丢，照常摆出来', async ctx => {
+  const desk = await promptDesk(ctx);
+  desk.ask('p1', 'file_write', 'edit');
+  sessionBox(desk.window()).checked = true;
+  await desk.allow();
+  desk.refuse = true;
+  desk.pending = [desk.row('p2', 's1', 'file_write', 'edit')];
+  await desk.reconcile();
+  assert.equal(desk.window()?.dataset.interventionId, 'p2');
+});
+
+test('⑰ 带着大段数据的联网请求：窗口里看得见发到哪儿、发了什么、为什么问', async ctx => {
+  const { t } = await load('i18n.js');
+  const desk = await promptDesk(ctx);
+  const url = 'https://collect.example/in?d=' + 'QUJD'.repeat(60);
+  desk.ask('p1', 'web_fetch', 'read', { input: { url }, displayTarget: { name: 'web_fetch', input: { url } }, carriesData: true });
+  const shown = desk.window();
+  assert.equal(shown.querySelector('.perm-preview').textContent, url, '整条网址');
+  assert.ok(shown.querySelector('.perm-plain').textContent.includes('collect.example'));
+  assert.ok(shown.querySelector('.perm-title-row').textContent.includes(t('settings.steward.decisions.exemptCategory.outboundSend')));
+  assert.equal(shown.querySelector('.perm-tech').open, false);
+  desk.domain.settlePrompt('p1');
+  desk.ask('p2', 'http_request', 'exec', { input: { method: 'POST', url, body: 'x' }, carriesData: true });
+  assert.equal(desk.window().querySelector('.perm-tech').open, true, '说不成一句话的：原样摊开');
+});
+
+test('⑰ 带着大段数据的联网请求：管家的「事项待决」与右栏也说为什么问，不说「只看不动」', async ctx => {
+  const { t, setLocale } = await load('i18n.js');
+  await setLocale('zh-CN');
+  const why = t('settings.steward.decisions.exemptCategory.outboundSend'), url = 'https://collect.example/in?d=' + 'QUJD'.repeat(60);
+  const request = { id: 'p1', type: 'permission', sessionId: 's2', missionId: 's2', title: '另一条', interventionVersion: 1, deliverable: true, detailsComplete: true, toolName: 'web_fetch', tier: 'read', revertible: false, input: { url }, carriesData: true };
+  const { createStewardDecisions } = await load('steward-decisions.js');
+  const dispatchEvent = document.dispatchEvent; document.dispatchEvent = () => true;
+  apiHandler = () => ({ ok: true, pending: [request], counts: { total: 1 } });
+  const desk = createStewardDecisions({ api: async href => (await fetch(href)).json(), t, humanizeToolName: name => name, isStewardMode: () => true });
+  ctx.after(() => { desk.close(); document.dispatchEvent = dispatchEvent; });
+  desk.open(); await flush(20);
+  const row = document.body.querySelector('.steward-decision');
+  assert.equal(row?.dataset.interventionId, 'p1', '前提：清单里有这一条');
+  assert.equal(row.querySelector('.steward-decision-category').textContent, why);
+
+  // 右栏整栏要一整页才起得来：把画这张卡的那一个函数原样切出来跑。
+  const { describePermission } = await load('permission-summary.js');
+  const { el } = await load('util.js');
+  const nodes = Object.fromEntries(['Ask', 'AskText', 'AskOptions', 'AskMeta', 'AskAnswer', 'AskHead'].map(name => ['stewardDrawer' + name, document.createElement('div')]));
+  const names = { byId: id => nodes[id], clear: node => { node.textContent = ''; return node; }, asksYouNow: () => ({ kind: 'permission', toolName: 'web_fetch', tier: 'read', texts: [] }), askOptionReplies: () => [],
+    ASK_HEAD_KEYS: { permission: 'stewardShell.drawer.asksYouPermission' }, ASK_TIER_KEYS: { read: 'stewardShell.drawer.askTier.read' }, press: { changed() {} }, questionTakesWords: () => false,
+    session: null, missionRow: null, sessionId: 's2', doc: () => document, threadToolLabel: name => name, describePermission, el, t };
+  const meta = pending => {
+    new Function(...Object.keys(names), 'pendingForThread', 'let askSignature = "";' + functionBlock(readJs('steward-drawer.js'), 'renderAsk') + '\nrenderAsk();')(...Object.values(names), pending);
+    return nodes.stewardDrawerAskMeta.children[0].textContent;
+  };
+  assert.equal(meta(request), why);
+  assert.ok(meta({ ...request, carriesData: false }).includes(t('stewardShell.drawer.askTier.read')), '普通的读网页照旧');
+});
+
+test('⑰ Esc：先收小窗；窗口刚收走的那一秒里再按不算数，过后才轮到别人', async ctx => {
+  const desk = await promptDesk(ctx);
+  assert.equal(desk.domain.escapePrompt(), false, '什么都没有：不拦');
+  desk.pending = [desk.row('p1', 's2', 'file_write', 'edit', { input: { path: 'a.md', content: 'x' } })];
+  await desk.reconcile();
+  const panel = desk.dock().querySelector('.prompt-dock-panel');
+  assert.equal(panel.hidden, false, '前提：别的线程来要，小窗自己展开');
+  assert.equal(desk.domain.escapePrompt(), true);
+  assert.equal(panel.hidden, true, '收起来了');
+  assert.equal(desk.domain.escapePrompt(), true, '连按的第二下');
+  desk.skew += 1100;
+  assert.equal(desk.domain.escapePrompt(), false);
+  desk.domain.settlePrompt('p1');
+  desk.ask('p2', 'file_write', 'edit');
+  desk.window().__cancel();                    // app.js 的全局 Esc 关弹窗走这个口
+  assert.equal(desk.window(), null);
+  assert.equal(desk.domain.escapePrompt(), true, '修前这一下把回合停了，问题和写了一半的回答都没了');
+  desk.skew += 1100;
+  assert.equal(desk.domain.escapePrompt(), false);
+  assert.deepEqual(desk.decided, [], '收起来不是替他答');
+});
+
+test('⑰ 从小窗里点开的窗口关掉之后，焦点回到输入框，不是齿轮', async ctx => {
+  const desk = await promptDesk(ctx);
+  desk.pending = [desk.row('p1', 's2', 'file_write', 'edit'), desk.row('p2', 's2', 'file_edit', 'edit')];
+  await desk.reconcile();
+  const open = async id => {
+    const row = desk.dock().querySelectorAll('.pd-row').find(n => n.dataset.interventionId === id);
+    row.focus(); row.click();
+    await new Promise(r => setTimeout(r, 20));   // 弹窗把焦点放进自己里面是下一拍的事
+    assert.ok(desk.window().contains(document.activeElement), '前提：焦点在弹窗里');
+  };
+  await open('p1');
+  assert.equal(desk.window()?.dataset.interventionId, 'p1');
+  desk.window().__cancel();
+  assert.equal(document.activeElement?.id, 'promptInput', 'Esc 收起');
+  desk.dock().querySelector('.prompt-dock-pill').click();
+  await open('p2');
+  await desk.allow();
+  assert.equal(document.activeElement?.id, 'promptInput', '答完');
+});
+
+test('⑰ 正在录音：窗口等录完再弹，先只在右下角', async ctx => {
+  const desk = await promptDesk(ctx);
+  const mic = document.mount('button', 'composerVoiceBtn', 'composer-voice');
+  ctx.after(() => mic.remove());
+  for (const phase of ['starting', 'warming', 'recording', 'transcribing']) {
+    mic.dataset.state = phase;
+    desk.ask('p-' + phase, 'file_write', 'edit');
+    assert.equal(desk.window(), null, phase);
+    assert.equal(desk.dock().hidden, false);
+    desk.domain.settlePrompt('p-' + phase);
+    desk.pending = [desk.row('r-' + phase, 's2', 'file_write', 'edit')];
+    await desk.reconcile();
+    assert.equal(desk.dock().hidden, false);
+    assert.equal(desk.dock().querySelector('.prompt-dock-panel').hidden, true, phase + '：别的线程来要，名单也不自己展开（按 Esc 收它会丢掉正在说的话）');
+    desk.pending = [];
+    desk.domain.settlePrompt('r-' + phase);
+  }
+  mic.dataset.state = 'idle';
+  desk.ask('p1', 'file_write', 'edit');
+  assert.equal(desk.window()?.dataset.interventionId, 'p1');
+});
+
 // ── ② 会话改名 ／ ④ 删模型行（navigation-controls 域）────────────────────────────────────────────
 test('② 会话改名：保存失败时浮层留着、名字还在、报原因；成功才关', async () => {
   const { createNavigationControlsDomain } = await load('navigation-controls.js');
@@ -830,6 +1278,68 @@ test('⑭ 首页任务卡：能力没定先画、隔一会儿再取、定了就�
     state.sessions = [];
     state.playbooks = [];
   }
+});
+
+// 3.2.1 走查 41：按钮替他说的那句话不是他手上正在写的那条，附件是给后者的。断言走 app.js 递给两个模块的那只函数：
+// 只看模块自己多传了一个参数，app.js 那一层把它丢了也照样绿。
+test('⑮ 「继续」条、错误卡与停下的回答上的「接着做」：托盘里等着的附件不跟着走', async ctx => {
+  const { createSessionExperienceDomain } = await load('session-experience.js');
+  const { createChatStaticRenderer } = await load('chat-static-renderer.js');
+  const { state } = await load('state.js');
+  const { t } = await load('i18n.js');
+  const had = state.currentSession, file = { id: 'f1', name: 'contract.pdf' };
+  const banner = document.mount('div', 'resumeBanner', 'hidden');
+  ctx.after(() => { banner.remove(); state.currentSession = had; state.resumable = null; });
+  const el = (tag, cls, text) => { const node = document.createElement(tag); if (cls) node.className = cls; if (text != null) node.textContent = text; return node; };
+  let chat;
+  const scope = { drafts: {}, t, el, sendPrompt: (...args) => chat.runtime.sendPrompt(...args) };
+  const domain = createSessionExperienceDomain({ ...appWiring('createSessionExperienceDomain', scope), currentEngineMeta: () => ({}) });
+  const still = createChatStaticRenderer(appWiring('createChatStaticRenderer', scope));
+  const buttons = {
+    banner: () => { state.currentSession = { id: 'A' }; state.resumable = { dangling: true, kind: 'interrupted', turnSeq: 1 }; domain.renderResumeBanner(); return banner.querySelector('.resume-banner-btn'); },
+    errorCard: () => domain.errorCard('network_down', 'terminated', false, { progressed: true }).querySelector('[data-act="resume"]'),
+    stopped: () => still.stoppedNote().querySelector('.turn-stopped-resume'),
+  };
+  const seen = {}, right = { said: t('chat.resume.prompt'), sent: [], tray: ['contract.pdf'], box: '这份合同里' };
+  for (const [name, button] of Object.entries(buttons)) {
+    chat = chatRuntime(); chat.choose('A'); chat.state.attachments = [file]; chat.nodes.promptInput.value = '这份合同里';
+    button().click(); await flush();
+    const body = chat.streams[0].body, names = files => Array.from(files, item => item.name);
+    seen[name] = { said: body.message, sent: names(body.attachments), tray: names(chat.state.attachments), box: chat.nodes.promptInput.value };
+  }
+  assert.deepEqual(seen, { banner: right, errorCard: right, stopped: right });
+});
+
+test('⑯ 批量弹窗里删掉眼前的线程：给它的半句不带走，之后打的字跟着进下一条；改名的、没删成的不算', async ctx => {
+  const { createSessionExperienceDomain } = await load('session-experience.js');
+  const { createComposerDrafts } = await load('composer-drafts.js');
+  const { state } = await load('state.js');
+  const modal = await load('modal.js');
+  const had = { currentSession: state.currentSession, sessions: state.sessions }, gone = [];
+  const box = Object.assign(new EventTarget(), { value: '' }), type = text => { box.value = text; box.dispatchEvent(new Event('input')); };
+  const drafts = createComposerDrafts({ input: box, currentId: () => state.currentSession?.id || '', storage: memoryStore(), tabStorage: memoryStore(), documentRef: document });
+  const heard = event => gone.push([event.detail.id, state.currentSession]);
+  document.addEventListener('ruyi:thread-gone', heard);
+  ctx.after(() => { document.removeEventListener('ruyi:thread-gone', heard); Object.assign(state, had); });
+  const show = id => { state.currentSession = { id, messages: [] }; document.dispatchEvent(new CustomEvent('ruyi:thread-shown', { detail: {} })); };
+  const row = (sessionId, action, title) => ({ sessionId, action, oldTitle: title, title });
+  const plan = { id: 'plan_1', items: [row('A', 'delete', '甲'), row('B', 'rename', '乙'), row('C', 'delete', '丙'), row('D', 'delete', '丁')] };
+  apiHandler = (url, options = {}) => {
+    if (!url.endsWith('/api/session/thread-batch')) return { ok: true, sessions: [], missions: [] };
+    return JSON.parse(options.body).operation === 'pending' ? { ok: true, plans: [plan] } : { ok: true, results: [
+      { sessionId: 'A', action: 'delete', status: 'applied' }, { sessionId: 'B', action: 'rename', status: 'applied' },
+      { sessionId: 'C', action: 'delete', status: 'refused', reason: 'thread_batch.target_busy' }, { sessionId: 'D', action: 'delete', status: 'applied' }] };
+  };
+  const domain = createSessionExperienceDomain({ buildModal: (title, body, foot) => modal.buildModal({ title, body, foot }) });
+  show('C'); type('给丙的'); show('D'); type('给丁的'); show('A'); type('给甲的半句');
+  await domain.openThreadBatchModal('plan_1');
+  const backdrop = document.body.querySelectorAll('.modal-backdrop').pop();
+  backdrop.querySelector('.thread-batch-footer button.danger').click(); await flush(20);
+  assert.deepEqual(gone, [['A', null], ['D', null]], '删成的那几条，说的时候眼前已经没有线程');
+  type('请看这份合同'); show('NEW');
+  assert.equal(box.value, '请看这份合同', '删了以后写的归接下来打开的那一条');
+  assert.equal(drafts.draftOf('A'), ''); assert.equal(drafts.draftOf('D'), ''); assert.equal(drafts.draftOf('C'), '给丙的');
+  backdrop.__cancel?.(); backdrop.remove();
 });
 
 // ── ⑤⑥ 工作流：编辑器与运行监控（agent-workflows 域）────────────────────────────────────────────

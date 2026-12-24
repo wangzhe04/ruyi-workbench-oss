@@ -235,7 +235,7 @@ namespace RuyiDesktop
         [PreserveSig] int get_Source([MarshalAs(UnmanagedType.LPWStr)] out string uri);
         [PreserveSig] int Navigate([MarshalAs(UnmanagedType.LPWStr)] string uri);
         [PreserveSig] int NavigateToString([MarshalAs(UnmanagedType.LPWStr)] string htmlContent);
-        [PreserveSig] int add_NavigationStarting(IntPtr handler, out EventRegistrationToken token);
+        [PreserveSig] int add_NavigationStarting(ICoreWebView2NavigationStartingEventHandler handler, out EventRegistrationToken token);
         [PreserveSig] int remove_NavigationStarting(EventRegistrationToken token);
         [PreserveSig] int add_ContentLoading(IntPtr handler, out EventRegistrationToken token);
         [PreserveSig] int remove_ContentLoading(EventRegistrationToken token);
@@ -352,6 +352,23 @@ namespace RuyiDesktop
         [PreserveSig] int put_NewWindow(IntPtr newWindow);
         [PreserveSig] int get_NewWindow(out IntPtr newWindow);
         [PreserveSig] int put_Handled(int handled);
+    }
+
+    [ComImport, Guid("9adbe429-f36d-432b-9ddc-f8881fbd76e3"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal interface ICoreWebView2NavigationStartingEventHandler
+    {
+        [PreserveSig] int Invoke(ICoreWebView2 sender, ICoreWebView2NavigationStartingEventArgs args);
+    }
+
+    [ComImport, Guid("5b495469-e119-438a-9b18-7604f25f2e49"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal interface ICoreWebView2NavigationStartingEventArgs
+    {
+        [PreserveSig] int get_Uri([MarshalAs(UnmanagedType.LPWStr)] out string uri);
+        [PreserveSig] int get_IsUserInitiated(out int isUserInitiated);
+        [PreserveSig] int get_IsRedirected(out int isRedirected);
+        [PreserveSig] int get_RequestHeaders(out IntPtr requestHeaders);
+        [PreserveSig] int get_Cancel(out int cancel);
+        [PreserveSig] int put_Cancel(int cancel);
     }
 
     /* ============================ 后台服务宿主 ============================ */
@@ -691,6 +708,7 @@ namespace RuyiDesktop
         private EnvHandler envHandler;
         private CtrlHandler ctrlHandler;
         private NewWinHandler newWinHandler;
+        private NavHandler navHandler;     // 窗口里只留工作台自己的页面
         private PermHandler permHandler;   // 114e:麦克风权限(只放行本机工作台自己的源)
         private AddScriptHandler addScriptHandler;
         private MsgHandler msgHandler;
@@ -752,6 +770,7 @@ namespace RuyiDesktop
 
         private void InitWebView()
         {
+            if (browserFallback) return;   // 已经改用默认浏览器:收掉任务栏按钮会重建窗口句柄、又走到这里,不再起一遍
             string userData = DesktopIsolation.WebViewUserData();
             try { Directory.CreateDirectory(userData); } catch { /* 创建失败时交给运行时自身报错 */ }
 
@@ -765,7 +784,9 @@ namespace RuyiDesktop
             {
                 hr = unchecked((int)0x8007007E); // 找不到 WebView2Loader.dll → 按运行时缺失降级
             }
-            if (hr < 0) EnterBrowserFallback(hr, "env-create");
+            // 这里还在创建窗口句柄的途中:当场降级,收掉任务栏按钮时建到一半的句柄就重建,一路递归到栈溢出 —— 没有运行时的
+            // 机器每次启动都在提示框之后直接消失。排进消息循环再降级。
+            if (hr < 0) { int code = hr; BeginInvoke((Action)delegate { EnterBrowserFallback(code, "env-create"); }); }
         }
 
         internal void OnEnvironmentReady(int errorCode, ICoreWebView2Environment env)
@@ -805,6 +826,10 @@ namespace RuyiDesktop
             EventRegistrationToken token;
             newWinHandler = new NewWinHandler(this);
             core.add_NewWindowRequested(newWinHandler, out token);
+            // 上面那条只管「要开新窗口」的链接;这一条管把当前页面换掉的(图里的热区、表单、拖进来的文件……):窗口没有地址栏,
+            // 换上来的外来页面看着就像如意自己的。
+            navHandler = new NavHandler(this);
+            core.add_NavigationStarting(navHandler, out token);
 
             // 114e:输入框麦克风(127 波 114c-①)在浏览器里能用、在这个窗口里不能 —— 修前 PermissionRequested 没有处理器,
             // 麦克风请求落到 WebView2 的缺省处理上,录音按钮停在「请求中」或直接被拒。这里只放行一件事:
@@ -957,6 +982,16 @@ namespace RuyiDesktop
                 && own.Port == asked.Port;
         }
 
+        // 窗口里只留工作台自己的页面。占位页由 NavigateToString 铺,报上来的地址是 data:(网页自己发不出换整页的 data:,
+        // 浏览器不许);blob: 只认工作台自己做的。
+        internal bool StaysInWindow(string uri)
+        {
+            if (string.IsNullOrEmpty(uri)) return false;
+            if (uri.StartsWith("data:", StringComparison.OrdinalIgnoreCase)) return true;
+            if (uri.StartsWith("blob:", StringComparison.OrdinalIgnoreCase)) uri = uri.Substring(5);
+            return IsOwnWorkbenchOrigin(uri);
+        }
+
         /* ---------- 服务地址就绪 → 导航 ---------- */
 
         public void OnServerUrl(string url)
@@ -1090,11 +1125,13 @@ namespace RuyiDesktop
             catch { return false; }
         }
 
+        internal static Func<string, bool> LaunchUri = TryLaunchSystemUri;   // 测试在这里换成只记地址的替身,不真开浏览器
+
         internal void OpenExternalUri(string raw)
         {
             string safeUri;
             if (!TryNormalizeExternalUri(raw, out safeUri)) return;
-            if (TryLaunchSystemUri(safeUri)) return;
+            if (LaunchUri(safeUri)) return;
             ShowExternalLinkFallback(safeUri);
         }
 
@@ -1649,6 +1686,26 @@ namespace RuyiDesktop
                     try { owner.BeginInvoke((Action)delegate { owner.OpenExternalUri(uri); }); }
                     catch { /* shell is already closing */ }
                 }
+                return 0;
+            }
+        }
+
+        // 要把整个页面换成别的地址:拦下,网址与邮件地址交给系统默认程序,其余(file: 之类)只是拦下。
+        // 读不出地址的也拦:不知道要换成什么,就不换。
+        private sealed class NavHandler : ICoreWebView2NavigationStartingEventHandler
+        {
+            private readonly ShellForm owner;
+            public NavHandler(ShellForm owner) { this.owner = owner; }
+
+            public int Invoke(ICoreWebView2 sender, ICoreWebView2NavigationStartingEventArgs args)
+            {
+                string uri;
+                if (args == null) return 0;
+                if (args.get_Uri(out uri) < 0) uri = null;
+                if (owner.StaysInWindow(uri)) return 0;
+                args.put_Cancel(1);
+                try { owner.BeginInvoke((Action)delegate { owner.OpenExternalUri(uri); }); }
+                catch { /* shell is already closing */ }
                 return 0;
             }
         }

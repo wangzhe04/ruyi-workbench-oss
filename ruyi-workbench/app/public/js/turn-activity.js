@@ -35,12 +35,12 @@ export const TURN_ACTIVITY_CONSUMED = Object.freeze([
   'ask_user',
   'assistant_delta',
   'budget_guard',
+  'commands_off',
   'compact',
   'context_estimate',
   'error',
   'failover',
   'kimi_plan_decision',
-  'kimi_plan_snapshot',
   'loop_recovery',
   'meta',
   'permission_decision',
@@ -70,6 +70,7 @@ export const TURN_ACTIVITY_CONSUMED = Object.freeze([
 export const TURN_ACTIVITY_IGNORED = Object.freeze([
   'autonomy_grant',
   'autonomy_grant_consumed',
+  'kimi_plan_snapshot',   // Kimi 自己的计划清单，只读：没有要人批准的。真的要批准时来的是一个提问（ask_user）
   'mission',
   'observation_reduced',
   'observation_reduction_shadow',
@@ -257,6 +258,7 @@ export function createTurnActivity({ now = () => Date.now() } = {}) {
             resources: Array.isArray(evt.resources) ? evt.resources.map(String) : [],
             blockers: Array.isArray(evt.blockers) ? evt.blockers.map(item => typeof item === 'string' ? item : item?.group).filter(Boolean) : [],
             subagentId: String(evt.subagentId || ''),
+            why: evt.wait && typeof evt.wait === 'object' ? evt.wait : null,   // 上限与并发位：是哪一条、到了多少
           });
         } else if (evt.state === 'acquired' || evt.state === 'released') {
           state.resourceWaits.delete(key);
@@ -296,6 +298,10 @@ export function createTurnActivity({ now = () => Date.now() } = {}) {
 
       case 'failover':
         pushNotice(state, 'failover', 'warn', { to: String(evt.to || ''), ...(evt.scope === 'subagent' ? { from: String(evt.from || ''), scope: 'subagent' } : {}) });
+        break;
+
+      case 'commands_off':
+        pushNotice(state, 'commands_off', 'warn', {});
         break;
 
       case 'resume_recovery':
@@ -395,9 +401,6 @@ export function createTurnActivity({ now = () => Date.now() } = {}) {
         break;
 
       case 'plan':
-        setPending(state, 'plan', 'plan', evt.planId, '');
-        break;
-      case 'kimi_plan_snapshot':
         setPending(state, 'plan', 'plan', evt.planId, '');
         break;
       case 'plan_decision':
@@ -529,7 +532,11 @@ export function describeTurnActivity(snapshot, t, { toolLabel = name => name } =
     const resources = (wait.resources || []).join(listSeparator);
     const blockers = (wait.blockers || []).join(listSeparator);
     const programs = (wait.resources || []).filter(name => String(name).startsWith('shared:')).map(name => String(name).slice(7));
-    if (programs.length) action = translate('turnActivity.waiting.turn', { p1: programs.join(listSeparator), p2: resourceHolderWords(wait.blockers, translate).join(listSeparator) || translate('turnActivity.holder.other') });
+    const why = wait.why || {}, resource = String((wait.resources || [])[0] || '');
+    if (resource === 'steward:slot') action = translate('turnActivity.waiting.slot');
+    else if (resource === 'steward:budget') action = !['cost_per_day', 'turns_per_hour'].includes(why.axis) || why.spent == null ? translate('turnActivity.waiting.budget')
+      : translate(why.axis === 'cost_per_day' ? 'turnActivity.waiting.budgetCost' : 'turnActivity.waiting.budgetTurns', { p1: [why.spent, why.currency].filter(part => part != null && part !== '').join(' '), p2: why.limit });
+    else if (programs.length) action = translate('turnActivity.waiting.turn', { p1: programs.join(listSeparator), p2: resourceHolderWords(wait.blockers, translate).join(listSeparator) || translate('turnActivity.holder.other') });
     else action = blockers
       ? translate('turnActivity.waiting.resourceBlocked', { p1: resources, p2: blockers })
       : translate('turnActivity.waiting.resource', { p1: resources });
@@ -591,6 +598,8 @@ export function describeTurnNotice(notice, t) {
       return translate('turnActivity.notice.loopRecovery', { p1: data.tool, p2: data.attempt, p3: data.max });
     case 'failover':
       return data.scope === 'subagent' ? translate('turnActivity.notice.subagentRoute', { p1: data.from, p2: data.to }) : translate('turnActivity.notice.failover', { p1: data.to });
+    case 'commands_off':
+      return translate('turnActivity.notice.commandsOff');
     case 'resume_recovery':
       return translate('turnActivity.notice.resumeRecovery');
     case 'subagent_no_progress':

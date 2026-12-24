@@ -119,7 +119,8 @@ test('[S5] 结构锁:三个引擎的收尾只有一份(10b),每个引擎只有�
   const code = file => fs.readFileSync(path.join(SRC, file), 'utf8').split('\n').map(line => line.replace(/\/\/.*$/, '')).join('\n');
   const calls = (name, defined) => fs.readdirSync(SRC).filter(file => file.endsWith('.js')).flatMap(file => Array((code(file).match(new RegExp('(?<!function )\\b' + name + '\\(', 'g')) || []).length).fill(file)).filter(file => file !== defined);
   for (const step of ['reconcileWorkspaceTurnBaseline', 'turnJournalEntries', 'buildTurnSummary', 'DeliveryHooks.capture', 'takeResults', 'finalizeMissionAfterTurn', 'saveTurnFinalSession', 'finalizeAll'])
-    assert.deepEqual(calls(step.replace('.', '\\.')), ['10b-turn-end.js'], step + ' 只在收尾那一份里');
+    // 13br keepWords:收下了、却没有任何引擎接手的回合,没有收尾可走,那句话由它存一次,过的是同一道闸(只有还归它的回合才写)。
+    assert.deepEqual(calls(step.replace('.', '\\.')), ['10b-turn-end.js', ...(step === 'saveTurnFinalSession' ? ['13br-thread-say.js'] : [])], step + ' 只在收尾那一份里');
   assert.deepEqual(calls('SessionExecutionHooks\\.endTurn').sort(), ['05-claude-engine.js', '05b-kimi-bridge.js', '09-workflow.js'], '每个引擎交一次数据');
   assert.equal((code('10b-turn-end.js').match(/'thread\.done'/g) || []).length, 1);
   // 09 回合中途的存盘(工具轨迹、计划、强压重试)都带 dropIfTurnSuperseded。

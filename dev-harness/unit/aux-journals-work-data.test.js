@@ -6,6 +6,7 @@ const fs = require('node:fs'), fsp = require('node:fs/promises'), os = require('
 const path = require('node:path'), vm = require('node:vm'), crypto = require('node:crypto'), zlib = require('node:zlib');
 const { functionBlock, constBlock } = require('../lib/source-slice');
 const { loadWorkDataJournals } = require('../lib/work-data-journals-fixture');
+const { storageReadSource } = require('../lib/storage-read-source');
 const source = name => fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/src', name), 'utf8');
 function fixture(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-aux-journal-'));
@@ -54,10 +55,10 @@ function fixture(t) {
   });
   const i = source('13i-steward-inbox.js'), j = source('13j-steward-tool-base.js'), e = source('08-agent-runs.js');
   const names = ['agentRunEventsFile', 'agentRunEventsJournal', 'agentRunEventsArchiveStore', 'agentRunEventsArchiveText',
-    'agentRunEventWindow', 'syncRunEventSeqWithin', 'syncRunEventSeq', 'appendAgentRunEvent', 'flushAgentRunEvents', 'parseEventWindow', 'readAgentRunEvents'];
+    'agentRunEventWindow', 'syncRunEventSeqWithin', 'syncRunEventSeq', 'unpackAgentRunEvents', 'appendAgentRunEvent', 'flushAgentRunEvents', 'parseEventWindow', 'readAgentRunEvents'];
   const jNames = ['stewardDecisionJournal', 'stewardPreflightDecision', 'stewardAppendDecision', 'stewardReadDecisionsLegacyText', 'stewardReadDecisionsText'];
   const archiveHook = e.slice(e.indexOf('EventStreamHooks.archiveAgentRunEvents ='), e.indexOf('// 对抗轮修(第25波): 从磁盘装载 run 后'));
-  const code = [functionBlock(source('00-boot.js'), 'runKeyedChain'), functionBlock(source('02-session-store.js'), 'repairMissionChangeTornTail'), i,
+  const code = [storageReadSource(source('01-config.js')), functionBlock(source('00-boot.js'), 'runKeyedChain'), functionBlock(source('02-session-store.js'), 'repairMissionChangeTornTail'), i,
     'const agentRunEventChains=new Map(), AGENT_RUN_EVENTS_TAIL_BYTES=512*1024, AGENT_RUN_EVENTS_PAGE_MAX=500;',
     ...names.map(name => functionBlock(e, name)), archiveHook,
     'const stewardDecisionsPath=()=>path.join(stewardDir(),"decisions-v1.ndjson");let stewardDecisionChain=Promise.resolve(),stewardDecisionSeq=0;',
@@ -188,7 +189,7 @@ test('completed action decision receipt failure is code-only and does not alloca
 });
 test('actual workflow resume authenticates event journal before changing queued nodes or invoking business work', async t => {
   const f = fixture(t); Object.assign(f.context, { getAgentRoleLibrary: async () => [], normalizeCwd: value => value,
-    activeAgentRuns: new Map(), resumeInFlight: new Set(), sessionSaveIsTombstoned: () => false });
+    activeAgentRuns: new Map(), resumeInFlight: new Set(), sessionSaveIsTombstoned: () => false, helperPermissionMode: () => () => 'bypass' });
   const workflow = vm.runInContext(constBlock(source('08-agent-runs.js'), 'AGENT_INSTRUCTION_MAX') + '\n' + functionBlock(source('09-workflow.js'), 'runAgentWorkflow') + '\nrunAgentWorkflow;', f.context);
   f.state.keyError = Object.assign(Error('missing'), { code: 'work_data_key.absent' });
   const run = { id: 'run_resume', sessionId: 'sess_x', eventSeq: 7, nodes: [{ id: 'n1', status: 'failed', error: 'old' }] };

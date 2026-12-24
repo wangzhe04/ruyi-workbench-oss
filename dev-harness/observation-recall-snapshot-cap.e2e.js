@@ -82,7 +82,7 @@ function noisyText(seed) {
   const oldDir = path.join(home, 'checkpoints', 'sess_old_unrelated');
   fs.mkdirSync(oldDir, { recursive: true });
   fs.writeFileSync(path.join(oldDir, 'history-1.json.gz'), crypto.randomBytes(20 * 1024));
-  const past = new Date(Date.now() - 3600 * 1000); fs.utimesSync(oldDir, past, past);
+  const past = new Date(Date.now() - 48 * 3600 * 1000); fs.utimesSync(oldDir, past, past);
 
   const wbPort = await getFreePort();
   const wb = cp.spawn(process.execPath, ['app/server.js', 'serve', '--port', String(wbPort)], {

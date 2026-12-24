@@ -92,7 +92,6 @@ export function openSharedHelpDoc(options) {
     ? sharedHelpViewer.openHelpViewer(options)
     : null;
 }
-export function hasSharedHelpViewer() { return Boolean(sharedHelpViewer); }
 
 export function createHelpViewerDomain({
   api = async () => ({}),
@@ -342,9 +341,5 @@ export function createHelpViewerDomain({
     return frame.backdrop;
   }
 
-  function closeHelpViewer() {
-    if (openBackdrop && typeof openBackdrop.__close === 'function') openBackdrop.__close();
-  }
-
-  return Object.freeze({ HELP_DOC_IDS, HELP_LOCALES, openHelpViewer, closeHelpViewer });
+  return Object.freeze({ HELP_DOC_IDS, HELP_LOCALES, openHelpViewer });
 }

@@ -1,5 +1,7 @@
 'use strict';
 
+import { captureScrollAnchor, restoreScrollAnchor } from './turn-narrative.js';
+
 // EC-D 第57波：聊天区滚动状态的单一入口。
 //
 // 旧实现把 stickToBottom 与五个辅助函数散在 app.js 中，流式正文走粘性状态，
@@ -120,12 +122,21 @@ export function createChatScrollController({
     updateJumpLatest();
   }
 
+  // 接上一个别处起的回合时，消息区整个重画，还会被带到底部。正往上看的人回到原来的地方；在底部附近的、线程里还没有消息的，照常跟着最新。
+  function holdPlace() {
+    const box = messagesBox();
+    if (stickToBottom || !box || messagesAtBottom() || !box.querySelector('[data-message-key]')) return () => {};
+    const at = captureScrollAnchor(box);
+    return () => { restoreScrollAnchor(box, at); releaseSticky(); };
+  }
+
   function isStickyScroll() {
     return stickToBottom;
   }
 
   return {
     allowRestick,
+    holdPlace,
     isStickyScroll,
     keepPinnedAcross,
     maybeScrollToBottom,

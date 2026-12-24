@@ -104,7 +104,7 @@ test('restricted stdio independently rejects resources/typed invocation and forw
 
 
 test('Claude CLI adapter enables only the two readonly names for the restricted config and preserves OFF args',async()=>{
- const adapter=vm.runInNewContext(constBlock(read('05-claude-engine.js'),'AGENT_CLI_ADAPTERS')+'\nAGENT_CLI_ADAPTERS.claude;',{RUYI_MCP_CLI_TOOL_PREFIX:'mcp__ruyi__',CLAUDE_PERMISSION_MODE_MAP:{default:'default'}});
+ const adapter=vm.runInNewContext(constBlock(read('05-claude-engine.js'),'AGENT_CLI_ADAPTERS')+'\nAGENT_CLI_ADAPTERS.claude;',{RUYI_MCP_CLI_TOOL_PREFIX:'mcp__ruyi__',CLAUDE_PERMISSION_MODE_MAP:{default:'default'},claudeSwitchedOffTools:()=>[],sessionDesktopToolsOf:()=>null});
  const base={session:{id:'sid'},config:{permissionMode:'default',permissionBridge:true,includeWorkbenchMcp:false,workDataEncryptionV1:true},basePrompt:'memory',attachments:[],interactive:false,memoryReadOnlyConfigPath:'synthetic-config.json'};
  const args=await adapter.buildArgs(base);assert.equal(args[args.indexOf('--mcp-config')+1],'synthetic-config.json');assert.deepEqual(String(args[args.indexOf('--allowedTools')+1]).split(','),['mcp__ruyi__workbench_memory_list','mcp__ruyi__workbench_memory_read']);assert.ok(!args.includes('--permission-prompt-tool'));
  const off=await adapter.buildArgs({...base,memoryReadOnlyConfigPath:undefined,config:{...base.config,workDataEncryptionV1:false}});assert.ok(!off.includes('--mcp-config'));assert.ok(!off.includes('--allowedTools'));assert.ok(off.includes('--permission-prompt-tool'));

@@ -48,6 +48,263 @@
 - 关掉「允许执行命令」以后，Claude 自带的 Bash 和 PowerShell 也不能用了。以前只关了如意这边的，它自己的还在。
 - 班组里只读和只改文件的 Claude 节点，不会再绕道用上桌面组件。
 - 你在 Claude Code 里的登记没有改动。在如意以外直接用 Claude Code 时，后来改的开关不起作用。
+- 关掉「允许执行命令」以后，Kimi Code 也不能再执行命令了，全自动和「智能自动」两档也一样，它自己起的子代理也一样。以前这个开关对 Kimi 不起作用。如意不执行，并在线程里说明；从 Kimi 2.11.0 起，一般连试都不会试。
+- 线程的工作文件夹是用户文件夹时（刚装好就是这样），Kimi 的搜索不再翻如意自己的数据文件夹。
+
+**新增**
+- 如果如意往 Claude Code 里登记桌面组件时有开关关着，那份登记会一直少这些工具。现在「权限与安全」页里会说少了哪些，点「重新写入」就补回来；不点就什么都不改。
+
+## [3.2.1](docs/release-notes/v3.2.1.md) · Windows x64 · 2026-12-25
+
+### 安全修复
+
+升级之前：不要打开来路不明的项目文件夹；对话里有外来内容（网页、别人给的文件、工具返回的文字）时，不要点里面画出来的图；不要在「更新中心」里选来路不明的更新包，只做「预检」也不行。
+
+- **别人给的项目文件夹**：来路不明的项目文件夹，可能让如意启动那个文件夹里的程序，有时不经过你同意。现在如意按名字启动 Git、PowerShell、Python、Node 等程序时，只用系统里安装的那一个；你自己让它运行的命令照旧，连接器仍可以用自己文件夹里或设置里写明的程序。
+- **画出来的图**：对话或文档里画出来的流程图等，点一下就可能改掉如意的设置、替换你要发出的话，或把窗口带到别的网页。现在图里只保留文字和图形，桌面窗口只显示工作台本身。
+- **查看代码变化的工具**：AI 不经询问就能用的代码对比工具，可能读到项目以外的文件，包括保存的模型密钥。现在它只比较版本记录，只显示 AI 本来就能读的文件。
+- **项目自带的版本管理设置**：别人准备好的项目文件夹，可能借它自带的版本管理设置，让如意运行其中指定的程序，或去看别的文件夹。现在 AI 查看状态、历史和改动时，只在所在的仓库内进行，也不运行仓库自己指定的脚本和程序；提交仍会照常运行仓库的钩子，和以前一样要按你的权限设置先问；认不清归属的仓库会被拒绝并说明原因，AI 的文件工具也不再改写决定这些设置的文件。
+- **模型发的网络请求**：一个看上去正常的地址，可能让模型的网络请求不经询问就访问到本机或局域网里的服务，包括如意自己。现在先查清地址实际指向哪里再连接：指向如意自己的一律拒绝，指向本机或局域网的按访问内网处理。
+- **远程连接器**：一个出了问题的旧式（SSE）远程连接器，可能让如意把内容发到别的地址、不经询问删掉线程，或让整个程序退出。现在它只能用自己的地址收发，违规时只停掉这一个连接器。
+- **如意自己的数据**：换一种路径写法，AI 的文件工具、打包或桌面组件就可能绕开对如意数据（含密钥）的保护；现在按文件的实际位置和实际名字判断。「智能自动」下，提到如意数据文件夹的命令现在会先问你（附件、技能等几类子文件夹除外）。
+- **程序文件夹**：AI 的文件工具不再改动发布包自带的程序文件，你放在里面的项目和文档不受影响。直接放在盘符根目录下的程序文件夹，同一台电脑的其他用户也能改，所以说明书现在建议放进自己的用户文件夹。另外，发布包以前还会到自己旁边的文件夹里找桌面控制组件，现在只认自己带的和你登记过的。
+- **更新中心**：以前检查更新包时，会直接运行更新包里自带的脚本。现在只用如意自己的那一份，并显示更新包的 SHA-256，请和下载页上的核对。
+- **语音组件**：几个人共用一台电脑时，录音以前可能交给另一个账户运行的程序。现在如意会先确认这个组件在你自己的 Windows 账户下运行；确认不了就换一个端口重新启动自己的，仍不行就不发送。
+
+### 不再丢话
+
+- **排队时按「停止」**：线程在等空位、等文件夹或正在压缩时按「停止」，刚发的那句话以前会消失；现在它留在线程里，写明已停止。
+- **发送时刷新、关窗或服务中断**：发出去的话要么留在线程里，要么连同附件回到输入框。
+- **线程文件被占用时发话**：备份或同步软件占着线程文件的那一瞬间发话，以前会另开一条新线程，不带原来的对话，还用默认的服务和权限。现在这次发送会被拒绝，话留在输入框里，稍后再发。回答写完的那一刻文件被占用，以前这条回答可能丢掉；现在会多等几秒，一直存不上时会明说，并请你先复制回答。
+- **补充的话没被读到**：Kimi Code 的回合结束或被停止时，已经收下、还没交给它的话以前会丢掉；现在留在线程里，下一次一起带给它。已经读过的话不会再带一遍。
+- **管家框里的话和附件**：去工作台看一眼，或在管家还在回答时排着队的话，以前可能丢掉目标线程和附件，甚至整句没了；现在原样保留，没发出去的回到输入框并注明。交给某条线程后撤回，话和附件也会还给你。点「新对话」时，还在排队或没发成功的话也会退回输入框。模型出错后点重试，原来那句话的附件也不再丢。
+- **回溯到此处、编辑重发**：以前旧问题会盖掉输入框里正在写的内容，可能跑到别的线程，附件也不带回来。现在它排在你已写内容的前面，带着附件，只回到它自己的线程。
+- **听写**：换线程后迟到的听写文字不再落进别的线程，已经发出的半句不会再写一遍，光标也不再乱跳。
+- **手一滑不再丢内容**：HyperLink 窗口里写的要求、工作流步骤和运行背景、正在编辑的模板，不会再因为按 Esc、点到旁边或动了别的条目就无声丢掉。
+
+### 不再丢文件
+
+- **Claude Code 写长文件**：经你允许后，Claude Code 写约 2.4 万汉字或 6 万字符代码以上的文件时，中间会缺一段而且不报错；现在完整写入。
+- **读不出来不再当成「空的」**：以前某个文件恰好被别的程序占着，如意会当它是空的，下一次保存就盖掉原来的内容（后台任务记录、管家记下的内容、项目的记忆和工作流、会话选的技能等）。现在会稍等再读，仍读不出来就不保存，并告诉你。
+- **和管家的对话**：备份或同步软件占住对话文件约一秒，整段对话以前可能被一个空对话替换；现在不会保存任何东西，页面会说是哪个文件、请稍后再试。
+- **坏掉和写了一半的文件**：断电或磁盘写满后，半截的记录不再连累下一条；读不了的定时任务清单不再被当成空清单。如意自己的文件损坏时会另存一份；你项目里手写的文件不会被改动。用记事本保存过的记忆笔记和定时任务清单，现在能正确读取。
+- **复制、解压、下载、打包中断**：中途失败以前可能把原来的文件弄坏或弄没，撤销记录也跟着丢；现在要么整个换成新的，要么旧文件保持原样。
+- **超过 5 MB 的旧文件**：「智能自动」和「改文件不问」下，打包、解压和下载不再覆盖撤销不回来的大文件，而是停下并说明。
+- **清理历史**：以前可能删掉你正在右栏里看的线程，以及还在排队、有班组或后台命令在跑的线程；现在这些都保留。
+- **两个窗口和改名**：在旧窗口里改思考强度、默认模型、语音模型，移除模型或走首次引导，不再删掉另一个窗口新加的服务商和密钥。给一键任务改名，也不再删掉它的验收检查。
+- **你刚保存过的文件**：AI 读过之后你又改了并保存，以前它整份写回会盖掉你的改动；现在它会停下来，重新读过才能再写。
+
+### 撤销与恢复
+
+- **没人动过的文件**：回合开始时某个文件或文件夹恰好读不出，撤销以前会把它当成这回合新建的并直接删除；现在不会。
+- **你自己在这期间写的内容**：撤销一个回合以前会连你在同一文件夹里另外改的内容一起退掉；现在先给这些内容留一份副本，并告诉你放在哪里，留不成就不动那个文件。
+- **导入的线程**：撤销自己新说的一句，以前可能删掉导入对话的大部分内容和文件；现在只撤销这一句。
+- **断电后写了一半的线程**：只缺最后一段时，以前整条线程会消失；现在线程还在，只少最后没写完的那一段。
+- **「智能自动」删掉的大文件夹**：以前别的线程一写文件，撤销用的副本就可能被清掉；现在至少留一天（所有线程合计 2 GB 以内）。
+- **不再许诺撤销不了的事**：权限提问只有在这次改动确实能撤销时才说「可以撤销」。切到「智能自动」前的确认，也不再说每个动作都能撤销。退回的轮数超过有存档的范围时，会在点之前和之后说明有几个文件没有退回，管家右栏里还会列出是哪些。
+- **先问再撤**：变更列表里的「撤销整轮」现在先问你；管家框交办十秒以后再点撤回（连同回答和文件改动一起退掉），也先问。
+- **恢复备份之后**：勾了暂停任务再恢复，重新打开定时任务后，以前已经跑过的任务可能马上又跑一遍（例如同一封邮件发两次）；现在按当前时间重新排。
+
+### 权限与提问
+
+- **网络请求带着数据时**：以前小窗和卡片只写「读取网页」，旁边就是「允许」；现在写明网站、要发出的内容和为什么问你。
+- **「这条线程里不再问我」的范围**：以前勾过一次，同名工具写项目外的文件也会直接放行；现在只管项目里的普通改动，项目文件夹以外的文件每次都问，该拒绝的位置照样拒绝。
+- **运行中改严权限**：以前改了之后，它已经派出去的助手还按旧的权限写文件、跑命令；现在助手也跟着变严。
+- **Kimi Code 的权限卡**：以前可能是空的，不知道在问什么；现在写明要跑的命令、要改的文件或要传给连接器的内容，它没说清时卡片会告诉你。
+- **勾选框说到做到**：两个「不再问我」以前有时提示成功却没生效，现在只在能记住时出现，也对管家和定时任务发起的回合有效。代理调用类工具上的「都允许」只放行眼前这几项，不再记住。
+- **关掉「写」的文件夹**：「智能自动」下 AI 以前照样能改这些文件夹；现在文件工具和桌面控制的文件操作都会拒绝，并说明是哪个设置。
+- **没看过的提问不会被顺手回答**：在管家框里对某条线程说话时，如果它正好问了你还没看到的问题，这句话不再被当成回答，而是先告诉你。
+- **开着两个窗口**：在旧窗口里改设置，不再把另一个窗口刚收回的文件夹权限和「总是允许」规则带回来。
+- **提问和权限窗口**：连按或按住 Esc 不再顺带停掉回合；听写时窗口先等在角落，不再盖住麦克风。Kimi 表单填错一项会指出是哪一项并继续等你，不再整张作废。管家右栏里，一次问几项、选项超过三个或可以多选的提问，现在有「在窗口里回答」按钮。
+
+### 管家
+
+- **到点的提醒**：管家视角下到点的提醒以前不显示，免打扰时段里的提醒直接丢失。现在两个视角都显示，免打扰结束后补上，卡片留到你自己关掉。
+- **管家的回答和按钮**：刷新、切视角或它主动开口之后，建议按钮和回答不再缺失；按钮会滚进视野，你往上看时也不会每来一段字就被拉回底部。
+- **「＋ 线程」和新话题**：在任务下点「＋ 线程」或选新话题，以前只改了输入框的标签，现在管家会收到这个意图。
+- **定时任务表单和记录**：「新建」不再带着上一个任务的内容、权限和线程，旧线程上的任务也能改了。清单为空时会说明是功能关着还是读不出来，活动记录按本机时间显示。
+- **每日花费上限**：以前 50 元会被当成 50 美元来算；现在每种货币各算各的，等着的线程会写明碰到了哪个上限、去哪里调。管家关着时这几个上限不起作用，现在会变灰并说明。
+
+### 助手与班组
+
+- **被停下的助手接着做**：以前可能把同一封邮件再发一次；现在它会先核对哪些步骤已经做过。
+- **助手留下的改动**：按停止之后，以前会一直显示「还在运行」，既不能合并也不能丢弃；现在卡片上两样都可以。
+- **助手自己的项目副本**：如果副本被改成指向别处的 Git 数据，如意不再把改动并进项目，卡片会说明原因，文件都还在。项目挪了位置或磁盘没接上时，会照实说连不上，回到原处后可以接着合并。
+- **删除运行记录**：里面还有没并回项目的改动时，会先列出来并再问一次。
+
+### 连接器与桌面组件
+
+- **保存连接器**：装着 Claude Code、连接器较多时，保存要等十来秒；现在马上返回，同步在后台做。
+- **更新桌面控制组件**：新版本通过检查之前，旧版本一直保留。Full 每次启动不再重写 Claude Desktop 的设置，你删掉的那条登记也不会每次又加回来。
+- **让 AI 改连接器**：以前改一处，密钥、停用的工具和「关闭」状态会一起丢掉；现在都保留，留不住的会在回答里说明。
+- **活动记录里的桌面操作**：时间以前按时区偏移，排序错乱，还会把别的记录挤出去；现在是实际时间。
+- **代理（从源码运行时）**：用较新的 Node（24.24 起）经代理连接时常报 socket hang up 的问题已修；发布包自带的 Node 不受影响。
+
+### 启动
+
+- **没有 WebView2 的电脑**：桌面程序以前提示改用浏览器后直接退出；现在浏览器会打开，程序留着。
+- **端口被占或被 Windows 保留**：以前可能根本启动不了；现在会换一个端口。
+- **关机或断电之后**：遗留的旧进程记录不再让如意一直启动不了。
+- **把旧版本移到回收站**：里面有正在用的工作文件夹，或有不属于安装包的内容时，会拒绝并说出是哪个；网络盘和移动盘没有回收站，不会再直接删掉。
+- **首次引导**：从引导里打开设置不再被误点成跳过，你手填并测试通过的模型名不再被换掉。
+
+### 其他
+
+- **删掉的线程**：删掉一条还没开始或正要开始回合的线程，以前它仍可能继续调用模型、改文件；现在停得干净。
+- **开着发送前隐私保护时读文档**：开着「发送前替换敏感信息」时，Word、Excel、PowerPoint 和 PDF 以前都读不了，Full 包也一样；旧聊天搜索也找不到附件里的文字。现在恢复正常。
+- **撤回的话**：以前它可能还留在给 AI 的摘要和笔记里；现在一并去掉。
+- **起草一键任务和记忆**：以前会把这条线程的内容发给默认的模型服务；现在用这条线程自己的服务。
+- **Esc 只关眼前这一层**：在图片编辑窗口、齿轮菜单和线程列表的输入框里按 Esc，不再停掉正在写的回答或关掉右栏。
+- **回答的显示**：代码块外尖括号里的词不再消失，步骤编号和勾选状态照原样显示，停掉的步骤标明已停止而不是一直「运行中」。
+- **复制**：Claude Code 和 Kimi 的回答复制出来不再把标题和表格粘在一起；「系统」行和刚出来的回答现在能直接复制。
+- **线程列表**：置顶后能取消置顶，搜索结果在折叠的分组里也能看到，工作台里的「＋ 线程」和较窄窗口里点开线程现在有反应。
+- **附件和按钮**：「继续」「接着做」「压缩」不再把等着随下一句发出的附件带走，双击发送也不会变成停止。
+- **设置和用量**：保存过搜索密钥后能关掉网页搜索了；月度预算写明只统计与它同一币种的费用。
+- **几处小问题**：起草记忆时换了线程，记忆不再存进别的项目。Kimi 只是列步骤时不再显示「计划等你批准」，动作播放器开着「循环」时不再停在最后一帧。说明书里与程序不符的说法已订正。
+
+### 行为变化
+
+- 「智能自动」下，关掉了「写」的文件夹会拒绝改动。
+- 线程文件夹以外的文件每次都问，即使它在设置里的另一个文件夹中；线程在用户主目录干活时，AppData 和点开头的文件也算外面。
+- 「撤销整轮」和交办十秒后的撤回会先问你。
+- 画出来的图里，按钮、输入框之类只剩文字；认不出的图显示源码。
+- 对话里不用于排版的尖括号标签按原文显示。
+- 桌面窗口里指向别处的网址改用你的浏览器打开，其他跳转会被拦下。
+- 发送按钮刚变成停止按钮的 0.6 秒内，鼠标点击不起作用。
+- 提醒卡片要自己关掉。
+- 网址实际指向本机或内网时，「智能自动」下会先问你；没人在场的任务可能因此停下来等。
+- 语音组件每次启动会多等几秒，用来确认它在你的账户下运行。
+- 项目里的 Python 虚拟环境排在程序路径前面时，如意的运行脚本功能会改用另一个 Python，并在结果里说明。
+- 「改文件不问」下，Kimi Code 在线程文件夹里写文件不再问你（以前会问，是因为卡片是空的）；文件夹外面仍然每次都问。
+- 「智能自动」下命令提到如意数据文件夹时会先问你；代码对比只接受版本记录；旧式远程连接器的服务如果给出和你填的不一样的地址（例如代理后面该是 https 却给了 http），连接器不再启动，并说明原因。
+- 恢复备份时暂停过任务的，时间已过的一次性任务需要重新设。
+
+<details><summary>English</summary>
+
+### Security fixes
+
+Until you upgrade: do not open project folders from unknown sources, and do not click drawn diagrams in conversations that contain foreign content (web pages, files from other people, text returned by tools). Do not choose an update package from an unknown source in the Update Center either, not even for the precheck.
+
+- **A project folder from somebody else**: A project folder from somebody else could make Ruyi start a program from that folder, in some cases without your consent. When Ruyi starts Git, PowerShell, Python, Node and others by name, it now uses only the installed ones; commands that you let it run behave as before, and a connector can still use a program in its own folder or named in its settings.
+- **Drawn diagrams**: A diagram drawn from a conversation or a document could, with one click, change settings of Ruyi, replace the words you were about to send, or take the window to another web page. A diagram now holds only text and drawing, and the desktop window shows nothing but the workbench itself.
+- **The tools that show code changes**: A code comparison tool that the AI may use without asking could read files outside the project, including saved model keys. It now compares recorded versions only and shows only what the AI may read anyway.
+- **Version control settings that come with a project**: A prepared project folder could use its own version control settings to make Ruyi run programs named there, or look into other folders. When the AI looks at status, history and changes, it now stays inside the repository it is in and runs none of the scripts and programs the repository names; a commit still runs the hooks of the repository and asks first according to your permission setting, as before; a repository that cannot be attributed is refused with a reason, and the AI's file tools no longer rewrite the files that decide these settings.
+- **Web requests made by the model**: An address that looked harmless could let a web request of the model reach services on this computer or the local network, including Ruyi itself, without asking you. Ruyi now finds out where an address really leads before it connects: requests to Ruyi itself are always refused, and others that lead to this computer or the local network are treated as such.
+- **Remote connectors**: A remote connector of the older kind (SSE) that had turned bad could make Ruyi send content to another address, delete threads without asking, or end the whole program. It can now exchange messages only with its own address, and when it breaks the rules only this connector stops.
+- **Ruyi's own data**: Writing a path in an unusual way could get the AI's file tools, packing or the desktop component past the protection of Ruyi's data, keys included; the real place and real name of a file now decide. In "Smart auto", a command that names Ruyi's data folder now asks first (a few subfolders such as attachments and skills excepted).
+- **The program folder**: The AI's file tools no longer change the program files of a release; your own projects and documents in there stay open. Other users of the same computer can change a program folder that lies directly below a drive, so the guides now recommend a folder in your own profile. A release also used to look for the desktop component in a folder beside its own; it now accepts only the one it brings along and those you registered.
+- **Update Center**: Checking an update package used to run the script inside that package. Ruyi now uses only its own copy, and shows the SHA-256 of the package for you to compare with the download page.
+- **Voice components**: On a computer used by several people, a recording could go to a program that another account was running. Ruyi now makes sure that the component runs under your own Windows account; if it cannot, it starts its own on another port, and if that fails too, nothing is sent.
+
+### No more lost words
+
+- **Stop while a sentence waits**: If you pressed Stop while a thread waited for a free place or a folder, or was compacting, the sentence you had just sent was gone; it now stays in the thread and is marked as stopped.
+- **Reload, close or crash while sending**: A sentence you send now ends up either in the thread or back in the input box, together with its files.
+- **Sending while the thread's file is held**: A sentence sent in the moment when a backup or sync program held the thread's file used to open a new thread, without the conversation and with the default service and permission. The send is now refused, the words stay in the box, and you send them again a moment later. An answer could be lost if the file was held at the moment it was finished; Ruyi now waits a few seconds longer, and if it still cannot save, it says so and asks you to copy the answer first.
+- **Additions the model never read**: When a turn of Kimi Code ended or was stopped, words it had accepted but not yet passed on were dropped; they now stay in the thread and go along with your next message. Words that have been read are not sent a second time.
+- **Words and files in the steward's box**: After a look at the workbench, or while a sentence waited behind the steward's answer, the chosen thread, the files or the whole sentence could be lost; they are now kept, and what was not sent comes back to the box with a note. If you take back a hand-over to a thread, you get the words and files back. "New conversation" also puts sentences that were waiting or had failed back into the box. Retrying after a failure of the model no longer loses the files of the sentence.
+- **Rewind to here, Edit & resend**: The old question used to overwrite what you were typing, could land in another thread, and came back without its files. It now goes in front of your text, brings its files, and returns only to its own thread.
+- **Dictation**: Dictated words that arrive after you changed threads no longer land in the other thread, a sentence already sent is not written again, and the cursor no longer jumps.
+- **A slip no longer throws text away**: A wish written in the HyperLink window, the text of a workflow step and its run context, and a template you are editing are no longer lost without a word by Esc, a click beside the window or touching another entry.
+
+### No more lost files
+
+- **Long files written by Claude Code**: After you allowed it, a file that Claude Code wrote with more than about 24,000 Chinese characters or 60,000 characters of code lost its middle without any error; it is now written whole.
+- **"Cannot read" is no longer taken for "empty"**: When another program happened to hold a file, Ruyi took it for empty and the next save overwrote the content: background tasks, what the steward remembers, project memories and workflows, the skills chosen for a thread, and others. It now waits and reads again, and if that still fails it saves nothing and tells you.
+- **The conversation with the steward**: If a backup or sync program held its file for about a second, the whole conversation could be replaced by an empty one; now nothing is saved, and the page names the file and asks you to try again.
+- **Damaged and half-written files**: After a power cut or a full disk, a half-written row no longer damages the next one, and a scheduled task list that cannot be read is no longer treated as empty. A damaged file of Ruyi is copied aside; a damaged file you wrote in your project is left alone. A memory note or a list of scheduled tasks saved with Notepad is now read correctly.
+- **Copy, unzip, download or packing that breaks off**: A failure half way could damage or remove the old file and throw away the way back; now the file is either replaced whole or left as it was.
+- **Existing files over 5 MB**: In "Smart auto" and "Edit files without asking", packing, unzipping and downloading no longer overwrite a large file that cannot be brought back; they stop and say so.
+- **Clean up history**: It could delete the thread you had open in the side column, and threads that were still waiting, had a crew at work or ran a background command; these are now kept.
+- **Two windows, and renaming**: Changing the thinking effort, the default model or the speech model, removing a model or going through the welcome guide in an older window no longer deletes a provider and key added in another window. Renaming a playbook no longer deletes its checks.
+- **A file you have just saved**: If you changed and saved a file after the AI had read it, the AI could write the whole file over your change; it now stops and has to read the file again first.
+
+### Undo and restore
+
+- **Files nobody touched**: If a file or folder could not be read for a moment when a turn began, undo treated it as created by that turn and deleted it for good; it no longer does.
+- **What you wrote in the meantime**: Undoing a turn also took back your own edits in the same folder; a copy of such content is now kept first and you are told where, and if no copy can be made the file is left alone.
+- **Imported threads**: Taking back one new sentence in an imported thread could remove most of the imported conversation and its files; only that sentence is taken back now.
+- **A thread written only half at a power cut**: A thread that lacked only its last part used to disappear as a whole; it now stays, without the part that was not written to the end.
+- **Large folders deleted in "Smart auto"**: The copy kept for undo could be cleared as soon as another thread wrote a file; it is now kept for at least a day (up to 2 GB for all threads together).
+- **No promise that cannot be kept**: A permission question now says "can be undone" only when this very change really can be. The question before you switch to "Smart auto" no longer promises that every action can be undone. When you go back further than the stored states reach, you are told before and after how many files are not restored, and the steward's column names them.
+- **Ask before reverting**: "Revert entire turn" in the list of changes now asks first; so does taking back a hand-over in the steward's box after ten seconds, which also removes the answer and its file changes.
+- **After restoring a backup**: If you restored with tasks paused and then switched scheduled tasks on again, tasks that had already run could run once more, for example sending a mail twice; they are now scheduled from the present time.
+
+### Permissions and questions
+
+- **Web requests that carry data**: The small window and the cards said only "Read web page", next to an Allow button; they now show the site, what is being sent and why you are asked.
+- **How far "do not ask again in this thread" goes**: After one tick, the same tool could also write outside the project without asking; the tick now covers ordinary work in the project only, files outside the thread's folder are asked about every time, and protected places stay refused.
+- **Stricter permission during a turn**: Helpers that had already been sent out went on writing files and running commands under the old setting; they now become stricter too.
+- **The permission card of Kimi Code**: It could be empty, so you did not know what you were asked. It now shows the command, the file or the values for a connector, and tells you if Kimi does not say.
+- **The tick boxes do what they say**: The two "do not ask again" boxes sometimes reported success without effect; a box now appears only when the choice can be kept, and it also holds for turns started by the steward or a schedule. "Allow all" on the proxy tool now lets through only the requests on the screen and is not remembered.
+- **Folders with "Write" switched off**: In "Smart auto" the AI still changed files there; the file tools and the file operations of desktop control now refuse and name the setting.
+- **No answer to a question you have not seen**: If a thread has asked something you have not seen, words you type to it in the steward's box are no longer taken as the answer; you are told first.
+- **Two windows open**: Changing a setting in an older window no longer brings back folder rights and "always allow" rules that you have just taken back in the other one.
+- **Question and permission windows**: Pressing Esc twice or holding it on such a window no longer stops the turn; while you dictate, the window waits in the corner instead of covering the microphone. A wrong value in a Kimi form is now pointed out and the form waits, instead of being lost. In the steward's column, a question with several parts, more than three choices or multiple selection now has an "Answer in the window" button.
+
+### The steward
+
+- **Due reminders**: In the steward view a due reminder did not show, and one falling into quiet hours was lost. It now shows in both views, is shown after quiet hours end, and stays until you close it.
+- **The steward's answers and buttons**: Suggestion buttons and answers are no longer missing after a reload, a change of view, or when the steward speaks first; buttons scroll into sight, and reading further up no longer throws you to the end with every piece of text.
+- **"+ Thread" and new topic**: Choosing "+ Thread" under a task or a new topic only changed the label of the box; the steward is now told.
+- **Scheduled task form and activity log**: "New" no longer carries over the text, permission and thread of the last task, and a task in an older thread can be edited again. An empty task list says whether scheduling is off or the list cannot be read, and the activity log shows local time.
+- **Daily spending limits**: 50 yuan used to count as 50 dollars. Each currency is now counted by itself, and a waiting thread says which limit was reached and where to raise it. With the steward off these limits do nothing; they are now greyed out and say so.
+
+### Helpers and crews
+
+- **A stopped helper that goes on**: It could send the same mail a second time; it now checks first which steps are already done.
+- **Changes a helper left behind**: After Stop, the card kept saying "still running", and the changes could be neither merged nor discarded; both now work.
+- **A helper's own copy of the project**: If a copy was changed to point to Git data somewhere else, its changes are no longer merged into the project; the card says why, and the files stay. If the project was moved or its disk is not connected, the card says so, and the same copy can be merged once it is back.
+- **Deleting a run record**: If it still holds changes that are not in the project yet, they are listed and you are asked again.
+
+### Connectors and desktop components
+
+- **Saving a connector**: With Claude Code installed and several connectors, saving took about ten seconds; it now returns at once and the hand-over runs in the background.
+- **Updating the desktop component**: The old version is kept until the new one has passed its check. Full no longer rewrites the settings of Claude Desktop at every start, and an entry you removed there does not come back each time.
+- **Letting the AI change a connector**: Changing one thing used to lose its keys, its switched-off tools and its "off" state; they now stay, and the answer names whatever cannot be kept.
+- **Desktop steps in the activity record**: Their times were shifted by the time zone, which mixed up the order and pushed other records out; they now show the true time.
+- **Proxy (when run from source)**: Frequent "socket hang up" errors through a proxy with newer Node (24.24 and later) are fixed; the Node inside the release packages was not affected.
+
+### Starting up
+
+- **Computers without WebView2**: The desktop program announced that it would use the browser and then ended; the browser now opens and the program stays.
+- **A port that is taken or reserved**: Ruyi could fail to start at all; it now moves to another port.
+- **After a shutdown or power cut**: A leftover or damaged record of the earlier process no longer keeps Ruyi from starting.
+- **Moving an old version to the recycle bin**: If a work folder in use or something that does not belong to a package lies in it, Ruyi refuses and names it. Network and removable drives have no recycle bin; nothing is deleted there any more.
+- **The welcome guide**: Opening the settings from the guide no longer ends it by a stray click, and a model name you typed and tested is no longer replaced.
+
+### Other
+
+- **Deleted threads**: A thread deleted before its turn had begun could still call the model and write files; it now stops completely.
+- **Reading documents with the protection on**: With "Replace sensitive text before sending" on, no Word, Excel, PowerPoint or PDF file could be read, in the Full package too; the search in old chats never found text inside attached documents. Both work again.
+- **Sentences you took back**: They could remain in the summaries and notes given to the AI; they are now removed there too.
+- **Drafting a one-click task or a memory**: The content of the thread went to the default model service; the thread's own service is now used.
+- **Esc closes only what is in front**: Esc in the picture editor, in the gear menu or in a field of the thread list no longer stops an answer that is being written or closes the right column.
+- **How answers are shown**: Words in angle brackets outside code blocks no longer vanish, step numbers and check marks are shown as written, and a stopped step says so instead of running for ever.
+- **Copying**: Copied answers of Claude Code and Kimi keep their headings and tables apart; "System" rows and fresh answers can now be copied.
+- **The thread list**: A pinned thread can be unpinned, search results show inside folded groups, and "+ Thread" in the workbench and clicking a thread in narrower windows now work.
+- **Attachments and buttons**: "Continue", "Go on" and "/compact" no longer take the files waiting for your next message, and a double click on Send no longer stops the turn.
+- **Settings and usage**: Web search can be switched off after a search key was saved, and the monthly budget says that it counts only costs in its own currency.
+- **Smaller faults**: Changing threads while a memory is drafted no longer files it in another project. Kimi's list of steps no longer reads as a plan waiting for approval, and the motion player no longer freezes on the last frame with "Loop" on. Statements in the guides that did not match the program are corrected.
+
+### Changes in behaviour
+
+- In "Smart auto", changes in a folder with "Write" off are refused.
+- Files outside the thread's folder are asked about every time, even in another folder from the settings; for a thread working in your home folder, AppData and dot files count as outside.
+- "Revert entire turn" and taking back a hand-over after ten seconds ask first.
+- In drawn diagrams, buttons and form fields are reduced to their words; a drawing that is not recognised shows its source.
+- In conversations, tags that are not used for formatting are shown as text.
+- In the desktop window, web addresses that would replace the page open in your browser, and other jumps are stopped.
+- For 0.6 seconds after the Send button has turned into Stop, a mouse click does nothing.
+- Reminder cards stay until you close them.
+- If an address really leads to this computer or the local network, "Smart auto" asks first; a task that runs while nobody is there may stop and wait.
+- A voice component needs a few seconds longer at each start, to make sure that it runs under your account.
+- If a Python virtual environment of the project comes first on the program path, Ruyi's script tool uses another Python and says so in the result.
+- In "Edit files without asking", Kimi Code no longer asks before writing inside the thread's folder (it used to ask only because the card was empty); outside the folder it still asks every time.
+- In "Smart auto", commands that name Ruyi's data folder ask first; code comparison accepts recorded versions only; an older-style remote connector whose service names an address other than the one you entered (for example http behind an https proxy) no longer starts and says why.
+- After a restore with tasks paused, one-time tasks whose time has passed have to be set again.
+
+</details>
 
 ## [3.2.0](docs/release-notes/v3.2.0.md) · Windows x64 · 2026-12-24
 

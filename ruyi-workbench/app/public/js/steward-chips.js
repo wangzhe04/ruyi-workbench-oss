@@ -37,7 +37,7 @@ import { buildModelMenuRow, MODEL_MENU_CLASSES } from './model-menu.js';
 import { popover, closePopover } from './popover.js';
 import { apiErrText } from './net.js';   // 走查 S-05：失败回执取人话（api() 抛的是整段 JSON／「Failed to fetch」），不再 String(error.message) 直落
 import { getLocale } from './i18n.js';
-import { chatProviders, announceConfigChanged } from './util.js';   // 纯函数:只做语音的服务商不进引擎菜单；走查 P0：改了全局默认要广播「配置换新了」
+import { chatProviders, announceConfigChanged, elementById } from './util.js';   // 纯函数:只做语音的服务商不进引擎菜单；走查 P0：改了全局默认要广播「配置换新了」
 // Agent CLI 的品牌名与「有哪几个 CLI」只问这一张登记表（ENGINEERING-SPEC §11.1；与 provider-settings.js 同源）。
 import { AGENT_CLI_IDS, agentCliMeta, normalizeAgentCliType } from './agent-cli-registry.js';
 // 33 号文 §4（M3-a）：确认类知识（§8.6 那五条文案键 + 「哪一档要二次确认」的判据数据）的
@@ -279,7 +279,7 @@ export const STEWARD_TOOL_LABEL_KEYS = Object.freeze({
 // globalThis.document || null 是刻意的（非浏览器宿主——比如 Node 里的静态契约测试——不炸），
 // 六个消费方原来的写法逐字一致，保留。
 export const doc = () => globalThis.document || null;
-export const byId = id => (doc() ? doc().getElementById(id) : null);
+export const byId = id => (doc() ? elementById(doc(), id) : null);
 export function el(tag, className, text) {
   const node = doc().createElement(tag);
   if (className) node.className = className;
@@ -528,7 +528,6 @@ export function stewardModelMenuView({
 // 不出常用段、不出副行。这不是轮询：它只在【第一次打开模型菜单】时发生一次，chip 仍然零计时器。
 let usageRowsMemo = null;
 let usageRowsPending = null;
-export function stewardModelUsageRows() { return usageRowsMemo; }
 function loadUsageRows(api) {
   if (usageRowsMemo) return Promise.resolve(usageRowsMemo);
   if (!usageRowsPending) {
@@ -686,12 +685,13 @@ export function createQuickSwitchChips({
   // 只改本会话 —— 同屏两枚控件两种语义，33 号文 §0 记的就是这笔账。本波把默认收成【显式一项】：
   // 切模型永远只改这条线程（上面那个 patchSession，零 /api/config 请求），要改新任务的默认值
   // 得在菜单里点这一项。装配形状与 setEngineModel 的全局分支逐字同源（activeProvider ＋
-  // 按端点写 providers[].model 或 config.model），不另编第二套。
+  // 按端点写 providers[].model 或 config.model），不另编第二套。只送这一家的这一个字段（providerChange，06k）：
+  // 本页手里的整张清单可能是旧的，送回去会把别的窗口刚加的一家连同密钥抹掉。
   async function setAsNewDefault(route) {
     const pid = route.engine === 'openai' ? String(route.providerId || '') : '';
     const model = String(route.model || '');
     const patch = pid
-      ? { activeProvider: pid, providers: (config().providers || []).map(item => (item && item.id === pid ? { ...item, model } : item)) }
+      ? { activeProvider: pid, providerChange: { id: pid, fields: { model } } }
       : { activeProvider: '', model };
     try {
       const response = await api('/api/config', { method: 'POST', body: JSON.stringify(patch) });

@@ -78,6 +78,17 @@ test('a sum is not a range, and a hexadecimal number is no multiplication', asyn
   assert.equal(spokenText('¥5万-¥8000 = 42000', 'zh'), '5万元 减 8000元 = 42000');
   assert.equal(spokenText('¥1,200-¥800-¥100 = ¥300', 'zh'), '1200元 减 800元 减 100元 = 300元');
   assert.match(spokenText('$1,200 - $1,500 = -$300', 'en'), /^\$1200 minus \$1500 = /);
+  assert.equal(spokenText('¥1,200-¥1,500 = ¥-300', 'zh').split(' = ')[0], '1200元 减 1500元');
+  assert.equal(spokenText('¥1,000+¥200-¥300 = ¥900', 'zh'), '1000元+200元 减 300元 = 900元');
+  assert.match(spokenText('¥500 + ¥100 − ¥150 = ¥450', 'zh'), /100元 减 150元 = 450元$/);
+  assert.match(spokenText('3×¥100-¥150 = ¥150', 'zh'), /100元 减 150元 = 150元$/);
+  assert.equal(spokenText('1200-¥800 = 400', 'zh'), '1200 减 800元 = 400');
+  assert.equal(spokenText('-¥100-¥200 = -¥300', 'zh'), '负100元 减 200元 = 负300元');
+  assert.equal(spokenText('$50 + $5 - $10 = $45', 'en'), '$50 + $5 minus $10 = $45');
+  // 算不出来的是给一段价格起名字、定个数
+  assert.equal(spokenText('¥0-¥100 = (1) 低档，¥100-¥200 = (2 档)', 'zh'), '0到100元 = (1) 低档，100到200元 = (2 档)');
+  assert.doesNotMatch(spokenText('$10-$20-$30 = 3 tiers', 'en'), /^\$10 minus \$20 minus/);
+  const long = performance.now(); spokenText('¥1-'.repeat(8000) + '¥1', 'zh'); assert.ok(performance.now() - long < 1500);
   assert.equal(spokenText('光速 3.0x10^8', 'zh'), '光速 3.0乘10的8次方');
   assert.equal(spokenText('错误 0x80070005，10x20，0x1F', 'zh'), '错误 0x80070005，10乘20，0x1F');
 });
@@ -163,4 +174,20 @@ test('broken or foreign settings fall back to automatic and normal speed', async
   assert.deepEqual(readAloudPrefs(store('{"voice":"Huihui","rate":1.5}')), { voice: 'Huihui', rate: 1.5 });
   for (const bad of [null, '', '{', '[]', 'null', '{"voice":3,"rate":99}']) assert.deepEqual(readAloudPrefs(store(bad)), { voice: '', rate: 1 });
   assert.deepEqual(readAloudPrefs({ getItem() { throw new Error('denied'); } }), { voice: '', rate: 1 });
+});
+
+test('an answer that has just ended gets one button, beside "Copy" if that row is there already', async () => {
+  const page = require('../lib/page-dom').installPage(), { offerReadAloud } = await load();
+  const session = { id: 's', messages: [{ role: 'user', content: 'a' }, { role: 'assistant', content: 'b', turnSeq: 1 }] };
+  for (const [name, bars] of [['no row yet', 0], ['the row of the finished turn', 1]]) {
+    const main = page.document.createElement('div');
+    if (bars) { const bar = main.appendChild(page.document.createElement('div')); bar.className = 'msg-actions'; bar.appendChild(page.document.createElement('button')); }
+    offerReadAloud(main, session); offerReadAloud(main, session);
+    assert.equal(main.querySelectorAll('.msg-actions').length, 1, name);
+    assert.equal(main.querySelectorAll('.msg-actions .read-aloud').length, 1, name);
+    assert.equal(main.querySelectorAll('button').length, 1 + bars, name);
+  }
+  const main = page.document.createElement('div');
+  offerReadAloud(main, { id: 's', messages: [...session.messages, { role: 'user', content: 'c' }] });
+  assert.equal(main.children.length, 0, 'the last word is the user\'s: nothing to read');
 });

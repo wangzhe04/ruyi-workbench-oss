@@ -345,8 +345,9 @@ try {
   // 为假,C1/C2/C3 会整组变成空断言)。所以这里把那一条路由挡掉,让本件继续钉它本来钉的那件事;
   // 连接正常时那张卡怎么更新,由新件 event-stream-client.browser.e2e.js 的 D0/D1 负责。
   // **只挡这一条路由**:别的请求照走,否则量到的是「整个后端没了」,兜底本身也就无从证明。
+  // 3.3:逐字看别处的回合(thread-follow.js)是另一条路,同样挡掉:它看不成时才轮到这张气泡。
   await cdp.send('Network.enable');
-  await cdp.send('Network.setBlockedURLs', { urls: ['*/api/events/stream*'] });
+  await cdp.send('Network.setBlockedURLs', { urls: ['*/api/events/stream*', '*/api/chat/follow*'] });
   await cdp.send('Page.addScriptToEvaluateOnNewDocument', {
     source: `(() => {
       // 121 波 K0(34 号文 §8.4):默认入口翻成管家视角,而本件 B/S/C/D 四节测的全是【经典壳】的正文、

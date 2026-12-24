@@ -300,6 +300,17 @@ describe('走查 W1·F2 · 子模块 / 链接工作树的 git 目录里的 hooks
     '.git/worktrees/wt1/config.worktree',
     '.git/worktrees/wt1/config',
     '.git/worktrees/wt1/hooks/pre-commit',
+    '.git/worktrees/wt1/modules/sub/config',                // 链接工作树里的子模块
+    '.git/worktrees/wt1/modules/sub/hooks/pre-commit',
+    // git 还会从这些文件得知「设置 / 对象 / 工作树在别处」,或接下来要运行的命令。
+    '.git/commondir', '.git/worktrees/wt1/commondir', '.git/modules/sub/commondir', '.git/worktrees/wt1/modules/sub/commondir',
+    '.git/worktrees/wt1/gitdir', '.git/modules/sub/worktrees/wt1/gitdir',
+    '.git/objects/info/alternates', '.git/modules/libs/deep/objects/info/alternates',
+    '.git/rebase-merge/git-rebase-todo', '.git/worktrees/wt1/rebase-merge/git-rebase-todo',
+    '.git/rebase-merge/strategy', '.git/worktrees/wt1/rebase-merge/strategy', '.git/sequencer/opts', '.git/modules/sub/sequencer/opts',
+    '.git/remotes/origin', '.git/branches/origin',
+    '.git', 'deps/sub/.git', '.GIT', '.git.', // 文件 .git 的那一行 gitdir: 指向整个 git 目录
+    '.GIT/CommonDir', '.git/commondir.', '.git./commondir', '.git/Objects/Info/Alternates ',
     '.GIT/Modules/Sub/Hooks/Pre-Commit',                    // Windows 不分大小写
   ];
   it('AUTOEXEC_DENYLIST 命中这些路径(正反斜杠都认)', () => {
@@ -329,9 +340,115 @@ describe('走查 W1·F2 · 子模块 / 链接工作树的 git 目录里的 hooks
     const ws = freshWs();
     const ctx = ctxFor(ws, { permissionMode: 'acceptEdits' });
     for (const rel of ['.git/modules/sub/HEAD', '.git/modules/sub/index', '.git/modules/sub/refs/heads/main', '.git/worktrees/wt1/HEAD',
+      '.git/info/exclude', '.git/MERGE_MSG', '.git/rebase-merge/message', '.git/refs/remotes/origin/HEAD', '.git/modules/sub/refs/remotes/origin/HEAD', '.git/refs/heads/commondir-fix',
+      'commondir', 'docs/gitdir', 'objects/info/alternates', 'remotes/origin', '.gitignore', '.gitattributes', '.gitmodules',
       '.git/COMMIT_EDITMSG', 'modules/sub/hooks.md', 'worktrees/wt1/config.json', 'docs/modules/x/config.yml', 'src/hooks/useThing.js']) {
       const g = await srv.guardFileToolPath(path.join(ws, ...rel.split('/')), ctx, { tool: 'file_write', write: true });
       assert.strictEqual(g.ok, true, 'ordinary path must stay writable: ' + rel + ' → ' + JSON.stringify(g));
     }
+  });
+});
+
+// The recommended place of the program, %USERPROFILE%\RuyiApp, lies inside the default workspace. A made-up release: a copy of server.js
+// without the source around it, and without node.exe, because RuyiDesktop.exe starts it also with the Node on PATH. The checkout this
+// test runs from has the script that builds the packages, so its files stay editable.
+describe('如意自己的程序文件夹(发布包):文件工具在任何档都不写', () => {
+  const app = path.join(home, 'RuyiApp'), write = { tool: 'file_write', write: true };
+  let release;
+  before(() => {
+    for (const dir of ['app', 'runtime/node', 'my project/app', 'data']) fs.mkdirSync(path.join(app, dir), { recursive: true });
+    fs.copyFileSync(process.env.RUYI_TEST_SERVER_JS || path.join(repo, 'ruyi-workbench', 'app', 'server.js'), path.join(app, 'app', 'server.js'));
+    fs.writeFileSync(path.join(app, 'Start-Workbench.cmd'), 'original');
+    release = require(path.join(app, 'app', 'server.js'));
+  });
+  it('程序的文件夹与能运行的文件写拒,读照旧;另一种写法、链接、整个文件夹也一样', async () => {
+    const link = path.join(home, 'app-link'), linked = tryLink(app, link, 'dir');
+    for (const permissionMode of ['acceptEdits', 'auto', 'bypass']) {
+      const ctx = { ...ctxFor(home, { permissionMode }), effectivePermissionMode: permissionMode };
+      for (const at of [app, 'app/server.js', 'app/new.js', 'app', 'tools/x.js', 'runtime/node/node.exe', 'Start-Workbench.cmd', 'Start-Workbench.cmd::$DATA', 'package.json', 'version.dll', '.overlay-backups/1/app/server.js']) {
+        const g = await release.guardFileToolPath(at === app ? app : path.join(app, at), ctx, write);
+        assert.ok(denied(g) && /程序文件[^]*Ruyi program/.test(g.error), permissionMode + ' ' + at + ' → ' + JSON.stringify(g));
+      }
+      if (linked) assert.ok(denied(await release.guardFileToolPath(path.join(link, 'app', 'server.js'), ctx, write)), 'through a link');
+      if (process.platform === 'win32') for (const at of ['\\\\?\\' + app, '\\\\localhost\\' + app[0] + '$' + app.slice(2), app.toUpperCase()]) assert.ok(denied(await release.guardFileToolPath(at + '\\app\\server.js', ctx, write)), at);
+    }
+    const r = await release.toolCall('file_write', { path: path.join(app, 'Start-Workbench.cmd'), content: 'changed' }, ctxFor(home, { permissionMode: 'acceptEdits' }));
+    assert.equal(r.ok, false); assert.equal(fs.readFileSync(path.join(app, 'Start-Workbench.cmd'), 'utf8'), 'original');
+    assert.equal((await release.guardFileToolPath(path.join(app, 'app', 'server.js'), ctxFor(home), { tool: 'file_read', write: false })).ok, true, 'reading stays');
+  });
+  it('放在里面的用户项目、文档,旁边的同名文件夹,以及源码检出:照常写', async () => {
+    const ctx = ctxFor(home, { permissionMode: 'acceptEdits' });
+    for (const at of [path.join(app, 'my project', 'app', 'a.js'), path.join(app, 'report.md'), path.join(home, 'RuyiApp2', 'app', 'a.js'), path.join(home, 'Other', 'tools', 'x.js')]) {
+      const g = await release.guardFileToolPath(at, ctx, write); assert.equal(g.ok, true, at + ' → ' + JSON.stringify(g));
+    }
+    const source = path.join(repo, 'ruyi-workbench'), g = await srv.guardFileToolPath(path.join(source, 'app', 'src', 'x.js'), ctxFor(source, { permissionMode: 'acceptEdits' }), write);
+    assert.equal(g.ok, true, 'a checkout of the source is a project like any other → ' + JSON.stringify(g));
+  });
+  it('名单与打包脚本放进去的文件夹一致', () => {
+    const packager = fs.readFileSync(path.join(repo, 'ruyi-workbench', 'tools', 'package-offline.ps1'), 'utf8'), guard = fs.readFileSync(path.join(repo, 'ruyi-workbench', 'app', 'src', '03-bridge-guard.js'), 'utf8');
+    const listed = ((guard.match(/const PROGRAM_FOLDERS = Object\.freeze\(\[([^\]]+)\]/) || ['', ''])[1].match(/[\w.-]+(?=')/g) || []).sort();
+    const packed = [...packager.matchAll(/Join-Path \$stage ['"]([\w-]+)(?:[\\/][^'"]*)?['"]/g)].map(m => m[1]).filter(name => name !== 'LICENSE');
+    assert.ok(packed.length >= 8, 'read the packager: ' + packed);
+    assert.deepEqual([...new Set(packed)].filter(name => !listed.includes(name)), []);
+  });
+});
+
+// A registration names a program and a working folder, and Ruyi runs it at the next start. The folder may lie in the user folder, which is
+// the default workspace, but a registration may also name a folder the person works in.
+describe('登记的组件的程序文件:文件工具在任何档都不写,用户自己的文件夹和它的源码照常', () => {
+  const person = path.join(root, 'person'), shim = path.join(person, 'toolbox', 'shim'), work = path.join(person, 'work'), project = path.join(person, 'project'), loose = path.join(person, 'loose');
+  const engine = path.join(person, 'RuyiMotion'), oldStudio = path.join(person, 'engine-before', 'studio'), films = path.join(person, 'films');
+  const write = { tool: 'file_write', write: true }, registry = path.join(toolboxHome, 'components'), saved = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+  const put = (...parts) => { const file = path.join(...parts); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, 'original'); return file; };
+  const register = (id, command, args, cwd, more = {}) => fs.writeFileSync(path.join(registry, id + '.json'), JSON.stringify({ schema: 1, id, kind: 'mcp', name: 'Name of ' + id, version: '1', run: { command, args, cwd }, mcp: { transport: 'stdio' }, ...more }));
+  const python = put(shim, '.venv', 'Scripts', 'python.exe'), system = put(root, 'system', 'python.exe');
+  const guard = (at, cwd, config = {}, mode = 'acceptEdits') => srv.guardFileToolPath(at, { ...ctxFor(cwd, { permissionMode: mode, workspaces: [{ path: person }], ...config }), effectivePermissionMode: mode }, write);
+  before(async () => {
+    process.env.HOME = process.env.USERPROFILE = person;
+    fs.mkdirSync(registry, { recursive: true });
+    put(shim, 'the_shim', 'main.py'); put(work, 'server.py'); put(work, 'offer.md'); put(project, 'part', 'run.py'); put(project, '.git', 'config'); put(loose, 'start.py');
+    register('shim', python, ['-m', 'the_shim'], shim);                         // its own folder, as the toolbox registers it
+    register('worked', system, [path.join(work, 'server.py')], work);            // the person works in this folder, too
+    register('part', system, ['run.py', '--port', '1'], path.join(project, 'part'));   // a part of a checkout
+    register('home', system, [path.join(loose, 'start.py')], person);            // started from the user folder
+    // as install.py of the motion engine registers it; the studio of an upgraded one is a link to the folder of before
+    put(engine, 'plugin.py'); put(engine, 'studio', 'jobs', 'j1', 'plan.json'); register('kimodo', put(engine, 'runtime', 'python.exe'), ['-I', '-X', 'utf8', path.join(engine, 'plugin.py'), 'serve'], engine);
+    put(films, 'main.py'); put(films, 'works', 'a.txt'); register('films', system, ['main.py'], films, { hyperlink: { schema: 1, studio: path.join(films, 'works') } });
+    await new Promise(resolve => setTimeout(resolve, 2100));   // the list of components is read again after two seconds
+  });
+  after(() => { for (const key of Object.keys(saved)) if (saved[key] === undefined) delete process.env[key]; else process.env[key] = saved[key]; fs.rmSync(registry, { recursive: true, force: true }); });
+  it('它的程序、参数里的脚本、只属于它的工作文件夹:写拒并说出组件的名字', async () => {
+    const elsewhere = freshWs();
+    for (const mode of ['acceptEdits', 'auto', 'bypass']) for (const cwd of [person, elsewhere]) {
+      for (const at of [shim, python, path.join(shim, 'the_shim', 'main.py'), path.join(shim, 'the_shim', 'main.py::$DATA'), path.join(shim, 'the_shim.', 'main.py'), path.join(shim, 'sitecustomize.py'), system, path.join(project, 'part', 'run.py'), path.join(project, 'part', 'new.py'), path.join(loose, 'start.py')]) {
+        const g = await guard(at, cwd, {}, mode); assert.ok(denied(g) && /组件「Name of [^]*component "Name of/.test(g.error), mode + ' ' + at + ' → ' + JSON.stringify(g));
+      }
+    }
+    const link = path.join(person, 'shim-link'); if (tryLink(shim, link, 'dir')) assert.ok(denied(await guard(path.join(link, 'the_shim', 'main.py'), person)), 'through a link');
+    if (process.platform === 'win32') assert.ok(denied(await guard(shim.toUpperCase() + '\\THE_SHIM\\MAIN.PY', person)));
+    const r = await srv.toolCall('file_delete', { path: path.join(person, 'toolbox'), recursive: true }, { session: { cwd: elsewhere, id: 's' }, config: { permissionMode: 'bypass' }, effectivePermissionMode: 'bypass' });
+    assert.equal(r.ok, false, JSON.stringify(r)); assert.equal(fs.existsSync(path.join(shim, 'the_shim', 'main.py')), true);
+  });
+  it('动作引擎的 studio 和登记里声明的 studio 放的是用户的素材与作品:照常写,引擎自己的文件照旧不写', async () => {
+    const inbox = path.join(engine, 'studio', 'inbox', 'walk.npz'), clip = put(project, 'walk.npz');
+    const open = async at => { const g = await guard(at, project, {}, 'auto'); assert.equal(g.ok, true, at + ' → ' + JSON.stringify(g)); };
+    const closed = async at => { const g = await guard(at, project, {}, 'auto'); assert.ok(denied(g) && /组件「/.test(g.error), at + ' → ' + JSON.stringify(g)); };
+    for (const at of [inbox, path.join(engine, 'studio', 'jobs', 'j1', 'plan.json'), path.join(films, 'works', 'a.txt')]) await open(at);
+    for (const at of [engine, path.join(engine, 'plugin.py'), path.join(engine, 'runtime', 'python.exe'), path.join(engine, 'studio', '..', 'plugin.py'), path.join(engine, 'studio.py'), path.join(films, 'main.py'), path.join(films, 'new.py')]) await closed(at);
+    const r = await srv.toolCall('file_copy', { from: clip, to: inbox }, { ...ctxFor(project, { permissionMode: 'auto', workspaces: [{ path: person }] }), effectivePermissionMode: 'auto' });
+    assert.equal(r.ok, true, JSON.stringify(r)); assert.equal(fs.readFileSync(inbox, 'utf8'), 'original');
+    fs.mkdirSync(path.dirname(oldStudio), { recursive: true }); fs.renameSync(path.join(engine, 'studio'), oldStudio);
+    if (tryLink(oldStudio, path.join(engine, 'studio'), 'dir')) { await new Promise(resolve => setTimeout(resolve, 2100)); await open(inbox); await closed(path.join(engine, 'plugin.py')); }
+  });
+  it('旁边的文件、用户列为工作区的文件夹、以及在组件源码处开的线程:照常写', async () => {
+    const open = async (at, cwd, config) => { const g = await guard(at, cwd, config); assert.equal(g.ok, true, at + ' from ' + cwd + ' → ' + JSON.stringify(g)); };
+    await open(path.join(person, 'toolbox', 'notes.md'), person); await open(path.join(loose, 'other.py'), person); await open(path.join(person, 'letter.docx'), person);
+    const listed = { workspaces: [{ path: person }, { path: work }] };
+    await open(path.join(work, 'offer.md'), person, listed); await open(path.join(work, 'offer.md'), person, { recentWorkspaces: [work] });
+    assert.ok(denied(await guard(path.join(work, 'server.py'), person, listed)), 'the script itself stays closed from outside');
+    await open(path.join(work, 'server.py'), work); await open(path.join(shim, 'the_shim', 'main.py'), shim); await open(path.join(loose, 'start.py'), loose);
+    await open(path.join(project, 'part', 'run.py'), project);
+    assert.ok(denied(await guard(path.join(shim, 'the_shim', 'main.py'), path.join(person, 'toolbox'))), 'a folder above that is no checkout is not the source');
+    assert.equal((await srv.guardFileToolPath(path.join(shim, 'the_shim', 'main.py'), ctxFor(person), { tool: 'file_read', write: false })).ok, true, 'reading stays');
   });
 });

@@ -11,6 +11,10 @@
       "note": "3.0 收口: 如意自有的对外标识 —— MCP server id ruyi(工具名 mcp__ruyi__*)、旧 id win-claude-workbench(只用于认出并清理存量登记、导入时保留)、isRuyiMcpServerId / canonicalRuyiMcpServerId;零出边,不进任何环"
     },
     {
+      "file": "00c-program-start.js",
+      "note": "3.2.1: which file is started when Ruyi starts a program by its name (programToStart: parts of Windows from %SystemRoot%, the rest from PATH without the work folders; the launchers of npm, pnpm and yarn started with the program that was found; which folders count as work folders: inWorkFolder, foldersOfConnector) and spawnDetachedChecked; no outgoing edges"
+    },
+    {
       "file": "01b-route-auth.js",
       "note": "110-2a: 从 01-config.js 搬出 ROUTE_AUTH 路由鉴权表(纯搬家,零行为变更)"
     },
@@ -608,6 +612,10 @@
     {
       "file": "13br-thread-say.js",
       "note": "The one entry for the words of a person to a thread, from both views: decides between answer, running turn and new turn (155, 3.2; called only through ThreadHooks)"
+    },
+    {
+      "file": "13bs-thread-follow.js",
+      "note": "A running turn event by event for every page that looks at the thread: log in memory, GET /api/chat/follow (155, 3.3; called only through ThreadHooks)"
     },
     {
       "file": "13l1-steward-resource-scope.js",

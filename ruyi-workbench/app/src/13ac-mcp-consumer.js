@@ -312,7 +312,8 @@ const McpConsumers = (() => {
         if (!toolAdvertised(params.name, config, session)) deny('permission_required');
         const scope = PrivacyGateway.active()?.scopeId || 'consumer-off-' + connection.id;
         const context = { sessionId: session?.id || scope, session: session || { id: scope, cwd: row.workspace },
-          ...(session ? { turnSeq: session.turnSeq } : {}), config, workingDir: row.workspace, signal: controller.signal };
+          ...(session ? { turnSeq: session.turnSeq } : {}), config, workingDir: row.workspace, signal: controller.signal,
+          fileReader: null };   // its reads run in the connection scope, its writes in the audit thread: a write could never be renewed by a read
         const call = await PrivacyGateway.prepareExecution({ name: params.name, rawArgs: JSON.stringify(args) }, context);
         if (call.privacyError) deny('private_arguments_denied');
         const input = PrivacyGateway.executionArgs(call);

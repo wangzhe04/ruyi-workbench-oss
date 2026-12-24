@@ -82,18 +82,19 @@ function ownerHooks(owners) {
         'real provider final POST owner fence: ' + mode);
     }
     // Real CLI dispatch sub-slices; all side-effect adapters are counters only.
-    for (const [file, end, assignment] of [['05-claude-engine.js', '  const reg =', 'const child'], ['05b-kimi-bridge.js', '    reg = {', 'child']]) {
-      const source = read(file), start = source.indexOf('const spawnFence = executionOwner?.prepareDispatch');
+    for (const [file, begin, end, declare] of [['05-claude-engine.js', 'let spawnFence = null, child; try {', '  const reg =', ''], ['05b-kimi-bridge.js', 'const spawnFence = executionOwner?.prepareDispatch', '    reg = {', 'let child;']]) {
+      const source = read(file), start = source.indexOf(begin);
       const snippet = source.slice(start, source.indexOf(end, start));
       let count = 0, revision = 0;
       const owner = { sessionId: 'b', prepareDispatch: async () => { const captured = revision; return { assert() { if (captured !== revision) throw Error('changed after final callback'); } }; } };
       const hooks = ownerHooks(new Map([['b', owner]]));
-      const result = await attempt(() => vm.runInNewContext('(async()=>{' + (assignment === 'child' ? 'let child;' : '') + '\n' + snippet + '\n})()', {
+      const result = await attempt(() => vm.runInNewContext('(async()=>{' + declare + '\n' + snippet + '\n})()', {
         executionOwner: owner, session: { id: 'b' }, SessionExecutionHooks: hooks, assertSessionExecutionOwner() {}, activeChildren: { has: () => true },
         stopSession: () => { revision++; }, cp: { spawn: () => { count++; return {}; } },
-        spawnCmd: 'inert', spawnArgs: [], spawnOpts: {}, spawn: { command: 'inert', args: [], opts: {} }, workingDir: '', env: {},
+        spawnCmd: 'inert', spawnArgs: [], spawnOpts: {}, launchOptions: prepared => prepared.opts, spawn: { command: 'inert', args: [], opts: {} }, workingDir: '', env: {},
+        heard: [], tellWords: async () => {},
       }));
-      ok(snippet.includes(assignment) && result.error === 'changed after final callback' && count === 0, 'real ' + file + ' spawn asserts again after synchronous stop callback');
+      ok(start > 0 && snippet.includes('child = cp.spawn(') && result.error === 'changed after final callback' && count === 0, 'real ' + file + ' spawn asserts again after synchronous stop callback');
     }
     const claude = read('05-claude-engine.js');
     const input = sliceBlock(claude, "  child.stdin.on('error', () => {});", '  const stderrDecodeStream =');

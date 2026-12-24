@@ -33,7 +33,7 @@ export function createBootFailure({
   const doc = documentRef;
 
   const STATUS_STEP = 'refreshStatus · GET /api/status';
-  const SAFE_BOOT_STEPS = new Set([STATUS_STEP, 'refreshSessions · GET /api/sessions', 'openSession · GET /api/sessions/:id', 'renderCurrentSession', 'updateShellPolling']);
+  const SAFE_BOOT_STEPS = new Set([STATUS_STEP, 'refreshSessions · GET /api/sessions', 'openSession · GET /api/sessions/:id', 'renderCurrentSession']);
   const SAFE_BOOT_CODES = new Set(['auth.token_invalid', 'privacy.policy_unavailable', 'config.read_degraded', 'logs.read_failed']);
   function safeBootDiagText(err) {
     const status = Number.isInteger(err?.status) && err.status >= 100 && err.status <= 599 ? err.status : undefined;

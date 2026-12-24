@@ -61,6 +61,8 @@ const children = [], NAME = 'fake-local-recognizer-' + path.basename(root).slice
     assert.equal(codeOf(answer), code, JSON.stringify(answer)); assert.notEqual(answer.status, 200);
     assert.equal(outside.length, before, 'nothing left'); if (id) assert.equal(arrived(id).length, there, 'nothing was handed over');
   }
+  // Without the step that looks after the component first: what the gate alone says about the program that is there now.
+  const asItIs = async work => { const ensure = app.ToolboxHooks.ensureForProvider; app.ToolboxHooks.ensureForProvider = async () => {}; try { return await work(); } finally { app.ToolboxHooks.ensureForProvider = ensure; } };
   let fake;
   try {
     fake = await startFakeProvider({ handler(ctx) {
@@ -151,14 +153,15 @@ const children = [], NAME = 'fake-local-recognizer-' + path.basename(root).slice
       assert.equal(arrived('bounces').length, 2); assert.equal(outside.length, before, 'the other address got nothing');
       forget('bounces'); await app.ToolboxHooks.reconcile();
     });
-    await check('B6 a program that was already running: only the version that made the statement counts', async () => {
-      for (const [running, status] of [['1.0.0', 200], ['0.9.0', 409]]) {
-        const port = await getFreePort('127.0.0.1'), id = 'adopted-' + status;
-        const child = cp.spawn(process.execPath, [FAKE], { env: { ...process.env, FAKE_REC_NAME: NAME, FAKE_REC_PORT: String(port), FAKE_REC_VERSION: running, FAKE_REC_LEDGER: ledger(id), FAKE_REC_TEXT: HEARD }, stdio: 'ignore', windowsHide: true }); children.push(child);
+    await check('B6 a program that was already running never counts, whatever its version: the own one is started beside it', async () => {
+      for (const running of ['1.0.0', '0.9.0']) {
+        const port = await getFreePort('127.0.0.1'), id = 'adopted-' + running[0];
+        const child = cp.spawn(process.execPath, [FAKE], { env: { ...process.env, FAKE_REC_NAME: NAME, FAKE_REC_PORT: String(port), FAKE_REC_VERSION: running, FAKE_REC_LEDGER: ledger(id + '-by-hand'), FAKE_REC_TEXT: HEARD }, stdio: 'ignore', windowsHide: true }); children.push(child);
         for (let i = 0; i < 100; i++) { if (await fetch('http://127.0.0.1:' + port + '/health').then(r => r.ok, () => false)) break; await new Promise(r => setTimeout(r, 100)); }
-        await register(id, said, { port }); await app.ToolboxHooks.reconcile(); await choose('toolbox-' + id);
-        const entry = app.toolboxServices.get(id); assert.deepEqual([entry.state, entry.owned], ['running', false]);
-        assert.equal((await clip()).status, status); assert.equal(arrived(id).length, status === 200 ? 1 : 0); forget(id); await app.ToolboxHooks.reconcile();
+        await mode('off'); await register(id, said, { port }); await app.ToolboxHooks.reconcile(); await choose('toolbox-' + id);
+        const entry = app.toolboxServices.get(id); assert.deepEqual([entry.state, entry.owned], ['running', false], 'without protection it is taken over: the same account started it');
+        await mode('enhanced'); await asItIs(() => closed(clip, id + '-by-hand', 'privacy.recognizer_not_ready'));
+        assert.equal((await clip()).status, 200); assert.equal(entry.owned, true); assert.deepEqual([arrived(id).length, arrived(id + '-by-hand').length], [1, 0]); forget(id); await app.ToolboxHooks.reconcile();
       }
     });
     await check('B6b somebody else answers at the address of the component: nothing is sent, whoever started the component', async () => {
@@ -175,15 +178,15 @@ const children = [], NAME = 'fake-local-recognizer-' + path.basename(root).slice
         assert.ok(server.got.length && server.got.every(row => row[0] === '/health' && row[1] === 0), JSON.stringify(server.got)); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); await app.ToolboxHooks.reconcile();
       }
       // Two registrations for one port: the one that is running says that it may send.
-      const port = await getFreePort('127.0.0.1'); await register('one', { ...said, sendsOut: true }, { port }); await app.ToolboxHooks.reconcile(); await register('two', said, { port }); await app.ToolboxHooks.reconcile(); await choose('toolbox-two');
-      const two = app.toolboxServices.get('two'); assert.equal(two.owned, false, 'the control: the second one is taken for the first'); await closed(clip, 'one', 'privacy.recognizer_not_ready');
+      await mode('off'); const port = await getFreePort('127.0.0.1'); await register('one', { ...said, sendsOut: true }, { port }); await app.ToolboxHooks.reconcile(); await register('two', said, { port }); await app.ToolboxHooks.reconcile(); await choose('toolbox-two');
+      const two = app.toolboxServices.get('two'); assert.equal(two.owned, false, 'the control: the second one is taken for the first'); await mode('enhanced'); await asItIs(() => closed(clip, 'one', 'privacy.recognizer_not_ready'));
       // The first one is switched off but somebody started its program: the workbench only knows that both describe it.
-      const one = app.toolboxServices.get('one'); app.toolboxServices.delete('one'); try { await closed(clip, 'one', 'privacy.recognizer_not_ready'); } finally { app.toolboxServices.set('one', one); }
+      const one = app.toolboxServices.get('one'); app.toolboxServices.delete('one'); try { await asItIs(() => closed(clip, 'one', 'privacy.recognizer_not_ready')); } finally { app.toolboxServices.set('one', one); }
       // The first one had to take another port, and that is the port the second one names.
-      forget('two'); const busy = http.createServer((req, res) => { res.writeHead(404); res.end(); }); await new Promise(resolve => busy.listen(0, '127.0.0.1', resolve));
+      forget('two'); await mode('off'); const busy = http.createServer((req, res) => { res.writeHead(404); res.end(); }); await new Promise(resolve => busy.listen(0, '127.0.0.1', resolve));
       await register('three', { ...said, sendsOut: true }, { port: busy.address().port }); await app.ToolboxHooks.reconcile(); const three = app.toolboxServices.get('three'); assert.notEqual(three.port, busy.address().port);
       await register('four', said, { port: three.port }); await app.ToolboxHooks.reconcile(); await choose('toolbox-four'); assert.equal(app.toolboxServices.get('four').state + app.toolboxServices.get('four').owned, 'runningfalse');
-      await closed(clip, 'three', 'privacy.recognizer_not_ready'); busy.close(); forget('three'); forget('four');
+      await mode('enhanced'); await asItIs(() => closed(clip, 'three', 'privacy.recognizer_not_ready')); busy.close(); forget('three'); forget('four');
       forget('one'); await app.ToolboxHooks.reconcile(); await choose('toolbox-stays');
     });
     await check('B6c only the statement in the registration has changed: the program that is running never said it', async () => {
@@ -199,9 +202,9 @@ const children = [], NAME = 'fake-local-recognizer-' + path.basename(root).slice
     await check('B6e a program that somebody else started keeps what was stated when it was taken over', async () => {
       const port = await getFreePort('127.0.0.1'), child = cp.spawn(process.execPath, [FAKE], { env: { ...process.env, FAKE_REC_NAME: NAME, FAKE_REC_PORT: String(port), FAKE_REC_LEDGER: ledger('foreign'), FAKE_REC_TEXT: HEARD }, stdio: 'ignore', windowsHide: true }); children.push(child);
       for (let i = 0; i < 100; i++) { if (await fetch('http://127.0.0.1:' + port + '/health').then(r => r.ok, () => false)) break; await new Promise(r => setTimeout(r, 100)); }
-      const record = await register('foreign', { ...said, sendsOut: true }, { port }); await app.ToolboxHooks.reconcile(); assert.equal(app.toolboxServices.get('foreign').owned, false); await choose('toolbox-foreign');
+      await mode('off'); const record = await register('foreign', { ...said, sendsOut: true }, { port }); await app.ToolboxHooks.reconcile(); assert.equal(app.toolboxServices.get('foreign').owned, false); await choose('toolbox-foreign');
       fs.writeFileSync(path.join(registry, 'foreign.json'), JSON.stringify({ ...record, sendsOut: false })); app.invalidateToolboxCache(); await app.ToolboxHooks.reconcile();
-      await closed(clip, 'foreign', 'privacy.recognizer_not_ready'); forget('foreign'); await app.ToolboxHooks.reconcile(); await choose('toolbox-stays');
+      await mode('enhanced'); await asItIs(() => closed(clip, 'foreign', 'privacy.recognizer_not_ready')); forget('foreign'); await app.ToolboxHooks.reconcile(); await choose('toolbox-stays');
     });
     const changed = (record, version) => { fs.writeFileSync(path.join(registry, record.id + '.json'), JSON.stringify({ ...record, version, run: { ...record.run, env: { ...record.run.env, FAKE_REC_VERSION: version } } })); app.invalidateToolboxCache(); };
     await check('B6f an update while a clip is being recognized: that clip is finished, then the new version takes over, for everybody at once', async () => {
@@ -242,7 +245,7 @@ const children = [], NAME = 'fake-local-recognizer-' + path.basename(root).slice
       const script = path.join(root, 'proxy-child.js'), port = app.toolboxServices.get('stays').port;
       fs.writeFileSync(script, `const app = require(${JSON.stringify(path.join(__dirname, 'lib', 'server-internals'))}).loadServerInternals(['toolboxServices', 'toolboxLocalRecipient', 'toolboxProgram', 'scanToolboxComponents']);
         const url = new URL('http://127.0.0.1:${port}/v1/audio/transcriptions'), body = Buffer.from('SYNTHETIC-SPOKEN-BYTES'), once = work => Promise.resolve().then(work).then(r => r.text(), e => 'failed ' + e.message);
-        const component = app.scanToolboxComponents().find(c => c.id === 'stays'); app.toolboxServices.set('stays', { component, state: 'running', port: ${port}, owned: false, program: app.toolboxProgram(component, true) });
+        const component = app.scanToolboxComponents().find(c => c.id === 'stays'); app.toolboxServices.set('stays', { component, state: 'running', port: ${port}, owned: true, child: { exitCode: null, signalCode: null }, program: app.toolboxProgram(component) });
         (async () => { const local = app.toolboxLocalRecipient(String(url)); console.log(JSON.stringify({ known: await local.confirm(), fetch: await once(() => fetch(url, { method: 'POST', body })), direct: await once(() => local.send({ body })) })); process.exit(0); })();`);
       const run = await new Promise(resolve => { const child = cp.spawn(process.execPath, [script], { env: { ...process.env, NODE_USE_ENV_PROXY: '1', HTTP_PROXY: 'http://127.0.0.1:' + proxy.address().port, http_proxy: 'http://127.0.0.1:' + proxy.address().port, NO_PROXY: '', no_proxy: '' }, windowsHide: true }); let out = ''; child.stdout.on('data', d => { out += d; }); child.on('close', () => resolve(out)); });
       proxy.closeAllConnections(); await new Promise(resolve => proxy.close(resolve)); const result = JSON.parse(run.trim().split('\n').at(-1));

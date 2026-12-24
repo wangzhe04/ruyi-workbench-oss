@@ -38,7 +38,7 @@ async function fixture(t, transform = value => value) {
     },
     withJournalArtifactOperation: (work, operation) => work(operation || {}), journalDir: () => f.root,
     journalReadIndex: async () => index.slice(),
-    journalPreflightMutation: async () => new Map([...before].map(([key, bytes]) => [key, crypto.createHash('sha256').update(bytes).digest('hex')])),
+    dropSessionNotesFrom: async () => {}, journalPreflightMutation: async () => new Map([...before].map(([key, bytes]) => [key, crypto.createHash('sha256').update(bytes).digest('hex')])),
     journalReadBefore: async (id, turnSeq, entrySeq) => before.get(turnSeq + '-' + entrySeq),
     journalWriteIndex: async (id, rows) => { index = rows; },
     realpathForContainment: file => fs.promises.realpath(file),
@@ -63,6 +63,8 @@ async function fixture(t, transform = value => value) {
   // 150 P6:撤回后的摘要经 02 的 sessionAutoSummary 重算;沙箱里没有 PrivacyCore,走裸 slice。
   const code = transform([constBlock(source, 'SESSION_AUTO_SUMMARY_CHARS'),constBlock(source,'workspaceJournalBusy'),
     ...[...functions,'sessionTextPrefix','sessionAutoSummary'].map(name => functionBlock(source,name))].join('\n'));
+  // Which added sentences count as unread again is no question of locks (turn-end.test.js).
+  Object.assign(f.context, { turnOnlyLooked: () => false, wordsWereNotRead: () => {} });
   const api = vm.runInContext(code + '\n({journalRollback,rewindSessionArtifactContents,journalPhysicalTarget,journalCurrentFileImage});', f.context);
   for (const row of index) {
     row.physicalTarget = await api.journalPhysicalTarget(row.path);

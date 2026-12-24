@@ -285,7 +285,6 @@
 .ts-file-actions { display: flex; align-items: center; justify-content: flex-end; gap: 4px; max-width: 100%; }
 .ts-file-actions .ts-action-icon { display: none; }
 .turn-summary-cmds { color: var(--muted); }
-.turn-summary-empty { color: var(--muted); font-style: normal; }
 .turn-summary-warn { color: var(--warn-fg); font-size: var(--fs-sm); }
 /* v0.8-S4b: undo controls on the summary card (整轮 + per-file). */
 .turn-summary-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }

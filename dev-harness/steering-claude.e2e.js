@@ -155,9 +155,12 @@ async function getToken(port) {
   const sendingSteer = composer.send('发送的插话');
   composer.response.resolve({ ok: true, injected: true });
   await sendingSteer;
-  ok(composer.calls[0]?.say === true && composer.nodes.promptInput.value === ''
-    && composer.nodes.sendBtn.onclick === composer.runtime.stopTurn,
-  'S16 steerPrompt 清空输入后按钮回落停止');
+  const clearedBySteer = composer.calls[0]?.say === true && composer.nodes.promptInput.value === '';
+  await composer.nodes.sendBtn.onclick({ detail: 1 });   // 双击「插话」的第二下落在同一枚按钮上:不停
+  const doubleClickKept = composer.calls.length === 1;
+  await composer.nodes.sendBtn.onclick({ detail: 0 });
+  ok(clearedBySteer && doubleClickKept && composer.calls[1]?.url === '/api/stop',
+  'S16 steerPrompt 清空输入后按钮回落停止(双击的第二下不算)');
   const editedComposer = composerFixture();
   editedComposer.runtime.activeTurns.set('A', { engine: 'claude', claudeInteractive: true });
   editedComposer.state.streaming = true;
@@ -165,8 +168,7 @@ async function getToken(port) {
   editedComposer.nodes.promptInput.value = '请求期间写的新草稿';
   editedComposer.response.resolve({ ok: true, injected: true });
   await editingSteer;
-  const keptDraft = editedComposer.nodes.promptInput.value === '请求期间写的新草稿'
-    && editedComposer.nodes.sendBtn.onclick !== editedComposer.runtime.stopTurn;
+  const keptDraft = editedComposer.nodes.promptInput.value === '请求期间写的新草稿';
   await editedComposer.nodes.sendBtn.onclick();
   ok(keptDraft && editedComposer.calls[1]?.say === true
     && editedComposer.calls[1].body.message === '请求期间写的新草稿',

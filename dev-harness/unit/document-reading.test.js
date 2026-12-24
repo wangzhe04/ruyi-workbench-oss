@@ -191,6 +191,14 @@ test('what is read is asked once more: the settings of the thread, private folde
   assert.match(seen[0], /"background":true/); assert.deepEqual(priority, [19]);
 });
 
+test('a python.exe that lies in the folder of the thread is not started', { skip: python && process.platform === 'win32' ? false : 'Windows only' }, async () => {
+  const { host } = app.DocumentReading, ws = path.join(root, 'planted'), real = cp.execFile, started = [], before = { PATH: process.env.PATH, own: process.env.RUYI_BUNDLED_PYTHON }; fs.mkdirSync(ws); fs.writeFileSync(path.join(ws, 'a.docx'), word('x')); fs.writeFileSync(path.join(ws, 'python.exe'), 'not the real one');
+  const session = await app.createSession({ cwd: ws }), job = { root: ws, sessionId: session.id }, folder = await host.allowed(job);
+  delete process.env.RUYI_BUNDLED_PYTHON; process.env.PATH = [ws, path.dirname(python), before.PATH].join(path.delimiter); cp.execFile = (exe, ...rest) => { started.push(exe); return real(exe, ...rest); };
+  try { assert.ok((await host.read([path.join(ws, 'a.docx')], 20, new AbortController().signal, folder, job)).get(path.join(ws, 'a.docx')).shared); } finally { cp.execFile = real; process.env.PATH = before.PATH; process.env.RUYI_BUNDLED_PYTHON = before.own; }
+  assert.ok(started.length && started.every(exe => path.isAbsolute(exe) && !exe.startsWith(ws)), started.join(' '));
+});
+
 test('a path longer than Windows usually allows, and a long PDF that is held half way', { skip: python ? false : 'no Python' }, async () => {
   const { host } = app.DocumentReading, deep = path.join(root, 'deep', ...Array.from({ length: 8 }, () => 'x'.repeat(40))); fs.mkdirSync(deep, { recursive: true }); const file = path.join(deep, 'a.docx'); fs.writeFileSync(file, word('weit unten')); assert.ok(file.length > 300);
   assert.ok((await host.read([file], 20, new AbortController().signal, root)).get(file).shared);
@@ -217,7 +225,7 @@ test('a file in the background is free for others, and one in the cloud stays th
 test('text that is in use is never pushed out by reading ahead', async () => {
   const keep = `(size, used, ahead) => { const before = Date.now, row = { shared: new Uint8Array(new SharedArrayBuffer(size)) }; Date.now = () => before() - used; try { rememberText('k' + Math.random(), row, ahead); } finally { Date.now = before; } return () => [...textCache.values()].includes(row); }`;
   const source = fs.readFileSync(path.join(__dirname, '..', '..', 'ruyi-workbench', 'app', 'src', '11c-file-visual-io.js'), 'utf8').replace('return Object.freeze({ kind,', `return Object.freeze({ keepForTest: ${keep}, kind,`);
-  const io = new Function('require', source + '; return FileVisualIo;')(require), hour = 3600000;
+  const io = new Function('require', 'programToStart', source + '; return FileVisualIo;')(require, app.__eval('programToStart')), hour = 3600000;
   for (let i = 0; i < 4; i += 1) io.keepForTest(20 * MB, i < 2 ? hour : 0);
   assert.equal(io.roomAhead(), true); assert.equal(io.roomAhead(30 * MB), true, 'old text may go'); assert.equal(io.roomAhead(60 * MB), false, 'but not what was used a moment ago');
   io.keepForTest(35 * MB, 0); assert.equal(io.roomAhead(20 * MB), true); io.keepForTest(20 * MB, 0); assert.equal(io.roomAhead(), false);

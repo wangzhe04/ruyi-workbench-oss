@@ -22,9 +22,6 @@ export const ONBOARDING_VERSION = 1;
 // 位置排在 provider 之后：那一步刚把服务商配好，这一步才有得挑（选了 CLI 引擎跳过 provider 的
 // 用户在这里仍然能填一个模型名或留空跟随主端点）。
 export const ONBOARDING_STEP_IDS = Object.freeze(['language', 'engine', 'provider', 'steward', 'workspace', 'safety', 'done']);
-// Engine choice on step 2. 'cloud' = a hosted preset, 'local' = any OpenAI-compatible endpoint (Ollama /
-// LM Studio / an intranet gateway), 'cli' = an already installed Claude Code / Kimi Code binary.
-export const ONBOARDING_ENGINE_CHOICES = Object.freeze(['cloud', 'local', 'cli']);
 // Human-worded safety profiles on step 5, mapped 1:1 to config.permissionMode values.
 export const ONBOARDING_SAFETY_MODES = Object.freeze(['auto', 'default', 'acceptEdits', 'plan']);   // 新装默认的那一档排第一
 // The three most universal built-in playbooks offered on the completion page.
@@ -99,7 +96,6 @@ export function openSharedOnboarding(options) {
     ? sharedOnboardingWizard.openOnboardingWizard(options)
     : null;
 }
-export function hasSharedOnboarding() { return Boolean(sharedOnboardingWizard); }
 
 const STEP_META = Object.freeze({
   language: { titleKey: 'onboarding.wizard.language.title', shortKey: 'onboarding.wizard.step.language' },
@@ -399,7 +395,7 @@ export function createOnboardingWizardDomain({
 
   /* ---------------- the wizard ---------------- */
   function openOnboardingWizard(options = {}) {
-    if (openBackdrop) return openBackdrop; // never stack two wizards
+    if (openBackdrop) { openBackdrop.classList.remove('hidden'); return openBackdrop; } // never stack two wizards; one that waits behind the settings comes back
     const config = asObject(state.config);
     const wiz = {
       step: 0,
@@ -654,7 +650,18 @@ export function createOnboardingWizardDomain({
       details.append(el('p', 'muted', t('onboarding.wizard.engine.cli.hint')));
       const cliBtn = el('button', 'file-label', t('onboarding.wizard.engine.cli.action'));
       cliBtn.type = 'button';
-      cliBtn.onclick = () => { openSettings('claude'); };
+      // The settings are a fixed part of the page and lie under the guide. So the guide steps aside, and is there again when they close.
+      cliBtn.onclick = () => {
+        openSettings('claude');
+        const settings = doc && doc.getElementById('settingsModal');
+        if (!settings) return;
+        frame.backdrop.classList.add('hidden');
+        settings.addEventListener('ruyi:modalclosed', () => {
+          if (openBackdrop !== frame.backdrop) return;
+          frame.backdrop.classList.remove('hidden');
+          render();
+        }, { once: true });
+      };
       details.append(cliBtn);
       details.open = wiz.engineChoice === 'cli';
       wrap.append(details);
@@ -752,13 +759,15 @@ export function createOnboardingWizardDomain({
     function buildModelControl() {
       if (wiz.models.length) {
         const select = el('select', 'onboard-wiz-model');
-        for (const model of wiz.models) {
+        if (!wiz.model) wiz.model = wiz.models[0].id;
+        // A name that was typed stays the choice, also when the service does not list it: this is the one that was tested.
+        const listed = wiz.models.some(m => m.id === wiz.model);
+        for (const model of listed ? wiz.models : [{ id: wiz.model }, ...wiz.models]) {
           const option = el('option', '', model.label || model.id);
           option.value = model.id;
           select.appendChild(option);
         }
-        if (wiz.models.some(m => m.id === wiz.model)) select.value = wiz.model;
-        else { wiz.model = wiz.models[0].id; select.value = wiz.model; }
+        select.value = wiz.model;
         select.onchange = () => { wiz.model = select.value; };
         return select;
       }
@@ -886,7 +895,7 @@ export function createOnboardingWizardDomain({
     }
 
     async function saveProvider() {
-      const draft = validateForm();
+      let draft = validateForm();
       if (!draft) return;
       // 118e: 本机预设的 defaultModel 是空的(本机装了哪些模型只有探测才知道)。不拦一下的话,用户可以
       // 存下一个【没有模型】的端点,然后在第一条消息上撞一个看不懂的错误 -- 那正是本波要消灭的体验。
@@ -909,6 +918,11 @@ export function createOnboardingWizardDomain({
       }
       wiz.saving = true;
       render();
+      // 清单要整张送回去：先读最新的，别的窗口刚加的一家（连同密钥）才不会被手里的旧清单抹掉；读不到就用手里的。
+      try {
+        const fresh = await api('/api/status');
+        if (state.config && Array.isArray(asObject(fresh && fresh.config).providers)) { state.config.providers = fresh.config.providers; draft = buildDraft() || draft; }
+      } catch { /* 用手里的 */ }
       const providers = asArray(asObject(state.config).providers).filter(p => p && p.id !== draft.id);
       const saved = await persist({ providers: [...providers, draft], activeProvider: draft.id });
       wiz.saving = false;

@@ -52,6 +52,8 @@ const PAYLOAD_FILES = [
   'app/public/js/turn-error.js',
   'app/public/js/composer-drafts.js',
   'app/public/js/words-in-flight.js',
+  'app/public/js/thread-follow.js',
+  'app/public/js/long-connections.js',
   'app/public/js/command-palette.js',
   'app/public/js/chat-render-primitives.js',
   'app/public/js/hyperlink-open.js',
@@ -372,6 +374,7 @@ const PAYLOAD_FILES = [
   'components/voice/lib/speech.js',
   'components/voice/lib/subtitles.js',
   'components/voice/lib/text.js',
+  'tools/Manage-Overlay.ps1', // the copy in the program folder is the one the update center starts, so a patch can repair it
   // 128g:tools/fake-claude.js(测试替身)与 tools/dev-serve.cmd(开发起服)不再随覆盖包发 —— 它们不属于部署面。
 ];
 // 109a: 可选载荷: 存在才随包发布,缺失不是错误。

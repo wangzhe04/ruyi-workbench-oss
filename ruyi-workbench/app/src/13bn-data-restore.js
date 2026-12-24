@@ -90,6 +90,9 @@ const DataRestore = ((io, p, cryptoApi) => {
         config.schedulerEnabledV1 = false; if (Array.isArray(config.configExplicitKeysV1)) config.configExplicitKeysV1 = [...new Set([...config.configExplicitKeysV1, 'schedulerEnabledV1'])].sort();
         await Folders.writeDurable(p.join(root, 'config.json'), JSON.stringify(config, null, 2)); paused.push('tasks');
       }
+      // Otherwise switching them on again would make up what the former data has done since the backup.
+      // Also if they were off already: the page then says that a one-time task whose time has passed must be set again.
+      if (await Folders.dropDueTimes(root) && !paused.length) paused.push('tasks');
       return paused;
     }
 

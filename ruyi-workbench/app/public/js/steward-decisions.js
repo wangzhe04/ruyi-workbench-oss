@@ -1,5 +1,5 @@
 'use strict';
-import { permissionPlainSummary, permissionPreviewText, permissionHeadline, permissionFolder, isCommandTool, permissionTierMeta, stewardExemptCategoryLabel, clipText } from './permission-summary.js';
+import { permissionPlainSummary, permissionPreviewText, permissionHeadline, permissionFolder, isCommandTool, permissionTierMeta, permissionReasons, clipText } from './permission-summary.js';
 import { el } from './util.js';
 import { buildModal } from './modal.js';
 import { askedBy, questionText } from './direct-question.js';
@@ -164,9 +164,8 @@ export function createStewardDecisions({ api, t, humanizeToolName, isStewardMode
       const display = current.displayTarget || { name: current.toolName, input: current.input };
       headline.textContent = permissionHeadline(display.name, display.input, opts);
       const tier = permissionTierMeta(current.tier, t);
-      const categories = (current.exemptCategories || []).map(key => stewardExemptCategoryLabel(key, t));
       risk.replaceChildren(...(opts.ownFolder ? [] : [el('span', 'perm-tier ' + tier.cls, tier.label)]),
-        el('span', 'steward-decision-category', categories.join(' · ')),
+        el('span', 'steward-decision-category', permissionReasons(current, t)),
         ...(opts.ownFolder ? [] : [el('div', 'perm-revert ' + (current.revertible ? 'yes' : 'no'), t(current.revertible ? 'permission.revertible' : 'permission.notRevertible'))]));
       const plain = permissionPlainSummary(display.name, display.input, opts);
       if (plain) risk.append(el('p', 'perm-plain', plain.text));

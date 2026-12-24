@@ -20,6 +20,7 @@
 const fs = require('fs');
 const path = require('path');
 const { bracedBlock } = require('./lib/source-slice.js');
+const { createDrawingPage } = require('./lib/drawing-dom.js');
 
 const ROOT = path.resolve(__dirname, '..');
 const PUBLIC = path.join(ROOT, 'ruyi-workbench', 'app', 'public');
@@ -186,6 +187,8 @@ class FakeElement {
   }
   set innerHTML(value) { this._innerHTML = String(value ?? ''); this._textContent = ''; this.children = []; }
   get innerHTML() { return this._innerHTML; }
+  // 画好的图经 placeDrawing 挂进来(3.2.1):这个桩把挂进来的 <svg> 记成标记。
+  replaceChildren(...nodes) { this.innerHTML = nodes.map(node => node.outerHTML).join(''); }
   setAttribute(name, value) { this.attributes[String(name)] = String(value); }
   getAttribute(name) { return Object.prototype.hasOwnProperty.call(this.attributes, name) ? this.attributes[name] : null; }
   addEventListener(type, handler) { (this.listeners[type] = this.listeners[type] || []).push(handler); }
@@ -228,7 +231,8 @@ class FakeDocument {
       };
     }
   }
-  createElement(tag) { return new FakeElement(tag, this); }
+  // <template> 要真能解析标记:placeDrawing 在里面洗图(洗掉什么由 unit/mermaid-drawing-clean.test.js 钉)。
+  createElement(tag) { return tag === 'template' ? createDrawingPage().createElement(tag) : new FakeElement(tag, this); }
   querySelectorAll(selector) { return this.body.querySelectorAll(selector); }
   flip(theme) {
     this.documentElement.setAttribute('data-theme', theme);
@@ -252,7 +256,6 @@ const COPY = {
   'mermaid.viewerFit': zh['mermaid.viewerFit'],
   'mermaid.viewerClose': zh['mermaid.viewerClose'],
   'common.copy': zh['common.copy'],
-  'toast.copyCode': zh['toast.copyCode'],
 };
 const t = key => COPY[key] || key;
 
@@ -358,7 +361,7 @@ function buildContainer(doc, source = SOURCE) {
   let hostWidth = '';
   const stub = {
     initialize(config) { initCalls += 1; initConfig = config; },
-    render: async (id, text, host) => { renderCalls += 1; hostWidth = host && host.style ? host.style.width : ''; return { svg: '<svg data-stub="1"></svg>' }; },
+    render: async (id, text, host) => { renderCalls += 1; hostWidth = host && host.style ? host.style.width : ''; return { svg: `<svg id="${id}" class="stub-1"></svg>` }; },
   };
   const renderedB = await mod.renderMermaidBlocks(b.container, { t, ensure: async () => stub });
   const wrapperB = b.pre.parentElement;
@@ -373,7 +376,7 @@ function buildContainer(doc, source = SOURCE) {
     `D9d 图里的 %%{init}%% / frontmatter 改不动主题(secure 含 mermaid 默认六项 + theme/themeVariables/themeCSS;实得 ${secure.join(',')})`);
   ok(/^\d+px$/.test(hostWidth), `D9c 离屏渲染宿主有确定宽度(甘特图按它排版;修前不定宽,被排成一小条;实得 ${hostWidth || '(空)'})`);
   const views = wrapperB.querySelectorAll('.mermaid-view');
-  ok(views.length === 1 && views[0].innerHTML.includes('data-stub="1"'), 'D10 SVG 落入 .mermaid-view');
+  ok(views.length === 1 && views[0].innerHTML.includes('class="stub-1"'), 'D10 SVG 落入 .mermaid-view');
   ok(views[0].getAttribute('aria-label') === zh['mermaid.diagramAria'], 'D11 图表视图带无障碍标签');
   ok(b.pre.hidden === true && b.pre.classList.contains('mermaid-source-hidden'), 'D12 成功渲染后源码块收起');
   ok(wrapperB.querySelectorAll('.mermaid-hint').length === 0, 'D13 成功渲染后不显示降级提示');
@@ -404,7 +407,7 @@ function buildContainer(doc, source = SOURCE) {
   const lightbox = docB.body.querySelector('.mermaid-lightbox');
   ok(lightbox && lightbox.getAttribute('role') === 'dialog', 'D25b 「放大」按钮开出全屏灯箱(role=dialog)');
   const stage = lightbox.querySelector('.mermaid-lightbox-stage');
-  ok(stage && stage.innerHTML.includes('data-stub="1"'), 'D25c 灯箱里是【同一份】已渲染 SVG');
+  ok(stage && stage.innerHTML.includes('class="stub-1"'), 'D25c 灯箱里是【同一份】已渲染 SVG');
   ok(/scale\(/.test(stage.style.transform || ''), 'D25d 开箱即按「适应窗口」落位(transform 含 scale)');
   const lightboxButtons = lightbox.querySelectorAll('.mermaid-lightbox-btn');
   ok(lightboxButtons.length === 4
@@ -481,12 +484,12 @@ function buildContainer(doc, source = SOURCE) {
           await new Promise(resolve => setTimeout(resolve, 15));
           const at = current;
           if (failWhen && failWhen(at)) throw new Error('boom');
-          return { svg: `<svg data-drawn="${at}">${text}</svg>` };
+          return { svg: `<svg id="${id}" class="drawn-${at}"></svg>` };
         },
       },
     };
   };
-  const drawnOf = block => (/data-drawn="(\w+)"/.exec((block.querySelectorAll('.mermaid-view')[0] || { innerHTML: '' }).innerHTML) || [])[1];
+  const drawnOf = block => (/class="drawn-(\w+)"/.exec((block.querySelectorAll('.mermaid-view')[0] || { innerHTML: '' }).innerHTML) || [])[1];
   const allMatch = (blocks, theme) => blocks.every(block => block.dataset.mermaidState === 'ok'
     && block.dataset.mermaidTheme === theme && drawnOf(block) === theme);
   const describe = blocks => blocks.map(block => `${block.dataset.mermaidTheme}/${drawnOf(block)}`).join(',');
@@ -534,14 +537,14 @@ function buildContainer(doc, source = SOURCE) {
   docF.flip('light');
   await settle(docF);
   const toggleF = wrapperF.querySelectorAll('.mermaid-tools')[0].children[0];
-  ok(wrapperF.dataset.mermaidTheme === 'light' && wrapperF.querySelectorAll('.mermaid-view')[0].innerHTML.includes('data-drawn="light"')
+  ok(wrapperF.dataset.mermaidTheme === 'light' && wrapperF.querySelectorAll('.mermaid-view')[0].innerHTML.includes('class="drawn-light"')
     && f.pre.hidden === false && toggleF.getAttribute('aria-expanded') === 'true',
     'D28b 换色重画后「源码」仍开着(aria-expanded 同步),图已是新主题');
   stubFFail = true;
   docF.flip('dark');
   await settle(docF);
   const viewsF = wrapperF.querySelectorAll('.mermaid-view');
-  ok(viewsF.length === 1 && viewsF[0].innerHTML.includes('data-drawn="light"') && wrapperF.dataset.mermaidState === 'ok'
+  ok(viewsF.length === 1 && viewsF[0].innerHTML.includes('class="drawn-light"') && wrapperF.dataset.mermaidState === 'ok'
     && wrapperF.querySelectorAll('.mermaid-hint').length === 0,
     'D28c 换色重画失败:留着旧图、状态仍是 ok、不出降级提示');
 
@@ -556,7 +559,7 @@ function buildContainer(doc, source = SOURCE) {
   };
   const hostG = g(docG);
   const seen = [];
-  const stubG = { initialize() {}, render: async (id, text) => { if (/BAD/.test(text)) throw new Error('Parse error on line 1'); return { svg: '<svg></svg>' }; } };
+  const stubG = { initialize() {}, render: async (id, text) => { if (/BAD/.test(text)) throw new Error('Parse error on line 1'); return { svg: `<svg id="${id}"></svg>` }; } };
   await mod.renderMermaidBlocks(hostG, {
     t, ensure: async () => stubG,
     withLayoutChange: mutate => {

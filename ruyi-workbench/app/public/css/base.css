@@ -77,11 +77,6 @@ button.mini { padding: 3px 8px; font-size: var(--fs-sm); min-height: 0; } /* v3 
 /* icon+文字按钮:图标与文字水平居中 + 6px 间隙(发送/技能/设置/体检/新会话/composer 弹层项)。 */
 .btn-ic { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .btn-ic .ic { vertical-align: 0; }
-/* 会话项操作按钮(置顶/改名/删):图标态,置顶态填充 pin 作状态提示。 */
-.s-actions .s-act { display: inline-grid; place-items: center; color: var(--muted); }
-.s-actions .s-act:hover { color: var(--ink); }
-.s-actions .s-act.pinned { color: var(--accent); }
-.s-actions .s-act.pinned .ic { fill: currentColor; }
 /* 附件 pill 移除按钮(close 图标)。 */
 .attachment-pill .attach-x { display: inline-grid; place-items: center; padding: 0 2px; background: transparent; border: 0; color: var(--muted); min-height: 0; }
 .attachment-pill .attach-x:hover { color: var(--danger-fg); }

@@ -72,12 +72,16 @@ export function spokenText(text, language = 'zh') {
       : zh ? `${y}年${+m}月${+d}日` : `${MONTHS[+m - 1]} ${+d}, ${y}`))
     .replace(/(?<![\w-])((?:19|20)\d{2})-(0[1-9]|1[0-2])(?![\w-])/g, (_all, y, m) => (zh ? `${y}年${+m}月` : `${MONTHS[+m - 1]} ${y}`))
     .replace(/(?<![\d.,])\d{1,3}(?:,\d{3})+(?![\d,])/g, n => n.replace(/,/g, ''));                  // 1,234.50 → 1234.50
-  // 两个金额中间的短横是范围。等号后面又是一个数，而且前面的不比后面的小、或者得数是负的，才是算式：「¥100-¥200 = 10积分」还是范围。
-  const AMOUNT = '[$€£¥]\\d[\\d.,]*(?:[KMB]|万亿|[万亿])?元?';
-  const worth = text => parseFloat(text.slice(1).replace(/,/g, '')) * ({ K: 1e3, M: 1e6, B: 1e9, 万: 1e4, 亿: 1e8, 万亿: 1e12 }[text.replace(/^[^KMB万亿]*|元$/g, '')] || 1);
-  s = s.replace(new RegExp(`(${AMOUNT})((?:\\s?[-–—−]\\s?${AMOUNT})+)(?=\\s?[=＝][\\s*]*(?:大?约|about|≈)?\\s?([-−(]?)[$€£¥]?\\d[\\d.,]*(?![\\d.,]*\\s?[%％]))`, 'g'), (all, first, rest, below) => {
-    const parts = rest.split(/\s?[-–—−]\s?/).slice(1);
-    return parts.length > 1 || below || worth(first) >= worth(parts[0]) ? [first, ...parts].join(zh ? ' 减 ' : ' minus ') : all;
+  // 两个金额中间的短横是范围，除非它在算式里：等号后面又是一个数，而且算得出这个数、式子里还有加号乘号，或者前面的比后面的大
+  // （范围不会倒着写）。「¥100-¥200 = 10积分」算不出来，还是范围。
+  const TERM = '(?:US|HK|NT)?[$€£¥]?\\s?\\d[\\d.,]{0,20}\\s?(?:[KMBkmb](?![A-Za-z])|[百千万亿]+)?元?', TIMES = { k: 1e3, m: 1e6, b: 1e9, 百: 1e2, 千: 1e3, 万: 1e4, 亿: 1e8 };
+  const worth = term => [...term.replace(/^.*\d/, '').toLowerCase()].reduce((n, c) => n * (TIMES[c] || 1), parseFloat(term.replace(/[^\d.]/g, '')));
+  s = s.replace(new RegExp(`(?<![\\w.,])(${TERM}(?:\\s?[-–—−+＋×xX*÷/]\\s?${TERM}){1,12})(?=\\s?[=＝≈][\\s*]*(?:大?约|about|≈)?\\s?(\\([$€£¥\\d.,]+\\)|[-−]?[$€£¥]?[-−]?${TERM})(?![\\d.,]*\\s?[%％]))`, 'g'), (all, left, right, at, whole) => {
+    const parts = left.split(/\s?[-–—−]\s?/);
+    if (parts.length < 2 || !/[$€£¥]/.test(left)) return all;
+    const before = whole.slice(Math.max(0, at - 2), at), mixed = /[−+＋×xX*÷/]/.test(left) || /[+＋×xX*÷/]\s?$/.test(before);
+    const total = parts.slice(1).reduce((n, part) => n - worth(part), worth(parts[0]) * (/[-−]$/.test(before) ? -1 : 1)), told = (/[-−(]/.test(right) ? -1 : 1) * worth(right);
+    return mixed || Math.abs(total - told) <= .01 * Math.abs(told) || (parts.length === 2 && worth(parts[0]) > worth(parts[1])) ? parts.join(zh ? ' 减 ' : ' minus ') : all;
   });
   if (zh) for (const [sign, unit] of MONEY) {
     s = s.replace(new RegExp(`${sign}\\s?(${NUMBER})(${MANY})${RANGE}(?:${sign})?\\s?(${NUMBER})(${MANY})${NOT_MONEY}(?:\\s?(?:${unit}|元))?`, 'g'),
@@ -335,8 +339,9 @@ export function withReadAloud(bar, key) {
 export function offerReadAloud(main, session) {
   const messages = Array.isArray(session?.messages) ? session.messages : [];
   const index = messages.findLastIndex(message => message?.role === 'assistant');
-  if (!main || index < 0 || index < messages.findLastIndex(message => message?.role === 'user') || main.querySelector(':scope > .msg-actions')) return;
-  main.appendChild(withReadAloud(el('div', 'msg-actions'), messageDomKey(messages[index], index, session.id)));
+  if (!main || index < 0 || index < messages.findLastIndex(message => message?.role === 'user')) return;
+  const bar = main.querySelector(':scope > .msg-actions') || main.appendChild(el('div', 'msg-actions'));   // 「复制」那一排多半已经在了（chat-stream-runtime.js rebindOptimisticUserRow）
+  if (!bar.querySelector('.read-aloud')) withReadAloud(bar, messageDomKey(messages[index], index, session.id));
 }
 
 /* ═══════════════ 设置 → 基础 → 朗读 ═══════════════ */
