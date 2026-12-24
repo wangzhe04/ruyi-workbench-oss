@@ -116,6 +116,77 @@ test('"+ Thread" in the workbench does something: the empty list opens a thread,
   assert.deepEqual(sent, [], 'nothing is kept for a later switch');
 });
 
+test('the menu of a thread knows its pin and its permission although the list holds an older copy', async () => {
+  await open({ rows: [row('a')] });
+  const { createQuickSwitchChips } = await page.load('steward-chips.js'), { api } = await page.load('net.js'), { t } = await page.load('i18n.js');
+  const domain = await sessions(), head = page.add('div', 'head'), chips = createQuickSwitchChips({ api, t, state });
+  chips.mount(head); chips.setSession(state.sessions[0]);
+  server.sessions[0].updatedAt = new Date().toISOString();
+  head.querySelector('[data-chip="permission"]').click(); await page.wait(10);
+  head.querySelector('[data-permission-mode="acceptEdits"]').click(); await page.wait(10);
+  await domain.refreshSessions();
+  const shown = () => rowOf('a').querySelector('.steward-board-chips')?.textContent || '';
+  const label = () => rowOf('a').querySelector('[data-session-action="pin"]').textContent;
+  const before = shown();
+  assert.notEqual(before, '');
+  assert.equal(label(), 'Pin');
+  rowOf('a').querySelector('[data-session-action="pin"]').click(); await page.wait(10);
+  assert.equal(server.sessions[0].pinned, true);
+  assert.equal(label(), 'Unpin');
+  Object.assign(server.sessions[0], { permissionMode: 'plan', updatedAt: new Date(Date.now() + 5000).toISOString() });   // the steward or another window
+  await domain.refreshSessions(); board.renderRail();
+  assert.notEqual(shown(), before);
+  assert.equal(label(), 'Unpin');
+});
+
+test('Rename opens at the row, holds the name shown in the list, and gives the focus back', async () => {
+  await open({ rows: [row('a', { title: 'please put the PDFs into folders by month', displayTitle: 'Invoices' })] });
+  const { createNavigationControlsDomain } = await page.load('navigation-controls.js');
+  const saved = [], navigation = createNavigationControlsDomain({ patchSession: async (id, patch) => { saved.push(patch); } });
+  await sessions({ openRenamePopover: navigation.openRenamePopover });
+  // As in steward-board.css: a button inside a closed menu has no place on the page, and the three dots only while the row holds the focus.
+  const hidden = node => { const row = node.closest('li.steward-board-thread'), open = Boolean(row && row.classList.contains('is-actions-open'));
+    return Boolean(node.closest('.steward-board-actions')) ? !open : node.classList.contains('steward-board-more') && !open && !row.contains(document.activeElement); };
+  page.style = node => ({ display: hidden(node) ? 'none' : 'block' });
+  page.rect = node => (hidden(node) ? { top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0 } : { top: 500, bottom: 522, left: 40, right: 140, width: 100, height: 22 });
+  openMenu('a'); rowOf('a').querySelector('[data-session-action="rename"]').click();
+  const box = document.querySelector('.popover');
+  assert.notDeepEqual([box.style.top, box.style.left], ['8px', '8px'], 'not in the corner of the window');
+  assert.equal(box.style.left, '40px');
+  await page.wait(5);
+  const input = box.querySelector('.rename-input');
+  assert.deepEqual([input.value, document.activeElement === input], ['Invoices', true]);
+  window.dispatchEvent(new globalThis.Event('scroll'));
+  assert.equal(box.style.left, '40px', 'it stays at the row when the list is scrolled');
+  box.querySelector('button.primary').click(); await page.wait(5);
+  assert.deepEqual(saved, [], 'an unchanged name is not written');
+  assert.equal(document.querySelector('.popover'), null);
+  assert.equal(document.activeElement, rowOf('a').querySelector('.steward-board-thread-title'));
+});
+
+test('Ctrl+K finds a thread by the name shown in the list', async () => {
+  await open({ rows: [row('a', { title: 'please put the PDFs into folders by month', displayTitle: 'Invoices' })] });
+  const { createNavigationControlsDomain } = await page.load('navigation-controls.js');
+  const navigation = createNavigationControlsDomain({ refreshSessions: async () => {}, getTemplates: () => [], openSession: id => sent.push('open ' + id) });
+  document.getElementById('paletteInput').value = 'invoices'; navigation.renderPalette();
+  const hit = document.querySelectorAll('.palette-item').find(item => item.querySelector('.p-label').textContent === 'Invoices');
+  assert.ok(hit); hit.click();
+  assert.deepEqual(sent, ['open a']);
+});
+
+test('deleting the open thread takes its name and its "unfinished" bar away', async () => {
+  await open({ rows: [row('a', { title: 'Letter' })], current: { ...session('a', { title: 'Letter' }), messages: [] } });
+  const domain = await sessions();
+  state.resumable = { dangling: true, kind: 'interrupted', turnSeq: 2 };
+  domain.renderCurrentSession(); domain.renderResumeBanner();
+  const title = document.getElementById('sessionTitle'), bar = document.getElementById('resumeBanner');
+  assert.equal(title.textContent, 'Letter'); assert.equal(bar.classList.contains('hidden'), false);
+  rowOf('a').querySelector('[data-session-action="delete"]').click(); await page.wait(30);
+  const { t } = await page.load('i18n.js');
+  assert.deepEqual([title.textContent, title.title, state.resumable], [t('session.untitled'), '', null]);
+  assert.equal(bar.classList.contains('hidden'), true);
+});
+
 test('1000 to 1180 px: asking for a thread slides the column in, its own button slides it out and saves nothing', async () => {
   await open({ lens: 'steward', width: 1100, rows: [row('a'), row('b', asking)] });
   const slid = () => document.getElementById('appFrame').classList.contains('side-open'), toggle = document.getElementById('stewardSideToggleBtn');
@@ -154,4 +225,11 @@ test('up to 980 px: a task with several threads opens the first of them, and a s
   assert.equal(box.value, ''); assert.ok(rowOf('ask'));
   page.style = () => ({ display: 'block' }); box.value = 'flat'; navigation.openPalette();
   assert.equal(box.value, 'flat', 'a word in a box that can be seen stays');
+});
+
+test('the small rows of the column speak the language of the page', async () => {
+  await open({ lens: 'steward', rows: [row('a'), row('b', { title: 'Letter', ...asking })] });
+  rowOf('a').querySelector('.steward-board-thread-title').click(); await page.wait(10);
+  const say = document.querySelector('.steward-now-thread[data-session-id="b"] .steward-now-thread-say').textContent;
+  assert.match(say, /letter\.docx/); assert.doesNotMatch(say, /[\u4e00-\u9fff]/);
 });

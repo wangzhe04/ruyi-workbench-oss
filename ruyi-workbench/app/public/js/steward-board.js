@@ -40,6 +40,7 @@ import { stewardThreadStateOf, stewardAcceptanceText, stewardThreadRunUnfinished
 // 频道条／线程详情栏／看板上恒是同一个号、同一种色。本模块不自己算色、不自己记号、不新开第二张表。
 // 121-K6b（§5）：色号的键从 sessionId 换成 missionId 之后，「这条线程属于哪个任务」这件事必须
 // 有人登记 —— 登记者只能是本模块（全仓唯一的 /api/missions 取数者），所以这一行多一个名字。
+import { rememberDisplayTitle } from './thread-facts.js';   // 单开一行：上面那条 import 被 steward-board.static 逐字钉着
 import { stewardErrorCode, stewardErrorText, stewardQueuedWaitLabel, stewardThreadHueFor,
   stewardRegisterThreadMission } from './steward-conversation.js';
 // W4b（用户 2026-09-25「重新设计管家界面」）：左栏行右侧那句时间改说人话的「多久以前」（「刚刚」「3 分钟前」），
@@ -399,6 +400,8 @@ export function createStewardBoard({
           threadCount: Number(row.threadCount) || 0,
           state: threadStateOf(row),
         });
+        // 命令面板与改名框按 state.displayTitles 说名字，没打开过的线程那里原来没有：左栏看见的名字给它们一份（已有的不动，它更新得更勤）。
+        if (state?.displayTitles && !state.displayTitles.has(String(row.sessionId))) rememberDisplayTitle(state.displayTitles, row.sessionId, row.displayTitle);
       }
       return true;
     } catch {
@@ -621,7 +624,7 @@ export function createStewardBoard({
     if (glyph) button.appendChild(glyph);
     // 走查 S-01：菜单开着时 renderRail 被暂缓（railInteractionLive，见下方 128f-⑫ 续那段），补画此前只挂在
     // chip 的 onMenuIdle 上 —— 「⋯」这条路径关闭时没人补，置顶／删除／停止／优先之后左栏行就一直停在旧样子。
-    // 两处修：① 菜单里的动作按钮点下去先收菜单（改名例外：它要拿这枚按钮当锚点开自己的浮层，由 popover 顶掉我们）；
+    // 两处修：① 菜单里的动作按钮点下去先收菜单（改名例外：session-experience.js 自己收，再在这一行上开它的浮层）；
     // ② 不论怎么关（Esc／点外／被别的浮层顶掉），onClose 末尾补画一次。
     const closeAfterAction = event => {
       const target = event && event.target && event.target.closest ? event.target.closest('button') : null;
@@ -954,11 +957,19 @@ export function createStewardBoard({
 
   // chip 要的是【会话】而不是任务卡：先用补齐过的那一份，否则退到组合根已经持有的会话元数据
   // （state.sessions 里的 permissionMode 是权威字段，零新增请求），最后才退到只有 id 的空壳。
+  // 补齐过的那一份只是当时的样子：置顶以 state.sessions 为准；那边有更新的一份（别的窗口、管家改过）时，它带着的字段（权限等）也以它为准
+  // —— 它不带 engineRoute，模型照旧读补齐过的。
   function sessionForRow(row) {
     const id = String(row.sessionId || '');
-    if (sessionCache.has(id)) return sessionCache.get(id);
     const metas = (state && Array.isArray(state.sessions)) ? state.sessions : [];
-    return metas.find(meta => meta && String(meta.id) === id) || { id, title: row.title || '' };
+    const meta = metas.find(item => item && String(item.id) === id);
+    const kept = sessionCache.get(id);
+    if (!kept || !meta) return kept || meta || { id, title: row.title || '' };
+    const newer = String(meta.updatedAt || '') > String(kept.updatedAt || '');
+    if (!newer && Boolean(kept.pinned) === Boolean(meta.pinned)) return kept;
+    const now = { ...kept, ...(newer ? meta : { pinned: meta.pinned }) };
+    sessionCache.set(id, now);
+    return now;
   }
   // 这一行的 chip 喂当前会话（chip 就地重画自己的字），并回答「这一拍印不印」。新建行与复用行都走这里。
   function railRowChips(row, chipHost) {
@@ -1890,7 +1901,7 @@ export function createStewardBoard({
     main.appendChild(head);
     main.title = titleText;
     const asks = (row.asksYou && typeof row.asksYou === 'object' && String(row.asksYou.kind || '')) ? row.asksYou : null;
-    const say = String((asks && asks.text) || row.lastSay || '');
+    const say = String((asks && stewardAskText(asks, t)) || row.lastSay || '');   // 与左栏同一句，跟着界面语言
     if ((tone === 'attention' || tone === 'active') && say) {
       main.appendChild(el('span', 'steward-now-thread-say', say));
     }
@@ -1926,7 +1937,7 @@ export function createStewardBoard({
     const after = nowStack('after');
     placeNowStacks(before, after);
     now.dataset.focusId = String(focusId || '');
-    const signature = JSON.stringify([String(focusId || ''), rows.map(row => [
+    const signature = JSON.stringify([getLocale(), String(focusId || ''), rows.map(row => [
       String(row.sessionId || ''), threadStateOf(row), String(row.displayTitle || row.title || ''),
       String((row.asksYou && row.asksYou.text) || row.lastSay || ''),
     ])]);

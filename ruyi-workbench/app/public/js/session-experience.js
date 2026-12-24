@@ -31,6 +31,7 @@ import {
 } from './turn-narrative.js';
 import { ARTIFACT_KIND_ICON, isTextishPath } from './artifact-changes.js';
 import { confirmDanger } from './confirm-panel.js';
+import { closePopover } from './popover.js';
 import { turnErrorView } from './turn-error.js';
 import { decorateCommissionedFirstMessage } from './thread-transcript.js';
 import { validWork, worksList } from './turn-works.js';
@@ -312,7 +313,14 @@ function bindRailSessionActions() {
     const action = String(button.dataset.sessionAction || '');
     // 置顶失败要报出来（修前是一条没人接的 rejection：点了没反应，也不知道为什么）。
     if (action === 'pin') { patchSession(id, { pinned: !(session && session.pinned) }).catch(e => toast(apiErrText(e), 'err')); return; }
-    if (action === 'rename') { openRenamePopover(button, session); return; }
+    if (action === 'rename') {
+      // 从「⋯」菜单里点的：菜单一收，这枚按钮就不在屏上了，拿它定位会把框开在窗口左上角。先收菜单，再以那一行的名字为锚（「⋯」只在悬停或有光标时才在屏上；收菜单时左栏可能重画过，按 id 重找）。
+      const inMenu = button.closest('.steward-board-thread.is-actions-open');
+      if (inMenu) closePopover();
+      const row = inMenu && [...host.querySelectorAll('.steward-board-thread')].find(node => node.dataset.sessionId === id);
+      openRenamePopover((row && row.querySelector('.steward-board-thread-title')) || button, session);
+      return;
+    }
     if (action === 'workspace-group') {
       import('./thread-workspace-group.js').then(({ openThreadWorkspaceGroup }) =>
         openThreadWorkspaceGroup({session, api, t, el, buildModal, toast, apiErrText})).catch(e => toast(apiErrText(e), 'err'));
@@ -1220,12 +1228,13 @@ async function openThreadBatchModal(proposalId = '') {
     const fields=[];
     for(const row of targets){
       const line=el('div','thread-batch-row'),label=el('label'),box=el('input'),op=el('select'),title=el('input');
-      box.type='checkbox';label.append(box,document.createTextNode(' '+(row.title||row.id)));
+      const name=sessionHeadTitle(state.displayTitles,row,'');   // 左栏上看到的那个名字
+      box.type='checkbox';label.append(box,document.createTextNode(' '+(name||t('session.untitled'))));
       for(const [value,key] of [['rename','session.rename'],['delete','session.delete']]){
         const option=el('option','',t(key));option.value=value;op.append(option);
       }
       op.setAttribute('aria-label',t('session.threadBatch.action'));title.setAttribute('aria-label',t('session.threadBatch.newTitle'));
-      title.value=row.title||'';title.maxLength=200;title.disabled=op.disabled=true;
+      title.value=name;title.maxLength=200;title.disabled=op.disabled=true;
       const update=()=>{op.disabled=!box.checked;title.disabled=!box.checked||op.value==='delete';go.disabled=!fields.some(item=>item.box.checked);};
       box.onchange=op.onchange=update;
       line.append(label,op,title);body.append(line);fields.push({row,box,op,title});
@@ -1671,14 +1680,15 @@ function reconcileMessageChildren(box, wanted) {
 // 121-K8（§13.7 ⑤）：未命名线程的回落不再是 navigation.workbench「工作台」——那是视角名，印在线程标题上等于说「这条线程叫工作台」。
 function paintSessionTitle(session = state.currentSession) {
   const node = $('sessionTitle');
-  if (!node || !session) return;
-  const shown = sessionHeadTitle(state.displayTitles, session, t('session.untitled'));
+  if (!node) return;
+  const shown = sessionHeadTitle(state.displayTitles, session, t('session.untitled'));   // 没有线程（刚删掉）时也回到「未命名线程」，不留着上一条的名字
   if (node.textContent !== shown) node.textContent = shown;
-  node.title = shown;
+  node.title = session ? shown : '';
 }
 function renderCurrentSession() {
   const session = state.currentSession;
   state.shownUsage = null;
+  if (!session && state.resumable) { state.resumable = null; renderResumeBanner(); }   // 「上次任务未完成 · 接着做」说的是刚删掉的那条
   paintSessionTitle(session); // 121-K8（§13.7 ⑤）：未命名线程的回落不再是 navigation.workbench「工作台」——那是视角名，印在线程标题上等于说「这条线程叫工作台」
   paintSessionMeta($('sessionMeta'), session);
   renderWorkspacePicker(); // v0.9-S3 (C3): keep the top-bar picker in sync with this session's cwd

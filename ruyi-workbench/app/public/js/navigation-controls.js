@@ -772,14 +772,15 @@ function openCapPopover(anchorOverride) {
 function openRenamePopover(anchorEl, s) {
   popover(anchorEl, close => {
     const wrap = el('div', 'rename-pop');
-    const inp = el('input', 'rename-input'); inp.type = 'text'; inp.value = s.title || ''; inp.placeholder = t('session.name');
+    const shown = threadShownTitle({ title: s.title, displayTitle: state.displayTitles.get(String(s.id)) || s.displayTitle }, '');   // 左栏上看到的那个名字，不是原话
+    const inp = el('input', 'rename-input'); inp.type = 'text'; inp.value = shown; inp.placeholder = t('session.name');
     // 改名失败要说出来、并且把浮层留着：修前先关浮层再发一个没人接的 patchSession —— 失败是一条未处理的
     // rejection，没有提示，刚敲的名字也跟着浮层一起没了。成功（或没改）才关；在飞时锁住两枚控件防连击。
     let saving = false;
     const commit = async () => {
       if (saving) return;
       const title = inp.value.trim();
-      if (!title || title === s.title) { close(); return; }
+      if (!title || title === shown) { close(); return; }
       saving = true; inp.disabled = true; ok.disabled = true;
       try { await patchSession(s.id, { title }); close(); }
       catch (e) {
