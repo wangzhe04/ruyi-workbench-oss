@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 194,
-    "providedSymbols": 5729,
-    "requiredSymbols": 5513,
+    "providedSymbols": 5736,
+    "requiredSymbols": 5516,
     "edges": 1237,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -3302,6 +3302,7 @@
       "layer": "foundation",
       "note": "桥接写族覆盖审计/工作区护栏",
       "provides": [
+        "ASK_PATH_ARGS",
         "AUTOEXEC_DENYLIST",
         "BRIDGED_READ_PATH_ARGS",
         "BRIDGED_SCRIPT_TOOLS",
@@ -3321,6 +3322,7 @@
         "PREVIEW_IMG_MIME",
         "PREVIEW_TEXT_EXTS",
         "PREVIEW_TEXT_MAX",
+        "PROJECT_RUN_FILES",
         "PrivacyFileIoHooks",
         "PrivacyRecipientHooks",
         "READDIR_TIMEOUT",
@@ -3369,6 +3371,7 @@
         "existsExecutable",
         "existsExecutableAsync",
         "fileAllowedRoots",
+        "gitBashPathToWindows",
         "guardFileToolPath",
         "guardWorkspaceExecute",
         "guardWorkspacePath",
@@ -3391,9 +3394,11 @@
         "madeForProject",
         "materializeCheckpointEditorDiff",
         "nameSetJaccard",
+        "nativeWriteAlwaysAsks",
         "normalizeAutoexecPath",
         "normalizeCwd",
         "normalizeGuardPath",
+        "outsideThreadFolder",
         "pathWithinAnyRoot",
         "pathWithinRoot",
         "preflightWriteBoundary",
@@ -3425,6 +3430,7 @@
         "stripWin32VerbatimPrefix",
         "uncHostAndPath",
         "uncIsLocalHost",
+        "userHomeFolders",
         "userHomePersistenceHit",
         "userHomePersistenceTargets",
         "wideWriteModeEnabled",
@@ -3432,7 +3438,8 @@
         "windowsRegistryString",
         "withFileAccessCeiling",
         "workspaceChangeDisplayPath",
-        "workspaceWriteRoots"
+        "workspaceWriteRoots",
+        "writePathTargets"
       ],
       "requires": [
         {
@@ -8310,6 +8317,13 @@
           "kinds": [
             "call",
             "read"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "gitBashPathToWindows",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -13343,6 +13357,13 @@
         },
         {
           "provider": "03-bridge-guard.js",
+          "symbol": "nativeWriteAlwaysAsks",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
           "symbol": "normalizeCwd",
           "kinds": [
             "call"
@@ -14958,6 +14979,13 @@
         {
           "provider": "03-bridge-guard.js",
           "symbol": "journalBridgedWrite",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "nativeWriteAlwaysAsks",
           "kinds": [
             "call"
           ]
@@ -48996,6 +49024,7 @@
         "cliWriteTarget",
         "cwdWarning",
         "fileAllowedRoots",
+        "gitBashPathToWindows",
         "guardFileToolPath",
         "guardWorkspaceExecute",
         "normalizeCwd",
@@ -50356,6 +50385,7 @@
         "bridgedReadPathGate",
         "guardWorkspacePath",
         "journalBridgedWrite",
+        "nativeWriteAlwaysAsks",
         "normalizeCwd",
         "pathWithinRoot",
         "preflightWriteBoundary",
@@ -50760,6 +50790,7 @@
         "buildDeliveryRevisionPrompt",
         "cwdWarning",
         "journalBridgedWrite",
+        "nativeWriteAlwaysAsks",
         "normalizeCwd",
         "preflightWriteBoundary",
         "privacyMapBounded",

@@ -3,7 +3,10 @@
 //   [A] Claude Code:自动执行 / 系统 / 应用内部的位置当场拒,不问;工作文件夹外面的照问,并带上 alwaysAsk(事件与待决清单都带);
 //       工作文件夹里的照旧,不带;
 //   [B] 「允许工作区外读写」、全局的智能自动,都不把「外面」变成「里面」;
-//   [C] Kimi Code 的 Write / Edit 同一判据,而且这样的一次点头不会变成 Kimi 自己的「以后都不用问」。
+//   [C] Kimi Code 的 Write / Edit 同一判据,而且这样的一次点头不会变成 Kimi 自己的「以后都不用问」;
+//   [D] 「外面」只看这条线程自己的文件夹:出厂清单(整个用户目录)、清单里别的工作区都不算里面;线程就开在用户目录里时,
+//       AppData 与点开头的那些每次都问。自带的写文件工具同一判据;
+//   [E] 线程自己项目里的 git 钩子 / IDE 任务 / CI 配置照问、每次都问(智能自动也不替人放行);别处的、别的自动执行文件照旧当场拒。
 // 页面那一半(带 alwaysAsk 的、更高一档的都不替人答)在 frontend-failure-paths.test.js ⑰。
 // 反向验证:RUYI_TEST_SERVER_JS=<修前 server.js> node --test 本文件。
 'use strict';
@@ -22,7 +25,7 @@ delete process.env.WCW_SESSION_ID;
 const saveConfig = extra => fs.writeFileSync(path.join(dataRootDir, 'config.json'), JSON.stringify({ permissionMode: 'default', autoImportClaudeCodeMcp: false, enableMcpDropIn: false, defaultWorkspace: ws, ...extra }));
 saveConfig();
 const { loadServerInternals } = require('../lib/server-internals');
-const I = loadServerInternals(['cliPermissionService', 'handleKimiAcpPermissionRequest', 'pendingPermissions', 'pendingInterventionItem', 'activeChildren']);
+const I = loadServerInternals(['cliPermissionService', 'handleKimiAcpPermissionRequest', 'nativeWriteAlwaysAsks', 'readConfig', 'pendingPermissions', 'pendingInterventionItem', 'activeChildren']);
 after(() => { try { fs.rmSync(root, { recursive: true, force: true }); } catch { /* best-effort */ } setTimeout(() => process.exit(process.exitCode || 0), 800).unref(); });
 
 const REFUSED = {
@@ -48,8 +51,8 @@ async function settled(asked, answer) {
   for (const [id, entry] of I.pendingPermissions) { I.pendingPermissions.delete(id); clearTimeout(entry.timer); entry.resolve(answer.decision); }
   return { result: await finished, seen };
 }
-async function claude(toolName, target, cwd = ws) {
-  const sid = 'sess_cli_write', events = [], reg = { session: { id: sid, cwd }, permissionMode: 'default', onEvent: e => events.push(e) };
+async function claude(toolName, target, cwd = ws, permissionMode = 'default') {
+  const sid = 'sess_cli_write', events = [], reg = { session: { id: sid, cwd }, permissionMode, onEvent: e => events.push(e) };
   const input = { ...(target === undefined ? {} : { [CLAUDE[toolName]]: target }), content: 'x' };
   I.activeChildren.set(sid, reg);
   const { result, seen } = await settled(I.cliPermissionService({ sessionId: sid, toolName, input }, { ownerReg: reg }), {
@@ -116,5 +119,67 @@ test('[C] Kimi Code 的 Write / Edit:同一判据;外面的那一次点头不告
     for (const [name, file] of Object.entries({ ...REFUSED, '工作文件夹外面': OUTSIDE['工作文件夹外面'], '没给路径': undefined })) assert.deepEqual(await kimi(title, file), [true, 'once'], `${title} ${name}`);
     assert.deepEqual(await kimi(title, INSIDE), [undefined, 'always'], title + ' 工作文件夹里');
     assert.deepEqual(await kimi(title, 'docs/notes.md'), [undefined, 'always'], title + ' 相对路径按线程的文件夹算');
+  }
+});
+
+const PERSONAL = ['AppData/Roaming/npm/claude.cmd', 'AppData/Roaming/Code/User/settings.json', '.npmrc', '.ssh/id_rsa'].map(rel => path.join(home, ...rel.split('/')));
+const FACTORY = () => fs.rmSync(path.join(dataRootDir, 'config.json'), { force: true });
+
+test('[D] 清单里列着整个用户目录或别的工作区:线程文件夹外面的照样每次都问,里面的照旧', async () => {
+  const other = path.join(home, 'other', 'src', 'index.js');
+  try {
+    for (const setUp of [FACTORY, () => saveConfig({ workspaces: [{ path: ws }, { path: path.join(home, 'other') }] })]) {
+      setUp();
+      const config = await I.readConfig(), session = { id: 'sess_native', cwd: ws };
+      const native = (tool, args) => I.nativeWriteAlwaysAsks(tool, args, { session, config, workingDir: ws });
+      for (const file of [...PERSONAL, other]) {
+        const { event, row } = await claude('Write', file);
+        assert.deepEqual([event?.tier, event?.alwaysAsk, row?.alwaysAsk], ['edit', true, true], file);
+        for (const [tool, args] of [['file_write', { path: file }], ['file_edit', { path: file }], ['file_delete', { paths: [INSIDE, file] }], ['file_move', { from: INSIDE, to: file }], ['file_move', { from: file, to: INSIDE }],
+          ['file_copy', { items: [{ from: INSIDE, to: file }] }], ['http_download', { url: 'https://example.com/a', dest: file }], ['archive_zip', { paths: [INSIDE], dest: file }], ['archive_unzip', { src: INSIDE, destDir: path.dirname(file) }]]) {
+          assert.equal(await native(tool, args), true, tool + ' ' + file);
+        }
+      }
+      assert.equal((await claude('Write', INSIDE)).event?.alwaysAsk, undefined);
+      for (const [tool, args] of [['file_write', { path: INSIDE }], ['file_write', { path: 'docs/notes.md' }], ['file_move', { from: INSIDE, to: 'b.md' }], ['file_copy', { from: other, to: INSIDE }], ['http_download', { url: 'https://example.com/a', dest: 'a.bin' }],
+        ['archive_unzip', { src: other, list: true }], ['hyperlink_select', { path: other }]]) assert.equal(await native(tool, args), false, tool + ' ' + JSON.stringify(args));
+    }
+  } finally { saveConfig(); }
+});
+
+test('[D] 线程就开在用户目录里:普通文件算里面,AppData 与点开头的每次都问', async () => {
+  try {
+    FACTORY();
+    const config = await I.readConfig(), ctx = { session: { id: 'sess_native', cwd: home }, config, workingDir: home };
+    for (const file of PERSONAL) {
+      assert.equal((await claude('Write', file, home)).event?.alwaysAsk, true, file);
+      assert.equal(await I.nativeWriteAlwaysAsks('file_write', { path: file }, ctx), true, file);
+    }
+    assert.equal((await claude('Write', path.join(home, 'notes.md'), home)).event?.alwaysAsk, undefined);
+    assert.equal(await I.nativeWriteAlwaysAsks('file_write', { path: 'notes.md' }, ctx), false);
+  } finally { saveConfig(); }
+});
+
+test('[D] Git Bash 的写法 /c/… 按 C:\\… 看', { skip: process.platform !== 'win32' }, async () => {
+  const posix = p => '/' + p[0].toLowerCase() + p.slice(2).replaceAll('\\', '/');
+  assert.equal((await claude('Write', posix(INSIDE))).event?.alwaysAsk, undefined);
+  assert.equal((await claude('Write', posix(OUTSIDE['工作文件夹外面']))).event?.alwaysAsk, true);
+  assert.equal((await claude('Write', posix(path.join(home, '.gitconfig')))).event, undefined, '家目录里的登录配置当场拒');
+});
+
+test('[E] 自己项目里的 CI / 钩子 / IDE 任务:照问、每次都问;别处的与别的自动执行文件照旧拒', async () => {
+  const RUN = ['.github/workflows/ci.yml', '.husky/pre-commit', '.githooks/pre-push', '.git/hooks/pre-commit', '.vscode/launch.json', '.vscode/tasks.json', '.gitlab-ci.yml', 'Jenkinsfile'];
+  for (const rel of RUN) {
+    const file = path.join(ws, ...rel.split('/'));
+    for (const mode of ['default', 'acceptEdits', 'auto']) {
+      const { event, row } = await claude('Edit', file, ws, mode);
+      assert.deepEqual([event?.tier, event?.alwaysAsk, row?.alwaysAsk], ['edit', true, true], mode + ' ' + rel);
+    }
+    const away = await claude('Edit', path.join(home, 'other', ...rel.split('/')));
+    assert.deepEqual([away.event, reply(away.result).behavior], [undefined, 'deny'], '别的文件夹里的 ' + rel);
+  }
+  for (const [file, cwd] of [[path.join(ws, '.git', 'config'), ws], [path.join(ws, '.mcp.json'), ws], [path.join(ws, '.github', 'workflows', '.mcp.json'), ws], [path.join(home, '.vscode', 'tasks.json'), home], [REFUSED['启动文件夹'], home], [path.join(home, '.gitconfig'), home]]) {
+    const { event, result } = await claude('Write', file, cwd);
+    assert.deepEqual([event, reply(result).behavior], [undefined, 'deny'], file);
   }
 });

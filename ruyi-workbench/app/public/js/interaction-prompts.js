@@ -25,6 +25,26 @@ function shownQuestions(queue) {
 // 哪一枚麦克风正开着（工作台、管家各一枚；状态写在按钮上，见 composer-voice.js）。
 const voiceBusy = () => Boolean(document.querySelector(['starting', 'warming', 'recording', 'transcribing'].map(state => `.composer-voice[data-state="${state}"]`).join()));
 
+// v0.8-S4b: session-scoped auto-allow (front-end only). sessionId → Map<toolName, tier>. Once a permission is
+// allowed with the "本次会话自动允许" box ticked, later permission_requests for the SAME tool in the SAME
+// session are auto-approved without a popup. Not persisted (cleared on reload); the PERSISTENT variant
+// (config.toolAllowRules) is a separate, read/edit-only opt-in below.
+function createThreadConsent() {
+  const sessionAllow = new Map();
+  // 记的是工具名和当时那一档：同名的请求换成更高的一档，照问。哪些请求能算数只有一处判据（permission-summary.js consentLasts）：
+  // 给不给那两个勾、一并放行排着的、替他答下一条，都问它。
+  const TIER_ORDER = ['read', 'edit', 'exec'];
+  const allowKey = payload => String(payload.toolName || 'unknown'), tierLevel = payload => TIER_ORDER.indexOf(permissionTier(payload.tier));
+  function covers(sid, payload) { return consentLasts(payload) && tierLevel(payload) <= (sessionAllow.get(sid)?.get(allowKey(payload)) ?? -1); }
+  function add(sid, payload) {
+    if (!consentLasts(payload)) return;
+    const tools = sessionAllow.get(sid) || new Map(), key = allowKey(payload);
+    tools.set(key, Math.max(tools.get(key) ?? -1, tierLevel(payload)));
+    sessionAllow.set(sid, tools);
+  }
+  return { covers, add };
+}
+
 export function createInteractionPromptsDomain({
   apiErrText = error => String(error && error.message || error || ''),
   engineLabel = () => '',
@@ -456,22 +476,7 @@ function humanizeToolName(name) {
   if (n.startsWith('ai_computer_control__')) return t('tools.verb.desktop', { name: n.slice('ai_computer_control__'.length) });
   return n;
 }
-// v0.8-S4b: session-scoped auto-allow (front-end only). sessionId → Map<toolName, tier>. Once a permission is
-// allowed with the "本次会话自动允许" box ticked, later permission_requests for the SAME tool in the SAME
-// session are auto-approved without a popup. Not persisted (cleared on reload); the PERSISTENT variant
-// (config.toolAllowRules) is a separate, read/edit-only opt-in below.
-const sessionAllow = new Map();
-// 记的是工具名和当时那一档：同名的请求换成更高的一档，照问。哪些请求能算数只有一处判据（permission-summary.js consentLasts）：
-// 给不给那两个勾、一并放行排着的、替他答下一条，都问它。
-const TIER_ORDER = ['read', 'edit', 'exec'];
-const allowKey = payload => String(payload.toolName || 'unknown'), tierLevel = payload => TIER_ORDER.indexOf(permissionTier(payload.tier));
-function sessionAllowCovers(sid, payload) { return consentLasts(payload) && tierLevel(payload) <= (sessionAllow.get(sid)?.get(allowKey(payload)) ?? -1); }
-function sessionAllowAdd(sid, payload) {
-  if (!consentLasts(payload)) return;
-  const tools = sessionAllow.get(sid) || new Map(), key = allowKey(payload);
-  tools.set(key, Math.max(tools.get(key) ?? -1, tierLevel(payload)));
-  sessionAllow.set(sid, tools);
-}
+const { covers: sessionAllowCovers, add: sessionAllowAdd } = createThreadConsent();   // 「这条线程里不再问我」
 
 // 返回 true = 这条申请已有结论(决定送达了,或服务端说它早已了结 / 过期 = 404);false = 请求失败(网络、落盘 503……),
 // 申请其实还在等。调用方只在 true 时把它从队列撤掉、把卡上的按钮留成已决;false 时留着它、恢复按钮。

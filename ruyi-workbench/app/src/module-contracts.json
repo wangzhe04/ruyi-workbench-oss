@@ -3204,6 +3204,7 @@
       "file": "03-bridge-guard.js",
       "layer": "foundation",
       "provides": [
+        "ASK_PATH_ARGS",
         "AUTOEXEC_DENYLIST",
         "BRIDGED_READ_PATH_ARGS",
         "BRIDGED_SCRIPT_TOOLS",
@@ -3223,6 +3224,7 @@
         "PREVIEW_IMG_MIME",
         "PREVIEW_TEXT_EXTS",
         "PREVIEW_TEXT_MAX",
+        "PROJECT_RUN_FILES",
         "PrivacyFileIoHooks",
         "PrivacyRecipientHooks",
         "READDIR_TIMEOUT",
@@ -3271,6 +3273,7 @@
         "existsExecutable",
         "existsExecutableAsync",
         "fileAllowedRoots",
+        "gitBashPathToWindows",
         "guardFileToolPath",
         "guardWorkspaceExecute",
         "guardWorkspacePath",
@@ -3293,9 +3296,11 @@
         "madeForProject",
         "materializeCheckpointEditorDiff",
         "nameSetJaccard",
+        "nativeWriteAlwaysAsks",
         "normalizeAutoexecPath",
         "normalizeCwd",
         "normalizeGuardPath",
+        "outsideThreadFolder",
         "pathWithinAnyRoot",
         "pathWithinRoot",
         "preflightWriteBoundary",
@@ -3327,6 +3332,7 @@
         "stripWin32VerbatimPrefix",
         "uncHostAndPath",
         "uncIsLocalHost",
+        "userHomeFolders",
         "userHomePersistenceHit",
         "userHomePersistenceTargets",
         "wideWriteModeEnabled",
@@ -3334,7 +3340,8 @@
         "windowsRegistryString",
         "withFileAccessCeiling",
         "workspaceChangeDisplayPath",
-        "workspaceWriteRoots"
+        "workspaceWriteRoots",
+        "writePathTargets"
       ],
       "requires": [
         {
@@ -8120,6 +8127,13 @@
           "kinds": [
             "call",
             "read"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "gitBashPathToWindows",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -13109,6 +13123,13 @@
         },
         {
           "provider": "03-bridge-guard.js",
+          "symbol": "nativeWriteAlwaysAsks",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
           "symbol": "normalizeCwd",
           "kinds": [
             "call"
@@ -14718,6 +14739,13 @@
         {
           "provider": "03-bridge-guard.js",
           "symbol": "journalBridgedWrite",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "nativeWriteAlwaysAsks",
           "kinds": [
             "call"
           ]

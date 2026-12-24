@@ -1278,9 +1278,7 @@ function kimiAcpEffectiveCwd(rawCwd, context) {
     || process.cwd();
   let value = String(rawCwd || '').trim() || String(base || '').trim();
   if (!value) return '';
-  if (process.platform === 'win32' && /^\/[A-Za-z](?:\/|$)/.test(value)) {
-    value = value[1].toUpperCase() + ':' + value.slice(2).replaceAll('/', '\\');
-  }
+  value = gitBashPathToWindows(value);
   if (!path.isAbsolute(value)) value = path.resolve(base, value);
   return path.isAbsolute(value) ? path.resolve(value) : '';
 }
