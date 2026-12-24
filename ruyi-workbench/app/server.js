@@ -17263,6 +17263,28 @@ function sessionHeadStore(id, metadata = {}) {
   });
 }
 const sessionHeadIsWorkDataError = error => String((error && error.code) || '').startsWith('work_data');
+// ── 3.3:一个密文文件只挡住它自己 ─────────────────────────────────────────────────────────
+// 加密撤下之后数据是明文的,里面仍可能有个别密文文件(关掉加密时没转到的、从旧备份拷回来的)。单独打开那一条照旧拒绝;
+// 列出一整批的地方跳过它,往日志里说一次(哪里、几个、叫什么),不让一个文件挡住其余几百条。
+//   · 只认 work_data_<层>.…。work_data.maintenance_busy 这类说的是程序此刻不收活,不是哪个文件的事,照旧往外抛。
+//   · 数据本身还开着加密时(片 8 之前还有),读不开就是缺钥、全部打不开:空列表会被当成「都没了」,照旧整个拒绝。
+async function sealedFileOnly(error) {
+  if (!/^work_data_(?!store\.(?:switch_unavailable|not_initialised)$)/.test(String((error && error.code) || ''))) return false;
+  try { return (await readConfig()).workDataEncryptionV1 !== true; } catch { return false; }
+}
+const sealedFilesTold = new Set();
+// 一次列举里跳过的密文文件。skip:这个错误是不是只关这一个文件;tell:列完了说一声,同一个文件一次启动只说一次。
+function sealedFilesIn(place) {
+  const names = [];
+  return { names,
+    async skip(error, name) { const sealed = await sealedFileOnly(error); if (sealed) names.push(name); return sealed; },
+    tell() {
+      const fresh = names.filter(name => !sealedFilesTold.has(place + '/' + name));
+      for (const name of fresh) sealedFilesTold.add(place + '/' + name);
+      if (fresh.length) { try { logEvent({ kind: 'sealed_files_skipped', place, count: names.length, files: fresh.slice(0, 20) }); } catch { /* 诊断绝不阻断 */ } }
+    },
+  };
+}
 async function readSessionHeadText(id) { return sessionHeadStore(id).read(); }
 const sessionFullTextHeadWriteSeq = new Map();
 const sessionFullTextHeadWrites = new Map();
@@ -18172,6 +18194,7 @@ async function markInterruptedInterventions() {
       if (iv.type === 'pool') {
         const run = poolRuns.find(r => r && r.id === iv.runId);
         if (run && run.status === 'paused') continue; // 恢复后可决策,保留 pending
+        if (poolRuns.sealed && poolRuns.sealed.includes(iv.runId)) continue; // 那次运行是密文、读不出:它停没停说不准,不替它结案
       }
       appendIntervention(sessionId, { ...iv, id: iv.id, sessionId, type: iv.type || '', status: 'cancelled_restart', decidedAt: stamp, decidedBy: 'restart', interventionVersion: (Number(iv.interventionVersion) || 0) + 1 }); // 75a: complete row (preserve type/requestedAt/toolName) + version bump
     }
@@ -19008,7 +19031,12 @@ async function readSessionIndex() {
     return !sessionIndexInvalidated && Array.isArray(arr) ? arr : null;
   } catch (error) {
     sessionIndexPlainSourceStamp = null;
-    if (sessionHeadIsWorkDataError(error)) { sessionIndexMemo = null; throw error; }
+    if (sessionHeadIsWorkDataError(error)) {
+      sessionIndexMemo = null;
+      if (!await sealedFileOnly(error)) throw error;
+      // 明文数据里的密文索引:它只是缓存,没有钥匙永远读不开,而写侧不许盖掉密文 —— 留着就每次列表都整盘重扫。
+      await fsp.unlink(sessionIndexPath()).catch(() => {});
+    }
     return null;
   }
 }
@@ -19217,7 +19245,7 @@ function flushSessionIndexSync() {
 // 这种文件永远进不了重建的索引,而快路径比的是「索引 id 集 == 磁盘 id 集」—— 修前一个坏头就让每次 listSessions
 // 都判漂移、全量扫盘重建(2000 条会话 ≈ 240–380 ms,侧栏每次刷新都付一遍),而且永不自愈。
 // 现在全量扫描时把【确定性判坏】的 id 连同当时的文件戳记在这里,快路径比对时把它们从磁盘 id 集里扣掉。
-// 只记确定性的坏(语法错 / 形状错 / id 不符);读文件本身失败(EBUSY/EPERM/被杀毒锁)不记 —— 那是这一次没读到,
+// 只记确定性的坏(语法错 / 形状错 / id 不符 / 明文数据里的密文头);读文件本身失败(EBUSY/EPERM/被杀毒锁)不记 —— 那是这一次没读到,
 // 文件可能是好的,记了会让一条好会话从侧栏消失。文件戳变了(用户把备份拷回去、别的进程重写)就作废、重新扫一遍。
 // 只在内存里(进程重启后第一次全量扫描会把它记回来);条目只会因「文件没了 / 索引收下了它 / 文件戳变了」而摘掉。
 const sessionIndexKnownBadHeads = new Map();   // id -> 文件戳(size|mtimeMs|ctimeMs)
@@ -19236,7 +19264,8 @@ async function noteSessionIndexBadHead(id) {
   try {
     const file = path.join(paths.sessions, id + '.json');
     const st = await fsp.stat(file);
-    const raw = await readSessionHeadText(id);   // M3-2: 开关开时先解密,否则密文会被误判成坏头
+    // M3-2: 开关开时先解密,否则密文会被误判成坏头。明文数据里的密文头读不开,也算一种坏头。
+    const raw = await readSessionHeadText(id).catch(async error => { if (await sealedFileOnly(error)) return ''; throw error; });
     if (parseSessionHeadForIndex(raw, id)) return;   // 取戳与重读之间被换成了好文件:不记
     sessionIndexKnownBadHeads.set(id, sessionHeadStampOf(st));
   } catch (error) { if (sessionHeadIsWorkDataError(error)) throw error; /* ordinary unreadable heads remain unclassified */ }
@@ -19302,12 +19331,18 @@ async function listSessions() {
   const sessions = [];
   let rebuilt = sessions;
   const badSeen = new Set();   // 这一趟确定性判坏的 id(扫完用它换掉已知坏头表里对应的条目)
+  const sealed = sealedFilesIn('sessions');
   try {
     for (const file of files) {
       const fileId = file.slice(0, -5);
       let raw;
       try { raw = await readSessionHeadText(fileId); }
-      catch (error) { if (sessionHeadIsWorkDataError(error)) throw error; continue; }   // ordinary transient I/O stays skippable; encrypted authority does not
+      catch (error) {   // ordinary transient I/O stays skippable; encrypted authority does not
+        // 密文头也记进已知坏头:磁盘上有、索引里没有,不记的话两边永远对不上,每次列表都整盘重扫。
+        if (await sealed.skip(error, fileId)) { badSeen.add(fileId); await noteSessionIndexBadHead(fileId); }
+        else if (sessionHeadIsWorkDataError(error)) throw error;
+        continue;
+      }
       const item = parseSessionHeadForIndex(raw, fileId);
       let meta = null;
       if (item) { try { meta = sessionMeta(item); } catch { meta = null; } }
@@ -19317,6 +19352,7 @@ async function listSessions() {
     }
     // 这一趟判好的、或盘上已没有的 id 不该留在已知坏头表里(坏头被修好 / 被删)。
     for (const id of [...sessionIndexKnownBadHeads.keys()]) if (!badSeen.has(id)) sessionIndexKnownBadHeads.delete(id);
+    sealed.tell();
     await withSessionIndexLock(() => {
       const byId = new Map(sessions.map(meta => [String(meta && meta.id), meta]));
       for (const [id, write] of sessionIndexLatestWrite) {
@@ -24944,11 +24980,13 @@ async function listMissionContainerIds() {
 
 async function listMissionContainers() {
   const ids = await listMissionContainerIds();
-  const out = [];
+  const out = [], sealed = sealedFilesIn('missions');
   for (const id of ids) {
-    const record = await readMissionContainer(id);
+    let record = null;
+    try { record = await readMissionContainer(id); } catch (error) { if (!await sealed.skip(error, id)) throw error; }
     if (record) out.push(record);
   }
+  sealed.tell();
   out.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
   return out;
 }
@@ -25253,7 +25291,7 @@ function createSessionFullTextSource() {
     // 2F:正文的归属核对(只 lstat/realpath,不读内容)与头的核对+读取并行;结果只在头判定需要正文后才采信,头的错误优先。
     const metadata={};let raw,bodyCheck=null;
     try{await rootOwned();bodyCheck=owned(sessionBodyPaths(id).messages,async()=>{}).then(stat=>({stat}),error=>({error}));await owned(sessionPath(id),rootReal);raw=await sessionHeadStore(id,metadata).read();}
-    catch(error){if(bodyCheck)await bodyCheck;if(error.code==='ENOENT')return null;throw error;}
+    catch(error){if(bodyCheck)await bodyCheck;if(error.code==='ENOENT'||await sealedFileOnly(error))return null;throw error;}   // a sealed head in plain data: nothing to search here, and no reason to refuse the search of all others
     const checkedBody=await bodyCheck;
     if(Buffer.byteLength(raw)>maximum)throw fail('capacity');let head;try{head=JSON.parse(raw);}catch{throw fail('source_invalid');}
     if(!head||typeof head!=='object'||Array.isArray(head)||head.id!==id)throw fail('session_owner_required');
@@ -25272,9 +25310,11 @@ function createSessionFullTextSource() {
       check();if(count>=selected.count)return;
       const probe=WorkDataRecords.lineProbe();probe.feed(Buffer.from(raw));
       if(probe.reserved()){
-        requiresEncryption=true;
-        if(!credential){credential=await WorkDataStore.acquireSnapshot(workDataKeys);check();}
-        raw=await WorkDataRecords.decodeLine(raw,credential.key,{instanceId:credential.instanceId,sessionId:id,kind:'messages',ordinal:count});
+        try{
+          if(!credential){credential=await WorkDataStore.acquireSnapshot(workDataKeys);check();}
+          raw=await WorkDataRecords.decodeLine(raw,credential.key,{instanceId:credential.instanceId,sessionId:id,kind:'messages',ordinal:count});
+          requiresEncryption=true;
+        }catch(error){if(!await sealedFileOnly(error))throw error;raw='{}';}   // one sealed row in plain data keeps its place, but there is nothing to search in it; the search of everything else goes on
         check();
       }
       if(Buffer.byteLength(raw)>maximum)throw fail('capacity');let row;try{row=JSON.parse(raw);}catch{throw fail('source_invalid');}
@@ -56404,6 +56444,7 @@ const AUDIT_SUMMARY_MAP = {
   autonomy_grant_consume: '消耗授权',
   autonomy_grant_revoked: '撤销授权',
   autonomy_grant_expired: '授权过期',
+  sealed_files_skipped: '跳过了打不开的加密旧文件',
 };
 // Fields worth surfacing per kind in the timeline row's one-line summary suffix (kept short; full record
 // goes to `detail`). Purely cosmetic — absent fields are skipped.
@@ -56427,6 +56468,8 @@ function auditSummaryFor(rec) {
     if (rec.tool) bits.push(String(rec.tool)); if (rec.remaining != null) bits.push('剩 ' + rec.remaining + ' 次');
   } else if (kind === 'autonomy_grant_revoked') {
     if (rec.count != null) bits.push(rec.count + ' 张'); else if (rec.tool) bits.push(String(rec.tool));
+  } else if (kind === 'sealed_files_skipped') {
+    bits.push(String(rec.place || ''), rec.count + ' 个');
   }
   return bits.length ? `${base}（${bits.join(' · ')}）` : base;
 }
@@ -57134,7 +57177,7 @@ async function readUserPlaybookText(fileName) {
 
 // Read every *.json in a dir, normalize each; skip unreadable/invalid. Returns a Map<id, playbook>.
 async function readPlaybooksFromDir(dir) {
-  const out = new Map();
+  const out = new Map(), sealed = sealedFilesIn('playbooks');
   const userFiles = path.resolve(dir) === path.resolve(paths.playbooks);
   let files = [];
   try { files = await fsp.readdir(dir); } catch { return out; } // dir absent → empty
@@ -57153,10 +57196,11 @@ async function readPlaybooksFromDir(dir) {
       const pb = normalizePlaybook(raw);
       if (pb) out.set(pb.id, pb);
     } catch (error) {
-      if (String(error && error.code || '').startsWith('work_data')) throw error;
+      if (!await sealed.skip(error, f) && String(error && error.code || '').startsWith('work_data')) throw error;
       /* skip unreadable/corrupt legacy records */
     }
   }
+  sealed.tell();
   return out;
 }
 
@@ -64862,8 +64906,10 @@ async function memoryBodyAuthority() {
 // 之前就抛,不会拿旧明文顶替。
 // stat 与未命中的读/解封按 MEMORY_DIR_IO_CONCURRENCY 有界并发;结果、缓存写入顺序与报错(按 readdir 序第一个
 // work_data 错误)与串行版相同。shared 由 loadMemoryRegistry 传入,同一次注册表读只解一次配置与 authority。
+// 明文数据里的密文条目跳过(02 sealedFilesIn);sealed = 跳过了哪些 id:它们还在,不能当成「已删」。
 async function readMemoryDir(dir, scope, shared = null) {
-  const out = new Map();
+  const out = new Map(), sealedFiles = sealedFilesIn('memory/' + (scope === 'global' ? scope : scope + '/' + path.basename(dir)));
+  Object.defineProperty(out, 'sealed', { value: sealedFiles.names });
   let files = [];
   try { files = await fsp.readdir(dir); } catch { return out; } // 目录不存在 → 空(零开销短路)
   if (!shared) shared = memoryRegistryShared();
@@ -64925,7 +64971,7 @@ async function readMemoryDir(dir, scope, shared = null) {
   for (let index = 0; index < candidates.length; index++) {
     const { id, file } = candidates[index], row = loaded[index];
     if (!row) continue;
-    if (row.error) { if (memoryBodyIsWorkDataError(row.error)) throw row.error; continue; }
+    if (row.error) { if (!await sealedFiles.skip(row.error, id) && memoryBodyIsWorkDataError(row.error)) throw row.error; continue; }
     if (row.hit) { MEMORY_ENTRY_STAT.set(row.hit, row.stat); out.set(id, row.hit); continue; }
     const { raw, cacheKey, statIdentity, sealed, racy } = row;
     const fm = parseFrontmatter(raw);
@@ -64963,6 +65009,7 @@ async function readMemoryDir(dir, scope, shared = null) {
       MEMORY_HEAD_CACHE.set(file, { key: cacheKey, statIdentity, sealed, authority: row.authority, entry, trusted: !racy });
     }
   }
+  sealedFiles.tell();
   return out;
 }
 
@@ -65019,7 +65066,7 @@ async function listMemoryProjectGroups(excludeKey) {
     if (!d.isDirectory() || d.name === excludeKey) continue;
     const entries = [...(await readMemoryDir(path.join(base, d.name), 'project')).values()];
     if (!entries.length) continue;
-    const meta = await readMemoryProjectMeta(path.join(base, d.name));
+    const meta = await readMemoryProjectMeta(path.join(base, d.name)).catch(async error => { if (await sealedFileOnly(error)) return null; throw error; });   // 密文的说明只少个名字,记忆照列
     out.push({ projectKey: d.name, path: (meta && meta.path) || '', label: (meta && meta.label) || d.name, count: entries.length, items: entries.map(e => ({ id: e.id, name: e.name })) });
   }
   return out;
@@ -67507,10 +67554,11 @@ async function analyzeMemoryMaintenance(cwd, scope, opts = {}) {
   const allRelations = await readMemoryRelations(sc, cwd);
   const confirmed = allRelations.filter(r => r.confirmed === true);
   const valid = confirmed.filter(r => memories.has(r.from) && memories.has(r.to));
+  const gone = id => !memories.has(id) && !memories.sealed?.includes(id);   // 密文条目读不出,但没有被删
   const orphanedRelations = allRelations
-    .filter(r => !memories.has(r.from) || !memories.has(r.to))
+    .filter(r => gone(r.from) || gone(r.to))
     .map(r => ({ id: r.id, type: r.type, from: r.from, to: r.to, confirmed: r.confirmed === true,
-      missing: [!memories.has(r.from) ? r.from : '', !memories.has(r.to) ? r.to : ''].filter(Boolean) }))
+      missing: [gone(r.from) ? r.from : '', gone(r.to) ? r.to : ''].filter(Boolean) }))
     .sort((a, b) => a.id.localeCompare(b.id));
 
   // 聚类把 4 种 confirmed 关系都视为“相关”无向边；方向与语义仍保留在 relationTypes/关系存储中。
@@ -76137,16 +76185,18 @@ async function saveAgentRun(run) {
     }
   });
 }
+// 明文数据里的密文快照跳过(02 sealedFilesIn)。返回的数组另带不可枚举的 sealed = 跳过了哪几次运行,给「没读到 ≠ 没有」要紧的调用方。
 async function listAgentRuns(sessionId) {
   const dir = agentRunDir(sessionId);
   let files = []; try { files = await fsp.readdir(dir); } catch { return []; }
-  const out = [];
+  const out = [], sealed = sealedFilesIn('agent-runs/' + sessionId);
   for (const file of files.filter(f => /^run_[a-f0-9]+\.json$/i.test(f))) {
     try {
       const run = await readAgentRunSnapshot(sessionId, file.slice(0, -5));
       if (run && !run.historyDeletedAt) out.push(run);
-    } catch (error) { if (String(error && error.code || '').startsWith('work_data')) throw error; /* skip corrupt/incomplete legacy records */ }
+    } catch (error) { if (!await sealed.skip(error, file.slice(0, -5)) && String(error && error.code || '').startsWith('work_data')) throw error; /* skip corrupt/incomplete legacy records */ }
   }
+  sealed.tell(); Object.defineProperty(out, 'sealed', { value: sealed.names });
   return out.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
 }
 // ── digest 轮询的磁盘摘要缓存(性能) ─────────────────────────────────────────────────────────────
@@ -76160,7 +76210,7 @@ async function listAgentRuns(sessionId) {
 //   · 完整视图/其它 listAgentRuns 调用方不走这里,仍读全量,行为不变。
 // agentRunDigestStats 是给测试数「读了几个 run 文件」的确定性计数(不靠墙钟)。
 const AGENT_RUN_DIGEST_CACHE_MAX = 4096;
-const agentRunDigestCache = new Map(); // 绝对文件路径 -> { mtimeMs, ctimeMs, size, ino, shadow|null }
+const agentRunDigestCache = new Map(); // 绝对文件路径 -> { mtimeMs, ctimeMs, size, ino, shadow|null, sealed? }
 // 进程内每写 / 删一个 run 文件 +1。列举时 stat 之前记下,填缓存之前比一眼:期间有写就不填(审查轮:ino 恒 0、mtime 粒度粗的
 // 文件系统上,「stat → 写者 rename + delete 条目 → 列举把旧内容 set 进去」会把旧摘要钉在新戳下,直到下一次写)。
 let agentRunDigestWriteSeq = 0;
@@ -76184,18 +76234,23 @@ function agentRunDigestShadow(run) {
 async function listAgentRunDigests(sessionId) {
   const dir = agentRunDir(sessionId);
   let files = []; try { files = await fsp.readdir(dir); } catch { return []; }
-  const out = [];
+  const out = [], sealed = sealedFilesIn('agent-runs/' + sessionId);
   for (const file of files.filter(f => /^run_[a-f0-9]+\.json$/i.test(f))) {
-    const full = path.join(dir, file);
+    const full = path.join(dir, file), writeSeq = agentRunDigestWriteSeq;
+    let st = null;
+    const remember = row => {
+      if (agentRunDigestCache.size >= AGENT_RUN_DIGEST_CACHE_MAX && !agentRunDigestCache.has(full)) agentRunDigestCache.clear();
+      if (writeSeq === agentRunDigestWriteSeq) agentRunDigestCache.set(full, { mtimeMs: st.mtimeMs, ctimeMs: st.ctimeMs, size: st.size, ino: st.ino, ...row });
+    };
     try {
-      const writeSeq = agentRunDigestWriteSeq;
-      const st = await fsp.stat(full);
+      st = await fsp.stat(full);
       const hit = agentRunDigestCache.get(full);
       if (hit && hit.mtimeMs === st.mtimeMs && hit.ctimeMs === st.ctimeMs && hit.size === st.size && hit.ino === st.ino) {
         // Plaintext keeps its zero-key cache path. Sealed cache entries require the current key identity.
         if (!hit.authStamp || hit.authStamp === await agentRunSnapshotStamp()) {
           agentRunDigestStats.hits += 1;
           if (hit.shadow) out.push(hit.shadow);
+          else if (hit.sealed) sealed.names.push(file.slice(0, -5));
           continue;
         }
       }
@@ -76203,11 +76258,16 @@ async function listAgentRunDigests(sessionId) {
       const metadata = {};
       const run = await readAgentRunSnapshot(sessionId, file.slice(0, -5), metadata);
       const shadow = run ? agentRunDigestShadow(run) : null;   // 坏/空快照也记一笔(同戳不再重读),与 listAgentRuns 一样跳过
-      if (agentRunDigestCache.size >= AGENT_RUN_DIGEST_CACHE_MAX && !agentRunDigestCache.has(full)) agentRunDigestCache.clear();
-      if (writeSeq === agentRunDigestWriteSeq) agentRunDigestCache.set(full, { mtimeMs: st.mtimeMs, ctimeMs: st.ctimeMs, size: st.size, ino: st.ino, shadow, authStamp: metadata.authStamp || '' });
+      remember({ shadow, authStamp: metadata.authStamp || '' });
       if (shadow) out.push(shadow);
-    } catch (error) { agentRunDigestCache.delete(full); if (String(error && error.code || '').startsWith('work_data')) throw error; /* skip corrupt/incomplete legacy records */ }
+    } catch (error) {
+      agentRunDigestCache.delete(full);
+      // 密文也按文件戳记一笔:前端每 2 秒问一次,不必每次都再去开它。
+      if (await sealed.skip(error, file.slice(0, -5))) remember({ shadow: null, sealed: true });
+      else if (String(error && error.code || '').startsWith('work_data')) throw error; /* skip corrupt/incomplete legacy records */
+    }
   }
+  sealed.tell(); Object.defineProperty(out, 'sealed', { value: sealed.names });
   return out.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
 }
 // digest 一行:live 且有内存对象的 run 以【内存】为准(快照节流 1.5s,磁盘恒旧),否则用磁盘摘要。
@@ -76258,7 +76318,9 @@ async function stewardThreadLastRunIncomplete(sessionId, head) {
       if (!latestLive || String(latestLive.run.updatedAt || '').localeCompare(String(run.updatedAt || '')) <= 0) latestLive = runtime;
     }
     if (latestLive) return stewardRunIncomplete({ status: latestLive.run.status, paused: !!latestLive.paused });
-    return stewardRunIncomplete(missionLatestRun(await listAgentRunDigests(sid), true));
+    const runs = await listAgentRunDigests(sid);
+    if (runs.sealed && runs.sealed.length) return true;   // 读不出的那次可能正是最近一次
+    return stewardRunIncomplete(missionLatestRun(runs, true));
   } catch { return true; }
 }
 // ============================================================================
@@ -78173,16 +78235,17 @@ function personalAgentWorkflowStore(fileName) {
 }
 async function readPersonalAgentWorkflows() {
   let files = []; try { files = await fsp.readdir(paths.agentWorkflows); } catch { return []; }
-  const out = [];
+  const out = [], sealed = sealedFilesIn('agent-workflows');
   for (const file of files.filter(x => x.endsWith('.json'))) {
     try {
       const wf = normalizeAgentWorkflow(safeJsonParse(await personalAgentWorkflowStore(file).read()), { source: 'personal' });
       if (wf) out.push(wf);
     } catch (error) {
-      // Legacy bad plaintext is still skipped. Sealed failures cannot hide a missing personal layer.
-      if (String(error && error.code || '').startsWith('work_data')) throw error;
+      // Legacy bad plaintext is still skipped. Without the key of encrypted data nothing can be read: then the layer is refused, not hidden.
+      if (!await sealed.skip(error, file) && String(error && error.code || '').startsWith('work_data')) throw error;
     }
   }
+  sealed.tell();
   return out;
 }
 async function readProjectAgentWorkflows(cwd) {
@@ -91451,7 +91514,7 @@ EventStreamHooks.recentBackgroundAgentJobSessions = async sinceMs => {
         const rows = await readBackgroundJobs(file.slice(0, -'.json'.length));
         const recent = Array.isArray(rows) && rows.some(job => job && job.wakeParent === true && Date.parse(job.completedAt || '') >= sinceMs);
         if (recent) out.push(file.slice(0, -'.json'.length));
-      } catch (error) { if (String(error?.code || '').startsWith('work_data')) throw error; /* ordinary missing/bad legacy remains absent */ }
+      } catch (error) { if (String(error?.code || '').startsWith('work_data') && !await sealedFileOnly(error)) throw error; /* ordinary missing/bad legacy remains absent; one sealed ledger does not keep the other threads asleep */ }
     }
   };
   await Promise.all(Array.from({ length: Math.min(BACKGROUND_LEDGER_SCAN_CONCURRENCY, candidates.length) }, worker));
@@ -114840,7 +114903,7 @@ async function pretenderSessionSourceStamp(sessionId) {
     for (const file of files) {
       const metadata = {};
       try { await readAgentRunSnapshot(sid, file.slice(0, -5), metadata); }
-      catch (error) { if (String(error && error.code || '').startsWith('work_data')) throw error; /* Legacy IO/shape remains skippable. */ }
+      catch (error) { if (String(error && error.code || '').startsWith('work_data') && !await sealedFileOnly(error)) throw error; /* Legacy IO/shape remains skippable, and so is one sealed snapshot in plain data. */ }
       if (metadata.authStamp) authStamp = metadata.authStamp;
     }
     pretenderRunSourceAuth.set(sid, { sourceStamp, authStamp });
@@ -114953,8 +115016,9 @@ async function buildPretenderSessionSlice(sessionId, sourceStamp, usage, recentI
   // M3-2c: 唯一解密读口。逐会话隔离 —— 单个坏头不能把整次索引重建打 reject;孤儿会话(无头文件)用
   // readSessionHeadText 直接拿 ENOENT,不走 resilient 那 80ms 退避。
   let head = null;
-  try { head = safeJsonParse(await readSessionHeadText(sid), null); } catch (error) { if (String(error?.code || '').startsWith('work_data')) throw error; head = null; }
-  let ivMeta = await readInterventionsWithMeta(sid);
+  try { head = safeJsonParse(await readSessionHeadText(sid), null); } catch (error) { if (String(error?.code || '').startsWith('work_data') && !await sealedFileOnly(error)) throw error; head = null; }   // 3.3:明文数据里的一个密文头只让这一条没有卡片
+  // 决定记录里有密文行:这一条标成「记录不完整」(degraded,也就不会去压实它),其余会话照常。
+  let ivMeta = await readInterventionsWithMeta(sid).catch(async error => { if (await sealedFileOnly(error)) return { interventions: [], rowCount: 0, corruptLines: 1, degraded: true, bytes: 0 }; throw error; });
   if ((!head || !head.id) && ivMeta.bytes === 0) return null;
   // External/legacy journals also get bounded maintenance on a rebuild. Never compact degraded authority.
   if (!ivMeta.degraded && interventionJournalWorthCompacting(ivMeta)) {   // 判据与 02 自己的周期压实同一个(修前这里也是 ×3,永不触发)
@@ -115067,7 +115131,12 @@ async function readPretenderIndexDisk() {
   try {
     const value = safeJsonParse(await pretenderIndexStore(stamp => { pretenderIndexRuntime.workDataAuthRequired = true; pretenderIndexRuntime.workDataAuthStamp = stamp; }).read(), null);
     return validatePretenderIndex(value) ? value : null;
-  } catch (error) { if (String(error?.code || '').startsWith('work_data')) throw error; return null; }
+  } catch (error) {
+    if (!String(error?.code || '').startsWith('work_data')) return null;
+    if (!await sealedFileOnly(error)) throw error;
+    await fsp.unlink(pretenderIndexPath()).catch(() => {});   // 明文数据里的密文缓存读不开、写侧又不许盖掉密文:删掉重建(同 02 readSessionIndex)
+    return null;
+  }
 }
 
 function sameSourceMap(a, b) {
@@ -116972,8 +117041,8 @@ const runs = await listAgentRuns(sid).catch(error => { if (String(error && error
       if (knownSeq == null) afterSeq = (stewardRuntime.cold || !runRecent || eventSeq > STEWARD_FIRST_SIGHT_MAX_EVENT_SEQ) ? eventSeq : 0;
       else afterSeq = knownSeq;
       stewardRuntime.cursor.agentRuns[runId] = afterSeq;
-      const page = await readAgentRunEvents(sid, runId, afterSeq, STEWARD_RUN_EVENT_PAGE).catch(error => {
-        if (String(error && error.code || '').startsWith('work_data')) throw error;
+      const page = await readAgentRunEvents(sid, runId, afterSeq, STEWARD_RUN_EVENT_PAGE).catch(async error => {
+        if (String(error && error.code || '').startsWith('work_data') && !await sealedFileOnly(error)) throw error;   // 一次运行的事件读不开:少它这几条,别的线程照收
         return { events: [] };
       });
       let maxSeq = afterSeq;

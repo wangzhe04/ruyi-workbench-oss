@@ -339,7 +339,7 @@ EventStreamHooks.recentBackgroundAgentJobSessions = async sinceMs => {
         const rows = await readBackgroundJobs(file.slice(0, -'.json'.length));
         const recent = Array.isArray(rows) && rows.some(job => job && job.wakeParent === true && Date.parse(job.completedAt || '') >= sinceMs);
         if (recent) out.push(file.slice(0, -'.json'.length));
-      } catch (error) { if (String(error?.code || '').startsWith('work_data')) throw error; /* ordinary missing/bad legacy remains absent */ }
+      } catch (error) { if (String(error?.code || '').startsWith('work_data') && !await sealedFileOnly(error)) throw error; /* ordinary missing/bad legacy remains absent; one sealed ledger does not keep the other threads asleep */ }
     }
   };
   await Promise.all(Array.from({ length: Math.min(BACKGROUND_LEDGER_SCAN_CONCURRENCY, candidates.length) }, worker));

@@ -4,7 +4,7 @@ const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), fsp = require('node:fs/promises');
 const os = require('node:os'), path = require('node:path'), crypto = require('node:crypto'), vm = require('node:vm');
-const { functionBlock } = require('../lib/source-slice');
+const { constBlock, functionBlock } = require('../lib/source-slice');
 const { loadWorkDataChunks } = require('../lib/work-data-chunks-fixture');
 const temp = path.resolve(os.tmpdir());
 const root = fs.mkdtempSync(path.join(temp, 'ruyi-personal-visits-unit-'));
@@ -52,7 +52,7 @@ function fixture() {
     },
   };
   const names = [...personalNames, ...visitNames];
-  vm.runInNewContext(blocks('08-agent-runs.js', personalNames) + '\n' + blocks('13q-steward-runner-turn.js', visitNames) + '\nglobalThis.api = {' + names.join(',') + '};', sandbox);
+  vm.runInNewContext(constBlock(source('02-session-store.js'), 'sealedFilesTold') + '\n' + blocks('02-session-store.js', ['sealedFileOnly', 'sealedFilesIn']) + '\n' + blocks('08-agent-runs.js', personalNames) + '\n' + blocks('13q-steward-runner-turn.js', visitNames) + '\nglobalThis.api = {' + names.join(',') + '};', sandbox);
   return { api: sandbox.api, state, dir, key, file: id => path.join(dir, 'workflows', id + '.json'), close: () => key.fill(0) };
 }
 const workflow = { id: 'private_flow', title: '保密个人工作流', description: '保密描述', nodes: [{ id: 'one', task: '保密步骤正文' }] };

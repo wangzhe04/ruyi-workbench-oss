@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 197,
-    "providedSymbols": 5755,
-    "requiredSymbols": 5520,
+    "providedSymbols": 5758,
+    "requiredSymbols": 5527,
     "edges": 1245,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -2461,6 +2461,9 @@
         "saveTurnFinalSession",
         "scheduleSessionIndexUpdate",
         "scratchpadTotalChars",
+        "sealedFileOnly",
+        "sealedFilesIn",
+        "sealedFilesTold",
         "serializeSessionBody",
         "sessionArtifactCredential",
         "sessionArtifactStamp",
@@ -9217,6 +9220,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "sealedFilesIn",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "SESSION_BRIEF_GIST_CHARS",
           "kinds": [
             "read"
@@ -10406,6 +10416,20 @@
         {
           "provider": "02-session-store.js",
           "symbol": "readSessionRouteHead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sealedFileOnly",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sealedFilesIn",
           "kinds": [
             "call"
           ]
@@ -13357,6 +13381,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "registerWorkspaceAttribution",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sealedFilesIn",
           "kinds": [
             "call"
           ]
@@ -19585,6 +19616,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "loadSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sealedFileOnly",
           "kinds": [
             "call"
           ]
@@ -26990,6 +27028,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "sealedFileOnly",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "sessionKind",
           "kinds": [
             "call"
@@ -27357,6 +27402,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "repairMissionChangeTornTail",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sealedFileOnly",
           "kinds": [
             "call"
           ]
@@ -49356,6 +49408,7 @@
         "SESSION_INDEX_FILE",
         "loadSession",
         "readSessionHeadResilient",
+        "sealedFilesIn",
         "sessionTextPrefix",
         "sessionTitleOverrides",
         "updateSessionMeta"
@@ -49573,6 +49626,8 @@
         "normalizeSession",
         "readCommittedSessionMessageTail",
         "readSessionRouteHead",
+        "sealedFileOnly",
+        "sealedFilesIn",
         "sessionObjectIsStale",
         "sessionTextPrefix"
       ],
@@ -50468,6 +50523,7 @@
         "readSessionHeadResilient",
         "registerIntervention",
         "registerWorkspaceAttribution",
+        "sealedFilesIn",
         "sessionAssociatedSaveIsTombstoned",
         "settleIntervention"
       ],
@@ -52045,6 +52101,7 @@
       "to": "02-session-store.js",
       "symbols": [
         "loadSession",
+        "sealedFileOnly",
         "sessionDeleteTombstones"
       ],
       "direction": "backward"
@@ -56441,6 +56498,7 @@
         "interventionJournalWorthCompacting",
         "readInterventionsWithMeta",
         "readSessionHeadText",
+        "sealedFileOnly",
         "sessionKind",
         "sessionMissionId"
       ],
@@ -56887,6 +56945,7 @@
         "readMissionChangesWithMeta",
         "readSessionHeadResilient",
         "repairMissionChangeTornTail",
+        "sealedFileOnly",
         "sessionMissionId",
         "sessionTextPrefix"
       ],

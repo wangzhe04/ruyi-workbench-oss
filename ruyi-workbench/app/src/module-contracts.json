@@ -2365,6 +2365,9 @@
         "saveTurnFinalSession",
         "scheduleSessionIndexUpdate",
         "scratchpadTotalChars",
+        "sealedFileOnly",
+        "sealedFilesIn",
+        "sealedFilesTold",
         "serializeSessionBody",
         "sessionArtifactCredential",
         "sessionArtifactStamp",
@@ -9017,6 +9020,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "sealedFilesIn",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "SESSION_BRIEF_GIST_CHARS",
           "kinds": [
             "read"
@@ -10190,6 +10200,20 @@
         {
           "provider": "02-session-store.js",
           "symbol": "readSessionRouteHead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sealedFileOnly",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sealedFilesIn",
           "kinds": [
             "call"
           ]
@@ -13117,6 +13141,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "registerWorkspaceAttribution",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sealedFilesIn",
           "kinds": [
             "call"
           ]
@@ -19331,6 +19362,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "loadSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sealedFileOnly",
           "kinds": [
             "call"
           ]
@@ -26706,6 +26744,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "sealedFileOnly",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "sessionKind",
           "kinds": [
             "call"
@@ -27071,6 +27116,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "repairMissionChangeTornTail",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sealedFileOnly",
           "kinds": [
             "call"
           ]
