@@ -115,11 +115,14 @@ async function syncRunEventSeqWithin(run, journal, operation) {
   }
   return maxSeq;
 }
-async function syncRunEventSeq(run) {
+// unpack:这条 run 马上要接着跑。打了包的事件在动任何东西之前就放回原处:包这一刻被别的程序占着,就不开始 —— 等到第一条事件才放,占着的那几条就丢了。
+// 放回去时写不下(磁盘满)不拦:照旧由第一条事件再试一次。
+async function syncRunEventSeq(run, { unpack = false } = {}) {
   return runKeyedChain(agentRunEventChains, run.id, () => {
     const journal = agentRunEventsJournal(run.sessionId, run.id);
     return journal.withOperation(async operation => {
       const maxSeq = await syncRunEventSeqWithin(run, journal, operation);
+      if (unpack) await unpackAgentRunEvents(run.sessionId, run.id, operation).catch(error => { if (isStorageFailure(error)) throw error; });
       await journal.preflight(operation);
       if (maxSeq > (Number(run.eventSeq) || 0)) run.eventSeq = maxSeq;
     });
@@ -2902,10 +2905,7 @@ async function saveAgentWorkflow(scope, cwd, raw) {
 async function deleteAgentWorkflow(scope, cwd, id) {
   if (!/^[a-z0-9_-]{1,64}$/.test(id)) return false;
   if (scope === 'project') { await updateProjectAgentWorkflows(cwd, (rows, idOf) => rows.filter(x => idOf(x) !== id)); return true; }
-  // 连同名字不一样、里面写着同一个 id 的文件一起删,否则旧的那份又冒出来(06 deleteUserPlaybook 同一口径)。
-  const files = new Set([id + '.json', ...(await readPersonalAgentWorkflowFiles()).filter(row => row.value.id === id).map(row => row.file)]); let gone = 0;
-  for (const file of files) await fsp.unlink(path.join(paths.agentWorkflows, file)).then(() => { gone++; }, error => { if (error.code !== 'ENOENT') throw storageFailure('storage.delete_failed', file, error); });
-  return gone > 0;
+  return await deleteOwnFile(paths.agentWorkflows, id, await readPersonalAgentWorkflowFiles()) > 0;   // 名字不一样、同一个 id 的文件也让开(06)
 }
 function workflowValueAt(value, pathText) {
   if (!pathText) return value;

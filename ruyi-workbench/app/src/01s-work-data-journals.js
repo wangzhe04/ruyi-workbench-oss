@@ -156,7 +156,9 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
     const size = metadata.committedBytes + metadata.tornBytes; let left = size;   // only what the first pass has classified
     const digest = visit || digestSink ? cryptoApi.createHash('sha256') : null;
     const output = part => { if (digestSink && !visit) digest.update(part); sink(part); };
-    const emit = async (reserved, committed) => {
+    // `whole`: the row, when all of it is in the block that was just read. Fetching it from the disk once more, row by row, made reading
+    // a log of a thousand rows take a thousand disk accesses: many seconds on a busy computer.
+    const emit = async (reserved, committed, whole = null) => {
       let plain;
       if (reserved) {
         if (refuseSealed) fail('downgrade_refused');
@@ -168,7 +170,8 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
         await validateSealed(host, plain, count);
         if (!committed) sealedTail = true;
         sealed = true; authStamp = authority(credential);
-      } else if (visit) {
+      } else if (visit && whole) plain = whole.toString('utf8');
+      else if (visit) {
         // Full maintenance visitors preserve the old full-row legacy semantics.
         const parts = []; let used = 0;
         while (used < rowBytes) {
@@ -181,6 +184,7 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
       if (visit) { digest.update(plain, 'utf8'); if (committed) digest.update('\n'); await visit(plain, count, committed); }
       if (sink) {
         if (reserved) output(Buffer.from(plain, 'utf8'));
+        else if (whole) { if (whole.length) output(Buffer.from(whole)); }   // a copy: the block is used again
         else {
           let used = 0;
           while (used < rowBytes) {
@@ -203,7 +207,7 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
           const part = buffer.subarray(start, end); probe.feed(part); rowBytes += part.length;
           if (probe.reserved() && rowBytes > MAX_CIPHER_RECORD_BYTES) fail('physical_record_limit');
           if (end === bytesRead) break;
-          await emit(probe.reserved(), true);
+          await emit(probe.reserved(), true, part.length === rowBytes ? part : null);
           count++; committedBytes += rowBytes + 1; rowBytes = 0; probe = WorkDataRecords.lineProbe(); start = end + 1;
         }
       }

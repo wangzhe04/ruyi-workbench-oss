@@ -41,7 +41,9 @@ function sessionHeadStore(id, metadata = {}) {
   });
 }
 const sessionHeadIsWorkDataError = error => String((error && error.code) || '').startsWith('work_data');
-async function readSessionHeadText(id) { return String(await sessionHeadStore(id).read()).replace(/^\uFEFF/, ''); }   // 记事本存过的头(带 BOM)照样是好头
+async function readSessionHeadText(id) { return String(await sessionHeadStore(id).read()).replace(/^\uFEFF+/, ''); }   // 记事本存过的头(带 BOM,也许不止一个)照样是好头
+// 能当头用的:新格式的头,或者正文还写在里面的老文件。`null`、`{}` 这类虽是合法 JSON,却什么都没说。
+const sessionHeadUsable = value => Boolean(value && typeof value === 'object' && (Number(value.storageVersion) >= SESSION_STORAGE_VERSION || Array.isArray(value.messages)));
 const sessionFullTextHeadWriteSeq = new Map();
 const sessionFullTextHeadWrites = new Map();
 async function writeSessionHead(id, text) {
@@ -4382,6 +4384,8 @@ async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null) {
     parsed = JSON.parse(raw);
   } catch { return loadSessionDamagedHead(id); }
   if (Array.isArray(parsed)) return null; // sessions/index.json is an array, not a session; never load it as one
+  // 旧文件还在旁边时用它恢复:不然下面会把它当成一条空会话写回去,正文被清空,旧文件也在下一次打开时删掉。
+  if (!sessionHeadUsable(parsed)) { const restored = await loadSessionDamagedHead(id, true); if (restored !== undefined) return restored; }
   let legacy = true;
   const omitView = view === SESSION_LOAD_OMIT_PROVIDER;
   const lite = omitView && parsed && parsed.storageVersion === SESSION_STORAGE_VERSION
@@ -4666,22 +4670,27 @@ async function ensureSessionV1Backup(id) {
 // 头坏了(断电后整份是 0),而正文与头是分开写的。2.x 会话刚转换完、旧文件还在旁边时用旧文件恢复 —— 修前只有正文坏了才想到它,
 // 头坏了就整条隔离,完整的旧文件白白躺在旁边。旧文件或正文这一刻读不了:什么都不动,下次再来。
 // 有得恢复时坏头只抄一份、不挪走,由新头原子地替掉它:挪走之后写新头失败(磁盘满、进程没了),这条会话在盘上就没有头,再也不会被看见。
-async function loadSessionDamagedHead(id) {
-  const head = sessionPath(id), backup = await readSessionV1BackupRecord(id), bp = sessionBodyPaths(id);
+// wellFormed:头是合法 JSON、只是不像一条会话。没有旧文件可用就什么都不动、返回 undefined,照旧处理。
+async function loadSessionDamagedHead(id, wellFormed = false) {
+  const seenAt = sessionDiskWriteSeqOf(id), head = sessionPath(id), backup = await readSessionV1BackupRecord(id), bp = sessionBodyPaths(id);
   if (backup && backup.unreadable) return null;
-  if (!backup || !sessionV1BackupShape(safeJsonParse(backup.text, null), id)) { await fsp.rename(head, head + '.corrupt').catch(() => {}); return null; }
+  if (!backup || !sessionV1BackupShape(safeJsonParse(backup.text, null), id)) { if (wellFormed) return undefined; await fsp.rename(head, head + '.corrupt').catch(() => {}); return null; }
   const bodies = [await readSessionBodyFile(bp.messages), await readSessionBodyFile(bp.provider)];
   if (bodies.some(body => body && (body.unreadable || body.locked))) return null;
   // 列表和打开可能同时撞上同一个坏头:先到的那个已经写好新头,就照常打开它。
-  if (safeJsonParse(await readSessionHeadText(id).catch(() => ''), null)) return loadSession(id);
+  // 判法与 loadSession 相同:它认不得的,这里也不能当成好头转回去,否则两边互相推、永远没有回答。
+  let now = null; try { now = JSON.parse(await readSessionHeadText(id)); } catch { /* 还是坏的 */ }
+  if (sessionHeadUsable(now)) return loadSession(id);
   // 坏的头和坏的正文各留一份原样的:接下来的保存会把正文整份重写。
   try { await keepDamagedCopy(head); for (const [n, file] of [bp.messages, bp.provider].entries()) if (bodies[n] && bodies[n].corrupt) await keepDamagedCopy(file); } catch { return null; }
+  // 留底的这一会儿里别人已经写好了(也许又说过话):用盘上的,不拿手里这份旧的盖回去。
+  if (sessionDiskWriteSeqOf(id) !== seenAt) return loadSession(id);
   dropSessionBodyState(id);
-  return loadSessionV1Backup(id, backup, bodies);
+  return loadSessionV1Backup(id, backup, bodies, seenAt);
 }
 // bodies(只在头坏了的时候给):头是最后写的,正文里可能已经有转换之后说的话,哪一份长就用哪一份。旧文件里的回合数与接续位置跟着走 ——
 // 回合数不跟,下一问会和已经说过的一轮同号,撤回时一起被撤掉;接续位置不跟,下一回合会把转换之后的话再给模型抄一遍。
-async function loadSessionV1Backup(id, record, bodies = []) {
+async function loadSessionV1Backup(id, record, bodies = [], seenAt) {
   const backup = record === undefined ? await readSessionV1BackupRecord(id) : record;
   if (!backup || backup.unreadable) return null;
   const parsed = safeJsonParse(backup.text, null);
@@ -4693,10 +4702,10 @@ async function loadSessionV1Backup(id, record, bodies = []) {
   const { session } = normalizeSession(parsed);
   if (session.id == null) session.id = id;
   Object.defineProperty(session, '__v1bakPending', { value: true, enumerable: false, configurable: true, writable: true });
-  await saveSession(session, { writer: 'load_v1bak_restore', keepUpdatedAt: true }).catch(error => {
+  const saved = await saveSession(session, { writer: 'load_v1bak_restore', keepUpdatedAt: true, ifUnwrittenSince: seenAt }).catch(error => {
     if (sessionHeadIsWorkDataError(error)) throw error;
   });
-  return session;
+  return saved && saved.superseded ? loadSession(id) : session;
 }
 
 // Atomic write: serialize to <id>.json.tmp then rename over the target. rename is atomic within a

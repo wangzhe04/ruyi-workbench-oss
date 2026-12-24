@@ -3,7 +3,7 @@ import { bindModelSelect, providerModels, agentModels, fillProviderSelect } from
 
 // EC-D 第61波：Agent 角色设置领域（库加载、草稿编辑、保存与子代理偏好选择）。
 import { state } from './state.js';
-import { api } from './net.js';
+import { api, apiErrorInfo } from './net.js';
 import { $, el, toast, chatProviders } from './util.js';
 import { t } from './i18n.js';
 import { confirmDanger } from './confirm-panel.js';
@@ -218,7 +218,11 @@ async function saveAgentRoles() {
   captureAgentRoleDraft(); const scope = $('agentRoleScope')?.value || 'global';
   const roles = rolesToSave(agentRoleDraft, agentRoleLibraryData && agentRoleLibraryData.builtinRoles, scope);
   try { await api('/api/agent-roles', { method: 'POST', body: JSON.stringify({ scope, cwd: currentWorkspace(), roles }) }); toast(t("toast.roleSaved"), 'ok'); agentRoleDirty = false; await loadAgentRoles(); }
-  catch (e) { toast(t("toast.roleSaveFail", { p1: apiErrText(e) }), 'err'); }
+  catch (e) {
+    // 项目里的角色文件写坏了:页面手里没有里面那些手写的角色。等人改好了,也要先刷新、读到它们,才能再存,不然一存就全没了。
+    if (scope === 'project' && apiErrorInfo(e).code === 'storage.file_damaged') agentRoleLoadedFor = null;
+    toast(t("toast.roleSaveFail", { p1: apiErrText(e) }), 'err');
+  }
 }
 function addAgentRole() {
   captureAgentRoleDraft(); markRoleDirty(); const used = new Set(agentRoleDraft.map(r => r.id)); let n = 1, id = 'custom-agent'; while (used.has(id)) id = `custom-agent-${++n}`;

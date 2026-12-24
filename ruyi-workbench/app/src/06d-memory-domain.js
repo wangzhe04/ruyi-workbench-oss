@@ -985,16 +985,19 @@ async function syncAgentInstructionImportsUnlocked(opts) {
   };
   // 一个来源的条目此刻读不了:只有它这一次不动,别的照做,名单照样写回。修前一处读不了就整段停下,前面已经改好的来源没有记账,
   // 下一次启动拿新条目对旧账,就把它当成「用户删了」或「用户改过」,从此不再跟着源文件更新。
+  let failed = null;   // 点了「导入 / 移除」的那一个没做成:别的照做、名单写回之后再报出来,不能让页面说「已导入」
   for (const src of agentInstructionSources()) {
     try { await syncOne(src); }
     catch (error) {
       if (String(error?.code || '').startsWith('work_data')) throw error;
+      if (importKeys.has(src.key) || dismissKeys.has(src.key)) failed = failed || error;
       const record = state.sources[src.key], had = Boolean(record && !record.dismissed && Array.isArray(record.entries) && record.entries.length);
       out.push({ key: src.key, tool: src.tool, label: src.label, nativeCli: src.nativeCli, file: src.files[src.files.length - 1], displayPath: tildePath(src.files[src.files.length - 1]), status: had ? 'imported' : 'importable', entries: had ? record.entries.length : 0, coreEntries: 0, importedAt: had ? record.importedAt || '' : '', userModified: false, sourceChanged: false, error: 'unreadable' });
       logEvent({ kind: 'agent_instructions_unreadable', source: src.key, file: String(error?.apiParams?.file || ''), code: String(error?.cause?.code || error?.code || '') });
     }
   }
   if (dirty) await writeAgentInstructionState(state);
+  if (failed) throw failed;
   return { ok: true, sources: out };
 }
 

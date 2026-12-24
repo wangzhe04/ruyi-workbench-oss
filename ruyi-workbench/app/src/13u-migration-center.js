@@ -4363,7 +4363,7 @@ function migrationPromptKeys(parts) {
 async function migrationCollect(opts = {}) {
   const config = await readConfig();
   // 导入记录或一条导入来的记忆此刻读不了:这一块先空着,技能、工具和旧安装照常显示。
-  const instr = await syncAgentInstructionImports({ auto: config.importAgentInstructions !== false }).catch(error => { if (isStorageFailure(error)) return { sources: [] }; throw error; });
+  const instr = await syncAgentInstructionImports({ auto: config.importAgentInstructions !== false }).catch(error => { if (isStorageFailure(error)) return { sources: [], unreadable: true }; throw error; });
   const mcp = await migrationScanMcp(config);
   const skills = await migrationScanSkills(config);
   const refs = await migrationCollectRefs(config);
@@ -4372,7 +4372,7 @@ async function migrationCollect(opts = {}) {
   const keys = migrationPromptKeys({ instructions: instr.sources, mcp, skills, packages });
   const seen = new Set(Array.isArray(config.migrationSeenKeys) ? config.migrationSeenKeys : []);
   const fresh = keys.filter(k => !seen.has(k));
-  return { config, instructions: instr.sources, mcp, skills, refs, packages, keys, fresh };
+  return { config, instructions: instr.sources, instructionsUnreadable: instr.unreadable === true, mcp, skills, refs, packages, keys, fresh };
 }
 
 async function migrationScan() {
@@ -4393,7 +4393,7 @@ async function migrationScan() {
       ok: true,
       current: { root: migrationCurrentRoot(), version: VERSION },
       settings: { importAgentInstructions: c.config.importAgentInstructions !== false, autoImportClaudeCodeMcp: c.config.autoImportClaudeCodeMcp !== false },
-      instructions: c.instructions, mcp: c.mcp, skills: c.skills, refs: c.refs, packages: c.packages,
+      instructions: c.instructions, instructionsUnreadable: c.instructionsUnreadable, mcp: c.mcp, skills: c.skills, refs: c.refs, packages: c.packages,
       lastMigration: last ? { id: last.id, createdAt: last.createdAt, items: (last.files || []).reduce((n, f) => n + (f.items || []).length, 0) } : null,
       prompt: { show: c.fresh.length > 0, fresh: c.fresh.length, counts },
     };

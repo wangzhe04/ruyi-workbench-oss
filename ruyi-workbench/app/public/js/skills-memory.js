@@ -1362,8 +1362,9 @@ async function openMemoryEditModal(m) {
   if (m && m.id && !m._isDraft && m.body == null) {
     try {
       const r = await api(`/api/memory/item?id=${encodeURIComponent(m.id)}&scope=${m.scope}&cwd=${encodeURIComponent(currentWorkspace() || '')}`);
-      if (r && r.ok && r.memory) full = { ...m, ...r.memory };
-    } catch { /* 回填失败则空正文 */ }
+      if (!r || !r.ok || !r.memory) throw r && r.error ? r : new Error(t('common.unknownError'));
+      full = { ...m, ...r.memory };
+    } catch (error) { toast(apiErrText(error), 'err'); return; }   // 读不到正文就不开编辑框:空着的正文一保存,原来那篇就没了
   }
   const editing = !!(m && m.id && !m._isDraft);
   const body = el('div', 'pb-form');

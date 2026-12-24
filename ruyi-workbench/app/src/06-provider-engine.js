@@ -802,6 +802,8 @@ async function sweepAgentRunEventsStore(policy, result) {
     for (const f of files) {
       const m = /^(run_[A-Za-z0-9_-]+)\.json$/.exec(f);
       if (!m) continue;
+      // 正在退出或要开始备份:停在这里,下次启动接着打包,不让人等完一大批旧记录。
+      if (typeof WorkDataMaintenanceHooks !== 'undefined' && typeof WorkDataMaintenanceHooks.accepting === 'function' && !WorkDataMaintenanceHooks.accepting()) { if (failed) throw failed; return; }
       const runId = m[1];
       let run = null;
       try {
@@ -1215,6 +1217,22 @@ async function readUserPlaybookText(fileName) {
 // 修前按目录里的先后:改完保存了,显示的还是旧的那一份。
 const ownFileOf = row => row.file.toLowerCase() === (row.value.id + '.json').toLowerCase();
 const ownFileLast = rows => rows.sort((a, b) => Number(ownFileOf(a)) - Number(ownFileOf(b)));
+// 删一份:只删列表里显示的那个文件和 <id>.json。写着同一个 id 的别的文件(自己复制出来留底的,或者是另一份、只是没改 id)从没在列表里出现过:
+// 改个名字留着(不再以 .json 结尾,列表不读它),不删。先改名、后删,中途停下什么都没少。rows 是这个文件夹里读得懂的每一份,按 ownFileLast 排好。
+async function deleteOwnFile(dir, id, rows) {
+  const own = (id + '.json').toLowerCase(), plain = name => process.platform === 'win32' ? name.toLowerCase() : name;
+  const mine = rows.filter(row => row.value.id === id).map(row => row.file), shown = mine[mine.length - 1];
+  const gone = new Set((await fsp.readdir(dir).catch(() => [])).filter(name => plain(name) === own && !rows.some(row => row.file === name && row.value.id !== id)));
+  if (shown) gone.add(shown);
+  const step = (file, work) => work().then(() => 1, error => { if (error.code === 'ENOENT') return 0; throw storageFailure('storage.delete_failed', file, error); });
+  let done = 0;
+  for (const file of mine) if (!gone.has(file)) {
+    let aside = file + '.removed'; for (let n = 2; await fsp.lstat(path.join(dir, aside)).then(() => true, () => false); n++) aside = file + '.removed-' + n;
+    done += await step(file, () => fsp.rename(path.join(dir, file), path.join(dir, aside)));
+  }
+  for (const file of gone) done += await step(file, () => fsp.unlink(path.join(dir, file)));
+  return done;
+}
 // Read every *.json in a dir, normalize each; skip unreadable/invalid.
 async function readPlaybookFiles(dir) {
   const rows = [];
@@ -1384,17 +1402,13 @@ async function saveUserPlaybook(pb) {
 async function deleteUserPlaybook(id) {
   const safe = String(id || '');
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(safe)) return { ok: false, error: 'invalid playbook id' };
-  const userFile = `${safe}.json`, same = name => process.platform === 'win32' ? name.toLowerCase() === userFile.toLowerCase() : name === userFile;
-  // 连同名字不一样、里面写着同一个 id 的文件一起删:修前那样的模板删不掉,或者删了自己那份、旧的又冒出来。
-  const files = new Set((await fsp.readdir(paths.playbooks).catch(() => [])).filter(same));
-  for (const row of await readPlaybookFiles(paths.playbooks)) if (row.value.id === safe) files.add(row.file);
-  if (!files.size) {
+  // 名字不一样、里面写着同一个 id 的文件也要让开(见 deleteOwnFile):修前那样的模板删不掉,或者删了自己那份、旧的又冒出来。
+  if (!await deleteOwnFile(paths.playbooks, safe, await readPlaybookFiles(paths.playbooks))) {
     // No user file — is it a built-in? Then refusing (built-ins不可删). Else genuinely not found.
     const builtins = await readPlaybooksFromDir(builtinPlaybooksDir());
     if (builtins.has(safe)) return { ok: false, builtin: true, error: '内置 playbook 不可删除' };
     return { ok: false, error: 'playbook not found' };
   }
-  for (const file of files) await fsp.unlink(path.join(paths.playbooks, file)).catch(error => { if (error.code !== 'ENOENT') throw storageFailure('storage.delete_failed', file, error); });
   return { ok: true, deleted: safe };
 }
 

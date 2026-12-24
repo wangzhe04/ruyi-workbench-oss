@@ -7,7 +7,7 @@ const runner = require('node:test'), assert = require('node:assert/strict'), fs 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi 半行-'));
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(path.join(root, 'home'), path.join(root, '数据')));
 const api = require('../lib/server-internals').loadServerInternals(['paths', 'logEvent', 'flushWorkbenchLogs', 'readWorkbenchAudit', 'readLogTailSnapshot', 'storageSweep', 'appendAgentRunEvent', 'flushAgentRunEvents',
-  'readAgentRunEvents', 'agentRunEventsFile', 'agentRunFile', 'AGENT_RUN_TERMINAL', 'STORAGE_ARCHIVE_TERMINAL', 'repairMissionChangeTornTail', 'stewardAppendInboxRows', 'stewardReadInboxRows', 'stewardInboxPath', 'stewardTickOnce'], { withEval: true });
+  'readAgentRunEvents', 'agentRunEventsFile', 'agentRunFile', 'AGENT_RUN_TERMINAL', 'STORAGE_ARCHIVE_TERMINAL', 'repairMissionChangeTornTail', 'stewardAppendInboxRows', 'stewardReadInboxRows', 'stewardInboxPath', 'stewardTickOnce', 'syncRunEventSeq'], { withEval: true });
 api.__eval('ask => { readConfig = ask; }')(async () => ({ stewardEnabledV1: true }));     // without this the real CLI would be looked for on each run
 fs.mkdirSync(api.paths.logs, { recursive: true }); fs.writeFileSync(api.paths.config, JSON.stringify({ configSchema: 7 }));
 const test = (name, body) => runner.test(name, { timeout: 120000 }, body);     // only so that a broken program fails here instead of hanging
@@ -49,6 +49,13 @@ test('the log can be read while rows are added to it all the time', async () => 
   assert.ok(added > 10, 'there was something to disturb the reading: ' + added); await written();
 });
 
+test('reading a log goes to the disk block by block and not once for each row; rows longer than a block come out whole', async t => {
+  const file = path.join(api.paths.logs, 'workbench-2020-01-01.ndjson'), rows = Array.from({ length: 3000 }, (_, i) => JSON.stringify({ kind: 'viele', n: i, text: i % 500 ? '😀 ' + i : '长'.repeat(50000) })), journal = api.__eval('file => workbenchAuditJournal(file)')(file); fs.writeFileSync(file, rows.join('\n') + '\n\n' + '{"half":');
+  const open = fsp.open; let reads = 0; t.after(() => { fsp.open = open; fs.unlinkSync(file); }); fsp.open = async (...args) => { const handle = await open(...args), read = handle.read.bind(handle); handle.read = (...rest) => { reads++; return read(...rest); }; return handle; };
+  assert.equal((await journal.readWindow(1e9, 1e9)).text, fs.readFileSync(file, 'utf8')); assert.ok(reads < 200, reads + ' reads'); reads = 0;
+  const seen = []; await journal.readWindow(1e9, 1e9, row => { seen.push(row); }); assert.deepEqual(seen.slice(0, 3000), rows); assert.ok(reads < 200, reads + ' reads'); assert.ok((await journal.readWindow(1000, 1000)).text.endsWith(rows.at(-1) + '\n\n{"half":'));
+});
+
 test('a file that is written anew while it is read is refused, also when the new one is longer', async () => {
   const file = LOG(); await log('davor'); await log('davor'); const old = fs.readFileSync(file, 'utf8');
   for (const [what, text] of Object.entries({ 'longer, other rows': old.replace(/davor/g, 'danach') + old, 'the end is another one': old.slice(0, -30) + 'x'.repeat(200) + '\n', 'the same length': old.replace(/davor/g, 'jetzt') })) {
@@ -88,6 +95,12 @@ test('every finished run is packed after its days, one that can still go on is n
   }
 });
 
+test('closing the program or a backup does not wait until all old runs are packed: the cleaner stops after the one at hand, the next start goes on', async t => {
+  const dir = 'sess_viele', packed = () => fs.readdirSync(path.join(api.paths.agentRuns, dir)).filter(name => name.endsWith('.gz')).length, hooks = api.__eval('() => WorkDataMaintenanceHooks')(), was = hooks.accepting; t.after(() => { hooks.accepting = was; });
+  for (let n = 0; n < 4; n++) { const run = { id: 'run_v' + n, sessionId: dir, eventSeq: 0 }; await event(run, 'eins'); ended(run, 'succeeded'); }
+  hooks.accepting = () => packed() < 1; await pack(); assert.equal(packed(), 1); hooks.accepting = was; await pack(); assert.equal(packed(), 4);
+});
+
 test('a packed run that is tried again: its earlier events are still shown, new ones follow, and it is packed again', async () => {
   const run = { id: 'run_c1', sessionId: 'sess_again', eventSeq: 0 }; await event(run, 'eins'); await event(run, 'zwei'); const file = ended(run, 'failed'); await pack(); assert.equal(fs.existsSync(file), false);
   const again = { id: run.id, sessionId: run.sessionId, eventSeq: 0 }; await event(again, 'nochmal'); assert.equal(again.eventSeq, 3); assert.deepEqual(await events(run), ['eins', 'zwei', 'nochmal']);
@@ -101,6 +114,13 @@ test('a pack that another program holds for a while is not taken for a damaged o
   // Held only while the highest number is looked for, and free again right after it.
   let left = 5; const third = { id: run.id, sessionId: run.sessionId, eventSeq: 0 }, once = name => { if (String(name) === file + '.gz' && left-- > 0) throw Object.assign(Error('EBUSY'), { code: 'EBUSY' }); }; fsp.readFile = async (name, ...rest) => { once(name); return read(name, ...rest); }; fsp.open = async (name, ...rest) => { once(name); return open(name, ...rest); };
   try { await event(third, 'vielleicht'); await event(third, 'zuletzt'); } finally { Object.assign(fsp, { readFile: read, open }); } const all = (await api.readAgentRunEvents(run.sessionId, run.id, 0, 500)).events; assert.equal(new Set(all.map(row => row.seq)).size, all.length, 'every number once: ' + all.map(row => row.seq + row.type)); assert.equal(all.at(-1).type, 'zuletzt');
+});
+
+test('a packed run is unpacked before it is started again, so a program that takes the pack a moment later costs no event; while it is held the start is refused', async () => {
+  const run = { id: 'run_h2', sessionId: 'sess_held', eventSeq: 0 }; await event(run, 'eins'); await event(run, 'zwei'); const file = ended(run, 'failed'); await pack(); const again = { id: run.id, sessionId: run.sessionId, eventSeq: 0 }, read = fsp.readFile, open = fsp.open, busy = name => { if (String(name) === file + '.gz') throw Object.assign(Error('EBUSY'), { code: 'EBUSY' }); };
+  const lock = () => { fsp.readFile = async (name, ...rest) => { busy(name); return read(name, ...rest); }; fsp.open = async (name, ...rest) => { busy(name); return open(name, ...rest); }; }, free = () => Object.assign(fsp, { readFile: read, open });
+  try { lock(); await assert.rejects(api.syncRunEventSeq(again, { unpack: true }), { code: 'storage.read_failed' }); assert.equal(fs.existsSync(file), false); free(); await api.syncRunEventSeq(again, { unpack: true }); assert.equal(again.eventSeq, 2); lock(); await event(again, 'nochmal'); await event(again, 'danach'); } finally { free(); }
+  assert.deepEqual(await events(run), ['eins', 'zwei', 'nochmal', 'danach']);
 });
 
 test('what an older version left after such a run is put together, and it no longer stops the cleaning', async () => {

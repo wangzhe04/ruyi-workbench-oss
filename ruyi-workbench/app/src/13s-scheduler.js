@@ -102,6 +102,7 @@ const schedulerRuntime = {
   ticking: false,       // tick 重入闸(防同一个定时器触发两次并发 tick,不再是「等全部到点任务跑完」的闸)
   tasks: [],
   fireSeq: 0,
+  firesTailCut: false,  // 启动时从触发日志末尾截掉过半行(schedulerFirePreflight),恢复完就清
   globalRuns: { date: '', count: 0 },
   lateQueue: [],        // [{ taskId, dueMs }] —— 启动恢复排的补跑,只排一次(29 号文 §4「只补一次」)
   // C18 已知债修复(见 schedulerDispatchFire 与 schedulerTick 头注):某条任务的回合还没收尾(在跑,
@@ -394,7 +395,8 @@ async function schedulerFirePreflight() {
       }
       const state = await journal.preflight(operation);
       // 断电留下的半行:追加时本来就会截掉它,但崩溃后的恢复要先把历史读一遍,留着它就读不下去、定时任务再也起不来。
-      if (!operation.enabled && state.tornBytes) await repairMissionChangeTornTail(schedulerFiresPath());
+      // 截掉的那半行也许正是「已经派出去了」:记下来,恢复时不把这样的登记当成「还没开始」再跑一遍。日志只是这一刻写不了,不拦启动:下一次追加还会截。
+      if (!operation.enabled && state.tornBytes) { schedulerRuntime.firesTailCut = true; await repairMissionChangeTornTail(schedulerFiresPath()).catch(() => {}); }
     });
   });
 }
@@ -694,7 +696,7 @@ async function schedulerRecover(schedFireRows) {
       const entry = byRun.get(runId) || schedulerUnloggedRun(task, bound, now);
       // 只登记、没派出去(账上没有 dispatched,那一行总在真正起回合 / 发提醒之前落盘):什么都还没做,通常是在等管家选线程时如意被关掉了。
       // 这一次不是「结果不明」,是「错过了」—— 收掉这条登记、退回计数,时点放回去,由下面 ② 按任务自己的补跑策略处理。
-      if (entry.phase === 'registered' && !entry.reconciled && !entry.sessionId && !byRun.incomplete) {
+      if (entry.phase === 'registered' && !entry.reconciled && !entry.sessionId && !byRun.incomplete && !schedulerRuntime.firesTailCut) {
         await schedulerAppendFire({ taskId: task.id, title: String(task.title).slice(0, SCHEDULER_TITLE_IN_FIRE_MAX), occurrenceKey: entry.occurrenceKey, dueAt: entry.dueAt, runId,
           executionGeneration: 0, mode: entry.mode, phase: 'reconciled', outcome: 'skipped', error: SCHEDULER_NOT_STARTED, ...(task.state.inFlightSnapshot ? { snapshot: task.state.inFlightSnapshot } : {}) });
         schedulerCountAttempt(schedulerRuntime.attempts, { occurrenceKey: entry.occurrenceKey, phase: 'reconciled', error: SCHEDULER_NOT_STARTED });
@@ -750,7 +752,8 @@ async function schedulerRecover(schedFireRows) {
       dirty = true;
     }
 
-    await schedulerCloseOpenRuns(schedFireRows, byRun);
+    // 只是给历史补上结尾:这一刻写不进去就留到下次启动,定时任务照常开工。
+    await schedulerCloseOpenRuns(schedFireRows, byRun).catch(error => logEvent({ kind: 'scheduler_history_unclosed', code: String(error?.code || '') }));
 
     // ② 错过的时点
     for (const task of fromDisk) {
@@ -775,6 +778,7 @@ async function schedulerRecover(schedFireRows) {
     // 恢复只做一次:清掉集合,此后任何任务都只能走正常的 tick(mode:'ontime')。
     schedulerRuntime.loadedFromDisk = new Set();
     if (dirty) await schedulerSaveTasks(operation);
+    schedulerRuntime.firesTailCut = false;
   });
 }
 

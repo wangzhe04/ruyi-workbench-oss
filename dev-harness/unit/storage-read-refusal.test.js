@@ -14,12 +14,12 @@ const api = require('../lib/server-internals').loadServerInternals(['paths', 'RU
   'saveAgentWorkflow', 'deleteAgentWorkflow', 'getAgentWorkflowLayers', 'projectAgentWorkflowsFile', 'projectAgentRoleFile', 'saveProjectAgentRoles', 'saveUserPlaybook', 'deleteUserPlaybook', 'loadAllPlaybooks', 'setSessionSkillsCore', 'syncAgentInstructionImports', 'agentInstructionImportFile', 'recordEngineTranscript', 'engineTranscriptLedgerPath', 'sweepEngineTranscriptsStore', 'claudeProjectDirKey', 'claudeProjectsRoot', 'sessionPath'], { withEval: true });
 for (const name of ['detectClaudePath', 'detectKimiPath']) api.__eval(name + " = () => ''");     // asking this computer for its CLI takes seconds
 
-// ---- the disk: a file can be held by another program for all reads, for the next few, or against deleting
-const real = { open: fsp.open, readFile: fsp.readFile, unlink: fsp.unlink }; let held = new Map(), kept = null;
+// ---- the disk: a file can be held by another program for all reads, for the next few, or against deleting and renaming
+const real = { open: fsp.open, readFile: fsp.readFile, unlink: fsp.unlink, rename: fsp.rename }; let held = new Map(), kept = null;
 const busy = () => Object.assign(Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
 const look = file => { const left = held.get(String(file)); if (left === undefined) return; if (left <= 1) held.delete(String(file)); else held.set(String(file), left - 1); throw busy(); };
 for (const name of ['open', 'readFile']) fsp[name] = async (file, ...rest) => { if (typeof file === 'string') look(file); return real[name](file, ...rest); };
-fsp.unlink = async file => { if (String(file) === kept) throw busy(); return real.unlink(file); };
+for (const name of ['unlink', 'rename']) fsp[name] = async (file, ...rest) => { if (String(file) === kept) throw busy(); return real[name](file, ...rest); };
 const hold = (file, reads = Infinity) => held.set(String(file), reads), release = () => { held = new Map(); kept = null; };
 
 const PROJECT = path.join(root, '项目'), read = file => fs.readFileSync(file, 'utf8'), json = file => JSON.parse(read(file));
@@ -183,10 +183,22 @@ test('a template or an own workflow whose file has another name than its id: the
   put(path.join(api.paths.playbooks, 'zz Mein Bericht.json'), template('alt')); const title = async () => (await api.loadAllPlaybooks()).find(row => row.id === 'bericht')?.title;
   assert.equal(await title(), 'alt'); await api.saveUserPlaybook(template('neu')); assert.equal(await title(), 'neu');
   kept = path.join(api.paths.playbooks, 'zz Mein Bericht.json'); await assert.rejects(api.deleteUserPlaybook('bericht'), { code: 'storage.delete_failed' }); release();
-  await api.deleteUserPlaybook('bericht'); assert.equal(await title(), undefined); assert.deepEqual(fs.readdirSync(api.paths.playbooks), []);
+  await api.deleteUserPlaybook('bericht'); assert.equal(await title(), undefined); assert.deepEqual(fs.readdirSync(api.paths.playbooks), ['zz Mein Bericht.json.removed'], 'what was not shown is only put aside');
   put(path.join(api.paths.agentWorkflows, 'zz Ablauf.json'), { schemaVersion: 1, ...flow('ablauf', 'alt') }); const own = async () => (await api.getAgentWorkflowLayers(PROJECT)).workflows.find(row => row.id === 'ablauf')?.title;
   assert.equal(await own(), 'alt'); await api.saveAgentWorkflow('personal', PROJECT, flow('ablauf', 'neu')); assert.equal(await own(), 'neu'); assert.deepEqual((await api.getAgentWorkflowLayers(PROJECT)).saved.personal, ['ablauf']);
   assert.equal(await api.deleteAgentWorkflow('personal', PROJECT, 'ablauf'), true); assert.equal(await own(), undefined); assert.equal(await api.deleteAgentWorkflow('personal', PROJECT, 'ablauf'), false);
+});
+
+test('deleting one template or own workflow deletes the one that is shown; other files with the same id are put aside whole and are not shown either', async () => {
+  const template = title => JSON.stringify({ schemaVersion: 1, id: 'pruefen', title, promptTemplate: 'x', inputs: [] }), own = title => JSON.stringify({ schemaVersion: 1, ...flow('pruefen', title) });
+  for (const [dir, text, remove, titles] of [[api.paths.playbooks, template, () => api.deleteUserPlaybook('pruefen'), async () => (await api.loadAllPlaybooks()).filter(row => row.id === 'pruefen').map(row => row.title)],
+    [api.paths.agentWorkflows, own, () => api.deleteAgentWorkflow('personal', PROJECT, 'pruefen'), async () => (await api.getAgentWorkflowLayers(PROJECT)).workflows.filter(row => row.id === 'pruefen').map(row => row.title)]]) {
+    fs.rmSync(dir, { recursive: true, force: true }); const files = { 'pruefen.json': text('jetzt'), 'pruefen - Copy.json': text('Sicherung'), 'anders.json': text('ein anderes'), 'anders.json.removed': 'schon da' }; for (const [name, body] of Object.entries(files)) put(path.join(dir, name), body);
+    assert.deepEqual(await titles(), ['jetzt']); await remove(); assert.deepEqual(await titles(), [], 'nothing old comes up in its place');
+    assert.deepEqual(Object.fromEntries(fs.readdirSync(dir).map(name => [name, read(path.join(dir, name))])), { 'anders.json.removed': 'schon da', 'anders.json.removed-2': files['anders.json'], 'pruefen - Copy.json.removed': files['pruefen - Copy.json'] });
+    // <id>.json with something else in it is not the one that was meant.
+    fs.rmSync(dir, { recursive: true }); put(path.join(dir, 'pruefen.json'), text('bleibt').replace('"pruefen"', '"anders"')); put(path.join(dir, 'b.json'), text('weg')); assert.deepEqual(await titles(), ['weg']); await remove(); assert.deepEqual(fs.readdirSync(dir), ['pruefen.json']);
+  }
 });
 
 // ---- a chat
@@ -219,6 +231,14 @@ test('one imported note that is held does not spoil the notes that follow anothe
   const later = await sync(); for (const key of ['claude-md', 'codex-agents']) assert.deepEqual([later.get(key).status, later.get(key).userModified, Boolean(record()[key].dismissed)], ['imported', false, false], key); assert.match(texts(), /Immer sehr lang/); assert.doesNotMatch(texts(), /Immer kurz|Immer Deutsch/);
 });
 
+test('an import that was asked for says when it failed, and the page does not claim that there is nothing to import while its record is held', async () => {
+  const claude = path.join(root, 'home', '.claude', 'CLAUDE.md'), codex = path.join(root, 'home', '.codex', 'AGENTS.md'), record = () => json(api.agentInstructionImportFile()).sources, rename = fsp.rename, move = api.__eval('() => MigrationHooks')(); put(claude, '# Eins\n\nImmer A.\n'); put(codex, '# Zwei\n\nImmer B.\n'); await api.syncAgentInstructionImports({ auto: true });
+  const note = path.join(api.paths.memory, 'global', record()['codex-agents'].entries[0].id + '.md'); put(claude, '# Eins\n\nImmer AA.\n'); put(codex, '# Zwei\n\nImmer BB.\n'); const asked = { importInstructions: ['codex-agents', 'claude-md'] };
+  fsp.rename = async (from, to) => { if (String(to) === note) throw Object.assign(Error('EPERM'), { code: 'EPERM' }); return rename(from, to); }; try { await assert.rejects(move.apply(asked), { code: 'EPERM' }); } finally { fsp.rename = rename; }
+  assert.match(read(note), /Immer B\./); assert.match(read(path.join(api.paths.memory, 'global', record()['claude-md'].entries[0].id + '.md')), /Immer AA/, 'the other one is done and recorded'); assert.equal((await move.apply(asked)).ok, true); assert.match(read(note), /Immer BB/);
+  hold(api.agentInstructionImportFile()); const seen = await move.scan(); assert.deepEqual([seen.ok, seen.instructions.length, seen.instructionsUnreadable], [true, 0, true]); release(); assert.equal((await move.scan()).instructionsUnreadable, false);
+});
+
 // ---- records of Claude Code that belong to chats
 
 test('the list of records that belong to chats: one read that fails costs one entry at most, and nothing is cleaned away on a guess', async () => {
@@ -235,12 +255,14 @@ test('the list of records that belong to chats: one read that fails costs one en
 
 // ---- the page
 
-test('the role editor saves nothing when it could not read the roles, or when they are those of another project', async t => {
+test('the role editor saves nothing when it could not read the roles, when they are those of another project, or when the file was damaged and has not been read since', async t => {
   const nodes = new Map(), node = id => { if (!nodes.has(id)) nodes.set(id, { id, value: '', textContent: '', dataset: {}, style: {}, classList: { add() {}, remove() {}, toggle() {} }, appendChild() {}, append() {}, addEventListener() {}, setAttribute() {}, remove() {}, querySelector: () => null }); return nodes.get(id); };
   const fetched = globalThis.fetch, set = (name, value) => Object.defineProperty(globalThis, name, { value, configurable: true, writable: true }); t.after(() => { set('fetch', fetched); });     // the messages of the page go away later, so its window stays
   let reading = true, project = 'C:/eins'; const sent = [], store = { getItem: () => 'x', setItem() {}, removeItem() {} }; set('window', globalThis); set('localStorage', store); set('sessionStorage', store); set('document', { getElementById: node, querySelectorAll: () => [], querySelector: () => null, createElement: () => node('made'), body: node('body'), documentElement: node('html'), addEventListener() {} });
-  set('fetch', async (url, options = {}) => { if (options.method === 'POST') { sent.push(JSON.parse(options.body)); return Response.json({ ok: true }); } return reading ? Response.json({ ok: true, builtinRoles: [], globalRoles: [], projectRoles: [], nativeClaudeRoles: [], drivers: {} }) : Response.json({ ok: false, error: { code: 'storage.read_failed', params: { file: 'agent-roles.json' }, message: 'x' } }, { status: 503 }); });
+  let damaged = false; set('fetch', async (url, options = {}) => { if (options.method === 'POST') { sent.push(JSON.parse(options.body)); return damaged ? Response.json({ ok: false, error: { code: 'storage.file_damaged', params: { file: 'agents.json' }, message: 'x' } }, { status: 409 }) : Response.json({ ok: true }); } return reading ? Response.json({ ok: true, builtinRoles: [], globalRoles: [], projectRoles: [], nativeClaudeRoles: [], drivers: {} }) : Response.json({ ok: false, error: { code: 'storage.read_failed', params: { file: 'agent-roles.json' }, message: 'x' } }, { status: 503 }); });
   const { createAgentRolesDomain } = await import(require('node:url').pathToFileURL(path.join(__dirname, '../../ruyi-workbench/app/public/js/agent-roles.js')).href), page = createAgentRolesDomain({ currentWorkspace: () => project }); page.bindAgentRoles(); node('agentRoleScope').value = 'project'; const save = () => node('agentRoleSaveBtn').onclick();
   await save(); assert.equal(sent.length, 0, 'never read'); reading = false; await page.loadAgentRoles(); await save(); assert.equal(sent.length, 0, 'the read failed'); reading = true; await page.loadAgentRoles(); await save(); assert.deepEqual(sent.map(row => [row.scope, row.cwd]), [['project', 'C:/eins']]);
   project = 'c:\\EINS\\'; await save(); assert.equal(sent.length, 2, 'the same folder, written in another way'); sent.pop(); project = 'C:/zwei'; await save(); assert.equal(sent.length, 1, 'the roles of another project'); node('agentRoleScope').value = 'global'; await save(); assert.equal(sent.length, 2, 'the global ones belong to no project'); sent.pop(); node('agentRoleScope').value = 'project'; await page.loadAgentRoles(); reading = false; await page.loadAgentRoles(); await save(); assert.equal(sent.length, 1, 'read once, but not the last time');
+  // The file was damaged, so the page never saw the roles in it. Somebody corrects it, as the message says: the page must read them before it may write.
+  reading = true; await page.loadAgentRoles(); sent.length = 0; damaged = true; await save(); assert.equal(sent.length, 1); damaged = false; await save(); assert.equal(sent.length, 1, 'not before it has been read again'); await page.loadAgentRoles({ explicit: true }); await save(); assert.equal(sent.length, 2);
 });
