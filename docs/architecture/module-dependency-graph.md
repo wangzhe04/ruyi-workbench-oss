@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 196 | 5836 | 5630 | 1259 | 74 | 0 | 1 |
+| 196 | 5836 | 5631 | 1260 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -206,7 +206,7 @@
 | 188 | `13bn-data-restore.js` | unclassified | 1 | 2 | 2 |
 | 189 | `13bo-data-home.js` | unclassified | 1 | 3 | 3 |
 | 190 | `13bp-data-backup-host.js` | unclassified | 1 | 41 | 13 |
-| 191 | `13bs-data-stop-page.js` | unclassified | 1 | 21 | 5 |
+| 191 | `13bs-data-stop-page.js` | unclassified | 1 | 22 | 6 |
 | 192 | `13ax-desktop-lifetime.js` | unclassified | 12 | 14 | 8 |
 | 193 | `13ax-work-data-attachment-upload.js` | unclassified | 3 | 9 | 5 |
 | 194 | `13au-work-data-runtime-host.js` | unclassified | 2 | 19 | 15 |
@@ -1129,6 +1129,7 @@
 | `13bs-data-stop-page.js` | `00c-program-start.js` | backward | `spawnDetachedChecked` |
 | `13bs-data-stop-page.js` | `01-config.js` | backward | `RUNTIME`, `hostAllowed` |
 | `13bs-data-stop-page.js` | `01v-data-signs.js` | backward | `DataSigns` |
+| `13bs-data-stop-page.js` | `02-session-store.js` | backward | `sealedFilesIn` |
 | `13bs-data-stop-page.js` | `13-http-router.js` | backward | `listenWithFallback` |
 | `13bs-thread-follow.js` | `00-boot.js` | backward | `RUYI_EVENTS`, `URL`, `apiFailure`, `apiSessionIdInvalid`, `json`, `nowIso` |
 | `13bs-thread-follow.js` | `01-config.js` | backward | `safeSessionId`, `send` |

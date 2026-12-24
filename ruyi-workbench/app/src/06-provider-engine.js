@@ -1238,8 +1238,8 @@ const ownFileOf = row => row.file.toLowerCase() === (row.value.id + '.json').toL
 const ownFileLast = rows => rows.sort((a, b) => Number(ownFileOf(a)) - Number(ownFileOf(b)));
 // 删一份:只删列表里显示的那个文件;一份都没显示时(<id>.json 写坏了)才删 <id>.json。写着同一个 id 的别的文件(自己复制出来留底的,或者是另一份、只是没改 id)从没在列表里出现过:
 // 改个名字留着(不再以 .json 结尾,列表不读它),不删。先改名、后删,中途停下什么都没少。rows 是这个文件夹里读得懂的每一份,按 ownFileLast 排好;
-// rows.sealed 是读不出的密文文件,不改名也不删。
-async function deleteOwnFile(dir, id, rows) {
+// rows.sealed 是读不出的密文文件,不改名也不删。要删的正是它、别的一份也没有时,用 read 再读它一次,把「打不开」的错误抛出去(与保存时同一句),不说成「没有这一份」。
+async function deleteOwnFile(dir, id, rows, read) {
   const plain = name => process.platform === 'win32' ? name.toLowerCase() : name, mine = rows.filter(row => row.value.id === id).map(row => row.file), shown = mine[mine.length - 1];
   const own = (await fsp.readdir(dir).catch(() => [])).filter(name => plain(name) === plain(id + '.json') && !(rows.sealed || []).includes(name) && !rows.some(row => row.file === name && row.value.id !== id));
   const gone = shown ? [shown] : own;
@@ -1250,6 +1250,8 @@ async function deleteOwnFile(dir, id, rows) {
     done += await step(file, () => fsp.rename(path.join(dir, file), path.join(dir, aside)));
   }
   for (const file of gone) done += await step(file, () => fsp.unlink(path.join(dir, file)));
+  const locked = !done && (rows.sealed || []).find(name => plain(name) === plain(id + '.json'));
+  if (locked) await read(locked).catch(error => { if (error.code !== 'ENOENT') throw error; });
   return done;
 }
 // Read every *.json in a dir, normalize each; skip unreadable/invalid.
@@ -1428,7 +1430,7 @@ async function deleteUserPlaybook(id) {
   const safe = String(id || '');
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(safe)) return { ok: false, error: 'invalid playbook id' };
   // 名字不一样、里面写着同一个 id 的文件也要让开(见 deleteOwnFile):修前那样的模板删不掉,或者删了自己那份、旧的又冒出来。
-  if (!await deleteOwnFile(paths.playbooks, safe, await readPlaybookFiles(paths.playbooks))) {
+  if (!await deleteOwnFile(paths.playbooks, safe, await readPlaybookFiles(paths.playbooks), readUserPlaybookText)) {
     // No user file — is it a built-in? Then refusing (built-ins不可删). Else genuinely not found.
     const builtins = await readPlaybooksFromDir(builtinPlaybooksDir());
     if (builtins.has(safe)) return { ok: false, builtin: true, error: '内置 playbook 不可删除' };

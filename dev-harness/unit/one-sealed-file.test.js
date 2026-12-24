@@ -204,8 +204,9 @@ test('剧本、个人工作流、事项:各有一份密文,其余照列', async 
   assert.deepEqual((await api.getAgentWorkflowLayers(cwd)).saved.personal, ['flow-two']);
   assert.deepEqual((await api.listMissionContainers()).map(row => row.missionId), [missions[1]]); await assert.rejects(api.readMissionContainer(missions[0]), refused);
   await assert.rejects(api.saveUserPlaybook({ id: 'book-one', title: 'over it', promptTemplate: 'x' }), refused);
-  // 删除只删看得见的那一份:密文那份不删,也不改名让开。
-  assert.equal((await api.deleteUserPlaybook('book-one')).ok, false); assert.equal(await api.deleteAgentWorkflow('personal', cwd, 'flow-one'), false);
+  // 删除只删看得见的那一份:密文那份不删,也不改名让开。说的是「打不开」,不是「没有这一份」;真没有的照旧这么说。
+  for (const id of ['book-one', 'book-wide']) await assert.rejects(api.deleteUserPlaybook(id), refused, id); await assert.rejects(api.deleteAgentWorkflow('personal', cwd, 'flow-one'), refused);
+  assert.deepEqual(await api.deleteUserPlaybook('nowhere'), { ok: false, error: 'playbook not found' }); assert.equal(await api.deleteAgentWorkflow('personal', cwd, 'nowhere'), false);
   const twin = path.join(api.paths.playbooks, 'mein Buch.json'); fs.writeFileSync(twin, JSON.stringify({ id: 'book-one', title: 'copy', promptTemplate: 'x' })); assert.equal((await api.deleteUserPlaybook('book-one')).ok, true); assert.equal(fs.existsSync(twin), false);
   assert.deepEqual([api.paths.playbooks, api.paths.agentWorkflows].flatMap(dir => fs.readdirSync(dir)).filter(name => name.includes('.removed')), []);
   for (const check of same) check(); assert.deepEqual((await told('playbooks'))[0].detail.files.sort(), ['book-one.json', 'book-wide.json']);
@@ -218,6 +219,7 @@ test('用户改过的内置剧本或工作流是密文:不拿内置的那份顶�
   const files = [path.join(api.paths.playbooks, builtin + '.json'), path.join(api.paths.agentWorkflows, flow + '.json')];
   const same = files.map((file, n) => seal(file, { purpose: 'workflow', scopeId: n ? 'global' : 'user', recordId: (n ? 'workflow:' : 'playbook:') + maker.sha(path.basename(file)) }));
   assert.equal(has(await api.loadAllPlaybooks(), builtin), false); assert.equal(has((await api.getAgentWorkflowLayers(cwd)).workflows, flow), false); for (const check of same) check();
+  await assert.rejects(api.deleteUserPlaybook(builtin), refused, '不说「内置的不可删除」:那里有用户自己的一份'); await assert.rejects(api.deleteAgentWorkflow('personal', cwd, flow), refused); for (const check of same) check();
   for (const file of files) fs.rmSync(file); assert.ok(has(await api.loadAllPlaybooks(), builtin) && has((await api.getAgentWorkflowLayers(cwd)).workflows, flow), '那份不在了,内置的才回来');
 });
 

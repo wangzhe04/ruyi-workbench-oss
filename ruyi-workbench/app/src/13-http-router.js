@@ -1896,6 +1896,7 @@ async function startServer(opts) {
       });
     }
     const result = await startServerInner(opts, bindHost, ownership);
+    if (!selected.present) void DataStopHooks.noteUnnamed();
     // Kernel-only endpoints are held through every exit-time flush and released by the OS.
     // Portable socket cleanup is last, after the inner startup registered its synchronous flushes.
     if (ownership.portable) process.once('exit', () => { void ownership.release(); });

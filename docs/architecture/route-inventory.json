@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-24T20:10:38.444Z",
+  "generatedAt": "2026-12-24T20:18:33.001Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -1408,6 +1408,7 @@
       "auth": "token-browser",
       "coveredBy": [
         "dev-harness\\auth-deny-default.e2e.js",
+        "dev-harness\\data-generation-start.e2e.js",
         "dev-harness\\meta-guard.e2e.js",
         "dev-harness\\playbook-reuse.browser.e2e.js",
         "dev-harness\\playbooks-nonblocking.e2e.js",
@@ -1471,6 +1472,7 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\auth-deny-default.e2e.js",
+        "dev-harness\\data-generation-start.e2e.js",
         "dev-harness\\meta-guard.e2e.js",
         "dev-harness\\playbook-reuse.browser.e2e.js",
         "dev-harness\\playbooks-nonblocking.e2e.js",
@@ -1502,6 +1504,7 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\auth-deny-default.e2e.js",
+        "dev-harness\\data-generation-start.e2e.js",
         "dev-harness\\playbook-reuse.browser.e2e.js",
         "dev-harness\\playbooks.e2e.js",
         "dev-harness\\steward-settings.static.e2e.js"
@@ -2893,6 +2896,7 @@
         "dev-harness\\audit.e2e.js",
         "dev-harness\\auth-deny-default.e2e.js",
         "dev-harness\\autonomy-grant.e2e.js",
+        "dev-harness\\data-generation-start.e2e.js",
         "dev-harness\\frontend-domains.static.e2e.js",
         "dev-harness\\meta-guard.e2e.js",
         "dev-harness\\session-search.e2e.js",

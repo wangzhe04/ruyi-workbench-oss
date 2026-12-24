@@ -50,6 +50,13 @@ test('normal data is never stopped: what is left of the encryption, files of the
   })) { const seen = await look(folder(files)); assert.deepEqual([seen.stop, seen.sign], ['', ''], what + ': ' + seen.file); }
 });
 
+test('encrypted data that no list names does not stop the start, but it has a name for the log; everything else has none', async () => {
+  const other = 'b2'.repeat(24), at = '.work-data/generations/' + other + '/', on = '{"workDataEncryptionV1":true}', older = { 'config.json': '{}', 'sessions/older.json': CHAT }, unnamed = async files => { const base = folder(files), before = census(base), names = await app.DataSigns.unnamed(base); assert.deepEqual(census(base), before); return names; };
+  const both = { ...older, [GEN + 'config.json']: on, [at + 'config.json']: '{}', [at + 'sessions/sess_a.json']: SEALED }; assert.equal((await look(folder(both))).stop, ''); assert.deepEqual((await unnamed(both)).sort(), [ID, other].sort(), 'by its switch and by a sealed record');
+  for (const [what, files] of Object.entries({ 'nobody had the encryption': older, 'a list is there': { ...both, '.work-data/active-v1.json': list() }, 'a plain generation': { ...older, [GEN + 'config.json']: '{}', [GEN + 'sessions/a.json']: CHAT }, 'another folder': { ...older, '.work-data/generations/mein/config.json': on } })) assert.deepEqual(await unnamed(files), [], what);
+  assert.deepEqual(await app.DataSigns.unnamed(path.join(root, 'nowhere')), []);
+});
+
 test('a list that cannot be followed stops the start; it never falls back to the older data around it', async () => {
   const good = { [GEN + 'config.json']: '{}', 'config.json': '{}', 'sessions/older.json': CHAT };
   for (const [what, body] of Object.entries({ empty: '', zeros: '\0'.repeat(200), 'no JSON object': 'null', 'another mode': list({ mode: 'other' }), 'no number of a folder': list({ id: 'x' }), 'the folder of somebody else': list({ activeRoot: '../../elsewhere' }), 'far too long': list() + ' '.repeat(5000) }))

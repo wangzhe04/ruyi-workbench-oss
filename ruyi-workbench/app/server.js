@@ -12611,6 +12611,19 @@ const DataSigns = ((io, p) => {
     return hit ? stop('encrypted', 'record', hit) : { stop: '', root: start, sign: '', file: '' };
   }
 
+  // Without a list the data lies in `start` itself, and what lies below .work-data/generations is no reason to stop: a job of 3.1 that was cut off
+  // leaves such a folder, too. But if only the list got lost, the present data is in there. The names of the encrypted ones, for the log.
+  async function unnamed(start) {
+    const dir = at(start, '.work-data/generations'), names = [];
+    let entries; try { entries = await io.readdir(dir, { withFileTypes: true }); } catch { return names; }
+    if (await exists(at(start, LIST))) return names;
+    for (const entry of entries) if (entry.isDirectory() && ID.test(entry.name)) {
+      const root = p.join(dir, entry.name), config = await text(p.join(root, 'config.json')).catch(() => '');
+      if (/"workDataEncryptionV1"\s*:\s*true/.test(config || '') || await marks(root, false)) names.push(entry.name);
+    }
+    return names;
+  }
+
   // ── for the backup and the settings page ───────────────────────────────────────────────────────────────────────
   // `written`: records are written sealed. `leftovers`: it was encrypted once; there may be sealed records or only an unused key file.
   const exists = file => patiently(() => io.lstat(file)).then(() => true, error => { if (missing(error)) return false; throw error; });
@@ -12632,7 +12645,7 @@ const DataSigns = ((io, p) => {
     const written = list ? signs.manifest : signs.config, unfinished = await exists(at(start, '.work-data/maintenance-v1.json'));
     return { signs, written, leftovers: !written && (signs.keyFile || signs.marker), pointerDamaged: list === undefined || !!list && !id, unfinished, active, generation: id };
   }
-  return Object.freeze({ look, encryptionSigns, managed, looksSealed, SPENT_LISTS, missing, patiently, BUSY });
+  return Object.freeze({ look, unnamed, encryptionSigns, managed, looksSealed, SPENT_LISTS, missing, patiently, BUSY });
 })(require('node:fs/promises'), require('node:path'));
 
 // M3-3 authority IO only. The host holds the single serve owner and transition gate.
@@ -58764,8 +58777,8 @@ const ownFileOf = row => row.file.toLowerCase() === (row.value.id + '.json').toL
 const ownFileLast = rows => rows.sort((a, b) => Number(ownFileOf(a)) - Number(ownFileOf(b)));
 // 删一份:只删列表里显示的那个文件;一份都没显示时(<id>.json 写坏了)才删 <id>.json。写着同一个 id 的别的文件(自己复制出来留底的,或者是另一份、只是没改 id)从没在列表里出现过:
 // 改个名字留着(不再以 .json 结尾,列表不读它),不删。先改名、后删,中途停下什么都没少。rows 是这个文件夹里读得懂的每一份,按 ownFileLast 排好;
-// rows.sealed 是读不出的密文文件,不改名也不删。
-async function deleteOwnFile(dir, id, rows) {
+// rows.sealed 是读不出的密文文件,不改名也不删。要删的正是它、别的一份也没有时,用 read 再读它一次,把「打不开」的错误抛出去(与保存时同一句),不说成「没有这一份」。
+async function deleteOwnFile(dir, id, rows, read) {
   const plain = name => process.platform === 'win32' ? name.toLowerCase() : name, mine = rows.filter(row => row.value.id === id).map(row => row.file), shown = mine[mine.length - 1];
   const own = (await fsp.readdir(dir).catch(() => [])).filter(name => plain(name) === plain(id + '.json') && !(rows.sealed || []).includes(name) && !rows.some(row => row.file === name && row.value.id !== id));
   const gone = shown ? [shown] : own;
@@ -58776,6 +58789,8 @@ async function deleteOwnFile(dir, id, rows) {
     done += await step(file, () => fsp.rename(path.join(dir, file), path.join(dir, aside)));
   }
   for (const file of gone) done += await step(file, () => fsp.unlink(path.join(dir, file)));
+  const locked = !done && (rows.sealed || []).find(name => plain(name) === plain(id + '.json'));
+  if (locked) await read(locked).catch(error => { if (error.code !== 'ENOENT') throw error; });
   return done;
 }
 // Read every *.json in a dir, normalize each; skip unreadable/invalid.
@@ -58954,7 +58969,7 @@ async function deleteUserPlaybook(id) {
   const safe = String(id || '');
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(safe)) return { ok: false, error: 'invalid playbook id' };
   // 名字不一样、里面写着同一个 id 的文件也要让开(见 deleteOwnFile):修前那样的模板删不掉,或者删了自己那份、旧的又冒出来。
-  if (!await deleteOwnFile(paths.playbooks, safe, await readPlaybookFiles(paths.playbooks))) {
+  if (!await deleteOwnFile(paths.playbooks, safe, await readPlaybookFiles(paths.playbooks), readUserPlaybookText)) {
     // No user file — is it a built-in? Then refusing (built-ins不可删). Else genuinely not found.
     const builtins = await readPlaybooksFromDir(builtinPlaybooksDir());
     if (builtins.has(safe)) return { ok: false, builtin: true, error: '内置 playbook 不可删除' };
@@ -80532,7 +80547,7 @@ async function saveAgentWorkflow(scope, cwd, raw) {
 async function deleteAgentWorkflow(scope, cwd, id) {
   if (!/^[a-z0-9_-]{1,64}$/.test(id)) return false;
   if (scope === 'project') { await updateProjectAgentWorkflows(cwd, (rows, idOf) => rows.filter(x => idOf(x) !== id)); return true; }
-  return await deleteOwnFile(paths.agentWorkflows, id, await readPersonalAgentWorkflowFiles()) > 0;   // 名字不一样、同一个 id 的文件也让开(06)
+  return await deleteOwnFile(paths.agentWorkflows, id, await readPersonalAgentWorkflowFiles(), file => personalAgentWorkflowStore(file).read()) > 0;   // 名字不一样、同一个 id 的文件也让开(06)
 }
 function workflowValueAt(value, pathText) {
   if (!pathText) return value;
@@ -112212,6 +112227,7 @@ async function startServer(opts) {
       });
     }
     const result = await startServerInner(opts, bindHost, ownership);
+    if (!selected.present) void DataStopHooks.noteUnnamed();
     // Kernel-only endpoints are held through every exit-time flush and released by the OS.
     // Portable socket cleanup is last, after the inner startup registered its synchronous flushes.
     if (ownership.portable) process.once('exit', () => { void ownership.release(); });
@@ -153758,6 +153774,10 @@ const DataStop = (() => {
     const disk = [error, error?.cause].find(row => row?.syscall && typeof row.path === 'string' && path.isAbsolute(row.path));
     return disk && roots.some(root => above(disk.path, root)) ? unreadable(disk) : null;
   }
+  // After a start on data without a list: a line in the log if encrypted data lies beside it that no list names. It stays as it is.
+  async function noteUnnamed() {
+    try { const beside = sealedFilesIn('.work-data/generations'); for (const name of await DataSigns.unnamed(dataRoot())) beside.add(name.slice(0, 12) + '…'); beside.tell(); } catch { /* only a line in the log */ }
+  }
   // For the commands without a page: the same words, exit code 1.
   function refusal(found) { const text = print(found); return Object.assign(new Error(text), { code: 'data_signs.' + found.stop, stack: text }); }
 
@@ -153781,9 +153801,9 @@ const DataStop = (() => {
     if (opts?.open && !desktop) void spawnDetachedChecked('cmd.exe', ['/c', 'start', '', url], { detached: true, windowsHide: true, stdio: 'ignore' }).then(started => { if (!started.ok) console.error(`--open: ${started.error}. ${url}`); });
     return { stopped: true, found, server, url, port, host };
   }
-  return Object.freeze({ look, damaged, away, refusal, serve, page, print });
+  return Object.freeze({ look, noteUnnamed, damaged, away, refusal, serve, page, print });
 })();
-Object.assign(DataStopHooks, { look: DataStop.look, damaged: DataStop.damaged, away: DataStop.away, serve: DataStop.serve });
+Object.assign(DataStopHooks, { look: DataStop.look, noteUnnamed: DataStop.noteUnnamed, damaged: DataStop.damaged, away: DataStop.away, serve: DataStop.serve });
 
 // Bounded diagnostic metadata only. No lifecycle authority or control message.
 const DesktopLifetimeDiagnostic = (() => {

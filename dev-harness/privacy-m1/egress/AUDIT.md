@@ -245,3 +245,7 @@ quiesce、wake与普通HTTP guard新增run候选逐一核到WorkDataMaintenanceH
 `semantic-runtime/` 里 10 个 `resident-proxy*` 和 2 个 `windows-os-bootstrap*` 从未被产品代码引用，已连同测试删除。打包脚本从 11 月 26 日起只复制三个指名的 `gemma2-*` 文件，所以现在的安装包里没有它们。清册少了 12 源、55 候选和 `semantic-resident-control` 组；上文提到它们的地方是当时的记录。没有产品外发路径变化。本节只核对了这 12 个文件，`--check` 的其余差异没有变，仍待全量复核。
 
 同日：图片三个模块里逐字相同的 `tracePhase` 合到 `13ba`，`13bc`、`13bd` 改用它。只把事件交给同一进程里的监听者，没有新的外发点，更新了 `13ba`、`13bd` 两个源码指纹。
+
+同日：已撤下的加密的设置面板 `public/js/work-data-settings.js` 删掉了，`manifest.json` 里它的 1 个源、4 个候选（两种保存恢复包的下载）和 `work-data-package-download`、`work-data-package-blob` 两组也一起去掉。少了一条导出路径，没有新的外发点。
+
+`docs/architecture/privacy-egress-inventory.{json,md}` 仍是 2026-11-19 复核时的那一份，所以还列着上面两类已经不在的文件。现在重跑 `--write` 会把几百处没复核过的源码一起写进去；它等 3.3 的删除做完、清册全量复核时一次重生成（施工计划片 10）。

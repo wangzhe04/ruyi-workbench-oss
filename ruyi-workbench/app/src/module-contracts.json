@@ -41868,6 +41868,13 @@
           ]
         },
         {
+          "provider": "02-session-store.js",
+          "symbol": "sealedFilesIn",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "13-http-router.js",
           "symbol": "listenWithFallback",
           "kinds": [

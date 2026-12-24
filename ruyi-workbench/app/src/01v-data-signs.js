@@ -85,6 +85,19 @@ const DataSigns = ((io, p) => {
     return hit ? stop('encrypted', 'record', hit) : { stop: '', root: start, sign: '', file: '' };
   }
 
+  // Without a list the data lies in `start` itself, and what lies below .work-data/generations is no reason to stop: a job of 3.1 that was cut off
+  // leaves such a folder, too. But if only the list got lost, the present data is in there. The names of the encrypted ones, for the log.
+  async function unnamed(start) {
+    const dir = at(start, '.work-data/generations'), names = [];
+    let entries; try { entries = await io.readdir(dir, { withFileTypes: true }); } catch { return names; }
+    if (await exists(at(start, LIST))) return names;
+    for (const entry of entries) if (entry.isDirectory() && ID.test(entry.name)) {
+      const root = p.join(dir, entry.name), config = await text(p.join(root, 'config.json')).catch(() => '');
+      if (/"workDataEncryptionV1"\s*:\s*true/.test(config || '') || await marks(root, false)) names.push(entry.name);
+    }
+    return names;
+  }
+
   // ── for the backup and the settings page ───────────────────────────────────────────────────────────────────────
   // `written`: records are written sealed. `leftovers`: it was encrypted once; there may be sealed records or only an unused key file.
   const exists = file => patiently(() => io.lstat(file)).then(() => true, error => { if (missing(error)) return false; throw error; });
@@ -106,5 +119,5 @@ const DataSigns = ((io, p) => {
     const written = list ? signs.manifest : signs.config, unfinished = await exists(at(start, '.work-data/maintenance-v1.json'));
     return { signs, written, leftovers: !written && (signs.keyFile || signs.marker), pointerDamaged: list === undefined || !!list && !id, unfinished, active, generation: id };
   }
-  return Object.freeze({ look, encryptionSigns, managed, looksSealed, SPENT_LISTS, missing, patiently, BUSY });
+  return Object.freeze({ look, unnamed, encryptionSigns, managed, looksSealed, SPENT_LISTS, missing, patiently, BUSY });
 })(require('node:fs/promises'), require('node:path'));

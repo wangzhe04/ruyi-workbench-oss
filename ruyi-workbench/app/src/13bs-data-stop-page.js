@@ -72,6 +72,10 @@ const DataStop = (() => {
     const disk = [error, error?.cause].find(row => row?.syscall && typeof row.path === 'string' && path.isAbsolute(row.path));
     return disk && roots.some(root => above(disk.path, root)) ? unreadable(disk) : null;
   }
+  // After a start on data without a list: a line in the log if encrypted data lies beside it that no list names. It stays as it is.
+  async function noteUnnamed() {
+    try { const beside = sealedFilesIn('.work-data/generations'); for (const name of await DataSigns.unnamed(dataRoot())) beside.add(name.slice(0, 12) + '…'); beside.tell(); } catch { /* only a line in the log */ }
+  }
   // For the commands without a page: the same words, exit code 1.
   function refusal(found) { const text = print(found); return Object.assign(new Error(text), { code: 'data_signs.' + found.stop, stack: text }); }
 
@@ -95,6 +99,6 @@ const DataStop = (() => {
     if (opts?.open && !desktop) void spawnDetachedChecked('cmd.exe', ['/c', 'start', '', url], { detached: true, windowsHide: true, stdio: 'ignore' }).then(started => { if (!started.ok) console.error(`--open: ${started.error}. ${url}`); });
     return { stopped: true, found, server, url, port, host };
   }
-  return Object.freeze({ look, damaged, away, refusal, serve, page, print });
+  return Object.freeze({ look, noteUnnamed, damaged, away, refusal, serve, page, print });
 })();
-Object.assign(DataStopHooks, { look: DataStop.look, damaged: DataStop.damaged, away: DataStop.away, serve: DataStop.serve });
+Object.assign(DataStopHooks, { look: DataStop.look, noteUnnamed: DataStop.noteUnnamed, damaged: DataStop.damaged, away: DataStop.away, serve: DataStop.serve });
