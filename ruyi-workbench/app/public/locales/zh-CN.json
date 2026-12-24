@@ -1441,7 +1441,7 @@
   "settings.limits.tab": "用量与限额",
   "settings.limits.hint": "花多少、跑多少、同时跑几条，都在这一页；改了就生效。",
   "settings.limits.spendTitle": "花费",
-  "settings.limits.usdNote": "这两条每日上限按美元（USD）计，与上面月度预算选的币种无关。",
+  "settings.limits.usdNote": "这两条每日上限按你给端点填的价格计，每种货币分开算：填 50，就是人民币花到 50、美元花到 50 时各自停下。",
   "settings.limits.turnsTitle": "回合",
   "settings.limits.parallelTitle": "并发",
   "settings.limits.workflowTitle": "工作流与时限",
@@ -5004,6 +5004,10 @@
   ,"turnActivity.waiting.someTool": "这个操作"
   ,"turnActivity.waiting.plan": "计划等你批准"
   ,"turnActivity.waiting.question": "有问题等你回答"
+  ,"turnActivity.waiting.budget": "今天的花费或这一小时的回合数到了上限。在「设置 → 用量与限额」调高，马上继续"
+  ,"turnActivity.waiting.budgetCost": "今天全部线程已花 {{p1}}，到了每日上限 {{p2}}。在「设置 → 用量与限额」调高，马上继续；不调就等到明天"
+  ,"turnActivity.waiting.budgetTurns": "这一小时全部线程已跑 {{p1}} 个回合，到了上限 {{p2}}。在「设置 → 用量与限额」调高，马上继续"
+  ,"turnActivity.waiting.slot": "同时在跑的线程到了上限，有一条跑完就轮到它。上限在「设置 → 用量与限额」"
   ,"turnActivity.waiting.resource": "等待资源：{{p1}}"
   ,"turnActivity.waiting.resourceBlocked": "等待资源：{{p1}}；被 {{p2}} 占着"
   ,"turnActivity.waiting.turn": "等着用「{{p1}}」：{{p2}}正在用，轮到就继续"
@@ -5405,12 +5409,12 @@
   ,"settings.steward.pollSeconds": "多久看一次收件箱（秒）"
   ,"settings.steward.visitIdle": "多久没动算一次新到访（分钟）"
   ,"settings.steward.maxTurnsPerHour": "管家每小时最多跑几个回合"
-  ,"settings.steward.maxCostPerDay": "管家每天最多花（USD）"
+  ,"settings.steward.maxCostPerDay": "管家每天最多花"
   ,"settings.steward.workspaceParallel": "允许同一工作区的服务商线程并行"
   ,"settings.steward.workspaceParallelHint": "独立文件可并行处理，同文件写入和脚本执行仍会排队。服务商班组可并行，CLI 仍独占工作区。关闭后新回合按工作区排队。"
   ,"settings.steward.maxParallelThreads": "同时最多跑几条线程"
   ,"settings.steward.globalMaxTurnsPerHour": "全部线程每小时最多几个回合"
-  ,"settings.steward.globalMaxCostPerDay": "全部线程每天最多花（USD）"
+  ,"settings.steward.globalMaxCostPerDay": "全部线程每天最多花"
   ,"settings.steward.threadBrief": "自动给每条线程起名字"
   ,"settings.steward.threadBriefHint": "每开一条新线程，用管家的端点花一次小额调用生成一个短名字和一句概括，代替把你的整段原话当标题。工作台视角的线程列表和搜索结果也用它。原话不会被改写（悬停仍看得到全文）。"
   ,"settings.steward.retention": "和管家的对话保留多久"

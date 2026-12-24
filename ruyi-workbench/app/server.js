@@ -1398,6 +1398,20 @@ async function forEachUsageRow(lowerMs, fn, opts = {}) {
     }
   }
 }
+// What today cost, each currency by itself: amounts of two currencies are never added up. A daily limit is a plain number, and any one
+// currency can reach it, so the answer is the currency with the largest sum. Plan-based amounts do not count (costTrusted).
+async function usageTodayCost(keep) {
+  const now = Date.now(), today = usageDayKey(now), dayKeyOf = usageDayKeyMemo(), sums = new Map();
+  // 性能批 P1:只有今天的行会被计入,下界取本地今天 0 点 —— 旧月份整份跳过,结果与整读逐条判日相同。
+  await forEachUsageRow(usageRangeLowerMs('today', now), row => {
+    if (!row || (keep && !keep(row)) || dayKeyOf(row.tsMs) !== today || row.costTrusted === false) return;
+    const value = Number(row.cost), currency = row.currency || '';
+    if (Number.isFinite(value)) sums.set(currency, (sums.get(currency) || 0) + value);
+  });
+  let top = { cost: 0, currency: '' };
+  for (const [currency, sum] of sums) if (sum > top.cost) top = { cost: Math.round(sum * 1e6) / 1e6, currency };
+  return top;
+}
 // 视图:字段在构造时一次定形(defineProperty 之后再挂字段会让 V8 把对象降成字典模式,每行十几次读写全变慢);
 // ts 走原型上的 getter,按需拼规范串。tsRaw:只有原值不是 toISOString 规范写法时才有值(回退路径下恒为原值)——
 // 需要原样回显 ts 的地方(看板 byModel.lastAt)用 tsRaw ?? 规范串,免得每行都拼一次串。
@@ -63564,7 +63578,7 @@ function stewardThreadStateRank(state) {
 //   thread: { pending }      —— 该线程的待决条数(缺省 0)。
 //   ctx:    { lock?, budget?, slot? } —— 仲裁器对这条线程的当前判定(13h stewardArbiterWait 的返回值);
 //           lock:  { sessionId, title }  谁占着这个工作文件夹;
-//           budget:{ axis, spent, limit } 哪条闸触顶;
+//           budget:{ axis, spent, currency?, limit } 哪条闸触顶(花费按货币各算各的,currency 说是哪一种);
 //           slot:  { ahead }             队列里排在它前面还有几条。
 // 返回 null(不在等)或 { reason, label, pending?, blockedBy?, axis?, spent?, limit?, ahead? } —— 四个调用面(steward_thread_status /
 // 总览行 / GET /api/missions 的线程行 / steward_missions 的 threads)输出同一形状。
@@ -63595,13 +63609,14 @@ function waitReasonFor(thread, ctx) {
     const limit = Number(budget.limit);
     const spent = Number(budget.spent);
     const detail = axis === 'cost_per_day'
-      ? `今天全部线程已花 ${Number.isFinite(spent) ? spent : '?'}，到了上限 ${Number.isFinite(limit) ? limit : '?'}`
+      ? `今天全部线程已花 ${Number.isFinite(spent) ? spent : '?'}${budget.currency ? ' ' + budget.currency : ''}，到了上限 ${Number.isFinite(limit) ? limit : '?'}`
       : `本小时全部线程已开 ${Number.isFinite(spent) ? spent : '?'} 个回合，到了上限 ${Number.isFinite(limit) ? limit : '?'}`;
     return {
       reason: 'budget',
       label: `等预算：${stewardSanitizeText(detail)}`,
       axis,
       spent: Number.isFinite(spent) ? spent : null,
+      ...(budget.currency ? { currency: stewardSanitizeText(budget.currency) } : {}),
       limit: Number.isFinite(limit) ? limit : null,
     };
   }
@@ -64118,7 +64133,7 @@ const STEWARD_CONFIG_HELP = Object.freeze(Object.fromEntries([
   ['stewardModel', '管家自己用哪个模型;空 = 用这家服务商的默认模型', 'Model the steward itself uses; empty = that provider\'s default model'],
   ['stewardPollMs', '管家多久看一眼收件箱,毫秒(5000–600000)', 'How often the steward checks its inbox, ms (5000–600000)'],
   ['stewardMaxTurnsPerHour', '管家每小时最多跑几个回合(1–200)', 'Max steward turns per hour (1–200)'],
-  ['stewardMaxCostPerDay', '管家每天最多花多少钱(按端点货币)', 'Max steward spend per day (in the endpoint currency)'],
+  ['stewardMaxCostPerDay', '管家每天最多花多少钱(每种货币分开算)', 'Max steward spend per day (each currency counted by itself)'],
   ['stewardReadBudgetChars', '管家一次深读线程最多读多少字', 'Max characters the steward reads per thread deep-read'],
   ['stewardVisitIdleMinutes', '用户离开多少分钟后算「不在」', 'Minutes of user inactivity before counted as away'],
   ['stewardNotifyPerHour', '管家一小时最多主动叫你几次', 'Max proactive notifications per hour'],
@@ -64128,7 +64143,7 @@ const STEWARD_CONFIG_HELP = Object.freeze(Object.fromEntries([
   ['stewardContextBudgetRatio', '管家上下文用到几成触发压缩(0.3–0.95);调高 = 每回合更贵、压缩更少触发', 'Share of the steward context budget that triggers compaction (0.3-0.95); higher = pricier turns, rarer compaction'],
   ['stewardMaxParallelThreads', '管家同时最多盯几条线程', 'Max threads the steward runs in parallel'],
   ['stewardGlobalMaxTurnsPerHour', '全部线程每小时合计最多跑几个回合', 'Global cap on thread turns per hour'],
-  ['stewardGlobalMaxCostPerDay', '全部线程每天合计最多花多少钱', 'Global cap on daily spend across threads'],
+  ['stewardGlobalMaxCostPerDay', '全部线程每天合计最多花多少钱(每种货币分开算)', 'Global cap on daily spend across threads (each currency counted by itself)'],
   ['permissionTimeoutMs', '线程等你批权限等多久,毫秒;0 = 不限时(默认),一直等到有人处理;设了上限则到时按拒绝处理', 'How long a thread waits for a permission answer, ms; 0 = no limit (default); with a limit it is denied on timeout'],
   ['questionTimeoutMs', '线程等你回答提问等多久,毫秒;0 = 不限时(默认)', 'How long a thread waits for an answer to its question, ms; 0 = no limit (default)'],
   ['turnIdleTimeoutMs', '一回合多久没动静算卡住,毫秒', 'Idle time before a turn counts as stalled, ms'],
@@ -123476,7 +123491,7 @@ const stewardArbiter = {
   seq: 0,
   draining: false,
   drainAgain: false,
-  costCache: { at: 0, value: 0 },
+  costCache: { at: 0, value: null },
   budgetNotified: new Map(), // sessionId -> 上次落 budget 通知的小时桶(同一条线程一小时最多提醒一次)
   retryTimer: null,        // hunt3:预算闸 / drain 出错后的自唤醒定时器(至多一个,unref)
   retryAt: 0,              // 它预定在哪一刻触发(ms);0 = 没挂
@@ -123518,10 +123533,11 @@ function stewardArbiterWaitSignature(wait) {
   return '';
 }
 
-function stewardArbiterEmit(entry, state, resource, blockers) {
+function stewardArbiterEmit(entry, state, resource, blockers, wait) {
   if (!entry || typeof entry.onEvent !== 'function') return;
   const payload = { type: 'agent_resource', state, resources: [String(resource || '')] };
   if (Array.isArray(blockers) && blockers.length) payload.blockers = blockers.map(String);
+  if (wait && !wait.lock) payload.wait = waitReasonFor({ pending: 0 }, wait);   // the page says it in words: which limit, how much
   try { entry.onEvent(payload); } catch { /* sink 已断,等待照常 */ }
 }
 
@@ -123535,24 +123551,14 @@ function stewardArbiterAhead(entry) {
   return ahead;
 }
 
-// 当日全部线程的花费(USD)。取 usage 台账当日合计 —— 与 13e/13g/13h 同一条「套餐制名义金额不进真实
-// 费用」的口径。台账可能很长,故 2 秒记账缓存;配置【不在这里缓存】(上限改动要即时生效)。
+// 当日全部线程的花费:每种货币各算各的,回花得最多的那一种 { cost, currency }(00 usageTodayCost)。与 13e/13g/13h 同一条
+// 「套餐制名义金额不进真实费用」的口径。台账可能很长,故 2 秒记账缓存;配置【不在这里缓存】(上限改动要即时生效)。
 async function stewardArbiterDayCost() {
   const now = Date.now();
   if (now - stewardArbiter.costCache.at < STEWARD_ARBITER_COST_CACHE_MS) return stewardArbiter.costCache.value;
-  const today = usageDayKey(now);
-  let cost = 0;
-  const dayKeyOf = usageDayKeyMemo();
-  // 性能批 P1:只有今天的行会被计入,下界取本地今天 0 点 —— 旧月份整份跳过,结果与整读逐条判日相同。
-  await forEachUsageRow(usageRangeLowerMs('today', now), row => {
-    if (!row || dayKeyOf(row.tsMs) !== today) return;
-    if (row.costTrusted === false) return;
-    const value = Number(row.cost);
-    if (Number.isFinite(value)) cost += value;
-  });
-  const rounded = Math.round(cost * 1e6) / 1e6;
-  stewardArbiter.costCache = { at: now, value: rounded };
-  return rounded;
+  const value = await usageTodayCost();
+  stewardArbiter.costCache = { at: now, value };
+  return value;
 }
 
 // 全局预算闸:小时回合数(滑动窗口,计【全部线程】的回合;管家自己的回合走 13h 另一套熔断,不进这里)
@@ -123567,8 +123573,8 @@ async function stewardArbiterBudget(config) {
   }
   const maxCost = Number(config && config.stewardGlobalMaxCostPerDay);
   if (Number.isFinite(maxCost) && maxCost > 0) {
-    const spent = await stewardArbiterDayCost();
-    if (spent >= maxCost) return { axis: 'cost_per_day', spent, limit: maxCost };
+    const today = await stewardArbiterDayCost();
+    if (today.cost >= maxCost) return { axis: 'cost_per_day', spent: today.cost, currency: today.currency, limit: maxCost };
   }
   return null;
 }
@@ -123634,7 +123640,7 @@ function stewardArbiterSetWait(entry, wait) {
   const resource = stewardArbiterResourceOf(wait);
   entry.lastResource = resource;
   const blockers = wait && wait.lock ? [wait.lock.title || wait.lock.sessionId] : [];
-  stewardArbiterEmit(entry, 'waiting', resource, blockers);
+  stewardArbiterEmit(entry, 'waiting', resource, blockers, wait);
   if (wait && wait.budget) stewardArbiterRecordBudget(entry);
 }
 
@@ -124024,7 +124030,7 @@ async function stewardArbiterState(config) {
       limit: Math.max(0, Math.round(Number(cfg.stewardGlobalMaxTurnsPerHour) || 0)),
     },
     day: {
-      cost: await stewardArbiterDayCost().catch(() => 0),
+      ...await stewardArbiterDayCost().catch(() => ({ cost: 0, currency: '' })),
       limit: Number.isFinite(maxCost) ? maxCost : 0,
     },
     starveThresholdMs: stewardArbiterStarveThresholdMs(),
@@ -125373,8 +125379,8 @@ async function stewardContinueUnfinishedGate(plan, config) {
   if (hourFull) return deny(`本小时管家的动作已经到上限(${hourFull.limit}),这件事只能提议`);
   const maxCost = Number(config && config.stewardMaxCostPerDay);
   if (Number.isFinite(maxCost) && maxCost > 0) {
-    const spent = await stewardDayCost(config);
-    if (spent >= maxCost) return deny(`今天管家已经花了 ${spent},到了上限 ${maxCost},没做完的任务只能提议`);
+    const today = await stewardDayCost();
+    if (today.cost >= maxCost) return deny(`今天管家已经花了 ${stewardMoney(today)},到了上限 ${maxCost},没做完的任务只能提议`);
   }
   // 会话头已经在手上:直接取它的权限档,不再经 stewardTargetPermission 把整份会话再读一遍。
   const mode = stewardThreadPermissionMode(facts.head, config);
@@ -125524,21 +125530,11 @@ function stewardPlainStates(text) {
 // ────────────────────────────────────────────────────────────────────────────
 // 熔断(§11.3):每小时回合数、日费用、无进展、停机。触发时不调模型,只回一条带 circuit 的 steward_reply。
 // ────────────────────────────────────────────────────────────────────────────
-async function stewardDayCost(config) {
-  const now = Date.now();
-  const today = usageDayKey(now);
-  let cost = 0;
-  const dayKeyOf = usageDayKeyMemo();
-  // 性能批 P1:只算今天,下界取本地今天 0 点(旧月份整份跳过;结果与整读逐条判日相同)。
-  await forEachUsageRow(usageRangeLowerMs('today', now), row => {
-    if (!row || row.kind !== 'aux' || !['steward', 'steward-check'].includes(row.note)) return;
-    if (dayKeyOf(row.tsMs) !== today) return;
-    if (row.costTrusted === false) return;      // 套餐制名义金额不进真实费用(与 13e/13g 同口径)
-    const value = Number(row.cost);
-    if (Number.isFinite(value)) cost += value;
-  });
-  return Math.round(cost * 1e6) / 1e6;
+// 管家自己今天花的:每种货币各算各的,回花得最多的那一种 { cost, currency }。套餐制名义金额不进真实费用(与 13e/13g 同口径)。
+function stewardDayCost() {
+  return usageTodayCost(row => row.kind === 'aux' && ['steward', 'steward-check'].includes(row.note));
 }
+const stewardMoney = today => [today.cost, today.currency].filter(part => part !== '').join(' ');
 
 // 滑动窗口:表里只留最近 24 小时的回合时间戳(hour 与 day 两个口径都从这一份数据算,不各记一套)。
 function stewardTurnsInWindow(now, windowMs) {
@@ -125561,8 +125557,8 @@ async function stewardCircuitCheck(config, trigger) {
   }
   const maxCost = Number(config.stewardMaxCostPerDay);
   if (Number.isFinite(maxCost) && maxCost > 0) {
-    const spent = await stewardDayCost(config);
-    if (spent >= maxCost) return { kind: 'cost_per_day', detail: `今天管家自己已经花了 ${spent},到了上限 ${maxCost}`, limit: maxCost, spent };
+    const today = await stewardDayCost();
+    if (today.cost >= maxCost) return { kind: 'cost_per_day', detail: `今天管家自己已经花了 ${stewardMoney(today)},到了上限 ${maxCost}。要它接着做,去「设置 → 用量与限额」把「管家每天最多花」调高。`, limit: maxCost, spent: today.cost };
   }
   // 无需动作的通知已被收件箱游标消费，不能当作「无进展」永久停掉后续监工。
   return null;
@@ -127755,7 +127751,7 @@ async function stewardRunnerState(config) {
   return {
     visit: { startedAt: stewardRunnerRuntime.visit.startedAt, lastActivityAt: stewardRunnerRuntime.visit.lastActivityAt },
     turns: { hour: stewardTurnsInWindow(now, STEWARD_TURN_WINDOW_MS), day: stewardTurnsInWindow(now, STEWARD_TURN_DAY_MS) },
-    cost: { day: await stewardDayCost(config).catch(() => 0) },
+    cost: await stewardDayCost().then(today => ({ day: today.cost, currency: today.currency })).catch(() => ({ day: 0, currency: '' })),
     circuit: stewardRunnerRuntime.circuit,
     lastReply: stewardRunnerRuntime.lastReply,
     stopped: stewardRunnerRuntime.stopped,

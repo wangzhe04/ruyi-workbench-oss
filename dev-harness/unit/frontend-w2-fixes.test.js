@@ -69,6 +69,8 @@ describe('F5 等待原因本地化：stewardWaitText', () => {
     assert.match(stewardWaitText(server.needsYou(), tEn), /3 pending/);
     assert.match(stewardWaitText(server.lock(), tEn), /周报-W36/, '线程标题是用户自己的字，原样带出（它不是界面文案）');
     assert.match(stewardWaitText(server.budgetCost(), tEn), /21\.5.*20/);
+    const yuan = waitReasonFor({ pending: 0 }, { budget: { axis: 'cost_per_day', spent: 50.4, currency: 'CNY', limit: 50 } });
+    assert.match(stewardWaitText(yuan, tEn), /50\.4 CNY.*50/); assert.match(yuan.label, /50\.4 CNY.*50/);
     assert.match(stewardWaitText(server.budgetTurns(), tEn), /120.*120/);
     assert.match(stewardWaitText(server.slotAhead(), tEn), /2 ahead/);
   });
