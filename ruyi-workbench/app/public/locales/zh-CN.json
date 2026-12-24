@@ -4887,7 +4887,7 @@
   "settings.mcp.cat.startup": "进程启动失败 —— 检查命令路径是否正确",
   "settings.mcp.cat.network": "网络无法连接 —— 检查地址与网络",
   "settings.mcp.cat.timeout": "连接超时",
-  "settings.mcp.cat.security": "被安全策略拦截（内网或非法地址）",
+  "settings.mcp.cat.security": "被安全规则拦下（内网地址、无效的地址，或者不是连接器自己的地址）",
   "settings.mcp.cat.toolRegistration": "工具列表获取失败",
   "settings.mcp.cat.protocol": "协议握手失败（对方可能不是 MCP 服务）",
   "settings.mcp.cat.unknown": "未知错误",

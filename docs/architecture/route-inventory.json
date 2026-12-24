@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-24T12:22:12.506Z",
+  "generatedAt": "2026-12-24T12:37:04.498Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -23,7 +23,7 @@
     ]
   },
   "summary": {
-    "routeAuthEntries": 200,
+    "routeAuthEntries": 201,
     "decisionPoints": 214,
     "byKind": {
       "exact": 187,
@@ -559,6 +559,12 @@
     {
       "m": "POST",
       "p": "/api/session/workspace-group",
+      "auth": "token",
+      "prefix": false
+    },
+    {
+      "m": "POST",
+      "p": "/api/sessions/bulk-delete",
       "auth": "token",
       "prefix": false
     },
@@ -1778,6 +1784,7 @@
         "dev-harness\\unit\\credential-config-upgrade.test.js",
         "dev-harness\\unit\\first-chat-provider-default.test.js",
         "dev-harness\\unit\\http-admission.test.js",
+        "dev-harness\\unit\\mcp-remote-endpoint.test.js",
         "dev-harness\\unit\\mermaid-drawing-clean.test.js",
         "dev-harness\\unit\\onboarding-wizard-page.test.js",
         "dev-harness\\unit\\provider-list-two-windows.test.js",
@@ -5057,6 +5064,7 @@
         "dev-harness\\unit\\fulltext-consumer-entry.test.js",
         "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\http-input-hardening.test.js",
+        "dev-harness\\unit\\mcp-remote-endpoint.test.js",
         "dev-harness\\unit\\media-resource-profile.test.js",
         "dev-harness\\unit\\privacy-display-http.test.js",
         "dev-harness\\unit\\release-audit-w4-gates.test.js",
@@ -5432,6 +5440,7 @@
         "dev-harness\\unit\\fulltext-consumer-entry.test.js",
         "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\http-input-hardening.test.js",
+        "dev-harness\\unit\\mcp-remote-endpoint.test.js",
         "dev-harness\\unit\\media-resource-profile.test.js",
         "dev-harness\\unit\\privacy-display-http.test.js",
         "dev-harness\\unit\\release-audit-w4-gates.test.js",
@@ -5513,9 +5522,10 @@
       "selfChecksToken": false,
       "methodOverride": false,
       "domain": "session",
-      "auth": "token-browser",
+      "auth": "token",
       "coveredBy": [
         "dev-harness\\session-bulk-cleanup.e2e.js",
+        "dev-harness\\unit\\mcp-remote-endpoint.test.js",
         "dev-harness\\unit\\thread-list-actions.test.js"
       ]
     },
@@ -5728,6 +5738,7 @@
         "dev-harness\\unit\\fulltext-consumer-entry.test.js",
         "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\http-input-hardening.test.js",
+        "dev-harness\\unit\\mcp-remote-endpoint.test.js",
         "dev-harness\\unit\\privacy-display-http.test.js",
         "dev-harness\\unit\\semantic-gemma2-consumers.test.js",
         "dev-harness\\unit\\session-execution-read-epoch.test.js",

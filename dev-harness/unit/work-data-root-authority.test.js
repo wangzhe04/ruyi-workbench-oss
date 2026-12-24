@@ -184,6 +184,13 @@ test('direct config persistence projects only the manifest-derived mirror withou
   assert.equal(saved.workDataEncryptionV1, false); assert.equal(saved.useful, 7);
   delete context.WorkDataRootHooks; const old = persist({ workDataEncryptionV1: false, configExplicitKeysV1: [] }, { workDataEncryptionV1: false }); assert.equal(Object.hasOwn(old, 'workDataEncryptionV1'), false);
 });
+test('a second name of the kept Kimi entries counts as private data', async () => {
+  const f = await fixture(); await f.factory.bind(f.owner);
+  const file = path.join(f.paths.data, 'kimi-mcp-sync.json'), alias = path.join(path.dirname(f.base), 'second-name.json');
+  await fsp.mkdir(f.paths.data, { recursive: true }); await fsp.writeFile(file, '{}'); await fsp.rm(alias, { force: true }); await fsp.link(file, alias);
+  const stat = await fsp.stat(alias, { bigint: true });
+  try { assert.ok((await f.factory.hardlinkIdentities()).has(stat.dev + ':' + stat.ino)); } finally { await fsp.rm(alias, { force: true }); }
+});
 test('generation-specific MCP drop-in discovery follows active paths rather than the stable relay base', async () => {
   const f = await fixture(); await f.factory.bind(f.owner);
   const fn = vm.runInNewContext(functionBlock(source('04-permission-runtime.js'), 'mcpDropInDirs') + '\nmcpDropInDirs;', { path, paths: f.paths, dataRoot: () => f.base, externalRoot: () => '/synthetic-install' });
