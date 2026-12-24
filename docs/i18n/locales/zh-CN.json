@@ -606,7 +606,7 @@
   "memory.edit.typeReference": "参考资料",
   "memory.enable": "启用",
   "memory.enabled": "已启用",
-  "memory.fixedPolicyHint": "当前线程使用固定记忆选择（最多 12 条）；可恢复项目 + 全局默认检索。",
+  "memory.fixedPolicyHint": "当前线程使用固定记忆选择（最多 {{count}} 条）；可恢复项目 + 全局默认检索。",
   "memory.ghostLabel": "已失效",
   "memory.ghostGroup": "已失效 · {{count}}",
   "memory.groupGlobal": "全局记忆",

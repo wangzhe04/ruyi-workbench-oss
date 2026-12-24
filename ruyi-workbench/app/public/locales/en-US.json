@@ -606,7 +606,7 @@
   "memory.edit.typeReference": "Reference material",
   "memory.enable": "Enable",
   "memory.enabled": "Enabled",
-  "memory.fixedPolicyHint": "This thread uses a fixed memory selection (up to 12 entries); you can restore default project + global retrieval.",
+  "memory.fixedPolicyHint": "This thread uses a fixed memory selection (up to {{count}} entries); you can restore default project + global retrieval.",
   "memory.ghostLabel": "Stale",
   "memory.ghostGroup": "Stale · {{count}}",
   "memory.groupGlobal": "Global memories",
