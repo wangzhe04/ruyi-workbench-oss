@@ -18767,6 +18767,31 @@ async function readSessionBodyFile(p) {
 // 不在,仍是真丢数据 —— 原样回 null,交给损坏处理(v1bak 回退 / 隔离)。
 // absent:盘上没有这个文件,也就没有文件戳。loadSession 据此把状态表记成 bodiesOk=false,下一次 save 走慢路径
 // 把两个正文整份重写,缺席的文件随之重建(快照成对见 saveSession 慢路径)。
+// 断电后只有结尾没落盘:头说有 200 行,正文里读得懂 199 行(后面是半行、一段 0,或者什么都没有)。读得懂的都留下。
+// 给模型看的那份历史读不了时(中间坏了、文件没了)清空,下一回合由会话里看得见的话重新补齐;会话自己的正文中间坏了、一行都没有的不归这里。
+// 返回 { msg, prov } 或 null(不是这种情形)。
+function sessionShortEnd(msg, prov, head) {
+  if (!msg || msg.corrupt || !msg.entries.length && head.messageCount !== 0) return null;
+  const empty = { entries: [], lines: [], lineEndBytes: [], tornAt: null, stamp: null, buf: Buffer.alloc(0), encoded: false, absent: true };
+  return { msg, prov: prov && !prov.corrupt ? prov : empty };
+}
+// 模型那份历史少了结尾:从哪一句起由会话里看得见的话补给它。认的是【问题】(答复在历史里只有最后一步的话,会话里是几步拼起来的,对不上):
+// 历史里最后几问对得上会话里的哪一处,就从那里接着。那一问已经答完,从下一问起;停在半路(工具调用、还没有答复),从它的答复起。
+function sessionShortHistoryCursor(history, messages) {
+  const last = history[history.length - 1]; if (!last) return 0;
+  const text = value => String(typeof value === 'string' ? value : Array.isArray(value) ? value.map(part => part?.text || '').join('') : '').trim();
+  const asked = messages.flatMap((m, i) => m && m.role === 'user' && text(m.content) ? [{ i, said: text(m.content) }] : []);
+  const told = history.flatMap(row => row && row.role === 'user' && asked.some(q => text(row.content).startsWith(q.said)) ? [text(row.content)] : []);
+  // 同一句话(「继续」)问过几次:往回多对几问,对得上最多的那一处才是。
+  let best = null;
+  for (let at = asked.length - 1; at >= 0; at--) {
+    let same = 0; while (same < 8 && same <= at && same < told.length && told[told.length - 1 - same].startsWith(asked[at - same].said)) same++;
+    if (same > (best ? best.same : 0)) best = { at, same };
+  }
+  if (!best) return asked.length ? asked[asked.length - 1].i : messages.length;
+  const whole = last.role === 'assistant' && !(last.tool_calls || []).length && text(last.content);
+  return !whole ? asked[best.at].i + 1 : asked[best.at + 1]?.i ?? messages.length;
+}
 function sessionBodyAbsentAsEmpty(body, count) {
   if (body !== null || count !== 0) return body;
   return { entries: [], lines: [], lineEndBytes: [], tornAt: null, stamp: null, buf: Buffer.alloc(0), encoded: false, absent: true };
@@ -21746,7 +21771,7 @@ async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null) {
   if (Array.isArray(parsed)) return null; // sessions/index.json is an array, not a session; never load it as one
   // 旧文件还在旁边时用它恢复:不然下面会把它当成一条空会话写回去,正文被清空,旧文件也在下一次打开时删掉。
   if (!sessionHeadUsable(parsed)) { const restored = await loadSessionDamagedHead(id, true); if (restored !== undefined) return restored; }
-  let legacy = true;
+  let legacy = true, rewrite = false;
   const omitView = view === SESSION_LOAD_OMIT_PROVIDER;
   const lite = omitView && parsed && parsed.storageVersion === SESSION_STORAGE_VERSION
     ? await readSessionBodiesOmittingProvider(id, parsed, sessionBodyPaths(id), writeSeqAtRead) : null;
@@ -21830,6 +21855,23 @@ async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null) {
       prov = sessionBodyAbsentAsEmpty(await readSessionBodyFile(bp.provider), parsed.providerHistoryCount);
       if (unreadable(msg) || unreadable(prov)) return null;   // hunt2-P3:同上,读不出来就不动手
     }
+    let shortEnd = false;
+    if (bodyBad() && !backupRecord) {
+      const kept = sessionShortEnd(msg, prov, parsed);
+      if (kept) {
+        // 坏的那份先原样抄在旁边;抄不下来就什么都不动,下次再来。
+        try {
+          for (const [body, count, file] of [[msg, parsed.messageCount, bp.messages], [prov, parsed.providerHistoryCount, bp.provider]])
+            if (body && (body.corrupt || body.tornAt != null || shortOf(body, count))) await keepDamagedCopy(file);
+        } catch { return null; }
+        logEvent({ kind: 'session_short_end', sessionId: id, messages: [kept.msg.entries.length, parsed.messageCount], history: [kept.prov.entries.length, parsed.providerHistoryCount] });
+        if (bodyBad() && (kept.prov !== prov || shortOf(prov, parsed.providerHistoryCount))) parsed.providerHistoryCursor = sessionShortHistoryCursor(kept.prov.entries, kept.msg.entries);
+        else if (Number.isInteger(parsed.providerHistoryCursor)) parsed.providerHistoryCursor = Math.min(parsed.providerHistoryCursor, msg.entries.length);
+        dropSessionBodyState(id);
+        ({ msg, prov } = kept); shortEnd = true;
+        parsed.messageCount = Math.min(msg.entries.length, parsed.messageCount ?? Infinity); parsed.providerHistoryCount = Math.min(prov.entries.length, parsed.providerHistoryCount ?? Infinity);
+      }
+    }
     if (bodyBad()) {
       if (backupRecord && backupRecord.unreadable) return null;   // 要用旧文件时它这一刻读不了:什么都不动。正文好着就不关它的事(修前好好的会话也打不开)
       // 磁盘正文已不可信 → 先作废进程内镜像,否则 save 的快路径会拿旧 hash 往坏正文上 append。
@@ -21843,25 +21885,27 @@ async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null) {
       return null;
     }
     // 撕裂尾行截断(从 readSessionBodyFile 挪到这里):到这一步已确认没有写者,半行是崩溃残留而非正在 append。
-    let truncatedOk = true;   // 任何一刀没落地 → 盘上正文与内存不符,只许走全量重写(见 truncateSessionBody)
+    // 只少了结尾的(shortEnd)不在盘上动刀:下面反正整份重写;同时打开的另一次装载也许已经写好了新的,照旧的位置去截会截掉它的一行。
+    let truncatedOk = !shortEnd;   // 任何一刀没落地 → 盘上正文与内存不符,只许走全量重写(见 truncateSessionBody)
     for (const body of [msg, prov]) body.cut = false;   // 这一趟动过刀的正文,读时取的文件戳作废(见 sessionBodyState 头注)
     for (const [body, file] of [[msg, bp.messages], [prov, bp.provider]]) {
-      if (body.tornAt != null) { body.cut = true; if (!await truncateSessionBody(file, body.tornAt)) truncatedOk = false; }
+      if (body.tornAt != null) { body.cut = true; if (!shortEnd && !await truncateSessionBody(file, body.tornAt)) truncatedOk = false; }
     }
     // 未提交尾巴截断:不物理截断的话,磁盘上多出的行会在下次快路径 append 后「复活」进会话。
     for (const [body, count, file] of [[msg, parsed.messageCount, bp.messages], [prov, parsed.providerHistoryCount, bp.provider]]) {
       if (Number.isInteger(count) && body.entries.length > count) {
         const cut = count > 0 ? body.lineEndBytes[count - 1] : 0;
         body.cut = true;
-        if (!await truncateSessionBody(file, cut)) truncatedOk = false;
+        if (!shortEnd && !await truncateSessionBody(file, cut)) truncatedOk = false;
         body.entries.length = count; body.lines.length = count;
       }
     }
     parsed.messages = msg.entries;
     parsed.providerHistory = prov.entries;
+    rewrite = shortEnd;   // 头和两个正文按实际的行数整份重写(见下面的装载回写)
     // 读完到这里期间有人落过盘 → 这份行记录已旧,交出去会让下一次快路径按旧前缀 append(重复行/丢行)。
     // 写者自己会把准确的状态放进来,这里什么都不放。
-    if (!truncatedOk) setSessionBodyState(id, { msg: null, prov: null, bodiesOk: false });
+    if (!truncatedOk) { if (!shortEnd || sessionDiskWriteSeqOf(id) === writeSeqAtRead) setSessionBodyState(id, { msg: null, prov: null, bodiesOk: false }); }
     else if (sessionDiskWriteSeqOf(id) === writeSeqAtRead && (msg.absent || prov.absent)) {
       // 缺席的正文(头声明 0 行,按空读)没有文件戳,快路径也不该在「文件不在」的前提上 append(0 增量时文件永远不会
       // 回来;加密档的序号与戳核对也无从谈起):记为待重写,下一次 save 走慢路径整份重写两个正文,缺席的文件随之重建。
@@ -21918,7 +21962,7 @@ async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null) {
     await saveSession(session, { writer: 'load_migrate', ifUnwrittenSince: writeSeqAtRead, keepUpdatedAt: true }).catch(error => {
       if (sessionHeadIsWorkDataError(error)) throw error;
     });
-  } else if (changed || healed) await saveSession(session, { writer: 'load_normalize', ifUnwrittenSince: writeSeqAtRead, keepUpdatedAt: true }).catch(() => {});
+  } else if (changed || healed || rewrite) await saveSession(session, { writer: 'load_normalize', ifUnwrittenSince: writeSeqAtRead, keepUpdatedAt: true }).catch(() => {});
   // 75a-2b (S3): seed the in-memory changeSeq high-water from the loaded mission, so bumpMissionChangeSeq
   // increments from the correct base and saveSession's max-preserve works. Reset on crash; re-seeded here.
   if (session.mission && typeof session.mission === 'object') {
@@ -24163,6 +24207,9 @@ async function journalRetireSealed(directory, operation, isProtected, flush) {
     return journalReclaimRetired(detached, operation, flush);
   }));
 }
+// 不问就删的前提是「可以一键撤销」:一天之内的回滚点不因为总量超了就整份清掉,只削旧的历史快照。
+// 到上限的十倍(2 GB)为止:再多就照旧从最旧的清起,不能把磁盘写满。
+const JOURNAL_YOUNG_MS = 24 * 60 * 60 * 1000, JOURNAL_YOUNG_MAX_BYTES = JOURNAL_GLOBAL_MAX_BYTES * 10;
 async function journalGlobalSweepContents(operation) {
   journalGcProbe.fullScans++;
   journalGcSinceScan = 0;
@@ -24195,7 +24242,7 @@ async function journalGlobalSweepContents(operation) {
       // 带内容哈希的整史快照,几十份就是上百 MB),清扫把它整个目录删光 —— 刚返回给上下文压缩的 rawRef 立刻 ENOENT,
       // observation_recall 回 `observation recall failed: ENOENT`,连它的文件回滚点也一并消失。现在:触发清扫的写者与有活回合的会话
       // 不整目录清;其余照旧最旧优先。仍超限时只削受保护会话自己最旧的历史快照(见 journalTrimProtectedSnapshots)。
-      const isProtected = d => { const name = path.basename(d.p); return journalSweepProtect.has(name) || activeChildren.has(name); };
+      const isProtected = d => { const name = path.basename(d.p); return journalSweepProtect.has(name) || activeChildren.has(name) || total <= JOURNAL_YOUNG_MAX_BYTES && Date.now() - d.mtime < JOURNAL_YOUNG_MS; };
       for (const d of dirs) {
         if (total <= JOURNAL_GLOBAL_MAX_BYTES) break;
         if (isProtected(d) || path.basename(d.p).startsWith(JOURNAL_RETIRED_PREFIX)) continue;
@@ -53699,7 +53746,7 @@ async function handleKimiAcpFsRequest(method, params, context) {
   }
   await ensureKimiAcpOperationPermission(context, 'write', { path: guard.absPath });
   const result = await toolCall('file_write', { path: guard.absPath, content, createDirs: true }, {
-    session: context.session, config: context.config, workingDir: context.session.cwd,
+    session: context.session, config: context.config, workingDir: context.session.cwd, fileReader: null,   // 它用自己的方式读文件(上面的 fs/read_text_file)
   });
   if (!result || result.ok === false) throw kimiAcpRequestError(-32000, result && result.error || 'File write failed');
   return {};
@@ -69761,6 +69808,36 @@ async function readStamp(file) {
   const late = new Promise(resolve => { timer = setTimeout(resolve, 2000, ''); });   // a share that does not answer: unknown
   try { return await Promise.race([stat, late]); } finally { clearTimeout(timer); }
 }
+// What a thread (or one of its helpers: ctx.fileReader) saw when it last read or wrote a file with the native tools. Receipts only know
+// writes of these tools; an editor leaves none, and a whole-file write from an old read would take away what was saved in between.
+// In memory only, across the turns of a thread: a file that was not read since the start is written as before.
+const nativeReadStamps = new Map();   // reader -> Map(file -> stamp), the longest unused first
+const NATIVE_READERS_MAX = 200, NATIVE_READ_FILES_MAX = 400;
+const nativeReadKey = file => process.platform === 'win32' ? file.toLowerCase() : file;
+// Only size and time: the file number of a network drive may change by itself.
+const nativeReadStamp = async file => { const stamp = await readStamp(file); return stamp.includes(':') ? stamp.split(':').slice(0, 2).join(':') : stamp; };
+// fileReader null: this caller reads in another way that is not seen here (Kimi's own reading, a check of the program), so nothing is kept for it.
+function nativeReaderOf(ctx) {
+  if (ctx?.fileReader === null) return '';
+  const id = safeSessionId(ctx?.sessionId || ctx?.session?.id);
+  return id ? id + '\0' + String(ctx.fileReader || '') : '';
+}
+const nativeReadStampOf = (reader, file) => nativeReadStamps.get(reader)?.get(nativeReadKey(file)) || '';
+// A read of a part does not renew what an earlier complete one saw. After a refusal any new read counts: a long file can only be read in
+// pages, and must not be refused for ever.
+function rememberNativeRead(reader, file, stamp, complete) {
+  if (!reader || !file || !stamp) return;
+  const seen = nativeReadStamps.get(reader) || new Map(), key = nativeReadKey(file);
+  if (!complete && seen.has(key) && ![stamp, 'refused'].includes(seen.get(key))) return;
+  nativeReadStamps.delete(reader); nativeReadStamps.set(reader, seen); seen.delete(key); seen.set(key, stamp);
+  for (const [map, most] of [[seen, NATIVE_READ_FILES_MAX], [nativeReadStamps, NATIVE_READERS_MAX]]) if (map.size > most) map.delete(map.keys().next().value);
+}
+// A share that does not answer, a file that is gone or cannot be asked: nothing that could be written over is known.
+async function nativeReadChanged(reader, file) {
+  const now = await nativeReadStamp(file), changed = now.includes(':') && now !== nativeReadStampOf(reader, file);
+  if (changed) nativeReadStamps.get(reader).set(nativeReadKey(file), 'refused');
+  return changed;
+}
 async function noteReadPastCommand(file, files, token) {
   const own = resourceLeases.get(token)?.group;
   const commands = () => [...resourceLeases.values()].filter(lease => lease.group !== own && !lease.lifetime
@@ -76623,7 +76700,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
       const displayPath = target && pathWithinRoot(target, workingDir)
         ? workspaceChangeDisplayPath(path.relative(workingDir, target).split(path.sep).join('/')) : '';
       const file = displayPath && displayPath !== '[protected path]' ? `（${displayPath}）` : '';
-      const conflict = peerConflict ? '同组代理已更新目标文件' : '要替换的原文与文件当前内容不符';
+      const conflict = peerConflict ? '目标文件在读取之后又被改过（同组代理，或用户自己保存的）' : '要替换的原文与文件当前内容不符';
       const error = errorClass === 'workspace_file_conflict'
         ? `文件修改冲突${file}：${conflict}，请重新读取并合并修改后重试。`
         : result.code === 'tool_tier_exceeded' ? `权限拒绝${file}：${result.error}`
@@ -77167,7 +77244,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
                 recheckDelegationPermission();
                 shared.begin();
                 // 代理模式 v2:把节点的 abort 信号交给工具 —— 显式停止(后台任务条/stop 动作)能中断在跑的长命令,而不是等它自然结束。
-                resultObj = await toolCall(tc.name, args, preparedToolMedia.bind({ resourceLease: toolLease, rlinkDenied, sessionId: parentSession.id, turnSeq: parentSession.turnSeq, session: place.session, config, provider, execution, workingDir: place.dir, projectDir: place.project, effectivePermissionMode: effMode, signal: ctrl && ctrl.signal, workspaceFiles, workspaceScope, textReadMax, contextWindow }));
+                resultObj = await toolCall(tc.name, args, preparedToolMedia.bind({ resourceLease: toolLease, rlinkDenied, sessionId: parentSession.id, turnSeq: parentSession.turnSeq, session: place.session, config, provider, execution, workingDir: place.dir, projectDir: place.project, effectivePermissionMode: effMode, signal: ctrl && ctrl.signal, workspaceFiles, workspaceScope, fileReader: subagentId || agentKey, textReadMax, contextWindow }));
               }
               catch (e) { resultObj = toolFailureResult(e); } // 审计 N5:未知工具附 did-you-mean(N4 的命令/桌面开关由 toolCall 按 ctx.config 拒绝)
               finally { stopToolBeat(); releaseResourceLease(toolLease); if (shared) resultObj = shared.leave(resultObj); }
@@ -99737,8 +99814,15 @@ async function withNativeFileChange(ctx, name, paths, work) {
     if (conflict) return conflict;
     const release = reserveWorkspaceJournalFiles(mutations);
     if (!release) return {ok:false,code:'workspace_file_busy',error:'该文件正在恢复检查点，请重新读取后重试。'};
+    // 读过之后用户自己(或别的程序)又存过:整份覆写会把那次保存悄悄盖掉。收据只认得如意自己的写入,这里比的是文件本身。
+    const reader = nativeReaderOf(ctx), known = new Map();
     try {
+      for (const file of physical) { const seen = nativeReadStampOf(reader, file); if (seen) known.set(file, await nativeReadStamp(file) === seen); }
+      if (name === 'file_write' && known.get(physical[0]) === false && await nativeReadChanged(reader, physical[0])) return { ok: false, code: 'workspace_file_changed',
+        error: '上次读取或写入之后,这个文件又被改过(可能是用户自己保存的),所以没有写入。请先用 file_read 完整读取当前文件,把里面的新内容合并进去再写;只改一部分请用 file_edit。' };
       const result = await work();
+      // 自己改的不算「别处改过」。改之前就已经对不上的(file_edit 合并进去的)照旧要重读:那段新内容模型还没见过。
+      if (result?.ok === true) for (const file of physical) if (known.get(file) || name === 'file_write') rememberNativeRead(reader, file, await nativeReadStamp(file), true);
       if (name === 'file_edit' && (result?.originalTextMismatch || result?.code === 'not_found') && ctx.workspaceFiles?.changedSinceRead?.(physical[0])) {
         // A patch can still apply after a sibling edit. Only mark a conflict if matching the original text failed.
         result.workspaceConflict = true;
@@ -100954,6 +101038,10 @@ function fileDeleteNotUndoableRefusal(mode, items, batch = false) {
     hint: `确实要删:改用终端删除命令(如 powershell_run 执行 Remove-Item -LiteralPath '<完整路径>'${batch ? '(文件夹加 -Recurse)' : ''};`
       + `这一档里删除命令会先停下来请用户确认),或请用户手动删除;不超过 ${capMb}MB 的文件仍可直接用 file_delete(可一键撤销)。` };
 }
+function fileDeleteTooMuchRefusal(mode, files, total) {
+  const refusal = fileDeleteNotUndoableRefusal(mode, files.map(file => ({ path: file.from, size: file.size })), true), mb = bytes => Math.round(bytes / 1048576 * 10) / 10;
+  return { ...refusal, totalBytes: total, error: `这批一共 ${files.length} 个文件、${mb(total)}MB,超过一键撤销能留底的总量(${mb(JOURNAL_GLOBAL_MAX_BYTES)}MB),删了撤不回来;` + refusal.error.slice(refusal.error.indexOf('当前权限档')) };
+}
 function fileOverwriteNotUndoableRefusal(mode, file, size) {
   const { permissionMode, path: target, sizeBytes } = fileDeleteNotUndoableRefusal(mode, [{ path: file, size }]), mb = bytes => +(bytes / 1048576).toFixed(1);
   return { ok: false, code: 'overwrite_not_undoable', permissionMode, path: target, sizeBytes, written: false,
@@ -101234,7 +101322,10 @@ async function fileToolBatch(operation, args, ctx) {
     // 逐个删时单文件那一层还会再判一次(预检之后文件长大的情形)。
     if (deleting) {
       const oversize = files.filter(file => file.size > JOURNAL_MAX_BEFORE_BYTES);
-      const unasked = oversize.length ? await fileDeleteUnaskedMode(ctx) : '';
+      // 一批删掉的总量超过回滚点能留的总量,同样撤不回来(单个都不大也一样)。
+      const total = files.reduce((sum, file) => sum + file.size, 0), tooMuch = total > JOURNAL_GLOBAL_MAX_BYTES;
+      const unasked = oversize.length || tooMuch ? await fileDeleteUnaskedMode(ctx) : '';
+      if (unasked && !oversize.length) return { ...fileDeleteTooMuchRefusal(unasked, files, total), partial: false };
       if (unasked) return { ...fileDeleteNotUndoableRefusal(unasked, oversize.map(file => ({ path: file.from, size: file.size })), true), partial: false };
     } else for (const file of files) {
       const refused = await fileOverwriteRefusal(ctx, file.to, file.lost);
@@ -101587,7 +101678,7 @@ const FILE_TOOL_HANDLERS = {
       // 一页最多 5 万字符,按 nextOffset 接着读完(上限 1 MB)—— 修前第二页起就说「太大」,其实离 1 MB 还远。
       content = '';
       for (let offset = 0; ;) {
-        const source = await toolCall('file_read', { path: p, limit: 50000, offset }, ctx);
+        const source = await toolCall('file_read', { path: p, limit: 50000, offset }, { ...ctx, fileReader: null });   // 模型看不到这份正文,不算它读过
         if (!source.ok) return source;
         if (typeof source.content !== 'string') return { ok: false, code: 'source_too_large', error: 'Supply the complete candidate content (maximum 1 MB) for a syntax check.' };
         content += source.content;
@@ -103787,15 +103878,18 @@ async function toolCall(name, args = {}, ctx = null) {
     }
     const tracker = name === 'file_read' && ctx?.workspaceFiles;
     if (!tracker && typeof checked?.path === 'string') ctx?.workspaceFiles?.touch?.(checked.path);   // data_profile、文档类工具也是读
-    if (!tracker?.readFile) return entry.handler(checked, ctx);
+    const reader = name === 'file_read' ? nativeReaderOf(ctx) : '';
+    if (!tracker?.readFile && !reader) return entry.handler(checked, ctx);
     // Snapshot before I/O. A sibling write during this read requires another read.
     const asked = await resolveFileToolPath(checked.path, ctx).then(realpathForContainment).catch(() => '');
-    const pastCommand = asked && await noteReadPastCommand(asked, tracker, ctx.resourceLease);
-    const version = tracker.version(), result = await entry.handler(checked, ctx);
+    const stamp = asked && reader ? await nativeReadStamp(asked) : '';
+    const pastCommand = asked && tracker?.readFile && await noteReadPastCommand(asked, tracker, ctx.resourceLease);
+    const version = tracker?.readFile ? tracker.version() : 0, result = await entry.handler(checked, ctx);
     if (result?.path && (result.ok || result.code === 'not_found')) {
       const fromStart = result.mode === 'lines' ? result.lineOffset === 1 : result.offset === 0;
       const complete = fromStart && result.truncated === false && !result.lineTruncated;
-      tracker.readFile(await realpathForContainment(result.path), version, result.code === 'not_found', complete);
+      if (tracker?.readFile) tracker.readFile(await realpathForContainment(result.path), version, result.code === 'not_found', complete);
+      rememberNativeRead(reader, asked, stamp, complete || result.code === 'not_found');
       if (pastCommand) pastCommand(complete || result.code === 'not_found');
     }
     return result;
@@ -143792,7 +143886,7 @@ const InternalMcpRelay = (() => {
           const session = current(grant);
           ctx = { config, session, sessionId: grant.sessionId, turnSeq: session.turnSeq,
             workingDir: grant.nodeContext?.workingDir || session.cwd, signal: controller.signal, mainTurn: false,
-            memoryLiveRead: true, memoryReadOwner: () => { try { check(); return true; } catch { return false; } } };
+            ...(grant.nodeContext ? { fileReader: grant.tokenHash.toString('hex') } : {}), memoryLiveRead: true, memoryReadOwner: () => { try { check(); return true; } catch { return false; } } };
           if (!grant.nodeContext && msg?.method === 'tools/call') {
             ctx.workspaceFiles = ThreadWorkspace.fileReceipts(await ThreadWorkspace.membership(session, ctx.workingDir));
             check();
