@@ -96,6 +96,7 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
     kept.delete(id);
     if (owner === null) {   // 右栏可能已经替它带上了附件
       owner = id;
+      letGo({ attachments: state.attachments, uploads: pendingUploads }, left); left = [];
       state.attachments.push(...mine.attachments); pendingUploads.push(...mine.uploads);
       state.uploading = pendingUploads.length;
       renderAttachments();
@@ -109,6 +110,19 @@ export function createAttachmentTray({ apiErrText = error => String((error && er
     renderAttachments();
   }
   globalThis.document?.addEventListener('ruyi:thread-shown', showThreadTray);
+  // 一条线程被删了：它的附件跟着走，与 composer-drafts.js 对它的字同一条规矩。它若正在眼前，托盘里的（left）先留着，只是不带进下一条线程；
+  // 之后新加的才归接下来打开的那一条（修前它们记在已删的线程名下，再也打不开）。
+  let left = [];
+  function letGo(tray, gone) {
+    for (const slot of tray.uploads.filter(slot => gone.includes(slot))) { slot.cancelled = true; slot.controller.abort(); tray.uploads.splice(tray.uploads.indexOf(slot), 1); }
+    const records = gone.map(item => item.record || item);
+    for (const record of tray.attachments.filter(record => records.includes(record))) { revokeAttachmentPreview(record); tray.attachments.splice(tray.attachments.indexOf(record), 1); }
+  }
+  globalThis.document?.addEventListener('ruyi:thread-gone', event => {
+    const id = String(event.detail?.id || ''), tray = kept.get(id);
+    if (id && id === owner) { owner = null; left = [...state.attachments, ...pendingUploads]; }
+    else if (tray) { kept.delete(id); letGo(tray, [...tray.attachments, ...tray.uploads]); }
+  });
   // 传完的那一刻人可能已经在别的线程：落进它出发时那条线程的托盘。
   const trayOf = slot => [{ attachments: state.attachments, uploads: pendingUploads }, ...kept.values()].find(tray => tray.uploads.includes(slot));
 
