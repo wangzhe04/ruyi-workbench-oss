@@ -281,6 +281,20 @@ test('"+ Thread" and "Start a task" reach the steward with the sentence', async 
   page.composer.markNewInMission('');
   await say('something else');
   assert.deepEqual(page.posts[2], { message: 'something else', startNew: { missionId: '' } });
+  assert.equal(page.target(), t('stewardShell.compose.targetSteward'));
+  await say('written while it still answers');
+  page.streams[2].reply(); await tick();
+  assert.deepEqual(page.posts[3], { message: 'written while it still answers' }, 'also not for the sentence that waits behind it');
+});
+
+test('what the model could not answer is sent again whole: with its files and with "+ Thread"', async () => {
+  page.composer.markNewInMission('mission_42');
+  await attach('prices.xlsx');
+  await say('also check the prices');
+  page.streams[0].reply({ say: '', error: 'boom', errorClass: 'network_down', message: 'fetch failed' }); await tick();
+  page.press(t('stewardShell.chat.retry')); await tick();
+  assert.equal(page.posts[0].attachments[0].name, 'prices.xlsx');
+  assert.deepEqual(page.posts[1], page.posts[0]);
 });
 
 test('when the steward speaks first, its suggestion comes with the button and the reason', async () => {
@@ -308,6 +322,22 @@ test('a suggestion that was not pressed keeps its button after a look at the wor
   page.press('Rename it'); await tick();
   leave(); await back();
   assert.deepEqual(page.buttons(), ['Open Weekly']);
+});
+
+test('what was pressed in another window is not done a second time here', async () => {
+  const at = '2026-12-24T01:00:00.000Z', NEW = { kind: 'tool', tool: 'steward_thread_new', args: { title: 'Prices' }, label: 'Open a thread for it' };
+  page.history.push(stored(at, { acts: [OPEN, AUTO, NEW] }));
+  const elsewhere = async () => { localStorage.removeItem('wcw.stewardPressedActs'); leave(); await back(); localStorage.setItem('wcw.stewardPressedActs', JSON.stringify({ [at]: [1] })); };   // "Run it again", in the other window
+  const sent = () => page.calls.filter(([route, body]) => route === '/api/steward/act' && body.act).map(([, body]) => body.act.label);
+  await elsewhere();
+  page.press('Run it again'); await tick();
+  assert.deepEqual(sent(), []);
+  assert.ok(page.feed.lastElementChild.textContent.includes(t('stewardShell.chat.errHandled')));
+  await elsewhere();
+  page.press('Open a thread for it'); await tick();
+  assert.deepEqual(sent(), ['Open a thread for it'], 'the others still work');
+  leave(); await back();
+  assert.deepEqual(page.buttons(), ['Open Weekly'], 'and neither comes back');
 });
 
 test('"not now" is an answer: the suggestion it belongs to does not come back', async () => {

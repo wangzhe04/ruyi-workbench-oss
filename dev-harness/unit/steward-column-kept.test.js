@@ -36,6 +36,7 @@ test('Esc closes the open menu or leaves the search box, the right column stays;
   shell.bindStewardShell();
   await tick(20);
   const $ = id => document.getElementById(id), column = () => [shell.drawer.isOpen(), localStorage.getItem('wcw.stewardSideCollapsed')];
+  world = { shell, heard, $ };
   if (!shell.drawer.isOpen()) { await shell.drawer.openThread('sess_A'); await tick(20); }
   assert.deepEqual(column(), [true, null]);
   const esc = () => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
@@ -52,7 +53,6 @@ test('Esc closes the open menu or leaves the search box, the right column stays;
   assert.equal(document.activeElement.id, 'sessionSearch');
   $('stewardDrawerInput').focus(); esc();
   assert.equal(shell.drawer.isOpen(), false);
-  world = { shell, heard, $ };
 });
 
 test('while the thread writes, the buttons of the column stay the same ones', async () => {

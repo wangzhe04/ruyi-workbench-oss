@@ -1126,6 +1126,14 @@ export function createStewardConversation({
     if (pressedLost) return null;
     try { return JSON.parse(globalThis.localStorage.getItem(PRESSED_ACTS_KEY)) || {}; } catch { return null; }
   }
+  // 同一条回复也可能画在另一个窗口里：按下去的这一刻再看一眼记录，在那边按过的，这里不再办第二遍。
+  function pressedElsewhere(row, btn) {
+    const pressed = pressedActs()?.[row.dataset.createdAt] || [];
+    for (const other of row.querySelectorAll('.steward-act')) {
+      if (actButtons.has(other) && pressed.includes(actButtons.get(other).at)) { other.disabled = true; other.classList.remove(STEWARD_PRIMARY_CLASS); }
+    }
+    return btn.disabled;
+  }
   function notePressed(row, drawn) {
     const at = row.dataset.createdAt, all = at ? pressedActs() : null;
     if (!all) return;
@@ -1177,6 +1185,7 @@ export function createStewardConversation({
       const act = captureStopAct(original);
       const label = act?.kind === 'external_bot_setup' ? t('botSetup.open') : actLabel(act) || t('stewardShell.acts.open');
       const btn = button('steward-act', label, () => {
+        if (pressedElsewhere(row, btn)) { showActProblem(actsRow, t('stewardShell.chat.errHandled')); return; }
         const pressed = runAct(act, actsRow, btn, onSettled);
         notePressed(row, drawn);
         void pressed.finally(() => notePressed(row, drawn));
@@ -1950,7 +1959,7 @@ export function createStewardConversation({
     }
   }
 
-  function finishReply(row, sayNode, reply, tools, sourceMessage) {
+  function finishReply(row, sayNode, reply, tools, sourceMessage, opts) {   // opts：这句话带的附件与「＋ 线程」，重试时照样带上
     if (!row) return;
     // 123-N1 ①（34 号文；用户 2026-09-13 真机走查「同一段对话出现两遍」）：**用户自己发的回合
     // 也要推水位**。修前水位只在 renderHistorySince（进壳画历史）里推高，runSend → appendUser /
@@ -1994,12 +2003,12 @@ export function createStewardConversation({
         parkAvatar();   // W2-3 陷阱：同上
         if (row.parentNode) { row.parentNode.removeChild(row); resealGroups(); }
         // 回合层的失败走的是 200 流，不是抛出来的信封 —— 自己拼一个同形的 info 喂给同一处文案。
-        showEngineProblem(() => sendToSteward(sourceMessage),
+        showEngineProblem(() => sendToSteward(sourceMessage, opts),
           { code: 'steward.unsupported_engine', params: {}, message: String(reply.message || '') });
         return;
       }
       const failure = turnErrorView({ errorClass: reply.errorClass, raw: reply.message });
-      if (failure) { paintFailure(row, node, failure, () => sendToSteward(sourceMessage)); return; }
+      if (failure) { paintFailure(row, node, failure, () => sendToSteward(sourceMessage, opts)); return; }
       if (!say && node) { const said = stewardErrorText(reply.message || reply.error); node.textContent = said ? stewardPlainReason(said, t) : t('stewardShell.chat.streamFailed'); }
       return;
     }

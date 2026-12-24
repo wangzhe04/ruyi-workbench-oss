@@ -1,7 +1,7 @@
 'use strict';
 // What a person types into the steward's middle box and sends to a thread (3.2.1). His words answer a question of that thread
 // only when the page showed it to him; the steward's own buttons, which show the question first, stay as they were.
-// And: "+ Thread" / "New topic" pressed before a sentence reaches the steward for that sentence only. Real server code.
+// And: "+ Thread" / "Start a task" pressed before a sentence reaches the steward for that sentence only. Real server code.
 require('../lib/self-isolate-home');
 const { test, before, after, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
@@ -39,7 +39,7 @@ test('they do once it was on the page, and a button of the steward does as befor
   }
 });
 
-test('"+ Thread" and "New topic" are told to the steward for that turn, with the task', async () => {
+test('"+ Thread" and "Start a task" are told to the steward for that turn, with the task', async () => {
   const session = { id: 'steward', kind: 'steward', turnSeq: 1, messages: [] };
   const said = async (startNew, locale = 'zh-CN') => {
     s.stewardRunnerRuntime.inflight = { kind: 'user', startNew };

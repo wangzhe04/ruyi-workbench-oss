@@ -159,4 +159,8 @@ test('the activity log shows and filters by the day of this computer', async () 
   const filter = day => { $('cfgStewardDecisionsDate').value = day; $('cfgStewardDecisionsDate').dispatchEvent(new Event('change')); };
   filter('2026-12-24'); assert.equal(shown(), '2026-12-24 07:30:00');
   filter('2026-12-23'); assert.equal(shown(), undefined);
+  assert.equal($('cfgStewardDecisions').textContent, t('palette.empty'), 'there is something, only not on that day');
+  page.answers['/api/steward/decisions?limit=50'] = () => ({ ok: true, total: 0, rows: [] });
+  filter(''); page.domain.openPanel('decisions'); await tick();
+  assert.equal($('cfgStewardDecisions').textContent, t('settings.steward.decisions.empty'));
 });

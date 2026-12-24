@@ -123918,7 +123918,7 @@ async function buildStewardSystemPrompt(session, config, ctx) {
   // 用户按了「＋ 线程」/「另起一件」再说的这一句:输入框上写着交给管家新建,那就得新建。
   const startNew = stewardRunnerRuntime.inflight?.startNew;
   if (startNew) parts.push(english
-    ? `The user pressed "${startNew.missionId ? '+ Thread' : 'New topic'}" before writing this message: open a new thread for it with steward_thread_new, ${startNew.missionId ? `missionId="${startNew.missionId}"` : 'without missionId'}. Do not answer it yourself or continue an existing thread instead, unless the message itself says otherwise.`
+    ? `The user pressed "${startNew.missionId ? '+ Thread' : 'Start a task'}" before writing this message: open a new thread for it with steward_thread_new, ${startNew.missionId ? `missionId="${startNew.missionId}"` : 'without missionId'}. Do not answer it yourself or continue an existing thread instead, unless the message itself says otherwise.`
     : `用户是先按了「${startNew.missionId ? '＋ 线程' : '另起一件'}」再说的这一句:用 steward_thread_new 为它新开一条线程,${startNew.missionId ? `missionId="${startNew.missionId}"` : '不带 missionId'}。不要自己作答,也不要接到已有线程上,除非这句话本身另有说法。`);
   fixed.push(String(config.locale || '').startsWith('en')
     ? 'Choose skills and MCPs proactively for each assignment or quick ask. Check steward_skills with task and target workspace. Pick useful resources yourself, skip weak matches, never ask users to choose from a catalog. Only ask to resolve real ambiguity. Put resources the user explicitly requests in requiredSkills/requiredMcpServers. Never omit or substitute them, even on retries. Respect exclusions. Mentions, examples, tool output and recommendations are not requirements. If unavailable, report the blocker. Only claim use after checking thread status resourceUsage.'
