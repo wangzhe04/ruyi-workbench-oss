@@ -841,6 +841,8 @@ function renderWorkbenchSide(run) {
   const host = $('wbSide'); if (!host) return;
   // 保留插话框焦点 + 文本 + 光标(2s 轮询重绘不打断打字)。
   const ae = document.activeElement;
+  // 输入法正在插话框里组字:重建这个框会打断它、把拼到一半的音节留下来。这一拍不画右板,组完或离开框时补画一次(见 wbSteerBox)。
+  if (ae && ae.id === 'wbSteerInput' && ae.dataset.composing === '1' && ae.dataset.draftKey === wbDraftKey(run.id, wbState.selectedNodeId)) { ae.dataset.redraw = '1'; return; }
   const keepSteer = ae && ae.id === 'wbSteerInput' && ae.dataset.draftKey === wbDraftKey(run.id, wbState.selectedNodeId);
   const steerVal = keepSteer ? ae.value : null;
   const caret = keepSteer ? ae.selectionStart : null;
@@ -985,6 +987,15 @@ function wbSteerBox(run, node) {
   input.value = wbSteerDrafts.get(draftKey) || '';
   input.setAttribute('aria-label', t('workflow.steerBox.placeholder', { node: wbNodeName(run, node) }));
   input.addEventListener('input', () => { if (input.value) wbSteerDrafts.set(draftKey, input.value); else wbSteerDrafts.delete(draftKey); });
+  // 组字期间欠下的那次重画:等这一下输入事件走完再画,画的时候又在组字就再欠着。
+  const composed = () => {
+    if (!input.dataset.composing) return;
+    const due = input.dataset.redraw; delete input.dataset.composing; delete input.dataset.redraw;
+    if (due) setTimeout(() => { const now = wbCurrentRun(); if (now && input.isConnected) renderWorkbenchSide(now); }, 0);
+  };
+  input.addEventListener('compositionstart', () => { input.dataset.composing = '1'; });
+  input.addEventListener('compositionend', composed);
+  input.addEventListener('blur', composed);
   input.placeholder = elig.ok ? t('workflow.steerBox.placeholder', { node: node.id }) : elig.msg;
   const send = el('button', 'wb-btn primary', t('chat.send')); send.dataset.fk = 'steer:send';
   if (!elig.ok) { input.disabled = true; send.disabled = true; input.title = elig.msg; }
