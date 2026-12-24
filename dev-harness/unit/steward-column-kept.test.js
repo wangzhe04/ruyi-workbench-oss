@@ -26,7 +26,7 @@ test('Esc closes the open menu or leaves the search box, the right column stays;
   const row = { sessionId: 'sess_A', missionId: 'sess_A', title: 'Budget', displayTitle: 'Budget', status: 'none', turnSeq: 1, lastTurn: { ok: true }, updatedAt: new Date().toISOString(), aggregateState: 'done', threadCount: 1, acceptance: { done: 0, total: 0 }, pending: {} };
   const rows = [row, { ...row, sessionId: 'sess_B', title: 'Letter', displayTitle: 'Letter' }];
   globalThis.fetch = async () => new Response(JSON.stringify({ ok: true, missions: rows }), { headers: { 'content-type': 'application/json' } });
-  const api = async url => (url.startsWith('/api/interventions') ? { ok: true, pending: world?.asking || [] } : url.startsWith('/api/sessions/') ? { ok: true, session: { id: 'sess_A', title: 'Budget', turnSeq: 1, messages: [] }, displayTitle: 'Budget' } : { ok: true, missions: rows, pending: [] });
+  const api = async url => (url.startsWith('/api/interventions') ? { ok: true, pending: world?.asking || [] } : url.startsWith('/api/sessions/') ? { ok: true, session: { id: 'sess_A', title: 'Budget', turnSeq: 1, messages: world?.said || [] }, displayTitle: 'Budget' } : { ok: true, missions: rows, pending: [] });
   const state = { config: { stewardEnabledV1: true, permissionMode: 'default', providers: [{ id: 'p', type: 'openai', model: 'm' }], activeProvider: 'p' }, sessions: [], status: {}, activeTurns: new Map() };
   const { createStewardShellDomain } = await load('steward-shell.js'), { createAppFrame } = await load('app-frame.js');
   // Bound in the order of app.js.
@@ -90,4 +90,16 @@ test('the buttons under "it asks you" stay the same ones while the question does
   assert.ok(!buttons().includes(before[0]), 'another question has buttons of its own');
   world.asking = []; Object.assign(rows[1], { aggregateState: 'done', pending: {}, asksYou: null }); await look();
   assert.equal(buttons().length, 0);
+});
+
+test('"It last said" keeps the numbers of a list with their words, and shows where it was cut', async () => {
+  const { shell, $ } = world, quote = async content => {
+    world.said = [{ role: 'assistant', content, turnSeq: 1 }];
+    await shell.drawer.openThread('sess_B'); await tick(20); await shell.drawer.openThread('sess_A'); await tick(20);
+    return $('stewardDrawerLastSayText').textContent;
+  };
+  assert.equal(await quote('Here is the answer.\n\n1. first\n2. second'), 'Here is the answer.\n\n1. first\n2. second');
+  assert.equal(await quote('Three steps.\r\n1. first\r\n2. second\r\n3. third'), 'Three steps.\n1. first\n2. second …');
+  assert.equal(await quote('One. Two. Three.'), 'One. Two. Three.');
+  world.said = [];
 });

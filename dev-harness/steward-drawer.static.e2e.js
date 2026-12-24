@@ -794,7 +794,7 @@ ok(/import \{[^}]*\bstewardDeliverableText\b[^}]*\} from '\.\/steward-conversati
   && count(drawerCode, /stewardDeliverableText\(/g) === 1
   && !/segments/.test(drawerCode),
   `N1 ⑤ 的取段判据【只问不写】：从 steward-conversation.js import，全文件调用一次（实测 ${count(drawerCode, /stewardDeliverableText\(/g)}），且剥掉注释后一个 segments 都不出现 —— 抽屉里没有第二份分段遍历`);
-ok(/const said = lastSaySentences\(stewardLastDeliverable\(session && session\.messages\)\);/.test(drawerCode),
+ok(/const whole = stewardLastDeliverable\(session && session\.messages\), said = lastSaySentences\(whole\);/.test(drawerCode),
   'N1b 收工态的「它刚说」＝先按分段取交付段、再取那一段的【开头】≤3 句（不是整条 content 的开头）');
 // 取头不取尾是有意的：过滤之后第一句就是收口结论，末尾往往是注意事项/风险提示/下一步建议；
 // 对话区那一份交付卡走的也是「从头显示、超 8 行折叠」，两处同一个方向。活回合那一路仍取末尾。

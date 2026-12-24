@@ -643,7 +643,7 @@ try {
     .map(value => zh[`mission.state.${value}`]);
   ok(STATE_LABELS.includes(openedA.state),
     `B9 线程头显示五态人话，且落在 mission-state.js 的枚举里（实测「${openedA.state}」）`);
-  ok(openedA.lastSay === A_FIRST3,
+  ok(openedA.lastSay === A_FIRST3 + ' …',
     `B10 「它刚说」＝最后一条助手消息原话的前 3 句（实测「${openedA.lastSay}」）`);
   ok(!openedA.lastSay.includes('要不要我把汇总也做了'), 'B10b 第四句被截掉（≤3 句，不是全文）');
   ok(openedA.replies.length === 2
@@ -656,7 +656,7 @@ try {
     `B16 A 的最后一句是问句 → ④「它在问你」把【问题原文】摆出来（实测 ${JSON.stringify(openedA.askLines)}）`);
   ok(openedA.askOptions.length === 0 && openedA.quickRepliesHidden === false,
     'B16b 软问句没有选项按钮 → ⑦「你可以说」照常在（只有 ④ 真给出选项时 ⑦ 才让位）');
-  ok(openedA.lastSay === A_FIRST3,
+  ok(openedA.lastSay === A_FIRST3 + ' …',
     `B16c ④ 里是【末句问话】、⑥ 里仍是原话开头三句，两处不重复（实测「${openedA.lastSay}」）`);
   ok(openedA.moreOpen === false,
     `B17 ⑧「更多」默认收起（走查③「线程页内容还是太多太杂」；实测 open=${openedA.moreOpen}）`);

@@ -126,7 +126,12 @@ export const STEWARD_DRAWER_MORE_BLOCK_IDS = Object.freeze([
 
 // 文件名、网址和小数里的点不是句号:点后面紧跟着字就不断句。
 // 155 F19：一张图（![说明](文件)）整块算进它所在的那句。它开头的感叹号不是句末：修前回答以图开头时那个感叹号被切掉，图成了一条链接。
-const splitSentences = text => text.match(/(?:!\[[^\]\n]*\]\([^)\n]*\)|[^。！？.!?]|\.(?=[\p{L}\p{N}_]))+[。！？.!?]*/gu);
+// 编号列表的「2.」也不是句末：每一条自己算一句，编号跟着它那一条走（修前「2. 第二步」被切成光秃秃的「2.」）。
+const LIST_NUMBER = String.raw`(?<=^|\n)[ \t>]*\d{1,3}\.(?=[ \t])`;
+const SENTENCE = new RegExp(LIST_NUMBER + String.raw`(?:!\[[^\]\n]*\]\([^)\n]*\)|[^。！？.!?\n]|\.(?=[\p{L}\p{N}_]))*[。！？.!?]*\s*|(?:!\[[^\]\n]*\]\([^)\n]*\)|(?!` + LIST_NUMBER + String.raw`)[^。！？.!?]|\.(?=[\p{L}\p{N}_]))+[。！？.!?]*\s*`, 'gu');
+const splitSentences = text => text.match(SENTENCE);
+// 只摆了开头几句时，末尾留个「…」：下面那枚「看交付」里还有。
+const withCutMark = (said, whole) => (said.length < String(whole || '').replace(/\r\n/g, '\n').trim().length ? said.replace(/…$/, '') + ' …' : said);
 
 // 「它刚说」= 最后一条助手消息的【原话】前 ≤3 句（§8.13：不是模型另写的摘要）。中英句末标点同表。
 export function lastSaySentences(text, max = STEWARD_LAST_SAY_SENTENCES) {
@@ -1062,13 +1067,13 @@ export function createStewardDrawer({
     // 风险提示／下一步建议（对话区那一份交付卡走的也是「从头显示、超 8 行折叠」，同一个方向）。
     // 取尾会把「顺便提醒你三件事」端上来当结论。活回合那一路仍取末尾（liveTailSentences，见上）：
     // 那段文本是被从中间切断的活文本，没有「开头就是结论」这个前提。
-    const said = lastSaySentences(stewardLastDeliverable(session && session.messages));
+    const whole = stewardLastDeliverable(session && session.messages), said = lastSaySentences(whole);
     if (ask && ask.kind === 'soft' && said && ask.texts.some(text => said.indexOf(text) >= 0 || text.indexOf(said) >= 0)) {
       paintQuote(quote, t('stewardShell.drawer.lastSayInAsk'), { plain: true });
       return;
     }
     // 117k：还没读到就说「它还没说过话」是假话（多数时候它刚说过）。
-    if (said) { paintQuote(quote, said); return; }
+    if (said) { paintQuote(quote, withCutMark(said, whole)); return; }
     paintQuote(quote, loading ? t('stewardShell.drawer.loading') : t('stewardShell.drawer.lastSayEmpty'), { plain: true });
   }
 
