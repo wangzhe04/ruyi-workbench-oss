@@ -31,7 +31,7 @@ export async function mountMcpConsumers(host) {
   async function refresh() {
     const value = await call({ op: 'list' }); list.replaceChildren();
     for (const consumer of value.consumers) {
-      const row = node('div'), label = node('span', consumer.label + ' 路 ' + consumer.workspace), revoke = node('button', t('mcpConsumer.revoke'));
+      const row = node('div'), label = node('span', consumer.label + ' · ' + consumer.workspace), revoke = node('button', t('mcpConsumer.revoke'));
       revoke.type = 'button'; revoke.disabled = !consumer.enabled;
       revoke.onclick = async () => { revoke.disabled = true; try { await call({ op: 'revoke', id: consumer.id }); await refresh(); status.textContent = t('mcpConsumer.revoked'); }
         catch { status.textContent = t('mcpConsumer.failed'); revoke.disabled = false; } };

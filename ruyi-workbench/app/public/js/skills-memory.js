@@ -718,9 +718,9 @@ function memoryLimitValue(serverKey, configKey, fallback) {
   const pick = value => (value !== undefined && value !== null && value !== '' && Number.isFinite(Number(value)) ? Number(value) : null);
   const fromServer = memoryLimits ? pick(memoryLimits[serverKey]) : null;
   if (fromServer !== null) return fromServer;
-  const fromConfig = pick(state.config && state.config[configKey]);
-  return fromConfig !== null ? fromConfig : fallback;
+  return pick(state.config && state.config[configKey]) ?? fallback;
 }
+const memoryFixedMax = () => memoryLimitValue('fixedSelectionMax', 'memoryFixedSelectionMaxV1', 64);
 function renderMemoryViews() {
   renderMemoryList();
   renderMemoryToolbox();
@@ -764,7 +764,7 @@ function renderMemoryList() {
     const relevanceMax = memoryLimitValue('relevanceMax', 'memoryRelevanceMaxV1', 64);
     list.appendChild(el('div', 'memory-hint muted', relevanceMax > 0 ? t('memory.defaultPolicyHint', { count: relevanceMax }) : t('memory.defaultPolicyHintNoRelated')));
   }
-  if (session && explicit) list.appendChild(el('div', 'memory-hint muted', (session.memories || []).length ? t('memory.fixedPolicyHint') : t('memory.sessionDisabledHint')));
+  if (session && explicit) list.appendChild(el('div', 'memory-hint muted', (session.memories || []).length ? t('memory.fixedPolicyHint', { count: memoryFixedMax() }) : t('memory.sessionDisabledHint')));
   const enabled = enabledMemoryKeySet();
   const globals = (memoryRegistry || []).filter(e => e.scope === 'global');
   const projects = (memoryRegistry || []).filter(e => e.scope === 'project');
@@ -994,7 +994,7 @@ async function doToggleMemory(m, session) {
   const cur = [...enabled].map(k => { const i = k.indexOf(':'); const scope = k.slice(0, i), id = k.slice(i + 1); const o = { scope, id }; if (scope === 'project' && pkByKey.get(k)) o.projectKey = pkByKey.get(k); return o; });
   let next;
   if (enabled.has(key)) next = cur.filter(x => (x.scope + ':' + x.id) !== key);
-  else { const fixedMax = memoryLimitValue('fixedSelectionMax', 'memoryFixedSelectionMaxV1', 64); if (cur.length >= fixedMax) { toast(t("toast.memoryMax8", { count: fixedMax }), 'err'); return; } next = cur.concat({ scope: m.scope, id: m.id }); }
+  else { const fixedMax = memoryFixedMax(); if (cur.length >= fixedMax) { toast(t("toast.memoryMax8", { count: fixedMax }), 'err'); return; } next = cur.concat({ scope: m.scope, id: m.id }); }
   try {
     const r = await api('/api/session/memories', { method: 'POST', body: JSON.stringify({ sessionId: session.id, memories: next }) });
     session.memories = (r && Array.isArray(r.memories)) ? r.memories : next;

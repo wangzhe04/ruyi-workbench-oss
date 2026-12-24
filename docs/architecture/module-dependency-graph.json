@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 194,
-    "providedSymbols": 5816,
-    "requiredSymbols": 5600,
+    "providedSymbols": 5826,
+    "requiredSymbols": 5601,
     "edges": 1253,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -7179,6 +7179,7 @@
         "KEY_MASK_PREFIX",
         "MCP_ARG_REDACTED_MARK",
         "MCP_START_FIELDS",
+        "MCP_STEERING_VARS",
         "PROVIDER_MODEL_CAPS",
         "PROVIDER_PRESETS",
         "SENSITIVE_HEADER_RE",
@@ -9485,6 +9486,7 @@
         "mergeAuxCallUsage",
         "metricsBucketIndex",
         "networkAnchors",
+        "networkNotAsked",
         "neutralizeAuthoredText",
         "normalizeMetricsPath",
         "normalizePlaybook",
@@ -9547,6 +9549,7 @@
         "threadBriefRateLimited",
         "threadBriefYieldToTurn",
         "toolRequirementsMet",
+        "unaskedIsOver",
         "updateAutomaticThreadTitle",
         "userPlaybookStore"
       ],
@@ -26174,6 +26177,7 @@
         "maybeCompressImageAttachment",
         "maybeOcrImageAttachment",
         "maybeTranscribeAudioAttachment",
+        "mcpIdExists",
         "normalizeSteerText",
         "readAudioBody",
         "recordingMayGoTo",
@@ -32873,6 +32877,7 @@
         "STEWARD_SELF_SERVE_ATTEMPT_MAX",
         "STEWARD_SELF_SERVE_RETRY_WINDOW_MS",
         "STEWARD_TOOL_LABELS",
+        "STEWARD_TOOL_LABELS_EN",
         "STEWARD_TURN_DAY_MS",
         "STEWARD_TURN_WINDOW_MS",
         "STEWARD_USER_QUEUE_WAIT_MS",
@@ -33218,14 +33223,18 @@
       "layer": "transport",
       "note": "第117波 T2(32 号文 §5 拆分):管家提示词装配(记忆块/线程摘要/总览/两个分叉入口)与输出契约解析(零行为搬家自 13h)",
       "provides": [
+        "STEWARD_ACT_CONFIRM_ABSENT",
+        "STEWARD_ACT_CONFIRM_EMPTY",
         "STEWARD_ACT_CONFIRM_MASK",
         "STEWARD_SWITCH_NAMES",
         "STEWARD_TOOL_MARKUP_RE",
         "_stewardDigestHeadCache",
         "buildStewardSystemPrompt",
+        "stewardActAsk",
         "stewardActConfirmLines",
         "stewardActConfirmValueText",
         "stewardActLabel",
+        "stewardActSettingRows",
         "stewardContextBudget",
         "stewardDigestHead",
         "stewardKnownWorkspaceRows",
@@ -33781,6 +33790,7 @@
         "stewardLastAssistantContent",
         "stewardLastAssistantFinalSegment",
         "stewardMoney",
+        "stewardNameAnswers",
         "stewardPlainStates",
         "stewardPlainToolNames",
         "stewardRecoveryEvents",
@@ -34246,6 +34256,13 @@
         },
         {
           "provider": "13m-steward-runner-base.js",
+          "symbol": "STEWARD_TOOL_LABELS_EN",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13m-steward-runner-base.js",
           "symbol": "STEWARD_TURN_DAY_MS",
           "kinds": [
             "read"
@@ -34274,7 +34291,7 @@
         },
         {
           "provider": "13o-steward-runner-prompt.js",
-          "symbol": "stewardActConfirmLines",
+          "symbol": "stewardActAsk",
           "kinds": [
             "call"
           ]
@@ -59325,6 +59342,7 @@
         "STEWARD_PLAIN_TOOL_NAMES",
         "STEWARD_SELF_SERVE_ATTEMPT_MAX",
         "STEWARD_SELF_SERVE_RETRY_WINDOW_MS",
+        "STEWARD_TOOL_LABELS_EN",
         "STEWARD_TURN_DAY_MS",
         "STEWARD_TURN_WINDOW_MS",
         "stewardFailureExplain",
@@ -59336,7 +59354,7 @@
       "from": "13p-steward-runner-actions.js",
       "to": "13o-steward-runner-prompt.js",
       "symbols": [
-        "stewardActConfirmLines",
+        "stewardActAsk",
         "stewardActLabel",
         "stewardNormalizeAct",
         "stewardThreadDigestRows"

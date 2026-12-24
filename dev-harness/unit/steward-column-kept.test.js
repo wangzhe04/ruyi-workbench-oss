@@ -6,8 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { install, markup, tick } = require('../lib/page-dom');
-const PUBLIC = path.resolve(__dirname, '../../ruyi-workbench/app/public');
+const { install, markup, tick, PUBLIC } = require('../lib/page-dom');
 const load = name => import(pathToFileURL(path.join(PUBLIC, 'js', name)).href);
 
 let world;
@@ -27,7 +26,7 @@ test('Esc closes the open menu or leaves the search box, the right column stays;
   const row = { sessionId: 'sess_A', missionId: 'sess_A', title: 'Budget', displayTitle: 'Budget', status: 'none', turnSeq: 1, lastTurn: { ok: true }, updatedAt: new Date().toISOString(), aggregateState: 'done', threadCount: 1, acceptance: { done: 0, total: 0 }, pending: {} };
   const rows = [row, { ...row, sessionId: 'sess_B', title: 'Letter', displayTitle: 'Letter' }];
   globalThis.fetch = async () => new Response(JSON.stringify({ ok: true, missions: rows }), { headers: { 'content-type': 'application/json' } });
-  const api = async url => (url.startsWith('/api/sessions/') ? { ok: true, session: { id: 'sess_A', title: 'Budget', turnSeq: 1, messages: [] }, displayTitle: 'Budget' } : { ok: true, missions: rows, pending: [] });
+  const api = async url => (url.startsWith('/api/interventions') ? { ok: true, pending: world?.asking || [] } : url.startsWith('/api/sessions/') ? { ok: true, session: { id: 'sess_A', title: 'Budget', turnSeq: 1, messages: [] }, displayTitle: 'Budget' } : { ok: true, missions: rows, pending: [] });
   const state = { config: { stewardEnabledV1: true, permissionMode: 'default', providers: [{ id: 'p', type: 'openai', model: 'm' }], activeProvider: 'p' }, sessions: [], status: {}, activeTurns: new Map() };
   const { createStewardShellDomain } = await load('steward-shell.js'), { createAppFrame } = await load('app-frame.js');
   // Bound in the order of app.js.
@@ -36,7 +35,7 @@ test('Esc closes the open menu or leaves the search box, the right column stays;
   shell.bindStewardShell();
   await tick(20);
   const $ = id => document.getElementById(id), column = () => [shell.drawer.isOpen(), localStorage.getItem('wcw.stewardSideCollapsed')];
-  world = { shell, heard, $ };
+  world = { shell, heard, $, rows };
   if (!shell.drawer.isOpen()) { await shell.drawer.openThread('sess_A'); await tick(20); }
   assert.deepEqual(column(), [true, null]);
   const esc = () => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
@@ -74,4 +73,21 @@ test('while the thread writes, the buttons of the column stay the same ones', as
   assert.equal(document.activeElement, before.at(-1));
   await shell.drawer.openThread('sess_B'); await tick(20);
   assert.equal($('stewardDrawerTabs').querySelector('[aria-selected="true"]').dataset.sessionId, 'sess_B', 'another thread is drawn');
+});
+
+test('the buttons under "it asks you" stay the same ones while the question does', async () => {
+  const { shell, heard, $, rows } = world;
+  Object.assign(rows[1], { aggregateState: 'needs_you', pending: { permissions: 1 }, asksYou: { kind: 'permission', toolName: 'powershell_run', tier: 'exec', text: 'run a command' } });
+  const ask = (id, command) => ({ id, type: 'permission', status: 'pending', sessionId: 'sess_B', toolName: 'powershell_run', tier: 'exec', input: { command }, requestedAt: new Date().toISOString() });
+  const buttons = () => $('stewardDrawerAskOptions').querySelectorAll('button'), look = async () => { heard.get('thread.live').forEach(work => work({ sessionId: 'sess_B', textTail: 'x' + Math.random(), tool: '', iterations: 1 })); await shell.drawer.refreshOnce(); await tick(20); };
+  world.asking = [ask('perm_1', 'Get-Date')]; await look();
+  const before = buttons();
+  assert.ok(before.length >= 2, 'allow and deny');
+  before.at(-1).focus(); await look();
+  assert.deepEqual(buttons().map((button, i) => button === before[i]), before.map(() => true));
+  assert.equal(document.activeElement, before.at(-1));
+  world.asking = [ask('perm_2', 'Get-Date')]; await look();
+  assert.ok(!buttons().includes(before[0]), 'another question has buttons of its own');
+  world.asking = []; Object.assign(rows[1], { aggregateState: 'done', pending: {}, asksYou: null }); await look();
+  assert.equal(buttons().length, 0);
 });

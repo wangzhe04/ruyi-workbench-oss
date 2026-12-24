@@ -364,8 +364,8 @@ const ok = (condition, label) => {
       ok(definers.length === 1 && definers[0] === 'steward-chips.js',
         `F4a 这张表在整个 public/js 里只有一处定义，且就在 steward-chips.js（实测定义方：${definers.join(', ') || '无'}）`);
     }
-    ok(/function toolLabelOf\(row\) \{[\s\S]{0,320}return key \? String\(t\(key\)\) : String\(\(row && row\.tool\) \|\| ''\);/.test(conversation),
-      'F4b 三级回落：后端标签 > 前端 i18n 表 > 工具 id（前两道都落空才用 id，那是诚实兜底）');
+    ok(/function toolLabelOf\(row\) \{[\s\S]{0,360}return backend && \(permissionActText\(row\)\?\.label \|\| serverReceiptText\(row, t\)\) \|\| \(key \? String\(t\(key\)\) : backend \|\| String\(\(row && row\.tool\) \|\| ''\)\);/.test(conversation),
+      'F4b 三级回落：后端标签（是页面的语言才用）> 前端 i18n 表 > 工具 id（前两道都落空才用 id，那是诚实兜底）');
     ok(/tool: toolLabelOf\(row\),/.test(conversation),
       'F4c ※ 浮层那一行读的就是它');
 

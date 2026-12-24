@@ -34,6 +34,7 @@ import { apiErrorSentence } from './api-error-i18n.js';   // 填的值不合规�
 import { splitTurnFailure, turnErrorView } from './turn-error.js';   // 服务商报错的人话，与工作台同一份
 import { appendSettingsReceipt, settingsReceiptOf, settingsReceiptText, refreshSettingsAfterReceipt } from './steward-settings-receipt.js';
 import { createHandoffRecoveryStore } from './steward-handoff-recovery.js';
+import { stewardExemptCategoryLabel } from './permission-summary.js';
 import { setComposerDisabled, reportMaintenanceFailure } from './work-data-maintenance-gate.js';   // 151 阶段 1E：管家输入框接维护闸门
 
 // 第117波 117c：管家对话区（27 号文 §8.4「话＋一行按钮」／§8.9「空状态与首次／每次打开」）。
@@ -68,6 +69,50 @@ const STEWARD_ACT_NEEDS = Object.freeze({
   not_handed_over: 'stewardShell.acts.need.not_handed_over', no_basis: 'stewardShell.acts.need.no_basis',
   note_not_from_user: 'stewardShell.acts.need.note_not_from_user', check_unanswered: 'stewardShell.acts.need.check_unanswered',
 });
+// 服务端起的说法只有中文。页面是别的语言时，这里按工具与参数另说；模型自己写在按钮上的话不动。
+const STEWARD_ACT_NAMES = Object.freeze({
+  allow: 'stewardShell.acts.name.allow', deny: 'stewardShell.acts.name.deny', approve: 'stewardShell.acts.name.approve', reject: 'stewardShell.acts.name.reject', answer: 'stewardShell.acts.name.answer',
+  pause: 'stewardShell.acts.name.pause', resume: 'stewardShell.acts.name.resume', stop: 'stewardShell.acts.name.stop', retry_node: 'stewardShell.acts.name.retry', steer_node: 'stewardShell.acts.name.steer',
+  steward_thread_new: 'stewardShell.acts.name.threadNew', steward_thread_continue: 'stewardShell.acts.name.threadContinue', steward_thread_rename: 'stewardShell.acts.name.threadRename',
+  steward_thread_workspace: 'stewardShell.acts.name.threadWorkspace', steward_thread_prioritize: 'stewardShell.acts.name.threadPrioritize', steward_thread_stop: 'stewardShell.acts.name.threadStop',
+  steward_thread_note: 'stewardShell.acts.name.threadNote', steward_thread_permission: 'stewardShell.acts.name.threadPermission', steward_quick_ask: 'stewardShell.acts.name.quickAsk',
+  steward_memory_write: 'stewardShell.acts.name.memoryWrite', steward_memory_veto: 'stewardShell.acts.name.memoryVeto', steward_config_set: 'stewardShell.acts.name.configSet', steward_skill_toggle: 'stewardShell.acts.name.skillToggle',
+  steward_schedule_create: 'stewardShell.acts.name.scheduleCreate', steward_schedule_pause: 'stewardShell.acts.name.schedulePause', steward_schedule_resume: 'stewardShell.acts.name.scheduleResume',
+  steward_schedule_run_now: 'stewardShell.acts.name.scheduleRunNow', steward_schedule_delete: 'stewardShell.acts.name.scheduleDelete',
+});
+const STEWARD_SWITCH_NAMES = Object.freeze({ schedulerEnabledV1: 'stewardShell.acts.switch.scheduler', stewardEnabledV1: 'stewardShell.acts.switch.steward', semanticRetrievalV1: 'stewardShell.acts.switch.semantic', bridgeExternalToolsToProvider: 'stewardShell.acts.switch.connectors' });
+const HAN = /\p{Script=Han}/u, speaksPage = (text, t) => !HAN.test(text) || HAN.test(t('stewardShell.chat.errNoReason'));
+// 改设置的按钮与确认清单：值是服务端遮过密钥的那一份（confirmRows，13o）。
+function settingActText(act, t) {
+  const rows = act && act.tool === 'steward_config_set' && Array.isArray(act.confirmRows) ? act.confirmRows : [];
+  if (!rows.length || speaksPage([act.label, ...(act.confirmItems || [])].join(' '), t)) return null;
+  const line = row => `${row.key} = ${row.value || t('settingsReceipt.unset')}`;
+  const plain = row => (typeof row.on === 'boolean' && STEWARD_SWITCH_NAMES[row.key] ? t(row.on ? 'stewardShell.acts.switchOn' : 'stewardShell.acts.switchOff', { name: t(STEWARD_SWITCH_NAMES[row.key]) }) : '');
+  const first = rows.find(row => row.main) || rows[0], more = rows.length > 1 ? t('stewardShell.acts.settingMore', { count: rows.length }) : '';
+  return { label: (plain(first) || t('stewardShell.acts.setting', { line: line(first) })) + more, items: rows.map(row => (plain(row) ? `${plain(row)} (${line(row)})` : line(row))) };
+}
+// 按【真会执行的那一件】起名：只有这两个工具的 args.action 是动作，别的工具里多出来的 action 不算。
+function actName(tool, args, t) {
+  const key = tool === 'steward_decide' || tool === 'steward_run_action' ? String(args?.action || '') : String(tool || '');
+  return Object.hasOwn(STEWARD_ACT_NAMES, key) ? t(STEWARD_ACT_NAMES[key]) : '';
+}
+// act.named = 字是服务端起的（13o／13p）。答题的按钮上得有那句答案本身：只写「回答」的两枚分不出来。
+function serverActText(act, t) {
+  const said = String((act && act.label) || '');
+  if (!act || !act.named || speaksPage(said, t)) return said;
+  if (act.answer) return clipped(t('stewardShell.acts.answerWith', { answer: act.answerShown || act.answer }), 48);
+  if (act.kind === 'open_thread') return t('stewardShell.acts.open');
+  if (act.kind === 'dismiss') return t('stewardShell.acts.dismiss');
+  return settingActText(act, t)?.label || actName(act.tool, act.args, t) || said;
+}
+const clipped = (text, max) => { const chars = [...text]; return chars.length > max ? chars.slice(0, max - 1).join('') + '…' : text; };
+// 回执行的名字。替用户放行危险命令的那一行要说清是哪一类、哪条线程（13q 的那句只有中文）。
+function serverReceiptText(row, t) {
+  const kinds = row.tool === 'steward_decide' && Array.isArray(row.result?.exemptDelegation?.categories) ? row.result.exemptDelegation.categories.map(one => stewardExemptCategoryLabel(one, t)) : [];
+  if (!kinds.length) return actName(row.tool, row.args, t);
+  const title = row.about || /线程「(.+)」$/.exec(String(row.label || ''))?.[1] || '';   // 老回执没有 about，标题写在那句话里
+  return t(title ? 'stewardShell.chat.delegatedFor' : 'stewardShell.chat.delegated', { kinds: kinds.join(', '), title });
+}
 // 117l D3（用户第四轮走查⑥「要能让用户连续发消息」）：管家在跑时用户还能接着说，第二句立刻上屏、
 // 标「排队中」、按序发。上限 5 条 —— 再多就不是「连着说两句」而是刷屏，超了在输入框旁如实说一句。
 export const STEWARD_SEND_QUEUE_MAX = 5;
@@ -1156,7 +1201,7 @@ export function createStewardConversation({
     if (!rows.length) return null;
     return { label: rows[0][0], items: [...(words.title ? [t('stewardShell.acts.permission.task', words)] : []), ...rows.map(row => row[1])] };
   }
-  const actLabel = act => { const own = permissionActText(act); return own ? own.label : String((act && act.label) || ''); };
+  const actLabel = act => { const own = permissionActText(act); return own ? own.label : serverActText(act, t); };
   function renderActs(row, acts, onSettled, shown = () => true) {
     const said = Array.isArray(acts) ? acts : [], list = said.filter(shown).slice(0, STEWARD_ACTS_MAX);
     if (!row || !list.length) return null;
@@ -1192,7 +1237,7 @@ export function createStewardConversation({
       actButtons.set(btn, { at: said.indexOf(original), choice: choices.get(original), need: act && act.need, stays: stays(act), dismiss: act?.kind === 'dismiss' });
       // 主动作只有一个（后端已归一过 primary；这里再守一道，防手工构造的 acts 出现第二个金色按钮）。
       if (act && act.primary === true && !primaryTaken) { btn.classList.add(STEWARD_PRIMARY_CLASS); primaryTaken = true; }
-      if (act && act.about) btn.title = act.about;
+      if (act && (act.answer || act.about)) btn.title = act.answer || act.about;   // 答案太长时按钮上只有一段，整句在这里和确认面板里
       actsRow.appendChild(btn);
     }
     box.appendChild(actsRow);
@@ -1252,7 +1297,7 @@ export function createStewardConversation({
     // 先置灰再问：面板开着的时候这一枚不该还能再按出第二张面板；取消后恢复可点（用户可以再想想）。
     if (btn) btn.disabled = true;
     // act.confirm === 'decide' 的（放行一步、替用户答一道题）一律先问，服务端没给明细也问。
-    const fields = decideFields(act), items = (act.confirmItems?.length && permissionActText(act)?.items) || act.confirmItems;
+    const fields = decideFields(act), items = (act.confirmItems?.length && (permissionActText(act) || settingActText(act, t))?.items) || act.confirmItems;
     if (act.confirm === 'decide' || (Array.isArray(items) && items.length)) {
       const agreed = await confirmDanger({ name: act.confirm !== 'decide' ? 'stewardActConfirm' : act.args?.action === 'answer' || act.tool === 'steward_thread_continue' ? 'stewardAnswerConfirm' : 'stewardDecideConfirm', fields, listItems: items });
       if (!agreed) { if (btn) btn.disabled = false; return; }
@@ -2193,12 +2238,12 @@ export function createStewardConversation({
     return receipts.length;
   }
 
-  // 117j copy-P1-1：一条 action 在 ※ 里该显示什么名字。后端标签 > 前端 i18n 表 > 工具 id。
+  // 117j copy-P1-1：一条 action 在 ※ 里该显示什么名字。后端标签（是页面的语言才用）> 前端 i18n 表 > 工具 id。
   function toolLabelOf(row) {
     const backend = String((row && row.label) || '').trim();
-    if (backend) return backend;
+    if (backend && speaksPage(backend, t)) return backend;
     const key = STEWARD_TOOL_LABEL_KEYS[String((row && row.tool) || '')];
-    return key ? String(t(key)) : String((row && row.tool) || '');
+    return backend && (permissionActText(row)?.label || serverReceiptText(row, t)) || (key ? String(t(key)) : backend || String((row && row.tool) || ''));
   }
 
   // ── §8.12 递话：Enter 直接递给线程，不经管家回合 ─────────────────────────────

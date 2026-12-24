@@ -80,8 +80,6 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 //      并把最老的一条挪进 read-frontend-css.PIN-HISTORY.md 末尾(这里只留最近三条)。
 //   同一波里只让一处改 CSS 的改动自己重钉;几刀都动 CSS 时由主会话在都落地之后统一重钉一次。
 // 更早的全部记录(第66波起,七百多行)见同目录 read-frontend-css.PIN-HISTORY.md。最近三条:
-// 3.2：views/settings.css 加「备份与恢复」的卡片、列表与忙时进度条，并让隐藏的旧加密面板真的不占位。
-// 将该层替回 release/3.1.0（a75f503a2）的样子，复现前值 e0a139fe…（算法自证已做）。
 // 3.2 一条线程：css/views/steward-drawer.css 加右栏的几页（.steward-drawer-pages / .steward-drawer-page），css/views/hyperlink.css 加 .hl-home（以前的文件夹、只能看）。其余规则未动。
 // 将这些层替回 4d3d4892e 复现前值 e0a139fe…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
 // 3.2 过程页：css/views/steward-drawer.css 加 .thread-transcript（工作台的消息行搬进窄栏），css/views/chat-shell.css 的 brief-fence 四条同时认它。其余规则未动。
@@ -103,7 +101,11 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 将这些层替回 claude/w33-live 的样子，复现前值 15c9b00f…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
 // 3.3 界面清扫并入（两边的前值 6350b436… 与 e620ef96…）：清扫的 13 层与上面的 7 层里有两层都改过（components/tool-pane.css、views/steward-settings.css），改的不是同一处，合到一起后统一重钉一次。
 // 把清扫的 13 层换成 929f1b858 的，复现 6350b436…；把上面的 7 层换成 b5dc1b8f6 的，复现 e620ef96…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
-const LEGACY_STYLES_SHA256 = '84554bef4fb3a2b51db3481e6bc7d8677b1544415b80f76c8f6ae7bb19c73278';
+// 3.3 窄左栏：layout.css 在 ≤980 时把展开着的任务的线程点摆出来（小一号、居中）。其余层未动。
+// 将该层替回 530acd21a 复现前值 058afc02…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
+// 3.3 窄左栏并入（两边的前值 84554bef… 与 b4197e43…）：layout.css 两边都改过，改的不是同一处，合到一起后重钉。
+// 把 layout.css 换成 d436f6763 的，复现 84554bef…；把此前改过的 16 层换成 024deaa85 的，复现 b4197e43…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
+const LEGACY_STYLES_SHA256 = 'f0f2ef6701f9fa5e90e1898e321dec1b769037b5e7ee5e72cd0495f4a65191eb';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));

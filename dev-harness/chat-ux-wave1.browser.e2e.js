@@ -286,7 +286,7 @@ async function main() {
         const files = new DataTransfer(); files.items.add(new File(['x'], 'a.txt', { type: 'text/plain' }));
         r.fileEnter = fire('dragenter', files).prevented;
         r.fileOver = fire('dragover', files).prevented;
-        r.hintAfterFile = !hint.classList.contains('hidden');
+        r.hintAfterFile = !hint.classList.contains('hidden') && /附件/.test(hint.textContent);
         fire('dragleave', files);
         r.hintAfterLeave = !hint.classList.contains('hidden');
         return r;

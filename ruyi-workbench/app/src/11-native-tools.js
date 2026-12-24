@@ -5234,7 +5234,7 @@ async function webFetch(args = {}, opts = {}) {
   if (!got.viaProxy) {
     const online = await probeAny(networkAnchors(await readConfig().catch(() => ({}))), 2000);
     if (online === false) hint = '当前疑似离线。' + '联网后重试,或先在线抓取一次以建立缓存';
-    else markNetworkOnline(); // the probe just succeeded → refresh the cap cache
+    else if (online === true) markNetworkOnline(); // the probe just succeeded → refresh the cap cache (null = nobody was asked, or too busy to tell)
   }
   return { ok: false, error: mapped.error, failClass: got.failClass || 'other', statusCode: got.statusCode, hint };
 }

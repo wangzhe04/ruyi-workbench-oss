@@ -202,7 +202,7 @@ const STEWARD_TOOL_LABELS = Object.freeze({
   steward_memory_write: '记下', steward_memory_veto: '别记',
   steward_thread_prioritize: '插到最前',
   steward_thread_stop: '暂停这条线程',                            // 117m-A4
-  steward_thread_note: '补一句',
+  steward_thread_note: '补一句', steward_quick_ask: '开线程去查',
   steward_config_set: '改设置', steward_skill_toggle: '改技能',   // 116-2e
   // 117z-E2b 提交①:这是行动流水与兜底用的总称;真正降级成按钮的只有 capabilities.desktop === true
   // 那一支,13o 的 stewardActLabel 按 args 把它写成「给它开桌面」(按钮上写用户要做的那件事,§8.4)。
@@ -210,6 +210,14 @@ const STEWARD_TOOL_LABELS = Object.freeze({
   // 124 走查:降级按钮与 ※ 脚注上写用户要做的那件事,不吐 steward_schedule_* 这些内部 id。
   steward_schedule_create: '排上', steward_schedule_pause: '先停一停', steward_schedule_resume: '继续排',
   steward_schedule_run_now: '现在就跑一次', steward_schedule_delete: '删掉这条定时',
+});
+// 英文那句「没办成的有这几件」用(13p stewardFailedActionNote);按钮与回执由页面自己按工具起英文名。
+const STEWARD_TOOL_LABELS_EN = Object.freeze({
+  steward_thread_new: 'open a thread', steward_thread_continue: 'carry on', steward_thread_rename: 'rename it', steward_thread_workspace: 'change its folder',
+  steward_memory_write: 'remember it', steward_memory_veto: 'not remember it', steward_thread_prioritize: 'move it to the front', steward_thread_stop: 'pause this thread',
+  steward_thread_note: 'add a word', steward_quick_ask: 'look it up in a thread', steward_config_set: 'change a setting', steward_skill_toggle: 'change the skills', steward_thread_permission: 'change its permission',
+  steward_schedule_create: 'schedule it', steward_schedule_pause: 'pause the scheduled task', steward_schedule_resume: 'resume the scheduled task', steward_schedule_run_now: 'run it now', steward_schedule_delete: 'delete the scheduled task',
+  steward_decide: 'answer the pending request', steward_run_action: 'act on the crew run',
 });
 
 // ────────────────────────────────────────────────────────────────────────────

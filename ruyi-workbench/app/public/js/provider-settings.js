@@ -123,20 +123,25 @@ export function formerBotsEntry(bots) {
   return { text: parts.join(' '), next: t('startNotice.formerBotsNext') };
 }
 function rememberFormerBots(bots) { if (bots) try { localStorage.setItem(FORMER_BOTS_READ, '1'); } catch { /* said again next time */ } }
-// 从文件夹导入。同一个 id 已经有了：先把新旧两条命令摆出来问，点了头才换；回 null = 不换。问的这会儿哪一份变了，服务端会再问一次。
-async function importMcpFolder(folder, confirmed) {
-  try { return await api('/api/mcp/import-folder', { method: 'POST', body: JSON.stringify({ path: folder, ...(confirmed ? { confirm: confirmed } : {}) }) }); }
+// 上一次没启动起来时的第二句:怎么办。文件里那句(13 startErrorNextText)只有中文,而且说的是「再启动一次」,看到这条时已经启动好了。
+const START_NOTICE_NEXT = Object.freeze({ 'port-unavailable': 'startNotice.next.portUnavailable', 'data-dir-unwritable': 'startNotice.next.dataDirUnwritable', 'startup-failed': 'startNotice.next.startupFailed' });
+// 导入一个连接器（从文件夹、从缺清单那张卡）。同一个 id 已经有了：先把新旧两条命令摆出来问，点了头才换；回 null = 不换。问的这会儿哪一份变了，服务端会再问一次。
+// send(点头的那一份, 它的 id)：第一次两个都是空。
+async function importMcpAsked(send, confirmed = '', id = '') {
+  try { return await send(confirmed, id); }
   catch (error) {
     const { code, params: was } = apiErrorInfo(error);
     if (code !== 'mcp.id_exists') throw error;
     const plain = text => visibleText(String(text).replace(/[\r\n\u0085\u2028\u2029]+/g, ' ⏎ '));   // 清单里的换行不能装成下一行字
     const line = one => plain(one.command) + (one.folder ? '\n' + t('mcp.replace.folder', { p1: plain(one.folder) }) : '');
     const names = (key, list) => (list.length ? t(key, { p1: list.slice(0, 20).map(plain).join(t('common.listSeparator')) + (list.length > 20 ? ' …[+' + (list.length - 20) + ']' : '') }) : '');
-    const ask = [t('mcp.replace.question', { p1: plain(was.label), p2: plain(was.id) }), ...(was.sameStart ? [t('mcp.replace.sameStart') + '\n' + line(was.next)] : [t('mcp.replace.now') + '\n' + line(was.now), t('mcp.replace.next') + '\n' + line(was.next)]),
-      names('mcp.replace.goes', was.goes), names('mcp.replace.sets', was.sets), names('mcp.replace.lost', was.lost), t('mcp.replace.keeps')].filter(Boolean).join('\n\n');
-    return confirm(ask) ? importMcpFolder(folder, was.confirm) : null;
+    const ask = [t('mcp.replace.question', { p1: plain(was.label), p2: plain(was.id) }), ...(was.sameStart ? [t('mcp.replace.sameStart') + '\n' + line(was.now)] : [t('mcp.replace.now') + '\n' + line(was.now), t('mcp.replace.next') + '\n' + line(was.next)]),
+      ...(was.steers?.length ? [t('mcp.replace.steers') + '\n' + was.steers.slice(0, 8).map(plain).join('\n') + (was.steers.length > 8 ? '\n…[+' + (was.steers.length - 8) + ']' : '')] : []), names('mcp.replace.goes', was.goes), names('mcp.replace.sets', was.sets), names('mcp.replace.lost', was.lost), t('mcp.replace.keeps')].filter(Boolean).join('\n\n');
+    return confirm(ask) ? importMcpAsked(send, was.confirm, was.id) : null;
   }
 }
+const importMcpFolder = folder => importMcpAsked(confirmed => api('/api/mcp/import-folder', { method: 'POST', body: JSON.stringify({ path: folder, ...(confirmed ? { confirm: confirmed } : {}) }) }));
+const importMcpServer = server => importMcpAsked((confirmed, id) => api('/api/mcp/import-config/apply', { method: 'POST', body: JSON.stringify({ servers: [server], ...(confirmed ? { confirm: { [id]: confirmed } } : {}) }) }));
 export function createProviderSettingsDomain({
   visibleThreadId = () => String(state.currentSession?.id || ''),
   apiErrText = error => String(error && error.message || error || ''),
@@ -608,7 +613,7 @@ function startNoticeEntries() {
   if (failure && typeof failure === 'object' && failure.kind) {
     const key = failure.kind === 'data-place' ? START_NOTICE_DATA[failure.notice] : START_NOTICE_ERROR_KEYS[failure.kind];
     // 未知 kind(旧版本写的文件/手工改过)时退回服务端写在文件里的那句话 -- 它本来就是给用户看的人话。
-    out.push({ text: key ? t(key, { path: String(failure.path || '') }) : String(failure.message || ''), next: String(failure.next || '') });
+    out.push({ text: key ? t(key, { path: String(failure.path || '') }) : String(failure.message || ''), next: START_NOTICE_NEXT[failure.kind] ? t(START_NOTICE_NEXT[failure.kind]) : String(failure.next || '') });
   }
   return out.concat(formerBotsEntry(notice.formerBots) || []).filter(entry => entry.text);
 }
@@ -2835,9 +2840,9 @@ function showMcpTemplateModal(reason, template, folder) {
     };
     applyBtn.disabled = true;
     try {
-      const r = await api('/api/mcp/import-config/apply', { method: 'POST', body: JSON.stringify({ servers: [server] }) });
-      if (r && r.ok) {
-        toast(t('mcp.apply.done', { id }), 'ok');
+      const r = await importMcpServer(server); if (!r) return;   // 不换：卡片留着，可以改个标识再来
+      if (r.ok) {
+        toast(t('mcp.apply.done', { id }), 'ok'); tellMcpRest({ claudeKeeps: r.claudeKeeps?.[id] }, id);
         m.close();
         await refreshStatus(); // 重拉 config -> fillSettings 重新渲染集成 / MCP 列表
         try { await refreshMcpOps(false); } catch { /* 128f-⑫（审计 D）：「MCP 运维」那张表读的是自己那份缓存，不跟 config 走 */ }
@@ -3006,7 +3011,7 @@ function insertTemplate(text) { const ta = $('promptInput'); ta.value = text; au
     refreshModels,
     refreshStatus,
     renderProviders,
-    renderStatusLine,
+    renderStatusLine, renderStartNotice,
     saveConfigPartial,
     saveSettings,
     saveTemplates,   // 设置页「技能与模板」改名/删除模板写回 wcw.templates 走这一个口

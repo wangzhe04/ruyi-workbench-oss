@@ -299,6 +299,15 @@ export function toast(msg, kind = '', action = null) {
   $('toastTray').appendChild(t);
   setTimeout(() => { t.style.opacity = '0'; setTimeout(() => t.remove(), 250); }, action ? 9000 : toastDurationMs(msg, kind));
 }
+// 窄窗口（≤980）里左栏的搜索框不在屏上：从 Ctrl+K「在所有线程里找」留下的词看不见，自己放掉，不然左栏一直少着线程。
+// 框看得见时不动它。回 true = 放掉了（框的 input 事件会把左栏重画）。
+export const railIsNarrow = () => { const box = $('sessionSearch'); return Boolean(box) && !box.getClientRects().length; };
+export function hiddenRailSearch() { return railIsNarrow() && $('sessionSearch').value ? $('sessionSearch') : null; }
+export function dropHiddenSearch() {
+  const box = hiddenRailSearch();
+  if (box) { box.value = ''; box.dispatchEvent(new Event('input', { bubbles: true })); }
+  return Boolean(box);
+}
 // 撤销拿走的内容可能是用户自己写的,服务端先留了一份(02 journalKeepUndone):说清楚在哪个文件夹。
 export function toastKeptCopies(reverted) {
   const kept = (Array.isArray(reverted) ? reverted : []).map(row => row?.keptCopy).find(Boolean);

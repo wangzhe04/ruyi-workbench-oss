@@ -1733,7 +1733,7 @@ export function createChatStreamRuntime(deps = {}) {
           maybeScrollToBottom();
         } else if (evt.aborted) appendStoppedNote(main, live);
         // v2.7.2: 每轮对话结束自动刷新工具面板(已打开页签;files/artifacts/changes/audit/usage/agent-runs)。
-        refreshToolPane();
+        refreshToolPane(true);
         break;
       case 'usage':
         if (live) live.pendingUsage = evt; else main.appendChild(usageLine(evt));

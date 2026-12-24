@@ -14,16 +14,19 @@ const voices = Array.from({ length: 45 }, (_, i) => {
   return { ref: `rlink:${run}:0`, run, jobId: 'job' + (i + 1), digest: hex(i + 100, 64), sha256: hex(i + 200, 64), operation: 'voice_generate', profile: 'voice', state: 'done',
     role: 'master', kind: 'data', type: 'audio.speech', name: `Line ${i + 1}.`, bytes: 1000, durationMs: 1500, updated: 1766500000000 + i * 60000, checks: [] };
 }).reverse();
+// One job of the same component with 45 files.
+const batch = hex(900, 32);
+const lines = Array.from({ length: 45 }, (_, i) => ({ ...voices[0], ref: `rlink:${batch}:${i}`, run: batch, sha256: hex(i + 300, 64), name: `Sentence ${i + 1}.`, updated: 1766400000000 }));
 const asked = [], answers = {
   modules: () => ({ homes: [], modules: [{ id: 'voice', name: 'Voice', bundled: true, source: 'declared', available: true, halves: ['files', 'tasks'], files: 45, errors: [] },
     { id: 'motion', available: true, halves: ['files', 'tasks'], errors: [] }] }),
   library({ profile, query, run, offset = 0, limit = 20 }) {
-    const found = profile === 'voice' ? voices.filter(row => (!query || row.name.includes(query)) && (!run || row.run === run)) : [];
+    const found = profile === 'voice' ? [...voices, ...(run === batch ? lines : [])].filter(row => (!query || row.name.includes(query)) && (!run || row.run === run)) : [];
     return { items: found.slice(offset, offset + limit), total: found.length, editAllowed: true };
   },
   list: ({ offset = 0 }) => ({ items: voices.slice(offset, offset + 20), total: 45 }),
-  inspect({ run }) { const row = voices.find(voice => voice.run === run); return { receipt: { ...row, artifacts: [row] } }; },
-  compare: ({ ref, otherRef }) => ({ candidates: [ref, otherRef].map(one => voices.find(voice => voice.ref === one)) }),
+  inspect({ run }) { const row = [...voices, ...lines].find(voice => voice.run === run); return { receipt: { ...row, artifacts: [row] } }; },
+  compare: ({ ref, otherRef }) => ({ candidates: [ref, otherRef].map(one => [...voices, ...lines].find(voice => voice.ref === one)) }),
   tracks: () => ({ tracks: [], total: 0 }),
 };
 const page = openPage({ api: (url, { body }) => {
@@ -98,6 +101,22 @@ test('"Open in the library" opens the file of the record, also behind 40 newer o
   assert.equal(page.button(t('hl.allClips'), form), null, 'a voice is not a motion');
   page.button(t('hl.clear'), form).click();
   await until(() => document.querySelectorAll('.hl-entry').length === 20);
+});
+test('"Use A" opens A in a job that holds more files than one page', async () => {
+  frame = openWindow({ run: batch, history: true });
+  (await until(() => page.button(t('hl.file.openShelf')))).click();
+  await until(open);
+  const said = text => open().includes(text), turn = async (to, text) => { page.button(t(to)).click(); await until(() => said(text)); };
+  assert.ok(said('Sentence 1.'), open());
+  await turn('hl.nextPage', 'Sentence 21.');
+  document.querySelectorAll('.hl-entry')[4].click(); await until(() => said('Sentence 25.'));
+  page.button(t('hl.pin')).click();
+  await turn('hl.nextPage', 'Sentence 41.');
+  page.button(t('hl.compare')).click();
+  (await until(() => document.querySelector('[data-choice=A]'))).click();
+  await until(() => said('Sentence 25.'));
+  assert.equal(document.querySelectorAll('.hl-entry').length, 20, 'on its own page');
+  await turn('hl.prevPage', 'Sentence 1.');
 });
 test('"Use A" opens A, also when A is on another page than the file that is open', async () => {
   frame = openWindow({ run: voices[0].run, history: true });

@@ -8,16 +8,16 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { install, make, markup, tick } = require('../lib/page-dom');
-const PUBLIC = path.resolve(__dirname, '../../ruyi-workbench/app/public');
+const { install, make, markup, tick, PUBLIC } = require('../lib/page-dom');
 const load = name => import(pathToFileURL(path.join(PUBLIC, 'js', name)).href);
-const zh = JSON.parse(fs.readFileSync(path.join(PUBLIC, 'locales/zh-CN.json'), 'utf8'));
+const texts = Object.fromEntries(['zh-CN', 'en-US'].map(name => [name, JSON.parse(fs.readFileSync(path.join(PUBLIC, 'locales', name + '.json'), 'utf8'))]));
+let zh = texts['zh-CN'];
 const t = (key, params = {}) => String(zh[key] ?? `[${key}]`).replace(/\{\{(\w+)\}\}/g, (_, name) => params[name] ?? '');
 const index = fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8');
 const group = index.slice(index.indexOf('<section class="steward-settings-group" id="cfgStewardGroupSchedule"'));
 const SCHEDULE = group.slice(0, group.indexOf('</section>') + '</section>'.length);
 const $ = id => document.getElementById(id), form = name => $('cfgStewardSchedule' + name);
-const refused = (code, message = code) => Object.assign(new Error(JSON.stringify({ ok: false, error: { code, message, params: {} } })), { status: 409 });
+const refused = (code, message = code, params = {}) => Object.assign(new Error(JSON.stringify({ ok: false, error: { code, message, params } })), { status: 409 });
 const TASK = { id: 'task_1', title: 'Weekly report', schedule: { kind: 'weekly', at: '18:30', days: [6], tz: 'local' }, payload: { kind: 'prompt', text: 'Write the report' },
   target: { mode: 'existing-session', sessionId: 'sess_old' }, autonomy: { permissionMode: 'auto' }, policy: { onMissed: 'skip', graceMinutes: 5 }, state: {}, nextRunAt: '2026-12-26T10:30:00.000Z' };
 
@@ -69,6 +69,40 @@ test('a new task starts empty after another one was edited or created', async ()
   assert.deepEqual(created.target, { mode: 'new-session' });
   await openNew();
   assert.deepEqual(values(), empty, 'after one was created');
+});
+
+test('what is not filled in is named before anything is sent, a wrong cron line and a time that has passed too', async () => {
+  const said = () => form('FormError').textContent, need = name => t('settings.steward.schedule.form.failed', { reason: t('settings.steward.schedule.form.needs.' + name) });
+  try {
+    for (const name of ['zh-CN', 'en-US']) {
+      zh = texts[name];
+      await openNew(); page.calls.length = 0;
+      const tryIt = async expected => { await submit(); assert.equal(said(), expected); assert.doesNotMatch(said(), /required|title |schedule\.|\[/); };
+      form('Title').value = ''; form('Text').value = ''; await tryIt(need('title'));
+      form('Title').value = 'Report'; form('Kind').value = 'once'; form('Date').value = ''; await tryIt(need('date')); form('Date').value = '20261-01-01'; await tryIt(need('date'));
+      form('Kind').value = 'weekly'; for (const day of form('DaysBlock').querySelectorAll('input')) day.checked = false; await tryIt(need('days'));
+      form('Kind').value = 'monthly'; form('Dom').value = '45'; await tryIt(need('dayOfMonth')); form('Dom').value = ''; await tryIt(need('dayOfMonth'));
+      form('Kind').value = 'daily'; form('At').value = ''; await tryIt(need('at'));
+      form('At').value = '09:00'; await tryIt(need('text'));
+      form('Text').value = 'Write it'; form('PayloadKind').value = 'prompt'; form('Target').value = 'existing-session'; form('SessionId').selectedIndex = -1; await tryIt(need('thread'));
+      form('Target').value = 'new-session'; page.answers['/api/scheduler/tasks/preview'] = () => ({ ok: true, times: [], timezone: 'local' });
+      form('PreviewBtn').click(); await tick();
+      assert.deepEqual(page.calls.map(([, url]) => url), ['/api/scheduler/tasks/preview'], 'only what is complete is sent');
+      const failed = key => t('settings.steward.schedule.form.failed', { reason: t(key) });
+      page.answers['/api/scheduler/tasks'] = () => { throw refused('scheduler.invalid_cron', 'cron field out of range'); };
+      form('Kind').value = 'cron'; form('Cron').value = '99 9 * * *'; await tryIt(failed('settings.steward.schedule.form.cronInvalid'));
+      page.answers['/api/scheduler/tasks'] = () => { throw refused('scheduler.already_past', 'in the past'); };
+      form('Kind').value = 'once'; form('Date').value = '2020-01-01'; await tryIt(failed('settings.steward.schedule.form.past'));
+      page.answers['/api/scheduler/tasks'] = () => { throw refused('scheduler.capacity_exceeded', 'at most 200 scheduler tasks', { max: 200 }); };
+      await tryIt(failed('error.code.schedulerCapacityExceeded'));
+      form('CancelBtn').click();
+    }
+  } finally { zh = texts['zh-CN']; }
+});
+
+test('the day offered for a new task is the tomorrow of this computer', async () => {
+  const real = Date.now; Date.now = () => Date.parse('2026-12-24T23:30:00.000Z');   // 25 December, 07:30 in Shanghai
+  try { await openNew(); assert.equal(form('Date').value, '2026-12-26'); } finally { Date.now = real; }
 });
 
 test('a new task that was begun and put aside is still there', async () => {

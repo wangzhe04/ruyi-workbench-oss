@@ -466,7 +466,7 @@ html:has(#appFrame), body:has(> #appFrame) { overflow: clip; overscroll-behavior
   .task-rail .rail-origin,
   .task-rail .rail-chev,
   .task-rail .rail-task-count,
-  .task-rail .rail-threads,
+  .task-rail .rail-threads:not(.is-open),
   .task-rail .steward-board-sub,
   .task-rail .steward-board-meta,
   .task-rail .steward-board-pill,
@@ -511,6 +511,9 @@ html:has(#appFrame), body:has(> #appFrame) { overflow: clip; overscroll-behavior
      修前也还在（一行两颗同色点＋一枚省略号）。「⋯」在 steward-board.css 里按 hover／focus-within／
      is-actions-open 放出来（0,4,0 且后加载），这里要 0,5,0 才压得住。 */
   .task-rail .steward-tcard-dot { display: none; }
+  /* 展开着的任务：它的几条线程各一颗小点，排在任务那颗下面，一样居中。 */
+  .task-rail .rail-threads .steward-board-thread { padding-inline-start: var(--sp-3); }
+  .task-rail .rail-threads .steward-board-thread-head::after { width: 6px; height: 6px; }
   .task-rail .rail-list .steward-board-thread .steward-board-more.icon-btn { display: none; }
   /* 色点＝任务（色号由 data-thread-hue 那一张登记表发，见 steward-conversation.css 的
      --thread-color —— 这一档也不新造第二种颜色）。 */

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-24T17:19:12.454Z",
+  "generatedAt": "2026-12-24T19:29:11.374Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -1395,6 +1395,7 @@
         "dev-harness\\provider-protocol-display.browser.e2e.js",
         "dev-harness\\service-match.browser.e2e.js",
         "dev-harness\\thread-two-views.browser.e2e.js",
+        "dev-harness\\unit\\page-words.test.js",
         "dev-harness\\unit\\work-data-setup.test.js"
       ]
     },
@@ -1990,6 +1991,7 @@
         "dev-harness\\unit\\http-input-hardening.test.js",
         "dev-harness\\unit\\memory-cli-relay.test.js",
         "dev-harness\\unit\\memory-scope-fixes.test.js",
+        "dev-harness\\unit\\page-words.test.js",
         "dev-harness\\unit\\storage-read-refusal.test.js",
         "dev-harness\\unit\\work-data-setup.test.js",
         "dev-harness\\workbench-memory.e2e.js"
@@ -2157,6 +2159,7 @@
         "dev-harness\\unit\\http-input-hardening.test.js",
         "dev-harness\\unit\\memory-cli-relay.test.js",
         "dev-harness\\unit\\memory-scope-fixes.test.js",
+        "dev-harness\\unit\\page-words.test.js",
         "dev-harness\\unit\\storage-read-refusal.test.js",
         "dev-harness\\unit\\work-data-setup.test.js",
         "dev-harness\\workbench-memory.e2e.js"
@@ -2678,6 +2681,7 @@
         "dev-harness\\unit\\frontend-failure-paths.test.js",
         "dev-harness\\unit\\monthly-budget-currency.test.js",
         "dev-harness\\unit\\steward-model-menu.test.js",
+        "dev-harness\\unit\\tool-pane-kept.test.js",
         "dev-harness\\usage-claude-cached.e2e.js",
         "dev-harness\\usage-dashboard.e2e.js",
         "dev-harness\\usage-ledger.e2e.js",
@@ -2734,6 +2738,7 @@
         "dev-harness\\subagent.e2e.js",
         "dev-harness\\tools-v3.e2e.js",
         "dev-harness\\turn-summary-collapse.browser.e2e.js",
+        "dev-harness\\unit\\tool-pane-kept.test.js",
         "dev-harness\\unit\\undo-promise-truth.test.js"
       ]
     },
@@ -2769,7 +2774,8 @@
         "dev-harness\\changes-diff.e2e.js",
         "dev-harness\\checkpoint-reviewed-restore.browser.e2e.js",
         "dev-harness\\frontend-domains.static.e2e.js",
-        "dev-harness\\i18n.e2e.js"
+        "dev-harness\\i18n.e2e.js",
+        "dev-harness\\unit\\tool-pane-kept.test.js"
       ]
     },
     {
@@ -2849,6 +2855,7 @@
         "dev-harness\\meta-guard.e2e.js",
         "dev-harness\\tool-image-inline.static.e2e.js",
         "dev-harness\\unit\\rlink-preview-acceptance.test.js",
+        "dev-harness\\unit\\tool-pane-kept.test.js",
         "dev-harness\\voice-hyperlink.e2e.js",
         "dev-harness\\workbench-memory.e2e.js"
       ]
@@ -2898,7 +2905,8 @@
         "dev-harness\\frontend-domains.static.e2e.js",
         "dev-harness\\meta-guard.e2e.js",
         "dev-harness\\session-search.e2e.js",
-        "dev-harness\\unit\\activity-and-storage-page.test.js"
+        "dev-harness\\unit\\activity-and-storage-page.test.js",
+        "dev-harness\\unit\\tool-pane-kept.test.js"
       ]
     },
     {
@@ -3345,6 +3353,7 @@
         "dev-harness\\unit\\internal-mcp-relay.test.js",
         "dev-harness\\unit\\memory-cli-relay.test.js",
         "dev-harness\\unit\\release-audit-w4-gates.test.js",
+        "dev-harness\\unit\\tool-pane-kept.test.js",
         "dev-harness\\workbench-self-status.e2e.js"
       ]
     },
@@ -4000,9 +4009,9 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\action-feedback.static.e2e.js",
-        "dev-harness\\copy-path-guard.static.e2e.js",
         "dev-harness\\mcp-import-config.e2e.js",
-        "dev-harness\\mcp-import-origin.e2e.js"
+        "dev-harness\\mcp-import-origin.e2e.js",
+        "dev-harness\\unit\\provider-settings-page.test.js"
       ]
     },
     {
@@ -4019,6 +4028,7 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\config-mutate-mcp-parity.e2e.js",
+        "dev-harness\\mcp-import-config.e2e.js",
         "dev-harness\\mcp-ops-closure.e2e.js",
         "dev-harness\\mcp-ops-gui.static.e2e.js",
         "dev-harness\\repo-hygiene.e2e.js",
@@ -4076,6 +4086,7 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\config-mutate-mcp-parity.e2e.js",
+        "dev-harness\\mcp-import-config.e2e.js",
         "dev-harness\\mcp-ops-closure.e2e.js",
         "dev-harness\\mcp-ops-gui.static.e2e.js",
         "dev-harness\\repo-hygiene.e2e.js",
@@ -5042,6 +5053,7 @@
         "dev-harness\\unit\\surface-hardening-w2.test.js",
         "dev-harness\\unit\\thread-list-actions.test.js",
         "dev-harness\\unit\\thread-one-entry.test.js",
+        "dev-harness\\unit\\tool-pane-kept.test.js",
         "dev-harness\\unit\\work-data-encrypted-browser.test.js",
         "dev-harness\\unit\\work-data-setup.test.js",
         "dev-harness\\usage-claude-cached.e2e.js",
@@ -5418,6 +5430,7 @@
         "dev-harness\\unit\\surface-hardening-w2.test.js",
         "dev-harness\\unit\\thread-list-actions.test.js",
         "dev-harness\\unit\\thread-one-entry.test.js",
+        "dev-harness\\unit\\tool-pane-kept.test.js",
         "dev-harness\\unit\\work-data-encrypted-browser.test.js",
         "dev-harness\\unit\\work-data-setup.test.js",
         "dev-harness\\usage-claude-cached.e2e.js",
@@ -5708,6 +5721,7 @@
         "dev-harness\\unit\\steward-column-kept.test.js",
         "dev-harness\\unit\\steward-talk-kept.test.js",
         "dev-harness\\unit\\thread-list-actions.test.js",
+        "dev-harness\\unit\\tool-pane-kept.test.js",
         "dev-harness\\unit\\work-data-encrypted-browser.test.js",
         "dev-harness\\unit\\work-data-setup.test.js",
         "dev-harness\\usage-ledger.e2e.js",
@@ -6225,6 +6239,7 @@
         "dev-harness\\thread-say.browser.e2e.js",
         "dev-harness\\thread-say.e2e.js",
         "dev-harness\\unit\\frontend-failure-paths.test.js",
+        "dev-harness\\unit\\steward-column-kept.test.js",
         "dev-harness\\unit\\steward-quick-replies.test.js",
         "dev-harness\\voice-permission.browser.e2e.js",
         "dev-harness\\walkthrough-round1.browser.e2e.js",
@@ -7207,7 +7222,8 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\scheduled-playbooks.e2e.js",
-        "dev-harness\\unit\\scheduler-tasks-work-data.test.js"
+        "dev-harness\\unit\\scheduler-tasks-work-data.test.js",
+        "dev-harness\\unit\\steward-settings-kept.test.js"
       ]
     },
     {
@@ -7313,7 +7329,8 @@
         "dev-harness\\unit\\scheduler-enable-and-run-now.test.js",
         "dev-harness\\unit\\scheduler-persist.test.js",
         "dev-harness\\unit\\scheduler-review-fixes.test.js",
-        "dev-harness\\unit\\scheduler-tasks-work-data.test.js"
+        "dev-harness\\unit\\scheduler-tasks-work-data.test.js",
+        "dev-harness\\unit\\steward-settings-kept.test.js"
       ]
     },
     {
@@ -7343,7 +7360,8 @@
         "dev-harness\\unit\\scheduler-enable-and-run-now.test.js",
         "dev-harness\\unit\\scheduler-persist.test.js",
         "dev-harness\\unit\\scheduler-review-fixes.test.js",
-        "dev-harness\\unit\\scheduler-tasks-work-data.test.js"
+        "dev-harness\\unit\\scheduler-tasks-work-data.test.js",
+        "dev-harness\\unit\\steward-settings-kept.test.js"
       ]
     },
     {
@@ -7373,7 +7391,8 @@
         "dev-harness\\unit\\scheduler-enable-and-run-now.test.js",
         "dev-harness\\unit\\scheduler-persist.test.js",
         "dev-harness\\unit\\scheduler-review-fixes.test.js",
-        "dev-harness\\unit\\scheduler-tasks-work-data.test.js"
+        "dev-harness\\unit\\scheduler-tasks-work-data.test.js",
+        "dev-harness\\unit\\steward-settings-kept.test.js"
       ]
     },
     {
@@ -7403,7 +7422,8 @@
         "dev-harness\\unit\\scheduler-enable-and-run-now.test.js",
         "dev-harness\\unit\\scheduler-persist.test.js",
         "dev-harness\\unit\\scheduler-review-fixes.test.js",
-        "dev-harness\\unit\\scheduler-tasks-work-data.test.js"
+        "dev-harness\\unit\\scheduler-tasks-work-data.test.js",
+        "dev-harness\\unit\\steward-settings-kept.test.js"
       ]
     }
   ],

@@ -149,7 +149,7 @@ const placeholders = value => [...String(value).matchAll(/{{\s*([\w.-]+)\s*}}/g)
     'skills.group.playbooks': 'Playbooks',
     'skills.playbook.pickerError': 'Folder picker error: {{reason}}',
     'skills.playbook.pickerUnavailable': 'Could not open the folder picker: {{reason}}',
-    'playbook.create.modalTitle': 'Save as playbook',
+    'playbook.create.modalTitle': 'Save as one-click task',
     'onboarding.title': 'Welcome to Ruyi Workbench',
   };
   for (const [key, value] of Object.entries(englishDynamicUi)) {

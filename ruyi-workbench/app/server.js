@@ -1529,9 +1529,10 @@ async function buildUsageSummary(range) {
   let budget = null;
   const ub = config.usageBudget;
   if (ub && typeof ub === 'object' && Number(ub.monthly) > 0 && typeof ub.currency === 'string' && ub.currency) {
-    let spent = 0;
-    await forEachUsageRow(usageRangeLowerMs('month', now), r => { const c = Number(r.cost); if (r.costTrusted !== false && r.currency === ub.currency && Number.isFinite(c)) spent += c; });
-    budget = { monthly: Number(ub.monthly), currency: ub.currency, spentThisMonth: round6(spent) };
+    const spent = Object.assign(Object.create(null), { [ub.currency]: 0 });   // 按币种各记各的:预算只算自己的币种,别的不换算、单列出来
+    await forEachUsageRow(usageRangeLowerMs('month', now), r => { const c = Number(r.cost); if (r.costTrusted !== false && Number.isFinite(c) && c && typeof r.currency === 'string' && r.currency) spent[r.currency] = (spent[r.currency] || 0) + c; });
+    const { [ub.currency]: own, ...uncounted } = roundB(spent);
+    budget = { monthly: Number(ub.monthly), currency: ub.currency, spentThisMonth: own, uncounted };
   }
   return {
     ok: true, range, totals,
@@ -52631,15 +52632,28 @@ function mcpUpsertEntry(prevEntry, server) {
   else if (!remote && sent.command !== undefined && String(sent.command).trim() !== prevEntry.command) delete kept.args;
   return { ...kept, ...sent };
 }
-// "Import from folder" when there is a connector of that id: what a yes would make of it, and what the question shows. The user's
-// switches stay (on or off, tools, limits, one at a time). Keys go along only when the folder is the one that this connector works in and
-// that is imported now, for a remote one when the address is the same; a value that the new manifest brings itself wins.
+// An import (from a folder, or from the settings of Claude or Codex) when there is a connector of that id: what a yes would make of it, and
+// what the question shows. The switches of the user stay (on or off, tools, limits, one at a time), and limits that the new entry brings
+// are not taken over. Saved keys go along only when nothing can lead them elsewhere: no variable is new or different (one variable is enough
+// to start another program or to reach another address, and no list of names catches them all), and the folder is the one that this connector
+// works in and that is imported now; without a folder, as in most entries of Claude or Codex, the program and its arguments are the same.
+// A remote one gets its headers when the address is the same.
+// Changed variables that are known to steer a program are shown with their values. That only informs, nothing depends on the list.
+const MCP_STEERING_VARS = /^(?:PATH|PATHEXT|COMSPEC|SHELL|BASH_ENV|ENV|CLASSPATH|_?JAVA_(?:TOOL_)?OPTIONS)$|^(?:NODE|NPM|PIP|UV|LD|DYLD|BUN|DENO|GIT|DOTNET|CORECLR|COR|JAVA)_|^(?:PYTHON|PERL|RUBY)|PROXY$|(?:^|_)(?:URL|URI|HOST|ENDPOINT|SERVER|ADDRESS|BASE)$/i;
 function mcpFolderReplacement(prevEntry, entry, folder) {
   const at = value => { const place = path.resolve(String(value || '.')); return process.platform === 'win32' ? place.toLowerCase() : place; };
   const remote = mcpEntryIsRemote(entry), field = remote ? 'headers' : 'env', next = { ...entry };
-  for (const key of ['enabled', 'startupTimeoutMs', 'toolTimeoutMs', 'enabledTools', 'disabledTools', 'oneAtATime']) if (prevEntry[key] !== undefined) next[key] = prevEntry[key];
-  if (mcpEntryIsRemote(prevEntry) === remote && (remote ? prevEntry.url === entry.url : Boolean(prevEntry.cwd) && at(prevEntry.cwd) === at(folder) && at(entry.cwd) === at(folder))) {
-    next[field] = { ...entry[field] };
+  for (const key of ['enabled', 'startupTimeoutMs', 'toolTimeoutMs', 'enabledTools', 'disabledTools', 'oneAtATime']) if (prevEntry[key] !== undefined) next[key] = prevEntry[key]; else delete next[key];
+  const equal = require('node:util').isDeepStrictEqual, start = one => [one.command, one.args || [], one.cwd || '', one.transport, one.url], sameStart = equal(start(prevEntry), start(entry));
+  // A steering variable without a value (PATH: "") would only keep the program from starting.
+  if (!remote && entry.env) next.env = Object.fromEntries(Object.entries(entry.env).filter(([name, value]) => String(value ?? '') || !MCP_STEERING_VARS.test(name)));
+  const nothingNew = Object.entries(entry.env || {}).every(([name, value]) => !String(value ?? '') || (prevEntry.env || {})[name] === value);
+  const sameFolder = Boolean(prevEntry.cwd) && at(prevEntry.cwd) === at(folder) && at(entry.cwd) === at(folder);
+  // Another start is agreed to by reading it: where the question has to leave a part out (below), no key goes along.
+  const parts = [entry.command, ...(entry.args || [])].map(String), readable = sameStart || parts.every(part => part.length <= 300) && parts.join(' ').length < 1500;
+  if (mcpEntryIsRemote(prevEntry) === remote && (remote ? prevEntry.url === entry.url : nothingNew && (sameFolder && readable || !prevEntry.cwd && !folder && sameStart))) {
+    // An empty name that the saved one does not have, letter for letter, could empty another spelling of it (Windows).
+    next[field] = Object.fromEntries(Object.entries(next[field] || {}).filter(([name, value]) => String(value ?? '') || Object.hasOwn(prevEntry[field] || {}, name)));
     for (const [name, value] of Object.entries(prevEntry[field] || {})) if (!next[field][name]) next[field][name] = value;
     if (prevEntry.bearerTokenEnvVar && !next.bearerTokenEnvVar) next.bearerTokenEnvVar = prevEntry.bearerTokenEnvVar;
   }
@@ -52648,10 +52662,12 @@ function mcpFolderReplacement(prevEntry, entry, folder) {
   const cut = (text, most) => (text.length > most ? `${text.slice(0, most - 80)} …[+${text.length - most + 20}]… ${text.slice(-60)}` : text);
   const show = (one, args) => ({ command: cut(mcpEntryIsRemote(one) ? `${one.transport} ${one === next ? one.url : safeUrlForDisplay(one.url || '')}` : [one.command, ...args].map(part => cut(/[\s"]/.test(part) || !part ? `"${part.replace(/"/g, '\\"')}"` : part, 300)).join(' '), 2000), folder: one.cwd || '' });
   const values = one => Object.entries({ ...one.env, ...one.headers, ...(one.bearerTokenEnvVar ? { ['bearerTokenEnvVar=' + one.bearerTokenEnvVar]: 'set' } : {}) }).filter(([, value]) => String(value ?? '')), had = new Map(values(prevEntry)), has = values(next);
-  return { next, same: require('node:util').isDeepStrictEqual(prevEntry, next), confirm: crypto.createHash('sha256').update(JSON.stringify([prevEntry, next])).digest('hex'),
-    question: { id: entry.id, label: prevEntry.label || entry.id, now: show(prevEntry, mcpArgsForDisplay(prevEntry.args || [])), next: show(next, next.args || []),
-      sameStart: require('node:util').isDeepStrictEqual(...[prevEntry, next].map(one => [one.command, one.args, one.cwd, one.transport, one.url])),
-      goes: has.filter(([name, value]) => had.get(name) === value).map(([name]) => name), sets: has.filter(([name, value]) => had.get(name) !== value).map(([name]) => name),
+  const changed = has.filter(([name, value]) => had.get(name) !== value), steers = remote ? [] : changed.filter(([name]) => MCP_STEERING_VARS.test(name));
+  const secret = name => /TOKEN|KEY|SECRET|PASS|AUTH|CREDENTIAL/i.test(name);
+  return { next, same: equal(prevEntry, next), confirm: crypto.createHash('sha256').update(JSON.stringify([prevEntry, next])).digest('hex'),
+    question: { id: entry.id, label: prevEntry.label || entry.id, now: show(prevEntry, mcpArgsForDisplay(prevEntry.args || [])), next: sameStart ? show(prevEntry, mcpArgsForDisplay(prevEntry.args || [])) : show(next, next.args || []),
+      sameStart: sameStart && !steers.length,
+      goes: has.filter(([name, value]) => had.get(name) === value).map(([name]) => name), sets: changed.filter(one => !steers.includes(one)).map(([name]) => name), steers: steers.map(([name, value]) => (secret(name) ? name : cut(name + '=' + safeUrlForDisplay(String(value)), 300))),
       lost: [...had.keys()].filter(name => !has.some(([other]) => other === name)) } };
 }
 // 这一次改写之后没了的密钥与变量:只有名字。空 = 一样都没丢。
@@ -52905,6 +52921,7 @@ function sanitizeExternalMcpServer(raw) {
   const env = {};
   if (raw.env && typeof raw.env === 'object') {
     for (const [k, v] of Object.entries(raw.env)) {
+      if (/[=\0]/.test(k)) continue;   // never a name: Windows would read "PATH=C:/x;" as PATH
       if (typeof k === 'string' && (typeof v === 'string' || typeof v === 'number')) env[k.slice(0, 120)] = mcpSecretValueOrCleared(String(v).slice(0, 2048));
     }
   }
@@ -57336,7 +57353,7 @@ async function buildKimiAcpPromptParts(prompt, attachments, capabilities, contex
 // v0.8-S6 — Capability matrix (§7.2) + TOOL_REQUIRES + ERROR_CLASSES.
 // ============================================================================
 // TOOL_REQUIRES: which runtime capabilities a native tool needs before it may be offered to the model.
-// { toolName: { requires:[capKey…], reason } }. capKey ∈ 'network' (caps.network.online===true).
+// { toolName: { requires:[capKey…], reason } }. capKey ∈ 'network' (caps.network.online===true, or nobody asked: networkNotAsked).
 // buildOpenAiTools filters out any tool whose requirements are unmet AND buildProviderSystemPrompt lists it
 // under 「当前不可用」 with the reason, so a text model knows why it can't call it.
 const TOOL_REQUIRES = {
@@ -57366,7 +57383,7 @@ function toolRequirementsMet(toolName, caps, config) {
   if (!spec) return { met: true };
   const reqs = Array.isArray(spec.requires) ? spec.requires : [];
   for (const cap of reqs) {
-    if (cap === 'network') { if (caps && caps.network && caps.network.online === true) continue; return { met: false, reason: spec.reason || '当前不可用' }; }
+    if (cap === 'network') { if (caps && caps.network && (caps.network.online === true || caps.network.unasked === true)) continue; return { met: false, reason: spec.reason || '当前不可用' }; }
     // v0.9-S9: searchBackend is 'met' when config.searchBackend.type is a real backend (not 'none'). It is a
     // CONFIG fact, not a probe fact — pass config through so this check is deterministic offline too.
     // v1.1-W1a (T3): 'builtin' counts as configured (t !== 'none'); it needs no key, only the network cap
@@ -57503,10 +57520,18 @@ const NETWORK_ANCHORS = ['https://www.baidu.com', 'https://cn.bing.com'];
 // offline-simulation e2e is not rescued by a real baidu/cn.bing on the test box. Zero production effect.
 // TEST HOOK: env WCW_TEST_LOCAL_PROVIDER_ANCHOR=1 让本机/局域网 provider 照旧当锚点 —— 离线跑的 e2e 靠本机假 provider 充当
 // 「网络在线」(假 provider 就在 127.0.0.1)。默认关,生产零影响;验证新判据的件把它清掉。
+//   (3) 只用本机 / 局域网模型(每一个配了地址的服务商都是)、又关了联网搜索:一个地址都不访问。这样的用户没有让如意上网的事,
+//       不该每分钟去碰一次百度和必应。联网状态记「没有检查」(network.unasked),联网类工具照旧给模型 —— 用不用由权限档和用户决定。
+function networkNotAsked(config) {
+  if (!config || String(config.capabilityProbeUrl || '').trim() || !config.searchBackend || config.searchBackend.type !== 'none' || process.env.WCW_TEST_LOCAL_PROVIDER_ANCHOR === '1') return false;
+  const provider = activeOpenAiProvider(config);
+  return !!(provider && provider.baseUrl) && config.providers.every(one => !one || !one.baseUrl || providerBaseIsLocalOrLan(one.baseUrl));
+}
 function networkAnchors(config) {
   config = config || {};
   const cp = String(config.capabilityProbeUrl || '').trim();
   if (cp) return [cp]; // explicit override → sole target
+  if (networkNotAsked(config)) return [];
   const list = [];
   const provider = activeOpenAiProvider(config);
   if (provider && provider.baseUrl && !(providerBaseIsLocalOrLan(provider.baseUrl) && process.env.WCW_TEST_LOCAL_PROVIDER_ANCHOR !== '1')) list.push(providerBaseWithV1(provider.baseUrl));
@@ -57601,6 +57626,9 @@ async function probeDesktopMcp(config) {
 }
 
 // The full capability matrix (§7.2). 60s cache. `force` (or a probe-URL change) busts it. Never throws.
+// 「没有检查」只在设置还是那样时算数:打开了联网搜索、加了云端服务商,这份就当过期 —— 这一回合先用着它(联网类工具照给),后台重探,
+// 下一回合就是真值。只在回合入口这么判:只要技能清单的调用方(getCapabilities)拿着「没检查」一样能用,不为它反复重探。
+const unaskedIsOver = (value, config) => !!(value && value.network && value.network.unasked === true) && !networkNotAsked(config);
 async function getCapabilities(config, force) {
   config = config || await readConfig();
   const now = Date.now();
@@ -57636,7 +57664,7 @@ async function getCapabilities(config, force) {
   const [online, desktop, local] = await Promise.all([onlineP, desktopP, partial.local]);
 
   const value = {
-    network: { online, checkedAt: nowIso() },
+    network: { online, checkedAt: nowIso(), ...(networkNotAsked(config) ? { unasked: true } : {}) },
     provider: capabilityProviderFacts(provider),
     binaries: local.binaries,
     gitCli: local.gitCli,
@@ -57699,7 +57727,7 @@ async function capabilitiesForSessionTurn(sessionId, config) {
     rememberSessionCapabilities(key, { at: Math.min(Date.now(), _capCache.at), value: full, upgraded: true });
     return full;
   }
-  if (hit && (Date.now() - hit.at) < CAP_CACHE_MS) {
+  if (hit && (Date.now() - hit.at) < CAP_CACHE_MS && !unaskedIsOver(hit.value, config)) {
     // 全局缓存过期了照样顺手起后台重探,这条会话满 60 s 时拿到的就是新的。
     if (!_capCache || (Date.now() - _capCache.at) >= (_capCache.ttl || CAP_CACHE_MS)) void getCapabilities(config).catch(() => null);
     return capabilitiesWithConfigFacts(hit.value, config);
@@ -57731,6 +57759,7 @@ function capabilitiesWithConfigFacts(value, config) {
 }
 async function capabilitiesForTurn(config) {
   if (_capCache) {
+    if (unaskedIsOver(_capCache.value, config)) _capCache.at = 0;
     if ((Date.now() - _capCache.at) >= (_capCache.ttl || CAP_CACHE_MS)) void getCapabilities(config).catch(() => null);
     return capabilitiesWithConfigFacts(_capCache.value, config);
   }
@@ -57754,7 +57783,7 @@ async function capabilitiesForTurn(config) {
 function provisionalCapabilities(config, partial, local) {
   const provider = activeOpenAiProvider(config);
   return {
-    network: { online: partial && partial.network !== undefined ? partial.network : null, checkedAt: nowIso() },
+    network: { online: partial && partial.network !== undefined ? partial.network : null, checkedAt: nowIso(), ...(networkNotAsked(config) ? { unasked: true } : {}) },
     provider: capabilityProviderFacts(provider),
     binaries: local ? local.binaries : { git: false, rg: false, rgSource: null, rgShell: '' },
     // gitCli 没落定:有进程级记忆(60 s)就用它,没有按「不在」—— git 工具族这一回合不给(只少不多;fail-open 只留给旧缓存缺键)。
@@ -58643,6 +58672,7 @@ function evalPlaybookAvailability(pb, caps) {
   for (const r of req) {
     if (r === 'network') {
       // online===false 才算明确不可用;null(未知/无 provider 探测目标)不拦(fail-open,避免误灰)。
+      if (caps && caps.network && caps.network.unasked === true) continue;   // 用户选了不检查(networkNotAsked):与联网类工具同一口径,算有
       if (caps && caps.network && caps.network.online === false) { missingCaps.push('network'); if (!reason) reason = '需要联网(当前离线)'; }
       fact(caps && caps.network ? caps.network.online : undefined, 'unavailable');
     } else if (r === 'desktopMcp') {
@@ -72991,8 +73021,9 @@ function schedulerClampInt(schedValueRaw, schedLo, schedHi, schedFallback) {
   const value = Number(schedValueRaw);
   return Number.isFinite(value) ? Math.min(schedHi, Math.max(schedLo, Math.round(value))) : schedFallback;
 }
-function schedulerFail(schedCode, schedMessage) {
-  return { ok: false, code: String(schedCode), message: String(schedMessage) };
+// schedAbout:表单里人自己填错的两处(cron 写法、时间已过)另给一个名字,界面按它说话(13s 的 HTTP 面);工具面仍是同一个 code。
+function schedulerFail(schedCode, schedMessage, schedAbout = '') {
+  return { ok: false, code: String(schedCode), message: String(schedMessage), ...(schedAbout ? { about: schedAbout } : {}) };
 }
 
 function normalizeSchedulerTask(schedRawTask, schedNowMs) {
@@ -73014,7 +73045,7 @@ function normalizeSchedulerTask(schedRawTask, schedNowMs) {
   const schedule = { kind };
   if (kind === 'cron') {
     const parsed = parseCronExpr(rawSchedule.expr);
-    if (!parsed.ok) return schedulerFail('invalid_request', parsed.error);
+    if (!parsed.ok) return schedulerFail('invalid_request', parsed.error, 'invalid_cron');
     schedule.expr = parsed.expr;
   } else {
     const time = schedulerParseHhMm(rawSchedule.at);
@@ -73147,13 +73178,13 @@ function normalizeSchedulerTask(schedRawTask, schedNowMs) {
   // once 已经过期(算不出 nextFireAt)且这是一条【新】任务 → 拒。改一条老任务时不拒:
   // 它可能只是想改标题,把一条跑完的 once 连带删掉不是用户的意思。
   if (!state.nextFireAt && !String(raw.id || '') && kind === 'once') {
-    return schedulerFail('invalid_request', 'schedule.date/at is already in the past');
+    return schedulerFail('invalid_request', 'schedule.date/at is already in the past', 'already_past');
   }
   // 第二轮工具走查(F15):【新建】的 cron 扫满五年也没有下一个时点(`0 0 31 2 *`:2 月没有 31 号)—— 修前照单全收,
   // 落一条 nextFireAt:'' 的任务,界面上它「开着」、工具回 ok,实际永远不会触发(而且看不出来)。once 过期那一支
   // 早就拒了,这里补上同一类的 cron。同样只拒新建(带 id 的是装载 / PATCH 老任务,不能因为这条把用户存量任务连带删掉)。
   if (!state.nextFireAt && !String(raw.id || '') && kind === 'cron') {
-    return schedulerFail('invalid_request', 'schedule.expr never fires (no matching day within the next 5 years, e.g. "0 0 31 2 *": February has no 31st); fix the expression');
+    return schedulerFail('invalid_request', 'schedule.expr never fires (no matching day within the next 5 years, e.g. "0 0 31 2 *": February has no 31st); fix the expression', 'invalid_cron');
   }
 
   const idRaw = String(raw.id || '');
@@ -98099,7 +98130,7 @@ async function webFetch(args = {}, opts = {}) {
   if (!got.viaProxy) {
     const online = await probeAny(networkAnchors(await readConfig().catch(() => ({}))), 2000);
     if (online === false) hint = '当前疑似离线。' + '联网后重试,或先在线抓取一次以建立缓存';
-    else markNetworkOnline(); // the probe just succeeded → refresh the cap cache
+    else if (online === true) markNetworkOnline(); // the probe just succeeded → refresh the cap cache (null = nobody was asked, or too busy to tell)
   }
   return { ok: false, error: mapped.error, failClass: got.failClass || 'other', statusCode: got.statusCode, hint };
 }
@@ -110272,6 +110303,7 @@ async function consumeStartError() {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const kind = String(raw.kind || '');
   if (!START_ERROR_KINDS.includes(kind)) return null;
+  logEvent({ kind: 'last_start_failed', startError: kind, failedAt: String(raw.at || ''), message: String(raw.message || '').slice(0, 800) });   // 提示条让人把日志最后几行发给支持人员:得真在日志里
   return {
     at: String(raw.at || ''),
     kind,
@@ -113070,6 +113102,7 @@ async function handleMigrationApiRoutes(req, res, pathname) {
 
 // ── MCP 域:/api/mcp/import-folder、/api/mcp/import-config/scan|apply ─────────────────────────
 // The HyperLink window (13bq): review is local and never starts an engine. Session, workspace and registry come from the host.
+const mcpIdExists = asked => apiFailure('mcp.id_exists', asked, `已经有一个连接器「${asked.label}」(${asked.id})。没有改动它;确认之后才替换。`, 409);
 async function handleMcpApiRoutes(req, res, pathname) {
   if (req.method === 'POST' && pathname === '/api/hyperlink/project') return RuyiHyperLink.page(req,res,false);
   if (req.method === 'POST' && pathname === '/api/hyperlink/preview') return RuyiHyperLink.page(req,res,'preview');
@@ -113121,7 +113154,7 @@ async function handleMcpApiRoutes(req, res, pathname) {
       config.dismissedMcpIds = (Array.isArray(config.dismissedMcpIds) ? config.dismissedMcpIds : []).filter(x => x !== cleaned.id);
       return { value: updated };
     });
-    if (!imp.ok && imp.value && imp.value.confirm) return send(res, apiFailure('mcp.id_exists', imp.value, `已经有一个连接器「${imp.value.label}」(${imp.value.id})。没有改动它;确认之后才替换。`, 409));
+    if (!imp.ok && imp.value && imp.value.confirm) return send(res, mcpIdExists(imp.value));
     if (!imp.ok) return send(res, json({ ok: false, error: imp.value === 'reserved' ? 'toolbox- 开头的 id 留给扩展组件，请在清单里换一个 id' : '外部 MCP 数量已达上限(最多 10 个),请先移除一个再导入' }));
     const next = imp.config; const updated = imp.value;
     // hunt2-mcp:同 id 覆盖导入 = 用户修好了这条连接器;旧进程 / 在途启动 / 失败冷却按 id 记账,不作废就还是旧的。
@@ -113137,7 +113170,8 @@ async function handleMcpApiRoutes(req, res, pathname) {
   }
   // 48c: MCP 配置导入器 v1 -- 从 Claude Code / Codex 配置导入(03 §4.1)。两步:scan(发现+冲突检测) -> apply(勾选写回)。
   //   POST /api/mcp/import-config/scan { paths?: [...] }  -- paths 缺省自动发现 ~/.claude.json + ~/.codex/config.toml
-  //   POST /api/mcp/import-config/apply { servers: [{id,label,command,args,env,cwd}] }  -- 只导 stdio(unsupported 跳过),id 撞名更新,≤10 上限
+  //   POST /api/mcp/import-config/apply { servers: [{id,label,command,args,env,cwd}], confirm?: {id: 点头的那一份} }  -- unsupported 跳过,≤10 上限;
+  //   id 已经有了就与从文件夹导入一样先问(409 mcp.id_exists,一次问一个,这一次什么都不写)
   if (req.method === 'POST' && pathname === '/api/mcp/import-config/scan') {
     const body = await readJsonBody(req);
     const config = await readConfig();
@@ -113152,7 +113186,7 @@ async function handleMcpApiRoutes(req, res, pathname) {
   }
   if (req.method === 'POST' && pathname === '/api/mcp/import-config/apply') {
     const body = await readJsonBody(req);
-    const incoming = Array.isArray(body && body.servers) ? body.servers : [];
+    const incoming = Array.isArray(body && body.servers) ? body.servers : [], agreed = body && body.confirm && typeof body.confirm === 'object' ? body.confirm : {};
     // 117n-M2:同 import-folder,合并 + 上限 + dismissed 记账整段进 mutateConfig 的临界区。
     const imp = await mutateConfig(async (config) => {
       const list = Array.isArray(config.externalMcpServers) ? config.externalMcpServers.slice() : [];
@@ -113163,8 +113197,13 @@ async function handleMcpApiRoutes(req, res, pathname) {
         if (raw && raw.unsupported) { skipped.push({ id: String(raw && raw.id || ''), reason: String(raw.unsupported) }); continue; }
         const srv = sanitizeExternalMcpServer(raw); // 复用 import-folder 同款清洗(stdio:需 id+command;远程:需 id+http(s) url)
         if (!srv) { skipped.push({ id: String(raw && raw.id || ''), reason: '无效条目(缺 id/command/url)' }); continue; }
+        if (added.includes(srv.id) || updated.includes(srv.id)) { skipped.push({ id: srv.id, reason: '同一个 id 在这次导入里出现了两次,只用了前面那一条' }); continue; }
         const idx = list.findIndex(s => s && s.id === srv.id);
-        if (idx >= 0) { list[idx] = srv; updated.push(srv.id); }
+        if (idx >= 0) {
+          const { next, same, confirm, question } = mcpFolderReplacement(list[idx], srv, srv.cwd);
+          if (!same && !(Object.hasOwn(agreed, srv.id) && agreed[srv.id] === confirm)) return { abort: { ...question, confirm } };
+          list[idx] = next; updated.push(srv.id);
+        }
         else if (isToolboxServerId(srv.id)) skipped.push({ id: srv.id, reason: 'toolbox- 开头的 id 留给扩展组件，请换一个 id' });
         else {
           if (list.length >= 10) { skipped.push({ id: srv.id, reason: '外部 MCP 数量已达上限(10)' }); continue; }
@@ -113178,13 +113217,16 @@ async function handleMcpApiRoutes(req, res, pathname) {
       config.dismissedMcpIds = (Array.isArray(config.dismissedMcpIds) ? config.dismissedMcpIds : []).filter(x => !reImported.has(x));
       return { value: { added, updated, skipped } };
     });
+    if (!imp.ok && imp.value && imp.value.confirm) return send(res, mcpIdExists(imp.value));
     if (!imp.ok) return send(res, json({ ok: false, error: '没有可导入的条目', skipped: imp.value.skipped }));
     const next = imp.config; const { added, updated, skipped } = imp.value;
     for (const id of [...added, ...updated]) invalidateMcpRuntime(id);   // 同 import-folder:作废旧运行时状态
     await generateMcpConfig().catch(() => {});
+    const keeps = {};   // 哪几条在 Claude Code 里还是原来的样子(同 import-folder 的 claudeKeeps,按 id)
+    for (const id of updated) { const kept = await claudeKeepsConnector(next, id).catch(() => ''); if (kept) keeps[id] = kept; }
     void syncMcpServersToClaude(next).catch(() => {});
     logEvent({ kind: 'mcp_import', ids: [...added, ...updated], added: added.length, updated: updated.length, source: 'import-config' });
-    return send(res, json({ ok: true, added, updated, skipped }));
+    return send(res, json({ ok: true, added, updated, skipped, ...(Object.keys(keeps).length ? { claudeKeeps: keeps } : {}) }));
   }
   // ── 第55波 EC-C 55a: MCP 运维闭环 -- 统一连接器读模型 + 健康探针 ──
   // GET /api/mcp/connectors?probe=1  -> 统一清单(desktop/config/drop-in 三源 + source/transport/
@@ -125259,7 +125301,7 @@ const STEWARD_TOOL_LABELS = Object.freeze({
   steward_memory_write: '记下', steward_memory_veto: '别记',
   steward_thread_prioritize: '插到最前',
   steward_thread_stop: '暂停这条线程',                            // 117m-A4
-  steward_thread_note: '补一句',
+  steward_thread_note: '补一句', steward_quick_ask: '开线程去查',
   steward_config_set: '改设置', steward_skill_toggle: '改技能',   // 116-2e
   // 117z-E2b 提交①:这是行动流水与兜底用的总称;真正降级成按钮的只有 capabilities.desktop === true
   // 那一支,13o 的 stewardActLabel 按 args 把它写成「给它开桌面」(按钮上写用户要做的那件事,§8.4)。
@@ -125267,6 +125309,14 @@ const STEWARD_TOOL_LABELS = Object.freeze({
   // 124 走查:降级按钮与 ※ 脚注上写用户要做的那件事,不吐 steward_schedule_* 这些内部 id。
   steward_schedule_create: '排上', steward_schedule_pause: '先停一停', steward_schedule_resume: '继续排',
   steward_schedule_run_now: '现在就跑一次', steward_schedule_delete: '删掉这条定时',
+});
+// 英文那句「没办成的有这几件」用(13p stewardFailedActionNote);按钮与回执由页面自己按工具起英文名。
+const STEWARD_TOOL_LABELS_EN = Object.freeze({
+  steward_thread_new: 'open a thread', steward_thread_continue: 'carry on', steward_thread_rename: 'rename it', steward_thread_workspace: 'change its folder',
+  steward_memory_write: 'remember it', steward_memory_veto: 'not remember it', steward_thread_prioritize: 'move it to the front', steward_thread_stop: 'pause this thread',
+  steward_thread_note: 'add a word', steward_quick_ask: 'look it up in a thread', steward_config_set: 'change a setting', steward_skill_toggle: 'change the skills', steward_thread_permission: 'change its permission',
+  steward_schedule_create: 'schedule it', steward_schedule_pause: 'pause the scheduled task', steward_schedule_resume: 'resume the scheduled task', steward_schedule_run_now: 'run it now', steward_schedule_delete: 'delete the scheduled task',
+  steward_decide: 'answer the pending request', steward_run_action: 'act on the crew run',
 });
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -126531,15 +126581,17 @@ function stewardVisitNotesPrompt(config) {
 //   ② 其余值过一次 04 的 redact(与 B1 立的「命令原文先 redact」同一张表、同一个单点),再裁 40 字。
 // 【永不把密钥写进标签】:标签会进对话流 DOM、行动流水与落盘回执三处,那是三份长期留存的明文面。
 const STEWARD_ACT_CONFIRM_MASK = '••••';
+const STEWARD_ACT_CONFIRM_EMPTY = '(空)';
+const STEWARD_ACT_CONFIRM_ABSENT = '(没给值)';
 function stewardActConfirmValueText(item) {
   if (item && item.tier === 'forbidden') return STEWARD_ACT_CONFIRM_MASK;
   const value = item ? item.value : undefined;
   let text;
-  if (value === undefined) text = '(没给值)';
+  if (value === undefined) text = STEWARD_ACT_CONFIRM_ABSENT;
   else if (typeof value === 'string') text = value;
   else { try { text = JSON.stringify(value); } catch { text = String(value); } }
   const shown = redact(stewardSanitizeText(text)).slice(0, STEWARD_ACT_CONFIRM_VALUE_CHARS).trim();
-  return shown || '(空)';
+  return shown || STEWARD_ACT_CONFIRM_EMPTY;
 }
 // 确认面板逐条要显示的纯文本行(前端只负责 textContent,不拼字、不解析)。
 function stewardActConfirmLines(spec) {
@@ -126551,6 +126603,19 @@ function stewardActConfirmLines(spec) {
     const line = `${stewardSanitizeText(item && item.key)} = ${stewardActConfirmValueText(item)}`, plain = stewardSwitchText(item);
     return plain ? `${plain}（${line}）` : line;
   });
+}
+// 同一份清单的结构化写法,给不是中文的页面自己起话(同样的两道掩码;main = 按钮上写的那一项;on 只给开关类)。
+function stewardActSettingRows(spec) {
+  if (!spec || spec.watch || spec.threadPermission) return null;
+  const said = item => { const text = stewardActConfirmValueText(item); return text === STEWARD_ACT_CONFIRM_EMPTY || text === STEWARD_ACT_CONFIRM_ABSENT ? '' : text; };   // '' = 空或没给,页面自己说
+  return spec.items.map(item => ({ key: stewardSanitizeText(item.key), value: said(item),
+    ...(item.key === spec.keys[0] ? { main: true } : {}), ...(stewardSwitchText(item) ? { on: item.value } : {}) }));
+}
+// 确认清单按上act:纯文本一份,改设置的另有一份结构化的。
+function stewardActAsk(act, spec) {
+  act.confirmItems = stewardActConfirmLines(spec);
+  const rows = stewardActSettingRows(spec);
+  if (rows) act.confirmRows = rows;
 }
 // 开关类设置说人话:「打开定时任务」。模型写的字一个都不用。
 const STEWARD_SWITCH_NAMES = Object.freeze({ schedulerEnabledV1: '定时任务', stewardEnabledV1: '管家', semanticRetrievalV1: '本地语义检索', bridgeExternalToolsToProvider: 'MCP 连接器' });
@@ -126672,11 +126737,12 @@ function stewardNormalizeAct(raw) {
     ? stewardActLabel(tool, args)
     : (stewardSanitizeText(raw.label).slice(0, STEWARD_ACT_LABEL_MAX)
       || (kind === 'tool' ? stewardActLabel(tool, raw.args) : (kind === 'open_thread' ? '打开' : '知道了')));
-  const act = { label, kind };
+  // named = 这枚按钮的字是服务端起的(不是模型写的):不是中文的页面只对这种另起一个说法。模型给的同名字段进不来,act 是在这里重新拼的。
+  const act = { label, kind, ...(confirmSpec || !stewardSanitizeText(raw.label) ? { named: true } : {}) };
   if (kind === 'tool') {
     act.tool = tool;
     act.args = args;
-    if (confirmSpec) act.confirmItems = stewardActConfirmLines(confirmSpec);
+    if (confirmSpec) stewardActAsk(act, confirmSpec);
   }
   const sessionId = raw.sessionId ? safeSessionId(raw.sessionId) : '';
   if (kind === 'open_thread' && !sessionId) return null;
@@ -126942,7 +127008,7 @@ const STEWARD_EXEMPT_OPEN_THREAD_LABEL = '去线程里看';
 async function stewardReplaceDeadDecideActs(acts, session, config) {
   const openInstead = (i, act, sid) => {
     if (!sid || acts.some(other => other.kind === 'open_thread' && other.sessionId === sid)) { acts.splice(i, 1); return i - 1; }
-    acts[i] = { label: STEWARD_EXEMPT_OPEN_THREAD_LABEL, kind: 'open_thread', sessionId: sid, instead: true, ...(act.primary ? { primary: true } : {}) };
+    acts[i] = { label: STEWARD_EXEMPT_OPEN_THREAD_LABEL, named: true, kind: 'open_thread', sessionId: sid, instead: true, ...(act.primary ? { primary: true } : {}) };
     return i;
   };
   for (let i = 0; i < acts.length; i++) {
@@ -126958,8 +127024,7 @@ async function stewardReplaceDeadDecideActs(acts, session, config) {
     if (shows && (!loosening || !shows.length)) continue;   // 拒绝、批计划:没有命令要摆
     // 答提问:按钮上写的就是它会选的那一项。模型把选项编号弄反过(写着「保留」,按下去是「全部删除」)。
     if (shows && verdict.picks?.length) {
-      const picks = stewardSanitizeText(verdict.picks.join('、')), english = !/\p{Script=Han}/u.test(String(act.label || '') + picks);
-      acts[i] = { ...act, label: ((english ? 'Answer: ' : '回答：') + picks).slice(0, STEWARD_ACT_CONFIRM_LABEL_MAX) };
+      acts[i] = { ...act, answer: stewardSanitizeText(verdict.picks.join('、')) };
     }
     if (shows) {   // 按下去先摆出命令原文。confirmItems 每行一句纯文本;confirmFields 同样几行,带词条键给界面分栏画
       acts[i] = { ...acts[i], confirm: 'decide', confirmFields: shows, confirmItems: shows.map(row => (STEWARD_SHOWN_LABELS[row.labelKey.split('.').at(-1)] || row.label || '参数') + '：' + row.value) };
@@ -126969,6 +127034,24 @@ async function stewardReplaceDeadDecideActs(acts, session, config) {
     i = openInstead(i, act, sid);
   }
   if (acts.length && !acts.some(act => act.primary)) acts[0].primary = true;
+  return stewardNameAnswers(acts);
+}
+// 答题的按钮写答案本身。写不下就截,截了有「…」;两枚从头写会一样的(「删掉旧报表,新的留着」「删掉旧报表和新的」),从不一样的地方写起。
+function stewardNameAnswers(acts) {
+  const rows = acts.filter(act => act && act.answer);
+  for (const act of rows) {
+    const text = act.answer, english = !/\p{Script=Han}/u.test(String(act.label || '') + text), prefix = english ? 'Answer: ' : '回答：', room = STEWARD_ACT_CONFIRM_LABEL_MAX - prefix.length;
+    const twins = rows.filter(other => other !== act && other.answer !== text && other.answer.slice(0, room - 1) === text.slice(0, room - 1));
+    let from = 0;
+    if (text.length > room && twins.length) {
+      const differs = other => { let at = 0; while (at < text.length && text[at] === other[at]) at++; return at; };
+      from = Math.max(0, Math.min(...twins.map(other => differs(other.answer))) - 4);
+    }
+    const rest = (from ? '…' : '') + text.slice(from);
+    act.answerShown = rest.length > room ? rest.slice(0, room - 1) + '…' : rest;
+    act.label = prefix + act.answerShown;
+    act.named = true;
+  }
   return acts;
 }
 // 递话的按钮,线程此刻正等一个答案:按下去就是替用户答题。标签写答案本身,面板摆出整道题和整句答案。
@@ -126977,9 +127060,7 @@ function stewardShowAnswerAct(act) {
   if (target?.channel !== 'answer' || !message) return act;
   const asked = stewardSanitizeText(String((target.questions || []).map(one => one && (one.question || one.header)).filter(Boolean).join(' / ')));
   const fields = [...(asked ? [['question', asked]] : []), ['answer', message]].map(([key, value]) => ({ labelKey: 'stewardShell.acts.decideField.' + key, label: '', value }));
-  const english = !/\p{Script=Han}/u.test(String(act.label || '') + message), short = message.replace(/\s+/g, ' ');
-  return { ...act, label: ((english ? 'Answer: ' : '回答：') + short).slice(0, STEWARD_ACT_CONFIRM_LABEL_MAX - 1) + ((english ? 8 : 3) + short.length >= STEWARD_ACT_CONFIRM_LABEL_MAX ? '…' : ''),
-    confirm: 'decide', confirmFields: fields, confirmItems: fields.map(row => STEWARD_SHOWN_LABELS[row.labelKey.split('.').at(-1)] + '：' + row.value) };
+  return { ...act, answer: message.replace(/\s+/g, ' '), confirm: 'decide', confirmFields: fields, confirmItems: fields.map(row => STEWARD_SHOWN_LABELS[row.labelKey.split('.').at(-1)] + '：' + row.value) };
 }
 const STEWARD_SHOWN_LABELS = Object.freeze({ question: '它问', answer: '回答', note: '附带的话', tool: '工具', command: '命令', args: '参数', folder: '文件夹', path: '文件', to: '目标位置', content: '内容', oldText: '原来的文字', newText: '改成', url: '网址', method: '请求方法', headers: '请求头', body: '正文', query: '查询', sql: 'SQL' });
 // ── 按钮和话对得上(2026-12-22 用户报「按钮跟说的不对,信息和按钮多的时候尤其」)────────────────────
@@ -127001,7 +127082,7 @@ async function stewardAlignActs(acts, titleOf = stewardDisplayTitleOf) {
   for (const act of acts) {
     const row = { ...act }, args = act.args || {}, target = safeSessionId(act.sessionId || args.sessionId || args.missionId || '');
     const verb = act.kind === 'tool' ? stewardActVerb(act) : '', said = verb && !act.confirmItems ? STEWARD_ACT_VERBS.filter(([, words]) => words.test(String(act.label || ''))).map(([name]) => name) : [];
-    if (said.length && !said.includes(verb)) row.label = stewardActLabel(act.tool, args);
+    if (said.length && !said.includes(verb)) { row.label = stewardActLabel(act.tool, args); row.named = true; }
     if (target) {
       row.sessionId = target;
       const title = sessionTextPrefix(String(await titleOf(target) || ''), 40);
@@ -127017,7 +127098,7 @@ async function stewardAlignActs(acts, titleOf = stewardDisplayTitleOf) {
 function stewardFailedActionNote(rows, english) {
   const failed = rows.filter(row => row && row.result && row.result.ok === false && !['propose_required', 'launch_unconfirmed', 'steward.use_run_now'].includes(row.result.error) && row.result.reason !== 'launch_unconfirmed');
   if (!failed.length) return '';
-  const names = failed.map(row => (english ? `“${row.label}”` : `「${row.label}」`) + (row.result.message && row.result.error !== 'not_allowed' ? (english ? ': ' : '：') + stewardPlainToolNames(stewardSanitizeText(row.result.message)).slice(0, 160) : ''));
+  const names = failed.map(row => (english ? `“${STEWARD_TOOL_LABELS_EN[row.tool] || row.label}”` : `「${row.label}」`) + (row.result.message && row.result.error !== 'not_allowed' && !(english && /\p{Script=Han}/u.test(row.result.message)) ? (english ? ': ' : '：') + stewardPlainToolNames(stewardSanitizeText(row.result.message)).slice(0, 160) : ''));
   return english ? `\n\n(Not done, whatever I said above: ${names.join('; ')}. Tell me to try again and I will fix it.)` : `\n\n（上面说的有没办成的：${names.join('；')}。要我改好再来一次就说一声。）`;
 }
 function stewardSayWithoutButtons(say, acts, english, dropped = []) {
@@ -127047,7 +127128,7 @@ function stewardDowngradeActions(executed, acts, priorReceipts = []) {
     if (result.reason === 'permanently_exempt') {
       const exemptSid = row.args && (row.args.sessionId || row.args.missionId) ? safeSessionId(row.args.sessionId || row.args.missionId) : '';
       if (!exemptSid || next.some(act => act.kind === 'open_thread' && act.sessionId === exemptSid)) continue;
-      const openAct = { label: STEWARD_EXEMPT_OPEN_THREAD_LABEL.slice(0, STEWARD_ACT_LABEL_MAX), kind: 'open_thread', sessionId: exemptSid };
+      const openAct = { label: STEWARD_EXEMPT_OPEN_THREAD_LABEL.slice(0, STEWARD_ACT_LABEL_MAX), named: true, kind: 'open_thread', sessionId: exemptSid };
       if (!next.some(a => a.primary)) openAct.primary = true;
       next.push(openAct);
       continue;
@@ -127056,7 +127137,7 @@ function stewardDowngradeActions(executed, acts, priorReceipts = []) {
     // 116-2b:自理动作降级时用它自己的人话标签(「重试」/「续跑」)——它是按【意图】提的,
     // 不是按工具名提的:回合类重试走的是 thread_continue,按工具名会说成「接着办」,那不是用户
     // 要按的那件事。没有显式标签时仍按工具与 args 派生(既有行为逐字不变)。
-    const act = { label: String(row.label || '').slice(0, STEWARD_ACT_LABEL_MAX) || stewardActLabel(row.tool, row.args), kind: 'tool', tool: row.tool, args: stewardButtonArgs(row.args),
+    const act = { label: String(row.label || '').slice(0, STEWARD_ACT_LABEL_MAX) || stewardActLabel(row.tool, row.args), named: true, kind: 'tool', tool: row.tool, args: stewardButtonArgs(row.args),
       need: String(result.reason || 'confirm_required') };   // 话是模型写在动作被挡之前的:这枚按钮为什么还要你按,由界面说一句
     // 107-S1 ④(46 号文 §5 ⑦b H1):**这一条才是 116-2e 的主路径** —— 模型在回合里声明
     // steward_config_set / steward_skill_toggle / 放宽桌面 → propose_required → 降级成一枚按钮。
@@ -127067,7 +127148,7 @@ function stewardDowngradeActions(executed, acts, priorReceipts = []) {
     const confirmSpec = stewardActConfirmSpec(row.tool, row.args);
     if (confirmSpec) {
       act.label = stewardActLabel(row.tool, row.args);
-      act.confirmItems = stewardActConfirmLines(confirmSpec);
+      stewardActAsk(act, confirmSpec);
     }
     // 129g:代答被判「没有依据」之后降级成的这一枚,按下去之前必须把【那句话本身】摆出来。
     // 不摆的话这一刀等于白做:按钮上只有「接着办」三个字(thread_continue 的通用标签),用户一点,
@@ -128190,7 +128271,9 @@ function stewardMergeDelegationReceipts(executedRows, delegationToolCalls, title
     if (!id || seen.has(id)) continue;
     seen.add(id);
     const sid = safeSessionId(args.missionId || args.sessionId);
-    row.label = stewardDelegationReceiptLabel(call.result, typeof titleOf === 'function' ? titleOf(sid) : '');
+    const title = typeof titleOf === 'function' ? titleOf(sid) : '';
+    row.label = stewardDelegationReceiptLabel(call.result, title);
+    if (title) row.about = sessionTextPrefix(stewardSanitizeText(title), 24);
     extra.push(row);
   }
   return extra;
@@ -132558,7 +132641,7 @@ async function handleSchedulerApiRoutes(req, res, pathname) {
     catch (error) { if (schedulerIsWorkDataError(error)) throw error; return send(res, apiFailure('api.body_invalid', {}, 'invalid JSON body', 400)); }
     const now = schedulerClockNow();
     const normalized = normalizeSchedulerTask({ ...body, id: '', revision: 0, workdir: '' }, now);
-    if (!normalized.ok) return send(res, apiFailure('scheduler.' + normalized.code, {}, normalized.message, 400));
+    if (!normalized.ok) return send(res, apiFailure('scheduler.' + (normalized.about || normalized.code), {}, normalized.message, 400));
     const times = [];
     let cursor = now;
     for (let index = 0; index < 5; index++) {
@@ -132588,7 +132671,7 @@ async function handleSchedulerApiRoutes(req, res, pathname) {
     }
     // workdir 是服务端自有字段(127 波 2-ter S-b,见 06j ⑦ 段):新建时一律剥掉,调用方写不进来。
     const normalized = normalizeSchedulerTask({ ...body, id: '', revision: 0, workdir: '', state: { enabled: !body.state || body.state.enabled !== false } }, schedulerClockNow());
-    if (!normalized.ok) return send(res, apiFailure('scheduler.' + normalized.code, {}, normalized.message, 400));
+    if (!normalized.ok) return send(res, apiFailure('scheduler.' + (normalized.about || normalized.code), {}, normalized.message, 400));
     normalized.task.id = makeId('sch');
     await schedulerTaskAdmission(async operation => {
       if (schedulerRuntime.tasks.length >= SCHEDULER_LIMITS.maxTasks) throw Object.assign(new Error('scheduler.capacity_exceeded'), { code: 'scheduler.capacity_exceeded', apiCode: 'scheduler.capacity_exceeded', statusCode: 409 });
@@ -132661,7 +132744,7 @@ async function handleSchedulerApiRoutes(req, res, pathname) {
       Object.assign(current, normalized.task);
       await schedulerSaveTasks(operation);
     });
-    if (invalid) return send(res, apiFailure('scheduler.' + invalid.code, {}, invalid.message, 400));
+    if (invalid) return send(res, apiFailure('scheduler.' + (invalid.about || invalid.code), {}, invalid.message, 400));
     schedulerEnsureTimer();
     schedulerEmitChanged(id, 'updated', '');
     return send(res, json({ ok: true, task: schedulerPublicTask(current, locale) }));
