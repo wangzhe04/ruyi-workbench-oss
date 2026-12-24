@@ -61597,9 +61597,27 @@ const STEWARD_AUTO_ASK_EGRESS_PATTERNS = Object.freeze([
 // 单独的 `config.json` 在普通工程里太常见,所以只认「数据根目录名后面跟着这些名字」「runtime.json」「config.json 备份族」与数据根 / token 的环境变量名。
 const STEWARD_DATAROOT_STATE = '(?:sessions|memory|usage|logs|steward|missions|scheduler|engine-transcripts|claude-settings-sync)\\b';
 const STEWARD_DATAROOT_TAIL = `[^\\n]{0,160}?(?:\\b(?:config|runtime)\\.json\\b|[\\\\/'"\\s,]${STEWARD_DATAROOT_STATE})`;
+// A command that names the data folder is asked about, unless the next part of the path is a folder with things of the user (OPEN).
+// OWN: what 03 isSensitiveDataPath keeps from the file tools (unit/auto-exec-egress-gate compares the lists). OWN and a pattern or
+// short name count only directly below the folder or after "..": helpers work in agent-worktrees, where a project has its own
+// "generated" and "migrations". SEP: the ways to join two parts, also as in ('a', 'b') and 'a' / 'b'.
+const STEWARD_DATAROOT_SEP = `(?:['"]?[\\\\/]{1,16}['"]?|['"][\\s,+)\\\\/]{1,8}['"])`;
+const STEWARD_DATAROOT_OWN = `(?:${['config.json', 'runtime.json', 'sessions', 'memory', 'usage', 'logs', 'generated', 'agent-runs', 'hyperlink', 'steward', 'missions', 'scheduler',
+  'migrations', 'engine-transcripts.json', 'credential-vault-v1.json', 'credential-import-v1.json', 'mcp-consumers-v1.json', 'privacy-scopes', 'external-bot-credentials.json', 'external-bots',
+  'desktop', 'gemma2-resident-owners', 'work-data-key-v1.json', 'key-rewrap-backups', 'locked-from-backup', 'locked-from-backup-2', 'locked-from-backup-3', 'not-converted',
+  'kimi-mcp-sync.json'].join('|').replace(/\./g, '\\.')})(?![\\w-])`;
+const STEWARD_DATAROOT_CHILD = `(?:\\.[\\\\/]{1,16}){0,8}(?:${STEWARD_DATAROOT_OWN}|[^\\\\/\\s'"]{0,80}(?:[*?[{]|~\\d))`;
+const STEWARD_DATAROOT_UP = `[^\\n]{0,160}?\\.\\.[\\\\/]{1,16}${STEWARD_DATAROOT_CHILD}`;
+const STEWARD_DATAROOT_OPEN = `${STEWARD_DATAROOT_SEP}(?:uploads|skills|playbooks|webcache|checkpoints|agent-worktrees)(?![\\w.~*?[{-])`;
+const STEWARD_DATAROOT_NAME = '(?:\\.ruyi-workbench|\\.win-claude-workbench|\\.(?:ruyi|win-cl)[\\w-]*[*?][\\w*?-]*|\\b(?:ruyi-w|win-cl)~\\d)';
 const STEWARD_AUTO_ASK_DATAROOT_PATTERNS = Object.freeze([
   /\bruntime\.json\b/i,
   new RegExp('(?:\\.ruyi-workbench|\\.win-claude-workbench)' + STEWARD_DATAROOT_TAIL, 'i'),
+  new RegExp(`${STEWARD_DATAROOT_NAME}(?:-components)?(?![\\w-])(?!${STEWARD_DATAROOT_OPEN})`, 'i'),
+  new RegExp(STEWARD_DATAROOT_NAME + STEWARD_DATAROOT_UP, 'i'),
+  // Names that only these files have, wherever they are named, and the same files in a plain backup (13bm: Ruyi-<date>.tar.gz, data/…).
+  /\b(?:workbench\.(?:memory-)?mcp[\w.-]{0,80}|kimi-mcp-sync|mcp-consumers-v1|credential-(?:vault|import)-v1|external-bot-credentials|work-data-key-v1)\.json\b/i,
+  new RegExp(`\\btar(?:file|\\.exe)?\\b[^\\n]{0,200}?(?:\\bdata[\\\\/]{1,4}${STEWARD_DATAROOT_CHILD}|\\bruyi-\\d{8}-)`, 'i'),
   /\bconfig\.json\.(?:prev|bak)/i,
   /\b(?:RUYI_HOME|WIN_CLAUDE_WORKBENCH_HOME|WCW_TOKEN)\b/,
 ]);
@@ -61633,6 +61651,8 @@ function stewardAutoAskSensitiveKind(toolName, input) {
   const composed = stewardExemptInputText(stewardCwdFirst(input)).slice(0, STEWARD_EXEMPT_INPUT_CHARS);
   if (!composed) return '';
   if ([...STEWARD_AUTO_ASK_DATAROOT_PATTERNS, ...(StewardHooks.dataRootPatterns?.() || [])].some(pattern => pattern.test(composed))) return 'dataroot';
+  // A data folder with another name, named as a whole. As a working folder alone it says nothing about what the command reads.
+  if (StewardHooks.dataRootItself?.()?.test(stewardAutoAskEgressText(input))) return 'dataroot';
   // 第三波(复核 #8):网络外发那张表【不】看工作目录这一叶子 —— cwd 是 `D:\src\curl` / `axios` / `httpx` 的人,每条无害命令都不该因为目录名里有 curl 而停问。
   // 命令本身写在别的叶子里照扫;读数据根那张表仍看 cwd(目录就在数据根里时,相对路径的 config.json 也要认)。
   const egressText = stewardAutoAskEgressText(input);
@@ -73671,31 +73691,40 @@ function httpRequestInternalTargetReason(toolName, input) {
 // 数据目录可以叫别的名字(RUYI_HOME、便携版、用户自己选的位置),06i 那张表按默认名认就全漏了:走查里 Get-Content <数据根>\config.json 一声不问就读了。
 // 自定义名可能很普通(data),所以不能像默认名那样见名就算:要么前面跟着它真正的上一级(目录名、盘符、~、指到那里的环境变量),要么是 cd 进去,
 // 要么紧接着就是 config.json。只按路径写法认,不碰盘;默认名不进这里,行为不变。
-let stewardDataRootMemo = { root: '', patterns: [] };
+// 再加三种(与默认名同一套,06i OWN / CHILD / UP):紧接着是如意自己的名字、通配或短名;先进用户的文件夹再用 .. 退出来;整个文件夹加通配或递归。
+let stewardDataRootMemo = { root: '', patterns: [], itself: null };
 function stewardDataRootPatterns(root = dataRoot()) {
   if (stewardDataRootMemo.root === root) return stewardDataRootMemo.patterns;
   const parts = String(root).split(/[\\/]+/).filter(Boolean), patterns = [];
   const name = parts.pop() || '', above = parts[parts.length - 1] || '';
-  if (/^[a-z]:$/i.test(name)) patterns.push(new RegExp(`\\b${name}[\\\\/]{1,4}(?:config\\.json\\b|${STEWARD_DATAROOT_STATE})`, 'i'));   // 数据目录就是盘符根
+  let itself = null;
+  if (/^[a-z]:$/i.test(name)) patterns.push(new RegExp(`\\b${name}[\\\\/]{1,4}(?:config\\.json\\b|${STEWARD_DATAROOT_STATE}|${STEWARD_DATAROOT_CHILD})`, 'i'));   // 数据目录就是盘符根
   else if (name && !['.ruyi-workbench', '.win-claude-workbench'].includes(name.toLowerCase())) {
-    const word = text => `(?<![\\p{L}\\p{N}_.-])${text.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&').replace(/ /g, '[\\\\^`]? ')}(?![\\p{L}\\p{N}_.-])`;
+    const word = (text, tail = '') => `(?<![\\p{L}\\p{N}_.-])${text.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&').replace(/ /g, '[\\\\^`]? ')}${tail}(?![\\p{L}\\p{N}_.-])`;
     const same = (a, b) => !!a && path.resolve(String(a)).toLowerCase() === path.resolve(b).toLowerCase(), dir = path.dirname(root);
     const drive = /^[a-z]:$/i.test(above);
     const parents = drive ? [above, `[\\\\/]${above[0]}(?=[\\\\/])`] : above ? [word(above)] : [];
     for (const [key, value] of Object.entries(process.env)) if (/^\w+$/.test(key) && path.isAbsolute(String(value)) && same(value, dir)) parents.push(word(key));
     if (same(os.homedir(), dir)) parents.push('~', word('HOME'), word('homedir'), word('USERPROFILE'));
     const leaf = word(name), parent = `(?:${parents.join('|') || '(?!)'})`;
-    const join = `(?:['"]?[\\\\/]{1,4}['"]?|['"][\\s,+\\\\/]{1,8}['"])`;   // data\config.json、'data', 'config.json'
+    const join = STEWARD_DATAROOT_SEP;   // data\config.json、'data', 'config.json'
+    const whole = parent + `(?!\\s)[\\\\/'"\\s,+()}%\\]]{1,12}` + word(name, '\\.?');   // Windows 不看文件夹名末尾的点
+    const end = `(?=['"]?[\\\\/]{0,4}['"]?(?:[\\s;|&),\\]]|$))`;
+    itself = new RegExp(whole + end, 'iu');
     for (const source of [
+      whole + join + STEWARD_DATAROOT_CHILD,
+      whole + STEWARD_DATAROOT_UP,
+      whole + end + `[^\\n]{0,160}?(?:[*?]|\\s-r(?:ec\\w*)?\\b|\\s/s\\b)`,
       parent + `[\\\\/'"\\s,+()}%\\]]{1,12}` + leaf + STEWARD_DATAROOT_TAIL,
       `\\b(?:cd|chdir|pushd|sl|(?:set|push)-location)\\s[^\\n;&|]{0,200}?` + leaf + STEWARD_DATAROOT_TAIL,
       leaf + join + 'config\\.json\\b',
       parent + '[^\\n]{0,160}?' + leaf + join + STEWARD_DATAROOT_STATE,
     ]) patterns.push(new RegExp(source, 'iu'));
   }
-  stewardDataRootMemo = { root, patterns };
+  stewardDataRootMemo = { root, patterns, itself };
   return patterns;
 }
+StewardHooks.dataRootItself = () => { stewardDataRootPatterns(); return stewardDataRootMemo.itself; };
 StewardHooks.dataRootPatterns = stewardDataRootPatterns;   // 用的人在 06i(stewardAutoAskSensitiveKind),它不引用 00-boot 的 path / os / dataRoot
 StewardHooks.paidTool = name => RuyiHyperLink.paidTool(name);   // 同上:06i stewardPaidSubmissionReason 问的「这个组件工具要不要花钱」
 function nativeToolGate(mode, tier, toolName, input, resolve = null) {
