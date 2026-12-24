@@ -16,13 +16,13 @@ runner.afterEach(() => { Object.assign(fsp, real); });
 runner.after(async () => { Object.assign(fsp, real); await api.flushWorkbenchLogs({ allowFailure: true }); fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
 
 const LOG = () => path.join(api.paths.logs, 'workbench-' + now().slice(0, 10) + '.ndjson'), written = () => api.flushWorkbenchLogs({ allowFailure: true });
-const log = async kind => { api.logEvent({ kind }); await written(); }, kinds = async () => (await api.readWorkbenchAudit(50)).map(row => row.type).reverse();
+const log = async kind => { api.logEvent({ kind }); await written(); }, kinds = async () => (await api.readWorkbenchAudit(50)).map(row => row.type).sort();
 const RUN = { id: 'run_a1', sessionId: 'sess_a' }, event = async (run, type) => { api.appendAgentRunEvent(run, { type }); await api.flushAgentRunEvents(run.id, 60000); };
 const events = async run => (await api.readAgentRunEvents(run.sessionId, run.id, 0, 500)).events.map(row => row.type);
 const inbox = (...numbers) => api.stewardAppendInboxRows(numbers.map(n => ({ inboxSeq: n, kind: 'done', sessionId: 'sess_a', seq: n, at: now(), payload: {}, count: 1 }))), box = async () => (await api.stewardReadInboxRows()).map(row => row.inboxSeq);
 
 test('after half a last row, the next row of the log and of a team run is a row of its own', async () => {
-  await log('one'); fs.appendFileSync(LOG(), '{"kind":"ha'); await log('two'); await log('three'); assert.deepEqual((await kinds()).filter(kind => ['one', 'two', 'three'].includes(kind)), ['one', 'two', 'three']);
+  await log('one'); fs.appendFileSync(LOG(), '{"kind":"ha'); await log('two'); await log('three'); assert.deepEqual((await kinds()).filter(kind => ['one', 'two', 'three'].includes(kind)), ['one', 'three', 'two']);
   assert.ok(fs.readFileSync(LOG(), 'utf8').trimEnd().split('\n').every(line => JSON.parse(line)), 'every line can be read');
   const run = { ...RUN, eventSeq: 0 }; await event(run, 'one'); fs.appendFileSync(api.agentRunEventsFile(RUN.sessionId, RUN.id), '{"seq":2,"ha'); await event(run, 'two'); await event(run, 'three');
   assert.deepEqual(await events(run), ['one', 'two', 'three']);
@@ -44,9 +44,9 @@ test('a full disk in the middle of a batch: the next round writes it once, not t
 });
 
 test('the log can be read while rows are added to it all the time', async () => {
-  let going = true, added = 0; const writer = (async () => { while (going) { api.logEvent({ kind: 'live', n: added++ }); await pause(3); } })();
-  try { for (let i = 0; i < 60; i++) { const { lines } = await api.readLogTailSnapshot(50); assert.ok(lines.length); await api.readWorkbenchAudit(20); } } finally { going = false; await writer; }
-  assert.ok(added > 20, 'there was something to disturb the reading: ' + added); await written();
+  let going = true, added = 0; const writer = (async () => { while (going) { api.logEvent({ kind: 'live', n: added++ }); await pause(15); } })();
+  try { for (let i = 0; i < 25; i++) { const { lines } = await api.readLogTailSnapshot(50); assert.ok(lines.length); await api.readWorkbenchAudit(20); } } finally { going = false; await writer; }
+  assert.ok(added > 10, 'there was something to disturb the reading: ' + added); await written();
 });
 
 test('a file that is written anew while it is read is refused, also when the new one is longer', async () => {

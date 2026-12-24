@@ -25,6 +25,7 @@ const hold = (file, reads = Infinity) => held.set(String(file), reads), release 
 const PROJECT = path.join(root, '项目'), read = file => fs.readFileSync(file, 'utf8'), json = file => JSON.parse(read(file));
 const put = (file, body) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof body === 'string' ? body : JSON.stringify(body, null, 2)); return file; };
 put(api.paths.config, { configSchema: 7, defaultWorkspace: PROJECT, desktopMcp: { enabled: false, autodetect: false }, autoImportClaudeCodeMcp: false }); fs.mkdirSync(api.paths.logs, { recursive: true }); fs.mkdirSync(PROJECT);
+Object.assign(api.RUNTIME, { token: 'invented', port: 1 });
 const test = (name, body) => runner.test(name, { timeout: 120000 }, body);     // only so that a broken program fails here instead of hanging
 runner.afterEach(release);
 runner.after(async () => { release(); await Promise.allSettled([...api.sessionWriteChains.values()]); await api.flushSessionIndex(); await api.flushWorkbenchLogs({ allowFailure: true }); Object.assign(fsp, real); fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
