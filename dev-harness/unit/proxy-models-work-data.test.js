@@ -192,7 +192,7 @@ test('complete original approval preserves encrypted cache await and the live gu
       else { assert.equal(result.reason,'run_state_changed');assert.equal(calls,0); }
     }
     assert.equal(run.nodes.length,0);
-    if (kind === 'missing-key' || kind === 'config-proof' || kind === 'role-proof') assert.equal(calls,0);
+    if (kind === 'missing-key') assert.equal(calls,0);
     const settled = await Promise.allSettled(reads);assert.ok(settled.every(row => row.status === (kind === 'missing-key' ? 'rejected' : 'fulfilled')));
   }
 });

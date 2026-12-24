@@ -249,7 +249,8 @@
   font-size: var(--fs-sm); color: var(--ink);
 }
 .start-notice-icon { flex: 0 0 auto; margin-top: 2px; color: var(--warn); }
-.start-notice-body { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+/* 很矮的窗口(200% 缩放)里条最多占四成高,下面的输入框要留得住。 */
+.start-notice-body { flex: 1 1 auto; min-width: 0; max-height: 40vh; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
 .start-notice-row { display: flex; flex-direction: column; gap: 2px; }
 .start-notice-text { line-height: 1.6; overflow-wrap: anywhere; }
 .start-notice-next { font-size: var(--fs-xs); line-height: 1.6; overflow-wrap: anywhere; }

@@ -100,7 +100,9 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 将该层替回 v3.2.0 复现前值 15c9b00f…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
 // 3.3 去掉机器人（前值 62421d16…）：views/steward-settings.css 删去机器人的卡片与向导；layout.css 在两个视角上方留一行给启动提示条（没有提示时高 0），components/onboarding.css 只改注释。
 // 将这三层替回 int/3.3（621c46557）复现前值 62421d16…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
-const LEGACY_STYLES_SHA256 = '4ddee203f6b22ca922aab91503fa2c6ad3eac6b1661a8b86bdb8a084c8178ab1';
+// 同一刀的复核：components/onboarding.css 给启动提示条的正文封顶 40vh，views/migration.css 让「发现旧版本」那张卡在提示条收起以后才出来。
+// 将这两层替回 c9d077d4e 复现前值 4ddee203…（算法自证已做）。
+const LEGACY_STYLES_SHA256 = '95f3cef1859b826526bb573a7ea97349be7502ea5f37cbb94e6837503d50ccbd';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));

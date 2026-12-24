@@ -43,13 +43,22 @@ const { ok } = runner, q = JSON.stringify;
       ok(await until(`${bar} === ${q(text)} ? 1 : null`), `N1c ${lens} 视角里看得到同一句`);
       const now = await room(); ok(now.made, `N1d ${lens} 视角让出一行,没有盖住也没有出屏(got ${q(now)})`);
     }
+    // 「发现旧版本」那张卡停在右上角,正好压住关闭钮(复核发现):提示条在时它让开,关掉以后才出来。
+    await ev(`(() => { let host = document.getElementById('migrationCardHost'); if (!host) { host = document.createElement('div'); host.id = 'migrationCardHost'; document.body.append(host); } host.innerHTML = '<div class="quiet-card" style="height:120px">card</div>'; })()`);
+    const onTop = id => `(e => { const r = e.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!hit && e.contains(hit); })(document.getElementById('${id}'))`;
+    ok(await ev(onTop('startNoticeDismiss')), 'N1e 关闭钮没有被别的卡片盖住');
     await fx.setLens('steward');
     await until(`document.querySelector('#stewardComposerInput')?.offsetParent ? 1 : null`);
     const said = (await fx.request('GET', '/api/sessions/steward')).json?.session?.messages.find(message => message.role === 'user');
     ok(said && said.content === '帮我看看报告' && said.meta.externalSource.platform === 'qq' && said.meta.externalSource.senderId === 'sender-77', `O1 对话里有原话,写着是谁、从哪里说的(got ${q(said)})`);
     ok(await ev(`!document.getElementById('cfgStewardGroupExternalBots') && !document.querySelector('.external-bots')`), 'F1 设置页里没有机器人那一组');
+    // 640×360(1280×720 的屏幕放大到 200%):输入框还在屏里。
+    await fx.cdp.send('Emulation.setDeviceMetricsOverride', { width: 640, height: 360, deviceScaleFactor: 1, mobile: false });
+    ok(await until(`(() => { const r = document.querySelector('#stewardComposerInput').getBoundingClientRect(); return innerHeight === 360 && r.height > 0 && r.bottom <= innerHeight + 1 ? 1 : null; })()`, 60), 'N1f 很矮的窗口里输入框没有被挤出去');
+    await fx.cdp.send('Emulation.clearDeviceMetricsOverride');
     await ev(`(document.getElementById('startNoticeDismiss').click(), true)`);
     ok(await until(`${bar} === '' ? 1 : null`), 'N2 点了就收起');
+    ok(await ev(onTop('migrationCardHost')), 'N2a 提示条收起以后那张卡出来了');
     { const now = await room(); ok(now.closed, `N2b 收起以后不占地方(got ${q(now)})`); }
     await fx.reload?.() ?? await ev(`(location.reload(), true)`);
     await until(`window.state?.status?.startNotice?.formerBots ? 1 : null`); await new Promise(resolve => setTimeout(resolve, 800));

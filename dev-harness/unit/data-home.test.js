@@ -190,6 +190,15 @@ test('a record of the move that is busy stops the start, a damaged one shows the
   { const { w, file } = await half('restored'); fs.writeFileSync(file, 'x'); const me = await w.serve(); assert.equal(which(me.root), CURRENT); assert.ok((await me.api.oldCopies()).some(row => /workbench-old-[\d-]+$/.test(row.path) && row.why === 'kind')); }
 });
 
+// 3.3: the program does not rewrite the messages of the former bots any more, so an old folder can hold the only copy.
+test('messages of the former bots count when folders are compared, their keys do not', async t => {
+  for (const [changed, removable] of [['external-bots/state-v1.json', false], ['external-bot-credentials.json', true]]) {
+    const w = world(t), other = path.join(w.user, 'zweites'); for (const name of ['external-bots/state-v1.json', 'external-bot-credentials.json']) put(path.join(w.start, ...name.split('/')), '{"seit":"Dienstag"}');
+    copy(w.start, other); put(path.join(other, ...changed.split('/')), '{"seit":"Montag"}'); const me = await w.serve(); assert.equal(me.root, w.start); await me.api.switchTo({ target: other }, ctx()); me.end();
+    const row = (await (await w.serve()).api.oldCopies({ measure: true })).find(item => item.path === w.start); assert.deepEqual([row.removable, row.only], removable ? [true, undefined] : [false, changed], changed);
+  }
+});
+
 test('a registered folder on a disk that is away is still known after a switch', async t => {
   const w = world(t), away = w.start + ' weg'; fs.renameSync(w.start, away); const other = path.join(w.user, 'anderes'); put(path.join(other, 'config.json'), '{"which":"other"}'); const me = await w.serve(); assert.equal(me.root, w.usual); await me.api.switchTo({ target: other }, ctx()); me.end(); fs.renameSync(away, w.start);
   const row = (await (await w.serve()).api.oldCopies({ measure: true })).find(item => item.path === w.start); assert.deepEqual([row.reason, row.removable, row.why], ['switched', false, 'only']);
