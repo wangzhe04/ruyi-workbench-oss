@@ -4891,7 +4891,6 @@
   "settings.toolbox.openFolder": "Open folder",
   "settings.toolbox.withheld.declaration": "Not available now: the description of this component did not pass the check, so Ruyi cannot tell which project a voice belongs to. Installing Ruyi again usually repairs it.",
   "settings.toolbox.withheld.place": "Not offered while the data folder is the root of a drive, because there is no place beside it for the voice files. It comes back when you choose a folder as data folder.",
-  "settings.toolbox.failedDetail": "Reason: {{reason}}",
   "settings.toolbox.discovered": "Found and connected an add-on: {{name}}",
   "settings.mcp.status.enabled": "Enabled",
   "settings.mcp.status.disabled": "Disabled",
@@ -8016,4 +8015,9 @@
   ,"media.earlier": "Back to the earlier one"
   ,"stewardShell.drawer.stoppedSince": "Stopped · last touched {{elapsed}}"
   ,"stewardShell.chat.digestStopped": "“{{title}}” stopped before it was done."
+  ,"settings.toolbox.failed.noFreePort": "No free port was found for it on this computer. Restart Ruyi and try again."
+  ,"settings.toolbox.failed.portTaken": "Another program is on the port it needs. Close that program, or restart the computer, and try again."
+  ,"settings.toolbox.failed.healthTimeout": "It was started but was not ready in time. This happens when the computer is busy. It is started again when it is used a little later."
+  ,"settings.toolbox.failed.exit": "It ended by itself after it was started. The technical details may say why."
+  ,"settings.toolbox.failed.start": "Its program could not be started. It may not be installed completely, so please install this component again."
 }

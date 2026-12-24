@@ -4891,7 +4891,6 @@
   "settings.toolbox.openFolder": "打开文件夹",
   "settings.toolbox.withheld.declaration": "现在不能提供：组件自己的说明没有通过检查，如意分不清配音属于哪个项目。重新安装如意通常能修好。",
   "settings.toolbox.withheld.place": "数据目录是磁盘根目录时不提供，因为旁边没有地方单独存放配音文件。把数据目录换成一个文件夹后自动恢复。",
-  "settings.toolbox.failedDetail": "原因：{{reason}}",
   "settings.toolbox.discovered": "发现并接入了扩展组件：{{name}}",
   "settings.mcp.status.enabled": "已启用",
   "settings.mcp.status.disabled": "已停用",
@@ -8016,4 +8015,9 @@
   ,"media.earlier": "放回之前那一份"
   ,"stewardShell.drawer.stoppedSince": "已停工 · 最近动过 {{elapsed}}"
   ,"stewardShell.chat.digestStopped": "「{{title}}」停下来了，还没做完。"
+  ,"settings.toolbox.failed.noFreePort": "电脑上没有空着的端口给它用。重启如意后再试。"
+  ,"settings.toolbox.failed.portTaken": "它要用的端口上是别的程序。关掉那个程序，或者重启电脑后再试。"
+  ,"settings.toolbox.failed.healthTimeout": "它启动了，但迟迟没有准备好。电脑很忙时会这样，过一会儿再用它时会重新启动。"
+  ,"settings.toolbox.failed.exit": "它启动后自己退出了。技术详情里可能写着原因。"
+  ,"settings.toolbox.failed.start": "它的程序没能启动，可能没有装完整。请重新安装这个组件。"
 }
