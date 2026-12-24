@@ -104,7 +104,9 @@ export function scheduleWhenParts(atMs, nowMs = Date.now()) {
   if (minutes < 60) return { value: minutes, unit: 'minute' };
   const hours = Math.round(minutes / 60);
   if (hours < 24) return { value: hours, unit: 'hour' };
-  return { value: Math.round(hours / 24), unit: 'day' };
+  // 「明天」「后天」说的是日历上的哪一天，不是隔了几个 24 小时（周一晚上十点看周三早上八点是「后天」）。按本地零点相减，取整抹掉夏令时那一小时。
+  const midnight = ms => new Date(ms).setHours(0, 0, 0, 0);
+  return { value: Math.round((midnight(at) - midnight(now)) / 3600000 / 24), unit: 'day' };
 }
 export function scheduleWhenLabel(atMs, lang, nowMs = Date.now()) {
   const parts = scheduleWhenParts(atMs, nowMs);

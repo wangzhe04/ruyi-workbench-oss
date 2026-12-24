@@ -1636,7 +1636,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
                   // 模型才知道换哪种写法;认不出具体类别时仍回整张清单。
                   ? { ok: false, error: `子代理在「智能自动」档下不能执行这条命令:它命中了需要用户确认的高风险判据(${stewardAutoAskReason(tc.name, args) || '网络外发、递归删除、推送 / 发布、改系统设置、读如意数据目录密钥,或命令是拼接 / 编码出来的'}),子代理无法征求确认,已拒绝;请改用更安全的写法,或让主线程发起` }
                   : { ok: false, error: `子代理无权执行 ${ntier} 级工具(权限模式 '${effMode}')` });
-            } else if ((place = await enterSubWorkspace(tc.name, args, bridge, ntier)).refusal) {
+            } else if ((place = stewardHelperPlace(await enterSubWorkspace(tc.name, args, bridge, ntier), permissionApproved ? '' : effMode, ntier, tc.name)).refusal) {
               resultObj = place.refusal;
             } else if (bridge) {
               args = place.args;

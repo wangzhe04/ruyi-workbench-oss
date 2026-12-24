@@ -68,7 +68,7 @@ assert.match(providersJs, /caps\.includes\('asr'\)/, '前端: 只列 caps 含 as
 assert.match(providersJs, /if \(!options\.length\) \{\n    block\.append\(label, roleHint, el\('p', 'field-help muted', t\('settings\.asr\.none'\)\), buildAsrAddRow\(\)\);/,
   '前端: 无候选也渲染这一栏（一句怎么办 ＋ 添加口），不再整块不渲染（130 起多一行「这一栏管校正」的说明）');
 assert.match(providersJs, /const streamBlock = buildAsrStreamBlock\(\);/, '前端: 130 实时识别那一栏在同一处渲染（先出字的在前）');
-assert.match(providersJs, /const saved = await saveConfigPartial\(\{ providers: providersNext, asrProviderId: providerId, asrModel: modelId \}\);/,
+assert.match(providersJs, /const saved = await saveConfigPartial\(\{ providerChange: \{ id: providerId, fields: \{ models: next\?\.models, asrProtocol: next\?\.asrProtocol \|\| '' \} \}, asrProviderId: providerId, asrModel: modelId \}\);/,
   '前端: 添加并启用 = 给那个模型加 asr 能力（没有就追加一条）＋ 选成语音识别模型，一次部分补丁');
 // 2026-09-20（用户实报「保存了语音模型后，再点保存会消失」）：添加只写了 config、没并进弹窗里的 providersDraft，
 // 底部「保存」把旧草稿整份盖回去 → caps:['asr'] 被抹掉。锁：同一处改动【并进】草稿（不是重播，别处没存的编辑不丢）。

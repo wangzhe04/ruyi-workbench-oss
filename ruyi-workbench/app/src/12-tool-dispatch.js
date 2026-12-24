@@ -1386,7 +1386,7 @@ function fileOverwriteNotUndoableRefusal(mode, file, size) {
     error: `原文件 ${mb(size)}MB 超过检查点快照上限(${mb(JOURNAL_MAX_BEFORE_BYTES)}MB),整份覆写后无法一键撤销;当前权限档不逐个询问,所以没有写入(原文件不变)。`,
     hint: '确实要换掉整份,先用 file_move 把原文件改名留作备份,再写新文件。只改其中一部分可以用 file_edit,但这么大的文件改了同样不能一键撤销。' };
 }
-// 复制、移动盖掉一个大文件,和整份覆写它是同一件事:目标的旧内容没有快照。
+// 复制、移动、打包、解压、下载盖掉一个大文件,和整份覆写它是同一件事:目标的旧内容没有快照。
 async function fileOverwriteRefusal(ctx, file, size) {
   const unasked = size > JOURNAL_MAX_BEFORE_BYTES ? await fileDeleteUnaskedMode(ctx) : '';
   return unasked ? fileOverwriteNotUndoableRefusal(unasked, file, size) : null;
@@ -1396,6 +1396,14 @@ async function fileToolDropPhantom(jctx, tool, p, jr) {
   const seqs = jr && Number.isFinite(jr.entrySeq) ? [jr.entrySeq] : [];
   if (!seqs.length) return { ok: true, dropped: 0 };
   return journalDropEntries(jctx.sessionId, jctx.turnSeq, tool, [p], seqs).catch(() => ({ ok: false }));
+}
+// 复制 / 打包 / 解压 / 下载落盘:整份写好再换上去,换不了就报错,旧文件一个字节不动(链接照旧写穿过去)。
+const FILE_PUT_WHOLE = Object.freeze({ inPlace: 'links' });
+// 这四个写失败时回给模型的那几项。写穿链接写到一半才失败的,旧内容已经动了:检查点留着,不能说原文件没变。
+async function fileToolPutFailed(jctx, tool, p, jr, e) {
+  if (e && e.targetTouched) return { partial: true, checkpointRetained: true, hint: '这个文件是链接,只能直接往里写;写到一半失败,现在的内容不完整。' + (journalCheckpointWarn(jr) || '旧内容还在检查点里,可以在改动对比里恢复。') };
+  const dropped = await fileToolDropPhantom(jctx, tool, p, jr);
+  return { checkpointRolledBack: !!(dropped && dropped.ok), phantomJournal: !(dropped && dropped.ok) };
 }
 // file_edit 编码类拒绝(not_utf8 / not_roundtrip)的指路。以前写「可用 powershell_run 按原编码读写」—— 模型会直接 Get-Content /
 // Set-Content,而 Windows PowerShell 5.1 对无 BOM 文件按【系统 ANSI 代码页】读写:中文系统恰好是 GBK 勉强能用,非中文代码页
@@ -2658,12 +2666,13 @@ const FILE_TOOL_HANDLERS = {
         const jr = await checkpoints.record(jctx.sessionId, jctx.turnSeq, 'file_copy', to, toExists ? 'modify' : 'create', toExists ? toBefore : null, await journalCurrentFileImage(from));
         try {
           await privacyLocalIo(path.dirname(to), true, () => fsp.mkdir(path.dirname(to), { recursive: true }), 'mkdir');
-          await privacyLocalIo([from, to], true, () => fsp.copyFile(from, to));
+          await FileTextIo.writeFileAtomic(to, file => fsp.copyFile(from, file), { ...FILE_PUT_WHOLE, cleanup: privacyLocalCleanup,
+            io: (paths, write, work) => privacyLocalIo([from, ...(Array.isArray(paths) ? paths : [paths])], write, work) });
         } catch (e) {
-          // b3-P2: 复制失败(写满/权限等)时 to 未产生(或半写),检查点尚未对应真实变更 —— 回滚 phantom 条目。
-          const dropped = await journalDropEntries(jctx.sessionId, jctx.turnSeq, 'file_copy', [to]).catch(() => ({ ok: false }));
+          // 只撤这一次记下的那一条:同一回合先前那次复制的检查点(里面是用户的原件)不受牵连。
+          const undo = await fileToolPutFailed(jctx, 'file_copy', to, jr, e);
           const f = fileToolFsFailure(e, to);
-          return { ok: false, error: `复制失败: ${(e && e.message) || String(e)}。`, from, to, ...(f ? { code: f.code, hint: f.hint } : {}), checkpointRolledBack: !!(dropped && dropped.ok), phantomJournal: !(dropped && dropped.ok) };
+          return { ok: false, error: `复制失败: ${(e && e.message) || String(e)}。`, from, to, ...(f ? { code: f.code, hint: f.hint } : {}), ...undo };
         }
         const checkpointWarn = journalCheckpointWarn(jr) || await checkpoints.confirm([jr]);
         return { ok: true, from, to, op: 'copy', overwritten: toExists, ...(checkpointWarn ? { checkpointWarn } : {}) };
@@ -2862,25 +2871,32 @@ const ARCHIVE_TOOL_HANDLERS = {
       // 边界检查(与 file_copy 的 from 侧护栏不对称),模型可 archive_zip({paths:['~/.ssh/id_rsa', dataRoot/config.json,
       // dataRoot/runtime.json], dest:工作区/a.zip})把敏感控制面/越界文件静默打包 → 解压 → file_read 出明文密钥+token。
       // 源按【读】判(敏感 denylist 恒拒 + 远端模型越界读拒);dest 按【写】判(越界写恒拒)。与 guardFileToolPath 同 sink。
+      const realPaths = new Map();
       for (const raw of inputs) {
-        const gp = await guardFileToolPath(path.resolve(String(raw)), ctx, { tool: 'archive_zip', write: false });
+        const abs = path.resolve(String(raw)), gp = await guardFileToolPath(abs, ctx, { tool: 'archive_zip', write: false });
         if (!gp.ok) return { ok: false, error: gp.error, code: gp.code, path: raw };
+        realPaths.set(abs, gp.absPath);
       }
       { const gd = await guardFileToolPath(dest, ctx, { tool: 'archive_zip', write: true }); if (!gd.ok) return { ok: false, error: gd.error, code: gd.code, path: dest }; }
       // 2026-10 走查(R2):dest 是已存在的目录 —— 修前读它当「旧 zip」做检查点,抛裸 EISDIR。
       const destSt0 = await fsp.stat(dest).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
       if (destSt0 && destSt0.isDirectory()) return { ok: false, code: 'target_is_directory', error: 'dest 是一个已存在的目录,不是 .zip 文件', path: dest, hint: 'dest 要写成「目录/名字.zip」(含文件名)' };
+      // 换掉就撤不回来的大文件:打包之前就停住(打包要很久,期间文件可能变,落盘前再判一次)。
+      const refusedEarly = destSt0 && await fileOverwriteRefusal(ctx, dest, destSt0.size);
+      if (refusedEarly) return refusedEarly;
       let entries;
       // F9:子目录默认按共用忽略清单剪枝(node_modules/.git/__pycache__/venv/dist/build …);exclude 追加目录名,
       // includeIgnored:true 全部放开。被剪掉的在结果里如实报告(skippedExcluded / excludedDirs)。
       // skipPaths:[dest] —— 输出文件自己不入包(dest 落在被打包的目录里时,第二次打包不再把上一次的 zip 装进去)。
-      try { entries = await zipCollectEntries(inputs, { ignoreDirs: Array.isArray(args.exclude) ? args.exclude.filter(x => typeof x === 'string') : [], includeIgnored: args.includeIgnored === true, skipPaths: [dest] }); }
+      try { entries = await zipCollectEntries(inputs, { ignoreDirs: Array.isArray(args.exclude) ? args.exclude.filter(x => typeof x === 'string') : [], includeIgnored: args.includeIgnored === true, skipPaths: [dest], realPaths }); }
       catch (e) { return { ok: false, error: (e && e.message) || String(e) }; }
       if (!entries.length) return { ok: false, error: '没有可打包的文件（源为空、全是符号链接,或只有 dest 自己）', ...(entries.skippedLinks ? { skippedLinks: entries.skippedLinks } : {}) };
       const zipBuf = await zipWriteAsync(entries);   // F9:压缩走线程池 + 让出事件循环,不再同步卡住服务
       // 走查 W1·F8:已存在的旧 zip 先 stat、按检查点上限决定读不读(超限只记 skippedBytes 标记),不再不看大小整份读进内存。
       const destSt = await fsp.stat(dest).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
       const destExists = !!destSt;
+      const refused = destExists && await fileOverwriteRefusal(ctx, dest, destSt.size);
+      if (refused) return refused;
       let destBefore = null;
       if (destSt) {
         try { destBefore = await fileToolBeforeForCheckpoint(dest, destSt.size); }
@@ -2891,14 +2907,13 @@ const ARCHIVE_TOOL_HANDLERS = {
       }
       const jctx = await journalSessionCtx(ctx);
       const jr = await journalRecord(jctx.sessionId, jctx.turnSeq, 'archive_zip', dest, destExists ? 'modify' : 'create', destExists ? destBefore : null, journalBytesImage(zipBuf));
-      // 2026-10 走查(R2):原子写(同目录临时文件 + rename),与 file_write / file_edit 同一条路 —— 修前 writeFile 直写,
+      // 2026-10 走查(R2):原子写(同目录临时文件 + rename),换不上去就报错,不往旧包里直接写 —— 修前 writeFile 直写,
       // 中途失败(磁盘满 / 被占用)会留下半个 zip 并把旧包写坏;失败时撤掉刚记的检查点,把错误变成带 hint 的信封。
       try {
         await fsp.mkdir(path.dirname(dest), { recursive: true });
-        await FileTextIo.writeFileAtomic(dest, zipBuf);
+        await FileTextIo.writeFileAtomic(dest, zipBuf, FILE_PUT_WHOLE);
       } catch (e) {
-        const dropped = await fileToolDropPhantom(jctx, 'archive_zip', dest, jr);
-        const f = fileToolFsFailure(e, dest, { checkpointRolledBack: !!(dropped && dropped.ok) });
+        const f = fileToolFsFailure(e, dest, await fileToolPutFailed(jctx, 'archive_zip', dest, jr, e));
         if (f) return f;
         throw e;
       }
@@ -2996,6 +3011,12 @@ const ARCHIVE_TOOL_HANDLERS = {
           }
         }
       }
+      // 换掉就撤不回来的大文件:动手之前整包看一遍,有一个就一个文件都不写。
+      if (args.overwrite) for (const { rec, absPath } of plan) {
+        const old = await fsp.stat(absPath).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
+        const refused = old && old.isFile() && await fileOverwriteRefusal(ctx, absPath, old.size);
+        if (refused) return { ...refused, error: refused.error + '整个压缩包都没有解压。', entry: rec.name, filesExtracted: 0 };
+      }
       // ---- 第二遍：逐条解压 + 检查点。累计字节卡 500MB（zip 炸弹二次防御，inflate 后累加）----
       const jctx = await journalSessionCtx(ctx);
       const written = [];
@@ -3022,12 +3043,12 @@ const ARCHIVE_TOOL_HANDLERS = {
           const b = batch[bi];
           try {
             await fsp.mkdir(path.dirname(b.absPath), { recursive: true });
-            await fsp.writeFile(b.absPath, b.data);
+            await FileTextIo.writeFileAtomic(b.absPath, b.data, FILE_PUT_WHOLE);
           } catch (e) {
-            writeErr = { e, absPath: b.absPath, name: b.name };
+            writeErr = { e, absPath: b.absPath, name: b.name, undo: await fileToolPutFailed(jctx, 'archive_unzip', b.absPath, results[bi], e) };
             checkpointWarn = (await confirmFileCheckpoints(results.slice(0,bi))) || checkpointWarn;
-            const rest = batch.slice(bi);
-            const seqs = rest.map((_, k) => results[bi + k] && results[bi + k].entrySeq).filter(Number.isFinite);
+            const rest = batch.slice(bi + 1);
+            const seqs = rest.map((_, k) => results[bi + 1 + k] && results[bi + 1 + k].entrySeq).filter(Number.isFinite);
             if (seqs.length) await journalDropEntries(jctx.sessionId, jctx.turnSeq, 'archive_unzip', rest.map(x => x.absPath), seqs).catch(() => ({ ok: false }));
             return;
           }
@@ -3042,7 +3063,7 @@ const ARCHIVE_TOOL_HANDLERS = {
         if (writeErr) {
           // 落盘失败优先于调用方想说的话:带上哪个条目、什么原因(并给 code/hint)。
           const f = fileToolFsFailure(writeErr.e, writeErr.absPath);
-          Object.assign(o, { error: `解压写入失败: ${(writeErr.e && writeErr.e.message) || String(writeErr.e)}`, path: writeErr.absPath, ...(writeErr.name ? { entry: writeErr.name } : {}), ...(f ? { code: f.code, hint: f.hint } : {}) });
+          Object.assign(o, { error: `解压写入失败: ${(writeErr.e && writeErr.e.message) || String(writeErr.e)}`, path: writeErr.absPath, ...(writeErr.name ? { entry: writeErr.name } : {}), ...(f ? { code: f.code, hint: f.hint } : {}), ...(writeErr.undo?.partial ? writeErr.undo : {}) });
         }
         if (written.length) o.partial = true;
         if (checkpointWarn) o.checkpointWarn = checkpointWarn;
@@ -3516,6 +3537,9 @@ const NETWORK_TOOL_HANDLERS = {
       if (intoDir && destStat && !destStat.isDirectory()) {
         return { ok: false, code: 'ENOTDIR', error: `dest 以 / 结尾表示文件夹,但 ${dest} 是一个已存在的文件`, hint: '去掉结尾的分隔符,或换一个文件夹路径' };
       }
+      // 换掉就撤不回来的大文件:文件名已经写明的,下载之前就停住(存进文件夹的,名字要等响应头,④ 再判一次)。
+      const refusedEarly = !intoDir && destStat && await fileOverwriteRefusal(ctx, dest, destStat.size);
+      if (refusedEarly) return refusedEarly;
       // ③ 下载（httpGetGuarded 逐跳 SSRF + DNS 重绑定防御 + Content-Length 预拒 + maxBytes 实收截断）。
       // timeoutMs:空闲超时(多久没收到数据就放弃)。修前只有这一道 —— 对端每秒滴一个字节能把下载拖到天荒地老(timeoutMs:1500 实测跑了 9 秒以上);
       // 现在显式给了 timeoutMs 就同时是整个下载的总期限,没给则空闲 30s、总期限 30 分钟(大文件慢网也够用)。ctx.signal = 用户 Stop,取消下载。
@@ -3540,18 +3564,20 @@ const NETWORK_TOOL_HANDLERS = {
         dest = g2.absPath;
       }
       // ④ 检查点 + 落盘。fs 的失败(EISDIR / ENAMETOOLONG / EACCES …)翻成 {ok:false, code, error},不再把裸异常甩出去。
-      let exists = false, before = null, jr = null;
+      let exists = false, before = null, jctx = null, jr = null;
       try {
         const st2 = await fsp.stat(dest).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
         if (st2 && st2.isDirectory()) return { ok: false, code: 'EISDIR', error: `${dest} 是一个文件夹,不能当文件写`, hint: '给 dest 一个文件名,或以 / 结尾表示存进该文件夹' };
         exists = !!st2;
+        const refused = exists && await fileOverwriteRefusal(ctx, dest, st2.size);
+        if (refused) return refused;
         before = exists ? await fileToolBeforeForCheckpoint(dest, st2.size) : null;   // 走查 W1·F8:先 stat,超检查点上限的旧文件不整份读进内存
-        const jctx = await journalSessionCtx(ctx);
+        jctx = await journalSessionCtx(ctx);
         jr = await journalRecord(jctx.sessionId, jctx.turnSeq, 'http_download', pathForJournal, exists ? 'modify' : 'create', exists ? before : null, journalBytesImage(got.body));
         await fsp.mkdir(path.dirname(dest), { recursive: true });
-        await fsp.writeFile(dest, got.body);
+        await FileTextIo.writeFileAtomic(dest, got.body, FILE_PUT_WHOLE);
       } catch (e) {
-        return describeFsWriteError(e, dest);
+        return { ...describeFsWriteError(e, dest), ...(jr ? await fileToolPutFailed(jctx, 'http_download', pathForJournal, jr, e) : {}) };
       }
       markNetworkOnline(); // 成功下载 = 在线证据，顺手刷新能力缓存
       const ret = { ok: true, path: dest, bytes: got.body.length, contentType: (got.contentType || null), op: exists ? 'modify' : 'create' };
@@ -3605,10 +3631,10 @@ const CODE_TOOL_HANDLERS = {
       if (!g.ok) return g;
       return gitStatus({ ...args, cwd: g.cwd });
   } },
-  git_diff: { paths: null, guardNote: "同 git_status;另 --no-ext-diff/--no-textconv 关外部执行面", handler: async (args, ctx) => {
+  git_diff: { paths: null, guardNote: "同 git_status;另 --no-ext-diff/--no-textconv 关外部执行面;要显示的文件逐个按 file_read 的围栏判", handler: async (args, ctx) => {
       const g = await resolveGitToolCwd(args, ctx);
       if (!g.ok) return g;
-      return gitDiff({ ...args, cwd: g.cwd, ...fileToolPrivacySourceOptions(ctx, 'git_diff') }, { budget: toolBudgetFor(ctx) });
+      return gitDiff({ ...args, cwd: g.cwd, ...fileToolPrivacySourceOptions(ctx, 'git_diff') }, { budget: toolBudgetFor(ctx), readable: target => guardFileToolPath(target, ctx, { tool: 'git_diff', write: false }) });
   } },
   git_log: { paths: null, guardNote: "同 git_status", handler: async (args, ctx) => {
       const g = await resolveGitToolCwd(args, ctx);
