@@ -135,6 +135,8 @@ function openPage({ api = () => ({ ok: true }) } = {}) {
     set className(value) { this.attributes_.class = String(value); }
     get id() { return this.attributes_.id || ''; }
     set id(value) { this.attributes_.id = String(value); }
+    get name() { return this.attributes_.name || ''; }
+    set name(value) { this.attributes_.name = String(value); }
     get ownerDocument() { return document; }
     get children() { return this.childNodes.filter(node => node.nodeType === 1); }
     get childElementCount() { return this.children.length; }
@@ -184,7 +186,7 @@ function openPage({ api = () => ({ ok: true }) } = {}) {
       const options = this.options;
       return (options.find(option => option.value === this.value_) || (this.value_ === undefined || this.multiple ? options[0] : null))?.value ?? '';
     }
-    set value(value) { this.value_ = value == null ? '' : String(value); }
+    set value(value) { this.value_ = value == null ? '' : String(value); if (this.tagName === 'OPTION') this.attributes_.value = this.value_; }
     get valueAsNumber() { return this.value === '' ? NaN : Number(this.value); }
     get validity() { return { valid: true, badInput: false }; }
     checkValidity() { return true; }
