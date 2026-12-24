@@ -105,7 +105,7 @@ const mod = await import(pathToFileURL(path.join(PUBLIC, 'js', 'steward-conversa
 // 2026-12-22 重钉：2 → 6（用户「给出的按钮似乎和说的不对，尤其按钮多的时候」）。121-K6b 只收了**渲染层**
 // 那一处 slice，后端照旧给三枚，多的那一枚在 renderActs 里被切掉 —— 正是病根。
 ok(mod.STEWARD_ACTS_MAX === 6, `B1 STEWARD_ACTS_MAX === 6（与后端 13m 同一个数；修前这里 2、后端 3，第三枚被悄悄丢掉；实测 ${mod.STEWARD_ACTS_MAX}）`);
-ok(/const list = \(Array\.isArray\(acts\) \? acts : \[\]\)\.slice\(0, STEWARD_ACTS_MAX\);/.test(conversation),
+ok(/const said = Array\.isArray\(acts\) \? acts : \[\], list = said\.filter\(shown\)\.slice\(0, STEWARD_ACTS_MAX\);/.test(conversation),
   'B2 渲染 acts 时按 STEWARD_ACTS_MAX 截断');
 ok(fs.readFileSync(path.join(ROOT, 'ruyi-workbench', 'app', 'src', '13m-steward-runner-base.js'), 'utf8').includes('const STEWARD_ACTS_MAX = 6;'), 'B2a 前后端是同一个上限');
 const primarySites = (conversation.match(/'is-primary'/g) || []).length;   // 只该出现在常量声明那一行

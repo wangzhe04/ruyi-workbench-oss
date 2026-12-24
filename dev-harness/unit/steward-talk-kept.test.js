@@ -1,0 +1,173 @@
+'use strict';
+// Talking with the steward (3.2.1): what a person wrote is never lost, never goes to somebody else and never answers a
+// question he has not seen; what the steward says arrives with its buttons. The two page modules run as they are, on the
+// small document of lib/page-dom.js; the server is a table of answers.
+const { test, beforeEach } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+const { install, make, tick } = require('../lib/page-dom');
+const { functionBlock } = require('../lib/source-slice');
+const PUBLIC = path.resolve(__dirname, '../../ruyi-workbench/app/public');
+const load = name => import(pathToFileURL(path.join(PUBLIC, 'js', name)).href);
+const zh = JSON.parse(fs.readFileSync(path.join(PUBLIC, 'locales/zh-CN.json'), 'utf8'));
+const t = (key, params = {}) => String(zh[key] ?? `[${key}]`).replace(/\{\{(\w+)\}\}/g, (_, name) => params[name] ?? '');
+const VISIT = '2026-12-24T00:00:00.000Z';
+
+let page;   // the world of one test
+beforeEach(async () => {
+  install();
+  globalThis.FileReader = class { readAsDataURL() { this.result = 'data:,x'; setTimeout(() => this.onload(), 0); } };
+  const shell = make('div', { id: 'stewardShell' }), head = make('div', { id: 'stewardHeader', into: shell });
+  make('button', { id: 'stewardAvatar', into: head });
+  const feed = make('div', { id: 'stewardFeed', into: shell }), box = make('div', { id: 'stewardComposer', into: shell });
+  const input = make('textarea', { id: 'stewardComposerInput', into: box });
+  make('p', { id: 'stewardComposerNote', into: box });
+  const calls = [], posts = [], streams = [], opened = [];
+  page = { feed, input, calls, posts, streams, opened, history: [], replies: {}, act: null,
+    note: () => document.getElementById('stewardComposerNote').textContent,
+    tray: () => document.getElementById('stewardAttachTray').textContent,
+    target: () => document.getElementById('stewardTarget').querySelector('.steward-target-label').textContent,
+    rows: () => feed.children.map(row => row.textContent),
+    buttons: (row = feed.lastElementChild) => row.querySelectorAll('.steward-act').map(button => button.textContent),
+    press: (label, within = feed) => within.querySelectorAll('.steward-act').findLast(button => button.textContent === label).click() };
+  const answers = {
+    '/api/steward/visit': () => ({ ok: true, newVisit: false, visit: { startedAt: VISIT }, pending: [], threads: [], digest: { items: [] } }),
+    '/api/sessions': () => ({ ok: true, sessions: [{ id: 'sess_T', title: 'Weekly' }, { id: 'sess_B', title: 'Budget' }] }),
+    '/api/upload': body => ({ ok: true, file: { id: 'f1', name: body.name, size: 3, path: 'x' } }),
+    '/api/steward/act': body => (body.checkAttempt ? { ok: true, window: { serverInstanceId: 's', issuedAt: 1, expiresAt: 2 } }
+      : page.act ? page.act(body) : { ok: true, kind: 'tool', result: { ok: true, sessionId: 'sess_T', channel: 'turn', undoRef: { kind: 'turn', rewindTargetTurnSeq: 3, execution: { serverInstanceId: 's', driverRunId: 'd' } } } }),
+    '/api/session/rewind': () => ({ ok: true, filesReverted: [{ path: 'a' }], lastUserText: 'x' }),
+  };
+  page.api = async (url, options = {}) => {
+    const body = options.body ? JSON.parse(options.body) : null, [route, query] = url.split('?');
+    calls.push([route, body]);
+    if (route === '/api/sessions/steward') {
+      const since = decodeURIComponent((query || '').replace('since=', ''));
+      return { ok: true, session: { messages: page.history.filter(message => message.createdAt > since) } };
+    }
+    return answers[route] ? answers[route](body) : { ok: true };
+  };
+  globalThis.fetch = async (_, options) => {
+    posts.push(JSON.parse(options.body));
+    const bytes = new TextEncoder();
+    return { ok: true, body: new ReadableStream({ start(stream) {
+      const send = frame => stream.enqueue(bytes.encode(JSON.stringify(frame) + '\n'));
+      streams.push({ delta: text => send({ type: 'assistant_delta', text }), reply: frame => { send({ type: 'steward_reply', say: 'OK.', why: 'w', acts: [], actions: [], createdAt: new Date().toISOString(), ...frame }); stream.close(); } });
+    } }) };
+  };
+  await open();
+});
+// The page is opened: also a second time in one test, as after F5 (the storage of the tab stays).
+async function open() {
+  const [{ createStewardConversation }, { createStewardComposer }] = [await load('steward-conversation.js'), await load('steward-composer.js')];
+  page.feed.replaceChildren(document.getElementById('stewardAvatar'));
+  document.getElementById('stewardHeader').appendChild(document.getElementById('stewardAvatar'));
+  const steward = () => document.documentElement.getAttribute('data-shell-mode') === 'steward';
+  const state = { config: { stewardEnabledV1: true, providers: [{ id: 'p', type: 'openai' }], activeProvider: 'p', onboarding: { completedAt: 'x' } } };
+  document.documentElement.setAttribute('data-shell-mode', 'steward');
+  const conversation = createStewardConversation({ api: page.api, state, t, isStewardMode: steward, openClassicWindow: id => page.opened.push(id) });
+  const composer = createStewardComposer({ api: page.api, state, t, isStewardMode: steward, conversation, isProtectedImage: () => false });
+  conversation.setPickTargetHandler(() => composer.openPicker());
+  conversation.setHandOffDraftHandler(attempt => composer.restoreHandOffDraft(attempt));
+  conversation.setGiveBackHandler?.(words => composer.giveBack(words));
+  composer.bindStewardComposer();
+  conversation.bindStewardConversation();
+  Object.assign(page, { conversation, composer });
+  await tick();
+}
+// What steward-shell.js syncConversation does when the view changes.
+function leave() { document.documentElement.setAttribute('data-shell-mode', 'classic'); page.conversation.resetConversation(); page.composer.resetComposer(); }
+async function back() { document.documentElement.setAttribute('data-shell-mode', 'steward'); page.conversation.syncEngineGate(); page.conversation.ensureVisit(); await tick(); }
+function type(text) { page.input.value = text; page.input.dispatchEvent(new Event('input', { bubbles: true })); }
+async function say(text) { type(text); void page.composer.submit(); await tick(); }
+async function pick(title) {
+  document.getElementById('stewardTarget').click(); await tick();
+  document.getElementById('stewardTargetPicker').children.find(option => option.textContent === title).click();
+}
+const attach = name => page.composer.addFiles([{ name, size: 3 }]);
+const stored = (createdAt, steward) => ({ role: 'assistant', content: '', createdAt, steward: { say: 'Shall I?', why: 'w', actions: [], trigger: { kind: 'user' }, ...steward } });
+const AUTO = { kind: 'tool', tool: 'steward_thread_retry', args: { sessionId: 'sess_T' }, label: 'Run it again', need: 'self_serve_off', primary: true };
+const OPEN = { kind: 'open_thread', sessionId: 'sess_T', label: 'Open Weekly' };
+
+test('when the steward speaks first, its suggestion comes with the button and the reason', async () => {
+  page.history.push(stored('2026-12-24T01:00:00.000Z', { acts: [OPEN, AUTO, { kind: 'dismiss', label: 'Not now' }], trigger: { kind: 'inbox' } }));
+  await page.conversation.appendSince('');
+  assert.deepEqual(page.buttons(), ['Open Weekly', 'Run it again']);
+  assert.equal(page.feed.lastElementChild.querySelectorAll('.steward-act-need').length, 1);
+});
+
+test('a suggestion that was not pressed keeps its button after a look at the workbench and after a reload; a pressed one does not come back', async () => {
+  const at = '2026-12-24T01:00:00.000Z';
+  const RENAME = { kind: 'tool', tool: 'steward_thread_rename', args: { sessionId: 'sess_T', title: 'New' }, label: 'Rename it' };
+  await say('and now?');
+  page.streams[0].reply({ createdAt: at, acts: [OPEN, AUTO, RENAME] }); await tick();
+  page.history.push(stored(at, { acts: [OPEN, AUTO, RENAME] }));
+  leave(); await back();
+  assert.deepEqual(page.buttons(), ['Open Weekly', 'Run it again', 'Rename it']);
+  page.press('Run it again'); await tick();
+  leave(); await back();
+  assert.deepEqual(page.buttons(), ['Open Weekly', 'Rename it']);
+  await open();
+  assert.deepEqual(page.buttons(), ['Open Weekly', 'Rename it'], 'after F5');
+  // A press that got no clear answer may have worked: it is not offered a second time.
+  page.act = () => { throw new Error('network'); };
+  page.press('Rename it'); await tick();
+  leave(); await back();
+  assert.deepEqual(page.buttons(), ['Open Weekly']);
+});
+
+test('"not now" is an answer: the suggestion it belongs to does not come back', async () => {
+  const at = '2026-12-24T01:00:00.000Z', acts = [AUTO, { kind: 'dismiss', label: 'Not now' }];
+  await say('and now?');
+  page.streams[0].reply({ createdAt: at, acts }); await tick();
+  page.history.push(stored(at, { acts }));
+  page.press('Not now'); await tick();
+  leave(); await back();
+  assert.deepEqual(page.buttons(), []);
+});
+
+test('without a place to remember what was pressed, only the way to the thread is drawn again', async () => {
+  globalThis.localStorage.getItem = () => { throw new Error('blocked'); };
+  page.history.push(stored('2026-12-24T01:00:00.000Z', { acts: [OPEN, AUTO] }));
+  leave(); await back();
+  assert.deepEqual(page.buttons(), ['Open Weekly']);
+});
+
+test('the end of an answer, its buttons too, is in sight; a person who reads further up stays there', async () => {
+  const { feed } = page, end = () => feed.scrollHeight - feed.clientHeight;
+  for (let i = 0; i < 12; i++) page.conversation.appendSteward('line ' + i, '');
+  await say('go on');
+  assert.equal(feed.scrollTop, end());
+  page.streams[0].delta('{"say":"A long'); await tick();
+  assert.equal(feed.scrollTop, end(), 'follows while he is at the end');
+  page.streams[0].reply({ acts: [OPEN, AUTO] }); await tick();
+  assert.equal(feed.scrollTop, end(), 'and shows the buttons');
+  await say('and more');
+  page.streams[1].delta('{"say":"A long'); await tick();
+  feed.scrollTop = 40;
+  page.streams[1].delta(' answer'); await tick();
+  assert.equal(feed.scrollTop, 40, 'he reads further up');
+  page.streams[1].reply({ acts: [AUTO] }); await tick();
+  assert.equal(feed.scrollTop, 40);
+});
+
+// The poll of steward-shell.js alone: the module around it builds the whole view.
+async function poll(replies, streaming = false) {
+  const source = fs.readFileSync(path.join(PUBLIC, 'js/steward-shell.js'), 'utf8'), drawn = [];
+  const run = new Function('api', 'conversation', `const settings = { setStopped() {} }, isStewardMode = () => true, boardNeedsYouCount = () => 0, setPresenceInputs = () => {}, nudgeAvatar = () => {};
+    let lastReplyAt = '', lastStateAt = 0; ${functionBlock(source, 'pollStewardState')} return pollStewardState;`)(
+    async () => ({ stopped: false, inflight: '', lastReply: replies.shift() }),
+    { conversationGeneration: () => 1, resetInProgress: () => false, streaming: () => streaming, appendSince: async () => { drawn.push('drawn'); } });
+  while (replies.length) { run(); await tick(1); }
+  return drawn.length;
+}
+test('an answer to a sentence of another window, or from before a reload, is drawn; one of this page is not drawn twice', async () => {
+  const old = { at: '2026-12-24T01:00:00Z', trigger: 'user' }, fresh = { at: '2026-12-24T02:00:00Z', trigger: 'user' };
+  assert.equal(await poll([old, old]), 0, 'what was there before belongs to the visit');
+  assert.equal(await poll([old, fresh]), 1);
+  assert.equal(await poll([null, fresh]), 1, 'also the first answer since Ruyi was started');
+  assert.equal(await poll([null, { ...fresh, trigger: 'inbox' }]), 1);
+  assert.equal(await poll([old, fresh], true), 0, 'this page is drawing it itself');
+});

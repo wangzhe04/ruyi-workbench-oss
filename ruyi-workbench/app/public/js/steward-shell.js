@@ -309,6 +309,7 @@ export function createStewardShellDomain({
     Promise.resolve(api('/api/steward/state')).then(response => {
       if (generation !== conversation.conversationGeneration() || conversation.resetInProgress()) return;
       if (!response || typeof response !== 'object') return;
+      const firstLook = !lastStateAt;
       lastStateAt = Date.now();   // 117j W2-4：节拍水位。落在这里而不是函数头 —— C3b 逐字钉住了函数头那两行。
       const lastReply = (response.lastReply && typeof response.lastReply === 'object') ? response.lastReply : null;
       setPresenceInputs({
@@ -326,12 +327,14 @@ export function createStewardShellDomain({
       // 属于进壳之前，enterVisit 已经画过）。
       const at = String((lastReply && lastReply.at) || '');
       if (at && at !== lastReplyAt) {
-        const firstSeen = !lastReplyAt;
+        const firstSeen = firstLook;   // 开页第一眼就在的那一条才算；如意刚启动、第一条回话晚于第一眼到的，照样要画
         lastReplyAt = at;
         // 117l-B2 ①：nudge 与 appendSince 同一道判据、同一分支 —— 有「线程回来了」这件事的
         // 那一刻才播，且必须在追加之前发（头像随即被 moveAvatarTo 搬到新那一行，先播后搬，
         // 光环跟着头像走）。用户自己发的那条回复走的是 sendToSteward，压根不进这个分支。
         if (isStewardMode() && (lastReply.trigger === 'external' || (!firstSeen && lastReply.trigger === 'inbox'))) { nudgeAvatar(); void conversation.appendSince(''); }
+        // 问的不是这一页（刷新之前问的、另一个窗口问的）：答完了从记录里补出来。这一页自己正画着的那条不补。
+        else if (isStewardMode() && !firstSeen && lastReply.trigger === 'user' && !conversation.streaming()) void conversation.appendSince('');
       }
     }).catch(() => { lastStateAt = Date.now(); /* 状态面不因单次轮询失败整条消失，下一轮再试（失败也推水位，否则每一拍都重试） */ });
   }

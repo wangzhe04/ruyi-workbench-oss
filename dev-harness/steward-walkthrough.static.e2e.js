@@ -194,8 +194,8 @@ const ok = (condition, label) => {
     ok((shell.match(/setTimeout\(/g) || []).length === 0
       && /addEventListener\('animationend', \(\) => avatar\.classList\.remove\('is-nudged'\), \{ once: true \}\)/.test(shell),
       'D3d companion：nudge 靠 animationend 摘类，steward-shell.js 仍然零 setTimeout');
-    ok(/const firstSeen = !lastReplyAt;/.test(shell),
-      'D3b 首次轮询跳过（那一条属于进壳之前，enterVisit 已经画过）');
+    ok(/const firstLook = !lastStateAt;\s*lastStateAt = Date\.now\(\);/.test(shell) && /const firstSeen = firstLook;/.test(shell),
+      'D3b 首次轮询跳过（那一条属于进壳之前，enterVisit 已经画过）；第一眼还没有回话的，后来到的第一条不算首次');
     ok(/appendSince,/.test(conversation),
       'D4 对话流的写口只有 conversation 模块，壳层不碰 feed 的 DOM');
   }
