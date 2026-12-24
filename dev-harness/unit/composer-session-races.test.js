@@ -445,6 +445,22 @@ test('a withdrawn addition leaves the conversation and goes back into the box; w
   gone = fx.win.cancelSteer('', true); fx.response.resolve({ ok: true }); fx.response = deferred(); await gone; same([fx.steers(), fx.runtime.steerPendingList.length, fx.runtime.steeredSeen.length], [[], 0, 0]);
 });
 
+test('an addition that is drawn again from the list of the server gives its words back too, and its files only where they are whole', async () => {
+  const back = async (fx, at) => { const item = fx.runtime.steerPendingList[at], gone = fx.win.cancelSteer(encodeURIComponent(item.text), false, item.attachmentKey); fx.response.resolve({ ok: true }); fx.response = deferred(); await gone; };
+  // After a reload and in a second window: the server names the files. That is enough for the row, not for a new message.
+  const fx = page(), named = [{ id: 'f1', name: 'plan.pdf' }]; fx.choose('A'); fx.runtime.followed.showWaiting([{ text: 'leave page 4 out', files: [] }, { text: 'and see the plan', files: named }, { text: 'chat.attachmentOnly', files: named }]);
+  same(fx.steers(), ['leave page 4 out', 'and see the plan', 'chat.attachmentOnly']);
+  await back(fx, 0); same([fx.offered, fx.toasts], [[['A', 'leave page 4 out', []]], []]);
+  await back(fx, 0); same([fx.offered.at(-1), fx.toasts.map(toast => toast[0])], [['A', 'and see the plan', []], ['toast.steerFilesNotBack']], 'a file that would be missing in the message is not offered, and that is said');
+  await back(fx, 0); same([fx.offered.at(-1), fx.toasts.length], [['A', '', []], 2], 'the line that names the files is not what the person typed'); same([fx.steers(), fx.runtime.steerPendingList.length], [[], 0]);
+  fx.free = false; fx.runtime.followed.showWaiting([{ text: 'and see the plan', files: named }]); await back(fx, 0); same(fx.toasts.length, 2, 'the box was in use: nothing went back into it, so nothing is missing there');
+  // The window that sent it, back from being hidden: it still has the whole file. Of another thread it says nothing.
+  const own = page(), file = { id: 'f1', name: 'plan.pdf', path: 'C:/data/uploads/f1/plan.pdf', size: 12 }; await own.begin('make the report'); own.state.attachments = [file]; await own.add('and see the plan');
+  own.runtime.steerPendingList.length = 0; own.toasts.length = 0; own.box.replaceChildren(); own.runtime.followed.showWaiting([{ text: 'and see the plan', files: named }]);
+  await back(own, 0); same([own.offered, own.toasts], [[['A', 'and see the plan', [file]]], []]);
+  own.choose('B'); own.runtime.followed.showWaiting([{ text: 'and see the plan', files: named }]); await back(own, 0); same(own.offered.at(-1), ['B', 'and see the plan', []]);
+});
+
 test('a turn too long to be replayed whole says so, and is drawn whole when it is done', async () => {
   const fx = page(); fx.stored = [{ role: 'user', content: 'long work', turnSeq: 1 }, { role: 'assistant', content: 'done', turnSeq: 1 }]; await fx.begin('long work');
   const work = async (from, to) => { for (let n = from; n <= to; n++) { await fx.say({ type: 'tool_use', id: 't' + n, name: 'x', input: { n } }); await fx.say({ type: 'tool_result', id: 't' + n, content: 'y'.repeat(300000), isError: true }); } };

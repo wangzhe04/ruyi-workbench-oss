@@ -1915,6 +1915,7 @@
   "toast.steerFail": "Steer failed: {{p1}}",
   "toast.steerInjected": "Steer injected (immediate)",
   "toast.steerQueued": "Steer queued (applied next step)",
+  "toast.steerFilesNotBack": "The files did not come back with it. If you still need them, add them again: {{names}}",
   "toast.steerRequiresInteractive": "This Claude turn uses legacy mode and cannot be steered. Claude CLI Settings is open; switch to interactive for the next turn.",
   "toast.steerUnsendable": "Steer no longer sendable (node/run finished); unsent text: {{p1}}",
   "toast.templateSaved": "Template saved",

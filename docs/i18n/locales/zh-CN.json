@@ -1915,6 +1915,7 @@
   "toast.steerFail": "插话失败：{{p1}}",
   "toast.steerInjected": "已插话，即时注入生效",
   "toast.steerQueued": "已插话，下一步生效",
+  "toast.steerFilesNotBack": "附件没有跟着回来，还要用就重新添加：{{names}}",
   "toast.steerRequiresInteractive": "当前 Claude 回合使用 legacy 模式，无法插话。已打开 Claude CLI 设置；切换为 interactive 后从下一回合生效。",
   "toast.steerUnsendable": "插话已不可发送（节点/运行已结束），未发送内容：{{p1}}",
   "toast.templateSaved": "已保存模板",
