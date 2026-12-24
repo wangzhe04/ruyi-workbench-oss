@@ -227,6 +227,14 @@ function memoryPreflightMustPropagate(error) {
   return SemanticFailurePolicy.isGuard(error);
 }
 
+// 恢复副本里,带过的文件写名字和位置,不带内容。
+const recoveryCopy = rows => buildClaudeRecoveryHistory(rows, files => buildAttachmentPrompt(files, { past: true, names: true }));
+// 外部压缩的摘要只到压缩的那一刻。那之后的话(排队时停下的、没有开始的回合)接在摘要后面,不然模型一个字都不知道。
+function recoveryAfterSummary(messages) {
+  const copy = recoveryCopy(messages.slice(messages.findLastIndex(m => m?.source === 'compact' && m.compactKind === 'external') + 1));
+  return copy && '\n' + copy;
+}
+
 async function runClaudeTurn({
   session, message, attachments, cwd, onEvent, config: turnConfig, driverAuto, agentTeam, messageMeta, executionOwner,
   _resumeRecoveryAttempt = false, _recoveryHistoryOverride = null, _traceId = '', _workspaceBaseline = null,
@@ -312,8 +320,8 @@ async function runClaudeTurn({
     : (typeof _recoveryHistoryOverride === 'string'
       ? _recoveryHistoryOverride
       : (agentRecoverySummary
-        ? `[Ruyi 已压缩的前文摘要；请把它作为此前会话的权威连续性上下文]\n${agentRecoverySummary}`
-        : (!slashCommand ? buildClaudeRecoveryHistory(recoverySource) : '')));
+        ? `[Ruyi 已压缩的前文摘要；请把它作为此前会话的权威连续性上下文]\n${agentRecoverySummary}${slashCommand ? '' : recoveryAfterSummary(session.messages)}`
+        : (!slashCommand ? recoveryCopy(recoverySource) : '')));
   const recoveryHistory = recoveryHistorySource
     ? await ObservationRecoveryHooks.sealRuntimeText(session.id, recoveryHistorySource)
     : '';
@@ -728,15 +736,15 @@ async function runClaudeTurn({
   // 环境说明、beforeSpawn、hooks……),同会话的两个回合可以都在那时看到「空闲」,各起一个子进程,后登记的
   // 把先登记的从表里挤掉 —— Stop 只杀得到一个,另一个成了孤儿。这里在「最后一个 await 之后、spawn 之前」
   // 再判一次(从这行到 activeChildren.set 全是同步代码,中间没有让出点),保证同会话同一时刻只有一个子进程。
-  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertSupported(await readConfig(), 'cli');
-  const spawnFence = executionOwner?.prepareDispatch ? await executionOwner.prepareDispatch() : null;
-  assertSessionExecutionOwner(session.id, executionOwner);
-  if (spawnFence) SessionExecutionHooks.assertDispatch(executionOwner, spawnFence);
+  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertSupported(await readConfig(), 'cli'); await tellWords(session, heard);
+  let spawnFence = null, child; try {
+  spawnFence = executionOwner?.prepareDispatch ? await executionOwner.prepareDispatch() : null;
+  assertSessionExecutionOwner(session.id, executionOwner); if (spawnFence) SessionExecutionHooks.assertDispatch(executionOwner, spawnFence);
   if (activeChildren.has(session.id)) stopSession(session.id, 'superseded');
   if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.admitHelper)WorkDataMaintenanceHooks.admitHelper();
   if (spawnFence) SessionExecutionHooks.assertDispatch(executionOwner, spawnFence);
-  const child = cp.spawn(spawnCmd, spawnArgs, { cwd: workingDir, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], ...spawnOpts });
-  if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.trackChild)WorkDataMaintenanceHooks.trackChild(child);
+  child = cp.spawn(spawnCmd, spawnArgs, { cwd: workingDir, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], ...spawnOpts }); if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.trackChild)WorkDataMaintenanceHooks.trackChild(child);
+  } catch (error) { await tellWords(session, heard, false).catch(() => {}); throw error; }   // 没有起来,那几句还是没读到
   // P2-3: hold a reference to the in-memory session so a mid-turn POST /api/session/skills can update
   // session.skills on the LIVE turn object (otherwise the turn's end-of-turn saveSession clobbers it).
   const reg = { buildSteerAttachmentPrompt: buildAttachmentPrompt, child, pid: child.pid, exited: false, pausePending: false, state: 'running', startedAt: Date.now(), lastEventAt: Date.now(), interactive, onEvent: null, session, kind: 'claude', traceId: activeTraceId, questionContext: '', liveTail: { text: '', tool: '', updatedAt: '' }, permissionMode: String(config.permissionMode || ''), liveSegments: turnSegments }; // 审计 C:permissionMode = 本回合 spawn CLI 时用的解析档(请求级 > 会话级 > 全局),13d 的 CLI 权限桥按它判而不是按全局档;47a: kind 供 /api/steer 按引擎分派;117l: liveTail 同 09;117o-A7: liveSegments 同 09(活回合的有序叙事账本,13d 只读它的 liveSnapshot())
@@ -749,10 +757,10 @@ async function runClaudeTurn({
   liveTailReg = reg;   // 117l D4:从此刻起,上面那个包装把尾巴攒到这份 reg 上
   registerSessionExecutionChild(session.id, reg, executionOwner);
   try { InternalMcpHooks.bind(internalMcpGrant, reg, executionOwner); }
-  catch (error) { try { child.stdin.end(); } catch {} killChildTree(child.pid); throw error; }
+  catch (error) { try { child.stdin.end(); } catch {} killChildTree(child.pid); await tellWords(session, heard, false).catch(() => {}); throw error; }
   if (memoryCliGrant) {
     try { MemoryCliHooks.bind(memoryCliGrant, reg, executionOwner); }
-    catch (error) { try { child.stdin.end(); } catch {} killChildTree(child.pid); throw error; }
+    catch (error) { try { child.stdin.end(); } catch {} killChildTree(child.pid); await tellWords(session, heard, false).catch(() => {}); throw error; }
   }
   RUYI_EVENTS.emit('thread.state', { sessionId: session.id });
   // 121-K2a:回合此刻起是「在跑」(§6.3 指标 a)
@@ -774,16 +782,16 @@ async function runClaudeTurn({
     }
   }, 5000);
 
-  let assistantText = '';
-  let thinkingText = '';
-  const toolCalls = [];
+  let assistantText = '', thinkingText = '';
+  const toolCalls = [], gapAfterTools = createToolGap();
   let frameError = '', stderrText = '';   // 子进程关闭后由 stderrCapture 定稿(hunt2-engines#17:头尾截断,不无限累积)
   const stderrCapture = createCappedDiagnosticText();
   let rawSeq = 0;
   // Per-MESSAGE delta dedup: partials for a message set these; the following whole `assistant`
   // message is then suppressed; flags reset after each whole message so a later whole-only message
   // (no partials) is NOT dropped.
-  let pendingDeltaText = false;
+  // midText: a streamed piece of the answer has begun and its whole message is still to come. A helper's step in between ends no piece.
+  let pendingDeltaText = false, midText = false;
   let pendingDeltaThinking = false;
   let usage = null;
   const nativeClaudeAgents = new Map();
@@ -951,8 +959,8 @@ async function runClaudeTurn({
         bindNativeClaudeSession(ev.sessionId);
       }
     } else if (ev.kind === 'text') {
-      if (ev.partial) { pendingDeltaText = true; assistantText += ev.text; reg.questionContext = assistantText; onEvent({ type: 'assistant_delta', text: ev.text }); }
-      else if (!pendingDeltaText) { assistantText += ev.text; reg.questionContext = assistantText; onEvent({ type: 'assistant_delta', text: ev.text }); }
+      if (ev.partial) pendingDeltaText = true;
+      if (ev.partial || !pendingDeltaText) { assistantText += (midText ? '' : gapAfterTools(assistantText, ev.text, toolCalls.length)) + ev.text; midText ||= Boolean(ev.partial && ev.text.trim()); reg.questionContext = assistantText; onEvent({ type: 'assistant_delta', text: ev.text }); }
     } else if (ev.kind === 'thinking') {
       if (ev.partial) { pendingDeltaThinking = true; thinkingText += ev.text; onEvent({ type: 'thinking_delta', text: ev.text }); }
       else if (!pendingDeltaThinking) { thinkingText += ev.text; onEvent({ type: 'thinking_delta', text: ev.text }); }
@@ -1088,7 +1096,7 @@ async function runClaudeTurn({
     for (const ev of adapter.parseEvent(evt)) handleNormalized(ev);
     // Reset per-message delta dedup after each whole assistant message so a later whole-only
     // message isn't suppressed by an earlier message's partials.
-    if (evt.type === 'assistant' || evt.role === 'assistant') { pendingDeltaText = false; pendingDeltaThinking = false; }
+    if (evt.type === 'assistant' || evt.role === 'assistant') { pendingDeltaText = false; pendingDeltaThinking = false; midText &&= Boolean(evt.parent_tool_use_id); }
   };
 
   // 117q-B1(30 号文 §4.1):走 createNdjsonLineFeeder 而非逐块 toString——chunk 边界不保证落在字符边界上,
@@ -1120,7 +1128,7 @@ async function runClaudeTurn({
     }, { interrupted: true });
   }
 
-  const wasStopped = reg.state !== 'running';
+  const wasStopped = reg.state !== 'running'; if (!(exit.code === 0 && !wasStopped || toolCalls.length || (assistantText.replace(frameError || '\0', '') + thinkingText).trim())) wordsWereNotRead(heard);
   // Only relinquish the slot AND clear pending prompts if we still own it. A superseding turn may
   // have replaced us; clearing then would wrongly deny the NEW turn's live permission prompt (the
   // superseded turn's own prompts were already cleared at supersede time).
@@ -1182,7 +1190,7 @@ async function runClaudeTurn({
     text: finalText, unheard: !assistantText.trim(), thinking: thinkingText.trim(), toolCalls, nativeAgents: nativeClaudeAgentRecords, usage, usageOf: usage && usage.usage ? { ...usage.usage } : undefined, stderr: stderrText.trim(),
     ok: exit.code === 0, stopped: wasStopped, exitCode: exit.code, errorClass: failed ? 'claude_cli_error' : undefined,
     error: failed ? said : undefined, reasonInText: Boolean(frameError) && said === redact(frameError).slice(0, 2000) && assistantText.includes(frameError), idleMs: reg.state === 'watchdog-timeout' ? idleLimitMs : 0,
-    ledger: adapter.turnUsageRows({ session, config, usage, billInMax, billOutMax }), heard: exit.code === 0 && !wasStopped || toolCalls.length || (assistantText.replace(frameError || '\0', '') + thinkingText).trim() ? heard : [], recovered: Boolean(agentRecoverySummary),
+    ledger: adapter.turnUsageRows({ session, config, usage, billInMax, billOutMax }), recovered: Boolean(agentRecoverySummary),
   });
 }
 

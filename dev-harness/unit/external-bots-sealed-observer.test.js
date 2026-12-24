@@ -10,19 +10,8 @@ const vm = require('node:vm');
 const crypto = require('node:crypto');
 const { constBlock, functionBlock } = require('../lib/source-slice');
 const { loadWorkDataChunks } = require('../lib/work-data-chunks-fixture');
-const { requestShape, readObservation, assertSameDirectory } = require('../lib/external-bots-c2/sealed-observer.cjs');
+const { requestShape, readObservation } = require('../lib/external-bots-c2/sealed-observer.cjs');
 const { assertCompleteRun, inspectSealedRunBytes } = require('../lib/external-bots-c2/sealed-run-contract.cjs');
-
-test('Windows canonical case spelling names the same real directory, while a different physical root never does', t => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-C2-Observer-Case-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const other = path.join(root, 'different-root'); fs.mkdirSync(other);
-  assertSameDirectory(root, fs.realpathSync.native(root));
-  if (process.platform === 'win32') assertSameDirectory(root.toLowerCase(), root.toUpperCase());
-  else assert.throws(() => assertSameDirectory(root.toLowerCase(), root.toUpperCase()));
-  assert.throws(() => assertSameDirectory(root, other), /different physical root path/);
-  assert.throws(() => assertSameDirectory(root, path.join(root, 'missing')), { code: 'ENOENT' });
-});
 
 test('observer accepts only bounded identity-based read operations, never path/write/key/control commands', () => {
   for (const message of [{ id: 1, op: 'ledger' }, { id: 2, op: 'journal', sid: 'session_original-1' },

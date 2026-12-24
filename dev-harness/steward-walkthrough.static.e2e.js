@@ -194,8 +194,8 @@ const ok = (condition, label) => {
     ok((shell.match(/setTimeout\(/g) || []).length === 0
       && /addEventListener\('animationend', \(\) => avatar\.classList\.remove\('is-nudged'\), \{ once: true \}\)/.test(shell),
       'D3d companion：nudge 靠 animationend 摘类，steward-shell.js 仍然零 setTimeout');
-    ok(/const firstSeen = !lastReplyAt;/.test(shell),
-      'D3b 首次轮询跳过（那一条属于进壳之前，enterVisit 已经画过）');
+    ok(/const firstLook = !lastStateAt;\s*lastStateAt = Date\.now\(\);/.test(shell) && /const firstSeen = firstLook;/.test(shell),
+      'D3b 首次轮询跳过（那一条属于进壳之前，enterVisit 已经画过）；第一眼还没有回话的，后来到的第一条不算首次');
     ok(/appendSince,/.test(conversation),
       'D4 对话流的写口只有 conversation 模块，壳层不碰 feed 的 DOM');
   }
@@ -413,7 +413,7 @@ const ok = (condition, label) => {
       boom();
       ok(stewardEscapeStack.size() === 0, 'G1f 用例自己清干净了（栈是模块级共享状态）');
     }
-    ok(/if \(event\.key !== 'Escape' \|\| !isStewardMode\(\)\) return;\s*if \(stewardEscapeStack\.handleEscape\(\)\) event\.stopPropagation\(\);/.test(shell),
+    ok(/if \(event\.key !== 'Escape' \|\| !isStewardMode\(\)\) return;\s*if \(stewardEscapeStack\.handleEscape\(\)\) event\.stopImmediatePropagation\(\);/.test(shell),
       'G2 唯一那处 keydown 住 steward-shell.js；栈里没东西就不拦，抽屉/看板自己那两路照常收到');
     ok(shell.indexOf("addEventListener('keydown'") < shell.indexOf('composer.bindStewardComposer()'),
       'G2b 它【注册在抽屉/看板之前】—— 同型监听按注册顺序触发，这就是「栈顶先关」成立的原因');
@@ -560,7 +560,7 @@ const ok = (condition, label) => {
   // I1 ② 每句话都到管家；I2 ⑥ 连发不再被吞；I3 ① 线程的提问要有问答框；I4 ①⑥ 递话单口不再猜通道。
   {
     ok(!composer.includes('preroute') && !conversation.includes('routeHint'), '普通消息没有话题预判');
-    ok(conversation.includes('JSON.stringify({ message, ...(atts ? { attachments: atts } : {}) })'), '消息与附件独立');
+    ok(conversation.includes('JSON.stringify({ message, ...(atts ? { attachments: atts } : {}), ...(opts && opts.startNew ? { startNew: opts.startNew } : {}) })'), '消息、附件与「另起一件」各是各的');
 
     ok(convMod.STEWARD_SEND_QUEUE_MAX === 5
       && /if \(sendQueue\.length >= STEWARD_SEND_QUEUE_MAX\)/.test(conversation)

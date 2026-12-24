@@ -402,14 +402,15 @@ export function createChatStaticRenderer(deps = {}) {
         while (i < segments.length && segments[i].type === 'tool') {
           const toolSegment = segments[i++];
           const tc = tools.get(String(toolSegment.toolCallId || '')) || { id: toolSegment.toolCallId, name: toolSegment.name || 'tool' };
-          const staticTc = { ...tc, isError: toolSegment.status === 'error' || tc.isError === true };
+          // 按了停止（或进程没了）时还在跑的那一步没有结果，也不会再有：给卡片一个 'cancelled'，不让它一直画成「运行中…」。
+          const staticTc = { ...tc, isError: toolSegment.status === 'error' || tc.isError === true, ...(toolSegment.status === 'cancelled' && tc.result === undefined ? { status: 'cancelled' } : {}) };
           const card = toolCard(staticTc, sourceLocator && { ...sourceLocator, toolIndex: msg.toolCalls.indexOf(tc), toolId: tc.id, toolName: tc.name }).d;
           const anchorScope = `${idScope ? idScope + '-' : ''}${msg.turnSeq || msg.createdAt || ''}`;
           const anchorId = narrativeToolAnchor(toolSegment.toolCallId || tc.id, anchorScope);
           if (anchorId !== 'turn-tool-') card.id = anchorId;
           consecutive.push({
             card, batchId: String(toolSegment.batchId || ''),
-            status: toolSegment.status || (staticTc.isError ? 'error' : 'done'),
+            status: staticTc.status === 'cancelled' ? 'error' : toolSegment.status || (staticTc.isError ? 'error' : 'done'),   // 停在半路的不收进「已完成 N 步」
           });
           toolIndex.push({ tc: staticTc, status: toolSegment.status || (staticTc.isError ? 'error' : 'done'), anchorId });
         }
@@ -505,8 +506,8 @@ export function createChatStaticRenderer(deps = {}) {
     for (const item of items) {
       const row = el('div', 'turn-record-tool');
       const name = String(item.tc && toolCardName(item.tc.name, item.tc.input) || 'tool');
-      const status = item.status === 'error' ? t('status.error') : (item.status === 'running' ? t('status.running') : t('status.done'));
-      row.append(el('span', 'turn-record-tool-name', name), el('span', `turn-record-tool-status ${item.status === 'error' ? 'err' : 'ok'}`, status));
+      const status = item.tc?.status === 'cancelled' ? t('status.stopped') : item.status === 'error' ? t('status.error') : (item.status === 'running' ? t('status.running') : t('status.done'));
+      row.append(el('span', 'turn-record-tool-name', name), el('span', `turn-record-tool-status ${item.tc?.status === 'cancelled' || item.status === 'error' ? 'err' : 'ok'}`, status));
       if (item.anchorId && item.anchorId !== 'turn-tool-') {
         const jump = el('button', 'turn-record-jump', t('chat.jumpToTool'));
         jump.type = 'button';

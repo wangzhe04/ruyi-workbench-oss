@@ -288,7 +288,13 @@ const TOPBAR_PROBE = `(() => {
       await fx.setLens('steward');
       await ev(`(document.querySelector('${rowSel(ids.S)} .steward-board-thread-title')).click(), true`);
       await sleep(900);
-      const st = await ev(`(() => { const d = document.querySelector('.steward-side'); if (!d || d.hidden) return null; const cs = getComputedStyle(d); return { vis: cs.visibility, shadow: cs.boxShadow, open: document.getElementById('appFrame').classList.contains('side-open') }; })()`);
+      const column = () => ev(`(() => { const d = document.querySelector('.steward-side'); if (!d || d.hidden) return null; const cs = getComputedStyle(d); return { vis: cs.visibility, shadow: cs.boxShadow, open: document.getElementById('appFrame').classList.contains('side-open'), saved: localStorage.getItem('wcw.stewardSideCollapsed') }; })()`);
+      const asked = await column();
+      ok(Boolean(asked) && asked.open && asked.vis === 'visible', `H4.7a [1024 管家视角] 点左栏一行，右栏滑出来给他看（修前只有那一行亮一下；${JSON.stringify(asked)}）`);
+      await ev(`(document.getElementById('stewardSideToggleBtn').click(), true)`);
+      await sleep(900);
+      const st = await column();
+      ok(Boolean(st) && !st.open && st.saved === asked.saved, `H4.7b [1024 管家视角] 右栏自己那枚钮把它收回去，不记「收起」偏好（${JSON.stringify(st)}）`);
       ok(Boolean(st) && st.open === false && st.vis === 'hidden' && st.shadow === 'none', `H4.7 [1024 管家视角] 关着的 .steward-side 同样 visibility:hidden 且无阴影（${JSON.stringify(st)}）`);
       await fx.resize(1280, 900);
     });

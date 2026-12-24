@@ -335,3 +335,21 @@ function createTurnSegmentBuilder() {
   };
   return { consume, snapshot, liveSnapshot, createBatchId, finalizeAll };
 }
+
+// 两段文字拼成一份时之间补一个空行:修前直接首尾相接,「我先看一下文件。」+「结论:…」粘成一句。前后任一侧为空不补;
+// 两侧已有的换行算数(别在 '\n\n[…提示]' 之后再多补)。
+function iterationTextGap(prev, next) {
+  if (!String(prev).trim() || !String(next).trim()) return '';
+  const have = /\n*$/.exec(String(prev))[0].length + /^\n*/.exec(String(next))[0].length;
+  return '\n'.repeat(Math.max(0, 2 - have));
+}
+// Claude Code / Kimi Code 一整轮只有一份文字:工具前后的两段在页面上隔着卡片,复制、导出的那一份里却粘在一起,后一段开头的
+// 标题、表格就不成标题、表格了。做过工具之后的第一句前面补空行;只补进这一份,不发给页面(那里本来就是两段)。
+function createToolGap() {
+  let seen = 0;
+  return (said, text, toolCount) => {
+    if (toolCount === seen || !String(text).trim()) return '';
+    seen = toolCount;
+    return iterationTextGap(said, text);
+  };
+}

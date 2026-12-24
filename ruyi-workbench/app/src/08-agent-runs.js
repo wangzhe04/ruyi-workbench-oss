@@ -55,12 +55,18 @@ EventStreamHooks.archiveAgentRunEvents = (sessionId, runId) => runKeyedChain(age
   return journal.withOperation(async operation => {
     const state = await journal.preflight(operation, { complete: true });
     if (state.stamp === 'missing' || state.committedBytes + state.tornBytes === 0) return false;
-    const source = await agentRunEventWindow(sessionId, runId, Infinity, 1, operation);
-    let archiveExists = true;
-    try { await fsp.stat(file + '.gz'); } catch (error) { if (error.code !== 'ENOENT') throw error; archiveExists = false; }
-    if (!archiveExists) await agentRunEventsArchiveStore(sessionId, runId, operation).write(zlib.gzipSync(Buffer.from(source.text, 'utf8')));
-    const archived = await agentRunEventsArchiveText(sessionId, runId, operation);
-    if (archived !== source.text) throw Object.assign(new Error('work_data_journal.archive_mismatch'), { code: 'work_data_journal.archive_mismatch', apiCode: 'work_data_journal.archive_mismatch', statusCode: 503 });
+    const source = await agentRunEventWindow(sessionId, runId, Infinity, 1, operation), read = () => agentRunEventsArchiveText(sessionId, runId, operation);
+    // A pack may be there already: a cleaning that broke off left the same rows, or the run was tried again after it had been packed. Today the
+    // rows are put back first (unpackAgentRunEvents); older versions went on in a new file, so the rows of the pack belong before the new ones.
+    const seqs = text => parseEventWindow(text, 0, false).matched.map(row => Number(row.seq));
+    const packed = await fsp.stat(file + '.gz').then(() => read(), error => { if (error.code === 'ENOENT') return ''; throw error; });
+    const done = packed.endsWith(source.text);   // packed already, only the file of rows could not be removed
+    const earlier = packed && !done && !source.text.startsWith(packed)
+      && seqs(packed).reduce((high, seq) => Math.max(high, seq), 0) < seqs(source.text).reduce((low, seq) => Math.min(low, seq), Infinity);
+    const whole = done ? packed : earlier ? packed + (packed.endsWith('\n') ? '' : '\n') + source.text : source.text;
+    if (packed !== whole && (!packed || earlier || source.text.startsWith(packed)))
+      await agentRunEventsArchiveStore(sessionId, runId, operation).write(zlib.gzipSync(Buffer.from(whole, 'utf8')));
+    if (await read() !== whole) throw Object.assign(new Error('work_data_journal.archive_mismatch'), { code: 'work_data_journal.archive_mismatch', apiCode: 'work_data_journal.archive_mismatch', statusCode: 503 });
     const current = await agentRunEventWindow(sessionId, runId, Infinity, 1, operation);
     if (current.text !== source.text || current.stamp !== source.stamp || await journal.fileStamp() !== current.stamp)
       throw Object.assign(new Error('work_data_journal.source_changed'), { code: 'work_data_journal.source_changed', apiCode: 'work_data_journal.source_changed', statusCode: 503 });
@@ -92,7 +98,7 @@ async function syncRunEventSeqWithin(run, journal, operation) {
     if (!maxSeq && window.droppedHead) maxSeq = scanMax((await agentRunEventWindow(run.sessionId, run.id, Infinity, 1, operation)).text);
     if (window.stamp === 'missing') {
       try {
-        const archived = await agentRunEventsArchiveText(run.sessionId, run.id, operation);
+        const archived = await readForUpdate(agentRunEventsFile(run.sessionId, run.id) + '.gz', () => agentRunEventsArchiveText(run.sessionId, run.id, operation)); if (archived === undefined) return 0;
         if (!operation.enabled) {
           const handle = await fsp.open(agentRunEventsFile(run.sessionId, run.id) + '.gz', 'r');
           try {
@@ -103,20 +109,36 @@ async function syncRunEventSeqWithin(run, journal, operation) {
         }
         maxSeq = Math.max(maxSeq, scanMax(archived));
       }
-      catch (error) { if (String(error && error.code || '').startsWith('work_data')) throw error; }
+      // Only a damaged pack counts as empty. One that is held may be readable a moment later, and then a number would be used twice.
+      catch (error) { if (!/^(?:Z_|ERR_)/.test(String(error?.cause?.code || ''))) throw error; }
     }
   }
   return maxSeq;
 }
-async function syncRunEventSeq(run) {
+// unpack:这条 run 马上要接着跑。打了包的事件在动任何东西之前就放回原处:包这一刻被别的程序占着,就不开始 —— 等到第一条事件才放,占着的那几条就丢了。
+// 放回去时写不下(磁盘满)不拦:照旧由第一条事件再试一次。
+async function syncRunEventSeq(run, { unpack = false } = {}) {
   return runKeyedChain(agentRunEventChains, run.id, () => {
     const journal = agentRunEventsJournal(run.sessionId, run.id);
     return journal.withOperation(async operation => {
       const maxSeq = await syncRunEventSeqWithin(run, journal, operation);
+      if (unpack) await unpackAgentRunEvents(run.sessionId, run.id, operation).catch(error => { if (isStorageFailure(error)) throw error; });
       await journal.preflight(operation);
       if (maxSeq > (Number(run.eventSeq) || 0)) run.eventSeq = maxSeq;
     });
   });
+}
+// A packed run is tried again: its events go back to where they were, and the new ones follow them. Before, the run went on in an
+// empty file: the earlier events were not shown any more, and every later cleaning stopped at this run.
+async function unpackAgentRunEvents(sessionId, runId, operation) {
+  const file = agentRunEventsFile(sessionId, runId), there = name => fsp.stat(name).then(() => true, error => { if (error.code === 'ENOENT') return false; throw error; });
+  if (operation.enabled || await there(file) || !await there(file + '.gz')) return;
+  // A damaged pack must not keep the run from telling anything: it stays where it is, and the run goes on in a new file.
+  // One that is only held for the moment is not damaged: this event is not recorded then, and the run goes on.
+  let text; try { text = await readForUpdate(file + '.gz', () => agentRunEventsArchiveText(sessionId, runId, operation)); } catch (error) { if (/^(?:Z_|ERR_)/.test(String(error?.cause?.code || ''))) return; throw error; }
+  if (text === undefined) return;
+  await atomicWriteJson(file, text);
+  await fsp.unlink(file + '.gz').catch(() => {});   // the next packing compares and replaces it
 }
 function appendAgentRunEvent(run, evt) {
   try {
@@ -131,6 +153,7 @@ function appendAgentRunEvent(run, evt) {
         // 没开加密、且文件还是我们上次追加完的样子:最大序号就是上次写的那个,不必再读一遍尾巴。
         const tip = await journal.plainTip(operation);
         const recoveredSeq = Number.isSafeInteger(tip) ? tip : await syncRunEventSeqWithin(run, journal, operation);
+        if (!Number.isSafeInteger(tip)) await unpackAgentRunEvents(run.sessionId, run.id, operation);
         await journal.preflight(operation);
         const seq = Math.max(Number(run.eventSeq) || 0, recoveredSeq) + 1;
         const rec = JSON.stringify({ seq, ts, runId: run.id, ...event });
@@ -1584,7 +1607,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
               if (boundary) throw new Error('delegation permission denied: ' + String(boundary.error?.message || boundary.error || 'write boundary'));
               let decision;
               if (typeof onPermissionWait === 'function') onPermissionWait(true);
-              try { decision = await requestDelegationPermission(parentSession, config, tc.name, args, ntier, evt => onEvent({ ...evt, subagentId }), ctrl && ctrl.signal, { bridge: resolveBridge(bridgedRoute, unwrapToolInvokeCall({ name: tc.name, input: args }).name), stillAsks: () => {
+              try { decision = await requestDelegationPermission(parentSession, config, tc.name, args, ntier, evt => onEvent({ ...evt, subagentId }), ctrl && ctrl.signal, { alwaysAsk: !bridge && await nativeWriteAlwaysAsks(tc.name, args, { session: parentSession, config, workingDir }), canUndo: await toolCallCanUndo(tc.name, args, { session: parentSession, config, workingDir }), bridge: resolveBridge(bridgedRoute, unwrapToolInvokeCall({ name: tc.name, input: args }).name), stillAsks: () => {
                 const now = currentParentMode();
                 return nativeToolGate(now === 'plan' ? 'plan' : (clampAgentRoleToParent(role, tier, now).permissionMode || now), ntier, tc.name, args, routeOf) !== 'allow';
               } }); }
@@ -1613,7 +1636,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
                   // 模型才知道换哪种写法;认不出具体类别时仍回整张清单。
                   ? { ok: false, error: `子代理在「智能自动」档下不能执行这条命令:它命中了需要用户确认的高风险判据(${stewardAutoAskReason(tc.name, args) || '网络外发、递归删除、推送 / 发布、改系统设置、读如意数据目录密钥,或命令是拼接 / 编码出来的'}),子代理无法征求确认,已拒绝;请改用更安全的写法,或让主线程发起` }
                   : { ok: false, error: `子代理无权执行 ${ntier} 级工具(权限模式 '${effMode}')` });
-            } else if ((place = await enterSubWorkspace(tc.name, args, bridge, ntier)).refusal) {
+            } else if ((place = stewardHelperPlace(await enterSubWorkspace(tc.name, args, bridge, ntier), permissionApproved ? '' : effMode, ntier, tc.name)).refusal) {
               resultObj = place.refusal;
             } else if (bridge) {
               args = place.args;
@@ -2499,19 +2522,23 @@ function personalAgentWorkflowStore(fileName) {
     },
   });
 }
-async function readPersonalAgentWorkflows() {
+// 每一行 { file, value };同一个 id 有两份时,如意自己写的 <id>.json 排在最后(06 ownFileLast)。
+async function readPersonalAgentWorkflowFiles() {
   let files = []; try { files = await fsp.readdir(paths.agentWorkflows); } catch { return []; }
-  const out = [];
+  const rows = [];
   for (const file of files.filter(x => x.endsWith('.json'))) {
     try {
-      const wf = normalizeAgentWorkflow(safeJsonParse(await personalAgentWorkflowStore(file).read()), { source: 'personal' });
-      if (wf) out.push(wf);
+      const value = normalizeAgentWorkflow(safeJsonParse(await personalAgentWorkflowStore(file).read()), { source: 'personal' });
+      if (value) rows.push({ file, value });
     } catch (error) {
       // Legacy bad plaintext is still skipped. Sealed failures cannot hide a missing personal layer.
       if (String(error && error.code || '').startsWith('work_data')) throw error;
     }
   }
-  return out;
+  return ownFileLast(rows);
+}
+async function readPersonalAgentWorkflows() {
+  return [...new Map((await readPersonalAgentWorkflowFiles()).map(row => [row.value.id, row.value])).values()];
 }
 async function readProjectAgentWorkflows(cwd) {
   try { const raw = safeJsonParse(await fsp.readFile(projectAgentWorkflowsFile(cwd), 'utf8'), {}); return (Array.isArray(raw.workflows) ? raw.workflows : []).map(x => normalizeAgentWorkflow(x, { source: 'project' })).filter(Boolean); } catch { return []; }
@@ -2850,20 +2877,35 @@ function agentWorkflowSaveProblem(wf, roleIds) {
   }
   return null;
 }
+// 改项目的 .ruyi/workflows.json 的唯一入口。这份文件在用户的项目里,跟着仓库走,也常是手写的:
+//   · 同时来的几次保存一个接一个做(修前三条只剩一条);
+//   · 读不了、写错了读不懂时拒绝保存,原文件不动(01 readJsonForUpdate;修前多一个逗号,其余模板全没了);
+//   · 别的模板原样写回,包括这个版本认不出的那几条和顶层的其它键。
+const projectWorkflowChains = new Map();
+function updateProjectAgentWorkflows(cwd, change) {
+  const file = projectAgentWorkflowsFile(cwd);
+  const idOf = row => (normalizeAgentWorkflow(row, { source: 'project' }) || row || {}).id;
+  return runKeyedChain(projectWorkflowChains, process.platform === 'win32' ? file.toLowerCase() : file, async () => {
+    const current = await readJsonForUpdate(file, value => typeof value === 'object' && !Array.isArray(value)
+      && (value.workflows === undefined || Array.isArray(value.workflows)), { damaged: 'refuse' }) || {};
+    await fsp.mkdir(path.dirname(file), { recursive: true });
+    await atomicWriteJson(file, { ...current, schemaVersion: 1, workflows: change(current.workflows || [], idOf) });
+  });
+}
 async function saveAgentWorkflow(scope, cwd, raw) {
   const wf = normalizeAgentWorkflow(raw, { source: scope }); if (!wf) return null;
   // 对抗轮裁定(维持分层设计): personal/project 是覆盖分层(project 覆 personal,删除覆盖版显露底层,契约见
   // agent-workflow-templates e2e),同 id 跨 scope 并存是特性而非僵尸——跨 scope 互斥删除会毁掉服务于其他项目的
   // 个人模板,属数据丢失,故明确不做。编辑器切换保存范围本质是"新增一层覆盖",不是移动。
   if (scope === 'project') {
-    const dest = projectAgentWorkflowsFile(cwd); await fsp.mkdir(path.dirname(dest), { recursive: true }); const list = await readProjectAgentWorkflows(cwd); const next = list.filter(x => x.id !== wf.id); next.push(wf); await atomicWriteJson(dest, { schemaVersion: 1, workflows: next });   // 25.1 收编
+    await updateProjectAgentWorkflows(cwd, (rows, idOf) => [...rows.filter(x => idOf(x) !== wf.id), wf]);
   } else { await fsp.mkdir(paths.agentWorkflows, { recursive: true }); await personalAgentWorkflowStore(wf.id + '.json').write(JSON.stringify(wf, null, 2)); }   // 25.1 收编
   return wf;
 }
 async function deleteAgentWorkflow(scope, cwd, id) {
   if (!/^[a-z0-9_-]{1,64}$/.test(id)) return false;
-  if (scope === 'project') { const dest = projectAgentWorkflowsFile(cwd); const list = (await readProjectAgentWorkflows(cwd)).filter(x => x.id !== id); await fsp.mkdir(path.dirname(dest), { recursive: true }); await atomicWriteJson(dest, { schemaVersion: 1, workflows: list }); return true; }   // 25.1 收编
-  try { await fsp.unlink(path.join(paths.agentWorkflows, id + '.json')); return true; } catch { return false; }
+  if (scope === 'project') { await updateProjectAgentWorkflows(cwd, (rows, idOf) => rows.filter(x => idOf(x) !== id)); return true; }
+  return await deleteOwnFile(paths.agentWorkflows, id, await readPersonalAgentWorkflowFiles()) > 0;   // 名字不一样、同一个 id 的文件也让开(06)
 }
 function workflowValueAt(value, pathText) {
   if (!pathText) return value;

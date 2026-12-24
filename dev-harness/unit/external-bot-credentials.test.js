@@ -53,7 +53,8 @@ function fixture({ platform = 'win32' } = {}) {
   const context = { Buffer, TextDecoder, crypto, path,
     process: { platform, env }, require: name => { if (name === 'node:path') return path; assert.equal(name, 'node:child_process'); return { spawn }; },
     fs: { readFileSync: raw, copyFileSync() { throw new Error('must not quarantine credential ciphertext'); } },
-    fsp: { readFile: async () => raw(), stat: async () => ({ size: Buffer.byteLength(raw()) }), mkdir: async () => {} },
+    fsp: { readFile: async () => raw(), stat: async () => ({ size: Buffer.byteLength(raw()) }), mkdir: async () => {},
+      open: async () => { let rest = Buffer.from(raw()); return { read: async (out, start, length) => { const bytesRead = rest.copy(out, start, 0, length); rest = rest.subarray(bytesRead); return { bytesRead }; }, close: async () => {} }; } },
     paths: { data: '/isolated' }, atomicWriteJson: async (_file, value) => { writes++; if (writeError) throw new Error('write failed'); disk = JSON.stringify(value); },
     setTimeout: (fn, ms) => setTimeout(fn, mode === 'timeout' ? 1 : ms), clearTimeout,
   };
@@ -87,6 +88,20 @@ test('local credentials are encrypted/bound, public inspection omits values, and
     assert.doesNotMatch(Buffer.from(call.args.at(-1), 'base64').toString('utf16le'), /Add-Type|New-Object|ConvertFrom-Json/);
     assert.equal(call.executable, path.join('C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'));
   }
+});
+test('a backup that takes the secrets along and a restore that locks them again never show them in helper argv/env', async () => {
+  const from = fixture(), to = fixture(), conn = connection({ platform: 'feishu', tenantId: 'tenant_one', botUserId: 'ou_bot' });
+  const values = { verificationToken: 'synthetic-verify-密码', encryptKey: 'synthetic-encrypt', appSecret: 'synthetic-app' };
+  await set(from, conn, values); from.calls.length = 0;
+  const shot = await from.api.snapshotForWorkDataRecovery(), staged = await to.api.stageRecoveredForWorkData({ state: JSON.parse(from.disk()), portable: shot.portable }); shot.release();
+  assert.deepEqual([...from.calls, ...to.calls].map(call => call.input.op), ['unprotect', 'protect', 'unprotect']);
+  for (const call of [...from.calls, ...to.calls]) {
+    // input.value is what went through stdin, in the form in which it could slip into a command line.
+    const seen = JSON.stringify([call.executable, call.args, call.options]) + Buffer.from(call.args.at(-1), 'base64').toString('utf16le');
+    for (const text of [...Object.values(values), call.input.value]) assert.ok(!seen.includes(text), call.input.op);
+    assert.equal(call.options.env.RUYI_BOT_UNRELATED, undefined);
+  }
+  to.setDisk(JSON.stringify(staged.state)); assert.deepEqual(plain(await to.api.read(conn)), values);
 });
 test('explicit env selection takes precedence; absent/invalid env never falls back to a saved local value', async () => {
   const f = fixture(), conn = connection(); await set(f, conn, { botSecret: 'local-only-secret' });

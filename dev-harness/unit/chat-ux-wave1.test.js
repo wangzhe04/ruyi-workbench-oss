@@ -4,6 +4,7 @@
 // 前端走查第一波·聊天区(W1-chat)里能在 node 里直测的几处纯逻辑(浏览器侧的整套回归见 chat-ux-wave1.browser.e2e.js):
 //   ① turn-activity.settle({ dropPlan }):停止 / 失败收尾清掉计划待决,正常收尾仍保留(「等你拍板」是有效状态);
 //   ② prompt-queue「都允许」只对成功(已了结)的几条出队,失败的留在队里、按钮恢复;onSettled 钩子在条目了结时触发;
+//   ④ 对话里文件链接的右键菜单:关它的那一下 Esc 不再传到窗口(那里的 Esc 会停掉正在跑的回合);
 //   ③ 新增文案键在 zh-CN / en-US / docs/i18n 镜像四处都在,且两份镜像逐字节相同。
 
 const { describe, it, afterEach } = require('node:test');
@@ -154,6 +155,32 @@ describe('新增文案键与镜像', () => {
       const zh = read('ruyi-workbench/app/public/locales/zh-CN.json')[key];
       const en = read('ruyi-workbench/app/public/locales/en-US.json')[key];
       assert.deepEqual(zh.match(/\{\{\s*\w+\s*\}\}/g) || [], en.match(/\{\{\s*\w+\s*\}\}/g) || [], key);
+    }
+  });
+});
+
+describe('文件链接的右键菜单', () => {
+  it('Esc 只关菜单,不传到窗口;别的键照常传', async () => {
+    const { bindConversationFileLinks } = await importFile('js/conversation-file-links.js');
+    const kept = Object.getOwnPropertyDescriptor(globalThis, 'document');
+    const node = tag => ({ tag, kids: [], heard: {}, dataset: {}, style: {}, open: false, isConnected: false, offsetWidth: 1, offsetHeight: 1,
+      setAttribute() {}, addEventListener(type, run) { (this.heard[type] ||= []).push(run); }, matches() { return this.open; }, showPopover() { this.open = true; }, hidePopover() { this.open = false; },
+      focus() { globalThis.document.activeElement = this; }, getBoundingClientRect: () => ({ left: 0, bottom: 0 }), replaceChildren() { this.kids = []; }, appendChild(kid) { this.kids.push(kid); return kid; },
+      get firstElementChild() { return this.kids[0]; }, get lastElementChild() { return this.kids.at(-1); }, closest() { return null; } });
+    const doc = Object.assign(node('#document'), { createElement: node, body: node('body') });
+    Object.defineProperty(globalThis, 'document', { configurable: true, writable: true, value: doc });
+    Object.assign(globalThis, { innerWidth: 900, innerHeight: 900 });
+    try {
+      bindConversationFileLinks({ revealArtifact() {}, currentSessionId: () => 'A', t: key => key });
+      const link = node('button'); link.dataset.filePath = 'C:/x.docx'; link.closest = what => what.startsWith('button.chat-file-link') ? link : null;
+      doc.heard.contextmenu[0]({ target: link, clientX: 5, clientY: 5, preventDefault() {} });
+      const menu = doc.body.kids[0], press = key => { const event = { key, prevented: false, stopped: false, preventDefault() { this.prevented = true; }, stopPropagation() { this.stopped = true; } }; menu.heard.keydown[0](event); return event; };
+      assert.equal(menu.open, true);
+      assert.equal(press('Tab').stopped, false);
+      assert.deepEqual([press('Escape').stopped, menu.open, doc.activeElement === link], [true, false, true]);
+    } finally {
+      if (kept) Object.defineProperty(globalThis, 'document', kept); else delete globalThis.document;
+      delete globalThis.innerWidth; delete globalThis.innerHeight;
     }
   });
 });

@@ -101,7 +101,7 @@ export function migrationErrorText(e) {
   if (ERROR_CODES.has(code)) return t('migration.error.' + code);
   // 151 阶段 1 · W10：迁移中心也会收到 work_data_backup.* 等工作数据码（13u）—— 有专属文案就用；绝不把响应体 JSON 原样端上屏。
   const copy = apiErrorCopyKey(info.code);
-  if (copy) return t(copy);
+  if (copy) return t(copy, info.params);
   const text = info.message || String(e || '');
   return looksLikeRawPayload(text) ? (info.code ? t('error.api.codeOnly', { code: info.code }) : t('error.api.unreadableResponse')) : text;
 }
@@ -210,7 +210,7 @@ export function bindMigrationCenter({ openIntegrations = () => {}, promptDelayMs
     instr.dataset.group = 'instructions';
     instr.appendChild(el('div', 'migration-group-title', t('migration.import.instructions')));
     const present = (s.instructions || []).filter(x => x.status !== 'absent');
-    if (!present.length) instr.appendChild(el('p', 'field-help muted', t('migration.import.noInstructions')));
+    if (!present.length) instr.appendChild(el('p', 'field-help muted', t(s.instructionsUnreadable ? 'migration.loadFailed' : 'migration.import.noInstructions')));
     for (const x of present) {
       const r = row('migration-row-instruction');
       r.dataset.key = x.key;

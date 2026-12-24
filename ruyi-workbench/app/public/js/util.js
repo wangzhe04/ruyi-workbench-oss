@@ -9,7 +9,18 @@
 import { getLocale, t } from './i18n.js';
 
 // 按 id 取元素 / 造元素(全站两大高频 helper)。
-export const $ = id => document.getElementById(id);
+// The boxes the user types in are found once and kept. A browser gives the first element of an id in page order, so a second
+// one drawn higher up would otherwise be read instead of what the user typed.
+const TYPED_IN = new Set(['promptInput', 'stewardComposerInput', 'stewardDrawerInput']);
+const typedIn = new Map();
+export function elementById(page, id) {
+  const kept = typedIn.get(id);
+  if (kept && kept.isConnected && kept.ownerDocument === page) return kept;
+  const found = page.getElementById(id);
+  if (found && TYPED_IN.has(id)) typedIn.set(id, found);
+  return found;
+}
+export const $ = id => elementById(document, id);
 export const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 // Preserve a keyboard user's place across a synchronous list rebuild. Never move
 // focus when they were typing or interacting elsewhere.
@@ -249,6 +260,13 @@ export function toast(msg, kind = '', action = null) {
   }
   $('toastTray').appendChild(t);
   setTimeout(() => { t.style.opacity = '0'; setTimeout(() => t.remove(), 250); }, action ? 9000 : toastDurationMs(msg, kind));
+}
+// 撤销拿走的内容可能是用户自己写的,服务端先留了一份(02 journalKeepUndone):说清楚在哪个文件夹。
+export function toastKeptCopies(reverted) {
+  const kept = (Array.isArray(reverted) ? reverted : []).map(row => row?.keptCopy).find(Boolean);
+  if (!kept) return;
+  const place = String(kept).replace(/[\\/][^\\/]*$/, '');
+  toast(t('changes.keptCopies', { place }), '', { label: t('common.gotIt'), onClick() {} });
 }
 // 键盘等价(a11y):role="button" 的 div/span 没有原生按钮的 Enter/空格 → click,这里补上。
 // 只认事件目标就是本节点(行内嵌的真按钮、输入框冒泡上来的按键不算),空格 preventDefault 防页面跟着滚。

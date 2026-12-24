@@ -20,7 +20,7 @@
 }
 .prompt-dock[hidden] { display: none; }
 
-body.has-prompt-dock #quietCardHost { bottom: calc(var(--prompt-dock-bottom, var(--sp-5)) + 52px); }
+body.has-prompt-dock #quietCardHost { --qc-bottom: calc(var(--prompt-dock-bottom, var(--sp-5)) + 52px); }
 body.has-prompt-dock .toast-tray { bottom: calc(var(--prompt-dock-bottom, 18px) + 52px); }
 
 .prompt-dock-pill {

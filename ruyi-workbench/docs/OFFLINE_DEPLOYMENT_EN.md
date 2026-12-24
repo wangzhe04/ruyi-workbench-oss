@@ -16,11 +16,13 @@ Fully extract the offline package first. Do not run scripts from the ZIP preview
 
     powershell -ExecutionPolicy Bypass -File .\resources\scripts\install-workbench.ps1
 
-Keep the Full ACC archive name short (for example, `Ruyi-v<version>-full.zip`) and extract it to a short location such
-as `C:\Ruyi`. Chromium and WinSDK contain deep paths, and Windows Explorer counts the archive name and temporary
-directory against its legacy extraction limit. Never choose **Skip** for a long-path warning: the ACC integrity
-check will correctly reject an incomplete extraction. The packaging script enforces a conservative Explorer path
-budget before creating a release archive.
+Keep the Full ACC archive name short (for example, `Ruyi-v<version>-full.zip`) and extract it to a short location
+in the user folder such as `%USERPROFILE%\RuyiApp`. Not directly below `C:\`: other users of the computer can
+change files in a new folder there. On a shared computer, use a folder that only administrators or you can change.
+Chromium and WinSDK contain deep paths, and Windows Explorer counts the archive name and temporary directory
+against its legacy extraction limit. Never choose **Skip** for a long-path warning: the ACC integrity check will
+correctly reject an incomplete extraction. The packaging script enforces a conservative Explorer path budget before
+creating a release archive.
 
 When Claude CLI is not on PATH, add its location with the ClaudePath argument. Start the UI with
 Start-Workbench.cmd. Both variants preflight their required files. If Full desktop-control setup fails, the base
@@ -36,10 +38,9 @@ from being released or activated. After installation, ACC `diagnostics` must rep
 
 ## Claude CLI and MCP registration
 
-The installer attempts to register the workbench MCP server. If JSON registration fails under PowerShell because a
-cmd.exe layer strips JSON quotes, use the non-JSON Claude MCP add command or run
-`./runtime/node/node.exe ./app/server.js mcp-config` from the extracted package root and add the
-generated ruyi server entry to the Claude CLI configuration manually. Detailed steps, including a third-party
+The installer attempts to register the workbench MCP server. A failed registration does not affect use inside Ruyi,
+which passes its MCP configuration to the Claude Code engine with each turn. A separate Claude program that you start
+yourself cannot use that registration; it needs its own connection from Settings → Integrations and MCP. Detailed steps, including a third-party
 Anthropic-compatible endpoint, are in the administrator guide
 ([Connecting a third-party Anthropic-compatible endpoint](manuals/ADMIN-GUIDE_EN.md#connecting-a-third-party-anthropic-compatible-endpoint)).
 
@@ -60,8 +61,9 @@ Run one `serve` instance per data root. Since 3.1 a second instance is refused a
 
 ## Verify
 
-From the extracted package root, run `./runtime/node/node.exe ./app/server.js doctor`. If `Ruyi.exe` is included, `./Ruyi.exe doctor` is also available. In Claude CLI, ask the ruyi MCP server to run project_snapshot, then try
-dependency_inventory or code_review_scan against a workspace.
+From the extracted package root, run `./runtime/node/node.exe ./app/server.js doctor`. If `Ruyi.exe` is included, `./Ruyi.exe doctor` is also available. In Ruyi, open a thread with the Claude Code engine and ask it to run project_snapshot, then try
+dependency_inventory or code_review_scan against a workspace. A separate Claude program that you start yourself is
+refused with "setup_required"; it needs its own connection, created under Settings → Integrations and MCP.
 
 ## Boundaries
 

@@ -45,7 +45,7 @@
 // a live product process. Both are covered by the real cold-operations unit
 // tests; this file says so instead of manufacturing a dangerous kill.
 const fs=require('node:fs'),p=require('node:path'),os=require('node:os'),cp=require('node:child_process'),c=require('node:crypto'),a=require('node:assert/strict');
-const core=require('./lib/work-data-production-upload-core'),{createProcesses,createStrictStop}=require('./lib/work-data-production-upload-process');
+const core=require('./lib/work-data-production-upload-core'),{createProcesses,createStrictStop}=require('./lib/windows-owned-processes');
 const upload=require('./work-data-production-upload.e2e');
 // 155 号文拍板 1:产品不再接受新的启用。已加密的数据仍要在真实进程里证明能读写、导出、恢复、转回明文,而密文绑着本机密钥,
 // 只能当场造 —— 所以这些夹具用 13ah 的测试放行(两个变量必须同时给,界面与接口都碰不到)。

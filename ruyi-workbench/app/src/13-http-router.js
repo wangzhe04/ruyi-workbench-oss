@@ -152,8 +152,9 @@ function openPathTargetDir(target, session) {
 // route-inventory 不动;两个字段都是进程内常量派生,不读盘、不做任何探测。
 const LAST_START_ERROR_FILE = 'last-start-error.json';
 // 端口自动改用的搜索宽度:原端口 +1 .. +9。够覆盖「本机同时开了几个自建服务」的现实场景,
-// 又不会在真的全被占满时无限试下去(九个都不行时报错并留下 last-start-error.json)。
+// 又不会在真的全被占满时无限试下去(之后只再试几个固定端口和一个系统端口,见 listenOnNextFreePort)。
 const PORT_FALLBACK_SPAN = 9;
+const PORT_FALLBACK_FAR = Object.freeze([18765, 28765, 38765]);
 // 只认这三类:端口拿不到 / 数据目录写不进 / 其它启动异常。文件里出现别的 kind 一律当作损坏丢弃。
 const START_ERROR_KINDS = Object.freeze(['port-unavailable', 'data-dir-unwritable', 'startup-failed']);
 const START_NOTICE = { lastError: null, portFallback: null };
@@ -224,8 +225,15 @@ async function setSessionSkillsCore(sessionId, skills) {
   if (!session) return { ok: false, error: 'session not found' };
   const config = await readConfig();
   const cwd = normalizeCwd(session.cwd, config.defaultWorkspace);
-  const registry = await loadSkillRegistry(cwd, config).catch(error => { if (String(error?.code || '').startsWith('work_data')) throw error; return []; });
-  const requested = sessionSkillRecords(registry, skills);
+  // 技能库读不出来就不改这条会话:修前当成「一个技能也没有」,用户勾上的全被清空,还回 ok:true。
+  const unreadable = new Set();
+  const registry = await loadSkillRegistry(cwd, config, undefined, false, unreadable).catch(error => {
+    throw /^(?:work_data|privacy\.)/.test(String(error?.code || '')) ? error
+      : Object.assign(new Error('技能列表现在读不出来，这条线程选的技能没有改动；请过一会儿再试。'), { code: 'skills.list_unreadable', apiCode: 'skills.list_unreadable', statusCode: 503, cause: error });
+  });
+  // 早已选上、此刻只是文件被占着的技能照样算在:页面把它一起送来了,漏掉它就等于替用户取消。
+  const held = (session.skills || []).filter(s => s?.id && (unreadable.has(s.id) || unreadable.has('*')) && !registry.some(e => e.kind === 'skill' && e.id === s.id)).map(s => ({ kind: 'skill', id: s.id, source: s.source }));
+  const requested = sessionSkillRecords([...registry, ...held], skills);
   // 在 mutateSession 的最新快照上应用更新，避免撤回期间静默丢失选择。
   // 已启用的 id 保留服务端记录的来源。勾选另一项不能同时授权同名覆盖项，须先取消再启用。
   let written;
@@ -611,7 +619,9 @@ async function handleApi(req, res, pathname) {
     const roles = await getAgentRoleLibrary(cwd, config);
     const builtinRoles = BUILTIN_AGENT_ROLES.map(r => normalizeAgentRole(r, { source: 'builtin', builtin: true }));
     const globalRoles = (config.agentRoleOverrides || []).map(r => normalizeAgentRole(r, { source: 'global' })).filter(Boolean);
-    const projectRoles = await readProjectAgentRoles(cwd);
+    // 角色编辑器会整份存回:读不了就报错;写坏了就说明白(projectRolesError),页面不许把空名单存回去,全局角色照常能改。只拿来挑选的页面照旧。
+    let projectRolesError = null;
+    const projectRoles = await readProjectAgentRoles(cwd, { forEdit: /[?&]edit=1\b/.test(req.url) }).catch(error => { if (error.code !== 'storage.file_damaged') throw error; projectRolesError = { code: error.code, params: error.apiParams, message: error.message }; return []; });
     const nativeClaudeRoles = await readClaudeProjectAgentRoles(cwd);
     const claudeDefs = await buildClaudeAgentDefinitions(cwd, config);
     const mcpServers = [{ id: RUYI_MCP_SERVER_ID, label: 'Ruyi Workbench' }, ...resolveExternalMcpServers(config).map(s => ({ id: s.id, label: s.label || s.id }))];
@@ -620,7 +630,7 @@ async function handleApi(req, res, pathname) {
     const parentModeForRoles = config.permissionMode;
     const projectRolesView = projectRoles.map(r => annotateAgentRoleEffective(r, parentModeForRoles));
     const nativeClaudeRolesView = nativeClaudeRoles.map(r => annotateAgentRoleEffective(r, parentModeForRoles));
-    return send(res, json({ ok: true, cwd, roles, builtinRoles, globalRoles, projectRoles: projectRolesView, nativeClaudeRoles: nativeClaudeRolesView, mcpServers, drivers: { openai: { mode: 'workbench-native' }, claude: { mode: 'claude-native', flag: '--agents', synced: Object.keys(claudeDefs.definitions), omitted: claudeDefs.omitted } } }));
+    return send(res, json({ ok: true, cwd, roles, builtinRoles, globalRoles, projectRoles: projectRolesView, ...(projectRolesError ? { projectRolesError } : {}), nativeClaudeRoles: nativeClaudeRolesView, mcpServers, drivers: { openai: { mode: 'workbench-native' }, claude: { mode: 'claude-native', flag: '--agents', synced: Object.keys(claudeDefs.definitions), omitted: claudeDefs.omitted } } }));
   }
   if (req.method === 'POST' && pathname === '/api/agent-roles') {
     const body = await readJsonBody(req);
@@ -947,16 +957,9 @@ async function handleApi(req, res, pathname) {
     const cwd = normalizeCwd((body && body.cwd) || config.defaultWorkspace, config.defaultWorkspace);
     const scope = body && body.scope === 'global' ? 'global' : 'project';
     if (scope === 'project' && !pathWithinAnyRoot(path.resolve(cwd), fileAllowedRoots(null, config))) return send(res, json({ ok: false, error: 'cwd 不在允许的工作区内' }, 400));
-    const item = await readMemoryItem(String(body && body.id || ''), scope, cwd);
-    if (!item.ok) return send(res, json(item, 404));
     const patch = body && body.patch && typeof body.patch === 'object' ? body.patch : {};
-    const memory = { ...item.memory };
-    if (Object.prototype.hasOwnProperty.call(patch, 'core')) memory.core = patch.core === true;
-    if (Object.prototype.hasOwnProperty.call(patch, 'importance')) memory.importance = patch.importance === 'important' ? 'important' : 'normal';
-    if (Object.prototype.hasOwnProperty.call(patch, 'reviewAfter')) memory.reviewAfter = patch.reviewAfter;
-    if (Object.prototype.hasOwnProperty.call(patch, 'expiresAt')) memory.expiresAt = patch.expiresAt;
-    const r = await saveMemory(memory, cwd);
-    return send(res, json(r, r.ok ? 200 : 400));
+    const { notFound, ...r } = await patchMemoryMetadata(String(body && body.id || ''), scope, cwd, patch);
+    return send(res, json(r, r.ok ? 200 : notFound ? 404 : 400));
   }
   // POST /api/memory {memory:{id?,scope,name,description,type,body}, cwd} —— 保存(id 缺省合成,原子写)。
   if (req.method === 'POST' && pathname === '/api/memory') {
@@ -1767,16 +1770,18 @@ function listenOnce(server, port, host) {
   });
 }
 
-// 118c: 原端口拿不到时,顺序试 port+1 .. port+PORT_FALLBACK_SPAN,第一个能监听的就用它,并把
+// 118c: 原端口拿不到时,顺序试 port+1 .. port+PORT_FALLBACK_SPAN,再试 PORT_FALLBACK_FAR,最后让系统挑(端口 0);
+// Windows 一次保留一百个端口,后面九个往往在同一段里。远处那几个是固定的,几次启动之间地址不变(页面存在浏览器里的
+// 模板和没发出的话按地址分开)。第一个能监听的就用它,并把
 // 「原端口 -> 实际端口」登记进 START_NOTICE 让前端顶部条说清楚(「已改用 8766(原 8765 被占用)」)。
 // 全部不可用才抛错,错误带上 ruyiStartErrorKind 供 startServer 写 last-start-error.json。
 // 返回值是【实际】端口:runtime.json、控制台 URL、--open 一律用它,不存在「文件写 8765 实际在 8766」的分裂。
 async function listenOnNextFreePort(server, port, host, why) {
-  for (let step = 1; step <= PORT_FALLBACK_SPAN; step++) {
-    const candidate = port + step;
-    if (candidate > 65535) break;
+  const near = Array.from({ length: PORT_FALLBACK_SPAN }, (_, i) => port + 1 + i).filter(next => next <= 65535);
+  for (let candidate of [...near, ...PORT_FALLBACK_FAR, 0]) {
     try {
       await listenOnce(server, candidate, host);
+      candidate = server.address().port;
       START_NOTICE.portFallback = { requested: port, actual: candidate };
       console.log(`[port] :${port} unavailable (${why}) -- listening on :${candidate} instead.`);
       return candidate;
@@ -1784,22 +1789,23 @@ async function listenOnNextFreePort(server, port, host, why) {
       if (e.code !== 'EADDRINUSE' && e.code !== 'EACCES') throw e;
     }
   }
-  const error = new Error(`${why} 随后自动改用的 ${port + 1}-${port + PORT_FALLBACK_SPAN} 端口也全部不可用。`);
+  const error = new Error(`${why} 随后自动改用的 ${port + 1}-${port + PORT_FALLBACK_SPAN} 等端口也全部不可用。`);
   error.ruyiStartErrorKind = 'port-unavailable';
   throw error;
 }
 
-// Listen; on EADDRINUSE never kill the holder -- hand over to listenOnNextFreePort (118c).
+// Listen; on a port that cannot be had never kill the holder -- hand over to listenOnNextFreePort (118c).
 // 3.1 精简:修前的「接管陈旧实例」链(freeStalePort / pidsOnPort / killPid …)自 62 号所有权闸起已无调用点,整段删除。
 async function listenWithFallback(server, port, host, config) {
   const attempt = () => listenOnce(server, port, host);
   try { await attempt(); return port; }
   catch (e) {
-    if (e.code !== 'EADDRINUSE') throw e;
+    // EACCES:Windows 保留了这个端口,或一个服务在全部地址上独占着它。和「被占用」一样,换一个端口。
+    if (e.code !== 'EADDRINUSE' && e.code !== 'EACCES') throw e;
     // 62: ownership is decided before recovery by the data-directory IPC gate.
     // A listening process is never made "stale" by a runtime.json record; do not kill it.
     return await listenOnNextFreePort(server, port, host,
-      `端口 ${port} 已被占用，没有结束占用它的进程。`);
+      `端口 ${port} 已被占用或被系统保留，没有结束任何进程。`);
   }
 }
 

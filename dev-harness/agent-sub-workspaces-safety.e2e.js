@@ -5,7 +5,8 @@ require('./lib/self-isolate-home.js');
 //   W2 明说 isolation:"worktree" 的节点做到一半失败：模型重试、用户重试都不会删掉它做好的东西；丢弃之后才能重跑
 //   W3 模型把失败的节点换到用户没选过的服务商重试：自动档不问，但回执里写明，和新开时一样
 //   W4 主对话在等别人让出文件夹：用户插话不用陪着等
-// RUYI_TEST_SERVER_JS=<旧版 app/server.js> 时对旧版跑，四段都应当变红。
+//   W5 助手的命令在自己的副本里跑，没写工作目录也一样：路径退到如意的数据目录时不执行，说清原因，助手接着把活做完
+// RUYI_TEST_SERVER_JS=<旧版 app/server.js> 时对旧版跑，五段都应当变红。
 const cp = require('node:child_process'), fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
 const { createRunner } = require('./lib/harness');
@@ -27,6 +28,7 @@ const text = message => typeof message.content === 'string' ? message.content : 
   const helperStep = (who, done) => {
     if (who === 'impl') return done ? 'implemented' : ['powershell_run', { command: "Add-Content -Encoding ascii app.js 'let feature = 3;'; New-Item -ItemType Directory -Force tmp | Out-Null; Set-Content -Encoding ascii tmp\\notes.md 'notes for the reviewer'" }];
     if (who === 'review') return done === 0 ? ['powershell_run', { command: '$d = @(git diff); "lines: " + $d.Count; $d; git status --short' }] : done === 1 ? ['file_read', { path: 'tmp/notes.md' }] : 'reviewed';
+    if (who === 'path') return done === 0 ? ['powershell_run', { command: "'start'\nGet-Content ..\\..\\config.json" }] : done === 1 ? ['powershell_run', { command: 'Get-Content app.js' }] : 'looked';
     if (who === 'asked') return recovered ? 'done' : done === 0 ? ['file_write', { path: 'long-work.txt', content: 'precious\n' }] : null;   // null：服务商报错
     return null;
   };
@@ -65,6 +67,10 @@ const text = message => typeof message.content === 'string' ? message.content : 
     const dropped = await s.SubWorkspaceHooks.action({ sessionId: sid, runId, nodeId: 'asked', action: 'discard', config: await s.readConfig(), byUser: true });
     const again = await s.launchPersistedAgentRun({ sessionId: sid, runId, retryNodeId: 'asked', interventionKind: 'retry_node' }); await settled();
     ok(dropped.ok && again.ok && (await s.readAgentRunSnapshot(sid, runId)).nodes[0].status === 'succeeded', 'W2c after the user decided it runs again: ' + JSON.stringify([dropped.status, again]));
+
+    const fourth = await talk(); await turn(fourth, 'orchestrate_agents', { nodes: [node('path', { isolation: 'worktree' })] }); await settled();
+    const pathNode = (await s.readAgentRunSnapshot(fourth, runId)).nodes[0];
+    ok(/数据目录/.test(seen.path?.[0] || '') && !/providers/.test(seen.path[0]) && /let a = 1/.test(seen.path[1] || '') && pathNode.status === 'succeeded', 'W5 a path that leaves the copy for the data folder is not followed, and the helper goes on: ' + JSON.stringify([pathNode.status, seen.path]).slice(0, 600));
 
     const third = await talk(); await turn(third, 'orchestrate_agents', { nodes: [node('lost', { toolTier: 'read' })] });
     const before = other.requests.length, moved = await turn(third, 'orchestrate_agents', { action: 'retry_node', runId, nodeId: 'lost', expectedAttempt: 1, provider: 'other' }); await settled();

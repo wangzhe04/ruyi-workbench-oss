@@ -1075,12 +1075,13 @@ async function migrateGroupToCurrent(p) {
 async function saveAsMemory(btn, sessionId = '') {
   const sid = String(sessionId || (state.currentSession && state.currentSession.id) || '');
   if (!sid) { toast(t("toast.noSessionToSave"), 'err'); return; }
-  const orig = btn ? btn.textContent : '';
+  // 起草要好几秒，这期间可能换到别的线程：存进按下那一刻的项目，不是保存那一刻的。
+  const orig = btn ? btn.textContent : '', cwd = currentWorkspace();
   if (btn) { btn.disabled = true; btn.textContent = t('common.drafting'); }
   try {
     const r = await api('/api/memory/draft', { method: 'POST', body: JSON.stringify({ sessionId: sid }) });
     if (!r || !r.ok || !r.draft) { toast(t("toast.draftFail", { p1: apiErrText(r && r.error) || t('common.unknownError') }), 'err'); return; }
-    openMemoryEditModal({ ...r.draft, scope: 'project', _isDraft: true });
+    openMemoryEditModal({ ...r.draft, scope: 'project', _isDraft: true, _cwd: cwd });
   } catch (e) { toast(t("toast.draftFail", { p1: apiErrText(e) }), 'err'); }
   finally { if (btn) { btn.disabled = false; btn.textContent = orig; } }
 }
@@ -1362,8 +1363,9 @@ async function openMemoryEditModal(m) {
   if (m && m.id && !m._isDraft && m.body == null) {
     try {
       const r = await api(`/api/memory/item?id=${encodeURIComponent(m.id)}&scope=${m.scope}&cwd=${encodeURIComponent(currentWorkspace() || '')}`);
-      if (r && r.ok && r.memory) full = { ...m, ...r.memory };
-    } catch { /* 回填失败则空正文 */ }
+      if (!r || !r.ok || !r.memory) throw r && r.error ? r : new Error(t('common.unknownError'));
+      full = { ...m, ...r.memory };
+    } catch (error) { toast(apiErrText(error), 'err'); return; }   // 读不到正文就不开编辑框:空着的正文一保存,原来那篇就没了
   }
   const editing = !!(m && m.id && !m._isDraft);
   const body = el('div', 'pb-form');

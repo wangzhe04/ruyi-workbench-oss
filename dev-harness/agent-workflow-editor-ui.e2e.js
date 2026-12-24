@@ -23,7 +23,7 @@ ok(app.includes("footLeft.append(forkBtn,remove)") && app.includes("workflow-edi
 ok(app.includes("const sourceKey=wf.source === 'builtin'") && app.includes("o.textContent=t(sourceKey)"), 'template selector labels show template source');
 
 ok(app.includes('const nodeSelect = document.createElement') && app.includes('syncNodeSelect()') && app.includes('nodeSelect.onchange'), 'editor has a quick node selector');
-ok(app.includes('card.dataset.nodeId=node.id') && app.includes('selectedId=node.id;selectedEdge=null;renderInspector();markSelectedCards()'), 'clicking a graph node immediately switches the inspector');
+ok(app.includes('card.dataset.nodeId=node.id') && app.includes('if(selectedId!==node.id||selectedEdge){flushInspector();selectedId=node.id;selectedEdge=null;renderInspector();}'), 'clicking a graph node immediately switches the inspector');
 
 ok(app.includes('deps.multiple=true') && app.includes('for(const other of draft.nodes.filter(x=>x.id!==node.id))'), 'dependencies are selected from existing nodes as a multi-select');
 ok(app.includes('const nextDependsOn=[...deps.selectedOptions].map(x=>x.value)'), 'dependency apply reads selected options instead of manual text');
