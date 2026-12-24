@@ -99999,7 +99999,7 @@ async function searchDocuments(documents, pattern, opts, signal) {
     while (at >= 0 && !DOCUMENT_HEADING_RE.test(lines[at] || '')) at -= 1;
     // Word 没有页码,说得出的位置是它上面最近的标题。
     const heading = (headings.get(hit.path) || []).findLast(([line]) => line <= hit.line && line - 1 > at);
-    hit.document = at >= 0 && !/\.xml$/.test(lines[at]) ? lines[at].slice(3).replace(/ \(xl\/[^)]*\)$/, '') : heading ? String(lines[heading[0] - 1] || '').trim().slice(0, 120) : true;
+    hit.document = /^## (?:word|ppt|xl)\/(?:diagrams|charts|drawings)\//.test(lines[at] || '') ? 'drawing' : at >= 0 && !/\.xml$/.test(lines[at]) ? lines[at].slice(3).replace(/ \(xl\/[^)]*\)$/, '') : heading ? String(lines[heading[0] - 1] || '').trim().slice(0, 120) : true;
   }
   // 只有链接、打开动作没读的排在后面:它们最多,也最不要紧。
   return { results: scan.results, unread, partly: partly.sort((a, b) => b.notRead.some(tells) - a.notRead.some(tells)), searched: read.length, timedOut: scan.timedOut === true };
@@ -102274,7 +102274,8 @@ const FILE_TOOL_HANDLERS = {
             resp.documentsPartlySearched = found.partly.slice(0, 20); resp.documentsPartlySearchedCount = found.partly.length;
             resp.documentsPartlyHint = 'In these documents, what notRead names was not searched (comments, form fields, attachments, link addresses, drawings, …): a word that stands only there is not found. file_read refuses most of these files as they are.';
           }
-          if (found.results.length) resp.documentNote = 'Hits marked document are in the text of Word/Excel/PowerPoint/PDF files; line counts lines of that extracted text. file_read shows the text around it' + (found.partly.length ? '; for files in documentsPartlySearched search again with context (up to 5) instead.' : '.');
+          if (found.results.length) resp.documentNote = 'Hits marked document are in the text of Word/Excel/PowerPoint/PDF files; line counts lines of that extracted text. file_read shows the text around it' + (found.partly.length ? '; for files in documentsPartlySearched search again with context (up to 5) instead.' : '.')
+            + (found.results.some(hit => hit.document === 'drawing') ? ' Hits with document "drawing" stand in SmartArt, a chart or a text box, which file_read does not show: search again with context (up to 5).' : '');
         }
         if (unread.length) {
           resp.documentsNotSearched = unread.slice(0, 20); resp.documentsNotSearchedCount = unread.length;
@@ -150723,7 +150724,7 @@ const MediaImageHost = (() => {
   }
   const LOCAL_SOURCE_LIMIT = 50 * 1024 * 1024;
   const localHelperHashes = Object.freeze({
-    'native-file-read.py': 'b87a5db1b984ce252f44c6bab73e3ea2f9750a07db5e95a5dc461f1c83329dc8',
+    'native-file-read.py': '821945902ad245226ec3845d5a41428e16cbed409c5a85fbaa8af454d8a53a73',
     'native-video-read.py': '6507276ec499d10ef249d20e6955d1877cd3cebd3f04e39720d5107600aaf32d',
   });
   const localPythonStartupHashes = Object.freeze({

@@ -154,10 +154,13 @@ DRAWN = re.compile(r'(?:word|ppt|xl)/(?:diagrams/data\d*|charts/chart(?:Ex)?\d+)
 def drawn_text(root, sheet):
     """一段一行。图表里存着的分类和系列名在 Excel 里就是单元格,不重复交;在 Word 和 PowerPoint 里只有这一处。"""
     local = lambda node: node.tag.rsplit('}', 1)[-1] if isinstance(node.tag, str) else ''
+    for parent in list(root.iter()):   # 给旧版 Office 看的替身:同一段字再写一遍,或者一句「此图表不可用」
+        for child in [c for c in parent if local(c) == 'Fallback']:
+            parent.remove(child)
     lines = [''.join(t.text or '' for t in node.iter() if local(t) == 't') for node in root.iter() if local(node) == 'p']
     if not sheet:
-        for store in (n for n in root.iter() if local(n) in ('strCache', 'strLit', 'multiLvlStrCache', 'strDim')):
-            lines += [''.join(n.itertext()) for n in store.iter() if local(n) == 'pt']
+        stores = (n for n in root.iter() if local(n) in ('strCache', 'strLit', 'multiLvlStrCache', 'strDim'))
+        lines += dict.fromkeys(''.join(n.itertext()) for store in stores for n in store.iter() if local(n) == 'pt')   # 每个系列都存着一遍分类
     return [line for line in lines if line.strip()]
 
 

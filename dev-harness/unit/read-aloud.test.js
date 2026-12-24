@@ -68,6 +68,10 @@ test('a sum is not a range, and a hexadecimal number is no multiplication', asyn
   const { spokenText } = await load();
   assert.equal(spokenText('$1,200 - $800 = $400', 'en'), '$1200 minus $800 = $400');
   assert.equal(spokenText('¥1,200-¥800 = ¥400，$5-$10', 'zh'), '1200元 减 800元 = 400元，5到10美元');
+  // 等号后面不是数，就是在给一段价格起名字
+  assert.equal(spokenText('¥0-¥100 = 低档，¥100-¥200 = 2 档', 'zh'), '0到100元 = 低档，100到200元 = 2 档');
+  assert.equal(spokenText('$10-$20 = cheap, $20-$30 = 5% off', 'en'), '$10 to $20 = cheap, $20 to $30 = 5% off');
+  assert.equal(spokenText('光速 3.0x10^8', 'zh'), '光速 3.0乘10的8次方');
   assert.equal(spokenText('错误 0x80070005，10x20，0x1F', 'zh'), '错误 0x80070005，10乘20，0x1F');
 });
 test('addresses, long identifiers and marks are not spelled out', async () => {

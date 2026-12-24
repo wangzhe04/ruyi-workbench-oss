@@ -72,8 +72,8 @@ export function spokenText(text, language = 'zh') {
       : zh ? `${y}年${+m}月${+d}日` : `${MONTHS[+m - 1]} ${+d}, ${y}`))
     .replace(/(?<![\w-])((?:19|20)\d{2})-(0[1-9]|1[0-2])(?![\w-])/g, (_all, y, m) => (zh ? `${y}年${+m}月` : `${MONTHS[+m - 1]} ${y}`))
     .replace(/(?<![\d.,])\d{1,3}(?:,\d{3})+(?![\d,])/g, n => n.replace(/,/g, ''));                  // 1,234.50 → 1234.50
-  // 两个金额中间的短横是范围；后面跟着等号就是算式。
-  s = s.replace(/(?<=\d[KMB万亿]*元?)\s?[-–—−]\s?(?=[$€£¥]\d[\d.,]*[KMB万亿]*元?\s?[=＝])/g, zh ? ' 减 ' : ' minus ');
+  // 两个金额中间的短横是范围；等号后面又是一个数，才是算式。「¥0-¥100 = 低档」「= 5%」还是范围。
+  s = s.replace(/(?<=\d[KMB万亿]*元?)\s?[-–—−]\s?(?=[$€£¥]\d[\d.,]*[KMB万亿]*元?\s?[=＝]\s?[-−]?[$€£¥]?\d[\d.,]*(?![\d.,]*\s?[%％档级类折]))/g, zh ? ' 减 ' : ' minus ');
   if (zh) for (const [sign, unit] of MONEY) {
     s = s.replace(new RegExp(`${sign}\\s?(${NUMBER})(${MANY})${RANGE}(?:${sign})?\\s?(${NUMBER})(${MANY})${NOT_MONEY}(?:\\s?(?:${unit}|元))?`, 'g'),
       (_all, a, au, b, bu) => a + many(au) + w.to + b + many(bu) + unit)
@@ -93,7 +93,7 @@ export function spokenText(text, language = 'zh') {
     .replace(/(?<=[\p{L}\p{N})])\^(-?\d+)/gu, zh ? '的$1次方' : ' to the power of $1')
     .replace(MINUS, w.minus)
     .replace(/\s*(?:->|=>|[→⇒➜])\s*/g, zh ? '，' : ', ')
-    .replace(/(?<=\d)(?!(?<=\b0)x[0-9a-f]{2,}\b)\s?[xX*×]\s?(?=\d)/gi, w['×'])                    // 0x80070005 不是乘法
+    .replace(/(?<=\d)(?!(?<=(?<![\d.])0)x[0-9a-f]{2,}\b)\s?[xX*×]\s?(?=\d)/gi, w['×'])                    // 0x80070005 不是乘法
     // 不留 < > &：Windows 的声音把开头的尖括号当标记，整句会不出声。
     .replace(/[≥≤≠≈±×÷<>]|(?<=[\p{L}\p{N}]\s?)&(?=\s?[\p{L}\p{N}])/gu, c => w[c]).replace(/&/g, ' ')
     .replace(/(?:[▲▼🔺🔻⬆⬇]|\p{Extended_Pictographic}|[\u{1f1e6}-\u{1f1ff}•·▸▪])+/gu, ' ')

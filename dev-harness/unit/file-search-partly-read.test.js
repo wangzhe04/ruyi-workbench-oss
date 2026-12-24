@@ -198,6 +198,19 @@ test('words that are drawn are found: SmartArt, text boxes in Excel, titles and 
   assert.deepEqual(names((await f.search('华东区销量走势')).matches).sort(), ['box.xlsx', 'chart.pptx']);
   // 图表里存着的分类:在演示文稿里只有这一处;在 Excel 里就是单元格,不报两次
   assert.deepEqual(names((await f.search('青浦仓库')).matches).sort(), ['box.xlsx', 'chart.pptx']);
+  // file_read 不给看图形里的字:要说出来,不能叫人去那里找
+  assert.deepEqual(r.matches.map(hit => hit.document), ['drawing', 'drawing', 'drawing']); assert.match(r.documentNote, /which file_read does not show/);
+  const body = await f.search('见下图');
+  assert.equal(body.matches[0].document, true); assert.doesNotMatch(body.documentNote, /drawing/);
+});
+test('the same words are reported once: categories of every series, and the stand-in for old versions of Office', needsPython, async () => {
+  const labels = '<c:ser><c:cat><c:strRef><c:strCache><c:pt idx="0"><c:v>青浦仓库</c:v></c:pt></c:strCache></c:strRef></c:cat></c:ser>';
+  const box = `<xdr:sp><xdr:txBody>${para('口径以财务部为准')}</xdr:txBody></xdr:sp>`;
+  const f = folder({ 'four.pptx': slides({ 'ppt/charts/chart1.xml': `<c:chartSpace xmlns:c="${C}">${labels.repeat(4)}</c:chartSpace>` }),
+    'box.xlsx': sheets({ 'xl/drawings/drawing1.xml': `<xdr:wsDr xmlns:xdr="urn:x" xmlns:a="${A}" xmlns:mc="urn:mc"><mc:AlternateContent><mc:Choice>${box}</mc:Choice><mc:Fallback>${box}<xdr:sp>${para('此图表在您的 Excel 版本中不可用')}</xdr:sp></mc:Fallback></mc:AlternateContent></xdr:wsDr>` }) });
+  assert.equal((await f.search('青浦仓库')).matches.filter(hit => hit.relativePath === 'four.pptx').length, 1);
+  assert.equal((await f.search('口径以')).matches.length, 1);
+  assert.equal((await f.search('不可用')).matches.length, 0);
 });
 test('a drawing that cannot be read is named, and the text of the document is still searched', needsPython, async () => {
   const f = folder({ 'broken.pptx': slides({ 'ppt/diagrams/data1.xml': '<dgm:dataModel><unclosed>', 'ppt/diagrams/data2.xml': smart(para('采购部')) }) });
