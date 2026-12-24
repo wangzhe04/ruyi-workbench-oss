@@ -1722,10 +1722,10 @@ const REGEX_SCAN_WORKER_SRC = `
     let each; try { each = parts.map(part => new RegExp(part, flags)); } catch (e) { parentPort.postMessage({ type: 'error', error: String((e && e.message) || e) }); return; }
     let batch = [], sent = Date.now();
     const send = done => { parentPort.postMessage({ type: 'best', batch, done }); batch = []; sent = Date.now(); };
-    // Where to begin a line of more than 500 characters: the piece that has the most parts in it.
-    const begin = text => {
+    // Where to begin a line of more than 500 characters: the piece that has the most parts in it, or the place that rg gave.
+    const begin = (text, near) => {
       const spots = each.map(part => text.search(part)).filter(at => at >= 0).sort((a, b) => a - b);
-      let start = 0, most = 0;
+      let start = Math.max(0, (near || 0) - 60), most = 0;
       for (const at of spots) { const from = Math.max(0, at - 60), n = spots.filter(spot => spot >= from && spot < from + 480).length; if (n > most) { most = n; start = from; } }
       return Math.max(0, Math.min(start, text.length - 500));
     };
@@ -1733,14 +1733,14 @@ const REGEX_SCAN_WORKER_SRC = `
       // Hits that stand together are one passage: at most one line between them, not more than 600 characters, and not across the
       // beginning of a page, a sheet or a chapter (a passage names the place where it stands).
       const file = files[at], found = [], cuts = {}; let last = null, size = 0, count = 0, all = 0;
-      const add = (i, text) => {
+      const add = (i, text, near) => {
         let bits = 0; for (let k = 0; k < each.length; k += 1) if (each[k].test(text)) bits |= 1 << k;
         count += 1; all |= bits;
-        if (text.length > 500) cuts[i] = begin(text);
-        if (last && i - last.to <= 2 && size + text.length <= 600) { last.to = i; last.bits |= bits; last.hits += 1; size += text.length; }
-        else { last = { from: i, to: i, bits, hits: 1 }; size = text.length; found.push(last); }
+        if (text.length > 500) cuts[i] = begin(text, near);
+        if (last && i - last.to <= 2 && size + text.length <= 600) { last.to = i; last.bits |= bits; last.hits += 1; last.size = size += text.length; }
+        else { size = text.length; last = { from: i, to: i, bits, hits: 1, size }; found.push(last); }
       };
-      if (file.rows) for (const [line, text] of file.rows) add(line - 1, text);
+      if (file.rows) for (const [line, text, near] of file.rows) add(line - 1, text, near);
       else {
         const begins = new Set((file.headings || []).map(row => row[0] - 1)), lines = Buffer.from(file.shared.buffer).toString('utf8').split(/\\r?\\n/);
         for (let i = 0; i < lines.length; i += 1) {
@@ -1750,7 +1750,8 @@ const REGEX_SCAN_WORKER_SRC = `
         }
       }
       const ones = bits => { let n = 0; for (; bits; bits &= bits - 1) n += 1; return n; };
-      if (found.length > 50) { found.sort((a, b) => ones(b.bits) - ones(a.bits) || a.from - b.from); found.length = 50; }
+      const most = files.length > 200 ? 10 : 50;
+      if (found.length > most) { found.sort((a, b) => ones(b.bits) - ones(a.bits) || a.from - b.from); found.length = most; }
       batch.push({ at, hits: file.hits || count, all, found, cuts });
       if (count || Date.now() - sent > 100) send(false);   // hits at once: the next line may be the one that never ends
     }
@@ -1959,7 +1960,7 @@ async function searchFileContentJs(root, pattern, opts = {}) {
   await privacyProjectSearch(scan, opts);
   // 线程坏了不能当成「没有匹配」。
   if (scan.error) throw new Error('搜索没有完成,不能当作没有匹配:' + scan.error);
-  const beside = ranked ? await regexScanFilesBounded(prose, pattern, flags, { regexTimeoutMs: opts.regexTimeoutMs, maxResults: PROSE_ROWS_MAX }) : null;
+  const beside = ranked ? await regexScanFilesBounded(prose, pattern, flags, { regexTimeoutMs: opts.regexTimeoutMs, maxResults: 20000, context: proseContext(opts) }) : null;
   if (beside?.error) throw new Error('搜索没有完成,不能当作没有匹配:' + beside.error);
   const moreMatches = scan.results.length > wantMax;
   if (moreMatches) scan.results.length = wantMax;
@@ -1967,7 +1968,7 @@ async function searchFileContentJs(root, pattern, opts = {}) {
   if (moreMatches) grouped.moreMatches = true;
   applyNonUtf8Report(grouped, [...scan.encs, ...(beside?.encs || [])]);
   if (scan.timedOut || beside?.timedOut) grouped.regexTimedOut = true;
-  if (ranked) { grouped.prose = proseFiles(beside.results); grouped.proseCut = beside.results.length >= PROSE_ROWS_MAX; grouped.rankedFiles = documents.length + prose.length; }
+  if (ranked) { grouped.prose = proseFiles(beside.results); grouped.proseCut = beside.results.length >= 20000; grouped.rankedFiles = documents.length + prose.length; }
   grouped.engine = 'js';
   if (documents.length) grouped.documents = documents;
   grouped.scannedFiles = scanFiles.length + prose.length;
@@ -1994,7 +1995,8 @@ function sensitiveGlobsForRg(base) {
     // 安全走查 S7:名单与 03 的 isSensitiveDataPath 内的那份一致(unit/unc-and-traversal-gates.test.js 逐名比对);根要把【realpath 后的数据根】也算进来 ——
     // 遍历根已换成 guardFileToolPath 给的 realpath,词法数据根与它不一定同一拼法(联接 / 短名 / 大小写),只认词法会让 !glob 落空。
     const roots = [...new Set([dataRoot(), ...(_dataRootReal ? [_dataRootReal] : []), ...dataRootAliases(),
-      ...(typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guardRoots ? WorkDataRootHooks.guardRoots() : [])])];
+      ...(typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guardRoots ? WorkDataRootHooks.guardRoots() : []),
+      ...(typeof DataBackupHooks !== 'undefined' && DataBackupHooks.guardRoots ? DataBackupHooks.guardRoots() : [])])];
     for (const r of roots) {
       for (const n of ['config.json', 'runtime.json', 'sessions', 'memory', 'usage', 'logs', 'generated', 'agent-runs', 'hyperlink', 'steward', 'missions', 'scheduler', 'migrations', 'engine-transcripts.json', 'credential-vault-v1.json', 'credential-import-v1.json', 'mcp-consumers-v1.json', 'privacy-scopes', 'external-bot-credentials.json', 'external-bots', 'desktop', 'gemma2-resident-owners', 'work-data-key-v1.json', 'key-rewrap-backups', 'locked-from-backup', 'locked-from-backup-2', 'locked-from-backup-3', 'not-converted']) {
         const rel = path.relative(base, path.join(r, n));
@@ -2004,6 +2006,8 @@ function sensitiveGlobsForRg(base) {
           globs.push('!/' + generationRel.split(path.sep).join('/') + '/*/' + n);
       }
       const relRoot = path.relative(base, r);
+      // The works of the components beside the data folder (03 isSensitiveDataPath).
+      if (relRoot && !relRoot.startsWith('..') && !path.isAbsolute(relRoot)) globs.push('!/' + relRoot.split(path.sep).join('/') + '-components');
       if (relRoot && !relRoot.startsWith('..') && !path.isAbsolute(relRoot)) globs.push('!/' + relRoot.split(path.sep).join('/') + '/config.json*');
       if (relRoot && !relRoot.startsWith('..') && !path.isAbsolute(relRoot)) globs.push('!/' + relRoot.split(path.sep).join('/') + '/external-bot-credentials.json*');
       if (relRoot && !relRoot.startsWith('..') && !path.isAbsolute(relRoot)) globs.push('!/' + relRoot.split(path.sep).join('/') + '/credential-vault-v1.json*');
@@ -2019,6 +2023,10 @@ function sensitiveGlobsForRg(base) {
           prefix + '/generations/*/credential-vault-v1.json*', prefix + '/generations/*/external-bot-credentials.json*',
           prefix + '/generations/*/work-data-key-v1.json*', prefix + '/generations/*/.work-data-key-rewrap-*.tmp');
       }
+    }
+    for (const folder of typeof DataBackupHooks !== 'undefined' && DataBackupHooks.guardFolders ? DataBackupHooks.guardFolders() : []) {
+      const rel = path.relative(base, folder);
+      if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) globs.push('!/' + rel.split(path.sep).join('/'));
     }
   } catch { /* 取不到数据根 → 只剩结果层过滤 */ }
   return globs;
@@ -2126,43 +2134,52 @@ function rgFilter(base, opts) {
   if (depthCap) filt.push('--max-depth', String(depthCap + 1));
   return filt;
 }
-const PROSE_ROWS_MAX = 20000, PROSE_FILE_ROWS = 5000, PROSE_CHARS_MAX = 24_000_000;
-// Lines that were found, by file: [{ path, relativePath, hits, rows: [[line, text]] }].
+const PROSE_ROWS_MAX = 100000, PROSE_FILE_ROWS = 5000, PROSE_CHARS_MAX = 24_000_000;
+// Lines that were found, by file: [{ path, relativePath, hits, rows: [[line, text, where the hit is]], near: Map(line -> text around it) }].
 function proseFiles(rows) {
   const files = new Map();
   for (const row of rows) {
-    if (!files.has(row.path)) files.set(row.path, { path: row.path, relativePath: row.relativePath, hits: 0, rows: [] });
-    const file = files.get(row.path); file.hits += 1; file.rows.push([row.line, row.text]);
+    if (!files.has(row.path)) files.set(row.path, { path: row.path, relativePath: row.relativePath, hits: 0, rows: [], near: new Map() });
+    const file = files.get(row.path); file.hits += 1;
+    file.rows.push([row.line, row.textTruncated ? (row.column > 201 ? '…' : '') + row.text + '…' : row.text]);
+    for (const line of row.context || []) if (!line.match) file.near.set(line.line, line.text);
   }
   return [...files.values()];
 }
-// The hits of rg in .md/.txt/.csv beside documents: every file with its number of hits, and its lines as far as there is room for them.
+// The hits of rg in .md/.txt/.csv beside documents: every file with its number of hits, and its lines as far as there is room for them, with
+// at least one line around each. cut: not every line was taken (too many, or too little time).
 // Taken as rg found them. A second look with JavaScript would know neither \w for Chinese nor \p{Han}, and hits would vanish without a word.
 async function rgProseHits(rg, base, filt, pattern, opts) {
-  const only = opts.glob ? filt : ['--iglob', DocumentSearch.PROSE_GLOB, ...filt], files = new Map(), odd = new Set(); let room = PROSE_CHARS_MAX, now = null, said = false;
+  const only = opts.glob ? filt : ['--iglob', DocumentSearch.PROSE_GLOB, ...filt], files = new Map(), odd = new Set(), around = String(proseContext(opts)); let room = PROSE_CHARS_MAX, rows = PROSE_ROWS_MAX, now = null, said = false, dropped = false;
   const cut = await new Promise(resolve => {
-    const child = cp.spawn(rg, ['--json', '--no-messages', '--crlf', ...(opts.ignoreCase !== false ? ['-i'] : []), ...only, '--', String(pattern), base], { cwd: base, windowsHide: true });
+    const child = cp.spawn(rg, ['--json', '--no-messages', '--crlf', '-C', around, ...(opts.ignoreCase !== false ? ['-i'] : []), ...only, '--', String(pattern), base], { cwd: base, windowsHide: true });
     let late = false; const timer = setTimeout(() => { late = true; try { child.kill('SIGTERM'); } catch {} }, Number(opts.rgTimeoutMs || 10000));
     const lines = createNdjsonLineFeeder(line => {
       let ev; try { ev = JSON.parse(line); } catch { return; }
       said = true;
-      if (ev.type === 'begin') { const file = ev.data?.path?.text && path.resolve(base, ev.data.path.text); now = file && DocumentSearch.PROSE_EXT.test(file) ? { path: file, relativePath: path.relative(base, file) || '.', hits: 0, rows: [] } : null; }
-      if (ev.type !== 'match' || !now) return;
-      const data = ev.data.lines || {}, text = (typeof data.text === 'string' ? data.text : Buffer.from(data.bytes || '', 'base64').toString('utf8')).replace(/\r?\n$/, '').slice(0, 20000);
+      if (ev.type === 'begin') { const file = ev.data?.path?.text && path.resolve(base, ev.data.path.text); now = file && DocumentSearch.PROSE_EXT.test(file) ? { path: file, relativePath: path.relative(base, file) || '.', hits: 0, rows: [], near: new Map() } : null; }
+      if (ev.type !== 'match' && ev.type !== 'context' || !now) return;
+      const data = ev.data.lines || {}, text = (typeof data.text === 'string' ? data.text : Buffer.from(data.bytes || '', 'base64').toString('utf8')).replace(/\r?\n$/, '');
+      if (ev.type === 'context') { if (room > 0 && now.near.size < PROSE_FILE_ROWS * 2) { now.near.set(ev.data.line_number, text.slice(0, 500)); room -= Math.min(500, text.length); } return; }
       if (typeof data.text !== 'string') odd.add(now.path);
       if (!now.hits) files.set(now.path, now);
       now.hits += 1;
-      if (now.rows.length < PROSE_FILE_ROWS && room > 0) { now.rows.push([ev.data.line_number, text]); room -= text.length; }
+      if (now.rows.length >= PROSE_FILE_ROWS || room <= 0 || rows <= 0) { dropped = true; return; }
+      // Of a very long line the 20,000 characters around the hit.
+      const hit = text.length > 500 && ev.data.submatches?.[0] ? Buffer.from(text).subarray(0, ev.data.submatches[0].start).toString().length : 0, from = text.length > 20000 ? Math.max(0, hit - 10000) : 0;
+      const kept = (from ? '…' : '') + text.slice(from, from + 20000) + (from + 20000 < text.length ? '…' : '');
+      now.rows.push([ev.data.line_number, kept, hit - from]); room -= kept.length; rows -= 1;
     });
     child.stdout.on('data', chunk => lines.push(chunk));
     child.on('error', () => { clearTimeout(timer); resolve(null); });
     child.on('close', code => { clearTimeout(timer); resolve(code === 2 && !said ? null : late); });
   });
   if (cut === null) return null;
-  const repaired = await rgRepairNonUtf8({ rg, base, filt: only, pattern, opts, results: [], suspectPaths: odd, maxResults: PROSE_ROWS_MAX }).catch(() => null);
+  const repaired = await rgRepairNonUtf8({ rg, base, filt: only, pattern, results: [], suspectPaths: odd, maxResults: PROSE_ROWS_MAX, opts: { ...opts, context: proseContext(opts) } }).catch(() => null);
   for (const file of proseFiles(repaired?.results || [])) if (DocumentSearch.PROSE_EXT.test(file.path)) files.set(file.path, file);
-  return { files: [...files.values()], encs: (repaired?.encs || []).filter(row => DocumentSearch.PROSE_EXT.test(row.path)), cut: cut || room <= 0 };
+  return { files: [...files.values()], encs: (repaired?.encs || []).filter(row => DocumentSearch.PROSE_EXT.test(row.path)), cut: cut || dropped };
 }
+const proseContext = opts => Math.max(1, Math.min(5, Number(opts.context) || 0));
 // The usual search. A folder without documents is searched exactly as by searchFileContentRg, with nothing lost by the question. With
 // documents, .md/.txt/.csv are searched apart from the rest, because they are put in order together with the documents (10c).
 async function searchFileContentRanked(root, pattern, opts) {

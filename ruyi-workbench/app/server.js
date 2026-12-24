@@ -91223,9 +91223,9 @@ const DocumentSearch = (() => {
   const inName = (list, name, ignoreCase = true) => { const text = ignoreCase ? name.toLowerCase() : name; return list.reduce((bits, word, k) => (word && text.includes(word) ? bits | (1 << k) : bits), 0); };
 
   // Which lines of which files have what part of the pattern. files: [{ shared, headings }] = the kept text of a document, in memory that the
-  // thread sees without a copy, or [{ rows: [[line, text]], hits }] = lines that were found already.
+  // thread sees without a copy, or [{ rows: [[line, text, where]], hits }] = lines that were found already.
   // thread: { source, heading, limitMs } = the text of the search thread, what a heading of the reader looks like, the longest time.
-  // Never rejects: { files: [{ at, hits, all, found: [{ from, to, bits, hits }], cuts }], done, error }; done = so many files were looked at.
+  // Never rejects: { files: [{ at, hits, all, found: [{ from, to, bits, hits, size }], cuts }], done, error }; done = so many files were looked at.
   function find(files, pattern, list, thread, { flags = 'i', regexTimeoutMs = 0, signal } = {}) {
     return new Promise(resolve => {
       const got = { files: [], done: 0, error: '' }; let worker = null, settled = false;
@@ -91257,24 +91257,32 @@ const DocumentSearch = (() => {
 
   // The order. files as from find, each with inPath = the parts that its name has; total = how many files there are in the folder;
   // textOf(file, passage) gives the text that is shown. Returns { passages: [{ file, from, to, hits, text }], rest: [file], hits, shown }.
+  // With thousands of files it takes a while, so others get their turn in between.
   async function order(files, count, { total, most = PASSAGES_MAX, chars = PASSAGE_CHARS, textOf }) {
-    const inFiles = Array.from({ length: count }, () => 0), list = [];
+    const inFiles = Array.from({ length: count }, () => 0), list = [], pause = () => new Promise(setImmediate);
     for (const file of files) { file.has = file.all | file.inPath; for (let k = 0; k < count; k += 1) if (file.has & (1 << k)) inFiles[k] += 1; }
     // A part that few files have says more. What the passage itself has counts fully, the rest of its file and its path a little less.
-    const weight = inFiles.map(n => Math.log(1 + Math.max(total, files.length) / (n || 1))), sum = bits => weight.reduce((n, w, k) => n + (bits & (1 << k) ? w : 0), 0);
-    for (const file of files) {
+    const weight = inFiles.map(n => Math.log(1 + Math.max(total, files.length) / (n || 1))), known = new Map();
+    const sum = bits => { if (!known.has(bits)) known.set(bits, weight.reduce((n, w, k) => n + (bits & (1 << k) ? w : 0), 0)); return known.get(bits); };
+    await pause();
+    for (const [i, file] of files.entries()) {
+      if (i % 2000 === 1999) await pause();
       for (const p of file.found) { p.file = file; p.score = sum(p.bits) + 0.8 * sum(file.has & ~p.bits); }
       file.found.sort((a, b) => b.score - a.score || a.from - b.from);
       file.found.forEach((p, rank) => { p.rank = rank; list.push(p); });
       file.score = file.found.length ? file.found[0].score : 0.8 * sum(file.has);
     }
-    list.sort((a, b) => b.score - a.score || a.rank - b.rank || a.file.at - b.file.at || a.from - b.from);
+    await pause();
+    // Only the front of the list is ever shown: the first of each file, and with few files the rest.
+    const front = list.length > 20000 ? list.filter(p => p.rank === 0) : list;
+    front.sort((a, b) => b.score - a.score || a.rank - b.rank || a.file.at - b.file.at || a.from - b.from);
+    await pause();
     // Three passages of a file at most, until every file had its turn; then what is left of the room.
     const passages = []; let room = chars;
-    for (const again of [false, true]) for (const p of list) {
+    for (const again of [false, true]) for (const p of front) {
       if (passages.length >= Math.min(most, PASSAGES_MAX) || room < 100) break;
-      if (p.rank >= 3 !== again) continue;
-      const text = await textOf(p.file, p), size = text.length + p.file.relativePath.length + 60;   // with the name of the file and the marks around it
+      if (p.rank >= 3 !== again || Math.min(p.size, 500) + p.file.relativePath.length + 60 > room && passages.length) continue;
+      const text = textOf(p.file, p), size = text.length + p.file.relativePath.length + 60;   // with the name of the file and the marks around it
       if (!text || size > room && passages.length) continue;
       room -= size; p.file.shown = true;
       passages.push({ file: p.file, from: p.from, to: p.to, hits: p.hits, text });
@@ -93008,10 +93016,10 @@ const REGEX_SCAN_WORKER_SRC = `
     let each; try { each = parts.map(part => new RegExp(part, flags)); } catch (e) { parentPort.postMessage({ type: 'error', error: String((e && e.message) || e) }); return; }
     let batch = [], sent = Date.now();
     const send = done => { parentPort.postMessage({ type: 'best', batch, done }); batch = []; sent = Date.now(); };
-    // Where to begin a line of more than 500 characters: the piece that has the most parts in it.
-    const begin = text => {
+    // Where to begin a line of more than 500 characters: the piece that has the most parts in it, or the place that rg gave.
+    const begin = (text, near) => {
       const spots = each.map(part => text.search(part)).filter(at => at >= 0).sort((a, b) => a - b);
-      let start = 0, most = 0;
+      let start = Math.max(0, (near || 0) - 60), most = 0;
       for (const at of spots) { const from = Math.max(0, at - 60), n = spots.filter(spot => spot >= from && spot < from + 480).length; if (n > most) { most = n; start = from; } }
       return Math.max(0, Math.min(start, text.length - 500));
     };
@@ -93019,14 +93027,14 @@ const REGEX_SCAN_WORKER_SRC = `
       // Hits that stand together are one passage: at most one line between them, not more than 600 characters, and not across the
       // beginning of a page, a sheet or a chapter (a passage names the place where it stands).
       const file = files[at], found = [], cuts = {}; let last = null, size = 0, count = 0, all = 0;
-      const add = (i, text) => {
+      const add = (i, text, near) => {
         let bits = 0; for (let k = 0; k < each.length; k += 1) if (each[k].test(text)) bits |= 1 << k;
         count += 1; all |= bits;
-        if (text.length > 500) cuts[i] = begin(text);
-        if (last && i - last.to <= 2 && size + text.length <= 600) { last.to = i; last.bits |= bits; last.hits += 1; size += text.length; }
-        else { last = { from: i, to: i, bits, hits: 1 }; size = text.length; found.push(last); }
+        if (text.length > 500) cuts[i] = begin(text, near);
+        if (last && i - last.to <= 2 && size + text.length <= 600) { last.to = i; last.bits |= bits; last.hits += 1; last.size = size += text.length; }
+        else { size = text.length; last = { from: i, to: i, bits, hits: 1, size }; found.push(last); }
       };
-      if (file.rows) for (const [line, text] of file.rows) add(line - 1, text);
+      if (file.rows) for (const [line, text, near] of file.rows) add(line - 1, text, near);
       else {
         const begins = new Set((file.headings || []).map(row => row[0] - 1)), lines = Buffer.from(file.shared.buffer).toString('utf8').split(/\\r?\\n/);
         for (let i = 0; i < lines.length; i += 1) {
@@ -93036,7 +93044,8 @@ const REGEX_SCAN_WORKER_SRC = `
         }
       }
       const ones = bits => { let n = 0; for (; bits; bits &= bits - 1) n += 1; return n; };
-      if (found.length > 50) { found.sort((a, b) => ones(b.bits) - ones(a.bits) || a.from - b.from); found.length = 50; }
+      const most = files.length > 200 ? 10 : 50;
+      if (found.length > most) { found.sort((a, b) => ones(b.bits) - ones(a.bits) || a.from - b.from); found.length = most; }
       batch.push({ at, hits: file.hits || count, all, found, cuts });
       if (count || Date.now() - sent > 100) send(false);   // hits at once: the next line may be the one that never ends
     }
@@ -93245,7 +93254,7 @@ async function searchFileContentJs(root, pattern, opts = {}) {
   await privacyProjectSearch(scan, opts);
   // 线程坏了不能当成「没有匹配」。
   if (scan.error) throw new Error('搜索没有完成,不能当作没有匹配:' + scan.error);
-  const beside = ranked ? await regexScanFilesBounded(prose, pattern, flags, { regexTimeoutMs: opts.regexTimeoutMs, maxResults: PROSE_ROWS_MAX }) : null;
+  const beside = ranked ? await regexScanFilesBounded(prose, pattern, flags, { regexTimeoutMs: opts.regexTimeoutMs, maxResults: 20000, context: proseContext(opts) }) : null;
   if (beside?.error) throw new Error('搜索没有完成,不能当作没有匹配:' + beside.error);
   const moreMatches = scan.results.length > wantMax;
   if (moreMatches) scan.results.length = wantMax;
@@ -93253,7 +93262,7 @@ async function searchFileContentJs(root, pattern, opts = {}) {
   if (moreMatches) grouped.moreMatches = true;
   applyNonUtf8Report(grouped, [...scan.encs, ...(beside?.encs || [])]);
   if (scan.timedOut || beside?.timedOut) grouped.regexTimedOut = true;
-  if (ranked) { grouped.prose = proseFiles(beside.results); grouped.proseCut = beside.results.length >= PROSE_ROWS_MAX; grouped.rankedFiles = documents.length + prose.length; }
+  if (ranked) { grouped.prose = proseFiles(beside.results); grouped.proseCut = beside.results.length >= 20000; grouped.rankedFiles = documents.length + prose.length; }
   grouped.engine = 'js';
   if (documents.length) grouped.documents = documents;
   grouped.scannedFiles = scanFiles.length + prose.length;
@@ -93280,7 +93289,8 @@ function sensitiveGlobsForRg(base) {
     // 安全走查 S7:名单与 03 的 isSensitiveDataPath 内的那份一致(unit/unc-and-traversal-gates.test.js 逐名比对);根要把【realpath 后的数据根】也算进来 ——
     // 遍历根已换成 guardFileToolPath 给的 realpath,词法数据根与它不一定同一拼法(联接 / 短名 / 大小写),只认词法会让 !glob 落空。
     const roots = [...new Set([dataRoot(), ...(_dataRootReal ? [_dataRootReal] : []), ...dataRootAliases(),
-      ...(typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guardRoots ? WorkDataRootHooks.guardRoots() : [])])];
+      ...(typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guardRoots ? WorkDataRootHooks.guardRoots() : []),
+      ...(typeof DataBackupHooks !== 'undefined' && DataBackupHooks.guardRoots ? DataBackupHooks.guardRoots() : [])])];
     for (const r of roots) {
       for (const n of ['config.json', 'runtime.json', 'sessions', 'memory', 'usage', 'logs', 'generated', 'agent-runs', 'hyperlink', 'steward', 'missions', 'scheduler', 'migrations', 'engine-transcripts.json', 'credential-vault-v1.json', 'credential-import-v1.json', 'mcp-consumers-v1.json', 'privacy-scopes', 'external-bot-credentials.json', 'external-bots', 'desktop', 'gemma2-resident-owners', 'work-data-key-v1.json', 'key-rewrap-backups', 'locked-from-backup', 'locked-from-backup-2', 'locked-from-backup-3', 'not-converted']) {
         const rel = path.relative(base, path.join(r, n));
@@ -93290,6 +93300,8 @@ function sensitiveGlobsForRg(base) {
           globs.push('!/' + generationRel.split(path.sep).join('/') + '/*/' + n);
       }
       const relRoot = path.relative(base, r);
+      // The works of the components beside the data folder (03 isSensitiveDataPath).
+      if (relRoot && !relRoot.startsWith('..') && !path.isAbsolute(relRoot)) globs.push('!/' + relRoot.split(path.sep).join('/') + '-components');
       if (relRoot && !relRoot.startsWith('..') && !path.isAbsolute(relRoot)) globs.push('!/' + relRoot.split(path.sep).join('/') + '/config.json*');
       if (relRoot && !relRoot.startsWith('..') && !path.isAbsolute(relRoot)) globs.push('!/' + relRoot.split(path.sep).join('/') + '/external-bot-credentials.json*');
       if (relRoot && !relRoot.startsWith('..') && !path.isAbsolute(relRoot)) globs.push('!/' + relRoot.split(path.sep).join('/') + '/credential-vault-v1.json*');
@@ -93305,6 +93317,10 @@ function sensitiveGlobsForRg(base) {
           prefix + '/generations/*/credential-vault-v1.json*', prefix + '/generations/*/external-bot-credentials.json*',
           prefix + '/generations/*/work-data-key-v1.json*', prefix + '/generations/*/.work-data-key-rewrap-*.tmp');
       }
+    }
+    for (const folder of typeof DataBackupHooks !== 'undefined' && DataBackupHooks.guardFolders ? DataBackupHooks.guardFolders() : []) {
+      const rel = path.relative(base, folder);
+      if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) globs.push('!/' + rel.split(path.sep).join('/'));
     }
   } catch { /* 取不到数据根 → 只剩结果层过滤 */ }
   return globs;
@@ -93412,43 +93428,52 @@ function rgFilter(base, opts) {
   if (depthCap) filt.push('--max-depth', String(depthCap + 1));
   return filt;
 }
-const PROSE_ROWS_MAX = 20000, PROSE_FILE_ROWS = 5000, PROSE_CHARS_MAX = 24_000_000;
-// Lines that were found, by file: [{ path, relativePath, hits, rows: [[line, text]] }].
+const PROSE_ROWS_MAX = 100000, PROSE_FILE_ROWS = 5000, PROSE_CHARS_MAX = 24_000_000;
+// Lines that were found, by file: [{ path, relativePath, hits, rows: [[line, text, where the hit is]], near: Map(line -> text around it) }].
 function proseFiles(rows) {
   const files = new Map();
   for (const row of rows) {
-    if (!files.has(row.path)) files.set(row.path, { path: row.path, relativePath: row.relativePath, hits: 0, rows: [] });
-    const file = files.get(row.path); file.hits += 1; file.rows.push([row.line, row.text]);
+    if (!files.has(row.path)) files.set(row.path, { path: row.path, relativePath: row.relativePath, hits: 0, rows: [], near: new Map() });
+    const file = files.get(row.path); file.hits += 1;
+    file.rows.push([row.line, row.textTruncated ? (row.column > 201 ? '…' : '') + row.text + '…' : row.text]);
+    for (const line of row.context || []) if (!line.match) file.near.set(line.line, line.text);
   }
   return [...files.values()];
 }
-// The hits of rg in .md/.txt/.csv beside documents: every file with its number of hits, and its lines as far as there is room for them.
+// The hits of rg in .md/.txt/.csv beside documents: every file with its number of hits, and its lines as far as there is room for them, with
+// at least one line around each. cut: not every line was taken (too many, or too little time).
 // Taken as rg found them. A second look with JavaScript would know neither \w for Chinese nor \p{Han}, and hits would vanish without a word.
 async function rgProseHits(rg, base, filt, pattern, opts) {
-  const only = opts.glob ? filt : ['--iglob', DocumentSearch.PROSE_GLOB, ...filt], files = new Map(), odd = new Set(); let room = PROSE_CHARS_MAX, now = null, said = false;
+  const only = opts.glob ? filt : ['--iglob', DocumentSearch.PROSE_GLOB, ...filt], files = new Map(), odd = new Set(), around = String(proseContext(opts)); let room = PROSE_CHARS_MAX, rows = PROSE_ROWS_MAX, now = null, said = false, dropped = false;
   const cut = await new Promise(resolve => {
-    const child = cp.spawn(rg, ['--json', '--no-messages', '--crlf', ...(opts.ignoreCase !== false ? ['-i'] : []), ...only, '--', String(pattern), base], { cwd: base, windowsHide: true });
+    const child = cp.spawn(rg, ['--json', '--no-messages', '--crlf', '-C', around, ...(opts.ignoreCase !== false ? ['-i'] : []), ...only, '--', String(pattern), base], { cwd: base, windowsHide: true });
     let late = false; const timer = setTimeout(() => { late = true; try { child.kill('SIGTERM'); } catch {} }, Number(opts.rgTimeoutMs || 10000));
     const lines = createNdjsonLineFeeder(line => {
       let ev; try { ev = JSON.parse(line); } catch { return; }
       said = true;
-      if (ev.type === 'begin') { const file = ev.data?.path?.text && path.resolve(base, ev.data.path.text); now = file && DocumentSearch.PROSE_EXT.test(file) ? { path: file, relativePath: path.relative(base, file) || '.', hits: 0, rows: [] } : null; }
-      if (ev.type !== 'match' || !now) return;
-      const data = ev.data.lines || {}, text = (typeof data.text === 'string' ? data.text : Buffer.from(data.bytes || '', 'base64').toString('utf8')).replace(/\r?\n$/, '').slice(0, 20000);
+      if (ev.type === 'begin') { const file = ev.data?.path?.text && path.resolve(base, ev.data.path.text); now = file && DocumentSearch.PROSE_EXT.test(file) ? { path: file, relativePath: path.relative(base, file) || '.', hits: 0, rows: [], near: new Map() } : null; }
+      if (ev.type !== 'match' && ev.type !== 'context' || !now) return;
+      const data = ev.data.lines || {}, text = (typeof data.text === 'string' ? data.text : Buffer.from(data.bytes || '', 'base64').toString('utf8')).replace(/\r?\n$/, '');
+      if (ev.type === 'context') { if (room > 0 && now.near.size < PROSE_FILE_ROWS * 2) { now.near.set(ev.data.line_number, text.slice(0, 500)); room -= Math.min(500, text.length); } return; }
       if (typeof data.text !== 'string') odd.add(now.path);
       if (!now.hits) files.set(now.path, now);
       now.hits += 1;
-      if (now.rows.length < PROSE_FILE_ROWS && room > 0) { now.rows.push([ev.data.line_number, text]); room -= text.length; }
+      if (now.rows.length >= PROSE_FILE_ROWS || room <= 0 || rows <= 0) { dropped = true; return; }
+      // Of a very long line the 20,000 characters around the hit.
+      const hit = text.length > 500 && ev.data.submatches?.[0] ? Buffer.from(text).subarray(0, ev.data.submatches[0].start).toString().length : 0, from = text.length > 20000 ? Math.max(0, hit - 10000) : 0;
+      const kept = (from ? '…' : '') + text.slice(from, from + 20000) + (from + 20000 < text.length ? '…' : '');
+      now.rows.push([ev.data.line_number, kept, hit - from]); room -= kept.length; rows -= 1;
     });
     child.stdout.on('data', chunk => lines.push(chunk));
     child.on('error', () => { clearTimeout(timer); resolve(null); });
     child.on('close', code => { clearTimeout(timer); resolve(code === 2 && !said ? null : late); });
   });
   if (cut === null) return null;
-  const repaired = await rgRepairNonUtf8({ rg, base, filt: only, pattern, opts, results: [], suspectPaths: odd, maxResults: PROSE_ROWS_MAX }).catch(() => null);
+  const repaired = await rgRepairNonUtf8({ rg, base, filt: only, pattern, results: [], suspectPaths: odd, maxResults: PROSE_ROWS_MAX, opts: { ...opts, context: proseContext(opts) } }).catch(() => null);
   for (const file of proseFiles(repaired?.results || [])) if (DocumentSearch.PROSE_EXT.test(file.path)) files.set(file.path, file);
-  return { files: [...files.values()], encs: (repaired?.encs || []).filter(row => DocumentSearch.PROSE_EXT.test(row.path)), cut: cut || room <= 0 };
+  return { files: [...files.values()], encs: (repaired?.encs || []).filter(row => DocumentSearch.PROSE_EXT.test(row.path)), cut: cut || dropped };
 }
+const proseContext = opts => Math.max(1, Math.min(5, Number(opts.context) || 0));
 // The usual search. A folder without documents is searched exactly as by searchFileContentRg, with nothing lost by the question. With
 // documents, .md/.txt/.csv are searched apart from the rest, because they are put in order together with the documents (10c).
 async function searchFileContentRanked(root, pattern, opts) {
@@ -100326,20 +100351,15 @@ async function searchDocuments(documents, pattern, opts, signal) {
     norm.pattern, flags, { context: opts.context, maxResults: opts.maxResults + 1 });
   return { results: placeDocumentHits(scan.results, read), unread, partly, searched: read.length, timedOut: scan.timedOut === true };
 }
-// The text of a passage. A document: from the kept text. A text file: the lines that were found; the lines between and around them are read from
-// the file if there are any, unless it is very long.
-async function passageText(file, passage, context) {
-  const show = (line, i) => { if (line.length <= 500) return line; const at = file.cuts[i] || 0; return (at ? '…' : '') + line.slice(at, at + 500) + (at + 500 < line.length ? '…' : ''); };
-  let lines = file.shared ? file.lines ||= FileVisualIo.textOf(file.row).split(/\r?\n/) : null;
-  const hits = file.rows && new Map(file.rows.map(([line, text]) => [line - 1, text]));
-  if (hits && (context || passage.to - passage.from + 1 > passage.hits)) {
-    lines = file.lines ??= await fsp.stat(file.path).then(st => (st.size <= 2 * 1024 * 1024 ? fsp.readFile(file.path) : null)).then(bytes => (bytes ? decodeTextFileBytes(bytes).split(/\r?\n/) : false)).catch(() => false);
-  }
+// The text of a passage: of a document from the kept text, of a text file from the lines that were found and the ones around them.
+function passageText(file, passage, context) {
+  const show = (line, i) => { if (line.length <= 502) return line; const at = file.cuts[i] || 0; return (at && line[at] !== '…' ? '…' : '') + line.slice(at, at + 500) + (at + 500 < line.length ? '…' : ''); };
+  if (file.shared) file.lines ||= FileVisualIo.textOf(file.row).split(/\r?\n/); else file.found_ ||= new Map(file.rows.map(([line, text]) => [line, text]));
   const out = [];
   for (let i = Math.max(0, passage.from - context); i <= passage.to + context; i += 1) {
-    const line = hits?.get(i) ?? (lines ? lines[i] : undefined);
+    const line = file.shared ? file.lines[i] : file.found_.get(i + 1) ?? file.near.get(i + 1);
     if (line && line.trim() && !(file.shared && FileVisualIo.HEADING.test(line))) out.push(show(line, i));
-    else if (hits && !lines && i > passage.from && i < passage.to) out.push('…');
+    else if (line === undefined && !file.shared && i > passage.from && i < passage.to) out.push('…');   // a line that is not known, not an empty one
   }
   return out.join('\n');
 }
@@ -100350,11 +100370,12 @@ async function bestPassages(documents, prose, pattern, opts, signal) {
   const thread = { source: REGEX_SCAN_WORKER_SRC, heading: FileVisualIo.HEADING, limitMs: REGEX_SCAN_MAX_MS };
   const ask = (text, list) => DocumentSearch.find(files.map(({ shared, row, rows, hits }) => (rows ? { rows, hits } : { shared, headings: row.headings })), text, list, thread, { flags, regexTimeoutMs: opts.regexTimeoutMs, signal });
   let parts = DocumentSearch.parts(norm.pattern), found = await ask(norm.pattern, parts), literal = false;
-  // Nothing anywhere: code such as handler1(req) is a valid regex that matches nothing. The text files were asked like that already (11).
+  // Nothing anywhere, or only in text files and there only as plain text (11): code such as handler1(req) is a valid regex that matches nothing.
   const plain = norm.pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  if (!found.files.length && !opts.others && found.done === files.length && !found.error && plain !== norm.pattern) {
+  const nothing = opts.textLiteral ? !found.files.some(row => !files[row.at].rows) : !found.files.length && !opts.others;
+  if (nothing && found.done === files.length && !found.error && plain !== norm.pattern) {
     const again = await ask(plain, [plain]);
-    if (again.files.length) { found = again; parts = [plain]; literal = true; }
+    if (again.files.some(row => !files[row.at].rows)) { found = again; parts = [plain]; literal = true; }
   }
   if (found.error) throw new Error('搜索没有完成,不能当作没有匹配:' + found.error);
   // A text file that the time did not reach still has its hits: found by rg, only not in order.
@@ -102634,20 +102655,19 @@ const FILE_TOOL_HANDLERS = {
         if (!sealed && (ranked || room > 0 && !meta.moreMatches)) {
           // Text that is already kept needs no time; a folder that was searched before gets less of it for new files. Hits in code leave at
           // least half of the places to the documents.
-          const opts = { ignoreCase: args.ignoreCase, context: args.context, regexTimeoutMs: args.regexTimeoutMs, total: meta.rankedFiles, others: room < maxResults, refuse,
+          const opts = { ignoreCase: args.ignoreCase, context: args.context, regexTimeoutMs: args.regexTimeoutMs, total: meta.rankedFiles, others: room < maxResults, textLiteral: /^regex matched nothing/.test(meta.patternNote || ''), refuse,
             maxResults: ranked ? Math.max(Math.floor(maxResults / 2), room) : room, seconds: known => (matches.length ? 5 : known >= 60 ? 4 : SEARCH_DOCUMENTS_SECONDS) };
           const found = await (ranked ? bestPassages(documents, prose, String(args.pattern || ''), opts, ctx && ctx.signal) : searchDocuments(documents, String(args.pattern || ''), opts, ctx && ctx.signal));
           if (!ranked && found.results.length > room || found.timedOut || ranked && meta.proseCut) resp.truncated = true;
           if (!ranked && found.results.length > room) found.results.length = room;
           if (ranked) {
             if (found.results.length > room) { matches = resp.matches = firstHits(matches, maxResults - found.results.length); resp.truncated = true; }
-            const textLiteral = /literal text$/.test(meta.patternNote || '');
             if (found.literal) meta.patternNote = 'regex matched nothing; matches below are for the pattern as literal text';
-            else if (textLiteral && found.results.some(hit => hit.document)) meta.patternNote = 'in text files the regex matched nothing; matches there are for the pattern as literal text';
-            if (found.timedOut) meta.patternNote = (meta.patternNote ? meta.patternNote + '; ' : '') + 'regex search hit its time budget (pattern too slow, possible catastrophic backtracking); results may be incomplete';
+            else if (opts.textLiteral && found.results.some(hit => hit.document)) meta.patternNote = 'in text files the regex matched nothing; matches there are for the pattern as literal text';
+            if (found.timedOut && !/time budget/.test(meta.patternNote || '')) meta.patternNote = (meta.patternNote ? meta.patternNote + '; ' : '') + 'regex search hit its time budget (pattern too slow, possible catastrophic backtracking); results may be incomplete';
             if (found.more.length) { resp.moreFiles = Object.fromEntries(found.more.slice(0, DocumentSearch.FILES_LISTED).map(file => [file.relativePath, file.hits])); resp.moreFilesCount = found.more.length; }
             if (found.hits > found.shown) resp.bestFirst = (found.several ? 'Best passages first: most parts of the pattern (a|b|c), rare ones before. ' : '') + found.shown + ' of ' + found.hits + ' matching lines of documents and .md/.txt/.csv shown'
-              + (found.more.length ? '; moreFiles: other files, matching lines' + (found.more.length > DocumentSearch.FILES_LISTED ? ' (the first ' + DocumentSearch.FILES_LISTED + ')' : '') : '') + '. More: add words, narrow root/glob, or allLines:true.';
+              + (found.more.length ? '; moreFiles: other files, matching lines' + (found.more.length > DocumentSearch.FILES_LISTED ? ' (the first ' + DocumentSearch.FILES_LISTED + ')' : '') : '') + (meta.proseCut ? '; of files with very many hits only the first lines were put in order' : '') + '. More: add words, narrow root/glob, or allLines:true.';
           }
           unread = found.unread;
           respellWalkPaths(found.results, walkRoot, root);
@@ -102678,6 +102698,12 @@ const FILE_TOOL_HANDLERS = {
         resp.hint = 'file_search: only the first ' + meta.scannedFiles + ' files were scanned (file limit reached); narrow root, pass a glob, or raise maxFiles';
       }
       // F7:超过 maxFileBytes 的文件没有被搜 —— 列出来(JS 引擎)/ 说明上限(rg 引擎),别静默。
+      // Lists of names: nothing private in them either.
+      for (const [list, count, name] of [['skippedLargeFiles', '', row => row], ['nonUtf8Files', 'nonUtf8Count', row => row.relativePath], ['skippedNonUtf8', 'skippedNonUtf8Count', row => row]]) {
+        if (!meta[list] || g.own) continue;
+        const kept = (await withoutSensitivePaths(meta[list].map(row => ({ row, path: path.join(walkRoot, name(row)) })), walkRoot)).map(one => one.row), gone = meta[list].length - kept.length;
+        if (gone) { meta[list] = kept.length ? kept : null; if (count) meta[count] -= gone; }
+      }
       if (meta.skippedLargeFiles) {
         resp.skippedLargeFiles = meta.skippedLargeFiles.slice(0, 20);
         resp.skippedLargeCount = meta.skippedLargeFiles.length;

@@ -38,9 +38,9 @@ const DocumentSearch = (() => {
   const inName = (list, name, ignoreCase = true) => { const text = ignoreCase ? name.toLowerCase() : name; return list.reduce((bits, word, k) => (word && text.includes(word) ? bits | (1 << k) : bits), 0); };
 
   // Which lines of which files have what part of the pattern. files: [{ shared, headings }] = the kept text of a document, in memory that the
-  // thread sees without a copy, or [{ rows: [[line, text]], hits }] = lines that were found already.
+  // thread sees without a copy, or [{ rows: [[line, text, where]], hits }] = lines that were found already.
   // thread: { source, heading, limitMs } = the text of the search thread, what a heading of the reader looks like, the longest time.
-  // Never rejects: { files: [{ at, hits, all, found: [{ from, to, bits, hits }], cuts }], done, error }; done = so many files were looked at.
+  // Never rejects: { files: [{ at, hits, all, found: [{ from, to, bits, hits, size }], cuts }], done, error }; done = so many files were looked at.
   function find(files, pattern, list, thread, { flags = 'i', regexTimeoutMs = 0, signal } = {}) {
     return new Promise(resolve => {
       const got = { files: [], done: 0, error: '' }; let worker = null, settled = false;
@@ -72,24 +72,32 @@ const DocumentSearch = (() => {
 
   // The order. files as from find, each with inPath = the parts that its name has; total = how many files there are in the folder;
   // textOf(file, passage) gives the text that is shown. Returns { passages: [{ file, from, to, hits, text }], rest: [file], hits, shown }.
+  // With thousands of files it takes a while, so others get their turn in between.
   async function order(files, count, { total, most = PASSAGES_MAX, chars = PASSAGE_CHARS, textOf }) {
-    const inFiles = Array.from({ length: count }, () => 0), list = [];
+    const inFiles = Array.from({ length: count }, () => 0), list = [], pause = () => new Promise(setImmediate);
     for (const file of files) { file.has = file.all | file.inPath; for (let k = 0; k < count; k += 1) if (file.has & (1 << k)) inFiles[k] += 1; }
     // A part that few files have says more. What the passage itself has counts fully, the rest of its file and its path a little less.
-    const weight = inFiles.map(n => Math.log(1 + Math.max(total, files.length) / (n || 1))), sum = bits => weight.reduce((n, w, k) => n + (bits & (1 << k) ? w : 0), 0);
-    for (const file of files) {
+    const weight = inFiles.map(n => Math.log(1 + Math.max(total, files.length) / (n || 1))), known = new Map();
+    const sum = bits => { if (!known.has(bits)) known.set(bits, weight.reduce((n, w, k) => n + (bits & (1 << k) ? w : 0), 0)); return known.get(bits); };
+    await pause();
+    for (const [i, file] of files.entries()) {
+      if (i % 2000 === 1999) await pause();
       for (const p of file.found) { p.file = file; p.score = sum(p.bits) + 0.8 * sum(file.has & ~p.bits); }
       file.found.sort((a, b) => b.score - a.score || a.from - b.from);
       file.found.forEach((p, rank) => { p.rank = rank; list.push(p); });
       file.score = file.found.length ? file.found[0].score : 0.8 * sum(file.has);
     }
-    list.sort((a, b) => b.score - a.score || a.rank - b.rank || a.file.at - b.file.at || a.from - b.from);
+    await pause();
+    // Only the front of the list is ever shown: the first of each file, and with few files the rest.
+    const front = list.length > 20000 ? list.filter(p => p.rank === 0) : list;
+    front.sort((a, b) => b.score - a.score || a.rank - b.rank || a.file.at - b.file.at || a.from - b.from);
+    await pause();
     // Three passages of a file at most, until every file had its turn; then what is left of the room.
     const passages = []; let room = chars;
-    for (const again of [false, true]) for (const p of list) {
+    for (const again of [false, true]) for (const p of front) {
       if (passages.length >= Math.min(most, PASSAGES_MAX) || room < 100) break;
-      if (p.rank >= 3 !== again) continue;
-      const text = await textOf(p.file, p), size = text.length + p.file.relativePath.length + 60;   // with the name of the file and the marks around it
+      if (p.rank >= 3 !== again || Math.min(p.size, 500) + p.file.relativePath.length + 60 > room && passages.length) continue;
+      const text = textOf(p.file, p), size = text.length + p.file.relativePath.length + 60;   // with the name of the file and the marks around it
       if (!text || size > room && passages.length) continue;
       room -= size; p.file.shown = true;
       passages.push({ file: p.file, from: p.from, to: p.to, hits: p.hits, text });

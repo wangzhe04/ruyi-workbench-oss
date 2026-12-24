@@ -4,7 +4,7 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 193,
-    "providedSymbols": 5620,
+    "providedSymbols": 5621,
     "requiredSymbols": 5422,
     "edges": 1225,
     "forwardEdges": 74,
@@ -19269,6 +19269,7 @@
         "profileJsonArrayHead",
         "profileJsonColumns",
         "profileRows",
+        "proseContext",
         "proseFiles",
         "proxyConnectTunnel",
         "proxyForUrl",
@@ -19396,6 +19397,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "crypto",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DataBackupHooks",
           "kinds": [
             "read"
           ]
@@ -20279,13 +20287,6 @@
           "symbol": "DataBackupHooks",
           "kinds": [
             "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "decodeTextFileBytes",
-          "kinds": [
-            "call"
           ]
         },
         {
@@ -51132,6 +51133,7 @@
       "from": "11-native-tools.js",
       "to": "00-boot.js",
       "symbols": [
+        "DataBackupHooks",
         "EventStreamHooks",
         "PS_UTF8_OUTPUT_PREAMBLE",
         "RUYI_EVENTS",
@@ -51417,7 +51419,6 @@
         "URL",
         "agentCliHomes",
         "crypto",
-        "decodeTextFileBytes",
         "externalRoot",
         "fs",
         "fsp",

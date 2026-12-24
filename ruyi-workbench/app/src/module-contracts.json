@@ -19013,6 +19013,7 @@
         "profileJsonArrayHead",
         "profileJsonColumns",
         "profileRows",
+        "proseContext",
         "proseFiles",
         "proxyConnectTunnel",
         "proxyForUrl",
@@ -19140,6 +19141,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "crypto",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DataBackupHooks",
           "kinds": [
             "read"
           ]
@@ -20009,13 +20017,6 @@
           "symbol": "DataBackupHooks",
           "kinds": [
             "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "decodeTextFileBytes",
-          "kinds": [
-            "call"
           ]
         },
         {

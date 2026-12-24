@@ -106,6 +106,22 @@ test('very many hits in a table do not hide the ones in code', async () => {
   assert.equal(new Set(names(r).filter(name => name.endsWith('.csv'))).size + (r.moreFilesCount || 0), 3); assert.match(r.bestFirst, /of 180000/);
 });
 
+test('a long line shows its hit, and the lines around a hit come also from a big file', async () => {
+  const far = 'x'.repeat(30000) + ' 违约金 ' + 'y'.repeat(30000), near = 'x '.repeat(601) + '编号七八 ' + 'y '.repeat(900), big = 'z\n'.repeat(1200000) + 'before\n甲甲\n\n甲乙\nafter\n';
+  const f = folder({ 'c.docx': word('无关'), 'far.csv': far, 'near.md': near, 'big.txt': big });
+  const one = (await f.search('违约金')).matches[0].text; assert.ok(/违约金/.test(one) && one.length < 510 && one.startsWith('…') && one.endsWith('…'), one.slice(0, 80));
+  const two = (await f.search('编号\\w+')).matches[0].text; assert.ok(/编号七八/.test(two) && two.length < 510, two.slice(0, 80));   // only rg takes Chinese for \w
+  assert.equal((await f.search('甲甲|甲乙', { context: 1 })).matches[0].text, 'before\n甲甲\n甲乙\nafter'); assert.equal((await f.search('甲甲|甲乙')).matches[0].text, '甲甲\n甲乙', 'an empty line is not a missing one');
+});
+
+test('with very many hits the texts are not all asked for, and what was not put in order is said', async () => {
+  let asked = 0; const files = Array.from({ length: 100 }, (_, at) => ({ at, relativePath: at + '.csv', hits: 5000, all: 1, inPath: 0, found: Array.from({ length: 10 }, (_, i) => ({ from: i * 5, to: i * 5, bits: 1, hits: 1, size: 300 })) }));
+  const best = await app.DocumentSearch.order(files, 1, { total: 100, textOf: () => { asked += 1; return 'x'.repeat(300); } });
+  assert.ok(best.passages.length >= 9 && asked <= best.passages.length + 2, asked + ' texts for ' + best.passages.length); assert.equal(best.hits, 500000); assert.equal(best.rest.length + new Set(best.passages.map(p => p.file)).size, 100);
+  const r = await folder({ 'c.docx': word('无关'), 'a.csv': '2024,x\n'.repeat(6000) + '2024,海棠物流,违约金\n' }).search('海棠物流|2024|违约金');
+  assert.ok(r.truncated); assert.match(r.bestFirst, /of 6001 .*only the first lines were put in order/);
+});
+
 test('protected files leave no trace: not in the numbers, not in the room', async () => {
   const secret = path.join(data, 'config.json'); fs.writeFileSync(secret, 'sk-SECRET 甲\n');
   const f = folder({ 'c.docx': word('无关'), 'mine.md': '甲 mine\n' }); fs.linkSync(secret, path.join(f.ws, 'alias.txt')); fs.linkSync(secret, path.join(f.ws, 'alias.docx'));
@@ -113,11 +129,15 @@ test('protected files leave no trace: not in the numbers, not in the room', asyn
   assert.ok(!JSON.stringify(r).includes('alias'), JSON.stringify(r));
   const whole = (pattern, more) => app.toolCall('file_search', { pattern, root, ...more }, { sessionId: 'sess_root', turnSeq: 1, workingDir: root, session: { cwd: root }, config: {} });
   fs.mkdirSync(path.join(data + '-components', 'voice'), { recursive: true }); for (let i = 0; i < 60; i += 1) fs.writeFileSync(path.join(data + '-components', 'voice', i + '.txt'), '甲 线 private\n');
+  fs.writeFileSync(path.join(data + '-components', 'voice', 'geheim-1.log'), 'x'.repeat(5000)); fs.writeFileSync(path.join(data + '-components', 'voice', 'geheim-2.log'), Buffer.from([0xcf, 0xdf, 0x0a]));
+  for (const allLines of [false, true]) { const names = JSON.stringify(await whole('线', { maxFileBytes: 4096, allLines })); assert.ok(!/geheim|components/.test(names), names.slice(0, 600)); }
   const above = await whole('线|private'); assert.ok(!JSON.stringify(above).includes('components'), JSON.stringify(above).slice(0, 500)); assert.equal(above.matches.length, 0);
 });
 
 test('notes say what is true', needsPython, async () => {
-  const mixed = await folder({ 'c.docx': word('call f(x) now'), 'a.js': 'f(x);\n' }).search('f(x)'); assert.deepEqual(names(mixed), ['a.js']); assert.match(mixed.patternNote, /literal text/);
+  const mixed = await folder({ 'c.docx': word('call f(x) now'), 'a.js': 'f(x);\n' }).search('f(x)'); assert.deepEqual(names(mixed).sort(), ['a.js', 'c.docx'], 'the document is asked for the plain text, too'); assert.match(mixed.patternNote, /^regex matched nothing/);
+  const broken = await folder({ 'c.docx': word('call foo( now'), 'a.md': 'foo(\n' }).search('foo('); assert.deepEqual(names(broken).sort(), ['a.md', 'c.docx']); assert.equal(broken.patternNote, 'invalid regex; searched as literal text');
+  const both = await folder({ 'c.docx': word('fx here'), 'a.md': 'f(x)\n' }).search('f(x)'); assert.deepEqual(names(both).sort(), ['a.md', 'c.docx']); assert.match(both.patternNote, /^in text files the regex matched nothing/);
   const only = await folder({ 'c.docx': word('call f(x) now') }).search('f(x)'); assert.deepEqual(names(only), ['c.docx']); assert.match(only.patternNote, /literal text/);
   const gbk = Buffer.from([0xce, 0xa5, 0xd4, 0xbc, 0xbd, 0xf0, 0x0a]), two = await folder({ 'c.docx': word('无关'), 'a.txt': gbk, 'b.js': gbk }).search('违约金');
   assert.equal(two.nonUtf8Count, 2); assert.deepEqual(names(two).sort(), ['a.txt', 'b.js']);
