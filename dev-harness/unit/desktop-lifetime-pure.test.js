@@ -501,7 +501,7 @@ test('combined CLI spawn boundaries preserve maintenance admission and recheck t
       if(mode.endsWith('-at-stop'))children.set(owner.sessionId,{});
       if(mode==='maintenance-closed')f.hooks.prepareInfrastructure();
       const context={heard:[],tellWords:async()=>{},SessionExecutionHooks:{},turnSettlers:settlers,activeChildren:children,session:{id:owner.sessionId},executionOwner:owner,
-        WorkDataMaintenanceHooks:f.hooks,workingDir:'SYNTHETIC-NOT-CREATED',env:{},spawnCmd:'synthetic',spawnArgs:[],spawnOpts:{},spawn:{command:'synthetic',args:[],opts:{}},
+        WorkDataMaintenanceHooks:f.hooks,workingDir:'SYNTHETIC-NOT-CREATED',env:{},spawnCmd:'synthetic',spawnArgs:[],spawnOpts:{},launchOptions:prepared=>prepared.opts,spawn:{command:'synthetic',args:[],opts:{}},
         stopSession(){children.delete(owner.sessionId);if(mode==='owner-replaced-at-stop')settlers.set(owner.sessionId,{});if(mode==='permission-revoked-at-stop')fenceValid=false;},
         cp:{spawn(){spawns++;return Object.assign(new EventEmitter(),{pid:222,exitCode:null,signalCode:null});}}};
       vm.createContext(context);vm.runInContext(functionBlock(runtime,'assertSessionExecutionOwner')+'\n'+dispatch,context);
