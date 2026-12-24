@@ -1946,7 +1946,7 @@ function leaseAside(hold, checkpoint, again, work) {
     releaseResourceLease(hold.token); hold.token = '';
     const result = await work();
     try { hold.token = await again(); }
-    catch (error) { throw error?.name === 'AbortError' ? error : new Error('用户已经回答,但这次调用没有继续:' + (error?.message || error) + '。回答没有发给服务,调用没有完成;再调用一次会重新问用户'); }
+    catch (error) { throw error?.name === 'AbortError' ? error : new Error('这一问已经结束,但这次调用没有继续:' + (error?.message || error) + '。没有再发东西给服务,调用没有完成;再调用一次会重新问用户'); }
     return result;
   };
   return checkpoint ? checkpoint.aside(free) : free();

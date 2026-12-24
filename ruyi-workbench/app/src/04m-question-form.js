@@ -29,15 +29,22 @@ const QuestionForm = (() => {
   // what the asker says stands above the first question of a window and not above each, and the title only in the headline.
   // More choices than the window can show: they are typed, and compared with the list. The numbers count and do not repeat the
   // names of somebody else: cut to 80 characters, two long ones would be the same.
+  // A name that stands there twice gets its value beside it.
+  const nameOf = label => label.trim().slice(0, 150);
+  function toldApart(all, words) {
+    const seen = new Map([[nameOf(words.skip), 1]]);
+    for (const { label } of all) seen.set(nameOf(label), (seen.get(nameOf(label)) || 0) + 1);
+    return all.map(choice => ({ ...choice, label: seen.get(nameOf(choice.label)) > 1 ? `${nameOf(choice.label)} (${String(choice.value).slice(0, 40)})` : choice.label.trim() || '—' }));
+  }
   const clip = (text, max) => text.length > max ? text.slice(0, max - 1) + '…' : text;
   function field(key, schema, required, message, index, words) {
     const type = String(schema.type || 'string'), title = String(schema.title || key);
-    const all = type === 'boolean' ? [{ value: true, label: words.yes, description: '' }, { value: false, label: words.no, description: '' }] : choicesOf(schema);
+    const all = type === 'boolean' ? [{ value: true, label: words.yes, description: '' }, { value: false, label: words.no, description: '' }] : toldApart(choicesOf(schema), words);
     const typed = all.length > CHOICES, row = { key, type, title, schema, required, typed, choices: all, values: new Map(), skipId: `${words.id}_skip_${index}` };
     const options = typed ? [] : all.map((choice, i) => {
       const id = `${words.id}_${index}_${i}`;
       row.values.set(id, choice.value);
-      return { id, label: choice.label.trim() || '—', description: choice.description };
+      return { id, label: choice.label, description: choice.description };
     });
     if (!required) options.push({ id: row.skipId, label: words.skip, description: words.skipAbout });
     const choosing = row.values.size > 0, about = [String(schema.description || ''), schema.default != null ? words.default + JSON.stringify(schema.default) : ''].filter(Boolean).join('\n');
@@ -64,6 +71,23 @@ const QuestionForm = (() => {
   function misses(pattern, text) {
     try { return !require('node:vm').runInNewContext("let rule; try { rule = new RegExp(pattern, 'u'); } catch { rule = new RegExp(pattern); } rule.test(text)", { pattern, text }, { timeout: 100 }); } catch { return false; }
   }
+  // What was typed for a long list. The names stand in the window, so they come first; the bare value counts, too.
+  function oneOf(row, word) {
+    row.lookup ||= [choice => choice.label, choice => choice.label.toLowerCase(), choice => choice.value].map(key => { const map = new Map(); for (const choice of row.choices) if (!map.has(key(choice))) map.set(key(choice), choice); return map; });
+    const text = word.trim(), [name, small, bare] = row.lookup;
+    return name.get(text) || small.get(text.toLowerCase()) || bare.get(text);
+  }
+  // Several, with a comma or a line between them. A name may have a comma itself ("Paris, France"): the longest that fits counts.
+  function listed(row, said) {
+    const parts = said.split(/([,，、;；|\n]+)/), found = [];
+    for (let at = 0; at < parts.length;) {
+      let to = Math.min(parts.length, at + 13), hit;
+      while (to > at && !(hit = oneOf(row, parts.slice(at, to).join('')))) to -= 2;
+      if (hit) found.push(hit); else if (parts[at].trim()) return [undefined];
+      at = (hit ? to : at + 1) + 1;
+    }
+    return found;
+  }
   // The value of one field. Throws { need, limit }: the rule that it breaks, which the person reads in plain words.
   function value(row, answers) {
     const answer = (answers || []).find(item => item && item.questionId === row.ui.id), schema = row.schema;
@@ -76,8 +100,7 @@ const QuestionForm = (() => {
     if (selected.includes(row.skipId)) return { present: false };
     let given;
     if (row.typed) {
-      const listed = word => row.choices.find(choice => choice.value === word || choice.label === word) || row.choices.find(choice => choice.label.toLowerCase() === word.toLowerCase());
-      const found = (row.type === 'array' ? said.split(/[,，、;；|\n]+/) : [said]).map(word => word.trim()).filter(Boolean).map(listed);
+      const found = row.type === 'array' ? listed(row, said) : [oneOf(row, said)];
       if (!found.length || found.includes(undefined)) throw wrong('must use one of the offered values', 'choice');
       given = row.type === 'array' ? [...new Set(found.map(choice => choice.value))] : found[0].value;
     } else if (row.type === 'array') given = selected.filter(id => row.values.has(id)).map(id => row.values.get(id));
@@ -128,7 +151,7 @@ const QuestionForm = (() => {
   // wall: the window says itself that no password belongs there. Only fields count into which something is typed; a choice cannot
   // give anything away. Names are cut into words first: apiKey, user_password, APIToken.
   const OPEN = 'pass ?(?:word|wd|phrase|code)s?|pwd|(?:db|user|login|admin|root|e ?mail|smtp|ftp) pass|api ?keys?|(?:private|secret|access|license|encryption|recovery) ?keys?|(?:access|auth|api|bearer|refresh|session|security|login|bot) ?tokens?'
-    + '|secrets?|credentials?|one time (?:code|password)|(?:verification|security|authentication|authorization|auth|recovery|2 ?fa|mfa|sms) codes?|(?:seed|recovery|secret) phrase|otp|2 ?fa|cvv2?|cvc2?|(?:your|card|bank|sim) pin|pin (?:code|number)'
+    + '|secrets?(?! (?:\\w+ )?keys? (?:names?|ids?)\\b)|credentials?|one time (?:code|password)|(?:verification|security|authentication|authorization|auth|recovery|2 ?fa|mfa|sms) codes?|(?:seed|recovery|secret) phrase|otp|2 ?fa|cvv2?|cvc2?|(?:your|card|bank|sim) pin|pin (?:code|number)'
     + '|(?:credit|debit|bank) ?cards?(?: ?(?:number|num|no))?|(?<!\\b(?:library|membership|member|loyalty|student|employee|staff|business|bonus) )card ?(?:number|num|no)|iban|ssn|social security';
   const CLOSED = '密码|口令|密钥|秘钥|密匙|令牌|验证码|授权码|动态码|校验码|安全码|助记词|私钥|(?<!会员|图书|借书|读者|学生|校园|工作|就诊|积分|门禁)卡号';
   // About a secret, but not the secret itself: the name of a key, the length of passwords.
@@ -139,9 +162,10 @@ const QuestionForm = (() => {
     + `|(?:^|输入|填写|填入|提供|粘贴|告诉)(?:(?!发送|发到|接收|收到|获取).){0,8}(?:${CLOSED})(?!将|会)`, 'i');
   const NOT = /\b(?:do not|don['’]?t|never|not|without)\b|\bno (?:need|pass|key|secret|pin)|不要|请勿|切勿|勿|无需|不用|不必|不需要|不会|绝不|从不/i;
   const asWords = text => String(text || '').normalize('NFKC').replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/([A-Z])([A-Z][a-z])/g, '$1 $2').replace(/[_\-.\s]+/g, ' ').trim();
-  const wanted = text => String(text || '').split(/[.。!！?？\n;；:：]+/).some(sentence => asWords(sentence.split(NOT)[0]).split(/[,，]/).some(part => WANTED.test(part.trim())));
+  // Cut before anything is searched: the texts are somebody else's and may be megabytes long. What is cut is not shown either.
+  const wanted = text => String(text || '').slice(0, 4000).split(/[.。!！?？\n;；:：]+/).some(sentence => asWords(sentence.split(NOT)[0]).split(/[,，]/).some(part => WANTED.test(part.trim())));
   const typedInto = row => !row.typed && !row.values.size;
-  const name = text => asWords(String(text).replace(/\(.*?\)|（.*?）|[:：*?？]+\s*$/g, ' '));
+  const name = text => asWords(String(text).slice(0, 300).replace(/\(.*?\)|（.*?）|[:：*?？]+\s*$/g, ' '));
   const secret = row => [row.key, row.title].some(text => SECRET.test(name(text))) || WHOLE.test(name(row.title)) || /^(?:pin|token)$/i.test(name(row.key)) || wanted(row.title) || wanted(row.schema.description);
   const fault = text => Object.assign(new Error(text), { questionFault: true });
 

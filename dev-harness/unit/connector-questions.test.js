@@ -47,6 +47,30 @@ test('choices with names in the older way (enumNames, as the official example se
   assert.deepEqual(json(s.QuestionForm.value(pet, [{ questionId: pet.ui.id, selectedOptionIds: [pet.ui.options[1].id] }])), { present: true, value: 'pet-2' });
 });
 
+test('names that stand there twice, names that look like values, names with a comma', () => {
+  const pick = (row, i) => { const [ui] = s.normalizeUserQuestions([row.ui]), option = ui.options[i]; return json(s.QuestionForm.value(row, s.normalizeQuestionAnswer({ answers: [{ questionId: ui.id, selectedOptionIds: [option.id], answer: [option.label] }] }, [ui]).answers)); };
+  const twice = { enum: ['a', 'b', 'c'], enumNames: ['Cat', 'Cat', 'S'] };
+  const [one, some] = s.QuestionForm.read({ properties: { one: { type: 'string', ...twice }, some: { type: 'array', items: twice } } }, '', W);
+  assert.deepEqual(one.ui.options.map(option => option.label), ['Cat (a)', 'Cat (b)', 'S (c)', 'S']);
+  assert.deepEqual([pick(one, 0), pick(some, 0), pick(some, 2), pick(one, 3)], [{ present: true, value: 'a' }, { present: true, value: ['a'] }, { present: true, value: ['c'] }, { present: false }]);
+  // The page sends the names, too. Two options that Ruyi did not name itself: only the one that was clicked counts.
+  const same = [{ id: 'x', question: 'Q', answerMode: 'multiple', options: [{ id: '1', label: 'Cat' }, { id: '2', label: 'Cat' }] }];
+  assert.deepEqual(json(s.normalizeQuestionAnswer({ answers: [{ questionId: 'x', selectedOptionIds: ['1'], answer: ['Cat'] }] }, same).answers[0].selectedOptionIds), ['1']);
+  const numbers = Array.from({ length: 12 }, (_, i) => i), [shifted, towns] = s.QuestionForm.read({ properties: { n: { enum: numbers.map(i => String(i + 1)), enumNames: numbers.map(String) }, towns: { type: 'array', items: { enum: numbers.map(i => 't' + i), enumNames: ['Paris, France', ' Rome ', ...numbers.slice(2).map(i => 'Town ' + i)] } } }, required: ['n', 'towns'] }, '', W);
+  assert.deepEqual([typed(shifted, '3'), typed(shifted, '12')], [{ present: true, value: '4' }, { present: true, value: '12' }], 'the name that is shown comes before the value that is not');
+  assert.deepEqual([typed(towns, 'Rome, paris, france; Town 5'), typed(towns, 't3，Town 4')], [{ present: true, value: ['t1', 't0', 't5'] }, { present: true, value: ['t3', 't4'] }]);
+  assert.throws(() => typed(towns, 'Rome, Atlantis'), { need: 'choice' });
+  assert.throws(() => typed(towns, ' , '), { need: 'choice' });
+});
+
+test('texts of any size from a service do not hold Ruyi up', async () => {
+  const from = Date.now(), n = 400000;
+  for (const text of ['('.repeat(n), '（'.repeat(n), ':'.repeat(n) + 'x', '?'.repeat(n) + 'x', 'enter '.repeat(n / 5), '输入'.repeat(n / 2), 'aB'.repeat(n / 2), ' '.repeat(n) + 'x', '_'.repeat(n) + 'x', 'don'.repeat(n / 3)]) {
+    await given({ title: text, description: text, properties: { [text.slice(0, n / 2)]: { type: 'string', title: text, description: text, enum: undefined }, b: { enum: [text, text + '1'], enumNames: [text, text] } } }, null, { params: { message: text } });
+  }
+  assert.ok(Date.now() - from < 5000, 'took ' + (Date.now() - from) + ' ms');
+});
+
 test('names of any length: what is clicked is what is sent', () => {
   const [yes, skip] = s.QuestionForm.read({ properties: { [LONG + 1]: { type: 'boolean' }, ' trailing ': { type: 'string' } }, required: [LONG + 1] }, '', W);
   assert.equal(new Set(yes.ui.options.map(option => option.id)).size, 2);
@@ -82,7 +106,7 @@ test('forms that ask for a password, a key or a card number are declined and not
   const refused = [...['password', 'userPassword', 'api_key', 'apiKey', 'APIToken', 'token', 'accessToken', 'accesstoken', 'secretkey', 'cardnumber', 'card_num', 'pin', 'pin_code', 'db_pass', 'client-secret'].map(key => [key]),
     ...['Your PIN', 'PIN code', 'GitHub token', '访问token', 'verification code', 'Seed phrase', 'One-time code', 'Credit card number', '授权码', '秘钥', '登录密码', '银行卡号', '短信验证码', '2FA code', 'Enter PIN', 'PIN (6 digits)', 'GitHub token (optional)', 'Slack token:'].map(x), ['pin', { title: 'Enter 4 digits' }], ['user_password', { title: 'Your answer' }],
     ...['the CVC on the back', 'Paste your token here', '密码'].map(about), ...['Enter your GitHub password', 'Your name, email, and password', '请填写您的银行卡号', 'Enter the password, do not share it', 'Enter your Notion password'].map(says), ['n', { type: 'integer', title: 'PIN' }]];
-  const fine = [...['passenger', 'keyboard', 'compass', 'tokens', 'cardinal', 'monkey', 'spinning', 'secretary', 'postcard', 'max_tokens', 'keywords'].map(key => [key]), ...['Library card number', '会员卡号', 'Booking confirmation code', 'Access key ID', 'API key name', 'Credentials file', 'Password length'].map(x), ['secret_name'], ['key', { title: 'Issue key' }],
+  const fine = [...['passenger', 'keyboard', 'compass', 'tokens', 'cardinal', 'monkey', 'spinning', 'secretary', 'postcard', 'max_tokens', 'keywords'].map(key => [key]), ...['Library card number', '会员卡号', 'Booking confirmation code', 'Access key ID', 'API key name', 'Credentials file', 'Password length', 'Secret access key name', 'Secret key name'].map(x), ['secret_name'], ['key', { title: 'Issue key' }],
     ...['do not enter a password', 'Never enter your card number, password or PIN', '将向此号码发送验证码'].map(about), ['rotate', { type: 'boolean', title: 'Rotate the API key?' }], ['coin', { enum: ['BTC', 'ETH'], title: 'Token' }],
     ...['We will send a verification code to this number.', '请输入手机号，用来接收验证码', 'Enter your phone number to receive a verification code', '请不要在这里填写密码', 'Verification code will be sent to this number', 'API key created. What should it be called?', 'Enter the maximum number of tokens', '验证码将发送到这个手机号', '我们不会索要您的密码'].map(says)];
   for (const one of refused) assert.equal(await run(one), true, JSON.stringify(one));
@@ -167,7 +191,7 @@ test('the rounds: new number, unchanged state, five at most, and no answer to wh
   assert.deepEqual(await once({ stopped: () => true }), ['mcp.stopped', 1]);
   // As the official library refuses (2.6.0): what is missing stands in the data. Without it, a question to the user is the likely reason.
   const lacks = async (requiredCapabilities, options) => { server.rule = msg => { if (msg.method !== 'tools/call') return undefined; const refusal = no(msg.id, 400, -32021, "Cannot request input 'x'"); if (requiredCapabilities) refusal.body.error.data = { requiredCapabilities }; return refusal; }; return (await client.callTool('echo', {}, 5000, options)).code; };
-  assert.deepEqual([await lacks({ elicitation: { form: {} } }), await lacks(undefined), await lacks({ sampling: {} }), await lacks({ extensions: { 'io.modelcontextprotocol/tasks': {} } }), await lacks({ roots: {} }, { ask })], ['mcp.needs_person', 'mcp.needs_person', 'mcp.not_offered', 'mcp.not_offered', 'mcp.not_offered']);
+  assert.deepEqual([await lacks({ elicitation: { form: {} } }), await lacks(undefined), await lacks({ sampling: {} }), await lacks({ extensions: { 'io.modelcontextprotocol/tasks': {} } }), await lacks({ roots: {} }, { ask }), await lacks({ elicitation: { form: {} }, sampling: {} })], ['mcp.needs_person', 'mcp.needs_person', 'mcp.not_offered', 'mcp.not_offered', 'mcp.not_offered', 'mcp.not_offered']);
   server.rule = msg => msg.method === 'tools/call' ? more(msg, { inputRequests: { q: { method: 'sampling/createMessage', params: {} } } }) : undefined;
   const refused = await client.callTool('echo', {}, 5000, { ask: wanted => s.QuestionForm.respond(wanted, {}) });
   assert.deepEqual([refused.code, /did not offer/.test(refused.error)], ['mcp.question_refused', true]);
@@ -376,7 +400,7 @@ test('what a call holds while it asks: free without a copy of a file, kept with 
   assert.equal(await s.leaseAside(hold, { complete() {} }, take, look), 'said');
   assert.equal(await s.leaseAside(hold, null, take, look), 'said');
   assert.deepEqual([seen, s.resourceLeases.has(hold.token)], [[1, 0], true]);
-  await assert.rejects(s.leaseAside(hold, null, async () => { throw new Error('taken'); }, look), /用户已经回答.*taken.*没有发给服务/);
+  await assert.rejects(s.leaseAside(hold, null, async () => { throw new Error('taken'); }, look), /已经结束.*taken.*没有再发东西/);
   assert.equal(s.resourceLeases.size, 0);
 });
 
