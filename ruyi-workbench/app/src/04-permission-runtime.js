@@ -2859,6 +2859,42 @@ function _tomlValue(raw) {
   }
   return undefined;   // 认不出的值(多行字符串、日期等):当没写
 }
+// Every `key = value` with the table it stands in, and a row { table } for the head of each table. A table array has no path (null).
+function _tomlRows(text) {
+  const rows = [];
+  let table = [], pending = '';
+  for (const physical of String(text).split(/\r?\n/)) {
+    let line = _tomlStripComment(physical);
+    if (pending) {
+      pending += '\n' + line;
+      if (_tomlDepth(pending) > 0) continue;
+      line = pending; pending = '';
+    } else if (!line.trim()) continue;
+    const trimmed = line.trim();
+    if (/^\[\[/.test(trimmed)) { table = null; continue; }
+    const sec = /^\[\s*([^=]+?)\s*\]$/.exec(trimmed);
+    if (sec) { table = _tomlKeyPath(sec[1]); rows.push({ table }); continue; }
+    const eq = _tomlSplitTop(line, '=');
+    if (eq.length < 2) continue;
+    const valueText = eq.slice(1).join('=');
+    if (_tomlDepth(valueText) > 0) { pending = line; continue; }   // 多行数组 / 内联表:拼到括号配平
+    if (table) rows.push({ table, key: _tomlKeyPath(eq[0]), value: _tomlValue(valueText) });
+  }
+  return rows;
+}
+// `[tools] disabled` of Kimi Code. null: it is there, but not as a list of names that can be read.
+function tomlToolsDisabled(text) {
+  let found = [];
+  for (const { table, key, value } of _tomlRows(text)) {
+    if (!key) continue;
+    const at = [...table, ...key].join('.');
+    if (at !== 'tools.disabled' && at !== 'tools') continue;
+    const list = at === 'tools' ? value && typeof value === 'object' && !Array.isArray(value) ? ('disabled' in value ? value.disabled : []) : null : value;
+    if (!Array.isArray(list) || !list.every(name => typeof name === 'string')) return null;
+    found = list;
+  }
+  return found;
+}
 function _parseTomlMcpServers(text) {
   const byId = new Map();
   const serverFor = id => {
@@ -2888,35 +2924,12 @@ function _parseTomlMcpServers(text) {
       for (const [k2, v2] of Object.entries(val)) setKey(cur, key, k2, v2);
     }
   };
-  let cur = null, sub = '';
-  let pending = '';
-  for (const physical of String(text).split(/\r?\n/)) {
-    let line = _tomlStripComment(physical);
-    if (pending) {
-      pending += '\n' + line;
-      if (_tomlDepth(pending) > 0) continue;
-      line = pending; pending = '';
-    } else if (!line.trim()) continue;
-    const trimmed = line.trim();
-    if (/^\[\[/.test(trimmed)) { cur = null; sub = ''; continue; }   // 表数组:不是我们的段
-    const sec = /^\[\s*([^=]+?)\s*\]$/.exec(trimmed);
-    if (sec) {
-      const keyPath = _tomlKeyPath(sec[1]);
-      if (keyPath[0] === 'mcp_servers' && keyPath.length >= 2 && keyPath[1]) {
-        cur = serverFor(keyPath[1]);
-        sub = keyPath.length === 2 ? '' : (keyPath.length === 3 ? keyPath[2] : '#deeper');   // 更深的子表不认
-      } else { cur = null; sub = ''; }
-      continue;
-    }
-    const eq = _tomlSplitTop(line, '=');
-    if (eq.length < 2) continue;
-    const valueText = eq.slice(1).join('=');
-    if (_tomlDepth(valueText) > 0) { pending = line; continue; }   // 多行数组 / 内联表:拼到括号配平
-    if (!cur) continue;
-    const keyPath = _tomlKeyPath(eq[0]);
-    const val = _tomlValue(valueText);
-    if (keyPath.length === 1) setKey(cur, sub, keyPath[0], val);
-    else if (keyPath.length === 2 && !sub) setKey(cur, keyPath[0], keyPath[1], val);   // env.FOO = "x" 点号键
+  for (const { table, key, value } of _tomlRows(text)) {
+    if (table[0] !== 'mcp_servers' || table.length < 2 || !table[1]) continue;
+    const cur = serverFor(table[1]);
+    const sub = table.length === 2 ? '' : (table.length === 3 ? table[2] : '#deeper');   // 更深的子表不认
+    if (key?.length === 1) setKey(cur, sub, key[0], value);
+    else if (key?.length === 2 && !sub) setKey(cur, key[0], key[1], value);   // env.FOO = "x" 点号键
   }
   const out = [];
   for (const srv of byId.values()) {

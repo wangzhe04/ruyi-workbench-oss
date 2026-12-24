@@ -54,6 +54,7 @@ const CODE_COPY = new Set([
   'rlink.dependency', 'rlink.timing', 'rlink.damaged', 'rlink.not_found', 'rlink.layers',
   'rlink.candidate', 'rlink.layer', 'rlink.precision', 'rlink.range', 'rlink.replacement',
   'rlink.scope', 'rlink.timeline', 'rlink.track', 'rlink.unpublished',
+  'component_entry.unchanged', 'component_entry.lost',
   'checkpoint.review_invalid', 'thread_batch.invalid_request', 'thread_batch.source_unavailable', 'workspace_group.invalid',
   'api.bad_json', 'api.body_invalid', 'api.body_too_large', 'asr.content_type', 'asr.empty', 'asr.fix_audio_too_large', 'asr.fix_bad_request',
   'asr.fix_disabled', 'asr.fix_failed', 'asr.fix_not_configured', 'asr.stream_bad_request', 'asr.stream_busy', 'asr.stream_chunk_too_large',
