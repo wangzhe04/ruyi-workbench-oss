@@ -3759,7 +3759,7 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "isPkg",
+          "symbol": "isSourceCheckout",
           "kinds": [
             "call"
           ]
@@ -48586,7 +48586,7 @@
         "externalRoot",
         "fs",
         "fsp",
-        "isPkg",
+        "isSourceCheckout",
         "os",
         "path",
         "paths",

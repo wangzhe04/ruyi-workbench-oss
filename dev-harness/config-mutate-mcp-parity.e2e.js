@@ -189,7 +189,7 @@ const baseConfig = extra => ({
 
   // T13:改一处只动那一处。模型在 mcp_list 里看不到密钥、停用的工具和时限,送不回来 —— 没送来的都照旧,丢了什么要点名。
   const T13_KEY = 'crmKey' + 'S0b' + '556677';
-  const crm = { id: 'crm', label: 'CRM', command: process.execPath, args: [FAKE_MCP, '--token', T12_ARG], env: { API_TOKEN: T13_KEY, REGION: 'eu' }, cwd: '', enabled: false, startupTimeoutMs: 9000, toolTimeoutMs: 70000, disabledTools: ['delete_all', 'send_mail'] };
+  const crm = { id: 'crm', label: 'CRM', command: process.execPath, args: [FAKE_MCP, '--token', T12_ARG], env: { API_TOKEN: T13_KEY, REGION: 'eu' }, cwd: '', enabled: false, startupTimeoutMs: 12000, toolTimeoutMs: 70000, disabledTools: ['delete_all', 'send_mail'] };
   const put = async entry => { await srv.mutateConfig(cfg => { cfg.externalMcpServers = [...cfg.externalMcpServers.filter(s => s.id !== entry.id), entry]; return {}; }); return JSON.stringify(await entryOf(entry.id)); };
   const entryOf = async id => ((await srv.readConfig()).externalMcpServers || []).find(s => s && s.id === id) || null;
   let was = await put(crm), one = await cfgTool()({ operation: 'upsert', id: 'crm', server: { label: '客户系统' } });

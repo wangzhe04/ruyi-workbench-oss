@@ -26664,14 +26664,14 @@ function isAutoLoadedLaunchConfigPath(p) {
 }
 // The folder a release was unpacked to. Ruyi runs these files as the user at the next start, and the folder may lie inside the workspace
 // (%USERPROFILE%\RuyiApp in the user folder). Meant are the folders of a package (tools/package-offline.ps1) and files that can run or be
-// loaded directly in it. A folder of the user in there, a document and the data folder stay open. Only a release brings node.exe or is
-// one exe: in a checkout of the source the program is the project itself.
+// loaded directly in it. A folder of the user in there, a document and the data folder stay open. In a checkout of the source
+// (00 isSourceCheckout, the same sign as for the desktop component) the program is the project itself.
 const PROGRAM_FOLDERS = Object.freeze(['app', 'components', 'config', 'converter', 'docs', 'mcp', 'resources', 'runtime', 'semantic-runtime', 'tools', '.overlay-backups']);
 let programRoots = null;
 function isProgramFilePath(p) {
   if (!programRoots) {
     const root = path.resolve(externalRoot());
-    programRoots = isPkg() || fs.existsSync(path.join(root, 'runtime', 'node', 'node.exe')) ? [root] : [];
+    programRoots = isSourceCheckout() ? [] : [root];
     try { if (programRoots.length) programRoots.push(fs.realpathSync.native(root)); } catch { /* the plain path has to do */ }
   }
   const root = p ? programRoots.find(at => pathWithinRoot(p, at)) : '';

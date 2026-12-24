@@ -350,14 +350,15 @@ describe('走查 W1·F2 · 子模块 / 链接工作树的 git 目录里的 hooks
 });
 
 // The recommended place of the program, %USERPROFILE%\RuyiApp, lies inside the default workspace. A made-up release: a copy of server.js
-// with node.exe beside it. The checkout this test runs from has none, so its files stay editable.
+// without the source around it, and without node.exe, because RuyiDesktop.exe starts it also with the Node on PATH. The checkout this
+// test runs from has the script that builds the packages, so its files stay editable.
 describe('如意自己的程序文件夹(发布包):文件工具在任何档都不写', () => {
   const app = path.join(home, 'RuyiApp'), write = { tool: 'file_write', write: true };
   let release;
   before(() => {
     for (const dir of ['app', 'runtime/node', 'my project/app', 'data']) fs.mkdirSync(path.join(app, dir), { recursive: true });
     fs.copyFileSync(process.env.RUYI_TEST_SERVER_JS || path.join(repo, 'ruyi-workbench', 'app', 'server.js'), path.join(app, 'app', 'server.js'));
-    fs.writeFileSync(path.join(app, 'runtime', 'node', 'node.exe'), ''); fs.writeFileSync(path.join(app, 'Start-Workbench.cmd'), 'original');
+    fs.writeFileSync(path.join(app, 'Start-Workbench.cmd'), 'original');
     release = require(path.join(app, 'app', 'server.js'));
   });
   it('程序的文件夹与能运行的文件写拒,读照旧;另一种写法、链接、整个文件夹也一样', async () => {

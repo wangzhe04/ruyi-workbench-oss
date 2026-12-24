@@ -159,6 +159,39 @@ test('"New conversation" gives back a sentence that never reached the steward, w
   }
 });
 
+test('a sentence that is refused before the steward takes it stands there with "Retry", and "New conversation" gives it back', async () => {
+  const refusals = [{ say: '', error: 'storage.read_failed', message: 'steward.json is in use' }, { say: '', error: 'steward.busy', message: 'still busy' },
+    { say: 'The limit of today is reached.', circuit: { kind: 'daily_cost', detail: 'x' } }];
+  for (const refusal of refusals) {
+    page.reset = { ok: true, startedAt: new Date().toISOString() };
+    await attach('contract.docx'); await say('read this first');
+    page.streams.at(-1).reply(refusal); await tick();
+    assert.deepEqual(page.buttons(), [t('stewardShell.chat.retry')], JSON.stringify(refusal));
+    document.getElementById('stewardNewConversation').click(); await tick();
+    assert.equal(page.input.value, 'read this first'); assert.match(page.tray(), /contract\.docx/);
+    const before = page.posts.length;
+    void page.composer.submit(); await tick(); page.streams.at(-1).reply(refusal); await tick();
+    page.press(t('stewardShell.chat.retry')); await tick();
+    assert.deepEqual(page.posts.slice(before).map(post => [post.message, post.attachments.length]), [['read this first', 1], ['read this first', 1]]);
+    page.streams.at(-1).reply(); await tick();
+    document.getElementById('stewardNewConversation').click(); await tick();
+    assert.equal(page.input.value, '', 'what was delivered does not come back');
+    assert.ok(document.getElementById('stewardAvatar'), 'the picture of the steward is still there');
+  }
+});
+
+test('after a look at the workbench a sentence that was not delivered is in the box, but not one that the record holds', async () => {
+  for (const stored of [false, true]) {
+    page.refuse = () => { throw new TypeError('Failed to fetch'); };
+    await say('is it there'); page.refuse = null;
+    if (stored) page.history = [{ role: 'user', content: 'is it there', createdAt: new Date(Date.now() + 5).toISOString() }];
+    leave(); await back();
+    assert.equal(page.input.value, stored ? '' : 'is it there');
+    assert.equal(page.rows().filter(row => row.includes('is it there')).length, stored ? 1 : 0);
+    type('');
+  }
+});
+
 test('a sentence that was sent again, or that the steward had begun to answer, does not come back', async () => {
   page.reset = { ok: true, startedAt: '2026-12-24T05:00:00.000Z' };
   page.refuse = () => { throw new TypeError('Failed to fetch'); };

@@ -1865,6 +1865,36 @@ export function createStewardConversation({
     undelivered.add(item);
     return item;
   }
+  // 「重试」是【纯前端】的重发，不是一个 act —— 所以这一行按钮手工搭，不走 renderActs（那条路
+  // 会把它当 act 送去 POST /api/steward/act，白白记一条 dismiss 日志）。
+  function offerRetry(failRow, again) {
+    const retryRow = el('div', 'steward-acts');
+    const retryBtn = button('steward-act', t('stewardShell.chat.retry'), () => {
+      if (resetBusy) return;   // 新对话正在开，这会儿发不出去：按钮留着
+      parkAvatar();
+      failRow.remove(); resealGroups();
+      again();
+    });
+    retryBtn.classList.add(STEWARD_PRIMARY_CLASS);
+    retryRow.appendChild(retryBtn);
+    failRow.appendChild(retryRow);
+  }
+  // 没进到回合就被退回的一句（对话文件正被占着、管家还忙着、到了上限）：服务端没有存它，与没送到的一样留着。
+  function keepRefused(row, reply, message, opts, said) {
+    const code = stewardErrorCode(reply.error);
+    if (!reply.circuit && code !== 'steward.busy' && !code.startsWith('storage.')) return;
+    const item = keepUndelivered(message, opts, said);
+    item.failed = row;
+    offerRetry(row, item.again);
+  }
+  // 离开过一次、对话重画的时候：没送到的几句回输入框。断线的那句其实已经存下的（历史里有），就不再还，免得说两遍。
+  function giveBackUndelivered(messages) {
+    const stored = item => messages.some(m => m && m.role === 'user' && String(m.createdAt || '') >= (item.row?.dataset.sentAt || '')
+      && String(m.content || '').trim() === item.message);
+    const unsent = [...undelivered].filter(item => !stored(item));
+    undelivered.clear();
+    takeBack(unsent);
+  }
 
   // 走查 S-13：「这一句现在会不会被拒收」（回合在跑且排队已满）。输入区在清空输入框之前先问它，被拒就留着那句话。
   function sendQueueFull() {
@@ -1891,6 +1921,7 @@ export function createStewardConversation({
     activeStreamController = controller;
     composerNote('');
     const said = queuedRow || appendAttachLine(appendUser(message), opts && opts.attachments);
+    if (said) said.dataset.sentAt = new Date().toISOString();
     streaming = true;
     setPresence({ streaming: true, phase: 'thinking' });
     const row = appendTyping();
@@ -1959,20 +1990,10 @@ export function createStewardConversation({
         return null;
       }
       const failRow = appendSteward(t('stewardShell.chat.streamFailed'), '');
-      // 「重试」是【纯前端】的重发，不是一个 act —— 所以这一行按钮手工搭，不走 renderActs（那条路
-      // 会把它当 act 送去 POST /api/steward/act，白白记一条 dismiss 日志）。
       if (failRow) {
         const item = heard ? null : keepUndelivered(message, opts, said);
         if (item) item.failed = failRow;
-        const retryRow = el('div', 'steward-acts');
-        const retryBtn = button('steward-act', t('stewardShell.chat.retry'), () => {
-          if (resetBusy) return;   // 新对话正在开，这会儿发不出去：按钮留着
-          if (failRow.parentNode) failRow.parentNode.removeChild(failRow);
-          if (item) item.again(); else sendToSteward(message, opts);
-        });
-        retryBtn.classList.add(STEWARD_PRIMARY_CLASS);
-        retryRow.appendChild(retryBtn);
-        failRow.appendChild(retryRow);
+        offerRetry(failRow, item ? item.again : () => sendToSteward(message, opts));
       }
       return null;
     } finally {
@@ -2039,6 +2060,7 @@ export function createStewardConversation({
       const failure = turnErrorView({ errorClass: reply.errorClass, raw: reply.message });
       if (failure) { paintFailure(row, node, failure, () => sendToSteward(sourceMessage, opts)); return; }
       if (!say && node) { const said = stewardErrorText(reply.message || reply.error); node.textContent = said ? stewardResultReason(reply, t) : t('stewardShell.chat.streamFailed'); }
+      keepRefused(row, reply, sourceMessage, opts, said);
       return;
     }
     setPresence({ lastError: '' });
@@ -2840,6 +2862,7 @@ export function createStewardConversation({
       if (generation !== conversationGeneration || resetBusy) return null;
       if (preserveFeed()) { restoreHandOffs(); return visit; }
       const messages = (history && history.session && Array.isArray(history.session.messages)) ? history.session.messages : [];
+      giveBackUndelivered(messages);
       clearFeed();
       lastRenderedAt = '';   // 117j W2-4：整屏重画,水位跟着归零——下面的 renderHistorySince 会把它重新推上去
       let rendered = 0;
