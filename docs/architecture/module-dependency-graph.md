@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 195 | 5846 | 5637 | 1257 | 74 | 0 | 1 |
+| 195 | 5854 | 5636 | 1258 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -15,7 +15,7 @@
 
 | # | 模块 | 层 | provides | requires | 直接依赖 |
 |---:|---|---|---:|---:|---:|
-| 0 | `00-boot.js` | bootstrap | 196 | 7 | 4 |
+| 0 | `00-boot.js` | bootstrap | 197 | 7 | 4 |
 | 1 | `00b-ruyi-names.js` | bootstrap | 6 | 0 | 0 |
 | 2 | `00c-program-start.js` | bootstrap | 14 | 0 | 0 |
 | 3 | `01b-route-auth.js` | foundation | 1 | 0 | 0 |
@@ -66,7 +66,7 @@
 | 48 | `03c-component-rules.js` | foundation | 2 | 0 | 0 |
 | 49 | `04-visual-pipeline.js` | foundation | 2 | 0 | 0 |
 | 50 | `03c-model-dispatch-context.js` | foundation | 1 | 0 | 0 |
-| 51 | `04-permission-runtime.js` | foundation | 248 | 68 | 15 |
+| 51 | `04-permission-runtime.js` | foundation | 248 | 70 | 15 |
 | 52 | `04-desktop-shell.js` | foundation | 1 | 13 | 4 |
 | 53 | `04f-toolbox-services.js` | foundation | 34 | 25 | 5 |
 | 54 | `04h-provider-http.js` | foundation | 22 | 2 | 2 |
@@ -104,11 +104,11 @@
 | 86 | `04ka-motion-library.js` | unclassified | 1 | 6 | 5 |
 | 87 | `04kb-motion-module.js` | unclassified | 1 | 17 | 12 |
 | 88 | `04kc-media-modules.js` | unclassified | 0 | 5 | 4 |
-| 89 | `05-claude-engine.js` | engine | 84 | 155 | 27 |
-| 90 | `05b-kimi-bridge.js` | engine | 135 | 85 | 17 |
+| 89 | `05-claude-engine.js` | engine | 87 | 155 | 27 |
+| 90 | `05b-kimi-bridge.js` | engine | 136 | 85 | 17 |
 | 91 | `05c-kimi-search-policy.js` | engine | 42 | 11 | 2 |
 | 92 | `05d-kimi-prompt-parts.js` | engine | 15 | 4 | 2 |
-| 93 | `06-provider-engine.js` | engine | 179 | 86 | 19 |
+| 93 | `06-provider-engine.js` | engine | 180 | 88 | 20 |
 | 94 | `06b-prompt-registry.js` | engine | 10 | 1 | 1 |
 | 95 | `06c-agent-loop-hooks.js` | engine | 1 | 3 | 2 |
 | 96 | `06h-retrieval-index.js` | engine | 12 | 0 | 0 |
@@ -116,7 +116,7 @@
 | 98 | `06hb-semantic-runtime.js` | unclassified | 4 | 0 | 0 |
 | 99 | `06ha-semantic-retrieval.js` | unclassified | 4 | 2 | 2 |
 | 100 | `06i-steward-core.js` | engine | 241 | 2 | 2 |
-| 101 | `06d-memory-domain.js` | engine | 236 | 62 | 14 |
+| 101 | `06d-memory-domain.js` | engine | 236 | 63 | 14 |
 | 102 | `06hc-memory-semantic.js` | unclassified | 6 | 29 | 7 |
 | 103 | `06e-mission-domain.js` | engine | 3 | 14 | 5 |
 | 104 | `06f-autonomy-grants.js` | engine | 25 | 12 | 5 |
@@ -142,7 +142,7 @@
 | 124 | `11f-motion-reference.js` | tools | 1 | 0 | 0 |
 | 125 | `11g-hyperlink-wake.js` | tools | 1 | 15 | 6 |
 | 126 | `12-tool-dispatch.js` | tools | 189 | 268 | 32 |
-| 127 | `12b-agent-sub-workspaces.js` | tools | 160 | 54 | 14 |
+| 127 | `12b-agent-sub-workspaces.js` | tools | 161 | 54 | 14 |
 | 128 | `13f-native-tool-schemas.js` | transport | 5 | 1 | 1 |
 | 129 | `13-http-router.js` | transport | 79 | 298 | 40 |
 | 130 | `13bq-hyperlink-page.js` | unclassified | 2 | 16 | 6 |
@@ -157,9 +157,9 @@
 | 139 | `13l-steward-ops.js` | transport | 68 | 179 | 26 |
 | 140 | `13g-steward.js` | transport | 26 | 85 | 14 |
 | 141 | `13m-steward-runner-base.js` | transport | 47 | 20 | 8 |
-| 142 | `13n-steward-arbiter.js` | transport | 42 | 21 | 6 |
+| 142 | `13n-steward-arbiter.js` | transport | 42 | 18 | 6 |
 | 143 | `13o-steward-runner-prompt.js` | transport | 23 | 72 | 19 |
-| 144 | `13p-steward-runner-actions.js` | transport | 45 | 76 | 15 |
+| 144 | `13p-steward-runner-actions.js` | transport | 46 | 73 | 15 |
 | 145 | `13p1-steward-checks.js` | unclassified | 25 | 28 | 13 |
 | 146 | `13q-steward-runner-turn.js` | transport | 49 | 100 | 21 |
 | 147 | `13h-steward-runner.js` | transport | 7 | 49 | 13 |
@@ -346,7 +346,7 @@
 | `04-permission-runtime.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
 | `04-permission-runtime.js` | `03c-component-rules.js` | backward | `ComponentRules`, `PublishedComponents` |
 | `04-permission-runtime.js` | `03c-model-dispatch-context.js` | backward | `ModelDispatchContext` |
-| `04-permission-runtime.js` | `05-claude-engine.js` | forward | `collectDisplayUrlRestores`, `maskKey`, `mcpArgsForDisplay`, `restoreExternalMcpServerSecrets`, `sanitizeExternalMcpServer` |
+| `04-permission-runtime.js` | `05-claude-engine.js` | forward | `collectDisplayUrlRestores`, `maskKey`, `mcpArgsForDisplay`, `mcpLostValues`, `mcpUpsertEntry`, `restoreExternalMcpServerSecrets`, `sanitizeExternalMcpServer` |
 | `04-permission-runtime.js` | `06d-memory-domain.js` | forward | `legacyAccMemoryMigrationComplete` |
 | `04-permission-runtime.js` | `13d-core-domain-routes.js` | forward | `decideIntervention` |
 | `04-permission-runtime.js` | `13f-native-tool-schemas.js` | forward | `MCP_TOOLS` |
@@ -521,6 +521,7 @@
 | `06-provider-engine.js` | `01f-agent-cli-types.js` | backward | `AGENT_CLI_DEFAULT_TYPE`, `isAgentCliType` |
 | `06-provider-engine.js` | `01p-work-data-store.js` | backward | `WorkDataStore` |
 | `06-provider-engine.js` | `02-session-store.js` | backward | `SESSION_BRIEF_GIST_CHARS`, `SESSION_BRIEF_TITLE_CHARS`, `loadSession`, `readSessionHeadText`, `sessionSaveIsTombstoned`, `sessionTextPrefix`, `sessionTitleOverrides`, `updateSessionMeta` |
+| `06-provider-engine.js` | `02e-session-engine-route.js` | backward | `configForSessionEngineRoute`, `inferSessionEngineRoute` |
 | `06-provider-engine.js` | `03-bridge-guard.js` | backward | `_gitCliProbe`, `existsExecutableAsync`, `probeGitCliAsync` |
 | `06-provider-engine.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
 | `06-provider-engine.js` | `04-permission-runtime.js` | backward | `activeChildren`, `auditLogError`, `collectBridgedTools`, `componentWorkRoot`, `enabledToolboxComponents`, `flushWorkbenchLogs`, `logEvent`, `mcpClientFailures`, `mcpClientPending`, `mcpClients`, `mcpStartingClients`, `readWorkbenchLogFile`, `redact`, `resolveExternalMcpServers`, `sanitizeServerId`, `turnSettlers`, `workbenchAuditJournal` |
@@ -545,7 +546,7 @@
 | `06d-memory-domain.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
 | `06d-memory-domain.js` | `04-permission-runtime.js` | backward | `activeChildren`, `logEvent`, `revalidateSessionExecutionPermission` |
 | `06d-memory-domain.js` | `05-claude-engine.js` | backward | `activeOpenAiProvider` |
-| `06d-memory-domain.js` | `06-provider-engine.js` | backward | `providerRawCompletion` |
+| `06d-memory-domain.js` | `06-provider-engine.js` | backward | `draftProviderOf`, `providerRawCompletion` |
 | `06d-memory-domain.js` | `06b-prompt-registry.js` | backward | `getPromptPack` |
 | `06d-memory-domain.js` | `06h-retrieval-index.js` | backward | `createRetrievalCorpusCache`, `rankRetrievalCorpus`, `reciprocalRankFusion` |
 | `06d-memory-domain.js` | `12-tool-dispatch.js` | forward | `firstParaDesc`, `parseFrontmatter` |
@@ -1264,7 +1265,7 @@
 | `13m-steward-runner-base.js` | `04-permission-runtime.js` | backward | `logEvent`, `stopSession` |
 | `13m-steward-runner-base.js` | `06-provider-engine.js` | backward | `ERROR_CLASSES` |
 | `13m-steward-runner-base.js` | `06i-steward-core.js` | backward | `STEWARD_PERMISSION_MODE`, `STEWARD_SESSION_ID`, `STEWARD_SESSION_TITLE`, `stewardSanitizeText` |
-| `13n-steward-arbiter.js` | `00-boot.js` | backward | `OVERLAY_ID`, `RUYI_EVENTS`, `crypto`, `forEachUsageRow`, `fs`, `path`, `usageDayKey`, `usageDayKeyMemo`, `usageRangeLowerMs` |
+| `13n-steward-arbiter.js` | `00-boot.js` | backward | `OVERLAY_ID`, `RUYI_EVENTS`, `crypto`, `fs`, `path`, `usageTodayCost` |
 | `13n-steward-arbiter.js` | `01-config.js` | backward | `readConfig`, `safeSessionId` |
 | `13n-steward-arbiter.js` | `02-session-store.js` | backward | `readInterventions`, `recordMissionBudgetTrippedChange` |
 | `13n-steward-arbiter.js` | `04-permission-runtime.js` | backward | `assertSessionExecutionOwner`, `logEvent`, `turnSettlers` |
@@ -1289,7 +1290,7 @@
 | `13o-steward-runner-prompt.js` | `13k-steward-threads.js` | backward | `stewardKnownWorkspaces`, `stewardThreadDisplayTitle` |
 | `13o-steward-runner-prompt.js` | `13m-steward-runner-base.js` | backward | `STEWARD_ACTION_HOOKS`, `STEWARD_ACTS_MAX`, `STEWARD_ACT_CONFIRM_LABEL_MAX`, `STEWARD_ACT_CONFIRM_VALUE_CHARS`, `STEWARD_ACT_LABEL_MAX`, `STEWARD_DECIDE_LABELS`, `STEWARD_MEMORY_BLOCK_CHARS`, `STEWARD_MEMORY_VETOED_BLOCK_CHARS`, `STEWARD_MEMORY_VETOED_MAX`, `STEWARD_RUN_ACTION_LABELS`, `STEWARD_SAY_CEILING`, `STEWARD_TOOL_LABELS`, `STEWARD_WHY_MAX`, `stewardRunnerRuntime` |
 | `13o-steward-runner-prompt.js` | `13n-steward-arbiter.js` | backward | `stewardArbiterWait` |
-| `13p-steward-runner-actions.js` | `00-boot.js` | backward | `EventStreamHooks`, `crypto`, `forEachUsageRow`, `nowIso`, `usageDayKey`, `usageDayKeyMemo`, `usageRangeLowerMs` |
+| `13p-steward-runner-actions.js` | `00-boot.js` | backward | `EventStreamHooks`, `crypto`, `nowIso`, `usageTodayCost` |
 | `13p-steward-runner-actions.js` | `01-config.js` | backward | `configValueEquals`, `safeSessionId` |
 | `13p-steward-runner-actions.js` | `02-session-store.js` | backward | `SESSION_AUTO_TITLE_CHARS`, `SESSION_LOAD_OMIT_PROVIDER`, `detectDanglingTurn`, `loadSession`, `mutateSession`, `readInterventions`, `sessionDisplayTitle`, `sessionTextPrefix`, `sessionTodosSignature` |
 | `13p-steward-runner-actions.js` | `02d-session-overrides.js` | backward | `stewardWatchOf` |

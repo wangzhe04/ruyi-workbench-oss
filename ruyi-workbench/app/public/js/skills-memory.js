@@ -1080,7 +1080,7 @@ async function saveAsMemory(btn, sessionId = '') {
   if (btn) { btn.disabled = true; btn.textContent = t('common.drafting'); }
   try {
     const r = await api('/api/memory/draft', { method: 'POST', body: JSON.stringify({ sessionId: sid }) });
-    if (!r || !r.ok || !r.draft) { toast(t("toast.draftFail", { p1: apiErrText(r && r.error) || t('common.unknownError') }), 'err'); return; }
+    if (!r || !r.ok || !r.draft) { toast(t("toast.draftFail", { p1: r?.reason === 'thread_service_gone' ? t('draft.threadServiceGone') : apiErrText(r && r.error) || t('common.unknownError') }), 'err'); return; }
     openMemoryEditModal({ ...r.draft, scope: 'project', _isDraft: true, _cwd: cwd });
   } catch (e) { toast(t("toast.draftFail", { p1: apiErrText(e) }), 'err'); }
   finally { if (btn) { btn.disabled = false; btn.textContent = orig; } }

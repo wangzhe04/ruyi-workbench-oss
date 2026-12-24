@@ -412,6 +412,19 @@ describe('turn-activity: 渲染层', () => {
     assert.equal(describeTurnActivity(other.snapshot(), t).severity, 'attention');
   });
 
+  it('等上限与并发位时说人话:哪条上限、花了多少、哪种货币,不露机器名', async () => {
+    const { createTurnActivity, describeTurnActivity } = await loadModule();
+    const said = (resource, wait) => {
+      const activity = createTurnActivity({ now: clock().now });
+      activity.consume({ type: 'agent_resource', state: 'waiting', resources: [resource], ...(wait ? { wait } : {}) });
+      return describeTurnActivity(activity.snapshot(), t).action;
+    };
+    assert.equal(said('steward:budget', { reason: 'budget', axis: 'cost_per_day', spent: 50.4, currency: 'CNY', limit: 50 }), 'turnActivity.waiting.budgetCost(50.4 CNY,50)');
+    assert.equal(said('steward:budget', { reason: 'budget', axis: 'turns_per_hour', spent: 120, limit: 120 }), 'turnActivity.waiting.budgetTurns(120,120)');
+    assert.equal(said('steward:budget'), 'turnActivity.waiting.budget()', '老记录里没有细节');
+    assert.equal(said('steward:slot', { reason: 'slot', ahead: 2 }), 'turnActivity.waiting.slot()');
+  });
+
   it('通知渲染成人话;未知通知不渲染空壳', async () => {
     const { createTurnActivity, describeTurnActivity, describeTurnNotice } = await loadModule();
     const activity = createTurnActivity({ now: clock().now });

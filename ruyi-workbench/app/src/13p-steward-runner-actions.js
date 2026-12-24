@@ -601,8 +601,8 @@ async function stewardContinueUnfinishedGate(plan, config) {
   if (hourFull) return deny(`本小时管家的动作已经到上限(${hourFull.limit}),这件事只能提议`);
   const maxCost = Number(config && config.stewardMaxCostPerDay);
   if (Number.isFinite(maxCost) && maxCost > 0) {
-    const spent = await stewardDayCost(config);
-    if (spent >= maxCost) return deny(`今天管家已经花了 ${spent},到了上限 ${maxCost},没做完的任务只能提议`);
+    const today = await stewardDayCost();
+    if (today.cost >= maxCost) return deny(`今天管家已经花了 ${stewardMoney(today)},到了上限 ${maxCost},没做完的任务只能提议`);
   }
   // 会话头已经在手上:直接取它的权限档,不再经 stewardTargetPermission 把整份会话再读一遍。
   const mode = stewardThreadPermissionMode(facts.head, config);
@@ -752,21 +752,11 @@ function stewardPlainStates(text) {
 // ────────────────────────────────────────────────────────────────────────────
 // 熔断(§11.3):每小时回合数、日费用、无进展、停机。触发时不调模型,只回一条带 circuit 的 steward_reply。
 // ────────────────────────────────────────────────────────────────────────────
-async function stewardDayCost(config) {
-  const now = Date.now();
-  const today = usageDayKey(now);
-  let cost = 0;
-  const dayKeyOf = usageDayKeyMemo();
-  // 性能批 P1:只算今天,下界取本地今天 0 点(旧月份整份跳过;结果与整读逐条判日相同)。
-  await forEachUsageRow(usageRangeLowerMs('today', now), row => {
-    if (!row || row.kind !== 'aux' || !['steward', 'steward-check'].includes(row.note)) return;
-    if (dayKeyOf(row.tsMs) !== today) return;
-    if (row.costTrusted === false) return;      // 套餐制名义金额不进真实费用(与 13e/13g 同口径)
-    const value = Number(row.cost);
-    if (Number.isFinite(value)) cost += value;
-  });
-  return Math.round(cost * 1e6) / 1e6;
+// 管家自己今天花的:每种货币各算各的,回花得最多的那一种 { cost, currency }。套餐制名义金额不进真实费用(与 13e/13g 同口径)。
+function stewardDayCost() {
+  return usageTodayCost(row => row.kind === 'aux' && ['steward', 'steward-check'].includes(row.note));
 }
+const stewardMoney = today => [today.cost, today.currency].filter(part => part !== '').join(' ');
 
 // 滑动窗口:表里只留最近 24 小时的回合时间戳(hour 与 day 两个口径都从这一份数据算,不各记一套)。
 function stewardTurnsInWindow(now, windowMs) {
@@ -789,8 +779,8 @@ async function stewardCircuitCheck(config, trigger) {
   }
   const maxCost = Number(config.stewardMaxCostPerDay);
   if (Number.isFinite(maxCost) && maxCost > 0) {
-    const spent = await stewardDayCost(config);
-    if (spent >= maxCost) return { kind: 'cost_per_day', detail: `今天管家自己已经花了 ${spent},到了上限 ${maxCost}`, limit: maxCost, spent };
+    const today = await stewardDayCost();
+    if (today.cost >= maxCost) return { kind: 'cost_per_day', detail: `今天管家自己已经花了 ${stewardMoney(today)},到了上限 ${maxCost}。要它接着做,去「设置 → 用量与限额」把「管家每天最多花」调高。`, limit: maxCost, spent: today.cost };
   }
   // 无需动作的通知已被收件箱游标消费，不能当作「无进展」永久停掉后续监工。
   return null;

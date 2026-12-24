@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 195,
-    "providedSymbols": 5846,
-    "requiredSymbols": 5637,
-    "edges": 1257,
+    "providedSymbols": 5854,
+    "requiredSymbols": 5636,
+    "edges": 1258,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -210,6 +210,7 @@
         "usageParseTail",
         "usageRangeLowerMs",
         "usageSplitComplete",
+        "usageTodayCost",
         "usageTsDateMemo",
         "usageTsIsCanonical",
         "validateBootRootPreference",
@@ -4769,6 +4770,20 @@
         },
         {
           "provider": "05-claude-engine.js",
+          "symbol": "mcpLostValues",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "05-claude-engine.js",
+          "symbol": "mcpUpsertEntry",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "05-claude-engine.js",
           "symbol": "restoreExternalMcpServerSecrets",
           "kinds": [
             "call"
@@ -7034,6 +7049,7 @@
         "CLAUDE_ENDPOINT_PRESETS",
         "KEY_MASK_PREFIX",
         "MCP_ARG_REDACTED_MARK",
+        "MCP_START_FIELDS",
         "PROVIDER_MODEL_CAPS",
         "PROVIDER_PRESETS",
         "SENSITIVE_HEADER_RE",
@@ -7069,7 +7085,9 @@
         "mcpEntryIdKey",
         "mcpEntryIsRemote",
         "mcpEntryTrimmed",
+        "mcpLostValues",
         "mcpSecretValueOrCleared",
+        "mcpUpsertEntry",
         "memoryPreflightMustPropagate",
         "providerFixCompletion",
         "providerLaunchUrls",
@@ -8236,6 +8254,7 @@
         "kimiAcpAssertSession",
         "kimiAcpCanonicalExecutable",
         "kimiAcpCapabilityState",
+        "kimiAcpCardInput",
         "kimiAcpConcreteEditGuard",
         "kimiAcpContentJsonTexts",
         "kimiAcpContentText",
@@ -9227,6 +9246,7 @@
         "dirStat",
         "draftPlaybookBound",
         "draftPlaybookFromSession",
+        "draftProviderOf",
         "engineBriefFacts",
         "engineTranscriptCwd",
         "engineTranscriptKnown",
@@ -9659,6 +9679,20 @@
         {
           "provider": "02-session-store.js",
           "symbol": "updateSessionMeta",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "configForSessionEngineRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "inferSessionEngineRoute",
           "kinds": [
             "call"
           ]
@@ -10946,6 +10980,13 @@
         {
           "provider": "05-claude-engine.js",
           "symbol": "activeOpenAiProvider",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
+          "symbol": "draftProviderOf",
           "kinds": [
             "call"
           ]
@@ -22961,6 +23002,7 @@
         "subwsTrackerMethods",
         "subwsUncommitted",
         "subwsUndone",
+        "subwsUnmerged",
         "subwsUsed",
         "subwsUserWork",
         "subwsVersion",
@@ -32632,13 +32674,6 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "forEachUsageRow",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
           "symbol": "fs",
           "kinds": [
             "read"
@@ -32667,21 +32702,7 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "usageDayKey",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "usageDayKeyMemo",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "usageRangeLowerMs",
+          "symbol": "usageTodayCost",
           "kinds": [
             "call"
           ]
@@ -33340,6 +33361,7 @@
         "stewardInboxMessage",
         "stewardLastAssistantContent",
         "stewardLastAssistantFinalSegment",
+        "stewardMoney",
         "stewardPlainStates",
         "stewardPlainToolNames",
         "stewardRecoveryEvents",
@@ -33378,13 +33400,6 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "forEachUsageRow",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
           "symbol": "nowIso",
           "kinds": [
             "call"
@@ -33392,21 +33407,7 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "usageDayKey",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "usageDayKeyMemo",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "usageRangeLowerMs",
+          "symbol": "usageTodayCost",
           "kinds": [
             "call"
           ]
@@ -48616,6 +48617,8 @@
         "collectDisplayUrlRestores",
         "maskKey",
         "mcpArgsForDisplay",
+        "mcpLostValues",
+        "mcpUpsertEntry",
         "restoreExternalMcpServerSecrets",
         "sanitizeExternalMcpServer"
       ],
@@ -50358,6 +50361,15 @@
     },
     {
       "from": "06-provider-engine.js",
+      "to": "02e-session-engine-route.js",
+      "symbols": [
+        "configForSessionEngineRoute",
+        "inferSessionEngineRoute"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "06-provider-engine.js",
       "to": "03-bridge-guard.js",
       "symbols": [
         "_gitCliProbe",
@@ -50624,6 +50636,7 @@
       "from": "06d-memory-domain.js",
       "to": "06-provider-engine.js",
       "symbols": [
+        "draftProviderOf",
         "providerRawCompletion"
       ],
       "direction": "backward"
@@ -59043,12 +59056,9 @@
         "OVERLAY_ID",
         "RUYI_EVENTS",
         "crypto",
-        "forEachUsageRow",
         "fs",
         "path",
-        "usageDayKey",
-        "usageDayKeyMemo",
-        "usageRangeLowerMs"
+        "usageTodayCost"
       ],
       "direction": "backward"
     },
@@ -59310,11 +59320,8 @@
       "symbols": [
         "EventStreamHooks",
         "crypto",
-        "forEachUsageRow",
         "nowIso",
-        "usageDayKey",
-        "usageDayKeyMemo",
-        "usageRangeLowerMs"
+        "usageTodayCost"
       ],
       "direction": "backward"
     },

@@ -168,6 +168,7 @@ const REQUIRED_KEYS = [
   'turnActivity.compact.running', 'turnActivity.compact.applied',
   'turnActivity.waiting.permission', 'turnActivity.waiting.someTool', 'turnActivity.waiting.plan',
   'turnActivity.waiting.question', 'turnActivity.waiting.resource', 'turnActivity.waiting.resourceBlocked',
+  'turnActivity.waiting.budget', 'turnActivity.waiting.budgetCost', 'turnActivity.waiting.budgetTurns', 'turnActivity.waiting.slot',
   'turnActivity.orchestrating.detail',
   'turnActivity.part.toolElapsed', 'turnActivity.part.turnElapsed', 'turnActivity.part.step', 'turnActivity.part.silence',
   'turnActivity.notice.budgetWarning', 'turnActivity.notice.budgetTripped', 'turnActivity.notice.toolBudget',
