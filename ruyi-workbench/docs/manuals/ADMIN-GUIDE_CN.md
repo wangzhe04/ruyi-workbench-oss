@@ -507,7 +507,7 @@ v2.0 起 token 不再明文嵌入 HTML：浏览器在页面加载后经 `POST /a
 
 ### 3.7 零遥测 / 全离线 / clean-room
 
-无产品遥测 / 分析 / 埋点出站调用；全部日志本地化到数据目录。离线使用需配本机模型，或在断开公网时仍可达的内网模型。模型请求、搜索及其他联网工具会按配置和任务访问对应服务；内置搜索默认可用，不需要密钥，可在设置中关闭。能力矩阵在启动时和使用中发 HEAD 请求判在线 / 离线（不带内容，非遥测）：`config.capabilityProbeUrl` 为空（默认）时探测 `https://www.baidu.com`、`https://cn.bing.com` 和当前服务商 baseUrl（本机和局域网地址除外）；填了就用它代替全部这些地址。clean-room：不含 Anthropic 泄露源码、不分发官方 Claude CLI、不复制第三方插件源码；本体 Apache-2.0，前端静态库许可见根 `THIRD-PARTY-NOTICES.md`。
+无产品遥测 / 分析 / 埋点出站调用；全部日志本地化到数据目录。离线使用需配本机模型，或在断开公网时仍可达的内网模型。模型请求、搜索及其他联网工具会按配置和任务访问对应服务；内置搜索默认可用，不需要密钥，可在设置中关闭。能力矩阵在启动时和使用中发 HEAD 请求判在线 / 离线（不带内容，非遥测）：`config.capabilityProbeUrl` 为空（默认）时探测 `https://www.baidu.com`、`https://cn.bing.com` 和当前服务商 baseUrl（本机和局域网地址除外）；只配了本机或局域网的服务商、又关了联网搜索（`searchBackend.type` 为 `none`）时一个都不探测；填了就用它代替全部这些地址。clean-room：不含 Anthropic 泄露源码、不分发官方 Claude CLI、不复制第三方插件源码；本体 Apache-2.0，前端静态库许可见根 `THIRD-PARTY-NOTICES.md`。
 
 ### 3.8 Skills / 记忆 / 编排的不可信输入边界（v1.5）
 

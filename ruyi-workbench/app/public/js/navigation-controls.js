@@ -720,7 +720,7 @@ function openCapPopover(anchorOverride) {
     wrap.setAttribute('aria-label', t('capability.networkAndEngine'));
     const caps = _caps || {};
     const netLabel = (caps.network && caps.network.online === true) ? t('capability.network.online')
-      : (caps.network && caps.network.online === false) ? t('capability.network.offline') : t('capability.network.unknown');
+      : (caps.network && caps.network.online === false) ? t('capability.network.offline') : t(caps.network?.unasked ? 'capability.network.unasked' : 'capability.network.unknown');
     const netCls = (caps.network && caps.network.online === true) ? 'ok'
       : (caps.network && caps.network.online === false) ? 'bad' : 'muted';
     const item = (k, v, cls) => {

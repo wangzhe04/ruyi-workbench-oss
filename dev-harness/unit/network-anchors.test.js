@@ -6,6 +6,7 @@
 //   [N2] 公网地址(域名与公网 IP)照旧当锚点,排在固定锚点之前。
 //   [N3] capabilityProbeUrl 仍是唯一权威目标(纯内网部署声明在线状态的口子),与本机 provider 无关。
 //   [N4] 测试后门:WCW_TEST_LOCAL_PROVIDER_ANCHOR=1 让本机 provider 照旧当锚点(离线跑的 e2e 靠本机假 provider 充当「网络在线」);
+//   [N5] 只用本机 / 局域网模型、又关了联网搜索:一个地址都不访问,联网类工具照旧给。
 //        WCW_TEST_NO_NET_ANCHORS=1 + 本机 provider → 没有任何目标(online:null,真未知)。
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -18,7 +19,8 @@ process.env.RUYI_HOME = root;
 delete process.env.WCW_TEST_NO_NET_ANCHORS;
 delete process.env.WCW_TEST_LOCAL_PROVIDER_ANCHOR;
 after(() => fs.rmSync(root, { recursive: true, force: true }));
-const { networkAnchors } = require(path.resolve(__dirname, '../../ruyi-workbench/app/server.js'));
+const { loadServerInternals } = require('../lib/server-internals');
+const { networkAnchors, getCapabilities, toolRequirementsMet } = loadServerInternals(['networkAnchors', 'getCapabilities', 'toolRequirementsMet']);
 
 const FIXED = ['https://www.baidu.com', 'https://cn.bing.com'];
 const cfg = baseUrl => ({ providers: [{ id: 'p', type: 'openai-compat', baseUrl, apiKey: 'k', model: 'm' }], activeProvider: 'p' });
@@ -58,4 +60,24 @@ test('[N4] 测试后门', () => {
   } finally { delete process.env.WCW_TEST_LOCAL_PROVIDER_ANCHOR; }
   assert.deepEqual(networkAnchors(cfg('http://127.0.0.1:8000')), [], '后门关 + 没有固定锚点 + 本机 provider → 没有任何目标(online:null,真未知)');
   delete process.env.WCW_TEST_NO_NET_ANCHORS;
+});
+
+test('[N5] 只用本机 / 局域网模型、又关了联网搜索:一个地址都不访问', async () => {
+  const off = { searchBackend: { type: 'none' } }, local = { ...cfg('http://127.0.0.1:11434/v1'), ...off }, cloud = { id: 'c', type: 'openai-compat', baseUrl: 'https://api.deepseek.com', apiKey: 'k', model: 'm' };
+  assert.deepEqual(networkAnchors(local), []);
+  assert.deepEqual(networkAnchors({ ...local, providers: [...local.providers, { ...cloud, id: 'lan', baseUrl: 'http://192.168.1.20:8000' }, { id: 'empty', type: 'openai-compat', baseUrl: '' }] }), [], '几个本机、局域网的服务商');
+  // 有一样要上网的就照旧
+  assert.deepEqual(networkAnchors({ ...local, searchBackend: { type: 'builtin' } }), FIXED, '联网搜索开着');
+  assert.deepEqual(networkAnchors({ ...local, providers: [...local.providers, cloud] }), FIXED, '还配着一家云端的服务商');
+  assert.deepEqual(networkAnchors({ ...local, activeProvider: '' }), FIXED, '用的是命令行引擎(云端)');
+  assert.deepEqual(networkAnchors({ ...local, capabilityProbeUrl: 'http://intranet.health/ok' }), ['http://intranet.health/ok'], '填了探测地址就访问那一个');
+  // 真的一个请求都没有,而用得上网的工具没有因此少掉
+  const real = globalThis.fetch, asked = []; globalThis.fetch = async url => { asked.push(String(url)); return new Response(''); };
+  try {
+    const caps = await getCapabilities({ ...local, externalMcpServers: [], bridgeExternalToolsToProvider: false }, true);
+    assert.deepEqual(asked.filter(url => !/127\.0\.0\.1|localhost/.test(url)), []);
+    assert.deepEqual([caps.network.online, caps.network.unasked], [null, true]);
+    for (const name of ['web_fetch', 'http_download']) assert.equal(toolRequirementsMet(name, caps, local).met, true, name);
+    assert.equal(toolRequirementsMet('web_search', caps, local).met, false, '搜索关着');
+  } finally { globalThis.fetch = real; }
 });

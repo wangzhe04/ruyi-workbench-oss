@@ -6065,7 +6065,7 @@
   ,"settings.catalog.searchBackend.fallbackToBuiltin": "Fall back to built-in search"
   ,"settings.catalog.searchBackend.fallbackToBuiltin.hint": "If your configured search service fails, fall back to the free public built-in search. Note: queries go to the public internet."
   ,"settings.catalog.capabilityProbeUrl": "Connectivity probe URL"
-  ,"settings.catalog.capabilityProbeUrl.hint": "The address used to check network access. When empty: the current provider address (unless it is on this computer or the local network), www.baidu.com and cn.bing.com. When set: only this one; in closed networks use an intranet host."
+  ,"settings.catalog.capabilityProbeUrl.hint": "The address used to check network access. When empty: the current provider address (unless it is on this computer or the local network), www.baidu.com and cn.bing.com. With only local models and web search off, none of them is contacted. When set: only this one; in closed networks use an intranet host."
   ,"settings.catalog.includeWorkbenchMcp": "Offer Ruyi's tools to CLI engines"
   ,"settings.catalog.includeWorkbenchMcp.hint": "Lets Claude Code and Kimi Code use Ruyi's file, search and desktop tools via MCP. When off, they use only their own tools."
   ,"settings.catalog.enableMcpDropIn": "Auto-discover drop-in connectors"
@@ -7956,4 +7956,5 @@
   ,"stewardShell.acts.answerWith": "Answer: {{answer}}"
   ,"stewardShell.chat.delegated": "Approved for you: {{kinds}}"
   ,"stewardShell.chat.delegatedFor": "Approved for you: {{kinds}} · thread “{{title}}”"
+  ,"capability.network.unasked": "Not checked (only local models, web search off)"
 }

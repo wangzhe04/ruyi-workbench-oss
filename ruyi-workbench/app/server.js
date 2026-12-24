@@ -56537,7 +56537,7 @@ async function buildKimiAcpPromptParts(prompt, attachments, capabilities, contex
 // v0.8-S6 — Capability matrix (§7.2) + TOOL_REQUIRES + ERROR_CLASSES.
 // ============================================================================
 // TOOL_REQUIRES: which runtime capabilities a native tool needs before it may be offered to the model.
-// { toolName: { requires:[capKey…], reason } }. capKey ∈ 'network' (caps.network.online===true).
+// { toolName: { requires:[capKey…], reason } }. capKey ∈ 'network' (caps.network.online===true, or nobody asked: networkNotAsked).
 // buildOpenAiTools filters out any tool whose requirements are unmet AND buildProviderSystemPrompt lists it
 // under 「当前不可用」 with the reason, so a text model knows why it can't call it.
 const TOOL_REQUIRES = {
@@ -56567,7 +56567,7 @@ function toolRequirementsMet(toolName, caps, config) {
   if (!spec) return { met: true };
   const reqs = Array.isArray(spec.requires) ? spec.requires : [];
   for (const cap of reqs) {
-    if (cap === 'network') { if (caps && caps.network && caps.network.online === true) continue; return { met: false, reason: spec.reason || '当前不可用' }; }
+    if (cap === 'network') { if (caps && caps.network && (caps.network.online === true || caps.network.unasked === true)) continue; return { met: false, reason: spec.reason || '当前不可用' }; }
     // v0.9-S9: searchBackend is 'met' when config.searchBackend.type is a real backend (not 'none'). It is a
     // CONFIG fact, not a probe fact — pass config through so this check is deterministic offline too.
     // v1.1-W1a (T3): 'builtin' counts as configured (t !== 'none'); it needs no key, only the network cap
@@ -56704,10 +56704,18 @@ const NETWORK_ANCHORS = ['https://www.baidu.com', 'https://cn.bing.com'];
 // offline-simulation e2e is not rescued by a real baidu/cn.bing on the test box. Zero production effect.
 // TEST HOOK: env WCW_TEST_LOCAL_PROVIDER_ANCHOR=1 让本机/局域网 provider 照旧当锚点 —— 离线跑的 e2e 靠本机假 provider 充当
 // 「网络在线」(假 provider 就在 127.0.0.1)。默认关,生产零影响;验证新判据的件把它清掉。
+//   (3) 只用本机 / 局域网模型(每一个配了地址的服务商都是)、又关了联网搜索:一个地址都不访问。这样的用户没有让如意上网的事,
+//       不该每分钟去碰一次百度和必应。联网状态记「没有检查」(network.unasked),联网类工具照旧给模型 —— 用不用由权限档和用户决定。
+function networkNotAsked(config) {
+  if (!config || String(config.capabilityProbeUrl || '').trim() || !config.searchBackend || config.searchBackend.type !== 'none' || process.env.WCW_TEST_LOCAL_PROVIDER_ANCHOR === '1') return false;
+  const provider = activeOpenAiProvider(config);
+  return !!(provider && provider.baseUrl) && config.providers.every(one => !one || !one.baseUrl || providerBaseIsLocalOrLan(one.baseUrl));
+}
 function networkAnchors(config) {
   config = config || {};
   const cp = String(config.capabilityProbeUrl || '').trim();
   if (cp) return [cp]; // explicit override → sole target
+  if (networkNotAsked(config)) return [];
   const list = [];
   const provider = activeOpenAiProvider(config);
   if (provider && provider.baseUrl && !(providerBaseIsLocalOrLan(provider.baseUrl) && process.env.WCW_TEST_LOCAL_PROVIDER_ANCHOR !== '1')) list.push(providerBaseWithV1(provider.baseUrl));
@@ -56837,7 +56845,7 @@ async function getCapabilities(config, force) {
   const [online, desktop, local] = await Promise.all([onlineP, desktopP, partial.local]);
 
   const value = {
-    network: { online, checkedAt: nowIso() },
+    network: { online, checkedAt: nowIso(), ...(networkNotAsked(config) ? { unasked: true } : {}) },
     provider: capabilityProviderFacts(provider),
     binaries: local.binaries,
     gitCli: local.gitCli,
@@ -56955,7 +56963,7 @@ async function capabilitiesForTurn(config) {
 function provisionalCapabilities(config, partial, local) {
   const provider = activeOpenAiProvider(config);
   return {
-    network: { online: partial && partial.network !== undefined ? partial.network : null, checkedAt: nowIso() },
+    network: { online: partial && partial.network !== undefined ? partial.network : null, checkedAt: nowIso(), ...(networkNotAsked(config) ? { unasked: true } : {}) },
     provider: capabilityProviderFacts(provider),
     binaries: local ? local.binaries : { git: false, rg: false, rgSource: null, rgShell: '' },
     // gitCli 没落定:有进程级记忆(60 s)就用它,没有按「不在」—— git 工具族这一回合不给(只少不多;fail-open 只留给旧缓存缺键)。
@@ -97362,7 +97370,7 @@ async function webFetch(args = {}, opts = {}) {
   if (!got.viaProxy) {
     const online = await probeAny(networkAnchors(await readConfig().catch(() => ({}))), 2000);
     if (online === false) hint = '当前疑似离线。' + '联网后重试,或先在线抓取一次以建立缓存';
-    else markNetworkOnline(); // the probe just succeeded → refresh the cap cache
+    else if (online === true) markNetworkOnline(); // the probe just succeeded → refresh the cap cache (null = nobody was asked, or too busy to tell)
   }
   return { ok: false, error: mapped.error, failClass: got.failClass || 'other', statusCode: got.statusCode, hint };
 }
