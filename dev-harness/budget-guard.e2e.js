@@ -68,8 +68,8 @@ async function launchStack(tag, flags, fakeEnv, wbEnv) {
   const wb = cp.spawn(process.execPath, ['app/server.js', 'serve', '--port', String(WB_PORT)], { cwd: WB, env: { ...process.env, WIN_CLAUDE_WORKBENCH_HOME: EHOME, RUYI_HOME: EHOME, WCW_TEST_NO_NET_ANCHORS: '1', WCW_TEST_LOCAL_PROVIDER_ANCHOR: '0', ...(wbEnv || {}) }, windowsHide: true });
   wb.stderr.on('data', d => String(d).split(/\r?\n/).forEach(l => l.trim() && console.log('[wb!' + tag + '] ' + l.trim())));
   let h = null; for (let i = 0; i < 300 && !h; i++) { await sleep(250); h = await get(WB_PORT, '/health'); } // 117q:预算 80×250ms=20s 低于 30 号文 P1-31 建议的 300×同款间隔量级,为同批口径统一一并抬高(30 号文 P1-31)
-  // 首个回合只取已经探测完的那几格能力(联网 / git / rg),没探完就写「未知」「无」。两套服务的首个回合要逐字节比,
-  // 所以联网探测关掉(恒为未知),并等本机三项探完再开始 —— 否则慢机器上两边各取各的,E4 / E30 偶发红。
+  // 首个回合只取已经探测完的那几格能力(联网 / git / rg),没探完就写「未知」「无」。E4 / E30 拿它和后一个回合逐字节比,
+  // 所以联网探测关掉(恒为未知),并等本机三项探完再开始。
   if (h) await getJson(WB_PORT, '/api/capabilities', { 'x-wcw-token': await tokenFor(WB_PORT) });
   const readCap = n => { try { return JSON.parse(fs.readFileSync(path.join(CAP, 'req-' + String(n).padStart(3, '0') + '.json'), 'utf8')); } catch { return null; } };
   const capCount = () => { try { return fs.readdirSync(CAP).filter(f => f.startsWith('req-')).length; } catch { return 0; } };
@@ -87,6 +87,12 @@ async function launchStack(tag, flags, fakeEnv, wbEnv) {
   };
   const cleanup = async () => { kill(wb); kill(fake); await sleep(300); fs.rmSync(EHOME, { recursive: true, force: true }); };
   return { EHOME, WB_PORT, CAP, readCap, capCount, waitLog, cleanup, healthy: !!h };
+}
+// 逐字节比较的两个回合由同一台服务先后回答,中间像用户那样在设置里改开关。各起一台时,两台各自看一眼这台电脑(git / rg 在不在),
+// 忙的时候两眼看到的偶尔不同,那时红的不是开关。
+async function setSwitches(stack, flags) {
+  const saved = await postJson(stack.WB_PORT, '/api/config', flags, { 'x-wcw-token': await tokenFor(stack.WB_PORT) });
+  return saved?.body?.ok === true && Object.entries(flags).every(([key, value]) => saved.body.config?.[key] === value);
 }
 // 捕获请求里 role:'tool' 消息的文本合集。
 function toolContents(body) {
@@ -125,29 +131,23 @@ function normalizeCapText(raw) {
   // ═══ [E-13a] 预算保护基础层集成 ═══
   console.log('── [E] #13a 触顶停新增 / 零触发等价 / 任务暂停恢复 ──');
   const SEQ_READ = JSON.stringify([{ name: 'file_read', args: { path: 'package.json' } }, { name: 'file_read', args: { path: 'README.md' } }]);
-  let baseCaps = null;
-  { // A: 开关关基线 —— 两个 file_read 步骤完整跑完(3 次模型调用)。
+  { // A: 开关关基线 —— 两个 file_read 步骤完整跑完(3 次模型调用)。再在同一台服务上开开关、给大预算 → 逐字节一致,零预算事件。
     const A = await launchStack('a', {}, { FAKE_TOOL_SEQUENCE: SEQ_READ });
     ok(A.healthy, 'E0a workbench A listening on :' + A.WB_PORT);
+    const bodies = (...ns) => ns.map(n => A.readCap(n)).filter(Boolean).map(c => normalizeCapText(JSON.stringify(c)));
     try {
+      ok(await setSwitches(A, { runtimeBudgetGuardV1: false, budgetGuardTurnTokensV1: 0 }), 'E0a2 开关明确关着');
       const ev = await postStream(A.WB_PORT, { message: '读两个文件' });
       ok(A.capCount() === 3 && !!(ev.find(e => e.type === 'result') || {}).ok, 'E1 开关关基线:3 次模型调用跑完整个工具序列');
-      baseCaps = [A.readCap(1), A.readCap(2), A.readCap(3)].map(c => normalizeCapText(JSON.stringify(c)));
-      ok(baseCaps.every(Boolean), 'E2 基线三次请求体均已捕获');
+      const base = bodies(1, 2, 3);
+      ok(base.length === 3, 'E2 基线三次请求体均已捕获');
+      ok(await setSwitches(A, { runtimeBudgetGuardV1: true, budgetGuardTurnTokensV1: 10000000 }), 'E0b 同一台服务:开关已开');
+      const ev2 = await postStream(A.WB_PORT, { message: '读两个文件' });
+      ok(A.capCount() === 6 && !!(ev2.find(e => e.type === 'result') || {}).ok, 'E3 开关开+大预算:3 次调用跑完(零触发)');
+      ok(base.length === 3 && JSON.stringify(bodies(4, 5, 6)) === JSON.stringify(base), 'E4 零触发路径请求体与开关关逐字节一致');
+      ok(!ev2.some(e => e.type === 'budget_guard'), 'E5 零触发路径无 budget_guard 事件');
     } catch (e) { console.log('ERROR ' + (e && e.stack || e)); failures++; }
     finally { await A.cleanup(); }
-  }
-  { // B: 开关开+大预算 → 与基线逐字节一致,零预算事件。
-    const B = await launchStack('b', { runtimeBudgetGuardV1: true, budgetGuardTurnTokensV1: 10000000 }, { FAKE_TOOL_SEQUENCE: SEQ_READ });
-    ok(B.healthy, 'E0b workbench B listening on :' + B.WB_PORT);
-    try {
-      const ev = await postStream(B.WB_PORT, { message: '读两个文件' });
-      const caps = [B.readCap(1), B.readCap(2), B.readCap(3)].map(c => normalizeCapText(JSON.stringify(c)));
-      ok(B.capCount() === 3 && !!(ev.find(e => e.type === 'result') || {}).ok, 'E3 开关开+大预算:3 次调用跑完(零触发)');
-      ok(baseCaps && JSON.stringify(caps) === JSON.stringify(baseCaps), 'E4 零触发路径请求体与开关关逐字节一致');
-      ok(!ev.some(e => e.type === 'budget_guard'), 'E5 零触发路径无 budget_guard 事件');
-    } catch (e) { console.log('ERROR ' + (e && e.stack || e)); failures++; }
-    finally { await B.cleanup(); }
   }
   { // C: 开关开+预算 60(小于首次调用估算)→ 首发即停:0 次模型调用 + note + tripped 事件。
     const C = await launchStack('c', { runtimeBudgetGuardV1: true, budgetGuardTurnTokensV1: 60 }, {});
@@ -198,14 +198,45 @@ function normalizeCapText(raw) {
   // ═══ [E-13a-t] 长命令时间预算(真实 powershell_run)═══
   console.log('── [E] #13a-t dead-long-runner 硬终态 / shadow / 字节计数 / 零触发等价 ──');
   const WB_FAST = { WCW_TOOL_HEARTBEAT_MS: '300' };
-  let t0Caps = null;
-  { // T0: 全关基线(快命令)。
+  { // T0: 全关基线(快命令);再在同一台服务上开主动档+高阈值(零触发)→ 逐字节一致。
     const T0 = await launchStack('t0', {}, { FAKE_TOOL_SEQUENCE: JSON.stringify([{ name: 'powershell_run', args: { command: 'Write-Output hi' } }]) }, WB_FAST);
     ok(T0.healthy, 'E0e workbench T0 listening on :' + T0.WB_PORT);
+    const bodies = (...ns) => ns.map(n => T0.readCap(n)).filter(Boolean).map(c => normalizeCapText(JSON.stringify(c)));
     try {
+      ok(await setSwitches(T0, { runtimeToolTimeBudgetV1: false, toolTimeBudgetWarnMsV1: 30000, toolTimeBudgetHardMsV1: 60000 }), 'E0e2 开关明确关着');
       const ev = await postStream(T0.WB_PORT, { message: '跑个快命令' });
       ok(T0.capCount() === 2 && !!(ev.find(e => e.type === 'result') || {}).ok, 'E17 基线:快命令 2 次调用完成');
-      t0Caps = [T0.readCap(1), T0.readCap(2)].map(c => normalizeCapText(JSON.stringify(c)));
+      const base = bodies(1, 2);
+      ok(await setSwitches(T0, { runtimeToolTimeBudgetV1: true }), 'E0h 同一台服务:主动档已开');
+      const ev2 = await postStream(T0.WB_PORT, { message: '跑个快命令' });
+      ok(T0.capCount() === 4 && !!(ev2.find(e => e.type === 'result') || {}).ok, 'E29 主动档零触发:快命令正常完成');
+      ok(base.length === 2 && JSON.stringify(bodies(3, 4)) === JSON.stringify(base), 'E30 零触发路径请求体与全关基线逐字节一致(elapsedMs 墙钟已归一化)');
+      const logs = await T0.waitLog(l => l.kind === 'tool_time_budget' || l.kind === 'tool_byte_budget_shadow', 1500);
+      if (logs.length !== 0) {
+        // E31-only diagnostic: emit timing and a strict event-field whitelist, never raw tool output.
+        const cap2 = T0.readCap(4);
+        const toolElapsedMs = [];
+        for (const message of Array.isArray(cap2 && cap2.messages) ? cap2.messages : []) {
+          if (!message || message.role !== 'tool') continue;
+          let result = message.content;
+          if (typeof result === 'string') { try { result = JSON.parse(result); } catch { result = null; } }
+          if (result && typeof result === 'object' && Number.isFinite(result.elapsedMs)) toolElapsedMs.push(result.elapsedMs);
+        }
+        const allowedKinds = new Set(['tool_time_budget', 'tool_byte_budget_shadow']);
+        const allowedModes = new Set(['enforce', 'shadow']);
+        const allowedStates = new Set(['soft_warning', 'hard_kill', 'would_soft_warning', 'would_hard_kill']);
+        const safeEvents = logs.filter(l => l && allowedKinds.has(l.kind)).map(l => ({
+          kind: l.kind,
+          ...(allowedModes.has(l.mode) ? { mode: l.mode } : {}),
+          ...(allowedStates.has(l.state) ? { state: l.state } : {}),
+          ...(['warnMs', 'deadlineMs', 'elapsedMs'].reduce((out, key) => {
+            if (Number.isFinite(l[key])) out[key] = l[key];
+            return out;
+          }, {})),
+        }));
+        console.error('[E31 diagnostic] ' + JSON.stringify({ toolResultElapsedMs: [...new Set(toolElapsedMs)], budgetEvents: safeEvents }));
+      }
+      ok(logs.length === 0, 'E31 零触发路径零预算日志(无误报)');
     } catch (e) { console.log('ERROR ' + (e && e.stack || e)); failures++; }
     finally { await T0.cleanup(); }
   }
@@ -248,43 +279,6 @@ function normalizeCapText(raw) {
       ok(bb.length === 1 && bb[0].thresholdBytes === 10, 'E28 字节轴只计数:超阈值完成调用落一条计数事件(不改写结果)');
     } catch (e) { console.log('ERROR ' + (e && e.stack || e)); failures++; }
     finally { await T2.cleanup(); }
-  }
-  { // T3: 主动档+高阈值(零触发)→ 与全关基线逐字节一致。
-    const T3 = await launchStack('t3', { runtimeToolTimeBudgetV1: true, toolTimeBudgetWarnMsV1: 1000, toolTimeBudgetHardMsV1: 60000 }, { FAKE_TOOL_SEQUENCE: JSON.stringify([{ name: 'powershell_run', args: { command: 'Write-Output hi' } }]) }, WB_FAST);
-    ok(T3.healthy, 'E0h workbench T3 listening on :' + T3.WB_PORT);
-    try {
-      const ev = await postStream(T3.WB_PORT, { message: '跑个快命令' });
-      const caps = [T3.readCap(1), T3.readCap(2)].map(c => normalizeCapText(JSON.stringify(c)));
-      ok(T3.capCount() === 2 && !!(ev.find(e => e.type === 'result') || {}).ok, 'E29 主动档零触发:快命令正常完成');
-      ok(t0Caps && JSON.stringify(caps) === JSON.stringify(t0Caps), 'E30 零触发路径请求体与全关基线逐字节一致(elapsedMs 墙钟已归一化)');
-      const logs = await T3.waitLog(l => l.kind === 'tool_time_budget' || l.kind === 'tool_byte_budget_shadow', 1500);
-      if (logs.length !== 0) {
-        // E31-only diagnostic: emit timing and a strict event-field whitelist, never raw tool output.
-        const cap2 = T3.readCap(2);
-        const toolElapsedMs = [];
-        for (const message of Array.isArray(cap2 && cap2.messages) ? cap2.messages : []) {
-          if (!message || message.role !== 'tool') continue;
-          let result = message.content;
-          if (typeof result === 'string') { try { result = JSON.parse(result); } catch { result = null; } }
-          if (result && typeof result === 'object' && Number.isFinite(result.elapsedMs)) toolElapsedMs.push(result.elapsedMs);
-        }
-        const allowedKinds = new Set(['tool_time_budget', 'tool_byte_budget_shadow']);
-        const allowedModes = new Set(['enforce', 'shadow']);
-        const allowedStates = new Set(['soft_warning', 'hard_kill', 'would_soft_warning', 'would_hard_kill']);
-        const safeEvents = logs.filter(l => l && allowedKinds.has(l.kind)).map(l => ({
-          kind: l.kind,
-          ...(allowedModes.has(l.mode) ? { mode: l.mode } : {}),
-          ...(allowedStates.has(l.state) ? { state: l.state } : {}),
-          ...(['warnMs', 'deadlineMs', 'elapsedMs'].reduce((out, key) => {
-            if (Number.isFinite(l[key])) out[key] = l[key];
-            return out;
-          }, {})),
-        }));
-        console.error('[E31 diagnostic] ' + JSON.stringify({ toolResultElapsedMs: [...new Set(toolElapsedMs)], budgetEvents: safeEvents }));
-      }
-      ok(logs.length === 0, 'E31 零触发路径零预算日志(无误报)');
-    } catch (e) { console.log('ERROR ' + (e && e.stack || e)); failures++; }
-    finally { await T3.cleanup(); }
   }
 
   console.log(failures === 0 ? '\nBUDGET-GUARD E2E: ALL PASS' : '\nBUDGET-GUARD E2E: ' + failures + ' FAILURES');
