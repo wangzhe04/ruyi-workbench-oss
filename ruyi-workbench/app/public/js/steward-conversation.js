@@ -1880,7 +1880,7 @@ export function createStewardConversation({
       // 133e：附件（/api/upload 的记录）随这句话一起走，服务端交给管家回合（与工作台 /api/chat/stream 的 attachments 同一条管线）。
       const atts = (opts && Array.isArray(opts.attachments) && opts.attachments.length) ? opts.attachments : null;
       const res = await fetch('/api/steward/message', {
-        signal: controller.signal, method: 'POST', headers: authHeaders(), body: JSON.stringify({ message, ...(atts ? { attachments: atts } : {}) }),
+        signal: controller.signal, method: 'POST', headers: authHeaders(), body: JSON.stringify({ message, ...(atts ? { attachments: atts } : {}), ...(opts && opts.startNew ? { startNew: opts.startNew } : {}) }),
       });
       if (!res.ok || !res.body) throw new Error(await res.text());
       const takeLine = line => {
@@ -2160,8 +2160,8 @@ export function createStewardConversation({
   let giveBack = () => {};   // 没递给任何人的话放回输入框（那一侧的 giveBack）
   function setGiveBackHandler(handler) { if (typeof handler === 'function') giveBack = handler; }
   function forgetHandOff(attempt) { try { handoffRecovery.remove(attempt.attemptId); } catch { /* A retained row can still be checked, never automatically replayed. */ } }
-  function prepareHandOff({ sessionId, title, message, attachments, deliverySource }) {
-    const attempt = { attemptId: handOffAttemptId(), sessionId: String(sessionId || ''), title, text: String(message || '').trim(), attachments: (attachments || []).map(file => ({ ...file })), deliverySource, createdAt: Date.now() };
+  function prepareHandOff({ sessionId, title, message, attachments, deliverySource, asked = [] }) {
+    const attempt = { attemptId: handOffAttemptId(), sessionId: String(sessionId || ''), title, text: String(message || '').trim(), attachments: (attachments || []).map(file => ({ ...file })), deliverySource, asked, createdAt: Date.now() };
     try { handoffRecovery.put(attempt); return attempt; }
     catch { return { error: t('stewardShell.chat.handOffCacheFailed') }; }
   }
@@ -2243,7 +2243,7 @@ export function createStewardConversation({
         handoffRecovery.put(attempt); // Persist the server window before the first executable request.
       }
       response = await api('/api/steward/act', { method: 'POST', body: JSON.stringify({
-        act: { kind: 'tool', tool: 'steward_thread_continue', args: { sessionId: sid, message: attempt.text, ...(attempt.attachments.length ? { attachments: attempt.attachments } : {}), ...(attempt.deliverySource ? { deliverySource: attempt.deliverySource } : {}) } },
+        act: { kind: 'tool', tool: 'steward_thread_continue', typed: true, asked: attempt.asked || [], args: { sessionId: sid, message: attempt.text, ...(attempt.attachments.length ? { attachments: attempt.attachments } : {}), ...(attempt.deliverySource ? { deliverySource: attempt.deliverySource } : {}) } },
         attemptId: attempt.attemptId, attemptWindow: attempt.window }) });
     } catch (error) {
       // HTTP 给了明确回应时不是「未知」：4xx 是服务端明确拒绝（这一发没有执行），照旧显示真实错误；
@@ -2261,8 +2261,12 @@ export function createStewardConversation({
     }
     const result = response && response.result;
     if (result && result.ok === false) {
-      const known = stewardActErrorMessage(result, t);   // 带上「在等什么」;修前直接 t(key),用户看到的是 {{wait}} 这个占位符
+      // 它正等着回答，而那道题这一页还没摆出来过：话没有递，也没有丢。看过之后再发同一句，就算是回答。
+      const waits = stewardErrorCode(result.error) === 'thread.waits_answer';
+      if (waits) attempt.asked = [...(attempt.asked || []), String(result.questionId || '')];
+      const known = waits ? apiErrorSentence({ code: 'thread.waits_answer' }, t) : stewardActErrorMessage(result, t);   // 带上「在等什么」;修前直接 t(key),用户看到的是 {{wait}} 这个占位符
       attempt.failure = known || stewardResultReason(result, t); try { handoffRecovery.put(attempt); } catch { /* Keep the earlier recovery record. */ }
+      if (waits && !options.silentPending) { const kept = pending(attempt.failure); kept.actsRow?.append(launchLink(sid)); toEnd(); return { ...kept, waits }; }
       if ((attempt.attachments.length || attempt.deliverySource) && !options.silentPending) return pending(attempt.failure);
       reportFailure(known || t('stewardShell.chat.errGeneric', { error: stewardResultReason(result, t) }));
       return null;

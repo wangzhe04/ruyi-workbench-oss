@@ -560,7 +560,7 @@ const ok = (condition, label) => {
   // I1 ② 每句话都到管家；I2 ⑥ 连发不再被吞；I3 ① 线程的提问要有问答框；I4 ①⑥ 递话单口不再猜通道。
   {
     ok(!composer.includes('preroute') && !conversation.includes('routeHint'), '普通消息没有话题预判');
-    ok(conversation.includes('JSON.stringify({ message, ...(atts ? { attachments: atts } : {}) })'), '消息与附件独立');
+    ok(conversation.includes('JSON.stringify({ message, ...(atts ? { attachments: atts } : {}), ...(opts && opts.startNew ? { startNew: opts.startNew } : {}) })'), '消息、附件与「另起一件」各是各的');
 
     ok(convMod.STEWARD_SEND_QUEUE_MAX === 5
       && /if \(sendQueue\.length >= STEWARD_SEND_QUEUE_MAX\)/.test(conversation)

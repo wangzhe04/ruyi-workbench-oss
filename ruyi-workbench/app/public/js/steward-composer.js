@@ -15,6 +15,7 @@ import { autoGrow, fmtBytes } from './util.js';   // 133e：输入框随内容�
 // 本文件「恰好一处 setTimeout、零 setInterval」的纪律（I3/I4）因此一个字不用动。
 import { createComposerVoice, composerSent } from './composer-voice.js';
 import { privacyFailure, privacyVoiceFailure } from './privacy-failure.js';
+import { questions } from './thread-say.js';   // 这一页摆出过哪几道题：没看过的题，打的字不当它的回答
 // 151 阶段 1E：管家壳输入框接工作数据维护闸门（与工作台 #promptInput 同一个闸门）。
 import { setComposerDisabled, maintenanceBlocked } from './work-data-maintenance-gate.js';
 
@@ -95,6 +96,8 @@ export function createStewardComposer({
   let picked = null;             // { sessionId, title } —— 用户手选的目标
   let targetGeneration = 0;     // 显式换目标后，上一句的迟到回执不能清掉下一份草稿的目标。
   let newTarget = false;       // 只有用户明选的新建目标才保持到发送/取消。
+  let newMission = '';         // 「＋ 线程」按在哪个任务上；「另起一件」是空的
+  let begunAt = 0;             // 框里这句话什么时候动的笔（thread-say.js questions.shown）
   const voice = createComposerVoice({ state, t, privacyFailure, privacyVoiceFailure, id: 'stewardComposerVoice', input: () => byId('stewardComposerInput'), anchor: () => byId('stewardComposerSend') });
 
   function currentTarget() {
@@ -281,6 +284,7 @@ export function createStewardComposer({
     if (pendingUploads) { renderTray(true); return; }
     if (attachments.length > STEWARD_ATTACH_MAX) { note(t('stewardShell.compose.attachMax', { n: STEWARD_ATTACH_MAX })); return; }   // 回来的附件加在一起可能超过
     const target = currentTarget();
+    const startNew = newTarget && !target ? { missionId: newMission } : null;
     const submittedGeneration = targetGeneration;
     // 受保护图片必须在接收线程内准备，管家的接收目标尚未绑定。保留原话和附件，允许移除图片后继续。
     if ((state?.config?.privacyModeV1 || 'off') !== 'off' && attachments.some(isProtectedImage)) {
@@ -293,19 +297,21 @@ export function createStewardComposer({
       note(t('stewardShell.chat.queueFull'));
       return;
     }
-    const prepared = target && conversation.prepareHandOff?.({ sessionId: target.sessionId, title: target.title, message: text, attachments: attachments.slice(), deliverySource: target.deliverySource });
+    const prepared = target && conversation.prepareHandOff?.({ sessionId: target.sessionId, title: target.title, message: text, attachments: attachments.slice(), deliverySource: target.deliverySource, asked: questions.shown(target.sessionId, begunAt) });
     if (prepared?.error) { note(prepared.error); return; }
     const files = attachments.splice(0, attachments.length);   // 133e：这一句带走托盘里全部附件，托盘随即清空
     note('');
     renderTray();
     composerSent(input, text);                                 // 59 号文 §6：麦克风拿这次机器写的几句与发出去的字去学改字
-    input.value = '';
+    input.value = ''; begunAt = 0;
     input.style.height = '';                                   // 133e：发完收回一行高
     input.placeholder = t('stewardShell.compose.placeholder');
+    if (startNew) { newTarget = false; routeKind = 'steward'; renderChip(); }   // 只管这一句：管家回话的这会儿写的下一句不再另起
     closePicker();
     try {
-      if (target) await conversation.handOff({ sessionId: target.sessionId, title: target.title, message: text, attachments: files, prepared, ...(target.deliverySource ? { deliverySource: { ...target.deliverySource } } : {}) });
-      else await conversation.sendToSteward(text, files.length ? { attachments: files } : {});
+      if (target) await conversation.handOff({ sessionId: target.sessionId, title: target.title, message: text, attachments: files, prepared, ...(target.deliverySource ? { deliverySource: { ...target.deliverySource } } : {}) })
+        .then(said => { if (said && said.waits) questions.look(); });   // 它在等的那道题，这一页可能还没摆出来
+      else await conversation.sendToSteward(text, files.length || startNew ? { ...(files.length ? { attachments: files } : {}), ...(startNew ? { startNew } : {}) } : {});
     } finally {
       // 手选只管这一次发送，之后自动回到「→ 如意」（§8.12 第 4 条）。
       // 等回执期间手选了别的目标,那是下一份草稿,迟到响应不能把它清掉。
@@ -555,6 +561,7 @@ export function createStewardComposer({
     setComposerDisabled(input, false);   // 151 阶段 1E：维护闸门关着时只记下意愿，不提前放开
     input.placeholder = t('stewardShell.compose.placeholder');
     input.addEventListener('input', () => {
+      begunAt = String(input.value || '').trim() ? begunAt || Date.now() : 0;
       autoGrow(input);                                        // 133e：多打几行就长高（上限在 CSS max-height），不再只见一行
       if (picked || creatingNew()) return;
       const value = String(input.value || '');
@@ -618,6 +625,7 @@ export function createStewardComposer({
       }
       closePicker(); targetGeneration += 1;
       newTarget = true;
+      newMission = String(missionId || '');
       picked = null;
       // 117l-B2 ②：看板空态那枚「＋ 线程」没有事项可挂（一条线程都还没有），派来的 missionId 是空串。
       // 这种时候 chip 说「在事项下新开」是句假话 —— 没有那个「事项」。空 id 一律落到「另起一件」。

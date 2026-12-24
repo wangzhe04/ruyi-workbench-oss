@@ -170,6 +170,44 @@ test('after the ten seconds taking it back asks first, because an answer may be 
   assert.equal(page.input.value, 'shorten paragraph 2');
 });
 
+test('typed words say which questions the page showed; refused ones stay and say why', async () => {
+  const { questions } = await load('thread-say.js');
+  const shown = questions.shown;
+  let looked = 0;
+  questions.shown = id => (id === 'sess_T' ? ['q_seen'] : []);
+  questions.look = () => { looked++; };
+  try {
+    const sent = [];
+    page.act = body => { sent.push(body.act); return { ok: true, kind: 'tool', executed: false, result: { ok: false, error: 'thread.waits_answer', message: 'x', channel: 'answer', questionId: 'q_new' } }; };
+    await pick('Weekly'); await say('fine, go on');
+    assert.equal(sent[0].typed, true);
+    assert.deepEqual(sent[0].asked, ['q_seen']);
+    const row = page.feed.lastElementChild;
+    assert.ok(row.textContent.includes(t('error.code.threadWaitsAnswer')), row.textContent);
+    assert.ok(!row.textContent.includes(t('stewardShell.chat.handedOff', { title: 'Weekly' })));
+    assert.equal(looked, 1, 'the question is brought onto the page');
+    page.press(t('stewardShell.chat.openThread'), row);
+    assert.deepEqual(page.opened, ['sess_T']);
+    page.press(t('stewardShell.chat.handOffRetry'), row); await tick();
+    assert.deepEqual(sent[1].asked, ['q_seen', 'q_new'], 'now he knows of the question: the same words may answer it');
+    page.press(t('stewardShell.chat.handOffRestore'), row);
+    assert.equal(page.input.value, 'fine, go on');
+  } finally { questions.shown = shown; }
+});
+
+test('"+ Thread" and "New topic" reach the steward with the sentence', async () => {
+  page.composer.markNewInMission('mission_42');
+  await say('also check the prices');
+  assert.deepEqual(page.posts[0], { message: 'also check the prices', startNew: { missionId: 'mission_42' } });
+  page.streams[0].reply(); await tick();
+  await say('and a plain one');
+  assert.deepEqual(page.posts[1], { message: 'and a plain one' }, 'only for the one sentence');
+  page.streams[1].reply(); await tick();
+  page.composer.markNewInMission('');
+  await say('something else');
+  assert.deepEqual(page.posts[2], { message: 'something else', startNew: { missionId: '' } });
+});
+
 test('when the steward speaks first, its suggestion comes with the button and the reason', async () => {
   page.history.push(stored('2026-12-24T01:00:00.000Z', { acts: [OPEN, AUTO, { kind: 'dismiss', label: 'Not now' }], trigger: { kind: 'inbox' } }));
   await page.conversation.appendSince('');

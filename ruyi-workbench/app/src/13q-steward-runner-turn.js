@@ -74,6 +74,7 @@ async function runStewardTurn(input) {
   // 等在后面的那一句话不仅等到回合跑完,还等到 stewardStampReply 把结构化结果盖完章。
   const controller = typeof AbortController === 'function' ? new AbortController() : null;
   const entry = { kind: trigger, controller, cancelled: '', events, promise: null,
+    ...(trigger === 'user' && opts.startNew ? { startNew: opts.startNew } : {}),   // 这一句之前按了「＋ 线程」或「另起一件」:13o 写进本回合的提示词
     ...(trigger === 'external' ? { externalActor: opts.externalActor, externalSource } : {}) };
   let finishEntry = () => {};
   entry.promise = new Promise(resolve => { finishEntry = () => resolve(); });
@@ -1159,6 +1160,7 @@ function kimiChoiceByWords(message, [only, ...more]) {
 // asked        = 说这句话的时候,页面上摆着这条线程的哪几道题(编号)。不在里面的那道题他没有看见,这句话就不是它的回答 —— 「好,继续」
 //                会答应一件他没读过的事。按钮替他说的话(重试、接着做)不带编号,从来不是回答。
 //                Kimi Code 的计划与提问只认「选了哪一项、填了什么」,整句话它读不到(kimiChoiceByWords)。
+// typedAsked   = 同一份清单,来自管家输入框里亲手打给线程的话(3.2.1)。没给 = 不是打的字(管家自己的按钮先把题摆给他看过)。
 // gone()       = 等的这一会儿里,说话的那个页面已经不在了(或他按了停止):什么都不递,话还在他的框里。
 // launch 由调用方传进来(13g 的 stewardLaunchTurn 带着它自己的决策日志锚点与 requestMeta),
 // 本函数不替它决定「新回合该带什么」—— 那是 13g 的既有语义,一个字都不动。
@@ -1188,7 +1190,8 @@ async function stewardRelayDeliver(input) {
   const rows = !decided.onCard ? [] : o.person ? kimiChoiceByWords(message, decided.questions) : null;
   if (!rows) return o.person ? stewardFail('thread.choose_on_card', '它在等你在卡片上作答,光打字它收不到,这句话没有发出去。', { channel: 'answer', questionId: decided.questionId })
     : stewardFail('choose_by_option', '它在等一个选项或一张填好的表,整句话它收不到,没有递过去。用 steward_decide 按选项编号回答,或请用户在卡片上答。', { channel: 'answer', sessionId: sid, questionId: decided.questionId });
-  if (o.person && decided.channel === 'answer' && !(Array.isArray(o.asked) && o.asked.includes(decided.questionId))) return stewardFail('thread.waits_answer', '它在等你回答一个问题,这句话没有发出去。先看一眼它问的是什么,再回答。', { channel: 'answer', questionId: decided.questionId });
+  const seen = o.person ? (Array.isArray(o.asked) ? o.asked : []) : o.typedAsked;
+  if (seen && decided.channel === 'answer' && !seen.includes(decided.questionId)) return stewardFail('thread.waits_answer', '它在等你回答一个问题,这句话没有发出去。先看一眼它问的是什么,再回答。', { channel: 'answer', questionId: decided.questionId });
 
   if (files.length && decided.channel !== 'turn' && !(o.person && decided.channel !== 'answer')) {
     return stewardFail('attachment_channel_unsupported', '这条任务正在执行、排队或等你处理待决,附件还没递进去;请等它空闲后重试,或在线程里处理当前事项', { channel: decided.channel, sessionId: sid });
@@ -1372,7 +1375,9 @@ async function stewardRunActOnce(act, config) {
   // 116-3 P0-2:trigger:'user' —— 用户就站在这个按钮前面,线程族的「无人值守」闸门不适用。
   // 它与 userPressed 是两件不同的事:trigger 说的是「用户在不在场」,userPressed 说的是
   // 「这一次操作是不是用户亲手按的」。
-  const result = await StewardHooks[hookKey](args, { session: ensured.session, sessionId: ensured.session.id, config, trigger: 'user', userPressed: true, ...(actTaint.length ? { actTaint } : {}) });
+  // raw.typed:这不是管家给的按钮,是用户在输入框里选了线程、亲手打的一句话;asked 是那一刻页面上摆着的题。
+  const typedAsked = raw.typed === true ? (Array.isArray(raw.asked) ? raw.asked.slice(0, 50).map(String) : []) : null;
+  const result = await StewardHooks[hookKey](args, { session: ensured.session, sessionId: ensured.session.id, config, trigger: 'user', userPressed: true, ...(typedAsked ? { typedAsked } : {}), ...(actTaint.length ? { actTaint } : {}) });
   // 按钮【被执行了】就是 ok:true —— 工具自己的稳定信封(propose_required / not_found / version_conflict …)
   // 原样放在 result 里交给界面去说人话。只有 act 本身不合法(未知 kind、非管家工具、开关关)才是 4xx:
   // 把「工具说不行」翻译成 HTTP 错误会让前端分不清「按钮坏了」和「这件事不该这么做」。
