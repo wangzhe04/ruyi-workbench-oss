@@ -1790,10 +1790,16 @@ class McpStdioClient {
   }
 }
 
-// The words for a service whose message address is not its own.
-function mcpSseAddressError(to, own) {
+// The address a service of the older kind names for the messages. Every message carries the keys of the connector, so it goes only to the
+// connector's own address: the same scheme, host and port. The names of this computer count as one host (a service often names localhost
+// or the address it listens on, 0.0.0.0); the messages then go to the host that the user entered.
+const MCP_THIS_COMPUTER = /^(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\])$/;
+function mcpSseMessageAddress(raw, own) {
+  let to = null; try { to = new URL(raw.trim(), own); } catch { /* not an address */ }
   const said = to && to.host ? `${to.protocol}//${to.host}`.slice(0, 100) : '-';
-  return new Error(`mcp sse: 服务给出的消息地址不是它自己的地址,没有向那里发送;它在代理后面时,代理要转交正确的协议和主机 / the message address on another origin was not used; behind a proxy, the proxy must pass on the right scheme and host (${said}, ${own.origin})`);
+  if (to && MCP_THIS_COMPUTER.test(to.hostname) && MCP_THIS_COMPUTER.test(own.hostname)) to.hostname = own.hostname;
+  if (to && to.protocol === own.protocol && to.host === own.host) return to.toString();
+  throw new Error(`mcp sse: 服务让消息发到 ${said},连接器的地址却是 ${own.origin},所以没有发送。两边的协议、主机和端口要一致:把连接器的地址改成服务报出的那个,或者让服务(或它前面的代理)报出你填的那个 / the service wants the messages at ${said}, on another origin than the connector (${own.origin}), so nothing was sent. Scheme, host and port must be the same: enter the connector with the address that the service names, or let the service, or the proxy in front of it, name the address you entered`);
 }
 
 // ===================================================================================================
@@ -2051,11 +2057,8 @@ class McpHttpClient {
           const name = evtName;
           evtName = 'message'; evtData = [];
           if (name === 'endpoint' && !opened) {
-            // Every message carries the keys of the connector, so it goes only to the connector's own address.
-            let to = null; try { to = new URL(raw.trim(), u); } catch { /* not an address */ }
-            if (!to || to.protocol !== u.protocol || to.host !== u.host) return drop(mcpSseAddressError(to, u));
+            this._ssePostUrl = mcpSseMessageAddress(raw, u);   // throws for a foreign address: ends this connector
             opened = true; clearTimeout(openTimer);
-            this._ssePostUrl = to.toString();
             resolve();
             return;
           }
@@ -2084,9 +2087,10 @@ class McpHttpClient {
             const line = this._sseBuf.slice(0, nl).replace(/\r$/, '');
             this._sseBuf = this._sseBuf.slice(nl + 1);
             if (line === '') { dispatch(); continue; }
+            evtSize += line.length + 1;   // every line: a kept line of data holds the whole piece it came in
             if (line.startsWith(':')) continue; // heartbeat/comment
             const em = line.match(/^event:\s?(.*)$/); if (em) { evtName = em[1].trim() || 'message'; continue; }
-            const dm = line.match(/^data:\s?(.*)$/); if (dm) { evtData.push(dm[1]); evtSize += dm[1].length + 1; continue; }
+            const dm = line.match(/^data:\s?(.*)$/); if (dm) { evtData.push(dm[1]); continue; }
           }
           if (this._sseBuf.length + evtSize > this._lineMax) throw new Error('mcp sse: 单条事件超过上限 / one event is larger than the limit');
         };

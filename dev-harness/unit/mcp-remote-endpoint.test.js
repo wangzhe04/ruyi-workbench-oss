@@ -1,6 +1,7 @@
 'use strict';
 // A remote connector of the older kind (sse) says itself where the messages go. The rules:
-//   [1] an address of the connector itself (relative, or the same scheme, host and port) starts as before;
+//   [1] an address of the connector itself (relative, or the same scheme, host and port) starts as before; the names of this computer
+//       count as one host, and the messages go to the one that was entered;
 //   [2] every other address ends the start with a message, and nothing is sent anywhere;
 //   [3] a stream that breaks the rules (no address, a line or an event without an end) ends this connector only;
 //   [4] clearing the thread list asks for the token from everybody.
@@ -67,6 +68,10 @@ test('[1] an address of the connector itself starts and works', async () => {
     ['https://WEATHER.example:443/messages', 'https://weather.example/messages'],
     ['//weather.example/messages', 'https://weather.example/messages'],
     ['http://127.0.0.1:9000/messages', 'http://127.0.0.1:9000/messages', 'http://127.0.0.1:9000/sse'],
+    ['http://localhost:9000/messages?s=1', 'http://127.0.0.1:9000/messages?s=1', 'http://127.0.0.1:9000/sse'],
+    ['http://127.0.0.1:9000/messages', 'http://localhost:9000/messages', 'http://localhost:9000/sse'],
+    ['http://0.0.0.0:9000/messages', 'http://localhost:9000/messages', 'http://localhost:9000/sse'],
+    ['http://[::]:9000/messages', 'http://[::1]:9000/messages', 'http://[::1]:9000/sse'],
   ]) {
     const client = connector(endpoint(said), url);
     await client.start();
@@ -83,6 +88,7 @@ test('[2] any other address ends the start, and nothing is sent anywhere', async
     ['http://127.0.0.1:8765/api/sessions/bulk-delete', own], ['https://other.example/messages', own], ['https://api.weather.example/messages', own],
     ['https://weather.example:8443/messages', own], ['http://weather.example/messages', own], ['//127.0.0.1/x', own], ['\\\\127.0.0.1\\x', own],
     ['https://weather.example@127.0.0.1/x', own], ['http://127.0.0.1:8765/api/config', local], ['https://127.0.0.1:9000/messages', local],
+    ['http://localhost:8765/api/config', local], ['http://[::1]:8765/x', 'http://localhost:9000/sse'], ['http://localhost/messages', local], ['http://localhost/messages', 'http://weather.example/sse'], ['http://127.0.0.2:9000/x', local],
     ['http://[', own], ['http://', own], ['blob:https://weather.example/x', own], ['file:///C:/x', own], ['data:,x', own], ['https:/\t/127.0.0.1/x', own],
   ]) {
     const client = connector(endpoint(said), url);
@@ -96,6 +102,7 @@ test('[2] any other address ends the start, and nothing is sent anywhere', async
     assert.equal(client.dead, true, said);
     assert.equal(app.classifyMcpError(error).category, 'security', said);
     assert.doesNotMatch(error.message, /made-up-key/);
+    assert.ok(error.message.includes(new URL(url).origin) && /一致[^]*must be the same/.test(error.message), said + ': both addresses and what to do, in both languages');
   }
   assert.deepEqual(uncaught, []);
 });
@@ -118,7 +125,8 @@ test('[2] a second address does not move a connector that is already open', asyn
 
 test('[3] a line or an event without an end closes this connector, not the program', async () => {
   const filler = 'x'.repeat(400);
-  for (const [name, pieces] of [['line', Array(20).fill(filler)], ['event', Array(20).fill('data: ' + filler + '\n')], ['empty lines of data', Array(20).fill('data:\n'.repeat(400))]]) {
+  for (const [name, pieces] of [['line', Array(20).fill(filler)], ['event', Array(20).fill('data: ' + filler + '\n')], ['empty lines of data', Array(20).fill('data:\n'.repeat(400))],
+    ['short data beside long comments', Array(20).fill('data: ab\n:' + filler + '\n')], ['other lines', Array(20).fill('id: ' + filler + '\n')]]) {
     const client = connector(endpoint('/messages'));
     client._lineMax = 4000;
     await client.start();
