@@ -340,6 +340,12 @@ export function chatProviders(config) {
   const providers = config && Array.isArray(config.providers) ? config.providers : [];
   return providers.filter(p => p && !isSpeechOnlyProvider(p));
 }
+// 服务商清单只能整张送回去，而本页手里那份可能是旧的：别的窗口刚加的一家会连同密钥一起被抹掉。
+// 所以送之前读一次最新的清单，在它上面改；读不到才用手里的（held）。
+export async function latestProviders(api, held) {
+  try { const fresh = await api('/api/status'); if (Array.isArray(fresh?.config?.providers)) return fresh.config.providers; } catch { /* 用手里的 */ }
+  return Array.isArray(held) ? held : [];
+}
 
 // U14 走查：Provider/Claude 端点预设的 label 是后端 05-claude-engine.js 里的字面量（不过 i18n
 // 管线），其中几条带中文描述（"自定义 (OpenAI 兼容 / 内网自建)"／本机模型这几处）
