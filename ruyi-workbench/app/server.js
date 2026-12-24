@@ -17266,22 +17266,40 @@ const sessionHeadIsWorkDataError = error => String((error && error.code) || '').
 // ── 3.3:一个密文文件只挡住它自己 ─────────────────────────────────────────────────────────
 // 加密撤下之后数据是明文的,里面仍可能有个别密文文件(关掉加密时没转到的、从旧备份拷回来的)。单独打开那一条照旧拒绝;
 // 列出一整批的地方跳过它,往日志里说一次(哪里、几个、叫什么),不让一个文件挡住其余几百条。
-//   · 只认 work_data_<层>.…。work_data.maintenance_busy 这类说的是程序此刻不收活,不是哪个文件的事,照旧往外抛。
+//   · 只认 work_data_<层>.…。work_data.maintenance_busy 这类说的是程序此刻不收活,不是哪个文件的事,照旧往外抛;
+//     「读的时候文件正在变」(source_changed、write_pending)明文文件也会遇到,同样照旧往外抛。
 //   · 数据本身还开着加密时(片 8 之前还有),读不开就是缺钥、全部打不开:空列表会被当成「都没了」,照旧整个拒绝。
+//   · 设置丢了或坏了时 readConfig 不抛错,给的是「没开加密」的默认值,那是不知道,不是没开:照旧拒绝。
+//     .work-data 里的清单说得准(readConfig 已经按它定),有清单就不看这一条。
 async function sealedFileOnly(error) {
-  if (!/^work_data_(?!store\.(?:switch_unavailable|not_initialised)$)/.test(String((error && error.code) || ''))) return false;
-  try { return (await readConfig()).workDataEncryptionV1 !== true; } catch { return false; }
+  if (!/^work_data_(?!store\.(?:switch_unavailable|not_initialised)$|journal\.(?:source_changed|write_pending)$)/.test(String((error && error.code) || ''))) return false;
+  try {
+    const config = await readConfig(), listed = typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guarded?.() === true;
+    return config.workDataEncryptionV1 !== true && (listed || config.privacyPolicyRecoveryRequiredV1 !== true);
+  } catch { return false; }
+}
+// 跳过一个密文文件之后,「它打不开」这句话能记多久(毫秒)。钥匙这一次没读到、正在换:0,不记,下一次就再试。
+// 解不开分不清是 Windows 一时没答应,还是钥匙属于别的电脑,而每问一次要起一个进程:记十分钟。其余的到文件变了为止。
+function sealedNoteLasts(error) {
+  const code = String((error && error.code) || '');
+  if (code === 'work_data_key.unavailable' ? error.settled !== true : /^work_data_(?:key\.(?:unlock_unavailable|changed)|store\.(?:key_snapshot|snapshot_release))$/.test(code)) return 0;
+  return code === 'work_data_key.decrypt_failed' ? 10 * 60 * 1000 : Infinity;
 }
 const sealedFilesTold = new Set();
-// 一次列举里跳过的密文文件。skip:这个错误是不是只关这一个文件;tell:列完了说一声,同一个文件一次启动只说一次。
+// 一次列举里跳过的密文文件。skip:这个错误是不是只关这一个文件(at = 文件的修改时间,要比先后的清单才给);tell:列完了说
+// 一声,同一个文件一次启动只说一次。「少了它」不等于「没有它」:清单带走两个不可枚举(不进 JSON)的事实给要紧的调用方 ——
+// sealed = 跳过了谁,sealedNewest = 其中文件最新的一个 { id, at }。
 function sealedFilesIn(place) {
   const names = [];
-  return { names,
-    async skip(error, name) { const sealed = await sealedFileOnly(error); if (sealed) names.push(name); return sealed; },
-    tell() {
+  let newest = null;
+  const add = (name, at) => { names.push(name); if (at !== undefined && (!newest || at > newest.at)) newest = { id: name, at }; };
+  return { add,
+    async skip(error, name, at) { const sealed = await sealedFileOnly(error); if (sealed) add(name, at); return sealed; },
+    tell(list) {
       const fresh = names.filter(name => !sealedFilesTold.has(place + '/' + name));
       for (const name of fresh) sealedFilesTold.add(place + '/' + name);
       if (fresh.length) { try { logEvent({ kind: 'sealed_files_skipped', place, count: names.length, files: fresh.slice(0, 20) }); } catch { /* 诊断绝不阻断 */ } }
+      return list && Object.defineProperties(list, { sealed: { value: names }, sealedNewest: { value: newest } });
     },
   };
 }
@@ -19265,9 +19283,11 @@ async function noteSessionIndexBadHead(id) {
     const file = path.join(paths.sessions, id + '.json');
     const st = await fsp.stat(file);
     // M3-2: 开关开时先解密,否则密文会被误判成坏头。明文数据里的密文头读不开,也算一种坏头。
-    const raw = await readSessionHeadText(id).catch(async error => { if (await sealedFileOnly(error)) return ''; throw error; });
-    if (parseSessionHeadForIndex(raw, id)) return;   // 取戳与重读之间被换成了好文件:不记
+    let lasts = Infinity;
+    const raw = await readSessionHeadText(id).catch(async error => { if (!await sealedFileOnly(error)) throw error; lasts = sealedNoteLasts(error); return ''; });
+    if (!lasts || parseSessionHeadForIndex(raw, id)) return;   // 取戳与重读之间被换成了好文件、或钥匙只是这一次没答应:不记
     sessionIndexKnownBadHeads.set(id, sessionHeadStampOf(st));
+    if (lasts !== Infinity) setTimeout(() => sessionIndexKnownBadHeads.delete(id), lasts).unref();   // 到点再试一次
   } catch (error) { if (sessionHeadIsWorkDataError(error)) throw error; /* ordinary unreadable heads remain unclassified */ }
 }
 // 快路径用:返回「应当与索引 id 集对得上」的磁盘 id 集 = 磁盘 id 集扣掉仍然有效的已知坏头。
@@ -56342,7 +56362,7 @@ function auditSummaryFor(rec) {
   } else if (kind === 'autonomy_grant_revoked') {
     if (rec.count != null) bits.push(rec.count + ' 张'); else if (rec.tool) bits.push(String(rec.tool));
   } else if (kind === 'sealed_files_skipped') {
-    bits.push(String(rec.place || ''), rec.count + ' 个');
+    if (rec.place) bits.push(String(rec.place)); if (rec.count != null) bits.push(rec.count + ' 个');
   }
   return bits.length ? `${base}（${bits.join(' · ')}）` : base;
 }
@@ -57073,8 +57093,7 @@ async function readPlaybooksFromDir(dir) {
       /* skip unreadable/corrupt legacy records */
     }
   }
-  sealed.tell();
-  return out;
+  return sealed.tell(out);
 }
 
 // Built-ins ∪ user (user id collisions OVERRIDE built-in). Returns an array; each entry carries `builtin`
@@ -57084,6 +57103,8 @@ async function loadAllPlaybooks() {
   const users = await readPlaybooksFromDir(paths.playbooks);
   const merged = new Map();
   for (const [id, pb] of builtins) merged.set(id, { ...pb, builtin: true });
+  // 用户改过的那份是密文、读不出:同名的内置模板也不出现。拿它顶替,人和模型就会照着另一套步骤做而不知道。
+  for (const file of users.sealed || []) merged.delete(file.slice(0, -5));
   for (const [id, pb] of users) merged.set(id, { ...pb, builtin: false }); // user后读 → 覆盖内置(id 冲突)
   return [...merged.values()];
 }
@@ -63417,7 +63438,8 @@ const STEWARD_THREAD_STATE_RULES = Object.freeze([
 // 主控记录的状态同理。thread_relay 是接力链的【主控记录】(住在源线程名下、不执行任何东西),它的取消或待验收
 // 说的是下游,不是这条线程自己的活 —— 不算。入参是 13d missionRunDigest 的摘要形状(卡片 lastRun /
 // 08 stewardThreadLastRunIncomplete 现取的那一份),前端 mission-state.js 的 runIncomplete 是逐字抄写件。
-const STEWARD_RUN_INCOMPLETE_STATUSES = Object.freeze(['failed', 'partial', 'stopped', 'interrupted', 'cancelled', 'paused']);
+// 'unreadable' = 最近一次运行的文件是撤下的加密留下的、读不出成败(08 missionLatestRun):不说它跑成了。
+const STEWARD_RUN_INCOMPLETE_STATUSES = Object.freeze(['failed', 'partial', 'stopped', 'interrupted', 'cancelled', 'paused', 'unreadable']);
 function stewardRunIncomplete(run) {
   if (!run || typeof run !== 'object') return false;
   if (String(run.kind || '') === 'thread_relay') return false;
@@ -64634,9 +64656,12 @@ function memoryReviewDue(entry, nowMs = Date.now()) {
 async function readMemoryUsageState() {
   try { return await memoryUsageStore.read(); }
   catch (error) {
-    // 明文坏文件沿用旧契约（当空 + 诊断由适配器记）；加密类错误一律冒泡，绝不回空。
-    if (!String((error && error.code) || '').startsWith('work_data')) return { schema: 1, entries: {} };
-    throw error;
+    // 明文坏文件沿用旧契约（当空 + 诊断由适配器记）；开着加密时的错误一律冒泡，绝不回空。
+    // 3.3:明文数据里的这一份是密文时也当空 —— 每个回合都要先读它,它打不开不能让所有对话都答不了。写侧不许盖掉密文,次数只是不再长。
+    const sealed = sealedFilesIn('memory');
+    if (!await sealed.skip(error, path.basename(memoryUsageFile())) && String((error && error.code) || '').startsWith('work_data')) throw error;
+    sealed.tell();
+    return { schema: 1, entries: {} };
   }
 }
 
@@ -64782,7 +64807,6 @@ async function memoryBodyAuthority() {
 // 明文数据里的密文条目跳过(02 sealedFilesIn);sealed = 跳过了哪些 id:它们还在,不能当成「已删」。
 async function readMemoryDir(dir, scope, shared = null) {
   const out = new Map(), sealedFiles = sealedFilesIn('memory/' + (scope === 'global' ? scope : scope + '/' + path.basename(dir)));
-  Object.defineProperty(out, 'sealed', { value: sealedFiles.names });
   let files = [];
   try { files = await fsp.readdir(dir); } catch { return out; } // 目录不存在 → 空(零开销短路)
   if (!shared) shared = memoryRegistryShared();
@@ -64882,8 +64906,7 @@ async function readMemoryDir(dir, scope, shared = null) {
       MEMORY_HEAD_CACHE.set(file, { key: cacheKey, statIdentity, sealed, authority: row.authority, entry, trusted: !racy });
     }
   }
-  sealedFiles.tell();
-  return out;
+  return sealedFiles.tell(out);
 }
 
 // loadMemoryRegistry(cwd) → [{id, scope, name, description, type, file(绝对路径), createdAt, ...}]。global +
@@ -64917,14 +64940,18 @@ function memorySemanticHeaderText(id, fm, type) {
   return [id, (fm.name || id).slice(0, 120), description, summary && summary !== description ? summary : '', type].filter(Boolean).join(' ');
 }
 async function loadMemoryRegistry(cwd) {
-  const out = [];
+  const out = [], sealed = [];
   const shared = memoryRegistryShared();
-  for (const [, e] of await readMemoryDir(memoryGlobalDir(), 'global', shared)) out.push(e);
-  if (cwd) for (const [, e] of await readMemoryDir(memoryProjectDir(cwd), 'project', shared)) out.push(e);
+  for (const scope of cwd ? ['global', 'project'] : ['global']) {
+    const read = await readMemoryDir(scope === 'global' ? memoryGlobalDir() : memoryProjectDir(cwd), scope, shared);
+    for (const entry of read.values()) out.push(entry);
+    for (const id of read.sealed || []) sealed.push(scope + ':' + id);
+  }
   out.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')) || String(a.name).localeCompare(String(b.name)));
   // 不可枚举:不进 JSON/展开,只给快照回验比对「这次注册表是用哪把钥匙解出来的」。
   // 一个目录都没读到(空库)时是 null:快照回验对它不走廉价放行。
   // 开关关着但读到过封印文件时,记的是解封用的那把钥匙(快照回验据此逐次确认钥匙没换)。
+  Object.defineProperty(out, 'sealed', { value: sealed });   // 'scope:id':是密文、没列出来的条目,它们还在
   Object.defineProperty(out, 'authority', { value: shared.value ? (shared.value.authority || shared.sealed || '') : null, enumerable: false });
   return out;
 }
@@ -66259,12 +66286,7 @@ async function proposeMemoryRelationRevoke(args, ctx) {
   const relationId = String(args && args.relationId || '').trim();
   if (!SKILL_ID_RE.test(relationId)) return { ok: false, error: 'invalid relation id' };
   // 确认关系存在(跨 scope 查找,与 confirm/delete 同型)。
-  let found = null, foundScope = 'project';
-  for (const scope of ['project', 'global']) {
-    const all = await readMemoryRelations(scope, cwd);
-    const idx = all.findIndex(x => x.id === relationId);
-    if (idx >= 0) { found = all[idx]; foundScope = scope; break; }
-  }
+  const hit = await findMemoryRelation(relationId, cwd), found = hit && hit.all[hit.idx], foundScope = hit ? hit.scope : 'project';
   if (!found) return { ok: false, error: '关系不存在(没有这个 id);已确认的关系在记忆面板里查看和撤销' };
   const note = fmVal(String((args && args.note) || '')).slice(0, 200);
   const reason = fmVal(String((args && args.reason) || '')).slice(0, 240) || note;
@@ -67219,6 +67241,29 @@ async function readMemoryRelations(scope, cwd) {
   }
 }
 
+// 每个回合都要读关系,列清单和维护建议也读:那一份是密文时当没有关系,日志说一次(返回的空清单带 sealed)。
+// 要改它、要断言「没有这条」的地方用上面那个,照旧拒绝。
+async function readableMemoryRelations(scope, cwd) {
+  try { return await readMemoryRelations(scope, cwd); }
+  catch (error) {
+    const file = memoryRelationsFile(scope, cwd), sealed = sealedFilesIn('memory/' + path.relative(paths.memory, path.dirname(file)).split(path.sep).join('/'));
+    if (!await sealed.skip(error, path.basename(file))) throw error;
+    return sealed.tell([]);
+  }
+}
+// 跨 scope 找一条关系(project 先,再 global)→ { scope, all, idx } 或 null。有一份是密文时先看另一份;都没有就把那个错误
+// 抛出去:它可能就在读不出的那一份里,不能说「不存在」。
+async function findMemoryRelation(id, cwd) {
+  let sealed = null;
+  for (const scope of ['project', 'global']) {
+    const all = await readMemoryRelations(scope, cwd).catch(async error => { if (!await sealedFileOnly(error)) throw error; sealed = error; return []; });
+    const idx = all.findIndex(x => x.id === id);
+    if (idx >= 0) return { scope, all, idx };
+  }
+  if (sealed) throw sealed;
+  return null;
+}
+
 async function writeMemoryRelations(scope, cwd, arr) {
   await readMemoryRelations(scope, cwd); // 认证既有容器，禁止用新数组覆盖解不开的数据。
   const dir = scope === 'global' ? memoryGlobalDir() : memoryProjectDir(cwd);
@@ -67231,7 +67276,7 @@ async function writeMemoryRelations(scope, cwd, arr) {
 // relations 仅含 confirmed(默认,供检索/UI);true 时含全部(供提议者复核)。scope 缺省读 project。
 async function listMemoryRelations(cwd, scope, opts = {}) {
   const sc = scope === 'global' ? 'global' : 'project';
-  const all = await readMemoryRelations(sc, cwd);
+  const all = await readableMemoryRelations(sc, cwd);
   const confirmed = all.filter(r => r.confirmed === true);
   const pending = all.filter(r => r.confirmed !== true);
   const relations = opts.includePending ? all : confirmed;
@@ -67288,32 +67333,26 @@ async function proposeMemoryRelation(rel, cwd, opts = {}) {
 // 跨 scope 查找:project 找不到再查 global(用户确认时不必区分 scope,但改写仍落回原 scope 文件)。
 async function confirmMemoryRelation(id, cwd) {
   if (!SKILL_ID_RE.test(String(id || ''))) return { ok: false, error: '无效的关系 id' };
-  for (const scope of ['project', 'global']) {
-    const all = await readMemoryRelations(scope, cwd);
-    const idx = all.findIndex(x => x.id === id);
-    if (idx < 0) continue;
-    if (all[idx].confirmed === true) return { ok: false, error: '该关系已确认', relation: all[idx] };
-    all[idx].confirmed = true; // 仅此一字段;其余忽略(防偷换)
-    await writeMemoryRelations(scope, cwd, all);
-    try { logEvent({ kind: 'memory_relation_confirm', id, scope }); } catch { /* 审计失败不阻断 */ }
-    return { ok: true, relation: all[idx] };
-  }
-  return { ok: false, error: '关系不存在' };
+  const hit = await findMemoryRelation(id, cwd);
+  if (!hit) return { ok: false, error: '关系不存在' };
+  const { scope, all, idx } = hit;
+  if (all[idx].confirmed === true) return { ok: false, error: '该关系已确认', relation: all[idx] };
+  all[idx].confirmed = true; // 仅此一字段;其余忽略(防偷换)
+  await writeMemoryRelations(scope, cwd, all);
+  try { logEvent({ kind: 'memory_relation_confirm', id, scope }); } catch { /* 审计失败不阻断 */ }
+  return { ok: true, relation: all[idx] };
 }
 
 // deleteMemoryRelation(id, cwd) -> 删边(仅用户调)。跨 scope 查找同 confirm。
 async function deleteMemoryRelation(id, cwd) {
   if (!SKILL_ID_RE.test(String(id || ''))) return { ok: false, error: '无效的关系 id' };
-  for (const scope of ['project', 'global']) {
-    const all = await readMemoryRelations(scope, cwd);
-    const idx = all.findIndex(x => x.id === id);
-    if (idx < 0) continue;
-    const removed = all.splice(idx, 1)[0];
-    await writeMemoryRelations(scope, cwd, all);
-    try { logEvent({ kind: 'memory_relation_delete', id, scope, type: removed.type }); } catch { /* 审计失败不阻断 */ }
-    return { ok: true, relation: removed };
-  }
-  return { ok: false, error: '关系不存在' };
+  const hit = await findMemoryRelation(id, cwd);
+  if (!hit) return { ok: false, error: '关系不存在' };
+  const { scope, all, idx } = hit;
+  const removed = all.splice(idx, 1)[0];
+  await writeMemoryRelations(scope, cwd, all);
+  try { logEvent({ kind: 'memory_relation_delete', id, scope, type: removed.type }); } catch { /* 审计失败不阻断 */ }
+  return { ok: true, relation: removed };
 }
 
 // buildMemoryConflictMap(cwd) -> Map<memoryId, Set<conflictId>>。仅 confirmed contradicts;pending 不计入(威胁 6)。
@@ -67327,7 +67366,7 @@ async function buildMemoryConflictMap(cwd) {
   const add = (a, b) => { if (!map.has(a)) map.set(a, new Set()); map.get(a).add(b); };
   const supersedeEdges = [];
   for (const scope of ['project', 'global']) {
-    const all = await readMemoryRelations(scope, cwd);
+    const all = await readableMemoryRelations(scope, cwd);
     for (const r of all) {
       if (r.confirmed !== true) continue;
       if (r.type === 'contradicts') { add(r.from, r.to); add(r.to, r.from); }
@@ -67352,7 +67391,7 @@ async function buildMemoryConflictMap(cwd) {
 async function readConfirmedSupersedeEdges(cwd) {
   const out = [];
   for (const scope of ['project', 'global']) {
-    for (const r of await readMemoryRelations(scope, cwd)) {
+    for (const r of await readableMemoryRelations(scope, cwd)) {
       if (r.confirmed === true && r.type === 'supersedes' && r.from !== r.to) out.push({ scope, from: r.from, to: r.to });
     }
   }
@@ -67424,7 +67463,7 @@ async function analyzeMemoryMaintenance(cwd, scope, opts = {}) {
   const nowMs = Number.isFinite(parsedNow) ? parsedNow : Date.now();
   const dir = sc === 'global' ? memoryGlobalDir() : memoryProjectDir(cwd);
   const memories = await readMemoryDir(dir, sc);
-  const allRelations = await readMemoryRelations(sc, cwd);
+  const allRelations = await readableMemoryRelations(sc, cwd);
   const confirmed = allRelations.filter(r => r.confirmed === true);
   const valid = confirmed.filter(r => memories.has(r.from) && memories.has(r.to));
   const gone = id => !memories.has(id) && !memories.sealed?.includes(id);   // 密文条目读不出,但没有被删
@@ -67490,7 +67529,7 @@ async function analyzeMemoryMaintenance(cwd, scope, opts = {}) {
       reason = 'superseded'; priority = 'high';
       replacements = [...replacementByTarget.get(id)].sort();
       relationIds = [...supersedeRelationsByTarget.get(id)].sort();
-    } else if (ageDays != null && ageDays >= staleDays && !adjacency.has(id)) {
+    } else if (ageDays != null && ageDays >= staleDays && !adjacency.has(id) && !allRelations.sealed) {   // 关系读不出时说不了谁孤立
       reason = 'stale_isolated'; priority = 'low';
     } else continue;
     expirySuggestions.push({
@@ -76058,7 +76097,7 @@ async function saveAgentRun(run) {
     }
   });
 }
-// 明文数据里的密文快照跳过(02 sealedFilesIn)。返回的数组另带不可枚举的 sealed = 跳过了哪几次运行,给「没读到 ≠ 没有」要紧的调用方。
+// 明文数据里的密文快照跳过(02 sealedFilesIn):返回的数组带着 sealed / sealedNewest,最近一次是谁由 missionLatestRun 判。
 async function listAgentRuns(sessionId) {
   const dir = agentRunDir(sessionId);
   let files = []; try { files = await fsp.readdir(dir); } catch { return []; }
@@ -76067,10 +76106,12 @@ async function listAgentRuns(sessionId) {
     try {
       const run = await readAgentRunSnapshot(sessionId, file.slice(0, -5));
       if (run && !run.historyDeletedAt) out.push(run);
-    } catch (error) { if (!await sealed.skip(error, file.slice(0, -5)) && String(error && error.code || '').startsWith('work_data')) throw error; /* skip corrupt/incomplete legacy records */ }
+    } catch (error) {
+      const at = await fsp.stat(path.join(dir, file)).then(stat => stat.mtimeMs, () => Infinity);
+      if (!await sealed.skip(error, file.slice(0, -5), at) && String(error && error.code || '').startsWith('work_data')) throw error; /* skip corrupt/incomplete legacy records */
+    }
   }
-  sealed.tell(); Object.defineProperty(out, 'sealed', { value: sealed.names });
-  return out.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+  return sealed.tell(out).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
 }
 // ── digest 轮询的磁盘摘要缓存(性能) ─────────────────────────────────────────────────────────────
 // GET /api/agent-runs?view=digest 每 ~2s 被前端轮询,而 listAgentRuns 会把该会话【每个 run 快照】整份读盘 +
@@ -76123,7 +76164,7 @@ async function listAgentRunDigests(sessionId) {
         if (!hit.authStamp || hit.authStamp === await agentRunSnapshotStamp()) {
           agentRunDigestStats.hits += 1;
           if (hit.shadow) out.push(hit.shadow);
-          else if (hit.sealed) sealed.names.push(file.slice(0, -5));
+          else if (hit.sealed) sealed.add(file.slice(0, -5), st.mtimeMs);
           continue;
         }
       }
@@ -76135,13 +76176,15 @@ async function listAgentRunDigests(sessionId) {
       if (shadow) out.push(shadow);
     } catch (error) {
       agentRunDigestCache.delete(full);
-      // 密文也按文件戳记一笔:前端每 2 秒问一次,不必每次都再去开它。
-      if (await sealed.skip(error, file.slice(0, -5))) remember({ shadow: null, sealed: true });
-      else if (String(error && error.code || '').startsWith('work_data')) throw error; /* skip corrupt/incomplete legacy records */
+      // 密文也按文件戳记一笔:前端每 2 秒问一次,不必每次都再去开它。记多久见 02 sealedNoteLasts。
+      if (await sealed.skip(error, file.slice(0, -5), st ? st.mtimeMs : Infinity)) {
+        const lasts = st ? sealedNoteLasts(error) : 0;
+        if (lasts) remember({ shadow: null, sealed: true });
+        if (lasts && lasts !== Infinity) setTimeout(() => agentRunDigestCache.delete(full), lasts).unref();
+      } else if (String(error && error.code || '').startsWith('work_data')) throw error; /* skip corrupt/incomplete legacy records */
     }
   }
-  sealed.tell(); Object.defineProperty(out, 'sealed', { value: sealed.names });
-  return out.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+  return sealed.tell(out).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
 }
 // digest 一行:live 且有内存对象的 run 以【内存】为准(快照节流 1.5s,磁盘恒旧),否则用磁盘摘要。
 // r 是 listAgentRunDigests 的摘要,或路由把 live.run 浅展开叠上 live/paused 之后的对象;键序即下发序。
@@ -76167,6 +76210,8 @@ function agentRunDigestRow(r, live) {
 }
 // 列表与会话头都用最新一次运行作为交付证据。接力主控记录保存在源线程名下，
 // 它跟踪下游，不得覆盖本线程自己的失败或中断。
+// 3.3:读不出的密文运行(runs.sealedNewest)也可能就是最近一次。文件的修改时间不会早于那次运行的开始,所以读得出的最近一次
+// 若开始得比它还晚,它就不是;否则如实回一条 status 'unreadable'(06i / mission-state.js 都算「没跑成」),不拿更早那次的成败顶替。
 function missionLatestRun(runs, executionOnly = false) {
   let latest = null;
   for (const run of Array.isArray(runs) ? runs : []) {
@@ -76174,6 +76219,8 @@ function missionLatestRun(runs, executionOnly = false) {
     const cmp = latest && String(run.createdAt || '').localeCompare(String(latest.createdAt || ''));
     if (!latest || cmp > 0 || (cmp === 0 && String(run.id).localeCompare(String(latest.id)) > 0)) latest = run;
   }
+  const unread = runs && runs.sealedNewest;
+  if (unread && !(latest && Date.parse(latest.createdAt || '') > unread.at)) return { id: unread.id, status: 'unreadable' };
   return latest;
 }
 
@@ -76191,9 +76238,7 @@ async function stewardThreadLastRunIncomplete(sessionId, head) {
       if (!latestLive || String(latestLive.run.updatedAt || '').localeCompare(String(run.updatedAt || '')) <= 0) latestLive = runtime;
     }
     if (latestLive) return stewardRunIncomplete({ status: latestLive.run.status, paused: !!latestLive.paused });
-    const runs = await listAgentRunDigests(sid);
-    if (runs.sealed && runs.sealed.length) return true;   // 读不出的那次可能正是最近一次
-    return stewardRunIncomplete(missionLatestRun(runs, true));
+    return stewardRunIncomplete(missionLatestRun(await listAgentRunDigests(sid), true));
   } catch { return true; }
 }
 // ============================================================================
@@ -78118,8 +78163,7 @@ async function readPersonalAgentWorkflows() {
       if (!await sealed.skip(error, file) && String(error && error.code || '').startsWith('work_data')) throw error;
     }
   }
-  sealed.tell();
-  return out;
+  return sealed.tell(out);
 }
 async function readProjectAgentWorkflows(cwd) {
   try { const raw = safeJsonParse(await fsp.readFile(projectAgentWorkflowsFile(cwd), 'utf8'), {}); return (Array.isArray(raw.workflows) ? raw.workflows : []).map(x => normalizeAgentWorkflow(x, { source: 'project' })).filter(Boolean); } catch { return []; }
@@ -78130,6 +78174,7 @@ async function getAgentWorkflowLayers(cwd) {
   const personal = await readPersonalAgentWorkflows();
   const project = await readProjectAgentWorkflows(cwd);
   const merged = new Map(); for (const raw of BUILTIN_AGENT_WORKFLOWS) { const wf = normalizeAgentWorkflow(raw, { source: 'builtin', builtin: true }); if (wf) merged.set(wf.id, wf); }
+  for (const file of personal.sealed || []) merged.delete(file.slice(0, -5));   // 用户那份是密文:不拿同名的内置模板顶替(同 06 loadAllPlaybooks)
   for (const wf of personal) merged.set(wf.id, wf);
   for (const wf of project) merged.set(wf.id, wf);
   return { workflows: [...merged.values()], saved: { personal: personal.map(wf => wf.id), project: project.map(wf => wf.id) } };
@@ -108731,7 +108776,7 @@ async function handleApi(req, res, pathname) {
     const config = await readConfig();
     const cwd = normalizeCwd(session.cwd, config.defaultWorkspace);
     const registry = await loadMemoryRegistry(cwd).catch(error => { if (String(error?.code || '').startsWith('work_data')) throw error; return []; });
-    const byKey = new Map(registry.map(e => [e.scope + ':' + e.id, e]));
+    const known = new Set([...registry.map(e => e.scope + ':' + e.id), ...(registry.sealed || [])]);   // 是密文、没列出来的也还在:选过的留着
     const projKey = projectKeyForCwd(cwd); // P3-3: 权威 projectKey(取自 session.cwd),给 project 条目落盘锁定来源
     // 128b:三个字段一起走 mutateSession 落盘(撤回插在中间时在新读的副本上重放,不被闸静默丢掉还回 ok)。
     const writeMemoryFields = async fields => {
@@ -108752,7 +108797,7 @@ async function handleApi(req, res, pathname) {
         const id = String((raw && raw.id) || '').trim();
         const scope = raw && raw.scope === 'global' ? 'global' : 'project';
         const key = scope + ':' + id;
-        if (!byKey.has(key) || excludedSeen.has(key)) continue;
+        if (!known.has(key) || excludedSeen.has(key)) continue;
         excludedSeen.add(key);
         excluded.push(scope === 'project' ? { id, scope, projectKey: projKey } : { id, scope });
         if (excluded.length >= MEMORY_EXCLUSION_MAX) break;
@@ -108766,7 +108811,7 @@ async function handleApi(req, res, pathname) {
       const id = String((raw && raw.id) || '').trim();
       const scope = (raw && raw.scope === 'global') ? 'global' : 'project';
       const key = scope + ':' + id;
-      if (!byKey.has(key) || seen.has(key)) continue; // 只收注册表里存在的(存在性校验)
+      if (!known.has(key) || seen.has(key)) continue; // 只收记忆库里存在的(存在性校验)
       seen.add(key);
       // P3-3: project 条目落盘 projectKey(锁定「启用当时的项目组」);global 无此概念。前端如传 projectKey 一律以服务端权威值覆盖。
       cleaned.push(scope === 'project' ? { id, scope, projectKey: projKey } : { id, scope });
@@ -112820,7 +112865,7 @@ async function buildMissionCard(head, runs, opts = {}) {
       result: (mm.result && typeof mm.result === 'object') ? { status: mm.result.status || '', finishedAt: mm.result.finishedAt || '' } : null,
     },
     pending: await missionPendingCounts(head.id, runs, opts.interventions),
-    runCount: (runs || []).length,
+    runCount: (runs || []).length + (runs?.sealed?.length || 0),   // 读不出的密文运行也算跑过
     lastRun: lastRun ? missionRunDigest(lastRun, !opts.persistent) : null,
     // Latest persisted run plus every live run: a healthy newer run cannot hide an older live fault.
     healthRuns: missionHealthRuns(head.id, runs, !opts.persistent),

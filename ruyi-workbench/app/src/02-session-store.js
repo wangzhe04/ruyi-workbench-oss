@@ -44,22 +44,40 @@ const sessionHeadIsWorkDataError = error => String((error && error.code) || '').
 // ── 3.3:一个密文文件只挡住它自己 ─────────────────────────────────────────────────────────
 // 加密撤下之后数据是明文的,里面仍可能有个别密文文件(关掉加密时没转到的、从旧备份拷回来的)。单独打开那一条照旧拒绝;
 // 列出一整批的地方跳过它,往日志里说一次(哪里、几个、叫什么),不让一个文件挡住其余几百条。
-//   · 只认 work_data_<层>.…。work_data.maintenance_busy 这类说的是程序此刻不收活,不是哪个文件的事,照旧往外抛。
+//   · 只认 work_data_<层>.…。work_data.maintenance_busy 这类说的是程序此刻不收活,不是哪个文件的事,照旧往外抛;
+//     「读的时候文件正在变」(source_changed、write_pending)明文文件也会遇到,同样照旧往外抛。
 //   · 数据本身还开着加密时(片 8 之前还有),读不开就是缺钥、全部打不开:空列表会被当成「都没了」,照旧整个拒绝。
+//   · 设置丢了或坏了时 readConfig 不抛错,给的是「没开加密」的默认值,那是不知道,不是没开:照旧拒绝。
+//     .work-data 里的清单说得准(readConfig 已经按它定),有清单就不看这一条。
 async function sealedFileOnly(error) {
-  if (!/^work_data_(?!store\.(?:switch_unavailable|not_initialised)$)/.test(String((error && error.code) || ''))) return false;
-  try { return (await readConfig()).workDataEncryptionV1 !== true; } catch { return false; }
+  if (!/^work_data_(?!store\.(?:switch_unavailable|not_initialised)$|journal\.(?:source_changed|write_pending)$)/.test(String((error && error.code) || ''))) return false;
+  try {
+    const config = await readConfig(), listed = typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guarded?.() === true;
+    return config.workDataEncryptionV1 !== true && (listed || config.privacyPolicyRecoveryRequiredV1 !== true);
+  } catch { return false; }
+}
+// 跳过一个密文文件之后,「它打不开」这句话能记多久(毫秒)。钥匙这一次没读到、正在换:0,不记,下一次就再试。
+// 解不开分不清是 Windows 一时没答应,还是钥匙属于别的电脑,而每问一次要起一个进程:记十分钟。其余的到文件变了为止。
+function sealedNoteLasts(error) {
+  const code = String((error && error.code) || '');
+  if (code === 'work_data_key.unavailable' ? error.settled !== true : /^work_data_(?:key\.(?:unlock_unavailable|changed)|store\.(?:key_snapshot|snapshot_release))$/.test(code)) return 0;
+  return code === 'work_data_key.decrypt_failed' ? 10 * 60 * 1000 : Infinity;
 }
 const sealedFilesTold = new Set();
-// 一次列举里跳过的密文文件。skip:这个错误是不是只关这一个文件;tell:列完了说一声,同一个文件一次启动只说一次。
+// 一次列举里跳过的密文文件。skip:这个错误是不是只关这一个文件(at = 文件的修改时间,要比先后的清单才给);tell:列完了说
+// 一声,同一个文件一次启动只说一次。「少了它」不等于「没有它」:清单带走两个不可枚举(不进 JSON)的事实给要紧的调用方 ——
+// sealed = 跳过了谁,sealedNewest = 其中文件最新的一个 { id, at }。
 function sealedFilesIn(place) {
   const names = [];
-  return { names,
-    async skip(error, name) { const sealed = await sealedFileOnly(error); if (sealed) names.push(name); return sealed; },
-    tell() {
+  let newest = null;
+  const add = (name, at) => { names.push(name); if (at !== undefined && (!newest || at > newest.at)) newest = { id: name, at }; };
+  return { add,
+    async skip(error, name, at) { const sealed = await sealedFileOnly(error); if (sealed) add(name, at); return sealed; },
+    tell(list) {
       const fresh = names.filter(name => !sealedFilesTold.has(place + '/' + name));
       for (const name of fresh) sealedFilesTold.add(place + '/' + name);
       if (fresh.length) { try { logEvent({ kind: 'sealed_files_skipped', place, count: names.length, files: fresh.slice(0, 20) }); } catch { /* 诊断绝不阻断 */ } }
+      return list && Object.defineProperties(list, { sealed: { value: names }, sealedNewest: { value: newest } });
     },
   };
 }
@@ -2043,9 +2061,11 @@ async function noteSessionIndexBadHead(id) {
     const file = path.join(paths.sessions, id + '.json');
     const st = await fsp.stat(file);
     // M3-2: 开关开时先解密,否则密文会被误判成坏头。明文数据里的密文头读不开,也算一种坏头。
-    const raw = await readSessionHeadText(id).catch(async error => { if (await sealedFileOnly(error)) return ''; throw error; });
-    if (parseSessionHeadForIndex(raw, id)) return;   // 取戳与重读之间被换成了好文件:不记
+    let lasts = Infinity;
+    const raw = await readSessionHeadText(id).catch(async error => { if (!await sealedFileOnly(error)) throw error; lasts = sealedNoteLasts(error); return ''; });
+    if (!lasts || parseSessionHeadForIndex(raw, id)) return;   // 取戳与重读之间被换成了好文件、或钥匙只是这一次没答应:不记
     sessionIndexKnownBadHeads.set(id, sessionHeadStampOf(st));
+    if (lasts !== Infinity) setTimeout(() => sessionIndexKnownBadHeads.delete(id), lasts).unref();   // 到点再试一次
   } catch (error) { if (sessionHeadIsWorkDataError(error)) throw error; /* ordinary unreadable heads remain unclassified */ }
 }
 // 快路径用:返回「应当与索引 id 集对得上」的磁盘 id 集 = 磁盘 id 集扣掉仍然有效的已知坏头。

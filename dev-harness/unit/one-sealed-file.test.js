@@ -22,7 +22,10 @@ const api = loadServerInternals(['paths', 'readConfig', 'listSessions', 'loadSes
   'saveAgentRun', 'listAgentRuns', 'listAgentRunDigests', 'agentRunDigestStats', 'agentRunFile', 'readAgentRunSnapshot', 'stewardThreadLastRunIncomplete',
   'markInterruptedInterventions', 'readInterventions', 'interventionFilePath', 'interventionWriteChains',
   'saveMemory', 'readMemoryItem', 'loadMemoryRegistry', 'listMemoryProjectGroups', 'memoryGlobalDir', 'memoryProjectDir', 'proposeMemoryRelation', 'analyzeMemoryMaintenance', 'deleteMemory',
-  'saveUserPlaybook', 'loadAllPlaybooks', 'saveAgentWorkflow', 'getAgentWorkflowLayers', 'createMissionContainer', 'listMissionContainers', 'readMissionContainer', 'missionContainerPath', 'EventStreamHooks']);
+  'saveUserPlaybook', 'loadAllPlaybooks', 'saveAgentWorkflow', 'getAgentWorkflowLayers', 'createMissionContainer', 'listMissionContainers', 'readMissionContainer', 'missionContainerPath', 'EventStreamHooks',
+  'sealedNoteLasts', 'buildMissionCard', 'stewardThreadStateFromCard', 'stewardThreadStateFromHead', 'BUILTIN_AGENT_WORKFLOWS', 'resolveMemoryPreflight', 'buildMemoryConflictMap', 'memoryUsageFile', 'touchMemoryUsage',
+  'memoryRelationsFile', 'confirmMemoryRelation', 'deleteMemoryRelation', 'listMemoryRelations', 'createSession', 'mutateSession', 'handleApi', 'RUNTIME']);
+const MissionState = require('../../ruyi-workbench/app/public/js/mission-state.js');
 
 const refused = error => /^work_data_/.test(String(error && error.code));
 const cwd = path.join(HOME_DIR, 'work');
@@ -97,6 +100,44 @@ test('一条会话里有一次运行是密文:列出其余的,摘要不必每次
   assert.equal((await told('agent-runs/' + id)).length, 1);
 });
 
+test('最近一次运行是密文:总览的卡片(前后端)和会话头说同一句;它的文件比读得出的最近一次还旧就不作数', async () => {
+  const id = sid(62), head62 = { id, title: 'board', cwd, turnSeq: 1, kind: 'mission', mission: { autoMode: 'off', milestones: [{ id: 'm', status: 'pending' }] }, stewardLastTurn: { seq: 1, ok: true } };
+  const look = async () => {
+    const card = await api.buildMissionCard(head62, await api.listAgentRuns(id), { interventions: [], persistent: true });
+    const fromHead = api.stewardThreadStateFromHead(head62, { kind: 'mission', lastRunIncomplete: await api.stewardThreadLastRunIncomplete(id, head62) });
+    return [api.stewardThreadStateFromCard(card).state, MissionState.fromCard(card).state, fromHead.state, card.lastRun.status, card.runCount];
+  };
+  await api.saveAgentRun(run(id, 'run_d1', 'succeeded', 1)); await api.saveAgentRun(run(id, 'run_d2', 'failed', 2));
+  assert.deepEqual(await look(), ['stopped', 'stopped', 'stopped', 'failed', 2], '前提:都是明文');
+  const file = api.agentRunFile(id, 'run_d2'), same = seal(file, { purpose: 'task', scopeId: id, recordId: 'agent-run:run_d2' });
+  assert.deepEqual(await look(), ['stopped', 'stopped', 'stopped', 'unreadable', 2], '不拿更早那次的成功顶替');
+  await api.saveAgentRun(run(id, 'run_d3', 'succeeded', 3)); assert.equal((await look())[3], 'unreadable', '密文的文件更新:它仍可能是最近一次');
+  fs.utimesSync(file, new Date(at(2)), new Date(at(2)));
+  assert.deepEqual(await look(), ['done', 'done', 'done', 'succeeded', 3], '一次旧的密文运行不会让线程从此停在那里'); same();
+});
+
+test('设置坏了或丢了:不知道加密开没开,照旧整个拒绝,密文的缓存一个字节都不动', async () => {
+  const file = path.join(HOME_DIR, 'config.json'), good = fs.readFileSync(file); await api.listSessions();
+  const index = seal(api.sessionIndexPath(), { purpose: 'session', scopeId: 'sessions', recordId: 'session-index' });
+  await api.pretenderIndexRuntime.writeChain; api.pretenderIndexRuntime.value = null; const board = seal(api.pretenderIndexPath(), { purpose: 'search-index', scopeId: 'global', recordId: 'pretender-index' });
+  for (const spoil of [() => fs.writeFileSync(file, good.subarray(0, 20)), () => fs.rmSync(file)]) {
+    fs.rmSync(file + '.prev', { force: true }); spoil();
+    assert.equal(await api.sealedFileOnly({ code: 'work_data_key.absent' }), false); await assert.rejects(api.listSessions(), refused); await assert.rejects(api.getPretenderProjectionIndex(), refused);
+    index(); board(); fs.writeFileSync(file, good);
+  }
+  assert.equal((await api.listSessions()).length, 99, '设置回来了:列表照常,只少密文那一条'); assert.ok((await api.getPretenderProjectionIndex()).sessions.length > 0);
+});
+
+test('钥匙只是这一次没读到:这一次少它,不记成坏头,下一次再试', { skip: process.platform !== 'win32' && 'the key layer answers "unsupported" first' }, async () => {
+  const key = path.join(HOME_DIR, 'work-data-key-v1.json'); fs.mkdirSync(key);   // 读它报 EISDIR:没读到,不是坏了
+  try {
+    api.sessionIndexKnownBadHeads.clear(); assert.equal((await api.listSessions()).some(row => row.id === sid(51)), false); assert.equal(api.sessionIndexKnownBadHeads.has(sid(51)), false);
+    fs.utimesSync(api.agentRunFile(sid(60), 'run_b3'), new Date(), new Date()); await api.listAgentRunDigests(sid(60)); const reads = api.agentRunDigestStats.reads;
+    assert.deepEqual((await api.listAgentRunDigests(sid(60))).sealed, ['run_b3']); assert.equal(api.agentRunDigestStats.reads, reads + 1, '摘要也不记,再读一次');
+  } finally { fs.rmdirSync(key); }
+  await api.listSessions(); assert.ok(api.sessionIndexKnownBadHeads.has(sid(51)), '没有钥匙是说得准的:记下');
+});
+
 test('启动时:密文运行名下的待批提案留着,别的待决照旧结案', async () => {
   const id = sid(61); await api.saveAgentRun(run(id, 'run_c1', 'paused', 1)); await api.saveAgentRun(run(id, 'run_c2', 'paused', 2)); await api.saveAgentRun(run(id, 'run_c3', 'failed', 3));
   seal(api.agentRunFile(id, 'run_c2'), { purpose: 'task', scopeId: id, recordId: 'agent-run:run_c2' });
@@ -120,6 +161,35 @@ test('一条记忆是密文:其余照列,关系不说它「已删」,项目说�
   for (const check of same) check(); assert.equal((await told('memory/global')).length, 1);
 });
 
+test('使用次数和关系是密文:回合照常答;改动照旧拒绝,也不说「没有这条关系」', async () => {
+  fs.rmSync(path.join(api.memoryProjectDir(cwd), 'meta.json')); await api.saveMemory({ id: 'mine-two', scope: 'project', name: 'mine-two', body: 'body mine-two' }, cwd);
+  await api.saveMemory({ id: 'one', scope: 'global', name: 'one', body: 'body one', core: true, coreSummary: 'body one' }, cwd); await api.touchMemoryUsage([{ id: 'one', scope: 'global' }], cwd);
+  const own = (await api.proposeMemoryRelation({ type: 'supports', from: 'mine', to: 'mine-two', scope: 'project' }, cwd)).relation; assert.ok(own);
+  const same = [seal(api.memoryUsageFile(), { purpose: 'memory', scopeId: 'global', recordId: 'memory-usage' }, maker.whole), seal(api.memoryRelationsFile('global', cwd), { purpose: 'memory', scopeId: 'global', recordId: 'memory-relations' }, maker.whole)];
+  const found = await api.resolveMemoryPreflight({ id: sid(90), cwd, memories: [], memoriesExplicit: false, memoryExclusions: [] }, cwd, 'body one');
+  assert.deepEqual(found.coreEntries.map(row => row.id), ['one']); assert.equal((await api.buildMemoryConflictMap(cwd)).size, 0); assert.deepEqual((await api.listMemoryRelations(cwd, 'global')).relations, []);
+  assert.deepEqual((await api.analyzeMemoryMaintenance(cwd, 'global', { now: '2030-01-01T00:00:00Z' })).expirySuggestions, [], '关系读不出时不说谁孤立');
+  await api.touchMemoryUsage([{ id: 'mine', scope: 'project' }], cwd);
+  await assert.rejects(api.confirmMemoryRelation('rel_nowhere', cwd), refused); await assert.rejects(api.proposeMemoryRelation({ type: 'supports', from: 'one', to: 'one-b', scope: 'global' }, cwd).then(row => { if (!row.ok) throw Object.assign(Error(row.error), { code: 'work_data_not_there' }); }), refused);
+  assert.equal((await api.confirmMemoryRelation(own.id, cwd)).ok, true, '另一份关系照改'); assert.equal((await api.deleteMemoryRelation(own.id, cwd)).ok, true);
+  for (const check of same) check(); assert.equal((await told('memory')).length, 1); assert.ok((await told('memory/global')).some(row => row.detail.files.includes('_relations.json')));
+});
+
+test('会话选过的记忆是密文:改选别的时它留着;用户自己拿掉才拿掉', async () => {
+  const { Readable } = require('node:stream'); api.RUNTIME.token = 't';
+  const session = await api.createSession({ title: 'chosen', cwd }), two = { id: 'two', scope: 'global' };
+  await api.mutateSession(session.id, fresh => { Object.assign(fresh, { memories: [{ id: 'one', scope: 'global' }, two], memoriesExplicit: true }); });
+  const post = async body => {
+    const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({ sessionId: session.id, ...body }))]), { method: 'POST', url: '/api/session/memories', headers: { host: '127.0.0.1:' + api.RUNTIME.port, 'x-wcw-token': 't' }, socket: { remoteAddress: '127.0.0.1' } });
+    let answer; await api.handleApi(req, { writeHead() {}, end(text) { answer = JSON.parse(text); } }, '/api/session/memories'); assert.equal(answer.ok, true, JSON.stringify(answer)); return answer;
+  };
+  const ids = rows => rows.map(row => row.id);
+  assert.deepEqual(ids((await post({ memories: [{ id: 'one', scope: 'global' }, two, { id: 'mine', scope: 'project' }, { id: 'nowhere', scope: 'global' }] })).memories), ['one', 'two', 'mine']);
+  assert.deepEqual(ids((await api.loadSession(session.id)).memories), ['one', 'two', 'mine']);
+  assert.deepEqual(ids((await post({ memories: [{ id: 'one', scope: 'global' }] })).memories), ['one']);
+  assert.deepEqual(ids((await post({ useDefault: true, memoryExclusions: [two, { id: 'nowhere', scope: 'global' }] })).memoryExclusions), ['two']);
+});
+
 test('剧本、个人工作流、事项:各有一份密文,其余照列', async () => {
   for (const id of ['book-one', 'book-two', 'book-wide']) await api.saveUserPlaybook({ id, title: id, promptTemplate: 'do ' + id, description: 'x' });
   for (const id of ['flow-one', 'flow-two']) await api.saveAgentWorkflow('personal', cwd, { id, title: id, nodes: [{ id: 'n1', task: 'x', role: 'general' }] });
@@ -137,6 +207,16 @@ test('剧本、个人工作流、事项:各有一份密文,其余照列', async 
   for (const check of same) check(); assert.deepEqual((await told('playbooks'))[0].detail.files.sort(), ['book-one.json', 'book-wide.json']);
 });
 
+test('用户改过的内置剧本或工作流是密文:不拿内置的那份顶替', async () => {
+  const builtin = (await api.loadAllPlaybooks()).find(row => row.builtin).id, flow = api.BUILTIN_AGENT_WORKFLOWS[0].id, has = (rows, id) => rows.some(row => row.id === id);
+  await api.saveUserPlaybook({ id: builtin, title: 'MY OWN STEPS', promptTemplate: 'my steps', description: 'x' }); await api.saveAgentWorkflow('personal', cwd, { id: flow, title: 'MY OWN FLOW', nodes: [{ id: 'n1', task: 'x', role: 'general' }] });
+  assert.equal((await api.loadAllPlaybooks()).find(row => row.id === builtin).title, 'MY OWN STEPS');
+  const files = [path.join(api.paths.playbooks, builtin + '.json'), path.join(api.paths.agentWorkflows, flow + '.json')];
+  const same = files.map((file, n) => seal(file, { purpose: 'workflow', scopeId: n ? 'global' : 'user', recordId: (n ? 'workflow:' : 'playbook:') + maker.sha(path.basename(file)) }));
+  assert.equal(has(await api.loadAllPlaybooks(), builtin), false); assert.equal(has((await api.getAgentWorkflowLayers(cwd)).workflows, flow), false); for (const check of same) check();
+  for (const file of files) fs.rmSync(file); assert.ok(has(await api.loadAllPlaybooks(), builtin) && has((await api.getAgentWorkflowLayers(cwd)).workflows, flow), '那份不在了,内置的才回来');
+});
+
 test('一份后台任务账本是密文:别的线程照样叫醒', async () => {
   const dir = path.join(api.paths.sessions, 'background-jobs'); fs.mkdirSync(dir, { recursive: true });
   const ledger = JSON.stringify([{ id: 'job1', kind: 'agent', wakeParent: true, status: 'succeeded', completedAt: new Date().toISOString() }]);
@@ -145,10 +225,14 @@ test('一份后台任务账本是密文:别的线程照样叫醒', async () => {
   assert.deepEqual(await api.EventStreamHooks.recentBackgroundAgentJobSessions(Date.now() - 60000), [sid(71)]);
 });
 
-test('只有「这个文件是密文」才跳过:暂停收活、开关读不出、平常的读写错误都不算', async () => {
+test('只有「这个文件是密文」才跳过:暂停收活、开关读不出、文件正在变、平常的读写错误都不算', async () => {
   for (const code of ['work_data_key.absent', 'work_data_store.downgrade_refused', 'work_data_store.corrupt', 'work_data_chunk.authenticate_failed']) assert.equal(await api.sealedFileOnly({ code }), true, code);
-  for (const code of ['work_data.maintenance_busy', 'work_data_store.switch_unavailable', 'work_data_store.not_initialised', 'EBUSY', 'ENOENT', '']) assert.equal(await api.sealedFileOnly({ code }), false, code);
+  for (const code of ['work_data.maintenance_busy', 'work_data_store.switch_unavailable', 'work_data_store.not_initialised', 'work_data_journal.source_changed', 'work_data_journal.write_pending', 'EBUSY', 'ENOENT', '']) assert.equal(await api.sealedFileOnly({ code }), false, code);
   assert.equal(await api.sealedFileOnly(null), false);
+  // 记多久:说这一刻的不记;分不清是一时还是永远的记十分钟;说文件的到文件变了为止。
+  const lasts = (code, more) => api.sealedNoteLasts({ code, ...more });
+  assert.deepEqual([lasts('work_data_key.unavailable'), lasts('work_data_key.unlock_unavailable'), lasts('work_data_key.changed'), lasts('work_data_key.decrypt_failed')], [0, 0, 0, 600000]);
+  assert.deepEqual([lasts('work_data_key.unavailable', { settled: true }), lasts('work_data_key.absent'), lasts('work_data_store.corrupt')], [Infinity, Infinity, Infinity]);
 });
 
 test('搜索:头是密文的会话不搜,别的照搜;换回好文件又搜得到', async t => {

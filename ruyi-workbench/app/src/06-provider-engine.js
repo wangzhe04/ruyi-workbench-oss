@@ -499,7 +499,7 @@ function auditSummaryFor(rec) {
   } else if (kind === 'autonomy_grant_revoked') {
     if (rec.count != null) bits.push(rec.count + ' 张'); else if (rec.tool) bits.push(String(rec.tool));
   } else if (kind === 'sealed_files_skipped') {
-    bits.push(String(rec.place || ''), rec.count + ' 个');
+    if (rec.place) bits.push(String(rec.place)); if (rec.count != null) bits.push(rec.count + ' 个');
   }
   return bits.length ? `${base}（${bits.join(' · ')}）` : base;
 }
@@ -1230,8 +1230,7 @@ async function readPlaybooksFromDir(dir) {
       /* skip unreadable/corrupt legacy records */
     }
   }
-  sealed.tell();
-  return out;
+  return sealed.tell(out);
 }
 
 // Built-ins ∪ user (user id collisions OVERRIDE built-in). Returns an array; each entry carries `builtin`
@@ -1241,6 +1240,8 @@ async function loadAllPlaybooks() {
   const users = await readPlaybooksFromDir(paths.playbooks);
   const merged = new Map();
   for (const [id, pb] of builtins) merged.set(id, { ...pb, builtin: true });
+  // 用户改过的那份是密文、读不出:同名的内置模板也不出现。拿它顶替,人和模型就会照着另一套步骤做而不知道。
+  for (const file of users.sealed || []) merged.delete(file.slice(0, -5));
   for (const [id, pb] of users) merged.set(id, { ...pb, builtin: false }); // user后读 → 覆盖内置(id 冲突)
   return [...merged.values()];
 }

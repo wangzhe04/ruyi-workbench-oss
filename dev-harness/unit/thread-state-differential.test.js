@@ -206,7 +206,7 @@ test('[D8] 协调回合成功不代表班组跑完，卡片、会话头同判', 
   const turn = { seq: 2, ok: true };
   const head = { turnSeq: 2, stewardLastTurn: turn, mission: { autoMode: 'off', milestones: [{ status: 'pending' }] } };
   const card = { turnSeq: 2, status: 'idle', lastTurn: turn, mission: { autoMode: 'off', milestonesTotal: 1 } };
-  for (const status of ['stopped', 'partial', 'failed', 'interrupted', 'cancelled', 'paused', 'succeeded']) {
+  for (const status of ['stopped', 'partial', 'failed', 'interrupted', 'cancelled', 'paused', 'unreadable', 'succeeded']) {
     const incomplete = status !== 'succeeded';
     const expected = incomplete ? 'stopped' : 'done';
     assert.equal(srv.stewardThreadStateFromHead(head, { lastRunIncomplete: incomplete }).state, expected, '会话头 ' + status);

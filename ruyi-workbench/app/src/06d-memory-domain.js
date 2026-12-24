@@ -85,9 +85,12 @@ function memoryReviewDue(entry, nowMs = Date.now()) {
 async function readMemoryUsageState() {
   try { return await memoryUsageStore.read(); }
   catch (error) {
-    // 明文坏文件沿用旧契约（当空 + 诊断由适配器记）；加密类错误一律冒泡，绝不回空。
-    if (!String((error && error.code) || '').startsWith('work_data')) return { schema: 1, entries: {} };
-    throw error;
+    // 明文坏文件沿用旧契约（当空 + 诊断由适配器记）；开着加密时的错误一律冒泡，绝不回空。
+    // 3.3:明文数据里的这一份是密文时也当空 —— 每个回合都要先读它,它打不开不能让所有对话都答不了。写侧不许盖掉密文,次数只是不再长。
+    const sealed = sealedFilesIn('memory');
+    if (!await sealed.skip(error, path.basename(memoryUsageFile())) && String((error && error.code) || '').startsWith('work_data')) throw error;
+    sealed.tell();
+    return { schema: 1, entries: {} };
   }
 }
 
@@ -233,7 +236,6 @@ async function memoryBodyAuthority() {
 // 明文数据里的密文条目跳过(02 sealedFilesIn);sealed = 跳过了哪些 id:它们还在,不能当成「已删」。
 async function readMemoryDir(dir, scope, shared = null) {
   const out = new Map(), sealedFiles = sealedFilesIn('memory/' + (scope === 'global' ? scope : scope + '/' + path.basename(dir)));
-  Object.defineProperty(out, 'sealed', { value: sealedFiles.names });
   let files = [];
   try { files = await fsp.readdir(dir); } catch { return out; } // 目录不存在 → 空(零开销短路)
   if (!shared) shared = memoryRegistryShared();
@@ -333,8 +335,7 @@ async function readMemoryDir(dir, scope, shared = null) {
       MEMORY_HEAD_CACHE.set(file, { key: cacheKey, statIdentity, sealed, authority: row.authority, entry, trusted: !racy });
     }
   }
-  sealedFiles.tell();
-  return out;
+  return sealedFiles.tell(out);
 }
 
 // loadMemoryRegistry(cwd) → [{id, scope, name, description, type, file(绝对路径), createdAt, ...}]。global +
@@ -368,14 +369,18 @@ function memorySemanticHeaderText(id, fm, type) {
   return [id, (fm.name || id).slice(0, 120), description, summary && summary !== description ? summary : '', type].filter(Boolean).join(' ');
 }
 async function loadMemoryRegistry(cwd) {
-  const out = [];
+  const out = [], sealed = [];
   const shared = memoryRegistryShared();
-  for (const [, e] of await readMemoryDir(memoryGlobalDir(), 'global', shared)) out.push(e);
-  if (cwd) for (const [, e] of await readMemoryDir(memoryProjectDir(cwd), 'project', shared)) out.push(e);
+  for (const scope of cwd ? ['global', 'project'] : ['global']) {
+    const read = await readMemoryDir(scope === 'global' ? memoryGlobalDir() : memoryProjectDir(cwd), scope, shared);
+    for (const entry of read.values()) out.push(entry);
+    for (const id of read.sealed || []) sealed.push(scope + ':' + id);
+  }
   out.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')) || String(a.name).localeCompare(String(b.name)));
   // 不可枚举:不进 JSON/展开,只给快照回验比对「这次注册表是用哪把钥匙解出来的」。
   // 一个目录都没读到(空库)时是 null:快照回验对它不走廉价放行。
   // 开关关着但读到过封印文件时,记的是解封用的那把钥匙(快照回验据此逐次确认钥匙没换)。
+  Object.defineProperty(out, 'sealed', { value: sealed });   // 'scope:id':是密文、没列出来的条目,它们还在
   Object.defineProperty(out, 'authority', { value: shared.value ? (shared.value.authority || shared.sealed || '') : null, enumerable: false });
   return out;
 }
@@ -1710,12 +1715,7 @@ async function proposeMemoryRelationRevoke(args, ctx) {
   const relationId = String(args && args.relationId || '').trim();
   if (!SKILL_ID_RE.test(relationId)) return { ok: false, error: 'invalid relation id' };
   // 确认关系存在(跨 scope 查找,与 confirm/delete 同型)。
-  let found = null, foundScope = 'project';
-  for (const scope of ['project', 'global']) {
-    const all = await readMemoryRelations(scope, cwd);
-    const idx = all.findIndex(x => x.id === relationId);
-    if (idx >= 0) { found = all[idx]; foundScope = scope; break; }
-  }
+  const hit = await findMemoryRelation(relationId, cwd), found = hit && hit.all[hit.idx], foundScope = hit ? hit.scope : 'project';
   if (!found) return { ok: false, error: '关系不存在(没有这个 id);已确认的关系在记忆面板里查看和撤销' };
   const note = fmVal(String((args && args.note) || '')).slice(0, 200);
   const reason = fmVal(String((args && args.reason) || '')).slice(0, 240) || note;
@@ -2670,6 +2670,29 @@ async function readMemoryRelations(scope, cwd) {
   }
 }
 
+// 每个回合都要读关系,列清单和维护建议也读:那一份是密文时当没有关系,日志说一次(返回的空清单带 sealed)。
+// 要改它、要断言「没有这条」的地方用上面那个,照旧拒绝。
+async function readableMemoryRelations(scope, cwd) {
+  try { return await readMemoryRelations(scope, cwd); }
+  catch (error) {
+    const file = memoryRelationsFile(scope, cwd), sealed = sealedFilesIn('memory/' + path.relative(paths.memory, path.dirname(file)).split(path.sep).join('/'));
+    if (!await sealed.skip(error, path.basename(file))) throw error;
+    return sealed.tell([]);
+  }
+}
+// 跨 scope 找一条关系(project 先,再 global)→ { scope, all, idx } 或 null。有一份是密文时先看另一份;都没有就把那个错误
+// 抛出去:它可能就在读不出的那一份里,不能说「不存在」。
+async function findMemoryRelation(id, cwd) {
+  let sealed = null;
+  for (const scope of ['project', 'global']) {
+    const all = await readMemoryRelations(scope, cwd).catch(async error => { if (!await sealedFileOnly(error)) throw error; sealed = error; return []; });
+    const idx = all.findIndex(x => x.id === id);
+    if (idx >= 0) return { scope, all, idx };
+  }
+  if (sealed) throw sealed;
+  return null;
+}
+
 async function writeMemoryRelations(scope, cwd, arr) {
   await readMemoryRelations(scope, cwd); // 认证既有容器，禁止用新数组覆盖解不开的数据。
   const dir = scope === 'global' ? memoryGlobalDir() : memoryProjectDir(cwd);
@@ -2682,7 +2705,7 @@ async function writeMemoryRelations(scope, cwd, arr) {
 // relations 仅含 confirmed(默认,供检索/UI);true 时含全部(供提议者复核)。scope 缺省读 project。
 async function listMemoryRelations(cwd, scope, opts = {}) {
   const sc = scope === 'global' ? 'global' : 'project';
-  const all = await readMemoryRelations(sc, cwd);
+  const all = await readableMemoryRelations(sc, cwd);
   const confirmed = all.filter(r => r.confirmed === true);
   const pending = all.filter(r => r.confirmed !== true);
   const relations = opts.includePending ? all : confirmed;
@@ -2739,32 +2762,26 @@ async function proposeMemoryRelation(rel, cwd, opts = {}) {
 // 跨 scope 查找:project 找不到再查 global(用户确认时不必区分 scope,但改写仍落回原 scope 文件)。
 async function confirmMemoryRelation(id, cwd) {
   if (!SKILL_ID_RE.test(String(id || ''))) return { ok: false, error: '无效的关系 id' };
-  for (const scope of ['project', 'global']) {
-    const all = await readMemoryRelations(scope, cwd);
-    const idx = all.findIndex(x => x.id === id);
-    if (idx < 0) continue;
-    if (all[idx].confirmed === true) return { ok: false, error: '该关系已确认', relation: all[idx] };
-    all[idx].confirmed = true; // 仅此一字段;其余忽略(防偷换)
-    await writeMemoryRelations(scope, cwd, all);
-    try { logEvent({ kind: 'memory_relation_confirm', id, scope }); } catch { /* 审计失败不阻断 */ }
-    return { ok: true, relation: all[idx] };
-  }
-  return { ok: false, error: '关系不存在' };
+  const hit = await findMemoryRelation(id, cwd);
+  if (!hit) return { ok: false, error: '关系不存在' };
+  const { scope, all, idx } = hit;
+  if (all[idx].confirmed === true) return { ok: false, error: '该关系已确认', relation: all[idx] };
+  all[idx].confirmed = true; // 仅此一字段;其余忽略(防偷换)
+  await writeMemoryRelations(scope, cwd, all);
+  try { logEvent({ kind: 'memory_relation_confirm', id, scope }); } catch { /* 审计失败不阻断 */ }
+  return { ok: true, relation: all[idx] };
 }
 
 // deleteMemoryRelation(id, cwd) -> 删边(仅用户调)。跨 scope 查找同 confirm。
 async function deleteMemoryRelation(id, cwd) {
   if (!SKILL_ID_RE.test(String(id || ''))) return { ok: false, error: '无效的关系 id' };
-  for (const scope of ['project', 'global']) {
-    const all = await readMemoryRelations(scope, cwd);
-    const idx = all.findIndex(x => x.id === id);
-    if (idx < 0) continue;
-    const removed = all.splice(idx, 1)[0];
-    await writeMemoryRelations(scope, cwd, all);
-    try { logEvent({ kind: 'memory_relation_delete', id, scope, type: removed.type }); } catch { /* 审计失败不阻断 */ }
-    return { ok: true, relation: removed };
-  }
-  return { ok: false, error: '关系不存在' };
+  const hit = await findMemoryRelation(id, cwd);
+  if (!hit) return { ok: false, error: '关系不存在' };
+  const { scope, all, idx } = hit;
+  const removed = all.splice(idx, 1)[0];
+  await writeMemoryRelations(scope, cwd, all);
+  try { logEvent({ kind: 'memory_relation_delete', id, scope, type: removed.type }); } catch { /* 审计失败不阻断 */ }
+  return { ok: true, relation: removed };
 }
 
 // buildMemoryConflictMap(cwd) -> Map<memoryId, Set<conflictId>>。仅 confirmed contradicts;pending 不计入(威胁 6)。
@@ -2778,7 +2795,7 @@ async function buildMemoryConflictMap(cwd) {
   const add = (a, b) => { if (!map.has(a)) map.set(a, new Set()); map.get(a).add(b); };
   const supersedeEdges = [];
   for (const scope of ['project', 'global']) {
-    const all = await readMemoryRelations(scope, cwd);
+    const all = await readableMemoryRelations(scope, cwd);
     for (const r of all) {
       if (r.confirmed !== true) continue;
       if (r.type === 'contradicts') { add(r.from, r.to); add(r.to, r.from); }
@@ -2803,7 +2820,7 @@ async function buildMemoryConflictMap(cwd) {
 async function readConfirmedSupersedeEdges(cwd) {
   const out = [];
   for (const scope of ['project', 'global']) {
-    for (const r of await readMemoryRelations(scope, cwd)) {
+    for (const r of await readableMemoryRelations(scope, cwd)) {
       if (r.confirmed === true && r.type === 'supersedes' && r.from !== r.to) out.push({ scope, from: r.from, to: r.to });
     }
   }
@@ -2875,7 +2892,7 @@ async function analyzeMemoryMaintenance(cwd, scope, opts = {}) {
   const nowMs = Number.isFinite(parsedNow) ? parsedNow : Date.now();
   const dir = sc === 'global' ? memoryGlobalDir() : memoryProjectDir(cwd);
   const memories = await readMemoryDir(dir, sc);
-  const allRelations = await readMemoryRelations(sc, cwd);
+  const allRelations = await readableMemoryRelations(sc, cwd);
   const confirmed = allRelations.filter(r => r.confirmed === true);
   const valid = confirmed.filter(r => memories.has(r.from) && memories.has(r.to));
   const gone = id => !memories.has(id) && !memories.sealed?.includes(id);   // 密文条目读不出,但没有被删
@@ -2941,7 +2958,7 @@ async function analyzeMemoryMaintenance(cwd, scope, opts = {}) {
       reason = 'superseded'; priority = 'high';
       replacements = [...replacementByTarget.get(id)].sort();
       relationIds = [...supersedeRelationsByTarget.get(id)].sort();
-    } else if (ageDays != null && ageDays >= staleDays && !adjacency.has(id)) {
+    } else if (ageDays != null && ageDays >= staleDays && !adjacency.has(id) && !allRelations.sealed) {   // 关系读不出时说不了谁孤立
       reason = 'stale_isolated'; priority = 'low';
     } else continue;
     expirySuggestions.push({

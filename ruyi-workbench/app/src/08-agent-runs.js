@@ -406,7 +406,7 @@ async function saveAgentRun(run) {
     }
   });
 }
-// 明文数据里的密文快照跳过(02 sealedFilesIn)。返回的数组另带不可枚举的 sealed = 跳过了哪几次运行,给「没读到 ≠ 没有」要紧的调用方。
+// 明文数据里的密文快照跳过(02 sealedFilesIn):返回的数组带着 sealed / sealedNewest,最近一次是谁由 missionLatestRun 判。
 async function listAgentRuns(sessionId) {
   const dir = agentRunDir(sessionId);
   let files = []; try { files = await fsp.readdir(dir); } catch { return []; }
@@ -415,10 +415,12 @@ async function listAgentRuns(sessionId) {
     try {
       const run = await readAgentRunSnapshot(sessionId, file.slice(0, -5));
       if (run && !run.historyDeletedAt) out.push(run);
-    } catch (error) { if (!await sealed.skip(error, file.slice(0, -5)) && String(error && error.code || '').startsWith('work_data')) throw error; /* skip corrupt/incomplete legacy records */ }
+    } catch (error) {
+      const at = await fsp.stat(path.join(dir, file)).then(stat => stat.mtimeMs, () => Infinity);
+      if (!await sealed.skip(error, file.slice(0, -5), at) && String(error && error.code || '').startsWith('work_data')) throw error; /* skip corrupt/incomplete legacy records */
+    }
   }
-  sealed.tell(); Object.defineProperty(out, 'sealed', { value: sealed.names });
-  return out.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+  return sealed.tell(out).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
 }
 // ── digest 轮询的磁盘摘要缓存(性能) ─────────────────────────────────────────────────────────────
 // GET /api/agent-runs?view=digest 每 ~2s 被前端轮询,而 listAgentRuns 会把该会话【每个 run 快照】整份读盘 +
@@ -471,7 +473,7 @@ async function listAgentRunDigests(sessionId) {
         if (!hit.authStamp || hit.authStamp === await agentRunSnapshotStamp()) {
           agentRunDigestStats.hits += 1;
           if (hit.shadow) out.push(hit.shadow);
-          else if (hit.sealed) sealed.names.push(file.slice(0, -5));
+          else if (hit.sealed) sealed.add(file.slice(0, -5), st.mtimeMs);
           continue;
         }
       }
@@ -483,13 +485,15 @@ async function listAgentRunDigests(sessionId) {
       if (shadow) out.push(shadow);
     } catch (error) {
       agentRunDigestCache.delete(full);
-      // 密文也按文件戳记一笔:前端每 2 秒问一次,不必每次都再去开它。
-      if (await sealed.skip(error, file.slice(0, -5))) remember({ shadow: null, sealed: true });
-      else if (String(error && error.code || '').startsWith('work_data')) throw error; /* skip corrupt/incomplete legacy records */
+      // 密文也按文件戳记一笔:前端每 2 秒问一次,不必每次都再去开它。记多久见 02 sealedNoteLasts。
+      if (await sealed.skip(error, file.slice(0, -5), st ? st.mtimeMs : Infinity)) {
+        const lasts = st ? sealedNoteLasts(error) : 0;
+        if (lasts) remember({ shadow: null, sealed: true });
+        if (lasts && lasts !== Infinity) setTimeout(() => agentRunDigestCache.delete(full), lasts).unref();
+      } else if (String(error && error.code || '').startsWith('work_data')) throw error; /* skip corrupt/incomplete legacy records */
     }
   }
-  sealed.tell(); Object.defineProperty(out, 'sealed', { value: sealed.names });
-  return out.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+  return sealed.tell(out).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
 }
 // digest 一行:live 且有内存对象的 run 以【内存】为准(快照节流 1.5s,磁盘恒旧),否则用磁盘摘要。
 // r 是 listAgentRunDigests 的摘要,或路由把 live.run 浅展开叠上 live/paused 之后的对象;键序即下发序。
@@ -515,6 +519,8 @@ function agentRunDigestRow(r, live) {
 }
 // 列表与会话头都用最新一次运行作为交付证据。接力主控记录保存在源线程名下，
 // 它跟踪下游，不得覆盖本线程自己的失败或中断。
+// 3.3:读不出的密文运行(runs.sealedNewest)也可能就是最近一次。文件的修改时间不会早于那次运行的开始,所以读得出的最近一次
+// 若开始得比它还晚,它就不是;否则如实回一条 status 'unreadable'(06i / mission-state.js 都算「没跑成」),不拿更早那次的成败顶替。
 function missionLatestRun(runs, executionOnly = false) {
   let latest = null;
   for (const run of Array.isArray(runs) ? runs : []) {
@@ -522,6 +528,8 @@ function missionLatestRun(runs, executionOnly = false) {
     const cmp = latest && String(run.createdAt || '').localeCompare(String(latest.createdAt || ''));
     if (!latest || cmp > 0 || (cmp === 0 && String(run.id).localeCompare(String(latest.id)) > 0)) latest = run;
   }
+  const unread = runs && runs.sealedNewest;
+  if (unread && !(latest && Date.parse(latest.createdAt || '') > unread.at)) return { id: unread.id, status: 'unreadable' };
   return latest;
 }
 
@@ -539,9 +547,7 @@ async function stewardThreadLastRunIncomplete(sessionId, head) {
       if (!latestLive || String(latestLive.run.updatedAt || '').localeCompare(String(run.updatedAt || '')) <= 0) latestLive = runtime;
     }
     if (latestLive) return stewardRunIncomplete({ status: latestLive.run.status, paused: !!latestLive.paused });
-    const runs = await listAgentRunDigests(sid);
-    if (runs.sealed && runs.sealed.length) return true;   // 读不出的那次可能正是最近一次
-    return stewardRunIncomplete(missionLatestRun(runs, true));
+    return stewardRunIncomplete(missionLatestRun(await listAgentRunDigests(sid), true));
   } catch { return true; }
 }
 // ============================================================================
@@ -2466,8 +2472,7 @@ async function readPersonalAgentWorkflows() {
       if (!await sealed.skip(error, file) && String(error && error.code || '').startsWith('work_data')) throw error;
     }
   }
-  sealed.tell();
-  return out;
+  return sealed.tell(out);
 }
 async function readProjectAgentWorkflows(cwd) {
   try { const raw = safeJsonParse(await fsp.readFile(projectAgentWorkflowsFile(cwd), 'utf8'), {}); return (Array.isArray(raw.workflows) ? raw.workflows : []).map(x => normalizeAgentWorkflow(x, { source: 'project' })).filter(Boolean); } catch { return []; }
@@ -2478,6 +2483,7 @@ async function getAgentWorkflowLayers(cwd) {
   const personal = await readPersonalAgentWorkflows();
   const project = await readProjectAgentWorkflows(cwd);
   const merged = new Map(); for (const raw of BUILTIN_AGENT_WORKFLOWS) { const wf = normalizeAgentWorkflow(raw, { source: 'builtin', builtin: true }); if (wf) merged.set(wf.id, wf); }
+  for (const file of personal.sealed || []) merged.delete(file.slice(0, -5));   // 用户那份是密文:不拿同名的内置模板顶替(同 06 loadAllPlaybooks)
   for (const wf of personal) merged.set(wf.id, wf);
   for (const wf of project) merged.set(wf.id, wf);
   return { workflows: [...merged.values()], saved: { personal: personal.map(wf => wf.id), project: project.map(wf => wf.id) } };

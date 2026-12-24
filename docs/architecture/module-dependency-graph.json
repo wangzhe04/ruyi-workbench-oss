@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 197,
-    "providedSymbols": 5752,
-    "requiredSymbols": 5522,
+    "providedSymbols": 5755,
+    "requiredSymbols": 5523,
     "edges": 1245,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -2459,6 +2459,7 @@
         "sealedFileOnly",
         "sealedFilesIn",
         "sealedFilesTold",
+        "sealedNoteLasts",
         "serializeSessionBody",
         "sessionArtifactCredential",
         "sessionArtifactStamp",
@@ -9988,6 +9989,7 @@
         "extractMemoryRelationProposals",
         "filterMemoryForNativeCli",
         "findMemoryProposalDuplicate",
+        "findMemoryRelation",
         "fmBool",
         "fmVal",
         "inspectAgentInstructionEntries",
@@ -10117,6 +10119,7 @@
         "readMemoryReviewSession",
         "readMemoryUsageState",
         "readWorkbenchMemory",
+        "readableMemoryRelations",
         "recordMemoryProposalUsage",
         "removeAgentInstructionEntries",
         "renderAgentInstructionMemory",
@@ -13383,6 +13386,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "sealedFilesIn",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sealedNoteLasts",
           "kinds": [
             "call"
           ]
@@ -50483,6 +50493,7 @@
         "registerIntervention",
         "registerWorkspaceAttribution",
         "sealedFilesIn",
+        "sealedNoteLasts",
         "sessionAssociatedSaveIsTombstoned",
         "settleIntervention"
       ],

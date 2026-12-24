@@ -2363,6 +2363,7 @@
         "sealedFileOnly",
         "sealedFilesIn",
         "sealedFilesTold",
+        "sealedNoteLasts",
         "serializeSessionBody",
         "sessionArtifactCredential",
         "sessionArtifactStamp",
@@ -9772,6 +9773,7 @@
         "extractMemoryRelationProposals",
         "filterMemoryForNativeCli",
         "findMemoryProposalDuplicate",
+        "findMemoryRelation",
         "fmBool",
         "fmVal",
         "inspectAgentInstructionEntries",
@@ -9901,6 +9903,7 @@
         "readMemoryReviewSession",
         "readMemoryUsageState",
         "readWorkbenchMemory",
+        "readableMemoryRelations",
         "recordMemoryProposalUsage",
         "removeAgentInstructionEntries",
         "renderAgentInstructionMemory",
@@ -13143,6 +13146,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "sealedFilesIn",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sealedNoteLasts",
           "kinds": [
             "call"
           ]
