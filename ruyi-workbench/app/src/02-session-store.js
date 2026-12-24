@@ -2635,18 +2635,24 @@ async function deleteSession(id, { purgeAssociated = false } = {}) {
 }
 
 // Safety-first bulk history cleanup. It can only delete UNPINNED chats, preserves the explicitly
-// supplied current chat, and refuses to tear down a currently-running chat. This keeps the UI action
-// useful for clearing history without turning a single misclick into a "delete everything" operation.
+// supplied chats (one id or a list: the workbench thread and the one open in the steward's column), and
+// refuses to tear down a chat that is still at work. This keeps the UI action useful for clearing
+// history without turning a single misclick into a "delete everything" operation.
 async function bulkDeleteUnpinnedSessions({ preserveSessionId, purgeAssociated = false } = {}) {
-  const preserveId = safeSessionId(preserveSessionId);
+  const preserveIds = new Set([].concat(preserveSessionId ?? []).map(id => safeSessionId(id)).filter(Boolean));
+  // An engine child is only one way to be at work: a turn waiting in the queue holds its execution owner
+  // (turnSettlers) before any engine starts, and crews and background commands outlive their turn.
+  const atWork = id => activeChildren.has(id) || turnSettlers.has(id)
+    || [...activeAgentRuns.values()].some(live => live?.run?.sessionId === id)
+    || (EventStreamHooks.backgroundShells?.counts()?.[id] || 0) > 0;
   const sessions = await listSessions();
   const deleted = [];
   const skipped = { pinned: 0, preserved: 0, active: 0 };
   for (const meta of sessions) {
     if (!meta || !meta.id) continue;
     if (meta.pinned) { skipped.pinned++; continue; }
-    if (preserveId && meta.id === preserveId) { skipped.preserved++; continue; }
-    if (activeChildren.has(meta.id)) { skipped.active++; continue; }
+    if (preserveIds.has(meta.id)) { skipped.preserved++; continue; }
+    if (atWork(meta.id)) { skipped.active++; continue; }
     await deleteSession(meta.id, { purgeAssociated });
     deleted.push(meta.id);
   }
