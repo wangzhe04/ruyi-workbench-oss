@@ -37,7 +37,7 @@ import { stewardPlainReason } from './steward-conversation.js';   // 内部代�
 import { icon, permissionIconName } from './icons.js';
 import { chatProviders } from './util.js';
 import { CONFIG_CHANGED_EVENT } from './util.js';
-import { apiErrorSentence } from './api-error-i18n.js';
+import { apiErrorSentence, apiErrorWords } from './api-error-i18n.js';
 // 121-K7（§7.2 表首行／§13.5 登记③）：「多久之后」那句人话只有 js/rail-pocket.js 那一份
 // （口袋、焦点栏「接下来」与本页这张表说同一句话，不各写一个 Intl.RelativeTimeFormat）。
 // 123-M2：本页改成可建可改之后，列表要的是【全量】任务行（describeKey / state / policy），
@@ -1297,7 +1297,7 @@ export function createStewardSettingsDomain({
     }
     return body;
   }
-  const scheduleErrorReason = response => scheduleRefusal(apiErrorInfo(response?.error || response).code, t) || apiErrorSentence(apiErrorInfo(response?.error || response), t) || stewardPlainReason(stewardErrorText(response?.error || response), t);
+  const scheduleErrorReason = response => { const info = apiErrorInfo(response?.error || response); return scheduleRefusal(info.code, t) || (/^api\.(request_failed|internal_error)$/.test(info.code) ? apiErrorWords(info, t) : apiErrorSentence(info, t)) || stewardPlainReason(stewardErrorText(response?.error || response), t); };
   function scheduleFormIncomplete(body) {
     const gap = scheduleFormGap(body);
     if (gap) scheduleFormError(t('settings.steward.schedule.form.failed', { reason: t(gap) }));

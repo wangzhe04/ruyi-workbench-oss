@@ -520,6 +520,7 @@ const LEGACY_API_ERROR_CODES = new Map([
   ['文件不存在', 'file.missing'],
   ['当前文件不存在', 'file.missing'],
   ['文件已删除，请使用 Diff 查看删除前内容', 'editor.file_deleted'],
+  ['不是支持的代码/文本文件', 'editor.not_text'],
   ['该路径属于应用内部数据(配置/会话/记忆等),已禁止预览', 'file.internal_data'],
   ['无法打开资源管理器(系统未提供 PowerShell/Explorer)', 'file.explorer_failed'],
   ['无法确定此链接所属的工作目录', 'file.link_folder_unknown'],
@@ -110982,10 +110983,10 @@ async function handleApi(req, res, pathname) {
         const handle = await fsp.open(real, 'r');
         try {
           const st = await handle.stat(), version = Math.round(st.mtimeMs) + '-' + st.size;   // 播放器记着它放的是哪一版;version=1 只问现在是哪一版
-          if (q.get('version') === '1') return send(res, json({ ok: true, version }));
           if (!st.isFile() || !st.size || st.size > 128 * 1024 * 1024) {
             return send(res, apiFailure('file.playback_size', {}, 'Expected 1 byte to 128 MiB', 413));
           }
+          if (q.get('version') === '1') return send(res, json({ ok: true, version }));
           res.writeHead(200, { 'content-type': mime, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'x-file-version': version, 'content-length': String(st.size) });
           await require('node:stream/promises').pipeline(handle.createReadStream({ end: st.size - 1, autoClose: false }), res);
           return;
@@ -113680,7 +113681,7 @@ async function handleOverlayApiRoutes(req, res, pathname) {
     const zipSha256 = await overlayZipSha256(zipPath);
     const extractDir = path.join(OVERLAY_TOOL_DIR(), 'extract-' + Date.now() + '-' + crypto.randomBytes(3).toString('hex'));
     const ext = await extractOverlayZip(zipPath, extractDir);
-    if (!ext.ok) { await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {}); return send(res, apiFailure('overlay.unpack_failed', {}, '解压失败: ' + ext.error, 500)); }
+    if (!ext.ok) { await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {}); return send(res, apiFailure('overlay.unpack_failed', {}, String(ext.error || '解压失败'), 500)); }
     const overlayRoot = await findOverlayRoot(extractDir);
     if (!overlayRoot) { await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {}); return send(res, json({ ok: false, error: '解压后未找到 overlay 包(缺 payload/update-manifest.json)' }, 400)); }
     const target = externalRoot();
@@ -113701,7 +113702,7 @@ async function handleOverlayApiRoutes(req, res, pathname) {
     if (!zipPath.toLowerCase().endsWith('.zip') || !fs.existsSync(zipPath)) return send(res, json({ ok: false, error: 'zip 包不存在或不是 .zip 文件' }, 400));
     const extractDir = path.join(OVERLAY_TOOL_DIR(), 'extract-' + Date.now() + '-' + crypto.randomBytes(3).toString('hex'));
     const ext = await extractOverlayZip(zipPath, extractDir);
-    if (!ext.ok) { await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {}); return send(res, apiFailure('overlay.unpack_failed', {}, '解压失败: ' + ext.error, 500)); }
+    if (!ext.ok) { await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {}); return send(res, apiFailure('overlay.unpack_failed', {}, String(ext.error || '解压失败'), 500)); }
     const overlayRoot = await findOverlayRoot(extractDir);
     if (!overlayRoot) { await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {}); return send(res, json({ ok: false, error: '解压后未找到 overlay 包' }, 400)); }
     const target = externalRoot();
@@ -124719,9 +124720,9 @@ const STEWARD_TOOL_LABELS_EN = Object.freeze({
 const STEWARD_FAILED_EN = Object.freeze({
   invalid_request: 'some details were missing or not allowed', not_found: 'it is not there any more', invalid_target: 'that thread cannot take it', outside_workspace: 'that folder is not one of the work folders',
   'steward.busy': 'it is busy at the moment', 'steward.queued': 'it is still waiting in the queue', not_running: 'it is not running', no_agent_run: 'there is no crew at work in it', not_changed: 'it is like that already',
-  seated_by_user: 'you are in that thread yourself', already_sent: 'it had been sent already', relay_failed: 'it is not certain that it arrived', version_conflict: 'it had changed in the meantime', delivery_changed: 'it had changed in the meantime',
+  seated_by_user: 'you are in that thread yourself', already_sent: 'it had been sent already', relay_failed: 'it may not have arrived, please look at the thread', version_conflict: 'it had changed in the meantime', delivery_changed: 'it had changed in the meantime',
   quota_exceeded: 'a limit is reached', capacity_exceeded: 'a limit is reached', budget_exceeded: 'a limit is reached', hourly_cap: 'a limit is reached', 'scheduler.capacity_exceeded': 'there are too many scheduled tasks',
-  'scheduler.disabled': 'scheduled tasks are switched off', 'scheduler.unavailable': 'the list of scheduled tasks cannot be read at the moment', attachment_missing: 'an attachment is not there any more', attachment_protected: 'a protected picture cannot be passed on',
+  'scheduler.disabled': 'scheduled tasks are switched off', 'scheduler.unavailable': 'the list of scheduled tasks cannot be read at the moment', attachment_missing: 'the attachment cannot be passed on, please add it again', attachment_protected: 'a protected picture cannot be passed on',
   attachment_channel_unsupported: 'the thread cannot take attachments at the moment', scope_requires_thread: 'that is set in the thread itself',
 });
 

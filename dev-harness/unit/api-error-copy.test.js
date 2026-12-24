@@ -102,7 +102,15 @@ test('a refusal that the server says only in Chinese is said in the language of 
   assert.ok(notes.length <= 9, 'sentences without words of their own, only fewer: ' + notes.join(' | '));
   // A Chinese file name in an English sentence is no Chinese sentence.
   for (const text of ["ENOENT: no such file or directory, open 'D:\\\\资料\\\\报告.docx'", 'Provider said: “模型不存在” is unknown', 'HTTP 404: not found']) assert.equal(present(http(text)), text);
-  assert.equal(present(new Error(JSON.stringify({ ok: false, error: { code: 'overlay.unpack_failed', params: {}, message: '解压失败: x' } }))), tFor('en')('error.code.overlayUnpackFailed'));
+  // Codes that carry the reason of this one time: it is said in any case, and called Chinese if it is.
+  const detailed = message => present(new Error(JSON.stringify({ ok: false, error: { code: 'overlay.unpack_failed', params: {}, message } })));
+  assert.match(detailed('There is not enough space on the disk.'), /could not be unpacked.*\(There is not enough space on the disk\.\)$/);
+  assert.match(detailed('磁盘空间不足'), /could not be unpacked.*only a Chinese note about the reason: “磁盘空间不足”/);
+  // What is a Chinese sentence and what only has a Chinese name in it.
+  const { isForeignChinese } = await esm('js/api-error-i18n.js');
+  for (const [text, foreign] of [['File not found: 报告.docx', false], ['structured summary validation failed (missing sections); 降级保留原文', false], ['Kimi 压缩等待超时', true], ['HTTP 401: 无效的令牌', true],
+    ['C:\\work\\a 是一个文件夹,不能当文件写', true], ['http://127.0.0.1:1234 连不上', true], ['“模型不存在”', true], ['\\\\server\\资料\\a.txt is gone', false], ['需提供 grantId 或 all:true', true], ['', false]])
+    assert.equal(isForeignChinese(text, tFor('en')), foreign, text);
   assert.match(present(new Error(JSON.stringify({ ok: false, error: { code: 'api.internal_error', params: {}, message: '回合在排队时被取消' } }))), /^It did not work\. .*“回合在排队时被取消”$/);
 });
 

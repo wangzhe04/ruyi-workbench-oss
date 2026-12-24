@@ -97,35 +97,44 @@ export function mountReference(host, path, sessionId, { lazy = false, attach = n
     return input;
   };
   const address = more => '/api/file/preview?' + new URLSearchParams({ path, playback: '1', ...more, sessionId: sessionId || '' });
-  const load = async () => {
+  // `old`: the player that is open. It stays until the new one can be played, and it stays for good if there is no new one to be had:
+  // the file on the disk is already written over, so what is open may be the last copy.
+  const load = async (old = null) => {
     const controller = new AbortController();
     const player = document.createElement(isVideo ? 'video' : 'audio');
     player.controls = true;
     player.playsInline = true;
     player.setAttribute('aria-label', fileBasename(path));
     let url;
-    box.dispose = () => {
+    const release = () => {
       controller.abort();
       player.onerror = null;
       player.pause();
       player.removeAttribute('src');
       player.load();
       if (url) URL.revokeObjectURL(url);
-      box.dispose = box.askVersion = null;
     };
+    const mine = () => { release(); box.dispose = box.askVersion = null; };
+    box.dispose = old ? () => { release(); old.dispose(); } : mine;
     const fail = message => {
-      box.dispose?.();
-      box.replaceChildren(el('span', 'muted', message), button(t('media.retry'), load));
+      if (!old) { mine(); return box.replaceChildren(el('span', 'muted', message), button(t('media.retry'), () => load())); }
+      release(); box.dispose = old.dispose; old.say(message);
     };
-    box.replaceChildren(el('span', 'muted', t('file.preview.loading')));
+    if (!old) box.replaceChildren(el('span', 'muted', t('file.preview.loading')));
     try {
       const res = await apiRaw(address(), { signal: controller.signal });
       if (!res.ok || !/^(audio|video)\//.test(res.headers.get('content-type') || '')) return fail(res.status === 413 ? t('media.size') : t('media.unavailable'));
       const blob = await res.blob(), version = res.headers.get('x-file-version');
       if (controller.signal.aborted) return;
       url = URL.createObjectURL(blob);
-      player.onerror = () => fail(t('media.decode'));
+      const playable = old && new Promise((resolve, reject) => { player.onloadedmetadata = resolve; player.onerror = reject; });
+      if (old) player.preload = 'metadata'; else player.onerror = () => fail(t('media.decode'));
       player.src = url;
+      if (old) {
+        if (!await playable.then(() => true, () => false)) return controller.signal.aborted ? undefined : fail(t('media.decode'));
+        if (controller.signal.aborted) return;
+        player.onerror = () => fail(t('media.decode')); old.dispose(); old = null; box.dispose = mine;
+      }
       const toolbar = el('div', 'reference-tools');
       const rate = el('select');
       rate.setAttribute('aria-label', t('media.speed'));
@@ -210,13 +219,15 @@ export function mountReference(host, path, sessionId, { lazy = false, attach = n
         if (!now?.version || now.version === version || controller.signal.aborted || box.querySelector('.reference-newer')) return;
         const note = el('div', 'reference-tools reference-newer');
         note.setAttribute('role', 'status');
-        note.append(el('span', 'muted', t('media.newer')), button(t('media.loadNewer'), () => { box.dispose?.(); return load(); }));
+        const words = el('span', 'muted', t('media.newer')), get = button(t('media.loadNewer'), () => { get.disabled = true; return load({ dispose: mine, say }); });
+        const say = message => { get.disabled = false; words.textContent = t('media.newerFailed', { reason: message }); };
+        note.append(words, get);
         player.after(note);
       });
     } catch { if (!controller.signal.aborted) fail(t('media.unavailable')); }
   };
   if (!lazy) return void load();
-  const start = button(t('media.preview', { file: fileBasename(path) }), load);
+  const start = button(t('media.preview', { file: fileBasename(path) }), () => load());
   start.classList.add('reference-start');
   box.appendChild(start);
 }

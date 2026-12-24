@@ -223,9 +223,9 @@ const STEWARD_TOOL_LABELS_EN = Object.freeze({
 const STEWARD_FAILED_EN = Object.freeze({
   invalid_request: 'some details were missing or not allowed', not_found: 'it is not there any more', invalid_target: 'that thread cannot take it', outside_workspace: 'that folder is not one of the work folders',
   'steward.busy': 'it is busy at the moment', 'steward.queued': 'it is still waiting in the queue', not_running: 'it is not running', no_agent_run: 'there is no crew at work in it', not_changed: 'it is like that already',
-  seated_by_user: 'you are in that thread yourself', already_sent: 'it had been sent already', relay_failed: 'it is not certain that it arrived', version_conflict: 'it had changed in the meantime', delivery_changed: 'it had changed in the meantime',
+  seated_by_user: 'you are in that thread yourself', already_sent: 'it had been sent already', relay_failed: 'it may not have arrived, please look at the thread', version_conflict: 'it had changed in the meantime', delivery_changed: 'it had changed in the meantime',
   quota_exceeded: 'a limit is reached', capacity_exceeded: 'a limit is reached', budget_exceeded: 'a limit is reached', hourly_cap: 'a limit is reached', 'scheduler.capacity_exceeded': 'there are too many scheduled tasks',
-  'scheduler.disabled': 'scheduled tasks are switched off', 'scheduler.unavailable': 'the list of scheduled tasks cannot be read at the moment', attachment_missing: 'an attachment is not there any more', attachment_protected: 'a protected picture cannot be passed on',
+  'scheduler.disabled': 'scheduled tasks are switched off', 'scheduler.unavailable': 'the list of scheduled tasks cannot be read at the moment', attachment_missing: 'the attachment cannot be passed on, please add it again', attachment_protected: 'a protected picture cannot be passed on',
   attachment_channel_unsupported: 'the thread cannot take attachments at the moment', scope_requires_thread: 'that is set in the thread itself',
 });
 

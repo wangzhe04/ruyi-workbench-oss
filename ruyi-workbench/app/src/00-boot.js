@@ -520,6 +520,7 @@ const LEGACY_API_ERROR_CODES = new Map([
   ['文件不存在', 'file.missing'],
   ['当前文件不存在', 'file.missing'],
   ['文件已删除，请使用 Diff 查看删除前内容', 'editor.file_deleted'],
+  ['不是支持的代码/文本文件', 'editor.not_text'],
   ['该路径属于应用内部数据(配置/会话/记忆等),已禁止预览', 'file.internal_data'],
   ['无法打开资源管理器(系统未提供 PowerShell/Explorer)', 'file.explorer_failed'],
   ['无法确定此链接所属的工作目录', 'file.link_folder_unknown'],

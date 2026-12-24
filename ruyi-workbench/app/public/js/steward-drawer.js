@@ -50,7 +50,7 @@ import { openWorks, warmWorks, worksList, worksOf } from './turn-works.js';
 import { createThreadPages, mountResultPages } from './steward-thread-pages.js';
 import { createThreadComposer } from './steward-thread-composer.js';
 import { createThreadMemory } from './steward-thread-memory.js';
-import { apiErrorSentence } from './api-error-i18n.js';
+import { apiErrorSentence, apiErrorWords } from './api-error-i18n.js';
 // 121-K7（§2.6 末条「接下来：定时任务最近两条」）：读口与排序判据只有 js/rail-pocket.js 那一份
 // —— 口袋上的那个计数与这里的两行读同一发 GET /api/scheduler/tasks、按同一条规则排序。抽屉
 // 【不自己拼那条请求】，也不写第二份「哪两条才算接下来」（同一件事一处判据的老规矩）。
@@ -1868,7 +1868,7 @@ export function createStewardDrawer({
       const words = result.level === 0 ? { p1: fmtTokens(result.freshTokens || 0), p2: fmtTokens(result.beforeTokens || 0) } : { p1: fmtTokens(result.beforeTokens || 0), p2: fmtTokens(result.afterTokens || 0) };
       toast(t(result.level === 0 ? 'toast.compactNothingSince' : result.level === 1 ? 'toast.compactL1Done' : 'toast.compactDone', words), result.level === 0 ? '' : 'ok');
     } catch (error) {
-      toast(t('toast.compactFail', { p1: apiErrorSentence(error instanceof Error ? apiErrorInfo(error) : error, t) || stewardPlainReason(stewardErrorText(error instanceof Error ? apiErrorInfo(error) : error), t) }), 'err');
+      toast(t('toast.compactFail', { p1: apiErrorWords(apiErrorInfo(error), t) || t('common.unknownError') }), 'err');
       return false;
     } finally {
       compactingThreads.delete(id);

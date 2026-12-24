@@ -120,7 +120,7 @@ const CODE_COPY = new Set([
   // 3.3:以前只有服务端那句中文的(00-boot LEGACY_API_ERROR_CODES 给的码,和几条路由直接给的)。
   'thread.turn_running', 'agent_run.still_running', 'agent_run.delete_running', 'agent_run.already_ended', 'agent_run.proposal_gone', 'agent_run.proposal_handled',
   'steer.not_in_queue', 'steer.cannot_take_back', 'workspace.not_allowed', 'file.missing', 'file.explorer_failed', 'file.link_folder_unknown', 'mcp.folder_invalid',
-  'mcp.manifest_missing', 'mcp.manifest_invalid', 'mcp.id_reserved', 'mcp.named_twice', 'mcp.too_many', 'editor.file_deleted', 'mcp.nothing_to_import', 'mcp.connector_off', 'overlay.zip_invalid',
+  'mcp.manifest_missing', 'mcp.manifest_invalid', 'mcp.id_reserved', 'mcp.named_twice', 'mcp.too_many', 'editor.file_deleted', 'editor.not_text', 'mcp.nothing_to_import', 'mcp.connector_off', 'overlay.zip_invalid',
   'overlay.unpack_failed', 'overlay.not_a_package', 'overlay.tool_failed', 'agent_workflow.invalid', 'agent_workflow.too_many_nodes', 'agent_workflow.text_too_long',
   'playbook.incomplete', 'skill.not_found', 'skill.not_yours', 'kimi.cli_missing', 'kimi.models_unreadable', 'kimi.no_session', 'claude.compact_native',
 ]);
@@ -178,11 +178,15 @@ export function humanizeEmbeddedPayload(text, max = 300) {
 // provider-settings.js 的 mcpErrText 早就为同一个坑就地打过一块（它的注释写的是同一个诊断）。
 // 上游收口之后那一块已经是冗余的，但删它是另一处回归面，本刀不顺手动：登记在号文里。
 // 服务端有些原因至今只有一句中文。页面不是中文时不把它当成自己的话端出来：说清楚这是一句中文的附注，原话留着（可以拿去翻译、发给支持人员）。
-// 只看句子本身：英文句子里带着的中文文件名、引号里的中文不算。
+// 只看句子本身：引号里的话、路径、网址、文件名不算；剩下的里汉字比外文词多，才是一句中文（「Kimi 压缩等待超时」是，「File not found: 报告.docx」不是）。
 const HAN = /[\u4e00-\u9fff]/;
 export function isForeignChinese(text, t) {
-  const own = String(t('error.api.requestFailed') || ''), sentence = String(text == null ? '' : text).replace(/[A-Za-z]:[\\/][^\n"'“”‘’「」<>|]*|["'“‘「][^"'”’」]*["'”’」]/g, '');
-  return HAN.test(sentence) && !HAN.test(own) && !/^\[?error\.api\./.test(own);
+  const own = String(t('error.api.requestFailed') || ''), whole = String(text == null ? '' : text);
+  if (!HAN.test(whole) || HAN.test(own) || /^\[?error\.api\./.test(own)) return false;
+  const words = value => (value.match(/[A-Za-z]{2,}/g) || []).length;
+  const bare = whole.replace(/["'“‘「`][^"'”’」`]*["'”’」`]|(?:[A-Za-z]:[\\/]|\\\\|https?:\/\/)[^\s"'“”‘’「」<>|]*/g, ' '), sentence = /[A-Za-z\u4e00-\u9fff]/.test(bare) ? bare : whole;
+  const unnamed = sentence.replace(/\S*\.[A-Za-z0-9]{1,5}(?![A-Za-z0-9])/g, ' '), rest = words(unnamed) > 1 ? unnamed : sentence;
+  return (rest.match(/[\u4e00-\u9fff]/g) || []).length > words(rest);
 }
 const inPageWords = (text, t) => (isForeignChinese(text, t) ? t('error.api.chineseNote', { detail: humanizeEmbeddedPayload(text) }) : text);
 export function createApiErrorPresenter({ t, apiErrorInfo, rawApiErrText, privacyFailure }) {
@@ -207,8 +211,8 @@ export function createApiErrorPresenter({ t, apiErrorInfo, rawApiErrText, privac
     const text = apiErrorSentence(info, t);
     if (text) {
       const message = String(info.message || '');
-      const detail = WITH_DETAIL.has(info.code) && message && message !== info.code && !looksLikeRawPayload(message) && !isForeignChinese(message, t) ? humanizeEmbeddedPayload(message) : '';
-      return detail ? t('error.code.withDetail', { text, detail }) : text;
+      const detail = WITH_DETAIL.has(info.code) && message && message !== info.code && !looksLikeRawPayload(message) ? humanizeEmbeddedPayload(message) : '';
+      return detail ? t('error.code.withDetail', { text, detail: isForeignChinese(detail, t) ? t('error.api.chineseDetail', { detail }) : detail }) : text;
     }
     const raw = rawApiErrText(error);
     if (typeof raw !== 'string' || !raw) return raw;
@@ -223,3 +227,5 @@ export function createApiErrorPresenter({ t, apiErrorInfo, rawApiErrText, privac
   }
   return apiErrText;
 }
+// 同一份说法，给手上只有 t 的模块用（右栏、线程头上的那几枚）：info 是 net.js apiErrorInfo 解出来的那一格。
+export const apiErrorWords = (info, t) => createApiErrorPresenter({ t, apiErrorInfo: () => info, rawApiErrText: () => info.message, privacyFailure: () => null })(info);
