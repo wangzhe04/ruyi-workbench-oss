@@ -4103,7 +4103,7 @@
   "tools.verb.web_search": "联网搜索",
   "tools.verb.workbench_self_status": "查看工作台状态",
   "usage.budget": "预算",
-  "usage.budget.over": "本月已用约 {{spent}} / 预算 {{budget}}，超出约 {{over}}（估算）",
+  "usage.budget.over": "本月已用（只计这个币种）约 {{spent}} / 预算 {{budget}}，超出约 {{over}}（估算）",
   "usage.budget.progress": "本月预算（只计这个币种）：约 {{spent}} / {{budget}} · {{percent}}%（估算）",
   "usage.budget.unlimited": "本月已用约 {{spent}}（未设预算上限）",
   "usage.context": "上下文用量",

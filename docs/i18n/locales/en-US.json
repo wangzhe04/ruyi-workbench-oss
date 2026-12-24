@@ -4103,7 +4103,7 @@
   "tools.verb.web_search": "Search the web",
   "tools.verb.workbench_self_status": "Workbench status",
   "usage.budget": "Budget",
-  "usage.budget.over": "This month: about {{spent}} / budget {{budget}}, over by about {{over}} (estimate)",
+  "usage.budget.over": "This month (this currency only): about {{spent}} / budget {{budget}}, over by about {{over}} (estimate)",
   "usage.budget.progress": "Monthly budget (this currency only): about {{spent}} / {{budget}} · {{percent}}% (estimate)",
   "usage.budget.unlimited": "This month: about {{spent}} (no budget cap)",
   "usage.context": "Context usage",
