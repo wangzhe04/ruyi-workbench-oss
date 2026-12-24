@@ -104,6 +104,48 @@ test('a failed test is shown on the card of its provider, also when the cards we
   assert.match(line(0).textContent, /^✗ ./);
 });
 
+// A person in the manual list: the browser says "focus" again when its window comes back, and "change" before "blur" on leaving.
+const ids = models => models.map(model => model.id);
+const enter = list => { list.focus(); page.fire(list, 'focus', { bubbles: false }); };
+const lookAway = list => { page.fire(list, 'blur', { bubbles: false }); page.fire(list, 'focus', { bubbles: false }); };
+const leave = list => { list.blur(); page.fire(list, 'change'); page.fire(list, 'blur', { bubbles: false }); };
+for (const [id, name, before, after] of [['delta', 'before the first letter', 'm1', 'm1\nmy-model'], ['epsilon', 'in the middle of a name', 'm1\nmy-', 'm1\nmy-model']]) {
+  test(`models that a test finds while somebody is in the manual list are kept: the answer comes ${name}`, async () => {
+    open({ providers: [provider(id)] });
+    check(0);
+    await page.wait();
+    const list = cards()[0].querySelector('textarea');
+    enter(list);
+    if (before !== list.value) page.type(list, before);
+    answers[id]({ ok: true, models: [{ id: 'm1' }, { id: 'm2' }, { id: 'm3' }] });
+    await page.wait(20);
+    assert.ok(line(0).classList.contains('good'));
+    assert.deepEqual([list.value, document.activeElement === list], [before, true], 'nothing changes under the cursor');
+    lookAway(list);
+    page.type(list, after);
+    leave(list);
+    const [draft] = state.providersDraft;
+    assert.deepEqual([ids(draft.models).sort(), draft.hiddenModels], [['m1', 'm2', 'm3', 'my-model'], undefined]);
+    assert.deepEqual(list.value.split('\n').sort(), ids(draft.models).sort(), 'the box shows what will be saved');
+    assert.equal(cards()[0].querySelector('.prov-modct').textContent, t('provider.modelCount.other', { count: 4 }));
+    // What the person takes out himself still goes away and stays away.
+    enter(list);
+    page.type(list, 'm1\nmy-model');
+    leave(list);
+    assert.deepEqual([ids(draft.models), draft.hiddenModels], [['m1', 'my-model'], ['m2', 'm3']]);
+  });
+}
+test('models that come in from elsewhere while somebody is in the manual list are not taken for removed ones', async () => {
+  open({ providers: [provider('zeta')] });
+  const list = cards()[0].querySelector('textarea'), { publishProviderModels } = await page.load('model-catalog.js');
+  enter(list);
+  publishProviderModels(state.config.providers[0], [{ id: 'm2' }], state.providersDraft);
+  lookAway(list);
+  page.type(list, 'm1\nmy-model');
+  leave(list);
+  assert.equal(state.providersDraft[0].hiddenModels, undefined);
+});
+
 test('taking away the price of a model can be saved', async () => {
   open({ providers: [provider('alpha', { pricing: { currency: 'CNY', inputPerM: 1, models: [{ model: 'm1', inputPerM: 9 }] } })] });
   assert.equal(node('saveConfigBtn').disabled, true);
