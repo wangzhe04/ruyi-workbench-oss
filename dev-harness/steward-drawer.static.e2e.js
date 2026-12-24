@@ -599,7 +599,7 @@ const board = read('js/steward-board.js');
 // 这【一个】入口，本模块没有第二条打开路径。文案由 kind 决定这件事一个字没变。
 ok(/if \(row\.asksYou && typeof row\.asksYou === 'object' && String\(row\.asksYou\.kind \|\| ''\)\) \{/.test(board)
   && /pill\.onclick = \(\) => openRow\(sessionId\);/.test(board)
-  && /if \(isStewardMode\(\)\) return openThread\(id\);/.test(board)
+  && /if \(isStewardMode\(\)\) \{ dropHiddenSearch\(\); return openThread\(id\); \}/.test(board)
   && /t\(STEWARD_BOARD_ASKS_YOU_KEYS\[kind\] \|\| STEWARD_BOARD_ASKS_YOU_KEYS\.soft\)/.test(board)
   && !/t\('stewardShell\.board\.asksYou'\)/.test(board),
   'J9 左栏行 pill 的文案【由 asksYou.kind 决定】（不是写死一句），点它仍然是打开那一条（管家＝抽屉开到它，工作台＝openSession；同一个 openRow 入口）');
