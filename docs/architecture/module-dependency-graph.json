@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 194,
-    "providedSymbols": 5805,
-    "requiredSymbols": 5598,
+    "providedSymbols": 5829,
+    "requiredSymbols": 5605,
     "edges": 1240,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -3413,6 +3413,7 @@
         "PREVIEW_IMG_MIME",
         "PREVIEW_TEXT_EXTS",
         "PREVIEW_TEXT_MAX",
+        "PROGRAM_FOLDERS",
         "PROJECT_RUN_FILES",
         "PrivacyFileIoHooks",
         "PrivacyRecipientHooks",
@@ -3473,7 +3474,9 @@
         "invalidFileName",
         "isAutoLoadedLaunchConfigPath",
         "isBrowserDocumentTarget",
+        "isDesktopComponentTool",
         "isOsCriticalPath",
+        "isProgramFilePath",
         "isSensitiveDataPath",
         "isSensitiveHardlinkAlias",
         "isSensitiveHardlinkStat",
@@ -3506,6 +3509,7 @@
         "privacyMapBounded",
         "privacyQueryDrives",
         "probeGitCliAsync",
+        "programRoots",
         "providerIsLocal",
         "readFilePreview",
         "readdirTimed",
@@ -3590,6 +3594,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "externalRoot",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "fs",
           "kinds": [
             "read"
@@ -3600,6 +3611,13 @@
           "symbol": "fsp",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "isPkg",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -3821,6 +3839,13 @@
         },
         {
           "provider": "04-permission-runtime.js",
+          "symbol": "isEquivalentDesktopAccServer",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
           "symbol": "logEvent",
           "kinds": [
             "call"
@@ -3829,6 +3854,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "mcpDropInDirs",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "sanitizeServerId",
           "kinds": [
             "call"
           ]
@@ -3969,6 +4001,7 @@
         "MCP_FAILURE_COOLDOWN_MS",
         "MCP_RETIRE_LIMIT_MS",
         "MCP_STDIO_LINE_MAX_CHARS",
+        "MCP_THIS_COMPUTER",
         "MCP_TOOLS_LIST_MAX_PAGES",
         "ManagedMcp",
         "McpHttpClient",
@@ -4107,6 +4140,7 @@
         "mcpRuntimeCommon",
         "mcpServerRequestReply",
         "mcpShortHash",
+        "mcpSseMessageAddress",
         "mcpStartingClients",
         "mcpStartupRpcMs",
         "mcpToolAllowed",
@@ -9852,8 +9886,18 @@
         "STEWARD_CONFIG_TIER_CONFIRM",
         "STEWARD_CONFIG_TIER_FORBIDDEN_NOTE",
         "STEWARD_CONFIG_TIER_FREE",
+        "STEWARD_DATAROOT_CHILD",
+        "STEWARD_DATAROOT_GENERATION",
+        "STEWARD_DATAROOT_MARK",
+        "STEWARD_DATAROOT_MINE_RE",
+        "STEWARD_DATAROOT_NAME",
+        "STEWARD_DATAROOT_OPEN",
+        "STEWARD_DATAROOT_OWN",
+        "STEWARD_DATAROOT_SEP",
         "STEWARD_DATAROOT_STATE",
         "STEWARD_DATAROOT_TAIL",
+        "STEWARD_DATAROOT_USERS",
+        "STEWARD_DATAROOT_USERS_RE",
         "STEWARD_DELIVERABLE_CHARS",
         "STEWARD_DIGEST_LIMITS",
         "STEWARD_EVENT_KINDS",
@@ -9895,6 +9939,8 @@
         "STEWARD_NOTIFY_KINDS",
         "STEWARD_NOTIFY_TEXT_CHARS",
         "STEWARD_NOTIFY_WINDOW_MS",
+        "STEWARD_PATH_MOVE_RE",
+        "STEWARD_PATH_TOKENS",
         "STEWARD_PERMISSION_LABELS",
         "STEWARD_PERMISSION_MODE",
         "STEWARD_PERMISSION_RANK",
@@ -9958,6 +10004,7 @@
         "stewardConfigTierFor",
         "stewardCoveringLastTurn",
         "stewardCwdFirst",
+        "stewardDataRootReached",
         "stewardExemptAbsoluteDeleteTarget",
         "stewardExemptBareName",
         "stewardExemptBridgedArgs",
@@ -9982,6 +10029,7 @@
         "stewardExemptToolNameHit",
         "stewardForeignProjection",
         "stewardHasText",
+        "stewardHelperPlace",
         "stewardHumanizeIds",
         "stewardMayAct",
         "stewardMayTightenTo",
@@ -9989,6 +10037,8 @@
         "stewardOpenAiFallback",
         "stewardPaidCall",
         "stewardPaidSubmissionReason",
+        "stewardPathDepth",
+        "stewardPathsReach",
         "stewardPendingOneLine",
         "stewardPendingTotal",
         "stewardPermissionLabel",
@@ -12875,6 +12925,20 @@
         },
         {
           "provider": "06i-steward-core.js",
+          "symbol": "STEWARD_DATAROOT_CHILD",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "STEWARD_DATAROOT_SEP",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
           "symbol": "STEWARD_DATAROOT_STATE",
           "kinds": [
             "read"
@@ -14095,6 +14159,13 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "stewardAutoAskReason",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardHelperPlace",
           "kinds": [
             "call"
           ]
@@ -20478,6 +20549,7 @@
         "FILE_EDIT_ENCODING_HINT_UNDECODABLE",
         "FILE_EDIT_MAX_BYTES",
         "FILE_EDIT_PS_ENCODING_TIP",
+        "FILE_PUT_WHOLE",
         "FILE_READ_CHAR_DEFAULT",
         "FILE_READ_CHAR_MAX",
         "FILE_READ_JSON_BUDGET",
@@ -20563,6 +20635,7 @@
         "fileToolFsFailure",
         "fileToolNotFound",
         "fileToolPrivacySourceOptions",
+        "fileToolPutFailed",
         "fileToolUnencodable",
         "fileToolWorkspaceDir",
         "fileToolWriteChains",
@@ -47961,8 +48034,10 @@
         "dataRoot",
         "dataRootAliases",
         "decodeTextFileBytes",
+        "externalRoot",
         "fs",
         "fsp",
+        "isPkg",
         "os",
         "path",
         "paths",
@@ -48032,8 +48107,10 @@
       "symbols": [
         "activeChildren",
         "bundledComponentsDir",
+        "isEquivalentDesktopAccServer",
         "logEvent",
         "mcpDropInDirs",
+        "sanitizeServerId",
         "toolboxComponentsDir"
       ],
       "direction": "forward"
@@ -50880,6 +50957,8 @@
       "from": "07-autonomy.js",
       "to": "06i-steward-core.js",
       "symbols": [
+        "STEWARD_DATAROOT_CHILD",
+        "STEWARD_DATAROOT_SEP",
         "STEWARD_DATAROOT_STATE",
         "STEWARD_DATAROOT_TAIL",
         "StewardHooks",
@@ -51212,6 +51291,7 @@
       "to": "06i-steward-core.js",
       "symbols": [
         "stewardAutoAskReason",
+        "stewardHelperPlace",
         "stewardRunIncomplete",
         "stewardSanitizeText"
       ],

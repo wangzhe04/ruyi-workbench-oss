@@ -4888,7 +4888,7 @@
   "settings.mcp.cat.startup": "Process failed to start — check the command path",
   "settings.mcp.cat.network": "Network unreachable — check the URL and network",
   "settings.mcp.cat.timeout": "Connection timed out",
-  "settings.mcp.cat.security": "Blocked by security policy (internal or invalid URL)",
+  "settings.mcp.cat.security": "Blocked by a safety rule (the address is internal, invalid or not the connector's own)",
   "settings.mcp.cat.toolRegistration": "Failed to list tools",
   "settings.mcp.cat.protocol": "Protocol handshake failed (the peer may not be an MCP server)",
   "settings.mcp.cat.unknown": "Unknown error",
