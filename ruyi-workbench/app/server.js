@@ -110983,10 +110983,10 @@ async function handleApi(req, res, pathname) {
         const handle = await fsp.open(real, 'r');
         try {
           const st = await handle.stat(), version = Math.round(st.mtimeMs) + '-' + st.size;   // 播放器记着它放的是哪一版;version=1 只问现在是哪一版
+          if (q.get('version') === '1' && st.isFile()) return send(res, json({ ok: true, version }));
           if (!st.isFile() || !st.size || st.size > 128 * 1024 * 1024) {
             return send(res, apiFailure('file.playback_size', {}, 'Expected 1 byte to 128 MiB', 413));
           }
-          if (q.get('version') === '1') return send(res, json({ ok: true, version }));
           res.writeHead(200, { 'content-type': mime, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'x-file-version': version, 'content-length': String(st.size) });
           await require('node:stream/promises').pipeline(handle.createReadStream({ end: st.size - 1, autoClose: false }), res);
           return;
@@ -113585,7 +113585,7 @@ async function extractOverlayZip(zipPath, destDir) {
     const trimmed = String(out || '').trim();
     if (trimmed.startsWith('ERR:')) return { ok: false, error: trimmed.slice(4) };
     return { ok: true };
-  } catch (e) { return { ok: false, error: String(e && e.message || e) }; }
+  } catch (e) { return { ok: false, error: e && e.killed ? 'timed out after 120 seconds' : String(e && e.message || e) }; }   // 超时那句是整条命令行,不给人看
 }
 
 // 在解压目录里找 overlay 根(含 payload/update-manifest.json)。深度 ≤2(根或一层子目录)。

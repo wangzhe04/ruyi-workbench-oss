@@ -227,5 +227,3 @@ export function createApiErrorPresenter({ t, apiErrorInfo, rawApiErrText, privac
   }
   return apiErrText;
 }
-// 同一份说法，给手上只有 t 的模块用（右栏、线程头上的那几枚）：info 是 net.js apiErrorInfo 解出来的那一格。
-export const apiErrorWords = (info, t) => createApiErrorPresenter({ t, apiErrorInfo: () => info, rawApiErrText: () => info.message, privacyFailure: () => null })(info);

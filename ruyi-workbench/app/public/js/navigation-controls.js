@@ -9,7 +9,6 @@ import { api } from './net.js';
 import { $, el, fmtTokens, parseContextWindow, toast, chatProviders, dropHiddenSearch, hiddenRailSearch } from './util.js';
 import { icon } from './icons.js';
 import { privacyComposerMenuItem } from './privacy-settings.js';
-import { checkOpenReferences } from './reference-player.js';
 import { followSemanticRuntimeStatus, paintSemanticStatus } from './settings-catalog.js';   // 150 U10：设置页语义模型状态的按访问跟随
 import { t, tCount } from './i18n.js';
 // 32 号文 §4（M1-b）：浮层原语（popover/closePopover）搬成叶子模块 js/popover.js —— 两壳共用同一份
@@ -18,6 +17,7 @@ import { popover, popoverAnchor } from './popover.js';
 // 118d: 常驻帮助菜单。菜单本体是壳无关工厂,住在这里只因为 popover 原语在本域;手册阅读器与新手向导
 // 都走各自模块的「共用实例登记处」(help-viewer / onboarding-wizard),所以组合根不必再多注入两条依赖。
 import { copyPrivacyExport } from './privacy-export.js';
+import { checkOpenReferences } from './reference-player.js';
 import { createHelpMenuDomain } from './help-menu.js';
 import { openSharedHelpDoc } from './help-viewer.js';
 import { openSharedOnboarding } from './onboarding-wizard.js';

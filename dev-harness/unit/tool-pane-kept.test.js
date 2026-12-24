@@ -176,6 +176,12 @@ test('a sound that the turn has written anew: the open one goes on, the player s
   refuse = 0; asked = []; get().click(); await page.wait(30);
   assert.deepEqual([said().length, box.querySelector('audio') !== player, asked, freed.includes('blob:1')], [0, true, ['file'], true]);
   await turnEnds(); assert.equal(said().length, 0, 'now it is the newest');
+  // It could be opened, but breaks off while it plays (written only in part): the one before can be put back.
+  const alive = () => made - new Set(freed).size;
+  assert.equal(alive(), 1); box.querySelector('audio').onerror(); assert.equal(box.querySelector('audio'), null);
+  asked = []; [...box.querySelectorAll('button')].find(one => /放回之前那一份/.test(one.textContent)).click(); await page.wait(30);
+  assert.deepEqual([Boolean(box.querySelector('audio')), asked, alive()], [true, [], 1], 'from memory, the file is not asked for');
+  await turnEnds(); assert.equal(said().length, 1, 'and there still is a newer one');
   Object.assign(URL, { createObjectURL, revokeObjectURL });
 });
 
@@ -231,7 +237,7 @@ test('"Open" on a file that is gone says so', async () => {
 });
 
 test("a failed compaction from the steward's column and a folder that cannot be opened say why, in the language of the page", async () => {
-  const i18n = await page.load('i18n.js'), net = await page.load('net.js'), { createStewardDrawer } = await page.load('steward-drawer.js'), tray = node('toastTray');
+  const i18n = await page.load('i18n.js'), net = await page.load('net.js'), { createStewardDrawer } = await page.load('steward-drawer.js'), tray = node('toastTray'), { privacyFailure } = await page.load('privacy-failure.js');
   const { createApiErrorPresenter } = await page.load('api-error-i18n.js'), present = createApiErrorPresenter({ t: i18n.t, apiErrorInfo: net.apiErrorInfo, rawApiErrText: net.apiErrText, privacyFailure: () => null });
   let refusal; page.api = url => url.startsWith('/api/sessions/') ? { ok: true, session: { id: 'sess_C', cwd: 'C:\\work', engine: 'openai', engineRoute: { engine: 'openai' }, messages: [{ role: 'user', content: 'x' }] } }
     : /compact|reveal/.test(url) ? refusal() : { ok: true, pending: [] };
@@ -245,6 +251,9 @@ test("a failed compaction from the steward's column and a folder that cannot be 
       assert.match(await said('api.request_failed', 'HTTP 401: {"error":{"message":"Incorrect API key"}}', 200), /Incorrect API key/);
       assert.match(await said('api.internal_error', 'the disk is full', 500), /the disk is full/);
       assert.match(await said('api.request_failed', 'Kimi 压缩等待超时', 400), chinese);
+      for (const [code, message] of [['privacy.regex_timeout', 'x'], ['api.request_failed', 'privacy.regex_timeout']]) for (const status of [200, 409])
+        assert.ok((await said(code, message, status)).includes(i18n.t(privacyFailure({ code: 'privacy.regex_timeout' }).key)), [lang, code, status, tray.textContent].join(' '));
+      refusal = () => ({ ok: false }); tray.replaceChildren(); await drawer.compactThread(); assert.ok(tray.textContent.includes(i18n.t('common.unknownError')), tray.textContent);
       assert.ok((await said('thread.turn_running', '回合进行中，请先停止或等待完成', 409)).includes(i18n.t('error.code.threadTurnRunning')));
       refusal = () => ({ ok: false, error: { code: 'file.explorer_failed', params: {}, message: '无法打开资源管理器' } });
       await assert.rejects(net.openPlace('components'), error => present(error) === i18n.t('error.code.fileExplorerFailed'));

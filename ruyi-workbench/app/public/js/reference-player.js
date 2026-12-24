@@ -99,7 +99,9 @@ export function mountReference(host, path, sessionId, { lazy = false, attach = n
   const address = more => '/api/file/preview?' + new URLSearchParams({ path, playback: '1', ...more, sessionId: sessionId || '' });
   // `old`: the player that is open. It stays until the new one can be played, and it stays for good if there is no new one to be had:
   // the file on the disk is already written over, so what is open may be the last copy.
-  const load = async (old = null) => {
+  // One that can be opened may still break off later (a film that is being written): so the one before is kept, to go back to.
+  let earlier = null;
+  const load = async (old = null, kept = null) => {
     const controller = new AbortController();
     const player = document.createElement(isVideo ? 'video' : 'audio');
     player.controls = true;
@@ -117,14 +119,17 @@ export function mountReference(host, path, sessionId, { lazy = false, attach = n
     const mine = () => { release(); box.dispose = box.askVersion = null; };
     box.dispose = old ? () => { release(); old.dispose(); } : mine;
     const fail = message => {
-      if (!old) { mine(); return box.replaceChildren(el('span', 'muted', message), button(t('media.retry'), () => load())); }
+      if (!old) {
+        const back = earlier && button(t('media.earlier'), () => { const last = earlier; earlier = null; return load(null, last); });
+        mine(); return box.replaceChildren(el('span', 'muted', message), button(t('media.retry'), () => load()), ...(back ? [back] : []));
+      }
       release(); box.dispose = old.dispose; old.say(message);
     };
     if (!old) box.replaceChildren(el('span', 'muted', t('file.preview.loading')));
     try {
-      const res = await apiRaw(address(), { signal: controller.signal });
-      if (!res.ok || !/^(audio|video)\//.test(res.headers.get('content-type') || '')) return fail(res.status === 413 ? t('media.size') : t('media.unavailable'));
-      const blob = await res.blob(), version = res.headers.get('x-file-version');
+      const res = kept || await apiRaw(address(), { signal: controller.signal });
+      if (!kept && (!res.ok || !/^(audio|video)\//.test(res.headers.get('content-type') || ''))) return fail(res.status === 413 ? t('media.size') : t('media.unavailable'));
+      const blob = kept ? kept.blob : await res.blob(), version = kept ? kept.version : res.headers.get('x-file-version');
       if (controller.signal.aborted) return;
       url = URL.createObjectURL(blob);
       const playable = old && new Promise((resolve, reject) => { player.onloadedmetadata = resolve; player.onerror = reject; });
@@ -133,7 +138,7 @@ export function mountReference(host, path, sessionId, { lazy = false, attach = n
       if (old) {
         if (!await playable.then(() => true, () => false)) return controller.signal.aborted ? undefined : fail(t('media.decode'));
         if (controller.signal.aborted) return;
-        player.onerror = () => fail(t('media.decode')); old.dispose(); old = null; box.dispose = mine;
+        player.onerror = () => fail(t('media.decode')); old.dispose(); earlier = old.held; old = null; box.dispose = mine;
       }
       const toolbar = el('div', 'reference-tools');
       const rate = el('select');
@@ -219,7 +224,7 @@ export function mountReference(host, path, sessionId, { lazy = false, attach = n
         if (!now?.version || now.version === version || controller.signal.aborted || box.querySelector('.reference-newer')) return;
         const note = el('div', 'reference-tools reference-newer');
         note.setAttribute('role', 'status');
-        const words = el('span', 'muted', t('media.newer')), get = button(t('media.loadNewer'), () => { get.disabled = true; return load({ dispose: mine, say }); });
+        const words = el('span', 'muted', t('media.newer')), get = button(t('media.loadNewer'), () => { get.disabled = true; return load({ dispose: mine, say, held: { blob, version } }); });
         const say = message => { get.disabled = false; words.textContent = t('media.newerFailed', { reason: message }); };
         note.append(words, get);
         player.after(note);

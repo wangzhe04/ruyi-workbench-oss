@@ -1,6 +1,6 @@
 'use strict';
 
-import { createQuickSwitchChips, rerenderAllQuickSwitchChips, doc, byId, clear } from './steward-chips.js';
+import { apiErrorWords, createQuickSwitchChips, rerenderAllQuickSwitchChips, doc, byId, clear } from './steward-chips.js';
 // 色号登记（同一条线程在对话流／左栏／焦点栏／线程头恒是同一个号）与五态判据都问【全仓那一份】要，
 // 本文件一个字都不自己判：hue 在 steward-conversation.js，五态在 steward-drawer.js（33 号文 §4 收的那一处）。
 import { stewardThreadHueFor, stewardThreadStateKey } from './steward-conversation.js';
@@ -10,8 +10,7 @@ import { icon } from './icons.js';
 // 在工作台视角是 display:none 的），工作台这一侧走全站那一份 toast —— 与退役前 2.0 模型弹层
 // 的收尾（navigation-controls.js setEngineModel 末尾那一发 toast）是同一个位置、同一种材质。
 import { elementById, toast } from './util.js';
-import { apiErrorInfo } from './net.js';
-import { apiErrorWords } from './api-error-i18n.js';   // 走查 S-05：交接写失败要说人话（请求抛的是整段 JSON／「Failed to fetch」）
+// 走查 S-05：交接写失败要说人话（请求抛的是整段 JSON／「Failed to fetch」）
 
 // ─────────────────────────────────────────────────────────────────────────────
 // thread-head.js — 工作台视角的线程头（121 波 K5，34 号文 §2.5／§3／§4.4）。
@@ -186,7 +185,7 @@ export function createThreadHead({
     if (!response || response.ok !== true) {
       if (watchPending === pending) watchPending = null;
       // 走查 S-05：写失败要出声（修前只静默把开关弹回去，用户不知道没盯成、也不知道为什么）。
-      try { toast(t('stewardShell.chips.changeFailed', { error: apiErrorWords(apiErrorInfo(failure || (response && response.error) || 'failed'), t) }), 'err'); } catch { /* 回执写不出去不该挡住按行重画 */ }
+      try { toast(t('stewardShell.chips.changeFailed', { error: apiErrorWords(failure || (response && response.error) || 'failed', t) }), 'err'); } catch { /* 回执写不出去不该挡住按行重画 */ }
       render();
       return null;
     }

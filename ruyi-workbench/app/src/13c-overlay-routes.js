@@ -51,7 +51,7 @@ async function extractOverlayZip(zipPath, destDir) {
     const trimmed = String(out || '').trim();
     if (trimmed.startsWith('ERR:')) return { ok: false, error: trimmed.slice(4) };
     return { ok: true };
-  } catch (e) { return { ok: false, error: String(e && e.message || e) }; }
+  } catch (e) { return { ok: false, error: e && e.killed ? 'timed out after 120 seconds' : String(e && e.message || e) }; }   // 超时那句是整条命令行,不给人看
 }
 
 // 在解压目录里找 overlay 根(含 payload/update-manifest.json)。深度 ≤2(根或一层子目录)。
