@@ -38,7 +38,7 @@ test('a list that is longer than the window is typed and compared, not cut off',
   assert.throws(() => typed(many, 'City 1, nowhere'), { need: 'choice' });
   assert.throws(() => typed(many, 'City 1, City 2, City 3'), { need: 'maxItems' });
   const huge = s.QuestionForm.read({ properties: { c: { enum: Array.from({ length: 300 }, (_, i) => 'Destination number ' + i) } }, required: ['c'] }, 'm'.repeat(3000), W)[0].ui.question;
-  assert.ok(huge.length <= 1000 && /… \(\+\d+\)$/.test(huge) && huge.includes('…\none of: Destination number 0'), 'what does not fit is said: ' + huge.slice(-60));
+  assert.ok(huge.length <= 1000 && /… \(\+\d+\)$/.test(huge) && huge.includes('…\nc\none of: Destination number 0'), 'what does not fit is said, and the name of the field stays: ' + huge.slice(-60));
 });
 
 test('choices with names in the older way (enumNames, as the official example server sends them)', () => {
