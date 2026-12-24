@@ -1928,7 +1928,9 @@
       "file": "02c-turn-segments.js",
       "layer": "foundation",
       "provides": [
-        "createTurnSegmentBuilder"
+        "createToolGap",
+        "createTurnSegmentBuilder",
+        "iterationTextGap"
       ],
       "requires": []
     },
@@ -7017,6 +7019,13 @@
         },
         {
           "provider": "02c-turn-segments.js",
+          "symbol": "createToolGap",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02c-turn-segments.js",
           "symbol": "createTurnSegmentBuilder",
           "kinds": [
             "call"
@@ -8137,6 +8146,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "wordsWereRead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02c-turn-segments.js",
+          "symbol": "createToolGap",
           "kinds": [
             "call"
           ]
@@ -14747,6 +14763,13 @@
         {
           "provider": "02c-turn-segments.js",
           "symbol": "createTurnSegmentBuilder",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02c-turn-segments.js",
+          "symbol": "iterationTextGap",
           "kinds": [
             "call"
           ]

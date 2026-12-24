@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 194,
-    "providedSymbols": 5743,
-    "requiredSymbols": 5524,
-    "edges": 1237,
+    "providedSymbols": 5745,
+    "requiredSymbols": 5527,
+    "edges": 1238,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -2016,7 +2016,9 @@
       "layer": "foundation",
       "note": "110-3b: 从 02-session-store.js 搬出回合分段构建器 createTurnSegmentBuilder(纯搬家,零行为变更)",
       "provides": [
-        "createTurnSegmentBuilder"
+        "createToolGap",
+        "createTurnSegmentBuilder",
+        "iterationTextGap"
       ],
       "requires": []
     },
@@ -7205,6 +7207,13 @@
         },
         {
           "provider": "02c-turn-segments.js",
+          "symbol": "createToolGap",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02c-turn-segments.js",
           "symbol": "createTurnSegmentBuilder",
           "kinds": [
             "call"
@@ -8327,6 +8336,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "wordsWereRead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02c-turn-segments.js",
+          "symbol": "createToolGap",
           "kinds": [
             "call"
           ]
@@ -14987,6 +15003,13 @@
         {
           "provider": "02c-turn-segments.js",
           "symbol": "createTurnSegmentBuilder",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02c-turn-segments.js",
+          "symbol": "iterationTextGap",
           "kinds": [
             "call"
           ]
@@ -48802,6 +48825,7 @@
       "from": "05-claude-engine.js",
       "to": "02c-turn-segments.js",
       "symbols": [
+        "createToolGap",
         "createTurnSegmentBuilder"
       ],
       "direction": "backward"
@@ -49089,6 +49113,14 @@
         "watchTurnFiles",
         "wordsWereNotRead",
         "wordsWereRead"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "05b-kimi-bridge.js",
+      "to": "02c-turn-segments.js",
+      "symbols": [
+        "createToolGap"
       ],
       "direction": "backward"
     },
@@ -50839,7 +50871,8 @@
       "from": "09-workflow.js",
       "to": "02c-turn-segments.js",
       "symbols": [
-        "createTurnSegmentBuilder"
+        "createTurnSegmentBuilder",
+        "iterationTextGap"
       ],
       "direction": "backward"
     },

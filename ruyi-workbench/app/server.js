@@ -16897,6 +16897,24 @@ function createTurnSegmentBuilder() {
   return { consume, snapshot, liveSnapshot, createBatchId, finalizeAll };
 }
 
+// 两段文字拼成一份时之间补一个空行:修前直接首尾相接,「我先看一下文件。」+「结论:…」粘成一句。前后任一侧为空不补;
+// 两侧已有的换行算数(别在 '\n\n[…提示]' 之后再多补)。
+function iterationTextGap(prev, next) {
+  if (!String(prev).trim() || !String(next).trim()) return '';
+  const have = /\n*$/.exec(String(prev))[0].length + /^\n*/.exec(String(next))[0].length;
+  return '\n'.repeat(Math.max(0, 2 - have));
+}
+// Claude Code / Kimi Code 一整轮只有一份文字:工具前后的两段在页面上隔着卡片,复制、导出的那一份里却粘在一起,后一段开头的
+// 标题、表格就不成标题、表格了。做过工具之后的第一句前面补空行;只补进这一份,不发给页面(那里本来就是两段)。
+function createToolGap() {
+  let seen = 0;
+  return (said, text, toolCount) => {
+    if (toolCount === seen || !String(text).trim()) return '';
+    seen = toolCount;
+    return iterationTextGap(said, text);
+  };
+}
+
 // 02d-session-overrides.js - 架构还债批 3·B: 从 02-session-store.js 搬出的会话级内存覆盖表(引擎路由/权限档/桌面工具的 live-turn stale-save guard;纯搬家,零行为变更)。
 const sessionEngineRouteOverrides = new Map(); // live-turn stale-save guard for UI route changes
 const sessionEngineRouteScopeOverrides = new Map(); // 与路由同寿命，守住显式“仅此任务”的选择
@@ -49981,16 +49999,16 @@ async function runClaudeTurn({
     }
   }, 5000);
 
-  let assistantText = '';
-  let thinkingText = '';
-  const toolCalls = [];
+  let assistantText = '', thinkingText = '';
+  const toolCalls = [], gapAfterTools = createToolGap();
   let frameError = '', stderrText = '';   // 子进程关闭后由 stderrCapture 定稿(hunt2-engines#17:头尾截断,不无限累积)
   const stderrCapture = createCappedDiagnosticText();
   let rawSeq = 0;
   // Per-MESSAGE delta dedup: partials for a message set these; the following whole `assistant`
   // message is then suppressed; flags reset after each whole message so a later whole-only message
   // (no partials) is NOT dropped.
-  let pendingDeltaText = false;
+  // midText: a streamed piece of the answer has begun and its whole message is still to come. A helper's step in between ends no piece.
+  let pendingDeltaText = false, midText = false;
   let pendingDeltaThinking = false;
   let usage = null;
   const nativeClaudeAgents = new Map();
@@ -50158,8 +50176,8 @@ async function runClaudeTurn({
         bindNativeClaudeSession(ev.sessionId);
       }
     } else if (ev.kind === 'text') {
-      if (ev.partial) { pendingDeltaText = true; assistantText += ev.text; reg.questionContext = assistantText; onEvent({ type: 'assistant_delta', text: ev.text }); }
-      else if (!pendingDeltaText) { assistantText += ev.text; reg.questionContext = assistantText; onEvent({ type: 'assistant_delta', text: ev.text }); }
+      if (ev.partial) pendingDeltaText = true;
+      if (ev.partial || !pendingDeltaText) { assistantText += (midText ? '' : gapAfterTools(assistantText, ev.text, toolCalls.length)) + ev.text; midText ||= Boolean(ev.partial && ev.text.trim()); reg.questionContext = assistantText; onEvent({ type: 'assistant_delta', text: ev.text }); }
     } else if (ev.kind === 'thinking') {
       if (ev.partial) { pendingDeltaThinking = true; thinkingText += ev.text; onEvent({ type: 'thinking_delta', text: ev.text }); }
       else if (!pendingDeltaThinking) { thinkingText += ev.text; onEvent({ type: 'thinking_delta', text: ev.text }); }
@@ -50295,7 +50313,7 @@ async function runClaudeTurn({
     for (const ev of adapter.parseEvent(evt)) handleNormalized(ev);
     // Reset per-message delta dedup after each whole assistant message so a later whole-only
     // message isn't suppressed by an earlier message's partials.
-    if (evt.type === 'assistant' || evt.role === 'assistant') { pendingDeltaText = false; pendingDeltaThinking = false; }
+    if (evt.type === 'assistant' || evt.role === 'assistant') { pendingDeltaText = false; pendingDeltaThinking = false; midText &&= Boolean(evt.parent_tool_use_id); }
   };
 
   // 117q-B1(30 号文 §4.1):走 createNdjsonLineFeeder 而非逐块 toString——chunk 边界不保证落在字符边界上,
@@ -54134,7 +54152,7 @@ async function runKimiAcpTurnPrepared(context) {
   if (spawn.kimiAcpCompat) env.RUYI_KIMI_ACP_COMPAT = '1';
   const cwdWarn = cwdWarning(workingDir);
   const state = {
-    assistantText: '', thinkingText: '', usage: null, model: String(session.claudeSessionModel || ''),
+    assistantText: '', gapAfterTools: createToolGap(), thinkingText: '', usage: null, model: String(session.claudeSessionModel || ''),
     usageTick: 0, turnUsage: null, planTouched: false, toolCalls: [], toolMap: new Map(), availableCommands: [], error: null, stopReason: '',
   };
   let rawSeq = 0;
@@ -54158,7 +54176,7 @@ async function runKimiAcpTurnPrepared(context) {
     if (reg && reg.kimiAcpLoadReplay && !['config_option_update', 'current_mode_update', 'session_info_update'].includes(type)) return;
     if (type === 'agent_message_chunk') {
       const text = kimiAcpContentText(update.content);
-      if (text) { state.assistantText += text; if (reg) reg.questionContext = state.assistantText; onEvent({ type: 'assistant_delta', text }); }
+      if (text) { state.assistantText += state.gapAfterTools(state.assistantText, text, state.toolCalls.length) + text; if (reg) reg.questionContext = state.assistantText; onEvent({ type: 'assistant_delta', text }); }
     } else if (type === 'agent_thought_chunk') {
       const text = kimiAcpContentText(update.content);
       if (text) { state.thinkingText += text; onEvent({ type: 'thinking_delta', text }); }
@@ -82226,13 +82244,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       if (!'自检通过。'.startsWith(held.text.trim())) held.release();
     };
   };
-  // 各迭代的文字之间补一个空行再拼:修前直接首尾相接,「我先看一下文件。」+「结论:…」粘成一句。前后任一侧为空不补;
-  // 两侧已有的换行算数(别在 '\n\n[…提示]' 之后再多补)。
-  const iterationTextGap = (prev, next) => {
-    if (!String(prev).trim() || !String(next).trim()) return '';
-    const have = /\n*$/.exec(String(prev))[0].length + /^\n*/.exec(String(next))[0].length;
-    return '\n'.repeat(Math.max(0, 2 - have));
-  };
+  // 各迭代的文字之间用 iterationTextGap(02c)补一个空行再拼。
   // 一个无工具的迭代(最终回答后的自检 / 插话续跑)之后还要再转一圈:上一段文字与下一轮文字之间在【事件流】里也隔一个空行 ——
   // 两段之间没有工具卡,叙事账本里它们是同一个文本段,不补就在界面与落盘 segments 里粘在一起。
   const separateNextIterationText = () => {
@@ -139290,7 +139302,8 @@ const PrivacyTextExports = (() => {
       const id = safeSessionId(body.sessionId), index = body.messageIndex, identity = body.messageIdentity;
       if (!id || !Number.isSafeInteger(index) || index < 0 || typeof body.expectedDocumentHash !== 'string') fail('privacy.export_source_missing');
       const session = await loadSession(id), message = session?.messages?.[index];
-      if (!message || !['user', 'assistant'].includes(message.role) || !identity || identity.role !== message.role
+      // 「系统」行（引擎的错误输出、修复与压缩的说明）也有「复制」钮，只有正文可复制。
+      if (!message || !(['user', 'assistant'].includes(message.role) || message.role === 'system' && body.slot === 'content') || !identity || identity.role !== message.role
         || identity.id !== (message.id || '') || identity.createdAt !== (message.createdAt || '') || identity.turnSeq !== (message.turnSeq ?? null)) fail('privacy.export_source_changed');
       const select = row => {
         if (body.slot === 'content') return row.content;

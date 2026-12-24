@@ -2401,7 +2401,7 @@ async function runKimiAcpTurnPrepared(context) {
   if (spawn.kimiAcpCompat) env.RUYI_KIMI_ACP_COMPAT = '1';
   const cwdWarn = cwdWarning(workingDir);
   const state = {
-    assistantText: '', thinkingText: '', usage: null, model: String(session.claudeSessionModel || ''),
+    assistantText: '', gapAfterTools: createToolGap(), thinkingText: '', usage: null, model: String(session.claudeSessionModel || ''),
     usageTick: 0, turnUsage: null, planTouched: false, toolCalls: [], toolMap: new Map(), availableCommands: [], error: null, stopReason: '',
   };
   let rawSeq = 0;
@@ -2425,7 +2425,7 @@ async function runKimiAcpTurnPrepared(context) {
     if (reg && reg.kimiAcpLoadReplay && !['config_option_update', 'current_mode_update', 'session_info_update'].includes(type)) return;
     if (type === 'agent_message_chunk') {
       const text = kimiAcpContentText(update.content);
-      if (text) { state.assistantText += text; if (reg) reg.questionContext = state.assistantText; onEvent({ type: 'assistant_delta', text }); }
+      if (text) { state.assistantText += state.gapAfterTools(state.assistantText, text, state.toolCalls.length) + text; if (reg) reg.questionContext = state.assistantText; onEvent({ type: 'assistant_delta', text }); }
     } else if (type === 'agent_thought_chunk') {
       const text = kimiAcpContentText(update.content);
       if (text) { state.thinkingText += text; onEvent({ type: 'thinking_delta', text }); }

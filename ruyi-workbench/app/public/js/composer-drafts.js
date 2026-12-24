@@ -55,6 +55,8 @@ export function createComposerDrafts({
   function touch(id, text) { const sent = flying.get(id); if (sent && !String(text || '').trimStart().startsWith(sent)) flying.set(id, ''); }
   // 每条线程这一份是什么时候动笔的：线程问了话，动笔在它之前的那句不是写给它的（thread-say.js begun）。上次留下的算很久以前。
   const started = new Map(Object.keys(drafts).map(id => [id, 0]));
+  // 从线程里还回来的那句（handBack）：还回来之后草稿是什么样（now）、之前是什么样（was）、带来哪几个附件（files）。草稿一变就不作数。
+  const handed = new Map();
   // 另一个标签页存了草稿：整份是一起写的，先换成它那一份，这边再写就不会把它的抹掉。同一条线程两边都开着、这边又没动过的，跟着换 ——
   // 只在人不在这一页的时候换，也不再存一遍：晚到的回声会把那一页正打着的字盖掉。
   try {
@@ -72,6 +74,7 @@ export function createComposerDrafts({
     if (!id) return;
     delete drafts[id];                       // 重新放到最后：超出上限时先丢最久没动过的
     const value = String(text || '');
+    if (handed.get(id)?.now !== value) handed.delete(id);
     if (value.trim()) drafts[id] = value.slice(0, MAX_CHARS);
     if (!value.trim()) started.delete(id); else if (!started.has(id)) started.set(id, Date.now());
     const ids = Object.keys(drafts);
@@ -174,6 +177,16 @@ export function createComposerDrafts({
     flying.delete(id);
     if (id && words) { write(id, words + (now.trim() ? '\n' + now : '')); started.set(id, 0); }   // 它是从前写的，不是此刻动笔
   });
+  // 「回溯到此处」「编辑重发」把发过的一句连附件还给它的线程，人在不在那条线程都一样。上次还回来的原样没动过，就换成这一句：一步步往回退，
+  // 不攒成一摞；自己写的那些留着。草稿开头已经是它（还回来之后又接着改的），不再放一遍。place(gone)：附件归调用方放，gone 是上次带来、该先拿走的。
+  const handBack = settled((id, text, files, place) => {
+    const last = handed.get(id), same = last?.now === draftOf(id);
+    if (same) write(id, last.was);
+    const was = draftOf(id);
+    if (!was.trimStart().startsWith(String(text || '').trim())) inFront(id, text);
+    handed.set(id, { was, now: draftOf(id), files });
+    place(same ? last.files : []);
+  });
   // key = 它从 fly 得来的编号。已经由别的一次读取放回去、或者已经到了的，不再来一遍。
   function back(id, text, key) { if (key && !flight.landed(id, key)) return false; inFront(id, text); return true; }
   function fly(id, text, seq, files = []) {
@@ -206,7 +219,7 @@ export function createComposerDrafts({
 
   // 此刻起说的话归谁（'' = 归接下来打开的那一条）；框里此刻是不是这条线程自己的草稿。
   const speaksFor = () => (creating ? '' : owner), holds = id => id === owner && !forNew(id);
-  const own = Object.freeze({ show, write, sending, fly, landed, loose, seen, gone, back, draftOf, begun, speaksFor, holds, forNew: () => forNew(owner), onChange: tell => { watchers.add(tell); } });
+  const own = Object.freeze({ show, write, sending, fly, landed, loose, seen, gone, back, handBack, draftOf, begun, speaksFor, holds, forNew: () => forNew(owner), onChange: tell => { watchers.add(tell); } });
   byBox.set(input, own);
   return own;
 }
