@@ -266,6 +266,8 @@ class Element extends Target {
   setSelectionRange(start, end = start) { this.selectionStart = start; this.selectionEnd = end; }
   select() {} scrollIntoView() {} scrollTo() {} pause() {} load() {}
   play() { return Promise.resolve(); }
+  showModal() { this.open = true; }
+  close() { if (!this.open) return; this.open = false; this.dispatchEvent(new PageEvent('close')); }
   getContext() { return page.canvas; }
   setPointerCapture() { if (!this.isConnected) throw new Error('InvalidStateError'); }
 
