@@ -9,6 +9,17 @@ import { $, el, toast } from './util.js';
 import { api, apiErrText as fallbackApiErrText } from './net.js';
 import { getLocale, hasTranslation, ownName, t, tCount } from './i18n.js';
 
+// 还有别处的同名连接器会接着起作用：留久一点让人看完；要在终端里运行的那条命令按一下就复制。
+// 名字可以是别人的清单里写的：只有字母数字的才拼进命令，别的只说有这一条。
+function tellMcpRest(result, id) {
+  const gotIt = { label: t('common.gotIt'), onClick() {} };
+  if (result.warning) toast(String(result.warning), '', gotIt);
+  if (!result.claudeKeeps) return;
+  const command = /^[A-Za-z0-9_.-]{1,64}$/.test(id) ? `claude mcp remove ${id} -s user` : '';
+  toast(t('settings.mcp.claudeKeeps', { p1: id }) + (command && t('settings.mcp.claudeKeepsHow', { p1: command })), '', !command ? gotIt
+    : { label: t('settings.mcp.copyCommand'), onClick() { navigator.clipboard.writeText(command).then(() => toast(t('common.copied'), 'ok'), error => toast(fallbackApiErrText(error), 'err')); } });
+}
+
 export function createSettingsOperationsDomain({
   apiErrText = fallbackApiErrText,
   importMcpFromFolder = async () => {},
@@ -364,7 +375,7 @@ export function createSettingsOperationsDomain({
       });
       if (result && result.ok) {
         toast(t(!currentlyEnabled ? 'settings.mcp.enabledOk' : 'settings.mcp.disabledOk', { p1: id }), 'ok');
-        if (result.warning) toast(String(result.warning));
+        tellMcpRest(result, id);
       }
     } catch (error) {
       toast(apiErrText(error), 'err');
@@ -382,7 +393,7 @@ export function createSettingsOperationsDomain({
       });
       if (result && result.ok) {
         toast(t('settings.mcp.removedOk', { p1: id }), 'ok');
-        if (result.warning) toast(String(result.warning));
+        tellMcpRest(result, id);
       }
     } catch (error) {
       toast(apiErrText(error), 'err');

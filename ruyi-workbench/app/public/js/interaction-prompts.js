@@ -642,8 +642,9 @@ function renderPermissionModal(item, ctx) {
     if (permBox && permBox.checked) {
       // Persist a read/edit allow rule. normalizeConfig will drop it server-side if the tier disqualifies
       // it, so this is safe even if the tier badge and the server disagree. 真存下了才说「以后都允许」。
-      const saved = await saveConfigPartial({ toolAllowRules: { ...(state.config.toolAllowRules || {}), [tool]: 'allow' } });
-      if (saved && state.config.toolAllowRules?.[tool] === 'allow') toast(t('permission.alwaysAllowed', { tool: humanizeToolName(tool) }), 'ok');
+      // 本页以为早就记着(had)、存完却没有：别的窗口刚把它撤回了,撤回的作数(util.js rebaseSettings)。这一勾没有存下,要说出来。
+      const rule = () => state.config.toolAllowRules?.[tool] === 'allow', had = rule(), saved = await saveConfigPartial({ toolAllowRules: { ...(state.config.toolAllowRules || {}), [tool]: 'allow' } });
+      if (saved && (rule() || had)) toast(t(rule() ? 'permission.alwaysAllowed' : 'permission.alwaysTakenBack', { tool: humanizeToolName(tool) }), rule() ? 'ok' : '', rule() ? undefined : { label: t('common.gotIt'), onClick() {} });
     }
   };
   return modal;

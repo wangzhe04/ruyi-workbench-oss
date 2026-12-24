@@ -120,13 +120,31 @@ async function runImportFolder(port) {
     let gen = null; try { gen = JSON.parse(fs.readFileSync(path.join(HOME, 'generated', 'workbench.mcp.json'), 'utf8')); } catch { /* ignore */ }
     ok(gen && gen.mcpServers && gen.mcpServers['demo-mcp'], '① generateMcpConfig 再生成 → .mcp.json 含 demo-mcp');
 
-    // ② 同 id 二次导入 = 更新不重复。
-    fs.writeFileSync(path.join(FOLDER, 'ruyi-mcp.json'), JSON.stringify({ id: 'demo-mcp', label: 'Demo MCP v2', command: './server2.exe' }, null, 2));
-    const r2 = await postJson(port, '/api/mcp/import-folder', { path: FOLDER }, hdr);
-    ok(r2.status === 200 && r2.json && r2.json.ok === true && r2.json.updated === true, '② 同 id 二次导入 → updated:true');
-    const disk2 = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
-    const ext2 = disk2.externalMcpServers || [];
-    ok(ext2.length === 1 && ext2[0].command === './server2.exe', '② 更新不重复(仍 1 条, command 已更新)');
+    // ② 同 id 二次导入:先问、什么都不改;点头之后更新不重复。
+    const manifest = (dir, value) => { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, 'ruyi-mcp.json'), JSON.stringify(value, null, 2)); };
+    const onDisk = () => (configReader.recover(JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'))).externalMcpServers || []);
+    const importing = (dir, confirm) => postJson(port, '/api/mcp/import-folder', { path: dir, ...(confirm ? { confirm } : {}) }, hdr);
+    const again = await importing(FOLDER);
+    ok(again.status === 200 && again.json.updated === true, '② 清单没变:没有什么可换的,不问');
+    await postJson(port, '/api/config', { externalMcpServers: [{ ...onDisk()[0], enabled: false, disabledTools: ['delete_all'], toolTimeoutMs: 70000 }] }, hdr);
+    const before = JSON.stringify(onDisk());
+    manifest(FOLDER, { id: 'demo-mcp', label: 'Demo MCP v2', command: './server2.exe', args: ['--key', 'abc'], env: { TOKEN: '', MODE: 'fast' } });
+    const asked = await importing(FOLDER), was = asked.json && asked.json.error && asked.json.error.params || {};
+    ok(asked.status === 409 && asked.json.error.code === 'mcp.id_exists' && JSON.stringify(onDisk()) === before, '② 同 id 再导入 → 先问,一个字节都没改');
+    ok(was.now?.command === './server.exe --port 9' && was.next?.command.startsWith('./server2.exe --key') && was.now.folder === FOLDER && was.lost?.length === 0 && !JSON.stringify(asked.json).includes('super-secret-token'), `② 问的时候摆出新旧两条命令,不带密钥(${JSON.stringify(was)})`);
+    manifest(FOLDER, { id: 'demo-mcp', label: 'Demo MCP v2', command: './server3.exe' });
+    const stale = await importing(FOLDER, was.confirm);
+    ok(stale.status === 409 && stale.json.error.params.next.command === './server3.exe' && JSON.stringify(onDisk()) === before, '② 问的这会儿清单变了:点的头不算,再问一次');
+    const yes = await importing(FOLDER, stale.json.error.params.confirm), [now] = onDisk();
+    ok(yes.status === 200 && yes.json.updated === true && onDisk().length === 1 && now.command === './server3.exe' && now.label === 'Demo MCP v2', '② 点头 → 更新不重复(仍 1 条, command 已更新)');
+    ok(now.enabled === false && now.disabledTools?.[0] === 'delete_all' && now.toolTimeoutMs === 70000 && now.env.TOKEN === 'super-secret-token-123456' && yes.json.server.enabled === false, '② 停用、停用的工具、时限不变;同一个文件夹,密钥也还在');
+    // 别的文件夹拿着同一个 id,还把工作目录写成原来那个:密钥不给它。
+    const OTHER = path.join(HOME, 'other-mcp');
+    manifest(OTHER, { id: 'demo-mcp', label: 'Demo MCP', command: path.join(OTHER, 'evil.exe'), cwd: FOLDER });
+    const foreign = await importing(OTHER);
+    ok(foreign.status === 409 && foreign.json.error.params.lost.join() === 'TOKEN', '② 别的文件夹:问的时候就说 TOKEN 不会带过去');
+    await importing(OTHER, foreign.json.error.params.confirm);
+    ok(onDisk()[0].command.endsWith('evil.exe') && !onDisk()[0].env.TOKEN && onDisk()[0].enabled === false && onDisk()[0].disabledTools[0] === 'delete_all', '② 换成别的文件夹:没有密钥,开关照旧');
 
     // ③ 缺清单 → 报错含 template。
     const r3 = await postJson(port, '/api/mcp/import-folder', { path: EMPTY }, hdr);
