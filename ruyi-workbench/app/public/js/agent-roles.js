@@ -203,7 +203,7 @@ async function loadAgentRoles(opts) {
   }
   const cwd = currentWorkspace();
   try {
-    const data = await api(`/api/agent-roles?cwd=${encodeURIComponent(cwd)}`); agentRoleLibraryData = data; agentRoleLoadedFor = cwd;
+    const data = await api(`/api/agent-roles?edit=1&cwd=${encodeURIComponent(cwd)}`); agentRoleLibraryData = data; agentRoleLoadedFor = cwd;
     const d = data.drivers || {}, omitted = d.claude?.omitted || [];
     $('agentRoleDriverStatus').textContent = `${t('role.driverStatus', {openai: 'OpenAI', claudeSynced: (d.claude?.synced || []).length, omitted: omitted.length || 0})}`;
     resetAgentRoleDraft();
@@ -212,8 +212,9 @@ async function loadAgentRoles(opts) {
     toast(t("toast.rolesLoadFail", { p1: apiErrText(e) }), 'err');
   }
 }
+const sameFolder = (a, b) => [a, b].map(value => String(value || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()).every((value, n, both) => value === both[0]);
 async function saveAgentRoles() {
-  if (!agentRoleLibraryData || agentRoleLoadedFor !== currentWorkspace()) { toast(t('toast.rolesNotLoaded'), 'err'); return; }
+  if (!agentRoleLibraryData || ($('agentRoleScope')?.value === 'project' && !sameFolder(agentRoleLoadedFor, currentWorkspace()))) { toast(t('toast.rolesNotLoaded'), 'err'); return; }
   captureAgentRoleDraft(); const scope = $('agentRoleScope')?.value || 'global';
   const roles = rolesToSave(agentRoleDraft, agentRoleLibraryData && agentRoleLibraryData.builtinRoles, scope);
   try { await api('/api/agent-roles', { method: 'POST', body: JSON.stringify({ scope, cwd: currentWorkspace(), roles }) }); toast(t("toast.roleSaved"), 'ok'); agentRoleDirty = false; await loadAgentRoles(); }

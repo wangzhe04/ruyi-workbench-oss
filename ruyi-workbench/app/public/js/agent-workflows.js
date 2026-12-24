@@ -266,7 +266,7 @@ async function openWorkflowEditor(initialId) {
     // ── 身份 ──
     const nid=document.createElement('input'); nid.value=node.id;
     const task=document.createElement('textarea'); task.rows=5; task.value=node.task||''; task.dataset.wfField='task';
-    const role=document.createElement('select'); { const empty=document.createElement('option'); empty.value=''; empty.textContent=t('workflow.canvas.noRole'); role.appendChild(empty); for(const r of roles){ const o=document.createElement('option'); o.value=r.id; o.textContent=r.label||r.id; role.appendChild(o); } role.value=node.role||''; }
+    const role=document.createElement('select'); { const empty=document.createElement('option'); empty.value=''; empty.textContent=t('workflow.canvas.noRole'); role.appendChild(empty); for(const r of roles){ const o=document.createElement('option'); o.value=r.id; o.textContent=r.label||r.id; role.appendChild(o); } if(node.role&&!roles.some(r=>r.id===node.role)){const kept=document.createElement('option');kept.value=node.role;kept.textContent=node.role;role.appendChild(kept);} role.value=node.role||''; }
     // ── 执行 ──
     const engine=document.createElement('select'); for(const [v,label] of [['',t('workflow.canvas.autoEngine')],['openai','OpenAI Provider'],['claude','Claude CLI']]){ const o=document.createElement('option'); o.value=v; o.textContent=label; engine.appendChild(o); } engine.value=node.engine||'';
     const model=document.createElement('select');

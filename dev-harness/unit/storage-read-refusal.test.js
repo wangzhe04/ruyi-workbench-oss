@@ -172,9 +172,9 @@ test('workflows of a project: three at once are all kept; a file that is held or
 });
 
 test('roles of a project: a file that is held or written wrongly does not look empty to the editor and is not written over', async () => {
-  const file = put(api.projectAgentRoleFile(PROJECT), { schemaVersion: 1, roles: [{ id: 'pruefer', label: 'Prüfer', prompt: 'p' }] }), url = '/api/agent-roles?cwd=' + encodeURIComponent(PROJECT);
+  const file = put(api.projectAgentRoleFile(PROJECT), { schemaVersion: 1, roles: [{ id: 'pruefer', label: 'Prüfer', prompt: 'p' }] }), url = '/api/agent-roles?edit=1&cwd=' + encodeURIComponent(PROJECT);
   assert.equal((await answer('GET', url)).body.projectRoles.length, 1);
-  hold(file); assert.deepEqual([(await answer('GET', url)).body.error?.code, (await answer('POST', '/api/agent-roles', { scope: 'project', cwd: PROJECT, roles: [] })).body.error?.code], ['storage.read_failed', 'storage.read_failed']); release(); assert.equal(json(file).roles.length, 1);
+  hold(file); assert.deepEqual([(await answer('GET', url)).body.error?.code, (await answer('POST', '/api/agent-roles', { scope: 'project', cwd: PROJECT, roles: [] })).body.error?.code], ['storage.read_failed', 'storage.read_failed']); { const pick = await answer('GET', url.replace('edit=1&', '')); assert.deepEqual([pick.status, pick.body.builtinRoles.length > 5], [200, true], 'a page that only chooses a role still gets the others'); } release(); assert.equal(json(file).roles.length, 1);
   put(file, '{ "roles": [ { "id": "pruefer", } ] }'); await refused(file, () => api.saveProjectAgentRoles(PROJECT, []), 'storage.file_damaged');
 });
 
@@ -213,7 +213,10 @@ test('one imported note that is held does not spoil the notes that follow anothe
   const texts = () => fs.readdirSync(path.join(api.paths.memory, 'global')).map(name => read(path.join(api.paths.memory, 'global', name))).join('\n'); put(claude, '# Eins\n\nImmer Deutsch.\n'); put(codex, '# Zwei\n\nImmer kurz.\n'); await sync(); assert.match(texts(), /Immer Deutsch[\s\S]*|Immer kurz/);
   put(claude, '# Eins\n\nImmer Englisch.\n'); put(codex, '# Zwei\n\nImmer lang.\n'); const note = path.join(api.paths.memory, 'global', record()['codex-agents'].entries[0].id + '.md'); hold(note); const rows = await sync(); release();
   assert.deepEqual([rows.get('claude-md').status, rows.get('claude-md').error, rows.get('codex-agents').error], ['imported', undefined, 'unreadable']); assert.match(texts(), /Immer Englisch/); assert.match(texts(), /Immer kurz/);
-  const later = await sync(); for (const key of ['claude-md', 'codex-agents']) assert.deepEqual([later.get(key).status, later.get(key).userModified, Boolean(record()[key].dismissed)], ['imported', false, false], key); assert.match(texts(), /Immer lang/); assert.doesNotMatch(texts(), /Immer kurz|Immer Deutsch/);
+  // The other kind of lock: the note can be read, but not replaced. The one before it in the same file has been replaced already.
+  const rename = fsp.rename; put(claude, '# Eins\n\nImmer Englisch, bitte.\n'); put(codex, '# Zwei\n\nImmer sehr lang.\n'); fsp.rename = async (from, to) => { if (String(to) === note) throw Object.assign(Error('EPERM'), { code: 'EPERM' }); return rename(from, to); }; let stuck; try { stuck = await sync(); } finally { fsp.rename = rename; }
+  assert.deepEqual([stuck.get('claude-md').error, stuck.get('codex-agents').error], [undefined, 'unreadable']); assert.match(texts(), /Immer Englisch, bitte/); assert.equal(record()['claude-md'].userModified || false, false);
+  const later = await sync(); for (const key of ['claude-md', 'codex-agents']) assert.deepEqual([later.get(key).status, later.get(key).userModified, Boolean(record()[key].dismissed)], ['imported', false, false], key); assert.match(texts(), /Immer sehr lang/); assert.doesNotMatch(texts(), /Immer kurz|Immer Deutsch/);
 });
 
 // ---- records of Claude Code that belong to chats
@@ -225,6 +228,9 @@ test('the list of records that belong to chats: one read that fails costs one en
   const chat = await api.createSession({ title: 'lebt', cwd: PROJECT }); chat.claudeSessionId = id(1); await api.saveSession(chat); for (const n of [1, 3]) { put(record(n), '{}\n'); fs.utimesSync(record(n), old, old); }
   hold(api.sessionPath(chat.id)); await api.sweepEngineTranscriptsStore({ engineTranscriptDays: 30 }, {}).catch(() => {}); assert.deepEqual([1, 3].map(n => fs.existsSync(record(n))), [true, true]); release();
   await api.sweepEngineTranscriptsStore({ engineTranscriptDays: 30 }, { freedBytes: 0, actions: [] }); assert.deepEqual([1, 3].map(n => fs.existsSync(record(n))), [true, false], 'the one of the living chat stays');
+  // A damaged head still names its record, and it does not stop the cleaning for ever.
+  const other = await api.createSession({ title: 'halb', cwd: PROJECT }); other.claudeSessionId = id(4); await api.saveSession(other); await api.recordEngineTranscript(id(5), PROJECT); for (const n of [4, 5]) { put(record(n), '{}\n'); fs.utimesSync(record(n), old, old); } const head = read(api.sessionPath(other.id)); fs.writeFileSync(api.sessionPath(other.id), head.slice(0, head.indexOf(id(4)) + 40)); await api.recordEngineTranscript(id(4), PROJECT);
+  await api.sweepEngineTranscriptsStore({ engineTranscriptDays: 30 }, { freedBytes: 0, actions: [] }); assert.deepEqual([1, 4, 5].map(n => fs.existsSync(record(n))), [true, true, false]);
 });
 
 // ---- the page
@@ -236,5 +242,5 @@ test('the role editor saves nothing when it could not read the roles, or when th
   set('fetch', async (url, options = {}) => { if (options.method === 'POST') { sent.push(JSON.parse(options.body)); return Response.json({ ok: true }); } return reading ? Response.json({ ok: true, builtinRoles: [], globalRoles: [], projectRoles: [], nativeClaudeRoles: [], drivers: {} }) : Response.json({ ok: false, error: { code: 'storage.read_failed', params: { file: 'agent-roles.json' }, message: 'x' } }, { status: 503 }); });
   const { createAgentRolesDomain } = await import(require('node:url').pathToFileURL(path.join(__dirname, '../../ruyi-workbench/app/public/js/agent-roles.js')).href), page = createAgentRolesDomain({ currentWorkspace: () => project }); page.bindAgentRoles(); node('agentRoleScope').value = 'project'; const save = () => node('agentRoleSaveBtn').onclick();
   await save(); assert.equal(sent.length, 0, 'never read'); reading = false; await page.loadAgentRoles(); await save(); assert.equal(sent.length, 0, 'the read failed'); reading = true; await page.loadAgentRoles(); await save(); assert.deepEqual(sent.map(row => [row.scope, row.cwd]), [['project', 'C:/eins']]);
-  project = 'C:/zwei'; await save(); assert.equal(sent.length, 1, 'the roles of another project'); await page.loadAgentRoles(); reading = false; await page.loadAgentRoles(); await save(); assert.equal(sent.length, 1, 'read once, but not the last time');
+  project = 'c:\\EINS\\'; await save(); assert.equal(sent.length, 2, 'the same folder, written in another way'); sent.pop(); project = 'C:/zwei'; await save(); assert.equal(sent.length, 1, 'the roles of another project'); node('agentRoleScope').value = 'global'; await save(); assert.equal(sent.length, 2, 'the global ones belong to no project'); sent.pop(); node('agentRoleScope').value = 'project'; await page.loadAgentRoles(); reading = false; await page.loadAgentRoles(); await save(); assert.equal(sent.length, 1, 'read once, but not the last time');
 });

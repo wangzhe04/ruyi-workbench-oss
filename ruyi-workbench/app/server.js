@@ -25360,7 +25360,7 @@ function createSessionFullTextSource() {
     try{await rootOwned();bodyCheck=owned(sessionBodyPaths(id).messages,async()=>{}).then(stat=>({stat}),error=>({error}));await owned(sessionPath(id),rootReal);raw=await sessionHeadStore(id,metadata).read();}
     catch(error){if(bodyCheck)await bodyCheck;if(error.code==='ENOENT')return null;throw error;}
     const checkedBody=await bodyCheck;
-    if(Buffer.byteLength(raw)>maximum)throw fail('capacity');let head;try{head=JSON.parse(raw);}catch{throw fail('source_invalid');}
+    if(Buffer.byteLength(raw)>maximum)throw fail('capacity');const head=safeJsonParse(raw,undefined);if(head===undefined)throw fail('source_invalid');
     if(!head||typeof head!=='object'||Array.isArray(head)||head.id!==id)throw fail('session_owner_required');
     const modern=head.storageVersion===SESSION_STORAGE_VERSION,count=modern?head.messageCount:head.messages?.length;
     if(!Number.isSafeInteger(count)||count<0||!modern&&!Array.isArray(head.messages))throw fail('source_invalid');
@@ -56418,9 +56418,10 @@ async function collectLiveClaudeSessionIds() {
   try { files = await fsp.readdir(paths.sessions); } catch (error) { if (error.code === 'ENOENT') return live; throw storageFailure('storage.read_failed', paths.sessions, error); }
   for (const f of files) {
     if (!f.endsWith('.json') || safeSessionId(f.slice(0, -5)) === null) continue;
-    const o = await readSessionHeadResilient(String(f).slice(0, -5));   // M3-2c: 开关开时先解密,否则密文头读不到
-    if (!o && await fsp.stat(path.join(paths.sessions, f)).then(() => true, error => error.code !== 'ENOENT')) throw storageFailure('storage.read_failed', f);
-    if (o && typeof o.claudeSessionId === 'string' && ENGINE_TRANSCRIPT_ID_RE.test(o.claudeSessionId)) live.add(o.claudeSessionId);
+    const id = f.slice(0, -5), text = await readForUpdate(path.join(paths.sessions, f), () => readSessionHeadText(id)); if (text === undefined) continue;   // 刚删掉
+    // 写坏了的头也认:编号照样在文字里。整份都不剩的,那条会话反正接不上原来的记录了。
+    const head = safeJsonParse(text, null), found = head ? head.claudeSessionId : /"claudeSessionId"\s*:\s*"([A-Za-z0-9_-]{8,128})"/.exec(text)?.[1];
+    if (typeof found === 'string' && ENGINE_TRANSCRIPT_ID_RE.test(found)) live.add(found);
   }
   return live;
 }
@@ -65058,7 +65059,7 @@ async function removeAgentInstructionEntries(key, record, keepIds = []) {
   return ids.size;
 }
 
-async function writeAgentInstructionEntries(src, read, displayPath) {
+async function writeAgentInstructionEntries(src, read, displayPath, written = () => {}) {
   const importedAt = nowIso();
   const plan = planAgentInstructionEntries(src, read, displayPath);
   await fsp.mkdir(memoryGlobalDir(), { recursive: true });
@@ -65066,7 +65067,7 @@ async function writeAgentInstructionEntries(src, read, displayPath) {
   for (const entry of plan) {
     const content = renderAgentInstructionMemory(entry, src, read, importedAt);
     memoryLibraryWriteGeneration++; try { await memoryBodyStore(memoryGlobalDir(), entry.id).write(content); } finally { memoryLibraryWriteGeneration++; }
-    entries.push({ id: entry.id, hash: sha256Hex(content).slice(0, 32), core: entry.core });
+    entries.push({ id: entry.id, hash: sha256Hex(content).slice(0, 32), core: entry.core }); written(entries[entries.length - 1]);
   }
   return { importedAt, entries, skippedSensitive: plan.skippedSensitive || 0 };
 }
@@ -65102,6 +65103,8 @@ async function syncAgentInstructionImportsUnlocked(opts) {
   let dirty = false;
   const out = [];
   const syncOne = async src => {
+    // 写到一半停下的来源:已经换成新内容的条目当场记账,否则下一次会把我们自己写的当成「用户改过」。
+    const noteEntry = entry => { const had = state.sources[src.key]; if (!had || had.dismissed || !Array.isArray(had.entries)) return; state.sources[src.key] = { ...had, entries: [...had.entries.filter(e => e.id !== entry.id), entry] }; dirty = true; };
     let record = state.sources[src.key] || null;
     const read = await readAgentInstructionSource(src);
     const file = read ? read.file : src.files[src.files.length - 1];
@@ -65141,7 +65144,7 @@ async function syncAgentInstructionImportsUnlocked(opts) {
         if (!needsRescan) { record = { ...record, scanVersion: AGENT_INSTRUCTION_SCAN_VERSION }; state.sources[src.key] = record; dirty = true; }
       }
       if ((sourceChanged || needsRescan) && !userModified && auto) {
-        const written = await writeAgentInstructionEntries(src, read, displayPath);
+        const written = await writeAgentInstructionEntries(src, read, displayPath, noteEntry);
         await removeAgentInstructionEntries(src.key, record, written.entries.map(entry => entry.id));
         state.sources[src.key] = { key: src.key, file: read.file, sourceHash: read.hash, importedAt: written.importedAt, entries: written.entries, dismissed: false, skippedSensitive: written.skippedSensitive, scanVersion: AGENT_INSTRUCTION_SCAN_VERSION };
         dirty = true;
@@ -65160,7 +65163,7 @@ async function syncAgentInstructionImportsUnlocked(opts) {
     }
     if (!read) { out.push(row); return; }
     if ((!auto || src.autoImport === false) && !forced) { out.push({ ...row, status: 'importable', sensitiveSkipped: planAgentInstructionEntries(src, read, displayPath).skippedSensitive }); return; }
-    const written = await writeAgentInstructionEntries(src, read, displayPath);
+    const written = await writeAgentInstructionEntries(src, read, displayPath, noteEntry);
     await removeAgentInstructionEntries(src.key, record, written.entries.map(entry => entry.id));
     state.sources[src.key] = { key: src.key, file: read.file, sourceHash: read.hash, importedAt: written.importedAt, entries: written.entries, dismissed: false, skippedSensitive: written.skippedSensitive, scanVersion: AGENT_INSTRUCTION_SCAN_VERSION };
     dirty = true;
@@ -65172,10 +65175,10 @@ async function syncAgentInstructionImportsUnlocked(opts) {
   for (const src of agentInstructionSources()) {
     try { await syncOne(src); }
     catch (error) {
-      if (!isStorageFailure(error)) throw error;
+      if (String(error?.code || '').startsWith('work_data')) throw error;
       const record = state.sources[src.key], had = Boolean(record && !record.dismissed && Array.isArray(record.entries) && record.entries.length);
       out.push({ key: src.key, tool: src.tool, label: src.label, nativeCli: src.nativeCli, file: src.files[src.files.length - 1], displayPath: tildePath(src.files[src.files.length - 1]), status: had ? 'imported' : 'importable', entries: had ? record.entries.length : 0, coreEntries: 0, importedAt: had ? record.importedAt || '' : '', userModified: false, sourceChanged: false, error: 'unreadable' });
-      logEvent({ kind: 'agent_instructions_unreadable', source: src.key, file: String(error.apiParams?.file || '') });
+      logEvent({ kind: 'agent_instructions_unreadable', source: src.key, file: String(error?.apiParams?.file || ''), code: String(error?.cause?.code || error?.code || '') });
     }
   }
   if (dirty) await writeAgentInstructionState(state);
@@ -75260,7 +75263,7 @@ async function syncRunEventSeqWithin(run, journal, operation) {
     if (!maxSeq && window.droppedHead) maxSeq = scanMax((await agentRunEventWindow(run.sessionId, run.id, Infinity, 1, operation)).text);
     if (window.stamp === 'missing') {
       try {
-        const archived = await agentRunEventsArchiveText(run.sessionId, run.id, operation);
+        const archived = await readForUpdate(agentRunEventsFile(run.sessionId, run.id) + '.gz', () => agentRunEventsArchiveText(run.sessionId, run.id, operation)); if (archived === undefined) return 0;
         if (!operation.enabled) {
           const handle = await fsp.open(agentRunEventsFile(run.sessionId, run.id) + '.gz', 'r');
           try {
@@ -75271,7 +75274,8 @@ async function syncRunEventSeqWithin(run, journal, operation) {
         }
         maxSeq = Math.max(maxSeq, scanMax(archived));
       }
-      catch (error) { if (String(error && error.code || '').startsWith('work_data')) throw error; }
+      // Only a damaged pack counts as empty. One that is held may be readable a moment later, and then a number would be used twice.
+      catch (error) { if (!/^(?:Z_|ERR_)/.test(String(error?.cause?.code || ''))) throw error; }
     }
   }
   return maxSeq;
@@ -75292,7 +75296,7 @@ async function unpackAgentRunEvents(sessionId, runId, operation) {
   const file = agentRunEventsFile(sessionId, runId), there = name => fsp.stat(name).then(() => true, error => { if (error.code === 'ENOENT') return false; throw error; });
   if (operation.enabled || await there(file) || !await there(file + '.gz')) return;
   // A damaged pack must not keep the run from telling anything: it stays where it is, and the run goes on in a new file.
-  // One that is only held for the moment is not damaged: this event is tried again with the next one, and the numbers go on.
+  // One that is only held for the moment is not damaged: this event is not recorded then, and the run goes on.
   let text; try { text = await readForUpdate(file + '.gz', () => agentRunEventsArchiveText(sessionId, runId, operation)); } catch (error) { if (/^(?:Z_|ERR_)/.test(String(error?.cause?.code || ''))) return; throw error; }
   if (text === undefined) return;
   await atomicWriteJson(file, text);
@@ -108336,7 +108340,7 @@ async function handleApi(req, res, pathname) {
     const roles = await getAgentRoleLibrary(cwd, config);
     const builtinRoles = BUILTIN_AGENT_ROLES.map(r => normalizeAgentRole(r, { source: 'builtin', builtin: true }));
     const globalRoles = (config.agentRoleOverrides || []).map(r => normalizeAgentRole(r, { source: 'global' })).filter(Boolean);
-    const projectRoles = await readProjectAgentRoles(cwd, { forEdit: true });
+    const projectRoles = await readProjectAgentRoles(cwd, { forEdit: /[?&]edit=1\b/.test(req.url) });   // 角色编辑器会整份存回,读不了就报错;只拿来挑选的页面照旧
     const nativeClaudeRoles = await readClaudeProjectAgentRoles(cwd);
     const claudeDefs = await buildClaudeAgentDefinitions(cwd, config);
     const mcpServers = [{ id: RUYI_MCP_SERVER_ID, label: 'Ruyi Workbench' }, ...resolveExternalMcpServers(config).map(s => ({ id: s.id, label: s.label || s.id }))];

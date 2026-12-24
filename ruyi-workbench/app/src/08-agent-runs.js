@@ -98,7 +98,7 @@ async function syncRunEventSeqWithin(run, journal, operation) {
     if (!maxSeq && window.droppedHead) maxSeq = scanMax((await agentRunEventWindow(run.sessionId, run.id, Infinity, 1, operation)).text);
     if (window.stamp === 'missing') {
       try {
-        const archived = await agentRunEventsArchiveText(run.sessionId, run.id, operation);
+        const archived = await readForUpdate(agentRunEventsFile(run.sessionId, run.id) + '.gz', () => agentRunEventsArchiveText(run.sessionId, run.id, operation)); if (archived === undefined) return 0;
         if (!operation.enabled) {
           const handle = await fsp.open(agentRunEventsFile(run.sessionId, run.id) + '.gz', 'r');
           try {
@@ -109,7 +109,8 @@ async function syncRunEventSeqWithin(run, journal, operation) {
         }
         maxSeq = Math.max(maxSeq, scanMax(archived));
       }
-      catch (error) { if (String(error && error.code || '').startsWith('work_data')) throw error; }
+      // Only a damaged pack counts as empty. One that is held may be readable a moment later, and then a number would be used twice.
+      catch (error) { if (!/^(?:Z_|ERR_)/.test(String(error?.cause?.code || ''))) throw error; }
     }
   }
   return maxSeq;
@@ -130,7 +131,7 @@ async function unpackAgentRunEvents(sessionId, runId, operation) {
   const file = agentRunEventsFile(sessionId, runId), there = name => fsp.stat(name).then(() => true, error => { if (error.code === 'ENOENT') return false; throw error; });
   if (operation.enabled || await there(file) || !await there(file + '.gz')) return;
   // A damaged pack must not keep the run from telling anything: it stays where it is, and the run goes on in a new file.
-  // One that is only held for the moment is not damaged: this event is tried again with the next one, and the numbers go on.
+  // One that is only held for the moment is not damaged: this event is not recorded then, and the run goes on.
   let text; try { text = await readForUpdate(file + '.gz', () => agentRunEventsArchiveText(sessionId, runId, operation)); } catch (error) { if (/^(?:Z_|ERR_)/.test(String(error?.cause?.code || ''))) return; throw error; }
   if (text === undefined) return;
   await atomicWriteJson(file, text);

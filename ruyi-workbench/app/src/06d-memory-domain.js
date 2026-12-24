@@ -872,7 +872,7 @@ async function removeAgentInstructionEntries(key, record, keepIds = []) {
   return ids.size;
 }
 
-async function writeAgentInstructionEntries(src, read, displayPath) {
+async function writeAgentInstructionEntries(src, read, displayPath, written = () => {}) {
   const importedAt = nowIso();
   const plan = planAgentInstructionEntries(src, read, displayPath);
   await fsp.mkdir(memoryGlobalDir(), { recursive: true });
@@ -880,7 +880,7 @@ async function writeAgentInstructionEntries(src, read, displayPath) {
   for (const entry of plan) {
     const content = renderAgentInstructionMemory(entry, src, read, importedAt);
     memoryLibraryWriteGeneration++; try { await memoryBodyStore(memoryGlobalDir(), entry.id).write(content); } finally { memoryLibraryWriteGeneration++; }
-    entries.push({ id: entry.id, hash: sha256Hex(content).slice(0, 32), core: entry.core });
+    entries.push({ id: entry.id, hash: sha256Hex(content).slice(0, 32), core: entry.core }); written(entries[entries.length - 1]);
   }
   return { importedAt, entries, skippedSensitive: plan.skippedSensitive || 0 };
 }
@@ -916,6 +916,8 @@ async function syncAgentInstructionImportsUnlocked(opts) {
   let dirty = false;
   const out = [];
   const syncOne = async src => {
+    // 写到一半停下的来源:已经换成新内容的条目当场记账,否则下一次会把我们自己写的当成「用户改过」。
+    const noteEntry = entry => { const had = state.sources[src.key]; if (!had || had.dismissed || !Array.isArray(had.entries)) return; state.sources[src.key] = { ...had, entries: [...had.entries.filter(e => e.id !== entry.id), entry] }; dirty = true; };
     let record = state.sources[src.key] || null;
     const read = await readAgentInstructionSource(src);
     const file = read ? read.file : src.files[src.files.length - 1];
@@ -955,7 +957,7 @@ async function syncAgentInstructionImportsUnlocked(opts) {
         if (!needsRescan) { record = { ...record, scanVersion: AGENT_INSTRUCTION_SCAN_VERSION }; state.sources[src.key] = record; dirty = true; }
       }
       if ((sourceChanged || needsRescan) && !userModified && auto) {
-        const written = await writeAgentInstructionEntries(src, read, displayPath);
+        const written = await writeAgentInstructionEntries(src, read, displayPath, noteEntry);
         await removeAgentInstructionEntries(src.key, record, written.entries.map(entry => entry.id));
         state.sources[src.key] = { key: src.key, file: read.file, sourceHash: read.hash, importedAt: written.importedAt, entries: written.entries, dismissed: false, skippedSensitive: written.skippedSensitive, scanVersion: AGENT_INSTRUCTION_SCAN_VERSION };
         dirty = true;
@@ -974,7 +976,7 @@ async function syncAgentInstructionImportsUnlocked(opts) {
     }
     if (!read) { out.push(row); return; }
     if ((!auto || src.autoImport === false) && !forced) { out.push({ ...row, status: 'importable', sensitiveSkipped: planAgentInstructionEntries(src, read, displayPath).skippedSensitive }); return; }
-    const written = await writeAgentInstructionEntries(src, read, displayPath);
+    const written = await writeAgentInstructionEntries(src, read, displayPath, noteEntry);
     await removeAgentInstructionEntries(src.key, record, written.entries.map(entry => entry.id));
     state.sources[src.key] = { key: src.key, file: read.file, sourceHash: read.hash, importedAt: written.importedAt, entries: written.entries, dismissed: false, skippedSensitive: written.skippedSensitive, scanVersion: AGENT_INSTRUCTION_SCAN_VERSION };
     dirty = true;
@@ -986,10 +988,10 @@ async function syncAgentInstructionImportsUnlocked(opts) {
   for (const src of agentInstructionSources()) {
     try { await syncOne(src); }
     catch (error) {
-      if (!isStorageFailure(error)) throw error;
+      if (String(error?.code || '').startsWith('work_data')) throw error;
       const record = state.sources[src.key], had = Boolean(record && !record.dismissed && Array.isArray(record.entries) && record.entries.length);
       out.push({ key: src.key, tool: src.tool, label: src.label, nativeCli: src.nativeCli, file: src.files[src.files.length - 1], displayPath: tildePath(src.files[src.files.length - 1]), status: had ? 'imported' : 'importable', entries: had ? record.entries.length : 0, coreEntries: 0, importedAt: had ? record.importedAt || '' : '', userModified: false, sourceChanged: false, error: 'unreadable' });
-      logEvent({ kind: 'agent_instructions_unreadable', source: src.key, file: String(error.apiParams?.file || '') });
+      logEvent({ kind: 'agent_instructions_unreadable', source: src.key, file: String(error?.apiParams?.file || ''), code: String(error?.cause?.code || error?.code || '') });
     }
   }
   if (dirty) await writeAgentInstructionState(state);

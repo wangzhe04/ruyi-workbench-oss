@@ -939,9 +939,10 @@ async function collectLiveClaudeSessionIds() {
   try { files = await fsp.readdir(paths.sessions); } catch (error) { if (error.code === 'ENOENT') return live; throw storageFailure('storage.read_failed', paths.sessions, error); }
   for (const f of files) {
     if (!f.endsWith('.json') || safeSessionId(f.slice(0, -5)) === null) continue;
-    const o = await readSessionHeadResilient(String(f).slice(0, -5));   // M3-2c: 开关开时先解密,否则密文头读不到
-    if (!o && await fsp.stat(path.join(paths.sessions, f)).then(() => true, error => error.code !== 'ENOENT')) throw storageFailure('storage.read_failed', f);
-    if (o && typeof o.claudeSessionId === 'string' && ENGINE_TRANSCRIPT_ID_RE.test(o.claudeSessionId)) live.add(o.claudeSessionId);
+    const id = f.slice(0, -5), text = await readForUpdate(path.join(paths.sessions, f), () => readSessionHeadText(id)); if (text === undefined) continue;   // 刚删掉
+    // 写坏了的头也认:编号照样在文字里。整份都不剩的,那条会话反正接不上原来的记录了。
+    const head = safeJsonParse(text, null), found = head ? head.claudeSessionId : /"claudeSessionId"\s*:\s*"([A-Za-z0-9_-]{8,128})"/.exec(text)?.[1];
+    if (typeof found === 'string' && ENGINE_TRANSCRIPT_ID_RE.test(found)) live.add(found);
   }
   return live;
 }
