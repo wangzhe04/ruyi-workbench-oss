@@ -87,7 +87,9 @@ const correction = '金额使用万元，保留两位小数，按本次材料重
       const again = await s.playbookReuseSources(source.id), before = fake.requests.length;
       const own = await s.draftPlaybookFromSession(source.id, { selection: { ...selection, resultRef: again.results.at(-1).ref, correctionRefs: [] } });
       const memory = await s.draftMemoryFromSession(source.id);
-      ok(other.requests.length === 0 && again.canDraft && own.ok && fake.requests.length > before && fake.requests.slice(before).every(r => r.body.model === 'the-threads-model'), `两种起草都用线程自己的服务与模型,默认那家一个字也没收到(${JSON.stringify([other.requests.length, fake.requests.slice(before).map(r => r.body?.model), own.error, memory.error])})`);
+      // The thread that was launched above may still send requests of its own: count the two drafts only.
+      const drafts = fake.requests.slice(before).filter(r => /产出一个 playbook 的 JSON|产出一条「工作台记忆」的 JSON/.test(r.raw)).map(r => r.body.model);
+      ok(other.requests.length === 0 && again.canDraft && own.ok && drafts.length >= 2 && drafts.every(model => model === 'the-threads-model'), `两种起草都用线程自己的服务与模型,默认那家一个字也没收到(${JSON.stringify([other.requests.length, drafts, own.error, memory.error])})`);
       await s.mutateSession(source.id, session => { session.engineRoute.providerId = 'removed'; });
       const gone = await s.draftPlaybookFromSession(source.id, { selection }), goneMemory = await s.draftMemoryFromSession(source.id);
       ok(other.requests.length === 0 && JSON.stringify([(await s.playbookReuseSources(source.id)).canDraft, (await s.playbookReuseSources(source.id)).reason, gone.reason, goneMemory.reason]) === JSON.stringify([false, ...Array(3).fill('thread_service_gone')]) && gone.noModelCall && /这条线程用的模型服务/.test(gone.error) && /这条线程用的模型服务/.test(goneMemory.error), '线程的服务已删掉:说清楚,不改送默认那家');
