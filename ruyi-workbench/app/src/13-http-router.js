@@ -1632,8 +1632,7 @@ async function handleApi(req, res, pathname) {
   // 再造一个 Hooks 只会让清册多一个看不见的入口(13g/13r 走 Hooks 是因为它们【必须】,不是偏好)。
   await handleSchedulerApiRoutes(req, res, pathname); if (res.writableEnded) return;
   if (req.method === 'POST' && pathname === '/api/upload') {
-    const body = await readJsonBody(req);
-    const uploadConfig = await readConfig();
+    const body = await readJsonBody(req), uploadConfig = await readConfig();
     if (uploadConfig.workDataEncryptionV1 === true) {
       // Encryption is on: the attachment must never touch the disk as plaintext.
       // The sealed writer lives in a transport module loaded after this one
@@ -1723,6 +1722,7 @@ async function handleApi(req, res, pathname) {
   }
   if (req.method === 'POST' && pathname === '/api/chat/stream') return openTurn(res, () => streamChat(req, res));
   if (req.method === 'POST' && pathname === '/api/chat/say') return openTurn(res, () => ThreadHooks.say(req, res));   // 3.2:人对线程说话的唯一入口(13br)
+  if (req.method === 'GET' && pathname === '/api/chat/follow') return ThreadHooks.follow(req, res);   // 3.3:看着别处起的回合,一个事件一行(13bs)
   if (req.method === 'POST' && pathname === '/api/steward/relay') return openTurn(res, () => ThreadHooks.say(req, res, { whenIdle: 'run' }));   // 3.1 的右栏发话口:更新后没刷新的旧网页还往这里发,只留 3.2 这一版
   if (req.method === 'POST' && pathname.startsWith('/api/tools/')) {
     const body = await readJsonBody(req), name = pathname.split('/').pop();

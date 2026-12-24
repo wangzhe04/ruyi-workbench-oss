@@ -5055,8 +5055,7 @@ async function runSessionTurn(input) {
   }
 
   // 第26波b: 捕获每回合的 token 用量(账本预算计量)+ 停止信号。usage 事件透传不变,仅旁路记录。
-  let lastTurnTokens = 0;
-  let turnStopped = false;   // 对抗轮 P2: 回合被停止(/api/stop → stopSession → abort → 'process' state:'stopped')
+  let lastTurnTokens = 0, turnStopped = false;   // turnStopped: 对抗轮 P2: 回合被停止(/api/stop → stopSession → abort → 'process' state:'stopped')
   // 116c-0: 进程内调用方拿不到 SSE 流,只能靠返回值。下面三个都是只读取样(累加 usage 帧、记住最后一个
   // result 事件),不参与任何判定,也不改变事件流。
   const usageTotals = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, frames: 0 };
@@ -5123,6 +5122,7 @@ async function runSessionTurn(input) {
         turnSeq: Math.max(0, Number(session.turnSeq) || 0),
       };
     }
+    ThreadHooks.turnEvent?.(session, driverRunId, evt);   // 13bs:别处的页面照着同一串事件看这一回合
     onEvent(evt);
   };
   // 第27波:本次回合 = 一个「run」。登记活动 runId,scope:'run' 授权绑定它(含首回合内经 UI 签发的 bindNextRun 补绑)。
