@@ -1455,7 +1455,7 @@ function mapInterventionTransitionFailure(result) {
   }
   if (reason === 'persist_failed') return interventionCommandFailure(reason, 503, {}, 'could not record the decision on disk; nothing was applied, try again');
   return interventionCommandFailure(reason, 409, {
-    ...(result && result.runId ? { runId: result.runId } : {}),
+    ...(result && result.runId ? { runId: result.runId } : {}), ...(result?.params || {}),
   }, String(result && result.message || 'intervention cannot be delivered'));
 }
 
@@ -1594,7 +1594,7 @@ async function decideIntervention(command = {}, humanWitness) {
     if (type === 'question') {
       runtimeEntry = pendingQuestions.get(interventionId);
       if (!runtimeEntry || runtimeEntry.sessionId !== missionId) return { ok: false, reason: 'delivery_unavailable', message: 'question consumer is not live' };
-      return { ok: true };
+      return toStatus === 'answered' && runtimeEntry.check?.(normalizedAnswer) || { ok: true };
     }
     if (type === 'plan') {
       runtimeEntry = pendingPlans.get(interventionId);
@@ -2032,6 +2032,7 @@ async function handleInterventionApiRoutes(req, res, pathname) {
       source: 'legacy_question',
       contractRequest: false,
     });
+    if (result.body.reason === 'value_invalid') return send(res, apiFailure('question.value_invalid', result.body.error.params, result.body.error.message, 409));   // 题目接着等,改好再答
     if (result.status !== 200) return send(res, apiFailure('question.delivery_failed', {}, 'answer could not be delivered; the question is still pending', 409));
     return send(res, json({ ok: true, delivered: true, questionId }));
   }

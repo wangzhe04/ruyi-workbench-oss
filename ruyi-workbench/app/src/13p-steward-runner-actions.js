@@ -158,10 +158,19 @@ const STEWARD_EXEMPT_OPEN_THREAD_LABEL = '去线程里看';
 // 按下去必被拒、或者说不清在放行什么的放行按钮,换成「去线程里看」。按钮走 /api/steward/act,与模型直调过同一套闸(永久豁免、外发、线程权限档……),
 // 所以拿按钮那一路的 ctx 先问一遍(probe:只判不做)。修前用户被请去按一个 executed:false 的按钮,任务一直停着(2026-12-22 走查)。
 // 权限请求要「可放行、而且原文列得全」才留着;已经没了、查不到、问的时候出错的也一样换掉。
+// 递一句话给只能在卡片上答的题(Kimi Code 的计划、选择、表单)也是死按钮:按下去只会回「它收不到」。
 async function stewardReplaceDeadDecideActs(acts, session, config) {
+  const openInstead = (i, act, sid) => {
+    if (!sid || acts.some(other => other.kind === 'open_thread' && other.sessionId === sid)) { acts.splice(i, 1); return i - 1; }
+    acts[i] = { label: STEWARD_EXEMPT_OPEN_THREAD_LABEL, kind: 'open_thread', sessionId: sid, instead: true, ...(act.primary ? { primary: true } : {}) };
+    return i;
+  };
   for (let i = 0; i < acts.length; i++) {
     const act = acts[i];
-    if (act && act.kind === 'tool' && act.tool === 'steward_thread_continue') { acts[i] = stewardShowAnswerAct(act); continue; }
+    if (act && act.kind === 'tool' && act.tool === 'steward_thread_continue') {
+      if (StewardHooks.relayChannel?.(act.args?.sessionId)?.onCard) i = openInstead(i, act, safeSessionId(act.args.sessionId)); else acts[i] = stewardShowAnswerAct(act);
+      continue;
+    }
     if (!act || act.kind !== 'tool' || act.tool !== 'steward_decide') continue;
     const sid = safeSessionId(act.args && act.args.missionId), loosening = !['deny', 'reject'].includes(String(act.args?.action || ''));
     const verdict = await StewardHooks.decide(act.args || {}, { session, sessionId: session.id, config, trigger: 'user', probe: true }).catch(() => null);
@@ -177,8 +186,7 @@ async function stewardReplaceDeadDecideActs(acts, session, config) {
       continue;
     }
     if (!sid && !loosening) continue;
-    if (!sid || acts.some(other => other.kind === 'open_thread' && other.sessionId === sid)) { acts.splice(i, 1); i -= 1; continue; }
-    acts[i] = { label: STEWARD_EXEMPT_OPEN_THREAD_LABEL, kind: 'open_thread', sessionId: sid, instead: true, ...(act.primary ? { primary: true } : {}) };
+    i = openInstead(i, act, sid);
   }
   if (acts.length && !acts.some(act => act.primary)) acts[0].primary = true;
   return acts;

@@ -961,7 +961,8 @@ function registerUserQuestion(sessionId, questionId, questions, onEvent, timeout
   const normalized = normalizeUserQuestions(questions);
   if (!normalized.length) return null;
   const questionContext = normalizeQuestionContext(context);
-  const entry = { sessionId, questions: normalized, timer: null, deliver: null };
+  // check(answer): given by the one who asks; a refusal { ok: false, reason, message, params } is told to the one who answers and nothing is settled (13d).
+  const entry = { sessionId, questions: normalized, timer: null, deliver: null, check: origin.check };
   entry.deliver = (answer, opts = {}) => {
     if (pendingQuestions.get(id) !== entry) return false;
     let accepted = false;

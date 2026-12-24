@@ -50,7 +50,7 @@ import { openWorks, warmWorks, worksList, worksOf } from './turn-works.js';
 import { createThreadPages, mountResultPages } from './steward-thread-pages.js';
 import { createThreadComposer } from './steward-thread-composer.js';
 import { createThreadMemory } from './steward-thread-memory.js';
-import { apiErrorCopyKey } from './api-error-i18n.js';
+import { apiErrorSentence } from './api-error-i18n.js';
 // 121-K7（§2.6 末条「接下来：定时任务最近两条」）：读口与排序判据只有 js/rail-pocket.js 那一份
 // —— 口袋上的那个计数与这里的两行读同一发 GET /api/scheduler/tasks、按同一条规则排序。抽屉
 // 【不自己拼那条请求】，也不写第二份「哪两条才算接下来」（同一件事一处判据的老规矩）。
@@ -263,12 +263,22 @@ export function stewardThreadToolLabel(tool, t = key => key) {
 // 「你可以说」的来源是【确定性优先级】，不是模型生成（§8.13）：
 //   待决的选项（question 的候选答案 / permission 的允许·拒绝） > 最后一句是问句 > 五态默认。
 // 纯函数、零 DOM、零 import 依赖 —— dev-harness/unit/steward-quick-replies.test.js 直接 import 跑真值表。
+// 右栏的卡不另做一张表：不止一问、选项摆不下、可以多选的题，去答题窗口里答（哪种引擎都一样）。那一句话的框只给收得下话的题。
+export function questionNeedsWindow(pending) {
+  const questions = Array.isArray(pending && pending.questions) ? pending.questions : [], only = questions[0] || {};
+  return questions.length > 1 || (only.options || []).length > STEWARD_QUICK_REPLIES_MAX || only.answerMode === 'multiple' || only.multiSelect === true;
+}
+export function questionTakesWords(pending) {
+  const questions = Array.isArray(pending && pending.questions) ? pending.questions : [];
+  return !questions.length || questions.length === 1 && (questions[0].allowOther !== false || questions[0].answerMode === 'text');
+}
 export function quickRepliesFor({ pending = null, lastAssistantText = '', state = '', t = key => key } = {}) {
   const label = key => String(t(key));
   const type = String((pending && pending.type) || '');
   if (type === 'question') {
     const questions = Array.isArray(pending.questions) ? pending.questions : [];
     const question = questions[0] || null;
+    if (questionNeedsWindow(pending)) return [{ kind: 'window', interventionId: String(pending.id || ''), label: label('stewardShell.drawer.reply.inWindow') }];
     const options = (question && Array.isArray(question.options)) ? question.options : [];
     const replies = options.slice(0, STEWARD_QUICK_REPLIES_MAX)
       .map(option => ({
@@ -579,8 +589,8 @@ export function createStewardDrawer({
       return;
     }
     // 对线程说的话没有递进去（13br）：每个码有自己的一句，说清它在等什么；开不了跑的那个再带上原因。
-    const why = /^(?:thread|steer)\./.test(code) && apiErrorCopyKey(code);
-    if (why) { note([t(why), code === 'thread.not_started' ? stewardPlainReason(stewardErrorText(info), t) : ''].filter(Boolean).join(' ')); return; }
+    const why = /^(?:thread|steer)\.|^question\.value_invalid$/.test(code) && apiErrorSentence({ code, params: info && info.params }, t);
+    if (why) { note([why, code === 'thread.not_started' ? stewardPlainReason(stewardErrorText(info), t) : ''].filter(Boolean).join(' ')); return; }
     note(t('stewardShell.drawer.failed', { error: stewardPlainReason(stewardErrorText(info), t) }));
   }
 
@@ -1133,7 +1143,7 @@ export function createStewardDrawer({
   function askOptionReplies() {
     const type = String((pendingForThread && pendingForThread.type) || '');
     if (type === 'question' || type === 'permission') {
-      return quickRepliesFor({ pending: pendingForThread, t }).filter(reply => reply.kind === type);
+      return quickRepliesFor({ pending: pendingForThread, t }).filter(reply => reply.kind === type || reply.kind === 'window');
     }
     if (type !== 'plan' && type !== 'pool') return [];
     const base = {
@@ -1204,7 +1214,7 @@ export function createStewardDrawer({
     if (meta) meta.hidden = !meta.firstChild;
     // 自由输入只对「答一句话」有意义。permission／plan／pool 是按一下的事，留着输入框只会让人
     // 以为要打完字才算数（真机上那两枚「允许／拒绝」就是这么被当成背景的）。
-    if (answer) answer.hidden = kind === 'permission' || kind === 'plan' || kind === 'pool';
+    if (answer) answer.hidden = kind === 'permission' || kind === 'plan' || kind === 'pool' || kind === 'question' && !questionTakesWords(pendingForThread);
     // 换了一条要你决定的事，或同一条的说法变了：那一小会儿按了不算（prompt-press.js）。
     const signature = [kind, String(pendingForThread && pendingForThread.id || ''), lines.join('\n'), Boolean(view && view.complete)].join('|');
     if (kind === 'permission' && signature !== askSignature) press.changed();
@@ -1636,7 +1646,7 @@ export function createStewardDrawer({
   const composer = createThreadComposer({ byId, id: () => sessionId, title: () => displayTitle, note, fail: failNote, after: refreshOnce });
 
   async function runQuickReply(reply) {
-    if (!reply) return;
+    if (!reply || reply.kind === 'window') { if (reply) doc().dispatchEvent(new CustomEvent('ruyi:open-prompt', { detail: { id: reply.interventionId } })); return; }
     try {
       if (reply.kind === 'permission') {
         const decided = await api('/api/permission/decision', {

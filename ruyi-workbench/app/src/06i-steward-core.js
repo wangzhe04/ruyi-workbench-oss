@@ -3185,7 +3185,7 @@ function threadVisible(head, input) {
 //           relayDeliver({sessionId,message,title,source,launch}) -> 稳定信封 { ok, channel, … }
 //             (按目标状态选通道,顺序 答>批>插>新:answer 走 decideIntervention、
 //              permission 不代答、steer 走 steerSessionCore、turn 走调用方给的 launch。
-//           relayChannel(sessionId) -> { channel, wait?, questionId?, pendingId? }(同步只读,零文件读)
+//           relayChannel(sessionId) -> { channel, wait?, questionId?, onCard?, pendingId? }(同步只读,零文件读;onCard = 只能在卡片上答)
 //             (117s-G:通道判定本身也上命名空间 —— 13d 的 GET /api/sessions/:id 要把 channel 投影成
 //              信封上的 relay 键,经典壳据此决定「发送 / 插话 / 先别发」。递话判据全仓仍只有这一份)
 //           currentTurnTrigger() -> 'user' | 'inbox' | 'external' | ''(同步只读,零文件读)

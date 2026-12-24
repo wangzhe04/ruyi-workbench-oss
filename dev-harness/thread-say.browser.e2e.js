@@ -15,7 +15,14 @@ const { ok } = runner;
 (async () => {
   let p = null;
   try {
-    p = await startTwoViews({ ok, prefix: 'ruyi-thread-say-', beforeServe: (f, config) => config.providers.push({ ...config.providers[0], id: 'gone', label: 'Gone' }) });
+    p = await startTwoViews({ ok, prefix: 'ruyi-thread-say-',
+      // 「两格的表」:一道五选一,一格写字。
+      provider(c) {
+        const asked = [...c.messages].reverse().find(m => m.role === 'user');
+        if (!JSON.stringify(asked?.content || '').includes('两格的表') || c.messages.slice(c.messages.lastIndexOf(asked)).some(m => m.role === 'tool')) return false;
+        c.toolCall('request_user_input', { questions: [{ id: 'where', header: '发到哪里', question: '发到哪个环境?', answerMode: 'single', allowOther: false, options: ['一', '二', '三', '四', '五'].map(n => ({ id: 'env' + n, label: '环境' + n })) }, { id: 'day', header: '哪一天', question: '哪一天发布?', answerMode: 'text' }] }, 'call_form');
+        return true;
+      }, beforeServe: (f, config) => config.providers.push({ ...config.providers[0], id: 'gone', label: 'Gone' }) });
     const { fx, a, b, held, at, ev, until, eventually, read, channel, said, kills, bench, column, type, pick, send, holds, note, toasts, elsewhere, sleep } = p, q = JSON.stringify;
     const zh = await ev(`fetch('/locales/zh-CN.json').then(r => r.json())`);
 
@@ -127,6 +134,23 @@ const { ok } = runner;
     const refused = await eventually(async () => (await toasts()).some(text => text.includes(zh['error.code.threadWaitsAnswer'])), 100); [good, now] = await holds(at.bench, '好,继续');
     ok(Boolean(refused) && good && (await read(a.id)).relay?.channel === 'answer', `W5 题出来之前就动笔的话:不当回答,留在框里(got ${q([now, await toasts()])})`);
     await stale('好,继续'); ok(Boolean(await channel(a.id, 'turn')) && JSON.stringify((await read(a.id)).session.messages.at(-1)).includes('好,继续'), 'W5b 看过之后再按一次:就是回答');
+
+    /* ── F 右栏的卡答不完的题:一枚按钮,去答题窗口 ── */
+    await elsewhere(a, '两格的表'); await channel(a.id, 'answer'); await column(a);
+    const card = () => ev(`({ text: document.getElementById('stewardDrawerAskText').textContent, buttons: [...document.querySelectorAll('#stewardDrawerAskOptions button')].map(b => b.dataset.replyKind + ':' + b.textContent), box: !document.getElementById('stewardDrawerAskAnswer').hidden })`);
+    const shown = await eventually(async () => { const c = await card(); return c.buttons.length ? c : null; });
+    ok(q([shown?.buttons, shown?.box]) === q([['window:' + zh['stewardShell.drawer.reply.inWindow']], false]) && shown.text.includes('哪个环境') && shown.text.includes('哪一天'), `F1 两问的卡:两道题都在,一枚「在窗口里回答」,没有一句话的框(got ${q(shown)})`);
+    await p.closeDialogs(); await ev(`document.querySelector('#stewardDrawerAskOptions button').click(), true`);
+    ok(await until(`document.querySelectorAll('.ask-modal .ask-option-card').length >= 5 ? 1 : null`), 'F2 答题窗口开了,五个选项都在');
+    await ev(`(document.querySelectorAll('.ask-modal input[type=radio]')[3].click(), (n => { n.value = '明天'; n.dispatchEvent(new Event('input', { bubbles: true })); })(document.querySelector('.ask-modal textarea.ask-text-input:not(.ask-other-input)')), true)`);
+    // 问的那一头说这个值不行(Kimi 的表;那一半在 unit/thread-one-entry):窗口留着,字还在,说清哪一格、要什么。
+    await ev(`(window.__ask = window.fetch, window.fetch = (u, o) => String(u).includes('/api/chat/answer') ? (window.fetch = window.__ask, Promise.resolve(new Response(JSON.stringify({ ok: false, error: { code: 'question.value_invalid', params: { field: '哪一天', need: 'date' }, message: 'day must be a date' } }), { status: 409, headers: { 'content-type': 'application/json' } }))) : window.__ask(u, o), true)`);
+    const submit = `document.querySelector('.ask-modal .ask-submit')`;
+    await ev(`(document.querySelectorAll('#toastTray .toast').forEach(n => n.remove()), ${submit}.click(), true)`);
+    const told = await eventually(async () => (await toasts()).find(text => text.includes('哪一天') && text.includes(zh['error.need.date'])), 100);
+    ok(Boolean(told) && await ev(`document.querySelector('.ask-modal textarea.ask-text-input:not(.ask-other-input)').value === '明天'`) && (await read(a.id)).relay?.channel === 'answer', `F3 值不行:说清哪一格、要什么,窗口与字都在,题还等着(got ${q([told, await toasts()])})`);
+    await ev(`${submit}.click(), true`); await channel(a.id, 'turn');
+    const got = q((await read(a.id)).session.messages.at(-1)); ok(got.includes('环境四') && got.includes('明天'), `F4 在窗口里答的两格都到了(got ${got.slice(0, 300)})`);
     ok(fx.exceptions.length === 0, `T9 页面没有报错(got ${JSON.stringify(fx.exceptions).slice(0, 300)})`);
   } catch (error) { ok(false, 'fixture failure: ' + (error.stack || error)); }
   finally { if (p) await p.close(); }

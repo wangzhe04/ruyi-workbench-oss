@@ -612,9 +612,9 @@ ok(/if \(meta && kind === 'permission'\) \{/.test(drawer)
   && /t\('stewardShell\.drawer\.askScope', \{/.test(drawer)
   && /t\(ask\.revertible === true \? 'stewardShell\.drawer\.askRevertible' : 'stewardShell\.drawer\.askIrreversible'\)/.test(drawer),
   'J10b permission 卡多两行「这一步要动什么」＋可撤销徽章；徽章只认 revertible 这一个落盘事实（有就说有，没有就说无法自动撤销，不编第三种）');
-ok(/if \(answer\) answer\.hidden = kind === 'permission' \|\| kind === 'plan' \|\| kind === 'pool';/.test(drawer)
+ok(/if \(answer\) answer\.hidden = kind === 'permission' \|\| kind === 'plan' \|\| kind === 'pool' \|\| kind === 'question' && !questionTakesWords\(pendingForThread\);/.test(drawer)
   && html.includes('id="stewardDrawerAskAnswer"') && html.includes('id="stewardDrawerAskMeta"'),
-  'J10c permission／plan／pool 是按一下的事：自由输入整块隐藏（别让人以为要打完字才算数），两个新锚点静态写在 index.html 里');
+  'J10c permission／plan／pool 是按一下的事：自由输入整块隐藏（别让人以为要打完字才算数），只能选的题也一样，两个新锚点静态写在 index.html 里');
 ok(count(drawerCode, /\/api\/permission\/decision/g) === 1
   && /if \(reply\.kind === 'permission'\) \{[\s\S]{0,200}api\('\/api\/permission\/decision'/.test(drawer),
   `J11 permission 的决策仍然只有 /api/permission/decision 这一条路（实测 ${count(drawerCode, /\/api\/permission\/decision/g)} 处）`);

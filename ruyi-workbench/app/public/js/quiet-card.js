@@ -4,6 +4,7 @@ import { byId, doc, el, clear } from './steward-chips.js';
 import { icon } from './icons.js';
 import { stewardThreadHueFor } from './steward-conversation.js';
 import { isQuietSuppressed, readNotifySettings } from './notify-policy.js';
+import { apiErrorSentence } from './api-error-i18n.js';
 import { apiErrorInfo, NETWORK_ERROR_CODE } from './net.js';   // 走查 S-10：候选答案失败要分「断网（卡留着可重试）」与「那件事已经过去了（撤卡）」
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -190,9 +191,10 @@ export function createQuietCard({
     if (response && response.ok === true) { removeCard(entry.key); return response; }
     // 走查 S-10：修前失败被吞（没提示、卡也不动）。这张卡带的是当时那一个 questionId，问题多半已经在别处答了／线程已收工，
     // 再点永远失败 —— 说一句并把卡收起来；只有断网（那件事可能还在等）才留着卡让人重试。
-    const info = failure ? apiErrorInfo(failure) : null;
-    if (info && info.code === NETWORK_ERROR_CODE) {
-      notifyFailure(t('quietCard.answerFailed', { reason: info.message }));
+    // 这一枚答不了它（要选够几项、要在卡片上答）的，题还等着：说清楚，卡留着，从「去看」进去答。
+    const info = failure ? apiErrorInfo(failure) : null, refused = info && ['question.value_invalid', 'thread.choose_on_card'].includes(info.code);
+    if (info && (refused || info.code === NETWORK_ERROR_CODE)) {
+      notifyFailure(refused ? apiErrorSentence(info, t) : t('quietCard.answerFailed', { reason: info.message }));
       return null;
     }
     notifyFailure(t('quietCard.answerGone'));

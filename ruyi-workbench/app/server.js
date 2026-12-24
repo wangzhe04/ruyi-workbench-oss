@@ -31141,7 +31141,8 @@ function registerUserQuestion(sessionId, questionId, questions, onEvent, timeout
   const normalized = normalizeUserQuestions(questions);
   if (!normalized.length) return null;
   const questionContext = normalizeQuestionContext(context);
-  const entry = { sessionId, questions: normalized, timer: null, deliver: null };
+  // check(answer): given by the one who asks; a refusal { ok: false, reason, message, params } is told to the one who answers and nothing is settled (13d).
+  const entry = { sessionId, questions: normalized, timer: null, deliver: null, check: origin.check };
   entry.deliver = (answer, opts = {}) => {
     if (pendingQuestions.get(id) !== entry) return false;
     let accepted = false;
@@ -53370,10 +53371,13 @@ function kimiAcpElicitationQuestion(key, schema, required, message, fieldIndex) 
   return row;
 }
 
-function kimiAcpElicitationValue(row, answer) {
+function kimiAcpElicitationValue(row, answers) {
+  const answer = (answers || []).find(item => item && item.questionId === row.ui.id);
+  // need / limit: the rule that the value breaks. The person reads it in plain words (question.value_invalid).
+  const wrong = (text, need, limit) => Object.assign(kimiAcpRequestError(-32602, `${row.key} ${text}`), { need, limit });
   if (!answer || typeof answer !== 'object') {
     if (!row.required) return { present: false };
-    throw kimiAcpRequestError(-32602, `${row.key} is required`);
+    throw wrong('is required', 'required');
   }
   const selected = Array.isArray(answer && answer.selectedOptionIds) ? answer.selectedOptionIds : [];
   if (selected.includes(row.skipId.slice(0, 80))) return { present: false };
@@ -53382,31 +53386,40 @@ function kimiAcpElicitationValue(row, answer) {
   else if (selected.length && row.values.has(selected[0])) value = row.values.get(selected[0]);
   else value = String(answer && answer.otherText || (answer && answer.answer && answer.answer[0]) || '');
   if (row.type !== 'array' && row.values.size && !selected.some(id => row.values.has(id))) {
-    throw kimiAcpRequestError(-32602, `${row.key} must use one of the offered values`);
+    throw wrong('must use one of the offered values', 'choice');
   }
   const schema = row.schema || {};
   if (row.type === 'number' || row.type === 'integer') {
     const number = Number(value);
-    if (!Number.isFinite(number) || (row.type === 'integer' && !Number.isInteger(number))) throw kimiAcpRequestError(-32602, `${row.key} must be a valid ${row.type}`);
-    if (schema.minimum != null && number < Number(schema.minimum)) throw kimiAcpRequestError(-32602, `${row.key} is below its minimum`);
-    if (schema.maximum != null && number > Number(schema.maximum)) throw kimiAcpRequestError(-32602, `${row.key} exceeds its maximum`);
+    if (!Number.isFinite(number) || (row.type === 'integer' && !Number.isInteger(number))) throw wrong(`must be a valid ${row.type}`, row.type);
+    if (schema.minimum != null && number < Number(schema.minimum)) throw wrong('is below its minimum', 'min', schema.minimum);
+    if (schema.maximum != null && number > Number(schema.maximum)) throw wrong('exceeds its maximum', 'max', schema.maximum);
     value = number;
   } else if (row.type === 'string') {
     value = String(value);
-    if (schema.minLength != null && value.length < Number(schema.minLength)) throw kimiAcpRequestError(-32602, `${row.key} is shorter than minLength`);
-    if (schema.maxLength != null && value.length > Number(schema.maxLength)) throw kimiAcpRequestError(-32602, `${row.key} exceeds maxLength`);
-    if (schema.pattern) { let pattern; try { pattern = new RegExp(String(schema.pattern)); } catch { pattern = null; } if (pattern && !pattern.test(value)) throw kimiAcpRequestError(-32602, `${row.key} does not match the requested pattern`); }
-    if (schema.format === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) throw kimiAcpRequestError(-32602, `${row.key} must be an email address`);
-    if (schema.format === 'uri') { try { new URL(value); } catch { throw kimiAcpRequestError(-32602, `${row.key} must be a URI`); } }
-    if (schema.format === 'date' && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(`${value}T00:00:00Z`)))) throw kimiAcpRequestError(-32602, `${row.key} must be a date`);
-    if (schema.format === 'date-time' && Number.isNaN(Date.parse(value))) throw kimiAcpRequestError(-32602, `${row.key} must be a date-time`);
+    if (schema.minLength != null && value.length < Number(schema.minLength)) throw wrong('is shorter than minLength', 'minLength', schema.minLength);
+    if (schema.maxLength != null && value.length > Number(schema.maxLength)) throw wrong('exceeds maxLength', 'maxLength', schema.maxLength);
+    if (schema.pattern) { let pattern; try { pattern = new RegExp(String(schema.pattern)); } catch { pattern = null; } if (pattern && !pattern.test(value)) throw wrong('does not match the requested pattern', 'pattern', String(schema.pattern).slice(0, 80)); }
+    if (schema.format === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) throw wrong('must be an email address', 'email');
+    if (schema.format === 'uri') { try { new URL(value); } catch { throw wrong('must be a URI', 'uri'); } }
+    if (schema.format === 'date' && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(`${value}T00:00:00Z`)))) throw wrong('must be a date', 'date');
+    if (schema.format === 'date-time' && Number.isNaN(Date.parse(value))) throw wrong('must be a date-time', 'datetime');
   } else if (row.type === 'boolean') {
-    if (value !== true && value !== false) throw kimiAcpRequestError(-32602, `${row.key} must be a boolean`);
+    if (value !== true && value !== false) throw wrong('must be a boolean', 'choice');
   } else if (row.type === 'array') {
-    if (schema.minItems != null && value.length < Number(schema.minItems)) throw kimiAcpRequestError(-32602, `${row.key} has too few selections`);
-    if (schema.maxItems != null && value.length > Number(schema.maxItems)) throw kimiAcpRequestError(-32602, `${row.key} has too many selections`);
+    if (schema.minItems != null && value.length < Number(schema.minItems)) throw wrong('has too few selections', 'minItems', schema.minItems);
+    if (schema.maxItems != null && value.length > Number(schema.maxItems)) throw wrong('has too many selections', 'maxItems', schema.maxItems);
   }
   return { present: true, value };
+}
+
+// Asked before the answer is settled (04 `check`): a wrong value used to end the whole form while the page said that it was answered.
+function kimiAcpFormRefusal(rows, answers) {
+  for (const row of rows) {
+    try { kimiAcpElicitationValue(row, answers); }
+    catch (error) { return { ok: false, reason: 'value_invalid', message: error.message, params: { field: row.ui.header, need: error.need, ...(error.limit == null ? {} : { limit: error.limit }) } }; }
+  }
+  return null;
 }
 
 async function handleKimiAcpElicitation(params, context, requestMeta) {
@@ -53450,11 +53463,11 @@ async function handleKimiAcpElicitation(params, context, requestMeta) {
       const batch = rows.slice(start, start + 3);
       const answer = await awaitKimiAcpWithSignal(requestUserQuestion(
         context.session.id, String(params.toolCallId || makeId('kimi_elicitation')), batch.map(row => row.ui),
-        context.onEvent, context.config.questionTimeoutMs, context.state.assistantText, { reg: context.reg, owner: context.reg?.executionOwner, signal: requestMeta?.signal }
+        context.onEvent, context.config.questionTimeoutMs, context.state.assistantText, { reg: context.reg, owner: context.reg?.executionOwner, signal: requestMeta?.signal, check: answer => kimiAcpFormRefusal(batch, answer.answers) }
       ), requestMeta && requestMeta.signal);
       if (!answer || answer.ok === false) return { action: 'cancel' };
       for (const row of batch) {
-        const result = kimiAcpElicitationValue(row, (answer.answers || []).find(item => item && item.questionId === row.ui.id));
+        const result = kimiAcpElicitationValue(row, answer.answers);
         if (result.present) content[row.key] = result.value;
       }
     }
@@ -64026,7 +64039,7 @@ function threadVisible(head, input) {
 //           relayDeliver({sessionId,message,title,source,launch}) -> 稳定信封 { ok, channel, … }
 //             (按目标状态选通道,顺序 答>批>插>新:answer 走 decideIntervention、
 //              permission 不代答、steer 走 steerSessionCore、turn 走调用方给的 launch。
-//           relayChannel(sessionId) -> { channel, wait?, questionId?, pendingId? }(同步只读,零文件读)
+//           relayChannel(sessionId) -> { channel, wait?, questionId?, onCard?, pendingId? }(同步只读,零文件读;onCard = 只能在卡片上答)
 //             (117s-G:通道判定本身也上命名空间 —— 13d 的 GET /api/sessions/:id 要把 channel 投影成
 //              信封上的 relay 键,经典壳据此决定「发送 / 插话 / 先别发」。递话判据全仓仍只有这一份)
 //           currentTurnTrigger() -> 'user' | 'inbox' | 'external' | ''(同步只读,零文件读)
@@ -113140,7 +113153,7 @@ function mapInterventionTransitionFailure(result) {
   }
   if (reason === 'persist_failed') return interventionCommandFailure(reason, 503, {}, 'could not record the decision on disk; nothing was applied, try again');
   return interventionCommandFailure(reason, 409, {
-    ...(result && result.runId ? { runId: result.runId } : {}),
+    ...(result && result.runId ? { runId: result.runId } : {}), ...(result?.params || {}),
   }, String(result && result.message || 'intervention cannot be delivered'));
 }
 
@@ -113279,7 +113292,7 @@ async function decideIntervention(command = {}, humanWitness) {
     if (type === 'question') {
       runtimeEntry = pendingQuestions.get(interventionId);
       if (!runtimeEntry || runtimeEntry.sessionId !== missionId) return { ok: false, reason: 'delivery_unavailable', message: 'question consumer is not live' };
-      return { ok: true };
+      return toStatus === 'answered' && runtimeEntry.check?.(normalizedAnswer) || { ok: true };
     }
     if (type === 'plan') {
       runtimeEntry = pendingPlans.get(interventionId);
@@ -113717,6 +113730,7 @@ async function handleInterventionApiRoutes(req, res, pathname) {
       source: 'legacy_question',
       contractRequest: false,
     });
+    if (result.body.reason === 'value_invalid') return send(res, apiFailure('question.value_invalid', result.body.error.params, result.body.error.message, 409));   // 题目接着等,改好再答
     if (result.status !== 200) return send(res, apiFailure('question.delivery_failed', {}, 'answer could not be delivered; the question is still pending', 409));
     return send(res, json({ ok: true, delivered: true, questionId }));
   }
@@ -124312,10 +124326,19 @@ const STEWARD_EXEMPT_OPEN_THREAD_LABEL = '去线程里看';
 // 按下去必被拒、或者说不清在放行什么的放行按钮,换成「去线程里看」。按钮走 /api/steward/act,与模型直调过同一套闸(永久豁免、外发、线程权限档……),
 // 所以拿按钮那一路的 ctx 先问一遍(probe:只判不做)。修前用户被请去按一个 executed:false 的按钮,任务一直停着(2026-12-22 走查)。
 // 权限请求要「可放行、而且原文列得全」才留着;已经没了、查不到、问的时候出错的也一样换掉。
+// 递一句话给只能在卡片上答的题(Kimi Code 的计划、选择、表单)也是死按钮:按下去只会回「它收不到」。
 async function stewardReplaceDeadDecideActs(acts, session, config) {
+  const openInstead = (i, act, sid) => {
+    if (!sid || acts.some(other => other.kind === 'open_thread' && other.sessionId === sid)) { acts.splice(i, 1); return i - 1; }
+    acts[i] = { label: STEWARD_EXEMPT_OPEN_THREAD_LABEL, kind: 'open_thread', sessionId: sid, instead: true, ...(act.primary ? { primary: true } : {}) };
+    return i;
+  };
   for (let i = 0; i < acts.length; i++) {
     const act = acts[i];
-    if (act && act.kind === 'tool' && act.tool === 'steward_thread_continue') { acts[i] = stewardShowAnswerAct(act); continue; }
+    if (act && act.kind === 'tool' && act.tool === 'steward_thread_continue') {
+      if (StewardHooks.relayChannel?.(act.args?.sessionId)?.onCard) i = openInstead(i, act, safeSessionId(act.args.sessionId)); else acts[i] = stewardShowAnswerAct(act);
+      continue;
+    }
     if (!act || act.kind !== 'tool' || act.tool !== 'steward_decide') continue;
     const sid = safeSessionId(act.args && act.args.missionId), loosening = !['deny', 'reject'].includes(String(act.args?.action || ''));
     const verdict = await StewardHooks.decide(act.args || {}, { session, sessionId: session.id, config, trigger: 'user', probe: true }).catch(() => null);
@@ -124331,8 +124354,7 @@ async function stewardReplaceDeadDecideActs(acts, session, config) {
       continue;
     }
     if (!sid && !loosening) continue;
-    if (!sid || acts.some(other => other.kind === 'open_thread' && other.sessionId === sid)) { acts.splice(i, 1); i -= 1; continue; }
-    acts[i] = { label: STEWARD_EXEMPT_OPEN_THREAD_LABEL, kind: 'open_thread', sessionId: sid, instead: true, ...(act.primary ? { primary: true } : {}) };
+    i = openInstead(i, act, sid);
   }
   if (acts.length && !acts.some(act => act.primary)) acts[0].primary = true;
   return acts;
@@ -126486,7 +126508,8 @@ function stewardRelayChannelFor(sessionId) {
   if (!sid) return { channel: 'turn' };
   for (const [qid, entry] of pendingQuestions) {
     if (!entry || entry.sessionId !== sid || entry.commandApplying) continue;
-    return { channel: 'answer', questionId: String(qid), questions: Array.isArray(entry.questions) ? entry.questions : [] };
+    const questions = Array.isArray(entry.questions) ? entry.questions : [];
+    return { channel: 'answer', questionId: String(qid), questions, onCard: questions.some(question => String(question.id).startsWith('kimi_')) };
   }
   for (const [rid, entry] of pendingPermissions) {
     if (!entry || entry.sessionId !== sid || entry.commandApplying) continue;
@@ -126559,10 +126582,9 @@ async function stewardRelayDeliver(input) {
     decided = stewardRelayChannelFor(sid);
   }
   if (o.person && o.gone?.()) return stewardFail('thread.page_gone', 'the page has gone');
-  const onCard = decided.channel === 'answer' && decided.questions.some(question => String(question.id).startsWith('kimi_'));
-  const rows = !onCard ? [] : o.person ? kimiChoiceByWords(message, decided.questions) : null;
+  const rows = !decided.onCard ? [] : o.person ? kimiChoiceByWords(message, decided.questions) : null;
   if (!rows) return o.person ? stewardFail('thread.choose_on_card', '它在等你在卡片上作答,光打字它收不到,这句话没有发出去。', { channel: 'answer', questionId: decided.questionId })
-    : stewardFail('relay_failed', '它在等一个选项或一张填好的表,整句话它收不到,没有递过去。用 steward_decide 按选项编号回答,或请用户在卡片上答。', { channel: 'answer', reason: 'choose_by_option', sessionId: sid, questionId: decided.questionId });
+    : stewardFail('choose_by_option', '它在等一个选项或一张填好的表,整句话它收不到,没有递过去。用 steward_decide 按选项编号回答,或请用户在卡片上答。', { channel: 'answer', sessionId: sid, questionId: decided.questionId });
   if (o.person && decided.channel === 'answer' && !(Array.isArray(o.asked) && o.asked.includes(decided.questionId))) return stewardFail('thread.waits_answer', '它在等你回答一个问题,这句话没有发出去。先看一眼它问的是什么,再回答。', { channel: 'answer', questionId: decided.questionId });
 
   if (files.length && decided.channel !== 'turn' && !(o.person && decided.channel !== 'answer')) {
@@ -141055,7 +141077,7 @@ const ExternalBotRemoteViews = (() => {
         return { questionId: question.id, selectedOptionIds, ...(row.text ? { otherText: row.text } : {}) };
       });
       const payload = { action: 'answer', answer: { answers } }, normalized = normalizeContractQuestionDecision(payload, questions);
-      if (!normalized.ok) fail();
+      if (!normalized.ok || pendingQuestions.get(source.interventionId)?.check?.(normalized.answer)) fail();   // 值不合那一格的规矩:口令还没有用掉,可以改了再答
       return { payload, decisionPayload: { action: 'answer', answer: normalized.answer } };
     }
     if (parsed.kind !== 'decide' || !EXTERNAL_BOT_REMOTE.actions[type].includes(parsed.action) || parsed.feedback !== undefined && type !== 'plan') fail();
