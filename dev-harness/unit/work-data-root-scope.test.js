@@ -27,7 +27,7 @@ const old=file=>{const past=new Date(Date.now()-3600000);fs.utimesSync(file,past
 
 test('rootScope classifies only product shapes, never inside skills/, uploads/, control or native-owner paths',()=>{
  const {rootScope}=loadTree(),c=(name,options)=>rootScope.classify(name,options);
- for(const name of ['webcache/x.json','agent-worktrees/r/.git','storage-trend.json','last-start-error.json','proxy-models-cache.json','quarantine-v1/s/data/x'])
+ for(const name of ['webcache/x.json','sessions/_index-last-start-v1.json','agent-worktrees/r/.git','storage-trend.json','last-start-error.json','proxy-models-cache.json','quarantine-v1/s/data/x'])
   assert.equal(c(name).class,'excluded',name);
  assert.equal(c('webcache/x.json').regenerable,true);assert.equal(c('agent-worktrees/r/f').regenerable,false);
  const owners=c('gemma2-resident-owners/resident-owner-example.json');

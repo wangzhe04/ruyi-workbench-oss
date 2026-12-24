@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 196 | 5812 | 5628 | 1259 | 74 | 0 | 1 |
+| 196 | 5826 | 5629 | 1259 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -59,7 +59,7 @@
 | 41 | `02d-session-overrides.js` | foundation | 15 | 3 | 1 |
 | 42 | `02e-session-engine-route.js` | foundation | 4 | 1 | 1 |
 | 43 | `02f-turn-effect-kinds.js` | foundation | 26 | 0 | 0 |
-| 44 | `02-session-store.js` | foundation | 504 | 105 | 23 |
+| 44 | `02-session-store.js` | foundation | 518 | 105 | 23 |
 | 45 | `03-bridge-guard.js` | foundation | 155 | 51 | 9 |
 | 46 | `03a-privacy-gateway.js` | foundation | 1 | 2 | 2 |
 | 47 | `03aa-thread-workspace.js` | unclassified | 1 | 1 | 1 |
@@ -148,7 +148,7 @@
 | 130 | `12-tool-dispatch.js` | tools | 192 | 275 | 32 |
 | 131 | `12b-agent-sub-workspaces.js` | tools | 169 | 54 | 14 |
 | 132 | `13f-native-tool-schemas.js` | transport | 5 | 1 | 1 |
-| 133 | `13-http-router.js` | transport | 80 | 298 | 40 |
+| 133 | `13-http-router.js` | transport | 80 | 299 | 40 |
 | 134 | `13bq-hyperlink-page.js` | unclassified | 2 | 16 | 6 |
 | 135 | `13b-api-domain-routes.js` | transport | 44 | 78 | 13 |
 | 136 | `13c-overlay-routes.js` | transport | 12 | 15 | 4 |
@@ -825,7 +825,7 @@
 | `13-http-router.js` | `01o-work-data-keys.js` | backward | `WorkDataKeyRewrap` |
 | `13-http-router.js` | `01p-work-data-store.js` | backward | `WorkDataStore` |
 | `13-http-router.js` | `01v-work-data-manifest.js` | backward | `WorkDataManifest` |
-| `13-http-router.js` | `02-session-store.js` | backward | `ThreadHooks`, `flushSessionIndexSync`, `invalidateSessionIndex`, `journalBytesImage`, `journalPhysicalTarget`, `journalReadBefore`, `journalReadIndex`, `journalResumeRetirements`, `journalTargetAnchor`, `loadSession`, `markInterruptedInterventions`, `mutateSession`, `readSessionHeadText`, `readSessionRouteHead`, `sessionHeadIsWorkDataError`, `workDataKeys`, `workspaceBaselineIsCodePath`, `workspaceBaselinePathKey` |
+| `13-http-router.js` | `02-session-store.js` | backward | `ThreadHooks`, `flushSessionIndexSync`, `invalidateSessionIndex`, `journalBytesImage`, `journalPhysicalTarget`, `journalReadBefore`, `journalReadIndex`, `journalResumeRetirements`, `journalTargetAnchor`, `loadSession`, `markInterruptedInterventions`, `mutateSession`, `readSessionHeadText`, `readSessionRouteHead`, `restoreLostSessions`, `sessionHeadIsWorkDataError`, `workDataKeys`, `workspaceBaselineIsCodePath`, `workspaceBaselinePathKey` |
 | `13-http-router.js` | `02e-session-engine-route.js` | backward | `configForSessionEngineRoute` |
 | `13-http-router.js` | `03-bridge-guard.js` | backward | `PREVIEW_TEXT_EXTS`, `buildCodeEditorSpawn`, `buildRevealSpawn`, `ensureDataRootReal`, `existsExecutable`, `fileAllowedRoots`, `guardFileToolPath`, `guardWorkspacePath`, `isSensitiveDataPath`, `isSensitiveHardlinkAlias`, `launchCodeEditor`, `madeForProject`, `materializeCheckpointEditorDiff`, `normalizeCwd`, `pathWithinAnyRoot`, `pathWithinRoot`, `readFilePreview`, `remoteUncDenialResolved`, `resolvePreferredCodeEditor`, `resolveWorkspace` |
 | `13-http-router.js` | `03b-privacy-local-drive.js` | backward | `PrivacyLocalDriveProbe` |

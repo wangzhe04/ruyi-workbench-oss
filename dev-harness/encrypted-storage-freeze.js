@@ -41,6 +41,7 @@ const families = [
   ['session-changes', REQUIRED, 'session', 'sessions', [], 'change audit carries file paths and diffs'],
   ['session-scratchpad', REQUIRED, 'session', 'sessions', [], 'model-owned notes are task content'],
   ['session-index', REQUIRED, 'session', 'sessions', [['id', 'sidebar row key (opaque session id)'], ['updatedAt', 'sort order only, no user text']], 'sidebar titles and gists are sensitive; only the opaque key and a timestamp stay readable'],
+  ['session-index-last-start', EXCLUDED, null, 'not-migrated', [], 'copy of the plain sidebar index from the last start; never written while the index is sealed'],
   ['session-v1-backup', REQUIRED, 'session', 'sessions', [], 'legacy migration artifact: sealed like the session it restores, retired after the switch'],
   ['journal-index', REQUIRED, 'session', 'sessions', [['seq', 'checkpoint ordering']], 'file lists, hashes and per-entry payloads stay sealed'],
   ['journal-reverts', REQUIRED, 'session', 'sessions', [], 'records which files the user undid'],

@@ -562,6 +562,7 @@ const WorkDataTree = ((fsApi, pathApi, cryptoApi) => {
       ['proxy-models-cache.json', rule('regenerable-cache', 'proxy-models-cache', true)],
       ['storage-trend.json', rule('regenerable-telemetry', 'storage-trend', true)],
       ['last-start-error.json', rule('regenerable-telemetry', 'last-start-error', true)],
+      ['sessions/_index-last-start-v1.json', rule('regenerable-cache', 'session-index-last-start', true)],   // 明文的会话标题:不带进加密的那一份
       ['agent-worktrees', rule('external-vcs-worktree', null, false)],
       ['gemma2-resident-owners', rule('runtime-ownership', null, false)],
       ['quarantine-v1', rule('product-quarantine', null, false)],
@@ -605,7 +606,7 @@ const WorkDataTree = ((fsApi, pathApi, cryptoApi) => {
       if (typeof relative !== 'string' || !relative) return null;
       const where = locate(relative, base);
       if (where.control || !where.logical || controlLogical(where.logical) || SKILL_BACKUP.test(where.logical)) return null;
-      const top = where.logical.split('/')[0], excluded = EXCLUDED.get(top);
+      const top = EXCLUDED.has(where.logical) ? where.logical : where.logical.split('/')[0], excluded = EXCLUDED.get(top);
       if (excluded) return Object.freeze({ class: 'excluded', ...excluded, scope: relative.slice(0, where.prefix.length + top.length) });
       return leftoverOf(relative, where);
     }

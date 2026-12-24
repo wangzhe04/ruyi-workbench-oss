@@ -82,8 +82,6 @@ function sealedFilesIn(place) {
   };
 }
 async function readSessionHeadText(id) { return String(await sessionHeadStore(id).read()).replace(/^\uFEFF+/, ''); }   // 记事本存过的头(带 BOM,也许不止一个)照样是好头
-// 能当头用的:新格式的头,或者正文还写在里面的老文件。`null`、`{}` 这类虽是合法 JSON,却什么都没说。
-const sessionHeadUsable = value => Boolean(value && typeof value === 'object' && (Number(value.storageVersion) >= SESSION_STORAGE_VERSION || Array.isArray(value.messages)));
 const sessionFullTextHeadWriteSeq = new Map();
 const sessionFullTextHeadWrites = new Map();
 async function writeSessionHead(id, text) {
@@ -1820,10 +1818,36 @@ async function invalidateSessionIndexNow() {
     let ordinaryArray;
     try { const bytes = Buffer.alloc(256), read = await handle.read(bytes, 0, bytes.length, 0); ordinaryArray = bytes.subarray(0, read.bytesRead).toString('utf8').trimStart().startsWith('['); }
     finally { await handle.close(); }
-    if (ordinaryArray) await fsp.unlink(sessionIndexPath()).catch(() => {});
+    if (ordinaryArray) {
+      // 头坏了的会话只有这里还记着标题、工作文件夹和档位(见 rebuildSessionHead):作废之前先抄在内存里,文件改名留到下次启动。
+      // 断电常常把头和刚写过的索引一起毁掉,那时靠的就是更早的这一份。
+      const rows = safeJsonParse(await fsp.readFile(sessionIndexPath(), 'utf8'), null);
+      if (Array.isArray(rows)) { await rememberSessionRows(sessionIndexLastPath()); keepSessionRows(rows); await fsp.rename(sessionIndexPath(), sessionIndexLastPath()).catch(() => fsp.unlink(sessionIndexPath()).catch(() => {})); return; }
+      await fsp.unlink(sessionIndexPath()).catch(() => {});
+    }
   } catch { /* invalidation is logical even if the old cache cannot be opened */ }
+  await rememberSessionRows(sessionIndexLastPath());
 }
 async function invalidateSessionIndex() { return withSessionIndexLock(invalidateSessionIndexNow); }
+let sessionIndexLastKnown = new Map();   // id -> 启动作废索引之前的那一行;第一次全量扫描完就不用了
+const SESSION_INDEX_LAST_FILE = '_index-last-start-v1.json';   // 下划线开头:只属于这台机器,不是会话,不算「旧副本里才有的内容」(13bl MACHINE)
+const sessionIndexLastPath = () => path.join(paths.sessions, SESSION_INDEX_LAST_FILE);
+const keepSessionRows = (rows, old = false) => { for (const row of Array.isArray(rows) ? rows : []) if (row && safeSessionId(row.id)) sessionIndexLastKnown.set(row.id, old ? { ...row, fromStartBefore: true } : row); };
+async function rememberSessionRows(file) { keepSessionRows(safeJsonParse(await fsp.readFile(file, 'utf8').catch(() => ''), null), true); }
+// 会话在列表里的最后一行:启动时抄下的 → 现在的索引(连同还没落盘的)→ 上次启动留下的。都没有就是 null。
+async function sessionLastKnownRow(id) {
+  if (sessionIndexLastKnown.has(id)) return sessionIndexLastKnown.get(id);
+  const now = overlayUnflushedSessionIndex(new Map((await readSessionIndex().catch(() => null) || []).map(row => [String(row && row.id), row]))).get(id); if (now) return now;
+  const old = (safeJsonParse(await fsp.readFile(sessionIndexLastPath(), 'utf8').catch(() => ''), null) || []).find?.(row => row && row.id === id); return old ? { ...old, fromStartBefore: true } : null;
+}
+// 删掉的会话,上次启动留下的那一份里也不能再有它的标题。
+async function forgetSessionRows(ids) {
+  const gone = new Set(ids); for (const id of gone) sessionIndexLastKnown.delete(id);
+  await withSessionIndexLock(async () => {
+    const rows = safeJsonParse(await fsp.readFile(sessionIndexLastPath(), 'utf8').catch(() => ''), null); if (!Array.isArray(rows) || !rows.some(row => row && gone.has(row.id))) return;
+    await atomicWriteJson(sessionIndexLastPath(), JSON.stringify(rows.filter(row => !row || !gone.has(row.id))));
+  }).catch(() => fsp.unlink(sessionIndexLastPath()).catch(() => {}));
+}
 // Serialize all index mutations (single global chain) so concurrent saveSession calls can't lose updates or
 // tear the file. Session FILES are still written concurrently; only the shared index write is serialized.
 let sessionIndexChain = Promise.resolve();
@@ -1985,6 +2009,14 @@ function flushSessionIndexSync() {
 const sessionIndexKnownBadHeads = new Map();   // id -> 文件戳(size|mtimeMs|ctimeMs)
 function sessionHeadStampOf(st) { return `${st.size}|${st.mtimeMs}|${st.ctimeMs}`; }
 // 判一份会话头文本:好的返回 meta 源对象,坏的(确定性)返回 null。与全量扫描、记坏头共用同一判据。
+// 会话 <id> 的头:对象、id 对得上、说得出正文在哪(v2),或者正文就在里面(2.x)。别的程序写进来的 {}、null、另一条会话的头都不是 ——
+// 正文文件还在时把它们当成旧会话装载,会用空的正文盖掉说过的话。没写 id 的 2.x 文件,里面有话就算好头:编号由文件名给。
+function sessionHeadIsOf(value, id) {
+  return !!value && typeof value === 'object' && !Array.isArray(value) && (value.id === id && (value.storageVersion === SESSION_STORAGE_VERSION || Array.isArray(value.messages))
+    || value.id == null && Array.isArray(value.messages) && value.messages.length > 0);
+}
+const sessionFileThere = file => fsp.stat(file).then(() => true, error => error.code !== 'ENOENT');
+const sessionWordsExist = id => sessionFileThere(sessionBodyPaths(id).messages), sessionOldFileExists = id => sessionFileThere(sessionPath(id) + '.v1bak');
 function parseSessionHeadForIndex(raw, id) {
   let item;
   try { item = JSON.parse(raw); } catch { return null; }
@@ -2080,18 +2112,24 @@ async function listSessions() {
         continue;
       }
       let item = parseSessionHeadForIndex(raw, fileId);
-      // 2.x 会话刚转换完就断了电:头坏了,完整的旧文件还在旁边。进不了列表的会话用户没有地方点开,所以在这里就恢复(loadSessionDamagedHead)。
-      if (!item && all.includes(file + '.v1bak')) item = await loadSession(fileId).catch(() => null);
+      // 头坏了,而说过的话(或 2.x 的完整旧文件)还在旁边。进不了列表的会话用户没有地方点开,所以在这里就恢复(loadSessionDamagedHead)。
+      const words = all.includes(fileId + '.messages.ndjson');
+      if (!item && all.includes(file + '.v1bak') || words && !sessionHeadIsOf(item, fileId)) item = await loadSession(fileId).catch(() => null);
+      // 这一刻接不回来(被别的程序占着、磁盘满):照上次的那一行列着,标题、文件夹和档位才不会在下次启动前丢掉。点开时再接。
+      if (!item && words && await fsp.stat(sessionPath(fileId)).then(() => true, () => false)) item = await sessionLastKnownRow(fileId);
+      // 更早那次启动留下的档位也许过时了。这一行要写进新的列表,到那里就看不出它旧了:宽的档位在这里就收回到「每一步都问」。
+      if (item && item.fromStartBefore && !['plan', 'default'].includes(item.permissionMode)) item = { ...item, permissionMode: 'default' };
       let meta = null;
       if (item) { try { meta = sessionMeta(item); } catch { meta = null; } }
       // Ignore corrupt session files (记下,别让它拖死快路径)。旧文件还在旁边的不记:它这一刻读不了而已,下一次列表再试着恢复。
-      if (!meta) { badSeen.add(fileId); if (!all.includes(file + '.v1bak')) await noteSessionIndexBadHead(fileId); continue; }
+      if (!meta) { badSeen.add(fileId); if (!all.includes(file + '.v1bak') && !all.includes(fileId + '.messages.ndjson')) await noteSessionIndexBadHead(fileId); continue; }
       sessions.push(meta);
       if (sessionIndexRebuildScanHook) { try { await sessionIndexRebuildScanHook(String(item.id || '')); } catch { /* 测试钩子的异常不影响重建 */ } }
     }
     // 这一趟判好的、或盘上已没有的 id 不该留在已知坏头表里(坏头被修好 / 被删)。
     for (const id of [...sessionIndexKnownBadHeads.keys()]) if (!badSeen.has(id)) sessionIndexKnownBadHeads.delete(id);
     sealed.tell();
+    sessionIndexLastKnown = new Map();   // 每一行都已经在新索引里了
     await withSessionIndexLock(() => {
       const byId = new Map(sessions.map(meta => [String(meta && meta.id), meta]));
       for (const [id, write] of sessionIndexLatestWrite) {
@@ -2529,7 +2567,7 @@ async function removeSessionToolImages(sessionId) {
   } catch { /* a failed retire leaves the rows for explicit cleanup */ }
   return n;
 }
-async function deleteSession(id, { purgeAssociated = false } = {}) {
+async function deleteSession(id, { purgeAssociated = false, keepRow = false } = {}) {
   // 不合形/保留名(index、`_` 前缀 …,见 01 safeSessionId)先拒:修前 DELETE /api/sessions/index 一路走到 unlink index.json。
   assertSessionIdForPath(id);
   // hunt2-P2:先立墓碑(同步,先于 stopSession 触发的任何收尾),再等垂死回合 settle 与已在跑的那一截写链
@@ -2569,7 +2607,9 @@ async function deleteSession(id, { purgeAssociated = false } = {}) {
     const owner = head && sessionMissionId(head);
     if (owner && owner !== id) await missionIndexRemove(owner, id);
   } catch { /* best-effort: 读侧对账兜底 */ }
+  await dropDamagedCopies(sessionPath(id));   // 先于头:中间断了,启动时不会按坏副本把删掉的会话接回来
   await fsp.unlink(sessionPath(id)).catch(() => {}); // idempotent
+  if (!keepRow) await forgetSessionRows([id]);
   // v1.9 存储 v2:正文/迁移备份/损坏隔离副本一并清(用户删会话 = 删除其全部数据载体)。
   const bp = sessionBodyPaths(id);
   const proposalSessionId = safeSessionId(id);
@@ -2577,7 +2617,7 @@ async function deleteSession(id, { purgeAssociated = false } = {}) {
     fsp.unlink(bp.messages).catch(() => {}),
     fsp.unlink(bp.provider).catch(() => {}),
     fsp.unlink(sessionPath(id) + '.v1bak').catch(() => {}),
-    ...[sessionPath(id), bp.messages, bp.provider].map(file => dropDamagedCopies(file)),
+    ...[bp.messages, bp.provider].map(file => dropDamagedCopies(file)),
     fsp.unlink(bp.messages + '.prevbody').catch(() => {}),
     fsp.unlink(bp.provider + '.prevbody').catch(() => {}),
     fsp.unlink(interventionFilePath(id)).catch(() => {}),
@@ -2635,14 +2675,16 @@ async function bulkDeleteUnpinnedSessions({ preserveSessionId, purgeAssociated =
   const sessions = await listSessions();
   const deleted = [];
   const skipped = { pinned: 0, preserved: 0, active: 0 };
-  for (const meta of sessions) {
-    if (!meta || !meta.id) continue;
-    if (meta.pinned) { skipped.pinned++; continue; }
-    if (preserveIds.has(meta.id)) { skipped.preserved++; continue; }
-    if (atWork(meta.id)) { skipped.active++; continue; }
-    await deleteSession(meta.id, { purgeAssociated });
-    deleted.push(meta.id);
-  }
+  try {
+    for (const meta of sessions) {
+      if (!meta || !meta.id) continue;
+      if (meta.pinned) { skipped.pinned++; continue; }
+      if (preserveIds.has(meta.id)) { skipped.preserved++; continue; }
+      if (atWork(meta.id)) { skipped.active++; continue; }
+      await deleteSession(meta.id, { purgeAssociated, keepRow: true });
+      deleted.push(meta.id);
+    }
+  } finally { await forgetSessionRows(deleted); }   // 一次写完:几千条逐条重写要半分钟;中途停下也要写
   return { ok: true, deleted, deletedCount: deleted.length, skipped, purgedAssociated: Boolean(purgeAssociated) };
 }
 
@@ -4378,7 +4420,7 @@ async function refuseHeldSession(id) {
   if (typeof id !== 'string' || safeSessionId(id) === null) return;
   if (await fsp.stat(sessionPath(id)).then(() => true, error => error.code !== 'ENOENT')) throw storageFailure('storage.read_failed', sessionPath(id));
 }
-async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null) {
+async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null, repaired = 0) {
   if (safeSessionId(id) === null) return null; // 不合形的 id 就是「没有这个会话」(sessionPath 会拒绝拼路径)
   const writeSeqAtRead = sessionDiskWriteSeqOf(id);
   let raw;
@@ -4393,13 +4435,12 @@ async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null) {
       await new Promise(resolve => setTimeout(resolve, 5 + attempt * 10));
     }
   }
-  let parsed;
-  try {
-    parsed = JSON.parse(raw);
-  } catch { return loadSessionDamagedHead(id); }
+  const parsed = safeJsonParse(raw, null);
+  // Windows 不分大小写:换了大小写的编号打开的是同一个文件,用它自己的编号装载,不能当成「别人的头」去重拼。
+  if (typeof parsed?.id === 'string' && parsed.id !== id && parsed.id.toLowerCase() === id.toLowerCase() && safeSessionId(parsed.id)) return loadSession(parsed.id, reloadDepth, staleRetry, view, repaired);
+  // 说过的话或 2.x 的旧文件还在旁边时用它们恢复:不然下面会把它当成一条空会话写回去,正文被清空,旧文件也在下一次打开时删掉。
+  if (parsed === null || !sessionHeadIsOf(parsed, id) && (await sessionWordsExist(id) || await sessionOldFileExists(id))) return loadSessionDamagedHead(id, repaired);
   if (Array.isArray(parsed)) return null; // sessions/index.json is an array, not a session; never load it as one
-  // 旧文件还在旁边时用它恢复:不然下面会把它当成一条空会话写回去,正文被清空,旧文件也在下一次打开时删掉。
-  if (!sessionHeadUsable(parsed)) { const restored = await loadSessionDamagedHead(id, true); if (restored !== undefined) return restored; }
   let legacy = true, rewrite = false;
   const omitView = view === SESSION_LOAD_OMIT_PROVIDER;
   const lite = omitView && parsed && parsed.storageVersion === SESSION_STORAGE_VERSION
@@ -4700,28 +4741,114 @@ async function ensureSessionV1Backup(id) {
     }
   } finally { await fsp.unlink(staged).catch(() => {}); }
 }
+// ── 头没了、话还在 ──────────────────────────────────────────────────────────────────────────
+// 头(小)和正文(大)是两份文件。断电后头整份是 0、只剩前半截、被别的程序写坏时,说过的话一句没少,修前这条会话却从列表里
+// 消失,再也打不开。现在从还留着的地方拼一个新头:坏头里还读得懂的前半截 → 列表里的最后一行(sessionLastKnownRow)
+// → 正文自己(回合数、首尾时间、第一句话当标题)。正文也坏了、或一句话都没有的不拼,照旧收到一边。
+// 坏头里还读得懂的部分:整份都读得懂(只是缺了东西)就用整份,否则取到最外层的最后一个逗号为止。
+function sessionHeadFront(text, id) {
+  const source = String(text || ''); let value = safeJsonParse(source, null), depth = 0, quoted = false, end = 0;
+  if (value === null) {
+    for (let i = 0; i < source.length; i++) {
+      const sign = source[i];
+      if (quoted) { if (sign === '\\') i++; else if (sign === '"') quoted = false; }
+      else if (sign === '"') quoted = true;
+      else if (sign === '{' || sign === '[') depth++;
+      else if (sign === '}' || sign === ']') depth--;
+      else if (sign === ',' && depth === 1) end = i;
+    }
+    if (end) value = safeJsonParse(source.slice(0, end) + '}', null);
+  }
+  return value && typeof value === 'object' && !Array.isArray(value) && value.id === id ? value : {};
+}
+// 头里有些东西别处没有记着(模型、技能、目标,有时还有工作文件夹和权限),现在是默认值:在会话里当面说一声,不然下一次干活就悄悄换了地方。
+async function sessionRebuiltNote({ folder, permission, cwd }) {
+  const english = String((await readConfig()).locale || '').toLowerCase().startsWith('en');
+  return { role: 'system', createdAt: nowIso(), meta: { origin: 'head_rebuilt' }, content: english
+    ? `The file that describes this thread was destroyed. The thread was restored from its messages.${folder ? '' : ` Its working folder is not certain; it now uses ${cwd}.`}${permission ? '' : ' Its permissions are not certain, so it asks before each step.'} Its model, skills, goal and the switch for desktop control may be back to the defaults. Please check them before you go on.`
+    : `这条线程的说明文件损坏了，已经按说过的话恢复。${folder ? '' : `原来的工作文件夹说不准，现在用的是 ${cwd}。`}${permission ? '' : '原来的权限说不准，现在每一步都先问你。'}模型、技能、目标和「能否操作桌面」这些设置可能回到了默认值，请先看一眼再继续。` };
+}
+// 返回 'there'(头是好的,别人刚写好)/ 'wait'(有东西这一刻读不了,什么都没动)/ 'lost'(没得拼)/ 'made'。写不下就抛,坏头还在原处。
+function rebuildSessionHead(id) {
+  return runKeyedChain(sessionWriteChains, id, async () => {
+    if (sessionDeleteTombstones.has(id)) return 'lost';
+    const file = sessionPath(id), bp = sessionBodyPaths(id), peek = (name, read) => readForUpdate(name, read).catch(() => null);
+    const present = await peek(file, () => readSessionHeadText(id));
+    if (present === null) return 'wait';
+    if (sessionHeadIsOf(safeJsonParse(present || '', null), id)) return 'there';
+    const said = await readSessionBodyFile(bp.messages), told = await readSessionBodyFile(bp.provider);
+    if ([said, told].some(body => body && (body.unreadable || body.locked))) return 'wait';
+    if (!said || said.corrupt || !said.entries.length) return 'lost';
+    const source = present === undefined ? await peek(file + '.corrupt') : present; if (source === null) return 'wait';
+    const front = sessionHeadFront(source, id), known = await sessionLastKnownRow(id), row = known || {}, old = row.fromStartBefore === true, steward = id === 'steward';   // 06i STEWARD_SESSION_ID
+    const first = said.entries.find(m => m && m.role === 'user' && typeof m.content === 'string' && m.content.trim());
+    const times = said.entries.map(m => String((m && m.createdAt) || '')).filter(at => Number.isFinite(Date.parse(at)));
+    const head = { ...front, id };
+    const fill = { title: row.title || (first ? sessionAutoTitle(first.content) : 'New session'), summary: row.summary, cwd: row.cwd || (steward ? paths.data : ''), pinned: row.pinned,
+      createdAt: row.createdAt || times[0] || nowIso(), updatedAt: row.updatedAt || times[times.length - 1] || nowIso(), missionId: row.missionId,
+      kind: steward ? 'steward' : 'quick_ask',   // 目标的进度只在头里,没有它就不能再说这是一条目标
+      relatedSessionId: row.relatedSessionId, permissionMode: old && !['plan', 'default'].includes(row.permissionMode) ? '' : row.permissionMode, threadBrief: row.brief, titleSource: row.titleSource };
+    for (const [key, value] of Object.entries(fill)) if ((head[key] === undefined || head[key] === '') && value !== undefined && value !== null && value !== '') head[key] = value;
+    // 上一次启动留下的那一份可能已经过时:它说的文件夹照用,但要在会话里说明;它说的权限只认严的那两档。
+    const folder = !!String(front.cwd || !old && row.cwd || ''), permission = !!front.permissionMode || !!known && !old || !!head.permissionMode;
+    if (!head.cwd) head.cwd = (await readConfig()).defaultWorkspace || os.homedir();
+    // 保护只往严处落:权限没有记着就每一步都问(不跟全局的「自动」);有没有读过外部内容说不准就当读过,用户下一次亲自开口即清(10)。
+    if (!permission && !steward) head.permissionMode = 'default';
+    const highest = rows => rows.reduce((high, m) => Math.max(high, Number(m?.turnSeq) || 0, Number(m?.turnSummary?.turnSeq) || 0), 0);
+    // 下一问的编号不能和说过的、撤回过的任何一轮相同(检查点按它认);撤回代数低于进程里的高水位,之后的每一次保存都会被当成旧副本丢掉。
+    head.turnSeq = Math.max(Number(head.turnSeq) || 0, highest(said.entries), highest(await journalReadIndex(id).catch(() => null) || []));
+    if (sessionRewindGenHighWater.get(id)) head.rewindGen = Math.max(Number(head.rewindGen) || 0, sessionRewindGenHighWater.get(id));
+    if (!front.stewardTaint && !steward) head.stewardTaint = { by: 'head_rebuilt', at: nowIso(), turnSeq: head.turnSeq };
+    if (!Array.isArray(front.backgroundJobSeen)) head.backgroundJobSeen = said.entries.map(m => m && m.backgroundJobId).filter(Boolean).slice(-100);   // 送到过的后台结果不再送一遍
+    const whole = told && !told.corrupt;
+    if (!whole || front.providerHistoryCount !== told.entries.length) delete head.providerHistoryCursor;   // 接续位置对不上时让下一回合自己重新认
+    // 正文先落、头后落(头是提交点):中间断了,坏头还在,下次再来,说明不会写两遍。
+    const note = steward ? null : await sessionRebuiltNote({ folder, permission, cwd: head.cwd }), last = said.entries[said.entries.length - 1], noted = !note || last?.meta?.origin === 'head_rebuilt' && last.content === note.content;
+    if (present !== undefined) await keepDamagedCopy(file);
+    dropSessionBodyState(id); bumpSessionDiskWriteSeq(id);
+    if (said.tornAt != null) await fsp.truncate(bp.messages, said.tornAt);
+    if (!noted) await fsp.appendFile(bp.messages, await sessionBodyWriteText(bp.messages, [JSON.stringify(note)], said.entries.length));
+    if (told && told.corrupt) { await keepDamagedCopy(bp.provider); await fsp.unlink(bp.provider); }
+    delete head.messages; delete head.providerHistory;
+    Object.assign(head, { storageVersion: SESSION_STORAGE_VERSION, messageCount: said.entries.length + (noted ? 0 : 1), providerHistoryCount: whole ? told.entries.length : 0 });
+    await writeSessionHead(id, JSON.stringify(head, null, 2)); bumpSessionDiskWriteSeq(id);
+    logEvent({ kind: 'session_head_rebuilt', sessionId: id, messages: said.entries.length, from: [Object.keys(front).length ? 'head' : '', known ? 'list' : ''].filter(Boolean) });
+    return 'made';
+  });
+}
+// 早先的版本把坏头收到一边(<id>.json.corrupt)就不管了,正文还原样躺着。启动时把这些会话接回来。删掉的会话连 .corrupt 一起删了,不会回来。
+async function restoreLostSessions() {
+  const names = new Set(await fsp.readdir(paths.sessions).catch(() => []));
+  for (const name of names) {
+    const id = name.endsWith('.json.corrupt') ? name.slice(0, -'.json.corrupt'.length) : '';
+    if (!id || safeSessionId(id) === null || names.has(id + '.json') || !names.has(id + '.messages.ndjson')) continue;
+    try { await rebuildSessionHead(id); } catch (error) { logEvent({ kind: 'session_head_rebuild_failed', sessionId: id, code: String((error && error.code) || 'io') }); }
+  }
+}
 // 头坏了(断电后整份是 0),而正文与头是分开写的。2.x 会话刚转换完、旧文件还在旁边时用旧文件恢复 —— 修前只有正文坏了才想到它,
 // 头坏了就整条隔离,完整的旧文件白白躺在旁边。旧文件或正文这一刻读不了:什么都不动,下次再来。
 // 有得恢复时坏头只抄一份、不挪走,由新头原子地替掉它:挪走之后写新头失败(磁盘满、进程没了),这条会话在盘上就没有头,再也不会被看见。
-// wellFormed:头是合法 JSON、只是不像一条会话。没有旧文件可用、也没说过话,就什么都不动、返回 undefined,照旧处理。
-async function loadSessionDamagedHead(id, wellFormed = false) {
-  const seenAt = sessionDiskWriteSeqOf(id), head = sessionPath(id), backup = await readSessionV1BackupRecord(id), bp = sessionBodyPaths(id);
+async function loadSessionDamagedHead(id, repaired = 0) {
+  if (repaired > 2) return null;   // 修过两次读到的还是坏头(别的程序在反复写它):不再绕圈,盘上什么都不动
+  const real = (await fsp.readdir(paths.sessions).catch(() => [])).find(name => name.toLowerCase() === (id + '.messages.ndjson').toLowerCase())?.slice(0, -'.messages.ndjson'.length);
+  if (real && real !== id && safeSessionId(real)) return loadSession(real, 0, 0, null, repaired + 1);   // 头坏了,编号的大小写只有文件名知道
+  const again = () => loadSession(id, 0, 0, null, repaired + 1), head = sessionPath(id), seenAt = sessionDiskWriteSeqOf(id), backup = await readSessionV1BackupRecord(id), bp = sessionBodyPaths(id);
   if (backup && backup.unreadable) return null;
   if (!backup || !sessionV1BackupShape(safeJsonParse(backup.text, null), id)) {
-    // 只有一句话都没有时才照旧当空会话打开:正文里有话,当空会话写回去就全没了。
-    if (wellFormed && !await fsp.stat(bp.messages).then(stat => stat.size > 0, error => error.code !== 'ENOENT')) return undefined;
-    await fsp.rename(head, head + '.corrupt').catch(() => {}); return null;
+    let made; try { made = await rebuildSessionHead(id); } catch { return null; }   // 写不下新头(磁盘满):坏头还在原处,下次再来
+    if (made === 'wait') return null;
+    if (made !== 'lost') return again();
+    await fsp.rename(head, head + '.corrupt').catch(() => {});
+    return null;
   }
   const bodies = [await readSessionBodyFile(bp.messages), await readSessionBodyFile(bp.provider)];
   if (bodies.some(body => body && (body.unreadable || body.locked))) return null;
   // 列表和打开可能同时撞上同一个坏头:先到的那个已经写好新头,就照常打开它。
-  // 判法与 loadSession 相同:它认不得的,这里也不能当成好头转回去,否则两边互相推、永远没有回答。
-  let now = null; try { now = JSON.parse(await readSessionHeadText(id)); } catch { /* 还是坏的 */ }
-  if (sessionHeadUsable(now)) return loadSession(id);
+  if (sessionHeadIsOf(safeJsonParse(await readSessionHeadText(id).catch(() => ''), null), id)) return again();
   // 坏的头和坏的正文各留一份原样的:接下来的保存会把正文整份重写。
   try { await keepDamagedCopy(head); for (const [n, file] of [bp.messages, bp.provider].entries()) if (bodies[n] && bodies[n].corrupt) await keepDamagedCopy(file); } catch { return null; }
   // 留底的这一会儿里别人已经写好了(也许又说过话):用盘上的,不拿手里这份旧的盖回去。
-  if (sessionDiskWriteSeqOf(id) !== seenAt) return loadSession(id);
+  if (sessionDiskWriteSeqOf(id) !== seenAt) return again();
   dropSessionBodyState(id);
   return loadSessionV1Backup(id, backup, bodies, seenAt);
 }

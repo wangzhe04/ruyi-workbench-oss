@@ -307,11 +307,12 @@ async function ensureStewardSession(config) {
     // 读它)。kind 一旦被外部改坏就纠回来:身份判据全靠它。
     let dirty = false;
     if (existing.kind !== 'steward') { existing.kind = 'steward'; dirty = true; }
+    if (!existing.permissionMode) { existing.permissionMode = STEWARD_PERMISSION_MODE; dirty = true; }   // 头坏过、按正文重新拼出来的那条(02 rebuildSessionHead)
     if (JSON.stringify(existing.engineRoute || null) !== JSON.stringify(resolved.route)) { existing.engineRoute = resolved.route; dirty = true; }
     if (dirty) await saveSession(existing).catch(() => {});
     return { ok: true, session: existing, route: resolved.route };
   }
-  // 读不到不等于没有:头还在盘上就是这一刻读不了(被占着)。这时建一条新的,会用空的正文盖掉和管家说过的所有话。
+  // 读不到不等于没有:头还在盘上就是这一刻读不了(被占着、磁盘满)。这时建一条新的,会用空的正文盖掉和管家说过的所有话。
   // 头已经收到一边、正文读不懂:重新开始之前把它们原样留一份。
   try {
     await refuseHeldSession(STEWARD_SESSION_ID);

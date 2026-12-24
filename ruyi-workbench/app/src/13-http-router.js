@@ -2106,6 +2106,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts), maintena
   // added or removed). Invalidate once at boot so the first listSessions rebuilds from the authoritative session
   // files. One full scan, boot-only (the pre-PF2 behavior); every read after that uses the incremental index.
   await invalidateSessionIndex();
+  await restoreLostSessions();   // 头文件坏掉、正文还在的会话:从前的版本收到一边就不管了,在第一次列表之前接回来
   LAUNCH_MODE = isPkg() ? 'exe' : 'node';
   // v2 工作台记忆接管 ACC Memory：启动期一次性、幂等导入。失败只记审计且保留 ACC memory 工具，
   // 不阻断工作台；成功标记会让后续生成/桥接的 ACC 进程隐藏旧工具面。
