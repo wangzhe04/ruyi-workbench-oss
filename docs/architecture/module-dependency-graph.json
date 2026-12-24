@@ -4,7 +4,7 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 194,
-    "providedSymbols": 5736,
+    "providedSymbols": 5746,
     "requiredSymbols": 5513,
     "edges": 1237,
     "forwardEdges": 74,
@@ -9635,13 +9635,17 @@
         "STEWARD_CONFIG_TIER_FORBIDDEN_NOTE",
         "STEWARD_CONFIG_TIER_FREE",
         "STEWARD_DATAROOT_CHILD",
+        "STEWARD_DATAROOT_GENERATION",
+        "STEWARD_DATAROOT_MARK",
+        "STEWARD_DATAROOT_MINE_RE",
         "STEWARD_DATAROOT_NAME",
         "STEWARD_DATAROOT_OPEN",
         "STEWARD_DATAROOT_OWN",
         "STEWARD_DATAROOT_SEP",
         "STEWARD_DATAROOT_STATE",
         "STEWARD_DATAROOT_TAIL",
-        "STEWARD_DATAROOT_UP",
+        "STEWARD_DATAROOT_USERS",
+        "STEWARD_DATAROOT_USERS_RE",
         "STEWARD_DELIVERABLE_CHARS",
         "STEWARD_DIGEST_LIMITS",
         "STEWARD_EVENT_KINDS",
@@ -9683,6 +9687,8 @@
         "STEWARD_NOTIFY_KINDS",
         "STEWARD_NOTIFY_TEXT_CHARS",
         "STEWARD_NOTIFY_WINDOW_MS",
+        "STEWARD_PATH_MOVE_RE",
+        "STEWARD_PATH_TOKENS",
         "STEWARD_PERMISSION_LABELS",
         "STEWARD_PERMISSION_MODE",
         "STEWARD_PERMISSION_RANK",
@@ -9746,6 +9752,7 @@
         "stewardConfigTierFor",
         "stewardCoveringLastTurn",
         "stewardCwdFirst",
+        "stewardDataRootReached",
         "stewardExemptAbsoluteDeleteTarget",
         "stewardExemptBareName",
         "stewardExemptBridgedArgs",
@@ -9770,6 +9777,7 @@
         "stewardExemptToolNameHit",
         "stewardForeignProjection",
         "stewardHasText",
+        "stewardHelperPlace",
         "stewardHumanizeIds",
         "stewardMayAct",
         "stewardMayTightenTo",
@@ -9777,6 +9785,8 @@
         "stewardOpenAiFallback",
         "stewardPaidCall",
         "stewardPaidSubmissionReason",
+        "stewardPathDepth",
+        "stewardPathsReach",
         "stewardPendingOneLine",
         "stewardPendingTotal",
         "stewardPermissionLabel",
@@ -12570,13 +12580,6 @@
         },
         {
           "provider": "06i-steward-core.js",
-          "symbol": "STEWARD_DATAROOT_UP",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "06i-steward-core.js",
           "symbol": "stewardAutoAskIndirect",
           "kinds": [
             "call"
@@ -13722,6 +13725,13 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "stewardAutoAskReason",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardHelperPlace",
           "kinds": [
             "call"
           ]
@@ -50164,7 +50174,6 @@
         "STEWARD_DATAROOT_SEP",
         "STEWARD_DATAROOT_STATE",
         "STEWARD_DATAROOT_TAIL",
-        "STEWARD_DATAROOT_UP",
         "StewardHooks",
         "isStewardToolName",
         "stewardAutoAskIndirect",
@@ -50487,6 +50496,7 @@
       "to": "06i-steward-core.js",
       "symbols": [
         "stewardAutoAskReason",
+        "stewardHelperPlace",
         "stewardRunIncomplete",
         "stewardSanitizeText"
       ],

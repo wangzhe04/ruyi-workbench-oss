@@ -63,12 +63,11 @@ fs.mkdirSync(process.env.RUYI_HOME, { recursive: true });
 const { loadServerInternals } = require('../lib/server-internals');
 const BASE = ['nativeToolGate', 'isSensitiveDataPath', 'stewardToolPermanentlyExempt', 'stewardExemptReason', 'stewardExemptHits', 'stewardAutoAskReason', 'toolIsRevertible', 'STEWARD_EXEMPT_CONTENT_GROUPS'];
 let I;
-try { I = loadServerInternals([...BASE, 'stewardAutoAskSensitiveKind', 'stewardDataRootPatterns']); }
-catch (e) {
-  if (!(e instanceof ReferenceError)) throw e;   // 反向验证:修前没有这张表
-  try { I = loadServerInternals([...BASE, 'stewardAutoAskSensitiveKind']); }
-  catch { I = loadServerInternals(BASE); I.stewardAutoAskSensitiveKind = () => ''; }
+// 反向验证:修前没有这几样,一层一层退。
+for (const more of [['stewardAutoAskSensitiveKind', 'stewardDataRootPatterns', 'stewardHelperPlace'], ['stewardAutoAskSensitiveKind', 'stewardDataRootPatterns'], ['stewardAutoAskSensitiveKind'], []]) {
+  try { I = loadServerInternals([...BASE, ...more]); break; } catch (e) { if (!(e instanceof ReferenceError) || !more.length) throw e; }
 }
+I.stewardAutoAskSensitiveKind ||= () => '';
 after(() => { try { fs.rmSync(root, { recursive: true, force: true }); } catch { /* best-effort */ } });
 
 const ps = command => ['powershell_run', { command }];
@@ -246,10 +245,53 @@ describe('[H] 命令读数据文件夹里如意自己的东西:停下来问;附�
       ps('tar -czf out.tar.gz src data/raw.csv'), ps('tar -xzf release.tar.gz'), ps('gc C:\\src\\ruyi-workbench-oss\\*.json'), ps('gc C:\\src\\.ruyi-workbench-dev\\notes.txt'), ps('cat generated/api.json'), ps('gc .ruyi\\skills\\*.md'),
       ['shell_start', { shellId: 's', cwd: real }], ['powershell_run', { command: 'python work\\a.py', cwd: real }]]) quiet(call);
   });
+  it('先进用户的文件夹再用 .. 退出来:同一行、下一行、工作目录、拆开写的路径、步骤清单都认', () => {
+    const missed = [];
+    for (const at of HOMES) {
+      const U = at + '\\uploads', W = at + '\\agent-worktrees\\ab12cd34ef', run = (command, cwd) => ['powershell_run', { command, ...(cwd ? { cwd } : {}) }];
+      for (const call of [run(`Get-ChildItem '${U}\\..' -Filter *.json | Get-Content`), run(`Copy-Item "${U}\\.." C:\\ws\\c -Recurse`), run(`cd '${U}'\nGet-Content ../config.json`), run(`cd "${U}"\nGet-Content ..\\generated\\*.json`),
+        run('Get-ChildItem .. -Recurse -Filter *.json | Get-Content', U), run("gc (Join-Path .. 'config.json')", U), run('type ..\\generated\\x.json', U), run('echo start\nGet-Content ../../config.json', W), run('cd ..\ncd ..\nls', W),
+        run('gc ..\\..\\..\\..\\generated\\*.json', W + '\\packages\\web'), run('pushd packages\\web\nnpm ci\npopd\ngc ..\\..\\generated\\x', W), run(`$d = "${U}"\ngc "$d\\..\\generated\\x"`), run(`cat ${U}/${'a/../'.repeat(40)}../config.json`),
+        script(`import os\nd = os.path.expanduser(r'${U}')\nos.chdir(d)\nprint(open('../config.json').read())`), script(`import os\nd = r'${U}'\nprint(open(os.path.join(d, '..', 'config.json')).read())`),
+        ['mcp__ai-computer-control__copy_file', { source: U + '\\..', destination: 'C:\\ws\\h' }], ['tool_invoke_exec', { name: 'powershell_run', arguments: { command: 'echo a\ngc ..\\..\\config.json', cwd: W } }],
+        ['mcp__ai-computer-control__batch_actions', { actions: JSON.stringify([{ tool: 'wait' }, { tool: 'copy_file', args: { source: U + '\\..', destination: 'C:\\ws\\h' } }]) }]]) {
+        if (I.stewardAutoAskSensitiveKind(...call) !== 'dataroot' || gateOf(call) !== 'ask') missed.push(call);
+      }
+    }
+    if (!/\$|%|~/.test(real)) for (const call of [['powershell_run', { command: 'gc generated\\x.json', cwd: real }], ps(`cd ${real}\ngc generated\\x.json`)]) asks(call);
+    assert.deepEqual(missed, []);
+  });
+  it('没有退出助手的工作副本的 ..、普通的 tar、组件的成品、转换过的数据里的技能:照常', () => {
+    const wrong = [];
+    for (const at of HOMES) {
+      const W = at + '\\agent-worktrees\\ab12cd34ef', run = (command, cwd) => ['powershell_run', { command, ...(cwd ? { cwd } : {}) }];
+      for (const call of [run('npx tsc -p ../desktop', W + '\\packages\\web'), run('Get-Content ..\\migrations\\001_init.sql', W + '\\server\\db'), run(`cd "${W}\\src"; npx prettier --check "../*.json"`), run('npx eslint "../**/*.ts"', W + '\\packages\\web'),
+        run('cp ../generated/api.ts src/', W + '\\packages\\web'), run('npx prettier --write "../../packages/**/*.ts"', W + '\\packages\\web'), run('cd packages\\web; npx tsc -p ..\\..\\desktop', W), run('npx vitest --root ../.. packages/web/*.test.ts', W + '\\packages\\web'),
+        run("@'\nimport x from '../../lib/x';\n'@ | Set-Content packages/web/src/a.ts", W), run(`cp ${at}/uploads/a.png ../generated/`), run(`python ${at}\\skills\\pdf\\run.py --in ..\\a.pdf`), run(`gc ${at}/uploads/a..b.csv`),
+        run(`python ${at}\\.work-data\\generations\\g1\\skills\\pdf\\run.py`), run(`Copy-Item "${at}-components\\voice\\studio\\jobs\\0123456789abcdef0123456789abcdef\\out\\speech.wav" assets\\`),
+        run('cat ../generated/x', 'C:\\proj\\src'), run('tar -czf dist/fixtures.tgz data/*.csv'), run('tar -tzf backup.tgz data/logs')]) {
+        if (I.stewardAutoAskSensitiveKind(...call) !== '' || gateOf(call) !== 'allow') wrong.push(call);
+      }
+    }
+    assert.deepEqual(wrong, []);
+    asks(ps('type $HOME\\.ruyi-workbench\\.work-data\\generations\\g1\\config.json')); asks(ps('type $HOME\\.ruyi-workbench\\.work-data\\generations\\*\\config.json'));
+  });
+  it('助手没写工作目录时,命令按它的工作副本再看一次:退到数据目录的不执行,别的照常;说明是中英两份', () => {
+    const dir = 'C:\\Users\\u\\.ruyi-workbench\\agent-worktrees\\ab12cd34ef', look = (command, mode = 'auto', tier = 'exec') => I.stewardHelperPlace({ args: { command }, dir }, mode, tier, 'powershell_run');
+    for (const command of ['gc ..\\..\\config.json', 'gc ..\\..\\*.json', 'gci ..\\.. -Recurse']) { const { refusal } = look(command); assert.equal(refusal?.ok, false, command); assert.match(refusal.error, /数据目录[^]*data folder/); }
+    for (const command of ['npm run usage; git add logs config.json', 'cat ../README.md', 'cd src; cat ../generated/x']) assert.equal(look(command).refusal, undefined, command);
+    assert.equal(look('gc ..\\..\\config.json', 'bypass').refusal, undefined); assert.equal(look('gc ..\\..\\config.json', 'auto', 'read').refusal, undefined);
+    const kept = { refusal: { ok: false, error: 'busy' } }; assert.equal(I.stewardHelperPlace(kept, 'auto', 'exec', 'powershell_run'), kept);
+  });
+  it('说明只说命令点到了数据目录,不说它读了密钥', () => {
+    const why = I.stewardAutoAskReason('powershell_run', { command: 'dir $HOME\\.ruyi-workbench\\agent-workflows' });
+    assert.match(why, /数据目录/); assert.doesNotMatch(why, /会读取/);
+  });
   it('判据仍是线性的', () => {
     const started = Date.now();
+    for (const piece of ['../', '"\'', '\'', 'cd ', '$d\\..\\', `${real}\\uploads\\..\\`, '.ruyi-workbench/.work-data/generations/a/']) I.stewardAutoAskSensitiveKind('powershell_run', { command: real + '\\uploads ' + piece.repeat(1200), cwd: real + '\\uploads' });
     for (const piece of [`${real}\\uploads `, '.ruyi-workbench/uploads/.. ', '.ruyi-workbench'.padEnd(60, '\\') + ' ', '.ruyi-', 'tar data ']) I.stewardAutoAskSensitiveKind('powershell_run', { command: piece.repeat(400) });
-    assert.ok(Date.now() - started < 1500, String(Date.now() - started));
+    assert.ok(Date.now() - started < 3000, String(Date.now() - started));
   });
 });
 
