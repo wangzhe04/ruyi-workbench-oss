@@ -57,13 +57,12 @@ test('which question the history had reached: narration before a tool, the same 
   ]) assert.equal(api.sessionShortHistoryCursor(history, messages), from, what);
 });
 
-test('a chat opened by several places at once is repaired once, and no further row is lost', async () => {
-  const id = await chat(), chatNow = await open(id); chatNow.messages[3].segments = [{ type: 'tool', name: 'x', status: 'running', pad: '😀'.repeat(2000) }]; chatNow.messages[1].content = 'lang '.repeat(60000); await api.saveSession(chatNow); await settle();
-  for (let round = 0; round < 4; round++) {
-    const copy = 'sess_oft' + round; for (const end of ['.json', '.messages.ndjson', '.provider.ndjson']) fs.writeFileSync(at(copy, end), read(at(id, end)).replaceAll(id, copy)); cut(at(copy, '.messages.ndjson'), 1, RESTS['half a row']); api.dropSessionBodyState(copy);
-    const all = await Promise.all(Array.from({ length: 6 }, (_, n) => new Promise(resolve => setTimeout(resolve, n * 2)).then(() => api.loadSession(copy)))); await settle(); for (const back of all) if (back) assert.equal(back.messages.length, 5); assert.ok(all.some(Boolean));
-    const rows = read(at(copy, '.messages.ndjson')); assert.ok(rows.endsWith('\n')); assert.deepEqual([rows.trimEnd().split('\n').length, JSON.parse(read(at(copy, '.json'))).messageCount, (await open(copy)).messages.length], [5, 5, 5], 'round ' + round);
-  }
+test('a chat opened by two places at once: the slower one does not cut the file that the other has just written anew', async t => {
+  const id = await chat(), now = await open(id); now.messages[3].segments = [{ type: 'tool', id: 's1', name: 'x', status: 'running' }, { type: 'subagent', id: 's2', status: 'running' }]; await api.saveSession(now); await settle(); cut(at(id, '.messages.ndjson'), 1, RESTS['half a row']); const before = fs.statSync(at(id, '.messages.ndjson')).size;
+  const rename = fsp.rename; t.after(() => { fsp.rename = rename; }); let go, there; const gate = new Promise(resolve => { go = resolve; }), waits = new Promise(resolve => { there = resolve; }); let first = true;
+  fsp.rename = async (from, to) => { if (first && String(to).includes('.messages.ndjson.corrupt')) { first = false; there(); await gate; } return rename(from, to); };
+  api.dropSessionBodyState(id); const slow = api.loadSession(id); await waits; const quick = await api.loadSession(id); await settle(); assert.equal(quick.messages.length, 5); assert.notEqual(fs.statSync(at(id, '.messages.ndjson')).size, before, 'the open step was closed, so the rows are longer now'); go(); await slow; await settle(); fsp.rename = rename;
+  const rows = read(at(id, '.messages.ndjson')); assert.ok(rows.endsWith('\n')); assert.deepEqual([rows.trimEnd().split('\n').length, (await open(id)).messages.length], [5, 5]);
 });
 
 test('the history for the model cannot be read at all: it is made again from the words', async () => {
