@@ -118,6 +118,9 @@ test('with very many hits the texts are not all asked for, and what was not put 
   let asked = 0; const files = Array.from({ length: 100 }, (_, at) => ({ at, relativePath: at + '.csv', hits: 5000, all: 1, inPath: 0, found: Array.from({ length: 10 }, (_, i) => ({ from: i * 5, to: i * 5, bits: 1, hits: 1, size: 300 })) }));
   const best = await app.DocumentSearch.order(files, 1, { total: 100, textOf: () => { asked += 1; return 'x'.repeat(300); } });
   assert.ok(best.passages.length >= 9 && asked <= best.passages.length + 2, asked + ' texts for ' + best.passages.length); assert.equal(best.hits, 500000); assert.equal(best.rest.length + new Set(best.passages.map(p => p.file)).size, 100);
+  // However many files have hits: of the best file the second and third passage stay in the race, too.
+  const many = Array.from({ length: 12000 }, (_, at) => ({ at, relativePath: at + '.md', hits: 3, all: at === 7000 ? 7 : 1, inPath: 0, found: [0, 1, 2].map(i => ({ from: i * 9, to: i * 9, bits: at === 7000 ? [7, 3, 2][i] : 1, hits: 1, size: 50 })) }));
+  const top = await app.DocumentSearch.order(many, 3, { total: 12000, textOf: (file, p) => file.at + ':' + p.from }); assert.deepEqual(top.passages.slice(0, 3).map(p => p.text), ['7000:0', '7000:9', '7000:18']);
   const r = await folder({ 'c.docx': word('无关'), 'a.csv': '2024,x\n'.repeat(6000) + '2024,海棠物流,违约金\n' }).search('海棠物流|2024|违约金');
   assert.ok(r.truncated); assert.match(r.bestFirst, /of 6001 .*only the first lines were put in order/);
 });

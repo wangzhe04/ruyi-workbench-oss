@@ -74,7 +74,7 @@ const DocumentSearch = (() => {
   // textOf(file, passage) gives the text that is shown. Returns { passages: [{ file, from, to, hits, text }], rest: [file], hits, shown }.
   // With thousands of files it takes a while, so others get their turn in between.
   async function order(files, count, { total, most = PASSAGES_MAX, chars = PASSAGE_CHARS, textOf }) {
-    const inFiles = Array.from({ length: count }, () => 0), list = [], pause = () => new Promise(setImmediate);
+    const inFiles = Array.from({ length: count }, () => 0), pause = () => new Promise(setImmediate);
     for (const file of files) { file.has = file.all | file.inPath; for (let k = 0; k < count; k += 1) if (file.has & (1 << k)) inFiles[k] += 1; }
     // A part that few files have says more. What the passage itself has counts fully, the rest of its file and its path a little less.
     const weight = inFiles.map(n => Math.log(1 + Math.max(total, files.length) / (n || 1))), known = new Map();
@@ -84,12 +84,14 @@ const DocumentSearch = (() => {
       if (i % 2000 === 1999) await pause();
       for (const p of file.found) { p.file = file; p.score = sum(p.bits) + 0.8 * sum(file.has & ~p.bits); }
       file.found.sort((a, b) => b.score - a.score || a.from - b.from);
-      file.found.forEach((p, rank) => { p.rank = rank; list.push(p); });
+      file.found.forEach((p, rank) => { p.rank = rank; });
       file.score = file.found.length ? file.found[0].score : 0.8 * sum(file.has);
     }
     await pause();
-    // Only the front of the list is ever shown: the first of each file, and with few files the rest.
-    const front = list.length > 20000 ? list.filter(p => p.rank === 0) : list;
+    // The best files with all their passages. No other passage can be better than these: a file is as good as the best one in it.
+    const byScore = (a, b) => b.score - a.score || a.at - b.at, front = [];
+    files.sort(byScore);
+    for (const file of files) { if (front.length >= 5000) break; front.push(...file.found); }
     front.sort((a, b) => b.score - a.score || a.rank - b.rank || a.file.at - b.file.at || a.from - b.from);
     await pause();
     // Three passages of a file at most, until every file had its turn; then what is left of the room.
@@ -102,7 +104,7 @@ const DocumentSearch = (() => {
       room -= size; p.file.shown = true;
       passages.push({ file: p.file, from: p.from, to: p.to, hits: p.hits, text });
     }
-    return { passages, rest: files.filter(file => !file.shown).sort((a, b) => b.score - a.score || a.at - b.at), hits: files.reduce((n, file) => n + file.hits, 0), shown: passages.reduce((n, p) => n + p.hits, 0) };
+    return { passages, rest: files.filter(file => !file.shown), hits: files.reduce((n, file) => n + file.hits, 0), shown: passages.reduce((n, p) => n + p.hits, 0) };
   }
   return Object.freeze({ PROSE_EXT, PROSE_GLOB, FILES_LISTED, parts, words, inName, find, order });
 })();
