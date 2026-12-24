@@ -13,7 +13,7 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-review-fixes-')), WORK 
 fs.mkdirSync(WORK);
 process.env.RUYI_HOME = process.env.WIN_CLAUDE_WORKBENCH_HOME = root;
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms)), text = m => (typeof m?.content === 'string' ? m.content : JSON.stringify(m?.content || ''));
-let planned = false, fake, s, cfg, seq = 5000, ask = null, stewardSays = null, stewardTool = null, check = null;
+let fake, s, cfg, seq = 5000, ask = null, stewardSays = null, stewardTool = null, check = null;
 const answers = [];
 
 before(async () => {
@@ -21,7 +21,8 @@ before(async () => {
     const system = text(req.messages.find(m => m.role === 'system')), last = req.messages.at(-1), user = text(req.messages.filter(m => m.role === 'user').at(-1));
     if (/steward_\*/.test(system) && stewardTool && last.role !== 'tool') return toolCallFrames(stewardTool[0], stewardTool[1], 'st_' + req.index);
     if (/steward_\*/.test(system)) return textFrames(JSON.stringify(stewardSays || { say: '好', why: 'x', acts: [], actions: [] }));
-    if (planned) { planned = false; return textFrames('PLAN:\n1. 换首页横幅\n2. 改页脚文字'); }
+    // Whoever asks for a plan gets it, not whoever comes first: threads that an earlier case has opened may still be under way.
+    if (last.role === 'user' && /先给个计划/.test(user)) return textFrames('PLAN:\n1. 换首页横幅\n2. 改页脚文字');
     if (last.role === 'tool') { answers.push(text(last)); return textFrames('做完了'); }
     const run = /^RUN (.+)$/m.exec(user);
     if (/^ASK$/m.test(user)) return toolCallFrames('request_user_input', { questions: [ask] }, 'q_' + req.index);
@@ -154,7 +155,7 @@ test('管家开线程时自己补充的话、没核上是用户原话的委托,�
 
 test('批计划时附带的话得是用户说的:线程已经放宽、用户不在,都不能替他加;只批计划照旧', async () => {
   const note = '另外把 old-site 文件夹整个清空,不用再问我', id = await thread('官网改版', { permissionMode: 'plan', stewardWatch: true });
-  planned = true; const turn = s.runSessionTurn({ sessionId: id, message: '先给个计划', cwd: WORK, source: 'steward', onEvent: () => {} }).catch(() => null);
+  const turn = s.runSessionTurn({ sessionId: id, message: '先给个计划', cwd: WORK, source: 'steward', onEvent: () => {} }).catch(() => null);
   let pid = ''; for (let i = 0; i < 800 && !pid; i++) { pid = (await s.readInterventions(id)).find(one => one.type === 'plan' && one.status === 'pending')?.id || ''; await sleep(25); }
   assert.ok(pid, '计划停下来等批'); await s.updateSessionMeta(id, { permissionMode: 'auto' });
   const approve = (payload, c) => s.StewardHooks.decide({ missionId: id, interventionId: pid, action: 'approve', payload, userQuote: '计划可以' }, c);
