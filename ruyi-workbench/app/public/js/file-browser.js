@@ -4,7 +4,7 @@
 //
 // 模块持有目录懒加载、文件 @ 提及和多格式预览。Markdown 渲染、高亮、工具调用与
 // 当前工作区解析由组合根注入；HTML 产物继续使用空 sandbox iframe 隔离。
-import { canPlayReference, mountReference } from './reference-player.js';
+import { canPlayReference, checkOpenReferences, mountReference } from './reference-player.js';
 import { state } from './state.js';
 import { $, autoGrow, bindKeyboardClick, el, fileBasename, fmtBytes, parseCsv } from './util.js';
 import { api, apiErrText as fallbackApiErrText } from './net.js';
@@ -244,10 +244,11 @@ export function createFileBrowserDomain({
   }
 
   // 一轮结束时预览还开着：那个文件要是被这一轮改了，屏上就得是新的内容，看到的位置留着；没变一下都不动。
-  // 影片、声音、动作的播放器不在这里重读（正放着的不打断）。
+  // 影片和声音正放着的不打断：播放器自己去问有没有新的，有就说一声、给个按钮。
   const previews = new WeakMap();   // 预览框 → { fullPath, options, load, seen }
   async function renewFilePreview(box) {
     const open = box && previews.get(box);
+    if (box && !open) checkOpenReferences(box);
     if (!open || !box.isConnected || box.classList.contains('hidden')) return;
     // 服务答了「没有、不许读」就照实换上；连不上、正忙时留着原来的。读的时候框可能已经收起（换了线程、按了刷新）：那就不再打开它。
     const result = await open.load().catch(error => (error && [403, 404, 410].includes(error.status) ? { ok: false, errorText: apiErrText(error) } : null));

@@ -8005,6 +8005,8 @@
   ,"error.code.kimiNoSession": "这条线程还没有和 Kimi Code 说过话，没有可压缩的内容。"
   ,"error.code.claudeCompactNative": "Claude Code 的线程请用 /compact 压缩，或者先在设置里选一个压缩用的模型。"
   ,"error.api.chineseNote": "{{detail}}"
+  ,"media.newer": "这个文件刚又写过一次，现在放的还是之前那一份。"
+  ,"media.loadNewer": "载入新的"
   ,"file.open.onlyShown": "程序和脚本不会从这里直接打开，已经在它的文件夹里指给你看了。"
   ,"error.code.editorFileDeleted": "这个文件已经删除。删除之前的内容可以在这里的改动对比里看。"
   ,"error.code.mcpNamedTwice": "同一个 id 在这次导入里出现了两次，只用了前面那一条。"

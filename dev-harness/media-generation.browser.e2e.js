@@ -124,6 +124,17 @@ const t = createRunner('MEDIA GENERATION BROWSER'), { ok } = t;
     ok(await fx.waitForEval(`Math.abs(document.querySelector('#review-test video').currentTime - 2/24) < .002 && document.querySelector('#review-test output').textContent.includes('F3')`, 60), 'click worst frame using Blender FPS');
     const denied = await fx.request('GET', '/api/file/preview?playback=1&path=' + encodeURIComponent(path.join(fx.root, 'outside.mp4')));
     ok(denied.status === 403, 'media preview requires a workspace path');
+    const askedOutside = await fx.request('GET', '/api/file/preview?playback=1&version=1&path=' + encodeURIComponent(path.join(fx.root, 'outside.mp4')));
+    ok(askedOutside.status === 403, 'and so does the question for its version');
+    // 3.3: a sound that is written anew while it is open is not swapped, the player says so and loads it when asked to.
+    const sound = path.join(fx.work, 'sound.mp3'), ask = `import('./js/reference-player.js').then(player => { player.checkOpenReferences(); return true; })`;
+    const quiet = await run(`(async () => { window.__audio = document.querySelector('#audio-test audio'); window.__src = window.__audio.src; await ${ask}; await new Promise(done => setTimeout(done, 400)); return !document.querySelector('.reference-newer'); })()`);
+    ok(quiet, 'nothing is said while the file is the same');
+    fs.writeFileSync(sound, Buffer.concat([fs.readFileSync(sound), Buffer.alloc(16)]));
+    await run(`(async () => ${ask})()`);
+    ok(await fx.waitForEval(`document.querySelectorAll('#audio-test .reference-newer').length === 1 && document.querySelector('#audio-test audio') === window.__audio && window.__audio.src === window.__src`, 60), 'written anew: said once, the open one goes on');
+    await run(`document.querySelector('#audio-test .reference-newer button').click()`);
+    ok(await fx.waitForEval(`!document.querySelector('.reference-newer') && document.querySelector('#audio-test audio') !== window.__audio && document.querySelector('#audio-test audio')?.readyState >= 2`, 100), 'the new one is loaded when it is asked for');
     await run(`document.querySelector('#openSettingsBtn').click(); document.querySelector('[data-stab="models"]').click()`);
     await run(`(() => {
       const c=document.querySelectorAll('[data-media-kind="video"] select');

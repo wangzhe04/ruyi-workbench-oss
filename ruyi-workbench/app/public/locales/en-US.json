@@ -8005,6 +8005,8 @@
   ,"error.code.kimiNoSession": "This thread has not talked to Kimi Code yet, so there is nothing to compact."
   ,"error.code.claudeCompactNative": "Use /compact in a thread with Claude Code, or choose a model for compacting in the settings first."
   ,"error.api.chineseNote": "It did not work. Ruyi has only a Chinese note about it: “{{detail}}”"
+  ,"media.newer": "This file has been written again. This is still the earlier version."
+  ,"media.loadNewer": "Load the new one"
   ,"file.open.onlyShown": "Programs and scripts are not opened from here. It is shown in its folder instead."
   ,"error.code.editorFileDeleted": "This file has been deleted. The comparison here shows what was in it before."
   ,"error.code.mcpNamedTwice": "The same id occurs twice in this import. Only the first one was used."

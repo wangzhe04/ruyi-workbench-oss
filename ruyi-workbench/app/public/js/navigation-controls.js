@@ -9,6 +9,7 @@ import { api } from './net.js';
 import { $, el, fmtTokens, parseContextWindow, toast, chatProviders, dropHiddenSearch, hiddenRailSearch } from './util.js';
 import { icon } from './icons.js';
 import { privacyComposerMenuItem } from './privacy-settings.js';
+import { checkOpenReferences } from './reference-player.js';
 import { followSemanticRuntimeStatus, paintSemanticStatus } from './settings-catalog.js';   // 150 U10：设置页语义模型状态的按访问跟随
 import { t, tCount } from './i18n.js';
 // 32 号文 §4（M1-b）：浮层原语（popover/closePopover）搬成叶子模块 js/popover.js —— 两壳共用同一份
@@ -1066,7 +1067,7 @@ const TOOLOUT_TABS = new Set([]);
 const toolTabsOpened = new Set(['files']);
 function refreshToolPane(quiet = false) {   // quiet：一轮结束时顺手重读，用户正看着的预览、展开和位置都留着
   const active = document.querySelector('.tool-pane .tool-tabs button.active')?.dataset.tab;
-  if (active) toolTabsOpened.add(active);
+  if (active) toolTabsOpened.add(active); if (quiet) checkOpenReferences();   // 对话里、预览里开着的影片和声音
   for (const tab of toolTabsOpened) {
     if (tab === 'files') loadFileTree(quiet);
     else if (tab === 'artifacts') renderArtifactsGallery(quiet);

@@ -63,6 +63,12 @@ async function referenceStill(player, sheet, fps, signal) {
   return new File([blob], (sheet ? 'poses-' + fps + 'fps' : 'pose-' + timestamp + 'ms') + '.jpg', { type: blob.type });
 }
 
+// A film or sound that is written anew while somebody has it open: the player goes on with what it has, says that there is a newer
+// one, and loads it when it is asked to. Whoever knows that files may have changed (the end of a turn) calls this.
+export function checkOpenReferences(root = document) {
+  for (const box of root.querySelectorAll('ruyi-reference')) void box.askVersion?.();
+}
+
 // An authenticated blob keeps the token out of URLs. Release it when the preview or thread changes.
 //   thread   { draft(text), attach?(file) }: the message box this preview belongs to. Without it the one of the workbench,
 //            where `attach` takes the still pictures. A place for reading (`data-reading`) offers none of these buttons.
@@ -90,6 +96,7 @@ export function mountReference(host, path, sessionId, { lazy = false, attach = n
     if (input) input.value += (input.value ? '\n' : '') + text;
     return input;
   };
+  const address = more => '/api/file/preview?' + new URLSearchParams({ path, playback: '1', ...more, sessionId: sessionId || '' });
   const load = async () => {
     const controller = new AbortController();
     const player = document.createElement(isVideo ? 'video' : 'audio');
@@ -104,7 +111,7 @@ export function mountReference(host, path, sessionId, { lazy = false, attach = n
       player.removeAttribute('src');
       player.load();
       if (url) URL.revokeObjectURL(url);
-      box.dispose = null;
+      box.dispose = box.askVersion = null;
     };
     const fail = message => {
       box.dispose?.();
@@ -112,10 +119,9 @@ export function mountReference(host, path, sessionId, { lazy = false, attach = n
     };
     box.replaceChildren(el('span', 'muted', t('file.preview.loading')));
     try {
-      const query = new URLSearchParams({ path, playback: '1', sessionId: sessionId || '' });
-      const res = await apiRaw('/api/file/preview?' + query, { signal: controller.signal });
+      const res = await apiRaw(address(), { signal: controller.signal });
       if (!res.ok || !/^(audio|video)\//.test(res.headers.get('content-type') || '')) return fail(res.status === 413 ? t('media.size') : t('media.unavailable'));
-      const blob = await res.blob();
+      const blob = await res.blob(), version = res.headers.get('x-file-version');
       if (controller.signal.aborted) return;
       url = URL.createObjectURL(blob);
       player.onerror = () => fail(t('media.decode'));
@@ -199,6 +205,14 @@ export function mountReference(host, path, sessionId, { lazy = false, attach = n
         } else actions.append(button(t('media.build'), () => draft('media.buildDraft')));
       } else actions.append(button(t('media.cue'), () => draft('media.cueDraft')));
       box.replaceChildren(player, toolbar, ...(host.closest('[data-reading]') ? [] : [actions]));
+      box.askVersion = version && (async () => {
+        const now = await apiRaw(address({ version: '1' }), { signal: controller.signal }).then(answer => (answer.ok ? answer.json() : null)).catch(() => null);
+        if (!now?.version || now.version === version || controller.signal.aborted || box.querySelector('.reference-newer')) return;
+        const note = el('div', 'reference-tools reference-newer');
+        note.setAttribute('role', 'status');
+        note.append(el('span', 'muted', t('media.newer')), button(t('media.loadNewer'), () => { box.dispose?.(); return load(); }));
+        player.after(note);
+      });
     } catch { if (!controller.signal.aborted) fail(t('media.unavailable')); }
   };
   if (!lazy) return void load();

@@ -146,6 +146,30 @@ test('an open preview of a file that the turn has changed shows the new words', 
   assert.deepEqual([rows(), box.classList.contains('hidden')], [['o.txt'], true]);
 });
 
+test('a sound that the turn has written anew: the open one goes on, the player says that there is a newer one and loads it on a click', async () => {
+  globalThis.customElements = { get: () => class {}, define() {} };
+  const create = page.document.createElement.bind(page.document); page.document.createElement = tag => Object.assign(create(tag), tag === 'audio' ? { currentTime: 0, duration: 1 } : {});
+  tab('files'); server.folders['C:\\work'] = [file('C:\\work\\song.mp3')]; await views.files.loadFileTree();
+  let version = '1-10', asked = [], down = false;
+  const before = page.api; page.api = (url, options) => {
+    if (!url.startsWith('/api/file/preview')) return before(url, options);
+    const query = new URL(url, 'http://x').searchParams; asked.push(query.get('version') || 'file');
+    if (query.get('version')) return down ? Response.json({ ok: false }, { status: 500 }) : { ok: true, version };
+    return new Response('abc', { headers: { 'content-type': 'audio/mpeg', 'x-file-version': version } });
+  };
+  node('fileTree').querySelector('.ftree-row').click(); await page.wait(20);
+  const box = node('filePreview'), player = box.querySelector('audio'), said = () => box.querySelectorAll('.reference-newer');
+  assert.ok(player, box.textContent);
+  await turnEnds(); assert.equal(said().length, 0, 'the same file');
+  down = true; version = '2-12'; await turnEnds(); assert.equal(said().length, 0, 'nobody knows');
+  down = false; await turnEnds(); await turnEnds();
+  assert.equal(said().length, 1); assert.ok(box.querySelector('audio') === player, 'not swapped under the eyes');
+  assert.match(said()[0].textContent, /之前那一份/);
+  asked = []; said()[0].querySelector('button').click(); await page.wait(20);
+  assert.deepEqual([said().length, box.querySelector('audio') !== player, asked], [0, true, ['file']]);
+  await turnEnds(); assert.equal(said().length, 0, 'now it is the newest');
+});
+
 test('the activity record keeps the open entry, its focus and the place', async () => {
   tab('audit'); views.record.openAuditTab(); await page.wait(10);
   const list = node('auditList'), row = list.querySelectorAll('.audit-row')[5];
