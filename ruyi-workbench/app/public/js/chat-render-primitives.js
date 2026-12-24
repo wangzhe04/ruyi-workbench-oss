@@ -264,7 +264,33 @@ function keepLocalPath(token) {
   if (DRIVE_PATH_RE.test(target) && !target.includes('\\\\')) token.href = target;
 }
 
-export function createMarkdownParser(markedLib, { breaks = true } = {}) {
+// 对话里尖括号中的词（<source>、<your-api-key>、List<String>）是字，不是网页标签：修前它们被当成标签整个去掉，命令少了一截；
+// <title>、<textarea> 这几个还会把后面整段回答一起吞掉。只有下面这些排版用的标签照旧交给消毒器，别的一律按原样显示成字。
+// 手册与文件预览（README 里真的有网页写法）不走这一条，仍由消毒器去掉。
+const MARKUP_TAGS = new Set(('a p br hr strong b em i del s code pre blockquote ul ol li h1 h2 h3 h4 h5 h6 table thead tbody tr th td img span div '
+  + 'u sub sup small big mark ins kbd samp tt abbr cite q strike font center details summary dl dt dd figure figcaption picture '
+  + 'caption tfoot colgroup col ruby rt rp wbr think thinking').split(' '));   // 末两个：有的模型把思考的标签漏在正文里，照旧不显示
+function isMarkup(tag) {
+  const name = /^<\/?([A-Za-z][\w:-]*)/.exec(tag);
+  return name ? MARKUP_TAGS.has(name[1].toLowerCase()) : tag.startsWith('<!--');
+}
+const TAG_WORDS = {
+  tokenizer: {
+    tag(src) {
+      const cap = this.rules.inline.tag.exec(src);
+      return cap && !isMarkup(cap[0]) ? { type: 'text', raw: '<', text: '&lt;' } : false;
+    },
+    // 整段以这样的词开头：不算网页块，照普通段落排（里面的粗体、换行都还在）。
+    html(src) {
+      const cap = this.rules.block.html.exec(src);
+      return cap && !isMarkup(cap[0].trimStart()) ? undefined : false;
+    },
+  },
+  // 真的网页块里夹着的词。
+  renderer: { html: html => html.replace(/<!--|<[/?!]?[\w:-]*/g, tag => (isMarkup(tag) ? tag : '&lt;' + tag.slice(1))) },
+};
+
+export function createMarkdownParser(markedLib, { breaks = true, conversation = false } = {}) {
   if (!markedLib || typeof markedLib.Marked !== 'function') return null;
   try {
     return new markedLib.Marked({
@@ -279,7 +305,9 @@ export function createMarkdownParser(markedLib, { breaks = true } = {}) {
           return false;
         },
       },
-    });
+      // 清单的勾：消毒器不放行 <input>，修前「- [x]」和「- [ ]」画出来一样，看不出哪项做完了。
+      renderer: { checkbox: checked => (checked ? '☑' : '☐') },
+    }, ...(conversation ? [TAG_WORDS] : []));
   } catch { return null; }
 }
 
@@ -463,7 +491,7 @@ export function createChatRenderPrimitives(deps = {}) {
             const kept = sanitizeMarkdownClassValue(val);
             if (kept) { if (kept !== val) node.setAttribute(attr.name, kept); }
             else node.removeAttribute(attr.name);
-          } else if (name !== 'alt' && name !== 'title') {
+          } else if (name !== 'alt' && name !== 'title' && !(name === 'start' && node.tagName === 'OL' && /^\d{1,9}$/.test(val))) {   // start：被代码块隔开的步骤接着数
             node.removeAttribute(attr.name);
           }
         }
@@ -498,15 +526,11 @@ export function createChatRenderPrimitives(deps = {}) {
     }
   }
   // 2026-10:只认 ~~双波浪~~ 的删除线(理由见模块级 createMarkdownParser 头注)。建一次、按需建。
-  let mdParser;
-  let mdParserNoBreaks;
-  function markdownParser(breaks = true) {
-    if (breaks) {
-      if (mdParser === undefined) mdParser = createMarkdownParser(typeof marked === 'undefined' ? null : marked);
-      return mdParser;
-    }
-    if (mdParserNoBreaks === undefined) mdParserNoBreaks = createMarkdownParser(typeof marked === 'undefined' ? null : marked, { breaks: false });
-    return mdParserNoBreaks;
+  const mdParsers = new Map();
+  function markdownParser(breaks, conversation) {
+    const key = (breaks ? 'break' : 'flow') + (conversation ? ':chat' : '');
+    if (!mdParsers.has(key)) mdParsers.set(key, createMarkdownParser(typeof marked === 'undefined' ? null : marked, { breaks, conversation }));
+    return mdParsers.get(key);
   }
   // opts.breaks === false:单个换行不画成 <br>(手册用)。缓存键带上这一位 —— 同一段原文两种口径的输出不同,不能互相命中。
   function renderMarkdown(text, opts) {
@@ -527,7 +551,7 @@ export function createChatRenderPrimitives(deps = {}) {
     try {
       if (typeof marked === 'undefined') out = `<div class="plain">${escapeHtml(key)}</div>`;
       else {
-        const parser = markdownParser(breaks);
+        const parser = markdownParser(breaks, conversation);
         const html = parser ? parser.parse(key) : marked.parse(key, { gfm: true, breaks });
         const tpl = document.createElement('template');
         tpl.innerHTML = html;
@@ -630,7 +654,9 @@ export function createChatRenderPrimitives(deps = {}) {
     }, { rootMargin: '800px 0px', scrollMargin: '800px 0px' });
     for (const host of hosts) { if (host.tagName === 'BUTTON') host.setAttribute('aria-label', host.dataset.alt?.trim() || pictureFile(host)); pictureObserver.observe(host); }
   }
-  function renderMarkdownInto(container, text, opts) {
+  // 不带 opts 的是「复制代码块 / 图」：它把那条回答重画一遍来找是第几块（privacy-export.js、mermaid-runtime.js），所以按对话的口径画，
+  // 与屏上那份一样；两边对不上，复制就会被拒绝。
+  function renderMarkdownInto(container, text, opts = { conversation: true }) {
     if (!container) return container;
     // renderMarkdown has already parsed and sanitized the markup. Keeping the
     // trusted HTML assignment inside this shared renderer prevents consumers
@@ -925,11 +951,12 @@ export function createChatRenderPrimitives(deps = {}) {
     // 117o-A7:在途回合(经典壳「看全文」那张临时卡)走的是【同一张工具卡】,但它手上没有工具结果 ——
     // 服务端的 liveTurn 信封只送 {id,name,inputPreview,status},结果一律不下发(可能是整份文件、可能含密钥)。
     // 于是「这一步跑完没有」不能再只看 result 在不在:tc.status 是在途路径独有的一个【可选】字段
-    // ('running'|'done'|'error'|'cancelled'),落盘消息的 toolCalls 上从来没有它 —— 既有三个调用点
-    // (静态叙事 / 静态平铺组 / 流式 tool_use)传进来的对象都不带 status,所以它们的行为逐字节不变。
+    // ('running'|'done'|'error'|'cancelled'),落盘消息的 toolCalls 上从来没有它 —— 静态平铺组 / 流式 tool_use 传进来的
+    // 对象不带 status;静态叙事只在这一步被停在半路、没有结果时给 'cancelled'。
     const liveStatus = typeof tc.status === 'string' ? tc.status : '';
     const settled = liveStatus ? liveStatus !== 'running' : tc.result !== undefined;
-    const isError = tc.isError === true || liveStatus === 'error';
+    // 'cancelled'：被停在半路的一步（落盘后由静态叙事传进来），与流式收尾 finalizeLive 画的一样：「已停止」。
+    const stopped = liveStatus === 'cancelled', isError = tc.isError === true || liveStatus === 'error' || stopped;
     const statusbar = el('div', 'tc-statusbar' + (settled ? (isError ? ' err' : ' ok') : ' running'));
     d.appendChild(statusbar);
     const sum = el('summary');
@@ -963,7 +990,7 @@ export function createChatRenderPrimitives(deps = {}) {
     sum.appendChild(staleHost);
     if (settled && tc.result !== undefined) renderStaleBadgeInto(staleHost, tc.name, tc.result);
     const qualityFailed = tc.result?.quality_gate==='fail';
-    const status = el('span', 'tc-status', settled ? (qualityFailed ? t('hl.qualityFail') : isError ? t('status.error') : t('status.done')) : t('status.running'));
+    const status = el('span', 'tc-status', settled ? (qualityFailed ? t('hl.qualityFail') : stopped ? t('status.stopped') : isError ? t('status.error') : t('status.done')) : t('status.running'));
     if (settled) status.classList.add(isError || qualityFailed ? 'err' : 'ok');
     sum.appendChild(status);
     sum.appendChild(el('span', 'tc-caret'));
@@ -989,7 +1016,7 @@ export function createChatRenderPrimitives(deps = {}) {
     const resLabel = el('div', 'tc-label', t('chat.result')); detail.appendChild(resLabel);
     const resPre = el('pre');
     if (tc.result !== undefined) renderToolResultInto(resPre, tc.name, tc.result, tc.input, sourceLocator?.sessionId);
-    else resPre.textContent = settled ? t('chat.liveTurn.resultOffEnvelope') : t('chat.waitingResult');
+    else resPre.textContent = stopped ? t('chat.toolResultMissing') : settled ? t('chat.liveTurn.resultOffEnvelope') : t('chat.waitingResult');
     if (sourceLocator && tc.result !== undefined) bindDisclosureSource(resPre, { ...sourceLocator, slot: 'tool-result' }, safeStringify(tc.result));
     detail.appendChild(wrapPreWithCopy(resPre));
     body.appendChild(detail);
