@@ -75,7 +75,7 @@ SR2 最近一次正式测试是 2026-12-02 的 224 题一次性运行；SR5 是 
 
 **R3 比旧要求弱，发布说明要写明。** 旧指标的数字照样并排列出，但不再有上限：旧的排版方式（40 份资料挤在一条线程里）、没有答案时显示了东西的比例。编码一个问题的时间也不再单独设限，它包含在 T 里。
 
-量的程序是 `dev-harness/semantic/search-groups.cjs`，计数和上限在 `dev-harness/lib/search-groups-measure.cjs`。只用开发题做选择；正式的一次运行由没有参与实现的一方用新题做，题目先冻结，用过的题（`used-questions.json`，1,096 道）会被拒绝。
+量的程序是 `dev-harness/search-groups/search-groups.cjs`，计数和上限在 `dev-harness/lib/search-groups-measure.cjs`。只用开发题做选择；正式的一次运行由没有参与实现的一方用新题做，题目先冻结，用过的题（`dev-harness/search-groups/used-questions.json`，1,096 道）会被拒绝。
 
 ### 开发题上的选择
 

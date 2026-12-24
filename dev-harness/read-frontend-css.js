@@ -80,8 +80,6 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 //      并把最老的一条挪进 read-frontend-css.PIN-HISTORY.md 末尾(这里只留最近三条)。
 //   同一波里只让一处改 CSS 的改动自己重钉;几刀都动 CSS 时由主会话在都落地之后统一重钉一次。
 // 更早的全部记录(第66波起,七百多行)见同目录 read-frontend-css.PIN-HISTORY.md。最近三条:
-// 3.2 一条线程：css/views/steward-drawer.css 加右栏的几页（.steward-drawer-pages / .steward-drawer-page），css/views/hyperlink.css 加 .hl-home（以前的文件夹、只能看）。其余规则未动。
-// 将这些层替回 4d3d4892e 复现前值 e0a139fe…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
 // 3.2 过程页：css/views/steward-drawer.css 加 .thread-transcript（工作台的消息行搬进窄栏），css/views/chat-shell.css 的 brief-fence 四条同时认它。其余规则未动。
 // 将这些层替回 65a3fb1a3 复现前值 b5d0e3b3…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
 // 3.2 合并：上面三条（设置页的备份卡片、右栏的几页、过程页）来自两条分支，合到一起后统一重钉一次。
@@ -107,7 +105,9 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 把 layout.css 换成 d436f6763 的，复现 84554bef…；把此前改过的 16 层换成 024deaa85 的，复现 b4197e43…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
 // 3.3 线程头：views/chat-shell.css 让连接那一句、对话已用、引擎与权限先让位，模型名最后才省略；连得好好的只留一颗点。其余层未动。
 // 将该层替回 int/3.3（40aa951b0）复现前值 f0f2ef67…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
-const LEGACY_STYLES_SHA256 = '5d683b248212276fd8946543f98786bee5ec3ff20d4e668749fe2f9fe1ac0417';
+// 3.3 会话搜索分两组（前值 5d683b24…）：views/steward-board.css 加 .rail-search-note（组标题下那一句）和 .rail-search-more（「再看几条」），删去 .rail-search-match-semantic / -both。其余层未动。
+// 将该层替回 0060e7506 复现前值 5d683b24…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
+const LEGACY_STYLES_SHA256 = '82a002b7ba94249c27bd992a4345c68a5d7366587715cffdc0ecbca62ea8d7c2';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));

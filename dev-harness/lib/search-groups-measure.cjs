@@ -1,6 +1,6 @@
 'use strict';
 // The measure of the conversation search in two groups (document 153): what is counted, how, and which limits hold. The runner
-// (semantic/search-groups.cjs) and the release gate (semantic-release-gates.cjs) both count with this file, so that the gate never
+// (search-groups/search-groups.cjs) and the release gate (semantic-release-gates.cjs) both count with this file, so that the gate never
 // has to believe a total. The limits were written down on 25 December 2026, before anything had been measured.
 const crypto = require('node:crypto');
 const sha = value => crypto.createHash('sha256').update(value).digest('hex'), HEX = /^[a-f0-9]{64}$/;
@@ -35,7 +35,7 @@ function questionProblem(frozen, used) {
 
 // The limits and the counting here, the runner with its checker of the literal hits, and the comparison of the memory. Whoever
 // changes one of them after the freeze needs new questions.
-const measureDigest = () => sha([__filename, require.resolve('../semantic/search-groups.cjs'), require.resolve('../semantic/search-groups-memory.cjs')].map(file => sha(require('node:fs').readFileSync(file, 'utf8').replace(/\r\n/g, '\n'))).join('\n'));
+const measureDigest = () => sha([__filename, require.resolve('../search-groups/search-groups.cjs'), require.resolve('../search-groups/search-groups-memory.cjs')].map(file => sha(require('node:fs').readFileSync(file, 'utf8').replace(/\r\n/g, '\n'))).join('\n'));
 const finite = value => typeof value === 'number' && Number.isFinite(value) && value >= 0;
 const sorted = values => values.slice().sort((a, b) => a - b), p95 = values => sorted(values)[Math.ceil(values.length * 0.95) - 1], median = values => sorted(values)[Math.ceil(values.length / 2) - 1];
 // Every frozen question exactly once. A missing one and one with an error count as not found.
@@ -116,7 +116,7 @@ function receipt(load, { productSha256, modelLockSha256 }) {
   for (const name of ['time', 'pairs', 'memory']) { const own = [load(laterName(name, productSha256)), load(name + '.json')].filter(file => file?.value.program?.productSha256 === productSha256); if (own.length > 1) throw Error(name + ' was measured twice on this program'); files[name] = own[0] || null; }
   if (files.freeze && files.freeze.value.program?.productSha256 !== productSha256) files.repeat = load(laterName('repeat', productSha256));
   const missing = Object.keys(files).filter(name => !files[name]); if (missing.length) throw Error('still missing for this program: ' + missing.join(', '));
-  const used = new Set(require('../semantic/used-questions.json').questions), found = problems(files, { productSha256, used }); if (files.freeze.value.program.modelLockSha256 !== modelLockSha256) found.push('the package to be shipped has another model');
+  const used = new Set(require('../search-groups/used-questions.json').questions), found = problems(files, { productSha256, used }); if (files.freeze.value.program.modelLockSha256 !== modelLockSha256) found.push('the package to be shipped has another model');
   const own = Object.values(files).map(({ path, sha256 }) => ({ path, sha256 }));
   return { schema: 1, kind: 'semantic-sr2-groups-acceptance', passed: found.length === 0, problems: found, productSha256, modelLockSha256,
     counted: { answers: countAnswers(files.freeze.value.questions, files.run.value), oldLayout: countAnswers(files.freeze.value.questions, files.packed.value), words: countWords(files.repeat ? files.repeat.value.words : files.words.value), times: countTimes(files.time.value), pairs: countPairs(files.pairs.value) }, rawEvidence: own };

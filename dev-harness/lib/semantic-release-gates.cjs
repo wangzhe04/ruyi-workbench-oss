@@ -8,7 +8,7 @@ const manifest = 'docs/optimization-plan/evidence/semantic-retrieval-20261116/re
 // claims to have found an answer. SR2 was missed and is not passed under another name: its row stays as failed, with the two
 // official results below, and names its successor. The successor has no exception; everything about the packages is always asked.
 const measure = require('./search-groups-measure.cjs');
-const GROUPS = 'SR2-groups', USED_QUESTIONS = 'dev-harness/semantic/used-questions.json';
+const GROUPS = 'SR2-groups', USED_QUESTIONS = 'dev-harness/search-groups/used-questions.json';
 const SR2_FAILED = Object.freeze(['sr2-3a47b2a3/summary.json:d102a0861aba42ef226b5067ad02363c3b172dd9e375fd4acb9c4d3604239307',
   'sr2-3a47b2a3/acceptance.json:16a7adff823ad758df87b64bd3f8479db4ab2365211ca4faa97464ddc4ba83c5',
   'sr2-ten-field-20261202/summary.json:9f4e784a709557eff631e3971551ecb98a5252b37f0e4bc7bffa9504e08ad613',

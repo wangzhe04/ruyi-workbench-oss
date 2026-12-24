@@ -240,7 +240,8 @@ function seedEarlySessions(fx) {
     const typeWord = (word, related) => fx.evaluate(`(() => { window.__u2Mode = 'words'; window.__related = ${JSON.stringify(related)};
       const s = document.getElementById('sessionSearch'); s.value = ${JSON.stringify(word)}; s.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`);
     await typeWord('两组探针甲', { state: 'loading' });
-    const loading = await fx.waitForEval(`(() => { const got = ${groups}; return got.note === ${JSON.stringify(zh['session.relatedLoading'])} ? got : null; })()`, 200);
+    // 这几条较早线程的行要按 id 另取一次，可能比第二组的说明晚到：两样都在了再判。
+    const loading = await fx.waitForEval(`(() => { const got = ${groups}; return got.note === ${JSON.stringify(zh['session.relatedLoading'])} && got.words.length ? got : null; })()`, 200);
     ok(loading && loading.words.length === 2 && loading.related.length === 0, `S15 模型还在加载:字面命中已经在,第二组说明原因(实 ${JSON.stringify(loading)})`);
     await fx.evaluate(`(() => { window.__kept = document.querySelector('#railList [data-group="searchWords"] li[data-session-id="${earlyIds[0]}"]'); return true; })()`);
     await fx.evaluate(`(() => { window.__related = ${JSON.stringify({ state: 'ready', count: { sessions: 300, prepared: 120, unsearched: 0, passages: 900 },

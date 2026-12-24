@@ -2,7 +2,7 @@
 // Does automatic memory still decide as in 3.2.1? The conversation search left the shared module 06ha (scoring and admission), which
 // memory (06hc) and long-conversation recall (10) keep using. Old and new module get the same random input, called as those two do.
 // 06hc itself has to be the same file as in 3.2.1; once it changes, it has to be compared here as well before the gate opens.
-//   node dev-harness/semantic/search-groups-memory.cjs <package> <folder> [cases]
+//   node dev-harness/search-groups/search-groups-memory.cjs <package> <folder> [cases]
 const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm'), cp = require('node:child_process'), crypto = require('node:crypto');
 const measure = require('../lib/search-groups-measure.cjs'), ROOT = path.resolve(__dirname, '../..'), SRC = 'ruyi-workbench/app/src/', BEFORE = 'v3.2.1';
 const now = name => fs.readFileSync(path.join(ROOT, SRC, name), 'utf8'), before = name => cp.execFileSync('git', ['-C', ROOT, 'show', BEFORE + ':' + SRC + name], { encoding: 'utf8', maxBuffer: 1e8 });

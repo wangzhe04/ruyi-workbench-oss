@@ -26,7 +26,7 @@ function tree(t, version = '3.3.0') {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-groups-gate-')); t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const put = (name, value) => { const text = typeof value === 'string' ? value : JSON.stringify(value), file = path.join(root, name); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); return { path: name, sha256: sha(text) }; };
   const save = (change = () => {}, programVersion = version) => {
-    put('ruyi-workbench/package.json', { version }); put(PAGE_FILE, PAGE); put('dev-harness/semantic/used-questions.json', { questions: [sha('an old question')] });
+    put('ruyi-workbench/package.json', { version }); put(PAGE_FILE, PAGE); put('dev-harness/search-groups/used-questions.json', { questions: [sha('an old question')] });
     for (const one of SR2_FAILED) put(one.path, fs.readFileSync(path.join(REPO, one.path), 'utf8'));
     const server = put(SERVER, serverText(programVersion)), commit = 'c'.repeat(40), zips = { slim: 'e'.repeat(64), full: 'f'.repeat(64) }, value = sample(version), passed = { pass: 1, fail: 0, cancelled: 0 };
     const parts = { ...value, notes: 'SR2 was missed in 3.1 and 3.2. SR2-groups takes its place.\n', packages: { applicationVersion: version, complete: true, failures: 0, sourceDirty: false, serverSha256: server.sha256, sourceBaseRevision: commit, fullInstall: { mcpStdioPassed: true, idempotent: true }, packages: Object.fromEntries(Object.entries(zips).map(([name, zipSha256]) => [name, { version, zipSha256 }])) },
@@ -127,7 +127,7 @@ test('the receipt is made for the program that is shipped, also after a later ch
   assert.deepEqual(measure.receipt(load, { ...now, modelLockSha256: 'b'.repeat(64) }).problems, ['the package to be shipped has another model']);
   // A second time for the same program could only replace the first.
   put(measure.laterName('time', old.productSha256), value['time.json']); assert.throws(() => measure.receipt(load, old), /time was measured twice/); files.delete(measure.laterName('time', old.productSha256));
-  const { beside } = require('../semantic/search-groups.cjs'), folder = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-groups-beside-')); t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  const { beside } = require('../search-groups/search-groups.cjs'), folder = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-groups-beside-')); t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
   assert.equal(path.basename(beside(folder, 'time', old)), 'time.json'); fs.writeFileSync(path.join(folder, 'time.json'), JSON.stringify(value['time.json'])); assert.throws(() => beside(folder, 'time', old), /already there for this program/); assert.equal(path.basename(beside(folder, 'time', now)), measure.laterName('time', now.productSha256));
   const read = item => [...files.values()].find(file => file.path === item.path && file.sha256 === item.sha256) || null, used = new Set();
   assert.deepEqual(measure.accepted(later, { read, productSha256: now.productSha256, used }), []); assert.notDeepEqual(measure.accepted(later, { read, productSha256: old.productSha256, used }), []); assert.notDeepEqual(measure.accepted(first, { read, productSha256: now.productSha256, used }), []);

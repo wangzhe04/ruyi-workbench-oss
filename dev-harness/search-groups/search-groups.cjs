@@ -2,14 +2,14 @@
 // Measures the conversation search in two groups (document 153, "the new measure"). It drives the packed program over its real
 // interface, in data folders of its own. The literal checker below has code of its own and must not use 06h1.
 //
-//   node dev-harness/semantic/search-groups.cjs develop <package> <folder>              development questions, prints the table
-//   node dev-harness/semantic/search-groups.cjs freeze  <package> <questions> <folder>  fixes program, model and questions
-//   node dev-harness/semantic/search-groups.cjs run     <package> <folder>              the one run on the frozen questions
-//   node dev-harness/semantic/search-groups.cjs repeat  <package> <folder>              after a later change: same questions, same results?
+//   node dev-harness/search-groups/search-groups.cjs develop <package> <folder>              development questions, prints the table
+//   node dev-harness/search-groups/search-groups.cjs freeze  <package> <questions> <folder>  fixes program, model and questions
+//   node dev-harness/search-groups/search-groups.cjs run     <package> <folder>              the one run on the frozen questions
+//   node dev-harness/search-groups/search-groups.cjs repeat  <package> <folder>              after a later change: same questions, same results?
 //                                                                                       then time, pairs, memory and receipt again
-//   node dev-harness/semantic/search-groups.cjs time    <package> <folder>              the second group, 1,000 and 300,000 passages
-//   node dev-harness/semantic/search-groups.cjs pairs   <package> <package 3.2.1> <folder>   the first group against 3.2.1
-//   node dev-harness/semantic/search-groups.cjs receipt <package> <folder>              acceptance.json for the release gate
+//   node dev-harness/search-groups/search-groups.cjs time    <package> <folder>              the second group, 1,000 and 300,000 passages
+//   node dev-harness/search-groups/search-groups.cjs pairs   <package> <package 3.2.1> <folder>   the first group against 3.2.1
+//   node dev-harness/search-groups/search-groups.cjs receipt <package> <folder>              acceptance.json for the release gate
 //
 // <questions>: a .json or .cjs with { documents: [{ id, text }], queries: [{ id, text, dir: 'zh-zh'|'zh-en'|'en-zh'|'en-en',
 //   group: 'answerable'|'near'|'offtopic', relevant: [document id] }] }. dir: language of the question, then of the document.
