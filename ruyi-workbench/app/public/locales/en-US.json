@@ -1889,7 +1889,7 @@
   "status.claudeMissing": "Claude CLI was not found (configure it in Settings).",
   "status.agentCliMissing": "{{engine}} was not found (configure it under Agent CLI in Settings).",
   "status.connecting": "Connecting to local service…",
-  "startNotice.portFallback": "Now using port {{actual}} because {{requested}} was taken by another program. Nothing else changes.",
+  "startNotice.portFallback": "Now using port {{actual}} because {{requested}} is taken by another program or reserved by Windows.",
   "startNotice.error.portUnavailable": "The previous launch failed: ten consecutive ports were all held by other programs.",
   "startNotice.error.dataDirUnwritable": "The previous launch failed: Ruyi could not write to its data folder.",
   "startNotice.error.startupFailed": "The previous launch failed to start.",

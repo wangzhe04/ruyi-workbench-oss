@@ -26,6 +26,8 @@ const esc = (init = {}) => { const event = new page.Event('keydown', { key: 'Esc
 
 test('with nothing open Esc stops the running turn', () => {
   document.getElementById('promptInput').focus();
+  esc({ repeat: true });
+  assert.equal(stopped, 0, 'a key that is held down does not');
   esc();
   assert.equal(stopped, 1);
 });

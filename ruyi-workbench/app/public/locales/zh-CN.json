@@ -1889,7 +1889,7 @@
   "status.claudeMissing": "未找到 Claude CLI（点设置配置）",
   "status.agentCliMissing": "未找到 {{engine}}（请在设置的 Agent CLI 页配置）",
   "status.connecting": "正在连接本地服务…",
-  "startNotice.portFallback": "已改用端口 {{actual}}（原来的 {{requested}} 被别的程序占着）。功能不受影响。",
+  "startNotice.portFallback": "已改用端口 {{actual}}（原来的 {{requested}} 被别的程序占着，或被 Windows 保留）。",
   "startNotice.error.portUnavailable": "上次启动没能开起来：这台电脑上连着的十个端口都被别的程序占着。",
   "startNotice.error.dataDirUnwritable": "上次启动没能开起来：如意的数据文件夹写不进去。",
   "startNotice.error.startupFailed": "上次启动没能开起来。",

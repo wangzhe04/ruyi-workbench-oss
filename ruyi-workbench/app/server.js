@@ -2732,18 +2732,21 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
       throw ownershipError('DATA_ROOT_OWNER_UNKNOWN', '无法读取旧服务身份记录；为保护任务，本次没有执行启动恢复。 / Cannot verify the previous data directory owner.');
     }
     let record;
-    try { if (typeof runtimeText === 'string') record = JSON.parse(runtimeText); } catch { /* unknown owner: do not guess */ }
+    // The caller holds this folder's lock. A text that is no JSON (empty, zeros, half a record: what a power cut leaves)
+    // names no server. A read that gave no text at all stays unknown, and so does a whole record without a process number.
+    try { if (typeof runtimeText === 'string') record = JSON.parse(runtimeText); } catch { return; }
     if (!record || !Number.isInteger(record.pid) || record.pid <= 0) {
       throw ownershipError('DATA_ROOT_OWNER_UNKNOWN', '无法确认数据目录中旧服务的身份；为保护任务，本次没有执行启动恢复。请先确认旧服务已退出并检查 runtime.json。 / Previous data directory owner is unknown.');
     }
     if (record.pid === process.pid) return;
+    // Only versions that hold the lock write processStartFileTime, and every version from 3.1 on holds it, also one that
+    // could not read its own start time. The lock is held by this start now, so whatever has that number today, a Windows
+    // service after a restart perhaps, is not a server of this folder. By version on Windows only: see endpointFor.
+    if (typeof record.processStartFileTime === 'string' && windowsFileTime.test(record.processStartFileTime)) return;
+    if (process.platform === 'win32' && /^(3\.[1-9]|[4-9]\.)/.test(record.version)) return;
     try { process.kill(record.pid, 0); }
     catch (error) { if (error.code === 'ESRCH') return; } // EPERM and all other uncertainty fail closed.
-    const recordedStart = record.processStartFileTime;
-    if (typeof recordedStart === 'string' && windowsFileTime.test(recordedStart)) {
-      const currentStart = await windowsProcessStart(record.pid);
-      if (currentStart && BigInt(currentStart) > BigInt(recordedStart)) return;
-    } else if (process.platform === 'win32' && !Object.hasOwn(record, 'processStartFileTime')
+    if (process.platform === 'win32' && !Object.hasOwn(record, 'processStartFileTime')
       && typeof record.startedAt === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(record.startedAt)) {
       // Older servers publish startedAt after listening. Require independent
       // file evidence too. An ambiguous PID, recent rewrite or bad clock still blocks.
@@ -21724,6 +21727,13 @@ async function readSessionBodiesOmittingProvider(id, parsed, bp, writeSeqAtRead)
   const body = msgRec.canonical && !msg.encoded ? { buf: msg.buf, lineEndBytes: msg.lineEndBytes, count: msg.lines.length } : null;
   return { messages: msg.entries, omitted: { count: provRec.count, dangling: provRec.dangling, body } };
 }
+// loadSession answers null for "there is no such chat" and for "it cannot be read at this moment" (a backup or a scan has one
+// of its files open). While the head file is there it is the second: whoever would begin a new chat in its place asks here
+// first and gets storage.read_failed. A damaged chat was put aside by loadSession (.corrupt), so its head is gone.
+async function refuseHeldSession(id) {
+  if (typeof id !== 'string' || safeSessionId(id) === null) return;
+  if (await fsp.stat(sessionPath(id)).then(() => true, error => error.code !== 'ENOENT')) throw storageFailure('storage.read_failed', sessionPath(id));
+}
 async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null) {
   if (safeSessionId(id) === null) return null; // 不合形的 id 就是「没有这个会话」(sessionPath 会拒绝拼路径)
   const writeSeqAtRead = sessionDiskWriteSeqOf(id);
@@ -26287,16 +26297,20 @@ function providerIsLocal(config) {
 // (无人值守面更严:授权书层挡整条 .git/;工具层是有人值守面,保持只挡 hooks/config,扩严会误伤
 // .git/COMMIT_EDITMSG 这类日常写)。改条目只改这里。
 // 精确匹配 .git/hooks/ 等自动执行入口(不误伤 .gitignore/.gitattributes 等工作区根级文件)。
+// 其中这几条是项目里的普通文件:git 钩子、IDE 任务、CI 配置。命令行引擎改线程自己项目里的这些,由人逐次点头(cliWriteTarget),不当场拒。
+const PROJECT_RUN_FILES = Object.freeze([
+  /(^|[\\/])\.git[\\/]hooks[\\/]/i, /(^|[\\/])\.githooks[\\/]/i, /(^|[\\/])\.husky[\\/]/i,
+  /(^|[\\/])\.vscode[\\/]tasks\.json$/i, /(^|[\\/])\.vscode[\\/]launch\.json$/i,
+  /(^|[\\/])\.github[\\/]workflows[\\/]/i, /(^|[\\/])\.gitlab-ci\.yml$/i, /(^|[\\/])Jenkinsfile$/i,
+]);
 const AUTOEXEC_DENYLIST = [
   // Reserved, short-lived public compiler output. Ordinary file tools must
   // never modify code which a native capsule broker is about to load.
   /(^|[\\/])ruyi-native-code-[a-z0-9]{6}([\\/]|$)/i,
-  // git hooks（.git/hooks/ 内的任何文件，.githooks/，.husky/）；.git/config 可通过 core.hooksPath 把 hook 重定向到任意目录。
-  /(^|[\\/])\.git[\\/]hooks[\\/]/i, /(^|[\\/])\.git[\\/]config(?:\.worktree)?$/i, /(^|[\\/])\.githooks[\\/]/i, /(^|[\\/])\.husky[\\/]/i,
-  // IDE 任务
-  /(^|[\\/])\.vscode[\\/]tasks\.json$/i, /(^|[\\/])\.vscode[\\/]launch\.json$/i,
-  // CI/CD 配置（非高频开发编辑）
-  /(^|[\\/])\.github[\\/]workflows[\\/]/i, /(^|[\\/])\.gitlab-ci\.yml$/i, /(^|[\\/])Jenkinsfile$/i,
+  // git hooks（.git/hooks/ 内的任何文件，.githooks/，.husky/）、IDE 任务、CI/CD 配置（非高频开发编辑）
+  ...PROJECT_RUN_FILES,
+  // .git/config 可通过 core.hooksPath 把 hook 重定向到任意目录。
+  /(^|[\\/])\.git[\\/]config(?:\.worktree)?$/i,
   // 安全审计 #1:agent CLI / 工具箱【不经审批自动加载】的启动配置 —— 写进去就等于下一回合替模型起任意进程。
   //   Claude Code:.claude/settings(.local).json 的 hooks、项目 .mcp.json、~/.claude.json 的 mcpServers(工作台还会
   //   自动导入它);Kimi Code:.kimi/mcp.json 与 ~/.kimi-code/mcp.json;ruyi-toolbox 组件登记 ~/.ruyi-toolbox/components/。
@@ -26337,6 +26351,17 @@ function homeRealpathSync(h) {
   _homeRealCache.set(h, r);
   return r;
 }
+// 用户的家目录(os.homedir() / USERPROFILE / HOME,外加各自的 realpath)。
+function userHomeFolders() {
+  const homes = new Set();
+  for (const h of [os.homedir(), process.env.USERPROFILE, process.env.HOME]) {
+    if (typeof h !== 'string' || !h.trim()) continue;
+    try { homes.add(path.resolve(h.trim())); } catch { /* skip */ }
+    const real = homeRealpathSync(h.trim());
+    if (real) homes.add(real);
+  }
+  return homes;
+}
 const USER_HOME_PERSISTENCE_FILES = Object.freeze([
   '.bashrc', '.bash_profile', '.bash_login', '.bash_logout', '.profile', '.zshrc', '.zshenv', '.zprofile', '.zlogin', '.zlogout',
   '.gitconfig', '.config/git/config',
@@ -26350,13 +26375,7 @@ const USER_HOME_PERSISTENCE_DIRS = Object.freeze([
   '.ruyi',                                                   // B3:启动根偏好目录(含 .boot-root-v1.stage-*),整棵目录都不许被文件工具种入
 ]);
 function userHomePersistenceTargets() {
-  const homes = new Set();
-  for (const h of [os.homedir(), process.env.USERPROFILE, process.env.HOME]) {
-    if (typeof h !== 'string' || !h.trim()) continue;
-    try { homes.add(path.resolve(h.trim())); } catch { /* skip */ }
-    const real = homeRealpathSync(h.trim());
-    if (real) homes.add(real);
-  }
+  const homes = userHomeFolders();
   const out = [];
   const add = (p, dir) => { try { out.push({ p: normalizeAutoexecPath(path.resolve(p)), dir }); } catch { /* skip */ } };
   for (const h of homes) {
@@ -26910,6 +26929,11 @@ function writeTargetsOfCall(toolName, args, keys) {
   }
   return targets.filter(target => typeof target === 'string' && target.trim());
 }
+// The same for a table of tools: no entry for this tool, no targets.
+function writePathTargets(toolName, args, table) {
+  const keys = Object.prototype.hasOwnProperty.call(table, toolName) ? table[toolName] : null;
+  return keys && args && typeof args === 'object' ? writeTargetsOfCall(toolName, args, keys) : [];
+}
 async function preflightWriteBoundary(toolName, args, ctx) {
   const keys = Object.prototype.hasOwnProperty.call(WRITE_PATH_ARGS, toolName) ? WRITE_PATH_ARGS[toolName] : null;
   if (!keys || !args || typeof args !== 'object') return null;
@@ -26920,6 +26944,66 @@ async function preflightWriteBoundary(toolName, args, ctx) {
     if (!g.ok) return { ok: false, error: g.error, code: g.code, path: p };
   }
   return null;
+}
+// 这个位置(已解到真实路径)是不是在线程自己的工作文件夹外面。只看这条线程的文件夹:设置里列着的别的工作区照样算外面 ——
+// 出厂清单就是整个用户目录,选过的每个文件夹也都会记进去。两处虽在文件夹里面,也算外面:
+//   应用自己的文件夹(除非线程本来就在那里面干活);线程的文件夹是用户目录(或它的上级)时,AppData 与用户目录下以点开头的那些。
+async function outsideThreadFolder(absPath, folder) {
+  if (!folder) return true;
+  const cwd = normalizeGuardPath(await realpathForContainment(path.resolve(String(folder))));
+  if (!pathWithinRoot(absPath, cwd)) return true;
+  const own = [dataRoot(), _dataRootReal, ...dataRootAliases()].filter(Boolean);
+  if (pathWithinAnyRoot(absPath, own) && !pathWithinAnyRoot(cwd, own)) return true;
+  return [...userHomeFolders()].some(home => pathWithinRoot(home, cwd) && pathWithinRoot(absPath, home)
+    && /^(?:\.|appdata$)/.test(normalizeAutoexecPath(path.relative(home, absPath)).split('/')[0]));
+}
+// 自带的写文件工具:这一次有没有写到线程的文件夹外面。写得到(guardFileToolPath 放行)不等于上一次的点头算数。
+const ASK_PATH_ARGS = Object.freeze({ ...WRITE_PATH_ARGS, archive_zip: ['dest'], archive_unzip: ['destDir'], http_download: ['dest'] });
+async function nativeWriteAlwaysAsks(toolName, args, ctx) {
+  const session = ctx && ctx.session || null;
+  for (const target of writePathTargets(toolName, args, ASK_PATH_ARGS)) {
+    if (typeof target !== 'string' || !target.trim()) continue;
+    try {
+      const p = await WriteBoundaryHooks.resolvePath(target, ctx);
+      if (await remoteUncDenialResolved([target, p], session, ctx && ctx.config)) return true;   // 先于任何 I/O,同 guardFileToolPath
+      if (await outsideThreadFolder(normalizeGuardPath(await realpathForContainment(p)), ctx && ctx.workingDir || session && session.cwd)) return true;
+    } catch { return true; }
+  }
+  return false;
+}
+// 命令行引擎(Claude Code / Kimi Code)自己写文件,问权限时报的是一个工具名加路径。这里看清这一次写到哪儿:
+//   { refusal }         自动执行 / 系统 / 应用内部的位置 —— 与原生 file_write 同一道地板;
+//   { alwaysAsk: true } 线程的工作文件夹外面(outsideThreadFolder),或者看不出写到哪儿 —— 每一次都由人来答,「这条线程里不再问我」不算数;
+//                       线程自己项目里的 git 钩子 / IDE 任务 / CI 配置也是这样,另带 runs: true(智能自动也不替人放行);
+//   {}                  工作文件夹里。
+// 判的是「在不在工作文件夹里」本身,所以不吃宽写档,也不吃「允许工作区外读写」。带了几个路径字段就都看:引擎认哪一个这里说不准。
+const CLI_WRITE_TOOLS = Object.freeze(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
+// Git Bash 的写法 /c/Users/… 就是 C:\Users\…。Node 会把它当成当前盘上名叫 c 的文件夹。
+function gitBashPathToWindows(value) {
+  return process.platform === 'win32' && /^\/[A-Za-z](?:\/|$)/.test(value) ? value[1].toUpperCase() + ':' + value.slice(2).replaceAll('/', '\\') : value;
+}
+async function cliWriteTarget(input, ctx, tool) {
+  const targets = ['file_path', 'notebook_path', 'path', 'filePath'].map(key => input && input[key]).filter(value => typeof value === 'string' && value.trim()).map(value => gitBashPathToWindows(value.trim()));
+  let alwaysAsk = !targets.length, runs = false;
+  const session = ctx && ctx.session || null;
+  for (const target of targets) {
+    if (!path.isAbsolute(target)) { alwaysAsk = true; continue; }
+    try {
+      const g = await guardFileToolPath(target, { session, config: { ...(ctx && ctx.config), allowOutsideWorkspace: false }, effectivePermissionMode: 'default' }, { tool, write: true });
+      if (!g.ok && (g.error === OUTSIDE_WORKSPACE_WRITE_ERROR || g.error === UNC_DENIED_ERROR)) { alwaysAsk = true; continue; }
+      if (!g.ok && g.code !== 'autoexec-denied') return { refusal: g };
+      const real = g.ok ? g.absPath : normalizeGuardPath(await realpathForContainment(target));
+      const outside = await outsideThreadFolder(real, session && session.cwd);
+      if (!g.ok) {
+        const floor = p => isAutoLoadedLaunchConfigPath(p) || userHomePersistenceHit(p) || isOsCriticalPath(p)
+          || AUTOEXEC_DENYLIST.some(re => !PROJECT_RUN_FILES.includes(re) && re.test(normalizeAutoexecPath(p)));
+        if (outside || floor(real) || floor(normalizeGuardPath(path.resolve(target)))) return { refusal: g };
+        runs = true;
+      }
+      if (outside || runs) alwaysAsk = true;
+    } catch { alwaysAsk = true; }
+  }
+  return alwaysAsk ? { alwaysAsk: true, ...(runs ? { runs: true } : {}) } : {};
 }
 // 安全修复(审计 A②):桥接(ACC 等)的【读文件内容】族工具走与原生 file_read 同一道读边界。
 // 修前 read_file / list_directory / file_info / ocr_image 在 read 档(任何权限模式都零弹窗放行),却从不经
@@ -53025,13 +53109,15 @@ async function handleKimiAcpPermissionRequest(params, context) {
       : null;
     let acceptEditsAuto = Boolean(acceptEditsCandidate && acceptEditsCandidate.ok === true);
     const autoEditRequested = acceptEditsAuto;
+    // 写到工作文件夹外面的(或看不出写到哪儿的),每一次都由人来答;不许写的位置仍由写文件那一步拒。计划文件是 Kimi 自己的,照旧。
+    const alwaysAsk = tier === 'edit' && !await resolveKimiAcpPlanFilePath(input.path, context) && Object.keys(await cliWriteTarget({ path: input.path }, context, 'kimi_acp_ask')).length > 0;
     // Native ACP still expects a permission outcome even though Ruyi's acceptEdits policy has already
     // authorized this exact Write/Edit operation. Return allow_once only; never manufacture a session
     // grant, and leave question/plan/exec/unknown requests on the normal interactive path.
     let decision = acceptEditsAuto
       ? { behavior: 'allow', scope: 'once', kimiAutoEdit: true }
       : await requestNativePermission(
-        context.session.id, title, input, context.onEvent, permissionWaitMs(context.session.id, context.config, context.session), tier, undefined, { reg: context.reg, owner: context.reg?.executionOwner, signal: context.requestSignal }   // 128f-⑪
+        context.session.id, title, input, context.onEvent, permissionWaitMs(context.session.id, context.config, context.session), tier, undefined, { alwaysAsk, reg: context.reg, owner: context.reg?.executionOwner, signal: context.requestSignal }   // 128f-⑪
       );
     // A native agent that omits allow_once cannot be safely auto-approved: selecting allow_always would
     // widen the scope beyond Ruyi's acceptEdits policy. Fall back to the ordinary UI permission request.
@@ -53040,7 +53126,7 @@ async function handleKimiAcpPermissionRequest(params, context) {
     if (autoEditFallback) {
       acceptEditsAuto = false;
       decision = await requestNativePermission(
-        context.session.id, title, input, context.onEvent, permissionWaitMs(context.session.id, context.config, context.session), tier, undefined, { reg: context.reg, owner: context.reg?.executionOwner, signal: context.requestSignal }   // 128f-⑪
+        context.session.id, title, input, context.onEvent, permissionWaitMs(context.session.id, context.config, context.session), tier, undefined, { alwaysAsk, reg: context.reg, owner: context.reg?.executionOwner, signal: context.requestSignal }   // 128f-⑪
       );
     }
     if (!decision || decision.behavior !== 'allow') {
@@ -53052,7 +53138,7 @@ async function handleKimiAcpPermissionRequest(params, context) {
     }
     // "This thread" for a web tool stays with Ruyi. Kimi would never ask again after allow_always, also not for an address that carries data.
     const webTool = String(toolCall.kind || '').toLowerCase() === 'fetch' || /^(fetchurl|web_?fetch|web_?search)$/i.test(title.replace(/^.+?__/, ''));
-    const explicitSession = decision.scope === 'session' && !webTool && (!autoEditRequested || autoEditFallback);
+    const explicitSession = decision.scope === 'session' && !webTool && !alwaysAsk && (!autoEditRequested || autoEditFallback);
     const wantedKind = autoEditRequested ? 'allow_once' : (explicitSession ? 'allow_always' : 'allow_once');
     // Exact scope matching is fail-closed for a once decision: never turn a user's one-shot approval into
     // an ACP allow_always merely because that is the only advertised option. A requested session scope may
@@ -53184,9 +53270,7 @@ function kimiAcpEffectiveCwd(rawCwd, context) {
     || process.cwd();
   let value = String(rawCwd || '').trim() || String(base || '').trim();
   if (!value) return '';
-  if (process.platform === 'win32' && /^\/[A-Za-z](?:\/|$)/.test(value)) {
-    value = value[1].toUpperCase() + ':' + value.slice(2).replaceAll('/', '\\');
-  }
+  value = gitBashPathToWindows(value);
   if (!path.isAbsolute(value)) value = path.resolve(base, value);
   return path.isAbsolute(value) ? path.resolve(value) : '';
 }
@@ -53410,9 +53494,10 @@ async function ensureKimiAcpOperationPermission(context, kind, input) {
   if (consumeKimiAcpApproval(context, kind === 'write' ? 'write' : 'terminal', input)) return;
   const visibleInput = input && typeof input === 'object' && !Array.isArray(input) ? { ...input } : input;
   if (visibleInput && typeof visibleInput === 'object') delete visibleInput.__kimiAcpNativeBashWrapper;
+  const alwaysAsk = kind !== 'terminal' && Object.keys(await cliWriteTarget({ path: input.path }, context, 'kimi_acp_ask')).length > 0;
   const decision = await requestNativePermission(
     context.session.id, kind === 'terminal' ? 'Bash' : 'Write', visibleInput,
-    context.onEvent, permissionWaitMs(context.session.id, context.config, context.session), kind === 'terminal' ? 'exec' : 'edit', undefined, { reg: context.reg, owner: context.reg?.executionOwner, signal: context.requestSignal }   // 128f-⑪
+    context.onEvent, permissionWaitMs(context.session.id, context.config, context.session), kind === 'terminal' ? 'exec' : 'edit', undefined, { alwaysAsk, reg: context.reg, owner: context.reg?.executionOwner, signal: context.requestSignal }   // 128f-⑪
   );
   if (!decision || decision.behavior !== 'allow') throw kimiAcpRequestError(-32000, 'Operation denied by user');
   if (decision.scope === 'session') {
@@ -74171,7 +74256,7 @@ function permissionExemptCategories(name, tier, input) {
 function permissionOwnFolder(bridge) {
   return !!bridge && bridge.bundled === true && TOOLBOX_TOOL_TIERS['bundled/' + bridge.toolbox]?.get(bridge.toolName) === 'edit';
 }
-// 弹窗要的、按这一次调用现算的事实(不落盘)。待决列表用问的那一刻记在内存登记簿上的 ownFolder 与 carriesData。
+// 弹窗要的、按这一次调用现算的事实(不落盘)。待决列表用问的那一刻记在内存登记簿上的 ownFolder、carriesData 与 alwaysAsk。
 // carriesData:这一次的网址 / 查询带着大段数据。这一问不能用「这条线程里都允许」短路 —— 点过一次,之后每一条带数据的请求就都不问了
 // (落盘的规则同理,见 09 主 gate 的 webPayloadReason)。
 function permissionCardFacts(name, tier, input, bridge) {
@@ -74198,11 +74283,12 @@ RUYI_EVENTS.subscribe((name, payload) => { if (name === 'session.permission_mode
 function requestNativePermission(sessionId, toolName, input, onEvent, timeoutMs, tier, pause, origin = {}) {
   const canUndo = !!origin && origin.canUndo === true;
   const stillAsks = origin && origin.stillAsks, bridge = origin && origin.bridge;   // bridge:这次调用真要走的那条桥接路由(没有 = 不是桥接工具)
+  const alwaysAsk = !!origin && origin.alwaysAsk === true;   // 写到工作文件夹外面(03 cliWriteTarget):每一次都由人来答
   origin = captureInterventionConsumer(sessionId, origin);
   const owner = origin.owner;
   if (owner && owner.authority) assertSessionExecutionOwner(sessionId, owner);
   return new Promise(resolve => {
-    const requestId = makeId('perm'), facts = permissionCardFacts(toolName, tier, input, bridge);
+    const requestId = makeId('perm'), facts = { ...permissionCardFacts(toolName, tier, input, bridge), ...(alwaysAsk ? { alwaysAsk: true } : {}) };
     onEvent({ type: 'permission_request', requestId, toolName, input, displayTarget: permissionDisplayTarget(toolName, input), tier: tier || 'exec', revertible: canUndo, ...facts });
     registerIntervention(sessionId, 'permission', requestId, {
       toolName: String(toolName || ''), tier: tier || 'exec', revertible: canUndo,
@@ -74225,7 +74311,7 @@ function requestNativePermission(sessionId, toolName, input, onEvent, timeoutMs,
     // 128f-⑪:调用方传进来的 timeoutMs 已经是 permissionWaitMs 的结果(09／05b);定时那一格在这里再认一次是双保险。
     const baseMs = schedulerAskWaitOverrideMs(sessionId) || promptWaitMs(timeoutMs);   // 0 = 不限时(04 promptWaitMs)
     // deadlineAt:13q 的 steward.deferred 要告诉用户「还等你多久」(存档暂停那一支延长后另算,见下)。
-    const entry = { resolve: settle, sessionId, timer: null, deadlineAt: Date.now() + baseMs, stillAsks, ownFolder: facts.ownFolder === true, carriesData: facts.carriesData === true,
+    const entry = { resolve: settle, sessionId, timer: null, deadlineAt: Date.now() + baseMs, stillAsks, ownFolder: facts.ownFolder === true, carriesData: facts.carriesData === true, alwaysAsk,
       revalidateAuthority: owner && owner.authority ? () => revalidateSessionExecutionPermission(sessionId, owner) : null,
       assertAuthority: owner && owner.authority ? () => assertSessionExecutionOwner(sessionId, owner) : null };
     registerInterventionConsumer(entry, sessionId, { ...origin, input });
@@ -77087,7 +77173,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
               if (boundary) throw new Error('delegation permission denied: ' + String(boundary.error?.message || boundary.error || 'write boundary'));
               let decision;
               if (typeof onPermissionWait === 'function') onPermissionWait(true);
-              try { decision = await requestDelegationPermission(parentSession, config, tc.name, args, ntier, evt => onEvent({ ...evt, subagentId }), ctrl && ctrl.signal, { canUndo: await toolCallCanUndo(tc.name, args, { session: parentSession, config, workingDir }), bridge: resolveBridge(bridgedRoute, unwrapToolInvokeCall({ name: tc.name, input: args }).name), stillAsks: () => {
+              try { decision = await requestDelegationPermission(parentSession, config, tc.name, args, ntier, evt => onEvent({ ...evt, subagentId }), ctrl && ctrl.signal, { alwaysAsk: !bridge && await nativeWriteAlwaysAsks(tc.name, args, { session: parentSession, config, workingDir }), canUndo: await toolCallCanUndo(tc.name, args, { session: parentSession, config, workingDir }), bridge: resolveBridge(bridgedRoute, unwrapToolInvokeCall({ name: tc.name, input: args }).name), stillAsks: () => {
                 const now = currentParentMode();
                 return nativeToolGate(now === 'plan' ? 'plan' : (clampAgentRoleToParent(role, tier, now).permissionMode || now), ntier, tc.name, args, routeOf) !== 'allow';
               } }); }
@@ -84189,7 +84275,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
                 // 存档暂停开始:置 reg.pausePending 令 idle 看门狗豁免(否则 TTL 内先杀回合)。onPause 闭包持 reg(runOpenAiTurn 作用域)。
                 onPause: rid => { reg.pausePending = true; try { logEvent({ kind: 'permission_paused', sessionId: session.id, tool: tc.name, tier, requestId: rid }); } catch { /* ignore */ } saveSession(session, turnSaveOpts).catch(() => {}); },
               } : null;
-              const decision = await requestNativePermission(session.id, tc.name, args, onEvent, permissionWaitMs(session.id, config, session), tier, pauseOpts, { reg, owner: executionOwner, signal: ctrl?.signal, canUndo: await toolCallCanUndo(tc.name, args, { session, config, workingDir }), bridge: resolveBridge(bridgedRoute, unwrapToolInvokeCall({ name: tc.name, input: args }).name),
+              const decision = await requestNativePermission(session.id, tc.name, args, onEvent, permissionWaitMs(session.id, config, session), tier, pauseOpts, { alwaysAsk: !bridge && await nativeWriteAlwaysAsks(tc.name, args, { session, config, workingDir }), reg, owner: executionOwner, signal: ctrl?.signal, canUndo: await toolCallCanUndo(tc.name, args, { session, config, workingDir }), bridge: resolveBridge(bridgedRoute, unwrapToolInvokeCall({ name: tc.name, input: args }).name),
                 stillAsks: () => gateWithLiveMode(tier, tc.name, args) !== 'allow' });   // 128f-⑪
               reg.pausePending = false; // 决定/TTL-deny/clearPending 任一使 await 返回 → 解除暂停豁免;并把看门狗时钟重置(暂停不算空闲)
               reg.lastEventAt = Date.now();
@@ -90151,7 +90237,8 @@ async function runSessionTurn(input) {
       return runSessionTurn(body);
     }
   }
-  const session = loadedSession || await createSession({ title: body.title, cwd: body.cwd });
+  // 文件只是被别的程序占着的线程也不许走到新建:新的一条不认识前面的对话,还换成了缺省的服务和权限。这时还没开流,话留在输入框里。
+  const session = loadedSession || await refuseHeldSession(body.sessionId) || await createSession({ title: body.title, cwd: body.cwd });
   if (typeof cliPathsProvisionalActive === 'function' && cliPathsProvisionalActive()) {
     // 与下面真正分派引擎的判据同一个(configForSessionEngineRoute + activeOpenAiProvider,路由覆盖同口径)。
     const route = body.engineRoute ? normalizeSessionEngineRoute(body.engineRoute) : null;
@@ -108200,8 +108287,9 @@ function openPathTargetDir(target, session) {
 // route-inventory 不动;两个字段都是进程内常量派生,不读盘、不做任何探测。
 const LAST_START_ERROR_FILE = 'last-start-error.json';
 // 端口自动改用的搜索宽度:原端口 +1 .. +9。够覆盖「本机同时开了几个自建服务」的现实场景,
-// 又不会在真的全被占满时无限试下去(九个都不行时报错并留下 last-start-error.json)。
+// 又不会在真的全被占满时无限试下去(之后只再试几个固定端口和一个系统端口,见 listenOnNextFreePort)。
 const PORT_FALLBACK_SPAN = 9;
+const PORT_FALLBACK_FAR = Object.freeze([18765, 28765, 38765]);
 // 只认这三类:端口拿不到 / 数据目录写不进 / 其它启动异常。文件里出现别的 kind 一律当作损坏丢弃。
 const START_ERROR_KINDS = Object.freeze(['port-unavailable', 'data-dir-unwritable', 'startup-failed']);
 const START_NOTICE = { lastError: null, portFallback: null };
@@ -109817,16 +109905,18 @@ function listenOnce(server, port, host) {
   });
 }
 
-// 118c: 原端口拿不到时,顺序试 port+1 .. port+PORT_FALLBACK_SPAN,第一个能监听的就用它,并把
+// 118c: 原端口拿不到时,顺序试 port+1 .. port+PORT_FALLBACK_SPAN,再试 PORT_FALLBACK_FAR,最后让系统挑(端口 0);
+// Windows 一次保留一百个端口,后面九个往往在同一段里。远处那几个是固定的,几次启动之间地址不变(页面存在浏览器里的
+// 模板和没发出的话按地址分开)。第一个能监听的就用它,并把
 // 「原端口 -> 实际端口」登记进 START_NOTICE 让前端顶部条说清楚(「已改用 8766(原 8765 被占用)」)。
 // 全部不可用才抛错,错误带上 ruyiStartErrorKind 供 startServer 写 last-start-error.json。
 // 返回值是【实际】端口:runtime.json、控制台 URL、--open 一律用它,不存在「文件写 8765 实际在 8766」的分裂。
 async function listenOnNextFreePort(server, port, host, why) {
-  for (let step = 1; step <= PORT_FALLBACK_SPAN; step++) {
-    const candidate = port + step;
-    if (candidate > 65535) break;
+  const near = Array.from({ length: PORT_FALLBACK_SPAN }, (_, i) => port + 1 + i).filter(next => next <= 65535);
+  for (let candidate of [...near, ...PORT_FALLBACK_FAR, 0]) {
     try {
       await listenOnce(server, candidate, host);
+      candidate = server.address().port;
       START_NOTICE.portFallback = { requested: port, actual: candidate };
       console.log(`[port] :${port} unavailable (${why}) -- listening on :${candidate} instead.`);
       return candidate;
@@ -109834,22 +109924,23 @@ async function listenOnNextFreePort(server, port, host, why) {
       if (e.code !== 'EADDRINUSE' && e.code !== 'EACCES') throw e;
     }
   }
-  const error = new Error(`${why} 随后自动改用的 ${port + 1}-${port + PORT_FALLBACK_SPAN} 端口也全部不可用。`);
+  const error = new Error(`${why} 随后自动改用的 ${port + 1}-${port + PORT_FALLBACK_SPAN} 等端口也全部不可用。`);
   error.ruyiStartErrorKind = 'port-unavailable';
   throw error;
 }
 
-// Listen; on EADDRINUSE never kill the holder -- hand over to listenOnNextFreePort (118c).
+// Listen; on a port that cannot be had never kill the holder -- hand over to listenOnNextFreePort (118c).
 // 3.1 精简:修前的「接管陈旧实例」链(freeStalePort / pidsOnPort / killPid …)自 62 号所有权闸起已无调用点,整段删除。
 async function listenWithFallback(server, port, host, config) {
   const attempt = () => listenOnce(server, port, host);
   try { await attempt(); return port; }
   catch (e) {
-    if (e.code !== 'EADDRINUSE') throw e;
+    // EACCES:Windows 保留了这个端口,或一个服务在全部地址上独占着它。和「被占用」一样,换一个端口。
+    if (e.code !== 'EADDRINUSE' && e.code !== 'EACCES') throw e;
     // 62: ownership is decided before recovery by the data-directory IPC gate.
     // A listening process is never made "stale" by a runtime.json record; do not kill it.
     return await listenOnNextFreePort(server, port, host,
-      `端口 ${port} 已被占用，没有结束占用它的进程。`);
+      `端口 ${port} 已被占用或被系统保留，没有结束任何进程。`);
   }
 }
 
@@ -114137,7 +114228,7 @@ function pendingInterventionItem(slice, iv) {
     toolName: iv.toolName || '', tier: iv.tier || '', revertible: iv.revertible === true,
     runId: iv.runId || '', proposedBy: iv.proposedBy || '', task: iv.task || '',
     displayTarget: iv.type === 'permission' ? permissionDisplayTarget(iv.toolName, iv.input) : undefined,
-    ...(iv.type === 'permission' ? { ...permissionExemptCategories(iv.toolName, iv.tier, iv.input), ...(pendingPermissions.get(String(iv.id))?.ownFolder === true ? { ownFolder: true } : {}), ...(pendingPermissions.get(String(iv.id))?.carriesData === true ? { carriesData: true } : {}) } : {}),
+    ...(iv.type === 'permission' ? { ...permissionExemptCategories(iv.toolName, iv.tier, iv.input), ...(pendingPermissions.get(String(iv.id))?.ownFolder === true ? { ownFolder: true } : {}), ...(pendingPermissions.get(String(iv.id))?.carriesData === true ? { carriesData: true } : {}), ...(pendingPermissions.get(String(iv.id))?.alwaysAsk === true ? { alwaysAsk: true } : {}) } : {}),
     input: iv.type === 'permission' && iv.input && typeof iv.input === 'object' && !Array.isArray(iv.input) ? iv.input : undefined,
     questionSummary: iv.type === 'question' ? String(iv.questionSummary || '') : '',
     questions: iv.type === 'question' && Array.isArray(iv.questions) ? iv.questions : [],
@@ -123338,6 +123429,12 @@ async function ensureStewardSession(config) {
     if (dirty) await saveSession(existing).catch(() => {});
     return { ok: true, session: existing, route: resolved.route };
   }
+  // 读不到不等于没有:头还在盘上就是这一刻读不了(被占着)。这时建一条新的,会用空的正文盖掉和管家说过的所有话。
+  // 头已经收到一边、正文读不懂:重新开始之前把它们原样留一份。
+  try {
+    await refuseHeldSession(STEWARD_SESSION_ID);
+    for (const file of Object.values(sessionBodyPaths(STEWARD_SESSION_ID))) if (await fsp.stat(file).then(stat => stat.size > 0, error => error.code !== 'ENOENT')) await keepDamagedCopy(file);
+  } catch (failure) { return { ok: false, error: failure.code, message: failure.message, params: failure.apiParams }; }
   const now = nowIso();
   const session = {
     id: STEWARD_SESSION_ID,
@@ -126222,7 +126319,7 @@ async function stewardRunClaimedTurn(trigger, opts, config, entry, controller, o
   const ensured = await ensureStewardSession(config);
   if (!ensured.ok) {
     if (trigger === 'inbox') stewardRequeueFailedInboxBatch(events, 'engine_unavailable');
-    return stewardFail(ensured.error, ensured.message || 'steward engine is unsupported', { engine: ensured.engine });
+    return stewardFail(ensured.error, ensured.message || 'steward engine is unsupported', { engine: ensured.engine, params: ensured.params });
   }
   const session = ensured.session;
   // 116-2b:自理动作【先于模型】跑。它是确定性处置(见 stewardSelfServeInbox 的头注),结果作为
@@ -127356,7 +127453,11 @@ async function stewardRunActOnce(act, config) {
   const hookKey = STEWARD_ACTION_HOOKS[tool];
   if (!hookKey) return stewardFail('not_allowed', `${stewardSanitizeText(tool)} 不能作为 act 执行`);
   const ensured = await ensureStewardSession(config);
-  if (!ensured.ok) return stewardFail(ensured.error, ensured.message || 'steward engine is unsupported');
+  if (!ensured.ok) {
+    const refused = stewardFail(ensured.error, ensured.message || 'steward engine is unsupported', { params: ensured.params });
+    // 管家的会话这一刻读不了:肯定什么都没做,按「没办成」回,按钮留着可以再按(回成 HTTP 错误,页面只会说「不知道做没做」)。
+    return isStorageFailure({ code: ensured.error }) ? { ok: true, kind: 'tool', tool, executed: false, result: refused } : refused;
+  }
   const args = (raw.args && typeof raw.args === 'object' && !Array.isArray(raw.args)) ? raw.args : {};
   // 这枚按钮是哪一回合提的:那一回合读过网页、文件的话,标记跟着这次动作走。只认会话里存着的那份,不信界面传回来的。
   const actTaint = [...new Set((ensured.session.messages || []).filter(m => m?.steward?.taintedBy && (m.steward.acts || []).some(one => one?.tool === tool && configValueEquals(one.args || {}, args))).flatMap(m => m.steward.taintedBy))];
@@ -127719,7 +127820,7 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
         // 了 fetch、直接喂带 createdAt 的回执，够不着这一帧。缺省不写，与上面两个同口径。
         ...(reply.createdAt ? { createdAt: String(reply.createdAt) } : {}),
         circuit: reply.circuit || null,
-        ...(reply.ok === false && reply.error ? { error: reply.error, message: reply.message || '', ...(reply.errorClass ? { errorClass: reply.errorClass } : {}) } : {}),
+        ...(reply.ok === false && reply.error ? { error: reply.error, message: reply.message || '', ...(reply.params ? { params: reply.params } : {}), ...(reply.errorClass ? { errorClass: reply.errorClass } : {}) } : {}),
       });
     } finally {
       try {
@@ -127872,6 +127973,7 @@ ThreadHooks.say = async function sayToThread(req, res, preset) {
   const message = typeof body.message === 'string' ? body.message : '', attachments = Array.isArray(body.attachments) ? body.attachments : [];
   if (!message.trim() && !attachments.length) return send(res, apiFailure('request.field_required', { field: 'message' }, 'message or attachments is required', 400));
   const head = await stewardReadSessionHead(sid);
+  if (!head && body.whenIdle !== 'stream') await refuseHeldSession(sid);   // held by another program is not "gone"
   if (stewardRawKind(head) === 'steward') return send(res, apiFailure('steward.forbidden', {}, 'the steward has its own entry', 403));
   // A thread whose file is gone is made anew by the stream (a damaged one was put aside, the person talks on), unless it
   // was deleted (10). Nobody waits for that in the other two forms.
@@ -143350,6 +143452,13 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
         }
       }
     }
+    // Claude Code 自己的写文件工具:不许写的位置当场拒,工作文件夹外面的每一次都由人来答(03 cliWriteTarget)。
+    const writeTarget = CLI_WRITE_TOOLS.includes(String(body.toolName || '')) ? await cliWriteTarget(body.input, { session: reg.session, config }, 'cli_write') : {};
+    ownerCheck();
+    if (writeTarget.refusal) {
+      logEvent({ kind: 'permission_bridge_path_deny', sessionId, tool: String(body.toolName), code: writeTarget.refusal.code || '' });
+      return (json({ behavior: 'deny', message: writeTarget.refusal.error, requestId }));
+    }
     // v0.8-S4b: mirror the native path — carry tier + revertible so the popup renders the badge + the
     // revertibility line for CLI-bridge permission prompts too. The CLI reports its own tool names (Edit/
     // Write/Bash/…, mcp__<server>__write_file) and runs them itself: nothing here stores the former content before the
@@ -143366,7 +143475,7 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
     const bridgeGate = nativeToolGate(bridgeMode, bridgeTier, String(body.toolName || ''), body.input || {});
     // auto 档的低风险动作在原生引擎里已经不弹窗了,CLI 桥必须同口径 —— 否则同一个「全自动」在两个引擎
     // 下行为不一致。只对 auto 档短路(其余档位一行不变:read/bypass 的既有落点仍走下面那条路)。
-    if (bridgeMode === 'auto' && bridgeGate === 'allow') {
+    if (bridgeMode === 'auto' && bridgeGate === 'allow' && !writeTarget.runs) {
       return (json({ behavior: 'allow', updatedInput: body.input || {} }));
     }
     // 对抗轮 P3(天花板对称):与 native 主 gate 对齐 —— 仅当工作台自身权限模式对该档判定为 'ask' 时才允许授权书降级。
@@ -143378,7 +143487,8 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
       // 裸 {behavior:'allow'} 会被 CLI 判 invalid_union 拒掉 → 回显原始输入。
       if (grantHit) return (json({ behavior: 'allow', updatedInput: body.input || {} }));
     }
-    ownerCheck(); reg.onEvent({ type: 'permission_request', requestId, toolName: body.toolName, input: body.input, tier: bridgeTier, revertible: false, ...permissionExemptCategories(body.toolName, bridgeTier, body.input) });
+    const facts = { ...permissionCardFacts(body.toolName, bridgeTier, body.input), ...(writeTarget.alwaysAsk ? { alwaysAsk: true } : {}) };   // 为什么问(含「带着大段数据往外发」):与原生引擎同一份事实
+    ownerCheck(); reg.onEvent({ type: 'permission_request', requestId, toolName: body.toolName, input: body.input, tier: bridgeTier, revertible: false, ...facts });
     registerIntervention(sessionId, 'permission', requestId, {
       toolName: String(body.toolName || ''), tier: bridgeTier, revertible: false,
       input: body.input && typeof body.input === 'object' && !Array.isArray(body.input) ? body.input : {},
@@ -143391,7 +143501,7 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
     const decision = await new Promise(resolve => {
       // 128f-⑪:「等多久」问 04 的 permissionWaitMs(修前这一支只认 config,定时线程上的 CLI 引擎也是 120 s)。
       const baseMs = permissionWaitMs(sessionId, config, reg && reg.session);
-      const entry = { resolve, sessionId, timer: null, deadlineAt: Date.now() + baseMs };
+      const entry = { resolve, sessionId, timer: null, deadlineAt: Date.now() + baseMs, carriesData: facts.carriesData === true, alwaysAsk: facts.alwaysAsk === true };
       registerInterventionConsumer(entry, sessionId, { reg, owner: reg.executionOwner, assert: ownerCheck, isClosed, input: body.input, inputOf: () => body.input });
       const clearExpiredOwner = () => {
         if (ownerAlive()) return false;
