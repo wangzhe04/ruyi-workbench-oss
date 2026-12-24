@@ -104372,7 +104372,8 @@ async function toolCall(name, args = {}, ctx = null) {
       if (tracker?.readFile) tracker.readFile(await realpathForContainment(result.path), version, result.code === 'not_found', complete);
       rememberNativeRead(reader, asked, stamp, complete || result.code === 'not_found');
       if (pastCommand) pastCommand(complete || result.code === 'not_found');
-    }
+    // 读不出正文的文件(压缩包等):写入被拒之后照提示读过一次就算,不然永远写不了。只是被占用、没权限(errno)的不算,正文还没见过。
+    } else if (asked && !result?.errno && nativeReadStampOf(reader, asked) === 'refused') rememberNativeRead(reader, asked, stamp, true);
     return result;
   };
   try {
@@ -143062,7 +143063,8 @@ const McpConsumers = (() => {
         if (!toolAdvertised(params.name, config, session)) deny('permission_required');
         const scope = PrivacyGateway.active()?.scopeId || 'consumer-off-' + connection.id;
         const context = { sessionId: session?.id || scope, session: session || { id: scope, cwd: row.workspace },
-          ...(session ? { turnSeq: session.turnSeq } : {}), config, workingDir: row.workspace, signal: controller.signal };
+          ...(session ? { turnSeq: session.turnSeq } : {}), config, workingDir: row.workspace, signal: controller.signal,
+          fileReader: null };   // its reads run in the connection scope, its writes in the audit thread: a write could never be renewed by a read
         const call = await PrivacyGateway.prepareExecution({ name: params.name, rawArgs: JSON.stringify(args) }, context);
         if (call.privacyError) deny('private_arguments_denied');
         const input = PrivacyGateway.executionArgs(call);

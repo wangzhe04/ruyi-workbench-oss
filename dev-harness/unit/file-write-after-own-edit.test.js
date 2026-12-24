@@ -47,6 +47,17 @@ test('a file longer than one page can be written again after it has been read an
   const kimi = { fileReader: null, mainTurn: false }; fine(await t.tool('file_write', { path: 'k.py', content: 'a = 2\n' }, kimi)); t.save('k.py', 'a = 2  # formatiert\n'); fine(await t.tool('file_write', { path: 'k.py', content: 'a = 3\n' }, kimi));
 });
 
+test('a file that file_read refuses, such as a ZIP, can be written again after the refusal has been followed; one that was only locked cannot', async () => {
+  const zip = text => Buffer.concat([Buffer.from([0x50, 0x4b, 3, 4, 20, 0, 0, 0]), Buffer.from(text)]), write = text => t.tool('file_write', { path: 'paket.zip', content: zip(text).toString('base64'), encoding: 'base64' });
+  const t = thread({}); fine(await write('eins')); fs.writeFileSync(t.at('paket.zip'), zip('vom Nutzer'));
+  for (let n = 0; n < 2; n++) assert.equal((await write('zwei')).code, 'workspace_file_changed'); assert.ok(fs.readFileSync(t.at('paket.zip')).equals(zip('vom Nutzer')));
+  const real = fs.promises.open; fs.promises.open = async (file, ...rest) => { if (String(file).endsWith('paket.zip')) throw Object.assign(Error('EBUSY'), { code: 'EBUSY' }); return real(file, ...rest); };
+  try { assert.equal((await t.tool('file_read', { path: 'paket.zip' })).code, 'locked'); } finally { fs.promises.open = real; }
+  assert.equal((await write('zwei')).code, 'workspace_file_changed');
+  assert.equal((await t.tool('file_read', { path: 'paket.zip' })).code, 'binary');
+  fine(await write('zwei')); assert.ok(fs.readFileSync(t.at('paket.zip')).equals(zip('zwei')));
+});
+
 // ---- deleting without a question is allowed because it can be undone
 
 test('a folder larger than all that can be kept for undoing is not deleted without a question, although each file is small; a smaller one comes back after another thread has written', async () => {

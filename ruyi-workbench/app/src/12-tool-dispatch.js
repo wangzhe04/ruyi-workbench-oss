@@ -4255,7 +4255,8 @@ async function toolCall(name, args = {}, ctx = null) {
       if (tracker?.readFile) tracker.readFile(await realpathForContainment(result.path), version, result.code === 'not_found', complete);
       rememberNativeRead(reader, asked, stamp, complete || result.code === 'not_found');
       if (pastCommand) pastCommand(complete || result.code === 'not_found');
-    }
+    // 读不出正文的文件(压缩包等):写入被拒之后照提示读过一次就算,不然永远写不了。只是被占用、没权限(errno)的不算,正文还没见过。
+    } else if (asked && !result?.errno && nativeReadStampOf(reader, asked) === 'refused') rememberNativeRead(reader, asked, stamp, true);
     return result;
   };
   try {
