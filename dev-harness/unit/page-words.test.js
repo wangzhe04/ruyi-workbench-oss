@@ -49,3 +49,10 @@ test('every text that sends somebody to a page of the settings names one that is
   }
   assert.match(zh['settings.models.row.asrFixHint'], /「语音识别」页/); assert.match(zh['settings.asr.noProvider'], /「模型服务商」页/);
 });
+
+test('a button that another text tells people to press has that name', () => {
+  for (const words of [zh, en]) {
+    assert.ok(words['settings.skills.playbooks.empty'].includes(words['playbook.create.action']), words['playbook.create.action']);
+    assert.equal(words['playbook.create.modalTitle'], words['playbook.create.action']);
+  }
+});
