@@ -729,6 +729,8 @@ test('⑯ 「查看改动」：行数是真的，没画出来的有几行也说�
   const short = await show('a\nb\nc', 'a\nB\nc');
   assert.deepEqual([short.note, short.rest], [t('changes.lineDelta', { added: 1, removed: 1 }), ['a', 'c']], '短的照旧');
   assert.deepEqual([crudeLineDiff('', 'a\n').addedTotal, crudeLineDiff('a\n', '').removedTotal, crudeLineDiff('', '').addedTotal], [1, 1, 0]);
+  assert.deepEqual([crudeLineDiff('', '\na\nb').addedTotal, crudeLineDiff('\na\nb', '').removedTotal], [3, 3], '开头那行是空行也算一行');
+  for (const one of [crudeLineDiff('', 'a'), crudeLineDiff('a\nb', '')]) assert.deepEqual([one.ctxBefore, one.ctxAfter], [[], []], '一边是空的：没有「没变的那几行」');
   delete globalThis.open;
   remove();
 });

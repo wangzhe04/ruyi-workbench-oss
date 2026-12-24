@@ -139,8 +139,10 @@ export function resolveArtifactGroups(groups, mentions, listings, cwd) {
 }
 
 export function crudeLineDiff(before, after) {
-  const left = String(before).split('\n');
-  const right = String(after).split('\n');
+  // 一个空文件是零行，不是一行空行：新建的文件没有删掉过什么，后面也没有「没变的那一行」。只有一边有字时，末尾那个换行不算一行。
+  const rows = (text, other) => (text === '' ? [] : (other === '' ? text.replace(/\n$/, '') : text).split('\n'));
+  const left = rows(String(before), String(after));
+  const right = rows(String(after), String(before));
   let start = 0;
   while (start < left.length && start < right.length && left[start] === right[start]) start++;
   let leftEnd = left.length;
@@ -151,10 +153,7 @@ export function crudeLineDiff(before, after) {
   }
   const context = 2;
   const cap = 400;
-  // 一个空文件是零行，不是一行空行：新建的文件没有删掉过什么。removedTotal／addedTotal 是截断之前的行数。
-  if (before === '') leftEnd = start;
-  if (after === '') rightEnd = start;
-  return {
+  return {   // removedTotal／addedTotal 是截断之前的行数
     ctxBefore: left.slice(Math.max(0, start - context), start),
     removed: left.slice(start, Math.min(leftEnd, start + cap)),
     added: right.slice(start, Math.min(rightEnd, start + cap)),
