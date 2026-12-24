@@ -27,3 +27,23 @@ for (const engine of ['claude', 'kimi']) test(engine + ': line breaks that are t
   const silent = await engines.run(engine, { script: {}, answer: ANSWER });
   assert.equal(stored(silent).content, ANSWER, 'nothing was said before the step');
 });
+
+// Claude Code prints an answer piece by piece while it is written. A helper that works at the same time prints its steps
+// in between; such a line names the call that the helper belongs to.
+const piece = text => ({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } } });
+const whole = text => ({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }] } });
+const step = (id, helperOf = null) => [
+  { type: 'assistant', parent_tool_use_id: helperOf, message: { role: 'assistant', content: [{ type: 'tool_use', id, name: 'Read', input: { file_path: 'a.txt' } }] } },
+  { type: 'user', parent_tool_use_id: helperOf, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'text' }] } }];
+
+test('claude: a step of a helper does not break a sentence that is being written', async () => {
+  const rows = [piece('现在我来总'), ...step('h1', 'task-1'), piece('结一'), ...step('h2', 'task-1'), piece('下。'), whole('现在我来总结一下。')];
+  const turn = await engines.run('claude', { script: { rows, file: false }, answer: ANSWER });
+  assert.ok(stored(turn).content.startsWith('现在我来总结一下。'), JSON.stringify(stored(turn).content.slice(0, 40)));
+});
+
+test('claude: an answer that comes piece by piece has its empty line after a step, also when it starts with a line break', async () => {
+  const rows = [piece('我先看'), piece('一下文件。'), whole(SAYS), ...step('r1'), piece('\n'), piece('## 结'), piece('论'), whole('\n## 结论'), ...step('r2'), piece('完'), piece('了。'), whole('完了。')];
+  const turn = await engines.run('claude', { script: { rows, file: false }, answer: '' });
+  assert.equal(stored(turn).content, SAYS + '\n\n## 结论\n\n完了。');
+});

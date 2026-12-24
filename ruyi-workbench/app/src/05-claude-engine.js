@@ -782,7 +782,8 @@ async function runClaudeTurn({
   // Per-MESSAGE delta dedup: partials for a message set these; the following whole `assistant`
   // message is then suppressed; flags reset after each whole message so a later whole-only message
   // (no partials) is NOT dropped.
-  let pendingDeltaText = false;
+  // midText: a streamed piece of the answer has begun and its whole message is still to come. A helper's step in between ends no piece.
+  let pendingDeltaText = false, midText = false;
   let pendingDeltaThinking = false;
   let usage = null;
   const nativeClaudeAgents = new Map();
@@ -951,7 +952,7 @@ async function runClaudeTurn({
       }
     } else if (ev.kind === 'text') {
       if (ev.partial) pendingDeltaText = true;
-      if (ev.partial || !pendingDeltaText) { assistantText += gapAfterTools(assistantText, ev.text, toolCalls.length) + ev.text; reg.questionContext = assistantText; onEvent({ type: 'assistant_delta', text: ev.text }); }
+      if (ev.partial || !pendingDeltaText) { assistantText += (midText ? '' : gapAfterTools(assistantText, ev.text, toolCalls.length)) + ev.text; midText ||= Boolean(ev.partial && ev.text.trim()); reg.questionContext = assistantText; onEvent({ type: 'assistant_delta', text: ev.text }); }
     } else if (ev.kind === 'thinking') {
       if (ev.partial) { pendingDeltaThinking = true; thinkingText += ev.text; onEvent({ type: 'thinking_delta', text: ev.text }); }
       else if (!pendingDeltaThinking) { thinkingText += ev.text; onEvent({ type: 'thinking_delta', text: ev.text }); }
@@ -1087,7 +1088,7 @@ async function runClaudeTurn({
     for (const ev of adapter.parseEvent(evt)) handleNormalized(ev);
     // Reset per-message delta dedup after each whole assistant message so a later whole-only
     // message isn't suppressed by an earlier message's partials.
-    if (evt.type === 'assistant' || evt.role === 'assistant') { pendingDeltaText = false; pendingDeltaThinking = false; }
+    if (evt.type === 'assistant' || evt.role === 'assistant') { pendingDeltaText = false; pendingDeltaThinking = false; midText &&= Boolean(evt.parent_tool_use_id); }
   };
 
   // 117q-B1(30 号文 §4.1):走 createNdjsonLineFeeder 而非逐块 toString——chunk 边界不保证落在字符边界上,
