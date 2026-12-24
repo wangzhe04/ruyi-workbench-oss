@@ -27,7 +27,7 @@ const DataFolders = ((io, p, cryptoApi) => {
     if (Object.hasOwn(TOP, top)) return include.includes(top) && Object.hasOwn(OPTIONAL, top) ? null : { reason: TOP[top], scope: rel.split('/')[0] };
     if (/^desktop\/ebwebview(?:\/|$)/.test(low)) return { reason: 'browser', scope: rel.split('/').slice(0, 2).join('/') };
     // Rebuilt at every start; it holds the access data of connected tools in plain text.
-    if (/^generated\/workbench\.mcp[^/]*\.json$/.test(low)) return { reason: 'runtime', scope: 'generated/workbench.mcp*.json' };
+    if (/^generated\/workbench\.(?:memory-)?mcp[^/]*\.json$/.test(low)) return { reason: 'runtime', scope: 'generated/workbench.mcp*.json' };
     // An entry on its way into the settings of the Claude program, keys included. It is there for a moment only.
     if (low === 'generated/claude-component-entry.json') return { reason: 'runtime', scope: rel };
     if (top !== 'uploads' && top !== 'skills' && STAGE.test(low) || /^\.write-probe-/.test(low)) return { reason: 'unfinished', scope: '*.tmp' };

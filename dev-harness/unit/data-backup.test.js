@@ -225,3 +225,8 @@ test('composed and decomposed letters are two files; keys that could not be save
   let other; const two = world(t, { idle: async () => { if (!other) { other = path.join(two.out, fs.readdirSync(two.out).find(name => name.endsWith('.partial')).replace(/\.\d+\.partial$/, '')); fs.writeFileSync(other, 'the other one'); } } });
   const mine = await two.run(); assert.notEqual(mine.file, other); assert.equal(fs.readFileSync(other, 'utf8'), 'the other one'); assert.equal((await Format.verify(mine.file)).index.files.size, mine.files); assert.equal(fs.readdirSync(two.out).length, 2);
 });
+
+test('the start files of the helpers stay out of a backup, also those that 3.1 left behind', () => {
+  for (const name of ['workbench.mcp.json', 'workbench.mcp.sess_1.json', 'workbench.memory-mcp.sub_1.json']) assert.equal(DataFolders.omitReason('generated/' + name)?.reason, 'runtime', name);
+  assert.equal(DataFolders.omitReason('generated/screenshot-1.png'), null);
+});

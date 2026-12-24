@@ -4195,6 +4195,7 @@ async function writeGeneratedMcpConfig(mode) {
 // 修前从不删除 —— 删会话只删会话本身,子代理节点那一份更是跑完就没人管,generated/ 里无界堆积带密钥的文件。
 // 删会话时 02 deleteSession 顺手删对应那份;这里再按年龄兜底:每次起引擎都会重写自己那份(mtime 刷新),
 // 超过 SESSION_MCP_CONFIG_MAX_AGE_MS 没被重写的就是没人再用的。每进程只扫一次,失败静默(旁路清理)。
+// workbench.memory-mcp.<id>.json 是 3.1(和还没转换的 3.2)在工作数据加密时给助手写的,中断后会留下,里面同样有外部 MCP 的 env;3.3 起没有人再写它。
 const SESSION_MCP_CONFIG_MAX_AGE_MS = 7 * 24 * 3600 * 1000;
 let sessionMcpConfigSweepDone = false;
 async function sweepStaleSessionMcpConfigs(nowMs = Date.now()) {
@@ -4203,8 +4204,8 @@ async function sweepStaleSessionMcpConfigs(nowMs = Date.now()) {
   let names = [];
   try { names = await fsp.readdir(paths.generated); } catch { return removed; }
   for (const name of names) {
-    // 只认 workbench.mcp.<id>.json;共享的 workbench.mcp.json 不在此列。
-    if (!/^workbench\.mcp\.[A-Za-z0-9_-]{1,64}\.json$/.test(name)) continue;
+    // 只认 workbench.mcp.<id>.json 与旧的 workbench.memory-mcp.<id>.json;共享的 workbench.mcp.json 不在此列。
+    if (!/^workbench\.(?:memory-)?mcp\.[A-Za-z0-9_-]{1,64}\.json$/.test(name)) continue;
     const file = path.join(paths.generated, name);
     try {
       const st = await fsp.stat(file);
