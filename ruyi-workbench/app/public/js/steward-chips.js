@@ -686,12 +686,13 @@ export function createQuickSwitchChips({
   // 只改本会话 —— 同屏两枚控件两种语义，33 号文 §0 记的就是这笔账。本波把默认收成【显式一项】：
   // 切模型永远只改这条线程（上面那个 patchSession，零 /api/config 请求），要改新任务的默认值
   // 得在菜单里点这一项。装配形状与 setEngineModel 的全局分支逐字同源（activeProvider ＋
-  // 按端点写 providers[].model 或 config.model），不另编第二套。
+  // 按端点写 providers[].model 或 config.model），不另编第二套。只送这一家的这一个字段（providerChange，06k）：
+  // 本页手里的整张清单可能是旧的，送回去会把别的窗口刚加的一家连同密钥抹掉。
   async function setAsNewDefault(route) {
     const pid = route.engine === 'openai' ? String(route.providerId || '') : '';
     const model = String(route.model || '');
     const patch = pid
-      ? { activeProvider: pid, providers: (config().providers || []).map(item => (item && item.id === pid ? { ...item, model } : item)) }
+      ? { activeProvider: pid, providerChange: { id: pid, fields: { model } } }
       : { activeProvider: '', model };
     try {
       const response = await api('/api/config', { method: 'POST', body: JSON.stringify(patch) });

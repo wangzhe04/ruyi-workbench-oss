@@ -71084,6 +71084,11 @@ async function applyConfigPatch(rawBody, options = {}) {
   delete body.confirm;
   // Only the authenticated HTTP route can convey this request-only intent via options.
   delete body.selectFirstChatProvider;
+  // providerChange = { id, fields }:「只改这一家的这几个字段」(推理强度、默认模型、删模型行、加语音模型)。页面原来为此把手里的整张
+  // providers 送回来,而那张表可能是旧的 —— 别的窗口刚加的一家会连同密钥一起没了;同一窗口接连改两下,后一下也会盖掉前一下。
+  // 现在清单在下面的写锁里取现值来拼。只认这五个字段(都不是密钥、不是地址),它是请求级信号,不落盘。
+  const change = body.providerChange && typeof body.providerChange === 'object' && !Array.isArray(body.providers) ? body.providerChange : null;
+  delete body.providerChange;
   if (['privacyModeV1', 'privacyTechnicalV1', 'privacyRulesV1', 'privacyRuleOverridesV1', 'privacyPolicyRecoveryRequiredV1', 'credentialEncryptionV1'].some(key => Object.hasOwn(body, key))) {
     throw Object.assign(new Error('Use the dedicated privacy settings endpoint.'), { code: 'privacy.dedicated_settings_required', statusCode: 409 });
   }
@@ -71112,6 +71117,13 @@ async function applyConfigPatch(rawBody, options = {}) {
       throw Object.assign(new Error('settings changed since this receipt; read the current values before changing them again'), { code: 'config.conflict', statusCode: 409 });
     }
     const merged = { ...current, ...body };
+    if (change) {
+      const list = Array.isArray(current.providers) ? current.providers : [], id = String(change.id || ''), given = Object(change.fields);
+      if (!list.some(p => p && p.id === id)) throw Object.assign(new Error('this provider is no longer in the settings; reload the page'), { code: 'config.conflict', statusCode: 409 });
+      const fields = Object.fromEntries(['model', 'models', 'hiddenModels', 'reasoningEffort', 'asrProtocol'].filter(key => Object.hasOwn(given, key)).map(key => [key, given[key]]));
+      // toolbox- 条目归自动发现所有,与下面整张保存同一条规矩:页面改不了它。
+      if (!id.startsWith('toolbox-')) merged.providers = list.map(p => (p && p.id === id ? { ...p, ...fields } : p));
+    }
     // F2 (安全·防掩码覆盖): if the payload carries providers[] or searchBackend, any apiKey still the mask
     // (`••••…`) means the UI round-tripped the masked value from GET /api/status — restore the real key
     // from the same-id provider (or on-disk searchBackend) before persisting, so a save never wipes the
