@@ -172,7 +172,7 @@ test('a turn that a newer one has overtaken writes nothing over it and announces
 // Another program (a backup, a scan, a sync) has the file of the conversation open. `ms` counts from the first time that Ruyi
 // runs into it; 0 = until release().
 const fsp = require('node:fs/promises');
-function held(id, ms, reads = false) {
+function held(id, ms, reads = false, meanwhile = null) {
   const real = {}, name = id + '.messages.ndjson';
   let since = 0, hits = 0;
   const release = () => { for (const [key, value] of Object.entries(real)) fsp[key] = value; };
@@ -182,7 +182,8 @@ function held(id, ms, reads = false) {
       if (path.basename(String(a[at])) !== name) return real[key].apply(this, a);
       since ||= Date.now();
       if (ms && Date.now() - since >= ms) return real[key].apply(this, a);
-      hits++; throw Object.assign(new Error(`EBUSY: resource busy or locked, ${key} '${a[at]}'`), { code: 'EBUSY' });
+      if (++hits === 2) meanwhile?.();
+      throw Object.assign(new Error(`EBUSY: resource busy or locked, ${key} '${a[at]}'`), { code: 'EBUSY' });
     };
   }
   return { release, hits: () => hits };
@@ -202,8 +203,38 @@ test('an answer is not lost because another program has the file open at the end
   }
 });
 
+test('what the page changes while the save waits for the file is not taken back', async () => {
+  let lock, saved = false;
+  // Between two tries only the head has to be written for such a change, and the head is free. Then the other program lets go.
+  const choose = async id => {
+    for (let i = 0; i < 400 && !saved; i++) { try { await app.mutateSession(id, row => { row.skills = ['a-skill']; }); saved = true; } catch { await new Promise(done => setTimeout(done, 20)); } }
+    lock.release();
+  };
+  const turn = await engines.run('provider', { session: await thread('provider'), atGate: async id => { lock = held(id, 0, false, () => void choose(id)); } }).finally(() => lock?.release());
+  assert.equal(saved, true, 'the page was told yes');
+  assert.equal(reply(turn).content, ANSWER); assert.deepEqual(turn.session.skills.map(s => s.id), ['a-skill']);
+});
+
+test('a task that goes on by itself stops there', async () => {
+  app.__eval('SESSION_HELD.patienceMs = 300');
+  let lock;
+  try {
+    const session = await engines.thread('provider', row => { row.mission = app.normalizeMission({ goal: 'Report', milestones: [{ title: 'Write' }], autoMode: 'until-done' }); });
+    const turn = await engines.run('provider', { session, atGate: async id => { lock = held(id, 0); } });
+    const last = turn.events.filter(e => e.type === 'mission').at(-1);
+    assert.deepEqual([of(turn, 'event result').length, last?.state, last?.mission.autoMode], [1, 'stuck', 'supervised']); assert.match(last.reason, /没能存进对话/);
+  } finally { lock?.release(); app.__eval('SESSION_HELD.patienceMs = 12000'); }
+});
+
+test('a turn of a command-line engine says whether it brought its own permission mode', async () => {
+  for (const engine of ['claude', 'kimi']) for (const [input, own] of [[{}, false], [{ permissionMode: 'bypass' }, true]]) {
+    let mark; await engines.run(engine, { script: { file: false }, input, atGate: id => { mark = app.activeChildren.get(id).permissionModeFromRequest; } });
+    assert.equal(mark, own, engine);
+  }
+});
+
 test('when the file stays held the page hears it in words, the usage is booked, and nobody goes on by himself', async () => {
-  app.__eval('try { SESSION_HELD.patienceMs = 300 } catch {}');
+  app.__eval('SESSION_HELD.patienceMs = 300');
   try {
     for (const engine of ENGINES) {
       let lock;
@@ -215,7 +246,7 @@ test('when the file stays held the page hears it in words, the usage is booked, 
       assert.equal(app.schedulerMayHaveExecuted(turn.session.stewardLastTurn?.errorClass), true, engine);
       assert.deepEqual(turn.session.messages.filter(m => m.role !== 'system').map(m => m.content), ['Write the report.'], engine);
     }
-  } finally { app.__eval('try { SESSION_HELD.patienceMs = 12000 } catch {}'); }
+  } finally { app.__eval('SESSION_HELD.patienceMs = 12000'); }
 });
 
 // Works: what a thread hears of its jobs. RUN is a job that an earlier turn left running, OTHER one of this turn.

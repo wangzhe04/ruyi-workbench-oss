@@ -2984,7 +2984,7 @@ function deriveNodeOutputs(node) {
   // 产物:续点里写族工具动过的引用(argsPreview 已扁平化;honest 引用而非强解析路径)。
   const cont = node.continuation;
   node.artifacts = (cont && Array.isArray(cont.steps))
-    ? cont.steps.filter(s => s && NODE_WRITE_FAMILY.has(s.tool)).map(s => ({ tool: s.tool, ref: String(s.argsPreview || s.argsHash || '').slice(0, 120) })).slice(0, 20)
+    ? [...(cont.earlier || []), ...cont.steps].filter(s => s && NODE_WRITE_FAMILY.has(s.tool)).map(s => ({ tool: s.tool, ref: String(s.argsPreview || s.argsHash || '').slice(0, 120) })).slice(0, 20)
     : [];
 }
 // R1(13-r1-evidence-graph.md): evidence 索引与 claim 引用校验。把节点 continuation.steps 升级为可校验证据

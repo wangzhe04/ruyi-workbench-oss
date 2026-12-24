@@ -101,7 +101,7 @@ const ERROR_CLASSES = {
   // may_have_executed:<原因>(06j SCHEDULER_MAY_HAVE_EXECUTED),13m stewardFailureExplain 按冒号前的类名查这一条。
   may_have_executed: { zh: '回合没有正常收尾,但之前已经执行过会产生影响的操作(如写文件、发送消息),可能已经生效', next: '先打开线程核对结果;不要直接重跑或发「继续」,以免重复执行' },
   // 回答写完了,最后那一存一直写不进去(10b finish,02 whileSessionHeld 等够了时间)。做过的事都已经做了。
-  'may_have_executed:answer_not_saved': { zh: '回答没能存进对话:对话文件写不进去,可能一直被别的程序(备份、同步、杀毒软件)开着', next: '回答还在屏幕上就先复制下来,再关掉那个程序。这一轮做过的事都已经做了:接着做之前先核对,不要直接重来' },
+  'may_have_executed:answer_not_saved': { zh: '回答没能存进对话:对话文件写不进去,可能一直被别的程序(备份、同步、杀毒软件)开着,也可能是磁盘满了', next: '回答还在屏幕上就先复制下来,再关掉那个程序或腾出空间。这一轮做过的事都已经做了:接着做之前先核对,不要直接重来' },
   // 回合收到了服务商响应、却没有完整答复的原因(09 providerTurnIncompleteReason)。普通聊天照旧 ok:true,只有定时任务把它们
   // 记成 failed 并写进会话头 stewardLastTurn.errorClass(13s schedulerTurnOutcome)—— 管家读到的是这些词,修前一律「未知类别」。
   empty_reply: { zh: '模型这一回合没有给出最终答复(空回复)', next: '打开线程查看过程后重发;反复出现可换一个模型' },

@@ -40,13 +40,14 @@ function liveSessionPermissionMode(id) {
   return mode ? mode : null;
 }
 
+const permissionModeStricter = (mode, than) => AGENT_ROLE_MODE_RANK[agentRoleParentMode(mode)] < AGENT_ROLE_MODE_RANK[agentRoleParentMode(than)];
 // 助手按派它时定下的档 given 干活;线程的档在那之后改严了,助手跟着严,改宽了不跟(given 是上限)。返回读「此刻」的函数。
 // 只认【派出之后改过】的:方案批准过的那一回合,线程还停在 plan,given 本来就比它宽。请求自己带档的回合不看线程的档(117m-A6)。
 function helperPermissionMode(sessionId, config, given) {
-  const atStart = liveSessionPermissionMode(sessionId), rank = mode => AGENT_ROLE_MODE_RANK[agentRoleParentMode(mode)];
+  const atStart = liveSessionPermissionMode(sessionId);
   return () => {
     const live = config.permissionModeFromRequest === true ? null : liveSessionPermissionMode(sessionId);
-    return live && live !== atStart && rank(live) < rank(given || config.permissionMode) ? live : given;
+    return live && live !== atStart && permissionModeStricter(live, given || config.permissionMode) ? live : given;
   };
 }
 

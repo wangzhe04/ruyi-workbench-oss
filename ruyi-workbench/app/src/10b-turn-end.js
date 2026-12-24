@@ -21,11 +21,16 @@ const TurnEnd = (() => {
     try {
       const disk = await whileSessionHeld(async () => { const found = await loadSession(session.id); if (!found) await refuseHeldSession(session.id); return found; });
       if (!disk) return;
-      if (!ownTodos && Array.isArray(disk.todos)) session.todos = disk.todos;
-      for (const key of ['skills', 'memories', 'memoryExclusions']) if (Array.isArray(disk[key])) session[key] = disk[key];
-      if (typeof disk.memoriesExplicit === 'boolean') session.memoriesExplicit = disk.memoriesExplicit;
+      takeChoices(session, disk, ownTodos);
       mergeMissionBeforeSave(session, disk);
     } catch { /* keep what is in memory */ }
+  }
+  // Taken once more within the last save, which can have waited for a held file. The ledger of the task is not merged again
+  // there: that would replace the result it was just given.
+  function takeChoices(session, disk, ownTodos) {
+    if (!ownTodos && Array.isArray(disk.todos)) session.todos = disk.todos;
+    for (const key of ['skills', 'memories', 'memoryExclusions']) if (Array.isArray(disk[key])) session[key] = disk[key];
+    if (typeof disk.memoriesExplicit === 'boolean') session.memoriesExplicit = disk.memoriesExplicit;
   }
 
   // A turn that failed or went silent says so in its own message too, or it would look finished after a reload. The page
@@ -82,10 +87,10 @@ const TurnEnd = (() => {
     }
     // A newer turn may own the conversation by now. Then nothing is saved over it and this turn is not announced as its last.
     let unsaved = null, end = { ok, errorClass, error };
-    const superseded = !(await saveTurnFinalSession(session, turn.writer, { executionOwner: turn.executionOwner }).catch(failure => { unsaved = failure; return true; })), overtaken = superseded ? { superseded } : {};
+    const superseded = !(await saveTurnFinalSession(session, turn.writer, { executionOwner: turn.executionOwner, takeFromHead: head => takeChoices(session, head, turn.ownTodos) }).catch(failure => { unsaved = failure; return true; })), overtaken = superseded ? { superseded } : {};
     // The answer could not be written down. What the turn did has happened all the same: the class says so, and so neither the
     // scheduler nor the steward does it again by itself (06j schedulerMayHaveExecuted).
-    if (unsaved) end = { ok: false, errorClass: SCHEDULER_MAY_HAVE_EXECUTED + 'answer_not_saved', error: `回答没能存进对话:对话文件写不进去(${String(unsaved.code || unsaved.name || 'error')}),可能一直被别的程序开着` };
+    if (unsaved) end = { ok: false, errorClass: SCHEDULER_MAY_HAVE_EXECUTED + 'answer_not_saved', error: `回答没能存进对话:对话文件写不进去(${String(unsaved.code || unsaved.name || 'error')}),可能一直被别的程序开着,也可能是磁盘满了` };
     const kept = !superseded && !unsaved;
     if (kept) works.told(summary.works);
     if (kept) RUYI_EVENTS.emit('thread.done', { sessionId: session.id, summary: String(session.summary || '').slice(0, 160) });

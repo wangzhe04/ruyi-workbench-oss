@@ -47,7 +47,9 @@ async function runMissionDriver({ session, config, provider, emit, runTurn, getL
     const alive = isAlive();
     const result = getLastResult?.();
     // 配置/鉴权失败无法通过原样重发推进。与主动停止共用归属和撤回检查，保留已有进度和预算。
-    const blocked = alive && result?.ok === false && result.errorClass === 'provider_misconfigured' && !allDone();
+    // 回答没存进对话的那一回合(10b)也停:页面刚说了它没存上,不能自己又往下做。
+    const unsaved = result?.errorClass === 'may_have_executed:answer_not_saved';
+    const blocked = alive && result?.ok === false && (unsaved || result.errorClass === 'provider_misconfigured') && !allDone();
     if (!alive || blocked) {
       // hunt2-steward ⑤:收手时把 autoMode 从 until-done 降成 supervised(与预算耗尽/停滞两条出口同一个落点)。
       // 修前原样返回,账本上还写着 until-done,而再也没有驱动器在跑 —— 线程五态按 autoMode 判「在跑」,
@@ -61,7 +63,9 @@ async function runMissionDriver({ session, config, provider, emit, runTurn, getL
         await saveSession(session).catch(() => {});
         logEvent({ kind: 'mission_driver_stopped', sessionId: session.id, reason: blocked ? result.errorClass : 'not_alive' });
         if (blocked) {
-          const reason = getPromptPack(config?.locale) === PROMPT_EN
+          const reason = unsaved ? (getPromptPack(config?.locale) === PROMPT_EN
+            ? 'Automatic progress paused: the last answer could not be saved. Check what was done, then resume.'
+            : '自动推进已暂停：上一个回答没能存进对话。请先核对做到了哪里，再继续。') : getPromptPack(config?.locale) === PROMPT_EN
             ? 'Automatic progress paused. Check the provider URL, model and API key in Settings, then resume.'
             : '自动推进已暂停。请在设置中检查模型服务商的地址、模型和密钥，修正后再继续。';
           emit({ type: 'mission', mission: m, state: 'stuck', reason });

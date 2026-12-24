@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 194 | 5787 | 5584 | 1239 | 74 | 0 | 1 |
+| 194 | 5788 | 5586 | 1239 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -54,7 +54,7 @@
 | 36 | `01ad-work-data-migration-host.js` | unclassified | 1 | 5 | 5 |
 | 37 | `01ac-work-data-root-hygiene.js` | unclassified | 1 | 3 | 3 |
 | 38 | `02c-turn-segments.js` | foundation | 3 | 0 | 0 |
-| 39 | `02d-session-overrides.js` | foundation | 14 | 3 | 1 |
+| 39 | `02d-session-overrides.js` | foundation | 15 | 3 | 1 |
 | 40 | `02e-session-engine-route.js` | foundation | 4 | 1 | 1 |
 | 41 | `02f-turn-effect-kinds.js` | foundation | 26 | 0 | 0 |
 | 42 | `02-session-store.js` | foundation | 505 | 105 | 23 |
@@ -177,7 +177,7 @@
 | 159 | `13w1-external-remote-views.js` | unclassified | 1 | 58 | 10 |
 | 160 | `13ac-mcp-consumer.js` | unclassified | 2 | 41 | 13 |
 | 161 | `13ad-memory-cli-relay.js` | unclassified | 1 | 24 | 8 |
-| 162 | `13ae-cli-business-services.js` | unclassified | 6 | 69 | 14 |
+| 162 | `13ae-cli-business-services.js` | unclassified | 6 | 71 | 14 |
 | 163 | `13af-internal-mcp-relay.js` | unclassified | 1 | 41 | 15 |
 | 164 | `13ag-work-data-maintenance.js` | unclassified | 19 | 95 | 26 |
 | 165 | `13at-work-data-restore-uploads.js` | unclassified | 1 | 1 | 1 |
@@ -872,7 +872,7 @@
 | `13ae-cli-business-services.js` | `01-config.js` | backward | `detectClaudePath`, `readConfig`, `safeSessionId` |
 | `13ae-cli-business-services.js` | `01e-permission-modes.js` | backward | `PERMISSION_MODES`, `resolvePermissionMode` |
 | `13ae-cli-business-services.js` | `02-session-store.js` | backward | `MISSION_MAX_TEXT`, `applyMissionUpdate`, `bumpMissionChangeSeq`, `evaluateMissionCheck`, `loadSession`, `maybeFinalizeMission`, `missionControlCommand`, `mutateSession`, `normalizeMission`, `normalizeTodoItems`, `recordMissionCheckResult`, `registerIntervention`, `saveSession`, `settleIntervention` |
-| `13ae-cli-business-services.js` | `02d-session-overrides.js` | backward | `sessionDesktopToolsOf` |
+| `13ae-cli-business-services.js` | `02d-session-overrides.js` | backward | `liveSessionPermissionMode`, `permissionModeStricter`, `sessionDesktopToolsOf` |
 | `13ae-cli-business-services.js` | `02e-session-engine-route.js` | backward | `configForSessionEngineRoute`, `inferSessionEngineRoute` |
 | `13ae-cli-business-services.js` | `03-bridge-guard.js` | backward | `bridgedReadPathGate`, `existsExecutableAsync`, `normalizeCwd` |
 | `13ae-cli-business-services.js` | `04-permission-runtime.js` | backward | `activeChildren`, `driverAutoSessions`, `logEvent`, `pendingPermissions`, `permissionWaitMs`, `registerInterventionConsumer`, `requestUserQuestion`, `runAutomaticInterventionDecision` |
