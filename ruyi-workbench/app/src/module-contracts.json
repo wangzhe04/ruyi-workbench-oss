@@ -3874,6 +3874,7 @@
         "mcpRuntimeCommon",
         "mcpServerRequestReply",
         "mcpShortHash",
+        "mcpSseAddressError",
         "mcpStartingClients",
         "mcpStartupRpcMs",
         "mcpToolAllowed",

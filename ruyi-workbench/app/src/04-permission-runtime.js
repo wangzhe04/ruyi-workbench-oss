@@ -1790,6 +1790,12 @@ class McpStdioClient {
   }
 }
 
+// The words for a service whose message address is not its own.
+function mcpSseAddressError(to, own) {
+  const said = to && to.host ? `${to.protocol}//${to.host}`.slice(0, 100) : '-';
+  return new Error(`mcp sse: 服务给出的消息地址不是它自己的地址,没有向那里发送;它在代理后面时,代理要转交正确的协议和主机 / the message address on another origin was not used; behind a proxy, the proxy must pass on the right scheme and host (${said}, ${own.origin})`);
+}
+
 // ===================================================================================================
 // 49c — zero-dependency remote MCP client (03 §4.2). Two transports:
 //   * 'http'  — streamable HTTP (2025-03-26): POST JSON-RPC to one endpoint; the response is either
@@ -1827,6 +1833,7 @@ class McpHttpClient {
     this._sseReq = null;           // legacy-sse GET stream (http.ClientRequest)
     this._ssePostUrl = null;       // legacy-sse endpoint uri
     this._sseBuf = '';
+    this._lineMax = MCP_STDIO_LINE_MAX_CHARS;   // sse: what one event may hold before its end
     this._toolsStale = false;      // tools/list_changed 通知标记
   }
 
@@ -2028,15 +2035,27 @@ class McpHttpClient {
         this._sseReq = req;
         res.setEncoding('utf8');
         // 干净的事件累积器:event:/data: 逐行累积,空行派发(多行 data 以 \n 连接 —— e5-multiline-sse 教训)。
-        let evtName = 'message', evtData = [];
+        let evtName = 'message', evtData = [], evtSize = 0;
+        // Whatever is wrong with the stream ends this connector only.
+        const drop = error => {
+          clearTimeout(openTimer);
+          reject(error);   // 已 open 时是空操作
+          this.dead = true; this._sseBuf = ''; evtData = [];
+          this._failAllPending(error);
+          req.destroy();
+        };
         const dispatch = () => {
+          evtSize = 0;
           if (!evtData.length) { evtName = 'message'; return; }
           const raw = evtData.join('\n');
           const name = evtName;
           evtName = 'message'; evtData = [];
           if (name === 'endpoint' && !opened) {
+            // Every message carries the keys of the connector, so it goes only to the connector's own address.
+            let to = null; try { to = new URL(raw.trim(), u); } catch { /* not an address */ }
+            if (!to || to.protocol !== u.protocol || to.host !== u.host) return drop(mcpSseAddressError(to, u));
             opened = true; clearTimeout(openTimer);
-            this._ssePostUrl = new URL(raw.trim(), this.url).toString();
+            this._ssePostUrl = to.toString();
             resolve();
             return;
           }
@@ -2058,18 +2077,20 @@ class McpHttpClient {
             ManagedMcp.notify(this, msgObj.method, msgObj.params);
           }
         };
-        res.on('data', chunk => {
+        const read = chunk => {
           this._sseBuf += chunk;
           let nl;
-          while ((nl = this._sseBuf.indexOf('\n')) >= 0) {
+          while (!this.dead && chunk.includes('\n') && (nl = this._sseBuf.indexOf('\n')) >= 0) {
             const line = this._sseBuf.slice(0, nl).replace(/\r$/, '');
             this._sseBuf = this._sseBuf.slice(nl + 1);
             if (line === '') { dispatch(); continue; }
             if (line.startsWith(':')) continue; // heartbeat/comment
             const em = line.match(/^event:\s?(.*)$/); if (em) { evtName = em[1].trim() || 'message'; continue; }
-            const dm = line.match(/^data:\s?(.*)$/); if (dm) { evtData.push(dm[1]); continue; }
+            const dm = line.match(/^data:\s?(.*)$/); if (dm) { evtData.push(dm[1]); evtSize += dm[1].length + 1; continue; }
           }
-        });
+          if (this._sseBuf.length + evtSize > this._lineMax) throw new Error('mcp sse: 单条事件超过上限 / one event is larger than the limit');
+        };
+        res.on('data', chunk => { if (!this.dead) try { read(chunk); } catch (error) { drop(error); } });
         res.on('end', () => { this.dead = true; this._failAllPending(new Error('mcp sse: 事件流断开')); });
         res.on('error', e => { this.dead = true; this._failAllPending(new Error('mcp sse: ' + (e && e.message))); });
       });
@@ -3568,8 +3589,8 @@ function classifyMcpError(err, entry) {
   if (/cancelled|canceled|aborted by user steer/.test(msg)) return { category: 'cancelled', message: raw };
   // timeout:rpc/请求/探针超时
   if (/timed out|timeout/.test(msg)) return { category: 'timeout', message: raw };
-  // security:SSRF / sanitize 拒绝 / 非 http(s) url
-  if (/ssrf|内网|sanitize|invalid entry|non-http|ftp:/.test(msg)) return { category: 'security', message: raw };
+  // security:SSRF / sanitize 拒绝 / 非 http(s) url / 消息地址不是连接器自己的
+  if (/ssrf|内网|sanitize|invalid entry|non-http|ftp:|another origin/.test(msg)) return { category: 'security', message: raw };
   // tool_registration:tools/list 失败或空目录
   if (/tools\/list|no tools|empty tools/.test(msg)) return { category: 'tool_registration', message: raw };
   // protocol:握手失败 / 非 MCP 响应 / JSON-RPC 错误 / initialize 被拒

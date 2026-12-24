@@ -4,7 +4,7 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 194,
-    "providedSymbols": 5729,
+    "providedSymbols": 5730,
     "requiredSymbols": 5510,
     "edges": 1237,
     "forwardEdges": 74,
@@ -3986,6 +3986,7 @@
         "mcpRuntimeCommon",
         "mcpServerRequestReply",
         "mcpShortHash",
+        "mcpSseAddressError",
         "mcpStartingClients",
         "mcpStartupRpcMs",
         "mcpToolAllowed",
