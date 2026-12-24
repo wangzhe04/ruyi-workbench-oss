@@ -153,6 +153,15 @@ cannot be removed.
 **Closing the window during a job:** a job that has not switched is cancelled; after a switch or move the held pause is
 handed to the normal shutdown instead of asking for a second one.
 
+**What gets in while intake is closed:** every request passes `WorkDataIntake.runHttp` (`13ag`) before anything is done for it.
+A new one is refused before its body is read, a GET as well. The answer to an open question, a stop button and a proposal of a
+running team get through if the work they belong to still runs; so do signed calls of a running CLI, the event stream and the
+token of a page. `/api/data-backup/*` is answered before the gate.
+
+**The message box:** `GET /api/data-backup/status?brief=1` says whether new work is taken in, which job runs and whether Ruyi has to
+be opened again, without reading the disk. The settings page passes a needed restart on at once; otherwise the page asks when a
+message was refused, and then every few seconds until the box is free (`work-data-maintenance-gate.js`).
+
 ## Old copies
 
 `~/.ruyi/data-old-copies-v1.json` lists folders that a switch or move left behind, with their folder ids. The page shows

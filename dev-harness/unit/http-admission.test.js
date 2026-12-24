@@ -207,7 +207,7 @@ test('a damaged or far too large answer is refused as such, the question stays o
   await paused(async () => {
     const send = bytes => call('POST', '/api/permission/decision', Buffer.from(bytes));
     for (const [what, bytes, status = 400] of [['half an answer', good.slice(0, -1)], ['a list', `[${good}]`], ['null', 'null'], ['not UTF-8', Buffer.concat([Buffer.from(good.slice(0, -1) + ',"note":"'), Buffer.from([0xff]), Buffer.from('"}')])], ['one byte too much', good.padEnd(LIMIT + 1), 413]]) {
-      const answer = await send(bytes); assert.equal(answer.status, status, what + ' is taken: ' + answer.raw); assert.equal(question.decided(), false, what + ' decided the question');
+      const answer = await send(bytes); assert.deepEqual([answer.status, answer.code], [status, status === 413 ? 'api.body_too_large' : 'api.body_invalid'], what + ' is taken: ' + answer.raw); assert.equal(question.decided(), false, what + ' decided the question');
     }
     const right = await send(good.padEnd(LIMIT)); assert.equal(right.status, 200, right.raw); assert.equal((await question.answer).behavior, 'allow');
   });

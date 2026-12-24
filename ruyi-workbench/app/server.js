@@ -144043,7 +144043,8 @@ MemoryCliHooks.Hooks.run = (work, owner) => workDataMaintenance.continueOwner(ow
 // through: the answer to its question, its stop button, its own tools. The body of such a request is read here, to find out
 // whose it is, and the route gets it from cachedBody (01 readJsonBody), because a body can be read only once.
 const WorkDataIntake = (() => {
-  const fail = (suffix, statusCode = 409) => Object.assign(Error('work_data_setup.' + suffix), { code:'work_data_setup.' + suffix, apiCode:'work_data_setup.' + suffix, statusCode, retry:false });
+  // A body that is damaged or too large has the general codes: it has nothing to do with the pause.
+  const fail = (suffix, statusCode = 409) => { const code=(/^body_/.test(suffix)?'api.':'work_data_setup.')+suffix;return Object.assign(Error(code),{code,apiCode:code,statusCode,retry:false}); };
   const object = value => !!value && typeof value === 'object' && !Array.isArray(value);
   async function readJson(req, max = 16384) {
     const chunks=[];let bytes=0;

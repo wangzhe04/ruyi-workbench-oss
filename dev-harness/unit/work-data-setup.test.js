@@ -130,8 +130,8 @@ test('real job inputs retain exact authority and directory bindings, including o
 
 test('bounded strict UTF8 object JSON refuses oversized/invalid input before submitting a job',async()=>{
  const f=fixture();for(const raw of ['x'.repeat(16385),'[]','null','{"broken":'])await assert.rejects(f.api.handle(request(raw),{},'/api/work-data/jobs'));assert.equal(f.queue.length,0);
- const req={async *[Symbol.asyncIterator](){yield Buffer.from([255]);}};await assert.rejects(context.WorkDataIntake.readJson(req),/body_invalid/);
- await assert.rejects(context.WorkDataIntake.readJson(request({text:'x'.repeat(16385)})),error=>error.statusCode===413&&error.code==='work_data_setup.body_too_large');
+ const req={async *[Symbol.asyncIterator](){yield Buffer.from([255]);}};await assert.rejects(context.WorkDataIntake.readJson(req),/api\.body_invalid/);
+ await assert.rejects(context.WorkDataIntake.readJson(request({text:'x'.repeat(16385)})),error=>error.statusCode===413&&error.code==='api.body_too_large');
 });
 
 test('real inspect reads bound manifest and bounded raw config without any readConfig/ensure/repair write',async t=>{
