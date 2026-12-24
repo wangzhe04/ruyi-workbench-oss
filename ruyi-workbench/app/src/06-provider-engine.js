@@ -2308,6 +2308,7 @@ function engineBriefFacts({ engine, config, session, rg } = {}) {
     stewardOpened: !!(session && (session.createdBy === 'steward' || session.origin === 'steward')),
   };
 }
+const kimiCommandRefusedText = cfg => getPromptPack(cfg.locale).engineBrief.kimiCommandRefused;   // 05b 的拒绝说的是同一件事
 function renderCliEnvBrief(f) {
   const askNative = agentCliAdapter(f.engine).nativeAskUserQuestion;   // 原生提问是否落到如意提问卡(适配器能力)
   const pack = getPromptPack(f.locale);

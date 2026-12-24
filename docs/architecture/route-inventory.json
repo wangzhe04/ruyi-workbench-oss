@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-24T04:35:44.200Z",
+  "generatedAt": "2026-12-24T12:36:06.206Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -22,10 +22,10 @@
     ]
   },
   "summary": {
-    "routeAuthEntries": 184,
-    "decisionPoints": 198,
+    "routeAuthEntries": 186,
+    "decisionPoints": 200,
     "byKind": {
-      "exact": 171,
+      "exact": 173,
       "prefix": 15,
       "regex": 12
     },
@@ -743,6 +743,18 @@
     {
       "m": "DELETE",
       "p": "/api/mcp/connectors",
+      "auth": "token",
+      "prefix": false
+    },
+    {
+      "m": "GET",
+      "p": "/api/mcp/claude-component",
+      "auth": "token",
+      "prefix": false
+    },
+    {
+      "m": "POST",
+      "p": "/api/mcp/claude-component",
       "auth": "token",
       "prefix": false
     },
@@ -3987,6 +3999,38 @@
         "dev-harness\\mcp-ops-gui.static.e2e.js",
         "dev-harness\\repo-hygiene.e2e.js",
         "dev-harness\\toolbox-discovery.e2e.js"
+      ]
+    },
+    {
+      "kind": "exact",
+      "path": "/api/mcp/claude-component",
+      "file": "13b-api-domain-routes.js",
+      "handler": "handleMcpApiRoutes",
+      "methods": [
+        "GET"
+      ],
+      "selfChecksToken": false,
+      "methodOverride": false,
+      "domain": "mcp",
+      "auth": "token",
+      "coveredBy": [
+        "dev-harness\\unit\\claude-component-entry.test.js"
+      ]
+    },
+    {
+      "kind": "exact",
+      "path": "/api/mcp/claude-component",
+      "file": "13b-api-domain-routes.js",
+      "handler": "handleMcpApiRoutes",
+      "methods": [
+        "POST"
+      ],
+      "selfChecksToken": false,
+      "methodOverride": false,
+      "domain": "mcp",
+      "auth": "token",
+      "coveredBy": [
+        "dev-harness\\unit\\claude-component-entry.test.js"
       ]
     },
     {

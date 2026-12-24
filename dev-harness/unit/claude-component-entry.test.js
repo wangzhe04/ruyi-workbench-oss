@@ -11,31 +11,34 @@ const { pathToFileURL } = require('node:url');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-component-entry-')), home = path.join(root, 'home'), data = path.join(root, 'data');
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(home, data));
 fs.mkdirSync(data, { recursive: true }); fs.mkdirSync(process.env.CLAUDE_CONFIG_DIR, { recursive: true });
-const app = require('../lib/server-internals').loadServerInternals(['applyConfigPatch', 'readConfig', 'claudeDesktopEntryGap', 'rewriteClaudeDesktopEntry', 'accPolicyHiddenToolNames', 'claudeMcpSyncChains'], { withEval: true });
+const app = require('../lib/server-internals').loadServerInternals(['applyConfigPatch', 'readConfig', 'claudeDesktopEntryGap', 'rewriteClaudeDesktopEntry', 'accPolicyHiddenToolNames', 'claudeMcpSyncChains']);
 after(() => { try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }); } catch { /* a program that is still ending */ } });
 
-// A stand-in for `claude mcp`, as seen with 2.1.202: a name that is there is refused, and the working folder is dropped.
-const ID = 'ai-computer-control', file = path.join(process.env.CLAUDE_CONFIG_DIR, '.claude.json');
+// A stand-in for `claude mcp`, as seen with 2.1.202: a name that is there is refused, and the working folder is dropped. `breaks` lists the
+// calls (1, 2, ...) at which it does nothing. On Windows it is a .cmd, so the entry travels through the quoting of cmd as well.
+const ID = 'ai-computer-control', file = path.join(process.env.CLAUDE_CONFIG_DIR, '.claude.json'), log = path.join(root, 'log'), broken = path.join(root, 'breaks');
+const script = path.join(root, 'fake.js'), claude = path.join(root, process.platform === 'win32' ? 'claude.cmd' : 'claude');
+fs.writeFileSync(script, `const fs = require('fs'), [file, log, broken] = ${JSON.stringify([file, log, broken])}, args = process.argv.slice(2);
+if (args[0] !== 'mcp') process.exit(0);
+fs.appendFileSync(log, args[1] + '\\n');
+if (JSON.parse(fs.readFileSync(broken, 'utf8')).includes(fs.readFileSync(log, 'utf8').split('\\n').length - 1)) process.exit(1);
+const all = JSON.parse(fs.readFileSync(file, 'utf8'));
+if (args.at(-2) !== '-s' || args.at(-1) !== 'user') process.exit(1);
+if (args[1] === 'remove') delete all.mcpServers[args[2]];
+else { if (all.mcpServers[args[2]]) process.exit(1); const { cwd, ...rest } = JSON.parse(args[3]); all.mcpServers[args[2]] = rest; }
+fs.writeFileSync(file, JSON.stringify(all));
+`);
+fs.writeFileSync(claude, process.platform === 'win32' ? `@"${process.execPath}" "${script}" %*\r\n` : `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`, { mode: 0o755 });
 const read = () => JSON.parse(fs.readFileSync(file, 'utf8')), entry = () => read().mcpServers[ID];
-let calls = [], breaks = () => false;
-globalThis.__claude = async (command, args) => {
-  calls.push(args[1]);
-  if (breaks(args, calls.length)) return { ok: false, code: 1 };
-  const all = read();
-  if (args[1] === 'remove') delete all.mcpServers[args[2]];
-  else if (!all.mcpServers[args[2]]) { const { cwd, ...rest } = JSON.parse(args[3]); all.mcpServers[args[2]] = rest; }
-  fs.writeFileSync(file, JSON.stringify(all));
-  return { ok: true, code: 0 };
-};
+const calls = () => fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean) : [];
 const hidden = config => app.accPolicyHiddenToolNames(config).join(',');
 const bothOff = { allowCommandTools: false, allowDesktopTools: false }, commandsOff = { allowCommandTools: false, allowDesktopTools: true };
-const written = (off, more = {}) => ({ type: 'stdio', command: 'python', args: ['-m', 'x'], env: { MINE: '1', ACC_HIDE_TOOLS: hidden(off) }, ...more });
-const begin = have => { calls = []; breaks = () => false; fs.writeFileSync(file, JSON.stringify({ keep: 'this', mcpServers: { other: { command: 'x' }, ...(have ? { [ID]: have } : {}) } })); };
+const written = (off, more = {}) => ({ type: 'stdio', command: 'python', args: ['-m', 'x y "z" 100%'], env: { MINE: '1', ACC_HIDE_TOOLS: hidden(off) }, ...more });
+const begin = (have, breaks = []) => { fs.rmSync(log, { force: true }); fs.writeFileSync(broken, JSON.stringify(breaks)); fs.writeFileSync(file, JSON.stringify({ keep: 'this', mcpServers: { other: { command: 'x' }, ...(have ? { [ID]: have } : {}) } })); };
 const missing = async () => (await app.claudeDesktopEntryGap(await app.readConfig()))?.missing || [];
 
 test('what is missing is what was switched off then and is on now', async () => {
-  app.__eval('DesktopShell').runProcess.length;   // it exists: the stand-in replaces a real function
-  await app.applyConfigPatch({ claudePath: process.execPath, desktopMcp: { enabled: false }, enableMcpDropIn: false, toolbox: { autoDiscover: false }, allowCommandTools: true, allowDesktopTools: true });
+  await app.applyConfigPatch({ claudePath: claude, desktopMcp: { enabled: false }, enableMcpDropIn: false, toolbox: { autoDiscover: false }, allowCommandTools: true, allowDesktopTools: true });
   while (app.claudeMcpSyncChains.size) await new Promise(resolve => setTimeout(resolve, 10));
   begin(written(commandsOff));
   assert.deepEqual(await missing(), ['batch_actions', 'kill_process', 'launch_application', 'macro_run', 'run_command']);
@@ -49,30 +52,28 @@ test('what is missing is what was switched off then and is on now', async () => 
     const names = await missing();
     assert.ok(names.includes('run_command') && !names.includes('screenshot') && !names.includes('batch_actions'), 'a switch that is still off is no gap: ' + names);
   } finally { await app.applyConfigPatch({ allowDesktopTools: true }); }
-  assert.deepEqual(calls, [], 'to look starts nothing');
+  assert.deepEqual(calls(), [], 'to look starts nothing');
 });
 
 test('the click brings back exactly these tools', async () => {
-  app.__eval(`{ const real = DesktopShell; globalThis.__shell = { ...real, runProcess: (...args) => globalThis.__claude(...args) }; }`);
-  const shell = app.__eval('typeof DesktopShell'); assert.equal(shell, 'object');
   begin(written(commandsOff, { env: { MINE: '1', ACC_HIDE_TOOLS: hidden(commandsOff) + ',fetch' } }));
-  assert.equal(await app.rewriteClaudeDesktopEntry(globalThis.__shell), '');
-  assert.deepEqual(entry(), { type: 'stdio', command: 'python', args: ['-m', 'x'], env: { MINE: '1', ACC_HIDE_TOOLS: 'fetch' } });
+  assert.equal(await app.rewriteClaudeDesktopEntry(), '');
+  assert.deepEqual(entry(), { type: 'stdio', command: 'python', args: ['-m', 'x y "z" 100%'], env: { MINE: '1', ACC_HIDE_TOOLS: 'fetch' } });
   assert.equal(read().keep, 'this'); assert.ok(read().mcpServers.other);
-  assert.deepEqual(calls, ['remove', 'add-json']); assert.deepEqual(await missing(), []);
-  assert.equal(await app.rewriteClaudeDesktopEntry(globalThis.__shell), ''); assert.equal(calls.length, 2, 'a second click has nothing to do');
+  assert.deepEqual(calls(), ['remove', 'add-json']); assert.deepEqual(await missing(), []);
+  assert.equal(await app.rewriteClaudeDesktopEntry(), ''); assert.equal(calls().length, 2, 'a second click has nothing to do');
 });
 
 test('when it fails, the old entry is there again or the page says that it is not', async () => {
   const old = written(commandsOff);
-  begin(old); breaks = () => true;
-  assert.equal(await app.rewriteClaudeDesktopEntry(globalThis.__shell), 'component_entry.unchanged', 'the program does nothing at all');
+  begin(old, [1, 2, 3]);
+  assert.equal(await app.rewriteClaudeDesktopEntry(), 'component_entry.unchanged', 'the program does nothing at all');
   assert.deepEqual(entry(), old);
-  begin(old); breaks = (args, n) => n === 2;
-  assert.equal(await app.rewriteClaudeDesktopEntry(globalThis.__shell), 'component_entry.unchanged', 'the new entry is refused');
+  begin(old, [2]);
+  assert.equal(await app.rewriteClaudeDesktopEntry(), 'component_entry.unchanged', 'the new entry is refused');
   assert.deepEqual(entry(), old);
-  begin(old); breaks = (args, n) => n > 1;
-  assert.equal(await app.rewriteClaudeDesktopEntry(globalThis.__shell), 'component_entry.lost');
+  begin(old, [2, 3]);
+  assert.equal(await app.rewriteClaudeDesktopEntry(), 'component_entry.lost');
   assert.equal(entry(), undefined);
 });
 
@@ -95,4 +96,13 @@ test('the settings say it in one sentence with one button, and only while someth
   assert.deepEqual([said.at(-1), posts, texts()], ['settings.componentEntry.done', 2, []]);
   await showComponentEntryGap({ ...deps, api: async () => { throw Error('offline'); } });
   assert.deepEqual(texts(), []);
+});
+
+test('both languages have every text of it', () => {
+  for (const language of ['zh-CN', 'en-US']) {
+    const texts = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../ruyi-workbench/app/public/locales', language + '.json'), 'utf8'));
+    for (const key of ['missing.one', 'missing.other', 'write', 'done']) assert.ok(texts['settings.componentEntry.' + key], language + ' ' + key);
+    for (const key of ['missing.one', 'missing.other']) assert.ok(['{{count}}', '{{names}}'].every(part => texts['settings.componentEntry.' + key].includes(part)));
+    assert.ok(texts['turnActivity.notice.commandsOff'], language);
+  }
 });

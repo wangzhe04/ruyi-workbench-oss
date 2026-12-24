@@ -38,7 +38,7 @@ test('the connectors of Codex are read as before', () => {
 });
 
 test('the variable names what is switched off, and never gives back a tool that the user disabled', async () => {
-  const names = async (config, session, env = {}) => (await app.kimiToolsOffEnv(config, session, env)).split(',').filter(Boolean);
+  const names = async (config, session, env = {}) => ((await app.kimiToolsOffEnv(config, session, env)).KIMI_CODE_TOOLS_DISABLED || '').split(',').filter(Boolean);
   fs.rmSync(path.join(kimi, 'config.toml'), { force: true });
   assert.deepEqual(await names(on, {}), [], 'nothing is off: the variable stays unset');
   const commands = ['Bash', ...app.accPolicyHiddenToolNames(off).map(acc)];

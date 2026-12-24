@@ -454,11 +454,11 @@
     ]
   },
   "routing": {
-    "decisionPoints": 198,
+    "decisionPoints": 200,
     "problems": 0,
-    "routeAuthEntries": 184,
-    "routeAuthSha256": "96164baafbd2711062b00a6c14e1a1b9355c5d8c9d4243a7c6ffb4866d724700",
-    "runtimeRouteAuthSha256": "b3a114d4aa6dccfb540e43dacfebea0107e4e4e9664dcaad84a092321b21a99e",
+    "routeAuthEntries": 186,
+    "routeAuthSha256": "5e220b99312f899d1162964eab30b017c6363c81da2b1378f2d46181b56ceed2",
+    "runtimeRouteAuthSha256": "31eb4dae7655c51822d1832aa3a7b420468e38c057499532a2bce4def666247b",
     "warnings": 0
   },
   "schema": 1

@@ -53910,18 +53910,18 @@ function awaitKimiAcpWithSignal(promise, signal) {
 //   · 更早的版本没有办法拿掉。Bash(它自己起的子代理也一样)经 terminal/create 交给如意来跑:在那里拒,全自动档也一样;
 //   · 会先来问的档位在问的那一步就拒,不拿一个本来就关着的东西去问人。
 const kimiAccTool = title => (title.startsWith(`mcp__${DESKTOP_MCP_SERVER_ID}__`) ? title.slice(DESKTOP_MCP_SERVER_ID.length + 7) : '');
-// '' = nothing to add: every switch is on, or the user's own list cannot be read for certain, and then theirs must stay as it is.
+// {} = nothing to add: every switch is on, or the user's own list cannot be read for certain, and then theirs must stay as it is.
 async function kimiToolsOffEnv(config, session, env = process.env) {
   const off = [...(config.allowCommandTools === false ? ['Bash'] : []),
     ...accPolicyHiddenToolNames(config, sessionDesktopToolsOf(session)).map(name => `mcp__${DESKTOP_MCP_SERVER_ID}__${name}`)];
-  if (!off.length) return '';
+  if (!off.length) return {};
   const names = text => text.split(',').map(name => name.trim()).filter(Boolean);
   let own = names(String(env.KIMI_CODE_TOOLS_DISABLED || ''));
   if (!own.length) {
     try { own = tomlToolsDisabled(await fsp.readFile(path.join(kimiCodeHome(), 'config.toml'), 'utf8')); }
-    catch (error) { if (error?.code !== 'ENOENT') return ''; }
+    catch (error) { if (error?.code !== 'ENOENT') return {}; }
   }
-  return own ? [...new Set([...own, ...off])].join(',') : '';
+  return own ? { KIMI_CODE_TOOLS_DISABLED: [...new Set([...own, ...off])].join(',') } : {};
 }
 // The switch may also go off in the middle of a turn, so the settings are read again.
 async function kimiSwitchedOff(title, context) {
@@ -53935,7 +53935,7 @@ async function kimiSwitchedOff(title, context) {
 }
 // What the model and the tool card read. The line above the thread comes once per turn.
 function kimiRefusal(title, reason, context, toolCallId = '') {
-  const said = title === 'Bash' ? getPromptPack(context.config.locale).engineBrief.kimiCommandRefused : toolDisabledResult(title, reason).error;
+  const said = title === 'Bash' ? kimiCommandRefusedText(context.config) : toolDisabledResult(title, reason).error;
   if (toolCallId) (context.reg.kimiRefused ||= new Map()).set(toolCallId, said);
   if (title === 'Bash' && !context.reg.kimiCommandsOffTold) { context.reg.kimiCommandsOffTold = true; context.onEvent({ type: 'commands_off', agentCliType: 'kimi' }); }
   return said;
@@ -54643,8 +54643,7 @@ async function runKimiAcpTurnPrepared(context) {
   else for (const key of ['WCW_SESSION_ID', 'WCW_PORT', 'WCW_HOST', 'WCW_TOKEN', 'RUYI_INTERNAL_MCP_CAP', 'RUYI_INTERNAL_MCP_PORT']) delete env[key];
   const spawn = prepareKimiAcpSpawn(claude);
   if (spawn.kimiAcpCompat) env.RUYI_KIMI_ACP_COMPAT = '1';
-  const toolsOff = await kimiToolsOffEnv(config, session);
-  if (toolsOff) env.KIMI_CODE_TOOLS_DISABLED = toolsOff;
+  Object.assign(env, await kimiToolsOffEnv(config, session));
   const cwdWarn = cwdWarning(workingDir);
   const state = {
     assistantText: '', thinkingText: '', usage: null, model: String(session.claudeSessionModel || ''),
@@ -58394,6 +58393,7 @@ function engineBriefFacts({ engine, config, session, rg } = {}) {
     stewardOpened: !!(session && (session.createdBy === 'steward' || session.origin === 'steward')),
   };
 }
+const kimiCommandRefusedText = cfg => getPromptPack(cfg.locale).engineBrief.kimiCommandRefused;   // 05b 的拒绝说的是同一件事
 function renderCliEnvBrief(f) {
   const askNative = agentCliAdapter(f.engine).nativeAskUserQuestion;   // 原生提问是否落到如意提问卡(适配器能力)
   const pack = getPromptPack(f.locale);

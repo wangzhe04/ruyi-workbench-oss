@@ -1033,8 +1033,7 @@ function switchSettingsTab(name, force) {
     void refreshSettingsStatus();
     renderRawEventSnapshot();
   }
-  if (name === 'security') void showComponentEntryGap({ t, tCount, api, toast, errText: apiErrText });
-  if (name === 'storage') openStorageTab();   // 2026-10：占用／清理／保留策略从体检页搬到「存储与数据」
+  if (name === 'security') void showComponentEntryGap({ t, tCount, api, toast, errText: apiErrText }); else if (name === 'storage') openStorageTab();   // 2026-10：占用／清理／保留策略从体检页搬到「存储与数据」
   // 150 U10：语义开关那一行的模型状态要是此刻的。只读 GET /api/status、只更新 status.semanticRuntime 与那一行
   // （不走整份 refreshStatus —— 它会刷模型清单、现拉远端服务商的 /models；4C 审查应改 1）；边界按这一次访问计。
   if (name === 'advanced') followSemanticRuntimeStatus({
