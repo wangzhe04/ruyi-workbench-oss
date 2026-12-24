@@ -662,10 +662,10 @@ try {
     `B17 ⑧「更多」默认收起（走查③「线程页内容还是太多太杂」；实测 open=${openedA.moreOpen}）`);
   const focusedA = await waitForEval(cdp, `(() => (${DRAWER}).askFocused ? { ok: 1 } : null)()`);
   ok(Boolean(focusedA), 'B18 打开线程、数据到齐之后焦点落进问答框（走查①「打开线程回答」按下去该发生的事）');
-  const reopen = async (name, id = idA) => {
+  const reopen = async (name, id = idA, event = 'steward:open-thread') => {
     await cdp.evaluate(`window.__old = 1; window.name = ${JSON.stringify(name)}; location.reload(); true`);
     await waitForEval(cdp, `window.__old ? null : (${READY})`);
-    await cdp.evaluate(`document.dispatchEvent(new CustomEvent('steward:open-thread', { detail: { sessionId: '${id}' } })), true`);
+    await cdp.evaluate(`document.dispatchEvent(new CustomEvent('${event}', { detail: { sessionId: '${id}' } })), true`);
   };
   // 这条线程的数据都到了(提问卡已画出来),右栏还藏着。
   const arrivedHidden = () => waitForEval(cdp, `(() => { const s = ${DRAWER}; const card = document.getElementById('stewardDrawerAsk');
@@ -711,7 +711,8 @@ try {
   ok(/steward-drawer-reply/.test(afterTab), `B18i2 按一下 Tab 就到第一枚按钮(实测「${afterTab}」)`);
   // 1000–1180 宽:右栏是关着的滑出层。兜底动画不许把屏外那一份翻成可见(翻了,里面的按钮就能拿到焦点)。
   await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1100, height: 900, deviceScaleFactor: 1, mobile: false });
-  await reopen('hold:visit permission');
+  // 用焦点事件(管家自己换焦点):它不开滑出层。steward:open-thread 是人要看这一条,那一下会把它滑出来(steward-board.js slideSide)。
+  await reopen('hold:visit permission', idA, 'steward:focus-thread');
   // 右栏那条兜底动画(修前有,修后没有)要么已经走完、要么根本不在。
   await waitForEval(cdp, `document.getElementById('stewardSide').hidden ? null : 1`);
   await sleep(300);

@@ -41,7 +41,7 @@ export { pausableRunOf };
 // （不跟主题、不跟语言、焦点不归壳管），现在走 js/confirm-panel.js 那一套（建在 js/modal.js 上，
 // 与本文件底部的抽屉浮层共用同一份焦点陷阱/焦点归还语义）。
 import { confirmDanger } from './confirm-panel.js';
-import { toast, fmtTokens } from './util.js';
+import { toast, toastKeptCopies, fmtTokens } from './util.js';
 import { agentCliMeta } from './agent-cli-registry.js';
 import { describePermission } from './permission-summary.js';
 import { createPressGuard } from './prompt-press.js';
@@ -1790,7 +1790,7 @@ export function createStewardDrawer({
       const left = files.filter((file, at) => files.findIndex(other => other.toLowerCase() === file.toLowerCase()) === at);
       const names = left.filter(Boolean).map(file => file.split(/[\\/]/).pop());
       const which = names.length ? t('stewardShell.drawer.rewindLeftFiles', { names: names.slice(0, 5).join(t('common.listSeparator')) + (names.length > 5 ? '…' : '') }) : '';
-      note(left.length ? t('stewardShell.drawer.rewindDonePartly', { count: left.length }) + which : t('stewardShell.drawer.rewindDone'));
+      note(left.length ? t('stewardShell.drawer.rewindDonePartly', { count: left.length }) + which : t('stewardShell.drawer.rewindDone')); toastKeptCopies(rewound.filesReverted);
     } catch (error) { failNote(error); return; }
     await refreshOnce();
   }

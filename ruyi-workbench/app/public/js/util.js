@@ -261,6 +261,13 @@ export function toast(msg, kind = '', action = null) {
   $('toastTray').appendChild(t);
   setTimeout(() => { t.style.opacity = '0'; setTimeout(() => t.remove(), 250); }, action ? 9000 : toastDurationMs(msg, kind));
 }
+// 撤销拿走的内容可能是用户自己写的,服务端先留了一份(02 journalKeepUndone):说清楚在哪个文件夹。
+export function toastKeptCopies(reverted) {
+  const kept = (Array.isArray(reverted) ? reverted : []).map(row => row?.keptCopy).find(Boolean);
+  if (!kept) return;
+  const place = String(kept).replace(/[\\/][^\\/]*$/, '');
+  toast(t('changes.keptCopies', { place }), '', { label: t('common.gotIt'), onClick() {} });
+}
 // 键盘等价(a11y):role="button" 的 div/span 没有原生按钮的 Enter/空格 → click,这里补上。
 // 只认事件目标就是本节点(行内嵌的真按钮、输入框冒泡上来的按键不算),空格 preventDefault 防页面跟着滚。
 // 触发走 node.click(),所以原有的 onclick/addEventListener('click') 一处不用改。
@@ -339,12 +346,6 @@ export function isSpeechOnlyProvider(provider) {
 export function chatProviders(config) {
   const providers = config && Array.isArray(config.providers) ? config.providers : [];
   return providers.filter(p => p && !isSpeechOnlyProvider(p));
-}
-// 服务商清单只能整张送回去，而本页手里那份可能是旧的：别的窗口刚加的一家会连同密钥一起被抹掉。
-// 所以送之前读一次最新的清单，在它上面改；读不到才用手里的（held）。
-export async function latestProviders(api, held) {
-  try { const fresh = await api('/api/status'); if (Array.isArray(fresh?.config?.providers)) return fresh.config.providers; } catch { /* 用手里的 */ }
-  return Array.isArray(held) ? held : [];
 }
 
 // U14 走查：Provider/Claude 端点预设的 label 是后端 05-claude-engine.js 里的字面量（不过 i18n

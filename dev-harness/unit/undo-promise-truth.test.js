@@ -263,7 +263,7 @@ test('[R] "整单回退" in the steward view says how many files are not fully b
   const after = async answer => {
     const said = [];
     const ctx = vm.createContext({ sessionId: 's', session: {}, sessionExecution: { id: 'e' }, sessionExecutionObservation: 'o', firstUserTurnSeq: () => 1, validExecutionSnapshot: () => true,
-      confirmDanger: async () => true, api: async () => answer, note: text => said.push(text), failNote: error => said.push('failed ' + error), t: (key, params) => key + (params ? ':' + (params.count ?? params.names) : ''), refreshOnce: async () => {} });
+      confirmDanger: async () => true, api: async () => answer, note: text => said.push(text), failNote: error => said.push('failed ' + error), t: (key, params) => key + (params ? ':' + (params.count ?? params.names) : ''), toastKeptCopies() {}, refreshOnce: async () => {} });
     await vm.runInContext(functionBlock(drawer, 'rewindAll') + '\nrewindAll()', ctx);
     return said;
   };

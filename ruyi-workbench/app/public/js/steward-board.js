@@ -40,6 +40,7 @@ import { stewardThreadStateOf, stewardAcceptanceText, stewardThreadRunUnfinished
 // 频道条／线程详情栏／看板上恒是同一个号、同一种色。本模块不自己算色、不自己记号、不新开第二张表。
 // 121-K6b（§5）：色号的键从 sessionId 换成 missionId 之后，「这条线程属于哪个任务」这件事必须
 // 有人登记 —— 登记者只能是本模块（全仓唯一的 /api/missions 取数者），所以这一行多一个名字。
+import { rememberDisplayTitle } from './thread-facts.js';   // 单开一行：上面那条 import 被 steward-board.static 逐字钉着
 import { stewardErrorCode, stewardErrorText, stewardQueuedWaitLabel, stewardThreadHueFor,
   stewardRegisterThreadMission } from './steward-conversation.js';
 // W4b（用户 2026-09-25「重新设计管家界面」）：左栏行右侧那句时间改说人话的「多久以前」（「刚刚」「3 分钟前」），
@@ -407,6 +408,8 @@ export function createStewardBoard({
           threadCount: Number(row.threadCount) || 0,
           state: threadStateOf(row),
         });
+        // 命令面板与改名框按 state.displayTitles 说名字，没打开过的线程那里原来没有：左栏看见的名字给它们一份（已有的不动，它更新得更勤）。
+        if (state?.displayTitles && !state.displayTitles.has(String(row.sessionId))) rememberDisplayTitle(state.displayTitles, row.sessionId, row.displayTitle);
       }
       return true;
     } catch {
@@ -556,15 +559,23 @@ export function createStewardBoard({
   const railGroupClosed = new Map([['earlier', true]]);
   const railTaskOpenById = new Map();   // missionId -> 用户显式点过的展开状态（没点过就按默认判）
 
+  // 正在搜索时，有命中的组和任务一律打开（修前较早的命中藏在关着的「更早」里，只看得见一个组名）。
+  // 这时再点上的只管这一次搜索，不写进平时的开合；换一个词或清空就作废。
+  let railSearch = null;   // { query, shut: Set('g:组键' | 't:任务 id') }
+  const railShut = (key, open) => { if (open) railSearch.shut.delete(key); else railSearch.shut.add(key); };
+
   function railGroupOpen(key) {
-    return railGroupClosed.get(key) !== true;
+    return railSearch ? !railSearch.shut.has('g:' + key) : railGroupClosed.get(key) !== true;
+  }
+  function setRailGroupOpen(key, open) {
+    if (railSearch) railShut('g:' + key, open); else railGroupClosed.set(key, !open);
   }
   function railGroupHead(key, count, open) {
     const head = el('div', 'rail-gh');
     const toggle = el('button', 'rail-gh-toggle', t(RAIL_GROUP_LABELS[key] || key));
     toggle.type = 'button';
     toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
-    toggle.onclick = () => { railGroupClosed.set(key, open); renderRail(); };
+    toggle.onclick = () => { setRailGroupOpen(key, !open); renderRail(); };
     head.appendChild(toggle);
     const n = el('span', 'rail-gh-n num', String(count));
     // 组头计数只有两档颜色（§2.3「等你金色、在跑青花蓝」），其余安静 —— 样式层读这个属性。
@@ -574,13 +585,14 @@ export function createStewardBoard({
   }
   // 含等你／在跑的任务默认展开（§2.3）；用户显式点过就以他点的为准。
   function railTaskOpen(group) {
+    if (railSearch) return !railSearch.shut.has('t:' + group.missionId);
     const explicit = railTaskOpenById.get(group.missionId);
     if (explicit !== undefined) return explicit;
     const aggregate = String(group.aggregateState || '');
     return aggregate === 'needs_you' || aggregate === 'running';
   }
   function toggleTask(missionId, open) {
-    railTaskOpenById.set(String(missionId || ''), Boolean(open));
+    if (railSearch) railShut('t:' + String(missionId || ''), open); else railTaskOpenById.set(String(missionId || ''), Boolean(open));
     renderRail();
     return open;
   }
@@ -620,7 +632,7 @@ export function createStewardBoard({
     if (glyph) button.appendChild(glyph);
     // 走查 S-01：菜单开着时 renderRail 被暂缓（railInteractionLive，见下方 128f-⑫ 续那段），补画此前只挂在
     // chip 的 onMenuIdle 上 —— 「⋯」这条路径关闭时没人补，置顶／删除／停止／优先之后左栏行就一直停在旧样子。
-    // 两处修：① 菜单里的动作按钮点下去先收菜单（改名例外：它要拿这枚按钮当锚点开自己的浮层，由 popover 顶掉我们）；
+    // 两处修：① 菜单里的动作按钮点下去先收菜单（改名例外：session-experience.js 自己收，再在这一行上开它的浮层）；
     // ② 不论怎么关（Esc／点外／被别的浮层顶掉），onClose 末尾补画一次。
     const closeAfterAction = event => {
       const target = event && event.target && event.target.closest ? event.target.closest('button') : null;
@@ -850,7 +862,7 @@ export function createStewardBoard({
   // 它不是第二个过滤器，也不换焦点：只是把视线送到该看的地方。
   function jumpToGroup(key) {
     const target = key || (needsYouIds.length ? 'needs_you' : 'running');
-    railGroupClosed.set(target, false);
+    setRailGroupOpen(target, true);
     renderRail();
     const section = doc() && doc().querySelector(`#railList .rail-group[data-group="${target}"]`);
     if (!section) return '';
@@ -953,11 +965,19 @@ export function createStewardBoard({
 
   // chip 要的是【会话】而不是任务卡：先用补齐过的那一份，否则退到组合根已经持有的会话元数据
   // （state.sessions 里的 permissionMode 是权威字段，零新增请求），最后才退到只有 id 的空壳。
+  // 补齐过的那一份只是当时的样子：置顶以 state.sessions 为准；那边有更新的一份（别的窗口、管家改过）时，它带着的字段（权限等）也以它为准
+  // —— 它不带 engineRoute，模型照旧读补齐过的。
   function sessionForRow(row) {
     const id = String(row.sessionId || '');
-    if (sessionCache.has(id)) return sessionCache.get(id);
     const metas = (state && Array.isArray(state.sessions)) ? state.sessions : [];
-    return metas.find(meta => meta && String(meta.id) === id) || { id, title: row.title || '' };
+    const meta = metas.find(item => item && String(item.id) === id);
+    const kept = sessionCache.get(id);
+    if (!kept || !meta) return kept || meta || { id, title: row.title || '' };
+    const newer = String(meta.updatedAt || '') > String(kept.updatedAt || '');
+    if (!newer && Boolean(kept.pinned) === Boolean(meta.pinned)) return kept;
+    const now = { ...kept, ...(newer ? meta : { pinned: meta.pinned }) };
+    sessionCache.set(id, now);
+    return now;
   }
   // 这一行的 chip 喂当前会话（chip 就地重画自己的字），并回答「这一拍印不印」。新建行与复用行都走这里。
   function railRowChips(row, chipHost) {
@@ -1235,7 +1255,7 @@ export function createStewardBoard({
     if (open) item.classList.add('is-open');
     if (group.rows.some(row => String(row.sessionId || '') === String(selected || ''))) item.classList.add('is-sel');
     // 121 走查1-②：整行可点（多线程任务行→展开／收起，§2.3 点击语义第二条 —— 任务不是线程）。
-    bindRowClick(item, () => toggleTask(group.missionId, !railTaskOpen(group)));
+    bindRowClick(item, () => pressTask(group, !railTaskOpen(group)));
 
     const head = el('div', 'steward-board-thread-head');
     head.appendChild(threadDot());
@@ -1243,7 +1263,7 @@ export function createStewardBoard({
     title.type = 'button';
     head.title = String(group.title || '');   // 同上：图标栏里悬停色点说得出是哪一件任务
     // 多线程任务行：点它是【展开／收起】（§2.3 点击语义第二条），不是打开某一条 —— 任务不是线程。
-    title.onclick = () => toggleTask(group.missionId, !open);
+    title.onclick = () => pressTask(group, !open);
     head.appendChild(title);
     head.appendChild(el('span', 'rail-task-count num', String(group.threadCount || group.rows.length)));
     head.appendChild(statePill(shown));
@@ -1277,6 +1297,12 @@ export function createStewardBoard({
     // 线程的唯一入口）就住在它点开的那份动作表里，不再是常悬的一排。
     head.appendChild(moreButton(item, actions));
     return item;
+  }
+  // 图标栏那一档（≤980）展开的线程列表不显示（css/layout.css），展开等于没反应 —— 改成打开领头那一条（行序由服务端排好：等你的在最前）。
+  function pressTask(group, open) {
+    const list = [...(byId('railList')?.querySelectorAll('.rail-threads') || [])].find(node => node.dataset.missionId === group.missionId);
+    if (list && globalThis.getComputedStyle?.(list).display === 'none') return openRow(String((group.rows[0] || {}).sessionId || ''));
+    return toggleTask(group.missionId, open);
   }
 
   // 展开容器：`grid-template-rows: 0fr → 1fr` 的那一层（§2.9 表倒数第二行；内容高度未知也能顺）。
@@ -1510,6 +1536,7 @@ export function createStewardBoard({
     railRenderedSelected = railSelectedId();
     const focusSnap = railFocusSnapshot(host);
     const filter = railFilter();
+    if (!filter) railSearch = null; else if (railSearch?.query !== filter.query) railSearch = { query: filter.query, shut: new Set() };
     loadSearchExtras(filter);
     const groups = groupRows({ withSearchExtras: Boolean(filter) }).filter(group => group.rows.some(row => railRowMatches(row, filter)));
     const railCount = byId('railCount');
@@ -1635,7 +1662,17 @@ export function createStewardBoard({
     return done;
   }
 
+  // 听这条事件的是管家的输入框，工作台视角里它不在屏上（修前按下去什么也没有）。空左栏那一枚就是左栏的「＋ 新线程」；
+  // 给一件任务再开一条只有管家做得到：先切过去（管家没开时那枚视角钮自己会说明），切成了再把话头交给它。
+  let newThreadAfterSwitch = '';
   function newThread(missionId) {
+    if (!isStewardMode()) {
+      if (!missionId) { byId('newSessionBtn')?.click(); return missionId; }
+      newThreadAfterSwitch = missionId;
+      doc().querySelector('#lensSeg [data-lens="steward"]')?.click();
+      if (!isStewardMode() && !doc().documentElement.dataset.vt) newThreadAfterSwitch = '';   // 没切成；切换动画在走（data-vt）时属性晚一拍才变，不算
+      return missionId;
+    }
     try {
       doc().dispatchEvent(new CustomEvent(STEWARD_NEW_THREAD_EVENT, { detail: { missionId, fromSessionId: '' } }));
     } catch { /* 无 CustomEvent 的宿主 */ }
@@ -1690,8 +1727,21 @@ export function createStewardBoard({
   // 2026-09-24：它是【用户明示要看这一条】的入口（点行、「去处理」、就地回答）—— 右栏收着就为他
   // 打开；管家自己换焦点走的是 focusThread（那一路不展开）。
   function openThread(sessionId) {
+    slideSide(true);
     if (sideCollapsedActive()) setSideCollapsed(false, { sync: false });   // 紧接着的 focusThread 会 syncNow
     return focusThread(sessionId);
+  }
+
+  // 1000–1180 那一档右栏是滑出层，开合归顶栏「右栏」钮（js/app-frame.js）。用户明说要看一条线程时替他按下那枚钮，修前只有左栏的行亮一下；
+  // 已经是那个样子就不按。只跟着用户的动作走，管家自己换焦点不开它。返回「真按了」。
+  // 宽度只管开、不管关：滑出来之后窗口变窄或变宽，那个记号还在，工作台里会让工具栏盖住对话。
+  let slidOut = false;
+  function slideSide(open) {
+    const frame = byId('appFrame');
+    if (!frame || (open && (!wideEnough() || stripAllowed())) || frame.classList.contains('side-open') === open) return false;
+    byId('appSideToggleBtn')?.click();
+    slidOut = open;
+    return true;
   }
 
   // F3「就地回答」：等你的那条小行按下去 = 把这条线程变成【抽屉本体】，并把光标送进抽屉自己
@@ -1860,7 +1910,7 @@ export function createStewardBoard({
     main.appendChild(head);
     main.title = titleText;
     const asks = (row.asksYou && typeof row.asksYou === 'object' && String(row.asksYou.kind || '')) ? row.asksYou : null;
-    const say = String((asks && asks.text) || row.lastSay || '');
+    const say = String((asks && stewardAskText(asks, t)) || row.lastSay || '');   // 与左栏同一句，跟着界面语言
     if ((tone === 'attention' || tone === 'active') && say) {
       main.appendChild(el('span', 'steward-now-thread-say', say));
     }
@@ -1896,7 +1946,7 @@ export function createStewardBoard({
     const after = nowStack('after');
     placeNowStacks(before, after);
     now.dataset.focusId = String(focusId || '');
-    const signature = JSON.stringify([String(focusId || ''), rows.map(row => [
+    const signature = JSON.stringify([getLocale(), String(focusId || ''), rows.map(row => [
       String(row.sessionId || ''), threadStateOf(row), String(row.displayTitle || row.title || ''),
       String((row.asksYou && row.asksYou.text) || row.lastSay || ''),
     ])]);
@@ -2041,6 +2091,7 @@ export function createStewardBoard({
     // 换成另一条重新停靠 —— 用户看到的就是「关不掉」。窄条不成立的那一档（1000–1180 的抽屉带）
     // 保留旧语义：松开钉子，焦点回落自动挑选。
     if (stripAllowed()) { setSideCollapsed(true); return true; }
+    if (slidOut) slideSide(false);   // 替他滑出来的那一层，×／Esc 就把它收回去；他自己用顶栏钮开的照旧
     pinnedId = '';
     syncNow();
     return true;
@@ -2258,6 +2309,7 @@ export function createStewardBoard({
     // 那正是 §2.7 要消掉的行为：两个视角各记自己的现场，互不清空。
     // 钉子该松开的两种情形各自已有归口，不在这里：用户就地关掉焦点栏走 closeNow()（那是显式的
     // 「松开」），而行里再也找不到它时 currentFocusId() 自己回落到自动挑选。
+    if (slidOut) slideSide(false);   // 替用户滑出来的那一层是给这条线程看的，别留到工作台里盖着对话
     syncNow();      // 仍要跑：show 的第一个条件就是 isStewardMode()，所以这一下把右栏收起
     polling.stop();
     return true;
@@ -2292,7 +2344,8 @@ export function createStewardBoard({
     }
     // 右栏自己的开关：展开态是栏头那枚钮，收起态整条窄条就是一枚钮。两个都只调唯一那个写口。
     const sideToggle = byId('stewardSideToggleBtn');
-    if (sideToggle) sideToggle.onclick = () => { setSideCollapsed(!sideCollapsedPref); };
+    // 滑出层那一档它就是收起滑出层，不动「收起」偏好（修前屏上不变，偏好却记下了，换到宽窗口右栏就没了）。
+    if (sideToggle) sideToggle.onclick = () => { if (stripAllowed() || !slideSide(false)) setSideCollapsed(!sideCollapsedPref); };
     const sideStrip = byId('stewardSideStrip');
     if (sideStrip) sideStrip.onclick = () => { setSideCollapsed(false); };
     if (drawer && typeof drawer.setMissionRows === 'function') {
@@ -2311,6 +2364,7 @@ export function createStewardBoard({
         const id = event && event.detail && event.detail.sessionId;
         if (!id || drawer?.yields?.(event.detail)) return;
         pinnedUnverified = true;
+        if (event.type === STEWARD_OPEN_THREAD_EVENT || event.detail.asked) slideSide(true);   // asked：人点了「来自线程」那枚小头
         focusThread(id);
         void verifyPinnedRow();
       };
@@ -2351,10 +2405,19 @@ export function createStewardBoard({
 
   // 进壳：刷一次行与仲裁面（一次性，不起计时器），状态行随即有真数字，「现在这一件」随即就位。
   async function enterSteward() {
+    const missionId = newThreadAfterSwitch; newThreadAfterSwitch = '';
+    if (missionId) newThread(missionId);   // 从工作台按「＋ 线程」过来的
     await refreshBoard();
     syncPolling();
     return rows.length;
   }
+
+  // 「清理历史」（session-experience.js）不许动的线程，除了工作台那条：管家视角里左栏标着选中的／右栏开着的那条，和左栏此刻说在干活的。
+  if (state) state.threadsInUse = () => {
+    const atWork = row => row.activeTurn === true || row.queued === true || [row.lastRun, ...(Array.isArray(row.healthRuns) ? row.healthRuns : [])].some(runIsLive);
+    const shown = isStewardMode() ? [currentFocusId(), drawer?.isOpen?.() ? drawer.currentSessionId() : ''] : [];
+    return [...new Set([...shown, ...rows.filter(atWork).map(row => row.sessionId)].map(id => String(id || '')).filter(Boolean))];
+  };
 
   return Object.freeze({
     bindStewardBoard,
