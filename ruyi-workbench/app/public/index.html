@@ -862,9 +862,9 @@
                aria-label="快切" data-i18n-attr="aria-label:stewardShell.drawer.chipsSection"></div>
           <!-- ⑥ 它正在说／它刚说：在跑时是活回合尾巴（liveTail 的【末尾】≤3 句），
                不在跑时是最后一条助手消息原话的【开头】≤3 句 —— 两者都不是摘要 -->
-          <!-- 最后一轮没做成：出了什么事、去哪儿改（工作台那张卡的同一份）。没有就不出 -->
-          <div id="stewardDrawerFailure" hidden></div>
           <section id="stewardDrawerLastSay" class="steward-drawer-block">
+            <!-- 最后一轮没做成：出了什么事、去哪儿改（工作台那张卡的同一份）。没有就不出；住在这一块里，换到「过程」等页时跟着收起 -->
+            <div id="stewardDrawerFailure" hidden></div>
             <h3 id="stewardDrawerLastSayHead" class="steward-drawer-h" data-i18n="stewardShell.drawer.lastSay">它刚说</h3>
             <blockquote id="stewardDrawerLastSayText" class="steward-drawer-quote"></blockquote>
             <!-- 121-K6b（§2.6／§5）：在跑那一段的【当前动作行】，等宽字体一行

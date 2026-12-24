@@ -205,7 +205,7 @@
    （100 倍时 1400 宽、右栏开着，英文三枚全被截：「Follow the global defa…」「fake-mo…」）。3.3 起一样让完才轮到下一样：
    连接这一句 → 对话已用 → 引擎与权限 → 在用哪个模型最后才省略。 */
 .thread-head .th-conn {
-  flex: 0 1000000 auto; min-width: 0; margin: 0 0 0 auto;
+  flex: 0 1000000 auto; min-width: 6px; margin: 0 0 0 auto;   /* 点恒在：连不上时更要看得见 */
   color: var(--muted); font-size: var(--fs-xs); line-height: 1.4;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
@@ -215,7 +215,7 @@
 }
 .thread-head .th-conn[data-tone="ok"]::before { background: var(--ok); }
 /* 连得好好的就只留那颗点：一行摆不下整句时，整句折到看不见的第二行去，不留「已连…」半截。连不上时照旧把字写出来、写不下才省略。 */
-.thread-head .th-conn[data-tone="ok"] { display: flex; flex-wrap: wrap; min-width: 6px; height: 1.4em; }
+.thread-head .th-conn[data-tone="ok"] { display: flex; flex-wrap: wrap; height: 1.4em; }
 .thread-head .th-conn[data-tone="ok"]::before { flex: none; margin-block: calc((1.4em - 6px) / 2); }
 .thread-head .th-conn[data-tone="warn"]::before { background: var(--warn, var(--danger)); }
 

@@ -26,7 +26,7 @@ test('Esc closes the open menu or leaves the search box, the right column stays;
   const row = { sessionId: 'sess_A', missionId: 'sess_A', title: 'Budget', displayTitle: 'Budget', status: 'none', turnSeq: 1, lastTurn: { ok: true }, updatedAt: new Date().toISOString(), aggregateState: 'done', threadCount: 1, acceptance: { done: 0, total: 0 }, pending: {} };
   const rows = [row, { ...row, sessionId: 'sess_B', title: 'Letter', displayTitle: 'Letter' }];
   globalThis.fetch = async () => new Response(JSON.stringify({ ok: true, missions: rows }), { headers: { 'content-type': 'application/json' } });
-  const api = async url => (url.startsWith('/api/interventions') ? { ok: true, pending: world?.asking || [] } : url.startsWith('/api/sessions/') ? { ok: true, session: { id: 'sess_A', title: 'Budget', turnSeq: 1, messages: world?.said || [] }, displayTitle: 'Budget' } : { ok: true, missions: rows, pending: [] });
+  const api = async url => (url.startsWith('/api/permission/') && await world?.hold, url.startsWith('/api/interventions') ? { ok: true, pending: world?.asking || [] } : url.startsWith('/api/sessions/') ? { ok: true, session: { id: 'sess_A', title: 'Budget', turnSeq: 1, messages: world?.said || [] }, displayTitle: 'Budget' } : { ok: true, missions: rows, pending: [] });
   const state = { config: { stewardEnabledV1: true, permissionMode: 'default', providers: [{ id: 'p', type: 'openai', model: 'm' }], activeProvider: 'p' }, sessions: [], status: {}, activeTurns: new Map() };
   const { createStewardShellDomain } = await load('steward-shell.js'), { createAppFrame } = await load('app-frame.js');
   // Bound in the order of app.js.
@@ -95,6 +95,12 @@ test('the buttons under "it asks you" stay the same ones while the question does
   await look(); assert.match(note(), /drawer\.answered$/, 'the question may still be there for a moment');
   world.asking = []; await look(); assert.match(note(), /drawer\.answered$/);
   world.asking = [ask('perm_3', 'Get-Item x')]; await look(); assert.equal(note(), '');
+  // The answer is still on its way when the person looks at another thread: the line does not land there.
+  await new Promise(done => setTimeout(done, 650));
+  let arrive; world.hold = new Promise(done => { arrive = done; });
+  buttons()[0].onpointerdown(); buttons()[0].click(); await tick(5);
+  world.asking = []; await shell.drawer.openThread('sess_A'); await tick(20); arrive(); world.hold = null; await tick(20);
+  assert.equal(note(), ''); await shell.drawer.openThread('sess_B'); await tick(20);
   world.asking = []; Object.assign(rows[1], { aggregateState: 'done', pending: {}, asksYou: null }); await look();
   assert.equal(buttons().length, 0);
 });
@@ -108,6 +114,7 @@ test('"It last said" keeps the numbers of a list with their words, and shows whe
   assert.equal(await quote('Here is the answer.\n\n1. first\n2. second'), 'Here is the answer.\n\n1. first\n2. second');
   assert.equal(await quote('Three steps.\r\n1. first\r\n2. second\r\n3. third'), 'Three steps.\n1. first\n2. second …');
   assert.equal(await quote('One. Two. Three.'), 'One. Two. Three.');
+  assert.match(await quote('One. Two.\n\n```\ncode\n```\n1. first\n2. second'), /\n```\n\n…$/, 'the end of a code block stays alone on its line');
   world.said = [];
 });
 
@@ -126,6 +133,7 @@ test('a refused key is told in the column as in the workbench, with "Change key"
   assert.equal(buttons.length, 1, 'only "Change key": trying again is among the things one can say below');
   buttons[0].click(); assert.deepEqual(opened, ['settingsModal', 'providers']);
   assert.match($('stewardDrawerActivityDoing').textContent, /stoppedSince/);
+  assert.equal(box.parentNode.id, 'stewardDrawerLastSay', 'a part of the overview: the other pages of the column hide it');
   await shell.drawer.openThread('sess_A'); await tick(20);
   assert.equal(box.querySelector('.error-card-actions button'), buttons[0], 'the same button while nothing has changed');
   assert.equal((await show([said, { role: 'user', content: 'go' }, failed('x'), { role: 'user', content: 'again' }, { ...said, turnSeq: 3 }], { ok: true })).hidden, true, 'gone after a turn that worked');

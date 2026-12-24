@@ -97,7 +97,7 @@ const CSS_COMPAT_ROUTES = Object.freeze(['css/views/chat.css']);
 // 将该层替回 530acd21a 复现前值 058afc02…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
 // 3.3 线程头：views/chat-shell.css 让连接那一句、对话已用、引擎与权限先让位，模型名最后才省略；连得好好的只留一颗点。其余层未动。
 // 将该层替回 2307a1254 复现前值 b4197e43…（算法自证已做）。单独改坏一条规则，D51 和 F3 均拒绝。
-const LEGACY_STYLES_SHA256 = '7de71f7af9903359b0fc9e70b925980ca8e9027fae6106225c792bf6925a0c20';
+const LEGACY_STYLES_SHA256 = 'fa3ccc7d8ee640eefdfc13a1e56c8c0ef1242f15f27c293bf189bdbcae620f8a';
 
 function cssSourceFiles() {
   return CSS_ROUTES.map(route => path.join(PUBLIC, ...route.split('/')));

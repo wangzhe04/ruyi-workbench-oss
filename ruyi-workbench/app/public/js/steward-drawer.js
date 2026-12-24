@@ -140,7 +140,7 @@ const LIST_NUMBER = String.raw`(?<=^|\n)[ \t>]*\d{1,3}\.(?=[ \t])`;
 const SENTENCE = new RegExp(LIST_NUMBER + String.raw`(?:!\[[^\]\n]*\]\([^)\n]*\)|[^。！？.!?\n]|\.(?=[\p{L}\p{N}_]))*[。！？.!?]*\s*|(?:!\[[^\]\n]*\]\([^)\n]*\)|(?!` + LIST_NUMBER + String.raw`)[^。！？.!?]|\.(?=[\p{L}\p{N}_]))+[。！？.!?]*\s*`, 'gu');
 const splitSentences = text => text.match(SENTENCE);
 // 只摆了开头几句时，末尾留个「…」：下面那枚「看交付」里还有。
-const withCutMark = (said, whole) => (said.length < String(whole || '').replace(/\r\n/g, '\n').trim().length ? said.replace(/…$/, '') + ' …' : said);
+const withCutMark = (said, whole) => (said.length < String(whole || '').replace(/\r\n/g, '\n').trim().length ? said.replace(/…$/, '') + (/(?:```|~~~|\|)$/.test(said) ? '\n\n…' : ' …') : said);
 
 // 「它刚说」= 最后一条助手消息的【原话】前 ≤3 句（§8.13：不是模型另写的摘要）。中英句末标点同表。
 export function lastSaySentences(text, max = STEWARD_LAST_SAY_SENTENCES) {
@@ -1288,7 +1288,7 @@ export function createStewardDrawer({
             }),
           });
           if (!answered || answered.ok !== true) { failNote((answered && answered.error) || 'answer_failed'); return; }
-          note(t('stewardShell.drawer.answered'), asked);
+          if (id === sessionId) note(t('stewardShell.drawer.answered'), asked);
         } catch (error) { failNote(error); return; }
       } else if (!(await composer.say(text))) return;
       clearSentDraft(id, text);
@@ -1670,17 +1670,15 @@ export function createStewardDrawer({
   const composer = createThreadComposer({ byId, id: () => sessionId, title: () => displayTitle, note, fail: failNote, after: refreshOnce });
 
   async function runQuickReply(reply) {
+    const id = sessionId, answered = () => { if (id === sessionId) note(t('stewardShell.drawer.answered'), reply.interventionId); };   // 等回音的时候换了线程：那一句不落到别的线程底下
     if (!reply || reply.kind === 'window') { if (reply) doc().dispatchEvent(new CustomEvent('ruyi:open-prompt', { detail: { id: reply.interventionId } })); return; }
     try {
       if (reply.kind === 'permission') {
-        const decided = await api('/api/permission/decision', {
-          method: 'POST',
-          body: JSON.stringify({ requestId: reply.interventionId, behavior: reply.behavior }),
-        });
+        const decided = await api('/api/permission/decision', { method: 'POST', body: JSON.stringify({ requestId: reply.interventionId, behavior: reply.behavior }) });
         if (!decided || decided.ok !== true) { failNote((decided && decided.error) || 'decision_failed'); return; }
-        note(t('stewardShell.drawer.answered'), reply.interventionId);
+        answered();
       } else if (reply.kind === 'question') {
-        const answered = await api('/api/chat/answer', {
+        const taken = await api('/api/chat/answer', {
           method: 'POST',
           body: JSON.stringify({
             sessionId,
@@ -1689,8 +1687,8 @@ export function createStewardDrawer({
             content: reply.label,
           }),
         });
-        if (!answered || answered.ok !== true) { failNote((answered && answered.error) || 'answer_failed'); return; }
-        note(t('stewardShell.drawer.answered'), reply.interventionId); if (pendingForThread?.id === reply.interventionId) byId('stewardDrawerAskInput').value = '';   // 那半句是写给这道题的
+        if (!taken || taken.ok !== true) { failNote((taken && taken.error) || 'answer_failed'); return; }
+        answered(); if (pendingForThread?.id === reply.interventionId) byId('stewardDrawerAskInput').value = '';   // 那半句是写给这道题的
       } else if (reply.kind === 'plan' || reply.kind === 'pool') {
         // 117m-A2：这两类走【既有】的统一决策契约端点（75b 立的那一条，交办台的收件箱抽屉走的
         // 就是它）。不新起路径，也不各自去找 /api/plan/decision 与 /api/agent-runs/:id 那两个
@@ -1706,7 +1704,7 @@ export function createStewardDrawer({
           }),
         });
         if (!decided || decided.ok !== true) { failNote((decided && decided.error) || 'decision_failed'); return; }
-        note(t('stewardShell.drawer.answered'), reply.interventionId);
+        answered();
       } else if (!(await composer.say(reply.text, { typed: false }))) return;
     } catch (error) { failNote(error); return; }
     await refreshOnce();

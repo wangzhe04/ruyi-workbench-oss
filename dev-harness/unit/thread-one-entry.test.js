@@ -131,6 +131,13 @@ test('an answer picked in the question window goes out once, and only what a per
   assert.deepEqual(said(['option_1'], 'and a little red', { ...one, answerMode: 'multiple' }), ['Which colour?: Blue, and a little red', 'and a little red', ['option_1']]);
   assert.deepEqual(said([], 'red'), ['Which colour?: red', 'red', []]);
   assert.equal(said([], 'Blue')[0], 'Which colour?: Blue', 'typed what is also on the list');
+  // Names that are the number of another option, and two options of the same name.
+  const copies = { ...one, question: 'How many copies?', options: [{ id: '1', label: '2' }, { id: '2', label: '3' }, { id: '3', label: '2' }] };
+  const shaped = (row, question = copies) => { const got = s.normalizeQuestionAnswer({ answers: [{ questionId: 'q', selectedOptionIds: [], otherText: '', ...row }] }, [question]); return [got.answers[0].answer, got.answers[0].selectedOptionIds, got.answers[0].otherText]; };
+  assert.deepEqual(shaped({ selectedOptionIds: ['1'], answer: ['2'] }), [['2'], ['1'], '']);
+  assert.deepEqual(shaped({ selectedOptionIds: ['3'], answer: ['2'] }), [['2'], ['3'], '']);
+  assert.deepEqual(shaped({ otherText: '2', answer: ['2'] }), [['2'], [], '2'], 'own words stay own words');
+  assert.deepEqual(shaped({ selectedOptionIds: ['2'], answer: ['3', 'and one for me'] }), [['3', 'and one for me'], ['2'], 'and one for me'], 'own words that only stand in the old place are not lost');
   assert.equal(s.normalizeQuestionAnswer({ answers: [{ questionId: 'q', answer: ['Blue'] }] }, [one]).content, 'Which colour?: Blue', 'an older page sends only the name');
 });
 

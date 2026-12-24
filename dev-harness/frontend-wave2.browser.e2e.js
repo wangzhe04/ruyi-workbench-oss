@@ -324,6 +324,10 @@ function fireAndForget(fx, pathname, body) {
         await sleep(300);
         await fx.resize(760, 560); await sleep(400);
         ok(await left() <= 2, `F12.${lens}.1 在末尾的人，窗口拉小之后还在末尾（差 ${await left()}px）`);
+        // 底下长出一大截（点开一段长文字）而人没有滚动：他看的不是末尾了，框再变也不许拉走他。
+        const place = await ev(`(() => { const b = document.getElementById('${box}'), more = document.createElement('div'); more.style.height = '900px'; document.getElementById('f12').append(more); return b.scrollTop; })()`);
+        await sleep(100); await fx.resize(760, 520); await sleep(400);
+        ok(Math.abs(await ev(`document.getElementById('${box}').scrollTop`) - place) <= 2, `F12.${lens}.1b 底下长出一截之后只是窗口变矮，看着的地方不动`);
         await ev(`document.getElementById('${box}').scrollTop = 300, true`); await sleep(300);
         await fx.resize(1000, 640); await sleep(400);
         ok(await left() > 200, `F12.${lens}.2 往上翻着看的人不被拉走（差 ${await left()}px）`);

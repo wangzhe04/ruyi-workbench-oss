@@ -354,10 +354,22 @@ export function autoGrow(ta) {
   ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight, 260) + 'px';
   watchGrowWidth(ta);
 }
-// 框的大小变了（窗口拉小、输入框长高、右栏打开）：work 放到下一帧，在通知里当场改版面浏览器会报「ResizeObserver loop」。
-// 两条对话流用它跟住末尾：这时没有滚动事件，修前最后几行和它们的按钮就留在输入框背后。
-export function whenResized(node, work) {
-  if (node && typeof ResizeObserver === 'function') new ResizeObserver(() => requestAnimationFrame(work)).observe(node);
+// 对话的框变了大小（窗口拉小、输入框长高、右栏打开）：变之前人就在末尾，toEnd 把他留在末尾；这时没有滚动事件，修前最后几行和它们的按钮留在输入框背后。
+// 「变之前在不在末尾」要现量，不能信「上次滚动时在末尾」：点开一段长文字，底下长出一大截而人没有滚动，他正在看的就不是末尾了。
+//   · 宽没变（输入框长高）：拿变之前的高算得出来；
+//   · 宽变了，字重新折行，算不出来：用动手那一刻（按下、敲键、指针离开窗口去拉边框）量的。
+// toEnd 放到下一帧：在通知里当场改版面，浏览器会报「ResizeObserver loop」。
+export function keepEndInView(node, toEnd, slack = 40) {
+  if (!node || typeof ResizeObserver !== 'function') return;
+  let height = node.clientHeight, width = node.clientWidth, near = true;
+  const left = tall => node.scrollHeight - node.scrollTop - tall, look = () => { if (node.clientHeight) near = left(node.clientHeight) < slack; };
+  for (const name of ['pointerdown', 'keydown']) document.addEventListener(name, look, { capture: true, passive: true });
+  document.documentElement?.addEventListener('mouseleave', look);
+  new ResizeObserver(() => {
+    const was = node.clientWidth === width ? left(height) < slack : near;
+    height = node.clientHeight; width = node.clientWidth;
+    if (was && height) requestAnimationFrame(toEnd);
+  }).observe(node);
 }
 // W2-F4：高度是按【当时的宽度】量的。回合进行中输入框被工具键挤窄时，占位符/长句折成很多行，autoGrow 量到的是窄宽下的高度
 // （实测停在 144px）；发送后下拉收起、输入框变宽，但没人再量 —— 高度就卡在那，要等下一次 input。
