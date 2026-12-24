@@ -142,7 +142,7 @@ test('[P3] 缓存过期:清单立刻答旧值,顺手起一次后台重探', asyn
   assert.notEqual(out, HUNG);
   assert.equal(out.capabilitiesPending, true, '过期矩阵仍会变，前端须按 pending 继续重取');
   assert.equal(srv.peekCapabilities().provisional, undefined, '只标记本次清单，不能改写全局缓存');
-  assert.equal(rowsById(out.playbooks).get('ocr-scan').status, 'available', '答的是旧值');
+  assert.equal(rowsById(out.playbooks).get('merge-excel').status, 'available', '答的是旧值');
   assert.equal(ev('!!_capInflight'), true, '过期就顺手起一次后台重探');
   const retry = await guard(ev('listPlaybooksNonBlocking')(config));
   assert.equal(retry.capabilitiesPending, true);
@@ -151,7 +151,7 @@ test('[P3] 缓存过期:清单立刻答旧值,顺手起一次后台重探', asyn
   await guard(ev('_capInflight'));
   const settled = await guard(ev('listPlaybooksNonBlocking')(config));
   assert.equal(settled.capabilitiesPending, false);
-  assert.equal(rowsById(settled.playbooks).get('ocr-scan').status, 'needs_config', '前端重取时能看到新探测值');
+  assert.equal(rowsById(settled.playbooks).get('merge-excel').status, 'needs_config', '前端重取时能看到新探测值');
 });
 
 test('[P4] 完整矩阵里桌面组件还在起:capabilitiesPending:true;服务入口那一路给同一份判定', async () => {
@@ -160,12 +160,12 @@ test('[P4] 完整矩阵里桌面组件还在起:capabilitiesPending:true;服务�
   seed(ACC_STARTING);
   const starting = await guard(ev('listPlaybooksNonBlocking')(config));
   assert.equal(starting.capabilitiesPending, true, '桌面组件还在起:矩阵还会变');
-  assert.deepEqual(view(rowsById(starting.playbooks).get('ocr-scan')), UNKNOWN_OPEN);
+  assert.deepEqual(view(rowsById(starting.playbooks).get('merge-excel')), UNKNOWN_OPEN);
   const fullPath = await guard(ev('listPlaybooksWithAvailability')(config));
-  assert.deepEqual(view(rowsById(fullPath).get('ocr-scan')), UNKNOWN_OPEN, '完整矩阵那一路(服务入口 / 管家工具)同一判定');
+  assert.deepEqual(view(rowsById(fullPath).get('merge-excel')), UNKNOWN_OPEN, '完整矩阵那一路(服务入口 / 管家工具)同一判定');
   seed({ present: false, toolCount: 0, optional: NO_OPTIONAL });
   const absent = await guard(ev('listPlaybooksNonBlocking')(config));
   assert.equal(absent.capabilitiesPending, false, '确定不在:矩阵定了');
-  assert.equal(rowsById(absent.playbooks).get('ocr-scan').status, 'needs_config');
+  assert.equal(rowsById(absent.playbooks).get('merge-excel').status, 'needs_config');
   srv.invalidateCapabilityCache();
 });

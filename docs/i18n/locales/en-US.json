@@ -1747,7 +1747,7 @@
   "skills.builtin.playbook.meetingMinutes.name": "Prepare Meeting Minutes",
   "skills.builtin.playbook.mergeExcel.description": "Join the Excel and CSV tables in a folder into one clean table: columns, units, duplicates and total rows are sorted out, and it says what was left out.",
   "skills.builtin.playbook.mergeExcel.name": "Merge Excel Workbooks",
-  "skills.builtin.playbook.ocrScan.description": "Use OCR to turn scanned images into editable text; PDFs with a text layer are extracted directly.",
+  "skills.builtin.playbook.ocrScan.description": "Turn scans and photos into text; PDFs with a text layer are extracted directly. Much more accurate with the component Scan text, which marks figures it is not sure of.",
   "skills.builtin.playbook.ocrScan.name": "OCR Scans to Text",
   "skills.builtin.playbook.pdfSummarize.description": "Extract text from PDFs in a folder, summarize each one, and create an overview.",
   "skills.builtin.playbook.pdfSummarize.name": "PDF Text Summary",

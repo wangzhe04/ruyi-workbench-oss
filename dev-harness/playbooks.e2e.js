@@ -12,7 +12,7 @@ const { releaseEnvironment } = require('./lib/release-checks');
 //   ① GET /api/playbooks lists every built-in on disk with a complete schema (id/title/icon/desc/inputs/
 //      promptTemplate/requires/engineHint/uiMode + available/unavailableReason), inputs typed.
 //   ② requires:['network'] availability — with capabilityProbeUrl at a DEAD port (offline), a network-
-//      requiring playbook is available:false with a reason. The desktopMcp-requiring built-in (ocr-scan)
+//      requiring playbook is available:false with a reason. The desktopMcp-requiring built-in (merge-excel)
 //      is likewise unavailable when no desktop bridge is present. 3.1:GET 不再等冷能力探测(带 capabilitiesPending),
 //      「与能力矩阵一致」比的是定下来之后的那一份(首屏秒回与起动期 unknown 见 playbooks-nonblocking.e2e.js)。
 //   ③ POST a user playbook round-trips (GET shows it) + a user id OVERRIDES a built-in + DELETE removes the
@@ -194,7 +194,7 @@ const DRAFT_JSON = JSON.stringify({
     ok(merge && merge.builtin === true, '① built-in flagged builtin:true');
 
     // ── ② availability evaluation ────────────────────────────────────────────────────────────────────
-    // desktopMcp: assert the LIVE ocr-scan availability AGREES with the actual capability matrix (present
+    // desktopMcp: assert the LIVE merge-excel availability AGREES with the actual capability matrix (present
     // depends on whether an ai-computer-control sibling is in this checkout — so we compare, not hardcode).
     // 3.1:GET /api/playbooks 不再等冷能力探测 —— 首请求拿到的可能是临时矩阵(capabilitiesPending:true,桌面卡 unknown)。
     // 「与能力矩阵一致」要比的是定下来的那一份:先让 /api/capabilities 把完整矩阵探完,取清单到 capabilitiesPending:false 为止,
@@ -207,9 +207,9 @@ const DRAFT_JSON = JSON.stringify({
     byId.clear();
     for (const p of (list && list.playbooks) || []) byId.set(p.id, p);
     const desktopPresent = !!(liveCaps && liveCaps.desktopMcp && liveCaps.desktopMcp.present);
-    const ocr = byId.get('ocr-scan');
-    ok(ocr && ocr.available === desktopPresent, '② ocr-scan (requires desktopMcp) availability agrees with caps.desktopMcp.present (' + desktopPresent + ')');
-    if (!desktopPresent) ok(/桌面控制/.test(ocr.unavailableReason || ''), '② ocr-scan unavailable reason mentions 桌面控制');
+    const excel = byId.get('merge-excel');
+    ok(excel && excel.available === desktopPresent, '② merge-excel (requires desktopMcp) availability agrees with caps.desktopMcp.present (' + desktopPresent + ')');
+    if (!desktopPresent) ok(/桌面控制/.test(excel.unavailableReason || ''), '② merge-excel unavailable reason mentions 桌面控制');
     // Deterministic UNIT proof of the desktopMcp-unavailable path (env-independent): eval with present:false.
     const unitOcr = srv.normalizePlaybook({ id: 'u-ocr', title: 'T', promptTemplate: 'x', requires: ['desktopMcp'] });
     const unitEval = srv.evalPlaybookAvailability(unitOcr, { desktopMcp: { present: false }, network: { online: true }, provider: null });
@@ -364,7 +364,7 @@ const DRAFT_JSON = JSON.stringify({
     ok(mAvail.match.guidance.length === 0 && mAvail.match.guidanceDropped === 0, '⑦ 可用服务配置引导 0 条(≤1 判据)');
     ok(mAvail.match.playbooks.length === 7 && mAvail.match.playbooks[0].available === true, '⑦ organize 类 7 条模板可用在前');
     // needs_config 双缺失夹具:coding 用户模板 requires[network,vision],本夹具离线(死 probe)+fake 无视觉
-    // → 缺两类(注意 desktopMcp 在本夹具 present:true,不能拿它凑第二个缺失 —— ② 的 ocr-scan 行可证)。
+    // → 缺两类(注意 desktopMcp 在本夹具 present:true,不能拿它凑第二个缺失 —— ② 的 merge-excel 行可证)。
     const codePb = { id: 'test-nl-coding', title: '代码任务甲', icon: '🧪', desc: 'x', inputs: [], promptTemplate: '做 {q}', requires: ['network', 'vision'], uiMode: 'both', service: 'coding' };
     const saveCode = await reqJson(WB_PORT, 'POST', '/api/playbooks', { playbook: codePb }, hdr);
     ok(saveCode.status === 200 && saveCode.json && saveCode.json.ok, '⑦ POST coding user playbook ok');

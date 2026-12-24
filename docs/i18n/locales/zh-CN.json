@@ -1747,7 +1747,7 @@
   "skills.builtin.playbook.meetingMinutes.name": "整理会议纪要",
   "skills.builtin.playbook.mergeExcel.description": "把一个文件夹里的多个 Excel 和 CSV 表格合成一张总表：列名、单位、重复和合计行都理清，并说明哪些没合进去",
   "skills.builtin.playbook.mergeExcel.name": "合并多个 Excel 表格",
-  "skills.builtin.playbook.ocrScan.description": "把扫描件图片通过 OCR 识别成可编辑文字；带文字层的 PDF 直接提取文字",
+  "skills.builtin.playbook.ocrScan.description": "把扫描件和照片读成文字；PDF 有文字层就直接提取。装了组件「扫描件识字」会准得多，拿不准的数字会标出来",
   "skills.builtin.playbook.ocrScan.name": "扫描件 OCR 转文字",
   "skills.builtin.playbook.pdfSummarize.description": "把一个文件夹里的多份 PDF 提取文本,逐份摘要并汇总成一份总览",
   "skills.builtin.playbook.pdfSummarize.name": "PDF 文本汇总",
