@@ -175,6 +175,9 @@ const TurnEnd = (() => {
         if (receipt && !sessionSchedulerTurnMatches(committed.stewardLastTurn, { ...receipt, seq: Number(row.seq) })) throw new Error('Scheduler outcome identity changed before commit');
         over();
       } catch (cause) {
+        // The thread was deleted, before or during the write: there is no head left to write to, and nothing is uncertain.
+        // The task keeps its own record (13s); held back here, it would stay "running" until the next start.
+        if (sessionSaveIsTombstoned(session)) return over();
         // Keep this owner's pending fence and the scheduler's durable in-flight
         // occurrence. Recovery reports unknown; it must never replay the work.
         throw Object.assign(new Error('Scheduler outcome publication is uncertain'), { code: 'SCHEDULER_OUTCOME_UNCERTAIN', cause });

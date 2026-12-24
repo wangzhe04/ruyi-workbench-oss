@@ -4893,16 +4893,16 @@ async function runSessionTurn(input) {
   // A missing/corrupt session id must not crash the turn: fall back to a fresh session (loadSession
   // already isolated the corrupt file as .corrupt).
   const loadedSession = body.sessionId ? await loadSession(body.sessionId) : null;
-  if (['steward', 'thread_relay'].includes(source) && body.sessionId && !loadedSession) throw Object.assign(new Error('目标线程已不存在,没有另开任务'), { code: 'SESSION_NOT_FOUND', statusCode: 404 });
+  // 系统自己起的唤醒回合绝不顺手新建会话:HTTP 的「合法 id 但装载不到 → 新建」是给用户的兜底(损坏会话被隔离后继续聊),
+  // 对唤醒不成立 —— 线程在 runAgentWake 校验之后被删(或装载瞬时失败)时,新建只会冒出一条只有唤醒通知的孤儿会话。
+  // 用户删掉的线程也不在此列,不论这一回合是谁起的(定时任务、另一个窗口、还在路上的一句话):不许换个 id 又冒出来。
+  if (!loadedSession && (source === AGENT_WAKE_SOURCE || body.sessionId && (['steward', 'thread_relay'].includes(source) || sessionDeleteTombstones.has(body.sessionId)))) throw sessionGoneError();
   if (loadedSession && typeof body.expectedCwd === 'string' && String(loadedSession.cwd || '') !== body.expectedCwd) throw Object.assign(new Error('目标线程的工作区已变化,请重新选择目标'), { code: 'SESSION_WORKSPACE_CHANGED', statusCode: 409 });
   if (loadedSession && Number.isSafeInteger(body.expectedTurnSeq) && Number(loadedSession.turnSeq) !== body.expectedTurnSeq) throw Object.assign(new Error('目标任务已进入其它回合,请刷新交付卡后重试'), { code: 'DELIVERY_CHANGED', statusCode: 409 });
   if (loadedSession && body.expectedDelivery) {
     const sourceCheck = await StewardHooks.validateDeliveryReference(loadedSession.id, body.expectedDelivery, storedConfig);
     if (!sourceCheck.ok) throw Object.assign(new Error(sourceCheck.message || '修订来源已变化'), { code: 'DELIVERY_CHANGED', statusCode: 409 });
   }
-  // 系统自己起的唤醒回合绝不顺手新建会话:HTTP 的「合法 id 但装载不到 → 新建」是给用户的兜底(损坏会话被隔离后继续聊),
-  // 对唤醒不成立 —— 线程在 runAgentWake 校验之后被删(或装载瞬时失败)时,新建只会冒出一条只有唤醒通知的孤儿会话。
-  if (!loadedSession && source === AGENT_WAKE_SOURCE) throw Object.assign(new Error('session not found'), { code: 'SESSION_NOT_FOUND', statusCode: 404 });
   if (!loadedSession && typeof cliPathsProvisionalActive === 'function' && cliPathsProvisionalActive()) {
     // 新线程:先按 createSession 会给的路由(请求覆盖 > 「上一次用的」> 全局)预判引擎。判不出是 provider 就先关作用域重进,
     // 让新线程在等完探测之后才落盘(同修前次序;判错只会多等,不会让 CLI 回合拿到开机视图)。
@@ -4966,6 +4966,8 @@ async function runSessionTurn(input) {
   // (不计连败),唤醒侧(runAgentWake)则把账退回去等那一回合收尾时补唤醒。
   const attachments = await presentAttachments(body.attachments);   // 要等文件,所以在忙不忙的检查之前:从检查到登记不许有 await
   const relayAdmission = source === 'thread_relay' && body.relayLifecycle ? await body.relayLifecycle.prepareAdmission() : null;
+  // 装载之后、登记之前线程被删掉了:删除那边看不见还没登记的回合,停不了它,所以在这里拒。到登记为止不再有 await。
+  if (sessionSaveIsTombstoned(session)) throw sessionGoneError();
   const busySettler = turnSettlers.get(session.id) || null;
   const busySource = busySettler ? String(busySettler.source || '') : '';
   if (busySettler && busySource && (busySource !== source || EXCLUSIVE_TURN_SOURCES.has(source) || body.expectedDelivery)) {
