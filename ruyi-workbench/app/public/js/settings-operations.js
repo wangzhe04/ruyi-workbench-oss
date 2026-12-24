@@ -122,8 +122,7 @@ export function createSettingsOperationsDomain({
         if (errors) { errors.style.display = 'block'; errors.textContent = (result.errors || []).join('; '); }
         const disabledApply = $('ovApplyBtn'); if (disabledApply) disabledApply.disabled = true;
       }
-      const sha = $('ovSha256'); if (sha) sha.textContent = result.zipSha256 || '—';
-      if (previewBox) previewBox.style.display = 'block';
+      if (previewBox) { $('ovSha256').textContent = result.zipSha256 || '—'; previewBox.style.display = 'block'; }
     } catch (error) {
       if (hint) hint.textContent = t('settings.update.precheckFailed') + ': ' + apiErrText(error);
     }
