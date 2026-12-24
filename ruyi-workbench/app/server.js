@@ -51899,14 +51899,16 @@ function mcpUpsertEntry(prevEntry, server) {
   else if (!remote && sent.command !== undefined && String(sent.command).trim() !== prevEntry.command) delete kept.args;
   return { ...kept, ...sent };
 }
-// "Import from folder" when there is a connector of that id: what a yes would make of it, and what the question shows. The user's
+// An import (from a folder, or from the settings of Claude or Codex) when there is a connector of that id: what a yes would make of it, and what the question shows. The user's
 // switches stay (on or off, tools, limits, one at a time). Keys go along only when the folder is the one that this connector works in and
-// that is imported now, for a remote one when the address is the same; a value that the new manifest brings itself wins.
+// that is imported now, for a remote one when the address is the same; a value that the new manifest brings itself wins. Without a folder
+// (an entry of Claude or Codex mostly names none) they go along when the very same program is started with the very same arguments.
 function mcpFolderReplacement(prevEntry, entry, folder) {
   const at = value => { const place = path.resolve(String(value || '.')); return process.platform === 'win32' ? place.toLowerCase() : place; };
   const remote = mcpEntryIsRemote(entry), field = remote ? 'headers' : 'env', next = { ...entry };
   for (const key of ['enabled', 'startupTimeoutMs', 'toolTimeoutMs', 'enabledTools', 'disabledTools', 'oneAtATime']) if (prevEntry[key] !== undefined) next[key] = prevEntry[key];
-  if (mcpEntryIsRemote(prevEntry) === remote && (remote ? prevEntry.url === entry.url : Boolean(prevEntry.cwd) && at(prevEntry.cwd) === at(folder) && at(entry.cwd) === at(folder))) {
+  const sameProgram = !prevEntry.cwd && !entry.cwd && !folder && require('node:util').isDeepStrictEqual([prevEntry.command, prevEntry.args || []], [entry.command, entry.args || []]);
+  if (mcpEntryIsRemote(prevEntry) === remote && (remote ? prevEntry.url === entry.url : sameProgram || Boolean(prevEntry.cwd) && at(prevEntry.cwd) === at(folder) && at(entry.cwd) === at(folder))) {
     next[field] = { ...entry[field] };
     for (const [name, value] of Object.entries(prevEntry[field] || {})) if (!next[field][name]) next[field][name] = value;
     if (prevEntry.bearerTokenEnvVar && !next.bearerTokenEnvVar) next.bearerTokenEnvVar = prevEntry.bearerTokenEnvVar;
@@ -112417,6 +112419,7 @@ async function handleMigrationApiRoutes(req, res, pathname) {
 
 // ── MCP 域:/api/mcp/import-folder、/api/mcp/import-config/scan|apply ─────────────────────────
 // The HyperLink window (13bq): review is local and never starts an engine. Session, workspace and registry come from the host.
+const mcpIdExists = asked => apiFailure('mcp.id_exists', asked, `已经有一个连接器「${asked.label}」(${asked.id})。没有改动它;确认之后才替换。`, 409);
 async function handleMcpApiRoutes(req, res, pathname) {
   if (req.method === 'POST' && pathname === '/api/hyperlink/project') return RuyiHyperLink.page(req,res,false);
   if (req.method === 'POST' && pathname === '/api/hyperlink/preview') return RuyiHyperLink.page(req,res,'preview');
@@ -112468,7 +112471,7 @@ async function handleMcpApiRoutes(req, res, pathname) {
       config.dismissedMcpIds = (Array.isArray(config.dismissedMcpIds) ? config.dismissedMcpIds : []).filter(x => x !== cleaned.id);
       return { value: updated };
     });
-    if (!imp.ok && imp.value && imp.value.confirm) return send(res, apiFailure('mcp.id_exists', imp.value, `已经有一个连接器「${imp.value.label}」(${imp.value.id})。没有改动它;确认之后才替换。`, 409));
+    if (!imp.ok && imp.value && imp.value.confirm) return send(res, mcpIdExists(imp.value));
     if (!imp.ok) return send(res, json({ ok: false, error: imp.value === 'reserved' ? 'toolbox- 开头的 id 留给扩展组件，请在清单里换一个 id' : '外部 MCP 数量已达上限(最多 10 个),请先移除一个再导入' }));
     const next = imp.config; const updated = imp.value;
     // hunt2-mcp:同 id 覆盖导入 = 用户修好了这条连接器;旧进程 / 在途启动 / 失败冷却按 id 记账,不作废就还是旧的。
@@ -112484,7 +112487,8 @@ async function handleMcpApiRoutes(req, res, pathname) {
   }
   // 48c: MCP 配置导入器 v1 -- 从 Claude Code / Codex 配置导入(03 §4.1)。两步:scan(发现+冲突检测) -> apply(勾选写回)。
   //   POST /api/mcp/import-config/scan { paths?: [...] }  -- paths 缺省自动发现 ~/.claude.json + ~/.codex/config.toml
-  //   POST /api/mcp/import-config/apply { servers: [{id,label,command,args,env,cwd}] }  -- 只导 stdio(unsupported 跳过),id 撞名更新,≤10 上限
+  //   POST /api/mcp/import-config/apply { servers: [{id,label,command,args,env,cwd}], confirm?: {id: 点头的那一份} }  -- unsupported 跳过,≤10 上限;
+  //   id 已经有了就与从文件夹导入一样先问(409 mcp.id_exists,一次问一个,这一次什么都不写)
   if (req.method === 'POST' && pathname === '/api/mcp/import-config/scan') {
     const body = await readJsonBody(req);
     const config = await readConfig();
@@ -112499,7 +112503,7 @@ async function handleMcpApiRoutes(req, res, pathname) {
   }
   if (req.method === 'POST' && pathname === '/api/mcp/import-config/apply') {
     const body = await readJsonBody(req);
-    const incoming = Array.isArray(body && body.servers) ? body.servers : [];
+    const incoming = Array.isArray(body && body.servers) ? body.servers : [], agreed = body && body.confirm && typeof body.confirm === 'object' ? body.confirm : {};
     // 117n-M2:同 import-folder,合并 + 上限 + dismissed 记账整段进 mutateConfig 的临界区。
     const imp = await mutateConfig(async (config) => {
       const list = Array.isArray(config.externalMcpServers) ? config.externalMcpServers.slice() : [];
@@ -112510,8 +112514,13 @@ async function handleMcpApiRoutes(req, res, pathname) {
         if (raw && raw.unsupported) { skipped.push({ id: String(raw && raw.id || ''), reason: String(raw.unsupported) }); continue; }
         const srv = sanitizeExternalMcpServer(raw); // 复用 import-folder 同款清洗(stdio:需 id+command;远程:需 id+http(s) url)
         if (!srv) { skipped.push({ id: String(raw && raw.id || ''), reason: '无效条目(缺 id/command/url)' }); continue; }
+        if (added.includes(srv.id) || updated.includes(srv.id)) { skipped.push({ id: srv.id, reason: '同一个 id 在这次导入里出现了两次,只用了前面那一条' }); continue; }
         const idx = list.findIndex(s => s && s.id === srv.id);
-        if (idx >= 0) { list[idx] = srv; updated.push(srv.id); }
+        if (idx >= 0) {
+          const { next, same, confirm, question } = mcpFolderReplacement(list[idx], srv, srv.cwd);
+          if (!same && !(Object.hasOwn(agreed, srv.id) && agreed[srv.id] === confirm)) return { abort: { ...question, confirm } };
+          list[idx] = next; updated.push(srv.id);
+        }
         else if (isToolboxServerId(srv.id)) skipped.push({ id: srv.id, reason: 'toolbox- 开头的 id 留给扩展组件，请换一个 id' });
         else {
           if (list.length >= 10) { skipped.push({ id: srv.id, reason: '外部 MCP 数量已达上限(10)' }); continue; }
@@ -112525,13 +112534,16 @@ async function handleMcpApiRoutes(req, res, pathname) {
       config.dismissedMcpIds = (Array.isArray(config.dismissedMcpIds) ? config.dismissedMcpIds : []).filter(x => !reImported.has(x));
       return { value: { added, updated, skipped } };
     });
+    if (!imp.ok && imp.value && imp.value.confirm) return send(res, mcpIdExists(imp.value));
     if (!imp.ok) return send(res, json({ ok: false, error: '没有可导入的条目', skipped: imp.value.skipped }));
     const next = imp.config; const { added, updated, skipped } = imp.value;
     for (const id of [...added, ...updated]) invalidateMcpRuntime(id);   // 同 import-folder:作废旧运行时状态
     await generateMcpConfig().catch(() => {});
+    const keeps = {};   // 哪几条在 Claude Code 里还是原来的样子(同 import-folder 的 claudeKeeps,按 id)
+    for (const id of updated) { const kept = await claudeKeepsConnector(next, id).catch(() => ''); if (kept) keeps[id] = kept; }
     void syncMcpServersToClaude(next).catch(() => {});
     logEvent({ kind: 'mcp_import', ids: [...added, ...updated], added: added.length, updated: updated.length, source: 'import-config' });
-    return send(res, json({ ok: true, added, updated, skipped }));
+    return send(res, json({ ok: true, added, updated, skipped, ...(Object.keys(keeps).length ? { claudeKeeps: keeps } : {}) }));
   }
   // ── 第55波 EC-C 55a: MCP 运维闭环 -- 统一连接器读模型 + 健康探针 ──
   // GET /api/mcp/connectors?probe=1  -> 统一清单(desktop/config/drop-in 三源 + source/transport/

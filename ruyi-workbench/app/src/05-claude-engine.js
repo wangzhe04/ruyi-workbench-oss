@@ -1725,14 +1725,16 @@ function mcpUpsertEntry(prevEntry, server) {
   else if (!remote && sent.command !== undefined && String(sent.command).trim() !== prevEntry.command) delete kept.args;
   return { ...kept, ...sent };
 }
-// "Import from folder" when there is a connector of that id: what a yes would make of it, and what the question shows. The user's
+// An import (from a folder, or from the settings of Claude or Codex) when there is a connector of that id: what a yes would make of it, and what the question shows. The user's
 // switches stay (on or off, tools, limits, one at a time). Keys go along only when the folder is the one that this connector works in and
-// that is imported now, for a remote one when the address is the same; a value that the new manifest brings itself wins.
+// that is imported now, for a remote one when the address is the same; a value that the new manifest brings itself wins. Without a folder
+// (an entry of Claude or Codex mostly names none) they go along when the very same program is started with the very same arguments.
 function mcpFolderReplacement(prevEntry, entry, folder) {
   const at = value => { const place = path.resolve(String(value || '.')); return process.platform === 'win32' ? place.toLowerCase() : place; };
   const remote = mcpEntryIsRemote(entry), field = remote ? 'headers' : 'env', next = { ...entry };
   for (const key of ['enabled', 'startupTimeoutMs', 'toolTimeoutMs', 'enabledTools', 'disabledTools', 'oneAtATime']) if (prevEntry[key] !== undefined) next[key] = prevEntry[key];
-  if (mcpEntryIsRemote(prevEntry) === remote && (remote ? prevEntry.url === entry.url : Boolean(prevEntry.cwd) && at(prevEntry.cwd) === at(folder) && at(entry.cwd) === at(folder))) {
+  const sameProgram = !prevEntry.cwd && !entry.cwd && !folder && require('node:util').isDeepStrictEqual([prevEntry.command, prevEntry.args || []], [entry.command, entry.args || []]);
+  if (mcpEntryIsRemote(prevEntry) === remote && (remote ? prevEntry.url === entry.url : sameProgram || Boolean(prevEntry.cwd) && at(prevEntry.cwd) === at(folder) && at(entry.cwd) === at(folder))) {
     next[field] = { ...entry[field] };
     for (const [name, value] of Object.entries(prevEntry[field] || {})) if (!next[field][name]) next[field][name] = value;
     if (prevEntry.bearerTokenEnvVar && !next.bearerTokenEnvVar) next.bearerTokenEnvVar = prevEntry.bearerTokenEnvVar;

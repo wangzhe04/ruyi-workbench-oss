@@ -117,10 +117,10 @@ async function bootOnce(oldToken) {
     fs.rmSync(LOG, { force: true });
     r = await bootOnce(r.token); wb = r.wb;
     ok(r.up, '第三次启动（显式再导入前）:workbench up');
-    const up = await request('POST', '/api/mcp/import-config/apply', {
-      // 与 .claude.json 里那份不一样:一模一样的条目 Claude Code 已经有了,不再为它起一次程序(unit/claude-connector-handover)。
-      servers: [{ id: 'origin-x', label: 'X', command: 'node', args: ['-e', 'process.exit(1)'], env: {}, cwd: '' }],
-    }, r.token);
+    // 与 .claude.json 里那份不一样:一模一样的条目 Claude Code 已经有了,不再为它起一次程序(unit/claude-connector-handover)。
+    const again = { servers: [{ id: 'origin-x', label: 'X', command: 'node', args: ['-e', 'process.exit(1)'], env: {}, cwd: '' }] };
+    const asked = await request('POST', '/api/mcp/import-config/apply', again, r.token);   // 同一个 id 已经有了:先问
+    const up = await request('POST', '/api/mcp/import-config/apply', { ...again, confirm: { 'origin-x': asked?.json?.error?.params?.confirm } }, r.token);
     ok(up && up.status === 200 && up.json && up.json.ok === true, `显式再导入 origin-x 成功（${up ? up.status : 'no-response'}${up && up.text ? ' ' + up.text.slice(0, 160) : ''}）`);
     const cfg3 = readConfigJson();
     const x3 = findServer(cfg3, 'origin-x');

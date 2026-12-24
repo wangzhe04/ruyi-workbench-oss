@@ -281,6 +281,29 @@ test('importing a folder over a connector that is there shows both commands and 
   assert.deepEqual([sent, page.questions.length], [[undefined, 'c1', 'c2'], 2], 'something changed meanwhile: the server asks once more');
 });
 
+test('the card for a folder without a list asks as well before it replaces a connector, and stays open after a no', async () => {
+  const { buildModal } = await page.load('modal.js'), { createProviderSettingsDomain } = await page.load('provider-settings.js');
+  const card = createProviderSettingsDomain({ buildModal: (title, body, foot) => buildModal({ title, body, foot }), buildEmptyState: () => page.document.createElement('div') }), sent = [];
+  const params = { id: 'my-mcp', label: 'Mine', now: { command: 'old.exe', folder: '' }, next: { command: './server.exe', folder: 'D:\\new' }, sameStart: false, goes: [], sets: [], lost: ['API_KEY'], confirm: 'c1' };
+  page.api = (url, { body } = {}) => {
+    if (url === '/api/pick-folder') return { ok: true, path: 'D:\\new' };
+    if (url === '/api/mcp/import-folder') return { ok: false, error: 'no list', template: { id: 'my-mcp', label: 'Mine', command: './server.exe', args: [] } };
+    if (url !== '/api/mcp/import-config/apply') return { ok: true, config: state.config, health: [] };
+    sent.push(body.confirm);
+    return body.confirm?.['my-mcp'] === 'c1' ? { ok: true, added: [], updated: ['my-mcp'], skipped: [], claudeKeeps: { 'my-mcp': 'entry' } } : Response.json({ ok: false, error: { code: 'mcp.id_exists', params, message: 'there already' } }, { status: 409 });
+  };
+  open({}); page.questions.length = 0; page.answer = false; node('toastTray').replaceChildren();
+  await card.importMcpFromFolder(); await page.wait(10);
+  const box = () => document.querySelectorAll('.modal-backdrop').find(one => one.querySelector('.mcp-tpl-apply'));
+  box().querySelector('.mcp-tpl-apply').click(); await page.wait(20);
+  assert.equal(page.questions.length, 1); assert.ok(page.questions[0].includes('old.exe') && page.questions[0].includes('./server.exe') && page.questions[0].includes('API_KEY'));
+  assert.deepEqual([sent, Boolean(box()), node('toastTray').textContent], [[undefined], true, ''], 'no: nothing written, the card stays');
+  page.answer = true; box().querySelector('.mcp-tpl-apply').click(); await page.wait(30);
+  assert.deepEqual(sent.at(-1), { 'my-mcp': 'c1' });
+  assert.equal(box(), undefined, 'yes: written and closed');
+  assert.ok(node('toastTray').textContent.includes(t('settings.mcp.claudeKeeps', { p1: 'my-mcp' })));
+});
+
 test('a connector that Claude Code keeps on its own: said after "off" and after "remove"', async () => {
   const { createSettingsOperationsDomain } = await page.load('settings-operations.js'), ops = createSettingsOperationsDomain();
   node('mcpConsumersPanel')?.remove();   // a list of its own, not part of this

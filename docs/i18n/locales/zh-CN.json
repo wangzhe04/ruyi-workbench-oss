@@ -4816,7 +4816,7 @@
   "mcp.apply.label": "显示名",
   "mcp.apply.needFields": "至少要填「连接器 ID」和「启动命令」。",
   "mcp.apply.willAdd": "将新增连接器「{{id}}」。",
-  "mcp.apply.willOverwrite": "将覆盖已有的连接器「{{id}}」。",
+  "mcp.apply.willOverwrite": "已经有连接器「{{id}}」。应用时会先把新旧两条命令摆出来问你。",
   "mcp.createManifestHint": "这个文件夹里没有 ruyi-mcp.json 清单。不用去建文件：把下面几项确认一下，如意直接把它登记成一个连接器。",
   "session.imported": " (导入)",
   "memory.sourceChanged": "⚠ 来源项目已变化，已暂停注入（重新启用可锁定到当前项目）。",
@@ -7961,7 +7961,7 @@
   ,"stewardShell.acts.settingMore": "，共 {{count}} 项"
   ,"startNotice.next.portUnavailable": "如果又启动不了，先关掉占着这些端口的程序（常见的是另一个本机服务），再启动如意。"
   ,"startNotice.next.dataDirUnwritable": "磁盘可能满了，或者数据文件夹被安全软件锁住了。请腾出一些空间，免得下次又启动不了。"
-  ,"startNotice.next.startupFailed": "如果又启动不了，请打开「帮助 → 查看日志」，把最后几行发给支持人员。"
+  ,"startNotice.next.startupFailed": "如果又启动不了，在「帮助 → 查看日志」里把最后几行发给支持人员。"
   ,"usage.budget.uncounted": "另有其它币种的费用，没有算进预算：{{costs}}（估算）"
   ,"palette.searchShown": "左栏现在只列内容或名称含“{{query}}”的线程。"
   ,"palette.searchShowAll": "全部显示"

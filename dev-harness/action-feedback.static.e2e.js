@@ -86,7 +86,7 @@ const app = read('app.js');
 }
 // D6 缺清单弹窗「一键应用」→「MCP 运维」那张表重读(它读自己那份缓存,不跟 config 走)
 {
-  const at = provider.indexOf("'/api/mcp/import-config/apply'");
+  const at = provider.indexOf("await importMcpServer(server)");   // 走 /api/mcp/import-config/apply,同一个 id 先问
   const tail = at >= 0 ? provider.slice(at, at + 900) : '';
   ok(after(tail, 'await refreshStatus();', 'refreshMcpOps(false)') && /refreshMcpOps = async \(\) => \{\},/.test(provider)
     && /refreshMcpOps: probe => refreshMcpOps\(probe\),   \/\/ 128f-⑫/.test(app),
