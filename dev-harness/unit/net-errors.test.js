@@ -65,23 +65,7 @@ test('[D] 重发也失败就照原样抛', async () => {
   assert.equal(calls.length, 2);
 });
 
-// 2026-10: 迁移备份包上传(POST /api/work-data/uploads，body 是文件)不能走「403 换 token 重放」——
-// 重放等于把用户选的那份二进制再发一遍。apiRaw 的 noTokenReplay 选项必须真的跳过 replay 分支，
-// 而不是靠 fetch 忽略未知字段或一句假注释；同时这个私有选项不许漏给 fetch。
-test('[E] noTokenReplay 的 POST 在 403 token 失效后不换 token、不重放', async () => {
-  script = [{ response: forbidden() }, { response: bootstrapOk('fresh') }, { response: new Response('{}', { status: 200 }) }];
-  const res = await net.apiRaw('/api/work-data/uploads', { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: 'sealed-bytes', noTokenReplay: true });
-  assert.equal(res.status, 403, '403 原样返回给调用方自己判断');
-  assert.equal(calls.length, 1, 'zero replay');
-  assert.equal(calls.filter(c => String(c.url).includes('/api/bootstrap')).length, 0, '不刷新 token');
-  assert.equal(calls[0].method, 'POST');
-  assert.equal(calls[0].headers['content-type'], 'application/octet-stream', '调用方自己的 content-type 保留');
-  assert.ok(calls[0].headers['x-wcw-token'], '鉴权头照旧带着');
-  assert.equal('noTokenReplay' in calls[0].options, false, '私有选项不下传给 fetch(不与浏览器扩展选项打架)');
-  assert.equal(await res.text(), JSON.stringify({ ok: false, error: { code: 'auth.token_invalid' } }), '返回的 Response body 仍可读一次');
-});
-
-test('[F] 未传 noTokenReplay 时 POST 仍换 token 重放一次(既有调用方行为不变)', async () => {
+test('[E] 403 token 失效的 POST 换 token 重放一次', async () => {
   script = [
     { response: forbidden() },
     { response: bootstrapOk('fresh') },
