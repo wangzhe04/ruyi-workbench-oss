@@ -92,7 +92,10 @@ stays and can never be taken for a backup; the next backup into that folder remo
    sealed with it goes to `locked-from-backup/` (`-2`, … if the data already has one) (vault, import journal, privacy scopes, older config copies) and the
    references leave the settings, else the server would refuse to start. The result says what must be entered again.
 5. Scheduled tasks and robots are switched off in the restored settings (default, can be declined): else
-   the first start would run missed tasks again, or run them on two computers.
+   the first start would run missed tasks again, or run them on two computers. The next time and a waiting run
+   are also taken out of every task (`DataFolders.dropDueTimes`), else switching them on would make up a run that the former
+   data already made. The scheduler then counts from the present moment and saves the new time once. "Switch" (7) does the
+   same with its target if the data that is left has tasks and had them switched on.
 6. Rename works, then data. Nothing is switched yet; the program keeps running all the time.
 7. Separate button "switch": begin → idle; write the start preference (`13aw`, now with its own flush: `open(dir,'r+')`
    + `fsync`; its own stale stage files are removed, not a reason to refuse); refuse new work until restart. "Do not

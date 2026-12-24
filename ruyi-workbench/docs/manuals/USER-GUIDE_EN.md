@@ -886,7 +886,8 @@ Restoring does not touch your present data. The backup is unpacked into a **new 
 After switching you see the state of the backup. Threads made since then stay in the old copy; the two are not merged.
 
 In the restored data, scheduled tasks and bots are switched off at first, so that nothing is done twice. Turn them on in the
-settings after switching. Connections to Ruyi that you set up in other programs, for example in Claude Code, have to be set
+settings after switching. Tasks that were due since the backup are not made up; set a one-time task whose time has passed
+again if you still need it. Connections to Ruyi that you set up in other programs, for example in Claude Code, have to be set
 up again.
 
 A backup can be restored by version 3.2 or newer. Version 3.1 cannot open it.

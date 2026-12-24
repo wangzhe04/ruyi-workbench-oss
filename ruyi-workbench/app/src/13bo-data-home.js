@@ -185,6 +185,12 @@ const DataHome = ((io, p, cryptoApi, fs) => {
     // until this program ends, or until everything is taken back.
     async function own(dirs, code, params) { const release = await host.own(dirs); if (!release) fail(code, { path: dirs[0], ...params }); return release; }
 
+    // Did the data in use run scheduled tasks? Then runs that are due in another copy were already made. Whoever comes from
+    // data without tasks, or had them switched off, still gets the missed ones. In doubt nothing runs twice.
+    async function ranTasks(root) {
+      const tasks = await Folders.readTasks(root); if (tasks === null || tasks?.tasks && !Object.keys(tasks.tasks).length) return false;
+      return (await readJson(p.join(root, 'config.json')) || await readJson(p.join(root, 'config.json.prev')))?.schedulerEnabledV1 !== false;
+    }
     async function switchTo({ target }, ctx) {
       const place = await where(); if (place.explicit) fail('place_is_set', { path: target }); if (restart) fail('restart_first'); await noMoveWaiting(place);
       // The usual place itself can be a link to another disk; the program starts through it, without a start record.
@@ -194,7 +200,7 @@ const DataHome = ((io, p, cryptoApi, fs) => {
       const release = await own([dir], 'folder_in_use');
       try { return await host.settle(ctx, async lease => { pointOfNoReturn(ctx); const dirs = [place.start, place.works];
         // Noted before the start record changes: a kill in between must not make the former folder unknown.
-        await remember(dirs, 'switched').catch(() => {}); try { previous = { ...await (usual ? setUsual(target) : setStart(target)), dirs }; } catch (error) { await forget(dirs).catch(() => {}); throw error; } closeUntilRestart(lease, 'switched', target, release);
+        await remember(dirs, 'switched').catch(() => {}); try { if (await ranTasks(place.active)) await Folders.dropDueTimes((await Folders.encryptionSigns(dir)).active); previous = { ...await (usual ? setUsual(target) : setStart(target)), dirs }; } catch (error) { await forget(dirs).catch(() => {}); throw error; } closeUntilRestart(lease, 'switched', target, release);
         // Now is the moment to see whether the new data has everything of the former: nobody has worked in it yet.
         const into = await idOf(dir); for (const [former, now] of [[place.start, dir], [place.works, target + WORKS]]) await remember([former], 'switched', { into, seen: await everythingIn(former, now) }).catch(() => {});
         await rememberAway(previous.before.value, place.start).catch(() => {}); return { target }; }, { keep: true }); }

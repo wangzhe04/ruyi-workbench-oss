@@ -128538,6 +128538,7 @@ const schedulerRuntime = {
   // 不区分的话它会被 missedOccurrence 认成错过、以 mode:'late' 补跑 —— 界面上就成了「补跑」,
   // 而事实是准时。(实测:scheduler.e2e 的 B3 当场红成「succeeded/late」。)
   loadedFromDisk: new Set(),
+  nextTimesUnsaved: false,   // 装载时有任务的下一次是现算的、盘上没有(见 schedulerRestorePersistedState)
   // hunt2-P6:盘上归一化不过 / 没有 id / 超出 maxTasks 的行。不调度、不上 API,只在写盘时原样带回去 ——
   // 修前装载时跳过、下一次写盘就把它们永久删掉(注释写着「不静默改写用户的定义」,写盘却静默删了)。
   opaqueTasks: [],
@@ -128886,6 +128887,9 @@ function schedulerRestorePersistedState(schedTask, schedRawTask) {
   const rawState = (schedRawTask && schedRawTask.state && typeof schedRawTask.state === 'object') ? schedRawTask.state : {};
   const persistedNext = Date.parse(String(rawState.nextFireAt || ''));
   if (Number.isFinite(persistedNext)) schedTask.state.nextFireAt = new Date(persistedNext).toISOString();
+  // 恢复备份 / 换回旧数据时时点被拿掉了(13bl dropDueTimes),这里的是刚按「现在」算的。启动恢复要把它落盘一次,
+  // 否则每次启动都重算,关着机错过的那一次就永远认不出来。
+  else if (schedTask.state.nextFireAt) schedulerRuntime.nextTimesUnsaved = true;
   const persistedUpdated = Date.parse(String(schedRawTask && schedRawTask.updatedAt));
   if (Number.isFinite(persistedUpdated)) schedTask.updatedAt = new Date(persistedUpdated).toISOString();
   for (const key of ['queuedOccurrence', 'inFlightSnapshot']) {
@@ -129076,7 +129080,7 @@ async function schedulerRecover(schedFireRows) {
   return schedulerTaskAdmission(async operation => {
     await schedulerFirePreflight();
     const now = schedulerClockNow();
-    let dirty = false;
+    let dirty = schedulerRuntime.nextTimesUnsaved;
 
     // 只走「装载那一刻盘上就有的」那些任务(见 loadedFromDisk 的头注)。
     const fromDisk = schedulerRuntime.tasks.filter(task => schedulerRuntime.loadedFromDisk.has(task.id));
@@ -129170,6 +129174,7 @@ async function schedulerRecover(schedFireRows) {
     }
     // 恢复只做一次:清掉集合,此后任何任务都只能走正常的 tick(mode:'ontime')。
     schedulerRuntime.loadedFromDisk = new Set();
+    schedulerRuntime.nextTimesUnsaved = false;
     if (dirty) await schedulerSaveTasks(operation);
   });
 }
@@ -152343,6 +152348,23 @@ const DataFolders = ((io, p, cryptoApi) => {
       return true;
     } finally { await a.close(); await b?.close(); }
   }
+  // ── scheduled tasks of a copy ───────────────────────────────────────────────────────────────────────────────────
+  // Every task has its next time in the file, and a time that is past means a missed run that is made up. In a copy that
+  // lay aside this is wrong: the data in use made that run. Without a time the program counts from the present moment.
+  const TASKS = 'scheduler/tasks-v1.json';
+  // null: no such file, undefined: it is no JSON.
+  async function readTasks(root) {
+    let text; try { text = await patiently(() => io.readFile(at(root, TASKS), 'utf8')); } catch (error) { if (missing(error)) return null; throw error; }
+    try { return JSON.parse(text.replace(/^\uFEFF/, '')); } catch { return undefined; }
+  }
+  function takeDueTimes(tasks) {
+    let taken = false;
+    for (const state of Object.values(tasks?.tasks || {}).map(row => row?.state)) if (state?.nextFireAt || state?.queuedOccurrence) { delete state.nextFireAt; delete state.queuedOccurrence; taken = true; }
+    return taken;
+  }
+  async function dropDueTimes(root) { const tasks = await readTasks(root); if (takeDueTimes(tasks)) await writeDurable(at(root, TASKS), JSON.stringify(tasks, null, 2)); }
+  async function sameTasks(root, other) { const both = [await readTasks(root), await readTasks(other)]; both.forEach(takeDueTimes); return !!both[0]?.tasks && JSON.stringify(both[0]) === JSON.stringify(both[1]); }
+
   // The first thing in `root` that `other` does not have: {path, why}, or null. The same size and time count as the same
   // file (copies keep the time); everything else is compared by content. A name alone says nothing: after an older backup
   // was restored, both folders can have gone on in the same chat. 'unread': something here could not be looked at.
@@ -152352,6 +152374,7 @@ const DataFolders = ((io, p, cryptoApi) => {
     for (const [rel, row] of listing.files) {
       const name = plainName(rel); if (MACHINE.test(name) || SETTINGS.test(name)) continue; const its = there.files.get(name);
       if (its && its.size === row.size && Math.abs(its.mtimeMs - row.mtimeMs) <= 5) continue;
+      if (its && name === TASKS && await sameTasks(p.dirname(p.dirname(at(root, rel))), other)) continue;
       if (!its || its.size < row.size || !await beginsWith(at(root, rel), at(other, name), row.size)) return { path: name, why: 'only' };
     }
     return null;
@@ -152438,7 +152461,7 @@ const DataFolders = ((io, p, cryptoApi) => {
   const helperCopy = (name, prefix = '') => typeof name === 'string' && name.startsWith(prefix) && /^agent-worktrees\/([^/]+?)(?:\.json|\.incomplete)?(?:\/|$)/i.exec(name.slice(prefix.length))?.[1] || null;
   // More names of one place are listed than places: as it was typed, as a link and as it really is.
   const places = (rows, more) => [...new Set([...(Array.isArray(rows) ? rows : []), ...more].filter(row => typeof row === 'string' && row))].slice(-60);
-  return Object.freeze({ former, below, helperCopy, places, key, same, contains, overlap, at, missing, patiently, each, OPTIONAL, SPENT_LISTS, omitReason, managed, looksSealed, encryptionSigns, list, exists, identity, isEmptyOrMissing, freeBytes, flush, writeDurable, hashFile, rename, removeTree, fingerprint, onlyHere });
+  return Object.freeze({ former, below, helperCopy, places, key, same, contains, overlap, at, missing, patiently, each, OPTIONAL, SPENT_LISTS, omitReason, managed, looksSealed, encryptionSigns, list, exists, identity, isEmptyOrMissing, freeBytes, flush, writeDurable, hashFile, rename, removeTree, fingerprint, onlyHere, readTasks, dropDueTimes });
 })(require('node:fs/promises'), require('node:path'), require('node:crypto'));
 
 // Makes one backup file while the program keeps running (docs/architecture/data-backup.md, "Backup").
@@ -152784,6 +152807,8 @@ const DataRestore = ((io, p, cryptoApi) => {
         config.schedulerEnabledV1 = false; if (Array.isArray(config.configExplicitKeysV1)) config.configExplicitKeysV1 = [...new Set([...config.configExplicitKeysV1, 'schedulerEnabledV1'])].sort();
         await Folders.writeDurable(p.join(root, 'config.json'), JSON.stringify(config, null, 2)); paused.push('tasks');
       }
+      // Otherwise switching them on again would make up what the former data has done since the backup.
+      await Folders.dropDueTimes(root);
       if (Array.isArray(bots?.connections) && bots.connections.some(row => row?.enabled)) {
         for (const row of bots.connections) if (row?.enabled) row.enabled = false;
         await Folders.writeDurable(p.join(root, 'external-bots', 'state-v1.json'), JSON.stringify(bots, null, 2)); paused.push('robots');
@@ -153024,6 +153049,12 @@ const DataHome = ((io, p, cryptoApi, fs) => {
     // until this program ends, or until everything is taken back.
     async function own(dirs, code, params) { const release = await host.own(dirs); if (!release) fail(code, { path: dirs[0], ...params }); return release; }
 
+    // Did the data in use run scheduled tasks? Then runs that are due in another copy were already made. Whoever comes from
+    // data without tasks, or had them switched off, still gets the missed ones. In doubt nothing runs twice.
+    async function ranTasks(root) {
+      const tasks = await Folders.readTasks(root); if (tasks === null || tasks?.tasks && !Object.keys(tasks.tasks).length) return false;
+      return (await readJson(p.join(root, 'config.json')) || await readJson(p.join(root, 'config.json.prev')))?.schedulerEnabledV1 !== false;
+    }
     async function switchTo({ target }, ctx) {
       const place = await where(); if (place.explicit) fail('place_is_set', { path: target }); if (restart) fail('restart_first'); await noMoveWaiting(place);
       // The usual place itself can be a link to another disk; the program starts through it, without a start record.
@@ -153033,7 +153064,7 @@ const DataHome = ((io, p, cryptoApi, fs) => {
       const release = await own([dir], 'folder_in_use');
       try { return await host.settle(ctx, async lease => { pointOfNoReturn(ctx); const dirs = [place.start, place.works];
         // Noted before the start record changes: a kill in between must not make the former folder unknown.
-        await remember(dirs, 'switched').catch(() => {}); try { previous = { ...await (usual ? setUsual(target) : setStart(target)), dirs }; } catch (error) { await forget(dirs).catch(() => {}); throw error; } closeUntilRestart(lease, 'switched', target, release);
+        await remember(dirs, 'switched').catch(() => {}); try { if (await ranTasks(place.active)) await Folders.dropDueTimes((await Folders.encryptionSigns(dir)).active); previous = { ...await (usual ? setUsual(target) : setStart(target)), dirs }; } catch (error) { await forget(dirs).catch(() => {}); throw error; } closeUntilRestart(lease, 'switched', target, release);
         // Now is the moment to see whether the new data has everything of the former: nobody has worked in it yet.
         const into = await idOf(dir); for (const [former, now] of [[place.start, dir], [place.works, target + WORKS]]) await remember([former], 'switched', { into, seen: await everythingIn(former, now) }).catch(() => {});
         await rememberAway(previous.before.value, place.start).catch(() => {}); return { target }; }, { keep: true }); }

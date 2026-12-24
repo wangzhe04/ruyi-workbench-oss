@@ -95,6 +95,27 @@ test('switching writes the start record, locks the new folder, can be undone, an
   let once = true; fsp.rename = async (from, to) => { await real.rename(from, to); if (once && to === w.record) { once = false; throw Object.assign(Error('late'), { code: 'EIO' }); } }; await assert.rejects(me.api.switchTo({ target: other }, ctx())); restore(); assert.equal(w.resolve(), w.start); assert.equal(me.open, true); assert.equal(w.locked.size, 1);
 });
 
+test('back to former data: a run that the data in use already made is not due there any more, one that nobody made still is', async t => {
+  const file = root => path.join(root, 'scheduler', 'tasks-v1.json'), due = '2026-05-05T00:00:00.000Z', rows = root => JSON.parse(read(file(root))).tasks, tasks = JSON.stringify({ schema: 1, tasks: [{ id: 'a', title: 'mail', state: { enabled: true, nextFireAt: due, queuedOccurrence: { dueMs: 1 }, lastFiredAt: 'x' } }, null] });
+  const run = async ({ here = tasks, config = '{}', generation = false }) => {
+    const w = world(t), other = path.join(w.user, 'zweite'), data = generation ? path.join(other, '.work-data', 'generations', GENERATION) : other; if (generation) put(path.join(other, '.work-data', 'active-v1.json'), JSON.stringify({ id: GENERATION, mode: 'plain' }));
+    put(path.join(data, 'config.json'), '{"which":"other"}'); put(file(data), tasks); put(path.join(w.start, 'config.json'), config); if (here) put(file(w.start), here);
+    const me = await w.serve(); await me.api.switchTo({ target: other }, ctx()); assert.equal(w.resolve(), other); assert.equal(read(file(w.start)), here || null, 'the data that is left keeps its times'); return rows(data)[0];
+  };
+  const without = { id: 'a', title: 'mail', state: { enabled: true, lastFiredAt: 'x' } }, before = JSON.parse(tasks).tasks[0];
+  assert.deepEqual(await run({}), without); assert.deepEqual(await run({ config: '{damaged' }), without); assert.deepEqual(await run({ generation: true }), without);
+  // Scheduled tasks were off, or there were none: nobody made the run.
+  assert.deepEqual(await run({ config: '{"schedulerEnabledV1":false}' }), before); assert.deepEqual(await run({ here: null }), before); assert.deepEqual(await run({ here: '{"schema":1,"tasks":[]}' }), before);
+});
+
+test('a copy whose tasks differ only in the times that were taken out still has everything; another task counts', async t => {
+  const tasks = (title, state) => JSON.stringify({ schema: 1, tasks: [{ id: 'a', title, state: { enabled: true, ...state } }] }, null, 2), file = root => path.join(root, 'scheduler', 'tasks-v1.json');
+  for (const [title, removable] of [['mail', true], ['another', false]]) {
+    const w = world(t); put(file(w.start), tasks(title, { nextFireAt: '2026-05-05T00:00:00.000Z' })); const twin = path.join(w.user, 'wiederhergestellt'); copy(w.start, twin); copy(w.start + '-components', twin + '-components'); put(file(twin), tasks('mail', {}));
+    const me = await w.serve(); await me.api.switchTo({ target: twin }, ctx()); me.end(); const next = await w.serve(), row = (await next.api.oldCopies({ measure: true })).find(item => item.path === w.start); assert.deepEqual([row.removable, row.only], removable ? [true, undefined] : [false, 'scheduler/tasks-v1.json']);
+  }
+});
+
 test('converting into a new folder works where moving does not, and a result with gaps keeps the former folder', async t => {
   const w = world(t, { setup: 'generation' }), me = await w.serve(), target = path.join(w.user, 'neu'); me.complete = false; assert.equal((await me.api.convertTo({ target }, ctx())).target, target); assert.equal(w.resolve(), target); me.end(); const next = await w.serve(); assert.equal(next.root, target); assert.equal(which(target), CURRENT);
   const rows = await next.api.oldCopies({ measure: true }); assert.ok(rows.length && rows.length === 2 && rows.every(row => !row.removable && !row.usable && row.why === 'kind' && row.reason === 'gaps'), JSON.stringify(rows)); { await next.api.bringHome({}, ctx()); next.end(); const home = await w.serve(), aside = (await home.api.oldCopies({ measure: true })).find(row => /workbench-old-[\d-]+$/.test(row.path)); assert.deepEqual([aside.reason, aside.removable, aside.usable], ['gaps', false, false], 'gaps stay gaps when the folder is put aside'); } const v = world(t, { setup: 'generation' }), two = await v.serve(); two.complete = false; await two.api.bringHome({}, ctx()); two.end(); assert.ok((await (await v.serve()).api.oldCopies({ measure: true })).filter(row => !/components/.test(row.path)).every(row => row.reason === 'gaps' && !row.removable));
