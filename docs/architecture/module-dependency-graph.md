@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 194 | 5789 | 5585 | 1239 | 74 | 0 | 1 |
+| 194 | 5803 | 5592 | 1240 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -57,7 +57,7 @@
 | 39 | `02d-session-overrides.js` | foundation | 13 | 1 | 1 |
 | 40 | `02e-session-engine-route.js` | foundation | 4 | 1 | 1 |
 | 41 | `02f-turn-effect-kinds.js` | foundation | 26 | 0 | 0 |
-| 42 | `02-session-store.js` | foundation | 502 | 104 | 23 |
+| 42 | `02-session-store.js` | foundation | 506 | 104 | 23 |
 | 43 | `03-bridge-guard.js` | foundation | 145 | 44 | 8 |
 | 44 | `03a-privacy-gateway.js` | foundation | 1 | 2 | 2 |
 | 45 | `03aa-thread-workspace.js` | unclassified | 1 | 1 | 1 |
@@ -119,7 +119,7 @@
 | 101 | `06hc-memory-semantic.js` | unclassified | 6 | 29 | 7 |
 | 102 | `06e-mission-domain.js` | engine | 3 | 14 | 5 |
 | 103 | `06f-autonomy-grants.js` | engine | 25 | 12 | 5 |
-| 104 | `06g-resource-leases.js` | engine | 56 | 15 | 5 |
+| 104 | `06g-resource-leases.js` | engine | 65 | 16 | 6 |
 | 105 | `06ga-shared-resources.js` | unclassified | 0 | 16 | 3 |
 | 106 | `06j-scheduler-core.js` | engine | 51 | 0 | 0 |
 | 107 | `06k-config-patch.js` | engine | 1 | 26 | 8 |
@@ -140,7 +140,7 @@
 | 122 | `11e-media-generation.js` | tools | 1 | 4 | 3 |
 | 123 | `11f-motion-reference.js` | tools | 1 | 0 | 0 |
 | 124 | `11g-hyperlink-wake.js` | tools | 1 | 15 | 6 |
-| 125 | `12-tool-dispatch.js` | tools | 180 | 263 | 31 |
+| 125 | `12-tool-dispatch.js` | tools | 181 | 269 | 31 |
 | 126 | `12b-agent-sub-workspaces.js` | tools | 160 | 53 | 13 |
 | 127 | `13f-native-tool-schemas.js` | transport | 5 | 1 | 1 |
 | 128 | `13-http-router.js` | transport | 79 | 297 | 38 |
@@ -551,6 +551,7 @@
 | `06f-autonomy-grants.js` | `07-autonomy.js` | forward | `NATIVE_TOOL_TIER`, `nativeToolTier` |
 | `06f-autonomy-grants.js` | `11-native-tools.js` | forward | `globToRegExp` |
 | `06g-resource-leases.js` | `00-boot.js` | backward | `RuyiHyperLink`, `SharedResources`, `crypto`, `fsp`, `makeId`, `nowIso`, `path`, `paths` |
+| `06g-resource-leases.js` | `01-config.js` | backward | `safeSessionId` |
 | `06g-resource-leases.js` | `02-session-store.js` | backward | `TURN_FILE_COMMAND_TOOLS`, `collectBridgedWriteTargets` |
 | `06g-resource-leases.js` | `02f-turn-effect-kinds.js` | backward | `bridgedCallOutsideFolder`, `unwrapToolInvokeCall` |
 | `06g-resource-leases.js` | `03-bridge-guard.js` | backward | `pathWithinRoot`, `workspaceChangeDisplayPath` |
@@ -745,7 +746,7 @@
 | `12-tool-dispatch.js` | `01c-runtime-flags.js` | backward | `execResultCacheEnabled`, `execResultCacheMaxEntries`, `observationRecallEnabled` |
 | `12-tool-dispatch.js` | `01e-permission-modes.js` | backward | `resolvePermissionMode` |
 | `12-tool-dispatch.js` | `01p-work-data-store.js` | backward | `WorkDataStore` |
-| `12-tool-dispatch.js` | `02-session-store.js` | backward | `JOURNAL_KEEP_TURNS`, `JOURNAL_MAX_BEFORE_BYTES`, `SESSION_SCRATCHPAD_LIMITS`, `TURN_FILE_BACKGROUND_TOOLS`, `TURN_FILE_COMMAND_TOOLS`, `bridgedWriteRelativePathArg`, `journalBytesImage`, `journalConfirmAfterImages`, `journalCurrentFileImage`, `journalDropEntries`, `journalImagesMatch`, `journalReadIndex`, `journalRecord`, `journalRecordMany`, `journalRemoveFolders`, `journalRevertLogRead`, `journalSessionCtx`, `loadSession`, `normalizeMetaToolArgs`, `normalizeScratchpadKey`, `normalizeScratchpadText`, `normalizeTodoItems`, `readSessionScratchpad`, `reserveWorkspaceJournalFiles`, `scratchpadTotalChars`, `sessionObjectIsStale`, `sessionTextPrefix`, `updateSessionScratchpad`, `watchTurnFiles` |
+| `12-tool-dispatch.js` | `02-session-store.js` | backward | `JOURNAL_GLOBAL_MAX_BYTES`, `JOURNAL_KEEP_TURNS`, `JOURNAL_MAX_BEFORE_BYTES`, `SESSION_SCRATCHPAD_LIMITS`, `TURN_FILE_BACKGROUND_TOOLS`, `TURN_FILE_COMMAND_TOOLS`, `bridgedWriteRelativePathArg`, `journalBytesImage`, `journalConfirmAfterImages`, `journalCurrentFileImage`, `journalDropEntries`, `journalImagesMatch`, `journalReadIndex`, `journalRecord`, `journalRecordMany`, `journalRemoveFolders`, `journalRevertLogRead`, `journalSessionCtx`, `loadSession`, `normalizeMetaToolArgs`, `normalizeScratchpadKey`, `normalizeScratchpadText`, `normalizeTodoItems`, `readSessionScratchpad`, `reserveWorkspaceJournalFiles`, `scratchpadTotalChars`, `sessionObjectIsStale`, `sessionTextPrefix`, `updateSessionScratchpad`, `watchTurnFiles` |
 | `12-tool-dispatch.js` | `02d-session-overrides.js` | backward | `liveSessionPermissionMode`, `sessionDesktopToolsOf` |
 | `12-tool-dispatch.js` | `02f-turn-effect-kinds.js` | backward | `normalizeToolInvokeArgs` |
 | `12-tool-dispatch.js` | `03-bridge-guard.js` | backward | `OFFICE_WRITER_LIB_RE`, `PrivacyRecipientHooks`, `REVEAL_OPEN_SAFE_EXTS`, `UNC_DENIED_ERROR`, `WriteBoundaryHooks`, `bridgedOfficeScriptGate`, `bridgedReadPathGate`, `buildBrowserOpenSpawn`, `buildOpenSpawn`, `buildRevealSpawn`, `guardFileToolPath`, `guardWorkspaceExecute`, `invalidFileName`, `isBrowserDocumentTarget`, `isSensitiveDataPath`, `isSensitiveHardlinkAlias`, `journalBridgedWrite`, `normalizeCwd`, `pathWithinRoot`, `privacyInspectLocalPath`, `privacyInspectionSegment`, `privacyLocalIo`, `realpathForContainment`, `remoteUncDenialResolved`, `resolveExecCwd`, `sensitiveFileIdentities` |
@@ -758,7 +759,7 @@
 | `12-tool-dispatch.js` | `05-claude-engine.js` | backward | `activeOpenAiProvider`, `resolveAsrProvider`, `resolveProvider`, `transcribeAudioViaProvider`, `voiceLexiconAsrPromptFor` |
 | `12-tool-dispatch.js` | `06-provider-engine.js` | backward | `PLAYBOOK_REQUIRES`, `buildRuntimeIdentityFacts`, `evalPlaybookAvailability`, `getCapabilities`, `listPlaybooksWithAvailability`, `loadAllPlaybooks`, `markNetworkOnline`, `neutralizeAuthoredText`, `peekCapabilities`, `updateAutomaticThreadTitle` |
 | `12-tool-dispatch.js` | `06d-memory-domain.js` | backward | `listWorkbenchMemories`, `proposeMemoryRelationRevoke`, `proposeMemoryRelationTool`, `proposeMemoryRevision`, `proposeWorkbenchMemory`, `readWorkbenchMemory` |
-| `12-tool-dispatch.js` | `06g-resource-leases.js` | backward | `commandHoldsFolder`, `nodeScriptReadFiles`, `noteReadPastCommand` |
+| `12-tool-dispatch.js` | `06g-resource-leases.js` | backward | `commandHoldsFolder`, `nativeReadChanged`, `nativeReadStamp`, `nativeReadStampOf`, `nativeReaderOf`, `nodeScriptReadFiles`, `noteReadPastCommand`, `rememberNativeRead` |
 | `12-tool-dispatch.js` | `06ha-semantic-retrieval.js` | backward | `SemanticRetrieval` |
 | `12-tool-dispatch.js` | `06i-steward-core.js` | backward | `StewardHooks`, `isStewardToolName`, `stewardAssemblePlaybookPrompt`, `stewardPlaybookMissingInputs` |
 | `12-tool-dispatch.js` | `06y-tool-directory.js` | backward | `ToolDirectoryHooks` |
