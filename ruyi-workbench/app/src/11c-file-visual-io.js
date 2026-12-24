@@ -107,35 +107,49 @@ const FileVisualIo = (() => {
       hint: 'Use the bundled Python runtime or install Python. PDF requires pdfplumber; image conversion requires Pillow. No computer use/MCP connection is needed.' };
   }
   // 一批文档的正文(file_search 用):一个 Python 进程依次读,读完一份交一份,到时限就停。
-  // 正文按「路径 + 大小 + 修改时间」缓存(总量 32 MB 字符),同一批文件换个词再搜不必重读。
+  // 正文按「路径 + 大小 + 修改时间」留在内存里,同一批文件换个词再搜不必重读:文件一变就不再用,总量到上限先丢最久没用的,不写盘。
+  // 留的是 UTF-8 字节,放在搜索线程不用复制就看得见的内存里(shared);要文字时用 textOf。
+  const KEPT_BYTES = 96 * 1024 * 1024;
+  // 读取器自己加的小标题(## Page 3、## Sheet "订单" (xl/…)、## word/document.xml)不是文档里的字:定位用它,匹配时不看它。
+  const HEADING = /^## (?:Page \d+$|Sheet ".*" (?:\(hidden\) )?\(xl\/[^)]*\)$|[\w./-]+\.xml$)/;
   const textCache = new Map();
-  let textCacheChars = 0;
+  let keptBytes = 0;
+  const sizeOf = row => 200 + (row.shared ? row.shared.byteLength : 0), textOf = row => (row.shared ? Buffer.from(row.shared.buffer).toString('utf8') : '');
+  function keep({ text, ...row }) {
+    if (typeof text !== 'string') return row;
+    const shared = new Uint8Array(new SharedArrayBuffer(Buffer.byteLength(text, 'utf8')));
+    Buffer.from(shared.buffer).write(text, 'utf8');
+    return { ...row, shared, blank: !text.split(/\r?\n/).some(line => /\S/.test(line) && !HEADING.test(line)) };
+  }
+  function forgetTexts() { textCache.clear(); keptBytes = 0; }
   function rememberText(key, value) {
     const before = textCache.get(key);
     // 两次搜索同时在读同一份长 PDF:读得更远的那份留下。
     if (before && (!before.nextPage || (value.nextPage || 0) < before.nextPage) && value.nextPage) return;
-    if (before) { textCache.delete(key); textCacheChars -= (before.text || '').length; }
-    textCache.set(key, value); textCacheChars += (value.text || '').length;
+    if (before) { textCache.delete(key); keptBytes -= sizeOf(before); }
+    textCache.set(key, value); keptBytes += sizeOf(value);
     for (const [old, item] of textCache) {
       // 最新的一份总留着:否则一份特别长的文档每次都把自己的进度清掉,永远读不完。
-      if (textCacheChars <= 32 * 1024 * 1024 || textCache.size === 1) break;
-      textCache.delete(old); textCacheChars -= (item.text || '').length;
+      if (keptBytes <= KEPT_BYTES || textCache.size === 1) break;
+      textCache.delete(old); keptBytes -= sizeOf(item);
     }
   }
-  async function documentTexts(files, helperPath, signal, seconds) {
-    const found = new Map(), keys = new Map(), ask = [], begun = new Map();
-    for (const file of files) {
-      const st = await io.stat(file).catch(() => null);
+  // wanted(file) = how much the name of the file has to do with the search: those are read first, then the small ones.
+  async function documentTexts(files, helperPath, signal, seconds, wanted = () => 0) {
+    const found = new Map(), keys = new Map(), ask = [], begun = new Map(), stats = [];
+    for (let i = 0; i < files.length; i += 64) stats.push(...await Promise.all(files.slice(i, i + 64).map(file => io.stat(file).catch(() => null))));
+    for (const [i, file] of files.entries()) {
+      const st = stats[i];
       if (!st || !st.isFile()) continue;
       const key = file + '\0' + st.size + '\0' + st.mtimeMs;
       const hit = textCache.get(key);
       if (hit) { textCache.delete(key); textCache.set(key, hit); found.set(file, hit); }
       if (hit && hit.nextPage) begun.set(file, hit);   // 上次时间到了只读了前一部分:接着往后读
       if (hit && !hit.nextPage) continue;
-      keys.set(file, key); ask.push({ file, size: st.size });
+      keys.set(file, key); ask.push({ file, size: st.size, wanted: wanted(file) });
     }
-    ask.sort((a, b) => a.size - b.size);   // 小的先读:时限内能搜到的份数最多
-    if (!ask.length) return found;
+    ask.sort((a, b) => b.wanted - a.wanted || a.size - b.size);   // 名字对得上的先读;一样的,小的先读:时限内能搜到的份数最多
+    if (!ask.length || typeof seconds === 'function' && !(seconds = seconds(found.size))) return found;
     const candidates = [];
     if (process.env.RUYI_BUNDLED_PYTHON) candidates.push([process.env.RUYI_BUNDLED_PYTHON, []]);
     candidates.push(['python', []], process.platform === 'win32' ? ['py', ['-3']] : ['python3', []]);
@@ -152,8 +166,9 @@ const FileVisualIo = (() => {
         let row; try { row = JSON.parse(line); } catch { continue; }   // 到时被停下时最后一行可能是半截
         if (!row || !keys.has(row.path)) continue;
         const before = begun.get(row.path);
-        if (before && typeof row.text === 'string') { row.text = before.text + '\n\n' + row.text; row.notRead = [...new Set([...(before.notRead || []), ...(row.notRead || [])])].sort(); }
+        if (before && typeof row.text === 'string') { row.text = textOf(before) + '\n\n' + row.text; row.notRead = [...new Set([...(before.notRead || []), ...(row.notRead || [])])].sort(); }
         if (before && typeof row.text !== 'string') continue;
+        row = keep(row);
         found.set(row.path, row);
         if ((!row.partial || row.nextPage) && row.code !== 'reader_unavailable') rememberText(keys.get(row.path), row);
       }
@@ -256,5 +271,5 @@ const FileVisualIo = (() => {
       ...(index < unique.length ? { nextImageOffset: index } : {}),
       ...(index < end ? { imageBudgetReached: true } : {}) };
   }
-  return Object.freeze({ kind, image, document, documentTexts, sheetRows, isDocumentPath, protectedDocument, linkedImages });
+  return Object.freeze({ kind, image, document, documentTexts, textOf, forgetTexts, HEADING, sheetRows, isDocumentPath, protectedDocument, linkedImages });
 })();

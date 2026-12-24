@@ -429,45 +429,73 @@ function officeToolsAvailable(config) {
   catch { return false; }
 }
 
-// file_search 的文档部分:Word / Excel / PPT / PDF 的正文读出来(读取器与 file_read 同一个)再逐行匹配。
-// 一次最多 60 份、12 秒;没搜到的、读不了的都列出来,不让「没命中」冒充「没有」。
-const SEARCH_DOCUMENTS_MAX = 60, SEARCH_DOCUMENTS_SECONDS = 12;
-// 读取器自己加的小标题(## Page 3、## Sheet "订单" (xl/…)、## word/document.xml)不是文档里的字:定位用它,匹配时不看它。
-const DOCUMENT_HEADING_RE = /^## (?:Page \d+$|Sheet ".*" (?:\(hidden\) )?\(xl\/[^)]*\)$|[\w./-]+\.xml$)/;
-async function searchDocuments(documents, pattern, opts, signal) {
-  const norm = normalizeSearchPattern(pattern);
-  const picked = documents.slice(0, SEARCH_DOCUMENTS_MAX);
+// file_search 的文档部分:Word / Excel / PPT / PDF 的正文读出来(读取器与 file_read 同一个)再找。
+// 读过的正文留在内存里(11c),所以份数没有上限,只限每次花多少时间读新的;没搜到的、读不了的都列出来,不让「没命中」冒充「没有」。
+const SEARCH_DOCUMENTS_SECONDS = 12;
+async function readDocuments(documents, pattern, opts, signal) {
   const helper = path.join(externalRoot(), 'resources', 'native-file-read.py');
-  const texts = await FileVisualIo.documentTexts(picked.map(d => d.path), helper, signal, opts.seconds || SEARCH_DOCUMENTS_SECONDS);
+  // 名字里有要找的词的先读。
+  const words = DocumentSearch.parts(normalizeSearchPattern(pattern).pattern).map(part => new RegExp(part, opts.ignoreCase === false ? '' : 'i')), names = new Map(documents.map(d => [d.path, d.relativePath]));
+  const texts = await FileVisualIo.documentTexts(documents.map(d => d.path), helper, signal, opts.seconds || SEARCH_DOCUMENTS_SECONDS, file => words.reduce((n, word) => n + word.test(names.get(file)), 0));
   const tells = name => !['links', 'open-action', 'additional-actions'].includes(name);   // 这几样里没有人写的字
-  const read = [], partly = [], unread = documents.slice(SEARCH_DOCUMENTS_MAX).map(d => ({ relativePath: d.relativePath, reason: 'too_many_documents' }));
-  for (const d of picked) {
+  const read = [], partly = [], unread = [];
+  for (const d of documents) {
     const got = texts.get(d.path);
-    if (got && typeof got.text === 'string') {
-      const body = got.text.split(/\r?\n/).map(line => (DOCUMENT_HEADING_RE.test(line) ? '' : line)).join('\n');
+    if (got?.shared) {
       // 扫描件、纯图片的文稿:读得开,但没有字可搜。算「搜过了没有」就是在骗人。
       // 字可能只写在表单、批注里:那不是「只有图片」,要说出哪些没读。
-      if (!/\S/.test(body)) { unread.push({ relativePath: d.relativePath, reason: got.partial ? 'time_limit' : /\.pdf$/i.test(d.relativePath) && !got.notRead?.some(tells) ? 'no_text_only_images' : 'no_text', ...(got.notRead?.length ? { notRead: got.notRead } : {}) }); continue; }
-      read.push({ ...d, text: got.text, body, headings: got.headings || [] });
+      if (got.blank) { unread.push({ relativePath: d.relativePath, reason: got.partial ? 'time_limit' : /\.pdf$/i.test(d.relativePath) && !got.notRead?.some(tells) ? 'no_text_only_images' : 'no_text', ...(got.notRead?.length ? { notRead: got.notRead } : {}) }); continue; }
+      read.push({ ...d, shared: got.shared, row: got });
       if (got.notRead?.length) partly.push({ relativePath: d.relativePath, notRead: got.notRead });
       if (got.partial) unread.push({ relativePath: d.relativePath, reason: 'only_the_first_part_was_read' });
     } else unread.push({ relativePath: d.relativePath, reason: got ? got.code : 'time_limit' });
   }
-  const flags = (opts.ignoreCase === false ? 'g' : 'gi') + (norm.extraFlags || '');
-  const scan = await regexScanFilesBounded(read.map(d => ({ path: d.path, relativePath: d.relativePath, content: Buffer.from(d.body, 'utf8') })),
-    norm.pattern, flags, { context: opts.context, maxResults: opts.maxResults + 1 });
-  const byPath = new Map(read.map(d => [d.path, d.text.split(/\r?\n/)])), headings = new Map(read.map(d => [d.path, d.headings]));
-  for (const hit of scan.results) {
-    // 行号数的是抽出来的正文;人要的是第几页、哪张表。
-    const lines = byPath.get(hit.path) || [];
-    let at = hit.line - 1;
-    while (at >= 0 && !DOCUMENT_HEADING_RE.test(lines[at] || '')) at -= 1;
-    // Word 没有页码,说得出的位置是它上面最近的标题。
-    const heading = (headings.get(hit.path) || []).findLast(([line]) => line <= hit.line && line - 1 > at);
-    hit.document = /^## (?:word|ppt|xl)\/(?:diagrams|charts|drawings)\//.test(lines[at] || '') ? 'drawing' : at >= 0 && !/\.xml$/.test(lines[at]) ? lines[at].slice(3).replace(/ \(xl\/[^)]*\)$/, '') : heading ? String(lines[heading[0] - 1] || '').trim().slice(0, 120) : true;
-  }
   // 只有链接、打开动作没读的排在后面:它们最多,也最不要紧。
-  return { results: scan.results, unread, partly: partly.sort((a, b) => b.notRead.some(tells) - a.notRead.some(tells)), searched: read.length, timedOut: scan.timedOut === true };
+  return { read, unread, partly: partly.sort((a, b) => b.notRead.some(tells) - a.notRead.some(tells)) };
+}
+// 行号数的是抽出来的正文;人要的是第几页、哪张表。
+function documentPlace(lines, headings, line) {
+  let at = line - 1;
+  while (at >= 0 && !FileVisualIo.HEADING.test(lines[at] || '')) at -= 1;
+  if (/^## (?:word|ppt|xl)\/(?:diagrams|charts|drawings)\//.test(lines[at] || '')) return 'drawing';
+  if (at >= 0 && !/\.xml$/.test(lines[at])) return lines[at].slice(3).replace(/ \(xl\/[^)]*\)$/, '');
+  // Word 没有页码,说得出的位置是它上面最近的标题。
+  const heading = (headings || []).findLast(([row]) => row <= line && row - 1 > at);
+  return heading ? String(lines[heading[0] - 1] || '').trim().slice(0, 120) : true;
+}
+function placeDocumentHits(hits, read) {
+  const rows = new Map(read.map(d => [d.path, d.row])), lines = new Map();
+  for (const hit of hits) {
+    if (!rows.has(hit.path)) continue;
+    if (!lines.has(hit.path)) lines.set(hit.path, FileVisualIo.textOf(rows.get(hit.path)).split(/\r?\n/));
+    hit.document = documentPlace(lines.get(hit.path), rows.get(hit.path).headings, hit.line);
+  }
+  return hits;
+}
+// allLines: every line with a hit, in the order of the folder (the only form until 3.3).
+async function searchDocuments(documents, pattern, opts, signal) {
+  const norm = normalizeSearchPattern(pattern), { read, unread, partly } = await readDocuments(documents, pattern, opts, signal);
+  const flags = (opts.ignoreCase === false ? 'g' : 'gi') + (norm.extraFlags || ''), body = row => FileVisualIo.textOf(row).split(/\r?\n/).map(line => (FileVisualIo.HEADING.test(line) ? '' : line)).join('\n');
+  const scan = await regexScanFilesBounded(read.map(d => ({ path: d.path, relativePath: d.relativePath, content: Buffer.from(body(d.row), 'utf8') })),
+    norm.pattern, flags, { context: opts.context, maxResults: opts.maxResults + 1 });
+  return { results: placeDocumentHits(scan.results, read), unread, partly, searched: read.length, timedOut: scan.timedOut === true };
+}
+// The best passages of the documents and of the text files beside them, and what else has hits (10c).
+async function bestPassages(documents, prose, pattern, opts, signal) {
+  const norm = normalizeSearchPattern(pattern), { read, unread, partly } = await readDocuments(documents, pattern, opts, signal);
+  const files = [...read, ...prose].sort((a, b) => (a.relativePath < b.relativePath ? -1 : 1)), flags = (opts.ignoreCase === false ? '' : 'i') + (norm.extraFlags || '');
+  const ask = text => DocumentSearch.rank(files.map(({ path: file, relativePath, shared }) => ({ path: file, relativePath, shared })), text, { source: REGEX_SCAN_WORKER_SRC, heading: FileVisualIo.HEADING, limitMs: REGEX_SCAN_MAX_MS }, { flags, context: opts.context, maxResults: opts.maxResults, regexTimeoutMs: opts.regexTimeoutMs, total: opts.total });
+  let found = await ask(norm.pattern), note = '';
+  // As for lines: code such as handler1(req) is a valid regex that matches nothing.
+  const literal = norm.pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (!found.hits && !found.timedOut && !found.error && literal !== norm.pattern) {
+    const again = await ask(literal);
+    if (again.hits) { found = again; note = 'regex matched nothing; matches below are for the pattern as literal text'; }
+  }
+  if (found.error) throw new Error('搜索没有完成,不能当作没有匹配:' + found.error);
+  const results = found.passages.map(p => ({ path: files[p.at].path, relativePath: files[p.at].relativePath, line: p.line, text: p.text }));
+  return { results: placeDocumentHits(results, read), more: found.files.map(f => ({ relativePath: files[f.at].relativePath, hits: f.hits })), hits: found.hits, shown: found.passages.reduce((n, p) => n + p.hits, 0), encs: found.encs, note,
+    unread, partly, searched: read.length, timedOut: found.timedOut };
 }
 
 async function checkpointListResult(sessionId, args) {
@@ -2701,7 +2729,9 @@ const FILE_TOOL_HANDLERS = {
       // maxResults ≤0 / 非数字按没传(200)—— 修前 0 或负数让两个引擎都立刻停在 0 条并报 truncated。
       const maxResultsReq = Number(args.maxResults);
       const maxResults = args.maxResults != null && maxResultsReq >= 1 ? Math.floor(maxResultsReq) : 200;
-      let matches = await searchFileContent(walkRoot, String(args.pattern || ''), { ...args, maxResults, ...fileToolPrivacySourceOptions(ctx, 'file_search'), ownRoot: g.own === true });
+      const sealed = typeof PrivacyGateway !== 'undefined' && !!PrivacyGateway.active(), ranked = !sealed && args.allLines !== true;
+      if (sealed) FileVisualIo.forgetTexts();   // 保护开着时不搜文档,也不留它们的字
+      let matches = await searchFileContent(walkRoot, String(args.pattern || ''), { ...args, maxResults, ranked, ...fileToolPrivacySourceOptions(ctx, 'file_search'), ownRoot: g.own === true });
       // 审计 P1(对抗轮补漏): JS 扫描路径已在 walkFiles 跳过敏感子树;rg 路径不经 walkFiles,这里补一道结果层过滤
       // (对 flat 与 group:true 两种形态,项内都带 .path)。ensureDataRootReal 已由上游 guardFileToolPath(root) 预热。
       const regexTimedOut = !!(matches && matches.regexTimedOut);   // 审计 F:JS 正则撞了时间预算
@@ -2719,30 +2749,49 @@ const FILE_TOOL_HANDLERS = {
         matches = kept;
         respellWalkPaths(matches, walkRoot, root);   // 第三波(复核 #6):敏感名单与硬链接判据已按 realpath 判完,回给模型的 path 换回调用方的写法
       }
-      const resp = { ok: true, root, matches };
+      const resp = { ok: true, root, matches }, textRows = Array.isArray(matches) ? matches.length : 0;
+      if (meta.documentsUnknown) resp.documentsHint = 'The list of Word/Excel/PowerPoint/PDF files did not come in time: such files were NOT searched, no hit proves nothing. Narrow root or pass a glob.';
       if (Array.isArray(meta.documents) && meta.documents.length) {
-        const ids = await sensitiveFileIdentities();
-        const documents = [];
-        for (const d of meta.documents) if ((g.own || !isSensitiveDataPath(d.path)) && !(ids.size && await isSensitiveHardlinkAlias(d.path, ids))) documents.push(d);
+        // Protected files: the walk leaves them out, and what goes back is checked again, one by one. Not every file of the folder:
+        // with 10,000 of them that took longer than the search.
+        const ids = await sensitiveFileIdentities(), allowed = async (rows, most = Infinity) => {
+          const kept = [];
+          for (const d of rows) {
+            if (kept.length >= most) break;
+            const file = d.path || path.join(walkRoot, d.relativePath);
+            if ((g.own || !isSensitiveDataPath(file)) && !(ids.size && await isSensitiveHardlinkAlias(file, ids))) kept.push(d);
+          }
+          return kept;
+        };
+        const documents = meta.documents, prose = meta.prose || [];
         const room = maxResults - (args.group ? matches.reduce((n, m) => n + m.matches.length, 0) : matches.length);
-        const sealed = typeof PrivacyGateway !== 'undefined' && !!PrivacyGateway.active();
         let unread = documents.map(d => ({ relativePath: d.relativePath, reason: sealed ? 'privacy_protection' : 'result_limit' }));
-        if (!sealed && room > 0 && !meta.moreMatches) {
-          const found = await searchDocuments(documents, String(args.pattern || ''), { ignoreCase: args.ignoreCase, context: args.context, maxResults: room, seconds: matches.length ? 5 : 12 }, ctx && ctx.signal);   // 普通文件里已经有命中,文档就少等一会
-          if (found.results.length > room || found.timedOut) { found.results.length = Math.min(room, found.results.length); resp.truncated = true; }
+        if (!sealed && (ranked || room > 0 && !meta.moreMatches)) {
+          // Text that is already kept needs no time; a folder that was searched before gets less of it for new files.
+          const opts = { ignoreCase: args.ignoreCase, context: args.context, regexTimeoutMs: args.regexTimeoutMs, total: meta.rankedFiles, maxResults: ranked ? maxResults : room, seconds: known => (matches.length ? 5 : known >= 60 ? 4 : SEARCH_DOCUMENTS_SECONDS) };
+          const found = await (ranked ? bestPassages(documents, prose, String(args.pattern || ''), opts, ctx && ctx.signal) : searchDocuments(documents, String(args.pattern || ''), opts, ctx && ctx.signal));
+          found.results = await allowed(found.results);
+          if (!ranked && found.results.length > room || found.timedOut) { found.results.length = Math.min(ranked ? Infinity : room, found.results.length); resp.truncated = true; }
+          if (found.note) resp.patternNote = found.note;
+          if (ranked && found.timedOut) resp.patternNote = 'regex search hit its time budget (pattern too slow, or too many files); results may be incomplete';
+          if (found.encs?.length) { const report = {}; applyNonUtf8Report(report, found.encs); for (const key in report) meta[key] ??= report[key]; }
+          if (found.more?.length) {
+            resp.moreFiles = Object.fromEntries((await allowed(found.more, DocumentSearch.FILES_LISTED)).map(f => [f.relativePath, f.hits])); resp.moreFilesCount = found.more.length;
+          }
+          if (found.hits > found.shown) resp.bestFirst = `Best passages first: most parts of the pattern (a|b|c), rare ones before. ${found.shown} of ${found.hits} matching lines shown; moreFiles: other files, matching lines. More: add words, narrow root/glob, or allLines:true.`;
           unread = found.unread;
           respellWalkPaths(found.results, walkRoot, root);
           matches.push(...maybeGroup(found.results, args.group));
           resp.documentsSearched = found.searched;
           if (found.partly.length) {
-            resp.documentsPartlySearched = found.partly.slice(0, 20); resp.documentsPartlySearchedCount = found.partly.length;
+            resp.documentsPartlySearched = await allowed(found.partly, 20); resp.documentsPartlySearchedCount = found.partly.length;
             resp.documentsPartlyHint = 'In these documents, what notRead names was not searched (comments, form fields, attachments, link addresses, drawings, …): a word that stands only there is not found. file_read refuses most of these files as they are.';
           }
-          if (found.results.length) resp.documentNote = 'Hits marked document are in the text of Word/Excel/PowerPoint/PDF files; line counts lines of that extracted text. file_read shows the text around it' + (found.partly.length ? '; for files in documentsPartlySearched search again with context (up to 5) instead.' : '.')
+          if (found.results.length) resp.documentNote = 'document = where in the Word/Excel/PowerPoint/PDF file; line counts its extracted text. file_read shows the text around it' + (found.partly.length ? '; for files in documentsPartlySearched search again with context (up to 5) instead.' : '.')
             + (found.results.some(hit => hit.document === 'drawing') ? ' Hits with document "drawing" stand in SmartArt, a chart or a text box, which file_read does not show: search again with context (up to 5).' : '');
         }
         if (unread.length) {
-          resp.documentsNotSearched = unread.slice(0, 20); resp.documentsNotSearchedCount = unread.length;
+          resp.documentsNotSearched = await allowed(unread, 20); resp.documentsNotSearchedCount = unread.length;
           resp.documentsHint = 'These documents were NOT searched (completely); no hit there proves nothing. Narrow root or glob, or file_read them (as:"image" for a scanned PDF; it refuses most rows that have notRead). Searching again goes on where the time ran out.';
         }
       }
@@ -2768,7 +2817,7 @@ const FILE_TOOL_HANDLERS = {
       if (meta.nonUtf8Files) { resp.nonUtf8Files = meta.nonUtf8Files; resp.nonUtf8Count = meta.nonUtf8Count; resp.nonUtf8Hint = 'these files are not UTF-8 (GBK / UTF-16); they were decoded accordingly before matching - file_read decodes them the same way'; }
       if (meta.skippedNonUtf8) { resp.skippedNonUtf8 = meta.skippedNonUtf8; resp.skippedNonUtf8Count = meta.skippedNonUtf8Count; resp.skippedNonUtf8Hint = 'these files are neither valid UTF-8 nor GBK; they were matched as lossy UTF-8 so hits may be missing or garbled - try file_read with an explicit encoding'; }
       // F2: literal-fallback marker (invalid regex was searched as escaped literal text) — additive field.
-      if (meta.patternNote) resp.patternNote = meta.patternNote;
+      if (meta.patternNote && !(ranked && meta.documents && /literal text$/.test(meta.patternNote) && !textRows)) resp.patternNote = meta.patternNote;
       // 被默认清单剪掉的目录(build/dist/out/target/coverage …):两个引擎都报,并说怎么放开(修前 handler 把它丢了)。
       if (Array.isArray(meta.prunedDirs) && meta.prunedDirs.length) { resp.prunedDirs = meta.prunedDirs; resp.prunedHint = prunedDirsHint('file_search'); }
       // rg 引擎在 git 仓库里遵守 .gitignore(既有设计),被忽略的文件不搜、返回里却没有任何信号:零命中时如实说一句,

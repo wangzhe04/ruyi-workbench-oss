@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 192 | 5605 | 5412 | 1222 | 74 | 0 | 1 |
+| 193 | 5608 | 5418 | 1225 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -136,77 +136,78 @@
 | 118 | `09c-thread-relay.js` | orchestration | 1 | 51 | 13 |
 | 119 | `10-context-governance.js` | orchestration | 290 | 151 | 29 |
 | 120 | `10b-turn-end.js` | orchestration | 1 | 35 | 7 |
-| 121 | `11-native-tools.js` | tools | 320 | 63 | 12 |
-| 122 | `11b-file-text-io.js` | tools | 1 | 0 | 0 |
-| 123 | `11c-file-visual-io.js` | tools | 1 | 1 | 1 |
-| 124 | `11d-media-inspection.js` | tools | 1 | 4 | 3 |
-| 125 | `11e-media-generation.js` | tools | 1 | 4 | 3 |
-| 126 | `11f-motion-reference.js` | tools | 1 | 0 | 0 |
-| 127 | `11g-hyperlink-wake.js` | tools | 1 | 15 | 6 |
-| 128 | `12-tool-dispatch.js` | tools | 180 | 263 | 31 |
-| 129 | `12b-agent-sub-workspaces.js` | tools | 160 | 53 | 13 |
-| 130 | `13f-native-tool-schemas.js` | transport | 5 | 1 | 1 |
-| 131 | `13-http-router.js` | transport | 79 | 295 | 38 |
-| 132 | `13bq-hyperlink-page.js` | unclassified | 2 | 16 | 6 |
-| 133 | `13b-api-domain-routes.js` | transport | 44 | 74 | 13 |
-| 134 | `13c-overlay-routes.js` | transport | 11 | 13 | 3 |
-| 135 | `13d-core-domain-routes.js` | transport | 45 | 149 | 15 |
-| 136 | `13e-pretender-index.js` | transport | 61 | 44 | 9 |
-| 137 | `13i-steward-inbox.js` | transport | 96 | 41 | 13 |
-| 138 | `13j-steward-tool-base.js` | transport | 138 | 56 | 16 |
-| 139 | `13aa-steward-delivery.js` | unclassified | 11 | 37 | 7 |
-| 140 | `13k-steward-threads.js` | transport | 58 | 177 | 24 |
-| 141 | `13l-steward-ops.js` | transport | 68 | 179 | 26 |
-| 142 | `13g-steward.js` | transport | 22 | 84 | 14 |
-| 143 | `13m-steward-runner-base.js` | transport | 47 | 16 | 7 |
-| 144 | `13n-steward-arbiter.js` | transport | 42 | 21 | 6 |
-| 145 | `13o-steward-runner-prompt.js` | transport | 23 | 72 | 19 |
-| 146 | `13p-steward-runner-actions.js` | transport | 45 | 74 | 15 |
-| 147 | `13p1-steward-checks.js` | unclassified | 25 | 28 | 13 |
-| 148 | `13q-steward-runner-turn.js` | transport | 49 | 96 | 20 |
-| 149 | `13h-steward-runner.js` | transport | 7 | 49 | 13 |
-| 150 | `13br-thread-say.js` | unclassified | 5 | 27 | 8 |
-| 151 | `13l1-steward-resource-scope.js` | unclassified | 57 | 9 | 7 |
-| 152 | `13r-event-stream.js` | transport | 25 | 23 | 8 |
-| 153 | `13s-scheduler.js` | transport | 79 | 51 | 11 |
-| 154 | `13t-steward-schedule.js` | transport | 31 | 61 | 14 |
-| 155 | `13u-migration-center.js` | transport | 135 | 49 | 14 |
-| 156 | `13y-external-bot-credentials.js` | transport | 1 | 8 | 4 |
-| 157 | `13ab-privacy-api.js` | unclassified | 4 | 39 | 16 |
-| 158 | `13ac-mcp-consumer.js` | unclassified | 2 | 41 | 13 |
-| 159 | `13ad-memory-cli-relay.js` | unclassified | 1 | 24 | 8 |
-| 160 | `13ae-cli-business-services.js` | unclassified | 6 | 69 | 14 |
-| 161 | `13af-internal-mcp-relay.js` | unclassified | 1 | 41 | 15 |
-| 162 | `13ag-work-data-maintenance.js` | unclassified | 19 | 84 | 25 |
-| 163 | `13at-work-data-restore-uploads.js` | unclassified | 1 | 1 | 1 |
-| 164 | `13av-work-data-handoff-claim.js` | unclassified | 1 | 0 | 0 |
-| 165 | `13ah-work-data-setup.js` | unclassified | 6 | 33 | 12 |
-| 166 | `13ai-work-data-worker.js` | unclassified | 1 | 3 | 3 |
-| 167 | `13aj-work-data-control.js` | unclassified | 1 | 1 | 1 |
-| 168 | `13al-work-data-maintenance-http.js` | unclassified | 1 | 3 | 1 |
-| 169 | `13an-work-data-disposable-tree.js` | unclassified | 1 | 0 | 0 |
-| 170 | `13ak-work-data-cold-operations.js` | unclassified | 1 | 10 | 9 |
-| 171 | `13am-work-data-maintenance-runtime.js` | unclassified | 1 | 11 | 9 |
-| 172 | `13ap-session-fulltext-index.js` | unclassified | 4 | 31 | 13 |
-| 173 | `13as-session-fulltext-consumers.js` | unclassified | 10 | 33 | 13 |
-| 174 | `13ba-media-image-contract.js` | unclassified | 1 | 1 | 1 |
-| 175 | `13bb-media-derived-store.js` | unclassified | 1 | 2 | 2 |
-| 176 | `13bc-media-image-processor.js` | unclassified | 1 | 0 | 0 |
-| 177 | `13bd-media-image-service.js` | unclassified | 1 | 1 | 1 |
-| 178 | `13be-media-image-host.js` | unclassified | 1 | 32 | 15 |
-| 179 | `13aq-work-data-native-adapters.js` | unclassified | 1 | 20 | 15 |
-| 180 | `13ar-work-data-verifier-entry.js` | unclassified | 1 | 3 | 2 |
-| 181 | `13aw-work-data-root-preference.js` | unclassified | 1 | 1 | 1 |
-| 182 | `13bk-data-backup-format.js` | unclassified | 1 | 0 | 0 |
-| 183 | `13bl-data-folders.js` | unclassified | 1 | 1 | 1 |
-| 184 | `13bm-data-backup.js` | unclassified | 1 | 2 | 2 |
-| 185 | `13bn-data-restore.js` | unclassified | 1 | 2 | 2 |
-| 186 | `13bo-data-home.js` | unclassified | 1 | 2 | 2 |
-| 187 | `13bp-data-backup-host.js` | unclassified | 1 | 41 | 13 |
-| 188 | `13ax-desktop-lifetime.js` | unclassified | 12 | 17 | 9 |
-| 189 | `13ax-work-data-attachment-upload.js` | unclassified | 3 | 9 | 5 |
-| 190 | `13au-work-data-runtime-host.js` | unclassified | 2 | 19 | 15 |
-| 191 | `14-main.js` | entrypoint | 29 | 654 | 61 |
+| 121 | `10c-document-search.js` | orchestration | 1 | 0 | 0 |
+| 122 | `11-native-tools.js` | tools | 320 | 64 | 13 |
+| 123 | `11b-file-text-io.js` | tools | 1 | 0 | 0 |
+| 124 | `11c-file-visual-io.js` | tools | 1 | 1 | 1 |
+| 125 | `11d-media-inspection.js` | tools | 1 | 4 | 3 |
+| 126 | `11e-media-generation.js` | tools | 1 | 4 | 3 |
+| 127 | `11f-motion-reference.js` | tools | 1 | 0 | 0 |
+| 128 | `11g-hyperlink-wake.js` | tools | 1 | 15 | 6 |
+| 129 | `12-tool-dispatch.js` | tools | 182 | 267 | 32 |
+| 130 | `12b-agent-sub-workspaces.js` | tools | 160 | 53 | 13 |
+| 131 | `13f-native-tool-schemas.js` | transport | 5 | 1 | 1 |
+| 132 | `13-http-router.js` | transport | 79 | 295 | 38 |
+| 133 | `13bq-hyperlink-page.js` | unclassified | 2 | 16 | 6 |
+| 134 | `13b-api-domain-routes.js` | transport | 44 | 74 | 13 |
+| 135 | `13c-overlay-routes.js` | transport | 11 | 13 | 3 |
+| 136 | `13d-core-domain-routes.js` | transport | 45 | 149 | 15 |
+| 137 | `13e-pretender-index.js` | transport | 61 | 44 | 9 |
+| 138 | `13i-steward-inbox.js` | transport | 96 | 41 | 13 |
+| 139 | `13j-steward-tool-base.js` | transport | 138 | 56 | 16 |
+| 140 | `13aa-steward-delivery.js` | unclassified | 11 | 37 | 7 |
+| 141 | `13k-steward-threads.js` | transport | 58 | 177 | 24 |
+| 142 | `13l-steward-ops.js` | transport | 68 | 179 | 26 |
+| 143 | `13g-steward.js` | transport | 22 | 84 | 14 |
+| 144 | `13m-steward-runner-base.js` | transport | 47 | 16 | 7 |
+| 145 | `13n-steward-arbiter.js` | transport | 42 | 21 | 6 |
+| 146 | `13o-steward-runner-prompt.js` | transport | 23 | 72 | 19 |
+| 147 | `13p-steward-runner-actions.js` | transport | 45 | 74 | 15 |
+| 148 | `13p1-steward-checks.js` | unclassified | 25 | 28 | 13 |
+| 149 | `13q-steward-runner-turn.js` | transport | 49 | 96 | 20 |
+| 150 | `13h-steward-runner.js` | transport | 7 | 49 | 13 |
+| 151 | `13br-thread-say.js` | unclassified | 5 | 27 | 8 |
+| 152 | `13l1-steward-resource-scope.js` | unclassified | 57 | 9 | 7 |
+| 153 | `13r-event-stream.js` | transport | 25 | 23 | 8 |
+| 154 | `13s-scheduler.js` | transport | 79 | 51 | 11 |
+| 155 | `13t-steward-schedule.js` | transport | 31 | 61 | 14 |
+| 156 | `13u-migration-center.js` | transport | 135 | 49 | 14 |
+| 157 | `13y-external-bot-credentials.js` | transport | 1 | 8 | 4 |
+| 158 | `13ab-privacy-api.js` | unclassified | 4 | 39 | 16 |
+| 159 | `13ac-mcp-consumer.js` | unclassified | 2 | 41 | 13 |
+| 160 | `13ad-memory-cli-relay.js` | unclassified | 1 | 24 | 8 |
+| 161 | `13ae-cli-business-services.js` | unclassified | 6 | 69 | 14 |
+| 162 | `13af-internal-mcp-relay.js` | unclassified | 1 | 41 | 15 |
+| 163 | `13ag-work-data-maintenance.js` | unclassified | 19 | 84 | 25 |
+| 164 | `13at-work-data-restore-uploads.js` | unclassified | 1 | 1 | 1 |
+| 165 | `13av-work-data-handoff-claim.js` | unclassified | 1 | 0 | 0 |
+| 166 | `13ah-work-data-setup.js` | unclassified | 6 | 33 | 12 |
+| 167 | `13ai-work-data-worker.js` | unclassified | 1 | 3 | 3 |
+| 168 | `13aj-work-data-control.js` | unclassified | 1 | 1 | 1 |
+| 169 | `13al-work-data-maintenance-http.js` | unclassified | 1 | 3 | 1 |
+| 170 | `13an-work-data-disposable-tree.js` | unclassified | 1 | 0 | 0 |
+| 171 | `13ak-work-data-cold-operations.js` | unclassified | 1 | 10 | 9 |
+| 172 | `13am-work-data-maintenance-runtime.js` | unclassified | 1 | 11 | 9 |
+| 173 | `13ap-session-fulltext-index.js` | unclassified | 4 | 31 | 13 |
+| 174 | `13as-session-fulltext-consumers.js` | unclassified | 10 | 33 | 13 |
+| 175 | `13ba-media-image-contract.js` | unclassified | 1 | 1 | 1 |
+| 176 | `13bb-media-derived-store.js` | unclassified | 1 | 2 | 2 |
+| 177 | `13bc-media-image-processor.js` | unclassified | 1 | 0 | 0 |
+| 178 | `13bd-media-image-service.js` | unclassified | 1 | 1 | 1 |
+| 179 | `13be-media-image-host.js` | unclassified | 1 | 33 | 16 |
+| 180 | `13aq-work-data-native-adapters.js` | unclassified | 1 | 20 | 15 |
+| 181 | `13ar-work-data-verifier-entry.js` | unclassified | 1 | 3 | 2 |
+| 182 | `13aw-work-data-root-preference.js` | unclassified | 1 | 1 | 1 |
+| 183 | `13bk-data-backup-format.js` | unclassified | 1 | 0 | 0 |
+| 184 | `13bl-data-folders.js` | unclassified | 1 | 1 | 1 |
+| 185 | `13bm-data-backup.js` | unclassified | 1 | 2 | 2 |
+| 186 | `13bn-data-restore.js` | unclassified | 1 | 2 | 2 |
+| 187 | `13bo-data-home.js` | unclassified | 1 | 2 | 2 |
+| 188 | `13bp-data-backup-host.js` | unclassified | 1 | 41 | 13 |
+| 189 | `13ax-desktop-lifetime.js` | unclassified | 12 | 17 | 9 |
+| 190 | `13ax-work-data-attachment-upload.js` | unclassified | 3 | 9 | 5 |
+| 191 | `13au-work-data-runtime-host.js` | unclassified | 2 | 19 | 15 |
+| 192 | `14-main.js` | entrypoint | 29 | 654 | 61 |
 
 ## 模块边
 
@@ -732,6 +733,7 @@
 | `11-native-tools.js` | `06-provider-engine.js` | backward | `markNetworkOnline`, `networkAnchors`, `probeAny` |
 | `11-native-tools.js` | `06i-steward-core.js` | backward | `isStewardToolName` |
 | `11-native-tools.js` | `07-autonomy.js` | backward | `MAIL_TEXT_MAX`, `activeAgentRuns`, `buildToolCatalog`, `dropPolicyDisabledBridgedTools`, `nativeToolAvailableInContext`, `neutralizeInjectedPrefixes` |
+| `11-native-tools.js` | `10c-document-search.js` | backward | `DocumentSearch` |
 | `11-native-tools.js` | `13f-native-tool-schemas.js` | forward | `MCP_TOOLS` |
 | `11c-file-visual-io.js` | `00-boot.js` | backward | `MediaImageHooks` |
 | `11d-media-inspection.js` | `00-boot.js` | backward | `MediaImageHooks`, `externalRoot` |
@@ -771,7 +773,8 @@
 | `12-tool-dispatch.js` | `07-autonomy.js` | backward | `NATIVE_COMMAND_TOOL_NAMES`, `NATIVE_DESKTOP_TOOL_NAMES`, `bridgedToolTier`, `compareToolRetrievalShadow`, `createToolLoadingState`, `listCompactTools`, `nativeToolAvailableInContext`, `nativeToolDisabledByPolicy`, `nativeToolGate`, `nativeToolSchema`, `nativeToolsAcceptingArgKeys`, `searchToolCatalog`, `toolArgsSkeleton`, `toolDisabledByPolicy`, `toolDisabledResult` |
 | `12-tool-dispatch.js` | `08-agent-runs.js` | backward | `BUILTIN_AGENT_WORKFLOWS`, `getAgentWorkflows` |
 | `12-tool-dispatch.js` | `10-context-governance.js` | backward | `ToolPreparedMedia`, `observationCandidateKey`, `observationCommittedMessages`, `observationMainReadAllowed`, `observationOpenRawRef`, `observationProjectedRange`, `observationProjectedSpans`, `observationResultChecks`, `observationResultFinal`, `observationResultMark`, `observationSealRawRef`, `providerTurnQuotaKey`, `rehydrateObservation`, `searchObservationSnapshots`, `toolResultBudgetChars`, `toolResultCharCap` |
-| `12-tool-dispatch.js` | `11-native-tools.js` | backward | `NativeSourceHooks`, `READ_PAGE_JSON_BUDGET`, `ZIP_MAX_ENTRIES`, `ZIP_MAX_SINGLE_FILE`, `ZIP_MAX_TOTAL`, `adaptiveCatalogForMcp`, `binaryReadHint`, `boundedReadPage`, `classifyListPattern`, `claudeMdAudit`, `codeReviewScan`, `codebaseSymbolSearch`, `dataProfile`, `dataProfileRaw`, `debugHypothesis`, `dependencyInventory`, `describeFsWriteError`, `docsSearch`, `downloadFileNameFrom`, `embeddedIpv4FromV6`, `explicitAllowDirs`, `explicitSegmentsOfGlob`, `explicitSegmentsOfRegex`, `frontendAudit`, `gitCommit`, `gitDiff`, `gitLog`, `gitStatus`, `globToRegExp`, `guardDownloadDest`, `httpGetGuarded`, `httpRequest`, `isBinaryReadPath`, `levenshtein`, `localTargetHint`, `maybeGroup`, `normalizeGlobPatternForRoot`, `normalizeSearchPattern`, `powershellMissingOr`, `privacyReadTextWindow`, `privacySourceActive`, `privacySourceLine`, `privacySourceLineOffsets`, `privacySourceMark`, `privacySourceViews`, `probeRgAsync`, `prunedDirsHint`, `readIfExists`, `regexScanFilesBounded`, `searchFileContent`, `shellKillAndWait`, `shellList`, `shellMcpChildGuard`, `shellPoll`, `shellSend`, `shellStart`, `ssrfCheck`, `walkDepthHint`, `walkEnvelopeEntries`, `walkFiles`, `walkTruncationHint`, `webFetch`, `webFetchFailMessage`, `webSearch`, `zipCollectEntries`, `zipReadCentralDir`, `zipReadEntryDataAsync`, `zipWriteAsync` |
+| `12-tool-dispatch.js` | `10c-document-search.js` | backward | `DocumentSearch` |
+| `12-tool-dispatch.js` | `11-native-tools.js` | backward | `NativeSourceHooks`, `READ_PAGE_JSON_BUDGET`, `REGEX_SCAN_MAX_MS`, `REGEX_SCAN_WORKER_SRC`, `ZIP_MAX_ENTRIES`, `ZIP_MAX_SINGLE_FILE`, `ZIP_MAX_TOTAL`, `adaptiveCatalogForMcp`, `applyNonUtf8Report`, `binaryReadHint`, `boundedReadPage`, `classifyListPattern`, `claudeMdAudit`, `codeReviewScan`, `codebaseSymbolSearch`, `dataProfile`, `dataProfileRaw`, `debugHypothesis`, `dependencyInventory`, `describeFsWriteError`, `docsSearch`, `downloadFileNameFrom`, `embeddedIpv4FromV6`, `explicitAllowDirs`, `explicitSegmentsOfGlob`, `explicitSegmentsOfRegex`, `frontendAudit`, `gitCommit`, `gitDiff`, `gitLog`, `gitStatus`, `globToRegExp`, `guardDownloadDest`, `httpGetGuarded`, `httpRequest`, `isBinaryReadPath`, `levenshtein`, `localTargetHint`, `maybeGroup`, `normalizeGlobPatternForRoot`, `normalizeSearchPattern`, `powershellMissingOr`, `privacyReadTextWindow`, `privacySourceActive`, `privacySourceLine`, `privacySourceLineOffsets`, `privacySourceMark`, `privacySourceViews`, `probeRgAsync`, `prunedDirsHint`, `readIfExists`, `regexScanFilesBounded`, `searchFileContent`, `shellKillAndWait`, `shellList`, `shellMcpChildGuard`, `shellPoll`, `shellSend`, `shellStart`, `ssrfCheck`, `walkDepthHint`, `walkEnvelopeEntries`, `walkFiles`, `walkTruncationHint`, `webFetch`, `webFetchFailMessage`, `webSearch`, `zipCollectEntries`, `zipReadCentralDir`, `zipReadEntryDataAsync`, `zipWriteAsync` |
 | `12-tool-dispatch.js` | `11b-file-text-io.js` | backward | `FileTextIo` |
 | `12-tool-dispatch.js` | `11c-file-visual-io.js` | backward | `FileVisualIo` |
 | `12-tool-dispatch.js` | `11d-media-inspection.js` | backward | `MediaInspection` |
@@ -1062,6 +1065,7 @@
 | `13be-media-image-host.js` | `04h-provider-http.js` | backward | `ProviderMediaHooks` |
 | `13be-media-image-host.js` | `04i-provider-wire.js` | backward | `providerWireProtocol` |
 | `13be-media-image-host.js` | `05-claude-engine.js` | backward | `activeOpenAiProvider` |
+| `13be-media-image-host.js` | `11c-file-visual-io.js` | backward | `FileVisualIo` |
 | `13be-media-image-host.js` | `11d-media-inspection.js` | backward | `MediaInspection` |
 | `13be-media-image-host.js` | `13ba-media-image-contract.js` | backward | `MediaImageContract` |
 | `13be-media-image-host.js` | `13bb-media-derived-store.js` | backward | `MediaDerivedStore` |

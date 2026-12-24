@@ -18772,6 +18772,14 @@
       ]
     },
     {
+      "file": "10c-document-search.js",
+      "layer": "orchestration",
+      "provides": [
+        "DocumentSearch"
+      ],
+      "requires": []
+    },
+    {
       "file": "11-native-tools.js",
       "layer": "tools",
       "provides": [
@@ -19533,6 +19541,13 @@
           ]
         },
         {
+          "provider": "10c-document-search.js",
+          "symbol": "DocumentSearch",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "13f-native-tool-schemas.js",
           "symbol": "MCP_TOOLS",
           "kinds": [
@@ -19776,7 +19791,6 @@
         "CORE_TOOL_HANDLERS",
         "DESKTOP_CONTROL_DETAILS",
         "DESKTOP_TOOL_HANDLERS",
-        "DOCUMENT_HEADING_RE",
         "EXEC_CACHE_ENTRY_MAX_BYTES",
         "EXEC_CACHE_MAX_SESSIONS",
         "EXEC_CACHE_WHITELIST",
@@ -19806,7 +19820,6 @@
         "PRIVACY_LOCAL_TOOL_ADAPTERS",
         "SCRATCHPAD_WRITE_NOTE",
         "SCREENSHOT_EMBED_MAX_BYTES",
-        "SEARCH_DOCUMENTS_MAX",
         "SEARCH_DOCUMENTS_SECONDS",
         "SHELL_TOOL_HANDLERS",
         "SINGLE_FILE_CHECKPOINTS",
@@ -19829,6 +19842,7 @@
         "adaptiveSessionOptions",
         "agentToolLoopback",
         "attachScreenshotImage",
+        "bestPassages",
         "binaryFormatHead",
         "binaryFormatRefusal",
         "buildDesktopScreenshotScript",
@@ -19847,6 +19861,7 @@
         "detectTextLineEnding",
         "docBody",
         "docMeta",
+        "documentPlace",
         "editedLines",
         "effectiveSkillSelection",
         "execCacheContext",
@@ -19905,11 +19920,13 @@
         "openToolUncDenied",
         "parseFrontmatter",
         "parseSkillRequires",
+        "placeDocumentHits",
         "planPrivacyToolDisclosure",
         "policySessionFor",
         "privacyLocalCleanup",
         "psSingleQuoted",
         "publishStagedFileExclusive",
+        "readDocuments",
         "readEnabledSkill",
         "readNativeMedia",
         "readSkillDir",
@@ -21284,8 +21301,22 @@
           ]
         },
         {
+          "provider": "10c-document-search.js",
+          "symbol": "DocumentSearch",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "11-native-tools.js",
           "symbol": "adaptiveCatalogForMcp",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "11-native-tools.js",
+          "symbol": "applyNonUtf8Report",
           "kinds": [
             "call"
           ]
@@ -21598,6 +21629,20 @@
           "symbol": "readIfExists",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "11-native-tools.js",
+          "symbol": "REGEX_SCAN_MAX_MS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "11-native-tools.js",
+          "symbol": "REGEX_SCAN_WORKER_SRC",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -39449,6 +39494,13 @@
           "symbol": "activeOpenAiProvider",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "11c-file-visual-io.js",
+          "symbol": "FileVisualIo",
+          "kinds": [
+            "read"
           ]
         },
         {

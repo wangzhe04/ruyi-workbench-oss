@@ -487,6 +487,10 @@
       "note": "The end of a turn, once for all three engines: summary, works, delivery evidence, message, last save, notices; bound late to SessionExecutionHooks, no inbound edges"
     },
     {
+      "file": "10c-document-search.js",
+      "note": "file_search in folders with documents: the parts of a pattern and the order of the passages; a leaf, the search thread itself is in 11"
+    },
+    {
       "file": "11-native-tools.js",
       "note": "shell 会话/git 族/web_search/归档族/桌面桥"
     },

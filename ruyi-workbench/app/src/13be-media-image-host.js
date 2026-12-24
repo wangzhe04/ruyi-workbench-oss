@@ -549,7 +549,7 @@ const MediaImageHost = (() => {
       send(res, apiFailure(code, {}, code, error?.statusCode || 409)); return true;
     } finally { req.removeListener('aborted', abort); res.removeListener('close', closed); }
   }
-  PrivacyGateway.setHost({ projectMediaPart: projectPart, invalidateMedia: () => { void service.invalidate().catch(() => {}); } });
+  PrivacyGateway.setHost({ projectMediaPart: projectPart, invalidateMedia: () => { FileVisualIo.forgetTexts(); void service.invalidate().catch(() => {}); } });
   Object.assign(ProviderMediaHooks, { beforeModelPost });
   Object.assign(VisualMediaHooks, { buildUserContentParts, hasPreparedAttachment,
     runtimeRoot: () => path.resolve(process.env.RUYI_MEDIA_RUNTIME_ROOT || path.join(externalRoot(), 'mcp', 'ai-computer-control')),
