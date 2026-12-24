@@ -1868,7 +1868,7 @@ export function createStewardDrawer({
       const words = result.level === 0 ? { p1: fmtTokens(result.freshTokens || 0), p2: fmtTokens(result.beforeTokens || 0) } : { p1: fmtTokens(result.beforeTokens || 0), p2: fmtTokens(result.afterTokens || 0) };
       toast(t(result.level === 0 ? 'toast.compactNothingSince' : result.level === 1 ? 'toast.compactL1Done' : 'toast.compactDone', words), result.level === 0 ? '' : 'ok');
     } catch (error) {
-      toast(t('toast.compactFail', { p1: stewardErrorText(error instanceof Error ? apiErrorInfo(error) : error) || t('common.unknownError') }), 'err');
+      toast(t('toast.compactFail', { p1: apiErrorSentence(error instanceof Error ? apiErrorInfo(error) : error, t) || stewardPlainReason(stewardErrorText(error instanceof Error ? apiErrorInfo(error) : error), t) }), 'err');
       return false;
     } finally {
       compactingThreads.delete(id);

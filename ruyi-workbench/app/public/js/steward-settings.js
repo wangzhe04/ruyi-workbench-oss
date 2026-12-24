@@ -1198,7 +1198,7 @@ export function createStewardSettingsDomain({
       if (pinned) select.value = String(scheduleTemplates.findIndex(pb => pb.id === pinned.id && pb.revision === pinned.revision));
       fillScheduleInputs(task?.payload?.values, task?.payload?.checks);
     } catch (error) {
-      if (epoch === scheduleEditingEpoch && ticket === scheduleTemplatesTicket && !byId('cfgStewardScheduleForm')?.hidden) scheduleFormError(t('settings.steward.schedule.form.failed', { reason: stewardErrorText(error) }));
+      if (epoch === scheduleEditingEpoch && ticket === scheduleTemplatesTicket && !byId('cfgStewardScheduleForm')?.hidden) scheduleFormError(t('settings.steward.schedule.form.failed', { reason: scheduleErrorReason({ error }) }));
     }
   }
   async function editSchedule(task) {

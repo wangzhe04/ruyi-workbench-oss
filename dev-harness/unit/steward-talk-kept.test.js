@@ -667,3 +667,25 @@ test('on the English page a button says what it really does, and the words of th
     assert.deepEqual(empty.confirmRows.map(one => one.value), ['true', '']);
   } finally { words = zh; }
 });
+
+test('on the English page a refusal of a button is said in English, also when the server says it in Chinese', async () => {
+  const { loadServerInternals } = require('../lib/server-internals');
+  const note = loadServerInternals(['stewardFailedActionNote']).stewardFailedActionNote, failed = (error, message, tool = 'steward_schedule_create') => [{ tool, label: '排上', args: {}, result: { ok: false, error, message } }];
+  assert.match(note(failed('steward.busy', '这条定时任务正在跑,等它跑完再说'), true), /“schedule it”: it is busy at the moment/);
+  assert.match(note(failed('invalid_request', 'title is required'), true), /“schedule it”: title is required/);
+  assert.doesNotMatch(note(failed('something.new', '还没有登记的原因'), true), /\p{Script=Han}/u, 'an unknown one is not made up');
+  assert.match(note(failed('steward.busy', '这条定时任务正在跑'), false), /「排上」：这条定时任务正在跑/);
+  const press = async message => {
+    page.act = () => ({ ok: true, kind: 'tool', result: { ok: false, error: 'invalid_request', message } });
+    page.streams.length = 0; await say('go'); page.streams[0].reply({ acts: [{ kind: 'tool', tool: 'steward_schedule_create', args: { title: 'x' }, label: 'Do it' }] }); await tick();
+    page.press('Do it'); await tick();
+    return page.feed.lastElementChild.querySelector('.steward-act-problem').textContent;
+  };
+  try {
+    words = en;
+    assert.equal(await press('这个 playbook 还缺 2 个参数没填'), en['stewardShell.chat.errInvalidAct']);
+    assert.match(await press('title is required'), /title is required/);
+    words = zh;
+    assert.match(await press('这个 playbook 还缺 2 个参数没填'), /还缺 2 个参数/);
+  } finally { words = zh; page.act = null; }
+});

@@ -191,6 +191,10 @@ test('"Open" on a file that is gone says so', async () => {
   assert.match(await said({ ok: false, code: 'not-allowed', error: 'x' }), /打开失败.*不允许访问这个位置/);
   assert.match(await said({ ok: false, error: 'explorer.exe: EPERM' }), /EPERM/);
   assert.equal(await said({ ok: true, opened: 'C:\\work\\a.xlsx' }), '');
+  // A program or a script is only shown in its folder: said in the words of the page, not with the sentence of the server.
+  const { createSessionExperienceDomain } = await page.load('session-experience.js'), { revealArtifact } = createSessionExperienceDomain();
+  page.api = () => ({ ok: true, degradedTo: 'select', note: '服务端的那句' }); tray.replaceChildren(); await revealArtifact('C:\\work\\a.bat', 'open');
+  assert.match(tray.textContent, /程序和脚本不会从这里直接打开/); assert.doesNotMatch(tray.textContent, /服务端的那句/);
 });
 
 test('the end of a turn asks for the quiet way, everybody else does not', () => {

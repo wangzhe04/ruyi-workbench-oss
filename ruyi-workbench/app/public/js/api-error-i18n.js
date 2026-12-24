@@ -117,9 +117,15 @@ const CODE_COPY = new Set([
   // 3.2:对线程说的话没有递进去(13br)。话留在输入框里,每一句都说清它在等什么、接下来能做什么。
   'thread.waits_permission', 'thread.queued', 'thread.answer_text_only', 'thread.not_started', 'thread.waits_answer', 'thread.choose_on_card', 'thread.answer_missed',
   'thread.answer_too_long', 'thread.words_too_long', 'thread.files_unusable', 'thread.page_gone', 'steer.answer_pending', 'steer.queue_full', 'steer.kimi_settling', 'steer.engine_unsupported', 'steer.inject_failed', 'steer.no_live_turn',
+  // 3.3:以前只有服务端那句中文的(00-boot LEGACY_API_ERROR_CODES 给的码,和几条路由直接给的)。
+  'thread.turn_running', 'agent_run.still_running', 'agent_run.delete_running', 'agent_run.already_ended', 'agent_run.proposal_gone', 'agent_run.proposal_handled',
+  'steer.not_in_queue', 'steer.cannot_take_back', 'workspace.not_allowed', 'file.missing', 'file.explorer_failed', 'file.link_folder_unknown', 'mcp.folder_invalid',
+  'mcp.manifest_missing', 'mcp.manifest_invalid', 'mcp.id_reserved', 'mcp.named_twice', 'mcp.too_many', 'editor.file_deleted', 'mcp.nothing_to_import', 'mcp.connector_off', 'overlay.zip_invalid',
+  'overlay.unpack_failed', 'overlay.not_a_package', 'overlay.tool_failed', 'agent_workflow.invalid', 'agent_workflow.too_many_nodes', 'agent_workflow.text_too_long',
+  'playbook.incomplete', 'skill.not_found', 'skill.not_yours', 'kimi.cli_missing', 'kimi.models_unreadable', 'kimi.no_session', 'claude.compact_native',
 ]);
 // 服务端 message 里带着「这一次具体为什么」的码（不是固定英文句）：文案后面附上原话。
-const WITH_DETAIL = new Set(['tool.failed', 'editor.open_failed', 'thread.not_started']);
+const WITH_DETAIL = new Set(['tool.failed', 'editor.open_failed', 'thread.not_started', 'overlay.tool_failed', 'overlay.unpack_failed']);
 const STABLE_CODE = /^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+$/;
 export function apiErrorCopyKey(code) {
   const value = typeof code === 'string' ? code : '';
@@ -171,12 +177,20 @@ export function humanizeEmbeddedPayload(text, max = 300) {
 // 因为那才是能本地化的那一半。
 // provider-settings.js 的 mcpErrText 早就为同一个坑就地打过一块（它的注释写的是同一个诊断）。
 // 上游收口之后那一块已经是冗余的，但删它是另一处回归面，本刀不顺手动：登记在号文里。
+// 服务端有些原因至今只有一句中文。页面不是中文时不把它当成自己的话端出来：说清楚这是一句中文的附注，原话留着（可以拿去翻译、发给支持人员）。
+// 只看句子本身：英文句子里带着的中文文件名、引号里的中文不算。
+const HAN = /[\u4e00-\u9fff]/;
+export function isForeignChinese(text, t) {
+  const own = String(t('error.api.requestFailed') || ''), sentence = String(text == null ? '' : text).replace(/[A-Za-z]:[\\/][^\n"'“”‘’「」<>|]*|["'“‘「][^"'”’」]*["'”’」]/g, '');
+  return HAN.test(sentence) && !HAN.test(own) && !/^\[?error\.api\./.test(own);
+}
+const inPageWords = (text, t) => (isForeignChinese(text, t) ? t('error.api.chineseNote', { detail: humanizeEmbeddedPayload(text) }) : text);
 export function createApiErrorPresenter({ t, apiErrorInfo, rawApiErrText, privacyFailure }) {
   function apiErrText(error) {
     const privacy = privacyFailure(error);
     if (privacy) return t(privacy.key);
     const info = apiErrorInfo(error);
-    if (info.code === 'api.request_failed' && info.message) return looksLikeRawPayload(info.message) ? t('error.api.unreadableResponse') : humanizeEmbeddedPayload(info.message, Infinity);
+    if (info.code === 'api.request_failed' && info.message) return looksLikeRawPayload(info.message) ? t('error.api.unreadableResponse') : inPageWords(humanizeEmbeddedPayload(info.message, Infinity), t);
     // 128f-①（同一个模具，用户首启走查「显示不出具体原因」）：api.internal_error 是服务端 sendError 的兜底码，
     // 真原因在 message 里（那一刻抛出来的 err.message）。只按码翻译，屏幕上就剩「服务发生内部错误。」——
     // 现在译文后面带上原话（过长截断；message 只是码本身时不带）。
@@ -187,12 +201,13 @@ export function createApiErrorPresenter({ t, apiErrorInfo, rawApiErrText, privac
       if (inner) return t(inner);
       if (looksLikeRawPayload(info.message)) return t('error.api.unreadableResponse');
       const detail = humanizeEmbeddedPayload(info.message);
+      if (isForeignChinese(detail, t)) return t('error.api.chineseNote', { detail });
       return t('error.api.internalErrorDetail', { detail });
     }
     const text = apiErrorSentence(info, t);
     if (text) {
       const message = String(info.message || '');
-      const detail = WITH_DETAIL.has(info.code) && message && message !== info.code && !looksLikeRawPayload(message) ? humanizeEmbeddedPayload(message) : '';
+      const detail = WITH_DETAIL.has(info.code) && message && message !== info.code && !looksLikeRawPayload(message) && !isForeignChinese(message, t) ? humanizeEmbeddedPayload(message) : '';
       return detail ? t('error.code.withDetail', { text, detail }) : text;
     }
     const raw = rawApiErrText(error);
@@ -204,7 +219,7 @@ export function createApiErrorPresenter({ t, apiErrorInfo, rawApiErrText, privac
       const inner = apiErrorCopyKey(bare);
       return inner ? t(inner) : t('error.api.codeOnly', { code: bare });
     }
-    return humanizeEmbeddedPayload(raw, Infinity);
+    return inPageWords(humanizeEmbeddedPayload(raw, Infinity), t);
   }
   return apiErrText;
 }

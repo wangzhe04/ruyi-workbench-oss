@@ -502,6 +502,46 @@ const LEGACY_API_ERROR_CODES = new Map([
   ['rewind_superseded', 'session.rewind_superseded'],
   ['session.rewound_during_write', 'session.rewound_during_write'],
   ['session.history_changed_during_compact', 'session.history_changed_during_compact'],
+  // 只有中文的那些句子:给稳定码,页面才能用自己的语言说(文案在 locales 的 error.code.*)。message 原样保留。
+  // 登记的是界面上按得出来的;只有命令行、接口调用才碰得到的不收。带变量的句子在路由里直接用 apiFailure。
+  ['回合进行中，请先停止或等待完成', 'thread.turn_running'],
+  ['回合进行中,请先停止', 'thread.turn_running'],
+  ['班组 Run 进行中,请先停止', 'agent_run.still_running'],
+  ['请先等待当前运行结束', 'agent_run.still_running'],
+  ['运行中的工作流不能删除', 'agent_run.delete_running'],
+  ['运行已结束;可在新运行中执行该任务', 'agent_run.already_ended'],
+  ['提案不存在', 'agent_run.proposal_gone'],
+  ['运行已结束或提案已处理', 'agent_run.proposal_handled'],
+  ['当前没有进行中的回合', 'steer.not_in_queue'],
+  ['队列为空', 'steer.not_in_queue'],
+  ['未找到该插话内容', 'steer.not_in_queue'],
+  ['Claude 引擎的插话已即时注入,无法撤回', 'steer.cannot_take_back'],
+  ['cwd 不在允许的工作区内', 'workspace.not_allowed'],
+  ['文件不存在', 'file.missing'],
+  ['当前文件不存在', 'file.missing'],
+  ['文件已删除，请使用 Diff 查看删除前内容', 'editor.file_deleted'],
+  ['该路径属于应用内部数据(配置/会话/记忆等),已禁止预览', 'file.internal_data'],
+  ['无法打开资源管理器(系统未提供 PowerShell/Explorer)', 'file.explorer_failed'],
+  ['无法确定此链接所属的工作目录', 'file.link_folder_unknown'],
+  ['请提供文件夹的绝对路径', 'mcp.folder_invalid'],
+  ['该文件夹缺少有效的 ruyi-mcp.json 清单', 'mcp.manifest_missing'],
+  ['清单无效:至少需要 id 与 command 两个字段', 'mcp.manifest_invalid'],
+  ['toolbox- 开头的 id 留给扩展组件，请在清单里换一个 id', 'mcp.id_reserved'],
+  ['外部 MCP 数量已达上限(最多 10 个),请先移除一个再导入', 'mcp.too_many'],
+  ['没有可导入的条目', 'mcp.nothing_to_import'],
+  ['请提供 overlay zip 包的绝对路径', 'overlay.zip_invalid'],
+  ['zip 包不存在或不是 .zip 文件', 'overlay.zip_invalid'],
+  ['解压后未找到 overlay 包(缺 payload/update-manifest.json)', 'overlay.not_a_package'],
+  ['解压后未找到 overlay 包', 'overlay.not_a_package'],
+  ['PS1 调用失败', 'overlay.tool_failed'],
+  ['无效工作流：需要唯一 id 和标题；节点 id 不重复、任务非空，依赖只能指向其它已有节点', 'agent_workflow.invalid'],
+  ['无效的 playbook(缺 id/title/promptTemplate)', 'playbook.incomplete'],
+  ['未检测到 Kimi Code CLI', 'kimi.cli_missing'],
+  ['读取 Kimi Code 模型列表超时', 'kimi.models_unreadable'],
+  ['Kimi Code 返回了无法识别的模型列表', 'kimi.models_unreadable'],
+  ['Kimi 原生会话尚未建立', 'kimi.no_session'],
+  ['Kimi 原生会话尚未建立，暂无可压缩上下文', 'kimi.no_session'],
+  ['Claude 默认压缩请使用原生 /compact；或先选择通用压缩模型', 'claude.compact_native'],
 ]);
 
 // Keep the legacy message as an optional diagnostic while ensuring every HTTP error has a stable,
@@ -110108,9 +110148,9 @@ async function handleApi(req, res, pathname) {
     const draft = normalizeAgentWorkflow(body && body.workflow, { source: scope });
     if (!draft && Array.isArray(body?.workflow?.nodes)) {
       const submitted = body.workflow.nodes;
-      if (submitted.length > AGENT_LIMITS.nodes) return send(res, apiFailure('api.request_failed', {}, '工作流最多支持 ' + AGENT_LIMITS.nodes + ' 个节点，请拆分后再保存。', 400));
+      if (submitted.length > AGENT_LIMITS.nodes) return send(res, apiFailure('agent_workflow.too_many_nodes', { max: AGENT_LIMITS.nodes }, '工作流最多支持 ' + AGENT_LIMITS.nodes + ' 个节点，请拆分后再保存。', 400));
       const index = submitted.findIndex(n => [n?.task, n?.context].some(value => String(value || '').trim().length > AGENT_INSTRUCTION_MAX));
-      if (index >= 0) return send(res, apiFailure('api.request_failed', {}, '第 ' + (index + 1) + ' 个节点的任务或背景超过 ' + AGENT_INSTRUCTION_MAX + ' 字符，请拆分或改用文件。', 400));
+      if (index >= 0) return send(res, apiFailure('agent_workflow.text_too_long', { node: index + 1, max: AGENT_INSTRUCTION_MAX }, '第 ' + (index + 1) + ' 个节点的任务或背景超过 ' + AGENT_INSTRUCTION_MAX + ' 字符，请拆分或改用文件。', 400));
     }
     const problem = draft ? agentWorkflowSaveProblem(draft, new Set((await getAgentRoleLibrary(cwd, config)).map(r => r.id))) : null;
     if (problem) return send(res, apiFailure(problem.code, problem.params, `无效工作流：${problem.message}`, 400));
@@ -110253,8 +110293,8 @@ async function handleApi(req, res, pathname) {
     const config = await readConfig();
     const registry = await loadSkillRegistry('', config).catch(error => { if (String(error?.code || '').startsWith('work_data')) throw error; return []; });
     const entry = registry.find(e => e && e.id === id && e.kind === 'skill');
-    if (!entry) return send(res, json({ ok: false, error: '未找到该技能: ' + id }, 404));
-    if (entry.source !== 'user') return send(res, json({ ok: false, error: `仅可删除用户技能(当前来源: ${entry.source || '未知'})。内置/项目/Claude Code 技能请到对应位置管理。` }, 403));
+    if (!entry) return send(res, apiFailure('skill.not_found', { id }, '未找到该技能: ' + id, 404));
+    if (entry.source !== 'user') return send(res, apiFailure('skill.not_yours', { id, source: entry.source || '' }, `仅可删除用户技能(当前来源: ${entry.source || '未知'})。内置/项目/Claude Code 技能请到对应位置管理。`, 403));
     const expected = path.resolve(paths.skills, id);
     const actual = path.resolve(entry.dir || '');
     if (actual !== expected) return send(res, json({ ok: false, error: '路径校验失败:技能目录不在用户技能目录下' }, 400));
@@ -110749,7 +110789,7 @@ async function handleApi(req, res, pathname) {
     }
     if (!opened.length) {
       const reason = failed[0] && failed[0].reason || '没有可打开的代码改动';
-      return send(res, apiFailure('editor.open_failed', { failed: failed.length }, reason, 409));
+      return send(res, apiFailure(LEGACY_API_ERROR_CODES.get(reason) || 'editor.open_failed', { failed: failed.length }, reason, 409));
     }
     logEvent({ kind: 'checkpoint_external_open', sessionId, turnSeq, action, opened: opened.length,
       failed: failed.length, editor: opened[0].editor, mode: opened[0].mode });
@@ -112533,17 +112573,17 @@ async function handleMcpApiRoutes(req, res, pathname) {
         // 解析期 unsupported 标记(如远程缺 url)仍跳过。
         if (raw && raw.unsupported) { skipped.push({ id: String(raw && raw.id || ''), reason: String(raw.unsupported) }); continue; }
         const srv = sanitizeExternalMcpServer(raw); // 复用 import-folder 同款清洗(stdio:需 id+command;远程:需 id+http(s) url)
-        if (!srv) { skipped.push({ id: String(raw && raw.id || ''), reason: '无效条目(缺 id/command/url)' }); continue; }
-        if (added.includes(srv.id) || updated.includes(srv.id)) { skipped.push({ id: srv.id, reason: '同一个 id 在这次导入里出现了两次,只用了前面那一条' }); continue; }
+        if (!srv) { skipped.push({ id: String(raw && raw.id || ''), code: 'mcp.manifest_invalid', reason: '无效条目(缺 id/command/url)' }); continue; }
+        if (added.includes(srv.id) || updated.includes(srv.id)) { skipped.push({ id: srv.id, code: 'mcp.named_twice', reason: '同一个 id 在这次导入里出现了两次,只用了前面那一条' }); continue; }
         const idx = list.findIndex(s => s && s.id === srv.id);
         if (idx >= 0) {
           const { next, same, confirm, question } = mcpFolderReplacement(list[idx], srv, srv.cwd);
           if (!same && !(Object.hasOwn(agreed, srv.id) && agreed[srv.id] === confirm)) return { abort: { ...question, confirm } };
           list[idx] = next; updated.push(srv.id);
         }
-        else if (isToolboxServerId(srv.id)) skipped.push({ id: srv.id, reason: 'toolbox- 开头的 id 留给扩展组件，请换一个 id' });
+        else if (isToolboxServerId(srv.id)) skipped.push({ id: srv.id, code: 'mcp.id_reserved', reason: 'toolbox- 开头的 id 留给扩展组件，请换一个 id' });
         else {
-          if (list.length >= 10) { skipped.push({ id: srv.id, reason: '外部 MCP 数量已达上限(10)' }); continue; }
+          if (list.length >= 10) { skipped.push({ id: srv.id, code: 'mcp.too_many', reason: '外部 MCP 数量已达上限(10)' }); continue; }
           list.push(srv); added.push(srv.id);
         }
       }
@@ -112586,7 +112626,7 @@ async function handleMcpApiRoutes(req, res, pathname) {
     if (!id) return send(res, json({ ok: false, error: 'id is required' }, 400));
     const config = await readConfig();
     const entry = resolveExternalMcpServers(config).find(e => e.id === id);
-    if (!entry) return send(res, json({ ok: false, error: '连接器不在当前启用清单内(可能已禁用或未配置): ' + id }, 404));
+    if (!entry) return send(res, apiFailure('mcp.connector_off', { id }, '连接器不在当前启用清单内(可能已禁用或未配置): ' + id, 404));
     const health = await probeMcpConnector(entry, { timeoutMs: Math.max(2000, Number(body.timeoutMs) || 10000) });
     logEvent({ kind: 'mcp_connector_probe', id, status: health.status, category: health.category || null });
     return send(res, json({ ok: true, health }));
@@ -113641,7 +113681,7 @@ async function handleOverlayApiRoutes(req, res, pathname) {
     const zipSha256 = await overlayZipSha256(zipPath);
     const extractDir = path.join(OVERLAY_TOOL_DIR(), 'extract-' + Date.now() + '-' + crypto.randomBytes(3).toString('hex'));
     const ext = await extractOverlayZip(zipPath, extractDir);
-    if (!ext.ok) { await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {}); return send(res, json({ ok: false, error: '解压失败: ' + ext.error }, 500)); }
+    if (!ext.ok) { await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {}); return send(res, apiFailure('overlay.unpack_failed', {}, '解压失败: ' + ext.error, 500)); }
     const overlayRoot = await findOverlayRoot(extractDir);
     if (!overlayRoot) { await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {}); return send(res, json({ ok: false, error: '解压后未找到 overlay 包(缺 payload/update-manifest.json)' }, 400)); }
     const target = externalRoot();
@@ -113662,7 +113702,7 @@ async function handleOverlayApiRoutes(req, res, pathname) {
     if (!zipPath.toLowerCase().endsWith('.zip') || !fs.existsSync(zipPath)) return send(res, json({ ok: false, error: 'zip 包不存在或不是 .zip 文件' }, 400));
     const extractDir = path.join(OVERLAY_TOOL_DIR(), 'extract-' + Date.now() + '-' + crypto.randomBytes(3).toString('hex'));
     const ext = await extractOverlayZip(zipPath, extractDir);
-    if (!ext.ok) { await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {}); return send(res, json({ ok: false, error: '解压失败: ' + ext.error }, 500)); }
+    if (!ext.ok) { await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {}); return send(res, apiFailure('overlay.unpack_failed', {}, '解压失败: ' + ext.error, 500)); }
     const overlayRoot = await findOverlayRoot(extractDir);
     if (!overlayRoot) { await fsp.rm(extractDir, { recursive: true, force: true }).catch(() => {}); return send(res, json({ ok: false, error: '解压后未找到 overlay 包' }, 400)); }
     const target = externalRoot();
@@ -116074,7 +116114,7 @@ async function handleAgentRunApiRoutes(req, res, pathname) {
         if (!live || live.closing) return send(res, json({ ok: false, error: '运行已结束;可在新运行中执行该任务' }, 409));
         if (reason === 'not_found') return send(res, json({ ok: false, error: '提案不存在' }, 404));
         const item = (Array.isArray(live.run.taskPool) ? live.run.taskPool : []).find(p => p && String(p.id) === poolId);
-        if (item && item.status !== 'proposed') return send(res, json({ ok: false, error: `该提案已处理(${item.status})` }, 409));
+        if (item && item.status !== 'proposed') return send(res, apiFailure('agent_run.proposal_handled', { status: item.status }, `该提案已处理(${item.status})`, 409));
         const message = result.body && result.body.error && result.body.error.message;
         return send(res, json({ ok: false, error: message || '运行已结束或提案已处理' }, result.status === 404 ? 404 : 409));
       }
@@ -124676,6 +124716,15 @@ const STEWARD_TOOL_LABELS_EN = Object.freeze({
   steward_schedule_create: 'schedule it', steward_schedule_pause: 'pause the scheduled task', steward_schedule_resume: 'resume the scheduled task', steward_schedule_run_now: 'run it now', steward_schedule_delete: 'delete the scheduled task',
   steward_decide: 'answer the pending request', steward_run_action: 'act on the crew run',
 });
+// 同一句里的原因:服务端那句是中文时,按码说一句英文的;没有登记的不说(不编)。
+const STEWARD_FAILED_EN = Object.freeze({
+  invalid_request: 'some details were missing or not allowed', not_found: 'it is not there any more', invalid_target: 'that thread cannot take it', outside_workspace: 'that folder is not one of the work folders',
+  'steward.busy': 'it is busy at the moment', 'steward.queued': 'it is still waiting in the queue', not_running: 'it is not running', no_agent_run: 'there is no crew at work in it', not_changed: 'it is like that already',
+  seated_by_user: 'you are in that thread yourself', already_sent: 'it had been sent already', relay_failed: 'it is not certain that it arrived', version_conflict: 'it had changed in the meantime', delivery_changed: 'it had changed in the meantime',
+  quota_exceeded: 'a limit is reached', capacity_exceeded: 'a limit is reached', budget_exceeded: 'a limit is reached', hourly_cap: 'a limit is reached', 'scheduler.capacity_exceeded': 'there are too many scheduled tasks',
+  'scheduler.disabled': 'scheduled tasks are switched off', 'scheduler.unavailable': 'the list of scheduled tasks cannot be read at the moment', attachment_missing: 'an attachment is not there any more', attachment_protected: 'a protected picture cannot be passed on',
+  attachment_channel_unsupported: 'the thread cannot take attachments at the moment', scope_requires_thread: 'that is set in the thread itself',
+});
 
 // ────────────────────────────────────────────────────────────────────────────
 // 运行时状态。全部【只在内存】—— 管家的持久化面只有 13g 登记的四个 + 本切片的 visits 归档,
@@ -126460,7 +126509,11 @@ async function stewardAlignActs(acts, titleOf = stewardDisplayTitleOf) {
 function stewardFailedActionNote(rows, english) {
   const failed = rows.filter(row => row && row.result && row.result.ok === false && !['propose_required', 'launch_unconfirmed', 'steward.use_run_now'].includes(row.result.error) && row.result.reason !== 'launch_unconfirmed');
   if (!failed.length) return '';
-  const names = failed.map(row => (english ? `“${STEWARD_TOOL_LABELS_EN[row.tool] || row.label}”` : `「${row.label}」`) + (row.result.message && row.result.error !== 'not_allowed' && !(english && /\p{Script=Han}/u.test(row.result.message)) ? (english ? ': ' : '：') + stewardPlainToolNames(stewardSanitizeText(row.result.message)).slice(0, 160) : ''));
+  const names = failed.map(row => {
+    const { error, message } = row.result, chinese = /\p{Script=Han}/u.test(String(message || ''));
+    const why = error === 'not_allowed' ? '' : english && chinese ? STEWARD_FAILED_EN[error] || '' : message ? stewardPlainToolNames(stewardSanitizeText(message)).slice(0, 160) : '';
+    return (english ? `“${STEWARD_TOOL_LABELS_EN[row.tool] || row.label}”` : `「${row.label}」`) + (why ? (english ? ': ' : '：') + why : '');
+  });
   return english ? `\n\n(Not done, whatever I said above: ${names.join('; ')}. Tell me to try again and I will fix it.)` : `\n\n（上面说的有没办成的：${names.join('；')}。要我改好再来一次就说一声。）`;
 }
 function stewardSayWithoutButtons(say, acts, english, dropped = []) {

@@ -252,7 +252,11 @@ async function stewardAlignActs(acts, titleOf = stewardDisplayTitleOf) {
 function stewardFailedActionNote(rows, english) {
   const failed = rows.filter(row => row && row.result && row.result.ok === false && !['propose_required', 'launch_unconfirmed', 'steward.use_run_now'].includes(row.result.error) && row.result.reason !== 'launch_unconfirmed');
   if (!failed.length) return '';
-  const names = failed.map(row => (english ? `“${STEWARD_TOOL_LABELS_EN[row.tool] || row.label}”` : `「${row.label}」`) + (row.result.message && row.result.error !== 'not_allowed' && !(english && /\p{Script=Han}/u.test(row.result.message)) ? (english ? ': ' : '：') + stewardPlainToolNames(stewardSanitizeText(row.result.message)).slice(0, 160) : ''));
+  const names = failed.map(row => {
+    const { error, message } = row.result, chinese = /\p{Script=Han}/u.test(String(message || ''));
+    const why = error === 'not_allowed' ? '' : english && chinese ? STEWARD_FAILED_EN[error] || '' : message ? stewardPlainToolNames(stewardSanitizeText(message)).slice(0, 160) : '';
+    return (english ? `“${STEWARD_TOOL_LABELS_EN[row.tool] || row.label}”` : `「${row.label}」`) + (why ? (english ? ': ' : '：') + why : '');
+  });
   return english ? `\n\n(Not done, whatever I said above: ${names.join('; ')}. Tell me to try again and I will fix it.)` : `\n\n（上面说的有没办成的：${names.join('；')}。要我改好再来一次就说一声。）`;
 }
 function stewardSayWithoutButtons(say, acts, english, dropped = []) {

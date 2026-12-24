@@ -2714,8 +2714,7 @@ async function testProvider(idx, btn) {
 // 直接插值印 [object Object],交给注入的 apiErrText 又会把这个兜底 code 翻成泛泛的「请求失败。」,
 // 把原句丢掉。所以:兜底 code 优先用 message(那才是写给用户的那句),真 code 才交给 apiErrText 本地化。
 function mcpErrText(error) {
-  if (error && typeof error === 'object' && error.code === 'api.request_failed' && error.message) return String(error.message);
-  if (typeof error === 'string' && error) return error;
+  if (error && typeof error === 'object' && error.code === 'api.request_failed' && error.message) return apiErrText(error);   // 那句话本身；页面不是中文时由那边说明
   return apiErrText(error);
 }
 // v1.0.2 (G5c): 从文件夹导入外部 MCP。POST /api/pick-folder(原生选择器)→ 取 path → POST /api/mcp/import-folder。
@@ -2835,7 +2834,7 @@ function showMcpTemplateModal(reason, template, folder) {
       } else {
         // skipped[0].reason 才是「为什么没写进去」的那句(例如「外部 MCP 数量已达上限(10)」);
         // r.error 在这条路径上只是笼统的「没有可导入的条目」,优先级更低。
-        const skipReason = r && Array.isArray(r.skipped) && r.skipped[0] && r.skipped[0].reason;
+        const skipped = r && Array.isArray(r.skipped) && r.skipped[0], skipReason = skipped && apiErrText({ code: skipped.code, message: skipped.reason });
         const why = skipReason || (r && r.error ? mcpErrText(r.error) : t('common.unknownError'));
         toast(t('mcp.apply.failed', { reason: why }), 'err');
       }
