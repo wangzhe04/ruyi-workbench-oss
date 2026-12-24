@@ -36,11 +36,9 @@ from being released or activated. After installation, ACC `diagnostics` must rep
 
 ## Claude CLI and MCP registration
 
-The installer attempts to register the workbench MCP server. If JSON registration fails under PowerShell because a
-cmd.exe layer strips JSON quotes, use the non-JSON Claude MCP add command or run
-`./runtime/node/node.exe ./app/server.js mcp-config` from the extracted package root and add the
-generated ruyi server entry to the Claude CLI configuration manually (the command writes a file and prints its path).
-This entry works only in CLI sessions that Ruyi starts; a separate program needs its own connection from Settings → Integrations and MCP. Detailed steps, including a third-party
+The installer attempts to register the workbench MCP server. A failed registration does not affect use inside Ruyi,
+which passes its MCP configuration to the Claude Code engine with each turn. A separate Claude program that you start
+yourself cannot use that registration; it needs its own connection from Settings → Integrations and MCP. Detailed steps, including a third-party
 Anthropic-compatible endpoint, are in the administrator guide
 ([Connecting a third-party Anthropic-compatible endpoint](manuals/ADMIN-GUIDE_EN.md#connecting-a-third-party-anthropic-compatible-endpoint)).
 

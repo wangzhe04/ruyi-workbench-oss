@@ -595,8 +595,9 @@ model with the file. A failed transcription never blocks the upload, and the ori
   for you**, and you press **Run now** when you are back. The whole run has its own cap (`timeoutMinutes`, also
   30 minutes by default) and is recorded as Failed if it runs over — two different clocks with the same default.
 - **Which model tier** (new in 2.8.0) — complex tasks · strong model / simple tasks · fast model / follow the
-  main model. Which provider each tier uses is set higher up the same page under "Model for new threads"; a
-  tier left empty follows the main model. **With this, you no longer change the global engine for one
+  main model. Which provider each tier uses is set under Settings > Models & Services > Model assignment,
+  in the "Model for new threads" group; an empty tier uses the steward's own provider, or the main model's provider
+  if the steward has none. **With this, you no longer change the global engine for one
   scheduled task.**
 
 **What you will see.** Tasks are listed in that block, each row showing the next firing time, **Pause/Resume**,
