@@ -150,6 +150,11 @@ function headlineOf(tool, input, { t, humanizeToolName, ownFolder }) {
   return !detail || !isCommandTool(tool) || !plain.preview ? detail || verb : t('decisions.permission.headline', { verb, detail });
 }
 
+// 为什么停下来问：删数据、关程序……，或者这一次带着大段数据往外发。弹窗、小窗、右栏与「事项待决」同一份说法。
+export function permissionReasons(payload, t) {
+  return [...new Set([...(payload?.exemptCategories || []), ...(payload?.carriesData === true ? ['outbound_send'] : [])])].map(key => stewardExemptCategoryLabel(key, t)).join(' · ');
+}
+
 // 小窗、右栏、对话里的卡共用的一条判据：屏上这几句是不是已经是全部内容（complete）。是，才可以就地「允许」；不是，就给「看详情」。
 //   · 只读的不改东西，可撤销的改动按一下就能退回；
 //   · 联网请求带着大段数据（carriesData）的那一问：永远先点开，看清是什么、发到哪儿；
@@ -163,7 +168,7 @@ export function describePermission(payload, { t, humanizeToolName = name => Stri
   return {
     text: clipText(full, PERMISSION_HEADLINE_MAX_CHARS),
     folder: folder ? t('permission.plain.folder', { folder }) : '',
-    note: [...new Set([...(payload?.exemptCategories || []), ...(payload?.carriesData === true ? ['outbound_send'] : [])])].map(key => stewardExemptCategoryLabel(key, t)).join(' · '),
+    note: permissionReasons(payload, t),
     complete: whole && payload?.carriesData !== true && (permissionTier(payload?.tier) === 'read' || payload?.revertible === true || told),
   };
 }

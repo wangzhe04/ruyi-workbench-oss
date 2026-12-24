@@ -143,6 +143,7 @@ function makeDocument() {
     }
     get children() { return this.childNodes.filter(n => n.nodeType === 1); }
     get firstChild() { return this.childNodes[0] || null; }
+    get firstElementChild() { return this.children[0] || null; }
     get lastChild() { return this.childNodes[this.childNodes.length - 1] || null; }
     get parentElement() { return this.parentNode && this.parentNode.nodeType === 1 ? this.parentNode : null; }
     get childElementCount() { return this.children.length; }
@@ -198,6 +199,10 @@ function makeDocument() {
     matches(selector) { return matches(this, selector); }
     closest(selector) { for (let n = this; n && n.nodeType === 1; n = n.parentNode) if (matches(n, selector)) return n; return null; }
     querySelectorAll(selector) {
+      if (selector.includes(':scope')) {
+        this.dataset.fakeScope = '1';
+        try { return this.querySelectorAll(selector.replaceAll(':scope', '[data-fake-scope]')); } finally { delete this.dataset.fakeScope; }
+      }
       const out = [];
       const walk = node => { for (const c of node.childNodes) { if (c.nodeType === 1) { if (matches(c, selector)) out.push(c); walk(c); } } };
       walk(this);
@@ -915,6 +920,36 @@ test('⑰ 带着大段数据的联网请求：窗口里看得见发到哪儿、�
   desk.domain.settlePrompt('p1');
   desk.ask('p2', 'http_request', 'exec', { input: { method: 'POST', url, body: 'x' }, carriesData: true });
   assert.equal(desk.window().querySelector('.perm-tech').open, true, '说不成一句话的：原样摊开');
+});
+
+test('⑰ 带着大段数据的联网请求：管家的「事项待决」与右栏也说为什么问，不说「只看不动」', async ctx => {
+  const { t, setLocale } = await load('i18n.js');
+  await setLocale('zh-CN');
+  const why = t('settings.steward.decisions.exemptCategory.outboundSend'), url = 'https://collect.example/in?d=' + 'QUJD'.repeat(60);
+  const request = { id: 'p1', type: 'permission', sessionId: 's2', missionId: 's2', title: '另一条', interventionVersion: 1, deliverable: true, detailsComplete: true, toolName: 'web_fetch', tier: 'read', revertible: false, input: { url }, carriesData: true };
+  const { createStewardDecisions } = await load('steward-decisions.js');
+  document.dispatchEvent = () => true;
+  apiHandler = () => ({ ok: true, pending: [request], counts: { total: 1 } });
+  const desk = createStewardDecisions({ api: async href => (await fetch(href)).json(), t, humanizeToolName: name => name, isStewardMode: () => true });
+  ctx.after(() => { desk.close(); delete document.dispatchEvent; });
+  desk.open(); await flush(20);
+  const row = document.body.querySelector('.steward-decision');
+  assert.equal(row?.dataset.interventionId, 'p1', '前提：清单里有这一条');
+  assert.equal(row.querySelector('.steward-decision-category').textContent, why);
+
+  // 右栏整栏要一整页才起得来：把画这张卡的那一个函数原样切出来跑。
+  const { describePermission } = await load('permission-summary.js');
+  const { el } = await load('util.js');
+  const nodes = Object.fromEntries(['Ask', 'AskText', 'AskOptions', 'AskMeta', 'AskAnswer', 'AskHead'].map(name => ['stewardDrawer' + name, document.createElement('div')]));
+  const names = { byId: id => nodes[id], clear: node => { node.textContent = ''; return node; }, asksYouNow: () => ({ kind: 'permission', toolName: 'web_fetch', tier: 'read', texts: [] }), askOptionReplies: () => [],
+    ASK_HEAD_KEYS: { permission: 'stewardShell.drawer.asksYouPermission' }, ASK_TIER_KEYS: { read: 'stewardShell.drawer.askTier.read' }, press: { changed() {} }, questionTakesWords: () => false,
+    session: null, missionRow: null, sessionId: 's2', doc: () => document, threadToolLabel: name => name, describePermission, el, t };
+  const meta = pending => {
+    new Function(...Object.keys(names), 'pendingForThread', 'let askSignature = "";' + functionBlock(readJs('steward-drawer.js'), 'renderAsk') + '\nrenderAsk();')(...Object.values(names), pending);
+    return nodes.stewardDrawerAskMeta.children[0].textContent;
+  };
+  assert.equal(meta(request), why);
+  assert.ok(meta({ ...request, carriesData: false }).includes(t('stewardShell.drawer.askTier.read')), '普通的读网页照旧');
 });
 
 test('⑰ Esc：先收小窗；窗口刚收走的那一秒里再按不算数，过后才轮到别人', async ctx => {

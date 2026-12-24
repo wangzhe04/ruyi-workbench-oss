@@ -362,7 +362,8 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
       // 裸 {behavior:'allow'} 会被 CLI 判 invalid_union 拒掉 → 回显原始输入。
       if (grantHit) return (json({ behavior: 'allow', updatedInput: body.input || {} }));
     }
-    ownerCheck(); reg.onEvent({ type: 'permission_request', requestId, toolName: body.toolName, input: body.input, tier: bridgeTier, revertible: toolIsRevertible(body.toolName), ...permissionExemptCategories(body.toolName, bridgeTier, body.input) });
+    const facts = permissionCardFacts(body.toolName, bridgeTier, body.input);   // 为什么问(含「带着大段数据往外发」):与原生引擎同一份事实
+    ownerCheck(); reg.onEvent({ type: 'permission_request', requestId, toolName: body.toolName, input: body.input, tier: bridgeTier, revertible: toolIsRevertible(body.toolName), ...facts });
     registerIntervention(sessionId, 'permission', requestId, {
       toolName: String(body.toolName || ''), tier: bridgeTier, revertible: toolIsRevertible(body.toolName),
       input: body.input && typeof body.input === 'object' && !Array.isArray(body.input) ? body.input : {},
@@ -375,7 +376,7 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
     const decision = await new Promise(resolve => {
       // 128f-⑪:「等多久」问 04 的 permissionWaitMs(修前这一支只认 config,定时线程上的 CLI 引擎也是 120 s)。
       const baseMs = permissionWaitMs(sessionId, config, reg && reg.session);
-      const entry = { resolve, sessionId, timer: null, deadlineAt: Date.now() + baseMs };
+      const entry = { resolve, sessionId, timer: null, deadlineAt: Date.now() + baseMs, carriesData: facts.carriesData === true };
       registerInterventionConsumer(entry, sessionId, { reg, owner: reg.executionOwner, assert: ownerCheck, isClosed, input: body.input, inputOf: () => body.input });
       const clearExpiredOwner = () => {
         if (ownerAlive()) return false;

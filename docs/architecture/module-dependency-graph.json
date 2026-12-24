@@ -38240,7 +38240,7 @@
         },
         {
           "provider": "07-autonomy.js",
-          "symbol": "permissionExemptCategories",
+          "symbol": "permissionCardFacts",
           "kinds": [
             "call"
           ]
@@ -53821,7 +53821,7 @@
         "getAgentRoleLibrary",
         "nativeToolGate",
         "nativeToolTier",
-        "permissionExemptCategories",
+        "permissionCardFacts",
         "toolDisabledByPolicy",
         "toolDisabledResult",
         "toolIsRevertible"
