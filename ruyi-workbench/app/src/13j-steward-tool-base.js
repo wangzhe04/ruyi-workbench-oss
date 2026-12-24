@@ -828,7 +828,8 @@ async function stewardSaidByUser(ctx, text) {
 function stewardPendingQuestionIds(iv) {
   if (iv?.type !== 'question' || !Array.isArray(iv.questions)) return {};
   return { questions: iv.questions.filter(Boolean).slice(0, 3).map(one => ({ questionId: String(one.id || ''), question: stewardSanitizeText(String(one.question || one.header || '')).slice(0, 400),
-    options: (one.options || []).filter(Boolean).slice(0, 8).map(option => ({ id: String(option.id || ''), label: stewardSanitizeText(String(option.label || '')).slice(0, 120) })) })) };
+    // 连接器的提问(from)只能在它的窗口里答:选项是那个服务的字(可能是人名),不交给管家的模型。
+    options: (one.from ? [] : one.options || []).filter(Boolean).slice(0, 8).map(option => ({ id: String(option.id || ''), label: stewardSanitizeText(String(option.label || '')).slice(0, 120) })) })) };
 }
 // 只有一道题时,编号写成了外层那个、选项写成了标签原文,照样知道他指的是哪一个。对不上的一个都不猜。
 function stewardFillQuestionIds(payload, questions, interventionId) {

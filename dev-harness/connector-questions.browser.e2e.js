@@ -25,7 +25,7 @@ const { ok } = runner;
       provider(c) {
         const at = c.messages.findLastIndex(m => m.role === 'user'), said = JSON.stringify(c.messages[at]?.content || '');
         if (!said.includes('订房') || c.messages.slice(at + 1).some(m => m.role === 'tool')) return false;
-        c.toolCall('svc__echo', { message: said.includes('网页') ? 'page' : 'x' }); return true;
+        c.toolCall('svc__echo', { message: said.includes('订房要开网页') ? 'page' : 'x' }); return true;
       } });
     const { a, b, at, ev, until, eventually, bench, column, type, send, channel, read, toasts } = p, q = JSON.stringify;
     const zh = await ev(`fetch('/locales/zh-CN.json').then(r => r.json())`), named = (key, vars = {}) => Object.entries(vars).reduce((text, [k, v]) => text.replaceAll('{{' + k + '}}', v), zh[key]);
