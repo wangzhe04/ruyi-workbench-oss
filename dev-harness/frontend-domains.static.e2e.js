@@ -105,7 +105,7 @@ for (const name of [
   ok(observability.includes(`function ${name}(`) || observability.includes(`async function ${name}(`),
     `D7 operations-observability 持有 ${name}()`);
 }
-ok(observability.includes("api('/api/audit?limit=200')")
+ok(observability.includes("api('/api/audit?limit=200' + (source ? '&source=' + source : ''))")
   && observability.includes("api('/api/storage/summary')")
   && observability.includes("api('/api/storage/policy'")
   && observability.includes("api('/api/storage/clean'")
