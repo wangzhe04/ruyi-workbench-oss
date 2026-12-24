@@ -103,18 +103,19 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
       throw ownershipError('DATA_ROOT_OWNER_UNKNOWN', '无法读取旧服务身份记录；为保护任务，本次没有执行启动恢复。 / Cannot verify the previous data directory owner.');
     }
     let record;
-    try { if (typeof runtimeText === 'string') record = JSON.parse(runtimeText); } catch { /* unknown owner: do not guess */ }
+    // The caller holds this folder's lock. A text that is no JSON (empty, zeros, half a record: what a power cut leaves)
+    // names no server. A read that gave no text at all stays unknown, and so does a whole record without a process number.
+    try { if (typeof runtimeText === 'string') record = JSON.parse(runtimeText); } catch { return; }
     if (!record || !Number.isInteger(record.pid) || record.pid <= 0) {
       throw ownershipError('DATA_ROOT_OWNER_UNKNOWN', '无法确认数据目录中旧服务的身份；为保护任务，本次没有执行启动恢复。请先确认旧服务已退出并检查 runtime.json。 / Previous data directory owner is unknown.');
     }
     if (record.pid === process.pid) return;
+    // Only versions that hold the lock write processStartFileTime, and the lock is held by this start now. Whatever has
+    // that number today, a Windows service after a restart perhaps, is not a server of this folder.
+    if (typeof record.processStartFileTime === 'string' && windowsFileTime.test(record.processStartFileTime)) return;
     try { process.kill(record.pid, 0); }
     catch (error) { if (error.code === 'ESRCH') return; } // EPERM and all other uncertainty fail closed.
-    const recordedStart = record.processStartFileTime;
-    if (typeof recordedStart === 'string' && windowsFileTime.test(recordedStart)) {
-      const currentStart = await windowsProcessStart(record.pid);
-      if (currentStart && BigInt(currentStart) > BigInt(recordedStart)) return;
-    } else if (process.platform === 'win32' && !Object.hasOwn(record, 'processStartFileTime')
+    if (process.platform === 'win32' && !Object.hasOwn(record, 'processStartFileTime')
       && typeof record.startedAt === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(record.startedAt)) {
       // Older servers publish startedAt after listening. Require independent
       // file evidence too. An ambiguous PID, recent rewrite or bad clock still blocks.
