@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-24T03:53:38.076Z",
+  "generatedAt": "2026-12-24T05:13:24.877Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -41,7 +41,7 @@
       "token",
       "token-browser"
     ],
-    "uncoveredPoints": 5,
+    "uncoveredPoints": 4,
     "problems": 0,
     "warnings": 0
   },
@@ -1262,6 +1262,7 @@
       "auth": "internal-mcp",
       "coveredBy": [
         "dev-harness\\observation-messages.e2e.js",
+        "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\internal-mcp-relay.test.js",
         "dev-harness\\unit\\memory-cli-relay.test.js",
         "dev-harness\\unit\\work-data-setup.test.js"
@@ -1319,6 +1320,7 @@
         "dev-harness\\thread-relay-nested.e2e.js",
         "dev-harness\\thread-relay.e2e.js",
         "dev-harness\\token-bootstrap-csp.e2e.js",
+        "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\http-input-hardening.test.js",
         "dev-harness\\unit\\media-resource-profile.test.js",
         "dev-harness\\unit\\net-errors.test.js",
@@ -1420,6 +1422,7 @@
         "dev-harness\\unit\\credential-config-upgrade.test.js",
         "dev-harness\\unit\\desktop-mcp-warm.test.js",
         "dev-harness\\unit\\fixture-home-per-test.test.js",
+        "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\net-errors.test.js",
         "dev-harness\\unit\\privacy-missing-config-vault.test.js",
         "dev-harness\\unit\\semantic-switch-merge.test.js",
@@ -1769,6 +1772,7 @@
         "dev-harness\\unit\\context-compact-trigger.test.js",
         "dev-harness\\unit\\credential-config-upgrade.test.js",
         "dev-harness\\unit\\first-chat-provider-default.test.js",
+        "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\scheduler-enable-and-run-now.test.js",
         "dev-harness\\unit\\settings-catalog.test.js",
         "dev-harness\\unit\\work-data-maintenance-http.test.js",
@@ -2353,6 +2357,7 @@
         "dev-harness\\turn-stop-supersede.e2e.js",
         "dev-harness\\unit\\composer-session-races.test.js",
         "dev-harness\\unit\\foreign-turn-composer.test.js",
+        "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\work-data-setup.test.js"
       ]
     },
@@ -2509,6 +2514,7 @@
         "dev-harness\\thread-index-visibility.e2e.js",
         "dev-harness\\thread-switch-race.browser.e2e.js",
         "dev-harness\\tool-audit-r2-meta.e2e.js",
+        "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\http-input-hardening.test.js",
         "dev-harness\\unit\\internal-mcp-relay.test.js",
         "dev-harness\\unit\\missions-search-hit-rows.test.js",
@@ -2997,6 +3003,7 @@
         "dev-harness\\steward-conversation.static.e2e.js",
         "dev-harness\\thread-say.e2e.js",
         "dev-harness\\tool-result-render.browser.e2e.js",
+        "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\media-image-region-editor.test.js",
         "dev-harness\\unit\\media-resource-profile.test.js",
         "dev-harness\\unit\\tool-result-shrink.test.js",
@@ -3258,6 +3265,7 @@
         "dev-harness\\turn-stop-supersede.e2e.js",
         "dev-harness\\turn-undo.browser.e2e.js",
         "dev-harness\\uimode-style.e2e.js",
+        "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\http-input-hardening.test.js",
         "dev-harness\\unit\\media-image-timing.test.js",
         "dev-harness\\unit\\media-resource-profile.test.js",
@@ -4217,6 +4225,7 @@
         "dev-harness\\steering.e2e.js",
         "dev-harness\\steward-drawer.static.e2e.js",
         "dev-harness\\steward-walkthrough.static.e2e.js",
+        "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\http-input-hardening.test.js",
         "dev-harness\\unit\\steer-attachments.test.js",
         "dev-harness\\work-data-root-authority.e2e.js"
@@ -4247,6 +4256,7 @@
         "dev-harness\\steering.e2e.js",
         "dev-harness\\steward-drawer.static.e2e.js",
         "dev-harness\\steward-walkthrough.static.e2e.js",
+        "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\http-input-hardening.test.js",
         "dev-harness\\unit\\steer-attachments.test.js",
         "dev-harness\\work-data-root-authority.e2e.js"
@@ -4515,7 +4525,8 @@
       "coveredBy": [
         "dev-harness\\data-backup.browser.e2e.js",
         "dev-harness\\data-backup.e2e.js",
-        "dev-harness\\data-home-starts.e2e.js"
+        "dev-harness\\data-home-starts.e2e.js",
+        "dev-harness\\unit\\http-admission.test.js"
       ]
     },
     {
@@ -4564,7 +4575,8 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\data-backup.browser.e2e.js",
-        "dev-harness\\data-home-starts.e2e.js"
+        "dev-harness\\data-home-starts.e2e.js",
+        "dev-harness\\unit\\http-admission.test.js"
       ]
     },
     {
@@ -4997,6 +5009,7 @@
         "dev-harness\\unit\\api-conditional.test.js",
         "dev-harness\\unit\\fulltext-budget.test.js",
         "dev-harness\\unit\\fulltext-consumer-entry.test.js",
+        "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\http-input-hardening.test.js",
         "dev-harness\\unit\\media-resource-profile.test.js",
         "dev-harness\\unit\\privacy-display-http.test.js",
@@ -5367,6 +5380,7 @@
         "dev-harness\\unit\\api-conditional.test.js",
         "dev-harness\\unit\\fulltext-budget.test.js",
         "dev-harness\\unit\\fulltext-consumer-entry.test.js",
+        "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\http-input-hardening.test.js",
         "dev-harness\\unit\\media-resource-profile.test.js",
         "dev-harness\\unit\\privacy-display-http.test.js",
@@ -5656,6 +5670,7 @@
         "dev-harness\\unit\\api-conditional.test.js",
         "dev-harness\\unit\\fulltext-budget.test.js",
         "dev-harness\\unit\\fulltext-consumer-entry.test.js",
+        "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\http-input-hardening.test.js",
         "dev-harness\\unit\\privacy-display-http.test.js",
         "dev-harness\\unit\\semantic-gemma2-consumers.test.js",
@@ -5738,6 +5753,7 @@
         "dev-harness\\thread-brief.e2e.js",
         "dev-harness\\thread-index-visibility.e2e.js",
         "dev-harness\\thread-switch-race.browser.e2e.js",
+        "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\missions-search-hit-rows.test.js",
         "dev-harness\\unit\\poll-path-caches.test.js",
         "dev-harness\\unit\\thread-facts.test.js",
@@ -5809,6 +5825,7 @@
         "dev-harness\\thread-brief.e2e.js",
         "dev-harness\\thread-index-visibility.e2e.js",
         "dev-harness\\thread-switch-race.browser.e2e.js",
+        "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\missions-search-hit-rows.test.js",
         "dev-harness\\unit\\poll-path-caches.test.js",
         "dev-harness\\unit\\thread-facts.test.js",
@@ -5860,6 +5877,7 @@
         "dev-harness\\steward-global-health.browser.e2e.js",
         "dev-harness\\steward-quickask-board.e2e.js",
         "dev-harness\\steward-task-decisions.e2e.js",
+        "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\work-data-setup.test.js",
         "dev-harness\\walkthrough-round1.browser.e2e.js",
         "dev-harness\\workbench-thread-head.browser.e2e.js"
@@ -5906,6 +5924,7 @@
         "dev-harness\\steward-global-health.browser.e2e.js",
         "dev-harness\\steward-quickask-board.e2e.js",
         "dev-harness\\steward-task-decisions.e2e.js",
+        "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\work-data-setup.test.js",
         "dev-harness\\walkthrough-round1.browser.e2e.js",
         "dev-harness\\workbench-thread-head.browser.e2e.js"
@@ -5952,6 +5971,7 @@
         "dev-harness\\steward-global-health.browser.e2e.js",
         "dev-harness\\steward-quickask-board.e2e.js",
         "dev-harness\\steward-task-decisions.e2e.js",
+        "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\work-data-setup.test.js",
         "dev-harness\\walkthrough-round1.browser.e2e.js",
         "dev-harness\\workbench-thread-head.browser.e2e.js"
@@ -5998,6 +6018,7 @@
         "dev-harness\\steward-global-health.browser.e2e.js",
         "dev-harness\\steward-quickask-board.e2e.js",
         "dev-harness\\steward-task-decisions.e2e.js",
+        "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\work-data-setup.test.js",
         "dev-harness\\walkthrough-round1.browser.e2e.js",
         "dev-harness\\workbench-thread-head.browser.e2e.js"
@@ -6044,6 +6065,7 @@
         "dev-harness\\steward-global-health.browser.e2e.js",
         "dev-harness\\steward-quickask-board.e2e.js",
         "dev-harness\\steward-task-decisions.e2e.js",
+        "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\work-data-setup.test.js",
         "dev-harness\\walkthrough-round1.browser.e2e.js",
         "dev-harness\\workbench-thread-head.browser.e2e.js"
@@ -6106,6 +6128,7 @@
         "dev-harness\\steward-global-health.browser.e2e.js",
         "dev-harness\\steward-quickask-board.e2e.js",
         "dev-harness\\steward-task-decisions.e2e.js",
+        "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\work-data-setup.test.js",
         "dev-harness\\walkthrough-round1.browser.e2e.js",
         "dev-harness\\workbench-thread-head.browser.e2e.js"
@@ -6219,6 +6242,7 @@
         "dev-harness\\steward-shell-wave1.browser.e2e.js",
         "dev-harness\\thread-say.browser.e2e.js",
         "dev-harness\\unit\\connector-questions.test.js",
+        "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\net-errors.test.js",
         "dev-harness\\unit\\thread-one-entry.test.js",
         "dev-harness\\unit\\work-data-setup.test.js"
@@ -6236,7 +6260,9 @@
       "methodOverride": false,
       "domain": "intervention",
       "auth": "token-browser",
-      "coveredBy": []
+      "coveredBy": [
+        "dev-harness\\unit\\http-admission.test.js"
+      ]
     },
     {
       "kind": "exact",
@@ -6308,6 +6334,7 @@
         "dev-harness\\steward-exempt-shell-send.e2e.js",
         "dev-harness\\steward-inbox.e2e.js",
         "dev-harness\\thread-say.e2e.js",
+        "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\release-audit-w4-gates.test.js",
         "dev-harness\\unit\\work-data-setup.test.js"
       ]
@@ -6331,6 +6358,7 @@
         "dev-harness\\provider-turnloop-hardening.e2e.js",
         "dev-harness\\steward-drawer.static.e2e.js",
         "dev-harness\\subagent.e2e.js",
+        "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\http-input-hardening.test.js"
       ]
     },
@@ -6416,6 +6444,7 @@
         "dev-harness\\unit\\agent-run-snapshot-work-data.test.js",
         "dev-harness\\unit\\frontend-failure-paths.test.js",
         "dev-harness\\unit\\helper-copy-gaps.test.js",
+        "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\poll-path-caches.test.js",
         "dev-harness\\unit\\work-data-setup.test.js",
         "dev-harness\\usage-claude-cached.e2e.js",
@@ -6473,6 +6502,7 @@
         "dev-harness\\thread-relay.e2e.js",
         "dev-harness\\unit\\agent-run-snapshot-work-data.test.js",
         "dev-harness\\unit\\helper-copy-gaps.test.js",
+        "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\work-data-setup.test.js",
         "dev-harness\\wait-primitive.e2e.js",
         "dev-harness\\workflow-combination.static.e2e.js"
@@ -6526,6 +6556,7 @@
         "dev-harness\\thread-relay.e2e.js",
         "dev-harness\\unit\\agent-run-snapshot-work-data.test.js",
         "dev-harness\\unit\\helper-copy-gaps.test.js",
+        "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\work-data-setup.test.js",
         "dev-harness\\wait-primitive.e2e.js",
         "dev-harness\\workflow-combination.static.e2e.js"
@@ -6579,6 +6610,7 @@
         "dev-harness\\thread-relay.e2e.js",
         "dev-harness\\unit\\agent-run-snapshot-work-data.test.js",
         "dev-harness\\unit\\helper-copy-gaps.test.js",
+        "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\work-data-setup.test.js",
         "dev-harness\\wait-primitive.e2e.js",
         "dev-harness\\workflow-combination.static.e2e.js"
@@ -6632,6 +6664,7 @@
         "dev-harness\\thread-relay.e2e.js",
         "dev-harness\\unit\\agent-run-snapshot-work-data.test.js",
         "dev-harness\\unit\\helper-copy-gaps.test.js",
+        "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\work-data-setup.test.js",
         "dev-harness\\wait-primitive.e2e.js",
         "dev-harness\\workflow-combination.static.e2e.js"
@@ -7093,6 +7126,7 @@
         "dev-harness\\steward-viewing-gate.e2e.js",
         "dev-harness\\surface-hardening-w2.e2e.js",
         "dev-harness\\thread-switch-race.browser.e2e.js",
+        "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\http-input-hardening.test.js",
         "dev-harness\\unit\\shutdown-active-turns.test.js",
         "dev-harness\\unit\\work-data-setup.test.js"
