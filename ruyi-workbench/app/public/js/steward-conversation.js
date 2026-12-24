@@ -1833,14 +1833,19 @@ export function createStewardConversation({
       const unsent = [next, ...sendQueue];
       for (const row of [next, ...sendQueue]) markQueued(row.row, false);
       sendQueue.length = 0;
-      // 也不留在对话里装作发过：话和附件回到输入框，回来看得见、改得了、发得出去。
-      for (const item of unsent) item.row?.remove();
-      resealGroups();
-      giveBack({ text: unsent.map(item => item.message).join('\n'), attachments: unsent.flatMap(item => item.opts.attachments || []), note: t('chat.notSent') });
+      takeBack(unsent);
       return;
     }
     markQueued(next.row, false);
     void runSend(next.message, next.opts, next.row);
+  }
+
+  // 没发出去的话不留在对话里装作发过：话和附件回到输入框，看得见、改得了、发得出去。
+  function takeBack(unsent) {
+    if (!unsent.length) return false;
+    for (const item of unsent) item.row?.remove();
+    resealGroups();
+    return giveBack({ text: unsent.map(item => item.message).join('\n'), attachments: unsent.flatMap(item => item.opts.attachments || []), note: t('chat.notSent') });
   }
 
   // 走查 S-13：「这一句现在会不会被拒收」（回合在跑且排队已满）。输入区在清空输入框之前先问它，被拒就留着那句话。
@@ -2913,8 +2918,7 @@ export function createStewardConversation({
     activeStreamController = null;
     if (activeStreamRow?.parentNode) { parkAvatar(); activeStreamRow.parentNode.removeChild(activeStreamRow); resealGroups(); }
     activeStreamRow = null;
-    for (const queued of sendQueue) markQueued(queued.row, false);
-    sendQueue.length = 0;
+    const handedBack = takeBack(sendQueue.splice(0, sendQueue.length));   // 还在排队的几句不属于旧聊天，也不扔掉
     streaming = false;
     visitBusy = false;
     stopUndoCountdown();
@@ -2933,7 +2937,7 @@ export function createStewardConversation({
       lastRenderedAt = visitStartedAt;
       entered = true;
       appendSteward(t('stewardShell.chat.newConversationDone'), '');
-      composerNote('');
+      if (!handedBack) composerNote('');
     } catch (error) {
       composerNote(t('stewardShell.chat.newConversationFailed') + ' ' + stewardPlainReason(stewardErrorText(error), t));
     } finally {

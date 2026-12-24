@@ -38,6 +38,7 @@ beforeEach(async () => {
     '/api/upload': body => ({ ok: true, file: { id: 'f1', name: body.name, size: 3, path: 'x' } }),
     '/api/steward/act': body => (body.checkAttempt ? { ok: true, window: { serverInstanceId: 's', issuedAt: 1, expiresAt: 2 } }
       : page.act ? page.act(body) : { ok: true, kind: 'tool', result: { ok: true, sessionId: 'sess_T', channel: 'turn', undoRef: { kind: 'turn', rewindTargetTurnSeq: 3, execution: { serverInstanceId: 's', driverRunId: 'd' } } } }),
+    '/api/steward/reset': () => page.reset,
     '/api/session/rewind': () => ({ ok: true, filesReverted: [{ path: 'a' }], lastUserText: 'x' }),
   };
   page.api = async (url, options = {}) => {
@@ -103,6 +104,33 @@ test('words that wait behind a running answer come back into the box when the pe
   assert.equal(page.input.value, 'do not forget the contract');
   assert.match(page.tray(), /contract\.docx/);
   assert.equal(page.note(), t('chat.notSent'));
+});
+
+test('"New conversation" gives the waiting words and files back, and says what becomes of the old conversation', async () => {
+  make('button', { id: 'stewardNewConversation' }); await open();
+  page.reset = { ok: true, startedAt: '2026-12-24T05:00:00.000Z' };
+  await say('first');
+  await attach('contract.docx');
+  await say('do not forget the contract'); await say('and the date');
+  document.getElementById('stewardNewConversation').click(); await tick();
+  assert.equal(page.input.value, 'do not forget the contract\nand the date');
+  assert.match(page.tray(), /contract\.docx/);
+  assert.equal(page.note(), t('chat.notSent'), 'and says that they were not sent');
+  assert.equal(page.rows().length, 1);
+  assert.ok(page.rows()[0].startsWith(t('stewardShell.chat.newConversationDone')));
+  for (const file of ['zh-CN', 'en-US']) assert.match(JSON.parse(fs.readFileSync(path.join(PUBLIC, `locales/${file}.json`), 'utf8'))['stewardShell.chat.newConversationDone'], /还不能|cannot be opened/);
+  void page.composer.submit(); await tick();
+  assert.deepEqual(page.posts.map(post => post.message), ['first', 'do not forget the contract\nand the date'], 'sent when he sends them');
+});
+
+test('when a new conversation cannot be started, the waiting words are in the box and do not stand there as said', async () => {
+  make('button', { id: 'stewardNewConversation' }); await open();
+  page.reset = { ok: false, error: { code: 'steward.reset_failed', message: 'busy' } };
+  await say('first'); await say('second');
+  document.getElementById('stewardNewConversation').click(); await tick();
+  assert.equal(page.input.value, 'second');
+  assert.ok(!page.rows().some(row => row.includes('second')));
+  assert.match(page.note(), new RegExp(t('stewardShell.chat.newConversationFailed')));
 });
 
 test('they stand before what is in the box already, and never slip into a draft for a thread', async () => {
