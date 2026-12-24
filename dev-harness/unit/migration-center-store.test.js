@@ -65,15 +65,17 @@ test('an update of a skill that fails at any step leaves the skill as it was, an
   }
 });
 
-test('an update that can be neither finished nor taken back is called unsure, not failed: the earlier version lies whole in the backup folder, and what was copied before can be undone', async () => {
+test('an update that can be neither finished nor taken back is called unsure, not failed: the earlier version lies whole in the backup folder and is back after the next start, and what was copied before can be undone', async () => {
   const reasons = { 'put back refused': (call, to) => to === skill('mitte') && refuse('EBUSY'), 'somebody else made a folder there': (call, to, from) => { if (to !== skill('mitte') || from.startsWith(LOGS)) return; put(skill('mitte', 'fremd.txt'), 'fremd'); refuse('EEXIST'); } };
   for (const [name, reason] of Object.entries(reasons)) {
     await updated(['mitte']); other('mitte', 'noch neuer'); other('vorher', 'x'); other('nachher', 'x'); const before = tree(skill('mitte'));
     const answer = await during((call, ...paths) => call === 'rename' && reason(call, ...paths), () => copy(['vorher', 'mitte', 'nachher']));
     assert.deepEqual(outcomes(answer), { vorher: 'created', mitte: 'uncertain' }, name); says(answer, { ...UNSURE, copied: 1 }, name);
-    assert.deepEqual(tree(version(answer.id, 'mitte')), before, name); assert.deepEqual(leftovers(), [], name); assert.equal(text('mitte'), null); assert.equal(text('nachher'), null, 'not tried any more');
+    assert.deepEqual(tree(version(answer.id, 'mitte')), before, name); assert.equal(leftovers().length, 1, name + ': what the next start goes by'); assert.equal(text('mitte'), null); assert.equal(text('nachher'), null, 'not tried any more');
     if (name !== 'put back refused') assert.deepEqual(fs.readdirSync(skill('mitte')), ['fremd.txt']);
-    says(await undo(answer.id), { ok: true, restored: 1 }, name + ': undo of what was copied before'); assert.equal(text('vorher'), null); assert.deepEqual(tree(version(answer.id, 'mitte')), before, name); fs.rmSync(skill('mitte'), { recursive: true, force: true });
+    says(await undo(answer.id), { ok: true, restored: 1 }, name + ': undo of what was copied before'); assert.equal(text('vorher'), null); assert.deepEqual(tree(version(answer.id, 'mitte')), before, name);
+    // The next start puts the earlier version back into its place, unless somebody else is there.
+    await api.MigrationHooks.recover(); assert.deepEqual(tree(name === 'put back refused' ? skill('mitte') : version(answer.id, 'mitte')), before, name + ': after the next start'); assert.deepEqual(leftovers(), [], name); if (name !== 'put back refused') assert.deepEqual(fs.readdirSync(skill('mitte')), ['fremd.txt']); fs.rmSync(skill('mitte'), { recursive: true, force: true });
   }
 });
 
