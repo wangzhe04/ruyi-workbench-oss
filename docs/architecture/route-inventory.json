@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-24T02:55:52.578Z",
+  "generatedAt": "2026-12-24T08:06:38.966Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -1494,7 +1494,8 @@
         "dev-harness\\steward-content-tools.e2e.js",
         "dev-harness\\steward-settings.static.e2e.js",
         "dev-harness\\unit\\frontend-failure-paths.test.js",
-        "dev-harness\\unit\\playbooks-nonblocking.test.js"
+        "dev-harness\\unit\\playbooks-nonblocking.test.js",
+        "dev-harness\\unit\\steward-settings-kept.test.js"
       ]
     },
     {
@@ -1556,7 +1557,8 @@
         "dev-harness\\steward-content-tools.e2e.js",
         "dev-harness\\steward-settings.static.e2e.js",
         "dev-harness\\unit\\frontend-failure-paths.test.js",
-        "dev-harness\\unit\\playbooks-nonblocking.test.js"
+        "dev-harness\\unit\\playbooks-nonblocking.test.js",
+        "dev-harness\\unit\\steward-settings-kept.test.js"
       ]
     },
     {
@@ -2514,6 +2516,7 @@
         "dev-harness\\unit\\missions-search-hit-rows.test.js",
         "dev-harness\\unit\\poll-path-caches.test.js",
         "dev-harness\\unit\\release-audit-w4-gates.test.js",
+        "dev-harness\\unit\\steward-settings-kept.test.js",
         "dev-harness\\unit\\thread-facts.test.js",
         "dev-harness\\unit\\thread-state-quick-kind.test.js",
         "dev-harness\\unit\\work-data-setup.test.js",
@@ -2999,6 +3002,7 @@
         "dev-harness\\tool-result-render.browser.e2e.js",
         "dev-harness\\unit\\media-image-region-editor.test.js",
         "dev-harness\\unit\\media-resource-profile.test.js",
+        "dev-harness\\unit\\steward-talk-kept.test.js",
         "dev-harness\\unit\\tool-result-shrink.test.js",
         "dev-harness\\upload-range.e2e.js",
         "dev-harness\\vision-loop.e2e.js",
@@ -4189,7 +4193,8 @@
         "dev-harness\\steward-shell-wave1.browser.e2e.js",
         "dev-harness\\steward-stop-receipts.browser.e2e.js",
         "dev-harness\\thread-relay.e2e.js",
-        "dev-harness\\unit\\session-rewind-execution.test.js"
+        "dev-harness\\unit\\session-rewind-execution.test.js",
+        "dev-harness\\unit\\steward-talk-kept.test.js"
       ]
     },
     {
@@ -5004,6 +5009,8 @@
         "dev-harness\\unit\\semantic-gemma2-consumers.test.js",
         "dev-harness\\unit\\session-execution-read-epoch.test.js",
         "dev-harness\\unit\\steer-attachments.test.js",
+        "dev-harness\\unit\\steward-column-kept.test.js",
+        "dev-harness\\unit\\steward-talk-kept.test.js",
         "dev-harness\\unit\\surface-hardening-w2.test.js",
         "dev-harness\\unit\\thread-one-entry.test.js",
         "dev-harness\\unit\\work-data-encrypted-browser.test.js",
@@ -5374,6 +5381,8 @@
         "dev-harness\\unit\\semantic-gemma2-consumers.test.js",
         "dev-harness\\unit\\session-execution-read-epoch.test.js",
         "dev-harness\\unit\\steer-attachments.test.js",
+        "dev-harness\\unit\\steward-column-kept.test.js",
+        "dev-harness\\unit\\steward-talk-kept.test.js",
         "dev-harness\\unit\\surface-hardening-w2.test.js",
         "dev-harness\\unit\\thread-one-entry.test.js",
         "dev-harness\\unit\\work-data-encrypted-browser.test.js",
@@ -5660,6 +5669,8 @@
         "dev-harness\\unit\\privacy-display-http.test.js",
         "dev-harness\\unit\\semantic-gemma2-consumers.test.js",
         "dev-harness\\unit\\session-execution-read-epoch.test.js",
+        "dev-harness\\unit\\steward-column-kept.test.js",
+        "dev-harness\\unit\\steward-talk-kept.test.js",
         "dev-harness\\unit\\work-data-encrypted-browser.test.js",
         "dev-harness\\unit\\work-data-setup.test.js",
         "dev-harness\\usage-ledger.e2e.js",
@@ -5740,6 +5751,7 @@
         "dev-harness\\thread-switch-race.browser.e2e.js",
         "dev-harness\\unit\\missions-search-hit-rows.test.js",
         "dev-harness\\unit\\poll-path-caches.test.js",
+        "dev-harness\\unit\\steward-settings-kept.test.js",
         "dev-harness\\unit\\thread-facts.test.js",
         "dev-harness\\unit\\thread-state-quick-kind.test.js",
         "dev-harness\\unit\\work-data-setup.test.js",
@@ -5811,6 +5823,7 @@
         "dev-harness\\thread-switch-race.browser.e2e.js",
         "dev-harness\\unit\\missions-search-hit-rows.test.js",
         "dev-harness\\unit\\poll-path-caches.test.js",
+        "dev-harness\\unit\\steward-settings-kept.test.js",
         "dev-harness\\unit\\thread-facts.test.js",
         "dev-harness\\unit\\thread-state-quick-kind.test.js",
         "dev-harness\\unit\\work-data-setup.test.js",
@@ -6742,7 +6755,8 @@
         "dev-harness\\steward-memory.e2e.js",
         "dev-harness\\steward-settings.e2e.js",
         "dev-harness\\steward-settings.static.e2e.js",
-        "dev-harness\\steward-shell-wave1.browser.e2e.js"
+        "dev-harness\\steward-shell-wave1.browser.e2e.js",
+        "dev-harness\\unit\\steward-settings-kept.test.js"
       ]
     },
     {
@@ -6776,7 +6790,8 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\steward-memory.e2e.js",
-        "dev-harness\\steward-settings.static.e2e.js"
+        "dev-harness\\steward-settings.static.e2e.js",
+        "dev-harness\\unit\\steward-settings-kept.test.js"
       ]
     },
     {
@@ -6849,6 +6864,7 @@
         "dev-harness\\steward-settings.static.e2e.js",
         "dev-harness\\steward-shell-wave1.browser.e2e.js",
         "dev-harness\\steward-stop-receipts.browser.e2e.js",
+        "dev-harness\\unit\\steward-settings-kept.test.js",
         "dev-harness\\workbench-thread-head.browser.e2e.js"
       ]
     },
@@ -6959,7 +6975,8 @@
         "dev-harness\\steward-drawer.e2e.js",
         "dev-harness\\steward-handoff-recovery.browser.e2e.js",
         "dev-harness\\steward-runner.e2e.js",
-        "dev-harness\\steward-runner.static.e2e.js"
+        "dev-harness\\steward-runner.static.e2e.js",
+        "dev-harness\\unit\\steward-talk-kept.test.js"
       ]
     },
     {
@@ -7014,7 +7031,8 @@
         "dev-harness\\thread-memory.browser.e2e.js",
         "dev-harness\\thread-say.e2e.js",
         "dev-harness\\thread-two-views.browser.e2e.js",
-        "dev-harness\\unit\\steward-act-buttons.test.js"
+        "dev-harness\\unit\\steward-act-buttons.test.js",
+        "dev-harness\\unit\\steward-talk-kept.test.js"
       ]
     },
     {
@@ -7145,7 +7163,8 @@
         "dev-harness\\unit\\scheduler-enable-and-run-now.test.js",
         "dev-harness\\unit\\scheduler-persist.test.js",
         "dev-harness\\unit\\scheduler-review-fixes.test.js",
-        "dev-harness\\unit\\scheduler-tasks-work-data.test.js"
+        "dev-harness\\unit\\scheduler-tasks-work-data.test.js",
+        "dev-harness\\unit\\steward-settings-kept.test.js"
       ]
     },
     {
@@ -7180,7 +7199,8 @@
         "dev-harness\\unit\\scheduler-enable-and-run-now.test.js",
         "dev-harness\\unit\\scheduler-persist.test.js",
         "dev-harness\\unit\\scheduler-review-fixes.test.js",
-        "dev-harness\\unit\\scheduler-tasks-work-data.test.js"
+        "dev-harness\\unit\\scheduler-tasks-work-data.test.js",
+        "dev-harness\\unit\\steward-settings-kept.test.js"
       ]
     },
     {
