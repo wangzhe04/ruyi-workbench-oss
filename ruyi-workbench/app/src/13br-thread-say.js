@@ -78,23 +78,26 @@ ThreadHooks.say = async function sayToThread(req, res, preset) {
 // Whether they are there already is asked of the disk: an engine counts the turn and adds the sentence in memory some steps
 // before it saves them (09, 05), and a stop in between leaves nothing behind. For the same reason the copy in the hands of the
 // turn is not saved. While it waited the thread went on, too, and under protection that copy holds clear text.
+// Stored by the engine, and then stopped before the model was asked (it was looking for memories): only the end is missing.
 ThreadHooks.keepWords = async function keepWords(session, owner, { body, error }) {
   if (!owner.userWords.length || !SessionExecutionHooks.owns(session.id, owner) || body.callerHolds?.()) return;
-  const head = await readSessionHeadResilient(session.id);
-  if (head && Number(head.turnSeq || 0) !== owner.turnSeqAtStart) return;
+  const turnSeq = owner.turnSeqAtStart + 1, open = rows => { const row = rows.at(-1); return row?.role === 'user' && row.turnSeq === turnSeq && !row.steered; };
+  const head = await readSessionHeadResilient(session.id), stored = Boolean(head) && Number(head.turnSeq || 0) !== owner.turnSeqAtStart;
+  if (stored && !open(session.messages)) return;
   const thread = await loadSession(session.id);
   if (!thread) throw Object.assign(new Error('the thread cannot be read'), { code: 'session.unreadable' });
   const messages = thread.messages;
+  if (stored && !(Number(thread.turnSeq) === turnSeq && open(messages))) return;
   const words = owner.userWords.filter(said => !messages.some(m => m.role === 'user' && m.content === said.content && String(m.createdAt || '') >= said.createdAt));
-  if (!words.length) return;
+  if (!words.length && !stored) return;
   // The reason in words, if there is one in words: a bare code says nothing to a person (the page has its own sentence for it).
   const english = stewardSpeaksEnglish(await readConfig()), why = /^[a-z][\w.:-]*$/i.test(String(error)) ? '' : redact(String(error || '')).slice(0, 500);
-  const turnSeq = owner.turnSeqAtStart + 1, last = words.length - 1, text = !error ? '' : (english ? 'This turn did not begin. ' : '这一回合没有开始。') + why;
+  const last = words.length - 1, text = !error ? '' : (english ? 'This turn did not begin. ' : '这一回合没有开始。') + why;
   // Several sentences in a row are one turn, also when it is taken back (02, `overtaken`).
   messages.push(...words.map((said, i) => ({ role: 'user', content: said.content, attachments: said.attachments || [], turnSeq, createdAt: said.createdAt, ...(i < last ? { overtaken: true } : {}) })),
     { role: 'assistant', content: text, ...(text ? { segments: [{ id: 'segment-1', type: 'text', text }] } : {}), turnSeq, createdAt: nowIso(), source: text ? 'fallback' : 'aborted' });
   thread.turnSeq = turnSeq;
-  if (isUntitledSessionTitle(thread.title)) thread.title = sessionAutoTitle(words[0].content) || thread.title;
+  if (isUntitledSessionTitle(thread.title)) thread.title = sessionAutoTitle(owner.userWords[0].content) || thread.title;
   if (await saveTurnFinalSession(thread, 'accepted_words', { executionOwner: owner })) Object.assign(session, { messages, turnSeq, title: thread.title });
 };
 
