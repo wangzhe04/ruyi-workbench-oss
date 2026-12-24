@@ -238,7 +238,7 @@ async function retryFailedAgentNode(args) {
 async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNodes, onEvent, ctrl: parentCtrl, permModeOverride, maxNodes, existingRun, retryNodeId, retryCascade, retryPlan, contextText, runIdOverride, onComplete, poolPolicy: poolPolicyParam, parentEngine, parentModel, runKind, runTitle, runWorkflowId, background, launchedByModel, onRegistered, admitPoolNode, poolDecisionBudget, originTurnAgentCap, followup }) {
   if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run && !WorkDataMaintenanceHooks.entered('agent')) return WorkDataMaintenanceHooks.run('agent', () => runAgentWorkflow(...arguments));
   if (sessionSaveIsTombstoned(parentSession)) return { ok: false, error: 'session not found', startedCount: 0 };
-  let run, nodes, runId;
+  let run, nodes, runId; const permissionModeNow = helperPermissionMode(parentSession.id, config, permModeOverride);   // 后面才轮到的节点按那时的档跑
   // A persisted retry/resume must use the same shared instructions as its first attempt.
   contextText = String((existingRun ? existingRun.contextText : contextText) || '').trim();
   if (contextText.length > AGENT_INSTRUCTION_MAX) return { ok: false, error: '工作流背景超过 ' + AGENT_INSTRUCTION_MAX + ' 字符，请拆分或改用文件。', startedCount: 0 };
@@ -1198,7 +1198,7 @@ async function runAgentWorkflow({ parentSession, provider, config, nodes: rawNod
               displayTask: node.task, agentKey: node.id,
               workspaceFiles: place ? place.files : projectFiles,
               dependsOn: (Array.isArray(node.reportedDependsOn) && node.reportedDependsOn.length) ? node.reportedDependsOn : node.dependsOn, toolTier: node.toolTier, maxIters: node.adaptiveIters ? undefined : node.maxIters, model: modelForNode(node),
-              onEvent: nodeEvent, subagentId: makeId('sub'), depth: 1, ctrl: nodeCtrl, permModeOverride, runId,
+              onEvent: nodeEvent, subagentId: makeId('sub'), depth: 1, ctrl: nodeCtrl, permModeOverride: permissionModeNow(), runId,
               memoryCliContext: { runtime, runId, node, attempt: node.attempts, ctrl: nodeCtrl, session: parentSession, workingDir: wfCwd, ...(place && place.dir ? { place } : {}) },
               // 116-2b:节点的工具迭代预算耗尽 → run_budget_tripped(收件箱的 budget 类)。
               onBudgetTripped: info => recordRunBudgetTrippedEvent(run, { ...info, nodeId: node.id }),
@@ -3444,7 +3444,8 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   const launchOrchestrateFromTurn = async (args, onNestedEvent, fromDelegation = false) => {
     if (delegationPlan && !fromDelegation) return { ok: false, error: 'delegation_already_submitted', startedCount: 0 };
     if (subagentTurnCap === 0) return { ok: false, reason: 'agent_delegation_disabled', error: 'agent_delegation_disabled', startedCount: 0 };
-    const subPermMode = (isProviderPlanMode && planApproved) ? 'bypass' : config.permissionMode;
+    // 助手按线程【此刻】的档跑。方案批准过、线程还停在 plan 的这一回合除外:那时放行的是整份方案。
+    const subPermMode = () => { const now = effectivePermissionModeNow(); return isProviderPlanMode && planApproved && now === 'plan' ? 'bypass' : now; };
     if (args.poolPolicy != null && !['off', 'manual'].includes(args.poolPolicy)) return { ok: false, reason: 'pool_policy_invalid', error: 'poolPolicy must be off or manual', startedCount: 0 };
     const problem = orchestrateArgsProblem(args);
     if (problem) return { ok: false, error: problem, startedCount: 0 };
@@ -3455,7 +3456,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     if (plan.error) return { ok: false, reason: 'provider_unavailable', error: plan.error, startedCount: 0 };
     resolved.nodes = plan.nodes;
     // 先看用不用得上、再问 toolTier 写没写:反过来模型会照着补上 exec,然后再被拒一次。交办节点能走协调方的权限通道问人,不在此列。
-    const modeProblem = fromDelegation ? null : orchestrateModeProblem(resolved.nodes, agentRoles, subPermMode);
+    const modeProblem = fromDelegation ? null : orchestrateModeProblem(resolved.nodes, agentRoles, subPermMode());
     if (modeProblem) return { ok: false, reason: 'permission_mode', error: modeProblem, startedCount: 0 };
     const tierProblem = args.followup == null && !args.workflowId ? orchestrateTierProblem(args, connectorsBeyondRead(bridgedRoute, config)) : null;
     if (tierProblem) return { ok: false, reason: 'tool_tier_missing', error: tierProblem, startedCount: 0 };
@@ -3463,7 +3464,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     if (subagentTurnCap > 0 && subagentTotal + nodeCount > subagentTurnCap) {
       return { ok: false, error: `本回合代理数已达上限(${subagentTurnCap}):已启动 ${subagentTotal},本次请求 ${nodeCount}`, startedCount: 0 };
     }
-    const refused = await confirmNodeProviders(plan, session, config, isProviderPlanMode && planApproved ? subPermMode : effectivePermissionModeNow(), onNestedEvent, ctrl && ctrl.signal, { reg, owner: executionOwner });
+    const refused = await confirmNodeProviders(plan, session, config, subPermMode(), onNestedEvent, ctrl && ctrl.signal, { reg, owner: executionOwner });
     if (refused) return refused;
     const background = args.background === true;
     const modelNotes = [...(plan.notes || []), ...orchestrateModelNotes(resolved.nodes, plan.home || provider)];   // model 不在服务商清单里:只提示,不拒绝
@@ -3473,7 +3474,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     subagentTotal += nodeCount; subagentBudgetRevision++; // Admit each initial node once; retries do not create agents.
     const common = {
       parentSession: session, provider, config, nodes: resolved.nodes, parentEngine: 'openai', parentModel: model,
-      permModeOverride: subPermMode,
+      permModeOverride: subPermMode(),   // 上面可能停下来问过人,这里再读一次
       // 第23波(修 bug): 回合内 orchestrate 的【节点数上限】用 agentWorkflowMaxNodes(DAG 节点上限);每回合累计预算见上面 subagentTurnCap。
       maxNodes: Math.max(0, Number(config.agentWorkflowMaxNodes) || 0), contextText: String(args.context || '').trim(),
       // 模型调用默认关闭任务池；显式 manual 复用审批/宽限窗，物化仍扣原回合预算。
@@ -4418,7 +4419,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           if (policyOff) {
             resultObj = toolDisabledResult(tc.name, policyOff);
           } else if (gate === 'block') {
-            resultObj = { ok: false, error: `blocked by permission mode '${config.permissionMode}' (${tier} tool)` };
+            resultObj = { ok: false, error: `blocked by permission mode '${effectivePermissionModeNow()}' (${tier} tool)` };
           } else {
             if (gate === 'ask' && !bridge) resultObj = (await preflightWriteBoundary(tc.name, args, { session, config, workingDir })) || undefined;   // 走查 U5:越界的写不弹窗
             if (gate === 'ask' && !resultObj) {

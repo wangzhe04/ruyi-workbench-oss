@@ -1949,6 +1949,7 @@
       "provides": [
         "applySessionDesktopToolsOverride",
         "applySessionPermissionModeOverride",
+        "helperPermissionMode",
         "liveSessionPermissionMode",
         "normalizeSessionDesktopTools",
         "normalizeSessionPermissionMode",
@@ -1962,6 +1963,20 @@
         "stewardWatchOf"
       ],
       "requires": [
+        {
+          "provider": "01e-permission-modes.js",
+          "symbol": "AGENT_ROLE_MODE_RANK",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01e-permission-modes.js",
+          "symbol": "agentRoleParentMode",
+          "kinds": [
+            "call"
+          ]
+        },
         {
           "provider": "01e-permission-modes.js",
           "symbol": "PERMISSION_MODES",
@@ -13351,6 +13366,13 @@
         },
         {
           "provider": "02d-session-overrides.js",
+          "symbol": "helperPermissionMode",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
           "symbol": "liveSessionPermissionMode",
           "kinds": [
             "call"
@@ -14967,6 +14989,13 @@
         {
           "provider": "02c-turn-segments.js",
           "symbol": "iterationTextGap",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "helperPermissionMode",
           "kinds": [
             "call"
           ]

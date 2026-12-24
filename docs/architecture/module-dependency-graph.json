@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 194,
-    "providedSymbols": 5778,
-    "requiredSymbols": 5572,
+    "providedSymbols": 5779,
+    "requiredSymbols": 5576,
     "edges": 1238,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -2039,6 +2039,7 @@
       "provides": [
         "applySessionDesktopToolsOverride",
         "applySessionPermissionModeOverride",
+        "helperPermissionMode",
         "liveSessionPermissionMode",
         "normalizeSessionDesktopTools",
         "normalizeSessionPermissionMode",
@@ -2052,6 +2053,20 @@
         "stewardWatchOf"
       ],
       "requires": [
+        {
+          "provider": "01e-permission-modes.js",
+          "symbol": "AGENT_ROLE_MODE_RANK",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01e-permission-modes.js",
+          "symbol": "agentRoleParentMode",
+          "kinds": [
+            "call"
+          ]
+        },
         {
           "provider": "01e-permission-modes.js",
           "symbol": "PERMISSION_MODES",
@@ -13585,6 +13600,13 @@
         },
         {
           "provider": "02d-session-overrides.js",
+          "symbol": "helperPermissionMode",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
           "symbol": "liveSessionPermissionMode",
           "kinds": [
             "call"
@@ -15207,6 +15229,13 @@
         {
           "provider": "02c-turn-segments.js",
           "symbol": "iterationTextGap",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02d-session-overrides.js",
+          "symbol": "helperPermissionMode",
           "kinds": [
             "call"
           ]
@@ -47721,7 +47750,9 @@
       "from": "02d-session-overrides.js",
       "to": "01e-permission-modes.js",
       "symbols": [
-        "PERMISSION_MODES"
+        "AGENT_ROLE_MODE_RANK",
+        "PERMISSION_MODES",
+        "agentRoleParentMode"
       ],
       "direction": "backward"
     },
@@ -50848,6 +50879,7 @@
       "to": "02d-session-overrides.js",
       "symbols": [
         "applySessionPermissionModeOverride",
+        "helperPermissionMode",
         "liveSessionPermissionMode",
         "sessionDesktopToolsOf"
       ],
@@ -51253,6 +51285,7 @@
       "from": "09-workflow.js",
       "to": "02d-session-overrides.js",
       "symbols": [
+        "helperPermissionMode",
         "liveSessionPermissionMode",
         "sessionDesktopToolsOf"
       ],

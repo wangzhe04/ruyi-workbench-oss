@@ -40,6 +40,16 @@ function liveSessionPermissionMode(id) {
   return mode ? mode : null;
 }
 
+// 助手按派它时定下的档 given 干活;线程的档在那之后改严了,助手跟着严,改宽了不跟(given 是上限)。返回读「此刻」的函数。
+// 只认【派出之后改过】的:方案批准过的那一回合,线程还停在 plan,given 本来就比它宽。请求自己带档的回合不看线程的档(117m-A6)。
+function helperPermissionMode(sessionId, config, given) {
+  const atStart = liveSessionPermissionMode(sessionId), rank = mode => AGENT_ROLE_MODE_RANK[agentRoleParentMode(mode)];
+  return () => {
+    const live = config.permissionModeFromRequest === true ? null : liveSessionPermissionMode(sessionId);
+    return live && live !== atStart && rank(live) < rank(given || config.permissionMode) ? live : given;
+  };
+}
+
 // 「帮我盯着 / 别盯了」(stewardWatch)的此刻值。线程停下来等人时回合还活着,会话头要等收尾才落盘 —— 而用户多半正是在
 // 这时候把它交给管家的(2026-12-22)。读这个标志一律走 stewardWatchOf,不直接读 head.stewardWatch。
 const sessionWatchOverrides = new Map();   // id -> true | false

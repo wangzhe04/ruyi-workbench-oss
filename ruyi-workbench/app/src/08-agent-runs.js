@@ -901,7 +901,8 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
   // 【这个】子回合生效。只有在本子回合期间【被改过】才接管;没改过返回 '' → 下面的 effMode 逐字节
   // 走原来的优先级。角色自带的档(roleMode)与工作流下发的 permModeOverride 都排在它前面 —— 那两个
   // 是节点级的授权约束,不能被会话级快切放宽。
-  const parentPermissionModeAtStart = liveSessionPermissionMode(parentSession && parentSession.id);
+  // 改严是例外:permModeOverride 是派它时的档,线程之后改严了要跟(helperPermissionMode)。
+  const parentPermissionModeAtStart = liveSessionPermissionMode(parentSession && parentSession.id), overrideNow = helperPermissionMode(parentSession && parentSession.id, config, permModeOverride);
   const liveParentPermissionMode = () => {
     // 117m-A6（审查报回 P0-1，与 09 同一条判据）：父回合带了请求级档时，会话级中途改动不得接管。
     if (config && config.permissionModeFromRequest === true) return '';
@@ -1577,28 +1578,29 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
             // 安全走查 S3:角色自带档(项目来源的先夹到不高于父档)排在 permModeOverride / 父线程实时档前面的优先级逐字不变 —— 只是项目角色那一档不再能比父档宽。
             const currentParentMode = () => interactivePermissions && config.permissionModeFromRequest !== true
               ? (liveSessionPermissionMode(parentSession && parentSession.id) || permModeOverride || config.permissionMode)
-              : (permModeOverride || liveParentPermissionMode() || config.permissionMode);
-            const parentModeNow = currentParentMode();
-            const roleMode = clampAgentRoleToParent(role, tier, parentModeNow).permissionMode;
-            let effMode = parentModeNow === 'plan' ? 'plan' : (roleMode || parentModeNow);
+              : (overrideNow() || liveParentPermissionMode() || config.permissionMode);
+            const modeNow = () => { const now = currentParentMode(); return now === 'plan' ? 'plan' : (clampAgentRoleToParent(role, tier, now).permissionMode || now); };
+            let effMode = modeNow();
             const routeOf = name => resolveBridge(bridgedRoute, name);
             let gate = nativeToolGate(effMode, ntier, tc.name, args, routeOf);
             let permissionApproved = false;
             const recheckDelegationPermission = () => {
               if (!interactivePermissions) return;
               if (ctrl && ctrl.signal.aborted) { delegationBlocked = true; throw Object.assign(new Error('delegation stopped'), { name: 'AbortError' }); }
-              const currentMode = currentParentMode();
-              effMode = currentMode === 'plan' ? 'plan' : (clampAgentRoleToParent(role, tier, currentMode).permissionMode || currentMode);
+              effMode = modeNow();
               const currentGate = nativeToolGate(effMode, ntier, tc.name, args, routeOf);
               if (currentGate === 'block' || (currentGate === 'ask' && !permissionApproved)) { delegationBlocked = true; throw new Error('delegation permission changed before execution'); }
             };
-            // 几个代理共用的程序、设备、端口(06ga):轮到了才往下走。等的时候档位可能变了,轮到时再判一次。
+            // 等的时候档位可能变了,轮到时再判一次;还放行的也按新档执行(effMode 随调用交给工具)。
+            const recheckAfterWait = () => {
+              recheckDelegationPermission();
+              const now = modeNow();
+              if (!permissionApproved && now !== effMode && nativeToolGate(now, ntier, tc.name, args, routeOf) !== 'allow') throw new Error(`子代理无权执行 ${ntier} 级工具(等待期间权限模式变成了 '${now}')`);
+              effMode = now;
+            };
+            // 几个代理共用的程序、设备、端口(06ga):轮到了才往下走。
             const enterShared = (name, input, target) => SharedResources.enter({ group: resourceGroup || subagentId, name, args: input, bridge: target, config, cwd: workingDir, projectRoot, beforeHold: subWorkspace && mergeBeforeShared,
-              signal: ctrl && ctrl.signal, slot: resourceSlot, actor: { subagentId, agentKey }, onEvent, recheck: () => {
-                recheckDelegationPermission();
-                const modeNow = currentParentMode(), modeForRole = modeNow === 'plan' ? 'plan' : (clampAgentRoleToParent(role, tier, modeNow).permissionMode || modeNow);
-                if (!permissionApproved && nativeToolGate(modeForRole, ntier, tc.name, args, routeOf) !== 'allow') throw new Error(`子代理无权执行 ${ntier} 级工具(等待期间权限模式变成了 '${modeForRole}')`);
-              } });
+              signal: ctrl && ctrl.signal, slot: resourceSlot, actor: { subagentId, agentKey }, onEvent, recheck: recheckAfterWait });
             // 2026-10 能力总闸补桥接面:内置桌面 MCP 里被设置关掉的工具在分发点拒绝(原生工具由下面的 toolCall 按 ctx 判,
             // 会话覆盖取 parentSession —— 这里取同一个,两边同口径)。
             const bridgedPolicyOff = bridge || interactivePermissions ? toolDisabledByPolicy(tc.name, config, sessionDesktopToolsOf(parentSession), bridge) : '';
@@ -1607,10 +1609,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
               if (boundary) throw new Error('delegation permission denied: ' + String(boundary.error?.message || boundary.error || 'write boundary'));
               let decision;
               if (typeof onPermissionWait === 'function') onPermissionWait(true);
-              try { decision = await requestDelegationPermission(parentSession, config, tc.name, args, ntier, evt => onEvent({ ...evt, subagentId }), ctrl && ctrl.signal, { canUndo: await toolCallCanUndo(tc.name, args, { session: parentSession, config, workingDir }), bridge: resolveBridge(bridgedRoute, unwrapToolInvokeCall({ name: tc.name, input: args }).name), stillAsks: () => {
-                const now = currentParentMode();
-                return nativeToolGate(now === 'plan' ? 'plan' : (clampAgentRoleToParent(role, tier, now).permissionMode || now), ntier, tc.name, args, routeOf) !== 'allow';
-              } }); }
+              try { decision = await requestDelegationPermission(parentSession, config, tc.name, args, ntier, evt => onEvent({ ...evt, subagentId }), ctrl && ctrl.signal, { canUndo: await toolCallCanUndo(tc.name, args, { session: parentSession, config, workingDir }), bridge: resolveBridge(bridgedRoute, unwrapToolInvokeCall({ name: tc.name, input: args }).name), stillAsks: () => nativeToolGate(modeNow(), ntier, tc.name, args, routeOf) !== 'allow' }); }
               finally { if (typeof onPermissionWait === 'function') onPermissionWait(false); }
               if (ctrl && ctrl.signal.aborted) throw Object.assign(new Error('delegation stopped'), { name: 'AbortError' });
               if (decision && decision.behavior === 'allow') {
@@ -1659,7 +1658,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
                     shared = await enterShared(tc.name, args, bridge);
                     const toolResources = inferToolResources(tc.name, args, bridge, place.dir, ntier).concat(shared.specs);
                     toolLease = await acquireToolResourceLease(resourceGroup || subagentId, toolResources, ctrl && ctrl.signal, onEvent, { subagentId, agentKey }, resourceSlot, true);
-                    recheckDelegationPermission();
+                    recheckAfterWait();
                     shared.begin();
                     checkpoint = await journalBridgedWrite(tc.name, args, place.session, config, { sessionId: parentSession.id, turnSeq: parentSession.turnSeq });
                     recheckDelegationPermission();
@@ -1684,7 +1683,7 @@ async function runSubAgentCoreBody({ parentSession, provider, config, task, disp
                 const target = providerToolLease(tc.name, args, bridgedRoute, place.dir, ntier, config);
                 shared = await enterShared(target.name, target.args, target.bridge);
                 toolLease = await acquireToolResourceLease(resourceGroup || subagentId, target.resources.concat(shared.specs), ctrl && ctrl.signal, onEvent, { subagentId, agentKey }, resourceSlot, true);
-                recheckDelegationPermission();
+                recheckAfterWait();
                 shared.begin();
                 // 代理模式 v2:把节点的 abort 信号交给工具 —— 显式停止(后台任务条/stop 动作)能中断在跑的长命令,而不是等它自然结束。
                 resultObj = await toolCall(tc.name, args, preparedToolMedia.bind({ resourceLease: toolLease, rlinkDenied, sessionId: parentSession.id, turnSeq: parentSession.turnSeq, session: place.session, config, provider, execution, workingDir: place.dir, projectDir: place.project, effectivePermissionMode: effMode, signal: ctrl && ctrl.signal, workspaceFiles, workspaceScope, textReadMax, contextWindow }));
