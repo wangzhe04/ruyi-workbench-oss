@@ -89,7 +89,7 @@ Most AI tools fall into one of three camps: cloud chat apps (they can only talk)
 |---|---|
 | **One file, zero dependencies** | The backend runtime is a single `app/server.js` (concatenated from the ordered modules in `app/src/`, byte-reproducible) with **zero npm runtime dependencies** — Node built-ins only. The frontend uses framework-free ES modules with no build step. |
 | **128 native tools · 108 ACC tools** | Files, terminal, search, Git, web, Office hand-off, cross-thread history, sub-agent orchestration and steward tools; the optional ACC desktop-control component adds 108 more (screenshot, OCR, UIA, keyboard and mouse, windows, browser, Office, PDF). |
-| **8 templates · 10 roles · tested** | 8 built-in multi-agent workflows and 10 node roles. The repository contains **736 e2e cases** (729 listed in the default regression and 7 opt-in live probes that need a real API or desktop), plus 687 unit suites and 25 ACC smoke groups. Windows CI runs the offline regression, unit tests and the ACC subset that does not require a real desktop. |
+| **8 templates · 10 roles · tested** | 8 built-in multi-agent workflows and 10 node roles. The repository contains **736 e2e cases** (729 listed in the default regression and 7 opt-in live probes that need a real API or desktop), plus 688 unit suites and 25 ACC smoke groups. Windows CI runs the offline regression, unit tests and the ACC subset that does not require a real desktop. |
 
 > Formerly **Win Claude Workbench**, renamed **Ruyi** at v0.8 — partly for trademark caution, partly because an old system prompt made provider models introduce themselves as "Claude". *Ruyi* (如意) means "as you wish"; the mark is a blue-and-white *ruyi* cloud motif.
 
@@ -154,7 +154,7 @@ Letting the AI act only works if you can undo what it did:
 - **Three tool tiers**: read / edit / exec. Exec-tier actions can **never be allowed persistently**; read and edit tiers can be set to "Auto-allow this tool for this thread".
 - **Permission of a single thread**: threads the steward opens get their own default level. The steward may tighten a thread by itself. It loosens one when you clearly ask for it in the chat; switching to Fully automatic takes your own click.
 - **File checkpoints**: before any write, edit, delete, move, copy, unzip or download, the "before" state goes into a checkpoint journal. Undo one change or roll back a whole turn; code tasks also take a workspace baseline at the start of a turn, so changes that bypass the file tools (a script writing files, say) are caught too. Anything that cannot be undone automatically (commands, very large files) says so on the approval dialog.
-- **Conversation rewind**: rewind a thread to any earlier turn and optionally roll back the file changes made after it — conversation and files go back together, not just the chat history.
+- **Conversation rewind**: rewind a thread to any earlier turn and optionally roll back the file changes made after it — conversation and files go back together, not just the chat history. Files can be restored for the newest 20 turns with file changes; Ruyi tells you beforehand if older ones cannot.
 - **Audit timeline**: every turn, tool call and permission decision goes into an NDJSON audit log, filterable by source and type in the "Activity" tab; secrets are redacted before anything reaches the UI.
 - **Receipts only**: completion claims such as "scheduled / sent / created" are driven solely by handler receipts; without a receipt it says plainly "I started it but got no receipt".
 - **Autonomy grants**: when you want a stretch of uninterrupted work, issue a temporary grant from the local UI that is narrower than the current permission — file paths, command prefixes, network access, count and expiry can all be limited — and revoke it any time. There is no "all tools, whole workspace, unlimited" preset.
@@ -546,7 +546,7 @@ Make sure Ollama / LM Studio is running and has a model pulled. The address is u
 
 <details><summary><b>The AI changed a file wrongly — now what?</b></summary>
 
-Use the turn's "changes" card under the answer or the "Changes" tab on the right to undo one change or the whole turn; or rewind the thread to an earlier turn and roll the files back with it.
+Use the turn's "changes" card under the answer or the "Changes" tab on the right to undo one change or the whole turn; or rewind the thread to an earlier turn and roll the files back with it (for the newest 20 turns with file changes).
 </details>
 
 <details><summary><b>Why does the steward only give me buttons after reading a web page?</b></summary>

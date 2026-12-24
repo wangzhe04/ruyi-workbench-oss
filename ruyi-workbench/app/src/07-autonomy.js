@@ -1987,7 +1987,7 @@ function nativeToolGate(mode, tier, toolName, input, resolve = null) {
 // card can't reassure a user who was scared off before allowing. Kept as a small set so the UI needn't
 // duplicate the tier table; the event carries the boolean directly.
 // v1.1-W2 (T1): move/copy/zip/unzip/download 全部走 journalRecord 存 before 快照 → 可撤销，进 REVERTIBLE。
-// 名字级承诺(与内建文件工具同保真度):实际快照仍可能因越界/超限被跳过,届时该条在「本轮变更」卡上回落为不可撤销。
+// 这里只按名字判「这类工具有没有快照」;权限窗上的那句承诺按【这一次】的目标文件判,见下面 toolCallCanUndo。
 const REVERTIBLE_TOOLS = new Set(['file_write', 'file_edit', 'file_delete', 'file_move', 'file_copy', 'archive_zip', 'archive_unzip', 'http_download']);
 function toolIsRevertible(toolName) {
   const n = String(toolName || '');
@@ -2002,6 +2002,33 @@ function toolIsRevertible(toolName) {
   // 「本轮变更」卡(按 journal 画)照样给撤销按钮,少承诺不会让用户失去撤销,多承诺会让用户按着一句假话批准。
   const spec = Object.prototype.hasOwnProperty.call(BRIDGED_WRITE_PATH_ARGS, unprefixedBridgedName(n)) ? BRIDGED_WRITE_PATH_ARGS[unprefixedBridgedName(n)] : null;
   return !!spec && spec.op !== 'delete';
+}
+// What the question says ("✓ 此操作可一键撤销") is a promise about THIS call, not about the kind of tool. The checkpoint keeps
+// the former content only up to JOURNAL_MAX_BEFORE_BYTES, so look at the files the call will replace, remove or move away.
+// Yes only when every one of them is either new or small enough to keep; a folder, a place outside or anything unclear is a no.
+// A no costs nothing: the change card still offers the undo when there turns out to be one.
+const UNDO_TARGET_ARGS = Object.freeze({ ...WRITE_PATH_ARGS, archive_zip: ['dest'], archive_unzip: ['destDir'], http_download: ['dest'] });
+async function toolCallCanUndo(toolName, input, ctx) {
+  const name = String(toolName || ''), args = input && typeof input === 'object' ? input : {};
+  if (!toolIsRevertible(name)) return false;
+  const native = REVERTIBLE_TOOLS.has(name);
+  const targets = native ? writeTargetsOfCall(name, args, UNDO_TARGET_ARGS[name]) : collectBridgedWriteTargets(name, args).map(target => target.path);
+  if (native && !targets.length) return false;   // e.g. a misspelled argument that is only put right when the call runs
+  // The guard comes before the look: a refused place (another computer's share) must not even be contacted.
+  const look = async file => {
+    const guard = native ? await guardFileToolPath(file, ctx, { tool: name, write: true }) : await guardWorkspacePath(file, ctx.session, ctx.config);
+    if (!guard.ok) throw new Error('outside');
+    return fsp.stat(guard.absPath || file).catch(error => { if (error.code !== 'ENOENT') throw error; return null; });
+  };
+  try {
+    for (const target of targets) {
+      const stat = await look(native ? await WriteBoundaryHooks.resolvePath(target, ctx) : target);
+      if (!stat || (name === 'archive_unzip' && stat.isDirectory() && args.overwrite !== true)) continue;   // new files only
+      if (!stat.isFile() || stat.size > JOURNAL_MAX_BEFORE_BYTES) return false;
+    }
+    // A connector's copy_file also takes a folder, and a copied folder has no checkpoint.
+    return native || unprefixedBridgedName(name) !== 'copy_file' || (await look(args.source))?.isFile() === true;
+  } catch { return false; }
 }
 // ── 第 123 波 M1 §3.2「无人值守的 ask」(37 号文;29 号文 §10 红线二)────────────────────────────
 // 定时任务派出去的回合没人守着,120 s 的决定窗口对它毫无意义 —— 用户可能几小时后才回来。
@@ -2023,6 +2050,7 @@ PermissionWaitHooks.scheduler = schedulerAskWaitOverrideMs;
 
 // Ask the UI to approve a native tool call — reuses the pendingPermissions + /api/permission/decision bridge.
 // v0.8-S4b: the permission_request event now also carries `tier` (read|edit|exec) and `revertible` (bool)
+// `revertible` is origin.canUndo, which the caller asks of toolCallCanUndo. Not handed over = no promise.
 // so the popup can render a risk badge + a plain-language revertibility line without re-deriving them.
 // 第27f波:pause = { enabled, ttlMs, onPause(requestId) } —— 无人值守回合的权限超时【存档暂停】。基础超时到点后不立即拒杀,
 // 而是打检查点(onPause)+ 发 permission_paused 事件 + 把决定窗口延长到 ttlMs;窗口内仍可经 /api/permission/decision 决定,
@@ -2069,15 +2097,16 @@ function settlePromptsAfterModeChange(sessionId) {
 RUYI_EVENTS.subscribe((name, payload) => { if (name === 'session.permission_mode' && payload) setImmediate(settlePromptsAfterModeChange, String(payload.sessionId || '')); });
 
 function requestNativePermission(sessionId, toolName, input, onEvent, timeoutMs, tier, pause, origin = {}) {
+  const canUndo = !!origin && origin.canUndo === true;
   const stillAsks = origin && origin.stillAsks, bridge = origin && origin.bridge;   // bridge:这次调用真要走的那条桥接路由(没有 = 不是桥接工具)
   origin = captureInterventionConsumer(sessionId, origin);
   const owner = origin.owner;
   if (owner && owner.authority) assertSessionExecutionOwner(sessionId, owner);
   return new Promise(resolve => {
     const requestId = makeId('perm'), facts = permissionCardFacts(toolName, tier, input, bridge);
-    onEvent({ type: 'permission_request', requestId, toolName, input, displayTarget: permissionDisplayTarget(toolName, input), tier: tier || 'exec', revertible: toolIsRevertible(toolName), ...facts });
+    onEvent({ type: 'permission_request', requestId, toolName, input, displayTarget: permissionDisplayTarget(toolName, input), tier: tier || 'exec', revertible: canUndo, ...facts });
     registerIntervention(sessionId, 'permission', requestId, {
-      toolName: String(toolName || ''), tier: tier || 'exec', revertible: toolIsRevertible(toolName),
+      toolName: String(toolName || ''), tier: tier || 'exec', revertible: canUndo,
       // Wave 81: persist the concrete scope shown by the classic prompt so a cross-session
       // decision never degrades into a context-free approval.
       input: input && typeof input === 'object' && !Array.isArray(input) ? input : {},

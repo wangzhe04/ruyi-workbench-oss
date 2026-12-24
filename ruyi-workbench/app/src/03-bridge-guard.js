@@ -1328,9 +1328,8 @@ async function guardFileToolPath(rawPath, ctx, opts) {
 // 返回 null = 放行去问;否则是与 handler 同形的失败结果。
 const WriteBoundaryHooks = {};
 const WRITE_PATH_ARGS = Object.freeze({ file_write: ['path'], file_edit: ['path'], file_delete: ['path'], file_move: ['from', 'to'], file_copy: ['to'], acceptance_report: ['path'] });
-async function preflightWriteBoundary(toolName, args, ctx) {
-  const keys = Object.prototype.hasOwnProperty.call(WRITE_PATH_ARGS, toolName) ? WRITE_PATH_ARGS[toolName] : null;
-  if (!keys || !args || typeof args !== 'object') return null;
+// The paths one call writes, removes or moves away: the named arguments, plus the lists of a batch.
+function writeTargetsOfCall(toolName, args, keys) {
   const targets = keys.map(k => args[k]);
   if (toolName === 'file_delete' && Array.isArray(args.paths)) targets.push(...args.paths);
   if ((toolName === 'file_copy' || toolName === 'file_move') && Array.isArray(args.items)) {
@@ -1339,8 +1338,12 @@ async function preflightWriteBoundary(toolName, args, ctx) {
       targets.push(item.to);
     }
   }
-  for (const target of targets) {
-    if (typeof target !== 'string' || !target.trim()) continue;
+  return targets.filter(target => typeof target === 'string' && target.trim());
+}
+async function preflightWriteBoundary(toolName, args, ctx) {
+  const keys = Object.prototype.hasOwnProperty.call(WRITE_PATH_ARGS, toolName) ? WRITE_PATH_ARGS[toolName] : null;
+  if (!keys || !args || typeof args !== 'object') return null;
+  for (const target of writeTargetsOfCall(toolName, args, keys)) {
     let p;
     try { p = typeof WriteBoundaryHooks.resolvePath === 'function' ? await WriteBoundaryHooks.resolvePath(target, ctx) : path.resolve(target); } catch { continue; }
     const g = await guardFileToolPath(p, ctx, { tool: toolName, write: true });
