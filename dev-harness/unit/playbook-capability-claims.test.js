@@ -25,6 +25,8 @@ const reader = read('ruyi-workbench/resources/native-file-read.py') + read('ruyi
 // 写进做法里的不是工具名、而是返回字段或错误码的,在这里登记它属于谁;归属的源码里没有这个词就红。
 const FIELDS = { next_range: 'excel_read', next_start_row: 'excel_read', total_pages: 'pdf_read_pages', next_pages: 'pdf_read_pages', no_text_pages: 'pdf_read_pages',
   next_offset: 'read_document', reader_unavailable: 'file_read', document_hidden_content: 'file_read', document_invalid: 'file_read', file_too_large: 'file_read', document_read_failed: 'file_read' };
+// 组件「扫描件识字」(工具箱仓 scan-text)的工具:不随包,装了才有。点它名的做法要说清没有它怎么办。
+const SCAN_TOOLS = new Set(['scan_read', 'scan_status', 'scan_text']);
 const NOT_TOOLS = new Set(['node_modules']);   // 文件夹名
 const words = text => new Set([...String(text).replace(/\{[a-zA-Z0-9_]+\}/g, ' ').matchAll(/(?<![\w.-])[a-z][a-z0-9]*(?:_[a-z0-9]+)+(?![\w-])/g)].map(match => match[0]));
 
@@ -33,6 +35,7 @@ test('① every tool a playbook names exists, and every field it quotes belongs 
   let named = 0;
   for (const row of playbooks) for (const word of words(row.promptTemplate)) {
     if (NOT_TOOLS.has(word)) continue;
+    if (SCAN_TOOLS.has(word)) { assert.match(row.promptTemplate, /没有 scan_read/, row.id + ' says what to do without the component'); continue; }
     if (FIELDS[word]) {
       const owner = FIELDS[word]; assert.ok((native.has(owner) ? reader : acc.get(owner)).includes(word), row.id + ': ' + word + ' is not returned by ' + owner);
       continue;
@@ -77,6 +80,6 @@ test('④ a playbook declares desktop control only when it cannot finish without
   }
   const requires = Object.fromEntries(playbooks.map(row => [row.id, row.requires]));
   assert.deepEqual(requires['merge-excel'], ['desktopMcp'], 'writing .xlsx still needs write_excel');
-  assert.deepEqual(requires['ocr-scan'], ['desktopMcp'], 'OCR of image files still needs ocr_image');
+  assert.deepEqual(requires['ocr-scan'], [], 'scans are read by the component, by desktop control, or by a model that can see: none of them is a condition');
   assert.deepEqual(requires['pdf-summarize'], [], 'reading PDF text is built in');
 });
