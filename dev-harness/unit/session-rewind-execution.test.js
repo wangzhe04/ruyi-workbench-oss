@@ -43,6 +43,8 @@ function fixture(overrides = {}) {
     logEvent: () => {}, setTimeout, clearTimeout,
     journalRollbackContents: async () => { calls.push(['rollback']); return { ok: true, reverted: [], failed: [] }; },
     journalRevertLogPrune: async () => {}, bumpMissionChangeSeq: async () => {},
+    // Which added sentences count as unread again is tried with real turns in turn-end.test.js.
+    turnOnlyLooked: () => false, wordsWereNotRead: () => {},
     cancelModelRunsOfDiscardedTurns: () => {}, EventStreamHooks: {}, RUYI_EVENTS: { emit() {} },
     ...overrides,
   });
@@ -115,6 +117,7 @@ test('the actual turn entry refuses admission while guarded rewind awaits storag
     sessionEngineRouteScopeOverrides: new Map(), presentAttachments: async rows => rows || [],
     makeId: () => { registered++; return 'B'; }, bindDriverRun: () => { registered++; },
   });
+  f.ctx.sessionSaveIsTombstoned = () => false;   // 02: this thread is not deleted
   f.ctx.SessionExecutionHooks.planAtStart = () => '';   // 10b: the plan as it stood, asked for before the admission
   vm.runInContext(functionBlock(read('src/10-context-governance.js'), 'runSessionTurn') + '\nthis.startTurn = runSessionTurn;', f.ctx);
   await assert.rejects(f.ctx.startTurn({ sessionId: 's', source: 'steward' }), error => error.code === 'SESSION_EXECUTION_LOCKED');

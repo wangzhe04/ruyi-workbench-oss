@@ -239,6 +239,9 @@ const MCP_TOOLS = [
   {
     name: 'permission_prompt',
     description: 'Internal: handles --permission-prompt-tool requests by asking the workbench UI to allow/deny a tool call.',
+    // The answer carries the whole input of the asked call. Without this Claude Code puts any answer above 25,000 tokens
+    // into a file and refuses the call that was allowed. 500000 is the most it accepts.
+    _meta: { 'anthropic/maxResultSizeChars': 500000 },
     inputSchema: {
       type: 'object',
       properties: {

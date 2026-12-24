@@ -5276,7 +5276,7 @@ async function runSessionTurn(input) {
     // 单并发的本地端点(Ollama 默认一个槽)上主回合要排在它后面,首句出字被拖慢;而且起名的准备工作(读会话头、
     // 拼系统提示、过隐私网关)与主回合的发送前准备挤在同一个事件循环上。现在这里只登记「收工时要起名」,
     // 真正的那一发在 finally 的 settleThreadBrief 里、主回合收工之后才发(06 threadBriefOnce 头注)。
-    const briefFirstTurn = (Number(session.turnSeq) || 0) === 0 && !session.threadBrief;
+    const briefFirstTurn = ((Number(session.turnSeq) || 0) === 0 || session.messages?.length > 0 && session.messages.every(m => m?.meta?.imported)) && !session.threadBrief;   // 导入的线程接着旧号数(02 importedTurns)
     briefSettleCandidate = briefFirstTurn;
     briefSettleProvider = provider;
     await runTurn(String(body.message || ''), false);

@@ -749,7 +749,7 @@
   "navigation.uiMode.simple": "界面：精简",
   "navigation.workbench": "工作台",
   "onboarding.description": "第一步：选一个工作文件夹，然后描述你要做的事。",
-  "onboarding.drop.description": "选一个文件夹作为 AI 的工作区：它在这里面干活，改文件只改这里面的",
+  "onboarding.drop.description": "选一个文件夹作为 AI 的工作区，它在这里面干活。智能自动和全自动下，它也能改别处的文件。",
   "onboarding.drop.title": "把文件夹拖进来，或点击选择",
   "onboarding.engine.advancedClaude": "高级：我有 Agent CLI",
   "onboarding.engine.configureClaude": "配置 Agent CLI →",
@@ -876,7 +876,7 @@
   "onboarding.wizard.validate.urlSpace": "接口地址里不能有空格",
   "onboarding.wizard.workspace.choose": "选择文件夹",
   "onboarding.wizard.workspace.current": "当前：{{path}}",
-  "onboarding.wizard.workspace.hint": "AI 只在这个文件夹里干活，随时可换。",
+  "onboarding.wizard.workspace.hint": "AI 在这个文件夹里干活，随时可换。",
   "onboarding.wizard.workspace.none": "还没有选择文件夹",
   "onboarding.wizard.workspace.homeWarning": "现在的工作文件夹是你整个用户目录：AI 能读、改、在里面跑命令的范围太大了。建议换成一个专用文件夹。",
   "onboarding.wizard.workspace.homeRemoved": "已把整个用户目录（{{path}}）从工作区清单里拿掉。需要的话可以在设置的「工作区权限」里加回来。",
@@ -1366,7 +1366,7 @@
   "settings.workspacePerm.title": "工作区权限",
   "settings.workspacePerm.add": "添加工作区",
   "settings.workspacePerm.allowOutside": "允许工作区外读写",
-  "settings.workspacePerm.hint": "工作区按优先级排序（首项为默认工作区）；每个工作区可单独开关读/写/执行权限。",
+  "settings.workspacePerm.hint": "工作区按优先级排序（首项为默认工作区）；每个工作区可单独开关读/写/执行权限。「写」关着的文件夹，智能自动不会用文件工具去改，桌面控制的也不会；但线程自己就在这个文件夹里工作时仍会改。用「每步都问」或「改文件不问」时，你同意过的改动照样写进去；如果它在另一个「写」开着的文件夹里，或者勾了「允许工作区外读写」，「改文件不问」不问你就会改。全自动、终端命令、其他连接器和 Claude Code 自带的工具不受「写」限制。",
   "settings.workspacePerm.empty": "尚未添加工作区",
   "settings.workspacePerm.read": "读",
   "settings.workspacePerm.write": "写",
@@ -1612,7 +1612,7 @@
   "settings.modelDiscovery": "模型清单发现",
   "settings.monthlyBudget.amount": "每月预算金额",
   "settings.monthlyBudget.amountPlaceholder": "如 200（留空 = 不设）",
-  "settings.monthlyBudget.hint": "设置每月成本上限后，「用量」页签会显示进度；超出时给一条不阻断的软提示。留空 = 不设预算。金额只作估算参照，非实际扣费。",
+  "settings.monthlyBudget.hint": "设置每月成本上限后，「用量」页签会显示进度；超出时给一条不阻断的软提示。只计所选币种的费用，别的币种不换算、不计入。留空 = 不设预算。金额只作估算参照，非实际扣费。",
   "settings.monthlyBudget.title": "月度成本预算（可选）",
   "settings.network": "联网搜索",
   "settings.network.hint": "配置后 AI 可以联网搜索；断网时自动读本地缓存。",
@@ -4103,8 +4103,8 @@
   "tools.verb.web_search": "联网搜索",
   "tools.verb.workbench_self_status": "查看工作台状态",
   "usage.budget": "预算",
-  "usage.budget.over": "本月已用约 {{spent}} / 预算 {{budget}}，超出约 {{over}}（估算）",
-  "usage.budget.progress": "本月预算：约 {{spent}} / {{budget}} · {{percent}}%（估算）",
+  "usage.budget.over": "本月已用（只计这个币种）约 {{spent}} / 预算 {{budget}}，超出约 {{over}}（估算）",
+  "usage.budget.progress": "本月预算（只计这个币种）：约 {{spent}} / {{budget}} · {{percent}}%（估算）",
   "usage.budget.unlimited": "本月已用约 {{spent}}（未设预算上限）",
   "usage.context": "上下文用量",
   "usage.cost.estimate": "成本估算",
@@ -5335,7 +5335,7 @@
   ,"stewardShell.permission.confirm1": "它可以在你不在的时候改文件、跑命令。"
   ,"stewardShell.permission.confirm2": "如意会替你答复它的提问。"
   ,"stewardShell.permission.confirm3": "永久豁免的动作仍会停下来：支付、关机格式化、改系统设置、发邮件，以及拼接、编码出来看不出真实意图的命令，永远等你按；删文件、按名字关程序、装卸软件、推送、对外请求管家可按规则写明理由替你批，读过网页后不替你推送或外发。"
-  ,"stewardShell.permission.confirm4": "每个动作都记账，可以撤销。"
+  ,"stewardShell.permission.confirm4": "每个动作都记账；文件改动一般可以撤销，命令、对外发送和桌面操作撤销不了。"
   ,"stewardShell.permission.confirm5": "停机键一直在，随时能按。"
   ,"stewardShell.permission.confirmCancel": "先不要"
   ,"stewardShell.permission.confirmOk": "就用智能自动"
@@ -5979,7 +5979,7 @@
   ,"settings.catalog.taskPool.auto-capped": "自动批准，有上限"
   ,"settings.catalog.taskPool.off": "不允许加任务"
   ,"settings.catalog.stewardWorkspaceRoot.placeholder": "例如 D:\\Ruyi"
-  ,"settings.catalog.capabilityProbeUrl.placeholder": "留空 = 探测当前服务商地址"
+  ,"settings.catalog.capabilityProbeUrl.placeholder": "留空 = 探测服务商地址、百度和必应"
   ,"settings.catalog.theme": "界面主题"
   ,"settings.catalog.theme.hint": "跟随系统会随 Windows 的深浅色自动切换；顶栏齿轮菜单里也能切。"
   ,"settings.catalog.appendSystemPrompt": "给每条线程的话"
@@ -6043,7 +6043,7 @@
   ,"settings.catalog.searchBackend.fallbackToBuiltin": "搜索服务失败时改用内置搜索"
   ,"settings.catalog.searchBackend.fallbackToBuiltin.hint": "你配的搜索服务出错时，退回公网的内置免费搜索。注意：查询词会发到公网。"
   ,"settings.catalog.capabilityProbeUrl": "联网探测地址"
-  ,"settings.catalog.capabilityProbeUrl.hint": "检测「能不能上网」时访问的地址，适合内网环境改成内网地址。"
+  ,"settings.catalog.capabilityProbeUrl.hint": "检测「能不能上网」时访问的地址。留空时访问当前服务商地址（本机和局域网地址除外）、www.baidu.com 和 cn.bing.com；填了就只访问这一个，内网环境可填内网地址。"
   ,"settings.catalog.includeWorkbenchMcp": "把如意的工具提供给命令行引擎"
   ,"settings.catalog.includeWorkbenchMcp.hint": "Claude Code、Kimi Code 通过 MCP 用上如意的文件、搜索、桌面等工具。关掉后它们只用自己的工具。"
   ,"settings.catalog.enableMcpDropIn": "自动发现放进 mcp 文件夹的连接器"

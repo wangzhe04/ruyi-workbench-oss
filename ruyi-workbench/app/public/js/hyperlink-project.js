@@ -47,6 +47,7 @@ export function mountProject(frame,{run,history=false}={}) {
   const home=createHome({module:()=>view==='library'?shelf:view==='history'?recorded:'motion',refresh:()=>{ shelf='motion'; filters={}; shell.pinned=null; return showTab('library'); },
     moved:()=>{ totals.clear(); learned=null; }});
   body.append(toolbar,home.bar,stage);
+  stage.addEventListener('input',()=>{ if (view==='brief') frame.unsaved=true; });
   const lifetime=new AbortController();
   const context=()=>JSON.stringify([thread.stamp?.(),state.config?.privacyModeV1,state.config?.privacyPolicyRecoveryRequiredV1,
     state.config?.workDataEncryptionV1,state.config?.toolbox?.autoDiscover]);
@@ -111,7 +112,8 @@ export function mountProject(frame,{run,history=false}={}) {
     shelf='motion'; linkedSha=sha; linkedRange=range; view='library'; offset=0; filterRun=refRun(ref); activeRef=ref; linked=ref;
     return refresh();
   }
-  function openFile(id,ref,job) { shelf=id; view='library'; offset=0; filterRun=Object.hasOwn(rich,id)?job:''; activeRef=ref; linked=''; filters={}; return refresh(); }
+  // Only the files of its job: the shelf opens on the newest 20 of all, and the wanted one may be older.
+  function openFile(id,ref,job) { shelf=id; view='library'; offset=0; filterRun=job || ''; activeRef=ref; linked=''; filters={}; return refresh(); }
   function openRun(id) { shelf='motion'; view='library'; offset=0; filterRun=id; activeRef=''; return refresh(); }
   function record(id) { view='history'; offset=0; filterRun=''; focusRun=id; return refresh(); }
   function openPlans(id) { return showTab('plans',id); }
@@ -382,7 +384,7 @@ export function mountProject(frame,{run,history=false}={}) {
       linked='';
       const choose=ref=>{
         if (!current() || signal.aborted) return;
-        if (!entries.has(ref)) { if (motion) openClip(ref); return; }
+        if (!entries.has(ref)) { if (motion) openClip(ref); else openFile(id,ref,refRun(ref)); return; }
         entries.get(ref).click();
         pane.querySelector('[data-download]:enabled, [data-copy=ref]')?.focus({preventScroll:true});
       };

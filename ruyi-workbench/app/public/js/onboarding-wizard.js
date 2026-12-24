@@ -399,7 +399,7 @@ export function createOnboardingWizardDomain({
 
   /* ---------------- the wizard ---------------- */
   function openOnboardingWizard(options = {}) {
-    if (openBackdrop) return openBackdrop; // never stack two wizards
+    if (openBackdrop) { openBackdrop.classList.remove('hidden'); return openBackdrop; } // never stack two wizards; one that waits behind the settings comes back
     const config = asObject(state.config);
     const wiz = {
       step: 0,
@@ -654,7 +654,18 @@ export function createOnboardingWizardDomain({
       details.append(el('p', 'muted', t('onboarding.wizard.engine.cli.hint')));
       const cliBtn = el('button', 'file-label', t('onboarding.wizard.engine.cli.action'));
       cliBtn.type = 'button';
-      cliBtn.onclick = () => { openSettings('claude'); };
+      // The settings are a fixed part of the page and lie under the guide. So the guide steps aside, and is there again when they close.
+      cliBtn.onclick = () => {
+        openSettings('claude');
+        const settings = doc && doc.getElementById('settingsModal');
+        if (!settings) return;
+        frame.backdrop.classList.add('hidden');
+        settings.addEventListener('ruyi:modalclosed', () => {
+          if (openBackdrop !== frame.backdrop) return;
+          frame.backdrop.classList.remove('hidden');
+          render();
+        }, { once: true });
+      };
       details.append(cliBtn);
       details.open = wiz.engineChoice === 'cli';
       wrap.append(details);
@@ -752,13 +763,15 @@ export function createOnboardingWizardDomain({
     function buildModelControl() {
       if (wiz.models.length) {
         const select = el('select', 'onboard-wiz-model');
-        for (const model of wiz.models) {
+        if (!wiz.model) wiz.model = wiz.models[0].id;
+        // A name that was typed stays the choice, also when the service does not list it: this is the one that was tested.
+        const listed = wiz.models.some(m => m.id === wiz.model);
+        for (const model of listed ? wiz.models : [{ id: wiz.model }, ...wiz.models]) {
           const option = el('option', '', model.label || model.id);
           option.value = model.id;
           select.appendChild(option);
         }
-        if (wiz.models.some(m => m.id === wiz.model)) select.value = wiz.model;
-        else { wiz.model = wiz.models[0].id; select.value = wiz.model; }
+        select.value = wiz.model;
         select.onchange = () => { wiz.model = select.value; };
         return select;
       }

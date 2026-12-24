@@ -60,7 +60,7 @@ const TurnEnd = (() => {
     if (news.length) summary.news = news;
     if (typeof DeliveryHooks.capture === 'function') await DeliveryHooks.capture(session, summary, { startedAt: turn.startedAt, finalText: text }).catch(() => {});
     if (turn.recovered && ok) { delete session.agentRecoverySummary; delete session.agentRecoverySource; }
-    wordsWereRead(turn.heard || []);
+    wordsWereRead(turn.heard || [], session.turnSeq);
     // Nothing of an ended turn may be stored as still running.
     turn.segments.finalizeAll(stopped ? '回合被停止,进行中的工具已中断' : '回合结束,进行中的工具未完成');
     session.messages.push({

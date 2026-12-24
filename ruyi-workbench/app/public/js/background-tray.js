@@ -215,6 +215,8 @@ export function createBackgroundTray({
       const res = await api(`/api/sessions/${encodeURIComponent(sessionId)}/background/output?shellId=${encodeURIComponent(shellId)}`);
       const text = String((res && res.output) || '').replace(/\r\n/g, '\n');
       const lines = text.split('\n').slice(-40).join('\n').trim();   // CLIXML 噪声服务端已剥(11 shellStripClixml)
+      const marked = doc().getSelection?.();   // 有人正在这框里选字：换掉文字会冲掉选区，这一轮不换
+      if (marked && !marked.isCollapsed && pre.contains(marked.anchorNode)) return;
       const atBottom = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 4;
       pre.textContent = lines || t('bgTray.output.empty');
       if (atBottom) pre.scrollTop = pre.scrollHeight;

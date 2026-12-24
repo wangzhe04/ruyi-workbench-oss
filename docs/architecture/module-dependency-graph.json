@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 194,
-    "providedSymbols": 5730,
-    "requiredSymbols": 5518,
+    "providedSymbols": 5741,
+    "requiredSymbols": 5524,
     "edges": 1237,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -2128,6 +2128,7 @@
         "JOURNAL_REVERT_LOG_MAX",
         "JOURNAL_REVERT_PATHS_MAX",
         "JOURNAL_SWEEP_BACKOFF_MS",
+        "LOOKING_TOOLS",
         "MISSIONS_DIR_NAME",
         "MISSION_CHANGE_TYPES",
         "MISSION_CONTAINER_LIMITS",
@@ -2245,6 +2246,7 @@
         "foldTurnSummaries",
         "followupAcceptanceCriterion",
         "healStalePendingSegments",
+        "importedTurns",
         "inAgentWorkspace",
         "inflightSessionIndex",
         "interventionAppendCounts",
@@ -2573,6 +2575,7 @@
         "turnFileLedgers",
         "turnFilePauses",
         "turnJournalEntries",
+        "turnOnlyLooked",
         "turnSummaryWork",
         "turnSummaryWorks",
         "updateSessionMeta",
@@ -2586,6 +2589,8 @@
         "withMissionContainerLock",
         "withSessionIndexLock",
         "withSessionMutateLock",
+        "wordsWereNotRead",
+        "wordsWereRead",
         "workDataKeys",
         "workspaceAttributionOwners",
         "workspaceBaselineBudgetMs",
@@ -3320,6 +3325,7 @@
         "AUTOEXEC_DENYLIST",
         "BRIDGED_READ_PATH_ARGS",
         "BRIDGED_SCRIPT_TOOLS",
+        "BRIDGED_STEP_LIST_ARGS",
         "BRIDGED_WRITE_AUDIT_EXEMPT",
         "BRIDGED_WRITE_NAME_PATTERN",
         "CODE_EDITOR_ASSOCIATION_EXTS",
@@ -3360,8 +3366,10 @@
         "_homeRealCache",
         "assertFileAccessCeiling",
         "auditBridgedWriteCoverage",
+        "bridgedCallWriteTargets",
         "bridgedOfficeScriptGate",
         "bridgedReadPathGate",
+        "bridgedWriteSwitchGate",
         "buildAttachmentPrompt",
         "buildBrowserOpenSpawn",
         "buildCodeEditorSpawn",
@@ -3436,6 +3444,8 @@
         "statTimed",
         "stewardAssignmentReceipt",
         "stripWin32VerbatimPrefix",
+        "switchedOffWriteError",
+        "switchedOffWriteFolder",
         "uncHostAndPath",
         "uncIsLocalHost",
         "userHomePersistenceHit",
@@ -3445,7 +3455,8 @@
         "windowsRegistryString",
         "withFileAccessCeiling",
         "workspaceChangeDisplayPath",
-        "workspaceWriteRoots"
+        "workspaceWriteRoots",
+        "writeSwitchMode"
       ],
       "requires": [
         {
@@ -3603,6 +3614,13 @@
           ]
         },
         {
+          "provider": "01e-permission-modes.js",
+          "symbol": "resolvePermissionMode",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "02-session-store.js",
           "symbol": "BRIDGED_WRITE_PATH_ARGS",
           "kinds": [
@@ -3705,6 +3723,13 @@
           "symbol": "unprefixedBridgedName",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "activeChildren",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -7186,6 +7211,13 @@
           ]
         },
         {
+          "provider": "02-session-store.js",
+          "symbol": "wordsWereNotRead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "02c-turn-segments.js",
           "symbol": "createTurnSegmentBuilder",
           "kinds": [
@@ -7588,6 +7620,13 @@
         {
           "provider": "05b-kimi-bridge.js",
           "symbol": "syncKimiTurnPreferences",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "05b-kimi-bridge.js",
+          "symbol": "tellWords",
           "kinds": [
             "call"
           ]
@@ -8004,10 +8043,10 @@
         "stopKimiServer",
         "syncKimiSessionUsage",
         "syncKimiTurnPreferences",
+        "tellWords",
         "trimKimiAcpTerminalOutput",
         "unheardWords",
-        "watchKimiWire",
-        "wordsWereRead"
+        "watchKimiWire"
       ],
       "requires": [
         {
@@ -8287,6 +8326,21 @@
         {
           "provider": "02-session-store.js",
           "symbol": "watchTurnFiles",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "wordsWereNotRead",
+          "kinds": [
+            "call",
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "wordsWereRead",
           "kinds": [
             "call"
           ]
@@ -18905,6 +18959,13 @@
           ]
         },
         {
+          "provider": "02-session-store.js",
+          "symbol": "wordsWereRead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "04-permission-runtime.js",
           "symbol": "logEvent",
           "kinds": [
@@ -18923,13 +18984,6 @@
           "symbol": "turnOutcomePending",
           "kinds": [
             "read"
-          ]
-        },
-        {
-          "provider": "05b-kimi-bridge.js",
-          "symbol": "wordsWereRead",
-          "kinds": [
-            "call"
           ]
         },
         {
@@ -47347,6 +47401,14 @@
     },
     {
       "from": "03-bridge-guard.js",
+      "to": "01e-permission-modes.js",
+      "symbols": [
+        "resolvePermissionMode"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "03-bridge-guard.js",
       "to": "02-session-store.js",
       "symbols": [
         "BRIDGED_WRITE_PATH_ARGS",
@@ -47378,6 +47440,7 @@
       "from": "03-bridge-guard.js",
       "to": "04-permission-runtime.js",
       "symbols": [
+        "activeChildren",
         "bundledComponentsDir",
         "logEvent",
         "mcpDropInDirs",
@@ -48730,7 +48793,8 @@
       "symbols": [
         "captureWorkspaceTurnBaseline",
         "saveSession",
-        "watchTurnFiles"
+        "watchTurnFiles",
+        "wordsWereNotRead"
       ],
       "direction": "backward"
     },
@@ -48859,6 +48923,7 @@
         "runKimiCompact",
         "syncKimiSessionUsage",
         "syncKimiTurnPreferences",
+        "tellWords",
         "unheardWords",
         "watchKimiWire"
       ],
@@ -49021,7 +49086,9 @@
         "mutateSession",
         "normalizeTodoItems",
         "saveSession",
-        "watchTurnFiles"
+        "watchTurnFiles",
+        "wordsWereNotRead",
+        "wordsWereRead"
       ],
       "direction": "backward"
     },
@@ -51808,7 +51875,8 @@
         "sessionTodosSignature",
         "turnEffectsApplied",
         "turnJournalEntries",
-        "updateSessionMeta"
+        "updateSessionMeta",
+        "wordsWereRead"
       ],
       "direction": "backward"
     },
@@ -51819,14 +51887,6 @@
         "logEvent",
         "redact",
         "turnOutcomePending"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "10b-turn-end.js",
-      "to": "05b-kimi-bridge.js",
-      "symbols": [
-        "wordsWereRead"
       ],
       "direction": "backward"
     },

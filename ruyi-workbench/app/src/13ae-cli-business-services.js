@@ -305,6 +305,10 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
       // No live UI stream to ask — fail closed.
       return (json({ behavior: 'deny', message: 'no active UI to prompt', requestId }));
     }
+    // Allowing hands this input back to be run. Without it there is nothing to show and nothing to hand back.
+    if (!body.input || typeof body.input !== 'object' || Array.isArray(body.input)) {
+      return (json({ behavior: 'deny', message: 'the input of this tool call did not arrive, so it was not allowed; make the call again', requestId }));
+    }
     // 审计 A② 后续(CLI 直挂面):toolLoadingMode:'full' 时桥接服务器(ACC 等)直接写进 --mcp-config,由 CLI 自己调,
     // 不经工作台的三个分发点 —— 唯一还能插手的地方就是这里:CLI 为 mcp__<server>__<tool> 来问权限时,按与分发点
     // 同一个 bridgedReadPathGate 判读路径,越界 / 内部数据 / 相对路径直接拒(不弹窗、不走授权书、不走 auto 短路)。

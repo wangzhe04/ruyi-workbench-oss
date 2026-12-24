@@ -1094,7 +1094,7 @@
               <div class="workspace-perm-actions">
                 <label class="check"><input type="checkbox" id="cfgAllowOutsideWorkspace" /> <span data-i18n="settings.workspacePerm.allowOutside">允许工作区外读写</span></label>
               </div>
-              <p class="field-help muted" data-i18n="settings.workspacePerm.hint">工作区按优先级排序（首项为默认工作区）；每个工作区可单独开关读/写/执行权限。</p>
+              <p class="field-help muted" data-i18n="settings.workspacePerm.hint">工作区按优先级排序（首项为默认工作区）；每个工作区可单独开关读/写/执行权限。「写」关着的文件夹，智能自动不会用文件工具去改，桌面控制的也不会；但线程自己就在这个文件夹里工作时仍会改。用「每步都问」或「改文件不问」时，你同意过的改动照样写进去；如果它在另一个「写」开着的文件夹里，或者勾了「允许工作区外读写」，「改文件不问」不问你就会改。全自动、终端命令、其他连接器和 Claude Code 自带的工具不受「写」限制。</p>
             </div>
             </details>
             <details class="settings-fold" id="settingsFoldReminders" open>

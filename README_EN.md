@@ -4,8 +4,6 @@
 
 <img src="docs/branding/ruyi-mark.svg" alt="Ruyi" width="72" align="right" />
 
-[简体中文](README_EN.md) · **English**
-
 > **Turn "chatting with a model" into "having the model get the job done" — on your own Windows PC, with offline use through a local or intranet model.**
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](./LICENSE)
@@ -89,7 +87,7 @@ Most AI tools fall into one of three camps: cloud chat apps (they can only talk)
 |---|---|
 | **One file, zero dependencies** | The backend runtime is a single `app/server.js` (concatenated from the ordered modules in `app/src/`, byte-reproducible) with **zero npm runtime dependencies** — Node built-ins only. The frontend uses framework-free ES modules with no build step. |
 | **128 native tools · 108 ACC tools** | Files, terminal, search, Git, web, Office hand-off, cross-thread history, sub-agent orchestration and steward tools; the optional ACC desktop-control component adds 108 more (screenshot, OCR, UIA, keyboard and mouse, windows, browser, Office, PDF). |
-| **8 templates · 10 roles · tested** | 8 built-in multi-agent workflows and 10 node roles. The repository contains **736 e2e cases** (729 listed in the default regression and 7 opt-in live probes that need a real API or desktop), plus 688 unit suites and 25 ACC smoke groups. Windows CI runs the offline regression, unit tests and the ACC subset that does not require a real desktop. |
+| **8 templates · 10 roles · tested** | 8 built-in multi-agent workflows and 10 node roles. The repository contains **736 e2e cases** (729 listed in the default regression and 7 opt-in live probes that need a real API or desktop), plus 698 unit suites and 25 ACC smoke groups. Windows CI runs the offline regression, unit tests and the ACC subset that does not require a real desktop. |
 
 > Formerly **Win Claude Workbench**, renamed **Ruyi** at v0.8 — partly for trademark caution, partly because an old system prompt made provider models introduce themselves as "Claude". *Ruyi* (如意) means "as you wish"; the mark is a blue-and-white *ruyi* cloud motif.
 
@@ -122,13 +120,15 @@ One workbench, two views, switched with a segmented button in the top bar; the t
 - The left pane groups threads by state (waiting on you / running / wrapped up today …) and the top bar counts how many are running and how many are waiting on you. The right pane shows the selected thread: what it is waiting for, Allow / Deny buttons, its permission / model / engine, and a box to talk to that thread directly without going through the steward.
 - The steward speaks up only when it should: trouble in another thread shows a "quiet card" that does not steal focus, question pop-ups never interrupt you while you are typing, and every pending decision gathers in the "Waiting for you" tray.
 - "Up next" at the bottom of the right pane lists the scheduled tasks about to fire.
+- When it hands over a task or looks something up, the steward matches skills and MCP connectors to the task by itself. It picks and turns on the skills it needs without asking you to confirm. Resources that you name become requirements of the first instruction and are checked against records of the skill text being read and of successful MCP tool calls. If a required one is missing you are told; if its use cannot be confirmed, the task is marked as not completed.
+- You can name skills and connectors when you hand over a task, for example "First see which document skills and MCP connectors this project has, open a new thread for the weekly report, turn on the document skill, and use only the knowledge base that I set up." The steward looks for the skills in the target workspace and turns them on. If you name no MCP connector the default setting applies, and you can also say "this thread uses no MCP". The choice affects only the bridged tools of model-provider turns in this thread; permissions and always-on skills stay as they are.
 
 **The workbench view** is the three-pane layout where every step is visible:
 
 | Area | What is there |
 |---|---|
 | Left pane | Thread list (search, pin, rename, grouping), "Start a task", and entries for scheduled tasks, action log, what it remembers about you, and health · usage |
-| Thread header | Thread name, workspace folder, state, "hand to the steward", and this thread's own **permission / model / engine** (affecting only this thread), plus the context meter |
+| Thread header | Thread name, workspace folder, state, "Let the steward watch", and this thread's own **permission / model / engine** (affecting only this thread), plus the context meter |
 | Middle | Conversation and Crew (the live multi-agent canvas); under each answer: the turn record (tool calls), the turn's file changes (undoable) and the turn's usage |
 | Composer | Agent-team toggle, skills, attachments, voice; while a turn runs you can steer it or stop it |
 | Right pane, seven tabs | Files (workspace tree, safe preview on click) · Artifacts · Changes (reversible file changes) · Memory · Workflows · Usage · Activity (the audit timeline) |
@@ -151,7 +151,7 @@ Letting the AI act only works if you can undo what it did:
 | **Smart auto** (default for new installs) | The AI judges risk: low-risk actions run, high-risk ones still ask | Everyday work the steward looks after (switching to it asks for confirmation; upgraded installs keep their previous level) |
 | **Fully automatic** | Never asks (shown with a warning style) | Only when you fully understand the task and it is safe (switching asks for confirmation) |
 
-- **Three tool tiers**: read / edit / exec. Exec-tier actions can **never be allowed persistently**; read and edit tiers can be set to "Auto-allow this tool for this thread".
+- **Three tool tiers**: read / edit / exec. Exec-tier actions can **never be allowed persistently**; read and edit tiers can be set to "Do not ask again for this in this thread".
 - **Permission of a single thread**: threads the steward opens get their own default level. The steward may tighten a thread by itself. It loosens one when you clearly ask for it in the chat; switching to Fully automatic takes your own click.
 - **File checkpoints**: before any write, edit, delete, move, copy, unzip or download, the "before" state goes into a checkpoint journal. Undo one change or roll back a whole turn; code tasks also take a workspace baseline at the start of a turn, so changes that bypass the file tools (a script writing files, say) are caught too. Anything that cannot be undone automatically (commands, very large files) says so on the approval dialog.
 - **Conversation rewind**: rewind a thread to any earlier turn and optionally roll back the file changes made after it — conversation and files go back together, not just the chat history.
@@ -175,11 +175,11 @@ Letting the AI act only works if you can undo what it did:
 | **Scheduled tasks** | Once / daily / weekly / monthly / cron; remind only or run a turn; honest handling of missed runs | [§5](#5-scheduled-tasks) |
 | **Desktop and Office** | Optional ACC v1.9.1: 108 tools, OCR + UIA text grounding so text-only models can drive the desktop; Word / Excel / PowerPoint / PDF | [§6](#6-desktop-and-office-acc-optional) |
 | **Voice input** | Text appears as you speak and each sentence is corrected when you pause; local components or cloud models | [§7](#7-voice-input) |
-| **Skills / memory / Playbooks** | 20 built-in skills in a four-source library; draft-then-confirm workbench memory, with at most one clearly relevant memory added automatically to a message; 16 built-in Playbooks | [§8](#8-skills-memory-and-playbooks) |
+| **Skills / memory / Playbooks** | 20 built-in skills in a four-source library; draft-then-confirm workbench memory, with core memories and memories that share words with your message added to it, and at most one more found by meaning; 16 built-in Playbooks | [§8](#8-skills-memory-and-playbooks) |
 | **Migration center** | Imports global instructions, MCP servers and plugin skills from Claude Code, Codex and Kimi; migrates older Ruyi installs | [§9](#9-migration-center) |
 | **HyperLink** | Links long tasks, source material and checkable results; can connect local motion and speech components (installed separately); motion plans are checked before generation, with multi-clip motion, dialogue and music beats, a 3D view of the result, and read-back into Godot and Unreal | [§14](#14-extensions-mcp-connectors-and-ruyi-toolbox) |
 | **Privacy protection** | Optional, off by default: recognized sensitive text becomes placeholders before sending and is restored locally; raw audio and video are not sent in privacy mode | [Security and privacy](#security-privacy-and-clean-room) |
-| **Web search** | Zero-config built-in search plus six optional backends; fetching with SSRF defenses and an offline cache | [§10](#10-web-search) |
+| **Web search** | Zero-config built-in search plus seven optional backends; fetching with SSRF defenses and an offline cache | [§10](#10-web-search) |
 | **Usage and cost** | Per-currency, per-call accounting, honest estimates, every path metered, monthly budget alerts | [§11](#11-usage-and-cost) |
 | **Long sessions** | Tiered compaction, observation shrinking with on-demand recall, session notes, a context meter | [§12](#12-long-sessions-and-context) |
 | **Interface and language** | Chinese / English / follow system, dark / light / follow system, expert and simple modes, Mermaid diagrams, command palette | [§13](#13-interface-language-and-keyboard) |
@@ -266,7 +266,7 @@ Say "do a deep-dive on …" and Ruyi dispatches a team of specialised sub-agents
 
 **Sub-agents, new mode**: a sub-agent's tool calls and compaction stay on its own card; the main conversation receives a compact delivery envelope (conclusion, output files, usage), and the model fetches full output with `agent_result` when it needs it. Agents can run in the background while you keep talking; each result is delivered exactly once, and the background strip above the composer lets you watch and stop them.
 
-**Background tasks wake the main conversation when they finish**: when the model starts background agents with `background:true`, or sends a command to the background when you say "run it in the background", its turn ends right away. When the task finishes, the workbench starts a new turn and hands the result to the model, so it does not have to wait for your next message. Each delivered result wakes the conversation once; wake-ups caused only by background commands happen at most 5 times in a row and the last one says so, and your next message (or a turn the steward or a scheduled task starts) resets the count; the steward conversation is never woken; tasks that were stopped, cancelled or interrupted by a restart do not wake it; runs you start from the "Agent workflow" panel do not wake it, and their results still arrive with your next message; after you press Stop or rewind the conversation it is not woken either (results wait for your next message, and background agents the model started in a rewound turn are stopped); while a manual compaction is running the wake-up waits and is retried once it finishes. The switch is **Settings → Usage & limits → Concurrency → "Wake the conversation when background tasks finish"** (on by default); with it off, results are delivered with your next message as before.
+**Background tasks wake the main conversation when they finish**: when the model starts background agents with `background:true`, or sends a command to the background when you say "run it in the background", its turn ends right away. When the task finishes, the workbench starts a new turn and hands the result to the model, so it does not have to wait for your next message. Each delivered result wakes the conversation once; wake-ups caused only by background commands or component jobs happen at most 5 times in a row and the last one says so, and your next message (or a turn the steward or a scheduled task starts) resets the count; the steward conversation is never woken; tasks that were stopped, cancelled or interrupted by a restart do not wake it; runs you start from the "Agent workflow" panel do not wake it, and their results still arrive with your next message; after you press Stop or rewind the conversation it is not woken either (results wait for your next message, and background agents the model started in a rewound turn are stopped); while a manual compaction is running the wake-up waits and is retried once it finishes. The switch is **Settings → Usage & limits → Concurrency → "Wake the conversation when background tasks finish"** (on by default); with it off, results are delivered with your next message as before.
 
 **Permission pre-check for sub-agents**: a task that needs to write files but was given no write permission is flagged before it starts; a sub-agent set to read-only on purpose still runs. A sub-agent that uses up its rounds says what is unfinished. A sub-agent that was refused one tool but still delivered its files counts as finished, and the result names the tool that did not run. When another thread that a thread has read gets new content, the thread is told to read it again.
 
@@ -345,8 +345,8 @@ Select **Responses API** and `gpt-6.3-astra` in provider settings. Attach a reco
 ### 8. Skills, memory and Playbooks
 
 - **Skill library**: four sources — 20 built-in skills (code review, document processing, spreadsheet analysis, structured writing, research and synthesis, Office automation, Windows desktop control, API debugging, security hardening, offline packaging, local CI checks, project-memory management and more), a user library (`skills/` in the data directory), a project library (`.ruyi/skills/`), and skills read from Claude Code / Codex / Kimi plugins. Enable a skill for the current thread or keep it resident globally (up to 8 each); the system prompt carries only a compact index and full text loads on demand — **both engines share the same skills**. Built-in commands insert the same editable task template under both engines (in Claude Code they exist only as `/offline-toolkit:name`, once the plugin is installed). The library's search box also takes a plain sentence ("anything that tidies meeting notes?").
-- **Workbench memory**: personal experience, project conventions and lessons across threads, stored only after **the AI drafts and you confirm** — it never writes behind your back. Memory is grouped by project, fenced when injected and limited to the current project by default. A new memory is not added to core memory unless you turn on "Add to core" on its card. It complements the `CLAUDE.md` that travels with a code repository.
-- **Automatic memory**: when you send a message, at most one clearly relevant memory is added. If it is unclear which memory is more relevant, none is added, and old memories that a newer version replaced are never added. The choice uses the local semantic model in the package and needs no internet; if the model is unavailable it falls back to keyword search. Memory suggestions you have not confirmed stay for the next card. A lasting preference such as "always do it this way" is saved as global unless you say it applies only to this project. Across languages (a Chinese question with an English memory, or the reverse) it is more likely to add nothing, so you may need to pick the memory yourself.
+- **Workbench memory**: personal experience, project conventions and lessons across threads, stored only after **the AI drafts and you confirm** — it never writes behind your back. Memory is grouped by project, fenced when injected and limited to the current project by default. A new memory is not added to core memory unless you switch the button on its card from "Not added to core" to "Will join core". It complements the `CLAUDE.md` that travels with a code repository.
+- **Automatic memory**: when you send a message, memories that share words with it go along (64 at most by default, see "Relevant memories per turn" in Settings; a character budget also limits them), plus the core memories; project conventions and preferences may fill free places even without a shared word. The local semantic model in the package adds at most one more, found by meaning: none if it is unclear which is more relevant, and never an old memory that a newer version replaced. This needs no internet; if the model is unavailable only keyword search is used. Memory suggestions you have not confirmed stay for the next card. A lasting preference such as "always do it this way" is saved as global unless you say it applies only to this project. Across languages (a Chinese question with an English memory, or the reverse) it is more likely to add nothing, so you may need to pick the memory yourself.
 - **Session search**: search old conversations in Chinese and English. The index is built in the background when the app is idle, and an old index whose content has not changed keeps working after an upgrade. It can still miss the right passage, or rank a similar topic without an answer first. For anything important, search again with the exact words.
 - **Playbooks (one-click tasks)**: save a task that went well as a Playbook — the AI drafts the steps and parameters, you confirm, and it becomes one click next time. 16 built in: archive files by content, batch rename, clean a CSV, clean up Downloads, compare two documents, open an app and operate it, build a folder inventory, tidy meeting minutes, merge Excel workbooks, OCR a scan, summarise PDFs, outline a presentation, summarise a folder on a schedule, translate a document, fill in a web form, draft a weekly report. Built-in templates are labelled by service type (research and comparison / material gathering / writing / code tasks / scheduled digests / change watching).
 
@@ -358,7 +358,7 @@ Select **Responses API** and `gpt-6.3-astra` in provider settings. Attach a reco
 
 ### 10. Web search
 
-- `web_search`: zero-config built-in search, or SearXNG / Bing / Brave / Tavily / Bocha / a custom backend, or off. DeepSeek's Responses protocol can run searches server-side, saving a local round-trip.
+- `web_search`: zero-config built-in search, or SearXNG / Bing / Brave / Tavily / Bocha / DeepSeek / a custom backend (with DeepSeek, web pages are read through it too), or off. DeepSeek's Responses protocol can run searches server-side, saving a local round-trip.
 - `web_fetch`: extracts the main text (with redirect, timeout and size limits) and refuses private and loopback addresses; when offline or refused it falls back to the local cache, and the tool card shows "cached · fetched N days ago".
 - Sub-agents and workflow nodes can use the web too (Researcher does by default); on restricted intranets they fall back to local material.
 
@@ -441,7 +441,7 @@ Cost includes auxiliary calls and cached input, uncached input and output at req
 
 | | Cloud chat apps | Coding CLI agents | Cloud automation agents | **Ruyi** |
 |---|---|---|---|---|
-| Where it runs | Vendor servers | Local terminal | Vendor sandbox | **Your machine; data stays home** |
+| Where it runs | Vendor servers | Local terminal | Vendor sandbox | **Your machine; data stays home except what you send to your model provider and online tools** |
 | Offline / intranet deployment | ✗ | Partly (model still online) | ✗ | **✓ endpoints can point at internal models** |
 | Drives the local desktop and Office | Hardly | Weak | In a cloud VM | **✓ even with text-only models (OCR + UIA text grounding)** |
 | Can you undo its mistakes? | No such concept | Via git | Hard | **✓ file checkpoints + conversation rewind, stated on the approval dialog** |
@@ -500,9 +500,9 @@ node .\app\server.js serve --open        # binds 127.0.0.1 (`--host` with a non-
 | `node .\app\server.js doctor` | Health check: engines, dependencies, ports, data directory (the same report as Settings · System · Health) |
 | `node .\app\server.js doctor --recover-work-data-source` | Explicit source check after a crash: verify the complete source is readable, retire its owned claim without a completion result, and retain the original diagnostic; the maintenance outcome remains unknown and no operation is replayed |
 | `node .\app\server.js doctor --recover-work-data-intent` | Explicitly revalidate an existing durable completion result: retire only its exact matching complete enable/disable intent and owned claim after checking the full current source; never replay migration or manufacture a missing result |
-| `node .\app\server.js mcp-config` | Print a workbench MCP configuration ready for `.mcp.json` |
-| `node .\app\server.js install` | Register the workbench MCP with the local Claude Code |
-| `node .\app\server.js mcp` | Run as a stdio MCP server |
+| `node .\app\server.js mcp-config` | Write the MCP configuration file for the command line engines that Ruyi itself starts, and print its path (a separate program cannot use it) |
+| `node .\app\server.js install` | Register the workbench MCP with the local Claude Code (it works only in turns that Ruyi starts) and sync settings, roles and connectors |
+| `node .\app\server.js mcp` | Run as a stdio MCP server (for turns that Ruyi starts; a separate program needs its own connection from Settings → Integrations and MCP) |
 
 Set `RUYI_HOME` to the original data root and close its old instance before running the source recovery check. Both recorded processes must have exited, no pending intent/stage may exist, and two complete snapshots must verify under one exclusive owner. Missing keys, invalid data or uncertainty preserve the claim. This command does not repair an unknown restore target or declare the interrupted operation successful. Success reports `sourceReadable: true` and `maintenanceOutcome: "unknown"`; normal startup can then use that source. The local TEMP diagnostic contains paths and control identities.
 
@@ -634,23 +634,23 @@ Architecture and engineering: [Architecture](ruyi-workbench/docs/ARCHITECTURE_EN
 
 | Topic | English | 中文 |
 |---|---|---|
-| Everyday use | [User Guide](ruyi-workbench/docs/manuals/USER-GUIDE_EN.md) | [用户手册](ruyi-workbench/docs/manuals/USER-GUIDE_EN.md) |
-| Deployment, engines, security and regression | [Administrator Guide](ruyi-workbench/docs/manuals/ADMIN-GUIDE_EN.md) | [管理员手册](ruyi-workbench/docs/manuals/ADMIN-GUIDE_EN.md) |
-| Offline package | [Offline Deployment](ruyi-workbench/docs/OFFLINE_DEPLOYMENT_EN.md) | [离线部署说明](ruyi-workbench/docs/OFFLINE_DEPLOYMENT_EN.md) |
-| Runtime architecture | [Architecture](ruyi-workbench/docs/ARCHITECTURE_EN.md) | [架构说明](ruyi-workbench/docs/ARCHITECTURE_EN.md) |
+| Everyday use | [User Guide](ruyi-workbench/docs/manuals/USER-GUIDE_EN.md) | [用户手册](ruyi-workbench/docs/manuals/USER-GUIDE_CN.md) |
+| Deployment, engines, security and regression | [Administrator Guide](ruyi-workbench/docs/manuals/ADMIN-GUIDE_EN.md) | [管理员手册](ruyi-workbench/docs/manuals/ADMIN-GUIDE_CN.md) |
+| Offline package | [Offline Deployment](ruyi-workbench/docs/OFFLINE_DEPLOYMENT_EN.md) | [离线部署说明](ruyi-workbench/docs/OFFLINE_DEPLOYMENT_CN.md) |
+| Runtime architecture | [Architecture](ruyi-workbench/docs/ARCHITECTURE_EN.md) | [架构说明](ruyi-workbench/docs/ARCHITECTURE_CN.md) |
 | Tool loading design | [Loading tools on demand](ruyi-workbench/docs/TOOL-LOADING_EN.md) | [工具按需装载](ruyi-workbench/docs/TOOL-LOADING_CN.md) |
 | Built-in skills and quick tasks | — | [技能与一键任务目录](ruyi-workbench/docs/SKILLS-CATALOG_CN.md) |
-| MCP connectors | [MCP Connectors](mcp/README_EN.md) | [MCP 连接器](mcp/README_EN.md) |
-| Clean-room rationale | [Source Review](docs/archive/SOURCE_REVIEW_EN.md) | [源码审阅结论](docs/archive/SOURCE_REVIEW_EN.md) |
-| UI localization contract | [Localization Guide](docs/i18n/README_EN.md) | [多语言兼容方案](docs/i18n/README_EN.md) |
+| MCP connectors | [MCP Connectors](mcp/README_EN.md) | [MCP 连接器](mcp/README.md) |
+| Clean-room rationale | [Source Review](docs/archive/SOURCE_REVIEW_EN.md) | [源码审阅结论](docs/archive/SOURCE_REVIEW_CN.md) |
+| UI localization contract | [Localization Guide](docs/i18n/README_EN.md) | [多语言兼容方案](docs/i18n/README.md) |
 | Release lines and roadmap | [Optimization roadmap](docs/OPTIMIZATION-ROADMAP.md) | [优化路线图](docs/OPTIMIZATION-ROADMAP.md) |
 | 3.1 completion and privacy roadmap (preview) | [Current scope and release gates (Chinese)](docs/optimization-plan/86-3.1-completion-and-privacy-roadmap.md) | [当前范围与发布门](docs/optimization-plan/86-3.1-completion-and-privacy-roadmap.md) |
 | 3.2 release notes | [3.2.0 release notes](docs/release-notes/v3.2.0_EN.md) | [3.2.0 发行说明](docs/release-notes/v3.2.0.md) |
 | 3.1 release notes | [3.1.0 release notes](docs/release-notes/v3.1.0_EN.md) | [3.1.0 发行说明](docs/release-notes/v3.1.0.md) |
-| Ruyi HyperLink | [Integration](docs/architecture/ruyi-hyperlink_EN.md) · [Motion project panel](docs/architecture/ruyi-hyperlink-project_EN.md) · [Motion workflow](docs/architecture/ruyi-hyperlink-motion-workflow_EN.md) · [Video input](docs/architecture/ruyi-hyperlink-video_EN.md) | [接入说明](docs/architecture/ruyi-hyperlink_EN.md) · [动作项目面板指南](docs/architecture/ruyi-hyperlink-project_EN.md) |
-| Reference video, voiceover and sound effects | [Reference media for modeling and animation](docs/media-reference_EN.md) | [在如意里用视频做建模和动画参考](docs/media-reference_EN.md) |
+| Ruyi HyperLink | [Integration](docs/architecture/ruyi-hyperlink_EN.md) · [Motion project panel](docs/architecture/ruyi-hyperlink-project_EN.md) · [Motion workflow](docs/architecture/ruyi-hyperlink-motion-workflow_EN.md) · [Video input](docs/architecture/ruyi-hyperlink-video_EN.md) | [接入说明](docs/architecture/ruyi-hyperlink.md) · [动作项目面板指南](docs/architecture/ruyi-hyperlink-project.md) |
+| Reference video, voiceover and sound effects | [Reference media for modeling and animation](docs/media-reference_EN.md) | [在如意里用视频做建模和动画参考](docs/media-reference.md) |
 
-The documentation index is [docs/README_EN.md](docs/README_EN.md) ([中文](docs/README_EN.md)).
+The documentation index is [docs/README_EN.md](docs/README_EN.md) ([中文](docs/README.md)).
 
 ---
 
@@ -659,7 +659,7 @@ The documentation index is [docs/README_EN.md](docs/README_EN.md) ([中文](docs
 - The server listens on `127.0.0.1` by default; the page credential is handed over by a handshake, never embedded in HTML; a Host allowlist blocks DNS rebinding.
 - Supported file changes have checkpoints and can be rolled back; exec-tier actions can never be allowed persistently.
 - Web fetching restricts private and loopback addresses; general HTTP access to internal networks is subject to permission checks; sensitive data-directory files are denied to the file tools in both directions; secrets are masked in API responses, the status endpoint and the workbench MCP's resources.
-- **Zero telemetry**: the only outbound traffic goes to the model endpoints and search backends you configure and the URLs you ask it to visit.
+- **Zero telemetry**: no usage data is collected or reported. Network traffic goes to the model endpoints you configure, the search backend (built-in search is on by default and can be turned off in Settings), the URLs you ask it to visit, the connectors you add and any external bots you turn on, plus a check for whether the computer is online: at start-up and while in use, requests with no content go to `www.baidu.com`, `cn.bing.com` and the current provider address (not if that address is on this computer or the local network), also with a local model only and search off. If you fill in "Connectivity probe URL" in Settings, only that address is used.
 - **Privacy protection before sending (optional, off by default)**: turn it on under Settings → Local privacy protection; credential encryption must be on first. There are three levels: key protection, personal-information protection and confidential-content protection. Recognized sensitive text becomes placeholders before it goes to the model, and is restored on your machine when a tool runs, under the original permissions. Recognition can miss things or flag the wrong text, and it does not encrypt your chats or work files. In privacy mode, raw audio and video are not sent out.
 - **Work data encryption (being withdrawn)**: this experimental feature existed in the 3.1 previews and candidates. As of 3.1.0 it can no longer be turned on, and a later version removes it. Data that is already encrypted is read and written as before; from 3.2 on, press "Turn into normal data" (or "Convert into a new folder") under Settings → General → Permissions & safety → Backup and restore; there is no size limit and the original is only read. If Ruyi does not open any more, run `Convert-Encrypted-Data.cmd` in the program folder. Do this before you update to a version without encryption. Encrypted storage of provider keys and privacy protection before sending are separate and not affected.
 - Ruyi is a **clean-room implementation**: no leaked Anthropic source, no redistribution of the official Claude Code (bring your own), no copied third-party plugin source. License obligations for the bundled frontend libraries (marked, highlight.js, mermaid and others) and the bundled ripgrep binary are listed in [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md).

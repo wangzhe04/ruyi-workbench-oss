@@ -21200,6 +21200,13 @@ function buildTurnSummary(turnSeq, toolCalls, engine, journalEntries, workingDir
   return summary;
 }
 
+// 插话的标记。unheard:引擎还没读到(05b)。heardIn:更早一回合的话,是在哪一回合读到的,撤回那一回合时要用。
+const wordsWereRead = (rows, turnSeq) => { for (const row of rows) { delete row.unheard; if (Number(row.turnSeq) !== Number(turnSeq)) row.heardIn = turnSeq; } };
+const wordsWereNotRead = rows => { for (const row of rows) { row.unheard = true; delete row.heardIn; } };
+// 一条回答:这一回合只说过话、看过东西、问过人或记过清单,对外什么都没有做。只认命令行引擎自己的这几样工具,别的一律算做过。
+const LOOKING_TOOLS = new Set(['Read', 'ReadFile', 'Grep', 'Glob', 'WebSearch', 'SearchWeb', 'WebFetch', 'FetchURL', 'LS', 'TodoWrite', 'SetTodoList', 'AskUserQuestion']);
+const turnOnlyLooked = m => m?.role === 'assistant' && !m.nativeAgents?.length && !turnEffectsApplied(m.turnSummary, m.toolCalls, call => LOOKING_TOOLS.has(call.nativeName || call.name) ? 'read' : 'exec');
+
 // 回合里是否【已经成功执行过】会改动外部状态的操作。回合没有正常收尾(09 result.incompleteReason)时,调度器(13s
 // schedulerTurnOutcome)靠它区分「什么都没做成」(failed)与「操作可能已经生效、只是没说完」(needs_you:不计连败、
 // 不该原样重跑 —— 「把日报发给我」发出去了、模型最后只回了推理没回正文,重跑就是第二封)。
@@ -22349,8 +22356,13 @@ function sanitizeImportedSessionMessages(raw) {
   return raw.filter(m => m && typeof m === 'object' && !Array.isArray(m)
     && typeof m.role === 'string' && m.role.trim() && m.role.length <= IMPORTED_MESSAGE_ROLE_MAX
     && (m.content == null || typeof m.content === 'string' || Array.isArray(m.content)))
-    .map(m => ({ ...m, meta: { imported: true } }));
+    // 「引擎还没读到」说的是原来那条线程。留着的话,一句旧话会当成新的吩咐交给这里的引擎(05b unheardWords)。
+    .map(({ unheard, heardIn, ...m }) => ({ ...m, meta: { imported: true } }));
 }
+
+// 导入的线程接着原来的回合号往下数。从 0 数起的话,新说的一句会和一句旧话同号,撤回它时会从旧话那里截断,整段导入的对话都没了。
+// 没有回合号的旧格式按第几句数(02 rewindSession 与页面 turnSeqForUserMessage 都这样认),所以至少数到旧话的句数。离谱的大数不算。
+const importedTurns = messages => messages.reduce((top, m) => Math.max(top, ...[m.turnSeq, m.turnSummary?.turnSeq].filter(n => Number.isSafeInteger(n) && n < 1e9)), messages.filter(m => m.role === 'user').length);
 
 async function createSession({ title, cwd, origin, engineRoute, identity }) {
   // The New Thread button can be used while cold-start CLI discovery is in flight.
@@ -22379,7 +22391,7 @@ async function createSession({ title, cwd, origin, engineRoute, identity }) {
   const session = {
     id,
     schemaVersion: SESSION_SCHEMA,
-    turnSeq: 0,
+    turnSeq: importedTurns(initialMessages),
     title: safeTitle || 'New session',
     summary: '',
     pinned: false,
@@ -24544,11 +24556,10 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
   // (S4b stamps every new user message). Fallback for pre-S4b messages without the field: the first user
   // message whose FOLLOWING assistant carries turnSummary.turnSeq === target (assistant messages have
   // carried turnSummary.turnSeq since S3), else an ordinal guess (the `target`-th user message, 1-based).
-  let cutIndex = -1;
-  for (let i = 0; i < messages.length; i++) {
-    const m = messages[i];
-    if (m && m.role === 'user' && Number(m.turnSeq) === target) { cutIndex = i; break; }
-  }
+  // 3.2.1 之前导入的线程又从 1 数起,一个号可能有两句:指的是这条线程自己说的那一句(importedTurns)。
+  const asked = m => m && m.role === 'user' && Number(m.turnSeq) === target;
+  let cutIndex = messages.findIndex(m => asked(m) && !m.meta?.imported);
+  if (cutIndex === -1) cutIndex = messages.findIndex(asked);
   if (cutIndex === -1) {
     // Fallback A: user message immediately preceding the assistant whose turnSummary.turnSeq === target.
     for (let i = 0; i < messages.length; i++) {
@@ -24570,7 +24581,9 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
 
   // 连着发、被顶掉的那几句和这一句算同一个回合(10 overtaken):一起撤,也一起还给用户,不能只还第一句。
   const together = messages.slice(cutIndex).filter(m => m && m.role === 'user' && Number(m.turnSeq) === target);
-  const lastUserText = messages[cutIndex]?.overtaken ? together.filter((m, i) => m.overtaken || !together[i - 1] || together[i - 1].overtaken).map(m => String(m.content || '')).join('\n\n') : String((messages[cutIndex] && messages[cutIndex].content) || '');
+  const sentence = messages[cutIndex]?.overtaken ? together.filter((m, i) => m.overtaken || !together[i - 1] || together[i - 1].overtaken).map(m => String(m.content || '')).join('\n\n') : String((messages[cutIndex] && messages[cutIndex].content) || '');
+  // 插话里引擎没读到的,或者只有这次也撤掉的回合读到过的,随这句话一起还给用户:不然哪里都没有了。
+  const lastUserText = [sentence, ...messages.slice(cutIndex + 1).filter(m => m?.role === 'user' && m.steered && Number(m.turnSeq) === target && (m.unheard === true || m.heardIn)).map(m => String(m.content || ''))].filter(Boolean).join('\n\n');
   // Which turnSeqs are being discarded? Everything from the cut point onward. Prefer the stamped/summary
   // turnSeqs actually present in the tail; fall back to the numeric range target..current.
   const discarded = new Set();
@@ -24632,6 +24645,10 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
   });
 
   session.messages = messages.slice(0, cutIndex);
+  // 留下来的插话是被撤掉的回合读到的:那次等于没读过,下一条消息再带上。一起撤掉的回合里只要有一个动过手,或没留下回答(不知道做到哪里),
+  // 就不带 —— 撤回收不回已经寄出的信,再吩咐一遍会做两次。
+  const gone = messages.slice(cutIndex), answers = gone.filter(m => m?.role === 'assistant'), answered = new Set(answers.map(m => Number(m.turnSeq ?? m.turnSummary?.turnSeq)));
+  if (answers.every(turnOnlyLooked) && gone.every(m => m?.role !== 'user' || answered.has(Number(m.turnSeq)))) wordsWereNotRead(session.messages.filter(m => m?.heardIn && discarded.has(Number(m.heardIn))));
   if (untold.length && Array.isArray(session.backgroundJobSeen)) session.backgroundJobSeen = session.backgroundJobSeen.filter(id => !untold.includes(id));
   // providerHistory cleared — lazy-reseed rebuilds it on the next turn (see block comment above).
   session.providerHistory = [];
@@ -26236,6 +26253,38 @@ function wideWriteModeEnabled(ctx, config) {
   const m = String((ctx && ctx.effectivePermissionMode) || (config && config.permissionMode) || 'default');
   return m === 'bypass' || m === 'bypassPermissions' || m === 'auto';
 }
+// 3.2.1(走查 z1):智能自动的宽写不盖过用户在「工作区权限」里亲手关掉的「写」。全自动不看这个开关。
+// 档位不能只看 config.permissionMode:Claude Code / Kimi Code 经内部中继带来的是【全局】配置,回合中途也可能换档。
+// 依次认:子代理自带的档、请求级档(定时任务)、活回合此刻的档、线程自己的档、全局档。
+// 「子代理自带的档」只有内置引擎的助手带得来;由 Claude Code 跑的助手经内部中继(13af)进来时不带,按线程的档算。
+function writeSwitchMode(ctx, config) {
+  if (ctx && ctx.effectivePermissionMode) return String(ctx.effectivePermissionMode);
+  if (config && config.permissionModeFromRequest === true) return String(config.permissionMode || '');
+  const reg = activeChildren.get(String((ctx && (ctx.sessionId || (ctx.session && ctx.session.id))) || ''));
+  const live = reg && (typeof reg.effectivePermissionMode === 'function' ? reg.effectivePermissionMode() : reg.permissionMode);
+  return String(live || resolvePermissionMode({ session: ctx && ctx.session, config }));
+}
+// 智能自动下,离目标最近的那个文件夹说了算;它在表里且「写」关着 → 返回表里的写法,否则 ''。
+// 线程自己的文件夹与数据根算开着的(这一版有意不变:线程在关着的文件夹里工作时,照旧能改它自己的文件夹)。
+// 目标按两处判:解开链接后的落点,和名字所在的位置(删掉、移走一个链接,动的是链接所在的文件夹)。
+// whole:连里面的东西一起删、一起移的调用,里面有一个关着的(真在盘上的)也算。real 不给就在这里解。
+async function switchedOffWriteFolder(abs, real, ctx, config, locate, whole = false) {
+  const list = (config && Array.isArray(config.workspaces) ? config.workspaces : []).filter(w => w && typeof w.path === 'string' && w.path.trim());
+  if (!list.some(w => w.write === false) || writeSwitchMode(ctx, config) !== 'auto') return '';
+  // 同一个文件夹出现几次时排在前面的算数。
+  const rows = [ctx && ctx.session && ctx.session.cwd, dataRoot()].filter(p => typeof p === 'string' && p.trim()).map(p => ({ path: p }))
+    .concat(list.filter(w => w.write === false), list.filter(w => w.write !== false));
+  const folders = [];
+  for (const w of rows) folders.push({ at: normalizeGuardPath(await locate(path.resolve(w.path.trim()))), off: w.write === false ? w.path.trim() : '' });
+  const targets = [real || normalizeGuardPath(await locate(abs)), path.join(await locate(path.dirname(abs)), path.basename(abs))];
+  if (whole) for (const f of folders) if (f.off && targets.slice(0, 2).some(t => pathWithinRoot(f.at, t)) && await fsp.stat(f.at).catch(() => null)) targets.push(f.at);
+  for (const target of targets) {
+    let nearest = null;
+    for (const f of folders) if (pathWithinRoot(target, f.at) && (!nearest || f.at.length > nearest.at.length)) nearest = f;
+    if (nearest && nearest.off) return nearest.off;
+  }
+  return '';
+}
 // v2.7.1 (对抗轮): 归一 Windows 扩展/UNC 路径形态供护栏判定(不改变实际 I/O 路径——handler 仍用调用方原路径)。
 // ① \\?\UNC\localhost\C$\... → C:\...: 本地回环主机(localhost/127.0.0.1/::1/本机名)的盘符$ 管理共享映射回盘符根,
 //    否则 guard 只查盘符路径地板, 而 fsp.realpath 把该形态解析为 \\host\C$\... 的 UNC → OS 地板/敏感地板全落空
@@ -26362,6 +26411,7 @@ const UNC_DENIED_ERROR = '不允许经文件工具访问网络共享(\\\\主机\
 // so dataRoot still bounds it. Returns { ok:true, absPath } or { ok:false, code:'not-allowed', error }.
 // 走查 U7:越界报错说人话、说清去哪儿改,不印配置键名(它也会原样出现在对话卡上)。
 const OUTSIDE_WORKSPACE_WRITE_ERROR = '这个位置在工作文件夹外面,已拒绝写入。要允许改工作文件夹外的文件,请在「设置 › 基础 › 工作区权限」勾选「允许工作区外读写」';
+const switchedOffWriteError = folder => `「${folder}」的「写」关着,智能自动不在这里写入、移动或删除。要改这里的文件,请用户到「设置 › 基础 › 工作区权限」打开它的「写」;不要换命令或连接器绕过去。 Write is off for "${folder}", so Smart auto does not write, move or delete anything there. To allow it, the user turns Write on for this folder in Settings › General › Workspace permissions. Do not work around this with a command or a connector.`;
 const OUTSIDE_WORKSPACE_READ_ERROR = '这个位置在工作文件夹外面,当前用的不是本机模型,已拒绝读取。要允许,请在「设置 › 基础 › 工作区权限」勾选「允许工作区外读写」';
 // Privacy's recipient proof is narrower than the workspace guard: authorized UNC/mapped
 // shares remain usable normally, but cannot receive restored private values through a local adapter.
@@ -26609,6 +26659,23 @@ async function guardFileToolPath(rawPath, ctx, opts) {
   // 三层硬地板(应用数据/autoexec/OS 关键目录)已在上方拦截,此处放行的仅是"越工作区但非系统保护"的用户路径。
   await assertFileAccessCeiling([absRaw]);
   if (own) return { ok: true, absPath: real, own: true };   // own:遍历这个根时,里面的条目也放行(11 walkFiles 的 ownRoot)
+  // 撤销(rootSet:'read')不在此列:要能把改过的写回去。
+  if (write && !(opts && opts.rootSet === 'read')) {
+    // 隐私模式不去碰没核实是本机的文件夹:核实不了的(网络盘、盘查超时)按字面比。一次盘查管这一趟的所有文件夹。
+    // 盘查不展开 8.3 短名(ARCHIV~1):核实是本机之后再取一次真名来比,目标自己在上面已经核实过。
+    const locate = !privateOriginal ? realpathForContainment : async p => {
+      let local;
+      try { local = (await privacyInspectLocalPath(p, ctx?.signal)).path; }
+      catch (error) { if (ctx?.signal?.aborted) throw error; return p; }
+      return realpathForContainment(local);
+    };
+    const look = async () => switchedOffWriteFolder(abs, privateOriginal ? await realpathForContainment(real) : real, ctx, config, locate);
+    const off = await (privateOriginal && !privacyInspectionLocal.getStore() ? privacyInspectionSegment(look) : look());
+    if (off) {
+      logEvent({ kind: 'workspace_boundary', tool, op: 'write', decision: 'deny-write-off', pathLen: abs.length });
+      return { ok: false, code: 'not-allowed', error: switchedOffWriteError(off) };
+    }
+  }
   const wideWrite = write && wideWriteModeEnabled(ctx, config);
   if ((config && config.allowOutsideWorkspace === true) || wideWrite) {
     // The actual private destination already passed local-medium proof and every
@@ -26700,7 +26767,34 @@ const BRIDGED_READ_PATH_ARGS = Object.freeze({
   find_on_screen: { required: ['template_path'] },
   find_template: { optional: ['template_path'] }, find_all_templates: { optional: ['template_path'] }, wait_for_image: { optional: ['template_path'] },
 });
+// 3.2.1:桌面控制自己也会写、改、移、删文件(write_excel、edit_file、move_file …,模型写办公文件走的就是它们)。智能自动下
+// 它们与原生文件工具认同一个「写」开关。这里只加这一条:别的写边界、别的档、全自动都照旧。
+// batch_actions / macro_run 一次带好几步,逐步看;步骤清单可能是 JSON 串,ACC 收到会自己解析(同 06i stewardExemptInnerCalls)。
+// 看不到的:工具装载设成 full 时 Claude Code 直接连桌面控制,智能自动下不来问我们;run_command 一类命令也不看。
+const BRIDGED_STEP_LIST_ARGS = new Map([['batch_actions', 'actions'], ['macro_run', 'steps']]);
+function bridgedCallWriteTargets(bridgedName, args) {
+  const key = BRIDGED_STEP_LIST_ARGS.get(unprefixedBridgedName(bridgedName));
+  if (!key) return collectBridgedWriteTargets(bridgedName, args);
+  let steps = args && typeof args === 'object' ? args[key] : null;
+  if (typeof steps === 'string') { try { steps = JSON.parse(steps); } catch { steps = null; } }
+  return (Array.isArray(steps) ? steps : []).flatMap(step => step && typeof step === 'object'
+    ? collectBridgedWriteTargets(step.tool || step.name, { ...step.arguments, ...step.args }) : []);
+}
+async function bridgedWriteSwitchGate(bridgedName, args, ctx) {
+  const targets = bridgedCallWriteTargets(bridgedName, args);
+  if (!targets.length) return null;
+  const config = ctx && ctx.config ? ctx.config : await readConfig().catch(() => ({}));
+  for (const target of targets) {
+    const off = await switchedOffWriteFolder(normalizeGuardPath(path.resolve(target.path)), '', ctx, config, realpathForContainment, target.mode === 'delete');
+    if (!off) continue;
+    logEvent({ kind: 'workspace_boundary', tool: unprefixedBridgedName(bridgedName), op: 'write', decision: 'deny-write-off', pathLen: target.path.length });
+    return { ok: false, code: 'not-allowed', error: switchedOffWriteError(off), path: target.path };
+  }
+  return null;
+}
 async function bridgedReadPathGate(bridgedName, args, ctx) {
+  const writeRefusal = await bridgedWriteSwitchGate(bridgedName, args, ctx);
+  if (writeRefusal) return writeRefusal;
   const bare = unprefixedBridgedName(bridgedName);
   if (!Object.prototype.hasOwnProperty.call(BRIDGED_READ_PATH_ARGS, bare)) return null;
   const a = (args && typeof args === 'object' && !Array.isArray(args)) ? args : {};
@@ -49839,15 +49933,15 @@ async function runClaudeTurn({
   // 环境说明、beforeSpawn、hooks……),同会话的两个回合可以都在那时看到「空闲」,各起一个子进程,后登记的
   // 把先登记的从表里挤掉 —— Stop 只杀得到一个,另一个成了孤儿。这里在「最后一个 await 之后、spawn 之前」
   // 再判一次(从这行到 activeChildren.set 全是同步代码,中间没有让出点),保证同会话同一时刻只有一个子进程。
-  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertSupported(await readConfig(), 'cli');
-  const spawnFence = executionOwner?.prepareDispatch ? await executionOwner.prepareDispatch() : null;
-  assertSessionExecutionOwner(session.id, executionOwner);
-  if (spawnFence) SessionExecutionHooks.assertDispatch(executionOwner, spawnFence);
+  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertSupported(await readConfig(), 'cli'); await tellWords(session, heard);
+  let spawnFence = null, child; try {
+  spawnFence = executionOwner?.prepareDispatch ? await executionOwner.prepareDispatch() : null;
+  assertSessionExecutionOwner(session.id, executionOwner); if (spawnFence) SessionExecutionHooks.assertDispatch(executionOwner, spawnFence);
   if (activeChildren.has(session.id)) stopSession(session.id, 'superseded');
   if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.admitHelper)WorkDataMaintenanceHooks.admitHelper();
   if (spawnFence) SessionExecutionHooks.assertDispatch(executionOwner, spawnFence);
-  const child = cp.spawn(spawnCmd, spawnArgs, { cwd: workingDir, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], ...spawnOpts });
-  if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.trackChild)WorkDataMaintenanceHooks.trackChild(child);
+  child = cp.spawn(spawnCmd, spawnArgs, { cwd: workingDir, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], ...spawnOpts }); if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.trackChild)WorkDataMaintenanceHooks.trackChild(child);
+  } catch (error) { await tellWords(session, heard, false).catch(() => {}); throw error; }   // 没有起来,那几句还是没读到
   // P2-3: hold a reference to the in-memory session so a mid-turn POST /api/session/skills can update
   // session.skills on the LIVE turn object (otherwise the turn's end-of-turn saveSession clobbers it).
   const reg = { buildSteerAttachmentPrompt: buildAttachmentPrompt, child, pid: child.pid, exited: false, pausePending: false, state: 'running', startedAt: Date.now(), lastEventAt: Date.now(), interactive, onEvent: null, session, kind: 'claude', traceId: activeTraceId, questionContext: '', liveTail: { text: '', tool: '', updatedAt: '' }, permissionMode: String(config.permissionMode || ''), liveSegments: turnSegments }; // 审计 C:permissionMode = 本回合 spawn CLI 时用的解析档(请求级 > 会话级 > 全局),13d 的 CLI 权限桥按它判而不是按全局档;47a: kind 供 /api/steer 按引擎分派;117l: liveTail 同 09;117o-A7: liveSegments 同 09(活回合的有序叙事账本,13d 只读它的 liveSnapshot())
@@ -49860,10 +49954,10 @@ async function runClaudeTurn({
   liveTailReg = reg;   // 117l D4:从此刻起,上面那个包装把尾巴攒到这份 reg 上
   registerSessionExecutionChild(session.id, reg, executionOwner);
   try { InternalMcpHooks.bind(internalMcpGrant, reg, executionOwner); }
-  catch (error) { try { child.stdin.end(); } catch {} killChildTree(child.pid); throw error; }
+  catch (error) { try { child.stdin.end(); } catch {} killChildTree(child.pid); await tellWords(session, heard, false).catch(() => {}); throw error; }
   if (memoryCliGrant) {
     try { MemoryCliHooks.bind(memoryCliGrant, reg, executionOwner); }
-    catch (error) { try { child.stdin.end(); } catch {} killChildTree(child.pid); throw error; }
+    catch (error) { try { child.stdin.end(); } catch {} killChildTree(child.pid); await tellWords(session, heard, false).catch(() => {}); throw error; }
   }
   RUYI_EVENTS.emit('thread.state', { sessionId: session.id });
   // 121-K2a:回合此刻起是「在跑」(§6.3 指标 a)
@@ -50231,7 +50325,7 @@ async function runClaudeTurn({
     }, { interrupted: true });
   }
 
-  const wasStopped = reg.state !== 'running';
+  const wasStopped = reg.state !== 'running'; if (!(exit.code === 0 && !wasStopped || toolCalls.length || (assistantText.replace(frameError || '\0', '') + thinkingText).trim())) wordsWereNotRead(heard);
   // Only relinquish the slot AND clear pending prompts if we still own it. A superseding turn may
   // have replaced us; clearing then would wrongly deny the NEW turn's live permission prompt (the
   // superseded turn's own prompts were already cleared at supersede time).
@@ -50293,7 +50387,7 @@ async function runClaudeTurn({
     text: finalText, unheard: !assistantText.trim(), thinking: thinkingText.trim(), toolCalls, nativeAgents: nativeClaudeAgentRecords, usage, usageOf: usage && usage.usage ? { ...usage.usage } : undefined, stderr: stderrText.trim(),
     ok: exit.code === 0, stopped: wasStopped, exitCode: exit.code, errorClass: failed ? 'claude_cli_error' : undefined,
     error: failed ? said : undefined, reasonInText: Boolean(frameError) && said === redact(frameError).slice(0, 2000) && assistantText.includes(frameError), idleMs: reg.state === 'watchdog-timeout' ? idleLimitMs : 0,
-    ledger: adapter.turnUsageRows({ session, config, usage, billInMax, billOutMax }), heard: exit.code === 0 && !wasStopped || toolCalls.length || (assistantText.replace(frameError || '\0', '') + thinkingText).trim() ? heard : [], recovered: Boolean(agentRecoverySummary),
+    ledger: adapter.turnUsageRows({ session, config, usage, billInMax, billOutMax }), recovered: Boolean(agentRecoverySummary),
   });
 }
 
@@ -53997,7 +54091,14 @@ function kimiAcpTakeSteers(reg, session, onEvent) {
     return row;
   });
 }
-const wordsWereRead = rows => { for (const row of rows) delete row.unheard; };
+// 引擎处理这几句可能要几分钟。这段时间里服务没了,盘上不能还写着「没读到」:下一条消息会把同一件事再吩咐一遍,邮件就发两次。
+// 所以交出去之前先在盘上去掉标记;到最后都没有回应,再由收尾标回来。只改标记:页面这时写进线程的别的东西都留着。
+async function tellWords(session, rows, told = true) {
+  if (!rows.length) return;
+  const mark = told ? list => wordsWereRead(list, session.turnSeq) : wordsWereNotRead;
+  await mutateSession(session.id, saved => mark(saved.messages.filter(m => m?.steered && rows.some(row => row.createdAt === m.createdAt && row.turnSeq === m.turnSeq && row.content === m.content))), { writer: 'words_told' });
+  mark(rows);
+}
 const kimiAcpSaid = state => state.assistantText.length + state.thinkingText.length + state.toolCalls.length;
 // 上一回合没轮到读的插话,整句带着附件放在这条消息前面。对话的恢复副本不够:它不带附件,长句会截短,压缩过之后根本不发。
 // 斜杠命令必须在最前面,那一回合不带,留到下一条。模型一有回应就算读到了(读过的话再给一遍,事情会做两次);程序自己打出来的话、预算保护的说明不算回应。
@@ -54045,7 +54146,7 @@ async function runKimiAcpTurnPrepared(context) {
   let rpc = null;
   let reg = null;
   let updateQueue = Promise.resolve();
-  let undelivered = 0, asking = null;   // 收下了、回合结束时还没轮到的插话有几句;正在问的那一条 { rows: 里面有哪几句插话, said: 问之前 Kimi 已经说了多少 }
+  let undelivered = 0, asking = null;   // 收下了、回合结束时还没轮到的插话有几句;正在问、还没答完的那一条 { rows: 里面有哪几句插话, said: 问之前 Kimi 已经说了多少 }
   let promptDelivered = false;   // session/prompt 已得到 Kimi 的应答(见 catch 里清「已注入索引」hash 的判据)
   const markActivity = () => { if (reg) reg.lastEventAt = Date.now(); };
   const emitUpdate = async params => {
@@ -54514,20 +54615,20 @@ async function runKimiAcpTurnPrepared(context) {
         })
         : [{ type: 'text', text: prompt }];
       if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertSupported(await readConfig(), 'cli');
+      asking = { rows: promptItem.rows, said: Infinity }; await tellWords(session, asking.rows);
       const promptFence = executionOwner?.prepareDispatch ? await executionOwner.prepareDispatch() : null;
       const workspaceView = !promptItem?.nativeSlash ? await ThreadWorkspace.view(await ThreadWorkspace.membership(session, workingDir)) : null;
       const outboundParts = Array.isArray(promptParts) && promptParts.length ? promptParts : [{ type: 'text', text: prompt }];
       assertSessionExecutionOwner(session.id, executionOwner);
       if (promptFence) SessionExecutionHooks.assertDispatch(executionOwner, promptFence, true);
       workspaceView?.assert();
-      asking = { rows: promptItem.rows, said: kimiAcpSaid(state) };
+      asking.said = kimiAcpSaid(state);
       const response = await rpc.request('session/prompt', {
         sessionId: nativeSessionId,
         prompt: workspaceView ? [{type:'text', text:ThreadWorkspace.notice(workspaceView)}, ...outboundParts] : outboundParts,
       }, 0);
-      promptDelivered = true; wordsWereRead(asking.rows);
-      // Notifications can arrive just before/after the prompt result. Preserve their wire order and make
-      // the final plan/config snapshot visible before this prompt is considered complete.
+      promptDelivered = true;
+      // Notifications can arrive just before/after the prompt result: keep their order, and show the final plan/config first.
       await updateQueue;
       if (response && response.usage && typeof response.usage === 'object') state.turnUsage = response.usage;
       state.stopReason = String(response && response.stopReason || 'end_turn');
@@ -54540,7 +54641,7 @@ async function runKimiAcpTurnPrepared(context) {
       if (wireOutcome && (wireOutcome.reason === 'failed' || wireOutcome.reason === 'blocked')) {
         throw new Error(wireOutcome.error || `Kimi turn ${wireOutcome.reason}`);
       }
-      if (state.stopReason === 'cancelled') { if (reg.state === 'running') reg.state = 'cancelled'; break; }
+      asking = null; if (state.stopReason === 'cancelled') { if (reg.state === 'running') reg.state = 'cancelled'; break; }
       if (state.stopReason === 'refusal') throw new Error('Kimi 拒绝了本次请求');
       if (reg.steerQueue.length) {
         for (const row of kimiAcpTakeSteers(reg, session, onEvent)) {
@@ -54562,15 +54663,14 @@ async function runKimiAcpTurnPrepared(context) {
     // hunt2-engines#6:循环以 break / throw / 看门狗中止离开时,acceptingSteer 原先还是 true —— 下面的收尾要等好几个
     // await(队列、终端清理、关进程最多 350ms),这期间 /api/steer 仍回 queued:1,然后插话随回合结束被静默丢掉。
     // 一进收尾就关门,晚到的插话拿到 kimiSettling 拒绝(请作为下一条消息发送);已经收下的写进对话。
-    if (asking && kimiAcpSaid(state) > asking.said) wordsWereRead(asking.rows);   // 问到一半被叫停,但它已经在回应这一句了
+    if (asking && !(kimiAcpSaid(state) > asking.said)) wordsWereNotRead(asking.rows);   // 问到一半被叫停,它也还没有回应这一句
     if (reg) {
       reg.acceptingSteer = false;
       undelivered = kimiAcpTakeSteers(reg, session, onEvent).length;
       if (undelivered) onEvent({ type: 'stderr', text: `[插话] 这一回合不再调用模型了,${undelivered} 条插话已记入会话,下一条消息时模型会看到` });
     }
     await updateQueue.catch(() => {});
-    if (watchdog) clearInterval(watchdog);
-    stopKimiWireWatch();
+    if (watchdog) clearInterval(watchdog); stopKimiWireWatch();
     if (reg && activeChildren.get(session.id) === reg) {
       clearPendingPermissions(session.id, 'turn ended');
       clearPendingQuestions(session.id, 'turn ended');
@@ -54584,7 +54684,7 @@ async function runKimiAcpTurnPrepared(context) {
   }
 
   // 在两次问 Kimi 之间被叫停。什么都还没发生的交给 10 按「已停止」收;已经有回答、或收下过插话的照平常收尾,不然它们都丢了。
-  if (state.error?.code === 'STEWARD_TURN_CANCELLED' && !promptDelivered && !undelivered) throw state.error;
+  if (state.error?.code === 'STEWARD_TURN_CANCELLED' && !promptDelivered && !undelivered && !asking?.rows.length) throw state.error;
   const wasStopped = Boolean(reg && reg.state !== 'running');
   // ACP 0.37+ emits authoritative used/size after every turn. Only fall back to wire/Server API when an
   // older adapter omitted that update; otherwise starting a separate Web bridge adds latency and can read a
@@ -56481,8 +56581,10 @@ function desktopAuditEntriesFromResult(res) {
     const failed = r.ok === false;
     const name = String(r.action || r.type || r.tool || r.name || (r.raw !== undefined ? 'raw' : 'action'));
     const detailStr = redact(JSON.stringify(r));
+    // ACC 写的是不带时区的本地时间,工作台的行是带 Z 的 UTC;collectAudit 按字符串排序,所以统一成 UTC(认不出的原样留着)。
+    const ts = r.ts || r.time || r.timestamp || '', at = new Date(ts);
     entries.push({
-      ts: r.ts || r.time || r.timestamp || '',
+      ts: ts && Number.isFinite(at.getTime()) ? at.toISOString() : ts,
       source: 'desktop',
       type: name,
       summary: r.summary ? String(r.summary) : (failed ? `${name}（失败）` : String(r.action || r.type || r.tool || r.name || '桌面操作')),
@@ -90069,7 +90171,7 @@ async function runSessionTurn(input) {
     // 单并发的本地端点(Ollama 默认一个槽)上主回合要排在它后面,首句出字被拖慢;而且起名的准备工作(读会话头、
     // 拼系统提示、过隐私网关)与主回合的发送前准备挤在同一个事件循环上。现在这里只登记「收工时要起名」,
     // 真正的那一发在 finally 的 settleThreadBrief 里、主回合收工之后才发(06 threadBriefOnce 头注)。
-    const briefFirstTurn = (Number(session.turnSeq) || 0) === 0 && !session.threadBrief;
+    const briefFirstTurn = ((Number(session.turnSeq) || 0) === 0 || session.messages?.length > 0 && session.messages.every(m => m?.meta?.imported)) && !session.threadBrief;   // 导入的线程接着旧号数(02 importedTurns)
     briefSettleCandidate = briefFirstTurn;
     briefSettleProvider = provider;
     await runTurn(String(body.message || ''), false);
@@ -90554,7 +90656,7 @@ const TurnEnd = (() => {
     if (news.length) summary.news = news;
     if (typeof DeliveryHooks.capture === 'function') await DeliveryHooks.capture(session, summary, { startedAt: turn.startedAt, finalText: text }).catch(() => {});
     if (turn.recovered && ok) { delete session.agentRecoverySummary; delete session.agentRecoverySource; }
-    wordsWereRead(turn.heard || []);
+    wordsWereRead(turn.heard || [], session.turnSeq);
     // Nothing of an ended turn may be stored as still running.
     turn.segments.finalizeAll(stopped ? '回合被停止,进行中的工具已中断' : '回合结束,进行中的工具未完成');
     session.messages.push({
@@ -106056,6 +106158,9 @@ const MCP_TOOLS = [
   {
     name: 'permission_prompt',
     description: 'Internal: handles --permission-prompt-tool requests by asking the workbench UI to allow/deny a tool call.',
+    // The answer carries the whole input of the asked call. Without this Claude Code puts any answer above 25,000 tokens
+    // into a file and refuses the call that was allowed. 500000 is the most it accepts.
+    _meta: { 'anthropic/maxResultSizeChars': 500000 },
     inputSchema: {
       type: 'object',
       properties: {
@@ -142773,6 +142878,10 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
       // No live UI stream to ask — fail closed.
       return (json({ behavior: 'deny', message: 'no active UI to prompt', requestId }));
     }
+    // Allowing hands this input back to be run. Without it there is nothing to show and nothing to hand back.
+    if (!body.input || typeof body.input !== 'object' || Array.isArray(body.input)) {
+      return (json({ behavior: 'deny', message: 'the input of this tool call did not arrive, so it was not allowed; make the call again', requestId }));
+    }
     // 审计 A② 后续(CLI 直挂面):toolLoadingMode:'full' 时桥接服务器(ACC 等)直接写进 --mcp-config,由 CLI 自己调,
     // 不经工作台的三个分发点 —— 唯一还能插手的地方就是这里:CLI 为 mcp__<server>__<tool> 来问权限时,按与分发点
     // 同一个 bridgedReadPathGate 判读路径,越界 / 内部数据 / 相对路径直接拒(不弹窗、不走授权书、不走 auto 短路)。
@@ -143055,7 +143164,7 @@ const InternalMcpRelay = (() => {
       ownerCheck: () => contextOwner(ctx), isClosed: () => state.signal.aborted };
     let response;
     if (name === 'permission_prompt') response = await cliPermissionService({ sessionId: grant.sessionId,
-      toolName: args.tool_name || args.toolName || args.name || 'unknown', input: args.input || args.tool_input || args.arguments || {} }, options);
+      toolName: args.tool_name || args.toolName || args.name || 'unknown', input: args.input || args.tool_input || args.arguments }, options);
     else if (name === 'request_user_input') response = await cliQuestionService(body, options);
     else if (name === 'todo_write') response = await cliTodoService(body, options);
     else if (name === 'mission_update') response = await cliMissionService({ sessionId: grant.sessionId,
@@ -143148,12 +143257,15 @@ const InternalMcpRelay = (() => {
             PrivacyGateway.assertSupported(await readConfig(), 'external-tool-result');
             // S1 修复:MCP tools/call 路径(Claude 引擎)原样直出大结果会灌爆 CLI context。
             // 经 truncateToolResult 截断(file_read 走 head/tail,其余 60KB+标记),与 OpenAI 引擎 push 路径一致。
-            const images = VisualPipeline.extractToolImages(result);
+            // The answer of permission_prompt is no reading for the model: its updatedInput is what Claude Code then runs.
+            // Nothing in it is shortened or replaced, or the file it writes has a hole.
+            const verbatim = name === 'permission_prompt';
+            const images = verbatim ? [] : VisualPipeline.extractToolImages(result);
             const modelResult = images.length ? VisualPipeline.stripToolImageFields(result, '[image attached in MCP content]') : result;
             const serialized = JSON.stringify(modelToolView(name, modelResult), null, 2);
             const memoryRead = name === 'workbench_memory_list' || name === 'workbench_memory_read';
             if (memoryRead && Buffer.byteLength(serialized, 'utf8') > 2 * 1024 * 1024) throw new Error('memory_cli.result_too_large');
-            const text = memoryRead ? serialized : truncateToolResult(name, serialized);
+            const text = memoryRead || verbatim ? serialized : truncateToolResult(name, serialized);
             return ({
               content: [{ type: 'text', text }, ...(await VisualPipeline.modelImageParts(images)).map(part => {
                 if (part.type === 'text') return part;
