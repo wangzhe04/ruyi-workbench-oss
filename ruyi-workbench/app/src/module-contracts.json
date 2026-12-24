@@ -2202,9 +2202,6 @@
         "journalIndexPath",
         "journalJsonStore",
         "journalNextEntrySeq",
-        "journalObservationOwnerMac",
-        "journalObservationOwnersValid",
-        "journalObservationSnapshotCommitted",
         "journalPhysicalTarget",
         "journalPreflightIndex",
         "journalPreflightMutation",
@@ -2213,7 +2210,6 @@
         "journalReadHistory",
         "journalReadIndex",
         "journalReadIndexForWrite",
-        "journalReadObservationOwners",
         "journalReadRetentionIndex",
         "journalReclaimRetired",
         "journalRecord",
@@ -2221,7 +2217,6 @@
         "journalRecordManyContents",
         "journalRecordManyUnlocked",
         "journalRecordUnlocked",
-        "journalRegisterObservationOwner",
         "journalRemoveEmptyTree",
         "journalRemoveFolders",
         "journalResolveTurnSeq",
@@ -2376,6 +2371,10 @@
         "saveTurnFinalSession",
         "scheduleSessionIndexUpdate",
         "scratchpadTotalChars",
+        "sealedFileOnly",
+        "sealedFilesIn",
+        "sealedFilesTold",
+        "sealedNoteLasts",
         "serializeSessionBody",
         "sessionArtifactCredential",
         "sessionArtifactStamp",
@@ -9035,6 +9034,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "sealedFilesIn",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "SESSION_BRIEF_GIST_CHARS",
           "kinds": [
             "read"
@@ -9785,6 +9791,7 @@
         "extractMemoryRelationProposals",
         "filterMemoryForNativeCli",
         "findMemoryProposalDuplicate",
+        "findMemoryRelation",
         "fmBool",
         "fmVal",
         "inspectAgentInstructionEntries",
@@ -9914,6 +9921,7 @@
         "readMemoryReviewSession",
         "readMemoryUsageState",
         "readWorkbenchMemory",
+        "readableMemoryRelations",
         "recordMemoryProposalUsage",
         "removeAgentInstructionEntries",
         "renderAgentInstructionMemory",
@@ -10208,6 +10216,20 @@
         {
           "provider": "02-session-store.js",
           "symbol": "readSessionRouteHead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sealedFileOnly",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sealedFilesIn",
           "kinds": [
             "call"
           ]
@@ -13135,6 +13157,20 @@
         {
           "provider": "02-session-store.js",
           "symbol": "registerWorkspaceAttribution",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sealedFilesIn",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sealedNoteLasts",
           "kinds": [
             "call"
           ]
@@ -16683,13 +16719,6 @@
         },
         {
           "provider": "10-context-governance.js",
-          "symbol": "observationCommitBeforeCompact",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "10-context-governance.js",
           "symbol": "providerConversationContextWindow",
           "kinds": [
             "call"
@@ -17369,7 +17398,6 @@
         "noteEstimateSample",
         "noteWindowOvershoot",
         "observationCandidateKey",
-        "observationCommitBeforeCompact",
         "observationCommittedMessages",
         "observationMainReadAllowed",
         "observationOpenRawRef",
@@ -17903,28 +17931,7 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "journalObservationSnapshotCommitted",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
           "symbol": "journalReadHistory",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "journalReadObservationOwners",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "journalRegisterObservationOwner",
           "kinds": [
             "call"
           ]
@@ -17974,13 +17981,6 @@
         {
           "provider": "02-session-store.js",
           "symbol": "saveSession",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "sessionDiskWriteSeqOf",
           "kinds": [
             "call"
           ]
@@ -19349,6 +19349,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "loadSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sealedFileOnly",
           "kinds": [
             "call"
           ]
@@ -26731,6 +26738,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "sealedFileOnly",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "sessionKind",
           "kinds": [
             "call"
@@ -27096,6 +27110,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "repairMissionChangeTornTail",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sealedFileOnly",
           "kinds": [
             "call"
           ]

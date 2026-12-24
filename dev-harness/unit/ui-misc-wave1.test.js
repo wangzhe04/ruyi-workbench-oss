@@ -217,6 +217,8 @@ describe('[F6] 审计行摘要本地化', () => {
     assert.equal(s(row('autonomy_grant_revoked', { count: 1 })), 'Grant revoked (1 grant)');
     assert.equal(s(row('autonomy_grant_revoked', { count: 2 })), 'Grant revoked (2 grants)');
     assert.equal(s(row('autonomy_grant_revoked', { tool: 'x' })), 'Grant revoked (x)');
+    assert.equal(s(row('sealed_files_skipped', { place: 'sessions', count: 1 })), 'Skipped old encrypted files that cannot be opened (sessions · 1 file)');
+    assert.equal(s(row('sealed_files_skipped', { place: 'memory/global', count: 3 })), 'Skipped old encrypted files that cannot be opened (memory/global · 3 files)');
     assert.equal(s(row('turn_kill', null)), 'Turn aborted');
     for (const [kind] of mapEntries) assert.ok(!CJK.test(s(row(kind, {}))), `${kind} 英文摘要不该有中文`);
     assert.equal(s({ source: 'desktop', type: 'hotkey', summary: 'hotkey（失败）', detail: { tool: 'hotkey', ok: false } }), 'hotkey (failed)');
@@ -230,6 +232,7 @@ describe('[F6] 审计行摘要本地化', () => {
     assert.equal(s({ source: 'workbench', type: 'turn_end', summary: 'x', detail: { ok: false, aborted: true } }), '结束回合（未成功 · 已中止）');
     assert.equal(s({ source: 'workbench', type: 'autonomy_grant_consume', summary: 'x', detail: { tool: 't', remaining: 2 } }), '消耗授权（t · 剩 2 次）');
     assert.equal(s({ source: 'workbench', type: 'autonomy_grant_revoked', summary: 'x', detail: { count: 3 } }), '撤销授权（3 张）');
+    assert.equal(s({ source: 'workbench', type: 'sealed_files_skipped', summary: 'x', detail: { place: 'sessions', count: 2 } }), '跳过了打不开的加密旧文件（sessions · 2 个）');
     assert.equal(s({ source: 'desktop', type: 'hotkey', summary: 'hotkey（失败）', detail: { tool: 'hotkey', ok: false } }), 'hotkey（失败）');
   });
   it('未知 kind、桌面来源、缺 detail 回落服务端 summary,永不空白', async () => {

@@ -816,7 +816,7 @@ async function handleApi(req, res, pathname) {
     const config = await readConfig();
     const cwd = normalizeCwd(session.cwd, config.defaultWorkspace);
     const registry = await loadMemoryRegistry(cwd).catch(error => { if (String(error?.code || '').startsWith('work_data')) throw error; return []; });
-    const byKey = new Map(registry.map(e => [e.scope + ':' + e.id, e]));
+    const known = new Set([...registry.map(e => e.scope + ':' + e.id), ...(registry.sealed || [])]);   // 是密文、没列出来的也还在:选过的留着
     const projKey = projectKeyForCwd(cwd); // P3-3: 权威 projectKey(取自 session.cwd),给 project 条目落盘锁定来源
     // 128b:三个字段一起走 mutateSession 落盘(撤回插在中间时在新读的副本上重放,不被闸静默丢掉还回 ok)。
     const writeMemoryFields = async fields => {
@@ -837,7 +837,7 @@ async function handleApi(req, res, pathname) {
         const id = String((raw && raw.id) || '').trim();
         const scope = raw && raw.scope === 'global' ? 'global' : 'project';
         const key = scope + ':' + id;
-        if (!byKey.has(key) || excludedSeen.has(key)) continue;
+        if (!known.has(key) || excludedSeen.has(key)) continue;
         excludedSeen.add(key);
         excluded.push(scope === 'project' ? { id, scope, projectKey: projKey } : { id, scope });
         if (excluded.length >= MEMORY_EXCLUSION_MAX) break;
@@ -851,7 +851,7 @@ async function handleApi(req, res, pathname) {
       const id = String((raw && raw.id) || '').trim();
       const scope = (raw && raw.scope === 'global') ? 'global' : 'project';
       const key = scope + ':' + id;
-      if (!byKey.has(key) || seen.has(key)) continue; // 只收注册表里存在的(存在性校验)
+      if (!known.has(key) || seen.has(key)) continue; // 只收记忆库里存在的(存在性校验)
       seen.add(key);
       // P3-3: project 条目落盘 projectKey(锁定「启用当时的项目组」);global 无此概念。前端如传 projectKey 一律以服务端权威值覆盖。
       cleaned.push(scope === 'project' ? { id, scope, projectKey: projKey } : { id, scope });

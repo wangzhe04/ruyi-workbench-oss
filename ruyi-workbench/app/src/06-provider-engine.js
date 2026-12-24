@@ -474,6 +474,7 @@ const AUDIT_SUMMARY_MAP = {
   autonomy_grant_consume: '消耗授权',
   autonomy_grant_revoked: '撤销授权',
   autonomy_grant_expired: '授权过期',
+  sealed_files_skipped: '跳过了打不开的加密旧文件',
 };
 // Fields worth surfacing per kind in the timeline row's one-line summary suffix (kept short; full record
 // goes to `detail`). Purely cosmetic — absent fields are skipped.
@@ -497,6 +498,8 @@ function auditSummaryFor(rec) {
     if (rec.tool) bits.push(String(rec.tool)); if (rec.remaining != null) bits.push('剩 ' + rec.remaining + ' 次');
   } else if (kind === 'autonomy_grant_revoked') {
     if (rec.count != null) bits.push(rec.count + ' 张'); else if (rec.tool) bits.push(String(rec.tool));
+  } else if (kind === 'sealed_files_skipped') {
+    if (rec.place) bits.push(String(rec.place)); if (rec.count != null) bits.push(rec.count + ' 个');
   }
   return bits.length ? `${base}（${bits.join(' · ')}）` : base;
 }
@@ -1204,7 +1207,7 @@ async function readUserPlaybookText(fileName) {
 
 // Read every *.json in a dir, normalize each; skip unreadable/invalid. Returns a Map<id, playbook>.
 async function readPlaybooksFromDir(dir) {
-  const out = new Map();
+  const out = new Map(), sealed = sealedFilesIn('playbooks');
   const userFiles = path.resolve(dir) === path.resolve(paths.playbooks);
   let files = [];
   try { files = await fsp.readdir(dir); } catch { return out; } // dir absent → empty
@@ -1223,11 +1226,11 @@ async function readPlaybooksFromDir(dir) {
       const pb = normalizePlaybook(raw);
       if (pb) out.set(pb.id, pb);
     } catch (error) {
-      if (String(error && error.code || '').startsWith('work_data')) throw error;
+      if (!await sealed.skip(error, f) && String(error && error.code || '').startsWith('work_data')) throw error;
       /* skip unreadable/corrupt legacy records */
     }
   }
-  return out;
+  return sealed.tell(out);
 }
 
 // Built-ins ∪ user (user id collisions OVERRIDE built-in). Returns an array; each entry carries `builtin`
@@ -1237,6 +1240,8 @@ async function loadAllPlaybooks() {
   const users = await readPlaybooksFromDir(paths.playbooks);
   const merged = new Map();
   for (const [id, pb] of builtins) merged.set(id, { ...pb, builtin: true });
+  // 用户改过的那份是密文、读不出:同名的内置模板也不出现。拿它顶替,人和模型就会照着另一套步骤做而不知道。
+  for (const file of users.sealed || []) merged.delete(file.slice(0, -5));
   for (const [id, pb] of users) merged.set(id, { ...pb, builtin: false }); // user后读 → 覆盖内置(id 冲突)
   return [...merged.values()];
 }

@@ -3677,7 +3677,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       previousUsage = null;
       retiredImages=0;
       if (skipAutoCompactOnce) skipAutoCompactOnce = false; // 45f P2-5:L1-only 重试的下一迭代跳过 L2 白跑
-      else if (await maybeAutoCompact(session, requestProvider, budgetPromptFull, config, onEvent, model, toolLoading.current(), ctrl && ctrl.signal, {executionOwner,saveOptions:turnSaveOpts,canRecall:useTools && recallOffered,observedTokens,recordings:preparedToolMedia.recordings})) {
+      else if (await maybeAutoCompact(session, requestProvider, budgetPromptFull, config, onEvent, model, toolLoading.current(), ctrl && ctrl.signal, {canRecall:useTools && recallOffered,observedTokens,recordings:preparedToolMedia.recordings})) {
         observedTokens = 0;
         settleTools();
         touch();
@@ -3872,10 +3872,10 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           const estimatedAtFailure = calibratedRequest();
           const reason = recovery === 'disconnect' ? '接近上下文上限时连接中断' : '服务端判定上下文超限';
           // 快照 → L1 蒸发 → L2 摘要重播种,与子代理走同一个内核(10 runForcedOverflowCompaction)。
-          let precompactGuard=null;const forced = await runForcedOverflowCompaction({
+          const forced = await runForcedOverflowCompaction({
             history: session.providerHistory, privacyHistoryOwner: session, scope: 'main', provider: requestProvider, model, config,
             canRecall: useTools && recallOffered,
-            snapshot: async()=>{const history=session.providerHistory;precompactGuard=await observationCommitBeforeCompact(session,history,config,executionOwner,ctrl&&ctrl.signal,turnSaveOpts);const prefix=await writeHistorySnapshot(session.id,session.turnSeq,history,config.runtimeObservationReducerV1===true);if(precompactGuard)await precompactGuard();return prefix;},precompactGuard:()=>precompactGuard,
+            snapshot: () => writeHistorySnapshot(session.id, session.turnSeq, session.providerHistory, config.runtimeObservationReducerV1 === true),
             onEvent, logFields: { sessionId: session.id, turnSeq: session.turnSeq },
             summaryAuxCtx: { sessionId: session.id, turnSeq: session.turnSeq, trigger: 'context_overflow_retry' },
             beforeTokens: estBeforeCall, error: call.httpError,

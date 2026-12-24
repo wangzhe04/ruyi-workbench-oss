@@ -682,7 +682,7 @@ async function buildMissionCard(head, runs, opts = {}) {
       result: (mm.result && typeof mm.result === 'object') ? { status: mm.result.status || '', finishedAt: mm.result.finishedAt || '' } : null,
     },
     pending: await missionPendingCounts(head.id, runs, opts.interventions),
-    runCount: (runs || []).length,
+    runCount: (runs || []).length + (runs?.sealed?.length || 0),   // 读不出的密文运行也算跑过
     lastRun: lastRun ? missionRunDigest(lastRun, !opts.persistent) : null,
     // Latest persisted run plus every live run: a healthy newer run cannot hide an older live fault.
     healthRuns: missionHealthRuns(head.id, runs, !opts.persistent),

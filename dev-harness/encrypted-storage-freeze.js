@@ -44,7 +44,7 @@ const families = [
   ['session-v1-backup', REQUIRED, 'session', 'sessions', [], 'legacy migration artifact: sealed like the session it restores, retired after the switch'],
   ['journal-index', REQUIRED, 'session', 'sessions', [['seq', 'checkpoint ordering']], 'file lists, hashes and per-entry payloads stay sealed'],
   ['journal-reverts', REQUIRED, 'session', 'sessions', [], 'records which files the user undid'],
-  ['journal-observation-owners', REQUIRED, 'session', 'sessions', [], 'authenticated main-history snapshot ownership and rewind bindings; encrypted with session data and independently MAC-bound to the original key and instance'],
+  ['journal-observation-owners', REQUIRED, 'session', 'sessions', [], 'legacy list of owned snapshots, written by 3.1 and 3.2 only while data was encrypted; its codec stays until the switch-off of 3.1 goes, nothing else reads it'],
   ['journal-history', REQUIRED, 'session', 'sessions', [], 'compressed context snapshots are conversation content'],
   ['mission-container', REQUIRED, 'task', 'sessions', [['sessionId', 'attach a ledger to its session']], 'mission goals and milestones are user text'],
   ['hyperlink-receipts', EXCLUDED, null, 'not-migrated', [], 'plain-mode-only HyperLink receipts (digests, byte lengths, timings, relative engine job names, an editor alias and selection heads; no prompts, transcript text or media) are neither written nor read while work-data encryption is on; the data-root policy (01aa rootScope) leaves the directory in the source root, which becomes superseded plaintext reported by root hygiene, and omits it from packages'],

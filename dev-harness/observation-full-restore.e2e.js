@@ -1,7 +1,9 @@
 'use strict';
 // Real 13ak -> 01ab restore and fresh-process application reads. Only the OS
 // protector/ownership/flush adapters are synthetic; records, backup, key recovery,
-// HMAC owner proofs, session loading and observation tools are production code.
+// session loading and observation tools are production code. Goes with 13ak/01ab (3.3 slice 7).
+// Which snapshots a session owns is not stored any more (slice 4): after the restore a search finds none, but the
+// reference that stands in the compacted history still opens the original.
 const fs=require('node:fs'),fsp=require('node:fs/promises'),path=require('node:path'),os=require('node:os'),crypto=require('node:crypto'),cp=require('node:child_process'),Module=require('node:module'),assert=require('node:assert/strict');
 const {constBlock}=require('./lib/source-slice'),{releaseEnvironment}=require('./lib/release-checks');
 const nativePackage=process.env.RUYI_SR6_NATIVE_PACKAGE;
@@ -22,7 +24,7 @@ function application(native){
   source=source.replace(original,'const LocalSecretCrypto = globalThis.__observationRestoreProtector;');
  }
  const mod=new Module(path.join(app,'server.js'),module);mod.filename=path.join(app,'server.js');mod.paths=Module._nodeModulePaths(app);
- mod._compile(source+'\nmodule.exports.__test={LocalSecretCrypto,PrivacyCore,PrivacyGateway,workDataKeys,runAutoCompaction,journalReadObservationOwners,journalJsonStore,createSessionFullTextSource,journalObservationSnapshotCommitted,WorkDataFullSnapshot,WorkDataColdOperations,WorkDataRecovery,WorkDataManifest,ExternalBotCredentials};',mod.filename);
+ mod._compile(source+'\nmodule.exports.__test={LocalSecretCrypto,PrivacyCore,PrivacyGateway,workDataKeys,runAutoCompaction,createSessionFullTextSource,WorkDataFullSnapshot,WorkDataColdOperations,WorkDataRecovery,WorkDataManifest,ExternalBotCredentials};',mod.filename);
  delete globalThis.__observationRestoreProtector;return mod.exports;
 }
 async function child(mode){
@@ -40,22 +42,21 @@ async function child(mode){
   assert.equal(effective.privacyModeV1,'enhanced');
   const selected=await a.createSessionFullTextSource().inspect(session.id);
   assert.ok(selected?.head?.createdAt===session.createdAt,'committed session anchor unavailable before compaction');
-  assert.equal(await a.journalObservationSnapshotCommitted(session.id,selected.head,hash(JSON.stringify(history))),true,'committed provider journal cannot authorize durable snapshot before compaction');
-  const compact=await a.runAutoCompaction({history,privacyHistoryOwner:session,scope:'main',provider:{id:'p'},model:'m',sys:'',tools:[],config:{runtimeObservationReducerV1:true,runtimeObservationRecallV1:true},budget:1000,window:10000,watermark:0,snapshot:async()=>{const prefix=await srv.writeHistorySnapshot(session.id,session.turnSeq,history,true);assert.match(prefix,/^history:\d+:[a-f0-9]{16}$/,'encrypted snapshot was not written');return prefix;},onEvent:()=>{}});
-  assert.equal(compact.compacted,true);const owner=await a.journalReadObservationOwners(session.id);assert.equal(owner?.items?.length,1,'durable owner was not published for committed encrypted snapshot');
+  let snapshot;const compact=await a.runAutoCompaction({history,privacyHistoryOwner:session,scope:'main',provider:{id:'p'},model:'m',sys:'',tools:[],config:{runtimeObservationReducerV1:true,runtimeObservationRecallV1:true},budget:1000,window:10000,watermark:0,snapshot:async()=>{const prefix=await srv.writeHistorySnapshot(session.id,session.turnSeq,history,true);assert.match(prefix,/^history:\d+:[a-f0-9]{16}$/,'encrypted snapshot was not written');snapshot=prefix.replace(/^history:(\d+):/,'history-$1-')+'.json.gz';return prefix;},onEvent:()=>{}});
+  assert.equal(compact.compacted,true);const rawRef=/history:v2:[A-Za-z0-9_.-]+/.exec(JSON.stringify(history))?.[0];assert.ok(rawRef,'the compacted history has no sealed reference');
   await srv.saveSession(session);
   const lease=await a.workDataKeys.snapshot();let identity;try{identity={instanceId:lease.instanceId,masterSha256:hash(lease.key)};}finally{lease.release();}
   const config=await srv.readConfig(),message=await a.PrivacyGateway.run(session.id,config,async()=>{const result=await srv.toolCall('observation_recall',{query:'publicneedle'},{session,sessionId:session.id,mainTurn:true}),hit=result.candidates.find(row=>row.kind==='message');assert.ok(hit?.messageRef.startsWith('message:v2:'));const model=await a.PrivacyGateway.modelToolResult(result);assert.ok(model.ok&&model.candidates.some(row=>row.snippet.includes('[[RUYI_PVT:')));return{ref:hit.messageRef,offset:hit.offset};});
-  return{sessionId:session.id,createdAt:session.createdAt,message,vault:await vaultIdentity(),ownerSha256:hash(Buffer.from(JSON.stringify(owner))),...identity};
+  return{sessionId:session.id,createdAt:session.createdAt,message,rawRef,snapshot,vault:await vaultIdentity(),...identity};
  }
  const sessionId=process.env.RUYI_OBSERVATION_SESSION;
  try{
-  const session=await srv.loadSession(sessionId),owner=await a.journalReadObservationOwners(sessionId),lease=await a.workDataKeys.snapshot();let identity;
+  const session=await srv.loadSession(sessionId),lease=await a.workDataKeys.snapshot();let identity;
   try{identity={instanceId:lease.instanceId,masterSha256:hash(lease.key)};}finally{lease.release();}
   const config=await srv.readConfig(),reads=await a.PrivacyGateway.run(sessionId,config,async()=>{
    const ctx={session,sessionId,mainTurn:true},found=await srv.toolCall('observation_recall',{query:'3471.25'},ctx);assert.equal(found.ok,true);
-   const hit=found.candidates.find(row=>row.rawRef?.startsWith('history:')&&row.snippet.includes('3471.25'));assert.ok(hit,JSON.stringify(found));
-   const page=await srv.toolCall('observation_recall',{rawRef:hit.rawRef,offset:hit.offset,maxChars:1000},ctx);assert.equal(page.ok,true);assert.match(page.content,/3471\.25/);
+   assert.equal(found.candidates.some(row=>row.rawRef),false,JSON.stringify(found));assert.equal(found.coverage.reason,'no-owned-snapshots');
+   const page=await srv.toolCall('observation_recall',{rawRef:process.env.RUYI_OBSERVATION_RAW_REF,offset:1800,maxChars:1000},ctx);assert.equal(page.ok,true);assert.match(page.content,/3471\.25/);
    const original=await srv.toolCall('observation_recall',{messageRef:process.env.RUYI_OBSERVATION_MESSAGE_REF,offset:Number(process.env.RUYI_OBSERVATION_MESSAGE_OFFSET),maxChars:1000},ctx);assert.equal(original.ok,true);assert.match(original.content,/receipt=7/);assert.ok(!original.content.includes('3141'));const protectedPage=await a.PrivacyGateway.modelToolResult(original);assert.equal(protectedPage.ok,true);assert.ok(protectedPage.content.includes('[[RUYI_PVT:'));
    const ref=process.env.RUYI_OBSERVATION_MESSAGE_REF,readRef=()=>srv.toolCall('observation_recall',{messageRef:ref},ctx);
    const prevGeneration=session.rewindGen;session.rewindGen=(Number(prevGeneration)||0)+1;
@@ -72,7 +73,7 @@ async function child(mode){
   const other=await srv.createSession({title:'other restored session',cwd:process.env.RUYI_HOME});other.turnSeq=1;other.messages=[{role:'user',id:'other',turnSeq:1,content:'restore publicneedle 3141; exact receipt=7.'}];await srv.saveSession(other);
   await a.PrivacyGateway.run(other.id,config,()=>assert.rejects(()=>srv.toolCall('observation_recall',{messageRef:process.env.RUYI_OBSERVATION_MESSAGE_REF},{session:other,sessionId:other.id,mainTurn:true}),{code:'observation_recall.invalid_ref'}));
   const crossSessionRejected=true;
-  return{ok:true,createdAt:session.createdAt,crossSessionRejected,message:reads.message,vault:await vaultIdentity(),ownerSha256:hash(Buffer.from(JSON.stringify(owner))),persistence:reads.persistence,readExact:true,...identity};
+  return{ok:true,createdAt:session.createdAt,crossSessionRejected,message:reads.message,vault:await vaultIdentity(),persistence:reads.persistence,readExact:true,...identity};
  }catch(error){if(mode==='--wrong-protector')return{ok:false,code:error.code||error.message};throw error;}
 }
 function nativeIdentity(){
@@ -84,8 +85,8 @@ async function main(handoff,transfer){
  if(handoff){assert.ok(nativePackage && transfer,'handoff requires the native package and transfer directory');transfer=path.resolve(transfer);}
  const temporaryParent=fs.realpathSync.native(os.tmpdir()),originalEnv={...process.env};let receipt;
  const root=await fsp.mkdtemp(path.join(temporaryParent,'ruyi-observation-full-restore-')),base=path.join(root,'source'),target=path.join(root,'restored'),aKey=crypto.randomBytes(32),bKey=crypto.randomBytes(32),config={configSchema:9,permissionMode:'bypass',runtimeObservationReducerV1:true,runtimeObservationRecallV1:true,autoImportClaudeCodeMcp:false,workDataEncryptionV1:true};
- const childRun=(mode,data,key,sessionId,message)=>{
-  const env={...releaseEnvironment(path.join(root,mode.slice(2)+'-home'),data),RUYI_DISABLE_SEMANTIC:'1',RUYI_OBSERVATION_PROTECTOR:key.toString('hex'),RUYI_OBSERVATION_SESSION:sessionId||'',RUYI_OBSERVATION_MESSAGE_REF:message?.ref||'',RUYI_OBSERVATION_MESSAGE_OFFSET:String(message?.offset||0)};
+ const childRun=(mode,data,key,sessionId,message,rawRef)=>{
+  const env={...releaseEnvironment(path.join(root,mode.slice(2)+'-home'),data),RUYI_DISABLE_SEMANTIC:'1',RUYI_OBSERVATION_PROTECTOR:key.toString('hex'),RUYI_OBSERVATION_SESSION:sessionId||'',RUYI_OBSERVATION_MESSAGE_REF:message?.ref||'',RUYI_OBSERVATION_RAW_REF:rawRef||'',RUYI_OBSERVATION_MESSAGE_OFFSET:String(message?.offset||0)};
   const result=cp.spawnSync(process.execPath,[__filename,mode],{env,encoding:'utf8',timeout:45000,maxBuffer:4*1024*1024});
   assert.equal(result.status,0,result.stderr||result.stdout);return JSON.parse(result.stdout.trim());
  };
@@ -98,7 +99,7 @@ async function main(handoff,transfer){
   const srv=application(protector(aKey)),api=srv.__test,sourceOwner={roots:[base]},owned=new Set([sourceOwner]);
   const sourceSnapshot=api.WorkDataFullSnapshot.create({base,ownership:sourceOwner,assertExclusive:owner=>owned.has(owner),protector:api.LocalSecretCrypto,externalOwner:options=>api.ExternalBotCredentials.create(options)});
   const upload=path.join(root,'upload.ruyi-backup'),backups=path.join(root,'backups');
-  const files=['sessions/'+seeded.sessionId+'.provider.ndjson','checkpoints/'+seeded.sessionId+'/observation-owners-v1.json'];
+  const files=['sessions/'+seeded.sessionId+'.provider.ndjson','checkpoints/'+seeded.sessionId+'/'+seeded.snapshot];
   const headerFile='work-data-key-v1.json';
   const initialHeader=incoming?incoming.headerSha256:hash(await fsp.readFile(path.join(base,headerFile)));
   const originals=incoming?incoming.fileHashes:await Promise.all(files.map(async name=>hash(await fsp.readFile(path.join(base,name)))));
@@ -122,15 +123,15 @@ async function main(handoff,transfer){
     // A legitimate source-rewrite control below re-encrypts the journal. Compare the
     // restored bytes before the new application is allowed to perform that write.
     for(const [index,relative] of files.entries())assert.equal(hash(await fsp.readFile(path.join(value.target,relative))),originals[index]);
-    verified=childRun('--verify',value.target,bKey,seeded.sessionId,seeded.message);return verified.ok===true;},
+    verified=childRun('--verify',value.target,bKey,seeded.sessionId,seeded.message,seeded.rawRef);return verified.ok===true;},
    async verifyDisposableNativeTree(){throw Error('restore must not enter disposable export cleanup');},async captureRehearsal(){throw Error('restore must not rehearse export');},migrationFactory(){throw Error('restore must preserve recovered master, not migrate');}
   };
   const result=await api.WorkDataColdOperations.create(host).execute({id:'a'.repeat(48),base,operation:'restore',password,ownership:sourceOwner,assertExclusive:owner=>owned.has(owner),expectedAuthority:{generation:0,id:null,mode:'encrypted',sha256:null},upload:{bytes:Number(stat.size),identity:{dev:String(stat.dev),ino:String(stat.ino)}},paths:{backupDirectory:backups,targetDirectory:target,uploadFile:upload,uploadSha256:backupSha256}});
   assert.equal(result.state,'verified');assert.equal(result.activation,'separate-fresh-root');assert.equal(restores,1);assert.equal(owned.size,1);
-  assert.equal(verified.createdAt,seeded.createdAt);assert.deepEqual(verified.vault,seeded.vault);assert.equal(verified.crossSessionRejected,true);assert.deepEqual(verified.message,{readExact:true,projected:true,rewindRejected:true,sourceRejected:true});assert.equal(verified.instanceId,seeded.instanceId);assert.equal(verified.masterSha256,seeded.masterSha256);assert.equal(verified.ownerSha256,seeded.ownerSha256);assert.equal(verified.persistence,'journal-owner');assert.equal(verified.readExact,true);
+  assert.equal(verified.createdAt,seeded.createdAt);assert.deepEqual(verified.vault,seeded.vault);assert.equal(verified.crossSessionRejected,true);assert.deepEqual(verified.message,{readExact:true,projected:true,rewindRejected:true,sourceRejected:true});assert.equal(verified.instanceId,seeded.instanceId);assert.equal(verified.masterSha256,seeded.masterSha256);assert.equal(verified.persistence,'process-local');assert.equal(verified.readExact,true);
   assert.notEqual(hash(await fsp.readFile(path.join(target,headerFile))),initialHeader);
   if(!incoming)assert.equal(hash(await fsp.readFile(path.join(base,headerFile))),initialHeader);
-  const restarted=childRun('--verify',target,bKey,seeded.sessionId,seeded.message);assert.deepEqual(restarted,verified);
+  const restarted=childRun('--verify',target,bKey,seeded.sessionId,seeded.message,seeded.rawRef);assert.deepEqual(restarted,verified);
   let protectorEvidence;
   if(nativePackage){
    protectorEvidence={protector:'Windows DPAPI CurrentUser',scope:'same Windows account, two distinct roots',serverSha256:hash(await fsp.readFile(path.join(app,'server.js'))),nodeSha256:hash(await fsp.readFile(process.execPath)),adapters:'fixture ownership, flush and verifyFresh dispatch; production snapshot, restore, native key re-protection and fresh reads'};
@@ -139,7 +140,7 @@ async function main(handoff,transfer){
    const wrong=childRun('--wrong-protector',target,aKey,seeded.sessionId);assert.equal(wrong.ok,false);assert.match(wrong.code,/work_data/);
    protectorEvidence={protectorChanged:true,oldProtectorRefused:true,adapters:'synthetic protector, ownership and flush; no OS-native metadata/DPAPI qualification'};
   }
-  receipt={status:'PASS',productionPath:'13ak.WorkDataColdOperations.restore -> 01ab.WorkDataFullSnapshot.restore -> fresh application process',masterPreserved:true,instancePreserved:true,vaultMasterAndInstancePreserved:true,ownerProofBytesPreserved:true,freshProcessQueryAndRead:true,preBackupMessageRefFreshProcessProtectedRead:true,restoredReferenceRejectsCrossSessionRewindSourceChange:true,observedRejections:{crossSession:'observation_recall.invalid_ref',rewind:'observation_recall.source_unavailable',sourceRewrite:'observation_recall.source_changed'},originalRefReadAfterRestoringOriginalMessage:true,secondRestartQueryAndRead:true,phases,...protectorEvidence};
+  receipt={status:'PASS',productionPath:'13ak.WorkDataColdOperations.restore -> 01ab.WorkDataFullSnapshot.restore -> fresh application process',masterPreserved:true,instancePreserved:true,vaultMasterAndInstancePreserved:true,snapshotBytesPreserved:true,freshProcessReferenceRead:true,preBackupMessageRefFreshProcessProtectedRead:true,restoredReferenceRejectsCrossSessionRewindSourceChange:true,observedRejections:{crossSession:'observation_recall.invalid_ref',rewind:'observation_recall.source_unavailable',sourceRewrite:'observation_recall.source_changed'},originalRefReadAfterRestoringOriginalMessage:true,secondRestartReferenceRead:true,phases,...protectorEvidence};
  }finally{aKey.fill(0);bKey.fill(0);for(const key of Object.keys(process.env))if(!Object.hasOwn(originalEnv,key))delete process.env[key];Object.assign(process.env,originalEnv);assert.equal(path.dirname(root),temporaryParent);await fsp.rm(root,{recursive:true,force:true});}
  console.log(JSON.stringify(receipt));
 }

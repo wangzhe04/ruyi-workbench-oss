@@ -15,7 +15,7 @@ async function fixture(options={}){
     workDataKeys:keys,atomicWriteJson:fx.atomicWriteJson,readConfig:async()=>({workDataEncryptionV1:enabled}),paths:{sessions},sessionPath:id=>path.join(sessions,id+'.json'),
     sessionDiskWriteSeq:new Map(),sessionWriteChains:new Map(),sessionDeleteTombstones:new Map(),sessionPermissionModeOverrides:new Map(),sessionDesktopToolsOverrides:new Map()};
   const store=fs.readFileSync(selected('02-session-store.js'),'utf8'),config=actual('01-config.js');
-  const names=['sessionBodyPaths','sessionHeadStore','readSessionHeadText','writeSessionHead','sessionDiskWriteSeqOf','sessionFullTextSequence','createSessionFullTextSource'];
+  const names=['sessionBodyPaths','sealedFileOnly','sessionHeadStore','readSessionHeadText','writeSessionHead','sessionDiskWriteSeqOf','sessionFullTextSequence','createSessionFullTextSource'];
   const parts=[constBlock(config,'RESERVED_SESSION_FILE_IDS'),functionBlock(config,'safeSessionId'),
     constBlock(store,'SESSION_STORAGE_VERSION'),constBlock(store,'SESSION_HEAD_ADAPTER_SCHEMA'),constBlock(store,'sessionFullTextHeadWriteSeq'),constBlock(store,'sessionFullTextHeadWrites'),
     ...names.map(name=>functionBlock(store,name)),functionBlock(actual('13d-core-domain-routes.js'),'sessionSearchRowIsNoise'),

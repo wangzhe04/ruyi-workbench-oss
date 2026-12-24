@@ -2067,7 +2067,8 @@ const STEWARD_THREAD_STATE_RULES = Object.freeze([
 // 主控记录的状态同理。thread_relay 是接力链的【主控记录】(住在源线程名下、不执行任何东西),它的取消或待验收
 // 说的是下游,不是这条线程自己的活 —— 不算。入参是 13d missionRunDigest 的摘要形状(卡片 lastRun /
 // 08 stewardThreadLastRunIncomplete 现取的那一份),前端 mission-state.js 的 runIncomplete 是逐字抄写件。
-const STEWARD_RUN_INCOMPLETE_STATUSES = Object.freeze(['failed', 'partial', 'stopped', 'interrupted', 'cancelled', 'paused']);
+// 'unreadable' = 最近一次运行的文件是撤下的加密留下的、读不出成败(08 missionLatestRun):不说它跑成了。
+const STEWARD_RUN_INCOMPLETE_STATUSES = Object.freeze(['failed', 'partial', 'stopped', 'interrupted', 'cancelled', 'paused', 'unreadable']);
 function stewardRunIncomplete(run) {
   if (!run || typeof run !== 'object') return false;
   if (String(run.kind || '') === 'thread_relay') return false;

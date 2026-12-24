@@ -17380,6 +17380,46 @@ function sessionHeadStore(id, metadata = {}) {
   });
 }
 const sessionHeadIsWorkDataError = error => String((error && error.code) || '').startsWith('work_data');
+// ── 3.3:一个密文文件只挡住它自己 ─────────────────────────────────────────────────────────
+// 加密撤下之后数据是明文的,里面仍可能有个别密文文件(关掉加密时没转到的、从旧备份拷回来的)。单独打开那一条照旧拒绝;
+// 列出一整批的地方跳过它,往日志里说一次(哪里、几个、叫什么),不让一个文件挡住其余几百条。
+//   · 只认 work_data_<层>.…。work_data.maintenance_busy 这类说的是程序此刻不收活,不是哪个文件的事,照旧往外抛;
+//     「读的时候文件正在变」(source_changed、write_pending)明文文件也会遇到,同样照旧往外抛。
+//   · 数据本身还开着加密时(片 8 之前还有),读不开就是缺钥、全部打不开:空列表会被当成「都没了」,照旧整个拒绝。
+//   · 设置丢了或坏了时 readConfig 不抛错,给的是「没开加密」的默认值,那是不知道,不是没开:照旧拒绝。
+//     .work-data 里的清单说得准(readConfig 已经按它定),有清单就不看这一条。
+async function sealedFileOnly(error) {
+  if (!/^work_data_(?!store\.(?:switch_unavailable|not_initialised)$|journal\.(?:source_changed|write_pending)$)/.test(String((error && error.code) || ''))) return false;
+  try {
+    const config = await readConfig(), listed = typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guarded?.() === true;
+    return config.workDataEncryptionV1 !== true && (listed || config.privacyPolicyRecoveryRequiredV1 !== true);
+  } catch { return false; }
+}
+// 跳过一个密文文件之后,「它打不开」这句话能记多久(毫秒)。钥匙这一次没读到、正在换:0,不记,下一次就再试。
+// 解不开分不清是 Windows 一时没答应,还是钥匙属于别的电脑,而每问一次要起一个进程:记十分钟。其余的到文件变了为止。
+function sealedNoteLasts(error) {
+  const code = String((error && error.code) || '');
+  if (code === 'work_data_key.unavailable' ? error.settled !== true : /^work_data_(?:key\.(?:unlock_unavailable|changed)|store\.(?:key_snapshot|snapshot_release))$/.test(code)) return 0;
+  return code === 'work_data_key.decrypt_failed' ? 10 * 60 * 1000 : Infinity;
+}
+const sealedFilesTold = new Set();
+// 一次列举里跳过的密文文件。skip:这个错误是不是只关这一个文件(at = 文件的修改时间,要比先后的清单才给);tell:列完了说
+// 一声,同一个文件一次启动只说一次。「少了它」不等于「没有它」:清单带走两个不可枚举(不进 JSON)的事实给要紧的调用方 ——
+// sealed = 跳过了谁,sealedNewest = 其中文件最新的一个 { id, at }。
+function sealedFilesIn(place) {
+  const names = [];
+  let newest = null;
+  const add = (name, at) => { names.push(name); if (at !== undefined && (!newest || at > newest.at)) newest = { id: name, at }; };
+  return { add,
+    async skip(error, name, at) { const sealed = await sealedFileOnly(error); if (sealed) add(name, at); return sealed; },
+    tell(list) {
+      const fresh = names.filter(name => !sealedFilesTold.has(place + '/' + name));
+      for (const name of fresh) sealedFilesTold.add(place + '/' + name);
+      if (fresh.length) { try { logEvent({ kind: 'sealed_files_skipped', place, count: names.length, files: fresh.slice(0, 20) }); } catch { /* 诊断绝不阻断 */ } }
+      return list && Object.defineProperties(list, { sealed: { value: names }, sealedNewest: { value: newest } });
+    },
+  };
+}
 async function readSessionHeadText(id) { return sessionHeadStore(id).read(); }
 const sessionFullTextHeadWriteSeq = new Map();
 const sessionFullTextHeadWrites = new Map();
@@ -18289,6 +18329,7 @@ async function markInterruptedInterventions() {
       if (iv.type === 'pool') {
         const run = poolRuns.find(r => r && r.id === iv.runId);
         if (run && run.status === 'paused') continue; // 恢复后可决策,保留 pending
+        if (poolRuns.sealed && poolRuns.sealed.includes(iv.runId)) continue; // 那次运行是密文、读不出:它停没停说不准,不替它结案
       }
       appendIntervention(sessionId, { ...iv, id: iv.id, sessionId, type: iv.type || '', status: 'cancelled_restart', decidedAt: stamp, decidedBy: 'restart', interventionVersion: (Number(iv.interventionVersion) || 0) + 1 }); // 75a: complete row (preserve type/requestedAt/toolName) + version bump
     }
@@ -19125,7 +19166,12 @@ async function readSessionIndex() {
     return !sessionIndexInvalidated && Array.isArray(arr) ? arr : null;
   } catch (error) {
     sessionIndexPlainSourceStamp = null;
-    if (sessionHeadIsWorkDataError(error)) { sessionIndexMemo = null; throw error; }
+    if (sessionHeadIsWorkDataError(error)) {
+      sessionIndexMemo = null;
+      if (!await sealedFileOnly(error)) throw error;
+      // 明文数据里的密文索引:它只是缓存,没有钥匙永远读不开,而写侧不许盖掉密文 —— 留着就每次列表都整盘重扫。
+      await fsp.unlink(sessionIndexPath()).catch(() => {});
+    }
     return null;
   }
 }
@@ -19334,7 +19380,7 @@ function flushSessionIndexSync() {
 // 这种文件永远进不了重建的索引,而快路径比的是「索引 id 集 == 磁盘 id 集」—— 修前一个坏头就让每次 listSessions
 // 都判漂移、全量扫盘重建(2000 条会话 ≈ 240–380 ms,侧栏每次刷新都付一遍),而且永不自愈。
 // 现在全量扫描时把【确定性判坏】的 id 连同当时的文件戳记在这里,快路径比对时把它们从磁盘 id 集里扣掉。
-// 只记确定性的坏(语法错 / 形状错 / id 不符);读文件本身失败(EBUSY/EPERM/被杀毒锁)不记 —— 那是这一次没读到,
+// 只记确定性的坏(语法错 / 形状错 / id 不符 / 明文数据里的密文头);读文件本身失败(EBUSY/EPERM/被杀毒锁)不记 —— 那是这一次没读到,
 // 文件可能是好的,记了会让一条好会话从侧栏消失。文件戳变了(用户把备份拷回去、别的进程重写)就作废、重新扫一遍。
 // 只在内存里(进程重启后第一次全量扫描会把它记回来);条目只会因「文件没了 / 索引收下了它 / 文件戳变了」而摘掉。
 const sessionIndexKnownBadHeads = new Map();   // id -> 文件戳(size|mtimeMs|ctimeMs)
@@ -19353,9 +19399,12 @@ async function noteSessionIndexBadHead(id) {
   try {
     const file = path.join(paths.sessions, id + '.json');
     const st = await fsp.stat(file);
-    const raw = await readSessionHeadText(id);   // M3-2: 开关开时先解密,否则密文会被误判成坏头
-    if (parseSessionHeadForIndex(raw, id)) return;   // 取戳与重读之间被换成了好文件:不记
+    // M3-2: 开关开时先解密,否则密文会被误判成坏头。明文数据里的密文头读不开,也算一种坏头。
+    let lasts = Infinity;
+    const raw = await readSessionHeadText(id).catch(async error => { if (!await sealedFileOnly(error)) throw error; lasts = sealedNoteLasts(error); return ''; });
+    if (!lasts || parseSessionHeadForIndex(raw, id)) return;   // 取戳与重读之间被换成了好文件、或钥匙只是这一次没答应:不记
     sessionIndexKnownBadHeads.set(id, sessionHeadStampOf(st));
+    if (lasts !== Infinity) setTimeout(() => sessionIndexKnownBadHeads.delete(id), lasts).unref();   // 到点再试一次
   } catch (error) { if (sessionHeadIsWorkDataError(error)) throw error; /* ordinary unreadable heads remain unclassified */ }
 }
 // 快路径用:返回「应当与索引 id 集对得上」的磁盘 id 集 = 磁盘 id 集扣掉仍然有效的已知坏头。
@@ -19419,12 +19468,18 @@ async function listSessions() {
   const sessions = [];
   let rebuilt = sessions;
   const badSeen = new Set();   // 这一趟确定性判坏的 id(扫完用它换掉已知坏头表里对应的条目)
+  const sealed = sealedFilesIn('sessions');
   try {
     for (const file of files) {
       const fileId = file.slice(0, -5);
       let raw;
       try { raw = await readSessionHeadText(fileId); }
-      catch (error) { if (sessionHeadIsWorkDataError(error)) throw error; continue; }   // ordinary transient I/O stays skippable; encrypted authority does not
+      catch (error) {   // ordinary transient I/O stays skippable; encrypted authority does not
+        // 密文头也记进已知坏头:磁盘上有、索引里没有,不记的话两边永远对不上,每次列表都整盘重扫。
+        if (await sealed.skip(error, fileId)) { badSeen.add(fileId); await noteSessionIndexBadHead(fileId); }
+        else if (sessionHeadIsWorkDataError(error)) throw error;
+        continue;
+      }
       const item = parseSessionHeadForIndex(raw, fileId);
       let meta = null;
       if (item) { try { meta = sessionMeta(item); } catch { meta = null; } }
@@ -19434,6 +19489,7 @@ async function listSessions() {
     }
     // 这一趟判好的、或盘上已没有的 id 不该留在已知坏头表里(坏头被修好 / 被删)。
     for (const id of [...sessionIndexKnownBadHeads.keys()]) if (!badSeen.has(id)) sessionIndexKnownBadHeads.delete(id);
+    sealed.tell();
     await withSessionIndexLock(() => {
       const byId = new Map(sessions.map(meta => [String(meta && meta.id), meta]));
       for (const [id, write] of sessionIndexLatestWrite) {
@@ -22662,63 +22718,22 @@ async function withJournalArtifactOperation(work, supplied = null) {
 function journalJsonStore(sessionId, kind, operation = null, metadata = {}, directory = null) {
   const sid = assertSessionIdForPath(sessionId);
   const activeFile = kind === 'index' ? journalIndexPath(sid)
-    : kind === 'reverts' ? journalRevertLogPath(sid) : kind === 'observation-owners-v1' ? path.join(journalDir(sid),'observation-owners-v1.json') : (() => { throw journalArtifactFailure('kind'); })();
+    : kind === 'reverts' ? journalRevertLogPath(sid) : (() => { throw journalArtifactFailure('kind'); })();
   const file = directory === null ? activeFile : path.join(directory, path.basename(activeFile));
   return WorkDataStore.createText({
     file: () => file, purpose: 'session', schema: 1,
-    scopeId: sid, recordId: kind === 'index' ? 'journal-index' : kind === 'reverts' ? 'journal-reverts' : 'journal-observation-owners-v1',
+    scopeId: sid, recordId: kind === 'index' ? 'journal-index' : 'journal-reverts',
     keys: operation ? operation.keys : WorkDataStore.requireKeys(),
-    chunked: true, maxPlaintextBytes: kind === 'observation-owners-v1' ? 65536 : JOURNAL_ARTIFACT_ENGINEERING_BYTES,
+    chunked: true, maxPlaintextBytes: JOURNAL_ARTIFACT_ENGINEERING_BYTES,
     enabled: operation ? () => operation.enabled : () => readConfig().then(config => config.workDataEncryptionV1 === true),
     writeJson: (target, value, options = {}) => atomicWriteJson(target, value, { ...options, retries: kind === 'index' ? 0 : 3 }),
     validateSealedText: plainText => {
     metadata.sealed = true;
     const value = safeJsonParse(plainText, null);
-    return kind === 'index' ? Array.isArray(value) : kind === 'observation-owners-v1' ? journalObservationOwnersValid(value,sid)
+    return kind === 'index' ? Array.isArray(value)
       : !!value && typeof value === 'object' && !Array.isArray(value) && value.schema === 1 && Array.isArray(value.items);
     },
   });
-}
-function journalObservationOwnersValid(value,sid) {
-  return !!value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).sort().join(',')==='anchor,items,mac,rewindGen,schema,sessionId'
-    &&value.schema===1&&value.sessionId===sid&&/^[a-f0-9]{64}$/.test(value.anchor||'')&&Number.isSafeInteger(value.rewindGen)&&value.rewindGen>=0
-    &&/^[a-f0-9]{64}$/.test(value.mac||'')&&Array.isArray(value.items)&&value.items.length<=128&&new Set(value.items.map(row=>row?.prefix)).size===value.items.length
-    &&value.items.every(row=>row&&typeof row==='object'&&!Array.isArray(row)&&Object.keys(row).sort().join(',')==='digest,prefix'
-      &&/^history:\d+:[a-f0-9]{16}$/.test(row.prefix||'')&&/^[a-f0-9]{64}$/.test(row.digest||'')&&row.prefix.endsWith(':'+row.digest.slice(0,16)));
-}
-async function journalReadObservationOwners(sessionId,operation=null) {
-  if(!operation)return withJournalArtifactOperation(scope=>journalReadObservationOwners(sessionId,scope));
-  // The proof in this file is made with the work data key. Plain data that was encrypted once can still have the file, but
-  // no key: the list is ignored then, as if it had never been written (the owners of this run are kept in memory).
-  if(!operation.enabled)return null;
-  let raw;try{raw=await journalJsonStore(sessionId,'observation-owners-v1',operation).read();}catch(error){if(error.code==='ENOENT')return null;throw error;}
-  const value=safeJsonParse(raw,null);if(!journalObservationOwnersValid(value,sessionId))throw journalArtifactFailure('observation_owners_invalid');
-  const expected=await journalObservationOwnerMac(value,operation),actual=Buffer.from(value.mac,'hex');if(!crypto.timingSafeEqual(expected,actual))throw journalArtifactFailure('observation_owners_auth');return value;
-}
-async function journalObservationOwnerMac(value,operation) {
-  const lease=await operation.credential();return crypto.createHmac('sha256',lease.key).update(JSON.stringify(['ruyi-observation-owner-v1','main',lease.instanceId,value.sessionId,value.anchor,value.rewindGen,value.items])).digest();
-}
-async function journalRegisterObservationOwner(sessionId,anchor,rewindGen,prefix,guard) {
-  if(!/^[a-f0-9]{64}$/.test(anchor)||!Number.isSafeInteger(rewindGen)||rewindGen<0||!/^history:\d+:[a-f0-9]{16}$/.test(prefix)||typeof guard!=='function')throw journalArtifactFailure('observation_owners_invalid');
-  return withJournalWriteLock(sessionId,()=>withJournalArtifactOperation(async operation=>{
-    if(!operation.enabled)throw journalArtifactFailure('observation_owners_disabled');
-    await guard();const parts=prefix.split(':'),name=`history-${parts[1]}-${parts[2]}.json.gz`,history=await journalReadHistory(sessionId,name,operation,{maxDecodedBytes:16*1024*1024,maxCompressedBytes:8*1024*1024});
-    const digest=crypto.createHash('sha256').update(JSON.stringify(history)).digest('hex');if(!digest.startsWith(parts[2]))throw journalArtifactFailure('observation_owner_mismatch');
-    const prior=await journalReadObservationOwners(sessionId,operation);await guard();
-    const items=prior&&prior.anchor===anchor&&prior.rewindGen===rewindGen?prior.items.filter(row=>row.prefix!==prefix):[];
-    items.push({prefix,digest});if(items.length>128)items.splice(0,items.length-128);
-    const value={schema:1,sessionId,anchor,rewindGen,items,mac:''};value.mac=(await journalObservationOwnerMac(value,operation)).toString('hex');if(!journalObservationOwnersValid(value,sessionId))throw journalArtifactFailure('observation_owners_invalid');
-    const file=path.join(journalDir(sessionId),'observation-owners-v1.json'),before=await fsp.stat(file).then(st=>st.size).catch(error=>{if(error.code==='ENOENT')return 0;throw error;});
-    // This records independently committed historical evidence, never a claim
-    // that its originating turn completed or still owns execution permission.
-    // Recheck after all preparation awaits. Once publication starts, cancellation
-    // or a crash may leave that valid fact on disk even if this call fails; every
-    // future read rechecks current scope/permission/rewind and the snapshot hash.
-    // No blind rollback/unlink: the in-process lock is not a filesystem CAS and
-    // restoring a prior record could erase a newer publisher's valid evidence.
-    await guard();
-    await journalJsonStore(sessionId,'observation-owners-v1',operation).write(JSON.stringify(value));journalBytesAdjust((await fsp.stat(file)).size-before);await guard();return value;
-  }));
 }
 function journalGzipIdentity(sessionId, name) {
   const sid = assertSessionIdForPath(sessionId), base = String(name || '');
@@ -22787,92 +22802,6 @@ async function journalReadHistory(sessionId, name, operation = null, options = n
   for(const key of ['maxDecodedBytes','maxCompressedBytes'])if(options?.[key]!==undefined){if(!Number.isSafeInteger(options[key])||options[key]<1||options[key]>JOURNAL_ARTIFACT_ENGINEERING_BYTES)throw journalArtifactFailure('history_limit');metadata[key]=options[key];}
   await journalGzipStore(sessionId, name, metadata, operation).read();
   return metadata.history;
-}
-
-// Persistent observation authority requires the exact pre-compaction provider
-// history to have been committed by the session owner, not merely present in an
-// in-flight turn. No repair, truncation or fallback is performed here.
-async function journalObservationSnapshotCommitted(sessionId, head, digest, limits = null) {
-  if(!head||head.id!==sessionId||!/^[a-f0-9]{64}$/.test(digest||''))return false;
-  // Recovery eligibility has its own budget. The ordinary session loader may
-  // load a larger history, but cannot lend an unbounded read to this signer.
-  const ceiling={maxRawBytes:32*1024*1024,maxDecodedBytes:16*1024*1024,maxRecords:65536},budget={...ceiling};
-  const exhausted=(resource,limit,observed)=>Object.assign(journalArtifactFailure('observation_source_limit'),{resource,limit,observed});
-  for(const key of Object.keys(ceiling))if(limits?.[key]!==undefined){
-    if(!Number.isSafeInteger(limits[key])||limits[key]<1||limits[key]>ceiling[key])throw exhausted(key,ceiling[key],limits[key]);
-    budget[key]=limits[key];
-  }
-  const hash=crypto.createHash('sha256');hash.update('[');let canonicalBytes=2;
-  const feed=(value,ordinal)=>{
-    const line=JSON.stringify(value)??'null';canonicalBytes+=Buffer.byteLength(line)+(ordinal?1:0);
-    if(canonicalBytes>budget.maxDecodedBytes)throw exhausted('canonical-bytes',budget.maxDecodedBytes,canonicalBytes);
-    if(ordinal)hash.update(',');hash.update(line);
-  };
-  if(head.storageVersion===SESSION_STORAGE_VERSION){
-    const count=head.providerHistoryCount;if(!Number.isSafeInteger(count)||count<0)return false;
-    if(count>budget.maxRecords)throw exhausted('records',budget.maxRecords,count);
-    const file=sessionBodyPaths(sessionId).provider;let stat;try{stat=await fsp.lstat(file,{bigint:true});}catch(error){if(error.code==='ENOENT')throw journalArtifactFailure('observation_source_missing');throw error;}
-    const same=(a,b)=>process.platform==='win32'?path.resolve(a).toLowerCase()===path.resolve(b).toLowerCase():path.resolve(a)===path.resolve(b);
-    const stamp=st=>[st.dev,st.ino,st.size,st.mtimeNs,st.ctimeNs,st.nlink].join(':');
-    const valid=st=>st.isFile()&&!st.isSymbolicLink()&&st.nlink===1n;
-    if(!valid(stat)||!same(await fsp.realpath(file),file))throw journalArtifactFailure('observation_source_alias');
-    if(stat.size>BigInt(budget.maxRawBytes))throw exhausted('raw-bytes',budget.maxRawBytes,Number(stat.size));
-    let handle=null,credential=null,failure=null;
-    try{
-      handle=await fsp.open(file,'r');
-      if(stamp(await handle.stat({bigint:true}))!==stamp(stat))throw journalArtifactFailure('observation_source_unverified');
-      const chunk=Buffer.allocUnsafe(64*1024),pieces=[];let pendingBytes=0,rawBytes=0,decodedBytes=0,records=0;
-      const record=async bytes=>{
-        if(!bytes.length)throw journalArtifactFailure('observation_source_unverified');
-        if(records>=budget.maxRecords)throw exhausted('records',budget.maxRecords,records+1);
-        let line=bytes.toString('utf8');
-        if(!Buffer.from(line,'utf8').equals(bytes))throw journalArtifactFailure('observation_source_unverified');
-        if(WorkDataRecords.isEncodedLine(line)){
-          if(!credential)credential=await WorkDataStore.acquireSnapshot(workDataKeys);
-          // Physical ordinal, session and instance stay authenticated even for
-          // extra rows beyond the committed prefix. Key failures are not absence.
-          line=WorkDataRecords.decodeLine(line,credential.key,{instanceId:credential.instanceId,sessionId,kind:'provider',ordinal:records});
-        }
-        decodedBytes+=Buffer.byteLength(line)+1;
-        if(decodedBytes>budget.maxDecodedBytes)throw exhausted('decoded-bytes',budget.maxDecodedBytes,decodedBytes);
-        let value;try{value=JSON.parse(line);}catch{throw journalArtifactFailure('observation_source_unverified');}
-        if(records<count)feed(value,records);
-        records++;
-      };
-      for(;;){
-        const {bytesRead}=await handle.read(chunk,0,Math.min(chunk.length,budget.maxRawBytes-rawBytes+1),null);
-        if(!bytesRead)break;
-        rawBytes+=bytesRead;if(rawBytes>budget.maxRawBytes)throw exhausted('raw-bytes',budget.maxRawBytes,rawBytes);
-        let start=0;
-        for(;;){
-          const nl=chunk.indexOf(10,start);if(nl<0||nl>=bytesRead)break;
-          pieces.push(Buffer.from(chunk.subarray(start,nl)));pendingBytes+=nl-start;
-          await record(Buffer.concat(pieces,pendingBytes));pieces.length=0;pendingBytes=0;start=nl+1;
-        }
-        if(start<bytesRead){pieces.push(Buffer.from(chunk.subarray(start,bytesRead)));pendingBytes+=bytesRead-start;}
-      }
-      // Do not truncate a torn suffix or sign a successfully read prefix. A
-      // complete but uncommitted suffix is validated and excluded from the hash.
-      if(pendingBytes||records<count||BigInt(rawBytes)!==stat.size)throw journalArtifactFailure('observation_source_unverified');
-      const after=await fsp.lstat(file,{bigint:true});
-      if(!valid(after)||!same(await fsp.realpath(file),file)||stamp(after)!==stamp(stat)||stamp(await handle.stat({bigint:true}))!==stamp(stat))throw journalArtifactFailure('observation_source_unverified');
-    }catch(error){failure=error;throw error;}
-    finally{
-      const cleanup=[];
-      try{if(credential)await credential.release();}catch(error){cleanup.push(error);}
-      try{if(handle)await handle.close();}catch(error){cleanup.push(error);}
-      if(cleanup.length){
-        if(!failure&&cleanup.length===1)throw cleanup[0];
-        const errors=failure?[failure,...cleanup]:cleanup,combined=new AggregateError(errors,'observation source cleanup failed',{cause:errors[0]});
-        combined.code=errors[0].code||'work_data.journal_observation_source_cleanup';throw combined;
-      }
-    }
-  }else{
-    const history=head.providerHistory;if(!Array.isArray(history))return false;
-    if(history.length>budget.maxRecords)throw exhausted('records',budget.maxRecords,history.length);
-    for(let i=0;i<history.length;i++)feed(history[i],i);
-  }
-  return hash.update(']').digest('hex')===digest;
 }
 
 // Side-effect preflight is intentionally separate from normal UI reads: a sealed
@@ -23819,10 +23748,11 @@ async function journalRetentionAuthenticate(sessionId, name, operation, director
   const proof = await journalRetentionStat(file);
   const metadata = {};
   let index;
-  if (name === 'index.json' || name === 'reverts.json' || name === 'observation-owners-v1.json') {
+  if (name === 'index.json' || name === 'reverts.json') {
     const raw = await journalJsonStore(sessionId, name.slice(0, -5), operation, metadata, directory).read();
     if (name === 'index.json') index = JSON.parse(raw);
-  } else {
+  } else if (name === 'observation-owners-v1.json') return { file, ...proof };   // 3.1 留下的登记表,没有人再读它:随目录一起清,不必解开
+  else {
     const bytes = await journalGzipStore(sessionId, name, metadata, operation, directory).read();
     bytes.fill(0);
     metadata.decoded?.fill(0);
@@ -25061,11 +24991,13 @@ async function listMissionContainerIds() {
 
 async function listMissionContainers() {
   const ids = await listMissionContainerIds();
-  const out = [];
+  const out = [], sealed = sealedFilesIn('missions');
   for (const id of ids) {
-    const record = await readMissionContainer(id);
+    let record = null;
+    try { record = await readMissionContainer(id); } catch (error) { if (!await sealed.skip(error, id)) throw error; }
     if (record) out.push(record);
   }
+  sealed.tell();
   out.sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
   return out;
 }
@@ -25370,7 +25302,7 @@ function createSessionFullTextSource() {
     // 2F:正文的归属核对(只 lstat/realpath,不读内容)与头的核对+读取并行;结果只在头判定需要正文后才采信,头的错误优先。
     const metadata={};let raw,bodyCheck=null;
     try{await rootOwned();bodyCheck=owned(sessionBodyPaths(id).messages,async()=>{}).then(stat=>({stat}),error=>({error}));await owned(sessionPath(id),rootReal);raw=await sessionHeadStore(id,metadata).read();}
-    catch(error){if(bodyCheck)await bodyCheck;if(error.code==='ENOENT')return null;throw error;}
+    catch(error){if(bodyCheck)await bodyCheck;if(error.code==='ENOENT'||await sealedFileOnly(error))return null;throw error;}   // a sealed head in plain data: nothing to search here, and no reason to refuse the search of all others
     const checkedBody=await bodyCheck;
     if(Buffer.byteLength(raw)>maximum)throw fail('capacity');let head;try{head=JSON.parse(raw);}catch{throw fail('source_invalid');}
     if(!head||typeof head!=='object'||Array.isArray(head)||head.id!==id)throw fail('session_owner_required');
@@ -25389,9 +25321,11 @@ function createSessionFullTextSource() {
       check();if(count>=selected.count)return;
       const probe=WorkDataRecords.lineProbe();probe.feed(Buffer.from(raw));
       if(probe.reserved()){
-        requiresEncryption=true;
-        if(!credential){credential=await WorkDataStore.acquireSnapshot(workDataKeys);check();}
-        raw=await WorkDataRecords.decodeLine(raw,credential.key,{instanceId:credential.instanceId,sessionId:id,kind:'messages',ordinal:count});
+        try{
+          if(!credential){credential=await WorkDataStore.acquireSnapshot(workDataKeys);check();}
+          raw=await WorkDataRecords.decodeLine(raw,credential.key,{instanceId:credential.instanceId,sessionId:id,kind:'messages',ordinal:count});
+          requiresEncryption=true;
+        }catch(error){if(!await sealedFileOnly(error))throw error;raw='{}';}   // one sealed row in plain data keeps its place, but there is nothing to search in it; the search of everything else goes on
         check();
       }
       if(Buffer.byteLength(raw)>maximum)throw fail('capacity');let row;try{row=JSON.parse(raw);}catch{throw fail('source_invalid');}
@@ -56691,6 +56625,7 @@ const AUDIT_SUMMARY_MAP = {
   autonomy_grant_consume: '消耗授权',
   autonomy_grant_revoked: '撤销授权',
   autonomy_grant_expired: '授权过期',
+  sealed_files_skipped: '跳过了打不开的加密旧文件',
 };
 // Fields worth surfacing per kind in the timeline row's one-line summary suffix (kept short; full record
 // goes to `detail`). Purely cosmetic — absent fields are skipped.
@@ -56714,6 +56649,8 @@ function auditSummaryFor(rec) {
     if (rec.tool) bits.push(String(rec.tool)); if (rec.remaining != null) bits.push('剩 ' + rec.remaining + ' 次');
   } else if (kind === 'autonomy_grant_revoked') {
     if (rec.count != null) bits.push(rec.count + ' 张'); else if (rec.tool) bits.push(String(rec.tool));
+  } else if (kind === 'sealed_files_skipped') {
+    if (rec.place) bits.push(String(rec.place)); if (rec.count != null) bits.push(rec.count + ' 个');
   }
   return bits.length ? `${base}（${bits.join(' · ')}）` : base;
 }
@@ -57421,7 +57358,7 @@ async function readUserPlaybookText(fileName) {
 
 // Read every *.json in a dir, normalize each; skip unreadable/invalid. Returns a Map<id, playbook>.
 async function readPlaybooksFromDir(dir) {
-  const out = new Map();
+  const out = new Map(), sealed = sealedFilesIn('playbooks');
   const userFiles = path.resolve(dir) === path.resolve(paths.playbooks);
   let files = [];
   try { files = await fsp.readdir(dir); } catch { return out; } // dir absent → empty
@@ -57440,11 +57377,11 @@ async function readPlaybooksFromDir(dir) {
       const pb = normalizePlaybook(raw);
       if (pb) out.set(pb.id, pb);
     } catch (error) {
-      if (String(error && error.code || '').startsWith('work_data')) throw error;
+      if (!await sealed.skip(error, f) && String(error && error.code || '').startsWith('work_data')) throw error;
       /* skip unreadable/corrupt legacy records */
     }
   }
-  return out;
+  return sealed.tell(out);
 }
 
 // Built-ins ∪ user (user id collisions OVERRIDE built-in). Returns an array; each entry carries `builtin`
@@ -57454,6 +57391,8 @@ async function loadAllPlaybooks() {
   const users = await readPlaybooksFromDir(paths.playbooks);
   const merged = new Map();
   for (const [id, pb] of builtins) merged.set(id, { ...pb, builtin: true });
+  // 用户改过的那份是密文、读不出:同名的内置模板也不出现。拿它顶替,人和模型就会照着另一套步骤做而不知道。
+  for (const file of users.sealed || []) merged.delete(file.slice(0, -5));
   for (const [id, pb] of users) merged.set(id, { ...pb, builtin: false }); // user后读 → 覆盖内置(id 冲突)
   return [...merged.values()];
 }
@@ -63787,7 +63726,8 @@ const STEWARD_THREAD_STATE_RULES = Object.freeze([
 // 主控记录的状态同理。thread_relay 是接力链的【主控记录】(住在源线程名下、不执行任何东西),它的取消或待验收
 // 说的是下游,不是这条线程自己的活 —— 不算。入参是 13d missionRunDigest 的摘要形状(卡片 lastRun /
 // 08 stewardThreadLastRunIncomplete 现取的那一份),前端 mission-state.js 的 runIncomplete 是逐字抄写件。
-const STEWARD_RUN_INCOMPLETE_STATUSES = Object.freeze(['failed', 'partial', 'stopped', 'interrupted', 'cancelled', 'paused']);
+// 'unreadable' = 最近一次运行的文件是撤下的加密留下的、读不出成败(08 missionLatestRun):不说它跑成了。
+const STEWARD_RUN_INCOMPLETE_STATUSES = Object.freeze(['failed', 'partial', 'stopped', 'interrupted', 'cancelled', 'paused', 'unreadable']);
 function stewardRunIncomplete(run) {
   if (!run || typeof run !== 'object') return false;
   if (String(run.kind || '') === 'thread_relay') return false;
@@ -65004,9 +64944,12 @@ function memoryReviewDue(entry, nowMs = Date.now()) {
 async function readMemoryUsageState() {
   try { return await memoryUsageStore.read(); }
   catch (error) {
-    // 明文坏文件沿用旧契约（当空 + 诊断由适配器记）；加密类错误一律冒泡，绝不回空。
-    if (!String((error && error.code) || '').startsWith('work_data')) return { schema: 1, entries: {} };
-    throw error;
+    // 明文坏文件沿用旧契约（当空 + 诊断由适配器记）；开着加密时的错误一律冒泡，绝不回空。
+    // 3.3:明文数据里的这一份是密文时也当空 —— 每个回合都要先读它,它打不开不能让所有对话都答不了。写侧不许盖掉密文,次数只是不再长。
+    const sealed = sealedFilesIn('memory');
+    if (!await sealed.skip(error, path.basename(memoryUsageFile())) && String((error && error.code) || '').startsWith('work_data')) throw error;
+    sealed.tell();
+    return { schema: 1, entries: {} };
   }
 }
 
@@ -65149,8 +65092,9 @@ async function memoryBodyAuthority() {
 // 之前就抛,不会拿旧明文顶替。
 // stat 与未命中的读/解封按 MEMORY_DIR_IO_CONCURRENCY 有界并发;结果、缓存写入顺序与报错(按 readdir 序第一个
 // work_data 错误)与串行版相同。shared 由 loadMemoryRegistry 传入,同一次注册表读只解一次配置与 authority。
+// 明文数据里的密文条目跳过(02 sealedFilesIn);sealed = 跳过了哪些 id:它们还在,不能当成「已删」。
 async function readMemoryDir(dir, scope, shared = null) {
-  const out = new Map();
+  const out = new Map(), sealedFiles = sealedFilesIn('memory/' + (scope === 'global' ? scope : scope + '/' + path.basename(dir)));
   let files = [];
   try { files = await fsp.readdir(dir); } catch { return out; } // 目录不存在 → 空(零开销短路)
   if (!shared) shared = memoryRegistryShared();
@@ -65212,7 +65156,7 @@ async function readMemoryDir(dir, scope, shared = null) {
   for (let index = 0; index < candidates.length; index++) {
     const { id, file } = candidates[index], row = loaded[index];
     if (!row) continue;
-    if (row.error) { if (memoryBodyIsWorkDataError(row.error)) throw row.error; continue; }
+    if (row.error) { if (!await sealedFiles.skip(row.error, id) && memoryBodyIsWorkDataError(row.error)) throw row.error; continue; }
     if (row.hit) { MEMORY_ENTRY_STAT.set(row.hit, row.stat); out.set(id, row.hit); continue; }
     const { raw, cacheKey, statIdentity, sealed, racy } = row;
     const fm = parseFrontmatter(raw);
@@ -65250,7 +65194,7 @@ async function readMemoryDir(dir, scope, shared = null) {
       MEMORY_HEAD_CACHE.set(file, { key: cacheKey, statIdentity, sealed, authority: row.authority, entry, trusted: !racy });
     }
   }
-  return out;
+  return sealedFiles.tell(out);
 }
 
 // loadMemoryRegistry(cwd) → [{id, scope, name, description, type, file(绝对路径), createdAt, ...}]。global +
@@ -65284,14 +65228,18 @@ function memorySemanticHeaderText(id, fm, type) {
   return [id, (fm.name || id).slice(0, 120), description, summary && summary !== description ? summary : '', type].filter(Boolean).join(' ');
 }
 async function loadMemoryRegistry(cwd) {
-  const out = [];
+  const out = [], sealed = [];
   const shared = memoryRegistryShared();
-  for (const [, e] of await readMemoryDir(memoryGlobalDir(), 'global', shared)) out.push(e);
-  if (cwd) for (const [, e] of await readMemoryDir(memoryProjectDir(cwd), 'project', shared)) out.push(e);
+  for (const scope of cwd ? ['global', 'project'] : ['global']) {
+    const read = await readMemoryDir(scope === 'global' ? memoryGlobalDir() : memoryProjectDir(cwd), scope, shared);
+    for (const entry of read.values()) out.push(entry);
+    for (const id of read.sealed || []) sealed.push(scope + ':' + id);
+  }
   out.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')) || String(a.name).localeCompare(String(b.name)));
   // 不可枚举:不进 JSON/展开,只给快照回验比对「这次注册表是用哪把钥匙解出来的」。
   // 一个目录都没读到(空库)时是 null:快照回验对它不走廉价放行。
   // 开关关着但读到过封印文件时,记的是解封用的那把钥匙(快照回验据此逐次确认钥匙没换)。
+  Object.defineProperty(out, 'sealed', { value: sealed });   // 'scope:id':是密文、没列出来的条目,它们还在
   Object.defineProperty(out, 'authority', { value: shared.value ? (shared.value.authority || shared.sealed || '') : null, enumerable: false });
   return out;
 }
@@ -65306,7 +65254,7 @@ async function listMemoryProjectGroups(excludeKey) {
     if (!d.isDirectory() || d.name === excludeKey) continue;
     const entries = [...(await readMemoryDir(path.join(base, d.name), 'project')).values()];
     if (!entries.length) continue;
-    const meta = await readMemoryProjectMeta(path.join(base, d.name));
+    const meta = await readMemoryProjectMeta(path.join(base, d.name)).catch(async error => { if (await sealedFileOnly(error)) return null; throw error; });   // 密文的说明只少个名字,记忆照列
     out.push({ projectKey: d.name, path: (meta && meta.path) || '', label: (meta && meta.label) || d.name, count: entries.length, items: entries.map(e => ({ id: e.id, name: e.name })) });
   }
   return out;
@@ -66626,12 +66574,7 @@ async function proposeMemoryRelationRevoke(args, ctx) {
   const relationId = String(args && args.relationId || '').trim();
   if (!SKILL_ID_RE.test(relationId)) return { ok: false, error: 'invalid relation id' };
   // 确认关系存在(跨 scope 查找,与 confirm/delete 同型)。
-  let found = null, foundScope = 'project';
-  for (const scope of ['project', 'global']) {
-    const all = await readMemoryRelations(scope, cwd);
-    const idx = all.findIndex(x => x.id === relationId);
-    if (idx >= 0) { found = all[idx]; foundScope = scope; break; }
-  }
+  const hit = await findMemoryRelation(relationId, cwd), found = hit && hit.all[hit.idx], foundScope = hit ? hit.scope : 'project';
   if (!found) return { ok: false, error: '关系不存在(没有这个 id);已确认的关系在记忆面板里查看和撤销' };
   const note = fmVal(String((args && args.note) || '')).slice(0, 200);
   const reason = fmVal(String((args && args.reason) || '')).slice(0, 240) || note;
@@ -67586,6 +67529,29 @@ async function readMemoryRelations(scope, cwd) {
   }
 }
 
+// 每个回合都要读关系,列清单和维护建议也读:那一份是密文时当没有关系,日志说一次(返回的空清单带 sealed)。
+// 要改它、要断言「没有这条」的地方用上面那个,照旧拒绝。
+async function readableMemoryRelations(scope, cwd) {
+  try { return await readMemoryRelations(scope, cwd); }
+  catch (error) {
+    const file = memoryRelationsFile(scope, cwd), sealed = sealedFilesIn('memory/' + path.relative(paths.memory, path.dirname(file)).split(path.sep).join('/'));
+    if (!await sealed.skip(error, path.basename(file))) throw error;
+    return sealed.tell([]);
+  }
+}
+// 跨 scope 找一条关系(project 先,再 global)→ { scope, all, idx } 或 null。有一份是密文时先看另一份;都没有就把那个错误
+// 抛出去:它可能就在读不出的那一份里,不能说「不存在」。
+async function findMemoryRelation(id, cwd) {
+  let sealed = null;
+  for (const scope of ['project', 'global']) {
+    const all = await readMemoryRelations(scope, cwd).catch(async error => { if (!await sealedFileOnly(error)) throw error; sealed = error; return []; });
+    const idx = all.findIndex(x => x.id === id);
+    if (idx >= 0) return { scope, all, idx };
+  }
+  if (sealed) throw sealed;
+  return null;
+}
+
 async function writeMemoryRelations(scope, cwd, arr) {
   await readMemoryRelations(scope, cwd); // 认证既有容器，禁止用新数组覆盖解不开的数据。
   const dir = scope === 'global' ? memoryGlobalDir() : memoryProjectDir(cwd);
@@ -67598,7 +67564,7 @@ async function writeMemoryRelations(scope, cwd, arr) {
 // relations 仅含 confirmed(默认,供检索/UI);true 时含全部(供提议者复核)。scope 缺省读 project。
 async function listMemoryRelations(cwd, scope, opts = {}) {
   const sc = scope === 'global' ? 'global' : 'project';
-  const all = await readMemoryRelations(sc, cwd);
+  const all = await readableMemoryRelations(sc, cwd);
   const confirmed = all.filter(r => r.confirmed === true);
   const pending = all.filter(r => r.confirmed !== true);
   const relations = opts.includePending ? all : confirmed;
@@ -67655,32 +67621,26 @@ async function proposeMemoryRelation(rel, cwd, opts = {}) {
 // 跨 scope 查找:project 找不到再查 global(用户确认时不必区分 scope,但改写仍落回原 scope 文件)。
 async function confirmMemoryRelation(id, cwd) {
   if (!SKILL_ID_RE.test(String(id || ''))) return { ok: false, error: '无效的关系 id' };
-  for (const scope of ['project', 'global']) {
-    const all = await readMemoryRelations(scope, cwd);
-    const idx = all.findIndex(x => x.id === id);
-    if (idx < 0) continue;
-    if (all[idx].confirmed === true) return { ok: false, error: '该关系已确认', relation: all[idx] };
-    all[idx].confirmed = true; // 仅此一字段;其余忽略(防偷换)
-    await writeMemoryRelations(scope, cwd, all);
-    try { logEvent({ kind: 'memory_relation_confirm', id, scope }); } catch { /* 审计失败不阻断 */ }
-    return { ok: true, relation: all[idx] };
-  }
-  return { ok: false, error: '关系不存在' };
+  const hit = await findMemoryRelation(id, cwd);
+  if (!hit) return { ok: false, error: '关系不存在' };
+  const { scope, all, idx } = hit;
+  if (all[idx].confirmed === true) return { ok: false, error: '该关系已确认', relation: all[idx] };
+  all[idx].confirmed = true; // 仅此一字段;其余忽略(防偷换)
+  await writeMemoryRelations(scope, cwd, all);
+  try { logEvent({ kind: 'memory_relation_confirm', id, scope }); } catch { /* 审计失败不阻断 */ }
+  return { ok: true, relation: all[idx] };
 }
 
 // deleteMemoryRelation(id, cwd) -> 删边(仅用户调)。跨 scope 查找同 confirm。
 async function deleteMemoryRelation(id, cwd) {
   if (!SKILL_ID_RE.test(String(id || ''))) return { ok: false, error: '无效的关系 id' };
-  for (const scope of ['project', 'global']) {
-    const all = await readMemoryRelations(scope, cwd);
-    const idx = all.findIndex(x => x.id === id);
-    if (idx < 0) continue;
-    const removed = all.splice(idx, 1)[0];
-    await writeMemoryRelations(scope, cwd, all);
-    try { logEvent({ kind: 'memory_relation_delete', id, scope, type: removed.type }); } catch { /* 审计失败不阻断 */ }
-    return { ok: true, relation: removed };
-  }
-  return { ok: false, error: '关系不存在' };
+  const hit = await findMemoryRelation(id, cwd);
+  if (!hit) return { ok: false, error: '关系不存在' };
+  const { scope, all, idx } = hit;
+  const removed = all.splice(idx, 1)[0];
+  await writeMemoryRelations(scope, cwd, all);
+  try { logEvent({ kind: 'memory_relation_delete', id, scope, type: removed.type }); } catch { /* 审计失败不阻断 */ }
+  return { ok: true, relation: removed };
 }
 
 // buildMemoryConflictMap(cwd) -> Map<memoryId, Set<conflictId>>。仅 confirmed contradicts;pending 不计入(威胁 6)。
@@ -67694,7 +67654,7 @@ async function buildMemoryConflictMap(cwd) {
   const add = (a, b) => { if (!map.has(a)) map.set(a, new Set()); map.get(a).add(b); };
   const supersedeEdges = [];
   for (const scope of ['project', 'global']) {
-    const all = await readMemoryRelations(scope, cwd);
+    const all = await readableMemoryRelations(scope, cwd);
     for (const r of all) {
       if (r.confirmed !== true) continue;
       if (r.type === 'contradicts') { add(r.from, r.to); add(r.to, r.from); }
@@ -67719,7 +67679,7 @@ async function buildMemoryConflictMap(cwd) {
 async function readConfirmedSupersedeEdges(cwd) {
   const out = [];
   for (const scope of ['project', 'global']) {
-    for (const r of await readMemoryRelations(scope, cwd)) {
+    for (const r of await readableMemoryRelations(scope, cwd)) {
       if (r.confirmed === true && r.type === 'supersedes' && r.from !== r.to) out.push({ scope, from: r.from, to: r.to });
     }
   }
@@ -67791,13 +67751,14 @@ async function analyzeMemoryMaintenance(cwd, scope, opts = {}) {
   const nowMs = Number.isFinite(parsedNow) ? parsedNow : Date.now();
   const dir = sc === 'global' ? memoryGlobalDir() : memoryProjectDir(cwd);
   const memories = await readMemoryDir(dir, sc);
-  const allRelations = await readMemoryRelations(sc, cwd);
+  const allRelations = await readableMemoryRelations(sc, cwd);
   const confirmed = allRelations.filter(r => r.confirmed === true);
   const valid = confirmed.filter(r => memories.has(r.from) && memories.has(r.to));
+  const gone = id => !memories.has(id) && !memories.sealed?.includes(id);   // 密文条目读不出,但没有被删
   const orphanedRelations = allRelations
-    .filter(r => !memories.has(r.from) || !memories.has(r.to))
+    .filter(r => gone(r.from) || gone(r.to))
     .map(r => ({ id: r.id, type: r.type, from: r.from, to: r.to, confirmed: r.confirmed === true,
-      missing: [!memories.has(r.from) ? r.from : '', !memories.has(r.to) ? r.to : ''].filter(Boolean) }))
+      missing: [gone(r.from) ? r.from : '', gone(r.to) ? r.to : ''].filter(Boolean) }))
     .sort((a, b) => a.id.localeCompare(b.id));
 
   // 聚类把 4 种 confirmed 关系都视为“相关”无向边；方向与语义仍保留在 relationTypes/关系存储中。
@@ -67856,7 +67817,7 @@ async function analyzeMemoryMaintenance(cwd, scope, opts = {}) {
       reason = 'superseded'; priority = 'high';
       replacements = [...replacementByTarget.get(id)].sort();
       relationIds = [...supersedeRelationsByTarget.get(id)].sort();
-    } else if (ageDays != null && ageDays >= staleDays && !adjacency.has(id)) {
+    } else if (ageDays != null && ageDays >= staleDays && !adjacency.has(id) && !allRelations.sealed) {   // 关系读不出时说不了谁孤立
       reason = 'stale_isolated'; priority = 'low';
     } else continue;
     expirySuggestions.push({
@@ -76424,17 +76385,21 @@ async function saveAgentRun(run) {
     }
   });
 }
+// 明文数据里的密文快照跳过(02 sealedFilesIn):返回的数组带着 sealed / sealedNewest,最近一次是谁由 missionLatestRun 判。
 async function listAgentRuns(sessionId) {
   const dir = agentRunDir(sessionId);
   let files = []; try { files = await fsp.readdir(dir); } catch { return []; }
-  const out = [];
+  const out = [], sealed = sealedFilesIn('agent-runs/' + sessionId);
   for (const file of files.filter(f => /^run_[a-f0-9]+\.json$/i.test(f))) {
     try {
       const run = await readAgentRunSnapshot(sessionId, file.slice(0, -5));
       if (run && !run.historyDeletedAt) out.push(run);
-    } catch (error) { if (String(error && error.code || '').startsWith('work_data')) throw error; /* skip corrupt/incomplete legacy records */ }
+    } catch (error) {
+      const at = await fsp.stat(path.join(dir, file)).then(stat => stat.mtimeMs, () => Infinity);
+      if (!await sealed.skip(error, file.slice(0, -5), at) && String(error && error.code || '').startsWith('work_data')) throw error; /* skip corrupt/incomplete legacy records */
+    }
   }
-  return out.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+  return sealed.tell(out).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
 }
 // ── digest 轮询的磁盘摘要缓存(性能) ─────────────────────────────────────────────────────────────
 // GET /api/agent-runs?view=digest 每 ~2s 被前端轮询,而 listAgentRuns 会把该会话【每个 run 快照】整份读盘 +
@@ -76447,7 +76412,7 @@ async function listAgentRuns(sessionId) {
 //   · 完整视图/其它 listAgentRuns 调用方不走这里,仍读全量,行为不变。
 // agentRunDigestStats 是给测试数「读了几个 run 文件」的确定性计数(不靠墙钟)。
 const AGENT_RUN_DIGEST_CACHE_MAX = 4096;
-const agentRunDigestCache = new Map(); // 绝对文件路径 -> { mtimeMs, ctimeMs, size, ino, shadow|null }
+const agentRunDigestCache = new Map(); // 绝对文件路径 -> { mtimeMs, ctimeMs, size, ino, shadow|null, sealed? }
 // 进程内每写 / 删一个 run 文件 +1。列举时 stat 之前记下,填缓存之前比一眼:期间有写就不填(审查轮:ino 恒 0、mtime 粒度粗的
 // 文件系统上,「stat → 写者 rename + delete 条目 → 列举把旧内容 set 进去」会把旧摘要钉在新戳下,直到下一次写)。
 let agentRunDigestWriteSeq = 0;
@@ -76471,18 +76436,23 @@ function agentRunDigestShadow(run) {
 async function listAgentRunDigests(sessionId) {
   const dir = agentRunDir(sessionId);
   let files = []; try { files = await fsp.readdir(dir); } catch { return []; }
-  const out = [];
+  const out = [], sealed = sealedFilesIn('agent-runs/' + sessionId);
   for (const file of files.filter(f => /^run_[a-f0-9]+\.json$/i.test(f))) {
-    const full = path.join(dir, file);
+    const full = path.join(dir, file), writeSeq = agentRunDigestWriteSeq;
+    let st = null;
+    const remember = row => {
+      if (agentRunDigestCache.size >= AGENT_RUN_DIGEST_CACHE_MAX && !agentRunDigestCache.has(full)) agentRunDigestCache.clear();
+      if (writeSeq === agentRunDigestWriteSeq) agentRunDigestCache.set(full, { mtimeMs: st.mtimeMs, ctimeMs: st.ctimeMs, size: st.size, ino: st.ino, ...row });
+    };
     try {
-      const writeSeq = agentRunDigestWriteSeq;
-      const st = await fsp.stat(full);
+      st = await fsp.stat(full);
       const hit = agentRunDigestCache.get(full);
       if (hit && hit.mtimeMs === st.mtimeMs && hit.ctimeMs === st.ctimeMs && hit.size === st.size && hit.ino === st.ino) {
         // Plaintext keeps its zero-key cache path. Sealed cache entries require the current key identity.
         if (!hit.authStamp || hit.authStamp === await agentRunSnapshotStamp()) {
           agentRunDigestStats.hits += 1;
           if (hit.shadow) out.push(hit.shadow);
+          else if (hit.sealed) sealed.add(file.slice(0, -5), st.mtimeMs);
           continue;
         }
       }
@@ -76490,12 +76460,19 @@ async function listAgentRunDigests(sessionId) {
       const metadata = {};
       const run = await readAgentRunSnapshot(sessionId, file.slice(0, -5), metadata);
       const shadow = run ? agentRunDigestShadow(run) : null;   // 坏/空快照也记一笔(同戳不再重读),与 listAgentRuns 一样跳过
-      if (agentRunDigestCache.size >= AGENT_RUN_DIGEST_CACHE_MAX && !agentRunDigestCache.has(full)) agentRunDigestCache.clear();
-      if (writeSeq === agentRunDigestWriteSeq) agentRunDigestCache.set(full, { mtimeMs: st.mtimeMs, ctimeMs: st.ctimeMs, size: st.size, ino: st.ino, shadow, authStamp: metadata.authStamp || '' });
+      remember({ shadow, authStamp: metadata.authStamp || '' });
       if (shadow) out.push(shadow);
-    } catch (error) { agentRunDigestCache.delete(full); if (String(error && error.code || '').startsWith('work_data')) throw error; /* skip corrupt/incomplete legacy records */ }
+    } catch (error) {
+      agentRunDigestCache.delete(full);
+      // 密文也按文件戳记一笔:前端每 2 秒问一次,不必每次都再去开它。记多久见 02 sealedNoteLasts。
+      if (await sealed.skip(error, file.slice(0, -5), st ? st.mtimeMs : Infinity)) {
+        const lasts = st ? sealedNoteLasts(error) : 0;
+        if (lasts) remember({ shadow: null, sealed: true });
+        if (lasts && lasts !== Infinity) setTimeout(() => agentRunDigestCache.delete(full), lasts).unref();
+      } else if (String(error && error.code || '').startsWith('work_data')) throw error; /* skip corrupt/incomplete legacy records */
+    }
   }
-  return out.sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+  return sealed.tell(out).sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
 }
 // digest 一行:live 且有内存对象的 run 以【内存】为准(快照节流 1.5s,磁盘恒旧),否则用磁盘摘要。
 // r 是 listAgentRunDigests 的摘要,或路由把 live.run 浅展开叠上 live/paused 之后的对象;键序即下发序。
@@ -76521,6 +76498,8 @@ function agentRunDigestRow(r, live) {
 }
 // 列表与会话头都用最新一次运行作为交付证据。接力主控记录保存在源线程名下，
 // 它跟踪下游，不得覆盖本线程自己的失败或中断。
+// 3.3:读不出的密文运行(runs.sealedNewest)也可能就是最近一次。文件的修改时间不会早于那次运行的开始,所以读得出的最近一次
+// 若开始得比它还晚,它就不是;否则如实回一条 status 'unreadable'(06i / mission-state.js 都算「没跑成」),不拿更早那次的成败顶替。
 function missionLatestRun(runs, executionOnly = false) {
   let latest = null;
   for (const run of Array.isArray(runs) ? runs : []) {
@@ -76528,6 +76507,8 @@ function missionLatestRun(runs, executionOnly = false) {
     const cmp = latest && String(run.createdAt || '').localeCompare(String(latest.createdAt || ''));
     if (!latest || cmp > 0 || (cmp === 0 && String(run.id).localeCompare(String(latest.id)) > 0)) latest = run;
   }
+  const unread = runs && runs.sealedNewest;
+  if (unread && !(latest && Date.parse(latest.createdAt || '') > unread.at)) return { id: unread.id, status: 'unreadable' };
   return latest;
 }
 
@@ -78460,17 +78441,17 @@ function personalAgentWorkflowStore(fileName) {
 }
 async function readPersonalAgentWorkflows() {
   let files = []; try { files = await fsp.readdir(paths.agentWorkflows); } catch { return []; }
-  const out = [];
+  const out = [], sealed = sealedFilesIn('agent-workflows');
   for (const file of files.filter(x => x.endsWith('.json'))) {
     try {
       const wf = normalizeAgentWorkflow(safeJsonParse(await personalAgentWorkflowStore(file).read()), { source: 'personal' });
       if (wf) out.push(wf);
     } catch (error) {
-      // Legacy bad plaintext is still skipped. Sealed failures cannot hide a missing personal layer.
-      if (String(error && error.code || '').startsWith('work_data')) throw error;
+      // Legacy bad plaintext is still skipped. Without the key of encrypted data nothing can be read: then the layer is refused, not hidden.
+      if (!await sealed.skip(error, file) && String(error && error.code || '').startsWith('work_data')) throw error;
     }
   }
-  return out;
+  return sealed.tell(out);
 }
 async function readProjectAgentWorkflows(cwd) {
   try { const raw = safeJsonParse(await fsp.readFile(projectAgentWorkflowsFile(cwd), 'utf8'), {}); return (Array.isArray(raw.workflows) ? raw.workflows : []).map(x => normalizeAgentWorkflow(x, { source: 'project' })).filter(Boolean); } catch { return []; }
@@ -78481,6 +78462,7 @@ async function getAgentWorkflowLayers(cwd) {
   const personal = await readPersonalAgentWorkflows();
   const project = await readProjectAgentWorkflows(cwd);
   const merged = new Map(); for (const raw of BUILTIN_AGENT_WORKFLOWS) { const wf = normalizeAgentWorkflow(raw, { source: 'builtin', builtin: true }); if (wf) merged.set(wf.id, wf); }
+  for (const file of personal.sealed || []) merged.delete(file.slice(0, -5));   // 用户那份是密文:不拿同名的内置模板顶替(同 06 loadAllPlaybooks)
   for (const wf of personal) merged.set(wf.id, wf);
   for (const wf of project) merged.set(wf.id, wf);
   return { workflows: [...merged.values()], saved: { personal: personal.map(wf => wf.id), project: project.map(wf => wf.id) } };
@@ -83875,7 +83857,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       previousUsage = null;
       retiredImages=0;
       if (skipAutoCompactOnce) skipAutoCompactOnce = false; // 45f P2-5:L1-only 重试的下一迭代跳过 L2 白跑
-      else if (await maybeAutoCompact(session, requestProvider, budgetPromptFull, config, onEvent, model, toolLoading.current(), ctrl && ctrl.signal, {executionOwner,saveOptions:turnSaveOpts,canRecall:useTools && recallOffered,observedTokens,recordings:preparedToolMedia.recordings})) {
+      else if (await maybeAutoCompact(session, requestProvider, budgetPromptFull, config, onEvent, model, toolLoading.current(), ctrl && ctrl.signal, {canRecall:useTools && recallOffered,observedTokens,recordings:preparedToolMedia.recordings})) {
         observedTokens = 0;
         settleTools();
         touch();
@@ -84070,10 +84052,10 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
           const estimatedAtFailure = calibratedRequest();
           const reason = recovery === 'disconnect' ? '接近上下文上限时连接中断' : '服务端判定上下文超限';
           // 快照 → L1 蒸发 → L2 摘要重播种,与子代理走同一个内核(10 runForcedOverflowCompaction)。
-          let precompactGuard=null;const forced = await runForcedOverflowCompaction({
+          const forced = await runForcedOverflowCompaction({
             history: session.providerHistory, privacyHistoryOwner: session, scope: 'main', provider: requestProvider, model, config,
             canRecall: useTools && recallOffered,
-            snapshot: async()=>{const history=session.providerHistory;precompactGuard=await observationCommitBeforeCompact(session,history,config,executionOwner,ctrl&&ctrl.signal,turnSaveOpts);const prefix=await writeHistorySnapshot(session.id,session.turnSeq,history,config.runtimeObservationReducerV1===true);if(precompactGuard)await precompactGuard();return prefix;},precompactGuard:()=>precompactGuard,
+            snapshot: () => writeHistorySnapshot(session.id, session.turnSeq, session.providerHistory, config.runtimeObservationReducerV1 === true),
             onEvent, logFields: { sessionId: session.id, turnSeq: session.turnSeq },
             summaryAuxCtx: { sessionId: session.id, turnSeq: session.turnSeq, trigger: 'context_overflow_retry' },
             beforeTokens: estBeforeCall, error: call.httpError,
@@ -86743,44 +86725,23 @@ async function writeHistorySnapshot(sessionId, turnSeq, history, stableRef = fal
   } catch { return ''; /* safety net, never fatal */ }
 }
 
-// Only a trusted main-session compaction may publish a persistent owner proof.
-// Unregistered legacy/child snapshots are never inferred from their names.
+// Which snapshots belong to a session is kept in memory, bound to the session object: after a restart only the references
+// that stand in the compacted history still open an original. (3.1 also kept a list on the disk, but only for encrypted
+// data; its files are left alone.) Unregistered legacy/child snapshots are never inferred from their names.
 const observationSnapshotOwners = new WeakMap();
-async function rememberObservationSnapshot(session, history, prefix, authorityGuard=null) {
+async function rememberObservationSnapshot(session, history, prefix) {
   if (!session || session.providerHistory !== history || !/^history:\d+:[a-f0-9]{16}$/.test(String(prefix || '')) || sessionObjectIsStale(session)) return;
   try {
     const source=createSessionFullTextSource(),selected=await source.inspect(session.id),generation=Number(session.rewindGen)||0;
     if(!selected||typeof selected.head.createdAt!=='string'||!selected.head.createdAt||selected.head.createdAt!==session.createdAt||(Number(selected.head.rewindGen)||0)!==generation||Number(prefix.split(':')[1])>(Number(selected.head.turnSeq)||0))return;
     const anchor=crypto.createHash('sha256').update(JSON.stringify([session.id,selected.head.createdAt])).digest('hex');
-    const guard=async()=>{if(authorityGuard)await authorityGuard();if(sessionObjectIsStale(session)||(Number(session.rewindGen)||0)!==generation||session.providerHistory!==history||await source.epoch(session.id)!==selected.epoch||source.sequence(session.id)!==selected.sequence)throw Object.assign(Error('observation_recall.source_changed'),{code:'observation_recall.source_changed'});if(authorityGuard)await authorityGuard();};
-    const config=await readConfig(),digest=crypto.createHash('sha256').update(JSON.stringify(history)).digest('hex');await guard();
-    const committed=config.workDataEncryptionV1===true&&await journalObservationSnapshotCommitted(session.id,selected.head,digest);await guard();
-    if(committed){const commitGuard=async()=>{await guard();if(!await journalObservationSnapshotCommitted(session.id,selected.head,digest))throw Object.assign(Error('observation_recall.source_changed'),{code:'observation_recall.source_changed'});await guard();};await journalRegisterObservationOwner(session.id,anchor,generation,prefix,commitGuard);}
-    else{
-      const parts=prefix.split(':'),verified=await journalReadHistory(session.id,`history-${parts[1]}-${parts[2]}.json.gz`,null,{maxDecodedBytes:16*1024*1024,maxCompressedBytes:8*1024*1024}),actual=crypto.createHash('sha256').update(JSON.stringify(verified)).digest('hex');
-      if(actual!==digest||!digest.startsWith(parts[2]))throw Error('observation_recall.owner_mismatch');await guard();
-      const prior=observationSnapshotOwners.get(session),items=prior&&prior.anchor===anchor&&prior.rewindGen===generation?prior.items.filter(row=>row.prefix!==prefix):[];
-      items.push({prefix,digest});if(items.length>16)items.shift();observationSnapshotOwners.set(session,{anchor,rewindGen:generation,items});
-    }
-  } catch(error) { if(error?.observationPrecompactGuardFailure)throw error;if(authorityGuard&&!['ENOSPC','EIO','EMFILE','ENFILE','EBUSY'].includes(error?.code))throw Object.assign(Error('observation_recall.precompact_owner',{cause:error}),{code:error?.code||'observation_recall.precompact_owner',observationPrecompactGuardFailure:true});try { logEvent({kind:'observation_owner_registration_failed',sessionId:session.id,error:String(error?.code||'registration_failed')}); } catch {} }
-}
-
-// A saved pre-compaction history is an independent committed fact, not proof
-// that the enclosing turn completed. The later owner still authenticates the
-// exact saved body and snapshot, and every read applies current authority.
-async function observationCommitBeforeCompact(session,history,config,executionOwner,signal,saveOptions={}) {
-  if(!executionOwner||!session||session.providerHistory!==history||config.workDataEncryptionV1!==true||!observationRecallEnabled(config))return null;
-  const id=session.id,anchor=session.createdAt,generation=Number(session.rewindGen)||0,turn=session.turnSeq,configGeneration=configReadGeneration;
-  const serialized=JSON.stringify(history);if(Buffer.byteLength(serialized)>16*1024*1024)return null;const digest=crypto.createHash('sha256').update(serialized).digest('hex');
-  const guardedError=cause=>Object.assign(Error('observation_recall.precompact_authority',{cause}),{code:cause?.code||'observation_recall.precompact_authority',observationPrecompactGuardFailure:true});
-  const guard=async()=>{try{if(signal?.aborted||executionOwner.cancelRequested||sessionObjectIsStale(session)||session.id!==id||session.createdAt!==anchor||(Number(session.rewindGen)||0)!==generation||session.turnSeq!==turn||session.providerHistory!==history||configReadGeneration!==configGeneration||crypto.createHash('sha256').update(JSON.stringify(history)).digest('hex')!==digest)throw Object.assign(Error('observation_recall.scope_changed'),{code:'observation_recall.scope_changed'});assertSessionExecutionOwner(id,executionOwner);await revalidateSessionExecutionPermission(id,executionOwner);assertSessionExecutionOwner(id,executionOwner);if(signal?.aborted||executionOwner.cancelRequested||sessionObjectIsStale(session)||session.id!==id||session.createdAt!==anchor||session.providerHistory!==history||(Number(session.rewindGen)||0)!==generation||session.turnSeq!==turn||configReadGeneration!==configGeneration||crypto.createHash('sha256').update(JSON.stringify(history)).digest('hex')!==digest)throw Object.assign(Error('observation_recall.scope_changed'),{code:'observation_recall.scope_changed'});}catch(error){throw guardedError(error);}};
-  try{await guard();const source=createSessionFullTextSource(),before=await source.inspect(id);await guard();if(!before||before.head.createdAt!==anchor||(Number(before.head.rewindGen)||0)!==generation)return null;
-  if(!await journalObservationSnapshotCommitted(id,before.head,digest)){
-    const sequence=sessionDiskWriteSeqOf(id);await guard();
-    try{await saveSession(session,{...saveOptions,executionOwner,throwIfTurnSuperseded:true,throwIfStale:true,ifUnwrittenSince:sequence,writer:'observation-before-compact'});}
-    catch(error){if(['ENOSPC','EIO','EMFILE','ENFILE','EBUSY'].includes(error?.code)){try{logEvent({kind:'observation_precompact_save_unavailable',sessionId:id,error:error.code});}catch{}return null;}throw guardedError(error);}
-  }
-  await guard();const after=await source.inspect(id);await guard();if(!after||after.head.createdAt!==anchor||(Number(after.head.rewindGen)||0)!==generation||!await journalObservationSnapshotCommitted(id,after.head,digest))return null;await guard();return guard;}catch(error){if(error?.observationPrecompactGuardFailure)throw error;throw guardedError(error);}
+    const guard=async()=>{if(sessionObjectIsStale(session)||(Number(session.rewindGen)||0)!==generation||session.providerHistory!==history||await source.epoch(session.id)!==selected.epoch||source.sequence(session.id)!==selected.sequence)throw Object.assign(Error('observation_recall.source_changed'),{code:'observation_recall.source_changed'});};
+    const digest=crypto.createHash('sha256').update(JSON.stringify(history)).digest('hex');await guard();
+    const parts=prefix.split(':'),verified=await journalReadHistory(session.id,`history-${parts[1]}-${parts[2]}.json.gz`,null,{maxDecodedBytes:16*1024*1024,maxCompressedBytes:8*1024*1024}),actual=crypto.createHash('sha256').update(JSON.stringify(verified)).digest('hex');
+    if(actual!==digest||!digest.startsWith(parts[2]))throw Error('observation_recall.owner_mismatch');await guard();
+    const prior=observationSnapshotOwners.get(session),items=prior&&prior.anchor===anchor&&prior.rewindGen===generation?prior.items.filter(row=>row.prefix!==prefix):[];
+    items.push({prefix,digest});if(items.length>16)items.shift();observationSnapshotOwners.set(session,{anchor,rewindGen:generation,items});
+  } catch(error) { try { logEvent({kind:'observation_owner_registration_failed',sessionId:session.id,error:String(error?.code||'registration_failed')}); } catch {} }
 }
 
 let observationSemanticRetrieval=null;
@@ -86815,15 +86776,14 @@ async function searchObservationSnapshots(session, query, ctx, maxChars) {
   if(ctx.signal?.aborted||sessionObjectIsStale(session))throw Object.assign(Error('observation_recall.scope_changed'),{code:'observation_recall.scope_changed'});
   let semanticFeatureEnabled=true;
   const generation=Number(session.rewindGen)||0,id=session.id;
-  const coverage={source:'tool-snapshots',persistence:'journal-owner',complete:false,reason:'registered-main-session-snapshots-only'};
+  const coverage={source:'tool-snapshots',persistence:'process-local',complete:false,reason:'registered-main-session-snapshots-only'};
   const guard=typeof PrivacyGateway!=='undefined'?PrivacyGateway.disclosurePolicyGuard():()=>{};
   const source=createSessionFullTextSource(),selected=await source.inspect(id),sequence=sessionFullTextSequence(id),epoch=selected?.epoch,turn=providerTurnQuotaKey(session),configGeneration=configReadGeneration;
   if(!epoch||typeof selected.head.createdAt!=='string'||!selected.head.createdAt||selected.head.createdAt!==session.createdAt||(Number(selected.head.rewindGen)||0)!==generation)throw Object.assign(Error('observation_recall.source_unavailable'),{code:'observation_recall.source_unavailable'});
-  const createdAt=selected.head.createdAt,anchor=crypto.createHash('sha256').update(JSON.stringify([id,createdAt])).digest('hex'),owner=await journalReadObservationOwners(id),local=observationSnapshotOwners.get(session);
-  const owned=owner&&owner.anchor===anchor&&owner.rewindGen===generation?owner.items:[],temporary=local&&local.anchor===anchor&&local.rewindGen===generation?local.items:[];
-  if(!owned.length&&!temporary.length)return {mode:'search',candidates:[],coverage:{...coverage,reason:'no-owned-snapshots'},semantic:{status:'unavailable'}};
-  if(temporary.length)coverage.persistence=owned.length?'mixed':'process-local';
-  const unique=new Map([...owned,...temporary].map(row=>[row.prefix,row])),ownerHash=crypto.createHash('sha256').update(JSON.stringify(owner)).digest('hex'),refs=[...unique.values()].filter(row=>Number(row.prefix.split(':')[1])<=Math.min(Number(session.turnSeq)||0,Number(selected.head.turnSeq)||0)).slice(-8).reverse();
+  const createdAt=selected.head.createdAt,anchor=crypto.createHash('sha256').update(JSON.stringify([id,createdAt])).digest('hex'),local=observationSnapshotOwners.get(session);
+  const owned=local&&local.anchor===anchor&&local.rewindGen===generation?local.items:[];
+  if(!owned.length)return {mode:'search',candidates:[],coverage:{...coverage,reason:'no-owned-snapshots'},semantic:{status:'unavailable'}};
+  const unique=new Map(owned.map(row=>[row.prefix,row])),refs=[...unique.values()].filter(row=>Number(row.prefix.split(':')[1])<=Math.min(Number(session.turnSeq)||0,Number(selected.head.turnSeq)||0)).slice(-8).reverse();
   const check=async()=>{
     if(ctx.session!==session||session.id!==id||session.createdAt!==createdAt||(ctx.sessionId!==undefined&&ctx.sessionId!==id)||!observationMainReadAllowed(ctx)||ctx.signal?.aborted||ctx.executionOwner?.cancelRequested||sessionObjectIsStale(session)||(Number(session.rewindGen)||0)!==generation||providerTurnQuotaKey(session)!==turn||sessionFullTextSequence(id)!==sequence||observationSnapshotOwners.get(session)!==local||configReadGeneration!==configGeneration)throw Object.assign(Error('observation_recall.scope_changed'),{code:'observation_recall.scope_changed'});
     guard();const config=await readConfig();guard();semanticFeatureEnabled=config.semanticRetrievalV1!==false;
@@ -86831,7 +86791,7 @@ async function searchObservationSnapshots(session, query, ctx, maxChars) {
     if(typeof InternalMcpHooks!=='undefined'&&InternalMcpHooks.isContext(ctx))InternalMcpHooks.assertTool(ctx,'observation_recall');
     if(ctx.executionOwner?.authority)await revalidateSessionExecutionPermission(id,ctx.executionOwner);
     if(await source.epoch(id)!==epoch||sessionFullTextSequence(id)!==sequence||ctx.signal?.aborted||configReadGeneration!==configGeneration)throw Object.assign(Error('observation_recall.source_changed'),{code:'observation_recall.source_changed'});
-    const current=await journalReadObservationOwners(id);if(crypto.createHash('sha256').update(JSON.stringify(current)).digest('hex')!==ownerHash)throw Object.assign(Error('observation_recall.owner_changed'),{code:'observation_recall.owner_changed'});guard();if(ctx.session!==session||session.id!==id||session.createdAt!==createdAt||(ctx.sessionId!==undefined&&ctx.sessionId!==id)||ctx.signal?.aborted||ctx.executionOwner?.cancelRequested||sessionObjectIsStale(session)||(Number(session.rewindGen)||0)!==generation||providerTurnQuotaKey(session)!==turn||sessionFullTextSequence(id)!==sequence||configReadGeneration!==configGeneration)throw Object.assign(Error('observation_recall.scope_changed'),{code:'observation_recall.scope_changed'});
+    guard();if(ctx.session!==session||session.id!==id||session.createdAt!==createdAt||(ctx.sessionId!==undefined&&ctx.sessionId!==id)||ctx.signal?.aborted||ctx.executionOwner?.cancelRequested||sessionObjectIsStale(session)||(Number(session.rewindGen)||0)!==generation||providerTurnQuotaKey(session)!==turn||sessionFullTextSequence(id)!==sequence||configReadGeneration!==configGeneration)throw Object.assign(Error('observation_recall.scope_changed'),{code:'observation_recall.scope_changed'});
   };
   const samePath=(a,b)=>process.platform==='win32'?path.resolve(a).toLowerCase()===path.resolve(b).toLowerCase():path.resolve(a)===path.resolve(b);
   const read=async proof=>{
@@ -89761,14 +89721,13 @@ async function runAutoCompaction(ctx) {
   // Safety-net snapshot BEFORE any mutation (non-blocking on failure).
   const rawRefPrefix = typeof snapshot === 'function' ? await snapshot() : '';
   if (early && !rawRefPrefix) return { compacted: false, level: 0, before };
-  if (scope==='main') await rememberObservationSnapshot(ctx.privacyHistoryOwner,history,rawRefPrefix,ctx.precompactGuard?.());
+  if (scope==='main') await rememberObservationSnapshot(ctx.privacyHistoryOwner,history,rawRefPrefix);
   // A subagent has its own privacy projection, but its checkpoint and recall
   // tool belong to the parent session. Bind sealed references to that owner.
   const refOwner = scope === 'subagent' ? ctx.snapshotOwner : ctx.privacyHistoryOwner;
   const rawRefLookup = refOwner?.id && rawRefPrefix && (config?.runtimeObservationReducerV1 === true || historyReadDedupEnabled(config))
     ? await observationPrepareRefLookup(refOwner.id, history, rawRefPrefix) : new Map();
   if (refOwner && sessionObjectIsStale(refOwner)) throw Object.assign(Error('observation_recall.scope_changed'), {code:'observation_recall.scope_changed'});
-  if(ctx.precompactGuard?.())await ctx.precompactGuard()();
   if(signal?.aborted||ctx.privacyHistoryOwner&&sessionObjectIsStale(ctx.privacyHistoryOwner))throw Object.assign(Error('observation_recall.scope_changed'),{code:'observation_recall.scope_changed'});
 
   let compacted = false;
@@ -89981,14 +89940,13 @@ async function runForcedOverflowCompaction(ctx) {
   // 强压同样要等一次摘要调用:先报 started;level 1/2 由调用方重试前发 completed(带 afterTokens),零成果在这里发 failed。
   onEvent({ type: 'compact', mode: 'forced_400', phase: 'started', trigger: 'forced_400', ...eventFields, beforeTokens });
   const rawRefPrefix = typeof snapshot === 'function' ? await snapshot() : '';
-  if (scope==='main') await rememberObservationSnapshot(ctx.privacyHistoryOwner,history,rawRefPrefix,ctx.precompactGuard?.());
+  if (scope==='main') await rememberObservationSnapshot(ctx.privacyHistoryOwner,history,rawRefPrefix);
   // A subagent has its own privacy projection, but its checkpoint and recall
   // tool belong to the parent session. Bind sealed references to that owner.
   const refOwner = scope === 'subagent' ? ctx.snapshotOwner : ctx.privacyHistoryOwner;
   const rawRefLookup = refOwner?.id && rawRefPrefix && (config?.runtimeObservationReducerV1 === true || historyReadDedupEnabled(config))
     ? await observationPrepareRefLookup(refOwner.id, history, rawRefPrefix) : new Map();
   if (refOwner && sessionObjectIsStale(refOwner)) throw Object.assign(Error('observation_recall.scope_changed'), {code:'observation_recall.scope_changed'});
-  if(ctx.precompactGuard?.())await ctx.precompactGuard()();
   if(signal?.aborted||ctx.privacyHistoryOwner&&sessionObjectIsStale(ctx.privacyHistoryOwner))throw Object.assign(Error('observation_recall.scope_changed'),{code:'observation_recall.scope_changed'});
   // 与 beforeTokens 同一把尺子(未校准的估算),差额就是系统提示和工具表。
   const overheadTokens = Math.max(0, (Number(beforeTokens) || 0) - estimateHistoryTokens(history));
@@ -90264,11 +90222,11 @@ async function maybeAutoCompact(session, provider, sys, config, onEvent, model, 
     const key = CompactionPlan.watermarkKey(config, provider, model, budget);
     const watermark = session.autoCompactWatermarkKey === key && Date.now() < session.autoCompactWatermarkUntil
       ? session.autoCompactWatermark : 0;
-    let precompactGuard=null;const r = await runAutoCompaction({
+    const r = await runAutoCompaction({
       history, privacyHistoryOwner: session, scope: 'main', provider, model, sys, tools, config, budget, window, watermark, observedTokens: ownerOptions?.observedTokens,
       canRecall: ownerOptions?.canRecall,
       // 128b:撤回之前读出来的那份(垂死回合)不写快照 —— 快照按回合号落名,撤回之后的会话迟早会再走到同一个回合号。
-      snapshot: async()=>{if(sessionObjectIsStale(session))return '';if(ownerOptions?.executionOwner)precompactGuard=await observationCommitBeforeCompact(session,history,config,ownerOptions.executionOwner,signal,ownerOptions.saveOptions);const prefix=await writeHistorySnapshot(session.id,session.turnSeq,history,config.runtimeObservationReducerV1===true);if(precompactGuard)await precompactGuard();return prefix;},precompactGuard:()=>precompactGuard,
+      snapshot: async () => sessionObjectIsStale(session) ? '' : writeHistorySnapshot(session.id, session.turnSeq, history, config.runtimeObservationReducerV1 === true),
       onEvent, logFields: { sessionId: session.id, turnSeq: session.turnSeq },
       onLevel1: ({ evaporated, before, after }) => upsertCompactMarker(session, { kind: 'auto', label: '自动压缩', evaporated, saved: before - after, beforeTokens: before, afterTokens: after }),
       summaryAuxCtx: { sessionId: session.id, turnSeq: session.turnSeq, trigger: 'auto_L2' },
@@ -90293,7 +90251,6 @@ async function maybeAutoCompact(session, provider, sys, config, onEvent, model, 
     if (r.compacted) await saveSession(session, { dropIfTurnSuperseded: true, writer: 'auto-compact' }).catch(() => {});
     return r.compacted;
   } catch (e) {
-    if(e?.observationPrecompactGuardFailure)throw e;
     // Compaction is best-effort; a failure must never break the turn.
     try { logEvent({ kind: 'auto_compact', sessionId: session && session.id, ok: false, error: (e && e.message) || String(e) }); } catch { /* ignore */ }
     return false;
@@ -91738,7 +91695,7 @@ EventStreamHooks.recentBackgroundAgentJobSessions = async sinceMs => {
         const rows = await readBackgroundJobs(file.slice(0, -'.json'.length));
         const recent = Array.isArray(rows) && rows.some(job => job && job.wakeParent === true && Date.parse(job.completedAt || '') >= sinceMs);
         if (recent) out.push(file.slice(0, -'.json'.length));
-      } catch (error) { if (String(error?.code || '').startsWith('work_data')) throw error; /* ordinary missing/bad legacy remains absent */ }
+      } catch (error) { if (String(error?.code || '').startsWith('work_data') && !await sealedFileOnly(error)) throw error; /* ordinary missing/bad legacy remains absent; one sealed ledger does not keep the other threads asleep */ }
     }
   };
   await Promise.all(Array.from({ length: Math.min(BACKGROUND_LEDGER_SCAN_CONCURRENCY, candidates.length) }, worker));
@@ -109107,7 +109064,7 @@ async function handleApi(req, res, pathname) {
     const config = await readConfig();
     const cwd = normalizeCwd(session.cwd, config.defaultWorkspace);
     const registry = await loadMemoryRegistry(cwd).catch(error => { if (String(error?.code || '').startsWith('work_data')) throw error; return []; });
-    const byKey = new Map(registry.map(e => [e.scope + ':' + e.id, e]));
+    const known = new Set([...registry.map(e => e.scope + ':' + e.id), ...(registry.sealed || [])]);   // 是密文、没列出来的也还在:选过的留着
     const projKey = projectKeyForCwd(cwd); // P3-3: 权威 projectKey(取自 session.cwd),给 project 条目落盘锁定来源
     // 128b:三个字段一起走 mutateSession 落盘(撤回插在中间时在新读的副本上重放,不被闸静默丢掉还回 ok)。
     const writeMemoryFields = async fields => {
@@ -109128,7 +109085,7 @@ async function handleApi(req, res, pathname) {
         const id = String((raw && raw.id) || '').trim();
         const scope = raw && raw.scope === 'global' ? 'global' : 'project';
         const key = scope + ':' + id;
-        if (!byKey.has(key) || excludedSeen.has(key)) continue;
+        if (!known.has(key) || excludedSeen.has(key)) continue;
         excludedSeen.add(key);
         excluded.push(scope === 'project' ? { id, scope, projectKey: projKey } : { id, scope });
         if (excluded.length >= MEMORY_EXCLUSION_MAX) break;
@@ -109142,7 +109099,7 @@ async function handleApi(req, res, pathname) {
       const id = String((raw && raw.id) || '').trim();
       const scope = (raw && raw.scope === 'global') ? 'global' : 'project';
       const key = scope + ':' + id;
-      if (!byKey.has(key) || seen.has(key)) continue; // 只收注册表里存在的(存在性校验)
+      if (!known.has(key) || seen.has(key)) continue; // 只收记忆库里存在的(存在性校验)
       seen.add(key);
       // P3-3: project 条目落盘 projectKey(锁定「启用当时的项目组」);global 无此概念。前端如传 projectKey 一律以服务端权威值覆盖。
       cleaned.push(scope === 'project' ? { id, scope, projectKey: projKey } : { id, scope });
@@ -113195,7 +113152,7 @@ async function buildMissionCard(head, runs, opts = {}) {
       result: (mm.result && typeof mm.result === 'object') ? { status: mm.result.status || '', finishedAt: mm.result.finishedAt || '' } : null,
     },
     pending: await missionPendingCounts(head.id, runs, opts.interventions),
-    runCount: (runs || []).length,
+    runCount: (runs || []).length + (runs?.sealed?.length || 0),   // 读不出的密文运行也算跑过
     lastRun: lastRun ? missionRunDigest(lastRun, !opts.persistent) : null,
     // Latest persisted run plus every live run: a healthy newer run cannot hide an older live fault.
     healthRuns: missionHealthRuns(head.id, runs, !opts.persistent),
@@ -115126,7 +115083,7 @@ async function pretenderSessionSourceStamp(sessionId) {
     for (const file of files) {
       const metadata = {};
       try { await readAgentRunSnapshot(sid, file.slice(0, -5), metadata); }
-      catch (error) { if (String(error && error.code || '').startsWith('work_data')) throw error; /* Legacy IO/shape remains skippable. */ }
+      catch (error) { if (String(error && error.code || '').startsWith('work_data') && !await sealedFileOnly(error)) throw error; /* Legacy IO/shape remains skippable, and so is one sealed snapshot in plain data. */ }
       if (metadata.authStamp) authStamp = metadata.authStamp;
     }
     pretenderRunSourceAuth.set(sid, { sourceStamp, authStamp });
@@ -115239,8 +115196,9 @@ async function buildPretenderSessionSlice(sessionId, sourceStamp, usage, recentI
   // M3-2c: 唯一解密读口。逐会话隔离 —— 单个坏头不能把整次索引重建打 reject;孤儿会话(无头文件)用
   // readSessionHeadText 直接拿 ENOENT,不走 resilient 那 80ms 退避。
   let head = null;
-  try { head = safeJsonParse(await readSessionHeadText(sid), null); } catch (error) { if (String(error?.code || '').startsWith('work_data')) throw error; head = null; }
-  let ivMeta = await readInterventionsWithMeta(sid);
+  try { head = safeJsonParse(await readSessionHeadText(sid), null); } catch (error) { if (String(error?.code || '').startsWith('work_data') && !await sealedFileOnly(error)) throw error; head = null; }   // 3.3:明文数据里的一个密文头只让这一条没有卡片
+  // 决定记录里有密文行:这一条标成「记录不完整」(degraded,也就不会去压实它),其余会话照常。
+  let ivMeta = await readInterventionsWithMeta(sid).catch(async error => { if (await sealedFileOnly(error)) return { interventions: [], rowCount: 0, corruptLines: 1, degraded: true, bytes: 0 }; throw error; });
   if ((!head || !head.id) && ivMeta.bytes === 0) return null;
   // External/legacy journals also get bounded maintenance on a rebuild. Never compact degraded authority.
   if (!ivMeta.degraded && interventionJournalWorthCompacting(ivMeta)) {   // 判据与 02 自己的周期压实同一个(修前这里也是 ×3,永不触发)
@@ -115353,7 +115311,12 @@ async function readPretenderIndexDisk() {
   try {
     const value = safeJsonParse(await pretenderIndexStore(stamp => { pretenderIndexRuntime.workDataAuthRequired = true; pretenderIndexRuntime.workDataAuthStamp = stamp; }).read(), null);
     return validatePretenderIndex(value) ? value : null;
-  } catch (error) { if (String(error?.code || '').startsWith('work_data')) throw error; return null; }
+  } catch (error) {
+    if (!String(error?.code || '').startsWith('work_data')) return null;
+    if (!await sealedFileOnly(error)) throw error;
+    await fsp.unlink(pretenderIndexPath()).catch(() => {});   // 明文数据里的密文缓存读不开、写侧又不许盖掉密文:删掉重建(同 02 readSessionIndex)
+    return null;
+  }
 }
 
 function sameSourceMap(a, b) {
@@ -117258,8 +117221,8 @@ const runs = await listAgentRuns(sid).catch(error => { if (String(error && error
       if (knownSeq == null) afterSeq = (stewardRuntime.cold || !runRecent || eventSeq > STEWARD_FIRST_SIGHT_MAX_EVENT_SEQ) ? eventSeq : 0;
       else afterSeq = knownSeq;
       stewardRuntime.cursor.agentRuns[runId] = afterSeq;
-      const page = await readAgentRunEvents(sid, runId, afterSeq, STEWARD_RUN_EVENT_PAGE).catch(error => {
-        if (String(error && error.code || '').startsWith('work_data')) throw error;
+      const page = await readAgentRunEvents(sid, runId, afterSeq, STEWARD_RUN_EVENT_PAGE).catch(async error => {
+        if (String(error && error.code || '').startsWith('work_data') && !await sealedFileOnly(error)) throw error;   // 一次运行的事件读不开:少它这几条,别的线程照收
         return { events: [] };
       });
       let maxSeq = afterSeq;

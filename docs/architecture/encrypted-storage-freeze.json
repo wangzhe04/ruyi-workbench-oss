@@ -241,7 +241,7 @@
       "keyPurpose": "session",
       "migrationBatch": "sessions",
       "plaintextMetadata": [],
-      "reason": "authenticated main-history snapshot ownership and rewind bindings; encrypted with session data and independently MAC-bound to the original key and instance",
+      "reason": "legacy list of owned snapshots, written by 3.1 and 3.2 only while data was encrypted; its codec stays until the switch-off of 3.1 goes, nothing else reads it",
       "adapter": "wired"
     },
     {
