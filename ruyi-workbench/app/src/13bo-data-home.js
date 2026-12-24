@@ -10,7 +10,7 @@ const DataHome = ((io, p, cryptoApi, fs) => {
   const readJson = async file => { try { return JSON.parse(await io.readFile(file, 'utf8')); } catch (error) { if (Folders.missing(error)) return null; return undefined; } };
   const WORKS = '-components';
   // Folders that were the data in use until this program put another one in their place. Only these can be offered for removal.
-  const REPLACED = new Set(['moved', 'switched', 'converted']);
+  const REPLACED = new Set(['moved', 'switched', 'converted', 'rehearsal']);
 
   // Plain data that can be used (again). What a conversion left is encrypted.
   const USABLE = new Set(['restored', 'moved', 'switched', 'between']);
@@ -30,7 +30,7 @@ const DataHome = ((io, p, cryptoApi, fs) => {
     const plainSeen = new Map();
     async function holdsPlainData(dir, fresh = false) {
       if (!await holdsData(dir)) return false; const id = Folders.identity(await io.stat(dir, { bigint: true })), name = id.dev + ':' + id.ino, seen = plainSeen.get(name); if (seen && !fresh && Math.abs(host.now() - seen.at) < 30000) return seen.plain;
-      const found = await Folders.encryptionSigns(dir), plain = !found.written && !found.signs.marker && !found.pointerDamaged && !found.unfinished; plainSeen.set(name, { at: host.now(), plain }); return plain;
+      const found = await Folders.encryptionSigns(dir), plain = !found.written && !found.signs.marker && !found.pointerDamaged; plainSeen.set(name, { at: host.now(), plain }); return plain;
     }
 
     async function where() {
@@ -70,8 +70,8 @@ const DataHome = ((io, p, cryptoApi, fs) => {
     async function saveOld({ items, late }) { await io.mkdir(control, { recursive: true }); await Folders.writeDurable(oldFile, JSON.stringify({ schema: 1, items, late }, null, 2)); known = items.map(row => row.path); }
     // into: the data folder (its id) that had everything in it when it had the fingerprint `seen`. What is missing there now
     // was deleted by the user. Without them, or when something was written since, a copy is compared file by file.
-    async function remember(dirs, reason, { into = null, seen = null } = {}) {
-      const state = await oldState(), rows = state.items, now = new Date(host.now()).toISOString();
+    async function remember(dirs, reason, { into = null, seen = null, since = host.now() } = {}) {
+      const state = await oldState(), rows = state.items, now = new Date(since).toISOString();
       for (const dir of dirs) {
         const stat = dir && await Folders.exists(dir); if (!stat?.isDirectory() || stat.isSymbolicLink()) continue; const id = Folders.identity(stat), row = rows.find(item => item.dev === id.dev && item.ino === id.ino);
         // What is known about a folder is not overwritten by a guess from its name, and gaps stay gaps.
@@ -114,7 +114,7 @@ const DataHome = ((io, p, cryptoApi, fs) => {
         else if (restart || !list || inUse(dir, place) || claimed(dir, list) || state.late.some(item => Folders.overlap(item.from, dir))) why = 'held';
         if (measure && same) try {
           size = await Folders.list(dir); const root = isWorks(dir) ? place.works : place.active, taken = row.into && row.seen && mine && row.into.dev === mine.dev && row.into.ino === mine.ino && Folders.fingerprint(size) === row.seen && !size.unreadable.length;
-          if (!why && !taken && !REMOVING.test(dir)) { only = await Folders.onlyHere(dir, size, root, await present(root)); why = only?.why || null; }
+          if (!why && !taken && row.reason !== 'rehearsal' && !REMOVING.test(dir)) { only = await Folders.onlyHere(dir, size, root, await present(root)); why = only?.why || null; }
         } catch { why ||= 'unread'; }
         else why ||= 'unmeasured';
         rows.push({ path: dir, reason: row.reason, createdAt: row.createdAt, removable: why === null, why, changed: !same, usable: same && why !== 'held' && USABLE.has(row.reason) && !isWorks(dir) && !REMOVING.test(dir) && !place.explicit && !restart && await holdsPlainData(dir), ...(only ? { only: only.path } : {}), ...(size ? { files: size.files.size, bytes: size.bytes } : {}) });
@@ -350,18 +350,29 @@ const DataHome = ((io, p, cryptoApi, fs) => {
       const names = await io.readdir(control).catch(() => []); for (const name of names) if (name.startsWith(p.basename(file) + '.') && name.endsWith('.tmp')) await io.unlink(p.join(control, name)).catch(() => {});
       const found = await leftOvers(usual, more); if (found.length) await remember(found, 'unfinished');
     }
-    async function finishAtStart() {
-      const result = await finishMove(); await forget([await real(host.dataRoot()), await real(p.resolve(host.works()))]).catch(() => {}); await catchUp().catch(() => {}); return result;
+    // 3.1 tried its encryption on a whole copy next to the data, keys included. One whose process was killed stays there, and nothing
+    // else removes it. Its name says for sure what it is, so nothing in it has to be compared before it goes.
+    async function noticeRehearsals() {
+      const base = p.dirname(await real(host.dataRoot())), known = new Set((await oldState()).items.map(row => Folders.key(row.path)));
+      for (const name of await io.readdir(base).catch(() => [])) if (/^\.ruyi-work-data-rehearsal-[a-f0-9]{48}$/.test(name) && !known.has(Folders.key(p.join(base, name)))) { const dir = p.join(base, name), stat = await Folders.exists(dir); if (stat?.isDirectory() && !stat.isSymbolicLink()) await remember([dir], 'rehearsal', { since: Number(stat.mtimeMs) }); }
+    }
+    // Before the start looks at the data (13bs DataStop) only an unfinished move is finished. The lists of old copies wait
+    // until the data is really opened: a start that stops leaves everything as it is.
+    let later = null;
+    async function finishAtStart() { later = async () => {}; return finishMove(); }
+    async function tidyAtStart() {
+      const orphans = later; if (!orphans) return; later = null;
+      await orphans().catch(() => {}); await noticeRehearsals().catch(() => {}); await forget([await real(host.dataRoot()), await real(p.resolve(host.works()))]).catch(() => {}); await catchUp().catch(() => {});
     }
     async function finishMove() {
       // While a move is open the usual place can be missing for a moment. A folder of the former product name counts as the
       // usual place then, so the present name is asked first.
-      const usual = [...(host.legacy() ? [host.next()] : []), host.usual()].map(dir => p.resolve(dir)).find((dir, n, all) => n === all.length - 1 || fsHas(journalFile(dir))), file = journalFile(usual), plan = await readPlan(file); if (plan === null) { await noticeOrphans(usual, file).catch(() => {}); return null; }
+      const usual = [...(host.legacy() ? [host.next()] : []), host.usual()].map(dir => p.resolve(dir)).find((dir, n, all) => n === all.length - 1 || fsHas(journalFile(dir))), file = journalFile(usual), plan = await readPlan(file); if (plan === null) { later = () => noticeOrphans(usual, file); return null; }
       const absolute = dir => typeof dir === 'string' && p.isAbsolute(dir), valid = plan?.schema === 2 && Folders.same(plan.usual, usual) && Number.isFinite(plan.at) && absolute(plan.former) && plan.formerId && plan.data?.id
         && pairs(plan).every(pair => pair.id && ['usual', 'incoming', 'aside'].every(name => absolute(pair[name]) && Folders.same(p.dirname(pair[name]), p.dirname(pair.usual))));
       if (!valid) {
         // Damaged. Nobody can finish that move any more, so its folders are shown. A missing data folder is not made anew.
-        await noticeOrphans(usual, file, /^-old-[\d-]+(?:-components)?$/).catch(() => {}); if (!await Folders.exists(usual) && Folders.same(await real(host.dataRoot()), await real(host.legacy() ? host.usual() : usual))) { const names = await leftOvers(usual, /^-old-[\d-]+(?:-components)?$/); if (names.length) fail('move_journal_damaged', { path: file, usual, names: names.map(name => p.basename(name)) }); }
+        later = () => noticeOrphans(usual, file, /^-old-[\d-]+(?:-components)?$/); if (!await Folders.exists(usual) && Folders.same(await real(host.dataRoot()), await real(host.legacy() ? host.usual() : usual))) { const names = await leftOvers(usual, /^-old-[\d-]+(?:-components)?$/); if (names.length) fail('move_journal_damaged', { path: file, usual, names: names.map(name => p.basename(name)) }); }
         notice = { kind: 'move-unreadable', path: file }; return null;
       }
       // Another Ruyi is at it, or works in one of these folders. This start checks its folder again when it has the lock.
@@ -394,7 +405,7 @@ const DataHome = ((io, p, cryptoApi, fs) => {
         for (const parts of rows) { const now = p.join(root, ...parts); if (!Folders.same(now, file) && await Folders.exists(now)) return now; }
       return null;
     }
-    return Object.freeze({ where, oldCopies, removeOld, switchTo, undoSwitch, bringHome, convertTo, finishAtStart, takeLease, current, noteRestored: dirs => remember(dirs, 'restored'), known: () => known, restart: () => restart, notice: () => notice, setNotice: value => { notice = value; } });
+    return Object.freeze({ where, oldCopies, removeOld, switchTo, undoSwitch, bringHome, convertTo, finishAtStart, tidyAtStart, takeLease, current, noteRestored: dirs => remember(dirs, 'restored'), known: () => known, restart: () => restart, notice: () => notice, setNotice: value => { notice = value; } });
   }
   return Object.freeze({ create });
 })(require('node:fs/promises'), require('node:path'), require('node:crypto'), require('node:fs'));

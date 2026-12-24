@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 198 | 5756 | 5521 | 1246 | 74 | 0 | 1 |
+| 199 | 5748 | 5542 | 1251 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -15,7 +15,7 @@
 
 | # | 模块 | 层 | provides | requires | 直接依赖 |
 |---:|---|---|---:|---:|---:|
-| 0 | `00-boot.js` | bootstrap | 197 | 7 | 4 |
+| 0 | `00-boot.js` | bootstrap | 200 | 7 | 4 |
 | 1 | `00b-ruyi-names.js` | bootstrap | 6 | 0 | 0 |
 | 2 | `01b-route-auth.js` | foundation | 1 | 0 | 0 |
 | 3 | `01c-runtime-flags.js` | foundation | 42 | 0 | 0 |
@@ -68,7 +68,7 @@
 | 50 | `03c-model-dispatch-context.js` | foundation | 1 | 0 | 0 |
 | 51 | `04l-mcp-protocol.js` | foundation | 1 | 0 | 0 |
 | 52 | `04m-question-form.js` | foundation | 1 | 0 | 0 |
-| 53 | `04-permission-runtime.js` | foundation | 257 | 65 | 16 |
+| 53 | `04-permission-runtime.js` | foundation | 257 | 66 | 16 |
 | 54 | `04-desktop-shell.js` | foundation | 1 | 10 | 3 |
 | 55 | `04f-toolbox-services.js` | foundation | 34 | 25 | 5 |
 | 56 | `04h-provider-http.js` | foundation | 22 | 2 | 2 |
@@ -147,7 +147,7 @@
 | 129 | `12-tool-dispatch.js` | tools | 180 | 263 | 31 |
 | 130 | `12b-agent-sub-workspaces.js` | tools | 160 | 53 | 13 |
 | 131 | `13f-native-tool-schemas.js` | transport | 5 | 1 | 1 |
-| 132 | `13-http-router.js` | transport | 78 | 296 | 38 |
+| 132 | `13-http-router.js` | transport | 78 | 297 | 38 |
 | 133 | `13bq-hyperlink-page.js` | unclassified | 2 | 16 | 6 |
 | 134 | `13b-api-domain-routes.js` | transport | 44 | 74 | 13 |
 | 135 | `13c-overlay-routes.js` | transport | 11 | 13 | 3 |
@@ -209,10 +209,11 @@
 | 191 | `13bn-data-restore.js` | unclassified | 1 | 2 | 2 |
 | 192 | `13bo-data-home.js` | unclassified | 1 | 2 | 2 |
 | 193 | `13bp-data-backup-host.js` | unclassified | 1 | 42 | 14 |
-| 194 | `13ax-desktop-lifetime.js` | unclassified | 12 | 18 | 9 |
-| 195 | `13ax-work-data-attachment-upload.js` | unclassified | 3 | 9 | 5 |
-| 196 | `13au-work-data-runtime-host.js` | unclassified | 2 | 19 | 15 |
-| 197 | `14-main.js` | entrypoint | 29 | 654 | 61 |
+| 194 | `13bs-data-stop-page.js` | unclassified | 1 | 17 | 4 |
+| 195 | `13ax-desktop-lifetime.js` | unclassified | 12 | 18 | 9 |
+| 196 | `13ax-work-data-attachment-upload.js` | unclassified | 3 | 9 | 5 |
+| 197 | `13au-work-data-runtime-host.js` | unclassified | 2 | 19 | 15 |
+| 198 | `14-main.js` | entrypoint | 17 | 656 | 62 |
 
 ## 模块边
 
@@ -333,7 +334,7 @@
 | `04-desktop-shell.js` | `00-boot.js` | backward | `PS_UTF8_OUTPUT_PREAMBLE`, `cp`, `decodeConsoleText`, `fs`, `fsp`, `os`, `path`, `spawnDetachedChecked` |
 | `04-desktop-shell.js` | `01d-win-cmdline.js` | backward | `batchSafeSpawn` |
 | `04-desktop-shell.js` | `04-permission-runtime.js` | backward | `killChildTree` |
-| `04-permission-runtime.js` | `00-boot.js` | backward | `DesktopLifetimeHooks`, `OVERLAY_ID`, `RuyiHyperLink`, `SessionExecutionHooks`, `SharedResources`, `URL`, `VERSION`, `WorkDataMaintenanceHooks`, `WorkDataRootHooks`, `cp`, `crypto`, `dataRoot`, `decodeTextFileBytes`, `desktopLifetimeBootstrap`, `ensureDirs`, `externalRoot`, `fs`, `fsp`, `http`, `makeId`, `nowIso`, `os`, `path`, `paths`, `safeJsonParse`, `samePathKey`, `text` |
+| `04-permission-runtime.js` | `00-boot.js` | backward | `DesktopLifetimeHooks`, `OVERLAY_ID`, `RuyiHyperLink`, `SessionExecutionHooks`, `SharedResources`, `URL`, `VERSION`, `WorkDataMaintenanceHooks`, `WorkDataRootHooks`, `cp`, `crypto`, `dataRoot`, `dataRootLeftAlone`, `decodeTextFileBytes`, `desktopLifetimeBootstrap`, `ensureDirs`, `externalRoot`, `fs`, `fsp`, `http`, `makeId`, `nowIso`, `os`, `path`, `paths`, `safeJsonParse`, `samePathKey`, `text` |
 | `04-permission-runtime.js` | `00b-ruyi-names.js` | backward | `RUYI_MCP_SERVER_ID`, `isRuyiMcpServerId`, `isToolboxServerId` |
 | `04-permission-runtime.js` | `01-config.js` | backward | `BROWSER_AUTOMATION_MODES`, `atomicWriteJson`, `bridgedEnvKeyStripped`, `bundledNodeExe`, `configDegraded`, `configMutateChain`, `configReadGeneration`, `configWriteChain`, `desktopMcpDetectionPending`, `detectDesktopMcp`, `ensureDesktopMcpWarm`, `generateMcpConfig`, `mutateConfig`, `normalizeConfig`, `readConfig`, `selectedAgentCli` |
 | `04-permission-runtime.js` | `01d-win-cmdline.js` | backward | `batchSafeSpawn` |
@@ -795,7 +796,7 @@
 | `12b-agent-sub-workspaces.js` | `11-native-tools.js` | backward | `shellKillAndWait`, `shellSessions` |
 | `12b-agent-sub-workspaces.js` | `11b-file-text-io.js` | backward | `FileTextIo` |
 | `12b-agent-sub-workspaces.js` | `12-tool-dispatch.js` | backward | `confirmFileCheckpoints`, `fileDeleteUnaskedMode`, `journalCheckpointWarn`, `privacyLocalCleanup`, `resolveFileToolPath`, `withFileToolWriteLock` |
-| `13-http-router.js` | `00-boot.js` | backward | `AGENT_LIMITS`, `APP_NAME`, `CONFIG_SCHEMA`, `CheckpointDiffReviews`, `CliBusinessHooks`, `DATA_ROOT_MIGRATION`, `DEFAULT_PORT`, `DataBackupHooks`, `DesktopLifetimeHooks`, `EventStreamHooks`, `ExternalBotHooks`, `InternalMcpHooks`, `MediaImageHooks`, `MemoryCliHooks`, `MemorySemanticHooks`, `MigrationHooks`, `OVERLAY_ID`, `ProxyModelHooks`, `RuyiHyperLink`, `SKILL_ID_RE`, `SemanticRuntimeHooks`, `SubWorkspaceHooks`, `ThreadRelayHooks`, `URL`, `VERSION`, `WorkDataAttachmentUploadHooks`, `WorkDataMaintenanceHooks`, `WorkDataMaintenanceRuntimeHooks`, `WorkDataRootHooks`, `WorkDataSetupHooks`, `apiFailure`, `apiSessionIdInvalid`, `apiSessionNotFound`, `buildUsageSummary`, `confirmDataRoot`, `cp`, `crypto`, `dataRoot`, `dataRootAliases`, `dataRootSource`, `defaultDataRoots`, `ensureDirs`, `exePath`, `externalRoot`, `flushUsageLedgerSync`, `fs`, `fsp`, `http`, `isDirectServeInvocation`, `isPkg`, `json`, `lstatOrNull`, `migrateLegacyDataRoot`, `nowIso`, `os`, `path`, `paths`, `recordInstallLaunch`, `runKeyedChain`, `safeJsonParse`, `spawnDetachedChecked` |
+| `13-http-router.js` | `00-boot.js` | backward | `AGENT_LIMITS`, `APP_NAME`, `CONFIG_SCHEMA`, `CheckpointDiffReviews`, `CliBusinessHooks`, `DATA_ROOT_MIGRATION`, `DEFAULT_PORT`, `DataBackupHooks`, `DataStopHooks`, `DesktopLifetimeHooks`, `EventStreamHooks`, `ExternalBotHooks`, `InternalMcpHooks`, `MediaImageHooks`, `MemoryCliHooks`, `MemorySemanticHooks`, `MigrationHooks`, `OVERLAY_ID`, `ProxyModelHooks`, `RuyiHyperLink`, `SKILL_ID_RE`, `SemanticRuntimeHooks`, `SubWorkspaceHooks`, `ThreadRelayHooks`, `URL`, `VERSION`, `WorkDataAttachmentUploadHooks`, `WorkDataMaintenanceHooks`, `WorkDataMaintenanceRuntimeHooks`, `WorkDataRootHooks`, `WorkDataSetupHooks`, `apiFailure`, `apiSessionIdInvalid`, `apiSessionNotFound`, `buildUsageSummary`, `confirmDataRoot`, `cp`, `crypto`, `dataRoot`, `dataRootAliases`, `dataRootSource`, `defaultDataRoots`, `ensureDirs`, `exePath`, `externalRoot`, `flushUsageLedgerSync`, `fs`, `fsp`, `http`, `isDirectServeInvocation`, `isPkg`, `json`, `lstatOrNull`, `migrateLegacyDataRoot`, `nowIso`, `os`, `path`, `paths`, `recordInstallLaunch`, `runKeyedChain`, `safeJsonParse`, `spawnDetachedChecked` |
 | `13-http-router.js` | `00b-ruyi-names.js` | backward | `LEGACY_RUYI_MCP_SERVER_IDS`, `RUYI_MCP_SERVER_ID` |
 | `13-http-router.js` | `01-config.js` | backward | `ConfigPatchHooks`, `RUNTIME`, `atomicWriteJson`, `authorizeRoute`, `autoImportClaudeCodeMcp`, `beginBootCliPathProbes`, `contentTypeFor`, `decodeClaudeCliText`, `desktopMcpDetectionPending`, `detectClaudePath`, `detectDesktopMcp`, `detectKimiPath`, `effectiveAnthropicEnv`, `ensureDesktopMcpWarm`, `externalServerJs`, `finishBootCliPathProbes`, `generateMcpConfig`, `hostAllowed`, `isLoopbackBindHost`, `mcpConfigFilePath`, `mutateConfig`, `prepareAgentCliSpawn`, `readConfig`, `readJsonBody`, `requestIsLoopback`, `safeSessionId`, `selectedAgentCli`, `send`, `sendError`, `serveStatic`, `sweepStaleScriptFiles`, `syncAgentCliMcpManifests`, `syncAgentRolesToClaude`, `syncClaudeCliSettings`, `syncMcpServersToClaude`, `tokenMatches`, `tokenOk`, `waitForBootCliPathProbes` |
 | `13-http-router.js` | `01c-runtime-flags.js` | backward | `coreMemoryCharBudget`, `coreMemoryMaxItems`, `memoryFixedSelectionMax`, `memoryRelevanceMax`, `observationRecallEnabled` |
@@ -1109,6 +1110,10 @@
 | `13br-thread-say.js` | `10-context-governance.js` | backward | `streamChat` |
 | `13br-thread-say.js` | `13j-steward-tool-base.js` | backward | `stewardFail`, `stewardRawKind`, `stewardReadSessionHead`, `stewardSpeaksEnglish` |
 | `13br-thread-say.js` | `13k-steward-threads.js` | backward | `stewardLaunchTurn`, `stewardLaunchingTurns` |
+| `13bs-data-stop-page.js` | `00-boot.js` | backward | `DEFAULT_PORT`, `DataStopHooks`, `DesktopLifetimeHooks`, `URL`, `VERSION`, `dataRoot`, `desktopLifetimeBootstrap`, `externalRoot`, `http`, `leaveDataRootAlone`, `missedDataRoot`, `path`, `spawnDetachedChecked` |
+| `13bs-data-stop-page.js` | `01-config.js` | backward | `RUNTIME`, `hostAllowed` |
+| `13bs-data-stop-page.js` | `01v-data-signs.js` | backward | `DataSigns` |
+| `13bs-data-stop-page.js` | `13-http-router.js` | backward | `listenWithFallback` |
 | `13c-overlay-routes.js` | `00-boot.js` | backward | `cp`, `crypto`, `dataRoot`, `decodeConsoleText`, `externalRoot`, `fs`, `fsp`, `json`, `path` |
 | `13c-overlay-routes.js` | `01-config.js` | backward | `readJsonBody`, `send`, `tokenOk` |
 | `13c-overlay-routes.js` | `04-permission-runtime.js` | backward | `logEvent` |
@@ -1403,7 +1408,7 @@
 | `13y-external-bot-credentials.js` | `01-config.js` | backward | `DurableJsonStore` |
 | `13y-external-bot-credentials.js` | `01aa-work-data-tree.js` | backward | `WorkDataTree` |
 | `13y-external-bot-credentials.js` | `01j-local-crypto.js` | backward | `LocalSecretCrypto` |
-| `14-main.js` | `00-boot.js` | backward | `CONFIG_SCHEMA`, `DataBackupHooks`, `DesktopLifetimeHooks`, `EventStreamHooks`, `MigrationHooks`, `RUYI_EVENTS`, `ThreadWorkspace`, `VERSION`, `WorkDataMaintenanceHooks`, `WorkDataMaintenanceRuntimeHooks`, `WorkDataRootHooks`, `apiSessionIdInvalid`, `apiSessionNotFound`, `appendUsageLedger`, `buildUsageSummary`, `createNdjsonLineFeeder`, `crypto`, `dataRoot`, `flushUsageLedgerSync`, `forEachUsageRow`, `fs`, `fsp`, `hashArgs`, `neutralizeFenceTag`, `path`, `paths`, `readUsageRows`, `runKeyedChain`, `samePathKey`, `spawnDetachedChecked`, `usageLedgerCacheStats` |
+| `14-main.js` | `00-boot.js` | backward | `CONFIG_SCHEMA`, `DataBackupHooks`, `DesktopLifetimeHooks`, `EventStreamHooks`, `MigrationHooks`, `RUYI_EVENTS`, `ThreadWorkspace`, `VERSION`, `WorkDataMaintenanceHooks`, `WorkDataMaintenanceRuntimeHooks`, `WorkDataRootHooks`, `apiSessionIdInvalid`, `apiSessionNotFound`, `appendUsageLedger`, `buildUsageSummary`, `confirmDataRoot`, `createNdjsonLineFeeder`, `crypto`, `dataRoot`, `flushUsageLedgerSync`, `forEachUsageRow`, `fs`, `fsp`, `hashArgs`, `neutralizeFenceTag`, `path`, `paths`, `readUsageRows`, `runKeyedChain`, `samePathKey`, `spawnDetachedChecked`, `usageLedgerCacheStats` |
 | `14-main.js` | `01-config.js` | backward | `CONFIG_MIGRATIONS`, `DurableJsonStore`, `autoImportClaudeCodeMcp`, `buildClaudeCliEnv`, `configMutateChain`, `configWriteChain`, `decodeClaudeCliText`, `defaultConfig`, `desktopMcpFromInstalledRoot`, `desktopPythonCandidates`, `detectDesktopMcp`, `detectDesktopMcpAsync`, `ensureDesktopMcpWarm`, `generateMcpConfig`, `generateSessionMcpConfig`, `mutateConfig`, `normalizeConfig`, `pickPython`, `pickPythonAsync`, `prepareAgentCliSpawn`, `probeAgentCliLauncher`, `readConfig`, `readFileTail`, `resolveClaudeLauncher`, `sweepStaleScriptFiles`, `syncAgentCliMcpManifests`, `syncMcpServersToKimi` |
 | `14-main.js` | `01b-route-auth.js` | backward | `ROUTE_AUTH` |
 | `14-main.js` | `01c-runtime-flags.js` | backward | `appendOnlyToolSchemasEnabled`, `budgetGuardDecision`, `budgetGuardEnabled`, `budgetGuardTurnTokens`, `budgetGuardWarnRatio`, `estimateBucketsEnabled`, `evaporateBudgetBoundaryEnabled`, `execResultCacheEnabled`, `execResultCacheMaxEntries`, `historyReadDedupEnabled`, `reseedReattachFilesEnabled`, `reseedTailUnitsEnabled`, `sessionNotesEnabled`, `sessionNotesInjectEnabled`, `sessionNotesMergeEnabled`, `summaryEntityCheckEnabled`, `summaryFactTableCap`, `summaryFactTableEnabled`, `summaryPromptI18nEnabled`, `summaryRefineEnabled`, `summarySingleShotEnabled`, `toolByteBudgetShadowBytes`, `toolTimeBudgetEnabled`, `toolTimeBudgetHardMs`, `toolTimeBudgetShadowEnabled`, `toolTimeBudgetWarnMs`, `volatileTailLayoutEnabled` |
@@ -1453,6 +1458,7 @@
 | `14-main.js` | `13-http-router.js` | backward | `doctor`, `installIntegration`, `parseArgs`, `startMcp`, `startServer`, `workDataKeyEncryptionMode`, `workDataKeyGuidance` |
 | `14-main.js` | `13ar-work-data-verifier-entry.js` | backward | `WorkDataVerifierEntry` |
 | `14-main.js` | `13au-work-data-runtime-host.js` | backward | `WorkDataRuntimeHost` |
+| `14-main.js` | `13bs-data-stop-page.js` | backward | `DataStop` |
 | `14-main.js` | `13d-core-domain-routes.js` | backward | `buildMissionAggregateRows`, `missionAggregateStats` |
 | `14-main.js` | `13e-pretender-index.js` | backward | `getPretenderProjectionIndex`, `pretenderIndexTestHooks`, `warmPretenderProjectionIndex` |
 | `14-main.js` | `13i-steward-inbox.js` | backward | `STEWARD_SOURCE_EVENT_MAP`, `startStewardInbox`, `stewardEventDedupeKey`, `stewardInboxRowDedupeKeys`, `stewardMergeInboxEvents`, `stewardNormalizeBudgetExhausted`, `stewardNormalizeMissionChange`, `stewardNormalizePendingIntervention`, `stewardNormalizeRunEvent`, `stopStewardInbox` |

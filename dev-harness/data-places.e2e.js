@@ -39,7 +39,7 @@ const app = require('./lib/server-internals').loadServerInternals(['RuyiHyperLin
   'guardFileToolPath', 'paths', 'TOOL_HANDLERS', 'previewTarget', 'createSession', 'loadSession', 'saveSession', 'runSessionTurn', 'SubWorkspaceHooks', 'subwsOpen', 'saveAgentRun', 'readAgentRunSnapshot', 'ensureDirs']);
 
 (async () => {
-  const home = app.DataBackupHost.home; await home.finishAtStart(); await app.ensureDirs();
+  const home = app.DataBackupHost.home; await home.finishAtStart(); await home.tidyAtStart(); await app.ensureDirs();
   const config = await app.readConfig(), at = start === '1' ? {} : JSON.parse(fs.readFileSync(note, 'utf8'));
   // One work of the voice component, made or asked for again.
   async function voice(key, ctx) {

@@ -3,10 +3,10 @@
   "generatedFrom": "ruyi-workbench/app/src/manifest.json + module source",
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
-    "modules": 198,
-    "providedSymbols": 5756,
-    "requiredSymbols": 5521,
-    "edges": 1246,
+    "modules": 199,
+    "providedSymbols": 5748,
+    "requiredSymbols": 5542,
+    "edges": 1251,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -37,6 +37,7 @@
         "DATA_ROOT_MIGRATION",
         "DEFAULT_PORT",
         "DataBackupHooks",
+        "DataStopHooks",
         "DeliveryHooks",
         "DesktopLifetimeHooks",
         "EventStreamHooks",
@@ -131,6 +132,7 @@
         "crypto",
         "dataRoot",
         "dataRootAliases",
+        "dataRootLeftAlone",
         "dataRootMemoKey",
         "dataRootSource",
         "decodeBootRootPreference",
@@ -155,6 +157,7 @@
         "isDirectServeInvocation",
         "isPkg",
         "json",
+        "leaveDataRootAlone",
         "localTurnTimeParts",
         "lstatOrNull",
         "makeId",
@@ -4129,6 +4132,13 @@
           "symbol": "dataRoot",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "dataRootLeftAlone",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -22852,6 +22862,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "DataStopHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "DEFAULT_PORT",
           "kinds": [
             "read"
@@ -41424,8 +41441,138 @@
       ]
     },
     {
-      "file": "13ax-desktop-lifetime.js",
+      "file": "13bs-data-stop-page.js",
       "order": 194,
+      "layer": "unclassified",
+      "note": "3.3: the start that opens no data: one page (and the same words for the commands) that names the converter or the damaged list; writes nothing",
+      "provides": [
+        "DataStop"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "dataRoot",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DataStopHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DEFAULT_PORT",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "desktopLifetimeBootstrap",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DesktopLifetimeHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "externalRoot",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "http",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "leaveDataRootAlone",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "missedDataRoot",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "path",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "spawnDetachedChecked",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "URL",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "VERSION",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "hostAllowed",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "RUNTIME",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01v-data-signs.js",
+          "symbol": "DataSigns",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13-http-router.js",
+          "symbol": "listenWithFallback",
+          "kinds": [
+            "call"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "13ax-desktop-lifetime.js",
+      "order": 195,
       "layer": "unclassified",
       "note": "M3-D1 private desktop lifetime transport and owner-composed cooperative close; no data-root or maintenance authority",
       "provides": [
@@ -41573,7 +41720,7 @@
     },
     {
       "file": "13ax-work-data-attachment-upload.js",
-      "order": 195,
+      "order": 196,
       "layer": "unclassified",
       "note": "M3 attachments: registers the sealed-upload hook through WorkDataAttachmentUploadHooks so 13-http-router keeps no static edge to the attachment runtime; derived media work is not wired",
       "provides": [
@@ -41649,7 +41796,7 @@
     },
     {
       "file": "13au-work-data-runtime-host.js",
-      "order": 196,
+      "order": 197,
       "layer": "unclassified",
       "note": "K3 checked SourceKeeper production host: loading the module only installs the maintenance-runtime hooks and performs no acquisition, configure, IO, ready probe or process startup; startServer calls acquireServe/configureServe explicitly. installWarm installs the snapshot descriptor as upload-only (worker:false) and sets no worker capability; once activated, the warm runtime exposes the cold worker according to live readiness. One fresh-root activation owner is installed on those hooks from the claim owner's activation-v1 TEMP namespace (same TEMP root and native flush, never a parallel instance) and is role-scoped: the cold worker writes and inspects the receipt, the successor/warm inspects and removes it by CAS, so a private successor can serve the committed target root. download and crashClaim remain unavailable, and restore is not completed in this process. It also installs one idempotent boot-root preference owner from the already-loaded 13aw (created with the user home and the same native flush, never replaced; a missing module only turns the post-ready preference write into diagnosis).",
       "provides": [
@@ -41794,36 +41941,24 @@
     },
     {
       "file": "14-main.js",
-      "order": 197,
+      "order": 198,
       "layer": "entrypoint",
       "note": "main()/module.exports",
       "provides": [
-        "WORK_DATA_BOOT_GUIDANCE",
-        "WORK_DATA_BOOT_HEALING_MARKER",
-        "WORK_DATA_BOOT_HEAL_BUDGET_MS",
-        "WORK_DATA_BOOT_RECOVERY",
-        "WORK_DATA_BOOT_RECOVERY_PAUSES_MS",
-        "WORK_DATA_BOOT_TRANSIENT_CAUSES",
-        "WORK_DATA_RECOVERY_CAUSES_TAG",
+        "GONE_COMMAND",
         "WORK_DATA_REWRAP_TEMP",
         "clearBootRootPreference",
         "holdWorkDataCliOwner",
         "main",
-        "preflightWorkDataBoot",
         "readWorkDataRewrapPassword",
-        "recoverWorkDataBoot",
-        "reportWorkDataRecoveryCauses",
         "runWorkDataKeyRewrap",
-        "runWorkDataRecoveryDoctor",
-        "serveWithWorkDataBootRecovery",
+        "serveFromCommandLine",
         "startWorkbenchServe",
         "withSelectedWorkDataRoot",
         "workDataCliHelperHeld",
         "workDataCliHelperHoldTimer",
         "workDataCliHelperUnknown",
         "workDataKeyRewrapHost",
-        "workDataRecoveryCauseCodes",
-        "workDataRecoveryCausesFrom",
         "workDataRewrapHiddenPrompt",
         "workDataRewrapPasswordFromBytes",
         "workDataRewrapRefusal"
@@ -41862,6 +41997,13 @@
           "symbol": "CONFIG_SCHEMA",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "confirmDataRoot",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -46109,6 +46251,13 @@
           ]
         },
         {
+          "provider": "13bs-data-stop-page.js",
+          "symbol": "DataStop",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "13d-core-domain-routes.js",
           "symbol": "buildMissionAggregateRows",
           "kinds": [
@@ -47546,6 +47695,7 @@
         "cp",
         "crypto",
         "dataRoot",
+        "dataRootLeftAlone",
         "decodeTextFileBytes",
         "desktopLifetimeBootstrap",
         "ensureDirs",
@@ -52895,6 +53045,7 @@
         "DATA_ROOT_MIGRATION",
         "DEFAULT_PORT",
         "DataBackupHooks",
+        "DataStopHooks",
         "DesktopLifetimeHooks",
         "EventStreamHooks",
         "ExternalBotHooks",
@@ -56119,6 +56270,51 @@
       "symbols": [
         "stewardLaunchTurn",
         "stewardLaunchingTurns"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bs-data-stop-page.js",
+      "to": "00-boot.js",
+      "symbols": [
+        "DEFAULT_PORT",
+        "DataStopHooks",
+        "DesktopLifetimeHooks",
+        "URL",
+        "VERSION",
+        "dataRoot",
+        "desktopLifetimeBootstrap",
+        "externalRoot",
+        "http",
+        "leaveDataRootAlone",
+        "missedDataRoot",
+        "path",
+        "spawnDetachedChecked"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bs-data-stop-page.js",
+      "to": "01-config.js",
+      "symbols": [
+        "RUNTIME",
+        "hostAllowed"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bs-data-stop-page.js",
+      "to": "01v-data-signs.js",
+      "symbols": [
+        "DataSigns"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bs-data-stop-page.js",
+      "to": "13-http-router.js",
+      "symbols": [
+        "listenWithFallback"
       ],
       "direction": "backward"
     },
@@ -59595,6 +59791,7 @@
         "apiSessionNotFound",
         "appendUsageLedger",
         "buildUsageSummary",
+        "confirmDataRoot",
         "createNdjsonLineFeeder",
         "crypto",
         "dataRoot",
@@ -60534,6 +60731,14 @@
       "to": "13au-work-data-runtime-host.js",
       "symbols": [
         "WorkDataRuntimeHost"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "14-main.js",
+      "to": "13bs-data-stop-page.js",
+      "symbols": [
+        "DataStop"
       ],
       "direction": "backward"
     },

@@ -142,13 +142,7 @@ const DataBackupHost = (() => {
     takeLease: () => home.takeLease(),
     // After a switch or a move nothing is taken in until the program is opened again: the message box says so (13ah status).
     restart() { const row = home.restart(); return row && { ...row, variable: explicitName(), desktop: desktopLifetimeBootstrap !== null }; },
-    // The start was refused. For data of the withdrawn encryption the converter is the way that always remains.
-    async failedStartHelp(error) {
-      if (process.argv[2] !== 'serve' || !/^work_data/.test(String(error?.code || error?.message || ''))) return '';
-      const root = dataRoot(), found = await DataFolders.encryptionSigns(root); if (!found.written && !found.leftovers && !found.unfinished && !found.pointerDamaged) return '';
-      return `\n如意没有改动数据。${root} 里的数据用已经停止的实验功能「工作数据加密」保存过，现在打不开。请完全退出如意，然后双击 ${path.join(externalRoot(), 'Convert-Encrypted-Data.cmd')}，按提示把它转成普通数据；原来的数据只读取，不改动。\n`
-        + `Ruyi did not change your data. The data in ${root} was saved with the withdrawn experimental encryption and cannot be opened now. Quit Ruyi completely and run Convert-Encrypted-Data.cmd in the program folder: it turns the data into normal data and only reads the original.`;
-    },
+    tidyAtStart: () => home.tidyAtStart(),
     async finishAtStart() { const missed = missedDataRoot(), result = await home.finishAtStart().catch(error => { throw stopped(error); }); if (!home.notice() && missed && !result?.finished) home.setNotice({ kind: 'place-missing', path: missed.path }); return result; },
     // Shown once in the bar at the top; the settings page keeps showing it. The page has its own words for `notice` in both
     // languages, `message` is for the console.

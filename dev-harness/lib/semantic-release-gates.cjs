@@ -17,7 +17,7 @@ function sr2Accepted(value) {
   };
   const q = value?.quality, p = value?.performance;
   return value?.schema === 1 && value?.kind === 'semantic-sr2-acceptance'
-    && value.realModel === true && value.encryptedSource === true
+    && value.realModel === true
     && value.frozenBeforeEvaluation === true
     && /^[a-f0-9]{64}$/.test(value.fixtureSha256 || '')
     && Number.isInteger(q?.noAnswerCount) && q.noAnswerCount >= 40

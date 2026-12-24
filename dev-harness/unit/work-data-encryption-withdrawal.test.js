@@ -5,8 +5,7 @@
 //   B. 后端准入（真 13ah WorkDataSetup + 真 13ag WorkDataMaintenance，vm 装入）：启用以稳定码 work_data_setup.enable_withdrawn
 //      （409）被拒，目录探测、维护闸、worker 一样都没碰；导出/转明文/恢复照常进入准入。
 //   C. 生产组装：实验开关不在配置与设置页里了；测试用的放行必须两个环境变量同时给，只在进程启动者手里。
-// 真 serve 上的端到端见 dev-harness/work-data-encryption-withdrawal.e2e.js；已加密用户在真浏览器里转回明文见
-// work-data-production-disable.browser.e2e.js。
+// 真 serve 上的端到端见 dev-harness/work-data-encryption-withdrawal.e2e.js。3.3 起已加密的数据不再打开，见 encrypted-data-stop.e2e.js。
 const { test } = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
 const { fixture, authority, job, status } = require('../lib/work-data-settings-fixture');
 const { constBlock } = require('../lib/source-slice');

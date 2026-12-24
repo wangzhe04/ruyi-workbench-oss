@@ -778,6 +778,10 @@
       "note": "3.2 backup: one job at a time, /api/data-backup/*, the converter child process, hooks for closing and starting"
     },
     {
+      "file": "13bs-data-stop-page.js",
+      "note": "3.3: the start that opens no data: one page (and the same words for the commands) that names the converter or the damaged list; writes nothing"
+    },
+    {
       "file": "13ax-desktop-lifetime.js",
       "note": "M3-D1 private desktop lifetime transport and owner-composed cooperative close; no data-root or maintenance authority"
     },

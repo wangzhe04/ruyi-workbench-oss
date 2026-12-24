@@ -7719,6 +7719,7 @@
   ,"dataBackup.copyWhy.unfinished": "An unfinished copy. Ruyi does not remove it; you can delete it yourself."
   ,"dataBackup.copyWhy.between": "Another version saved something here while a move was not finished. Please look into it before you decide."
   ,"dataBackup.copyWhy.gaps": "It holds what could not be taken along, and the only key of the encrypted data. Please keep it."
+  ,"dataBackup.copyWhy.rehearsal": "A complete copy that version 3.1 left when its encryption was tried. The data and keys in it are not encrypted. It is of no use any more; better remove it."
   ,"dataBackup.copyChanged": "{{path}} (no longer the same folder; it cannot be removed here)"
   ,"dataBackup.remove": "Remove selected…"
   ,"dataBackup.removeGo": "Remove for good"

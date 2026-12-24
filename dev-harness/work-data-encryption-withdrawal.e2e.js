@@ -7,7 +7,7 @@ require('./lib/self-isolate-home.js');
 //      （没有演练目录、没有密钥头、没有作业，authority 与 config.json 原样）。
 //   X3 导出与转明文不受影响 —— 它们走到自己的检查（目录不存在 → path_invalid；明文根上转明文 → mode_conflict）。
 //   X4 旧配置里留着的实验开关不起作用：经 POST /api/config 写 true 之后，启用仍被同一个码拒绝。
-// 只用合成数据根。已加密的数据仍能读写、导出、恢复、转回明文：见 work-data-production-maintenance / -restore / -disable.browser。
+// 只用合成数据根。3.3 起已加密的数据不再打开，只显示一页说明：见 encrypted-data-stop.e2e.js。
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), cp = require('node:child_process'), crypto = require('node:crypto');
 const { createRunner } = require('./lib/harness');
 const { releaseEnvironment } = require('./lib/release-checks');

@@ -62,6 +62,7 @@ const ExternalBotHooks = {};
 const WorkDataMaintenanceHooks = {};
 const WorkDataSetupHooks = {};
 const DataBackupHooks = {}; // 3.2: 13bp (backup, restore, moving) → 13 routes, 13ax closing, 14 start
+const DataStopHooks = {}; // 3.3: 13bs (data that is not opened) → 13 startServer. Without it the start fails; it never goes on unlooked.
 const WorkDataAttachmentUploadHooks = {};
 const WorkDataMaintenanceWorkerHooks = {};
 const WorkDataMaintenanceRuntimeHooks = {};
@@ -809,7 +810,11 @@ function confirmDataRoot() {
   if (now && now.base === mine.base && bootRootPreferenceTargetMatches(mine.base, mine.baseIdentity)) return;
   throw Object.assign(new Error(`数据文件夹刚刚换了位置，这次没有启动，也没有新建任何文件夹：${mine.base}。请重新打开如意。 / The data folder has just been moved. Nothing was created; please open Ruyi again.`), { code: 'data_backup.place_changed', ruyiStartErrorKind: 'data-dir-owned' });
 }
+// 3.3:这次启动不打开数据文件夹(13bs DataStop)。从这一刻起,这个进程里谁要建目录就报错,日志一行也不写。
+let dataRootLeftAlone = false;
+function leaveDataRootAlone() { dataRootLeftAlone = true; }
 async function ensureDirs() {
+  if (dataRootLeftAlone) throw Object.assign(new Error('data_signs.left_alone'), { code: 'data_signs.left_alone' });
   if (dataRootSource() === 'preference' && !lstatOrNull(dataRoot())) confirmDataRoot();
   await Promise.all([
     fsp.mkdir(paths.data, { recursive: true }),

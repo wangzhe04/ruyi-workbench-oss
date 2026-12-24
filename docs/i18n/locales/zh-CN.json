@@ -7719,6 +7719,7 @@
   ,"dataBackup.copyWhy.unfinished": "没有做完的副本。程序不会删除它；不需要时可以自己删除。"
   ,"dataBackup.copyWhy.between": "搬动没做完时，有别的版本在里面保存过内容。请先看一看，再自己处理。"
   ,"dataBackup.copyWhy.gaps": "里面有没能带过来的内容，加密数据的唯一密钥也在里面，请留着。"
+  ,"dataBackup.copyWhy.rehearsal": "3.1 版试用加密时留下的完整副本，里面的数据和密钥都没有加密。它不再有用，建议删除。"
   ,"dataBackup.copyChanged": "{{path}}（已经不是当时的文件夹，不能在这里删除）"
   ,"dataBackup.remove": "删除选中的…"
   ,"dataBackup.removeGo": "永久删除"

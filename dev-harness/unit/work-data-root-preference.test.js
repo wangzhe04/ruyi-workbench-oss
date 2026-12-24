@@ -457,6 +457,7 @@ function startServerSandbox({ base, legacy, next, source, acquire, migrate }) {
     ServerOwnership: { acquire: async () => { throw new Error('fallback acquire must not run'); }, canonicalRoot: async value => value },
     WorkDataMaintenanceRuntimeHooks: { acquireServe: acquire },
     WorkDataRootHooks: { bind: async () => ({ present: false }), ready: () => true },
+    DataStopHooks: { look: async () => null, damaged: () => null }, DataBackupHooks: {}, // ordinary data
     journalResumeRetirements: async () => {}, // This sandbox isolates root selection and legacy-migration admission.
     migrateLegacyDataRoot: migrate,
     startServerInner: async () => 'served', confirmDataRoot() {}, finishBootCliPathProbes: () => {},

@@ -128,9 +128,10 @@ test('a start waits for the one that closes before it looks for an unfinished mo
   {
     const events = [], context = { dataRoot: () => 'D', console, DesktopLifetimeHooks: { connect: async () => events.push('connect') }, DataBackupHooks: { finishAtStart: async () => events.push('finish') },
       ServerOwnership: { waitForClosing: async roots => { events.push('wait ' + roots); } },
-      preflightWorkDataBoot: async () => events.push('preflight'), startWorkbenchServe: async () => events.push('serve') };
-    await require('node:vm').runInNewContext(functionBlock(source, 'serveWithWorkDataBootRecovery') + '\nserveWithWorkDataBootRecovery', context)({});
-    assert.deepEqual(events, ['connect', 'wait D', 'finish', 'preflight', 'serve']);
+      startWorkbenchServe: async () => events.push('serve') }, start = () => require('node:vm').runInNewContext(functionBlock(source, 'serveFromCommandLine') + '\nserveFromCommandLine', context)({});
+    await start(); assert.deepEqual(events, ['connect', 'wait D', 'finish', 'serve']);
+    // The window that started this process is gone: nothing about the data is touched.
+    events.length = 0; context.DesktopLifetimeHooks.connect = async () => { throw Error('channel closed'); }; await assert.rejects(start(), /channel closed/); assert.deepEqual(events, []);
   }
   const dir = path.join(root, 'first'); fs.mkdirSync(dir); const held = net.createServer(socket => { socket.on('error', () => {}); socket.end('closing'); });
   await hold(held, dir); setTimeout(() => held.close(), 700);

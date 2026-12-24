@@ -118,3 +118,12 @@ test('a mark that a killed restore left behind is no data, and a second key fold
   const v = await world(t, { prepare: base => { fs.writeFileSync(path.join(base, 'credential-vault-v1.json'), '{"second":true}'); fs.mkdirSync(path.join(base, 'privacy-scopes')); fs.writeFileSync(path.join(base, 'privacy-scopes', 'a.json'), '{}'); for (const name of ['credential-vault-v1.json', 'privacy-scopes/b.json']) { const file = path.join(base, DataRestore.LOCKED, ...name.split('/')); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, '{"first":true}'); } }, locks: { vaultOpens: async () => false } });
   const result = await v.run(); assert.equal(result.lockedIn, DataRestore.LOCKED + '-2'); assert.equal(fs.readFileSync(path.join(v.target, DataRestore.LOCKED, 'credential-vault-v1.json'), 'utf8'), '{"first":true}'); assert.equal(fs.readFileSync(path.join(v.target, result.lockedIn, 'credential-vault-v1.json'), 'utf8'), '{"second":true}'); assert.ok(fs.existsSync(path.join(v.target, result.lockedIn, 'privacy-scopes', 'a.json')));
 });
+
+test('the old switch of the withdrawn encryption is not restored: without its list the next start would take normal data for encrypted', async t => {
+  const settings = name => ({ locale: 'de', name, workDataEncryptionV1: true, workDataEncryptionExperimentalV1: true }), w = await world(t, { prepare: base => { for (const name of ['config.json', 'config.json.prev']) fs.writeFileSync(path.join(base, name), JSON.stringify(settings(name))); } });
+  for (const pauseAutomation of [true, false]) {
+    const target = path.join(w.dir, 'ohne ' + pauseAutomation); await w.run({ target, pauseAutomation });
+    for (const name of ['config.json', 'config.json.prev']) { const value = JSON.parse(fs.readFileSync(path.join(target, name))); assert.deepEqual([value.locale, value.name, Object.keys(value).filter(key => /encryption/i.test(key))], ['de', name, []]); }
+  }
+  const plain = await world(t), had = fs.readFileSync(path.join(plain.base, 'config.json')); await plain.run({ pauseAutomation: false }); assert.deepEqual(fs.readFileSync(path.join(plain.target, 'config.json')), had, 'other settings keep every byte');
+});

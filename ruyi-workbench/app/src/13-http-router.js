@@ -1832,16 +1832,14 @@ async function startServer(opts) {
   const ownership = typeof WorkDataMaintenanceRuntimeHooks.acquireServe === 'function'
     ? await WorkDataMaintenanceRuntimeHooks.acquireServe({base:dataRoot(),roots})
     : await ServerOwnership.acquire(roots); // Refusal must not touch the owner's files.
-  // A pending-maintenance refusal must never enter the startup-error writer,
-  // including a programmatic caller whose old root hook is already bound.
+  const letGo = () => typeof WorkDataMaintenanceRuntimeHooks.abortUnconfiguredServe === 'function' ? WorkDataMaintenanceRuntimeHooks.abortUnconfiguredServe({ownership}) : ownership.release();
+  // 3.3: looked at before the first write. Data that is not opened is not held either: the converter needs the folder while the page is shown.
+  let notOpened = null;
   try {
     confirmDataRoot(); // 3.2: now that the lock is held, the folder chosen at load time must still be the data.
-    if (typeof WorkDataMaintenanceRuntimeHooks.inspectBoot === 'function') await WorkDataMaintenanceRuntimeHooks.inspectBoot({base:await ServerOwnership.canonicalRoot(dataRoot()),ownership});
-  } catch (error) {
-    if(typeof WorkDataMaintenanceRuntimeHooks.abortUnconfiguredServe==='function')await WorkDataMaintenanceRuntimeHooks.abortUnconfiguredServe({ownership});
-    else await ownership.release();
-    throw error;
-  }
+    notOpened = await DataStopHooks.look();
+  } catch (error) { await letGo(); throw error; }
+  if (notOpened) { await letGo(); return DataStopHooks.serve(notOpened, opts, bindHost); }
   try {
     if (isDirectServeInvocation() && bootRootPreference) {
       // Preference is effective: the migration gate is closed and migrateLegacyDataRoot is not called.
@@ -1856,11 +1854,16 @@ async function startServer(opts) {
         for (const key of Object.keys(paths)) paths[key] = path.join(to, path.relative(from, paths[key]));
       }
     }
-    const selected = await WorkDataRootHooks.bind(ownership);
+    let selected;
+    try { selected = await WorkDataRootHooks.bind(ownership); }
+    catch (error) { const found = DataStopHooks.damaged(error); if (!found) throw error; await letGo(); return await DataStopHooks.serve(found, opts, bindHost); }
+    await DataBackupHooks.tidyAtStart?.();
     if (typeof WorkDataMaintenanceRuntimeHooks.configureServe === 'function') await WorkDataMaintenanceRuntimeHooks.configureServe({base:dataRoot(),ownership});
     await journalResumeRetirements();
     if (selected.present && typeof MigrationHooks.activateBackupAuthority === 'function') {
       const base = selected.canonicalBase, manifest = WorkDataManifest.create({ base });
+      // 3.3: only the earlier versions of copied skills are in this store. One that 3.1 left half moved, or that was copied to another disk,
+      // is refused; everything else in the folder is sound, so the start goes on and those versions cannot be taken back.
       await MigrationHooks.activateBackupAuthority({
         base, ownership, sourceKeys: workDataKeys,
         assertExclusive: owner => owner === ownership && ServerOwnership.owns(owner, base),
@@ -1871,6 +1874,9 @@ async function startServer(opts) {
           }
           return active;
         },
+      }).catch(error => {
+        if (typeof WorkDataMaintenanceRuntimeHooks.helperMayStillRun === 'function' && WorkDataMaintenanceRuntimeHooks.helperMayStillRun() !== false || error?.code === 'work_data_backup.generation_changed') throw error;
+        console.log(`[start] earlier versions of skills cannot be used (${error?.code || error})`); logEvent({ kind: 'skill_backups_unavailable', code: String(error?.code || '') });
       });
     }
     const result = await startServerInner(opts, bindHost, ownership);
@@ -1976,13 +1982,10 @@ async function warmWorkbenchServices(config){
 
 // 150 W6: work-data key header boot check (the rewrap CLI host lives in 14-main). Both run only after
 // WorkDataRootHooks.bind, so paths.data is the selected generation (or the legacy flat root).
-// 'manifest' = active generation is encrypted; 'legacy' = generation-zero root with the config flag on
-// (an unreadable config is treated as on: fail closed). Plain roots never refuse here.
+// 'manifest' = active generation is encrypted. 3.3: a folder without a list that was opened is plain (13bs DataStop looked at it), whatever
+// its settings still say. A key file that was left behind, together with damaged settings, must not keep anybody from his data.
 async function workDataKeyEncryptionMode() {
-  if (!WorkDataRootHooks.ready()) return false;
-  if (WorkDataRootHooks.guarded()) return WorkDataRootHooks.mode(false) === true ? 'manifest' : false;
-  try { return JSON.parse(await fsp.readFile(paths.config, 'utf8'))?.workDataEncryptionV1 === true ? 'legacy' : false; }
-  catch (error) { return error?.code === 'ENOENT' ? false : 'legacy'; }
+  return WorkDataRootHooks.ready() && WorkDataRootHooks.guarded() && WorkDataRootHooks.mode(false) === true ? 'manifest' : false;
 }
 async function assertWorkDataKeyUsableAtBoot() {
   // Boot needs only the classification; the package/vault host lives with the CLI (14), outside the cycle.

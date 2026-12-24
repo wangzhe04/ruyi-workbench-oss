@@ -25,6 +25,7 @@
         "DATA_ROOT_MIGRATION",
         "DEFAULT_PORT",
         "DataBackupHooks",
+        "DataStopHooks",
         "DeliveryHooks",
         "DesktopLifetimeHooks",
         "EventStreamHooks",
@@ -119,6 +120,7 @@
         "crypto",
         "dataRoot",
         "dataRootAliases",
+        "dataRootLeftAlone",
         "dataRootMemoKey",
         "dataRootSource",
         "decodeBootRootPreference",
@@ -143,6 +145,7 @@
         "isDirectServeInvocation",
         "isPkg",
         "json",
+        "leaveDataRootAlone",
         "localTurnTimeParts",
         "lstatOrNull",
         "makeId",
@@ -4011,6 +4014,13 @@
           "symbol": "dataRoot",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "dataRootLeftAlone",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -22576,6 +22586,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "DataStopHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "DEFAULT_PORT",
           "kinds": [
             "read"
@@ -41026,6 +41043,134 @@
       ]
     },
     {
+      "file": "13bs-data-stop-page.js",
+      "layer": "unclassified",
+      "provides": [
+        "DataStop"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "dataRoot",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DataStopHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DEFAULT_PORT",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "desktopLifetimeBootstrap",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DesktopLifetimeHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "externalRoot",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "http",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "leaveDataRootAlone",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "missedDataRoot",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "path",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "spawnDetachedChecked",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "URL",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "VERSION",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "hostAllowed",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "RUNTIME",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01v-data-signs.js",
+          "symbol": "DataSigns",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13-http-router.js",
+          "symbol": "listenWithFallback",
+          "kinds": [
+            "call"
+          ]
+        }
+      ]
+    },
+    {
       "file": "13ax-desktop-lifetime.js",
       "layer": "unclassified",
       "provides": [
@@ -41392,32 +41537,20 @@
       "file": "14-main.js",
       "layer": "entrypoint",
       "provides": [
-        "WORK_DATA_BOOT_GUIDANCE",
-        "WORK_DATA_BOOT_HEALING_MARKER",
-        "WORK_DATA_BOOT_HEAL_BUDGET_MS",
-        "WORK_DATA_BOOT_RECOVERY",
-        "WORK_DATA_BOOT_RECOVERY_PAUSES_MS",
-        "WORK_DATA_BOOT_TRANSIENT_CAUSES",
-        "WORK_DATA_RECOVERY_CAUSES_TAG",
+        "GONE_COMMAND",
         "WORK_DATA_REWRAP_TEMP",
         "clearBootRootPreference",
         "holdWorkDataCliOwner",
         "main",
-        "preflightWorkDataBoot",
         "readWorkDataRewrapPassword",
-        "recoverWorkDataBoot",
-        "reportWorkDataRecoveryCauses",
         "runWorkDataKeyRewrap",
-        "runWorkDataRecoveryDoctor",
-        "serveWithWorkDataBootRecovery",
+        "serveFromCommandLine",
         "startWorkbenchServe",
         "withSelectedWorkDataRoot",
         "workDataCliHelperHeld",
         "workDataCliHelperHoldTimer",
         "workDataCliHelperUnknown",
         "workDataKeyRewrapHost",
-        "workDataRecoveryCauseCodes",
-        "workDataRecoveryCausesFrom",
         "workDataRewrapHiddenPrompt",
         "workDataRewrapPasswordFromBytes",
         "workDataRewrapRefusal"
@@ -41456,6 +41589,13 @@
           "symbol": "CONFIG_SCHEMA",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "confirmDataRoot",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -45698,6 +45838,13 @@
         {
           "provider": "13au-work-data-runtime-host.js",
           "symbol": "WorkDataRuntimeHost",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13bs-data-stop-page.js",
+          "symbol": "DataStop",
           "kinds": [
             "read"
           ]
