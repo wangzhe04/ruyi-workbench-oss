@@ -382,7 +382,7 @@ const {
   renderGitDiffInto,
   renderMarkdown: text => renderMarkdown(text, { conversation: true }),
   renderMissionBar: (...args) => renderMissionBar(...args),
-  refreshToolPane: () => refreshToolPane(),
+  refreshToolPane: quiet => refreshToolPane(quiet),
   renderResumeBanner: (...args) => renderResumeBanner(...args),
   renderToolImageInto, // 109b: 工具产出图内联缩略图,tool_result 到达后补渲染。
   renderToolResultInto, // N11: 结果框富渲染(多行文本块/截图缩略图)
@@ -514,9 +514,9 @@ const {
   refreshOverlayStatus: () => refreshOverlayStatus(),
   refreshMcpOps: probe => refreshMcpOps(probe),
   updateShellPolling: () => updateShellPolling(),
-  loadFileTree: () => loadFileTree(),
-  renderArtifactsGallery: () => renderArtifactsGallery(),
-  loadChanges: () => loadChanges(),
+  loadFileTree: quiet => loadFileTree(quiet),
+  renderArtifactsGallery: quiet => renderArtifactsGallery(quiet),
+  loadChanges: quiet => loadChanges(quiet),
   openAuditTab: force => openAuditTab(force),
   openUsageDashboard: () => openUsageDashboard(),
   openStorageTab: () => openStorageTab(),

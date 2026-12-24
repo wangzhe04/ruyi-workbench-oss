@@ -1,0 +1,102 @@
+'use strict';
+// The right column of the workbench is read again whenever a turn ends. What a person has open there stays: a preview, the
+// folders of the file tree, an entry of the activity record, the place they have scrolled to. The real page modules run in a
+// small page (lib/page-dom.js), wired the way app.js wires them.
+const { test, before, beforeEach } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { openPage, PUBLIC } = require('../lib/page-dom');
+
+const page = openPage(), node = id => page.document.getElementById(id);
+const tab = name => { for (const button of page.document.querySelectorAll('.tool-pane .tool-tabs button')) button.classList.toggle('active', button.dataset.tab === name); };
+const dir = p => ({ path: p, type: 'directory' }), file = p => ({ path: p, type: 'file' });
+let nav, server, views, state;
+before(async () => {
+  page.fromIndex();
+  const { setLocale } = await page.load('i18n.js'); await setLocale('zh-CN');
+  ({ state } = await page.load('state.js'));
+  const api = { files: await page.load('file-browser.js'), changes: await page.load('artifact-changes.js'), record: await page.load('operations-observability.js'), usage: await page.load('usage-dashboard.js') };
+  const files = api.files.createFileBrowserDomain({ currentWorkspace: () => state.currentSession?.cwd || '' });
+  const changes = api.changes.createArtifactChangesDomain({ renderFilePreviewInto: (box, name) => { box.classList.remove('hidden'); box.textContent = 'preview of ' + name; } });
+  const record = api.record.createOperationsObservabilityDomain(), usage = api.usage.createUsageDashboardDomain();
+  record.bindOperationsObservability(); usage.bindUsageDashboard(); files.bindFileBrowser();
+  views = { files, changes, record, usage };
+  nav = (await page.load('navigation-controls.js')).createNavigationControlsDomain({ ...files, ...changes, ...record, ...usage });
+});
+beforeEach(() => {
+  server = { folders: { 'C:\\work': [dir('C:\\work\\sub'), file('C:\\work\\a.txt'), file('C:\\work\\film.mp4')], 'C:\\work\\sub': [file('C:\\work\\sub\\b.txt')] },
+    entries: Array.from({ length: 30 }, (_, i) => ({ ts: new Date(1e12 - i * 1000).toISOString(), source: 'workbench', type: 'turn_end', summary: 'n' + i, detail: { ok: true, i } })),
+    checkpoints: [{ path: 'C:\\work\\a.txt', op: 'modify', turnSeq: 1, entrySeq: 1 }], turns: 1, down: false };
+  state.currentSession = { id: 's1', cwd: 'C:\\work', messages: [{ role: 'assistant', turnSummary: { turnSeq: 1, artifacts: [{ path: 'C:\\work\\film.mp4', kind: 'other' }] } }] };
+  page.api = (url, { body } = {}) => {
+    if (server.down) return Response.json({ ok: false, error: 'gone' }, { status: 500 });
+    if (url === '/api/tools/file_list') return { ok: true, result: server.folders[body.root] ? { ok: true, files: server.folders[body.root] } : { ok: false, code: 'not_found' } };
+    if (url.startsWith('/api/sessions/')) return { ok: true, session: { ...state.currentSession } };
+    if (url.startsWith('/api/checkpoints')) return { ok: true, entries: server.checkpoints };
+    if (url.startsWith('/api/audit')) return { ok: true, sources: { workbench: true, desktop: true }, entries: server.entries };
+    if (url.startsWith('/api/usage/summary')) return { ok: true, totals: { inTok: 10 * server.turns, outTok: 1, turns: server.turns, costsByCurrency: {} }, byEngine: [], byProvider: [], byDay: [],
+      bySession: Array.from({ length: 20 }, (_, i) => ({ sessionId: 't' + i, title: 'T' + i, inTok: 5, outTok: 5, costsByCurrency: {} })) };
+    return { ok: true };
+  };
+});
+const turnEnds = async () => { nav.refreshToolPane(true); await page.wait(20); };
+const rows = () => node('fileTree').querySelectorAll('.ftree-name').map(row => row.textContent);
+
+test('a preview from the results tab and from the list of changes is still open after the turn', async () => {
+  tab('artifacts'); views.changes.renderArtifactsGallery(); await page.wait(20);
+  assert.match(node('artifactsList').textContent, /film\.mp4/);
+  const preview = node('artifactPreview'); preview.classList.remove('hidden'); preview.textContent = 'a film';
+  await turnEnds();
+  assert.deepEqual([preview.classList.contains('hidden'), preview.textContent], [false, 'a film']);
+  tab('changes'); views.changes.loadChanges(); await page.wait(20);
+  const diff = node('changesPreview'); diff.classList.remove('hidden'); diff.textContent = 'a comparison';
+  server.checkpoints = [...server.checkpoints, { path: 'C:\\work\\new.txt', op: 'create', turnSeq: 2, entrySeq: 1 }];
+  await turnEnds();
+  assert.deepEqual([diff.classList.contains('hidden'), diff.textContent], [false, 'a comparison']);
+  assert.match(node('changesList').textContent, /new\.txt/, 'the list itself is up to date');
+  views.changes.loadChanges(); await page.wait(20);
+  assert.equal(diff.textContent, '', 'after an undo and on the refresh button the preview goes, as before');
+});
+
+test('the file tree keeps its open folders, the preview and the place, and shows what the turn has made', async () => {
+  tab('files'); await views.files.loadFileTree();
+  node('fileTree').querySelectorAll('.ftree-row')[0].click(); await page.wait(10);
+  assert.deepEqual(rows(), ['sub', 'b.txt', 'a.txt', 'film.mp4']);
+  const preview = node('filePreview'); preview.classList.remove('hidden'); preview.textContent = 'words of a.txt';
+  const first = node('fileTree').querySelector('.ftree-row');
+  await turnEnds();
+  assert.equal(node('fileTree').querySelector('.ftree-row'), first, 'nothing has changed: nothing is drawn again');
+  server.folders['C:\\work\\sub'] = [...server.folders['C:\\work\\sub'], file('C:\\work\\sub\\made.txt')];
+  await turnEnds();
+  assert.deepEqual(rows(), ['sub', 'b.txt', 'made.txt', 'a.txt', 'film.mp4']);
+  assert.deepEqual([preview.classList.contains('hidden'), preview.textContent], [false, 'words of a.txt']);
+  // closed and opened again: read anew, not the rows of the first time
+  node('fileTree').querySelector('.ftree-row').click(); server.folders['C:\\work\\sub'] = [file('C:\\work\\sub\\late.txt')];
+  node('fileTree').querySelector('.ftree-row').click(); await page.wait(10);
+  assert.deepEqual(rows(), ['sub', 'late.txt', 'a.txt', 'film.mp4']);
+  // the folder is gone, and then the thread works elsewhere
+  server.folders['C:\\work'] = [file('C:\\work\\a.txt')]; delete server.folders['C:\\work\\sub'];
+  await turnEnds();
+  assert.deepEqual(rows(), ['a.txt']);
+  state.currentSession.cwd = 'C:\\other'; server.folders['C:\\other'] = [file('C:\\other\\o.txt')];
+  await turnEnds();
+  assert.deepEqual([rows(), preview.classList.contains('hidden')], [['o.txt'], true]);
+});
+
+test('a folder opened while the tree is being read stays open', async () => {
+  tab('files'); await views.files.loadFileTree();
+  server.folders['C:\\work'] = [...server.folders['C:\\work'], file('C:\\work\\z.txt')];
+  nav.refreshToolPane(true);
+  node('fileTree').querySelector('.ftree-row').click();
+  await page.wait(20);
+  assert.ok(rows().includes('b.txt'), rows().join());
+  await turnEnds();
+  assert.deepEqual(rows(), ['sub', 'b.txt', 'a.txt', 'film.mp4', 'z.txt']);
+});
+
+test('the end of a turn asks for the quiet way, everybody else does not', () => {
+  const read = name => fs.readFileSync(path.join(PUBLIC, name), 'utf8');
+  assert.match(read('js/chat-stream-runtime.js'), /refreshToolPane\(true\);/);
+  assert.match(read('app.js'), /refreshToolPane: quiet => refreshToolPane\(quiet\),\n  renderResumeBanner/);
+});

@@ -250,11 +250,11 @@ function noteInto(list, cls, text) {
 
 function createArtifactsView({ renderFilePreviewInto, runTool }, { list: listOf, preview: previewOf, thread }) {
   let seq = 0, painted = { id: '', content: '' };
-  async function refresh() {
-    if (thread.id() && thread.reload) {
-      try { await thread.reload(); } catch { /* 拉取失败静默沿用旧数据，不清空已有产物。 */ }
-    }
-    await paint();
+  async function refresh() { await reload(); await paint(); }
+  async function renew() { await reload(); await follow(); }
+  async function reload() {
+    if (!thread.id() || !thread.reload) return;
+    try { await thread.reload(); } catch { /* 拉取失败静默沿用旧数据，不清空已有产物。 */ }
   }
   const paint = () => draw(false);
   const follow = () => draw(true);
@@ -300,7 +300,7 @@ function createArtifactsView({ renderFilePreviewInto, runTool }, { list: listOf,
     noteInto(listOf(), 'artifacts-empty', text);
     emptyPreview(previewOf());
   }
-  return Object.freeze({ refresh, paint, follow, clear });
+  return Object.freeze({ refresh, renew, paint, follow, clear });
 }
 
 function createChangesView(services, { list: listOf, preview: previewOf, thread }) {
@@ -730,11 +730,11 @@ export function createArtifactChangesDomain({
 
   return Object.freeze({
     bindArtifactChanges,
-    loadChanges: changes.load,
+    loadChanges: quiet => (quiet ? changes.follow() : changes.load()),   // quiet：一轮结束时的重读，开着的预览不动
     renderChanges: changes.render,
     openChangeDiff: diffs.open,
     refreshLocalizedArtifactChanges,
-    renderArtifactsGallery: gallery.refresh,
+    renderArtifactsGallery: quiet => (quiet ? gallery.renew() : gallery.refresh()),
     artifactsView,
     changesView,
   });

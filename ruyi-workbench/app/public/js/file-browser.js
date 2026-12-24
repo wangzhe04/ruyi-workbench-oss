@@ -8,7 +8,7 @@ import { canPlayReference, mountReference } from './reference-player.js';
 import { state } from './state.js';
 import { $, autoGrow, bindKeyboardClick, el, fileBasename, fmtBytes, parseCsv } from './util.js';
 import { api, apiErrText as fallbackApiErrText } from './net.js';
-import { t } from './i18n.js';
+import { getLocale, t } from './i18n.js';
 import { privacyFailure } from './privacy-failure.js';
 
 const IMAGE_EXTENSION = /\.(png|jpe?g|gif|bmp|webp|svg|ico|tiff?)$/i;
@@ -91,6 +91,17 @@ export function createFileBrowserDomain({
     if (entries && entries.hiddenDataRoot) container.appendChild(el('div', 'ftree-empty ftree-hidden-note', t('file.tree.hiddenDataRoot')));
   }
 
+  // 屏上这棵树：工作区排第一，后面是展开着的文件夹；值是画出来的那一层，null = 还在路上。
+  let shown = new Map();
+  const drawn = levels => JSON.stringify([getLocale(), [...levels].map(([folder, entries]) => [folder, entries, entries?.truncated, entries?.hiddenDataRoot])]);
+
+  function fillLevel(host, entries, depth) {
+    host.textContent = '';
+    if (!entries.length) host.appendChild(el('div', 'ftree-empty', t('file.tree.empty')));
+    for (const entry of entries) host.appendChild(fileTreeRow(entry, depth));
+    appendTruncatedNote(host, entries);   // 150 U9：只剩被藏起来的数据目录时也要说一句
+  }
+
   function fileTreeRow(entry, depth) {
     const row = el('div', 'ftree-row');
     row.style.paddingLeft = (6 + depth * 14) + 'px';
@@ -108,26 +119,30 @@ export function createFileBrowserDomain({
       row.setAttribute('aria-expanded', 'false');
       bindKeyboardClick(row);
       const childWrap = el('div', 'ftree-children hidden');
-      let loaded = false;
+      const show = open => {
+        childWrap.classList.toggle('hidden', !open);
+        caret.textContent = open ? '▾' : '▸';
+        row.setAttribute('aria-expanded', open ? 'true' : 'false');
+      };
+      const known = shown.get(entry.path);
+      if (known) { show(true); fillLevel(childWrap, known, depth + 1); }
       row.onclick = async () => {
-        const open = childWrap.classList.toggle('hidden');
-        caret.textContent = open ? '▸' : '▾';
-        row.setAttribute('aria-expanded', open ? 'false' : 'true');
-        if (!open && !loaded) {
-          loaded = true;
+        const open = childWrap.classList.contains('hidden');
+        show(open);
+        for (const folder of [...shown.keys()]) if (folder === entry.path || folder.startsWith(entry.path + '\\') || folder.startsWith(entry.path + '/')) shown.delete(folder);
+        if (!open) return;
+        shown.set(entry.path, null);   // 在路上
+        childWrap.textContent = '';
+        childWrap.appendChild(el('div', 'ftree-loading', t('file.tree.loading')));
+        try {
+          const children = await fetchDirLevel(entry.path);
+          if (shown.get(entry.path) !== null) return;   // 等的时候又收起了，或者整棵树已经重画过
+          shown.set(entry.path, children);
+          fillLevel(childWrap, children, depth + 1);
+        } catch (error) {
+          if (shown.get(entry.path) === null) shown.delete(entry.path);
           childWrap.textContent = '';
-          childWrap.appendChild(el('div', 'ftree-loading', t('file.tree.loading')));
-          try {
-            const children = await fetchDirLevel(entry.path);
-            childWrap.textContent = '';
-            if (!children.length) childWrap.appendChild(el('div', 'ftree-empty', t('file.tree.empty')));
-            for (const child of children) childWrap.appendChild(fileTreeRow(child, depth + 1));
-            appendTruncatedNote(childWrap, children);
-          } catch (error) {
-            childWrap.textContent = '';
-            childWrap.appendChild(el('div', 'ftree-empty', fileTreeFailureText(error, apiErrText)));   // 150 U9：隐私拦下的说文件树自己的理由
-            loaded = false;
-          }
+          childWrap.appendChild(el('div', 'ftree-empty', fileTreeFailureText(error, apiErrText)));   // 150 U9：隐私拦下的说文件树自己的理由
         }
       };
       const fragment = document.createDocumentFragment();
@@ -163,7 +178,9 @@ export function createFileBrowserDomain({
 
   // 目录树加载序号:切工作区时前一次(可能更慢)的读盘结果晚到,不能盖掉新工作区的树。
   let fileTreeLoadSeq = 0;
-  async function loadFileTree() {
+  // quiet：一轮对话结束时的重读。用户正看着的预览、展开的文件夹和滚到的位置都留着，内容没变就一下都不动。
+  async function loadFileTree(quiet = false) {
+    if (quiet && shown.size && [...shown.keys()][0] === currentWorkspace()) return renewFileTree();
     const loadSeq = ++fileTreeLoadSeq;
     const rootElement = $('fileTreeRoot');
     const tree = $('fileTree');
@@ -173,24 +190,33 @@ export function createFileBrowserDomain({
     rootElement.title = root || '';
     $('filePreview')?.classList.add('hidden');
     tree.textContent = '';
+    shown = new Map();
     if (!root) return;
     tree.appendChild(el('div', 'ftree-loading', t('file.tree.loading')));
     try {
       const entries = await fetchDirLevel(root);
       if (loadSeq !== fileTreeLoadSeq) return; // 已有更新的一次加载,丢弃过期结果
-      tree.textContent = '';
-      if (!entries.length) {
-        tree.appendChild(el('div', 'ftree-empty', t('file.tree.empty')));
-        appendTruncatedNote(tree, entries);   // 150 U9：只剩被藏起来的数据目录时也要说一句
-        return;
-      }
-      for (const entry of entries) tree.appendChild(fileTreeRow(entry, 0));
-      appendTruncatedNote(tree, entries);
+      shown.set(root, entries);
+      fillLevel(tree, entries, 0);
     } catch (error) {
       if (loadSeq !== fileTreeLoadSeq) return;
       tree.textContent = '';
       tree.appendChild(el('div', 'ftree-empty', fileTreeFailureText(error, apiErrText)));   // 150 U9：同上
     }
+  }
+
+  async function renewFileTree() {
+    const loadSeq = ++fileTreeLoadSeq, before = drawn(shown), tree = $('fileTree');
+    const read = async folder => [folder, await fetchDirLevel(folder).catch(() => null)];
+    const levels = new Map((await Promise.all([...shown.keys()].map(read))).filter(([, entries]) => entries));
+    if (loadSeq !== fileTreeLoadSeq || before !== drawn(shown)) return;   // 等的时候换了工作区，或者用户又展开、收起了
+    const root = [...shown.keys()][0];
+    if (!levels.has(root)) return loadFileTree();   // 工作区读不到了：照常说原因
+    if (drawn(levels) === before) return;
+    const place = tree.scrollTop;
+    shown = levels;
+    fillLevel(tree, levels.get(root), 0);
+    tree.scrollTop = place;
   }
 
   function previewFile(fullPath) {
@@ -315,7 +341,7 @@ export function createFileBrowserDomain({
 
   function bindFileBrowser() {
     const refresh = $('fileTreeRefreshBtn');
-    if (refresh) refresh.onclick = loadFileTree;
+    if (refresh) refresh.onclick = () => loadFileTree();
   }
 
   return Object.freeze({
