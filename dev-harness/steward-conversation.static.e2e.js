@@ -533,7 +533,7 @@ ok(mod.stewardInboxSource('线程「x」(' + 'a'.repeat(65) + ')') === null,
   'O5 越界的 id 不认（与服务端 safeSessionId 的 1..64 同一把尺）');
 ok(/if \(stamp && stamp\.trigger === 'inbox'\) \{/.test(conversation),
   `O6 小头只加给 trigger==='inbox' 的那一条（用户自己问的那条不加）`);
-ok(/const chip = button\('steward-source', label, \(\) => focusThread\(source\.sessionId\)\);/.test(conversation),
+ok(/const chip = button\('steward-source', label, \(\) => focusThread\(source\.sessionId, false, true\)\);/.test(conversation),
   'O7 点小头走的是既有的 steward:focus-thread（focusThread 一处派发，不新增第二条聚焦通道）');
 for (const key of ['stewardShell.chat.fromThread']) {
   ok(typeof zh[key] === 'string' && zh[key].includes('{{title}}')

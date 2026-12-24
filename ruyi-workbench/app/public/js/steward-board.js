@@ -1725,11 +1725,12 @@ export function createStewardBoard({
   }
 
   // 1000–1180 那一档右栏是滑出层，开合归顶栏「右栏」钮（js/app-frame.js）。用户明说要看一条线程时替他按下那枚钮，修前只有左栏的行亮一下；
-  // 已经是那个样子就不按。只跟着用户的动作走，管家自己换焦点不开它。返回「这一档归它管，而且真按了」。
+  // 已经是那个样子就不按。只跟着用户的动作走，管家自己换焦点不开它。返回「真按了」。
+  // 宽度只管开、不管关：滑出来之后窗口变窄或变宽，那个记号还在，工作台里会让工具栏盖住对话。
   let slidOut = false;
   function slideSide(open) {
     const frame = byId('appFrame');
-    if (!frame || !wideEnough() || stripAllowed() || frame.classList.contains('side-open') === open) return false;
+    if (!frame || (open && (!wideEnough() || stripAllowed())) || frame.classList.contains('side-open') === open) return false;
     byId('appSideToggleBtn')?.click();
     slidOut = open;
     return true;
@@ -2336,7 +2337,7 @@ export function createStewardBoard({
     // 右栏自己的开关：展开态是栏头那枚钮，收起态整条窄条就是一枚钮。两个都只调唯一那个写口。
     const sideToggle = byId('stewardSideToggleBtn');
     // 滑出层那一档它就是收起滑出层，不动「收起」偏好（修前屏上不变，偏好却记下了，换到宽窗口右栏就没了）。
-    if (sideToggle) sideToggle.onclick = () => { if (!slideSide(false)) setSideCollapsed(!sideCollapsedPref); };
+    if (sideToggle) sideToggle.onclick = () => { if (stripAllowed() || !slideSide(false)) setSideCollapsed(!sideCollapsedPref); };
     const sideStrip = byId('stewardSideStrip');
     if (sideStrip) sideStrip.onclick = () => { setSideCollapsed(false); };
     if (drawer && typeof drawer.setMissionRows === 'function') {
@@ -2355,7 +2356,7 @@ export function createStewardBoard({
         const id = event && event.detail && event.detail.sessionId;
         if (!id || drawer?.yields?.(event.detail)) return;
         pinnedUnverified = true;
-        if (event.type === STEWARD_OPEN_THREAD_EVENT) slideSide(true);
+        if (event.type === STEWARD_OPEN_THREAD_EVENT || event.detail.asked) slideSide(true);   // asked：人点了「来自线程」那枚小头
         focusThread(id);
         void verifyPinnedRow();
       };

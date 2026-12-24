@@ -210,6 +210,33 @@ test('1000 to 1180 px: asking for a thread slides the column in, its own button 
   assert.equal(localStorage.getItem('wcw.stewardSideCollapsed'), '1', 'in a wide window the button folds the column as before');
 });
 
+test('1000 to 1180 px: the chip "from thread X" above an answer shows that thread; words handed to a thread do not open it', async () => {
+  await open({ lens: 'steward', width: 1100, rows: [row('a'), row('b')] });
+  const slid = () => document.getElementById('appFrame').classList.contains('side-open');
+  document.dispatchEvent(new CustomEvent('steward:focus-thread', { detail: { sessionId: 'a', auto: false } })); await page.wait(10);   // what handOff sends
+  assert.equal(slid(), false);
+  page.add('div', 'stewardFeed');
+  const { createStewardConversation } = await page.load('steward-conversation.js'), { t } = await page.load('i18n.js'), now = new Date().toISOString();
+  const answer = { role: 'assistant', content: 'The letter is done.', createdAt: now, steward: { say: 'The letter is done.', why: '', acts: [], actions: [], trigger: { kind: 'inbox', sessionId: 'b', title: 'Letter' } } };
+  const talk = createStewardConversation({ state, t, isStewardMode: () => true, api: async url => (url.startsWith('/api/sessions/steward') ? { ok: true, session: { messages: [answer] } } : { ok: true }) });
+  assert.equal(await talk.appendSince(old(1)), 1);
+  document.querySelector('#stewardFeed .steward-source').click();
+  assert.deepEqual([slid(), drawer.currentSessionId()], [true, 'b']);
+});
+
+test('a column that slid in does not stay when the window gets another width', async () => {
+  await open({ lens: 'steward', width: 1100, rows: [row('a')] });
+  const slid = () => document.getElementById('appFrame').classList.contains('side-open'), show = () => rowOf('a').querySelector('.steward-board-thread-title').click();
+  for (const width of [960, 1440]) {
+    page.width = 1100; page.lens('steward'); show(); assert.equal(slid(), true);
+    page.width = width; page.lens('classic');
+    assert.equal(slid(), false, `${width} px: the mark would lay the tools over the conversation`);
+  }
+  page.width = 1100; page.lens('steward'); show(); page.width = 1440;
+  document.getElementById('stewardSideToggleBtn').click();
+  assert.equal(localStorage.getItem('wcw.stewardSideCollapsed'), '1', 'the button of a wide window folds the column at the first press');
+});
+
 test('up to 980 px: a task with several threads opens the first of them, and a search does not outlive the next Ctrl+K', async () => {
   await open({ width: 960, rows: [row('ask', { missionId: 'm', missionTitle: 'Flat', threadCount: 2, ...asking }), row('other', { missionId: 'm', missionTitle: 'Flat', threadCount: 2, aggregateState: 'needs_you' })] });
   rail('li.rail-task .steward-board-thread-title').click();

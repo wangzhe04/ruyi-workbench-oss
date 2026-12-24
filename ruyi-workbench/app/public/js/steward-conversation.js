@@ -1408,8 +1408,9 @@ export function createStewardConversation({
     return id;
   }
   // auto：不是人点的，是管家这一轮开／续了它。人正在别的线程里写字或做决定时，右栏不跟过去（steward-drawer.js yields），卡头上有「打开」。
-  function focusThread(sessionId, auto = false) {
-    const detail = { sessionId: String(sessionId || ''), auto };
+  // asked：人点了要看这一条，右栏是滑出层的宽度（1000–1180）里看板替他滑出来；把话交给线程也走这里，那不是要看它，不带。
+  function focusThread(sessionId, auto = false, asked = false) {
+    const detail = { sessionId: String(sessionId || ''), auto, asked };
     try { doc().dispatchEvent(new CustomEvent(STEWARD_FOCUS_THREAD_EVENT, { detail })); } catch { /* 同上 */ }
   }
 
@@ -1419,7 +1420,7 @@ export function createStewardConversation({
   function attachSource(row, source) {
     if (!row || !source || !source.sessionId) return null;
     const label = t('stewardShell.chat.fromThread', { title: stewardShortTitle(source.title || source.sessionId) });
-    const chip = button('steward-source', label, () => focusThread(source.sessionId));
+    const chip = button('steward-source', label, () => focusThread(source.sessionId, false, true));
     chip.setAttribute('aria-label', label);
     chip.dataset.sessionId = source.sessionId;
     const say = row.querySelector('.steward-say');
