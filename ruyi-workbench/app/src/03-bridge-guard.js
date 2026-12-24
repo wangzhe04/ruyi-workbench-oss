@@ -767,16 +767,20 @@ function providerIsLocal(config) {
 // (无人值守面更严:授权书层挡整条 .git/;工具层是有人值守面,保持只挡 hooks/config,扩严会误伤
 // .git/COMMIT_EDITMSG 这类日常写)。改条目只改这里。
 // 精确匹配 .git/hooks/ 等自动执行入口(不误伤 .gitignore/.gitattributes 等工作区根级文件)。
+// 其中这几条是项目里的普通文件:git 钩子、IDE 任务、CI 配置。命令行引擎改线程自己项目里的这些,由人逐次点头(cliWriteTarget),不当场拒。
+const PROJECT_RUN_FILES = Object.freeze([
+  /(^|[\\/])\.git[\\/]hooks[\\/]/i, /(^|[\\/])\.githooks[\\/]/i, /(^|[\\/])\.husky[\\/]/i,
+  /(^|[\\/])\.vscode[\\/]tasks\.json$/i, /(^|[\\/])\.vscode[\\/]launch\.json$/i,
+  /(^|[\\/])\.github[\\/]workflows[\\/]/i, /(^|[\\/])\.gitlab-ci\.yml$/i, /(^|[\\/])Jenkinsfile$/i,
+]);
 const AUTOEXEC_DENYLIST = [
   // Reserved, short-lived public compiler output. Ordinary file tools must
   // never modify code which a native capsule broker is about to load.
   /(^|[\\/])ruyi-native-code-[a-z0-9]{6}([\\/]|$)/i,
-  // git hooks（.git/hooks/ 内的任何文件，.githooks/，.husky/）；.git/config 可通过 core.hooksPath 把 hook 重定向到任意目录。
-  /(^|[\\/])\.git[\\/]hooks[\\/]/i, /(^|[\\/])\.git[\\/]config(?:\.worktree)?$/i, /(^|[\\/])\.githooks[\\/]/i, /(^|[\\/])\.husky[\\/]/i,
-  // IDE 任务
-  /(^|[\\/])\.vscode[\\/]tasks\.json$/i, /(^|[\\/])\.vscode[\\/]launch\.json$/i,
-  // CI/CD 配置（非高频开发编辑）
-  /(^|[\\/])\.github[\\/]workflows[\\/]/i, /(^|[\\/])\.gitlab-ci\.yml$/i, /(^|[\\/])Jenkinsfile$/i,
+  // git hooks（.git/hooks/ 内的任何文件，.githooks/，.husky/）、IDE 任务、CI/CD 配置（非高频开发编辑）
+  ...PROJECT_RUN_FILES,
+  // .git/config 可通过 core.hooksPath 把 hook 重定向到任意目录。
+  /(^|[\\/])\.git[\\/]config(?:\.worktree)?$/i,
   // 安全审计 #1:agent CLI / 工具箱【不经审批自动加载】的启动配置 —— 写进去就等于下一回合替模型起任意进程。
   //   Claude Code:.claude/settings(.local).json 的 hooks、项目 .mcp.json、~/.claude.json 的 mcpServers(工作台还会
   //   自动导入它);Kimi Code:.kimi/mcp.json 与 ~/.kimi-code/mcp.json;ruyi-toolbox 组件登记 ~/.ruyi-toolbox/components/。
@@ -785,8 +789,15 @@ const AUTOEXEC_DENYLIST = [
   // 走查 W1·F2:子模块 / 链接工作树的 git 目录不在 .git 的直接子项下,而在 .git/modules/<名字,名字里可以有斜杠>/ 与 .git/worktrees/<id>/ ——
   // 它们各带一套 hooks/ 与 config(.worktree)。上面 .git/hooks/、.git/config 两条只认 .git 的直接子项,可写的 hook 或
   // core.hooksPath 就从这里绕过去(子模块里一次 git commit 即触发)。按段匹配,嵌套子模块(modules/a/modules/b/)也在内。
-  /(^|[\\/])\.git[\\/]modules[\\/](?:[^\\/]+[\\/])*(?:hooks[\\/]|config(?:\.worktree)?$)/i,
-  /(^|[\\/])\.git[\\/]worktrees[\\/][^\\/]+[\\/](?:hooks[\\/]|config(?:\.worktree)?$)/i,
+  // 链接工作树里的子模块在 .git/worktrees/<id>/modules/<名字>/,同一条管。
+  /(^|[\\/])\.git[\\/](?:modules|worktrees)[\\/](?:[^\\/]+[\\/])*(?:hooks[\\/]|config(?:\.worktree)?$)/i,
+  // git 还会从这些文件得知「设置在别处」或「接下来运行什么」(gitrepository-layout、git-rebase、git-fetch 的 REMOTES 一节):commondir 换掉整份 config 与
+  // hooks;worktrees/<id>/gitdir 说工作树在哪;objects/info/alternates 借用别处的对象;变基未完时 git-rebase-todo 里的 exec 行会被执行,strategy 与 sequencer/opts 里的合并策略名会当成程序启动;
+  // remotes/ 与 branches/ 是旧式的远端地址。info/attributes 不在内:它和 .gitattributes 一样只能点名 config 里已有的过滤器。
+  /(^|[\\/])\.git[\\/](?:(?:modules|worktrees)[\\/](?:[^\\/]+[\\/])*)?(?:commondir|gitdir|objects[\\/]info[\\/]alternates|rebase-merge[\\/](?:git-rebase-todo|strategy)|sequencer[\\/]opts)$/i,
+  /(^|[\\/])\.git[\\/](?:remotes|branches)[\\/]/i,
+  // 文件 .git 本身(链接工作树、子模块):里面一行 gitdir: 就把整个 git 目录换成别处的。
+  /(^|[\\/])\.git$/i,
   // 安全走查 S4:用户级【自启动 / 登录即执行 / 全局信任配置】落点。auto / bypass 宽写 + 出厂「家目录就是工作区」时,一次 file_write
   // 就能在这些位置留下下次登录 / 下次开终端 / 下次开 agent CLI 就替攻击者执行或改写提示词的东西。这里是【形状】判据(与路径在
   // 不在家目录下无关,Windows 形:大小写不敏感、\ / 都认,调用方已按 abs 与 realpath 各判一遍);必须挂在用户家目录根下才算的那批
@@ -817,6 +828,17 @@ function homeRealpathSync(h) {
   _homeRealCache.set(h, r);
   return r;
 }
+// 用户的家目录(os.homedir() / USERPROFILE / HOME,外加各自的 realpath)。
+function userHomeFolders() {
+  const homes = new Set();
+  for (const h of [os.homedir(), process.env.USERPROFILE, process.env.HOME]) {
+    if (typeof h !== 'string' || !h.trim()) continue;
+    try { homes.add(path.resolve(h.trim())); } catch { /* skip */ }
+    const real = homeRealpathSync(h.trim());
+    if (real) homes.add(real);
+  }
+  return homes;
+}
 const USER_HOME_PERSISTENCE_FILES = Object.freeze([
   '.bashrc', '.bash_profile', '.bash_login', '.bash_logout', '.profile', '.zshrc', '.zshenv', '.zprofile', '.zlogin', '.zlogout',
   '.gitconfig', '.config/git/config',
@@ -830,13 +852,7 @@ const USER_HOME_PERSISTENCE_DIRS = Object.freeze([
   '.ruyi',                                                   // B3:启动根偏好目录(含 .boot-root-v1.stage-*),整棵目录都不许被文件工具种入
 ]);
 function userHomePersistenceTargets() {
-  const homes = new Set();
-  for (const h of [os.homedir(), process.env.USERPROFILE, process.env.HOME]) {
-    if (typeof h !== 'string' || !h.trim()) continue;
-    try { homes.add(path.resolve(h.trim())); } catch { /* skip */ }
-    const real = homeRealpathSync(h.trim());
-    if (real) homes.add(real);
-  }
+  const homes = userHomeFolders();
   const out = [];
   const add = (p, dir) => { try { out.push({ p: normalizeAutoexecPath(path.resolve(p)), dir }); } catch { /* skip */ } };
   for (const h of homes) {
@@ -1390,6 +1406,11 @@ function writeTargetsOfCall(toolName, args, keys) {
   }
   return targets.filter(target => typeof target === 'string' && target.trim());
 }
+// The same for a table of tools: no entry for this tool, no targets.
+function writePathTargets(toolName, args, table) {
+  const keys = Object.prototype.hasOwnProperty.call(table, toolName) ? table[toolName] : null;
+  return keys && args && typeof args === 'object' ? writeTargetsOfCall(toolName, args, keys) : [];
+}
 async function preflightWriteBoundary(toolName, args, ctx) {
   const keys = Object.prototype.hasOwnProperty.call(WRITE_PATH_ARGS, toolName) ? WRITE_PATH_ARGS[toolName] : null;
   if (!keys || !args || typeof args !== 'object') return null;
@@ -1400,6 +1421,66 @@ async function preflightWriteBoundary(toolName, args, ctx) {
     if (!g.ok) return { ok: false, error: g.error, code: g.code, path: p };
   }
   return null;
+}
+// 这个位置(已解到真实路径)是不是在线程自己的工作文件夹外面。只看这条线程的文件夹:设置里列着的别的工作区照样算外面 ——
+// 出厂清单就是整个用户目录,选过的每个文件夹也都会记进去。两处虽在文件夹里面,也算外面:
+//   应用自己的文件夹(除非线程本来就在那里面干活);线程的文件夹是用户目录(或它的上级)时,AppData 与用户目录下以点开头的那些。
+async function outsideThreadFolder(absPath, folder) {
+  if (!folder) return true;
+  const cwd = normalizeGuardPath(await realpathForContainment(path.resolve(String(folder))));
+  if (!pathWithinRoot(absPath, cwd)) return true;
+  const own = [dataRoot(), _dataRootReal, ...dataRootAliases()].filter(Boolean);
+  if (pathWithinAnyRoot(absPath, own) && !pathWithinAnyRoot(cwd, own)) return true;
+  return [...userHomeFolders()].some(home => pathWithinRoot(home, cwd) && pathWithinRoot(absPath, home)
+    && /^(?:\.|appdata$)/.test(normalizeAutoexecPath(path.relative(home, absPath)).split('/')[0]));
+}
+// 自带的写文件工具:这一次有没有写到线程的文件夹外面。写得到(guardFileToolPath 放行)不等于上一次的点头算数。
+const ASK_PATH_ARGS = Object.freeze({ ...WRITE_PATH_ARGS, archive_zip: ['dest'], archive_unzip: ['destDir'], http_download: ['dest'] });
+async function nativeWriteAlwaysAsks(toolName, args, ctx) {
+  const session = ctx && ctx.session || null;
+  for (const target of writePathTargets(toolName, args, ASK_PATH_ARGS)) {
+    if (typeof target !== 'string' || !target.trim()) continue;
+    try {
+      const p = await WriteBoundaryHooks.resolvePath(target, ctx);
+      if (await remoteUncDenialResolved([target, p], session, ctx && ctx.config)) return true;   // 先于任何 I/O,同 guardFileToolPath
+      if (await outsideThreadFolder(normalizeGuardPath(await realpathForContainment(p)), ctx && ctx.workingDir || session && session.cwd)) return true;
+    } catch { return true; }
+  }
+  return false;
+}
+// 命令行引擎(Claude Code / Kimi Code)自己写文件,问权限时报的是一个工具名加路径。这里看清这一次写到哪儿:
+//   { refusal }         自动执行 / 系统 / 应用内部的位置 —— 与原生 file_write 同一道地板;
+//   { alwaysAsk: true } 线程的工作文件夹外面(outsideThreadFolder),或者看不出写到哪儿 —— 每一次都由人来答,「这条线程里不再问我」不算数;
+//                       线程自己项目里的 git 钩子 / IDE 任务 / CI 配置也是这样,另带 runs: true(智能自动也不替人放行);
+//   {}                  工作文件夹里。
+// 判的是「在不在工作文件夹里」本身,所以不吃宽写档,也不吃「允许工作区外读写」。带了几个路径字段就都看:引擎认哪一个这里说不准。
+const CLI_WRITE_TOOLS = Object.freeze(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
+// Git Bash 的写法 /c/Users/… 就是 C:\Users\…。Node 会把它当成当前盘上名叫 c 的文件夹。
+function gitBashPathToWindows(value) {
+  return process.platform === 'win32' && /^\/[A-Za-z](?:\/|$)/.test(value) ? value[1].toUpperCase() + ':' + value.slice(2).replaceAll('/', '\\') : value;
+}
+async function cliWriteTarget(input, ctx, tool) {
+  const targets = ['file_path', 'notebook_path', 'path', 'filePath'].map(key => input && input[key]).filter(value => typeof value === 'string' && value.trim()).map(value => gitBashPathToWindows(value.trim()));
+  let alwaysAsk = !targets.length, runs = false;
+  const session = ctx && ctx.session || null;
+  for (const target of targets) {
+    if (!path.isAbsolute(target)) { alwaysAsk = true; continue; }
+    try {
+      const g = await guardFileToolPath(target, { session, config: { ...(ctx && ctx.config), allowOutsideWorkspace: false }, effectivePermissionMode: 'default' }, { tool, write: true });
+      if (!g.ok && (g.error === OUTSIDE_WORKSPACE_WRITE_ERROR || g.error === UNC_DENIED_ERROR)) { alwaysAsk = true; continue; }
+      if (!g.ok && g.code !== 'autoexec-denied') return { refusal: g };
+      const real = g.ok ? g.absPath : normalizeGuardPath(await realpathForContainment(target));
+      const outside = await outsideThreadFolder(real, session && session.cwd);
+      if (!g.ok) {
+        const floor = p => isAutoLoadedLaunchConfigPath(p) || userHomePersistenceHit(p) || isOsCriticalPath(p)
+          || AUTOEXEC_DENYLIST.some(re => !PROJECT_RUN_FILES.includes(re) && re.test(normalizeAutoexecPath(p)));
+        if (outside || floor(real) || floor(normalizeGuardPath(path.resolve(target)))) return { refusal: g };
+        runs = true;
+      }
+      if (outside || runs) alwaysAsk = true;
+    } catch { alwaysAsk = true; }
+  }
+  return alwaysAsk ? { alwaysAsk: true, ...(runs ? { runs: true } : {}) } : {};
 }
 // 安全修复(审计 A②):桥接(ACC 等)的【读文件内容】族工具走与原生 file_read 同一道读边界。
 // 修前 read_file / list_directory / file_info / ocr_image 在 read 档(任何权限模式都零弹窗放行),却从不经

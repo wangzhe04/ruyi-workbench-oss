@@ -341,7 +341,7 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
         // 了 fetch、直接喂带 createdAt 的回执，够不着这一帧。缺省不写，与上面两个同口径。
         ...(reply.createdAt ? { createdAt: String(reply.createdAt) } : {}),
         circuit: reply.circuit || null,
-        ...(reply.ok === false && reply.error ? { error: reply.error, message: reply.message || '', ...(reply.errorClass ? { errorClass: reply.errorClass } : {}) } : {}),
+        ...(reply.ok === false && reply.error ? { error: reply.error, message: reply.message || '', ...(reply.params ? { params: reply.params } : {}), ...(reply.errorClass ? { errorClass: reply.errorClass } : {}) } : {}),
       });
     } finally {
       try {

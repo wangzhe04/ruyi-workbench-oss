@@ -899,7 +899,7 @@ export function createOnboardingWizardDomain({
     }
 
     async function saveProvider() {
-      const draft = validateForm();
+      let draft = validateForm();
       if (!draft) return;
       // 118e: 本机预设的 defaultModel 是空的(本机装了哪些模型只有探测才知道)。不拦一下的话,用户可以
       // 存下一个【没有模型】的端点,然后在第一条消息上撞一个看不懂的错误 -- 那正是本波要消灭的体验。
@@ -922,6 +922,11 @@ export function createOnboardingWizardDomain({
       }
       wiz.saving = true;
       render();
+      // 清单要整张送回去：先读最新的，别的窗口刚加的一家（连同密钥）才不会被手里的旧清单抹掉；读不到就用手里的。
+      try {
+        const fresh = await api('/api/status');
+        if (state.config && Array.isArray(asObject(fresh && fresh.config).providers)) { state.config.providers = fresh.config.providers; draft = buildDraft() || draft; }
+      } catch { /* 用手里的 */ }
       const providers = asArray(asObject(state.config).providers).filter(p => p && p.id !== draft.id);
       const saved = await persist({ providers: [...providers, draft], activeProvider: draft.id });
       wiz.saving = false;

@@ -8,7 +8,7 @@ import { downloadPrivacyExport, copyDisclosureSource } from './js/privacy-export
 // util.js = 无状态 DOM/格式化小工具;net.js = token 读取 + 带鉴权头的 api() 封装。
 // index.html 的 <script src="/app.js"> 已加 type="module" 以启用 import(head 内预绘脚本不受影响)。
 import { state, MSG_WINDOW_THRESHOLD, MSG_WINDOW_TAIL, MSG_WINDOW_STEP } from './js/state.js';
-import { $, el, escapeHtml, fileBasename, fmtBytes, fmtTime, fmtTokens, toast, setStatus, autoGrow, paintSessionMeta, bindKeyboardClick } from './js/util.js';
+import { $, el, escapeHtml, fileBasename, fmtBytes, fmtTime, fmtTokens, toast, toastKeptCopies, setStatus, autoGrow, paintSessionMeta, bindKeyboardClick } from './js/util.js';
 import { sayToThread } from './js/thread-say.js'; import { wcwToken, authHeaders, api, apiErrorInfo, apiErrText as rawApiErrText, initToken, setNetworkErrorMessage } from './js/net.js';
 import { icon, hydrateIcons } from './js/icons.js';
 import { getLocale, initI18n, setLocale, t, tCount } from './js/i18n.js';
@@ -306,7 +306,7 @@ const {
   state,
   t,
   tCount,
-  toast,
+  toast, toastKeptCopies,
 });
 
 const {
@@ -540,7 +540,7 @@ const {
   resolveClassicPromptIntervention,
   bindPromptQueueEvents,
   setComposerHint,
-  settlePrompt,
+  settlePrompt, escapePrompt,
   showAskUserModal,
 } = createInteractionPromptsDomain({
   apiErrText,
@@ -1181,7 +1181,7 @@ function bindEvents() {
     return /^(INPUT|TEXTAREA|SELECT)$/.test(String(target.tagName || '')) || Boolean(target.isContentEditable);
   };
   window.addEventListener('keydown', e => {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openPalette(); }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!document.querySelector('#paletteModal ~ .modal-backdrop:not(.hidden)')) openPalette(); }   // 上面盖着别的弹窗:面板会开在它底下,还把键盘拿走
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n') { e.preventDefault(); void startFromRail(); }
     // 输入法组合中的 Esc 是「取消选字」,不是关模态/停回合。
     else if (e.key === 'Escape' && !e.isComposing && e.keyCode !== 229) {
@@ -1191,13 +1191,13 @@ function bindEvents() {
       // 一次 Esc 只关【最上面一层】:动态弹窗追加在 body 末尾,DOM 顺序即叠放顺序(help-viewer 为自己打过同类补丁)。
       // 修前对每一个打开的 backdrop 都 cancel —— 设置页上叠一张「确认」,按一下 Esc 两层全关,设置页也没了。
       if (open.length) { const top = open[open.length - 1]; if (top.__cancel) top.__cancel(); else if (top.id) closeModal(top.id); else top.classList.add('hidden'); }
-      // v3 (§2.7 P2): 无模态时 Esc 先退出右栏全屏档,再关抽屉,再停止回合。
+      // 展开着的「等你处理」小窗先收起；提问／权限窗口刚被 Esc 收走的那一秒里再来一下，也不是「停止」。
+      else if (escapePrompt()) { /* 用掉了 */ }
       else if (exitRightFullscreen()) { /* 已退出全屏 */ }
-      // A5: with no modal open, Esc first closes the narrow-screen tool drawer, then stops a turn.
-      else if (document.querySelector('.app-shell').classList.contains('tools-open')) closeToolDrawer();
+      else if (document.querySelector('.app-shell').classList.contains('tools-open')) closeToolDrawer();   // A5: narrow-screen tool drawer
       // 焦点在别的输入框(左栏搜索、设置里的文本框……)里按 Esc 是「退出这个框」,不该顺手把正在跑的回合停掉;
       // 只有焦点不在任何输入类控件、或就在对话输入框 #promptInput 上时才当停止。
-      else if (state.streaming && !escBelongsToOtherField(e.target)) stopTurn();
+      else if (state.streaming && !e.repeat && !escBelongsToOtherField(e.target)) stopTurn();   // 按住不放的那一串不算
     }
     else if (e.key === '?' && !/input|textarea|select/i.test(document.activeElement?.tagName || '')) { openModal('helpModal'); }
   });

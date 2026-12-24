@@ -41,9 +41,9 @@ export { pausableRunOf };
 // （不跟主题、不跟语言、焦点不归壳管），现在走 js/confirm-panel.js 那一套（建在 js/modal.js 上，
 // 与本文件底部的抽屉浮层共用同一份焦点陷阱/焦点归还语义）。
 import { confirmDanger } from './confirm-panel.js';
-import { toast, fmtTokens } from './util.js';
+import { toast, toastKeptCopies, fmtTokens } from './util.js';
 import { agentCliMeta } from './agent-cli-registry.js';
-import { describePermission, stewardExemptCategoryLabel } from './permission-summary.js';
+import { describePermission } from './permission-summary.js';
 import { createPressGuard } from './prompt-press.js';
 // 作品（动作、配音……）的那几行与它们的窗口：工作台的回合卡、交付卡、这里三处同一份。
 import { openWorks, warmWorks, worksList, worksOf } from './turn-works.js';
@@ -1208,8 +1208,8 @@ export function createStewardDrawer({
         tool: threadToolLabel(ask.toolName),
         tier: t(ASK_TIER_KEYS[String(ask.tier || '')] || ASK_TIER_KEYS.exec),
       })));
-      const reasons = ((request && request.exemptCategories) || []).map(key => stewardExemptCategoryLabel(key, t)).join(' · ');
-      if (reasons) meta.firstElementChild.textContent = reasons;   // 为什么停下来问（删数据 · 推送远端）比「会动系统」具体
+      const reasons = view ? view.note : '';
+      if (reasons) meta.firstElementChild.textContent = reasons;   // 为什么停下来问（删数据 · 对外发送）比「会动系统」「只看不动」具体
       if (request?.ownFolder !== true) {   // 只写组件自己的文件夹时没有要撤销的改动
         const badge = el('li', 'steward-drawer-ask-meta-line',
           t(ask.revertible === true ? 'stewardShell.drawer.askRevertible' : 'stewardShell.drawer.askIrreversible'));
@@ -1787,7 +1787,7 @@ export function createStewardDrawer({
       if (!rewound || rewound.ok !== true) { failNote((rewound && rewound.error) || 'rewind_failed'); return; }
       // Files that did not come all the way back: a restore that failed, or a round without checkpoints. Several failures can name one file.
       const left = new Set([...(rewound.filesFailed || []).map(file => file?.path), ...(rewound.filesNotRestored || [])].map(file => String(file || '').toLowerCase())).size;
-      note(left ? t('stewardShell.drawer.rewindDonePartly', { count: left }) : t('stewardShell.drawer.rewindDone'));
+      note(left ? t('stewardShell.drawer.rewindDonePartly', { count: left }) : t('stewardShell.drawer.rewindDone')); toastKeptCopies(rewound.filesReverted);
     } catch (error) { failNote(error); return; }
     await refreshOnce();
   }

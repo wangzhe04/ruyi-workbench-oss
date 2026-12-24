@@ -81,8 +81,8 @@ ok(/const bridgeTier = Object\.prototype\.hasOwnProperty\.call\(CLI_TOOL_TIER, /
 ok(src.includes("if (bridgeGate === 'ask') {")
   && src.indexOf("consumeGrant({ id: sessionId }") > src.indexOf("if (bridgeGate === 'ask') {"),
   'S4 CLI 桥消耗前复检闸门天花板(P3 对称；只降 ask，plan 的 block 永不放行)');
-ok(src.includes("if (bridgeMode === 'auto' && bridgeGate === 'allow') {"),
-  'S4 auto 档判 allow 时 CLI 桥直接放行(不再弹窗；只对 auto 档短路)');
+ok(src.includes("if (bridgeMode === 'auto' && bridgeGate === 'allow' && !writeTarget.runs) {"),
+  'S4 auto 档判 allow 时 CLI 桥直接放行(不再弹窗；只对 auto 档短路；项目里的 CI / 钩子文件除外)');
 // 主 gate 消耗点必须落在 gate==='block' 判定【之前】(子集律:只作用于 ask 分支)。
 const nativeConsumeIdx = src.indexOf("consumeGrant(session, tc.name, args, 'native'");
 const blockCheckIdx = src.indexOf("if (gate === 'block') {", nativeConsumeIdx - 2000);

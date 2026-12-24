@@ -222,6 +222,8 @@ function seedEarlySessions(fx) {
     const drawnIds = drawn || await fx.evaluate(railIds);
     ok(Boolean(drawn) && earlyIds.every(id => drawnIds.includes(id)) && drawnIds.length === EARLY_COUNT,
       `S9 后端命中 ${EARLY_COUNT} 条 → 左栏画 ${EARLY_COUNT} 行(含窗口外 ${outside.length} 条;实画 ${drawnIds.length}:缺 ${earlyIds.filter(id => !drawnIds.includes(id)).join(',') || '无'})`);
+    const visible = await fx.evaluate(`[...document.querySelectorAll('#railList li.steward-board-thread[data-session-id]')].filter(n => n.getClientRects().length > 0).length`);
+    ok(visible === EARLY_COUNT, `S9b 这些行看得见(一年前的线程在「更早」里,那一组平时关着;修前搜到了也只剩一个组名;实 ${visible} 行)`);
     const afterTimeouts = await fx.waitForEval(`(() => window.__u2Calls >= 3 ? { calls: window.__u2Calls, ids: ${railIds}, notice: document.getElementById('sessionSearchCoverage').textContent } : null)()`, 400);
     ok(Boolean(afterTimeouts) && afterTimeouts.ids.length === EARLY_COUNT,
       `S10 连着两发超时空回包之后左栏仍是 ${EARLY_COUNT} 行(修前被空结果覆盖成「没有匹配」;实 ${afterTimeouts && afterTimeouts.ids.length} 行,${afterTimeouts && afterTimeouts.calls} 发)`);

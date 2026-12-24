@@ -327,6 +327,9 @@ ok(!/String\([^)]*\berror\b/.test(afterHelpers),
   ok(mod.stewardActErrorKey('seated_by_user') === 'stewardShell.chat.errSeated' && mod.stewardPlainReason('线程正在等你', say) === '线程正在等你'
     && mod.stewardPlainReason('Failed to fetch', say) === 'Failed to fetch' && mod.stewardPlainReason('', say) === say('stewardShell.chat.errNoReason'),
   'K7 人话原样带出去，空的与内部代号换成同一句');
+  const en = JSON.parse(fs.readFileSync(path.join(ROOT, 'ruyi-workbench', 'app', 'public', 'locales', 'en-US.json'), 'utf8')), fill = words => (key, params = {}) => String(words[key] || '[' + key + ']').replace(/\{\{(\w+)\}\}/g, (_, name) => params[name]);
+  const held = words => mod.stewardResultReason({ error: 'storage.read_failed', message: '现在读不了 steward.json', params: { file: 'steward.json' } }, fill(words));
+  ok(held(zh).startsWith('现在读不了 steward.json') && held(en).startsWith('steward.json cannot be read right now'), `K8 管家的会话这一刻读不了：两种语言都说得出是哪个文件、过一会儿再试（实测 ${held(en)}）`);
 }
 
 // ─── L 117l：连发队列（D3）与 ※ 的两个小标题（D5）────────────────────────────────
@@ -533,7 +536,7 @@ ok(mod.stewardInboxSource('线程「x」(' + 'a'.repeat(65) + ')') === null,
   'O5 越界的 id 不认（与服务端 safeSessionId 的 1..64 同一把尺）');
 ok(/if \(stamp && stamp\.trigger === 'inbox'\) \{/.test(conversation),
   `O6 小头只加给 trigger==='inbox' 的那一条（用户自己问的那条不加）`);
-ok(/const chip = button\('steward-source', label, \(\) => focusThread\(source\.sessionId\)\);/.test(conversation),
+ok(/const chip = button\('steward-source', label, \(\) => focusThread\(source\.sessionId, false, true\)\);/.test(conversation),
   'O7 点小头走的是既有的 steward:focus-thread（focusThread 一处派发，不新增第二条聚焦通道）');
 for (const key of ['stewardShell.chat.fromThread']) {
   ok(typeof zh[key] === 'string' && zh[key].includes('{{title}}')

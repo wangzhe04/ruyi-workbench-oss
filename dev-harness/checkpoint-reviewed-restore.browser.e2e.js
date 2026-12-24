@@ -13,11 +13,11 @@ async function main() {
   const historical = '<before>\n' + 'long legacy line '.repeat(390) + '\n' + 'changed\n'.repeat(479) + 'last line';
   const current = 'peer edit\n' + 'after\n'.repeat(513) + '<current tail>';
   const rows = [];
-  function seed(work, name, op, before, after) {
+  function seed(work, name, op, before, after, tool = 'file_write') {
     const file = path.join(work,name), entrySeq = rows.length;
     if (after != null) fs.writeFileSync(file,after);
     if (before != null) fs.writeFileSync(path.join(journal,'1-'+entrySeq+'.gz'),gzipSync(before));
-    const row = {turnSeq:1,entrySeq,op,path:file,tool:'file_write',bytes:before == null ? 0 : Buffer.byteLength(before),ts:new Date().toISOString()};
+    const row = {turnSeq:1,entrySeq,op,path:file,tool,bytes:before == null ? 0 : Buffer.byteLength(before),ts:new Date().toISOString()};
     rows.push(row);
     return row;
   }
@@ -29,7 +29,7 @@ async function main() {
         sid = (await f.request('POST','/api/sessions',{title:'Legacy checkpoint fixture',cwd:f.work})).json.session.id;
         journal = path.join(f.home,'checkpoints',sid);
         fs.mkdirSync(journal,{recursive:true});
-        item.main = seed(f.work,'review.js','modify',historical,current);
+        item.main = seed(f.work,'review.js','modify',historical,current,'turn_baseline');   // found by comparing the folder: can be the user's own work
         item.sibling = seed(f.work,'sibling.js','modify','sibling before','sibling stays');
         item.recreated = seed(f.work,'recreated.txt','delete','prior to delete','re-created afterwards');
         item.empty = seed(f.work,'empty.txt','modify','',null);
@@ -113,12 +113,19 @@ async function main() {
     await fx.evaluate(reviewButton+'.click(); true');
     const preview = await fx.evaluate('Array.from('+panel+'.querySelectorAll(".cdiff-review-text"),p=>p.textContent)');
     assert.deepEqual(preview,[current,historical]);
+    // 外框不滚动:一行几千字的那一份也得折行,右边不许被切掉(要覆盖文件之前,人看的就是它)。
+    const cut = await fx.evaluate('Array.from('+panel+'.querySelectorAll(".cdiff-review-text"),p=>p.scrollWidth-p.clientWidth)');
+    assert.ok(cut.length === 2 && cut.every(px=>px <= 1),'both full texts fit their box, cut off '+cut.join(' / ')+' px');
     assert.equal(fs.readFileSync(item.main.path,'utf8'),current);
     await fx.evaluate(confirmButton+'.click(); true');
     assert.ok(await fx.waitForEval('!'+confirmButton));
     assert.equal(fs.readFileSync(item.main.path,'utf8'),historical);
     assert.equal(fs.readFileSync(item.sibling.path,'utf8'),'sibling stays');
     t.ok(true,'Edge opens the actual Changes comparison, displays both complete texts beyond the summary limit and restores only the selected file after explicit confirmation');
+    const place = path.join(journal,'undone'), said = '[...document.querySelectorAll("#toastTray .toast")].map(one=>one.textContent).join("|")';
+    assert.ok(await fx.waitForEval(said+'.includes('+JSON.stringify(place)+')'),'the page names the place: '+await fx.evaluate(said));
+    assert.deepEqual(fs.readdirSync(place).map(name=>fs.readFileSync(path.join(place,name),'utf8')),[current]);
+    t.ok(true,'what the undo took away is kept, and the page says where');
   } finally { if (fx) await fx.close(); }
 }
 main().catch(error=>t.fail(error.stack)).finally(()=>t.done());
