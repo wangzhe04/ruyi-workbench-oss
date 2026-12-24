@@ -73,6 +73,12 @@ function beforeRetention(value) {
   assert.equal(hash(value),history.baseSha256);return value;
 }
 function beforeCollaborationAuth(value) {
+  // 3.2.1: the clean-up of many threads at once needs the token from every caller. One row with its comment, before the prefix.
+  if (hash(value)==='9d6a84f3e1caedeba136af18d342cc2c5d6341b9473dae12c879dbddcc5f9ceb') {
+    const rows=value.match(/  \/\/ Clears many threads at once[^\n]*\n  \{ m: 'POST', p: '\/api\/sessions\/bulk-delete', auth: 'token' \},\n/);
+    assert.ok(rows);value=value.replace(rows[0],()=>'');
+    assert.equal(hash(value),'4595fe78a025dcbffebac5efe2338d59a1c32af15dfdf00b671788949ede7fc1');
+  }
   // 3.2 added one row for the words of a person to a thread. The row of 3.1 for the same (/api/steward/relay) stays for one version.
   if (hash(value)==='4595fe78a025dcbffebac5efe2338d59a1c32af15dfdf00b671788949ede7fc1') {
     const rows=value.match(/  \/\/ 3\.2:两个视角发话[^\n]*\n  \{ m: 'POST', p: '\/api\/chat\/say', auth: 'token' \},\n/);
