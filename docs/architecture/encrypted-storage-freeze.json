@@ -3,13 +3,13 @@
   "generatedBy": "dev-harness/encrypted-storage-freeze.js",
   "scope": "M3-1 freeze: every durable-state-inventory surface classified for the work-data envelope; no product change and no user-data migration",
   "encryptionImplemented": false,
-  "count": 85,
+  "count": 88,
   "classCounts": {
     "required": 49,
-    "excluded": 36
+    "excluded": 39
   },
   "batchCounts": {
-    "not-migrated": 36,
+    "not-migrated": 39,
     "sessions": 14,
     "index-cache": 11,
     "memory-queue": 13,
@@ -202,6 +202,15 @@
       ],
       "reason": "sidebar titles and gists are sensitive; only the opaque key and a timestamp stay readable",
       "adapter": "wired"
+    },
+    {
+      "id": "session-index-last-start",
+      "encryption": "excluded",
+      "keyPurpose": null,
+      "migrationBatch": "not-migrated",
+      "plaintextMetadata": [],
+      "reason": "copy of the plain sidebar index from the last start; never written while the index is sealed",
+      "adapter": "pending"
     },
     {
       "id": "session-v1-backup",
@@ -869,6 +878,24 @@
       "migrationBatch": "not-migrated",
       "plaintextMetadata": [],
       "reason": "ownership sidecar recording only the values this workbench wrote",
+      "adapter": "pending"
+    },
+    {
+      "id": "claude-mcp-sidecar",
+      "encryption": "excluded",
+      "keyPurpose": null,
+      "migrationBatch": "not-migrated",
+      "plaintextMetadata": [],
+      "reason": "ownership sidecar recording only ids and hashes of the connectors this workbench wrote",
+      "adapter": "pending"
+    },
+    {
+      "id": "claude-component-entry",
+      "encryption": "excluded",
+      "keyPurpose": null,
+      "migrationBatch": "not-migrated",
+      "plaintextMetadata": [],
+      "reason": "generated entry of the desktop component, kept only while it is written into ~/.claude.json",
       "adapter": "pending"
     },
     {

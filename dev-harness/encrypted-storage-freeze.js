@@ -111,6 +111,8 @@ const families = [
   ['claude-settings', EXCLUDED, null, 'not-migrated', [], 'externally owned merge target: the workbench may not rewrite it into a sealed format'],
   ['kimi-mcp', EXCLUDED, null, 'not-migrated', [], 'externally owned merge target'],
   ['claude-settings-sidecar', EXCLUDED, null, 'not-migrated', [], 'ownership sidecar recording only the values this workbench wrote'],
+  ['claude-mcp-sidecar', EXCLUDED, null, 'not-migrated', [], 'ownership sidecar recording only ids and hashes of the connectors this workbench wrote'],
+  ['claude-component-entry', EXCLUDED, null, 'not-migrated', [], 'generated entry of the desktop component, kept only while it is written into ~/.claude.json'],
   ['kimi-mcp-sidecar', EXCLUDED, null, 'not-migrated', [], 'ownership sidecar recording only the managed ids this workbench wrote'],
   ['project-agents', EXCLUDED, null, 'not-migrated', [], 'workspace-owned interoperable declaration; encrypting it would break the user-readable/VCS-shared contract'],
   ['project-workflows', EXCLUDED, null, 'not-migrated', [], 'workspace-owned interoperable declaration'],
