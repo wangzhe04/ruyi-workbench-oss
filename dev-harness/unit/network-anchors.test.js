@@ -10,6 +10,7 @@
 //        WCW_TEST_NO_NET_ANCHORS=1 + 本机 provider → 没有任何目标(online:null,真未知)。
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
+const dns = require('dns');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -18,6 +19,8 @@ process.env.WIN_CLAUDE_WORKBENCH_HOME = root;
 process.env.RUYI_HOME = root;
 delete process.env.WCW_TEST_NO_NET_ANCHORS;
 delete process.env.WCW_TEST_LOCAL_PROVIDER_ANCHOR;
+// 走代理时 webFetch 不看联网状态：这台机器设没设代理，不能决定这里测到了什么。
+for (const name of ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY']) { delete process.env[name]; delete process.env[name.toLowerCase()]; }
 after(() => fs.rmSync(root, { recursive: true, force: true }));
 const { loadServerInternals } = require('../lib/server-internals');
 const { networkAnchors, getCapabilities, toolRequirementsMet, evalPlaybookAvailability, capabilitiesForSessionTurn, peekCapabilities, webFetch } = loadServerInternals(['networkAnchors', 'getCapabilities', 'toolRequirementsMet', 'evalPlaybookAvailability', 'capabilitiesForSessionTurn', 'peekCapabilities', 'webFetch']);
@@ -73,6 +76,9 @@ test('[N5] 只用本机 / 局域网模型、又关了联网搜索:一个地址�
   assert.deepEqual(networkAnchors({ ...local, capabilityProbeUrl: 'http://intranet.health/ok' }), ['http://intranet.health/ok'], '填了探测地址就访问那一个');
   // 真的一个请求都没有,而用得上网的工具没有因此少掉
   const real = globalThis.fetch, asked = []; globalThis.fetch = async url => { asked.push(String(url)); return new Response(''); };
+  // 有的机器上代理程序会替不存在的域名答一个地址:这里一律解析不出来。
+  const { lookup } = dns, resolve = dns.promises.lookup, unknown = host => Object.assign(new Error('getaddrinfo ENOTFOUND ' + host), { code: 'ENOTFOUND' });
+  dns.lookup = (host, options, done) => (typeof options === 'function' ? options : done)(unknown(host)); dns.promises.lookup = async host => { throw unknown(host); };
   try {
     const caps = await getCapabilities({ ...local, externalMcpServers: [], bridgeExternalToolsToProvider: false }, true);
     assert.deepEqual(asked.filter(url => !/127\.0\.0\.1|localhost/.test(url)), []);
@@ -80,10 +86,11 @@ test('[N5] 只用本机 / 局域网模型、又关了联网搜索:一个地址�
     for (const name of ['web_fetch', 'http_download']) assert.equal(toolRequirementsMet(name, caps, local).met, true, name);
     assert.equal(toolRequirementsMet('web_search', caps, local).met, false, '搜索关着');
     assert.equal(evalPlaybookAvailability({ requires: ['network'] }, caps).status, 'available', '要联网的一键任务不会永远停在「还没检测过」');
-    // 一次抓取失败时也不去问别人,「没问过」不记成「在线」
-    fs.writeFileSync(path.join(root, 'config.json'), JSON.stringify(local));
+    // 一次抓取失败时也不去问别人,「没问过」不记成「在线」。盘上的配置带着迁移标记:没有它,「搜索关着」会被当成老配置改成开着(01-config)。
+    const save = config => fs.writeFileSync(path.join(root, 'config.json'), JSON.stringify({ ...config, searchBackendMigrated: true }));
+    save(local);
     const failed = await webFetch({ url: 'http://no-such-host.invalid/' }, { config: local });
-    assert.equal(failed.ok, false); assert.equal(peekCapabilities().network.online, null);
+    assert.deepEqual([failed.ok, failed.failClass], [false, 'dns'], '真的走到了「解析不出来」那一步'); assert.equal(peekCapabilities().network.online, null);
     assert.deepEqual(asked.filter(url => /baidu|bing/.test(url)), []);
     // 打开联网搜索:下一个回合就重探,不拿着「没检查」等一分钟
     const quiet = { ...local, externalMcpServers: [], bridgeExternalToolsToProvider: false }, on = { ...quiet, searchBackend: { type: 'builtin' } };
@@ -94,5 +101,8 @@ test('[N5] 只用本机 / 局域网模型、又关了联网搜索:一个地址�
     await new Promise(resolve => setTimeout(resolve, 900));
     assert.ok(asked.some(url => /baidu|bing/.test(url)), '后台重探了');
     assert.equal((await capabilitiesForSessionTurn('s', on)).network.online, true, '下一回合就是真值');
-  } finally { globalThis.fetch = real; }
+    // 对照:搜索开着时,同样的一次失败会去问(上面那次没有问,不是因为走不到这里)
+    asked.length = 0; save(on);
+    assert.equal((await webFetch({ url: 'http://no-such-host.invalid/' }, { config: on })).failClass, 'dns'); assert.ok(asked.some(url => /baidu|bing/.test(url)));
+  } finally { globalThis.fetch = real; dns.lookup = lookup; dns.promises.lookup = resolve; }
 });
