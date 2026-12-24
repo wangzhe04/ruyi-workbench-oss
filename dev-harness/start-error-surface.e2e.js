@@ -159,6 +159,7 @@ function killTree(child) {
       '② message 与 next 都是人话且原样上报(前端顶部条直接可用)');
     ok(!/--port|http:\/\/|[A-Za-z]:\\\\/.test(String(last && last.next)),
       '② next 里没有命令行、没有 URL、没有让用户自己去开的绝对路径');
+    ok(fs.readdirSync(path.join(homeB, 'logs')).some(name => /last_start_failed/.test(fs.readFileSync(path.join(homeB, 'logs', name), 'utf8'))), '② 失败那一次也进了日志:提示条让人发的就是它');
     ok(!fs.existsSync(path.join(homeB, 'last-start-error.json')),
       '② 读出后立刻删文件(一次性提示,不会每次启动都骚扰)');
   } finally {

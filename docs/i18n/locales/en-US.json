@@ -439,11 +439,11 @@
   "health.item.agent-cli.hint.bad": "No command-line engine was found. This does not block you: adding a provider key also lets you start chatting.",
   "health.item.agent-cli.hint.ok": "A usable command-line engine was found.",
   "health.item.agent-cli.label": "Command-line AI engine",
-  "health.item.agent-cli.next.bad": "Open the Providers tab, add a model provider and fill in its key.",
+  "health.item.agent-cli.next.bad": "Open the Model providers page, add a model provider and fill in its key.",
   "health.item.claude-cli.hint.bad": "No command-line engine was found. This does not block you: adding a provider key also lets you start chatting.",
   "health.item.claude-cli.hint.ok": "A usable command-line engine was found.",
   "health.item.claude-cli.label": "Command-line AI engine",
-  "health.item.claude-cli.next.bad": "Open the Providers tab, add a model provider and fill in its key.",
+  "health.item.claude-cli.next.bad": "Open the Model providers page, add a model provider and fill in its key.",
   "health.item.data-writable.hint.bad": "Ruyi cannot write to its own data folder, so threads and settings will not be saved.",
   "health.item.data-writable.hint.ok": "Threads and settings can be saved normally.",
   "health.item.data-writable.label": "Saving your data",
@@ -455,11 +455,11 @@
   "health.item.desktop-control.hint.ready": "Ready. The AI can use {{count}} desktop tools to work your computer for you.",
   "health.item.desktop-control.hint.unreachable": "Desktop control is configured but not answering, so the AI cannot use desktop tools right now.",
   "health.item.desktop-control.label": "Desktop control",
-  "health.item.desktop-control.next.disabled": "Open the Integrations / MCP tab and switch desktop control back on.",
-  "health.item.desktop-control.next.not-installed": "Open the Integrations / MCP tab and install the desktop control component as described there.",
+  "health.item.desktop-control.next.disabled": "Open the Integrations and MCP page and switch desktop control back on.",
+  "health.item.desktop-control.next.not-installed": "Open the Integrations and MCP page and install the desktop control component as described there.",
   "health.item.desktop-control.next.preparing": "Carry on with something else and come back to this page in a moment.",
-  "health.item.desktop-control.next.python-missing": "Open the Integrations / MCP tab and set up the desktop control runtime again.",
-  "health.item.desktop-control.next.unreachable": "Open the Integrations / MCP tab and test the desktop control connection again.",
+  "health.item.desktop-control.next.python-missing": "Open the Integrations and MCP page and set up the desktop control runtime again.",
+  "health.item.desktop-control.next.unreachable": "Open the Integrations and MCP page and test the desktop control connection again.",
   "health.item.diagram-renderer.hint.bad": "The mermaid diagram component is missing, so diagrams in replies show as code. Everything else renders normally.",
   "health.item.diagram-renderer.hint.ok": "Mermaid code in replies is drawn as flowcharts, sequence diagrams and other charts.",
   "health.item.diagram-renderer.label": "Diagram rendering",
@@ -575,7 +575,7 @@
   "memory.edit.typeReference": "Reference material",
   "memory.enable": "Enable",
   "memory.enabled": "Enabled",
-  "memory.fixedPolicyHint": "This thread uses a fixed memory selection (up to 12 entries); you can restore default project + global retrieval.",
+  "memory.fixedPolicyHint": "This thread uses a fixed memory selection (up to {{count}} entries); you can restore default project + global retrieval.",
   "memory.ghostLabel": "Stale",
   "memory.ghostGroup": "Stale · {{count}}",
   "memory.groupGlobal": "Global memories",
@@ -951,7 +951,7 @@
   "plan.result.rejected": "✕ Plan was declined",
   "plan.kimiSnapshot.heading": "Kimi plan snapshot (read-only)",
   "plan.kimiSnapshot.path": "Source: {{path}}",
-  "playbook.create.action": "Save as playbook",
+  "playbook.create.action": "Save as one-click task",
   "playbook.reuse.title": "Reuse this approach",
   "playbook.reuse.explain": "Choose the accepted result and corrections, then define variable inputs and acceptance checks. Review and edit the draft before saving.",
   "playbook.reuse.result": "Accepted result",
@@ -985,11 +985,11 @@
   "playbook.create.fieldTemplate": "Task template (use {parameterName} as placeholders)",
   "playbook.create.fieldTitle": "Title",
   "playbook.create.inputs": "Inputs: {{inputs}}",
-  "playbook.create.modalTitle": "Save as playbook",
+  "playbook.create.modalTitle": "Save as one-click task",
   "playbook.create.noSession": "There is no thread to save",
   "playbook.create.required": "A title and task template are required",
   "playbook.create.saveFailed": "Could not save the playbook: {{reason}}",
-  "playbook.create.saved": "Saved as a playbook",
+  "playbook.create.saved": "Saved as a one-click task",
   "playbook.create.saving": "Saving…",
   "provider.advanced": "Advanced (system prompt / sampling temperature / backup endpoints)",
   "provider.apiKey": "API key",
@@ -1180,7 +1180,7 @@
   "settings.asr.addNeedFields": "Choose a provider, then enter a model name (pick one from the suggestions, or type one that is not listed)",
   "settings.asr.addRealtime": "Models with \"realtime\" in the name are live-streaming models and do not work for voice input. Enter a non-realtime model, for example qwen3-asr-flash.",
   "settings.asr.added": "Speech recognition enabled: {{model}}",
-  "settings.asr.noProvider": "Add a provider above first, then come back here to add a speech recognition model.",
+  "settings.asr.noProvider": "Add a provider on the Model providers page first, then come back here to add a speech recognition model.",
   "settings.asr.toastReset": "Speech recognition off",
   "settings.asr.toastSet": "Speech recognition on",
   "settings.asr.roleHint": "Attachment transcripts, the voice tool, and the re-listen step in \"Sentence correction\" below all use this model; without live recognition, the microphone transcribes segment by segment at each pause.",
@@ -1367,7 +1367,7 @@
   "settings.limits.turnIdleHint": "If a turn produces no events for this long (streamed output, tool heartbeats and sub-agent progress all count), it is treated as stuck and ended; sub-agent nodes and workflows use the same idle limit. 1–60 minutes (default 10).",
   "settings.models.tab": "Model assignment",
   "settings.models.title": "Which model does what",
-  "settings.models.hint": "Each row covers one job and saves as soon as you pick. \"Follow\" means the row does not pick its own. Endpoints, keys and model lists live on the Providers tab.",
+  "settings.models.hint": "Each row covers one job and saves as soon as you pick. \"Follow\" means the row does not pick its own. Endpoints, keys and model lists live on the Model providers page.",
   "settings.models.row.main": "Main model",
   "settings.models.row.stewardHint": "What the steward thinks and replies with. A cheaper model is fine.",
   "settings.models.row.subagent": "Sub-agents",
@@ -1376,7 +1376,7 @@
   "settings.models.row.compactHint": "Summarizes earlier turns when a conversation gets long. Follow = use the conversation's own engine (command-line engines use their native compaction). Also adjustable from the context meter popover.",
   "settings.models.row.compactProvider": "Compaction provider",
   "settings.models.row.asrFix": "Voice input · end-of-sentence fix",
-  "settings.models.row.asrFixHint": "Fixes typos after each sentence you dictate. Whether and how to fix is chosen under voice input on the Providers tab.",
+  "settings.models.row.asrFixHint": "Fixes typos after each sentence you dictate. Whether and how to fix is chosen under “Sentence correction” on the Speech recognition page.",
   "settings.models.cliOption": "{{name}} (command-line engine)",
   "settings.models.providerDefault": "Provider's default model",
   "settings.models.firstInList": "Not set (first in list)",
@@ -1506,7 +1506,7 @@
   "migration.error.no_recycle_bin": "Not moved: Ruyi could not confirm that this drive has a Recycle Bin (network and removable drives have none, and moving there would delete for good). If you no longer need this version, delete its folder yourself.",
   "migration.error.not_an_old_package": "This is not a detected older package.",
   "migration.error.running": "This version is still running. Close it first.",
-  "migration.error.referenced": "Some settings still point at this version. Point them at this version first.",
+  "migration.error.referenced": "Some settings still use this older version. Press “Point all at this version” under “Settings still pointing at an older version” first.",
   "migration.error.recycle_failed": "Could not move it to the Recycle Bin (a file may be in use).",
   "migration.error.unsupported_platform": "Moving to the Recycle Bin is only supported on Windows.",
   "migration.error.nothing_applied": "No settings were changed (they may have changed already).",
@@ -1918,6 +1918,7 @@
   "toast.steerFail": "Steer failed: {{p1}}",
   "toast.steerInjected": "Steer injected (immediate)",
   "toast.steerQueued": "Steer queued (applied next step)",
+  "toast.steerFilesNotBack": "The files did not come back with it. If you still need them, add them again: {{names}}",
   "toast.steerRequiresInteractive": "This Claude turn uses legacy mode and cannot be steered. Claude CLI Settings is open; switch to interactive for the next turn.",
   "toast.steerUnsendable": "Steer no longer sendable (node/run finished); unsent text: {{p1}}",
   "toast.templateSaved": "Template saved",
@@ -3895,7 +3896,7 @@
   "hl.motion_listen": "Beats of a sound",
   "hl.module.voice": "Local voice",
   "hl.noMotion": "The motion component is not installed",
-  "hl.noMotionHelp": "Everything else works as usual. Install Ruyi Motion, and motions appear here by themselves. If it is installed already, check that it is switched on under Add-ons in Settings.",
+  "hl.noMotionHelp": "Everything else works as usual. Install Ruyi Motion, and motions appear here by themselves. If it is installed already, check that it is switched on under Settings → Tools & integrations → Add-on components.",
   "hl.stage.picture": "3D view of the motion",
   "hl.stage.lost": "The 3D view was interrupted and is recovering. Reopen it if it does not come back.",
   "hl.stage.wheel": "Click the picture first, then scroll to zoom",
@@ -4563,12 +4564,12 @@
   "mcp.probing": "Detecting the desktop control component… (takes a few seconds on the Full build’s first start; this updates by itself)",
   "mcp.baseUrl": "Base URL (optional, leave empty for official)",
   "mcp.external": "External MCP",
-  "mcp.replace.question": "There is a connector “{{p1}}” ({{p2}}) already. Replace it with the one in this folder?",
+  "mcp.replace.question": "There is a connector “{{p1}}” ({{p2}}) already. Replace it with the new one?",
   "mcp.replace.now": "Current command or address:",
   "mcp.replace.next": "New command or address:",
   "mcp.replace.folder": "Folder: {{p1}}",
   "mcp.replace.sameStart": "The command or address stays the same:",
-  "mcp.replace.sets": "The manifest in this folder sets or changes these variables: {{p1}}",
+  "mcp.replace.sets": "The new one sets or changes these variables: {{p1}}",
   "mcp.replace.goes": "These saved values are handed to the new one: {{p1}}",
   "mcp.replace.lost": "These saved values do not go along and must be entered again: {{p1}}",
   "mcp.replace.keeps": "Your switches, blocked tools and time limits stay as they are.",
@@ -4694,7 +4695,7 @@
   "mcp.apply.label": "Display name",
   "mcp.apply.needFields": "Fill in at least the connector ID and the launch command.",
   "mcp.apply.willAdd": "Will add the connector \"{{id}}\".",
-  "mcp.apply.willOverwrite": "Will overwrite the existing connector \"{{id}}\".",
+  "mcp.apply.willOverwrite": "There is already a connector \"{{id}}\". When you apply, Ruyi first shows both commands and asks.",
   "mcp.createManifestHint": "This folder has no ruyi-mcp.json manifest. You do not need to create one: check the fields below and Ruyi will register it as a connector for you.",
   "session.imported": " (Imported)",
   "memory.sourceChanged": "⚠ Source project has changed, injection paused (re-enable to lock to current project).",
@@ -4807,7 +4808,7 @@
   "settings.mcp.disabledOk": "Connector \"{{p1}}\" disabled",
   "settings.mcp.removedOk": "Connector \"{{p1}}\" removed",
   "settings.mcp.removeConfirm": "Remove connector \"{{p1}}\"? It will be deleted from config and will not come back after restart.",
-  "settings.mcp.guardDesktop": "Adjust the built-in desktop connector on the \"Integrations / MCP\" tab",
+  "settings.mcp.guardDesktop": "Adjust the built-in desktop connector on the Integrations and MCP page",
   "settings.mcp.guardDropIn": "This connector comes from a drop-in folder; remove that folder to change it",
   "settings.mcp.compat": "Transport compatibility",
   "settings.mcp.capabilities": "Capabilities",
@@ -5032,6 +5033,7 @@
   ,"stewardShell.compose.attachMax": "At most {{n}} attachments"
   ,"stewardShell.chat.attached": "Attached: {{names}}"
   ,"stewardShell.acts.change": "Change it"
+  ,"stewardShell.acts.dismiss": "Got it"
   ,"stewardShell.acts.open": "Open"
   ,"stewardShell.acts.decideTitle": "Let this step run?"
   ,"stewardShell.acts.decideBody": "The task is waiting on the step below. It runs as soon as you allow it:"
@@ -5933,7 +5935,7 @@
   ,"settings.catalog.searchBackend.fallbackToBuiltin": "Fall back to built-in search"
   ,"settings.catalog.searchBackend.fallbackToBuiltin.hint": "If your configured search service fails, fall back to the free public built-in search. Note: queries go to the public internet."
   ,"settings.catalog.capabilityProbeUrl": "Connectivity probe URL"
-  ,"settings.catalog.capabilityProbeUrl.hint": "The address used to check network access. When empty: the current provider address (unless it is on this computer or the local network), www.baidu.com and cn.bing.com. When set: only this one; in closed networks use an intranet host."
+  ,"settings.catalog.capabilityProbeUrl.hint": "The address used to check network access. When empty: the current provider address (unless it is on this computer or the local network), www.baidu.com and cn.bing.com. With only local models, one of them as the default, and web search off, none of them is contacted. When set: only this one; in closed networks use an intranet host."
   ,"settings.catalog.includeWorkbenchMcp": "Offer Ruyi's tools to CLI engines"
   ,"settings.catalog.includeWorkbenchMcp.hint": "Lets Claude Code and Kimi Code use Ruyi's file, search and desktop tools via MCP. When off, they use only their own tools."
   ,"settings.catalog.enableMcpDropIn": "Auto-discover drop-in connectors"
@@ -6280,7 +6282,6 @@
   "stewardShell.compose.cancelNew": "Cancel new task",
   "stewardShell.compose.targetCancelled": "Target cleared. Your draft has been kept.",
   "stewardShell.compose.newReady": "Send to ask the steward to create a new task."
-  ,"settings.steward.memory.inferred": "Observed experience / inferred preference"
   ,"privacy.title": "Local privacy protection"
   ,"privacy.coverage": "Protection projects native model text and managed MCP text results and resources under saved rules. Private originals are available only through local adapters with verified recipients, purposes and fields. Independent MCP requires a connection explicitly created for a named app; it exposes granted workspace file tools and safe summary resources only. Unauthenticated direct access is unsupported. The fixed summary resource template, subscriptions and update notifications cover only granted capabilities/workspace summary resources. Aliases belong to one connection and expire on revocation or disconnect; arbitrary resource URIs, binary paths and OS isolation are not provided. CLI, server-side built-in tools, original media and signed/encrypted thinking remain unsupported. Public queries and fetching retain existing network safeguards without new content redaction or confirmation; local private references are not automatically restored into requests. Rules can miss sensitive content."
   ,"privacy.off": "Off"
@@ -6494,7 +6495,7 @@
   "privacy.failure.mcpUnsupported": "This connector does not advertise resources. Check its tools and connection settings.",
   "privacy.failure.serverTools": "Protection does not yet support server-side built-in tools or signed/encrypted thinking. Select a supported native text capability.",
   "privacy.failure.toolChannel": "This call has no supported protected tool context. Independent apps must use an explicitly created MCP connection from Settings; protected CLI execution remains unsupported.",
-  "privacy.failure.consumerGrant": "The independent MCP identity, grant or workbench permission does not allow this request. Review the named app’s grant in Settings > MCP; permissions are not expanded automatically.",
+  "privacy.failure.consumerGrant": "The independent MCP identity, grant or workbench permission does not allow this request. Review the named app’s grant under Settings → Tools & integrations → Integrations and MCP; permissions are not expanded automatically.",
   "privacy.failure.consumerWorkspace": "The independent MCP directory changed, is outside its grant or cannot be verified. Check the directory and configure a new connection grant for this app.",
   "privacy.failure.consumerConnection": "The independent MCP connection expired or is not configured. Start the matching workbench and check its connection settings. Check the operation result before reconnecting; do not automatically repeat writes.",
   "privacy.failure.consumerCursor": "This resource page expired or was already used. List resources again, then read the required page.",
@@ -6617,7 +6618,7 @@
   ,"error.code.asrEmpty": "No audio was received, so nothing was transcribed. Check that the microphone is picking up sound and record again."
   ,"error.code.asrFixAudioTooLarge": "This sentence is too long for end-of-sentence correction. Speak in shorter sentences."
   ,"error.code.asrFixBadRequest": "End-of-sentence correction received no usable text or audio; the original transcription is kept."
-  ,"error.code.asrFixDisabled": "End-of-sentence correction is turned off in voice settings, so the original transcription is kept. Turn it on in the Voice settings if you need it."
+  ,"error.code.asrFixDisabled": "End-of-sentence correction is turned off, so the original transcription is kept. You can turn it on under Settings → Models & Services → Speech recognition."
   ,"error.code.asrFixFailed": "Neither correction method produced a result, so the original transcription is kept. Check that the correction provider in voice settings is reachable."
   ,"error.code.asrFixNotConfigured": "No language-model provider is set up for corrections, so the original transcription is kept. Choose an OpenAI-compatible provider and model in voice settings."
   ,"error.code.asrStreamBadRequest": "The live transcription request was malformed or too large, and transcription stopped. Start recording again."
@@ -6714,7 +6715,7 @@
   ,"privacy.failure.bodyLimit": "The content sent for privacy checking exceeded the size limit and was not processed. Make it smaller and try again."
   ,"privacy.failure.connectionBusy": "The privacy gateway is still handling the previous request on this connection, so this one did not run. Try again shortly."
   ,"privacy.failure.connectionClosed": "The privacy gateway connection closed, so this did not run. Check changes already made, then start the operation again."
-  ,"privacy.failure.dedicatedSettings": "Privacy settings can only be saved from the Privacy page in settings, so this change did not take effect."
+  ,"privacy.failure.dedicatedSettings": "Privacy settings can only be saved under Settings → General → Permissions & safety, so this change did not take effect."
   ,"privacy.failure.disclosureInvalid": "The authorization for restoring original values was incomplete, so nothing was restored. Check changes already made, then start the operation again."
   ,"privacy.failure.exportBusy": "An export is still being prepared or waiting to download, so this one did not start. Finish the current export and try again."
   ,"privacy.failure.exportExpired": "The export ticket expired or the content changed, so nothing was exported. Export again."
@@ -6833,7 +6834,7 @@
   ,"memory.toolbox.searchScope": "Literal match on what each card shows: name, summary, type and scope (not by meaning) · {{count}} found"
   ,"memory.toolbox.searchEmptyHint": "Search here matches words literally; try words that appear in a memory's name or description."
   ,"file.tree.privacyLocked": "While privacy protection is on, the file tree does not list folders: it reads them through a tool call outside any conversation, which privacy protection blocks. This is not an engine problem and the thread still works; to see a file, ask the assistant to read it in the conversation."
-  ,"file.tree.privacyUnavailable": "The privacy policy has not been confirmed yet, so the file tree is paused. Review and save it under Settings › Privacy, then try again."
+  ,"file.tree.privacyUnavailable": "The privacy policy has not been confirmed yet, so the file tree is paused. Review and save it under Settings → General → Permissions & safety, then try again."
   ,"file.tree.hiddenDataRoot": "Ruyi's own data folder is hidden here (it holds settings and thread records, not your files)."
   ,"settings.catalog.semanticRetrievalV1.status.off": "Off: thread search and memory recall do not load the local semantic model."
   ,"settings.catalog.semanticRetrievalV1.status.loading": "Model: loading. Keyword results are used until it is ready."
@@ -7256,4 +7257,63 @@
   ,"error.code.storageFileDamaged": "{{file}} contains a mistake and cannot be understood. Nothing was saved, so that its contents are not overwritten. Correct the file first, then save again."
   ,"error.code.storageDeleteFailed": "{{file}} cannot be deleted; another program may have it open. Close that program first, then delete it again."
   ,"error.code.skillsListUnreadable": "The list of skills cannot be read right now, so the skills of this thread were not changed. Try again in a moment."
+  ,"settings.steward.schedule.form.needs.title": "Give it a name first."
+  ,"settings.steward.schedule.form.needs.date": "Choose the day."
+  ,"settings.steward.schedule.form.needs.days": "Choose at least one day of the week."
+  ,"settings.steward.schedule.form.needs.dayOfMonth": "For the day of the month, enter a number from 1 to 31."
+  ,"settings.steward.schedule.form.needs.at": "Fill in the time."
+  ,"settings.steward.schedule.form.needs.text": "Write what to say or do at that time."
+  ,"settings.steward.schedule.form.needs.playbook": "Choose a saved Playbook first."
+  ,"settings.steward.schedule.form.needs.thread": "Choose the thread that does it."
+  ,"settings.steward.schedule.form.cronInvalid": "The cron line is not valid, or its time never comes. It needs five fields: minute, hour, day, month, weekday. For example, 0 9 * * 1-5 means 9:00 from Monday to Friday."
+  ,"settings.steward.schedule.form.past": "That time has already passed. Choose a later one."
+  ,"composer.dropHint": "Drop to attach files, or to make a folder the working folder"
+  ,"stewardShell.acts.name.allow": "Allow"
+  ,"stewardShell.acts.name.deny": "Deny"
+  ,"stewardShell.acts.name.approve": "Approve"
+  ,"stewardShell.acts.name.reject": "Reject"
+  ,"stewardShell.acts.name.answer": "Answer"
+  ,"stewardShell.acts.name.pause": "Pause"
+  ,"stewardShell.acts.name.resume": "Resume"
+  ,"stewardShell.acts.name.stop": "Stop"
+  ,"stewardShell.acts.name.retry": "Try again"
+  ,"stewardShell.acts.name.steer": "Add a word"
+  ,"stewardShell.acts.name.threadNew": "Open a thread"
+  ,"stewardShell.acts.name.threadContinue": "Carry on"
+  ,"stewardShell.acts.name.threadRename": "Rename it"
+  ,"stewardShell.acts.name.threadWorkspace": "Change its folder"
+  ,"stewardShell.acts.name.threadPrioritize": "Move it to the front"
+  ,"stewardShell.acts.name.threadStop": "Pause this thread"
+  ,"stewardShell.acts.name.threadNote": "Add a word"
+  ,"stewardShell.acts.name.threadPermission": "Change its permission"
+  ,"stewardShell.acts.name.quickAsk": "Look it up in a thread"
+  ,"stewardShell.acts.name.memoryWrite": "Remember it"
+  ,"stewardShell.acts.name.memoryVeto": "Do not remember it"
+  ,"stewardShell.acts.name.configSet": "Change a setting"
+  ,"stewardShell.acts.name.skillToggle": "Change the skills"
+  ,"stewardShell.acts.name.scheduleCreate": "Schedule it"
+  ,"stewardShell.acts.name.schedulePause": "Pause it for now"
+  ,"stewardShell.acts.name.scheduleResume": "Resume the schedule"
+  ,"stewardShell.acts.name.scheduleRunNow": "Run it now"
+  ,"stewardShell.acts.name.scheduleDelete": "Delete this scheduled task"
+  ,"stewardShell.acts.switch.scheduler": "scheduled tasks"
+  ,"stewardShell.acts.switch.steward": "the steward"
+  ,"stewardShell.acts.switch.semantic": "local semantic search"
+  ,"stewardShell.acts.switch.connectors": "MCP connectors"
+  ,"stewardShell.acts.switchOn": "Turn on {{name}}"
+  ,"stewardShell.acts.switchOff": "Turn off {{name}}"
+  ,"stewardShell.acts.setting": "Change setting: {{line}}"
+  ,"stewardShell.acts.settingMore": " ({{count}} settings in all)"
+  ,"startNotice.next.portUnavailable": "If it happens again, close the program that holds these ports (often another local service), then start Ruyi."
+  ,"startNotice.next.dataDirUnwritable": "The disk may be full, or security software may have locked the data folder. Free some space so that Ruyi can start next time."
+  ,"startNotice.next.startupFailed": "If this happens more than once, send the last lines of Help → View logs to support."
+  ,"usage.budget.uncounted": "Costs in other currencies, not counted in the budget: {{costs}} (estimate)"
+  ,"palette.searchShown": "The list now shows only the threads with “{{query}}”."
+  ,"palette.searchShowAll": "Show all"
+  ,"stewardShell.acts.answerWith": "Answer: {{answer}}"
+  ,"stewardShell.chat.delegated": "Approved for you: {{kinds}}"
+  ,"stewardShell.chat.delegatedFor": "Approved for you: {{kinds}} · thread “{{title}}”"
+  ,"capability.network.unasked": "Not checked"
+  ,"changes.changedSince": "This file was changed again later. This is the comparison for the earlier change."
+  ,"mcp.replace.steers": "Please note: these variables can change which program really runs, or where it connects:"
 }

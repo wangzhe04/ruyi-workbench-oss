@@ -1,5 +1,6 @@
 'use strict';
 
+import { dropHiddenSearch, railIsNarrow } from './util.js';
 import './mission-state.js';
 import { apiRaw } from './net.js';
 import { getLocale } from './i18n.js';
@@ -1298,10 +1299,11 @@ export function createStewardBoard({
     head.appendChild(moreButton(item, actions));
     return item;
   }
-  // 图标栏那一档（≤980）展开的线程列表不显示（css/layout.css），展开等于没反应 —— 改成打开领头那一条（行序由服务端排好：等你的在最前）。
+  // 图标栏那一档（≤980）没有名字可看：点一下打开领头那一条（行序由服务端排好：等你的在最前），几条线程的点都摆出来；
+  // 眼前的已经是它的一条时，再点才是收起、展开。管家视角里「眼前的」是打开着的那一栏：自动挑的焦点在这个宽度上不在屏上。
   function pressTask(group, open) {
-    const list = [...(byId('railList')?.querySelectorAll('.rail-threads') || [])].find(node => node.dataset.missionId === group.missionId);
-    if (list && globalThis.getComputedStyle?.(list).display === 'none') return openRow(String((group.rows[0] || {}).sessionId || ''));
+    const here = isStewardMode() ? (drawer?.isOpen?.() ? String(drawer.currentSessionId?.() || '') : '') : railSelectedId(), first = String((group.rows[0] || {}).sessionId || '');
+    if (first && railIsNarrow() && !group.rows.some(row => row && row.sessionId === here)) { openRow(first); return toggleTask(group.missionId, true); }
     return toggleTask(group.missionId, open);
   }
 
@@ -1700,10 +1702,10 @@ export function createStewardBoard({
   function openRow(sessionId) {
     const id = String(sessionId || '');
     if (!id) return '';
-    if (isStewardMode()) return openThread(id);
+    if (isStewardMode()) { dropHiddenSearch(); return openThread(id); }
     const hit = railFilter()?.results?.find(item => item?.id === id && item.reference);
     Promise.resolve(openSession(id, hit ? { searchHit: hit } : undefined)).catch(() => { /* 打不开那条会话不该把左栏打回去 */ });
-    renderRail();
+    dropHiddenSearch(); renderRail();
     return id;
   }
 

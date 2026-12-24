@@ -241,17 +241,49 @@ test('up to 980 px: a task with several threads opens the first of them, and a s
   await open({ width: 960, rows: [row('ask', { missionId: 'm', missionTitle: 'Flat', threadCount: 2, ...asking }), row('other', { missionId: 'm', missionTitle: 'Flat', threadCount: 2, aggregateState: 'needs_you' })] });
   rail('li.rail-task .steward-board-thread-title').click();
   assert.deepEqual(sent, [], 'where the list of its threads can be seen, a click opens and closes that list');
-  page.style = node => ({ display: node.classList.contains('rail-threads') || node.id === 'sessionSearch' ? 'none' : 'block' });
-  rail('li.rail-task').click(); rail('li.rail-task .steward-board-thread-title').click();
-  assert.deepEqual(sent, ['open ask', 'open ask']);
+  // What css/layout.css says up to 980 px: no search box, and the threads of a task only while it is open.
+  page.style = node => ({ display: (node.classList.contains('rail-threads') && !node.classList.contains('is-open')) || node.id === 'sessionSearch' ? 'none' : 'block' });
+  const unfolded = () => document.querySelector('#railList .rail-threads').classList.contains('is-open');
+  assert.equal(unfolded(), false);
+  rail('li.rail-task').click();
+  assert.deepEqual([sent, unfolded()], [['open ask'], true], 'the first one opens, and the dots of all of them are there');
+  rail('li.rail-task').click();
+  assert.deepEqual([sent, unfolded()], [['open ask', 'open ask'], true], 'also when the dots are there already, as for a task that waits or runs');
+  rail('.rail-threads li[data-session-id="other"] .steward-board-thread-title').click();
+  assert.deepEqual(sent.slice(2), ['open other'], 'each can be opened');
+  state.currentSession = session('other');
+  rail('li.rail-task .steward-board-thread-title').click();
+  assert.deepEqual([sent.length, unfolded()], [3, false], 'one of them is on the screen: pressed again, it folds');
   const { createNavigationControlsDomain } = await page.load('navigation-controls.js');
   const navigation = createNavigationControlsDomain({ refreshSessions: async () => {}, getTemplates: () => [] });
   const box = document.getElementById('sessionSearch'); box.oninput = () => board.renderRail();
   search('nothing like it'); assert.equal(rowOf('ask'), null);
   navigation.openPalette();
   assert.equal(box.value, ''); assert.ok(rowOf('ask'));
+  // "Search all threads" of the list of commands: what it hides is said, and the button brings it back; an opened thread does too.
+  const searchAll = async word => { document.getElementById('toastTray').replaceChildren(); document.getElementById('paletteInput').value = word; navigation.renderPalette(); state._paletteActs.find(action => action.group === 'search').run(); await page.wait(5); };
+  await searchAll('nothing like it');
+  assert.equal(rowOf('ask'), null);
+  assert.match(document.getElementById('toastTray').textContent, /nothing like it/);
+  document.getElementById('toastTray').querySelector('button').click();
+  assert.equal(box.value, ''); assert.ok(rowOf('ask'));
+  await searchAll('ask'); rail('li[data-session-id="ask"] .steward-board-thread-title').click();
+  assert.equal(box.value, '', 'the search ends with the thread that was found');
   page.style = () => ({ display: 'block' }); box.value = 'flat'; navigation.openPalette();
   assert.equal(box.value, 'flat', 'a word in a box that can be seen stays');
+});
+
+test('up to 980 px in the view of the steward: a click on the dot of a task opens its first thread, also when the steward has picked it already', async () => {
+  for (const state_ of ['needs_you', 'running', 'done']) {
+    await open({ lens: 'steward', width: 960, rows: [row('one', { missionId: 'm', missionTitle: 'Flat', threadCount: 2, ...(state_ === 'needs_you' ? asking : {}), aggregateState: state_, activeTurn: state_ === 'running' }), row('two', { missionId: 'm', missionTitle: 'Flat', threadCount: 2, aggregateState: state_ })] });
+    page.style = node => ({ display: (node.classList.contains('rail-threads') && !node.classList.contains('is-open')) || node.id === 'sessionSearch' ? 'none' : 'block' });
+    drawer.closeDrawer();
+    const first = document.querySelector('#railList .rail-threads li').dataset.sessionId;
+    rail('li.rail-task').click(); await page.wait(5);
+    assert.deepEqual([drawer.currentSessionId(), document.querySelector('#railList .rail-threads').classList.contains('is-open')], [first, true], state_);
+    rail('li.rail-task').click(); await page.wait(5);
+    assert.equal(document.querySelector('#railList .rail-threads').classList.contains('is-open'), false, 'and folds when it is on the screen');
+  }
 });
 
 test('the small rows of the column speak the language of the page', async () => {

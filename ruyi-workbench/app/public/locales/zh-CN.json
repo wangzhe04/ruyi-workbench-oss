@@ -439,11 +439,11 @@
   "health.item.agent-cli.hint.bad": "没找到命令行引擎。这不影响使用：填一个服务商密钥同样可以开始聊天。",
   "health.item.agent-cli.hint.ok": "已经找到可以用的命令行引擎。",
   "health.item.agent-cli.label": "命令行 AI 引擎",
-  "health.item.agent-cli.next.bad": "打开「服务商」页，添加一个模型服务商并填上密钥。",
+  "health.item.agent-cli.next.bad": "打开「模型服务商」页，添加一个模型服务商并填上密钥。",
   "health.item.claude-cli.hint.bad": "没找到命令行引擎。这不影响使用：填一个服务商密钥同样可以开始聊天。",
   "health.item.claude-cli.hint.ok": "已经找到可以用的命令行引擎。",
   "health.item.claude-cli.label": "命令行 AI 引擎",
-  "health.item.claude-cli.next.bad": "打开「服务商」页，添加一个模型服务商并填上密钥。",
+  "health.item.claude-cli.next.bad": "打开「模型服务商」页，添加一个模型服务商并填上密钥。",
   "health.item.data-writable.hint.bad": "如意写不进自己的数据文件夹，聊天记录和设置会保存不下来。",
   "health.item.data-writable.hint.ok": "聊天记录和设置可以正常保存。",
   "health.item.data-writable.label": "数据保存",
@@ -455,11 +455,11 @@
   "health.item.desktop-control.hint.ready": "已就绪，AI 可以用 {{count}} 个桌面工具替你操作电脑。",
   "health.item.desktop-control.hint.unreachable": "已经配置了桌面控制，但连不上，AI 现在用不了桌面工具。",
   "health.item.desktop-control.label": "桌面控制",
-  "health.item.desktop-control.next.disabled": "打开「集成 / MCP」页，把桌面控制重新打开。",
-  "health.item.desktop-control.next.not-installed": "打开「集成 / MCP」页，按页面上的说明装好桌面控制组件。",
+  "health.item.desktop-control.next.disabled": "打开「集成与 MCP」页，把桌面控制重新打开。",
+  "health.item.desktop-control.next.not-installed": "打开「集成与 MCP」页，按页面上的说明装好桌面控制组件。",
   "health.item.desktop-control.next.preparing": "先做别的，过一会儿回到这一页再看一次。",
-  "health.item.desktop-control.next.python-missing": "打开「集成 / MCP」页，重新准备桌面控制的运行环境。",
-  "health.item.desktop-control.next.unreachable": "打开「集成 / MCP」页，重新测一次桌面控制的连接。",
+  "health.item.desktop-control.next.python-missing": "打开「集成与 MCP」页，重新准备桌面控制的运行环境。",
+  "health.item.desktop-control.next.unreachable": "打开「集成与 MCP」页，重新测一次桌面控制的连接。",
   "health.item.diagram-renderer.hint.bad": "缺少 mermaid 画图组件，回复里的图会以代码形式显示。其余排版不受影响。",
   "health.item.diagram-renderer.hint.ok": "回复里的 mermaid 代码会直接画成流程图、时序图等图表。",
   "health.item.diagram-renderer.label": "图表渲染",
@@ -575,7 +575,7 @@
   "memory.edit.typeReference": "参考资料",
   "memory.enable": "启用",
   "memory.enabled": "已启用",
-  "memory.fixedPolicyHint": "当前线程使用固定记忆选择（最多 12 条）；可恢复项目 + 全局默认检索。",
+  "memory.fixedPolicyHint": "当前线程使用固定记忆选择（最多 {{count}} 条）；可恢复项目 + 全局默认检索。",
   "memory.ghostLabel": "已失效",
   "memory.ghostGroup": "已失效 · {{count}}",
   "memory.groupGlobal": "全局记忆",
@@ -1180,7 +1180,7 @@
   "settings.asr.addNeedFields": "先选服务商，再填模型名（下拉里有的可以直接选，没有的手填即可）",
   "settings.asr.addRealtime": "名字带 realtime 的是实时流式型号，语音输入用不了。请填不带 realtime 的型号，例如 qwen3-asr-flash。",
   "settings.asr.added": "已添加并启用语音识别：{{model}}",
-  "settings.asr.noProvider": "先在上面添加一个服务商，再回到这里添加语音识别模型。",
+  "settings.asr.noProvider": "先到「模型服务商」页添加一个服务商，再回到这里添加语音识别模型。",
   "settings.asr.toastReset": "语音识别已关闭",
   "settings.asr.toastSet": "语音识别已开启",
   "settings.asr.roleHint": "附件转写、语音工具，以及下面「句尾改错」里的重听，都用这里选的模型；没选实时识别时，麦克风就按停顿切段、整段转写。",
@@ -1367,7 +1367,7 @@
   "settings.limits.turnIdleHint": "回合里连续这么久收不到任何事件（流式输出、工具心跳、子代理进度都算动静），就判定它卡住并结束这一回合；子代理节点与工作流同样按这个时长判空闲。范围 1–60 分钟（默认 10）。",
   "settings.models.tab": "模型分配",
   "settings.models.title": "谁用哪个模型",
-  "settings.models.hint": "每一行管一件事，选中即保存。「跟随」＝这一行不单独指定。服务商的地址、密钥与模型清单在「服务商」页里管。",
+  "settings.models.hint": "每一行管一件事，选中即保存。「跟随」＝这一行不单独指定。服务商的地址、密钥与模型清单在「模型服务商」页里管。",
   "settings.models.row.main": "对话主模型",
   "settings.models.row.stewardHint": "管家自己想事情、回你话用它；给它换个便宜点的也行。",
   "settings.models.row.subagent": "子代理",
@@ -1376,7 +1376,7 @@
   "settings.models.row.compactHint": "对话太长时用它把前文压成摘要。跟随 = 用当前对话自己的引擎（命令行引擎走原生压缩）。电量表弹层里也能改。",
   "settings.models.row.compactProvider": "压缩用的服务商",
   "settings.models.row.asrFix": "语音输入 · 句尾改错",
-  "settings.models.row.asrFixHint": "说完一句之后用它改错字；改不改、怎么改在「服务商」页的语音输入里选。",
+  "settings.models.row.asrFixHint": "说完一句之后用它改错字；改不改、怎么改在「语音识别」页的「句尾改错」里选。",
   "settings.models.cliOption": "{{name}}（命令行引擎）",
   "settings.models.providerDefault": "用这家服务商的默认模型",
   "settings.models.firstInList": "不指定（用清单第一个）",
@@ -1506,7 +1506,7 @@
   "migration.error.no_recycle_bin": "没有移动：没能确认这个磁盘有回收站（网络盘和可移动磁盘没有，移过去就是永久删除）。不需要这个版本的话，请自己删除它的文件夹。",
   "migration.error.not_an_old_package": "这不是检测到的老版本安装包。",
   "migration.error.running": "这个版本还在运行，请先关掉它。",
-  "migration.error.referenced": "还有配置指着这个版本，请先「全部改到新版」。",
+  "migration.error.referenced": "还有配置在用这个旧版本。请先在「还指着老版本的配置」下面点「全部改到新版」。",
   "migration.error.recycle_failed": "没能移进回收站（可能有文件被占用）。",
   "migration.error.unsupported_platform": "只有 Windows 支持移到回收站。",
   "migration.error.nothing_applied": "没有改动任何配置（它们可能已经被改过）。",
@@ -1918,6 +1918,7 @@
   "toast.steerFail": "插话失败：{{p1}}",
   "toast.steerInjected": "已插话，即时注入生效",
   "toast.steerQueued": "已插话，下一步生效",
+  "toast.steerFilesNotBack": "附件没有跟着回来，还要用就重新添加：{{names}}",
   "toast.steerRequiresInteractive": "当前 Claude 回合使用 legacy 模式，无法插话。已打开 Claude CLI 设置；切换为 interactive 后从下一回合生效。",
   "toast.steerUnsendable": "插话已不可发送（节点/运行已结束），未发送内容：{{p1}}",
   "toast.templateSaved": "已保存模板",
@@ -3895,7 +3896,7 @@
   "hl.motion_listen": "听节拍",
   "hl.module.voice": "本地配音",
   "hl.noMotion": "没有安装动作组件",
-  "hl.noMotionHelp": "其他组件照常可用。装好 Ruyi Motion 以后，动作会自动出现在这里。已经装过的话，看看它在“设置”的扩展组件里有没有打开。",
+  "hl.noMotionHelp": "其他组件照常可用。装好 Ruyi Motion 以后，动作会自动出现在这里。已经装过的话，看看它在「设置 → 工具与集成 → 扩展组件」里有没有打开。",
   "hl.stage.picture": "3D 动作画面",
   "hl.stage.lost": "图形画面中断了，正在恢复。若一直不恢复，请重新打开。",
   "hl.stage.wheel": "先点一下画面，滚轮才会缩放",
@@ -4563,12 +4564,12 @@
   "mcp.probing": "正在检测桌面控制组件…（完整版首次启动要几秒，好了会自己更新）",
   "mcp.baseUrl": "Base URL（可选，留空用官方地址）",
   "mcp.external": "外部 MCP",
-  "mcp.replace.question": "已经有一个连接器「{{p1}}」（{{p2}}）。用这个文件夹里的替换它？",
+  "mcp.replace.question": "已经有一个连接器「{{p1}}」（{{p2}}）。用新的这一个替换它？",
   "mcp.replace.now": "现在的启动命令或地址：",
   "mcp.replace.next": "换成：",
   "mcp.replace.folder": "文件夹：{{p1}}",
   "mcp.replace.sameStart": "启动命令或地址不变：",
-  "mcp.replace.sets": "这个文件夹的清单新设或改了这些变量：{{p1}}",
+  "mcp.replace.sets": "新的这一个新设或改了这些变量：{{p1}}",
   "mcp.replace.goes": "这些已保存的值会交给新的这一个：{{p1}}",
   "mcp.replace.lost": "这些已保存的值不会带过去，要重新填写：{{p1}}",
   "mcp.replace.keeps": "你设的开关、停用的工具和时限保持不变。",
@@ -4694,7 +4695,7 @@
   "mcp.apply.label": "显示名",
   "mcp.apply.needFields": "至少要填「连接器 ID」和「启动命令」。",
   "mcp.apply.willAdd": "将新增连接器「{{id}}」。",
-  "mcp.apply.willOverwrite": "将覆盖已有的连接器「{{id}}」。",
+  "mcp.apply.willOverwrite": "已经有连接器「{{id}}」。应用时会先把新旧两条命令摆出来问你。",
   "mcp.createManifestHint": "这个文件夹里没有 ruyi-mcp.json 清单。不用去建文件：把下面几项确认一下，如意直接把它登记成一个连接器。",
   "session.imported": " (导入)",
   "memory.sourceChanged": "⚠ 来源项目已变化，已暂停注入（重新启用可锁定到当前项目）。",
@@ -4807,7 +4808,7 @@
   "settings.mcp.disabledOk": "连接器「{{p1}}」已停用",
   "settings.mcp.removedOk": "连接器「{{p1}}」已移除",
   "settings.mcp.removeConfirm": "确定移除连接器「{{p1}}」？将从配置中删除，重启后不会恢复。",
-  "settings.mcp.guardDesktop": "内置桌面连接器请在「集成 / MCP」页签调整",
+  "settings.mcp.guardDesktop": "内置桌面连接器请在「集成与 MCP」页调整",
   "settings.mcp.guardDropIn": "该连接器由 drop-in 目录提供，请移除对应目录后再操作",
   "settings.mcp.compat": "传输兼容性说明",
   "settings.mcp.capabilities": "能力",
@@ -5032,6 +5033,7 @@
   ,"stewardShell.compose.attachMax": "最多带 {{n}} 个附件"
   ,"stewardShell.chat.attached": "附件：{{names}}"
   ,"stewardShell.acts.change": "改一下"
+  ,"stewardShell.acts.dismiss": "知道了"
   ,"stewardShell.acts.open": "打开"
   ,"stewardShell.acts.decideTitle": "放行这一步？"
   ,"stewardShell.acts.decideBody": "这条任务停在下面这一步，放行后它马上执行："
@@ -5933,7 +5935,7 @@
   ,"settings.catalog.searchBackend.fallbackToBuiltin": "搜索服务失败时改用内置搜索"
   ,"settings.catalog.searchBackend.fallbackToBuiltin.hint": "你配的搜索服务出错时，退回公网的内置免费搜索。注意：查询词会发到公网。"
   ,"settings.catalog.capabilityProbeUrl": "联网探测地址"
-  ,"settings.catalog.capabilityProbeUrl.hint": "检测「能不能上网」时访问的地址。留空时访问当前服务商地址（本机和局域网地址除外）、www.baidu.com 和 cn.bing.com；填了就只访问这一个，内网环境可填内网地址。"
+  ,"settings.catalog.capabilityProbeUrl.hint": "检测「能不能上网」时访问的地址。留空时访问当前服务商地址（本机和局域网地址除外）、www.baidu.com 和 cn.bing.com；如果只配了本机或局域网的模型、默认也用它们、又关了联网搜索，就一个都不访问。填了就只访问这一个，内网环境可填内网地址。"
   ,"settings.catalog.includeWorkbenchMcp": "把如意的工具提供给命令行引擎"
   ,"settings.catalog.includeWorkbenchMcp.hint": "Claude Code、Kimi Code 通过 MCP 用上如意的文件、搜索、桌面等工具。关掉后它们只用自己的工具。"
   ,"settings.catalog.enableMcpDropIn": "自动发现放进 mcp 文件夹的连接器"
@@ -6280,7 +6282,6 @@
   "stewardShell.compose.cancelNew": "取消另起",
   "stewardShell.compose.targetCancelled": "已取消当前目标，输入内容已保留。",
   "stewardShell.compose.newReady": "发送后交给管家新建任务。"
-  ,"settings.steward.memory.inferred": "行动经验／推断偏好"
   ,"privacy.title": "本地隐私保护"
   ,"privacy.coverage": "开启后，原生模型文字、受管 MCP 的文字工具结果和资源会按已保存规则投影；私密原值仅可用于已核验接收方、用途与字段的本地适配器。独立 MCP 须先在设置中为指定应用生成连接，仅开放授权目录内的文件工具和安全概要资源；未认证直连不支持。固定摘要资源模板、订阅与更新通知仅限已授权的 capabilities/workspace 两类固定概要资源。代号仅属于当前连接，撤销授权或断连后失效；不提供任意资源 URI、二进制通路或 OS 隔离。CLI、服务端内建工具、原始媒体和签名／加密思考仍不支持。普通公开查询与抓取沿用现有网络安全边界，不新增内容脱敏或确认；本地私密引用不会自动还原到请求。规则可能漏检。"
   ,"privacy.off": "关闭"
@@ -6494,7 +6495,7 @@
   "privacy.failure.mcpUnsupported": "此连接器未声明资源能力。请检查连接器的工具与连接设置。",
   "privacy.failure.serverTools": "保护开启时暂不支持服务端内建工具或签名／加密思考。请选择已支持的原生文字能力。",
   "privacy.failure.toolChannel": "此调用没有受支持的受保护工具上下文。独立应用须使用设置中明确生成的 MCP 连接；CLI 受保护执行仍未支持。",
-  "privacy.failure.consumerGrant": "独立 MCP 的身份、授权或工作台权限不允许此请求。请在设置的 MCP 页面检查指定应用的授权；不会自动扩大权限。",
+  "privacy.failure.consumerGrant": "独立 MCP 的身份、授权或工作台权限不允许此请求。请在「设置 → 工具与集成 → 集成与 MCP」里检查指定应用的授权；不会自动扩大权限。",
   "privacy.failure.consumerWorkspace": "独立 MCP 的目录已变化、超出授权范围或无法核实。请检查目录并重新配置该应用的连接授权。",
   "privacy.failure.consumerConnection": "独立 MCP 连接已失效或尚未配置。请启动对应工作台，检查设置中的连接配置；重新连接前先检查操作结果，不要自动重复写入。",
   "privacy.failure.consumerCursor": "资源页已失效或已被使用。请重新列出资源，再读取所需页面。",
@@ -6617,7 +6618,7 @@
   ,"error.code.asrEmpty": "没有收到声音，识别没有开始。请确认麦克风在收音后重新录一次。"
   ,"error.code.asrFixAudioTooLarge": "这一句录音太长，句尾改错没有执行。请分成较短的句子再说。"
   ,"error.code.asrFixBadRequest": "句尾改错没有收到可用的文字或音频，本句保留原识别结果。"
-  ,"error.code.asrFixDisabled": "句尾改错已在语音设置中关闭，本句保留原识别结果。需要时可在设置的语音页开启。"
+  ,"error.code.asrFixDisabled": "句尾改错已关闭，本句保留原识别结果。需要时可在「设置 → 模型与服务 → 语音识别」里打开。"
   ,"error.code.asrFixFailed": "句尾改错的两种方式都没有得到结果，本句保留原识别结果。请检查语音设置中的改字服务商是否可用。"
   ,"error.code.asrFixNotConfigured": "还没有可用于改字的大模型服务商，本句保留原识别结果。请在语音设置中选择一个 OpenAI 兼容服务商与模型。"
   ,"error.code.asrStreamBadRequest": "实时识别请求格式不对或过大，识别已停止。请重新开始录音。"
@@ -6714,7 +6715,7 @@
   ,"privacy.failure.bodyLimit": "提交给隐私检查的内容超出大小上限，没有处理。请缩小内容后重试。"
   ,"privacy.failure.connectionBusy": "隐私网关还在处理同一连接的上一项请求，这次没有执行。请稍候再试。"
   ,"privacy.failure.connectionClosed": "隐私网关的连接已关闭，这次没有执行。请先检查已完成的变更，再重新发起操作。"
-  ,"privacy.failure.dedicatedSettings": "隐私设置只能在设置的「隐私保护」页保存，这次修改没有生效。"
+  ,"privacy.failure.dedicatedSettings": "隐私设置只能在「设置 → 通用 → 权限与安全」里保存，这次修改没有生效。"
   ,"privacy.failure.disclosureInvalid": "这次原值还原的授权信息不完整，没有还原。请重新发起操作；先检查已完成的变更。"
   ,"privacy.failure.exportBusy": "导出正在准备或等待下载，这次没有开始。请完成当前导出后重试。"
   ,"privacy.failure.exportExpired": "导出凭证已过期或内容已变化，没有导出。请重新导出。"
@@ -6833,7 +6834,7 @@
   ,"memory.toolbox.searchScope": "按字面匹配卡片上显示的名称、说明、类型和范围（不按意思）· 找到 {{count}} 条"
   ,"memory.toolbox.searchEmptyHint": "这里只按字面查找；换成记忆名称或说明里出现过的字词再试。"
   ,"file.tree.privacyLocked": "隐私保护开启时，文件树暂不列出目录：它读目录走的是对话之外的工具接口，隐私保护会先拦下。这不是引擎问题，本线程照常可用；要看文件，可以在对话里请助手读取。"
-  ,"file.tree.privacyUnavailable": "隐私策略还没确认，文件树暂停列目录。请到设置的「隐私」里核对并保存后再试。"
+  ,"file.tree.privacyUnavailable": "隐私策略还没确认，文件树暂停列目录。请到「设置 → 通用 → 权限与安全」里核对并保存后再试。"
   ,"file.tree.hiddenDataRoot": "已隐藏如意自己的数据目录（里面是配置和线程记录，不是你的文件）。"
   ,"settings.catalog.semanticRetrievalV1.status.off": "已关闭：线程搜索与记忆召回不加载本地语义模型。"
   ,"settings.catalog.semanticRetrievalV1.status.loading": "模型状态：加载中。先用关键词，加载好后自动按意思检索。"
@@ -7256,4 +7257,63 @@
   ,"error.code.storageFileDamaged": "{{file}} 里有写错的地方，读不懂。为了不盖掉里面原有的内容，没有保存；请先改好这个文件，再保存一次。"
   ,"error.code.storageDeleteFailed": "删不掉 {{file}}，可能有别的程序正开着它。请先关掉那个程序，再删一次。"
   ,"error.code.skillsListUnreadable": "技能列表现在读不出来，这条线程选的技能没有改动；请过一会儿再试。"
+  ,"settings.steward.schedule.form.needs.title": "请先写上这件事叫什么。"
+  ,"settings.steward.schedule.form.needs.date": "请选是哪一天。"
+  ,"settings.steward.schedule.form.needs.days": "请至少选一个星期几。"
+  ,"settings.steward.schedule.form.needs.dayOfMonth": "每月几号请填 1 到 31。"
+  ,"settings.steward.schedule.form.needs.at": "请填几点。"
+  ,"settings.steward.schedule.form.needs.text": "请写上到点要说的话，或要做的事。"
+  ,"settings.steward.schedule.form.needs.playbook": "请先选一份保存的做法。"
+  ,"settings.steward.schedule.form.needs.thread": "请选由哪一条线程来做。"
+  ,"settings.steward.schedule.form.cronInvalid": "cron 表达式写得不对，或者它说的时间永远不会到。要写五个字段：分 时 日 月 周；例如 0 9 * * 1-5 是周一到周五 9 点。"
+  ,"settings.steward.schedule.form.past": "这个时间已经过去了，请选以后的时间。"
+  ,"composer.dropHint": "松开：文件当附件，文件夹设为工作文件夹"
+  ,"stewardShell.acts.name.allow": "允许"
+  ,"stewardShell.acts.name.deny": "拒绝"
+  ,"stewardShell.acts.name.approve": "批准"
+  ,"stewardShell.acts.name.reject": "驳回"
+  ,"stewardShell.acts.name.answer": "回答"
+  ,"stewardShell.acts.name.pause": "暂停"
+  ,"stewardShell.acts.name.resume": "继续"
+  ,"stewardShell.acts.name.stop": "停止"
+  ,"stewardShell.acts.name.retry": "重试"
+  ,"stewardShell.acts.name.steer": "插话"
+  ,"stewardShell.acts.name.threadNew": "新开线程"
+  ,"stewardShell.acts.name.threadContinue": "接着办"
+  ,"stewardShell.acts.name.threadRename": "改标题"
+  ,"stewardShell.acts.name.threadWorkspace": "换工作目录"
+  ,"stewardShell.acts.name.threadPrioritize": "插到最前"
+  ,"stewardShell.acts.name.threadStop": "暂停这条线程"
+  ,"stewardShell.acts.name.threadNote": "补一句"
+  ,"stewardShell.acts.name.threadPermission": "改线程权限"
+  ,"stewardShell.acts.name.quickAsk": "开线程去查"
+  ,"stewardShell.acts.name.memoryWrite": "记下"
+  ,"stewardShell.acts.name.memoryVeto": "别记"
+  ,"stewardShell.acts.name.configSet": "改设置"
+  ,"stewardShell.acts.name.skillToggle": "改技能"
+  ,"stewardShell.acts.name.scheduleCreate": "排上"
+  ,"stewardShell.acts.name.schedulePause": "先停一停"
+  ,"stewardShell.acts.name.scheduleResume": "继续排"
+  ,"stewardShell.acts.name.scheduleRunNow": "现在就跑一次"
+  ,"stewardShell.acts.name.scheduleDelete": "删掉这条定时"
+  ,"stewardShell.acts.switch.scheduler": "定时任务"
+  ,"stewardShell.acts.switch.steward": "管家"
+  ,"stewardShell.acts.switch.semantic": "本地语义检索"
+  ,"stewardShell.acts.switch.connectors": "MCP 连接器"
+  ,"stewardShell.acts.switchOn": "打开{{name}}"
+  ,"stewardShell.acts.switchOff": "关闭{{name}}"
+  ,"stewardShell.acts.setting": "改设置：{{line}}"
+  ,"stewardShell.acts.settingMore": "，共 {{count}} 项"
+  ,"startNotice.next.portUnavailable": "如果又启动不了，先关掉占着这些端口的程序（常见的是另一个本机服务），再启动如意。"
+  ,"startNotice.next.dataDirUnwritable": "磁盘可能满了，或者数据文件夹被安全软件锁住了。请腾出一些空间，免得下次又启动不了。"
+  ,"startNotice.next.startupFailed": "如果不止一次这样，在「帮助 → 查看日志」里把最后几行发给支持人员。"
+  ,"usage.budget.uncounted": "另有其它币种的费用，没有算进预算：{{costs}}（估算）"
+  ,"palette.searchShown": "左栏现在只列内容或名称含“{{query}}”的线程。"
+  ,"palette.searchShowAll": "全部显示"
+  ,"stewardShell.acts.answerWith": "回答：{{answer}}"
+  ,"stewardShell.chat.delegated": "代批：{{kinds}}"
+  ,"stewardShell.chat.delegatedFor": "代批：{{kinds}} · 线程「{{title}}」"
+  ,"capability.network.unasked": "没有检查"
+  ,"changes.changedSince": "这个文件后来又改过。这里是当时那一次改动的前后对比。"
+  ,"mcp.replace.steers": "请留意：下面这些变量能改变实际运行的程序，或者它连到哪里："
 }

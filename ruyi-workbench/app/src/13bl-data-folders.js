@@ -28,6 +28,8 @@ const DataFolders = ((io, p, cryptoApi) => {
     if (/^desktop\/ebwebview(?:\/|$)/.test(low)) return { reason: 'browser', scope: rel.split('/').slice(0, 2).join('/') };
     // Rebuilt at every start; it holds the access data of connected tools in plain text.
     if (/^generated\/workbench\.mcp[^/]*\.json$/.test(low)) return { reason: 'runtime', scope: 'generated/workbench.mcp*.json' };
+    // An entry on its way into the settings of the Claude program, keys included. It is there for a moment only.
+    if (low === 'generated/claude-component-entry.json') return { reason: 'runtime', scope: rel };
     if (top !== 'uploads' && top !== 'skills' && STAGE.test(low) || /^\.write-probe-/.test(low)) return { reason: 'unfinished', scope: '*.tmp' };
     return null;
   }
@@ -80,7 +82,7 @@ const DataFolders = ((io, p, cryptoApi) => {
 
   // ── does another folder have everything that is in this one ────────────────────────────────────────────────────
   // What a program writes by itself at every start does not count, nor do settings and key stores, which a restore writes anew.
-  const MACHINE = /^(?:logs|webcache|desktop|gemma2-resident-owners|sessions\/_fulltext-index-v1)\/|^\.work-data\/(?!skill-backups\/)|^generated\/(?:workbench[^/]*$|scripts\/)|^sessions\/(?:index\.json$|_|\.pretender)|^(?:runtime|mcp-host-v1|last-start-error|storage-trend|proxy-models-cache|install-registry|claude-settings-sync|claude-mcp-sync|kimi-mcp-sync|data-origin-v1|ruyi-incomplete)\.json$|^memory\/(?:_usage-v1\.json$|\.)|^checkpoints\/[^/]+\/observation-owners-v1\.json$|^conversion-report\.txt$|\.tmp$/i;
+  const MACHINE = /^(?:logs|webcache|desktop|gemma2-resident-owners|sessions\/_fulltext-index-v1)\/|^\.work-data\/(?!skill-backups\/)|^generated\/(?:workbench[^/]*$|claude-component-entry\.json$|scripts\/)|^sessions\/(?:index\.json$|_|\.pretender)|^(?:runtime|mcp-host-v1|last-start-error|storage-trend|proxy-models-cache|install-registry|claude-settings-sync|claude-mcp-sync|kimi-mcp-sync|data-origin-v1|ruyi-incomplete)\.json$|^memory\/(?:_usage-v1\.json$|\.)|^checkpoints\/[^/]+\/observation-owners-v1\.json$|^conversion-report\.txt$|\.tmp$/i;
   const SETTINGS = /^(?:config\.json|credential-|external-bot-credentials|privacy-scopes\/)/i;
   const plainName = rel => rel.replace(/^\.work-data[\\/]generations[\\/][a-f0-9]{48}[\\/]/i, '');
   // A listing as one value. Whatever is new, gone or written again makes another one; the clock does not matter.

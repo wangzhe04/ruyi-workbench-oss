@@ -7016,6 +7016,7 @@
         "KEY_MASK_PREFIX",
         "MCP_ARG_REDACTED_MARK",
         "MCP_START_FIELDS",
+        "MCP_STEERING_VARS",
         "PROVIDER_MODEL_CAPS",
         "PROVIDER_PRESETS",
         "SENSITIVE_HEADER_RE",
@@ -9314,6 +9315,7 @@
         "mergeAuxCallUsage",
         "metricsBucketIndex",
         "networkAnchors",
+        "networkNotAsked",
         "neutralizeAuthoredText",
         "normalizeMetricsPath",
         "normalizePlaybook",
@@ -9376,6 +9378,7 @@
         "threadBriefRateLimited",
         "threadBriefYieldToTurn",
         "toolRequirementsMet",
+        "unaskedIsOver",
         "updateAutomaticThreadTitle",
         "userPlaybookStore"
       ],
@@ -25948,6 +25951,7 @@
         "maybeCompressImageAttachment",
         "maybeOcrImageAttachment",
         "maybeTranscribeAudioAttachment",
+        "mcpIdExists",
         "normalizeSteerText",
         "readAudioBody",
         "recordingMayGoTo",
@@ -32634,6 +32638,7 @@
         "STEWARD_SELF_SERVE_ATTEMPT_MAX",
         "STEWARD_SELF_SERVE_RETRY_WINDOW_MS",
         "STEWARD_TOOL_LABELS",
+        "STEWARD_TOOL_LABELS_EN",
         "STEWARD_TURN_DAY_MS",
         "STEWARD_TURN_WINDOW_MS",
         "STEWARD_USER_QUEUE_WAIT_MS",
@@ -32975,14 +32980,18 @@
       "file": "13o-steward-runner-prompt.js",
       "layer": "transport",
       "provides": [
+        "STEWARD_ACT_CONFIRM_ABSENT",
+        "STEWARD_ACT_CONFIRM_EMPTY",
         "STEWARD_ACT_CONFIRM_MASK",
         "STEWARD_SWITCH_NAMES",
         "STEWARD_TOOL_MARKUP_RE",
         "_stewardDigestHeadCache",
         "buildStewardSystemPrompt",
+        "stewardActAsk",
         "stewardActConfirmLines",
         "stewardActConfirmValueText",
         "stewardActLabel",
+        "stewardActSettingRows",
         "stewardContextBudget",
         "stewardDigestHead",
         "stewardKnownWorkspaceRows",
@@ -33536,6 +33545,7 @@
         "stewardLastAssistantContent",
         "stewardLastAssistantFinalSegment",
         "stewardMoney",
+        "stewardNameAnswers",
         "stewardPlainStates",
         "stewardPlainToolNames",
         "stewardRecoveryEvents",
@@ -34001,6 +34011,13 @@
         },
         {
           "provider": "13m-steward-runner-base.js",
+          "symbol": "STEWARD_TOOL_LABELS_EN",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13m-steward-runner-base.js",
           "symbol": "STEWARD_TURN_DAY_MS",
           "kinds": [
             "read"
@@ -34029,7 +34046,7 @@
         },
         {
           "provider": "13o-steward-runner-prompt.js",
-          "symbol": "stewardActConfirmLines",
+          "symbol": "stewardActAsk",
           "kinds": [
             "call"
           ]

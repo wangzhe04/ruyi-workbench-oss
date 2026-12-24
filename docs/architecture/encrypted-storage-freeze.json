@@ -886,16 +886,7 @@
       "keyPurpose": null,
       "migrationBatch": "not-migrated",
       "plaintextMetadata": [],
-      "reason": "ownership sidecar recording only ids and hashes of the connectors this workbench wrote",
-      "adapter": "pending"
-    },
-    {
-      "id": "claude-component-entry",
-      "encryption": "excluded",
-      "keyPurpose": null,
-      "migrationBatch": "not-migrated",
-      "plaintextMetadata": [],
-      "reason": "generated entry of the desktop component, kept only while it is written into ~/.claude.json",
+      "reason": "ownership sidecar recording only digests of the connector entries this workbench wrote, no values",
       "adapter": "pending"
     },
     {
@@ -1013,6 +1004,15 @@
       "migrationBatch": "not-migrated",
       "plaintextMetadata": [],
       "reason": "regenerable launcher input",
+      "adapter": "pending"
+    },
+    {
+      "id": "claude-component-entry",
+      "encryption": "excluded",
+      "keyPurpose": null,
+      "migrationBatch": "not-migrated",
+      "plaintextMetadata": [],
+      "reason": "copy of the entry that is being written into the external CLI config, where it stands in plain text as well; deleted as soon as the CLI has it",
       "adapter": "pending"
     },
     {

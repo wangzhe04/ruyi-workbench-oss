@@ -1534,9 +1534,10 @@ async function buildUsageSummary(range) {
   let budget = null;
   const ub = config.usageBudget;
   if (ub && typeof ub === 'object' && Number(ub.monthly) > 0 && typeof ub.currency === 'string' && ub.currency) {
-    let spent = 0;
-    await forEachUsageRow(usageRangeLowerMs('month', now), r => { const c = Number(r.cost); if (r.costTrusted !== false && r.currency === ub.currency && Number.isFinite(c)) spent += c; });
-    budget = { monthly: Number(ub.monthly), currency: ub.currency, spentThisMonth: round6(spent) };
+    const spent = Object.assign(Object.create(null), { [ub.currency]: 0 });   // 按币种各记各的:预算只算自己的币种,别的不换算、单列出来
+    await forEachUsageRow(usageRangeLowerMs('month', now), r => { const c = Number(r.cost); if (r.costTrusted !== false && Number.isFinite(c) && c && typeof r.currency === 'string' && r.currency) spent[r.currency] = (spent[r.currency] || 0) + c; });
+    const { [ub.currency]: own, ...uncounted } = roundB(spent);
+    budget = { monthly: Number(ub.monthly), currency: ub.currency, spentThisMonth: own, uncounted };
   }
   return {
     ok: true, range, totals,

@@ -88,6 +88,26 @@ const RESUME_TO_SELECT = Object.freeze({ true: 'on', false: 'off' });
 const SELECT_TO_RESUME = Object.freeze({ on: true, off: false });
 
 // 这三条上限归管家的仲裁执行（13n）：管家关着时一条也不管用，不让人以为设了就拦得住。
+const SCHEDULE_REFUSED = {
+  playbook_changed: 'settings.steward.schedule.form.templateChanged', playbook_inputs_invalid: 'settings.steward.schedule.form.inputsInvalid',
+  playbook_checks_required: 'settings.steward.schedule.form.checksRequired', invalid_timezone: 'settings.steward.schedule.form.zoneInvalid',
+  invalid_cron: 'settings.steward.schedule.form.cronInvalid', already_past: 'settings.steward.schedule.form.past',
+};
+function scheduleRefusal(code, t) {
+  const known = Object.keys(SCHEDULE_REFUSED).find(name => String(code).includes(name));
+  return known ? t(SCHEDULE_REFUSED[known]) : '';
+}
+// 表单里第一处没填的（按屏上的次序）；给的是文案键，都填了是空串。写错的由服务端说，见上面那张表。
+function scheduleFormGap({ title, schedule, payload, target }) {
+  if (!title) return 'settings.steward.schedule.form.needs.title';
+  if (schedule.kind === 'once' && !/^\d{4}-\d\d-\d\d$/.test(schedule.date)) return 'settings.steward.schedule.form.needs.date';
+  if (schedule.kind === 'weekly' && !schedule.days.length) return 'settings.steward.schedule.form.needs.days';
+  if (schedule.kind === 'monthly' && !(Number.isInteger(schedule.dayOfMonth) && schedule.dayOfMonth >= 1 && schedule.dayOfMonth <= 31)) return 'settings.steward.schedule.form.needs.dayOfMonth';
+  if (schedule.kind !== 'cron' && !schedule.at) return 'settings.steward.schedule.form.needs.at';
+  if (payload.kind === 'playbook' && !payload.playbookId) return 'settings.steward.schedule.form.needs.playbook';
+  if (payload.kind !== 'playbook' && !payload.text) return 'settings.steward.schedule.form.needs.text';
+  return target?.mode === 'existing-session' && !target.sessionId ? 'settings.steward.schedule.form.needs.thread' : '';
+}
 function limitsNeedSteward(fields, enabled) {
   for (const node of fields) {
     if (!node) continue;
@@ -1208,7 +1228,7 @@ export function createStewardSettingsDomain({
       const days = box ? [...box.querySelectorAll('input[data-dow]')].filter(node => node.checked).map(node => Number(node.dataset.dow)) : [];
       return { kind, at, days };
     }
-    if (kind === 'monthly') return { kind, at, dayOfMonth: Number((byId('cfgStewardScheduleDom') || {}).value || 1) };
+    if (kind === 'monthly') return { kind, at, dayOfMonth: Number((byId('cfgStewardScheduleDom') || {}).value) };
     return { kind, at };
   }
   // 走查 W1-14：「建这一条」没有在途锁，网慢时双击就 POST 两次建出两条任务。在途标志 + 禁用按钮，finally 恢复。
@@ -1225,6 +1245,7 @@ export function createStewardSettingsDomain({
     const epoch = scheduleEditingEpoch;
     scheduleFormError('');
     const body = scheduleFormBody();
+    if (scheduleFormIncomplete(body)) return false;
     if (body.payload.kind === 'playbook' && schedulePreviewBody !== JSON.stringify(body)) {
       await previewSchedule();
       return false;
@@ -1274,18 +1295,17 @@ export function createStewardSettingsDomain({
     }
     return body;
   }
-  function scheduleErrorReason(response) {
-    const code = apiErrorInfo(response?.error || response).code;
-    if (/playbook_changed/.test(code)) return t('settings.steward.schedule.form.templateChanged');
-    if (/playbook_inputs_invalid/.test(code)) return t('settings.steward.schedule.form.inputsInvalid');
-    if (/playbook_checks_required/.test(code)) return t('settings.steward.schedule.form.checksRequired');
-    if (/invalid_timezone/.test(code)) return t('settings.steward.schedule.form.zoneInvalid');
-    return stewardPlainReason(stewardErrorText(response?.error || response), t);
+  const scheduleErrorReason = response => scheduleRefusal(apiErrorInfo(response?.error || response).code, t) || apiErrorSentence(apiErrorInfo(response?.error || response), t) || stewardPlainReason(stewardErrorText(response?.error || response), t);
+  function scheduleFormIncomplete(body) {
+    const gap = scheduleFormGap(body);
+    if (gap) scheduleFormError(t('settings.steward.schedule.form.failed', { reason: t(gap) }));
+    return Boolean(gap);
   }
   async function previewSchedule() {
     const epoch = scheduleEditingEpoch;
     const body = scheduleFormBody(), list = byId('cfgStewardSchedulePreview');
     if (list) clear(list);
+    if (scheduleFormIncomplete(body)) return false;
     let response;
     try { response = await api(`${SCHEDULE_TASKS_PATH}/preview`, { method: 'POST', body: JSON.stringify(body) }); }
     catch (error) { response = { error }; }
@@ -1317,7 +1337,7 @@ export function createStewardSettingsDomain({
       if (scheduleEditingId) scheduleFormUsed = true;
       else if (scheduleFormUsed) { form.reset(); scheduleFormUsed = false; }
       const date = byId('cfgStewardScheduleDate');
-      if (date && !date.value) date.value = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+      if (date && !date.value) date.value = localStamp(new Date(Date.now() + 86400000).toISOString()).slice(0, 10);   // 本机的明天，不是 UTC 的
       syncScheduleForm();
       if (!scheduleEditingId) {
         void fillScheduleSessions();

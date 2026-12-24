@@ -248,13 +248,13 @@ function noteInto(list, cls, text) {
   if (list) list.replaceChildren(...(text ? [el('div', cls, text)] : []));
 }
 
-function createArtifactsView({ renderFilePreviewInto, runTool }, { list: listOf, preview: previewOf, thread }) {
+function createArtifactsView({ renderFilePreviewInto, renewFilePreview, runTool }, { list: listOf, preview: previewOf, thread }) {
   let seq = 0, painted = { id: '', content: '' };
-  async function refresh() {
-    if (thread.id() && thread.reload) {
-      try { await thread.reload(); } catch { /* 拉取失败静默沿用旧数据，不清空已有产物。 */ }
-    }
-    await paint();
+  async function refresh() { await reload(); await paint(); }
+  async function renew() { await reload(); if (!await follow()) await renewFilePreview(previewOf()); }
+  async function reload() {
+    if (!thread.id() || !thread.reload) return;
+    try { await thread.reload(); } catch { /* 拉取失败静默沿用旧数据，不清空已有产物。 */ }
   }
   const paint = () => draw(false);
   const follow = () => draw(true);
@@ -267,16 +267,18 @@ function createArtifactsView({ renderFilePreviewInto, runTool }, { list: listOf,
     const content = JSON.stringify([getLocale(), groups]), same = painted.id === sessionId;
     if (quiet && same && content === painted.content) return;
     if (!quiet || !same) emptyPreview(previewOf());
+    else void renewFilePreview(previewOf());   // 名单变了（又写过一次）：开着的预览也重读一次
     painted = { id: sessionId, content };
     list.textContent = '';
     if (!groups.some(group => group.items.length)) {
       list.appendChild(el('div', 'artifacts-empty', t('tool.artifacts.empty')));
-      return;
+      return true;
     }
     for (const group of groups) {
       list.appendChild(el('div', 'artifacts-turn-head', t('tool.artifacts.turn', { turn: group.turnSeq })));
       for (const artifact of group.items) list.appendChild(artifactRow(artifact, sessionId));
     }
+    return true;
   }
   function artifactRow(artifact, sessionId) {
     const row = el('div', 'artifact-row');
@@ -300,12 +302,12 @@ function createArtifactsView({ renderFilePreviewInto, runTool }, { list: listOf,
     noteInto(listOf(), 'artifacts-empty', text);
     emptyPreview(previewOf());
   }
-  return Object.freeze({ refresh, paint, follow, clear });
+  return Object.freeze({ refresh, renew, paint, follow, clear });
 }
 
 function createChangesView(services, { list: listOf, preview: previewOf, thread }) {
   const { apiErrText, rollbackTurn, buildModal, runTool, diffs } = services;
-  let seq = 0, painted = { id: '', content: '' };
+  let seq = 0, painted = { id: '', content: '' }, compared = null;   // compared：就地画着的那一处对比
   // 这一屏还是不是这条线程的：按下撤销、恢复的那一刻都要再问一次。确认框里那一下除外：框上写着是哪个文件，它归打开它的那条线程。
   const still = sessionId => thread.id() === sessionId;
   const say = text => { painted = { id: '', content: '' }; noteInto(listOf(), 'changes-empty', text); };
@@ -333,12 +335,21 @@ function createChangesView(services, { list: listOf, preview: previewOf, thread 
     if (mine === seq && still(sessionId)) render(entries, sessionId, quiet);
   }
 
+  // 开着的对比说的是那一次改动。同一个文件后来又改过：在上面说一声，不当成现在的样子。
+  function changedSince(entries) {
+    const box = previewOf(), later = compared && (entries || []).some(entry => entry && String(entry.path) === String(compared.path)
+      && (Number(entry.turnSeq) - Number(compared.turnSeq) || Number(entry.entrySeq) - Number(compared.entrySeq)) > 0);
+    if (!later || !box || box.classList.contains('hidden') || !box.querySelector('.cdiff-head') || box.querySelector('.cdiff-since')) return;
+    box.querySelector('.cdiff-head').after(el('div', 'cdiff-note cdiff-since muted', t('changes.changedSince')));
+  }
+
   function render(entries, sessionId = thread.id(), quiet = false) {
     const list = listOf();
     if (!list) return;
     const content = JSON.stringify([getLocale(), entries]), same = painted.id === sessionId;
     if (quiet && same && content === painted.content) return;
     if (!quiet || !same) emptyPreview(previewOf());
+    else changedSince(entries);
     painted = { id: sessionId, content };
     list.textContent = '';
     const valid = (entries || []).filter(entry => entry && entry.path);
@@ -405,7 +416,7 @@ function createChangesView(services, { list: listOf, preview: previewOf, thread 
       if (!entry.skipped) {
         if (isTextishPath(pathValue)) {
           const view = el('button', 'link-mini change-view', t('changes.viewDiff'));
-          view.onclick = () => diffs.open(entry, sessionId, previewOf(), still);
+          view.onclick = () => { compared = entry; diffs.open(entry, sessionId, previewOf(), still); };
           const nativeDiff = el('button', 'link-mini change-native-diff', t('changes.openExternalDiff'));
           nativeDiff.onclick = () => diffs.openExternal(entry, nativeDiff, sessionId);
           meta.append(view, nativeDiff);
@@ -693,6 +704,7 @@ function createDiffs({ apiErrText, runTool, onRestored }) {
 export function createArtifactChangesDomain({
   apiErrText = fallbackApiErrText,
   renderFilePreviewInto = async () => {},
+  renewFilePreview = async () => {},
   runTool = async () => {},
   rollbackTurn = async () => {},
   buildModal = () => ({ close() {} }),
@@ -700,7 +712,7 @@ export function createArtifactChangesDomain({
   const changeViews = new Set();
   // 恢复过一处之后，凡是摆着这条线程的「改动」都重取。
   const diffs = createDiffs({ apiErrText, runTool, onRestored: sessionId => { for (const view of changeViews) if (view.shows(sessionId)) view.load(); } });
-  const services = { apiErrText, renderFilePreviewInto, runTool, rollbackTurn, buildModal, diffs };
+  const services = { apiErrText, renderFilePreviewInto, renewFilePreview, runTool, rollbackTurn, buildModal, diffs };
   const artifactsView = place => createArtifactsView(services, place);
   const changesView = place => { const view = createChangesView(services, place); changeViews.add(view); return view; };
 
@@ -730,11 +742,11 @@ export function createArtifactChangesDomain({
 
   return Object.freeze({
     bindArtifactChanges,
-    loadChanges: changes.load,
+    loadChanges: quiet => (quiet ? changes.follow() : changes.load()),   // quiet：一轮结束时的重读，开着的预览不动
     renderChanges: changes.render,
     openChangeDiff: diffs.open,
     refreshLocalizedArtifactChanges,
-    renderArtifactsGallery: gallery.refresh,
+    renderArtifactsGallery: quiet => (quiet ? gallery.renew() : gallery.refresh()),
     artifactsView,
     changesView,
   });

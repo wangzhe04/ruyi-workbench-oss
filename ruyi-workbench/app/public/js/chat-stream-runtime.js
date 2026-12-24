@@ -95,6 +95,16 @@ function unsentWords({ t, toast, words, threadId, title, message, files, key, he
   };
 }
 
+// 还排着队、被重新画出来的一句插话（刷新、窗口回来、第二扇窗）带着什么：撤回时要还给人的字和附件。
+// own = 这一页自己插进去的那份，附件记录是整的。服务端的名单里附件只有编号和名字：凭这两样当普通消息发出去，文件会悄悄少掉，所以不还，撤回时说一声（lost）。
+function waitingAgain({ text, files = [] }, own, t) {
+  if (own) return { text, typed: own.typed, files: own.files, lost: [] };
+  // 只有附件、没打字的那种，正文是代写的一行文件名，不算他打的字。盖过的图片在那一行里写作 protected.png。
+  const line = image => t('chat.attachmentOnly', { names: files.map(file => String(file.name).replace(image, 'protected.png')).join(', ') }).slice(0, 2000);
+  const written = files.length > 0 && [/$^/, /^.*\.(png|jpe?g|gif|webp|bmp)$/i].some(image => text === line(image));
+  return { text, typed: written ? '' : text, files: [], lost: files };
+}
+
 export function createChatStreamRuntime(deps = {}) {
   const {
     $,
@@ -1027,7 +1037,7 @@ export function createChatStreamRuntime(deps = {}) {
   // v1.9.0: 插话队列可视化——在客户端维护一份「已发送但尚未被模型消费」的待注入列表。
   // 每次 steerPrompt 排队成功后 push;收到 steered 事件时 splice 已注入项;回合结束清空。
   // composerHint 从纯文本升级为卡片列表,每条显示截断文本 + ×撤回按钮 + 清空队列。
-  const steerPendingList = []; // [{text, ts}]
+  const steerPendingList = [], ownQueued = []; // [{text, ts}]；ownQueued：这一页自己插进去的，最近 50 句（waitingAgain）
 
   function renderSteerQueue() {
     const h = $('composerHint');
@@ -1104,7 +1114,7 @@ export function createChatStreamRuntime(deps = {}) {
         const r = await api('/api/steer', { method: 'DELETE', body: JSON.stringify({ sessionId, text, attachmentKey }) });
         if (r && r.ok) {
           dropWithdrawn(sessionId, pending, sameSelection());
-          if (pending?.files) words.offer(sessionId, pending.typed, pending.files);   // 话还给他：只还进空着的框
+          if (pending?.files && words.offer(sessionId, pending.typed, pending.files) && pending.lost?.length) toast(t('toast.steerFilesNotBack', { names: pending.lost.map(file => file.name).join(', ') }), '');   // 话还给他：只还进空着的框
         } else if (sameSelection()) {
           toast(t('toast.steerFail', { p1: r?.error ? apiErrText(r.error) : t('common.unknownError') }), 'err');
         }
@@ -1141,8 +1151,8 @@ export function createChatStreamRuntime(deps = {}) {
       }).slice(0, 2000);
       const r = await sayToThread({ sessionId, message: text, mode, begun, attachments: sentAttachments, whenIdle: 'tell' });
       // 排着队、还没被取用的，记在它那一回合上：人去看别的线程再回来，重放的事件里没有它（mountActiveTurn）。
-      const queued = r.queued ? { text, typed: rawText, files: sentAttachments, attachmentKey: steerAttachmentKey(sentAttachments), ts: Date.now(), injected: false } : null;
-      if (queued) activeTurns.get(sessionId)?.queued?.push(queued);
+      const queued = r.queued ? { sessionId, text, typed: rawText, files: sentAttachments, attachmentKey: steerAttachmentKey(sentAttachments), ts: Date.now(), injected: false } : null;
+      if (queued) { activeTurns.get(sessionId)?.queued?.push(queued); ownQueued.push(queued); if (ownQueued.length > 50) ownQueued.shift(); }
       // 旧现场的回包（包括 A→B→A）不画、不重发；但话到了就是到了，那条线程的草稿里不能还留着它。
       if (!sameSelection()) { if (r.channel !== 'turn') took(); return; }
       // 124 真机 bug（用户 2026-09-15：「回合结束后新发送东西，却显示插话且插话失败」）：
@@ -1196,10 +1206,10 @@ export function createChatStreamRuntime(deps = {}) {
   // 跟着看的回合（thread-follow.js）：已经插进去、引擎还没读到的话。它们不在线程里，也不在事件里，由服务端报上来。
   function showWaiting(said) {
     for (const { text, files = [] } of said) {
-      const attachmentKey = steerAttachmentKey(files);
+      const attachmentKey = steerAttachmentKey(files), own = ownQueued.find(item => item.sessionId === state.currentSession?.id && sameSteer(item, text, attachmentKey));
       steeredSeen.push({ text, attachmentKey, ts: Date.now() });
       renderSteeredMessage(text, false, files, true);   // 每一条都是一句，同样的话说了两遍就是两句
-      steerPendingList.push({ text, attachmentKey, ts: Date.now(), injected: false });
+      steerPendingList.push({ ...waitingAgain({ text, files }, own, t), attachmentKey, ts: Date.now(), injected: false });
     }
     renderSteerQueue();
   }
@@ -1733,7 +1743,7 @@ export function createChatStreamRuntime(deps = {}) {
           maybeScrollToBottom();
         } else if (evt.aborted) appendStoppedNote(main, live);
         // v2.7.2: 每轮对话结束自动刷新工具面板(已打开页签;files/artifacts/changes/audit/usage/agent-runs)。
-        refreshToolPane();
+        refreshToolPane(true);
         break;
       case 'usage':
         if (live) live.pendingUsage = evt; else main.appendChild(usageLine(evt));

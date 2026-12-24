@@ -268,7 +268,7 @@ ok(menuSrc.includes("openHelpDoc({ docId: 'user-guide', anchor: t(helpAnchorKeyF
 
 const tplStart = providerSrc.indexOf('function showMcpTemplateModal(');
 const tplBlock = tplStart >= 0 ? providerSrc.slice(tplStart, providerSrc.indexOf('\n}\n', tplStart)) : '';
-ok(!!tplBlock && tplBlock.includes("t('mcp.apply.apply')") && tplBlock.includes("api('/api/mcp/import-config/apply'"),
+ok(!!tplBlock && tplBlock.includes("t('mcp.apply.apply')") && tplBlock.includes('importMcpServer(server)') && /const importMcpServer = [^\n]*api\('\/api\/mcp\/import-config\/apply'/.test(providerSrc),
   '④ MCP 模板卡的主动作是「一键应用到配置」,走 import-config/apply 写入路径');
 ok(tplBlock.includes("t('mcp.apply.willAdd'") && tplBlock.includes("t('mcp.apply.willOverwrite'") && tplBlock.includes('syncSummary()'),
   '④ 写入前原位展示变更摘要(新增 / 覆盖了哪个连接器),跟着 id 实时更新');

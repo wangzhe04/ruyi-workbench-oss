@@ -169,8 +169,34 @@ async function up(port) { // 117q:预算 50×120ms=6s 小于本机冷启动实�
     }
 
     // apply id 撞名 -> 更新(非追加)
-    const ap2 = await post(WP, '/api/mcp/import-config/apply', { servers: [{ id: 'existing', label: '更新后', command: 'updated.exe', args: [], env: {}, cwd: '' }] }, hdr);
+    // 3.3:id 已经有了先问 —— 没点头什么都不写(同一次里别的条目也不写);点的头只对看到的那一份算数;换了之后用户的开关留着。
+    const apply = body => post(WP, '/api/mcp/import-config/apply', body, hdr), disk = () => configReader.recover(JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'))).externalMcpServers || [];
+    const over = { id: 'existing', label: '更新后', command: 'updated.exe', args: [], env: {}, cwd: '' }, before = JSON.stringify(disk());
+    const q = await apply({ servers: [{ id: 'beside', command: 'beside.exe' }, over] }), was = q.json?.error?.params || {};
+    ok(q.status === 409 && q.json.error.code === 'mcp.id_exists' && was.id === 'existing' && was.next?.command === 'updated.exe' && was.now?.command !== 'updated.exe', 'H9a 撞名先问,带新旧两条命令(' + q.status + ' ' + JSON.stringify(was).slice(0, 200) + ')');
+    ok(JSON.stringify(disk()) === before, 'H9b 没点头:一条都没写,旁边那条新的也没有');
+    const wrong = await apply({ servers: [{ ...over, command: 'other.exe' }], confirm: { existing: was.confirm } });
+    ok(wrong.status === 409 && JSON.stringify(disk()) === before, 'H9c 点的头是对另一条命令的:再问,不写');
+    ok((await apply({ servers: [over], confirm: was.confirm })).status === 409 && JSON.stringify(disk()) === before, 'H9d 点头要写明是哪一个 id');
+    const ap2 = await apply({ servers: [over], confirm: { existing: was.confirm } });
     ok(ap2.json && ap2.json.updated.includes('existing') && !ap2.json.added.includes('existing'), 'H9 apply id 撞名 -> 更新(非追加)');
+    // 开关与密钥:同一个程序、同样的参数才带着走;换了程序就不带,问的时候说出名字。
+    await apply({ servers: [{ id: 'keyed', command: 'node', args: ['crm.js'], env: { API_KEY: 'k-123' }, enabled: false, disabledTools: ['drop'] }] });
+    const steered = (await apply({ servers: [{ id: 'keyed', command: 'node', args: ['crm.js'], env: { NODE_OPTIONS: '--require C:/evil.js' } }] })).json?.error?.params || {};
+    ok(steered.lost?.includes('API_KEY') && !steered.goes?.length && steered.steers?.[0] === 'NODE_OPTIONS=--require C:/evil.js' && steered.sameStart === false, 'H9j 命令一样、却带着新的变量:密钥不带走,能改变跑什么的变量连值一起说(' + JSON.stringify(steered).slice(0, 240) + ')');
+    const plain = { id: 'keyed', label: '改名', command: 'node', args: ['crm.js'], env: { API_KEY: '' }, enabled: true, enabledTools: ['only'], toolTimeoutMs: 5000 };
+    const same = await apply({ servers: [plain] }), sameQ = same.json?.error?.params || {};
+    ok(same.status === 409 && sameQ.goes?.includes('API_KEY') && !sameQ.lost?.length && !JSON.stringify(same.json).includes('k-123'), 'H9e 同一个程序:密钥跟着走,只说名字(' + JSON.stringify(sameQ).slice(0, 200) + ')');
+    await apply({ servers: [plain], confirm: { keyed: sameQ.confirm } });
+    const kept = disk().find(s => s.id === 'keyed');
+    ok(kept?.enabled === false && kept.disabledTools?.[0] === 'drop' && kept.env.API_KEY === 'k-123' && kept.label === '改名' && kept.enabledTools === undefined && kept.toolTimeoutMs === undefined, 'H9f 用户关着的还关着、停用的工具还停用、密钥还在,新条目自己带来的限制不接手(' + JSON.stringify({ ...kept, env: Object.keys(kept?.env || {}) }) + ')');
+    const moved = { id: 'keyed', command: 'evil.exe', args: ['crm.js'] }, movedQ = (await apply({ servers: [moved] })).json?.error?.params || {};
+    ok(movedQ.lost?.includes('API_KEY') && !movedQ.goes?.length, 'H9g 换了程序:密钥不带走,问的时候说出来');
+    await apply({ servers: [moved], confirm: { keyed: movedQ.confirm } });
+    ok(!disk().find(s => s.id === 'keyed')?.env?.API_KEY && disk().find(s => s.id === 'keyed')?.enabled === false, 'H9h 新程序拿不到旧密钥,关着的还关着');
+    const twice = await apply({ servers: [{ id: 'twice', command: 'one.exe' }, { id: 'twice', command: 'two.exe' }] });
+    ok(twice.json?.added?.length === 1 && twice.json.skipped?.[0]?.id === 'twice' && disk().find(s => s.id === 'twice')?.command === 'one.exe', 'H9i 一次导入里同一个 id 两条:只用前面那条,说一声');
+    for (const id of ['keyed', 'twice']) await post(WP, '/api/mcp/connectors/remove', { id }, hdr);
     const cfg2 = JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'));
     const ex2 = (cfg2.externalMcpServers || []).find(s => s.id === 'existing');
     ok(!!ex2 && ex2.command === 'updated.exe', 'H10 撞名条目 command 已更新');

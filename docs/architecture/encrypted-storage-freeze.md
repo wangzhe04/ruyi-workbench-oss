@@ -87,8 +87,7 @@ Explicit opt-in large text may use workData:3 / chunks-v1 around authenticated v
 | claude-settings | excluded | — | not-migrated | pending | — (nothing readable) | externally owned merge target: the workbench may not rewrite it into a sealed format |
 | kimi-mcp | excluded | — | not-migrated | pending | — (nothing readable) | externally owned merge target |
 | claude-settings-sidecar | excluded | — | not-migrated | pending | — (nothing readable) | ownership sidecar recording only the values this workbench wrote |
-| claude-mcp-sidecar | excluded | — | not-migrated | pending | — (nothing readable) | ownership sidecar recording only ids and hashes of the connectors this workbench wrote |
-| claude-component-entry | excluded | — | not-migrated | pending | — (nothing readable) | generated entry of the desktop component, kept only while it is written into ~/.claude.json |
+| claude-mcp-sidecar | excluded | — | not-migrated | pending | — (nothing readable) | ownership sidecar recording only digests of the connector entries this workbench wrote, no values |
 | kimi-mcp-sidecar | excluded | — | not-migrated | pending | — (nothing readable) | ownership sidecar recording only the managed ids this workbench wrote |
 | project-agents | excluded | — | not-migrated | pending | — (nothing readable) | workspace-owned interoperable declaration; encrypting it would break the user-readable/VCS-shared contract |
 | project-workflows | excluded | — | not-migrated | pending | — (nothing readable) | workspace-owned interoperable declaration |
@@ -102,6 +101,7 @@ Explicit opt-in large text may use workData:3 / chunks-v1 around authenticated v
 | runtime-handshake | excluded | — | not-migrated | pending | — (nothing readable) | ephemeral boot handshake |
 | last-start-error | excluded | — | not-migrated | pending | — (nothing readable) | one-shot boot notice with no user content |
 | generated-mcp | excluded | — | not-migrated | pending | — (nothing readable) | regenerable launcher input |
+| claude-component-entry | excluded | — | not-migrated | pending | — (nothing readable) | copy of the entry that is being written into the external CLI config, where it stands in plain text as well; deleted as soon as the CLI has it |
 | mcp-host-v1 | excluded | — | not-migrated | pending | — (nothing readable) | regenerable non-secret runtime locator |
 | usage-ledger | excluded | — | not-migrated | pending | — (nothing readable) | numeric monthly counters only |
 | storage-trend | excluded | — | not-migrated | pending | — (nothing readable) | numeric trend samples only |

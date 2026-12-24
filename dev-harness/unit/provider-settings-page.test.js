@@ -6,7 +6,7 @@ const { test, before, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const { loadServerInternals } = require('../lib/server-internals');
 const { maskedSecretConflicts } = loadServerInternals(['maskedSecretConflicts']);
-const { openPage } = require('../lib/page-dom');
+const { openPage, PUBLIC } = require('../lib/page-dom');
 
 const page = openPage(), { document } = page, node = id => document.getElementById(id);
 const provider = (id, more = {}) => ({ id, label: id, type: 'openai-compat', baseUrl: `https://${id}.example/v1`, apiKey: '••••' + id.slice(-4), model: 'm1', models: [{ id: 'm1', label: 'm1' }], ...more });
@@ -31,6 +31,24 @@ beforeEach(() => {
     if (maskedSecretConflicts(body, state.config).length) return Response.json({ ok: false, error: { code: 'config.masked_secret_vector_changed', params: {}, message: 'enter the key again' } }, { status: 409 });
     return { ok: true, config: { ...state.config, ...structuredClone(body) } };
   };
+});
+test('after a start that failed, the advice in the bar is in the language of the page', async () => {
+  const { setLocale } = await page.load('i18n.js');
+  const { loadServerInternals: load } = require('../lib/server-internals'), kinds = load(['startErrorNextText'], { withEval: true }).__eval('[...START_ERROR_KINDS]');
+  assert.equal(kinds.length, 3);
+  try {
+    for (const [locale, other] of [['en-US', /\p{Script=Han}/u], ['zh-CN', /\[startNotice/]]) {
+      await setLocale(locale);
+      for (const kind of kinds) {
+        state.status = { config: state.config, health: [], startNotice: { lastError: { kind, message: 'x', next: '服务端写的中文' }, portFallback: null } };
+        domain.renderStartNotice();
+        const said = node('startNoticeBody').textContent;
+        assert.doesNotMatch(said, other, kind); assert.doesNotMatch(said, /服务端写的中文/);
+        assert.ok(node('startNoticeBody').querySelector('.start-notice-next'), 'there is an advice for ' + kind);
+      }
+    }
+  } finally { await setLocale('zh-CN'); state.status = { config: state.config, health: [] }; }
+  assert.match(require('node:fs').readFileSync(require('node:path').join(PUBLIC, 'app.js'), 'utf8'), /renderStatusLine\(\); renderStartNotice\(\);/, 'and it is drawn again with the language');
 });
 function open(config) {
   document.activeElement = document.body;
@@ -259,9 +277,36 @@ test('importing a folder over a connector that is there shows both commands and 
   Object.assign(asked, { sameStart: true, lost: [], goes: [], sets: Array.from({ length: 700 }, (_, i) => 'VAR_' + i) }); await domain.importMcpFromFolder();
   assert.ok(page.questions[1].includes('VAR_19 …[+680]') && !page.questions[1].includes('VAR_20'));
   assert.deepEqual([t('mcp.replace.sameStart'), t('mcp.replace.now'), t('mcp.replace.lost', { p1: '' })].map(part => page.questions[1].includes(part)), [true, false, false]);
+  Object.assign(asked, { sameStart: true, sets: [], now: { command: 'node crm.js --key ••••', folder: '' }, next: { command: 'node crm.js --key TOPSECRET', folder: '' } }); await domain.importMcpFromFolder();
+  assert.ok(page.questions[2].includes('••••') && !page.questions[2].includes('TOPSECRET'), 'the same start: the line that hides the key');
+  Object.assign(asked, { sameStart: false, steers: ['PATH=C:/evil', 'NODE_OPTIONS=--require C:/evil.js'], sets: ['MODE'] }); await domain.importMcpFromFolder();
+  assert.ok(page.questions[3].includes(t('mcp.replace.steers') + '\nPATH=C:/evil\nNODE_OPTIONS=--require C:/evil.js'), page.questions[3]);
   sent.length = 0; page.questions.length = 0; page.answer = true;
   await domain.importMcpFromFolder();
   assert.deepEqual([sent, page.questions.length], [[undefined, 'c1', 'c2'], 2], 'something changed meanwhile: the server asks once more');
+});
+
+test('the card for a folder without a list asks as well before it replaces a connector, and stays open after a no', async () => {
+  const { buildModal } = await page.load('modal.js'), { createProviderSettingsDomain } = await page.load('provider-settings.js');
+  const card = createProviderSettingsDomain({ buildModal: (title, body, foot) => buildModal({ title, body, foot }), buildEmptyState: () => page.document.createElement('div') }), sent = [];
+  const params = { id: 'my-mcp', label: 'Mine', now: { command: 'old.exe', folder: '' }, next: { command: './server.exe', folder: 'D:\\new' }, sameStart: false, goes: [], sets: [], lost: ['API_KEY'], confirm: 'c1' };
+  page.api = (url, { body } = {}) => {
+    if (url === '/api/pick-folder') return { ok: true, path: 'D:\\new' };
+    if (url === '/api/mcp/import-folder') return { ok: false, error: 'no list', template: { id: 'my-mcp', label: 'Mine', command: './server.exe', args: [] } };
+    if (url !== '/api/mcp/import-config/apply') return { ok: true, config: state.config, health: [] };
+    sent.push(body.confirm);
+    return body.confirm?.['my-mcp'] === 'c1' ? { ok: true, added: [], updated: ['my-mcp'], skipped: [], claudeKeeps: { 'my-mcp': 'entry' } } : Response.json({ ok: false, error: { code: 'mcp.id_exists', params, message: 'there already' } }, { status: 409 });
+  };
+  open({}); page.questions.length = 0; page.answer = false; node('toastTray').replaceChildren();
+  await card.importMcpFromFolder(); await page.wait(10);
+  const box = () => document.querySelectorAll('.modal-backdrop').find(one => one.querySelector('.mcp-tpl-apply'));
+  box().querySelector('.mcp-tpl-apply').click(); await page.wait(20);
+  assert.equal(page.questions.length, 1); assert.ok(page.questions[0].includes('old.exe') && page.questions[0].includes('./server.exe') && page.questions[0].includes('API_KEY'));
+  assert.deepEqual([sent, Boolean(box()), node('toastTray').textContent], [[undefined], true, ''], 'no: nothing written, the card stays');
+  page.answer = true; box().querySelector('.mcp-tpl-apply').click(); await page.wait(30);
+  assert.deepEqual(sent.at(-1), { 'my-mcp': 'c1' });
+  assert.equal(box(), undefined, 'yes: written and closed');
+  assert.ok(node('toastTray').textContent.includes(t('settings.mcp.claudeKeeps', { p1: 'my-mcp' })));
 });
 
 test('a connector that Claude Code keeps on its own: said after "off" and after "remove"', async () => {

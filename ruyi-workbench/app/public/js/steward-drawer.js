@@ -510,7 +510,7 @@ export function createStewardDrawer({
   let missionRow = null;          // 其中本线程自己那一行
   let snapshot = null;            // GET /api/missions/:id 的 snapshot（验收项与控制面）
   const press = createPressGuard();   // 按得准：换了一条的那一小会儿按了不算
-  let askSignature = '';
+  let askSignature = '', askPainted = '';
   let pendingForThread = null;    // GET /api/interventions 里本线程最早的一条未决
   // 117g/117h 的三条迟绑定接线（与 117c 的 setPickTargetHandler 同一纪律：不让抽屉 import 那两个
   // 模块，也不动 steward-shell.js 里被静态锁逐字钉住的那一行构造调用）。
@@ -1188,11 +1188,11 @@ export function createStewardDrawer({
   function renderAsk() {
     const section = byId('stewardDrawerAsk');
     const list = clear(byId('stewardDrawerAskText'));
-    const options = clear(byId('stewardDrawerAskOptions'));
+    const options = byId('stewardDrawerAskOptions');
     if (!section || !list || !options) return;
     const ask = asksYouNow();
     section.hidden = !ask;
-    if (!ask) askSignature = '';
+    if (!ask) { askSignature = askPainted = ''; clear(options); }
     const meta = clear(byId('stewardDrawerAskMeta'));
     const answer = byId('stewardDrawerAskAnswer');
     const head = byId('stewardDrawerAskHead');
@@ -1230,19 +1230,20 @@ export function createStewardDrawer({
     const signature = [kind, String(pendingForThread && pendingForThread.id || ''), lines.join('\n'), Boolean(view && view.complete)].join('|');
     if (kind === 'permission' && signature !== askSignature) press.changed();
     askSignature = signature;
-    for (const reply of askOptionReplies()) {
+    // 按钮没变就不重摆：重摆一次，正按着的那一下和键盘焦点就落空了。
+    const replies = askOptionReplies(), key = JSON.stringify([sessionId, signature, replies, t('promptQueue.row.details')]);
+    if (key === askPainted) return;
+    askPainted = key; clear(options);
+    for (const reply of replies) {
       // 屏上没写全就不给「允许」：换成「看详情」，打开工作台那一个弹窗。
       if (reply.kind === 'permission' && reply.behavior === 'allow' && !(view && view.complete)) {
-        const details = el('button', 'steward-drawer-reply', t('promptQueue.row.details'));
-        details.type = 'button';
+        const details = Object.assign(el('button', 'steward-drawer-reply', t('promptQueue.row.details')), { type: 'button' });
         details.dataset.replyKind = 'details';
         const raw = request && { type: 'permission', sessionId, title: request.title, requestedAt: Date.parse(request.requestedAt) || 0, deadlineAt: Number(request.deadlineAt) || 0, payload: { ...request, requestId: reply.interventionId } };
         details.onclick = () => doc().dispatchEvent(new CustomEvent('ruyi:open-prompt', { detail: { id: reply.interventionId, raw } }));
-        options.appendChild(details);
-        continue;
+        options.appendChild(details); continue;
       }
-      const button = el('button', 'steward-drawer-reply', reply.label);
-      button.type = 'button';
+      const button = Object.assign(el('button', 'steward-drawer-reply', reply.label), { type: 'button' });
       button.dataset.replyKind = reply.kind;
       if (reply.kind === 'permission') press.watch(button, reply.interventionId);
       button.onclick = event => { if (reply.kind !== 'permission' || press.accepts(reply.interventionId, event)) runQuickReply(reply); };

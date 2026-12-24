@@ -10,10 +10,10 @@ for (const lang of ['zh-CN', 'en-US']) test('every notice about the place of the
   const kinds = [...block.matchAll(/'([a-z]+-[a-z]+)': `/g)].map(row => row[1]); assert.deepEqual(kinds, ['place-missing', 'move-cancelled', 'move-waits', 'move-unreadable']);
   for (const kind of kinds) {
     const lastError = start({ kind, path: 'E:\\daten' }), state = { status: { startNotice: { lastError } } };
-    const rows = vm.runInNewContext([constBlock(page, 'START_NOTICE_ERROR_KEYS'), constBlock(page, 'START_NOTICE_DATA'), constBlock(page, 'FORMER_BOTS_READ'), functionBlock(page, 'formerBotsEntry'), functionBlock(page, 'startNoticeEntries'), 'startNoticeEntries()'].join(';\n'), { state, t });
+    const rows = vm.runInNewContext([constBlock(page, 'START_NOTICE_ERROR_KEYS'), constBlock(page, 'START_NOTICE_DATA'), constBlock(page, 'START_NOTICE_NEXT'), constBlock(page, 'FORMER_BOTS_READ'), functionBlock(page, 'formerBotsEntry'), functionBlock(page, 'startNoticeEntries'), 'startNoticeEntries()'].join(';\n'), { state, t });
     assert.equal(rows.length, 1); assert.ok(rows[0].text.includes('E:\\daten'), rows[0].text); assert.equal(/[\u4e00-\u9fff]/.test(rows[0].text), lang === 'zh-CN', rows[0].text);
     if (/设置|Settings/.test(rows[0].text + lastError.message)) assert.match(rows[0].text + lastError.message, /设置 → 通用 → 权限与安全 → 备份与恢复|Settings → General → Permissions & safety → Backup and restore/);
   }
   // Something that this page does not know yet is still shown.
-  assert.equal(vm.runInNewContext([constBlock(page, 'START_NOTICE_ERROR_KEYS'), constBlock(page, 'START_NOTICE_DATA'), constBlock(page, 'FORMER_BOTS_READ'), functionBlock(page, 'formerBotsEntry'), functionBlock(page, 'startNoticeEntries'), 'startNoticeEntries()'].join(';\n'), { t, state: { status: { startNotice: { lastError: { kind: 'data-place', notice: 'new', message: 'words' } } } } })[0].text, 'words');
+  assert.equal(vm.runInNewContext([constBlock(page, 'START_NOTICE_ERROR_KEYS'), constBlock(page, 'START_NOTICE_DATA'), constBlock(page, 'START_NOTICE_NEXT'), constBlock(page, 'FORMER_BOTS_READ'), functionBlock(page, 'formerBotsEntry'), functionBlock(page, 'startNoticeEntries'), 'startNoticeEntries()'].join(';\n'), { t, state: { status: { startNotice: { lastError: { kind: 'data-place', notice: 'new', message: 'words' } } } } })[0].text, 'words');
 });

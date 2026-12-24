@@ -44,7 +44,7 @@ async function form(originalMode, selectedMode, { editing = true, kind = 'prompt
     clear() {}, scheduleFormError() {}, t: key => key, toggleScheduleForm() {}, loadSchedule: async () => {},
   });
   const source = constBlock(ui, 'SCHEDULE_TASKS_PATH') + '\n'
-    + ['scheduleFormPlan', 'scheduleFormBody', 'previewSchedule', 'submitScheduleOnce'].map(name => functionBlock(ui, name)).join('\n');
+    + ['scheduleFormPlan', 'scheduleFormBody', 'scheduleFormGap', 'scheduleFormIncomplete', 'previewSchedule', 'submitScheduleOnce'].map(name => functionBlock(ui, name)).join('\n');
   const api = vm.runInContext(source + '\n({scheduleFormBody, previewSchedule, submitScheduleOnce});', context, { timeout: 1000 });
   const serialized = api.scheduleFormBody(); context.body = serialized;
   const merge = () => vm.runInContext('(function(){' + constBlock(route, 'merged') + '\nreturn merged;})()', context, { timeout: 1000 });

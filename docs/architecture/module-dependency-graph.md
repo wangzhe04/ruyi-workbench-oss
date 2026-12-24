@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 196 | 5826 | 5629 | 1259 | 74 | 0 | 1 |
+| 196 | 5836 | 5630 | 1259 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -107,11 +107,11 @@
 | 89 | `04ka-motion-library.js` | unclassified | 1 | 6 | 5 |
 | 90 | `04kb-motion-module.js` | unclassified | 1 | 17 | 12 |
 | 91 | `04kc-media-modules.js` | unclassified | 0 | 5 | 4 |
-| 92 | `05-claude-engine.js` | engine | 88 | 156 | 27 |
+| 92 | `05-claude-engine.js` | engine | 89 | 156 | 27 |
 | 93 | `05b-kimi-bridge.js` | engine | 138 | 92 | 19 |
 | 94 | `05c-kimi-search-policy.js` | engine | 43 | 14 | 2 |
 | 95 | `05d-kimi-prompt-parts.js` | engine | 15 | 4 | 2 |
-| 96 | `06-provider-engine.js` | engine | 181 | 89 | 20 |
+| 96 | `06-provider-engine.js` | engine | 183 | 89 | 20 |
 | 97 | `06b-prompt-registry.js` | engine | 10 | 1 | 1 |
 | 98 | `06c-agent-loop-hooks.js` | engine | 1 | 3 | 2 |
 | 99 | `06h-retrieval-index.js` | engine | 12 | 0 | 0 |
@@ -150,7 +150,7 @@
 | 132 | `13f-native-tool-schemas.js` | transport | 5 | 1 | 1 |
 | 133 | `13-http-router.js` | transport | 80 | 299 | 40 |
 | 134 | `13bq-hyperlink-page.js` | unclassified | 2 | 16 | 6 |
-| 135 | `13b-api-domain-routes.js` | transport | 44 | 78 | 13 |
+| 135 | `13b-api-domain-routes.js` | transport | 45 | 78 | 13 |
 | 136 | `13c-overlay-routes.js` | transport | 12 | 15 | 4 |
 | 137 | `13d-core-domain-routes.js` | transport | 45 | 149 | 15 |
 | 138 | `13e-pretender-index.js` | transport | 61 | 45 | 9 |
@@ -160,10 +160,10 @@
 | 142 | `13k-steward-threads.js` | transport | 58 | 177 | 24 |
 | 143 | `13l-steward-ops.js` | transport | 68 | 179 | 26 |
 | 144 | `13g-steward.js` | transport | 22 | 84 | 14 |
-| 145 | `13m-steward-runner-base.js` | transport | 47 | 20 | 8 |
+| 145 | `13m-steward-runner-base.js` | transport | 48 | 20 | 8 |
 | 146 | `13n-steward-arbiter.js` | transport | 42 | 18 | 6 |
-| 147 | `13o-steward-runner-prompt.js` | transport | 23 | 72 | 19 |
-| 148 | `13p-steward-runner-actions.js` | transport | 46 | 71 | 15 |
+| 147 | `13o-steward-runner-prompt.js` | transport | 27 | 72 | 19 |
+| 148 | `13p-steward-runner-actions.js` | transport | 47 | 72 | 15 |
 | 149 | `13p1-steward-checks.js` | unclassified | 25 | 28 | 13 |
 | 150 | `13q-steward-runner-turn.js` | transport | 49 | 99 | 20 |
 | 151 | `13h-steward-runner.js` | transport | 7 | 49 | 13 |
@@ -1324,8 +1324,8 @@
 | `13p-steward-runner-actions.js` | `13i-steward-inbox.js` | backward | `stewardThreadBackgroundBusy` |
 | `13p-steward-runner-actions.js` | `13j-steward-tool-base.js` | backward | `stewardAppendDecision`, `stewardFail`, `stewardLastAssistantText`, `stewardQuickThread`, `stewardReadSessionHead`, `stewardThreadPermissionMode`, `stewardTurnTaintedBy` |
 | `13p-steward-runner-actions.js` | `13l-steward-ops.js` | backward | `stewardReadRunSnapshot`, `stewardRunResumeTier` |
-| `13p-steward-runner-actions.js` | `13m-steward-runner-base.js` | backward | `STEWARD_ACTION_HOOKS`, `STEWARD_ACTS_MAX`, `STEWARD_ACT_CONFIRM_LABEL_MAX`, `STEWARD_ACT_LABEL_MAX`, `STEWARD_CONTINUE_FRESH_MS`, `STEWARD_CONTINUE_PROMPT`, `STEWARD_INBOX_DELIVERABLE_CHARS`, `STEWARD_INBOX_EVENTS_PER_TURN`, `STEWARD_INBOX_EVENT_CHARS`, `STEWARD_INBOX_MESSAGE_CHARS`, `STEWARD_INTERRUPTED_PROMPT`, `STEWARD_PLAIN_STATES`, `STEWARD_PLAIN_TOOL_NAMES`, `STEWARD_SELF_SERVE_ATTEMPT_MAX`, `STEWARD_SELF_SERVE_RETRY_WINDOW_MS`, `STEWARD_TURN_DAY_MS`, `STEWARD_TURN_WINDOW_MS`, `stewardFailureExplain`, `stewardRunnerRuntime` |
-| `13p-steward-runner-actions.js` | `13o-steward-runner-prompt.js` | backward | `stewardActConfirmLines`, `stewardActLabel`, `stewardNormalizeAct`, `stewardThreadDigestRows` |
+| `13p-steward-runner-actions.js` | `13m-steward-runner-base.js` | backward | `STEWARD_ACTION_HOOKS`, `STEWARD_ACTS_MAX`, `STEWARD_ACT_CONFIRM_LABEL_MAX`, `STEWARD_ACT_LABEL_MAX`, `STEWARD_CONTINUE_FRESH_MS`, `STEWARD_CONTINUE_PROMPT`, `STEWARD_INBOX_DELIVERABLE_CHARS`, `STEWARD_INBOX_EVENTS_PER_TURN`, `STEWARD_INBOX_EVENT_CHARS`, `STEWARD_INBOX_MESSAGE_CHARS`, `STEWARD_INTERRUPTED_PROMPT`, `STEWARD_PLAIN_STATES`, `STEWARD_PLAIN_TOOL_NAMES`, `STEWARD_SELF_SERVE_ATTEMPT_MAX`, `STEWARD_SELF_SERVE_RETRY_WINDOW_MS`, `STEWARD_TOOL_LABELS_EN`, `STEWARD_TURN_DAY_MS`, `STEWARD_TURN_WINDOW_MS`, `stewardFailureExplain`, `stewardRunnerRuntime` |
+| `13p-steward-runner-actions.js` | `13o-steward-runner-prompt.js` | backward | `stewardActAsk`, `stewardActLabel`, `stewardNormalizeAct`, `stewardThreadDigestRows` |
 | `13p1-steward-checks.js` | `00-boot.js` | backward | `appendUsageLedger`, `cachedInputTokensFromUsage`, `computeProviderCost` |
 | `13p1-steward-checks.js` | `01-config.js` | backward | `readConfig` |
 | `13p1-steward-checks.js` | `01h-privacy-core.js` | backward | `PrivacyCore` |

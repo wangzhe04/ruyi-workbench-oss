@@ -98,14 +98,14 @@ test('Ctrl/Cmd+N and the command palette use the visible shell’s new-thread ac
   const navigation = source.slice(source.indexOf('= createNavigationControlsDomain({'), source.indexOf('runTool:', source.indexOf('= createNavigationControlsDomain({')));
   assert.match(navigation, /newSession:\s*startFromRail,/);
   let handle, created = 0, fresh = 0, cleared = 0, mode = 'steward';
-  let writingForNew = false;
+  let writingForNew = false, openWindow = null;
   const input = { value: 'working draft' };
   const state = { currentSession: { id: 'sess_open' } };
   const ctx = {
     state,
     $: id => id === 'promptInput' ? input : null,
     window: { addEventListener: (_, listener) => { handle = listener; } },
-    document: { documentElement: { getAttribute: () => mode }, dispatchEvent: () => { fresh++; } },
+    document: { documentElement: { getAttribute: () => mode }, dispatchEvent: () => { fresh++; }, querySelector: () => openWindow },
     CustomEvent: Event, STEWARD_NEW_THREAD_EVENT: 'steward:new-thread',
     newSession: async options => { created++; options?.onSelected?.(); },
     captureAttachmentCleanup: () => () => { cleared++; }, autoGrow() {},
@@ -125,6 +125,9 @@ test('Ctrl/Cmd+N and the command palette use the visible shell’s new-thread ac
   writingForNew = true; state.currentSession = { id: 'sess_open' }; input.value = 'words for the new thread';
   handle({ key: 'n', ctrlKey: true, preventDefault() {} });
   assert.equal(input.value, 'words for the new thread');
+  const before = [fresh, created]; openWindow = {};
+  handle({ key: 'n', ctrlKey: true, preventDefault() {} });
+  assert.deepEqual([fresh, created], before, 'nothing changes behind an open window');
 });
 
 test('thread state updates the streaming title without replacing conversation messages', () => {

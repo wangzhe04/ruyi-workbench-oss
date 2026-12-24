@@ -99,7 +99,7 @@ const {
 const {
   bindFileBrowser,
   loadFileTree,
-  renderFilePreviewInto,
+  renderFilePreviewInto, renewFilePreview,
 } = createFileBrowserDomain({
   apiErrText,
   attachReference: attachReferenceFrame,
@@ -119,7 +119,7 @@ const {
   artifactsView, changesView,
 } = createArtifactChangesDomain({
   apiErrText,
-  renderFilePreviewInto: (...args) => renderFilePreviewInto(...args),
+  renderFilePreviewInto: (...args) => renderFilePreviewInto(...args), renewFilePreview: box => renewFilePreview(box),
   runTool: (name, body) => runTool(name, body),
   rollbackTurn: (...args) => rollbackTurn(...args),
   buildModal: (title, body, foot, onCancel) => buildModal(title, body, foot, onCancel),
@@ -199,7 +199,7 @@ const {
   refreshModels,
   refreshStatus,
   renderProviders,
-  renderStatusLine,
+  renderStatusLine, renderStartNotice,
   saveConfigPartial,
   saveSettings, saveTemplates,
   updateEngineDependentUI,
@@ -381,7 +381,7 @@ const {
   renderGitDiffInto,
   renderMarkdown: text => renderMarkdown(text, { conversation: true }),
   renderMissionBar: (...args) => renderMissionBar(...args),
-  refreshToolPane: () => refreshToolPane(),
+  refreshToolPane: quiet => refreshToolPane(quiet),
   renderResumeBanner: (...args) => renderResumeBanner(...args),
   renderToolImageInto, // 109b: 工具产出图内联缩略图,tool_result 到达后补渲染。
   renderToolResultInto, // N11: 结果框富渲染(多行文本块/截图缩略图)
@@ -512,9 +512,9 @@ const {
   loadAgentRoles: () => loadAgentRoles(),
   refreshOverlayStatus: () => refreshOverlayStatus(),
   refreshMcpOps: probe => refreshMcpOps(probe),
-  loadFileTree: () => loadFileTree(),
-  renderArtifactsGallery: () => renderArtifactsGallery(),
-  loadChanges: () => loadChanges(),
+  loadFileTree: quiet => loadFileTree(quiet),
+  renderArtifactsGallery: quiet => renderArtifactsGallery(quiet),
+  loadChanges: quiet => loadChanges(quiet),
   openAuditTab: force => openAuditTab(force),
   openUsageDashboard: () => openUsageDashboard(),
   openStorageTab: () => openStorageTab(),
@@ -639,7 +639,7 @@ window.addEventListener('i18n:change', event => {   // detail.changed:语言真�
   renderProviders();
   renderThreadHead();   // 121-K5：线程头那一组 chip（权限／模型／引擎）与管家条
   renderCapBadge();
-  if (state.status) renderStatusLine();
+  if (state.status) { renderStatusLine(); renderStartNotice(); }
   updateSkillBadge();
   updateAgentTeamButton();
   void loadAutonomyGrants();
@@ -1174,8 +1174,8 @@ function bindEvents() {
     return /^(INPUT|TEXTAREA|SELECT)$/.test(String(target.tagName || '')) || Boolean(target.isContentEditable);
   };
   window.addEventListener('keydown', e => {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!document.querySelector('#paletteModal ~ .modal-backdrop:not(.hidden)')) openPalette(); }   // 上面盖着别的弹窗:面板会开在它底下,还把键盘拿走
-    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n') { e.preventDefault(); void startFromRail(); }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!document.querySelector('#paletteModal ~ .modal-backdrop:not(.hidden), .attachment-viewer-backdrop, .mermaid-lightbox')) openPalette(); }   // 上面盖着别的弹窗:面板会开在它底下,还把键盘拿走
+    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n') { e.preventDefault(); if (!document.querySelector('.modal-backdrop:not(.hidden), .attachment-viewer-backdrop, .mermaid-lightbox')) void startFromRail(); }   // 开着的窗口底下不换线程
     // 输入法组合中的 Esc 是「取消选字」,不是关模态/停回合;别处已经用掉的那一下(defaultPrevented)也不再算一次。
     else if (e.key === 'Escape' && !e.defaultPrevented && !e.isComposing && e.keyCode !== 229) {
       const open = [...document.querySelectorAll('.modal-backdrop:not(.hidden)')];

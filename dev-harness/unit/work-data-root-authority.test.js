@@ -140,8 +140,8 @@ test('unknown identity census under a selected authority refuses aliases rather 
 });
 test('native ripgrep rejects control/generation roots but allows active ordinary content directories', async () => {
   const f = await fixture(); await f.factory.bind(f.owner); const g = guards(f), info = { lexical: f.base, canonical: f.real };
-  for (const candidate of [f.real, path.join(f.real, '.work-data'), path.join(f.real, '.work-data', 'generations'), f.active, f.retained]) assert.equal(g.kimiAcpSearchControlPlaneInside(candidate, info), null, candidate);
-  assert.deepEqual([...g.kimiAcpSearchControlPlaneInside(path.join(f.active, 'uploads'), info)], []);
+  for (const candidate of [f.real, path.join(f.real, '.work-data'), path.join(f.real, '.work-data', 'generations'), path.join(f.real, '.work-data', 'stages', 'x'), f.active, f.retained, path.join(f.active, '.work-data', 'x')]) assert.equal(g.kimiAcpSearchControlPlaneInside(candidate, info), null, candidate);
+  assert.equal(g.kimiAcpSearchControlPlaneInside(path.join(f.active, 'uploads'), info).length, 0, 'nothing to leave out');
   assert.ok(g.kimiAcpSearchControlPlaneInside(f.root, info).some(folder => folder.toLowerCase() === f.real.toLowerCase()), 'a search in the folder above leaves the data out');
   const globs = g.sensitiveGlobsForRg(f.real); assert.ok(globs.some(value => value.includes('/generations/*/sessions'))); assert.equal(globs.includes('!/.work-data'), false);
 });

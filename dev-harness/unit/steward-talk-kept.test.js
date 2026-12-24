@@ -7,12 +7,13 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { install, make, tick } = require('../lib/page-dom');
+require('../lib/self-isolate-home.js');
+const { install, make, tick, PUBLIC } = require('../lib/page-dom');
 const { functionBlock } = require('../lib/source-slice');
-const PUBLIC = path.resolve(__dirname, '../../ruyi-workbench/app/public');
 const load = name => import(pathToFileURL(path.join(PUBLIC, 'js', name)).href);
-const zh = JSON.parse(fs.readFileSync(path.join(PUBLIC, 'locales/zh-CN.json'), 'utf8'));
-const t = (key, params = {}) => String(zh[key] ?? `[${key}]`).replace(/\{\{(\w+)\}\}/g, (_, name) => params[name] ?? '');
+const [zh, en] = ['zh-CN', 'en-US'].map(name => JSON.parse(fs.readFileSync(path.join(PUBLIC, 'locales', name + '.json'), 'utf8')));
+let words = zh;
+const t = (key, params = {}) => String(words[key] ?? `[${key}]`).replace(/\{\{(\w+)\}\}/g, (_, name) => params[name] ?? '');
 const VISIT = '2026-12-24T00:00:00.000Z';
 
 let page;   // the world of one test
@@ -592,4 +593,77 @@ test('an answer to a sentence of another window, or from before a reload, is dra
   assert.equal(await poll([null, fresh]), 1, 'also the first answer since Ruyi was started');
   assert.equal(await poll([null, { ...fresh, trigger: 'inbox' }]), 1);
   assert.equal(await poll([old, fresh], true), 0, 'this page is drawing it itself');
+});
+
+test('on the English page the receipts and the buttons that the server names are English, on the Chinese page as before', async () => {
+  const server = require('../../ruyi-workbench/app/server.js');
+  const HELD = { ok: false, error: 'propose_required', reason: 'confirm_required' }, SAFE = /\p{Script=Han}/u;
+  const settings = { patch: { schedulerEnabledV1: true, permissionMode: 'plan' } }, secret = { patch: { schedulerEnabledV1: false, openaiApiKey: 'sk-abcdefghijklmnop' } };
+  const tools = [['steward_thread_new', { title: 'Letter' }], ['steward_quick_ask', { question: 'When?' }], ['steward_decide', { action: 'allow', sessionId: 'sess_T' }]];
+  const label = (tool, args) => server.stewardActLabel(tool, args);
+  assert.equal(label('steward_quick_ask', {}), '开线程去查', 'no tool is only called "do it"');
+  const actions = tools.map(([tool, args]) => ({ tool, args, label: label(tool, args), result: { ok: true } }));
+  const acts = server.stewardDowngradeActions([settings, secret].map(args => ({ tool: 'steward_config_set', args, label: label('steward_config_set', args), result: HELD })), []);
+  acts.push(...server.stewardDowngradeActions([{ tool: 'steward_thread_continue', args: { sessionId: 'sess_T', message: 'go on' }, label: label('steward_thread_continue', {}), result: HELD }], []));
+  acts.push({ kind: 'tool', tool: 'steward_thread_new', args: {}, label: '按我说的开一条' });   // words of the model, which speaks the language of the person
+  assert.doesNotMatch(JSON.stringify(acts), /sk-abcdefghijklmnop.*sk-abcdefghijklmnop/, 'the key stands in the arguments, nowhere in the words');
+  const drawn = async () => { page.streams.length = 0; await say('go'); page.streams[0].reply({ actions, acts }); await tick(); const row = page.feed.lastElementChild; return { row, receipts: row.querySelectorAll('[data-receipt="action"]').map(line => line.textContent), buttons: page.buttons(row) }; };
+  try {
+    words = en;
+    const { row, receipts, buttons } = await drawn();
+    assert.equal(receipts.length, 3);
+    for (const line of receipts) assert.doesNotMatch(line, SAFE);
+    assert.match(receipts[0], /Open a thread/); assert.match(receipts[2], /Done: Allow /);
+    assert.deepEqual(buttons, ['Turn on scheduled tasks (2 settings in all)', 'Turn off scheduled tasks (2 settings in all)', 'Carry on', '按我说的开一条']);
+    page.press(buttons[1], row); await tick();
+    const asked = document.body.querySelectorAll('.modal-backdrop li').map(line => line.textContent);
+    assert.deepEqual(asked, ['Turn off scheduled tasks (schedulerEnabledV1 = false)', 'openaiApiKey = ••••'], 'it asks first, and shows no key');
+    words = zh;
+    const chinese = await drawn();
+    assert.match(chinese.receipts[0], /新开线程/);
+    assert.deepEqual(chinese.buttons.slice(0, 3), ['打开定时任务 等 2 项', '关闭定时任务 等 2 项', '接着办']);
+  } finally { words = zh; }
+});
+
+test('on the English page a button says what it really does, and the words of the steward stay', async () => {
+  const server = require('../../ruyi-workbench/app/server.js'), HELD = { ok: false, error: 'propose_required', reason: 'confirm_required' };
+  const held = (tool, args) => server.stewardDowngradeActions([{ tool, args, label: server.stewardActLabel(tool, args), result: HELD }], []);
+  const reply = acts => server.stewardParseReply(JSON.stringify({ say: 'x', why: '', actions: [], acts })).acts;
+  const drawn = async frame => { page.streams.length = 0; await say('go'); page.streams[0].reply(frame); await tick(); const row = page.feed.lastElementChild; return { buttons: page.buttons(row), receipts: row.querySelectorAll('[data-receipt="action"]').map(line => line.textContent) }; };
+  const wake = { sessionId: 'sess_T', message: 'go on' };
+  try {
+    words = en;
+    // An argument the tool does not know must not name the button.
+    for (const action of ['pause', 'deny', 'constructor', 'toString']) {
+      const [act] = held('steward_schedule_delete', { id: 'sch_1', action });
+      assert.ok(act, 'the button is there');
+      assert.deepEqual((await drawn({ acts: [act] })).buttons, ['Delete this scheduled task'], action);
+    }
+    // What the model wrote stays, whatever is in it, and it cannot claim to be the server.
+    const own = reply([{ kind: 'tool', tool: 'steward_thread_continue', args: wake, label: 'Open 周报', named: true, answer: 'x' }, { kind: 'dismiss' }]);
+    assert.deepEqual([own[0].named, own[0].answer, own[1].named], [undefined, undefined, true]);
+    assert.deepEqual((await drawn({ acts: own })).buttons, ['Open 周报', 'Got it']);
+    // Two answers to one question can be told apart.
+    const answers = ['保留旧报表', '全部删除'].map(answer => ({ kind: 'tool', tool: 'steward_decide', args: { action: 'answer', answer }, named: true, answer, label: '回答：' + answer, confirm: 'decide', confirmFields: [], confirmItems: [answer] }));
+    assert.deepEqual((await drawn({ acts: answers })).buttons, ['Answer: 保留旧报表', 'Answer: 全部删除']);
+    // Receipts: what was decided, which kind of command was let through and where, and nothing in the past tense that did not happen.
+    const row = (tool, args, result, more = {}) => ({ tool, args, label: server.stewardActLabel(tool, args), result, ...more });
+    const { receipts } = await drawn({ actions: [row('steward_decide', { action: 'deny' }, { ok: true }), row('steward_run_action', { action: 'stop' }, { ok: true }), row('steward_schedule_delete', {}, { ok: false, error: 'not_found' }),
+      row('steward_decide', { action: 'allow' }, { ok: true, exemptDelegation: { categories: ['delete_data', 'outbound_send'], labels: ['删除数据', '对外发送'] } }, { label: '代批「删除数据」「对外发送」 · 线程「Backup」', about: 'Backup' })] });
+    assert.match(receipts[0], /Done: Deny /); assert.match(receipts[1], /Done: Stop /); assert.match(receipts[2], /Delete this scheduled task/); assert.doesNotMatch(receipts[2], /Deleted/);
+    assert.match(receipts[3], /Approved for you: .+, .+ · thread “Backup”/); assert.doesNotMatch(receipts[3], /\p{Script=Han}/u);
+    // A receipt about the permission says what was changed; one from before the thread's name was sent along still names it.
+    const { receipts: more } = await drawn({ actions: [row('steward_thread_permission', { sessionId: 'sess_T', capabilities: { watch: false } }, { ok: true }), row('steward_thread_permission', { sessionId: 'sess_T', permissionMode: 'plan' }, { ok: true }),
+      { tool: 'steward_decide', args: { action: 'allow' }, label: '代批「删除数据」 · 线程「Backup」', result: { ok: true, exemptDelegation: { categories: ['delete_data'], labels: ['删除数据'] } } }] });
+    assert.match(more[0], /Done: Stop watching it /); assert.match(more[1], /Done: Switch it to /); assert.match(more[2], /thread “Backup”/);
+    // Long answers: cut with a sign, and never cut to the same words.
+    const long = require('../lib/server-internals').loadServerInternals(['stewardNameAnswers']).stewardNameAnswers([['Delete the old reports and keep the new ones', ''], ['Delete the old reports and the new ones', ''], ['Yes', '']].map(([answer, label]) => ({ kind: 'tool', tool: 'steward_decide', args: { action: 'answer' }, answer, label })));
+    assert.equal(new Set(long.map(act => act.label)).size, 3); assert.deepEqual(long.map(act => act.label.includes('…')), [true, true, false]); assert.match(long[0].label, /keep/);
+    assert.deepEqual((await drawn({ acts: long })).buttons, long.map(act => act.label));
+    assert.equal(page.feed.lastElementChild.querySelectorAll('.steward-act')[0].title, 'Delete the old reports and keep the new ones');
+    // An empty value is said in the language of the page.
+    const [empty] = held('steward_config_set', { patch: { schedulerEnabledV1: true, permissionMode: '' } });
+    assert.doesNotMatch((await drawn({ acts: [empty] })).buttons[0], /\p{Script=Han}/u);
+    assert.deepEqual(empty.confirmRows.map(one => one.value), ['true', '']);
+  } finally { words = zh; }
 });
