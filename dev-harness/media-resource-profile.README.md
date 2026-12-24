@@ -104,13 +104,35 @@ must hash-identically match the workspace service. Supply the already verified
 must contain the selected source lock, verifier tools and application resources.
 This is source qualification, not an accepted new installation package.
 
-The encrypted real-browser journeys are selected by `--browser-full`,
-`--browser-full-responses` and `--browser-full-anthropic`. They use actual
-Windows DPAPI, file selection, region editing, preview responses, Send and
-attachment-only Steer. Each loopback protocol receiver must obtain exactly the
-reviewed PNG, with no original bytes, original name or private reference. With
-`RUYI_MEDIA_BROWSER_PACKAGE` instead of a source root, the original packaged
-entry retains its package validation and default resource paths.
+The real-browser journeys are selected by `--browser-full`,
+`--browser-full-responses` and `--browser-full-anthropic`. They use actual file
+selection, region editing, preview responses, Send and attachment-only Steer.
+Each loopback protocol receiver must obtain exactly the reviewed PNG, with no
+original bytes, original name, upload id or private reference. The uploaded
+original must stay in `uploads` byte for byte. With `RUYI_MEDIA_BROWSER_PACKAGE`
+instead of a source root, the original packaged entry retains its package
+validation and default resource paths.
+
+A source root needs `runtime/node/node.exe` from a Full package besides the
+workbench files, for example:
+
+```powershell
+$env:RUYI_MEDIA_BROWSER_SOURCE_ROOT = 'C:\owned\workbench-copy'
+$env:RUYI_MEDIA_RUNTIME_ROOT = 'C:\owned\full\mcp\ai-computer-control'
+$env:RUYI_MEDIA_SOURCES_ROOT = 'C:\owned\full\resources\media-runtime-sources'
+node dev-harness/media-resource-profile.e2e.js --browser-full
+```
+
+`--browser-missing` needs a browser but no components and no variables. It
+checks the refusal in the page: no raw preview, no send, the draft and the
+original stay.
+
+No automation runs the browser modes: `run-all.js` and CI start this file
+without arguments. They belong to the acceptance of the Full package and have to
+be started by hand there. Run the `--browser-full*` modes on a quiet computer: the
+program allows 60 seconds per picture, and that includes two checks of some 5000
+component files. On a busy one it refuses with `privacy.image_expired` or
+`privacy.image_processor_timeout`, and the test then fails for that reason.
 
 `node dev-harness/media-image-http-lifecycle.e2e.js` checks missing-component
 refusal and an incomplete HTTP prepare body disconnected after server admission.

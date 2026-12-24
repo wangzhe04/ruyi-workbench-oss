@@ -2,8 +2,8 @@
 // Default: real HTTP with absent media resources, ordinary OFF delivery and ON
 // typed refusal. --full-components: strict real-component image qualification;
 // missing resources/fixtures FAIL. Never substitutes a processor or skips full.
-// --browser-full: packaged browser Send/Steer with real DPAPI and native media.
-// --browser-missing: encrypted browser check of the missing-resource refusal.
+// --browser-full: packaged browser Send/Steer with real native media.
+// --browser-missing: browser check of the missing-resource refusal.
 require('./lib/self-isolate-home');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cp=require('node:child_process'),crypto=require('node:crypto'),vm=require('node:vm'),zlib=require('node:zlib');
 const {createRunner}=require('./lib/harness'),{startFakeProvider,textFrames}=require('./lib/fake-openai-provider'),{releaseEnvironment}=require('./lib/release-checks'),{killOwnTree}=require('./lib/kill-own-tree'),{getFreePort}=require('./free-port');
