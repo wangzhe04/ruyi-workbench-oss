@@ -91,7 +91,7 @@ function ownerHooks(owners) {
       const result = await attempt(() => vm.runInNewContext('(async()=>{' + declare + '\n' + snippet + '\n})()', {
         executionOwner: owner, session: { id: 'b' }, SessionExecutionHooks: hooks, assertSessionExecutionOwner() {}, activeChildren: { has: () => true },
         stopSession: () => { revision++; }, cp: { spawn: () => { count++; return {}; } },
-        spawnCmd: 'inert', spawnArgs: [], spawnOpts: {}, spawn: { command: 'inert', args: [], opts: {} }, workingDir: '', env: {},
+        spawnCmd: 'inert', spawnArgs: [], spawnOpts: {}, launchOptions: prepared => prepared.opts, spawn: { command: 'inert', args: [], opts: {} }, workingDir: '', env: {},
         heard: [], tellWords: async () => {},
       }));
       ok(start > 0 && snippet.includes('child = cp.spawn(') && result.error === 'changed after final callback' && count === 0, 'real ' + file + ' spawn asserts again after synchronous stop callback');
