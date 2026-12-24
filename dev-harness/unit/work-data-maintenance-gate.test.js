@@ -56,26 +56,38 @@ test('gate disables the input with a reason, keeps it across a dropped connectio
   assert.deepEqual(calls, ['/api/work-data/status', '/api/work-data/status', '/api/work-data/status']);
 });
 
-test('panel status events drive the gate without extra polling; internal_error carrying a maintenance code also triggers a check', async () => {
+test('one answer drives the gate without extra polling; internal_error carrying a maintenance code also triggers a check', async () => {
   const { createMaintenanceGate, isMaintenanceFailureCode } = await load();
   const { input, composer, doc } = dom(); const w = win(); let calls = 0;
   const gate = createMaintenanceGate({ api: async () => { calls++; return { maintenance: { phase: 'open' } }; }, apiErrorInfo: e => e, t: tFor('en-US'), doc, win: w, pollMs: 1e9 });
-  w.emit('workdata:status', { maintenance: { phase: 'retired' }, job: job('failed', 'disable') });
+  gate.apply({ maintenance: { phase: 'retired' }, job: job('failed', 'disable') });
   assert.equal(input.disabled, true); assert.equal(calls, 0);
   assert.match(composer.children[0].textContent, /did not finish \(Switch to plain-text storage\)|did not finish/);
   assert.ok(!/[㐀-鿿]/.test(composer.children[0].textContent));
-  w.emit('workdata:status', { maintenance: { phase: 'open' }, job: null });
+  gate.apply({ maintenance: { phase: 'open' }, job: null });
   assert.equal(input.disabled, false);
   assert.equal(gate.noteFailure({ code: 'api.internal_error', message: 'work_data.maintenance_busy' }), true);
   for (const code of ['work_data.maintenance_busy', 'work_data_setup.busy', 'work_data_setup.takeover_committed', 'work_data_store.switch_unavailable']) assert.ok(isMaintenanceFailureCode(code), code);
   for (const code of ['work_data_setup.path_invalid', 'privacy.busy', '', null]) assert.ok(!isMaintenanceFailureCode(code), String(code));
 });
 
+test('whoever sees that the data has moved asks the gate to look, and no page has to open the settings for that', async () => {
+  const { createMaintenanceGate } = await load();
+  const { input, doc } = dom(); const w = win(); let restart = { reason: 'switched', target: 'D:\\neu', desktop: false }, calls = 0;
+  const gate = createMaintenanceGate({ api: async () => { calls++; return { maintenance: { phase: restart ? 'idle' : 'open' }, restart, job: null }; }, apiErrorInfo: e => e, t: tFor('zh-CN'), doc, win: w, pollMs: 1e9 });
+  assert.equal(calls, 0); w.emit('workdata:check'); await new Promise(setImmediate);
+  assert.deepEqual([calls, input.disabled, input.dataset.maintenance], [1, true, 'restart']);
+  restart = null; w.emit('workdata:check'); await new Promise(setImmediate);
+  assert.deepEqual([calls, input.disabled, gate.state()], [2, false, null]);
+  const page = require('node:fs').readFileSync(require('node:path').resolve(__dirname, '../../ruyi-workbench/app/public/app.js'), 'utf8');
+  assert.match(page, /eventStream\.start\(\); void maintenanceGate\.check\(\);/, 'and the page asks once when it starts');
+});
+
 test('gate never re-enables an input it did not disable', async () => {
   const { createMaintenanceGate } = await load();
   const { input, doc } = dom(); const w = win(); input.disabled = true;
-  createMaintenanceGate({ api: async () => ({}), apiErrorInfo: e => e, t: tFor('zh-CN'), doc, win: w, pollMs: 1e9 });
-  w.emit('workdata:status', { maintenance: { phase: 'open' } });
+  const gate = createMaintenanceGate({ api: async () => ({}), apiErrorInfo: e => e, t: tFor('zh-CN'), doc, win: w, pollMs: 1e9 });
+  gate.apply({ maintenance: { phase: 'open' } });
   assert.equal(input.disabled, true);
 });
 
@@ -91,10 +103,10 @@ function shells() {
 
 test('the steward composer is gated with its own notice and gets back exactly the state its owners asked for', async t => {
   const { createMaintenanceGate, setComposerDisabled, maintenanceBlocked } = await load();
-  const s = shells(); const w = win(); t.after(() => w.emit('workdata:status', { maintenance: { phase: 'open' }, job: null })); // 断言失败时也清掉复查计时器
+  const s = shells(); const w = win(); t.after(() => gate.apply({ maintenance: { phase: 'open' }, job: null })); // 断言失败时也清掉复查计时器
   s.steward.disabled = true; // 进壳前:HTML 里是 disabled,等「先接模型」判定
-  createMaintenanceGate({ api: async () => ({}), apiErrorInfo: e => e, t: tFor('zh-CN'), doc: s.doc, win: w, pollMs: 1e9 });
-  w.emit('workdata:status', { maintenance: { phase: 'waiting' }, job: job('draining', 'export') });
+  const gate = createMaintenanceGate({ api: async () => ({}), apiErrorInfo: e => e, t: tFor('zh-CN'), doc: s.doc, win: w, pollMs: 1e9 });
+  gate.apply({ maintenance: { phase: 'waiting' }, job: job('draining', 'export') });
   assert.equal(s.steward.disabled, true); assert.equal(s.steward.dataset.maintenance, 'draining'); assert.equal(maintenanceBlocked(s.steward), true);
   const notice = s.stewardComposer.children[0];
   assert.equal(notice.id, 'stewardMaintenanceComposerNotice'); assert.equal(notice.hidden, false); assert.equal(notice.attributes.role, 'status');
@@ -103,13 +115,13 @@ test('the steward composer is gated with its own notice and gets back exactly th
   // 维护期间管家壳判定「模型接上了」想放开输入框:只记下意愿,不提前放开。
   setComposerDisabled(s.steward, false);
   assert.equal(s.steward.disabled, true, 'an owner cannot re-open a gated input');
-  w.emit('workdata:status', { maintenance: { phase: 'open' }, job: null });
+  gate.apply({ maintenance: { phase: 'open' }, job: null });
   assert.equal(s.steward.disabled, false, 'released to what the owner asked for during the gate');
   assert.equal(s.steward.dataset.maintenance, undefined); assert.equal(s.steward.dataset.maintenancePrior, undefined); assert.equal(notice.hidden, true);
   // 反过来:维护期间掉了模型(owner 想置灰),闸门放开时不能把它放开。
-  w.emit('workdata:status', { maintenance: { phase: 'retired' }, job: job('failed') });
+  gate.apply({ maintenance: { phase: 'retired' }, job: job('failed') });
   setComposerDisabled(s.steward, true);
-  w.emit('workdata:status', { maintenance: { phase: 'open' }, job: null });
+  gate.apply({ maintenance: { phase: 'open' }, job: null });
   assert.equal(s.steward.disabled, true, 'the gate does not erase the need-a-model disable');
   // 闸门开着时 owner 写入照常直达。
   setComposerDisabled(s.steward, false); assert.equal(s.steward.disabled, false);
@@ -118,14 +130,14 @@ test('the steward composer is gated with its own notice and gets back exactly th
 
 test('a steward send failure with a maintenance code makes the gate check status', async t => {
   const { createMaintenanceGate, reportMaintenanceFailure } = await load();
-  const s = shells(); const w = win(); const calls = []; t.after(() => w.emit('workdata:status', { maintenance: { phase: 'open' }, job: null }));
-  createMaintenanceGate({ api: async route => { calls.push(route); return { maintenance: { phase: 'retired' }, job: job('handoff') }; }, apiErrorInfo: e => e || {}, t: tFor('en-US'), doc: s.doc, win: w, pollMs: 1e9 });
+  const s = shells(); const w = win(); const calls = []; t.after(() => gate.apply({ maintenance: { phase: 'open' }, job: null }));
+  const gate = createMaintenanceGate({ api: async route => { calls.push(route); return { maintenance: { phase: 'retired' }, job: job('handoff') }; }, apiErrorInfo: e => e || {}, t: tFor('en-US'), doc: s.doc, win: w, pollMs: 1e9 });
   w.emit('workdata:failure', { error: { code: 'session.not_found' } }); assert.equal(calls.length, 0);
   w.emit('workdata:failure', { error: { code: 'api.internal_error', message: 'work_data.maintenance_busy' } });
   await new Promise(setImmediate);
   assert.deepEqual(calls, ['/api/work-data/status']); assert.equal(s.steward.disabled, true); assert.equal(s.steward.dataset.maintenance, 'handoff');
   assert.ok(!/[㐀-鿿]/.test(s.stewardComposer.children[0].textContent));
-  w.emit('workdata:status', { maintenance: { phase: 'open' }, job: null }); // 放开闸门,清掉复查计时器
+  gate.apply({ maintenance: { phase: 'open' }, job: null }); // 放开闸门,清掉复查计时器
   assert.equal(s.steward.disabled, false);
   const fired = []; const target = { dispatchEvent: event => { fired.push(event); return true; } };
   assert.equal(reportMaintenanceFailure({ code: 'x' }, target), typeof CustomEvent === 'function');

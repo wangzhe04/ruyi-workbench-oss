@@ -2,10 +2,11 @@
 // 维护（启用/停用加密、导出、恢复）期间后台不接新回合：修前输入框照常可用，发出去的话得到原始 JSON；
 // 交接给冷端维护进程后更是只剩 403/409。现在：维护期禁用 #promptInput 与管家壳的 #stewardComposerInput（151 阶段 1E），
 // 并在各自输入框上方说明为什么、该怎么做。
-// 状态来源只有 /api/work-data/status（与加密面板同一个接口、同一份已校验字段）：
-//   - 加密面板每次读到状态就派 workdata:status 事件，这里直接用，不另起一路轮询；
-//   - 发消息失败且码属于维护族时主动查一次；闸门关着时每 pollMs 复查（面板刚报过就跳过），恢复 open 即放开。
-// 不在开机时查（151 阶段 3B 起 status 只观察回执、不再读取备份包，但开机仍不必多一次请求）；不改发送按钮（维护期仍要能停止进行中的回合）。
+// 状态来源只有 /api/work-data/status。问它的时机：
+//   - 打开页面时问一次（app.js boot 的最后）：数据已经换过地方的服务不再收新消息，刷新页面后也要马上说清楚；
+//   - 「备份与恢复」里看到要重开如意、或这件事过去了，就派 workdata:check；
+//   - 发消息失败且码属于维护族时；闸门关着时每 pollMs 复查，恢复 open 即放开。
+// 不改发送按钮（维护期仍要能停止进行中的回合）。
 const OPERATIONS = new Set(['enable', 'disable', 'export', 'restore']);
 const MAINTENANCE_CODE = /^(?:work_data\.maintenance_[a-z_]+|work_data_setup\.(?:busy|takeover_committed|job_not_found|status_unavailable)|work_data_store\.switch_unavailable)$/;
 
@@ -56,8 +57,8 @@ export function reportMaintenanceFailure(error, win = globalThis.window) {
   return true;
 }
 
-export function createMaintenanceGate({ api, apiErrorInfo, t, doc = globalThis.document, win = globalThis.window, pollMs = 3000, now = () => Date.now() } = {}) {
-  let gate = null, timer = null, checking = null, lastEventAt = 0;
+export function createMaintenanceGate({ api, apiErrorInfo, t, doc = globalThis.document, win = globalThis.window, pollMs = 3000 } = {}) {
+  let gate = null, timer = null, checking = null;
   const input = target => doc && doc.getElementById(target.input);
   function notice(target) {
     let node = doc.getElementById(target.notice);
@@ -94,11 +95,10 @@ export function createMaintenanceGate({ api, apiErrorInfo, t, doc = globalThis.d
     if (timer) clearTimeout(timer);
     // failed / uncertain 只有重启才能解除：退避到 20 s，不必持续轮询 status。
     const delay = gate && (gate.reason === 'restart' || gate.reason === 'failed' || gate.reason === 'uncertain') ? Math.max(pollMs, 20000) : pollMs;
-    timer = gate ? setTimeout(() => { timer = null; void check(true); }, delay) : null;
+    timer = gate ? setTimeout(() => { timer = null; void check(); }, delay) : null;
   }
   function apply(status) { gate = maintenanceGateState(status); paint(); schedule(); return gate; }
-  async function check(fromTimer = false) {
-    if (fromTimer && now() - lastEventAt < pollMs) { schedule(); return gate; }
+  async function check() {
     if (checking) return checking;
     checking = (async () => {
       try { return apply(await api('/api/work-data/status')); }
@@ -118,7 +118,7 @@ export function createMaintenanceGate({ api, apiErrorInfo, t, doc = globalThis.d
     return hit;
   }
   if (win && typeof win.addEventListener === 'function') {
-    win.addEventListener('workdata:status', event => { lastEventAt = now(); apply(event && event.detail); });
+    win.addEventListener('workdata:check', () => { void check(); });
     win.addEventListener('workdata:failure', event => { noteFailure(event && event.detail ? event.detail.error : null); });
     win.addEventListener('i18n:change', paint);
   }

@@ -151,7 +151,9 @@ export function mountDataBackupSettings() {
       // Sizes of the old copies take a walk through them: once for each list, not with every look.
       const known = new Map((status?.oldCopies || []).map(row => [row.path, row])), next = await api('/api/data-backup/status'), names = (next.oldCopies || []).map(row => row.path).join('\n');
       if (names && names !== measured && next.job?.state !== 'running') { measured = names; next.oldCopies = (await api('/api/data-backup/status?measure=1')).oldCopies; } else for (const row of next.oldCopies || []) { const last = known.get(row.path); Object.assign(row, { bytes: row.bytes ?? last?.bytes, files: row.files ?? last?.files }); if (row.why === 'unmeasured' && last && next.job?.state !== 'running') Object.assign(row, { why: last.why, removable: last.removable, only: last.only }); }
-      status = next; render();
+      // The message box learns at once that this process takes no more work, or takes it again.
+      const closed = !!status?.restart; status = next; render();
+      if (closed !== !!next.restart) window.dispatchEvent(new CustomEvent('workdata:check'));
     } catch (error) { if (!status) report(error); }
     if (status?.job?.state === 'running' || status?.restart) timer = setTimeout(() => void refresh(), status.restart ? 5000 : 700);
   }
