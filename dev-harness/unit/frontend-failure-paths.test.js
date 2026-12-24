@@ -639,6 +639,35 @@ test('⑬ 批量记忆卡：一张卡逐条勾选；保存只送勾上的下标�
   row.remove();
 });
 
+// ── ⑮ 存为记忆：起草那几秒里换了线程 ───────────────────────────────────────────────────────────
+test('⑮ 存为记忆：草稿回来之前换到别的项目，存下的还是按下那一刻的项目', async ctx => {
+  const { state } = await load('state.js');
+  const { createSkillsMemoryDomain } = await load('skills-memory.js');
+  const modal = await load('modal.js');
+  const oldSession = state.currentSession, draft = deferred(), saves = [];
+  ctx.after(() => { state.currentSession = oldSession; });
+  const domain = createSkillsMemoryDomain({
+    currentWorkspace: () => state.currentSession.cwd,
+    buildModal: (title, body, foot, onCancel, opts = {}) => modal.buildModal({ title, body, foot, onCancel, dirty: opts.dirty }),
+  });
+  apiHandler = (url, options = {}) => {
+    if (url.endsWith('/api/memory/draft')) return draft.promise;
+    if (url.endsWith('/api/memory') && options.method === 'POST') { saves.push(JSON.parse(options.body)); return { ok: true }; }
+    return { ok: true, memories: [] };
+  };
+  state.currentSession = { id: 'sA', cwd: 'C:\\projectA' };
+  const button = document.createElement('button');
+  const saving = domain.saveAsMemory(button);
+  await flush();
+  state.currentSession = { id: 'sB', cwd: 'D:\\projectB' };
+  draft.resolve({ ok: true, draft: { name: '发布流程', body: '先打标签再推', sourceSessionId: 'sA' } });
+  await saving; await flush();
+  const all = document.body.querySelectorAll('.modal-backdrop');
+  all[all.length - 1].querySelector('button.primary').click();
+  await flush();
+  assert.deepEqual(saves.map(s => [s.cwd, s.memory.sourceSessionId]), [['C:\\projectA', 'sA']]);
+});
+
 // ── ② 会话改名 ／ ④ 删模型行（navigation-controls 域）────────────────────────────────────────────
 test('② 会话改名：保存失败时浮层留着、名字还在、报原因；成功才关', async () => {
   const { createNavigationControlsDomain } = await load('navigation-controls.js');
