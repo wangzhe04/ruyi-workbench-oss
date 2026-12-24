@@ -130,7 +130,10 @@ ok(zh['shell.settingClassic'] === '工作台' && zh['shell.settingSteward'] === 
   '3 启动默认视角两项 = 管家（默认）／工作台（§2.7 末条；不再叫「经典」）');
 // §13.12 K8 ①②
 ok(zh['stewardShell.drawer.lastSay'] === '它最后说', '3 焦点卡收工那一段说「它最后说」（§2.6 口径）');
-ok(zh['stewardShell.drawer.classicView'] === '在工作台打开', '3 「在工作台打开」只剩一处，就是这个说法');
+// 两处按钮（右栏与对话）做同一件事，两种语言里都用同一句。
+const en = flatten(JSON.parse(fs.readFileSync(LOCALES[1], 'utf8')), '', {});
+ok(zh['stewardShell.drawer.classicView'] === '在工作台打开' && zh['stewardShell.chat.openInWorkbench'] === zh['stewardShell.drawer.classicView']
+  && en['stewardShell.chat.openInWorkbench'] === en['stewardShell.drawer.classicView'], '3 「在工作台打开」两处是同一个说法');
 // §13.7 ⑤：未命名线程的标题回落不再是视角名。
 ok(zh['session.untitled'] === '未命名线程',
   '3 未命名线程的标题回落是「未命名线程」，不是视角名「工作台」');
