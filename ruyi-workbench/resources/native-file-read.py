@@ -331,8 +331,27 @@ def sheet_table(root, book, local, limit):
 
 
 def opened(filename, opts):
-    # In the background the whole file was read at once, so that it is not open while it is taken apart: somebody may want to save it.
+    # In the background the whole file was read at once (whole_file).
     return io.BytesIO(opts['data']) if 'data' in opts else open(filename, 'rb')
+
+
+def whole_file(filename):
+    """Reads a file in one go, so that it is not open while it is taken apart. On Windows it may be renamed and deleted meanwhile, too:
+    that is how Word saves, and Python's own open() forbids it."""
+    if os.name != 'nt':
+        with open(filename, 'rb') as stream:
+            return stream.read()
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+    create = ctypes.WinDLL('kernel32', use_last_error=True).CreateFileW
+    create.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    create.restype = wintypes.HANDLE
+    handle = create(filename, 0x80000000, 7, None, 3, 0x08000000, None)   # read; others may read, write and delete; must exist; from start to end
+    if handle == wintypes.HANDLE(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    with open(msvcrt.open_osfhandle(handle, os.O_RDONLY | os.O_BINARY), 'rb') as stream:
+        return stream.read()
 
 
 def read_zip(filename, opts):
@@ -1422,11 +1441,17 @@ def search_main():
             break
         out = {}
         try:
-            if opts.get('background') and os.path.getsize(filename) <= MAX_DOCUMENT:
-                with open(filename, 'rb') as stream:
-                    read['data'] = stream.read()
-            if os.path.getsize(filename) > MAX_DOCUMENT:
+            info = os.stat(filename)
+            too_large = info.st_size > MAX_DOCUMENT
+            # Offline, recall on open, recall on data access: the file is only in the cloud, and reading would download it.
+            cloud = opts.get('background') and getattr(info, 'st_file_attributes', 0) & 0x441000
+            read.pop('data', None)
+            if opts.get('background') and not too_large and not cloud:
+                read['data'] = whole_file(filename)
+            if too_large:
                 out = {'code': 'file_too_large'}
+            elif cloud:
+                out = {'code': 'only_in_the_cloud', 'partial': True}
             elif filename.lower().endswith('.pdf'):
                 part = read_pdf(filename, {**read, 'pageOffset': first})
             else:

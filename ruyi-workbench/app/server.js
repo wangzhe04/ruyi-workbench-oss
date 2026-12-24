@@ -93359,22 +93359,23 @@ function rgListHighByteFiles(rg, base, filt, timeoutMs) {
   });
 }
 // rg 按 --max-filesize 跳过的文件它自己不说。带与不带这个上限各列一遍文件名,差集就是没搜到的那些;列不全(超时、太多)就不报。
-function rgListedFiles(rg, base, filt, limitMs = 3000) {
+function rgListedFiles(rg, base, filt, limitMs = 3000, signal = null) {
   return new Promise(resolve => {
     let out = '', whole = true;
     const child = cp.spawn(rg, ['--files', '--no-messages', ...filt, '--', base], { cwd: base, windowsHide: true });
     const stop = () => { whole = false; try { child.kill('SIGTERM'); } catch {} };
-    const timer = setTimeout(stop, limitMs);
+    const timer = setTimeout(stop, limitMs), end = value => { clearTimeout(timer); signal?.removeEventListener('abort', stop); resolve(value); };
+    if (signal?.aborted) stop(); else signal?.addEventListener('abort', stop, { once: true });
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', d => { out += d; if (out.length > 32_000_000) stop(); });
-    child.on('error', () => { clearTimeout(timer); resolve(null); });
-    child.on('close', () => { clearTimeout(timer); resolve(whole ? out.split(/\r?\n/).filter(Boolean) : null); });
+    child.on('error', () => end(null));
+    child.on('close', () => end(whole ? out.split(/\r?\n/).filter(Boolean) : null));
   });
 }
 // The documents that a search with these arguments looks at (13bs).
-async function searchedDocuments(root, asked) {
-  const rg = probeRg(), base = path.resolve(root), filt = rgFilter(base, asked), listed = rg ? await rgListedFiles(rg, base, asked.glob ? filt : ['--iglob', SEARCH_DOCUMENT_GLOB, ...filt], 8000).catch(() => null) : null;
-  return (listed || []).filter(file => SEARCH_DOCUMENT_EXT.test(file)).map(file => ({ path: path.resolve(base, file) }));
+async function searchedDocuments(root, asked, signal) {
+  const rg = (await probeRgAsync())?.path, base = path.resolve(root), filt = rgFilter(base, asked), listed = rg ? await rgListedFiles(rg, base, asked.glob ? filt : ['--iglob', SEARCH_DOCUMENT_GLOB, ...filt], 8000, signal).catch(() => null) : null;
+  return (listed || []).filter(file => SEARCH_DOCUMENT_EXT.test(file)).map(file => path.resolve(base, file));
 }
 async function rgSkippedLargeFiles(rg, base, filt) {
   const at = filt.indexOf('--max-filesize');
@@ -98259,46 +98260,50 @@ const FileVisualIo = (() => {
     Buffer.from(shared.buffer).write(text, 'utf8');
     return { ...row, shared, blank: !text.split(/\r?\n/).some(line => /\S/.test(line) && !HEADING.test(line)) };
   }
-  // Room for text that nobody asked for yet (13bs): it never pushes out what was read or used in the last half hour.
+  // Room for text that nobody asked for yet (13bs): it never pushes out what was read or used in the last half hour. A search in turn pushes
+  // out such text first (row.ahead).
   function roomAhead(size = 1024 * 1024) {
     let free = KEPT_BYTES - keptBytes;
     for (const item of textCache.values()) { if (free >= size || item.used > Date.now() - FRESH_MS) break; free += sizeOf(item); }
     return free >= size;
   }
   function forgetTexts() { textCache.clear(); dropped.clear(); keptBytes = 0; generation += 1; }   // 正在读的那一批也不再留下
-  function rememberText(key, value) {
-    value.used = Date.now();
-    const before = textCache.get(key);
+  function rememberText(key, value, ahead = false) {
+    const before = textCache.get(key), stale = item => item.used <= Date.now() - FRESH_MS;
+    value.used = Date.now(); value.ahead = ahead && !(before && !before.ahead);
     // 两次搜索同时在读同一份长 PDF:读得更远的那份留下。
     if (before && (!before.nextPage || (value.nextPage || 0) < before.nextPage) && value.nextPage) return;
     if (before) { textCache.delete(key); keptBytes -= sizeOf(before); }
     textCache.set(key, value); keptBytes += sizeOf(value);
-    for (const [old, item] of textCache) {
+    for (const first of ahead ? [stale] : [item => item.ahead, () => true]) for (const [old, item] of textCache) {
       // 最新的一份总留着:否则一份特别长的文档每次都把自己的进度清掉,永远读不完。
-      if (keptBytes <= KEPT_BYTES || textCache.size === 1) break;
+      if (keptBytes <= KEPT_BYTES || textCache.size === 1) return;
+      if (item === value || !first(item)) continue;
       textCache.delete(old); keptBytes -= sizeOf(item); dropped.set(old, turn += 1);
       if (dropped.size > 100000) dropped.delete(dropped.keys().next().value);
     }
   }
   // wanted(file) = how much the name of the file has to do with the search: those are read first, then the small ones.
   // refuse(stat): files that must not be read (another name of a protected file); they come back as { refused: true }.
-  // ahead: for a later search (13bs), with the lowest priority; stops when there is no more room (found.full).
+  // ahead: for a later search (13bs), in the given order, with the lowest priority. Only what is complete or was read just now is in the result,
+  // { gone: true } for a file that is away. Stops when there is no more room (found.full); found.noReader = there is no Python.
   async function documentTexts(files, helperPath, signal, seconds, wanted = () => 0, refuse = null, ahead = false) {
-    const found = new Map(), keys = new Map(), ask = [], begun = new Map(), stats = [], since = generation;
+    const found = new Map(), keys = new Map(), ask = [], begun = new Map(), stats = [], since = generation; let known = 0;   // known: a search used them before
     for (let i = 0; i < files.length; i += 64) stats.push(...await Promise.all(files.slice(i, i + 64).map(file => io.stat(file, { bigint: true }).catch(() => null))));
     for (const [i, file] of files.entries()) {
       const st = stats[i];
-      if (!st || !st.isFile()) continue;
+      if (!st || !st.isFile()) { if (ahead) found.set(file, { gone: true }); continue; }
       if (refuse && await refuse(st)) { found.set(file, { refused: true }); continue; }
       const key = [file, st.size, st.mtimeNs, st.ctimeNs].join('\0');
       const hit = textCache.get(key);
-      if (hit) { hit.used = Date.now(); textCache.delete(key); textCache.set(key, hit); found.set(file, hit); }
+      if (hit && ahead) { if (!hit.nextPage) found.set(file, hit); }
+      else if (hit) { if (!hit.ahead) known += 1; hit.ahead = false; hit.used = Date.now(); textCache.delete(key); textCache.set(key, hit); found.set(file, hit); }
       if (hit && hit.nextPage) begun.set(file, hit);   // 上次时间到了只读了前一部分:接着往后读
       if (hit && !hit.nextPage) continue;
       keys.set(file, key); ask.push({ file, size: Number(st.size), wanted: wanted(file), dropped: dropped.get(key) || 0 });
     }
-    ask.sort((a, b) => b.wanted - a.wanted || a.dropped - b.dropped || a.size - b.size);   // 名字对得上的先读;一样的,小的先读:时限内能搜到的份数最多
-    if (!ask.length || typeof seconds === 'function' && !(seconds = seconds(found.size))) return found;
+    if (!ahead) ask.sort((a, b) => b.wanted - a.wanted || a.dropped - b.dropped || a.size - b.size);   // 名字对得上的先读;一样的,小的先读:时限内能搜到的份数最多
+    if (!ask.length || typeof seconds === 'function' && !(seconds = seconds(known))) return found;
     const candidates = [];
     if (process.env.RUYI_BUNDLED_PYTHON) candidates.push([process.env.RUYI_BUNDLED_PYTHON, []]);
     candidates.push(['python', []], process.platform === 'win32' ? ['py', ['-3']] : ['python3', []]);
@@ -98312,7 +98317,9 @@ const FileVisualIo = (() => {
         child.stdin.end(JSON.stringify(ask.map(item => [item.file, begun.has(item.file) ? begun.get(item.file).nextPage : 1])));
       });
       if (out.missing) continue;
+      let parsed = 0;
       for (const line of out.stdout.split('\n')) {
+        if ((parsed += line.length) > 1000000) { parsed = 0; await new Promise(setImmediate); }   // much text: others get their turn in between
         let row; try { row = JSON.parse(line); } catch { continue; }   // 到时被停下时最后一行可能是半截
         if (!row || !keys.has(row.path)) continue;
         const before = begun.get(row.path);
@@ -98321,10 +98328,11 @@ const FileVisualIo = (() => {
         row = keep(row);
         if (ahead && !roomAhead(sizeOf(row))) { found.full = true; break; }
         found.set(row.path, row);
-        if ((!row.partial || row.nextPage) && row.code !== 'reader_unavailable' && since === generation) rememberText(keys.get(row.path), row);
+        if ((!row.partial || row.nextPage) && row.code !== 'reader_unavailable' && since === generation) rememberText(keys.get(row.path), row, ahead);
       }
       return found;
     }
+    found.noReader = true;
     for (const item of ask) found.set(item.file, { code: 'reader_unavailable' });
     return found;
   }
@@ -102689,7 +102697,7 @@ const FILE_TOOL_HANDLERS = {
               + (found.more.length ? '; moreFiles: other files, matching lines' + (found.more.length > DocumentSearch.FILES_LISTED ? ' (the first ' + DocumentSearch.FILES_LISTED + ')' : '') : '') + (meta.proseCut ? '; of files with very many hits only the first lines were put in order' : '') + '. More: add words, narrow root/glob, or allLines:true.';
           }
           unread = found.unread;
-          if (!g.own) DocumentReadingHooks.want?.({ root, folder: walkRoot, sessionId: ctx?.session?.id || ctx?.sessionId, files: found.later });
+          if (!g.own && !ctx?.signal?.aborted) DocumentReadingHooks.want?.({ root, folder: walkRoot, sessionId: ctx?.session?.id || ctx?.sessionId, files: found.later });
           respellWalkPaths(found.results, walkRoot, root);
           matches.push(...maybeGroup(found.results, args.group));
           resp.documentsSearched = found.searched;
@@ -148388,7 +148396,7 @@ const MediaImageHost = (() => {
   }
   const LOCAL_SOURCE_LIMIT = 50 * 1024 * 1024;
   const localHelperHashes = Object.freeze({
-    'native-file-read.py': '821945902ad245226ec3845d5a41428e16cbed409c5a85fbaa8af454d8a53a73',
+    'native-file-read.py': 'be548022b6af81aecbccd76d6891a3239bd71502338bd417cfec6c0663571fdc',
     'native-video-read.py': '6507276ec499d10ef249d20e6955d1877cd3cebd3f04e39720d5107600aaf32d',
   });
   const localPythonStartupHashes = Object.freeze({
@@ -151607,7 +151615,7 @@ async function desktopLifetimeStopInfrastructure() {
     const semantic = await SemanticRuntimeHooks.shutdown();
     if (semantic?.cleanupStatus !== 'observed' || semantic?.workerExited !== true) throw Error('desktop_lifetime.semantic_uncertain');
   }
-  DocumentReadingHooks.stop?.();
+  if (typeof DocumentReadingHooks !== 'undefined') DocumentReadingHooks.stop?.();
   if (typeof StewardHooks.stopInbox === 'function') StewardHooks.stopInbox();
   stopScheduler();
   const ticket=WorkDataMaintenanceHooks.prepareInfrastructure({normalClose:true});
@@ -152953,15 +152961,16 @@ if(typeof WorkDataMaintenanceRuntimeHooks!=='undefined'){
 // 一次搜索只有十几秒读文档,几百份以上的文件夹读不完;文件名看不出内容时,答案多半在还没读的那些里(实测 12 题里只找到 3 题,全读过是 12 题)。
 // 所以搜索结束后接着读:读过的正文留在内存里(11c,同一份、同一个上限),下一次搜索直接用。不写盘,不联网,不改任何文件。
 // 什么时候、读什么:
-// · 只读这条线程搜过的那个文件夹里的 Office/PDF;每一批之前按线程【当前】的权限重新问一遍(线程删了、权限收了就不读)。
-//   重新启动后内存是空的:打开一条以前搜过文档的线程,就从它最近搜过的文件夹开始读。
-// · 有回合、班组、定时任务、管家在做事,或在备份、搬数据时一个字不读;正在读时有回合开始,0.2 秒内停下。
+// · 只读这条线程搜过的那个文件夹里的 Office/PDF;每一批之前按线程【当前】的权限和设置重新问一遍(线程删了、权限收了就不读),
+//   每一批的文件再过一遍私有名单。重新启动后内存是空的:打开一条以前搜过文档的线程,就从它最近搜过的文件夹开始读(要有 rg 才列得出来)。
+// · 有回合、班组、定时任务、管家在做事,或在备份、搬数据时一个字不读;正在读(或列文件)时有事开始,0.2 秒内停下。
 // · 处理器一半以上在忙、或空闲内存不到 1 GB 时等着;读取的进程用最低优先级。
 // · 文件一次读进内存就关上(native-file-read.py 的 background),不会挡住用户保存;只在云端、没下载到本机的文件不碰 —— 一读就会下载。
 // · 正文留满了就停,最近半小时用过的正文不会被它挤掉;一个文件夹最多从盘上读 2 GB、2 万份。
-// · 隐私保护开着时不读,也不留。随程序退出一起停。
+// · 隐私保护开着时不读,也不留。问的是当前的设置(protectedNow),不是 PrivacyGateway.active():后者只在一个回合里面才有值。
+// · 随程序退出一起停。
 const DocumentReading = ((io, os, { AsyncResource }) => {
-  const BATCH_FILES = 400, BATCH_BYTES = 200 * 1024 * 1024, BATCH_SECONDS = 20, ALONE_SECONDS = 60;
+  const BATCH_FILES = 400, BATCH_BYTES = 200 * 1024 * 1024, BATCH_SECONDS = 20, ALONE_SECONDS = 60, GIVEN_UP_MS = 3600000;
   const FOLDERS = 3, FILES_MAX = 20000, SOURCE_BYTES = 2 * 1024 * 1024 * 1024, FREE_MEMORY = 1024 * 1024 * 1024;
 
   // What the processors did so far, and which part of them was free since then.
@@ -152969,34 +152978,40 @@ const DocumentReading = ((io, os, { AsyncResource }) => {
   const free = (before, now) => now.all === before.all ? 1 : (now.idle - before.idle) / (now.all - before.all);
 
   // host: quiet() = nothing is at work; sealed() = privacy protection; full() = no more room for text; allowed(job) = the folder as the thread
-  // may read it now, or null; list(job, folder) = its documents; read(files, seconds, signal) = Map file -> row (11c documentTexts).
+  // may read it now, or null; list(asked, folder, signal) = the documents that a search looks at; read(files, seconds, signal, folder) =
+  // Map file -> row (11c documentTexts, ahead).
   function create(host) {
-    const plain = new AsyncResource('ruyi-document-reading'), seen = new Set(), hopeless = new Set(), wait = host.waits || { watch: 200, turn: 1000, look: 1000, busy: 15000 };
+    const plain = new AsyncResource('ruyi-document-reading'), seen = new Set(), givenUp = new Map(), wait = host.waits || { watch: 200, turn: 1000, look: 1000, busy: 15000 };
     const pause = ms => new Promise(resolve => setTimeout(resolve, ms).unref?.()), stat = host.stat || io.stat, load = host.processors || processors;
     let jobs = [], going = null, stopping = null, stopped = false;
-    const may = () => !stopped && !host.sealed() && host.quiet();
-    const mark = item => [item.file, item.size, item.changed].join('\0');
+    // A question that cannot be answered means no.
+    const sealed = () => { try { return host.sealed(); } catch { return true; } }, quiet = () => { try { return host.quiet(); } catch { return false; } };
+    const may = () => !stopped && !sealed() && quiet(), mark = item => [item.file, item.size, item.changed].join('\0');
     // Is most of the computer free? Looked at while nothing is read here, so that the own work does not count.
     async function calm() { const before = load(); await pause(wait.look); return os.freemem() > FREE_MEMORY && free(before, load()) > 0.5; }
 
-    // What there is to read, the small files first. false: something else began meanwhile, later once more.
-    async function prepare(job, folder) {
-      const files = job.files ||= await host.list(job, folder), queue = [];
+    // What there is to read, the small files first. Interrupted: everything once more, later.
+    async function prepare(job, folder, signal) {
+      const files = [...new Set([...job.files || [], ...job.asked ? await host.list(job.asked, folder, signal) : []])], queue = [];
       for (let i = 0; i < files.length && queue.length < FILES_MAX; i += 64) {
-        if (!may()) return false;
+        if (signal.aborted) return;
         const part = files.slice(i, i + 64), stats = await Promise.all(part.map(file => stat(file, { bigint: true }).catch(() => null)));
-        // No block on the disk = the file is only in the cloud (OneDrive and the like). A very small one has none either: NTFS keeps it in its table.
-        part.forEach((file, k) => { const st = stats[k]; if (st?.isFile() && st.size > 0n && (st.blocks !== 0n || st.size < 4096n)) queue.push({ file, size: Number(st.size), changed: String(st.mtimeNs), page: 0 }); });
+        // No block on the disk = the file is only in the cloud (OneDrive and the like). A tiny one has none either: NTFS keeps it in its table.
+        // The reader asks Windows itself once more before it opens a file.
+        part.forEach((file, k) => { const st = stats[k]; if (st?.isFile() && st.size > 0n && (st.blocks !== 0n || st.size < 512n)) queue.push({ file, size: Number(st.size), changed: String(st.mtimeNs) }); });
       }
-      job.queue = queue.filter(item => !hopeless.has(mark(item))).sort((a, b) => a.size - b.size); job.alone = [];
-      return true;
+      if (signal.aborted) return;
+      job.queue = queue.filter(item => !(givenUp.get(mark(item)) > Date.now() - GIVEN_UP_MS)).sort((a, b) => a.size - b.size); job.alone = [];
     }
+    function giveUp(item) { givenUp.set(mark(item), Date.now()); if (givenUp.size > 1000) givenUp.delete(givenUp.keys().next().value); }
     // One batch. Returns why the folder is finished, or '' if there is more to do.
-    async function step(job) {
+    async function step(job, signal) {
       const folder = await host.allowed(job);
       if (!folder || job.folder && job.folder !== folder) return 'not allowed';
+      if (signal.aborted) return '';
       job.folder = folder;
-      if (!job.queue && !await prepare(job, folder)) return '';
+      if (!job.queue) await prepare(job, folder, signal);
+      if (!job.queue || signal.aborted) return '';
       if (host.full()) return 'full';
       const alone = !job.queue.length, batch = []; let bytes = 0;
       if (alone && !job.alone.length) return 'done';
@@ -153005,47 +153020,55 @@ const DocumentReading = ((io, os, { AsyncResource }) => {
         batch.push(item); bytes += item.size;
       }
       if (job.source + batch[0].size > SOURCE_BYTES) return 'enough';
-      if (!may()) return '';
-      const stop = stopping = new AbortController(), watch = setInterval(() => { if (!may()) stop.abort(); }, wait.watch); watch.unref?.();
-      const before = load(); let got; try { got = await host.read(batch.map(item => item.file), alone ? ALONE_SECONDS : BATCH_SECONDS, stop.signal); } finally { clearInterval(watch); stopping = null; }
-      // No Python at all. If only the part for PDF is missing, the other files still come.
-      if (got.size && [...got.values()].every(row => row.code === 'reader_unavailable')) return 'no reader';
-      const again = []; let came = 0;
+      const before = load(), got = await host.read(batch.map(item => item.file), alone ? ALONE_SECONDS : BATCH_SECONDS, signal, folder);
+      if (got.noReader) return 'no reader';
+      const again = [], short = []; let came = 0;
       for (const item of batch) {
         const row = got.get(item.file);
-        if (row) job.source += item.size;
-        if (!row) again.push(item);
-        else if (row.nextPage > item.page) { came += 1; item.page = row.nextPage; again.push(item); }   // a long PDF goes on where it was
-        else if (row.partial) { came += 1; if (!alone) job.alone.push(item); else hopeless.add(mark(item)); }
-        else { came += 1; job.read += 1; }
+        if (!row) { again.push(item); continue; }
+        came += 1;
+        if (row.gone) continue;   // away since then, or private now
+        job.source += item.size;
+        if (row.nextPage) again.push(item);   // a long PDF goes on where it was
+        else if (row.partial) short.push({ item, row });
+        else job.read += 1;
       }
-      // Nothing at all came back: the first one holds up the others. It gets a longer time for itself, once. If the computer had no time for
-      // this program (the lowest priority), that says nothing about the file; after three times it does.
-      const stuck = !came && !stop.signal.aborted && (free(before, load()) > 0.25 || (job.tries += 1) > 3); if (came || stuck) job.tries = 0;
+      // Nothing at all came back: the first one holds up the others. It gets a longer time for itself, once. After an interruption, or if the
+      // computer had no time for this program (the lowest priority), that says nothing about the file; after three times it does.
+      const stuck = !came && !signal.aborted && (free(before, load()) > 0.25 || (job.tries += 1) > 3); if (came || stuck) job.tries = 0;
       if (!alone) {
         job.queue.splice(0, batch.length, ...again);
+        for (const { item } of short) job.alone.push(item);   // only a part of it in this time
         if (stuck) job.alone.push(job.queue.shift());
-      } else if (came ? !again.length : stuck) { job.alone.shift(); if (!came) hopeless.add(mark(batch[0])); }
-      if (hopeless.size > 1000) hopeless.delete(hopeless.values().next().value);
+      } else if (came ? !again.length : stuck) {
+        job.alone.shift();
+        // Not given up: what another program held for the moment (it has a code).
+        if (stuck || short.length && !short[0].row.code) giveUp(batch[0]);
+      }
       return got.full ? 'full' : '';
     }
     async function run() {
       while (jobs.length && !stopped) {
-        const job = jobs[0];
-        if (host.sealed()) { jobs = []; return; }
-        if (!host.quiet()) { await pause(wait.turn); continue; }
+        if (sealed()) { jobs = []; return; }
+        if (!quiet()) { await pause(wait.turn); continue; }
         if (!await calm()) { await pause(wait.busy); continue; }
-        let end; try { end = await step(job); } catch (error) { end = 'error ' + String(error?.code || error?.name || ''); }
+        const job = jobs[0]; if (!job || !may()) continue;
+        const stop = stopping = new AbortController(), watch = setInterval(() => { if (!may()) stop.abort(); }, wait.watch); watch.unref?.();
+        let end; try { end = await step(job, stop.signal); } catch (error) { end = 'error ' + String(error?.code || error?.name || ''); } finally { clearInterval(watch); stopping = null; }
         if (!end) continue;
         jobs = end === 'full' || end === 'no reader' ? [] : jobs.filter(other => other !== job);
         if (job.read || end !== 'done') host.log?.({ kind: 'documents_read_ahead', end, files: job.read, left: (job.queue?.length || 0) + (job.alone?.length || 0), seconds: Math.round((Date.now() - job.since) / 1000) });
       }
     }
-    // The newest folder first. Outside of the turn that asks: nothing of it (its admission, its limits) may live on here.
-    function add(job) {
-      if (stopped || host.sealed()) return;
-      jobs = [{ ...job, read: 0, source: 0, tries: 0, since: Date.now() }, ...jobs.filter(other => other.root !== job.root)].slice(0, FOLDERS);
-      plain.runInAsyncScope(() => { going ||= run().finally(() => { going = null; }); });
+    const go = () => { going ||= run().catch(() => {}).finally(() => { going = null; if (jobs.length && !stopped) go(); }); };
+    // The newest folder first. What an earlier search of the same folder left is not forgotten: often a second one looks at a few files only.
+    // Outside of the turn that asks: nothing of it (its admission, its limits) may live on here.
+    function add({ root, folder, sessionId, files = [], asked = null }) {
+      if (stopped || sealed()) return;
+      const old = jobs.find(job => job.root === root && (!job.folder || !folder || job.folder === folder)), left = !old ? [] : old.queue ? [...old.queue, ...old.alone].map(item => item.file) : old.files;
+      jobs = [{ root, folder: folder || old?.folder, sessionId, files: [...new Set([...files, ...left])], asked: asked || !old?.queue && old?.asked || null, read: old?.read || 0, source: old?.source || 0, tries: 0, since: old?.since || Date.now() },
+        ...jobs.filter(job => job.root !== root)].slice(0, FOLDERS);
+      plain.runInAsyncScope(go);
     }
     return Object.freeze({
       // After a search: files = the documents that it could not read (to the end).
@@ -153059,22 +153082,27 @@ const DocumentReading = ((io, os, { AsyncResource }) => {
       },
       stop() { stopped = true; jobs = []; stopping?.abort(); },
       state: () => ({ folders: jobs.map(job => ({ root: job.root, read: job.read, left: job.queue ? job.queue.length + job.alone.length : null })), reading: !!stopping }),
-      settled: () => going || Promise.resolve(),
+      settled: async () => { while (going) await going; },
     });
   }
 
   // ── in the running program ──────────────────────────────────────────────────────────────────────────────────────
   const AT_WORK = ['turns', 'agentRuns', 'scheduler', 'steward', 'consumers', 'internalMcp'];
   const quiet = () => { const { phase, busy } = WorkDataMaintenanceHooks.status(); return phase === 'open' && WorkDataMaintenanceHooks.accepting() && !AT_WORK.some(kind => busy[kind] > 0) && ServerOwnership.Hooks.dataMoves?.() !== true; };
-  // What the thread may read, asked like a search asks it, with the settings and the folder of the thread as they are now.
+  // The folder, if the thread may read it: asked like a search asks it, with the settings, the model and the folder of the thread as they are now.
   async function allowed({ root, sessionId }) {
     const head = await readSessionRouteHead(sessionId); if (!head) return null;
-    const guard = await guardFileToolPath(root, { session: { id: sessionId, cwd: head.cwd, kind: head.kind }, sessionId, config: await readConfig() }, { tool: 'file_search', write: false });
-    return guard.ok && !guard.own ? guardedWalkRoot(root, guard) : null;
+    const guard = await guardFileToolPath(root, { session: { id: sessionId, cwd: head.cwd, kind: head.kind }, sessionId, config: configForSessionEngineRoute(await readConfig(), head) }, { tool: 'file_search', write: false });
+    if (!guard.ok || guard.own) return null;
+    const folder = guardedWalkRoot(root, guard); return (await io.stat(folder).catch(() => null))?.isDirectory() ? folder : null;
   }
-  async function read(files, seconds, signal) {
-    const ids = await sensitiveFileIdentities();
-    return FileVisualIo.documentTexts(files, path.join(externalRoot(), 'resources', 'native-file-read.py'), signal, seconds, undefined, ids.size ? st => isSensitiveHardlinkStat(st, ids) : null, true);
+  const open = async (files, folder) => (await withoutSensitivePaths(files.map(file => ({ path: file })), folder)).map(row => row.path);
+  async function read(files, seconds, signal, folder) {
+    const ids = await sensitiveFileIdentities(), kept = new Set(await open(files, folder));
+    if (signal.aborted) return new Map();
+    const got = await FileVisualIo.documentTexts([...kept], path.join(externalRoot(), 'resources', 'native-file-read.py'), signal, seconds, undefined, ids.size ? st => isSensitiveHardlinkStat(st, ids) : null, true);
+    for (const file of files) if (!kept.has(file) || got.get(file)?.refused) got.set(file, { gone: true });
+    return got;
   }
   // The newest search of the thread that had documents before it. Its own result says so, whatever engine made the call.
   function lastSearch({ messages }) {
@@ -153085,13 +153113,11 @@ const DocumentReading = ((io, os, { AsyncResource }) => {
     }
     return null;
   }
-  const start = (more = {}) => {
-    const reading = create({ quiet, allowed, read, lastSearch, sealed: () => !!PrivacyGateway.active(), full: () => !FileVisualIo.roomAhead(),
-      list: async ({ asked }, folder) => (await withoutSensitivePaths(await searchedDocuments(folder, asked), folder)).map(row => row.path), log: logEvent, ...more });
-    Object.assign(DocumentReadingHooks, { want: reading.want, opened: reading.opened, stop: reading.stop, state: reading.state });
-  };
+  const host = { quiet, allowed, read, lastSearch, sealed: () => PrivacyGateway.protectedNow({}), full: () => !FileVisualIo.roomAhead(), log: logEvent,
+    list: async (asked, folder, signal) => open(await searchedDocuments(folder, asked, signal), folder) };
+  const start = (more = {}) => { const { want, opened, stop, state } = create({ ...host, ...more }); Object.assign(DocumentReadingHooks, { want, opened, stop, state }); };
   Object.assign(DocumentReadingHooks, { start });   // 13 calls it when the server listens; a program that is no server reads nothing ahead
-  return Object.freeze({ create, lastSearch, allowed, quiet });
+  return Object.freeze({ create, host });
 })(require('node:fs/promises'), require('node:os'), require('node:async_hooks'));
 
 Object.assign(ThreadWorkspace, createThreadWorkspace({

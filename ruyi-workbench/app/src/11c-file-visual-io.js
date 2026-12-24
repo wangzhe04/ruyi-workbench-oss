@@ -122,46 +122,50 @@ const FileVisualIo = (() => {
     Buffer.from(shared.buffer).write(text, 'utf8');
     return { ...row, shared, blank: !text.split(/\r?\n/).some(line => /\S/.test(line) && !HEADING.test(line)) };
   }
-  // Room for text that nobody asked for yet (13bs): it never pushes out what was read or used in the last half hour.
+  // Room for text that nobody asked for yet (13bs): it never pushes out what was read or used in the last half hour. A search in turn pushes
+  // out such text first (row.ahead).
   function roomAhead(size = 1024 * 1024) {
     let free = KEPT_BYTES - keptBytes;
     for (const item of textCache.values()) { if (free >= size || item.used > Date.now() - FRESH_MS) break; free += sizeOf(item); }
     return free >= size;
   }
   function forgetTexts() { textCache.clear(); dropped.clear(); keptBytes = 0; generation += 1; }   // 正在读的那一批也不再留下
-  function rememberText(key, value) {
-    value.used = Date.now();
-    const before = textCache.get(key);
+  function rememberText(key, value, ahead = false) {
+    const before = textCache.get(key), stale = item => item.used <= Date.now() - FRESH_MS;
+    value.used = Date.now(); value.ahead = ahead && !(before && !before.ahead);
     // 两次搜索同时在读同一份长 PDF:读得更远的那份留下。
     if (before && (!before.nextPage || (value.nextPage || 0) < before.nextPage) && value.nextPage) return;
     if (before) { textCache.delete(key); keptBytes -= sizeOf(before); }
     textCache.set(key, value); keptBytes += sizeOf(value);
-    for (const [old, item] of textCache) {
+    for (const first of ahead ? [stale] : [item => item.ahead, () => true]) for (const [old, item] of textCache) {
       // 最新的一份总留着:否则一份特别长的文档每次都把自己的进度清掉,永远读不完。
-      if (keptBytes <= KEPT_BYTES || textCache.size === 1) break;
+      if (keptBytes <= KEPT_BYTES || textCache.size === 1) return;
+      if (item === value || !first(item)) continue;
       textCache.delete(old); keptBytes -= sizeOf(item); dropped.set(old, turn += 1);
       if (dropped.size > 100000) dropped.delete(dropped.keys().next().value);
     }
   }
   // wanted(file) = how much the name of the file has to do with the search: those are read first, then the small ones.
   // refuse(stat): files that must not be read (another name of a protected file); they come back as { refused: true }.
-  // ahead: for a later search (13bs), with the lowest priority; stops when there is no more room (found.full).
+  // ahead: for a later search (13bs), in the given order, with the lowest priority. Only what is complete or was read just now is in the result,
+  // { gone: true } for a file that is away. Stops when there is no more room (found.full); found.noReader = there is no Python.
   async function documentTexts(files, helperPath, signal, seconds, wanted = () => 0, refuse = null, ahead = false) {
-    const found = new Map(), keys = new Map(), ask = [], begun = new Map(), stats = [], since = generation;
+    const found = new Map(), keys = new Map(), ask = [], begun = new Map(), stats = [], since = generation; let known = 0;   // known: a search used them before
     for (let i = 0; i < files.length; i += 64) stats.push(...await Promise.all(files.slice(i, i + 64).map(file => io.stat(file, { bigint: true }).catch(() => null))));
     for (const [i, file] of files.entries()) {
       const st = stats[i];
-      if (!st || !st.isFile()) continue;
+      if (!st || !st.isFile()) { if (ahead) found.set(file, { gone: true }); continue; }
       if (refuse && await refuse(st)) { found.set(file, { refused: true }); continue; }
       const key = [file, st.size, st.mtimeNs, st.ctimeNs].join('\0');
       const hit = textCache.get(key);
-      if (hit) { hit.used = Date.now(); textCache.delete(key); textCache.set(key, hit); found.set(file, hit); }
+      if (hit && ahead) { if (!hit.nextPage) found.set(file, hit); }
+      else if (hit) { if (!hit.ahead) known += 1; hit.ahead = false; hit.used = Date.now(); textCache.delete(key); textCache.set(key, hit); found.set(file, hit); }
       if (hit && hit.nextPage) begun.set(file, hit);   // 上次时间到了只读了前一部分:接着往后读
       if (hit && !hit.nextPage) continue;
       keys.set(file, key); ask.push({ file, size: Number(st.size), wanted: wanted(file), dropped: dropped.get(key) || 0 });
     }
-    ask.sort((a, b) => b.wanted - a.wanted || a.dropped - b.dropped || a.size - b.size);   // 名字对得上的先读;一样的,小的先读:时限内能搜到的份数最多
-    if (!ask.length || typeof seconds === 'function' && !(seconds = seconds(found.size))) return found;
+    if (!ahead) ask.sort((a, b) => b.wanted - a.wanted || a.dropped - b.dropped || a.size - b.size);   // 名字对得上的先读;一样的,小的先读:时限内能搜到的份数最多
+    if (!ask.length || typeof seconds === 'function' && !(seconds = seconds(known))) return found;
     const candidates = [];
     if (process.env.RUYI_BUNDLED_PYTHON) candidates.push([process.env.RUYI_BUNDLED_PYTHON, []]);
     candidates.push(['python', []], process.platform === 'win32' ? ['py', ['-3']] : ['python3', []]);
@@ -175,7 +179,9 @@ const FileVisualIo = (() => {
         child.stdin.end(JSON.stringify(ask.map(item => [item.file, begun.has(item.file) ? begun.get(item.file).nextPage : 1])));
       });
       if (out.missing) continue;
+      let parsed = 0;
       for (const line of out.stdout.split('\n')) {
+        if ((parsed += line.length) > 1000000) { parsed = 0; await new Promise(setImmediate); }   // much text: others get their turn in between
         let row; try { row = JSON.parse(line); } catch { continue; }   // 到时被停下时最后一行可能是半截
         if (!row || !keys.has(row.path)) continue;
         const before = begun.get(row.path);
@@ -184,10 +190,11 @@ const FileVisualIo = (() => {
         row = keep(row);
         if (ahead && !roomAhead(sizeOf(row))) { found.full = true; break; }
         found.set(row.path, row);
-        if ((!row.partial || row.nextPage) && row.code !== 'reader_unavailable' && since === generation) rememberText(keys.get(row.path), row);
+        if ((!row.partial || row.nextPage) && row.code !== 'reader_unavailable' && since === generation) rememberText(keys.get(row.path), row, ahead);
       }
       return found;
     }
+    found.noReader = true;
     for (const item of ask) found.set(item.file, { code: 'reader_unavailable' });
     return found;
   }

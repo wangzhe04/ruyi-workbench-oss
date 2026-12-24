@@ -2062,22 +2062,23 @@ function rgListHighByteFiles(rg, base, filt, timeoutMs) {
   });
 }
 // rg 按 --max-filesize 跳过的文件它自己不说。带与不带这个上限各列一遍文件名,差集就是没搜到的那些;列不全(超时、太多)就不报。
-function rgListedFiles(rg, base, filt, limitMs = 3000) {
+function rgListedFiles(rg, base, filt, limitMs = 3000, signal = null) {
   return new Promise(resolve => {
     let out = '', whole = true;
     const child = cp.spawn(rg, ['--files', '--no-messages', ...filt, '--', base], { cwd: base, windowsHide: true });
     const stop = () => { whole = false; try { child.kill('SIGTERM'); } catch {} };
-    const timer = setTimeout(stop, limitMs);
+    const timer = setTimeout(stop, limitMs), end = value => { clearTimeout(timer); signal?.removeEventListener('abort', stop); resolve(value); };
+    if (signal?.aborted) stop(); else signal?.addEventListener('abort', stop, { once: true });
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', d => { out += d; if (out.length > 32_000_000) stop(); });
-    child.on('error', () => { clearTimeout(timer); resolve(null); });
-    child.on('close', () => { clearTimeout(timer); resolve(whole ? out.split(/\r?\n/).filter(Boolean) : null); });
+    child.on('error', () => end(null));
+    child.on('close', () => end(whole ? out.split(/\r?\n/).filter(Boolean) : null));
   });
 }
 // The documents that a search with these arguments looks at (13bs).
-async function searchedDocuments(root, asked) {
-  const rg = probeRg(), base = path.resolve(root), filt = rgFilter(base, asked), listed = rg ? await rgListedFiles(rg, base, asked.glob ? filt : ['--iglob', SEARCH_DOCUMENT_GLOB, ...filt], 8000).catch(() => null) : null;
-  return (listed || []).filter(file => SEARCH_DOCUMENT_EXT.test(file)).map(file => ({ path: path.resolve(base, file) }));
+async function searchedDocuments(root, asked, signal) {
+  const rg = (await probeRgAsync())?.path, base = path.resolve(root), filt = rgFilter(base, asked), listed = rg ? await rgListedFiles(rg, base, asked.glob ? filt : ['--iglob', SEARCH_DOCUMENT_GLOB, ...filt], 8000, signal).catch(() => null) : null;
+  return (listed || []).filter(file => SEARCH_DOCUMENT_EXT.test(file)).map(file => path.resolve(base, file));
 }
 async function rgSkippedLargeFiles(rg, base, filt) {
   const at = filt.indexOf('--max-filesize');

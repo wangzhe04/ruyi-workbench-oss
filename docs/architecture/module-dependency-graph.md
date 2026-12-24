@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 194 | 5624 | 5443 | 1235 | 74 | 0 | 1 |
+| 194 | 5624 | 5444 | 1236 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -207,7 +207,7 @@
 | 189 | `13ax-desktop-lifetime.js` | unclassified | 12 | 18 | 9 |
 | 190 | `13ax-work-data-attachment-upload.js` | unclassified | 3 | 9 | 5 |
 | 191 | `13au-work-data-runtime-host.js` | unclassified | 2 | 19 | 15 |
-| 192 | `13bs-document-reading.js` | unclassified | 1 | 17 | 10 |
+| 192 | `13bs-document-reading.js` | unclassified | 1 | 18 | 11 |
 | 193 | `14-main.js` | entrypoint | 29 | 654 | 61 |
 
 ## 模块边
@@ -1110,6 +1110,7 @@
 | `13bs-document-reading.js` | `01-config.js` | backward | `readConfig` |
 | `13bs-document-reading.js` | `01g-server-ownership.js` | backward | `ServerOwnership` |
 | `13bs-document-reading.js` | `02-session-store.js` | backward | `asResultObject`, `readSessionRouteHead` |
+| `13bs-document-reading.js` | `02e-session-engine-route.js` | backward | `configForSessionEngineRoute` |
 | `13bs-document-reading.js` | `03-bridge-guard.js` | backward | `guardFileToolPath`, `isSensitiveHardlinkStat`, `sensitiveFileIdentities`, `withoutSensitivePaths` |
 | `13bs-document-reading.js` | `03a-privacy-gateway.js` | backward | `PrivacyGateway` |
 | `13bs-document-reading.js` | `04-permission-runtime.js` | backward | `logEvent` |

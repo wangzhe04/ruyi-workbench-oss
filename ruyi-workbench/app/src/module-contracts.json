@@ -40616,6 +40616,13 @@
           ]
         },
         {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "configForSessionEngineRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "03-bridge-guard.js",
           "symbol": "guardFileToolPath",
           "kinds": [

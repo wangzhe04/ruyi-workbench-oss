@@ -5,8 +5,8 @@
   "summary": {
     "modules": 194,
     "providedSymbols": 5624,
-    "requiredSymbols": 5443,
-    "edges": 1235,
+    "requiredSymbols": 5444,
+    "edges": 1236,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -41012,6 +41012,13 @@
           ]
         },
         {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "configForSessionEngineRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "03-bridge-guard.js",
           "symbol": "guardFileToolPath",
           "kinds": [
@@ -55445,6 +55452,14 @@
       "symbols": [
         "asResultObject",
         "readSessionRouteHead"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bs-document-reading.js",
+      "to": "02e-session-engine-route.js",
+      "symbols": [
+        "configForSessionEngineRoute"
       ],
       "direction": "backward"
     },
