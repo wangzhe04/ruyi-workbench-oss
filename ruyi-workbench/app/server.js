@@ -12052,7 +12052,7 @@ const DataSigns = ((io, p) => {
   async function patiently(work, tries = 8) {
     for (let attempt = 0; ; attempt++) { try { return await work(); } catch (error) { if (!BUSY.has(error?.code) || attempt >= tries) throw error; await pause(20 + attempt * 40); } }
   }
-  const text = async file => { try { return (await patiently(() => io.readFile(file, 'utf8'))).replace(/^\uFEFF/, ''); } catch (error) { if (missing(error)) return null; throw error; } };
+  const text = async (file, tries) => { try { return (await patiently(() => io.readFile(file, 'utf8'), tries)).replace(/^\uFEFF/, ''); } catch (error) { if (missing(error)) return null; throw error; } };
 
   // ── what a sealed record looks like ────────────────────────────────────────────────────────────────────────────
   // Only folders that the program itself writes can hold sealed records. A user's file that looks like one is not touched.
@@ -12067,12 +12067,12 @@ const DataSigns = ((io, p) => {
   // ── at the start ───────────────────────────────────────────────────────────────────────────────────────────────
   // The list that names the folder with the present data. null: there is none, the data lies in `start` itself. undefined:
   // there is one that cannot be followed. Older data can lie around it, so the start must not fall back to that.
-  async function pointer(start) {
-    const file = at(start, LIST); let stat; try { stat = await patiently(() => io.lstat(file)); } catch (error) { if (missing(error)) return null; throw error; }
+  async function pointer(start, tries) {
+    const file = at(start, LIST); let stat; try { stat = await patiently(() => io.lstat(file), tries); } catch (error) { if (missing(error)) return null; throw error; }
     if (!stat.isFile() || stat.nlink !== 1 || stat.size > 4096) return undefined;
-    const body = await text(file); let value; try { value = JSON.parse(body); } catch { return undefined; }
+    const body = await text(file, tries); let value; try { value = JSON.parse(body); } catch { return undefined; }
     if (!ID.test(value?.id || '') || !['plain', 'encrypted'].includes(value.mode) || value.activeRoot !== 'generations/' + value.id) return undefined;
-    const root = at(start, '.work-data/generations/' + value.id), there = await patiently(() => io.lstat(root)).catch(error => { if (missing(error)) return null; throw error; });
+    const root = at(start, '.work-data/generations/' + value.id), there = await patiently(() => io.lstat(root), tries).catch(error => { if (missing(error)) return null; throw error; });
     return there?.isDirectory() && !there.isSymbolicLink() ? { mode: value.mode, root } : undefined;
   }
   // `whole` false: the first and the last 4 KB. true: every byte, because sealed and plain rows can be mixed.
@@ -12104,20 +12104,24 @@ const DataSigns = ((io, p) => {
     return hit;
   }
   // { stop: '' | 'encrypted' | 'damaged', root, sign, file }. `root` is where the data is, also plain data that 3.1 left in a generation.
-  async function look(start) {
-    const found = await pointer(start), stop = (kind, sign, file, root = start) => ({ stop: kind, root, sign, file });
+  // The list and the key file are waited for up to 12 s (24 tries), then the look fails: only data that was encrypted once has them.
+  async function look(start, tries = 24) {
+    const found = await pointer(start, tries), stop = (kind, sign, file, root = start) => ({ stop: kind, root, sign, file });
     if (found === undefined) return stop('damaged', 'list', LIST);
     if (found) return found.mode === 'encrypted' ? stop('encrypted', 'list', LIST, found.root) : { stop: '', root: found.root, sign: '', file: '' };
     // Without a list the switch counts, unless nothing else is there: then it was left behind (a restore by 3.2 kept it), and the
     // converter would find nothing to open either. It is searched in the text: half a file still shows it. The previous settings
     // are asked when the present ones are gone or cannot be read, as the program does.
-    let on = '';
+    // A key alone is no reason to stop: it stays behind when the encryption is switched off. But then every file is looked at.
+    const file = await text(at(start, KEY), tries), key = file !== null && !/"instanceId"\s*:\s*""/.test(file); let on = '';
     for (const name of ['config.json', 'config.json.prev']) {
-      const body = await text(at(start, name)); if (body === null) continue; if (/"workDataEncryptionV1"\s*:\s*true/.test(body)) { on = name; break; }
+      // Without a key file settings that nobody can read are no reason to stop: the sealed records tell, and the program has its own
+      // way to start without settings (01-config readConfig). Most users never had the encryption; a virus scanner must not lock them out.
+      let body; try { body = await text(at(start, name), key ? tries : 8); } catch (error) { if (key) throw error; continue; }
+      if (body === null) continue; if (/"workDataEncryptionV1"\s*:\s*true/.test(body)) { on = name; break; }
       try { if (JSON.parse(body)) break; } catch { /* damaged */ }
     }
-    // A key alone is no reason to stop: it stays behind when the encryption is switched off. But then every file is looked at.
-    const file = await text(at(start, KEY)), key = file !== null && !/"instanceId"\s*:\s*""/.test(file); if (on && key) return stop('encrypted', 'switch', on);
+    if (on && key) return stop('encrypted', 'switch', on);
     const hit = await marks(start, key || Boolean(on));
     return hit ? stop('encrypted', 'record', hit) : { stop: '', root: start, sign: '', file: '' };
   }
@@ -153355,12 +153359,13 @@ const DataHome = ((io, p, cryptoApi, fs) => {
     // A folder that the program can start from. The settings can lie in a generation (.work-data), as 3.1 left them.
     const holdsData = async dir => { const id = String((await readJson(p.join(dir, '.work-data', 'active-v1.json')))?.id || ''); return !!await Folders.exists(p.join(dir, ...(/^[a-f0-9]{48}$/.test(id) ? ['.work-data', 'generations', id] : []), 'config.json')); };
 
-    // Asked of the folder and not of the list: the converter on the command line writes nothing into it. Data that is still
-    // sealed may not open here, and then no start would work any more. Remembered for a moment, because the page asks often.
+    // Asked of the folder and not of the list: the converter on the command line writes nothing into it. The start asks the same
+    // question (13bs): on data where it stops, nobody could switch back. Remembered for a moment, because the page asks often; a
+    // folder with a key file is read as a whole, so what took long is remembered longer.
     const plainSeen = new Map();
     async function holdsPlainData(dir, fresh = false) {
-      if (!await holdsData(dir)) return false; const id = Folders.identity(await io.stat(dir, { bigint: true })), name = id.dev + ':' + id.ino, seen = plainSeen.get(name); if (seen && !fresh && Math.abs(host.now() - seen.at) < 30000) return seen.plain;
-      const found = await Folders.encryptionSigns(dir), plain = !found.written && !found.signs.marker && !found.pointerDamaged; plainSeen.set(name, { at: host.now(), plain }); return plain;
+      if (!await holdsData(dir)) return false; const id = Folders.identity(await io.stat(dir, { bigint: true })), name = id.dev + ':' + id.ino, seen = plainSeen.get(name); if (seen && !fresh && Math.abs(host.now() - seen.at) < seen.keep) return seen.plain;
+      const began = host.now(), plain = (await DataSigns.look(dir, 8)).stop === '', at = host.now(); plainSeen.set(name, { at, plain, keep: Math.max(30000, 10 * (at - began)) }); return plain;
     }
 
     async function where() {
@@ -153520,7 +153525,7 @@ const DataHome = ((io, p, cryptoApi, fs) => {
       // The usual place itself can be a link to another disk; the program starts through it, without a start record.
       const usual = Folders.same(target, place.usual) || Folders.same(target, place.usualReal), dir = usual ? place.usualReal : target; if (usual) target = place.usual;
       const stat = await Folders.exists(dir).catch(() => null); if (!stat?.isDirectory() || stat.isSymbolicLink() || !Folders.same(await io.realpath(dir), dir) || Folders.overlap(dir, place.start)) fail('target_invalid');
-      if (!await holdsData(dir)) fail('target_invalid'); if (!await holdsPlainData(dir, true)) fail('target_encrypted', { path: target });
+      if (!await holdsData(dir)) fail('target_invalid'); if (!await holdsPlainData(dir, true).catch(error => fail('folder_busy', { path: String(error?.path || target) }, error))) fail('target_encrypted', { path: target });
       const release = await own([dir], 'folder_in_use');
       try { return await host.settle(ctx, async lease => { pointOfNoReturn(ctx); const dirs = [place.start, place.works];
         // Noted before the start record changes: a kill in between must not make the former folder unknown.
@@ -153681,10 +153686,15 @@ const DataHome = ((io, p, cryptoApi, fs) => {
       const found = await leftOvers(usual, more); if (found.length) await remember(found, 'unfinished');
     }
     // 3.1 tried its encryption on a whole copy next to the data, keys included. One whose process was killed stays there, and nothing
-    // else removes it. Its name says for sure what it is, so nothing in it has to be compared before it goes.
+    // else removes it. Its name says for sure what it is, so nothing in it has to be compared before it goes. The data can have
+    // moved since then, so the usual place and the old copies are asked, too, but a disk that does not answer is not waited for.
     async function noticeRehearsals() {
-      const base = p.dirname(await real(host.dataRoot())), known = new Set((await oldState()).items.map(row => Folders.key(row.path)));
-      for (const name of await io.readdir(base).catch(() => [])) if (/^\.ruyi-work-data-rehearsal-[a-f0-9]{48}$/.test(name) && !known.has(Folders.key(p.join(base, name)))) { const dir = p.join(base, name), stat = await Folders.exists(dir); if (stat?.isDirectory() && !stat.isSymbolicLink()) await remember([dir], 'rehearsal', { since: Number(stat.mtimeMs) }); }
+      const rows = (await oldState()).items, known = new Set(rows.map(row => Folders.key(row.path))), found = [], search = async () => {
+        const asked = new Set(); for (const dir of [host.dataRoot(), p.resolve(host.usual()), ...rows.map(row => row.path)]) { const base = p.dirname(await real(dir).catch(() => dir)); if (asked.has(Folders.key(base))) continue; asked.add(Folders.key(base));
+          for (const name of await io.readdir(base).catch(() => [])) if (/^\.ruyi-work-data-rehearsal-[a-f0-9]{48}$/.test(name)) found.push(p.join(base, name)); }
+      };
+      await Promise.race([search(), new Promise(resolve => AbortSignal.timeout(3000).addEventListener('abort', resolve))]);
+      for (const dir of found.splice(0)) if (!known.has(Folders.key(dir))) { const stat = await Folders.exists(dir); if (stat?.isDirectory() && !stat.isSymbolicLink()) await remember([dir], 'rehearsal', { since: Number(stat.mtimeMs) }); }
     }
     // Before the start looks at the data (13bs DataStop) only an unfinished move is finished. The lists of old copies wait
     // until the data is really opened: a start that stops leaves everything as it is.
@@ -153918,11 +153928,13 @@ const DataStop = (() => {
           named ? `Afterwards set the environment variable ${named} to the new folder. Then close Ruyi and open it again.` : 'When it asks whether Ruyi should use the new data next time, type y and press Enter. Then close Ruyi and open it again.'],
         after: ['After a new computer or a new installation of Windows you need the full recovery package that you exported earlier, and its password. Without it nobody can open this data.', 'If you do not want to convert it now: Ruyi 3.2 still opens it.'] },
     };
+    // A start record names this folder. When it has another name the start goes to the usual place, and older data can be there.
+    const usual = dataRootSource() === 'preference' ? Object.values(defaultDataRoots()).find(dir => bootRootPreferenceFold(dir) !== bootRootPreferenceFold(dataRoot()) && lstatOrNull(dir)) : '';
     return {
       zh: { title: '如意没有打开这份数据', before: [`没有改动任何文件。数据文件夹：${data}`, `登记文件 ${at(path.join(dataRoot(), ...found.file.split('/')))} 读不出，或者它指的那一份数据不见了。请不要删除 .work-data 文件夹：你的数据可能就在里面。`, ...away[0]],
-        steps: ['重新启动电脑，再打开如意。', '还是这样，而且你有备份：给这个数据文件夹换个名字，不要删除它。再打开如意，它会从空的开始；在「设置 → 通用 → 权限与安全 → 备份与恢复」里恢复备份。', '没有备份：把这一页发给支持人员。'], after: [] },
+        steps: ['重新启动电脑，再打开如意。', `还是这样，而且你有备份：给这个数据文件夹换个名字，不要删除它。再打开如意，${usual ? `它会打开 ${at(usual)}，那里可能是更早的数据，不是现在这一份` : '它会从空的开始'}；在「设置 → 通用 → 权限与安全 → 备份与恢复」里恢复备份。`, '没有备份：把这一页发给支持人员。'], after: [] },
       en: { title: 'Ruyi did not open this data', before: [`No file was changed. Data folder: ${data}`, `The list ${at(path.join(dataRoot(), ...found.file.split('/')))} cannot be read, or the data that it names is gone. Do not delete the folder .work-data: your data may be in it.`, ...away[1]],
-        steps: ['Restart the computer and open Ruyi again.', 'If it stays like this and you have a backup: give this data folder another name, do not delete it. Open Ruyi again; it begins empty. Restore the backup under Settings → General → Permissions & safety → Backup and restore.', 'Without a backup, send this page to the support.'], after: [] },
+        steps: ['Restart the computer and open Ruyi again.', `If it stays like this and you have a backup: give this data folder another name, do not delete it. Open Ruyi again; ${usual ? `it opens ${at(usual)}, which may hold older data, not the present one` : 'it begins empty'}. Restore the backup under Settings → General → Permissions & safety → Backup and restore.`, 'Without a backup, send this page to the support.'], after: [] },
     };
   }
   const plain = value => value.replaceAll('\u0001', '').replaceAll('\u0002', '');
@@ -153948,7 +153960,7 @@ const DataStop = (() => {
     return found.stop ? stop(found) : null;
   }
   const stop = found => { leaveDataRootAlone(); return found; };
-  // The settings, the list or the key file cannot be read. Without them nobody can tell what the folder is.
+  // The list or the key file cannot be read, or the settings beside a key file. Without them nobody can tell what the folder is.
   function unreadable(error) { if (!error?.syscall) throw error; return stop({ stop: 'busy', root: dataRoot(), sign: '', file: error.path || dataRoot(), cause: String(error.code) }); }
   // The check of the list when the folder is opened (01v WorkDataManifest, 01z) is stricter than the look: it also refuses links on the way.
   function damaged(error) {
@@ -155883,17 +155895,9 @@ async function main() {
   // Detect the raw option before parseArgs can consume a following "doctor" as
   // its value or hide an =value spelling among ordinary doctor options.
   const raw = process.argv.slice(2);
-  const transitionOptions=['--settle-work-data-transition','--retire-work-data-transition'];
-  if (raw.some(value => transitionOptions.some(option=>value===option||value.startsWith(option+'=')))) {
-    if (raw.length !== 2 || raw[0] !== 'doctor' || !transitionOptions.includes(raw[1])
-      || argv[raw[1].slice(2)] !== true || argv._.length !== 1 || Object.keys(argv).length !== 2)
-      throw Object.assign(Error('work_data_setup.private_command_invalid'), {code:'work_data_setup.private_command_invalid',retry:false});
-    const retireInverse=raw[1]==='--retire-work-data-transition';
-    const result = await WorkDataRuntimeHost.create().recoverPreparedTransition({base:dataRoot(),settleForward:!retireInverse,retireInverse});
-    console.log(JSON.stringify(result));return result;
-  }
-  // Texts of 3.1 and 3.2 name these two. What they put in order is only read by the converter now.
-  if (raw.some(value => /^--recover-work-data-(?:intent|source)(?:=|$)/.test(value))) { console.error(GONE_COMMAND); process.exitCode = 1; return; }
+  // Texts of 3.1 and 3.2 name these. What they put in order is only read by the converter now, and they would write into data
+  // that this version leaves alone.
+  if (raw.some(value => /^--(?:recover-work-data-(?:intent|source)|(?:settle|retire)-work-data-transition)(?:=|$)/.test(value))) { console.error(GONE_COMMAND); process.exitCode = 1; return; }
   if (command === WorkDataVerifierEntry.COMMAND) {
     const rawVerifierArgv = process.argv.slice(2);
     if (rawVerifierArgv.length !== 1 || rawVerifierArgv[0] !== WorkDataVerifierEntry.COMMAND || argv._.length !== 1 || Object.keys(argv).length !== 1) throw Object.assign(Error('work_data_setup.private_command_invalid'), {code:'work_data_setup.private_command_invalid'});

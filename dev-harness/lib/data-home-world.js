@@ -23,7 +23,7 @@ function world(t, { setup = 'restored', explicit = false, desktop = false, legac
   if (setup === 'restored') {
     w.start = path.join(user, 'restored'); put(path.join(usual, 'config.json'), OLD, past - HOUR); put(path.join(usual, 'hyperlink', 'old.json'), '{}', past - HOUR); if (oldWorks) put(path.join(usual + '-components', 'old.wav'), 'old', past - HOUR);
     put(path.join(w.start, 'config.json'), CURRENT, past); put(path.join(w.start, 'sessions', 'chat.json'), 'chat', past); put(w.record, JSON.stringify({ base: w.start, baseIdentity: idOf(w.start) }));
-  } else { w.start = usual; put(path.join(usual, '.work-data', 'active-v1.json'), JSON.stringify({ id: GENERATION, mode: 'plain' }), past); put(path.join(activeOf(usual), 'config.json'), CURRENT, past); put(path.join(activeOf(usual), 'sessions', 'chat.json'), 'chat', past); }
+  } else { w.start = usual; put(path.join(usual, '.work-data', 'active-v1.json'), JSON.stringify({ schema: 1, generation: 1, id: GENERATION, mode: 'plain', activeRoot: 'generations/' + GENERATION }), past); put(path.join(activeOf(usual), 'config.json'), CURRENT, past); put(path.join(activeOf(usual), 'sessions', 'chat.json'), 'chat', past); }
   if (works) put(path.join(w.start + '-components', 'song.wav'), 'song', past);
   // Which folder a start uses: like 00-boot.
   w.resolve = () => { if (explicit) return usual; const row = JSON.parse(read(w.record) || 'null'); if (row && fs.existsSync(row.base) && idOf(row.base).ino === row.baseIdentity.ino) return row.base; return usual; };

@@ -225,9 +225,14 @@ test('the way back: with its own works, through a link, and never into data that
   // The usual place is a link to another disk: moving is refused, switching back is not.
   { const w = world(t), far = path.join(w.dir, 'platte F'); fs.mkdirSync(far); fs.renameSync(w.usual, path.join(far, 'Ruyi')); fs.symlinkSync(path.join(far, 'Ruyi'), w.usual, 'junction'); const me = await w.serve(), row = (await me.api.oldCopies())[0]; assert.deepEqual([row.path, row.usable], [w.usual, true]); await me.api.switchTo({ target: row.path }, ctx()); assert.equal(read(w.record), null); assert.ok(w.locked.has(path.join(far, 'Ruyi').toLowerCase())); await me.api.undoSwitch(); assert.equal(w.resolve(), w.start); await me.api.switchTo({ target: row.path }, ctx()); me.end(); assert.equal(which((await w.serve()).root), OLD); }
   // The command line converted encrypted data and switched to it; the list knows nothing of the original.
-  for (const [name, seal] of [['written encrypted', w => put(path.join(w.usual, 'config.json'), '{"workDataEncryptionV1":true}')], ['a sealed record is left', w => put(path.join(w.usual, 'sessions', 'zu.json'), '{"workData":2,"x":1}')]]) {
+  const key = w => put(path.join(w.usual, 'work-data-key-v1.json'), '{"instanceId":"x"}');
+  for (const [name, seal] of [['written encrypted', w => { put(path.join(w.usual, 'config.json'), '{"workDataEncryptionV1":true}'); key(w); }], ['a sealed record is left', w => put(path.join(w.usual, 'sessions', 'zu.json'), '{"workData":2,"x":1}')],
+    ['one record deep inside, beside a key file', w => { put(path.join(w.usual, 'agent-runs', 'sess_a', 'run_1.json'), '{"workData":2,"x":1}'); key(w); }]]) {
     const w = world(t); seal(w); const me = await w.serve(), row = (await me.api.oldCopies())[0]; assert.deepEqual([row.path, row.reason, row.usable], [w.usual, 'usual', false], name); await assert.rejects(me.api.switchTo({ target: w.usual }, ctx()), code('target_encrypted'), name); assert.equal(w.resolve(), w.start); assert.equal(me.open, true); assert.equal(w.locked.size, 1);
   }
+  // The start decides, and nobody else: an old switch without a key file, or a key file alone, stops no start. A key file that a program holds: later again.
+  for (const seal of [w => put(path.join(w.usual, 'config.json'), '{"which":"old","workDataEncryptionV1":true}'), key]) { const w = world(t); seal(w); const me = await w.serve(); assert.equal((await me.api.oldCopies())[0].usable, true); await me.api.switchTo({ target: w.usual }, ctx()); me.end(); assert.match(which((await w.serve()).root), /"which":"old"/); }
+  { const w = world(t), me = await w.serve(), readFile = fsp.readFile; key(w); fsp.readFile = async (file, ...rest) => { if (/work-data-key/.test(String(file))) throw Object.assign(Error('EBUSY'), { code: 'EBUSY', syscall: 'open', path: String(file) }); return readFile(file, ...rest); }; try { await assert.rejects(me.api.switchTo({ target: w.usual }, ctx()), code('folder_busy')); assert.equal(me.open, true); } finally { fsp.readFile = readFile; } }
   // An unfinished job of 3.1 says nothing about the data: the list is written in one step, so what it names is whole. Ruyi starts on it (3.3).
   { const w = world(t), job = path.join(w.usual, '.work-data', 'maintenance-v1.json'); put(job, '{}'); const me = await w.serve(), row = (await me.api.oldCopies())[0]; assert.deepEqual([row.path, row.reason, row.usable], [w.usual, 'usual', true]); await me.api.switchTo({ target: w.usual }, ctx()); me.end(); assert.equal(which((await w.serve()).root), OLD); assert.equal(read(job), '{}'); }
   // A start record that is gone although its remover reports an error is put back.
@@ -248,6 +253,13 @@ test('a copy that 3.1 made to try its encryption and left behind is shown and ca
   // A version 3.2 beside this one that still works in it keeps it.
   w.locked.set(path.resolve(left).toLowerCase(), {}); await assert.rejects(me.api.removeOld({ paths: [left] }), code('old_copy_not_removable')); assert.ok(fs.existsSync(path.join(left, 'config.json'))); w.locked.clear();
   assert.deepEqual((await me.api.removeOld({ paths: [left] }, ctx())).removed, [left]); assert.ok(!fs.existsSync(left)); for (const dir of alike) assert.equal(read(path.join(dir, 'config.json')), '{}');
+});
+
+test('such a copy is found, too, when the data has moved since: beside the usual place and beside a former folder on another disk', async t => {
+  const w = world(t), name = n => '.ruyi-work-data-rehearsal-' + String(n).repeat(48), far = path.join(w.dir, 'platte F'), former = path.join(far, 'früher'), gone = path.join(w.dir, 'weg', 'daten'); put(path.join(former, 'config.json'), '{}');
+  const moved = path.join(w.dir, 'platte G', 'neu'); fs.mkdirSync(path.dirname(moved)); fs.renameSync(w.start, moved); fs.renameSync(w.start + '-components', moved + '-components'); put(w.record, JSON.stringify({ base: moved, baseIdentity: idOf(moved) }));
+  put(path.join(w.user, '.ruyi', 'data-old-copies-v1.json'), JSON.stringify({ schema: 1, items: [{ path: gone, dev: '1', ino: '1', reason: 'converted' }, { path: former, ...idOf(former), reason: 'converted' }], late: [] })); const left = [path.join(w.user, name(1)), path.join(far, name(2)), path.join(w.dir, 'platte G', name(3))]; for (const dir of left) put(path.join(dir, 'config.json'), '{}');
+  const me = await w.serve(), rows = (await me.api.oldCopies({ measure: true })).filter(row => row.reason === 'rehearsal'); assert.deepEqual(rows.map(row => row.path).sort(), [...left].sort()); assert.ok(rows.every(row => row.removable && me.api.known().includes(row.path))); assert.deepEqual((await me.api.removeOld({ paths: left }, ctx())).removed, left); me.end();
 });
 
 test('a start that stops before the data is opened finishes a move, but changes no list; the next one that opens it catches up', async t => {

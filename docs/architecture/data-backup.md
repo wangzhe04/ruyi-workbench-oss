@@ -35,7 +35,8 @@ into memory; only an unfinished move is finished before it. It only reads.
 | no list, the old switch is `true` in the text of `config.json` (else `.prev`), and a key file | stops: encrypted |
 | no list, a sealed record in the first or last 4 KB of 16 files in each of 8 places; in any byte of any file if there is a key file or the switch | stops: encrypted |
 | only the key file, or only the switch, and no sealed record | goes on. A switch alone was left behind by a restore of 3.2; there is nothing to convert |
-| the settings, the list or the key file cannot be read now | stops: a page that names the file; nobody can tell yet what the folder is |
+| the list or the key file cannot be read for 12 seconds, or the settings beside a key file | stops: a page that names the file; nobody can tell yet what the folder is |
+| no list and no key file, and the settings cannot be read | goes on if there is no sealed record: `readConfig` has its own way to start without settings. Whoever never had the encryption is never stopped by a virus scanner |
 
 A start that stops lets go of the lock and shows one page (`DataStop`, `13bs-data-stop-page.js`), in the window or, with
 `--open`, in the browser: the folder, the converter, what to enter there. `install`, `doctor` and `mcp-config` print the same
@@ -46,7 +47,11 @@ its refusal of a list leads to the same page. A restore leaves out the old switc
 part of a backup.
 
 A whole copy `.ruyi-work-data-rehearsal-<48 hex>` next to the data was made by 3.1 to try the encryption and stays behind when its
-process was killed. It holds the data and the keys in plain form. It is shown under "old copies" and can be removed there.
+process was killed. It holds the data and the keys in plain form. It is shown under "old copies" and can be removed there. The
+start looks for it next to the data, the usual place and every folder in the list of old copies, for 3 seconds at most.
+
+The settings page asks the same `look` before it offers to switch to a folder (`13bo` `holdsPlainData`): a folder on which the
+next start would stop is not offered.
 
 ## Backup file
 

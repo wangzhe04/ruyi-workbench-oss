@@ -40723,6 +40723,13 @@
       ],
       "requires": [
         {
+          "provider": "01v-data-signs.js",
+          "symbol": "DataSigns",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "13bk-data-backup-format.js",
           "symbol": "DataBackupFormat",
           "kinds": [
@@ -41051,7 +41058,21 @@
       "requires": [
         {
           "provider": "00-boot.js",
+          "symbol": "bootRootPreferenceFold",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "dataRoot",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "dataRootSource",
           "kinds": [
             "call"
           ]
@@ -41068,6 +41089,13 @@
           "symbol": "DEFAULT_PORT",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "defaultDataRoots",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -41101,6 +41129,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "leaveDataRootAlone",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "lstatOrNull",
           "kinds": [
             "call"
           ]

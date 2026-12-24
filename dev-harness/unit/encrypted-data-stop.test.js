@@ -70,11 +70,26 @@ test('a chat, a log or a whole folder that nobody can open does not stop a norma
   try { assert.equal((await look(base)).stop, 'encrypted', 'the others still tell'); } finally { Object.assign(fsp, real); }
 });
 
-test('settings that are held are waited for; when they stay held the start shows a page with their name and changes nothing', async () => {
-  const base = folder({ 'config.json': '{}', 'sessions/a.json': CHAT }, DATA); let left = 0; fsp.readFile = async (file, ...rest) => { if (String(file) === path.join(base, 'config.json') && left-- > 0) throw Object.assign(Error('EBUSY'), { code: 'EBUSY', syscall: 'open', path: String(file) }); return real.readFile(file, ...rest); };
-  left = 3; assert.equal((await look(base)).stop, ''); left = Infinity; const before = census(base), other = load(), found = await other.DataStop.look(), page = other.DataStop.page(found, false);
+// The settings file, the key file or the list is refused as often as `left` says, as another program does it that has them open. The pauses are
+// counted and not waited for.
+async function whileHeld(base, rel, left, work) {
+  const file = path.join(base, ...rel.split('/')), wait = global.setTimeout; let waited = 0; global.setTimeout = (done, ms, ...rest) => { waited += ms; return wait(done, 0, ...rest); };
+  fsp.readFile = async (name, ...rest) => { if (String(name) === file && left-- > 0) throw Object.assign(Error('EBUSY'), { code: 'EBUSY', syscall: 'open', path: String(name) }); return real.readFile(name, ...rest); };
+  try { return { value: await work(), waited }; } finally { global.setTimeout = wait; Object.assign(fsp, real); }
+}
+test('whoever never had the encryption is not stopped by a program that holds the settings, however long; sealed records still tell', async () => {
+  const base = folder({ 'config.json': '{}', 'config.json.prev': '{}', 'sessions/a.json': CHAT }), held = await whileHeld(base, 'config.json', Infinity, () => look(base)); assert.equal(held.value.stop, ''); assert.ok(held.waited < 3000, 'the start is not kept long: ' + held.waited);
+  assert.equal((await whileHeld(folder({ 'config.json': '{}', 'sessions/a.json': SEALED }), 'config.json', Infinity, () => app.DataSigns.look(path.join(root, 'f' + folders)))).value.stop, 'encrypted');
+  // The whole question of the start, too. After it the program goes on without the settings for the moment, as ever (01-config readConfig).
+  folder({ 'config.json': '{}', 'sessions/a.json': CHAT }, DATA); const own = load(); assert.equal((await whileHeld(DATA, 'config.json', Infinity, () => own.DataStop.look())).value, null); await own.ensureDirs(); fs.rmSync(DATA, { recursive: true, force: true });
+});
+
+test('data that had the encryption once: a held file is waited for, at least ten seconds; then the start shows a page with its name and changes nothing', async () => {
+  const base = folder({ 'config.json': '{}', 'sessions/a.json': CHAT, 'work-data-key-v1.json': KEY }, DATA); for (const rel of ['config.json', 'work-data-key-v1.json']) assert.equal((await whileHeld(base, rel, 20, () => look(base))).value.stop, '', rel);
+  const listed = folder({ '.work-data/active-v1.json': list(), [GEN + 'config.json']: '{}' }); assert.equal((await whileHeld(listed, '.work-data/active-v1.json', 20, () => look(listed))).value.stop, ''); await assert.rejects(whileHeld(listed, '.work-data/active-v1.json', Infinity, () => look(listed)), { code: 'EBUSY' });
+  const before = census(base), other = load(), { value: found, waited } = await whileHeld(base, 'config.json', Infinity, () => other.DataStop.look()), page = other.DataStop.page(found, false); assert.ok(waited >= 10000 && waited <= 15000, 'waited ' + waited);
   assert.deepEqual([found.stop, found.file], ['busy', path.join(base, 'config.json')]); for (const part of [/现在读不了你的数据/, /cannot be read now/, /没有改动任何文件/, /config\.json/]) assert.match(page, part); assert.doesNotMatch(page, /Convert-Encrypted-Data/); assert.deepEqual(census(base), before);
-  Object.assign(fsp, real); assert.equal(await app.DataStop.look(), null); await app.ensureDirs(); assert.ok(fs.existsSync(path.join(base, 'sessions')), 'after that the program works as ever');
+  assert.equal(await app.DataStop.look(), null); await app.ensureDirs(); assert.ok(fs.existsSync(path.join(base, 'sessions')), 'after that the program works as ever');
 });
 
 test('a refusal at the opening leads to a page as well: a list that cannot be followed, or only a file that is held', () => {
@@ -93,7 +108,17 @@ test('the page and the words for the commands: folder, program and way out in bo
     assert.ok(text.includes(chinese) && text.includes(DATA) && !/<|[\u0001\u0002]/.test(text)); const refused = app.DataStop.refusal(found); assert.equal(refused.stack, text); assert.equal(refused.code, 'data_signs.' + found.stop);
   }
   assert.ok(pages(broken).every(page => !page.includes('Convert-Encrypted-Data')), 'the converter refuses such a list as well');
+  assert.match(pages(broken)[0], /它会从空的开始/); assert.match(pages(broken)[1], /it begins empty/);
   delete process.env.RUYI_HOME; try { const [zh] = pages(sealed); assert.match(zh, /输入 y 再按回车/); assert.doesNotMatch(zh, /环境变量/); } finally { process.env.RUYI_HOME = DATA; }
+});
+
+test('a damaged list in a folder that the start record names: the page says which older data opens after the renaming, not "it begins empty"', () => {
+  const home = path.join(root, 'home'), record = path.join(home, '.ruyi', 'boot-root-v1.json'), usual = path.join(home, '.ruyi-workbench'), named = fs.realpathSync.native(folder({ '.work-data/active-v1.json': '{' })), { dev, ino } = fs.lstatSync(named, { bigint: true });
+  fs.mkdirSync(path.dirname(record), { recursive: true }); fs.writeFileSync(record, JSON.stringify({ schema: 1, kind: 'restored-boot-root', resultId: 'a'.repeat(48), resultSha256: 'b'.repeat(64), createdAt: new Date().toISOString(), base: named, baseIdentity: { dev: String(dev), ino: String(ino) }, authority: { generation: 0, id: null, mode: 'plain', sha256: null } })); delete process.env.RUYI_HOME;
+  try {
+    const own = load(), pages = () => [false, true].map(english => own.DataStop.page({ stop: 'damaged', root: named, sign: 'list', file: '.work-data/active-v1.json' }, english).replace(/<[^>]+>/g, '').replaceAll('&amp;', '&')); let [zh, en] = pages(); assert.ok(zh.includes(path.basename(named)), 'the record is used'); assert.match(zh, /它会从空的开始/); assert.match(en, /it begins empty/);
+    fs.mkdirSync(usual); [zh, en] = pages(); assert.ok(zh.includes('它会打开 ' + usual + '，那里可能是更早的数据') && en.includes('it opens ' + usual + ', which may hold older data'), zh.slice(0, 600)); assert.doesNotMatch(zh + en, /从空的开始|begins empty|\$\{/);
+  } finally { process.env.RUYI_HOME = DATA; fs.rmSync(record, { force: true }); fs.rmSync(usual, { recursive: true, force: true }); }
 });
 
 test('from the moment that the start stops nothing in the process makes a folder or writes a log line', async () => {

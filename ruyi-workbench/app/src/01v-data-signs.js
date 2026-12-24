@@ -11,7 +11,7 @@ const DataSigns = ((io, p) => {
   async function patiently(work, tries = 8) {
     for (let attempt = 0; ; attempt++) { try { return await work(); } catch (error) { if (!BUSY.has(error?.code) || attempt >= tries) throw error; await pause(20 + attempt * 40); } }
   }
-  const text = async file => { try { return (await patiently(() => io.readFile(file, 'utf8'))).replace(/^\uFEFF/, ''); } catch (error) { if (missing(error)) return null; throw error; } };
+  const text = async (file, tries) => { try { return (await patiently(() => io.readFile(file, 'utf8'), tries)).replace(/^\uFEFF/, ''); } catch (error) { if (missing(error)) return null; throw error; } };
 
   // ── what a sealed record looks like ────────────────────────────────────────────────────────────────────────────
   // Only folders that the program itself writes can hold sealed records. A user's file that looks like one is not touched.
@@ -26,12 +26,12 @@ const DataSigns = ((io, p) => {
   // ── at the start ───────────────────────────────────────────────────────────────────────────────────────────────
   // The list that names the folder with the present data. null: there is none, the data lies in `start` itself. undefined:
   // there is one that cannot be followed. Older data can lie around it, so the start must not fall back to that.
-  async function pointer(start) {
-    const file = at(start, LIST); let stat; try { stat = await patiently(() => io.lstat(file)); } catch (error) { if (missing(error)) return null; throw error; }
+  async function pointer(start, tries) {
+    const file = at(start, LIST); let stat; try { stat = await patiently(() => io.lstat(file), tries); } catch (error) { if (missing(error)) return null; throw error; }
     if (!stat.isFile() || stat.nlink !== 1 || stat.size > 4096) return undefined;
-    const body = await text(file); let value; try { value = JSON.parse(body); } catch { return undefined; }
+    const body = await text(file, tries); let value; try { value = JSON.parse(body); } catch { return undefined; }
     if (!ID.test(value?.id || '') || !['plain', 'encrypted'].includes(value.mode) || value.activeRoot !== 'generations/' + value.id) return undefined;
-    const root = at(start, '.work-data/generations/' + value.id), there = await patiently(() => io.lstat(root)).catch(error => { if (missing(error)) return null; throw error; });
+    const root = at(start, '.work-data/generations/' + value.id), there = await patiently(() => io.lstat(root), tries).catch(error => { if (missing(error)) return null; throw error; });
     return there?.isDirectory() && !there.isSymbolicLink() ? { mode: value.mode, root } : undefined;
   }
   // `whole` false: the first and the last 4 KB. true: every byte, because sealed and plain rows can be mixed.
@@ -63,20 +63,24 @@ const DataSigns = ((io, p) => {
     return hit;
   }
   // { stop: '' | 'encrypted' | 'damaged', root, sign, file }. `root` is where the data is, also plain data that 3.1 left in a generation.
-  async function look(start) {
-    const found = await pointer(start), stop = (kind, sign, file, root = start) => ({ stop: kind, root, sign, file });
+  // The list and the key file are waited for up to 12 s (24 tries), then the look fails: only data that was encrypted once has them.
+  async function look(start, tries = 24) {
+    const found = await pointer(start, tries), stop = (kind, sign, file, root = start) => ({ stop: kind, root, sign, file });
     if (found === undefined) return stop('damaged', 'list', LIST);
     if (found) return found.mode === 'encrypted' ? stop('encrypted', 'list', LIST, found.root) : { stop: '', root: found.root, sign: '', file: '' };
     // Without a list the switch counts, unless nothing else is there: then it was left behind (a restore by 3.2 kept it), and the
     // converter would find nothing to open either. It is searched in the text: half a file still shows it. The previous settings
     // are asked when the present ones are gone or cannot be read, as the program does.
-    let on = '';
+    // A key alone is no reason to stop: it stays behind when the encryption is switched off. But then every file is looked at.
+    const file = await text(at(start, KEY), tries), key = file !== null && !/"instanceId"\s*:\s*""/.test(file); let on = '';
     for (const name of ['config.json', 'config.json.prev']) {
-      const body = await text(at(start, name)); if (body === null) continue; if (/"workDataEncryptionV1"\s*:\s*true/.test(body)) { on = name; break; }
+      // Without a key file settings that nobody can read are no reason to stop: the sealed records tell, and the program has its own
+      // way to start without settings (01-config readConfig). Most users never had the encryption; a virus scanner must not lock them out.
+      let body; try { body = await text(at(start, name), key ? tries : 8); } catch (error) { if (key) throw error; continue; }
+      if (body === null) continue; if (/"workDataEncryptionV1"\s*:\s*true/.test(body)) { on = name; break; }
       try { if (JSON.parse(body)) break; } catch { /* damaged */ }
     }
-    // A key alone is no reason to stop: it stays behind when the encryption is switched off. But then every file is looked at.
-    const file = await text(at(start, KEY)), key = file !== null && !/"instanceId"\s*:\s*""/.test(file); if (on && key) return stop('encrypted', 'switch', on);
+    if (on && key) return stop('encrypted', 'switch', on);
     const hit = await marks(start, key || Boolean(on));
     return hit ? stop('encrypted', 'record', hit) : { stop: '', root: start, sign: '', file: '' };
   }

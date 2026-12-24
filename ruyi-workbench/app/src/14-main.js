@@ -403,17 +403,9 @@ async function main() {
   // Detect the raw option before parseArgs can consume a following "doctor" as
   // its value or hide an =value spelling among ordinary doctor options.
   const raw = process.argv.slice(2);
-  const transitionOptions=['--settle-work-data-transition','--retire-work-data-transition'];
-  if (raw.some(value => transitionOptions.some(option=>value===option||value.startsWith(option+'=')))) {
-    if (raw.length !== 2 || raw[0] !== 'doctor' || !transitionOptions.includes(raw[1])
-      || argv[raw[1].slice(2)] !== true || argv._.length !== 1 || Object.keys(argv).length !== 2)
-      throw Object.assign(Error('work_data_setup.private_command_invalid'), {code:'work_data_setup.private_command_invalid',retry:false});
-    const retireInverse=raw[1]==='--retire-work-data-transition';
-    const result = await WorkDataRuntimeHost.create().recoverPreparedTransition({base:dataRoot(),settleForward:!retireInverse,retireInverse});
-    console.log(JSON.stringify(result));return result;
-  }
-  // Texts of 3.1 and 3.2 name these two. What they put in order is only read by the converter now.
-  if (raw.some(value => /^--recover-work-data-(?:intent|source)(?:=|$)/.test(value))) { console.error(GONE_COMMAND); process.exitCode = 1; return; }
+  // Texts of 3.1 and 3.2 name these. What they put in order is only read by the converter now, and they would write into data
+  // that this version leaves alone.
+  if (raw.some(value => /^--(?:recover-work-data-(?:intent|source)|(?:settle|retire)-work-data-transition)(?:=|$)/.test(value))) { console.error(GONE_COMMAND); process.exitCode = 1; return; }
   if (command === WorkDataVerifierEntry.COMMAND) {
     const rawVerifierArgv = process.argv.slice(2);
     if (rawVerifierArgv.length !== 1 || rawVerifierArgv[0] !== WorkDataVerifierEntry.COMMAND || argv._.length !== 1 || Object.keys(argv).length !== 1) throw Object.assign(Error('work_data_setup.private_command_invalid'), {code:'work_data_setup.private_command_invalid'});

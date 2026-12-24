@@ -25,12 +25,13 @@ const DataHome = ((io, p, cryptoApi, fs) => {
     // A folder that the program can start from. The settings can lie in a generation (.work-data), as 3.1 left them.
     const holdsData = async dir => { const id = String((await readJson(p.join(dir, '.work-data', 'active-v1.json')))?.id || ''); return !!await Folders.exists(p.join(dir, ...(/^[a-f0-9]{48}$/.test(id) ? ['.work-data', 'generations', id] : []), 'config.json')); };
 
-    // Asked of the folder and not of the list: the converter on the command line writes nothing into it. Data that is still
-    // sealed may not open here, and then no start would work any more. Remembered for a moment, because the page asks often.
+    // Asked of the folder and not of the list: the converter on the command line writes nothing into it. The start asks the same
+    // question (13bs): on data where it stops, nobody could switch back. Remembered for a moment, because the page asks often; a
+    // folder with a key file is read as a whole, so what took long is remembered longer.
     const plainSeen = new Map();
     async function holdsPlainData(dir, fresh = false) {
-      if (!await holdsData(dir)) return false; const id = Folders.identity(await io.stat(dir, { bigint: true })), name = id.dev + ':' + id.ino, seen = plainSeen.get(name); if (seen && !fresh && Math.abs(host.now() - seen.at) < 30000) return seen.plain;
-      const found = await Folders.encryptionSigns(dir), plain = !found.written && !found.signs.marker && !found.pointerDamaged; plainSeen.set(name, { at: host.now(), plain }); return plain;
+      if (!await holdsData(dir)) return false; const id = Folders.identity(await io.stat(dir, { bigint: true })), name = id.dev + ':' + id.ino, seen = plainSeen.get(name); if (seen && !fresh && Math.abs(host.now() - seen.at) < seen.keep) return seen.plain;
+      const began = host.now(), plain = (await DataSigns.look(dir, 8)).stop === '', at = host.now(); plainSeen.set(name, { at, plain, keep: Math.max(30000, 10 * (at - began)) }); return plain;
     }
 
     async function where() {
@@ -190,7 +191,7 @@ const DataHome = ((io, p, cryptoApi, fs) => {
       // The usual place itself can be a link to another disk; the program starts through it, without a start record.
       const usual = Folders.same(target, place.usual) || Folders.same(target, place.usualReal), dir = usual ? place.usualReal : target; if (usual) target = place.usual;
       const stat = await Folders.exists(dir).catch(() => null); if (!stat?.isDirectory() || stat.isSymbolicLink() || !Folders.same(await io.realpath(dir), dir) || Folders.overlap(dir, place.start)) fail('target_invalid');
-      if (!await holdsData(dir)) fail('target_invalid'); if (!await holdsPlainData(dir, true)) fail('target_encrypted', { path: target });
+      if (!await holdsData(dir)) fail('target_invalid'); if (!await holdsPlainData(dir, true).catch(error => fail('folder_busy', { path: String(error?.path || target) }, error))) fail('target_encrypted', { path: target });
       const release = await own([dir], 'folder_in_use');
       try { return await host.settle(ctx, async lease => { pointOfNoReturn(ctx); const dirs = [place.start, place.works];
         // Noted before the start record changes: a kill in between must not make the former folder unknown.
@@ -351,10 +352,15 @@ const DataHome = ((io, p, cryptoApi, fs) => {
       const found = await leftOvers(usual, more); if (found.length) await remember(found, 'unfinished');
     }
     // 3.1 tried its encryption on a whole copy next to the data, keys included. One whose process was killed stays there, and nothing
-    // else removes it. Its name says for sure what it is, so nothing in it has to be compared before it goes.
+    // else removes it. Its name says for sure what it is, so nothing in it has to be compared before it goes. The data can have
+    // moved since then, so the usual place and the old copies are asked, too, but a disk that does not answer is not waited for.
     async function noticeRehearsals() {
-      const base = p.dirname(await real(host.dataRoot())), known = new Set((await oldState()).items.map(row => Folders.key(row.path)));
-      for (const name of await io.readdir(base).catch(() => [])) if (/^\.ruyi-work-data-rehearsal-[a-f0-9]{48}$/.test(name) && !known.has(Folders.key(p.join(base, name)))) { const dir = p.join(base, name), stat = await Folders.exists(dir); if (stat?.isDirectory() && !stat.isSymbolicLink()) await remember([dir], 'rehearsal', { since: Number(stat.mtimeMs) }); }
+      const rows = (await oldState()).items, known = new Set(rows.map(row => Folders.key(row.path))), found = [], search = async () => {
+        const asked = new Set(); for (const dir of [host.dataRoot(), p.resolve(host.usual()), ...rows.map(row => row.path)]) { const base = p.dirname(await real(dir).catch(() => dir)); if (asked.has(Folders.key(base))) continue; asked.add(Folders.key(base));
+          for (const name of await io.readdir(base).catch(() => [])) if (/^\.ruyi-work-data-rehearsal-[a-f0-9]{48}$/.test(name)) found.push(p.join(base, name)); }
+      };
+      await Promise.race([search(), new Promise(resolve => AbortSignal.timeout(3000).addEventListener('abort', resolve))]);
+      for (const dir of found.splice(0)) if (!known.has(Folders.key(dir))) { const stat = await Folders.exists(dir); if (stat?.isDirectory() && !stat.isSymbolicLink()) await remember([dir], 'rehearsal', { since: Number(stat.mtimeMs) }); }
     }
     // Before the start looks at the data (13bs DataStop) only an unfinished move is finished. The lists of old copies wait
     // until the data is really opened: a start that stops leaves everything as it is.

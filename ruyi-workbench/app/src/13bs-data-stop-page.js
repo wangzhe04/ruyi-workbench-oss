@@ -23,11 +23,13 @@ const DataStop = (() => {
           named ? `Afterwards set the environment variable ${named} to the new folder. Then close Ruyi and open it again.` : 'When it asks whether Ruyi should use the new data next time, type y and press Enter. Then close Ruyi and open it again.'],
         after: ['After a new computer or a new installation of Windows you need the full recovery package that you exported earlier, and its password. Without it nobody can open this data.', 'If you do not want to convert it now: Ruyi 3.2 still opens it.'] },
     };
+    // A start record names this folder. When it has another name the start goes to the usual place, and older data can be there.
+    const usual = dataRootSource() === 'preference' ? Object.values(defaultDataRoots()).find(dir => bootRootPreferenceFold(dir) !== bootRootPreferenceFold(dataRoot()) && lstatOrNull(dir)) : '';
     return {
       zh: { title: '如意没有打开这份数据', before: [`没有改动任何文件。数据文件夹：${data}`, `登记文件 ${at(path.join(dataRoot(), ...found.file.split('/')))} 读不出，或者它指的那一份数据不见了。请不要删除 .work-data 文件夹：你的数据可能就在里面。`, ...away[0]],
-        steps: ['重新启动电脑，再打开如意。', '还是这样，而且你有备份：给这个数据文件夹换个名字，不要删除它。再打开如意，它会从空的开始；在「设置 → 通用 → 权限与安全 → 备份与恢复」里恢复备份。', '没有备份：把这一页发给支持人员。'], after: [] },
+        steps: ['重新启动电脑，再打开如意。', `还是这样，而且你有备份：给这个数据文件夹换个名字，不要删除它。再打开如意，${usual ? `它会打开 ${at(usual)}，那里可能是更早的数据，不是现在这一份` : '它会从空的开始'}；在「设置 → 通用 → 权限与安全 → 备份与恢复」里恢复备份。`, '没有备份：把这一页发给支持人员。'], after: [] },
       en: { title: 'Ruyi did not open this data', before: [`No file was changed. Data folder: ${data}`, `The list ${at(path.join(dataRoot(), ...found.file.split('/')))} cannot be read, or the data that it names is gone. Do not delete the folder .work-data: your data may be in it.`, ...away[1]],
-        steps: ['Restart the computer and open Ruyi again.', 'If it stays like this and you have a backup: give this data folder another name, do not delete it. Open Ruyi again; it begins empty. Restore the backup under Settings → General → Permissions & safety → Backup and restore.', 'Without a backup, send this page to the support.'], after: [] },
+        steps: ['Restart the computer and open Ruyi again.', `If it stays like this and you have a backup: give this data folder another name, do not delete it. Open Ruyi again; ${usual ? `it opens ${at(usual)}, which may hold older data, not the present one` : 'it begins empty'}. Restore the backup under Settings → General → Permissions & safety → Backup and restore.`, 'Without a backup, send this page to the support.'], after: [] },
     };
   }
   const plain = value => value.replaceAll('\u0001', '').replaceAll('\u0002', '');
@@ -53,7 +55,7 @@ const DataStop = (() => {
     return found.stop ? stop(found) : null;
   }
   const stop = found => { leaveDataRootAlone(); return found; };
-  // The settings, the list or the key file cannot be read. Without them nobody can tell what the folder is.
+  // The list or the key file cannot be read, or the settings beside a key file. Without them nobody can tell what the folder is.
   function unreadable(error) { if (!error?.syscall) throw error; return stop({ stop: 'busy', root: dataRoot(), sign: '', file: error.path || dataRoot(), cause: String(error.code) }); }
   // The check of the list when the folder is opened (01v WorkDataManifest, 01z) is stricter than the look: it also refuses links on the way.
   function damaged(error) {

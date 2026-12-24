@@ -76,11 +76,11 @@ test('runtime glue does not add or modify the production module.exports surface'
  const declaration=bracedBlock(main,'module.exports = {');assert.ok(declaration.length>100);assert.equal(require('node:crypto').createHash('sha256').update(declaration).digest('hex'),'da34004fc1f4bbd3d06843e3fc28e65f93ab3f3ceef7d8ba28393d92d7240f4b');
 });
 
-const sourceDoctorContext=(args=['doctor','--settle-work-data-transition'],recover)=>{
+const sourceDoctorContext=(args=['work-data-maintenance'],recover)=>{
  const calls=[],lines=[],processStub={argv:['node','server.js',...args],exit:()=>{throw Error('unexpected process exit');}};
  const context={process:processStub,Object,console:{log:line=>lines.push(line)},
   WorkDataVerifierEntry:{COMMAND:'work-data-verify'},WorkDataMaintenanceRuntimeHooks:{},
-  WorkDataRuntimeHost:{create:()=>{calls.push('create');return{recoverPreparedTransition:async value=>{calls.push(['recover',value]);return recover();}};}},
+  WorkDataRuntimeHost:{create:()=>{throw Error('no recovery any more');},startColdMaintenance:async()=>{calls.push('cold');return recover();}},
   dataRoot:()=>{calls.push('selected-root');return 'C:\\selected-source';},
   withSelectedWorkDataRoot:()=>{throw Error('ordinary CLI boot forbidden');},
   doctor:()=>{throw Error('ordinary doctor forbidden');},ensureDirs:()=>{throw Error('directory creation forbidden');},
@@ -89,8 +89,8 @@ const sourceDoctorContext=(args=['doctor','--settle-work-data-transition'],recov
  const fn=vm.runInNewContext(parse+'\n'+functionBlock(main,'main')+'\nmain;',context);
  return {calls,lines,context,fn};
 };
-test('the two recovery commands that texts of 3.1 and 3.2 name are gone: they say so, name the converter, touch nothing and end with 1',async()=>{
- for(const args of [['doctor','--recover-work-data-source'],['doctor','--recover-work-data-intent'],['doctor','--recover-work-data-intent=true'],['--recover-work-data-source','doctor','--human']]){
+test('the recovery commands that texts of 3.1 and 3.2 name are gone: they say so, name the converter, touch nothing and end with 1',async()=>{
+ for(const args of [['doctor','--recover-work-data-source'],['doctor','--recover-work-data-intent'],['doctor','--recover-work-data-intent=true'],['--recover-work-data-source','doctor','--human'],['doctor','--settle-work-data-transition'],['doctor','--retire-work-data-transition'],['doctor','--retire-work-data-transition=true']]){
   const f=sourceDoctorContext(args),said=[];f.context.console.error=line=>said.push(line);f.context.GONE_COMMAND=vm.runInNewContext(constBlock(main,'GONE_COMMAND')+'\nGONE_COMMAND;');
   await f.fn();assert.deepEqual(f.calls,[],args.join(' '));assert.deepEqual(f.lines,[]);assert.equal(f.context.process.exitCode,1);assert.equal(said.length,1);for(const part of [/没有改动任何文件/,/no file was changed/,/Convert-Encrypted-Data\.cmd/])assert.match(said[0],part);
  }

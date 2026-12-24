@@ -34,7 +34,7 @@
       "corruption": "partial or changed observations are retained as inert evidence; never consulted as execution, completion, activation or boot authority",
       "capacity": "64KiB per observation; manual retention, no automatic deletion or bounded aggregate count",
       "cache": "none",
-      "recovery": "doctor --recover-work-data-source verifies the source twice without replay; errors before unlink preserve the pending claim, errors after unlink retain its durable original bytes in the observation",
+      "recovery": "none in this version: the doctor command of 3.1 that read it is gone (3.3) and only says so; an existing observation is left alone",
       "lifecycle": "dedicated-exemption",
       "exemptionReason": "source-external diagnostic of an unknown operation requires cross-file claim/owner proof; not a defaulting JSON business store"
     },
@@ -45,10 +45,10 @@
       "anchor": "'maintenance-v1.json'",
       "schema": "schema 1: exact job, operation, source authority, durable backup and candidate phase; inverse retirement additionally binds the original claim, retained native digest and exact removable objects",
       "writePrimitive": "private issued receipt and serialized transition; wx stage, file sync, native directory flush, rename and identity/hash readback",
-      "corruption": "unknown or interrupted stage blocks startup; no repair, quarantine or overwrite of an unexplained intent",
+      "corruption": "no start reads it (3.3); no repair, quarantine or overwrite of an unexplained intent",
       "capacity": "one pending intent; 32KiB ordinary records, 4MiB for a retiring plan; stages are retained on uncertainty",
       "cache": "normal writers retain private issued receipts; explicit read-selected proof binds exact original bytes/hash/size/dev/ino and source owner without becoming an issued write receipt",
-      "recovery": "normal boot refuses pending state; doctor --recover-work-data-intent verifies the published result and two complete source profiles; doctor --retire-work-data-transition proves the original authority and retries exact inverse retirement from its durable plan",
+      "recovery": "none in this version: the doctor commands of 3.1 are gone (3.3) and only say so; a start on plain data goes on and leaves the record alone, because the active list was written in one step; Convert-Encrypted-Data.cmd reads the data",
       "lifecycle": "dedicated-exemption",
       "exemptionReason": "multi-file generation/backup/native ownership protocol cannot use a single-file defaulting JSON lifecycle"
     },

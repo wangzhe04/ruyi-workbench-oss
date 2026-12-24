@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 199 | 5748 | 5542 | 1251 | 74 | 0 | 1 |
+| 199 | 5748 | 5547 | 1252 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -207,9 +207,9 @@
 | 189 | `13bl-data-folders.js` | unclassified | 1 | 2 | 2 |
 | 190 | `13bm-data-backup.js` | unclassified | 1 | 2 | 2 |
 | 191 | `13bn-data-restore.js` | unclassified | 1 | 2 | 2 |
-| 192 | `13bo-data-home.js` | unclassified | 1 | 2 | 2 |
+| 192 | `13bo-data-home.js` | unclassified | 1 | 3 | 3 |
 | 193 | `13bp-data-backup-host.js` | unclassified | 1 | 42 | 14 |
-| 194 | `13bs-data-stop-page.js` | unclassified | 1 | 17 | 4 |
+| 194 | `13bs-data-stop-page.js` | unclassified | 1 | 21 | 4 |
 | 195 | `13ax-desktop-lifetime.js` | unclassified | 12 | 18 | 9 |
 | 196 | `13ax-work-data-attachment-upload.js` | unclassified | 3 | 9 | 5 |
 | 197 | `13au-work-data-runtime-host.js` | unclassified | 2 | 19 | 15 |
@@ -1080,6 +1080,7 @@
 | `13bm-data-backup.js` | `13bl-data-folders.js` | backward | `DataFolders` |
 | `13bn-data-restore.js` | `13bk-data-backup-format.js` | backward | `DataBackupFormat` |
 | `13bn-data-restore.js` | `13bl-data-folders.js` | backward | `DataFolders` |
+| `13bo-data-home.js` | `01v-data-signs.js` | backward | `DataSigns` |
 | `13bo-data-home.js` | `13bk-data-backup-format.js` | backward | `DataBackupFormat` |
 | `13bo-data-home.js` | `13bl-data-folders.js` | backward | `DataFolders` |
 | `13bp-data-backup-host.js` | `00-boot.js` | backward | `DataBackupHooks`, `VERSION`, `WorkDataMaintenanceHooks`, `WorkDataMaintenanceRuntimeHooks`, `adoptDataRoot`, `cp`, `crypto`, `dataRoot`, `dataRootAliases`, `dataRootSource`, `defaultDataRoots`, `desktopLifetimeBootstrap`, `externalRoot`, `fs`, `fsp`, `json`, `missedDataRoot`, `nowIso`, `os`, `path`, `paths`, `safeJsonParse` |
@@ -1110,7 +1111,7 @@
 | `13br-thread-say.js` | `10-context-governance.js` | backward | `streamChat` |
 | `13br-thread-say.js` | `13j-steward-tool-base.js` | backward | `stewardFail`, `stewardRawKind`, `stewardReadSessionHead`, `stewardSpeaksEnglish` |
 | `13br-thread-say.js` | `13k-steward-threads.js` | backward | `stewardLaunchTurn`, `stewardLaunchingTurns` |
-| `13bs-data-stop-page.js` | `00-boot.js` | backward | `DEFAULT_PORT`, `DataStopHooks`, `DesktopLifetimeHooks`, `URL`, `VERSION`, `dataRoot`, `desktopLifetimeBootstrap`, `externalRoot`, `http`, `leaveDataRootAlone`, `missedDataRoot`, `path`, `spawnDetachedChecked` |
+| `13bs-data-stop-page.js` | `00-boot.js` | backward | `DEFAULT_PORT`, `DataStopHooks`, `DesktopLifetimeHooks`, `URL`, `VERSION`, `bootRootPreferenceFold`, `dataRoot`, `dataRootSource`, `defaultDataRoots`, `desktopLifetimeBootstrap`, `externalRoot`, `http`, `leaveDataRootAlone`, `lstatOrNull`, `missedDataRoot`, `path`, `spawnDetachedChecked` |
 | `13bs-data-stop-page.js` | `01-config.js` | backward | `RUNTIME`, `hostAllowed` |
 | `13bs-data-stop-page.js` | `01v-data-signs.js` | backward | `DataSigns` |
 | `13bs-data-stop-page.js` | `13-http-router.js` | backward | `listenWithFallback` |

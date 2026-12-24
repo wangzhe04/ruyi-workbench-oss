@@ -5,8 +5,8 @@
   "summary": {
     "modules": 199,
     "providedSymbols": 5748,
-    "requiredSymbols": 5542,
-    "edges": 1251,
+    "requiredSymbols": 5547,
+    "edges": 1252,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -41119,6 +41119,13 @@
       ],
       "requires": [
         {
+          "provider": "01v-data-signs.js",
+          "symbol": "DataSigns",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "13bk-data-backup-format.js",
           "symbol": "DataBackupFormat",
           "kinds": [
@@ -41451,7 +41458,21 @@
       "requires": [
         {
           "provider": "00-boot.js",
+          "symbol": "bootRootPreferenceFold",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "dataRoot",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "dataRootSource",
           "kinds": [
             "call"
           ]
@@ -41468,6 +41489,13 @@
           "symbol": "DEFAULT_PORT",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "defaultDataRoots",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -41501,6 +41529,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "leaveDataRootAlone",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "lstatOrNull",
           "kinds": [
             "call"
           ]
@@ -55978,6 +56013,14 @@
     },
     {
       "from": "13bo-data-home.js",
+      "to": "01v-data-signs.js",
+      "symbols": [
+        "DataSigns"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bo-data-home.js",
       "to": "13bk-data-backup-format.js",
       "symbols": [
         "DataBackupFormat"
@@ -56282,11 +56325,15 @@
         "DesktopLifetimeHooks",
         "URL",
         "VERSION",
+        "bootRootPreferenceFold",
         "dataRoot",
+        "dataRootSource",
+        "defaultDataRoots",
         "desktopLifetimeBootstrap",
         "externalRoot",
         "http",
         "leaveDataRootAlone",
+        "lstatOrNull",
         "missedDataRoot",
         "path",
         "spawnDetachedChecked"
