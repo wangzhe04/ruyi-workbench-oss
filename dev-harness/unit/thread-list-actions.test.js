@@ -99,3 +99,59 @@ test('a search opens the groups and tasks that have hits, and leaves their usual
   assert.equal(seen(rowOf('lease')), true);
   assert.equal(rail('.rail-threads[data-mission-id="flat"]').classList.contains('is-open'), false);
 });
+
+test('"+ Thread" in the workbench does something: the empty list opens a thread, a menu hands the task to the steward', async () => {
+  await open();
+  let made = 0; document.getElementById('newSessionBtn').onclick = () => { made += 1; };
+  rail('[data-new-thread]').click();
+  assert.equal(made, 1);
+  await open({ rows: [row('a', { missionId: 'task' })] });
+  openMenu('a'); rowOf('a').querySelector('[data-new-thread]').click(); await page.wait(10);
+  assert.equal(document.documentElement.getAttribute('data-shell-mode'), 'steward');
+  assert.deepEqual(sent, ['task']);
+  await open({ rows: [row('a', { missionId: 'task' })] });
+  document.querySelector('#lensSeg [data-lens="steward"]').onclick = null;   // the steward is off: the switch says so itself
+  openMenu('a'); rowOf('a').querySelector('[data-new-thread]').click();
+  page.lens('steward'); await page.wait(10);
+  assert.deepEqual(sent, [], 'nothing is kept for a later switch');
+});
+
+test('1000 to 1180 px: asking for a thread slides the column in, its own button slides it out and saves nothing', async () => {
+  await open({ lens: 'steward', width: 1100, rows: [row('a'), row('b', asking)] });
+  const slid = () => document.getElementById('appFrame').classList.contains('side-open'), toggle = document.getElementById('stewardSideToggleBtn');
+  assert.equal(slid(), false, 'the steward choosing a thread does not open it');
+  document.dispatchEvent(new CustomEvent('steward:focus-thread', { detail: { sessionId: 'a', auto: true } })); await page.wait(10);
+  assert.equal(slid(), false);
+  document.getElementById('stewardStatusNeedsYouBtn').click();
+  assert.deepEqual([slid(), drawer.currentSessionId()], [true, 'b']);
+  toggle.click();
+  assert.deepEqual([slid(), localStorage.getItem('wcw.stewardSideCollapsed')], [false, null]);
+  rowOf('a').querySelector('.steward-board-thread-title').click();
+  assert.deepEqual([slid(), drawer.currentSessionId()], [true, 'a']);
+  rowOf('b').querySelector('.steward-board-thread-title').click();
+  assert.equal(slid(), true, 'a second thread does not close it again');
+  closed('docked');
+  assert.equal(slid(), false, 'closing the thread in it (x, Esc) slides it out too');
+  rowOf('b').querySelector('.steward-board-thread-title').click();
+  page.lens('classic');
+  assert.equal(slid(), false, 'it does not stay over the conversation of the workbench');
+  page.lens('steward'); page.width = 1440; toggle.click();
+  assert.equal(localStorage.getItem('wcw.stewardSideCollapsed'), '1', 'in a wide window the button folds the column as before');
+});
+
+test('up to 980 px: a task with several threads opens the first of them, and a search does not outlive the next Ctrl+K', async () => {
+  await open({ width: 960, rows: [row('ask', { missionId: 'm', missionTitle: 'Flat', threadCount: 2, ...asking }), row('other', { missionId: 'm', missionTitle: 'Flat', threadCount: 2, aggregateState: 'needs_you' })] });
+  rail('li.rail-task .steward-board-thread-title').click();
+  assert.deepEqual(sent, [], 'where the list of its threads can be seen, a click opens and closes that list');
+  page.style = node => ({ display: node.classList.contains('rail-threads') || node.id === 'sessionSearch' ? 'none' : 'block' });
+  rail('li.rail-task').click(); rail('li.rail-task .steward-board-thread-title').click();
+  assert.deepEqual(sent, ['open ask', 'open ask']);
+  const { createNavigationControlsDomain } = await page.load('navigation-controls.js');
+  const navigation = createNavigationControlsDomain({ refreshSessions: async () => {}, getTemplates: () => [] });
+  const box = document.getElementById('sessionSearch'); box.oninput = () => board.renderRail();
+  search('nothing like it'); assert.equal(rowOf('ask'), null);
+  navigation.openPalette();
+  assert.equal(box.value, ''); assert.ok(rowOf('ask'));
+  page.style = () => ({ display: 'block' }); box.value = 'flat'; navigation.openPalette();
+  assert.equal(box.value, 'flat', 'a word in a box that can be seen stays');
+});

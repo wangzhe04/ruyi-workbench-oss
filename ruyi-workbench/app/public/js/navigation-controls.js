@@ -179,6 +179,9 @@ function paletteActions() {
   return acts;
 }
 function openPalette() {
+  // 窄窗口（≤980）里左栏的搜索框不在屏上：上回「在所有线程里找」留下的词看不见也清不掉，左栏就一直少着线程。再开面板时放掉它。
+  const box = $('sessionSearch');
+  if (box?.value && !box.getClientRects().length) { box.value = ''; box.dispatchEvent(new Event('input', { bubbles: true })); }
   openModal('paletteModal');
   const input = $('paletteInput'); input.value = ''; state.paletteIndex = 0;
   renderPalette(); input.focus();
