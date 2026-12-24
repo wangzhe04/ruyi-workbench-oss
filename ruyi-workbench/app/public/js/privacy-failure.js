@@ -102,7 +102,6 @@ const FAILURES = Object.freeze({
   'privacy.history_projection_invalid': ['historyInvalid'],
   'privacy.image_cleanup_failed': ['imageCleanup'],
   'privacy.image_processor_close_unknown': ['imageProcessor'],
-  'privacy.image_source_cleanup_unknown': ['imageProcessor'],
   'privacy.image_recognition_invalid': ['imageRecognition'],
   'privacy.image_render_invalid': ['imageRender'],
   'privacy.image_request_failed': ['imageRequest'],

@@ -3425,7 +3425,6 @@
   "error.code.rlinkUnavailable": "暂时无法读取项目或预览，请刷新后重试。",
   "error.code.rlinkStale": "之前的文件已更改或缺失。使用前请重新核验。",
   "error.code.rlinkDisabled": "当前设置未启用 HyperLink。请检查隐私模式和 Toolbox 自动发现。",
-  "error.code.rlinkProtected": "保护工作数据时无法读取明文历史。",
   "error.code.rlinkConflict": "轨道已改变。请重新查看当前修订后再选择。",
   "error.code.rlinkAnchor": "请检查主动作、对白片段和源帧，确保锚点位于选定层内。",
   "error.code.rlinkDependency": "相关图层存在依赖，请先核对完整时间轴和移动范围。",

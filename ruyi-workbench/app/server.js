@@ -46961,7 +46961,7 @@ Object.assign(RuyiHyperLink, (() => {
     if (!enabled(config) || link?.schema !== schema) return undefined;
     try {
       const row = access(config, ctx).get(link.profile), identity = row?.identity;
-      if (!identity || config.workDataEncryptionV1) return { ...link, recorded: false };
+      if (!identity) return { ...link, recorded: false };
       const run = short(JSON.stringify([identity, link]));
       const item = await put(row.module, await project(ctx), compact(row.module, link, run, identity));
       const heard = (link.sources||link.artifacts)?.[0]?.sha256;
@@ -47001,7 +47001,7 @@ Object.assign(RuyiHyperLink, (() => {
   async function note({module,entry,toolRow,name,args,result,ctx,config,asked=0,own=false}) {
     try {
       const spec = toolRow(name), id = result?.id ?? (result?.ok === false && args?.[spec?.id]);
-      if (!enabled(config) || config.workDataEncryptionV1 || !['submit','status','cancel'].includes(spec?.role) || !module.jobId(id)) return;
+      if (!enabled(config) || !['submit','status','cancel'].includes(spec?.role) || !module.jobId(id)) return;
       if (spec.role !== 'submit' && args?.[spec.id] !== id) return;
       const answer = ending(module, settled(result)), studio = studioOf(module, entry), lost = !answer.ok && own && await unknownJob(module, studio.root, id, answer);
       if (!answer.ok && !lost) return;
@@ -47062,7 +47062,7 @@ Object.assign(RuyiHyperLink, (() => {
   // answered. names: how the tool may be called there (mcp__<server>__<tool>).
   const overheard=(names,input,content,ctx)=>HyperLinkThreads.hear(ctx.session?.id,writeOverheard(names,input,content,ctx));
   async function writeOverheard(names, input, content, {session, config, workingDir}) {
-    if (!session || !enabled(config) || config.workDataEncryptionV1) return;
+    if (!session || !enabled(config)) return;
     const m = names.map(name => /^mcp__(toolbox-[a-z0-9-]{1,40})__([A-Za-z0-9_.-]{1,64})$/.exec(String(name||''))).find(Boolean);
     const found = m && moduleFor(m[1], config), ctx = {session, workingDir}, entry = found && entryFor(found.module, config, ctx);
     if (!entry || !mcpToolAllowed(entry, m[2])) return;
@@ -47250,11 +47250,11 @@ Object.assign(RuyiHyperLink, (() => {
   // so, {gone} when this thread may not know any more, and {} for no answer. Without a connection only the state file of
   // the component tells, so there is an end without a checked record.
   async function lookAfter(job, config) {
-    const found = enabled(config) && !config.workDataEncryptionV1 ? moduleFor(job.server, config) : null, entry = found && entryFor(found.module, config, job.ctx);
+    const found = enabled(config) ? moduleFor(job.server, config) : null, entry = found && entryFor(found.module, config, job.ctx);
     if (!entry) {
       // Its component was replaced by a version that waits for an update: nobody can be asked now, but the job is not forgotten,
       // and its own state file can still tell the end.
-      const late = enabled(config) && !config.workDataEncryptionV1 && componentsWaiting(config).find(c => c.id === job.module.component), known = late && toolboxMcpEntry(late);
+      const late = enabled(config) && componentsWaiting(config).find(c => c.id === job.module.component), known = late && toolboxMcpEntry(late);
       if (!known) return {gone:true};
       const {ended} = await filesSay(job.module, studioOf(job.module, known).root, job.id);
       return {waits:componentUpdateNote(late.id, config), ...(ended ? {state:ended} : {})};
@@ -47392,7 +47392,7 @@ Object.assign(RuyiHyperLink, (() => {
                 // The history learns the end too, whoever asked.
                 tell: (answer, config) => note({module,entry,toolRow,name:statusTool,args:about(result.id),result:answer,ctx,config,asked:Date.now(),own:true}) });
               reserve(key, slot.owner);
-              slot.owner.listed = !!ctx.session && enabled(ctx.config) && !ctx.config.workDataEncryptionV1;
+              slot.owner.listed = !!ctx.session && enabled(ctx.config);
             }
             // Stop was pressed before the component answered, so nobody wrote the job down. note checks the settings of now.
             if (left && spec.role === 'submit' && ctx.session) {
@@ -47454,7 +47454,7 @@ Object.assign(RuyiHyperLink, (() => {
     // A component that takes a request key gives the job an id that is known before anything is sent.
     const keyName = submits ? module.keyOf(toolRow(name), properties) : '';
     let dir;
-    try { if (!ctx.config.workDataEncryptionV1) dir = await project(ctx); } catch { /* the actual component is still usable */ }
+    try { dir = await project(ctx); } catch { /* the actual component is still usable */ }
     if (rlinkBrief!==undefined) {
       if (!dir || !ctx.canPoll?.(ctx.config) || !mcpToolAllowed(entry,statusTool) || !mcpToolAllowed(client,statusTool) ||
           !module.brief.ready(client) || name!==statusTool && !keyName)
@@ -47497,8 +47497,6 @@ Object.assign(RuyiHyperLink, (() => {
       replaced = false;
       try { if (ctx.recheck) await ctx.recheck(); } catch (error) { denied = { error }; }
       const current = await readConfig();
-      // Before any receipt of a refusal, too.
-      if (current.workDataEncryptionV1) dir = null;
       if (denied) throw denied.error;
       if (active(current) && (!managed || dir && ctx.canPoll(current)) && (!polling || ctx.canPoll(current))) return true;
       const now = entryFor(module, current, ctx);
@@ -47690,7 +47688,7 @@ Object.assign(RuyiHyperLink, (() => {
     return waiting.length?{waitingForUpdate:waiting}:{};
   }
   function capabilities(args,open,config) {
-    const persistence=!config.workDataEncryptionV1, version='2.0.0';
+    const persistence=true, version='2.0.0';
     const profiles=[...open.rows.values()].filter(row=>row.identity && !row.module.quiet?.(config)).map(row=>row.module.id);
     const about={schema,version,persistence,profiles,help,open,offered};
     const all=[...open.rows.values()].filter(row=>row.module.guides), guides=all.filter(row=>row.identity);
@@ -47723,13 +47721,11 @@ Object.assign(RuyiHyperLink, (() => {
     })};
   }
   async function inspect(args, ctx, config, select = false) {
-    if (!enabled(config) || config?.workDataEncryptionV1) { HyperLinkIndex.clear(); HyperLinkTickets.clear(); }
-    if (!enabled(config)) return problem('disabled', 'HyperLink unavailable for this context.');
+    if (!enabled(config)) { HyperLinkIndex.clear(); HyperLinkTickets.clear(); return problem('disabled', 'HyperLink unavailable for this context.'); }
     ctx?.signal?.throwIfAborted();
     const open = access(config, ctx), {of} = open;
     if (!select && args.action==='capabilities') return capabilities(args,open,config);
     if (!select && args.action==='modules') return modules(open);
-    if (config.workDataEncryptionV1) return problem('protected', 'HyperLink receipt history is disabled for encrypted work data.');
     // An action that only one module has. A named profile decides, otherwise the first module that has it.
     const special = (action, profile) => {
       for (const row of open.rows.values()) if (row.module.actions && Object.hasOwn(row.module.actions,action) && (!profile || row.module.id===profile)) return row;
@@ -48118,7 +48114,7 @@ Object.assign(RuyiHyperLink, (() => {
   // cannot choose a root, path, file extension, arbitrary MCP server or command.
   async function artifactBytes(args,ctx,config,download) {
     const parsed=parseRef(args.ref);
-    if (!enabled(config)||config.workDataEncryptionV1||!parsed||typeof args.sha256!=='string'||!digestPattern.test(args.sha256)) return null;
+    if (!enabled(config)||!parsed||typeof args.sha256!=='string'||!digestPattern.test(args.sha256)) return null;
     const open=access(config,ctx), dir=await project(ctx);
     const lookup=async id=>{
       const row=await open.read(dir,id+'.json');
@@ -48148,7 +48144,7 @@ Object.assign(RuyiHyperLink, (() => {
   // Pictures, films and sound of an enabled component, for the ordinary file preview (chat, Artifacts tab). A component
   // keeps them in its own studio, outside every workspace. `real` is a resolved path; nothing else there is readable.
   async function studioMedia(real, config) {
-    if (config.workDataEncryptionV1 || !HyperLinkFiles.playable(real)) return false;
+    if (!HyperLinkFiles.playable(real)) return false;
     const waiting = componentsWaiting(config);
     for (const {module,component} of RuyiHyperLinkModules.list([...enabledToolboxComponents(config), ...waiting])) {
       const entry = module?.files && (waiting.includes(component) ? toolboxMcpEntry(component) : entryFor(module, config));   // whatever the thread may call: the file is there and belongs to the person
@@ -48166,7 +48162,7 @@ Object.assign(RuyiHyperLink, (() => {
   const preview=async(args,ctx,config)=>(await artifactBytes(args,ctx,config,false))?.bytes||null;
   const master=(args,ctx,config)=>artifactBytes(args,ctx,config,true);
   function scopeStamp(config,ctx) {
-    return enabled(config) && !config.workDataEncryptionV1 ? sha(JSON.stringify([ctx.session.cwd,
+    return enabled(config) ? sha(JSON.stringify([ctx.session.cwd,
       ...[...access(config,ctx).rows.values()].map(row=>row.module.id+row.identity+(row.limited?'!':''))])) : '';
   }
   // The components a person may look at and this thread may not call, and the one whose library answers when none is named.
@@ -48261,7 +48257,7 @@ Object.assign(RuyiHyperLink, (() => {
   // asks this before it opens the files of such a component: what was made for a project belongs to that project.
   async function made({id,jobId}, ctx, config) {
     try {
-      if (process.env.RUYI_HYPERLINK==='0' || config.workDataEncryptionV1) return false;
+      if (process.env.RUYI_HYPERLINK==='0') return false;
       // Reading a finished file needs no running program: it does not matter whether the component is switched on now.
       const component=bundledComponentOf(id), module=component && RuyiHyperLinkModules.declared(component)?.module;
       if (!module?.studio?.(null)) return false;
@@ -48282,7 +48278,7 @@ Object.assign(RuyiHyperLink, (() => {
   // have been changed. What cannot be looked up stays as it was written.
   async function worksNow(works, ctx, config) {
     const list = (Array.isArray(works) ? works : []).filter(work => idPattern.test(work?.run)).slice(0, 12);
-    if (!list.length || !enabled(config) || config.workDataEncryptionV1) return list;
+    if (!list.length || !enabled(config)) return list;
     try {
       const open = access(config, ctx), dir = await project(ctx);
       return await Promise.all(list.map(async work => {
@@ -49814,7 +49810,7 @@ Object.assign(RuyiHyperLink,{
     // file_read has already applied its normal path and role guards. Hash a
     // bounded local snapshot. Never store file names, subtitles or raw bytes.
     async record(file,ctx,config) {
-      if (!enabled(config) || config.workDataEncryptionV1) return problem('disabled', 'Local asset receipts disabled.');
+      if (!enabled(config)) return problem('disabled', 'Local asset receipts disabled.');
       // Same containers as MediaInspection's video formats (11d).
       const type = /\.(mp4|m4v|mov|mkv|webm|avi)$/i.test(file) ? 'video' :
         /\.(wav|mp3|m4a|flac|ogg|aac|opus)$/i.test(file) ? 'audio' :
@@ -49839,7 +49835,7 @@ Object.assign(RuyiHyperLink,{
         link.timeline=cues;
       }
       const latest = await readConfig();
-      if (!enabled(latest) || latest.workDataEncryptionV1) return problem('changed','Project access changed.');
+      if (!enabled(latest)) return problem('changed','Project access changed.');
       const rlink = await capture(link, ctx, latest, real);
       return rlink?.run ? { ok:true, rlink, contentReadByModel:false } : problem('unavailable','Asset was not recorded.');
     }
@@ -60562,7 +60558,7 @@ function getSemanticRuntimeClient() {
     semanticRuntimeClient=SemanticRuntimeProviders.create({factories:{gemma2:()=>{const {base,directory,pin,getOwnerRoot}=host.gemma2Settings(),provider=path.join(base,'semantic-runtime','gemma2-provider.cjs');if(!directory||!/^[a-f0-9]{64}$/.test(pin||'')||!fs.existsSync(provider))return unavailableSemanticRuntime('semantic.gemma2_profile_unavailable');let client;try{client=fixedProvider(provider).create({clientFactory:SemanticRuntimeClient.create,directory,lockSha256:pin,enabled,dataRoot:getOwnerRoot,observe:SemanticRuntimeClient.observeProcess});}catch(error){if(['ENOENT','semantic.gemma2_lock_integrity','semantic.gemma2_profile_contract'].includes(error?.code)||error?.name==='SyntaxError')return unavailableSemanticRuntime(error?.code||'semantic.gemma2_profile_contract');throw error;}return Object.freeze({...client,encode:async(texts,options={})=>{const result=await client.encode(texts,options);if(result?.ok===true){const descriptor=client.descriptor();if(descriptor.modelId!=='embeddinggemma-2-text-q4'||result.modelFingerprint!==descriptor.modelFingerprint||!Array.isArray(result.vectors)||result.vectors.length!==texts.length)throw Error('semantic.codec_transport_contract');transportResults.set(result,{epoch:transportEpoch,modelFingerprint:result.modelFingerprint,role:options.role||'query',scopeId:options.scopeId,texts:texts.slice(),vectors:result.vectors.map(v=>v.slice()),dimensions:result.dimensions,tokenCounts:result.tokenCounts.slice(),encodedTokenCounts:result.encodedTokenCounts.slice(),truncated:result.truncated.slice(),tokenSignature:JSON.stringify([result.dimensions,result.tokenCounts,result.encodedTokenCounts,result.truncated])});}return result;}});}},selection:host.selection,invalidate:clearSemanticRuntimeCaches});
   }return semanticRuntimeClient;
 }
-function semanticRuntimeEffectiveConfig(config) { return JSON.stringify([config?.semanticRetrievalV1!==false,config?.workDataEncryptionV1===true]); }
+function semanticRuntimeEffectiveConfig(config) { return config?.semanticRetrievalV1!==false; }
 function semanticRuntimePolicyDescriptor(value) {return host.policyDescriptor(value);}
 function installHost(ports){if(host)throw Error('semantic.host_already_installed');if(!ports||Object.keys(ports).sort().join('|')!==['enabled','gemma2Settings','policyDescriptor','selectedMethod','selection'].sort().join('|')||Object.values(ports).some(value=>typeof value!=='function'))throw TypeError('semantic.host_contract');host=Object.freeze({...ports});return Object.freeze({
 
@@ -105066,7 +105062,7 @@ async function subwsDetachLinks(iso) {
   iso.detached = [...new Set([...(iso.detached || []), ...(iso.links || [])])];
   iso.links = [];
 }
-async function subwsOpen({ cwd, auto, sessionId, runId, nodeId, encrypted, signal, intent = '' }) {
+async function subwsOpen({ cwd, auto, sessionId, runId, nodeId, signal, intent = '' }) {
   await fsp.mkdir(paths.agentWorktrees, { recursive: true });
   await subwsSweep().catch(() => {});
   const repo = await subwsInspect(cwd, signal);
@@ -105077,10 +105073,10 @@ async function subwsOpen({ cwd, auto, sessionId, runId, nodeId, encrypted, signa
     const kept = (await fsp.readdir(paths.agentWorktrees)).filter(name => name.endsWith('.json')).length;
     if (kept >= SUBWS_LIMITS.folders) throw subwsFail('too_many_folders', kept + ' folders');
     // 明说要 worktree 的照旧给开：带不过去的写进给助手的说明，别的照带。
-    const ignored = encrypted ? { links: [], files: [], bytes: 0, left: [] } : await subwsIgnored(repo.root, { signal, mode: auto ? 'auto' : 'asked' });
+    const ignored = await subwsIgnored(repo.root, { signal, mode: auto ? 'auto' : 'asked' });
     // 改数据库的活要在项目里做：副本里的数据库不会带回来。
     // git 会顺着没被忽略的联接把别处的文件夹整个收进来，写进去的又合不回去：默认留在项目里，明说要开的不带它。
-    const { empty, links: found } = encrypted ? { empty: [], links: [] } : await subwsScanDirs(repo.root, ignored.left.map(row => row.path)), outer = [];
+    const { empty, links: found } = await subwsScanDirs(repo.root, ignored.left.map(row => row.path)), outer = [];
     for (const rel of found) {   // 真的符号链接 git 只记一个链接，不进去；目录联接它会进去
       const seen = await subwsList(repo.root, ['--literal-pathspecs', 'ls-files', '-co', '--exclude-standard', '-z', '--', rel], { signal });
       if (seen.length !== 1 || seen[0] !== rel) outer.push(rel);
@@ -105090,7 +105086,7 @@ async function subwsOpen({ cwd, auto, sessionId, runId, nodeId, encrypted, signa
     const databases = ignored.files.some(file => SUBWS_DATABASE.test(file.path)) || names.some(file => SUBWS_DATABASE.test(file));
     if (auto && databases && SUBWS_DATABASE_WORK.test(intent)) throw subwsFail('needs_project', 'Work on a database in the project');
     const name = subwsRandom(), folder = path.join(paths.agentWorktrees, name);
-    const iso = { mode: 'worktree', v: 2, auto, status: 'running', path: folder, repoRoot: repo.root, prefix: repo.prefix, base: '', head: '', branch: repo.branch, createdAt: nowIso(), links: [], left: ignored.left.slice(0, SUBWS_LIMITS.listed), ...(outer.length ? { outer } : {}), ...(databases ? { databases } : {}), ...(encrypted ? { bare: true } : {}), ...(repo.given ? { given: repo.given } : {}) };
+    const iso = { mode: 'worktree', v: 2, auto, status: 'running', path: folder, repoRoot: repo.root, prefix: repo.prefix, base: '', head: '', branch: repo.branch, createdAt: nowIso(), links: [], left: ignored.left.slice(0, SUBWS_LIMITS.listed), ...(outer.length ? { outer } : {}), ...(databases ? { databases } : {}), ...(repo.given ? { given: repo.given } : {}) };
     let staged = null;
     try {
       await subwsSnapshot(repo.root, { parent: repo.head, links: outer, signal, message: 'Ruyi: project as the helper found it', staged: true }, async snap => {
@@ -105103,7 +105099,7 @@ async function subwsOpen({ cwd, auto, sessionId, runId, nodeId, encrypted, signa
         const disk = await fsp.statfs(paths.agentWorktrees);
         if (disk.bavail * disk.bsize < Math.max(SUBWS_LIMITS.freeBytes, 3 * (bytes + ignored.bytes))) throw subwsFail('disk', 'Not enough free disk space');
         iso.base = snap.commit; iso.dirty = snap.tree !== repo.headTree || snap.tree !== snap.staged; staged = snap;
-        if (!encrypted) await fsp.writeFile(subwsMetaFile(folder), JSON.stringify({ v: 1, auto, sessionId, runId, nodeId, repoRoot: repo.root, createdAt: iso.createdAt }));
+        await fsp.writeFile(subwsMetaFile(folder), JSON.stringify({ v: 1, auto, sessionId, runId, nodeId, repoRoot: repo.root, createdAt: iso.createdAt }));
         await subwsGit(repo.root, ['worktree', 'add', '--detach', folder, snap.commit], { signal });
         // 检出会按仓库设置转换换行；项目里那份不是这个样子的，逐字节换成项目里的。
         const eol = async (dir, index) => new Map((await subwsList(dir, ['ls-files', '--eol', '-z'], { index, signal })).map(row => [row.slice(row.indexOf('\t') + 1), /w\/(\S*)/.exec(row)?.[1]]));
@@ -105140,7 +105136,7 @@ async function subwsOpen({ cwd, auto, sessionId, runId, nodeId, encrypted, signa
         await subwsLinkModules(subwsJoin(repo.root, rel), subwsJoin(folder, rel), repo, folder);
       }
       if (repo.prefix) await fsp.mkdir(subwsJoin(folder, repo.prefix), { recursive: true });
-      if (!encrypted) await fsp.writeFile(subwsMetaFile(folder), JSON.stringify({ v: 1, auto, sessionId, runId, nodeId, repoRoot: repo.root, createdAt: iso.createdAt, copies, empty }));
+      await fsp.writeFile(subwsMetaFile(folder), JSON.stringify({ v: 1, auto, sessionId, runId, nodeId, repoRoot: repo.root, createdAt: iso.createdAt, copies, empty }));
       return iso;
     } catch (error) {
       await subwsRemove(iso);
@@ -105649,6 +105645,7 @@ async function subwsDatabaseHeld(iso, rel, confirmed) {
 }
 // 被忽略的文件(构建输出、本地数据) git 看不见，单独带回来：只带助手新建的、和它确实改过而项目里没动过的。动没动按内容比。
 async function subwsChangedIgnored(iso, { include } = {}) {
+  // bare：3.1 在工作数据加密时开的副本，没带任何被忽略的文件，也没有记录文件。转换成普通数据以后，它的改动照样能带回来。
   const meta = safeJsonParse(await fsp.readFile(subwsMetaFile(iso.path), 'utf8').catch(() => ''), null), copies = meta?.copies || (iso.bare ? {} : null);
   const out = { rows: [], refused: [], outputs: 0, gone: 0 };
   if (!copies) return out;
@@ -106014,7 +106011,7 @@ function subwsSharedReason(run, node, config, context = '') {
   if ((node.resources || []).some(value => /^(?:read:)?(?:file|office|workspace)/i.test(String(value)))) return 'declared';
   // 命令行助手的调用不经过我们，没法在用那个程序之前先把改动合进去。
   if (node.engine === 'claude' && (node.resources || []).some(value => /^shared:/i.test(String(value)))) return 'shared_program';
-  if (config.workDataEncryptionV1 === true || PrivacyGateway.enabled(config) || PrivacyGateway.active()) return 'privacy';
+  if (PrivacyGateway.enabled(config) || PrivacyGateway.active()) return 'privacy';
   const text = [node.task, node.nodeContext, context].filter(Boolean).join('\n').replace(SUBWS_NEGATED, ' ');
   if (SUBWS_NEEDS_PROJECT.test(text)) return 'needs_project';
   return '';
@@ -106104,7 +106101,7 @@ function subwsHelper(options) {
     dirty = true;
     return true;
   }
-  const open = (signal, command = '') => subwsOpen({ cwd, auto, sessionId: run.sessionId, runId: run.id, nodeId: node.id, encrypted: config.workDataEncryptionV1 === true, signal,
+  const open = (signal, command = '') => subwsOpen({ cwd, auto, sessionId: run.sessionId, runId: run.id, nodeId: node.id, signal,
     intent: [node.task, node.nodeContext, run.contextText, command].filter(Boolean).join('\n') });
   // 用到只有一份的程序(开着的编辑器、测试机)之前调用：先把改动合进项目，那个程序才看得到，然后接着在自己的文件夹里干。
   // ok:false 时别去用那个程序，把 note 交给模型。等不到项目文件夹时和跑命令一样抛「忙」。
@@ -111153,7 +111150,7 @@ RuyiHyperLink.page = async function handleHyperLinkProject(req,res,media) {
     const before=await state();
     if (!before) return send(res,apiSessionNotFound());
     const {ctx,config,editAllowed,stamp}=before;
-    if (!stamp) return send(res,apiFailure(config.workDataEncryptionV1?'rlink.protected':'rlink.disabled',{},'Project history unavailable.',403));
+    if (!stamp) return send(res,apiFailure('rlink.disabled',{},'Project history unavailable.',403));
     if (before.gone) return send(res,apiFailure('rlink.home',{},'This folder has no works of this thread that can be shown.',404));
     if (select && !editAllowed) return send(res,apiFailure('rlink.denied',{},'Use the authorized selection tool in this session.',403));
     ctx.recheckProject=async()=>{
@@ -111552,14 +111549,10 @@ const STEER_REFUSAL = Object.freeze({
 });
 const steerRefusal = which => ({ kind: 'json', body: { ok: false, error: { ...STEER_REFUSAL[which], params: {} } } });
 // 附件只按上传 id/name 重定位,绝不把请求里的 path 当可读文件。与普通消息使用同一上传目录。
-async function steerAttachments(raw, sessionId, live) {
+async function steerAttachments(raw) {
   if (raw == null) return [];
   if (!Array.isArray(raw) || raw.length > 12) throw new Error('最多递送 12 个上传附件');
   if (!raw.length) return [];
-  const checkSealed = (!live || (live.kind === 'openai' && live.vision === true)) &&
-    typeof MediaImageHooks !== 'undefined' && typeof MediaImageHooks.assertSealedSteerReference === 'function' &&
-    raw.some(item => typeof item?.protectedImage?.reference === 'string');
-  const config = checkSealed ? await readConfig() : null;
   const root = await fsp.realpath(paths.uploads);
   // 81-P0 baseline repair: realpath upload containment stays local, avoiding a new bridge-guard cycle.
   const insideUploads = file => {
@@ -111571,12 +111564,6 @@ async function steerAttachments(raw, sessionId, live) {
     const { id, name } = item || {};
     if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(id) || typeof name !== 'string' || !name || name.length > 200 || sanitizeFsSegmentName(name) !== name || /[. ]$/.test(name)) throw new Error('附件记录无效,请重新上传');
     const image = /\.(png|jpe?g|gif|webp|bmp)$/i.test(name);
-    if (image && config?.workDataEncryptionV1 === true && config.privacyModeV1 !== 'off') {
-      const file = { id, name, kind: 'image', sealed: true, protectedImage: { reference: item.protectedImage?.reference } };
-      await MediaImageHooks.assertSealedSteerReference(file, sessionId, config);
-      out.push(file);
-      continue;
-    }
     const file = await fsp.realpath(path.join(root, id, name));
     const stat = await fsp.stat(file);
     if (!insideUploads(file) || !stat.isFile()) throw new Error('附件已不可用,请重新上传');
@@ -111599,16 +111586,15 @@ async function steerSessionCore(input) {
   let text = normalizeSteerText(o.text);
   if (text.length > STEER_TEXT_MAX) return { kind: 'failure', code: 'request.invalid', detail: { field: 'text', maxChars: STEER_TEXT_MAX }, message: '插话超过 ' + STEER_TEXT_MAX + ' 字符，未发送。请改用文件或分开发送。', status: 400 };
   if (!sessionId) return { kind: 'failure', code: 'session.id_invalid', detail: {}, message: 'invalid sessionId', status: 400 };
-  const live = activeChildren.get(sessionId);
   let attachments;
-  try { attachments = await steerAttachments(o.attachments, sessionId, live); }
+  try { attachments = await steerAttachments(o.attachments); }
   catch { return { kind: 'failure', code: 'request.invalid', detail: {}, message: '附件无效或已不可用,请重新上传', status: 400 }; }
   if (!text && !attachments.length) return { kind: 'failure', code: 'request.field_required', detail: { field: 'text' }, message: 'text or attachments is required', status: 400 };
   if (!text) text = ('[附件] ' + attachments.map(a => a.protectedImage ? 'protected.png' : a.name).join(', '));
   const mode = o.mode == null ? 'queue' : o.mode;
   if (!['queue', 'interrupt'].includes(mode)) return { kind: 'failure', code: 'request.invalid', detail: {}, message: 'mode must be queue or interrupt', status: 400 };
   const reg = activeChildren.get(sessionId);
-  if (!reg || (reg !== live && attachments.some(file => file.sealed === true))) return steerRefusal('noLiveTurn');
+  if (!reg) return steerRefusal('noLiveTurn');
   if (reg.kind === 'kimi-acp') {
     // Kimi ACP 0.37.x has no native mid-prompt steering method. Keep the ACP process/session alive and
     // enqueue a follow-up session/prompt immediately after the active prompt settles. This preserves native
@@ -148154,9 +148140,9 @@ const SessionFullTextIndex = ((io,p,c) => {
       }
       return candidates;
     }
-    async function selectedAttachments(candidates,policy){
+    async function selectedAttachments(candidates){
       const selected=[];
-      for(const [index,reference] of candidates)selected[index]=await attachmentSource.select(reference,policy);
+      for(const [index,reference] of candidates)selected[index]=await attachmentSource.select(reference);
       return selected;
     }
     function attachmentWitness(){
@@ -148166,19 +148152,15 @@ const SessionFullTextIndex = ((io,p,c) => {
         finish:()=>digest.digest('hex'),
       };
     }
-    async function extractedSources(row,policy,selected,deferred=()=>{}){
+    async function extractedSources(row,selected,deferred=()=>{}){
       const parts=[];
       for(const [index,source] of selected.entries()){
         if(!source)continue;
-        const attachment=row.attachments[index],result=await attachmentSource.read(attachment,policy,source);
+        const attachment=row.attachments[index],result=await attachmentSource.read(attachment,source);
         if(result?.deferred===true)deferred();
         const text=result?.text;
         if(typeof text!=='string')continue;
-        const revalidate=async(complete=false)=>{
-          const current=await attachmentSource.select(attachment,policy);
-          if(current?.revision!==source.revision)return false;
-          return !complete||!policy||attachmentSource.verify(attachment,source);
-        };
+        const revalidate=async()=>(await attachmentSource.select(attachment))?.revision===source.revision;
         parts.push({field:'attachments.'+index+'.extractedText',text,revision:digest([source.revision,text]),revalidate});
       }
       return parts;
@@ -148379,7 +148361,7 @@ const SessionFullTextIndex = ((io,p,c) => {
       if(canonicalCachePolicy!==undefined&&canonicalCachePolicy!==policy)clearCanonicalCaches();canonicalCachePolicy=policy;
       const preview=await host.scan(sid,async(row,ordinal)=>{
         check();if(typeof row?.id==='string'&&/^[A-Za-z0-9_.:-]{1,256}$/.test(row.id)){if(identities.has(row.id))throw fail('message_owner_ambiguous');identities.add(row.id);}
-        if(!host.noise(row))previewAttachments.add(ordinal,await selectedAttachments(attachmentCandidates(row,previewBudget),policy));
+        if(!host.noise(row))previewAttachments.add(ordinal,await selectedAttachments(attachmentCandidates(row,previewBudget)));
       },{check});
       const attachmentRevision=previewAttachments.finish();
       if(!preview||preview.epoch!==before||!HEX.test(preview.revision||'')||typeof preview.requiresEncryption!=='boolean'||typeof policy!=='boolean')throw fail('source_invalid');
@@ -148411,10 +148393,10 @@ const SessionFullTextIndex = ((io,p,c) => {
           const explicit=row.turnSeq??row.turnSummary?.turnSeq;if(Number.isSafeInteger(explicit)&&explicit>=0){turn=explicit;turnBasis='explicit';}
           messages++;attachments+=Array.isArray(row.attachments)?row.attachments.length:0;if(host.noise(row))return;
           const intrinsic=typeof row.id==='string'&&/^[A-Za-z0-9_.:-]{1,256}$/.test(row.id),messageId=intrinsic?row.id:'legacy-ordinal:'+ordinal,contentRevision=digest(row);let chunkOrdinal=0;
-          const selected=await selectedAttachments(attachmentCandidates(row,buildBudget),policy);
+          const selected=await selectedAttachments(attachmentCandidates(row,buildBudget));
           observedAttachments.add(ordinal,selected);
           if(selected.length)check();
-          const extracted=await extractedSources(row,policy,selected,()=>{attachmentsDeferred=true;});
+          const extracted=await extractedSources(row,selected,()=>{attachmentsDeferred=true;});
           attachmentsIndexed+=extracted.length;
           for(const source of [...sources(row),...extracted]){
             const revision=source.revision?digest([contentRevision,source.revision]):contentRevision;
@@ -148467,11 +148449,11 @@ const SessionFullTextIndex = ((io,p,c) => {
         // Unknown/non-text array members are still unverified. Read the actual
         // committed stream and bind the count to this selected source revision.
         let unsupported=0;
-        const witness=attachmentWitness(),budget=attachmentBudget(),policy=value.attachmentRevision?await host.enabled():null;
+        const witness=attachmentWitness(),budget=attachmentBudget();
         const proof=await host.scan(sid,async(row,ordinal)=>{
           if(host.noise(row))return;
           if(inspectSources(row).unverified)unsupported++;
-          if(value.attachmentRevision)witness.add(ordinal,await selectedAttachments(attachmentCandidates(row,budget),policy));
+          if(value.attachmentRevision)witness.add(ordinal,await selectedAttachments(attachmentCandidates(row,budget)));
         },{check});
         if(!proof||sequence!==host.sourceSequence(sid))throw fail('source_changed');
         if(proof.epoch!==value.epoch)markPending(sid);
@@ -148659,7 +148641,7 @@ const SessionFullTextIndex = ((io,p,c) => {
             sourceCheck();
             if(await host.authorize(sid,context,access)!==true)throw fail('source_denied');
             const rows=bodyRows.get(sid);
-            const policy=attachmentSource&&rows.some(item=>attachmentField.test(item.entry.hit.row.source))?await host.enabled():null,budget=attachmentBudget();
+            const withAttachments=!!attachmentSource&&rows.some(item=>attachmentField.test(item.entry.hit.row.source)),budget=attachmentBudget();
             let sourceTurn=0,sourceTurnBasis='legacy-inferred';const checks=new Set(),fragments=new Map(),fields=new Map();
             const reuseBody=gemmaMethod&&!requiredIds.length&&manifests.get(sid)?.attachments===0;
             const verifiedWindows=new Map(),policyWindows=new Map(),byOrdinal=new Map();
@@ -148673,12 +148655,12 @@ const SessionFullTextIndex = ((io,p,c) => {
               if(row.role==='user'){sourceTurn=Number.isSafeInteger(row.turnSeq)&&row.turnSeq>0?row.turnSeq:sourceTurn+1;sourceTurnBasis=Number.isSafeInteger(row.turnSeq)&&row.turnSeq>0?'explicit':'legacy-inferred';}
               const explicit=row.turnSeq??row.turnSummary?.turnSeq;if(Number.isSafeInteger(explicit)&&explicit>=0){sourceTurn=explicit;sourceTurnBasis='explicit';}
               if(host.noise(row))return;
-              const attachments=policy!==null?attachmentCandidates(row,budget):[];
+              const attachments=withAttachments?attachmentCandidates(row,budget):[];
               const inspected=reuseBody?inspectSources(row):null;
               if(inspected?.unverified)unverified++;
               const chosen=byOrdinal.get(ordinal);if(!chosen)return;
               const revision=digest(row),parts=inspected?.parts??sources(row);
-              if(policy!==null&&chosen.some(item=>attachmentField.test(item.entry.hit.row.source)))parts.push(...await extractedSources(row,policy,await selectedAttachments(attachments,policy)));
+              if(withAttachments&&chosen.some(item=>attachmentField.test(item.entry.hit.row.source)))parts.push(...await extractedSources(row,await selectedAttachments(attachments)));
               const intrinsic=typeof row.id==='string'&&/^[A-Za-z0-9_.:-]{1,256}$/.test(row.id),messageId=intrinsic?row.id:'legacy-ordinal:'+ordinal,windows=new Map(),neededWindows=new Set(chosen.map(item=>item.entry.hit.row.source+'\0'+item.entry.hit.canonicalStart));let chunkOrdinal=0;
               for(const part of parts){
                 const policyWindow=gemmaMethod&&policyContext&&part.text.length<=CHARS&&chosen.some(item=>item.entry.hit.row.source===part.field);
@@ -148851,18 +148833,18 @@ const SessionFullTextIndex = ((io,p,c) => {
           }
           return {sid,proof:body.proof,sequence:body.sequence,unverified:body.unverified,resolved};
         }
-        const policy=attachmentSource&&hits.some(hit=>attachmentField.test(hit.row.source))?await host.enabled():null,budget=attachmentBudget();
+        const withAttachments=!!attachmentSource&&hits.some(hit=>attachmentField.test(hit.row.source)),budget=attachmentBudget();
         let sourceTurn=0,sourceTurnBasis='legacy-inferred',unverified=0;
         const proof=await host.scan(sid,async(row,ordinal)=>{
           if(row.role==='user'){sourceTurn=Number.isSafeInteger(row.turnSeq)&&row.turnSeq>0?row.turnSeq:sourceTurn+1;sourceTurnBasis=Number.isSafeInteger(row.turnSeq)&&row.turnSeq>0?'explicit':'legacy-inferred';}
           const explicit=row.turnSeq??row.turnSummary?.turnSeq;if(Number.isSafeInteger(explicit)&&explicit>=0){sourceTurn=explicit;sourceTurnBasis='explicit';}
           if(host.noise(row))return;if(inspectSources(row).unverified)unverified++;
-          const candidates=policy!==null?attachmentCandidates(row,budget):[];
+          const candidates=withAttachments?attachmentCandidates(row,budget):[];
           const rowHits=hits.filter(hit=>hit.row.messageOrdinal===ordinal);
           if(!rowHits.length)return;
           const revision=digest(row),parts=sources(row),intrinsic=typeof row.id==='string'&&/^[A-Za-z0-9_.:-]{1,256}$/.test(row.id),messageId=intrinsic?row.id:'legacy-ordinal:'+ordinal;
-          if(policy!==null&&rowHits.some(hit=>attachmentField.test(hit.row.source))){
-            parts.push(...await extractedSources(row,policy,await selectedAttachments(candidates,policy)));
+          if(withAttachments&&rowHits.some(hit=>attachmentField.test(hit.row.source))){
+            parts.push(...await extractedSources(row,await selectedAttachments(candidates)));
           }
           const windows=new Map(),neededWindows=new Set(rowHits.map(hit=>hit.row.source+'\0'+hit.canonicalStart));let windowOrdinal=0;
           for(const part of parts){for(const window of slices(part.text,sliceGeneration)){const key=part.field+'\0'+window.canonicalStart;if(neededWindows.has(key))windows.set(key,{window,chunkOrdinal:windowOrdinal});windowOrdinal++;if(windows.size===neededWindows.size)break;}if(windows.size===neededWindows.size)break;}
@@ -148913,7 +148895,7 @@ const SessionFullTextIndex = ((io,p,c) => {
         sequences.set(sid,sequence);projectedSessions.add(sid);
       }
       const covered=new Set(),coverageSequences=new Map(),observedManifests=new Map(),pendingIds=new Set(),coverageState=await rawCoverage({context,access,seen:covered,sequences:coverageSequences},{...options,reuse:coverageReuse,observed:observedManifests,manifests:scannedManifests,mutation:searchMutation,pendingIds});check();
-      for(const check of sourceChecks)if(!await check(true))throw fail('source_changed');
+      for(const check of sourceChecks)if(!await check())throw fail('source_changed');
       if(host.assertScope(context,access)!==true||[...sequences].some(([sid,seq])=>host.sourceSequence(sid)!==seq||host.assertAuthorized(sid,context,access)!==true)||[...covered].some(sid=>host.assertAuthorized(sid,context,access)!==true||host.sourceSequence(sid)!==coverageSequences.get(sid)))throw fail('disclosure_changed');
       const sorted=results.sort((a,b)=>(b.rankScore??b.score)-(a.rankScore??a.score));const unique=sessionResults?sorted.filter((hit,n)=>sorted.findIndex(other=>other.reference.sessionId===hit.reference.sessionId)===n):sorted;
       // An exhaustive identifier scan can exclude every field before model scoring.
@@ -149214,11 +149196,8 @@ function createSessionFullTextAttachmentSource() {
   const pathKey=value=>process.platform==='win32'?value.toLowerCase():value;
   const revision=value=>crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
   const stamp=stat=>['dev','ino','size','mtimeNs','ctimeNs','nlink'].map(key=>String(stat[key]));
-  const runtime=root=>WorkDataAttachmentRuntime.create({root,keys:workDataKeys,enabled:()=>true});
-  const sealedRevision=({sha256,totalBytes,revision:version},root)=>revision(['sealed-v1',root,sha256,totalBytes,version]);
-  const missing=error=>['work_data_attachment_catalog.id_missing','work_data_attachment_catalog.not_sealed','ENOENT'].includes(error?.code);
-  async function select(reference,policy) {
-    if(!reference||typeof paths.uploads!=='string'||typeof policy!=='boolean')return null;
+  async function select(reference) {
+    if(!reference||typeof paths.uploads!=='string')return null;
     const {id,name,size}=reference;
     if(typeof id!=='string'||!/^file_[a-f0-9]{16}$/.test(id)||typeof name!=='string'||!name.length||name.length>200
       ||name!==path.win32.basename(name)||sanitizeFsSegmentName(name)!==name||/[. ]$/.test(name)
@@ -149228,16 +149207,6 @@ function createSessionFullTextAttachmentSource() {
     const cap=document?8*1024*1024:256*1024;
     if(size>cap||document&&!(await MediaImageHooks.availability?.())?.available)return null;
     const root=path.resolve(paths.uploads);
-    if(policy){
-      try{
-        const info=await runtime(root).stat(id);
-        if(info.totalBytes!==size||info.metadata?.kind!=='original'||info.metadata?.logicalName!==name)return null;
-        return {root,revision:sealedRevision(info,root),document};
-      }catch(error){
-        if(missing(error))return null;
-        throw error;
-      }
-    }
     const directory=path.join(root,id),file=path.join(directory,name);
     try {
       for(const folder of [root,directory]){
@@ -149247,7 +149216,7 @@ function createSessionFullTextAttachmentSource() {
       const stat=await fsp.lstat(file,{bigint:true});
       if(!stat.isFile()||stat.isSymbolicLink()||stat.nlink!==1n||stat.size!==BigInt(size)
         ||pathKey(await fsp.realpath(file))!==pathKey(file))return null;
-      return {root,file,stat,revision:revision(['plain-v1',file,...stamp(stat)]),document};
+      return {file,stat,revision:revision(['plain-v1',file,...stamp(stat)]),document};
     }catch(error){
       if(['ENOENT','ENOTDIR','EACCES','EPERM'].includes(error?.code))return null;
       throw error;
@@ -149262,25 +149231,11 @@ function createSessionFullTextAttachmentSource() {
     const text=decodeTextFileBytes(bytes);
     return /[\u0000-\u0008\u000B\u000E-\u001F\u007F-\u009F\uFFFD]/u.test(text)?null:{text};
   }
-  async function read(reference,policy,expected) {
-    const selected=await select(reference,policy);
+  async function read(reference,expected) {
+    const selected=await select(reference);
     if(!selected||selected.revision!==expected.revision)return null;
     let result;
-    if(policy){
-      let lease;
-      try { lease=await runtime(selected.root).read(reference.id,0,reference.size); }
-      catch(error){
-        if(missing(error))return null;
-        throw error;
-      }
-      try {
-        if(lease.complete!==true||sealedRevision(lease,selected.root)!==selected.revision
-          ||lease.metadata?.kind!=='original'||lease.metadata?.logicalName!==reference.name)return null;
-        lease.assert();
-        result=await extract(reference.name,lease.bytes,selected.document);
-        lease.assert();
-      } finally { lease.release(); }
-    } else if(reference.size===0) {
+    if(reference.size===0) {
       result={text:''};
     } else if(typeof MediaImageHooks.readLocalMediaFile==='function') {
       try {
@@ -149291,19 +149246,9 @@ function createSessionFullTextAttachmentSource() {
         throw error;
       }
     }
-    return (await select(reference,policy))?.revision===selected.revision?result:null;
+    return (await select(reference))?.revision===selected.revision?result:null;
   }
-  async function verify(reference,expected){
-    try{
-      const proof=await runtime(expected.root).verify(reference.id);
-      return proof.verified===true&&sealedRevision(proof,expected.root)===expected.revision
-        && (await select(reference,true))?.revision===expected.revision;
-    }catch(error){
-      if(missing(error)||['work_data_blob.physical','work_data_blob.whole_changed','work_data_blob.namespace','work_data_blob.revoked'].includes(error?.code))return false;
-      throw error;
-    }
-  }
-  return Object.freeze({select,read,verify,isDocument});
+  return Object.freeze({select,read,isDocument});
 }
 
 // Explicit production composition. No timer, route switch, directory creation,
@@ -149348,7 +149293,7 @@ function bindSessionFullTextIndex(disclosure,sessionResults=false) {
   }
   const admitted=work=>WorkDataMaintenanceHooks.run('session-fulltext-index',work);
   sessionFullTextOwner=instance;
-  // 运行时缓存失效(换模型、语义开关、加密开关)时向量解码缓存一并作废;注册表只存弱引用,实例活着它就在。
+  // 运行时缓存失效(换模型、语义开关)时向量解码缓存一并作废;注册表只存弱引用,实例活着它就在。
   if(typeof SemanticRuntimeHooks!=='undefined'&&typeof SemanticRuntimeHooks.registerCache==='function')SemanticRuntimeHooks.registerCache(instance.clearVectors);
   return Object.freeze({beginRead:instance.beginRead,pendingOf:instance.pendingOf,backgroundKick:instance.backgroundKick,backgroundDrain:instance.backgroundDrain,backgroundStatus:instance.backgroundStatus,search:instance.search,revalidate:instance.revalidate,usesWindowPolicy:instance.usesWindowPolicy,sessionFieldRank:instance.sessionFieldRank,metadataAdmission:instance.metadataAdmission,mutationState:instance.mutationState,coverage:instance.coverage,resetPreparation:instance.resetPreparation,preparationComplete:instance.preparationComplete,prepare:(context,options)=>admitted(()=>instance.prepare(context,options)),
     restorePause:context=>admitted(()=>instance.restorePause(context)),step:(limit,context)=>admitted(()=>instance.step(limit,context)),
@@ -149428,14 +149373,14 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
     }
     function authorizedEpoch(sid,token,access) {if(!assertAuthorized(sid,token,access))return null;return current(token).sources.get(sid).epoch;}
     function authorizedEmpty(sid,token,access) {return assertAuthorized(sid,token,access)&&current(token).sources.get(sid).head.messageCount===0;}
-    async function final(cap,completeAttachmentCheck=true) {
+    async function final(cap) {
       cap.assert();await cap.grant.revalidate();cap.assert();
       // 披露前的权威复核对本 scope 授权过的【每一条】来源重读 epoch:元数据(标题、相关线程、存在与否)可以不经
       // disclose 就进到输出(13k 的 relatedThreads 取自 metadata()),所以不能只复核 cap.disclosed(2C 复审阻塞 1)。
       // 2F:仍是每条来源一次完整的 source.epoch(会话头+正文的归属核对与重读),只是改成有界滑动窗口并发。
       const sources=[...cap.sources],checked=await settledPool(sources,async([sid,row])=>{if(await source.epoch(sid)!==row.epoch)throw fail('source_changed');cap.assert();});
       const failed=checked.find(row=>row.status==='rejected');if(failed)throw failed.reason;if(checked.length!==sources.length)throw fail('source_changed');
-      for(const check of cap.attachmentChecks)if(!await check(completeAttachmentCheck))throw fail('source_changed');
+      for(const check of cap.attachmentChecks)if(!await check())throw fail('source_changed');
       cap.assert();for(const guard of cap.disclosures)guard();
     }
     const strings=(value,fn)=>typeof value==='string'?fn(value):Array.isArray(value)?value.map(row=>strings(row,fn)):value&&typeof value==='object'?Object.fromEntries(Object.entries(value).map(([key,row])=>[key,strings(row,fn)])):value;
@@ -149566,7 +149511,7 @@ const SessionFullTextConsumers = ((c, AsyncLocalStorage) => {
         if(!results.has(meta.id)){const safe=await publicMetadata(meta.id),safeFields=[safe.title,safe.summary,safe.brief?.title,safe.brief?.gist,safe.cwd].filter(Boolean);let excerpt=requiredIds.length?safeFields.find(field=>{const ids=identify(field);return requiredIds.every(id=>ids.includes(id));}):safe.summary||safe.title||'';if(windowPolicy){const approved=fieldsOf(meta).filter(([field,value])=>{const ids=identify(value),normalized=value.normalize('NFKC').toLowerCase();if(requiredIds.some(id=>!ids.includes(id)))return false;return requiredIds.length>0||normalized.includes(phrase)||(terms.length>0&&terms.every(term=>normalized.includes(term)))||index.metadataAdmission(proofResult,meta.id,field,token)===true;}).map(([field])=>field);const selected=approved.map(field=>fieldsOf(safe).find(([name])=>name===field)).find(Boolean);if(!selected){lexicalPartial=true;continue;}excerpt=selected[1];}if(requiredIds.length&&!excerpt)continue;results.set(meta.id,{...safe,...(safe.brief?{briefTitle:safe.brief.title,briefGist:safe.brief.gist}:{}),snippet:host.redact(excerpt),score:1,rankScore,matchMode:metadataMode,...(requiredIds.length?{matchKind:'lexical-entity'}:{}),reference:null,...(windowPolicy?{matchKind:'metadata-context'}:{})});}
         else if(exact&&found.ranking==='rrf-v1'){const prior=results.get(meta.id);prior.rankScore=Math.max(prior.rankScore??0,rankScore);if(prior.matchMode==='semantic')prior.matchMode='both';}}
       let verified=null,indexState=null;if(enabled&&typeof index.revalidate==='function'){if(typeof index.mutationState==='function')indexState=index.mutationState();verified=await index.revalidate(proofResult,token,{check,timeout});check();}
-      await final(cap,false);check();
+      await final(cap);check();
       if(indexState){const current=index.mutationState();if(indexState.active||current.active||current.serial!==indexState.serial)verified={...verified,changed:Math.max(1,verified.changed||0)};}
       if(verified?.changed){const coverage={...found.coverage,phase:'pending',pendingSessions:Math.max(found.coverage.pendingSessions||0,verified.changed),complete:false};return handoff({ok:true,query:q,results:[],indexed:Math.max(0,(found.coverage.indexedSessions||0)-verified.changed),coverage,partial:true,reason:'index_changed',...(found.semantic?{semantic:{...found.semantic,coverage:'partial'}}:{}),scope:{...scope(enabled),fullText:false}});}
       if(indexState&&!cap.indexState)cap.indexState=indexState;
@@ -151007,7 +150952,7 @@ const MediaImageHost = (() => {
     'Lib/site-packages/win32/lib/pywin32_bootstrap.py': 'fd31f27bc85a6b9c974670838b6eefafb32991be4a9f840f96a4f5524df3b3c3',
   });
   let processorPromise = null, processorOwner = null, preparedAny = false;
-  let localHelperActive = false, localHelperUnknown = false, localSourceReads = 0, sealedSourceCleanupUnknown = false;
+  let localHelperActive = false, localHelperUnknown = false, localSourceReads = 0;
   function processor() {
     // Paths are supplied by the application installation/environment, never by
     // browser JSON. There is no PATH lookup or cloud/installation fallback.
@@ -151025,11 +150970,7 @@ const MediaImageHost = (() => {
   // This cache is never replaced, including after configuration changes or a
   // failed request. Observe that same resolved owner without creating resources.
   function helperMayStillRun() {
-    return localHelperActive || localHelperUnknown || sealedSourceCleanupUnknown || (processorOwner !== null && processorOwner.helperMayStillRun() !== false);
-  }
-  function sealedSourceCleanupFailure(cause) {
-    sealedSourceCleanupUnknown = true;
-    return Object.assign(Error('privacy.image_source_cleanup_unknown', { cause }), { helperMayStillRun: true });
+    return localHelperActive || localHelperUnknown || (processorOwner !== null && processorOwner.helperMayStillRun() !== false);
   }
   function assertAncestors(target) {
     const absolute = path.resolve(target), parsed = path.parse(absolute); let current = parsed.root;
@@ -151225,44 +151166,10 @@ const MediaImageHost = (() => {
       });
     } finally { localHelperActive = false; }
   }
-  async function sourceFor({ id, name }, sessionId, scopeOwner, encrypted, signal, sourceLimit = MediaImageContract.LIMITS.sourceBytes) {
+  async function sourceFor({ id, name }, sessionId, scopeOwner, sourceLimit = MediaImageContract.LIMITS.sourceBytes) {
     if (typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(id) || typeof name !== 'string'
       || !name || name.length > 200 || name !== path.win32.basename(name) || sanitizeFsSegmentName(name) !== name || /[. ]$/.test(name)) fail('source_invalid');
     const root = path.resolve(paths.uploads);
-    if (encrypted) {
-      if (sealedSourceCleanupUnknown) fail('source_cleanup_unknown');
-      if (typeof WorkDataAttachmentUploadHooks.captureImageSource !== 'function') fail('source_invalid');
-      let lease;
-      try { lease = await WorkDataAttachmentUploadHooks.captureImageSource({ id, name, signal, sourceLimit }); }
-      catch (error) {
-        if (error?.ownershipRetained === true) throw scopeOwner.retainCleanup(error, undefined, false, sealedSourceCleanupFailure(error));
-        throw error;
-      }
-      let released = false;
-      const assert = () => {
-        scopeOwner.assert();
-        if (sealedSourceCleanupUnknown) fail('source_cleanup_unknown');
-        if (released || path.resolve(paths.uploads) !== root) fail('source_changed');
-        try { return lease.assert(); }
-        catch (error) { throw error?.ownershipRetained === true ? sealedSourceCleanupFailure(error) : error; }
-      };
-      const release = () => {
-        if (released) return;
-        released = true;
-        try { lease.release(); }
-        catch (cleanup) { throw sealedSourceCleanupFailure(cleanup); }
-      };
-      try {
-        assert();
-        if (!lease.complete || lease.bytes.length < 1 || lease.bytes.length > sourceLimit) fail('source_invalid');
-        const snapshot = Object.freeze({ bytes: lease.bytes, hash: lease.sha256, revision: lease.sourceRevision, scope: hash(sessionId).slice(0, 32) });
-        return Object.freeze({ id, name, snapshot, assert, release });
-      } catch (error) {
-        try { release(); }
-        catch (cleanup) { throw scopeOwner.retainCleanup(lease,error,true,cleanup); }
-        throw error;
-      }
-    }
     const file = path.join(root, id, name), directory = path.dirname(file);
     assertAncestors(directory);
     const visible = fs.lstatSync(file, { bigint: true });
@@ -151332,7 +151239,7 @@ const MediaImageHost = (() => {
         const policy=PrivacyGateway.captureMediaPolicy(); if(!policy)fail('protection_disabled');
         const recipient=currentRecipient(config);
         tracePhase('host.source.begin');
-        source=await sourceFor(input,sessionId,scopeOwner,config.workDataEncryptionV1===true,signal); tracePhase('host.source.end'); scopeOwner.assert();
+        source=await sourceFor(input,sessionId,scopeOwner); tracePhase('host.source.end'); scopeOwner.assert();
         policy.assert();source.assert();
         tracePhase('host.processor.wait.begin');
         const owner=await processor(); tracePhase('host.processor.wait.end'); scopeOwner.assert(); policy.assert();source.assert();
@@ -151367,12 +151274,6 @@ const MediaImageHost = (() => {
     if (!PrivacyGateway.active() || !MediaImageService.referenceId(file.protectedImage?.reference)) return false;
     service.referenceFor(file);
     return true;
-  }
-  function assertSealedSteerReference(file, sessionId, config) {
-    return PrivacyGateway.run(sessionId, config, () => {
-      if (!PrivacyGateway.captureMediaPolicy()) fail('protection_disabled');
-      return service.referenceFor(file);
-    });
   }
   function projectPart(part, detail) { return service.projectPart(part, detail); }
   async function beforeModelPost({ body, url, headers, signal }) {
@@ -151527,7 +151428,7 @@ const MediaImageHost = (() => {
     const owner = service.beginScope(sessionId);
     let source;
     try {
-      source = await sourceFor(input, sessionId, owner, config.workDataEncryptionV1 === true, signal, limit);
+      source = await sourceFor(input, sessionId, owner, limit);
       source.assert();
       return consume(source.snapshot.bytes);
     } finally {
@@ -151537,7 +151438,7 @@ const MediaImageHost = (() => {
     }
   }
   Object.assign(MediaImageHooks, { readRecording, sampleVideo: MediaInspection.videoFrames, attachmentPrompt, prepareToolVisual, readLocalMediaFile, runLocalMediaHelper,
-    availability, handleApiRoutes, helperMayStillRun, assertSealedSteerReference,
+    availability, handleApiRoutes, helperMayStillRun,
     revokeScope: sessionId => service.revokeScope(sessionId) });
   return Object.freeze({ prepare });
 })();

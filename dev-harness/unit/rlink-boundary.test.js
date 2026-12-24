@@ -197,14 +197,13 @@ test('an authorized legacy fallback never receives Workbench-only arguments', as
   assert.deepEqual(calls.slice(before),[{name:'kimodo_status',args:{id,wait:0}}]);
 });
 
-test('encryption excludes plaintext persistence and cached reads', async()=>{
-  const protectedContext = {...ctx, config:{...config,workDataEncryptionV1:true}};
-  const result = await status(complete('3'.repeat(32)),protectedContext);
+test('an answer that cannot be written down still reaches the caller and says so', async()=>{
+  assert.equal((await link.inspect({action:'capabilities'},ctx,config)).persistence,true);
+  const gone = {...ctx, workingDir:path.join(root,'removed project')};
+  const result = await status(complete('3'.repeat(32)),gone);
   assert.equal(result.ok,true);
   assert.equal(result.rlink.recorded,false);
-  const lookup = {action:'inspect',run:result.rlink.run};
-  assert.equal((await link.inspect(lookup,ctx,config)).ok,false);
-  assert.equal((await link.inspect({action:'list'},protectedContext,protectedContext.config)).ok,false);
+  assert.equal((await link.inspect({action:'inspect',run:result.rlink.run},ctx,config)).ok,false);
 });
 
 test('selection cannot advance from a stale revision or from an invalidated candidate', async()=>{
@@ -1509,7 +1508,7 @@ test('portable timelines rebind verified local files, never import capabilities 
   assert.equal(timeline.events[0].event,'beat');
   assert.equal((await read(left,'selected')).revision,2);
   assert.equal((await write(right,{...single.selection,manifest,bindings})).code,'rlink.conflict');
-  assert.equal((await link.inspect({action:'rebind',manifest},right,{...config,workDataEncryptionV1:true})).code,'rlink.protected');
+  assert.equal((await link.inspect({action:'rebind',manifest},right,{...config,privacyModeV1:'strict'})).code,'rlink.disabled');
 });
 
 test('a warm project index rechecks identities, replaced bytes, damage, hard links and deletion',async()=>{
@@ -1582,7 +1581,7 @@ test('timeline, subtitle and source scope enforce permissions and exclude arbitr
   assert.deepEqual(tl.tracks[1].file_read,{as:'image',videoMode:'window',startSeconds:0.55,intervalSeconds:0.25,frameCount:2});
   assert.deepEqual(tl.tracks[1].priorityRanges,[{startMs:850,endMs:1000}]);
   assert(!JSON.stringify(tl).includes('internal transcript'));
-  for(const scope of [{...ctx,workingDir:other},{...ctx,config:{...config,workDataEncryptionV1:true}}])
+  for(const scope of [{...ctx,workingDir:other},{...ctx,config:{...config,privacyModeV1:'strict'}}])
     assert.equal((await link.inspect(q,scope,scope.config)).ok,false);
   // A short slice of a long registered clip: read a window at its source time, never the whole file.
   const longCut={run:preview.rlink.run,digest:preview.rlink.digest,track:'cut',expectedRevision:0,

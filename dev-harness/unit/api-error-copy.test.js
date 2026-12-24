@@ -193,3 +193,21 @@ test('G-codes gate: missing dedicated copy for HTTP-reachable and privacy codes 
   // 151 阶段 1 改前 146（A 102 + B 44）。上限按本批落地后的实测值钉住：新增后端码时同一刀补文案，不许回涨。
   assert.ok(scan.gateMissing <= 0, 'gate missing ' + scan.gateMissing + ': ' + scan.missing.filter(r => r.tier !== 'C').map(r => r.code).join(', '));
 });
+
+// Words must not outlive the code that raises them. The whole code counts, or its last part where the module itself joins the two:
+// 'protected' alone is also a result of the motion checks (04jt) and of the correction of speech (05), so a loose search finds everything.
+test('every HyperLink and picture code that has words is still raised by the back end', () => {
+  const src = path.join(root, 'ruyi-workbench/app/src'), read = file => fs.readFileSync(path.join(pub, 'js', file), 'utf8');
+  const modules = fs.readdirSync(src).filter(name => name.endsWith('.js')).map(name => ({ name, text: fs.readFileSync(path.join(src, name), 'utf8') }));
+  const raised = code => {
+    const [, family, tail] = /^(rlink\.|privacy\.image_)(.+)$/.exec(code), quoted = word => new RegExp("['\"`]" + word.replaceAll('.', '\\.') + "['\"`]");
+    const call = (name, word) => new RegExp('\\b' + name + "\\(\\s*'" + word + "'");
+    return modules.some(({ name, text }) => quoted(code).test(text) || (family === 'rlink.' ? /^04[jk]/.test(name) && call('problem', tail).test(text)
+      : text.includes("'privacy.image_' + ") && call('fail', tail).test(text) || name === '03a-privacy-gateway.js' && call('fail', 'image_' + tail).test(text)));
+  };
+  const listed = (file, family) => [...new Set([...read(file).matchAll(/'((?:rlink\.|privacy\.image_)[a-z_]+)'/g)].map(m => m[1]).filter(code => code.startsWith(family)))];
+  const links = listed('api-error-i18n.js', 'rlink.'), pictures = listed('privacy-failure.js', 'privacy.image_');
+  assert.ok(links.length >= 25 && pictures.length >= 5, links.length + ' ' + pictures.length);
+  assert.deepEqual([...links, ...pictures].filter(code => !raised(code)), [], 'take these out of the table and, when nothing else uses them, their words out of the four locale files');
+  assert.equal(raised('rlink.protected'), false); assert.equal(raised('privacy.image_source_cleanup_unknown'), false);
+});
