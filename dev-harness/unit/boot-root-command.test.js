@@ -44,7 +44,7 @@ test('a record that cannot be read, lies behind a link or is just being written 
   const cases = { 'half a record': one => put(one.file, record(one.restored).slice(0, -20)),
     'a link to a folder of somebody else': one => { const other = path.join(one.home, 'fremd'); fs.renameSync(one.control, other); put(path.join(other, 'boot-root-v1.json'), record(one.restored)); fs.symlinkSync(other, one.control, 'junction'); },
     'a program that is just writing the next record': one => { put(one.file, record(one.restored)); put(path.join(one.control, '.boot-root-v1.stage-' + 'd'.repeat(48)), record(one.usual)); } };
-  for (const [what, make] of Object.entries(cases)) { const one = user(); make(one); const before = everything(one.home), done = one.clear(); assert.notEqual(done.code, 0, what + ' is taken for: ' + done.said); assert.equal(done.said, '', what); assert.match(done.error, /root_preference/, what); untouched(before, one.home, what); }
+  for (const [what, make] of Object.entries(cases)) { const one = user(); make(one); const before = everything(one.home), done = one.clear(); assert.equal(done.code, 1, what + ' is taken for: ' + (done.said || 'something that never ends')); assert.equal(done.said, '', what); assert.match(done.error, /root_preference/, what); untouched(before, one.home, what); }
 });
 
 test('what a program that was killed while writing left behind does not block the way back', () => {
@@ -61,5 +61,5 @@ test('a record that another program writes while the command looks at the old on
 
 test('with a word too much nothing happens at all, also no ordinary check of the program', () => {
   const one = user(); put(one.file, record(one.restored)); const before = everything(one.home);
-  for (const more of ['--human', 'yes']) { const done = one.clear(more); assert.notEqual(done.code, 0, more + ' is taken for: ' + done.said.slice(0, 80)); assert.equal(done.said, '', more); untouched(before, one.home, more); }
+  for (const more of ['--human', 'yes']) { const done = one.clear(more); assert.equal(done.code, 1, more + ' is taken for: ' + (done.said.slice(0, 80) || 'something that never ends')); assert.equal(done.said, '', more); assert.match(done.error, /command_invalid/, more + ': nobody learns why nothing happened'); untouched(before, one.home, more); }
 });

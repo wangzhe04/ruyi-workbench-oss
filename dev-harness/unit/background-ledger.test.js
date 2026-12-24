@@ -29,7 +29,7 @@ runner.afterEach(() => { renamed = removed = held = null; removing = []; });
 runner.after(async () => { for (const copy of copies) await settle(copy); Object.assign(fsp, { rename, unlink, open, readFile }); fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); });
 const test = (name, body) => runner.test(name, { timeout: 180000 }, body);     // only so that a broken program fails here instead of hanging
 
-const read = file => fs.readFileSync(file, 'utf8'), at = '2026-12-24T08:00:00.000Z', text = message => String(message.content);
+const read = file => fs.readFileSync(file, 'utf8'), at = new Date().toISOString(), text = message => String(message.content);
 const chat = async title => api.createSession({ title, cwd: root }), busy = session => { api.activeChildren.set(session.id, { session }); return session; };
 const helper = (session, id, more = {}) => ({ id: 'agent:' + id, sessionId: session.id, kind: 'agent', runId: id, name: '班组 ' + id, status: 'succeeded', output: '结果 😀 ' + id, completedAt: at, ...more });
 const command = (session, id, more = {}) => ({ mode: 'background', sessionId: session.id, jobId: id, name: '命令 ' + id, exitCode: 0, buf: 'Ausgabe ' + id, baseOffset: 0, ...more });

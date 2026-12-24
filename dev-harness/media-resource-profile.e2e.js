@@ -2,8 +2,9 @@
 // Default: real HTTP with absent media resources, ordinary OFF delivery and ON
 // typed refusal. --full-components: strict real-component image qualification;
 // missing resources/fixtures FAIL. Never substitutes a processor or skips full.
-// --browser-full: packaged browser Send/Steer with real DPAPI and native media.
-// --browser-missing: encrypted browser check of the missing-resource refusal.
+// --browser-full: packaged browser Send/Steer with real native media on ordinary data.
+// --browser-missing: browser check of the missing-resource refusal on ordinary data.
+// --sealed after a browser mode repeats it on an encrypted folder.
 require('./lib/self-isolate-home');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),cp=require('node:child_process'),crypto=require('node:crypto'),vm=require('node:vm'),zlib=require('node:zlib');
 const {createRunner}=require('./lib/harness'),{startFakeProvider,textFrames}=require('./lib/fake-openai-provider'),{releaseEnvironment}=require('./lib/release-checks'),{killOwnTree}=require('./lib/kill-own-tree'),{getFreePort}=require('./free-port');
@@ -148,6 +149,7 @@ async function main(){
 }
 const browserModes={'--browser-full':{full:true},'--browser-missing':{full:false},
   '--browser-full-responses':{full:true,apiStyle:'responses'},'--browser-full-anthropic':{full:true,apiStyle:'anthropic'}};
-if (process.argv.length === 3 && Object.hasOwn(browserModes,process.argv[2])) {
-  void require('./lib/media-browser-delivery').run(browserModes[process.argv[2]]);
+const [mode,...rest]=process.argv.slice(2),sealed=rest.length===1&&rest[0]==='--sealed';
+if (mode && Object.hasOwn(browserModes,mode) && (!rest.length || sealed)) {
+  void require('./lib/media-browser-delivery').run({...browserModes[mode],sealed});
 } else void main();

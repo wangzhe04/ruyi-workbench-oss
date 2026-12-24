@@ -7,7 +7,7 @@ const { test, after, beforeEach } = require('node:test'), assert = require('node
 const fs = require('node:fs'), fsp = require('node:fs/promises'), os = require('node:os'), path = require('node:path');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi 逐行-'));
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(path.join(root, 'home'), path.join(root, 'data')));
-const api = require('../lib/server-internals').loadServerInternals(['paths', 'WorkDataJournals', 'readLogTailSnapshot',
+const api = require('../lib/server-internals').loadServerInternals(['paths', 'WorkDataJournals', 'readLogTailSnapshot', 'flushWorkbenchLogs',
   'stewardInboxPath', 'stewardAppendInboxRows', 'stewardReadInboxRows', 'stewardDecisionsPath', 'stewardAppendDecision', 'stewardDecisionsRead',
   'schedulerFiresPath', 'schedulerAppendFire', 'schedulerReadFireRows'], { withEval: true });
 // Until 3.3 every writer asks the settings whether data is encrypted. Without this the real CLI would be looked for on each run.
@@ -49,7 +49,7 @@ const all = f => f.owner.readWindow(Infinity, 1), refused = failure => { assert.
 const DECIDED = { file: api.stewardDecisionsPath(), read: async () => (await api.stewardDecisionsRead({ limit: 200 })).rows.map(at => Number(at.tool)).reverse() };
 const STORES = {
   inbox: { file: api.stewardInboxPath(), read: async () => (await api.stewardReadInboxRows()).map(at => at.inboxSeq),
-    write: numbers => api.stewardAppendInboxRows(numbers.map(n => ({ inboxSeq: n, kind: 'done', sessionId: 'sess_a', seq: n, at: '2026-12-24T08:00:00.000Z', payload: { summary: '完成' }, count: 1 }))) },
+    write: numbers => api.stewardAppendInboxRows(numbers.map(n => ({ inboxSeq: n, kind: 'done', sessionId: 'sess_a', seq: n, at: new Date().toISOString(), payload: { summary: '完成' }, count: 1 }))) },
   // A decision is noted in passing: nobody waits for it, a failure goes to the log. The reader stands in the same queue.
   decisions: { ...DECIDED, quiet: true, write: async ([n]) => { api.stewardAppendDecision({ tool: String(n), args: { text: '决定' } }); await DECIDED.read(); } },
   'scheduled runs': { file: api.schedulerFiresPath(), read: async () => (await api.schedulerReadFireRows()).map(at => Number(at.runId)),
@@ -189,7 +189,10 @@ test('before a file is rewritten or cut every byte is looked at again, also when
 });
 
 test('the page with the program\'s log shows no sealed row either', async () => {
-  const file = path.join(api.paths.logs, 'workbench-2026-12-24.ndjson'); fs.writeFileSync(file, lines([row(1), sealed(), row(3)]));
+  // The page shows the latest day, and the cases above made the program write into today's file. So the folder is emptied first,
+  // and the day here is one that no clock reaches.
+  await api.flushWorkbenchLogs(); for (const name of fs.readdirSync(api.paths.logs)) fs.rmSync(path.join(api.paths.logs, name));
+  const file = path.join(api.paths.logs, 'workbench-9999-12-31.ndjson'); fs.writeFileSync(file, lines([row(1), sealed(), row(3)]));
   await assert.rejects(api.readLogTailSnapshot(10), failure => refused(failure) && failure.statusCode === 503);
   fs.writeFileSync(file, lines([row(1), row(3)])); assert.deepEqual((await api.readLogTailSnapshot(10)).lines, [row(1), row(3)]);
 });

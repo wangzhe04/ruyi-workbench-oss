@@ -23,6 +23,7 @@ before(async () => {
     try { await app.handleApi(req, res, new URL(req.url, 'http://x').pathname); } catch (error) { app.sendError(res, error); }
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve)); Object.assign(app.RUNTIME, { token: TOKEN, host: '127.0.0.1', port: server.address().port });
+  const from = Date.now(); await paused(({ quiet }) => quiet()); emptyPause = Date.now() - from;
 });
 // Also after a failure nothing is left that would hold up the next pause or keep this process alive.
 afterEach(() => {
@@ -51,10 +52,14 @@ async function until(what, ready) {
   for (const end = Date.now() + 40000; Date.now() < end;) { const value = await ready(); if (value) return value; await new Promise(resolve => setTimeout(resolve, 5)); }
   assert.fail('never happened: ' + what);
 }
-// `quiet` is what a backup waits for before it copies the rest.
+// `quiet` is what a backup waits for before it copies the rest. `stillWaits` shows that it is not so far yet: a pause with
+// nothing to wait for is quiet after about 0.1 s, and here it gets half a second, or five times what one took at the start.
+let emptyPause = 0;
 async function paused(work) {
-  const lease = gate.begin(), quiet = () => { let phase = ''; void lease.idle().then(now => { phase = now.phase; }, () => {}); return until('the program is quiet, so that the backup can go on', () => phase === 'idle'); };
-  try { return await work({ quiet, assertIdle: lease.assertIdle }); } finally { lease.resume(); }
+  const lease = gate.begin(); let phase = ''; const look = () => { void lease.idle().then(now => { phase = now.phase; }, () => {}); };
+  const quiet = () => { look(); return until('the program is quiet, so that the backup can go on', () => phase === 'idle'); };
+  const stillWaits = async what => { look(); await new Promise(resolve => setTimeout(resolve, Math.max(500, 5 * emptyPause))); assert.equal(phase, '', 'the backup copies although ' + what); };
+  try { return await work({ quiet, stillWaits }); } finally { lease.resume(); }
 }
 const count = () => gate.status().owners.admittedTotal, chat = title => app.createSession({ title, cwd: root });
 const onDisk = () => fs.readdirSync(app.paths.data, { recursive: true }).map(name => { const stat = fs.statSync(path.join(app.paths.data, name)); return stat.isFile() ? [name, stat.size, stat.mtimeMs].join('|') : name; });
@@ -64,6 +69,14 @@ let turns = 0;
 async function runningTurn(title) {
   const session = await chat(title), owner = { driverRunId: 'run-' + ++turns, phase: 'running', stopped: '', cancel(reason) { this.stopped = reason; } }; app.recordSessionExecutionOwner(session.id, owner);
   return { id: session.id, session, owner, end: () => app.turnSettlers.delete(session.id) };
+}
+// A turn that Claude Code writes: the program knows the process and gave it a signature for its tools.
+async function runningCli(title) {
+  const turn = await runningTurn(title), { session, owner } = turn, child = Object.assign(new EventEmitter(), { exitCode: null, signalCode: null, pid: 0 }), reg = { child, kind: 'claude', state: 'running', exited: false, session };
+  const grant = app.InternalMcpHooks.create({ session, executionOwner: owner, config: {}, packs: [] }); app.registerSessionExecutionChild(turn.id, reg, owner); app.InternalMcpHooks.bind(grant, reg, owner);
+  const signature = app.InternalMcpHooks.launchEnv(grant).RUYI_INTERNAL_MCP_CAP, signed = (cap = signature) => ({ headers: { 'x-ruyi-internal-mcp-cap': cap } });
+  return { signed, tool: (name, args, cap) => call('POST', '/api/mcp/internal/request', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, signed(cap)),
+    close: () => { child.emit('close', 0); app.activeChildren.delete(turn.id); turn.end(); } };
 }
 function askToWrite({ id, owner }) { const events = [], answer = app.requestNativePermission(id, 'file_write', { path: 'a.txt' }, row => events.push(row), 0, 'edit', undefined, { owner }); return { id: events[0].requestId, answer, decided: () => events.length > 1 }; }
 function team(id, sessionId, taskPool = []) {
@@ -104,13 +117,26 @@ test('a page without the token is turned away as always, also during a pause, an
 });
 
 test('the pause waits for everything that was let in, until it is answered: a new chat that is just being saved is part of the backup', async () => {
-  const body = Buffer.from(JSON.stringify({ title: 'Mitten im Speichern', cwd: root })), order = [], sent = open('POST', '/api/sessions', { length: body.length }); sent.req.write(body.subarray(0, 9));
+  const body = Buffer.from(JSON.stringify({ title: 'Mitten im Speichern', cwd: root })), sent = open('POST', '/api/sessions', { length: body.length }); sent.req.write(body.subarray(0, 9));
   await until('the request counts as work', () => gate.status().owners.open.some(row => row.kind === 'http'));
-  await paused(async ({ quiet, assertIdle }) => {
-    const copied = quiet().then(() => order.push('quiet')); assert.equal((await call('GET', '/api/sessions')).status, 409, 'the pause is not on'); assert.throws(assertIdle, 'the pause calls itself quiet while a request is open');
-    sent.req.end(body.subarray(9)); const answer = await sent.answer; order.push('answered'); assert.equal(answer.status, 200, answer.raw);
-    await copied; assert.deepEqual(order, ['answered', 'quiet']); assert.ok(fs.existsSync(path.join(app.paths.sessions, answer.value.session.id + '.json')), 'the chat is missing in the backup'); assert.deepEqual(gate.status().owners.open, []);
+  await paused(async ({ quiet, stillWaits }) => {
+    assert.equal((await call('GET', '/api/sessions')).status, 409, 'the pause is not on'); await stillWaits('a new chat is still being saved');
+    sent.req.end(body.subarray(9)); const answer = await sent.answer; assert.equal(answer.status, 200, answer.raw);
+    await quiet(); assert.ok(fs.existsSync(path.join(app.paths.sessions, answer.value.session.id + '.json')), 'the chat is missing in the backup'); assert.deepEqual(gate.status().owners.open, []);
   });
+});
+
+test('the pause also waits for a tool that outlives its turn: Claude Code is gone already, but its last tool still writes a file', async t => {
+  const cli = await runningCli('Abgebrochen'), file = path.join(root, 'spät.txt'), io = require('node:fs/promises'), realpath = io.realpath, goOn = Promise.withResolvers(); let held = false;
+  // The tool stands still where it looks at its path. From the first write on, the list of writes would hold up the pause as well.
+  t.mock.method(io, 'realpath', async (asked, ...rest) => { if (asked === file) { held = true; await goOn.promise; } return realpath(asked, ...rest); });
+  try {
+    void cli.tool('file_write', { path: file, content: 'noch da' }); await until('the tool has begun', () => held); cli.close();
+    await paused(async ({ quiet, stillWaits }) => {
+      await stillWaits('a tool of a turn that has ended is still at work'); assert.equal(fs.existsSync(file), false);
+      goOn.resolve(); await quiet(); assert.equal(fs.readFileSync(file, 'utf8'), 'noch da', 'the tool wrote nothing, so this case shows nothing');
+    });
+  } finally { goOn.resolve(); }
 });
 
 test('a page that is closed in the middle of sending does not hold up the pause for ever', async () => {
@@ -157,6 +183,7 @@ test('an answer or stop that belongs to nothing that is still running is refused
     await refused('an answer from the inbox of another chat', `/api/missions/${other.id}/interventions/${question.id}/decision`, { action: 'allow', expectedVersion: 0, idempotencyKey: 'k' });
     await refused('the stop of a turn that is over', '/api/stop', { sessionId: id, expectedExecution: past }); await refused('the stop of the team of another chat', run, { sessionId: other.id, action: 'stop' });
     for (const action of ['resume', 'retry_node', 'steer_node']) await refused('new work for a team: ' + action, run, { sessionId: id, action, nodeId: 'a', poolId: 'pool-9' });
+    await refused('a proposal in the name of another chat', run, { sessionId: other.id, action: 'pool_reject', poolId: 'pool-9' }); await refused('a proposal that nobody made', run, { sessionId: id, action: 'pool_reject', poolId: 'pool-7' });
     await refused('a proposal that is decided already', run, { sessionId: id, action: 'pool_approve', poolId: 'pool-8' }); live.closing = true; await refused('a proposal of a team that is ending', run, { sessionId: id, action: 'pool_approve', poolId: 'pool-9' });
     await refused('the stop of a command that has ended', `/api/sessions/${id}/background/stop`, { id: 'shell:shell_alt' });
     turn.end(); await refused('an answer to a turn that has ended', '/api/permission/decision', { requestId: question.id, behavior: 'allow' });
@@ -176,13 +203,12 @@ test('a damaged or far too large answer is refused as such, the question stays o
 });
 
 test('a running Claude Code or Kimi turn still reaches the tools of the program during a pause, but only with its own signature', async () => {
-  const turn = await runningTurn('Claude Code'), { session, owner } = turn, child = Object.assign(new EventEmitter(), { exitCode: null, signalCode: null, pid: 0 }), reg = { child, kind: 'claude', state: 'running', exited: false, session }, note = path.join(root, 'notiz.txt'); fs.writeFileSync(note, 'steht drin');
-  const grant = app.InternalMcpHooks.create({ session, executionOwner: owner, config: {}, packs: [] }); app.registerSessionExecutionChild(turn.id, reg, owner); app.InternalMcpHooks.bind(grant, reg, owner);
-  const signed = cap => ({ headers: { 'x-ruyi-internal-mcp-cap': cap } }), mine = app.InternalMcpHooks.launchEnv(grant).RUYI_INTERNAL_MCP_CAP, read = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'file_read', arguments: { path: note } } };
+  const cli = await runningCli('Claude Code'), note = path.join(root, 'notiz.txt'); fs.writeFileSync(note, 'steht drin');
   await paused(async ({ quiet }) => {
-    const answer = await call('POST', '/api/mcp/internal/request', read, signed(mine)); assert.equal(answer.status, 200, 'the turn cannot reach its tools: ' + answer.raw); assert.match(answer.raw, /steht drin/, 'the tool did not run');
-    assert.equal((await call('POST', '/api/mcp/internal/request', read, signed('f'.repeat(64)))).status, 403, 'a wrong signature'); assert.equal((await call('POST', '/api/config', { agentAutoWake: false }, signed(mine))).status, 409, 'the signature opens other doors');
-    child.emit('close', 0); app.activeChildren.delete(turn.id); turn.end(); await quiet();
+    const answer = await cli.tool('file_read', { path: note }); assert.equal(answer.status, 200, 'the turn cannot reach its tools: ' + answer.raw); assert.match(answer.raw, /steht drin/, 'the tool did not run');
+    const stranger = await cli.tool('file_read', { path: note }, 'f'.repeat(64)); assert.equal(stranger.status, 403, 'a wrong signature is taken: ' + stranger.raw);
+    const other = await call('POST', '/api/config', { agentAutoWake: false }, cli.signed()); assert.equal(other.status, 409, 'the signature opens other doors: ' + other.raw.slice(0, 200));
+    cli.close(); await quiet();
   });
 });
 

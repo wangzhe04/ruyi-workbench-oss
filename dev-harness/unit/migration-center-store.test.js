@@ -7,7 +7,7 @@ require('../lib/self-isolate-home');
 const runner = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), fsp = require('node:fs/promises'), os = require('node:os'), path = require('node:path');
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi 迁移-'))); Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(path.join(root, 'home'), path.join(root, 'data')));
 const programs = [], start = () => {      // a new start of the program: nothing is left but the files
-  const api = require('../lib/server-internals').loadServerInternals(['paths', 'MigrationHooks', 'loadSkillRegistry', 'readEnabledSkill', 'flushWorkbenchLogs'], { withEval: true });
+  const api = require('../lib/server-internals').loadServerInternals(['paths', 'MigrationHooks', 'loadSkillRegistry', 'readEnabledSkill', 'resolveEnabledSkillEntries', 'flushWorkbenchLogs'], { withEval: true });
   api.__eval('getCapabilities = async () => null'); programs.push(api); return api;      // what is installed on this computer does not matter here
 };
 let api = start(); const clock = Date.now, HOME = path.join(root, 'home'), LOGS = path.join(api.paths.data, 'migrations'), SETTINGS = path.join(HOME, '.claude.json'), OLD = path.join(root, 'früher', 'Ruyi-v1');
@@ -18,7 +18,7 @@ runner.after(async () => { for (const program of programs) await program.flushWo
 
 // ---- the disk: `watch(call, target, source)` hears of every call before it is made and can hold it or make it fail
 let watch = null;
-for (const [name, target, from] of [['readFile', 0], ['writeFile', 0], ['copyFile', 1, 0], ['rename', 1, 0]]) { const call = fsp[name]; fsp[name] = async (...args) => { if (watch) await watch(name, String(args[target]), String(args[from])); return call(...args); }; }
+for (const [name, target, from] of [['readFile', 0], ['readdir', 0], ['writeFile', 0], ['copyFile', 1, 0], ['rename', 1, 0]]) { const call = fsp[name]; fsp[name] = async (...args) => { if (watch) await watch(name, String(args[target]), String(args[from])); return call(...args); }; }
 const refuse = code => { throw Object.assign(Error('invented: ' + code), { code }); };
 const during = async (seen, work) => { watch = seen; try { return await work(); } finally { watch = null; } };
 
@@ -96,7 +96,8 @@ test('a full disk when the log of an undo is written: the answer says what was p
 
 test('changes in the same millisecond, also after a restart, never share a log or a folder of earlier versions, and each is undone by itself', async () => {
   const time = Date.parse('2027-03-04T05:06:07.008Z'), stamp = more => new Date(time + more).toISOString().replace(/[:.]/g, '-'); for (const id of ['a', 'b', 'c']) other(id, 'alt');
-  Date.now = () => time; const ids = [(await copy(['a'])).id, (await copy(['b', 'c'])).id]; other('c', 'neu');
+  api = start(); Date.now = () => time;      // a fresh program: one that has already written logs goes on from its last time when the clock says less
+  const ids = [(await copy(['a'])).id, (await copy(['b', 'c'])).id]; other('c', 'neu');
   put(path.join(version(stamp(2), 'c'), 'SKILL.md'), 'von einer Änderung ohne Protokoll'); api = start(); ids.push((await copy(['c'])).id); Date.now = clock;
   assert.deepEqual(ids, [stamp(0), stamp(1), stamp(3)]); assert.deepEqual(logs(), ids.map(id => id + '.json')); assert.equal(fs.readFileSync(path.join(version(stamp(2), 'c'), 'SKILL.md'), 'utf8'), 'von einer Änderung ohne Protokoll');
   assert.equal((await undo(ids[0])).restored, 1); assert.deepEqual(['a', 'b', 'c'].map(text), [null, 'alt', 'neu']); assert.equal((await undo(ids[2])).restored, 1); assert.deepEqual(['a', 'b', 'c'].map(text), [null, 'alt', 'alt']);
@@ -104,7 +105,7 @@ test('changes in the same millisecond, also after a restart, never share a log o
 
 test('the kept copy of a settings file is never written over by a later change of the same time: that change is refused and the file stays as it is', async () => {
   const before = pointsToOld(), time = Date.parse('2027-05-06T07:08:09.010Z'), earlier = '.claude.json.bak-ruyi-migrate-2027-05-06T07-08-09-010Z'; put(path.join(HOME, earlier), 'die erste Fassung');
-  Date.now = () => time; const refused = await repair(); says(refused, { ok: false, error: 'nothing-applied' }); assert.equal(refused.failures.length, 1); assert.equal(fs.readFileSync(SETTINGS, 'utf8'), before); assert.deepEqual([kept(), logs()], [[earlier], []]);
+  api = start(); Date.now = () => time; const refused = await repair(); says(refused, { ok: false, error: 'nothing-applied' }); assert.equal(refused.failures.length, 1); assert.equal(fs.readFileSync(SETTINGS, 'utf8'), before); assert.deepEqual([kept(), logs()], [[earlier], []]);
   const answer = await repair(); assert.equal(answer.ok, true); assert.notEqual(settings().mcpServers.bridge.args[0], JSON.parse(before).mcpServers.bridge.args[0]); assert.equal(kept().length, 2);
   assert.deepEqual(kept().map(name => fs.readFileSync(path.join(HOME, name), 'utf8')), ['die erste Fassung', before]);
 });
@@ -167,6 +168,12 @@ test('a skill that is being read when an update comes is read to its end from th
   const held = gate((call, file) => call === 'readFile' && file === skill('wach', 'SKILL.md') && ++reads === 2); watch = held.seen; const reading = api.readEnabledSkill({ id: 'wach' }, enabled); await Promise.race([held.there, reading]); assert.equal(reads, 2, 'held before the reading for the answer');
   const changing = copy(['wach']); await Promise.race([changing, (async () => { for (let i = 0; i < 4; i++) await look(false); })()]);      // long enough for a copy that does not wait
   held.open(); const { content, files = [] } = await reading; assert.deepEqual([content, files.filter(name => name !== '.ruyi-import.json').sort()], ['alt', ['SKILL.md', 'alt.md']]); assert.equal((await changing).copied, 1); assert.equal(text('wach'), 'neu');
+});
+
+test('skills that cannot be read do not stop a message: a locked folder costs only its own skills, without the whole list the message goes out with none, and later they are back', async () => {
+  other('fremd', 'x'); put(skill('eigen', 'SKILL.md'), 'x'); const session = { skills: [{ id: 'eigen', source: 'user' }, { id: 'fremd', source: 'codex' }] }, sent = async () => (await api.resolveEnabledSkillEntries(session, {}, '', null)).map(row => row.id); assert.deepEqual(await sent(), ['eigen', 'fremd']); let met = 0;
+  assert.deepEqual(await during((call, dir) => { if (call === 'readdir' && dir === api.paths.skills) { met++; refuse('EACCES'); } }, sent), ['fremd'], 'the folder is locked'); assert.ok(met);
+  const hooks = api.MigrationHooks, { withSkillRead } = hooks; hooks.withSkillRead = async () => { met = 0; refuse('EACCES'); }; try { assert.deepEqual(await sent(), [], 'there is no list at all'); } finally { hooks.withSkillRead = withSkillRead; } assert.equal(met, 0); assert.deepEqual(await sent(), ['eigen', 'fremd'], 'later');
 });
 
 test('the program is killed while a skill is copied or replaced: after the next start no half copy is listed, the earlier version is not lost, and the next copy completes it and clears up', async () => {

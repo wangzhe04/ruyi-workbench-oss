@@ -15,9 +15,11 @@ runner.after(async () => { await settle(); await api.flushSessionIndex(); await 
 
 // ---- the disk: `watch` hears of every write before it is made and can make it fail, `listed` of every folder that was just listed
 let watch = null, listed = null;
-for (const [name, at] of [['writeFile', 0], ['rename', 1]]) { const real = fsp[name]; fsp[name] = async (...args) => { if (watch) watch(String(args[at])); return real(...args); }; }
+for (const [name, at] of [['writeFile', 0], ['rename', 1]]) { const real = fsp[name]; fsp[name] = async (...args) => { if (watch) watch(String(args[at]), name); return real(...args); }; }
 const readdir = fsp.readdir; fsp.readdir = async (...args) => { const names = await readdir(...args); if (listed) listed(String(args[0])); return names; };
 const during = async (seen, act) => { watch = seen; try { return await act(); } finally { watch = null; } };
+// The program deletes a file that it could not finish without waiting for it, so look until it is gone.
+const cleared = async left => { for (const end = Date.now() + 20000; left().length && Date.now() < end;) await new Promise(resolve => setTimeout(resolve, 20)); return left(); };
 
 const read = file => fs.readFileSync(file, 'utf8'), sha = text => crypto.createHash('sha256').update(text).digest('hex').slice(0, 16);
 async function chat(title) {
@@ -74,9 +76,14 @@ test('a copy that is exchanged while the undo is running is not written into the
 
 test('a full disk costs the undo of this one change, not the ones before', async () => {
   for (const full of ['2-0.gz', 'index.json']) {
-    const t = await chat('full'); await t.change(1, 'a.txt', 'eins', 'zwei'); const before = read(t.index); let met = 0;
-    const record = await during(file => { if (path.dirname(file) === t.dir && path.basename(file).startsWith(full)) { met++; throw Object.assign(Error('invented'), { code: 'ENOSPC' }); } }, () => t.change(2, 'b.txt', 'b alt', 'b neu'));
-    assert.ok(met); assert.equal(record.ok, false, full + ': the tool hears that this cannot be undone'); assert.equal(read(t.index), before, full); assert.deepEqual(t.names().filter(name => name.endsWith('.tmp')), []);
+    const t = await chat('full'); await t.change(1, 'a.txt', 'eins', 'zwei'); const before = read(t.index); let begun = 0;
+    const record = await during((file, call) => {
+      if (path.dirname(file) !== t.dir || !path.basename(file).startsWith(full)) return;
+      if (call === 'writeFile') { fs.appendFileSync(file, 'half'); begun++; }     // the disk takes the beginning only
+      throw Object.assign(Error('invented'), { code: 'ENOSPC' });
+    }, () => t.change(2, 'b.txt', 'b alt', 'b neu'));
+    assert.ok(begun, full + ': a file was begun'); assert.equal(record.ok, false, full + ': the tool hears that this cannot be undone');
+    assert.deepEqual(await cleared(() => t.names().filter(name => name.endsWith('.tmp'))), [], full + ': the unfinished file is deleted'); assert.equal(read(t.index), before, full + ': the list is as it was');
     assert.equal((await t.undo(1)).ok, true, full); assert.equal(t.text('a.txt'), 'eins'); assert.equal((await t.change(3, 'b.txt', 'b neu', 'b 3')).ok, true); assert.equal((await t.undo(3)).ok, true); assert.equal(t.text('b.txt'), 'b neu');
   }
 });
@@ -124,9 +131,9 @@ test('when the room is used up, the present chat keeps every undo and its four n
 });
 
 test('a folder that disappears while the room is measured does not stop the cleaning', async () => {
-  const t = await chat('clean'), all = path.dirname(t.dir), [gone, old] = ['sess_weg', 'sess_alt'].map(name => path.join(all, name)); await settle();
+  const t = await chat('clean'), all = path.dirname(t.dir), [gone, old] = ['sess_weg', 'sess_alt'].map(name => path.join(all, name)); await settle(); let vanished = false;
   for (const [dir, size] of [[gone, KB], [old, 1200 * KB]]) { fs.mkdirSync(dir); fs.writeFileSync(path.join(dir, '1-0.gz'), Buffer.alloc(size)); fs.utimesSync(dir, 1, 1); }
-  listed = dir => { if (dir === all) fs.rmSync(gone, { recursive: true, force: true }); };
+  listed = dir => { if (dir === all) { vanished ||= fs.existsSync(gone); fs.rmSync(gone, { recursive: true, force: true }); } };
   try { await api.journalGlobalSweepOnce(t.id); } finally { listed = null; }
-  assert.deepEqual([fs.existsSync(gone), fs.existsSync(old)], [false, false], 'the oldest chat makes room');
+  assert.ok(vanished, 'the folder was still there when the program listed it'); assert.equal(fs.existsSync(old), false, 'the oldest chat makes room');
 });

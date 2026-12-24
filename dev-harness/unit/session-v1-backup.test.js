@@ -14,11 +14,13 @@ runner.after(async () => { await settle(); fs.rmSync(root, { recursive: true, fo
 let watch = null, frozen = null;
 for (const [name, at, kind] of [['readFile', 0, 'read'], ['open', 0, 'read'], ['writeFile', 0, 'write'], ['appendFile', 0, 'write'], ['copyFile', 1, 'write'], ['rename', 1, 'write']]) {
   const real = fsp[name];
-  fsp[name] = async (...args) => { if (watch) watch(name === 'open' && args[1] && args[1] !== 'r' ? 'write' : kind, String(args[at])); return real(...args); };
+  fsp[name] = async (...args) => { if (watch) watch(name === 'open' && args[1] && args[1] !== 'r' ? 'write' : kind, String(args[at]), name); return real(...args); };
 }
 const stat = fsp.stat; fsp.stat = async (file, ...rest) => frozen && String(file) === frozen.file && rest[0]?.bigint ? frozen.stat : stat(file, ...rest);
 const during = async (seen, work) => { watch = seen; try { return await work(); } finally { watch = frozen = null; } };
 const refuse = code => { throw Object.assign(Error('invented: ' + code), { code }); };
+// The program deletes a file that it could not finish without waiting for it, so look until it is gone.
+const cleared = async left => { for (const end = Date.now() + 20000; left().length && Date.now() < end;) await new Promise(resolve => setTimeout(resolve, 20)); return left(); };
 
 // ---- the files of a chat, by what follows its number
 const COPY = '.json.v1bak', HEAD = '.json', MESSAGES = '.messages.ndjson', PROVIDER = '.provider.ndjson', OLD = '2024-01-02T03:04:05.000Z';
@@ -65,11 +67,13 @@ test('a copy that is not this chat brings no foreign and no empty chat: everythi
 });
 
 test('a copy that cannot be read right now does not count as missing: nothing is moved or cut, and the next time the chat is back', async () => {
-  const meanwhile = { locked: () => refuse('EACCES'), 'half written by a copying program': (id, raw) => write(id, COPY, raw.slice(0, raw.length >> 1)) };
-  for (const [name, act] of Object.entries(meanwhile)) {
+  // What the other program does, and what the copy has to be afterwards.
+  const half = raw => raw.slice(0, raw.indexOf('letzte')), meanwhile = { locked: [() => refuse('EACCES'), raw => raw], 'half written by a copying program': [(id, raw) => write(id, COPY, half(raw)), half] };
+  for (const [name, [act, left]] of Object.entries(meanwhile)) {
     const id = 'sess_later' + Object.keys(meanwhile).indexOf(name), raw = await converted(id); write(id, MESSAGES, 'BROKEN\n'); const before = files(id); let met = 0;
     const chat = await during((kind, file) => { if (file === at(id, COPY) && kind === 'read') { met++; act(id, raw); } }, () => open(id)); assert.ok(met, name);
-    assert.equal(chat, null, name); const { [COPY]: copy, ...rest } = files(id), { [COPY]: whole, ...untouched } = before; assert.ok(copy && whole); assert.deepEqual(rest, untouched, name);
+    assert.equal(chat, null, name); const { [COPY]: copy, ...rest } = files(id), { [COPY]: whole, ...untouched } = before; assert.equal(whole, raw);
+    assert.equal(copy, left(raw), name + ': the program leaves the copy alone'); assert.deepEqual(rest, untouched, name);
     write(id, COPY, raw); assert.deepEqual(texts(await open(id)), SAID, name + ', later');
   }
 });
@@ -88,10 +92,14 @@ test('a copy that another program replaces while the chat is being opened is not
 
 test('a full disk while a chat from 2.x is rewritten costs nothing: the chat is shown, the old file stays, and later it is rewritten once', async () => {
   for (const end of [MESSAGES, PROVIDER, HEAD]) {
-    const id = 'sess_full' + end.split('.')[1], raw = chat2x(id); let met = 0;
+    const id = 'sess_full' + end.split('.')[1], raw = chat2x(id), unfinished = () => fs.readdirSync(api.paths.sessions).filter(name => name.startsWith(id + '.') && name.endsWith('.tmp')); let begun = 0;
     const aims = file => file === at(id, end) || file.startsWith(at(id, end)) && /^\.\d+\.[0-9a-f]+\.tmp$/.test(file.slice(at(id, end).length));
-    const shown = await during((kind, file) => { if (kind === 'write' && aims(file)) { met++; refuse('ENOSPC'); } }, () => open(id)); assert.ok(met, end);
-    assert.deepEqual(texts(shown), SAID, end); assert.equal(files(id)[HEAD], raw, end + ': the old file is untouched'); assert.deepEqual(Object.keys(files(id)).filter(name => name.endsWith('.tmp')), []);
+    const shown = await during((kind, file, call) => {
+      if (kind !== 'write' || !aims(file)) return;
+      if (call === 'writeFile') { fs.appendFileSync(file, '{"half":'); begun++; }     // the disk takes the beginning only
+      refuse('ENOSPC');
+    }, () => open(id)); assert.ok(begun, end + ': a file was begun');
+    assert.deepEqual(texts(shown), SAID, end); assert.deepEqual(await cleared(unfinished), [], end + ': the unfinished file is deleted'); assert.equal(files(id)[HEAD], raw, end + ': the old file is untouched');
     for (const time of ['later', 'and after that']) assert.deepEqual(texts(await open(id)), SAID, end + ' ' + time); assert.equal(files(id)[MESSAGES].trim().split('\n').length, SAID.length, end);
   }
 });

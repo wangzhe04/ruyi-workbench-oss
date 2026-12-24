@@ -74,7 +74,9 @@ const hooks = api.__eval('() => SchedulerHooks')();
 for (const name of ['onReminderDue', 'onSchedulerNotice']) { const real = hooks[name]; hooks[name] = row => track(real(row)); }
 api.RUYI_EVENTS.subscribe((name, row) => { if (name === 'schedule.changed') events.push(row); });
 const DONE = { ok: true, turnSeq: 1, result: { ok: true } }, FAILED = { ok: true, turnSeq: 1, result: { ok: false, errorClass: 'provider_error' } };
-const cutOff = (reason, effectsApplied) => ({ ok: true, turnSeq: 1, result: { ok: true, incompleteReason: reason, ...(effectsApplied ? { effectsApplied } : {}) } });
+// A turn without a complete answer. Only the one that the loop guard stopped brings an error class of its own, as in the real program.
+const cutOff = (reason, effectsApplied) => ({ ok: true, turnSeq: 1, result: { ok: true, incompleteReason: reason,
+  ...(reason === 'tool_loop' ? { errorClass: 'tool_loop' } : {}), ...(effectsApplied ? { effectsApplied } : {}) } });
 
 const unused = structuredClone(api.schedulerRuntime), forget = () => { api.stopScheduler(); Object.assign(api.schedulerRuntime, structuredClone(unused)); };
 async function boot({ tick: first = true } = {}) {     // a new start of the program on the files as they are; tick: false = it is closed again at once
@@ -112,10 +114,10 @@ const log = id => rows(RUNS).filter(row => !id || row.taskId === id), last = id 
 const threads = [], inThread = (number = 0) => ({ mode: 'existing-session', sessionId: threads[number] });
 const promptTask = fields => create({ payload: PROMPT, target: inThread(), ...fields });
 const steward = (name, args) => api.toolCall('steward_schedule_' + name, args, { session: { id: 'steward', kind: 'steward', providerHistory: [] } });
-// A saved template of the user; `word` makes one version differ from the next. Returns the payload of a task that uses it.
-function template(word) {
+// A saved template of the user; `word` makes one version differ from the next, `note` changes only its second input. Returns the payload of a task that uses it.
+function template(word, note = {}) {
   const file = { id: 'pb_check', title: '核对 ' + word, promptTemplate: 'Read {material}; ' + word + '; note: {note}',
-    inputs: [{ key: 'material', label: '材料', type: 'file', required: true }, { key: 'note', label: '说明', type: 'text' }] };
+    inputs: [{ key: 'material', label: '材料', type: 'file', required: true }, { key: 'note', label: '说明', type: 'text', ...note }] };
   fs.mkdirSync(api.paths.playbooks, { recursive: true }); fs.writeFileSync(path.join(api.paths.playbooks, 'pb_check.json'), JSON.stringify(file));
   return { kind: 'playbook', playbookId: 'pb_check', revision: api.normalizePlaybook(file).revision,
     values: { material: 'C:/资料/' + word + '.txt', note: '{material} stays as written' }, checks: ['数字重新计算 ' + word] };
@@ -232,6 +234,7 @@ test('a run that ended without a complete answer is shown as failed, with its re
     assert.deepEqual([{}, { permissionDenied: 1 }, { queueTimedOut: true }, { timedOut: true }].map(seen),
       ['failed ' + reason, 'needs_you permission_denied', 'skipped queue_timeout', 'failed timeout']);
   }
+  const stopped = api.schedulerTurnOutcome({ ok: true, stopped: true }); assert.deepEqual([stopped.outcome, stopped.error], ['failed', 'stopped'], 'a run that was stopped before its turn began');
   for (const reason of ['output_limit', 'tool_loop']) {
     reply = () => cutOff(reason); assert.equal((await run(id)).outcome, 'failed'); assert.equal((await shown(id)).state.lastResult, 'failed'); assert.equal(last(id).error, reason);
     const { ok, errorClass } = (await api.loadSession(threads[0])).stewardLastTurn; assert.deepEqual([ok, errorClass], [false, reason], 'the thread says the same');
@@ -240,16 +243,22 @@ test('a run that ended without a complete answer is shown as failed, with its re
 
 test('work done before the answer broke off: "may have been executed" is told, the task stays on, nothing runs again', async () => {
   for (const reason of REASONS) assert.deepEqual(['outcome', 'error'].map(key => api.schedulerTurnOutcome(cutOff(reason, true))[key]), ['needs_you', 'may_have_executed:' + reason]);
+  assert.equal(api.schedulerTurnOutcome({ ok: true, turnSeq: 1, result: { ok: true, effectsApplied: true } }).outcome, 'succeeded', 'a complete answer after work done is a success');
   const id = await promptTask({ title: '发日报' }); reply = () => FAILED; await run(id); await run(id);
-  reply = () => cutOff('empty_reply', true); for (let i = 0; i < 2; i++) assert.equal((await run(id)).outcome, 'needs_you');
+  for (const reason of ['empty_reply', 'tool_loop']) {
+    reply = () => cutOff(reason, true); assert.equal((await run(id)).outcome, 'needs_you');
+    assert.deepEqual([last(id).outcome, last(id).error], ['needs_you', 'may_have_executed:' + reason]);
+    // The steward reads the thread. Without this mark it says "go on" by itself, and a mail goes out twice.
+    const { ok, errorClass } = (await api.loadSession(threads[0])).stewardLastTurn; assert.deepEqual([ok, errorClass], [false, 'may_have_executed:' + reason], 'the thread says it too');
+  }
   assert.equal(turns.length, 4, 'one turn for each time that somebody pressed "run now"');
   const { state } = await shown(id); assert.equal(state.enabled, true, 'not switched off as a task that fails again and again'); assert.equal(state.consecutiveFailures, 0);
-  assert.deepEqual([last(id).outcome, last(id).error], ['needs_you', 'may_have_executed:empty_reply']);
   const messages = await told(); assert.deepEqual(messages.map(row => row.notice), ['needs_you', 'needs_you']);
   for (const { summary } of messages) { assert.match(summary, /发日报.*可能已经生效/); assert.doesNotMatch(summary, /批准/); }
   // The other reason to ask the user reads differently: here a permission is missing.
   reply = row => { row.onEvent({ type: 'permission_decision', requestId: 'p1', behavior: 'deny' }); return DONE; };
   assert.equal((await run(id)).outcome, 'needs_you'); const { summary } = (await told()).at(-1); assert.match(summary, /批准/); assert.doesNotMatch(summary, /可能已经生效/);
+  assert.equal((await api.loadSession(threads[0])).stewardLastTurn.errorClass, 'permission_denied', 'the steward sees it too, and does not try again by itself');
 });
 
 test('three failed runs without any work done: the task is switched off and the user is told', async () => {
@@ -273,6 +282,9 @@ test('a run without any change stays quiet; a change, a failure or a later turn 
   await run(id); assert.equal(await reported(), undefined, 'nothing changed: no line in the inbox'); assert.equal(await reported(2), 'done', 'the next turn of the user is not hidden');
   reply = row => { row.onEvent({ type: 'turn_summary', filesChanged: [{ path: '报告.md' }] }); return DONE; }; await run(id); assert.equal(await reported(), 'done', 'a changed file is reported');
   reply = () => FAILED; await run(id); assert.equal(await reported(), 'failed', 'a failure is reported');
+  const head = await api.loadSession(sessionId); assert.equal(head.stewardLastTurn.quiet, undefined, 'a failed run is never marked as quiet');
+  const marked = { ...head, stewardLastTurn: { ...head.stewardLastTurn, quiet: true } };
+  assert.equal(api.stewardNormalizeSessionTurn(sessionId, sessionId, marked, 1)?.kind, 'failed', 'a failure is reported even with that mark');
 });
 
 // ==== edits that meet a run
@@ -402,7 +414,11 @@ test('a task takes only the template version that the user chose, with complete 
   const { payload: kept, state } = await shown(id); assert.doesNotMatch(read(TASKS), /FORGED/);
   assert.match(kept.text, /Read C:\/资料\/old\.txt; old; note: \{material\} stays as written[^]*验收条件[^]*数字重新计算 old/);
   assert.deepEqual([state.queuedOccurrence, state.inFlightRunId], [undefined, ''], 'no invented run');
-  assert.notEqual(template('new').revision, payload.revision, 'another text is another version');
+  // A version is more than the words: also what kind an input is, and whether it must be filled in.
+  for (const [name, ...change] of [['other words', 'new'], ['an input is now required', 'old', { required: true }], ['an input is now a file', 'old', { type: 'file' }]]) {
+    assert.notEqual(template(...change).revision, payload.revision, name + ': another version');
+    const answer = await call('POST', LIST, fields); assert.deepEqual([answer.status, answer.error?.code], [400, 'scheduler.playbook_changed'], name + ': the user has to choose again');
+  }
 });
 
 test('changing a template or the task leaves a run that is under way alone, and the same time never runs twice', async () => {
