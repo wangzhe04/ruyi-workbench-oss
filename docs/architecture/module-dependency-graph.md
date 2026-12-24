@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 195 | 5854 | 5636 | 1258 | 74 | 0 | 1 |
+| 195 | 5855 | 5636 | 1258 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -20,7 +20,7 @@
 | 2 | `00c-program-start.js` | bootstrap | 14 | 0 | 0 |
 | 3 | `01b-route-auth.js` | foundation | 1 | 0 | 0 |
 | 4 | `01c-runtime-flags.js` | foundation | 42 | 0 | 0 |
-| 5 | `01d-win-cmdline.js` | foundation | 15 | 4 | 1 |
+| 5 | `01d-win-cmdline.js` | foundation | 16 | 4 | 1 |
 | 6 | `01e-permission-modes.js` | foundation | 19 | 1 | 1 |
 | 7 | `01f-agent-cli-types.js` | foundation | 4 | 1 | 1 |
 | 8 | `01g-server-ownership.js` | foundation | 1 | 0 | 0 |

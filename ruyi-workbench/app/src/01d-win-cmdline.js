@@ -57,6 +57,12 @@ function neutralizeCmdTextArgs(args) {
   }
   return out;
 }
+// The line that cmd.exe gets for a launcher; the outer quotes are stripped by /s. The launcher always stands in quotes: without them
+// cmd.exe ends its path at a comma, a semicolon or an equals sign.
+function batchCommandLine(file, args) {
+  const launcher = quoteWinArg(file);
+  return '"' + [launcher.startsWith('"') ? launcher : '"' + launcher + '"', ...neutralizeCmdTextArgs(args).map(quoteWinArg)].join(' ') + '"';
+}
 // Returns { command, args, opts } ready for cp.spawn/spawnSync — transparently wrapping .cmd/.bat.
 // at: { cwd, env, … } of the start (00c programToStart, workFolders). The launchers of package managers are not run: what they
 // start is started (00c launcherTarget). env in the answer: what such a launcher sets for its program (see launchOptions).
@@ -74,8 +80,7 @@ function batchSafeSpawn(command, args, at = {}, depth = 0) {
     throw Object.assign(new Error(`没有启动 ${file}:它只按名字调用 ${taken.name},而工作文件夹里正好有 ${taken.file},Windows 会先启动那一个。`
       + '不是你放的就删掉它;是你自己的,就给它改名,或者在设置里直接填要启动的程序的完整路径。'), { code: 'program_in_work_folder' });
   }
-  const line = '"' + [file, ...neutralizeCmdTextArgs(args)].map(quoteWinArg).join(' ') + '"'; // outer quotes stripped by /s
-  return { command: commandInterpreter(), args: ['/d', '/s', '/c', line], opts: { windowsVerbatimArguments: true } };
+  return { command: commandInterpreter(), args: ['/d', '/s', '/c', batchCommandLine(file, args)], opts: { windowsVerbatimArguments: true } };
 }
 // The options of a prepared start, spread last into those of cp.spawn. env: the environment that the child gets anyway.
 function launchOptions(prepared, env = process.env) {
@@ -109,12 +114,11 @@ function cmdLineBudgetFor(command) {
   if (process.platform !== 'win32') return 0;
   return isBatchLauncher(command) ? CMD_LINE_SAFE_BUDGET : DIRECT_SPAWN_LINE_BUDGET;
 }
-// 与 batchSafeSpawn 的行构造严格同构(改 batchSafeSpawn 必须同步改这里;e2e 有断言)。核算的就是 cmd.exe
+// 与 batchSafeSpawn 用同一个 batchCommandLine 构造整行(e2e 有断言)。核算的就是 cmd.exe
 // 实际解析的那一整行: "<comspec>" /d /s /c "<quoted join>"。测试缝开启时一律走 cmd 公式(模拟包装)。
 function spawnCmdLineLength(command, args) {
   if (isBatchLauncher(command) || cmdLineBudgetSeam()) {
-    const line = '"' + [programToStart(command, { scripts: true }), ...neutralizeCmdTextArgs(args)].map(quoteWinArg).join(' ') + '"';
-    return `${commandInterpreter()} /d /s /c ${line}`.length;
+    return `${commandInterpreter()} /d /s /c ${batchCommandLine(programToStart(command, { scripts: true }), args)}`.length;
   }
   // 直启粗估(Node 自行 quoting): 只用于 32K 量级的宽松判断,无需精确。
   return String(command).length + args.reduce((n, a) => n + String(a).length + 3, 1);

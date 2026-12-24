@@ -356,6 +356,7 @@
         "CMD_LINE_SAFE_BUDGET",
         "CMD_TEXT_VALUE_FLAGS",
         "DIRECT_SPAWN_LINE_BUDGET",
+        "batchCommandLine",
         "batchSafeSpawn",
         "cmdLineBudgetFor",
         "cmdLineBudgetSeam",

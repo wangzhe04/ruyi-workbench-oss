@@ -211,11 +211,23 @@ test('[B3] a launcher of another form is not started when it would take its prog
     called: write('called.cmd', ['@echo off', 'call ruyi-helper %*']),
     asked: write('asked.cmd', ['@echo off', 'if exist "C:\\none" exit /b 1', 'if not exist "C:\\none" node "%~dp0\\pkg\\cli.js" %*']),
   };
-  const talks = write('talks.cmd', ['@echo off', 'rem node is not started here', 'echo The python version of git and node', '"%ComSpec%" /c ver']);
-  const empty = at('empty'); fs.mkdirSync(empty); plant(at('ws'), ['ruyi-helper']);
+  const lessUsual = {   // with node.exe alone in the work folder
+    shell: write('shell.cmd', ['@echo off', 'cmd /d /s /c node "%~dp0\\pkg\\cli.js" %*']),
+    comspec: write('comspec.cmd', ['@"%ComSpec%" /c "node "%~dp0\\pkg\\cli.js" %*"']),
+    window: write('window.cmd', ['@start "" /d C:\\ /b /wait node "%~dp0\\pkg\\cli.js" %*']),
+    title: write('title.cmd', ['@start "Node server" "node" "%~dp0\\pkg\\cli.js" %*']),
+    quiet: write('quiet.cmd', ['@2>nul node "%~dp0\\pkg\\cli.js" %*']),
+    caret: write('caret.cmd', ['@no^de "%~dp0\\pkg\\cli.js" %*']),
+  };
+  const talks = write('talks.cmd', ['@echo off', 'rem node is not started here', 'echo The python version of git and node', 'echo Press a key to start node', 'start "" /b "%~dp0\\pkg\\cli.js" node', 'start "Node server" "%~dp0\\pkg\\cli.js"', 'start "node" "%~dp0\\pkg\\cli.js"', 'ver >nul 2>&1', '"%ComSpec%" /c ver']);
+  const empty = at('empty'), nodeOnly = plant(at('node-only'), ['node']); fs.mkdirSync(empty); plant(at('ws'), ['ruyi-helper']);
   await withPath([REAL_NODE, process.env.PATH].join(path.delimiter), () => {
     for (const [form, file] of Object.entries(forms)) {
       assert.throws(() => I.batchSafeSpawn(file, ['x'], { cwd: at('ws') }), error => error.code === 'program_in_work_folder' && /没有启动 .*按名字调用 (?:node|ruyi-helper)/.test(error.message), form);
+      assert.match(I.batchSafeSpawn(file, ['x'], { cwd: empty }).command, /cmd\.exe$/i, form + ' starts as before in every other folder');
+    }
+    for (const [form, file] of Object.entries(lessUsual)) {
+      assert.throws(() => I.batchSafeSpawn(file, ['x'], { cwd: nodeOnly }), error => error.code === 'program_in_work_folder' && /按名字调用 node/.test(error.message), form);
       assert.match(I.batchSafeSpawn(file, ['x'], { cwd: empty }).command, /cmd\.exe$/i, form + ' starts as before in every other folder');
     }
     assert.match(I.batchSafeSpawn(talks, [], { cwd: at('ws') }).command, /cmd\.exe$/i, 'a word in a text is not a start');
@@ -225,6 +237,18 @@ test('[B3] a launcher of another form is not started when it would take its prog
     fs.rmSync(path.join(dir, 'node.exe'));
   });
   fs.rmSync(at('ws', 'ruyi-helper.exe'));
+});
+
+test('[B6] a launcher starts from a folder with a comma, a semicolon or an equals sign', onlyWindows, async () => {
+  for (const folder of ['a,b', 'a;b', 'v=20', 'plain']) {
+    const dir = at('signs', folder); fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'signs-tool.cmd'), lines(['@echo off', 'echo ok %*']));
+    await withPath([dir, SYSTEM].join(path.delimiter), () => {
+      const start = I.batchSafeSpawn(folder.includes(';') ? path.join(dir, 'signs-tool.cmd') : 'signs-tool', ['--version'], { cwd: at('ws') });
+      assert.equal(say(start).said, 'ok --version', folder);
+      assert.equal(I.spawnCmdLineLength(path.join(dir, 'signs-tool.cmd'), ['--version']), `${start.command} ${start.args.join(' ')}`.length, folder + ': the checked length is that of the started line');
+    });
+  }
 });
 
 test('[B4] Node may be on PATH as node.cmd (a version manager)', onlyWindows, async () => {

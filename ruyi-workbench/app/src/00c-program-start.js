@@ -207,9 +207,13 @@ const {
     return null;
   }
   // The places of a batch file where a command stands, and well-known commands in `SET NODE_EXE=node`; also in the batch files it calls by a path.
-  const COMMAND_STANDS = /(?<=^[ \t@]*|[(&|'`][ \t@]*|\b(?:call|do|else)[ \t@]+|\bif[ \t]+(?:\/i[ \t]+)?(?:not[ \t]+)?(?:exist[ \t]+(?:"[^"\r\n]*"|\S+)|defined[ \t]+\S+|errorlevel[ \t]+\d+|\S+[ \t]*==[ \t]*\S+)[ \t@]+)"?([a-z][\w.+-]*)"?(?=[\s&|)'<>]|$)/gim;
+  // At such a place a redirection, `start` with its title and options and `cmd /c` may come before the program.
+  const PLACE = /^[ \t@]*|[(&|'`][ \t@]*|\b(?:call|do|else)[ \t@]+|\bif[ \t]+(?:\/i[ \t]+)?(?:not[ \t]+)?(?:exist[ \t]+(?:"[^"\r\n]*"|\S+)|defined[ \t]+\S+|errorlevel[ \t]+\d+|\S+[ \t]*==[ \t]*\S+)[ \t@]+/;
+  const OPTION = /[ \t]+(?:\/d[ \t]+(?:"[^"\r\n]*"|[^\s"\/]\S*)|\/[^\s\/"]+)/.source;   // of start; the first words in quotes are its title
+  const BEFORE = /\d?[<>]{1,2}[ \t]*(?:&\d|"[^"\r\n]*"|[^\s"&|<>()]+)[ \t]+|"?(?:cmd(?:\.exe)?|%comspec%)"?(?:[ \t]*\/[^\s\/"]+)+[ \t]+"?/;
+  const COMMAND_STANDS = new RegExp(`(?<=(?:${PLACE.source})(?:${BEFORE.source}|start(?:${OPTION})*(?:[ \\t]+"[^"\\r\\n]*"(?:${OPTION})*[ \\t]+|[ \\t]+(?!")))*)"?([a-z][\\w.+-]*)"?(?=[\\s&|)'<>]|$)`, 'gim');
   function namesCalledIn(file, depth = 0) {
-    const folder = nodePath.dirname(file), text = hereIn(folder)(textOfLauncher(file).replace(/^[ \t@]*(?:rem\b|::).*$/gim, ''));
+    const folder = nodePath.dirname(file), text = hereIn(folder)(textOfLauncher(file).replace(/^[ \t@]*(?:rem\b|::).*$/gim, '').replace(/\^(?=\w)/g, ''));
     const commands = [...text.matchAll(COMMAND_STANDS)].map(match => match[1]).filter(name => !INSIDE_CMD.test(name));
     const words = [...text.matchAll(/\bset[ \t]+"?[^=\r\n"]+=([a-z][\w.+-]*)(?=["\s&|)]|$)/gim)].map(match => match[1]).filter(isCommandFile);
     const inner = depth < 3 ? [...text.matchAll(/"([a-z]:[^"%]*\.(?:cmd|bat))"|(?<![\w"])([a-z]:\\[^\s"%&|<>()]*\.(?:cmd|bat))\b/gi)].flatMap(match => namesCalledIn(nodePath.normalize(match[1] || match[2]), depth + 1)) : [];
