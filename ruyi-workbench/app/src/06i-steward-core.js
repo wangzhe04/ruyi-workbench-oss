@@ -2354,7 +2354,7 @@ function stewardThreadStateRank(state) {
 //   thread: { pending }      —— 该线程的待决条数(缺省 0)。
 //   ctx:    { lock?, budget?, slot? } —— 仲裁器对这条线程的当前判定(13h stewardArbiterWait 的返回值);
 //           lock:  { sessionId, title }  谁占着这个工作文件夹;
-//           budget:{ axis, spent, limit } 哪条闸触顶;
+//           budget:{ axis, spent, currency?, limit } 哪条闸触顶(花费按货币各算各的,currency 说是哪一种);
 //           slot:  { ahead }             队列里排在它前面还有几条。
 // 返回 null(不在等)或 { reason, label, pending?, blockedBy?, axis?, spent?, limit?, ahead? } —— 四个调用面(steward_thread_status /
 // 总览行 / GET /api/missions 的线程行 / steward_missions 的 threads)输出同一形状。
@@ -2385,13 +2385,14 @@ function waitReasonFor(thread, ctx) {
     const limit = Number(budget.limit);
     const spent = Number(budget.spent);
     const detail = axis === 'cost_per_day'
-      ? `今天全部线程已花 ${Number.isFinite(spent) ? spent : '?'}，到了上限 ${Number.isFinite(limit) ? limit : '?'}`
+      ? `今天全部线程已花 ${Number.isFinite(spent) ? spent : '?'}${budget.currency ? ' ' + budget.currency : ''}，到了上限 ${Number.isFinite(limit) ? limit : '?'}`
       : `本小时全部线程已开 ${Number.isFinite(spent) ? spent : '?'} 个回合，到了上限 ${Number.isFinite(limit) ? limit : '?'}`;
     return {
       reason: 'budget',
       label: `等预算：${stewardSanitizeText(detail)}`,
       axis,
       spent: Number.isFinite(spent) ? spent : null,
+      ...(budget.currency ? { currency: stewardSanitizeText(budget.currency) } : {}),
       limit: Number.isFinite(limit) ? limit : null,
     };
   }
@@ -2908,7 +2909,7 @@ const STEWARD_CONFIG_HELP = Object.freeze(Object.fromEntries([
   ['stewardModel', '管家自己用哪个模型;空 = 用这家服务商的默认模型', 'Model the steward itself uses; empty = that provider\'s default model'],
   ['stewardPollMs', '管家多久看一眼收件箱,毫秒(5000–600000)', 'How often the steward checks its inbox, ms (5000–600000)'],
   ['stewardMaxTurnsPerHour', '管家每小时最多跑几个回合(1–200)', 'Max steward turns per hour (1–200)'],
-  ['stewardMaxCostPerDay', '管家每天最多花多少钱(按端点货币)', 'Max steward spend per day (in the endpoint currency)'],
+  ['stewardMaxCostPerDay', '管家每天最多花多少钱(每种货币分开算)', 'Max steward spend per day (each currency counted by itself)'],
   ['stewardReadBudgetChars', '管家一次深读线程最多读多少字', 'Max characters the steward reads per thread deep-read'],
   ['stewardVisitIdleMinutes', '用户离开多少分钟后算「不在」', 'Minutes of user inactivity before counted as away'],
   ['stewardNotifyPerHour', '管家一小时最多主动叫你几次', 'Max proactive notifications per hour'],
@@ -2918,7 +2919,7 @@ const STEWARD_CONFIG_HELP = Object.freeze(Object.fromEntries([
   ['stewardContextBudgetRatio', '管家上下文用到几成触发压缩(0.3–0.95);调高 = 每回合更贵、压缩更少触发', 'Share of the steward context budget that triggers compaction (0.3-0.95); higher = pricier turns, rarer compaction'],
   ['stewardMaxParallelThreads', '管家同时最多盯几条线程', 'Max threads the steward runs in parallel'],
   ['stewardGlobalMaxTurnsPerHour', '全部线程每小时合计最多跑几个回合', 'Global cap on thread turns per hour'],
-  ['stewardGlobalMaxCostPerDay', '全部线程每天合计最多花多少钱', 'Global cap on daily spend across threads'],
+  ['stewardGlobalMaxCostPerDay', '全部线程每天合计最多花多少钱(每种货币分开算)', 'Global cap on daily spend across threads (each currency counted by itself)'],
   ['permissionTimeoutMs', '线程等你批权限等多久,毫秒;0 = 不限时(默认),一直等到有人处理;设了上限则到时按拒绝处理', 'How long a thread waits for a permission answer, ms; 0 = no limit (default); with a limit it is denied on timeout'],
   ['questionTimeoutMs', '线程等你回答提问等多久,毫秒;0 = 不限时(默认)', 'How long a thread waits for an answer to its question, ms; 0 = no limit (default)'],
   ['turnIdleTimeoutMs', '一回合多久没动静算卡住,毫秒', 'Idle time before a turn counts as stalled, ms'],

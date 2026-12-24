@@ -1753,10 +1753,11 @@ async function subwsKnown(iso) {
   }
   subwsCopies.set(subwsKey(iso.path), { ...iso.git, project: iso.repoRoot });
 }
-const subwsWaiting = iso => subwsHere(iso)?.v === 2 && iso.auto !== true && !!iso.path && !['clean', 'merged', 'discarded', 'expired'].includes(iso.status) && fs.existsSync(iso.path);
-// 工作台中途退出时停在半路的，状态说明不了什么，看过文件夹才知道；看不成就当有。
-async function subwsHoldsWork(iso) {
-  if (!subwsWaiting(iso)) return false;
+const subwsUnmerged = iso => subwsHere(iso)?.v === 2 && !!iso.path && !['clean', 'merged', 'discarded', 'expired'].includes(iso.status) && fs.existsSync(iso.path);
+const subwsWaiting = iso => iso?.auto !== true && subwsUnmerged(iso);
+// 工作台中途退出时停在半路的，状态说明不了什么，看过文件夹才知道；看不成就当有。any：自动开的那份也算(删记录会连文件夹一起删掉)。
+async function subwsHoldsWork(iso, any = false) {
+  if (!(any ? subwsUnmerged(iso) : subwsWaiting(iso))) return false;
   return !['running', 'merging', 'resolving'].includes(iso.status) || await subwsKnown(iso).then(() => subwsLeftOver(iso, '')).then(found => found.changed.length > 0, () => true);
 }
 const subwsShells = iso => [...shellSessions].filter(([, shell]) => shell.cwd && pathWithinRoot(path.resolve(shell.cwd), iso.path));

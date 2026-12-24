@@ -630,6 +630,7 @@ const STEWARD_SHOWN_CHARS = 600;
 function stewardPendingShown(iv) {
   if (!iv || String(iv.type || '') !== 'permission') return [];
   const input = iv.input && typeof iv.input === 'object' && !Array.isArray(iv.input) ? iv.input : {}, target = unwrapToolInvokeCall({ name: String(iv.toolName || ''), input });
+  if (input.valuesUnknown === true) return null;   // Kimi named no values: a sentence is not everything (05b kimiAcpCardInput)
   const body = target.input && typeof target.input === 'object' && !Array.isArray(target.input) ? target.input : input, rows = [];
   for (const [name, raw] of Object.entries(body)) {
     if (raw == null || raw === '') continue;
