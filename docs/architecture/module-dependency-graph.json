@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 194,
-    "providedSymbols": 5722,
-    "requiredSymbols": 5509,
-    "edges": 1237,
+    "providedSymbols": 5726,
+    "requiredSymbols": 5513,
+    "edges": 1236,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -2116,6 +2116,7 @@
         "JOURNAL_REVERT_LOG_MAX",
         "JOURNAL_REVERT_PATHS_MAX",
         "JOURNAL_SWEEP_BACKOFF_MS",
+        "LOOKING_TOOLS",
         "MISSIONS_DIR_NAME",
         "MISSION_CHANGE_TYPES",
         "MISSION_CONTAINER_LIMITS",
@@ -2560,6 +2561,7 @@
         "turnFileLedgers",
         "turnFilePauses",
         "turnJournalEntries",
+        "turnOnlyLooked",
         "turnSummaryWork",
         "turnSummaryWorks",
         "updateSessionMeta",
@@ -2573,6 +2575,8 @@
         "withMissionContainerLock",
         "withSessionIndexLock",
         "withSessionMutateLock",
+        "wordsWereNotRead",
+        "wordsWereRead",
         "workDataKeys",
         "workspaceAttributionOwners",
         "workspaceBaselineBudgetMs",
@@ -7157,6 +7161,13 @@
           ]
         },
         {
+          "provider": "02-session-store.js",
+          "symbol": "wordsWereNotRead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "02c-turn-segments.js",
           "symbol": "createTurnSegmentBuilder",
           "kinds": [
@@ -7559,6 +7570,13 @@
         {
           "provider": "05b-kimi-bridge.js",
           "symbol": "syncKimiTurnPreferences",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "05b-kimi-bridge.js",
+          "symbol": "tellWords",
           "kinds": [
             "call"
           ]
@@ -7975,10 +7993,10 @@
         "stopKimiServer",
         "syncKimiSessionUsage",
         "syncKimiTurnPreferences",
+        "tellWords",
         "trimKimiAcpTerminalOutput",
         "unheardWords",
-        "watchKimiWire",
-        "wordsWereRead"
+        "watchKimiWire"
       ],
       "requires": [
         {
@@ -8258,6 +8276,20 @@
         {
           "provider": "02-session-store.js",
           "symbol": "watchTurnFiles",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "wordsWereNotRead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "wordsWereRead",
           "kinds": [
             "call"
           ]
@@ -18834,6 +18866,13 @@
           ]
         },
         {
+          "provider": "02-session-store.js",
+          "symbol": "wordsWereRead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "04-permission-runtime.js",
           "symbol": "logEvent",
           "kinds": [
@@ -18852,13 +18891,6 @@
           "symbol": "turnOutcomePending",
           "kinds": [
             "read"
-          ]
-        },
-        {
-          "provider": "05b-kimi-bridge.js",
-          "symbol": "wordsWereRead",
-          "kinds": [
-            "call"
           ]
         },
         {
@@ -48656,7 +48688,8 @@
       "symbols": [
         "captureWorkspaceTurnBaseline",
         "saveSession",
-        "watchTurnFiles"
+        "watchTurnFiles",
+        "wordsWereNotRead"
       ],
       "direction": "backward"
     },
@@ -48785,6 +48818,7 @@
         "runKimiCompact",
         "syncKimiSessionUsage",
         "syncKimiTurnPreferences",
+        "tellWords",
         "unheardWords",
         "watchKimiWire"
       ],
@@ -48947,7 +48981,9 @@
         "mutateSession",
         "normalizeTodoItems",
         "saveSession",
-        "watchTurnFiles"
+        "watchTurnFiles",
+        "wordsWereNotRead",
+        "wordsWereRead"
       ],
       "direction": "backward"
     },
@@ -51728,7 +51764,8 @@
         "sessionTodosSignature",
         "turnEffectsApplied",
         "turnJournalEntries",
-        "updateSessionMeta"
+        "updateSessionMeta",
+        "wordsWereRead"
       ],
       "direction": "backward"
     },
@@ -51739,14 +51776,6 @@
         "logEvent",
         "redact",
         "turnOutcomePending"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "10b-turn-end.js",
-      "to": "05b-kimi-bridge.js",
-      "symbols": [
-        "wordsWereRead"
       ],
       "direction": "backward"
     },

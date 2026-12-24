@@ -3972,6 +3972,13 @@ function buildTurnSummary(turnSeq, toolCalls, engine, journalEntries, workingDir
   return summary;
 }
 
+// 插话的标记。unheard:引擎还没读到(05b)。heardIn:更早一回合的话,是在哪一回合读到的,撤回那一回合时要用。
+const wordsWereRead = (rows, turnSeq) => { for (const row of rows) { delete row.unheard; if (Number(row.turnSeq) !== Number(turnSeq)) row.heardIn = turnSeq; } };
+const wordsWereNotRead = rows => { for (const row of rows) { row.unheard = true; delete row.heardIn; } };
+// 一条回答:这一回合只说过话、看过东西,什么都没有做。只认命令行引擎自己的这几样工具,别的一律算做过。
+const LOOKING_TOOLS = new Set(['Read', 'ReadFile', 'Grep', 'Glob', 'WebSearch', 'SearchWeb', 'WebFetch', 'FetchURL']);
+const turnOnlyLooked = m => m?.role === 'assistant' && !m.nativeAgents?.length && !turnEffectsApplied(m.turnSummary, m.toolCalls, call => LOOKING_TOOLS.has(call.nativeName || call.name) ? 'read' : 'exec');
+
 // 回合里是否【已经成功执行过】会改动外部状态的操作。回合没有正常收尾(09 result.incompleteReason)时,调度器(13s
 // schedulerTurnOutcome)靠它区分「什么都没做成」(failed)与「操作可能已经生效、只是没说完」(needs_you:不计连败、
 // 不该原样重跑 —— 「把日报发给我」发出去了、模型最后只回了推理没回正文,重跑就是第二封)。
@@ -5121,7 +5128,8 @@ function sanitizeImportedSessionMessages(raw) {
   return raw.filter(m => m && typeof m === 'object' && !Array.isArray(m)
     && typeof m.role === 'string' && m.role.trim() && m.role.length <= IMPORTED_MESSAGE_ROLE_MAX
     && (m.content == null || typeof m.content === 'string' || Array.isArray(m.content)))
-    .map(m => ({ ...m, meta: { imported: true } }));
+    // 「引擎还没读到」说的是原来那条线程。留着的话,一句旧话会当成新的吩咐交给这里的引擎(05b unheardWords)。
+    .map(({ unheard, heardIn, ...m }) => ({ ...m, meta: { imported: true } }));
 }
 
 async function createSession({ title, cwd, origin, engineRoute, identity }) {
@@ -7342,7 +7350,9 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
 
   // 连着发、被顶掉的那几句和这一句算同一个回合(10 overtaken):一起撤,也一起还给用户,不能只还第一句。
   const together = messages.slice(cutIndex).filter(m => m && m.role === 'user' && Number(m.turnSeq) === target);
-  const lastUserText = messages[cutIndex]?.overtaken ? together.filter((m, i) => m.overtaken || !together[i - 1] || together[i - 1].overtaken).map(m => String(m.content || '')).join('\n\n') : String((messages[cutIndex] && messages[cutIndex].content) || '');
+  const sentence = messages[cutIndex]?.overtaken ? together.filter((m, i) => m.overtaken || !together[i - 1] || together[i - 1].overtaken).map(m => String(m.content || '')).join('\n\n') : String((messages[cutIndex] && messages[cutIndex].content) || '');
+  // 插话里引擎没读到的,或者只有这次也撤掉的回合读到过的,随这句话一起还给用户:不然哪里都没有了。
+  const lastUserText = [sentence, ...messages.slice(cutIndex + 1).filter(m => m?.role === 'user' && m.steered && (m.unheard === true || m.heardIn)).map(m => String(m.content || ''))].filter(Boolean).join('\n\n');
   // Which turnSeqs are being discarded? Everything from the cut point onward. Prefer the stamped/summary
   // turnSeqs actually present in the tail; fall back to the numeric range target..current.
   const discarded = new Set();
@@ -7404,6 +7414,9 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
   });
 
   session.messages = messages.slice(0, cutIndex);
+  // 留下来的插话是被撤掉的回合读到的:那次等于没读过,下一条消息再带上。那一回合动过手就不带 —— 撤回收不回已经寄出的信,再吩咐一遍会做两次。
+  const undone = messages.slice(cutIndex).filter(turnOnlyLooked).map(m => Number(m.turnSeq ?? m.turnSummary?.turnSeq));
+  wordsWereNotRead(session.messages.filter(m => m?.heardIn && undone.includes(Number(m.heardIn))));
   if (untold.length && Array.isArray(session.backgroundJobSeen)) session.backgroundJobSeen = session.backgroundJobSeen.filter(id => !untold.includes(id));
   // providerHistory cleared — lazy-reseed rebuilds it on the next turn (see block comment above).
   session.providerHistory = [];

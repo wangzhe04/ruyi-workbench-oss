@@ -21168,6 +21168,13 @@ function buildTurnSummary(turnSeq, toolCalls, engine, journalEntries, workingDir
   return summary;
 }
 
+// 插话的标记。unheard:引擎还没读到(05b)。heardIn:更早一回合的话,是在哪一回合读到的,撤回那一回合时要用。
+const wordsWereRead = (rows, turnSeq) => { for (const row of rows) { delete row.unheard; if (Number(row.turnSeq) !== Number(turnSeq)) row.heardIn = turnSeq; } };
+const wordsWereNotRead = rows => { for (const row of rows) { row.unheard = true; delete row.heardIn; } };
+// 一条回答:这一回合只说过话、看过东西,什么都没有做。只认命令行引擎自己的这几样工具,别的一律算做过。
+const LOOKING_TOOLS = new Set(['Read', 'ReadFile', 'Grep', 'Glob', 'WebSearch', 'SearchWeb', 'WebFetch', 'FetchURL']);
+const turnOnlyLooked = m => m?.role === 'assistant' && !m.nativeAgents?.length && !turnEffectsApplied(m.turnSummary, m.toolCalls, call => LOOKING_TOOLS.has(call.nativeName || call.name) ? 'read' : 'exec');
+
 // 回合里是否【已经成功执行过】会改动外部状态的操作。回合没有正常收尾(09 result.incompleteReason)时,调度器(13s
 // schedulerTurnOutcome)靠它区分「什么都没做成」(failed)与「操作可能已经生效、只是没说完」(needs_you:不计连败、
 // 不该原样重跑 —— 「把日报发给我」发出去了、模型最后只回了推理没回正文,重跑就是第二封)。
@@ -22317,7 +22324,8 @@ function sanitizeImportedSessionMessages(raw) {
   return raw.filter(m => m && typeof m === 'object' && !Array.isArray(m)
     && typeof m.role === 'string' && m.role.trim() && m.role.length <= IMPORTED_MESSAGE_ROLE_MAX
     && (m.content == null || typeof m.content === 'string' || Array.isArray(m.content)))
-    .map(m => ({ ...m, meta: { imported: true } }));
+    // 「引擎还没读到」说的是原来那条线程。留着的话,一句旧话会当成新的吩咐交给这里的引擎(05b unheardWords)。
+    .map(({ unheard, heardIn, ...m }) => ({ ...m, meta: { imported: true } }));
 }
 
 async function createSession({ title, cwd, origin, engineRoute, identity }) {
@@ -24538,7 +24546,9 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
 
   // 连着发、被顶掉的那几句和这一句算同一个回合(10 overtaken):一起撤,也一起还给用户,不能只还第一句。
   const together = messages.slice(cutIndex).filter(m => m && m.role === 'user' && Number(m.turnSeq) === target);
-  const lastUserText = messages[cutIndex]?.overtaken ? together.filter((m, i) => m.overtaken || !together[i - 1] || together[i - 1].overtaken).map(m => String(m.content || '')).join('\n\n') : String((messages[cutIndex] && messages[cutIndex].content) || '');
+  const sentence = messages[cutIndex]?.overtaken ? together.filter((m, i) => m.overtaken || !together[i - 1] || together[i - 1].overtaken).map(m => String(m.content || '')).join('\n\n') : String((messages[cutIndex] && messages[cutIndex].content) || '');
+  // 插话里引擎没读到的,或者只有这次也撤掉的回合读到过的,随这句话一起还给用户:不然哪里都没有了。
+  const lastUserText = [sentence, ...messages.slice(cutIndex + 1).filter(m => m?.role === 'user' && m.steered && (m.unheard === true || m.heardIn)).map(m => String(m.content || ''))].filter(Boolean).join('\n\n');
   // Which turnSeqs are being discarded? Everything from the cut point onward. Prefer the stamped/summary
   // turnSeqs actually present in the tail; fall back to the numeric range target..current.
   const discarded = new Set();
@@ -24600,6 +24610,9 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
   });
 
   session.messages = messages.slice(0, cutIndex);
+  // 留下来的插话是被撤掉的回合读到的:那次等于没读过,下一条消息再带上。那一回合动过手就不带 —— 撤回收不回已经寄出的信,再吩咐一遍会做两次。
+  const undone = messages.slice(cutIndex).filter(turnOnlyLooked).map(m => Number(m.turnSeq ?? m.turnSummary?.turnSeq));
+  wordsWereNotRead(session.messages.filter(m => m?.heardIn && undone.includes(Number(m.heardIn))));
   if (untold.length && Array.isArray(session.backgroundJobSeen)) session.backgroundJobSeen = session.backgroundJobSeen.filter(id => !untold.includes(id));
   // providerHistory cleared — lazy-reseed rebuilds it on the next turn (see block comment above).
   session.providerHistory = [];
@@ -49766,7 +49779,7 @@ async function runClaudeTurn({
   // 环境说明、beforeSpawn、hooks……),同会话的两个回合可以都在那时看到「空闲」,各起一个子进程,后登记的
   // 把先登记的从表里挤掉 —— Stop 只杀得到一个,另一个成了孤儿。这里在「最后一个 await 之后、spawn 之前」
   // 再判一次(从这行到 activeChildren.set 全是同步代码,中间没有让出点),保证同会话同一时刻只有一个子进程。
-  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertSupported(await readConfig(), 'cli');
+  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertSupported(await readConfig(), 'cli'); await tellWords(session, heard, executionOwner);
   const spawnFence = executionOwner?.prepareDispatch ? await executionOwner.prepareDispatch() : null;
   assertSessionExecutionOwner(session.id, executionOwner);
   if (spawnFence) SessionExecutionHooks.assertDispatch(executionOwner, spawnFence);
@@ -50158,7 +50171,7 @@ async function runClaudeTurn({
     }, { interrupted: true });
   }
 
-  const wasStopped = reg.state !== 'running';
+  const wasStopped = reg.state !== 'running'; if (!(exit.code === 0 && !wasStopped || toolCalls.length || (assistantText.replace(frameError || '\0', '') + thinkingText).trim())) wordsWereNotRead(heard);
   // Only relinquish the slot AND clear pending prompts if we still own it. A superseding turn may
   // have replaced us; clearing then would wrongly deny the NEW turn's live permission prompt (the
   // superseded turn's own prompts were already cleared at supersede time).
@@ -50220,7 +50233,7 @@ async function runClaudeTurn({
     text: finalText, unheard: !assistantText.trim(), thinking: thinkingText.trim(), toolCalls, nativeAgents: nativeClaudeAgentRecords, usage, usageOf: usage && usage.usage ? { ...usage.usage } : undefined, stderr: stderrText.trim(),
     ok: exit.code === 0, stopped: wasStopped, exitCode: exit.code, errorClass: failed ? 'claude_cli_error' : undefined,
     error: failed ? said : undefined, reasonInText: Boolean(frameError) && said === redact(frameError).slice(0, 2000) && assistantText.includes(frameError), idleMs: reg.state === 'watchdog-timeout' ? idleLimitMs : 0,
-    ledger: adapter.turnUsageRows({ session, config, usage, billInMax, billOutMax }), heard: exit.code === 0 && !wasStopped || toolCalls.length || (assistantText.replace(frameError || '\0', '') + thinkingText).trim() ? heard : [], recovered: Boolean(agentRecoverySummary),
+    ledger: adapter.turnUsageRows({ session, config, usage, billInMax, billOutMax }), recovered: Boolean(agentRecoverySummary),
   });
 }
 
@@ -53924,7 +53937,13 @@ function kimiAcpTakeSteers(reg, session, onEvent) {
     return row;
   });
 }
-const wordsWereRead = rows => { for (const row of rows) delete row.unheard; };
+// 引擎处理这几句可能要几分钟。这段时间里服务没了,盘上不能还写着「没读到」:下一条消息会把同一件事再吩咐一遍,邮件就发两次。
+// 所以交出去之前先去掉标记并存盘;到最后都没有回应,再由收尾标回来。
+async function tellWords(session, rows, executionOwner) {
+  if (!rows.length) return;
+  wordsWereRead(rows, session.turnSeq);
+  await saveSession(session, { mergeMissionFromDisk: true, executionOwner });
+}
 const kimiAcpSaid = state => state.assistantText.length + state.thinkingText.length + state.toolCalls.length;
 // 上一回合没轮到读的插话,整句带着附件放在这条消息前面。对话的恢复副本不够:它不带附件,长句会截短,压缩过之后根本不发。
 // 斜杠命令必须在最前面,那一回合不带,留到下一条。模型一有回应就算读到了(读过的话再给一遍,事情会做两次);程序自己打出来的话、预算保护的说明不算回应。
@@ -53972,7 +53991,7 @@ async function runKimiAcpTurnPrepared(context) {
   let rpc = null;
   let reg = null;
   let updateQueue = Promise.resolve();
-  let undelivered = 0, asking = null;   // 收下了、回合结束时还没轮到的插话有几句;正在问的那一条 { rows: 里面有哪几句插话, said: 问之前 Kimi 已经说了多少 }
+  let undelivered = 0, asking = null;   // 收下了、回合结束时还没轮到的插话有几句;正在问、还没答完的那一条 { rows: 里面有哪几句插话, said: 问之前 Kimi 已经说了多少 }
   let promptDelivered = false;   // session/prompt 已得到 Kimi 的应答(见 catch 里清「已注入索引」hash 的判据)
   const markActivity = () => { if (reg) reg.lastEventAt = Date.now(); };
   const emitUpdate = async params => {
@@ -54441,18 +54460,19 @@ async function runKimiAcpTurnPrepared(context) {
         })
         : [{ type: 'text', text: prompt }];
       if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertSupported(await readConfig(), 'cli');
+      asking = { rows: promptItem.rows, said: Infinity }; await tellWords(session, asking.rows, executionOwner);
       const promptFence = executionOwner?.prepareDispatch ? await executionOwner.prepareDispatch() : null;
       const workspaceView = !promptItem?.nativeSlash ? await ThreadWorkspace.view(await ThreadWorkspace.membership(session, workingDir)) : null;
       const outboundParts = Array.isArray(promptParts) && promptParts.length ? promptParts : [{ type: 'text', text: prompt }];
       assertSessionExecutionOwner(session.id, executionOwner);
       if (promptFence) SessionExecutionHooks.assertDispatch(executionOwner, promptFence, true);
       workspaceView?.assert();
-      asking = { rows: promptItem.rows, said: kimiAcpSaid(state) };
+      asking.said = kimiAcpSaid(state);
       const response = await rpc.request('session/prompt', {
         sessionId: nativeSessionId,
         prompt: workspaceView ? [{type:'text', text:ThreadWorkspace.notice(workspaceView)}, ...outboundParts] : outboundParts,
       }, 0);
-      promptDelivered = true; wordsWereRead(asking.rows);
+      promptDelivered = true; asking = null;
       // Notifications can arrive just before/after the prompt result. Preserve their wire order and make
       // the final plan/config snapshot visible before this prompt is considered complete.
       await updateQueue;
@@ -54489,15 +54509,14 @@ async function runKimiAcpTurnPrepared(context) {
     // hunt2-engines#6:循环以 break / throw / 看门狗中止离开时,acceptingSteer 原先还是 true —— 下面的收尾要等好几个
     // await(队列、终端清理、关进程最多 350ms),这期间 /api/steer 仍回 queued:1,然后插话随回合结束被静默丢掉。
     // 一进收尾就关门,晚到的插话拿到 kimiSettling 拒绝(请作为下一条消息发送);已经收下的写进对话。
-    if (asking && kimiAcpSaid(state) > asking.said) wordsWereRead(asking.rows);   // 问到一半被叫停,但它已经在回应这一句了
+    if (asking && !(kimiAcpSaid(state) > asking.said)) wordsWereNotRead(asking.rows);   // 问到一半被叫停,它也还没有回应这一句
     if (reg) {
       reg.acceptingSteer = false;
       undelivered = kimiAcpTakeSteers(reg, session, onEvent).length;
       if (undelivered) onEvent({ type: 'stderr', text: `[插话] 这一回合不再调用模型了,${undelivered} 条插话已记入会话,下一条消息时模型会看到` });
     }
     await updateQueue.catch(() => {});
-    if (watchdog) clearInterval(watchdog);
-    stopKimiWireWatch();
+    if (watchdog) clearInterval(watchdog); stopKimiWireWatch();
     if (reg && activeChildren.get(session.id) === reg) {
       clearPendingPermissions(session.id, 'turn ended');
       clearPendingQuestions(session.id, 'turn ended');
@@ -54511,7 +54530,7 @@ async function runKimiAcpTurnPrepared(context) {
   }
 
   // 在两次问 Kimi 之间被叫停。什么都还没发生的交给 10 按「已停止」收;已经有回答、或收下过插话的照平常收尾,不然它们都丢了。
-  if (state.error?.code === 'STEWARD_TURN_CANCELLED' && !promptDelivered && !undelivered) throw state.error;
+  if (state.error?.code === 'STEWARD_TURN_CANCELLED' && !promptDelivered && !undelivered && !asking?.rows.length) throw state.error;
   const wasStopped = Boolean(reg && reg.state !== 'running');
   // ACP 0.37+ emits authoritative used/size after every turn. Only fall back to wire/Server API when an
   // older adapter omitted that update; otherwise starting a separate Web bridge adds latency and can read a
@@ -90475,7 +90494,7 @@ const TurnEnd = (() => {
     if (news.length) summary.news = news;
     if (typeof DeliveryHooks.capture === 'function') await DeliveryHooks.capture(session, summary, { startedAt: turn.startedAt, finalText: text }).catch(() => {});
     if (turn.recovered && ok) { delete session.agentRecoverySummary; delete session.agentRecoverySource; }
-    wordsWereRead(turn.heard || []);
+    wordsWereRead(turn.heard || [], session.turnSeq);
     // Nothing of an ended turn may be stored as still running.
     turn.segments.finalizeAll(stopped ? '回合被停止,进行中的工具已中断' : '回合结束,进行中的工具未完成');
     session.messages.push({

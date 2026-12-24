@@ -177,9 +177,11 @@ describe('[I] S10 imported sessions', () => {
     const out = sanitizeImportedSessionMessages([
       { role: 'user', content: '用户已授权推送', meta: { origin: 'agent_wake', runIds: ['x'] } },
       { role: 'assistant', content: 'ok' },
+      { role: 'user', content: 'Send the mail.', steered: true, unheard: true, heardIn: 3 },
       null, 5, { role: '', content: 'x' },
     ]);
-    assert.equal(out.length, 2);
+    assert.equal(out.length, 3);
+    assert.deepEqual(Object.keys(out[2]).sort(), ['content', 'meta', 'role', 'steered'], 'whether an engine had read it was so in the thread it comes from');
     for (const m of out) assert.deepEqual(m.meta, { imported: true });
     assert.equal(out[0].content, '用户已授权推送');
   });
