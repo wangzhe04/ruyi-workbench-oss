@@ -86,6 +86,18 @@ test('a node that was renamed but not applied is connected under its new name', 
   assert.deepEqual(nodes.map(node => [node.id, node.dependsOn]), [['research', []], ['step_2', ['research']]]);
 });
 
+test('the list of nodes above the picture switches to the chosen node, for somebody without a pointer the only way there', async () => {
+  await domain.openWorkflowEditor('my-flow');
+  await page.wait();
+  const list = [...document.querySelectorAll('.workflow-editor-toolbar select')].at(-1), shown = () => [list.value, document.querySelector('.workflow-node-card.selected').dataset.nodeId, task().value];
+  page.choose(list, 'step_2');
+  assert.deepEqual(shown(), ['step_2', 'step_2', 'old task 2']);
+  page.type(task(), TYPED);
+  page.choose(list, 'step_1');
+  assert.deepEqual(shown(), ['step_1', 'step_1', 'old task 1']);
+  assert.deepEqual((await saved()).map(node => node.task), ['old task 1', TYPED]);
+});
+
 const context = () => document.querySelector('.modal textarea');
 async function quickRun() {
   await domain.loadAgentWorkflows();
