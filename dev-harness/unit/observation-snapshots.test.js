@@ -7,6 +7,7 @@
 //   [S3] 旧登记文件(转换后的明文 / 整份密文)在那里:不读、不改、不去要钥匙,搜索照常
 //   [S4] 只登记核对过的:快照被换过、回合号超过已提交的、历史对象已不是会话手上那份,一律不登记;别的会话、撤回之后都用不了
 //   [S5] journalReadHistory 的两个上限(解开后的字节、压缩文件的字节)照旧;不给上限的老读法不受影响
+//   [S6] 还是加密的数据里,旧登记文件不挡检查点目录的清理:不解开它,别的陌生文件照旧拦住
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), crypto = require('node:crypto'), zlib = require('node:zlib');
@@ -25,7 +26,7 @@ globalThis.__snapshotTestProtector = { supported: () => true, helperMayStillRun:
 } };
 // 每次调用是一个新的运行时(模块状态互不相通),盘上是同一份数据 = 重启。
 const start = () => loadServerInternals(['createSession', 'saveSession', 'loadSession', 'toolCall', 'readConfig', 'maybeAutoCompact', 'runForcedOverflowCompaction', 'writeHistorySnapshot', 'rememberObservationSnapshot', 'observationSnapshotOwners',
-  'journalReadHistory', 'journalDir', 'WorkDataStore', 'flushWorkbenchLogs', 'readWorkbenchAudit'], { withEval: true, transform: source => {
+  'journalReadHistory', 'journalDir', 'journalRetentionAuthenticate', 'WorkDataStore', 'flushWorkbenchLogs', 'readWorkbenchAudit'], { withEval: true, transform: source => {
   const original = constBlock(source, 'LocalSecretCrypto'); assert.ok(original.startsWith('const LocalSecretCrypto =')); return source.replace(original, () => 'const LocalSecretCrypto = globalThis.__snapshotTestProtector;');
 } });
 const app = start();
@@ -104,4 +105,11 @@ test('[S5] 读快照的两个上限照旧', async () => {
   await assert.rejects(app.journalReadHistory(session.id, big, null, { maxDecodedBytes: 512, maxCompressedBytes: 4096 }));
   await assert.rejects(app.journalReadHistory(session.id, noisy, null, { maxDecodedBytes: 16000, maxCompressedBytes: 512 }), { code: 'work_data_store.binary_file_limit' });
   await assert.rejects(app.journalReadHistory(session.id, big, null, { maxDecodedBytes: 0 }), { code: 'work_data.journal_history_limit' });
+});
+
+test('[S6] 清理加密的检查点目录:旧登记文件不必解开,陌生的文件照旧拦住', async () => {
+  const session = await app.createSession({ title: 'retention', cwd: HOME_DIR }), dir = app.journalDir(session.id), operation = { enabled: true, credential: async () => { throw Error('nobody asks for the key'); } }; fs.mkdirSync(dir, { recursive: true });
+  for (const name of [REGISTER, 'stranger-v1.json']) fs.writeFileSync(path.join(dir, name), '{"workData":3,');
+  const row = await app.journalRetentionAuthenticate(session.id, REGISTER, operation); assert.equal(row.file, path.join(dir, REGISTER)); assert.ok(row.identity && row.stamp); assert.equal(row.size, 14);
+  await assert.rejects(app.journalRetentionAuthenticate(session.id, 'stranger-v1.json', operation));
 });

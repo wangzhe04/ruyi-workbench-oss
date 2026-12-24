@@ -6412,7 +6412,8 @@ async function journalRetentionAuthenticate(sessionId, name, operation, director
   if (name === 'index.json' || name === 'reverts.json') {
     const raw = await journalJsonStore(sessionId, name.slice(0, -5), operation, metadata, directory).read();
     if (name === 'index.json') index = JSON.parse(raw);
-  } else {
+  } else if (name === 'observation-owners-v1.json') return { file, ...proof };   // 3.1 留下的登记表,没有人再读它:随目录一起清,不必解开
+  else {
     const bytes = await journalGzipStore(sessionId, name, metadata, operation, directory).read();
     bytes.fill(0);
     metadata.decoded?.fill(0);
