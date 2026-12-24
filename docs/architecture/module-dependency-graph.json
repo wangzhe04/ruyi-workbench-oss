@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 194,
-    "providedSymbols": 5789,
-    "requiredSymbols": 5585,
+    "providedSymbols": 5791,
+    "requiredSymbols": 5589,
     "edges": 1239,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -154,6 +154,7 @@
         "installRegistryPath",
         "isDirectServeInvocation",
         "isPkg",
+        "isSourceCheckout",
         "json",
         "localTurnTimeParts",
         "lstatOrNull",
@@ -606,6 +607,7 @@
         "desktopMcpInstalledEnv",
         "desktopMcpInstalledPickOptions",
         "desktopMcpPolicyEnv",
+        "desktopMcpProductRoots",
         "desktopMcpRepoEnv",
         "desktopMcpRootPlan",
         "desktopMcpWarmInFlight",
@@ -751,6 +753,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "appRoot",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "CONFIG_SCHEMA",
           "kinds": [
             "read"
@@ -836,6 +845,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "isPkg",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "isSourceCheckout",
           "kinds": [
             "call"
           ]
@@ -20785,6 +20801,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "desktopMcpProductRoots",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "ensureDesktopMcpWarm",
           "kinds": [
             "call"
@@ -20795,6 +20818,13 @@
           "symbol": "externalServerJs",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "isDesktopMcpRepo",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -46918,6 +46948,7 @@
         "WorkDataSetupHooks",
         "agentCliHomes",
         "apiFailure",
+        "appRoot",
         "cp",
         "crypto",
         "dataRoot",
@@ -46927,6 +46958,7 @@
         "fs",
         "fsp",
         "isPkg",
+        "isSourceCheckout",
         "normalizePricing",
         "os",
         "path",
@@ -52748,8 +52780,10 @@
         "commandForSelfMcp",
         "configReadGeneration",
         "defaultConfig",
+        "desktopMcpProductRoots",
         "ensureDesktopMcpWarm",
         "externalServerJs",
+        "isDesktopMcpRepo",
         "normalizeConfig",
         "readConfig",
         "safeSessionId",

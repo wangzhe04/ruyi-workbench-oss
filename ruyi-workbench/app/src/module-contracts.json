@@ -142,6 +142,7 @@
         "installRegistryPath",
         "isDirectServeInvocation",
         "isPkg",
+        "isSourceCheckout",
         "json",
         "localTurnTimeParts",
         "lstatOrNull",
@@ -570,6 +571,7 @@
         "desktopMcpInstalledEnv",
         "desktopMcpInstalledPickOptions",
         "desktopMcpPolicyEnv",
+        "desktopMcpProductRoots",
         "desktopMcpRepoEnv",
         "desktopMcpRootPlan",
         "desktopMcpWarmInFlight",
@@ -715,6 +717,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "appRoot",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "CONFIG_SCHEMA",
           "kinds": [
             "read"
@@ -800,6 +809,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "isPkg",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "isSourceCheckout",
           "kinds": [
             "call"
           ]
@@ -20523,6 +20539,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "desktopMcpProductRoots",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "ensureDesktopMcpWarm",
           "kinds": [
             "call"
@@ -20533,6 +20556,13 @@
           "symbol": "externalServerJs",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "isDesktopMcpRepo",
+          "kinds": [
+            "read"
           ]
         },
         {

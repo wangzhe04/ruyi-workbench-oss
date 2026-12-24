@@ -404,6 +404,13 @@ function externalRoot() {
   return isPkg() ? path.dirname(process.execPath) : appRoot();
 }
 
+// True only in a checkout of the source, where the repository around ruyi-workbench/ belongs to the program. An unpacked release ends at its
+// own folder. The script that builds the packages is in every checkout and in no package. runtime/node/node.exe is not the sign, because
+// RuyiDesktop.exe also starts a release without that file, with the Node on PATH.
+function isSourceCheckout() {
+  return !isPkg() && fs.existsSync(path.join(appRoot(), 'tools', 'package-offline.ps1'));
+}
+
 // A Full offline release ships one verified CPython beside ACC. ACC already starts that interpreter
 // by absolute path, but ordinary task commands (`python ...`) inherit the server PATH. Without this
 // bridge a clean intranet machine either reports Python missing or falls through to an unrelated
@@ -8251,6 +8258,13 @@ async function desktopMcpFromInstalledRootAsync(installRoot, options = {}) {
   const desktopEnv = desktopMcpInstalledEnv(root);
   return desktopMcpEntryFor(await pickPythonAsync(root, desktopEnv, desktopMcpInstalledPickOptions(root, options)), root, desktopEnv);
 }
+// Where the program itself brings the desktop component: in its own folder (externalRoot() is the folder of Ruyi.exe or of app/), and in a
+// checkout of the source also in the repository. The health item (12 desktopControlComponentOnDisk) asks the same list.
+function desktopMcpProductRoots() {
+  const roots = [path.join(externalRoot(), 'mcp', 'ai-computer-control')];
+  if (isSourceCheckout()) roots.push(path.join(appRoot(), '..', 'mcp', 'ai-computer-control'));
+  return roots;
+}
 // 39 号文:(a)(b)(c) 三段【看哪些根目录、按什么顺序看】—— 纯枚举,只碰 fs.existsSync,一发探针都不放。
 // 同步 detectDesktopMcp 与异步孪生 detectDesktopMcpAsync 走同一份,免得两条路在「先看谁」上分家:
 // 预热那趟暖热的必须正好是同步那趟会问的那几把缓存键,否则预热白做。
@@ -8271,11 +8285,7 @@ function desktopMcpRootPlan() {
     // <repo>/ruyi-workbench/app, or flattened with app/ at the package root), so the portable runtime
     // beats both a stale user checkout and any machine-local Python on a clean distribution target.
     const repoCandidates = [
-      // In a pkg executable __dirname points into the read-only compile snapshot, while the bundled
-      // MCP lives beside Ruyi.exe. externalRoot() resolves that real release directory.
-      path.join(externalRoot(), 'mcp', 'ai-computer-control'),
-      path.join(__dirname, '..', '..', 'mcp', 'ai-computer-control'),
-      path.join(__dirname, '..', 'mcp', 'ai-computer-control'),
+      ...desktopMcpProductRoots(),
       home && path.join(home, 'Documents', 'Claude Code', 'ai-computer-control'),
       home && path.join(home, 'Documents', 'ai-computer-control'),
       home && path.join(home, 'ai-computer-control'),
@@ -103949,18 +103959,9 @@ async function verifyManifest() {
 }
 
 // 118b: 桌面控制(ACC)组件是否躺在盘上。只看文件,绝不 spawn python -- computeHealth 挂在 /api/status
-// 轮询路径上。与 detectDesktopMcp 的前两个候选同址:发布件把 mcp/ 放在 Ruyi.exe 同级(externalRoot),
-// 源码运行时在仓库根(<repo>/mcp/ai-computer-control)。
+// 轮询路径上。找的位置与 detectDesktopMcp 的随包候选是同一份清单(01 desktopMcpProductRoots)。
 function desktopControlComponentOnDisk() {
-  const roots = [
-    path.join(externalRoot(), 'mcp', 'ai-computer-control'),
-    path.join(__dirname, '..', '..', 'mcp', 'ai-computer-control'),
-  ];
-  for (const root of roots) {
-    try { if (fs.existsSync(path.join(root, 'src', 'ai_computer_control', 'server.py'))) return true; }
-    catch { /* 探测失败按不存在处理 */ }
-  }
-  return false;
+  return desktopMcpProductRoots().some(isDesktopMcpRepo);
 }
 
 // 118b: desktop-control 健康项的状态推导。数据只取工作台已经握在手里的三样东西:
