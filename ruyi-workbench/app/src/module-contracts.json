@@ -2358,6 +2358,7 @@
         "recordMissionStalledChange",
         "recordTurnFiles",
         "recoverSessionBodyState",
+        "refuseHeldSession",
         "registerIntervention",
         "registerWorkspaceAttribution",
         "releaseSessionBodyLineCache",
@@ -2844,6 +2845,13 @@
           ]
         },
         {
+          "provider": "01-config.js",
+          "symbol": "storageFailure",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "01c-runtime-flags.js",
           "symbol": "MEMORY_FIXED_SELECTION_HARD_MAX",
           "kinds": [
@@ -3262,12 +3270,14 @@
       "file": "03-bridge-guard.js",
       "layer": "foundation",
       "provides": [
+        "ASK_PATH_ARGS",
         "AUTOEXEC_DENYLIST",
         "BRIDGED_READ_PATH_ARGS",
         "BRIDGED_SCRIPT_TOOLS",
         "BRIDGED_STEP_LIST_ARGS",
         "BRIDGED_WRITE_AUDIT_EXEMPT",
         "BRIDGED_WRITE_NAME_PATTERN",
+        "CLI_WRITE_TOOLS",
         "CODE_EDITOR_ASSOCIATION_EXTS",
         "CODE_EDITOR_KINDS",
         "EXTERNAL_DIFF_CACHE_TTL_MS",
@@ -3281,6 +3291,7 @@
         "PREVIEW_IMG_MIME",
         "PREVIEW_TEXT_EXTS",
         "PREVIEW_TEXT_MAX",
+        "PROJECT_RUN_FILES",
         "PrivacyFileIoHooks",
         "PrivacyRecipientHooks",
         "READDIR_TIMEOUT",
@@ -3318,6 +3329,7 @@
         "buildRevealSpawn",
         "classifyCodeEditorExecutable",
         "cleanupExternalDiffCache",
+        "cliWriteTarget",
         "codeEditorLabel",
         "componentResultOf",
         "consumerCeilingRoots",
@@ -3330,6 +3342,7 @@
         "existsExecutable",
         "existsExecutableAsync",
         "fileAllowedRoots",
+        "gitBashPathToWindows",
         "guardFileToolPath",
         "guardWorkspaceExecute",
         "guardWorkspacePath",
@@ -3352,9 +3365,11 @@
         "madeForProject",
         "materializeCheckpointEditorDiff",
         "nameSetJaccard",
+        "nativeWriteAlwaysAsks",
         "normalizeAutoexecPath",
         "normalizeCwd",
         "normalizeGuardPath",
+        "outsideThreadFolder",
         "pathWithinAnyRoot",
         "pathWithinRoot",
         "preflightWriteBoundary",
@@ -3388,6 +3403,7 @@
         "switchedOffWriteFolder",
         "uncHostAndPath",
         "uncIsLocalHost",
+        "userHomeFolders",
         "userHomePersistenceHit",
         "userHomePersistenceTargets",
         "wideWriteModeEnabled",
@@ -3396,6 +3412,7 @@
         "withFileAccessCeiling",
         "workspaceChangeDisplayPath",
         "workspaceWriteRoots",
+        "writePathTargets",
         "writeSwitchMode",
         "writeTargetsOfCall"
       ],
@@ -8224,6 +8241,13 @@
         },
         {
           "provider": "03-bridge-guard.js",
+          "symbol": "cliWriteTarget",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
           "symbol": "cwdWarning",
           "kinds": [
             "call"
@@ -8235,6 +8259,13 @@
           "kinds": [
             "call",
             "read"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "gitBashPathToWindows",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -13427,6 +13458,13 @@
         },
         {
           "provider": "03-bridge-guard.js",
+          "symbol": "nativeWriteAlwaysAsks",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
           "symbol": "normalizeCwd",
           "kinds": [
             "call"
@@ -15064,6 +15102,13 @@
         {
           "provider": "03-bridge-guard.js",
           "symbol": "journalBridgedWrite",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "nativeWriteAlwaysAsks",
           "kinds": [
             "call"
           ]
@@ -18191,6 +18236,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "readSessionNotes",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "refuseHeldSession",
           "kinds": [
             "call"
           ]
@@ -22719,6 +22771,7 @@
         "MODEL_TIER_LABEL",
         "MODEL_TIER_USE",
         "OPEN_PATH_TARGETS",
+        "PORT_FALLBACK_FAR",
         "PORT_FALLBACK_SPAN",
         "PROXY_MODELS_CACHE_PATH",
         "SEMANTIC_STATUS_ASSETS_MISMATCH",
@@ -31720,6 +31773,13 @@
       "requires": [
         {
           "provider": "00-boot.js",
+          "symbol": "fsp",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "nowIso",
           "kinds": [
             "call"
@@ -31737,6 +31797,13 @@
           "symbol": "SESSION_SCHEMA",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "keepDamagedCopy",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -31762,7 +31829,21 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "refuseHeldSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "saveSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionBodyPaths",
           "kinds": [
             "call"
           ]
@@ -34601,6 +34682,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "readSessionHeadResilient",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "refuseHeldSession",
           "kinds": [
             "call"
           ]
@@ -38299,6 +38387,20 @@
         },
         {
           "provider": "03-bridge-guard.js",
+          "symbol": "CLI_WRITE_TOOLS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "cliWriteTarget",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
           "symbol": "existsExecutableAsync",
           "kinds": [
             "call"
@@ -38439,7 +38541,7 @@
         },
         {
           "provider": "07-autonomy.js",
-          "symbol": "permissionExemptCategories",
+          "symbol": "permissionCardFacts",
           "kinds": [
             "call"
           ]

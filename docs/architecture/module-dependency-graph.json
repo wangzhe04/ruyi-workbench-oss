@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 194,
-    "providedSymbols": 5792,
-    "requiredSymbols": 5579,
+    "providedSymbols": 5789,
+    "requiredSymbols": 5585,
     "edges": 1239,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -2139,8 +2139,6 @@
         "JOURNAL_REVERT_LOG_MAX",
         "JOURNAL_REVERT_PATHS_MAX",
         "JOURNAL_SWEEP_BACKOFF_MS",
-        "JOURNAL_YOUNG_MAX_BYTES",
-        "JOURNAL_YOUNG_MS",
         "LOOKING_TOOLS",
         "MISSIONS_DIR_NAME",
         "MISSION_CHANGE_TYPES",
@@ -2454,6 +2452,7 @@
         "recordMissionStalledChange",
         "recordTurnFiles",
         "recoverSessionBodyState",
+        "refuseHeldSession",
         "registerIntervention",
         "registerWorkspaceAttribution",
         "releaseSessionBodyLineCache",
@@ -2566,8 +2565,6 @@
         "sessionScratchpadChains",
         "sessionScratchpadPath",
         "sessionScratchpadStore",
-        "sessionShortEnd",
-        "sessionShortHistoryCursor",
         "sessionStampSchedulerTurn",
         "sessionTextPrefix",
         "sessionTitleOverrides",
@@ -2937,6 +2934,13 @@
           "symbol": "sessionWriteChains",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "storageFailure",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -3360,12 +3364,14 @@
       "layer": "foundation",
       "note": "桥接写族覆盖审计/工作区护栏",
       "provides": [
+        "ASK_PATH_ARGS",
         "AUTOEXEC_DENYLIST",
         "BRIDGED_READ_PATH_ARGS",
         "BRIDGED_SCRIPT_TOOLS",
         "BRIDGED_STEP_LIST_ARGS",
         "BRIDGED_WRITE_AUDIT_EXEMPT",
         "BRIDGED_WRITE_NAME_PATTERN",
+        "CLI_WRITE_TOOLS",
         "CODE_EDITOR_ASSOCIATION_EXTS",
         "CODE_EDITOR_KINDS",
         "EXTERNAL_DIFF_CACHE_TTL_MS",
@@ -3379,6 +3385,7 @@
         "PREVIEW_IMG_MIME",
         "PREVIEW_TEXT_EXTS",
         "PREVIEW_TEXT_MAX",
+        "PROJECT_RUN_FILES",
         "PrivacyFileIoHooks",
         "PrivacyRecipientHooks",
         "READDIR_TIMEOUT",
@@ -3416,6 +3423,7 @@
         "buildRevealSpawn",
         "classifyCodeEditorExecutable",
         "cleanupExternalDiffCache",
+        "cliWriteTarget",
         "codeEditorLabel",
         "componentResultOf",
         "consumerCeilingRoots",
@@ -3428,6 +3436,7 @@
         "existsExecutable",
         "existsExecutableAsync",
         "fileAllowedRoots",
+        "gitBashPathToWindows",
         "guardFileToolPath",
         "guardWorkspaceExecute",
         "guardWorkspacePath",
@@ -3450,9 +3459,11 @@
         "madeForProject",
         "materializeCheckpointEditorDiff",
         "nameSetJaccard",
+        "nativeWriteAlwaysAsks",
         "normalizeAutoexecPath",
         "normalizeCwd",
         "normalizeGuardPath",
+        "outsideThreadFolder",
         "pathWithinAnyRoot",
         "pathWithinRoot",
         "preflightWriteBoundary",
@@ -3486,6 +3497,7 @@
         "switchedOffWriteFolder",
         "uncHostAndPath",
         "uncIsLocalHost",
+        "userHomeFolders",
         "userHomePersistenceHit",
         "userHomePersistenceTargets",
         "wideWriteModeEnabled",
@@ -3494,6 +3506,7 @@
         "withFileAccessCeiling",
         "workspaceChangeDisplayPath",
         "workspaceWriteRoots",
+        "writePathTargets",
         "writeSwitchMode",
         "writeTargetsOfCall"
       ],
@@ -8414,6 +8427,13 @@
         },
         {
           "provider": "03-bridge-guard.js",
+          "symbol": "cliWriteTarget",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
           "symbol": "cwdWarning",
           "kinds": [
             "call"
@@ -8425,6 +8445,13 @@
           "kinds": [
             "call",
             "read"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "gitBashPathToWindows",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -11165,8 +11192,6 @@
         "BRIEF_LEASE_WAIT_MAX_MS",
         "BRIEF_LEASE_WAIT_MS",
         "DEFAULT_RESOURCE_LEASE_TIMEOUT_MS",
-        "NATIVE_READERS_MAX",
-        "NATIVE_READ_FILES_MAX",
         "RESOURCE_LEASE_TIMEOUT_MS",
         "WORKSPACE_FREE_NATIVE_TOOLS",
         "acquireBriefLease",
@@ -11189,12 +11214,6 @@
         "joinSharedWorkspaceWrites",
         "liveAgentWorkspaces",
         "markReadsPastCommand",
-        "nativeReadChanged",
-        "nativeReadKey",
-        "nativeReadStamp",
-        "nativeReadStampOf",
-        "nativeReadStamps",
-        "nativeReaderOf",
         "nodeScriptReadFiles",
         "normalizeAgentResource",
         "normalizeAgentResources",
@@ -11208,7 +11227,6 @@
         "refusedLeases",
         "releaseResourceLease",
         "remapAgentResources",
-        "rememberNativeRead",
         "resourceBlockers",
         "resourceLeases",
         "resourcePathContains",
@@ -11277,13 +11295,6 @@
           "symbol": "SharedResources",
           "kinds": [
             "read"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "safeSessionId",
-          "kinds": [
-            "call"
           ]
         },
         {
@@ -13661,6 +13672,13 @@
         },
         {
           "provider": "03-bridge-guard.js",
+          "symbol": "nativeWriteAlwaysAsks",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
           "symbol": "normalizeCwd",
           "kinds": [
             "call"
@@ -15304,6 +15322,13 @@
         {
           "provider": "03-bridge-guard.js",
           "symbol": "journalBridgedWrite",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "nativeWriteAlwaysAsks",
           "kinds": [
             "call"
           ]
@@ -18441,6 +18466,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "refuseHeldSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "registerWorkspaceAttribution",
           "kinds": [
             "call"
@@ -20428,7 +20460,6 @@
         "fileBatchCheckpoints",
         "fileDeleteLiveTurnMode",
         "fileDeleteNotUndoableRefusal",
-        "fileDeleteTooMuchRefusal",
         "fileDeleteUnaskedMode",
         "fileMoveSameFileKind",
         "fileOverwriteNotUndoableRefusal",
@@ -20849,13 +20880,6 @@
           "symbol": "bridgedWriteRelativePathArg",
           "kinds": [
             "call"
-          ]
-        },
-        {
-          "provider": "02-session-store.js",
-          "symbol": "JOURNAL_GLOBAL_MAX_BYTES",
-          "kinds": [
-            "read"
           ]
         },
         {
@@ -21571,34 +21595,6 @@
         },
         {
           "provider": "06g-resource-leases.js",
-          "symbol": "nativeReadChanged",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06g-resource-leases.js",
-          "symbol": "nativeReaderOf",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06g-resource-leases.js",
-          "symbol": "nativeReadStamp",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06g-resource-leases.js",
-          "symbol": "nativeReadStampOf",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06g-resource-leases.js",
           "symbol": "nodeScriptReadFiles",
           "kinds": [
             "call"
@@ -21607,13 +21603,6 @@
         {
           "provider": "06g-resource-leases.js",
           "symbol": "noteReadPastCommand",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "06g-resource-leases.js",
-          "symbol": "rememberNativeRead",
           "kinds": [
             "call"
           ]
@@ -22987,6 +22976,7 @@
         "MODEL_TIER_LABEL",
         "MODEL_TIER_USE",
         "OPEN_PATH_TARGETS",
+        "PORT_FALLBACK_FAR",
         "PORT_FALLBACK_SPAN",
         "PROXY_MODELS_CACHE_PATH",
         "SEMANTIC_STATUS_ASSETS_MISMATCH",
@@ -32012,6 +32002,13 @@
       "requires": [
         {
           "provider": "00-boot.js",
+          "symbol": "fsp",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "nowIso",
           "kinds": [
             "call"
@@ -32029,6 +32026,13 @@
           "symbol": "SESSION_SCHEMA",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "keepDamagedCopy",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -32054,7 +32058,21 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "refuseHeldSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "saveSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionBodyPaths",
           "kinds": [
             "call"
           ]
@@ -34907,6 +34925,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "readSessionHeadResilient",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "refuseHeldSession",
           "kinds": [
             "call"
           ]
@@ -38635,6 +38660,20 @@
         },
         {
           "provider": "03-bridge-guard.js",
+          "symbol": "CLI_WRITE_TOOLS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "cliWriteTarget",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
           "symbol": "existsExecutableAsync",
           "kinds": [
             "call"
@@ -38775,7 +38814,7 @@
         },
         {
           "provider": "07-autonomy.js",
-          "symbol": "permissionExemptCategories",
+          "symbol": "permissionCardFacts",
           "kinds": [
             "call"
           ]
@@ -47570,7 +47609,8 @@
         "safeSessionId",
         "selectedAgentCli",
         "sessionPath",
-        "sessionWriteChains"
+        "sessionWriteChains",
+        "storageFailure"
       ],
       "direction": "backward"
     },
@@ -49547,8 +49587,10 @@
       "symbols": [
         "buildAttachmentPrompt",
         "buildOpenSpawn",
+        "cliWriteTarget",
         "cwdWarning",
         "fileAllowedRoots",
+        "gitBashPathToWindows",
         "guardFileToolPath",
         "guardWorkspaceExecute",
         "normalizeCwd",
@@ -50202,14 +50244,6 @@
         "nowIso",
         "path",
         "paths"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "06g-resource-leases.js",
-      "to": "01-config.js",
-      "symbols": [
-        "safeSessionId"
       ],
       "direction": "backward"
     },
@@ -50941,6 +50975,7 @@
         "bridgedReadPathGate",
         "guardWorkspacePath",
         "journalBridgedWrite",
+        "nativeWriteAlwaysAsks",
         "normalizeCwd",
         "pathWithinRoot",
         "preflightWriteBoundary",
@@ -51349,6 +51384,7 @@
         "buildDeliveryRevisionPrompt",
         "cwdWarning",
         "journalBridgedWrite",
+        "nativeWriteAlwaysAsks",
         "normalizeCwd",
         "preflightWriteBoundary",
         "privacyMapBounded",
@@ -52081,6 +52117,7 @@
         "loadSession",
         "mutateSession",
         "readSessionNotes",
+        "refuseHeldSession",
         "registerWorkspaceAttribution",
         "rememberLastUsedEngineRoute",
         "repairProviderHistoryPairing",
@@ -52751,7 +52788,6 @@
       "from": "12-tool-dispatch.js",
       "to": "02-session-store.js",
       "symbols": [
-        "JOURNAL_GLOBAL_MAX_BYTES",
         "JOURNAL_KEEP_TURNS",
         "JOURNAL_MAX_BEFORE_BYTES",
         "SESSION_SCRATCHPAD_LIMITS",
@@ -52945,13 +52981,8 @@
       "to": "06g-resource-leases.js",
       "symbols": [
         "commandHoldsFolder",
-        "nativeReadChanged",
-        "nativeReadStamp",
-        "nativeReadStampOf",
-        "nativeReaderOf",
         "nodeScriptReadFiles",
-        "noteReadPastCommand",
-        "rememberNativeRead"
+        "noteReadPastCommand"
       ],
       "direction": "backward"
     },
@@ -54392,7 +54423,9 @@
       "from": "13ae-cli-business-services.js",
       "to": "03-bridge-guard.js",
       "symbols": [
+        "CLI_WRITE_TOOLS",
         "bridgedReadPathGate",
+        "cliWriteTarget",
         "existsExecutableAsync",
         "normalizeCwd"
       ],
@@ -54441,7 +54474,7 @@
         "getAgentRoleLibrary",
         "nativeToolGate",
         "nativeToolTier",
-        "permissionExemptCategories",
+        "permissionCardFacts",
         "toolDisabledByPolicy",
         "toolDisabledResult"
       ],
@@ -56478,6 +56511,7 @@
         "isUntitledSessionTitle",
         "loadSession",
         "readSessionHeadResilient",
+        "refuseHeldSession",
         "saveTurnFinalSession",
         "sessionAutoTitle"
       ],
@@ -58329,8 +58363,17 @@
       "to": "00-boot.js",
       "symbols": [
         "SESSION_SCHEMA",
+        "fsp",
         "nowIso",
         "paths"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13m-steward-runner-base.js",
+      "to": "01-config.js",
+      "symbols": [
+        "keepDamagedCopy"
       ],
       "direction": "backward"
     },
@@ -58348,7 +58391,9 @@
       "to": "02-session-store.js",
       "symbols": [
         "loadSession",
-        "saveSession"
+        "refuseHeldSession",
+        "saveSession",
+        "sessionBodyPaths"
       ],
       "direction": "backward"
     },
@@ -61218,7 +61263,6 @@
     "06f-autonomy-grants.js->07-autonomy.js",
     "06f-autonomy-grants.js->11-native-tools.js",
     "06g-resource-leases.js->00-boot.js",
-    "06g-resource-leases.js->01-config.js",
     "06g-resource-leases.js->02-session-store.js",
     "06g-resource-leases.js->03-bridge-guard.js",
     "07-autonomy.js->00-boot.js",

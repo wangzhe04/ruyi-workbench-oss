@@ -13,7 +13,8 @@ require('./lib/self-isolate-home.js'); // 121 换机器：直跑时家目录自�
  *   ① 端口被占 -> 自动改用下一个端口;runtime.json 记录【实际】端口;status.startNotice.portFallback 如实上报。
  *   ② last-start-error.json 的形状(四个字段)与消费(读出即删;第二次启动不再重复提示)。
  *   ③ 数据目录不可用 -> 落 kind=data-dir-unwritable 的记录(见下面对 Windows 构造方式的说明)。
- *   ④ 连着九个端口全被占 -> 启动失败并落 kind=port-unavailable,message/next 都是人话。
+ *   ④ 连着九个端口全被占 -> 改用远处的固定端口或系统给的端口(port-unavailable 的人话与穷尽分支由
+ *      unit/work-data-maintenance-glue.test.js 钉)。
  *   ⑤ 源码锁:三类 kind 是 Object.freeze 常量、回退宽度是常量、读出即删、runtime.json 用实际端口。
  *
  * 关于 ③ 的构造:Windows 上用 ACL 造一个"存在但写不进"的目录在 CI 里既不可靠也难清理(需要 icacls +
@@ -216,8 +217,7 @@ function killTree(child) {
     '③ 四个字段齐全:at(ISO) / kind / message / next');
   ok(!!recC && /磁盘|数据文件夹/.test(recC.next), '③ next 是人话「怎么办」,不是错误码');
 
-  /* ═══ ④ 连着九个后备端口也全被占 -> kind=port-unavailable ═══ */
-  // 用 WCW_KILL_PORT=0 跳过 netstat/tasklist/CIM 取证(那条路径 ① 已经真跑过),让本用例只测穷尽分支。
+  /* ═══ ④ 连着九个后备端口也全被占 -> 换一个远处的端口(Windows 一次保留一百个,后面九个常在同一段里) ═══ */
   const homeD = path.join(HOME_BASE, 'exhausted');
   seedHome(homeD);
   let base = 0;
@@ -234,17 +234,23 @@ function killTree(child) {
   }
   ok(base > 0, '④ 夹具:连续占住 10 个端口(原端口 + 九个后备)');
   if (base > 0) {
-    const wbD = spawnWorkbench(homeD, base, { WCW_KILL_PORT: '0' });
-    const codeD = await waitExit(wbD, 60000);
-    killTree(wbD);
-    ok(codeD !== null && codeD !== 0, '④ 十个端口全占时启动失败并以非零码退出');
-    let recD = null;
-    try { recD = JSON.parse(fs.readFileSync(path.join(homeD, 'last-start-error.json'), 'utf8')); } catch { recD = null; }
-    ok(!!recD && recD.kind === 'port-unavailable', '④ 落 kind=port-unavailable');
-    ok(!!recD && recD.message.includes(String(base)) && recD.message.includes(String(base + 9)),
-      `④ message 说清了试过哪些端口(${base}-${base + 9})`);
-    ok(!!recD && /关掉|端口/.test(recD.next), '④ next 是人话「怎么办」');
-    ok(!!recD && !/--port/.test(recD.next), '④ next 不给命令行(产品红线:不让用户去开终端)');
+    let wbD = null;
+    try {
+      wbD = spawnWorkbench(homeD, base);
+      // 实际端口事先不知道(远处的固定端口也可能被占):从 runtime.json 读。
+      let runtimeD = null;
+      for (let i = 0; i < 400 && !runtimeD && wbD.exitCode === null; i++) { runtimeD = readRuntime(homeD); if (!runtimeD) await sleep(100); }
+      ok(!!runtimeD && (runtimeD.port < base || runtimeD.port > base + 9) && await waitHealth(runtimeD.port),
+        `④ 十个端口全占时改用别处的端口 ${runtimeD && runtimeD.port} 并可服务`);
+      const statusD = runtimeD ? await getJson(runtimeD.port, '/api/status') : null;
+      const noticeD = statusD && statusD.json && statusD.json.startNotice;
+      ok(!!noticeD && !!noticeD.portFallback && noticeD.portFallback.requested === base && noticeD.portFallback.actual === runtimeD.port,
+        '④ startNotice.portFallback 如实上报 requested/actual');
+      ok(!fs.existsSync(path.join(homeD, 'last-start-error.json')), '④ 不算启动失败,不写 last-start-error.json');
+    } finally {
+      killTree(wbD);
+      await waitExit(wbD, 8000);
+    }
   }
   for (const s of holders) await closeServer(s);
 

@@ -113,6 +113,9 @@ async function main() {
     await fx.evaluate(reviewButton+'.click(); true');
     const preview = await fx.evaluate('Array.from('+panel+'.querySelectorAll(".cdiff-review-text"),p=>p.textContent)');
     assert.deepEqual(preview,[current,historical]);
+    // 外框不滚动:一行几千字的那一份也得折行,右边不许被切掉(要覆盖文件之前,人看的就是它)。
+    const cut = await fx.evaluate('Array.from('+panel+'.querySelectorAll(".cdiff-review-text"),p=>p.scrollWidth-p.clientWidth)');
+    assert.ok(cut.length === 2 && cut.every(px=>px <= 1),'both full texts fit their box, cut off '+cut.join(' / ')+' px');
     assert.equal(fs.readFileSync(item.main.path,'utf8'),current);
     await fx.evaluate(confirmButton+'.click(); true');
     assert.ok(await fx.waitForEval('!'+confirmButton));

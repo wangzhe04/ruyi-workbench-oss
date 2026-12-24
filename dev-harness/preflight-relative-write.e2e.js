@@ -8,6 +8,7 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib �
 //   (2) file_move 的 to 是相对路径(工作区内的子目录)→ 同样弹窗、批准后落在工作区。
 //   (3) file_write 相对路径跳出工作区(../outside-rel.txt)→ 仍在弹窗之前被拒(不弹窗),报出的 path 是
 //       「工作区 + 相对段」解析后的路径,文件没写出来。
+//   (4) 写进设置里列着的另一个工作区 → 写得到,但那一问带 alwaysAsk(「这条线程里不再问我」不算数);(1)(2) 不带。
 // 判定行:`PREFLIGHT RELATIVE WRITE E2E: ALL PASS`。
 (async () => {
 'use strict';
@@ -26,7 +27,8 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-preflight-rel-'));
 const SANDBOX = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-preflight-rel-ws-'));
 const WS = path.join(SANDBOX, 'workspace');
-fs.mkdirSync(WS, { recursive: true });
+const OTHER = path.join(SANDBOX, 'other');
+fs.mkdirSync(WS, { recursive: true }); fs.mkdirSync(OTHER, { recursive: true });
 const OUTSIDE = path.join(SANDBOX, 'outside-rel.txt');     // path.resolve(WS, '../outside-rel.txt')
 const PROCESS_CWD_LEAK = path.join(WB_DIR, 'rel-note.txt'); // 修前相对路径会落在服务进程 cwd(spawn 时 cwd = ruyi-workbench)
 
@@ -36,6 +38,7 @@ try {
     ['file_write', { path: 'rel-note.txt', content: 'relative ok' }],
     ['file_move', { from: 'rel-note.txt', to: 'moved/rel-moved.txt' }],
     ['file_write', { path: '../outside-rel.txt', content: 'should not land' }],
+    ['file_write', { path: path.join(OTHER, 'note.txt'), content: 'other ok' }],
   ];
   fake = await startFakeProvider({
     handler(req) {
@@ -46,7 +49,7 @@ try {
   });
   fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({
     configSchema: 10, permissionMode: 'default', permissionTimeoutMs: 20000, engineMode: 'interactive', toolLoadingMode: 'full',
-    defaultWorkspace: WS, recentWorkspaces: [WS], includeWorkbenchMcp: false, autoImportClaudeCodeMcp: false, killOnDisconnect: false,
+    defaultWorkspace: WS, recentWorkspaces: [WS], workspaces: [{ path: WS }, { path: OTHER }], includeWorkbenchMcp: false, autoImportClaudeCodeMcp: false, killOnDisconnect: false,
     providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: fake.url, apiKey: 'k', model: 'fake-model', models: [{ id: 'fake-model', label: 'Fake' }] }],
     activeProvider: 'fake',
   }, null, 2));
@@ -114,11 +117,14 @@ try {
     `B2 批准后落在 <工作区>/moved/rel-moved.txt,内容是 A 步写的那份(got ${JSON.stringify(s1.res).slice(0, 160)})`);
 
   const s2 = step(2);
-  const writePerms = permRequests.filter(p => (p.toolName || p.tool) === 'file_write').length;
+  const writePerms = permRequests.filter(p => (p.toolName || p.tool) === 'file_write' && !path.isAbsolute(p.input.path)).length;
   ok(writePerms === 1, `C1 跳出工作区的相对路径仍在弹窗之前被拒:file_write 的权限窗只有第一次那一个(got ${writePerms})`);
   ok(s2.res.ok === false && s2.res.code === 'not-allowed' && s2.res.path === OUTSIDE,
     `C2 报出的 path 是「工作区 + ../outside-rel.txt」解析后的路径(got ${JSON.stringify(s2.res).slice(0, 200)})`);
   ok(!fs.existsSync(OUTSIDE), 'C3 越界文件没有写出来');
+
+  ok(permRequests.map(p => p.alwaysAsk === true).join() === 'false,false,true' && fs.existsSync(path.join(OTHER, 'note.txt')),
+    `D1 只有写进另一个工作区的那一问带 alwaysAsk,批准后写得到(got ${JSON.stringify(permRequests.map(p => [p.toolName, p.alwaysAsk]))})`);
 } catch (e) {
   t.fail('fatal: ' + (e && e.stack || e));
 } finally {
