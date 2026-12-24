@@ -55,6 +55,7 @@
 import { apiRaw, apiErrorInfo } from './net.js';
 import { icon } from './icons.js';
 import { toast } from './util.js';
+import { draftsOf } from './composer-drafts.js';
 
 export const COMPOSER_VOICE_MIME = 'audio/webm;codecs=opus';   // 唯一录制格式（§1.5 实测）
 export const COMPOSER_VOICE_UPLOAD_TYPE = 'audio/webm';        // 转码失败时的回退 Content-Type
@@ -182,6 +183,25 @@ export function replaceStreamRegion(value, region, rendered, next) {
   if (!region || v.slice(region.start, region.end) !== String(rendered || '')) return null;
   const text = String(next || '');
   return { value: v.slice(0, region.start) + text + v.slice(region.end), region: { start: region.start, end: region.start + text.length } };
+}
+// 框里的字不是我们改的那些改动（人打字、删字、换线程时整段搬家）：之前写下的每一段跟着挪。改动整个在它后面 → 原地不动；整个在它
+// 前面 → 平移；一段自己被碰过 → start 记成 NaN，从此不再认它（谁也不会去换那一段）。
+export function followEdits(was, now, regions) {
+  if (was === now) return;
+  const delta = now.length - was.length;
+  for (const r of regions) {
+    if (now.slice(0, r.end) === was.slice(0, r.end)) continue;
+    if (r.start + delta >= 0 && now.slice(r.start + delta) === was.slice(r.start)) { r.start += delta; r.end += delta; }
+    else if (!r.text || now.slice(r.start, r.end) !== r.text) r.start = r.end = NaN;
+  }
+}
+// 正在说的这一句，前面一截（held）已经发出去了、或者被人改过了：只要它后面新说的。识别会改前面的字、补标点，所以按「个」数过去
+// （一个汉字、一个词各算一个），不比对字面。
+const VOICE_UNIT = /\p{Script=Han}|(?:(?!\p{Script=Han})[\p{L}\p{N}])(?:(?!\p{Script=Han})[\p{L}\p{N}\p{M}'’-])*/gu;
+export function streamRest(text, held) {
+  if (!held) return text;
+  const next = [...text.matchAll(VOICE_UNIT)][(held.match(VOICE_UNIT) || []).length];
+  return next ? text.slice(next.index) : '';
 }
 // 线性插值重采样到 16 kHz（语音识别的口味；每块独立算，块边界的那一点点不连续对识别无感）。
 export function resampleTo16k(input, rate) {
@@ -337,6 +357,8 @@ export function createComposerVoice({
   async function learnFromSend(event) {
     const box = input();
     if (!box || event.target !== box) return;
+    // 边说边发：屏上那半句已经随消息走了，之后只接它后面的字。
+    if (sx && sx.pend && place(sx.session) === box) { sx.held = sx.partial; sx.pend = null; }
     const sentences = ledger.splice(0, ledger.length)
       .map(x => ({ text: String(x.text || ''), first: String(x.first || x.text || '') }))
       .filter(x => x.text && x.text.length <= COMPOSER_VOICE_LEARN_SENTENCE_MAX_CHARS && x.first.length <= COMPOSER_VOICE_LEARN_SENTENCE_MAX_CHARS);
@@ -352,6 +374,37 @@ export function createComposerVoice({
     if (note) { try { notify(note, 'ok'); } catch { /* 无托盘宿主 */ } }
   }
   try { globalThis.document.addEventListener(COMPOSER_VOICE_SENT_EVENT, event => { void learnFromSend(event); }); } catch { /* 没有 document 的宿主 */ }
+
+  // 一次录音说给谁（session.thread），在开口时定下：线程 id；'' = 还没有线程，归接下来打开的那一条；undefined = 这个框不分线程（管家）。
+  // 字到的时候框里已经是别的线程，就写进它自己那份草稿，不碰框；那条线程被删了（null）就不写。
+  function place(session) {
+    const box = input(), drafts = box && draftsOf(box), id = session.thread;
+    if (id === null) return null;
+    if (!drafts || !id || drafts.holds(id)) return box;
+    return { get value() { return drafts.draftOf(id); }, set value(text) { drafts.write(id, text); }, dispatchEvent() {} };
+  }
+  // 字写进框之后的那一声。正在新建线程时，听写进来的字仍是说给原来那条的（composer-taken），不跟到新线程去。
+  function wrote(session, box) {
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+    if (session.thread && box === input()) globalThis.document.dispatchEvent(new CustomEvent('ruyi:composer-taken'));
+  }
+  // 人在别的框里打字时不抢光标：光标没停在任何地方、停在麦克风上，才放进输入框。
+  function takeFocus(box) {
+    const doc = globalThis.document, at = doc && doc.activeElement;
+    if (box !== input() || (at && at !== doc.body && at !== button)) return;
+    try { box.focus(); } catch { /* 不可聚焦 */ }
+  }
+  // 换了线程（composer-drafts 先换好框里的字，它的监听登记在前）：正录着的停下，说过的照样转完、归原来那条。
+  function threadShown() {
+    const drafts = current && draftsOf(input());
+    if (!drafts) return;
+    if (!current.thread) { if (current.thread === '') current.thread = drafts.speaksFor(); return; }
+    if (!drafts.holds(current.thread)) stop();
+  }
+  function threadGone(event) {
+    if (current && current.thread && event.detail && event.detail.id === current.thread) current.thread = draftsOf(input())?.speaksFor() === '' ? '' : null;
+  }
+  try { globalThis.document.addEventListener('ruyi:thread-shown', threadShown); globalThis.document.addEventListener('ruyi:thread-gone', threadGone); } catch { /* 同上 */ }
 
   function announce(text) {
     if (live) live.textContent = text;
@@ -621,10 +674,13 @@ export function createComposerVoice({
         return;
       }
     }
+    session.thread = draftsOf(input())?.speaksFor();
     current = session;
     startedAt = now();
     phase = 'recording';
     ticker = setInterval(tick, COMPOSER_VOICE_TICK_MS);
+    // 流式路不经录音器，麦克风断了（拔掉、耳机关机）没人知道：照实说一句，已经认出来的字留下。
+    if (sx) for (const track of media.getAudioTracks?.() || []) track.addEventListener?.('ended', () => { if (session !== current || phase !== 'recording') return; notify(t('composer.voice.error.noDevice'), 'err'); stop(); });
     if (!sx) {
       vad = startVad(media);   // 宿主没有 AudioContext 就没有停顿侦听：整段录完再转，和从前一样
       if (vad) vadTimer = setInterval(vadTick, COMPOSER_VOICE_VAD_TICK_MS);
@@ -661,6 +717,7 @@ export function createComposerVoice({
       id: String(body.id), session, context, source, processor, rate: Number(context.sampleRate) || 48000,
       acc: [], accLen: 0, all: [], allLen: 0, queue: Promise.resolve(), timer: 0, closed: false, dead: false,
       sentences: [], pend: null, corrections: 0, focused: false,
+      seen: '', at: null, partial: '', held: '', caret: [],   // seen = 上次写完时框里的字；at = 下一句接在哪；held 见 streamRest
     };
     processor.onaudioprocess = event => {
       if (s.closed) return;
@@ -712,12 +769,27 @@ export function createComposerVoice({
   // 落字模型：每一句各占输入框里的一段 [start,end)（sentences[i]），临时文字自己一段（pend）。改哪一段先核那一段是不是
   // 还逐字等于自己写的；不是就不碰它（用户改过了），别的段照旧 —— 「静默替换只动没碰过的字」就是这个判据
   // （纯函数 replaceStreamRegion）。段与段之间的空格只在拉丁字母／数字两侧加，归前一段之外（换文本时不动它）。
-  function streamIntact(box, region) { return Boolean(region) && String(box.value || '').slice(region.start, region.end) === region.text; }
+  // 每次改框里的字都经这里：先认清人在这之间改了什么，写完把光标放回去 —— 它还停在上次写到的地方才跟着走，
+  // 人挪开了（改前面的字、选中一段、在后面接着打）就留在他那里。一个字没变，就什么都不惊动。
+  function streamEdit(s, box, work) {
+    const before = String(box.value || '');
+    followEdits(s.seen, before, [...s.sentences, s.pend, s.at].filter(Boolean));
+    if (s.at && !(s.at.start >= 0)) s.at = null;
+    if (s.pend && !(s.pend.start >= 0)) { s.held = s.partial; s.pend = null; }   // 临时段被人碰过：那半句归他了
+    const from = box.selectionStart ?? before.length, to = box.selectionEnd ?? from;
+    const follows = !s.at || (from === to && from === s.at.start);
+    s.caret = [{ start: from, end: from }, { start: to, end: to }];
+    work();
+    s.seen = String(box.value || '');
+    if (s.seen === before) return;
+    const [a, b] = follows && s.at ? [s.at, s.at] : s.caret;
+    try { box.setSelectionRange(a.start, b.start); } catch { /* 不支持选区 */ }
+    wrote(s.session, box);
+  }
   // 从 from 起的所有段整体挪 delta（except 自己不挪）。
   function streamShift(s, from, delta, except) {
     if (!delta) return;
-    for (const it of s.sentences) { if (it !== except && it.start >= from) { it.start += delta; it.end += delta; } }
-    if (s.pend && s.pend !== except && s.pend.start >= from) { s.pend.start += delta; s.pend.end += delta; }
+    for (const it of [...s.sentences, s.pend, s.at, ...s.caret]) { if (it && it !== except && it.start >= from) { it.start += delta; it.end += delta; } }
   }
   function streamInsertAt(s, box, at, text) {
     const value = String(box.value || '');
@@ -725,6 +797,7 @@ export function createComposerVoice({
     box.value = value.slice(0, at) + glue + text + value.slice(at);
     const region = { text, start: at + glue.length, end: at + glue.length + text.length };
     streamShift(s, at, glue.length + text.length, region);
+    if (!s.at) s.at = { start: region.end, end: region.end };
     return region;
   }
   function streamReplace(s, box, region, text) {
@@ -733,23 +806,12 @@ export function createComposerVoice({
     const oldEnd = region.end;
     box.value = r.value;
     region.text = text; region.end = region.start + text.length;
+    for (const c of s.caret) if (c.start > region.end && c.start < oldEnd) c.start = region.end;
     streamShift(s, oldEnd, text.length - (oldEnd - region.start), region);
     return true;
   }
-  // 新文字落在哪：临时段还在就换它；否则接在最后一句之后（那一句没被碰过）；再否则用户现在的光标。
-  function streamAnchor(s, box) {
-    const last = s.sentences.length ? s.sentences[s.sentences.length - 1] : null;
-    if (last && streamIntact(box, last)) return last.end;
-    const value = String(box.value || '');
-    return box.selectionStart ?? value.length;
-  }
-  function streamCaret(s, box) {
-    if (!s.focused) { try { box.focus(); } catch { /* 不可聚焦 */ } s.focused = true; }
-    // 光标跟到刚写的那段末尾；只在用户没把焦点挪去别处时才动（每 250 ms 抢一次焦点会打断他在别处打字）。
-    if (!globalThis.document || globalThis.document.activeElement !== box) return;
-    const tail = s.pend || (s.sentences.length ? s.sentences[s.sentences.length - 1] : null);
-    if (tail) { try { box.setSelectionRange(tail.end, tail.end); } catch { /* 不支持选区 */ } }
-  }
+  // 新文字落在哪：接在上次写到的地方（那一句被人改过，也接在它后面，不插进他正改的字里）；认不出了才用现在的光标。
+  function streamAnchor(s, box) { return s.at ? s.at.start : (box.selectionStart ?? String(box.value || '').length); }
   function streamApply(s, body) {
     if (s.dead || s.session.discard) return;   // 取消之后到的任何回包(含收尾句 finish 的)一律不落字、不 remember
     const fresh = [];
@@ -758,27 +820,31 @@ export function createComposerVoice({
       if (!text) continue;
       fresh.push({ text, first: text, startMs: Math.max(0, Number(f.startMs) || 0), endMs: Math.max(0, Number(f.endMs) || 0), start: 0, end: 0 });
     }
-    const box = input();
-    if (!box) { for (const f of fresh) { s.sentences.push(f); s.session.inserted += 1; } return; }
-    for (const f of fresh) {
-      // 定稿：临时段还在就把它换成定稿（那正是这一句的临时文字）；不在就当新一段接上。
-      if (s.pend && streamReplace(s, box, s.pend, f.text)) { f.start = s.pend.start; f.end = s.pend.end; }
-      else { const r = streamInsertAt(s, box, streamAnchor(s, box), f.text); f.start = r.start; f.end = r.end; }
-      s.pend = null;
-      s.sentences.push(f);
-      remember(f);
-      s.session.inserted += 1;
-    }
-    const partial = String(body.partial || '').trim();
-    if (partial) {
-      if (s.pend) { if (!streamReplace(s, box, s.pend, partial)) s.pend = null; }   // 临时段被用户碰过 → 不再显示临时文字，到下一句定稿再接
-      else s.pend = streamInsertAt(s, box, streamAnchor(s, box), partial);
-    } else if (s.pend) {
-      streamReplace(s, box, s.pend, '');   // 组件把这一段清了（静音收口、没有字）：临时文字撤掉
-      s.pend = null;
-    }
-    streamCaret(s, box);
-    box.dispatchEvent(new Event('input', { bubbles: true }));
+    s.session.inserted += fresh.length;
+    const box = place(s.session);
+    if (!box) return;
+    if (!s.focused) { s.focused = true; takeFocus(box); }
+    streamEdit(s, box, () => {
+      for (const f of fresh) {
+        // 前半句已经发走或归了人（held）：只接后面的字；那段声音是整句的，不再送第二遍。
+        if (s.held) { f.text = f.first = streamRest(f.text, s.held); f.startMs = f.endMs; s.held = ''; }
+        // 定稿：临时段还在就把它换成定稿（那正是这一句的临时文字）；不在就当新一段接上。
+        const r = s.pend || (f.text ? streamInsertAt(s, box, streamAnchor(s, box), f.text) : null);
+        if (s.pend) streamReplace(s, box, r, f.text);
+        s.pend = null;
+        if (!f.text) continue;
+        f.start = r.start; f.end = r.end;
+        s.sentences.push(f);
+        if (box === input()) remember(f);
+      }
+      const full = String(body.partial || '').trim();
+      if (!full) s.held = '';
+      const partial = streamRest(full, s.held);
+      s.partial = full;
+      if (s.pend) streamReplace(s, box, s.pend, partial);   // 空的 = 组件把这一段清了（静音收口、没有字）：临时文字撤掉
+      else if (partial) s.pend = streamInsertAt(s, box, streamAnchor(s, box), partial);
+      if (!partial) s.pend = null;
+    });
     for (const f of fresh) void streamCorrect(s, f);
   }
   // 第二遍（131b 起经 /api/audio/correct，服务端按 asrFixMode 决定重听／大模型改字／合成）：这一句的第一遍文字（＋音频，要重听时才带）
@@ -795,7 +861,7 @@ export function createComposerVoice({
     }
     // 133a：这句前面已经落在输入框里的字当上下文一起送去（同音字、术语、指代靠它判；评测里纯文字改错的错误数减半）。
     // 取的是发请求这一刻输入框里这一段之前的全部文字（含用户自己打的），服务端只用尾巴。
-    const boxNow = input();
+    const boxNow = place(s.session);
     const context = boxNow ? String(boxNow.value || '').slice(0, Math.max(0, item.start)).slice(-COMPOSER_VOICE_CONTEXT_CHARS) : '';
     let text = '';
     try {
@@ -805,11 +871,8 @@ export function createComposerVoice({
       text = String((body && body.text) || '').trim();
     } catch { return; }
     if (!text || text === item.text || s.session.discard) return;
-    const box = input();
-    if (!box || !streamReplace(s, box, item, text)) return;   // 那一句被用户碰过 → 一个字不动
-    s.corrections += 1;
-    streamCaret(s, box);
-    box.dispatchEvent(new Event('input', { bubbles: true }));
+    const box = place(s.session);
+    if (box) streamEdit(s, box, () => { if (streamReplace(s, box, item, text)) s.corrections += 1; });   // 那一句被用户碰过 → 一个字不动
   }
   // 停：closed 之后 onaudioprocess 不再攒；把最后一块送出去、finish 收尾句、再交给 finishSession 收工。
   function streamTeardown(s, discard) {
@@ -846,11 +909,8 @@ export function createComposerVoice({
     streamTeardown(s, true);
     s.session.discard = true;
     endCapture();
-    const box = input();
-    if (box && s.pend) {   // 撤掉临时文字（没被碰过才撤）；定稿的字留着
-      if (streamReplace(s, box, s.pend, '')) box.dispatchEvent(new Event('input', { bubbles: true }));
-      s.pend = null;
-    }
+    const box = place(s.session);
+    if (box) streamEdit(s, box, () => { if (s.pend) streamReplace(s, box, s.pend, ''); s.pend = null; });   // 撤掉临时文字（没被碰过才撤）；定稿的字留着
     if (sx === s) sx = null;
   }
 
@@ -863,7 +923,9 @@ export function createComposerVoice({
     }
     if (phase !== 'recording') return;
     if (now() - startedAt >= COMPOSER_VOICE_MAX_MS) {
-      announce(t('composer.voice.limitReached', { minutes: Math.round(COMPOSER_VOICE_MAX_MS / 60000) }));
+      const note = t('composer.voice.limitReached', { minutes: Math.round(COMPOSER_VOICE_MAX_MS / 60000) });
+      announce(note);
+      try { notify(note, ''); } catch { /* 无托盘宿主 */ }   // 低头念稿的人看不见按钮变了：说出来，后面的话没有录
       stop();
       return;
     }
@@ -974,11 +1036,11 @@ export function createComposerVoice({
       return;
     }
     if (session.discard || !text) return;   // 这一段没听出字（咳嗽、环境声）不算失败；整次一个字都没有才算（finishSession）
-    const box = input();
+    session.inserted += 1;
+    const box = place(session);
     if (!box) return;
     insertSegment(session, box, text);
-    remember({ text, first: text });
-    session.inserted += 1;
+    if (box === input()) remember({ text, first: text });
   }
 
   // 转写这条路不通（接口类型不对、密钥被拒、服务商挂了）就别让人对着麦克风白说：当场停录、说清原因。
@@ -1017,16 +1079,16 @@ export function createComposerVoice({
   // 用户现在的光标。两段之间要不要空格只看交界两侧是不是都是拉丁字母／数字（中文之间不加）。
   function insertSegment(session, box, text) {
     const value = String(box.value || '');
-    const follow = session.anchor && session.anchor.box === box && session.anchor.value === value;
+    const follow = session.anchor && session.anchor.value === value;
     const start = follow ? session.anchor.position : (box.selectionStart ?? value.length);
     const end = follow ? session.anchor.position : (box.selectionEnd ?? value.length);
     const glue = follow && /[A-Za-z0-9]$/.test(value.slice(0, start)) && /^[A-Za-z0-9]/.test(text) ? ' ' : '';
     box.value = value.slice(0, start) + glue + text + value.slice(end);
     const position = start + glue.length + text.length;
     try { box.setSelectionRange(position, position); } catch { /* 不支持选区的宿主 */ }
-    box.focus();
-    box.dispatchEvent(new Event('input', { bubbles: true }));
-    session.anchor = { box, position, value: String(box.value || '') };
+    takeFocus(box);
+    wrote(session, box);
+    session.anchor = { position, value: String(box.value || '') };
   }
 
   function onClick() {

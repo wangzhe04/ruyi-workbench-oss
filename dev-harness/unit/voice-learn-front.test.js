@@ -120,3 +120,95 @@ test('[F5] 提示文案', async () => {
   const zh = JSON.parse(fs.readFileSync(path.join(repo, 'ruyi-workbench', 'app', 'public', 'locales', 'zh-CN.json'), 'utf8'));
   for (const key of ['composer.voice.learned', 'composer.voice.learnedTerm']) assert.match(zh[key], /\{\{more\}\}/, key + ' 留着 {{more}} 的位置');
 });
+
+// ── 听写落在哪条线程、哪个位置（真的 composer-voice + composer-drafts，lib/voice-page-fixture.js） ──────────────────
+const { voicePage, LIVE, PAUSED } = require('../lib/voice-page-fixture.js');
+const P = partial => ({ partial }), F = text => ({ finals: [{ text, startMs: 0, endMs: 1000 }] });
+const place = (name, options, run) => test(name, async () => { const page = await voicePage(options); try { await run(page); } finally { page.close(); } });
+const gate = () => { let open; const promise = new Promise(resolve => { open = resolve; }); return { promise, open }; };
+
+{
+  const wait = gate();
+  place('[G1] 转写还没回来就换了线程：字进原来那条的草稿，不进眼前这条', { config: PAUSED, transcript: '这段话是说给甲的', transcribed: wait.promise }, async p => {
+    p.show('A'); p.box.type('甲：'); await p.click(); await p.click();
+    p.show('B'); p.box.type('乙的草稿'); wait.open();
+    assert.ok(await p.until(() => p.voice.phase() === 'idle'));
+    assert.equal(p.box.value, '乙的草稿');
+    assert.equal(p.drafts.draftOf('A'), '甲：这段话是说给甲的');
+    p.show('A'); assert.equal(p.box.value, '甲：这段话是说给甲的');
+  });
+}
+place('[G2] 边说边换线程：停录，说过的都归原来那条，半句不留在眼前这条', { script: [P('把合同'), P('把合同发给')], finish: [{ text: '把合同发给客户', startMs: 0, endMs: 1000 }] }, async p => {
+  p.show('A'); await p.click(); await p.hear(); assert.equal(p.box.value, '把合同');
+  p.show('B');
+  assert.ok(await p.until(() => p.voice.phase() === 'idle'), '换走就停录');
+  assert.equal(p.box.value, ''); assert.equal(p.drafts.draftOf('B'), '');
+  assert.equal(p.drafts.draftOf('A'), '把合同发给客户');
+  assert.deepEqual(p.toasts, []);
+});
+place('[G3] 开线程之前说的话跟着第一条线程进去；按下「新建」之后落下的字仍归原来那条', { script: [P('第一句'), P('第一句话'), P('第一句话说完')], finish: [] }, async p => {
+  await p.click(); await p.hear(); p.show('NEW', true); await p.hear();
+  assert.equal(p.box.value, '第一句话'); assert.equal(p.voice.phase(), 'recording');
+  p.tell('ruyi:thread-creating'); await p.hear();
+  p.show('NEXT', true);
+  assert.equal(p.box.value, ''); assert.equal(p.drafts.draftOf('NEW'), '第一句话说完');
+});
+{
+  const wait = gate();
+  place('[G4] 线程在转写途中被删：它的字不落进别的线程', { config: PAUSED, transcript: '给甲的', transcribed: wait.promise }, async p => {
+    p.show('A'); await p.click(); await p.click(); p.show('B'); p.tell('ruyi:thread-gone', { id: 'A' }); wait.open();
+    assert.ok(await p.until(() => p.voice.phase() === 'idle'));
+    assert.equal(p.box.value, ''); assert.equal(p.drafts.draftOf('A'), ''); assert.deepEqual(p.toasts, []);
+  });
+}
+place('[G5] 没关麦克风就发送：刚发出去的那句不再回到框里，之后说的照常进来', { script: [P('明天下午三点'), P('明天下午三点开会'), P('明天下午3点开会，然后'), F('明天下午3点开会，然后呢。'), P('下一句')] }, async p => {
+  p.show('A'); await p.click(); await p.hear(); await p.hear();
+  p.sent('明天下午三点开会'); assert.equal(p.box.value, '');
+  await p.hear(); assert.equal(p.box.value, '然后', '只有发送之后才说的');
+  await p.hear(); assert.equal(p.box.value, '然后呢。');
+  await p.hear(); assert.equal(p.box.value, '然后呢。下一句');
+});
+place('[G6] 发送之后没再说话：定稿不把整句放回来，也不报「没听出字」', { script: [P('明天开会'), F('明天开会。')] }, async p => {
+  p.show('A'); await p.click(); await p.hear(); p.sent('明天开会'); await p.hear();
+  assert.equal(p.box.value, ''); await p.click();
+  assert.ok(await p.until(() => p.voice.phase() === 'idle')); assert.deepEqual(p.toasts, []);
+});
+place('[G7] 说着话去改前面的字：字打在光标那里，新的话仍接在最后', { script: [F('第一句话。'), F('第二句话。'), {}, {}, F('第三句。')] }, async p => {
+  p.show('A'); await p.click(); await p.hear(); await p.hear(); assert.equal(p.box.selectionStart, 10, '没动过光标就跟着走');
+  p.box.focus(); p.box.setSelectionRange(1, 1);
+  p.box.type('A'); await p.hear(); p.box.type('B'); await p.hear(); p.box.type('C');
+  assert.equal(p.box.value, '第ABC一句话。第二句话。');
+  p.box.setSelectionRange(0, 4); await p.hear();
+  assert.equal(p.box.value, '第ABC一句话。第二句话。第三句。');
+  assert.deepEqual([p.box.selectionStart, p.box.selectionEnd], [0, 4], '选中的一段还选着');
+});
+{
+  const wait = gate();
+  place('[G8] 停录之后接着打字，晚到的改错不把光标拽走', { config: { ...LIVE, asrFixMode: 'llm', asrFixProviderId: 'x' }, script: [F('明天开汇')], correct: text => text.replace('汇', '会议'), corrected: wait.promise }, async p => {
+    p.show('A'); await p.click(); await p.hear(); await p.click(); assert.ok(await p.until(() => p.voice.phase() === 'idle'));
+    p.box.focus(); p.box.type('ABC'); wait.open(); assert.ok(await p.until(() => p.box.value.includes('会议')));
+    p.box.type('DEF'); assert.equal(p.box.value, '明天开会议ABCDEF');
+  });
+}
+place('[G9] 改了正在说的那半句：不再写第二遍，后面的话接在它后面', { script: [F('先说一句。'), P('请把报表发给李鸣'), P('请把报表发给李明然后'), F('请把报表发给李明然后抄送我')] }, async p => {
+  p.show('A'); await p.click(); await p.hear(); await p.hear();
+  p.box.focus(); p.box.setSelectionRange(p.box.value.length - 1, p.box.value.length); p.box.type('铭');
+  await p.hear(); assert.equal(p.box.value, '先说一句。请把报表发给李铭然后');
+  await p.hear(); assert.equal(p.box.value, '先说一句。请把报表发给李铭然后抄送我');
+});
+place('[G10] 在正说的那半句前面打字：那半句没被碰过，照常往下变', { script: [P('今天下午'), P('今天下午开会'), F('今天下午开会')] }, async p => {
+  p.show('A'); await p.click(); await p.hear(); p.box.setSelectionRange(0, 0); p.box.type('X'); await p.hear(); await p.hear();
+  assert.equal(p.box.value, 'X今天下午开会'); assert.equal(p.box.selectionStart, 1);
+});
+place('[G11] 转写回来时人在别的框里打字：字进输入框，光标留在他那里', { config: PAUSED, transcript: '一句话' }, async p => {
+  p.show('A'); await p.click(); const other = new p.Node('input'); p.mic.click(); other.focus();
+  assert.ok(await p.until(() => p.voice.phase() === 'idle')); assert.equal(p.box.value, '一句话'); assert.equal(p.doc.activeElement, other);
+  await p.click(); await p.click(); assert.ok(await p.until(() => p.voice.phase() === 'idle')); assert.equal(p.doc.activeElement, p.box, '焦点在麦克风上时照旧回到输入框');
+});
+place('[G12] 录满三分钟自动结束、麦克风断开：都说出来，认出来的字留下', { script: [P('念到一半')], finish: [{ text: '念到一半了', startMs: 0, endMs: 900 }] }, async p => {
+  p.show('A'); await p.click(); await p.hear(); p.later(3 * 60 * 1000);
+  assert.ok(await p.until(() => p.voice.phase() === 'idle')); assert.deepEqual(p.toasts, ['composer.voice.limitReached']); assert.equal(p.box.value, '念到一半了');
+  p.sent('念到一半了'); await p.click(); assert.equal(p.voice.phase(), 'recording');
+  p.track.dispatchEvent(new Event('ended'));
+  assert.ok(await p.until(() => p.voice.phase() === 'idle')); assert.deepEqual(p.toasts.slice(1), ['composer.voice.error.noDevice']); assert.equal(p.box.value, '念到一半了');
+});

@@ -21,7 +21,7 @@
     "public/js/onboarding-wizard.js#createOnboardingWizardDomain": 822,
     "src/08-agent-runs.js#runSubAgentCoreBody": 784,
     "src/04kb-motion-module.js#RuyiMotionModule": 749,
-    "public/js/composer-voice.js#createComposerVoice": 724,
+    "public/js/composer-voice.js#createComposerVoice": 756,
     "src/13au-work-data-runtime-host.js#create": 723,
     "src/05-claude-engine.js#runClaudeTurn": 719,
     "src/01-config.js#normalizeConfig": 714,

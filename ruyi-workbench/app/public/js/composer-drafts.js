@@ -17,6 +17,10 @@ const KEY = 'wcw.drafts';
 const MAX_THREADS = 40;
 const MAX_CHARS = 100000;
 
+// 听写用（composer-voice.js）：话说给哪条线程，在开口那一刻就定了，字到的时候人可能已经去了别处。不分线程的框（管家）没有这一份。
+const byBox = new WeakMap();
+export const draftsOf = box => byBox.get(box) || null;
+
 export function createComposerDrafts({
   input,
   currentId = () => '',
@@ -200,5 +204,9 @@ export function createComposerDrafts({
   // 这一份是什么时候动笔的；没有草稿就是此刻。
   const begun = id => (started.has(id) ? started.get(id) : draftOf(id).trim() ? 0 : Date.now());
 
-  return Object.freeze({ show, write, sending, fly, landed, loose, seen, gone, back, draftOf, begun, forNew: () => forNew(owner), onChange: tell => { watchers.add(tell); } });
+  // 此刻起说的话归谁（'' = 归接下来打开的那一条）；框里此刻是不是这条线程自己的草稿。
+  const speaksFor = () => (creating ? '' : owner), holds = id => id === owner && !forNew(id);
+  const own = Object.freeze({ show, write, sending, fly, landed, loose, seen, gone, back, draftOf, begun, speaksFor, holds, forNew: () => forNew(owner), onChange: tell => { watchers.add(tell); } });
+  byBox.set(input, own);
+  return own;
 }
