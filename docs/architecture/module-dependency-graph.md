@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 194 | 5822 | 5593 | 1239 | 74 | 0 | 1 |
+| 194 | 5825 | 5598 | 1241 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -167,7 +167,7 @@
 | 149 | `13r-event-stream.js` | transport | 25 | 23 | 8 |
 | 150 | `13s-scheduler.js` | transport | 81 | 56 | 11 |
 | 151 | `13t-steward-schedule.js` | transport | 31 | 61 | 14 |
-| 152 | `13u-migration-center.js` | transport | 137 | 50 | 14 |
+| 152 | `13u-migration-center.js` | transport | 140 | 55 | 16 |
 | 153 | `13v-external-channel-protocols.js` | transport | 1 | 1 | 1 |
 | 154 | `13x-external-channel-delivery.js` | transport | 1 | 0 | 0 |
 | 155 | `13y-external-bot-credentials.js` | transport | 1 | 8 | 4 |
@@ -1362,8 +1362,10 @@
 | `13u-migration-center.js` | `01r-work-data-chunks.js` | backward | `WorkDataChunks` |
 | `13u-migration-center.js` | `01t-work-data-recovery.js` | backward | `WorkDataRecovery` |
 | `13u-migration-center.js` | `01x-work-data-migration-codecs.js` | backward | `WorkDataMigrationCodecs` |
+| `13u-migration-center.js` | `02-session-store.js` | backward | `listSessions` |
+| `13u-migration-center.js` | `03-bridge-guard.js` | backward | `PROGRAM_FOLDERS`, `PrivacyRecipientHooks` |
 | `13u-migration-center.js` | `04-desktop-shell.js` | backward | `DesktopShell` |
-| `13u-migration-center.js` | `04-permission-runtime.js` | backward | `_parseTomlMcpServers`, `_tomlKeyPath`, `logEvent`, `parseMcpConfigFile`, `safeUrlForDisplay` |
+| `13u-migration-center.js` | `04-permission-runtime.js` | backward | `_parseTomlMcpServers`, `_tomlKeyPath`, `componentWorkRoot`, `logEvent`, `parseMcpConfigFile`, `safeUrlForDisplay`, `toolboxComponentsDir` |
 | `13u-migration-center.js` | `05-claude-engine.js` | backward | `sanitizeExternalMcpServer` |
 | `13u-migration-center.js` | `06d-memory-domain.js` | backward | `syncAgentInstructionImports` |
 | `13u-migration-center.js` | `12-tool-dispatch.js` | backward | `SKILL_IMPORT_RECORD`, `SKILL_IMPORT_SOURCES`, `claudePluginSkillDirs`, `readSkillDir`, `readSkillImportRecord`, `writeSkillImportRecord` |

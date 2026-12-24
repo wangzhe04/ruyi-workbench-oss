@@ -111356,7 +111356,8 @@ async function handleMigrationApiRoutes(req, res, pathname) {
     const status = Number.isInteger(r.status) ? r.status : (r.ok === false ? 400 : 200);
     delete r.status;
     // 失败一律给稳定码 migration.<原因>(与 apiFailure 同形 {code, params, message}),前端按码分支不按句子。
-    if (r.ok === false && typeof r.error === 'string') r.error = { code: 'migration.' + r.error.replace(/-/g, '_'), params: {}, message: r.error };
+    if (r.ok === false && typeof r.error === 'string') r.error = { code: 'migration.' + r.error.replace(/-/g, '_'), params: r.params || {}, message: r.error };
+    delete r.params;
     send(res, json(r, status));
     return true;
   };
@@ -136412,6 +136413,35 @@ async function migrationSendToRecycleBin(root) {
   if (fs.existsSync(root)) return { error: 'recycle-failed', detail: String((r && (r.stderr || r.stdout)) || '').trim().slice(0, 400) };
   return { via: 'recycle-bin' };
 }
+// The files a package has at its top (tools/package-offline.ps1 of all versions, Manage-Overlay.ps1), and what Windows itself puts anywhere.
+// Its folders are PROGRAM_FOLDERS (03).
+const MIGRATION_PACKAGE_FILES = Object.freeze(['ruyi.exe', 'winclaudeworkbench.exe', 'ruyidesktop.exe', 'ruyitower.exe', 'ruyitower-private.cmd', 'webview2loader.dll',
+  'start-workbench.cmd', 'motion-studio.cmd', 'convert-encrypted-data.cmd', 'package.json', 'readme-start-here.txt', 'license', 'third-party-notices.md', 'security.md', 'support.md',
+  'local-media-qualification.txt', 'update-manifest.json', '.overlay-applied.json', '.overlay-audit.jsonl', 'desktop.ini', 'thumbs.db']);
+// The recycle bin takes the whole folder. What in it is the person's? A folder in use is named first, then what no package has at its top.
+async function migrationForeignInPackage(root, config) {
+  const real = p => /^[\\/]{2}/.test(p) ? p : fsp.realpath(p).catch(() => p);   // never ask another computer
+  const rootKeys = [samePathKey(root), samePathKey(await real(root))], seen = new Set();
+  const used = [...(config.workspaces || []), ...(config.stewardManagedWorkspaces || []), ...(await listSessions()).map(s => s.cwd)].map(row => typeof row === 'string' ? row : row?.path);
+  for (const p of [config.defaultWorkspace, config.stewardWorkspaceRoot, ...(config.recentWorkspaces || []), ...(config.additionalDirectories || []), ...used,
+    paths.data, componentWorkRoot(), path.dirname(toolboxComponentsDir())]) {
+    if (typeof p !== 'string' || !path.isAbsolute(p.trim()) || seen.has(samePathKey(p.trim()))) continue;
+    const folder = path.resolve(p.trim()); seen.add(samePathKey(folder));
+    const keys = [samePathKey(folder), samePathKey(await real(folder))];
+    if (keys.some(key => rootKeys.some(at => migrationPathInside(key, at))) && fs.existsSync(folder)) return { ok: false, error: 'contains-workspace', status: 409, params: { folder } };
+  }
+  const known = [...PROGRAM_FOLDERS, ...MIGRATION_PACKAGE_FILES], names = (await fsp.readdir(root)).filter(name => !known.includes(name.toLowerCase()));
+  if (!names.length) return null;
+  return { ok: false, error: 'unknown-entries', status: 409, params: { names: names.slice(0, 5).join(', ') + (names.length > 5 ? ' … +' + (names.length - 5) : '') } };
+}
+// Windows has a recycle bin only for fixed drives. Anywhere else the same call deletes for good and reports success.
+async function migrationHasRecycleBin(root) {
+  if (process.platform !== 'win32') return true;   // refused later, by its own reason
+  const at = path.parse(await fsp.realpath(root)).root;
+  if (!/^[A-Z]:\\$/i.test(at)) return false;
+  const ask = () => PrivacyRecipientHooks.queryDrives([at]);
+  return (await ask().catch(ask)).get(at) === 'Fixed';
+}
 async function migrationRecycle(body) {
   return migrationSerial(async () => {
     const root = String((body && body.root) || '').trim();
@@ -136432,6 +136462,9 @@ async function migrationRecycle(body) {
       return { ok: false, error: 'referenced', status: 409,
         refs: refs.filter(r => pkg.refIds.includes(r.id)).map(r => ({ id: r.id, file: r.displayFile, entry: r.entryLabel, action: r.action })) };
     }
+    const foreign = await migrationForeignInPackage(pkg.root, config);
+    if (foreign) return foreign;
+    if (!await migrationHasRecycleBin(pkg.root).catch(() => null)) return { ok: false, error: 'no-recycle-bin', status: 409 };
     const done = await migrationSendToRecycleBin(pkg.root);
     if (done.error) return { ok: false, error: done.error, detail: done.detail || '', status: 500 };
     migrationSizeCache.delete(key);

@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 194,
-    "providedSymbols": 5822,
-    "requiredSymbols": 5593,
-    "edges": 1239,
+    "providedSymbols": 5825,
+    "requiredSymbols": 5598,
+    "edges": 1241,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -36409,6 +36409,7 @@
         "MIGRATION_CENSUS_BUDGET",
         "MIGRATION_CENSUS_LIMITS",
         "MIGRATION_LOG_SCHEMA",
+        "MIGRATION_PACKAGE_FILES",
         "MIGRATION_SIZE_BUDGET_MS",
         "MIGRATION_SIZE_FILE_CAP",
         "MIGRATION_SIZE_TTL_MS",
@@ -36480,9 +36481,11 @@
         "migrationFileHash",
         "migrationFileHashCache",
         "migrationFinishPlainHistory",
+        "migrationForeignInPackage",
         "migrationForgetPackage",
         "migrationGetAt",
         "migrationGetField",
+        "migrationHasRecycleBin",
         "migrationHash",
         "migrationImportMcp",
         "migrationLastLogTime",
@@ -36794,6 +36797,27 @@
           ]
         },
         {
+          "provider": "02-session-store.js",
+          "symbol": "listSessions",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "PrivacyRecipientHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "PROGRAM_FOLDERS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "04-desktop-shell.js",
           "symbol": "DesktopShell",
           "kinds": [
@@ -36816,6 +36840,13 @@
         },
         {
           "provider": "04-permission-runtime.js",
+          "symbol": "componentWorkRoot",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
           "symbol": "logEvent",
           "kinds": [
             "call"
@@ -36831,6 +36862,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "safeUrlForDisplay",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "toolboxComponentsDir",
           "kinds": [
             "call"
           ]
@@ -59818,6 +59856,23 @@
     },
     {
       "from": "13u-migration-center.js",
+      "to": "02-session-store.js",
+      "symbols": [
+        "listSessions"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13u-migration-center.js",
+      "to": "03-bridge-guard.js",
+      "symbols": [
+        "PROGRAM_FOLDERS",
+        "PrivacyRecipientHooks"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13u-migration-center.js",
       "to": "04-desktop-shell.js",
       "symbols": [
         "DesktopShell"
@@ -59830,9 +59885,11 @@
       "symbols": [
         "_parseTomlMcpServers",
         "_tomlKeyPath",
+        "componentWorkRoot",
         "logEvent",
         "parseMcpConfigFile",
-        "safeUrlForDisplay"
+        "safeUrlForDisplay",
+        "toolboxComponentsDir"
       ],
       "direction": "backward"
     },
