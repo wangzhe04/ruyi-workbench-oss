@@ -23,6 +23,9 @@ ok(/BalloonTipClicked/.test(source) && /ActivateShellWindow\(\)/.test(source),
   'clicking a native notification restores and focuses the desktop window');
 ok(/new NewWinHandler\(this\)/.test(source) && /owner\.OpenExternalUri\(uri\)/.test(source),
   'new-window links are delegated to the owning desktop shell');
+// 3.2.1:把整个页面换成别的地址也一样交出去(真窗口真点一次:unit/desktop-stays-home.test.js)。
+ok(/navHandler = new NavHandler\(this\);\s*\n\s*core\.add_NavigationStarting\(navHandler, out token\);/.test(source) && /owner\.StaysInWindow\(uri\)\) return 0;\s*\n\s*args\.put_Cancel\(1\);/.test(source),
+  'addresses that would replace the page are stopped unless they are the workbench itself');
 ok(/new ProcessStartInfo\(uri\)/.test(source) && /UseShellExecute\s*=\s*true/.test(source),
   'external links use the Windows default URI handler');
 ok(/UriSchemeHttp/.test(source) && /UriSchemeHttps/.test(source) && /UriSchemeMailto/.test(source),
