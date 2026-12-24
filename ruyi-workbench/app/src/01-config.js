@@ -1825,6 +1825,58 @@ async function readFileTail(file, maxBytes) {
   } finally { if (fh) await fh.close().catch(() => {}); }
 }
 
+// 3.3「读 → 改 → 写回」的共同规则:【读失败是错误,绝不当成空】。修前十几处把「这一刻读不了」当成「里面什么都没有」,
+// 接着把新的一条写回去:原来的内容没了,还回 ok:true。现在只有三种结果:
+//   · 没有这个文件(或是空文件)→ undefined,调用方从空的开始;
+//   · 这一刻读不了(别的程序开着它)→ 等一小会儿再读几次,还不行就抛 storage.read_failed:这次不保存,原来的一个字节都没动;
+//   · 读得到但内容坏了 → 程序自己的文件先原样另存一份 .corrupt 再从空的开始;用户自己写的文件(damaged:'refuse')抛
+//     storage.file_damaged,请他先改好 —— 多一个逗号就丢掉其余全部内容,另存一份也太重了。
+// 只给人看的读取(列表、面板)不归这条管:读不到时照旧显示成空,因为它不会写回去。
+// read:正文怎么读,缺省直接读文件;走存储适配器的传它自己的 read。work_data_* 是存储层自己的错误,原样往上抛。
+const STORAGE_READ_TRANSIENT = new Set(['EBUSY', 'EPERM', 'EACCES', 'EMFILE', 'ENFILE', 'EAGAIN']);
+function storageFailure(code, file, cause) {
+  const name = path.basename(String(file || '')), damaged = code === 'storage.file_damaged';
+  return Object.assign(new Error(damaged ? `${name} 里有写错的地方，读不懂。为了不盖掉里面原有的内容，没有保存；请先改好这个文件，再保存一次。`
+    : `现在读不了 ${name}，可能有别的程序正开着它。什么都没有改，也没有保存；请过一会儿再试。`), { code, apiCode: code, apiParams: { file: name }, statusCode: damaged ? 409 : 503, cause });
+}
+const isStorageFailure = error => String((error && error.code) || '').startsWith('storage.');
+async function readForUpdate(file, read = () => fsp.readFile(file, 'utf8')) {
+  for (let attempt = 0; ; attempt++) {
+    try { return await read(); }
+    catch (error) {
+      const code = String((error && error.code) || '');
+      if (code === 'ENOENT') return undefined;
+      if (code.startsWith('work_data') || isStorageFailure(error)) throw error;
+      if (!STORAGE_READ_TRANSIENT.has(code) || attempt >= 5) throw storageFailure('storage.read_failed', file, error);
+      await new Promise(resolve => setTimeout(resolve, 20 + attempt * 40));
+    }
+  }
+}
+// 坏文件原样另存一份。早先存过的那份不盖掉:内容一样就用它,不一样就另起一个带时间的名字。存不下来就抛 —— 没有留底不许覆盖。
+async function keepDamagedCopy(file) {
+  let copy = file + '.corrupt', made = false;
+  try {
+    const bytes = await fsp.readFile(file);
+    const kept = await fsp.readFile(copy).catch(error => { if (error.code === 'ENOENT') return null; throw error; });
+    if (kept && kept.equals(bytes)) return copy;
+    if (kept) copy += '-' + nowIso().replace(/[^0-9]/g, '').slice(0, 17);
+    made = true; await fsp.writeFile(copy, bytes, { flag: 'wx' });
+    return copy;
+  } catch (error) {
+    if (made && error.code !== 'EEXIST') await fsp.unlink(copy).catch(() => {});
+    throw storageFailure('storage.read_failed', file, error);
+  }
+}
+async function readJsonForUpdate(file, valid, { read, damaged = 'copy' } = {}) {
+  const body = await readForUpdate(file, read);
+  if (body === undefined || !String(body).trim()) return undefined;
+  const value = safeJsonParse(String(body), null);
+  if (value !== null && valid(value)) return value;
+  if (damaged === 'refuse') throw storageFailure('storage.file_damaged', file);
+  await keepDamagedCopy(file);
+  return undefined;
+}
+
 // ── 103c: composable lifecycle for small durable JSON state ──────────────────
 // This is deliberately narrower than a database abstraction. NDJSON append logs, session v2 bodies,
 // exit-time synchronous snapshots and externally-owned files keep their dedicated protocols. The helper
@@ -2491,12 +2543,11 @@ async function syncClaudeCliSettings(config) {
     let prevSyncedThinking = null;
     let prevSyncedDefaultMode = null;
     let prevDefaultModePrior = null;
-    try {
-      const sc = safeJsonParse(await fsp.readFile(sidecarPath, 'utf8'), null);
-      if (sc && typeof sc.model === 'string') prevSyncedModel = sc.model;
-      if (sc && typeof sc.maxThinkingTokens === 'string') prevSyncedThinking = sc.maxThinkingTokens;
-      if (sc && typeof sc.defaultMode === 'string') { prevSyncedDefaultMode = sc.defaultMode; prevDefaultModePrior = typeof sc.defaultModePrior === 'string' ? sc.defaultModePrior : null; }
-    } catch { /* no sidecar yet */ }
+    // 这份记录决定哪些值是我们写的、可以撤回。读不了就整次跳过(外层 catch):当成「没有记录」会把它重写成别的归属。
+    const sc = await readJsonForUpdate(sidecarPath, value => typeof value === 'object' && !Array.isArray(value));
+    if (sc && typeof sc.model === 'string') prevSyncedModel = sc.model;
+    if (sc && typeof sc.maxThinkingTokens === 'string') prevSyncedThinking = sc.maxThinkingTokens;
+    if (sc && typeof sc.defaultMode === 'string') { prevSyncedDefaultMode = sc.defaultMode; prevDefaultModePrior = typeof sc.defaultModePrior === 'string' ? sc.defaultModePrior : null; }
     const permsNow = (settings.permissions && typeof settings.permissions === 'object' && !Array.isArray(settings.permissions)) ? settings.permissions : null;
     const currentDefaultMode = permsNow && typeof permsNow.defaultMode === 'string' ? permsNow.defaultMode : null;
     const ownsDefaultMode = prevSyncedDefaultMode !== null && currentDefaultMode === prevSyncedDefaultMode;
@@ -2694,8 +2745,8 @@ async function syncMcpServersToKimiNow(config, kimiDir) {
     }
     const current = read.value;
     if (!current.mcpServers || typeof current.mcpServers !== 'object' || Array.isArray(current.mcpServers)) current.mcpServers = {};
-    let ownership = { managedIds: [], previous: {} };
-    try { ownership = { ...ownership, ...(safeJsonParse(await fsp.readFile(sidecar, 'utf8'), {}) || {}) }; } catch { /* first sync */ }
+    // 哪些条目是我们写进去的、接管前用户原来写的是什么。读不了就整次跳过(外层 catch):当成空的,用户原来的条目就再也还不回去了。
+    const ownership = { managedIds: [], previous: {}, ...await readJsonForUpdate(sidecar, value => typeof value === 'object' && !Array.isArray(value)) };
     if (!Array.isArray(ownership.managedIds)) ownership.managedIds = [];
     if (!ownership.previous || typeof ownership.previous !== 'object') ownership.previous = {};
     let generatedServers = {};
@@ -4177,7 +4228,7 @@ function send(res, response) {
 
 function sendError(res, err) {
   const status = err.statusCode || 500;
-  send(res, apiFailure(err.apiCode || 'api.internal_error', {}, err.message || String(err), status));
+  send(res, apiFailure(err.apiCode || 'api.internal_error', err.apiParams || {}, err.message || String(err), status));
 }
 
 function contentTypeFor(file) {

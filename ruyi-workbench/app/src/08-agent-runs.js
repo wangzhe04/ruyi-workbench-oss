@@ -2850,19 +2850,34 @@ function agentWorkflowSaveProblem(wf, roleIds) {
   }
   return null;
 }
+// 改项目的 .ruyi/workflows.json 的唯一入口。这份文件在用户的项目里,跟着仓库走,也常是手写的:
+//   · 同时来的几次保存一个接一个做(修前三条只剩一条);
+//   · 读不了、写错了读不懂时拒绝保存,原文件不动(01 readJsonForUpdate;修前多一个逗号,其余模板全没了);
+//   · 别的模板原样写回,包括这个版本认不出的那几条和顶层的其它键。
+const projectWorkflowChains = new Map();
+function updateProjectAgentWorkflows(cwd, change) {
+  const file = projectAgentWorkflowsFile(cwd);
+  const idOf = row => (normalizeAgentWorkflow(row, { source: 'project' }) || row || {}).id;
+  return runKeyedChain(projectWorkflowChains, process.platform === 'win32' ? file.toLowerCase() : file, async () => {
+    const current = await readJsonForUpdate(file, value => typeof value === 'object' && !Array.isArray(value)
+      && (value.workflows === undefined || Array.isArray(value.workflows)), { damaged: 'refuse' }) || {};
+    await fsp.mkdir(path.dirname(file), { recursive: true });
+    await atomicWriteJson(file, { ...current, schemaVersion: 1, workflows: change(current.workflows || [], idOf) });
+  });
+}
 async function saveAgentWorkflow(scope, cwd, raw) {
   const wf = normalizeAgentWorkflow(raw, { source: scope }); if (!wf) return null;
   // 对抗轮裁定(维持分层设计): personal/project 是覆盖分层(project 覆 personal,删除覆盖版显露底层,契约见
   // agent-workflow-templates e2e),同 id 跨 scope 并存是特性而非僵尸——跨 scope 互斥删除会毁掉服务于其他项目的
   // 个人模板,属数据丢失,故明确不做。编辑器切换保存范围本质是"新增一层覆盖",不是移动。
   if (scope === 'project') {
-    const dest = projectAgentWorkflowsFile(cwd); await fsp.mkdir(path.dirname(dest), { recursive: true }); const list = await readProjectAgentWorkflows(cwd); const next = list.filter(x => x.id !== wf.id); next.push(wf); await atomicWriteJson(dest, { schemaVersion: 1, workflows: next });   // 25.1 收编
+    await updateProjectAgentWorkflows(cwd, (rows, idOf) => [...rows.filter(x => idOf(x) !== wf.id), wf]);
   } else { await fsp.mkdir(paths.agentWorkflows, { recursive: true }); await personalAgentWorkflowStore(wf.id + '.json').write(JSON.stringify(wf, null, 2)); }   // 25.1 收编
   return wf;
 }
 async function deleteAgentWorkflow(scope, cwd, id) {
   if (!/^[a-z0-9_-]{1,64}$/.test(id)) return false;
-  if (scope === 'project') { const dest = projectAgentWorkflowsFile(cwd); const list = (await readProjectAgentWorkflows(cwd)).filter(x => x.id !== id); await fsp.mkdir(path.dirname(dest), { recursive: true }); await atomicWriteJson(dest, { schemaVersion: 1, workflows: list }); return true; }   // 25.1 收编
+  if (scope === 'project') { await updateProjectAgentWorkflows(cwd, (rows, idOf) => rows.filter(x => idOf(x) !== id)); return true; }
   try { await fsp.unlink(path.join(paths.agentWorkflows, id + '.json')); return true; } catch { return false; }
 }
 function workflowValueAt(value, pathText) {

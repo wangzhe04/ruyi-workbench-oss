@@ -686,7 +686,7 @@ async function readStorageTrend() {
 }
 async function maybeRecordStorageTrend(stats) {
   try {
-    const trend = await readStorageTrend();
+    const trend = await readJsonForUpdate(storageTrendPath(), Array.isArray) || [];   // 读不了就这次不记(外层 catch),不拿一条新点盖掉整份历史
     const last = trend[trend.length - 1];
     if (last && Date.now() - Date.parse(last.ts) < STORAGE_TREND_MIN_GAP_MS) return;
     const stores = {};
@@ -856,7 +856,7 @@ function claudeProjectsRoot() {
 function claudeProjectDirKey(cwd) { return String(cwd || '').replace(/[^a-zA-Z0-9]/g, '-'); }
 const ENGINE_TRANSCRIPT_ID_RE = /^[A-Za-z0-9_-]{8,128}$/; // claude sessionId 形状(UUID/hex);脏值拒绝入账
 const engineTranscriptKnown = new Map(); // sessionId -> { cwd, firstSeen }
-let engineTranscriptLedgerLoaded = false;
+let engineTranscriptLedgerLoading = null;   // 第一次读的那个 promise:后来的调用一起等它,修前不等就往下走,拿着还没读完的空表写回去
 let engineTranscriptLedgerChain = Promise.resolve();
 function engineTranscriptLedgerPath() { return path.join(paths.data, 'engine-transcripts.json'); }
 // M3-2d: 转录账本接整文件适配器（purpose=cache / scope=global）。开关关时与旧 atomicWriteJson 字节一致。
@@ -878,11 +878,10 @@ const engineTranscriptLedgerStore = WorkDataStore.createJson({
   writeJson: atomicWriteJson,
   enabled: () => readConfig().then(config => config.workDataEncryptionV1 === true).catch(() => typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.mode ? WorkDataRootHooks.mode(false) : false),
 });
-async function engineTranscriptLedgerLoad() {
-  if (engineTranscriptLedgerLoaded) return;
-  engineTranscriptLedgerLoaded = true;
+function engineTranscriptLedgerLoad() { return engineTranscriptLedgerLoading || (engineTranscriptLedgerLoading = engineTranscriptLedgerRead()); }
+async function engineTranscriptLedgerRead() {
   try {
-    const raw = await engineTranscriptLedgerStore.read();
+    const raw = await readForUpdate(engineTranscriptLedgerPath(), () => engineTranscriptLedgerStore.read());
     const known = raw && raw.known;
     if (known && typeof known === 'object' && !Array.isArray(known)) {
       for (const [sid, meta] of Object.entries(known)) {
@@ -891,8 +890,8 @@ async function engineTranscriptLedgerLoad() {
       }
     }
   } catch (error) {
-    // 无账本/坏明文 → 空起步(保守:不认识的一律不碰)；解不开 → 空起步但冻结写入，别拿空账本覆盖密文。
-    if (String((error && error.code) || '').startsWith('work_data')) engineTranscriptLedgerFrozen = true;
+    // 无账本/坏明文 → 空起步(保守:不认识的一律不碰)；读不了、解不开 → 空起步但冻结写入，别拿空账本盖掉它。
+    if (String((error && error.code) || '').startsWith('work_data') || isStorageFailure(error)) engineTranscriptLedgerFrozen = true;
   }
 }
 async function engineTranscriptLedgerSave() {

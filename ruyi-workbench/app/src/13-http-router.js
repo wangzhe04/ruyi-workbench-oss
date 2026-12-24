@@ -224,7 +224,10 @@ async function setSessionSkillsCore(sessionId, skills) {
   if (!session) return { ok: false, error: 'session not found' };
   const config = await readConfig();
   const cwd = normalizeCwd(session.cwd, config.defaultWorkspace);
-  const registry = await loadSkillRegistry(cwd, config).catch(error => { if (String(error?.code || '').startsWith('work_data')) throw error; return []; });
+  // 技能库读不出来就不改这条会话:修前当成「一个技能也没有」,用户勾上的全被清空,还回 ok:true。
+  const registry = await loadSkillRegistry(cwd, config).catch(error => {
+    throw /^(?:work_data|privacy\.)/.test(String(error?.code || '')) || isStorageFailure(error) ? error : storageFailure('storage.read_failed', paths.skills, error);
+  });
   const requested = sessionSkillRecords(registry, skills);
   // 在 mutateSession 的最新快照上应用更新，避免撤回期间静默丢失选择。
   // 已启用的 id 保留服务端记录的来源。勾选另一项不能同时授权同名覆盖项，须先取消再启用。
@@ -611,7 +614,7 @@ async function handleApi(req, res, pathname) {
     const roles = await getAgentRoleLibrary(cwd, config);
     const builtinRoles = BUILTIN_AGENT_ROLES.map(r => normalizeAgentRole(r, { source: 'builtin', builtin: true }));
     const globalRoles = (config.agentRoleOverrides || []).map(r => normalizeAgentRole(r, { source: 'global' })).filter(Boolean);
-    const projectRoles = await readProjectAgentRoles(cwd);
+    const projectRoles = await readProjectAgentRoles(cwd, { forEdit: true });
     const nativeClaudeRoles = await readClaudeProjectAgentRoles(cwd);
     const claudeDefs = await buildClaudeAgentDefinitions(cwd, config);
     const mcpServers = [{ id: RUYI_MCP_SERVER_ID, label: 'Ruyi Workbench' }, ...resolveExternalMcpServers(config).map(s => ({ id: s.id, label: s.label || s.id }))];
@@ -947,16 +950,9 @@ async function handleApi(req, res, pathname) {
     const cwd = normalizeCwd((body && body.cwd) || config.defaultWorkspace, config.defaultWorkspace);
     const scope = body && body.scope === 'global' ? 'global' : 'project';
     if (scope === 'project' && !pathWithinAnyRoot(path.resolve(cwd), fileAllowedRoots(null, config))) return send(res, json({ ok: false, error: 'cwd 不在允许的工作区内' }, 400));
-    const item = await readMemoryItem(String(body && body.id || ''), scope, cwd);
-    if (!item.ok) return send(res, json(item, 404));
     const patch = body && body.patch && typeof body.patch === 'object' ? body.patch : {};
-    const memory = { ...item.memory };
-    if (Object.prototype.hasOwnProperty.call(patch, 'core')) memory.core = patch.core === true;
-    if (Object.prototype.hasOwnProperty.call(patch, 'importance')) memory.importance = patch.importance === 'important' ? 'important' : 'normal';
-    if (Object.prototype.hasOwnProperty.call(patch, 'reviewAfter')) memory.reviewAfter = patch.reviewAfter;
-    if (Object.prototype.hasOwnProperty.call(patch, 'expiresAt')) memory.expiresAt = patch.expiresAt;
-    const r = await saveMemory(memory, cwd);
-    return send(res, json(r, r.ok ? 200 : 400));
+    const { notFound, ...r } = await patchMemoryMetadata(String(body && body.id || ''), scope, cwd, patch);
+    return send(res, json(r, r.ok ? 200 : notFound ? 404 : 400));
   }
   // POST /api/memory {memory:{id?,scope,name,description,type,body}, cwd} —— 保存(id 缺省合成,原子写)。
   if (req.method === 'POST' && pathname === '/api/memory') {
