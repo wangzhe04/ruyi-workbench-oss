@@ -4280,6 +4280,22 @@ async function migrationPresentPath(file) {
   const root = roots.find(item => migrationPathInside(samePathKey(file), samePathKey(item))); if (!root) return file;
   return path.join(paths.data, path.relative(root, path.resolve(file)).replace(/^\.work-data[\\/]generations[\\/][a-f0-9]{48}[\\/]/i, ''));
 }
+// 3.1 开着加密时,旧版本存成密文的「胶囊」。本版不会解开它,所以撤销之前先看清楚:要换回来的必须正好是 <时间>/<这个技能> 这一层,
+// 而且是一个普通的技能文件夹。只看文件名不行:用户自己的技能里可以有叫 archive、intent 的文件,也可以有别的技能的密文。
+async function migrationRefusesVersion(backup, id) {
+  const parts = path.relative(path.resolve(migrationBackupRoot()), path.resolve(backup)).split(path.sep);
+  if (parts.length !== 2 || !/^[0-9TZ-]+$/.test(parts[0]) || parts[1].toLowerCase() !== String(id).toLowerCase()) return 'invalid-log';
+  for (const name of ['.ruyi-capsule-v1', '.ruyi-backup-history-v1']) if (await migrationLstat(path.join(backup, name))) return 'sealed-backup';
+  for (const name of ['archive', 'intent']) {
+    const file = path.join(backup, name), stat = await migrationLstat(file); if (!stat?.isFile()) continue;
+    const handle = await fsp.open(file, 'r');
+    try {
+      const head = Buffer.alloc(64 * 1024), { bytesRead } = await handle.read(head, 0, head.length, 0), value = safeJsonParse(head.toString('utf8', 0, bytesRead).split('\n')[0], null);
+      if (value?.workData !== undefined && value.scopeId === 'skill-backups:' + parts[0] && String(value.recordId).toLowerCase() === `skill-backup:${id}:${name}`.toLowerCase()) return 'sealed-backup';
+    } finally { await handle.close(); }
+  }
+  return '';
+}
 // 撤销一条技能复制:副本自复制后没被改过才动 —— 新建的删掉,更新的换回旧副本;改过的原样保留并说明。
 async function migrationUndoSkillCopy(f, logId) {
   const item = (f.items || [])[0] || {};
@@ -4303,6 +4319,10 @@ async function migrationUndoSkillCopy(f, logId) {
     // The converter puts every earlier version where plain data has them, whatever store it was in before. With two different
     // ones of the same time (the second under <time>~2) nobody knows which it was: then nothing is replaced.
     if (!backup && !migrationBackupAuthority && item.action === 'updated') { const kept = path.join(migrationBackupRoot(), String(logId || ''), item.id); if (/^[0-9TZ-]+$/.test(String(logId || '')) && (await migrationLstat(kept))?.isDirectory() && !await migrationLstat(path.join(migrationBackupRoot(), logId + '~2', item.id))) backup = kept; }
+  }
+  if (!migrationBackupAuthority && (await readConfig()).workDataEncryptionV1 !== true) {
+    const refused = backup ? await migrationRefusesVersion(backup, item.id) : f.backupRef && !await migrationLstat(path.join(migrationBackupRoot(), String(logId || ''), item.id)) ? 'sealed-backup' : '';
+    if (refused) return { id: item.id, outcome: 'kept', reason: refused };
   }
   if (backup) {
     const descriptor = historical || migrationCapsuleDescriptor(backup);

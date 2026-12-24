@@ -37068,6 +37068,7 @@
         "migrationRecoverSkillBackups",
         "migrationRecoveryNeeded",
         "migrationRecycle",
+        "migrationRefusesVersion",
         "migrationRememberPackages",
         "migrationRestoreArchiveCopy",
         "migrationRestorePlainDirectory",

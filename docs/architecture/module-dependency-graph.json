@@ -4,7 +4,7 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 194,
-    "providedSymbols": 5830,
+    "providedSymbols": 5831,
     "requiredSymbols": 5590,
     "edges": 1247,
     "forwardEdges": 74,
@@ -37396,6 +37396,7 @@
         "migrationRecoverSkillBackups",
         "migrationRecoveryNeeded",
         "migrationRecycle",
+        "migrationRefusesVersion",
         "migrationRememberPackages",
         "migrationRestoreArchiveCopy",
         "migrationRestorePlainDirectory",

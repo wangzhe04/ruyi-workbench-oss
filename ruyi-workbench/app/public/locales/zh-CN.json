@@ -1433,6 +1433,7 @@
   "migration.skill.undone": "已撤销这次复制",
   "migration.skill.undoneKept": "已撤销；这些副本复制后改过，保留了：{{names}}",
   "migration.skill.undoElsewhere": "没有撤销：{{names}}。数据的位置变过，对不上当时的记录。以前的版本还在数据文件夹的 migrations/skill-backups 里。",
+  "migration.skill.undoSealed": "没有撤销：{{names}}。早先的版本还在已撤下的加密存放处，现在这份没有动。程序文件夹里的 Convert-Encrypted-Data.cmd 会把它变回普通文件夹，放在 migrations/skill-backups 下面。",
   "migration.skill.reason.alreadyCopied": "已经复制过，来源也没变",
   "migration.skill.reason.tooLarge": "超过单个技能 20 MB / 500 个文件的上限",
   "migration.skill.reason.copyEdited": "如意里的副本改过，没有覆盖",

@@ -189,3 +189,48 @@ test('the program is killed while a skill is copied or replaced: after the next 
     for (const id of ['erst', 'alt']) assert.deepEqual(tree(skill(id)).map(row => row[0]), ['.ruyi-import.json', 'SKILL.md', 'b.md', 'unter/', 'unter/c.md'], name);
   }
 });
+
+// ---- 3.1 and 3.2 could keep the earlier version of a skill sealed. 3.3 does not open it; the converter in the package does.
+const maker = require('../lib/sealed-data-maker'), STAMP = '2026-12-01T10-00-00-000Z', sealedVersion = (id, stamp = STAMP) => maker.skillBox(stamp, id, { 'SKILL.md': 'alt' }, 'c'.repeat(64));
+const reference = id => ({ backupRef: { schema: 1, storeId: 'a'.repeat(48), stamp: STAMP, skillId: id, backupId: 'b'.repeat(64) }, backup: path.join(root, 'weg', '.work-data', 'skill-backups', 'objects-v1', STAMP, id) });
+async function rowOf(id, files, more = {}) {      // a row of the log as 3.x wrote it: the skill was replaced, `files` lie where its earlier version belongs
+  put(skill(id, 'SKILL.md'), 'neu'); const hash = await api.__eval('migrationTreeHash')(await api.__eval('migrationSkillTree')(skill(id)));
+  await api.__eval('writeSkillImportRecord')(skill(id), { schema: 1, source: 'codex', sourcePath: 'x', plugin: '', importedAt: '2026-12-01T10:00:00.000Z', sourceTreeHash: hash, copyTreeHash: hash }, id);
+  for (const [name, body] of Object.entries(files || {})) put(path.join(version(STAMP, id), name), body);
+  return { file: skill(id), kind: 'skill-copy', backup: version(STAMP, id), items: [{ id, action: 'updated', copyTreeHash: hash }], ...more };
+}
+const VERSIONS = {
+  'a plain folder': ['restored-previous', () => rowOf('v1', { 'SKILL.md': 'alt' })],
+  'the sealed box with its marker': ['sealed-backup', () => rowOf('v2', { archive: sealedVersion('v2'), '.ruyi-capsule-v1': '{"version":1}' })],
+  'the sealed box without its marker': ['sealed-backup', () => rowOf('v3', { archive: sealedVersion('v3'), intent: 'x' })],
+  'a record of its history': ['sealed-backup', () => rowOf('v4', { history: 'x', '.ruyi-backup-history-v1': '{"schema":1,"mode":"plain"}' })],
+  "the user's own files with the names archive and intent": ['restored-previous', () => rowOf('v5', { 'SKILL.md': 'alt', archive: '{"mein":"Archiv"}\n', intent: 'meine Absicht' })],
+  'a sealed box of another skill, kept as a file': ['restored-previous', () => rowOf('v6', { 'SKILL.md': 'alt', archive: sealedVersion('zzz') })],
+  'a sealed box of another time, kept as a file': ['restored-previous', () => rowOf('v7', { 'SKILL.md': 'alt', archive: sealedVersion('v7', '2020-01-01T00-00-00-000Z') })],
+  'the store of 3.1, converted since': ['restored-previous', () => rowOf('v8', { 'SKILL.md': 'alt' }, reference('v8'))],
+  'the store of 3.1, not converted': ['sealed-backup', () => rowOf('v9', null, reference('v9'))],
+  'the store of 3.1, converted, two versions of that time': ['Previous skill backup is unavailable', () => { put(path.join(version(STAMP + '~2', 'w1'), 'SKILL.md'), 'anders'); return rowOf('w1', { 'SKILL.md': 'alt' }, reference('w1')); }],
+  'a damaged log that names all versions': ['invalid-log', () => rowOf('w2', { 'SKILL.md': 'alt' }, { backup: path.join(LOGS, 'skill-backups') })],
+  'a damaged log that names one day': ['invalid-log', () => rowOf('w3', { 'SKILL.md': 'alt' }, { backup: path.join(LOGS, 'skill-backups', STAMP) })],
+  'a damaged log that names a folder inside a version': ['invalid-log', () => rowOf('w4', { 'SKILL.md': 'alt', 'in/x': '1' }, { backup: path.join(version(STAMP, 'w4'), 'in') })],
+  'a damaged log that names another skill': ['invalid-log', () => rowOf('w5', { 'SKILL.md': 'alt' }, { backup: version(STAMP, 'w4') })],
+  'the version is missing': ['ENOENT', () => rowOf('w6', null)],
+};
+const forgetVersions = () => { for (const stamp of [STAMP, STAMP + '~2']) fs.rmSync(path.join(LOGS, 'skill-backups', stamp), { recursive: true, force: true }); };
+test('what lies in place of an earlier version is looked at first: a plain folder comes back, a sealed one and a wrong place are refused by name and nothing at all is moved', async () => {
+  try {
+    for (const [name, [expected, make]] of Object.entries(VERSIONS)) {
+      const row = await make(), { id } = row.items[0], all = path.join(LOGS, 'skill-backups'), before = JSON.stringify([tree(all), tree(skill(id))]);
+      const got = await api.__eval('migrationUndoSkillCopy')(row, STAMP).then(answer => answer.reason || answer.outcome, error => error.code || error.message);
+      assert.equal(got, expected, name); assert.equal(text(id), expected === 'restored-previous' ? 'alt' : 'neu', name);
+      if (expected !== 'restored-previous') assert.equal(JSON.stringify([tree(all), tree(skill(id))]), before, name + ': something was changed');
+    }
+  } finally { forgetVersions(); for (const id of fs.readdirSync(api.paths.skills).filter(name => /^[vw]\d$/.test(name))) fs.rmSync(skill(id), { recursive: true, force: true }); }
+});
+test('the page names a skill whose earlier version is sealed and says what opens it, in both languages', () => {
+  for (const [language, word] of [['zh-CN', '没有撤销'], ['en-US', 'Not undone']]) {
+    const said = JSON.parse(fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/public/locales', language + '.json'), 'utf8'))['migration.skill.undoSealed'];
+    assert.ok(said?.includes(word) && said.includes('{{names}}') && said.includes('Convert-Encrypted-Data.cmd'), language);
+  }
+  assert.match(fs.readFileSync(path.join(__dirname, '../../ruyi-workbench/app/public/js/migration-center.js'), 'utf8'), /'sealed-backup'[^\n]*\n(?:[^\n]*\n){0,3}[^\n]*undoSealed/);
+});

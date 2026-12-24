@@ -1433,6 +1433,7 @@
   "migration.skill.undone": "This copy was undone",
   "migration.skill.undoneKept": "Undone; these copies were edited after copying and were kept: {{names}}",
   "migration.skill.undoElsewhere": "Not undone: {{names}}. The data has moved since, and the record of that time does not match. Earlier versions are still in migrations/skill-backups in the data folder.",
+  "migration.skill.undoSealed": "Not undone: {{names}}. The earlier version lies in the store of the withdrawn encryption. The present copy was not changed. Convert-Encrypted-Data.cmd in the program folder turns it into an ordinary folder below migrations/skill-backups.",
   "migration.skill.reason.alreadyCopied": "Already copied and the source has not changed",
   "migration.skill.reason.tooLarge": "Over the per-skill limit of 20 MB / 500 files",
   "migration.skill.reason.copyEdited": "The copy in Ruyi was edited, so it was not replaced",
