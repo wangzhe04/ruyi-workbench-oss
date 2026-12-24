@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 197 | 5755 | 5520 | 1245 | 74 | 0 | 1 |
+| 197 | 5755 | 5521 | 1246 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -196,7 +196,7 @@
 | 178 | `13as-session-fulltext-consumers.js` | unclassified | 10 | 34 | 13 |
 | 179 | `13ba-media-image-contract.js` | unclassified | 1 | 1 | 1 |
 | 180 | `13bb-media-derived-store.js` | unclassified | 1 | 2 | 2 |
-| 181 | `13bc-media-image-processor.js` | unclassified | 1 | 0 | 0 |
+| 181 | `13bc-media-image-processor.js` | unclassified | 1 | 1 | 1 |
 | 182 | `13bd-media-image-service.js` | unclassified | 1 | 1 | 1 |
 | 183 | `13be-media-image-host.js` | unclassified | 1 | 32 | 15 |
 | 184 | `13aq-work-data-native-adapters.js` | unclassified | 1 | 20 | 15 |
@@ -1056,6 +1056,7 @@
 | `13ba-media-image-contract.js` | `01h-privacy-core.js` | backward | `PrivacyCore` |
 | `13bb-media-derived-store.js` | `01p-work-data-store.js` | backward | `WorkDataStore` |
 | `13bb-media-derived-store.js` | `01x-work-data-migration-codecs.js` | backward | `WorkDataMigrationCodecs` |
+| `13bc-media-image-processor.js` | `13ba-media-image-contract.js` | backward | `MediaImageContract` |
 | `13bd-media-image-service.js` | `13ba-media-image-contract.js` | backward | `MediaImageContract` |
 | `13be-media-image-host.js` | `00-boot.js` | backward | `MediaImageHooks`, `URL`, `WorkDataAttachmentUploadHooks`, `WorkDataMaintenanceHooks`, `apiFailure`, `crypto`, `externalRoot`, `fs`, `fsp`, `json`, `path`, `paths` |
 | `13be-media-image-host.js` | `01-config.js` | backward | `assertSessionIdForPath`, `atomicWriteJson`, `readConfig`, `readJsonBody`, `send`, `tokenOk` |

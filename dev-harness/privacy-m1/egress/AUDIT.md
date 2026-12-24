@@ -243,3 +243,5 @@ quiesce、wake与普通HTTP guard新增run候选逐一核到WorkDataMaintenanceH
 ## 2026-12-24 常驻代理候选件已删除
 
 `semantic-runtime/` 里 10 个 `resident-proxy*` 和 2 个 `windows-os-bootstrap*` 从未被产品代码引用，已连同测试删除。打包脚本从 11 月 26 日起只复制三个指名的 `gemma2-*` 文件，所以现在的安装包里没有它们。清册少了 12 源、55 候选和 `semantic-resident-control` 组；上文提到它们的地方是当时的记录。没有产品外发路径变化。本节只核对了这 12 个文件，`--check` 的其余差异没有变，仍待全量复核。
+
+同日：图片三个模块里逐字相同的 `tracePhase` 合到 `13ba`，`13bc`、`13bd` 改用它。只把事件交给同一进程里的监听者，没有新的外发点，更新了 `13ba`、`13bd` 两个源码指纹。

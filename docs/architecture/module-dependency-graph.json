@@ -5,8 +5,8 @@
   "summary": {
     "modules": 197,
     "providedSymbols": 5755,
-    "requiredSymbols": 5520,
-    "edges": 1245,
+    "requiredSymbols": 5521,
+    "edges": 1246,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -40541,7 +40541,15 @@
       "provides": [
         "MediaImageProcessor"
       ],
-      "requires": []
+      "requires": [
+        {
+          "provider": "13ba-media-image-contract.js",
+          "symbol": "MediaImageContract",
+          "kinds": [
+            "read"
+          ]
+        }
+      ]
     },
     {
       "file": "13bd-media-image-service.js",
@@ -55612,6 +55620,14 @@
       "to": "01x-work-data-migration-codecs.js",
       "symbols": [
         "WorkDataMigrationCodecs"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bc-media-image-processor.js",
+      "to": "13ba-media-image-contract.js",
+      "symbols": [
+        "MediaImageContract"
       ],
       "direction": "backward"
     },
