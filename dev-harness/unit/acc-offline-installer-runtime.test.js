@@ -58,7 +58,7 @@ test('ACC offline installer warm/cold import policy, single timeout retry and re
   assert.equal(result.signal, null, output);
   assert.equal(result.status, 0, output);
   assert.match(output, new RegExp('INSTALLER_SOURCE_SHA256 ' + sourceSha + '(?:\\r?\\n)'));
-  assert.match(output, /Ran 19 tests in /);
+  assert.match(output, /Ran 23 tests in /);
   // Cold first-install probes: one retry only after a timeout, whole elapsed seconds in the failure metadata,
   // and a first-check notice before waiting (slow / antivirus-heavy first Full launch).
   for (const name of ['test_cold_timeout_retries_once_then_activates', 'test_cold_double_timeout_reports_attempts_and_whole_elapsed_seconds',

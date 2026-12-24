@@ -341,6 +341,69 @@ class InstallerRuntimeTests(unittest.TestCase):
         self.assertEqual(config["mcpServers"]["ai-computer-control"]["args"], ["-X", "utf8", "-m", "ai_computer_control.server"])
         self.assertTrue((Path(m.INSTALL_DIR) / "start_server.bat").is_file())
 
+    def claude_settings(self, content):
+        settings = self.root / "roaming" / "Claude" / "claude_desktop_config.json"
+        settings.parent.mkdir(parents=True, exist_ok=True)
+        if content is not None:
+            settings.write_bytes(content.encode("utf-8"))
+        return settings
+
+    def start(self, *flags, command="C:/ACC/python.exe"):
+        """configure_mcp as Start-Workbench.cmd (--ensure) or install.bat (no flag) reaches it."""
+        with mock.patch.object(self.module.sys, "argv", ["install.py", *flags]), mock.patch.dict(os.environ, {"APPDATA": str(self.root / "roaming")}):
+            self.module.configure_mcp(command)
+
+    def test_desktop_settings_are_written_only_when_something_changes(self):
+        settings = self.claude_settings('{"theme":"dark","mcpServers":{"other":{"command":"x"}}}')
+        self.start("--ensure")
+        first = settings.read_bytes()
+        written = json.loads(first)
+        self.assertEqual((written["theme"], written["mcpServers"]["other"]), ("dark", {"command": "x"}))
+        self.assertEqual(written["mcpServers"]["ai-computer-control"]["command"], "C:/ACC/python.exe")
+        same = json.dumps(written).encode("utf-8")  # same content in another form, as Claude Desktop may write it
+        settings.write_bytes(same)
+        self.start("--ensure")
+        self.assertEqual(settings.read_bytes(), same)
+        self.start("--ensure", command="C:/Moved/python.exe")
+        self.assertEqual(json.loads(settings.read_bytes())["mcpServers"]["ai-computer-control"]["command"], "C:/Moved/python.exe")
+        self.assertEqual([p.name for p in settings.parent.iterdir()], [settings.name])
+
+    def test_removed_desktop_entry_returns_only_with_an_explicit_install_or_a_new_path(self):
+        settings = self.claude_settings(None)
+        self.start("--ensure")
+        self.assertIn("ai-computer-control", json.loads(settings.read_bytes())["mcpServers"])
+        removed = b'{"mcpServers": {"other": {"command": "x"}}}'
+        settings.write_bytes(removed)
+        for _ in range(2):
+            self.start("--ensure")
+            self.assertEqual(settings.read_bytes(), removed)
+        self.start()
+        self.assertIn("ai-computer-control", json.loads(settings.read_bytes())["mcpServers"])
+        settings.write_bytes(removed)
+        self.start("--ensure", command="C:/Moved/python.exe")
+        self.assertEqual(json.loads(settings.read_bytes())["mcpServers"]["ai-computer-control"]["command"], "C:/Moved/python.exe")
+
+    def test_unreadable_desktop_settings_stay_as_they_are_and_are_named(self):
+        for content in ("{", "", "[1]", '{"mcpServers": [1]}'):
+            with self.subTest(content=content):
+                settings = self.claude_settings(content)
+                self.start()
+                self.assertEqual(settings.read_bytes(), content.encode("utf-8"))
+                self.assertIn(str(settings), self.output.getvalue())
+
+    def test_desktop_settings_survive_a_write_that_breaks_off(self):
+        before = '{"mcpServers":{"other":{"command":"x","env":{"KEY":"kept"}}}}'
+        settings = self.claude_settings(before)
+        full = OSError(28, "No space left on device")
+        def cut_off(value, stream, **_):
+            stream.write("{")
+            if "other" in value.get("mcpServers", {}):
+                raise full
+        with mock.patch.object(self.module.os, "fsync", side_effect=full), mock.patch.object(self.module.json, "dump", side_effect=cut_off):
+            self.start()
+        self.assertEqual(settings.read_bytes(), before.encode("utf-8"))
+        self.assertEqual([p.name for p in settings.parent.iterdir()], [settings.name])
+
     def test_verified_source_timeout_is_distinct_and_never_falls_back(self):
         m = self.module
         error = subprocess.TimeoutExpired("private", 60, stderr=SECRET)
