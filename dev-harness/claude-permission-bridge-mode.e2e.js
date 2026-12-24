@@ -11,6 +11,8 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(服务启�
 //   (A) 全局 auto + 请求级 default:CLI 按 default 起(带权限桥);桥【不】自动放行 —— 发出 permission_request,
 //       测试以用户身份拒绝,假 CLI 收到的是 deny。
 //   (B) 对照:全局 auto、回合不收紧:CLI 按 auto 起;桥对 edit 档照旧直接 allow,不弹窗(auto 档的既有口径不变)。
+//   (C) 大文件:用户点「允许」后,Claude Code 拿回来执行的必须是它自己那份入参,逐字相同。3.2.0 把这份答复当普通工具结果截短,
+//       约 6 万字符以上的 Write 写出来中间缺一段、还夹着一行截断说明。经典接口与两个视角共用的决定接口各走一次。
 const { killOwnTree } = require('./lib/kill-own-tree');
 const { createRunner } = require('./lib/harness');
 const cp = require('child_process'), http = require('http'), path = require('path'), fs = require('fs'), os = require('os');
@@ -22,6 +24,7 @@ const HOME = path.join(ROOT_TMP, 'home');
 const WORK = path.join(ROOT_TMP, 'work');
 const FAKE_CLI = path.join(ROOT_TMP, 'fake-cli.js');
 const CAPTURE = path.join(ROOT_TMP, 'bridge-replies.ndjson');
+const INPUT = path.join(ROOT_TMP, 'big-input.json');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 fs.mkdirSync(HOME, { recursive: true });
@@ -44,8 +47,8 @@ process.stdin.on('data', () => {}); process.stdin.on('error', () => {});
   const pending = new Map(); let buffer = '', nextId = 0;
   const fail = error => { for (const entry of pending.values()) { clearTimeout(entry.timer); entry.reject(error); } pending.clear(); };
   const closed = new Promise(resolve => child.once('close', resolve));
-  child.once('error', fail); child.once('close', () => fail(Error('MCP closed before reply'))); child.stdin.on('error', fail);
-  child.stderr.on('data', () => {});
+  child.once('error', fail); child.once('close', (code, signal) => fail(Error('MCP closed before reply: exit ' + code + ' ' + signal + ' ' + errors))); child.stdin.on('error', fail);
+  let errors = ''; child.stderr.on('data', data => { errors = (errors + data).slice(-600); });
   child.stdout.setEncoding('utf8');
   child.stdout.on('data', chunk => {
     buffer += chunk; let end;
@@ -60,12 +63,15 @@ process.stdin.on('data', () => {}); process.stdin.on('error', () => {});
     const id = ++nextId, timer = setTimeout(() => { pending.delete(id); reject(Error('MCP reply deadline')); }, 75000);
     pending.set(id, { resolve, reject, timer }); child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\\n');
   });
-  let reply;
+  let reply, maxChars;
   try {
     const init = await rpc('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'permission-bridge-fixture', version: '1' } });
     if (init.error) throw Error('MCP initialize failed');
     child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\\n');
-    const result = await rpc('tools/call', { name: 'permission_prompt', arguments: { tool_name: 'Write', input: { file_path: ${JSON.stringify(path.join(WORK, 'x.txt'))}, content: 'x' } } });
+    const listed = await rpc('tools/list', {});
+    maxChars = ((listed.result.tools.find(tool => tool.name === 'permission_prompt') || {})._meta || {})['anthropic/maxResultSizeChars'];
+    const input = fs.existsSync(${JSON.stringify(INPUT)}) ? JSON.parse(fs.readFileSync(${JSON.stringify(INPUT)}, 'utf8')) : { file_path: ${JSON.stringify(path.join(WORK, 'x.txt'))}, content: 'x' };
+    const result = await rpc('tools/call', { name: 'permission_prompt', arguments: { tool_name: 'Write', input } });
     if (result.error) throw Error('MCP permission prompt failed');
     reply = JSON.parse(result.result.content.find(item => item.type === 'text').text);
   } catch (error) { reply = { error: String(error && error.message) }; }
@@ -74,7 +80,7 @@ process.stdin.on('data', () => {}); process.stdin.on('error', () => {});
     try { await Promise.race([closed, new Promise(resolve => { deadline = setTimeout(resolve, 2000); })]); }
     finally { clearTimeout(deadline); await killOwnTree(child); }
   }
-  fs.appendFileSync(${JSON.stringify(CAPTURE)}, JSON.stringify({ permissionMode: at('--permission-mode'), promptTool: at('--permission-prompt-tool'), reply }) + '\\n');
+  fs.appendFileSync(${JSON.stringify(CAPTURE)}, JSON.stringify({ permissionMode: at('--permission-mode'), promptTool: at('--permission-prompt-tool'), reply, maxChars }) + '\\n');
   emit({ type: 'assistant', session_id: SID, message: { role: 'assistant', content: [{ type: 'text', text: 'done' }] } });
   emit({ type: 'result', subtype: 'success', is_error: false, result: 'done', session_id: SID, duration_ms: 10, num_turns: 1, usage: { input_tokens: 1, output_tokens: 1 } });
   process.exit(0);
@@ -88,10 +94,10 @@ fs.writeFileSync(path.join(HOME, 'config.json'), JSON.stringify({
 }, null, 2));
 
 function health(port) { return new Promise(res => { const r = http.get({ host: '127.0.0.1', port, path: '/health', timeout: 800 }, resp => { let b = ''; resp.on('data', c => (b += c)); resp.on('end', () => { try { res(JSON.parse(b)); } catch { res(null); } }); }); r.on('error', () => res(null)); r.on('timeout', () => { r.destroy(); res(null); }); }); }
-function postJson(port, p, payload) {
+function postJson(port, p, payload, headers = {}) {
   return new Promise(resolve => {
     const data = JSON.stringify(payload);
-    const req = http.request({ host: '127.0.0.1', port, path: p, method: 'POST', timeout: 20000, headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) } }, res => {
+    const req = http.request({ host: '127.0.0.1', port, path: p, method: 'POST', timeout: 20000, headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data), ...headers } }, res => {
       let b = ''; res.on('data', c => (b += c)); res.on('end', () => { try { resolve(JSON.parse(b)); } catch { resolve(null); } });
     });
     req.on('error', () => resolve(null)); req.on('timeout', () => { req.destroy(); resolve(null); });
@@ -157,6 +163,32 @@ const readReplies = () => { try { return fs.readFileSync(CAPTURE, 'utf8').split(
     ok(repB.permissionMode === 'auto', `B1 不收紧时 CLI 按全局 auto 起(got ${repB.permissionMode})`);
     ok(askedB.length === 0 && repB.reply && repB.reply.behavior === 'allow',
       `B2 auto 档 edit 请求照旧直接放行、不弹窗(got ${askedB.length} 条 / ${JSON.stringify(repB.reply)})`);
+
+    // (C) 大文件,每次都由用户点「允许」。
+    const big = { file_path: path.join(WORK, 'big.md'), content: '第一行,如意。\r\n\t"引号" \\ 反斜杠 \u{1F600}\n'.repeat(5000) + 'const a = { b: 1 }; // x\n'.repeat(8000) };
+    fs.writeFileSync(INPUT, JSON.stringify(big));
+    const allow = {
+      classic: e => postJson(PORT, '/api/permission/decision', { requestId: e.requestId, behavior: 'allow' }),
+      shared: async e => {
+        const { token } = JSON.parse(fs.readFileSync(path.join(HOME, 'runtime.json'), 'utf8'));
+        for (let i = 0; i < 40; i++) {
+          const done = await postJson(PORT, `/api/missions/${sid}/interventions/${e.requestId}/decision`, { expectedVersion: 0, idempotencyKey: 'big-' + e.requestId, action: 'allow' }, { 'x-wcw-token': token });
+          if (done && done.ok) return;
+          await sleep(100);
+        }
+      },
+    };
+    let turn = 1;
+    for (const [way, decide] of Object.entries(allow)) {
+      const shown = [];
+      await chatStream(PORT, { sessionId: sid, message: '写个大文件', cwd: WORK, permissionMode: 'default' }, e => {
+        if (e && e.type === 'permission_request') { shown.push(e); void decide(e); }
+      });
+      const got = readReplies()[++turn] || {}, back = got.reply && got.reply.updatedInput || {};
+      ok(shown.length === 1 && got.reply && got.reply.behavior === 'allow', `C1 ${way}:问了一次,答复是允许(got ${shown.length} 条 / ${got.reply && (got.reply.behavior || got.reply.error)})`);
+      ok(JSON.stringify(back) === JSON.stringify(big), `C2 ${way}:拿回来的入参逐字相同(${String(back.content || '').length} / ${big.content.length} 字符)`);
+      ok(got.maxChars === 500000, `C3 ${way}:工具清单告诉 Claude Code 这份答复可以很长(got ${got.maxChars})`);
+    }
   } catch (e) {
     t.fail('fatal: ' + (e && e.stack || e));
   } finally {

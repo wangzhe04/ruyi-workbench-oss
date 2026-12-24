@@ -106041,6 +106041,9 @@ const MCP_TOOLS = [
   {
     name: 'permission_prompt',
     description: 'Internal: handles --permission-prompt-tool requests by asking the workbench UI to allow/deny a tool call.',
+    // The answer carries the whole input of the asked call. Without this Claude Code puts any answer above 25,000 tokens
+    // into a file and refuses the call that was allowed. 500000 is the most it accepts.
+    _meta: { 'anthropic/maxResultSizeChars': 500000 },
     inputSchema: {
       type: 'object',
       properties: {
@@ -142758,6 +142761,10 @@ async function cliPermissionService(body, { method = 'POST', trusted = false, ow
       // No live UI stream to ask — fail closed.
       return (json({ behavior: 'deny', message: 'no active UI to prompt', requestId }));
     }
+    // Allowing hands this input back to be run. Without it there is nothing to show and nothing to hand back.
+    if (!body.input || typeof body.input !== 'object' || Array.isArray(body.input)) {
+      return (json({ behavior: 'deny', message: 'the input of this tool call did not arrive, so it was not allowed; make the call again', requestId }));
+    }
     // 审计 A② 后续(CLI 直挂面):toolLoadingMode:'full' 时桥接服务器(ACC 等)直接写进 --mcp-config,由 CLI 自己调,
     // 不经工作台的三个分发点 —— 唯一还能插手的地方就是这里:CLI 为 mcp__<server>__<tool> 来问权限时,按与分发点
     // 同一个 bridgedReadPathGate 判读路径,越界 / 内部数据 / 相对路径直接拒(不弹窗、不走授权书、不走 auto 短路)。
@@ -143040,7 +143047,7 @@ const InternalMcpRelay = (() => {
       ownerCheck: () => contextOwner(ctx), isClosed: () => state.signal.aborted };
     let response;
     if (name === 'permission_prompt') response = await cliPermissionService({ sessionId: grant.sessionId,
-      toolName: args.tool_name || args.toolName || args.name || 'unknown', input: args.input || args.tool_input || args.arguments || {} }, options);
+      toolName: args.tool_name || args.toolName || args.name || 'unknown', input: args.input || args.tool_input || args.arguments }, options);
     else if (name === 'request_user_input') response = await cliQuestionService(body, options);
     else if (name === 'todo_write') response = await cliTodoService(body, options);
     else if (name === 'mission_update') response = await cliMissionService({ sessionId: grant.sessionId,
@@ -143133,12 +143140,15 @@ const InternalMcpRelay = (() => {
             PrivacyGateway.assertSupported(await readConfig(), 'external-tool-result');
             // S1 修复:MCP tools/call 路径(Claude 引擎)原样直出大结果会灌爆 CLI context。
             // 经 truncateToolResult 截断(file_read 走 head/tail,其余 60KB+标记),与 OpenAI 引擎 push 路径一致。
-            const images = VisualPipeline.extractToolImages(result);
+            // The answer of permission_prompt is no reading for the model: its updatedInput is what Claude Code then runs.
+            // Nothing in it is shortened or replaced, or the file it writes has a hole.
+            const verbatim = name === 'permission_prompt';
+            const images = verbatim ? [] : VisualPipeline.extractToolImages(result);
             const modelResult = images.length ? VisualPipeline.stripToolImageFields(result, '[image attached in MCP content]') : result;
             const serialized = JSON.stringify(modelToolView(name, modelResult), null, 2);
             const memoryRead = name === 'workbench_memory_list' || name === 'workbench_memory_read';
             if (memoryRead && Buffer.byteLength(serialized, 'utf8') > 2 * 1024 * 1024) throw new Error('memory_cli.result_too_large');
-            const text = memoryRead ? serialized : truncateToolResult(name, serialized);
+            const text = memoryRead || verbatim ? serialized : truncateToolResult(name, serialized);
             return ({
               content: [{ type: 'text', text }, ...(await VisualPipeline.modelImageParts(images)).map(part => {
                 if (part.type === 'text') return part;
