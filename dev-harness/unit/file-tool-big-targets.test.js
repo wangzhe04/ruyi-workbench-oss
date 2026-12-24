@@ -183,9 +183,11 @@ for (const mode of ['auto', 'acceptEdits']) {
     assert.equal(fs.statSync(target).size, 6 * MB, '旧文件原样');
   };
 
-  test(`[B7] ${mode}:archive_zip 不换掉大文件`, async () => {
+  test(`[B7] ${mode}:archive_zip 不换掉大文件,打包之前就停住`, async () => {
     const { dir, target } = seed('zip'), src = path.join(dir, 'a.txt'); fs.writeFileSync(src, 'today');
+    readPaths = [];
     refused(await toolCall('archive_zip', { paths: [src], dest: target }, unasked), target);
+    assert.equal(wasRead(src), false, '不先把整个文件夹读完、压完再拒绝');
   });
 
   test(`[B7] ${mode}:archive_unzip 整包先看一遍,一个文件都不写`, async () => {

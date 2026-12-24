@@ -102055,6 +102055,9 @@ const ARCHIVE_TOOL_HANDLERS = {
       // 2026-10 走查(R2):dest 是已存在的目录 —— 修前读它当「旧 zip」做检查点,抛裸 EISDIR。
       const destSt0 = await fsp.stat(dest).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
       if (destSt0 && destSt0.isDirectory()) return { ok: false, code: 'target_is_directory', error: 'dest 是一个已存在的目录,不是 .zip 文件', path: dest, hint: 'dest 要写成「目录/名字.zip」(含文件名)' };
+      // 换掉就撤不回来的大文件:打包之前就停住(打包要很久,期间文件可能变,落盘前再判一次)。
+      const refusedEarly = destSt0 && await fileOverwriteRefusal(ctx, dest, destSt0.size);
+      if (refusedEarly) return refusedEarly;
       let entries;
       // F9:子目录默认按共用忽略清单剪枝(node_modules/.git/__pycache__/venv/dist/build …);exclude 追加目录名,
       // includeIgnored:true 全部放开。被剪掉的在结果里如实报告(skippedExcluded / excludedDirs)。
