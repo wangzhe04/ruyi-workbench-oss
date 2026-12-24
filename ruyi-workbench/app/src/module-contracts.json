@@ -10046,6 +10046,14 @@
       "requires": []
     },
     {
+      "file": "06h1-search-words.js",
+      "layer": "unclassified",
+      "provides": [
+        "SearchWords"
+      ],
+      "requires": []
+    },
+    {
       "file": "06h9-semantic-policy.js",
       "layer": "unclassified",
       "provides": [
@@ -29299,6 +29307,7 @@
         "STEWARD_LAUNCH_META",
         "STEWARD_MEDIATED_PERMISSION_WAIT_MS",
         "STEWARD_PRODUCED_FILES_MAX",
+        "STEWARD_SEARCH_RELATED_MAX",
         "prepareModelThreadBatch",
         "stewardAnswerBasisOf",
         "stewardAnswerGate",
@@ -29321,6 +29330,7 @@
         "stewardImplThreadRename",
         "stewardImplThreadStatus",
         "stewardImplThreadWorkspace",
+        "stewardImplThreadsRelated",
         "stewardImplThreadsSearch",
         "stewardInheritableCwd",
         "stewardKnownWorkspaces",
@@ -29338,6 +29348,7 @@
         "stewardRecentUserRequest",
         "stewardRecordFailedLaunch",
         "stewardRecordMissionWorkspace",
+        "stewardRelatedRowForModel",
         "stewardRelayAutoAllowed",
         "stewardResolveAnswerBasis",
         "stewardResolveThreadCwd",
@@ -31950,7 +31961,8 @@
         "stewardTaintGateApplies",
         "stewardToolHandler",
         "stewardWithTurnTrigger",
-        "threadSearchByWords"
+        "threadSearchByWords",
+        "threadSearchTool"
       ],
       "requires": [
         {
@@ -32327,6 +32339,13 @@
           "symbol": "stewardImplThreadRename",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "13k-steward-threads.js",
+          "symbol": "stewardImplThreadsRelated",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -40284,6 +40303,29 @@
       ]
     },
     {
+      "file": "13ao-session-related.js",
+      "layer": "unclassified",
+      "provides": [
+        "SessionPassages"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "text",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06hb-semantic-runtime.js",
+          "symbol": "SemanticRuntimeTransportProof",
+          "kinds": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
       "file": "13ap-session-fulltext-index.js",
       "layer": "unclassified",
       "provides": [
@@ -40400,6 +40442,13 @@
           ]
         },
         {
+          "provider": "01-config.js",
+          "symbol": "sessionPath",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "01ak-work-data-attachment-runtime.js",
           "symbol": "WorkDataAttachmentRuntime",
           "kinds": [
@@ -40425,6 +40474,13 @@
           "symbol": "sessionFullTextSourceSerial",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionMeta",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -40456,6 +40512,13 @@
           ]
         },
         {
+          "provider": "06h1-search-words.js",
+          "symbol": "SearchWords",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "06h9-semantic-policy.js",
           "symbol": "SemanticOriginalWindows",
           "kinds": [
@@ -40472,13 +40535,6 @@
         {
           "provider": "06ha-semantic-retrieval.js",
           "symbol": "SemanticRetrieval",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "06ha-semantic-retrieval.js",
-          "symbol": "SemanticWindowPolicy",
           "kinds": [
             "read"
           ]
@@ -40505,6 +40561,13 @@
           ]
         },
         {
+          "provider": "13ao-session-related.js",
+          "symbol": "SessionPassages",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "13d-core-domain-routes.js",
           "symbol": "sessionSearchRowIsNoise",
           "kinds": [
@@ -40524,6 +40587,7 @@
         "SEARCH_TOTAL_MS",
         "SessionFullTextConsumers",
         "getSessionFullTextConsumers",
+        "relatedAgain",
         "searchSettledThreads",
         "sessionFullTextConsumers",
         "withSearchTotals"
@@ -40560,13 +40624,6 @@
         {
           "provider": "00-boot.js",
           "symbol": "SessionFullTextHooks",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "text",
           "kinds": [
             "read"
           ]
@@ -40705,8 +40762,8 @@
           ]
         },
         {
-          "provider": "06h-retrieval-index.js",
-          "symbol": "retrievalTerms",
+          "provider": "06h1-search-words.js",
+          "symbol": "SearchWords",
           "kinds": [
             "read"
           ]
@@ -40714,20 +40771,6 @@
         {
           "provider": "06ha-semantic-retrieval.js",
           "symbol": "SemanticRetrieval",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "06ha-semantic-retrieval.js",
-          "symbol": "SemanticWindowPolicy",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "06hb-semantic-runtime.js",
-          "symbol": "SemanticRuntimeTransportProof",
           "kinds": [
             "read"
           ]
@@ -40758,6 +40801,13 @@
           "symbol": "observationMainReadAllowed",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "13ao-session-related.js",
+          "symbol": "SessionPassages",
+          "kinds": [
+            "read"
           ]
         }
       ]

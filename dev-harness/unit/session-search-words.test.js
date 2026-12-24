@@ -1,0 +1,204 @@
+'use strict';
+// The first group of the conversation search, 「包含这些词」. What it promises: every row contains the words, no conversation that
+// contains them is missing from rows and total, the model has no say in it, and what was found is shown when time runs out.
+// The checker below has code of its own on purpose. It must not use 06h1, or it would repeat its mistakes.
+const { test } = require('node:test'), assert = require('node:assert/strict'), vm = require('node:vm');
+const { fixture, actual } = require('../lib/fulltext-consumer-fixture');
+const { installModel } = require('../lib/session-search-model');
+
+const words = vm.runInNewContext(actual('06h1-search-words.js') + '\nSearchWords;', { Intl });
+const tier = (query, text) => words.tier(words.plan(query), words.fold(text));
+
+test('what counts as a word, and what contains it', () => {
+  const cut = query => Array.from(words.wordsOf(query));
+  assert.deepEqual(cut('蓝海湾 价格'), ['蓝海湾', '价格']);
+  assert.deepEqual(cut('上海供应商报价'), ['上海', '供应商', '报价'], 'a long Chinese run is cut, a suffix stays with its word');
+  assert.deepEqual(cut('预算是多少'), ['预算'], 'question words are not words to look for');
+  assert.deepEqual(cut('猫 狗'), ['猫', '狗'], 'single characters that were typed count');
+  assert.deepEqual(cut('What is the budget for the lamp?'), ['budget', 'lamp']);
+  assert.deepEqual(cut('the session search'), ['the', 'session', 'search'], 'no question: every typed word counts');
+  assert.deepEqual(cut('src/app.js C++ .env'), ['src/app.js', 'C++', '.env']);
+  assert.equal(tier('蓝海湾 价格', '蓝海酒店靠近海湾，价格另议'), 2, 'pairs of characters are not the word');
+  assert.equal(tier('蓝海湾 价格', '价格：蓝海湾 三晚'), 1);
+  assert.equal(tier('plan B', 'the plan is fine'), 2);
+  assert.equal(tier('plan B', 'We take plan B'), 0);
+  assert.equal(tier('cat food', 'category of seafood'), 2, 'a word begins where a word begins');
+  assert.equal(tier('cat food', 'Food for the CAT'), 1);
+  assert.equal(tier('猫 狗', '狗和猫都在'), 1);
+  assert.equal(tier('ｃａｆé', 'the CAFÉ is open'), 0, 'width and case do not matter');
+  assert.equal(tier('cat', 'the concat result'), 1, 'inside a word: found, but after the others');
+  assert.equal(tier('cat', 'the concat of a cat'), 0);
+  assert.equal(tier('blue', 'nothing here'), -1);
+});
+
+test('a code has to match completely, and a row without it is not even a hint', () => {
+  const identify = vm.runInNewContext(actual('06ha-semantic-retrieval.js') + '\nSemanticRetrieval.structuredIds;', { require, Buffer });
+  const of = (query, text) => words.tier(words.plan(query, identify), words.fold(text));
+  assert.equal(of('k8s-prod-1 restart', 'restart of k8s-prod-17'), -1);
+  assert.equal(of('k8s-prod-1 restart', 'k8s-prod-1: restart done'), 1);
+  assert.equal(of('k8s-prod-1 restart', 'k8s-prod-1 is quiet'), 2);
+  assert.equal(of('OP-12', 'OP-123 is wrong'), -1); assert.equal(of('OP-12', 'OP-123 is wrong, take OP-12.'), 0);
+  assert.deepEqual({ ...words.phraseAt(words.plan('OP-12', identify), words.fold('OP-123 is wrong, take OP-12.')) }, { at: 22, inside: false }, 'the place is the complete code');
+});
+
+// ── the checker ──
+const flat = text => String(text).normalize('NFKC').toLowerCase().replace(/\s+/g, ' ');
+const latin = char => /[a-z0-9]/.test(char || '');
+function holds(text, word) {
+  const hay = flat(text), needle = flat(word);
+  for (let at = hay.indexOf(needle); at >= 0; at = hay.indexOf(needle, at + 1)) {
+    if (!latin(needle[0]) || !latin(hay[at - 1]) && (needle.length > 2 || !latin(hay[at + needle.length]))) return true;
+  }
+  return false;
+}
+const containsAll = (texts, phrase, list) => texts.some(text => flat(text).includes(flat(phrase)) || list.every(word => holds(text, word)));
+
+function random(seed) { let state = seed; return n => { state = (state * 1103515245 + 12345) % 2147483648; return Math.floor(state / 2147483648 * n); }; }
+const VOCABULARY = ['预算', '合同', '灯具', '供应商', '会议', '仓库', '苔藓', 'lamp', 'lamps', 'budget', 'mail', 'email', 'B', 'plan', '12', '2026', '蓝海湾', '海湾'];
+async function library(f, seed, conversations) {
+  const next = random(seed), all = new Map();
+  for (let n = 0; n < conversations; n++) {
+    const say = () => Array.from({ length: 1 + next(6) }, () => VOCABULARY[next(VOCABULARY.length)]).join(next(2) ? ' ' : '，');
+    // Some messages are longer than one stored piece, so that words stand at the seams.
+    const messages = Array.from({ length: 1 + next(4) }, (_, i) => ({ id: 'm' + i, role: 'user', turnSeq: i + 1, content: next(5) ? say() : 'x'.repeat(4000 + next(90)) + ' ' + say() + ' ' + 'y '.repeat(next(2300)) + say() }));
+    const head = { title: say(), summary: next(2) ? say() : '', kind: 'mission', cwd: 'C:/w/place', updatedAt: new Date(Date.UTC(2026, 0, 1 + n)).toISOString() };
+    await f.put('S' + String(n).padStart(3, '0'), messages, { head });
+    all.set('S' + String(n).padStart(3, '0'), { messages, head });
+  }
+  return all;
+}
+
+test('over random libraries: every row contains the words and no conversation is missing', async t => {
+  for (const seed of [11, 22]) {
+    const f = await fixture(); t.after(() => f.close());
+    const all = await library(f, seed, 14), next = random(seed * 7);
+    for (let round = 0; round < 12; round++) {
+      const list = [...new Set(Array.from({ length: 1 + next(3) }, () => VOCABULARY[next(VOCABULARY.length)]))], query = list.join(' ');
+      if (query.length < 2) continue;
+      const value = await f.ui(query, null, () => f.hooks.search(query, 50));
+      const expected = [...all].filter(([, one]) => containsAll([...one.messages.map(m => m.content), one.head.title + '\n' + one.head.summary + '\n' + one.head.cwd], query, list)).map(([id]) => id);
+      assert.deepEqual(Array.from(value.results, row => row.id).sort(), expected.sort(), `seed ${seed}: ${query}`);
+      assert.equal(value.total, expected.length, query);
+      assert.equal(value.coverage.complete, true);
+      for (const row of value.some || []) assert.ok(!expected.includes(row.id), 'a hint is never a literal hit: ' + query);
+    }
+  }
+});
+
+test('the typed words are found when they look like a question for a number', async t => {
+  const f = await fixture(); t.after(() => f.close()); const model = installModel(f);
+  await f.put('Exact', [{ id: 'm', role: 'user', content: '预算是多少 这件事还没有人回答' }], { head: { title: '开会' } });
+  await f.put('Other', [{ id: 'm', role: 'user', content: '今天下雨' }], { head: { title: '天气' } });
+  assert.deepEqual(Array.from((await f.ui('预算是多少')).results, row => row.id), ['Exact']);
+  assert.equal(model.asked(), 0, 'the model is not asked');
+});
+
+test('the group is the same whatever the model does', async t => {
+  const f = await fixture(); t.after(() => f.close()); const model = installModel(f);
+  await library(f, 5, 20);
+  const shown = async query => { const value = await f.ui(query); return JSON.stringify([value.total, value.results.map(row => [row.id, row.snippet, row.reference?.messageId, row.match])]); };
+  for (const query of ['预算', 'plan B', '灯具 合同', 'email']) {
+    model.set('ready'); const ready = await shown(query);
+    for (const mode of ['loading', 'unavailable', 'timeout', 'throws']) { model.set(mode); assert.equal(await shown(query), ready, query + ' / ' + mode); }
+    model.set('ready'); f.changeConfig({ semanticRetrievalV1: false }); assert.equal(await shown(query), ready, query + ' / off'); f.changeConfig({ semanticRetrievalV1: true });
+  }
+});
+
+test('order: the phrase in the name, the phrase, all words, the folder; newest first in each', async t => {
+  const f = await fixture(); t.after(() => f.close()); let day = 1;
+  const put = (id, content, head) => f.put(id, [{ id: 'm', role: 'user', content }], { head: { title: 'x', updatedAt: new Date(Date.UTC(2026, 0, day++)).toISOString(), ...head } });
+  await put('NameOld', 'n', { title: 'green lamp' }); await put('PhraseOld', 'the green lamp'); await put('WordsOld', 'lamp, green');
+  await put('NameNew', 'n', { title: 'my green lamp' }); await put('PhraseNew', 'green lamp'); await put('WordsNew', 'a lamp that is green'); await put('Folder', 'nothing', { cwd: 'C:/work/green lamp' });
+  const value = await f.ui('green lamp');
+  assert.deepEqual(Array.from(value.results, row => row.id), ['NameNew', 'NameOld', 'PhraseNew', 'PhraseOld', 'WordsNew', 'WordsOld', 'Folder']);
+  assert.equal(value.total, 7);
+});
+
+test('more hits than rows: the total says so, and the first rows stay the first', async t => {
+  const f = await fixture(); t.after(() => f.close());
+  for (let n = 0; n < 12; n++) await f.put('S' + n, [{ id: 'm', role: 'user', content: 'copper wire' }], { head: { title: 'x', updatedAt: new Date(Date.UTC(2026, 0, 1 + n)).toISOString() } });
+  const value = await f.ui('copper', null, () => f.hooks.search('copper', 5));
+  assert.deepEqual(Array.from(value.results, row => row.id), ['S11', 'S10', 'S9', 'S8', 'S7']); assert.equal(value.total, 12);
+});
+
+test('some of the words: apart, only when few conversations hold all of them', async t => {
+  const f = await fixture(); t.after(() => f.close());
+  await f.put('Half', [{ id: 'm', role: 'user', content: 'red apples and pears' }], { head: { title: 'fruit' } });
+  await f.put('Name', [{ id: 'm', role: 'user', content: 'nothing' }], { head: { title: 'apples in spring' } });
+  await f.put('None', [{ id: 'm', role: 'user', content: 'nothing' }], { head: { title: 'weather' } });
+  const value = await f.ui('apples bananas');
+  assert.equal(value.results.length, 0); assert.equal(value.total, 0);
+  assert.deepEqual(Array.from(value.some, row => row.id).sort(), ['Half', 'Name']);
+  assert.ok(value.some.every(row => row.match === 'some'));
+  assert.equal((await f.ui('apples')).some, undefined, 'one word: all or nothing');
+});
+
+test('time runs out in the middle: what was found is there, and the next request goes on from there', async t => {
+  const f = await fixture(); t.after(() => f.close());
+  let now = Date.now(), slow = false; f.context.Date = class extends Date { static now() { return now; } };
+  for (let n = 0; n < 9; n++) await f.put('S' + n, [{ id: 'm', role: 'user', content: 'copper wire ' + n }], { head: { title: 'x', updatedAt: new Date(Date.UTC(2026, 0, 1 + n)).toISOString() } });
+  assert.equal((await f.ui('copper')).total, 9);
+  // From here on every conversation costs 1.4 seconds to read. The request has eleven for reading.
+  const read = f.context.WorkDataStore.createText, store = { ...f.context.WorkDataStore, createText: options => { const made = read(options); return { ...made, read: async () => { if (slow && options.recordId.endsWith('manifest')) now += 1400; return made.read(); } }; } };
+  f.context.WorkDataStore = store; slow = true;
+  const seen = new Set(); let total = 0, from = '', parts = 0;
+  for (; parts < 9; parts++) {
+    const value = await f.ui('copper', null, () => f.hooks.search('copper', 50, { from }));
+    assert.equal(value.reason, undefined); for (const row of value.results) seen.add(row.id); total += value.total;
+    if (!value.next) break;
+    assert.equal(value.partial, true); assert.ok(value.coverage.unsearchedSessions > 0); assert.equal(value.coverage.complete, false); assert.notEqual(value.next, from); from = value.next;
+  }
+  assert.ok(parts > 0, 'the time did run out'); assert.equal(seen.size, 9); assert.equal(total, 9, 'no conversation is counted twice');
+});
+
+// A library whose conversations are read slowly, on a clock of its own: S0 is the newest. Every reading of a list costs time.
+async function slowLibrary(t, count, text) {
+  const f = await fixture(); t.after(() => f.close());
+  let now = Date.UTC(2026, 5, 1); const slow = { on: false, list: 1400, scan: () => 0 }; f.context.Date = class extends Date { constructor(...given) { super(...(given.length ? given : [now])); } static now() { return now; } };
+  const make = f.context.createSessionFullTextSource; f.context.createSessionFullTextSource = () => { const source = make(); return { ...source, scan: async (id, visit, options) => { const value = await source.scan(id, visit, options); if (slow.on) now += slow.scan(id); options?.check?.(); return value; } }; };
+  const put = (id, content, at) => f.put(id, [{ id: 'm', role: 'user', content }], { head: { title: 'x', updatedAt: new Date(at).toISOString() } });
+  for (let n = 0; n < count; n++) await put('S' + n, text(n), Date.UTC(2026, 0, 100 - n));
+  const read = f.context.WorkDataStore.createText; f.context.WorkDataStore = { ...f.context.WorkDataStore, createText: options => { const made = read(options); return { ...made, read: async () => { if (slow.on && options.recordId.endsWith('manifest')) now += slow.list; return made.read(); } }; } };
+  const search = from => f.ui('copper', null, () => f.hooks.search('copper', 50, { from })), ids = value => Array.from(value.results, row => row.id);
+  return { f, slow, put, search, ids, newest: () => Date.UTC(2026, 3, 30) };
+}
+
+test('going on later: a conversation that moved to the top or disappeared meanwhile makes none be left out', async t => {
+  const { f, slow, put, search, ids, newest } = await slowLibrary(t, 12, n => 'copper wire ' + n);
+  assert.equal((await search()).total, 12); slow.on = true;
+  const first = await search(); assert.ok(first.next, 'the time did run out'); const listed = ids(first); assert.ok(!listed.includes('S10') && listed.includes('S0'));
+  slow.on = false;
+  await put('S10', 'copper wire, written again', newest());                 // was still to come, and is now the newest
+  await put('S0', 'copper wire, this one too', newest() + 1000);          // had been counted already
+  f.catalog.splice(f.catalog.indexOf('S1'), 1);                             // one that had been searched is gone
+  await f.ui('zzzz'); let total = first.total, from = first.next; const seen = new Set(listed);
+  slow.on = true;
+  for (let parts = 0; from && parts < 12; parts++) { const value = await search(from); assert.equal(value.reason, undefined); for (const row of value.results) { if (row.moved && !seen.has(row.id)) total++; seen.add(row.id); } total += value.total; from = value.next; }
+  assert.equal(from, undefined); assert.equal(seen.size, 12, [...seen].join()); assert.equal(total, 12, 'S0 is not counted twice, S10 is counted once');
+});
+
+test('the way in groups does not mistake the place in the library for one among its few', async t => {
+  const { f, slow, search } = await slowLibrary(t, 12, n => n > 7 ? 'copper wire ' + n : 'rain');
+  assert.equal((await search()).total, 4); slow.on = true; const place = (await search()).next; slow.on = false; assert.ok(place);
+  let refused = false; const open = (limits, work) => { const { req, res } = f.request(); return f.hooks.withUI(req, res, null, async () => { if (!limits && !refused) { refused = true; throw Object.assign(Error('x'), { code: 'session_search.source_changed' }); } return work(); }, limits); };
+  const value = await f.hooks.settled(open, async () => f.hooks.emitUI(await f.hooks.withSearchTotals(() => f.hooks.search('copper', 50, { from: place })), one => one), 'copper', {});
+  assert.ok(refused); assert.equal(value.results.length, 4); assert.equal(value.total, 4); assert.equal(value.whole, true, 'so the page takes this total for the whole library'); assert.equal(value.next, undefined);
+});
+
+test('known hits are shown although there was no time left to look at the attachments and unread parts of all others', async t => {
+  const { f, slow, search, ids } = await slowLibrary(t, 16, n => n < 8 ? 'copper wire ' + n : 'rain ' + n);
+  assert.equal((await search()).results.length, 8);
+  // Nothing is remembered about what was read before, as after a start of the program. Every full reading takes nearly a second.
+  for (let n = 0; n < 16; n++) f.storeState.sessionDiskWriteSeq.set('S' + n, (f.storeState.sessionDiskWriteSeq.get('S' + n) || 0) + 1);
+  Object.assign(slow, { on: true, list: 0, scan: () => 900 }); const value = await search();
+  assert.equal(value.reason, undefined); assert.ok(value.results.length > 0); assert.equal(value.total, 8); assert.equal(value.coverage.complete, false, 'and nobody says that everything was looked at');
+  assert.ok(value.coverage.unprovenSessions > 0);
+  slow.on = false; const again = await search(); assert.equal(ids(again).length, 8); assert.equal(again.coverage.complete, true); assert.equal(again.coverage.unprovenSessions, undefined);
+});
+
+test('a tool that waited for a conversation to be read does not lose what it knew before', async t => {
+  const { f, slow, put, search } = await slowLibrary(t, 8, n => 'copper wire ' + n);
+  assert.equal((await search()).total, 8); await put('New', 'copper too, just written', Date.UTC(2026, 3, 30));
+  Object.assign(slow, { on: true, list: 60, scan: id => id === 'New' ? 5500 : 10 });   // reading the new one takes longer than the search has left
+  const value = await f.model('copper'); assert.equal(value.reason, undefined); assert.ok(value.results.length >= 8, value.results.length + ' of 8 known hits');
+});

@@ -164,19 +164,19 @@ try {
   const auth = { 'x-wcw-token': token };
   const sourceBound = process.env.RUYI_DISABLE_SEMANTIC !== '1';
   const gemma2 = process.env.RUYI_DISABLE_SEMANTIC !== '1' && (packaged || Boolean(process.env.RUYI_SEMANTIC_GEMMA2_ROOT) || fs.existsSync(path.join(WB, 'resources/gemma2/portable-lock.json')));
-  // 用 --require-semantic 对照默认模型，确保 B4、B5 和 H2b 取得首个完整的语义响应。
-  const requireCompleteSemantic = gemma2 || process.argv.includes('--require-semantic');
-  const semanticComplete = response => response.json?.semantic?.status === 'ready' && response.json.semantic.coverage === 'complete';
-  async function scoredSearch(query) {
-    const route = '/api/sessions/search?q=' + encodeURIComponent(query);
-    const deadline = Date.now() + 20000;
-    let response = await get(PORT, route, auth);
-    // 模型在加载期间只返回强词法证据。召回断言应检查首个完整语义回包。
-    while (requireCompleteSemantic && response.status === 200 && response.json?.ok === true && !semanticComplete(response) && Date.now() < deadline) {
-      await sleep(200);
-      response = await get(PORT, route, auth);
+  // --require-semantic:没有随包模型的机器上也坚持要「可能相关」那一组真的算完。
+  const withModel = gemma2 || process.argv.includes('--require-semantic');
+  const search = query => get(PORT, '/api/sessions/search?q=' + encodeURIComponent(query), auth);
+  const ids = rows => (rows || []).map(row => row.id);
+  // 「可能相关」是单独一发。模型装载、旧对话还没换算完时它会明说,等它说全部准备好再断言召回。
+  async function relatedSearch(query) {
+    const deadline = Date.now() + (withModel ? 60000 : 1);
+    for (;;) {
+      const { status, json } = await get(PORT, '/api/sessions/search?part=related&q=' + encodeURIComponent(query), auth);
+      const settled = json?.state === 'ready' && json.count.prepared === json.count.sessions;
+      if (settled || Date.now() >= deadline) return { status, json, settled };
+      await sleep(300);
     }
-    return response;
   }
 
   // ── A 鉴权与入参 ──────────────────────────────────────────────────────────────────────────
@@ -199,27 +199,20 @@ try {
   const hereString = await get(PORT, '/api/sessions/search?q=' + encodeURIComponent('here-string'), auth);
   ok((hereString.json?.results || [])[0]?.id === 'sess-beta', 'B3 ASCII 词命中正文');
 
-  const canary = await scoredSearch('流量 观察');
-  if (packaged) {
-    const policy = canary.json?.semantic?.admission?.policyId;
-    const constrained = await scoredSearch('等待多少分钟');
-    const natural = await scoredSearch('我之前聊过哪个话题？');
-    ok(semanticComplete(canary) && policy === 'embeddinggemma2-global-eligible-k1-cos070-window-v1'
-        && semanticComplete(constrained) && constrained.json.semantic.admission?.policyId === 'embeddinggemma2-session-question-k10-dev-v5-reference-v1'
-        && semanticComplete(natural) && natural.json.semantic.admission?.policyId === 'embeddinggemma2-session-question-k10-dev-v5-reference-v1',
-      `解压包使用 EmbeddingGemma 2 的完整索引和检索策略（${policy}）`);
-  }
-  const offline = sourceBound && !requireCompleteSemantic;
-  const lexicalFallback = response => response.json?.ok === true && response.json.semantic?.status === 'unavailable'
-    && response.json.semantic.coverage === 'partial' && response.json.results.length === 0;
-  const strong = await get(PORT, '/api/sessions/search?q=' + encodeURIComponent('灰度发布 流量'), auth);
-  ok(strong.json?.results?.some(r => r.id === 'sess-delta'), 'B4a 同条消息内的多词证据可召回');
-  ok(offline ? lexicalFallback(canary) : (!requireCompleteSemantic || semanticComplete(canary)) && (canary.json?.results || []).some(r => r.id === 'sess-delta'),
-    `B4 跨消息多词查询${offline ? '在缺少模型时不放行' : '命中'}(语义 ${canary.json?.semantic?.status}/${canary.json?.semantic?.coverage})`);
-
-  const typo = await scoredSearch('powersell here string');
-  ok(offline ? lexicalFallback(typo) : (!requireCompleteSemantic || semanticComplete(typo)) && (typo.json?.results || []).some(r => r.id === 'sess-beta'),
-    `B5 拼写漂移(powersell)${offline ? '在缺少模型时不放行' : '仍能命中'}(语义 ${typo.json?.semantic?.status}/${typo.json?.semantic?.coverage}，实得 ${JSON.stringify((typo.json?.results || []).map(r => r.id))})`);
+  // 两组分工(3.3):字面命中要求同一处写着全部的词;只写着一部分的另放 some,只作提示;按意思相近的走 part=related。
+  const strong = await search('灰度发布 流量');
+  ok(ids(strong.json?.results).includes('sess-delta') && strong.json.results.every(row => row.match === 'words'), 'B4a 同条消息内的多词证据可召回');
+  const canary = await search('流量 观察');
+  ok(!ids(canary.json?.results).includes('sess-delta') && canary.json?.some?.some(row => row.id === 'sess-delta' && row.match === 'some'),
+    `B4 两个词分在两条消息里:不算字面命中,作为「只有部分词」提示(实得 ${JSON.stringify([ids(canary.json?.results), ids(canary.json?.some)])})`);
+  const typo = await search('powersell here string');
+  ok(!ids(typo.json?.results).includes('sess-beta') && ids(typo.json?.some).includes('sess-beta'),
+    `B5 拼写漂移(powersell):不冒充字面命中,仍作为提示出现(实得 ${JSON.stringify([ids(typo.json?.results), ids(typo.json?.some)])})`);
+  const near = await relatedSearch('流量 观察'), drift = await relatedSearch('powersell here string');
+  if (withModel) ok(near.settled && ids(near.json.results).includes('sess-delta') && drift.settled && ids(drift.json.results).includes('sess-beta') && [...near.json.results, ...drift.json.results].every(row => row.match === 'related'),
+    `B6 模型可用:两条都在「可能相关」里(${near.json?.state} ${JSON.stringify([ids(near.json?.results), ids(drift.json?.results)])})`);
+  else ok(near.status === 200 && near.json?.ok === true && near.json.results.length === 0 && typeof near.json.state === 'string' && near.json.state !== 'ready',
+    `B6 没有模型:「可能相关」为空并说明原因(${near.json?.state}),字面命中不受影响`);
 
   // ── C 脱敏:正文里粘过的密钥不能因为"搜了一下"就漏出去 ─────────────────────────────────
   const secret = await get(PORT, '/api/sessions/search?q=' + encodeURIComponent('provider 超时'), auth);
@@ -313,9 +306,10 @@ try {
   const noisePreview = await get(PORT, '/api/sessions/search?preview=1&q=' + encodeURIComponent(noiseQuery), auth);
   ok(noisePreview.status === 200 && noisePreview.json?.lexicalPreview === true && noisePreview.json.coverage?.complete === true && noisePreview.json.results?.length === 0,
     `H2 后台回执 / 系统行不进词法索引(HTTP ${noisePreview.status}，索引完整 ${noisePreview.json?.coverage?.complete})`);
-  const noise = await scoredSearch(noiseQuery);
-  ok((!requireCompleteSemantic || semanticComplete(noise)) && noise.json?.results?.length === 0,
-    `H2b 无相关来源的查询不应召回(HTTP ${noise.status}，语义 ${noise.json?.semantic?.status}/${noise.json?.semantic?.coverage}，实得 ${JSON.stringify((noise.json?.results || []).map(r => ({ id: r.id, matchMode: r.matchMode, ordinal: r.reference?.messageOrdinal, score: r.semanticScore })))})`);
+  const noise = await search(noiseQuery), noiseNear = await relatedSearch(noiseQuery);
+  const shown = [...(noise.json?.results || []), ...(noise.json?.some || []), ...(noiseNear.json?.results || [])].map(row => row.snippet);
+  ok(noise.json?.results?.length === 0 && !shown.some(text => /ZXQJ|噪声回执/.test(text)),
+    `H2b 完整搜索与「可能相关」同样不拿回执来答(${JSON.stringify(shown)})`);
   // 只沾一个常见词的会话不算命中:「导出」只在 alpha 里出现,但查询另外两个词它都没有
   const weak = await get(PORT, '/api/sessions/search?q=' + encodeURIComponent('导出 季度报表 同比'), auth);
   ok(!(weak.json?.results || []).some(r => r.id === 'sess-alpha'), `H3 只沾一个词的会话不进结果(${JSON.stringify((weak.json?.results || []).map(r => r.id))})`);

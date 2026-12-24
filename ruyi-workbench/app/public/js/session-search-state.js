@@ -1,11 +1,12 @@
 'use strict';
 
-// 150 号文 U2／U11：左栏线程搜索的客户端状态机（纯函数、零 DOM、零 import、零 fetch）。
-// 请求、去抖、序号丢弃仍然只住 session-experience.js 一处；本文件只回答三个问题：
-//   ① 一发回包怎么并进已有状态（超时的空回包不许把已出的结果清掉）—— nextSessionSearchState／failedSessionSearchState；
-//   ② 回包之后要不要接着搜、隔多久（连续超时退避，到顶就停下、露出「继续搜索」）—— sessionSearchFollowUp；
-//   ③ 搜索框下那一句说明说什么（按状态互斥，只说一件事）—— sessionSearchNotices。
-//   ④ 一发被服务端以「前提变了」拒绝（409 …_changed）时值不值得静默重开一次 —— sessionSearchRestartable。
+// 150 号文 U2／U11，3.3 起分两组：左栏线程搜索的客户端状态机（纯函数、零 DOM、零 import、零 fetch）。
+// 请求、去抖、序号丢弃只住 session-search.js 一处；本文件只回答这几个问题：
+//   ① 一发回包怎么并进已有状态（超时的空回包不许把已出的结果清掉；时间到了没搜完的，后一段接在后面）—— nextSessionSearchState／failedSessionSearchState；
+//   ② 回包之后要不要接着搜、隔多久、从哪里接 —— sessionSearchFollowUp；第二组要不要再问 —— relatedFollowUp；
+//   ③ 搜索框下那一句、两组各自标题下那一句说什么（按状态互斥，只说一件事）—— sessionSearchNotices／wordsNotice／relatedNotice；
+//   ④ 一发被服务端以「前提变了」拒绝（409 …_changed）时值不值得静默重开一次 —— sessionSearchRestartable；
+//   ⑤ 两组各列哪些线程、什么顺序 —— searchSections。第一组只有真含这些词的；第二组是猜测，永远不与第一组重复。
 // dev-harness/unit/session-search-state.test.js 直接 import 跑真值表。
 
 export const SESSION_SEARCH_REFRESH_MS = 500;
@@ -53,9 +54,8 @@ export function searchMessageIndex(session, hit) {
   return matchesExcerpt(message) ? index : -1;
 }
 
-// 这一发是不是「超时」：只认源级截止（reason:'deadline'／coverage.phase==='timeout'）。只有语义编码超时、关键词
-// 检索已完整时（13ap 照样回 semantic.status:'timeout'），这一发的结果与覆盖率是权威的 —— 不保留旧结果、不说「已暂停」，
-// 说明走语义回退那一档（1C 审查：否则「已索引 100/100」与「超时已暂停」并列，完整零命中还会被旧结果顶替）。
+// 这一发是不是「超时」：整发到点、什么都没来得及给（reason:'deadline'／coverage.phase==='timeout'）。搜到一半到点的不算：
+// 那一发带着已经搜到的和 next，见 nextSessionSearchState。
 export function sessionSearchTimedOut(response) {
   if (!response || typeof response !== 'object') return false;
   return response.reason === 'deadline'
@@ -88,24 +88,35 @@ function sameQuery(previous, query) {
   return previous && typeof previous === 'object' && previous.query === query ? previous : null;
 }
 
+const list = value => (Array.isArray(value) ? value : []);
+const idOf = row => String((row && row.id) || '');
+// 接在后面的一段：同一条线程只列一次，先到的那一行留着。
+const appended = (rows, more) => { const seen = new Set(rows.map(idOf)); return rows.concat(more.filter(row => !seen.has(idOf(row)))); };
+
 // ① 成功回包（ok + results 数组）并进状态。超时（或被索引变化顶掉）且本次结果为空、上一次同一查询词手上有结果时：
-// 保留上一次的结果与上一次的覆盖率／语义状态（timedOut 照实记下，说明那一句据此说「已暂停」）。
-// 换了查询词（previous.query 不同）就是全新状态，计数归零。
-export function nextSessionSearchState(previous, response, query) {
+// 保留上一次的结果与上一次的覆盖率（timedOut 照实记下，说明那一句据此说「已暂停」）。
+// 换了查询词（previous.query 不同）就是全新状态，计数归零。from：这一发是上一发 next 之后的那一段，接在后面、总数相加；
+// 途中刚被写过的（moved）可能前面已经数过，手上没有的才加一。response.whole：服务端换了一种搜法，这一发又是整库的，总数以它为准。
+export function nextSessionSearchState(previous, response, query, { from = '' } = {}) {
   const prior = sameQuery(previous, query);
   const timedOut = sessionSearchTimedOut(response);
   const timeouts = timedOut ? ((prior && Number(prior.timeouts)) || 0) + 1 : 0;
-  const results = Array.isArray(response && response.results) ? response.results : [];
+  const results = list(response && response.results), added = Boolean(from && prior && Array.isArray(prior.results)), whole = !added || response.whole === true;
+  const total = Number.isSafeInteger(response && response.total) ? response.total : results.length;
+  const known = added ? new Set(prior.results.map(idOf)) : null, moved = added ? results.filter(row => row.moved && !known.has(idOf(row))).length : 0;
   const fresh = {
-    query, results, loading: false, failed: false,
-    coverage: response && response.coverage, semantic: response && response.semantic,
+    query, loading: false, failed: false,
+    results: added ? appended(prior.results, results) : results, total: whole ? total : total + (Number(prior.total) || 0) + moved,
+    some: !added ? list(response && response.some) : appended(list(prior.some), list(response && response.some)),
+    coverage: response && response.coverage, next: (response && response.next) || '',
+    cutShort: (whole ? 0 : Number(prior.cutShort) || 0) + (Number(response && response.coverage && response.coverage.cutShort) || 0),   // 太长、只读了一部分的
     lexicalPreview: Boolean(response && response.lexicalPreview === true),
+    related: prior ? prior.related : undefined,
     timedOut, timeouts,
     ...(response && response.skippedActive > 0 ? { skippedActive: response.skippedActive } : {}),   // 正在运行、这次没有搜的对话
   };
   if ((timedOut || sessionSearchSuperseded(response)) && !results.length && prior && Array.isArray(prior.results) && prior.results.length) {
-    return { ...fresh, results: prior.results, coverage: prior.coverage || fresh.coverage,
-      semantic: prior.semantic || fresh.semantic, lexicalPreview: false, kept: true };
+    return { ...fresh, results: prior.results, total: prior.total, some: list(prior.some), next: '', cutShort: prior.cutShort, coverage: prior.coverage || fresh.coverage, lexicalPreview: false, kept: true };
   }
   return fresh;
 }
@@ -118,38 +129,35 @@ export function failedSessionSearchState(previous, query, error) {
   const keep = prior && Array.isArray(prior.results) ? prior : null;
   return {
     query, results: keep ? keep.results : null, loading: false, failed: true,
-    coverage: keep ? keep.coverage : undefined, semantic: keep ? keep.semantic : undefined,
+    ...(keep ? { total: keep.total, some: list(keep.some), related: keep.related } : {}),
+    coverage: keep ? keep.coverage : undefined,
     error: status >= 500 ? 'server' : 'network', timedOut: false, timeouts: 0, canResume: true,
   };
 }
 
-// ② 回包之后：{ next:true, delayMs } 接着搜；{ next:false, resume } 停下（resume 为真则露出「继续搜索」）。
-// 判据与修前同源（源进度前进／语义片段前进／预览／语义模型加载中前三次），只多两条：
-//   · 本发超时 → 等待时长按连续超时次数退避；连续超时超过退避表长度就停（不再每 0.5 s 打一发 15 s 的请求，上限 127 次）；
-//   · 停在超时上一律 resume（界面说「超时已暂停」，按钮必须在）。
+// ② 回包之后：{ next:true, delayMs, from? } 接着搜；{ next:false, resume } 停下（resume 为真则露出「继续搜索」）。
+//   · 时间到了只搜到一半（response.next）→ 马上从那里接着搜，手上的先画着；
+//   · 索引还在建、还在往前走 → 隔一会儿整份再问；
+//   · 本发超时 → 等待时长按连续超时次数退避；连续超时超过退避表长度就停；停在超时上一律 resume（界面说「超时已暂停」，按钮必须在）。
 export function sessionSearchFollowUp({ response, previous, refreshAttempt = 0, timeouts = 0 } = {}) {
   const coverage = response && response.coverage;
-  const semantic = response && response.semantic;
   const sourcePending = Boolean(coverage && coverage.complete === false && coverage.pendingSessions > 0
     && ['pending', 'building', 'idle'].includes(coverage.phase));
   const sourceAdvanced = Boolean(coverage && coverage.phase === 'timeout' && coverage.preparedThisRequest > 0)
     || (sourcePending && Number.isSafeInteger(coverage.indexedSessions)
       && coverage.indexedSessions > ((previous && previous.coverage && previous.coverage.indexedSessions) ?? 0));
-  const semanticAdvanced = Boolean(semantic && !semantic.truncated && semantic.coverage !== 'complete'
-    && semantic.cachedFragments > ((previous && previous.semantic && previous.semantic.cachedFragments) ?? 0));
-  const semanticPending = Boolean(semantic && ['loading', 'partial', 'timeout'].includes(semantic.status)
-    && !semantic.truncated && semantic.coverage !== 'complete');
   const lexicalPreview = Boolean(response && response.lexicalPreview === true);
   // 被索引变化顶掉的那一发没有给出答案：接着再问（与预览同一节奏），不当成「搜完了」停下。
   const superseded = sessionSearchSuperseded(response);
-  // 151 阶段 4A:索引与语义向量改由后台建。后台还在建/编(哪怕这两发之间计数没涨,比如正在建一条大会话)就接着拉;
+  // 151 阶段 4A:索引由后台建。后台还在建(哪怕这两发之间计数没涨,比如正在建一条大会话)就接着拉;
   // 只剩被跳过的会话(超出预算,稍后自动重试)时不再空转。
   const background = coverage && coverage.background;
   const skippedOnly = Boolean(background && background.skippedSessions > 0 && coverage.pendingSessions <= background.skippedSessions);
-  const backgroundBusy = Boolean(background && ['building', 'encoding', 'waiting'].includes(background.state) && !skippedOnly
-    && (sourcePending || semanticPending));
+  const backgroundBusy = Boolean(background && ['building', 'waiting'].includes(background.state) && !skippedOnly && sourcePending);
+  const halfway = Boolean(!lexicalPreview && response && response.next), cut = Boolean(!lexicalPreview && coverage && coverage.unsearchedSessions > 0);
+  if (halfway && refreshAttempt < SESSION_SEARCH_MAX_REFRESH) return { next: true, delayMs: 0, from: response.next };
   const canContinue = !['paused', 'disabled'].includes(coverage && coverage.phase)
-    && (lexicalPreview || superseded || sourceAdvanced || semanticAdvanced || backgroundBusy || (semantic && semantic.status === 'loading' && refreshAttempt < 3));
+    && (lexicalPreview || superseded || sourceAdvanced || backgroundBusy);
   const timedOut = sessionSearchTimedOut(response);
   const backoffSpent = timedOut && timeouts > SESSION_SEARCH_TIMEOUT_BACKOFF_MS.length;
   if (canContinue && refreshAttempt < SESSION_SEARCH_MAX_REFRESH && !backoffSpent) {
@@ -158,7 +166,15 @@ export function sessionSearchFollowUp({ response, previous, refreshAttempt = 0, 
       : background && background.state === 'waiting' ? SESSION_SEARCH_WAITING_MS : SESSION_SEARCH_REFRESH_MS;
     return { next: true, delayMs };
   }
-  return { next: false, resume: Boolean(timedOut || superseded || sourcePending || semanticPending) };
+  return { next: false, resume: Boolean(timedOut || superseded || sourcePending || halfway || cut) };
+}
+
+// ② 第二组自己的一发回来之后要不要再问。模型还在加载就隔几秒再问，一分钟为限；没来得及的再试一次。「只准备好了一部分」不追着问：
+// 每问一次，后台就要停下来让一次路。
+export const RELATED_RETRY_MS = 3000;
+export function relatedFollowUp(related, attempt = 0) {
+  const state = related && related.state;
+  return (state === 'loading' && attempt < 20) || (state === 'timeout' && attempt < 1) ? { next: true, delayMs: RELATED_RETRY_MS } : { next: false };
 }
 
 function coverageCounts(coverage) {
@@ -167,18 +183,18 @@ function coverageCounts(coverage) {
 }
 
 // ③ 搜索框下的说明：返回 [{ key, params }]。第一条是【互斥】的主说明，按下面的先后只取一条：
-//   出错 → 准备中（关键词预览、索引尚未完成或在等整次超时的重试）→ 超时已暂停可继续 → 索引已暂停 → 部分覆盖可继续 → 语义加载／降级／不全 → 完成（覆盖率）。
+//   出错 → 准备中（关键词预览、索引尚未完成或在等整次超时的重试）→ 超时已暂停可继续 → 索引已暂停 → 部分覆盖可继续 → 完成（覆盖率）。
 // 只有「完成」那一档才在后面附「另有 N 个附件／消息待验证」—— 它们与主说明不矛盾，其余各档不附，免得一句话压住列表。
 export function sessionSearchNotices(state) {
   const s = state && typeof state === 'object' ? state : {};
   const coverage = s.coverage || null;
-  const semantic = s.semantic || null;
   const counts = coverageCounts(coverage);
   if (s.error) {
     if (!(Array.isArray(s.results) && s.results.length)) return [{ key: 'session.searchFailedEmpty' }];
     // 保留下来的上一次覆盖率一并说出来:用户知道手上这批结果是在索引到哪一步时搜出来的。
     return [counts ? { key: 'session.searchFailedCoverage', params: counts } : { key: 'session.searchFailed' }];
   }
+  if (s.next) return [{ key: 'session.searchHalfway', params: { count: (coverage && coverage.unsearchedSessions) || 1 } }];
   const waitingForIndex = (s.loading || s.continuing) && (coverage?.complete !== true || s.timedOut);
   if (waitingForIndex || (s.lexicalPreview && !s.canResume)) {
     if (s.lexicalPreview && !(Array.isArray(s.results) && s.results.length)) return [{ key: 'session.searchPreviewEmpty' }];
@@ -195,14 +211,57 @@ export function sessionSearchNotices(state) {
   if (skipped && counts && coverage.complete === false) return [{ key: 'session.searchSkippedSessions', params: { ...counts, count: skipped } }];
   if (s.skippedActive > 0 && counts) return [{ key: 'session.searchActiveSkipped', params: { ...counts, count: s.skippedActive } }];
   if (s.canResume && counts && coverage.complete === false) return [{ key: 'session.searchPartialResumable', params: counts }];
-  if (semantic && !['disabled', 'deferred'].includes(semantic.status)) {
-    if (semantic.status === 'loading') return [{ key: 'session.semanticLoading' }];
-    if (['unavailable', 'timeout', 'overloaded'].includes(semantic.status) && !semantic.cachedFragments) return [{ key: 'session.semanticFallback' }];
-    if (semantic.coverage !== 'complete') return [{ key: 'session.semanticPartial', params: { cached: semantic.cachedFragments || 0, total: semantic.candidateFragments || 0 } }];
-  }
   if (!counts) return [];
   const out = [{ key: 'session.searchCoverage', params: counts }];
   if (coverage.attachments && coverage.attachments.unverifiedFullText > 0) out.push({ key: 'session.searchUnverifiedAttachments', params: { count: coverage.attachments.unverifiedFullText } });
   if (coverage.messages && coverage.messages.unverifiedText > 0) out.push({ key: 'session.searchUnverifiedMessages', params: { count: coverage.messages.unverifiedText } });
   return out;
+}
+
+// ③ 第一组空着时那一句。「没有」只在每一条都读过之后才说。hidden：命中了、但行还没取来的条数。
+export function wordsNotice(state, hidden = 0) {
+  const s = state && typeof state === 'object' ? state : {}, coverage = s.coverage || {};
+  if (hidden > 0) return { key: 'session.searchWordsRows', params: { count: hidden } };
+  if (s.failed && !s.loading) return { key: 'session.searchWordsNames' };
+  if (!s.loading && !Array.isArray(s.results) && String(s.query || '').length < 2) return { key: 'session.searchWordsShort' };
+  if (!Array.isArray(s.results) || s.loading && !s.results.length && !s.coverage) return { key: 'session.searchWordsLooking' };
+  const unread = (coverage.unsearchedSessions || 0) + (coverage.pendingSessions || 0) + (s.skippedActive || 0) + (s.cutShort || 0);
+  if (s.lexicalPreview || s.timedOut || unread) return unread ? { key: 'session.searchWordsNoneYet', params: { count: unread } } : { key: 'session.searchWordsLooking' };
+  return { key: 'session.searchWordsNone' };
+}
+// ③ 第二组标题下那一句：有结果时先说清这是猜测，准备不全时补一句到了哪一步；没有结果时说为什么没有。
+const RELATED_EMPTY = Object.freeze({ code: 'session.relatedCode', loading: 'session.relatedLoading', off: 'session.relatedOff', paused: 'session.relatedPaused',
+  unavailable: 'session.relatedUnavailable', timeout: 'session.relatedTimeout' });
+export function relatedNotice(related, shown) {
+  if (shown > 0) {
+    const count = related && related.count;
+    return count && count.prepared < count.sessions ? { key: 'session.relatedPartial', params: { prepared: count.prepared, total: count.sessions } } : { key: 'session.relatedGuess' };
+  }
+  if (!related || related.state === 'asking') return { key: 'session.relatedAsking' };
+  if (RELATED_EMPTY[related.state]) return { key: RELATED_EMPTY[related.state] };
+  const count = related.count;
+  if (count && count.above > 0) return { key: 'session.relatedAbove' };   // 意思相近的都含这些词，已经在第一组里
+  return count && count.prepared < count.sessions ? { key: 'session.relatedNoneYet', params: { prepared: count.prepared, total: count.sessions } } : { key: 'session.relatedNone' };
+}
+
+// ⑤ 意思相近的与含有其中几个词的轮流排，意思相近的在前，谁也挤不掉谁。工具那一面是服务端 13ao 的 mix，同一条规则。
+export function mixRelated(near, some, limit) {
+  const out = [], seen = new Set(), lists = [list(near).slice(), list(some).slice()];
+  for (let turn = 0; out.length < limit && (lists[0].length || lists[1].length); turn += 1) {
+    const row = lists[turn % 2].shift();
+    if (!row || seen.has(idOf(row))) continue;
+    seen.add(idOf(row)); out.push(row);
+  }
+  return out;
+}
+export const RELATED_SHOWN = 5;
+export const RELATED_MOST = 10;
+// named：左栏自己按显示名、任务名、文件夹认出来的线程 id（服务端搜的是会话里存的标题）。它们也真含这些字，排在服务端给的后面。
+export function searchSections(state, named = []) {
+  const s = state && typeof state === 'object' ? state : {}, words = list(s.results).slice(), listed = new Set(words.map(idOf));
+  for (const id of named) if (id && !listed.has(id)) { listed.add(id); words.push({ id, named: true }); }
+  // 服务端命中的比给出的行多时，名字里有这些字的多半已经数在里面了，不再加一遍。
+  const given = list(s.results).length, extra = Number(s.total) > given ? 0 : words.length - given;
+  const related = mixRelated(list(s.related && s.related.results).filter(row => !listed.has(idOf(row))), list(s.some).filter(row => !listed.has(idOf(row))), RELATED_MOST);
+  return { words, total: Math.max(words.length, (Number(s.total) || 0) + extra), related };
 }

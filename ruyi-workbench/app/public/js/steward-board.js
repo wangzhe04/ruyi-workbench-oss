@@ -55,6 +55,7 @@ import { stewardEngineReady } from './steward-conversation.js';   // 走查 U12�
 // 单开一条 import 行是刻意的：steward-board.static D4 逐字钉着上面那两行 steward-drawer 导入的写法，
 // 而 D4 要守的是「动作走抽屉同一段原语」这件事，不该为一次收编去动它（32 号文 §4 纪律 5）。
 import { confirmDanger } from './confirm-panel.js';
+import { createRailSearch, railSearchFilter, searchLines } from './rail-search.js';
 // 121 走查1-②：行尾那枚「⋯」点开的是【同一份】动作表，开合走两壳共用的浮层原语（layer 模式：
 // 不新建 .popover、不外挂 body，节点与挂载点都是行上现成的那两个）—— Esc／点外／同一时刻只允许
 // 一张菜单／焦点归还锚点全部现成，不在本模块写第二套开合。chip 菜单走的也是它（steward-chips.js）。
@@ -555,6 +556,8 @@ export function createStewardBoard({
     unfinished: 'rail.group.unfinished',
     doneToday: 'rail.group.doneToday',
     earlier: 'rail.group.earlier',
+    searchWords: 'session.searchWords',
+    searchRelated: 'session.searchRelated',
   });
   // 「更早」默认折叠（§2.3）；其余各组默认展开。用户点过就记在这一程里（不落本机偏好）。
   const railGroupClosed = new Map([['earlier', true]]);
@@ -729,32 +732,9 @@ export function createStewardBoard({
   }
 
   // 搜索（Ctrl+K）：框还是 2.0 那一个（#sessionSearch），过滤在这里。
-  // 两条路合一：①「后端内容搜索」命中的会话 id 集合（113b 那条路由与去抖仍住 session-experience，
-  // 本模块只读它的结果快照）；② 没有后端命中时按标题子串过滤。判据只有这一处。
-  // 修两处「搜不全」:①后端命中与标题子串【并集】—— 修前后端结果一到就只认它(前 30 条),标题里明明有这个词的
-  // 会话反而被滤掉;② 左栏只取了最新 200 条会话的行,更早的会话后端搜到了也画不出来 —— 缺的那几条按 id 补取
-  // (loadSearchExtras),只在搜索时并进来。命中的摘录挂在行下面,看得出为什么搜到它。
-  const RAIL_MATCH_KEYS = { lexical: 'session.searchMatchLexical', semantic: 'session.searchMatchSemantic', both: 'session.searchMatchBoth' };
-  function railFilter() {
-    const input = byId('sessionSearch');
-    const query = String((input && input.value) || '').trim().toLowerCase();
-    if (!query) return null;
-    const snapshot = searchState() || null;
-    const results = snapshot && Array.isArray(snapshot.results) && String(snapshot.query || '').toLowerCase() === query ? snapshot.results : null;
-    const hit = results ? new Set(results.map(item => String((item && item.id) || ''))) : null;
-    const snippets = new Map(), modes = new Map();
-    for (const item of results || []) if (item && item.id && item.snippet) snippets.set(String(item.id), String(item.snippet));
-    // 151 阶段 4A(150 U5):每条命中标命中方式(关键词 / 按意思 / 两者),挂在摘录前面。
-    for (const item of results || []) if (item && item.id && RAIL_MATCH_KEYS[item.matchMode]) modes.set(String(item.id), item.matchMode);
-    return { query, ids: hit, snippets, modes, results };
-  }
-  function railRowMatches(row, filter) {
-    if (!filter) return true;
-    if (filter.ids && filter.ids.has(String(row.sessionId || ''))) return true;
-    const hay = [row.displayTitle, row.title, row.missionTitle, row.cwd]
-      .map(value => String(value || '').toLowerCase());
-    return hay.some(value => value.includes(filter.query));
-  }
+  // 谁算命中、分到哪一组只在 rail-search.js（railSearchFilter）；请求与去抖住 session-search.js，本模块只读它的结果快照。
+  // 左栏只取了最新 200 条会话的行，更早的会话搜到了也没有行可画 —— 缺的那几条按 id 补取（loadSearchExtras），只在搜索时并进来。
+  const railFilter = () => railSearchFilter((byId('sessionSearch') || {}).value, searchState(), rows.concat(searchExtraRows));
   // 搜索命中、但不在已取到的那一页里的会话:按 id 补取它们的行。同一组 id 只取一次;查询一变旧结果作废。
   let searchExtraRows = [];
   let searchExtraKey = '';
@@ -764,7 +744,7 @@ export function createStewardBoard({
     return Boolean(id) && searchExtraRows.some(row => row && String(row.sessionId || '') === id);
   }
   function loadSearchExtras(filter) {
-    if (!filter || !filter.ids) { searchExtraRows = []; searchExtraKey = ''; return; }
+    if (!filter) { searchExtraRows = []; searchExtraKey = ''; return; }
     const have = new Set(rows.map(row => String((row && row.sessionId) || '')));
     const missing = [...filter.ids].filter(id => id && !have.has(id)).slice(0, 60);
     const key = filter.query + '|' + missing.join(',');
@@ -1351,7 +1331,8 @@ export function createStewardBoard({
     'rail.liveRunning', 'rail.liveTool', 'rail.liveToolAgo', 'rail.justNow', 'stewardShell.board.stopBlocker', 'stewardShell.board.prioritize',
     'stewardShell.board.stop', 'stewardShell.board.openThread', 'stewardShell.board.newThread', 'session.pin',
     'session.unpin', 'session.rename', 'session.delete', 'rail.collapse', 'rail.expand',
-    'stewardShell.drawer.missionUnfiled', 'mission.state.quick_ask', 'stewardShell.board.threadCount']);
+    'stewardShell.drawer.missionUnfiled', 'mission.state.quick_ask', 'stewardShell.board.threadCount',
+    'session.searchMatchSome', 'session.searchInTask']);
   let railUnits = new Map();            // 件键 -> { sig, nodes, chips: Map(sessionId -> { host, shown }) }
   let railSections = new Map();         // 组键 -> { section, head, headSig, tasks }
   const railUnitBySession = new Map();  // sessionId -> 件键（paintRailLive 按它作废签名）
@@ -1432,12 +1413,11 @@ export function createStewardBoard({
     }
   }
   // 一件：签名相同且每行 chip「印不印」没变 → 原样复用上一拍那几个节点（时间字变了就地改字）；否则照原样重建。
-  function railUnit(group, selected, filter) {
+  // hit：搜索时这条线程是怎么找到的（摘录、哪一种猜测）。
+  function railUnit(group, selected, hit = null) {
     const multi = group.rows.length > 1;
-    const key = (multi ? 'm:' : 's:') + group.missionId;
-    const snippet = !multi && filter ? filter.snippets.get(String(group.rows[0].sessionId || '')) : '';
-    const matchMode = snippet && filter.modes ? filter.modes.get(String(group.rows[0].sessionId || '')) || '' : '';
-    const sig = railUnitSig(group, selected, matchMode ? snippet + '\u0001' + matchMode : snippet);
+    const key = hit ? 'q:' + group.rows[0].sessionId : (multi ? 'm:' : 's:') + group.missionId;
+    const sig = railUnitSig(group, selected, hit ? [hit.snippet, hit.group, hit.match, group.task].join('\u0001') : '');
     const cached = railUnits.get(key);
     if (cached && cached.sig === sig && group.rows.every(row => {
       const chips = cached.chips.get(String(row.sessionId || ''));
@@ -1451,13 +1431,8 @@ export function createStewardBoard({
     const timeSig = railUnitTimeSig(group);
     if (multi) return [key, { sig, timeSig, chips, nodes: [railTaskRow(group, selected), railThreadList(group, selected, chips)] }];
     // 单线程任务：那一行【就是】它的线程行（不画任务层）。验收 a/b 落在它的卡尾。
-    const threadRow = renderThreadRow(group.rows[0], { missionId: group.missionId, selected, facts: missionFacts(group), chips });
-    if (snippet) {
-      const line = el('div', 'steward-board-sub rail-search-snippet');
-      if (matchMode) { const badge = el('span', 'rail-search-match rail-search-match-' + matchMode, t(RAIL_MATCH_KEYS[matchMode])); badge.dataset.matchMode = matchMode; line.appendChild(badge); }
-      line.appendChild(doc().createTextNode(snippet));
-      threadRow.appendChild(line);
-    }
+    const threadRow = renderThreadRow(group.rows[0], { missionId: group.missionId, selected, facts: hit && group.task ? null : missionFacts(group), chips });
+    if (hit) for (const line of searchLines({ el, t }, hit, group.task)) threadRow.appendChild(line);
     return [key, { sig, timeSig, chips, nodes: [threadRow] }];
   }
   // 按 wanted 的顺序对账 parent 的子节点：已在位的不动，其余插入／挪动，多出来的摘掉。
@@ -1540,8 +1515,11 @@ export function createStewardBoard({
     const filter = railFilter();
     if (!filter) railSearch = null; else if (railSearch?.query !== filter.query) railSearch = { query: filter.query, shut: new Set() };
     loadSearchExtras(filter);
-    const groups = groupRows({ withSearchExtras: Boolean(filter) }).filter(group => group.rows.some(row => railRowMatches(row, filter)));
+    const stamp = railLocaleStamp();
+    if (stamp !== railStamp) { railStamp = stamp; railUnits = new Map(); railSections = new Map(); }
     const railCount = byId('railCount');
+    if (filter) return renderRailSearch(host, filter, railCount, focusSnap);
+    const groups = groupRows();
     const countText = groups.length ? String(groups.length) : '';
     if (railCount && railCount.textContent !== countText) railCount.textContent = countText;
     if (!groups.length) {
@@ -1550,16 +1528,13 @@ export function createStewardBoard({
       railSections = new Map();
       railUnitBySession.clear();
       if (boardReadQuality.missions.state !== 'ok') return 0;
-      // 117l-B2 ②（用户第五轮走查 2）：空态是「一句话 ＋ 一个出口」。搜索没命中时说的是另一句
-      // （既有键 session.noMatch），不把「还没有任务」这句假话印给一个正在搜索的人。
+      // 117l-B2 ②（用户第五轮走查 2）：空态是「一句话 ＋ 一个出口」。
       const empty = el('div', 'steward-board-empty');
-      empty.appendChild(el('p', 'steward-board-empty-say', t(filter ? 'session.noMatch' : boardEmptyKey(state && state.config))));
-      if (!filter) empty.appendChild(boardButton('stewardShell.board.newThread', () => newThread(''), { newThread: '1' }));
+      empty.appendChild(el('p', 'steward-board-empty-say', t(boardEmptyKey(state && state.config))));
+      empty.appendChild(boardButton('stewardShell.board.newThread', () => newThread(''), { newThread: '1' }));
       host.appendChild(empty);
       return 0;
     }
-    const stamp = railLocaleStamp();
-    if (stamp !== railStamp) { railStamp = stamp; railUnits = new Map(); railSections = new Map(); }
     const selected = railSelectedId();
     const buckets = new Map(RAIL_GROUP_KEYS.map(key => [key, []]));
     const now = new Date();
@@ -1576,7 +1551,7 @@ export function createStewardBoard({
       const entry = railSection(key, list.length, railGroupOpen(key));
       const wanted = [];
       for (const group of list) {
-        const [unitKey, unit] = railUnit(group, selected, filter);
+        const [unitKey, unit] = railUnit(group, selected);
         units.set(unitKey, unit);
         wanted.push(...unit.nodes);
         printed += 1;
@@ -1585,12 +1560,29 @@ export function createStewardBoard({
       sections.set(key, entry);
     }
     reconcileRailChildren(host, [...sections.values()].map(entry => entry.section));
+    keepRail(host, focusSnap, units, sections);
+    return printed;
+  }
+  function keepRail(host, focusSnap, units, sections) {
     railFocusRestore(host, focusSnap);
     railUnits = units;
     railSections = sections;
     railUnitBySession.clear();
     for (const [unitKey, unit] of units) for (const sessionId of unit.chips.keys()) railUnitBySession.set(sessionId, unitKey);
-    return printed;
+  }
+  // 正在搜索：两组（rail-search.js），一条线程一行。
+  const railSearchView = createRailSearch({ el, t, unit: (group, hit) => railUnit(group, railSelectedId(), hit), section: railSection, isOpen: railGroupOpen, reconcile: reconcileRailChildren, repaint: () => renderRail() });
+  function renderRailSearch(host, filter, railCount, focusSnap) {
+    const bySession = new Map();
+    for (const group of groupRows({ withSearchExtras: true })) for (const row of group.rows) {
+      const several = group.rows.length > 1 || group.threadCount > 1;
+      bySession.set(String(row.sessionId || ''), { ...group, rows: [row], origin: String(row.origin || ''), updatedAt: String(row.updatedAt || ''), task: several ? group.title : '' });
+    }
+    if (railUnits.size === 0 && railSections.size === 0) clear(host);   // 上一拍是空态那句话
+    const painted = railSearchView.paint(host, filter, id => bySession.get(id) || null);
+    if (railCount) railCount.textContent = painted.count ? String(painted.count) : '';
+    keepRail(host, focusSnap, painted.units, painted.sections);
+    return painted.count;
   }
 
   // ── 行动作（全部经 steward-drawer.js 导出的那一段原语，不复制）─────────────────
@@ -1703,8 +1695,8 @@ export function createStewardBoard({
     const id = String(sessionId || '');
     if (!id) return '';
     if (isStewardMode()) { dropHiddenSearch(); return openThread(id); }
-    const hit = railFilter()?.results?.find(item => item?.id === id && item.reference);
-    Promise.resolve(openSession(id, hit ? { searchHit: hit } : undefined)).catch(() => { /* 打不开那条会话不该把左栏打回去 */ });
+    const hit = railFilter()?.hits.get(id);
+    Promise.resolve(openSession(id, hit?.reference ? { searchHit: hit } : undefined)).catch(() => { /* 打不开那条会话不该把左栏打回去 */ });
     dropHiddenSearch(); renderRail();
     return id;
   }

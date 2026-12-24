@@ -39,7 +39,8 @@ import { workbenchThread } from './hyperlink-open.js';
 // 121-K2b（34 号文 §6.2）：线上事件名的那一份登记表（与 13r 的显式登记一一对拍，不各写一遍）。
 import { EVENT_STREAM_ROW_EVENTS, EVENT_STREAM_LIVE_EVENT, EVENT_STREAM_INSTANCE_EVENT } from './event-stream.js';
 // 150 号文 U2／U11：搜索回包怎么并进状态、要不要接着搜、说明说什么 —— 纯函数住那一个文件（单测直接 import）。
-import { nextSessionSearchState, failedSessionSearchState, searchMessageIndex, sessionSearchFollowUp, sessionSearchNotices, sessionSearchRestartable } from './session-search-state.js';
+import { searchMessageIndex, sessionSearchNotices } from './session-search-state.js';
+import { createSessionSearch } from './session-search.js';
 
 // 走查 S-11：run 的终态有 succeeded／failed／timed_out／cancelled／partial／stopped／interrupted 七种，而文案键修前只有前四种 ——
 // 其余三种显示成「[chat.background.partial]」，还一律红色。颜色按「这对用户意味着什么」分：成功＝绿、部分完成＝黄（warn）、
@@ -148,95 +149,11 @@ const onboardingWizard = registerOnboardingWizard(createOnboardingWizardDomain({
 }));
 // 「开始引导」/「重新打开引导」共用的入口。设置页按钮由组合根注入本函数。
 function openOnboardingWizard(options) { return onboardingWizard.openOnboardingWizard(options || {}); }   // options.startStep：管家「先接一个模型」卡直达引擎那一步
-// 113b: 内容搜索的客户端状态。旧的子串过滤一字未改，作为回退路径一直在：
-// 端点关闭、请求失败、还没返回时，侧栏看上去就是今天的样子，不会变成空白或报错。
-let sessionSearchState = { query: '', results: null, loading: false, failed: false };
-let sessionSearchTimer = 0;
-let sessionSearchSeq = 0;
-let sessionSearchAbort = null;
-const SESSION_SEARCH_MIN_QUERY = 2;
-const SESSION_SEARCH_DEBOUNCE_MS = 200;
-
-function sessionSearchQuery() {
-  return String($('sessionSearch')?.value || '').trim();
-}
-
-function cancelSessionSearch() {
-  clearTimeout(sessionSearchTimer);
-  sessionSearchTimer = 0;
-  sessionSearchSeq += 1;
-  sessionSearchAbort?.abort();
-  sessionSearchAbort = null;
-}
-
-// resume:用户按下「继续搜索」—— 同一查询词手上已有的结果与覆盖率留着(修前按钮一按就先清成 null,等于又清空一次),
-// 连续超时的计数归零(用户亲手再要一次,退避从头算)。
-// restart:3.1 左栏续搜 —— 上一发被服务端以「前提变了」拒绝(409 …_changed,判据 sessionSearchRestartable),这是那一次静默重开:
-// 同一种请求(预览仍是预览、续搜仍是续搜)再发一遍,已画出的结果留着、不出错误说明;重开的这一发再被拒绝才报错。
-function scheduleSessionSearch(refreshAttempt = 0, continueIndex = false, resume = false, restart = false) {
-  if (!Number.isSafeInteger(refreshAttempt)) refreshAttempt = 0;
-  const q = sessionSearchQuery();
-  const kept = (refreshAttempt > 0 || resume === true || restart === true) && sessionSearchState.query === q ? sessionSearchState : null;
-  const previous = kept && resume === true ? { ...kept, timeouts: 0, canResume: false } : kept;
-  cancelSessionSearch();
-  if (q.length < SESSION_SEARCH_MIN_QUERY) {
-    // 序号同样要推进:清空搜索框时可能还有一次请求在飞,不推序号的话它回来后会把
-    // 已经清掉的搜索态又写回去(渲染时虽有 query 比对兑底,但状态本身不该脏)。
-    sessionSearchState = { query: q, results: null, loading: false, failed: false };
-    renderSessions({ refresh: false });
-    return;
-  }
-  sessionSearchState = previous
-    ? { ...previous, loading: true, error: '' }
-    : { query: q, results: null, loading: true, failed: false };
-  renderSessions({ refresh: false });
-  sessionSearchTimer = setTimeout(async () => {
-    sessionSearchTimer = 0;
-    const seq = ++sessionSearchSeq;
-    const abort = new AbortController();
-    sessionSearchAbort = abort;
-    let response = null;
-    let restartQuietly = false;
-    try {
-      const res = await api(`/api/sessions/search?q=${encodeURIComponent(q)}&limit=30${continueIndex ? '' : '&preview=1'}`, { signal: abort.signal });
-      if (seq !== sessionSearchSeq) return;
-      if (res && res.ok && Array.isArray(res.results)) {
-        // U2:超时的空回包不覆盖已出的结果(判据在 session-search-state.js)。
-        response = res;
-        sessionSearchState = nextSessionSearchState(previous, res, q);
-      } else {
-        // ok:false(如 session_search.disabled):回退子串过滤,与修前一致;不是错误,不出说明。
-        sessionSearchState = { query: q, results: null, loading: false, failed: true };
-      }
-    } catch (error) {
-      if (seq !== sessionSearchSeq) return;
-      // 3.1:「前提变了」的 409 先静默重开一次(状态仍是发请求前那份:结果留着、还在加载,不出错误说明)。
-      if (restart !== true && sessionSearchRestartable(error)) restartQuietly = true;
-      // 5xx／断网(以及重开后仍被拒绝):保留上一次的结果,说一句人话,允许「继续搜索」重试(修前一律清成 null)。
-      else sessionSearchState = failedSessionSearchState(previous, q, error);
-    } finally {
-      if (sessionSearchAbort === abort) sessionSearchAbort = null;
-    }
-    if (restartQuietly) {
-      if (q === sessionSearchQuery()) scheduleSessionSearch(refreshAttempt, continueIndex, resume, true);
-      return;
-    }
-    // A bounded encoding pass can finish its budget after caching useful fragments.
-    // Continue warming that same query; a zero-progress timeout must not poll forever, and consecutive
-    // timeouts back off (0.5 → 1 → 2 → 4 s) before stopping on 「继续搜索」.
-    const step = response ? sessionSearchFollowUp({ response, previous, refreshAttempt, timeouts: sessionSearchState.timeouts || 0 }) : null;
-    // 两发之间的空档(等下一发的那 0.5–4 s)也是「准备中」:说明不在「准备中」与别的状态之间来回跳。
-    if (step && step.next && q === sessionSearchQuery()) sessionSearchState.continuing = true;
-    renderSessions({ refresh: false });
-    if (!step) return;
-    if (q === sessionSearchQuery() && step.next) {
-      sessionSearchTimer = setTimeout(() => { if (q === sessionSearchQuery()) scheduleSessionSearch(refreshAttempt + 1, true); }, step.delayMs);
-    } else if (step.resume) {
-      sessionSearchState.canResume = true;
-      renderSessions({ refresh: false });
-    }
-  }, SESSION_SEARCH_DEBOUNCE_MS);
-}
+// 113b: 内容搜索。请求流程与状态住 session-search.js；旧的子串过滤一直是回退路径：端点关闭、请求失败、还没返回时，侧栏看上去就是
+// 平时的样子，不会变成空白或报错。
+const sessionSearchQuery = () => String($('sessionSearch')?.value || '').trim();
+const sessionSearch = createSessionSearch({ api: (...args) => api(...args), queryText: sessionSearchQuery, changed: () => renderSessions({ refresh: false }) });
+const scheduleSessionSearch = () => sessionSearch.schedule();
 
 // 121-K4（34 号文 §2.3 末条）：2.0 的会话列表 `#sessionList` 由左栏的【任务索引】取代 ——
 // 同一份 DOM 两视角共用，行由 js/steward-board.js 的 renderRail 画（按任务归组、按聚合五态分五组）。
@@ -275,15 +192,16 @@ function renderSessions(opts) {
   if (coverageNode) {
     // U11:一条按状态互斥的说明(准备中／超时已暂停可继续／部分覆盖可继续／完成),判据在 session-search-state.js。
     // 修前这里几条判据各自 push,于是「先显示关键词结果」与「本次搜索超时」同屏、英文叠成五行压住列表。
-    const searchCurrent = sessionSearchState.query === sessionSearchQuery();
-    const lines = searchCurrent ? sessionSearchNotices(sessionSearchState).map(item => t(item.key, item.params)) : [];
+    const searchCurrent = sessionSearch.current().query === sessionSearchQuery();
+    const lines = searchCurrent ? sessionSearchNotices(sessionSearch.current()).map(item => t(item.key, item.params)) : [];
     coverageNode.textContent = lines.join(' ');
     coverageNode.hidden = !lines.length;
   }
   const continueButton = $('sessionSearchContinue');
   if (continueButton) {
-    continueButton.hidden = sessionSearchState.query !== sessionSearchQuery() || sessionSearchState.loading || !sessionSearchState.canResume;
-    continueButton.onclick = () => scheduleSessionSearch(0, true, true);
+    const search = sessionSearch.current();
+    continueButton.hidden = search.query !== sessionSearchQuery() || search.loading || !search.canResume;
+    continueButton.onclick = () => sessionSearch.resume();
   }
   if (!railRenderer) return false;
   try { railRenderer(opts); } catch { /* 左栏画不出来不该把调用方（开会话／改名／删除）打回去 */ }
@@ -293,7 +211,7 @@ function renderSessions(opts) {
 // 113b 的内容搜索结果快照：左栏的过滤要用它（命中的是【正文】，不是标题，所以子串过滤替代不了）。
 // 请求、去抖、序号丢弃仍然只在本文件一处 —— 左栏只读这个快照，不发第二发请求。
 function sessionSearchSnapshot() {
-  return { query: sessionSearchState.query, results: sessionSearchState.results };
+  return sessionSearch.current();
 }
 
 // 121-K4：左栏行上那三枚会话级动作（置顶／重命名／删除）的接线。
@@ -2217,7 +2135,7 @@ function buildEmptyCTA() {
   // 117m-A5：页面藏起来／回到前台就重判一次表。挂在本域内，组合根零改动（app.js 不在本切片白名单）。
   try { globalThis.document.addEventListener('visibilitychange', () => syncLivePolling()); }
   catch { /* 非浏览器宿主（静态件 import 本模块时）：没有表可开 */ }
-  globalThis.addEventListener?.('pagehide', cancelSessionSearch);
+  globalThis.addEventListener?.('pagehide', () => sessionSearch.cancel());
   return Object.freeze({
     autonomyFormSync,
     buildEmptyState,

@@ -302,7 +302,7 @@ function stewardToolHandler(toolName, impl) {
         return await stewardDirectLaunch(toolName, clean, turnCtx, () => impl(clean, turnCtx, config));
       }
       if (toolName === 'steward_thread_read' || toolName === 'steward_threads_search') stewardMarkTurnReadThreads(turnCtx);
-      return toolName==='steward_threads_search' ? await threadSearchByWords(clean, turnCtx, args => SessionFullTextHooks.settled((limits, work) => SessionFullTextHooks.withModel(turnCtx,toolName,null,work,limits), () => SessionFullTextHooks.withSearchTotals(() => impl(args,turnCtx,config)), args.q, { signal: turnCtx?.signal, own: turnCtx?.session?.id })) : await impl(clean, turnCtx, config);
+      return toolName === 'steward_threads_search' ? await threadSearchTool(toolName, clean, turnCtx) : await impl(clean, turnCtx, config);
     } catch (error) {
       if (String(error && error.code || '').startsWith('work_data')) return stewardFail(error.code, error.code);
       const message = String((error && error.message) || error);
@@ -473,6 +473,27 @@ async function threadSearchByWords(args, ctx, search) {
       : 'No chat holds all the words; these hold some of them (see matchedWords).' };
 }
 
+// 两个搜索工具:先是含这些词的聊天,再另列几条意思相近的(related),标明没人核对过。字面那一份做完了才去问第二份,
+// 第二份慢、失败或没有,都不影响第一份。没有字面命中时说清按意思搜到了哪一步,免得把「还没准备好」当成「没有」。
+async function threadSearchTool(tool, args, ctx) {
+  const open = work => SessionFullTextHooks.withModel(ctx, tool, null, work);
+  const found = await threadSearchByWords(args, ctx, one => SessionFullTextHooks.settled((limits, work) => SessionFullTextHooks.withModel(ctx, tool, null, work, limits),
+    () => SessionFullTextHooks.withSearchTotals(async () => stewardImplThreadsSearch(one, ctx, await readConfig())), one && one.q, { signal: ctx?.signal, own: ctx?.session?.id }));
+  if (!found || found.ok !== true || !Array.isArray(found.results) || /^query_/.test(found.reason || '')) return found;
+  const { some = [], whole, ...literal } = found, listed = new Set(literal.results.map(row => row.sessionId));
+  let near = { rows: [], state: 'unavailable' };
+  try { near = await SessionFullTextHooks.settledRelated(() => open(async () => stewardImplThreadsRelated(args, ctx, await readConfig(), literal.results)), { signal: ctx?.signal }); }
+  catch (error) {
+    if (ctx?.signal?.aborted || /\.(destination_changed|destination_invalid|tool_denied|model_scope_required)$/.test(String(error?.code))) throw error;
+    logEvent({ kind: 'thread_search_related_failed', code: String(error?.code || error?.message || error).slice(0, 80) });
+  }
+  const related = SessionFullTextHooks.mix(near.rows, some.filter(row => !listed.has(row.sessionId)), literal.results.length >= 3 ? 3 : 5, row => row.sessionId);
+  const unready = !literal.results.length && { loading: '按意思搜索的模型还在加载。', timeout: '按意思搜索这次没来得及。', unavailable: '按意思搜索现在用不了。', off: '按意思搜索已在设置里关掉。' }[near.state] || '';
+  const half = near.count && near.count.prepared < near.count.sessions ? '按意思搜索只准备好了 ' + near.count.prepared + '/' + near.count.sessions + ' 条聊天。' : '';
+  return { ...literal, ...(related.length ? { related, relatedNote: 'related 只是意思相近或只含其中几个词，没人核对过它回答了问题。要引用先用 thread_read 打开看。' } : {}),
+    ...(unready || half ? { relatedState: unready || half } : {}) };
+}
+
 // 这条对话用 thread_read 读过哪些别的聊天、读到第几回合。对方后来又往下说了,下一回合开头提醒一句 ——
 // 修前 B 照 A 定的规则干活,A 改了规则,B 毫不知情地继续用旧的。只提醒,不替它重读;每次变化只说一次。
 const THREAD_READS_MAX = 12;
@@ -504,8 +525,7 @@ async function noteChangedThreadReads(session) {
 Object.assign(StewardHooks, {
   relatedThreads: threadRelatedThreads,
   relationsIndex: threadRelationsIndex,
-  threadHistorySearch: (args, ctx) => threadSearchByWords(args, ctx, args => SessionFullTextHooks.settled((limits, work) => SessionFullTextHooks.withModel(ctx,'threads_search',null,work,limits),
-    () => SessionFullTextHooks.withSearchTotals(async()=>stewardImplThreadsSearch({ includeClosed: true, ...args },ctx,await readConfig())), args?.q, { signal: ctx?.signal, own: ctx?.session?.id })),
+  threadHistorySearch: (args, ctx) => threadSearchTool('threads_search', { includeClosed: true, ...args }, ctx),
   threadBatchProposal:(args,ctx)=>prepareModelThreadBatch(args,ctx,false),
   stewardThreadBatchProposal: stewardToolHandler('steward_threads_batch_propose', stewardImplThreadBatchProposal),
   noteChangedThreadReads,

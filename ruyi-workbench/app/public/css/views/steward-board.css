@@ -197,7 +197,24 @@
   transition: opacity var(--dur-fast) var(--ease-out);
 }
 .steward-board-sub:empty { display: none; }
-/* 151 阶段 4A(150 U5):搜索命中行摘录前的命中方式小标(关键词 / 按意思 / 关键词＋意思)。 */
+/* 搜索时的两组：标题下那一句，和「再看几条」。 */
+.rail-search-note { margin: 0; padding: 2px 10px 6px; font-size: var(--fs-xs); line-height: 1.5; overflow-wrap: anywhere; }
+.rail-group.is-collapsed .rail-search-note,
+.rail-group.is-collapsed .rail-search-more { display: none; }
+.rail-search-more {
+  align-self: flex-start;
+  margin: 2px 10px 8px;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--accent);
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+.rail-search-more:hover { background: var(--accent-soft); }
+.rail-search-more:focus-visible { outline: none; box-shadow: var(--ring); }
+/* 「可能相关」一组里，不是凭意思、而是凭其中几个词找到的，摘录前注明。 */
 .rail-search-match {
   display: inline-block;
   margin-right: 6px;
@@ -209,8 +226,6 @@
   border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
   vertical-align: baseline;
 }
-.rail-search-match-semantic,
-.rail-search-match-both { color: var(--accent); }
 .steward-board-sub.is-updating { opacity: .35; }
 
 /* 看板栏头里那枚「同时最多 ⟨n⟩」胶囊，以及三面共用的药丸与动作键。

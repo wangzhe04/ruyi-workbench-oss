@@ -220,19 +220,20 @@ async function slowFirstIndex(f, sessions) {
   return { index, state, arm };
 }
 
-test('[F6] a slow first candidate does not collapse the lexical preview early stop (re-reads <= cap + 4 + width)', () => withFixture(async f => {
+test('[F6] a slow first row does not let the search read past cap + 2 conversations', () => withFixture(async f => {
   const { index, state, arm } = await slowFirstIndex(f, 80);
-  const normal = await index.search('broad keyword exact', null, 5, { lexicalOnly: true });
-  arm(); const slow = await index.search('broad keyword exact', null, 5, { lexicalOnly: true });
-  assert.ok(state.scans <= 5 + 4 + 8, `preview re-read ${state.scans} of 80 sources with a slow first candidate`);
+  const normal = await index.search('broad keyword exact', null, 5);
+  arm(); const slow = await index.search('broad keyword exact', null, 5);
+  assert.ok(state.scans <= 5 + 2, `re-read ${state.scans} of 80 sources with a slow first row`);
+  assert.equal(slow.results.length, 5);
   assert.deepEqual(slow.results.map(r => r.reference.sessionId), normal.results.map(r => r.reference.sessionId), 'same top results');
-  assert.equal(slow.previewIncomplete, true);
 }));
 
 test('[F6] while the head re-read is pending, at most width-1 further re-reads start (finished-but-uncommitted results stay bounded)', () => withFixture(async f => {
   const { index, state, arm } = await slowFirstIndex(f, 40);
-  arm(); const full = await index.search('broad keyword exact', null, 5);
-  assert.ok(state.scans >= 40, `the full search still re-reads every candidate (${state.scans})`);
+  arm(); const full = await index.search('broad keyword', null, 50);
+  assert.equal(full.results.length, 40);
+  assert.ok(state.scans >= 40, `every shown row is re-read (${state.scans})`);
   assert.ok(state.startedWhileFirstPending >= 1 && state.startedWhileFirstPending <= 7, `started ${state.startedWhileFirstPending} re-reads behind the slow head`);
   assert.equal(full.coverage.indexedSessions, 40);
 }));
