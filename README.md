@@ -91,7 +91,7 @@
 |---|---|
 | **单文件、零依赖** | 后端运行产物是一个 `app/server.js`（由 `app/src/` 的有序模块拼接，字节级可复现），**零 npm 运行时依赖**，只用 Node 内建模块；前端采用原生 ES 模块，无框架、无构建。 |
 | **127 个原生工具 · 108 个 ACC 工具** | 包含文件、终端、搜索、Git、联网、Office 交接、跨线程回读、子代理编排及管家工具；可选的桌面控制组件 ACC 再提供截图 / OCR / UIA / 键鼠 / 窗口 / 浏览器 / Office / PDF 等 108 个工具。 |
-| **8 套模板 · 10 种角色 · 723 项 e2e** | 内置 8 套多 Agent 工作流与 10 种节点角色。仓库里有 723 项 e2e（默认回归收录 716 项，另有 7 项需要真实 API / 桌面环境的 live probe 按需启用），另含 669 组 unit suite 与 25 组 ACC smoke。Windows CI 运行离线回归、单测及无需真实桌面的 ACC 子集。 |
+| **8 套模板 · 10 种角色 · 724 项 e2e** | 内置 8 套多 Agent 工作流与 10 种节点角色。仓库里有 724 项 e2e（默认回归收录 716 项，另有 7 项需要真实 API / 桌面环境的 live probe 按需启用），另含 670 组 unit suite 与 25 组 ACC smoke。Windows CI 运行离线回归、单测及无需真实桌面的 ACC 子集。 |
 
 > 原名 **Win Claude Workbench**，自 v0.8 起更名**如意 Ruyi**：项目名去掉 "Claude" 一是规避商标风险，二是旧提示词曾让 provider 模型自称「我是 Claude」。「如意」取「称心如意、如你所愿」之意，图标为青花如意云纹。
 
@@ -230,7 +230,7 @@ Kimi Code 经官方 ACP（JSON-RPC / NDJSON）驱动：原生工具事件、如�
 | 工具名录 | `tool_open`（看用法）· `tool_call`（按名字调用）；Claude Code 与 Kimi Code 使用 `tool_search` · `tool_invoke_read` / `_edit` / `_exec` |
 | 技能与集成 | `skill_read` · `mcp_list` · `mcp_configure`（经执行级确认改 MCP 配置） |
 
-文件搜索 `file_search` 可以查 Word、Excel、PowerPoint 和 PDF 的正文，文件夹里有文档时，问题里的词出现得最全的几段排在最前面；修订没有处理完的和加了密码的文件会跳过，批注、表单里填的字和附件不搜，都会列出来（Slim 读这些正文需要电脑上装有 Python，PDF 还要 pdfplumber）。表格按工作表名和 Excel 行号读取，并指出重复行和没有保存结果的公式。`powershell_run` 与 `script_run` 如实报告所运行程序的退出码，中文输出不会被弄乱。文件只读或找不到时，模型会先说明情况并问你，不会擅自改属性或另建文件。
+文件搜索 `file_search` 可以查 Word、Excel、PowerPoint 和 PDF 的正文，文件夹里有文档时，问题里的词出现得最全的几段排在最前面；修订没有处理完的和加了密码的文件会跳过，批注、表单里填的字和附件不搜，都会列出来（Slim 读这些正文需要电脑上装有 Python，PDF 还要 pdfplumber）。文档很多时，一次来不及读的会在这一轮结束后接着在后台读，只留在内存里；电脑忙时会等着。表格按工作表名和 Excel 行号读取，并指出重复行和没有保存结果的公式。`powershell_run` 与 `script_run` 如实报告所运行程序的退出码，中文输出不会被弄乱。文件只读或找不到时，模型会先说明情况并问你，不会擅自改属性或另建文件。
 
 外部 MCP 工具（桌面控制、drop-in 连接器）会**桥接**进同一个循环，沿用同一套分级审批。
 

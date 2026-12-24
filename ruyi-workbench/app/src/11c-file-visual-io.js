@@ -109,7 +109,7 @@ const FileVisualIo = (() => {
   // 一批文档的正文(file_search 用):一个 Python 进程依次读,读完一份交一份,到时限就停。
   // 正文按「路径 + 大小 + 修改时间」留在内存里,同一批文件换个词再搜不必重读:文件一变就不再用,总量到上限先丢最久没用的,不写盘。
   // 留的是 UTF-8 字节,放在搜索线程不用复制就看得见的内存里(shared);要文字时用 textOf。
-  const KEPT_BYTES = 96 * 1024 * 1024;
+  const KEPT_BYTES = 96 * 1024 * 1024, FRESH_MS = 30 * 60000;
   // 读取器自己加的小标题(## Page 3、## Sheet "订单" (xl/…)、## word/document.xml)不是文档里的字:定位用它,匹配时不看它。
   const HEADING = /^## (?:Page \d+$|Sheet ".*" (?:\(hidden\) )?\(xl\/[^)]*\)$|[\w./-]+\.xml$)/;
   // dropped:哪些因为满了被丢过、第几个丢的。再有时间时先读从没读过的,再按丢的先后来 —— 否则总是同样几份小的读了又丢,别的永远轮不到。
@@ -122,8 +122,15 @@ const FileVisualIo = (() => {
     Buffer.from(shared.buffer).write(text, 'utf8');
     return { ...row, shared, blank: !text.split(/\r?\n/).some(line => /\S/.test(line) && !HEADING.test(line)) };
   }
+  // Room for text that nobody asked for yet (13bs): it never pushes out what was read or used in the last half hour.
+  function roomAhead(size = 1024 * 1024) {
+    let free = KEPT_BYTES - keptBytes;
+    for (const item of textCache.values()) { if (free >= size || item.used > Date.now() - FRESH_MS) break; free += sizeOf(item); }
+    return free >= size;
+  }
   function forgetTexts() { textCache.clear(); dropped.clear(); keptBytes = 0; generation += 1; }   // 正在读的那一批也不再留下
   function rememberText(key, value) {
+    value.used = Date.now();
     const before = textCache.get(key);
     // 两次搜索同时在读同一份长 PDF:读得更远的那份留下。
     if (before && (!before.nextPage || (value.nextPage || 0) < before.nextPage) && value.nextPage) return;
@@ -138,7 +145,8 @@ const FileVisualIo = (() => {
   }
   // wanted(file) = how much the name of the file has to do with the search: those are read first, then the small ones.
   // refuse(stat): files that must not be read (another name of a protected file); they come back as { refused: true }.
-  async function documentTexts(files, helperPath, signal, seconds, wanted = () => 0, refuse = null) {
+  // ahead: for a later search (13bs), with the lowest priority; stops when there is no more room (found.full).
+  async function documentTexts(files, helperPath, signal, seconds, wanted = () => 0, refuse = null, ahead = false) {
     const found = new Map(), keys = new Map(), ask = [], begun = new Map(), stats = [], since = generation;
     for (let i = 0; i < files.length; i += 64) stats.push(...await Promise.all(files.slice(i, i + 64).map(file => io.stat(file, { bigint: true }).catch(() => null))));
     for (const [i, file] of files.entries()) {
@@ -147,7 +155,7 @@ const FileVisualIo = (() => {
       if (refuse && await refuse(st)) { found.set(file, { refused: true }); continue; }
       const key = [file, st.size, st.mtimeNs, st.ctimeNs].join('\0');
       const hit = textCache.get(key);
-      if (hit) { textCache.delete(key); textCache.set(key, hit); found.set(file, hit); }
+      if (hit) { hit.used = Date.now(); textCache.delete(key); textCache.set(key, hit); found.set(file, hit); }
       if (hit && hit.nextPage) begun.set(file, hit);   // 上次时间到了只读了前一部分:接着往后读
       if (hit && !hit.nextPage) continue;
       keys.set(file, key); ask.push({ file, size: Number(st.size), wanted: wanted(file), dropped: dropped.get(key) || 0 });
@@ -159,9 +167,10 @@ const FileVisualIo = (() => {
     candidates.push(['python', []], process.platform === 'win32' ? ['py', ['-3']] : ['python3', []]);
     for (const [exe, pre] of candidates) {
       const out = await new Promise(resolve => {
-        const child = cp.execFile(exe, [...pre, '-I', '-B', '-X', 'utf8', helperPath, '--search', JSON.stringify({ seconds })],
+        const child = cp.execFile(exe, [...pre, '-I', '-B', '-X', 'utf8', helperPath, '--search', JSON.stringify({ seconds, ...(ahead ? { background: true } : {}) })],
           { windowsHide: true, timeout: (seconds + 5) * 1000, maxBuffer: 64 * 1024 * 1024, ...(signal ? { signal } : {}) },
           (err, stdout) => resolve({ missing: !!err && (err.code === 'ENOENT' || err.code === 9009), stdout: String(stdout || '') }));
+        if (ahead) try { require('os').setPriority(child.pid, 19); } catch { /* it ends in a few seconds anyway */ }
         child.stdin.on('error', () => {});
         child.stdin.end(JSON.stringify(ask.map(item => [item.file, begun.has(item.file) ? begun.get(item.file).nextPage : 1])));
       });
@@ -173,6 +182,7 @@ const FileVisualIo = (() => {
         if (before && typeof row.text === 'string') { row.text = textOf(before) + '\n\n' + row.text; row.notRead = [...new Set([...(before.notRead || []), ...(row.notRead || [])])].sort(); }
         if (before && typeof row.text !== 'string') continue;
         row = keep(row);
+        if (ahead && !roomAhead(sizeOf(row))) { found.full = true; break; }
         found.set(row.path, row);
         if ((!row.partial || row.nextPage) && row.code !== 'reader_unavailable' && since === generation) rememberText(keys.get(row.path), row);
       }
@@ -275,5 +285,5 @@ const FileVisualIo = (() => {
       ...(index < unique.length ? { nextImageOffset: index } : {}),
       ...(index < end ? { imageBudgetReached: true } : {}) };
   }
-  return Object.freeze({ kind, image, document, documentTexts, textOf, forgetTexts, HEADING, sheetRows, isDocumentPath, protectedDocument, linkedImages });
+  return Object.freeze({ kind, image, document, documentTexts, textOf, roomAhead, forgetTexts, HEADING, sheetRows, isDocumentPath, protectedDocument, linkedImages });
 })();

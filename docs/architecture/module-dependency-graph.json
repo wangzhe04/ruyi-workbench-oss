@@ -3,10 +3,10 @@
   "generatedFrom": "ruyi-workbench/app/src/manifest.json + module source",
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
-    "modules": 193,
-    "providedSymbols": 5621,
-    "requiredSymbols": 5422,
-    "edges": 1225,
+    "modules": 194,
+    "providedSymbols": 5624,
+    "requiredSymbols": 5443,
+    "edges": 1235,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -39,6 +39,7 @@
         "DataBackupHooks",
         "DeliveryHooks",
         "DesktopLifetimeHooks",
+        "DocumentReadingHooks",
         "EventStreamHooks",
         "INSTALL_REGISTRY_MAX",
         "INSTALL_REGISTRY_SCHEMA",
@@ -19311,6 +19312,7 @@
         "searchQueryTerms",
         "searchResultKey",
         "searchSnippetText",
+        "searchedDocuments",
         "sensitiveGlobsForRg",
         "sessionBackgroundShellRows",
         "sessionShellOutputTail",
@@ -20285,6 +20287,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "DataBackupHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DocumentReadingHooks",
           "kinds": [
             "read"
           ]
@@ -22940,6 +22949,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "DesktopLifetimeHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DocumentReadingHooks",
           "kinds": [
             "read"
           ]
@@ -25780,6 +25796,13 @@
           "symbol": "dataRootAliases",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DocumentReadingHooks",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -40597,6 +40620,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "DocumentReadingHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "fs",
           "kinds": [
             "read"
@@ -40917,8 +40947,138 @@
       ]
     },
     {
-      "file": "14-main.js",
+      "file": "13bs-document-reading.js",
       "order": 192,
+      "layer": "unclassified",
+      "note": "After a search in a folder with many documents the rest is read in the background, into the same memory; bound late to DocumentReadingHooks, no inbound edges",
+      "provides": [
+        "DocumentReading"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "DocumentReadingHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "externalRoot",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "path",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "WorkDataMaintenanceHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "readConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01g-server-ownership.js",
+          "symbol": "ServerOwnership",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "asResultObject",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "readSessionRouteHead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "guardFileToolPath",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "isSensitiveHardlinkStat",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "sensitiveFileIdentities",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "withoutSensitivePaths",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03a-privacy-gateway.js",
+          "symbol": "PrivacyGateway",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "logEvent",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "11-native-tools.js",
+          "symbol": "searchedDocuments",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "11c-file-visual-io.js",
+          "symbol": "FileVisualIo",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "12-tool-dispatch.js",
+          "symbol": "guardedWalkRoot",
+          "kinds": [
+            "call"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "14-main.js",
+      "order": 193,
       "layer": "entrypoint",
       "note": "main()/module.exports",
       "provides": [
@@ -51407,6 +51567,7 @@
       "symbols": [
         "ASR_MAX_BODY_BYTES",
         "DataBackupHooks",
+        "DocumentReadingHooks",
         "InternalMcpHooks",
         "MediaImageHooks",
         "MigrationHooks",
@@ -52051,6 +52212,7 @@
         "DEFAULT_PORT",
         "DataBackupHooks",
         "DesktopLifetimeHooks",
+        "DocumentReadingHooks",
         "EventStreamHooks",
         "InternalMcpHooks",
         "MediaImageHooks",
@@ -54460,6 +54622,7 @@
       "symbols": [
         "DataBackupHooks",
         "DesktopLifetimeHooks",
+        "DocumentReadingHooks",
         "MigrationHooks",
         "SemanticRuntimeHooks",
         "WorkDataMaintenanceHooks",
@@ -55250,6 +55413,93 @@
       "direction": "backward"
     },
     {
+      "from": "13bs-document-reading.js",
+      "to": "00-boot.js",
+      "symbols": [
+        "DocumentReadingHooks",
+        "WorkDataMaintenanceHooks",
+        "externalRoot",
+        "path"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bs-document-reading.js",
+      "to": "01-config.js",
+      "symbols": [
+        "readConfig"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bs-document-reading.js",
+      "to": "01g-server-ownership.js",
+      "symbols": [
+        "ServerOwnership"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bs-document-reading.js",
+      "to": "02-session-store.js",
+      "symbols": [
+        "asResultObject",
+        "readSessionRouteHead"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bs-document-reading.js",
+      "to": "03-bridge-guard.js",
+      "symbols": [
+        "guardFileToolPath",
+        "isSensitiveHardlinkStat",
+        "sensitiveFileIdentities",
+        "withoutSensitivePaths"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bs-document-reading.js",
+      "to": "03a-privacy-gateway.js",
+      "symbols": [
+        "PrivacyGateway"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bs-document-reading.js",
+      "to": "04-permission-runtime.js",
+      "symbols": [
+        "logEvent"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bs-document-reading.js",
+      "to": "11-native-tools.js",
+      "symbols": [
+        "searchedDocuments"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bs-document-reading.js",
+      "to": "11c-file-visual-io.js",
+      "symbols": [
+        "FileVisualIo"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13bs-document-reading.js",
+      "to": "12-tool-dispatch.js",
+      "symbols": [
+        "guardedWalkRoot"
+      ],
+      "direction": "backward"
+    },
+    {
       "from": "13c-overlay-routes.js",
       "to": "00-boot.js",
       "symbols": [
@@ -55289,6 +55539,7 @@
       "symbols": [
         "AGENT_LIMITS",
         "CliBusinessHooks",
+        "DocumentReadingHooks",
         "EventStreamHooks",
         "MemorySemanticHooks",
         "ProxyModelHooks",

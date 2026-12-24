@@ -356,7 +356,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
           if (!session) return notFound();
         }
       }
-      MemorySemanticHooks.opened?.(session);
+      MemorySemanticHooks.opened?.(session); DocumentReadingHooks.opened?.(session);
       // v0.8-S0 A6: surface whether the last turn dangles (arrested mid-flight) so the UI can offer resume.
       // 运行中豁免:活回合/活 agent run 在跑时,providerHistory 尾部恰好就是 detectDanglingTurn
       // 判悬挂的形状(user 尾/tool 尾/未答 tool_calls)——切到还在正常跑的会话不能弹「未正常结束」

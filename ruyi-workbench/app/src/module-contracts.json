@@ -27,6 +27,7 @@
         "DataBackupHooks",
         "DeliveryHooks",
         "DesktopLifetimeHooks",
+        "DocumentReadingHooks",
         "EventStreamHooks",
         "INSTALL_REGISTRY_MAX",
         "INSTALL_REGISTRY_SCHEMA",
@@ -19055,6 +19056,7 @@
         "searchQueryTerms",
         "searchResultKey",
         "searchSnippetText",
+        "searchedDocuments",
         "sensitiveGlobsForRg",
         "sessionBackgroundShellRows",
         "sessionShellOutputTail",
@@ -20015,6 +20017,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "DataBackupHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DocumentReadingHooks",
           "kinds": [
             "read"
           ]
@@ -22664,6 +22673,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "DesktopLifetimeHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DocumentReadingHooks",
           "kinds": [
             "read"
           ]
@@ -25496,6 +25512,13 @@
           "symbol": "dataRootAliases",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DocumentReadingHooks",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -40207,6 +40230,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "DocumentReadingHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "fs",
           "kinds": [
             "read"
@@ -40518,6 +40548,134 @@
           "symbol": "WorkDataRootPreference",
           "kinds": [
             "read"
+          ]
+        }
+      ]
+    },
+    {
+      "file": "13bs-document-reading.js",
+      "layer": "unclassified",
+      "provides": [
+        "DocumentReading"
+      ],
+      "requires": [
+        {
+          "provider": "00-boot.js",
+          "symbol": "DocumentReadingHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "externalRoot",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "path",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "WorkDataMaintenanceHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "readConfig",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01g-server-ownership.js",
+          "symbol": "ServerOwnership",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "asResultObject",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "readSessionRouteHead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "guardFileToolPath",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "isSensitiveHardlinkStat",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "sensitiveFileIdentities",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "withoutSensitivePaths",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03a-privacy-gateway.js",
+          "symbol": "PrivacyGateway",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "logEvent",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "11-native-tools.js",
+          "symbol": "searchedDocuments",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "11c-file-visual-io.js",
+          "symbol": "FileVisualIo",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "12-tool-dispatch.js",
+          "symbol": "guardedWalkRoot",
+          "kinds": [
+            "call"
           ]
         }
       ]

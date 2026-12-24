@@ -330,12 +330,17 @@ def sheet_table(root, book, local, limit):
     return {'rows': [line + [''] * (width - len(line)) for line in rows], 'numbers': numbers, 'unsaved': unsaved, 'more': more}
 
 
+def opened(filename, opts):
+    # In the background the whole file was read at once, so that it is not open while it is taken apart: somebody may want to save it.
+    return io.BytesIO(opts['data']) if 'data' in opts else open(filename, 'rb')
+
+
 def read_zip(filename, opts):
     # 容器层的两种「读不出正文」先单独认出来,别让它们掉进 document_invalid:
     # · 加密的 Office(CFB/EncryptedPackage,或 ODF 的 META-INF/manifest 里声明 encryption-data)——
     #   读出来会是解密后的乱码或空,骗自己「读到了正文」比拒绝更糟;
     # · Office 的 ~$ 锁/属主文件,本质是 OLE 存根,不是文档。
-    with open(filename, 'rb') as probe:
+    with opened(filename, opts) as probe:
         magic = probe.read(8)
     if os.path.basename(filename).startswith('~$'):
         return {'ok': False, 'code': 'document_stub', 'path': filename,
@@ -345,7 +350,7 @@ def read_zip(filename, opts):
         return {'ok': False, 'code': 'document_encrypted', 'path': filename,
                 'error': 'This document is an OLE/CFB container (password-protected Office).',
                 'hint': 'Remove the password in an editor or Save As an unencrypted copy, then read it again. This reader never decrypts.'}
-    with zipfile.ZipFile(filename) as z:
+    with opened(filename, opts) as source, zipfile.ZipFile(source) as z:
         if len(z.infolist()) > 10000:
             raise ValueError('too many archive entries')
         names = z.namelist()
@@ -595,7 +600,7 @@ def pdf_hidden_layers(doc):
 
 def read_pdf(filename, opts):
     import pdfplumber
-    with pdfplumber.open(filename) as doc:
+    with opened(filename, opts) as source, pdfplumber.open(source) as doc:
         search = opts.get('search')
         hidden = pdf_catalog_layers(doc) if search else pdf_hidden_layers(doc)
         if search and hidden is not NO_CATALOG:
@@ -1417,6 +1422,9 @@ def search_main():
             break
         out = {}
         try:
+            if opts.get('background') and os.path.getsize(filename) <= MAX_DOCUMENT:
+                with open(filename, 'rb') as stream:
+                    read['data'] = stream.read()
             if os.path.getsize(filename) > MAX_DOCUMENT:
                 out = {'code': 'file_too_large'}
             elif filename.lower().endswith('.pdf'):
@@ -1429,6 +1437,8 @@ def search_main():
                     **({'nextPage': part['nextPageOffset']} if part.get('nextPageOffset') and not part['truncated'] else {})}
         except ImportError:
             out = {'code': 'reader_unavailable'}
+        except OSError:   # another program holds it, or the drive is away: that can be over in a moment, so it is not remembered
+            out = {'code': 'document_invalid', 'partial': True}
         except Exception:
             out = {'code': 'document_invalid'}
         print(json.dumps({'path': filename, **out}, ensure_ascii=True), flush=True)

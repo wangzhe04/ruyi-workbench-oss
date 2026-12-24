@@ -2074,6 +2074,11 @@ function rgListedFiles(rg, base, filt, limitMs = 3000) {
     child.on('close', () => { clearTimeout(timer); resolve(whole ? out.split(/\r?\n/).filter(Boolean) : null); });
   });
 }
+// The documents that a search with these arguments looks at (13bs).
+async function searchedDocuments(root, asked) {
+  const rg = probeRg(), base = path.resolve(root), filt = rgFilter(base, asked), listed = rg ? await rgListedFiles(rg, base, asked.glob ? filt : ['--iglob', SEARCH_DOCUMENT_GLOB, ...filt], 8000).catch(() => null) : null;
+  return (listed || []).filter(file => SEARCH_DOCUMENT_EXT.test(file)).map(file => ({ path: path.resolve(base, file) }));
+}
 async function rgSkippedLargeFiles(rg, base, filt) {
   const at = filt.indexOf('--max-filesize');
   const [all, searched] = await Promise.all([rgListedFiles(rg, base, filt.filter((_, i) => i !== at && i !== at + 1)), rgListedFiles(rg, base, filt)]);

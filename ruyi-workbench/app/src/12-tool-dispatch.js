@@ -439,10 +439,11 @@ async function readDocuments(documents, pattern, opts, signal) {
   const wanted = file => { let n = 0; for (let bits = DocumentSearch.inName(words, names.get(file), ignoreCase); bits; bits &= bits - 1) n += 1; return n; };
   const texts = await FileVisualIo.documentTexts(documents.map(d => d.path), helper, signal, opts.seconds || SEARCH_DOCUMENTS_SECONDS, wanted, opts.refuse);
   const tells = name => !['links', 'open-action', 'additional-actions'].includes(name);   // 这几样里没有人写的字
-  const read = [], partly = [], unread = [];
+  const read = [], partly = [], unread = [], later = [];   // later: what time was too short for; read on when the turn has ended (13bs)
   for (const d of documents) {
     const got = texts.get(d.path);
     if (got?.refused) continue;
+    if (!got || got.partial) later.push(d.path);
     if (got?.shared) {
       // 扫描件、纯图片的文稿:读得开,但没有字可搜。算「搜过了没有」就是在骗人。
       // 字可能只写在表单、批注里:那不是「只有图片」,要说出哪些没读。
@@ -453,7 +454,7 @@ async function readDocuments(documents, pattern, opts, signal) {
     } else unread.push({ relativePath: d.relativePath, reason: got ? got.code : 'time_limit' });
   }
   // 只有链接、打开动作没读的排在后面:它们最多,也最不要紧。
-  return { read, unread, partly: partly.sort((a, b) => b.notRead.some(tells) - a.notRead.some(tells)) };
+  return { read, unread, later, partly: partly.sort((a, b) => b.notRead.some(tells) - a.notRead.some(tells)) };
 }
 // 行号数的是抽出来的正文;人要的是第几页、哪张表。
 function documentPlace(lines, headings, line) {
@@ -476,11 +477,11 @@ function placeDocumentHits(hits, read) {
 }
 // allLines: every line with a hit, in the order of the folder (the only form until 3.3).
 async function searchDocuments(documents, pattern, opts, signal) {
-  const norm = normalizeSearchPattern(pattern), { read, unread, partly } = await readDocuments(documents, pattern, opts, signal);
+  const norm = normalizeSearchPattern(pattern), { read, unread, later, partly } = await readDocuments(documents, pattern, opts, signal);
   const flags = (opts.ignoreCase === false ? 'g' : 'gi') + (norm.extraFlags || ''), body = row => FileVisualIo.textOf(row).split(/\r?\n/).map(line => (FileVisualIo.HEADING.test(line) ? '' : line)).join('\n');
   const scan = await regexScanFilesBounded(read.map(d => ({ path: d.path, relativePath: d.relativePath, content: Buffer.from(body(d.row), 'utf8') })),
     norm.pattern, flags, { context: opts.context, maxResults: opts.maxResults + 1 });
-  return { results: placeDocumentHits(scan.results, read), unread, partly, searched: read.length, timedOut: scan.timedOut === true };
+  return { results: placeDocumentHits(scan.results, read), unread, later, partly, searched: read.length, timedOut: scan.timedOut === true };
 }
 // The text of a passage: of a document from the kept text, of a text file from the lines that were found and the ones around them.
 function passageText(file, passage, context) {
@@ -496,7 +497,7 @@ function passageText(file, passage, context) {
 }
 // The best passages of the documents and of the text files beside them, and what else has hits (10c). prose = the text files with hits, by file.
 async function bestPassages(documents, prose, pattern, opts, signal) {
-  const norm = normalizeSearchPattern(pattern), ignoreCase = opts.ignoreCase !== false, { read, unread, partly } = await readDocuments(documents, pattern, opts, signal);
+  const norm = normalizeSearchPattern(pattern), ignoreCase = opts.ignoreCase !== false, { read, unread, later, partly } = await readDocuments(documents, pattern, opts, signal);
   const files = [...read, ...prose].sort((a, b) => (a.relativePath < b.relativePath ? -1 : 1)), flags = (ignoreCase ? 'i' : '') + (norm.extraFlags || ''), context = Math.max(0, Math.min(5, Number(opts.context) || 0));
   const thread = { source: REGEX_SCAN_WORKER_SRC, heading: FileVisualIo.HEADING, limitMs: REGEX_SCAN_MAX_MS };
   const ask = (text, list) => DocumentSearch.find(files.map(({ shared, row, rows, hits }) => (rows ? { rows, hits } : { shared, headings: row.headings })), text, list, thread, { flags, regexTimeoutMs: opts.regexTimeoutMs, signal });
@@ -517,7 +518,7 @@ async function bestPassages(documents, prose, pattern, opts, signal) {
   const results = best.passages.map(p => ({ path: p.file.path, relativePath: p.file.relativePath, line: p.from + 1, text: p.text }));
   for (const file of late) if (!file.rows) unread.push({ relativePath: file.relativePath, reason: 'time_limit' });
   return { results: placeDocumentHits(results, read), more: best.rest, hits: best.hits, shown: best.shown, several: parts.length > 1, literal,
-    unread, partly, searched: read.length - late.filter(file => !file.rows).length, timedOut: found.done < files.length };
+    unread, later, partly, searched: read.length - late.filter(file => !file.rows).length, timedOut: found.done < files.length };
 }
 
 async function checkpointListResult(sessionId, args) {
@@ -2801,6 +2802,7 @@ const FILE_TOOL_HANDLERS = {
               + (found.more.length ? '; moreFiles: other files, matching lines' + (found.more.length > DocumentSearch.FILES_LISTED ? ' (the first ' + DocumentSearch.FILES_LISTED + ')' : '') : '') + (meta.proseCut ? '; of files with very many hits only the first lines were put in order' : '') + '. More: add words, narrow root/glob, or allLines:true.';
           }
           unread = found.unread;
+          if (!g.own) DocumentReadingHooks.want?.({ root, folder: walkRoot, sessionId: ctx?.session?.id || ctx?.sessionId, files: found.later });
           respellWalkPaths(found.results, walkRoot, root);
           matches.push(...maybeGroup(found.results, args.group));
           resp.documentsSearched = found.searched;

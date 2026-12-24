@@ -60,6 +60,7 @@ const MediaImageHooks = {};
 const RuyiHyperLink = {};
 const WorkDataMaintenanceHooks = {};
 const WorkDataSetupHooks = {};
+const DocumentReadingHooks = {}; // 3.4: 13bs (documents read on in the background) ← 12 file_search, 13d opening a thread, 13/13ax start and end
 const DataBackupHooks = {}; // 3.2: 13bp (backup, restore, moving) → 13 routes, 13ax closing, 14 start
 const WorkDataAttachmentUploadHooks = {};
 const WorkDataMaintenanceWorkerHooks = {};
@@ -93370,6 +93371,11 @@ function rgListedFiles(rg, base, filt, limitMs = 3000) {
     child.on('close', () => { clearTimeout(timer); resolve(whole ? out.split(/\r?\n/).filter(Boolean) : null); });
   });
 }
+// The documents that a search with these arguments looks at (13bs).
+async function searchedDocuments(root, asked) {
+  const rg = probeRg(), base = path.resolve(root), filt = rgFilter(base, asked), listed = rg ? await rgListedFiles(rg, base, asked.glob ? filt : ['--iglob', SEARCH_DOCUMENT_GLOB, ...filt], 8000).catch(() => null) : null;
+  return (listed || []).filter(file => SEARCH_DOCUMENT_EXT.test(file)).map(file => ({ path: path.resolve(base, file) }));
+}
 async function rgSkippedLargeFiles(rg, base, filt) {
   const at = filt.indexOf('--max-filesize');
   const [all, searched] = await Promise.all([rgListedFiles(rg, base, filt.filter((_, i) => i !== at && i !== at + 1)), rgListedFiles(rg, base, filt)]);
@@ -98240,7 +98246,7 @@ const FileVisualIo = (() => {
   // 一批文档的正文(file_search 用):一个 Python 进程依次读,读完一份交一份,到时限就停。
   // 正文按「路径 + 大小 + 修改时间」留在内存里,同一批文件换个词再搜不必重读:文件一变就不再用,总量到上限先丢最久没用的,不写盘。
   // 留的是 UTF-8 字节,放在搜索线程不用复制就看得见的内存里(shared);要文字时用 textOf。
-  const KEPT_BYTES = 96 * 1024 * 1024;
+  const KEPT_BYTES = 96 * 1024 * 1024, FRESH_MS = 30 * 60000;
   // 读取器自己加的小标题(## Page 3、## Sheet "订单" (xl/…)、## word/document.xml)不是文档里的字:定位用它,匹配时不看它。
   const HEADING = /^## (?:Page \d+$|Sheet ".*" (?:\(hidden\) )?\(xl\/[^)]*\)$|[\w./-]+\.xml$)/;
   // dropped:哪些因为满了被丢过、第几个丢的。再有时间时先读从没读过的,再按丢的先后来 —— 否则总是同样几份小的读了又丢,别的永远轮不到。
@@ -98253,8 +98259,15 @@ const FileVisualIo = (() => {
     Buffer.from(shared.buffer).write(text, 'utf8');
     return { ...row, shared, blank: !text.split(/\r?\n/).some(line => /\S/.test(line) && !HEADING.test(line)) };
   }
+  // Room for text that nobody asked for yet (13bs): it never pushes out what was read or used in the last half hour.
+  function roomAhead(size = 1024 * 1024) {
+    let free = KEPT_BYTES - keptBytes;
+    for (const item of textCache.values()) { if (free >= size || item.used > Date.now() - FRESH_MS) break; free += sizeOf(item); }
+    return free >= size;
+  }
   function forgetTexts() { textCache.clear(); dropped.clear(); keptBytes = 0; generation += 1; }   // 正在读的那一批也不再留下
   function rememberText(key, value) {
+    value.used = Date.now();
     const before = textCache.get(key);
     // 两次搜索同时在读同一份长 PDF:读得更远的那份留下。
     if (before && (!before.nextPage || (value.nextPage || 0) < before.nextPage) && value.nextPage) return;
@@ -98269,7 +98282,8 @@ const FileVisualIo = (() => {
   }
   // wanted(file) = how much the name of the file has to do with the search: those are read first, then the small ones.
   // refuse(stat): files that must not be read (another name of a protected file); they come back as { refused: true }.
-  async function documentTexts(files, helperPath, signal, seconds, wanted = () => 0, refuse = null) {
+  // ahead: for a later search (13bs), with the lowest priority; stops when there is no more room (found.full).
+  async function documentTexts(files, helperPath, signal, seconds, wanted = () => 0, refuse = null, ahead = false) {
     const found = new Map(), keys = new Map(), ask = [], begun = new Map(), stats = [], since = generation;
     for (let i = 0; i < files.length; i += 64) stats.push(...await Promise.all(files.slice(i, i + 64).map(file => io.stat(file, { bigint: true }).catch(() => null))));
     for (const [i, file] of files.entries()) {
@@ -98278,7 +98292,7 @@ const FileVisualIo = (() => {
       if (refuse && await refuse(st)) { found.set(file, { refused: true }); continue; }
       const key = [file, st.size, st.mtimeNs, st.ctimeNs].join('\0');
       const hit = textCache.get(key);
-      if (hit) { textCache.delete(key); textCache.set(key, hit); found.set(file, hit); }
+      if (hit) { hit.used = Date.now(); textCache.delete(key); textCache.set(key, hit); found.set(file, hit); }
       if (hit && hit.nextPage) begun.set(file, hit);   // 上次时间到了只读了前一部分:接着往后读
       if (hit && !hit.nextPage) continue;
       keys.set(file, key); ask.push({ file, size: Number(st.size), wanted: wanted(file), dropped: dropped.get(key) || 0 });
@@ -98290,9 +98304,10 @@ const FileVisualIo = (() => {
     candidates.push(['python', []], process.platform === 'win32' ? ['py', ['-3']] : ['python3', []]);
     for (const [exe, pre] of candidates) {
       const out = await new Promise(resolve => {
-        const child = cp.execFile(exe, [...pre, '-I', '-B', '-X', 'utf8', helperPath, '--search', JSON.stringify({ seconds })],
+        const child = cp.execFile(exe, [...pre, '-I', '-B', '-X', 'utf8', helperPath, '--search', JSON.stringify({ seconds, ...(ahead ? { background: true } : {}) })],
           { windowsHide: true, timeout: (seconds + 5) * 1000, maxBuffer: 64 * 1024 * 1024, ...(signal ? { signal } : {}) },
           (err, stdout) => resolve({ missing: !!err && (err.code === 'ENOENT' || err.code === 9009), stdout: String(stdout || '') }));
+        if (ahead) try { require('os').setPriority(child.pid, 19); } catch { /* it ends in a few seconds anyway */ }
         child.stdin.on('error', () => {});
         child.stdin.end(JSON.stringify(ask.map(item => [item.file, begun.has(item.file) ? begun.get(item.file).nextPage : 1])));
       });
@@ -98304,6 +98319,7 @@ const FileVisualIo = (() => {
         if (before && typeof row.text === 'string') { row.text = textOf(before) + '\n\n' + row.text; row.notRead = [...new Set([...(before.notRead || []), ...(row.notRead || [])])].sort(); }
         if (before && typeof row.text !== 'string') continue;
         row = keep(row);
+        if (ahead && !roomAhead(sizeOf(row))) { found.full = true; break; }
         found.set(row.path, row);
         if ((!row.partial || row.nextPage) && row.code !== 'reader_unavailable' && since === generation) rememberText(keys.get(row.path), row);
       }
@@ -98406,7 +98422,7 @@ const FileVisualIo = (() => {
       ...(index < unique.length ? { nextImageOffset: index } : {}),
       ...(index < end ? { imageBudgetReached: true } : {}) };
   }
-  return Object.freeze({ kind, image, document, documentTexts, textOf, forgetTexts, HEADING, sheetRows, isDocumentPath, protectedDocument, linkedImages });
+  return Object.freeze({ kind, image, document, documentTexts, textOf, roomAhead, forgetTexts, HEADING, sheetRows, isDocumentPath, protectedDocument, linkedImages });
 })();
 
 // Local media diagnostics and parse-only source checks. No desktop or network I/O.
@@ -100310,10 +100326,11 @@ async function readDocuments(documents, pattern, opts, signal) {
   const wanted = file => { let n = 0; for (let bits = DocumentSearch.inName(words, names.get(file), ignoreCase); bits; bits &= bits - 1) n += 1; return n; };
   const texts = await FileVisualIo.documentTexts(documents.map(d => d.path), helper, signal, opts.seconds || SEARCH_DOCUMENTS_SECONDS, wanted, opts.refuse);
   const tells = name => !['links', 'open-action', 'additional-actions'].includes(name);   // 这几样里没有人写的字
-  const read = [], partly = [], unread = [];
+  const read = [], partly = [], unread = [], later = [];   // later: what time was too short for; read on when the turn has ended (13bs)
   for (const d of documents) {
     const got = texts.get(d.path);
     if (got?.refused) continue;
+    if (!got || got.partial) later.push(d.path);
     if (got?.shared) {
       // 扫描件、纯图片的文稿:读得开,但没有字可搜。算「搜过了没有」就是在骗人。
       // 字可能只写在表单、批注里:那不是「只有图片」,要说出哪些没读。
@@ -100324,7 +100341,7 @@ async function readDocuments(documents, pattern, opts, signal) {
     } else unread.push({ relativePath: d.relativePath, reason: got ? got.code : 'time_limit' });
   }
   // 只有链接、打开动作没读的排在后面:它们最多,也最不要紧。
-  return { read, unread, partly: partly.sort((a, b) => b.notRead.some(tells) - a.notRead.some(tells)) };
+  return { read, unread, later, partly: partly.sort((a, b) => b.notRead.some(tells) - a.notRead.some(tells)) };
 }
 // 行号数的是抽出来的正文;人要的是第几页、哪张表。
 function documentPlace(lines, headings, line) {
@@ -100347,11 +100364,11 @@ function placeDocumentHits(hits, read) {
 }
 // allLines: every line with a hit, in the order of the folder (the only form until 3.3).
 async function searchDocuments(documents, pattern, opts, signal) {
-  const norm = normalizeSearchPattern(pattern), { read, unread, partly } = await readDocuments(documents, pattern, opts, signal);
+  const norm = normalizeSearchPattern(pattern), { read, unread, later, partly } = await readDocuments(documents, pattern, opts, signal);
   const flags = (opts.ignoreCase === false ? 'g' : 'gi') + (norm.extraFlags || ''), body = row => FileVisualIo.textOf(row).split(/\r?\n/).map(line => (FileVisualIo.HEADING.test(line) ? '' : line)).join('\n');
   const scan = await regexScanFilesBounded(read.map(d => ({ path: d.path, relativePath: d.relativePath, content: Buffer.from(body(d.row), 'utf8') })),
     norm.pattern, flags, { context: opts.context, maxResults: opts.maxResults + 1 });
-  return { results: placeDocumentHits(scan.results, read), unread, partly, searched: read.length, timedOut: scan.timedOut === true };
+  return { results: placeDocumentHits(scan.results, read), unread, later, partly, searched: read.length, timedOut: scan.timedOut === true };
 }
 // The text of a passage: of a document from the kept text, of a text file from the lines that were found and the ones around them.
 function passageText(file, passage, context) {
@@ -100367,7 +100384,7 @@ function passageText(file, passage, context) {
 }
 // The best passages of the documents and of the text files beside them, and what else has hits (10c). prose = the text files with hits, by file.
 async function bestPassages(documents, prose, pattern, opts, signal) {
-  const norm = normalizeSearchPattern(pattern), ignoreCase = opts.ignoreCase !== false, { read, unread, partly } = await readDocuments(documents, pattern, opts, signal);
+  const norm = normalizeSearchPattern(pattern), ignoreCase = opts.ignoreCase !== false, { read, unread, later, partly } = await readDocuments(documents, pattern, opts, signal);
   const files = [...read, ...prose].sort((a, b) => (a.relativePath < b.relativePath ? -1 : 1)), flags = (ignoreCase ? 'i' : '') + (norm.extraFlags || ''), context = Math.max(0, Math.min(5, Number(opts.context) || 0));
   const thread = { source: REGEX_SCAN_WORKER_SRC, heading: FileVisualIo.HEADING, limitMs: REGEX_SCAN_MAX_MS };
   const ask = (text, list) => DocumentSearch.find(files.map(({ shared, row, rows, hits }) => (rows ? { rows, hits } : { shared, headings: row.headings })), text, list, thread, { flags, regexTimeoutMs: opts.regexTimeoutMs, signal });
@@ -100388,7 +100405,7 @@ async function bestPassages(documents, prose, pattern, opts, signal) {
   const results = best.passages.map(p => ({ path: p.file.path, relativePath: p.file.relativePath, line: p.from + 1, text: p.text }));
   for (const file of late) if (!file.rows) unread.push({ relativePath: file.relativePath, reason: 'time_limit' });
   return { results: placeDocumentHits(results, read), more: best.rest, hits: best.hits, shown: best.shown, several: parts.length > 1, literal,
-    unread, partly, searched: read.length - late.filter(file => !file.rows).length, timedOut: found.done < files.length };
+    unread, later, partly, searched: read.length - late.filter(file => !file.rows).length, timedOut: found.done < files.length };
 }
 
 async function checkpointListResult(sessionId, args) {
@@ -102672,6 +102689,7 @@ const FILE_TOOL_HANDLERS = {
               + (found.more.length ? '; moreFiles: other files, matching lines' + (found.more.length > DocumentSearch.FILES_LISTED ? ' (the first ' + DocumentSearch.FILES_LISTED + ')' : '') : '') + (meta.proseCut ? '; of files with very many hits only the first lines were put in order' : '') + '. More: add words, narrow root/glob, or allLines:true.';
           }
           unread = found.unread;
+          if (!g.own) DocumentReadingHooks.want?.({ root, folder: walkRoot, sessionId: ctx?.session?.id || ctx?.sessionId, files: found.later });
           respellWalkPaths(found.results, walkRoot, root);
           matches.push(...maybeGroup(found.results, args.group));
           resp.documentsSearched = found.searched;
@@ -110607,6 +110625,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts), maintena
   // Fixed public warm input is encoded by the resident transport itself. No
   // user query/cache is involved, and HTTP/UI readiness does not await loading.
   if (typeof SemanticRuntimeHooks.prewarm === 'function') setImmediate(() => { void SemanticRuntimeHooks.prewarm().then(result => { if (result?.available) MemorySemanticHooks.prewarmGlobal?.(); }).catch(() => {}); });
+  DocumentReadingHooks.start?.();
   logEvent({ kind: 'server_start', port, launchMode: LAUNCH_MODE, version: VERSION });
   // 122-§2.5:启动探针一律排在 listen 之后的 setImmediate 里(挪家详情见上面 autoImport 前那段注释)。
   //   · syncMcpServersToClaude / syncMcpServersToKimi:同步前缀 resolveExternalMcpServers → detectDesktopMcp
@@ -110643,7 +110662,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts), maintena
   // 第123波 M1:关服收尾一并停掉调度器 tick(clearInterval + 代际自增,在途 tick 尽快退出)——
   // 与上面那条管家收件箱同款。直调(前向边 13 → 13s 已登记);开关关时它从未起过 timer,调用是无操作。
   // 走查 2026-10-08:在途的 Agent CLI 回合子进程一并收掉(stopAllActiveTurnsSync,见其头注),修前它们在这条路上变孤儿。
-  const cleanupMcp = () => { if (cleanedUp) return; cleanedUp = true; try { PrivacyLocalDriveProbe.stopSync(); } catch { /* ignore */ } try { if (typeof StewardHooks.stopInbox === 'function') StewardHooks.stopInbox(); } catch { /* ignore */ } try { stopScheduler(); } catch { /* ignore */ } try { stopAllActiveTurnsSync('shutdown'); } catch { /* ignore */ } try { killAllMcpClients(); } catch { /* ignore */ } try { killAllShellSessions(); } catch { /* ignore */ } try { if (typeof ToolboxHooks.stopAllSync === 'function') ToolboxHooks.stopAllSync(); } catch { /* ignore */ } };
+  const cleanupMcp = () => { if (cleanedUp) return; cleanedUp = true; try { DocumentReadingHooks.stop?.(); } catch { /* ignore */ } try { PrivacyLocalDriveProbe.stopSync(); } catch { /* ignore */ } try { if (typeof StewardHooks.stopInbox === 'function') StewardHooks.stopInbox(); } catch { /* ignore */ } try { stopScheduler(); } catch { /* ignore */ } try { stopAllActiveTurnsSync('shutdown'); } catch { /* ignore */ } try { killAllMcpClients(); } catch { /* ignore */ } try { killAllShellSessions(); } catch { /* ignore */ } try { if (typeof ToolboxHooks.stopAllSync === 'function') ToolboxHooks.stopAllSync(); } catch { /* ignore */ } };
   let semanticShutdown = null;
   const shutdownSemanticRuntime = () => { if (!semanticShutdown) semanticShutdown = Promise.resolve().then(() => SemanticRuntimeHooks.shutdown?.()); return semanticShutdown; };
   // 语义引擎的退出确认不了(抛错、没观察到、一直不回)也要在限时内退。修前只设退出码就返回,还连着的页面会让进程永远不退、
@@ -112989,7 +113008,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
           if (!session) return notFound();
         }
       }
-      MemorySemanticHooks.opened?.(session);
+      MemorySemanticHooks.opened?.(session); DocumentReadingHooks.opened?.(session);
       // v0.8-S0 A6: surface whether the last turn dangles (arrested mid-flight) so the UI can offer resume.
       // 运行中豁免:活回合/活 agent run 在跑时,providerHistory 尾部恰好就是 detectDanglingTurn
       // 判悬挂的形状(user 尾/tool 尾/未答 tool_calls)——切到还在正常跑的会话不能弹「未正常结束」
@@ -151588,6 +151607,7 @@ async function desktopLifetimeStopInfrastructure() {
     const semantic = await SemanticRuntimeHooks.shutdown();
     if (semantic?.cleanupStatus !== 'observed' || semantic?.workerExited !== true) throw Error('desktop_lifetime.semantic_uncertain');
   }
+  DocumentReadingHooks.stop?.();
   if (typeof StewardHooks.stopInbox === 'function') StewardHooks.stopInbox();
   stopScheduler();
   const ticket=WorkDataMaintenanceHooks.prepareInfrastructure({normalClose:true});
@@ -152928,6 +152948,151 @@ if(typeof WorkDataMaintenanceRuntimeHooks!=='undefined'){
   try{WorkDataRuntimeHost.installRootPreference();}
   catch{ /* Retried at the first host binding; the preference write stays diagnostic. */ }
 }
+
+// 13bs-document-reading.js - after a search in a folder with many documents, reads the rest of them in the background (3.4).
+// 一次搜索只有十几秒读文档,几百份以上的文件夹读不完;文件名看不出内容时,答案多半在还没读的那些里(实测 12 题里只找到 3 题,全读过是 12 题)。
+// 所以搜索结束后接着读:读过的正文留在内存里(11c,同一份、同一个上限),下一次搜索直接用。不写盘,不联网,不改任何文件。
+// 什么时候、读什么:
+// · 只读这条线程搜过的那个文件夹里的 Office/PDF;每一批之前按线程【当前】的权限重新问一遍(线程删了、权限收了就不读)。
+//   重新启动后内存是空的:打开一条以前搜过文档的线程,就从它最近搜过的文件夹开始读。
+// · 有回合、班组、定时任务、管家在做事,或在备份、搬数据时一个字不读;正在读时有回合开始,0.2 秒内停下。
+// · 处理器一半以上在忙、或空闲内存不到 1 GB 时等着;读取的进程用最低优先级。
+// · 文件一次读进内存就关上(native-file-read.py 的 background),不会挡住用户保存;只在云端、没下载到本机的文件不碰 —— 一读就会下载。
+// · 正文留满了就停,最近半小时用过的正文不会被它挤掉;一个文件夹最多从盘上读 2 GB、2 万份。
+// · 隐私保护开着时不读,也不留。随程序退出一起停。
+const DocumentReading = ((io, os, { AsyncResource }) => {
+  const BATCH_FILES = 400, BATCH_BYTES = 200 * 1024 * 1024, BATCH_SECONDS = 20, ALONE_SECONDS = 60;
+  const FOLDERS = 3, FILES_MAX = 20000, SOURCE_BYTES = 2 * 1024 * 1024 * 1024, FREE_MEMORY = 1024 * 1024 * 1024;
+
+  // What the processors did so far, and which part of them was free since then.
+  const processors = () => os.cpus().reduce((n, { times }) => ({ idle: n.idle + times.idle, all: n.all + Object.values(times).reduce((a, b) => a + b, 0) }), { idle: 0, all: 0 });
+  const free = (before, now) => now.all === before.all ? 1 : (now.idle - before.idle) / (now.all - before.all);
+
+  // host: quiet() = nothing is at work; sealed() = privacy protection; full() = no more room for text; allowed(job) = the folder as the thread
+  // may read it now, or null; list(job, folder) = its documents; read(files, seconds, signal) = Map file -> row (11c documentTexts).
+  function create(host) {
+    const plain = new AsyncResource('ruyi-document-reading'), seen = new Set(), hopeless = new Set(), wait = host.waits || { watch: 200, turn: 1000, look: 1000, busy: 15000 };
+    const pause = ms => new Promise(resolve => setTimeout(resolve, ms).unref?.()), stat = host.stat || io.stat, load = host.processors || processors;
+    let jobs = [], going = null, stopping = null, stopped = false;
+    const may = () => !stopped && !host.sealed() && host.quiet();
+    const mark = item => [item.file, item.size, item.changed].join('\0');
+    // Is most of the computer free? Looked at while nothing is read here, so that the own work does not count.
+    async function calm() { const before = load(); await pause(wait.look); return os.freemem() > FREE_MEMORY && free(before, load()) > 0.5; }
+
+    // What there is to read, the small files first. false: something else began meanwhile, later once more.
+    async function prepare(job, folder) {
+      const files = job.files ||= await host.list(job, folder), queue = [];
+      for (let i = 0; i < files.length && queue.length < FILES_MAX; i += 64) {
+        if (!may()) return false;
+        const part = files.slice(i, i + 64), stats = await Promise.all(part.map(file => stat(file, { bigint: true }).catch(() => null)));
+        // No block on the disk = the file is only in the cloud (OneDrive and the like). A very small one has none either: NTFS keeps it in its table.
+        part.forEach((file, k) => { const st = stats[k]; if (st?.isFile() && st.size > 0n && (st.blocks !== 0n || st.size < 4096n)) queue.push({ file, size: Number(st.size), changed: String(st.mtimeNs), page: 0 }); });
+      }
+      job.queue = queue.filter(item => !hopeless.has(mark(item))).sort((a, b) => a.size - b.size); job.alone = [];
+      return true;
+    }
+    // One batch. Returns why the folder is finished, or '' if there is more to do.
+    async function step(job) {
+      const folder = await host.allowed(job);
+      if (!folder || job.folder && job.folder !== folder) return 'not allowed';
+      job.folder = folder;
+      if (!job.queue && !await prepare(job, folder)) return '';
+      if (host.full()) return 'full';
+      const alone = !job.queue.length, batch = []; let bytes = 0;
+      if (alone && !job.alone.length) return 'done';
+      for (const item of alone ? job.alone.slice(0, 1) : job.queue) {
+        if (batch.length && (batch.length >= BATCH_FILES || bytes + item.size > BATCH_BYTES)) break;
+        batch.push(item); bytes += item.size;
+      }
+      if (job.source + batch[0].size > SOURCE_BYTES) return 'enough';
+      if (!may()) return '';
+      const stop = stopping = new AbortController(), watch = setInterval(() => { if (!may()) stop.abort(); }, wait.watch); watch.unref?.();
+      const before = load(); let got; try { got = await host.read(batch.map(item => item.file), alone ? ALONE_SECONDS : BATCH_SECONDS, stop.signal); } finally { clearInterval(watch); stopping = null; }
+      // No Python at all. If only the part for PDF is missing, the other files still come.
+      if (got.size && [...got.values()].every(row => row.code === 'reader_unavailable')) return 'no reader';
+      const again = []; let came = 0;
+      for (const item of batch) {
+        const row = got.get(item.file);
+        if (row) job.source += item.size;
+        if (!row) again.push(item);
+        else if (row.nextPage > item.page) { came += 1; item.page = row.nextPage; again.push(item); }   // a long PDF goes on where it was
+        else if (row.partial) { came += 1; if (!alone) job.alone.push(item); else hopeless.add(mark(item)); }
+        else { came += 1; job.read += 1; }
+      }
+      // Nothing at all came back: the first one holds up the others. It gets a longer time for itself, once. If the computer had no time for
+      // this program (the lowest priority), that says nothing about the file; after three times it does.
+      const stuck = !came && !stop.signal.aborted && (free(before, load()) > 0.25 || (job.tries += 1) > 3); if (came || stuck) job.tries = 0;
+      if (!alone) {
+        job.queue.splice(0, batch.length, ...again);
+        if (stuck) job.alone.push(job.queue.shift());
+      } else if (came ? !again.length : stuck) { job.alone.shift(); if (!came) hopeless.add(mark(batch[0])); }
+      if (hopeless.size > 1000) hopeless.delete(hopeless.values().next().value);
+      return got.full ? 'full' : '';
+    }
+    async function run() {
+      while (jobs.length && !stopped) {
+        const job = jobs[0];
+        if (host.sealed()) { jobs = []; return; }
+        if (!host.quiet()) { await pause(wait.turn); continue; }
+        if (!await calm()) { await pause(wait.busy); continue; }
+        let end; try { end = await step(job); } catch (error) { end = 'error ' + String(error?.code || error?.name || ''); }
+        if (!end) continue;
+        jobs = end === 'full' || end === 'no reader' ? [] : jobs.filter(other => other !== job);
+        if (job.read || end !== 'done') host.log?.({ kind: 'documents_read_ahead', end, files: job.read, left: (job.queue?.length || 0) + (job.alone?.length || 0), seconds: Math.round((Date.now() - job.since) / 1000) });
+      }
+    }
+    // The newest folder first. Outside of the turn that asks: nothing of it (its admission, its limits) may live on here.
+    function add(job) {
+      if (stopped || host.sealed()) return;
+      jobs = [{ ...job, read: 0, source: 0, tries: 0, since: Date.now() }, ...jobs.filter(other => other.root !== job.root)].slice(0, FOLDERS);
+      plain.runInAsyncScope(() => { going ||= run().finally(() => { going = null; }); });
+    }
+    return Object.freeze({
+      // After a search: files = the documents that it could not read (to the end).
+      want({ root, sessionId, folder, files }) { if (!sessionId) return; seen.add(sessionId); if (files?.length) add({ root, sessionId, folder, files }); },
+      // A thread is opened for the first time since the start: goes on with the folder in which it last searched documents.
+      opened(session) {
+        if (stopped || !session?.id || seen.has(session.id) || !Array.isArray(session.messages)) return;
+        seen.add(session.id);
+        const last = host.lastSearch(session);
+        if (last && !jobs.some(job => job.root === last.root)) add({ ...last, sessionId: session.id });
+      },
+      stop() { stopped = true; jobs = []; stopping?.abort(); },
+      state: () => ({ folders: jobs.map(job => ({ root: job.root, read: job.read, left: job.queue ? job.queue.length + job.alone.length : null })), reading: !!stopping }),
+      settled: () => going || Promise.resolve(),
+    });
+  }
+
+  // ── in the running program ──────────────────────────────────────────────────────────────────────────────────────
+  const AT_WORK = ['turns', 'agentRuns', 'scheduler', 'steward', 'consumers', 'internalMcp'];
+  const quiet = () => { const { phase, busy } = WorkDataMaintenanceHooks.status(); return phase === 'open' && WorkDataMaintenanceHooks.accepting() && !AT_WORK.some(kind => busy[kind] > 0) && ServerOwnership.Hooks.dataMoves?.() !== true; };
+  // What the thread may read, asked like a search asks it, with the settings and the folder of the thread as they are now.
+  async function allowed({ root, sessionId }) {
+    const head = await readSessionRouteHead(sessionId); if (!head) return null;
+    const guard = await guardFileToolPath(root, { session: { id: sessionId, cwd: head.cwd, kind: head.kind }, sessionId, config: await readConfig() }, { tool: 'file_search', write: false });
+    return guard.ok && !guard.own ? guardedWalkRoot(root, guard) : null;
+  }
+  async function read(files, seconds, signal) {
+    const ids = await sensitiveFileIdentities();
+    return FileVisualIo.documentTexts(files, path.join(externalRoot(), 'resources', 'native-file-read.py'), signal, seconds, undefined, ids.size ? st => isSensitiveHardlinkStat(st, ids) : null, true);
+  }
+  // The newest search of the thread that had documents before it. Its own result says so, whatever engine made the call.
+  function lastSearch({ messages }) {
+    for (const message of messages.slice(-60).reverse()) for (const call of [...(Array.isArray(message?.toolCalls) ? message.toolCalls : [])].reverse()) {
+      if (!/(?:^|__)(?:file_search|tool_invoke_read)$/.test(String(call?.name || '')) || typeof call.result === 'string' && !call.result.includes('"documents')) continue;
+      const result = asResultObject(call.result), asked = call.input?.arguments || call.input;
+      if (result?.ok === true && typeof result.root === 'string' && (result.documentsSearched > 0 || result.documentsNotSearchedCount > 0)) return { root: result.root, asked: asked && typeof asked === 'object' ? asked : {} };
+    }
+    return null;
+  }
+  const start = (more = {}) => {
+    const reading = create({ quiet, allowed, read, lastSearch, sealed: () => !!PrivacyGateway.active(), full: () => !FileVisualIo.roomAhead(),
+      list: async ({ asked }, folder) => (await withoutSensitivePaths(await searchedDocuments(folder, asked), folder)).map(row => row.path), log: logEvent, ...more });
+    Object.assign(DocumentReadingHooks, { want: reading.want, opened: reading.opened, stop: reading.stop, state: reading.state });
+  };
+  Object.assign(DocumentReadingHooks, { start });   // 13 calls it when the server listens; a program that is no server reads nothing ahead
+  return Object.freeze({ create, lastSearch, allowed, quiet });
+})(require('node:fs/promises'), require('node:os'), require('node:async_hooks'));
 
 Object.assign(ThreadWorkspace, createThreadWorkspace({
   io: fs, pathsApi: path, canonicalKey: samePathKey, withinRoot: pathWithinRoot, displayPath: workspaceChangeDisplayPath,
