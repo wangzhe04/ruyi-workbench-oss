@@ -256,7 +256,7 @@ try {
   snap('(E3) pool 缺 poolId', await requestJson('/api/agent-runs/run_x', { sessionId: sid, action: 'pool_reject' }, { token }),
     400, { ok: false, error: { code: 'api.request_failed', params: {}, message: 'poolId required' } });
   snap('(E4) pool 死 run', await requestJson('/api/agent-runs/run_dead', { sessionId: sid, action: 'pool_reject', poolId: 'pool_x' }, { token }),
-    409, { ok: false, error: { code: 'api.request_failed', params: {}, message: '运行已结束;可在新运行中执行该任务' } });
+    409, { ok: false, error: { code: 'agent_run.already_ended', params: {}, message: '运行已结束;可在新运行中执行该任务' } });
 
   // ─────────── S. 静态锚:五端点+contract 路由在源码与 ROUTE_AUTH 的既定等级 ───────────
   ok(src.includes("pathname.match(/^\\/api\\/missions\\/([^/]+)\\/interventions\\/([^/]+)\\/decision$/)"), '(S) contract 路由仍在 13d');

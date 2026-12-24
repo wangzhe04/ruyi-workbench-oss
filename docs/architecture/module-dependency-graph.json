@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 194,
-    "providedSymbols": 5826,
-    "requiredSymbols": 5601,
+    "providedSymbols": 5827,
+    "requiredSymbols": 5603,
     "edges": 1253,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -24156,6 +24156,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "LEGACY_API_ERROR_CODES",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "lstatOrNull",
           "kinds": [
             "call"
@@ -32858,6 +32865,7 @@
         "STEWARD_DEBOUNCE_MS",
         "STEWARD_DECIDE_LABELS",
         "STEWARD_DIGEST_KIND_TEXT",
+        "STEWARD_FAILED_EN",
         "STEWARD_INBOX_DELIVERABLE_CHARS",
         "STEWARD_INBOX_EVENTS_PER_TURN",
         "STEWARD_INBOX_EVENT_CHARS",
@@ -34187,6 +34195,13 @@
         {
           "provider": "13m-steward-runner-base.js",
           "symbol": "STEWARD_CONTINUE_PROMPT",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13m-steward-runner-base.js",
+          "symbol": "STEWARD_FAILED_EN",
           "kinds": [
             "read"
           ]
@@ -53772,6 +53787,7 @@
         "DesktopLifetimeHooks",
         "EventStreamHooks",
         "InternalMcpHooks",
+        "LEGACY_API_ERROR_CODES",
         "MediaImageHooks",
         "MemoryCliHooks",
         "MemorySemanticHooks",
@@ -59333,6 +59349,7 @@
         "STEWARD_ACT_LABEL_MAX",
         "STEWARD_CONTINUE_FRESH_MS",
         "STEWARD_CONTINUE_PROMPT",
+        "STEWARD_FAILED_EN",
         "STEWARD_INBOX_DELIVERABLE_CHARS",
         "STEWARD_INBOX_EVENTS_PER_TURN",
         "STEWARD_INBOX_EVENT_CHARS",

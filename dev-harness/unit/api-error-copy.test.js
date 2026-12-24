@@ -82,6 +82,38 @@ test('presenter localizes stable codes from HTTP bodies and never returns a raw 
   }
 });
 
+// 3.3: refusals that exist only as a Chinese sentence. The English page never shows one as its own words: either it has a code and words
+// in both languages, or it is called what it is, a Chinese note.
+test('a refusal that the server says only in Chinese is said in the language of the page', async () => {
+  const src = path.join(root, 'ruyi-workbench/app/src'), files = fs.readdirSync(src).filter(name => name.endsWith('.js')).map(name => fs.readFileSync(path.join(src, name), 'utf8'));
+  const boot = fs.readFileSync(path.join(src, '00-boot.js'), 'utf8'), from = boot.indexOf('const LEGACY_API_ERROR_CODES = new Map([');
+  const table = new Map([...boot.slice(from, boot.indexOf(']);', from)).matchAll(/\['([^']+)', '([a-z0-9_.]+)'\]/g)].map(m => [m[1], m[2]]));
+  const said = [...table.keys()].filter(text => CJK.test(text)), rest = files.join('\n').replace(boot.slice(from, boot.indexOf(']);', from)), '');
+  assert.ok(said.length >= 30, 'the table was found');
+  for (const text of said) assert.ok(rest.includes("'" + text + "'"), 'nobody says this any more, take it out of the table: ' + text);
+  const present = await presenterFor('en'), zh = await presenterFor('zh'), answer = message => ({ ok: false, error: { code: table.get(message) || 'api.request_failed', params: {}, message } });
+  const http = message => new Error(JSON.stringify(answer(message))), notes = [];
+  for (const text of new Set(files.flatMap(one => [...one.matchAll(/json\(\{ ok: false, error: '([^']*)'/g)].map(m => m[1])).filter(one => CJK.test(one)))) {
+    const english = present(http(text));
+    if (table.has(text)) { assert.ok(!CJK.test(english), text + ' -> ' + english); assert.ok(CJK.test(zh(http(text)))); }
+    else { assert.equal(english, tFor('en')('error.api.chineseNote', { detail: text.trim() })); notes.push(text); }
+    assert.ok(!zh(http(text)).includes('Chinese note'));
+  }
+  assert.ok(notes.length <= 9, 'sentences without words of their own, only fewer: ' + notes.join(' | '));
+  // A Chinese file name in an English sentence is no Chinese sentence.
+  for (const text of ["ENOENT: no such file or directory, open 'D:\\\\资料\\\\报告.docx'", 'Provider said: “模型不存在” is unknown', 'HTTP 404: not found']) assert.equal(present(http(text)), text);
+  // Codes that carry the reason of this one time: it is said in any case, and called Chinese if it is.
+  const detailed = message => present(new Error(JSON.stringify({ ok: false, error: { code: 'overlay.unpack_failed', params: {}, message } })));
+  assert.match(detailed('There is not enough space on the disk.'), /could not be unpacked.*\(There is not enough space on the disk\.\)$/);
+  assert.match(detailed('磁盘空间不足'), /could not be unpacked.*only a Chinese note about the reason: “磁盘空间不足”/);
+  // What is a Chinese sentence and what only has a Chinese name in it.
+  const { isForeignChinese } = await esm('js/api-error-i18n.js');
+  for (const [text, foreign] of [['File not found: 报告.docx', false], ['structured summary validation failed (missing sections); 降级保留原文', false], ['Kimi 压缩等待超时', true], ['HTTP 401: 无效的令牌', true],
+    ['C:\\work\\a 是一个文件夹,不能当文件写', true], ['http://127.0.0.1:1234 连不上', true], ['“模型不存在”', true], ['\\\\server\\资料\\a.txt is gone', false], ['需提供 grantId 或 all:true', true], ['', false]])
+    assert.equal(isForeignChinese(text, tFor('en')), foreign, text);
+  assert.match(present(new Error(JSON.stringify({ ok: false, error: { code: 'api.internal_error', params: {}, message: '回合在排队时被取消' } }))), /^It did not work\. .*“回合在排队时被取消”$/);
+});
+
 // 1D 审查：不锚定的 `"error":` 判据曾把「人话前缀 + 内嵌 JSON」的服务商原因吞成「无法识别、请重启如意」。
 test('provider reasons wrapped as "HTTP <status>: {json}" reach the user instead of the unreadable-response sentence', async () => {
   for (const lang of ['zh', 'en']) {

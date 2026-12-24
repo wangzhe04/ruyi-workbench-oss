@@ -35,7 +35,9 @@ import { buildModelMenuRow, MODEL_MENU_CLASSES } from './model-menu.js';
 // 住在 js/popover.js。本模块只从它取那套【开合】，并把 3.0 自己的 .steward-chip-menu 经 opts.layer 交给
 // 它 —— 容器、类名、data-kind、role、[hidden] 与「就地在 .steward-chip-wrap 里」一个字不改。
 import { popover, closePopover } from './popover.js';
-import { apiErrText } from './net.js';   // 走查 S-05：失败回执取人话（api() 抛的是整段 JSON／「Failed to fetch」），不再 String(error.message) 直落
+import { apiErrorInfo, apiErrText } from './net.js';
+import { createApiErrorPresenter } from './api-error-i18n.js';   // 走查 S-05：失败回执取人话（api() 抛的是整段 JSON／「Failed to fetch」），不再 String(error.message) 直落
+import { privacyFailure } from './privacy-failure.js';
 import { getLocale } from './i18n.js';
 import { chatProviders, announceConfigChanged, elementById } from './util.js';   // 纯函数:只做语音的服务商不进引擎菜单；走查 P0：改了全局默认要广播「配置换新了」
 // Agent CLI 的品牌名与「有哪几个 CLI」只问这一张登记表（ENGINEERING-SPEC §11.1；与 provider-settings.js 同源）。
@@ -279,6 +281,8 @@ export const STEWARD_TOOL_LABEL_KEYS = Object.freeze({
 // globalThis.document || null 是刻意的（非浏览器宿主——比如 Node 里的静态契约测试——不炸），
 // 六个消费方原来的写法逐字一致，保留。
 export const doc = () => globalThis.document || null;
+// 失败的原因，与工作台那一份（app.js 注入的 apiErrText）说法相同：给手上只有 t 的管家侧模块用。
+export const apiErrorWords = (error, t) => createApiErrorPresenter({ t, apiErrorInfo, rawApiErrText: apiErrText, privacyFailure })(error);
 export const byId = id => (doc() ? elementById(doc(), id) : null);
 export function el(tag, className, text) {
   const node = doc().createElement(tag);
@@ -664,7 +668,7 @@ export function createQuickSwitchChips({
         body: JSON.stringify(patch.engineRoute ? { ...patch, engineRouteScope: 'thread' } : patch),
       });
       if (!response || response.ok !== true) {
-        note(t('stewardShell.chips.changeFailed', { error: apiErrText((response && response.error) || 'failed') }), 'err');
+        note(t('stewardShell.chips.changeFailed', { error: apiErrorWords((response && response.error) || 'failed', t) }), 'err');
         return null;
       }
       session = response.session || session;
@@ -674,7 +678,7 @@ export function createQuickSwitchChips({
       for (const other of LIVE_CHIPS) if (other !== peer && other.sessionIdOf() === sessionId) other.adopt(session);
       return session;
     } catch (error) {
-      note(t('stewardShell.chips.changeFailed', { error: apiErrText(error) }), 'err');
+      note(t('stewardShell.chips.changeFailed', { error: apiErrorWords(error, t) }), 'err');
       return null;
     }
   }
@@ -696,7 +700,7 @@ export function createQuickSwitchChips({
     try {
       const response = await api('/api/config', { method: 'POST', body: JSON.stringify(patch) });
       if (!response || !response.config) {
-        note(t('stewardShell.chips.changeFailed', { error: apiErrText((response && response.error) || 'failed') }), 'err');
+        note(t('stewardShell.chips.changeFailed', { error: apiErrorWords((response && response.error) || 'failed', t) }), 'err');
         return null;
       }
       if (state) state.config = response.config;
@@ -706,7 +710,7 @@ export function createQuickSwitchChips({
       note(t('stewardShell.chips.defaultSaved'));
       return response.config;
     } catch (error) {
-      note(t('stewardShell.chips.changeFailed', { error: apiErrText(error) }), 'err');
+      note(t('stewardShell.chips.changeFailed', { error: apiErrorWords(error, t) }), 'err');
       return null;
     }
   }

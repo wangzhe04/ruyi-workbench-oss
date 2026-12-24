@@ -95,6 +95,9 @@ test('what is not filled in is named before anything is sent, a wrong cron line 
       form('Kind').value = 'once'; form('Date').value = '2020-01-01'; await tryIt(failed('settings.steward.schedule.form.past'));
       page.answers['/api/scheduler/tasks'] = () => { throw refused('scheduler.capacity_exceeded', 'at most 200 scheduler tasks', { max: 200 }); };
       await tryIt(failed('error.code.schedulerCapacityExceeded'));
+      // The two codes that stand for "no code": the reason is in the message and must not be lost.
+      page.answers['/api/scheduler/tasks'] = () => { throw refused('api.request_failed', 'the file with the tasks is locked'); };
+      await submit(); assert.equal(said(), t('settings.steward.schedule.form.failed', { reason: 'the file with the tasks is locked' }));
       form('CancelBtn').click();
     }
   } finally { zh = texts['zh-CN']; }
@@ -147,6 +150,9 @@ test('the list says that it is switched off or cannot be read, and comes back wi
   page.answers['/api/scheduler/tasks'] = () => { throw refused('scheduler.unavailable'); };
   await page.domain.loadSchedule();
   assert.equal(list(), t('error.code.schedulerUnavailable'));
+  page.answers['/api/scheduler/tasks'] = () => { throw refused('api.request_failed', 'the file with the tasks is locked'); };
+  await page.domain.loadSchedule();
+  assert.equal(list(), 'the file with the tasks is locked');
   page.answers['/api/scheduler/tasks'] = () => ({ ok: true, tasks: [] });
   await page.domain.loadSchedule();
   assert.equal(list(), t('settings.steward.schedule.empty'));

@@ -30,7 +30,7 @@ import { stewardWaitText } from './thread-facts.js';   // W2-F5：等待原因�
 // 点背影都在它里面，33 号文 §4 的「四套收一套」），本文件不自己搭第二个模态。
 import { confirmDanger } from './confirm-panel.js';
 import { privacyFailure } from './privacy-failure.js';
-import { apiErrorSentence } from './api-error-i18n.js';   // 填的值不合规矩时的那句人话，与答题窗口同一份
+import { apiErrorSentence, isForeignChinese } from './api-error-i18n.js';   // 填的值不合规矩时的那句人话，与答题窗口同一份
 import { splitTurnFailure, turnErrorView } from './turn-error.js';   // 服务商报错的人话，与工作台同一份
 import { appendSettingsReceipt, settingsReceiptOf, settingsReceiptText, refreshSettingsAfterReceipt } from './steward-settings-receipt.js';
 import { createHandoffRecoveryStore } from './steward-handoff-recovery.js';
@@ -707,6 +707,8 @@ export function stewardPlainReason(text, translate) {
   return said && !/^[A-Za-z][\w.:-]*$/.test(said) && !STEWARD_NOT_FOR_USER.test(said) && (chinese.test(otherwise) || !chinese.test(said)) ? said : otherwise;
 }
 // 一次没办成的结果 → 填进「没做成：…」的那半句：表外的码先用服务端给的那句话。
+// 服务端那句是中文而页面不是：不端出来，由调用方换成按码的那一句。
+const sayable = (text, t) => (isForeignChinese(text, t) ? '' : text);
 export function stewardResultReason(result, translate) {
   const code = stewardErrorCode(result && result.error);   // 文件被别的程序占着：有自己的一句，两种语言都有
   return (code.startsWith('storage.') && result.params && apiErrorSentence({ code, params: result.params }, translate)) || stewardPlainReason(stewardErrorText((result && result.message) || (result && result.error)), translate);
@@ -1327,7 +1329,7 @@ export function createStewardConversation({
       if (result && result.ok === false && (!stopReceipt || stopReceipt.outcome !== 'noop')) {
         // 117l-B2 ⑤：查表那一步搬进 stewardActErrorMessage（多一条 steward.queued 要插 wait.label），
         // 表外仍然落到 errGeneric 并把原始 error 原样带出去。
-        const message = (stewardErrorCode(result.error) === 'invalid_request' ? stewardErrorText(result.message) : stewardErrorCode(result.error) === 'value_invalid' ? apiErrorSentence({ code: 'question.value_invalid', params: result.params }, t) : '') || stewardActErrorMessage(result.error, t)
+        const message = (stewardErrorCode(result.error) === 'invalid_request' ? sayable(stewardErrorText(result.message), t) : stewardErrorCode(result.error) === 'value_invalid' ? apiErrorSentence({ code: 'question.value_invalid', params: result.params }, t) : '') || stewardActErrorMessage(result.error, t)
           || t('stewardShell.chat.errGeneric', { error: stewardResultReason(result, t) });
         // 这条请求别处已经答过、或者过期了：再按多少次都一样，把它的按钮收起来。
         if (stewardActErrorKey(result.error) === 'stewardShell.chat.errHandled') { actsRow?.parentNode?.querySelector('.steward-act-problem')?.remove(); settleAct(actsRow, btn, message); return; }
@@ -1357,7 +1359,7 @@ export function createStewardConversation({
       const info = apiErrorInfo(error);
       const code = stewardErrorCode(info || error);
       const invalid = ['invalid_request', 'not_allowed', 'not_found', 'payload_forbidden_key', 'config.conflict', 'scope_requires_thread'].includes(code);
-      showActProblem(actsRow, invalid ? (code === 'invalid_request' ? stewardErrorText(info || error) : '') || stewardActErrorMessage(code, t) || t('stewardShell.chat.errUnavailableAct')
+      showActProblem(actsRow, invalid ? (code === 'invalid_request' ? sayable(stewardErrorText(info || error), t) : '') || stewardActErrorMessage(code, t) || t('stewardShell.chat.errUnavailableAct')
         : t('stewardShell.chat.actUnconfirmed'));
       if (btn) { if (isNavigationAct(act) && !invalid) btn.disabled = false; else { btn.disabled = true; btn.classList.remove(STEWARD_PRIMARY_CLASS); } }
     }

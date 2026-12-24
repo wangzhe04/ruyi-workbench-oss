@@ -23,6 +23,7 @@ import {
   clear,
   button,
   writeNote,
+  apiErrorWords,
 } from './steward-chips.js';
 export { STEWARD_TOOL_LABEL_KEYS };
 // 117n-M1②：错误信封解包不再自己写一份弱化版（漏了 error instanceof Error 分支，api() 抛出的
@@ -1056,7 +1057,7 @@ export function createStewardSettingsDomain({
     const rows = scheduleSorted(tasks);
     if (!rows.length) {
       // 没读到就说为什么没读到：任务都还在，一句「还没有定时任务」会让人再建一遍。
-      const why = scheduleProblem ? apiErrorSentence(apiErrorInfo(scheduleProblem), t) || scheduleErrorReason({ error: scheduleProblem }) : '';
+      const why = scheduleProblem ? scheduleErrorReason({ error: scheduleProblem }) : '';
       list.appendChild(el('li', 'steward-schedule-empty', why || t('settings.steward.schedule.empty')));
       return 0;
     }
@@ -1196,7 +1197,7 @@ export function createStewardSettingsDomain({
       if (pinned) select.value = String(scheduleTemplates.findIndex(pb => pb.id === pinned.id && pb.revision === pinned.revision));
       fillScheduleInputs(task?.payload?.values, task?.payload?.checks);
     } catch (error) {
-      if (epoch === scheduleEditingEpoch && ticket === scheduleTemplatesTicket && !byId('cfgStewardScheduleForm')?.hidden) scheduleFormError(t('settings.steward.schedule.form.failed', { reason: stewardErrorText(error) }));
+      if (epoch === scheduleEditingEpoch && ticket === scheduleTemplatesTicket && !byId('cfgStewardScheduleForm')?.hidden) scheduleFormError(t('settings.steward.schedule.form.failed', { reason: scheduleErrorReason({ error }) }));
     }
   }
   async function editSchedule(task) {
@@ -1295,7 +1296,7 @@ export function createStewardSettingsDomain({
     }
     return body;
   }
-  const scheduleErrorReason = response => scheduleRefusal(apiErrorInfo(response?.error || response).code, t) || apiErrorSentence(apiErrorInfo(response?.error || response), t) || stewardPlainReason(stewardErrorText(response?.error || response), t);
+  const scheduleErrorReason = response => { const info = apiErrorInfo(response?.error || response); return scheduleRefusal(info.code, t) || (/^(?:api\.(?:request_failed|internal_error)$|privacy\.|credential)/.test(info.code) ? apiErrorWords(response?.error || response, t) : apiErrorSentence(info, t)) || stewardPlainReason(stewardErrorText(response?.error || response), t); };
   function scheduleFormIncomplete(body) {
     const gap = scheduleFormGap(body);
     if (gap) scheduleFormError(t('settings.steward.schedule.form.failed', { reason: t(gap) }));

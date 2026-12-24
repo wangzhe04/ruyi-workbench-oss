@@ -853,7 +853,7 @@ async function revealArtifact(fullPath, mode, sessionId, relativeToSession = fal
   try {
     const r = await api('/api/file/reveal', { method: 'POST', body: JSON.stringify({ sessionId: sid, path: fullPath, mode, relativeToSession }) });
     if (!r || !r.ok) { toast(apiErrText(r && r.error) || t('file.open.unavailable'), 'err'); return; }
-    if (r.degradedTo && r.note) toast(r.note, '');
+    if (r.degradedTo) toast(t('file.open.onlyShown'), '');   // 用页面自己的语言说，不用服务端那句中文
   } catch (e) {
     toast(t('file.open.failed', { reason: apiErrText(e) }), 'err');
   }

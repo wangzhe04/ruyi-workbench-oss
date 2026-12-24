@@ -124,6 +124,29 @@ const t = createRunner('MEDIA GENERATION BROWSER'), { ok } = t;
     ok(await fx.waitForEval(`Math.abs(document.querySelector('#review-test video').currentTime - 2/24) < .002 && document.querySelector('#review-test output').textContent.includes('F3')`, 60), 'click worst frame using Blender FPS');
     const denied = await fx.request('GET', '/api/file/preview?playback=1&path=' + encodeURIComponent(path.join(fx.root, 'outside.mp4')));
     ok(denied.status === 403, 'media preview requires a workspace path');
+    const askedOutside = await fx.request('GET', '/api/file/preview?playback=1&version=1&path=' + encodeURIComponent(path.join(fx.root, 'outside.mp4')));
+    ok(askedOutside.status === 403, 'and so does the question for its version');
+    // 3.3: a sound that is written anew while it is open is not swapped, the player says so and loads it when asked to.
+    const sound = path.join(fx.work, 'sound.mp3'), ask = `import('./js/reference-player.js').then(player => { player.checkOpenReferences(); return true; })`;
+    const quiet = await run(`(async () => { window.__audio = document.querySelector('#audio-test audio'); window.__src = window.__audio.src; await ${ask}; await new Promise(done => setTimeout(done, 400)); return !document.querySelector('.reference-newer'); })()`);
+    ok(quiet, 'nothing is said while the file is the same');
+    fs.writeFileSync(sound, Buffer.concat([fs.readFileSync(sound), Buffer.alloc(16)]));
+    await run(`(async () => ${ask})()`);
+    ok(await fx.waitForEval(`document.querySelectorAll('#audio-test .reference-newer').length === 1 && document.querySelector('#audio-test audio') === window.__audio && window.__audio.src === window.__src`, 60), 'written anew: said once, the open one goes on');
+    await run(`document.querySelector('#audio-test .reference-newer button').click()`);
+    ok(await fx.waitForEval(`!document.querySelector('.reference-newer') && document.querySelector('#audio-test audio') !== window.__audio && document.querySelector('#audio-test audio')?.readyState >= 2`, 100), 'the new one is loaded when it is asked for');
+    // A film that is only partly written can be opened and breaks off while it plays: the one before is still there to go back to.
+    const film = path.join(fx.work, 'demo.mp4'), whole = fs.readFileSync(film), broken = `[...document.querySelectorAll('#review-test button')].find(one => one.textContent === '放回之前那一份')`;
+    fs.writeFileSync(film, whole.subarray(0, Math.floor(whole.length * 0.9)));
+    await run(`(async () => { window.__film = document.querySelector('#review-test video'); return ${ask}; })()`);
+    await fx.waitForEval(`!!document.querySelector('#review-test .reference-newer button')`, 60);
+    await run(`document.querySelector('#review-test .reference-newer button').click()`);
+    await fx.waitForEval(`document.querySelector('#review-test video') !== window.__film`, 60);
+    await run(`(() => { const film = document.querySelector('#review-test video'); if (film) { film.muted = true; film.play().catch(() => {}); } return true; })()`);
+    ok(await fx.waitForEval(`!!${broken}`, 100), 'a film that breaks off offers the one before');
+    await run(`${broken}?.click()`);
+    ok(await fx.waitForEval(`document.querySelector('#review-test video')?.readyState >= 2`, 100), 'and that one can be played again');
+    fs.writeFileSync(film, whole);
     await run(`document.querySelector('#openSettingsBtn').click(); document.querySelector('[data-stab="models"]').click()`);
     await run(`(() => {
       const c=document.querySelectorAll('[data-media-kind="video"] select');

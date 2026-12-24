@@ -341,7 +341,7 @@ async function runTool(name, body) {
   appendToolOutput(t('status.running'));
   try {
     const { result } = await api(`/api/tools/${name}`, { method: 'POST', body: JSON.stringify(body || {}) }); appendToolOutput(result);
-    if (result && result.ok === false) toast(t('file.open.failed', { reason: OPEN_REFUSED[result.code] ? t(OPEN_REFUSED[result.code]) : String(result.error || t('common.unknown')) }), 'err');
+    if (result && result.ok === false) toast(t('file.open.failed', { reason: OPEN_REFUSED[result.code] ? t(OPEN_REFUSED[result.code]) : apiErrText(String(result.error || t('common.unknown'))) }), 'err');
   }
   catch (err) { appendToolOutput(err.message || String(err)); toast(t("toast.toolError", { p1: apiErrText(err) }), 'err'); }
 }
