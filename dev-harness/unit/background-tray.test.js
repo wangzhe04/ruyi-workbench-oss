@@ -16,7 +16,7 @@ const { pathToFileURL } = require('node:url');
 const MODULE_PATH = path.resolve(__dirname, '..', '..', 'ruyi-workbench', 'app', 'public', 'js', 'background-tray.js');
 let modulePromise;
 const load = () => (modulePromise ||= import(pathToFileURL(MODULE_PATH).href));
-const { openPage } = require('../lib/page-dom-modules');
+const { openPage } = require('../lib/page-dom');
 const t = (key, p = {}) => key + (Object.keys(p).length ? JSON.stringify(p) : '');
 
 describe('background-tray 纯函数', () => {
@@ -53,7 +53,7 @@ describe('background-tray 纯函数', () => {
   });
 });
 
-describe('background-tray 在页面里（lib/page-dom-modules.js）', () => {
+describe('background-tray 在页面里（lib/page-dom.js）', () => {
   it('④ 正在输出里选字时，新来的几行不冲掉选区；选区没了就接着刷', async () => {
     const page = openPage(), { document } = page, { createBackgroundTray } = await load();
     const el = (tag, className = '', text = '') => { const node = page.add(tag, '', className); node.remove(); node.textContent = text; return node; };

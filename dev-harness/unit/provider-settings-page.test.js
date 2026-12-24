@@ -1,12 +1,12 @@
 'use strict';
 // Settings, service providers and web search, as somebody uses them. The real page module runs in the elements of
-// index.html (lib/page-dom-modules.js), and the server's own rule decides whether a masked key may be saved.
+// index.html (lib/page-dom.js), and the server's own rule decides whether a masked key may be saved.
 require('../lib/self-isolate-home.js');
 const { test, before, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
 const { loadServerInternals } = require('../lib/server-internals');
 const { maskedSecretConflicts } = loadServerInternals(['maskedSecretConflicts']);
-const { openPage } = require('../lib/page-dom-modules');
+const { openPage } = require('../lib/page-dom');
 
 const page = openPage(), { document } = page, node = id => document.getElementById(id);
 const provider = (id, more = {}) => ({ id, label: id, type: 'openai-compat', baseUrl: `https://${id}.example/v1`, apiKey: '••••' + id.slice(-4), model: 'm1', models: [{ id: 'm1', label: 'm1' }], ...more });
@@ -18,7 +18,7 @@ before(async () => {
   const i18n = await page.load('i18n.js');
   await i18n.setLocale('zh-CN');
   t = i18n.t;
-  domain = (await page.load('provider-settings.js')).createProviderSettingsDomain({});
+  domain = (await page.load('provider-settings.js')).createProviderSettingsDomain({ buildEmptyState: () => page.document.createElement('div') });
   node('cfgSearchType').onchange = domain.updateSearchBackendVisibility;   // app.js
 });
 beforeEach(() => {

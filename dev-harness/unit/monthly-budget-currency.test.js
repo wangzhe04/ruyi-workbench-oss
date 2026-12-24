@@ -1,11 +1,11 @@
 'use strict';
 // The monthly budget counts costs in its own currency only and converts nothing (ADMIN-GUIDE 2.4, usage-ledger.e2e.js).
 // So the words must not promise more: neither the line "0 %" above a month that cost 180 dollars, nor the warning when the
-// budget is exceeded, nor the hint beside the amount in the settings. The real usage page runs in a small page (lib/page-dom-modules.js).
+// budget is exceeded, nor the hint beside the amount in the settings. The real usage page runs in a small page (lib/page-dom.js).
 require('../lib/self-isolate-home.js');
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { openPage } = require('../lib/page-dom-modules');
+const { openPage } = require('../lib/page-dom');
 
 const totals = { inTok: 10, outTok: 5, turns: 3, costsByCurrency: { USD: 180 } };
 let spentThisMonth;

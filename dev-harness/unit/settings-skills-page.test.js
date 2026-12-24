@@ -1,11 +1,11 @@
 'use strict';
 // Settings, "Skills and templates", as somebody uses it: a template that is being edited keeps its text, and the switch
 // "resident" does what it shows, also after a change in the library. The real page module runs in a small page
-// (lib/page-dom-modules.js). The pure rules of the same module are in settings-skills.test.js.
+// (lib/page-dom.js). The pure rules of the same module are in settings-skills.test.js.
 require('../lib/self-isolate-home.js');
 const { test, before, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
-const { openPage } = require('../lib/page-dom-modules');
+const { openPage } = require('../lib/page-dom');
 
 const page = openPage(), { document } = page;
 let create, t, library, templates, resident, registry, hold, arrive, domain;
