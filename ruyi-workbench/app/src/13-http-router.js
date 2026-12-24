@@ -2188,6 +2188,8 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts), maintena
   // 155 号文 BS-03:清理以前的启动留在系统临时目录里的上传文件夹。只碰临时目录、只清带自己标记且原进程已退出的
   // (判据见 13au sweepAbandoned),不挡启动,失败了下次再来。
   setTimeout(() => { void Promise.resolve(WorkDataMaintenanceRuntimeHooks.sweepServeUploads?.()).catch(() => {}); }, 3000).unref();
+  // Folders that versions before 3.3 left in the temporary folder of Windows (13bp sweepUploadFolders). It never holds up the start.
+  setTimeout(() => { void DataBackupHooks.sweepUploadFolders?.().catch(() => {}); }, 3000).unref();
   // v0.7d: reap any bridged desktop/external MCP children on shutdown so they aren't orphaned.
   let cleanedUp = false;
   // 第116波116b: 关服收尾一并停掉管家收件箱轮询(clearInterval + 代际自增,在途 tick 尽快退出)。

@@ -112508,6 +112508,8 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts), maintena
   // 155 号文 BS-03:清理以前的启动留在系统临时目录里的上传文件夹。只碰临时目录、只清带自己标记且原进程已退出的
   // (判据见 13au sweepAbandoned),不挡启动,失败了下次再来。
   setTimeout(() => { void Promise.resolve(WorkDataMaintenanceRuntimeHooks.sweepServeUploads?.()).catch(() => {}); }, 3000).unref();
+  // Folders that versions before 3.3 left in the temporary folder of Windows (13bp sweepUploadFolders). It never holds up the start.
+  setTimeout(() => { void DataBackupHooks.sweepUploadFolders?.().catch(() => {}); }, 3000).unref();
   // v0.7d: reap any bridged desktop/external MCP children on shutdown so they aren't orphaned.
   let cleanedUp = false;
   // 第116波116b: 关服收尾一并停掉管家收件箱轮询(clearInterval + 代际自增,在途 tick 尽快退出)。
@@ -153374,6 +153376,32 @@ const DataBackupHost = (() => {
     }[error?.code]; return words ? Object.assign(new Error(words.join('\n')), { code: error.code, params: error.params, ruyiStartErrorKind: 'data-dir-owned' }) : error;
   }
 
+  // Versions before 3.3 kept the package of a restore in a folder ruyi-work-data-upload-… in TEMP. Up to 3.1.0-rc.14 every start made one, with six
+  // characters of any kind at the end (mkdtemp); later ones have 24 hex digits and were made for a package only. Only what they wrote themselves
+  // goes: the marker names this very folder, all else are their packages, and nobody holds its lock. To be deleted in 3.5.
+  async function sweepUploadFolders({ temp = os.tmpdir(), limit = 200 } = {}) {
+    if (process.platform !== 'win32') return 0;
+    const OWNER = 'restore-upload-owner.json', plain = stat => stat.isFile() && !stat.isSymbolicLink() && stat.nlink === 1n;
+    const parent = path.resolve(temp), look = file => fsp.lstat(file, { bigint: true }); let removed = 0;
+    for (const name of await fsp.readdir(parent)) {
+      if (removed >= limit) break;
+      if (!/^ruyi-work-data-upload-(?:[a-z0-9]{6}|[a-f0-9]{24})$/i.test(name)) continue;
+      const root = path.join(parent, name), file = path.join(root, OWNER); let lease = null;
+      try {
+        const folder = await look(root), stat = await look(file); if (!folder.isDirectory() || folder.isSymbolicLink() || !folder.ino || !plain(stat) || stat.size > 16384n) continue;
+        const mark = safeJsonParse(await fsp.readFile(file, 'utf8'), null);
+        if (mark?.schema !== 1 || typeof mark.root !== 'string' || !path.isAbsolute(mark.root) || !/^[a-f0-9]{64}$/.test(mark.nonce)) continue;
+        // Compared as folders, not as words: Windows may give TEMP with short names (RUNNER~1), the marker has the long ones, and so has the lock.
+        const named = await look(mark.root); if (named.dev !== folder.dev || named.ino !== folder.ino) continue;
+        lease = await ServerOwnership.acquire([mark.root]);
+        const names = await fsp.readdir(root); if (!names.includes(OWNER) || names.some(entry => entry !== OWNER && !/^restore-upload-[a-f0-9]{48}\.sealed$/.test(entry))) continue;
+        if (!(await Promise.all(names.map(entry => look(path.join(root, entry))))).every(plain)) continue;
+        for (const entry of names) if (entry !== OWNER) await fsp.unlink(path.join(root, entry));
+        await fsp.unlink(file); await fsp.rmdir(root); removed++;   // the marker last: an interrupted sweep is finished by the next start
+      } catch { /* in use, changed or unreadable: it stays */ } finally { await lease?.release().catch(() => {}); }
+    }
+    return removed;
+  }
   ServerOwnership.Hooks.dataMoves = () => job?.state === 'running' || Boolean(home.restart());   // 01g: a start must not wait for this Ruyi then
   // Where this data was before, for everything that cannot wait for `current`. Read again when the file is another one.
   let formerly = null;
@@ -153382,7 +153410,7 @@ const DataBackupHost = (() => {
     try { const stat = fs.statSync(file, { throwIfNoEntry: false }); if (stat) stamp += '|' + stat.mtimeMs + '|' + stat.size; if (formerly?.stamp === stamp) return formerly;
       return formerly = { stamp, ...DataFolders.former(stat && safeJsonParse(fs.readFileSync(file, 'utf8'), null)) }; } catch { return formerly || DataFolders.former(null); }
   }
-  Object.assign(DataBackupHooks, { handle, former,
+  Object.assign(DataBackupHooks, { handle, former, sweepUploadFolders,
     // A folder that cannot be looked at (a network share that is away) must not keep every file from being read.
     current: file => home.current(file).catch(() => null),
     // The present place of a file or folder below `area` of a former place, '' for anything else. Whether it is there is not looked at.
