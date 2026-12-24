@@ -1392,12 +1392,6 @@ const BRIDGED_READ_PATH_ARGS = Object.freeze({
   find_on_screen: { required: ['template_path'] },
   find_template: { optional: ['template_path'] }, find_all_templates: { optional: ['template_path'] }, wait_for_image: { optional: ['template_path'] },
 });
-// A tool of the desktop component, also when the user added it under a name of his own (04 knows such an entry by its command). Any other
-// connector may read a disk of its own: in a container, in WSL, on another computer.
-function isDesktopComponentTool(bridgedName, config) {
-  const name = String(bridgedName || '').replace(/^mcp__/, ''), server = sanitizeServerId(name.slice(0, Math.max(0, name.lastIndexOf('__'))));
-  return server === 'ai_computer_control' || (Array.isArray(config?.externalMcpServers) ? config.externalMcpServers : []).some(entry => entry && sanitizeServerId(entry.id) === server && isEquivalentDesktopAccServer(entry));
-}
 async function bridgedReadPathGate(bridgedName, args, ctx) {
   const bare = unprefixedBridgedName(bridgedName);
   if (!Object.prototype.hasOwnProperty.call(BRIDGED_READ_PATH_ARGS, bare)) return null;
@@ -1421,6 +1415,12 @@ async function bridgedReadPathGate(bridgedName, args, ctx) {
     }
   }
   return null;
+}
+// A tool of the desktop component, also when the user added it under a name of his own (04 knows such an entry by its command). Any other
+// connector may read a disk of its own: in a container, in WSL, on another computer.
+function isDesktopComponentTool(bridgedName, config) {
+  const name = String(bridgedName || '').replace(/^mcp__/, ''), server = sanitizeServerId(name.slice(0, Math.max(0, name.lastIndexOf('__'))));
+  return server === 'ai_computer_control' || (Array.isArray(config?.externalMcpServers) ? config.externalMcpServers : []).some(entry => entry && sanitizeServerId(entry.id) === server && isEquivalentDesktopAccServer(entry));
 }
 // v2.7 (workspace permissions): exec gate. A configured workspace with execute === false denies the exec-tier
 // command/shell tools (powershell_run / script_run / shell_*) when their effective cwd resolves inside it.
