@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 197,
-    "providedSymbols": 5755,
-    "requiredSymbols": 5520,
-    "edges": 1245,
+    "providedSymbols": 5756,
+    "requiredSymbols": 5519,
+    "edges": 1243,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -38789,6 +38789,7 @@
       "layer": "unclassified",
       "note": "M3-3: work-data-maintenance",
       "provides": [
+        "WorkDataIntake",
         "WorkDataMaintenance",
         "workDataAdmitHelper",
         "workDataChildClosures",
@@ -38806,6 +38807,8 @@
         "workDataInfrastructureTicket",
         "workDataMaintenance",
         "workDataPrepareInfrastructure",
+        "workDataReceiptOwner",
+        "workDataReceiptPath",
         "workDataResumeInfrastructure",
         "workDataTrackChildClose"
       ],
@@ -38881,6 +38884,13 @@
           ]
         },
         {
+          "provider": "00-boot.js",
+          "symbol": "WorkDataSetupHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "01-config.js",
           "symbol": "configMutateChain",
           "kinds": [
@@ -38899,6 +38909,13 @@
           "symbol": "kimiMcpSyncChains",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "safeSessionId",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -39050,6 +39067,34 @@
         },
         {
           "provider": "04-permission-runtime.js",
+          "symbol": "pendingPermissions",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "pendingPlans",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "pendingQuestions",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "sessionExecutionCheck",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
           "symbol": "ToolboxHooks",
           "kinds": [
             "read"
@@ -39149,6 +39194,13 @@
         {
           "provider": "07-autonomy.js",
           "symbol": "activeAgentRuns",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "07-autonomy.js",
+          "symbol": "AGENT_RUN_TERMINAL",
           "kinds": [
             "read"
           ]
@@ -39500,9 +39552,7 @@
         "WorkDataSetup",
         "workDataSetup",
         "workDataSetupDirectories",
-        "workDataSetupInspect",
-        "workDataSetupReceiptOwner",
-        "workDataSetupReceiptPath"
+        "workDataSetupInspect"
       ],
       "requires": [
         {
@@ -39620,13 +39670,6 @@
         },
         {
           "provider": "01-config.js",
-          "symbol": "safeSessionId",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
           "symbol": "send",
           "kinds": [
             "call"
@@ -39675,57 +39718,8 @@
           ]
         },
         {
-          "provider": "04-permission-runtime.js",
-          "symbol": "pendingPermissions",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "pendingPlans",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "pendingQuestions",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "sessionExecutionCheck",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "04-permission-runtime.js",
-          "symbol": "turnSettlers",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "activeAgentRuns",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "07-autonomy.js",
-          "symbol": "AGENT_RUN_TERMINAL",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "11-native-tools.js",
-          "symbol": "shellSessions",
+          "provider": "13ag-work-data-maintenance.js",
+          "symbol": "WorkDataIntake",
           "kinds": [
             "read"
           ]
@@ -54202,6 +54196,7 @@
         "SemanticRuntimeHooks",
         "SessionFullTextHooks",
         "WorkDataMaintenanceHooks",
+        "WorkDataSetupHooks",
         "fs",
         "paths",
         "usageLedgerChain"
@@ -54215,6 +54210,7 @@
         "configMutateChain",
         "configWriteChain",
         "kimiMcpSyncChains",
+        "safeSessionId",
         "sessionWriteChains"
       ],
       "direction": "backward"
@@ -54258,6 +54254,10 @@
         "flushWorkbenchLogs",
         "killAllMcpClients",
         "logStream",
+        "pendingPermissions",
+        "pendingPlans",
+        "pendingQuestions",
+        "sessionExecutionCheck",
         "turnOutcomePending",
         "turnSettlers"
       ],
@@ -54313,6 +54313,7 @@
       "from": "13ag-work-data-maintenance.js",
       "to": "07-autonomy.js",
       "symbols": [
+        "AGENT_RUN_TERMINAL",
         "activeAgentRuns",
         "agentRunWriteChains"
       ],
@@ -54493,7 +54494,6 @@
       "from": "13ah-work-data-setup.js",
       "to": "01-config.js",
       "symbols": [
-        "safeSessionId",
         "send"
       ],
       "direction": "backward"
@@ -54548,30 +54548,9 @@
     },
     {
       "from": "13ah-work-data-setup.js",
-      "to": "04-permission-runtime.js",
+      "to": "13ag-work-data-maintenance.js",
       "symbols": [
-        "pendingPermissions",
-        "pendingPlans",
-        "pendingQuestions",
-        "sessionExecutionCheck",
-        "turnSettlers"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "13ah-work-data-setup.js",
-      "to": "07-autonomy.js",
-      "symbols": [
-        "AGENT_RUN_TERMINAL",
-        "activeAgentRuns"
-      ],
-      "direction": "backward"
-    },
-    {
-      "from": "13ah-work-data-setup.js",
-      "to": "11-native-tools.js",
-      "symbols": [
-        "shellSessions"
+        "WorkDataIntake"
       ],
       "direction": "backward"
     },

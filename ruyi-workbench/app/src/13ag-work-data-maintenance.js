@@ -273,6 +273,74 @@ WorkDataMaintenanceHooks.schedulerTick = () => workDataMaintenance.accepting() ?
 WorkDataMaintenanceHooks.deferWake = (sessionId, reason) => { workDataDeferredAgentWakes.set(sessionId, reason); };
 InternalMcpHooks.Hooks.run = (work, owner) => workDataMaintenance.continueOwner(owner, work);
 MemoryCliHooks.Hooks.run = (work, owner) => workDataMaintenance.continueOwner(owner, work);
+// Every request passes here (handleApi). While a backup, a switch or a move pauses the program, a new request is refused
+// before anything is done for it, a GET as well: reading can write a cache. What running work needs to come to its end gets
+// through: the answer to its question, its stop button, its own tools. The body of such a request is read here, to find out
+// whose it is, and the route gets it from cachedBody (01 readJsonBody), because a body can be read only once.
+const WorkDataIntake = (() => {
+  const fail = (suffix, statusCode = 409) => Object.assign(Error('work_data_setup.' + suffix), { code:'work_data_setup.' + suffix, apiCode:'work_data_setup.' + suffix, statusCode, retry:false });
+  const object = value => !!value && typeof value === 'object' && !Array.isArray(value);
+  async function readJson(req, max = 16384) {
+    const chunks=[];let bytes=0;
+    try {
+      for await (const value of req) { const chunk=Buffer.from(value);bytes+=chunk.length;if(bytes>max) { chunk.fill(0);throw fail('body_too_large',413); }chunks.push(chunk); }
+      const raw=Buffer.concat(chunks,bytes);try { const text=raw.toString('utf8');if(!Buffer.from(text).equals(raw))throw fail('body_invalid',400);let parsed;
+        try { parsed=text.trim()?JSON.parse(text):{}; }catch { throw fail('body_invalid',400); }if(!object(parsed))throw fail('body_invalid',400);return parsed;
+      }finally {raw.fill(0);}
+    }finally {for(const chunk of chunks)chunk.fill(0);}
+  }
+  function create(host) {
+    const cachedBodies=new WeakMap();
+    const bypasses=(req,pathname)=>pathname==='/api/mcp/internal/request'||req.method==='POST'&&pathname==='/api/memory-cli'
+      ||req.method==='GET'&&pathname==='/api/events/stream'||req.method==='POST'&&pathname==='/api/bootstrap';
+    async function runHttp(req,pathname,work) {
+      if(host.maintenance.entered('http'))return work();
+      if(bypasses(req,pathname))return work(); // own signed grants, or finite setup; never wait for stream lifetime
+      if(host.maintenance.accepting())return host.maintenance.run('http',work);
+      // Only these finite receipt routes may read a body while closed. Every
+      // other request, including GETs that can rebuild caches, refuses before IO.
+      if(req.method!=='POST'||!host.receiptPath(pathname))throw fail('busy');
+      const body=await readJson(req,65536),owner=host.receiptOwner(pathname,body);if(!owner)throw fail('receipt_owner_unavailable');
+      cachedBodies.set(req,body);
+      try{return await host.maintenance.continueOwner(owner,()=>host.maintenance.run('http',work));}
+      finally{cachedBodies.delete(req);}
+    }
+    return Object.freeze({runHttp,bypasses,cachedBody:req=>cachedBodies.get(req)});
+  }
+  return Object.freeze({create,readJson});
+})();
+function workDataReceiptPath(pathname) {
+  return ['/api/stop','/api/chat/answer','/api/question/heartbeat','/api/permission/decision','/api/plan/decision'].includes(pathname)
+    || /^\/api\/missions\/[^/]+\/interventions\/[^/]+\/decision$/.test(pathname)||/^\/api\/agent-runs\/[^/]+$/.test(pathname)
+    || /^\/api\/sessions\/[^/]+\/background\/stop$/.test(pathname);
+}
+function workDataReceiptOwner(pathname,body) {
+  const proposedOwner=(live,sid,poolId)=>live&&live.run&&live.run.sessionId===sid&&!live.closing&&!live.stopRequested&&!live.ctrl?.signal?.aborted
+    && !(typeof AGENT_RUN_TERMINAL!=='undefined'&&AGENT_RUN_TERMINAL.has(live.run.status))
+    && typeof poolId==='string'&&poolId.length>0&&poolId.length<=128&&Array.isArray(live.run.taskPool)
+    && live.run.taskPool.some(item=>item&&item.id===poolId&&item.status==='proposed')?live:null;
+  if(pathname==='/api/stop'){const sid=safeSessionId(body.sessionId),checked=sid?sessionExecutionCheck(sid,body.expectedExecution):null;return checked?.ok?checked.owner:null;}
+  let entry;
+  if(pathname==='/api/chat/answer'||pathname==='/api/question/heartbeat')entry=pendingQuestions.get(String(body.questionId||body.toolUseId||''));
+  else if(pathname==='/api/permission/decision')entry=pendingPermissions.get(String(body.requestId||''));
+  else if(pathname==='/api/plan/decision')entry=pendingPlans.get(String(body.planId||''));
+  else {
+    const contract=/^\/api\/missions\/([^/]+)\/interventions\/([^/]+)\/decision$/.exec(pathname);
+    if(contract){let sid,id;try{sid=decodeURIComponent(contract[1]);id=decodeURIComponent(contract[2]);}catch{return null;}entry=pendingPermissions.get(id)||pendingQuestions.get(id)||pendingPlans.get(id);
+      if(!entry){if(!['approve','reject'].includes(body.action)||body.sessionId!==undefined&&body.sessionId!==sid)return null;const owners=[...activeAgentRuns.values()].filter(live=>proposedOwner(live,sid,id));return owners.length===1?owners[0]:null;}
+      if(entry.sessionId!==sid)return null;}
+    const run=/^\/api\/agent-runs\/([^/]+)$/.exec(pathname);
+    if(run){const live=activeAgentRuns.get(run[1]);if(['pool_approve','pool_reject'].includes(body.action))return proposedOwner(live,body.sessionId,body.poolId);return body.action==='stop'&&live?.run?.sessionId===body.sessionId?live:null;}
+    const background=/^\/api\/sessions\/([^/]+)\/background\/stop$/.exec(pathname);
+    if(background){let sid;try{sid=decodeURIComponent(background[1]);}catch{return null;}if(typeof body.id!=='string')return null;
+      if(body.id.startsWith('run:')){const live=activeAgentRuns.get(body.id.slice(4));return live?.run?.sessionId===sid?live:null;}
+      if(body.id.startsWith('shell:')){const shell=shellSessions.get(body.id.slice(6));return shell?.running&&shell.sessionId===sid?shell:null;}
+    }
+  }
+  if(!entry||body.sessionId!==undefined&&entry.sessionId!==body.sessionId)return null;
+  return turnSettlers.get(entry.sessionId)||null;
+}
+Object.assign(WorkDataSetupHooks,WorkDataIntake.create({maintenance:WorkDataMaintenanceHooks,receiptPath:workDataReceiptPath,receiptOwner:workDataReceiptOwner}));
 // The foundation probe already owns a late-bound host. Bind this same maintenance
 // owner here rather than creating a foundation -> bootstrap dependency cycle.
 PrivacyLocalDriveProbe.setHost({admitHelper:workDataAdmitHelper,trackChild:workDataTrackChildClose});

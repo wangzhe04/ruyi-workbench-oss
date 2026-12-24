@@ -15,6 +15,7 @@ function loadHygiene(){
 function loadSetup({chain=true}={}){
  const context=vm.createContext({require,Buffer,AbortController,Promise,Set,Map,WeakMap,Object,Error,TypeError,process,setTimeout,clearTimeout,WorkDataRecovery:{LIMITS:{serialized:1048576}}});
  if(chain)vm.runInContext(functionBlock(read('00-boot.js'),'runKeyedChain'),context);
+ vm.runInContext(constBlock(read('13ag-work-data-maintenance.js'),'WorkDataIntake'),context);
  const Setup=vm.runInContext(constBlock(read('13ah-work-data-setup.js'),'WorkDataSetup')+'\nWorkDataSetup',context);
  const Maintenance=vm.runInContext(constBlock(read('13ag-work-data-maintenance.js'),'WorkDataMaintenance')+'\nWorkDataMaintenance',context);
  return {Setup,Maintenance};
@@ -35,7 +36,7 @@ function fixture({base,engine,chain=true,hygieneBase,authority=plainAuthority}={
  const handle={ready:new Promise(()=>{}),cancel:async()=>{events.push('cancel-child');},handoff:async()=>{}};
  const worker={start:async()=>{events.push('start');return handle;}};
  const host={maintenance:m,inspect:async()=>({authority:{...authority},base,configMirror:false}),enableFixture:()=>true,validateDirectories:async()=>{},worker:()=>worker,id:()=>String(++counter).padStart(48,'a'),now:()=>'',
-  defer:work=>queue.push(work),respond:(_res,body,status)=>{response={body,status};},receiptPath:()=>false,receiptOwner:()=>null,
+  defer:work=>queue.push(work),respond:(_res,body,status)=>{response={body,status};},
   ...(engine===null?{}:{hygiene:engine||loadHygiene()}),...(hygieneBase?{hygieneBase}:{hygieneBase:async()=>base})};
  const api=Setup.create(host);
  const call=async(pathname,body,method)=>{response=null;const handled=await api.handle(body===undefined?{method:method||'GET'}:request(body,method),{},pathname);assert.equal(handled,true);return response;};

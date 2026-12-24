@@ -109,7 +109,7 @@ function backend({ mode = 'plain', enableFixture } = {}) {
   const api = Setup.create({ maintenance: m, inspect: async () => { events.push('inspect'); return { authority: { ...a }, base: 'C:/synthetic/base', configMirror: mode === 'encrypted' }; },
     ...(enableFixture === undefined ? {} : { enableFixture }),
     validateDirectories: async () => { events.push('validate-paths'); }, worker: () => worker, id: () => String(++counter).padStart(48, 'a'), now: () => '',
-    defer: work => queue.push(work), respond: () => {}, receiptPath: () => false, receiptOwner: () => null });
+    defer: work => queue.push(work), respond: () => {} });
   const body = patch => ({ operation: 'enable', password: 'synthetic withdrawal password', expectedAuthority: { ...a }, backupDirectory: 'C:/synthetic/backups', ...patch });
   return { api, m, events, queue, body };
 }

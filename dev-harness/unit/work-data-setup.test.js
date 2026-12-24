@@ -9,6 +9,7 @@ const SetupRecovery=vm.runInNewContext(constBlock(fs.readFileSync(sourceFile('01
 // Stable IDs belong only to this isolated upload-broker fixture, not production crypto.
 const SetupUploads=vm.runInNewContext(constBlock(fs.readFileSync(sourceFile('13at-work-data-restore-uploads.js'),'utf8'),'WorkDataRestoreUploads')+'\nWorkDataRestoreUploads',{require:name=>name==='node:crypto'?{...crypto,randomBytes:size=>Buffer.alloc(size,0xbb)}:require(name),Buffer,process,WorkDataRecovery:SetupRecovery});
 const context={require,Buffer,AbortController,Promise,Set,Map,WeakMap,Object,Error,TypeError,WorkDataRestoreUploads:SetupUploads,WorkDataRecovery:SetupRecovery};
+context.WorkDataIntake=vm.runInNewContext(constBlock(maintenanceSource,'WorkDataIntake')+'\nWorkDataIntake',context);
 const Setup=vm.runInNewContext(constBlock(setupSource,'WorkDataSetup')+'\nWorkDataSetup',context),Maintenance=vm.runInNewContext(constBlock(maintenanceSource,'WorkDataMaintenance')+'\nWorkDataMaintenance',context);
 const deferred=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return{resolve,reject,promise};},tick=()=>new Promise(setImmediate),until=async predicate=>{for(let i=0;i<60;i++){if(await predicate())return;await tick();}throw Error('condition did not settle');};
 const authority={generation:0,id:null,mode:'plain',sha256:null},clone=value=>JSON.parse(JSON.stringify(value)),secret='synthetic setup password only';
@@ -19,7 +20,7 @@ function fixture(options={}){let counter=0,response;const owners=new Set(),event
  const worker={start:async input=>{state.workerInput=input;events.push('start');return handle;}};
  const host={maintenance:m,inspect:async()=>({authority:clone(state.authority),base:'C:/synthetic/base',configMirror:false}),enableFixture:()=>options.enableFixture!==false,validateDirectories:async()=>{events.push('validate-paths');},worker:()=>worker,id:()=>String(++counter).padStart(48,'a'),now:()=>'',defer:work=>queue.push(work),respond:(_res,body,status)=>{response={body,status};},
   respondPackage:(_res,pkg)=>{response={package:pkg};},
-  receiptPath:p=>p==='/api/permission/decision',receiptOwner:(_p,body)=>body.requestId==='old'?state.owner:null,...options};
+  ...options};
  const api=Setup.create(host),body=(patch={})=>({operation:'enable',password:secret,expectedAuthority:clone(state.authority),backupDirectory:'C:/synthetic/backups',...patch});
  const get=async id=>{await api.handle({method:'GET'},{},'/api/work-data/jobs/'+id);return response.body.job;};
  return{api,m,host,worker,handle,state,ready,events,queue,body,owners,get,response:()=>response,start:()=>queue.shift()()};
@@ -40,7 +41,7 @@ async function bindRestoreUpload(f,t){
 }
 
 test('202 job waits for an admitted old HTTP root, then follows ready/assertIdle/retire/handoff without claiming completion',async()=>{
- const f=fixture(),old=deferred();let effect=false;const ordinary=f.api.runHttp({method:'POST'},'/api/config',async()=>{await old.promise;effect=true;});
+ const f=fixture(),old=deferred();let effect=false;const ordinary=f.m.run('http',async()=>{await old.promise;effect=true;});
  await f.api.handle(request(f.body()),{},'/api/work-data/jobs');assert.equal(f.response().status,202);const id=f.response().body.job.id;assert.equal(f.response().body.job.state,'queued');assert.equal(f.events.includes('pause'),false);
  f.start();await until(()=>f.m.status().phase==='waiting');await tick();assert.equal(f.events.includes('start'),false);assert.equal(effect,false);old.resolve();await ordinary;
  await until(()=>f.events.includes('start'));assert.equal(f.state.workerInput.password,secret);assert.equal(f.m.status().phase,'idle');assert.equal(f.events.includes('handoff'),false);f.ready.resolve();await until(()=>f.events.includes('handoff'));
@@ -129,23 +130,8 @@ test('real job inputs retain exact authority and directory bindings, including o
 
 test('bounded strict UTF8 object JSON refuses oversized/invalid input before submitting a job',async()=>{
  const f=fixture();for(const raw of ['x'.repeat(16385),'[]','null','{"broken":'])await assert.rejects(f.api.handle(request(raw),{},'/api/work-data/jobs'));assert.equal(f.queue.length,0);
- const req={async *[Symbol.asyncIterator](){yield Buffer.from([255]);}};await assert.rejects(Setup.readJson(req),/body_invalid/);
- await assert.rejects(Setup.readJson(request({text:'x'.repeat(16385)})),error=>error.statusCode===413&&error.code==='work_data_setup.body_too_large');
-});
-
-test('closed ordinary mutation and GET refuse before reading their body or performing delayed side effects',async()=>{
- const f=fixture(),lease=f.m.begin();let reads=0,effects=0;const req={method:'POST',async *[Symbol.asyncIterator](){reads++;yield Buffer.from('{}');}};
- await assert.rejects(f.api.runHttp(req,'/api/config',async()=>{effects++;}),/busy/);await assert.rejects(f.api.runHttp({method:'GET'},'/api/status',async()=>{effects++;}),/busy/);assert.equal(reads,0);assert.equal(effects,0);lease.resume();
-});
-
-test('closed receipt uses the exact registered owner and cached bounded body; forged receipt cannot enter',async()=>{
- const f=fixture(),owner={};f.state.owner=owner;f.owners.add(owner);const lease=f.m.begin(),req=request({requestId:'old'});let writes=0;
- await f.api.runHttp(req,'/api/permission/decision',async()=>{assert.equal(f.api.cachedBody(req).requestId,'old');assert.equal(f.m.active(),true);writes++;});assert.equal(writes,1);assert.equal(f.api.cachedBody(req),undefined);
- await assert.rejects(f.api.runHttp(request({requestId:'forged'}),'/api/permission/decision',()=>assert.fail()),/receipt_owner_unavailable/);f.owners.delete(owner);await assert.rejects(f.api.runHttp(request({requestId:'old'}),'/api/permission/decision',()=>assert.fail()),/owner_unavailable/);lease.resume();
-});
-
-test('signed internal relay and event stream bypass the generic HTTP root and retain their own gates',async()=>{
- const f=fixture(),lease=f.m.begin();for(const [method,p]of [['POST','/api/mcp/internal/request'],['POST','/api/memory-cli'],['GET','/api/events/stream'],['POST','/api/bootstrap']])assert.equal(await f.api.runHttp({method},p,async()=>{assert.equal(f.m.active(),false);return true;}),true);lease.resume();
+ const req={async *[Symbol.asyncIterator](){yield Buffer.from([255]);}};await assert.rejects(context.WorkDataIntake.readJson(req),/body_invalid/);
+ await assert.rejects(context.WorkDataIntake.readJson(request({text:'x'.repeat(16385)})),error=>error.statusCode===413&&error.code==='work_data_setup.body_too_large');
 });
 
 test('real inspect reads bound manifest and bounded raw config without any readConfig/ensure/repair write',async t=>{
@@ -153,26 +139,6 @@ test('real inspect reads bound manifest and bounded raw config without any readC
  const raw=await fsp.readFile(config),selected={canonicalBase:root,generation:0,id:null,proof:{sha256:null}},current={generation:0,id:null,mode:'plain',proof:{sha256:null}};
  const run=vm.runInNewContext(functionBlock(setupSource,'workDataSetupInspect')+'\nworkDataSetupInspect',{fsp,Buffer,paths:{config},WorkDataRootHooks:{ready:()=>true},WorkDataRootAuthority:{selected:()=>selected,mode:mirror=>mirror},WorkDataManifest:{create:()=>({readActive:async()=>current})},readConfig:()=>assert.fail('readConfig may mutate')});
  assert.equal((await run()).authority.mode,'plain');assert.deepEqual(await fsp.readFile(config),raw);current.generation=1;await assert.rejects(run(),/authority_changed/);current.generation=0;await fsp.writeFile(config,'broken');await assert.rejects(run(),/config_unavailable/);assert.equal(await fsp.readFile(config,'utf8'),'broken');
-});
-
-test('actual router checks auth first and holds a GET with hidden writes inside admission across awaits',async()=>{
- const f=fixture(),raw=fs.readFileSync(sourceFile('13-http-router.js'),'utf8'),held=deferred();let authorized=false,reads=0,responses=0;
- const context={DataBackupHooks:{},WorkDataSetupHooks:f.api,WorkDataMaintenanceHooks:f.m,authorizeRoute:()=>authorized?null:'missing or invalid workbench token',apiFailure:(code,_data,_message,status)=>({code,status}),json:(body,status=200)=>({body,status}),send:()=>{responses++;},
-  InternalMcpHooks:{},MemoryCliHooks:{},ExternalBotHooks:{},readConfig:async()=>{reads++;await held.promise;return{};},URL,getCapabilities:async()=>({ok:true})};
- const run=vm.runInNewContext(functionBlock(raw,'handleApi')+'\nhandleApi',context),req={method:'GET',url:'/api/capabilities',headers:{}};
- await run(req,{},'/api/capabilities');assert.equal(reads,0);assert.equal(responses,1);authorized=true;const old=run(req,{},'/api/capabilities');await until(()=>reads===1);const lease=f.m.begin();
- await assert.rejects(run(req,{},'/api/capabilities'),/busy/);assert.equal(reads,1);let idle=false;const wait=lease.idle().then(()=>{idle=true;});await tick();assert.equal(idle,false);held.resolve();await old;await wait;assert.equal(responses,2);lease.resume();
-});
-
-test('actual receipt lookup binds pending/session/execution identity and grants only stop on a registered run or shell',()=>{
- const owner={},other={},shell={running:true,sessionId:'sess_one'},runOwner={run:{sessionId:'sess_one'}},entry={sessionId:'sess_one'};
- const context={safeSessionId:value=>/^sess_/.test(String(value||''))?value:null,sessionExecutionCheck:(sid,expected)=>({ok:sid==='sess_one'&&expected?.driverRunId==='old',owner}),
-  pendingQuestions:new Map([['q',entry]]),pendingPermissions:new Map([['p',entry]]),pendingPlans:new Map(),turnSettlers:new Map([['sess_one',owner],['sess_other',other]]),activeAgentRuns:new Map([['run_one',runOwner]]),shellSessions:new Map([['shell_one',shell]])};
- const lookup=vm.runInNewContext(functionBlock(setupSource,'workDataSetupReceiptOwner')+'\nworkDataSetupReceiptOwner',context);
- assert.equal(lookup('/api/permission/decision',{requestId:'p'}),owner);assert.equal(lookup('/api/chat/answer',{questionId:'q',sessionId:'sess_other'}),null);
- assert.equal(lookup('/api/stop',{sessionId:'sess_one',expectedExecution:{driverRunId:'old'}}),owner);assert.equal(lookup('/api/stop',{sessionId:'sess_one',expectedExecution:{driverRunId:'new'}}),null);
- assert.equal(lookup('/api/missions/sess_other/interventions/p/decision',{}),null);assert.equal(lookup('/api/agent-runs/run_one',{sessionId:'sess_one',action:'resume'}),null);assert.equal(lookup('/api/agent-runs/run_one',{sessionId:'sess_one',action:'stop'}),runOwner);
- assert.equal(lookup('/api/sessions/sess_one/background/stop',{id:'shell:shell_one'}),shell);shell.running=false;assert.equal(lookup('/api/sessions/sess_one/background/stop',{id:'shell:shell_one'}),null);
 });
 
 test('real setup directory validation creates nothing and refuses base overlap, backup-target containment and an existing restore target',async t=>{
@@ -195,19 +161,6 @@ test('actual signed memory relay retains an admitted root after its CLI owner di
  const req=Readable.from([Buffer.from('{"op":"list"}')]);req.method='POST';req.headers={'x-ruyi-memory-cap':grant.definition.env.RUYI_MEMORY_CAP};const res=Object.assign(new EventEmitter(),{destroyed:false,writableEnded:false}),pending=relay.handle(req,res,'/api/memory-cli');await entered.promise;
  settlers.clear();children.clear();f.owners.delete(owner);const lease=f.m.begin();let idle=false;const wait=lease.idle().then(()=>{idle=true;});for(let i=0;i<8;i++)await tick();const idleWhileConfigPending=idle;
  held.resolve();await pending;await wait;lease.resume();assert.equal(idleWhileConfigPending,false);assert.equal(configFinished,true);assert.equal(res.payload.status,403);assert.equal(res.payload.body.result,undefined);
-});
-
-test('an existing proposed pool approval/rejection can continue only through its actual live run owner',async()=>{
- const f=fixture(),item={id:'pool_one',status:'proposed'},live={run:{sessionId:'sess_one',status:'running',taskPool:[item]}},runs=new Map([['run_one',live]]);
- const context={pendingPermissions:new Map(),pendingQuestions:new Map(),pendingPlans:new Map(),turnSettlers:new Map(),activeAgentRuns:runs,AGENT_RUN_TERMINAL:new Set(['succeeded','failed','stopped']),shellSessions:new Map()};
- const lookup=vm.runInNewContext(functionBlock(setupSource,'workDataSetupReceiptOwner')+'\nworkDataSetupReceiptOwner',context),receiptPath=vm.runInNewContext(functionBlock(setupSource,'workDataSetupReceiptPath')+'\nworkDataSetupReceiptPath',context);
- f.host.receiptPath=receiptPath;f.host.receiptOwner=lookup;f.owners.add(live);const api=Setup.create(f.host),lease=f.m.begin();let decisions=0;
- for(const action of ['pool_approve','pool_reject'])await api.runHttp(request({sessionId:'sess_one',action,poolId:'pool_one'}),'/api/agent-runs/run_one',async()=>{assert.equal(f.m.active(),true);decisions++;});
- for(const action of ['approve','reject'])await api.runHttp(request({action}),'/api/missions/sess_one/interventions/pool_one/decision',async()=>{assert.equal(f.m.active(),true);decisions++;});
- assert.equal(decisions,4);assert.equal(live.run.taskPool.length,1);assert.equal(live.run.taskPool[0],item);
- for(const body of [{sessionId:'sess_other',action:'pool_reject',poolId:'pool_one'},{sessionId:'sess_one',action:'pool_reject',poolId:'unknown'},{sessionId:'sess_one',action:'retry_node',poolId:'pool_one'}])await assert.rejects(api.runHttp(request(body),'/api/agent-runs/run_one',()=>assert.fail()),/receipt_owner_unavailable/);
- live.closing=true;assert.equal(lookup('/api/agent-runs/run_one',{sessionId:'sess_one',action:'pool_reject',poolId:'pool_one'}),null);live.closing=false;
- item.status='rejected';assert.equal(lookup('/api/missions/sess_one/interventions/pool_one/decision',{action:'reject'}),null);item.status='proposed';runs.delete('run_one');assert.equal(lookup('/api/missions/sess_one/interventions/pool_one/decision',{action:'approve'}),null);lease.resume();
 });
 
 test('upload broker refusals keep their own code as the client-visible apiCode',async t=>{

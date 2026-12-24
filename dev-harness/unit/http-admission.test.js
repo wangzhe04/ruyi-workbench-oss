@@ -159,13 +159,14 @@ test('open questions can still be answered during a pause; otherwise the work it
 });
 
 test('the stop buttons of running work and the proposals of a running team work during a pause', async () => {
-  const { id, owner } = await runningTurn('Läuft'), proposal = name => ({ id: name, status: 'proposed', task: 'mehr', proposedBy: 'a' }), one = team('run_eins', id, [proposal('pool-1'), proposal('pool-2')]), two = team('run_zwei', id);
+  const { id, owner } = await runningTurn('Läuft'), proposal = name => ({ id: name, status: 'proposed', task: 'mehr', proposedBy: 'a' }), one = team('run_eins', id, ['pool-1', 'pool-2', 'pool-3', 'pool-4'].map(proposal)), two = team('run_zwei', id);
   for (const { id: name } of one.run.taskPool) app.registerIntervention(id, 'pool', name, { runId: 'run_eins', task: 'mehr' });
   app.shellSessions.set('shell_eins', { sessionId: id, running: true, mode: 'background', child: null, buf: '', baseOffset: 0, startedAt: Date.now(), lastUsedAt: Date.now() });
   await paused(async () => {
     const pass = async (route, body) => { const answer = await call('POST', route, body); assert.equal(answer.status, 200, route + ' ' + JSON.stringify(body) + ' did not get through: ' + answer.raw); };
     await pass('/api/agent-runs/run_eins', { sessionId: id, action: 'pool_reject', poolId: 'pool-1' }); await pass(`/api/missions/${id}/interventions/pool-2/decision`, { action: 'reject', expectedVersion: 0, idempotencyKey: 'k2' });
-    assert.deepEqual(one.run.taskPool.map(row => row.status), ['rejected', 'rejected']);
+    await pass('/api/agent-runs/run_eins', { sessionId: id, action: 'pool_approve', poolId: 'pool-3' }); await pass(`/api/missions/${id}/interventions/pool-4/decision`, { action: 'approve', expectedVersion: 0, idempotencyKey: 'k3' });
+    assert.deepEqual(one.run.taskPool.map(row => row.status), ['rejected', 'rejected', 'materialized', 'materialized']); assert.equal(one.run.nodes.length, 2, 'the team got the work that was agreed to');
     await pass('/api/agent-runs/run_eins', { sessionId: id, action: 'stop' }); assert.equal(one.ctrl.signal.aborted, true, 'the team goes on');
     await pass(`/api/sessions/${id}/background/stop`, { id: 'run:run_zwei' }); assert.equal(two.stopRequested, true, 'the team in the background goes on');
     await pass(`/api/sessions/${id}/background/stop`, { id: 'shell:shell_eins' }); assert.equal(app.shellSessions.has('shell_eins'), false, 'the command goes on');
