@@ -154,10 +154,6 @@
   line-height: 1.2;
   color: var(--ink);
 }
-.steward-tagline {
-  font-size: var(--fs-sm);
-  color: var(--muted);
-}
 
 /* 对话流：原型 .chat 是一片留白，不是一个描边盒子（§8.1「少一个盒子」）。 */
 .steward-feed {

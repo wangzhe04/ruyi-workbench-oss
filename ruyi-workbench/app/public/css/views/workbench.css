@@ -325,9 +325,6 @@
 /* — 窄屏抽屉 backdrop:基线 display:none;仅 <1180 + .wb-side-open 时由媒体查询显示。 — */
 .wb-side-backdrop { display: none; }
 
-/* — 画布节点点击 → 右栏监控卡瞬时高亮(复用现有 .agent-node 定位)。 — */
-.agent-node.wb-flash { animation: wb-flash 1.5s var(--ease-out); }
-
 /* — 画布动画(全部受顶部全局 @media prefers-reduced-motion 收敛)。 — */
 @keyframes wb-spin { to { transform: rotate(360deg); } }
 @keyframes wb-blink { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
@@ -336,7 +333,6 @@
   0%, 100% { box-shadow: var(--glow-accent), var(--elev-1); }
   50% { box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 18%, transparent), 0 14px 36px -8px color-mix(in srgb, var(--accent) 24%, transparent), var(--elev-1); } }
 @keyframes wb-shimmer { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
-@keyframes wb-flash { 0% { box-shadow: 0 0 0 2px var(--accent), var(--glow-accent); } 100% { box-shadow: var(--elev-1); } }
 
 /* — 响应式(§6#10):<1180 右板收为抽屉(画布占满,点节点滑出)+ 缩放胶囊回右下满宽;≤760 抽屉近全宽浮层,
      画布只读缩放平移(P3a touch-action),chips 横滑,用量条紧凑。 — */
