@@ -9138,7 +9138,6 @@
         "draftPlaybookBound",
         "draftPlaybookFromSession",
         "draftProviderOf",
-        "dropUnaskedAnswer",
         "engineBriefFacts",
         "engineTranscriptCwd",
         "engineTranscriptKnown",
@@ -9228,6 +9227,7 @@
         "threadBriefRateLimited",
         "threadBriefYieldToTurn",
         "toolRequirementsMet",
+        "unaskedIsOver",
         "updateAutomaticThreadTitle",
         "userPlaybookStore"
       ],

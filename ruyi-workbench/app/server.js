@@ -51899,21 +51899,25 @@ function mcpUpsertEntry(prevEntry, server) {
   else if (!remote && sent.command !== undefined && String(sent.command).trim() !== prevEntry.command) delete kept.args;
   return { ...kept, ...sent };
 }
-// An import (from a folder, or from the settings of Claude or Codex) when there is a connector of that id: what a yes would make of it, and what the question shows. The user's
-// switches stay (on or off, tools, limits, one at a time). Keys go along only when the folder is the one that this connector works in and
-// that is imported now, for a remote one when the address is the same; a value that the new manifest brings itself wins. Without a folder
-// (an entry of Claude or Codex mostly names none) they go along only when the very same program is started with the very same arguments
-// and no variable is new or different: a variable can lead a program elsewhere. Of a folder that is fine, it holds the program too.
-// A changed variable that steers which program runs or where it connects stands first in the question, with its value.
+// An import (from a folder, or from the settings of Claude or Codex) when there is a connector of that id: what a yes would make of it, and
+// what the question shows. The switches of the user stay (on or off, tools, limits, one at a time), and limits that the new entry brings
+// are not taken over. Saved keys go along only when nothing can lead them elsewhere: no variable is new or different (one variable is enough
+// to start another program or to reach another address, and no list of names catches them all), and the folder is the one that this connector
+// works in and that is imported now; without a folder, as in most entries of Claude or Codex, the program and its arguments are the same.
+// A remote one gets its headers when the address is the same.
+// Changed variables that are known to steer a program are shown with their values. That only informs, nothing depends on the list.
 const MCP_STEERING_VARS = /^(?:PATH|PATHEXT|COMSPEC|SHELL|BASH_ENV|ENV|CLASSPATH|_?JAVA_(?:TOOL_)?OPTIONS)$|^(?:NODE|NPM|PIP|UV|LD|DYLD|BUN|DENO|GIT|DOTNET|CORECLR|COR|JAVA)_|^(?:PYTHON|PERL|RUBY)|PROXY$|(?:^|_)(?:URL|URI|HOST|ENDPOINT|SERVER|ADDRESS|BASE)$/i;
 function mcpFolderReplacement(prevEntry, entry, folder) {
   const at = value => { const place = path.resolve(String(value || '.')); return process.platform === 'win32' ? place.toLowerCase() : place; };
   const remote = mcpEntryIsRemote(entry), field = remote ? 'headers' : 'env', next = { ...entry };
   for (const key of ['enabled', 'startupTimeoutMs', 'toolTimeoutMs', 'enabledTools', 'disabledTools', 'oneAtATime']) if (prevEntry[key] !== undefined) next[key] = prevEntry[key]; else delete next[key];
-  const sameProgram = !prevEntry.cwd && !entry.cwd && !folder && require('node:util').isDeepStrictEqual([prevEntry.command, prevEntry.args || []], [entry.command, entry.args || []])
-    && Object.entries(entry.env || {}).every(([name, value]) => !String(value ?? '') || (prevEntry.env || {})[name] === value);
-  if (mcpEntryIsRemote(prevEntry) === remote && (remote ? prevEntry.url === entry.url : sameProgram || Boolean(prevEntry.cwd) && at(prevEntry.cwd) === at(folder) && at(entry.cwd) === at(folder))) {
-    next[field] = { ...entry[field] };
+  const equal = require('node:util').isDeepStrictEqual, start = one => [one.command, one.args || [], one.cwd || '', one.transport, one.url], sameStart = equal(start(prevEntry), start(entry));
+  // A steering variable without a value (PATH: "") would only keep the program from starting.
+  if (!remote && entry.env) next.env = Object.fromEntries(Object.entries(entry.env).filter(([name, value]) => String(value ?? '') || !MCP_STEERING_VARS.test(name)));
+  const nothingNew = Object.entries(entry.env || {}).every(([name, value]) => !String(value ?? '') || (prevEntry.env || {})[name] === value);
+  const sameFolder = Boolean(prevEntry.cwd) && at(prevEntry.cwd) === at(folder) && at(entry.cwd) === at(folder);
+  if (mcpEntryIsRemote(prevEntry) === remote && (remote ? prevEntry.url === entry.url : nothingNew && (sameFolder || !prevEntry.cwd && !folder && sameStart))) {
+    next[field] = { ...next[field] };
     for (const [name, value] of Object.entries(prevEntry[field] || {})) if (!next[field][name]) next[field][name] = value;
     if (prevEntry.bearerTokenEnvVar && !next.bearerTokenEnvVar) next.bearerTokenEnvVar = prevEntry.bearerTokenEnvVar;
   }
@@ -51923,10 +51927,11 @@ function mcpFolderReplacement(prevEntry, entry, folder) {
   const show = (one, args) => ({ command: cut(mcpEntryIsRemote(one) ? `${one.transport} ${one === next ? one.url : safeUrlForDisplay(one.url || '')}` : [one.command, ...args].map(part => cut(/[\s"]/.test(part) || !part ? `"${part.replace(/"/g, '\\"')}"` : part, 300)).join(' '), 2000), folder: one.cwd || '' });
   const values = one => Object.entries({ ...one.env, ...one.headers, ...(one.bearerTokenEnvVar ? { ['bearerTokenEnvVar=' + one.bearerTokenEnvVar]: 'set' } : {}) }).filter(([, value]) => String(value ?? '')), had = new Map(values(prevEntry)), has = values(next);
   const changed = has.filter(([name, value]) => had.get(name) !== value), steers = remote ? [] : changed.filter(([name]) => MCP_STEERING_VARS.test(name));
-  return { next, same: require('node:util').isDeepStrictEqual(prevEntry, next), confirm: crypto.createHash('sha256').update(JSON.stringify([prevEntry, next])).digest('hex'),
-    question: { id: entry.id, label: prevEntry.label || entry.id, now: show(prevEntry, mcpArgsForDisplay(prevEntry.args || [])), next: show(next, next.args || []),
-      sameStart: !steers.length && require('node:util').isDeepStrictEqual(...[prevEntry, next].map(one => [one.command, one.args, one.cwd, one.transport, one.url])),
-      goes: has.filter(([name, value]) => had.get(name) === value).map(([name]) => name), sets: changed.filter(one => !steers.includes(one)).map(([name]) => name), steers: steers.map(([name, value]) => cut(name + '=' + safeUrlForDisplay(String(value)), 300)),
+  const secret = name => /TOKEN|KEY|SECRET|PASS|AUTH|CREDENTIAL/i.test(name);
+  return { next, same: equal(prevEntry, next), confirm: crypto.createHash('sha256').update(JSON.stringify([prevEntry, next])).digest('hex'),
+    question: { id: entry.id, label: prevEntry.label || entry.id, now: show(prevEntry, mcpArgsForDisplay(prevEntry.args || [])), next: sameStart ? show(prevEntry, mcpArgsForDisplay(prevEntry.args || [])) : show(next, next.args || []),
+      sameStart: sameStart && !steers.length,
+      goes: has.filter(([name, value]) => had.get(name) === value).map(([name]) => name), sets: changed.filter(one => !steers.includes(one)).map(([name]) => name), steers: steers.map(([name, value]) => (secret(name) ? name : cut(name + '=' + safeUrlForDisplay(String(value)), 300))),
       lost: [...had.keys()].filter(name => !has.some(([other]) => other === name)) } };
 }
 // 这一次改写之后没了的密钥与变量:只有名字。空 = 一样都没丢。
@@ -52180,6 +52185,7 @@ function sanitizeExternalMcpServer(raw) {
   const env = {};
   if (raw.env && typeof raw.env === 'object') {
     for (const [k, v] of Object.entries(raw.env)) {
+      if (/[=\0]/.test(k)) continue;   // never a name: Windows would read "PATH=C:/x;" as PATH
       if (typeof k === 'string' && (typeof v === 'string' || typeof v === 'number')) env[k.slice(0, 120)] = mcpSecretValueOrCleared(String(v).slice(0, 2048));
     }
   }
@@ -56895,11 +56901,11 @@ async function probeDesktopMcp(config) {
 }
 
 // The full capability matrix (§7.2). 60s cache. `force` (or a probe-URL change) busts it. Never throws.
-// 「没有检查」只在设置还是那样时算数:打开了联网搜索、加了云端服务商,就不等那 60 秒,当场重探。
-function dropUnaskedAnswer(config) { if (_capCache && _capCache.value.network.unasked === true && !networkNotAsked(config)) invalidateCapabilityCache(); }
+// 「没有检查」只在设置还是那样时算数:打开了联网搜索、加了云端服务商,这份就当过期 —— 这一回合先用着它(联网类工具照给),后台重探,
+// 下一回合就是真值。只在回合入口这么判:只要技能清单的调用方(getCapabilities)拿着「没检查」一样能用,不为它反复重探。
+const unaskedIsOver = (value, config) => !!(value && value.network && value.network.unasked === true) && !networkNotAsked(config);
 async function getCapabilities(config, force) {
   config = config || await readConfig();
-  dropUnaskedAnswer(config);
   const now = Date.now();
   if (!force && _capCache && (now - _capCache.at) < (_capCache.ttl || CAP_CACHE_MS)) return _capCache.value;
   // G1: in-flight 去重 —— 冷调用并发时(多子代理节点同时启动)共享同一个探测 Promise,避免各自全量探测。
@@ -56987,7 +56993,6 @@ function capTurnWait(promise, ms) {
 const CAP_SESSION_SNAPSHOT_MAX = 256;
 const _capSessionSnapshots = new Map();   // sessionId -> { at, value }
 async function capabilitiesForSessionTurn(sessionId, config) {
-  dropUnaskedAnswer(config);
   const key = String(sessionId || '');
   const hit = key ? _capSessionSnapshots.get(key) : null;
   // 主会话拍板 ①:临时矩阵(冷启动时拼的)只许升级【一次】—— 完整矩阵一落定,下一个回合边界就换上它(不等 60 s),
@@ -56997,7 +57002,7 @@ async function capabilitiesForSessionTurn(sessionId, config) {
     rememberSessionCapabilities(key, { at: Math.min(Date.now(), _capCache.at), value: full, upgraded: true });
     return full;
   }
-  if (hit && (Date.now() - hit.at) < CAP_CACHE_MS) {
+  if (hit && (Date.now() - hit.at) < CAP_CACHE_MS && !unaskedIsOver(hit.value, config)) {
     // 全局缓存过期了照样顺手起后台重探,这条会话满 60 s 时拿到的就是新的。
     if (!_capCache || (Date.now() - _capCache.at) >= (_capCache.ttl || CAP_CACHE_MS)) void getCapabilities(config).catch(() => null);
     return capabilitiesWithConfigFacts(hit.value, config);
@@ -57028,8 +57033,8 @@ function capabilitiesWithConfigFacts(value, config) {
   return { ...value, provider: capabilityProviderFacts(provider), engine: provider ? 'openai' : 'claude' };
 }
 async function capabilitiesForTurn(config) {
-  dropUnaskedAnswer(config);
   if (_capCache) {
+    if (unaskedIsOver(_capCache.value, config)) _capCache.at = 0;
     if ((Date.now() - _capCache.at) >= (_capCache.ttl || CAP_CACHE_MS)) void getCapabilities(config).catch(() => null);
     return capabilitiesWithConfigFacts(_capCache.value, config);
   }

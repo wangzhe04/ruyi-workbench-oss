@@ -273,6 +273,19 @@ test('up to 980 px: a task with several threads opens the first of them, and a s
   assert.equal(box.value, 'flat', 'a word in a box that can be seen stays');
 });
 
+test('up to 980 px in the view of the steward: a click on the dot of a task opens its first thread, also when the steward has picked it already', async () => {
+  for (const state_ of ['needs_you', 'running', 'done']) {
+    await open({ lens: 'steward', width: 960, rows: [row('one', { missionId: 'm', missionTitle: 'Flat', threadCount: 2, ...(state_ === 'needs_you' ? asking : {}), aggregateState: state_, activeTurn: state_ === 'running' }), row('two', { missionId: 'm', missionTitle: 'Flat', threadCount: 2, aggregateState: state_ })] });
+    page.style = node => ({ display: (node.classList.contains('rail-threads') && !node.classList.contains('is-open')) || node.id === 'sessionSearch' ? 'none' : 'block' });
+    drawer.closeDrawer();
+    const first = document.querySelector('#railList .rail-threads li').dataset.sessionId;
+    rail('li.rail-task').click(); await page.wait(5);
+    assert.deepEqual([drawer.currentSessionId(), document.querySelector('#railList .rail-threads').classList.contains('is-open')], [first, true], state_);
+    rail('li.rail-task').click(); await page.wait(5);
+    assert.equal(document.querySelector('#railList .rail-threads').classList.contains('is-open'), false, 'and folds when it is on the screen');
+  }
+});
+
 test('the small rows of the column speak the language of the page', async () => {
   await open({ lens: 'steward', rows: [row('a'), row('b', { title: 'Letter', ...asking })] });
   rowOf('a').querySelector('.steward-board-thread-title').click(); await page.wait(10);

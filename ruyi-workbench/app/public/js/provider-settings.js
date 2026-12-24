@@ -122,7 +122,7 @@ async function importMcpAsked(send, confirmed = '', id = '') {
     const line = one => plain(one.command) + (one.folder ? '\n' + t('mcp.replace.folder', { p1: plain(one.folder) }) : '');
     const names = (key, list) => (list.length ? t(key, { p1: list.slice(0, 20).map(plain).join(t('common.listSeparator')) + (list.length > 20 ? ' …[+' + (list.length - 20) + ']' : '') }) : '');
     const ask = [t('mcp.replace.question', { p1: plain(was.label), p2: plain(was.id) }), ...(was.sameStart ? [t('mcp.replace.sameStart') + '\n' + line(was.now)] : [t('mcp.replace.now') + '\n' + line(was.now), t('mcp.replace.next') + '\n' + line(was.next)]),
-      ...(was.steers?.length ? [t('mcp.replace.steers') + '\n' + was.steers.map(plain).join('\n')] : []), names('mcp.replace.goes', was.goes), names('mcp.replace.sets', was.sets), names('mcp.replace.lost', was.lost), t('mcp.replace.keeps')].filter(Boolean).join('\n\n');
+      ...(was.steers?.length ? [t('mcp.replace.steers') + '\n' + was.steers.slice(0, 8).map(plain).join('\n') + (was.steers.length > 8 ? '\n…[+' + (was.steers.length - 8) + ']' : '')] : []), names('mcp.replace.goes', was.goes), names('mcp.replace.sets', was.sets), names('mcp.replace.lost', was.lost), t('mcp.replace.keeps')].filter(Boolean).join('\n\n');
     return confirm(ask) ? importMcpAsked(send, was.confirm, was.id) : null;
   }
 }

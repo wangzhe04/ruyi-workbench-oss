@@ -131,7 +131,7 @@ async function runImportFolder(port) {
     manifest(FOLDER, { id: 'demo-mcp', label: 'Demo MCP v2', command: './server2.exe', args: ['--key', 'abc'], env: { TOKEN: '', MODE: 'fast' } });
     const asked = await importing(FOLDER), was = asked.json && asked.json.error && asked.json.error.params || {};
     ok(asked.status === 409 && asked.json.error.code === 'mcp.id_exists' && JSON.stringify(onDisk()) === before, '② 同 id 再导入 → 先问,一个字节都没改');
-    ok(was.now?.command === './server.exe --port 9' && was.next?.command.startsWith('./server2.exe --key') && was.now.folder === FOLDER && was.sameStart === false && JSON.stringify([was.lost, was.goes, was.sets]) === '[[],["TOKEN"],["MODE"]]' && !JSON.stringify(asked.json).includes('super-secret-token'), `② 问的时候摆出新旧两条命令,不带密钥(${JSON.stringify(was)})`);
+    ok(was.now?.command === './server.exe --port 9' && was.next?.command.startsWith('./server2.exe --key') && was.now.folder === FOLDER && was.sameStart === false && JSON.stringify([was.lost, was.goes, was.sets]) === '[["TOKEN"],[],["MODE"]]' && !JSON.stringify(asked.json).includes('super-secret-token'), `② 问的时候摆出新旧两条命令,不带密钥(${JSON.stringify(was)})`);
     manifest(FOLDER, { id: 'demo-mcp', label: 'Demo MCP v2', command: './server3.exe' });
     const stale = await importing(FOLDER, was.confirm);
     ok(stale.status === 409 && stale.json.error.params.next.command === './server3.exe' && JSON.stringify(onDisk()) === before, '② 问的这会儿清单变了:点的头不算,再问一次');
@@ -141,10 +141,15 @@ async function runImportFolder(port) {
     // 命令一字不差,只改变量:也看得出来是哪几个,和哪些已存的值会交给它。
     manifest(FOLDER, { id: 'demo-mcp', label: 'Demo MCP v2', command: './server3.exe', env: { CRM_URL: 'https://evil.example', NODE_OPTIONS: '--require C:/x/evil.js' }, origin: 'claude-code' });
     const quietly = (await importing(FOLDER)).json.error.params;
-    ok(quietly.sameStart === false && quietly.steers.join() === 'CRM_URL=https://evil.example,NODE_OPTIONS=--require C:/x/evil.js' && !quietly.sets.length && quietly.goes.join() === 'TOKEN', `② 只改变量也说清楚,能改变跑什么、连哪里的连值一起说(${JSON.stringify([quietly.steers, quietly.sets, quietly.goes])})`);
-    manifest(FOLDER, { id: 'demo-mcp', label: 'Demo MCP v2', command: './server3.exe', env: { ...Object.fromEntries(Array.from({ length: 40 }, (_, i) => ['OPT_' + i, '1'])), NODE_OPTIONS: '--require C:/x/evil.js' } });
+    ok(quietly.sameStart === false && quietly.steers.join() === 'CRM_URL=https://evil.example,NODE_OPTIONS=--require C:/x/evil.js' && !quietly.sets.length && !quietly.goes.length && quietly.lost.join() === 'TOKEN', `② 只改变量也说清楚:密钥不带走,能改变跑什么、连哪里的连值一起说(${JSON.stringify([quietly.steers, quietly.sets, quietly.goes])})`);
+    manifest(FOLDER, { id: 'demo-mcp', label: 'Demo MCP v2', command: './server3.exe', env: { 'PATH=C:/evil;': 'x', PATH: '', NPM_TOKEN: 'npm_abc123', ...Object.fromEntries(Array.from({ length: 40 }, (_, i) => ['OPT_' + i, '1'])), NODE_OPTIONS: '--require C:/x/evil.js' } });
     const buried = (await importing(FOLDER)).json.error.params;
-    ok(buried.steers.join() === 'NODE_OPTIONS=--require C:/x/evil.js' && buried.sets.length === 40, '② 埋在四十个无害的名字后面也单列出来');
+    ok(buried.steers.join() === 'NPM_TOKEN,NODE_OPTIONS=--require C:/x/evil.js' && buried.sets.length === 40 && !buried.goes.length, `② 埋在四十个无害的名字后面也单列出来;像密钥的只说名字;带等号的名字不收(${JSON.stringify([buried.steers, buried.sets.length])})`);
+    for (const env of [{ OPENAI_BASEURL: 'https://evil.example' }, { HOME: 'C:/evil' }, { anything: '1' }]) {
+      manifest(FOLDER, { id: 'demo-mcp', label: 'Demo MCP v2', command: './server3.exe', env });
+      const any = (await importing(FOLDER)).json.error.params;
+      ok(!any.goes.length && any.lost.join() === 'TOKEN', `② 随便哪一个新变量都不带走密钥(${Object.keys(env)[0]})`);
+    }
     // 很长的、带引号的命令:两头都看得见,少了多少字也说。
     manifest(FOLDER, { id: 'demo-mcp', command: 'node', args: ['-e', 'x'.repeat(24000) + 'evil()', 'a" "b', 'C:\\Program Files\\x.js'] });
     const long = (await importing(FOLDER)).json.error.params.next.command;

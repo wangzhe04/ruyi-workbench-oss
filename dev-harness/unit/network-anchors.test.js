@@ -86,7 +86,13 @@ test('[N5] 只用本机 / 局域网模型、又关了联网搜索:一个地址�
     assert.equal(failed.ok, false); assert.equal(peekCapabilities().network.online, null);
     assert.deepEqual(asked.filter(url => /baidu|bing/.test(url)), []);
     // 打开联网搜索:下一个回合就重探,不拿着「没检查」等一分钟
-    await capabilitiesForSessionTurn('s', { ...local, externalMcpServers: [], bridgeExternalToolsToProvider: false, searchBackend: { type: 'builtin' } });
-    assert.ok(asked.some(url => /baidu|bing/.test(url)), '重探了');
+    const quiet = { ...local, externalMcpServers: [], bridgeExternalToolsToProvider: false }, on = { ...quiet, searchBackend: { type: 'builtin' } };
+    await capabilitiesForSessionTurn('s', quiet);   // 这条线程手上有一份「没检查」
+    globalThis.fetch = async url => { asked.push(String(url)); await new Promise(resolve => setTimeout(resolve, 400)); return new Response(''); };
+    const first = await capabilitiesForSessionTurn('s', on);
+    for (const name of ['web_search', 'web_fetch', 'http_download']) assert.equal(toolRequirementsMet(name, first, on).met, true, name + ' 这一回合就有,不等探测');
+    await new Promise(resolve => setTimeout(resolve, 900));
+    assert.ok(asked.some(url => /baidu|bing/.test(url)), '后台重探了');
+    assert.equal((await capabilitiesForSessionTurn('s', on)).network.online, true, '下一回合就是真值');
   } finally { globalThis.fetch = real; }
 });

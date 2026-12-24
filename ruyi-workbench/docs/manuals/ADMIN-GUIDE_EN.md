@@ -475,7 +475,7 @@ chosen folder, validates it, writes it to the configuration and applies it at on
 `~/.ruyi-workbench/generated/.mcp.json`). The page has no box for pasting an `mcp.json` fragment. If there is an
 entry with the same server id, Ruyi first shows both start commands and the names of the variables that go along or are
 lost, and asks. After a yes your switches, blocked tools and time limits stay; saved keys go to the new entry only if the
-folder is the same.
+folder is the same and the new entry brings no new or changed variable; otherwise enter them again.
 
 **Offline wheels.** ACC supports offline deployment: `python installer/build_offline_package.py` (needs internet
 once) builds a zip with CPython 3.12, every wheel and Playwright Chromium; on the target, unzip and run `install.bat`.

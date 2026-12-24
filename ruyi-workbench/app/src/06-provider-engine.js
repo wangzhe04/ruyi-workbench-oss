@@ -275,11 +275,11 @@ async function probeDesktopMcp(config) {
 }
 
 // The full capability matrix (§7.2). 60s cache. `force` (or a probe-URL change) busts it. Never throws.
-// 「没有检查」只在设置还是那样时算数:打开了联网搜索、加了云端服务商,就不等那 60 秒,当场重探。
-function dropUnaskedAnswer(config) { if (_capCache && _capCache.value.network.unasked === true && !networkNotAsked(config)) invalidateCapabilityCache(); }
+// 「没有检查」只在设置还是那样时算数:打开了联网搜索、加了云端服务商,这份就当过期 —— 这一回合先用着它(联网类工具照给),后台重探,
+// 下一回合就是真值。只在回合入口这么判:只要技能清单的调用方(getCapabilities)拿着「没检查」一样能用,不为它反复重探。
+const unaskedIsOver = (value, config) => !!(value && value.network && value.network.unasked === true) && !networkNotAsked(config);
 async function getCapabilities(config, force) {
   config = config || await readConfig();
-  dropUnaskedAnswer(config);
   const now = Date.now();
   if (!force && _capCache && (now - _capCache.at) < (_capCache.ttl || CAP_CACHE_MS)) return _capCache.value;
   // G1: in-flight 去重 —— 冷调用并发时(多子代理节点同时启动)共享同一个探测 Promise,避免各自全量探测。
@@ -367,7 +367,6 @@ function capTurnWait(promise, ms) {
 const CAP_SESSION_SNAPSHOT_MAX = 256;
 const _capSessionSnapshots = new Map();   // sessionId -> { at, value }
 async function capabilitiesForSessionTurn(sessionId, config) {
-  dropUnaskedAnswer(config);
   const key = String(sessionId || '');
   const hit = key ? _capSessionSnapshots.get(key) : null;
   // 主会话拍板 ①:临时矩阵(冷启动时拼的)只许升级【一次】—— 完整矩阵一落定,下一个回合边界就换上它(不等 60 s),
@@ -377,7 +376,7 @@ async function capabilitiesForSessionTurn(sessionId, config) {
     rememberSessionCapabilities(key, { at: Math.min(Date.now(), _capCache.at), value: full, upgraded: true });
     return full;
   }
-  if (hit && (Date.now() - hit.at) < CAP_CACHE_MS) {
+  if (hit && (Date.now() - hit.at) < CAP_CACHE_MS && !unaskedIsOver(hit.value, config)) {
     // 全局缓存过期了照样顺手起后台重探,这条会话满 60 s 时拿到的就是新的。
     if (!_capCache || (Date.now() - _capCache.at) >= (_capCache.ttl || CAP_CACHE_MS)) void getCapabilities(config).catch(() => null);
     return capabilitiesWithConfigFacts(hit.value, config);
@@ -408,8 +407,8 @@ function capabilitiesWithConfigFacts(value, config) {
   return { ...value, provider: capabilityProviderFacts(provider), engine: provider ? 'openai' : 'claude' };
 }
 async function capabilitiesForTurn(config) {
-  dropUnaskedAnswer(config);
   if (_capCache) {
+    if (unaskedIsOver(_capCache.value, config)) _capCache.at = 0;
     if ((Date.now() - _capCache.at) >= (_capCache.ttl || CAP_CACHE_MS)) void getCapabilities(config).catch(() => null);
     return capabilitiesWithConfigFacts(_capCache.value, config);
   }
