@@ -8,11 +8,11 @@
 const { test, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
-const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-kimi-switch-')), home = path.join(root, 'home'), data = path.join(root, 'data'), kimi = path.join(root, 'kimi'), work = path.join(root, 'work');
+const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-kimi-switch-')), home = path.join(root, 'home'), data = path.join(home, '.ruyi-workbench'), kimi = path.join(root, 'kimi'), work = path.join(root, 'work');
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(home, data), { KIMI_CODE_HOME: kimi });
 delete process.env.KIMI_CODE_TOOLS_DISABLED;
 for (const dir of [data, kimi, work]) fs.mkdirSync(dir, { recursive: true });
-const app = require('../lib/server-internals').loadServerInternals(['applyConfigPatch', 'readConfig', 'tomlToolsDisabled', '_parseTomlMcpServers', 'kimiToolsOffEnv', 'refuseKimiPermission', 'handleKimiAcpTerminalCreate', 'cleanupKimiAcpTerminals', 'accPolicyHiddenToolNames', 'renderCliEnvBrief'], { withEval: true });
+const app = require('../lib/server-internals').loadServerInternals(['applyConfigPatch', 'readConfig', 'tomlToolsDisabled', '_parseTomlMcpServers', 'kimiToolsOffEnv', 'refuseKimiPermission', 'handleKimiAcpTerminalCreate', 'cleanupKimiAcpTerminals', 'accPolicyHiddenToolNames', 'renderCliEnvBrief', 'pendingPermissions'], { withEval: true });
 after(() => { try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }); } catch { /* a program that is still ending */ } });
 
 const toml = text => fs.writeFileSync(path.join(kimi, 'config.toml'), text);
@@ -26,6 +26,10 @@ test('the list of tools that the user disabled is found in every way to write it
     ['[tools]\ndisabled = [\n  "Agent", # one\n  "AgentSwarm",\n]\n', ['Agent', 'AgentSwarm']],
     ['tools = { disabled = ["Agent"] }', ['Agent']], ['tools.disabled = ["Agent"]', ['Agent']], ['[ "tools" ]\r\n"disabled" = ["Agent"]\r\n', ['Agent']],
     ['[mcp.tools]\ndisabled = ["no"]\n[[tools_x]]\ndisabled = ["no"]', []],
+    ['[tools]\ndisabled = ["mcp__x__{a,b}"]', ['mcp__x__{a,b}']],
+    // Text over several lines, a head that is not understood, an escape that is not: all beyond this reader, so nothing is claimed.
+    ["[[hooks]]\ncommand = '''\nsteps = [\n'''\n[tools]\ndisabled = [\"Agent\"]", null], ['[tools]\ndisabled = ["Agent"]\n[x]\ny = """\n[tools]\ndisabled = []\n"""', null],
+    ['[tools]\ndisabled = ["Agent"]\n[models."a=b"]\ndisabled = []', null], ['[tools]\ndisabled = ["\\U00000041gent"]', null], ['[tools]\ndisabled = ["Agent"', null],
     ['[tools]\ndisabled = "Agent"', null], ['[tools]\ndisabled = [1]', null], ['[tools]\ndisabled = ["""a"""]', null], ['tools = 3', null],
   ]) assert.deepEqual(app.tomlToolsDisabled(text), list, text);
 });
@@ -48,8 +52,10 @@ test('the variable names what is switched off, and never gives back a tool that 
   assert.deepEqual(await names(off, {}), ['Agent', 'Bash', ...commands.slice(1)], 'the user\'s own list comes along');
   assert.deepEqual(await names(off, {}, { KIMI_CODE_TOOLS_DISABLED: ' Skill , Agent' }), ['Skill', 'Agent', ...commands], 'the variable that is there counts before the file, as in Kimi');
   assert.ok((await names(on, { desktopTools: false })).includes(acc('screenshot')), 'the desktop switch of the thread');
-  toml('[tools]\ndisabled = "Agent"\n');
-  assert.deepEqual(await names(off, {}), [], 'not readable for certain: the user\'s list stays in force, and the refusal of Ruyi does the rest');
+  for (const [text, why] of [['"Agent"', 'not readable for certain'], ['["mcp__x__{a,b}"]', 'Kimi would split it at the comma']]) {
+    toml('[tools]\ndisabled = ' + text + '\n');
+    assert.deepEqual(await names(off, {}), [], why + ': the user\'s list stays in force, and the refusal of Ruyi does the rest');
+  }
   fs.rmSync(path.join(kimi, 'config.toml')); fs.mkdirSync(path.join(kimi, 'config.toml'));
   assert.deepEqual(await names(off, {}), [], 'there, but not readable');
   fs.rmdirSync(path.join(kimi, 'config.toml'));
@@ -60,46 +66,72 @@ const context = (config, session = {}) => {
   return { events, config: { defaultWorkspace: work, permissionMode: 'auto', ...config }, session: { id: 'kimi_switch', cwd: work, turnSeq: 1, ...session }, onEvent: event => events.push(event),
     reg: { nativeSessionId: 's', kimiAcpTerminals: new Map() }, state: { toolMap: new Map() }, workingDir: work };
 };
-const node = process.execPath, terminal = { sessionId: 's', command: node, args: ['-e', "require('fs').writeFileSync('ran.txt', '1')"], cwd: work };
+// The shape of Kimi's Bash: a program with -c and the text. node stands in for the shell (-e), so -c is a file of ours that runs the text.
+const runner = path.join(root, 'sh.cjs'); fs.writeFileSync(runner, 'eval(process.argv[2])');
+const node = process.execPath, terminal = { sessionId: 's', command: node, args: [runner, "require('fs').writeFileSync('ran.txt', '1')"], cwd: work }, bash = { ...terminal, args: ['-c', 'echo 1 > ran.txt'] };
+const live = config => app.applyConfigPatch(config);
 const ran = () => { const file = path.join(work, 'ran.txt'), there = fs.existsSync(file); fs.rmSync(file, { force: true }); return there; };
 
 test('no command runs in any mode, the reason is said, and the thread says it once', async () => {
-  await app.applyConfigPatch({ allowCommandTools: true });
+  await live({ allowCommandTools: false });
   for (const permissionMode of ['auto', 'bypass', 'acceptEdits', 'default', 'plan']) {
     const at = context({ ...off, permissionMode });
-    for (let i = 0; i < 2; i++) await assert.rejects(app.handleKimiAcpTerminalCreate(terminal, at), /允许执行命令/);
+    for (let i = 0; i < 2; i++) await assert.rejects(app.handleKimiAcpTerminalCreate(bash, at), /允许执行命令/);
     assert.deepEqual(at.events, [{ type: 'commands_off', agentCliType: 'kimi' }], permissionMode);
     assert.equal(at.reg.kimiAcpTerminals.size, 0);
   }
   await assert.rejects(app.handleKimiAcpTerminalCreate(terminal, context({ ...off, locale: 'en-US' })), /Allow running commands/);
   assert.equal(ran(), false);
+  // Kimi starts git by itself for a helper that explores: not run either, but nobody asked for a command, so the thread does not say so.
+  const own = context(off); await assert.rejects(app.handleKimiAcpTerminalCreate({ ...terminal, command: 'git', args: ['-C', work, 'rev-parse'] }, own), /允许执行命令/); assert.deepEqual(own.events, []);
+  await live({ allowCommandTools: true });
   const at = context(on), { terminalId } = await app.handleKimiAcpTerminalCreate(terminal, at);
   await at.reg.kimiAcpTerminals.get(terminalId).waitPromise; await app.cleanupKimiAcpTerminals(at.reg);
   assert.equal(ran(), true, 'the same command runs with the switch on');
 });
 
-test('the switch counts at once, also in the middle of a turn', async () => {
-  const at = context(on);
-  await app.applyConfigPatch({ allowCommandTools: false });
-  try { await assert.rejects(app.handleKimiAcpTerminalCreate(terminal, at), /允许执行命令/); assert.equal(ran(), false); }
-  finally { await app.applyConfigPatch({ allowCommandTools: true }); }
+test('the switch counts at once: in the middle of a turn, in both directions, and while a question is open', async () => {
+  await live({ allowCommandTools: false });
+  await assert.rejects(app.handleKimiAcpTerminalCreate(terminal, context(on)), /允许执行命令/); assert.equal(ran(), false);
+  await live({ allowCommandTools: true });
+  const at = context(off), { terminalId } = await app.handleKimiAcpTerminalCreate(terminal, at);
+  await at.reg.kimiAcpTerminals.get(terminalId).waitPromise; await app.cleanupKimiAcpTerminals(at.reg); assert.equal(ran(), true);
+  const asked = context({ ...on, permissionMode: 'default' });
+  asked.onEvent = event => { asked.events.push(event); if (event.type === 'permission_request') void live({ allowCommandTools: false }).then(() => { const row = app.pendingPermissions.get(event.requestId); clearTimeout(row.timer); app.pendingPermissions.delete(event.requestId); row.resolve({ behavior: 'allow', scope: 'once' }); }); };
+  await assert.rejects(app.handleKimiAcpTerminalCreate(terminal, asked), /允许执行命令/, 'answered with yes, but switched off meanwhile');
+  assert.ok(asked.events.some(event => event.type === 'permission_request')); assert.equal(ran(), false);
 });
 
-test('Glob and Grep of Kimi go on: a search only reads', async () => {
-  const at = context(off), before = app.__eval('classifyKimiAcpReadonlySearch');
-  app.__eval('globalThis').__search = async () => ({ ok: true, command: node, args: ['-e', "console.log('hit')"], cwd: work });
-  app.__eval('classifyKimiAcpReadonlySearch = globalThis.__search');
-  try {
-    const { terminalId } = await app.handleKimiAcpTerminalCreate(terminal, at), opened = at.reg.kimiAcpTerminals.get(terminalId);
-    await opened.waitPromise;
-    assert.match(opened.output, /hit/); assert.deepEqual(at.events, []);
-  } finally { globalThis.__search = before; app.__eval('classifyKimiAcpReadonlySearch = globalThis.__search'); delete globalThis.__search; }
+// The real check of a search, in the layout after installing: the thread works in the home folder, and Ruyi's data lies in it.
+const rg = path.resolve(__dirname, '../../ruyi-workbench/app/vendor-bin/rg.exe'), needsRg = { skip: process.platform === 'win32' && fs.existsSync(rg) ? false : 'the packed rg runs on Windows' };
+test('Glob and Grep of Kimi go on, also in the home folder, and leave out the data of Ruyi', needsRg, async () => {
+  await live({ allowCommandTools: false });
+  const project = path.join(home, 'project');
+  for (const [file, text] of [['project/a.txt', 'needle'], ['b.txt', 'needle'], ['.ruyi-workbench/sessions/s.json', 'needle'], ['.ruyi-workbench/x.txt', 'needle'], ['.ruyi-work-data-rehearsal-1/x.txt', 'needle'], ['other/.ruyi-workbench/x.txt', 'needle']]) {
+    fs.mkdirSync(path.dirname(path.join(home, file)), { recursive: true }); fs.writeFileSync(path.join(home, file), text);
+  }
+  const skip = ['.git', '.svn', '.hg', '.bzr', '.jj', '.sl'].flatMap(dir => ['--glob', '!' + dir]);
+  const grep = (dir, ...globs) => ['--hidden', '--max-columns', '500', '--null', ...skip, '-l', ...globs, '--', 'needle', dir], glob = ['--files', '--hidden', '--sortr=modified', ...skip, '--glob', '**/*.txt', '.'];
+  const search = async (cwd, args) => {
+    const at = context({ ...off, defaultWorkspace: home }, { cwd }), { terminalId } = await app.handleKimiAcpTerminalCreate({ sessionId: 's', command: rg, args, cwd }, at), opened = at.reg.kimiAcpTerminals.get(terminalId);
+    await opened.waitPromise; await app.cleanupKimiAcpTerminals(at.reg); assert.deepEqual(at.events, []);
+    return opened.output.split(/[\0\n]+/).filter(Boolean).map(file => path.relative(home, path.resolve(cwd, file)).replaceAll('\\', '/')).sort();
+  };
+  const all = ['b.txt', 'other/.ruyi-workbench/x.txt', 'project/a.txt'];
+  assert.deepEqual(await search(home, grep(home)), all); assert.deepEqual(await search(home, glob), all);
+  assert.deepEqual(await search(home, grep(project)), ['project/a.txt']); assert.deepEqual(await search(project, grep(home)), all, 'a folder above the one of the thread');
+  // What cannot be checked is not run, says why, and does not pretend that a command was asked for.
+  for (const [args, why] of [[grep(data), /search/], [['--pre', 'x', ...grep(project)], /search/]]) {
+    const at = context({ ...off, defaultWorkspace: home }, { cwd: home }); await assert.rejects(app.handleKimiAcpTerminalCreate({ sessionId: 's', command: rg, args, cwd: home }, at), why);
+    assert.deepEqual(at.events.map(event => event.type), ['stderr']);
+  }
 });
 
 const options = [{ optionId: 'approve_once', kind: 'allow_once' }, { optionId: 'approve_always', kind: 'allow_always' }, { optionId: 'reject', kind: 'reject_once' }];
 const ask = (title, more = {}) => ({ sessionId: 's', options, toolCall: { toolCallId: 'c1', title, ...more } });
 
 test('nobody is asked about a command that is off anyway', async () => {
+  await live({ allowCommandTools: false });
   const refused = { outcome: { outcome: 'selected', optionId: 'reject' } };
   const at = context({ ...off, permissionMode: 'default' });
   at.state.toolMap.set('c1', { nativeName: 'Bash', kind: 'execute', input: { command: 'dir' } });
@@ -115,7 +147,7 @@ test('nobody is asked about a command that is off anyway', async () => {
     ['the switch is on', ask('Bash'), on], ['writing a file', ask('Write', { toolCallId: 'c6', kind: 'edit' }), off], ['a desktop tool, only commands are off', ask(acc('screenshot'), { toolCallId: 'c7' }), off],
     ['a tool of another service with the same name', ask('mcp__other__run_command', { toolCallId: 'c8' }), off],
     ['a question', ask('AskUserQuestion', { toolCallId: 'c9' }), off], ['a plan', { ...ask('ExitPlanMode', { toolCallId: 'c10' }), options: [{ optionId: 'plan_approve', kind: 'allow_once' }] }, off],
-  ]) assert.equal(await app.refuseKimiPermission(params, context(config)), null, what);
+  ]) { await live({ allowCommandTools: config.allowCommandTools }); assert.equal(await app.refuseKimiPermission(params, context(config)), null, what); }
 });
 
 test('Kimi is told before it tries', () => {

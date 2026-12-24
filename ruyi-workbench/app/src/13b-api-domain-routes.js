@@ -219,9 +219,9 @@ async function handleMcpApiRoutes(req, res, pathname) {
     return send(res, json({ ok: true, missing: (await claudeDesktopEntryGap(await readConfig()))?.missing || [] }));
   }
   if (req.method === 'POST' && pathname === '/api/mcp/claude-component') {
-    const failed = await rewriteClaudeDesktopEntry();
-    logEvent({ kind: 'claude_component_entry', result: failed || 'written' });
-    return send(res, failed ? apiFailure(failed, {}, 'the component entry of Claude Code was not written', 502) : json({ ok: true, missing: [] }));
+    const { failed, written = false } = await rewriteClaudeDesktopEntry();
+    logEvent({ kind: 'claude_component_entry', result: failed || (written ? 'written' : 'nothing') });
+    return send(res, failed ? apiFailure(failed, {}, 'the component entry of Claude Code was not written', 502) : json({ ok: true, written }));
   }
   return false;
 }

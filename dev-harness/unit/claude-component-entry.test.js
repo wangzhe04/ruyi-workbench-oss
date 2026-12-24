@@ -11,12 +11,12 @@ const { pathToFileURL } = require('node:url');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-component-entry-')), home = path.join(root, 'home'), data = path.join(root, 'data');
 Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(home, data));
 fs.mkdirSync(data, { recursive: true }); fs.mkdirSync(process.env.CLAUDE_CONFIG_DIR, { recursive: true });
-const app = require('../lib/server-internals').loadServerInternals(['applyConfigPatch', 'readConfig', 'claudeDesktopEntryGap', 'rewriteClaudeDesktopEntry', 'accPolicyHiddenToolNames', 'claudeMcpSyncChains']);
+const app = require('../lib/server-internals').loadServerInternals(['applyConfigPatch', 'readConfig', 'claudeDesktopEntryGap', 'rewriteClaudeDesktopEntry', 'accPolicyHiddenToolNames', 'claudeMcpSyncChains', 'syncMcpServersToClaude']);
 after(() => { try { fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 }); } catch { /* a program that is still ending */ } });
 
 // A stand-in for `claude mcp`, as seen with 2.1.202: a name that is there is refused, and the working folder is dropped. `breaks` lists the
 // calls (1, 2, ...) at which it does nothing. On Windows it is a .cmd, so the entry travels through the quoting of cmd as well.
-const ID = 'ai-computer-control', file = path.join(process.env.CLAUDE_CONFIG_DIR, '.claude.json'), log = path.join(root, 'log'), broken = path.join(root, 'breaks');
+const ID = 'ai-computer-control', file = path.join(process.env.CLAUDE_CONFIG_DIR, '.claude.json'), log = path.join(root, 'log'), broken = path.join(root, 'breaks'), aside = path.join(data, 'generated', 'claude-component-entry.json');
 const script = path.join(root, 'fake.js'), claude = path.join(root, process.platform === 'win32' ? 'claude.cmd' : 'claude');
 fs.writeFileSync(script, `const fs = require('fs'), [file, log, broken] = ${JSON.stringify([file, log, broken])}, args = process.argv.slice(2);
 if (args[0] !== 'mcp') process.exit(0);
@@ -46,6 +46,8 @@ test('what is missing is what was switched off then and is on now', async () => 
     ['no entry', null], ['an entry of a time when all was on', written(commandsOff, { env: { MINE: '1' } })], ['a tool hidden by hand', written({}, { env: { ACC_HIDE_TOOLS: 'fetch' } })],
     ['a field that Ruyi never writes', written(commandsOff, { timeout: 5 })], ['an address instead of a program', { type: 'http', url: 'http://127.0.0.1:1', env: { ACC_HIDE_TOOLS: 'run_command' } }],
   ]) { begin(have); assert.deepEqual(await missing(), [], what); }
+  // Ruyi always names both tools that can call others. A list without them was written by hand.
+  begin(written({}, { env: { ACC_HIDE_TOOLS: 'run_command' } })); assert.deepEqual(await missing(), []);
   begin(written(bothOff));
   await app.applyConfigPatch({ allowDesktopTools: false });
   try {
@@ -57,24 +59,37 @@ test('what is missing is what was switched off then and is on now', async () => 
 
 test('the click brings back exactly these tools', async () => {
   begin(written(commandsOff, { env: { MINE: '1', ACC_HIDE_TOOLS: hidden(commandsOff) + ',fetch' } }));
-  assert.equal(await app.rewriteClaudeDesktopEntry(), '');
+  assert.deepEqual(await app.rewriteClaudeDesktopEntry(), { written: true });
   assert.deepEqual(entry(), { type: 'stdio', command: 'python', args: ['-m', 'x y "z" 100%'], env: { MINE: '1', ACC_HIDE_TOOLS: 'fetch' } });
   assert.equal(read().keep, 'this'); assert.ok(read().mcpServers.other);
   assert.deepEqual(calls(), ['remove', 'add-json']); assert.deepEqual(await missing(), []);
-  assert.equal(await app.rewriteClaudeDesktopEntry(), ''); assert.equal(calls().length, 2, 'a second click has nothing to do');
+  assert.deepEqual(await app.rewriteClaudeDesktopEntry(), { written: false }); assert.equal(calls().length, 2, 'a second click has nothing to do, and does not say that it wrote');
+  assert.equal(fs.existsSync(aside), false);
 });
 
 test('when it fails, the old entry is there again or the page says that it is not', async () => {
   const old = written(commandsOff);
   begin(old, [1, 2, 3]);
-  assert.equal(await app.rewriteClaudeDesktopEntry(), 'component_entry.unchanged', 'the program does nothing at all');
+  assert.deepEqual(await app.rewriteClaudeDesktopEntry(), { failed: 'component_entry.unchanged' }, 'the program does nothing at all');
   assert.deepEqual(entry(), old);
   begin(old, [2]);
-  assert.equal(await app.rewriteClaudeDesktopEntry(), 'component_entry.unchanged', 'the new entry is refused');
+  assert.deepEqual(await app.rewriteClaudeDesktopEntry(), { failed: 'component_entry.unchanged' }, 'the new entry is refused');
   assert.deepEqual(entry(), old);
   begin(old, [2, 3]);
-  assert.equal(await app.rewriteClaudeDesktopEntry(), 'component_entry.lost');
+  assert.deepEqual(await app.rewriteClaudeDesktopEntry(), { failed: 'component_entry.lost' });
   assert.equal(entry(), undefined);
+  // The next start of Ruyi writes it, also when the component is off in Ruyi (as it is here), with everything the user had in it.
+  fs.writeFileSync(broken, '[]'); await app.syncMcpServersToClaude(await app.readConfig());
+  assert.deepEqual(entry(), { ...old, env: { MINE: '1' } }); assert.equal(fs.existsSync(aside), false);
+  // An entry that somebody made in the meantime is not touched.
+  begin(old, [2, 3]); await app.rewriteClaudeDesktopEntry(); begin({ command: 'mine' }); await app.syncMcpServersToClaude(await app.readConfig());
+  assert.deepEqual([entry(), calls(), fs.existsSync(aside)], [{ command: 'mine' }, [], false]);
+});
+
+test('a value with the name of a variable in it is not sent through a .cmd: Windows would replace it', { skip: process.platform !== 'win32' }, async () => {
+  const old = written(commandsOff, { env: { LOGS: '%ProgramData%\\acc', ACC_HIDE_TOOLS: hidden(commandsOff) } });
+  begin(old); assert.deepEqual(await app.rewriteClaudeDesktopEntry(), { failed: 'component_entry.unchanged' });
+  assert.deepEqual([entry(), calls()], [old, []]);
 });
 
 // The line in the settings, with a small stand-in for the page.
@@ -84,9 +99,9 @@ test('the settings say it in one sentence with one button, and only while someth
   const { showComponentEntryGap } = await import(pathToFileURL(path.resolve(__dirname, '../../ruyi-workbench/app/public/js/settings-catalog.js')).href);
   const page = element('section'), all = node => [node, ...node.children.flatMap(all)];
   const doc = { createElement: element, getElementById: id => id === 'setcatToolGates' ? page : all(page).find(node => node.id === id) || null };
-  let gap = ['a', 'b', 'c', 'd'], posts = 0, fails = false; const said = [];
+  let gap = ['a', 'b', 'c', 'd'], posts = 0, fails = false, written = true; const said = [];
   const deps = { doc, t: key => key, tCount: (key, count, more) => `${key} ${count} ${more.names}`, toast: text => said.push(text), errText: error => error.message,
-    api: async (url, options) => { assert.equal(url, '/api/mcp/claude-component'); if (options?.method !== 'POST') return { missing: gap }; posts += 1; if (fails) throw Error('unchanged'); gap = []; return { missing: [] }; } };
+    api: async (url, options) => { assert.equal(url, '/api/mcp/claude-component'); if (options?.method !== 'POST') return { missing: gap }; posts += 1; if (fails) throw Error('unchanged'); gap = []; return { written }; } };
   const texts = () => all(page).map(node => node.textContent).filter(Boolean), button = () => all(page).find(node => node.tag === 'button');
   await Promise.all([showComponentEntryGap(deps), showComponentEntryGap(deps)]);
   assert.deepEqual(texts(), ['settings.componentEntry.missing 4 a, b, c …', 'settings.componentEntry.write']); assert.equal(posts, 0);
@@ -94,7 +109,9 @@ test('the settings say it in one sentence with one button, and only while someth
   assert.deepEqual([said, posts, texts().length], [['unchanged'], 1, 2], 'it stays, and can be pressed again'); assert.ok(!button().disabled);
   fails = false; await button().listeners.click();
   assert.deepEqual([said.at(-1), posts, texts()], ['settings.componentEntry.done', 2, []]);
-  await showComponentEntryGap({ ...deps, api: async () => { throw Error('offline'); } });
+  gap = ['a']; written = false; await showComponentEntryGap(deps); await button().listeners.click();
+  assert.deepEqual([said.length, texts()], [2, []], 'nothing was left to write: the line goes, and nothing is claimed');
+  gap = ['a']; await showComponentEntryGap({ ...deps, api: async () => { throw Error('offline'); } });
   assert.deepEqual(texts(), []);
 });
 

@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 192 | 5615 | 5421 | 1223 | 74 | 0 | 1 |
+| 192 | 5620 | 5421 | 1223 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -27,7 +27,7 @@
 | 9 | `01h-privacy-core.js` | foundation | 1 | 1 | 1 |
 | 10 | `01m-privacy-regex.js` | foundation | 1 | 1 | 1 |
 | 11 | `01j-local-crypto.js` | foundation | 1 | 0 | 0 |
-| 12 | `01-config.js` | foundation | 225 | 70 | 13 |
+| 12 | `01-config.js` | foundation | 229 | 70 | 13 |
 | 13 | `01k-credential-vault.js` | foundation | 1 | 8 | 4 |
 | 14 | `01l-credential-recovery.js` | foundation | 2 | 13 | 3 |
 | 15 | `01n-work-data-crypto.js` | foundation | 1 | 1 | 1 |
@@ -107,7 +107,7 @@
 | 89 | `04kc-media-modules.js` | unclassified | 0 | 5 | 4 |
 | 90 | `05-claude-engine.js` | engine | 82 | 152 | 27 |
 | 91 | `05b-kimi-bridge.js` | engine | 137 | 84 | 16 |
-| 92 | `05c-kimi-search-policy.js` | engine | 42 | 11 | 2 |
+| 92 | `05c-kimi-search-policy.js` | engine | 43 | 11 | 2 |
 | 93 | `05d-kimi-prompt-parts.js` | engine | 15 | 4 | 2 |
 | 94 | `06-provider-engine.js` | engine | 174 | 80 | 18 |
 | 95 | `06b-prompt-registry.js` | engine | 10 | 1 | 1 |

@@ -2821,8 +2821,10 @@ function _tomlValue(raw) {
   return undefined;   // 认不出的值(多行字符串、日期等):当没写
 }
 // Every `key = value` with the table it stands in, and a row { table } for the head of each table. A table array has no path (null).
+// rows.unsure: something in the text is beyond this reader (text over several lines, a head that it does not know).
 function _tomlRows(text) {
   const rows = [];
+  rows.unsure = /"""|'''/.test(text);
   let table = [], pending = '';
   for (const physical of String(text).split(/\r?\n/)) {
     let line = _tomlStripComment(physical);
@@ -2835,23 +2837,27 @@ function _tomlRows(text) {
     if (/^\[\[/.test(trimmed)) { table = null; continue; }
     const sec = /^\[\s*([^=]+?)\s*\]$/.exec(trimmed);
     if (sec) { table = _tomlKeyPath(sec[1]); rows.push({ table }); continue; }
+    if (trimmed.startsWith('[')) rows.unsure = true;
     const eq = _tomlSplitTop(line, '=');
     if (eq.length < 2) continue;
     const valueText = eq.slice(1).join('=');
     if (_tomlDepth(valueText) > 0) { pending = line; continue; }   // 多行数组 / 内联表:拼到括号配平
     if (table) rows.push({ table, key: _tomlKeyPath(eq[0]), value: _tomlValue(valueText) });
   }
+  if (pending) rows.unsure = true;
   return rows;
 }
 // `[tools] disabled` of Kimi Code. null: it is there, but not as a list of names that can be read.
 function tomlToolsDisabled(text) {
   let found = [];
-  for (const { table, key, value } of _tomlRows(text)) {
+  const rows = _tomlRows(text);
+  if (rows.unsure) return null;
+  for (const { table, key, value } of rows) {
     if (!key) continue;
     const at = [...table, ...key].join('.');
     if (at !== 'tools.disabled' && at !== 'tools') continue;
     const list = at === 'tools' ? value && typeof value === 'object' && !Array.isArray(value) ? ('disabled' in value ? value.disabled : []) : null : value;
-    if (!Array.isArray(list) || !list.every(name => typeof name === 'string')) return null;
+    if (!Array.isArray(list) || !list.every(name => typeof name === 'string' && !name.includes('\\'))) return null;   // a backslash that is left: an escape that was not understood
     found = list;
   }
   return found;

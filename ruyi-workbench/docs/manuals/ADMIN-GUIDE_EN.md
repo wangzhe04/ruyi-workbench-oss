@@ -447,6 +447,9 @@ window control, OCR, UIA, keyboard and mouse, browser, Word / Excel / PowerPoint
   environment variable `KIMI_CODE_TOOLS_DISABLED`, and then the desktop switch of a thread counts, too. That variable replaces the list
   `[tools] disabled` in Kimi's `config.toml`, so Ruyi carries your list along; if the list cannot be read for certain, the variable is not
   set and only the refusal above remains. Before 2.11.0 the desktop tools cannot be switched off for a single Kimi thread, only for all.
+  Two cases are out of Ruyi's reach. If you registered `ai-computer-control` in Kimi's `mcp.json` yourself and switched the component or
+  Ruyi's MCP off in Ruyi, Kimi before 2.11.0 can still use its `run_command` in the two automatic modes. And agents that Kimi's
+  experimental tower mode starts run commands without passing through Ruyi.
 - **Supplying the provider engine**: with `bridgeExternalToolsToProvider` on, the same tools are bridged through an
   in-process MCP stdio client into the native tool loop; off, the provider engine sees only the workbench's own
   tools. Bridged tools are tiered by `BRIDGED_TOOL_TIERS` (the ACC read-only family → read, everything else

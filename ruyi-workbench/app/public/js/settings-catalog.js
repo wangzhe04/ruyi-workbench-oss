@@ -374,7 +374,7 @@ export async function showComponentEntryGap({ doc = document, t, tCount, api, to
   button.title = missing.join(', ');
   button.addEventListener('click', async () => {
     button.disabled = true;
-    try { await api('/api/mcp/claude-component', { method: 'POST', body: '{}' }); toast(t('settings.componentEntry.done')); }
+    try { if ((await api('/api/mcp/claude-component', { method: 'POST', body: '{}' })).written) toast(t('settings.componentEntry.done')); }
     catch (error) { toast(errText(error), 'err'); }
     await showComponentEntryGap({ doc, t, tCount, api, toast, errText });
   });

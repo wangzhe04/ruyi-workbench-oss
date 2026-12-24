@@ -7030,6 +7030,7 @@ const sameMcpEntry = (have, want) => have?.command === want.command && (!have.cw
 async function syncMcpServersToClaudeNow(config, over) {
   try {
     if (!config.claudePath) return;
+    await restoreClaudeDesktopEntry(config);
     var servers = resolveExternalMcpServers(config);
     // v2.7.1 (boot fix): claude mcp add-json 每次最多 10s,10 个串行可达 100s。加总预算(15s):超预算的余量丢弃,
     // 下次启动或保存自动补齐。启动与保存都不等它;只有命令行的 install 等(同样有预算兜底)。
@@ -7073,31 +7074,44 @@ async function syncMcpServersToClaudeNow(config, over) {
 // An entry of the component that Ruyi wrote while a switch was off names the tools that the component has to leave out, and nobody changes
 // it afterwards: Claude Code lacks them for good, in Ruyi's own Claude threads too. The settings say so, and one click gives them back;
 // without the click nothing is touched. Only what is missing comes back: every other value of the entry, and tools hidden by hand, stay.
-// An entry with fields that Ruyi never writes was changed by hand and is left alone.
+// An entry with fields that Ruyi never writes was changed by hand and is left alone; so is a list without the two tools that call others:
+// Ruyi always names both.
 async function claudeDesktopEntryGap(config) {
   const have = config?.claudePath && (await claudeUserMcpServers())[DESKTOP_MCP_SERVER_ID];
   if (!have?.command || Object.keys(have).some(key => !['type', 'command', 'args', 'env'].includes(key))) return null;
   const left = String(have.env?.ACC_HIDE_TOOLS || '').split(',').map(name => name.trim()).filter(Boolean);
   const off = accPolicyHiddenToolNames(config), known = accPolicyHiddenToolNames({ allowCommandTools: false, allowDesktopTools: false });
   const missing = left.filter(name => known.includes(name) && !off.includes(name));
-  if (!missing.length) return null;
+  if (!missing.length || !['batch_actions', 'macro_run'].every(name => left.includes(name))) return null;
   const { ACC_HIDE_TOOLS, ...env } = have.env, keep = left.filter(name => !missing.includes(name));
   return { missing, have, want: { ...have, args: have.args || [], env: { ...env, ...(keep.length ? { ACC_HIDE_TOOLS: keep.join(',') } : {}) } } };
 }
 // Claude's program does it, not Ruyi: that file is open in every Claude Code that runs. It refuses a name that is there, so the old entry
-// goes first; if the new one does not arrive, the old one comes back. Returns a code of failure, '' when all is well.
+// goes first. Until one of the two is there again, the new one lies in Ruyi's data: if Ruyi or the computer stops in between, the next
+// start brings it back (restoreClaudeDesktopEntry). Returns { written } or { failed: code }.
+const claudeDesktopEntryFile = () => path.join(paths.generated, 'claude-component-entry.json');
+const claudeDesktopEntryStored = async want => sameMcpEntry((await claudeUserMcpServers())[DESKTOP_MCP_SERVER_ID], want);
+async function writeClaudeDesktopEntry(config, want) {
+  await DesktopShell.runProcess(config.claudePath, ['mcp', 'add-json', DESKTOP_MCP_SERVER_ID, JSON.stringify(want), '-s', 'user'], { timeoutMs: 20000 }).catch(() => null);
+  return claudeDesktopEntryStored(want);
+}
 function rewriteClaudeDesktopEntry() {
   return runKeyedChain(claudeMcpSyncChains, 'user', async () => {
     const config = await readConfig(), gap = await claudeDesktopEntryGap(config);
-    if (!gap) return '';
-    const run = args => DesktopShell.runProcess(config.claudePath, ['mcp', ...args, '-s', 'user'], { timeoutMs: 20000 }).catch(() => null);
-    const stored = async want => sameMcpEntry((await claudeUserMcpServers())[DESKTOP_MCP_SERVER_ID], want);
-    const write = async want => { await run(['add-json', DESKTOP_MCP_SERVER_ID, JSON.stringify(want)]); return stored(want); };
-    await run(['remove', DESKTOP_MCP_SERVER_ID]);
-    if (await write(gap.want)) return '';
-    const old = { ...gap.have, args: gap.have.args || [], env: gap.have.env };
-    return await stored(old) || await write(old) ? 'component_entry.unchanged' : 'component_entry.lost';
+    if (!gap) return { written: false };
+    // Through a .cmd, Windows would put the value of a variable in the place of %NAME%.
+    if (isBatchLauncher(config.claudePath) && /%[^%]+%/.test(JSON.stringify(gap.want))) return { failed: 'component_entry.unchanged' };
+    await ensureDirs(); await atomicWriteJson(claudeDesktopEntryFile(), gap.want);
+    await DesktopShell.runProcess(config.claudePath, ['mcp', 'remove', DESKTOP_MCP_SERVER_ID, '-s', 'user'], { timeoutMs: 20000 }).catch(() => null);
+    const old = { ...gap.have, args: gap.have.args || [] }, written = await writeClaudeDesktopEntry(config, gap.want);
+    if (!written && !await claudeDesktopEntryStored(old) && !await writeClaudeDesktopEntry(config, old)) return { failed: 'component_entry.lost' };
+    await fsp.rm(claudeDesktopEntryFile(), { force: true });
+    return written ? { written } : { failed: 'component_entry.unchanged' };
   });
+}
+async function restoreClaudeDesktopEntry(config) {
+  const want = safeJsonParse(await fsp.readFile(claudeDesktopEntryFile(), 'utf8').catch(() => ''), null);
+  if (want?.command && ((await claudeUserMcpServers())[DESKTOP_MCP_SERVER_ID] || await writeClaudeDesktopEntry(config, want))) await fsp.rm(claudeDesktopEntryFile(), { force: true });
 }
 
 // 架构还债批 4:把如意的 MCP 清单推给「从自己的用户配置文件读 MCP」的 CLI —— 登记表(01f)各项的 syncMcpManifest
@@ -33403,8 +33417,10 @@ function _tomlValue(raw) {
   return undefined;   // 认不出的值(多行字符串、日期等):当没写
 }
 // Every `key = value` with the table it stands in, and a row { table } for the head of each table. A table array has no path (null).
+// rows.unsure: something in the text is beyond this reader (text over several lines, a head that it does not know).
 function _tomlRows(text) {
   const rows = [];
+  rows.unsure = /"""|'''/.test(text);
   let table = [], pending = '';
   for (const physical of String(text).split(/\r?\n/)) {
     let line = _tomlStripComment(physical);
@@ -33417,23 +33433,27 @@ function _tomlRows(text) {
     if (/^\[\[/.test(trimmed)) { table = null; continue; }
     const sec = /^\[\s*([^=]+?)\s*\]$/.exec(trimmed);
     if (sec) { table = _tomlKeyPath(sec[1]); rows.push({ table }); continue; }
+    if (trimmed.startsWith('[')) rows.unsure = true;
     const eq = _tomlSplitTop(line, '=');
     if (eq.length < 2) continue;
     const valueText = eq.slice(1).join('=');
     if (_tomlDepth(valueText) > 0) { pending = line; continue; }   // 多行数组 / 内联表:拼到括号配平
     if (table) rows.push({ table, key: _tomlKeyPath(eq[0]), value: _tomlValue(valueText) });
   }
+  if (pending) rows.unsure = true;
   return rows;
 }
 // `[tools] disabled` of Kimi Code. null: it is there, but not as a list of names that can be read.
 function tomlToolsDisabled(text) {
   let found = [];
-  for (const { table, key, value } of _tomlRows(text)) {
+  const rows = _tomlRows(text);
+  if (rows.unsure) return null;
+  for (const { table, key, value } of rows) {
     if (!key) continue;
     const at = [...table, ...key].join('.');
     if (at !== 'tools.disabled' && at !== 'tools') continue;
     const list = at === 'tools' ? value && typeof value === 'object' && !Array.isArray(value) ? ('disabled' in value ? value.disabled : []) : null : value;
-    if (!Array.isArray(list) || !list.every(name => typeof name === 'string')) return null;
+    if (!Array.isArray(list) || !list.every(name => typeof name === 'string' && !name.includes('\\'))) return null;   // a backslash that is left: an escape that was not understood
     found = list;
   }
   return found;
@@ -53921,17 +53941,14 @@ async function kimiToolsOffEnv(config, session, env = process.env) {
     try { own = tomlToolsDisabled(await fsp.readFile(path.join(kimiCodeHome(), 'config.toml'), 'utf8')); }
     catch (error) { if (error?.code !== 'ENOENT') return {}; }
   }
-  return own ? { KIMI_CODE_TOOLS_DISABLED: [...new Set([...own, ...off])].join(',') } : {};
+  // Kimi splits the variable at every comma, also inside mcp__x__{a,b}: such a list can only stay in the file.
+  return own && !own.some(name => name.includes(',')) ? { KIMI_CODE_TOOLS_DISABLED: [...new Set([...own, ...off])].join(',') } : {};
 }
-// The switch may also go off in the middle of a turn, so the settings are read again.
+// The settings of this moment count, not those of the start of the turn.
 async function kimiSwitchedOff(title, context) {
-  for (const config of [context.config, await readConfig().catch(() => null)]) {
-    const tool = kimiAccTool(title);
-    const reason = config && (tool ? toolDisabledByPolicy(title, config, sessionDesktopToolsOf(context.session), { serverId: DESKTOP_MCP_SERVER_ID, toolName: tool })
-      : title === 'Bash' && config.allowCommandTools === false && 'allowCommandTools=false');
-    if (reason) return reason;
-  }
-  return '';
+  const config = await readConfig().catch(() => context.config), tool = kimiAccTool(title);
+  if (tool) return toolDisabledByPolicy(title, config, sessionDesktopToolsOf(context.session), { serverId: DESKTOP_MCP_SERVER_ID, toolName: tool });
+  return title === 'Bash' && config.allowCommandTools === false ? 'allowCommandTools=false' : '';
 }
 // What the model and the tool card read. The line above the thread comes once per turn.
 function kimiRefusal(title, reason, context, toolCallId = '') {
@@ -53964,7 +53981,7 @@ async function handleKimiAcpTerminalCreate(params, context, requestMeta) {
   }
   let cwd = params && params.cwd ? String(params.cwd) : String(context.session.cwd || context.config.defaultWorkspace || os.homedir());
   if (!path.isAbsolute(cwd)) throw kimiAcpRequestError(-32602, 'terminal cwd must be an absolute path');
-  let readonlySearch = null;
+  let readonlySearch = null, searchRefused = '';
   if (typeof classifyKimiAcpReadonlySearch === 'function') {
     let classified;
     try {
@@ -53984,7 +54001,8 @@ async function handleKimiAcpTerminalCreate(params, context, requestMeta) {
     } else if (classified && classified.reason
       && (command === 'rg' || command.toLowerCase() === 'rg'
         || (path.isAbsolute(command) && path.basename(command).toLowerCase() === (process.platform === 'win32' ? 'rg.exe' : 'rg')))) {
-      context.onEvent({ type: 'stderr', text: `[Kimi ACP 搜索策略] ${redact(String(classified.reason))}` });
+      searchRefused = redact(String(classified.reason));
+      context.onEvent({ type: 'stderr', text: `[Kimi ACP 搜索策略] ${searchRefused}` });
     }
   }
   const stat = await fsp.stat(cwd).catch(() => null);
@@ -53996,14 +54014,19 @@ async function handleKimiAcpTerminalCreate(params, context, requestMeta) {
   const shellCommand = args.length === 2 && args[0] === '-c' ? args[1] : [command, ...args].join(' ');
   const nativeBashWrapper = kimiAcpNativeBashWrapperCandidate({ command, args, cwd, env: params && params.env }, context);
   if (!readonlySearch) {
-    const off = await kimiSwitchedOff('Bash', context);
-    if (off) throw kimiAcpRequestError(-32000, kimiRefusal('Bash', off, context));
+    // Only a command of the model is one: a search that Ruyi cannot check, or the git that Kimi starts for itself, is refused with its own words.
+    const refuseWhenOff = async () => {
+      const off = await kimiSwitchedOff('Bash', context);
+      if (off) throw kimiAcpRequestError(-32000, searchRefused ? `Ruyi did not run this search: ${searchRefused}` : args[0] === '-c' && args.length === 2 ? kimiRefusal('Bash', off, context) : kimiCommandRefusedText(context.config));
+    };
+    await refuseWhenOff();
     await awaitKimiAcpWithSignal(
       ensureKimiAcpOperationPermission(context, 'terminal', {
         command: shellCommand, cwd, ...(nativeBashWrapper ? { __kimiAcpNativeBashWrapper: nativeBashWrapper } : {}),
       }),
       requestMeta && requestMeta.signal,
     );
+    await refuseWhenOff();   // the question may have been open for an hour
   }
   let env;
   if (readonlySearch) {
@@ -55567,19 +55590,32 @@ async function kimiAcpSearchDataRootInfo() {
   return { lexical, canonical: canonical || lexical };
 }
 
-function kimiAcpSearchIsControlPlaneRoot(candidate, dataInfo) {
-  if (!dataInfo || dataInfo.unavailable) return true;
+// Ruyi's own folders that lie in the folder that is to be searched. A thread works in the home folder by default, and the data folder lies
+// in there: such a search leaves these folders out (kimiAcpSearchLeaveOut). null: the search is that folder itself, or nobody knows.
+function kimiAcpSearchControlPlaneInside(candidate, dataInfo) {
+  if (!dataInfo || dataInfo.unavailable) return null;
   const roots = [dataInfo.lexical, dataInfo.canonical,
     ...(typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guardRoots ? WorkDataRootHooks.guardRoots(candidate) : [])].filter(Boolean);
   const containers = typeof WorkDataRootHooks !== 'undefined' && WorkDataRootHooks.guardRoots
     ? roots.map(root => path.join(root, '.work-data', 'generations')) : [];
-  // A search directory that is an ancestor of dataRoot would let ripgrep traverse Ruyi's sessions/config/
-  // memory/logs control plane. Safe dataRoot children such as uploads are still individually subject to the
-  // normal read guard; the ancestor rule is the important fail-closed case.
-  return [...roots, ...containers].some(root => kimiAcpSearchWithin(root, candidate));
+  // Without this, ripgrep would walk through Ruyi's sessions/config/memory/logs. Safe children of the data folder such as uploads are
+  // still subject to the normal read guard, one by one.
+  const inside = [...roots, ...containers].filter(root => kimiAcpSearchWithin(root, candidate));
+  return inside.some(root => kimiAcpSearchPathEqual(root, candidate)) ? null : inside;
 }
 
-async function kimiAcpSearchCanonicalReadPath(rawPath, context, label, requireDirectory, dataInfo) {
+// The folders to leave out, as globs. ripgrep reads them from its working folder, also for an absolute search path below it.
+function kimiAcpSearchLeaveOut(base, roots) {
+  const globs = [];
+  for (const root of new Set(roots)) {
+    const rel = path.relative(base, root), up = path.relative(base, path.dirname(root));
+    if (!rel || path.isAbsolute(rel) || rel.split(path.sep)[0] === '..' || /[*?[\]{}!]/.test(rel)) return null;
+    globs.push('!/' + rel.split(path.sep).join('/'), '!/' + (up ? up.split(path.sep).join('/') + '/' : '') + '.ruyi-work-data-rehearsal-*');
+  }
+  return [...new Set(globs)];
+}
+
+async function kimiAcpSearchCanonicalReadPath(rawPath, context, label, requireDirectory, dataInfo, leaveOut) {
   const text = kimiAcpSearchValidateText(rawPath, label, KIMI_ACP_SEARCH_MAX_COMMAND_LENGTH);
   if (text) return text;
   if (!path.isAbsolute(rawPath)) return kimiAcpSearchDeny('path', `${label} must be absolute`);
@@ -55601,9 +55637,9 @@ async function kimiAcpSearchCanonicalReadPath(rawPath, context, label, requireDi
   if (!stat || (requireDirectory && !stat.isDirectory()) || (!requireDirectory && !stat.isDirectory() && !stat.isFile())) {
     return kimiAcpSearchDeny(requireDirectory ? 'not-directory' : 'not-searchable', `${label} is not searchable`);
   }
-  if (stat.isDirectory() && kimiAcpSearchIsControlPlaneRoot(path.resolve(canonical), dataInfo)) {
-    return kimiAcpSearchDeny('sensitive-root', `${label} would contain Ruyi control-plane data`);
-  }
+  const inside = stat.isDirectory() ? kimiAcpSearchControlPlaneInside(path.resolve(canonical), dataInfo) : [];
+  if (!inside) return kimiAcpSearchDeny('sensitive-root', `${label} is Ruyi control-plane data`);
+  leaveOut.push(...inside);
   return path.resolve(canonical);
 }
 
@@ -55790,6 +55826,7 @@ function kimiAcpSearchBuildGlobArgs(state) {
   // Keep fixed exclusions after every model-supplied glob. In particular, --glob .git/** must not reopen
   // VCS metadata after the native Kimi shape has been normalized.
   kimiAcpSearchAppendNegativeGlobArgs(out, KIMI_ACP_SEARCH_VCS_GLOBS);
+  for (const glob of state.leaveOut) out.push('--iglob', glob);
   out.push('.');
   return out;
 }
@@ -55819,6 +55856,7 @@ function kimiAcpSearchBuildGrepArgs(state) {
   if (state.noIgnore) out.push('--no-ignore');
   kimiAcpSearchAppendNegativeGlobArgs(out, KIMI_ACP_SEARCH_SENSITIVE_GLOBS);
   kimiAcpSearchAppendNegativeGlobArgs(out, KIMI_ACP_SEARCH_VCS_GLOBS);
+  for (const glob of state.leaveOut) out.push('--iglob', glob);
   out.push('--', state.pattern, ...state.searchPaths);
   return out;
 }
@@ -55844,7 +55882,8 @@ async function classifyKimiAcpReadonlySearch(params, context) {
   const rawCwd = params.cwd == null || params.cwd === ''
     ? String(context && context.session && context.session.cwd || context && context.config && context.config.defaultWorkspace || '')
     : params.cwd;
-  const cwd = await kimiAcpSearchCanonicalReadPath(rawCwd, context, 'cwd', true, dataInfo);
+  const leaveOut = [];
+  let cwd = await kimiAcpSearchCanonicalReadPath(rawCwd, context, 'cwd', true, dataInfo, leaveOut);
   if (typeof cwd !== 'string') return cwd;
 
   const args = params.args;
@@ -55859,14 +55898,19 @@ async function classifyKimiAcpReadonlySearch(params, context) {
   if (!parsed || parsed.ok === false) return parsed || kimiAcpSearchDeny('shape', 'unsupported native search shape');
 
   if (!isGlob) {
+    leaveOut.length = 0;   // Grep reads its search paths, not the working folder
     const canonicalPaths = [];
     for (const rawPath of parsed.searchPaths) {
-      const canonical = await kimiAcpSearchCanonicalReadPath(rawPath, context, 'Grep search path', false, dataInfo);
+      const canonical = await kimiAcpSearchCanonicalReadPath(rawPath, context, 'Grep search path', false, dataInfo, leaveOut);
       if (typeof canonical !== 'string') return canonical;
       canonicalPaths.push(canonical);
     }
     parsed.searchPaths = canonicalPaths;
+    // A folder above the working folder: ripgrep starts there instead. A glob of the model with a path in it would then mean another place.
+    if (leaveOut.length && canonicalPaths.length === 1 && !kimiAcpSearchWithin(canonicalPaths[0], cwd) && !parsed.globs.some(glob => /[\\/]/.test(glob))) cwd = canonicalPaths[0];
   }
+  parsed.leaveOut = leaveOut.length ? kimiAcpSearchLeaveOut(cwd, leaveOut) : [];
+  if (!parsed.leaveOut) return kimiAcpSearchDeny('sensitive-root', 'the folder contains Ruyi control-plane data that cannot be left out');
   return {
     ok: true,
     command,
@@ -111294,9 +111338,9 @@ async function handleMcpApiRoutes(req, res, pathname) {
     return send(res, json({ ok: true, missing: (await claudeDesktopEntryGap(await readConfig()))?.missing || [] }));
   }
   if (req.method === 'POST' && pathname === '/api/mcp/claude-component') {
-    const failed = await rewriteClaudeDesktopEntry();
-    logEvent({ kind: 'claude_component_entry', result: failed || 'written' });
-    return send(res, failed ? apiFailure(failed, {}, 'the component entry of Claude Code was not written', 502) : json({ ok: true, missing: [] }));
+    const { failed, written = false } = await rewriteClaudeDesktopEntry();
+    logEvent({ kind: 'claude_component_entry', result: failed || (written ? 'written' : 'nothing') });
+    return send(res, failed ? apiFailure(failed, {}, 'the component entry of Claude Code was not written', 502) : json({ ok: true, written }));
   }
   return false;
 }

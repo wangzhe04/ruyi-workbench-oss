@@ -1631,17 +1631,14 @@ async function kimiToolsOffEnv(config, session, env = process.env) {
     try { own = tomlToolsDisabled(await fsp.readFile(path.join(kimiCodeHome(), 'config.toml'), 'utf8')); }
     catch (error) { if (error?.code !== 'ENOENT') return {}; }
   }
-  return own ? { KIMI_CODE_TOOLS_DISABLED: [...new Set([...own, ...off])].join(',') } : {};
+  // Kimi splits the variable at every comma, also inside mcp__x__{a,b}: such a list can only stay in the file.
+  return own && !own.some(name => name.includes(',')) ? { KIMI_CODE_TOOLS_DISABLED: [...new Set([...own, ...off])].join(',') } : {};
 }
-// The switch may also go off in the middle of a turn, so the settings are read again.
+// The settings of this moment count, not those of the start of the turn.
 async function kimiSwitchedOff(title, context) {
-  for (const config of [context.config, await readConfig().catch(() => null)]) {
-    const tool = kimiAccTool(title);
-    const reason = config && (tool ? toolDisabledByPolicy(title, config, sessionDesktopToolsOf(context.session), { serverId: DESKTOP_MCP_SERVER_ID, toolName: tool })
-      : title === 'Bash' && config.allowCommandTools === false && 'allowCommandTools=false');
-    if (reason) return reason;
-  }
-  return '';
+  const config = await readConfig().catch(() => context.config), tool = kimiAccTool(title);
+  if (tool) return toolDisabledByPolicy(title, config, sessionDesktopToolsOf(context.session), { serverId: DESKTOP_MCP_SERVER_ID, toolName: tool });
+  return title === 'Bash' && config.allowCommandTools === false ? 'allowCommandTools=false' : '';
 }
 // What the model and the tool card read. The line above the thread comes once per turn.
 function kimiRefusal(title, reason, context, toolCallId = '') {
@@ -1674,7 +1671,7 @@ async function handleKimiAcpTerminalCreate(params, context, requestMeta) {
   }
   let cwd = params && params.cwd ? String(params.cwd) : String(context.session.cwd || context.config.defaultWorkspace || os.homedir());
   if (!path.isAbsolute(cwd)) throw kimiAcpRequestError(-32602, 'terminal cwd must be an absolute path');
-  let readonlySearch = null;
+  let readonlySearch = null, searchRefused = '';
   if (typeof classifyKimiAcpReadonlySearch === 'function') {
     let classified;
     try {
@@ -1694,7 +1691,8 @@ async function handleKimiAcpTerminalCreate(params, context, requestMeta) {
     } else if (classified && classified.reason
       && (command === 'rg' || command.toLowerCase() === 'rg'
         || (path.isAbsolute(command) && path.basename(command).toLowerCase() === (process.platform === 'win32' ? 'rg.exe' : 'rg')))) {
-      context.onEvent({ type: 'stderr', text: `[Kimi ACP 搜索策略] ${redact(String(classified.reason))}` });
+      searchRefused = redact(String(classified.reason));
+      context.onEvent({ type: 'stderr', text: `[Kimi ACP 搜索策略] ${searchRefused}` });
     }
   }
   const stat = await fsp.stat(cwd).catch(() => null);
@@ -1706,14 +1704,19 @@ async function handleKimiAcpTerminalCreate(params, context, requestMeta) {
   const shellCommand = args.length === 2 && args[0] === '-c' ? args[1] : [command, ...args].join(' ');
   const nativeBashWrapper = kimiAcpNativeBashWrapperCandidate({ command, args, cwd, env: params && params.env }, context);
   if (!readonlySearch) {
-    const off = await kimiSwitchedOff('Bash', context);
-    if (off) throw kimiAcpRequestError(-32000, kimiRefusal('Bash', off, context));
+    // Only a command of the model is one: a search that Ruyi cannot check, or the git that Kimi starts for itself, is refused with its own words.
+    const refuseWhenOff = async () => {
+      const off = await kimiSwitchedOff('Bash', context);
+      if (off) throw kimiAcpRequestError(-32000, searchRefused ? `Ruyi did not run this search: ${searchRefused}` : args[0] === '-c' && args.length === 2 ? kimiRefusal('Bash', off, context) : kimiCommandRefusedText(context.config));
+    };
+    await refuseWhenOff();
     await awaitKimiAcpWithSignal(
       ensureKimiAcpOperationPermission(context, 'terminal', {
         command: shellCommand, cwd, ...(nativeBashWrapper ? { __kimiAcpNativeBashWrapper: nativeBashWrapper } : {}),
       }),
       requestMeta && requestMeta.signal,
     );
+    await refuseWhenOff();   // the question may have been open for an hour
   }
   let env;
   if (readonlySearch) {
