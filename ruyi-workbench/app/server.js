@@ -47515,10 +47515,7 @@ Object.assign(RuyiHyperLink, (() => {
     })};
   }
   async function inspect(args, ctx, config, select = false) {
-    if (!enabled(config)) {
-      HyperLinkIndex.clear(); HyperLinkTickets.clear();
-      return problem('disabled', 'HyperLink unavailable for this context.');
-    }
+    if (!enabled(config)) { HyperLinkIndex.clear(); HyperLinkTickets.clear(); return problem('disabled', 'HyperLink unavailable for this context.'); }
     ctx?.signal?.throwIfAborted();
     const open = access(config, ctx), {of} = open;
     if (!select && args.action==='capabilities') return capabilities(args,open,config);
