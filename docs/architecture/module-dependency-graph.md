@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 194 | 5789 | 5585 | 1239 | 74 | 0 | 1 |
+| 194 | 5794 | 5585 | 1239 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -133,7 +133,7 @@
 | 115 | `09c-thread-relay.js` | orchestration | 1 | 51 | 13 |
 | 116 | `10-context-governance.js` | orchestration | 290 | 154 | 28 |
 | 117 | `10b-turn-end.js` | orchestration | 1 | 36 | 6 |
-| 118 | `11-native-tools.js` | tools | 320 | 65 | 12 |
+| 118 | `11-native-tools.js` | tools | 325 | 65 | 12 |
 | 119 | `11b-file-text-io.js` | tools | 1 | 0 | 0 |
 | 120 | `11c-file-visual-io.js` | tools | 1 | 1 | 1 |
 | 121 | `11d-media-inspection.js` | tools | 1 | 4 | 3 |

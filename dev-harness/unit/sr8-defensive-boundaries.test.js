@@ -120,19 +120,27 @@ test('Git read-only preparation neutralizes configured filters and rejects faile
   const guard = functionBlock(source, 'gitReadOnlyGuard');
   assert.ok(flags && guard);
   const invocations = [];
-  let reply = { ok: true, stdout: 'filter.preview.clean\nsample\0filter.preview.smudge\nsample\0' };
+  let reply = { ok: true, stdout: 'filter.preview.clean\nsample\0filter.preview.smudge\nsample\0hook.look.command\nsample\0hook.look.event\nstatus\0' };
+  let copy = { ok: true, top: 'synthetic-workspace' };
   const prepare = vm.runInNewContext(`${flags}\n${guard}\ngitReadOnlyGuard`, {
+    process: { execPath: '/app/program' },
+    gitWorkingCopy: async () => copy,
     runGit: async (args, cwd, timeout) => { invocations.push({ args, cwd, timeout }); return reply; },
   });
   const result = await prepare('synthetic-workspace', 500);
   assert.equal(result.ok, true);
   assert.deepEqual(structuredClone(result.names), ['preview']);
-  for (const value of ['filter.preview.clean=', 'filter.preview.smudge=', 'filter.preview.process=', 'filter.preview.required=false']) {
+  for (const value of ['filter.preview.clean=', 'filter.preview.smudge=', 'filter.preview.process=', 'filter.preview.required=false',
+    'hook.look.enabled=false', 'hook.look.event=', 'core.hooksPath=/app/program', 'safe.bareRepository=explicit']) {
     assert.ok(result.flags.includes(value));
   }
   assert.deepEqual(structuredClone(invocations.map(row => row.args.slice(0, 4))), [['-C', 'synthetic-workspace', 'config', '-z']]);
   reply = { ok: false, code: 2 };
   assert.equal((await prepare('synthetic-workspace', 500)).ok, false);
+  reply = { ok: true, stdout: 'hook.a=b.command\nsample\0' };
+  assert.equal((await prepare('synthetic-workspace', 500)).refused, true);
+  copy = { ok: false, redirected: true };
+  assert.equal(await prepare('synthetic-workspace', 500), copy);
 });
 
 function archivePreflight({ denyPath, totalLimit = 100 }) {
