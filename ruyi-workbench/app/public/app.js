@@ -199,7 +199,7 @@ const {
   refreshModels,
   refreshStatus,
   renderProviders,
-  renderStatusLine,
+  renderStatusLine, renderStartNotice,
   saveConfigPartial,
   saveSettings, saveTemplates,
   updateEngineDependentUI,
@@ -645,7 +645,7 @@ window.addEventListener('i18n:change', event => {   // detail.changed:语言真�
   renderProviders();
   renderThreadHead();   // 121-K5：线程头那一组 chip（权限／模型／引擎）与管家条
   renderCapBadge();
-  if (state.status) renderStatusLine();
+  if (state.status) { renderStatusLine(); renderStartNotice(); }
   updateSkillBadge();
   updateAgentTeamButton();
   void loadAutonomyGrants();

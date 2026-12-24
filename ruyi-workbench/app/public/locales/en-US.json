@@ -7947,4 +7947,7 @@
   ,"stewardShell.acts.switchOff": "Turn off {{name}}"
   ,"stewardShell.acts.setting": "Change setting: {{line}}"
   ,"stewardShell.acts.settingMore": " ({{count}} settings in all)"
+  ,"startNotice.next.portUnavailable": "If it happens again, close the program that holds these ports (often another local service), then start Ruyi."
+  ,"startNotice.next.dataDirUnwritable": "The disk may be full, or security software may have locked the data folder. Free some space so that Ruyi can start next time."
+  ,"startNotice.next.startupFailed": "If it happens again, open Help → View logs and send the last lines to support."
 }

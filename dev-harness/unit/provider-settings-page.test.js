@@ -32,6 +32,23 @@ beforeEach(() => {
     return { ok: true, config: { ...state.config, ...structuredClone(body) } };
   };
 });
+test('after a start that failed, the advice in the bar is in the language of the page', async () => {
+  const { setLocale } = await page.load('i18n.js');
+  const { loadServerInternals: load } = require('../lib/server-internals'), kinds = load(['startErrorNextText'], { withEval: true }).__eval('[...START_ERROR_KINDS]');
+  assert.equal(kinds.length, 3);
+  try {
+    for (const [locale, other] of [['en-US', /\p{Script=Han}/u], ['zh-CN', /\[startNotice/]]) {
+      await setLocale(locale);
+      for (const kind of kinds) {
+        state.status = { config: state.config, health: [], startNotice: { lastError: { kind, message: 'x', next: '服务端写的中文' }, portFallback: null } };
+        domain.renderStartNotice();
+        const said = node('startNoticeBody').textContent;
+        assert.doesNotMatch(said, other, kind); assert.doesNotMatch(said, /服务端写的中文/);
+        assert.ok(node('startNoticeBody').querySelector('.start-notice-next'), 'there is an advice for ' + kind);
+      }
+    }
+  } finally { await setLocale('zh-CN'); state.status = { config: state.config, health: [] }; }
+});
 function open(config) {
   document.activeElement = document.body;
   state.config = { workspaces: [], providers: [], ...config };

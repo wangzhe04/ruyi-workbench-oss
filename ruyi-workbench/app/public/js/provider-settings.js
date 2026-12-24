@@ -107,6 +107,8 @@ function whenManualListIsLeft(card, work) {
 // 数据不在平时的位置(13bp startNotice):设置页「备份与恢复」有同一句话;要带用户去别处看的两句,条上另有说法。
 const START_NOTICE_DATA = Object.freeze({ 'place-missing': 'dataBackup.noticeBar.place-missing', 'move-unreadable': 'dataBackup.noticeBar.move-unreadable',
   'move-cancelled': 'dataBackup.notice.move-cancelled', 'move-waits': 'dataBackup.notice.move-waits' });
+// 上一次没启动起来时的第二句:怎么办。文件里那句(13 startErrorNextText)只有中文,而且说的是「再启动一次」,看到这条时已经启动好了。
+const START_NOTICE_NEXT = Object.freeze({ 'port-unavailable': 'startNotice.next.portUnavailable', 'data-dir-unwritable': 'startNotice.next.dataDirUnwritable', 'startup-failed': 'startNotice.next.startupFailed' });
 export function createProviderSettingsDomain({
   visibleThreadId = () => String(state.currentSession?.id || ''),
   apiErrText = error => String(error && error.message || error || ''),
@@ -578,7 +580,7 @@ function startNoticeEntries() {
   if (failure && typeof failure === 'object' && failure.kind) {
     const key = failure.kind === 'data-place' ? START_NOTICE_DATA[failure.notice] : START_NOTICE_ERROR_KEYS[failure.kind];
     // 未知 kind(旧版本写的文件/手工改过)时退回服务端写在文件里的那句话 -- 它本来就是给用户看的人话。
-    out.push({ text: key ? t(key, { path: String(failure.path || '') }) : String(failure.message || ''), next: String(failure.next || '') });
+    out.push({ text: key ? t(key, { path: String(failure.path || '') }) : String(failure.message || ''), next: START_NOTICE_NEXT[failure.kind] ? t(START_NOTICE_NEXT[failure.kind]) : String(failure.next || '') });
   }
   return out.filter(entry => entry.text);
 }
@@ -2976,7 +2978,7 @@ function insertTemplate(text) { const ta = $('promptInput'); ta.value = text; au
     refreshModels,
     refreshStatus,
     renderProviders,
-    renderStatusLine,
+    renderStatusLine, renderStartNotice,
     saveConfigPartial,
     saveSettings,
     saveTemplates,   // 设置页「技能与模板」改名/删除模板写回 wcw.templates 走这一个口
