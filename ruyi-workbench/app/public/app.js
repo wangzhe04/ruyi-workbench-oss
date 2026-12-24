@@ -99,7 +99,7 @@ const {
 const {
   bindFileBrowser,
   loadFileTree,
-  renderFilePreviewInto,
+  renderFilePreviewInto, renewFilePreview,
 } = createFileBrowserDomain({
   apiErrText,
   attachReference: attachReferenceFrame,
@@ -119,7 +119,7 @@ const {
   artifactsView, changesView,
 } = createArtifactChangesDomain({
   apiErrText,
-  renderFilePreviewInto: (...args) => renderFilePreviewInto(...args),
+  renderFilePreviewInto: (...args) => renderFilePreviewInto(...args), renewFilePreview: box => renewFilePreview(box),
   runTool: (name, body) => runTool(name, body),
   rollbackTurn: (...args) => rollbackTurn(...args),
   buildModal: (title, body, foot, onCancel) => buildModal(title, body, foot, onCancel),

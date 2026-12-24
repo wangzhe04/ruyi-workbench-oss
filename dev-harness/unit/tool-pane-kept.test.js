@@ -66,7 +66,7 @@ test('the file tree keeps its open folders, the preview and the place, and shows
   const preview = node('filePreview'); preview.classList.remove('hidden'); preview.textContent = 'words of a.txt';
   const first = node('fileTree').querySelector('.ftree-row');
   await turnEnds();
-  assert.equal(node('fileTree').querySelector('.ftree-row'), first, 'nothing has changed: nothing is drawn again');
+  assert.ok(node('fileTree').querySelector('.ftree-row') === first, 'nothing has changed: nothing is drawn again');
   server.folders['C:\\work\\sub'] = [...server.folders['C:\\work\\sub'], file('C:\\work\\sub\\made.txt')];
   await turnEnds();
   assert.deepEqual(rows(), ['sub', 'b.txt', 'made.txt', 'a.txt', 'film.mp4']);
@@ -89,10 +89,39 @@ test('a folder opened while the tree is being read stays open', async () => {
   server.folders['C:\\work'] = [...server.folders['C:\\work'], file('C:\\work\\z.txt')];
   nav.refreshToolPane(true);
   node('fileTree').querySelector('.ftree-row').click();
-  await page.wait(20);
-  assert.ok(rows().includes('b.txt'), rows().join());
+  await page.wait(40);
+  assert.deepEqual(rows(), ['sub', 'b.txt', 'a.txt', 'film.mp4', 'z.txt'], 'and what the turn has made is there as well');
+});
+
+test('a folder that is closed and opened again shows the folders in it as they were', async () => {
+  server.folders['C:\\work\\sub'] = [dir('C:\\work\\sub\\deep'), file('C:\\work\\sub\\b.txt')]; server.folders['C:\\work\\sub\\deep'] = [file('C:\\work\\sub\\deep\\d.txt')];
+  tab('files'); await views.files.loadFileTree();
+  const press = async index => { node('fileTree').querySelectorAll('.ftree-row')[index].click(); await page.wait(10); };
+  await press(0); await press(1);
+  const all = ['sub', 'deep', 'd.txt', 'b.txt', 'a.txt', 'film.mp4'];
+  assert.deepEqual(rows(), all);
+  await press(0); await press(0);
+  assert.deepEqual(rows(), all);
   await turnEnds();
-  assert.deepEqual(rows(), ['sub', 'b.txt', 'a.txt', 'film.mp4', 'z.txt']);
+  assert.deepEqual(rows(), all);
+});
+
+test('an open preview of a file that the turn has changed shows the new words, in the same place', async () => {
+  tab('files'); await views.files.loadFileTree();
+  let words = 'old words\n'.repeat(80); const asked = () => page.calls.filter(call => call.url.startsWith('/api/file/preview')).length;
+  const before = page.api; page.api = (url, options) => (url.startsWith('/api/file/preview') ? (words === null ? Response.json({ ok: false, error: { code: 'x', message: 'gone' } }, { status: 404 }) : { ok: true, kind: 'text', content: words }) : before(url, options));
+  const box = node('filePreview'), text = () => box.querySelector('.fp-body').textContent;
+  node('fileTree').querySelectorAll('.ftree-row').find(row => row.textContent.includes('a.txt')).click(); await page.wait(10);
+  const drawn = box.querySelector('.fp-body');
+  await turnEnds();
+  assert.ok(box.querySelector('.fp-body') === drawn, 'not changed: not touched');
+  words = 'new words\n'.repeat(80);
+  await turnEnds();
+  assert.match(text(), /^new words/);
+  words = null; await turnEnds();
+  assert.match(box.textContent, /gone/, 'and a file that is gone is not shown as if it were there');
+  box.classList.add('hidden'); const count = asked(); await turnEnds();
+  assert.equal(asked(), count, 'a closed one is not read');
 });
 
 test('the activity record keeps the open entry, its focus and the place', async () => {
@@ -103,7 +132,7 @@ test('the activity record keeps the open entry, its focus and the place', async 
   server.entries = [{ ts: new Date(1e12 + 5000).toISOString(), source: 'workbench', type: 'turn_end', summary: 'newest', detail: { ok: true } }, ...server.entries.slice(0, 29)];
   await turnEnds();
   assert.equal(list.querySelectorAll('.audit-row').length, 30);
-  assert.equal(list.querySelectorAll('.audit-row')[6], row, 'the same row, one further down');
+  assert.ok(list.querySelectorAll('.audit-row')[6] === row, 'the same row, one further down');
   assert.deepEqual([row.classList.contains('open'), Boolean(row.querySelector('.audit-detail')), page.document.activeElement === row.querySelector('.audit-head'), list.scrollTop], [true, true, true, 120]);
   server.down = true; await turnEnds();
   assert.equal(list.querySelectorAll('.audit-row').length, 30, 'a reading that failed takes nothing away');

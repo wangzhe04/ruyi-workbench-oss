@@ -31,6 +31,23 @@ export function fileTreeFailureText(error, apiErrText = fallbackApiErrText) {
   return t('file.tree.readFailed', { reason: apiErrText(error) });
 }
 
+function renderCsvTable(text) {
+  const wrap = el('div', 'fp-csv-wrap');
+  // 按引号切分(带引号的字段里的逗号/换行不拆)、剥 BOM;「只显示前 200 行」只在真的还有更多行时才提示。
+  const { rows, truncated } = parseCsv(text, CSV_PREVIEW_MAX_ROWS);
+  const table = el('table', 'fp-csv');
+  rows.forEach((cells, rowIndex) => {
+    const row = el('tr');
+    for (const cellText of cells) {
+      row.appendChild(el(rowIndex === 0 ? 'th' : 'td', '', cellText));
+    }
+    table.appendChild(row);
+  });
+  wrap.appendChild(table);
+  if (truncated) wrap.appendChild(el('div', 'fp-trunc', t('chat.first200Lines')));
+  return wrap;
+}
+
 export function createFileBrowserDomain({
   apiErrText = fallbackApiErrText,
   currentWorkspace = () => '',
@@ -93,6 +110,8 @@ export function createFileBrowserDomain({
 
   // 屏上这棵树：工作区排第一，后面是展开着的文件夹；值是画出来的那一层，null = 还在路上。
   let shown = new Map();
+  const tucked = new Map();   // 收起的文件夹 → 它里面当时还展开着的那几个
+  const readLevel = async folder => [folder, await fetchDirLevel(folder).catch(() => null)];
   const drawn = levels => JSON.stringify([getLocale(), [...levels].map(([folder, entries]) => [folder, entries, entries?.truncated, entries?.hiddenDataRoot])]);
 
   function fillLevel(host, entries, depth) {
@@ -129,15 +148,20 @@ export function createFileBrowserDomain({
       row.onclick = async () => {
         const open = childWrap.classList.contains('hidden');
         show(open);
-        for (const folder of [...shown.keys()]) if (folder === entry.path || folder.startsWith(entry.path + '\\') || folder.startsWith(entry.path + '/')) shown.delete(folder);
-        if (!open) return;
+        if (!open) {   // 收起：里面还展开着哪几个记下来，再打开时照样摆着
+          const inner = [...shown.keys()].filter(folder => folder.startsWith(entry.path + '\\') || folder.startsWith(entry.path + '/'));
+          for (const folder of [entry.path, ...inner]) shown.delete(folder);
+          tucked.set(entry.path, inner);
+          return;
+        }
         shown.set(entry.path, null);   // 在路上
         childWrap.textContent = '';
         childWrap.appendChild(el('div', 'ftree-loading', t('file.tree.loading')));
         try {
-          const children = await fetchDirLevel(entry.path);
+          const [children, ...inner] = await Promise.all([fetchDirLevel(entry.path), ...(tucked.get(entry.path) || []).map(readLevel)]);
           if (shown.get(entry.path) !== null) return;   // 等的时候又收起了，或者整棵树已经重画过
           shown.set(entry.path, children);
+          for (const [folder, entries] of inner) if (entries) shown.set(folder, entries);
           fillLevel(childWrap, children, depth + 1);
         } catch (error) {
           if (shown.get(entry.path) === null) shown.delete(entry.path);
@@ -180,7 +204,7 @@ export function createFileBrowserDomain({
   let fileTreeLoadSeq = 0;
   // quiet：一轮对话结束时的重读。用户正看着的预览、展开的文件夹和滚到的位置都留着，内容没变就一下都不动。
   async function loadFileTree(quiet = false) {
-    if (quiet && shown.size && [...shown.keys()][0] === currentWorkspace()) return renewFileTree();
+    if (quiet && shown.size && [...shown.keys()][0] === currentWorkspace()) { void renewFilePreview($('filePreview')); return renewFileTree(); }
     const loadSeq = ++fileTreeLoadSeq;
     const rootElement = $('fileTreeRoot');
     const tree = $('fileTree');
@@ -190,7 +214,7 @@ export function createFileBrowserDomain({
     rootElement.title = root || '';
     $('filePreview')?.classList.add('hidden');
     tree.textContent = '';
-    shown = new Map();
+    shown = new Map(); tucked.clear();
     if (!root) return;
     tree.appendChild(el('div', 'ftree-loading', t('file.tree.loading')));
     try {
@@ -207,9 +231,9 @@ export function createFileBrowserDomain({
 
   async function renewFileTree() {
     const loadSeq = ++fileTreeLoadSeq, before = drawn(shown), tree = $('fileTree');
-    const read = async folder => [folder, await fetchDirLevel(folder).catch(() => null)];
-    const levels = new Map((await Promise.all([...shown.keys()].map(read))).filter(([, entries]) => entries));
-    if (loadSeq !== fileTreeLoadSeq || before !== drawn(shown)) return;   // 等的时候换了工作区，或者用户又展开、收起了
+    const levels = new Map((await Promise.all([...shown.keys()].map(readLevel))).filter(([, entries]) => entries));
+    if (loadSeq !== fileTreeLoadSeq) return;   // 等的时候换了工作区，或者又读了一次
+    if (before !== drawn(shown)) return renewFileTree();   // 等的时候用户又展开、收起了：照现在摆着的再读一次
     const root = [...shown.keys()][0];
     if (!levels.has(root)) return loadFileTree();   // 工作区读不到了：照常说原因
     if (drawn(levels) === before) return;
@@ -217,6 +241,21 @@ export function createFileBrowserDomain({
     shown = levels;
     fillLevel(tree, levels.get(root), 0);
     tree.scrollTop = place;
+  }
+
+  // 一轮结束时预览还开着：那个文件要是被这一轮改了，屏上就得是新的内容，看到的位置留着；没变一下都不动。
+  // 影片、声音、动作的播放器不在这里重读（正放着的不打断）。
+  const previews = new WeakMap();   // 预览框 → { fullPath, options, load, seen }
+  async function renewFilePreview(box) {
+    const open = box && previews.get(box);
+    if (!open || !box.isConnected || box.classList.contains('hidden')) return;
+    // 服务答了「没有、不许读」就照实换上；连不上时留着原来的。
+    const result = await open.load().catch(error => (error && error.status ? { ok: false, errorText: apiErrText(error) } : null));
+    if (!result || previews.get(box) !== open || JSON.stringify(result) === open.seen) return;
+    const body = box.querySelector('.fp-body-wrap'), place = [box, body, body?.firstElementChild].map(node => node?.scrollTop || 0);
+    await renderFilePreviewInto(box, open.fullPath, { ...open.options, load: async () => result, reload: open.load });
+    const again = box.querySelector('.fp-body-wrap');
+    [box, again, again?.firstElementChild].forEach((node, index) => { if (node && place[index]) node.scrollTop = place[index]; });
   }
 
   function previewFile(fullPath) {
@@ -237,6 +276,7 @@ export function createFileBrowserDomain({
     body.appendChild(el('div', 'fp-loading', t('file.preview.loading')));
     box.appendChild(body);
     const sessionId = options.sessionId || (state.currentSession && state.currentSession.id);
+    previews.delete(box);
     try {
       if (!options.load && canPlayReference(fullPath)) {
         body.textContent = '';
@@ -245,7 +285,9 @@ export function createFileBrowserDomain({
       }
       const query = '?path=' + encodeURIComponent(fullPath)
         + (sessionId ? '&sessionId=' + encodeURIComponent(sessionId) : '');
-      const result = typeof options.load === 'function' ? await options.load() : await api('/api/file/preview' + query);
+      const load = typeof options.load === 'function' ? options.load : () => api('/api/file/preview' + query);
+      const result = await load();
+      if (body.parentNode === box) previews.set(box, { fullPath, options, load: options.reload || load, seen: JSON.stringify(result) });
       body.textContent = '';
       if (!result || result.ok === false) {
         const reason = result && (result.errorText
@@ -308,23 +350,6 @@ export function createFileBrowserDomain({
     }
   }
 
-  function renderCsvTable(text) {
-    const wrap = el('div', 'fp-csv-wrap');
-    // 按引号切分(带引号的字段里的逗号/换行不拆)、剥 BOM;「只显示前 200 行」只在真的还有更多行时才提示。
-    const { rows, truncated } = parseCsv(text, CSV_PREVIEW_MAX_ROWS);
-    const table = el('table', 'fp-csv');
-    rows.forEach((cells, rowIndex) => {
-      const row = el('tr');
-      for (const cellText of cells) {
-        row.appendChild(el(rowIndex === 0 ? 'th' : 'td', '', cellText));
-      }
-      table.appendChild(row);
-    });
-    wrap.appendChild(table);
-    if (truncated) wrap.appendChild(el('div', 'fp-trunc', t('chat.first200Lines')));
-    return wrap;
-  }
-
   function mentionFile(fullPath) {
     const relative = pathRelativeToWorkspace(fullPath);
     const input = $('promptInput');
@@ -347,6 +372,6 @@ export function createFileBrowserDomain({
   return Object.freeze({
     bindFileBrowser,
     loadFileTree,
-    renderFilePreviewInto,
+    renderFilePreviewInto, renewFilePreview,
   });
 }

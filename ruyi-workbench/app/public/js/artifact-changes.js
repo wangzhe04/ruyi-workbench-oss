@@ -248,10 +248,10 @@ function noteInto(list, cls, text) {
   if (list) list.replaceChildren(...(text ? [el('div', cls, text)] : []));
 }
 
-function createArtifactsView({ renderFilePreviewInto, runTool }, { list: listOf, preview: previewOf, thread }) {
+function createArtifactsView({ renderFilePreviewInto, renewFilePreview, runTool }, { list: listOf, preview: previewOf, thread }) {
   let seq = 0, painted = { id: '', content: '' };
   async function refresh() { await reload(); await paint(); }
-  async function renew() { await reload(); await follow(); }
+  async function renew() { await reload(); await follow(); await renewFilePreview(previewOf()); }
   async function reload() {
     if (!thread.id() || !thread.reload) return;
     try { await thread.reload(); } catch { /* 拉取失败静默沿用旧数据，不清空已有产物。 */ }
@@ -693,6 +693,7 @@ function createDiffs({ apiErrText, runTool, onRestored }) {
 export function createArtifactChangesDomain({
   apiErrText = fallbackApiErrText,
   renderFilePreviewInto = async () => {},
+  renewFilePreview = async () => {},
   runTool = async () => {},
   rollbackTurn = async () => {},
   buildModal = () => ({ close() {} }),
@@ -700,7 +701,7 @@ export function createArtifactChangesDomain({
   const changeViews = new Set();
   // 恢复过一处之后，凡是摆着这条线程的「改动」都重取。
   const diffs = createDiffs({ apiErrText, runTool, onRestored: sessionId => { for (const view of changeViews) if (view.shows(sessionId)) view.load(); } });
-  const services = { apiErrText, renderFilePreviewInto, runTool, rollbackTurn, buildModal, diffs };
+  const services = { apiErrText, renderFilePreviewInto, renewFilePreview, runTool, rollbackTurn, buildModal, diffs };
   const artifactsView = place => createArtifactsView(services, place);
   const changesView = place => { const view = createChangesView(services, place); changeViews.add(view); return view; };
 
