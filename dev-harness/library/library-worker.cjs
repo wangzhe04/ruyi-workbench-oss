@@ -116,8 +116,8 @@ class Library {
     return { passages: out, ...this.count() };
   }
   // The text around a passage that was shown.
-  around({ id, before = 1, after = 1, shown = SHOWN }) {
-    const passage = this.sql.one.get(id); if (!passage) return null;
+  around({ ref, before = 1, after = 1, shown = SHOWN }) {   // not "id": that is the number of the message
+    const passage = this.sql.one.get(ref); if (!passage) return null;
     const step = value => Math.min(20, Math.max(0, Math.floor(Number(value) || 0))), file = this.sql.byId.get(passage.file), rows = this.sql.near.all(passage.file, passage.n - step(before), passage.n + step(after)), text = this.textOf(file.id);
     return { path: file.path, place: rows[0].place === rows.at(-1).place ? passage.place : [rows[0].place, rows.at(-1).place].filter(Boolean).join(' – '), changed: file.changed, notRead: JSON.parse(file.notRead), text: text.slice(rows[0].start, rows.at(-1).end).slice(0, shown), first: rows[0].n === 0, last: rows.at(-1).end >= text.trimEnd().length };
   }

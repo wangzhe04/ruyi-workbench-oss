@@ -14,7 +14,7 @@ test('finds the passage, names the place, and says whether all words are there',
   const other = library.search({ queries: ['白石 2025 责任上限'] }); assert.equal(other.passages[0].match, 'some words'); assert.ok(other.passages.every(row => row.match === 'some words'));
   assert.equal(library.search({ queries: ['accommodation allowances'] }).passages[0].path, 'Orbury/Rules/Travel rules 2026.md', 'one form of a word finds the other'); assert.deepEqual(library.search({ queries: ['白石 2026 付款'] }).passages[0].notRead, ['comments']);
   assert.deepEqual([library.search({ queries: [] }).passages, library.search({ queries: ['"; drop table files --', '??'] }).passages.length >= 0], [[], true]);
-  const around = library.around({ id: one.passages[0].id, before: 1, after: 1 }); assert.match(around.text, /供货合同 2025[^]*30天[^]*24个月/); assert.deepEqual([around.first, around.last], [true, true]); assert.equal(library.around({ id: 999 }), null);
+  const around = library.around({ ref: one.passages[0].id, before: 1, after: 1 }); assert.match(around.text, /供货合同 2025[^]*30天[^]*24个月/); assert.deepEqual([around.first, around.last], [true, true]); assert.equal(library.around({ ref: 999 }), null);
 });
 test('nothing of a text is lost between two passages, however long a line is', () => {
   const long = '句子一二三四五六七八九十。'.repeat(400), text = `# A\n${long}\n\nkurz\n${'x'.repeat(3000)}\n`, parts = passagesOf(text, '.md'); assert.ok(parts.every(row => row.end - row.start <= 1500), 'no passage grows without limit');

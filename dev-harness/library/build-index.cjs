@@ -11,7 +11,7 @@ function open(file) {
   const worker = new Worker(path.join(__dirname, 'library-worker.cjs')), waiting = new Map(); let next = 0;
   worker.on('message', ({ id, value, error }) => { const row = waiting.get(id); waiting.delete(id); if (error) row.reject(Object.assign(Error(error.message), error)); else row.resolve(value); });
   worker.on('error', error => { for (const row of waiting.values()) row.reject(error); waiting.clear(); });
-  const ask = (op, more = {}) => new Promise((resolve, reject) => { const id = ++next; waiting.set(id, { resolve, reject }); worker.postMessage({ id, op, ...more }); });
+  const ask = (op, more = {}) => new Promise((resolve, reject) => { const id = ++next; waiting.set(id, { resolve, reject }); if ('id' in more || 'op' in more) { waiting.delete(id); return reject(Error('id and op belong to the message')); } worker.postMessage({ id, op, ...more }); });
   return ask('open', { file }).then(() => ({ ask, worker, end: async () => { await ask('close'); await worker.terminate(); } }));
 }
 function walk(root) {
@@ -56,5 +56,14 @@ async function build(corpus, work, { limit = Infinity } = {}) {
   const figures = { files: all.length, characters, seconds: Math.round((Date.now() - started) / 1000), readSeconds: Math.round(time.read / 1000), indexSeconds: Math.round(time.index / 1000), tidySeconds: Math.round(tidy / 1000), firstSearchAfterMs: first, bytesBeforeTidy: before, bytes: fs.statSync(file).size, sourceBytes: all.reduce((sum, name) => sum + fs.statSync(name).size, 0), readerPeakMB: Math.round(peak / 1048576), programPeakMB: Math.round(process.resourceUsage().maxRSS / 1024), unread: codes, ...stats, load: os.loadavg()[0] || undefined, node: process.version };
   fs.writeFileSync(path.join(work, 'figures.json'), JSON.stringify(figures, null, 1)); return figures;
 }
-module.exports = { open, build, walk, python, readDocuments };
-if (require.main === module) { const at = process.argv.indexOf('--limit'); build(path.resolve(process.argv[2]), path.resolve(process.argv[3]), { limit: at > 0 ? Number(process.argv[at + 1]) : Infinity }).then(figures => console.log(JSON.stringify(figures, null, 1)), error => { console.error(error); process.exit(1); }); }
+// Documents that ran out of time on a busy computer are read once more; everything else stays as it is.
+async function again(corpus, work) {
+  const stored = path.join(work, 'texts.ndjson'), rows = fs.readFileSync(stored, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)), late = rows.filter(row => row.why === 'time_limit'), library = await open(path.join(work, 'index.sqlite')), exe = python(), started = Date.now();
+  const batches = []; for (let i = 0; i < late.length; i += 15) batches.push(late.slice(i, i + 15)); let done = 0;
+  await Promise.all(Array.from({ length: 2 }, async () => { for (let batch; (batch = batches.shift());) { const files = batch.map(row => path.join(corpus, 'files', ...row.path.split('/'))), texts = await readDocuments(exe, files, 120);
+    for (const [n, row] of batch.entries()) { const got = texts.get(files[n]); if (!got || !/\S/.test(String(got.text || ''))) { if (got?.code) row.why = got.code; continue; } const stat = fs.statSync(files[n]); Object.assign(row, { text: got.text, why: '', notRead: got.notRead, headings: got.headings }); await library.ask('put', { rows: [{ path: row.path, size: stat.size, mtime: stat.mtimeMs, changed: stat.mtime.toISOString().slice(0, 10), text: got.text, notRead: got.notRead, headings: got.headings }] }); done++; } } }));
+  fs.writeFileSync(stored, rows.map(row => JSON.stringify(row) + '\n').join('')); const stats = await library.ask('stats'); await library.end(); return { late: late.length, read: done, seconds: Math.round((Date.now() - started) / 1000), ...stats };
+}
+module.exports = { open, build, again, walk, python, readDocuments };
+if (require.main === module && process.argv.includes('--again')) again(path.resolve(process.argv[2]), path.resolve(process.argv[3])).then(figures => console.log(JSON.stringify(figures, null, 1)), error => { console.error(error); process.exit(1); });
+else if (require.main === module) { const at = process.argv.indexOf('--limit'); build(path.resolve(process.argv[2]), path.resolve(process.argv[3]), { limit: at > 0 ? Number(process.argv[at + 1]) : Infinity }).then(figures => console.log(JSON.stringify(figures, null, 1)), error => { console.error(error); process.exit(1); }); }

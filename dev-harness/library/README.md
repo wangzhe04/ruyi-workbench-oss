@@ -18,8 +18,8 @@ node gate.cjs ask <文档夹> <工作夹> --way library   # 不加 --paid 时由
 node gate.cjs judge <文档夹> <工作夹>
 ```
 
-`--paid` 会用付费模型。用户允许的是约 360 次对话，`budget.json` 逐次记数，到 360 就停；密钥只经 `dev-harness/lib/local-provider-key.js` 取，
-不打印、不写盘。发出去的只有编出来的文档，路径也换成 `D:\Documents`，请求里一旦出现本机用户目录就停下。
+`--paid --key-file <文件>` 会用付费模型。用户允许的是约 360 次对话、约 30 元，`paid.ndjson` 逐次记一行，到数就停，重启后接着数；
+密钥在运行时从用户指定的那个文件读进内存，不打印、不写盘、不交给别的程序。发出去的只有编出来的文档，路径也换成 `D:\Documents`，请求里一旦出现本机用户目录就停下。
 
 ## 跑之前就定好的算法
 
