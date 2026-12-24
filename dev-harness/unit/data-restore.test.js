@@ -110,8 +110,8 @@ test('a task that ran between backup and restore does not run again when schedul
   assert.deepEqual([next('daily'), next('queued'), next('once')], [new Date(eight + day).toISOString(), new Date(eight + day).toISOString(), '']);
   // Ruyi was closed on Wednesday at 08:00: that run was made by nobody, and is made up as always.
   assert.deepEqual(startTasks(w.target, { now: eight + day + HOUR }).runs.sort(), [['daily', 'late', new Date(eight + day).toISOString()], ['queued', 'late', new Date(eight + day).toISOString()]]);
-  // They were off at the time of the backup: the same, although nothing had to be switched off.
-  const off = await world(t, { prepare: base => put(base, false) }); assert.deepEqual((await off.run()).paused, []);
+  // They were off at the time of the backup: the same. The page says so too, because a one-time task has to be set again.
+  const off = await world(t, { prepare: base => put(base, false) }); assert.deepEqual((await off.run()).paused, ['tasks']);
   assert.ok(JSON.parse(fs.readFileSync(path.join(off.target, 'scheduler', 'tasks-v1.json'))).tasks.every(row => !('nextFireAt' in row.state) && !('queuedOccurrence' in row.state)));
   // Without the tick nothing is changed.
   const kept = path.join(w.dir, 'kept'); await w.run({ target: kept, pauseAutomation: false }); same(w, kept);
