@@ -294,14 +294,17 @@ def install_bundled_runtime(source_python):
         shutil.rmtree(staging, ignore_errors=True)
         raise
 
-    if os.path.exists(backup):
-        shutil.rmtree(backup)
-    moved_old = False
+    # The old copy goes only once the new one stands in its place and works. A copy that lies under "previous" while the
+    # runtime itself is missing comes from an installation that was cut off between the two renames: it is the old copy.
+    moved_old = activated = False
     try:
         if os.path.exists(RUNTIME_DIR):
+            if os.path.exists(backup):
+                shutil.rmtree(backup)
             os.replace(RUNTIME_DIR, backup)
-            moved_old = True
+        moved_old = os.path.exists(backup)
         os.replace(staging, RUNTIME_DIR)
+        activated = True
         final_python = os.path.join(RUNTIME_DIR, "python.exe")
         _require_cold_runtime(final_python, "first-activation")
         if moved_old:
@@ -309,7 +312,8 @@ def install_bundled_runtime(source_python):
         print(f"  -> Runtime installed at {RUNTIME_DIR}")
         return final_python
     except Exception:
-        shutil.rmtree(RUNTIME_DIR, ignore_errors=True)
+        if activated:
+            shutil.rmtree(RUNTIME_DIR, ignore_errors=True)
         if moved_old and os.path.exists(backup):
             os.replace(backup, RUNTIME_DIR)
         shutil.rmtree(staging, ignore_errors=True)

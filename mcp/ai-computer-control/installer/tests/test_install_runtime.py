@@ -280,6 +280,32 @@ class InstallerRuntimeTests(unittest.TestCase):
                 self.assertEqual((error.elapsed_seconds, error.attempts), expected)
                 self.assertIn(f"attempts={expected[1]}; elapsed={expected[0]}s;", str(error))
 
+    def test_old_runtime_that_cannot_be_moved_stays_complete(self):
+        before = self.old_runtime()
+        m, runtime = self.module, Path(self.module.RUNTIME_DIR)
+        # Windows refuses to rename a folder with an open file; elsewhere the refusal is made here.
+        refused = contextlib.nullcontext() if os.name == "nt" else mock.patch.object(m.os, "replace", side_effect=PermissionError(13, "in use"))
+        with open(runtime / "kept" / "old.bin", "rb"), refused, mock.patch.object(m.subprocess, "run", return_value=self.success()):
+            with self.assertRaises(OSError):
+                m.install_bundled_runtime(str(self.source / "python.exe"))
+            self.assertEqual(self.snapshot(runtime), before)
+        self.assert_no_staging()
+
+    def test_old_runtime_left_aside_by_a_cut_off_install_comes_back(self):
+        before = self.old_runtime()
+        m, runtime = self.module, Path(self.module.RUNTIME_DIR)
+        runtime.rename(runtime.parent / "python.previous")
+        real_replace = os.replace
+        def replace(source, target):
+            if "python.new-" in str(source):
+                raise PermissionError(13, "the new copy is in use")
+            return real_replace(source, target)
+        with mock.patch.object(m.subprocess, "run", return_value=self.success()), mock.patch.object(m.os, "replace", side_effect=replace):
+            with self.assertRaises(PermissionError):
+                m.install_bundled_runtime(str(self.source / "python.exe"))
+        self.assertEqual(self.snapshot(runtime), before)
+        self.assert_no_staging()
+
     def test_final_spawn_failure_restores_old_runtime(self):
         self.final_failure(FileNotFoundError(2, SECRET), "spawn")
 
