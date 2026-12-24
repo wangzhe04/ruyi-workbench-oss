@@ -11,8 +11,7 @@ const LIB = path.join(__dirname, '..', 'lib', 'harness.js');
 
 it('desktop export proof binds the durable receipt, physical package and authenticated download', async t => {
   const fs = require('node:fs'), http = require('node:http'), os = require('node:os');
-  const { read } = require('../lib/work-data-production-upload-core');
-  const { verifyExportPackage } = require('../lib/desktop-handoff-export.cjs');
+  const { read, verifyExportPackage } = require('../lib/desktop-handoff-export.cjs');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi-export-proof-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const id = 'a'.repeat(48), authority = { generation: 0, id: null, mode: 'plain', sha256: null };

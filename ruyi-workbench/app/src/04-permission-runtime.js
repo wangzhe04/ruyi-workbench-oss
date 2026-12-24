@@ -235,7 +235,7 @@ function workbenchLogStream() {
   return logStream;
 }
 function logEvent(record) {
-  if (auditLogContext.getStore()) return;
+  if (dataRootLeftAlone || auditLogContext.getStore()) return;
   try {
     const day = nowIso().slice(0, 10), line = `${JSON.stringify({ ts: nowIso(), ...record })}\n`;
     auditLogSubmitted++; workbenchLogStream().write({ day, line });

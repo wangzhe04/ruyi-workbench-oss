@@ -257,7 +257,7 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
     if (!Number.isInteger(record.port) || record.port <= 0 || record.port > 65535) return 0;
     return await answers(record.port, typeof record.host === 'string' ? record.host : '') ? 0 : LEAVING_MS;
   }
-  // The very beginning of a start (14 serveWithWorkDataBootRecovery), and only that: the one that closes may still move the
+  // The very beginning of a start (14 serveFromCommandLine), and only that: the one that closes may still move the
   // data. Whatever is wrong with the folder is found, and said, when the start takes the lock itself.
   // Windows closes the handles of an ended process one after the other. A short pause after a wait lets the others follow:
   // the start may need a second folder of the same Ruyi.

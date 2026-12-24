@@ -29,8 +29,6 @@ node dev-harness\run-all.js --parallel 4
 
 未认领旧 offer 的加密冷启拒绝另用 `node dev-harness/external-bots-human-decisions.e2e.js --sealed-unclaimed-offer` 单独运行，同样使用全新证据目录。它先从真实原 permission consumer 发布完整已发送的 QQ Allow offer，确认仍为 `offered`、没有 claim 或执行阶段，再等待原服务退出并冷启同一活动加密代。启动正常产生的 `cancelled_restart` 与版本变化单独留证；之后旧代码的首次提交、同消息换事件和新消息复用都须在原期限内同步拒绝，回调前后均记录实际时间并核对原 `expiresAt`，不续期或注入时钟，且不得新增 inbox、claim、模型、发送、文件效应或改写冷启后的密文。真实浏览器还须成功刷新并排除已结算待决。本件证明真实重启后未认领代码不能授权；重启也取消了原 live consumer，因此不单独归因于 boot 绑定检查，也不替代已认领动作的冷启幂等门。
 
-线程接力和定时 Playbook 的加密浏览器组合分别用 `node dev-harness/thread-relay.browser.e2e.js --sealed`、`node dev-harness/scheduled-playbooks.browser.e2e.js --sealed` 串行运行。它们保留默认真实 UI、双语及原有业务断言，另以真实 Windows owner 和 CurrentUser DPAPI 建立活动加密代；原服务退出后，用全新只读生产进程核对完整任务、Playbook 和运行收据，要求密文无业务明文、没有稳定根回退，也不新增模型或文件效应。成功和失败的进程事实均留在输出的资格目录；测试收尾不追认先前的清理未知。
-
 ### 实际发布包验收（Windows，按需）
 
 先用 `ruyi-workbench/tools/package-offline.ps1` 分别生成真正包含 EXE 的 Slim 和 Full，保留打包退出码、日志、ZIP 及其同名 stage。Full 需要已验证的 ACC 离线载荷。不要用 `-SkipExeBuild` 的源码运行包代替 EXE 验收。

@@ -47,11 +47,11 @@ function guards(f, hooks = f.context.WorkDataRootHooks) {
   return vm.runInNewContext(chunks.join('\n') + '\n({isSensitiveDataPath,isWriteProtectedDataPath,sensitiveFileIdentities,isSensitiveHardlinkAlias,sensitiveGlobsForRg,kimiAcpSearchIsControlPlaneRoot});', context);
 }
 
-test('no manifest, including a missing base, keeps legacy root strings, mode and exact paths without creating anything', async () => {
+test('no manifest, including a missing base, keeps legacy root strings and exact paths without creating anything; the folder is plain, whatever its settings say', async () => {
   const parent = await fsp.mkdtemp(path.join(os.tmpdir(), 'ruyi-root-authority-unit-')); directories.push(parent);
   const base = path.join(parent, 'not-created'), m = machine(base), old = JSON.stringify(m.paths);
   const selected = await m.factory.bind({ roots: [await m.context.ServerOwnership.canonicalRoot(base)] });
-  assert.equal(selected.present, false); assert.equal(m.factory.mode(false), false); assert.equal(m.factory.mode(true), true);
+  assert.equal(selected.present, false); assert.equal(m.factory.mode(false), false); assert.equal(m.factory.mode(true), false, '3.3: the start has looked; a switch that was left on must not seal new chats');
   assert.equal(JSON.stringify(m.paths), old); assert.equal(fs.existsSync(base), false); assert.equal(m.context._workDataStableBase, null);
 });
 test('a legacy custom junction remains the same visible paths and has no active mode authority', async () => {
@@ -196,17 +196,20 @@ test('runtime record stays on the stable base after every managed data path is r
   assert.match(body, /atomicWriteJson\(path\.join\(dataRoot\(\), 'runtime\.json'\)/);
   assert.doesNotMatch(body, /path\.join\(paths\.data, 'runtime\.json'\)/);
 });
-test('serve selects under the existing OS owner before inner startup; an invalid manifest never reaches its error writer', async () => {
+test('serve selects under the existing OS owner before inner startup; an invalid manifest never reaches its error writer: the folder is let go and the page is shown', async () => {
   for (const bad of [false, true]) {
-    const f = await fixture(); if (bad) await fsp.writeFile(f.pointer, '{'); const events = [];
-    const context = { path, fs, process, paths: f.paths, dataRoot: () => f.base, dataRootSource: () => 'default', resolveBindHost: () => '127.0.0.1', defaultDataRoots: () => ({ next: f.base, legacy: f.base }), lstatOrNull: () => null,
-      isDirectServeInvocation: () => false, ServerOwnership: { acquire: async () => { events.push('owner'); return f.owner; } }, WorkDataRootHooks: f.factory, WorkDataMaintenanceHooks: { anyHelperMayStillRun: () => false }, WorkDataMaintenanceRuntimeHooks: {},
+    const f = await fixture(); if (bad) await fsp.writeFile(f.pointer, '{'); const events = [], owner = { ...f.owner, release: async () => events.push('release') };
+    // The look at the start passes here, so that the check at the opening is asked. Its answer is judged by the real rule.
+    const { damaged } = vm.runInNewContext(constBlock(source('13bs-data-stop-page.js'), 'DataStop') + '\nDataStop;', { dataRoot: () => f.base, leaveDataRootAlone: () => events.push('left alone'), DataSigns: { BUSY: new Set(['EBUSY']) }, DataStopHooks: {} });
+    const context = { DataBackupHooks: {}, DataStopHooks: { look: async () => null, damaged, serve: async found => { events.push('page ' + found.stop); return 'page'; } },
+      path, fs, process, paths: f.paths, dataRoot: () => f.base, dataRootSource: () => 'default', resolveBindHost: () => '127.0.0.1', defaultDataRoots: () => ({ next: f.base, legacy: f.base }), lstatOrNull: () => null,
+      isDirectServeInvocation: () => false, ServerOwnership: { acquire: async () => { events.push('owner'); return owner; } }, WorkDataRootHooks: f.factory, WorkDataMaintenanceHooks: { anyHelperMayStillRun: () => false }, WorkDataMaintenanceRuntimeHooks: {},
       journalResumeRetirements: async () => { assert.equal(f.factory.ready(), true); events.push('retirements'); },
       MigrationHooks: {}, // Backup activation has separate production-owner coverage.
       startServerInner: async () => { assert.equal(f.factory.ready(), true); assert.equal(f.paths.data, f.factory.selected().root); events.push('inner'); return 'served'; },
       confirmDataRoot() {}, finishBootCliPathProbes: () => events.push('finish'), writeStartError: async () => events.push('error-write'), START_ERROR_KINDS: [], PrivacyCore: { configHooks: {} } };
     const start = vm.runInNewContext(functionBlock(source('13-http-router.js'), 'startServer') + '\nstartServer;', context);
-    if (bad) { await assert.rejects(start({}), error => /^work_data/.test(error.code)); assert.deepEqual(events, ['owner', 'finish']); }
+    if (bad) { assert.equal(await start({}), 'page'); assert.deepEqual(events, ['owner', 'left alone', 'release', 'page damaged', 'finish']); }
     else { assert.equal(await start({}), 'served'); assert.deepEqual(events, ['owner', 'retirements', 'inner', 'finish']); }
   }
 });
@@ -214,7 +217,8 @@ test('a failed start hears of the vault and of the pictures itself: while one ma
   const router = source('13-http-router.js'), owners = source('13ag-work-data-maintenance.js'), no = () => false, yes = () => true, broken = () => { throw Error('synthetic'); };
   for (const [what, vault, picture, written] of [['nobody', no, no, true], ['pictures not there', no, undefined, true], ['vault', yes, no, false], ['pictures', no, yes, false], ['vault cannot say', broken, no, false], ['pictures cannot say', no, broken, false]]) {
     const f = await fixture('plain'), events = [], failure = Object.assign(Error('synthetic start failure'), { code: 'EIO' });
-    const context = { path, fs, process, paths: f.paths, dataRoot: () => f.base, dataRootSource: () => 'default', resolveBindHost: () => '127.0.0.1', defaultDataRoots: () => ({ next: f.base, legacy: f.base }), lstatOrNull: () => null,
+    const context = { DataStopHooks: { look: async () => null, damaged: () => null }, DataBackupHooks: {}, // ordinary data
+      path, fs, process, paths: f.paths, dataRoot: () => f.base, dataRootSource: () => 'default', resolveBindHost: () => '127.0.0.1', defaultDataRoots: () => ({ next: f.base, legacy: f.base }), lstatOrNull: () => null,
       isDirectServeInvocation: () => false, ServerOwnership: { acquire: async () => f.owner }, WorkDataRootHooks: f.factory, WorkDataMaintenanceHooks: {}, WorkDataMaintenanceRuntimeHooks: {}, MigrationHooks: {}, // as it will be without the old encryption
       workDataInfrastructureFailureSet: false, LocalSecretCrypto: { helperMayStillRun: vault }, MediaImageHooks: picture ? { helperMayStillRun: picture } : {},
       journalResumeRetirements: async () => {}, startServerInner: async () => { events.push('inner'); throw failure; },
@@ -227,6 +231,7 @@ test('one-shot config-reading CLI commands acquire/select first and keep ownersh
   for (const command of ['install', 'doctor', 'mcp-config', 'mcp']) {
     const events = [], text = source('14-main.js');
     const context = { parseArgs: () => ({ _: [command] }), process: { argv: ['node', 'server.js', command] }, dataRoot: () => '/synthetic-base',
+      confirmDataRoot: () => events.push('confirm'), DataStop: { look: async () => { events.push('look'); return null; }, damaged: () => null },
       ServerOwnership: { acquire: async () => { events.push('owner'); return { release: async () => events.push('release') }; } },
       WorkDataRootHooks: { bind: async () => events.push('bind'), ready: () => true }, WorkDataMaintenanceRuntimeHooks: {}, configMutateChain: Promise.resolve(), configWriteChain: Promise.resolve(), flushWorkbenchLogs: async () => events.push('flush'),
       installIntegration: async () => events.push('install'), doctor: async () => events.push('doctor'), generateMcpConfig: async () => { events.push('mcp-config'); return ''; }, startMcp: async () => events.push('relay'), console: { log() {} } };
@@ -234,7 +239,7 @@ test('one-shot config-reading CLI commands acquire/select first and keep ownersh
     // the production module (13ar) defines the entry used by that guard.
     context.WorkDataVerifierEntry = vm.runInNewContext(source('13ar-work-data-verifier-entry.js') + '\nWorkDataVerifierEntry;', context);
     const main = vm.runInNewContext(sliceBlock(text, 'let workDataCliHelperHeld', '// These commands read config through') + '\n' + functionBlock(text, 'withSelectedWorkDataRoot') + '\n' + functionBlock(text, 'main') + '\nmain;', context);
-    await main(); assert.deepEqual(events, command === 'mcp' ? ['relay'] : ['owner', 'bind', command, 'flush', 'release']);
+    await main(); assert.deepEqual(events, command === 'mcp' ? ['relay'] : ['owner', 'confirm', 'look', 'bind', command, 'flush', 'release']);
   }
 });
 
@@ -296,10 +301,10 @@ test('independent challenge: no-manifest unselected candidate private hardlink i
   const g = guards(f); assert.equal(g.isSensitiveDataPath(file), true); assert.equal(await g.isSensitiveHardlinkAlias(alias), true);
 });
 
-test('reserved control without a manifest protects aliases while preserving legacy config mirror and strict audit validation', async () => {
+test('reserved control without a manifest protects aliases, turns a switch that was left on off, and keeps the strict audit validation', async () => {
   const f = await fixture(); await fsp.unlink(f.pointer); await f.factory.bind(f.owner);
   assert.equal(f.factory.hasReserved(), true); assert.equal(f.factory.hardlinkGuarded(), true); assert.equal(f.factory.guarded(), false);
-  assert.equal(f.factory.mode(true), true); assert.equal(f.factory.mode(false), false);
+  assert.equal(f.factory.mode(true), false); assert.equal(f.factory.mode(false), false);
   const persist = vm.runInNewContext(functionBlock(source('01-config.js'), 'persistableConfig') + '\npersistableConfig;', {
     WorkDataRootHooks: f.factory, CONFIG_BOOKKEEPING_KEYS: [], CONFIG_SCHEMA: 1, VERSION: '3.0.1', configComparableValue: (config, key) => config[key],
   });
@@ -348,7 +353,7 @@ test('late reserved paths require an explicit owner-checked refresh and never re
   await assert.rejects(m.factory.refreshReserved({ roots: [parent] }), { code: 'work_data_root.ownership_required' });
   assert.equal(m.factory.hardlinkGuarded(), false);
   await m.factory.refreshReserved(owner);
-  assert.equal(m.factory.hardlinkGuarded(), true); assert.equal(m.factory.guarded(), false); assert.equal(m.factory.mode(true), true); assert.equal(m.factory.mode(false), false);
+  assert.equal(m.factory.hardlinkGuarded(), true); assert.equal(m.factory.guarded(), false); assert.equal(m.factory.mode(true), false); assert.equal(m.factory.mode(false), false);
   assert.equal(m.factory.selected(), selected); assert.equal(JSON.stringify(m.paths), before);
   const g = guards({ ...m, base, real: base });
   assert.equal(await g.isSensitiveHardlinkAlias(path.join(parent, 'pending-alias')), true);

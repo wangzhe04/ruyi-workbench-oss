@@ -20,7 +20,38 @@ back from the disk and compared. Nothing old is deleted except by the user, from
   `config.json` without a manifest; `work-data-key-v1.json`; a sealed marker (`workData` 2/3, row `w` 2/3) in a file.
   The first two mean "written encrypted now"; the last two alone mean "was encrypted, look for leftovers". With a plain
   manifest the two lists `uploads/_catalog-*-v1.json` are no marker: 3.1 left them behind, emptied.
-  3.3 must check all four before it reads or creates anything, and then only offer the converter (`DataSigns`, 3.2).
+  From 3.3 on the start looks for these signs itself (next section).
+
+## A start on encrypted data (3.3)
+
+`DataSigns.look` (`01v-data-signs.js`) looks at the start root as soon as its lock is held, before anything is made or read
+into memory; only an unfinished move is finished before it. It only reads.
+
+| Found | The start |
+|---|---|
+| a list (`active-v1.json`) with mode `plain` | goes on, whatever other signs there are: they are leftovers |
+| a list with mode `encrypted` | stops: encrypted |
+| a list that cannot be followed (damaged, folder gone, a link) | stops: damaged. It never falls back to the older data around it |
+| no list, the old switch is `true` in the text of `config.json` (else `.prev`), and a key file | stops: encrypted |
+| no list, a sealed record in the first or last 4 KB of 16 files in each of 8 places; in any byte of any file if there is a key file or the switch | stops: encrypted |
+| only the key file, or only the switch, and no sealed record | goes on. A switch alone was left behind by a restore of 3.2; there is nothing to convert |
+| the list or the key file cannot be read for 12 seconds, or the settings beside a key file | stops: a page that names the file; nobody can tell yet what the folder is |
+| no list and no key file, and the settings cannot be read | goes on if there is no sealed record: `readConfig` has its own way to start without settings. Whoever never had the encryption is never stopped by a virus scanner |
+
+A start that stops lets go of the lock and shows one page (`DataStop`, `13bs-data-stop-page.js`), in the window or, with
+`--open`, in the browser: the folder, the converter, what to enter there. `install`, `doctor` and `mcp-config` print the same
+words and end with 1. Nothing is written: no `runtime.json`, no log, no start error, no folder (`leaveDataRootAlone` makes
+`ensureDirs` throw and `logEvent` return). The lock is free because the converter takes it. Without the desktop window the
+process ends ten minutes after the page was last asked for. The check at the opening (`WorkDataRootHooks.bind`) is stricter than the look;
+its refusal of a list leads to the same page. A restore leaves out the old switch, because the list that made it harmless is not
+part of a backup.
+
+A whole copy `.ruyi-work-data-rehearsal-<48 hex>` next to the data was made by 3.1 to try the encryption and stays behind when its
+process was killed. It holds the data and the keys in plain form. It is shown under "old copies" and can be removed there. The
+start looks for it next to the data, the usual place and every folder in the list of old copies, for 3 seconds at most.
+
+The settings page asks the same `look` before it offers to switch to a folder (`13bo` `holdsPlainData`): a folder on which the
+next start would stop is not offered.
 
 ## Backup file
 

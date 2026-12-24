@@ -10,7 +10,8 @@
 //   D 「再等等 / 强制关闭」那句话在 100% 到 300% 的缩放下都放得下;
 //   C 服务自己先没了(崩溃 / 被结束):关得掉;
 //   K 关到一半服务没了:照样关得掉;
-//   F 用户选「强制关闭」:服务结束、关得掉。
+//   F 用户选「强制关闭」:服务结束、关得掉;
+//   S 数据是 3.1 加密过的:3.3 不打开它,窗口里是一页说明,关得掉,数据一个字节不变。
 // 另外两条是反面:
 //   E Windows 问能不能关机、随后又取消了:如意照常可用;真的关机才收尾;
 //   H 启动时正在收尾上一次没做完的数据维护:算「正在维护」,窗口不提供强制关闭。
@@ -56,7 +57,7 @@ var t=new Timer{Interval=120000};t.Tick+=delegate{f.Close();};t.Start();Applicat
   return { probe, window };
 }
 
-function openScene(root, name, exe, mode, base = WB, leftovers = null) {
+function openScene(root, name, exe, mode, base = WB, leftovers = null, prepare = null) {
   const dir = path.join(root, name), data = path.join(dir, 'data'), temp = path.join(dir, 'temp');
   fs.mkdirSync(data, { recursive: true }); fs.mkdirSync(temp);
   const { env } = fixtureChildEnv({ perTest: true });
@@ -88,6 +89,7 @@ fs.writeFileSync(${JSON.stringify(files.cli)},String(process.pid));process.stdin
     importAgentInstructions: false, includeWorkbenchMcp: false, enableMcpDropIn: false, desktopMcp: { enabled: false, autodetect: false },
     externalMcpServers: [], providers: [], defaultWorkspace: dir,
   }));
+  if (prepare) prepare(data);
   const child = cp.spawn(exe.probe, mode ? [base, mode] : [base], { env, cwd: base, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
   const scene = { dir, data, files, child, events: [], exit: null };
   let pending = '';
@@ -139,6 +141,9 @@ async function main() {
     for (const name of ['crash', 'late']) scenes[name] = openScene(root, name, exe);
     scenes.force = openScene(root, 'force', exe, undefined, WB, { browser: '', profile: '' });
     scenes.session = openScene(root, 'session', exe, 'session-end');
+    // 3.1 加密过的数据:3.3 不打开它,窗口里是一页说明。
+    const files = data => fs.readdirSync(data, { recursive: true }).sort().map(name => { const stat = fs.statSync(path.join(data, name), { bigint: true }); return [name, stat.size, stat.mtimeNs, stat.ctimeNs, stat.isFile() ? fs.readFileSync(path.join(data, name)).toString('base64') : ''].join('|'); }); let sealed = [];
+    scenes.stopped = openScene(root, 'stopped', exe, undefined, WB, null, data => { fs.rmSync(path.join(data, 'config.json')); require('./lib/sealed-data-maker').sealedFolder(data); sealed = files(data); });
     // 替身服务:只打标记、什么也不接,停在「正在恢复」。
     const healer = path.join(root, 'healer');
     fs.mkdirSync(path.join(healer, 'app'), { recursive: true });
@@ -192,6 +197,13 @@ async function main() {
         ok(asked.allowed && asked.running && asked.open, `E1 关机被别的程序取消:如意不拦,服务和窗口都还在(实得 ${JSON.stringify(asked)})`);
         const ms = await finish(scene, 'close', 20000), ended = scene.phase('session-ended');
         ok(ended && !ended.running && !ended.open && scene.exit?.code === 0, `E2 真的关机:服务收尾、窗口关掉(${ms} ms，实得 ${JSON.stringify(ended)} exit ${JSON.stringify(scene.exit)})`);
+      })(),
+      (async () => {
+        const scene = scenes.stopped, page = await fetch(scene.phase('ready').url).then(answer => answer.text());
+        ok(/要先转成普通数据/.test(page) && page.includes('Convert-Encrypted-Data.cmd'), 'S1 数据是 3.1 加密过的:窗口照常得到地址,打开的是说明页');
+        const ms = await finish(scene, 'close', 40000);
+        ok(scene.exit?.code === 0 && Boolean(scene.phase('normal-closed')) && !scene.phase('uncertain') && !scene.phase('retained'), `S2 说明页开着时窗口正常关得掉(${ms} ms)`);
+        const left = files(scene.data).filter(row => !sealed.includes(row)); ok(!left.length && files(scene.data).length === sealed.length, 'S3 从打开到关掉,数据文件夹里一个字节、一个时间都没有变:' + left.map(row => row.split('|')[0]));
       })(),
       (async () => {
         const scene = scenes.healing;

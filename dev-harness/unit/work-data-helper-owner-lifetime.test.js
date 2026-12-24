@@ -43,7 +43,7 @@ for(const kind of ['getter','throw','nonfalse'])test('runtime '+kind+' uncertain
 function cli(globals={}){
  const state={exits:[],holds:[],unrefs:0,releases:0,logs:[],flushes:0},owner={release:async()=>state.releases++},process={exitCode:0,exit:code=>state.exits.push(code)},module={};
  const context={process,module,require:{main:module},console:{error:value=>state.logs.push(String(value))},
-  ServerOwnership:{acquire:async()=>owner,canonicalRoot:async value=>value},dataRoot:()=>'/synthetic/base',WorkDataRootHooks:{bind:async()=>{},ready:()=>true},WorkDataMaintenanceRuntimeHooks:{},
+  ServerOwnership:{acquire:async()=>owner,canonicalRoot:async value=>value},dataRoot:()=>'/synthetic/base',confirmDataRoot(){},DataStop:{look:async()=>null,damaged:()=>null},WorkDataRootHooks:{bind:async()=>{},ready:()=>true},WorkDataMaintenanceRuntimeHooks:{},
   configMutateChain:Promise.resolve(),configWriteChain:Promise.resolve(),flushWorkbenchLogs:async()=>state.flushes++,PrivacyCore:{configHooks:{startupGuidance:()=>null}},
   setInterval(fn,ms){const timer={fn,ms,unref(){state.unrefs++;}};state.holds.push(timer);return timer;},...globals};
  const helpers=[constBlock(mainSource,'workDataCliHelperHeld'),constBlock(mainSource,'workDataCliHelperHoldTimer'),...['workDataCliHelperUnknown','holdWorkDataCliOwner','withSelectedWorkDataRoot'].map(name=>functionBlock(mainSource,name))];

@@ -192,12 +192,14 @@ function createFixture({ manualClose = false, withoutRecoveryBudget = false } = 
     async open(factory) { const ownership = await fixture.lease(); return { ownership, session: await factory.openWarm({ base: paths.base, uploadRoot: paths.upload, ownership }) }; },
     async finishWarm({ ownership, session }) { await session.close(); await ownership.release(); },
     captureContext(session, ownership) { return { base: session.base, ownership, server: { listening: true, address: () => ({ address: '127.0.0.1', port: 34567 }) }, listener: { host: '127.0.0.1', port: 34567 } }; },
-    async startRouter({ pending = false, inspect = () => {}, innerFailure = false } = {}) {
-      const workHooks = { anyHelperMayStillRun: () => hooks.helperMayStillRun() };   // 13ag asks every owner; here only this one can have helpers
+    // The real startServer. The look at the data (DataStop, 13bs) has its own tests; `notOpened` lets it say that this data is not opened.
+    async startRouter({ notOpened = false, inspect = () => {}, innerFailure = false } = {}) {
+      const workHooks = { anyHelperMayStillRun: () => bootstrap.helperMayStillRun() };
       const hooks = { acquireServe: async options => { const owner = await bootstrap.acquireServe(options); state.bootOwner = owner; return owner; },
-        configureServe: options => bootstrap.configureServe(options), abortUnconfiguredServe: options => bootstrap.abortUnconfigured(options), helperMayStillRun: bootstrap.helperMayStillRun,
-        inspectBoot: async () => { events.push('inspect'); await inspect(); if (pending) throw Object.assign(Error('modeled pending intent'), { code: 'work_data_setup.intent_pending' }); } };
-      Object.assign(context, { WorkDataMaintenanceRuntimeHooks: hooks, WorkDataMaintenanceHooks: workHooks,
+        configureServe: options => bootstrap.configureServe(options), abortUnconfiguredServe: options => bootstrap.abortUnconfigured(options), helperMayStillRun: bootstrap.helperMayStillRun };
+      Object.assign(context, { DataBackupHooks: {}, DataStopHooks: { look: async () => { events.push('look'); await inspect(); return notOpened ? { stop: 'encrypted' } : null; }, damaged: () => null,
+          serve: async found => { events.push('page ' + found.stop); return { stopped: true }; } },
+        WorkDataMaintenanceRuntimeHooks: hooks, WorkDataMaintenanceHooks: workHooks,
         resolveBindHost: () => '127.0.0.1', dataRoot: () => paths.base,
         dataRootSource: () => state.dataRootSource,
         defaultDataRoots: () => ({ legacy: path.join(root, 'legacy'), next: paths.base }), lstatOrNull: () => null, isDirectServeInvocation: () => false,

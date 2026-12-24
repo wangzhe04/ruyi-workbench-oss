@@ -201,6 +201,7 @@ test('startup diagnostic retains its schema, size limit and original error while
       PrivacyCore: { configHooks: { startupGuidance: f.CredentialRecovery.startupGuidance } },
       paths: { data: 'synthetic-data' }, dataRoot: () => 'synthetic-data', dataRootSource: () => 'default',
       WorkDataMaintenanceHooks: { anyHelperMayStillRun: () => false }, WorkDataMaintenanceRuntimeHooks: {}, // This case isolates the existing post-admission startup diagnostic.
+      DataStopHooks: { look: async () => null, damaged: () => null }, DataBackupHooks: {}, // ordinary data
       WorkDataRootHooks: { bind: async () => ({ present: false }), ready: () => true },
       journalResumeRetirements: async () => {}, // Already-admitted journal owner is outside this diagnostic case.
       path, resolveBindHost: () => '127.0.0.1', defaultDataRoots: () => ({ legacy: 'synthetic-old', next: 'synthetic-new' }),

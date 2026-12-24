@@ -23,20 +23,30 @@ test('ordinary serve retains bootstrap order and publishes maintenance capabilit
   startServer:async()=>{events.push('listen');return 'served';},readConfig:async()=>{events.push('read');return {};},startStewardInbox:async()=>{events.push('inbox');entered();await barrier;},WorkDataMaintenanceRuntimeHooks:{activateServe:()=>events.push('activate')}
  });const pending=fn({});await enteredPromise;assert.deepEqual(events,['listen','read','inbox']);release();assert.equal(await pending,'served');assert.deepEqual(events,['listen','read','inbox','activate']);
 });
-test('pending intent blocks direct admin CLI before binding and never flushes an already-bound old scope',async()=>{
- const calls=[],owner={release:async()=>calls.push('release')},error=Object.assign(Error('pending'),{code:'work_data_setup.intent_pending'});
- const fn=vm.runInNewContext(sliceBlock(main,'let workDataCliHelperHeld','// These commands read config through')+'\n'+functionBlock(main,'withSelectedWorkDataRoot')+'\nwithSelectedWorkDataRoot;',{
-  dataRoot:()=>'/root',ServerOwnership:{acquire:async()=>{calls.push('acquire');return owner;},canonicalRoot:async root=>root},
-  WorkDataMaintenanceRuntimeHooks:{inspectBoot:async()=>{calls.push('inspect');throw error;}},WorkDataRootHooks:{ready:()=>true,bind:async()=>calls.push('bind')},
+test('data that is not opened: a command takes the folder, looks, lets go and ends with the words of the page; nothing is bound or flushed',async()=>{
+ const calls=[],owner={release:async()=>calls.push('release')},stop={stop:'encrypted'},refused=Object.assign(Error('words of the page'),{code:'data_signs.encrypted'}),error=code=>Object.assign(Error(code),{code});
+ const start=(DataStop,bind=async()=>calls.push('bind'))=>vm.runInNewContext(sliceBlock(main,'let workDataCliHelperHeld','// These commands read config through')+'\n'+functionBlock(main,'withSelectedWorkDataRoot')+'\nwithSelectedWorkDataRoot;',{
+  dataRoot:()=>'/root',confirmDataRoot:()=>calls.push('confirm'),ServerOwnership:{acquire:async()=>{calls.push('acquire');return owner;}},DataStop,WorkDataRootHooks:{ready:()=>true,bind},
   configMutateChain:{catch:()=>{calls.push('config-flush');}},configWriteChain:{catch:()=>{calls.push('write-flush');}},flushWorkbenchLogs:async()=>calls.push('logs-flush')
- });await assert.rejects(()=>fn(()=>calls.push('work')),value=>value===error);assert.deepEqual(calls,['acquire','inspect','release']);
+ })(()=>calls.push('work'));
+ await assert.rejects(()=>start({look:async()=>{calls.push('look');return stop;},refusal:found=>{assert.equal(found,stop);return refused;}}),value=>value===refused);assert.deepEqual(calls,['acquire','confirm','look','release']);
+ // The stricter check at the opening finds a list that the look let through.
+ calls.length=0;await assert.rejects(()=>start({look:async()=>null,damaged:cause=>cause.code==='work_data_manifest.invalid'?stop:null,refusal:()=>refused},async()=>{throw error('work_data_manifest.invalid');}),value=>value===refused);assert.deepEqual(calls,['acquire','confirm','release']);
+ calls.length=0;await assert.rejects(()=>start({look:async()=>null,damaged:()=>null},async()=>{throw error('EIO');}),{code:'EIO'});assert.deepEqual(calls,['acquire','confirm','release'],'another trouble keeps its own words');
 });
-test('pending boot never enters old startup-error writer even when an earlier root hook is already ready',async()=>{
- const calls=[],error=Object.assign(Error('pending'),{code:'work_data_setup.intent_pending'}),fn=vm.runInNewContext(functionBlock(router,'startServer')+'\nstartServer;',{
-  resolveBindHost:()=> '127.0.0.1',dataRoot:()=>'/root',dataRootSource:()=>'default',defaultDataRoots:()=>({legacy:'/legacy',next:'/next'}),lstatOrNull:()=>null,isDirectServeInvocation:()=>false,process:{env:{}},
-  ServerOwnership:{acquire:async()=>({release:async()=>calls.push('release')}),canonicalRoot:async value=>value},WorkDataMaintenanceHooks:{anyHelperMayStillRun:()=>false},WorkDataMaintenanceRuntimeHooks:{inspectBoot:async()=>{calls.push('inspect');throw error;}},WorkDataRootHooks:{ready:()=>true,bind:async()=>calls.push('bind')},
-  START_ERROR_KINDS:[],PrivacyCore:{configHooks:{}},writeStartError:async()=>calls.push('startup-write'),confirmDataRoot() {}, finishBootCliPathProbes:()=>calls.push('memory-finish')
- });await assert.rejects(()=>fn({}),value=>value===error);assert.deepEqual(calls,['inspect','release']);
+test('data that is not opened: the server lets go of the folder before it shows the page, and never writes a start error',async()=>{
+ const run=async(stopHooks,bind=async()=>calls.push('bind'))=>{calls=[];return vm.runInNewContext(functionBlock(router,'startServer')+'\nstartServer;',{
+  resolveBindHost:()=>'127.0.0.1',dataRoot:()=>'/root',dataRootSource:()=>'default',defaultDataRoots:()=>({legacy:'/legacy',next:'/next'}),lstatOrNull:()=>null,isDirectServeInvocation:()=>false,process:{env:{}},DATA_ROOT_MIGRATION:null,
+  ServerOwnership:{acquire:async()=>({release:async()=>calls.push('release')}),canonicalRoot:async value=>value},WorkDataMaintenanceHooks:{anyHelperMayStillRun:()=>false},WorkDataMaintenanceRuntimeHooks:{},WorkDataRootHooks:{ready:()=>false,bind},DataBackupHooks:{tidyAtStart:async()=>calls.push('tidy')},
+  START_ERROR_KINDS:[],PrivacyCore:{configHooks:{}},writeStartError:async()=>calls.push('startup-write'),confirmDataRoot:()=>calls.push('confirm'),finishBootCliPathProbes:()=>{},DataStopHooks:{serve:async found=>{calls.push('page '+found.stop);return {stopped:true};},...stopHooks}
+ })({});};let calls;
+ assert.equal((await run({look:async()=>({stop:'encrypted'})})).stopped,true);assert.deepEqual(calls,['confirm','release','page encrypted']);
+ const refused=async()=>{throw Object.assign(Error('list'),{code:'work_data_manifest.invalid'});};
+ assert.equal((await run({look:async()=>null,damaged:()=>({stop:'damaged'})},refused)).stopped,true);assert.deepEqual(calls,['confirm','release','page damaged'],'the lists of old copies are not written for data that is not opened');
+ await assert.rejects(run({look:async()=>{throw Object.assign(Error('held'),{code:'data_signs.busy'});}}),{code:'data_signs.busy'});assert.deepEqual(calls,['confirm','release']);
+ await assert.rejects(run({look:async()=>null,damaged:()=>null},async()=>{throw Error('other');}),/other/);assert.deepEqual(calls,['confirm'],'the folder stays held until the process ends, and nothing is written into a folder that was not opened');
+ // Data that is opened: only then the lists of old copies are put in order.
+ await assert.rejects(run({look:async()=>null},async()=>{calls.push('bind');return {present:false};}));assert.deepEqual(calls.slice(0,3),['confirm','bind','tidy']);
 });
 test('internal strictSamePort uses actual single bind failure while user-like flag keeps normal fallback contract',async t=>{
  const occupied=http.createServer();await new Promise(resolve=>occupied.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>occupied.close(resolve)));const port=occupied.address().port,internal={};
@@ -66,11 +76,11 @@ test('runtime glue does not add or modify the production module.exports surface'
  const declaration=bracedBlock(main,'module.exports = {');assert.ok(declaration.length>100);assert.equal(require('node:crypto').createHash('sha256').update(declaration).digest('hex'),'da34004fc1f4bbd3d06843e3fc28e65f93ab3f3ceef7d8ba28393d92d7240f4b');
 });
 
-const sourceDoctorContext=(args=['doctor','--recover-work-data-source'],recover=async()=>({schema:1,kind:'owned-source-recovery',sourceReadable:true,maintenanceOutcome:'unknown'}))=>{
+const sourceDoctorContext=(args=['work-data-maintenance'],recover)=>{
  const calls=[],lines=[],processStub={argv:['node','server.js',...args],exit:()=>{throw Error('unexpected process exit');}};
  const context={process:processStub,Object,console:{log:line=>lines.push(line)},
   WorkDataVerifierEntry:{COMMAND:'work-data-verify'},WorkDataMaintenanceRuntimeHooks:{},
-  WorkDataRuntimeHost:{create:()=>{calls.push('create');return{recoverSource:async value=>{calls.push(['recover',value]);return recover();}};}},
+  WorkDataRuntimeHost:{create:()=>{throw Error('no recovery any more');},startColdMaintenance:async()=>{calls.push('cold');return recover();}},
   dataRoot:()=>{calls.push('selected-root');return 'C:\\selected-source';},
   withSelectedWorkDataRoot:()=>{throw Error('ordinary CLI boot forbidden');},
   doctor:()=>{throw Error('ordinary doctor forbidden');},ensureDirs:()=>{throw Error('directory creation forbidden');},
@@ -79,33 +89,13 @@ const sourceDoctorContext=(args=['doctor','--recover-work-data-source'],recover=
  const fn=vm.runInNewContext(parse+'\n'+functionBlock(main,'main')+'\nmain;',context);
  return {calls,lines,context,fn};
 };
-test('exact source doctor argv calls only the cold recovery seam and outputs one bounded DTO',async()=>{
- const f=sourceDoctorContext(),dto=await f.fn();
- assert.deepEqual(JSON.parse(JSON.stringify(f.calls)),['create','selected-root',['recover',{base:'C:\\selected-source'}]]);
- assert.equal(f.lines.length,1);assert.deepEqual(JSON.parse(f.lines[0]),JSON.parse(JSON.stringify(dto)));
- assert.equal(dto.sourceReadable,true);assert.equal(dto.maintenanceOutcome,'unknown');
-});
-test('C11 doctor intent recovery is exact raw argv and never enters ordinary boot or source recovery',async()=>{
- for(const args of [['doctor','--recover-work-data-intent'],['--recover-work-data-intent','doctor'],['doctor','--recover-work-data-intent=true'],['doctor','--recover-work-data-intent','true'],['doctor','--recover-work-data-intent','--recover-work-data-source'],['doctor','--recover-work-data-intent','extra']]){
-  const f=sourceDoctorContext(args);f.context.WorkDataRuntimeHost.create=()=>({recoverCompletedIntent:async value=>{f.calls.push(JSON.parse(JSON.stringify(value)));return{schema:1,kind:'completed-intent-recovery',completionEvidence:'existing-durable-result'};}});
-  if(args.length===2&&args[0]==='doctor'&&args[1]==='--recover-work-data-intent'){
-   const result=await f.fn();assert.equal(result.completionEvidence,'existing-durable-result');assert.deepEqual(f.calls,['selected-root',{base:'C:\\selected-source'}]);assert.equal(f.lines.length,1);
-  }else{await assert.rejects(f.fn(),{code:'work_data_setup.private_command_invalid'});assert.deepEqual(f.calls,[]);assert.deepEqual(f.lines,[]);}
+test('the recovery commands that texts of 3.1 and 3.2 name are gone: they say so, name the converter, touch nothing and end with 1',async()=>{
+ for(const args of [['doctor','--recover-work-data-source'],['doctor','--recover-work-data-intent'],['doctor','--recover-work-data-intent=true'],['--recover-work-data-source','doctor','--human'],['doctor','--settle-work-data-transition'],['doctor','--retire-work-data-transition'],['doctor','--retire-work-data-transition=true']]){
+  const f=sourceDoctorContext(args),said=[];f.context.console.error=line=>said.push(line);f.context.GONE_COMMAND=vm.runInNewContext(constBlock(main,'GONE_COMMAND')+'\nGONE_COMMAND;');
+  await f.fn();assert.deepEqual(f.calls,[],args.join(' '));assert.deepEqual(f.lines,[]);assert.equal(f.context.process.exitCode,1);assert.equal(said.length,1);for(const part of [/没有改动任何文件/,/no file was changed/,/Convert-Encrypted-Data\.cmd/])assert.match(said[0],part);
  }
 });
-test('source doctor refuses extra raw flags, positional arguments, aliases and flag values before creating a host',async()=>{
- for(const args of [
-  ['doctor','--recover-work-data-source','extra'],['doctor','extra','--recover-work-data-source'],
-  ['doctor','--recover-work-data-source','--human'],['doctor','--recover-work-data-source','--clear-boot-root'],
-  ['doctor','--recover-work-data-source','--recover-work-data-source'],['--recover-work-data-source','doctor'],
-  ['doctor','--recover-work-data-source','true'],['doctor','--recover-work-data-source=false'],
-  ['doctor','--recover-work-data-source=true']
- ]){
-  const f=sourceDoctorContext(args);await assert.rejects(f.fn(),{code:'work_data_setup.private_command_invalid'});
-  assert.deepEqual(f.calls,[],JSON.stringify(args));assert.deepEqual(f.lines,[]);
- }
-});
-test('source doctor retained failures enter the actual main catch and keep a referenced CLI lifetime',async()=>{
+test('retained failures of a private command enter the actual main catch and keep a referenced CLI lifetime',async()=>{
  const error=Object.assign(Error('work_data_host.source_uncertain'),{code:'work_data_host.source_uncertain',helperMayStillRun:true,ownershipRetained:true});
  const f=sourceDoctorContext(undefined,async()=>{throw error;}),holds=[],errors=[],module={};
  f.context.module=module;f.context.require={main:module};f.context.console.error=line=>errors.push(line);

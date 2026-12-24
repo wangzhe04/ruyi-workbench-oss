@@ -123,6 +123,8 @@ function getJson(pathname, token, timeoutMs) {
     const bootStart = boot.indexOf('let config = await readConfig();');
     const keyCheck = boot.indexOf('await assertWorkDataKeyUsableAtBoot()');
     const recoveryScan = boot.indexOf('await markInterruptedAgentRuns()');
+    const start = functionBlock(src, 'startServer'), looked = start.indexOf('await DataStopHooks.look()');
+    ok(looked > start.indexOf('confirmDataRoot()') && ['migrateLegacyDataRoot()', 'WorkDataRootHooks.bind(', 'tidyAtStart', 'startServerInner(', 'writeStartError('].every(step => start.indexOf(step) > looked), '打不开的数据先认出来:锁住文件夹之后、改名、整理、读配置和写启动错误之前');
     ok(keyCheck >= 0 && keyCheck < bootStart && bootStart < recoveryScan,
       '配置和凭据检查在密钥检查之后、会话历史扫描之前完成');
     const listenAt = boot.indexOf('const port = await listenForWorkbenchServe(server, requestedPort, host, config, opts);');

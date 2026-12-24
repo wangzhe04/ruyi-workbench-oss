@@ -91,6 +91,10 @@
       "note": "M3-3: bounded portable full snapshot password codec; filesystem consistency, reference discovery and destination publication are owned by the lifecycle"
     },
     {
+      "file": "01v-data-signs.js",
+      "note": "3.3: a look at the data folder before anything opens it; signs of the withdrawn encryption; reads only"
+    },
+    {
       "file": "01v-work-data-manifest.js",
       "note": "M3-3: exact previous-byte authority manifest and isolated shadow directory IO; platform publication and complete migration remain lifecycle responsibilities"
     },
@@ -772,6 +776,10 @@
     {
       "file": "13bp-data-backup-host.js",
       "note": "3.2 backup: one job at a time, /api/data-backup/*, the converter child process, hooks for closing and starting"
+    },
+    {
+      "file": "13bs-data-stop-page.js",
+      "note": "3.3: the start that opens no data: one page (and the same words for the commands) that names the converter or the damaged list; writes nothing"
     },
     {
       "file": "13ax-desktop-lifetime.js",

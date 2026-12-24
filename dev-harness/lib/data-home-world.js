@@ -23,7 +23,7 @@ function world(t, { setup = 'restored', explicit = false, desktop = false, legac
   if (setup === 'restored') {
     w.start = path.join(user, 'restored'); put(path.join(usual, 'config.json'), OLD, past - HOUR); put(path.join(usual, 'hyperlink', 'old.json'), '{}', past - HOUR); if (oldWorks) put(path.join(usual + '-components', 'old.wav'), 'old', past - HOUR);
     put(path.join(w.start, 'config.json'), CURRENT, past); put(path.join(w.start, 'sessions', 'chat.json'), 'chat', past); put(w.record, JSON.stringify({ base: w.start, baseIdentity: idOf(w.start) }));
-  } else { w.start = usual; put(path.join(usual, '.work-data', 'active-v1.json'), JSON.stringify({ id: GENERATION, mode: 'plain' }), past); put(path.join(activeOf(usual), 'config.json'), CURRENT, past); put(path.join(activeOf(usual), 'sessions', 'chat.json'), 'chat', past); }
+  } else { w.start = usual; put(path.join(usual, '.work-data', 'active-v1.json'), JSON.stringify({ schema: 1, generation: 1, id: GENERATION, mode: 'plain', activeRoot: 'generations/' + GENERATION }), past); put(path.join(activeOf(usual), 'config.json'), CURRENT, past); put(path.join(activeOf(usual), 'sessions', 'chat.json'), 'chat', past); }
   if (works) put(path.join(w.start + '-components', 'song.wav'), 'song', past);
   // Which folder a start uses: like 00-boot.
   w.resolve = () => { if (explicit) return usual; const row = JSON.parse(read(w.record) || 'null'); if (row && fs.existsSync(row.base) && idOf(row.base).ino === row.baseIdentity.ino) return row.base; return usual; };
@@ -37,7 +37,7 @@ function world(t, { setup = 'restored', explicit = false, desktop = false, legac
       settle: async (c, work) => { me.open = false; c.signal.addEventListener('abort', () => { me.open = true; }); try { return await work(lease); } catch (error) { me.open = true; throw error; } }, own: async dirs => take(dirs), place: async target => target,
       async converter(request) { assert.equal(request.lockHeld, true); me.requests = [...(me.requests || []), request]; copy(activeOf(me.root), request.to); let done = false; for (const root of [request.worksFrom, ...request.extra.map(root => root + '-components')]) if (fs.existsSync(root)) { copy(root, request.works); done = true; } for (const root of request.extra) if (fs.existsSync(path.join(root, 'hyperlink'))) copy(path.join(root, 'hyperlink'), path.join(request.to, 'hyperlink')); await me.duringCopy?.(request); return { worksTarget: done ? request.works : null, complete: me.complete }; } });
     // Like the start of the server: finish what is open, take the lock of the data folder, look once more (00-boot confirmDataRoot).
-    me.start = async () => { const result = await me.api.finishAtStart(); if (!take([me.root])) throw Object.assign(Error('in use'), { code: 'DATA_ROOT_IN_USE' }); if (me.root === from && !explicit && from !== usual && w.resolve() !== from) { me.end(); throw Object.assign(Error('moved'), { code: 'data_backup.place_changed' }); } return result; };
+    me.start = async () => { const result = await me.api.finishAtStart(); if (!take([me.root])) throw Object.assign(Error('in use'), { code: 'DATA_ROOT_IN_USE' }); if (me.root === from && !explicit && from !== usual && w.resolve() !== from) { me.end(); throw Object.assign(Error('moved'), { code: 'data_backup.place_changed' }); } await me.api.tidyAtStart(); return result; };
     return me;
   };
   w.serve = async () => { const me = w.boot(); me.result = await me.start(); return me; };

@@ -236,13 +236,13 @@ test('present but malformed or refused captured-result DI never falls back to an
   }
 });
 
-test('bootstrap pins genuine source and only the custody name before boot inspection, then binds and configures before inner startup', async () => {
+test('bootstrap pins genuine source and only the custody name before the look at the data, then binds and configures before inner startup', async () => {
   const f = createFixture(); await f.startRouter({ inspect: async () => {
     assert.ok(f.servers.every(server => server.listening && server.closeCalls === 0));
     const status = f.bootstrap.inspect(f.state.bootOwner); assert.equal(status.phase, 'acquired'); assert.equal(status.installed, false);
     assert.equal(status.uploadOwnerHeld, true); assert.equal(f.memory.exists(status.uploadRoot), false);
   } });
-  assert.ok(f.events.indexOf('inspect') < f.events.indexOf('root-bind'));
+  assert.ok(f.events.indexOf('look') >= 0 && f.events.indexOf('look') < f.events.indexOf('root-bind'));
   assert.ok(f.events.indexOf('root-bind') < f.events.indexOf('journal-resume'));
   // 155 BS-03: without an upload no custody folder, marker or flush exists.
   assert.equal(f.events.includes('flush'), false); assert.equal(f.memory.exists(f.bootstrap.inspect(f.state.bootOwner).uploadRoot), false);
@@ -250,8 +250,9 @@ test('bootstrap pins genuine source and only the custody name before boot inspec
   assert.equal(typeof f.workerHooks.putUpload, 'function'); assert.equal(f.workerHooks.start, undefined);
 });
 
-test('pending boot refusal consumes the early pin and closes owner before any bind or custody write', async () => {
-  const f = createFixture(); await assert.rejects(() => f.startRouter({ pending: true }), { code: 'work_data_setup.intent_pending' });
+test('data that is not opened consumes the early pin and closes owner before its page, and nothing is bound or written', async () => {
+  const f = createFixture(); assert.deepEqual(await f.startRouter({ notOpened: true }), { stopped: true });
+  assert.ok(f.events.includes('close') && f.events.lastIndexOf('close') < f.events.indexOf('page encrypted'), 'the converter can take the folder while the page is shown');
   assert.equal(f.events.includes('root-bind'), false); assert.equal(f.events.includes('flush'), false);
   assert.equal(f.events.includes('journal-resume'), false); assert.equal(f.events.includes('error-writer'), false);
   assert.ok(f.servers.every(server => server.closeCalls === 1 && !server.listening));
