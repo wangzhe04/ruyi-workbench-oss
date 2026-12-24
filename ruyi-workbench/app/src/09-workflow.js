@@ -2784,13 +2784,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       if (!'自检通过。'.startsWith(held.text.trim())) held.release();
     };
   };
-  // 各迭代的文字之间补一个空行再拼:修前直接首尾相接,「我先看一下文件。」+「结论:…」粘成一句。前后任一侧为空不补;
-  // 两侧已有的换行算数(别在 '\n\n[…提示]' 之后再多补)。
-  const iterationTextGap = (prev, next) => {
-    if (!String(prev).trim() || !String(next).trim()) return '';
-    const have = /\n*$/.exec(String(prev))[0].length + /^\n*/.exec(String(next))[0].length;
-    return '\n'.repeat(Math.max(0, 2 - have));
-  };
+  // 各迭代的文字之间用 iterationTextGap(02c)补一个空行再拼。
   // 一个无工具的迭代(最终回答后的自检 / 插话续跑)之后还要再转一圈:上一段文字与下一轮文字之间在【事件流】里也隔一个空行 ——
   // 两段之间没有工具卡,叙事账本里它们是同一个文本段,不补就在界面与落盘 segments 里粘在一起。
   const separateNextIterationText = () => {

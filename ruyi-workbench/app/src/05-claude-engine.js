@@ -774,9 +774,8 @@ async function runClaudeTurn({
     }
   }, 5000);
 
-  let assistantText = '';
-  let thinkingText = '';
-  const toolCalls = [];
+  let assistantText = '', thinkingText = '';
+  const toolCalls = [], gapAfterTools = createToolGap();
   let frameError = '', stderrText = '';   // 子进程关闭后由 stderrCapture 定稿(hunt2-engines#17:头尾截断,不无限累积)
   const stderrCapture = createCappedDiagnosticText();
   let rawSeq = 0;
@@ -951,8 +950,8 @@ async function runClaudeTurn({
         bindNativeClaudeSession(ev.sessionId);
       }
     } else if (ev.kind === 'text') {
-      if (ev.partial) { pendingDeltaText = true; assistantText += ev.text; reg.questionContext = assistantText; onEvent({ type: 'assistant_delta', text: ev.text }); }
-      else if (!pendingDeltaText) { assistantText += ev.text; reg.questionContext = assistantText; onEvent({ type: 'assistant_delta', text: ev.text }); }
+      if (ev.partial) pendingDeltaText = true;
+      if (ev.partial || !pendingDeltaText) { assistantText += gapAfterTools(assistantText, ev.text, toolCalls.length) + ev.text; reg.questionContext = assistantText; onEvent({ type: 'assistant_delta', text: ev.text }); }
     } else if (ev.kind === 'thinking') {
       if (ev.partial) { pendingDeltaThinking = true; thinkingText += ev.text; onEvent({ type: 'thinking_delta', text: ev.text }); }
       else if (!pendingDeltaThinking) { thinkingText += ev.text; onEvent({ type: 'thinking_delta', text: ev.text }); }
