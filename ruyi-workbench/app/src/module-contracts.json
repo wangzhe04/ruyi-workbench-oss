@@ -2510,6 +2510,7 @@
         "workspaceBaselinePathKey",
         "workspaceBaselineRemainingMs",
         "workspaceBaselineSnapshotsEqual",
+        "workspaceBaselineUnseen",
         "workspaceJournalBusy",
         "writeMissionContainer",
         "writeSessionHead",

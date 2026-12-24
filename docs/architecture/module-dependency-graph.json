@@ -4,7 +4,7 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 194,
-    "providedSymbols": 5735,
+    "providedSymbols": 5736,
     "requiredSymbols": 5514,
     "edges": 1236,
     "forwardEdges": 74,
@@ -2606,6 +2606,7 @@
         "workspaceBaselinePathKey",
         "workspaceBaselineRemainingMs",
         "workspaceBaselineSnapshotsEqual",
+        "workspaceBaselineUnseen",
         "workspaceJournalBusy",
         "writeMissionContainer",
         "writeSessionHead",

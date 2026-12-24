@@ -33,6 +33,14 @@ async function turn(dir, { start = work => work(), during = () => {}, end = work
   const rows = await api.journalReadIndex(id);
   return { seen, rows: rows.map(row => row.op + ' ' + path.relative(dir, row.path).replace(/\\/g, '/')).sort(), undo: () => api.journalRollback(id, 1) };
 }
+// The folder can really not be listed while `work` runs.
+async function denied(dir, work) {
+  const access = (...args) => cp.execFileSync('icacls', [dir, ...args], { windowsHide: true, stdio: 'ignore' });
+  if (process.platform === 'win32') access('/deny', '*S-1-1-0:(OI)(CI)(RD)'); else fs.chmodSync(dir, 0);
+  try { assert.throws(() => fs.readdirSync(dir)); return await work(); }
+  finally { if (process.platform === 'win32') access('/remove:d', '*S-1-1-0'); else fs.chmodSync(dir, 0o755); }
+}
+const root = !!process.getuid && process.getuid() === 0 && 'root reads every folder';
 const text = (dir, name) => { try { return fs.readFileSync(path.join(dir, name), 'utf8'); } catch (error) { return error.code; } };
 
 for (const code of ['EBUSY', 'EPERM', 'EACCES', 'EIO', 'UNKNOWN']) test('a file held at the start is not "created": ' + code, async () => {
@@ -68,11 +76,32 @@ test('in a git folder: work that is not committed stays', async () => {
 
 test('a folder that could not be listed at the start: its files are nobody\'s creation', async () => {
   const dir = folder({ 'work.txt': 'old\n', 'share/a.txt': 'a\n', 'share/b.md': 'b\n' });
-  const out = await turn(dir, { start: work => failing('readdir', path.join(dir, 'share'), 'EIO', work), during: () => fs.writeFileSync(path.join(dir, 'work.txt'), 'new\n') });
-  assert.equal(out.seen.truncated, true);
-  assert.deepEqual(out.rows, ['modify work.txt']);
+  const out = await turn(dir, { start: work => failing('readdir', path.join(dir, 'share'), 'EIO', work), during: () => { for (const name of ['work.txt', 'made.py', 'share2.md']) fs.writeFileSync(path.join(dir, name), 'new\n'); } });
+  assert.deepEqual(out.rows, ['create made.py', 'create share2.md', 'modify work.txt'], 'what is new elsewhere is still recorded');
   assert.deepEqual((await out.undo()).failed, []);
-  assert.deepEqual([text(dir, 'work.txt'), text(dir, 'share/a.txt'), text(dir, 'share/b.md')], ['old\n', 'a\n', 'b\n']);
+  assert.deepEqual([text(dir, 'work.txt'), text(dir, 'made.py'), text(dir, 'share/a.txt'), text(dir, 'share/b.md')], ['old\n', 'ENOENT', 'a\n', 'b\n']);
+});
+
+test('a folder that can never be listed does not switch off the list of new files', { skip: root }, async () => {
+  const dir = folder({ 'a.txt': 'old\n', 'locked/data.txt': 'x\n' });
+  await denied(path.join(dir, 'locked'), async () => {
+    const out = await turn(dir, { during: () => { fs.writeFileSync(path.join(dir, 'a.txt'), 'new\n'); fs.writeFileSync(path.join(dir, 'made.py'), 'made\n'); } });
+    assert.deepEqual(out.rows, ['create made.py', 'modify a.txt']);
+    assert.deepEqual([(await out.undo()).failed, text(dir, 'a.txt'), text(dir, 'made.py')], [[], 'old\n', 'ENOENT']);
+  });
+});
+
+// git ends well and only warns; a tracked file that it cannot compare it names as changed.
+test('in a git folder: a subfolder that could not be listed at the start', { skip: root }, async () => {
+  for (const place of ['drafts', "drafts/it's 我的"]) {
+    const dir = fs.realpathSync.native(repo({ 'main.py': 'committed\n', [place + '/clean.md']: 'clean\n', [place + '/changed.md']: 'committed\n' }));
+    fs.writeFileSync(path.join(dir, place, 'changed.md'), 'my change\n'); fs.mkdirSync(path.join(dir, place, 'deep')); fs.writeFileSync(path.join(dir, place, 'deep/my.md'), 'my draft\n');
+    const out = await turn(dir, { start: work => denied(path.join(dir, place), work), during: () => { fs.writeFileSync(path.join(dir, 'main.py'), 'new\n'); fs.writeFileSync(path.join(dir, 'made.py'), 'made\n'); } });
+    assert.equal(out.seen.kind, 'git');
+    assert.deepEqual(out.rows, ['create made.py', 'modify main.py'], place);
+    assert.deepEqual((await out.undo()).failed, []);
+    assert.deepEqual([text(dir, 'made.py'), text(dir, place + '/clean.md'), text(dir, place + '/changed.md'), text(dir, place + '/deep/my.md')], ['ENOENT', 'clean\n', 'my change\n', 'my draft\n']);
+  }
 });
 
 test('what is really made or deleted is still recorded, also when it goes while the folder is read', async () => {
@@ -81,7 +110,7 @@ test('what is really made or deleted is still recorded, also when it goes while 
     start: work => failing('lstat', path.join(dir, 'short.txt'), 'ENOENT', () => failing('readdir', path.join(dir, 'sub'), 'ENOENT', work)),
     during: () => { fs.unlinkSync(path.join(dir, 'gone.txt')); fs.writeFileSync(path.join(dir, 'new.txt'), 'new\n'); },
   });
-  assert.equal(out.seen.truncated, false);
+  assert.deepEqual([out.seen.truncated, out.seen.unread], [false, []]);
   assert.deepEqual(out.rows, ['create new.txt', 'create short.txt', 'create sub/z.txt', 'delete gone.txt']);
 });
 

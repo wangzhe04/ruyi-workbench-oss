@@ -5995,6 +5995,12 @@ async function workspaceBaselineFileSnapshot(filePath, memoryState) {
   }
 }
 
+// `unread` holds the folders that could not be listed when the turn began. A path below them that the start did not see is
+// not a new file: it is unknown, like a file that could not be read.
+function workspaceBaselineUnseen(baseline, filePath) {
+  return baseline.unread.some(dir => pathWithinRoot(filePath, dir)) ? { exists: true, unknown: true } : { exists: false };
+}
+
 function workspaceBaselineNulPaths(raw) {
   return String(raw || '').split('\0').filter(Boolean);
 }
@@ -6005,7 +6011,7 @@ function workspaceBaselineGitAbs(repoRoot, relativePath, scopeRoot) {
 }
 
 async function workspaceBaselineGitNames(repoRoot, head, deadline = Date.now() + 20000) {
-  const paths = [];
+  const paths = [], unread = [];
   let truncated = false;
   const collect = async args => {
     const remaining = workspaceBaselineRemainingMs(deadline);
@@ -6013,15 +6019,18 @@ async function workspaceBaselineGitNames(repoRoot, head, deadline = Date.now() +
     const result = await runGit(args, repoRoot, remaining);
     if (!result.ok) { truncated = true; return; }
     paths.push(...workspaceBaselineNulPaths(result.stdout));
+    // A folder that git cannot list is only a warning, with exit code 0: "could not open directory 'drafts/': Permission
+    // denied". Known by the name in quotes that ends with a slash ('.' is the repository itself), as the words are translated.
+    for (const [, dir] of String(result.stderr || '').matchAll(/'(\.|.*\/)': /g)) unread.push(path.resolve(repoRoot, dir));
   };
   // 审计 B:回合开头自动跑的这条 diff 同样会触发仓库自带的 clean 过滤器与子模块递归(比 git_status 还隐蔽:
   // 不需要任何工具调用)—— 与 11 的只读 git 工具共用同一道护栏;护栏读不出配置就当扫描不完整(truncated)。
   const guard = await gitReadOnlyGuard(repoRoot, workspaceBaselineRemainingMs(deadline) || 1000);
-  if (!guard.ok) return { paths: [], truncated: true };
+  if (!guard.ok) return { paths: [], unread, truncated: true };
   await collect([...guard.flags, '-C', repoRoot, 'diff', '--no-renames', '--no-ext-diff', '--no-textconv', '--ignore-submodules=dirty', '--name-only', '-z', head, '--']);
   await collect(['-C', repoRoot, 'ls-files', '--others', '--exclude-standard', '-z', '--']);
   if (Date.now() >= deadline) truncated = true;
-  return { paths: [...new Set(paths)], truncated };
+  return { paths: [...new Set(paths)], unread, truncated };
 }
 
 async function captureGitWorkspaceBaseline(scopeRoot, deadline) {
@@ -6051,20 +6060,20 @@ async function captureGitWorkspaceBaseline(scopeRoot, deadline) {
     if (!abs) continue;
     dirty.set(workspaceBaselinePathKey(abs), { path: abs, rel: String(rel).replace(/\\/g, '/'), snapshot: await workspaceBaselineFileSnapshot(abs, memoryState) });
   }
-  return { kind: 'git', root: scopeRoot, repoRoot, head, dirty, truncated,
+  return { kind: 'git', root: scopeRoot, repoRoot, head, dirty, unread: names.unread, truncated,
     truncatedReason: truncated ? 'time_budget_or_git_scan' : '', capturedBytes: memoryState.bytes, capturedAt: nowIso() };
 }
 
 async function captureTreeWorkspaceBaseline(scopeRoot, deadline = Number.POSITIVE_INFINITY) {
   const files = new Map();
   const memoryState = { bytes: 0 };
-  const queue = [scopeRoot];
+  const queue = [scopeRoot], unread = [];
   let visited = 0, truncated = false, truncatedReason = '';
   while (queue.length && visited < WORKSPACE_BASELINE_MAX_FILES) {
     if (Date.now() >= deadline) { truncated = true; truncatedReason = 'time_budget'; break; }
     const dir = queue.shift();
     const rows = await fsp.readdir(dir, { withFileTypes: true }).catch(error => {
-      if (!['ENOENT', 'ENOTDIR'].includes(error.code)) { truncated = true; truncatedReason = 'unreadable_folder'; }
+      if (!['ENOENT', 'ENOTDIR'].includes(error.code)) unread.push(dir);
       return [];
     });
     for (const row of rows) {
@@ -6084,7 +6093,7 @@ async function captureTreeWorkspaceBaseline(scopeRoot, deadline = Number.POSITIV
     }
   }
   if (queue.length && !truncated) { truncated = true; truncatedReason = 'file_limit'; }
-  return { kind: 'tree', root: scopeRoot, files, truncated, truncatedReason,
+  return { kind: 'tree', root: scopeRoot, files, unread, truncated, truncatedReason,
     capturedBytes: memoryState.bytes, capturedAt: nowIso() };
 }
 
@@ -6122,7 +6131,7 @@ async function workspaceBaselineGitBefore(baseline, absPath, after) {
   const listed = await runGit(['-C', baseline.repoRoot, '--literal-pathspecs', 'ls-tree', '-l', '-z', baseline.head, '--', rel], baseline.repoRoot, 10000);
   if (!listed.ok) return unknown;
   const row = String(listed.stdout || '').split('\0').find(Boolean);
-  if (!row) return { exists: false }; // HEAD 里确实没有这个路径 → 回合内新建
+  if (!row) return workspaceBaselineUnseen(baseline, absPath); // HEAD 里确实没有这个路径 → 回合内新建
   const m = /^(\d+) (\S+) ([0-9a-f]+)\s+(-|\d+)\t/i.exec(row);
   if (!m) return unknown;
   // 符号链接 / 子模块:快照器(lstat)一律视为「不存在」,两边同口径才不会凭空记出一条 delete。
@@ -6258,7 +6267,7 @@ async function reconcileWorkspaceBaseline(baseline, sessionId, turnSeq) {
         : await workspaceBaselineFileSnapshot(filePath, { bytes: 0 });
       const before = baseline.kind === 'git'
         ? await workspaceBaselineGitBefore(baseline, filePath, after)
-        : (baseline.files.get(key) || { snapshot: { exists: false } }).snapshot;
+        : (baseline.files.get(key)?.snapshot || workspaceBaselineUnseen(baseline, filePath));
       if (before.unknown || after.unknown || workspaceBaselineSnapshotsEqual(before, after)) continue;
       const op = before.exists ? (after.exists ? 'modify' : 'delete') : 'create';
       const beforeContent = op === 'create' ? null
@@ -6269,9 +6278,9 @@ async function reconcileWorkspaceBaseline(baseline, sessionId, turnSeq) {
       if (pending.length >= 200 || pendingBytes >= 16 * 1024 * 1024) await flush();
     }
     await flush();
-    if (recorded || reconcileTruncated) {
+    if (recorded || reconcileTruncated || baseline.unread.length) {
       logEvent({ kind: 'turn_workspace_reconcile', sessionId, turnSeq: Number(turnSeq), baseline: baseline.kind,
-        recorded, truncated: reconcileTruncated, truncatedReason, budgetMs: Number(baseline.budgetMs) || undefined,
+        recorded, truncated: reconcileTruncated, truncatedReason, unreadFolders: baseline.unread.length || undefined, budgetMs: Number(baseline.budgetMs) || undefined,
         elapsedMs: Number(baseline.elapsedMs) || undefined, capturedBytes: Number(baseline.capturedBytes) || 0 });
     }
     return { recorded, skipped: false, truncated: reconcileTruncated, truncatedReason };
