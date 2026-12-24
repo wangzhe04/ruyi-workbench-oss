@@ -237,9 +237,9 @@ const SessionFullTextIndex = ((io,p,c) => {
       }
       return candidates;
     }
-    async function selectedAttachments(candidates,policy){
+    async function selectedAttachments(candidates){
       const selected=[];
-      for(const [index,reference] of candidates)selected[index]=await attachmentSource.select(reference,policy);
+      for(const [index,reference] of candidates)selected[index]=await attachmentSource.select(reference);
       return selected;
     }
     function attachmentWitness(){
@@ -249,19 +249,15 @@ const SessionFullTextIndex = ((io,p,c) => {
         finish:()=>digest.digest('hex'),
       };
     }
-    async function extractedSources(row,policy,selected,deferred=()=>{}){
+    async function extractedSources(row,selected,deferred=()=>{}){
       const parts=[];
       for(const [index,source] of selected.entries()){
         if(!source)continue;
-        const attachment=row.attachments[index],result=await attachmentSource.read(attachment,policy,source);
+        const attachment=row.attachments[index],result=await attachmentSource.read(attachment,source);
         if(result?.deferred===true)deferred();
         const text=result?.text;
         if(typeof text!=='string')continue;
-        const revalidate=async(complete=false)=>{
-          const current=await attachmentSource.select(attachment,policy);
-          if(current?.revision!==source.revision)return false;
-          return !complete||!policy||attachmentSource.verify(attachment,source);
-        };
+        const revalidate=async()=>(await attachmentSource.select(attachment))?.revision===source.revision;
         parts.push({field:'attachments.'+index+'.extractedText',text,revision:digest([source.revision,text]),revalidate});
       }
       return parts;
@@ -462,7 +458,7 @@ const SessionFullTextIndex = ((io,p,c) => {
       if(canonicalCachePolicy!==undefined&&canonicalCachePolicy!==policy)clearCanonicalCaches();canonicalCachePolicy=policy;
       const preview=await host.scan(sid,async(row,ordinal)=>{
         check();if(typeof row?.id==='string'&&/^[A-Za-z0-9_.:-]{1,256}$/.test(row.id)){if(identities.has(row.id))throw fail('message_owner_ambiguous');identities.add(row.id);}
-        if(!host.noise(row))previewAttachments.add(ordinal,await selectedAttachments(attachmentCandidates(row,previewBudget),policy));
+        if(!host.noise(row))previewAttachments.add(ordinal,await selectedAttachments(attachmentCandidates(row,previewBudget)));
       },{check});
       const attachmentRevision=previewAttachments.finish();
       if(!preview||preview.epoch!==before||!HEX.test(preview.revision||'')||typeof preview.requiresEncryption!=='boolean'||typeof policy!=='boolean')throw fail('source_invalid');
@@ -494,10 +490,10 @@ const SessionFullTextIndex = ((io,p,c) => {
           const explicit=row.turnSeq??row.turnSummary?.turnSeq;if(Number.isSafeInteger(explicit)&&explicit>=0){turn=explicit;turnBasis='explicit';}
           messages++;attachments+=Array.isArray(row.attachments)?row.attachments.length:0;if(host.noise(row))return;
           const intrinsic=typeof row.id==='string'&&/^[A-Za-z0-9_.:-]{1,256}$/.test(row.id),messageId=intrinsic?row.id:'legacy-ordinal:'+ordinal,contentRevision=digest(row);let chunkOrdinal=0;
-          const selected=await selectedAttachments(attachmentCandidates(row,buildBudget),policy);
+          const selected=await selectedAttachments(attachmentCandidates(row,buildBudget));
           observedAttachments.add(ordinal,selected);
           if(selected.length)check();
-          const extracted=await extractedSources(row,policy,selected,()=>{attachmentsDeferred=true;});
+          const extracted=await extractedSources(row,selected,()=>{attachmentsDeferred=true;});
           attachmentsIndexed+=extracted.length;
           for(const source of [...sources(row),...extracted]){
             const revision=source.revision?digest([contentRevision,source.revision]):contentRevision;
@@ -550,11 +546,11 @@ const SessionFullTextIndex = ((io,p,c) => {
         // Unknown/non-text array members are still unverified. Read the actual
         // committed stream and bind the count to this selected source revision.
         let unsupported=0;
-        const witness=attachmentWitness(),budget=attachmentBudget(),policy=value.attachmentRevision?await host.enabled():null;
+        const witness=attachmentWitness(),budget=attachmentBudget();
         const proof=await host.scan(sid,async(row,ordinal)=>{
           if(host.noise(row))return;
           if(inspectSources(row).unverified)unsupported++;
-          if(value.attachmentRevision)witness.add(ordinal,await selectedAttachments(attachmentCandidates(row,budget),policy));
+          if(value.attachmentRevision)witness.add(ordinal,await selectedAttachments(attachmentCandidates(row,budget)));
         },{check});
         if(!proof||sequence!==host.sourceSequence(sid))throw fail('source_changed');
         if(proof.epoch!==value.epoch)markPending(sid);
@@ -742,7 +738,7 @@ const SessionFullTextIndex = ((io,p,c) => {
             sourceCheck();
             if(await host.authorize(sid,context,access)!==true)throw fail('source_denied');
             const rows=bodyRows.get(sid);
-            const policy=attachmentSource&&rows.some(item=>attachmentField.test(item.entry.hit.row.source))?await host.enabled():null,budget=attachmentBudget();
+            const withAttachments=!!attachmentSource&&rows.some(item=>attachmentField.test(item.entry.hit.row.source)),budget=attachmentBudget();
             let sourceTurn=0,sourceTurnBasis='legacy-inferred';const checks=new Set(),fragments=new Map(),fields=new Map();
             const reuseBody=gemmaMethod&&!requiredIds.length&&manifests.get(sid)?.attachments===0;
             const verifiedWindows=new Map(),policyWindows=new Map(),byOrdinal=new Map();
@@ -756,12 +752,12 @@ const SessionFullTextIndex = ((io,p,c) => {
               if(row.role==='user'){sourceTurn=Number.isSafeInteger(row.turnSeq)&&row.turnSeq>0?row.turnSeq:sourceTurn+1;sourceTurnBasis=Number.isSafeInteger(row.turnSeq)&&row.turnSeq>0?'explicit':'legacy-inferred';}
               const explicit=row.turnSeq??row.turnSummary?.turnSeq;if(Number.isSafeInteger(explicit)&&explicit>=0){sourceTurn=explicit;sourceTurnBasis='explicit';}
               if(host.noise(row))return;
-              const attachments=policy!==null?attachmentCandidates(row,budget):[];
+              const attachments=withAttachments?attachmentCandidates(row,budget):[];
               const inspected=reuseBody?inspectSources(row):null;
               if(inspected?.unverified)unverified++;
               const chosen=byOrdinal.get(ordinal);if(!chosen)return;
               const revision=digest(row),parts=inspected?.parts??sources(row);
-              if(policy!==null&&chosen.some(item=>attachmentField.test(item.entry.hit.row.source)))parts.push(...await extractedSources(row,policy,await selectedAttachments(attachments,policy)));
+              if(withAttachments&&chosen.some(item=>attachmentField.test(item.entry.hit.row.source)))parts.push(...await extractedSources(row,await selectedAttachments(attachments)));
               const intrinsic=typeof row.id==='string'&&/^[A-Za-z0-9_.:-]{1,256}$/.test(row.id),messageId=intrinsic?row.id:'legacy-ordinal:'+ordinal,windows=new Map(),neededWindows=new Set(chosen.map(item=>item.entry.hit.row.source+'\0'+item.entry.hit.canonicalStart));let chunkOrdinal=0;
               for(const part of parts){
                 const policyWindow=gemmaMethod&&policyContext&&part.text.length<=CHARS&&chosen.some(item=>item.entry.hit.row.source===part.field);
@@ -934,18 +930,18 @@ const SessionFullTextIndex = ((io,p,c) => {
           }
           return {sid,proof:body.proof,sequence:body.sequence,unverified:body.unverified,resolved};
         }
-        const policy=attachmentSource&&hits.some(hit=>attachmentField.test(hit.row.source))?await host.enabled():null,budget=attachmentBudget();
+        const withAttachments=!!attachmentSource&&hits.some(hit=>attachmentField.test(hit.row.source)),budget=attachmentBudget();
         let sourceTurn=0,sourceTurnBasis='legacy-inferred',unverified=0;
         const proof=await host.scan(sid,async(row,ordinal)=>{
           if(row.role==='user'){sourceTurn=Number.isSafeInteger(row.turnSeq)&&row.turnSeq>0?row.turnSeq:sourceTurn+1;sourceTurnBasis=Number.isSafeInteger(row.turnSeq)&&row.turnSeq>0?'explicit':'legacy-inferred';}
           const explicit=row.turnSeq??row.turnSummary?.turnSeq;if(Number.isSafeInteger(explicit)&&explicit>=0){sourceTurn=explicit;sourceTurnBasis='explicit';}
           if(host.noise(row))return;if(inspectSources(row).unverified)unverified++;
-          const candidates=policy!==null?attachmentCandidates(row,budget):[];
+          const candidates=withAttachments?attachmentCandidates(row,budget):[];
           const rowHits=hits.filter(hit=>hit.row.messageOrdinal===ordinal);
           if(!rowHits.length)return;
           const revision=digest(row),parts=sources(row),intrinsic=typeof row.id==='string'&&/^[A-Za-z0-9_.:-]{1,256}$/.test(row.id),messageId=intrinsic?row.id:'legacy-ordinal:'+ordinal;
-          if(policy!==null&&rowHits.some(hit=>attachmentField.test(hit.row.source))){
-            parts.push(...await extractedSources(row,policy,await selectedAttachments(candidates,policy)));
+          if(withAttachments&&rowHits.some(hit=>attachmentField.test(hit.row.source))){
+            parts.push(...await extractedSources(row,await selectedAttachments(candidates)));
           }
           const windows=new Map(),neededWindows=new Set(rowHits.map(hit=>hit.row.source+'\0'+hit.canonicalStart));let windowOrdinal=0;
           for(const part of parts){for(const window of slices(part.text,sliceGeneration)){const key=part.field+'\0'+window.canonicalStart;if(neededWindows.has(key))windows.set(key,{window,chunkOrdinal:windowOrdinal});windowOrdinal++;if(windows.size===neededWindows.size)break;}if(windows.size===neededWindows.size)break;}
@@ -996,7 +992,7 @@ const SessionFullTextIndex = ((io,p,c) => {
         sequences.set(sid,sequence);projectedSessions.add(sid);
       }
       const covered=new Set(),coverageSequences=new Map(),observedManifests=new Map(),pendingIds=new Set(),coverageState=await rawCoverage({context,access,seen:covered,sequences:coverageSequences},{...options,reuse:coverageReuse,observed:observedManifests,manifests:scannedManifests,mutation:searchMutation,pendingIds});check();
-      for(const check of sourceChecks)if(!await check(true))throw fail('source_changed');
+      for(const check of sourceChecks)if(!await check())throw fail('source_changed');
       if(host.assertScope(context,access)!==true||[...sequences].some(([sid,seq])=>host.sourceSequence(sid)!==seq||host.assertAuthorized(sid,context,access)!==true)||[...covered].some(sid=>host.assertAuthorized(sid,context,access)!==true||host.sourceSequence(sid)!==coverageSequences.get(sid)))throw fail('disclosure_changed');
       const sorted=results.sort((a,b)=>(b.rankScore??b.score)-(a.rankScore??a.score));const unique=sessionResults?sorted.filter((hit,n)=>sorted.findIndex(other=>other.reference.sessionId===hit.reference.sessionId)===n):sorted;
       // An exhaustive identifier scan can exclude every field before model scoring.
@@ -1297,11 +1293,8 @@ function createSessionFullTextAttachmentSource() {
   const pathKey=value=>process.platform==='win32'?value.toLowerCase():value;
   const revision=value=>crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
   const stamp=stat=>['dev','ino','size','mtimeNs','ctimeNs','nlink'].map(key=>String(stat[key]));
-  const runtime=root=>WorkDataAttachmentRuntime.create({root,keys:workDataKeys,enabled:()=>true});
-  const sealedRevision=({sha256,totalBytes,revision:version},root)=>revision(['sealed-v1',root,sha256,totalBytes,version]);
-  const missing=error=>['work_data_attachment_catalog.id_missing','work_data_attachment_catalog.not_sealed','ENOENT'].includes(error?.code);
-  async function select(reference,policy) {
-    if(!reference||typeof paths.uploads!=='string'||typeof policy!=='boolean')return null;
+  async function select(reference) {
+    if(!reference||typeof paths.uploads!=='string')return null;
     const {id,name,size}=reference;
     if(typeof id!=='string'||!/^file_[a-f0-9]{16}$/.test(id)||typeof name!=='string'||!name.length||name.length>200
       ||name!==path.win32.basename(name)||sanitizeFsSegmentName(name)!==name||/[. ]$/.test(name)
@@ -1311,16 +1304,6 @@ function createSessionFullTextAttachmentSource() {
     const cap=document?8*1024*1024:256*1024;
     if(size>cap||document&&!(await MediaImageHooks.availability?.())?.available)return null;
     const root=path.resolve(paths.uploads);
-    if(policy){
-      try{
-        const info=await runtime(root).stat(id);
-        if(info.totalBytes!==size||info.metadata?.kind!=='original'||info.metadata?.logicalName!==name)return null;
-        return {root,revision:sealedRevision(info,root),document};
-      }catch(error){
-        if(missing(error))return null;
-        throw error;
-      }
-    }
     const directory=path.join(root,id),file=path.join(directory,name);
     try {
       for(const folder of [root,directory]){
@@ -1330,7 +1313,7 @@ function createSessionFullTextAttachmentSource() {
       const stat=await fsp.lstat(file,{bigint:true});
       if(!stat.isFile()||stat.isSymbolicLink()||stat.nlink!==1n||stat.size!==BigInt(size)
         ||pathKey(await fsp.realpath(file))!==pathKey(file))return null;
-      return {root,file,stat,revision:revision(['plain-v1',file,...stamp(stat)]),document};
+      return {file,stat,revision:revision(['plain-v1',file,...stamp(stat)]),document};
     }catch(error){
       if(['ENOENT','ENOTDIR','EACCES','EPERM'].includes(error?.code))return null;
       throw error;
@@ -1345,25 +1328,11 @@ function createSessionFullTextAttachmentSource() {
     const text=decodeTextFileBytes(bytes);
     return /[\u0000-\u0008\u000B\u000E-\u001F\u007F-\u009F\uFFFD]/u.test(text)?null:{text};
   }
-  async function read(reference,policy,expected) {
-    const selected=await select(reference,policy);
+  async function read(reference,expected) {
+    const selected=await select(reference);
     if(!selected||selected.revision!==expected.revision)return null;
     let result;
-    if(policy){
-      let lease;
-      try { lease=await runtime(selected.root).read(reference.id,0,reference.size); }
-      catch(error){
-        if(missing(error))return null;
-        throw error;
-      }
-      try {
-        if(lease.complete!==true||sealedRevision(lease,selected.root)!==selected.revision
-          ||lease.metadata?.kind!=='original'||lease.metadata?.logicalName!==reference.name)return null;
-        lease.assert();
-        result=await extract(reference.name,lease.bytes,selected.document);
-        lease.assert();
-      } finally { lease.release(); }
-    } else if(reference.size===0) {
+    if(reference.size===0) {
       result={text:''};
     } else if(typeof MediaImageHooks.readLocalMediaFile==='function') {
       try {
@@ -1374,19 +1343,9 @@ function createSessionFullTextAttachmentSource() {
         throw error;
       }
     }
-    return (await select(reference,policy))?.revision===selected.revision?result:null;
+    return (await select(reference))?.revision===selected.revision?result:null;
   }
-  async function verify(reference,expected){
-    try{
-      const proof=await runtime(expected.root).verify(reference.id);
-      return proof.verified===true&&sealedRevision(proof,expected.root)===expected.revision
-        && (await select(reference,true))?.revision===expected.revision;
-    }catch(error){
-      if(missing(error)||['work_data_blob.physical','work_data_blob.whole_changed','work_data_blob.namespace','work_data_blob.revoked'].includes(error?.code))return false;
-      throw error;
-    }
-  }
-  return Object.freeze({select,read,verify,isDocument});
+  return Object.freeze({select,read,isDocument});
 }
 
 // Explicit production composition. No timer, route switch, directory creation,
@@ -1431,7 +1390,7 @@ function bindSessionFullTextIndex(disclosure,sessionResults=false) {
   }
   const admitted=work=>WorkDataMaintenanceHooks.run('session-fulltext-index',work);
   sessionFullTextOwner=instance;
-  // 运行时缓存失效(换模型、语义开关、加密开关)时向量解码缓存一并作废;注册表只存弱引用,实例活着它就在。
+  // 运行时缓存失效(换模型、语义开关)时向量解码缓存一并作废;注册表只存弱引用,实例活着它就在。
   if(typeof SemanticRuntimeHooks!=='undefined'&&typeof SemanticRuntimeHooks.registerCache==='function')SemanticRuntimeHooks.registerCache(instance.clearVectors);
   return Object.freeze({beginRead:instance.beginRead,pendingOf:instance.pendingOf,backgroundKick:instance.backgroundKick,backgroundDrain:instance.backgroundDrain,backgroundStatus:instance.backgroundStatus,search:instance.search,revalidate:instance.revalidate,usesWindowPolicy:instance.usesWindowPolicy,sessionFieldRank:instance.sessionFieldRank,metadataAdmission:instance.metadataAdmission,mutationState:instance.mutationState,coverage:instance.coverage,resetPreparation:instance.resetPreparation,preparationComplete:instance.preparationComplete,prepare:(context,options)=>admitted(()=>instance.prepare(context,options)),
     restorePause:context=>admitted(()=>instance.restorePause(context)),step:(limit,context)=>admitted(()=>instance.step(limit,context)),
