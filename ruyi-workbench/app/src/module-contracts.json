@@ -578,7 +578,13 @@
         "buildUserEnvelope",
         "bundledNodeExe",
         "classifyAgentMcpCandidate",
+        "claudeHandingOver",
+        "claudeHandoverMark",
+        "claudeHandoverMarks",
+        "claudeHandoverPlace",
+        "claudeHandoverStore",
         "claudeInstallCandidates",
+        "claudeKeepsConnector",
         "claudeMcpSyncAsked",
         "claudeMcpSyncChains",
         "claudeProbeCandidates",
@@ -4542,6 +4548,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "claudeKeepsConnector",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "configDegraded",
           "kinds": [
             "read"
@@ -4620,6 +4633,13 @@
         {
           "provider": "01-config.js",
           "symbol": "selectedAgentCli",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "syncMcpServersToClaude",
           "kinds": [
             "call"
           ]
@@ -6962,6 +6982,7 @@
         "mcpEntryIdKey",
         "mcpEntryIsRemote",
         "mcpEntryTrimmed",
+        "mcpFolderReplacement",
         "mcpLostValues",
         "mcpSecretValueOrCleared",
         "mcpUpsertEntry",
@@ -9142,6 +9163,7 @@
         "mergeAuxCallUsage",
         "metricsBucketIndex",
         "networkAnchors",
+        "networkNotAsked",
         "neutralizeAuthoredText",
         "normalizeMetricsPath",
         "normalizePlaybook",
@@ -25846,6 +25868,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "claudeKeepsConnector",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "generateMcpConfig",
           "kinds": [
             "call"
@@ -25882,6 +25911,13 @@
         {
           "provider": "01-config.js",
           "symbol": "send",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "syncMcpServersToClaude",
           "kinds": [
             "call"
           ]
@@ -26113,6 +26149,13 @@
         {
           "provider": "05-claude-engine.js",
           "symbol": "maskExternalMcpServerForDisplay",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "05-claude-engine.js",
+          "symbol": "mcpFolderReplacement",
           "kinds": [
             "call"
           ]

@@ -2974,6 +2974,8 @@ async function mutateMcpConnector({ op, id, enabled, server, oneAtATime }) {
   }
   invalidateMcpRuntime(wantId); // 杀活客户端 / 清失败冷却:停用后不再重连,启用后可立即重测
   await generateMcpConfig().catch(() => {}); // 与 import 路径一致:启用集变化后再生成 .mcp.json
+  const claudeKeeps = await claudeKeepsConnector(next, wantId).catch(() => '');
+  void syncMcpServersToClaude(next).catch(() => {});   // Claude Code 自己的设置里那一条跟着走:只动如意写过去的
   const shadowKind = op === 'remove' ? 'remove' : (op === 'set-enabled' && !on ? 'disable' : '');
   const warning = (shadowKind && scanMcpDropIns().some(d => d && d.id === wantId)) ? MCP_DROPIN_SHADOW_WARNING[shadowKind]
     : lost.length ? `这些值没有了,连接器可能连不上:${lost.join('、')}。换了启动命令、参数、工作目录或地址时,原来的密钥不会跟着换过去,换了程序连参数也不带过去;送来的 env、headers 里没写的键也会去掉。请告诉用户要重新填写哪几项。` : null;
@@ -2982,7 +2984,7 @@ async function mutateMcpConnector({ op, id, enabled, server, oneAtATime }) {
   else logEvent({ kind: 'mcp_connector_upsert', id: wantId });
   return { ok: true, op, id: wantId, config: next, removed: op === 'remove',
     server: (next.externalMcpServers || []).find(s => s && s.id === wantId) || null,
-    ...(warning ? { warning } : {}) };
+    ...(warning ? { warning } : {}), ...(claudeKeeps ? { claudeKeeps } : {}) };
 }
 
 // 工具面入口(mcp_configure)。117n-M2 起只剩「工具形状 + set-browser」,连接器三操作全部转
@@ -3066,7 +3068,8 @@ async function configureMcpFromTool(args, currentConfig) {
   const saved = r.server;
   return { ok: true, operation, id, removed: r.removed, ...(r.warning ? { warning: r.warning } : {}),
     server: saved ? { id: saved.id, label: saved.label, command: saved.command, args: mcpArgsForDisplay(saved.args), cwd: saved.cwd, enabled: saved.enabled, envKeys: Object.keys(saved.env || {}) } : null,   // 107-S0b:args 显示脱敏
-    note: '配置已原子保存并刷新工具目录；若工具仍不可用，请读取 MCP 列表与启动诊断。' + (saved && saved.enabled === false && operation === 'upsert' ? '这个连接器仍是停用的;要用它,再用 set-enabled 启用。' : '') };
+    note: '配置已原子保存并刷新工具目录；若工具仍不可用，请读取 MCP 列表与启动诊断。' + (saved && saved.enabled === false && operation === 'upsert' ? '这个连接器仍是停用的;要用它,再用 set-enabled 启用。' : '')
+      + (r.claudeKeeps ? `Claude Code 自己的设置里${r.claudeKeeps === 'values' ? '那一条同名的还是原来的内容' : '还有同名的一条'},不能确定是如意写的,所以没有动;Claude 线程用的仍是它。请如实告诉用户。` : '') };
 }
 
 // 审计 A14:桥接子进程在一次调用中途退出(崩溃 / 被外部杀 / OOM)。返回给模型的错误说明是哪个工具、哪个组件、退出码、
