@@ -11,7 +11,7 @@ import { fillProviderSelect } from './model-catalog.js';   // W6：「模型分�
 
 import { api, apiErrorInfo, openPlace } from './net.js';   // 107-S2：掩码闸的拒绝要按【码】分支，不按中文（否则又是一句「请求失败。」）
 import { $, el, escapeHtml, autoGrow, setStatus, setStatusDetail, toast, chatProviders, presetDisplayLabel, stripWrappingQuotes, looksAbsolutePath, workspaceKey } from './util.js';
-import { canonicalJson, rebaseProvidersDraft, parseContextWindow, announceConfigChanged, pathMiddleEllipsis } from './util.js';   // 走查 P0：配置换新的那一个事件（管家「先接模型」闸听它）；走查 P1：长路径中间省略
+import { REBASED_SETTINGS, newestConfig, rebaseSettings, canonicalJson, rebaseProvidersDraft, parseContextWindow, announceConfigChanged, pathMiddleEllipsis } from './util.js';   // 走查 P0：配置换新的那一个事件（管家「先接模型」闸听它）；走查 P1：长路径中间省略
 import { getLocale, ownName, setLocale, t, tCount } from './i18n.js';
 import { componentLines, componentNews, componentNewsMark } from './component-rules.js';   // 扩展组件自己声明的规矩与「先更新哪一个」,写成句子
 // 118b: 体检项 id -> 人话(label/hint/next/severity)的唯一映射表,以及「怎么办」的落点定义。
@@ -389,9 +389,8 @@ function fillMainEngineSelects() {
 async function setGlobalEngineDefault(engineValue, modelId) {
   const pick = parseMainEngineValue(engineValue);
   const pid = pick.providerId, model = String(modelId || '');
-  const patch = { activeProvider: pid };
-  if (pid) patch.providerChange = { id: pid, fields: { model } };   // 只送这一家的这一个字段：手里的整张清单可能是旧的（06k）
-  else { patch.model = model; patch.agentCliType = pick.cli; }
+  // 只送这一家的这一个字段：手里的整张清单可能是旧的（06k）
+  const patch = pid ? { activeProvider: pid, providerChange: { id: pid, fields: { model } } } : { activeProvider: pid, model, agentCliType: pick.cli };
   const cliChanged = !pid && pick.cli !== settingsAgentCliType();
   // 修前页脚「保存」里的那一段原样搬来：全局命令行引擎换了、而正打开的这条线程走的就是命令行引擎 —— 这条线程跟着换。
   // 判据必须在落盘【之前】取：没钉路由的线程会回落到全局，落盘之后再问就问成了新值。
@@ -656,11 +655,15 @@ function keepModelCaps(next, previous) {
   }
   return out;
 }
-async function saveConfigPartial(patch) {
-  configWritesInFlight += 1;
+// drawn：这次改动是照着哪一份画出来的清单做的；不给就是 state.config。
+async function saveConfigPartial(patch, drawn = {}) {
+  const shown = { ...state.config, ...drawn }; configWritesInFlight += 1;
   try {
+    if (REBASED_SETTINGS.some(key => patch[key])) patch = rebaseSettings(patch, shown, await newestConfig(api, shown));
     const res = await api('/api/config', { method: 'POST', body: JSON.stringify(patch) });
     state.config = res.config;
+    // 别处改过的文件夹与规则要重画：不然下一次勾选又照着旧的一张算。
+    if (REBASED_SETTINGS.some(key => canonicalJson(shown[key]) !== canonicalJson(state.config[key]))) { renderWorkspacePerms(); refreshSettingsCatalog(); }
     configWriteSeq += 1;   // W6：在飞的 refreshStatus 回来时认得出「我那份 config 已经过期」（见 refreshStatus 头注）
     for (const provider of state.config.providers || []) provider.models = providerModels(provider);
     refreshModelSelects();
@@ -1981,9 +1984,9 @@ const INSTANT_SETTINGS = Object.freeze([
 ]);
 // 2026-10 设置补全：目录里每一项都是「改了就存」，与上面这张即存表同一个口径（saveConfigPartial 一处写盘、一处刷读面）。
 // 输入无效（数字框清空、非数字）→ 不写盘，直接按落盘值回显。存完重填一次：依赖项的置灰态、总是允许清单都跟着变。
-async function saveCatalogField(field, stored) {
+async function saveCatalogField(field, stored, drawn) {
   if (stored === undefined) { refreshSettingsCatalog(); return false; }
-  const saved = await saveConfigPartial(catalogPatch(field, stored, state.config));
+  const saved = await saveConfigPartial(catalogPatch(field, stored, state.config), drawn && { [field.key]: drawn });
   if (saved && field.key === 'theme') applyTheme(stored);
   refreshSettingsCatalog();
   return saved;

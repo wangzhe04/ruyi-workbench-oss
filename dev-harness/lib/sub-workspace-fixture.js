@@ -13,7 +13,7 @@ for (const key of ['HOME', 'USERPROFILE']) process.env[key] = path.join(base, 'h
 for (const key of ['APPDATA', 'LOCALAPPDATA']) { process.env[key] = path.join(base, 'home', key); fs.mkdirSync(process.env[key], { recursive: true }); }
 
 const { loadServerInternals } = require('./server-internals');
-const srv = loadServerInternals(['SubWorkspaceHooks', 'SUBWS_LIMITS', 'subwsOpen', 'subwsRemove', 'subwsMetaFile', 'subwsSharedReason', 'subwsRewrite', 'activeAgentRuns', 'joinAgentWorkspace', 'toolCall', 'paths', 'FileTextIo', 'readAgentRunSnapshot', 'saveAgentRun', 'acquireResourceLease', 'releaseResourceLease', 'normalizeAgentResource', 'journalReadIndex', 'journalRollback', 'journalRecordMany']);
+const srv = loadServerInternals(['handleAgentRunApiRoutes', 'SubWorkspaceHooks', 'SUBWS_LIMITS', 'subwsOpen', 'subwsRemove', 'subwsMetaFile', 'subwsSharedReason', 'subwsRewrite', 'activeAgentRuns', 'joinAgentWorkspace', 'toolCall', 'paths', 'FileTextIo', 'readAgentRunSnapshot', 'saveAgentRun', 'acquireResourceLease', 'releaseResourceLease', 'normalizeAgentResource', 'journalReadIndex', 'journalRollback', 'journalRecordMany']);
 const git = (cwd, ...args) => cp.execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const read = (dir, file) => { try { return fs.readFileSync(path.join(dir, file), 'utf8'); } catch (error) { return '<' + error.code + '>'; } };
 const write = (dir, file, text) => { fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true }); fs.writeFileSync(path.join(dir, file), text); };

@@ -129,3 +129,22 @@ test('a click beside the run dialog asks before it throws the words away, and as
   page.fire(document.querySelector('.modal-backdrop'), 'mousedown');
   assert.deepEqual([page.questions.length, context()], [1, null]);
 });
+
+test('the record of a run whose helper has unmerged changes is only deleted after a second question that names the helper', async () => {
+  const { api } = page, deleted = [];
+  page.api = (url, options) => {
+    if (options.method === 'DELETE') { deleted.push(url); return url.includes('discard=1') ? { ok: true } : Response.json({ ok: false, error: { code: 'agent_run.unmerged_changes', params: { helpers: 'writer' }, message: 'not in the project' } }, { status: 409 }); }
+    return url.startsWith('/api/agent-runs') ? { ok: true, runs: [{ id: 'run_9', sessionId: 's1', status: 'succeeded', nodes: [{ id: 'writer', status: 'succeeded', task: 'write' }] }] } : api(url, options);
+  };
+  const press = async () => { page.questions.length = 0; deleted.length = 0; page.button(t('workflow.deleteRecord'), document.getElementById('agentRunsList')).click(); await page.wait(20); };
+  try {
+    await domain.loadAgentRuns(true);
+    await press();
+    assert.deepEqual([page.questions.length, page.questions[1], deleted.length], [2, t('workflow.deleteUnmergedConfirm', { helpers: 'writer' }), 2]);
+    assert.match(deleted[1], /discard=1$/);
+    const { confirm } = globalThis; let asked = 0;
+    globalThis.confirm = text => { page.questions.push(text); asked += 1; return asked === 1; };
+    try { await press(); } finally { globalThis.confirm = confirm; }
+    assert.deepEqual([page.questions.length, deleted.length], [2, 1], 'a no to the second question keeps everything');
+  } finally { page.api = api; }
+});
