@@ -13,7 +13,7 @@ import { buildModal as openModal, focusFirstInteractive, installFocusTrap } from
 // 135：多条提问／权限排队 + 右下角「等你处理」小窗（排队、计时、对账都在叶子里，弹窗长相仍归本域）。
 import { createPromptQueue } from './prompt-queue.js';
 import { questions } from './thread-say.js';
-import { createPressGuard, PRESS_SETTLE_MS } from './prompt-press.js';
+import { createPressGuard } from './prompt-press.js';
 import { createViewingTracker } from './presence-viewing.js';
 
 // 打的字能不能当回答，看动笔之前这一页有没有摆出那道题（thread-say.js）。题摆出来不到一秒就动笔的也不算：那句话是写给上一刻的。

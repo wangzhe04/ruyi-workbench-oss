@@ -170,7 +170,7 @@ assert.ok(providersJs.includes("if (saved && state.providersDraftSeeded === true
   assert.ok(streamFailure.indexOf(privacyStop) < streamFailure.indexOf("notify(t('composer.voice.error.streamFallback')") && streamFailure.includes("sx = null; try { notify(t('composer.voice.error.streamFallback'), ''); }"), '前端: 非隐私流式失败仍提示并回落按停顿切段');
   for (const [name, dict] of [['zh-CN', zh], ['en-US', en]]) {
     for (const k of ['settings.asrStream.title', 'settings.asrStream.disabled', 'settings.asrStream.hintSet', 'settings.asrStream.hintUnset', 'settings.asrStream.none', 'settings.asr.roleHint', 'composer.voice.hintStream', 'composer.voice.streaming', 'composer.voice.error.streamFallback',
-      'settings.asrFix.title', 'settings.asrFix.mode.auto', 'settings.asrFix.mode.audio', 'settings.asrFix.mode.llm', 'settings.asrFix.mode.off', 'settings.asrFix.providerLabel', 'settings.asrFix.followMain', 'settings.asrFix.noMain', 'settings.asrFix.defaultModel',
+      'settings.asrFix.title', 'settings.asrFix.mode.auto', 'settings.asrFix.mode.audio', 'settings.asrFix.mode.llm', 'settings.asrFix.mode.off', 'settings.asrFix.providerLabel', 'settings.asrFix.followMain', 'settings.asrFix.noMain',
       'settings.asrFix.hint.both', 'settings.asrFix.hint.audio', 'settings.asrFix.hint.llm', 'settings.asrFix.hint.none', 'settings.asrFix.hint.off', 'settings.asrFix.toast',
       'settings.asrPreset.title', 'settings.asrPreset.off', 'settings.asrPreset.light', 'settings.asrPreset.standard', 'settings.asrPreset.heavy', 'settings.asrPreset.custom', 'settings.asrPreset.advanced', 'settings.asrPreset.toast',
       'settings.asrPreset.llmYes', 'settings.asrPreset.llmNo', 'settings.asrPreset.hint.off', 'settings.asrPreset.hint.light', 'settings.asrPreset.hint.standard', 'settings.asrPreset.hint.heavy', 'settings.asrPreset.hint.custom',
@@ -215,7 +215,7 @@ for (const flag of ['--use-fake-device-for-media-stream', '--use-fake-ui-for-med
 const voiceJs = fs.readFileSync(path.join(APP, 'public', 'js', 'composer-voice.js'), 'utf8');
 assert.match(voiceJs, /export const COMPOSER_VOICE_MIME = 'audio\/webm;codecs=opus';/, 'composer-voice: 唯一录制格式 webm/opus（§1.5：wav 录不了）');
 assert.match(voiceJs, /export const COMPOSER_VOICE_MAX_MS = 3 \* 60 \* 1000;/, 'composer-voice: 录满 3 分钟自动结束');
-assert.match(voiceJs, /String\(config\.asrProviderId \|\| ''\)\.trim\(\) \|\| !String\(config\.asrModel \|\| ''\)\.trim\(\)/, 'composer-voice: 显示判据含 asrProviderId && asrModel');
+assert.match(voiceJs, /String\(config\.asrProviderId \|\| ''\)\.trim\(\) && String\(config\.asrModel \|\| ''\)\.trim\(\)/, 'composer-voice: 显示判据含 asrProviderId && asrModel');
 assert.match(voiceJs, /env\.isSecureContext !== true/, 'composer-voice: 显示判据含安全上下文');
 assert.match(voiceJs, /nav\.mediaDevices/, 'composer-voice: 显示判据含 navigator.mediaDevices');
 assert.match(voiceJs, /Recorder\.isTypeSupported\(COMPOSER_VOICE_MIME\)/, 'composer-voice: 显示判据含 isTypeSupported(webm/opus)');

@@ -9,7 +9,7 @@
 // 所以计时、录音、转写、回填全住这里，两处挂载各两行。
 //
 // 边界（逐条对应落点定案）：
-//   ① 零静态标记。节点只在四件事同时成立时才建（composerVoiceAvailable）：config.asrProviderId 与
+//   ① 零静态标记。节点只在四件事同时成立时才建：config.asrProviderId 与
 //      config.asrModel 皆非空（26 号文冻结边界：未配置＝不可见）／安全上下文／navigator.mediaDevices／
 //      MediaRecorder 支持 audio/webm;codecs=opus。45 号文 §1.5 实测这版 Edge 上 audio/wav 录不了，所以
 //      webm/opus 是唯一录制格式，不支持就不出按钮，不写一条跑不通的回退。配置变了由组合根调
@@ -208,11 +208,6 @@ export function composerVoiceCapable(env = globalThis) {
   if (!nav || !nav.mediaDevices || typeof nav.mediaDevices.getUserMedia !== 'function') return false;
   const Recorder = env.MediaRecorder;
   return Boolean(Recorder && typeof Recorder.isTypeSupported === 'function' && Recorder.isTypeSupported(COMPOSER_VOICE_MIME));
-}
-// 显示判据（①）：配好了、且录得了 —— 这时才是一枚能录的麦克风（idle 起步）。env 默认是页面全局；纯函数，便于静态件直接调用。
-export function composerVoiceAvailable(config, env = globalThis) {
-  if (!config || !String(config.asrProviderId || '').trim() || !String(config.asrModel || '').trim()) return false;
-  return composerVoiceCapable(env);
 }
 
 // ⑧ 16 bit 单声道 WAV 打包：44 字节规范头 + 小端 PCM。浮点样本钳到 [-1,1] 再按有符号 16 位量化

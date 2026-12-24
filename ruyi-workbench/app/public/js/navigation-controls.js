@@ -71,7 +71,6 @@ export function createNavigationControlsDomain({
   loadAgentRoles = async () => {},
   refreshOverlayStatus = async () => {},
   refreshMcpOps = async () => {},
-  updateShellPolling = () => {},
   loadFileTree = async () => {},
   renderArtifactsGallery = () => {},
   loadChanges = async () => {},
@@ -1101,8 +1100,6 @@ function switchTab(tab) {
   document.querySelectorAll('.tool-section').forEach(s => s.classList.toggle('active', s.id === `tab-${tab}`));
   // Raw tool output is intentionally never exposed in the workspace pane.
   { const to = $('toolOutput'); if (to) to.classList.toggle('toolout-hidden', !TOOLOUT_TABS.has(tab)); }
-  // v0.8-S2: only poll the shell-session list while its tab is showing.
-  updateShellPolling();
   // v0.9-S3 (C3): (re)load the file tree when the files tab is opened, if empty.
   if (tab === 'files' && $('fileTree') && (!$('fileTree').childElementCount || !fileTreeIsCurrent())) loadFileTree();
   // v0.9-S4 (C4): render the artifacts gallery from this session's turn summaries when its tab opens.

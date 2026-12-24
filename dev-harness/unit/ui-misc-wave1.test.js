@@ -137,7 +137,7 @@ describe('[F4] bindKeyboardClick', () => {
 describe('[F5] 英文单复数', () => {
   const PAIRS = [
     'storage.fileCount', 'storage.cleanDone', 'storage.lastSweepNote', 'storage.transcriptNote',
-    'chat.rewindConfirm', 'chat.usageTurns',
+    'chat.rewindConfirm',
     'session.bulkCleanup.action', 'session.bulkCleanup.description', 'session.bulkCleanup.success',
     'changes.roundCount',
     'stewardShell.chips.usedDaysAgo', 'stewardShell.chips.usageLine', 'stewardShell.chips.usageTurns',

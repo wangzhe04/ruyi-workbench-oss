@@ -88,54 +88,6 @@ export function isQuietSuppressed(date, settings) {
   return normalized.enabled === true && isQuietTime(date, normalized);
 }
 
-function uniqueIds(values) {
-  return [...new Set((Array.isArray(values) ? values : []).map(value => String(value || '')).filter(Boolean))];
-}
-
-export function normalizeNotifyState(value) {
-  const source = value && typeof value === 'object' ? value : {};
-  return {
-    primed: source.primed === true,
-    known: uniqueIds(source.known).slice(-1000),
-    active: uniqueIds(source.active).slice(-1000),
-  };
-}
-
-// 一次状态转移：拿上一次的协调状态 + 这一刻的待决 id 表，算出该新提醒谁、该撤回谁。
-// primed:false 是「启动第一拍」——只建基线，一条都不炸（历史待决不该在开机时集体弹出来）。
-export function reconcileNotifications(previous, pendingIds, context = {}) {
-  const state = normalizeNotifyState(previous);
-  const pending = uniqueIds(pendingIds).slice(-1000);
-  const pendingSet = new Set(pending);
-  const known = new Set(state.known);
-  const enabled = context.enabled === true;
-  const permitted = context.permission === 'granted';
-  const quiet = context.quiet === true;
-
-  let close = state.active.filter(id => !pendingSet.has(id));
-  if (!enabled || !permitted) close = uniqueIds(close.concat(state.active));
-
-  if (!state.primed) {
-    for (const id of pending) known.add(id);
-    return {
-      state: { primed: true, known: [...known].slice(-1000), active: [] },
-      notify: [], close: uniqueIds(state.active),
-    };
-  }
-
-  const fresh = pending.filter(id => !known.has(id));
-  for (const id of pending) known.add(id);
-  const notify = enabled && permitted && !quiet ? fresh : [];
-  const closed = new Set(close);
-  const active = state.active.filter(id => pendingSet.has(id) && !closed.has(id));
-  for (const id of notify) if (!active.includes(id)) active.push(id);
-  return {
-    state: { primed: true, known: [...known].slice(-1000), active: active.slice(-1000) },
-    notify,
-    close,
-  };
-}
-
 // ── 设置块（「提醒」）的绑定：只管本机偏好的读写与系统通知授权，不发通知 ────────────────
 // 提醒的【投递】（谁进待决表、什么时候弹）随交办台一起退役，K6 的安静卡把它接回来。
 // 这里保留设置块是为了让用户已经调好的开关与免打扰时段在退役期间不丢、也不需要重新发明控件。

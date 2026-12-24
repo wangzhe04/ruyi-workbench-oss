@@ -349,21 +349,15 @@ async function runTool(name, body) {
 
 /* 第59波：变更中心实现已拆入 ./js/artifact-changes.js。 */
 
-// Shell sessions remain available to the model/runtime, but no longer have a manual execution panel.
-async function newShellSession() { return null; }
-function updateShellPolling() { /* no user-facing shell panel */ }
-
 /* ---------------- config / status ---------------- */
 /* EC-D：技能与记忆实现已拆入 ./js/skills-memory.js。 */
   return Object.freeze({
     appendToolOutput,
     handlePlanEvent,
-    newShellSession,
     expirePendingPlanCards,
     pushRawEvent,
     renderRawEventSnapshot,
     resolveClassicPlanIntervention,
     runTool,
-    updateShellPolling,
   });
 }

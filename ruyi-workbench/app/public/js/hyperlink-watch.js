@@ -23,7 +23,6 @@ function follow(sounds) {
   };
 }
 
-export const canWatch=data=>rows(data?.tracks,48).some(l=>l?.type==='motion.clip' && usable(l));
 // `again` starts it once more after a file could not be read.
 export async function mountWatch(host,data,{sessionId,signal,current,query,again}) {
   const alive=()=>!signal.aborted && host.isConnected && current(), seconds=data.durationMs/1000;

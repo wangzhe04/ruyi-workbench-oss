@@ -7,18 +7,18 @@ import { downloadPrivacyExport, copyDisclosureSource } from './js/privacy-export
 // v1.3-FE1 前端模块化 Phase 1:纯搬家,import 回同名绑定。state.js = state 骨架 + 消息窗口化常量(并挂 window.state 兼容层);
 // util.js = 无状态 DOM/格式化小工具;net.js = token 读取 + 带鉴权头的 api() 封装。
 // index.html 的 <script src="/app.js"> 已加 type="module" 以启用 import(head 内预绘脚本不受影响)。
-import { state, MSG_WINDOW_THRESHOLD, MSG_WINDOW_TAIL, MSG_WINDOW_STEP } from './js/state.js';
-import { $, el, escapeHtml, fileBasename, fmtBytes, fmtTime, fmtTokens, toast, setStatus, autoGrow, paintSessionMeta, bindKeyboardClick } from './js/util.js';
-import { sayToThread } from './js/thread-say.js'; import { wcwToken, authHeaders, api, apiErrorInfo, apiErrText as rawApiErrText, readNdjsonStream, initToken, setNetworkErrorMessage } from './js/net.js';
+import { state, MSG_WINDOW_THRESHOLD } from './js/state.js';
+import { $, el, escapeHtml, fmtTime, fmtTokens, toast, autoGrow, paintSessionMeta, bindKeyboardClick } from './js/util.js';
+import { sayToThread } from './js/thread-say.js'; import { authHeaders, api, apiErrorInfo, apiErrText as rawApiErrText, readNdjsonStream, initToken, setNetworkErrorMessage } from './js/net.js';
 import { icon, hydrateIcons } from './js/icons.js';
-import { getLocale, initI18n, setLocale, t, tCount } from './js/i18n.js';
-import { activeTurnUserIsPersisted, captureScrollAnchor, messageDomKey, messageRenderSignature, normalizeTurnSegments, restoreScrollAnchor, turnToolAnchorId } from './js/turn-narrative.js';
+import { initI18n, setLocale, t, tCount } from './js/i18n.js';
+import { activeTurnUserIsPersisted, normalizeTurnSegments, turnToolAnchorId } from './js/turn-narrative.js';
 import { createChatScrollController, enableSmoothWheelScroll } from './js/chat-scroll.js';
 import { createSettingsOperationsDomain } from './js/settings-operations.js';
 import { mountReference } from './js/reference-player.js';
 import { openHyperLinkProject, warmHyperLink } from './js/hyperlink-open.js'; // the panel itself loads when it is opened
 import { createFileBrowserDomain } from './js/file-browser.js';
-import { ARTIFACT_KIND_ICON, createArtifactChangesDomain } from './js/artifact-changes.js';
+import { createArtifactChangesDomain } from './js/artifact-changes.js';
 import { createThreadTranscript } from './js/thread-transcript.js';
 import { createOperationsObservabilityDomain } from './js/operations-observability.js';
 import { createUsageDashboardDomain } from './js/usage-dashboard.js';
@@ -255,7 +255,6 @@ const {
   renderToolImageInto,
   renderToolResultInto,
   renderStaleBadgeInto,
-  saveAsPlaybook,
   safeStringify,
   setCtxWindowManual,
   syncContextWindowManual,
@@ -514,7 +513,6 @@ const {
   loadAgentRoles: () => loadAgentRoles(),
   refreshOverlayStatus: () => refreshOverlayStatus(),
   refreshMcpOps: probe => refreshMcpOps(probe),
-  updateShellPolling: () => updateShellPolling(),
   loadFileTree: () => loadFileTree(),
   renderArtifactsGallery: () => renderArtifactsGallery(),
   loadChanges: () => loadChanges(),
@@ -530,7 +528,6 @@ const {
 
 const {
   buildModal,
-  decide,
   decidePermission, permissionView, openPrompt,
   decidePlan,
   focusFirstInteractive,
@@ -538,7 +535,6 @@ const {
   handlePermissionRequest,
   humanizeToolName,
   installFocusTrap,
-  resolveClassicPromptIntervention,
   bindPromptQueueEvents,
   setComposerHint,
   settlePrompt,
@@ -557,12 +553,10 @@ const {
   appendToolOutput,
   expirePendingPlanCards,
   handlePlanEvent,
-  newShellSession,
   pushRawEvent,
   renderRawEventSnapshot,
   resolveClassicPlanIntervention,
   runTool,
-  updateShellPolling,
 } = createToolRuntimeDomain({
   apiErrText,
   decidePlan: (...args) => decidePlan(...args),
@@ -835,7 +829,6 @@ const {
   buildEmptyState,
   cliMissingCard,
   errorCard,
-  isFirstRun,
   isUntitledTitle,
   noteDisplayTitle,
   paintSessionTitle,
@@ -1271,8 +1264,6 @@ async function bootData() {
   // variant appears deterministically (isFirstRun() reads the now-loaded sessions + config, not just the
   // best-effort playbook re-render).
   else bootStepSync('renderCurrentSession', () => renderCurrentSession());
-  // v0.8-S2: PowerShell is the default-active tab, so start the shell-session poll now.
-  bootStepSync('updateShellPolling', () => updateShellPolling());
 }
 // v1.5 (§1.3): 首次连接本地服务失败 —— 不再只把英文错误塞进状态行 + toast,而是在对话区渲染显式故障卡
 // (大标题 +「无法连接本地服务」+ 三条可能原因 +「重试连接」+「查看日志/诊断」)。主画像第一次翻车最狠的点。

@@ -52,12 +52,9 @@ const SESSION_ALLOW = new Map([
   ['error.api.authToken', '「工作台会话令牌」＝ HTTP 鉴权 token（runtime.json 里那一枚），不是线程'],
   ['settings.browserTarget.system', '「复用用户会话」＝ 浏览器里的登录态，说的是系统浏览器'],
   ['settings.agentCli.hint.kimi', '「会话续接／原生会话」＝ Kimi ACP 协议自己的名词，改了就对不上它的文档'],
-  ['settings.resumeClaude', '「自动续接 Claude 会话」＝ 引擎侧 resume（claude --resume 那一层）'],
-  ['settings.resumeAgentCli', '同上，Agent CLI 侧的 resume'],
+  ['settings.resumeAgentCli', '「自动续接会话」＝ 引擎侧 resume（claude --resume 那一层）'],
   ['ctx.compact.hintExternal', '「从摘要重建原生会话」＝ 引擎侧上下文，不是如意这一层的线程'],
   ['turnActivity.notice.resumeRecovery', '「引擎会话已失效」＝ 引擎那一头断了，正是要说清是哪一层'],
-  ['toast.shellCreated', '「shell 会话」＝ 一个 PowerShell 进程'],
-  ['toast.shellEnded', '同上'],
 ]);
 
 // ── 省略号：禁的是【占位与按钮】上的省略号（§2.10.4「空状态与占位……不带省略号」）。 ──
@@ -65,12 +62,12 @@ const SESSION_ALLOW = new Map([
 // 判据不靠键名猜，靠一份显式清单：所有占位／按钮键在下面这张表里，表外的键不查省略号。
 const NO_ELLIPSIS_KEYS = [
   'ask.otherPlaceholder', 'ask.textPlaceholder', 'chat.placeholder', 'palette.placeholder',
-  'plan.card.notePlaceholder', 'session.search', 'session.rename.placeholder', 'session.name',
+  'plan.card.notePlaceholder', 'session.search', 'session.name',
   'skills.searchPlaceholder', 'workflow.steerBox.placeholder',
   'stewardShell.compose.placeholder', 'stewardShell.compose.placeholderChange',
   'stewardShell.drawer.askPlaceholder', 'stewardShell.drawer.composerPlaceholder',
   'modelMenu.manageProviders', 'workspace.browse', 'common.custom',
-  'settings.update.browse', 'settings.mcp.import', 'settings.externalMcpServer.import',
+  'settings.update.browse', 'settings.mcp.import',
 ];
 
 function flatten(object, prefix, out) {
@@ -133,10 +130,7 @@ ok(zh['shell.settingClassic'] === '工作台' && zh['shell.settingSteward'] === 
   '3 启动默认视角两项 = 管家（默认）／工作台（§2.7 末条；不再叫「经典」）');
 // §13.12 K8 ①②
 ok(zh['stewardShell.drawer.lastSay'] === '它最后说', '3 焦点卡收工那一段说「它最后说」（§2.6 口径）');
-ok(zh['stewardShell.drawer.classicView'] === '在工作台打开'
-  && zh['stewardShell.board.classicView'] === '在工作台打开'
-  && zh['stewardShell.openClassic'] === '在工作台打开',
-  '3 「在工作台打开」三处逐字相同（一个动作只有一个说法）');
+ok(zh['stewardShell.drawer.classicView'] === '在工作台打开', '3 「在工作台打开」只剩一处，就是这个说法');
 // §13.7 ⑤：未命名线程的标题回落不再是视角名。
 ok(zh['session.untitled'] === '未命名线程',
   '3 未命名线程的标题回落是「未命名线程」，不是视角名「工作台」');
