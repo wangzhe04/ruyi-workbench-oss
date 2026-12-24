@@ -249,15 +249,21 @@ async function setClaudeThinkingEffort(value) {
     : t('modelMenu.effortChanged', { effort: t(`thinkingEffort.${effort || 'default'}`) }), 'ok');
   return true;
 }
+// 服务商清单只能整张送回去，而本页手里那份可能是旧的：别的窗口刚加的一家会连同密钥一起被抹掉。
+// 送之前读一次最新的清单，只改这一家的这几个字段；读不到才用手里的。
+async function providersWith(providerId, fields) {
+  let list = state.config?.providers || [];
+  try { const fresh = await api('/api/status'); if (Array.isArray(fresh?.config?.providers)) list = fresh.config.providers; } catch { /* 用手里的 */ }
+  return list.map(p => (p && p.id === providerId ? { ...p, ...fields } : p));
+}
 async function setProviderReasoningEffort(providerId, value) {
   const effort = PROVIDER_REASONING_EFFORTS_UI.includes(value) ? value : '';
   const previousProviders = state.config?.providers || [];
   const current = previousProviders.find(p => p.id === providerId);
   if (!current || String(current.reasoningEffort || '') === effort) return true;
-  const providers = previousProviders.map(p => p.id === providerId ? { ...p, reasoningEffort: effort } : p);
-  state.config.providers = providers;
+  state.config.providers = previousProviders.map(p => p.id === providerId ? { ...p, reasoningEffort: effort } : p);
   onEngineConfigChanged();
-  const saved = await saveConfigPartial({ providers });
+  const saved = await saveConfigPartial({ providers: await providersWith(providerId, { reasoningEffort: effort }) });
   if (!saved) {
     state.config.providers = previousProviders;
     onEngineConfigChanged();
@@ -318,6 +324,7 @@ async function setEngineModel(providerId, modelId, opts = {}) {
   // the numerator remains useful and ctxWindow now rejects a route-mismatched usage limit.
   if (state.status) state.status.contextWindowResolved = null;
   updateContextMeter();
+  if (patch?.providers) patch.providers = await providersWith(pid, { model: modelId || '' });
   const saved = scope === 'global' ? await saveConfigPartial(patch) : false;
   onEngineConfigChanged();
   updateEngineDependentUI();
@@ -385,18 +392,17 @@ async function deleteProviderModel(providerId, modelId) {
     ...(Array.isArray(current.hiddenModels) ? current.hiddenModels : []).map(v => String(v || '').trim()).filter(Boolean),
     id,
   ])];
-  const next = {
-    ...current,
+  const fields = {
     models,
     hiddenModels: hidden,
     model: String(current.model || '') === id ? (models.length ? modelIdOf(models[0]) : '') : String(current.model || ''),
   };
-  const patch = { providers: (state.config.providers || []).map(p => (p && p.id === pid ? next : p)) };
+  const patch = { providers: (state.config.providers || []).map(p => (p && p.id === pid ? { ...current, ...fields } : p)) };
   // 乐观更新；存不进去（saveConfigPartial 返回 false）就把整张 providers 退回原样，不报「已移除」。
   const previousProviders = state.config.providers;
   Object.assign(state.config, patch);
   let saved = false;
-  try { saved = await saveConfigPartial(patch); }
+  try { saved = await saveConfigPartial({ providers: await providersWith(pid, fields) }); }
   catch (e) { toast(t('modelMenu.deleteFailed', { error: apiErrText(e) }), 'err'); }
   if (!saved) {
     state.config.providers = previousProviders;
