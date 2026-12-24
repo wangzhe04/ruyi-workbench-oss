@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-24T10:14:46.832Z",
+  "generatedAt": "2026-12-24T10:16:07.999Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -1422,6 +1422,7 @@
         "dev-harness\\unit\\fixture-home-per-test.test.js",
         "dev-harness\\unit\\net-errors.test.js",
         "dev-harness\\unit\\privacy-missing-config-vault.test.js",
+        "dev-harness\\unit\\provider-settings-page.test.js",
         "dev-harness\\unit\\semantic-switch-merge.test.js",
         "dev-harness\\unit\\session-execution-read-epoch.test.js",
         "dev-harness\\unit\\surface-hardening-w2.test.js",
@@ -1769,6 +1770,8 @@
         "dev-harness\\unit\\context-compact-trigger.test.js",
         "dev-harness\\unit\\credential-config-upgrade.test.js",
         "dev-harness\\unit\\first-chat-provider-default.test.js",
+        "dev-harness\\unit\\onboarding-wizard-page.test.js",
+        "dev-harness\\unit\\provider-settings-page.test.js",
         "dev-harness\\unit\\scheduler-enable-and-run-now.test.js",
         "dev-harness\\unit\\settings-catalog.test.js",
         "dev-harness\\unit\\work-data-maintenance-http.test.js",
@@ -1803,7 +1806,8 @@
         "dev-harness\\meta-guard.e2e.js",
         "dev-harness\\store-walkthrough-w1.e2e.js",
         "dev-harness\\unit\\frontend-failure-paths.test.js",
-        "dev-harness\\unit\\project-role-clamp.test.js"
+        "dev-harness\\unit\\project-role-clamp.test.js",
+        "dev-harness\\unit\\workflow-editor-keeps-text.test.js"
       ]
     },
     {
@@ -1825,7 +1829,8 @@
         "dev-harness\\meta-guard.e2e.js",
         "dev-harness\\store-walkthrough-w1.e2e.js",
         "dev-harness\\unit\\frontend-failure-paths.test.js",
-        "dev-harness\\unit\\project-role-clamp.test.js"
+        "dev-harness\\unit\\project-role-clamp.test.js",
+        "dev-harness\\unit\\workflow-editor-keeps-text.test.js"
       ]
     },
     {
@@ -1847,6 +1852,7 @@
         "dev-harness\\store-walkthrough-w1.e2e.js",
         "dev-harness\\ui-bugfix.static.e2e.js",
         "dev-harness\\unit\\frontend-failure-paths.test.js",
+        "dev-harness\\unit\\workflow-editor-keeps-text.test.js",
         "dev-harness\\workflow-editor-inspector.browser.e2e.js"
       ]
     },
@@ -1869,6 +1875,7 @@
         "dev-harness\\store-walkthrough-w1.e2e.js",
         "dev-harness\\ui-bugfix.static.e2e.js",
         "dev-harness\\unit\\frontend-failure-paths.test.js",
+        "dev-harness\\unit\\workflow-editor-keeps-text.test.js",
         "dev-harness\\workflow-editor-inspector.browser.e2e.js"
       ]
     },
@@ -1911,7 +1918,9 @@
         "dev-harness\\meta-guard.e2e.js",
         "dev-harness\\onboarding.e2e.js",
         "dev-harness\\onboarding.static.e2e.js",
-        "dev-harness\\provider-custom-headers.e2e.js"
+        "dev-harness\\provider-custom-headers.e2e.js",
+        "dev-harness\\unit\\onboarding-wizard-page.test.js",
+        "dev-harness\\unit\\provider-settings-page.test.js"
       ]
     },
     {
@@ -2623,6 +2632,7 @@
         "dev-harness\\unit\\frontend-failure-paths.test.js",
         "dev-harness\\unit\\internal-mcp-relay.test.js",
         "dev-harness\\unit\\release-audit-w4-gates.test.js",
+        "dev-harness\\unit\\workflow-editor-keeps-text.test.js",
         "dev-harness\\usage-claude-cached.e2e.js",
         "dev-harness\\usage-subagent-ledger.e2e.js",
         "dev-harness\\wait-primitive.e2e.js"
@@ -2714,6 +2724,7 @@
         "dev-harness\\steward-drawer.e2e.js",
         "dev-harness\\steward-drawer.static.e2e.js",
         "dev-harness\\unit\\frontend-failure-paths.test.js",
+        "dev-harness\\unit\\monthly-budget-currency.test.js",
         "dev-harness\\unit\\steward-model-menu.test.js",
         "dev-harness\\usage-claude-cached.e2e.js",
         "dev-harness\\usage-dashboard.e2e.js",
@@ -2933,7 +2944,8 @@
         "dev-harness\\autonomy-grant.e2e.js",
         "dev-harness\\frontend-domains.static.e2e.js",
         "dev-harness\\meta-guard.e2e.js",
-        "dev-harness\\session-search.e2e.js"
+        "dev-harness\\session-search.e2e.js",
+        "dev-harness\\unit\\activity-and-storage-page.test.js"
       ]
     },
     {
@@ -2952,7 +2964,8 @@
         "dev-harness\\frontend-domains.static.e2e.js",
         "dev-harness\\metrics-panel.e2e.js",
         "dev-harness\\session-storage-v2.e2e.js",
-        "dev-harness\\storage-steward.e2e.js"
+        "dev-harness\\storage-steward.e2e.js",
+        "dev-harness\\unit\\activity-and-storage-page.test.js"
       ]
     },
     {
@@ -3933,7 +3946,8 @@
       "auth": "token",
       "coveredBy": [
         "dev-harness\\hyperlink-playback.browser.e2e.js",
-        "dev-harness\\unit\\external-bots-retry-api.test.js"
+        "dev-harness\\unit\\external-bots-retry-api.test.js",
+        "dev-harness\\unit\\hyperlink-window.test.js"
       ]
     },
     {
@@ -4114,7 +4128,8 @@
         "dev-harness\\config-mutate-mcp-parity.e2e.js",
         "dev-harness\\frontend-domains.static.e2e.js",
         "dev-harness\\session-storage-v2.e2e.js",
-        "dev-harness\\storage-steward.e2e.js"
+        "dev-harness\\storage-steward.e2e.js",
+        "dev-harness\\unit\\activity-and-storage-page.test.js"
       ]
     },
     {
@@ -4132,7 +4147,8 @@
       "coveredBy": [
         "dev-harness\\frontend-domains.static.e2e.js",
         "dev-harness\\session-storage-v2.e2e.js",
-        "dev-harness\\storage-steward.e2e.js"
+        "dev-harness\\storage-steward.e2e.js",
+        "dev-harness\\unit\\activity-and-storage-page.test.js"
       ]
     },
     {
