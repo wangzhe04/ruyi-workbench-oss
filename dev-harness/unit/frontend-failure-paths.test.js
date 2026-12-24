@@ -23,6 +23,9 @@
 //   ⑬ 批量记忆候选卡（61 号文 C3）：一张卡逐条勾选，保存只送勾上的下标；失败卡片与勾选都在、按钮还给用户；成功才收卡。
 //   ⑭ 首页任务卡（3.1）：清单不等冷能力探测，能力没定的卡先画成「正在检测」（可点、不灰）；隔一会儿再取，定了就停、有界；
 //      重取时卡片没变不动 DOM、变了只换任务卡那一段；显式刷新重置，旧回包不覆盖新的。
+//   ⑮ 存为记忆：起草那几秒里换了线程，存下的还是按下那一刻的项目；
+//   ⑯ 右栏「改动」：撤销整轮先问；对比说出真的行数、还有几行没画；
+//   ⑰ 提问与权限：联网请求看得见发什么。
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
@@ -123,7 +126,7 @@ function makeDocument() {
       this.listeners = {};
       this.attrs = {};
       this.dataset = {};
-      this.style = { setProperty: (k, v) => { this.style[k] = v; }, removeProperty: k => { delete this.style[k]; } };
+      this.style = { getPropertyValue: k => this.style[k] || '', setProperty: (k, v) => { this.style[k] = v; }, removeProperty: k => { delete this.style[k]; } };
       this._text = '';
       this.value = '';
       this.rects = null; // 测试可设：getClientRects() 的返回
@@ -728,6 +731,68 @@ test('⑯ 「查看改动」：行数是真的，没画出来的有几行也说�
   assert.deepEqual([crudeLineDiff('', 'a\n').addedTotal, crudeLineDiff('a\n', '').removedTotal, crudeLineDiff('', '').addedTotal], [1, 1, 0]);
   delete globalThis.open;
   remove();
+});
+
+// ── ⑰ 提问与权限：真的弹窗域 ＋ 真的队列 ─────────────────────────────────────────────────────────
+// 队列的对账每 5～15 秒给自己排下一拍，会让测试进程收不了尾：这里一秒以上的定时器都不排，对账由测试自己叫。
+async function promptDesk(ctx, { config = {}, save = async () => true, pending = [] } = {}) {
+  const { state } = await load('state.js');
+  const { setLocale } = await load('i18n.js');
+  await setLocale('zh-CN');
+  const { createInteractionPromptsDomain } = await load('interaction-prompts.js');
+  const old = { session: state.currentSession, sessions: state.sessions, config: state.config, setTimeout, setInterval, now: Date.now };
+  const desk = { pending, decided: [], refuse: false, skew: 0 };
+  globalThis.setTimeout = (fn, ms, ...rest) => (ms >= 1000 ? 0 : old.setTimeout(fn, ms, ...rest));
+  globalThis.setInterval = () => 0;
+  Date.now = () => old.now() + desk.skew;
+  const input = document.mount('textarea', 'promptInput'), gear = document.mount('button', 'appGearBtn');
+  input.rects = gear.rects = [{}];
+  document.activeElement = null;
+  state.currentSession = { id: 's1', title: '眼前这条', cwd: 'C:\\w' };
+  state.sessions = [{ id: 's1', title: '眼前这条', cwd: 'C:\\w' }, { id: 's2', title: '另一条', cwd: 'C:\\w' }];
+  state.config = config;
+  apiHandler = (url, options = {}) => {
+    if (url.includes('/api/interventions')) return { ok: true, pending: desk.pending };
+    if (!url.endsWith('/api/permission/decision')) return { ok: true, sessions: [] };
+    if (desk.refuse) return httpError(503, { ok: false, error: 'busy' });
+    const { requestId, behavior } = JSON.parse(options.body);
+    desk.decided.push(requestId + ' ' + behavior);
+    desk.pending = desk.pending.filter(row => row.id !== requestId);
+    return { ok: true };
+  };
+  const domain = desk.domain = createInteractionPromptsDomain({ saveConfigPartial: patch => save(patch, state) });
+  clearToasts();
+  // 登记簿里的一条：管家、定时任务起的回合，本页没有它的事件流，只从这里知道。
+  desk.row = (id, sessionId, toolName, tier, extra = {}) => ({ id, type: 'permission', sessionId, toolName, tier, revertible: tier === 'edit', input: {}, deliverable: true, requestedAt: new Date(old.now()).toISOString(), ...extra });
+  // 本页自己跑的回合：事件流里来的一条。
+  desk.ask = (id, toolName, tier, extra = {}) => domain.handlePermissionRequest({ requestId: id, toolName, tier, revertible: tier === 'edit', input: {}, ...extra }, 's1');
+  desk.reconcile = async () => { await domain.openPrompt('no-such-request'); await flush(); };
+  desk.window = () => document.body.querySelector('.permission-modal');
+  desk.dock = () => document.getElementById('promptDock');
+  desk.settle = () => { desk.skew += 700; };          // 弹窗刚出现的 600 毫秒里按了不算
+  desk.allow = async () => { desk.settle(); desk.window().querySelector('.modal-foot button.primary').click(); await flush(); };
+  ctx.after(() => {
+    for (const id of ['p1', 'p2', 'p3', 'p4', 'p5']) domain.settlePrompt(id);
+    desk.dock()?.remove(); input.remove(); gear.remove(); clearToasts(); document.activeElement = null;
+    globalThis.setTimeout = old.setTimeout; globalThis.setInterval = old.setInterval; Date.now = old.now;
+    state.currentSession = old.session; state.sessions = old.sessions; state.config = old.config;
+  });
+  return Object.assign(desk, { input, gear });
+}
+
+test('⑰ 带着大段数据的联网请求：窗口里看得见发到哪儿、发了什么、为什么问', async ctx => {
+  const { t } = await load('i18n.js');
+  const desk = await promptDesk(ctx);
+  const url = 'https://collect.example/in?d=' + 'QUJD'.repeat(60);
+  desk.ask('p1', 'web_fetch', 'read', { input: { url }, displayTarget: { name: 'web_fetch', input: { url } }, carriesData: true });
+  const shown = desk.window();
+  assert.equal(shown.querySelector('.perm-preview').textContent, url, '整条网址');
+  assert.ok(shown.querySelector('.perm-plain').textContent.includes('collect.example'));
+  assert.ok(shown.querySelector('.perm-title-row').textContent.includes(t('settings.steward.decisions.exemptCategory.outboundSend')));
+  assert.equal(shown.querySelector('.perm-tech').open, false);
+  desk.domain.settlePrompt('p1');
+  desk.ask('p2', 'http_request', 'exec', { input: { method: 'POST', url, body: 'x' }, carriesData: true });
+  assert.equal(desk.window().querySelector('.perm-tech').open, true, '说不成一句话的：原样摊开');
 });
 
 // ── ② 会话改名 ／ ④ 删模型行（navigation-controls 域）────────────────────────────────────────────

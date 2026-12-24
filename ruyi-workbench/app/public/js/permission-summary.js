@@ -60,7 +60,12 @@ const oneLine = value => visibleText(splitLines(String(value ?? '').trim()).join
 
 // 会执行一段文字的几种工具：屏上要看得见那段文字本身。
 const COMMAND_TOOLS = Object.freeze({ powershell_run: 'command', script_run: 'code', shell_start: 'command', shell_send: 'input' });
-export const isCommandTool = tool => Object.hasOwn(COMMAND_TOOLS, tool);
+// 把一个网址或一句查询发到网上去的工具：问的就是「这一串要不要发出去」，所以那一串也得看得见。带 mcp__xx__ 前缀的同样是它。
+// 只收除了这一串再没有别的内容会发出去的：http_request 与各家的 fetch 还可能带方法和正文，它们照旧看技术详情。
+const WEB_TOOLS = Object.freeze({ web_fetch: 'url', WebFetch: 'url', FetchURL: 'url', browser_open: 'url', web_search: 'query', WebSearch: 'query' });
+const webField = tool => { const bare = String(tool || '').replace(/^.*__/, ''); return Object.hasOwn(WEB_TOOLS, bare) ? WEB_TOOLS[bare] : ''; };
+const siteOf = text => { try { return new URL(text.trim()).host; } catch { return ''; } };
+export const isCommandTool = tool => Object.hasOwn(COMMAND_TOOLS, tool) || webField(tool) !== '';
 // 这些字段屏上有（下面那句话、预览或文件夹），或者不改变会发生什么。别的字段一旦有值，就不能说「全在这里了」。
 const TOLD_FIELDS = Object.freeze({
   powershell_run: ['command', 'cwd', 'timeoutMs', 'description'], script_run: ['language', 'code', 'cwd', 'timeoutMs', 'description'],
@@ -108,6 +113,8 @@ export function permissionPlainSummary(tool, input, { t, humanizeToolName = name
   if (tool === 'motion_build') return { text: t('permission.plain.motionBuild', { file: file(i.dest) }), preview: String(i.path || '') };
   if (tool === 'media_generate') return { text: t('permission.plain.generateMedia', { file: file(i.dest) }), preview: String(i.prompt || i.taskId || '') };
   if (tool === 'http_download' && i.url) return { text: t('permission.plain.download', { url: String(i.url), file: file(i.dest) }), preview: '' };
+  const sent = webField(tool) ? i[webField(tool)] : '';
+  if (sent && typeof sent === 'string') return { text: t('permission.plain.onFile', { verb: humanizeToolName(tool), file: clipText(oneLine(siteOf(sent) || sent), 60) }), preview: sent };
   if (i.path) return { text: t('permission.plain.onFile', { verb: humanizeToolName(tool), file: file(i.path) }), preview: '' };
   return null;
 }
@@ -143,6 +150,7 @@ function headlineOf(tool, input, { t, humanizeToolName, ownFolder }) {
 
 // 小窗、右栏、对话里的卡共用的一条判据：屏上这几句是不是已经是全部内容（complete）。是，才可以就地「允许」；不是，就给「看详情」。
 //   · 只读的不改东西，可撤销的改动按一下就能退回；
+//   · 联网请求带着大段数据（carriesData）的那一问：永远先点开，看清是什么、发到哪儿；
 //   · 其余的要整句都在：没截断、没有第二行、每个会改变结果的字段都写出来了。往开着的终端里打字不算 —— 那个终端此刻在哪个文件夹没人知道。
 export function describePermission(payload, { t, humanizeToolName = name => String(name || ''), threadFolder = '' } = {}) {
   const target = payload?.displayTarget || { name: payload?.toolName || '', input: payload?.input };
@@ -153,7 +161,7 @@ export function describePermission(payload, { t, humanizeToolName = name => Stri
   return {
     text: clipText(full, PERMISSION_HEADLINE_MAX_CHARS),
     folder: folder ? t('permission.plain.folder', { folder }) : '',
-    note: (payload?.exemptCategories || []).map(key => stewardExemptCategoryLabel(key, t)).join(' · '),
-    complete: whole && (permissionTier(payload?.tier) === 'read' || payload?.revertible === true || told),
+    note: [...new Set([...(payload?.exemptCategories || []), ...(payload?.carriesData === true ? ['outbound_send'] : [])])].map(key => stewardExemptCategoryLabel(key, t)).join(' · '),
+    complete: whole && payload?.carriesData !== true && (permissionTier(payload?.tier) === 'read' || payload?.revertible === true || told),
   };
 }

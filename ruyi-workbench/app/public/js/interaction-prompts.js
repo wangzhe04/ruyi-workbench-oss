@@ -4,7 +4,7 @@
 import { state } from './state.js';
 import { api } from './net.js';
 import { $, el, toast } from './util.js';
-import { bundledToolName, describePermission as describeRequest, isCommandTool, permissionVerb, permissionPlainSummary, permissionPreviewText, permissionTier, permissionTierMeta, stewardExemptCategoryLabel } from './permission-summary.js';
+import { bundledToolName, describePermission as describeRequest, isCommandTool, permissionVerb, permissionPlainSummary, permissionPreviewText, permissionTier, permissionTierMeta } from './permission-summary.js';
 import { icon } from './icons.js';
 import { t } from './i18n.js';
 // 32 号文 §4（M2-a）：模态原语（背影／焦点陷阱／焦点归还／__cancel）落在叶子 js/modal.js，
@@ -523,14 +523,13 @@ function renderPermissionModal(item, ctx) {
   const titleRow = el('div', 'perm-title-row');
   const own = evt.ownFolder === true, verb = permissionVerb(display.name, { humanizeToolName, ownFolder: own });
   titleRow.append(el('span', 'perm-verb', verb));
-  const badge = el('span', `perm-tier ${tierMeta.cls}`);
+  const badge = el('span', `perm-tier ${tierMeta.cls}`), view = describePermission(item);
   badge.append(el('span', 'perm-tier-dot'), el('span', '', tierMeta.label));
   if (!own) titleRow.append(badge);   // 「修改」说的是项目里的文件，这次一个都不碰
-  // 为什么停下来问(删数据 / 关程序 …),与管家「事项待决」同一份说法。
-  if (evt.exemptCategories?.length) titleRow.append(el('span', 'steward-decision-category', evt.exemptCategories.map(key => stewardExemptCategoryLabel(key, t)).join(' · ')));
+  // 为什么停下来问(删数据 / 关程序 / 往外发一大段数据 …),与管家「事项待决」同一份说法。
+  if (view.note) titleRow.append(el('span', 'steward-decision-category', view.note));
   body.append(titleRow);
   const plain = permissionPlainSummary(display.name, display.input, { t, humanizeToolName, ownFolder: own });
-  const view = describePermission(item);
   if (plain) body.appendChild(el('p', 'perm-plain', plain.text));
   if (view.folder) body.appendChild(el('p', 'perm-folder', view.folder));
   // Revertibility line — the decision-moment trust signal (B3). Uses the event's `revertible` field
@@ -546,7 +545,8 @@ function renderPermissionModal(item, ctx) {
   }
   const tech = document.createElement('details');
   tech.className = 'perm-tech';
-  tech.open = document.documentElement.getAttribute('data-ui-mode') === 'pro' && !plain;   // 认得的动作：人话已经说清，技术详情收起
+  // 认得的动作：人话已经说清，技术详情收起。带着大段数据往外发、又认不出的：直接摊开，不让人只看着一个动词按「允许」。
+  tech.open = !plain && (evt.carriesData === true || document.documentElement.getAttribute('data-ui-mode') === 'pro');
   tech.appendChild(el('summary', '', t('permission.plain.techDetails')));
   tech.appendChild(el('div', 's-title perm-rawname', tool));
   const pre = el('pre'); pre.style.cssText = preStyle;
