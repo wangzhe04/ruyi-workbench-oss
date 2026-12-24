@@ -10,7 +10,13 @@ const { functionBlock } = require('../lib/source-slice');
 const { CHANNEL, PHASES, routeFor, install } = require('../lib/media-image-timing.cjs');
 const sourceRoot = path.resolve(__dirname, '../../ruyi-workbench/app/src');
 
-for (const name of ['13bc-media-image-processor.js', '13bd-media-image-service.js', '13be-media-image-host.js']) {
+// 13bc and 13bd report through the one function in 13ba. 13be still has a copy; when it goes, take its name out here.
+const TRACERS = ['13ba-media-image-contract.js', '13be-media-image-host.js'];
+test('no other module brings its own copy of the function that reports the steps', () => {
+  assert.deepEqual(fs.readdirSync(sourceRoot).filter(name => name.endsWith('.js')
+    && fs.readFileSync(path.join(sourceRoot, name), 'utf8').includes('function tracePhase(')), TRACERS);
+});
+for (const name of TRACERS) {
   const source = fs.readFileSync(path.join(sourceRoot, name), 'utf8');
   const body = functionBlock(source, 'tracePhase');
   assert.ok(body);

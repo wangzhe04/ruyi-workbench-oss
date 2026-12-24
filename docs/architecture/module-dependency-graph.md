@@ -7,7 +7,7 @@
 
 | 模块 | 顶层符号 | 跨模块符号引用 | 模块边 | 前向边 | 重复导出 | 强连通分量 |
 |---:|---:|---:|---:|---:|---:|---:|
-| 197 | 5755 | 5517 | 1244 | 74 | 0 | 1 |
+| 197 | 5755 | 5521 | 1246 | 74 | 0 | 1 |
 
 “前向边”表示较早拼接的模块引用较晚模块，依赖函数提升或延迟执行；它不是自动判错，但已由债务上限锁住，禁止无评审增加。
 
@@ -148,7 +148,7 @@
 | 130 | `13f-native-tool-schemas.js` | transport | 5 | 1 | 1 |
 | 131 | `13-http-router.js` | transport | 78 | 296 | 38 |
 | 132 | `13bq-hyperlink-page.js` | unclassified | 2 | 16 | 6 |
-| 133 | `13b-api-domain-routes.js` | transport | 44 | 73 | 13 |
+| 133 | `13b-api-domain-routes.js` | transport | 44 | 74 | 13 |
 | 134 | `13c-overlay-routes.js` | transport | 11 | 13 | 3 |
 | 135 | `13d-core-domain-routes.js` | transport | 45 | 153 | 15 |
 | 136 | `13e-pretender-index.js` | transport | 61 | 44 | 9 |
@@ -192,13 +192,13 @@
 | 174 | `13an-work-data-disposable-tree.js` | unclassified | 1 | 0 | 0 |
 | 175 | `13ak-work-data-cold-operations.js` | unclassified | 1 | 10 | 9 |
 | 176 | `13am-work-data-maintenance-runtime.js` | unclassified | 1 | 11 | 9 |
-| 177 | `13ap-session-fulltext-index.js` | unclassified | 4 | 30 | 12 |
+| 177 | `13ap-session-fulltext-index.js` | unclassified | 4 | 31 | 13 |
 | 178 | `13as-session-fulltext-consumers.js` | unclassified | 10 | 34 | 13 |
 | 179 | `13ba-media-image-contract.js` | unclassified | 1 | 1 | 1 |
 | 180 | `13bb-media-derived-store.js` | unclassified | 1 | 2 | 2 |
-| 181 | `13bc-media-image-processor.js` | unclassified | 1 | 0 | 0 |
+| 181 | `13bc-media-image-processor.js` | unclassified | 1 | 1 | 1 |
 | 182 | `13bd-media-image-service.js` | unclassified | 1 | 1 | 1 |
-| 183 | `13be-media-image-host.js` | unclassified | 1 | 31 | 15 |
+| 183 | `13be-media-image-host.js` | unclassified | 1 | 32 | 15 |
 | 184 | `13aq-work-data-native-adapters.js` | unclassified | 1 | 20 | 15 |
 | 185 | `13ar-work-data-verifier-entry.js` | unclassified | 1 | 3 | 2 |
 | 186 | `13aw-work-data-root-preference.js` | unclassified | 1 | 1 | 1 |
@@ -968,6 +968,7 @@
 | `13am-work-data-maintenance-runtime.js` | `13al-work-data-maintenance-http.js` | backward | `WorkDataMaintenanceHttp` |
 | `13ap-session-fulltext-index.js` | `00-boot.js` | backward | `MediaImageHooks`, `SemanticFailurePolicy`, `SemanticRuntimeHooks`, `SessionFullTextHooks`, `WorkDataMaintenanceHooks`, `WorkDataRootHooks`, `crypto`, `decodeTextFileBytes`, `fsp`, `path`, `paths`, `text` |
 | `13ap-session-fulltext-index.js` | `01-config.js` | backward | `atomicWriteJson`, `readConfig`, `safeSessionId` |
+| `13ap-session-fulltext-index.js` | `01ak-work-data-attachment-runtime.js` | backward | `WorkDataAttachmentRuntime` |
 | `13ap-session-fulltext-index.js` | `01p-work-data-store.js` | backward | `WorkDataStore` |
 | `13ap-session-fulltext-index.js` | `02-session-store.js` | backward | `createSessionFullTextSource`, `sessionFullTextSourceSerial`, `workDataKeys` |
 | `13ap-session-fulltext-index.js` | `04-permission-runtime.js` | backward | `sanitizeFsSegmentName`, `turnSettlers` |
@@ -1039,7 +1040,7 @@
 | `13ax-work-data-attachment-upload.js` | `01ak-work-data-attachment-runtime.js` | backward | `WorkDataAttachmentRuntime` |
 | `13ax-work-data-attachment-upload.js` | `02-session-store.js` | backward | `toolImageSessionTag`, `workDataKeys` |
 | `13ax-work-data-attachment-upload.js` | `04-permission-runtime.js` | backward | `sanitizeFsSegmentName` |
-| `13b-api-domain-routes.js` | `00-boot.js` | backward | `ASR_MAX_BODY_BYTES`, `CheckpointDiffReviews`, `MigrationHooks`, `RuyiHyperLink`, `URL`, `apiFailure`, `apiSessionIdInvalid`, `appendUsageLedger`, `computeProviderCost`, `crypto`, `fsp`, `json`, `nowIso`, `os`, `path`, `paths`, `safeJsonParse` |
+| `13b-api-domain-routes.js` | `00-boot.js` | backward | `ASR_MAX_BODY_BYTES`, `CheckpointDiffReviews`, `MediaImageHooks`, `MigrationHooks`, `RuyiHyperLink`, `URL`, `apiFailure`, `apiSessionIdInvalid`, `appendUsageLedger`, `computeProviderCost`, `crypto`, `fsp`, `json`, `nowIso`, `os`, `path`, `paths`, `safeJsonParse` |
 | `13b-api-domain-routes.js` | `00b-ruyi-names.js` | backward | `isToolboxServerId` |
 | `13b-api-domain-routes.js` | `01-config.js` | backward | `buildUserEnvelope`, `generateMcpConfig`, `mutateConfig`, `readConfig`, `readJsonBody`, `safeSessionId`, `send`, `writeToChild` |
 | `13b-api-domain-routes.js` | `02-session-store.js` | backward | `bumpMissionChangeSeq`, `journalRevertLogRecord`, `journalRollback`, `mutateSession`, `rewindSession`, `saveSession` |
@@ -1055,8 +1056,9 @@
 | `13ba-media-image-contract.js` | `01h-privacy-core.js` | backward | `PrivacyCore` |
 | `13bb-media-derived-store.js` | `01p-work-data-store.js` | backward | `WorkDataStore` |
 | `13bb-media-derived-store.js` | `01x-work-data-migration-codecs.js` | backward | `WorkDataMigrationCodecs` |
+| `13bc-media-image-processor.js` | `13ba-media-image-contract.js` | backward | `MediaImageContract` |
 | `13bd-media-image-service.js` | `13ba-media-image-contract.js` | backward | `MediaImageContract` |
-| `13be-media-image-host.js` | `00-boot.js` | backward | `MediaImageHooks`, `URL`, `WorkDataMaintenanceHooks`, `apiFailure`, `crypto`, `externalRoot`, `fs`, `fsp`, `json`, `path`, `paths` |
+| `13be-media-image-host.js` | `00-boot.js` | backward | `MediaImageHooks`, `URL`, `WorkDataAttachmentUploadHooks`, `WorkDataMaintenanceHooks`, `apiFailure`, `crypto`, `externalRoot`, `fs`, `fsp`, `json`, `path`, `paths` |
 | `13be-media-image-host.js` | `01-config.js` | backward | `assertSessionIdForPath`, `atomicWriteJson`, `readConfig`, `readJsonBody`, `send`, `tokenOk` |
 | `13be-media-image-host.js` | `01p-work-data-store.js` | backward | `WorkDataStore` |
 | `13be-media-image-host.js` | `02-session-store.js` | backward | `loadSession`, `sessionSaveIsTombstoned` |

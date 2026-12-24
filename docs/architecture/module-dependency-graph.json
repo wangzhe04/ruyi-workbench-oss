@@ -5,8 +5,8 @@
   "summary": {
     "modules": 197,
     "providedSymbols": 5755,
-    "requiredSymbols": 5517,
-    "edges": 1244,
+    "requiredSymbols": 5521,
+    "edges": 1246,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -25037,6 +25037,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "MediaImageHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "MigrationHooks",
           "kinds": [
             "read"
@@ -40112,6 +40119,13 @@
           ]
         },
         {
+          "provider": "01ak-work-data-attachment-runtime.js",
+          "symbol": "WorkDataAttachmentRuntime",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "01p-work-data-store.js",
           "symbol": "WorkDataStore",
           "kinds": [
@@ -40527,7 +40541,15 @@
       "provides": [
         "MediaImageProcessor"
       ],
-      "requires": []
+      "requires": [
+        {
+          "provider": "13ba-media-image-contract.js",
+          "symbol": "MediaImageContract",
+          "kinds": [
+            "read"
+          ]
+        }
+      ]
     },
     {
       "file": "13bd-media-image-service.js",
@@ -40624,6 +40646,13 @@
           "symbol": "URL",
           "kinds": [
             "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "WorkDataAttachmentUploadHooks",
+          "kinds": [
+            "read"
           ]
         },
         {
@@ -54782,6 +54811,14 @@
     },
     {
       "from": "13ap-session-fulltext-index.js",
+      "to": "01ak-work-data-attachment-runtime.js",
+      "symbols": [
+        "WorkDataAttachmentRuntime"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "13ap-session-fulltext-index.js",
       "to": "01p-work-data-store.js",
       "symbols": [
         "WorkDataStore"
@@ -55403,6 +55440,7 @@
       "symbols": [
         "ASR_MAX_BODY_BYTES",
         "CheckpointDiffReviews",
+        "MediaImageHooks",
         "MigrationHooks",
         "RuyiHyperLink",
         "URL",
@@ -55586,6 +55624,14 @@
       "direction": "backward"
     },
     {
+      "from": "13bc-media-image-processor.js",
+      "to": "13ba-media-image-contract.js",
+      "symbols": [
+        "MediaImageContract"
+      ],
+      "direction": "backward"
+    },
+    {
       "from": "13bd-media-image-service.js",
       "to": "13ba-media-image-contract.js",
       "symbols": [
@@ -55599,6 +55645,7 @@
       "symbols": [
         "MediaImageHooks",
         "URL",
+        "WorkDataAttachmentUploadHooks",
         "WorkDataMaintenanceHooks",
         "apiFailure",
         "crypto",

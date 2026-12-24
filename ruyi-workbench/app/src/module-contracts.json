@@ -40215,7 +40215,15 @@
       "provides": [
         "MediaImageProcessor"
       ],
-      "requires": []
+      "requires": [
+        {
+          "provider": "13ba-media-image-contract.js",
+          "symbol": "MediaImageContract",
+          "kinds": [
+            "read"
+          ]
+        }
+      ]
     },
     {
       "file": "13bd-media-image-service.js",

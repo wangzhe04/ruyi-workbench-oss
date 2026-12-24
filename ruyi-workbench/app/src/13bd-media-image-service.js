@@ -1,22 +1,7 @@
 // Process-private capabilities for prepared image pixels. JSON references name an
 // existing capability; neither an upload record nor a stored manifest creates one.
 const MediaImageService = ((cryptoApi, HeadersApi) => {
-  // Read-only test diagnostics: fixed primitive events, no authority or payload.
-  // Invoke each observer separately: Node diagnostics_channel would turn a
-  // throwing subscriber into a later uncaughtException outside this try/catch.
-  const phaseObservers = require('node:process'), phaseChannel = 'ruyi:media-image-phase';
-  function tracePhase(phase) {
-    try {
-      if (!phaseObservers.listenerCount(phaseChannel)) return;
-      const event = Object.freeze({ phase });
-      for (const observer of phaseObservers.rawListeners(phaseChannel)) {
-        try {
-          const returned = Reflect.apply(observer, phaseObservers, [event]);
-          if (returned && typeof returned.then === 'function') Promise.resolve(returned).catch(() => {});
-        } catch { /* Observation cannot change settlement. */ }
-      }
-    } catch { /* Diagnostics cannot replace a product outcome. */ }
-  }
+  const { tracePhase } = MediaImageContract;
   const PREFIX = 'https://ruyi.invalid/protected-image/';
   const fail = suffix => { throw Object.assign(Error('privacy.image_' + suffix), { code: 'privacy.image_' + suffix, statusCode: 409 }); };
   const hash = value => cryptoApi.createHash('sha256').update(value).digest('hex');
