@@ -713,7 +713,7 @@ async function sampleProcessRss(pids) {
   try {
     // 128f-⑬:execFileSync → 异步 execFile(tasklist 本机数百毫秒;同步那一发期间整个服务不答话)。
     const out = await new Promise((resolve, reject) => {
-      cp.execFile('tasklist', ['/fo', 'csv', '/nh'], { encoding: 'utf8', timeout: 5000, windowsHide: true }, (err, stdout) => (err ? reject(err) : resolve(stdout)));
+      cp.execFile(programToStart('tasklist.exe'), ['/fo', 'csv', '/nh'], { encoding: 'utf8', timeout: 5000, windowsHide: true }, (err, stdout) => (err ? reject(err) : resolve(stdout)));
     });
     const want = new Set(pids.map(String));
     const rss = {};

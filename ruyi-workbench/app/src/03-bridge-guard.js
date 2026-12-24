@@ -1433,7 +1433,7 @@ async function guardWorkspaceExecute(cwd, ctx) {
   return { ok: true, cwd: abs };
 }
 // v1.0.2-S3: build the explorer.exe argv for /api/file/reveal WITHOUT touching a shell (路径含用户可控字符,
-// shell 拼接 = 命令注入)。绝不走 cmd.exe:调用方用 cp.spawn('explorer.exe', args, {detached,stdio:'ignore'}).unref()。
+// shell 拼接 = 命令注入)。绝不走 cmd.exe:调用方用 spawnDetachedChecked(command, args, {detached,stdio:'ignore'}),裸名由 00c 换成 %SystemRoot% 下的那一个。
 //   mode='select' → ['/select,' + absPath]  (注意 /select, 与路径是同一个参数, 逗号后直接拼路径, 资源管理器定位)
 //   mode='open'   → [absPath]               (explorer 按默认关联程序打开该文件)
 // 把关加固(收官复核):mode='open' 对可执行/脚本类扩展名自动降级为 'select'——否则被提示注入的模型可在
@@ -1645,7 +1645,7 @@ function windowsRegistryString(key, valueName) {
   if (process.platform !== 'win32') return '';
   try {
     const args = ['query', key, valueName == null ? '/ve' : '/v', ...(valueName == null ? [] : [valueName])];
-    const result = cp.spawnSync('reg.exe', args, { encoding: 'utf8', windowsHide: true, timeout: 1500 });
+    const result = cp.spawnSync(programToStart('reg.exe'), args, { encoding: 'utf8', windowsHide: true, timeout: 1500 });
     if (result.status !== 0) return '';
     const line = String(result.stdout || '').split(/\r?\n/).find(s => /\sREG_(?:EXPAND_)?SZ\s/.test(s));
     return line ? String(line).replace(/^.*?\sREG_(?:EXPAND_)?SZ\s+/, '').trim() : '';

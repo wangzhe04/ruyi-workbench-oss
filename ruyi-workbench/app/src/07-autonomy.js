@@ -2685,7 +2685,7 @@ function neutralizeInjectedPrefixes(s) {
 
 function gitExec(cwd, args, timeout = 30000) {
   return new Promise((resolve, reject) => {
-    cp.execFile('git', ['-C', cwd, ...args], { windowsHide: true, timeout, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
+    cp.execFile(programToStart('git', { cwd }), ['-C', cwd, ...args], { windowsHide: true, timeout, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
       if (err) { err.gitStderr = String(stderr || '').trim(); reject(err); }
       else resolve(String(stdout || '').trim());
     });
@@ -3071,7 +3071,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
     }
   }
 
-  const spawn = fakeClaude ? { command: process.execPath, args: [fakeClaude, ...args], opts: {} } : batchSafeSpawn(claude, args);
+  const spawn = fakeClaude ? { command: process.execPath, args: [fakeClaude, ...args], opts: {} } : batchSafeSpawn(claude, args, { cwd });
   const env = effectiveAnthropicEnv(config);
   for (const key of ['WCW_SESSION_ID', 'WCW_PORT', 'WCW_HOST', 'WCW_TOKEN']) delete env[key];
   for (const key of ['RUYI_INTERNAL_MCP_CAP', 'RUYI_INTERNAL_MCP_PORT']) delete env[key];

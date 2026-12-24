@@ -2890,6 +2890,7 @@ function classifyAgentMcpCandidate(raw, origin, view, managedKimi) {
 }
 
 // 架构还债批 3·B: .cmd/.bat 包装(batchSafeSpawn)与 cmd8191 整行预算抽至 01d-win-cmdline.js。
+programsOfRuyi([RUYI_VENDOR_BIN_ON_PATH, BUNDLED_PYTHON_RUNTIME && path.dirname(BUNDLED_PYTHON_RUNTIME)]);   // 00c: these stay usable when the package itself is the work folder
 
 // ============================================================================
 // P1(cmd8191 根治): npm 版 Claude Code 的 claude.cmd 只是 4 行 shim —— 内容即转发到同目录
@@ -2911,8 +2912,7 @@ function claudeShimExeFor(p) {
   if (/[\\/]/.test(p) || path.isAbsolute(p)) {
     shim = path.resolve(p);
   } else {
-    for (const dir of String(process.env.PATH || '').split(path.delimiter)) {
-      if (!dir) continue;
+    for (const dir of programFolders()) {
       const cand = path.join(dir, p);
       if (fs.existsSync(cand)) { shim = cand; break; }
     }
@@ -3031,7 +3031,7 @@ function spawnProbeAsync(command, args, spawnOpts = {}, timeout = 4000) {
     const done = result => { if (!settled) { settled = true; resolve(result); } };
     let child = null;
     try {
-      child = cp.spawn(command, args, { stdio: 'ignore', windowsHide: true, timeout, ...spawnOpts });
+      child = cp.spawn(programToStart(command), args, { stdio: 'ignore', windowsHide: true, timeout, ...spawnOpts });
     } catch (error) { done({ error, status: null }); return; }
     child.once('error', error => done({ error, status: null }));
     child.once('close', code => done({ error: null, status: code }));
@@ -3097,7 +3097,7 @@ function invalidateClaudePathCache() { _claudePathProbe = null; _cliProbeGenerat
 const AGENT_CLI_HOST = Object.freeze({
   detectClaudePath: () => detectClaudePath(),
   detectFromInstallCandidates: type => detectAgentCliPath(type),
-  resolveKimiNpmEntry: command => resolveKimiNpmEntry(command),
+  resolveKimiNpmEntry: (command, at) => resolveKimiNpmEntry(command, at),
   bundledNodeExe: () => bundledNodeExe(),
   syncMcpServersToKimi: config => syncMcpServersToKimi(config),
 });
@@ -3220,15 +3220,13 @@ function selectedAgentCli(config) {
   const detected = meta.detectPath(AGENT_CLI_HOST);
   return { ...meta, path: String(config && config[meta.pathKey] || detected || ''), detected };
 }
-function resolveKimiNpmEntry(command) {
+function resolveKimiNpmEntry(command, at) {
   const raw = String(command || '').trim();
   if (!/(?:^|[\\/])kimi(?:\.(?:cmd|ps1))?$/i.test(raw)) return '';
   let shim = raw;
   if (!path.isAbsolute(shim) && !/[\\/]/.test(shim)) {
     const names = [...new Set([shim, 'kimi.cmd', 'kimi.ps1'])];
-    outer: for (const rawDir of String(process.env.PATH || '').split(path.delimiter)) {
-      const dir = rawDir.trim().replace(/^"|"$/g, '');
-      if (!dir) continue;
+    outer: for (const dir of programFolders(at)) {
       for (const name of names) {
         const candidate = path.join(dir, name);
         if (fs.existsSync(candidate)) { shim = candidate; break outer; }
@@ -3243,9 +3241,9 @@ function resolveKimiNpmEntry(command) {
   return entries.find(candidate => fs.existsSync(candidate)) || '';
 }
 // 未登记的类型同 selectedAgentCli 口径归到 claude(即 batchSafeSpawn)。
-function prepareAgentCliSpawn(type, command, args) {
+function prepareAgentCliSpawn(type, command, args, at) {
   const argv = Array.isArray(args) ? args : [];
-  return AGENT_CLI_TYPES[normalizeAgentCliType(type)].prepareSpawn(AGENT_CLI_HOST, command, argv);
+  return AGENT_CLI_TYPES[normalizeAgentCliType(type)].prepareSpawn(AGENT_CLI_HOST, command, argv, at);
 }
 // 128f-⑬:健康检查那一项「选中的 CLI 起不起得来」。修前 computeHealth 每一次都【同步】跑一遍「<cli> --version」、不记忆 ——
 // 而 /api/status 每换一次线程就调一次(session-experience openSession),于是换线程这个动作每次都把整个服务钉住一次
@@ -3584,7 +3582,7 @@ function desktopPythonCandidates(root) {
 
 function probeDesktopPython(candidate, cwd, desktopEnv) {
   try {
-    const result = cp.spawnSync(candidate.command, [...(candidate.args || []), '-X', 'utf8', '-c', DESKTOP_PYTHON_IMPORT_PROBE], {
+    const result = cp.spawnSync(programToStart(candidate.command, { cwd }), [...(candidate.args || []), '-X', 'utf8', '-c', DESKTOP_PYTHON_IMPORT_PROBE], {
       cwd: cwd || undefined,
       env: { ...process.env, ...(desktopEnv || {}) },
       windowsHide: true,
@@ -3605,7 +3603,7 @@ function probeDesktopPythonAsync(candidate, cwd, desktopEnv) {
     let settled = false;
     const finish = probed => { if (!settled) { settled = true; resolve(probed); } };
     try {
-      cp.execFile(candidate.command, [...(candidate.args || []), '-X', 'utf8', '-c', DESKTOP_PYTHON_IMPORT_PROBE], {
+      cp.execFile(programToStart(candidate.command, { cwd }), [...(candidate.args || []), '-X', 'utf8', '-c', DESKTOP_PYTHON_IMPORT_PROBE], {
         cwd: cwd || undefined,
         env: { ...process.env, ...(desktopEnv || {}) },
         windowsHide: true,
@@ -3837,7 +3835,7 @@ function desktopMcpConsoleScript() {
       home && path.join(home, '.local', 'bin'),
     ].filter(Boolean);
     // Also honor PATH entries.
-    const pathDirs = String(env.PATH || env.Path || '').split(path.delimiter).filter(Boolean);
+    const pathDirs = programFolders();
     const scriptNames = ['ai-computer-control.exe', 'ai-computer-control.cmd', 'ai-computer-control.bat', 'ai-computer-control'];
     for (const dir of [...scriptDirs, ...pathDirs]) {
       for (const n of scriptNames) {

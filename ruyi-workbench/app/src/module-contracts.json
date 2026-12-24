@@ -171,7 +171,6 @@
         "safeJsonParse",
         "samePathEntry",
         "samePathKey",
-        "spawnDetachedChecked",
         "text",
         "tildePath",
         "usageColsSessionIds",
@@ -270,6 +269,20 @@
       "requires": []
     },
     {
+      "file": "00c-program-start.js",
+      "layer": "bootstrap",
+      "provides": [
+        "commandInterpreter",
+        "npmLauncherTarget",
+        "ofWorkFolder",
+        "programFolders",
+        "programToStart",
+        "programsOfRuyi",
+        "spawnDetachedChecked"
+      ],
+      "requires": []
+    },
+    {
       "file": "01b-route-auth.js",
       "layer": "foundation",
       "provides": [
@@ -344,7 +357,29 @@
         "quoteWinArg",
         "spawnCmdLineLength"
       ],
-      "requires": []
+      "requires": [
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "commandInterpreter",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "npmLauncherTarget",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "programToStart",
+          "kinds": [
+            "call"
+          ]
+        }
+      ]
     },
     {
       "file": "01e-permission-modes.js",
@@ -707,6 +742,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "BUNDLED_PYTHON_RUNTIME",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "CONFIG_SCHEMA",
           "kinds": [
             "read"
@@ -847,6 +889,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "RUYI_VENDOR_BIN_ON_PATH",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "RuyiHyperLink",
           "kinds": [
             "read"
@@ -955,6 +1004,27 @@
           "symbol": "RUYI_MCP_SERVER_ID",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "programFolders",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "programsOfRuyi",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "programToStart",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -3442,13 +3512,6 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "spawnDetachedChecked",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
           "symbol": "URL",
           "kinds": [
             "call"
@@ -3459,6 +3522,20 @@
           "symbol": "WorkDataRootHooks",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "programToStart",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "spawnDetachedChecked",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -4165,6 +4242,13 @@
           ]
         },
         {
+          "provider": "00c-program-start.js",
+          "symbol": "programToStart",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "01-config.js",
           "symbol": "atomicWriteJson",
           "kinds": [
@@ -4454,7 +4538,21 @@
           ]
         },
         {
-          "provider": "00-boot.js",
+          "provider": "00c-program-start.js",
+          "symbol": "commandInterpreter",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "programToStart",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
           "symbol": "spawnDetachedChecked",
           "kinds": [
             "read"
@@ -7953,13 +8051,6 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "spawnDetachedChecked",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
           "symbol": "StringDecoder",
           "kinds": [
             "call"
@@ -7991,6 +8082,20 @@
           "symbol": "WorkDataMaintenanceHooks",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "programToStart",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "spawnDetachedChecked",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -8887,6 +8992,13 @@
           "symbol": "RUYI_MCP_CLI_TOOL_PREFIX",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "programToStart",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -11693,6 +11805,13 @@
           "symbol": "RUYI_MCP_SERVER_ID",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "programToStart",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -19174,6 +19293,27 @@
           ]
         },
         {
+          "provider": "00c-program-start.js",
+          "symbol": "ofWorkFolder",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "programFolders",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "programToStart",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "01-config.js",
           "symbol": "atomicWriteJson",
           "kinds": [
@@ -19462,6 +19602,13 @@
           "kinds": [
             "read"
           ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "programToStart",
+          "kinds": [
+            "call"
+          ]
         }
       ]
     },
@@ -19484,6 +19631,13 @@
           "symbol": "MediaImageHooks",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "programFolders",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -20017,13 +20171,6 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "spawnDetachedChecked",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
           "symbol": "TOOL_TIER_RANK",
           "kinds": [
             "read"
@@ -20032,6 +20179,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "URL",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "spawnDetachedChecked",
           "kinds": [
             "call"
           ]
@@ -21956,6 +22110,13 @@
           ]
         },
         {
+          "provider": "00c-program-start.js",
+          "symbol": "programToStart",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "02-session-store.js",
           "symbol": "JOURNAL_MAX_BEFORE_BYTES",
           "kinds": [
@@ -22700,13 +22861,6 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "spawnDetachedChecked",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
           "symbol": "SubWorkspaceHooks",
           "kinds": [
             "read"
@@ -22780,6 +22934,13 @@
           "symbol": "RUYI_MCP_SERVER_ID",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "spawnDetachedChecked",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -25186,6 +25347,13 @@
           "symbol": "path",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "programToStart",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -41458,13 +41626,6 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "spawnDetachedChecked",
-          "kinds": [
-            "read"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
           "symbol": "ThreadWorkspace",
           "kinds": [
             "read"
@@ -41501,6 +41662,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "WorkDataRootHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "spawnDetachedChecked",
           "kinds": [
             "read"
           ]

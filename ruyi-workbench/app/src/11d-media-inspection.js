@@ -406,7 +406,7 @@ const MediaInspection = (() => {
     const found = [];
     for (const name of names.filter(Boolean)) {
       if (nodePath.isAbsolute(name)) { if ((await io.stat(name).catch(() => null))?.isFile()) found.push(name); continue; }
-      for (const dir of String(process.env.PATH || '').split(nodePath.delimiter).filter(Boolean)) {
+      for (const dir of programFolders()) {
         for (const suffix of process.platform === 'win32' ? ['.exe', ''] : ['']) {
           const candidate = nodePath.join(dir, name + suffix);
           if ((await io.stat(candidate).catch(() => null))?.isFile()) found.push(candidate);

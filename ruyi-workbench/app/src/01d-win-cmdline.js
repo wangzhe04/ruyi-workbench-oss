@@ -58,11 +58,14 @@ function neutralizeCmdTextArgs(args) {
   return out;
 }
 // Returns { command, args, opts } ready for cp.spawn/spawnSync — transparently wrapping .cmd/.bat.
-function batchSafeSpawn(command, args) {
-  if (!isBatchLauncher(command)) return { command, args, opts: {} };
-  const comspec = process.env.ComSpec || 'cmd.exe';
-  const line = '"' + [command, ...neutralizeCmdTextArgs(args)].map(quoteWinArg).join(' ') + '"'; // outer quotes stripped by /s
-  return { command: comspec, args: ['/d', '/s', '/c', line], opts: { windowsVerbatimArguments: true } };
+// at: { cwd, env, written } of the start, for a command that is only a name (00c programToStart).
+function batchSafeSpawn(command, args, at = {}) {
+  const file = programToStart(command, { ...at, scripts: true });
+  if (!isBatchLauncher(file)) return { command: file, args, opts: {} };
+  const direct = npmLauncherTarget(file, at);
+  if (direct) return { command: direct.command, args: [...direct.args, ...(args || [])], opts: {} };
+  const line = '"' + [file, ...neutralizeCmdTextArgs(args)].map(quoteWinArg).join(' ') + '"'; // outer quotes stripped by /s
+  return { command: commandInterpreter(), args: ['/d', '/s', '/c', line], opts: { windowsVerbatimArguments: true } };
 }
 
 // ============================================================================
@@ -92,9 +95,8 @@ function cmdLineBudgetFor(command) {
 // 实际解析的那一整行: "<comspec>" /d /s /c "<quoted join>"。测试缝开启时一律走 cmd 公式(模拟包装)。
 function spawnCmdLineLength(command, args) {
   if (isBatchLauncher(command) || cmdLineBudgetSeam()) {
-    const comspec = process.env.ComSpec || 'cmd.exe';
-    const line = '"' + [command, ...neutralizeCmdTextArgs(args)].map(quoteWinArg).join(' ') + '"';
-    return `${comspec} /d /s /c ${line}`.length;
+    const line = '"' + [programToStart(command, { scripts: true }), ...neutralizeCmdTextArgs(args)].map(quoteWinArg).join(' ') + '"';
+    return `${commandInterpreter()} /d /s /c ${line}`.length;
   }
   // 直启粗估(Node 自行 quoting): 只用于 32K 量级的宽松判断,无需精确。
   return String(command).length + args.reduce((n, a) => n + String(a).length + 3, 1);

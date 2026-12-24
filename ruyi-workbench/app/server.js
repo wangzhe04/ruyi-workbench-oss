@@ -562,24 +562,6 @@ function runKeyedChain(chains, key, work) {
   return current;
 }
 
-// 分离式外部启动(打开文件/网址/编辑器/资源管理器)的共用入口。病根:cp.spawn 找不到程序、没权限、被策略拦
-// (ENOENT / EACCES / EPERM)时【不】同步抛出,而是稍后在 ChildProcess 上发 'error' 事件;裸写
-// spawn(...).unref() 没有监听者,这个事件就成了 uncaughtException,startServerInner 的兜底会 process.exit(1)
-// —— 一次「打开」失败(注册表里残留的默认浏览器路径、卸掉的编辑器、被 AppLocker 拦的 explorer.exe)带走整个
-// 工作台:在飞回合、MCP 子进程、待决权限全丢,而工具先前已经回了「opened」。
-// 这里先挂 'error' 监听再 unref,并以 promise 交回启动结果:'spawn' 事件 → { ok:true },'error' → { ok:false, error }。
-// 同步抛出(参数非法)照旧同步抛给调用方,与原来 try { spawn().unref() } catch 的语义一致;成功路径的参数、
-// detached/stdio/windowsHide 全由调用方原样传入,行为不变。不关心结果的调用方可以不 await(错误已被吸收)。
-function spawnDetachedChecked(command, args, options) {
-  const child = cp.spawn(command, args || [], options);
-  const started = new Promise(resolve => {
-    child.on('error', error => resolve({ ok: false, error: (error && error.message) || String(error), code: (error && error.code) || null }));
-    child.once('spawn', () => resolve({ ok: true, pid: child.pid }));
-  });
-  child.unref();
-  return started;
-}
-
 // 路径段解码:decodeURIComponent 遇到坏的百分号编码(如 `%zz`)会抛 URIError,落到顶层就是 500 + http_unhandled。
 // 路由拿到 null 按「这个 id 不存在/不合法」回 4xx(先例:/api/missions/:id/interventions/:iv/decision)。
 function safeDecodeURIComponent(segment) {
@@ -1785,6 +1767,160 @@ function canonicalRuyiMcpServerId(id) {
   return isRuyiMcpServerId(id) ? RUYI_MCP_SERVER_ID : id;
 }
 
+// 00c-program-start.js - which file is started when Ruyi starts a program by its name.
+// Windows and Node look for a bare name in the START FOLDER of the child first and on PATH after that. Most children of
+// Ruyi start in the user's work folder, so a git.exe or powershell.exe lying there (cloned, unpacked, downloaded, put
+// into a shared folder by somebody else) was started instead of the real one, also by git_status, without a question.
+// Every start therefore looks its program up here and starts an absolute path:
+//   · parts of Windows (PowerShell, cmd, reg, tasklist, explorer …) come from %SystemRoot% and from nowhere else;
+//   · all others from PATH, without its empty and relative entries and without entries inside the work folder;
+//   · a name that is not found becomes a path that does not exist: the start fails with ENOENT as before, it is never
+//     tried with the bare name again.
+// Commands that the user or the model writes are text for a shell and are not touched: in cmd.exe a batch file still finds
+// its neighbours. That is why the switch NoDefaultCurrentDirectoryInExePath is not set: children inherit it.
+// unit/program-start.test.js; a static check there refuses a new start with a bare name.
+// The module refers to nothing in the others (module-dependency-graph): it has its own requires, and 01-config tells it what came with Ruyi.
+const { programToStart, programFolders, ofWorkFolder, commandInterpreter, npmLauncherTarget, programsOfRuyi, spawnDetachedChecked } = (() => {
+  const files = require('node:fs'), nodePath = require('node:path'), childProcess = require('node:child_process');
+  const onWindows = () => process.platform === 'win32';
+  const PARTS_OF_WINDOWS = {
+    powershell: ['System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'], explorer: ['explorer.exe'],
+    cmd: ['System32', 'cmd.exe'], reg: ['System32', 'reg.exe'], where: ['System32', 'where.exe'],
+    tasklist: ['System32', 'tasklist.exe'], taskkill: ['System32', 'taskkill.exe'],
+  };
+  // Names that everybody expects to come from the machine, never from a project.
+  const COMMAND_FILE = /^(?:git|powershell|pwsh|python[\d.]*|pyw?|node|npm|npx|uvx?|cmd|bash|claude|kimi|rg)(?:\.(?:exe|com|cmd|bat))?$/i;
+  const isCommandFile = name => COMMAND_FILE.test(String(name || '').replace(/[ .]+$/, ''));   // Windows drops dots and spaces at the end of a file name
+
+  const windowsFolder = () => [process.env.SystemRoot, process.env.windir].find(dir => /^[a-z]:[\\/]/i.test(String(dir || ''))) || 'C:\\Windows';
+  const absolute = dir => (onWindows() ? /^(?:[a-z]:[\\/]|[\\/]{2})/i.test(dir) : nodePath.isAbsolute(dir));   // `\tools` and `C:tools` depend on where the process stands
+  function programInside(file, folder) {
+    if (!file || !folder) return false;
+    const rel = nodePath.relative(nodePath.resolve(folder), nodePath.resolve(file));
+    return rel === '' || (rel !== '..' && !rel.startsWith('..' + nodePath.sep) && !nodePath.isAbsolute(rel));
+  }
+  // Is this PATH entry part of the work folder? What only an administrator can write to and what came with Ruyi is not.
+  // With the home folder or a whole drive as work folder, the user's own programs all lie "inside" it: then only the folder
+  // itself is left out.
+  let ownFolders = [];   // the ripgrep and the Python of the package
+  const inOneOf = (dir, known) => known.some(folder => folder && programInside(dir, folder));
+  const ofMachineOrRuyi = dir => inOneOf(dir, [...(onWindows() ? [windowsFolder(), process.env.ProgramFiles, process.env['ProgramFiles(x86)']] : []), ...ownFolders]);
+  function ofWorkFolder(dir, folder) {
+    if (!programInside(dir, folder) || ofMachineOrRuyi(dir)) return false;
+    const whole = nodePath.resolve(folder), { ProgramFiles, APPDATA, LOCALAPPDATA } = process.env;
+    const broad = nodePath.parse(whole).root === whole || [require('node:os').homedir(), ProgramFiles, APPDATA, LOCALAPPDATA].some(known => known && programInside(known, whole));
+    return !broad || nodePath.relative(whole, nodePath.resolve(dir)) === '';
+  }
+  // The value of PATH that the child gets. Node does the same: of `PATH` and `Path` in one environment the first one in sorted order counts.
+  function pathOf(env = process.env) {
+    const key = onWindows() ? Object.keys(env).sort().find(name => name.toUpperCase() === 'PATH') : 'PATH';
+    return String((key && env[key]) || '');
+  }
+  const entriesOf = value => value.split(nodePath.delimiter).map(entry => entry.trim().replace(/^"|"$/g, ''));
+  // The folders of PATH in which a program may be looked for. cwd: the start folder of the child (default: where Ruyi stands).
+  function programFolders({ cwd, env } = {}) {
+    const folder = cwd || process.cwd();
+    return entriesOf(pathOf(env)).filter(dir => dir && absolute(dir) && !ofWorkFolder(dir, folder));
+  }
+
+  function startable(file) {
+    try {
+      const stat = files.statSync(file, { throwIfNoEntry: false });
+      if (!stat || !stat.isFile()) return false;
+      if (!onWindows()) files.accessSync(file, files.constants.X_OK);
+      return true;
+    } catch (error) {
+      // Programs of the Microsoft Store (python.exe in WindowsApps) can be started but not opened: only the link itself can be read.
+      if (!onWindows() || !['EACCES', 'EPERM', 'UNKNOWN'].includes(error && error.code)) return false;
+      try { return !files.lstatSync(file).isDirectory(); } catch { return false; }
+    }
+  }
+  const real = file => { try { return files.realpathSync.native(file); } catch { return nodePath.resolve(file); } };
+  // As CreateProcess does: .com before .exe, whatever PATHEXT says. Batch files only for callers that can start them, and only
+  // when there is no program of that name anywhere: a name that worked before still means the same file.
+  function fileNames(name, scripts) {
+    const kinds = ['.com', '.exe'], batch = ['.cmd', '.bat'];
+    if (!onWindows() || [...kinds, ...batch].includes(nodePath.extname(name).toLowerCase())) return [[name]];
+    const order = String(process.env.PATHEXT || '').toLowerCase().split(';');
+    return [kinds.map(ext => name + ext), ...(scripts ? [batch.sort((a, b) => order.indexOf(a) - order.indexOf(b)).map(ext => name + ext)] : [])];
+  }
+  function find(names, folders) {
+    for (const group of names) for (const dir of folders) for (const name of group) {
+      const file = nodePath.join(dir, name);
+      if (startable(file)) return file;
+    }
+    return '';
+  }
+
+  const found = new Map();   // looked up once; again when the file is gone
+  // name → the absolute path to start. A path (also a relative one, `.\tool.exe`) is returned as it is: whoever wrote it said where.
+  //   cwd      the start folder of the child, env its environment (default: those of Ruyi)
+  //   scripts  .cmd and .bat are fine too (the caller goes through batchSafeSpawn)
+  //   written  the user or the model wrote this command itself: a program that is only in the start folder may be meant,
+  //            unless it has the name of a well-known command
+  function programToStart(name, { cwd, env, scripts = false, written = false } = {}) {
+    const asked = String(name || '');
+    if (!asked || /[\\/]/.test(asked) || (onWindows() && asked.includes(':'))) return name;
+    const part = onWindows() && PARTS_OF_WINDOWS[asked.toLowerCase().replace(/\.exe$/, '')];
+    if (Array.isArray(part)) return nodePath.join(windowsFolder(), ...part);
+    const value = pathOf(env), folder = cwd || process.cwd();
+    // Other systems look on PATH only. The start folder is searched just when PATH itself names it.
+    if (!onWindows() && (!value || entriesOf(value).every(absolute))) return name;
+    const key = [asked, scripts, written, folder, value].join('\0'), known = found.get(key);
+    if (known && startable(known)) return known;
+    // An entry can also be a link that leads into the work folder: seen on the real path of what was found.
+    const leadsInside = dir => !ofMachineOrRuyi(dir) && ofWorkFolder(real(dir), real(folder));
+    let folders = programFolders({ cwd: folder, env }), file = '';
+    while ((file = find(fileNames(asked, scripts), folders)) && leadsInside(nodePath.dirname(file))) {
+      folders = folders.filter(dir => nodePath.relative(dir, nodePath.dirname(file)) !== '');
+    }
+    if (!file && written && !isCommandFile(asked)) file = find(fileNames(asked, scripts), [nodePath.resolve(folder)]);
+    if (!file) return nodePath.join(onWindows() ? windowsFolder() : '/', 'not-found-on-PATH', asked);
+    if (found.size >= 256) found.clear();
+    found.set(key, file);
+    return file;
+  }
+
+  // The interpreter that Node and batchSafeSpawn put in front of a command line.
+  function commandInterpreter() {
+    const set = String(process.env.ComSpec || '');
+    return onWindows() && !absolute(set) ? programToStart('cmd.exe') : set || 'cmd.exe';
+  }
+  // The launchers that npm writes (cmd-shim) end in `"%_prog%" [node flags] "%dp0%\…\cli.js" %*`, with `_prog=node` when no node.exe lies
+  // beside them. cmd.exe then looks for that node in the start folder first, so such a launcher is not run: Node is found the way
+  // every program is and started with the same script. Launchers of any other form go through cmd.exe.
+  function npmLauncherTarget(file, at) {
+    let text = '';
+    try { if (files.statSync(file).size <= 8192) text = files.readFileSync(file, 'utf8'); } catch { return null; }
+    const call = /"%_prog%"[ \t]+((?:--[\w-]+(?:=[^\s"%]+)?[ \t]+)*)"%dp0%\\([^"%\r\n]+)"[ \t]+%\*\s*$/.exec(text);
+    const sets = text.match(/^[ \t@]*SET[ \t]+.*$/gim) || [];
+    if (!call || !/_prog=node"/i.test(text) || sets.some(line => !/SET[ \t]+"?(?:dp0|_prog|PATHEXT)=/i.test(line))) return null;
+    const folder = nodePath.dirname(nodePath.resolve(file)), script = nodePath.join(folder, call[2]), beside = nodePath.join(folder, 'node.exe');
+    if (!files.existsSync(script)) return null;
+    return { command: files.existsSync(beside) ? beside : programToStart('node.exe', at), args: [...call[1].split(/[ \t]+/).filter(Boolean), script] };
+  }
+
+  // 分离式外部启动(打开文件/网址/编辑器/资源管理器)的共用入口。病根:cp.spawn 找不到程序、没权限、被策略拦
+  // (ENOENT / EACCES / EPERM)时【不】同步抛出,而是稍后在 ChildProcess 上发 'error' 事件;裸写
+  // spawn(...).unref() 没有监听者,这个事件就成了 uncaughtException,startServerInner 的兜底会 process.exit(1)
+  // —— 一次「打开」失败(注册表里残留的默认浏览器路径、卸掉的编辑器、被 AppLocker 拦的 explorer.exe)带走整个
+  // 工作台:在飞回合、MCP 子进程、待决权限全丢,而工具先前已经回了「opened」。
+  // 这里先挂 'error' 监听再 unref,并以 promise 交回启动结果:'spawn' 事件 → { ok:true },'error' → { ok:false, error }。
+  // 同步抛出(参数非法)照旧同步抛给调用方,与原来 try { spawn().unref() } catch 的语义一致;成功路径的参数、
+  // detached/stdio/windowsHide 全由调用方原样传入,行为不变。不关心结果的调用方可以不 await(错误已被吸收)。
+  function spawnDetachedChecked(command, args, options) {
+    const child = childProcess.spawn(programToStart(command, options), args || [], options);
+    const started = new Promise(resolve => {
+      child.on('error', error => resolve({ ok: false, error: (error && error.message) || String(error), code: (error && error.code) || null }));
+      child.once('spawn', () => resolve({ ok: true, pid: child.pid }));
+    });
+    child.unref();
+    return started;
+  }
+  const programsOfRuyi = dirs => { ownFolders = dirs.filter(Boolean); };
+  return { programToStart, programFolders, ofWorkFolder, commandInterpreter, npmLauncherTarget, programsOfRuyi, spawnDetachedChecked };
+})();
+
 // 01b-route-auth.js - 110-2a: 从 01-config.js 搬出的 ROUTE_AUTH 路由鉴权表(纯搬家,零行为变更)。
 const ROUTE_AUTH = [
   // 3.2:备份、恢复与数据位置(13bp)。整棵都要接口令牌:读得到本机路径,写得动整份数据。
@@ -2341,11 +2477,14 @@ function neutralizeCmdTextArgs(args) {
   return out;
 }
 // Returns { command, args, opts } ready for cp.spawn/spawnSync — transparently wrapping .cmd/.bat.
-function batchSafeSpawn(command, args) {
-  if (!isBatchLauncher(command)) return { command, args, opts: {} };
-  const comspec = process.env.ComSpec || 'cmd.exe';
-  const line = '"' + [command, ...neutralizeCmdTextArgs(args)].map(quoteWinArg).join(' ') + '"'; // outer quotes stripped by /s
-  return { command: comspec, args: ['/d', '/s', '/c', line], opts: { windowsVerbatimArguments: true } };
+// at: { cwd, env, written } of the start, for a command that is only a name (00c programToStart).
+function batchSafeSpawn(command, args, at = {}) {
+  const file = programToStart(command, { ...at, scripts: true });
+  if (!isBatchLauncher(file)) return { command: file, args, opts: {} };
+  const direct = npmLauncherTarget(file, at);
+  if (direct) return { command: direct.command, args: [...direct.args, ...(args || [])], opts: {} };
+  const line = '"' + [file, ...neutralizeCmdTextArgs(args)].map(quoteWinArg).join(' ') + '"'; // outer quotes stripped by /s
+  return { command: commandInterpreter(), args: ['/d', '/s', '/c', line], opts: { windowsVerbatimArguments: true } };
 }
 
 // ============================================================================
@@ -2375,9 +2514,8 @@ function cmdLineBudgetFor(command) {
 // 实际解析的那一整行: "<comspec>" /d /s /c "<quoted join>"。测试缝开启时一律走 cmd 公式(模拟包装)。
 function spawnCmdLineLength(command, args) {
   if (isBatchLauncher(command) || cmdLineBudgetSeam()) {
-    const comspec = process.env.ComSpec || 'cmd.exe';
-    const line = '"' + [command, ...neutralizeCmdTextArgs(args)].map(quoteWinArg).join(' ') + '"';
-    return `${comspec} /d /s /c ${line}`.length;
+    const line = '"' + [programToStart(command, { scripts: true }), ...neutralizeCmdTextArgs(args)].map(quoteWinArg).join(' ') + '"';
+    return `${commandInterpreter()} /d /s /c ${line}`.length;
   }
   // 直启粗估(Node 自行 quoting): 只用于 32K 量级的宽松判断,无需精确。
   return String(command).length + args.reduce((n, a) => n + String(a).length + 3, 1);
@@ -2575,7 +2713,7 @@ function mergeAgentRole(base, override, source) {
 //   id / label / pathKey / detectedKey / streaming / interactive / mcp   数据(经 /api/status 的 agentCliDrivers 原样下发)
 //   installCandidates({ env, home, join })   默认安装位置候选(按序探测;Claude 有自己的启动器解析,为空)
 //   detectPath(cliHost)                      自动探测到的启动器路径('' = 没找到)
-//   prepareSpawn(cliHost, command, argv)     起子进程的 { command, args, opts }(.cmd 走 cmd.exe、npm 垫片改 Node 直启……)
+//   prepareSpawn(cliHost, command, argv, at) 起子进程的 { command, args, opts }(.cmd 走 cmd.exe、npm 垫片改 Node 直启……);at = { cwd, env },裸名按它找(00c)
 //   syncMcpManifest(cliHost, config) async   把如意的 MCP 清单推进这家 CLI 自己的用户配置(走命令行参数的 CLI 给空操作)
 // 函数成员在 JSON 里自然消失,所以 /api/status 下发的形状与只有数据成员时逐字节相同 —— 钩子一律是函数,
 // 不用 null 表示「没有这一步」(null 会出现在下发的 JSON 里)。
@@ -2586,7 +2724,7 @@ const AGENT_CLI_TYPES = Object.freeze({
     installCandidates: () => [],
     detectPath: cliHost => cliHost.detectClaudePath(),
     // Route the real CLI through cmd.exe when it's a .cmd/.bat (fixes "spawn EINVAL" on modern Node).
-    prepareSpawn: (cliHost, command, argv) => batchSafeSpawn(command, argv),
+    prepareSpawn: (cliHost, command, argv, at) => batchSafeSpawn(command, argv, at),
     // Claude 每回合经 --mcp-config 拿如意的 MCP 配置(05 适配器 buildArgs),没有用户配置文件要推。
     syncMcpManifest: async () => {},
   }),
@@ -2602,16 +2740,16 @@ const AGENT_CLI_TYPES = Object.freeze({
       ].filter(Boolean);
     },
     detectPath: cliHost => cliHost.detectFromInstallCandidates('kimi'),
-    prepareSpawn(cliHost, command, argv) {
+    prepareSpawn(cliHost, command, argv, at) {
       // npm's shim goes through cmd.exe (8191-char ceiling). Resolve its deterministic package-relative entry
       // and launch with Node directly, matching the Claude shim escape hatch's intent. This also handles
       // PowerShell's `kimi.ps1` shim, so a saved terminal launcher behaves the same as `kimi.cmd`.
-      const entry = cliHost.resolveKimiNpmEntry(command);
+      const entry = cliHost.resolveKimiNpmEntry(command, at);
       const nodeExe = cliHost.bundledNodeExe();
       // In a packaged release process.execPath is Ruyi.exe, not Node. The offline packages deliberately ship
       // runtime/node/node.exe; use that runtime so the same direct-entry launch works in both source and ZIP builds.
       if (entry && nodeExe) return { command: nodeExe, args: [entry, ...argv], opts: {} };
-      return batchSafeSpawn(command, argv);
+      return batchSafeSpawn(command, argv, at);
     },
     syncMcpManifest: (cliHost, config) => cliHost.syncMcpServersToKimi(config),
   }),
@@ -7297,6 +7435,7 @@ function classifyAgentMcpCandidate(raw, origin, view, managedKimi) {
 }
 
 // 架构还债批 3·B: .cmd/.bat 包装(batchSafeSpawn)与 cmd8191 整行预算抽至 01d-win-cmdline.js。
+programsOfRuyi([RUYI_VENDOR_BIN_ON_PATH, BUNDLED_PYTHON_RUNTIME && path.dirname(BUNDLED_PYTHON_RUNTIME)]);   // 00c: these stay usable when the package itself is the work folder
 
 // ============================================================================
 // P1(cmd8191 根治): npm 版 Claude Code 的 claude.cmd 只是 4 行 shim —— 内容即转发到同目录
@@ -7318,8 +7457,7 @@ function claudeShimExeFor(p) {
   if (/[\\/]/.test(p) || path.isAbsolute(p)) {
     shim = path.resolve(p);
   } else {
-    for (const dir of String(process.env.PATH || '').split(path.delimiter)) {
-      if (!dir) continue;
+    for (const dir of programFolders()) {
       const cand = path.join(dir, p);
       if (fs.existsSync(cand)) { shim = cand; break; }
     }
@@ -7438,7 +7576,7 @@ function spawnProbeAsync(command, args, spawnOpts = {}, timeout = 4000) {
     const done = result => { if (!settled) { settled = true; resolve(result); } };
     let child = null;
     try {
-      child = cp.spawn(command, args, { stdio: 'ignore', windowsHide: true, timeout, ...spawnOpts });
+      child = cp.spawn(programToStart(command), args, { stdio: 'ignore', windowsHide: true, timeout, ...spawnOpts });
     } catch (error) { done({ error, status: null }); return; }
     child.once('error', error => done({ error, status: null }));
     child.once('close', code => done({ error: null, status: code }));
@@ -7504,7 +7642,7 @@ function invalidateClaudePathCache() { _claudePathProbe = null; _cliProbeGenerat
 const AGENT_CLI_HOST = Object.freeze({
   detectClaudePath: () => detectClaudePath(),
   detectFromInstallCandidates: type => detectAgentCliPath(type),
-  resolveKimiNpmEntry: command => resolveKimiNpmEntry(command),
+  resolveKimiNpmEntry: (command, at) => resolveKimiNpmEntry(command, at),
   bundledNodeExe: () => bundledNodeExe(),
   syncMcpServersToKimi: config => syncMcpServersToKimi(config),
 });
@@ -7627,15 +7765,13 @@ function selectedAgentCli(config) {
   const detected = meta.detectPath(AGENT_CLI_HOST);
   return { ...meta, path: String(config && config[meta.pathKey] || detected || ''), detected };
 }
-function resolveKimiNpmEntry(command) {
+function resolveKimiNpmEntry(command, at) {
   const raw = String(command || '').trim();
   if (!/(?:^|[\\/])kimi(?:\.(?:cmd|ps1))?$/i.test(raw)) return '';
   let shim = raw;
   if (!path.isAbsolute(shim) && !/[\\/]/.test(shim)) {
     const names = [...new Set([shim, 'kimi.cmd', 'kimi.ps1'])];
-    outer: for (const rawDir of String(process.env.PATH || '').split(path.delimiter)) {
-      const dir = rawDir.trim().replace(/^"|"$/g, '');
-      if (!dir) continue;
+    outer: for (const dir of programFolders(at)) {
       for (const name of names) {
         const candidate = path.join(dir, name);
         if (fs.existsSync(candidate)) { shim = candidate; break outer; }
@@ -7650,9 +7786,9 @@ function resolveKimiNpmEntry(command) {
   return entries.find(candidate => fs.existsSync(candidate)) || '';
 }
 // 未登记的类型同 selectedAgentCli 口径归到 claude(即 batchSafeSpawn)。
-function prepareAgentCliSpawn(type, command, args) {
+function prepareAgentCliSpawn(type, command, args, at) {
   const argv = Array.isArray(args) ? args : [];
-  return AGENT_CLI_TYPES[normalizeAgentCliType(type)].prepareSpawn(AGENT_CLI_HOST, command, argv);
+  return AGENT_CLI_TYPES[normalizeAgentCliType(type)].prepareSpawn(AGENT_CLI_HOST, command, argv, at);
 }
 // 128f-⑬:健康检查那一项「选中的 CLI 起不起得来」。修前 computeHealth 每一次都【同步】跑一遍「<cli> --version」、不记忆 ——
 // 而 /api/status 每换一次线程就调一次(session-experience openSession),于是换线程这个动作每次都把整个服务钉住一次
@@ -7991,7 +8127,7 @@ function desktopPythonCandidates(root) {
 
 function probeDesktopPython(candidate, cwd, desktopEnv) {
   try {
-    const result = cp.spawnSync(candidate.command, [...(candidate.args || []), '-X', 'utf8', '-c', DESKTOP_PYTHON_IMPORT_PROBE], {
+    const result = cp.spawnSync(programToStart(candidate.command, { cwd }), [...(candidate.args || []), '-X', 'utf8', '-c', DESKTOP_PYTHON_IMPORT_PROBE], {
       cwd: cwd || undefined,
       env: { ...process.env, ...(desktopEnv || {}) },
       windowsHide: true,
@@ -8012,7 +8148,7 @@ function probeDesktopPythonAsync(candidate, cwd, desktopEnv) {
     let settled = false;
     const finish = probed => { if (!settled) { settled = true; resolve(probed); } };
     try {
-      cp.execFile(candidate.command, [...(candidate.args || []), '-X', 'utf8', '-c', DESKTOP_PYTHON_IMPORT_PROBE], {
+      cp.execFile(programToStart(candidate.command, { cwd }), [...(candidate.args || []), '-X', 'utf8', '-c', DESKTOP_PYTHON_IMPORT_PROBE], {
         cwd: cwd || undefined,
         env: { ...process.env, ...(desktopEnv || {}) },
         windowsHide: true,
@@ -8244,7 +8380,7 @@ function desktopMcpConsoleScript() {
       home && path.join(home, '.local', 'bin'),
     ].filter(Boolean);
     // Also honor PATH entries.
-    const pathDirs = String(env.PATH || env.Path || '').split(path.delimiter).filter(Boolean);
+    const pathDirs = programFolders();
     const scriptNames = ['ai-computer-control.exe', 'ai-computer-control.cmd', 'ai-computer-control.bat', 'ai-computer-control'];
     for (const dir of [...scriptDirs, ...pathDirs]) {
       for (const n of scriptNames) {
@@ -26755,7 +26891,7 @@ async function guardWorkspaceExecute(cwd, ctx) {
   return { ok: true, cwd: abs };
 }
 // v1.0.2-S3: build the explorer.exe argv for /api/file/reveal WITHOUT touching a shell (路径含用户可控字符,
-// shell 拼接 = 命令注入)。绝不走 cmd.exe:调用方用 cp.spawn('explorer.exe', args, {detached,stdio:'ignore'}).unref()。
+// shell 拼接 = 命令注入)。绝不走 cmd.exe:调用方用 spawnDetachedChecked(command, args, {detached,stdio:'ignore'}),裸名由 00c 换成 %SystemRoot% 下的那一个。
 //   mode='select' → ['/select,' + absPath]  (注意 /select, 与路径是同一个参数, 逗号后直接拼路径, 资源管理器定位)
 //   mode='open'   → [absPath]               (explorer 按默认关联程序打开该文件)
 // 把关加固(收官复核):mode='open' 对可执行/脚本类扩展名自动降级为 'select'——否则被提示注入的模型可在
@@ -26967,7 +27103,7 @@ function windowsRegistryString(key, valueName) {
   if (process.platform !== 'win32') return '';
   try {
     const args = ['query', key, valueName == null ? '/ve' : '/v', ...(valueName == null ? [] : [valueName])];
-    const result = cp.spawnSync('reg.exe', args, { encoding: 'utf8', windowsHide: true, timeout: 1500 });
+    const result = cp.spawnSync(programToStart('reg.exe'), args, { encoding: 'utf8', windowsHide: true, timeout: 1500 });
     if (result.status !== 0) return '';
     const line = String(result.stdout || '').split(/\r?\n/).find(s => /\sREG_(?:EXPAND_)?SZ\s/.test(s));
     return line ? String(line).replace(/^.*?\sREG_(?:EXPAND_)?SZ\s+/, '').trim() : '';
@@ -30891,7 +31027,7 @@ function killOwnProcessTree(pid, opts = {}) {
   return new Promise(resolve => {
     if (!pid) return resolve({ lines: [] });
     if (process.platform !== 'win32') { try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ } return resolve({ lines: [] }); }
-    cp.execFile('powershell.exe', ownTreeKillCommand(pid, opts), { windowsHide: true, timeout: 20000, maxBuffer: 1024 * 1024 }, (err, stdout) => {
+    cp.execFile(programToStart('powershell.exe'), ownTreeKillCommand(pid, opts), { windowsHide: true, timeout: 20000, maxBuffer: 1024 * 1024 }, (err, stdout) => {
       resolve({ lines: String(stdout || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean), error: err ? String(err.message || err) : '' });
     });
   });
@@ -30949,7 +31085,7 @@ function killChildTree(pid) {
     if (typeof WorkDataMaintenanceHooks === 'undefined' || typeof WorkDataMaintenanceHooks.trackChild !== 'function'
       || typeof DesktopLifetimeHooks === 'undefined' || typeof DesktopLifetimeHooks.environment !== 'function')
       throw Error('desktop_lifetime.helper_unavailable');
-    const child = cp.spawn('powershell.exe', ownTreeKillCommand(pid), {
+    const child = cp.spawn(programToStart('powershell.exe'), ownTreeKillCommand(pid), {
       windowsHide: true, stdio: 'ignore', env: DesktopLifetimeHooks.environment(process.env, null),
     });
     WorkDataMaintenanceHooks.trackChild(child);
@@ -30957,11 +31093,11 @@ function killChildTree(pid) {
     return;
   }
   try {
-    const args = ownTreeKillCommand(pid);
-    const inner = `start "" /b powershell.exe ${args.join(' ')}`;
+    const args = ownTreeKillCommand(pid), powershell = programToStart('powershell.exe');
+    const inner = `start "" /b "${powershell}" ${args.join(' ')}`;
     const child = inner.length < 7800
-      ? cp.spawn('cmd.exe', ['/d', '/s', '/c', `"${inner}"`], { windowsHide: true, stdio: 'ignore', windowsVerbatimArguments: true })
-      : cp.spawn('powershell.exe', args, { windowsHide: true, stdio: 'ignore' });
+      ? cp.spawn(programToStart('cmd.exe'), ['/d', '/s', '/c', `"${inner}"`], { windowsHide: true, stdio: 'ignore', windowsVerbatimArguments: true })
+      : cp.spawn(powershell, args, { windowsHide: true, stdio: 'ignore' });
     child.on('error', () => { try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ } });
     child.unref();
   } catch {
@@ -31908,12 +32044,13 @@ class McpStdioClient {
     if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.admitHelper)WorkDataMaintenanceHooks.admitHelper();
     if (this.started) return;
     this.started = true;
-    const s = batchSafeSpawn(this.command, this.args);   // transparently wrap .cmd/.bat
+    const env = bridgedServerSpawnEnv(process.env, this.env);
+    const s = batchSafeSpawn(this.command, this.args, { cwd: this.cwd, env, written: true });   // transparently wrap .cmd/.bat
     let child;
     try {
       child = cp.spawn(s.command, s.args, {
         cwd: this.cwd,
-        env: bridgedServerSpawnEnv(process.env, this.env),
+        env,
         windowsHide: true,
         stdio: ['pipe', 'pipe', 'pipe'],
         ...s.opts,
@@ -34538,12 +34675,13 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
         return { head: condenseTerminalText(decodeBestEffort(st.head)), tail: condenseTerminalText(rawText(st)), gapBytes: st.dropped - st.head.length };
       };
       // Transparently wrap .cmd/.bat targets (e.g. claude.cmd) so they don't throw "spawn EINVAL".
-      const s = options.shell ? { command, args, opts: {} } : batchSafeSpawn(command, args);
+      const cwd = options.cwd || process.cwd(), env = { ...process.env, ...(options.env || {}) };
+      const s = options.shell ? { command, args, opts: {} } : batchSafeSpawn(command, args, { cwd, env });
       const child = cp.spawn(s.command, s.args, {
-        cwd: options.cwd || process.cwd(),
-        env: { ...process.env, ...(options.env || {}) },
+        cwd, env,
         windowsHide: true,
-        shell: options.shell || false,
+        // shell:true 时 Node 自己挑解释器(%ComSpec%,没有就是裸的 cmd.exe):换成 00c 找到的那一个。
+        shell: options.shell === true && process.platform === 'win32' ? commandInterpreter() : options.shell || false,
         // NE-3:一次性运行不给子进程一根永不关闭的 stdin 管道 —— 读 stdin / 弹提示(Read-Host、pause、input()、git commit 缺 -m)
         // 的程序会一直等到超时。'ignore' 让它们立刻读到 EOF / 得到错误;极少数要喂 stdin 的调用方传 options.stdin==='pipe'。
         stdio: options.stdin === 'pipe' ? 'pipe' : ['ignore', 'pipe', 'pipe'],
@@ -34851,7 +34989,7 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
     "  }",
     "}",
     "\"@",
-    "Start-Process explorer.exe -ArgumentList ('/select,' + $target)",
+    "Start-Process -FilePath (Join-Path $env:SystemRoot 'explorer.exe') -ArgumentList ('/select,' + $target)",
     "Start-Sleep -Milliseconds 500",
     "$folder = (Split-Path -Parent $target).TrimEnd('\\')",
     "$sh = New-Object -ComObject Shell.Application",
@@ -34868,7 +35006,7 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
     const tmpFile = path.join(os.tmpdir(), `ruyi-reveal-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}.ps1`);
     try {
       fs.writeFileSync(tmpFile, '﻿' + REVEAL_PS_SCRIPT, 'utf8'); // sync so the file exists before spawn reads it
-      const child = cp.spawn('powershell.exe', ['-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', tmpFile], {
+      const child = cp.spawn(programToStart('powershell.exe'), ['-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', tmpFile], {
         stdio: 'ignore', windowsHide: true, // hides PS console only; Start-Process'd explorer still shows + foregrounds
         env: { ...process.env, RUYI_REVEAL_PATH: absPath, RUYI_REVEAL_MODE: (mode === 'open' ? 'open' : 'select') },
       });
@@ -49077,7 +49215,7 @@ Object.assign(RuyiHyperLink,{
 //   buildArgs(ctx)            async 回合主参数(续接/--add-dir/额外参数之外的全部;可能落盘 MCP 配置)
 //   resumeArgs(nativeSessionId)     续接原生会话的参数
 //   extraArgs(config)               用户配置的额外 CLI 参数(排在尾部参数最后)
-//   prepareSpawn(command, args)     起子进程的最终 { command, args, opts }(.cmd 走 cmd.exe、npm 入口直启等)
+//   prepareSpawn(command, args, at) 起子进程的最终 { command, args, opts }(.cmd 走 cmd.exe、npm 入口直启等)
 //   cmdLineBudget(command)          整行命令长度预算(0 = 不设防,提示词不走命令行时就是 0)
 //   appendSystemPromptFlag          追加系统提示的命令行旗标;'' = 改走 stdin 的 <ruyi-agent-cli-instructions> 段
 //   runPreparedTurn(context)        null | 自有传输层接管本回合(Kimi = ACP,见 05b);fake 缝下不接管
@@ -49147,7 +49285,7 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
     resumeArgs: nativeSessionId => ['--resume', nativeSessionId],
     extraArgs: config => (Array.isArray(config.extraClaudeArgs) ? config.extraClaudeArgs : []),
     // Route the real CLI through cmd.exe when it's a .cmd/.bat (fixes "spawn EINVAL" on modern Node).
-    prepareSpawn: (command, args) => prepareAgentCliSpawn('claude', command, args),
+    prepareSpawn: (command, args, at) => prepareAgentCliSpawn('claude', command, args, at),
     cmdLineBudget: command => cmdLineBudgetFor(command),
     appendSystemPromptFlag: '--append-system-prompt',
     runPreparedTurn: null,
@@ -49231,7 +49369,7 @@ const AGENT_CLI_ADAPTERS = Object.freeze({
     buildArgs: async () => [],
     resumeArgs: nativeSessionId => ['--session', nativeSessionId],
     extraArgs: () => [],
-    prepareSpawn: (command, args) => prepareAgentCliSpawn('kimi', command, args),
+    prepareSpawn: (command, args, at) => prepareAgentCliSpawn('kimi', command, args, at),
     // ACP carries the prompt over stdin as JSON-RPC, so Windows' command-line ceiling is irrelevant to Kimi.
     cmdLineBudget: () => 0,
     appendSystemPromptFlag: '',
@@ -49485,7 +49623,7 @@ async function runClaudeTurn({
   // ③ 组装后整行复核(引号翻倍等二阶效应的最终闸口)仍超 → 砍 --agents → 围栏安全裁 append → 告警但绝不硬失败。
   const preflightLaunch = fakeClaude
     ? { command: process.execPath, args: [fakeClaude], opts: {} }
-    : adapter.prepareSpawn(claude, []);
+    : adapter.prepareSpawn(claude, [], { cwd: workingDir });
   const guardCmd = preflightLaunch.command;
   const guardPrefixArgs = preflightLaunch.args;
   // 提示词不走命令行的 CLI(Kimi ACP 走 stdin JSON-RPC)预算为 0 = 不设防。
@@ -49766,7 +49904,7 @@ async function runClaudeTurn({
   if (adapter.beforeSpawn) await adapter.beforeSpawn(config, onEvent);
 
   const spawn = fakeClaude ? { command: process.execPath, args: [fakeClaude, ...args], opts: {} }
-    : adapter.prepareSpawn(claude, args);
+    : adapter.prepareSpawn(claude, args, { cwd: workingDir, env });
   const spawnCmd = spawn.command;
   const spawnArgs = spawn.args;
   const spawnOpts = spawn.opts;
@@ -51650,11 +51788,12 @@ async function ensureKimiServer(config) {
     const driver = selectedAgentCli({ ...config, agentCliType: 'kimi' });
     if (!driver.path || !(await agentCliLauncherUsable(driver.path))) throw new Error('未检测到 Kimi Code CLI');   // 异步 + 记忆,超时不算缺失(见 01 agentCliLauncherUsable)
     const port = await freeLoopbackPort();
-    const launch = prepareAgentCliSpawn('kimi', driver.path, ['web', '--port', String(port), '--no-open', '--log-level', 'warn']);
+    const cwd = normalizeCwd(config.defaultWorkspace, os.homedir());
+    const launch = prepareAgentCliSpawn('kimi', driver.path, ['web', '--port', String(port), '--no-open', '--log-level', 'warn'], { cwd });
     if(kimiServerClosing)throw Error('desktop_lifetime.closing');
     if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.admitHelper)WorkDataMaintenanceHooks.admitHelper();
     const child = cp.spawn(launch.command, launch.args, {
-      cwd: normalizeCwd(config.defaultWorkspace, os.homedir()), env: process.env,
+      cwd, env: process.env,
       windowsHide: true, stdio: ['ignore', 'ignore', 'ignore'], ...launch.opts,
     });
     if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.trackChild)WorkDataMaintenanceHooks.trackChild(child);
@@ -53277,7 +53416,7 @@ async function handleKimiAcpTerminalCreate(params, context, requestMeta) {
   }
   const outputByteLimit = Math.min(8 * 1024 * 1024, Math.max(4096, Number(params.outputByteLimit) || 1024 * 1024));
   const terminalId = makeId('kimi_terminal');
-  const spawnCommand = nativeBashWrapper ? nativeBashWrapper.canonicalExecutable : command;
+  const spawnCommand = nativeBashWrapper ? nativeBashWrapper.canonicalExecutable : programToStart(command, { cwd, env, written: true });
   const spawnArgs = nativeBashWrapper ? nativeBashWrapper.argv : args;
   let child;
   try {
@@ -53912,8 +54051,8 @@ function friendlyKimiAcpError(error) {
   return raw;
 }
 
-function prepareKimiAcpSpawn(command) {
-  const base = prepareAgentCliSpawn('kimi', command, ['acp']);
+function prepareKimiAcpSpawn(command, at) {
+  const base = prepareAgentCliSpawn('kimi', command, ['acp'], at);
   const entry = String(base.args && base.args[0] || '');
   const register = path.join(externalRoot(), 'resources', 'kimi-acp-compat-register.mjs');
   // Only direct npm-package launches can use Node's ESM loader. Native Kimi executables retain their
@@ -53979,7 +54118,7 @@ async function runKimiAcpTurnPrepared(context) {
   Object.assign(env, InternalMcpHooks.launchEnv(internalMcpGrant));
   if (config.includeWorkbenchMcp) await syncMcpServersToKimi(config);
   else for (const key of ['WCW_SESSION_ID', 'WCW_PORT', 'WCW_HOST', 'WCW_TOKEN', 'RUYI_INTERNAL_MCP_CAP', 'RUYI_INTERNAL_MCP_PORT']) delete env[key];
-  const spawn = prepareKimiAcpSpawn(claude);
+  const spawn = prepareKimiAcpSpawn(claude, { cwd: workingDir });
   if (spawn.kimiAcpCompat) env.RUYI_KIMI_ACP_COMPAT = '1';
   const cwdWarn = cwdWarning(workingDir);
   const state = {
@@ -56137,7 +56276,7 @@ async function sampleProcessRss(pids) {
   try {
     // 128f-⑬:execFileSync → 异步 execFile(tasklist 本机数百毫秒;同步那一发期间整个服务不答话)。
     const out = await new Promise((resolve, reject) => {
-      cp.execFile('tasklist', ['/fo', 'csv', '/nh'], { encoding: 'utf8', timeout: 5000, windowsHide: true }, (err, stdout) => (err ? reject(err) : resolve(stdout)));
+      cp.execFile(programToStart('tasklist.exe'), ['/fo', 'csv', '/nh'], { encoding: 'utf8', timeout: 5000, windowsHide: true }, (err, stdout) => (err ? reject(err) : resolve(stdout)));
     });
     const want = new Set(pids.map(String));
     const rss = {};
@@ -74360,7 +74499,7 @@ function neutralizeInjectedPrefixes(s) {
 
 function gitExec(cwd, args, timeout = 30000) {
   return new Promise((resolve, reject) => {
-    cp.execFile('git', ['-C', cwd, ...args], { windowsHide: true, timeout, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
+    cp.execFile(programToStart('git', { cwd }), ['-C', cwd, ...args], { windowsHide: true, timeout, maxBuffer: 16 * 1024 * 1024 }, (err, stdout, stderr) => {
       if (err) { err.gitStderr = String(stderr || '').trim(); reject(err); }
       else resolve(String(stdout || '').trim());
     });
@@ -74746,7 +74885,7 @@ async function runClaudeSubAgentOnce({ config, parentSession, task, displayTask,
     }
   }
 
-  const spawn = fakeClaude ? { command: process.execPath, args: [fakeClaude, ...args], opts: {} } : batchSafeSpawn(claude, args);
+  const spawn = fakeClaude ? { command: process.execPath, args: [fakeClaude, ...args], opts: {} } : batchSafeSpawn(claude, args, { cwd });
   const env = effectiveAnthropicEnv(config);
   for (const key of ['WCW_SESSION_ID', 'WCW_PORT', 'WCW_HOST', 'WCW_TOKEN']) delete env[key];
   for (const key of ['RUYI_INTERNAL_MCP_CAP', 'RUYI_INTERNAL_MCP_PORT']) delete env[key];
@@ -91078,8 +91217,8 @@ function powershellUnavailable(extra = {}) {
   return {
     ok: false,
     code: win ? 'powershell_missing' : 'windows_only',
-    error: win ? '没有找到 PowerShell(powershell.exe 不在 PATH 上)' : `本机不是 Windows(${process.platform}),没有 powershell.exe;这个工具依赖 Windows PowerShell,在此无法使用`,
-    hint: extra.hint || (win ? '确认 Windows PowerShell 5.1 可用(系统自带),并且 %SystemRoot%\\System32\\WindowsPowerShell\\v1.0 在 PATH 上' : '改用 script_run 的 language:"python" 或 "node" 来执行脚本'),
+    error: win ? '没有找到 PowerShell(%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe 不存在或打不开)' : `本机不是 Windows(${process.platform}),没有 powershell.exe;这个工具依赖 Windows PowerShell,在此无法使用`,
+    hint: extra.hint || (win ? '确认 Windows PowerShell 5.1 可用(系统自带):上面那个文件要在' : '改用 script_run 的 language:"python" 或 "node" 来执行脚本'),
   };
 }
 // runProcess / runPowerShell 的结果里带 commandNotFound(找不到 powershell.exe 本身)→ 换成上面的统一回复;其余原样。
@@ -91156,7 +91295,7 @@ async function shellStart(args, config, ctx = {}) {
   let child;
   try {
     if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.admitHelper)WorkDataMaintenanceHooks.admitHelper();
-    child = cp.spawn('powershell.exe', launchArgs, {
+    child = cp.spawn(programToStart('powershell.exe'), launchArgs, {
       cwd, env: { ...process.env }, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
     });
     if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.trackChild)WorkDataMaintenanceHooks.trackChild(child);
@@ -91705,9 +91844,8 @@ function rgProbeCandidates() {
   if (override) out.push({ command: override, source: 'env' });
   const vendorDir = ruyiVendorBinDir();
   if (vendorDir) out.push({ command: path.join(vendorDir, rgExeName()), source: 'bundled' });
-  for (const raw of RUYI_PATH_BEFORE_VENDOR.split(path.delimiter)) {
-    const dir = String(raw || '').trim().replace(/^"|"$/g, '');
-    if (!dir || !path.isAbsolute(dir) || (vendorDir && samePathEntry(dir, vendorDir))) continue;
+  for (const dir of programFolders({ env: { PATH: RUYI_PATH_BEFORE_VENDOR } })) {
+    if (vendorDir && samePathEntry(dir, vendorDir)) continue;
     out.push({ command: path.join(dir, rgExeName()), source: 'system' });
   }
   return out;
@@ -92702,8 +92840,8 @@ async function rgRepairNonUtf8(c) {
 // [+ context]). Bounded by a 10s timeout; on non-zero-with-no-output / spawn error we return null so
 // the caller falls back to the JS scanner.
 function searchFileContentRg(root, pattern, opts = {}) {
-  const rg = probeRg();
-  const base = path.resolve(root || process.cwd());
+  const base = path.resolve(root || process.cwd()), rg = probeRg();
+  if (!rg || (peekRgProbe()?.source === 'system' && ofWorkFolder(path.dirname(rg), base))) return null;   // an rg.exe of the searched folder is not run
   const ctx = Math.max(0, Math.min(5, Number(opts.context || 0) || 0));
   const maxResults = Number(opts.maxResults || 200);
   // 与 JS 引擎同一口径:跳二进制、默认不搜隐藏(.ssh/.aws/.env …,includeHidden:true 才搜;glob 字面点名的隐藏段例外)、
@@ -92848,7 +92986,7 @@ async function readIfExists(file, limit = 200000) {
 // ============================================================================
 // v1.0-S4 — git 工具族 (git_status / git_diff / git_log / git_commit)。
 // 面向非程序员:AI 替用户管版本(「帮我把这次改动存个版本」)。四个工具都走 ONE 条安全执行路径:
-//   • child_process.execFile('git', [...])   —— 无 shell,杜绝命令注入 / 旗标走私经由 shell 元字符。
+//   • execFile(00c 在 PATH 上找到的 git, [...])   —— 无 shell,杜绝命令注入 / 旗标走私经由 shell 元字符。
 //   • 一切模型可控的路径参数(path/paths)一律置于 `--` 分隔符之后;message 用 `-m <message>` 两元素传递。
 //   • windowsHide + 超时(默认 15s,commit 30s)+ maxBuffer 上限。
 //   • git 不存在(ENOENT) / 非仓库 / 缺身份 → 全部转「人话引导错误」,永不崩溃。
@@ -92913,7 +93051,7 @@ function runGit(args, cwd, timeoutMs, opts = {}) {
     };
     try {
       // 安全加固前缀(GIT_SAFE_FLAGS)必须在子命令之前;args 以 `-C <dir> <subcmd> …` 开头,故整体前置合法。
-      child = cp.execFile('git', [...GIT_SAFE_FLAGS, ...args], {
+      child = cp.execFile(programToStart('git', { cwd }), [...GIT_SAFE_FLAGS, ...args], {
         cwd: cwd || process.cwd(),
         windowsHide: true,
         maxBuffer: opts && opts.maxBuffer ? opts.maxBuffer : 24 * 1024 * 1024,
@@ -92997,7 +93135,7 @@ function gitHumanError(res, cwd) {
   // ENOENT (or the wrapper's -1 with an ENOENT-shaped error) → git isn't installed / not on PATH.
   const err = res && res.error;
   if (err && (err.code === 'ENOENT' || /ENOENT/.test(String(err.message || '')))) {
-    return { ok: false, error: '未检测到 Git', hint: '请安装 Git for Windows(https://git-scm.com/download/win)后重试,或让 AI 用命令确认 git 是否在 PATH 上。', cwd };
+    return { ok: false, error: '未检测到 Git', hint: '请安装 Git for Windows(https://git-scm.com/download/win)后重试,或让 AI 用命令确认 git 是否在 PATH 上(工作文件夹里的 git.exe 不会被启动)。', cwd };
   }
   // 走查 W1·F6:超时被杀(runGit 打 timedOut)—— 说「被终止」,不要落进下面的泛化报错,更不能被 gitCommit 归因成钩子拒绝。
   if (res && res.timedOut) {
@@ -97447,7 +97585,7 @@ const FileVisualIo = (() => {
     }
     const candidates = [];
     if (process.env.RUYI_BUNDLED_PYTHON) candidates.push([process.env.RUYI_BUNDLED_PYTHON, []]);
-    candidates.push(['python', []], process.platform === 'win32' ? ['py', ['-3']] : ['python3', []]);
+    candidates.push([programToStart('python'), []], process.platform === 'win32' ? [programToStart('py'), ['-3']] : [programToStart('python3'), []]);
     for (const [exe, pre] of candidates) {
       const res = await new Promise(resolve => {
         // Leave package-pinned Python bytecode untouched after ordinary reads.
@@ -97496,7 +97634,7 @@ const FileVisualIo = (() => {
     if (!ask.length) return found;
     const candidates = [];
     if (process.env.RUYI_BUNDLED_PYTHON) candidates.push([process.env.RUYI_BUNDLED_PYTHON, []]);
-    candidates.push(['python', []], process.platform === 'win32' ? ['py', ['-3']] : ['python3', []]);
+    candidates.push([programToStart('python'), []], process.platform === 'win32' ? [programToStart('py'), ['-3']] : [programToStart('python3'), []]);
     for (const [exe, pre] of candidates) {
       const out = await new Promise(resolve => {
         const child = cp.execFile(exe, [...pre, '-I', '-B', '-X', 'utf8', helperPath, '--search', JSON.stringify({ seconds })],
@@ -98025,7 +98163,7 @@ const MediaInspection = (() => {
     const found = [];
     for (const name of names.filter(Boolean)) {
       if (nodePath.isAbsolute(name)) { if ((await io.stat(name).catch(() => null))?.isFile()) found.push(name); continue; }
-      for (const dir of String(process.env.PATH || '').split(nodePath.delimiter).filter(Boolean)) {
+      for (const dir of programFolders()) {
         for (const suffix of process.platform === 'win32' ? ['.exe', ''] : ['']) {
           const candidate = nodePath.join(dir, name + suffix);
           if ((await io.stat(candidate).catch(() => null))?.isFile()) found.push(candidate);
@@ -102246,7 +102384,7 @@ async function runPythonScript(scriptPath, opts) {
     const notFound = (last.code === -1 && /ENOENT/i.test(String(last.stderr || ''))) || (win && last.code === 9009);
     if (!notFound) return last;
   }
-  return { ...last, error: '未找到可用的 Python 解释器', hint: '可改用 language:"powershell" 或 "node",或请用户安装 Python(python.org)后重试' };
+  return { ...last, error: '未找到可用的 Python 解释器', hint: '可改用 language:"powershell" 或 "node",或请用户安装 Python(python.org)后重试;只有 PATH 上的 Python 会被启动,工作文件夹里的不算' };
 }
 
 const SHELL_TOOL_HANDLERS = {
@@ -103985,7 +104123,7 @@ function subwsGit(cwd, args, { index, input, ok = [0], signal, timeout = 300000 
     if (index) env.GIT_INDEX_FILE = index;
     // 只取了一部分内容的克隆：核对时缺什么就当不知道，不去连用户的服务器。检出和合并真要用到的照取。
     if (!args.includes('worktree') && !args.includes('merge-tree')) env.GIT_NO_LAZY_FETCH = '1';
-    const child = cp.spawn('git', ['-C', cwd, '-c', 'core.longpaths=true', '-c', 'core.quotepath=false', '-c', 'core.fsmonitor=false',
+    const child = cp.spawn(programToStart('git', { cwd }), ['-C', cwd, '-c', 'core.longpaths=true', '-c', 'core.quotepath=false', '-c', 'core.fsmonitor=false',
       '-c', 'core.hooksPath=' + path.join(paths.agentWorktrees, '.no-hooks'), '-c', 'commit.gpgsign=false', '-c', 'gc.auto=0', '-c', 'maintenance.auto=false',
       '-c', 'core.safecrlf=false', '-c', 'advice.detachedHead=false', ...args], { windowsHide: true, env });
     const out = [], err = [];
@@ -111592,7 +111730,7 @@ async function extractOverlayZip(zipPath, destDir) {
     // -EncodedCommand(UTF-16LE Base64)而不是 -Command:无控制台起的 powershell.exe 解析 -Command 里的中文会在输入阶段
     // 就坏掉(04-desktop-shell runPowerShell 头注的实测),覆盖包放在中文路径下就解不出来。输出按行判 UTF-8 / GBK。
     const out = await new Promise((resolve, reject) => {
-      cp.execFile('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(ps, 'utf16le').toString('base64')], { encoding: 'buffer', timeout: 120000, maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (err, stdout) => (err ? reject(err) : resolve(decodeConsoleText(stdout))));
+      cp.execFile(programToStart('powershell.exe'), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(ps, 'utf16le').toString('base64')], { encoding: 'buffer', timeout: 120000, maxBuffer: 16 * 1024 * 1024, windowsHide: true }, (err, stdout) => (err ? reject(err) : resolve(decodeConsoleText(stdout))));
     });
     const trimmed = String(out || '').trim();
     if (trimmed.startsWith('ERR:')) return { ok: false, error: trimmed.slice(4) };
@@ -111626,7 +111764,7 @@ function runOverlayPs1(ps1Path, action, overlayRoot, target, extraArgs) {
   if (Array.isArray(extraArgs)) args.push(...extraArgs);
   return new Promise(resolve => {
     // 输出按行判 UTF-8 / GBK(00-boot decodeConsoleText):中文 Windows 上 PS1 的 JSON 里带中文路径 / 报错时是 GBK。
-    cp.execFile('powershell', args, { encoding: 'buffer', timeout: OVERLAY_PS1_TIMEOUT, maxBuffer: 16 * 1024 * 1024 }, (err, stdoutBuf, stderrBuf) => {
+    cp.execFile(programToStart('powershell.exe'), args, { encoding: 'buffer', timeout: OVERLAY_PS1_TIMEOUT, maxBuffer: 16 * 1024 * 1024 }, (err, stdoutBuf, stderrBuf) => {
       const stdout = decodeConsoleText(stdoutBuf || (err && err.stdout) || Buffer.alloc(0));
       const stderr = decodeConsoleText(stderrBuf || Buffer.alloc(0));
       const so = String(stdout || '');
@@ -133940,7 +134078,7 @@ async function migrationCapsuleBroker() {
   const bootstrap = "$ErrorActionPreference='Stop'; $ruyiSkillCapsuleSource=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:RUYI_SKILL_CAPSULE_SOURCE)); [Environment]::SetEnvironmentVariable('RUYI_SKILL_CAPSULE_SOURCE',$null,[EnvironmentVariableTarget]::Process); try { Add-Type -ReferencedAssemblies System.Web.Extensions -TypeDefinition $ruyiSkillCapsuleSource } finally { $ruyiSkillCapsuleSource=$null }; [RuyiSkillCapsule]::Run()";
   let child;
   try {
-    child = require('node:child_process').spawn(code?.executable || 'powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(code?.bootstrap || bootstrap, 'utf16le').toString('base64')], {
+    child = require('node:child_process').spawn(code?.executable || require('node:path').win32.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(code?.bootstrap || bootstrap, 'utf16le').toString('base64')], {
       env: code?.env || { ...process.env, RUYI_SKILL_CAPSULE_SOURCE: Buffer.from(MIGRATION_SKILL_CAPSULE_NATIVE, 'utf8').toString('base64') },
       windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
       // v2(审查 L3):助手不继承宿主的当前目录,否则它活着时宿主 cwd 所在目录无法改名/删除。

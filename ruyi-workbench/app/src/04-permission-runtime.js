@@ -665,7 +665,7 @@ function killOwnProcessTree(pid, opts = {}) {
   return new Promise(resolve => {
     if (!pid) return resolve({ lines: [] });
     if (process.platform !== 'win32') { try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ } return resolve({ lines: [] }); }
-    cp.execFile('powershell.exe', ownTreeKillCommand(pid, opts), { windowsHide: true, timeout: 20000, maxBuffer: 1024 * 1024 }, (err, stdout) => {
+    cp.execFile(programToStart('powershell.exe'), ownTreeKillCommand(pid, opts), { windowsHide: true, timeout: 20000, maxBuffer: 1024 * 1024 }, (err, stdout) => {
       resolve({ lines: String(stdout || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean), error: err ? String(err.message || err) : '' });
     });
   });
@@ -723,7 +723,7 @@ function killChildTree(pid) {
     if (typeof WorkDataMaintenanceHooks === 'undefined' || typeof WorkDataMaintenanceHooks.trackChild !== 'function'
       || typeof DesktopLifetimeHooks === 'undefined' || typeof DesktopLifetimeHooks.environment !== 'function')
       throw Error('desktop_lifetime.helper_unavailable');
-    const child = cp.spawn('powershell.exe', ownTreeKillCommand(pid), {
+    const child = cp.spawn(programToStart('powershell.exe'), ownTreeKillCommand(pid), {
       windowsHide: true, stdio: 'ignore', env: DesktopLifetimeHooks.environment(process.env, null),
     });
     WorkDataMaintenanceHooks.trackChild(child);
@@ -731,11 +731,11 @@ function killChildTree(pid) {
     return;
   }
   try {
-    const args = ownTreeKillCommand(pid);
-    const inner = `start "" /b powershell.exe ${args.join(' ')}`;
+    const args = ownTreeKillCommand(pid), powershell = programToStart('powershell.exe');
+    const inner = `start "" /b "${powershell}" ${args.join(' ')}`;
     const child = inner.length < 7800
-      ? cp.spawn('cmd.exe', ['/d', '/s', '/c', `"${inner}"`], { windowsHide: true, stdio: 'ignore', windowsVerbatimArguments: true })
-      : cp.spawn('powershell.exe', args, { windowsHide: true, stdio: 'ignore' });
+      ? cp.spawn(programToStart('cmd.exe'), ['/d', '/s', '/c', `"${inner}"`], { windowsHide: true, stdio: 'ignore', windowsVerbatimArguments: true })
+      : cp.spawn(powershell, args, { windowsHide: true, stdio: 'ignore' });
     child.on('error', () => { try { process.kill(pid, 'SIGKILL'); } catch { /* already gone */ } });
     child.unref();
   } catch {
@@ -1682,12 +1682,13 @@ class McpStdioClient {
     if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.admitHelper)WorkDataMaintenanceHooks.admitHelper();
     if (this.started) return;
     this.started = true;
-    const s = batchSafeSpawn(this.command, this.args);   // transparently wrap .cmd/.bat
+    const env = bridgedServerSpawnEnv(process.env, this.env);
+    const s = batchSafeSpawn(this.command, this.args, { cwd: this.cwd, env, written: true });   // transparently wrap .cmd/.bat
     let child;
     try {
       child = cp.spawn(s.command, s.args, {
         cwd: this.cwd,
-        env: bridgedServerSpawnEnv(process.env, this.env),
+        env,
         windowsHide: true,
         stdio: ['pipe', 'pipe', 'pipe'],
         ...s.opts,

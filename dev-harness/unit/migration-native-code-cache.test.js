@@ -195,7 +195,7 @@ test('validated hot bytes bypass cold TEMP geometry without skipping source and 
 });
 test('declined cold-cache geometry preserves one original source child and its remaining deadline and close',async()=>{
  const cache=fixture({tmpdir:'T:\\'+'t'.repeat(200)}),f=brokerFixture(({setNow})=>{setNow(30000);return cache.api.prepare('PUBLIC SOURCE');}),broker=await f.make();
- a.equal(cache.allocated(),0);a.equal(f.spawns.length,1);const spawn=f.spawns[0];a.equal(spawn.executable,'powershell.exe');a.deepEqual(Array.from(spawn.args.slice(0,4)),['-NoLogo','-NoProfile','-NonInteractive','-EncodedCommand']);
+ a.equal(cache.allocated(),0);a.equal(f.spawns.length,1);const spawn=f.spawns[0];a.match(spawn.executable,/^[A-Z]:\\.+\\System32\\WindowsPowerShell\\v1\.0\\powershell\.exe$/i);a.deepEqual(Array.from(spawn.args.slice(0,4)),['-NoLogo','-NoProfile','-NonInteractive','-EncodedCommand']);
  const plain=vm.runInNewContext(constBlock(functionBlock(source,'migrationCapsuleBroker'),'bootstrap')+';bootstrap',{});a.equal(Buffer.from(spawn.args[4],'base64').toString('utf16le'),plain);
  a.deepEqual(Object.keys(spawn.options.env),['RUYI_SKILL_CAPSULE_SOURCE']);a.equal(Buffer.from(spawn.options.env.RUYI_SKILL_CAPSULE_SOURCE,'base64').toString(),'PUBLIC SOURCE');
  const command=broker.command({cmd:'one'});a([...f.timers].some(([timer])=>timer.ms===90000));f.child.stdout.emit('data',Buffer.from('{"ok":true,"value":1}\n'));a.equal(await command,1);
