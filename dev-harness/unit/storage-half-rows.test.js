@@ -59,10 +59,22 @@ test('reading a log goes to the disk block by block and not once for each row; r
 test('a file that is written anew while it is read is refused, also when the new one is longer', async () => {
   const file = LOG(); await log('davor'); await log('davor'); const old = fs.readFileSync(file, 'utf8');
   for (const [what, text] of Object.entries({ 'longer, other rows': old.replace(/davor/g, 'danach') + old, 'the end is another one': old.slice(0, -30) + 'x'.repeat(200) + '\n', 'the same length': old.replace(/davor/g, 'jetzt') })) {
-    fs.writeFileSync(file, old); let looks = 0; fsp.stat = async (name, options) => { if (String(name) === file && options?.bigint && ++looks === 2) fs.writeFileSync(file, text); return real.stat(name, options); };
+    fs.writeFileSync(file, old); fs.utimesSync(file, 1e9, 1e9);     // two writes within one tick of the clock would look like one
+    let looks = 0; fsp.stat = async (name, options) => { if (String(name) === file && options?.bigint && ++looks === 2) fs.writeFileSync(file, text); return real.stat(name, options); };
     await assert.rejects(api.readLogTailSnapshot(5), { code: 'work_data_journal.source_changed' }, what); fsp.stat = real.stat; assert.ok(looks > 1, what);
   }
   fs.writeFileSync(file, old); assert.ok((await api.readLogTailSnapshot(5)).lines.length);
+});
+
+test('a row that is just being added, when the time of the file is new already and its size is not, does not stop the reading', async () => {
+  const file = LOG(); await log('davor');
+  for (const at of [2, 3]) {
+    let looks = 0; fsp.stat = async (name, options) => {
+      const stat = await real.stat(name, options); if (String(name) !== file || !options?.bigint || ++looks !== at) return stat;
+      fs.appendFileSync(file, '{"kind":"dazu"}\n'); return Object.assign(Object.create(Object.getPrototypeOf(stat)), stat, { mtimeNs: stat.mtimeNs + 1n, ctimeNs: stat.ctimeNs + 1n });
+    };
+    assert.ok((await api.readLogTailSnapshot(5)).lines.length); fsp.stat = real.stat; assert.ok(looks >= at, String(looks));
+  }
 });
 
 test('a failed write takes back only its own beginning: a row that another process added to the same log stays', async () => {

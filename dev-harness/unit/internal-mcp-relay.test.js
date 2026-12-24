@@ -131,7 +131,7 @@ test('actual typed proxy and toolCall refuse CLI resource even with a live provi
   tool_invoke_read:{handler:(args,ctx)=>f.context.invokeAdaptiveMcpTool('read',args.name,args.arguments||{},ctx)},
   tool_invoke_exec:{handler:async(args,ctx)=>f.context.toolCall(args.name,args.arguments||{},ctx)}};
  f.context.TOOL_HANDLERS=handlers;
- vm.runInContext(functionBlock(read('12-tool-dispatch.js'),'invokeAdaptiveMcpTool')+'\n'+functionBlock(read('12-tool-dispatch.js'),'toolCall')+'\n'+functionBlock(read('12-tool-dispatch.js'),'mcpCatalogForContext'),f.context);
+ vm.runInContext(functionBlock(read('12-tool-dispatch.js'),'invokeAdaptiveMcpTool')+'\n'+'var resolveFileToolPath=async p=>p,realpathForContainment=async p=>p,nativeReadStamp=async()=>"",nativeReadStampOf=()=>"",rememberNativeRead=()=>{};'+['nativeReaderOf','toolCall','mcpCatalogForContext'].map(name=>functionBlock(read('12-tool-dispatch.js'),name)).join('\n'),f.context);
  const expected=plain(f.context.ManagedMcp.rejected({code:'privacy.mcp_native_turn_required'}));
  for(const args of [{name:'mcp_resource',arguments:{op:'list'}},{name:'tool_invoke_read',arguments:{name:'mcp_resource',arguments:{op:'read',resourceId:'forged'}}}]){
   const name=args.name==='tool_invoke_read'?'tool_invoke_exec':'tool_invoke_read';
@@ -375,7 +375,7 @@ test('actual nested toolCall cannot bypass node scope through a typed proxy and 
  const f=fixture(),c=nodeContext(f),grant=f.relay.createNode({config:f.state.config,context:c});f.relay.bindNode(grant,child());let effects=0,issued;
  const handlers={file_read:{handler:async(args,ctx)=>{issued=ctx;return{ok:true};}},todo_write:{handler:async()=>{effects++;return{ok:true};}},tool_invoke_exec:{handler:async(args,ctx)=>f.context.toolCall(args.name,args.arguments||{},ctx)}};
  Object.assign(f.context,{PrivacyGateway:{active:()=>false,assertSupported:()=>{},assertToolChannel:()=>{},withExecution:async(name,args,ctx,run)=>run(args)},TOOL_HANDLERS:handlers,NATIVE_COMMAND_TOOL_NAMES:new Set(),NATIVE_DESKTOP_TOOL_NAMES:new Set(),nativeToolDisabledByPolicy:()=>'',unknownToolError:()=>Error('unknown'),normalizeMetaToolArgs:(name,args)=>args,validateNativeToolArgs:()=>null,normalizeToolInvokeArgs:args=>args,toolInvokeMissingNameResult:()=>null});
- vm.runInContext(functionBlock(read('12-tool-dispatch.js'),'toolCall'),f.context);
+ vm.runInContext('var resolveFileToolPath=async p=>p,realpathForContainment=async p=>p,nativeReadStamp=async()=>"",nativeReadStampOf=()=>"",rememberNativeRead=()=>{};'+functionBlock(read('12-tool-dispatch.js'),'nativeReaderOf')+'\n'+functionBlock(read('12-tool-dispatch.js'),'toolCall'),f.context);
  const token=grant.definition.env.RUYI_INTERNAL_MCP_CAP;assert.ok(last(await f.request(token,rpc('tool_invoke_exec',{name:'todo_write'}))).error);assert.equal(effects,0);
  await f.request(token,rpc('file_read'));assert.ok(issued);await assert.rejects(f.context.toolCall('file_read',{},issued),/internal_mcp.unavailable/);
 });

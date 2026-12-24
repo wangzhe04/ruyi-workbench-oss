@@ -528,7 +528,7 @@ const STARTS = {
   '04-desktop-shell.js': { 's.command': 'runProcess: batchSafeSpawn; a shell command gets commandInterpreter()', "programToStart('powershell.exe'": LOOKED_UP },
   '04-permission-runtime.js': { "programToStart('powershell.exe'": LOOKED_UP, "programToStart('cmd.exe'": LOOKED_UP, powershell: 'looked up above it', 's.command': 'connectors: batchSafeSpawn' },
   '04-visual-pipeline.js': { program: SYSTEM_POWERSHELL + ', the Python of the package or /usr/bin/python3' },
-  '04f-toolbox-services.js': { 'component.run.command': 'components: a registration without an absolute path is refused' },
+  '04f-toolbox-services.js': { 'component.run.command': 'components: a registration without an absolute path is refused', 'path.join(system': SYSTEM_POWERSHELL },
   '05-claude-engine.js': { spawnCmd: 'adapter.prepareSpawn: batchSafeSpawn' },
   '05b-kimi-bridge.js': { 'launch.command': 'prepareAgentCliSpawn', spawnCommand: LOOKED_UP + ', or the Bash that was checked', 'spawn.command': 'prepareAgentCliSpawn' },
   '06-provider-engine.js': { "programToStart('tasklist.exe'": LOOKED_UP },

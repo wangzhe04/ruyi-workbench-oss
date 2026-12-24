@@ -11687,6 +11687,15 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
     try { return stampOf(await fsp.stat(file, { bigint: true })); }
     catch (error) { if (error.code === 'ENOENT') return 'missing'; throw error; }
   };
+  // Some systems (Linux) change the time of a file a moment before its size when a row is added. In that moment the file looks as if it had
+  // been written anew at the same length, so such a file is looked at a few times more. It stays refused when it does not become longer.
+  const settledStamp = async (before, look) => {
+    let now = await look();
+    for (let again = 0; again < 5 && now !== before && volumeAndFile(now) === volumeAndFile(before) && now.split('|')[0] === before.split('|')[0]; again++) {
+      await new Promise(resolve => setTimeout(resolve, 2)); now = await look();
+    }
+    return now;
+  };
   const rememberPlain = (key, value) => {
     plainFiles.delete(key); plainFiles.set(key, value);
     while (plainFiles.size > CACHE_MAX) plainFiles.delete(plainFiles.keys().next().value);
@@ -11708,7 +11717,8 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
   // The first `size` bytes are what they were when `edges` was taken: nothing happened to the file, or it is a plain one that only became
   // longer and still begins and ends (at `size`) with the same bytes. A file that was written anew meanwhile is refused.
   const stillThere = async (handle, file, stamp, size, edges, strict) => {
-    const now = [stampOf(await handle.stat({ bigint: true })), await fileStamp(file)];
+    const looks = [async () => stampOf(await handle.stat({ bigint: true })), () => fileStamp(file)], now = [];
+    for (const look of looks) now.push(strict ? await look() : await settledStamp(stamp, look));
     if (now.every(value => value === stamp)) return true;
     if (strict || !now.every(value => sameOrLonger(stamp, value))) return false;
     const again = await edgesOf(handle, size);
@@ -11810,7 +11820,7 @@ const WorkDataJournals = ((fsp, pathModule, cryptoApi) => {
     if (metadata.sealed && refuseSealed) fail('downgrade_refused');
     if (!visit && !sink && !metadata.sealed && !(includeTorn && metadata.tornReserved)) return metadata;
     if (includeTorn && metadata.tornReserved && metadata.tornBytes > MAX_CIPHER_RECORD_BYTES) fail('physical_record_limit');
-    const strict = metadata.sealed || metadata.tornReserved, seen = await fileStamp(file);
+    const strict = metadata.sealed || metadata.tornReserved, look = () => fileStamp(file), seen = strict ? await look() : await settledStamp(metadata.stamp, look);
     if (strict ? seen !== metadata.stamp : !sameOrLonger(metadata.stamp, seen)) fail('source_changed');
     if (metadata.stamp === 'missing') return metadata;
     const handle = await fsp.open(file, 'r'), buffer = Buffer.alloc(64 * 1024);
@@ -36093,10 +36103,12 @@ function toolboxListenOnce(port) {
 // 端口是整台电脑共用的,/health 谁都能看、谁都能照着答:名字对得上什么也证明不了。所以接管一个不是我们起的程序之前,
 // 先问 Windows:在这个端口上监听的是哪个进程,它和如意是不是同一个账户。监听的可以不止一个(0.0.0.0 和 127.0.0.1 各一个),
 // 要每一个都是。前后各看一遍监听的是谁:中间换了人就不算。回进程号 = 是我们账户的;-1 = Windows 说不是;0 = 问不出来(超时、PowerShell 被禁用)。
-// 只用 cmdlet,不调 .NET 方法:受限语言模式的电脑上也问得出来。环境只给最少的:别的 PowerShell 留下的 PSModulePath 会让它找错模块。
+// 只用 Windows 自带的那两个模块,并且指名装入:让 PowerShell 自己去找命令,它头一次会把电脑上装的模块全分析一遍,装得多的要几十秒,
+// 这里就问不出来了。只用 cmdlet,不调 .NET 方法:受限语言模式的电脑上也问得出来。环境只给最少的:别的 PowerShell 留下的 PSModulePath 会让它找错模块。
 // 接管或起一次问一次;之后只看那个进程还在不在(见 toolboxPidAlive)。别的系统上照旧只认名字(回自己的 pid,永远「还在」)。
 const TOOLBOX_OWNER_TIMEOUT_MS = 20000;
-const TOOLBOX_OWNER_SCRIPT = `$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
+const TOOLBOX_OWNER_SCRIPT = `$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; $PSModuleAutoLoadingPreference = 'None'
+Import-Module Microsoft.PowerShell.Utility, CimCmdlets
 function Listening { @(Get-CimInstance -Namespace root/StandardCimv2 -ClassName MSFT_NetTCPConnection -Filter 'LocalPort=PORT AND State=2' | Where-Object { '127.0.0.1', '0.0.0.0', '::', '::ffff:127.0.0.1' -contains $_.LocalAddress } | ForEach-Object { $_.OwningProcess } | Sort-Object -Unique) }
 function Account($id) { (Get-CimInstance -ClassName Win32_Process -Filter ('ProcessId=' + $id) | Invoke-CimMethod -MethodName GetOwnerSid).Sid }
 $mine = Account $PID; $first = @(Listening)
@@ -36108,7 +36120,7 @@ if (($first -join ',') -ne (@(Listening) -join ',')) { exit 4 }
 async function toolboxOwnListener(port) {
   if (process.platform !== 'win32') return process.pid;
   if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.admitHelper) WorkDataMaintenanceHooks.admitHelper();
-  const windows = process.env.SystemRoot || 'C:\\Windows', system = path.join(windows, 'System32'), env = { SystemRoot: windows, WINDIR: windows, PATH: system };
+  const windows = process.env.SystemRoot || 'C:\\Windows', system = path.join(windows, 'System32'), env = { SystemRoot: windows, WINDIR: windows, PATH: system, PSModulePath: path.join(system, 'WindowsPowerShell', 'v1.0', 'Modules') };
   for (const key of ['SystemDrive', 'TEMP', 'TMP', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'ProgramData', 'ProgramFiles']) if (process.env[key]) env[key] = process.env[key];
   return new Promise(resolve => {
     const child = cp.execFile(path.join(system, 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
