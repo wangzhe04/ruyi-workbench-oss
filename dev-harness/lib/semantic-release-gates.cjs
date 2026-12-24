@@ -4,6 +4,16 @@
 const fs = require('node:fs'), path = require('node:path'), crypto = require('node:crypto');
 const required = ['SR1', 'SR2', 'SR3', 'SR4', 'SR5', 'SR6', 'SR7', 'SR8'];
 const manifest = 'docs/optimization-plan/evidence/semantic-retrieval-20261116/release-gates.json';
+// From 3.3.0 on (candidates included) the conversation search is measured anew (document 153): it shows two groups and no longer
+// claims to have found an answer. SR2 was missed and is not passed under another name: its row stays as failed, with the two
+// official results below, and names its successor. The successor has no exception; everything about the packages is always asked.
+const measure = require('./search-groups-measure.cjs');
+const GROUPS = 'SR2-groups', USED_QUESTIONS = 'dev-harness/semantic/used-questions.json';
+const SR2_FAILED = Object.freeze(['sr2-3a47b2a3/summary.json:d102a0861aba42ef226b5067ad02363c3b172dd9e375fd4acb9c4d3604239307',
+  'sr2-3a47b2a3/acceptance.json:16a7adff823ad758df87b64bd3f8479db4ab2365211ca4faa97464ddc4ba83c5',
+  'sr2-ten-field-20261202/summary.json:9f4e784a709557eff631e3971551ecb98a5252b37f0e4bc7bffa9504e08ad613',
+  'sr2-ten-field-20261202/acceptance.json:ca15d848cbd584a2fce829f455b30bb625c4f6db30e1a737c0b81e90e3c7fe66'].map(row => { const [name, sha256] = row.split(':'); return { path: path.posix.dirname(manifest) + '/' + name, sha256 }; }));
+const twoGroups = ([major, minor]) => major > 3 || major === 3 && minor >= 3;
 // S2b: a green label alone cannot close the quality/performance release gate.
 function sr2Accepted(value) {
   const finite = n => typeof n === 'number' && Number.isFinite(n);
@@ -106,13 +116,34 @@ function cleanRun(candidate, version, readReceipt) {
   const packages = readReceipt(candidate?.packageQualification), regression = readReceipt(candidate?.regression);
   return packages?.sourceDirty === false && regression?.version === version && regression.unit?.cancelled === 0;
 }
+// What an exception used to carry along: both packages, the whole regression run and the notes, all of this version and program.
+function candidateErrors(data, { version, source, readReceipt, notes }) {
+  const candidate = data.currentWork?.finalWindowsCandidate, packages = readReceipt(candidate?.packageQualification), errors = [];
+  const decision = { kind: 'candidate', version, serverSha256: source?.sha256, packages: { slim: packages?.packages?.slim?.zipSha256, full: packages?.packages?.full?.zipSha256 } };
+  if (!source || !packagesQualified(decision, candidate, readReceipt, 'candidate') || !cleanRun(candidate, version, readReceipt)) errors.push('packages or regression run of this version are missing, not clean or of another program');
+  if (!notes(data.releaseNotes)) errors.push('release notes that name SR2, that it was missed and what replaced it are missing or changed');
+  for (const id of ['SR1', 'SR7', 'SR8']) {
+    const evidence = data.gates?.find(row => row.id === id)?.evidence || [], names = item => item && evidence.some(one => one?.path === item.path && one.sha256 === item.sha256);
+    if (!names(candidate?.packageQualification) || id === 'SR8' && !names(candidate?.regression)) errors.push(id + ' does not point to this version');
+  }
+  return errors;
+}
+// The old result has to stay what it is. The new one is counted again from its single results.
+function groupErrors(data, { root, source, verify, readReceipt }) {
+  const rows = id => (data.gates || []).filter(row => row.id === id), [old, ...others] = rows('SR2'), [now, ...more] = rows(GROUPS), errors = [];
+  if (!old || others.length || old.status !== 'failed' || old.replacedBy !== GROUPS || !SR2_FAILED.every(one => old.evidence?.some(item => item?.path === one.path && item.sha256 === one.sha256) && verify(one))) errors.push('SR2 was missed: its row has to stay failed, with the official results, and name ' + GROUPS);
+  if (!now || more.length || now.status !== 'pass' || !Array.isArray(now.evidence) || !now.evidence.length || !now.evidence.every(verify)) return [...errors, GROUPS + ' is not accepted'];
+  let used, productSha256; try { used = new Set(JSON.parse(fs.readFileSync(path.join(root, USED_QUESTIONS), 'utf8')).questions); productSha256 = source && measure.productDigest(...[source.path, 'ruyi-workbench/app/' + measure.PAGE_RULES].map(name => fs.readFileSync(path.join(root, name), 'utf8'))); } catch { return [...errors, GROUPS + ': the used questions or the program cannot be read']; }
+  const read = item => { const value = readReceipt(item); return value && { path: item.path, sha256: item.sha256, value }; };
+  return [...errors, ...measure.accepted(readReceipt(now.acceptance), { read, productSha256, used }).map(text => GROUPS + ': ' + text)];
+}
 function check(root, { force = false } = {}) {
   const version = JSON.parse(fs.readFileSync(path.join(root, 'ruyi-workbench/package.json'), 'utf8')).version;
   const match = /^(\d+)\.(\d+)\./.exec(version);
   if (!match) throw Error('Invalid product version');
   if (!force && (+match[1] < 3 || (+match[1] === 3 && +match[2] < 1))) return { applicable: false, version };
   const data = JSON.parse(fs.readFileSync(path.join(root, manifest), 'utf8'));
-  const errors = [], hashes = new Map();
+  const errors = [], hashes = new Map(), groups = twoGroups([+match[1], +match[2]]);
   function verify(item) {
     if (!item || typeof item.path !== 'string' || !/^[a-f0-9]{64}$/.test(item.sha256 || '')) return false;
     const parts = item.path.split('/');
@@ -146,7 +177,11 @@ function check(root, { force = false } = {}) {
   // 3.3 only (155, section 7 row 2), and 3.2 comes before it. It meets the same conditions, 3.3 has to pass.
   // 3.2.1 only repairs 3.2.0 and leaves the search as it is; same basis, same conditions, a decision and evidence of its own.
   const final = version === '3.1.0' || version === '3.2.0' || version === '3.2.1';
-  if (data.releaseException) {
+  if (groups) {
+    if (data.releaseException) errors.push('there is no exception from 3.3.0 on');
+    const notes = item => notesNameTheLimit(item) && /SR2-groups/.test(fs.readFileSync(path.join(root, item.path), 'utf8'));
+    errors.push(...candidateErrors(data, { version, source: verify(source) ? source : null, readReceipt, notes }), ...groupErrors(data, { root, source: verify(source) ? source : null, verify, readReceipt }));
+  } else if (data.releaseException) {
     const receipt = readReceipt(data.releaseException);
     const scopeMatches = preview ? receipt?.kind === 'semantic-preview-release-exception'
       : final ? receipt?.kind === 'semantic-final-release-exception'
@@ -164,7 +199,7 @@ function check(root, { force = false } = {}) {
       errors.push('SR8 preview or final package or regression evidence is missing or changed');
   }
   const waivedGates = [];
-  for (const id of required) {
+  for (const id of groups ? required.filter(id => id !== 'SR2') : required) {
     const rows = (data.gates || []).filter(row => row.id === id);
     const exception = rows[0]?.status === 'failed' && acceptedExceptions.includes(id);
     const waiver = id === 'SR8' && rows[0]?.status === 'waived' && verify(source)
@@ -183,10 +218,10 @@ function check(root, { force = false } = {}) {
     || !bindings.some(item => item.path === 'ruyi-workbench/semantic-runtime/gemma2-profile-validation.cjs')
     || !bindings.some(item => item.path === 'ruyi-workbench/semantic-runtime/gemma2-provider.cjs')) errors.push('final source/model bindings are missing or changed');
   if (errors.length) throw Error('3.1 semantic release gates: ' + errors.join('; '));
-  return { applicable: true, version, passed: true, ...(acceptedExceptions.length ? { acceptedExceptions } : {}), ...(waivedGates.length ? { waivedGates } : {}) };
+  return { applicable: true, version, passed: true, ...(groups ? { replacedGates: ['SR2: failed, replaced by ' + GROUPS] } : {}), ...(acceptedExceptions.length ? { acceptedExceptions } : {}), ...(waivedGates.length ? { waivedGates } : {}) };
 }
 if (require.main === module) {
   try { console.log(JSON.stringify(check(path.resolve(__dirname, '../..'), { force: process.argv.includes('--require-pass') }))); }
   catch (error) { console.error(error.message); process.exitCode = 1; }
 }
-module.exports = { check, sr2Accepted, sr6Accepted };
+module.exports = { check, sr2Accepted, sr6Accepted, SR2_FAILED };
