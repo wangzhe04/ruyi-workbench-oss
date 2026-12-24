@@ -1371,6 +1371,12 @@ const BRIDGED_READ_PATH_ARGS = Object.freeze({
   find_on_screen: { required: ['template_path'] },
   find_template: { optional: ['template_path'] }, find_all_templates: { optional: ['template_path'] }, wait_for_image: { optional: ['template_path'] },
 });
+// A tool of the desktop component, also when the user added it under a name of his own (04 knows such an entry by its command). Any other
+// connector may read a disk of its own: in a container, in WSL, on another computer.
+function isDesktopComponentTool(bridgedName, config) {
+  const name = String(bridgedName || '').replace(/^mcp__/, ''), server = sanitizeServerId(name.slice(0, Math.max(0, name.lastIndexOf('__'))));
+  return server === 'ai_computer_control' || (Array.isArray(config?.externalMcpServers) ? config.externalMcpServers : []).some(entry => entry && sanitizeServerId(entry.id) === server && isEquivalentDesktopAccServer(entry));
+}
 async function bridgedReadPathGate(bridgedName, args, ctx) {
   const bare = unprefixedBridgedName(bridgedName);
   if (!Object.prototype.hasOwnProperty.call(BRIDGED_READ_PATH_ARGS, bare)) return null;
@@ -1385,6 +1391,7 @@ async function bridgedReadPathGate(bridgedName, args, ctx) {
     }
     const g = await guardFileToolPath(raw, ctx, { tool: bare, write: false });
     if (!g.ok) return { ok: false, error: g.error, code: g.code, path: raw };
+    if (!isDesktopComponentTool(bridgedName, ctx?.config || await readConfig().catch(() => null))) continue;
     // These tools read something that is there, under the name that was checked: they open a name with dots or spaces at its end
     // without them, and a colon behind it names a part of the file. Node reads such a name as it is written.
     const other = process.platform === 'win32' && raw.replace(/^\\\\[?.]\\/, '').replace(/^[A-Za-z]:/, '').split(/[\\/]/).some(part => /[. ]$|:/.test(part) && !/^\.\.?$/.test(part));

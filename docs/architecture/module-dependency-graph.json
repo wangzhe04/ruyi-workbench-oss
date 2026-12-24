@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 194,
-    "providedSymbols": 5747,
-    "requiredSymbols": 5513,
+    "providedSymbols": 5748,
+    "requiredSymbols": 5515,
     "edges": 1237,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -3375,6 +3375,7 @@
         "invalidFileName",
         "isAutoLoadedLaunchConfigPath",
         "isBrowserDocumentTarget",
+        "isDesktopComponentTool",
         "isOsCriticalPath",
         "isSensitiveDataPath",
         "isSensitiveHardlinkAlias",
@@ -3701,6 +3702,13 @@
         },
         {
           "provider": "04-permission-runtime.js",
+          "symbol": "isEquivalentDesktopAccServer",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
           "symbol": "logEvent",
           "kinds": [
             "call"
@@ -3709,6 +3717,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "mcpDropInDirs",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "sanitizeServerId",
           "kinds": [
             "call"
           ]
@@ -47359,8 +47374,10 @@
       "to": "04-permission-runtime.js",
       "symbols": [
         "bundledComponentsDir",
+        "isEquivalentDesktopAccServer",
         "logEvent",
         "mcpDropInDirs",
+        "sanitizeServerId",
         "toolboxComponentsDir"
       ],
       "direction": "forward"

@@ -280,6 +280,12 @@ test('[S] 桌面控制读文件:名字要逐字对得上;Windows 会改读的写
   fs.writeFileSync(literal, '');
   try { assert.equal((await gate(literal))?.ok, false, literal); } finally { fs.rmSync(literal); }
   assert.equal((await gate(path.join(ws, 'missing.txt')))?.code, 'not_found');
+  // The same component under a name of the user's own. Any other connector may read its own disk: a container, WSL, a NAS.
+  const named = { ...config, externalMcpServers: [{ id: 'my-desk', command: 'python', args: ['-m', 'ai_computer_control.server'] }, { id: 'nas', command: 'node', args: ['nas.js'] }] };
+  const other = (name, at) => I.bridgedReadPathGate(name, { path: at }, { ...ctx, config: named });
+  for (const name of ['ai_computer_control__read_file', 'mcp__ai-computer-control__read_file', 'my_desk__read_file', 'mcp__my-desk__read_file']) assert.equal((await other(name, config8 + '.'))?.ok, false, name);
+  for (const [name, at] of [['filesystem__read_file', '/projects/app/README.md'], ['mcp__filesystem__list_directory', '/projects'], ['nas__list_directory', '/volume1/photos'], ['wsl__read_file', '/home/me/notes.txt']]) assert.equal(await other(name, at), null, name);
+  assert.equal((await other('nas__read_file', path.join(dr, 'config.json')))?.ok, false, 'the data folder stays closed for every connector');
   for (const at of [note, ws, ws + '\\', path.join(ws) + '\\.\\a note.txt', ws + '\\..\\ws\\a note.txt', note.replace(/\\/g, '/'), '\\\\?\\' + note]) assert.equal(await gate(at), null, at);
 });
 
