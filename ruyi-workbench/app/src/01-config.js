@@ -3949,6 +3949,7 @@ function bridgedCliServerEnv(ownEnv, baseEnv = process.env) {
 // 启动环境 —— 把 07 toolDisabledByPolicy 判下来被关掉的 ACC 工具名(accPolicyHiddenToolNames,与分发面同一张表)经
 // ACC_HIDE_TOOLS 交给 ACC,它在注册表里摘掉:tools/list 里没有,batch_actions / macro_run 也转调不到。只给内置桌面 MCP
 // 条目;一个都没关时不加这个键(生成的配置与修前逐字节相同)。旧版 ACC 不认这个变量 —— 那时只剩 13d 权限桥那道纵深。
+// Claude 线程不靠它:用户级条目写过一次就不再变,靠的是每回合的 --disallowedTools(07 claudeSwitchedOffTools)。
 function desktopMcpPolicyEnv(entryId, config, desktopOverride = null) {
   if (entryId !== DESKTOP_MCP_SERVER_ID || !config) return {};
   const hidden = accPolicyHiddenToolNames(config, desktopOverride);

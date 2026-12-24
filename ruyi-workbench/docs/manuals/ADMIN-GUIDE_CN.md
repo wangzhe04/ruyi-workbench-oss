@@ -388,6 +388,7 @@ foreach ($v in $vars) {
 把本机的桌面控制 MCP（截图 / 控窗 / OCR / UIA / 键鼠 / 浏览器 / 读写 Office / **write_pdf 中文字体链导出 PDF** 等，共 108 个工具）接进工作台，两条线：
 
 - **供给 Claude CLI**：生成 `.mcp.json` 时把 `ai-computer-control` 与启用的 `externalMcpServers` 一并写入，CLI 原生调用。
+- **在 Claude 线程里关掉**：「允许执行命令」「允许操作桌面」、线程头上的桌面开关和桌面组件本身的开关，都随每一回合的启动参数（`--disallowedTools`）交给 Claude，它自己起的子代理也一样。关掉「允许执行命令」时，Claude 自带的 Bash、PowerShell 也一起拿掉。班组里的 Claude 节点只有执行档才用得上这个组件，角色文件里点名写了它的工具也一样。`~/.claude.json` 里的登记归用户，如意登记过一次就不再改；所以在如意以外直接用 Claude Code 时，后来改的开关不起作用。反过来，如果登记那一刻开关是关着的，那份登记会一直少这些工具：重新打开开关以后，运行 `claude mcp remove ai-computer-control -s user`，再启动一次如意，它会重新登记。组件要叫 `ai-computer-control`，用别的名字自己登记的一份不受影响。
 - **供给 Provider 引擎**：开关 `bridgeExternalToolsToProvider` 打开时，同一批工具经**进程内 MCP stdio 客户端**桥接进原生工具循环。
 
 自动探测 `detectDesktopMcp()`：认 `ai-computer-control` 仓库（存在 `src/ai_computer_control/server.py`），优先读 `AI_COMPUTER_CONTROL_HOME`，找到即用 `python -X utf8 -m ai_computer_control.server` 启动。config：`desktopMcp { enabled, command, args, cwd, autodetect }`。

@@ -4,9 +4,9 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 197,
-    "providedSymbols": 5755,
-    "requiredSymbols": 5520,
-    "edges": 1245,
+    "providedSymbols": 5757,
+    "requiredSymbols": 5523,
+    "edges": 1246,
     "forwardEdges": 74,
     "duplicateProvides": 0,
     "stronglyConnectedComponents": 1
@@ -7834,6 +7834,13 @@
           ]
         },
         {
+          "provider": "07-autonomy.js",
+          "symbol": "claudeSwitchedOffTools",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "08-agent-runs.js",
           "symbol": "buildOrchestrateHint",
           "kinds": [
@@ -11672,6 +11679,7 @@
         "BRIDGED_TOOL_NAME_MODIFIERS",
         "BRIDGED_TOOL_NAME_TERMS",
         "BRIDGED_TOOL_NAME_TERM_MAX_WORDS",
+        "CLAUDE_COMMAND_TOOLS",
         "CLAUDE_PROGRESS_CHAR_STEP",
         "CLAUDE_SUBAGENT_EDIT_TOOLS",
         "CLAUDE_SUBAGENT_EXEC_TOOLS",
@@ -11749,6 +11757,7 @@
         "claudePermissionMode",
         "claudeSubAgentTurnBudget",
         "claudeSubagentPermission",
+        "claudeSwitchedOffTools",
         "cleanupAgentWorktree",
         "compareToolRetrievalShadow",
         "createToolLoadingState",
@@ -12230,6 +12239,13 @@
           ]
         },
         {
+          "provider": "02d-session-overrides.js",
+          "symbol": "sessionDesktopToolsOf",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "02f-turn-effect-kinds.js",
           "symbol": "unprefixedBridgedName",
           "kinds": [
@@ -12380,6 +12396,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "resolveBridge",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "resolveExternalMcpServers",
           "kinds": [
             "call"
           ]
@@ -49011,7 +49034,8 @@
       "to": "07-autonomy.js",
       "symbols": [
         "buildClaudeAgentDefinitions",
-        "classifyToolPacks"
+        "classifyToolPacks",
+        "claudeSwitchedOffTools"
       ],
       "direction": "forward"
     },
@@ -50169,6 +50193,14 @@
     },
     {
       "from": "07-autonomy.js",
+      "to": "02d-session-overrides.js",
+      "symbols": [
+        "sessionDesktopToolsOf"
+      ],
+      "direction": "backward"
+    },
+    {
+      "from": "07-autonomy.js",
       "to": "02f-turn-effect-kinds.js",
       "symbols": [
         "unprefixedBridgedName",
@@ -50214,6 +50246,7 @@
         "redact",
         "registerInterventionConsumer",
         "resolveBridge",
+        "resolveExternalMcpServers",
         "resolveExternalMcpServersForTurn",
         "revalidateSessionExecutionPermission",
         "runAutomaticInterventionDecision",

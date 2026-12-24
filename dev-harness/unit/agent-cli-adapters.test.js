@@ -109,6 +109,29 @@ test('[A] Claude buildArgs 金样', async () => {
   assert.deepEqual([...printMcp.slice(0, 5), ...printMcp.slice(6)], [...HEAD, '--mcp-config', '--permission-mode', 'plan']);
 });
 
+// 3.3:关掉的桌面 / 命令工具随每回合的启动参数交给 Claude —— 它从用户级配置加载 ACC,那份条目写过一次就不再变。
+// 真程序(claude 2.1.202,2026-12-24)验过:bypass 与 auto 档下这些工具都不在发给模型的工具表里,硬叫也是 No such tool available。
+test('[A] 关掉的桌面与命令工具进 --disallowedTools;线程自己的开关压过全局;组件整个关着就拒整个服务', async () => {
+  const denied = async (config, session = {}, interactive = false) => { const args = await claude.buildArgs({ config: { permissionMode: 'bypass', includeWorkbenchMcp: false, ...config }, session: { id: 'sess_unitargs0002', ...session }, basePrompt: 'x', attachments: [], interactive }); const at = args.indexOf('--disallowedTools'); assert.equal(args.filter(x => x === '--disallowedTools').length, at < 0 ? 0 : 1, '只有一处'); return at < 0 ? [] : args[at + 1].split(','); };
+  const X = 'mcp__ai-computer-control__', has = (list, ...names) => names.map(name => list.includes(X + name));
+  assert.deepEqual(await denied({}), [], '什么都没关:参数与以前一样');
+  const desk = await denied({ allowDesktopTools: false });
+  assert.deepEqual(has(desk, 'screenshot', 'mouse_click', 'get_clipboard', 'batch_actions', 'macro_run'), [true, true, true, true, true]);
+  assert.deepEqual(has(desk, 'run_command', 'read_file', 'excel_read', 'browser_open'), [false, false, false, false], '文件、Office、浏览器与命令不受桌面开关影响');
+  const command = await denied({ allowCommandTools: false });
+  assert.deepEqual(command.slice(0, 3), ['Bash', 'PowerShell', 'Monitor'], '「不能跑命令」对 Claude 自己的命令工具也算数'); assert.ok(!desk.includes('Bash'), '只关桌面不碰它们');
+  assert.deepEqual(has(await denied({ allowCommandTools: false }, { desktopTools: true }), 'run_command', 'batch_actions', 'screenshot'), [true, true, false], '线程开着桌面也绕不过命令开关');
+  assert.deepEqual(has(await denied({ allowCommandTools: false, allowDesktopTools: false }), 'run_command', 'screenshot'), [true, true], '两个都关');
+  assert.deepEqual([await denied({}, { mcpServers: ['other'] }), await denied({}, { mcpServers: ['ai-computer-control'] })], [['mcp__ai-computer-control'], []], '线程没选这个组件,就不从用户级配置漏进来');
+  assert.deepEqual(has(command, 'run_command', 'launch_application', 'kill_process', 'batch_actions', 'screenshot'), [true, true, true, true, false]);
+  assert.deepEqual([has(await denied({}, { desktopTools: false }), 'screenshot'), has(await denied({ allowDesktopTools: false }, { desktopTools: true }), 'screenshot')], [[true], [false]], '线程自己的开关算数');
+  assert.deepEqual(await denied({ desktopMcp: { enabled: false } }), ['mcp__ai-computer-control']);
+  assert.deepEqual(await denied({ desktopMcp: { enabled: false }, externalMcpServers: [{ id: 'ai-computer-control', command: 'x' }] }), [], '用户自己配的同名连接器照用');
+  const asks = await denied({ includeWorkbenchMcp: true, allowCommandTools: false }, {}, true);
+  assert.deepEqual([asks[0], has(asks, 'run_command')], ['AskUserQuestion', [true]], '与禁原生提问写在同一处');
+  assert.ok(desk.every(name => /^[A-Za-z0-9_-]+$/.test(name)), '经 .cmd 起时没有要转义的字符');
+});
+
 test('[A] Kimi buildArgs 为空;续接/额外参数/追加系统提示/命令行预算/起进程', async () => {
   assert.deepEqual(await kimi.buildArgs({ config: { permissionMode: 'default', permissionBridge: true, model: 'x', includeWorkbenchMcp: true }, session: { id: 's' }, basePrompt: '', attachments: [], interactive: false }), []);
   assert.deepEqual(claude.resumeArgs('sid-1'), ['--resume', 'sid-1']);
