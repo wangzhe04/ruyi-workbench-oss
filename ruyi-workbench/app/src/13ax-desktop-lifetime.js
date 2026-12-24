@@ -164,6 +164,7 @@ async function desktopLifetimeStop() {
   desktopLifetimeStopping = true; desktopLifetimeDeferredForMaintenance = false;
   // Setup serializes a pending submit/upload before cancelling its own uncommitted job.
   if (await WorkDataSetupHooks.closeForDesktop() === false) { desktopLifetimeDeferredForMaintenance = true; return false; }
+  if (typeof ServerOwnership !== 'undefined') ServerOwnership.announceClosing();   // 从这里起才真的在关:让位给维护交接时锁仍说「有人占着」
   DesktopLifetimeDiagnostic.stage('begin');
   // 3.2:备份一类作业在这里让路;已经切换或搬完的那一次握着停收新活的租约,直接接过来,不再要第二份(13bo takeLease)。
   if (typeof DataBackupHooks.closeForDesktop === 'function') await DataBackupHooks.closeForDesktop();

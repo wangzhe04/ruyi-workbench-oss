@@ -67,17 +67,19 @@ export async function mermaidDocumentHash(value) {
   const digest = await crypto.subtle.digest('SHA-256', bytes);
   return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
 }
+// The session a source is shown from: its own place (the steward's column), otherwise the thread the workbench has open.
+const sessionShown = record => (record?.shown ? record.shown() : state.currentSession);
 export async function exportMermaidDocument({ record, localDocument, format, plaintext, assertCurrent, create, clipboard, intent }) {
   const sessionId = intent?.sessionId, configSnapshot = JSON.stringify(state.config);
   const unchanged = () => {
     assertCurrent();
     if (!intent || JSON.stringify(intent.privacy) !== JSON.stringify({ mode: state.config?.privacyModeV1 || 'off', technical: state.config?.privacyTechnicalV1 === true, rules: state.config?.privacyRulesV1 || [] })) throw new Error(t('privacy.export.changed'));
-    if (sessionId !== state.currentSession?.id || configSnapshot !== JSON.stringify(state.config)) throw new Error(t('privacy.export.changed'));
+    if (!record?.shown && sessionId !== state.currentSession?.id || configSnapshot !== JSON.stringify(state.config)) throw new Error(t('privacy.export.changed'));
     if (record) {
-      const locator = record.locator, message = state.currentSession?.messages?.[locator.messageIndex];
+      const locator = record.locator, session = sessionShown(record), message = session?.messages?.[locator.messageIndex];
       const identity = message && { id: message.id || '', role: message.role, createdAt: message.createdAt || '', turnSeq: message.turnSeq ?? null };
       const source = locator.slot === 'content' ? message?.content : message?.segments?.[locator.segmentIndex]?.[locator.slot === 'segment-text' ? 'text' : 'markdown'];
-      if (state.currentSession?.id !== locator.sessionId || JSON.stringify(identity) !== JSON.stringify(locator.messageIdentity) || source !== record.document) throw new Error(t('privacy.export.changed'));
+      if (session?.id !== locator.sessionId || JSON.stringify(identity) !== JSON.stringify(locator.messageIdentity) || source !== record.document) throw new Error(t('privacy.export.changed'));
     }
   };
   try {
@@ -131,11 +133,10 @@ export async function copyPrivacyExport(request) {
   } catch (error) { clipboard?.reject(error); exportFailure(error); return null; }
 }
 export async function copyDisclosureSource(node, { kind, plaintext = false, renderMarkdownInto, localText } = {}) {
-  const intent = clipboardIntent(); let clipboard;
+  const record = disclosureSourceFor(node), intent = clipboardIntent(!record?.shown); let clipboard;
   try {
     clipboard = beginClipboardWrite();
     if (node?.isConnected === false) throw Object.assign(new Error('privacy.export_source_changed'), { code: 'privacy.export_source_changed' });
-    const record = disclosureSourceFor(node);
     const expectedSlot = kind === 'tool' ? record?.locator.slot?.startsWith('tool-')
       : kind === 'message' ? record?.locator.slot === 'content'
         : ['content', 'segment-text', 'segment-markdown'].includes(record?.locator.slot);
@@ -155,7 +156,7 @@ export async function copyDisclosureSource(node, { kind, plaintext = false, rend
       visibleText = kind === 'code' ? String(node.textContent || '') : record.document;
       unchanged = () => {
         assertClipboardIntent(intent); assertDisclosureSource(record);
-        const locator = record.locator, message = state.currentSession?.messages?.[locator.messageIndex];
+        const locator = record.locator, session = sessionShown(record), message = session?.messages?.[locator.messageIndex];
         if (!record.messageSnapshot || JSON.stringify(message) !== record.messageSnapshot) throw Object.assign(new Error('privacy.export_source_changed'), { code: 'privacy.export_source_changed' });
         const identity = message && { id: message.id || '', role: message.role, createdAt: message.createdAt || '', turnSeq: message.turnSeq ?? null };
         let source = locator.slot === 'content' ? message?.content : locator.slot === 'segment-text' ? message?.segments?.[locator.segmentIndex]?.text
@@ -167,7 +168,7 @@ export async function copyDisclosureSource(node, { kind, plaintext = false, rend
         }
         const current = source == null ? '' : typeof source === 'string' ? source : JSON.stringify(source, null, 2);
         if (current !== record.document) throw Object.assign(new Error('privacy.export_source_changed'), { code: 'privacy.export_source_changed' });
-        if (intent.sessionId !== locator.sessionId || JSON.stringify(identity) !== JSON.stringify(locator.messageIdentity)) throw Object.assign(new Error('privacy.export_source_changed'), { code: 'privacy.export_source_changed' });
+        if (session?.id !== locator.sessionId || JSON.stringify(identity) !== JSON.stringify(locator.messageIdentity)) throw Object.assign(new Error('privacy.export_source_changed'), { code: 'privacy.export_source_changed' });
         if (kind === 'code' && node.textContent !== visibleText) throw Object.assign(new Error('privacy.export_source_changed'), { code: 'privacy.export_source_changed' });
       };
       unchanged();

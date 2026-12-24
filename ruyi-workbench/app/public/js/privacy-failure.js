@@ -3,6 +3,7 @@
 const FAILURES = Object.freeze({
   'privacy.engine_not_supported': ['engine', 'engine'],
   'privacy.media_not_supported': ['media'],
+  'privacy.recognizer_not_ready': ['recognizer'],
   'privacy.policy_unavailable': ['unavailable', 'privacy'],
   'privacy.policy_changed': ['changed', 'privacy'],
   'privacy.disclosure_not_supported': ['adapter'],
@@ -212,7 +213,19 @@ export function privacyFailure(value) {
   return { code, titleKey: 'privacy.failure.title', key: 'privacy.failure.' + name, action: action || '',
     mayHaveExecuted: mayHaveExecuted || code === 'privacy.tool_result_withheld', resultUnavailable };
 }
-export function privacyVoiceFailure(config) {
+// Before the microphone opens. With protection on, speech goes only to a component on this computer that states that nothing
+// leaves it (155 §4.3). The server decides again for every piece of sound; this only spares people a recording that would be
+// refused. `status` is /api/status: what the registered components say about themselves. Unknown = not allowed.
+// A component that waits for an update hears nothing either, with or without protection, and says so before the recording too.
+// If only the live one waits, whole recordings go to the other recognizer (the page falls back by itself), so that one counts.
+export function privacyVoiceFailure(config, status) {
   if (config?.privacyPolicyRecoveryRequiredV1 === true) return privacyFailure('privacy.policy_unavailable');
-  return config && (config.privacyModeV1 || 'off') !== 'off' ? privacyFailure('privacy.media_not_supported') : null;
+  if (!config) return null;
+  const chosen = (id, model) => String(model || '').trim() && String(id || '').trim(), waits = id => (status?.toolbox?.components || []).some(c => 'toolbox-' + c.id === id && c.withheld === 'version');
+  const live = chosen(config.asrStreamProviderId, config.asrStreamModel), whole = chosen(config.asrProviderId, config.asrModel);
+  const id = live && !(waits(live) && whole && !waits(whole)) ? live : whole;
+  if (waits(id)) return { code: 'asr.component_waiting', key: 'composer.voice.error.componentWaiting' };
+  if ((config.privacyModeV1 || 'off') === 'off') return null;
+  const stays = (status?.toolbox?.components || []).some(c => 'toolbox-' + c.id === id && c.enabled !== false && !c.withheld && c.rules?.sendsOut === false);
+  return stays ? null : { ...privacyFailure('privacy.media_not_supported'), key: 'privacy.failure.voice' };
 }

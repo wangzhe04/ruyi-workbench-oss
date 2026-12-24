@@ -2297,9 +2297,11 @@ function sanitizeToolboxComponent(raw, fileId) {
     ...(typeof raw.nameEn === 'string' && raw.nameEn.trim() ? { nameEn: raw.nameEn.trim().slice(0, 80) } : {}),   // 英文界面用的名字
     version: (typeof raw.version === 'string' ? raw.version : '').trim().slice(0, 40),
     run: { command, args: rawArgs.slice(), cwd, env },
+    rules: ComponentRules.read(raw),   // 组件自己声明的规矩,只有 03c 读这些字段;没声明外不外传的,下面看是不是我们认得的那两个版本
     // HyperLink 声明原样带着走(04ja 校验)。写错了只是没有回执,组件照常当普通 MCP 用。
     ...(raw.hyperlink !== undefined ? { hyperlink: raw.hyperlink } : {}),
   };
+  out.rules = PublishedComponents.vouched(out.rules, out);
   if (worker) return { component: { ...out, protocol: raw.protocol } };
   if (kind === 'mcp') {
     const transport = raw.mcp && typeof raw.mcp === 'object' ? String(raw.mcp.transport || 'stdio') : 'stdio';
@@ -2343,7 +2345,7 @@ function sanitizeToolboxComponent(raw, fileId) {
 // <安装目录>/components/<id>/component.json,和登记文件同一种格式、同一套校验,进同一张清单,也用同一个 toolbox.disabled 停用。
 // 只有四处不同:command 写 "node" = 工作台自带的 Node;没写 cwd = 组件自己的文件夹;platforms 限定系统;
 // hyperlink.studio 写相对名字 = 组件的作品文件夹下面(componentWorkDir)。用户主目录里不登记任何东西。
-// storesText:它把用户的文字(例如台词)明文存盘,所以工作数据加密或隐私保护开着时不提供(componentWithheld)。
+// rules.storesText:它把用户的文字(例如台词)明文存盘(没声明也这样算),所以工作数据加密或隐私保护开着时不提供(componentWithheld)。
 // 用户登记了同一个 id 的组件时用用户那份。RUYI_BUNDLED_COMPONENTS:'0' = 不带,绝对路径 = 换一个文件夹(测试)。
 function bundledComponentsDir() {
   const override = String(process.env.RUYI_BUNDLED_COMPONENTS || '').trim();
@@ -2356,8 +2358,29 @@ function bundledComponentsDir() {
 // 按 dataRoot()(稳定的根)算,不随加密代际变。文件工具当应用内部数据拦,只放行本项目自己做出来的结果(03 guardFileToolPath)。
 function componentWorkRoot() { return path.resolve(dataRoot()) + '-components'; }
 function componentWorkDir(id) { return path.join(componentWorkRoot(), id); }
+// 版本对不上的先不接:等用起来才失败,不如现在就说清先更新哪一个(statusView 的 update,设置页照着写成一句话)。
+// 用户自己登记的组件,存不存文字是用户自己的决定;只有随安装包来的那几个,在保护开着时替用户收起来。
+const OLDEST_COMPONENT_CONTRACT = 1;   // 还认得的最老的 HyperLink 约定;最新的由 HyperLink 自己说
+function componentUpdate(component) { return ComponentRules.update(component.rules, { version: VERSION, contract: [OLDEST_COMPONENT_CONTRACT, RuyiHyperLink.contract] }); }
+// The same for the model, which otherwise reads "not installed" and tells the user to install what is there. '' = not the reason.
+// A component that the user switched off waits for nothing.
+function componentUpdateNote(id, config) {
+  const component = scanToolboxComponents().find(c => c.id === id), update = component && componentUpdate(component), tb = config?.toolbox || {};
+  if (!update || tb.autoDiscover === false || Array.isArray(tb.disabled) && tb.disabled.includes(id)) return '';
+  const name = (component.nameEn || component.name || id) + ' ' + component.version;
+  return update.first === 'component' ? name + ' is too old for this Ruyi. The component has to be updated first.'
+    : name + ' is installed but needs ' + (update.needs ? 'Ruyi ' + update.needs + ' or later' : 'a later Ruyi') + ', and this is ' + update.have + '. Ruyi has to be updated first.';
+}
+// Installed, switched on, and waiting for an update of itself or of Ruyi: not started and not offered. What they made is
+// still there for the person (04k).
+const componentsWaiting = config => scanToolboxComponents().filter(c => componentUpdateNote(c.id, config));
+function toolboxMcpEntry(c) {
+  const cleaned = c.kind === 'mcp' ? sanitizeExternalMcpServer({ id: 'toolbox-' + c.id, label: c.name, command: c.run.command, args: c.run.args, cwd: c.run.cwd, env: c.run.env }) : null;
+  return cleaned && { id: cleaned.id, label: cleaned.label, command: cleaned.command, args: cleaned.args, cwd: cleaned.cwd || undefined, env: cleaned.env, _toolbox: c.id, ...(c.bundled ? { _bundled: true } : {}) };
+}
 function componentWithheld(component, config) {
-  if (!component.bundled || !component.storesText || !config) return '';
+  if (componentUpdate(component)) return 'version';
+  if (!component.bundled || !component.rules.storesText || !config) return '';
   if (config.workDataEncryptionV1) return 'encryption';
   if (config.privacyModeV1 && config.privacyModeV1 !== 'off') return 'privacy';
   // 声明没通过 = 没有作品记录,也就分不清一段配音属于哪个项目:不提供。数据目录是盘符根时,旁边没有地方放作品。
@@ -2375,7 +2398,6 @@ function bundledComponent(folder, id) {
   if (!verdict.component) return verdict;
   if (link && typeof link === 'object') verdict.component.hyperlink = { ...link, ...(typeof link.studio === 'string' && /^[a-z0-9_-]+$/i.test(link.studio) ? { studio: path.join(data, link.studio) } : {}) };
   verdict.component.bundled = true;
-  if (raw.storesText === true) verdict.component.storesText = true;
   return verdict;
 }
 function bundledComponents(taken) {
@@ -2552,9 +2574,8 @@ function resolveExternalMcpServers(config) {
     if (c.kind !== 'mcp') continue;
     const id = 'toolbox-' + c.id;
     if (out.some(o => o.id === id)) { logEvent({ kind: 'toolbox_component_skip', file: c.id + '.json', reason: 'mcp-id-conflict' }); continue; }
-    const cleaned = sanitizeExternalMcpServer({ id, label: c.name, command: c.run.command, args: c.run.args, cwd: c.run.cwd, env: c.run.env });
-    if (!cleaned) continue;
-    out.push({ id: cleaned.id, label: cleaned.label, command: cleaned.command, args: cleaned.args, cwd: cleaned.cwd || undefined, env: cleaned.env, _toolbox: c.id, ...(c.bundled ? { _bundled: true } : {}) });
+    const entry = toolboxMcpEntry(c);
+    if (entry) out.push(entry);
   }
   return out;
 }

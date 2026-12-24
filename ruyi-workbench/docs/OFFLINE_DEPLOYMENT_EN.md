@@ -56,7 +56,7 @@ packaging, and document context; they do not download packages at runtime.
 
 ## Instance and data-root boundary
 
-Run one `serve` instance per data root. An exclusive lease is not implemented yet: starting a second instance on another port can still rewrite pending interventions and the runtime handshake. Multi-instance tests need separate `RUYI_HOME` directories. This protection is pending in the [Steward 3.x plan](../../docs/optimization-plan/62-steward-3x-iterations.md); normal CLI `mcp` children may use the parent service’s data root.
+Run one `serve` instance per data root. Since 3.1 a second instance is refused at the start, also on another port; the tasks and pending decisions of the first one are not affected. Multi-instance tests need separate `RUYI_HOME` directories. Normal CLI `mcp` children may use the parent service’s data root.
 
 ## Verify
 

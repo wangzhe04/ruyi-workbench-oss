@@ -61,6 +61,9 @@ async function handoffRound({ rung, pollers = 8, legacyPollers = 0, settleFirst 
   let exited = false, refused = null, inFlight = 0, crossing = null;
   const handle = { ready: Promise.resolve(), failure: new Promise(() => {}), cancel: async () => {}, commit: async () => {}, assertArmed() {},
     async handoff() {
+      // The moment this file is about, made instead of hoped for: polls that have started and not answered yet while the
+      // retirement is checked. Which of the running ones are in flight just then is up to the scheduler of the system.
+      for (let index = 0; index < pollers; index++) loops.push(poll(() => setup.status(), 'status', 'statusErrors'));
       await null; crossing = inFlight;
       if (host.retiredReceipt() === null || host.retiredReceipt() === null) { refused = 'work_data_setup.handoff_not_retired'; throw Object.assign(Error(refused), { code: refused }); }
       exited = true; return new Promise(() => {}); // process exit never returns
@@ -127,5 +130,5 @@ test('W9 handoff stress: ' + ROUNDS + ' offline handoffs under 8 concurrent stat
   console.log('# W9 handoff stress:', JSON.stringify({ rounds: ROUNDS, ...outcomes, statusPolls: polled, pollsInFlightAtRetirementChecks: crossing }));
   assert.deepEqual(outcomes, { handoff: ROUNDS, uncertain: 0, other: 0 });
   assert.ok(polled > ROUNDS * 8, 'the pollers really ran during the handoffs');
-  assert.ok(crossing > 0, 'some status polls were in flight exactly at a retirement check');
+  assert.ok(crossing >= ROUNDS * 8, 'status polls were in flight at every retirement check: ' + crossing);
 });

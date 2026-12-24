@@ -662,10 +662,10 @@ try {
     `B17 ⑧「更多」默认收起（走查③「线程页内容还是太多太杂」；实测 open=${openedA.moreOpen}）`);
   const focusedA = await waitForEval(cdp, `(() => (${DRAWER}).askFocused ? { ok: 1 } : null)()`);
   ok(Boolean(focusedA), 'B18 打开线程、数据到齐之后焦点落进问答框（走查①「打开线程回答」按下去该发生的事）');
-  const reopen = async name => {
+  const reopen = async (name, id = idA) => {
     await cdp.evaluate(`window.__old = 1; window.name = ${JSON.stringify(name)}; location.reload(); true`);
     await waitForEval(cdp, `window.__old ? null : (${READY})`);
-    await cdp.evaluate(`document.dispatchEvent(new CustomEvent('steward:open-thread', { detail: { sessionId: '${idA}' } })), true`);
+    await cdp.evaluate(`document.dispatchEvent(new CustomEvent('steward:open-thread', { detail: { sessionId: '${id}' } })), true`);
   };
   // 这条线程的数据都到了(提问卡已画出来),右栏还藏着。
   const arrivedHidden = () => waitForEval(cdp, `(() => { const s = ${DRAWER}; const card = document.getElementById('stewardDrawerAsk');
@@ -681,6 +681,13 @@ try {
     ok(Boolean(early && !early.focused), `B18${name}:前提,数据到齐时光标还没进回答框(实测 ${JSON.stringify(early)})`);
     ok(Boolean(late) && late.gap < 1000, `B18${name},光标当场落进回答框(露出来之后 ${late && late.gap} ms;修前约 3–5 秒)`);
   }
+  // 没有在问你的线程:光标本来就该在标题上。藏着的时候给不了,露出来那一刻补给它(修前一直停在外框上)。
+  await reopen('hold:visit', idB);
+  const titleAt = `(() => { const n = document.getElementById('stewardDrawerTitle'); return n.textContent.trim() === ${JSON.stringify(THREAD_B)} ? { hidden: getComputedStyle(n).visibility === 'hidden', focused: document.activeElement === n } : null; })()`;
+  const titleEarly = await waitForEval(cdp, `(() => { const at = ${titleAt}; return at && at.hidden ? at : window.__shown ? { late: true } : null; })()`);
+  await cdp.evaluate('window.__go(); true');
+  const titleLate = await waitForEval(cdp, `(() => { const at = ${titleAt}; return at && !at.hidden && window.__shown ? at : null; })()`);
+  ok(Boolean(titleEarly) && !titleEarly.focused && Boolean(titleLate && titleLate.focused), `B18j 藏着时打开的线程,露出来那一刻光标在它的标题上(实测 ${JSON.stringify([titleEarly, titleLate])})`);
   // 同样的时刻摆着一张权限卡:光标不许落在「允许」上 —— 卡片刚露出来,那一下回车多半是冲着别的去的。
   await reopen('hold:visit permission');
   const cardEarly = await arrivedHidden();
@@ -688,6 +695,20 @@ try {
   const onReveal = await cdp.evaluate(`({ active: (document.activeElement && (document.activeElement.id || document.activeElement.className)) || '', buttons: document.querySelectorAll('#stewardDrawerAskOptions .steward-drawer-reply').length, onButton: window.__onButton || 0, after: Math.round(performance.now() - window.__shown) })`);
   ok(Boolean(cardEarly && revealedAt) && onReveal.buttons >= 1 && onReveal.onButton === 0,
     `B18e 露出来的是权限卡:光标不落在它的按钮上(实测 ${JSON.stringify(onReveal)})`);
+  // 之后的每一次重画(轮询、推送、切语言)也一样:修前光标还等着,开机约 6 秒那一拍就落到「允许」上,一下回车就批了。
+  await cdp.evaluate(`(() => { window.__decided = 0; const nf = window.fetch; window.fetch = (input, ...rest) => { if (/\\/api\\/(permissions?|chat\\/permission|interventions\\/)/.test(String((input && input.url) || input)) && (rest[0] || {}).method === 'POST') window.__decided++; return nf(input, ...rest); };
+    window.dispatchEvent(new CustomEvent('i18n:change')); return true; })()`);
+  const press = async (key, code, text) => { for (const type of ['rawKeyDown', ...(text ? ['char'] : []), 'keyUp']) await cdp.send('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: code, ...(type === 'char' ? { text } : {}) }); };
+  const onRepaint = await cdp.evaluate("({ active: (document.activeElement || {}).id || '', onButton: window.__onButton || 0 })");
+  await sleep(700);   // 过了「刚换过的 600 ms 不算」那道保险再按:量的是光标的位置,不是保险
+  await press('Enter', 13, '\r');
+  await sleep(150);
+  const decided = await cdp.evaluate('window.__decided');
+  await press('Tab', 9);
+  const afterTab = await cdp.evaluate("((document.activeElement || {}).className || '')");
+  ok(onRepaint.active === 'stewardDrawerAsk' && onRepaint.onButton === 0 && decided === 0,
+    `B18i 重画之后光标在卡片上、不在按钮上,回车什么都不批(实测 ${JSON.stringify({ ...onRepaint, decided })})`);
+  ok(/steward-drawer-reply/.test(afterTab), `B18i2 按一下 Tab 就到第一枚按钮(实测「${afterTab}」)`);
   // 1000–1180 宽:右栏是关着的滑出层。兜底动画不许把屏外那一份翻成可见(翻了,里面的按钮就能拿到焦点)。
   await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1100, height: 900, deviceScaleFactor: 1, mobile: false });
   await reopen('hold:visit permission');
@@ -1301,7 +1322,7 @@ try {
     && settledD.lastSay.indexOf('一是 React') < 0,
     `E8e 夹在工具调用之前的过程叙述一句都没混进来（修前这里显示的正是它们；实测「${settledD && settledD.lastSay}」）`);
 
-  // ─── 117l D2：「直接对这条线程说」走 /api/steward/relay 单口 ────────────────────
+  // ─── 117l D2：「直接对这条线程说」走 /api/chat/say 单口 ────────────────────
   // 修前抽屉自己猜通道：不 live 就直打 /api/chat/stream，撞上 09-workflow 的
   // `activeChildren.has → stopSession('superseded')`。现在只有一个口子，通道由服务端判。
   // B 是空闲线程 → 服务端判 turn 通道 → 那句话真的进了 B 的会话并开出一个回合。

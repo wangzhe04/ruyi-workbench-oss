@@ -86,7 +86,7 @@ http.createServer((req, res) => {
         const b = inner.includes('\nB：') ? inner.split('\nB：')[1] : inner;
         ctx.text('LLM:' + b.trim()); ctx.stop();
       },
-      config: {
+      config: { credentialEncryptionV1: true,   // H 段要开保护,保护要求凭据先加密
         configSchema: 13, uiMode: 'pro', desktopMcp: { enabled: false, command: '', args: [], cwd: '', autodetect: false },
         providers: [{ id: 'fake', label: 'Fake', type: 'openai-compat', baseUrl: `http://127.0.0.1:${asrPort}`, apiKey: 'k', model: 'fake-model',
           models: [{ id: 'fake-model', label: 'Fake' }, { id: 'whisper-1', label: 'whisper-1', caps: ['asr'] }, { id: 'no-stream-here', label: 'no-stream-here', caps: ['asr-stream'] }] }],
@@ -295,6 +295,24 @@ http.createServer((req, res) => {
     const p5b = await fx.evaluate(PROBE);
     ok(/句\d/.test(g5.value) && !/LLM:|\[fake-asr\]/.test(g5.value) && p5b.correct === p5.correct, `G5 关闭 → 句子保留第一遍、不发第二遍(实得 ${JSON.stringify(g5.value)} correct=${p5b.correct - p5.correct})`);
     ok(await setFix({ asrFixMode: 'audio', asrFixProviderId: '', asrFixModel: '' }), 'G6 回到 audio(E 段验回落时第二遍仍走重听)');
+
+    /* ═════════ H 发送前保护开着(155 号文 §4.3) ═════════ */
+    // 组件没说会不会外传 → 麦克风不开,说清为什么;它写明不外传之后 → 边说边出字照常,第二遍(云端那家)一次都不发。
+    const protect = async mode => { const r = await fx.request('POST', '/api/privacy/settings', { mode, technical: false, rules: [] }); await fx.evaluate(`window.state.config.privacyModeV1 = ${JSON.stringify(mode)}; true`); return r && r.status === 200; };
+    const seeStatus = async want => { for (let i = 0; i < 60; i++) { const s = await fx.request('GET', '/api/status'); const row = s && s.json && s.json.toolbox.components.find(c => c.id === 'fake-stream'); if (row && row.rules.stated.sendsOut === want) { await fx.evaluate(`window.state.status = Object.assign({}, window.state.status, { toolbox: ${JSON.stringify(s.json.toolbox)} }); true`); return row; } await sleep(200); } return null; };
+    ok(await setFix({ asrFixMode: 'auto', asrFixProviderId: 'fix', asrFixModel: 'fix-echo' }) && await protect('enhanced') && Boolean(await seeStatus(false)), 'H0 保护开着,组件还没说会不会外传');
+    await fx.evaluate(PREP('', 0));
+    const h0 = await fx.evaluate(PROBE);
+    await clickMic();
+    await fx.waitForEval(WAIT_STATE('error'));
+    const h1 = await fx.evaluate(PROBE);
+    ok(h1.toasts.slice(h0.toasts.length).some(x => x.includes(ZH['privacy.failure.voice'])) && h1.stream.length === h0.stream.length && h1.asr.length === h0.asr.length, `H1 不开麦克风、不发任何声音,说清原因(实得 ${JSON.stringify(h1.toasts.slice(h0.toasts.length))})`);
+    const card = path.join(toolboxHome, 'components', 'fake-stream.json');
+    fs.writeFileSync(card, JSON.stringify({ ...JSON.parse(fs.readFileSync(card, 'utf8')), storesText: false, sendsOut: false }, null, 2));
+    ok(Boolean(await seeStatus(true)), 'H2 组件写明不外传');
+    const h3 = await recordOnce();
+    ok(/句\d/.test(h3.value) && !/LLM:|\[fake-asr\]/.test(h3.value) && h3.sends === 0, `H3 边说边出字;第二遍不问云端、也不问大模型(问过就会换成它们的回显;实得 ${JSON.stringify(h3.value)})`);
+    ok(await protect('off') && await setFix({ asrFixMode: 'audio', asrFixProviderId: '', asrFixModel: '' }), 'H4 关掉保护,回到原样');
 
     /* ═════════ E 回落 ═════════ */
     const sw = await fx.request('POST', '/api/config', { asrStreamProviderId: 'fake', asrStreamModel: 'no-stream-here' });

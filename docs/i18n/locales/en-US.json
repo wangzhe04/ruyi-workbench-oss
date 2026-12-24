@@ -270,7 +270,11 @@
   "chat.steer": "Steer",
   "chat.agentWake.one": "{{n}} background task finished — the Workbench woke this conversation so the model can pick up the result",
   "chat.agentWake.other": "{{n}} background tasks finished — the Workbench woke this conversation so the model can pick up the results",
-  "chat.turnBusyElsewhere": "This thread is busy with a turn started elsewhere (usually a background agent result being handled), so your message was not sent and is back in the box. Send it again when the thread is idle, or now as a steer.",
+  "chat.notSent": "This message was not sent.",
+  "chat.sentUnknown": "The connection was lost, and it is unknown whether this message was sent. Look in the thread before you send it again.",
+  "chat.stopTooLate": "That was a moment too late, it has already started. Press Stop again.",
+  "chat.buttonNotSentElsewhere": "The message to “{{title}}” was not sent. {{reason}}",
+  "chat.notSentElsewhere": "Your message to “{{title}}” was not sent and is kept in its message box. {{reason}}",
   "chat.steerCancel": "Cancel",
   "chat.steerCancelAria": "Cancel this steer",
   "chat.steerClearAll": "Clear all",
@@ -3360,6 +3364,25 @@
   "error.code.rlinkAction": "This project operation is unsupported. Refresh the workbench and try again.",
   "error.code.rlinkChanged": "Project access changed. Reopen the project and check its current state.",
   "error.code.rlinkDenied": "This thread cannot save directly. Request approval through the agent.",
+  "error.code.rlinkHome": "That folder no longer has works of this thread to show. Go back to the current folder.",
+  "error.code.threadWaitsPermission": "It is waiting for your permission, so this message was not sent. Allow or deny the action on its card first, then write to it.",
+  "error.code.threadQueued": "It is still waiting for its turn to start, so this message was not sent. Send it again once it has started.",
+  "error.code.threadAnswerTextOnly": "It is waiting for your answer, and an answer cannot carry files, so nothing was sent. Remove the files and answer first; send them once it goes on.",
+  "error.code.threadChooseOnCard": "It is waiting for an answer on its card (choose an option or fill in every field). It cannot read typed words there, so nothing was sent. Answer on the card first, then send your message.",
+  "error.code.threadWaitsAnswer": "It is waiting for your answer, so this message was not sent. Read what it asks first, then answer.",
+  "error.code.threadAnswerMissed": "That question has just ended (it timed out or was answered elsewhere), so this message was not sent. Send it again and it counts as a new message.",
+  "error.code.threadAnswerTooLong": "It is waiting for your answer, but this text is too long (at most {{maxChars}} characters), so it was not sent. Shorten it, or put it into a file and name the file.",
+  "error.code.threadWordsTooLong": "It is working, and a message in between can have at most {{maxChars}} characters. This one is longer and was not sent. Send it when the turn is done, or attach it as a file.",
+  "error.code.threadFilesUnusable": "The files could not be sent along, so nothing was sent. At most 12 files are possible; a file may also be gone, then remove it and add it again.",
+  "error.code.threadPageGone": "The page was closed or the message was stopped, so it was not sent.",
+  "error.code.steerAnswerPending": "It has just asked you something, so this message was not sent. Answer first, then send it again.",
+  "error.code.threadNotStarted": "The turn did not start, and this message was not sent.",
+  "error.code.steerQueueFull": "Too many messages are already waiting for this turn, so this one was not sent. Send it again after its next step.",
+  "error.code.steerKimiSettling": "This turn is just finishing, so the message was not sent. Send it again in a few seconds.",
+  "error.code.steerEngineUnsupported": "The program running this turn does not take messages in between, so this one was not sent. Send it when the turn is done.",
+  "error.code.steerInjectFailed": "The message could not reach the running turn and was not sent. Send it again; if that fails too, stop the turn first.",
+  "error.code.steerNoLiveTurn": "It has just stopped, so this message was not sent. Press Send again.",
+  "error.code.rlinkLimited": "This thread may not use this component. It can only view its finished works.",
   "error.code.rlinkLimit": "This project request is too large. Select fewer records or layers and try again.",
   "error.code.rlinkUnavailable": "The project or preview is unavailable. Refresh and try again.",
   "error.code.rlinkStale": "Files changed or went missing. Verify them before reuse.",
@@ -3665,6 +3688,15 @@
   "hl.unfinished.waiting.other": "{{count}} are finished and not checked yet",
   "hl.unfinished.help": "They show up here once they are finished and their files are checked. The records tell how far each one is.",
   "hl.unfinished.open": "Open the records",
+  "hl.unfinished.unasked.one": "{{count}} is not checked yet: this thread may not ask about it",
+  "hl.unfinished.unasked.other": "{{count}} are not checked yet: this thread may not ask about them",
+  "hl.looking": "This thread only uses certain MCP servers and cannot give work to this component. Works that exist can still be viewed and downloaded.",
+  "hl.lookingDraft": "This thread cannot use this component, so it could not do that. Ask in a thread that may use it.",
+  "hl.home.other.one": "{{count}} more in the earlier folder “{{name}}”",
+  "hl.home.other.other": "{{count}} more in the earlier folder “{{name}}”",
+  "hl.home.here": "These works stayed in the earlier folder “{{name}}”. You can view and download them.",
+  "hl.home.back": "Back to the current folder",
+  "hl.home.draft": "These works are in an earlier folder. To go on with them, switch the thread back to that folder first.",
   "works.title": "Works",
   "works.count.one": "{{count}} work",
   "works.count.other": "{{count}} works",
@@ -3752,6 +3784,7 @@
   "hl.module.title": "Connected components",
   "hl.module.ready": "Ready",
   "hl.module.off": "Off",
+  "hl.module.limited": "View only",
   "hl.module.wrong": "Declaration has a mistake",
   "hl.generated": "Generated media",
   "hl.precision.word": "Word by word",
@@ -4343,7 +4376,7 @@
   "stewardShell.compose.imagePrivacy": "Privacy protection is on. Add and review images in the target Workbench thread, or remove them here to send this message.",
   "workspace.switch.failed": "Could not change workspace: {{reason}}",
   "workspace.switch.success": "Workspace changed to {{directory}}",
-  "workspace.switch.worksStay": "Works made with HyperLink in the old folder “{{directory}}” stay there. They do not show in the new folder; switch back to see them.",
+  "workspace.switch.worksStay": "Works made with HyperLink in the old folder “{{directory}}” stay there. The ones this thread made still open from the works window. To go on with them, switch back.",
   "workspace.switchTitle": "Switch workspace",
   "workspace.switchConfirmQuestion": "Switch the workspace to “{{name}}”?",
   "workspace.multipleMatches": "Found several folders named “{{name}}”. Choose one:",
@@ -5211,6 +5244,12 @@
   ,"stewardShell.drawer.provenanceSelfCheckFailed": "Self-reported · last check failed"
   ,"stewardShell.drawer.provenanceCheckedAt": "Machine check {{when}}: {{detail}}"
   ,"stewardShell.drawer.scene": "Worksite"
+  ,"stewardShell.drawer.pagesLabel": "Contents of this thread"
+  ,"stewardShell.drawer.pageOverview": "Overview"
+  ,"stewardShell.drawer.pageProcess": "Process"
+  ,"threadPages.unread": "This thread could not be read this time. The page fills in once it can be."
+  ,"threadProcess.empty": "Nothing has been said in this thread yet."
+  ,"threadProcess.running": "This turn is still running. It is added here when it is done."
   ,"stewardShell.drawer.viewChanges": "See the changes"
   ,"stewardShell.drawer.footSection": "Talk to it directly"
   ,"stewardShell.drawer.composerLabel": "Say it straight to this thread"
@@ -5682,6 +5721,7 @@
   ,"composer.voice.error.noDevice": "No microphone was found. The input box is unchanged"
   ,"composer.voice.error.mic": "The microphone could not be started. The input box is unchanged"
   ,"composer.voice.error.notConfigured": "Speech recognition is not set up yet. The input box is unchanged"
+  ,"composer.voice.error.componentWaiting": "The speech component waits for an update and cannot be used now. See under Settings → Add-on components what to update first."
   ,"composer.voice.error.tooLarge": "This recording is too long to transcribe. The input box is unchanged"
   ,"composer.voice.error.upstream": "The speech-to-text service returned an error, most likely a wrong model name or a provider outage; the input box is unchanged"
   ,"composer.voice.error.protocol": "This provider does not accept the current speech interface type. Go to Settings → Models & Services → Speech recognition, add the model again and choose the other interface type; the input box is unchanged"
@@ -6169,6 +6209,7 @@
   ,"memory.proposal.coreOff": "Not added to core"
   ,"memory.proposal.batchBodyCount": " ({{count}} chars)"
   ,"memory.edit.scopeMoveHint": "Changing the scope moves this memory to the new scope (saved there, then removed from the old one). Relation edges to other memories cannot cross scopes and will be removed."
+  ,"error.api.memoryProposalGone": "This card was already saved or ignored somewhere else, so nothing was saved again. To keep this text, add a new memory."
   ,"error.api.memoryProposalStale": "“{{name}}” was edited after this revision was suggested. To avoid overwriting your changes the card was not applied. Dismiss it and, if you still want a change, ask the AI to suggest it again from the latest content."
   ,"error.api.memoryMoveConflict": "The target scope already has a memory with the same id ({{id}}); nothing was moved."
   ,"migration.import.sensitiveSkipped.one": "{{count}} section that looks like it holds a password or key was skipped"
@@ -6576,7 +6617,7 @@
   ,"privacy.channel.managedMcpText": "Managed MCP in native turns: text results, resources and bounded notifications"
   ,"privacy.channel.cli": "Claude / Kimi CLI, including native tools, resume and compaction"
   ,"privacy.channel.standaloneMcp": "Independent MCP direct access without issued credentials"
-  ,"privacy.channel.media": "Images, audio, video, binary attachments and live speech"
+  ,"privacy.channel.media": "Images, video, binary attachments, and recordings for a recognizer that may send them on"
   ,"privacy.channel.serverTools": "Server tools and signed or encrypted reasoning"
   ,"privacy.sourceViews": "File pages, line reads, search excerpts, diffs, profiles, commands and steward excerpts are supported. Built-in source tools scan complete sources before deriving views; budget limits or invalid source proofs cause refusal. Field rules require complete JSON structures. Add literal or regex rules for unlabelled third-party excerpts; arbitrary encodings and semantic transformations cannot be fully recognized."
   ,"privacy.policyRecoveryRequired": "Configuration was missing, damaged, or restored from a previous copy. Privacy policy needs confirmation; model, CLI, MCP and media traffic is paused, and private values in earlier messages show as hidden until you confirm (they are not lost). Review the mode and rules, then save privacy settings. Repair any still-damaged configuration first."
@@ -7481,6 +7522,7 @@
   ,"settings.catalog.agentSubWorkspacesV1.hint": "When several helpers run commands in one Git project at the same time, each works in its own copy and does not wait for the others. The changes are then merged into the project by themselves. Your commits and your index stay as they are. Changes that would undo your uncommitted work are held back and listed for you to decide. When this is off, helpers take turns in the project folder."
   ,"error.code.agentFolderRunning": "This helper is still running. Try again when it has stopped."
   ,"error.code.agentFolderGone": "The folder of this helper no longer exists."
+  ,"error.code.agentFolderIncomplete": "The folder of this helper is not complete: some files could not be read when the data was backed up or converted. Merging it could delete files in the project, so nothing was merged. “Open folder” on the card shows what it wrote."
   ,"error.code.agentFolderOpenFailed": "The folder could not be opened. It may have been moved or deleted."
   ,"error.turn.key.title": "{{provider}} does not accept this key"
   ,"error.turn.key.next": "The key may be wrong or expired, or it may not be allowed to use this model. Change it, then try again."
@@ -7582,7 +7624,7 @@
   ,"dataBackup.passwordOnceMore": "You chose a password. It is not stored, so please enter it again for another backup."
   ,"dataBackup.includeCache": "Include the web cache (it is downloaded again when needed)"
   ,"dataBackup.includeTrees": "Include the working copies of agents (changes that were not merged yet are in there)"
-  ,"dataBackup.skipUnreadable": "Skip files that cannot be read and back up the rest"
+  ,"dataBackup.skipUnreadable": "Skip files that cannot be read and back up the rest (a helper's work copy that lacks a file is left out as a whole)"
   ,"dataBackup.look": "See what is saved"
   ,"dataBackup.makeGo": "Start backup"
   ,"dataBackup.scanned": "{{files}} files will be saved, {{bytes}} in total."
@@ -7697,6 +7739,9 @@
   ,"dataBackup.notice.move-cancelled": "The last move did not finish and was cancelled; the data is still in {{path}}."
   ,"dataBackup.notice.move-waits": "The last move was not finished, and a program has {{path}} open, so it cannot be tidied up now. Your data is complete and usable; close that program and open Ruyi once more."
   ,"dataBackup.notice.move-unreadable": "The record of the last move of your data is damaged: {{path}}. No data was changed. The folders of that move are listed below under “Old copies of the data”."
+  ,"dataBackup.noticeBar.place-missing": "The registered place {{path}} cannot be opened now; perhaps a drive is not connected. The data in the usual place is in use, and recent threads may be missing there. Close Ruyi, connect the drive and open Ruyi again."
+  ,"dataBackup.noticeBar.move-unreadable": "The record of the last move of your data is damaged: {{path}}. No data was changed. The folders of that move are listed under Settings → General → Permissions & safety → Backup and restore → “Old copies of the data”."
+  ,"maintenance.composer.restartBrowser": "Choose “Quit Ruyi” under Settings → General → Permissions & safety → Backup and restore, then start it again."
   ,"dataBackup.failed": "Not finished ({{code}})."
   ,"error.code.dataBackupTruncated": "The backup file is cut off; perhaps it was not copied completely. Please use a complete one."
   ,"error.code.dataBackupDamaged": "The backup file is damaged. Your present data was not changed."
@@ -7784,4 +7829,23 @@
   ,"error.code.workDataUploadRootUnavailable": "A recovery package is first stored in the system temp folder, and that did not work. The package was not uploaded and no data was changed. Check the free space and write access of the disk that holds the temp folder, then upload it again."
   ,"workData.withdrawalNotice": "Work data encryption will be withdrawn in a later version, and as of 3.1.0 it can no longer be turned on. Your encrypted data is read and written as before. Switch it to plaintext here before you update to a version without encryption; you can also export or restore it. Switching to plaintext and exporting count the whole data root (including earlier generations and the retained plaintext root) against the 120 MiB limit and are refused above it without changing any data. They are slow with many files. “Turn into normal data” under “Backup and restore” above has no such limit; please use that."
   ,"error.code.workDataSetupEnableWithdrawn": "As of 3.1.0, work data encryption can no longer be turned on. It was not turned on and no data was changed. The feature will be withdrawn in a later version. Data that is already encrypted stays usable, and switching to plaintext, exporting and restoring are not affected."
+  ,"privacy.failure.voice": "While privacy protection is on, a recording only goes to a speech component on this computer that states that nothing leaves it. The recognizer you chose does not state this, so no recording was sent. If it is a local recognizer from the toolbox, update or reinstall it with the component manager. Continue by typing, or look at what each component says under Settings → Add-on components."
+  ,"privacy.failure.recognizer": "The speech component on this computer is not usable now: it is not running, or what answers is not the program and version that is registered. The recording was not sent. If you started it yourself, close it: Ruyi starts it itself. Try again; if that does not help, restart Ruyi and see its state under Settings → Add-on components."
+  ,"settings.toolbox.update.workbench": "This component needs Ruyi {{needs}} or later, this is {{have}}. Update Ruyi first, then it is connected automatically."
+  ,"settings.toolbox.update.workbenchNewer": "This component needs a later Ruyi (this is {{have}}). Update Ruyi first, then it is connected automatically."
+  ,"settings.toolbox.update.component": "This component is too old for this version of Ruyi. Update the component first, then it is connected automatically."
+  ,"settings.toolbox.discoveredWaiting": "Found the add-on {{name}}, but it cannot be used yet. {{reason}}"
+  ,"settings.toolbox.rules.wordsKept": "It keeps your words unencrypted on this computer."
+  ,"settings.toolbox.rules.wordsNotKept": "It states that it does not keep your words."
+  ,"settings.toolbox.rules.wordsUnknown": "It does not say whether it keeps your words, so Ruyi assumes that it does."
+  ,"settings.toolbox.rules.sendsNo": "It states that what it is given does not leave this computer."
+  ,"settings.toolbox.rules.sendsYes": "What it is given may leave this computer."
+  ,"settings.toolbox.rules.sendsUnknown": "It does not say whether anything leaves this computer, so Ruyi assumes that it may."
+  ,"settings.toolbox.rules.sendsKnown": "This is a version published by Ruyi and its program files are unchanged (its Python and libraries are not checked): what it is given does not leave this computer."
+  ,"settings.toolbox.rules.noRecordings": "While privacy protection is on, Ruyi gives it no recordings."
+  ,"settings.toolbox.rules.licenceCode": "Program licence: {{licences}}."
+  ,"settings.toolbox.rules.licenceLibraries": "Libraries with licences of their own: {{count}}."
+  ,"settings.toolbox.rules.licenceWeights": "Model licence: {{licences}}."
+  ,"settings.toolbox.rules.licenceUnknown": "It does not state a licence."
+  ,"settings.toolbox.rules.faults": "Entries in its registration that are not valid and have no effect: {{fields}}."
 }

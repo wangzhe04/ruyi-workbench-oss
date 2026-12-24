@@ -6,7 +6,7 @@ require('./lib/self-isolate-home.js'); // 直跑时家目录自隔离(见 lib �
 //   V1 右栏那条的回答:图画出来了(修前是空白小方块 / 一条链接);读会话用 view=transcript(不再带发给模型的历史)。
 //   V2 命令面板「停止 / 压缩 / 导出」都落到右栏那条;看不见的那条照跑。换引擎那一组改的是中栏那条，这个视角里不列。
 //   V3 右栏没有线程时:同样三条命令与 Esc 只说一句,什么都不做 —— 一个停止请求都不发,看不见的那条照跑。
-//   V4 「看改动」落到那条线程的「改动」页,列着它写的那个文件。
+//   V4 「看改动」在右栏里打开那条线程的「改动」页,列着它写的那个文件;不离开管家视角。
 //   V5 工作台视角照旧:命令面板的「停止」停的是中栏那条。
 //   V6 换工作文件夹:旧文件夹里有 HyperLink 作品时页面说它们留在那边;没有就不说。
 // 判定行:`STEWARD VISIBLE THREAD BROWSER E2E: ALL PASS`。
@@ -79,7 +79,9 @@ function png(w, h) {
     await ev(`document.querySelector('#railList [data-session-id="${ids.hidden}"] .steward-board-thread-title').click(), true`);
     await until(`window.state.currentSession?.id === '${ids.hidden}' ? 1 : null`);
     await ev(`(() => { const i = document.getElementById('promptInput'); i.focus(); i.value = 'LONG 一直写'; i.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('sendBtn').click(); return true; })()`);
-    ok(Boolean(await until(`window.state.streaming ? 1 : null`)) && await running(), 'V0b 工作台那条在跑');
+    // 页面先画「在跑」，服务端那边随后才登记上
+    let live = false; if (await until(`window.state.streaming ? 1 : null`)) for (let i = 0; i < 100 && !(live = await running()); i++) await sleep(50);
+    ok(live, 'V0b 工作台那条在跑');
 
     /* ── V1 图与读法 ── */
     await clear();
@@ -136,13 +138,20 @@ function png(w, h) {
     await ev(`document.querySelector('#railList [data-session-id="${ids.shown}"] .steward-board-thread-title').click(), true`);
     await until(`document.getElementById('stewardDrawerTitle').textContent.trim() === '眼前这条' && !document.getElementById('stewardDrawer').hidden ? 1 : null`);
     await ev(`document.getElementById('stewardDrawerChangesBtn').click(), true`);
-    const changes = await until(`(() => { const list = document.getElementById('changesList'), pane = document.getElementById('tab-changes');
-      return document.documentElement.getAttribute('data-shell-mode') === 'classic' && window.state.currentSession?.id === '${ids.shown}' && pane.classList.contains('active') && list.getBoundingClientRect().width > 0 && /notes\\.md/.test(list.textContent) ? { text: list.textContent.slice(0, 80) } : null; })()`);
-    ok(Boolean(changes), `V4 「看改动」停在那条线程的「改动」页,列着它写的文件(got ${JSON.stringify(changes || await ev(`({ mode: document.documentElement.getAttribute('data-shell-mode'), tab: document.querySelector('.tool-pane .tool-tabs button.active')?.dataset.tab, list: document.getElementById('changesList')?.textContent.slice(0, 80) })`))})`);
-
+    // 3.2:「看改动」就在右栏里打开同一份「改动」面板,不再切到工作台(修前切视角,回来还得自己找原来那条)。
+    const changes = await until(`(() => { const list = document.getElementById('stewardChangesList');
+      return document.documentElement.getAttribute('data-shell-mode') === 'steward' && list.getBoundingClientRect().width > 0 && list.textContent.includes('notes.md') ? [...list.querySelectorAll('.change-name')].map(n => n.textContent) : null; })()`);
+    ok(Boolean(changes), `V4 「看改动」停在那条线程的「改动」页,列着它写的文件,人还在管家视角(got ${JSON.stringify(changes)})`);
+    ok(await ev(`document.querySelector('#stewardDrawerPages [aria-selected="true"]').dataset.page === 'changes' && getComputedStyle(document.getElementById('stewardDrawerLastSay')).display === 'none'`), 'V4b 页签跟着走,概览那几块让位');
+    await focusOther();
+    ok(Boolean(await until(`document.getElementById('stewardDrawerTitle').textContent.trim() === '另一条' && document.querySelector('#stewardDrawerPages [aria-selected="true"]').dataset.page === 'overview' ? 1 : null`)), 'V4c 换一条线程先看它的概览');
+    // 「在工作台打开」:中栏换成这条;从那边回来,右栏还开着它(切视角不等于收起右栏,不许记成偏好)。
+    await focusShown(); await until(`document.getElementById('stewardDrawerTitle').textContent.trim() === '眼前这条' ? 1 : null`);
+    await ev(`document.getElementById('stewardDrawerClassicBtn').click(), true`);
+    ok(Boolean(await until(`document.documentElement.getAttribute('data-shell-mode') === 'classic' && window.state.currentSession?.id === '${ids.shown}' ? 1 : null`)), 'V4d 「在工作台打开」:中栏就是这条线程');
     await fx.setLens('steward');
     ok(Boolean(await until(`!document.getElementById('stewardDrawer').hidden && document.getElementById('stewardDrawerTitle').textContent.trim() === '眼前这条' ? 1 : null`)),
-      `V4b 从工作台回来,右栏还开着这条线程(修前「看改动」把右栏收起来记成了偏好;got ${JSON.stringify(await ev(`localStorage.getItem('wcw.stewardSideCollapsed')`))})`);
+      `V4e 从工作台回来,右栏还开着这条线程(got ${JSON.stringify(await ev(`localStorage.getItem('wcw.stewardSideCollapsed')`))})`);
     await fx.setLens('classic');
 
     /* ── V6 换文件夹 ── */

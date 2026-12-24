@@ -12,8 +12,10 @@ back from the disk and compared. Nothing old is deleted except by the user, from
   from (usual place, or the one in `~/.ruyi/boot-root-v1.json`). *Active data*: the start root, or
   `<start root>/.work-data/generations/<id>` when an active manifest names it.
 - *Works*: `<start root>-components`, the output of bundled components.
-- *Former places*: `data-origin-v1.json` in the data lists where it was before (restore, move and conversion write it). Pictures
-  in old chats and the undo of a skill update look there for the present place of a former path.
+- *Former places*: `data-origin-v1.json` in the data lists where it was before (restore, move and conversion write it). `works`
+  lists the former real places of the works folder, which can be a link to another disk. Attachments and works named in
+  old chats, records of components, unmerged work copies of helpers and the undo of a skill update look there for the
+  present place of a former path. Only reading follows it; the guard judges the present path.
 - *Encrypted*: any of four signs: active manifest with mode `encrypted`; `workDataEncryptionV1: true` in
   `config.json` without a manifest; `work-data-key-v1.json`; a sealed marker (`workData` 2/3, row `w` 2/3) in a file.
   The first two mean "written encrypted now"; the last two alone mean "was encrypted, look for leftovers". With a plain
@@ -65,6 +67,8 @@ streams, access times. Names are refused only if they could leave the folder; `a
    Components (voice) may still write works: a file that changes while it is read is named and never saved as a mixture.
    Only the program's own log may grow meanwhile; its beginning counts.
 6. Index, end, flush, close. Read the whole file back: decrypt, unpack, compare every hash with the index.
+   A work copy of a helper (`agent-worktrees/<id>`) with a lost file is dropped as a whole: its merge would take what is
+   missing for deleted. Restore and conversion mark such a copy with `<id>.incomplete`, and it is never merged.
 7. Give `.partial` its final name, never over a file that another program finished meanwhile.
 
 The result names links that are not in the file, files that could not be read (also a works folder on a disk that is away),

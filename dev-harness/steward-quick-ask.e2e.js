@@ -231,7 +231,21 @@ try {
   console.log('── (G) 第四源:线程跑完真的入箱 ──');
   // 128a:盘上是稀疏投影,当整份配置用之前先归一化(等于默认的键不落盘,直读会是 undefined)。
   const cfg = srv.normalizeConfig(JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8'))).config;
-  const inboxRows = async () => (await srv.StewardHooks.inboxRead({ since: 0, limit: 200 })).items;
+  // 读的那一刻收件箱正好在追加,会得到 source_changed(没有读到一半的数据):隔一拍再读。
+  const inboxRows = async () => {
+    for (let i = 0; ; i++) {
+      try { return (await srv.StewardHooks.inboxRead({ since: 0, limit: 200 })).items; }
+      catch (error) { if (i >= 20 || !String(error && error.message).includes('source_changed')) throw error; await sleep(100); }
+    }
+  };
+  // 回合收尾(记成败账、放开登记)与收件箱的下一拍各有各的节奏,固定等几百毫秒在忙机器上不够:等那一行出现,再多看一拍有没有第二行。
+  const rowsOnceReported = async id => {
+    const read = async () => (await inboxRows()).filter(r => r.sessionId === id);
+    for (let i = 0; i < 60 && !(await read()).length; i++) { await srv.startStewardInbox(cfg); await sleep(250); }
+    await srv.startStewardInbox(cfg);
+    await sleep(400);
+    return read();
+  };
   // 冷启动一轮:本次装载没有可用游标 -> 三源加第四源都只建基线,历史【不】倒灌进箱子。
   await srv.startStewardInbox(cfg);
   await sleep(400);
@@ -258,12 +272,8 @@ try {
     }
     await sleep(150);
   }
-  await sleep(600);
-  await srv.startStewardInbox(cfg);   // 幂等 start = 补跑一轮
-  await sleep(600);
   {
-    const rows = await inboxRows();
-    const mine = rows.filter(r => r.sessionId === gId);
+    const mine = await rowsOnceReported(gId);
     ok(mine.length === 1, `G2 速查线程跑完 -> 箱子里正好一条(got ${mine.length};修前恒为 0)`);
     const row = mine[0] || { payload: {} };
     ok(row.kind === 'done', `G3 kind === 'done'(got ${row.kind})`);
@@ -296,11 +306,7 @@ try {
       if (s2 && (s2.messages || []).filter(m => m.role === 'assistant').length >= 2) break;
       await sleep(150);
     }
-    await sleep(800);
-    await srv.startStewardInbox(cfg);
-    await sleep(600);
-    const rows = await inboxRows();
-    const mine = rows.filter(r => r.sessionId === plainRun);
+    const mine = await rowsOnceReported(plainRun);
     ok(mine.length === 1, `G11 被递过话的普通会话跑完入箱一条(got ${mine.length})`);
     ok(mine[0] && mine[0].payload.launchedBy === 'steward', 'G12 递话把 launchedBy 补写到了会话头上');
   }
@@ -382,11 +388,8 @@ try {
       await sleep(150);
     }
     await sleep(300);
-    await srv.startStewardInbox(cfg);   // 再 tick 一轮:回合真的结束了
-    await sleep(400);
     {
-      const rows = await inboxRows();
-      const mine = rows.filter(r => r.sessionId === iId);
+      const mine = await rowsOnceReported(iId);
       ok(mine.length === 1, `I6 回合真的跑完之后,箱子里正好一条(got ${mine.length};修前恒为 0)`);
       const row = mine[0] || { payload: {} };
       ok(row.kind === 'done', `I7 kind === 'done'(got ${row.kind})`);

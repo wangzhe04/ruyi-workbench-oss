@@ -110,11 +110,12 @@ test('the actual turn entry refuses admission while guarded rewind awaits storag
   Object.assign(f.ctx, {
     readConfig: async () => ({}), loadSession: async () => ({ id: 's', todos: [] }),
     AGENT_WAKE_SOURCE: 'agent_wake', EXCLUSIVE_TURN_SOURCES: new Set(),
-    sessionTodosSignature: () => '', resolvePermissionMode: () => 'default', permissionModeFrom: () => '',
+    resolvePermissionMode: () => 'default', permissionModeFrom: () => '',
     configForSessionEngineRoute: config => config, agentWakeChain: new Map(), commandWakeChain: new Map(), COMMAND_WAKE_MAX: 3, agentWakeSuppressed: new Set(), dropAgentWakeRetry() {}, agentWakeSettled() {},
-    sessionEngineRouteScopeOverrides: new Map(),
+    sessionEngineRouteScopeOverrides: new Map(), presentAttachments: async rows => rows || [],
     makeId: () => { registered++; return 'B'; }, bindDriverRun: () => { registered++; },
   });
+  f.ctx.SessionExecutionHooks.planAtStart = () => '';   // 10b: the plan as it stood, asked for before the admission
   vm.runInContext(functionBlock(read('src/10-context-governance.js'), 'runSessionTurn') + '\nthis.startTurn = runSessionTurn;', f.ctx);
   await assert.rejects(f.ctx.startTurn({ sessionId: 's', source: 'steward' }), error => error.code === 'SESSION_EXECUTION_LOCKED');
   assert.equal(registered, 0, 'no new driver identity or grant binding occurs');
@@ -447,4 +448,13 @@ test('decision history failed or malformed rewind never announces success or rel
     assert.equal(f.notes.some(note => note[0] === 'settings.steward.decisions.undone'), false);
     assert.equal(f.reloads(), 0);
   }
+});
+
+test('from the look whether a thread is busy to the entry of the turn nothing waits, or two turns start in one thread', () => {
+  const body = functionBlock(read('src/10-context-governance.js'), 'runSessionTurn');
+  const from = body.indexOf('const busySettler = turnSettlers.get(session.id)'), to = body.indexOf('recordSessionExecutionOwner(session.id', from);   // 04: puts it into turnSettlers
+  assert.ok(from > 0 && to > from);
+  const between = body.slice(from, to).replace(/\/\*[^]*?\*\//g, '').replace(/(^|[^:'"`])\/\/[^\n]*/g, '$1');
+  // Functions that are only defined there run later.
+  assert.deepEqual(between.split('\n').filter(line => /\bawait\b/.test(line)).map(line => line.trim().slice(0, 120)), []);
 });

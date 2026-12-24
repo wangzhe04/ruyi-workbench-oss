@@ -10,7 +10,7 @@ const API_ERROR_I18N = {
   'session.id_invalid': 'error.api.sessionInvalid',
   'session.id_required': 'error.api.sessionRequired',
   'session.not_found': 'error.api.sessionNotFound', 'agent_workflow.cycle': 'error.api.agentWorkflowCycle', 'agent_workflow.unknown_role': 'error.api.agentWorkflowUnknownRole',
-  'memory.proposal_stale': 'error.api.memoryProposalStale', 'memory.move_conflict': 'error.api.memoryMoveConflict',
+  'memory.proposal_stale': 'error.api.memoryProposalStale', 'memory.proposal_gone': 'error.api.memoryProposalGone', 'memory.move_conflict': 'error.api.memoryMoveConflict',
   'checkpoint.not_found': 'error.api.checkpointNotFound',
   'checkpoint.reference_invalid': 'error.api.checkpointReferenceInvalid',
   'file.playback_format': 'media.decode',
@@ -48,7 +48,7 @@ const CODE_COPY = new Set([
   'converter.unreadable', 'converter.written_differs', 'converter.source_changed', 'converter.not_started', 'converter.failed',
   'rlink.brief',
   'rlink.manifest', 'rlink.binding', 'rlink.cycle',
-  'rlink.action', 'rlink.changed', 'rlink.denied', 'rlink.limit', 'rlink.unavailable',
+  'rlink.action', 'rlink.changed', 'rlink.denied', 'rlink.home', 'rlink.limited', 'rlink.limit', 'rlink.unavailable',
   'rlink.stale', 'rlink.disabled', 'rlink.protected', 'rlink.conflict', 'rlink.anchor',
   'rlink.dependency', 'rlink.timing', 'rlink.damaged', 'rlink.not_found', 'rlink.layers',
   'rlink.candidate', 'rlink.layer', 'rlink.precision', 'rlink.range', 'rlink.replacement',
@@ -109,10 +109,13 @@ const CODE_COPY = new Set([
   // 155 号文 BS-03：上传恢复包时才建的临时文件夹建不出来（磁盘满、权限、被占用）。
   'work_data_upload.root_unavailable',
   // 3.1:节点卡片上「合进项目 / 打开文件夹 / 丢弃改动」(13d)。
-  'agent_folder.running', 'agent_folder.merging', 'agent_folder.gone', 'agent_folder.open_failed',
+  'agent_folder.running', 'agent_folder.merging', 'agent_folder.gone', 'agent_folder.open_failed', 'agent_folder.incomplete',
+  // 3.2:对线程说的话没有递进去(13br)。话留在输入框里,每一句都说清它在等什么、接下来能做什么。
+  'thread.waits_permission', 'thread.queued', 'thread.answer_text_only', 'thread.not_started', 'thread.waits_answer', 'thread.choose_on_card', 'thread.answer_missed',
+  'thread.answer_too_long', 'thread.words_too_long', 'thread.files_unusable', 'thread.page_gone', 'steer.answer_pending', 'steer.queue_full', 'steer.kimi_settling', 'steer.engine_unsupported', 'steer.inject_failed', 'steer.no_live_turn',
 ]);
 // 服务端 message 里带着「这一次具体为什么」的码（不是固定英文句）：文案后面附上原话。
-const WITH_DETAIL = new Set(['tool.failed', 'editor.open_failed']);
+const WITH_DETAIL = new Set(['tool.failed', 'editor.open_failed', 'thread.not_started']);
 const STABLE_CODE = /^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+$/;
 export function apiErrorCopyKey(code) {
   const value = typeof code === 'string' ? code : '';

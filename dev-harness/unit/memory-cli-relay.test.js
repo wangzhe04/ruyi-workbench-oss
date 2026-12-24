@@ -111,7 +111,7 @@ test('Claude CLI adapter enables only the two readonly names for the restricted 
 });
 
 test('native CLI encrypted prompts give read-by-id rather than ciphertext paths, while OFF native prompts keep their old path hints',()=>{
- const build=vm.runInNewContext(functionBlock(read('06d-memory-domain.js'),'buildMemoryPromptSection')+'\nbuildMemoryPromptSection;',{memorySupersededMarks:()=>null,buildCoreMemoryPromptSection:()=>'',neutralizeFenceTag:text=>text,getPromptPack:()=>({memoryHeader:(tool,byId)=>'reader:'+tool+':'+byId,memorySupersededNote:'',memoryTruncated:'truncated'}),memorySupersededTag:()=>'',memoryIndexCharCap:()=>10000});
+ const build=vm.runInNewContext(functionBlock(read('06d-memory-domain.js'),'buildMemoryPromptSection')+'\nbuildMemoryPromptSection;',{memorySupersededMarks:()=>null,buildCoreMemoryPromptSection:()=>'',neutralizeFenceTag:text=>text,sessionTextPrefix:(text,limit)=>String(text||'').slice(0,limit),getPromptPack:()=>({memoryHeader:(tool,byId)=>'reader:'+tool+':'+byId,memorySupersededNote:'',memoryTruncated:'truncated'}),memorySupersededTag:()=>'',memoryIndexCharCap:()=>10000});
  const entries=[{id:'one',scope:'global',file:'C:/synthetic/ciphertext/one.md',name:'name',description:'description'}];
  const on=build(entries,'claude',{workDataEncryptionV1:true});assert.ok(on.includes('workbench_memory_read'));assert.ok(on.includes('[one](global)'));assert.ok(!on.includes(entries[0].file));
  const off=build(entries,'claude',{workDataEncryptionV1:false});assert.ok(off.includes('reader:Read'));assert.ok(off.includes(entries[0].file));

@@ -27,7 +27,7 @@ const zlib = require('zlib'); // v0.8-S4a: checkpoint journal gzips `before` con
 const { URL, pathToFileURL } = require('url');
 
 const APP_NAME = '如意 Ruyi'; // v0.8-S8 品牌落地(原 'Win Claude Workbench';去 Claude 化,开源商标合规)
-const VERSION = '3.1.0';
+const VERSION = '3.2.0';
 // Unique per running server instance; lets an updater prove the process actually restarted
 // after an overlay was applied (a version string alone can't prove a restart happened).
 const OVERLAY_ID = crypto.randomBytes(6).toString('hex');
@@ -1883,6 +1883,8 @@ const ROUTE_AUTH = [
   { m: 'GET', p: '/api/agent-workflows', auth: 'token-browser' },
   { m: 'GET', p: '/api/playbooks', auth: 'token-browser' },
   { m: 'POST', p: '/api/chat/stream', auth: 'token-browser' },
+  // 3.2:两个视角发话的唯一入口(13br)。它也能插进正在跑的回合,所以与 /api/steer 同档(token),不比原来任何一条松。
+  { m: 'POST', p: '/api/chat/say', auth: 'token' },
   // 第121波 K2a(34 号文 §6.1):服务端推送(SSE)。与上面那条写流【同档】—— 它下发的是同一批
   // 会话事实(哪条线程在跑、在调什么工具、有什么等你),只是方向反过来。浏览器须带 token;
   // 非浏览器 loopback 须同源。**后果**:`EventSource` 不能设请求头,所以客户端(K2b)要用
@@ -2657,10 +2659,20 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
   function ownershipError(code, message) {
     return Object.assign(new Error(message), { code, ruyiStartErrorKind: 'data-dir-owned' });
   }
+  // Whoever finds the folder taken may ask the lock: `holds` (a server, one that still starts, a command, the maintenance
+  // worker) or `closing`, said from the moment on when an ordinary shutdown begins. While the data is being moved, and from
+  // then on until the end, it stays at `holds` (Hooks.dataMoves, 13bp): a start that waits has read the old place already.
+  let closing = false;
+  const announceClosing = () => { closing = true; };
   async function bind(canonical, onUnknown) {
     const endpoint = endpointFor(canonical);
-    const server = netModule.createServer(socket => { socket.on('error', () => {}); socket.destroy(); });
-    let bound = false, released = false, uncertain = false, closing = null;
+    // Release waits until every connection is closed, so an open question must not outlive the lock or hold it up.
+    const asking = new Set();
+    const server = netModule.createServer(socket => {
+      asking.add(socket); socket.on('error', () => {}); socket.once('close', () => asking.delete(socket));
+      socket.end(closing && Hooks.dataMoves?.() !== true ? 'closing' : 'holds'); leaseClock.setTimeout(() => socket.destroy(), 1000).unref?.();
+    });
+    let bound = false, released = false, uncertain = false, ending = null;
     server.on('error', error => { uncertain = true; if (bound) onUnknown(error); });
     server.on('close', () => { if (bound && !released) { uncertain = true; onUnknown(ownershipError('DATA_ROOT_OWNER_CLOSED', 'Ownership handle closed unexpectedly.')); } });
     try {
@@ -2672,21 +2684,21 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
       try { server.close(); } catch { /* unbound */ }
       if (error.code === 'EADDRINUSE' || error.code === 'EACCES') {
         const residual = endpoint.endsWith('.sock') ? ' 如确认没有实例运行，请核实并清理残留 socket：' + endpoint + '。' : '';
-        throw ownershipError('DATA_ROOT_IN_USE', '这个数据目录已有如意服务持有独占权，未启动第二个实例：' + canonical + '。请使用已打开的如意，或先退出它。 / Data directory already in use.' + residual);
+        throw Object.assign(ownershipError('DATA_ROOT_IN_USE', '这个数据目录已有如意服务持有独占权，未启动第二个实例：' + canonical + '。请使用已打开的如意，或先退出它。 / Data directory already in use.' + residual), { held: { root: canonical, endpoint } });
       }
       throw error;
     }
     return Object.freeze({canonical, endpoint,
       held: () => bound && !released && !uncertain && server.listening === true,
       release() {
-        if (closing) return closing;
+        if (ending) return ending;
         released = true; // Only this captured server can be closed; no endpoint unlink/rebind.
-        closing = new Promise((resolve, reject) => {
+        ending = new Promise((resolve, reject) => {
           const failed = error => { uncertain = true; onUnknown(error); reject(error); };
-          try { server.close(error => { if (error) failed(error); else resolve(); }); }
+          try { server.close(error => { if (error) failed(error); else resolve(); }); for (const socket of asking) socket.destroy(); }
           catch (error) { failed(error); }
         });
-        closing.catch(() => {}); return closing;
+        ending.catch(() => {}); return ending;
       },
     });
   }
@@ -2836,7 +2848,70 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
     const pin = keeperStates.get(value);
     return !!pin && pin.lease === lease && pin.base === rootKey(base) && !pin.released && !pin.retained && owns(lease,base);
   }
-  async function acquire(roots, { preserveRuntime = false } = {}) {
+  // 155 §4.3: reopening right after closing. The server that was closed keeps its folder a moment longer: it winds down, or
+  // Windows has reported it gone before it closed its handles. That is not a second instance, and a start may wait for it.
+  // The OS lock still decides; this only says how long asking again makes sense, in ms. A holder that says `holds` is refused
+  // at once, whatever it is: a start that waits for the maintenance worker would take the folder from its successor.
+  // No word at all: a version from before 3.2, one that is blocked in its last cleanup, or a process that is just ending.
+  // Then the record of the last server helps. It stays on the disk after a normal end, so "that process is gone" alone
+  // proves little and is worth a few seconds only, from the first time it is seen: Windows needs less to close the handles.
+  // An open port alone says nothing: a blocked server still accepts connections and never answers.
+  const LEAVING_MS = 30_000, HANDLES_MS = 3000;
+  function word(endpoint) {
+    return new Promise(resolve => {
+      const socket = netModule.connect(endpoint); let said = '';
+      const done = value => { leaseClock.clearTimeout(limit); socket.destroy(); resolve(value); };
+      const limit = leaseClock.setTimeout(done, 1000, '');
+      socket.on('data', part => { said = (said + part).slice(0, 16); });
+      // A socket file that nobody listens on was left by a crash. It does not go away by waiting.
+      socket.once('error', error => done(endpoint.endsWith('.sock') && error.code === 'ECONNREFUSED' ? 'holds' : ''));
+      socket.once('close', () => done(said));
+    });
+  }
+  function answers(port, host) {
+    return new Promise(resolve => {
+      const target = ['', '0.0.0.0', '::'].includes(host) ? '127.0.0.1' : host, socket = netModule.connect({ port, host: target });
+      const done = value => { socket.destroy(); resolve(value); };
+      const limit = leaseClock.setTimeout(done, 1000, false); limit.unref?.();
+      socket.once('connect', () => socket.write('GET /health HTTP/1.1\r\nHost: 127.0.0.1:' + port + '\r\nConnection: close\r\n\r\n'));
+      socket.once('data', () => done(true)); socket.once('error', () => done(false)); socket.once('close', () => done(false));
+    });
+  }
+  async function leaving({ root, endpoint }) {
+    const said = await word(endpoint);
+    if (said) return said === 'closing' ? LEAVING_MS : 0;
+    let record; try { record = JSON.parse(await fsModule.promises.readFile(pathModule.join(root, 'runtime.json'), 'utf8')); } catch { return 0; }
+    if (!Number.isInteger(record?.pid) || record.pid <= 0 || record.pid === process.pid) return 0;
+    try { process.kill(record.pid, 0); } catch (error) { return error.code === 'ESRCH' ? HANDLES_MS : 0; }
+    if (!Number.isInteger(record.port) || record.port <= 0 || record.port > 65535) return 0;
+    return await answers(record.port, typeof record.host === 'string' ? record.host : '') ? 0 : LEAVING_MS;
+  }
+  // The very beginning of a start (14 serveWithWorkDataBootRecovery), and only that: the one that closes may still move the
+  // data. Whatever is wrong with the folder is found, and said, when the start takes the lock itself.
+  // Windows closes the handles of an ended process one after the other. A short pause after a wait lets the others follow:
+  // the start may need a second folder of the same Ruyi.
+  async function waitForClosing(roots) {
+    let waited = false;
+    try { await (await acquire(roots, { leavingMs: LEAVING_MS, onWait: () => { waited = true; } })).release(); } catch { return; }
+    if (waited) await new Promise(resolve => { leaseClock.setTimeout(resolve, 500); });
+  }
+  async function acquire(roots, options = {}) {
+    const since = Date.now(), until = since + (options.leavingMs || 0); let told = false, gone = 0;
+    const over = async held => {
+      const patience = await leaving(held);
+      gone = patience === HANDLES_MS ? gone || Date.now() : 0;
+      return Date.now() - (gone || since) >= patience;
+    };
+    for (;;) {
+      try { return await acquireOnce(roots, options); }
+      catch (error) {
+        if (!error?.held || error.ownershipRetained === true || Date.now() >= until || await over(error.held)) throw error;
+        if (!told) { told = true; options.onWait?.(); console.log('[start] the previous Ruyi is still closing; waiting for it'); }
+      }
+      await new Promise(resolve => { leaseClock.setTimeout(resolve, 150); });
+    }
+  }
+  async function acquireOnce(roots, { preserveRuntime = false } = {}) {
     const canonical = [...new Set(await Promise.all(roots.map(canonicalRoot)))].sort();
     const handles = [], state = {roots:Object.freeze(canonical),handles,pins:new Set(),phase:'acquiring',uncertain:false,
       failureSet:false,failure:undefined,hold:null,releaseRequested:false,releasePromise:null,releaseSettled:false};
@@ -2859,7 +2934,7 @@ const ServerOwnership = ((netModule, fsModule, pathModule, osModule, cryptoModul
       release: () => requestRelease(state)});
     leaseStates.set(lease,state); return lease;
   }
-  return Object.freeze({ acquire, canonicalRoot, endpointFor, isLease, owns, createSourceKeeper, isSourceKeeper, windowsProcessStart, Hooks });
+  return Object.freeze({ acquire, waitForClosing, announceClosing, canonicalRoot, endpointFor, isLease, owns, createSourceKeeper, isSourceKeeper, windowsProcessStart, Hooks });
 })(require('net'), require('fs'), require('path'), require('os'), require('crypto'));
 
 // 81-P1: Versioned offline rule extensions. Input and matching budgets are enforced by PrivacyCore;
@@ -8485,7 +8560,12 @@ async function readBody(req) {
   return Buffer.concat(chunks).toString('utf8');
 }
 
+// A handler that has read the body to choose the next one hands it on: the request itself can be read only once.
+const keptJsonBodies = new WeakMap();
+const keepJsonBody = (req, body) => { keptJsonBodies.set(req, body); };
+
 async function readJsonBody(req) {
+  if (keptJsonBodies.has(req)) return keptJsonBodies.get(req);
   if (typeof WorkDataSetupHooks !== 'undefined' && WorkDataSetupHooks.cachedBody) { const body = WorkDataSetupHooks.cachedBody(req); if (body) return body; }
   const raw = await readBody(req);
   if (!raw.trim()) return {};
@@ -19421,7 +19501,9 @@ function applySessionMetaPatch(session, patch, options = {}) {
   // an existing cwd). The turn engine reads `cwd || session.cwd`, so this becomes the working dir for the
   // next turn. No existence check — a stale/moved folder simply resolves at run time like any manual entry.
   if (typeof patch.cwd === 'string' && patch.cwd.trim()) {
-    session.cwd = path.resolve(patch.cwd.trim());
+    const moved = path.resolve(patch.cwd.trim());
+    rememberFormerFolder(session, moved);
+    session.cwd = moved;
     ThreadWorkspace.noteHead(session);
   }
   return session;
@@ -22216,6 +22298,16 @@ function isUntitledSessionTitle(title) {
   return !v || v === 'New session' || v === '新会话' || v === 'New chat';
 }
 
+// Where the thread worked before, newest first. Its HyperLink works stay in the ledger of that folder, and the window finds them
+// there (13bq). Only a folder change writes this, and the folder it is in now is never on the list.
+const FORMER_FOLDERS_MAX = 8;
+function rememberFormerFolder(session, next) {
+  const key = dir => process.platform === 'win32' ? dir.toLowerCase() : dir, before = String(session.cwd || '');
+  if (!before || key(path.resolve(before)) === key(next)) return;
+  const rest = (Array.isArray(session.formerCwds) ? session.formerCwds : []).filter(dir => typeof dir === 'string');
+  session.formerCwds = [path.resolve(before), ...rest].filter((dir, i, all) => key(dir) !== key(next) && all.findIndex(other => key(other) === key(dir)) === i).slice(0, FORMER_FOLDERS_MAX);
+}
+
 const IMPORTED_MESSAGE_ROLE_MAX = 32;
 // 安全走查 S10:导入来的消息是外来文本(可能是别人分享的会话文件、含伪造的「用户已授权…」对话),每条打来源标记
 // meta.imported:true,让这条线程里的内容始终能被认出是导入的。meta【整个替换】而不是合并:文件自带的 meta
@@ -22228,7 +22320,7 @@ function sanitizeImportedSessionMessages(raw) {
     .map(m => ({ ...m, meta: { imported: true } }));
 }
 
-async function createSession({ title, cwd, origin, engineRoute }) {
+async function createSession({ title, cwd, origin, engineRoute, identity }) {
   // The New Thread button can be used while cold-start CLI discovery is in flight.
   // Only route selection below needs to wait, and only when reusing a previous CLI.
   if (bootCliPathProbesPending() && !cliPathsScopeEntered()) {
@@ -22287,7 +22379,9 @@ async function createSession({ title, cwd, origin, engineRoute }) {
     // 所以经典壳送来的「新会话」/「New chat」仍然算没名字。与「用户手改标题」写的是同一个字段:
     // 显示优先级只有一条 —— 人给的名字 > 生成的名字 > 原话。
     ...(isUntitledSessionTitle(safeTitle) ? {} : { titleSource: 'user' }),
+    ...(identity || {}),   // 只有 openThread 给:身份跟着第一次落盘走
   };
+  if (!session.titleSource) delete session.titleSource;
   // 落盘前就补齐 normalizeSession 的默认字段(todos / skills / memories / memoriesExplicit / memoryExclusions ……)。
   // 修前新会话头缺这几个键,第一次 loadSession 判 changed → load_normalize 回写 —— 光是「点开看一眼」就把
   // updatedAt 推到现在,这条会话跳到列表最上面(rail-session-search 浏览器件在 Windows CI 上偶发红的根因)。
@@ -22296,6 +22390,33 @@ async function createSession({ title, cwd, origin, engineRoute }) {
   // 121-K2a(§6.1 第 4 条):新线程。missionId 在 3.0 里建会话时 == sessionId(见上面那一行),
   // 真正归到别的任务是后来 missionAttachThread 的事(它自己派 thread.adopted)。
   RUYI_EVENTS.emit('thread.created', { sessionId: id, missionId: String(session.missionId || ''), title: String(session.title || '') });
+  return session;
+}
+
+// ThreadHooks.say(req, res)  人对线程说话的唯一入口,由 13br 填(它要够到引擎、待决与仲裁器,路由在它前面)。
+const ThreadHooks = {};
+
+// 3.2(155 号文 §3.2 第 3 条):开线程的唯一入口。线程是谁开的只决定下面这张表里的几格(谁替你做决定、收件箱管不管它),
+// 别的字段、建法、落盘次序人人一样。修前是三份写法(13d 你自己、13k 管家、13s 定时任务),身份在第一次落盘【之后】才补上 ——
+// 中间那一小会儿盘上是一条普通线程;开线程时替记忆预热也只有你自己那一路做。
+//   launchedBy  收件箱第四源的「管家关心」(13i);createdBy  出身标,放宽权限的判据只读它(13k);origin  来源三值(见 createSession)。
+const THREAD_OPENERS = Object.freeze({
+  user: Object.freeze({ origin: 'user' }),
+  steward: Object.freeze({ origin: 'steward', launchedBy: 'steward', createdBy: 'steward' }),
+  schedule: Object.freeze({ origin: 'schedule', launchedBy: 'steward', createdBy: 'steward' }),
+});
+// titleSource  名字是谁起的;'' = 标题只是把原话抄了一遍,等自动起名。缺省按 createSession(给了名字就是人起的)。
+// shape        建好之后、交给别人之前要补的格(文件夹、技能、委托书、档位)。它要真实的线程编号,所以在第一次落盘之后跑,跑完再存一次。
+async function openThread({ by, title, cwd, messages, engineRoute, kind, titleSource, shape }) {
+  if (!Object.hasOwn(THREAD_OPENERS, by)) throw new Error('openThread: unknown opener ' + String(by));
+  const { origin, ...opener } = THREAD_OPENERS[by];
+  const identity = { ...opener, ...(kind ? { kind } : {}), ...(titleSource === undefined ? {} : { titleSource }) };
+  const session = await createSession({ title, cwd, messages, engineRoute, origin, identity });
+  if (shape) {
+    await shape(session);
+    await saveSession(session);
+  }
+  MemorySemanticHooks.opened?.(session);
   return session;
 }
 
@@ -24468,8 +24589,9 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
   // leaves the persisted chat intact; never publish a successful rewind or replay file effects.
   // Match ordinary checkpoint rollback's lock order J → ledger. Never take J while
   // holding the ledger: its guard-session read also merges receipts.
+  let untold = [];   // 更早回合的作业在后面才结束的消息:那条作业还在,它的结束不能跟着撤掉
   await withJournalWriteLock(sessionId, async () => {
-    if (EventStreamHooks.rewindBackgroundJobs) await EventStreamHooks.rewindBackgroundJobs(sessionId, removedJobIds, rollbackDiscardedFiles);
+    if (EventStreamHooks.rewindBackgroundJobs) untold = await EventStreamHooks.rewindBackgroundJobs(sessionId, removedJobIds, rollbackDiscardedFiles, discarded) || [];
     else {
       await rollbackDiscardedFiles();
       if (removedJobIds.length && EventStreamHooks.forgetBackgroundJobs) await EventStreamHooks.forgetBackgroundJobs(sessionId, removedJobIds);
@@ -24477,6 +24599,7 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
   });
 
   session.messages = messages.slice(0, cutIndex);
+  if (untold.length && Array.isArray(session.backgroundJobSeen)) session.backgroundJobSeen = session.backgroundJobSeen.filter(id => !untold.includes(id));
   // providerHistory cleared — lazy-reseed rebuilds it on the next turn (see block comment above).
   session.providerHistory = [];
   session.providerHistoryCursor = 0;
@@ -25819,7 +25942,7 @@ async function isSensitiveHardlinkAlias(filePath, ids) {
 // 只拦【写】(guardFileToolPath write:true),读照旧 —— 不影响 file_read 检查点内容 / 工作流模板。uploads/、webcache/、
 // skills/、playbooks/、agent-worktrees/ 与会话自己放进数据根的普通文件不在此列(用户产物与写代理的隔离工作树)。
 const WRITE_PROTECTED_DATA_DIRS = Object.freeze(['mcp', 'agent-workflows', 'checkpoints', 'scheduler', 'steward', 'missions', 'migrations', 'overlay-tool', 'desktop']);
-const WRITE_PROTECTED_DATA_FILES = Object.freeze(['install-registry.json', 'claude-settings-sync.json', 'kimi-mcp-sync.json', 'engine-transcripts.json', 'context-calibration.json', 'proxy-models-cache.json', 'storage-trend.json', 'last-start-error.json']);
+const WRITE_PROTECTED_DATA_FILES = Object.freeze(['install-registry.json', 'data-origin-v1.json', 'claude-settings-sync.json', 'kimi-mcp-sync.json', 'engine-transcripts.json', 'context-calibration.json', 'proxy-models-cache.json', 'storage-trend.json', 'last-start-error.json']);
 function isWriteProtectedDataPath(p) {
   if (!p) return false;
   if (isSensitiveDataPath(p)) return true;
@@ -26935,9 +27058,11 @@ async function probeGitCliAsync() {   // 128f-⑬:能力矩阵过期重算时用
 
 // Keep the user's words intact in the transcript. Only the model's first
 // turn gets this receipt, including when reconstructing provider history.
+// The tools of a thread are chosen by the words of its first message (07 classifyToolPacks), and this note is part of what is
+// looked at: it must not contain a word that loads tools (「执行」 did). unit/thread-one-entry.test.js compares both threads.
 function stewardAssignmentReceipt(session, seq) {
   if (seq !== 1 || session?.createdBy !== 'steward' || !(session.brief?.by === 'steward' || session.stewardQuick)) return '';
-  return '\n\n[如意交办回执 / Assignment received] 你就是管家已经建好并收到本次任务的执行线程。原话中让管家开线程、交办、转交本轮附件的步骤已执行，不要再为这些步骤查工具或重复派单。直接完成实质任务，遵守用户约束。已有材料足够就直接作答，缺少必需附件才说明缺口。';
+  return '\n\n[如意交办回执 / Assignment received] 你就是管家已经建好并收到这件事的线程。原话中让管家开线程、交办、转交本轮附件，都已经做完，不要再为这些步骤查工具或重复派单。直接完成实质任务，遵守用户约束。已有材料足够就直接作答，缺少必需附件才说明缺口。';
 }
 
 function buildDeliveryRevisionPrompt(meta) {
@@ -28426,6 +28551,17 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
     if (end < requested) while (end > 0 && /\s/.test(text[end - 1])) end--;
     return end;
   }
+  // Would a thread that has learned nothing yet protect every one of these values wherever they stand in this text? For words that leave
+  // the thread they were learned in, such as a memory. A custom regex rule runs only in the worker, so a value that needs one is a no.
+  function protectedAlone(text, values) {
+    const policy = currentPolicy; if (policy.mode === 'off') return true;
+    try {
+      const seen = labelDetector(policy).detector.detect(text);
+      for (const value of values) for (let at = value ? text.indexOf(value) : -1; at >= 0; at = text.indexOf(value, at + 1))
+        if (!seen.some(span => span.start <= at && span.end >= at + value.length)) return false;
+      return true;
+    } catch { return false; }
+  }
   function safePrefix(text, limit, opts) { return typeof text === 'string' ? text.slice(0, safePrefixEnd(text, limit, opts)) : ''; }
   // 150 P1 review (legacy data): a label stored before this fix at exactly the old budget may end
   // inside a value its original identified. With protection on, an exit copy drops that last run.
@@ -29204,7 +29340,34 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
   function assertSupported(config, kind) { assertPolicyAvailable(config); if (enabled(config) && kind !== 'native') fail('engine_not_supported'); }
   const assertCliAllowed = () => assertSupported({ privacyModeV1: currentPolicy.mode }, 'cli');
   function assertToolChannel() { assertPolicyAvailable(); if (!active() && currentPolicy.mode !== 'off') fail('tool_channel_not_supported'); }
-  function assertMediaAllowed(config) { assertPolicyAvailable(config); if (enabled(config) || currentPolicy.mode !== 'off') fail('media_not_supported'); }
+  const protectedNow = config => { assertPolicyAvailable(config); return enabled(config) || currentPolicy.mode !== 'off'; };
+  function assertMediaAllowed(config) { if (protectedNow(config)) fail('media_not_supported'); }
+  // 155 §4.3: a recording cannot be rewritten the way text is. With protection on it goes only where it cannot leave this
+  // computer from. Two questions, both answered by the host (04f) and never by an address alone: a program on this computer
+  // can pass on what it gets.
+  // First, before anything is read or started: does the recipient say that nothing leaves?
+  const mediaMayStay = (providerId, config) => !protectedNow(config) || host.staysHere?.(providerId, config) === true;
+  function assertMediaProvider(providerId, config) { if (!mediaMayStay(providerId, config)) fail('media_not_supported'); }
+  // Then, right before every send: is the program that said so the one behind exactly this address? What the workbench
+  // remembers is checked at once; `send` then asks the program itself who it is, checks everything again and sends over the
+  // same connection. null = protection is off. Otherwise the recipient with its own direct way to send.
+  function mediaRecipient(url, providerId) {
+    if (!protectedNow()) return null;
+    const local = host.localRecipient?.(url);
+    if (typeof local?.send !== 'function') fail(host.staysHere?.(providerId) === true ? 'recognizer_not_ready' : 'media_not_supported');
+    return Object.freeze({ send: async init => {
+      try {
+        const known = await local.confirm();
+        assertPolicyAvailable();   // from here to the send nothing is awaited
+        if (!known || host.localRecipient(url)?.key !== local.key) fail('recognizer_not_ready');
+        init.signal?.throwIfAborted();
+        return await local.send(init);
+      } catch (error) {
+        if (error?.anotherProgram) fail('recognizer_not_ready');
+        throw error;
+      } finally { local.close(); }
+    } });
+  }
   function captureMediaPolicy() {
     assertPolicyAvailable();
     if (!['off', 'basic', 'enhanced', 'strict'].includes(currentPolicy.mode)) fail('policy_unavailable');
@@ -29231,7 +29394,7 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
       } });
     return snapshot;
   }
-  return Object.freeze({ captureMediaPolicy, projectionCacheStats: () => projectionCache.stats(), enabled, configure, active, run, withPolicy, prepareLocalDisclosure, prepareMultiSourceDisclosure, createConnectionScope, disclosurePolicyGuard, prepareDisclosure, refreshDisclosure, assertDisclosure, foreignView: value => foreignView(value), preview, ruleVersion, restoreHistory, bindHostHistory, bindRestoredHostHistory, projectHostHistory, protectHostHistory, restoreHostHistoryProjection, displayCacheKey, displayText, displayMessages, displayEnvelope, createDisplayStream, beforeRequest, beforeModelRequest, toolResult, modelToolResult, projectSource, sliceSource, safePrefixEnd, safePrefix, legacyLabelGuard, safeLabel, labelSubstance, displayLabels, displayLabelsStamped, markSourceView, prepareCall, prepareExecution, executionArgs, updateExecutionInput, transferExecutionCall, revalidateExecution, assertExecution, withExecution, beforeExecutionIo, assertIo, isExecutingOriginal: () => !!executionLocal.getStore(), assertSupported, assertCliAllowed, assertPolicyAvailable, assertMediaAllowed, assertToolChannel, markUnavailable: () => { setUnavailable(true); }, recoveryRequired: () => unavailable, setHost: value => Object.assign(host, value) });
+  return Object.freeze({ captureMediaPolicy, projectionCacheStats: () => projectionCache.stats(), enabled, configure, active, run, withPolicy, prepareLocalDisclosure, prepareMultiSourceDisclosure, createConnectionScope, disclosurePolicyGuard, prepareDisclosure, refreshDisclosure, assertDisclosure, foreignView: value => foreignView(value), preview, ruleVersion, restoreHistory, bindHostHistory, bindRestoredHostHistory, projectHostHistory, protectHostHistory, restoreHostHistoryProjection, displayCacheKey, displayText, displayMessages, displayEnvelope, createDisplayStream, beforeRequest, beforeModelRequest, toolResult, modelToolResult, projectSource, sliceSource, safePrefixEnd, protectedAlone, safePrefix, legacyLabelGuard, safeLabel, labelSubstance, displayLabels, displayLabelsStamped, markSourceView, prepareCall, prepareExecution, executionArgs, updateExecutionInput, transferExecutionCall, revalidateExecution, assertExecution, withExecution, beforeExecutionIo, assertIo, isExecutingOriginal: () => !!executionLocal.getStore(), assertSupported, assertCliAllowed, assertPolicyAvailable, assertMediaAllowed, mediaRecipient, mediaMayStay, assertMediaProvider, protectedNow, assertToolChannel, markUnavailable: () => { setUnavailable(true); }, recoveryRequired: () => unavailable, setHost: value => Object.assign(host, value) });
 })(require('node:crypto'), require('node:fs').promises, require('node:path'), require('node:async_hooks').AsyncLocalStorage, PrivacyCore, require('node:url').URL);
 PrivacyCore.configHooks.configurePrivacy = PrivacyGateway.configure;
 PrivacyCore.configHooks.assertCliAllowed = PrivacyGateway.assertCliAllowed;
@@ -29473,6 +29636,117 @@ while ($null -ne ($line = [Console]::ReadLine())) {
   }
   return Object.freeze({ query, stopSync, setHost: hooks => Object.assign(host, hooks) });
 })();
+
+// What every component says about itself, read in one place (155 号文 §4.3). It says so in its registration; the text for
+// authors is "Rules every component states" in docs/architecture/ruyi-hyperlink-components.md (both languages).
+//   storesText  does it keep words of the user on the disk of this computer
+//   sendsOut    can anything it is given leave this computer
+//   needs       {"workbench":"3.2.0","contract":[1,1]}: the oldest workbench, and the HyperLink contracts it can speak
+//   licences    [{"part":"code|library|embedded|weights","name":"…","licence":"…"}]
+// What is not stated, or not stated properly, counts as the careful answer: it keeps words and may send them. Nobody else
+// reads these fields. Who asks: the list of offered components (04), the gate for sound under protection (04f for 03a),
+// the settings page (04f statusView). Pure functions without a dependency.
+const ComponentRules = (() => {
+  const plain = v => !!v && typeof v === 'object' && !Array.isArray(v);
+  const line = (v, max) => typeof v === 'string' ? v.replace(/[\s\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, max) : '';
+  // A preview of 3.2.0 has what a component needs from 3.2.0, so only the three numbers count.
+  const numbers = v => { const m = /^(\d{1,5})\.(\d{1,5})\.(\d{1,5})(?:[-+][0-9A-Za-z.+-]{1,40})?$/.exec(typeof v === 'string' ? v.trim() : ''); return m && m.slice(1).map(Number); };
+  function older(a, b) {
+    const x = numbers(a), y = numbers(b);
+    if (!x || !y) return false;
+    const at = x.findIndex((n, i) => n !== y[i]);
+    return at >= 0 && x[at] < y[at];
+  }
+  function read(raw) {
+    const said = plain(raw) ? raw : {}, faults = [], stated = {};
+    const flag = name => {
+      if (typeof said[name] === 'boolean') stated[name] = true;
+      else { stated[name] = false; if (said[name] !== undefined) faults.push(name); }
+      return said[name] !== false;
+    };
+    const storesText = flag('storesText');
+    let sendsOut = flag('sendsOut');
+    // A tool that goes online says that something may leave. Together with "nothing leaves" one of the two is wrong.
+    if (plain(said.hyperlink?.tools) && Object.values(said.hyperlink.tools).some(tool => plain(tool) && tool.network === true)) { if (!sendsOut) faults.push('sendsOut'); sendsOut = stated.sendsOut = true; }
+    const needs = { workbench: '', contract: null };
+    if (said.needs !== undefined && !plain(said.needs)) faults.push('needs');
+    if (plain(said.needs)) {
+      const { workbench, contract } = said.needs;
+      if (numbers(workbench)) needs.workbench = workbench.trim();
+      else if (workbench !== undefined) faults.push('needs.workbench');
+      if (Array.isArray(contract) && contract.length === 2 && contract.every(n => Number.isInteger(n) && n >= 1 && n <= 999) && contract[0] <= contract[1]) needs.contract = Object.freeze(contract.slice());
+      else if (contract !== undefined) faults.push('needs.contract');
+    }
+    const licences = { code: [], libraries: [], weights: [] };   // the component itself, what it is built from, the model
+    if (said.licences !== undefined && !Array.isArray(said.licences)) faults.push('licences');
+    for (const row of Array.isArray(said.licences) ? said.licences : []) {
+      const name = line(row?.name, 80), licence = line(row?.licence, 160), part = row?.part;
+      if (!name || !licence || !['code', 'library', 'embedded', 'weights'].includes(part)) { if (!faults.includes('licences')) faults.push('licences'); continue; }
+      licences[part === 'library' || part === 'embedded' ? 'libraries' : part].push(Object.freeze({ name, licence }));
+    }
+    stated.licences = licences.code.length > 0;
+    return Object.freeze({ storesText, sendsOut, stated: Object.freeze(stated), needs: Object.freeze(needs),
+      licences: Object.freeze({ code: Object.freeze(licences.code), libraries: Object.freeze(licences.libraries), weights: Object.freeze(licences.weights) }), faults: Object.freeze(faults) });
+  }
+  // null = they fit. Otherwise which of the two has to be updated first, so the user reads a sentence instead of a failure later.
+  // host: {version, contract:[oldest, newest]} of this workbench.
+  function update(rules, host) {
+    const { workbench, contract } = rules.needs;
+    if (workbench && older(host.version, workbench)) return Object.freeze({ first: 'workbench', needs: workbench, have: host.version });
+    if (contract && contract[0] > host.contract[1]) return Object.freeze({ first: 'workbench', needs: '', have: host.version });
+    if (contract && contract[1] < host.contract[0]) return Object.freeze({ first: 'component', needs: '', have: '' });
+    return null;
+  }
+  return Object.freeze({ read, update, older });
+})();
+
+// Two recognizers of our own toolbox were published (component-manager-v0.1.0) before the statement existed. They answer on
+// this computer only and pass nothing on; that was checked in their code. So these two builds are known by their files:
+// the list that every installed package carries (files.json: name, bytes and SHA-256 of each file) has the published digest,
+// start.py and app/ on the disk are the listed ones with no other file beside them, and the registration starts exactly that.
+// NOT compared: the Python and the libraries of the installation (asr-shim takes torch over from an older one, so the list
+// cannot name it). What Python has compiled from app/ is removed before a start (clearCache), so that it is made from the
+// compared files. This tells the published program from another one and from a changed
+// one. It is no protection against somebody who can write into the folders of the user: they could write the statement itself.
+// Everything else, later versions too, has to state it.
+const PublishedComponents = ((io, p, cryptoApi) => {
+  const STAY = Object.freeze({
+    'asr-shim': Object.freeze({ '0.2.1': '4e81b4b787a54d46ee5cd2eb9d73d0249e196d51fac827359dfae6355c448cd4' }),
+    'asr-stream': Object.freeze({ '0.2.0': 'e4f9bc85b9d7f42e6496c8bf58c4006052aa6a7295aa5f7d91113ad84c01d3a2' }),
+  });
+  const sha = bytes => cryptoApi.createHash('sha256').update(bytes).digest('hex');
+  const path = (a, b) => process.platform === 'win32' ? p.resolve(a).toLowerCase() === p.resolve(b).toLowerCase() : p.resolve(a) === p.resolve(b);
+  // Asked at every look at the components, every few seconds. The files are read again only if one of them has changed.
+  const seen = new Map();
+  function staysHere({ id, version, run }, table) {
+    const digest = Object.hasOwn(table, id) && Object.hasOwn(table[id], version) ? table[id][version] : '', { command, args, cwd, env } = run;
+    if (!digest) return false;
+    try {
+      if (!path(command, p.join(cwd, 'python', 'python.exe')) || args.length !== 1 || !path(args[0], p.join(cwd, 'start.py'))
+        || Object.keys(env || {}).some(name => !/^RUYI_ASR_[A-Z_]+$/.test(name))) return false;
+      const there = (function walk(dir) { return io.readdirSync(p.join(cwd, dir), { withFileTypes: true }).flatMap(row => row.name === '__pycache__' ? [] : row.isDirectory() ? walk(dir + '/' + row.name) : [dir + '/' + row.name]); })('app');
+      const stamp = digest + JSON.stringify(['files.json', 'start.py', ...there].map(name => { const st = io.statSync(p.join(cwd, name)); return [name, st.size, st.mtimeMs, st.ctimeMs]; }));
+      if (seen.get(cwd)?.stamp === stamp) return seen.get(cwd).same;
+      const files = JSON.parse(io.readFileSync(p.join(cwd, 'files.json'), 'utf8')), own = Object.keys(files).filter(name => name === 'start.py' || name.startsWith('app/'));
+      const listed = sha(Object.keys(files).sort().map(name => name + ' ' + files[name][0] + ' ' + files[name][1] + '\n').join('')) === digest;
+      const same = listed && there.length === own.length - 1 && there.every(name => Object.hasOwn(files, name)) && own.every(name => { const bytes = io.readFileSync(p.join(cwd, name)); return bytes.length === files[name][0] && sha(bytes) === files[name][1]; });
+      seen.set(cwd, { stamp, same }); return same;
+    } catch { return false; }
+  }
+  function clearCache({ run }) {
+    const caches = (function walk(dir) {
+      let rows; try { rows = io.readdirSync(dir, { withFileTypes: true }); } catch { return []; }
+      return rows.flatMap(row => !row.isDirectory() ? [] : row.name === '__pycache__' ? [p.join(dir, row.name)] : walk(p.join(dir, row.name)));
+    })(p.join(run.cwd, 'app'));
+    try { for (const dir of caches) io.rmSync(dir, { recursive: true, force: true }); return true; } catch { return false; }
+  }
+  // Only where a component says nothing. Its own word, also an unclear one, counts more.
+  function vouched(rules, component, table = STAY) {
+    if (rules.stated.sendsOut || rules.faults.includes('sendsOut') || !staysHere(component, table)) return rules;
+    return Object.freeze({ ...rules, sendsOut: false, known: true });
+  }
+  return Object.freeze({ STAY, vouched, clearCache });
+})(require('fs'), require('path'), require('crypto'));
 
 const VisualMediaHooks = {};
 const VisualPipeline = (() => {
@@ -32203,9 +32477,11 @@ function sanitizeToolboxComponent(raw, fileId) {
     ...(typeof raw.nameEn === 'string' && raw.nameEn.trim() ? { nameEn: raw.nameEn.trim().slice(0, 80) } : {}),   // 英文界面用的名字
     version: (typeof raw.version === 'string' ? raw.version : '').trim().slice(0, 40),
     run: { command, args: rawArgs.slice(), cwd, env },
+    rules: ComponentRules.read(raw),   // 组件自己声明的规矩,只有 03c 读这些字段;没声明外不外传的,下面看是不是我们认得的那两个版本
     // HyperLink 声明原样带着走(04ja 校验)。写错了只是没有回执,组件照常当普通 MCP 用。
     ...(raw.hyperlink !== undefined ? { hyperlink: raw.hyperlink } : {}),
   };
+  out.rules = PublishedComponents.vouched(out.rules, out);
   if (worker) return { component: { ...out, protocol: raw.protocol } };
   if (kind === 'mcp') {
     const transport = raw.mcp && typeof raw.mcp === 'object' ? String(raw.mcp.transport || 'stdio') : 'stdio';
@@ -32249,7 +32525,7 @@ function sanitizeToolboxComponent(raw, fileId) {
 // <安装目录>/components/<id>/component.json,和登记文件同一种格式、同一套校验,进同一张清单,也用同一个 toolbox.disabled 停用。
 // 只有四处不同:command 写 "node" = 工作台自带的 Node;没写 cwd = 组件自己的文件夹;platforms 限定系统;
 // hyperlink.studio 写相对名字 = 组件的作品文件夹下面(componentWorkDir)。用户主目录里不登记任何东西。
-// storesText:它把用户的文字(例如台词)明文存盘,所以工作数据加密或隐私保护开着时不提供(componentWithheld)。
+// rules.storesText:它把用户的文字(例如台词)明文存盘(没声明也这样算),所以工作数据加密或隐私保护开着时不提供(componentWithheld)。
 // 用户登记了同一个 id 的组件时用用户那份。RUYI_BUNDLED_COMPONENTS:'0' = 不带,绝对路径 = 换一个文件夹(测试)。
 function bundledComponentsDir() {
   const override = String(process.env.RUYI_BUNDLED_COMPONENTS || '').trim();
@@ -32262,8 +32538,29 @@ function bundledComponentsDir() {
 // 按 dataRoot()(稳定的根)算,不随加密代际变。文件工具当应用内部数据拦,只放行本项目自己做出来的结果(03 guardFileToolPath)。
 function componentWorkRoot() { return path.resolve(dataRoot()) + '-components'; }
 function componentWorkDir(id) { return path.join(componentWorkRoot(), id); }
+// 版本对不上的先不接:等用起来才失败,不如现在就说清先更新哪一个(statusView 的 update,设置页照着写成一句话)。
+// 用户自己登记的组件,存不存文字是用户自己的决定;只有随安装包来的那几个,在保护开着时替用户收起来。
+const OLDEST_COMPONENT_CONTRACT = 1;   // 还认得的最老的 HyperLink 约定;最新的由 HyperLink 自己说
+function componentUpdate(component) { return ComponentRules.update(component.rules, { version: VERSION, contract: [OLDEST_COMPONENT_CONTRACT, RuyiHyperLink.contract] }); }
+// The same for the model, which otherwise reads "not installed" and tells the user to install what is there. '' = not the reason.
+// A component that the user switched off waits for nothing.
+function componentUpdateNote(id, config) {
+  const component = scanToolboxComponents().find(c => c.id === id), update = component && componentUpdate(component), tb = config?.toolbox || {};
+  if (!update || tb.autoDiscover === false || Array.isArray(tb.disabled) && tb.disabled.includes(id)) return '';
+  const name = (component.nameEn || component.name || id) + ' ' + component.version;
+  return update.first === 'component' ? name + ' is too old for this Ruyi. The component has to be updated first.'
+    : name + ' is installed but needs ' + (update.needs ? 'Ruyi ' + update.needs + ' or later' : 'a later Ruyi') + ', and this is ' + update.have + '. Ruyi has to be updated first.';
+}
+// Installed, switched on, and waiting for an update of itself or of Ruyi: not started and not offered. What they made is
+// still there for the person (04k).
+const componentsWaiting = config => scanToolboxComponents().filter(c => componentUpdateNote(c.id, config));
+function toolboxMcpEntry(c) {
+  const cleaned = c.kind === 'mcp' ? sanitizeExternalMcpServer({ id: 'toolbox-' + c.id, label: c.name, command: c.run.command, args: c.run.args, cwd: c.run.cwd, env: c.run.env }) : null;
+  return cleaned && { id: cleaned.id, label: cleaned.label, command: cleaned.command, args: cleaned.args, cwd: cleaned.cwd || undefined, env: cleaned.env, _toolbox: c.id, ...(c.bundled ? { _bundled: true } : {}) };
+}
 function componentWithheld(component, config) {
-  if (!component.bundled || !component.storesText || !config) return '';
+  if (componentUpdate(component)) return 'version';
+  if (!component.bundled || !component.rules.storesText || !config) return '';
   if (config.workDataEncryptionV1) return 'encryption';
   if (config.privacyModeV1 && config.privacyModeV1 !== 'off') return 'privacy';
   // 声明没通过 = 没有作品记录,也就分不清一段配音属于哪个项目:不提供。数据目录是盘符根时,旁边没有地方放作品。
@@ -32281,7 +32578,6 @@ function bundledComponent(folder, id) {
   if (!verdict.component) return verdict;
   if (link && typeof link === 'object') verdict.component.hyperlink = { ...link, ...(typeof link.studio === 'string' && /^[a-z0-9_-]+$/i.test(link.studio) ? { studio: path.join(data, link.studio) } : {}) };
   verdict.component.bundled = true;
-  if (raw.storesText === true) verdict.component.storesText = true;
   return verdict;
 }
 function bundledComponents(taken) {
@@ -32458,9 +32754,8 @@ function resolveExternalMcpServers(config) {
     if (c.kind !== 'mcp') continue;
     const id = 'toolbox-' + c.id;
     if (out.some(o => o.id === id)) { logEvent({ kind: 'toolbox_component_skip', file: c.id + '.json', reason: 'mcp-id-conflict' }); continue; }
-    const cleaned = sanitizeExternalMcpServer({ id, label: c.name, command: c.run.command, args: c.run.args, cwd: c.run.cwd, env: c.run.env });
-    if (!cleaned) continue;
-    out.push({ id: cleaned.id, label: cleaned.label, command: cleaned.command, args: cleaned.args, cwd: cleaned.cwd || undefined, env: cleaned.env, _toolbox: c.id, ...(c.bundled ? { _bundled: true } : {}) });
+    const entry = toolboxMcpEntry(c);
+    if (entry) out.push(entry);
   }
   return out;
 }
@@ -34743,21 +35038,24 @@ const TOOLBOX_HEALTH_DEADLINE_MS = (() => {
 const TOOLBOX_HEALTH_POLL_MS = 400;
 const TOOLBOX_PROBE_TIMEOUT_MS = 1500;
 const TOOLBOX_STDERR_TAIL = 2000;
-const toolboxServices = new Map();          // id → { component, state, port, owned, child, pid, error, stderrTail, starting, stopping, startedAt }
+const toolboxServices = new Map();          // id → { component, state, port, owned, child, pid, error, stderrTail, starting, stopping, startedAt, program }
 
 function toolboxProviderId(componentId) { return 'toolbox-' + componentId; }
 
-// 'ours' = 端口上站着的就是这个组件;'other' = 有人占着但不是它;'down' = 端口空着。
-async function toolboxProbe(port, healthPath, componentTag) {
+// 'ours' = 端口上站着的就是这个组件;'other' = 有人报了【别的】组件名;'busy' = 有人占着、说不清是谁(可能就是它:正忙、还在加载);'down' = 端口空着。
+async function toolboxAsk(port, healthPath, componentTag, seen = {}) {
   try {
     const res = await fetch('http://127.0.0.1:' + port + healthPath, { signal: AbortSignal.timeout(TOOLBOX_PROBE_TIMEOUT_MS) });
-    const text = (await res.text()).slice(0, 4096);
+    const text = (await res.text()).slice(0, 262144);
     const body = safeJsonParse(text, null);
-    if (res.ok && body && typeof body === 'object' && body.component === componentTag) return 'ours';
-    return 'other';
-  } catch {
-    return (await toolboxPortFree(port)) ? 'down' : 'other';
-  }
+    if (res.ok && body && typeof body === 'object' && body.component === componentTag) { seen.version = body.version; return 'ours'; }
+    return typeof body?.component === 'string' && body.component && body.component !== componentTag ? 'other' : 'busy';
+  } catch { return ''; }
+}
+// 没人答的时候,端口空不空要自己监听一下才知道。等组件起来的那段不许用它(只用 toolboxAsk):组件恰好在那一瞬间去监听,
+// 拿到的就是「端口被占」,当场退出 —— 占着的正是我们自己。忙的电脑上几十次里就有一次「没有启动成功」。
+async function toolboxProbe(port, healthPath, componentTag, seen) {
+  return await toolboxAsk(port, healthPath, componentTag, seen) || ((await toolboxPortFree(port)) ? 'down' : 'busy');
 }
 function toolboxListenOnce(port) {
   return new Promise(resolve => {
@@ -34779,10 +35077,77 @@ function toolboxKillTree(child) {
   killChildTree(child.pid);
 }
 
+// ── 录音只留在这台电脑上(155 号文 §4.3)──
+// 发送前保护开着时,03a 的闸在每一次发送前问这里:这个地址是不是一个【正在跑的、声明了东西不出这台电脑】的组件。
+// 都要成立,少一条就不发:地址就是它自己的端口(不认名字,不认别的本机程序 —— 本机地址本身什么也证明不了,本机程序照样能转发);
+// 它在跑;跑着的程序和现在的登记是同一份(声明跟着程序走:登记换成了新版、或只改了声明,而旧程序还在跑,旧程序没说过这话);声明是「不外传」。
+// 两份登记可以写同一个端口、同一个程序,所以这个端口上的每一份都得这样声明。
+// 记着的状态不等于此刻谁在听(识别程序死了、启动器还在,端口已被别的程序拿走):每次发送前先问一声 /health,名字和版本都对才发,
+// 而且只用这一条连接接着发 —— 答话的和收录音的是同一个程序;它答完就挂断的话不另连,下一个来接的没被问过。没答上来也不发。
+const TOOLBOX_CONFIRM_TIMEOUT_MS = 5000;
+// 接管来的不是我们起的,登记里的启动命令说明不了它,不算在内。
+function toolboxProgram(component, adopted = false) { return JSON.stringify([component.id, component.version, adopted ? null : component.run, component.service.component, component.rules.sendsOut]); }
+const toolboxChildAlive = entry => Boolean(entry.child && entry.child.exitCode === null && !entry.child.signalCode);
+function toolboxLocalRecipient(address) {
+  let url; try { url = new URL(address); } catch { return null; }
+  if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || url.username || url.password) return null;
+  const registered = scanToolboxComponents().filter(c => c.kind === 'service');
+  const there = [...toolboxServices.values()].filter(entry => String(entry.port) === url.port && (entry.state === 'running' || toolboxChildAlive(entry)));
+  const states = entry => {
+    const now = registered.find(c => c.id === entry.component.id);
+    // Known by its files (03c): that says something about the program we start from them, nothing about one we found running.
+    return entry.state === 'running' && (entry.owned ? toolboxChildAlive(entry) : !now?.rules.known) && now && !now.rules.sendsOut && entry.program === toolboxProgram(now, !entry.owned)
+      && !registered.some(c => c.rules.sendsOut && c.service.component === now.service.component && String(c.service.port) === url.port);
+  };
+  if (!there.length || !there.every(states)) return null;
+  const agent = new http.Agent({ keepAlive: true, maxSockets: 1 }), connect = agent.createConnection;
+  let connected = false;
+  agent.createConnection = function (options, done) {
+    if (connected) return void done(Object.assign(new Error('the component hung up'), { anotherProgram: true }));
+    connected = true; return connect.call(this, options, done);
+  };
+  return Object.freeze({
+    key: JSON.stringify(there.map(entry => [entry.program, entry.pid, entry.startedAt])),
+    async confirm() {
+      try {
+        const res = await toolboxSend(new URL(there[0].component.service.health, url), { method: 'GET', signal: AbortSignal.timeout(TOOLBOX_CONFIRM_TIMEOUT_MS) }, agent);
+        const body = safeJsonParse(await res.text(), null);
+        return res.ok && there.every(entry => body?.component === entry.component.service.component && body.version === entry.component.version);
+      } catch { return false; }
+    },
+    async send(init) {   // 记着有几段正在识别:换程序要等它们做完
+      for (const entry of there) entry.sending = (entry.sending || 0) + 1;
+      try { return await toolboxSend(url, init, agent); } finally { for (const entry of there) entry.sending -= 1; }
+    },
+    close: () => agent.destroy(),
+  });
+}
+// 还没起它的时候先问登记:没登记、停用了、没声明或声明会外传的,都不必起。
+function toolboxStaysHere(providerId, config) {
+  return (config ? enabledToolboxComponents(config) : scanToolboxComponents()).some(c => c.kind === 'service' && toolboxProviderId(c.id) === String(providerId || '') && !c.rules.sendsOut);
+}
+// 直连它的端口:不认环境里的代理(NODE_USE_ENV_PROXY 开着时 fetch 连 127.0.0.1 也走代理),也不跟着重定向走。
+// 回一个只有 { ok, status, text() } 的回体,调用方读法与 fetch 相同。
+const TOOLBOX_REPLY_MAX = 8 * 1024 * 1024;
+function toolboxSend(url, { method = 'POST', headers = {}, body, signal }, agent = new http.Agent()) {   // 绝不落到全局那个 agent:它认环境里的代理
+  return new Promise((resolve, reject) => {
+    const bytes = body === undefined ? null : Buffer.isBuffer(body) ? body : Buffer.from(String(body), 'utf8');
+    const req = http.request({ host: '127.0.0.1', port: Number(url.port), path: url.pathname + url.search, method, signal, agent,
+      headers: { ...headers, 'content-length': bytes ? bytes.length : 0 } }, res => {
+      const parts = []; let size = 0;
+      res.on('data', part => { size += part.length; if (size > TOOLBOX_REPLY_MAX) req.destroy(new Error('the answer of the component is too long')); else parts.push(part); });
+      res.on('error', reject);
+      res.on('end', () => { const text = Buffer.concat(parts).toString('utf8'); resolve({ ok: res.statusCode >= 200 && res.statusCode < 300, status: res.statusCode, text: async () => text }); });
+    });
+    req.on('error', reject);
+    req.end(bytes || undefined);
+  });
+}
+
 function toolboxEntry(component) {
   let entry = toolboxServices.get(component.id);
   if (!entry) {
-    entry = { component, state: 'idle', port: component.service.port, owned: false, child: null, pid: 0, error: '', stderrTail: '', starting: null, stopping: false, startedAt: 0 };
+    entry = { component, state: 'idle', port: component.service.port, owned: false, child: null, pid: 0, error: '', stderrTail: '', starting: null, stopping: false, startedAt: 0, program: '' };
     toolboxServices.set(component.id, entry);
   }
   entry.component = component;
@@ -34798,29 +35163,45 @@ function startToolboxService(component) {
     const svc = component.service;
     const t0 = Date.now();
     // 还活着就不动:自己起的看子进程,接管来的再探一次。
+    // 只凭文件认得的组件(03c PublishedComponents),保护开着时不接管别人起的那个:没和文件核对过。自己另起一个。
+    const ourOwn = component.rules.known === true && typeof PrivacyGateway !== 'undefined' && PrivacyGateway.protectedNow();
+    let moved = false;   // 刚收掉一个还占着原端口的:那个端口上答话的不作数,换一个端口起
+    const seen = {}, adopted = () => seen.version === component.version ? toolboxProgram(component, true) : '';
     if (entry.state === 'running') {
-      if (!entry.owned && (await toolboxProbe(entry.port, svc.health, svc.component)) === 'ours') return entry;
+      if (!entry.owned && !ourOwn && (await toolboxProbe(entry.port, svc.health, svc.component, seen)) === 'ours') {
+        // 接管来的只认得出版本:版本没变就当还是那个程序,接管时它没声明过的,事后改登记不算它说的。
+        if (!entry.program || seen.version !== entry.adoptedVersion) Object.assign(entry, { program: adopted(), adoptedVersion: seen.version });
+        return entry;
+      }
       // 自己起的:子进程还在【且端口上真有人】才算活着。Windows 上 venv 的 python.exe 是启动器,真解释器(/health 报的
       // 那个 pid)死了之后启动器的 exit 要晚一拍才到 —— 修前这一拍里只看 exitCode,认定「还活着」不去重起,转写被转发到
       // 一个没人听的端口(toolbox-discovery I1 在 Windows CI 上偶发 502 的根)。只认「端口已经空了」这一种死法:
       // 端口还被占着、只是探活没及时回(可能正忙着转写)的,照旧当活着,绝不误杀。
+      // 155 §4.3 起再认一种死法:端口上答话的报的是【别的组件】(真解释器死了、端口被人拿走)。
+      // 登记换了(更新、改了声明)而跑着的还是旧的:照旧让它跑,下次启动如意才换 —— 换掉会打断正在识别的录音,新的还可能起不来。
+      // 只有发送前保护开着时才当场换:那时旧程序反正收不到录音了(它没说过新登记里的话)。正在识别的那段先做完。
       if (entry.owned && entry.child && entry.child.exitCode === null) {
-        if ((await toolboxProbe(entry.port, svc.health, svc.component)) !== 'down') return entry;
+        const there = await toolboxProbe(entry.port, svc.health, svc.component), current = entry.program === toolboxProgram(component);
+        const stays = current || entry.sending > 0 || !(typeof PrivacyGateway !== 'undefined' && PrivacyGateway.protectedNow());
+        if (stays && (there === 'ours' || there === 'busy')) return entry;
+        moved = there !== 'down';
         const stale = entry.child;
         logEvent({ kind: 'toolbox_service', action: 'stale-child', id: component.id, pid: entry.pid, port: entry.port });
         entry.child = null;                 // 旧子进程的 exit 回调据此认出自己已不是现任,不再改状态
         toolboxKillTree(stale);      // 残留的启动器连同它的树一起收掉,别留孤儿
       }
     }
-    entry.error = ''; entry.stderrTail = ''; entry.stopping = false;
-    const first = await toolboxProbe(svc.port, svc.health, svc.component);
-    if (first === 'ours') {
-      Object.assign(entry, { state: 'running', port: svc.port, owned: false, child: null, pid: 0, startedAt: Date.now() });
+    entry.error = ''; entry.stderrTail = ''; entry.stopping = false; entry.program = '';
+    const first = moved ? 'other' : await toolboxProbe(svc.port, svc.health, svc.component, seen);
+    if (first === 'ours' && !ourOwn) {
+      Object.assign(entry, { state: 'running', port: svc.port, owned: false, child: null, pid: 0, startedAt: Date.now(), program: adopted(), adoptedVersion: seen.version });
       logEvent({ kind: 'toolbox_service', action: 'adopt', id: component.id, port: svc.port });
       return entry;
     }
     const port = first === 'down' ? svc.port : await toolboxFreePort();
     if (!port) { Object.assign(entry, { state: 'failed', error: 'no-free-port' }); logEvent({ kind: 'toolbox_service', action: 'fail', id: component.id, reason: 'no-free-port' }); return entry; }
+    // 只凭文件认得的组件:Python 编译过的副本没法核对,起之前清掉(只清它自己 app/ 里的)。清不掉就不算认得,保护开着时不给录音。
+    const compared = component.rules.known !== true || PublishedComponents.clearCache(component);
     let child = null;
     try {
       if(typeof WorkDataMaintenanceHooks!=='undefined'&&WorkDataMaintenanceHooks.admitHelper)WorkDataMaintenanceHooks.admitHelper();
@@ -34834,7 +35215,7 @@ function startToolboxService(component) {
       logEvent({ kind: 'toolbox_service', action: 'fail', id: component.id, reason: 'spawn' });
       return entry;
     }
-    Object.assign(entry, { state: 'starting', port, owned: true, child, pid: child.pid || 0 });
+    Object.assign(entry, { state: 'starting', port, owned: true, child, pid: child.pid || 0, program: compared ? toolboxProgram(component) : '' });
     let spawnError = '';
     let gaveUp = false;   // 健康窗口内没起来、这一趟由我们杀掉 —— 见下面「没起来」那段
     child.on('error', err => { spawnError = String(err && err.message || err).slice(0, 200); });
@@ -34855,7 +35236,7 @@ function startToolboxService(component) {
     while (Date.now() < deadline) {
       if (spawnError || child.exitCode !== null || child.signalCode) break;
       if (entry.stopping) return entry;
-      if ((await toolboxProbe(port, svc.health, svc.component)) === 'ours') {
+      if ((await toolboxAsk(port, svc.health, svc.component)) === 'ours') {
         Object.assign(entry, { state: 'running', startedAt: Date.now() });
         logEvent({ kind: 'toolbox_service', action: 'ready', id: component.id, pid: entry.pid, port, ms: Date.now() - t0 });
         return entry;
@@ -34929,17 +35310,21 @@ async function syncToolboxProviders() {
   return mutateConfig(current => {
     const desired = toolboxDesiredProviders(current);
     const wanted = new Map(desired.map(d => [d.provider.id, d.provider]));
+    // 等更新(先更新如意或先更新它)不是卸载:条目和用户的选择都留着,更新完接着用。用的时候 05 resolveAsr* 会说清要先更新哪一个。
+    const waiting = new Set(scanToolboxComponents().filter(c => c.kind === 'service' && componentUpdateNote(c.id, current)).map(c => toolboxProviderId(c.id)));
     let changed = false;
     const providers = [];
     for (const p of (Array.isArray(current.providers) ? current.providers : [])) {
       if (!p || !String(p.id || '').startsWith('toolbox-')) { providers.push(p); continue; }
       const want = wanted.get(p.id);
+      if (!want && waiting.has(p.id)) { providers.push(p); continue; }
       if (!want) { changed = true; continue; }   // 组件被停用／卸载 → 条目跟着撤(01 的归一化会把指向它的语音识别选择一并清空)
       wanted.delete(p.id);
       const sameModels = JSON.stringify(Array.isArray(p.models) ? p.models : []) === JSON.stringify(want.models);
-      if (p.baseUrl !== want.baseUrl || p.label !== want.label || !sameModels || (p.asrProtocol || '') !== (want.asrProtocol || '')) {
+      if (p.baseUrl !== want.baseUrl || p.audioBaseUrl || p.label !== want.label || !sameModels || (p.asrProtocol || '') !== (want.asrProtocol || '')) {
         const next = { ...p, label: want.label, baseUrl: want.baseUrl, model: want.model, models: want.models };
         if (want.asrProtocol) next.asrProtocol = want.asrProtocol; else delete next.asrProtocol;
+        delete next.audioBaseUrl;   // 地址只来自登记:录音地址另写了一个的话,那不是这个组件
         providers.push(next); changed = true;
       } else providers.push(p);
     }
@@ -35012,9 +35397,10 @@ async function ensureToolboxServiceForProvider(providerId) {
   if (!component) return;
   const before = toolboxServices.get(component.id);
   if (before && before.state === 'failed' && before.failures > 0 && Date.now() - (before.failedAt || 0) < toolboxRetryCooldownMs(before.failures)) return;
-  const portBefore = before ? before.port : component.service.port;
   const entry = await startToolboxService(component).catch(() => null);
-  if (entry && entry.state === 'running' && entry.port !== portBefore) await syncToolboxProviders().catch(() => {});
+  // 与配置里写着的地址比,不与起之前的端口比:几个请求同时等同一趟启动,晚到的看见的已经是新端口,就会拿着旧地址发出去。
+  const listed = config.providers.find(p => p.id === id);
+  if (entry && entry.state === 'running' && listed && String(listed.baseUrl || '').split('/')[2] !== '127.0.0.1:' + entry.port) await syncToolboxProviders().catch(() => {});
 }
 
 // 133(用户 2026-09-21「如果语音识别切换剔掉了大模型,那么立马把模型从显存里卸载」):整段识别的选择从某个 toolbox 组件
@@ -35075,7 +35461,7 @@ function toolboxStatusView(config) {
     const entry = toolboxServices.get(c.id);
     const off = tb.autoDiscover === false || disabled.has(c.id), withheld = off ? '' : componentWithheld(c, config);
     return {
-      id: c.id, kind: c.kind, name: c.name, ...(c.nameEn ? { nameEn: c.nameEn } : {}), version: c.version, enabled: !off, ...(c.bundled ? { bundled: true } : {}), ...(withheld ? { withheld } : {}), ...(c.bundled && fs.existsSync(componentWorkDir(c.id)) ? { folder: componentWorkDir(c.id) } : {}),
+      id: c.id, kind: c.kind, name: c.name, ...(c.nameEn ? { nameEn: c.nameEn } : {}), version: c.version, enabled: !off, ...(c.bundled ? { bundled: true } : {}), ...(withheld ? { withheld } : {}), ...(withheld === 'version' ? { update: componentUpdate(c) } : {}), rules: c.rules, ...(c.bundled && fs.existsSync(componentWorkDir(c.id)) ? { folder: componentWorkDir(c.id) } : {}),
       provides: c.kind === 'service' ? c.provides.map(p => p.type) : [c.kind === 'worker' ? 'motion' : 'mcp'],
       state: off ? 'disabled' : withheld ? 'withheld' : (c.kind !== 'service' ? 'registered' : (entry ? entry.state : 'idle')),
       ...(c.kind === 'service' ? { port: entry ? entry.port : c.service.port, owned: Boolean(entry && entry.owned) } : {}),
@@ -35106,6 +35492,7 @@ ToolboxHooks.ensureForProvider = ensureToolboxServiceForProvider;
 ToolboxHooks.statusView = toolboxStatusView;
 ToolboxHooks.asrSelectionChanged = onAsrSelectionChanged;
 ToolboxHooks.healthForProvider = toolboxHealthForProvider;
+if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.setHost({ localRecipient: toolboxLocalRecipient, staysHere: toolboxStaysHere });
 
 // ── 架构还债批 2 · A:OpenAI 兼容服务商 HTTP 路径的原语只有这一个住处 ─────────────────────────────────────
 const ProviderMediaHooks = {};
@@ -35212,6 +35599,20 @@ async function providerModelPostOnce({ url, headers, body, signal, assertRequest
   return typeof PrivacyGateway !== 'undefined'
     ? PrivacyGateway.withPolicy(PrivacyGateway.active()?.scopeId || 'auxiliary', postPreparedBody)
     : postPreparedBody();
+}
+// The only way a recording goes to a recognizer. Protection off: an ordinary fetch, as ever. Protection on: only to a
+// recipient the gate accepts for exactly this address, and then over that recipient's own direct connection. A form is
+// turned into bytes first, so nothing is awaited between the check and the send.
+async function sendRecording(url, providerId, init) {
+  if (typeof PrivacyGateway === 'undefined') return fetch(url, init);
+  let direct = init;
+  if (PrivacyGateway.protectedNow() && init.body instanceof FormData) {
+    const form = new Response(init.body);
+    direct = { ...init, headers: { ...init.headers, 'content-type': form.headers.get('content-type') }, body: Buffer.from(await form.arrayBuffer()) };
+  }
+  const local = PrivacyGateway.mediaRecipient(url, providerId);
+  init.signal?.throwIfAborted();
+  return local ? local.send(direct) : fetch(url, init);
 }
 // Hosted video belongs to the exact Responses endpoint that receives its reference.
 // Expiry also bounds retention if the process stops before DELETE or loses the upload receipt.
@@ -45611,7 +46012,13 @@ Object.assign(RuyiHyperLink, (() => {
   const adopted = new Set();
   function studioOf(module, entry) {
     const root = module.studio?.(entry) || '', identity = moduleIdentity(module, entry);
-    const known = module.adopts ? [identity, launchIdentity(entry)] : [identity];
+    // A bundled component works below <data folder>-components: after a restore or a move that is another studio, but the
+    // records and files are the same ones.
+    const places = root && DataBackupHooks.former?.().works || [], real = file => { try { return fs.realpathSync.native(file); } catch { return path.resolve(file); } };
+    const inside = (outer, inner) => { const rel = path.relative(outer, inner); return rel.startsWith('..') || path.isAbsolute(rel) ? '' : rel; };
+    const own = places.length ? inside(componentWorkRoot(), root) || inside(real(componentWorkRoot()), real(root)) : '';
+    const former = own ? places.map(place => short(JSON.stringify([module.component, (/^(?:[a-z]:|\\\\)/i.test(place) ? path.win32 : path).join(place, ...own.split(path.sep))]))) : [];
+    const known = [...new Set([identity, ...(module.adopts ? [launchIdentity(entry)] : []), ...former])];
     const names = new Set(known), key = row => [root,row.identity,row.run].join('|');
     const owns = row => typeof row?.identity === 'string' && (known.includes(row.identity) || adopted.has(key(row)));
     // A selection, a plan, a label and a step of a brief name their receipt and are judged by it.
@@ -45639,12 +46046,12 @@ Object.assign(RuyiHyperLink, (() => {
     }
     // A job stays filed under the identity of its first record. Refs, selections and labels name that run.
     async function identityOf(dir, id) {
-      if (!module.adopts) return identity;
-      for (const name of known) for (const suffix of ['',...module.suffixes])
+      if (known.length === 1) return identity;
+      for (const name of known) for (const suffix of ['',...(module.suffixes||[])])
         if (await fsp.lstat(path.join(dir, short(name+'/'+id+suffix)+'.json')).catch(() => null)) return name;
-      return (await records(dir, id))[0]?.identity || identity;
+      return module.adopts && (await records(dir, id))[0]?.identity || identity;
     }
-    return { module, entry, identity, root, names, owns, scan, settle, recognise, records, identityOf,
+    return { module, identity, root, names, owns, scan, settle, recognise, records, identityOf,
       runOf: async (dir, id, suffix = '') => short(await identityOf(dir, id)+'/'+id+suffix),
       read: async (dir, name) => {
         const row = await read(dir, name);
@@ -45654,20 +46061,25 @@ Object.assign(RuyiHyperLink, (() => {
   }
   // The modules this caller can use now, each with the identity its receipts carry. An empty identity means no access.
   function access(config, ctx) {
-    const rows = new Map();
-    for (const found of RuyiHyperLinkModules.list(enabledToolboxComponents(config))) {
+    // A component that waits for an update is not called by anybody. The person still sees what it made, and can only look.
+    const rows = new Map(), waiting = ctx?.viewer ? componentsWaiting(config) : [];
+    for (const found of RuyiHyperLinkModules.list([...enabledToolboxComponents(config), ...waiting])) {
       const {module,component} = found;
       if (!module) continue;
       let entry = null, studio = null, identity = '';
+      const late = waiting.includes(component);
       if (module.server) {
         entry = component && entryFor(module, config, ctx);
-        if (entry && (!module.statusTool || mcpToolAllowed(entry, module.statusTool))) {
-          studio = studioOf(module, entry);
+        // The person at the page sees what a component made also when this thread may not use it (13bq). Without entry
+        // nothing is asked, called or offered.
+        const known = entry || ctx?.viewer && component && (late ? toolboxMcpEntry(component) : entryFor(module, config, {...ctx, session:null}));
+        if (known && (!module.statusTool || mcpToolAllowed(known, module.statusTool))) {
+          studio = studioOf(module, known);
           identity = studio.identity;
         }
       } else if (!module.component) identity = module.identity;
       else if (component && module.allowed?.(config) !== false) identity = short(JSON.stringify(component.run));
-      rows.set(module.id, {...found, entry, studio, identity});
+      rows.set(module.id, {...found, entry, studio, identity, limited:!entry && !!studio || late && !!identity});
     }
     const get = id => rows.get(id);
     const of = id => rows.get(id)?.module || general;
@@ -45676,7 +46088,8 @@ Object.assign(RuyiHyperLink, (() => {
       // Transcripts and video references have no studio. They belong to the component in this project, whatever command
       // started it when they were made.
       visible: row => { const mine=row?.identity && rows.get(row.profile); return !!mine && !!mine.identity &&
-        (mine.studio ? mine.studio.owns(row) : !!mine.module.component || mine.identity === row.identity); },
+        (mine.studio ? mine.studio.owns(row) : !!mine.module.component || mine.identity === row.identity) &&
+        (!ctx?.only || ctx.only.has(row.run) || ctx.only.has(row.identity+'/'+row.jobId)); },
       read: async (dir, name) => {
         const row = await read(dir, name);
         if (row !== damaged) for (const studio of studios) await studio.recognise(dir, row);
@@ -45946,8 +46359,8 @@ Object.assign(RuyiHyperLink, (() => {
     const list = [...rows.values()].filter(row => row !== damaged && row.jobId && HyperLinkThreads.pending.includes(row.state) && open.visible(row))
       .sort((a,b) => (b.updated||0)-(a.updated||0)).slice(0, 64);
     return await Promise.all(list.map(async row => {
-      const {module,studio} = open.get(row.profile), {ended='',at=0} = studio ? await filesSay(module, studio.root, row.jobId) : {};
-      return {row, module, ended, quiet: !ended && (!module.localStatus && row.state !== 'submitting' || Date.now() - Math.max(at, row.updated||0) > staleMs)};
+      const {module,studio,limited} = open.get(row.profile), {ended='',at=0} = studio ? await filesSay(module, studio.root, row.jobId) : {};
+      return {row, module, ended, limited, quiet: !ended && (!module.localStatus && row.state !== 'submitting' || Date.now() - Math.max(at, row.updated||0) > staleMs)};
     }));
   }
   // The page looks at the project: a component whose own files say that a job ended is asked for the result, one whose
@@ -45962,7 +46375,7 @@ Object.assign(RuyiHyperLink, (() => {
     let questions = 0;
     for (const {row,module,ended,quiet} of waiting) {
       const {component,entry,studio} = open.get(row.profile), key = dir + row.run;
-      if (!studio || !ended && !quiet) continue;
+      if (!studio || !entry || !ended && !quiet) continue;
       const job = {dir,module,component,entry,id:row.jobId,part:partOf(module,row),ctx:{session:ctx.session,workingDir:ctx.workingDir,projectDir:ctx.projectDir},config};
       const since = underway(job), pause = ended || !module.localStatus ? askAgainMs : Math.max(askAgainMs, staleMs/3);
       const asked = since || questions < 8 && Date.now() - (lately.get(key)||0) >= pause ? learn(job) : null;
@@ -45980,18 +46393,26 @@ Object.assign(RuyiHyperLink, (() => {
     return {names, rows, waiting};
   }
   // How many jobs still work, and how many have ended without a checked result: those that will stand on this shelf.
+  // `unasked`: nobody asks for them from here, because this thread may not use the component.
   function countUnfinished({rows, waiting}, shown) {
     const out = {running:0, waiting:0}, seen = new Set();
     // One job can have two records, one of them about its main files alone.
-    for (const {row,module,ended} of waiting) if (!seen.has(row.profile + row.jobId) && seen.add(row.profile + row.jobId) && HyperLinkThreads.pending.includes(rows.get(row.run)?.state) && module.makes(row) && shown(row)) out[ended ? 'waiting' : 'running']++;
-    return out.running || out.waiting ? out : undefined;
+    for (const {row,module,ended,limited} of waiting) if (!seen.has(row.profile + row.jobId) && seen.add(row.profile + row.jobId) && HyperLinkThreads.pending.includes(rows.get(row.run)?.state) && module.makes(row) && shown(row)) { const kind = limited ? 'unasked' : ended ? 'waiting' : 'running'; out[kind] = (out[kind]||0)+1; }
+    return out.running || out.waiting || out.unasked ? out : undefined;
   }
   // One look at a job that a thread left behind. {ended, state, row} when it is over, {running} while the component says
   // so, {gone} when this thread may not know any more, and {} for no answer. Without a connection only the state file of
   // the component tells, so there is an end without a checked record.
   async function lookAfter(job, config) {
     const found = enabled(config) && !config.workDataEncryptionV1 ? moduleFor(job.server, config) : null, entry = found && entryFor(found.module, config, job.ctx);
-    if (!entry) return {gone:true};
+    if (!entry) {
+      // Its component was replaced by a version that waits for an update: nobody can be asked now, but the job is not forgotten,
+      // and its own state file can still tell the end.
+      const late = enabled(config) && !config.workDataEncryptionV1 && componentsWaiting(config).find(c => c.id === job.module.component), known = late && toolboxMcpEntry(late);
+      if (!known) return {gone:true};
+      const {ended} = await filesSay(job.module, studioOf(job.module, known).root, job.id);
+      return {waits:componentUpdateNote(late.id, config), ...(ended ? {state:ended} : {})};
+    }
     const {module,component} = found, client = connection(module, entry), root = studioOf(module, entry).root, now = Date.now();
     const {told, at=0, ended, words} = await filesSay(module, root, job.id);
     // A question went unanswered. Until the component answers or writes its file again, silence is what there is.
@@ -46159,7 +46580,7 @@ Object.assign(RuyiHyperLink, (() => {
     if (!['submit','status','cancel'].includes(role)) return direct(input);
     // A component that keeps the user's own words answers only the project it worked for. An id from elsewhere leaves no
     // record here either: a record opens the files of the job, see made().
-    if (!submits && found.component.bundled && found.component.storesText && enabled(ctx.config)) {
+    if (!submits && found.component.bundled && found.component.rules.storesText && enabled(ctx.config)) {
       const id = args[toolRow(name).id];
       const ours = async () => (await studio.records(await project(ctx), id)).some(row => row.state !== 'not_submitted');
       if (module.jobId(id) && !await ours().catch(() => false))
@@ -46416,18 +46837,25 @@ Object.assign(RuyiHyperLink, (() => {
       status:row.module.statusTool||undefined,files:row.module.files?.master,clock:row.module.clock?.unit})),
       componentHelp:'Call submit tools directly, the host waits. Resume a pending job by the status tool with rlinkWait. List work with action=library profile=<component>. action=file ref=<ref> gives the local path. An answer with segmentCount left its times out: action=observe run=<run> startMs endMs reads them. Place files with hyperlink_select layers.'}:{};
   }
+  // Installed components that cannot be used until one side is updated: said here, so that nobody goes looking for them.
+  function waitingForUpdate(config) {
+    const waiting=scanToolboxComponents().map(c=>componentUpdateNote(c.id,config)).filter(Boolean);
+    return waiting.length?{waitingForUpdate:waiting}:{};
+  }
   function capabilities(args,open,config) {
     const persistence=!config.workDataEncryptionV1, version='2.0.0';
     const profiles=[...open.rows.values()].filter(row=>row.identity && !row.module.quiet?.(config)).map(row=>row.module.id);
     const about={schema,version,persistence,profiles,help,open,offered};
     const all=[...open.rows.values()].filter(row=>row.module.guides), guides=all.filter(row=>row.identity);
     const query=typeof args.query==='string' && args.query.trim()?args.query:'';
-    for (const row of guides) if (Object.hasOwn(row.module.guides,query)) return {...row.module.guides[query]({...about,row}),...(query===''||query==='summary'?declaredHelp(open):{})};
+    for (const row of guides) if (Object.hasOwn(row.module.guides,query)) return {...row.module.guides[query]({...about,row}),...(query===''||query==='summary'?{...declaredHelp(open),...waitingForUpdate(config)}:{})};
     const absent=query && all.find(row=>Object.hasOwn(row.module.guides,query));
+    const waits=absent && componentUpdateNote(absent.module.component,config);
+    if (waits) return problem('disabled',waits,{profiles});
     if (absent) return problem('disabled',absent.module.name+' is not available here. It is not installed, switched off or not allowed in this thread.',{profiles});
     if (query) return problem('query','There is no guide with this name. Use one of queries, or omit query for the full guide.',
       {queries:guides.flatMap(row=>Object.keys(row.module.guides)).filter(Boolean)});
-    return {ok:true,schema,version,persistence,...help,profiles,...declaredHelp(open)};
+    return {ok:true,schema,version,persistence,...help,profiles,...declaredHelp(open),...waitingForUpdate(config)};
   }
   // The table itself, for the page.
   function modules(open) {
@@ -46440,7 +46868,7 @@ Object.assign(RuyiHyperLink, (() => {
         .map(({role,type})=>({role,type,kind:kindOf(module,{type})}));
       const missing=live && module.source==='declared'?[...module.tools.keys()].filter(name=>!live.some(t=>t.name===name))
         .map(name=>({field:'tools.'+name,code:'missing_tool',message:'The connected component has no tool with this name.'})):[];
-      return {id:module.id,name:module.name,nameEn:module.source==='declared'?component?.nameEn:undefined,source:module.source,available:!!row?.identity,component:module.component,version:component?.version||'',panel:module.panel,
+      return {id:module.id,name:module.name,nameEn:module.source==='declared'?component?.nameEn:undefined,source:module.source,available:!!row?.identity,...(row?.limited?{limited:true}:{}),component:module.component,version:component?.version||'',panel:module.panel,
         halves:module.halves,clock:module.clock||null,timeline:module.halves.includes('files') && (!!module.clock || roles.some(r=>['audio','video'].includes(r.kind))),roles,
         tools:[...tools.values()].map(t=>({name:t.name,role:t.role==='query'?'info':t.role,gpu:!!t.gpu,paid:!!t.paid,network:!!t.network,...(t.native?{native:true}:{}),offered:t.native?!!row?.identity:names.has(t.name)}))
           .sort((a,b)=>a.name.localeCompare(b.name)),
@@ -46872,10 +47300,11 @@ Object.assign(RuyiHyperLink, (() => {
   }
   // Pictures, films and sound of an enabled component, for the ordinary file preview (chat, Artifacts tab). A component
   // keeps them in its own studio, outside every workspace. `real` is a resolved path; nothing else there is readable.
-  async function studioMedia(real, config, session) {
+  async function studioMedia(real, config) {
     if (config.workDataEncryptionV1 || !HyperLinkFiles.playable(real)) return false;
-    for (const {module} of RuyiHyperLinkModules.list(enabledToolboxComponents(config))) {
-      const entry = module?.files && entryFor(module, config, {session});
+    const waiting = componentsWaiting(config);
+    for (const {module,component} of RuyiHyperLinkModules.list([...enabledToolboxComponents(config), ...waiting])) {
+      const entry = module?.files && (waiting.includes(component) ? toolboxMcpEntry(component) : entryFor(module, config));   // whatever the thread may call: the file is there and belongs to the person
       try {
         const root = entry && module.studio?.(entry), relative = root && path.relative(await fsp.realpath(root), real);
         if (!relative || relative.startsWith('..') || path.isAbsolute(relative) || !module.viewable(relative.split(path.sep))) continue;
@@ -46891,7 +47320,19 @@ Object.assign(RuyiHyperLink, (() => {
   const master=(args,ctx,config)=>artifactBytes(args,ctx,config,true);
   function scopeStamp(config,ctx) {
     return enabled(config) && !config.workDataEncryptionV1 ? sha(JSON.stringify([ctx.session.cwd,
-      ...[...access(config,ctx).rows.values()].map(row=>row.module.id+row.identity)])) : '';
+      ...[...access(config,ctx).rows.values()].map(row=>row.module.id+row.identity+(row.limited?'!':''))])) : '';
+  }
+  // The components a person may look at and this thread may not call, and the one whose library answers when none is named.
+  function limited(config,ctx) {
+    const rows=[...access(config,ctx).rows.values()];
+    return {ids:new Set(rows.filter(row=>row.limited).map(row=>row.module.id)),shelf:rows.find(row=>row.module.actions?.library)?.module.id};
+  }
+  // For the window of a person (13bq): where the records of a folder lie, and the jobs behind some runs in it. Both only read.
+  const ledger=real=>{ const key=sha(real); return {id:key.slice(0,16),dir:path.join(paths.data,'hyperlink',key)}; };
+  async function family(dir,runs) {
+    const only=new Set(runs);
+    for (const run of runs) { const row=await read(dir,run+'.json'); if (row && row!==damaged && row.jobId) only.add(row.identity+'/'+row.jobId); }
+    return only;
   }
   // A model gets short library rows, the page draws whole ones.
   function concise(args,reply) {
@@ -47037,7 +47478,7 @@ Object.assign(RuyiHyperLink, (() => {
     const fits=works=>row=>!works?.cut?.includes(row.run);
     return {links,news:works=>fresh.filter((_,i)=>fits(works)(links[i])).map(({id})=>id),told:works=>HyperLinkThreads.told(session.id,heard.filter((_,i)=>fits(works)(links[fresh.length+i])))};
   }
-  return { call, inspect, openJobs, takeResults, worksNow, lookAfter, concise, capture, admit, computeSnapshot, artifactBytes, preview, master, studioMedia, scopeStamp, overheard, offer, roleOf, speaks, servers, statusTools, statusToolOf,
+  return { contract: RuyiHyperLinkModules.contract, call, inspect, openJobs, takeResults, worksNow, lookAfter, concise, capture, admit, computeSnapshot, artifactBytes, preview, master, studioMedia, scopeStamp, limited, ledger, family, overheard, offer, roleOf, speaks, servers, statusTools, statusToolOf,
     paidTool, programs, leases, declaration, takesPart, made, jobId:general.jobId };
 })());
 
@@ -50555,6 +50996,11 @@ function activeOpenAiProvider(config) {
 // 保守估算标 estimated,这套纪律抄第二份迟早分叉(一边补了超时一边没补)。落在 05 是因为两个消费面
 // (12 工具派发、13b 域路由)都【已有】到 05 的依赖边 —— 落这里零新增模块边(12→13b 反而是一条新增
 // 前向边);且 resolveProvider 本就住本文件(providerBaseWithV1 在 04h,更早加载)。两函数不碰 req/res,失败回 { failure }。
+// 选着的本机组件在等更新(155 §4.3):选择留着,用的时候说清要先更新哪一个,不去打一个没人听的端口。
+function asrComponentWaits(providerId, config) {
+  const note = providerId.startsWith('toolbox-') ? componentUpdateNote(providerId.slice(8), config) : '';
+  return note ? { failure: { code: 'asr.component_waiting', params: {}, message: note, status: 409 } } : null;
+}
 function resolveAsrProvider(config) {
   const asrProviderId = String(config.asrProviderId || '').trim();
   const asrModel = String(config.asrModel || '').trim();
@@ -50566,6 +51012,8 @@ function resolveAsrProvider(config) {
   if (!provider) {
     return { failure: { code: 'asr.provider_missing', params: { providerId: asrProviderId }, message: '语音识别所选服务商不存在', status: 409 } };
   }
+  const waits = asrComponentWaits(asrProviderId, config);
+  if (waits) return waits;
   return { provider, asrModel };
 }
 // 130(51 号文 §2.3):实时识别端点 —— 与 resolveAsrProvider 同口径,只是键不同、且模型必须带 asr-stream 标记
@@ -50580,6 +51028,8 @@ function resolveAsrStreamProvider(config) {
   if (!provider) {
     return { failure: { code: 'asr.provider_missing', params: { providerId }, message: '实时识别所选服务商不存在', status: 409 } };
   }
+  const waits = asrComponentWaits(providerId, config);
+  if (waits) return waits;
   const marked = (Array.isArray(provider.models) ? provider.models : []).some(m => m && m.id === model && Array.isArray(m.caps) && m.caps.includes('asr-stream'));
   if (!marked) {
     return { failure: { code: 'asr.stream_not_configured', params: { providerId, model }, message: '所选模型不是流式识别端点', status: 409 } };
@@ -50758,6 +51208,9 @@ async function providerFixCompletion(provider, model, messages, options) {
   const signal = options && options.signal;
   const build = plain => wire.encodeQuick({ model, messages, plain, provider });
   const once = async bodyObj => {
+    // 两个调用方送来的都是刚说出口的话(句尾改错、从修改里学)。发送前保护开着时一概不问模型:听错的写法和代号并排,就把被藏起来的名字说出来了。
+    // 每一发之前现问;这里到 04h 绑定当前策略之间没有 await,之后再开保护由那边拦。
+    if (typeof PrivacyGateway !== 'undefined' && PrivacyGateway.protectedNow()) return { status: 0, ok: false, j: null, error: 'protected' };
     // 20 s 超时;有的端点／代理不理 stream:false 照样回 SSE —— 由 04h 拼成一份非流式回体(sseFallback)。
     // 调用方的 signal(回合/请求取消)与那个 20 s 超时在 04h 合流,但取消不报成超时。
     const r = await providerPostJsonOnce({ url, headers, body: bodyObj, timeoutMs: 20000, sseFallback: true, signal });
@@ -50916,7 +51369,7 @@ function asrHyperlinkReceipt(wire, audio, text) {
 // 133f:warmup=true 是 /api/audio/warmup 装模型用的静音探针 —— 走的就是这一条出站路径(所以「预热好了」＝「真请求不会再等加载」),
 // 但它不是用户的一次转写:成功时不记账、不记 asr_transcribe_ok(调用方自己记 asr_warmup);失败照记,并标 warmup。
 async function transcribeAudioViaProvider(provider, asrModel, { audio, contentType, filename, language, prompt, warmup, hyperlink, sessionId, signal }) {
-  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed(await readConfig());
+  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaProvider(provider.id, await readConfig());
   // 出站目标 URL【只来自配置】(audioBaseUrl || baseUrl),绝不接受请求体里的地址(威胁模型见 13b audio 域头注)。
   //   transcriptions:multipart(Node 内置 FormData+Blob)→ {base}/audio/transcriptions;
   //   chat-audio    :application/json + input_audio data URI → {base}/chat/completions。
@@ -51003,24 +51456,25 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
   }
   // Toolbox startup/config refresh can await after the initial media check. Commit
   // against the current process policy, with no await or stale config before fetch.
-  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed();
+  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.mediaRecipient(target, provider.id);
   signal?.throwIfAborted();
   let slot = provider.id === 'toolbox-asr-shim' ? RuyiHyperLink.admit('asr-shim', { sessionId }, true, snapshot) : null;
   // A job of another component may have ended unseen. Ask once, then check the media policy again before anything is sent.
   if (slot?.busy && await RuyiHyperLink.askHolders()) {
-    if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed();
+    if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.mediaRecipient(target, provider.id);
     signal?.throwIfAborted();
     slot = RuyiHyperLink.admit('asr-shim', { sessionId }, true, snapshot);
   }
   if (slot?.busy) return { busy: slot.busy, failure: { code: slot.busy.code, message: slot.busy.error, params: {}, status: 409 } };
   try {
-    upstream = await fetch(target, { method: 'POST', headers, body: payload, signal: AbortSignal.timeout(120000), ...(rlink ? { redirect: 'error' } : {}) });
+    upstream = await sendRecording(target, provider.id, { method: 'POST', headers, body: payload, signal: AbortSignal.timeout(120000), ...(rlink ? { redirect: 'error' } : {}) });
     // 错误体只留 8 KB(下面再脱敏、裁到 1000 字符回显);成功体留 4 MB —— 修前成功体也裁在 8 KB,一段十几分钟的
     // 录音转出来的 JSON 被拦腰截断,解析失败报成「上游响应缺少 text 字段」。恶意巨体仍不伺候。
     upstreamText = await upstream.text();
     const bodyCap = upstream.ok ? 4 * 1024 * 1024 : 8192;
     if (upstreamText.length > bodyCap) upstreamText = upstreamText.slice(0, bodyCap);
   } catch (err) {
+    if (String(err && err.code || '').startsWith('privacy.')) throw err;   // 闸拦下的不是「连不上」
     const isTimeout = err && (err.name === 'TimeoutError' || err.name === 'AbortError');
     return failed({ code: 'asr.upstream_unreachable', params: {}, message: isTimeout ? 'ASR 上游超时(120s)' : ('ASR 上游不可达: ' + String(err && err.message || err)), status: 502 }, isTimeout ? 'timeout' : redact(String(err && err.message || err)));
   } finally { slot?.release(); }
@@ -52228,8 +52682,9 @@ async function handleKimiAcpPermissionRequest(params, context) {
         ? { outcome: { outcome: 'selected', optionId: reject.optionId } }
         : { outcome: { outcome: 'cancelled' } };
     }
-    const explicitSession = !autoEditRequested && decision.scope === 'session'
-      || autoEditFallback && decision.scope === 'session';
+    // "This thread" for a web tool stays with Ruyi. Kimi would never ask again after allow_always, also not for an address that carries data.
+    const webTool = String(toolCall.kind || '').toLowerCase() === 'fetch' || /^(fetchurl|web_?fetch|web_?search)$/i.test(title.replace(/^.+?__/, ''));
+    const explicitSession = decision.scope === 'session' && !webTool && (!autoEditRequested || autoEditFallback);
     const wantedKind = autoEditRequested ? 'allow_once' : (explicitSession ? 'allow_always' : 'allow_once');
     // Exact scope matching is fail-closed for a once decision: never turn a user's one-shot approval into
     // an ACP allow_always merely because that is the only advertised option. A requested session scope may
@@ -65352,7 +65807,10 @@ function clipRecentMemoryDraftContext(text, max) {
 
 // draftMemoryFromSession(sessionId): 镜像 draftPlaybookFromSession —— 仅 provider 引擎,取会话近况让模型起草
 // {name, description, type, body};providerRawCompletion + aux 台账 note:'memory-draft'。解析容错仿 parsePlaybookDraft。
-async function draftMemoryFromSession(sessionId) {
+async function draftMemoryFromSession(sessionId) {   // 代号按这条线程的认,写回来才换得回原话
+  return PrivacyGateway.withPolicy(String(sessionId || ''), () => draftMemoryFromSessionBound(sessionId));
+}
+async function draftMemoryFromSessionBound(sessionId) {
   const config = await readConfig();
   const provider = activeOpenAiProvider(config);
   if (!provider) return { ok: false, error: '存为记忆需要 provider 引擎(Claude 引擎请用手写表单直接保存)' };
@@ -65360,11 +65818,11 @@ async function draftMemoryFromSession(sessionId) {
   try { session = await loadSession(String(sessionId || '')); } catch { return { ok: false, error: 'session not found' }; }
   if (!session) return { ok: false, error: 'session not found' };
   const msgs = Array.isArray(session.messages) ? session.messages : [];
-  const recent = msgs.filter(m => !(m && m.meta && m.meta.origin === 'agent_wake')).slice(-8).map(m => {   // 后台代理唤醒通知不是用户的话
+  const recent = (await Promise.all(msgs.filter(m => !(m && m.meta && m.meta.origin === 'agent_wake')).slice(-8).map(async m => {   // 后台代理唤醒通知不是用户的话
     const role = m && m.role === 'assistant' ? 'AI' : (m && m.role === 'user' ? (m.steered || memoryUsersWords(m) ? '用户' : '管家') : '');
     if (!role) return '';
-    return role + ': ' + String((m && m.content) || '').replace(/\s+/g, ' ').trim().slice(0, 800);
-  }).filter(Boolean).join('\n');
+    return role + ': ' + await memoryExcerpt(String((m && m.content) || '').replace(/\s+/g, ' ').trim(), 800);
+  }))).filter(Boolean).join('\n');
   if (!recent.trim()) return { ok: false, error: '本会话没有可参考的对话内容' };
   const instruction = [
     '你是一个把「一次会话里沉淀出来的、值得长期记住的经验/项目惯例/教训」抽象成一条可复用记忆的助手。',
@@ -65394,7 +65852,7 @@ async function draftMemoryFromSession(sessionId) {
       }
     } catch { /* 记账绝不可影响起草 */ }
     if (!sc.ok) { if (attempt === 1) return { ok: false, error: sc.error }; continue; }
-    const draft = parseMemoryDraft(sc.content);
+    const draft = parseMemoryDraft(await memoryAnswerInWords(session.id, sc.content));
     if (draft) return { ok: true, draft: { ...draft, sourceSessionId: session.id } };
   }
   return { ok: false, error: '模型未能产出合法的记忆 JSON,请稍后再试或手动编辑' };
@@ -65404,21 +65862,44 @@ async function draftMemoryFromSession(sessionId) {
 function parseMemoryDraft(text) {
   // 已经是对象(工具入参)就直接用:修前 workbench_memory_propose 把 args 先 JSON.stringify 再按自由文本解析,
   // 正文里带 ``` 代码块时围栏正则在 JSON 串里截出半截,报「name and body are required」。
-  if (text && typeof text === 'object') return memoryDraftFromObject(text);
+  return memoryDraftFromObject(text && typeof text === 'object' ? text : memoryAnswerJson(text));
+}
+function memoryAnswerJson(text) {
   let s = String(text || '').trim();
   const fence = s.match(/```(?:json)?\s*([\s\S]*?)```/i);
   if (fence) s = fence[1].trim();
   const first = s.indexOf('{'), last = s.lastIndexOf('}');
   if (first >= 0 && last > first) s = s.slice(first, last + 1);
-  return memoryDraftFromObject(safeJsonParse(s, null));
+  return safeJsonParse(s, null);
 }
+// 模型写回来的 JSON,代号换回用户的原话。隐私保护开着时模型看到的、写回来的都是代号,代号只在这条线程里认得:原样存成记忆,同一个
+// 文件夹的其它线程就每一句话都发不出去。先换再按字段裁长度(一个代号 54 个字,裁掉半截就谁也认不出来);模型自己编的代号换不回来,
+// 当作没写出合法的 JSON。
+// 有的值只因为旁边写着「密码:」「客户姓名:」才受保护。记忆里没有那句上下文,别的线程就会把它原样发出去。所以每个换回来的值在每一栏
+// (按存下来的样子;没写说明时清单拿正文第一段顶上,也算一栏)都要单独认得出来,这条线程学到的东西不算;有一处认不出来就不出卡、不起草。
+async function memoryAnswerInWords(sessionId, text) {
+  const raw = memoryAnswerJson(text), code = /\[\[RUYI_PVT:[A-Z]+:[a-f0-9]{32}\]\]/g;
+  if (!raw || typeof raw !== 'object') return null;
+  try {
+    const values = new Map(), words = { ...raw };
+    for (const one of new Set(JSON.stringify(raw).match(code) || [])) values.set(one, String(await PrivacyGateway.restoreHistory(sessionId, one, false)));
+    // 逐个原样换:整份交给网关换的话,一栏本身是 JSON 时换回来的值会带上转义,下面就对不上了。
+    for (const key of ['name', 'description', 'body', 'reason']) if (raw[key] != null) words[key] = String(raw[key]).replace(code, one => values.get(one));
+    const fields = [fmVal(words.name), fmVal(words.description), String(words.body ?? '').trim(), firstParaDesc(String(words.body ?? ''))];
+    if (fields.some(field => field.includes('[[RUYI_PVT:'))) return null;   // 残缺的代号换不回来
+    const hidden = [...values.values()].flatMap(value => [value, value.trim(), fmVal(value)]);
+    return fields.every(field => PrivacyGateway.protectedAlone(field, hidden)) ? words : null;
+  } catch { return null; }
+}
+// 一栏的长度限制落在受保护的值中间时退到它前面:半个号码谁也认不出来。
+const memoryField = (value, limit) => sessionTextPrefix(value, limit);
 function memoryDraftFromObject(raw) {
   if (!raw || typeof raw !== 'object') return null;
-  const name = fmVal(raw.name).slice(0, 120);
+  const name = memoryField(fmVal(raw.name), 120);
   const body = String(raw.body || '').trim();
   if (!name || !body) return null;
   const type = MEMORY_TYPES.has(raw.type) ? raw.type : 'reference';
-  const description = fmVal(raw.description).slice(0, 400);
+  const description = memoryField(fmVal(raw.description), 400);
   return { name, description, type, body };
 }
 
@@ -65468,23 +65949,18 @@ function memoryProposalPrefilter(session) {
 }
 
 function parseMemoryProposalDecision(text) {
-  let s = String(text || '').trim();
-  const fence = s.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  if (fence) s = fence[1].trim();
-  const first = s.indexOf('{'), last = s.lastIndexOf('}');
-  if (first >= 0 && last > first) s = s.slice(first, last + 1);
-  const raw = safeJsonParse(s, null);
+  const raw = text && typeof text === 'object' ? text : memoryAnswerJson(text);
   if (!raw || typeof raw !== 'object' || raw.decision !== 'propose') return null;
   const confidence = Number(raw.confidence);
   if (!Number.isFinite(confidence) || confidence < 0.82) return null;
   if (raw.durability !== 'durable') return null;
-  const name = fmVal(raw.name).slice(0, 120);
-  const description = fmVal(raw.description).slice(0, 400);
-  const body = String(raw.body || '').trim().slice(0, 4000);
+  const name = memoryField(fmVal(raw.name), 120);
+  const description = memoryField(fmVal(raw.description), 400);
+  const body = memoryField(String(raw.body || '').trim(), 4000);
   if (!name || !description || !body) return null;
   const type = MEMORY_TYPES.has(raw.type) ? raw.type : 'reference';
   const scope = raw.scope === 'global' ? 'global' : 'project';
-  const reason = fmVal(raw.reason).slice(0, 240);
+  const reason = memoryField(fmVal(raw.reason), 240);
   return { name, description, body, type, scope, reason, confidence };
 }
 
@@ -65616,6 +66092,12 @@ async function readMemoryReviewSession(sid) {
   return loadSession(sid, 0, 0, SESSION_LOAD_OMIT_PROVIDER);
 }
 
+// 给审稿 / 起草看的一段原文。隐私保护开着时先认出要保护的内容再裁(与起名 threadBriefOnce 同一做法):先裁的话,切口上的半个密钥、
+// 半个号码谁也认不出来,就原样发出去了。
+async function memoryExcerpt(text, limit) {
+  if (!text || !PrivacyGateway.active()) return text.slice(0, limit);
+  return PrivacyGateway.sliceSource(await PrivacyGateway.projectSource(text, true), 0, Math.min(text.length, limit)).text;
+}
 async function proposeMemoryFromSessionUnlocked(sessionId, judge) {
   if (activeChildren.has(String(sessionId || ''))) return { ok: true, proposal: null, reason: 'turn_active' };
   let session;
@@ -65674,7 +66156,7 @@ async function proposeMemoryFromSessionUnlocked(sessionId, judge) {
     'scope 默认 project；只有明确跨项目都成立的个人长期偏好才用 global。禁止输出 Markdown 围栏或其它文字。',
   ].join('\n');
   // 不把无关记忆索引发给模型：重复检查在本地完成。JSON 封装避免候选文本伪造围栏/角色边界。
-  const judgeInput = JSON.stringify({ user: gate.userText.slice(0, 2200), assistant: gate.assistantText.slice(0, 2600) });
+  const judgeInput = JSON.stringify({ user: await memoryExcerpt(gate.userText, 2200), assistant: await memoryExcerpt(gate.assistantText, 2600) });
   // A new user turn can start while the auxiliary check is being prepared. Never
   // surface a proposal against a conversation that has already moved on.
   if (activeChildren.has(session.id)) return { ok: true, proposal: null, reason: 'turn_active' };
@@ -65693,7 +66175,7 @@ async function proposeMemoryFromSessionUnlocked(sessionId, judge) {
   }
   // 没问成(断网、超时、隐私拦下)不算「模型看过了说不要」:这一回合不记账,等着的卡也不动。
   if (!sc || !sc.ok) return { ok: true, proposal: null, reason: 'judge_unavailable' };
-  const proposal = parseMemoryProposalDecision(sc.content);
+  const proposal = parseMemoryProposalDecision(await memoryAnswerInWords(session.id, sc.content));
   state.lastEvaluatedTurn = gate.turnSeq;
   state.current = null;
   const sourceText = gate.userText + ' ' + gate.assistantText;
@@ -65766,7 +66248,7 @@ async function decideMemoryProposal(sessionId, proposalId, decision) {
 
 async function decideMemoryProposalUnlocked(sid, proposalId, decided) {
   const state = await readMemoryProposalState(sid);
-  if (!state.current || state.current.id !== String(proposalId || '') || state.current.status !== 'pending') return { ok: false, error: 'proposal not found' };
+  if (!state.current || state.current.id !== String(proposalId || '') || state.current.status !== 'pending') return { ok: false, errorCode: 'memory.proposal_gone', error: 'proposal not found' };
   const p = state.current.proposal || {};
   let status = decided;
   if (p.kind === 'memory_batch') {
@@ -65793,7 +66275,7 @@ async function decideMemoryProposalUnlocked(sid, proposalId, decided) {
 // 只认这两个字段、只对勾上的条目生效;没给的条目按提议原值(scope 取 proposal 上的最终 scope;core 沿用弹窗默认:不进核心)。
 async function applyMemoryBatchProposal(sid, proposalId, cwd, accept, overrides) {
   const state = await readMemoryProposalState(sid);
-  if (!state.current || state.current.id !== proposalId || state.current.status !== 'pending') return { ok: false, error: 'proposal not found' };
+  if (!state.current || state.current.id !== proposalId || state.current.status !== 'pending') return { ok: false, errorCode: 'memory.proposal_gone', error: 'proposal not found' };
   if (state.current.projectKey && state.current.projectKey !== projectKeyForCwd(cwd)) return { ok: false, conflict: true, error: '候选来源项目已变化，请回到原项目后再操作' };
   if (!Array.isArray(accept)) return { ok: false, error: 'accept (indexes of the items the user confirmed) is required for a batch proposal' };
   const p = state.current.proposal;
@@ -65870,7 +66352,7 @@ async function applyMemoryRelationProposal(sessionId, proposalId, cwd, opts = {}
 
 async function applyMemoryRelationProposalUnlocked(sid, proposalId, cwd, opts) {
   const state = await readMemoryProposalState(sid);
-  if (!state.current || state.current.id !== String(proposalId) || state.current.status !== 'pending') return { ok: false, error: 'proposal not found' };
+  if (!state.current || state.current.id !== String(proposalId) || state.current.status !== 'pending') return { ok: false, errorCode: 'memory.proposal_gone', error: 'proposal not found' };
   if (state.current.projectKey && state.current.projectKey !== projectKeyForCwd(cwd)) return { ok: false, conflict: true, error: '候选来源项目已变化，请回到原项目后再操作' };
   const p = state.current.proposal || {};
   const kind = p.kind || 'memory';
@@ -65982,7 +66464,7 @@ async function saveConfirmedNewMemory(sessionId, proposalId, input, cwd) {
     const { current } = state;
     if (!current || current.id !== proposalId || current.status !== 'pending' ||
         (current.proposal?.kind && current.proposal.kind !== 'memory'))
-      return { ok: false, missingProposal: true, error: 'single memory proposal not found' };
+      return { ok: false, missingProposal: true, errorCode: 'memory.proposal_gone', error: 'single memory proposal not found' };
     if (current.projectKey && current.projectKey !== projectKeyForCwd(cwd))
       return { ok: false, conflict: true, error: '候选来源项目已变化，请回到原项目后再保存' };
     const session = await loadSession(sid);
@@ -66038,7 +66520,7 @@ function buildMemoryPromptSection(entries, engine, config, conflicts, opts) {
   const body = [];
   let anySuperseded = false;
   for (const m of mems) {
-    const desc = fence(String(m.description || '').replace(/\s+/g, ' ').trim().slice(0, 160));
+    const desc = fence(sessionTextPrefix(String(m.description || '').replace(/\s+/g, ' ').trim(), 160));   // 裁在半个号码上的话,那半个谁也认不出来
     const name = fence(String(m.name || m.id));
     let line = '- ' + name + ' [' + m.id + '](' + (byId ? m.scope : m.file) + '):' + desc;
     if (conflictMap && conflictMap.has(m.id)) {
@@ -71518,7 +72000,7 @@ function hyperlinkComponentEnabled(config) {
 function nativeToolDisabledByPolicy(name, config, desktopOverride = null) {
   const cfg = config || {};
   if (['hyperlink','hyperlink_select'].includes(name) && (process.env.RUYI_HYPERLINK === '0' || cfg.toolbox?.autoDiscover === false)) return 'hyperlink=off';
-  if (name === 'motion_build' && !enabledToolboxComponents(cfg).some(c => c.kind === 'worker' && c.id === 'motion-reference')) return 'motion-reference=off';
+  if (name === 'motion_build' && !enabledToolboxComponents(cfg).some(c => c.kind === 'worker' && c.id === 'motion-reference')) return componentUpdateNote('motion-reference', cfg) || 'motion-reference=off';
   if (['motion_search', 'motion_build', 'media_generate', 'hyperlink', 'hyperlink_select'].includes(name) && cfg.privacyModeV1 && cfg.privacyModeV1 !== 'off') return 'privacyModeV1';
   if (name === 'media_generate' && !Object.keys(cfg.mediaGeneration || {}).length) return 'mediaGeneration=off';
   if (NATIVE_COMMAND_TOOL_NAMES.has(name) && cfg.allowCommandTools === false) return 'allowCommandTools=false';
@@ -71600,6 +72082,8 @@ function dropPolicyDisabledBridgedTools(tools, bridgedRoute, config, desktopOver
   });
 }
 function toolDisabledResult(name, reason) {
+  // 装着,但要先更新如意或组件:不是哪个开关关掉的,别让模型叫用户去开开关。
+  if (name === 'motion_build' && reason === componentUpdateNote('motion-reference')) return { ok: false, code: 'component-waiting', error: reason };
   return { ok: false, code: 'tool-disabled', error: `tool '${name}' is disabled by settings (${reason})`, hint: '该工具已被设置关闭;请改用其它已提供的工具,或让用户在设置里开启后再试。' };
 }
 // 审计 N5:按名字取原生工具自己的 JSON schema(13f MCP_TOOLS),供分发前的入参校验(12 validateNativeToolArgs)。
@@ -73162,7 +73646,7 @@ function estimateToolSchemaTokens(tools, breakdown) {
 const WEB_PAYLOAD_LIMITS = Object.freeze({ queryFragmentChars: 256, paramValueChars: 128, encodedRunChars: 64, hostLabelChars: 48, searchQueryChars: 300, pathChars: 300, hostChars: 100, urlChars: 1024 });
 // 第三波(复核 #3):browser_open(原生与 ACC 的同名工具)= 把网址交给浏览器去 GET,ACC 的 fetch 同理;裸名匹配,mcp__server__ 前缀已被 webPayloadReason 剥掉。
 // (ACC 的 browser_navigate 只有 back / forward / reload,没有网址入参,不在此列;管家的 steward_web_fetch / steward_web_search 不走本闸,见 13l。)
-const WEB_PAYLOAD_URL_TOOLS = Object.freeze(['web_fetch', 'WebFetch', 'http_request', 'http_download', 'browser_open', 'fetch']);
+const WEB_PAYLOAD_URL_TOOLS = Object.freeze(['web_fetch', 'WebFetch', 'FetchURL', 'http_request', 'http_download', 'browser_open', 'fetch']);
 const WEB_PAYLOAD_QUERY_TOOLS = Object.freeze(['web_search', 'WebSearch']);
 // 「像编码出来的」:≥ encodedRunChars 的 hex 连续串;或 [A-Za-z0-9+/_=-] 连续串(base64 / base64url),且同时有字母和数字、连字符 / 下划线占比 ≤ 1/8
 // (长文章 slug 如 how-to-install-…-2026 连字符多、词与词之间有分隔,不算;真 base64url 里 - _ 的期望占比约 3%)。
@@ -73373,9 +73857,11 @@ function permissionExemptCategories(name, tier, input) {
 function permissionOwnFolder(bridge) {
   return !!bridge && bridge.bundled === true && TOOLBOX_TOOL_TIERS['bundled/' + bridge.toolbox]?.get(bridge.toolName) === 'edit';
 }
-// 弹窗要的、按这一次调用现算的事实(不落盘)。待决列表用问的那一刻记在内存登记簿上的 ownFolder。
+// 弹窗要的、按这一次调用现算的事实(不落盘)。待决列表用问的那一刻记在内存登记簿上的 ownFolder 与 carriesData。
+// carriesData:这一次的网址 / 查询带着大段数据。这一问不能用「这条线程里都允许」短路 —— 点过一次,之后每一条带数据的请求就都不问了
+// (落盘的规则同理,见 09 主 gate 的 webPayloadReason)。
 function permissionCardFacts(name, tier, input, bridge) {
-  return { ...permissionExemptCategories(name, tier, input), ...(permissionOwnFolder(bridge) ? { ownFolder: true } : {}) };
+  return { ...permissionExemptCategories(name, tier, input), ...(permissionOwnFolder(bridge) ? { ownFolder: true } : {}), ...(webPayloadReason(name, input) ? { carriesData: true } : {}) };
 }
 // 用户把线程改成更宽的一档时,已经停在那儿等人的请求按新档位重判:这一档本来就不会问的,当场放行。修前新档位只管下一次调用 —— 用户说了
 // 「改成智能自动」,线程还停在旧请求上等他再点一次(2026-12-22 真模型走查)。只会放行「新档位本来就放行」的,别的原样等着。
@@ -73401,8 +73887,8 @@ function requestNativePermission(sessionId, toolName, input, onEvent, timeoutMs,
   const owner = origin.owner;
   if (owner && owner.authority) assertSessionExecutionOwner(sessionId, owner);
   return new Promise(resolve => {
-    const requestId = makeId('perm');
-    onEvent({ type: 'permission_request', requestId, toolName, input, displayTarget: permissionDisplayTarget(toolName, input), tier: tier || 'exec', revertible: toolIsRevertible(toolName), ...permissionCardFacts(toolName, tier, input, bridge) });
+    const requestId = makeId('perm'), facts = permissionCardFacts(toolName, tier, input, bridge);
+    onEvent({ type: 'permission_request', requestId, toolName, input, displayTarget: permissionDisplayTarget(toolName, input), tier: tier || 'exec', revertible: toolIsRevertible(toolName), ...facts });
     registerIntervention(sessionId, 'permission', requestId, {
       toolName: String(toolName || ''), tier: tier || 'exec', revertible: toolIsRevertible(toolName),
       // Wave 81: persist the concrete scope shown by the classic prompt so a cross-session
@@ -73424,7 +73910,7 @@ function requestNativePermission(sessionId, toolName, input, onEvent, timeoutMs,
     // 128f-⑪:调用方传进来的 timeoutMs 已经是 permissionWaitMs 的结果(09／05b);定时那一格在这里再认一次是双保险。
     const baseMs = schedulerAskWaitOverrideMs(sessionId) || promptWaitMs(timeoutMs);   // 0 = 不限时(04 promptWaitMs)
     // deadlineAt:13q 的 steward.deferred 要告诉用户「还等你多久」(存档暂停那一支延长后另算,见下)。
-    const entry = { resolve: settle, sessionId, timer: null, deadlineAt: Date.now() + baseMs, stillAsks, ownFolder: permissionOwnFolder(bridge),
+    const entry = { resolve: settle, sessionId, timer: null, deadlineAt: Date.now() + baseMs, stillAsks, ownFolder: facts.ownFolder === true, carriesData: facts.carriesData === true,
       revalidateAuthority: owner && owner.authority ? () => revalidateSessionExecutionPermission(sessionId, owner) : null,
       assertAuthority: owner && owner.authority ? () => assertSessionExecutionOwner(sessionId, owner) : null };
     registerInterventionConsumer(entry, sessionId, { ...origin, input });
@@ -73865,23 +74351,31 @@ function hasInterruptingSteer(reg) {
   return !!(reg && Array.isArray(reg.steerQueue) && reg.steerQueue.some(item => typeof item === 'string' || item.mode === 'interrupt'));
 }
 
-async function drainSteerQueue(reg, session, onEvent) {
+// save: false = the end of the turn saves right after this, and it knows whether a newer turn owns the conversation by now.
+async function drainSteerQueue(reg, session, onEvent, save = true) {
   if (!reg || !Array.isArray(reg.steerQueue) || reg.steerQueue.length === 0) return 0;
   const items = reg.steerQueue.splice(0, reg.steerQueue.length);
   const imageBatchStart = session.providerHistory.length;
   for (const text of items) {
     const t = String((typeof text === 'string' ? text : text.text) || '');
-    const attachments = Array.isArray(text && text.attachments) ? text.attachments : [];
-    await reg.recordings?.attachments(attachments);
-    const prompt = '[用户插话] ' + t + buildAttachmentPrompt(attachments);
-    const content = reg.vision === true && VisualPipeline.hasImageAttachment(attachments, { protectedNative: true })
-      ? await VisualPipeline.buildUserContentParts(prompt, attachments) : prompt;
+    let attachments = Array.isArray(text && text.attachments) ? text.attachments : [], content;
+    // 队列已经清空,读附件时抛错会把这一句和后面每一句都带走,还会弄断回合(受保护的图片只留一分钟)。附件读不到就只留下话,并说出来。
+    try {
+      if (save) await reg.recordings?.attachments(attachments);   // 回合已经结束就不再读录音录像:它这时只会拒绝
+      const prompt = '[用户插话] ' + t + buildAttachmentPrompt(attachments);
+      content = reg.vision === true && VisualPipeline.hasImageAttachment(attachments, { protectedNative: true })
+        ? await VisualPipeline.buildUserContentParts(prompt, attachments) : prompt;
+    } catch (error) {
+      attachments = []; content = '[用户插话] ' + t + '\n(随这句话来的附件没有读到)';
+      logEvent({ kind: 'steer_attachment_failed', sessionId: session.id, error: String(error?.code || error?.name || 'error') });
+      try { onEvent({ type: 'stderr', text: '[插话] 随这句话来的附件没有读到(图片放得太久会过期),话本身已经带上;需要的话请重新添加附件' }); } catch { /* stream gone */ }
+    }
     session.providerHistory.push({ role: 'user', content });
     session.messages.push({ role: 'user', content: t, ...(attachments.length ? { attachments } : {}), turnSeq: session.turnSeq, steered: true, createdAt: nowIso() });
     try { onEvent({ type: 'steered', text: t, ...(attachments.length ? { attachments } : {}) }); } catch { /* stream gone */ }
   }
   if (reg.vision === true) VisualPipeline.pruneOldImages(session.providerHistory, imageBatchStart, reg.visionHistoryBudget);
-  await saveSession(session);
+  if (save) await saveSession(session);
   return items.length;
 }
 
@@ -77845,7 +78339,7 @@ function agentEnvelopeArtifacts(node) {
   const seen = new Set();
   const push = v => { const x = String(v || '').trim().slice(0, 240); if (x && !seen.has(x)) { seen.add(x); out.push(x); } };
   if (Array.isArray(node && node.artifacts)) for (const a of node.artifacts) push(a && (a.ref || a.path || a));
-  if (node && node.isolation && node.isolation.path && !['merged', 'clean'].includes(node.isolation.status)) push(node.isolation.path);
+  if (node && node.isolation && node.isolation.path && !['merged', 'clean'].includes(node.isolation.status)) push((SubWorkspaceHooks.here?.(node.isolation) || node.isolation).path);
   return out.slice(0, 20);
 }
 // Delivered means injected into local context, not provider acceptance or agent action.
@@ -82429,12 +82923,11 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
     return lastCall || { httpError: 'no endpoint available', text: '', reasoning: '', toolCalls: [] };
   };
 
-  // 硬停(工具轮次上限 / 预算保护)时队列里还有插话:这一回合不能再发模型调用了,但也不许把已接受的插话静默丢掉 ——
+  // 回合不再发模型调用了(工具轮次上限 / 预算保护 / 用户停止 / 出错),队列里还有插话:已经接受的话不许静默丢掉 ——
   // 在边界把它记进会话(providerHistory + 带 steered 标记的正文,与平常的注入同一条路),下一条消息时模型就能看到。
-  const recordSteersAtHardStop = async () => {
-    if (!Array.isArray(reg.steerQueue) || !reg.steerQueue.length) return;
-    const n = await drainSteerQueue(reg, session, onEvent);
-    if (n) onEvent({ type: 'stderr', text: `[插话] 本回合已停止新增模型调用,${n} 条插话已记入会话,下一条消息时模型会看到` });
+  const recordSteersAtHardStop = async save => {
+    const n = await drainSteerQueue(reg, session, onEvent, save);
+    if (n) onEvent({ type: 'stderr', text: `[插话] 这一回合不再调用模型了,${n} 条插话已记入会话,下一条消息时模型会看到` });
   };
 
   try {
@@ -83555,14 +84048,14 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
   // The loop already pushed assistant/tool messages into providerHistory. Close a dangling user turn when we
   // stopped before any assistant reply (keeps the next request valid for endpoints that insist on alternation).
   // 用户的话留着:修前是把它弹掉,「先停一下」之后再说「继续」,模型根本不知道刚才问了什么。产物自检那条提示是程序加的,仍然去掉。
-  if (wasStopped && session.providerHistory.at(-1)?.role === 'user') {
-    if (selfCheckRound) session.providerHistory.pop();
-    else session.providerHistory.push({ role: 'assistant', content: UNANSWERED_NOTE });
-  }
+  if (wasStopped && selfCheckRound && session.providerHistory.at(-1)?.role === 'user') session.providerHistory.pop();
   // 停止(或异常)落在一批工具中途:批里后面的调用既没执行也没回复,落盘的历史留下孤儿 tool_call。下一回合开头的
   // 配对自愈会补上,但措辞是「上次回会在执行该工具时中断,结果未保存」并发一条 🛠 系统消息 —— 对一次正常的停止是误导。
   // 这里在收尾时就把末尾那批补齐,说清楚是回合停了、调用没执行(与批内 loop/steer 跳过的逐条配对同形)。
   if (!ok || wasStopped) closeLastToolBatch(session.providerHistory, JSON.stringify({ ok: false, error: wasStopped ? '回合已被停止,该调用未执行' : '回合异常结束,该调用未执行' }));
+  // 停止或出错前已经收下的插话(页面说过「已递到」):排在上面那批的回应之后,不能插进工具调用与它的回应之间。
+  await recordSteersAtHardStop(false).catch(() => {});
+  if (wasStopped && session.providerHistory.at(-1)?.role === 'user') session.providerHistory.push({ role: 'assistant', content: UNANSWERED_NOTE });
   // v1.4-OSS 用量看板: this turn's row of the monthly cost ledger (zero-token turns have none).
   // Cost comes from the provider's optional pricing (null when unpriced); estimated turns are flagged.
   const ledger = [];
@@ -88980,6 +89473,12 @@ function lastAssistantTextOf(session) {
   return '';
 }
 
+// 3.2:旧对话的附件记着它当时的位置。数据恢复或搬动过之后换成现在的同一个文件:再次发送、命令行引擎和图片都从这里拿路径。
+async function presentAttachments(rows) {
+  if (!Array.isArray(rows)) return rows || [];
+  const now = async file => typeof file === 'string' && file && await DataBackupHooks.current?.(file) || file;
+  return Promise.all(rows.map(async row => row && typeof row === 'object' ? { ...row, ...(row.path ? { path: await now(row.path) } : {}), ...(row.sendPath ? { sendPath: await now(row.sendPath) } : {}) } : row));
+}
 async function runSessionTurn(input) {
   if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.run && !WorkDataMaintenanceHooks.entered('turn')) return WorkDataMaintenanceHooks.run('turn', () => runSessionTurn(...arguments));
   // 150 S17:开机首批 CLI 路径探测还在飞时(本机实测 0.8–4.7 s),回合在「CLI 路径暂按开机视图」的作用域里起步(01 readConfig 头注):
@@ -89034,7 +89533,7 @@ async function runSessionTurn(input) {
       return runSessionTurn({ ...body, sessionId: session.id });
     }
   }
-  if (typeof PrivacyGateway !== 'undefined' && PrivacyGateway.enabled(storedConfig) && !PrivacyGateway.active()) return PrivacyGateway.run(session.id, storedConfig, () => runSessionTurn({ ...body, sessionId: session.id }));
+  if (typeof PrivacyGateway !== 'undefined' && PrivacyGateway.enabled(storedConfig) && PrivacyGateway.active()?.scopeId !== session.id) return PrivacyGateway.run(session.id, storedConfig, () => runSessionTurn({ ...body, sessionId: session.id }));
   // 回合开头的计划条指纹:收尾时随成败账一起落(stewardLastTurn.todosStartSig),管家据此分辨「这一回合推进过的计划」
   // 与「早就搁下的旧计划」(见 02 sessionTodosSignature)。
   const todosStartSig = SessionExecutionHooks.planAtStart(session, source === AGENT_WAKE_SOURCE);
@@ -89074,6 +89573,7 @@ async function runSessionTurn(input) {
   // 不是某个人在同一扇窗口里改口。两条定时任务同刻指向同一条既有线程时,修前后一个把前一个当「同源」顶掉
   // (09/05 的 supersede):前一个的消息丢了,它的记账却还是 succeeded。现在后来者拿 409,13s 按 target_busy 记 skipped
   // (不计连败),唤醒侧(runAgentWake)则把账退回去等那一回合收尾时补唤醒。
+  const attachments = await presentAttachments(body.attachments);   // 要等文件,所以在忙不忙的检查之前:从检查到登记不许有 await
   const relayAdmission = source === 'thread_relay' && body.relayLifecycle ? await body.relayLifecycle.prepareAdmission() : null;
   const busySettler = turnSettlers.get(session.id) || null;
   const busySource = busySettler ? String(busySettler.source || '') : '';
@@ -89110,7 +89610,9 @@ async function runSessionTurn(input) {
   // 位置在两道 4xx 闸门(STEWARD_SESSION_FORBIDDEN / SESSION_TURN_BUSY_ELSEWHERE)之后:被挡回去的
   // 那一发没有跑成任何回合,不该留下「上次用的」。旁路记账,不 await、失败静默。
   const engineRouteScope = sessionEngineRouteScopeOverrides.has(session.id) ? sessionEngineRouteScopeOverrides.get(session.id) : session.engineRouteScope;
-  if (source === 'http' && engineRouteScope !== 'thread') {
+  // 同一个道理:引擎是管家挑的,用户只是在里面说了一句话 —— 管家右栏里打的字(13bl,byUser)和管家开的线程(createdBy)都不记。
+  // 用户自己在那条线程上换引擎,走的是线程头那条 PATCH(写入点①),照旧记。
+  if (source === 'http' && body.byUser !== true && session.createdBy !== 'steward' && engineRouteScope !== 'thread') {
     void rememberLastUsedEngineRoute(inferSessionEngineRoute(routeSource) || sessionEngineRouteFromConfig(config), storedConfig);
   }
   // 127 波 2-quater B2(45 号文 §2-quater.2 闸 6(b)「会话级粘性污染位」)清除点:用户【亲发】的下一条消息。
@@ -89120,15 +89622,13 @@ async function runSessionTurn(input) {
   // 位置:两道 4xx 闸门之后(被挡回去的那一发没有跑成任何回合),引擎分派之前 —— 清的是内存里这一份会话,
   // 随回合起手那一次 saveSession 落盘(09 runOpenAiTurn 推入用户消息之后、第一次调模型之前),所以这一回合里任何一条权限待决
   // 出现时,盘上与活回合里读到的都已经是清过的。插话(/api/steer)不清:它进的是正在跑的那一回合。
-  // 用户在管家右栏亲手打给这条线程的话(13k 的 ctx.verbatim → body.byUser)也是他亲口说的,同样清。来源仍是 'steward':撞上别处正跑的回合
-  // 照旧 409,不顶替。body.byUser 只由进程内的 13k 给,HTTP 壳不转这个字段。
+  // 用户在管家右栏亲手打给这条线程的话(13bl → body.byUser)也是他亲口说的,同样清;它的来源也是 'http'。body.byUser 只由进程内给,HTTP 壳不转。
   if ((source === 'http' || source === 'steward' && body.byUser === true) && session.stewardTaint) delete session.stewardTaint;
   if (source === 'steward' && input.carriedTaint && !session.stewardTaint) session.stewardTaint = input.carriedTaint;   // 13j stewardCarryTaint
   // 后台代理唤醒的连续计数(见 scheduleAgentWake):不是唤醒自己起的回合(用户亲发、管家派、定时任务)都清零 —— 上限防的是
   // 「起后台代理 → 被唤醒 → 再起」这一个闭环,修前只认 'http',纯管家 / 定时驱动的线程唤醒满 6 次后进程内再也不唤醒。
   // 同一个起手点也清「用户叫停过」表:用户重新说话了(或系统起了别的回合),此后后台代理收尾才可以再唤醒这条线程。
   if (source !== AGENT_WAKE_SOURCE) { agentWakeChain.delete(session.id); commandWakeChain.delete(session.id); agentWakeSuppressed.delete(session.id); dropAgentWakeRetry(session.id); }
-  const attachments = body.attachments || [];
 
   let finished = false;
   // Kill only when the streaming RESPONSE is actually disconnected. IncomingMessage's `close`
@@ -89753,6 +90253,8 @@ async function streamChat(req, res) {
   // 抛回路由由 sendError 写标准信封,这里不能抢先 res.end() 把它变成一个空的 200。
   let started = false;
   const onStart = () => {
+    // 13br:页面在线程装载的这一会儿里走了(关掉、按了停止),它手里还留着这句话。回合还没登记,到此为止。
+    if (body.stillThere && !body.stillThere()) throw Object.assign(new Error('the page has gone'), { code: 'thread.page_gone' });
     started = true;
     // Lowest-latency streaming on loopback: no Nagle batching, flush headers immediately.
     try { req.socket.setNoDelay(true); } catch { /* ignore */ }
@@ -90174,13 +90676,17 @@ EventStreamHooks.forgetBackgroundJobs = (sessionId, jobIds) => withBackgroundJob
 });
 // Caller owns the journal write lock first (J → ledger). Keep ledger admission/credential
 // through file rollback; callback borrows J and its loaded guard session, never load/save here.
-EventStreamHooks.rewindBackgroundJobs = (sessionId, jobIds, rollback) => withBackgroundJobOperation(sessionId, async operation => {
-  const rows = await operation.read(), drop = new Set(jobIds);
+// discarded: the turns that are taken back. The news of a component job belongs to the turn that started it (row.work.turn), wherever it
+// stands in the conversation. When that turn stays, the row stays: the next save puts it back and the next turn tells it (again), so its id
+// comes back to be taken out of the ones already told.
+EventStreamHooks.rewindBackgroundJobs = (sessionId, jobIds, rollback, discarded = null) => withBackgroundJobOperation(sessionId, async operation => {
+  const rows = await operation.read(), drop = new Set(jobIds), stays = [];
+  if (discarded) for (const row of rows) if (drop.has(row.id) && row.kind === 'component' && Number(row.work?.turn) > 0 && !discarded.has(Number(row.work.turn))) { drop.delete(row.id); stays.push(row.id); }
   const kept = rows.filter(row => !drop.has(row.id));
   if (kept.length !== rows.length) await operation.assertWritable();
-  const result = await rollback();
+  await rollback();
   if (kept.length !== rows.length) await operation.write(kept);
-  return result;
+  return stays;
 });
 EventStreamHooks.deleteBackgroundJobs = sessionId => runKeyedChain(backgroundJobChains, sessionId, async () => {
   const file = backgroundJobFile(sessionId);
@@ -98410,7 +98916,7 @@ const HyperLinkWake=(()=>{
     const work=HyperLinkThreads.work(caller,job.module,end);
     const report={component:job.module.id,job:job.id,state,...(row?{run:row.run,...(row.quality_gate?{quality_gate:row.quality_gate}:{}),...(row.reason?{reason:row.reason}:{})}:{}),
       ...(mains.length?{files:mains.length,main:{ref:mains[0].ref,type:mains[0].type}}:{}),
-      next:row?'hyperlink {"action":"inspect","run":"'+row.run+'"}':'The result is not checked yet. Call '+statusTool+' with this job once. Do not submit it again.'};
+      next:row?'hyperlink {"action":"inspect","run":"'+row.run+'"}':said.waits?said.waits+' The job cannot be asked about before that. Do not submit it again.':'The result is not checked yet. Call '+statusTool+' with this job once. Do not submit it again.'};
     const status={done:'succeeded',partial:'succeeded',cancelled:'cancelled',failed:'failed',invalid:'failed'}[state]||'unknown';
     // Each piece of news has an id of its own. After "no answer" the thread may ask and wait for the same job again, and
     // the real end must not count as already delivered.
@@ -99623,7 +100129,7 @@ async function planPrivacyToolDisclosure(name, original, execution, restorePath)
   const targets = [];
   const add = async (value, pointer, write) => {
     if (typeof value !== 'string' || !value) denied('recipient_denied');
-    const raw = restorePath(value, pointer), abs = await resolveFileToolPath(raw, ctx);
+    const raw = restorePath(value, pointer), abs = await (write ? resolveFileToolPath : resolveReadPath)(raw, ctx);
     targets.push({ abs, raw, write });
   };
   if (adapter.root) {
@@ -99642,7 +100148,7 @@ async function planPrivacyToolDisclosure(name, original, execution, restorePath)
     if (ctx.signal?.aborted) denied('execution_cancelled');
     const found = [];
     for (const target of targets) {
-      const latest = target.root ? await resolveFileToolRoot(target.rootRaw ? { root: target.rootRaw } : {}, currentExecution) : await resolveFileToolPath(target.raw, currentExecution);
+      const latest = target.root ? await resolveFileToolRoot(target.rootRaw ? { root: target.rootRaw } : {}, currentExecution) : await (target.write ? resolveFileToolPath : resolveReadPath)(target.raw, currentExecution);
       if (latest !== target.abs) denied('recipient_changed');
       // Independent local-medium proof comes before guardFileToolPath (which can allow authorized UNC).
       const local = await privacyInspectLocalPath(target.abs, ctx.signal);
@@ -99705,6 +100211,11 @@ async function planPrivacyToolDisclosure(name, original, execution, restorePath)
   };
 }
 
+// 只读的工具用这个:对话里记着的附件和作品,数据恢复或搬动过之后在现在的位置上(13bo current;不在从前的位置下面就原样)。
+async function resolveReadPath(raw, ctx) {
+  const asked = await resolveFileToolPath(raw, ctx);
+  return await DataBackupHooks.current?.(asked) || asked;
+}
 async function resolveFileToolPath(raw, ctx) {
   const s = expandFileToolPathVars(raw);
   if (path.isAbsolute(s)) return path.resolve(s);
@@ -100057,7 +100568,7 @@ async function fileToolBatch(operation, args, ctx) {
     if (!inputs.length || inputs.length > 100) fail('invalid_batch', 'Provide 1..100 paths/items.');
     for (const input of inputs) {
       if (!input || !input.from || (!deleting && !input.to)) fail('invalid_batch', 'Every item requires a source and, for copy/move, a destination.');
-      let from = await resolveFileToolPath(input.from, ctx); const to = deleting ? null : await resolveFileToolPath(input.to, ctx);
+      let from = await (operation === 'file_copy' ? resolveReadPath : resolveFileToolPath)(input.from, ctx); const to = deleting ? null : await resolveFileToolPath(input.to, ctx);
       const realFrom = await check(from, operation !== 'file_copy'), spelled = await privacyLocalIo(from, false, () => fsp.realpath(from)).catch(() => from);
       // 记账用盘上的真名:写成 LONGFO~1 或换了大小写的,撤销时照抄就会建出一个叫那个名字的文件夹。
       // 点名的那一项本身是链接时一个字不换:真名是链接背后的地方,换过去删的就是那里的真东西(下面 visit 见到链接就拒)。
@@ -100415,7 +100926,7 @@ const FILE_TOOL_HANDLERS = {
   } },
   media_probe: { paths: null, guardNote: 'Read-only executable/version discovery; no installation or browser launch', handler: async args => MediaInspection.dependencies(args.refresh === true) },
   audio_inspect: { paths: 'read', guardNote: '', handler: async (args, ctx) => {
-    const p = await resolveFileToolPath(args.path, ctx);
+    const p = await resolveReadPath(args.path, ctx);
     const guard = await guardFileToolPath(p, ctx, { tool: 'audio_inspect', write: false });
     if (!guard.ok) return { ok: false, code: guard.code, error: guard.error };
     const st = await privacyLocalIo(guard.path || p, false, () => fsp.stat(guard.path || p)).catch(error => { if (String(error?.code || '').startsWith('privacy.')) throw error; return null; });
@@ -100444,7 +100955,7 @@ const FILE_TOOL_HANDLERS = {
   } },
   file_read: { paths: "read", guardNote: '', handler: async (args, ctx) => {
       const privacyTextRead = typeof PrivacyGateway !== 'undefined' && !!PrivacyGateway.active();
-      const p = await resolveFileToolPath(args.path, ctx);
+      const p = await resolveReadPath(args.path, ctx);
       { const g = await guardFileToolPath(p, ctx, { tool: 'file_read', write: false }); if (!g.ok) return { ok: false, error: g.error, code: g.code, path: p }; }
       if (args.hyperlinkAsset === true) {
         try {
@@ -101049,7 +101560,7 @@ const FILE_TOOL_HANDLERS = {
     // v1.1-W2 (T1) file_copy(from, to, overwrite=false)。逆操作：仅 to 一条。
     //   to 已存在 → op:modify（回滚=写回原 to）；不存在 → op:create（回滚=删 to）。from 不动，无需检查点。
       if (!args.from || !args.to) return { ok: false, error: 'from 与 to 都不能为空' };
-      const from = await resolveFileToolPath(args.from, ctx);
+      const from = await resolveReadPath(args.from, ctx);
       const to = await resolveFileToolPath(args.to, ctx);
       // v1.4.6-S3: copy READS `from` (exfil vector if out of bounds) and WRITES `to` — guard each accordingly.
       // 2026-10 走查(R2):围栏先于 stat(同 file_move:不让区外路径的存在性经「拒绝 / not_found」的差别泄给模型)。
@@ -101269,7 +101780,7 @@ const ARCHIVE_TOOL_HANDLERS = {
     //   单文件 100MB / 总量 500MB 上限（zipCollectEntries 内卡，超限人话拒绝）。
       const rawInputs = Array.isArray(args.paths) ? args.paths.filter(p => typeof p === 'string' && p.trim()) : [];
       const inputs = [];
-      for (const raw of rawInputs) inputs.push(await resolveFileToolPath(raw, ctx));   // F1:相对路径按工作区解析
+      for (const raw of rawInputs) inputs.push(await resolveReadPath(raw, ctx));   // F1:相对路径按工作区解析
       const dest = await resolveFileToolPath(args.dest, ctx);
       if (!inputs.length) return { ok: false, error: 'paths 不能为空', hint: '给出要打包的文件或文件夹路径数组' };
       if (!args.dest) return { ok: false, error: 'dest 不能为空' };
@@ -102092,7 +102603,7 @@ const CODE_TOOL_HANDLERS = {
   // 经 114b 同一支出站体(05 的事实源)转写。tier exec(用户文件出网),pack files_read;返回值标
   // untrusted:true(26 号文 §4:转写文本一律不可信)。扩展名白名单与 ④ 附件同一张,25 MB 与 ASR 闸同源。
   audio_transcribe: { paths: "read", guardNote: '', handler: async (args, ctx) => {
-      const p = await resolveFileToolPath(args.path, ctx);   // 相对路径按工作区解析(同 file_read),不落到进程 cwd
+      const p = await resolveReadPath(args.path, ctx);   // 相对路径按工作区解析(同 file_read),不落到进程 cwd
       { const g = await guardFileToolPath(p, ctx, { tool: 'audio_transcribe', write: false }); if (!g.ok) return { ok: false, error: g.error, code: g.code, path: p }; }
       if (!/\.(wav|mp3|m4a|webm|ogg|flac)$/i.test(p)) {
         return { ok: false, error: '不支持的音频扩展名(仅 wav/mp3/m4a/webm/ogg/flac)', path: p };
@@ -102122,7 +102633,7 @@ const CODE_TOOL_HANDLERS = {
       return { ok: true, text: result.text, ...(result.outLanguage ? { language: result.outLanguage } : {}), durationMs: result.durationMs, providerId: result.providerId, model: result.model, estimated: result.estimated, untrusted: true, ...(rlink ? { rlink } : {}) };
   } },
   data_profile: { paths: "read", guardNote: '', handler: async (args, ctx) => {
-      const p = await resolveFileToolPath(args.path, ctx);
+      const p = await resolveReadPath(args.path, ctx);
       const g = await guardFileToolPath(p, ctx, { tool: 'data_profile', write: false });
       if (!g.ok) return { ok: false, error: g.error, code: g.code, path: p };
       const sealed = typeof PrivacyGateway !== 'undefined' && !!PrivacyGateway.active();
@@ -102859,7 +103370,7 @@ function firstParaDesc(raw) {
   for (const line of body.split(/\r?\n/)) {
     const t = line.trim();
     if (!t || t.startsWith('#') || t.startsWith('---')) continue;
-    return t.replace(/^[*_>\-]+\s*/, '').slice(0, 180);
+    return sessionTextPrefix(t.replace(/^[*_>\-]+\s*/, ''), 180);   // 不切在半个受保护的值上(它会进清单、进别的线程)
   }
   return '';
 }
@@ -103321,6 +103832,8 @@ const subwsSlash = value => String(value).split(path.sep).join('/');
 const subwsJoin = (root, rel) => path.join(root, ...String(rel).split('/'));
 const subwsRandom = () => crypto.randomBytes(5).toString('hex');
 const subwsMetaFile = folder => folder + '.json';
+// 恢复或转换数据时,这份副本里有文件没读到(13bn、转换工具写)。少了的文件合并时会被当成助手删掉的,所以不合。
+const subwsGapFile = folder => folder + '.incomplete';
 
 // ── git ─────────────────────────────────────────────────────────────────────────────────────────────
 // 钩子、签名、文件监视、自动回收都关掉：这些是如意自己的调用，不受仓库配置牵连，也不替用户触发任何东西。
@@ -103794,6 +104307,7 @@ async function subwsRemove(iso) {
   try {
     await removeAgentWorktree(iso.repoRoot, folder);
     await fsp.rm(subwsMetaFile(folder), { force: true });
+    await fsp.rm(subwsGapFile(folder), { force: true });
     subwsLatest.delete(subwsKey(folder));
     iso.path = '';
     return true;
@@ -104727,6 +105241,8 @@ function subwsHelper(options) {
     while (subwsActing.has(run.id + '\n' + node.id)) { options.signal?.throwIfAborted(); await new Promise(resolve => setTimeout(resolve, 200)); }
     const old = subwsNow(node.isolation);
     if (!auto || old?.v !== 2 || !old.path || !old.head || !(await subwsExists(old.path))) return false;
+    if (await subwsExists(subwsGapFile(old.path))) { node.warning = ['上次的工作副本缺文件，没有接着用；需要的内容请自己取：' + old.path, node.warning].filter(Boolean).join(' ').slice(0, 500); return false; }
+    await subwsKnown(old);
     delete old.withheld;
     old.status = 'running';
     for (const key of ['completedAt', 'conflicts', 'blocked', 'notMerged', 'repos']) delete old[key];   // repos：接着干可能又改了它，重新看
@@ -104930,7 +105446,15 @@ async function subwsLeftOver(iso, nodeId) {
     withheld: subwsAsks([...mine.held, ...extra.refused, ...large]) };
 }
 // 明说要 worktree 的，里面还有没处理的改动：重跑会重新开一份、这一份就没了，先请用户决定。
-const subwsWaiting = iso => iso?.v === 2 && iso.auto !== true && !!iso.path && !['clean', 'merged', 'discarded', 'expired'].includes(iso.status) && fs.existsSync(iso.path);
+// 3.2:数据恢复或搬动过之后,记录里还写着文件夹从前的位置;它跟着数据走了,用现在的这一份。
+function subwsHere(iso) {
+  const now = iso?.v === 2 && iso.path && DataBackupHooks.present?.(iso.path, 'agent-worktrees') || '';
+  if (now && subwsKey(now) !== subwsKey(iso.path) && fs.existsSync(now)) iso.path = now;
+  return iso;
+}
+// 数据换过位置的,项目的 git 还记着文件夹从前的地方:动它之前改过来。已经对的不变;老 git 不认这个写法,就照旧。
+const subwsKnown = async iso => { if (DataBackupHooks.former?.().roots.length) await subwsGit(iso.repoRoot, ['worktree', 'repair', iso.path]).catch(() => {}); };
+const subwsWaiting = iso => subwsHere(iso)?.v === 2 && iso.auto !== true && !!iso.path && !['clean', 'merged', 'discarded', 'expired'].includes(iso.status) && fs.existsSync(iso.path);
 // 工作台中途退出时停在半路的，状态说明不了什么，看过文件夹才知道；看不成就当有。
 async function subwsHoldsWork(iso) {
   if (!subwsWaiting(iso)) return false;
@@ -104987,7 +105511,7 @@ const SUBWS_WHY = { protected: 'protected place', link: 'link', nested_repo: 're
 // 运行中断时记录停在半路：文件夹还在，改动没合。
 const subwsState = node => SUBWS_SETTLED.has(node.status) && ['running', 'merging', 'resolving'].includes(node.isolation.status) ? 'stopped' : node.isolation.status;
 function subwsDescribe(node) {
-  const iso = node?.isolation;
+  const iso = subwsHere(node?.isolation);
   if (iso?.v !== 2) return null;
   const state = subwsState(node), list = subwsShort;
   const kept = iso.path ? ` They are in ${iso.path}.` : '';
@@ -105026,6 +105550,7 @@ function subwsDescribe(node) {
 // include：用户在卡片上看着名单又点了一次头的那几个文件(会冲掉他没提交的内容，或者会换掉数据库)。没点名的照样不合。
 // 记录里的这份可能已经被别处用旧的盖过：起点不一样，就用进程里记着的。
 function subwsNow(iso) {
+  subwsHere(iso);
   const latest = iso?.path ? subwsLatest.get(subwsKey(iso.path)) : null;
   return latest?.path && latest.base !== iso.base ? latest : iso;
 }
@@ -105047,7 +105572,9 @@ async function subwsAct({ sessionId, runId, nodeId, action, session, config, sig
   if (!SUBWS_SETTLED.has(node.status) || iso.path && subwsInUse.has(subwsKey(iso.path))) return { ok: false, code: 'running', error: 'The helper is still running.' };
   if (iso.v !== 2) return { ok: false, code: 'old_record', error: 'This run was made by an earlier version; the user can apply it on its card.' };
   if (!iso.path || !(await subwsExists(iso.path))) return { ok: false, code: 'gone', error: 'The folder of this helper no longer exists.', status: iso.status };
+  await subwsKnown(iso);
   if (action === 'open') return DesktopShell.revealInExplorer(path.join(iso.path, path.sep), 'open') ? { ok: true, path: iso.path } : { ok: false, code: 'open_failed' };
+  if (action !== 'discard' && await subwsExists(subwsGapFile(iso.path))) return { ok: false, code: 'incomplete', error: 'Some files of this helper\'s copy could not be read when the data was backed up or converted. Merging could delete them in the project, so nothing was merged. The user can open the folder and take over what is needed.' };
   if (!byUser && !iso.auto) return { ok: false, code: 'user_decides', error: 'This helper was started with isolation "worktree": the user decides on its card.' };
   const key = subwsKey(iso.path);
   subwsInUse.add(key);
@@ -105087,7 +105614,7 @@ async function subwsAct({ sessionId, runId, nodeId, action, session, config, sig
 }
 
 Object.assign(SubWorkspaceHooks, {
-  helper: subwsHelper, describe: subwsDescribe, waiting: subwsWaiting, holdsWork: subwsHoldsWork, action: subwsAction, sweep: () => subwsSweep(true),
+  helper: subwsHelper, here: subwsHere, describe: subwsDescribe, waiting: subwsWaiting, holdsWork: subwsHoldsWork, action: subwsAction, sweep: () => subwsSweep(true),
   // 自动开的文件夹，重试接着用里面的内容；其余照旧清掉重来。
   keeps: iso => iso?.v === 2 && iso.auto === true && !!iso.path,
 });
@@ -107165,6 +107692,19 @@ async function previewTarget(rawPath, relativeToSession, session, config) {
   const asked = path.isAbsolute(rawPath) ? path.resolve(rawPath) : path.resolve(base, rawPath);
   return await DataBackupHooks.current?.(asked) || asked;
 }
+// runSessionTurn 在 onStart 前拒绝策略未确认、管家专用会话（116-3 A2）和其他入口持有的回合（117s-G）：响应头还没发，回一条正经的 4xx。
+async function openTurn(res, open) {
+  try { return await open(); } catch (error) {
+    if (!res.headersSent && error?.code === 'privacy.policy_unavailable') return send(res, apiFailure(error.code, {}, error.code, 409));
+    if (error?.code === 'STEWARD_SESSION_FORBIDDEN') return send(res, apiFailure('steward.forbidden', {}, String(error.message || 'forbidden'), 403));
+    if (error?.code === 'SESSION_TURN_BUSY_ELSEWHERE') {
+      return send(res, apiFailure('session.turn_busy_elsewhere', { turnSource: String(error.turnSource || '') },
+        String(error.message || 'the session is running a turn started elsewhere'), 409));
+    }
+    throw error;
+  }
+}
+
 async function handleApi(req, res, pathname) {
   // --- auth gate ---
   // The MCP child authenticates /api/permission/request with its own body token (checked there).
@@ -108339,7 +108879,7 @@ async function handleApi(req, res, pathname) {
       return send(res, apiFailure('file.internal_data', {}, '该路径属于应用内部数据(配置/会话/记忆等),已禁止预览', 403));
     }
     const realRoots = await Promise.all(roots.map(r => fsp.realpath(r).catch(() => r)));
-    if (!made && !pathWithinAnyRoot(real, realRoots) && !await RuyiHyperLink.studioMedia(real, config, session)) {
+    if (!made && !pathWithinAnyRoot(real, realRoots) && !await RuyiHyperLink.studioMedia(real, config)) {
       // 防任意文件读取:第二道闸(GET-token 之外)。不在任何允许根下 → 403。
       return send(res, apiFailure('file.not_in_workspace', {}, 'path not in an allowed workspace', 403));
     }
@@ -108394,7 +108934,7 @@ async function handleApi(req, res, pathname) {
       if (!cwd || !path.isAbsolute(cwd) || /^[a-z]:/i.test(rawPath)) return send(res, json({ ok: false, error: '无法确定此链接所属的工作目录' }, 400));
       targetPath = path.resolve(cwd, rawPath);
     }
-    const guard = await guardWorkspacePath(targetPath, session, config, { results: true });
+    const guard = await guardWorkspacePath(await DataBackupHooks.current?.(targetPath) || targetPath, session, config, { results: true });
     if (!guard.ok) return send(res, json({ ok: false, error: guard.error }, guard.code === 'bad-path' ? 400 : 403));
     // 文件必须存在(realpath 已解析符号链接;此处确认目标本身在盘上)。
     let stat = null;
@@ -108570,27 +109110,11 @@ async function handleApi(req, res, pathname) {
     const slice = buffer.subarray(start, end + 1);
     return send(res, { status: 206, headers: { ...baseHeaders, 'content-range': `bytes ${start}-${end}/${buffer.length}`, 'content-length': String(slice.length) }, body: slice });
   }
-  if (req.method === 'POST' && pathname === '/api/chat/stream') {
-    // runSessionTurn 在 onStart 前拒绝策略未确认、管家专用会话（116-3 A2）和其他入口持有的回合（117s-G）。
-    try {
-      return await streamChat(req, res);
-    } catch (error) {
-      if (!res.headersSent && error?.code === 'privacy.policy_unavailable') {
-        return send(res, apiFailure(error.code, {}, error.code, 409));
-      }
-      if (error && error.code === 'STEWARD_SESSION_FORBIDDEN') {
-        return send(res, apiFailure('steward.forbidden', {}, String(error.message || 'forbidden'), 403));
-      }
-      if (error && error.code === 'SESSION_TURN_BUSY_ELSEWHERE') {
-        return send(res, apiFailure('session.turn_busy_elsewhere', { turnSource: String(error.turnSource || '') },
-          String(error.message || 'the session is running a turn started elsewhere'), 409));
-      }
-      throw error;
-    }
-  }
+  if (req.method === 'POST' && pathname === '/api/chat/stream') return openTurn(res, () => streamChat(req, res));
+  if (req.method === 'POST' && pathname === '/api/chat/say') return openTurn(res, () => ThreadHooks.say(req, res));   // 3.2:人对线程说话的唯一入口(13br)
+  if (req.method === 'POST' && pathname === '/api/steward/relay') return openTurn(res, () => ThreadHooks.say(req, res, { whenIdle: 'run' }));   // 3.1 的右栏发话口:更新后没刷新的旧网页还往这里发,只留 3.2 这一版
   if (req.method === 'POST' && pathname.startsWith('/api/tools/')) {
-    const body = await readJsonBody(req);
-    const name = pathname.split('/').pop();
+    const body = await readJsonBody(req), name = pathname.split('/').pop();
     // v0.8-S4a: a direct tool call may carry `sessionId` (and optionally `turnSeq`) so file mutations
     // checkpoint under that session. With sessionId only, turnSeq is read from the session file; an explicit
     // turnSeq pins the entry to a specific turn (used by e2e to exercise cross-turn rollback). Absent →
@@ -109114,7 +109638,7 @@ async function startServerInner(opts, bindHost = resolveBindHost(opts), maintena
   // 继续占着数据目录,下一次启动被拒。它的子进程在我们退出后读到 stdin 断开会自己收尾。
   const SHUTDOWN_CONFIRM_MS = 10000;
   const exitAfterCleanup = async code => {
-    cleanupMcp(); server.close();
+    ServerOwnership.announceClosing(); cleanupMcp(); server.close();
     const limit = new Promise(resolve => setTimeout(resolve, SHUTDOWN_CONFIRM_MS, false));
     const observed = shutdownSemanticRuntime().then(result => !result || (result.cleanupStatus === 'observed' && result.workerExited === true), () => false);
     process.exit(await Promise.race([observed, limit]) ? code : 1);
@@ -109650,6 +110174,169 @@ function parseArgs(argv) {
   return out;
 }
 
+// The HyperLink window of a person (155, 3.2). It belongs to one thread and shows the works that exist, which is more than
+// what this thread may do:
+//   - a thread that was told "use only these MCP servers" may not CALL another component. What that component has already
+//     made here is shown all the same. Nothing is asked of it, offered or chosen.
+//   - a thread that changed its folder still shows the works it made in the folders it worked in before. Only its own.
+// Session, folder and components come from the saved thread, never from the request. A model asks through its tools (04k
+// `call`), and nothing in this file is on that path.
+const HyperLinkPage = (() => {
+  // Actions that only read what was made. Everything else goes on answering as the thread itself: without the component.
+  const looking = new Set(['list','library','inspect','compare','observe','timeline','tracks','selected','graph','impact','media','file','export','modules']);
+  // In an earlier folder: what shows one work. A timeline, a choice or a plan there belongs to the threads that work there.
+  const lookingBack = new Set(['list','library','inspect','compare','observe','graph','media','file']);
+  const homePattern = /^[a-f0-9]{16}$/, runPattern = /^[a-f0-9]{32}$/, maxHomes = 8, patienceMs = 1500;
+  const own = message => message?.role === 'assistant' && !message.meta?.imported;
+  const worksOf = message => (own(message) && Array.isArray(message.turnSummary?.works) ? message.turnSummary.works : []).filter(work => runPattern.test(work?.run));
+  const patient = work => { let timer; return Promise.race([work.catch(() => null), new Promise(done => { timer = setTimeout(() => done(null), patienceMs); })]).finally(() => clearTimeout(timer)); };
+  const refRun = ref => /^rlink:([a-f0-9]{32}):/.exec(typeof ref === 'string' ? ref : '')?.[1] || '';
+
+  // The runs this thread named itself. A job can have two records: `family` (04k) adds the job to the names.
+  function ownRuns(session) {
+    return new Set((session.messages || []).flatMap(worksOf).map(work => work.run));
+  }
+  // Where the thread worked before, newest first. The head remembers it since 3.2 (02 rememberFormerFolder). Before that only the
+  // summary of a turn may know. An imported message says nothing about this computer.
+  function formerFolders(session) {
+    const seen = new Set([process.platform === 'win32' ? session.cwd.toLowerCase() : session.cwd]), out = [];
+    const told = [...(session.messages || [])].reverse().filter(own).map(message => message.turnSummary?.cwd);
+    for (const dir of [...(Array.isArray(session.formerCwds) ? session.formerCwds : []), ...told]) {
+      if (typeof dir !== 'string' || dir.length > 1024 || !path.isAbsolute(dir)) continue;
+      const key = process.platform === 'win32' ? path.resolve(dir).toLowerCase() : path.resolve(dir);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (out.push(path.resolve(dir)) === maxHomes) break;
+    }
+    return out;
+  }
+  // An earlier folder that can be looked into: allowed as a path, still there, with a ledger. Nothing is created or renamed.
+  async function home(dir, session, config, currentReal) {
+    if (await remoteUncDenialResolved([dir], session, config)) return null;
+    const real = await patient(fsp.realpath(dir));
+    if (!real || real === currentReal) return null;
+    const {id, dir: ledger} = RuyiHyperLink.ledger(real), st = await patient(fsp.lstat(ledger));
+    return st?.isDirectory() && !st.isSymbolicLink() ? {id, dir, real, ledger} : null;
+  }
+  async function homesOf(session, config, currentReal) {
+    const found = [], seen = new Set();
+    if (!ownRuns(session).size) return found;
+    for (const dir of formerFolders(session)) {
+      const at = await home(dir, session, config, currentReal);
+      if (at && !seen.has(at.id) && seen.add(at.id)) found.push(at);
+    }
+    return found;
+  }
+  const holds = async (at, run) => !!await patient(fsp.lstat(path.join(at.ledger, run + '.json')));
+  async function held(at, runs) {
+    const names = new Set(await patient(fsp.readdir(at.ledger)) || []);
+    return [...runs].filter(run => names.has(run + '.json'));
+  }
+  // The earlier folder this request is about: the one it names, or the one that has the record it names. A record in the current
+  // folder always wins, in whatever state it is: a damaged one must not be answered with an older copy.
+  async function chosen(body, session, config, currentReal) {
+    const named = [...new Set([body.run, refRun(body.ref), body.other, refRun(body.otherRef)].filter(run => runPattern.test(run)))], runs = ownRuns(session);
+    if (body.home === undefined) {
+      if (!named.length || !named.every(run => runs.has(run))) return {};
+      const here = {ledger: RuyiHyperLink.ledger(currentReal).dir};
+      for (const run of named) if (await holds(here, run)) return {};
+    } else if (!homePattern.test(body.home)) return {gone: true};
+    for (const at of await homesOf(session, config, currentReal)) {
+      if (body.home !== undefined ? at.id !== body.home : !(await held(at, named)).length) continue;
+      const mine = await held(at, runs);
+      if (!named.every(run => mine.includes(run))) return {gone: true};
+      return {home: {...at, only: await RuyiHyperLink.family(at.ledger, mine)}};
+    }
+    return {gone: body.home !== undefined};
+  }
+  // Everything one request rests on, read anew before and after the work.
+  async function standing(id, body, viewer, media) {
+    const session = await loadSession(id,0,0,SESSION_LOAD_OMIT_PROVIDER);
+    if (!session?.cwd || session.id !== id || !path.isAbsolute(session.cwd)) return null;
+    const config = await readConfig(), real = await fsp.realpath(session.cwd);
+    const {home: at, gone} = media || viewer && lookingBack.has(body.action) ? await chosen(body, session, config, real) : {gone: body.home !== undefined};
+    const cwd = at ? at.dir : session.cwd;
+    const ctx = {workingDir: cwd, session: at ? {...session, cwd} : session, config, ...(viewer || media ? {viewer: true} : {}), ...(at ? {only: at.only} : {})};
+    const editAllowed = !at && nativeToolGate(resolvePermissionMode({session,config}),'edit','hyperlink_select',body) === 'allow';
+    return {ctx, config, session, editAllowed, at, gone, real, stamp: RuyiHyperLink.scopeStamp(config,ctx) + (at ? at.id + at.real : '')};
+  }
+  // What the answer may offer. A record of a component this thread may not call, or one in an earlier folder, is for looking.
+  function answer(result, before, body) {
+    const limited = RuyiHyperLink.limited(before.config, before.ctx), {shelf, ids} = limited;
+    const about = [result.receipt?.profile, result.profile, body.profile, ...(body.action === 'library' && body.profile === undefined ? [shelf] : []),
+      ...(Array.isArray(result.items) ? result.items.map(row => row?.profile) : [])];
+    const look = !!before.at || about.some(id => ids.has(id));
+    const {recheck, nextActions, ...rest} = result;
+    return {...(look ? rest : result), editAllowed: before.editAllowed && !look, ...(look ? {looking: true} : {}),
+      ...(before.at ? {home: {id: before.at.id, name: path.win32.basename(before.at.dir), path: before.at.dir}} : {})};
+  }
+  // The earlier folders that have works of this thread, for the window to offer.
+  async function homes({session, config, real}) {
+    const runs = ownRuns(session), out = [];
+    for (const at of await homesOf(session, config, real)) {
+      const works = (await held(at, runs)).length;
+      if (works) out.push({id: at.id, name: path.win32.basename(at.dir), path: at.dir, works});
+    }
+    return out;
+  }
+  // A choice for a record that is on the screen but belongs to a component this thread may not use: say that, not "not found".
+  async function onlyShown(id, body, code) {
+    if (code !== 'rlink.not_found') return false;
+    const seen = await standing(id, {run: body.run || refRun(body.ref), action: 'inspect'}, true, false);
+    if (!seen?.stamp || !runPattern.test(body.run || refRun(body.ref))) return false;
+    return (await RuyiHyperLink.inspect({action:'inspect', run: body.run || refRun(body.ref)}, seen.ctx, seen.config)).ok === true;
+  }
+  return Object.freeze({looking, standing, answer, homes, onlyShown});
+})();
+
+// 13b owns the three routes and finds this through the facade, so that the module stays outside the dependency cycle.
+RuyiHyperLink.page = async function handleHyperLinkProject(req,res,media) {
+  const body=await readJsonBody(req);
+  const id=typeof body.sessionId==='string' && safeSessionId(body.sessionId);
+  if (!id) return send(res,apiSessionIdInvalid());
+  const select=!media && body.action==='select';
+  if (!media && !['studio','capabilities','list','library','inspect','compare','observe','timeline','tracks','selected',
+      'graph','impact','rebuild','plans','plan','select','media','align','suggest','brief','export','rebind','modules','file','release'].includes(body.action))
+    return send(res,apiFailure('rlink.action',{},'Unsupported project operation.'));
+  if (Buffer.byteLength(JSON.stringify(body))>65536) return send(res,apiFailure('rlink.limit',{},'Request too large.',413));
+  const viewer=!media && HyperLinkPage.looking.has(body.action), state=()=>HyperLinkPage.standing(id,body,viewer,!!media);
+  try {
+    const before=await state();
+    if (!before) return send(res,apiSessionNotFound());
+    const {ctx,config,editAllowed,stamp}=before;
+    if (!stamp) return send(res,apiFailure(config.workDataEncryptionV1?'rlink.protected':'rlink.disabled',{},'Project history unavailable.',403));
+    if (before.gone) return send(res,apiFailure('rlink.home',{},'This folder has no works of this thread that can be shown.',404));
+    if (select && !editAllowed) return send(res,apiFailure('rlink.denied',{},'Use the authorized selection tool in this session.',403));
+    ctx.recheckProject=async()=>{
+      const now=await state();
+      return !res.destroyed && now?.stamp===stamp && before.real===now.real && before.at?.id===now.at?.id && (!select||now.editAllowed);
+    };
+    const result=media?await RuyiHyperLink.artifactBytes(body,ctx,config,media==='master'):
+      await RuyiHyperLink.inspect(body,ctx,config,select);
+    if (!await ctx.recheckProject()) return send(res,apiFailure('rlink.changed',{},'Project access changed.',403));
+    if (media) {
+      if (!result) return send(res,apiFailure('rlink.stale',{},'The file could not be verified.',409));
+      const master=media==='master',{bytes}=result;
+      return send(res,{status:200,headers:{'content-type':master?'application/octet-stream':result.type,'content-length':bytes.length,
+        ...(master?{'content-disposition':'attachment; filename="'+result.name+'"'}:{}),
+        'cache-control':'no-store','x-content-type-options':'nosniff','cross-origin-resource-policy':'same-origin'},body:bytes});
+    }
+    if (!result.ok) {
+      if (select && await HyperLinkPage.onlyShown(id,body,result.code)) return send(res,apiFailure('rlink.limited',{},'This thread may only look at the works of this component.',403));
+      const {revision,latestRevision,precision,toleranceMs,minimumErrorMs,conflicts}=result;
+      const suggest=!select && body.action==='suggest';
+      const params=suggest && Array.isArray(conflicts) ?
+        {revision,latestRevision,precision,toleranceMs,minimumErrorMs,conflicts}:
+        suggest && result.code==='rlink.timing' && Number.isInteger(result.beatIndex) ?
+          {beatIndex:result.beatIndex,reason:result.reason}:{};
+      return send(res,apiFailure(result.code||'rlink.unavailable',params,result.error,
+        result.code==='rlink.conflict'?409:400));
+    }
+    const shown=viewer?HyperLinkPage.answer(result,before,body):{...result,editAllowed};
+    return send(res,json(body.action==='modules'?{...shown,homes:await HyperLinkPage.homes(before)}:shown,200,{'cache-control':'no-store'}));
+  } catch { return send(res,apiFailure('rlink.unavailable',{},'Project or preview unavailable.',409)); }
+};
+
 // 第49波49f (A1): handleApi 域分组拆分第一批 —— MCP / checkpoint·storage / steer 三组域路由
 // 从 13-http-router.js 的 handleApi 原样抽出(共享作用域拼接,零 import 接线,行为不变)。
 // 每个函数:命中自己域的路由则处理并 return true,否则 return false(调用处 fallthrough)。
@@ -109696,62 +110383,11 @@ async function handleMigrationApiRoutes(req, res, pathname) {
 }
 
 // ── MCP 域:/api/mcp/import-folder、/api/mcp/import-config/scan|apply ─────────────────────────
-// Project review is local and never starts an engine. Engine operations still
-// use the authorized tool dispatcher. Session, workspace and registry come
-// from the host rather than request data.
-async function handleHyperLinkProject(req,res,media) {
-  const body=await readJsonBody(req);
-  const id=typeof body.sessionId==='string' && safeSessionId(body.sessionId);
-  if (!id) return send(res,apiSessionIdInvalid());
-  const select=!media && body.action==='select';
-  if (!media && !['studio','capabilities','list','library','inspect','compare','observe','timeline','tracks','selected',
-      'graph','impact','rebuild','plans','plan','select','media','align','suggest','brief','export','rebind','modules','file','release'].includes(body.action))
-    return send(res,apiFailure('rlink.action',{},'Unsupported project operation.'));
-  if (Buffer.byteLength(JSON.stringify(body))>65536) return send(res,apiFailure('rlink.limit',{},'Request too large.',413));
-  const state=async()=>{
-    const session=await loadSession(id,0,0,SESSION_LOAD_OMIT_PROVIDER);
-    if (!session?.cwd || session.id!==id || !path.isAbsolute(session.cwd)) return null;
-    const config=await readConfig(), ctx={workingDir:session.cwd,session,config};
-    const editAllowed=nativeToolGate(resolvePermissionMode({session,config}),'edit','hyperlink_select',body)==='allow';
-    return {ctx,config,editAllowed,stamp:RuyiHyperLink.scopeStamp(config,ctx),real:await fsp.realpath(session.cwd)};
-  };
-  try {
-    const before=await state();
-    if (!before) return send(res,apiSessionNotFound());
-    const {ctx,config,editAllowed,stamp}=before;
-    if (!stamp) return send(res,apiFailure(config.workDataEncryptionV1?'rlink.protected':'rlink.disabled',{},'Project history unavailable.',403));
-    if (select && !editAllowed) return send(res,apiFailure('rlink.denied',{},'Use the authorized selection tool in this session.',403));
-    ctx.recheckProject=async()=>{
-      const now=await state();
-      return !res.destroyed && now?.stamp===stamp && before.real===now.real && (!select||now.editAllowed);
-    };
-    const result=media?await RuyiHyperLink.artifactBytes(body,ctx,config,media==='master'):
-      await RuyiHyperLink.inspect(body,ctx,config,select);
-    if (!await ctx.recheckProject()) return send(res,apiFailure('rlink.changed',{},'Project access changed.',403));
-    if (media) {
-      if (!result) return send(res,apiFailure('rlink.stale',{},'The file could not be verified.',409));
-      const master=media==='master',{bytes}=result;
-      return send(res,{status:200,headers:{'content-type':master?'application/octet-stream':result.type,'content-length':bytes.length,
-        ...(master?{'content-disposition':'attachment; filename="'+result.name+'"'}:{}),
-        'cache-control':'no-store','x-content-type-options':'nosniff','cross-origin-resource-policy':'same-origin'},body:bytes});
-    }
-    if (!result.ok) {
-      const {revision,latestRevision,precision,toleranceMs,minimumErrorMs,conflicts}=result;
-      const suggest=!select && body.action==='suggest';
-      const params=suggest && Array.isArray(conflicts) ?
-        {revision,latestRevision,precision,toleranceMs,minimumErrorMs,conflicts}:
-        suggest && result.code==='rlink.timing' && Number.isInteger(result.beatIndex) ?
-          {beatIndex:result.beatIndex,reason:result.reason}:{};
-      return send(res,apiFailure(result.code||'rlink.unavailable',params,result.error,
-        result.code==='rlink.conflict'?409:400));
-    }
-    return send(res,json({...result,editAllowed},200,{'cache-control':'no-store'}));
-  } catch { return send(res,apiFailure('rlink.unavailable',{},'Project or preview unavailable.',409)); }
-}
+// The HyperLink window (13bq): review is local and never starts an engine. Session, workspace and registry come from the host.
 async function handleMcpApiRoutes(req, res, pathname) {
-  if (req.method === 'POST' && pathname === '/api/hyperlink/project') return handleHyperLinkProject(req,res,false);
-  if (req.method === 'POST' && pathname === '/api/hyperlink/preview') return handleHyperLinkProject(req,res,'preview');
-  if (req.method === 'POST' && pathname === '/api/hyperlink/master') return handleHyperLinkProject(req,res,'master');
+  if (req.method === 'POST' && pathname === '/api/hyperlink/project') return RuyiHyperLink.page(req,res,false);
+  if (req.method === 'POST' && pathname === '/api/hyperlink/preview') return RuyiHyperLink.page(req,res,'preview');
+  if (req.method === 'POST' && pathname === '/api/hyperlink/master') return RuyiHyperLink.page(req,res,'master');
   if (await handleMigrationApiRoutes(req, res, pathname)) return true;
   // v1.0.2-S5: 从文件夹导入外部 MCP。POST /api/mcp/import-folder {path}(用户经 /api/pick-folder 选好的绝对
   // 路径)。读该文件夹下 ruyi-mcp.json 清单(≤32KB), 经 sanitizeExternalMcpServer 清洗, 尊重 externalMcpServers
@@ -110358,8 +110994,8 @@ async function handleAudioLexiconObserve(req, res) {
   const ask = VoiceLearn.judgeMessages(plan, before);
   let verdicts = null, judge = 'none';
   if (ask) {
-    const llmRes = resolveAsrFixProvider(await readConfig());
-    if (llmRes.failure) judge = 'off';
+    const config = await readConfig(), llmRes = resolveAsrFixProvider(config);
+    if (llmRes.failure || spokenStays(config)) judge = 'off';   // 发送前保护开着:只靠读音规则与次数
     else {
       const r = await providerFixCompletion(llmRes.provider, llmRes.model, ask.messages);
       judge = r.ok ? 'ok' : 'failed';
@@ -110418,13 +111054,17 @@ async function runAudioWarmup(provider, asrModel) {
   logEvent({ kind: 'asr_warmup', provider: provider.id, model: asrModel, warm: false, ok: !r.failure, ...(r.failure ? { code: r.failure.code } : {}), durationMs: Date.now() - t0 });
   return r.failure ? { failure: r.failure } : { ok: true, warm: false };
 }
+// 刚说出口的话在发送前保护开着时不交给模型(出站那一下 05 providerFixCompletion 还会现问一次)。
+const spokenStays = config => typeof PrivacyGateway !== 'undefined' && PrivacyGateway.protectedNow(config);
+const recordingMayGoTo = (provider, config) => typeof PrivacyGateway === 'undefined' || PrivacyGateway.mediaMayStay(provider.id, config);
 async function handleAudioWarmup(req, res) {
   try { await readAudioBody(req, 4096); } catch { /* 请求体没用(前端发 {}),读不读得完都不影响 */ }
   const t0 = Date.now();
-  const resolved = resolveAsrProvider(await readConfig());
+  const config = await readConfig(), resolved = resolveAsrProvider(config);
   if (resolved.failure) { const f = resolved.failure; return send(res, apiFailure(f.code, f.params, f.message, f.status)); }
   const { provider, asrModel } = resolved;
   if (!String(provider.id || '').startsWith('toolbox-')) return send(res, json({ ok: true, ready: true, skipped: 'remote', durationMs: 0 }));
+  if (!recordingMayGoTo(provider, config)) return send(res, json({ ok: true, ready: true, skipped: 'protected', durationMs: 0 }));
   const key = provider.id + '|' + asrModel;
   let job = audioWarmups.get(key);
   if (!job) { job = runAudioWarmup(provider, asrModel).finally(() => { audioWarmups.delete(key); }); audioWarmups.set(key, job); }
@@ -110475,8 +111115,9 @@ async function handleAudioCorrect(req, res) {
   if (mode === 'off') return send(res, apiFailure('asr.fix_disabled', { mode }, '句尾改错已关闭', 409));
   const audioRes = (mode !== 'llm' && audioB64) ? resolveAsrProvider(config) : null;
   const llmRes = mode !== 'audio' ? resolveAsrFixProvider(config) : null;
-  const canAudio = Boolean(audioRes && !audioRes.failure);
-  const canLlm = Boolean(llmRes && !llmRes.failure);
+  // 发送前保护开着:重听只交给声明了不外传的本机组件;大模型改字不走 —— 这句话用户还没按发送,而且送出去的会是代号,改回来的字里也是代号。
+  const canAudio = Boolean(audioRes && !audioRes.failure && recordingMayGoTo(audioRes.provider, config));
+  const canLlm = Boolean(llmRes && !llmRes.failure && !spokenStays(config));
   if (!canAudio && !canLlm) {
     return send(res, apiFailure('asr.fix_not_configured', { mode }, '句尾改错没有可用的端点(整段识别与大模型都没配)', 409));
   }
@@ -110536,12 +111177,12 @@ function audioStreamReap() {
 }
 async function audioStreamUpstream(s, method, suffix, body, contentType) {
   // Re-read at every outbound chunk: the session may predate enabling protection.
-  if (method !== 'DELETE' && typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed(await readConfig());
+  if (method !== 'DELETE' && typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaProvider(s.providerId, await readConfig());
   const headers = body ? { 'content-type': contentType || 'application/json' } : {};
-  // readConfig's await can resume after a newer policy was committed. DELETE is
-  // cleanup only; preserve it while rejecting original PCM under the current policy.
-  if (method !== 'DELETE' && typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed();
-  const res = await fetch(s.upstream + '/stream/sessions' + suffix, { method, headers, body, signal: AbortSignal.timeout(AUDIO_STREAM_UPSTREAM_TIMEOUT_MS) });
+  // readConfig's await can resume after a newer policy was committed; sendRecording asks the gate again under the current
+  // one. DELETE is cleanup only and carries nothing, so it stays possible under every policy.
+  const init = { method, headers, body, signal: AbortSignal.timeout(AUDIO_STREAM_UPSTREAM_TIMEOUT_MS) }, address = s.upstream + '/stream/sessions' + suffix;
+  const res = await (method === 'DELETE' ? fetch(address, init) : sendRecording(address, s.providerId, init));
   const text = await res.text();
   return { status: res.status, body: safeJsonParse(text, null), text };
 }
@@ -110551,8 +111192,10 @@ function audioStreamFailure(up) {
 }
 async function handleAudioStreamOpen(req, res) {
   const config = await readConfig();
-  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed(config);
   let resolved = resolveAsrStreamProvider(config);
+  // A component that waits for an update gets nothing anyway and says so: the page then uses whole recordings, which the gate
+  // decides for themselves.
+  if (typeof PrivacyGateway !== 'undefined' && resolved.failure?.code !== 'asr.component_waiting') PrivacyGateway.assertMediaProvider(resolved.provider?.id, config);
   if (resolved.failure) { const f = resolved.failure; return send(res, apiFailure(f.code, f.params, f.message, f.status)); }
   // 指着 toolbox 组件而它这会儿没在跑 → 就地再起(与 transcribeAudioViaProvider 同一条路);端口若变了配置已改写,重取一次。
   if (String(resolved.provider.id || '').startsWith('toolbox-') && typeof ToolboxHooks.ensureForProvider === 'function') {
@@ -110575,6 +111218,7 @@ async function handleAudioStreamOpen(req, res) {
   let up;
   try { up = await audioStreamUpstream(s, 'POST', '', JSON.stringify({ hotwords }), 'application/json'); }
   catch (err) {
+    if (String(err && err.code || '').startsWith('privacy.')) throw err;   // 闸拦下的不是「连不上」
     logEvent({ kind: 'asr_stream', action: 'open-failed', provider: s.providerId, error: String(err && err.message || err).slice(0, 200) });
     return send(res, apiFailure('asr.stream_unreachable', { providerId: s.providerId }, '连不上实时识别服务', 502));
   }
@@ -110600,7 +111244,7 @@ async function handleAudioStreamSession(req, res, pathname) {
     logEvent({ kind: 'asr_stream', action: 'delete', provider: s.providerId });
     return send(res, json({ ok: true }));
   }
-  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed(await readConfig());
+  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaProvider(s.providerId, await readConfig());
   if (action === 'audio') {
     const contentType = String(req.headers['content-type'] || '').split(';')[0].trim().toLowerCase();
     if (contentType !== 'audio/l16' && contentType !== 'application/octet-stream') {
@@ -110614,6 +111258,7 @@ async function handleAudioStreamSession(req, res, pathname) {
     let up;
     try { up = await audioStreamUpstream(s, 'POST', '/' + s.upstreamId + '/audio', pcm, 'audio/L16; rate=16000'); }
     catch (err) {
+      if (String(err && err.code || '').startsWith('privacy.')) throw err;   // 闸拦下的不是「连不上」
       audioStreamSessions.delete(id);
       logEvent({ kind: 'asr_stream', action: 'audio-failed', provider: s.providerId, error: String(err && err.message || err).slice(0, 200) });
       return send(res, apiFailure('asr.stream_unreachable', { providerId: s.providerId }, '连不上实时识别服务', 502));
@@ -110628,6 +111273,7 @@ async function handleAudioStreamSession(req, res, pathname) {
     let up;
     try { up = await audioStreamUpstream(s, 'POST', '/' + s.upstreamId + '/finish', '', 'application/octet-stream'); }
     catch (err) {
+      if (String(err && err.code || '').startsWith('privacy.')) throw err;   // 闸拦下的不是「连不上」
       logEvent({ kind: 'asr_stream', action: 'finish-failed', provider: s.providerId, error: String(err && err.message || err).slice(0, 200) });
       return send(res, apiFailure('asr.stream_unreachable', { providerId: s.providerId }, '连不上实时识别服务', 502));
     }
@@ -110731,8 +111377,8 @@ async function maybeCompressImageAttachment(file) {
 }
 async function handleAudioTranscribe(req, res) {
   const config = await readConfig();
-  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed(config);
   const resolved = resolveAsrProvider(config);
+  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaProvider(resolved.provider?.id, config);
   if (resolved.failure) {
     const f = resolved.failure;
     return send(res, apiFailure(f.code, f.params, f.message, f.status));
@@ -111157,11 +111803,10 @@ async function handleSessionApiRoutes(req, res, pathname) {
       return send(res, apiFailure('session.import_cwd_not_allowed', {}, 'imported session cwd must be a configured workspace (or a subfolder of one)', 400));
     }
     // 121-K3(§4.1「来源三值」):这条路由就是【用户自己按下「新会话」】那一下,来源恒为 'user'。
-    // 显式钉死而不是把 body 整份透传:createSession 现在认 origin 参数,透传等于让任意调用方
-    // 把自己的普通会话刷成「管家开的」—— 那正是 02 把 origin 挡在 PATCH 白名单外要防的同一件事,
-    // 只挡 PATCH 不挡建会话是把门修在窗户旁边。管家族那两条路径自己传 'steward'(13k)。
-    const session = await createSession({ ...(body && typeof body === 'object' ? body : {}), origin: 'user' });
-    MemorySemanticHooks.opened?.(session);
+    // 只把请求体里这四格交给唯一的入口(02 openThread):整份透传等于让任意调用方把自己的普通会话刷成「管家开的」——
+    // 那正是 02 把 origin 挡在 PATCH 白名单外要防的同一件事。
+    const { title, cwd, messages, engineRoute } = body && typeof body === 'object' ? body : {};
+    const session = await openThread({ by: 'user', title, cwd, messages, engineRoute });
     return send(res, json({ ok: true, session }));
   }
   if (req.method === 'POST' && pathname === '/api/session/workspace-group') {
@@ -112363,6 +113008,14 @@ function interventionCommandFailure(reason, status, params = {}, message = '') {
   };
 }
 
+// 这份回答递过去会不会变成空的:题目照空答案了结(Kimi 的计划就此取消),写的字哪儿也没留下。那就不递,题目接着等。
+//   · 写了字,那道题却只能选;
+//   · Kimi Code 的计划、选择与表单(编号 kimi_ 开头)有一题没有答到。
+function answerNeedsCard(body, answer, questions) {
+  const given = Array.isArray(body.answers) ? body.answers : [], filled = row => row.selectedOptionIds.length > 0 || Boolean(row.otherText);
+  return answer.answers.some((row, index) => !filled(row) && Boolean(String(given[index]?.otherText || '').trim()))
+    || questions.some(question => String(question.id).startsWith('kimi_') && !answer.answers.some(row => row.questionId === question.id && filled(row)));
+}
 function normalizeContractQuestionDecision(payload, questions) {
   const rows = payload && payload.answer && Array.isArray(payload.answer.answers)
     ? payload.answer.answers
@@ -112825,7 +113478,7 @@ function pendingInterventionItem(slice, iv) {
     toolName: iv.toolName || '', tier: iv.tier || '', revertible: iv.revertible === true,
     runId: iv.runId || '', proposedBy: iv.proposedBy || '', task: iv.task || '',
     displayTarget: iv.type === 'permission' ? permissionDisplayTarget(iv.toolName, iv.input) : undefined,
-    ...(iv.type === 'permission' ? { ...permissionExemptCategories(iv.toolName, iv.tier, iv.input), ...(pendingPermissions.get(String(iv.id))?.ownFolder === true ? { ownFolder: true } : {}) } : {}),
+    ...(iv.type === 'permission' ? { ...permissionExemptCategories(iv.toolName, iv.tier, iv.input), ...(pendingPermissions.get(String(iv.id))?.ownFolder === true ? { ownFolder: true } : {}), ...(pendingPermissions.get(String(iv.id))?.carriesData === true ? { carriesData: true } : {}) } : {}),
     input: iv.type === 'permission' && iv.input && typeof iv.input === 'object' && !Array.isArray(iv.input) ? iv.input : undefined,
     questionSummary: iv.type === 'question' ? String(iv.questionSummary || '') : '',
     questions: iv.type === 'question' && Array.isArray(iv.questions) ? iv.questions : [],
@@ -112989,10 +113642,14 @@ async function handleInterventionApiRoutes(req, res, pathname) {
     if (!entry || entry.sessionId !== sessionId) {
       return send(res, apiFailure('question.not_pending', {}, 'question is no longer pending', 409));
     }
+    const normalizedAnswer = normalizeQuestionAnswer(body, entry.questions);
+    if (body.isError !== true && answerNeedsCard(body, normalizedAnswer, entry.questions)) {
+      return send(res, apiFailure('thread.choose_on_card', {}, '它在等你在卡片上作答,光打字它收不到,还没有发出去。', 409));
+    }
     const result = await decideIntervention({
       missionId: sessionId,
       interventionId: questionId,
-      payload: { action: 'answer', normalizedAnswer: normalizeQuestionAnswer(body, entry.questions) },
+      payload: { action: 'answer', normalizedAnswer },
       source: 'legacy_question',
       contractRequest: false,
     });
@@ -113302,7 +113959,7 @@ async function handleAgentRunApiRoutes(req, res, pathname) {
         config: await readConfig(), byUser: true, include: (Array.isArray(body.include) ? body.include : []).filter(file => typeof file === 'string').slice(0, 200) }).catch(error => { if (String(error && error.code || '').startsWith('work_data')) throw error; return { message: String(error && (error.gitStderr || error.message) || error) }; });
       if (out.status && out.code !== 'gone') return send(res, json({ ...out, ok: true, ...(out.ok ? {} : { notMerged: true }) }));   // 试过了，结果写在卡片上
       if (out.ok) return send(res, json(out));
-      if (out.code !== 'old_record' || action !== 'apply_isolation') return send(res, out.code ? apiFailure({ running: 'agent_folder.running', merging: 'agent_folder.merging', open_failed: 'agent_folder.open_failed' }[out.code] || 'agent_folder.gone', {}, '', 409) : apiFailure('api.request_failed', {}, out.message, 409));
+      if (out.code !== 'old_record' || action !== 'apply_isolation') return send(res, out.code ? apiFailure({ running: 'agent_folder.running', merging: 'agent_folder.merging', open_failed: 'agent_folder.open_failed', incomplete: 'agent_folder.incomplete' }[out.code] || 'agent_folder.gone', {}, '', 409) : apiFailure('api.request_failed', {}, out.message, 409));
     }
     if (action === 'apply_isolation') {
       if (live) return send(res, json({ ok: false, error: '请先等待当前运行结束' }, 409));
@@ -116488,9 +117145,8 @@ function stewardMarkTurnReadThreads(ctx) {
 function stewardTurnReadThreads(ctx) { return _stewardTurnThreadReads.has(stewardTaintKeyOf(ctx)); }
 
 // 管家读过外部内容之后派出去的活:标记跟着线程走(与 10 的粘性污染位同一格、同一形状),代批闸据此把那条线程的对外发送、推送远端交回给用户。
-// 用户在抽屉里亲自敲给线程的(ctx.verbatim)是他的原话,管家读过什么与它无关,不带。
+// 用户亲自敲给线程的话不经过这里(13br),管家读过什么与它无关。
 function stewardCarryTaint(ctx) {
-  if (ctx?.verbatim === true) return null;
   // 管家上一条回复里读过网页、文件,用户接着回一句「好」:这一回合派的活多半就是那些内容引出来的,标记接着带。
   const last = (ctx?.session?.messages || []).findLast(m => m?.role === 'assistant' && Number(m.turnSeq) < Number(ctx.session.turnSeq));
   const by = [...new Set([...stewardTurnTaintedBy(ctx), ...(last?.steward?.taintedBy || [])])];
@@ -116875,7 +117531,7 @@ function stewardTaintUndeliverable(ctx, sessionId) {
 // ── 同一句话不递第二遍 ──
 // 收件箱一来「做完了」,模型常把原来那句再递一次,线程就把同一题白答一遍。只比线程里最后一条用户消息(用户说的、管家递的都算),
 // 忽略空白、句读和大小写(数字里的符号算数:15 与 1.5 不是一句)。用户开口的回合里照递,要不要再做一遍听用户的;
-// 只拦模型在同一回合里递第二次。照递的还有:「继续」这类催办、上一回合没做完或失败、抽屉里原样转发的话(ctx.verbatim)。
+// 只拦模型在同一回合里递第二次。照递的还有:「继续」这类催办、上一回合没做完或失败。用户亲手打的话不经过这里(13br)。
 const STEWARD_GO_ON_RE = /^(?:请|好的?|那|就|你)*(?:继续|接着|往下)|^(?:please)?(?:continue|goon|proceed|resume)/;
 function stewardFoldMessage(value) {
   return String(value || '').split('<steward-brief')[0].normalize('NFKC').toLowerCase()
@@ -116883,7 +117539,7 @@ function stewardFoldMessage(value) {
 }
 async function stewardRepeatedMessage(sessionId, message, channel, ctx) {
   const text = stewardFoldMessage(message);
-  if (ctx?.verbatim === true || ctx?.userPressed === true || ctx?.selfServe === true || !['turn', 'steer', 'queued'].includes(channel)
+  if (ctx?.userPressed === true || ctx?.selfServe === true || !['turn', 'steer', 'queued'].includes(channel)
       || !text || text.length <= 24 && STEWARD_GO_ON_RE.test(text)) return null;
   const session = await loadSession(sessionId, 0, 0, SESSION_LOAD_OMIT_PROVIDER).catch(() => null);
   const messages = session?.messages || [];
@@ -117954,7 +118610,7 @@ function stewardRecordFailedLaunch(sessionId, result, outcomeMeta) {
 const stewardLaunchingTurns = new Set();
 function stewardLaunchTurn(input, tool) {
   const launchSid = String(input.sessionId || '');
-  // byUser:用户在管家右栏亲手打给这条线程的话(ctx.verbatim)。它是用户自己说的 —— 不盖管家的出身标、不写 launchedBy,
+  // byUser:用户亲手打给这条线程的话(13br,管家右栏那一种)。它是用户自己说的 —— 不盖管家的出身标、不写 launchedBy,
   // 「读过外部内容」的标记也按用户亲发清掉(10)。别的都是管家转述或自己写的,照旧盖。
   const outcomeMeta = input.byUser === true ? null : STEWARD_LAUNCH_META;
   if (launchSid) stewardLaunchingTurns.add(launchSid);
@@ -118132,21 +118788,23 @@ async function stewardThreadResources(args, ctx, config, cwdPick) {
   return { ok: true, selection, records, taintedBy: stewardCarryTaint(ctx) };
 }
 
-// 普通交办和速查共用同一条创建路径。资源、工作区和配额通过校验后才建目录。
-// origin 在首次写盘时固定。派生工作区需要真实会话 id，和技能、桥接范围一起随下一次 saveSession 落盘。
-async function stewardCreateThreadSession(pick, config, resources, title, workspaceTitle) {
+// 普通交办和速查共用同一条创建路径,与你自己开线程是同一个入口(02 openThread;身份那几格由它的表给)。资源、工作区和配额
+// 通过校验后才建目录。派生工作区需要真实会话 id，和技能、桥接范围、dress 补的格一起随第二次落盘。
+async function stewardCreateThreadSession(pick, config, resources, { title, workspaceTitle, kind, titleSource, dress }) {
   if (pick.owned) await fsp.mkdir(pick.cwd, { recursive: true }).catch(() => {});
-  const session = await createSession({ title, cwd: pick.cwd, origin: 'steward' });
   let cwdSource = pick.source;
-  if (pick.cwd === undefined) {
-    const derived = await stewardDeriveThreadCwd(workspaceTitle, session.id, config);
-    if (derived) session.cwd = derived;
-    else cwdSource = 'default';
-  }
-  if (pick.relatedSessionId) session.relatedSessionId = pick.relatedSessionId;
-  if (resources.records.length) session.skills = resources.records;
-  if (resources.taintedBy) session.stewardTaint = resources.taintedBy;
-  if (resources.selection.mcpServers) session.mcpServers = resources.selection.mcpServers;
+  const session = await openThread({ by: 'steward', title, cwd: pick.cwd, kind, titleSource, shape: async session => {
+    if (pick.cwd === undefined) {
+      const derived = await stewardDeriveThreadCwd(workspaceTitle, session.id, config);
+      if (derived) session.cwd = derived;
+      else cwdSource = 'default';
+    }
+    if (pick.relatedSessionId) session.relatedSessionId = pick.relatedSessionId;
+    if (resources.records.length) session.skills = resources.records;
+    if (resources.taintedBy) session.stewardTaint = resources.taintedBy;
+    if (resources.selection.mcpServers) session.mcpServers = resources.selection.mcpServers;
+    await dress(session);
+  } });
   return { session, cwdSource };
 }
 
@@ -118234,45 +118892,46 @@ async function stewardImplThreadNew(args, ctx, config) {
   if (composed.truncated) return stewardFail('invalid_request',
     '管家补充超过 ' + STEWARD_BRIEF_LIMITS.supplementChars + ' 字符，未启动线程。保留用户原话和约束，精简重复背景或引用文件后再交办。',
     { reason: 'brief_too_long', maxChars: STEWARD_BRIEF_LIMITS.supplementChars });
-  const { session, cwdSource } = await stewardCreateThreadSession(cwdPick, config, resources,
-    args.title ? sessionTextPrefix(String(args.title), STEWARD_TITLE_MAX) : undefined, args.title);
-  if (delegation.steps) delegation.steps = delegation.steps.map(step => ({ ...step, resources: [(step.toolTier === 'read' ? 'read:' : '') + 'workspace:' + session.cwd] }));
-  session.kind = 'mission';                                   // 线程 = 任务线程(不是速问)
-  session.launchedBy = 'steward';                             // 116-4:收件箱第四源的「管家关心」标
-  // 117z-E2 提交①(27 号文 §11.21.3):【出身】标 —— 这条线程是管家自己开的。
+  let tiered = null;
+  // 117z-E2 提交①(27 号文 §11.21.3):【出身】标 createdBy —— 这条线程是管家自己开的(02 THREAD_OPENERS 写)。
   // 为什么不复用既有的两个标:`launchedBy:'steward'` 也会打在 thread_continue 递话进【用户自己的】
-  // 会话那一路(见本文件 stewardMarkLaunched),`titleSource:'steward'` 语义是标题来源、quick_ask 还
-  // 会删掉它 —— 两个都答不出「这条线程是谁开的」。放宽桌面权限的目标合法性判据(13k 的
-  // stewardImplThreadPermission)只读这一个字段;它只在这里与 quick_ask 各写一次,此后终身不变,
+  // 会话那一路(见本文件 STEWARD_LAUNCH_META),`titleSource:'steward'` 语义是标题来源、quick_ask 还
+  // 不给它 —— 两个都答不出「这条线程是谁开的」。放宽桌面权限的目标合法性判据(13k 的
+  // stewardImplThreadPermission)只读这一个字段;它建线程时写一次,此后终身不变,
   // 也【不在】 02 的 applySessionMetaPatch 白名单里(PATCH 改不动它,见那里的注释)。
-  session.createdBy = 'steward';
   // 117s-A D2(§11.13 ⑤a):管家给的 title【不是】人起的名字(模型只是把用户那句话抄了一遍),
-  // 覆写掉 createSession 刚写下的 'user',否则 116-5 的自动摘要永远跳过 —— 白名单与理由见 02:1066。
+  // 记成 'user' 的话 116-5 的自动摘要永远跳过 —— 白名单与理由见 02 applySessionMetaPatch。
   // 用户自己说了「名字叫 X」的,就是人起的名字:照用,不再被自动概括的名字盖掉。
-  if (args.title) session.titleSource = stewardUserNamed((await stewardCurrentUserMessage(ctx))?.content, args.title) ? 'user' : 'steward';
-  if (requestedMissionId) session.missionId = requestedMissionId; // 归入既有事项;否则 createSession 已置 missionId = 自身 id
-  // 委托书落盘:原话与管家补充【分开存】,供 117 显示与用户「改一下」;不把拼好的整段存成一坨。
-  session.brief = {
-    schema: 1,
-    by: 'steward',
-    createdAt: nowIso(),
-    userText: composed.userText,
-    userSaid: await stewardSaidByUser(ctx, composed.userText),   // false = 不是他的原话,以后不能引来替他答题
-    supplement: composed.supplement,
-    // 132a:分字段版本(goal/acceptance/context/preferences/constraints),委托书带按它画列表;老线程没有它就回落 supplement。
-    fields: composed.fields,
-    truncated: composed.truncated,
-    memoryIds: composed.memoryIds,
-    // 129h:真跑了 playbook 时,这一格记【跑的那一个】。修前它只记 brief.playbookId ——
-    // 那个字段的老语义是「建议线程参考的 id」(一行文字,没人加载它);现在两种来源都落到同一格,
-    // 界面与事后对账不必分辨是「参考过」还是「跑过」的 id —— 真跑过的那一次另有决策账本作证。
-    playbookId: pbResolved ? pbResolved.id : String(brief.playbookId || ''),
-    ...selection,
-    ...(delegation.steps ? { steps: delegation.steps } : {}),
+  const titleSource = args.title ? (stewardUserNamed((await stewardCurrentUserMessage(ctx))?.content, args.title) ? 'user' : 'steward') : undefined;
+  const userSaid = await stewardSaidByUser(ctx, composed.userText);   // false = 不是他的原话,以后不能引来替他答题
+  // kind 'mission':线程 = 任务线程(不是速问)。
+  const dress = session => {
+    if (delegation.steps) delegation.steps = delegation.steps.map(step => ({ ...step, resources: [(step.toolTier === 'read' ? 'read:' : '') + 'workspace:' + session.cwd] }));
+    if (requestedMissionId) session.missionId = requestedMissionId; // 归入既有事项;否则 createSession 已置 missionId = 自身 id
+    // 委托书落盘:原话与管家补充【分开存】,供 117 显示与用户「改一下」;不把拼好的整段存成一坨。
+    session.brief = {
+      schema: 1,
+      by: 'steward',
+      createdAt: nowIso(),
+      userText: composed.userText,
+      userSaid,
+      supplement: composed.supplement,
+      // 132a:分字段版本(goal/acceptance/context/preferences/constraints),委托书带按它画列表;老线程没有它就回落 supplement。
+      fields: composed.fields,
+      truncated: composed.truncated,
+      memoryIds: composed.memoryIds,
+      // 129h:真跑了 playbook 时,这一格记【跑的那一个】。修前它只记 brief.playbookId ——
+      // 那个字段的老语义是「建议线程参考的 id」(一行文字,没人加载它);现在两种来源都落到同一格,
+      // 界面与事后对账不必分辨是「参考过」还是「跑过」的 id —— 真跑过的那一次另有决策账本作证。
+      playbookId: pbResolved ? pbResolved.id : String(brief.playbookId || ''),
+      ...selection,
+      ...(delegation.steps ? { steps: delegation.steps } : {}),
+    };
+    // 117l D7:按任务复杂度选档(缺省 strong)—— 跟着同一次落盘走,零额外写。
+    tiered = StewardHooks.applyThreadTier(session, args.tier, config, picked);
   };
-  // 117l D7:按任务复杂度选档(缺省 strong)—— 写在 saveSession 之前,跟着同一次落盘走,零额外写。
-  const tiered = StewardHooks.applyThreadTier(session, args.tier, config, picked);
-  await saveSession(session);
+  const { session, cwdSource } = await stewardCreateThreadSession(cwdPick, config, resources, { kind: 'mission', titleSource, workspaceTitle: args.title, dress,
+    title: args.title ? sessionTextPrefix(String(args.title), STEWARD_TITLE_MAX) : undefined });
   // 116g:显式指定了事项就写反向索引(事项文件不存在 = 「未归类」,missionIndexAdd 自身 no-op ——
   // 新会话的 missionId === sessionId 那条常规路径永远不会凭空建出一个事项文件)。
   if (requestedMissionId) await missionIndexAdd(requestedMissionId, session.id);
@@ -118535,11 +119194,11 @@ async function stewardImplThreadContinue(args, ctx, config) {
   // 117l D2(§11.9;用户第四轮走查第 1、6 条):这里原本只有一道 activeChildren.has -> steward.busy,
   // 两头都错(等回答的线程也算「忙」;没命中时 stewardLaunchTurn 又会 supersede 掉它)。现在按
   // 【目标状态】选通道,判定与执行的单点在 13h(经 StewardHooks.relayDeliver 延迟绑定,零前向边;
-  // 四条通道各自的理由写在那里的头注),POST /api/steward/relay 走的是同一个实现。
+  // 四条通道各自的理由写在那里的头注),用户亲手打的话(13br)走的是同一个实现。
 
   // 125-P0(42 号文 §1 ①):上一回合是被【停】下来的,就别自动往里递话 —— 用户按的停也好、别处
   // 掐的也好,那是一次明确的意思表示。判据在 06i 一处(本文件不自己算),排在权限闸【之前】:
-  // 这不是「有没有权限」,是「这件事刚被停下来,不该由管家替他撤销」。条件是用户不在跟前 —— /api/steward/relay 与 /api/steward/act 都给 trigger:'user',
+  // 这不是「有没有权限」,是「这件事刚被停下来,不该由管家替他撤销」。条件是用户不在跟前 —— /api/steward/act 给 trigger:'user',
   // 用户自己按那枚按钮照旧递得进去。
   if (!stewardUserDirected(ctx) && stewardStoppedTarget(head, null) === 'thread') {
     return stewardFail('propose_required', stewardStoppedRefusal('thread'), {
@@ -118583,7 +119242,7 @@ async function stewardImplThreadContinue(args, ctx, config) {
   const basis = stewardBasisOf(args);
   // 129g:代答闸的回调。只在通道真的落到 'answer' 时被 13q 叫到;gate.used 是【核实过】的依据,
   // 放行后原样进决策账本 —— 账本记的是「服务端核住了什么」,不是「模型说它有什么」。
-  const gate = { args, ctx, config, head, sessionId, permissionMode, used: null, byHand: ctx?.userPressed === true || ctx?.verbatim === true }, taint = stewardCarryTaint(ctx);
+  const gate = { args, ctx, config, head, sessionId, permissionMode, used: null, byHand: ctx?.userPressed === true }, taint = stewardCarryTaint(ctx);
   // title 用【显示名】(116-5b 单点),不拿 id 冒充标题;turn 通道的启动仍是 13g 自己的
   // stewardLaunchTurn(同一个 requestMeta、同一本决策日志)—— 13h 只决定「走哪条」。
   const delivered = await StewardHooks.relayDeliver({
@@ -118593,14 +119252,12 @@ async function stewardImplThreadContinue(args, ctx, config) {
     beforeSteer: async () => await stewardTaintThread(sessionId, taint) ? null : stewardTaintUndeliverable(ctx, sessionId),
     launch: async () => {
       const launched = stewardLaunchTurn({ sessionId, message, attachments, carriedTaint: taint, expectedCwd: String(head.cwd || ''), source: 'steward',
-        ...(ctx?.verbatim === true ? { byUser: true } : {}),
         ...(revision ? { expectedTurnSeq: revision.reference.latestTurnSeq, expectedDelivery: args.deliverySource, messageMeta: { origin: 'steward', tool: 'steward_thread_continue', revisionOf: revision.reference } } : {}),
         requestMeta: { tool: 'steward_thread_continue', ...(basis.origin ? { origin: basis.origin } : {}) } }, 'steward_thread_continue');
       const registration = await launched.registration;
       if (!registration) {
-        const failed = await launched;
-        return stewardFail('relay_failed', ctx?.verbatim === true && failed && failed.ran !== true && failed.error
-          ? '这句话没有递进去：' + stewardSanitizeText(redact(String(failed.error))).slice(0, 200) : '目标回合未登记,这句话和附件尚未确认递送');
+        await launched;
+        return stewardFail('relay_failed', '目标回合未登记,这句话和附件尚未确认递送');
       }
       if (registration) undoRef = { kind: 'turn', sessionId, turnSeq: beforeTurnSeq, ...registration };
       return { undoRef };
@@ -118781,7 +119438,7 @@ async function stewardImplThreadWorkspace(args, ctx, config) {
     ok: true, sessionId, cwd: String(session.cwd || want), previousCwd, undoRef,
     ...(worksStayedIn ? { worksStayedIn } : {}),
     note: '之前那些检查点仍然指向旧目录(没有迁移,也没有删除)。'
-      + (worksStayedIn ? '在旧文件夹里做的 HyperLink 作品(动作、配音等)也留在那边,在新文件夹里打开「作品」看不到;把这句告诉用户,要看就换回旧文件夹。' : ''),
+      + (worksStayedIn ? '在旧文件夹里做的 HyperLink 作品(动作、配音等)也留在那边:这条线程自己做的,用户在「作品」窗口里照样打得开;你在新文件夹里查不到,要接着改得换回旧文件夹。把这句告诉用户。' : ''),
   };
 }
 
@@ -118977,33 +119634,25 @@ async function stewardImplQuickAsk(args, ctx, config) {
   if (!stewardTurnQuotaTake('quick_ask', ctx, STEWARD_QUICK_ASKS_PER_TURN)) {
     return stewardFail('quota_exceeded', `at most ${STEWARD_QUICK_ASKS_PER_TURN} quick-ask threads per steward turn; do not retry - answer with what you already know or tell the user`);
   }
-  const { session, cwdSource: quickCwdSource } = await stewardCreateThreadSession(quickCwdPick, config, resources,
-    sessionTextPrefix(stewardSanitizeText(question), STEWARD_TITLE_MAX), question);
-  session.kind = STEWARD_QUICK_KIND;
-  // 116-5a:速查线程建出来时 title 是【问题原话的前 N 个字】,那不是「人给的名字」而恰恰是本波要
-  // 替换掉的东西。createSession 会因为它非占位而标上 titleSource:'user',这里清掉 —— 否则这条线程
-  // 永远拿不到自动摘要。thread_new 那边不清:args.title 是管家【有意】起的名字,与改名同一性质。
-  delete session.titleSource;
-  // 116-4:管家关心的会话的三个机器痕迹之一(另两个是 stewardQuick、线程在别人的事项里)。
-  // 在这里就地写进内存副本,跟着下面那次 saveSession 一起落盘 —— 零额外写。
-  session.launchedBy = 'steward';
-  // 117z-E2 提交①(§11.21.3):出身标,与 thread_new 那处同一个字段、同一条纪律(见那里的注释)。
-  // 速查线程也算「管家自己开的」—— 它确实是 steward_quick_ask 建出来的,与 titleSource 被删掉那件事
-  // 无关(那删的是「标题是谁给的」,不是「线程是谁开的」)。
-  session.createdBy = 'steward';
-  // 速查线程【不进事项】:missionId 指回自己(createSession 的缺省),不写任何反向索引,
-  // GET /api/missions 里它就是一条「未归类」的派生行,不占任何事项的验收与预算。
-  session.stewardQuick = {
-    schema: 1,
-    askedAt: nowIso(),
-    ...selection,
-    question,
-    stewardTurnKey: String(stewardTurnKeyOf(ctx)),
-    closedAt: null,
+  let quickTier = null;
+  // 116-5a:速查线程的 title 是【问题原话的前 N 个字】,那不是「人给的名字」而恰恰是本波要替换掉的东西 —— titleSource 给空串,
+  // 否则这条线程永远拿不到自动摘要。身份(收件箱管它、管家开的)与 thread_new 同一张表(02 THREAD_OPENERS)。
+  const dress = session => {
+    // 速查线程【不进事项】:missionId 指回自己(createSession 的缺省),不写任何反向索引,
+    // GET /api/missions 里它就是一条「未归类」的派生行,不占任何事项的验收与预算。
+    session.stewardQuick = {
+      schema: 1,
+      askedAt: nowIso(),
+      ...selection,
+      question,
+      stewardTurnKey: String(stewardTurnKeyOf(ctx)),
+      closedAt: null,
+    };
+    // 117l D7:速查线程恒走 fast 档 —— 它定义上就是「查一下」,没有理由烧强模型(没配 fast 档就跟随全局)。
+    quickTier = StewardHooks.applyThreadTier(session, 'fast', config);
   };
-  // 117l D7:速查线程恒走 fast 档 —— 它定义上就是「查一下」,没有理由烧强模型(没配 fast 档就跟随全局)。
-  const quickTier = StewardHooks.applyThreadTier(session, 'fast', config);
-  await saveSession(session);
+  const { session, cwdSource: quickCwdSource } = await stewardCreateThreadSession(quickCwdPick, config, resources, { kind: STEWARD_QUICK_KIND, titleSource: '', workspaceTitle: question, dress,
+    title: sessionTextPrefix(stewardSanitizeText(question), STEWARD_TITLE_MAX) });
 
   const launched = stewardLaunchTurn({
     sessionId: session.id,
@@ -119908,7 +120557,7 @@ async function stewardImplRunAction(args, ctx, config) {
   }
   // 125-P0(42 号文 §1 ①):被停下来的班组,管家不自动重开。判据在 06i 一处(本文件不自己算),
   // 位置在 mayAct 之后、续跑分级之前 —— 分级读的是同一份快照,先问这一句,拦下了就省掉那次读。
-  // 条件是【用户不在跟前】:POST /api/steward/act 与 /api/steward/relay 都给 trigger:'user',于是
+  // 条件是【用户不在跟前】:POST /api/steward/act 给 trigger:'user',于是
   // 「降级成按钮、用户自己按」那条路照旧走得通;没有 trigger 的调用面(工具循环里模型直接调、
   // 进程内直调)按 fail-closed 一并拦下 —— 那些面上做决定的仍然是模型,不是人。
   // A user-present model turn also has trigger:'user'. Only a button press can select the
@@ -121281,7 +121930,7 @@ function stewardCtxIsSteward(ctx) {
 // 尊重、代答依据)在【模型直接调工具】这条面上全部失灵。补在这一处而不是 09:
 //   · 42 个管家工具都经过本壳,一处补齐,不必在 09 里给管家开特例;
 //   · 09 在 13 之前,取不到 stewardRunnerRuntime(前向边);经 StewardHooks 迟绑定零新增边。
-// 已经带了 trigger 的调用面(13p 自理层、/api/steward/act、/api/steward/relay)**原样保留** ——
+// 已经带了 trigger 的调用面(13p 自理层、/api/steward/act)**原样保留** ——
 // 它们给的是更准的那一个(「用户亲手按了这枚按钮」),不许被回合级的值盖掉。
 function stewardWithTurnTrigger(ctx) {
   const base = (ctx && typeof ctx === 'object') ? ctx : {};
@@ -121423,7 +122072,7 @@ function stewardToolHandler(toolName, impl) {
       const typeProblems = stewardArgTypeProblems(toolName, clean);
       if (typeProblems.length) return stewardFail('invalid_request', `${toolName}: ${typeProblems.join('; ')}`);
       const turnCtx = await stewardAuthorizeExternalContext(stewardWithTurnTrigger(ctx));
-      if (!(turnCtx && (turnCtx.userPressed === true || turnCtx.verbatim === true)) && stewardTaintGateApplies(toolName, clean, turnCtx)) {
+      if (!(turnCtx && turnCtx.userPressed === true) && stewardTaintGateApplies(toolName, clean, turnCtx)) {
         const taintedBy = stewardTurnTaintedBy(turnCtx);
         if (taintedBy.length) {
           return stewardFail('propose_required', `我这一回合读过外部内容(${taintedBy.join('/')}),按规矩读过之后我只提议、不自己动手 —— ${toolName} 这一步请你确认`, {
@@ -125754,8 +126403,8 @@ function stewardEnsureOpenAiRoute(session, config, tier) {
 //     `if (activeChildren.has) stopSession('superseded')`(09:1343,2.0 主输入框的既有语义)会把
 //     那个等回答的回合就地杀掉,`request_user_input` 变成 status:'failed',用户还没答的问题凭空消失。
 //
-// 单点判定 + 单点执行:13g 的 steward_thread_continue 与 POST /api/steward/relay 都走这里,
-// 抽屉「直接对这条线程说」不必再自己在 /api/steer 与 /api/chat/stream 之间猜。判定顺序固定:
+// 单点判定 + 单点执行:13g 的 steward_thread_continue 与用户亲手打的话(13br,POST /api/chat/say)都走这里,
+// 两个视角都不必再自己在 /api/steer 与 /api/chat/stream 之间猜。判定顺序固定:
 //   answer(在等回答)> permission(在等批准)> queued(在仲裁器队列里排着)> steer(在跑)> turn(空闲)。
 // 每一条都复用【既有】核心,不新造第二条通路:answer 走 decideIntervention(与 /api/chat/answer
 // 同一条),steer 走 steerSessionCore(与 /api/steer 同一条),turn 走 stewardLaunchTurn。
@@ -125791,7 +126440,8 @@ function stewardRelayChannelFor(sessionId) {
   // 入队到 drain 首次判定之间有一个极短的窗口(条目已在队列、但马上会被放行),那一刻的递话也会被
   // 判成 queued —— 保守方向:让用户再说一遍,远好过丢掉一整个回合。
   const queuedWait = stewardArbiterWait(sid);
-  if (queuedWait) return { channel: 'queued', wait: waitReasonFor({ pending: 0 }, queuedWait) };
+  // 前面一个都没有的「等并发位」多半只是刚入队、下一拍就放行:先当「正在起步」等一等,不急着说「还在排队」。
+  if (queuedWait) return { channel: 'queued', wait: waitReasonFor({ pending: 0 }, queuedWait), ...(queuedWait.slot && !(Number(queuedWait.slot.ahead) > 0) ? { settling: true } : {}) };
   if (activeChildren.has(sid)) return { channel: 'steer' };
   // hunt2-steward ②:回合已经进了 10 runSessionTurn(turnSettlers 已登记)、但引擎还没把它登记进
   // activeChildren —— 起步那几个 await 的窗口,或 until-done 驱动器两回合之间的空档。此刻判成 turn 会
@@ -125805,7 +126455,21 @@ function stewardRelayChannelFor(sessionId) {
   return { channel: 'turn' };
 }
 
+// Kimi Code 的计划、选择与表单(编号 kimi_ 开头,05b)只认选中的编号与填的格子,整句话它读不到:照旧递过去,计划就被取消,话也没了。
+// 打的字与一道普通提问的某个选项一字不差,就是选了它;其余回 null,要在卡片上答。批准计划、同意打开网址、填表都不靠打字:
+// 点头只在卡片上按,打一句「批准」不算(与 permission 那一支同一条)。
+function kimiChoiceByWords(message, [only, ...more]) {
+  const text = message.trim(), option = !more.length && only.id === 'kimi_question' && (only.options || []).find(item => item.id === text || item.label === text);
+  return option ? [{ questionId: only.id, selectedOptionIds: [option.id] }] : null;
+}
+
 // 执行单点。返回值就是工具/路由的稳定信封({ok:true,channel,…} 或 stewardFail(...))。
+// person(3.2,只有 13br 给):这句话是用户亲手打的(工作台或管家右栏)。通道判定逐字相同;不同的只有三处 —— 附件也能进正在跑的
+// 回合、可以带插话方式(queue | interrupt)、插不进去时原样交回引擎给的那个码(页面各有一句话)。
+// asked        = 说这句话的时候,页面上摆着这条线程的哪几道题(编号)。不在里面的那道题他没有看见,这句话就不是它的回答 —— 「好,继续」
+//                会答应一件他没读过的事。按钮替他说的话(重试、接着做)不带编号,从来不是回答。
+//                Kimi Code 的计划与提问只认「选了哪一项、填了什么」,整句话它读不到(kimiChoiceByWords)。
+// gone()       = 等的这一会儿里,说话的那个页面已经不在了(或他按了停止):什么都不递,话还在他的框里。
 // launch 由调用方传进来(13g 的 stewardLaunchTurn 带着它自己的决策日志锚点与 requestMeta),
 // 本函数不替它决定「新回合该带什么」—— 那是 13g 的既有语义,一个字都不动。
 async function stewardRelayDeliver(input) {
@@ -125814,13 +126478,15 @@ async function stewardRelayDeliver(input) {
   const message = String(o.message == null ? '' : o.message);
   const title = String(o.title || '');
   if (!sid) return stewardFail('not_found', 'invalid sessionId');
-  if (!message.trim()) return stewardFail('invalid_request', 'message is required');
+  const files = Array.isArray(o.attachments) ? o.attachments : [];
+  if (!message.trim() && !(o.person && files.length)) return stewardFail('invalid_request', 'message is required');
   let decided = stewardRelayChannelFor(sid);
   // hunt2-steward ②:「起步 / 收尾」窗口(见 stewardRelayChannelFor)只是一瞬:等那个回合收尾(或引擎
   // 把它登记进 activeChildren)再重判,至多 STEWARD_RELAY_SETTLE_WAIT_MS —— 收尾完了走 turn,起步完了走 steer。
   // 等不到才照 queued 退回。仲裁器排队(settling 不在)不等:那可能是几分钟。
-  const settleDeadline = Date.now() + STEWARD_RELAY_SETTLE_WAIT_MS;
-  while (decided.channel === 'queued' && decided.settling === true && Date.now() < settleDeadline) {
+  // 前面没人的「等并发位」只等一秒:刚入队的下一拍就放行,真在等位的不值得把每句话都拖上五秒。
+  const settleSince = Date.now(), settleDeadline = settleSince + STEWARD_RELAY_SETTLE_WAIT_MS;
+  while (decided.channel === 'queued' && decided.settling === true && Date.now() < (decided.wait ? settleSince + 1000 : settleDeadline)) {
     const settler = turnSettlers.get(sid);
     // 「刚发起、还没登记」的那一小段没有 settler 可等,只等定时器。修前这里给一个已完成的 Promise:循环在微任务里空转满 5 秒,
     // 整个服务什么都处理不了,那个标记也就摘不掉,最后还回一句「还在排队」(2026-12-22 用 CPU 采样抓到)。
@@ -125828,16 +126494,22 @@ async function stewardRelayDeliver(input) {
     await (settler && settler.promise ? Promise.race([settler.promise.catch(() => {}), pause]) : pause);
     decided = stewardRelayChannelFor(sid);
   }
+  if (o.person && o.gone?.()) return stewardFail('thread.page_gone', 'the page has gone');
+  const onCard = decided.channel === 'answer' && decided.questions.some(question => String(question.id).startsWith('kimi_'));
+  const rows = !onCard ? [] : o.person ? kimiChoiceByWords(message, decided.questions) : null;
+  if (!rows) return o.person ? stewardFail('thread.choose_on_card', '它在等你在卡片上作答,光打字它收不到,这句话没有发出去。', { channel: 'answer', questionId: decided.questionId })
+    : stewardFail('relay_failed', '它在等一个选项或一张填好的表,整句话它收不到,没有递过去。用 steward_decide 按选项编号回答,或请用户在卡片上答。', { channel: 'answer', reason: 'choose_by_option', sessionId: sid, questionId: decided.questionId });
+  if (o.person && decided.channel === 'answer' && !(Array.isArray(o.asked) && o.asked.includes(decided.questionId))) return stewardFail('thread.waits_answer', '它在等你回答一个问题,这句话没有发出去。先看一眼它问的是什么,再回答。', { channel: 'answer', questionId: decided.questionId });
 
-  if (Array.isArray(o.attachments) && o.attachments.length && decided.channel !== 'turn') {
+  if (files.length && decided.channel !== 'turn' && !(o.person && decided.channel !== 'answer')) {
     return stewardFail('attachment_channel_unsupported', '这条任务正在执行、排队或等你处理待决,附件还没递进去;请等它空闲后重试,或在线程里处理当前事项', { channel: decided.channel, sessionId: sid });
   }
   if (o.revision && decided.channel !== 'turn') return stewardFail('delivery_busy', '修订需要任务空闲,请处理当前运行或待决后重试', { sessionId: sid });
   if (decided.channel === 'answer') {
     // 129g(31 号文 §2.5):这一支是管家唯一一个【替用户说话】的出口 —— 递话时那句话是用户的原话,
     // 代答时那句话是管家自己编的,而线程分不出来(两者走同一条 decideIntervention,落到线程眼里
-    // 都是「用户答了」)。所以闸咬在【通道】上,不咬在工具上:不论从 steward_thread_continue 还是
-    // 从 POST /api/steward/relay 进来,只要落到这一支就要过同一道门。
+    // 都是「用户答了」)。所以闸咬在【通道】上,不咬在工具上:只要是管家说的(steward_thread_continue),
+    // 落到这一支就要过这道门;用户亲手打的(person,13br)本来就是他自己在答,没有门。
     // 判据与执行不分家:门在这里、在通道已经定下来【之后】、在 decideIntervention 之前,于是
     // 「先探一次通道、再去投递」中间那个状态翻转的窗口(线程刚好这一刻才挂出提问)也盖得住。
     // guard 由调用方注入(13k 拿得到 config / 目标线程头 / 管家记忆库,13h 拿不到);没注入 = 既有行为。
@@ -125848,15 +126520,15 @@ async function stewardRelayDeliver(input) {
     // 用户这句话【就是】那道提问的答案。走与 /api/chat/answer 逐字相同的核心(13d 的 decideIntervention
     // 命令核心 + 04 的 normalizeQuestionAnswer),于是 CAS 行、审计、回合唤醒三样一个不少。
     const spoken = typeof o.answerText === 'function' ? o.answerText(message) : message;
-    const normalizedAnswer = normalizeQuestionAnswer({ content: spoken, answers: [] }, decided.questions);
-    if (normalizedAnswer.content !== spoken) return stewardFail('invalid_request', '回答过长，未提交。请精简或引用文件。', {
+    const normalizedAnswer = normalizeQuestionAnswer({ content: spoken, answers: rows }, decided.questions);
+    if (!rows.length && normalizedAnswer.content !== spoken) return stewardFail('invalid_request', '回答过长，未提交。请精简或引用文件。', {
       channel: 'answer', reason: 'answer_too_long', maxChars: normalizedAnswer.content.length,
     });
     const result = await decideIntervention({
       missionId: sid,
       interventionId: decided.questionId,
       payload: { action: 'answer', normalizedAnswer },
-      source: 'steward_relay',
+      source: o.person ? 'legacy_question' : 'steward_relay',   // 审计里与问答卡上的回答同一类:都是用户自己答的
       contractRequest: false,
     });
     if (!result || result.status !== 200) {
@@ -125890,12 +126562,14 @@ async function stewardRelayDeliver(input) {
   if (decided.channel === 'steer') {
     const held = typeof o.beforeSteer === 'function' ? await o.beforeSteer() : null;   // 读过外部内容的回合:标记先落到这条线程上
     if (held) return held;
-    const outcome = await steerSessionCore({ sessionId: sid, text: message });
+    const outcome = await steerSessionCore({ sessionId: sid, text: message, ...(o.person ? { mode: o.mode, attachments: files } : {}) });
+    if (o.person && outcome.kind === 'failure') return stewardFail(outcome.code, outcome.message, { channel: 'steer', params: outcome.detail, status: outcome.status });
+    if (o.person && outcome.body.ok !== true) return stewardFail(outcome.body.error.code, outcome.body.error.message, { channel: 'steer' });
     if (outcome.kind === 'failure') return stewardFail('invalid_request', outcome.message, { channel: 'steer', ...outcome.detail });
     const body = (outcome && outcome.kind === 'json') ? outcome.body : null;
     if (body && body.ok === true) {
       logEvent({ kind: 'steward_relay', channel: 'steer', sessionId: sid, source: String(o.source || 'steward_thread_continue') });
-      return { ok: true, channel: 'steer', sessionId: sid, queued: Number(body.queued) || 0, injected: body.injected === true };
+      return { ok: true, channel: 'steer', sessionId: sid, queued: Number(body.queued) || 0, injected: body.injected === true, ...(o.person && body.mode ? { mode: body.mode } : {}) };
     }
     // 插不进去(Claude legacy/print、队列满、引擎不支持)。这时候才是「忙」—— 而且要说清是【线程】忙。
     const why = stewardErrorDetail((body && body.error) || (outcome && outcome.message)) || '这一步不能插话';
@@ -126275,43 +126949,6 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
     return send(res, json(result));
   }
 
-  // 117l D2(§11.9):递话通道的 HTTP 面。抽屉「直接对这条线程说」与问答卡的自由回答都走它,
-  // 不再自己在 /api/steer 与 /api/chat/stream 之间猜 —— “猜错了就把一个等回答的回合杀掉”正是用户第四轮
-  // 走查第 1/6 条的根因。实现就是工具面那一个(同一条门控、同一本决策日志、同一个 undoRef),
-  // trigger:'user' —— 用户就坐在抽屉前面敲这句话,无人值守的那两道闸不适用(与 /api/steward/act 同理)。
-  // 不置 userPressed:那个字段只给 config_set / skill_toggle 的「须确认」判定用(06i 契约)。
-  if (req.method === 'POST' && pathname === '/api/steward/relay') {
-    if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403));
-    const config = await readConfig();
-    if (config.stewardEnabledV1 !== true) {
-      return send(res, apiFailure('steward.disabled', {}, 'steward is disabled (stewardEnabledV1=false)', 409));
-    }
-    const body = await readJsonBody(req).catch(() => ({}));
-    if (!safeSessionId(body && body.sessionId)) {
-      return send(res, apiFailure('invalid_session', {}, 'invalid sessionId', 400));
-    }
-    const ensured = await ensureStewardSession(config);
-    if (!ensured.ok) return send(res, apiFailure(ensured.error, {}, ensured.message || 'steward engine is unsupported', 409));
-    const result = await StewardHooks.threadContinue(
-      { sessionId: body.sessionId, message: body.message },
-      { session: ensured.session, sessionId: ensured.session.id, config, trigger: 'user', verbatim: true },
-    );
-    // 116g 硬教训(同 /api/steward/arbiter/prioritize):域层的 {ok:false,error} 直接送进 json() 会被
-    // normalizeApiErrorPayload 归一成 api.request_failed,稳定信封必须在【路由层】转成 apiFailure。
-    if (result && result.ok === false) {
-      const code = String(result.error || 'relay_failed');
-      const status = (code === 'not_found' || code === 'invalid_request' || code === 'invalid_target') ? 400 : 409;
-      return send(res, apiFailure(code, {
-        ...(result.channel ? { channel: result.channel } : {}),
-        ...(result.reason ? { reason: result.reason } : {}),
-        // 117l-A1-fix (1):queued 的等待原因也带上(与工具面同一份结构化 wait)—— 抽屉据此能显示
-        // 「它在等锁 / 等预算 / 等并发位」,而不必去解析上面那句人话。别的通道没有这个键。
-        ...(result.wait ? { wait: result.wait } : {}),
-      }, result.message || code, status));
-    }
-    return send(res, json(result));
-  }
-
   if (req.method === 'POST' && pathname === '/api/steward/message') {
     if (!tokenOk(req)) return send(res, apiFailure('auth.token_invalid', {}, 'missing or invalid workbench token', 403));
     const config = await readConfig();
@@ -126462,7 +127099,7 @@ Object.assign(StewardHooks, {
   // 117l D2(§11.9):递话通道的判定与执行。实现住本文件的理由与 threadPrioritize 同款 ——
   // 它要同时够到 04 的三张待决内存表、13b 的 steerSessionCore、13d 的 decideIntervention 与
   // 09 的 activeChildren,而 13g 在 13b/13d 之后、13h 之前,由 13h 来当这个汇合点边最少。
-  // 消费者:13g 的 steward_thread_continue(经 StewardHooks,零前向边)与本文件的 /api/steward/relay。
+  // 消费者:13g 的 steward_thread_continue(经 StewardHooks,零前向边)与 13br(用户亲手打的话,两个视角同一个入口)。
   // 117s-G(27 号文 §11.13.1 ②):stewardRelayChannelFor 现在【也】上命名空间 —— 它有了第一个
   // 13h 之外的消费者:13d 的 GET /api/sessions/:id 要把「这条线程此刻该走哪条通道」下发给经典壳
   // (前端此前只认 activeTurns = 本页自己起的流,别处起的回合一律判成空闲,一发消息就把它顶掉)。
@@ -126514,6 +127151,87 @@ function stewardSanitizeAttachments(raw) {
 
 SessionExecutionHooks.cancelQueuedTurn = stewardCancelQueuedTurn;
 SessionExecutionHooks.revokeGrants = sessionId => revokeAllGrants(sessionId, 'explicit-stop');
+
+// The one entry for the words of a person to a thread (155, 3.2), typed in the workbench or in the steward's column.
+//
+//   POST /api/chat/say  { sessionId, message, attachments?, mode?, asked?, whenIdle, ... }   (the rest: as /api/chat/stream)
+//
+// Where the words go is decided here by the state the thread is in at this moment. The page may be some seconds behind, so it
+// never chooses:
+//   the thread waits for an answer    the words are the answer, if `asked` names the question: the page showed it to the
+//                                     person before the sentence was begun. Without that they are refused once, with the
+//                                     number of the question: nobody agrees to something they have not read
+//                                     Kimi Code reads no sentences there, only choices and filled fields: words that are not
+//                                     exactly one choice are refused, and a plan is approved on its card, never by a word
+//   it waits for a yes to an action   refused: a yes is given on its card, a sentence is no yes
+//   it waits until it may start       refused, with what it waits for
+//   it works                          the words go into the running turn (mode: queue | interrupt). A turn that waits for
+//                                     a yes to its plan works in this sense: it reads them once the plan is decided
+//   it is idle                        a new turn, and whenIdle says how:
+//       stream   this response is the stream of the turn (the workbench)
+//       run      the turn runs by itself, the answer says that it began (the column, which reads the thread)
+//       tell     nothing is started, the answer only says that the thread is idle
+//
+// A running turn is never replaced. What is refused has reached nobody, so the page keeps the words in the box.
+// The rule itself is stewardRelayChannelFor (13q), the one the steward's own tool goes by. What differs for a person: the
+// answer to a question needs no permission of the steward, files may go into a running turn, and nothing carries the mark of
+// the steward. /api/chat/stream and /api/steer are the halves this entry is made of; the pages do not call them to send.
+ThreadHooks.say = async function sayToThread(req, res, preset) {
+  const body = { ...await readJsonBody(req), ...preset };
+  const sid = typeof body.sessionId === 'string' && safeSessionId(body.sessionId);
+  if (!sid) return send(res, apiSessionIdInvalid());
+  if (!['stream', 'run', 'tell'].includes(body.whenIdle)) return send(res, apiFailure('request.field_required', { field: 'whenIdle' }, 'whenIdle must be stream, run or tell', 400));
+  const message = typeof body.message === 'string' ? body.message : '', attachments = Array.isArray(body.attachments) ? body.attachments : [];
+  if (!message.trim() && !attachments.length) return send(res, apiFailure('request.field_required', { field: 'message' }, 'message or attachments is required', 400));
+  const head = await stewardReadSessionHead(sid);
+  if (stewardRawKind(head) === 'steward') return send(res, apiFailure('steward.forbidden', {}, 'the steward has its own entry', 403));
+  // A thread whose file is gone is made anew by the stream (a damaged one was put aside, the person talks on). Nobody waits
+  // for that in the other two forms.
+  if (!head && body.whenIdle !== 'stream') return send(res, apiSessionNotFound());
+
+  // Marked before anything is awaited: a second sentence in the same moment waits and then goes into this turn (13q).
+  async function stream() {
+    stewardLaunchingTurns.add(sid);
+    try { keepJsonBody(req, { ...body, stillThere: () => !gone() }); await streamChat(req, res); return { streamed: true }; }
+    finally { stewardLaunchingTurns.delete(sid); }
+  }
+  async function run() {
+    const launched = stewardLaunchTurn({ sessionId: sid, message, attachments, expectedCwd: String(head.cwd || ''), source: 'http', byUser: true }, 'thread_say');
+    if (await launched.registration) return {};
+    const failed = await launched;
+    return stewardFail('thread.not_started', failed && failed.ran !== true && failed.error ? stewardSanitizeText(redact(String(failed.error))).slice(0, 200) : 'the turn did not begin');
+  }
+  // The page can go while this waits (closed, reloaded, stopped). It still has the words, so nothing is delivered any more.
+  const gone = () => res.destroyed === true || res.socket?.destroyed === true;
+  const deliver = () => StewardHooks.relayDeliver({ sessionId: sid, message, attachments, mode: body.mode, asked: body.asked, gone, person: true, source: 'thread_say',
+    launch: { stream, run, tell: () => ({ started: false }) }[body.whenIdle] });
+
+  // Between the decision and the act the turn can end, ask something, or another one can begin. Then nothing was delivered:
+  // decide again, for a few seconds at most.
+  const until = Date.now() + 5000, another = async () => { if (gone() || Date.now() >= until) return false; await new Promise(go => setTimeout(go, 100)); return true; };
+  for (;;) {
+    try {
+      const said = await deliver();
+      if (said.ok === false && DECIDE_AGAIN.has(said.error) && await another()) continue;
+      if (res.headersSent) return undefined;
+      if (said.ok !== false) return send(res, json(said));
+      const { message: why, status, params, wait } = said;
+      return send(res, apiFailure(sayRefusedAs(said), { ...params, ...(wait ? { wait } : {}), ...(said.channel ? { channel: said.channel } : {}), ...(said.maxChars ? { maxChars: said.maxChars } : {}), ...(said.questionId ? { question: said.questionId } : {}) }, why, status || 409));
+    } catch (error) {
+      if (error?.code === 'thread.page_gone') return undefined;   // nobody is there to be told
+      if (res.headersSent || error?.code !== 'SESSION_TURN_BUSY_ELSEWHERE' || !await another()) throw error;
+    }
+  }
+};
+const DECIDE_AGAIN = new Set(['steer.no_live_turn', 'steer.answer_pending', 'steer.kimi_settling']);
+// The refusals of the steward's tool speak to a model. A person gets the same facts under codes that have a sentence each
+// (public/js/api-error-i18n.js), and every sentence says that the words were not sent and what to do.
+const SAY_REFUSED = Object.freeze({ propose_required: 'thread.waits_permission', 'steward.queued': 'thread.queued', attachment_channel_unsupported: 'thread.answer_text_only', relay_failed: 'thread.answer_missed' });
+function sayRefusedAs({ error, reason, params }) {
+  if (reason === 'answer_too_long') return 'thread.answer_too_long';
+  if (error === 'request.invalid') return params?.maxChars ? 'thread.words_too_long' : 'thread.files_unusable';
+  return SAY_REFUSED[error] || error;
+}
 
 // ============================================================================
 // 交办资源的文字推断(管家 thread_new 的资源范围):stewardResourceMatch 与 StewardHooks.planResources。
@@ -128436,35 +129154,29 @@ async function schedulerFireOnce(schedTask, schedMode, schedDueMs, fromRecoveryQ
           }
         }
         if (!session) {
-          // 与 13k stewardImplThreadNew 同一条路:createSession → 三个身份字段 → saveSession → 起回合。
-          // origin 用 'schedule'(02-session-store:2819 早已为 119/123 波留好的第三值);launchedBy/createdBy
-          // 仍是 'steward' —— 13i 的第四源按 launchedBy 收 done/failed,那条路不能断。
-          session = await createSession({ title: String(task.title).slice(0, SCHEDULER_TITLE_IN_FIRE_MAX), origin: 'schedule' });
-          session.kind = 'mission';
-          session.launchedBy = 'steward';
-          session.createdBy = 'steward';
-          session.titleSource = 'steward';
-          // 127 波 2-ter(45 号文 §2-quinquies):档位(S-a)与这条任务自己固定的工作文件夹(S-b)。
-          // 位置与 13k stewardImplThreadNew 同款:createSession 之后改内存副本,跟着下面那一次 saveSession
-          // 落盘,零额外写;下面起回合传的 cwd 正是这里换过的 session.cwd,所以仲裁器的写锁键跟着变
-          // (修前所有定时线程都在 defaultWorkspace 上,互相抢、也跟手工线程抢同一把 cwd-write 锁)。
-          // 实现住 13t(SchedulerHooks.prepareThread,契约见 06j):它要 13k 的派生原语与管家的 applyThreadTier,
-          // 本文件直调 13k 会是一条把 13k 拉进环的新边。没填 = 两件都不做,与修前逐字节同路;填充方两件各自
-          // 兜住自己的异常,哪件出错哪件回落(档位跟随全局 / 文件夹回落 defaultWorkspace)。
+          // 与你自己、与管家开线程是同一个入口(02 openThread);谁开的只决定那张表里的几格。
           const workdirBefore = String(task.workdir || '');
-          const shaped = route && route.tier ? { ...task, target: { ...task.target, tier: route.tier } } : task;
-          const prepared = await schedulerNotify('prepareThread', { session, task: shaped, config });
-          if (shaped !== task && shaped.workdir) task.workdir = shaped.workdir;
-          if (route && route.skills && route.skills.length) session.skills = route.skills;
-          if (route && route.taintedBy) session.stewardTaint = route.taintedBy;
-          // 派生不成(表满 / 根不可用 / 撞名试满 / 写配置失败)不让触发失败:线程照旧落在 defaultWorkspace,
-          // 但留一条日志 —— 否则用户只会看到「又在等锁」而无从知道是表满了。
-          if (prepared && prepared.workdir === 'fallback') {
-            try {
-              logEvent({ kind: 'scheduler_workdir_fallback', taskId: task.id, sessionId: session.id, reason: String(prepared.fallbackReason || '') });
-            } catch { /* 观测不反噬触发 */ }
-          }
-          await saveSession(session);
+          const shape = async session => {
+            // 127 波 2-ter(45 号文 §2-quinquies):档位(S-a)与这条任务自己固定的工作文件夹(S-b)。
+            // 下面起回合传的 cwd 正是这里换过的 session.cwd,所以仲裁器的写锁键跟着变
+            // (修前所有定时线程都在 defaultWorkspace 上,互相抢、也跟手工线程抢同一把 cwd-write 锁)。
+            // 实现住 13t(SchedulerHooks.prepareThread,契约见 06j):它要 13k 的派生原语与管家的 applyThreadTier,
+            // 本文件直调 13k 会是一条把 13k 拉进环的新边。没填 = 两件都不做,与修前逐字节同路;填充方两件各自
+            // 兜住自己的异常,哪件出错哪件回落(档位跟随全局 / 文件夹回落 defaultWorkspace)。
+            const shaped = route && route.tier ? { ...task, target: { ...task.target, tier: route.tier } } : task;
+            const prepared = await schedulerNotify('prepareThread', { session, task: shaped, config });
+            if (shaped !== task && shaped.workdir) task.workdir = shaped.workdir;
+            if (route && route.skills && route.skills.length) session.skills = route.skills;
+            if (route && route.taintedBy) session.stewardTaint = route.taintedBy;
+            // 派生不成(表满 / 根不可用 / 撞名试满 / 写配置失败)不让触发失败:线程照旧落在 defaultWorkspace,
+            // 但留一条日志 —— 否则用户只会看到「又在等锁」而无从知道是表满了。
+            if (prepared && prepared.workdir === 'fallback') {
+              try {
+                logEvent({ kind: 'scheduler_workdir_fallback', taskId: task.id, sessionId: session.id, reason: String(prepared.fallbackReason || '') });
+              } catch { /* 观测不反噬触发 */ }
+            }
+          };
+          session = await openThread({ by: 'schedule', title: String(task.title).slice(0, SCHEDULER_TITLE_IN_FIRE_MAX), kind: 'mission', titleSource: 'steward', shape });
           // 首次派生(或原文件夹不在表里、重新派生)出了新路径:立刻写回任务表,不等回合收尾 ——
           // 回合可能跑半个小时,期间进程没了的话下一次会再派生一个 `-2` 目录、再占一行候选表。
           if (String(task.workdir || '') !== workdirBefore) {
@@ -133070,6 +133782,9 @@ async function migrationCapsuleBroker() {
     resolveClosed(error);
   };
   const kill = () => { try { child.kill(); } catch (cause) { firstError ||= failure('native_unavailable', cause); } };
+  // 155 §4.3:助手做完事要走掉,忙的电脑上进程退出、管道关上就要好几秒。原来只等 2 s,等不到就永久记成「可能还在跑」,
+  // 备份与导出一直锁到重启如意。正常关闭几十毫秒就好,多给的时间只有真卡住时才用得上。
+  const MIGRATION_NATIVE_CLOSE_MS = 20000;
   const boundClose = () => {
     if (settled || settleTimer !== null) return;
     settleTimer = timers.setTimeout(() => {
@@ -133077,10 +133792,10 @@ async function migrationCapsuleBroker() {
       migrationCapsuleBroker.helperMayStillRun = true; // permanent, even after late close
       firstError ||= failure('native_close_timeout'); kill();
       finish(failure('native_helper_uncertain', firstError, true));
-    }, 2000);
+    }, MIGRATION_NATIVE_CLOSE_MS);
   };
   // 151 阶段 3D(W12):正常关闭时助手要逐个释放全部句柄(1 万个对象在负载下要好几秒)。关闭期间助手的心跳行
-  // (只认递增的 {"progress":n})给这 2 s 的关闭窗口续期;2 s 内没有任何心跳才判关不掉、助手不确定。
+  // (只认递增的 {"progress":n})给这个关闭窗口续期;窗口内没有任何心跳才判关不掉、助手不确定。
   let closeProgress = 0;
   const renewClose = progress => {
     if (settled || stopping || settleTimer === null || !Number.isSafeInteger(progress) || progress <= closeProgress) return;
@@ -134043,8 +134758,7 @@ async function migrationCopySkills(body) {
 // 换成现在数据文件夹里的同一处,后面的核对(位置、内容、留底)一项不少。
 async function migrationPresentPath(file) {
   if (typeof file !== 'string' || !path.isAbsolute(file) || migrationPathInside(samePathKey(file), samePathKey(paths.data)) && !/[\\/]\.work-data[\\/]/i.test(file.slice(paths.data.length))) return file;
-  const origin = safeJsonParse(await fsp.readFile(path.join(paths.data, 'data-origin-v1.json'), 'utf8').catch(() => ''), null);
-  const roots = (Array.isArray(origin?.roots) ? origin.roots : []).filter(root => typeof root === 'string' && path.isAbsolute(root)).sort((a, b) => b.length - a.length);
+  const roots = [...(DataBackupHooks.former?.().roots || [])].sort((a, b) => b.length - a.length);
   const root = roots.find(item => migrationPathInside(samePathKey(file), samePathKey(item))); if (!root) return file;
   return path.join(paths.data, path.relative(root, path.resolve(file)).replace(/^\.work-data[\\/]generations[\\/][a-f0-9]{48}[\\/]/i, ''));
 }
@@ -140706,7 +141420,7 @@ const McpConsumers = (() => {
       // A real local audit thread reuses the existing checkpoint journal; never
       // place the credential, arguments or result in chat/history.
       if (row.tools.some(name => nativeToolTier(name) !== 'read')) {
-        const audit = await createSession({ title: 'MCP file audit / MCP 文件审计: ' + row.label, cwd: row.workspace, origin: 'user' });
+        const audit = await openThread({ by: 'user', title: 'MCP file audit / MCP 文件审计: ' + row.label, cwd: row.workspace });
         row.auditSessionId = audit.id;
       }
       data.consumers.push(row); await store.write(data);
@@ -143468,7 +144182,7 @@ const WorkDataSetup = (() => {
       // budget. A restored plain root may have the same generation-zero authority
       // as its source, so authority alone cannot tell the browser which base serves.
       const maximum=canUpload&&typeof WorkDataRecovery!=='undefined'?WorkDataRecovery.LIMITS.serialized:null;
-      return {ok:true,authority:authority(observed.authority),configMirror:observed.configMirror,maintenance:host.maintenance.status(),job:active?view(active):null,
+      return {ok:true,authority:authority(observed.authority),configMirror:observed.configMirror,maintenance:host.maintenance.status(),...(host.restart?.()?{restart:host.restart()}:{}),job:active?view(active):null,
         selectedBase:observed.base,uploadMaxBytes:Number.isSafeInteger(maximum)&&maximum>0?maximum:null,
         lastResult,...(lastResultError?{lastResultError}:{}),capabilities:{worker:started,upload:canUpload,
           download:transfer()&&lastResult!==null&&!ownTransition()&&(lastResult.backupState===undefined||lastResult.backupState==='present')},processRestartRequired:true};
@@ -143734,7 +144448,7 @@ function workDataSetupReceiptOwner(pathname,body) {
   if(!entry||body.sessionId!==undefined&&entry.sessionId!==body.sessionId)return null;
   return turnSettlers.get(entry.sessionId)||null;
 }
-const workDataSetup = WorkDataSetup.create({maintenance:WorkDataMaintenanceHooks,infrastructure:WorkDataMaintenanceHooks,inspect:workDataSetupInspect,validateDirectories:workDataSetupDirectories,
+const workDataSetup = WorkDataSetup.create({restart:()=>DataBackupHooks.restart?.()||null,maintenance:WorkDataMaintenanceHooks,infrastructure:WorkDataMaintenanceHooks,inspect:workDataSetupInspect,validateDirectories:workDataSetupDirectories,
   workerReady:()=>{
     const hooks=typeof WorkDataMaintenanceRuntimeHooks==='undefined'?null:WorkDataMaintenanceRuntimeHooks;
     return !hooks||typeof hooks.workerReady!=='function'?true:hooks.workerReady()===true;
@@ -151447,7 +152161,27 @@ const DataFolders = ((io, p, cryptoApi) => {
     await each(entries.filter(entry => entry.name !== last), 16, remove); for (const entry of entries) if (entry.name === last) await remove(entry);
     await patiently(() => io.rmdir(dir));
   }
-  return Object.freeze({ key, same, contains, overlap, at, missing, patiently, each, OPTIONAL, SPENT_LISTS, omitReason, managed, looksSealed, encryptionSigns, list, exists, identity, isEmptyOrMissing, freeBytes, flush, writeDurable, hashFile, rename, removeTree, fingerprint, onlyHere });
+  // ── former places (data-origin-v1.json: { roots, works }) ─────────────────────────────────────────────────────
+  // Chats, records and works name files by the path of their time. A path keeps the rules of the computer that wrote it: a
+  // drive letter means Windows, whatever this one is.
+  const rulesOf = value => /^(?:[a-z]:[\\/]|\\\\)/i.test(value) ? p.win32 : p;
+  function former(origin) {
+    const full = rows => (Array.isArray(rows) ? rows.slice(0, 200) : []).filter(row => typeof row === 'string' && rulesOf(row).isAbsolute(row)), roots = new Set();
+    // Until 3.0 the usual folder had another name, and a link of that name was left behind: older chats still name it.
+    for (const root of full(origin?.roots)) { const rules = rulesOf(root); roots.add(root); if (rules.basename(root).toLowerCase() === '.ruyi-workbench') roots.add(rules.join(rules.dirname(root), '.win-claude-workbench')); }
+    return { roots: [...roots], works: [...new Set([...full(origin?.works), ...[...roots].map(root => root + '-components')])] };
+  }
+  // The parts of a path below any of these folders, one row for each folder that it lies in.
+  function below(file, roots) {
+    if (typeof file !== 'string' || !file) return []; const rules = rulesOf(file); if (!rules.isAbsolute(file)) return [];
+    return roots.filter(root => rulesOf(root) === rules).map(root => rules.relative(root, rules.resolve(file))).filter(rel => rel && rel !== '..' && !rel.startsWith('..' + rules.sep) && !rules.isAbsolute(rel))
+      .map(rel => rel.replace(/^\.work-data[\\/]generations[\\/][a-f0-9]{48}[\\/]/i, '').split(rules.sep));
+  }
+  // The work copy of a helper that a file belongs to: something in it, its record or its mark (12b).
+  const helperCopy = (name, prefix = '') => typeof name === 'string' && name.startsWith(prefix) && /^agent-worktrees\/([^/]+?)(?:\.json|\.incomplete)?(?:\/|$)/i.exec(name.slice(prefix.length))?.[1] || null;
+  // More names of one place are listed than places: as it was typed, as a link and as it really is.
+  const places = (rows, more) => [...new Set([...(Array.isArray(rows) ? rows : []), ...more].filter(row => typeof row === 'string' && row))].slice(-60);
+  return Object.freeze({ former, below, helperCopy, places, key, same, contains, overlap, at, missing, patiently, each, OPTIONAL, SPENT_LISTS, omitReason, managed, looksSealed, encryptionSigns, list, exists, identity, isEmptyOrMissing, freeBytes, flush, writeDurable, hashFile, rename, removeTree, fingerprint, onlyHere });
 })(require('node:fs/promises'), require('node:path'), require('node:crypto'));
 
 // Makes one backup file while the program keeps running (docs/architecture/data-backup.md, "Backup").
@@ -151470,11 +152204,11 @@ const DataBackup = ((io, p, cryptoApi, streams, zip) => {
   const stampName = date => date.toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15);
   const PARTIAL = /^Ruyi-\d{8}-\d{6}(?:-\d+)?\.(?:tar\.gz|ruyi-backup)\.(\d{1,10})\.partial$/;
 
-  const README = '\uFEFF' + ['这是如意工作台的数据备份。请在如意里打开：设置 → 备份与恢复 → 从备份恢复。',
+  const README = '\uFEFF' + ['这是如意工作台的数据备份。请在如意里打开：设置 → 通用 → 权限与安全 → 备份与恢复 → 从备份恢复。',
     '如果要手工解压：data 是数据文件夹，components 是组件作品。同一个文件可能出现两次，以后一份为准；',
     'index.ndjson 里列出的才是完整清单，每行有路径、大小和 SHA-256。', '在没有中文代码页的 Windows 上，系统自带的 tar 会漏掉中文名的文件；请用 7-Zip 之类的程序。', '',
-    'Backup of Ruyi workbench. Restore it in the program. When unpacking by hand, a later entry replaces an earlier one with',
-    'the same path, and only the files listed in index.ndjson (path, size, SHA-256) belong to the backup.',
+    'Backup of Ruyi workbench. Restore it in the program: Settings → General → Permissions & safety → Backup and restore.',
+    'When unpacking by hand, a later entry replaces an earlier one with the same path, and only the files listed in index.ndjson (path, size, SHA-256) belong to the backup.',
     'The tar that comes with Windows leaves out names that the code page of the computer cannot show; use 7-Zip or the like.', ''].join('\r\n');
 
   // Everything that belongs into a backup: name in the backup -> { file, size, mtimeMs, id }.
@@ -151564,7 +152298,13 @@ const DataBackup = ((io, p, cryptoApi, streams, zip) => {
   }
 
   function create(host) {
-    const busyNow = () => Object.entries(host.maintenance.status().busy || {}).filter(([, count]) => count > 0).map(([kind, count]) => ({ kind, count }));
+    // Small questions to a model beside the turns (worth remembering? a name for the thread; has a job ended?). With a slow model one takes
+    // up to a minute, so it is waited for while everything still works, also when it comes later.
+    const ASIDE = new Set(['memory-proposal', 'thread-brief', 'hyperlink-wake', 'hyperlink-ask']);
+    const busyNow = () => {
+      const { busy, owners } = host.maintenance.status(), aside = (owners?.open || []).filter(row => ASIDE.has(row.kind)).length;
+      return Object.entries(busy || {}).filter(([, count]) => count > 0).map(([kind, count]) => ({ kind, count })).concat(aside ? [{ kind: 'other', count: aside }] : []);
+    };
     // Waits while everything still works, then closes intake. If running work does not end within a minute after that,
     // intake opens again and the waiting goes on: the interface is never closed for long. With `keep` a successful
     // `work` leaves intake closed; it has taken over the lease then.
@@ -151632,7 +152372,7 @@ const DataBackup = ((io, p, cryptoApi, streams, zip) => {
       const options = { signal, progress: ctx.progress, done: (name, record) => { delete record.body; records.set(name, record); seen.add(name); lost.delete(name); }, lost: (name, error) => { records.delete(name); lost.set(name, error.code || 'EIO'); },
         inspect: (name, bytes, first) => { if (!name.startsWith('data/') || !Folders.managed(name.slice(5))) return; if (first) { sealed.delete(name); carry = ''; } const text = carry + bytes.toString('latin1'); if (Folders.looksSealed(name.slice(5), text)) sealed.add(name); carry = text.slice(-16); } };
       async function* body() {
-        yield Format.entry(Format.MANIFEST, JSON.stringify({ kind: Format.KIND, format: Format.FORMAT, createdAt: created.toISOString(), app: host.version, source: where.start,
+        yield Format.entry(Format.MANIFEST, JSON.stringify({ kind: Format.KIND, format: Format.FORMAT, createdAt: created.toISOString(), app: host.version, source: where.start, names: where.names, works: [...new Set([where.works, where.worksReal])],
           planned: { files: first.rows.size, bytes: first.bytes }, include, omitted: first.omitted }), created.getTime());
         yield Format.entry(Format.README, README, created.getTime());
         ctx.phase('copying'); yield* pack([...first.rows.keys()], first.rows, options);
@@ -151660,6 +152400,11 @@ const DataBackup = ((io, p, cryptoApi, streams, zip) => {
         for (const [name, record] of records) if (!last.rows.has(name)) records.delete(name); else if (!record.id) { records.delete(name); lost.set(name, 'CHANGING'); }
         const gone = [...lost].map(([path, code]) => ({ path, code }));
         if (gone.length && !skipUnreadable) fail('unreadable', { count: gone.length, files: gone.slice(0, 20) });
+        // A work copy of a helper is merged by comparing it with where it began: a file that is missing would count as deleted,
+        // and the merge would delete it in the project. So a copy that is not whole stays out of the backup as a whole.
+        // Beside it lie its record (.json) and the mark of an earlier gap (.incomplete): they belong to it.
+        const copyOf = name => Folders.helperCopy(name, 'data/'), torn = new Set(gone.map(row => copyOf(row.path)).filter(Boolean)), inTorn = name => torn.has(copyOf(name));
+        if (torn.size) { for (const name of records.keys()) if (inTorn(name)) records.delete(name); last.empty = last.empty.filter(dir => !inTorn(dir)); for (const id of torn) { const path = 'data/agent-worktrees/' + id; if (!gone.some(row => row.path === path)) gone.unshift({ path, code: 'HELPER_COPY' }); } }
         // A sealed record needs a key that stays on this computer. Such a backup could not be read anywhere else.
         for (const name of sealed) if (!records.has(name)) sealed.delete(name);
         if (where.leftovers || first.omitted.some(row => row.reason === 'old-key')) for (const name of records.keys()) if (/^data\/agent-runs\/.+\.events\.ndjson\.gz$/i.test(name) && await sealedInside(last.rows.get(name).file)) sealed.add(name);
@@ -151814,8 +152559,10 @@ const DataRestore = ((io, p, cryptoApi) => {
         ctx.phase('checking'); ctx.total(index.files.size, index.bytes); await checkOnDisk(index, out.locate, ctx);
         ctx.phase('finishing'); const hasWorks = [...index.files.keys(), ...index.directories].some(name => name.startsWith('components/')), locked = await locks(staging, secrets), paused = pauseAutomation ? await quiet(staging) : [];
         // Chats name pictures by their full path. The list of places the data lived in lets the program find them again.
-        const origin = await readJson(p.join(staging, ORIGIN)), roots = [...new Set([...(Array.isArray(origin?.roots) ? origin.roots : []), manifest.source].filter(root => typeof root === 'string' && root))].slice(-20);
-        await Folders.writeDurable(p.join(staging, ORIGIN), JSON.stringify({ schema: 1, roots }));
+        const origin = await readJson(p.join(staging, ORIGIN));
+        await Folders.writeDurable(p.join(staging, ORIGIN), JSON.stringify({ schema: 1, roots: Folders.places(origin?.roots, [...Folders.places(manifest.names, []), manifest.source]), works: Folders.places(origin?.works, Folders.places(manifest.works, [])) }));
+        // Backups made before this was known can hold a work copy of a helper that is not whole. It must not be merged (12b).
+        for (const id of new Set((end.unreadable || []).map(row => Folders.helperCopy(row?.path, 'data/')).filter(Boolean))) { const dir = p.join(staging, 'agent-worktrees', id); if (await Folders.exists(dir)) await Folders.writeDurable(dir + '.incomplete', ''); }
         // The marks go after the renames: a folder that still has the unfinished name always has its mark.
         const settle = async (from, to) => { if (await Folders.exists(to)) await io.rmdir(to); await Folders.rename(from, to); };
         if (hasWorks) await settle(works, place_ + '-components'); else await Folders.removeTree(works, MARK);
@@ -151871,7 +152618,7 @@ const DataHome = ((io, p, cryptoApi, fs) => {
     async function where() {
       const start = await real(host.dataRoot()), found = await Folders.encryptionSigns(start), usual = p.resolve(host.usual()), usualReal = await real(usual), works = p.resolve(host.works());
       const generations = found.generation ? (await io.readdir(p.join(start, '.work-data', 'generations')).catch(() => [])).filter(name => /^[a-f0-9]{48}$/.test(name) && name !== found.generation).map(name => p.join(start, '.work-data', 'generations', name)) : [];
-      const place = { start, active: found.active, generation: found.generation, works, worksReal: await real(works), usual, usualReal, explicit: host.explicit(), mode: found.written ? 'encrypted' : 'plain', leftovers: found.leftovers, signs: found.signs, unfinished: found.unfinished,
+      const place = { start, active: found.active, generation: found.generation, works, worksReal: await real(works), usual, usualReal, explicit: host.explicit(), names: Folders.places(host.names?.(), [start]), mode: found.written ? 'encrypted' : 'plain', leftovers: found.leftovers, signs: found.signs, unfinished: found.unfinished,
         receipts: found.generation ? [start, ...generations].map(root => p.join(root, 'hyperlink')) : [], atHome: Folders.same(start, usualReal) && !found.generation };
       return { ...place, obstacle: await obstacleOf(place) };
     }
@@ -152138,7 +152885,7 @@ const DataHome = ((io, p, cryptoApi, fs) => {
           try {
             await refuseLinks(place);      // once more: waiting for the pause can take minutes
             // Works and receipts that an earlier restore left in the usual place are taken along; the current ones win.
-            const seen = Folders.fingerprint(await Folders.list(place.start)), report = await host.converter({ from: place.start, to: incoming, works: incoming + WORKS, worksFrom: place.works, extra: away ? [place.usualReal] : [], keyPackage, password, acceptUnreadable, lockHeld: true, purpose: place.mode === 'encrypted' || place.leftovers ? 'convert' : 'move' }, ctx);
+            const seen = Folders.fingerprint(await Folders.list(place.start)), report = await host.converter({ from: place.start, to: incoming, works: incoming + WORKS, worksFrom: place.works, extra: away ? [place.usualReal] : [], names: place.names, keyPackage, password, acceptUnreadable, lockHeld: true, purpose: place.mode === 'encrypted' || place.leftovers ? 'convert' : 'move' }, ctx);
             await unchanged(place, seen); pointOfNoReturn(ctx); plan = await draw(place, incoming, seen, report);
             await io.mkdir(control, { recursive: true }); await Folders.writeDurable(file, JSON.stringify(plan, null, 2)); await host.flushLogs();
             await forward(plan);
@@ -152159,7 +152906,7 @@ const DataHome = ((io, p, cryptoApi, fs) => {
       const place = await where(); if (restart) fail('restart_first'); await noMoveWaiting(place); const chosen = await host.place(target, place), release = await own([chosen], 'folder_in_use');
       try {
         return await host.settle(ctx, async lease => {
-          const reasonOf = made => made.complete === false ? 'gaps' : 'converted', formers = [place.start, place.worksReal], seen = Folders.fingerprint(await Folders.list(place.start)), report = await host.converter({ from: place.start, to: chosen, works: chosen + WORKS, worksFrom: place.worksReal, extra: [], keyPackage, password, acceptUnreadable, lockHeld: true, purpose: 'convert' }, ctx);
+          const reasonOf = made => made.complete === false ? 'gaps' : 'converted', formers = [place.start, place.worksReal], seen = Folders.fingerprint(await Folders.list(place.start)), report = await host.converter({ from: place.start, to: chosen, works: chosen + WORKS, worksFrom: place.worksReal, extra: [], names: place.names, keyPackage, password, acceptUnreadable, lockHeld: true, purpose: 'convert' }, ctx);
           // The former folder is noted before the start record changes: a kill in between must not make it unknown.
           try { await unchanged(place, seen); pointOfNoReturn(ctx); await remember(formers, reasonOf(report)).catch(() => {}); if (!place.explicit) previous = { ...await setStart(chosen), dirs: [place.start, place.works], made: [chosen, chosen + WORKS] }; } catch (error) { await forget(formers).catch(() => {}); for (const dir of [chosen, chosen + WORKS]) await Folders.removeTree(dir).catch(() => {}); throw error; }
           await remember([place.start], reasonOf(report), { into: await idOf(chosen), seen }).catch(() => {}); closeUntilRestart(lease, place.explicit ? 'set-place' : 'switched', chosen, release); return { target: chosen, report };
@@ -152221,16 +152968,12 @@ const DataHome = ((io, p, cryptoApi, fs) => {
 
     // ── pictures and files that chats name by a former place ────────────────────────────────────────────────────
     let former = null;
-    // Chats keep the paths of the computer that wrote them: a drive letter means Windows rules, whatever this one is.
-    const rulesOf = path => /^(?:[a-z]:[\\/]|\\\\)/i.test(path) ? p.win32 : p;
     async function current(file) {
-      if (typeof file !== 'string') return null; const rules = rulesOf(file); if (!rules.isAbsolute(file)) return null;
-      if (!former || former.root !== host.dataRoot()) { const active = (await where()).active, value = await readJson(p.join(active, 'data-origin-v1.json')); former = { root: host.dataRoot(), active, roots: Array.isArray(value?.roots) ? value.roots.filter(root => typeof root === 'string' && rulesOf(root).isAbsolute(root)) : [] }; }
-      for (const root of former.roots) {
-        if (rulesOf(root) !== rules) continue; let rel = rules.relative(root, rules.resolve(file)); if (!rel || rel === '..' || rel.startsWith('..' + rules.sep) || rules.isAbsolute(rel)) continue;
-        rel = rel.replace(/^\.work-data[\\/]generations[\\/][a-f0-9]{48}[\\/]/i, ''); if (!/^uploads[\\/]/i.test(rel)) continue;
-        const now = p.join(former.active, ...rel.split(rules.sep)); if (!Folders.same(now, file) && await Folders.exists(now)) return now;
-      }
+      if (typeof file !== 'string') return null;
+      if (!former || former.root !== host.dataRoot()) { const place = await where(); former = { root: host.dataRoot(), active: place.active, worksNow: place.works, ...Folders.former(await readJson(p.join(place.active, 'data-origin-v1.json'))) }; }
+      // What a component made lies beside the data and moved with it.
+      for (const [root, rows] of [[former.active, Folders.below(file, former.roots).filter(parts => parts.length > 1 && /^uploads$/i.test(parts[0]))], [former.worksNow, Folders.below(file, former.works)]])
+        for (const parts of rows) { const now = p.join(root, ...parts); if (!Folders.same(now, file) && await Folders.exists(now)) return now; }
       return null;
     }
     return Object.freeze({ where, oldCopies, removeOld, switchTo, undoSwitch, bringHome, convertTo, finishAtStart, takeLease, current, noteRestored: dirs => remember(dirs, 'restored'), known: () => known, restart: () => restart, notice: () => notice, setNotice: value => { notice = value; } });
@@ -152291,7 +153034,7 @@ const DataBackupHost = (() => {
   const preference = { inspect: () => startRecord().inspect(), write: (value, previous, options) => startRecord().write(value, previous, options), remove: receipt => startRecord().remove(receipt) };
   // Our own flush instead of the native helper of the old machinery (13au keeps an owner that is already there).
   try { if (!WorkDataMaintenanceRuntimeHooks.rootPreference) WorkDataMaintenanceRuntimeHooks.rootPreference = WorkDataRootPreference.create({ home: userHome, flush: DataFolders.flush }); } catch { /* asked again when it is needed */ }
-  const home = DataHome.create({ home: userHome, now: Date.now, dataRoot, usual: usualRoot, next: () => defaultDataRoots().next, legacy: () => dataRootSource() === 'legacy', explicit: explicitName, works: componentWorkRoot, preference, adopt: adoptDataRoot, flushLogs: () => flushWorkbenchLogs({ allowFailure: true }), desktop: () => desktopLifetimeBootstrap !== null,
+  const home = DataHome.create({ home: userHome, now: Date.now, dataRoot, usual: usualRoot, next: () => defaultDataRoots().next, legacy: () => dataRootSource() === 'legacy', explicit: explicitName, works: componentWorkRoot, names: () => [path.resolve(dataRoot()), ...dataRootAliases()], preference, adopt: adoptDataRoot, flushLogs: () => flushWorkbenchLogs({ allowFailure: true }), desktop: () => desktopLifetimeBootstrap !== null,
     settle: (ctx, work, options) => backup.settle(ctx, work, options), converter, place: (target, place) => restore.place(target, place),
     async own(dirs) { try { const lease = await ServerOwnership.acquire(dirs); return () => lease.release(); } catch { return null; } } });
   const backup = DataBackup.create({ where: home.where, maintenance, version: VERSION, now: Date.now, alive: processAlive, secrets,
@@ -152360,7 +153103,19 @@ const DataBackupHost = (() => {
     }[error?.code]; return words ? Object.assign(new Error(words.join('\n')), { code: error.code, params: error.params, ruyiStartErrorKind: 'data-dir-owned' }) : error;
   }
 
-  Object.assign(DataBackupHooks, { handle, current: file => home.current(file),
+  ServerOwnership.Hooks.dataMoves = () => job?.state === 'running' || Boolean(home.restart());   // 01g: a start must not wait for this Ruyi then
+  // Where this data was before, for everything that cannot wait for `current`. Read again when the file is another one.
+  let formerly = null;
+  function former() {
+    const file = path.join(paths.data, 'data-origin-v1.json'); let stamp = file;
+    try { const stat = fs.statSync(file, { throwIfNoEntry: false }); if (stat) stamp += '|' + stat.mtimeMs + '|' + stat.size; if (formerly?.stamp === stamp) return formerly;
+      return formerly = { stamp, ...DataFolders.former(stat && safeJsonParse(fs.readFileSync(file, 'utf8'), null)) }; } catch { return formerly || DataFolders.former(null); }
+  }
+  Object.assign(DataBackupHooks, { handle, former,
+    // A folder that cannot be looked at (a network share that is away) must not keep every file from being read.
+    current: file => home.current(file).catch(() => null),
+    // The present place of a file or folder below `area` of a former place, '' for anything else. Whether it is there is not looked at.
+    present(file, area) { const parts = DataFolders.below(file, former().roots).find(row => row.length > 1 && row[0].toLowerCase() === area); return parts ? path.join(paths.data, ...parts) : ''; },
     // Old and restored copies hold the same chats and keys as the data in use, so the file tools stay out of them too (03).
     guardRoots: () => home.known().map(dir => dir.replace(/-components$/i, '')),
     // A works folder that was moved aside is private as a whole.
@@ -152368,6 +153123,8 @@ const DataBackupHost = (() => {
     // Closing the window: a running job is given up; a switch or move that is done keeps its pause, which 13ax takes over.
     async closeForDesktop() { if (job?.state === 'running') { if (job.phase !== 'exchanging') job.abort.abort(new DOMException('cancelled', 'AbortError')); await job.done; } },
     takeLease: () => home.takeLease(),
+    // After a switch or a move nothing is taken in until the program is opened again: the message box says so (13ah status).
+    restart() { const row = home.restart(); return row && { ...row, variable: explicitName(), desktop: desktopLifetimeBootstrap !== null }; },
     // The start was refused. For data of the withdrawn encryption the converter is the way that always remains.
     async failedStartHelp(error) {
       if (process.argv[2] !== 'serve' || !/^work_data/.test(String(error?.code || error?.message || ''))) return '';
@@ -152376,9 +153133,10 @@ const DataBackupHost = (() => {
         + `Ruyi did not change your data. The data in ${root} was saved with the withdrawn experimental encryption and cannot be opened now. Quit Ruyi completely and run Convert-Encrypted-Data.cmd in the program folder: it turns the data into normal data and only reads the original.`;
     },
     async finishAtStart() { const missed = missedDataRoot(), result = await home.finishAtStart().catch(error => { throw stopped(error); }); if (!home.notice() && missed && !result?.finished) home.setNotice({ kind: 'place-missing', path: missed.path }); return result; },
-    // Shown once in the bar at the top; the settings page keeps showing it.
+    // Shown once in the bar at the top; the settings page keeps showing it. The page has its own words for `notice` in both
+    // languages, `message` is for the console.
     startNotice() { const row = home.notice(); if (!row) return null; const message = { 'place-missing': `登记的数据位置现在打不开${row.path ? '：' + row.path : ''}。可能是移动硬盘没有接上。现在用的是普通位置的数据；如果不对，请先关闭如意，接好硬盘再打开。`,
-      'move-cancelled': `上次把数据搬回普通位置没有做完，已经取消，数据仍在原处：${row.path}`, 'move-waits': `上次把数据搬回普通位置没有做完，有程序正开着文件夹 ${row.path}，暂时收不了尾。你的数据完整可用；关掉那个程序后重新打开一次如意。`, 'move-unreadable': `上次搬动数据的记录损坏了：${row.path}。没有改动任何数据。相关的文件夹列在「设置 → 备份与恢复 → 旧的数据副本」里。` }[row.kind]; return message ? { kind: 'data-place', message } : null; } });
+      'move-cancelled': `上次把数据搬回普通位置没有做完，已经取消，数据仍在原处：${row.path}`, 'move-waits': `上次把数据搬回普通位置没有做完，有程序正开着文件夹 ${row.path}，暂时收不了尾。你的数据完整可用；关掉那个程序后重新打开一次如意。`, 'move-unreadable': `上次搬动数据的记录损坏了：${row.path}。没有改动任何数据。相关的文件夹列在「设置 → 通用 → 权限与安全 → 备份与恢复 → 旧的数据副本」里。` }[row.kind]; return message ? { kind: 'data-place', notice: row.kind, path: row.path || '', message } : null; } });
   return Object.freeze({ home, backup, restore, start, cancel, status, converter });
 })();
 
@@ -152548,6 +153306,7 @@ async function desktopLifetimeStop() {
   desktopLifetimeStopping = true; desktopLifetimeDeferredForMaintenance = false;
   // Setup serializes a pending submit/upload before cancelling its own uncommitted job.
   if (await WorkDataSetupHooks.closeForDesktop() === false) { desktopLifetimeDeferredForMaintenance = true; return false; }
+  if (typeof ServerOwnership !== 'undefined') ServerOwnership.announceClosing();   // 从这里起才真的在关:让位给维护交接时锁仍说「有人占着」
   DesktopLifetimeDiagnostic.stage('begin');
   // 3.2:备份一类作业在这里让路;已经切换或搬完的那一次握着停收新活的租约,直接接过来,不再要第二份(13bo takeLease)。
   if (typeof DataBackupHooks.closeForDesktop === 'function') await DataBackupHooks.closeForDesktop();
@@ -154127,6 +154886,10 @@ async function serveWithWorkDataBootRecovery(argv) {
   // The preflight takes a data-root IPC lease and can launch a recovery doctor.
   // Settle any declared desktop host first. startServer reuses this connection.
   await DesktopLifetimeHooks.connect();
+  // 155 §4.3: opened again right after closing. Wait here, before anything about the data is read: the Ruyi that closes may
+  // still be moving it, and finishAtStart passes over a move whose folder somebody holds. One that does not close is
+  // refused below as ever.
+  await ServerOwnership.waitForClosing?.([dataRoot()]);
   // 3.2: a move of the data that was interrupted between two renames is finished before anything reads the data.
   if (typeof DataBackupHooks.finishAtStart === 'function') await DataBackupHooks.finishAtStart();
   await preflightWorkDataBoot();

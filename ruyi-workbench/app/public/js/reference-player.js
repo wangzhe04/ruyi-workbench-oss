@@ -64,7 +64,9 @@ async function referenceStill(player, sheet, fps, signal) {
 }
 
 // An authenticated blob keeps the token out of URLs. Release it when the preview or thread changes.
-export function mountReference(host, path, sessionId, lazy = false, attach = null, motion = null) {
+//   thread   { draft(text), attach?(file) }: the message box this preview belongs to. Without it the one of the workbench,
+//            where `attach` takes the still pictures. A place for reading (`data-reading`) offers none of these buttons.
+export function mountReference(host, path, sessionId, { lazy = false, attach = null, motion = null, thread = null } = {}) {
   if (!host || !canPlayReference(path)) return;
   if (!customElements.get('ruyi-reference')) {
     customElements.define('ruyi-reference', class extends HTMLElement {
@@ -82,6 +84,12 @@ export function mountReference(host, path, sessionId, lazy = false, attach = nul
     return node;
   };
   const isVideo = /\.(mp4|webm)$/i.test(path);
+  const attachHere = thread ? thread.attach : attach;
+  const workbenchDraft = text => {
+    const input = $('promptInput');
+    if (input) input.value += (input.value ? '\n' : '') + text;
+    return input;
+  };
   const load = async () => {
     const controller = new AbortController();
     const player = document.createElement(isVideo ? 'video' : 'audio');
@@ -142,24 +150,23 @@ export function mountReference(host, path, sessionId, lazy = false, attach = nul
       toolbar.append(time);
       const draft = key => {
         player.pause();
-        const input = $('promptInput');
-        if (!input) return;
         const text = t(key, { path: JSON.stringify(path), seconds: player.currentTime.toFixed(3), fps: fps.value, frame: frame() });
-        input.value += (input.value ? '\n' : '') + text;
+        const input = thread ? thread.draft(text) : workbenchDraft(text);
+        if (!input) return;
         input.dispatchEvent(new Event('input', { bubbles: true }));
         input.focus();
         autoGrow(input);
       };
       const actions = el('div', 'reference-tools');
       if (isVideo) {
-        if (attach) {
+        if (attachHere) {
           const capture = async (sheet, control) => {
             player.pause();
             control.disabled = true;
             control.dataset.capturing = '1';
             try {
               const file = await referenceStill(player, sheet, Number(fps.value), controller.signal);
-              if (box.isConnected && !controller.signal.aborted) await attach(file, sessionId);
+              if (box.isConnected && !controller.signal.aborted) await attachHere(file, sessionId);
             } catch {
               if (!controller.signal.aborted) toast(t('media.captureError'), 'err');
             } finally { delete control.dataset.capturing; enableCapture(); }
@@ -191,9 +198,11 @@ export function mountReference(host, path, sessionId, lazy = false, attach = nul
           }
         } else actions.append(button(t('media.build'), () => draft('media.buildDraft')));
       } else actions.append(button(t('media.cue'), () => draft('media.cueDraft')));
-      box.replaceChildren(player, toolbar, actions);
+      box.replaceChildren(player, toolbar, ...(host.closest('[data-reading]') ? [] : [actions]));
     } catch { if (!controller.signal.aborted) fail(t('media.unavailable')); }
   };
-  if (lazy) box.appendChild(button(t('media.preview', { file: fileBasename(path) }), load));
-  else void load();
+  if (!lazy) return void load();
+  const start = button(t('media.preview', { file: fileBasename(path) }), load);
+  start.classList.add('reference-start');
+  box.appendChild(start);
 }

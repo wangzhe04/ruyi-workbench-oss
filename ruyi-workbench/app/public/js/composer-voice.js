@@ -93,6 +93,7 @@ const COMPOSER_VOICE_VAD_MIN_RMS = 0.012;                      // 判「在说�
 const TRANSCRIBE_ERROR_KEYS = Object.freeze({
   'asr.not_configured': 'composer.voice.error.notConfigured',
   'asr.provider_missing': 'composer.voice.error.notConfigured',
+  'asr.component_waiting': 'composer.voice.error.componentWaiting',
   'asr.too_large': 'composer.voice.error.tooLarge',
   'asr.upstream': 'composer.voice.error.upstream',
   'asr.upstream_unreachable': 'composer.voice.error.upstream',
@@ -566,10 +567,11 @@ export function createComposerVoice({
     return true;
   }
 
-  function voiceErrorKey(info) { return privacyFailure(info)?.key || transcribeErrorKey(info); }
+  // What the gate refuses here is speech, so the sentence is about speech and not about pictures and video.
+  function voiceErrorKey(info) { const key = privacyFailure(info)?.key; return key === 'privacy.failure.media' ? 'privacy.failure.voice' : key || transcribeErrorKey(info); }
 
   async function start() {
-    const blocked = privacyVoiceFailure(state?.config);
+    const blocked = privacyVoiceFailure(state?.config, state?.status);
     if (blocked) { fail(blocked.key); input()?.focus(); return; }
     const mine = ++attempt;
     errorKey = '';
@@ -577,20 +579,20 @@ export function createComposerVoice({
     bindEscape(true);
     paint();
     if (composerVoiceNeedsWarmup(state && state.config) && !(await warmUp(mine))) return;
-    const afterWarmup = privacyVoiceFailure(state?.config);
+    const afterWarmup = privacyVoiceFailure(state?.config, state?.status);
     if (afterWarmup) { fail(afterWarmup.key); input()?.focus(); return; }
     let media = null;
     try {
       media = await globalThis.navigator.mediaDevices.getUserMedia({ audio: true });
     } catch (error) {
       if (mine !== attempt) return;
-      const privacy = privacyVoiceFailure(state?.config);
+      const privacy = privacyVoiceFailure(state?.config, state?.status);
       fail(privacy?.key || micErrorKey(error));
       if (privacy) input()?.focus();
       return;
     }
     if (mine !== attempt || phase !== 'starting') { releaseTracks(media); return; }
-    const afterMic = privacyVoiceFailure(state?.config);
+    const afterMic = privacyVoiceFailure(state?.config, state?.status);
     if (afterMic) { releaseTracks(media); fail(afterMic.key); input()?.focus(); return; }
     // 一次录音 = 一个 session：各段按先后排队转写（queue 是一条 Promise 链，保证字按说的顺序落进输入框）。
     const session = { id: mine, discard: false, failedKey: '', sent: 0, inserted: 0, anchor: null, queue: Promise.resolve() };
@@ -599,9 +601,9 @@ export function createComposerVoice({
     // 130：配了实时识别就先试流式路；开会话失败（组件没起来／服务端 409）→ 说一句、原样走按停顿切段。
     if (composerVoiceStreamConfigured(state && state.config) && streamCapable()) {
       try { await startStreaming(media, session); }
-      catch (error) { const privacy = privacyVoiceFailure(state?.config) || privacyFailure(error); if (privacy) { if (sx) streamTeardown(sx, true); sx = null; releaseTracks(media); session.discard = true; fail(privacy.key); input()?.focus(); return; } sx = null; try { notify(t('composer.voice.error.streamFallback'), ''); } catch { /* 无托盘宿主 */ } }
+      catch (error) { const privacy = privacyVoiceFailure(state?.config, state?.status) || privacyFailure(error); if (privacy) { if (sx) streamTeardown(sx, true); sx = null; releaseTracks(media); session.discard = true; fail(voiceErrorKey(privacy.code)); input()?.focus(); return; } sx = null; try { notify(t('composer.voice.error.streamFallback'), ''); } catch { /* 无托盘宿主 */ } }
       if (mine !== attempt || phase !== 'starting') { if (sx) streamTeardown(sx, true); sx = null; releaseTracks(media); return; }
-      const afterStream = privacyVoiceFailure(state?.config);
+      const afterStream = privacyVoiceFailure(state?.config, state?.status);
       if (afterStream) { if (sx) streamTeardown(sx, true); sx = null; releaseTracks(media); session.discard = true; fail(afterStream.key); input()?.focus(); return; }
     }
     if (sx) {
@@ -635,13 +637,13 @@ export function createComposerVoice({
   function streamCapable() { return Boolean(globalThis.AudioContext || globalThis.webkitAudioContext); }
   async function startStreaming(media, session) {
     const opened = await request('/api/audio/stream/sessions', { method: 'POST', body: '{}', headers: { 'content-type': 'application/json' } });
-    const afterOpen = privacyVoiceFailure(state?.config);
+    const afterOpen = privacyVoiceFailure(state?.config, state?.status);
     if (afterOpen) { releaseTracks(media); session.discard = true; }
     if (afterOpen && !opened.ok) throw Object.assign(new Error(afterOpen.code), { code: afterOpen.code });
     if (!opened.ok) { let raw = ''; try { raw = await opened.text(); } catch {} throw new Error(raw || 'stream open failed'); }
     let body;
     try { body = await opened.json(); } catch (error) { if (afterOpen) throw Object.assign(new Error(afterOpen.code), { code: afterOpen.code }); throw error; }
-    const afterBody = afterOpen || privacyVoiceFailure(state?.config);
+    const afterBody = afterOpen || privacyVoiceFailure(state?.config, state?.status);
     if (afterBody) {
       releaseTracks(media); session.discard = true;
       if (body?.id) void request('/api/audio/stream/sessions/' + String(body.id), { method: 'DELETE' }).catch(() => {});
@@ -1028,7 +1030,7 @@ export function createComposerVoice({
   }
 
   function onClick() {
-    if (phase !== 'recording' && phase !== 'starting' && phase !== 'warming') { const blocked = privacyVoiceFailure(state?.config); if (blocked) { fail(blocked.key); input()?.focus(); return; } }
+    if (phase !== 'recording' && phase !== 'starting' && phase !== 'warming') { const blocked = privacyVoiceFailure(state?.config, state?.status); if (blocked) { fail(blocked.key); input()?.focus(); return; } }
     if (phase === 'setup') { openSetup(); return; }   // 128f-⑭：去设置里把语音识别开起来
     if (phase === 'transcribing') return;
     if (phase === 'recording') { stop(); return; }

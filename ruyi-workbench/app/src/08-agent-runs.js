@@ -3181,7 +3181,7 @@ function agentEnvelopeArtifacts(node) {
   const seen = new Set();
   const push = v => { const x = String(v || '').trim().slice(0, 240); if (x && !seen.has(x)) { seen.add(x); out.push(x); } };
   if (Array.isArray(node && node.artifacts)) for (const a of node.artifacts) push(a && (a.ref || a.path || a));
-  if (node && node.isolation && node.isolation.path && !['merged', 'clean'].includes(node.isolation.status)) push(node.isolation.path);
+  if (node && node.isolation && node.isolation.path && !['merged', 'clean'].includes(node.isolation.status)) push((SubWorkspaceHooks.here?.(node.isolation) || node.isolation).path);
   return out.slice(0, 20);
 }
 // Delivered means injected into local context, not provider acceptance or agent action.

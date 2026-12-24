@@ -13,6 +13,33 @@ test('opening, pointer drawing, reverse coordinates, keyboard add/remove and can
   a.equal(f.dialog().querySelector('ol').children.length,1);a.equal(f.calls.length,count);a.equal(f.record.protectedImage,accepted);a.equal(f.record.chosenImageRegions,undefined);
   f.button('common.cancel').onclick();a.equal(f.dialog(),undefined);a.equal(f.record.imageEditing,undefined);a.equal(f.timers.size,0);a.equal(f.document.activeElement,f.trigger);
 });
+// 155 §3.2: the column of the steward shows a thread that the workbench does not have open. That is the usual case there.
+test('a picture in the column belongs to the thread of the column, not to the one that is open in the workbench',async()=>{
+  const f=await fixture(),mine=f.state.currentSession.id;let shown=mine;const isCurrent=()=>shown===mine;f.state.currentSession={id:'another'};
+  await a.rejects(f.prepareProtectedImages([f.record],mine,{force:true}),/reviewRequired/,'nobody says that the thread is in front of the person');
+  await f.prepareProtectedImages([f.record],mine,{force:true,review:true,regions:null,isCurrent});a.equal(JSON.parse(f.calls.filter(row=>row.method==='POST').at(-1).body).sessionId,mine);a.ok(f.record.protectedImage);
+  f.open({sessionId:mine,isCurrent});f.fill([16,12,4,3]);f.button('mediaImage.addRegion').onclick();f.button('mediaImage.applyRegions').onclick();await f.settle();
+  const request=JSON.parse(f.calls.filter(row=>row.method==='POST').at(-1).body);a.equal(request.sessionId,mine);a.equal(request.regions.boxes.length,1);f.button('common.close').onclick();
+  shown='yet another';await a.rejects(f.prepareProtectedImages([f.record],mine,{force:true,isCurrent}),/reviewRequired/,'the column went on to another thread');
+});
+test('the column answers for its own thread wherever a picture is prepared',async()=>{
+  // The real tray and the real composer of the column, with the page around them made up.
+  const {pathToFileURL}=require('node:url'),path=require('node:path'),js=name=>import(pathToFileURL(path.join(__dirname,'../../ruyi-workbench/app/public/js',name)).href);
+  const node=()=>({children:[],classList:{add(){},remove(){},toggle(){}},dataset:{},style:{},append(...x){this.children.push(...x);},appendChild(x){this.children.push(x);return x;},setAttribute(){},addEventListener(){},remove(){},set innerHTML(v){this.children=[];}});
+  const trays={column:node()},had={window:globalThis.window,localStorage:globalThis.localStorage,document:globalThis.document,fetch:globalThis.fetch,FileReader:globalThis.FileReader};
+  globalThis.window=globalThis;globalThis.localStorage={getItem:()=>null,setItem(){},removeItem(){}};globalThis.document={createElement:node,createElementNS:node,getElementById:()=>node(),querySelector:()=>null,querySelectorAll:()=>[],addEventListener(){}};
+  const asked=[];globalThis.fetch=async(url,o={})=>{asked.push([String(url),o.body?JSON.parse(o.body):null]);return new Response(JSON.stringify(String(url).includes('/api/upload')?{ok:true,file:{id:'p1',name:'photo.png',kind:'image',size:3}}:{ok:false,error:'stop here'}),{status:String(url).includes('/api/upload')?200:409,headers:{'content-type':'application/json'}});};
+  globalThis.FileReader=class{readAsDataURL(){this.result='data:image/png;base64,AAAA';setTimeout(()=>this.onload?.({target:this}),0);}};
+  try{
+    const {state}=await js('state.js'),{createAttachmentTray}=await js('attachment-tray.js'),{createThreadComposer}=await js('steward-thread-composer.js');
+    Object.assign(state,{config:{privacyModeV1:'enhanced'},currentSession:{id:'workbench'},attachments:[]});
+    const tray=createAttachmentTray({apiErrText:e=>String(e.message||e),onChange(){}});tray.trayAt({host:()=>trays.column,id:()=>'column'});
+    await tray.uploadFiles([{name:'photo.png',size:3}],'column');
+    a.deepEqual(asked.filter(([url])=>url.includes('/images/prepare')).map(([,body])=>body.sessionId),['column'],'the server is asked, for the right thread');
+    const given=[];const composer=createThreadComposer({byId:()=>({value:'look'}),id:()=>'column',note(){},fail(){},after:async()=>{}});a.equal(typeof composer.connect,'function');composer.connect({trayAt:()=>({render(){},add(){},list:()=>[{id:'p1'}],uploading:()=>0,sent(){}}),prepareImages:async(...args)=>{given.push(args);throw Error('stop here');}});if(composer.submit)await composer.submit();if(given.length)a.equal(given[0][2].isCurrent(),true);
+  }finally{Object.assign(globalThis,had);}
+  a.match(require('node:fs').readFileSync(path.join(__dirname,'../../ruyi-workbench/app/public/js/steward-thread-composer.js'),'utf8'),/prepare\(files, sid, \{ isCurrent: \(\) => sid === id\(\) \}\)/);
+});
 test('Apply issues one fresh prepare, displays the new exact URL and blocks send until close',async()=>{
   const f=await fixture(),old=f.record.protectedImage;f.open();f.fill([16,12,4,3]);f.button('mediaImage.addRegion').onclick();
   f.button('mediaImage.applyRegions').onclick();await f.settle();

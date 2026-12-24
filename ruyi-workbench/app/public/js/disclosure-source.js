@@ -3,8 +3,9 @@
 const sources = new WeakMap();
 export function bindDisclosureSource(node, locator, document) {
   if (!node || !locator || typeof document !== 'string') return null;
-  const { messageSnapshot, ...publicLocator } = locator;
-  const record = Object.freeze({ node, document, messageSnapshot, locator: Object.freeze({ ...publicLocator,
+  // `shown` gives the session the node was drawn from, where that is not the one the workbench has open.
+  const { messageSnapshot, shown, ...publicLocator } = locator;
+  const record = Object.freeze({ node, document, messageSnapshot, shown, locator: Object.freeze({ ...publicLocator,
     messageIdentity: Object.freeze({ ...locator.messageIdentity }) }) });
   sources.set(node, record); return record;
 }

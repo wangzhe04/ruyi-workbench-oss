@@ -117,8 +117,8 @@ async function getToken(port) {
     'S32 steerSessionCore 里不再有遗留字符串错误（每一处拒绝都走 steerRefusal，否则真原因会被归一抹平）');
   // ② 服务端权威：回合已经结束时，前端不许把用户的话卡在框里 —— 当新回合发出去。
   //    判据是【码】不是中文句子（38 号文 §7 ④ 已裁决不搞关键词表）。
-  ok(app.includes("=== 'steer.no_live_turn'") && app.includes('skipSteer: true'),
-    'S33 前端按码兜底：服务端说没有在途回合 → 作废信念、按普通回合重发（skipSteer 防来回弹跳）');
+  ok(app.includes("if (r.channel === 'turn') {") && app.includes('skipSteer: true'),
+    'S33 服务端说这条线程其实空着 → 作废信念、按普通回合重发（skipSteer 防来回弹跳）');
   ok(!/steerFail[\s\S]{0,400}进行中的回合/.test(app),
     'S34 兜底不靠匹配中文句子');
   // ③ 根因：state.sessionRelay 全仓只有一个写入口（session-experience 的 captureLiveTurn，跟着
@@ -155,7 +155,7 @@ async function getToken(port) {
   const sendingSteer = composer.send('发送的插话');
   composer.response.resolve({ ok: true, injected: true });
   await sendingSteer;
-  ok(composer.calls[0]?.url === '/api/steer' && composer.nodes.promptInput.value === ''
+  ok(composer.calls[0]?.say === true && composer.nodes.promptInput.value === ''
     && composer.nodes.sendBtn.onclick === composer.runtime.stopTurn,
   'S16 steerPrompt 清空输入后按钮回落停止');
   const editedComposer = composerFixture();
@@ -168,8 +168,8 @@ async function getToken(port) {
   const keptDraft = editedComposer.nodes.promptInput.value === '请求期间写的新草稿'
     && editedComposer.nodes.sendBtn.onclick !== editedComposer.runtime.stopTurn;
   await editedComposer.nodes.sendBtn.onclick();
-  ok(keptDraft && editedComposer.calls[1]?.url === '/api/steer'
-    && editedComposer.calls[1].body.text === '请求期间写的新草稿',
+  ok(keptDraft && editedComposer.calls[1]?.say === true
+    && editedComposer.calls[1].body.message === '请求期间写的新草稿',
   'S16b 插话请求期间编辑的新草稿保留，按钮仍能把新草稿递为插话');
   // 50-fix(Steer 双消息):回声去重不限时(provider drain 可远超旧 15s 窗)
   ok(!app.includes('now - s.ts < 15000'), 'S17 steered 回声去重无 15s 窗(不限时文本队列)');
@@ -297,7 +297,7 @@ async function getToken(port) {
     const createdC = await post(WP, '/api/sessions', { title: 'steer-print', cwd: HOME }, hdr);
     const sidC = createdC.session.id;
     const turnC = streamChat(WP, { sessionId: sidC, message: 'thinking about this task', cwd: HOME });
-    await sleep(300);
+    for (let i = 0; i < 400 && !turnC.events.some(e => e.type === 'process' && e.state === 'running'); i++) await sleep(50);   // 满载时 300 ms 还没开跑
     const c1 = await post(WP, '/api/steer', { sessionId: sidC, text: 'print 模式插话' }, hdr);
     ok(!!c1 && c1.ok === false && /print 模式/.test(errText(c1.error)), 'C1 print 模式 steer 被人话拒绝 (got ' + errText(c1 && c1.error) + ')');
     await turnC.done.catch(() => {});

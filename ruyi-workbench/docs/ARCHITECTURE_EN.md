@@ -17,8 +17,8 @@ This is the English companion to [架构说明](ARCHITECTURE_CN.md).
 > **14** (the factory permission level becomes "Smart auto" for fresh installs only; a config already on disk that
 > never stored a level is pinned back to `default`).
 >
-> **Four structural changes since v2.5.0**: (1) the source went from 17 modules to **72** (the authoritative list is
-> `app/src/manifest.json`), with the number-13 HTTP router and steward family alone accounting for 21 files;
+> **Four structural changes since v2.5.0**: (1) the source went from 17 modules to many smaller ones (the authoritative
+> list is `app/src/manifest.json`); the number-13 HTTP router and steward family is the largest group;
 > (2) native tools went **52 → 119** on the `TOOL_HANDLERS` axis, whose single source of truth is `nativeTools` in
 > the repository-root `facts.json` (77 non-steward registrations, gated by engine, permission and capabilities, plus 42 steward-only `steward_*` tools); (3) new route
 > families were added — steward, scheduler, an SSE event stream, speech transcription and the migration center —
@@ -104,13 +104,13 @@ limit, upstream error — is normalized into `ok: false` rather than thrown.
 
 ## Modular build
 
-The product is a single-file `app/server.js`; source lives in `app/src/` (**72 modules**; the authoritative list is
+The product is a single-file `app/server.js`; source lives in `app/src/` (the authoritative list of the modules is
 `app/src/manifest.json`) joined in dependency order by `app/build.js`. Edit modules under `src/` and rebuild the
 product with `node app/build.js` (`node app/build.js --check` reports staleness).
 
 **The module number prefix is the dependency layer.** `module-dependency-policy.json` declares the permitted edges
-and `dev-harness/module-dependency-graph.js --check` pins them: currently **72 modules / 551 module edges / 1 nontrivial SCC (31 modules)** (a reading
-taken when this was written; the generated artifacts are authoritative), generated into `docs/architecture/module-dependency-graph.{json,md}`.
+and `dev-harness/module-dependency-graph.js --check` pins them. The current numbers of modules, edges and cycles are
+in the generated `docs/architecture/module-dependency-graph.{json,md}`.
 
 - **00–02** boot and persistence: `00-boot` (constants, `CONFIG_SCHEMA`, `SESSION_SCHEMA`, port budget),
   `01-config` (defaults and `normalizeConfig`), `01b-route-auth` (the deny-by-default `ROUTE_AUTH` table),
@@ -141,7 +141,7 @@ taken when this was written; the generated artifacts are authoritative), generat
   `09b-replan-ledger` / `09d-token-estimation`, `10-context-governance` (two-level automatic and manual compaction,
   `runAgentWake` which wakes the main conversation when background agents finish, and the wave-111 switch decision
   points), `11-native-tools` with `11b-file-text-io`, `11c-file-visual-io` and `11d-media-inspection`, `12-tool-dispatch` (the `TOOL_HANDLERS` registry).
-- **the 13 family (21 files)** HTTP and the steward runner: `13-http-router` is the single request entry point and
+- **the 13 family** HTTP and the steward runner: `13-http-router` is the single request entry point and
   dispatcher (including port binding and what happens when the port is taken), delegating by domain to `13b` (API
   domain routes, including `POST /api/audio/transcribe`), `13c` (overlay), `13d` (core domain), `13e` (the
   rebuildable Mission / Intervention index; the file name keeps its old label), `13f` (native tool schemas) and
@@ -180,7 +180,7 @@ with the user's next message instead.
 
 ## Data root
 
-**Known integrity limit (2026-10-16):** run only one `serve` instance per data root. A different port does not isolate persisted state: a second startup can cancel the first instance’s pending interventions and overwrite its runtime handshake. An exclusive data-root lease is pending in the [Steward 3.x plan](../../docs/optimization-plan/62-steward-3x-iterations.md). Normal `mcp` children of the active server are a separate supported path.
+**One `serve` instance per data root.** Since 3.1 `serve` takes an exclusive lock on the data root before startup recovery or migration (`01g-server-ownership`; on Windows a named pipe that ends with the process). A second instance is refused, also on another port, and leaves the pending interventions and the runtime handshake of the first one alone. Normal `mcp` children of the active server are a separate supported path and share the data root.
 
 The data root contains config.json, runtime metadata, sessions, uploads, logs, generated files, checkpoints,
 playbooks, skills, web cache, agent runs, workflows, worktrees, usage ledgers, and memory. Sensitive paths are not

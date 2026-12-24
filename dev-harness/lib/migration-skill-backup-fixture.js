@@ -24,7 +24,7 @@ function createMigrationSkillBackupFixture(parent, overrides = {}) {
     const key = Buffer.from(master);
     return { key, instanceId: state.instance, release: async () => { state.releases++; key.fill(0); } };
   } };
-  const context = {
+  const context = { DataBackupHooks: {},
     require, Buffer, process, console, crypto, fs, fsp, path, paths, WorkDataStore: fx.store, WorkDataCrypto: fx.crypto, WorkDataChunks: fx.chunks,
     os: { homedir: () => path.join(dir, 'home') },
     SKILL_ID_RE: /^[A-Za-z0-9_-]{1,64}$/, MigrationHooks: {}, VERSION: 'unit',

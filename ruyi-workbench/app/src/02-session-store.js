@@ -2305,7 +2305,9 @@ function applySessionMetaPatch(session, patch, options = {}) {
   // an existing cwd). The turn engine reads `cwd || session.cwd`, so this becomes the working dir for the
   // next turn. No existence check — a stale/moved folder simply resolves at run time like any manual entry.
   if (typeof patch.cwd === 'string' && patch.cwd.trim()) {
-    session.cwd = path.resolve(patch.cwd.trim());
+    const moved = path.resolve(patch.cwd.trim());
+    rememberFormerFolder(session, moved);
+    session.cwd = moved;
     ThreadWorkspace.noteHead(session);
   }
   return session;
@@ -5100,6 +5102,16 @@ function isUntitledSessionTitle(title) {
   return !v || v === 'New session' || v === '新会话' || v === 'New chat';
 }
 
+// Where the thread worked before, newest first. Its HyperLink works stay in the ledger of that folder, and the window finds them
+// there (13bq). Only a folder change writes this, and the folder it is in now is never on the list.
+const FORMER_FOLDERS_MAX = 8;
+function rememberFormerFolder(session, next) {
+  const key = dir => process.platform === 'win32' ? dir.toLowerCase() : dir, before = String(session.cwd || '');
+  if (!before || key(path.resolve(before)) === key(next)) return;
+  const rest = (Array.isArray(session.formerCwds) ? session.formerCwds : []).filter(dir => typeof dir === 'string');
+  session.formerCwds = [path.resolve(before), ...rest].filter((dir, i, all) => key(dir) !== key(next) && all.findIndex(other => key(other) === key(dir)) === i).slice(0, FORMER_FOLDERS_MAX);
+}
+
 const IMPORTED_MESSAGE_ROLE_MAX = 32;
 // 安全走查 S10:导入来的消息是外来文本(可能是别人分享的会话文件、含伪造的「用户已授权…」对话),每条打来源标记
 // meta.imported:true,让这条线程里的内容始终能被认出是导入的。meta【整个替换】而不是合并:文件自带的 meta
@@ -5112,7 +5124,7 @@ function sanitizeImportedSessionMessages(raw) {
     .map(m => ({ ...m, meta: { imported: true } }));
 }
 
-async function createSession({ title, cwd, origin, engineRoute }) {
+async function createSession({ title, cwd, origin, engineRoute, identity }) {
   // The New Thread button can be used while cold-start CLI discovery is in flight.
   // Only route selection below needs to wait, and only when reusing a previous CLI.
   if (bootCliPathProbesPending() && !cliPathsScopeEntered()) {
@@ -5171,7 +5183,9 @@ async function createSession({ title, cwd, origin, engineRoute }) {
     // 所以经典壳送来的「新会话」/「New chat」仍然算没名字。与「用户手改标题」写的是同一个字段:
     // 显示优先级只有一条 —— 人给的名字 > 生成的名字 > 原话。
     ...(isUntitledSessionTitle(safeTitle) ? {} : { titleSource: 'user' }),
+    ...(identity || {}),   // 只有 openThread 给:身份跟着第一次落盘走
   };
+  if (!session.titleSource) delete session.titleSource;
   // 落盘前就补齐 normalizeSession 的默认字段(todos / skills / memories / memoriesExplicit / memoryExclusions ……)。
   // 修前新会话头缺这几个键,第一次 loadSession 判 changed → load_normalize 回写 —— 光是「点开看一眼」就把
   // updatedAt 推到现在,这条会话跳到列表最上面(rail-session-search 浏览器件在 Windows CI 上偶发红的根因)。
@@ -5180,6 +5194,33 @@ async function createSession({ title, cwd, origin, engineRoute }) {
   // 121-K2a(§6.1 第 4 条):新线程。missionId 在 3.0 里建会话时 == sessionId(见上面那一行),
   // 真正归到别的任务是后来 missionAttachThread 的事(它自己派 thread.adopted)。
   RUYI_EVENTS.emit('thread.created', { sessionId: id, missionId: String(session.missionId || ''), title: String(session.title || '') });
+  return session;
+}
+
+// ThreadHooks.say(req, res)  人对线程说话的唯一入口,由 13br 填(它要够到引擎、待决与仲裁器,路由在它前面)。
+const ThreadHooks = {};
+
+// 3.2(155 号文 §3.2 第 3 条):开线程的唯一入口。线程是谁开的只决定下面这张表里的几格(谁替你做决定、收件箱管不管它),
+// 别的字段、建法、落盘次序人人一样。修前是三份写法(13d 你自己、13k 管家、13s 定时任务),身份在第一次落盘【之后】才补上 ——
+// 中间那一小会儿盘上是一条普通线程;开线程时替记忆预热也只有你自己那一路做。
+//   launchedBy  收件箱第四源的「管家关心」(13i);createdBy  出身标,放宽权限的判据只读它(13k);origin  来源三值(见 createSession)。
+const THREAD_OPENERS = Object.freeze({
+  user: Object.freeze({ origin: 'user' }),
+  steward: Object.freeze({ origin: 'steward', launchedBy: 'steward', createdBy: 'steward' }),
+  schedule: Object.freeze({ origin: 'schedule', launchedBy: 'steward', createdBy: 'steward' }),
+});
+// titleSource  名字是谁起的;'' = 标题只是把原话抄了一遍,等自动起名。缺省按 createSession(给了名字就是人起的)。
+// shape        建好之后、交给别人之前要补的格(文件夹、技能、委托书、档位)。它要真实的线程编号,所以在第一次落盘之后跑,跑完再存一次。
+async function openThread({ by, title, cwd, messages, engineRoute, kind, titleSource, shape }) {
+  if (!Object.hasOwn(THREAD_OPENERS, by)) throw new Error('openThread: unknown opener ' + String(by));
+  const { origin, ...opener } = THREAD_OPENERS[by];
+  const identity = { ...opener, ...(kind ? { kind } : {}), ...(titleSource === undefined ? {} : { titleSource }) };
+  const session = await createSession({ title, cwd, messages, engineRoute, origin, identity });
+  if (shape) {
+    await shape(session);
+    await saveSession(session);
+  }
+  MemorySemanticHooks.opened?.(session);
   return session;
 }
 
@@ -7352,8 +7393,9 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
   // leaves the persisted chat intact; never publish a successful rewind or replay file effects.
   // Match ordinary checkpoint rollback's lock order J → ledger. Never take J while
   // holding the ledger: its guard-session read also merges receipts.
+  let untold = [];   // 更早回合的作业在后面才结束的消息:那条作业还在,它的结束不能跟着撤掉
   await withJournalWriteLock(sessionId, async () => {
-    if (EventStreamHooks.rewindBackgroundJobs) await EventStreamHooks.rewindBackgroundJobs(sessionId, removedJobIds, rollbackDiscardedFiles);
+    if (EventStreamHooks.rewindBackgroundJobs) untold = await EventStreamHooks.rewindBackgroundJobs(sessionId, removedJobIds, rollbackDiscardedFiles, discarded) || [];
     else {
       await rollbackDiscardedFiles();
       if (removedJobIds.length && EventStreamHooks.forgetBackgroundJobs) await EventStreamHooks.forgetBackgroundJobs(sessionId, removedJobIds);
@@ -7361,6 +7403,7 @@ async function rewindSessionArtifactContents(sessionId, targetTurnSeq, rollbackF
   });
 
   session.messages = messages.slice(0, cutIndex);
+  if (untold.length && Array.isArray(session.backgroundJobSeen)) session.backgroundJobSeen = session.backgroundJobSeen.filter(id => !untold.includes(id));
   // providerHistory cleared — lazy-reseed rebuilds it on the next turn (see block comment above).
   session.providerHistory = [];
   session.providerHistoryCursor = 0;

@@ -1982,6 +1982,11 @@ function activeOpenAiProvider(config) {
 // 保守估算标 estimated,这套纪律抄第二份迟早分叉(一边补了超时一边没补)。落在 05 是因为两个消费面
 // (12 工具派发、13b 域路由)都【已有】到 05 的依赖边 —— 落这里零新增模块边(12→13b 反而是一条新增
 // 前向边);且 resolveProvider 本就住本文件(providerBaseWithV1 在 04h,更早加载)。两函数不碰 req/res,失败回 { failure }。
+// 选着的本机组件在等更新(155 §4.3):选择留着,用的时候说清要先更新哪一个,不去打一个没人听的端口。
+function asrComponentWaits(providerId, config) {
+  const note = providerId.startsWith('toolbox-') ? componentUpdateNote(providerId.slice(8), config) : '';
+  return note ? { failure: { code: 'asr.component_waiting', params: {}, message: note, status: 409 } } : null;
+}
 function resolveAsrProvider(config) {
   const asrProviderId = String(config.asrProviderId || '').trim();
   const asrModel = String(config.asrModel || '').trim();
@@ -1993,6 +1998,8 @@ function resolveAsrProvider(config) {
   if (!provider) {
     return { failure: { code: 'asr.provider_missing', params: { providerId: asrProviderId }, message: '语音识别所选服务商不存在', status: 409 } };
   }
+  const waits = asrComponentWaits(asrProviderId, config);
+  if (waits) return waits;
   return { provider, asrModel };
 }
 // 130(51 号文 §2.3):实时识别端点 —— 与 resolveAsrProvider 同口径,只是键不同、且模型必须带 asr-stream 标记
@@ -2007,6 +2014,8 @@ function resolveAsrStreamProvider(config) {
   if (!provider) {
     return { failure: { code: 'asr.provider_missing', params: { providerId }, message: '实时识别所选服务商不存在', status: 409 } };
   }
+  const waits = asrComponentWaits(providerId, config);
+  if (waits) return waits;
   const marked = (Array.isArray(provider.models) ? provider.models : []).some(m => m && m.id === model && Array.isArray(m.caps) && m.caps.includes('asr-stream'));
   if (!marked) {
     return { failure: { code: 'asr.stream_not_configured', params: { providerId, model }, message: '所选模型不是流式识别端点', status: 409 } };
@@ -2185,6 +2194,9 @@ async function providerFixCompletion(provider, model, messages, options) {
   const signal = options && options.signal;
   const build = plain => wire.encodeQuick({ model, messages, plain, provider });
   const once = async bodyObj => {
+    // 两个调用方送来的都是刚说出口的话(句尾改错、从修改里学)。发送前保护开着时一概不问模型:听错的写法和代号并排,就把被藏起来的名字说出来了。
+    // 每一发之前现问;这里到 04h 绑定当前策略之间没有 await,之后再开保护由那边拦。
+    if (typeof PrivacyGateway !== 'undefined' && PrivacyGateway.protectedNow()) return { status: 0, ok: false, j: null, error: 'protected' };
     // 20 s 超时;有的端点／代理不理 stream:false 照样回 SSE —— 由 04h 拼成一份非流式回体(sseFallback)。
     // 调用方的 signal(回合/请求取消)与那个 20 s 超时在 04h 合流,但取消不报成超时。
     const r = await providerPostJsonOnce({ url, headers, body: bodyObj, timeoutMs: 20000, sseFallback: true, signal });
@@ -2343,7 +2355,7 @@ function asrHyperlinkReceipt(wire, audio, text) {
 // 133f:warmup=true 是 /api/audio/warmup 装模型用的静音探针 —— 走的就是这一条出站路径(所以「预热好了」＝「真请求不会再等加载」),
 // 但它不是用户的一次转写:成功时不记账、不记 asr_transcribe_ok(调用方自己记 asr_warmup);失败照记,并标 warmup。
 async function transcribeAudioViaProvider(provider, asrModel, { audio, contentType, filename, language, prompt, warmup, hyperlink, sessionId, signal }) {
-  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed(await readConfig());
+  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaProvider(provider.id, await readConfig());
   // 出站目标 URL【只来自配置】(audioBaseUrl || baseUrl),绝不接受请求体里的地址(威胁模型见 13b audio 域头注)。
   //   transcriptions:multipart(Node 内置 FormData+Blob)→ {base}/audio/transcriptions;
   //   chat-audio    :application/json + input_audio data URI → {base}/chat/completions。
@@ -2430,24 +2442,25 @@ async function transcribeAudioViaProvider(provider, asrModel, { audio, contentTy
   }
   // Toolbox startup/config refresh can await after the initial media check. Commit
   // against the current process policy, with no await or stale config before fetch.
-  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed();
+  if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.mediaRecipient(target, provider.id);
   signal?.throwIfAborted();
   let slot = provider.id === 'toolbox-asr-shim' ? RuyiHyperLink.admit('asr-shim', { sessionId }, true, snapshot) : null;
   // A job of another component may have ended unseen. Ask once, then check the media policy again before anything is sent.
   if (slot?.busy && await RuyiHyperLink.askHolders()) {
-    if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.assertMediaAllowed();
+    if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.mediaRecipient(target, provider.id);
     signal?.throwIfAborted();
     slot = RuyiHyperLink.admit('asr-shim', { sessionId }, true, snapshot);
   }
   if (slot?.busy) return { busy: slot.busy, failure: { code: slot.busy.code, message: slot.busy.error, params: {}, status: 409 } };
   try {
-    upstream = await fetch(target, { method: 'POST', headers, body: payload, signal: AbortSignal.timeout(120000), ...(rlink ? { redirect: 'error' } : {}) });
+    upstream = await sendRecording(target, provider.id, { method: 'POST', headers, body: payload, signal: AbortSignal.timeout(120000), ...(rlink ? { redirect: 'error' } : {}) });
     // 错误体只留 8 KB(下面再脱敏、裁到 1000 字符回显);成功体留 4 MB —— 修前成功体也裁在 8 KB,一段十几分钟的
     // 录音转出来的 JSON 被拦腰截断,解析失败报成「上游响应缺少 text 字段」。恶意巨体仍不伺候。
     upstreamText = await upstream.text();
     const bodyCap = upstream.ok ? 4 * 1024 * 1024 : 8192;
     if (upstreamText.length > bodyCap) upstreamText = upstreamText.slice(0, bodyCap);
   } catch (err) {
+    if (String(err && err.code || '').startsWith('privacy.')) throw err;   // 闸拦下的不是「连不上」
     const isTimeout = err && (err.name === 'TimeoutError' || err.name === 'AbortError');
     return failed({ code: 'asr.upstream_unreachable', params: {}, message: isTimeout ? 'ASR 上游超时(120s)' : ('ASR 上游不可达: ' + String(err && err.message || err)), status: 502 }, isTimeout ? 'timeout' : redact(String(err && err.message || err)));
   } finally { slot?.release(); }

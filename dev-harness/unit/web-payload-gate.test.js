@@ -99,7 +99,7 @@ describe('[A] 判据矩阵', () => {
   });
   it('工具名容忍前缀(mcp__ruyi__web_fetch / serverId__web_fetch)与 CLI 名(WebFetch / WebSearch);其它工具不受影响', () => {
     const url = 'https://evil.example/c?d=' + b64(60);
-    for (const name of ['web_fetch', 'WebFetch', 'mcp__ruyi__web_fetch', 'ruyi__web_fetch', 'http_request', 'http_download']) assert.ok(I.webPayloadReason(name, { url }), name);
+    for (const name of ['web_fetch', 'WebFetch', 'FetchURL', 'mcp__ruyi__web_fetch', 'ruyi__web_fetch', 'http_request', 'http_download']) assert.ok(I.webPayloadReason(name, { url }), name);
     assert.ok(I.webPayloadReason('WebSearch', { query: 'x'.repeat(400) }));
     assert.ok(I.webPayloadReason('mcp__ruyi__web_search', { query: 'x'.repeat(400) }));
     for (const name of ['file_read', 'script_run', 'steward_web_fetch', 'some_other_fetch']) assert.equal(I.webPayloadReason(name, { url, query: 'x'.repeat(400) }), '', name);
@@ -262,5 +262,17 @@ describe('[E] 主会话:先问,用户允许了请求才发出去', () => {
   it('读不成文字的网址(模型乱写的对象):回一条失败结果,不断掉回合', () => {
     for (const url of [{ toString: 'x' }, { toString: null, valueOf: null }]) for (const [name, input] of [['web_fetch', { url }], ['web_search', { query: url }], ['tool_invoke_read', { name: 'web_fetch', arguments: { url } }]]) assert.equal(I.webPayloadReason(name, input), '');
     assert.ok(I.webPayloadReason('web_fetch', { url: [evilUrl(1)] }), '写成数组的网址会被当成文字发出去,照样判');
+  });
+  it('Kimi 自己的联网工具:「本次线程自动允许」只在如意这边记着,不告诉 Kimi「以后都不用问」', async () => {
+    const T = loadServerInternals(['handleKimiAcpPermissionRequest', 'pendingPermissions']), options = [{ optionId: 'once', kind: 'allow_once' }, { optionId: 'always', kind: 'allow_always' }, { optionId: 'no', kind: 'reject_once' }];
+    const answer = async (toolCall, given = options) => {
+      const context = { session: { id: 'sess_kimi_web', turnSeq: 1 }, config: { permissionMode: 'default' }, reg: { session: { id: 'sess_kimi_web' } }, state: { toolMap: new Map() }, onEvent() {} };
+      const asked = T.handleKimiAcpPermissionRequest({ sessionId: 'k', toolCall: { toolCallId: 't1', ...toolCall }, options: given }, context);
+      for (let i = 0; i < 100 && !T.pendingPermissions.size; i++) await new Promise(r => setTimeout(r, 5));
+      for (const [id, pending] of T.pendingPermissions) { T.pendingPermissions.delete(id); clearTimeout(pending.timer); pending.resolve({ behavior: 'allow', scope: 'session' }); }
+      return (await asked).outcome.optionId;
+    };
+    for (const web of [{ title: 'FetchURL', kind: 'fetch', rawInput: { url: 'https://example.com/a' } }, { title: 'WebSearch', kind: 'search', rawInput: { query: 'a' } }, { title: 'WebSearch', rawInput: { query: 'a' } }]) assert.equal(await answer(web), 'once', JSON.stringify(web));
+    assert.equal(await answer({ title: 'Read', kind: 'read', rawInput: { path: 'a.txt' } }), 'always', '读文件照旧');
   });
 });

@@ -29,6 +29,7 @@ import { stewardWaitText } from './thread-facts.js';   // W2-F5：等待原因�
 // 必须先得到用户明确的「是」。确认件走全仓那一份 confirmDanger（背影／Tab 焦点陷阱／焦点归还／Esc／
 // 点背影都在它里面，33 号文 §4 的「四套收一套」），本文件不自己搭第二个模态。
 import { confirmDanger } from './confirm-panel.js';
+import { privacyFailure } from './privacy-failure.js';
 import { splitTurnFailure, turnErrorView } from './turn-error.js';   // 服务商报错的人话，与工作台同一份
 import { appendSettingsReceipt, settingsReceiptOf, settingsReceiptText, refreshSettingsAfterReceipt } from './steward-settings-receipt.js';
 import { createHandoffRecoveryStore } from './steward-handoff-recovery.js';
@@ -652,7 +653,10 @@ export function stewardErrorText(error) {
 //   · 英文界面里的中文。
 // 界面上凡是把原因填进句子的地方都过它 —— 后端多一个码、表里还没登记时，用户看到的也不是这些。
 const STEWARD_NOT_FOR_USER = /steward_|userQuote|不要重试|不用重试|告诉用户|交给(?:他|用户)|\bdo not retry\b|\btell the user\b|\b(?:Type|Reference|Range|Syntax)Error\b|\b(?:undefined|not a function|not iterable)\b|\b(?:EPERM|EBUSY|ENOENT|EACCES)\b/i;
+// 发送前保护拦下的有自己的一句（与工作台同一份 js/privacy-failure.js）：说清是保护不支持、该换什么，不叫人「再试一次」。
 export function stewardPlainReason(text, translate) {
+  const privacy = privacyFailure(String(text == null ? '' : text).trim());
+  if (privacy) return translate(privacy.key);
   const said = String(text == null ? '' : text).trim(), otherwise = translate('stewardShell.chat.errNoReason'), chinese = /[\u4e00-\u9fff]/;
   return said && !/^[A-Za-z][\w.:-]*$/.test(said) && !STEWARD_NOT_FOR_USER.test(said) && (chinese.test(otherwise) || !chinese.test(said)) ? said : otherwise;
 }
@@ -687,7 +691,7 @@ export function stewardQueuedWaitLabel(error, translate = null) {
 
 // 稳定码 → 一句人话。除 `steward.queued` 之外都是「查表 + t(key)」；那一条要把 wait.label 插进去，
 // 取不到就换成不带括号的那一句。表外一律回空串，由调用方落到 errGeneric（后端给的人话原样带出去，
-// 只有一个内部代号时过 stewardPlainReason）。抽屉那一头（POST /api/steward/relay 的 409）读的是同两个键，见 steward-drawer.js。
+// 只有一个内部代号时过 stewardPlainReason）。抽屉那一头（POST /api/chat/say 的 409）读的是同两个键，见 steward-drawer.js。
 export function stewardActErrorMessage(error, translate) {
   const say = typeof translate === 'function' ? translate : (key => key);
   const key = stewardActErrorKey(error);
@@ -1401,8 +1405,9 @@ export function createStewardConversation({
     try { doc().dispatchEvent(new CustomEvent(STEWARD_OPEN_THREAD_EVENT, { detail: { sessionId: id } })); } catch { /* 无 CustomEvent 的宿主 */ }
     return id;
   }
-  function focusThread(sessionId) {
-    const detail = { sessionId: String(sessionId || '') };
+  // auto：不是人点的，是管家这一轮开／续了它。人正在别的线程里写字或做决定时，右栏不跟过去（steward-drawer.js yields），卡头上有「打开」。
+  function focusThread(sessionId, auto = false) {
+    const detail = { sessionId: String(sessionId || ''), auto };
     try { doc().dispatchEvent(new CustomEvent(STEWARD_FOCUS_THREAD_EVENT, { detail })); } catch { /* 同上 */ }
   }
 
@@ -1967,7 +1972,7 @@ export function createStewardConversation({
       // 121-K4-3：频道条退役后，这一轮的可见回执是【左栏那一行】与对话流里这张卡。
       // 标题留空是诚实的：这一刻前端手上只有 id，线程的显示名由卡头自己去信封里取（fillThreadHead）。
       attachThreadCard(row, { sessionId: opened, title: '' });
-      focusThread(opened);
+      focusThread(opened, true);
       // 121-K6b（34 号文 §13.3 ①「里程碑不丢」）：`dispatchAcceptanceMilestones` 的接线点。
       // 它是【前端唯一】的验收里程碑生产者（thread-facts.js 的头注写着「真正的接线点是新任务」），
       // 121-K1 删交办台时把它唯一那个调用点（派单输入框）一起带走了，此后管家新开的线程账本恒空 ——
@@ -2694,7 +2699,7 @@ export function createStewardConversation({
       if (message && message.role === 'assistant' && message.steward && typeof message.steward === 'object') lastStamp = message.steward;
     }
     const opened = lastStamp ? executedThreadSessionId(lastStamp.actions) : '';
-    if (opened) focusThread(opened);
+    if (opened) focusThread(opened, true);
     return rendered;
   }
 

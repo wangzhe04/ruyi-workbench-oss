@@ -31,7 +31,13 @@ Object.assign(RuyiHyperLink, (() => {
   const adopted = new Set();
   function studioOf(module, entry) {
     const root = module.studio?.(entry) || '', identity = moduleIdentity(module, entry);
-    const known = module.adopts ? [identity, launchIdentity(entry)] : [identity];
+    // A bundled component works below <data folder>-components: after a restore or a move that is another studio, but the
+    // records and files are the same ones.
+    const places = root && DataBackupHooks.former?.().works || [], real = file => { try { return fs.realpathSync.native(file); } catch { return path.resolve(file); } };
+    const inside = (outer, inner) => { const rel = path.relative(outer, inner); return rel.startsWith('..') || path.isAbsolute(rel) ? '' : rel; };
+    const own = places.length ? inside(componentWorkRoot(), root) || inside(real(componentWorkRoot()), real(root)) : '';
+    const former = own ? places.map(place => short(JSON.stringify([module.component, (/^(?:[a-z]:|\\\\)/i.test(place) ? path.win32 : path).join(place, ...own.split(path.sep))]))) : [];
+    const known = [...new Set([identity, ...(module.adopts ? [launchIdentity(entry)] : []), ...former])];
     const names = new Set(known), key = row => [root,row.identity,row.run].join('|');
     const owns = row => typeof row?.identity === 'string' && (known.includes(row.identity) || adopted.has(key(row)));
     // A selection, a plan, a label and a step of a brief name their receipt and are judged by it.
@@ -59,12 +65,12 @@ Object.assign(RuyiHyperLink, (() => {
     }
     // A job stays filed under the identity of its first record. Refs, selections and labels name that run.
     async function identityOf(dir, id) {
-      if (!module.adopts) return identity;
-      for (const name of known) for (const suffix of ['',...module.suffixes])
+      if (known.length === 1) return identity;
+      for (const name of known) for (const suffix of ['',...(module.suffixes||[])])
         if (await fsp.lstat(path.join(dir, short(name+'/'+id+suffix)+'.json')).catch(() => null)) return name;
-      return (await records(dir, id))[0]?.identity || identity;
+      return module.adopts && (await records(dir, id))[0]?.identity || identity;
     }
-    return { module, entry, identity, root, names, owns, scan, settle, recognise, records, identityOf,
+    return { module, identity, root, names, owns, scan, settle, recognise, records, identityOf,
       runOf: async (dir, id, suffix = '') => short(await identityOf(dir, id)+'/'+id+suffix),
       read: async (dir, name) => {
         const row = await read(dir, name);
@@ -74,20 +80,25 @@ Object.assign(RuyiHyperLink, (() => {
   }
   // The modules this caller can use now, each with the identity its receipts carry. An empty identity means no access.
   function access(config, ctx) {
-    const rows = new Map();
-    for (const found of RuyiHyperLinkModules.list(enabledToolboxComponents(config))) {
+    // A component that waits for an update is not called by anybody. The person still sees what it made, and can only look.
+    const rows = new Map(), waiting = ctx?.viewer ? componentsWaiting(config) : [];
+    for (const found of RuyiHyperLinkModules.list([...enabledToolboxComponents(config), ...waiting])) {
       const {module,component} = found;
       if (!module) continue;
       let entry = null, studio = null, identity = '';
+      const late = waiting.includes(component);
       if (module.server) {
         entry = component && entryFor(module, config, ctx);
-        if (entry && (!module.statusTool || mcpToolAllowed(entry, module.statusTool))) {
-          studio = studioOf(module, entry);
+        // The person at the page sees what a component made also when this thread may not use it (13bq). Without entry
+        // nothing is asked, called or offered.
+        const known = entry || ctx?.viewer && component && (late ? toolboxMcpEntry(component) : entryFor(module, config, {...ctx, session:null}));
+        if (known && (!module.statusTool || mcpToolAllowed(known, module.statusTool))) {
+          studio = studioOf(module, known);
           identity = studio.identity;
         }
       } else if (!module.component) identity = module.identity;
       else if (component && module.allowed?.(config) !== false) identity = short(JSON.stringify(component.run));
-      rows.set(module.id, {...found, entry, studio, identity});
+      rows.set(module.id, {...found, entry, studio, identity, limited:!entry && !!studio || late && !!identity});
     }
     const get = id => rows.get(id);
     const of = id => rows.get(id)?.module || general;
@@ -96,7 +107,8 @@ Object.assign(RuyiHyperLink, (() => {
       // Transcripts and video references have no studio. They belong to the component in this project, whatever command
       // started it when they were made.
       visible: row => { const mine=row?.identity && rows.get(row.profile); return !!mine && !!mine.identity &&
-        (mine.studio ? mine.studio.owns(row) : !!mine.module.component || mine.identity === row.identity); },
+        (mine.studio ? mine.studio.owns(row) : !!mine.module.component || mine.identity === row.identity) &&
+        (!ctx?.only || ctx.only.has(row.run) || ctx.only.has(row.identity+'/'+row.jobId)); },
       read: async (dir, name) => {
         const row = await read(dir, name);
         if (row !== damaged) for (const studio of studios) await studio.recognise(dir, row);
@@ -366,8 +378,8 @@ Object.assign(RuyiHyperLink, (() => {
     const list = [...rows.values()].filter(row => row !== damaged && row.jobId && HyperLinkThreads.pending.includes(row.state) && open.visible(row))
       .sort((a,b) => (b.updated||0)-(a.updated||0)).slice(0, 64);
     return await Promise.all(list.map(async row => {
-      const {module,studio} = open.get(row.profile), {ended='',at=0} = studio ? await filesSay(module, studio.root, row.jobId) : {};
-      return {row, module, ended, quiet: !ended && (!module.localStatus && row.state !== 'submitting' || Date.now() - Math.max(at, row.updated||0) > staleMs)};
+      const {module,studio,limited} = open.get(row.profile), {ended='',at=0} = studio ? await filesSay(module, studio.root, row.jobId) : {};
+      return {row, module, ended, limited, quiet: !ended && (!module.localStatus && row.state !== 'submitting' || Date.now() - Math.max(at, row.updated||0) > staleMs)};
     }));
   }
   // The page looks at the project: a component whose own files say that a job ended is asked for the result, one whose
@@ -382,7 +394,7 @@ Object.assign(RuyiHyperLink, (() => {
     let questions = 0;
     for (const {row,module,ended,quiet} of waiting) {
       const {component,entry,studio} = open.get(row.profile), key = dir + row.run;
-      if (!studio || !ended && !quiet) continue;
+      if (!studio || !entry || !ended && !quiet) continue;
       const job = {dir,module,component,entry,id:row.jobId,part:partOf(module,row),ctx:{session:ctx.session,workingDir:ctx.workingDir,projectDir:ctx.projectDir},config};
       const since = underway(job), pause = ended || !module.localStatus ? askAgainMs : Math.max(askAgainMs, staleMs/3);
       const asked = since || questions < 8 && Date.now() - (lately.get(key)||0) >= pause ? learn(job) : null;
@@ -400,18 +412,26 @@ Object.assign(RuyiHyperLink, (() => {
     return {names, rows, waiting};
   }
   // How many jobs still work, and how many have ended without a checked result: those that will stand on this shelf.
+  // `unasked`: nobody asks for them from here, because this thread may not use the component.
   function countUnfinished({rows, waiting}, shown) {
     const out = {running:0, waiting:0}, seen = new Set();
     // One job can have two records, one of them about its main files alone.
-    for (const {row,module,ended} of waiting) if (!seen.has(row.profile + row.jobId) && seen.add(row.profile + row.jobId) && HyperLinkThreads.pending.includes(rows.get(row.run)?.state) && module.makes(row) && shown(row)) out[ended ? 'waiting' : 'running']++;
-    return out.running || out.waiting ? out : undefined;
+    for (const {row,module,ended,limited} of waiting) if (!seen.has(row.profile + row.jobId) && seen.add(row.profile + row.jobId) && HyperLinkThreads.pending.includes(rows.get(row.run)?.state) && module.makes(row) && shown(row)) { const kind = limited ? 'unasked' : ended ? 'waiting' : 'running'; out[kind] = (out[kind]||0)+1; }
+    return out.running || out.waiting || out.unasked ? out : undefined;
   }
   // One look at a job that a thread left behind. {ended, state, row} when it is over, {running} while the component says
   // so, {gone} when this thread may not know any more, and {} for no answer. Without a connection only the state file of
   // the component tells, so there is an end without a checked record.
   async function lookAfter(job, config) {
     const found = enabled(config) && !config.workDataEncryptionV1 ? moduleFor(job.server, config) : null, entry = found && entryFor(found.module, config, job.ctx);
-    if (!entry) return {gone:true};
+    if (!entry) {
+      // Its component was replaced by a version that waits for an update: nobody can be asked now, but the job is not forgotten,
+      // and its own state file can still tell the end.
+      const late = enabled(config) && !config.workDataEncryptionV1 && componentsWaiting(config).find(c => c.id === job.module.component), known = late && toolboxMcpEntry(late);
+      if (!known) return {gone:true};
+      const {ended} = await filesSay(job.module, studioOf(job.module, known).root, job.id);
+      return {waits:componentUpdateNote(late.id, config), ...(ended ? {state:ended} : {})};
+    }
     const {module,component} = found, client = connection(module, entry), root = studioOf(module, entry).root, now = Date.now();
     const {told, at=0, ended, words} = await filesSay(module, root, job.id);
     // A question went unanswered. Until the component answers or writes its file again, silence is what there is.
@@ -579,7 +599,7 @@ Object.assign(RuyiHyperLink, (() => {
     if (!['submit','status','cancel'].includes(role)) return direct(input);
     // A component that keeps the user's own words answers only the project it worked for. An id from elsewhere leaves no
     // record here either: a record opens the files of the job, see made().
-    if (!submits && found.component.bundled && found.component.storesText && enabled(ctx.config)) {
+    if (!submits && found.component.bundled && found.component.rules.storesText && enabled(ctx.config)) {
       const id = args[toolRow(name).id];
       const ours = async () => (await studio.records(await project(ctx), id)).some(row => row.state !== 'not_submitted');
       if (module.jobId(id) && !await ours().catch(() => false))
@@ -836,18 +856,25 @@ Object.assign(RuyiHyperLink, (() => {
       status:row.module.statusTool||undefined,files:row.module.files?.master,clock:row.module.clock?.unit})),
       componentHelp:'Call submit tools directly, the host waits. Resume a pending job by the status tool with rlinkWait. List work with action=library profile=<component>. action=file ref=<ref> gives the local path. An answer with segmentCount left its times out: action=observe run=<run> startMs endMs reads them. Place files with hyperlink_select layers.'}:{};
   }
+  // Installed components that cannot be used until one side is updated: said here, so that nobody goes looking for them.
+  function waitingForUpdate(config) {
+    const waiting=scanToolboxComponents().map(c=>componentUpdateNote(c.id,config)).filter(Boolean);
+    return waiting.length?{waitingForUpdate:waiting}:{};
+  }
   function capabilities(args,open,config) {
     const persistence=!config.workDataEncryptionV1, version='2.0.0';
     const profiles=[...open.rows.values()].filter(row=>row.identity && !row.module.quiet?.(config)).map(row=>row.module.id);
     const about={schema,version,persistence,profiles,help,open,offered};
     const all=[...open.rows.values()].filter(row=>row.module.guides), guides=all.filter(row=>row.identity);
     const query=typeof args.query==='string' && args.query.trim()?args.query:'';
-    for (const row of guides) if (Object.hasOwn(row.module.guides,query)) return {...row.module.guides[query]({...about,row}),...(query===''||query==='summary'?declaredHelp(open):{})};
+    for (const row of guides) if (Object.hasOwn(row.module.guides,query)) return {...row.module.guides[query]({...about,row}),...(query===''||query==='summary'?{...declaredHelp(open),...waitingForUpdate(config)}:{})};
     const absent=query && all.find(row=>Object.hasOwn(row.module.guides,query));
+    const waits=absent && componentUpdateNote(absent.module.component,config);
+    if (waits) return problem('disabled',waits,{profiles});
     if (absent) return problem('disabled',absent.module.name+' is not available here. It is not installed, switched off or not allowed in this thread.',{profiles});
     if (query) return problem('query','There is no guide with this name. Use one of queries, or omit query for the full guide.',
       {queries:guides.flatMap(row=>Object.keys(row.module.guides)).filter(Boolean)});
-    return {ok:true,schema,version,persistence,...help,profiles,...declaredHelp(open)};
+    return {ok:true,schema,version,persistence,...help,profiles,...declaredHelp(open),...waitingForUpdate(config)};
   }
   // The table itself, for the page.
   function modules(open) {
@@ -860,7 +887,7 @@ Object.assign(RuyiHyperLink, (() => {
         .map(({role,type})=>({role,type,kind:kindOf(module,{type})}));
       const missing=live && module.source==='declared'?[...module.tools.keys()].filter(name=>!live.some(t=>t.name===name))
         .map(name=>({field:'tools.'+name,code:'missing_tool',message:'The connected component has no tool with this name.'})):[];
-      return {id:module.id,name:module.name,nameEn:module.source==='declared'?component?.nameEn:undefined,source:module.source,available:!!row?.identity,component:module.component,version:component?.version||'',panel:module.panel,
+      return {id:module.id,name:module.name,nameEn:module.source==='declared'?component?.nameEn:undefined,source:module.source,available:!!row?.identity,...(row?.limited?{limited:true}:{}),component:module.component,version:component?.version||'',panel:module.panel,
         halves:module.halves,clock:module.clock||null,timeline:module.halves.includes('files') && (!!module.clock || roles.some(r=>['audio','video'].includes(r.kind))),roles,
         tools:[...tools.values()].map(t=>({name:t.name,role:t.role==='query'?'info':t.role,gpu:!!t.gpu,paid:!!t.paid,network:!!t.network,...(t.native?{native:true}:{}),offered:t.native?!!row?.identity:names.has(t.name)}))
           .sort((a,b)=>a.name.localeCompare(b.name)),
@@ -1292,10 +1319,11 @@ Object.assign(RuyiHyperLink, (() => {
   }
   // Pictures, films and sound of an enabled component, for the ordinary file preview (chat, Artifacts tab). A component
   // keeps them in its own studio, outside every workspace. `real` is a resolved path; nothing else there is readable.
-  async function studioMedia(real, config, session) {
+  async function studioMedia(real, config) {
     if (config.workDataEncryptionV1 || !HyperLinkFiles.playable(real)) return false;
-    for (const {module} of RuyiHyperLinkModules.list(enabledToolboxComponents(config))) {
-      const entry = module?.files && entryFor(module, config, {session});
+    const waiting = componentsWaiting(config);
+    for (const {module,component} of RuyiHyperLinkModules.list([...enabledToolboxComponents(config), ...waiting])) {
+      const entry = module?.files && (waiting.includes(component) ? toolboxMcpEntry(component) : entryFor(module, config));   // whatever the thread may call: the file is there and belongs to the person
       try {
         const root = entry && module.studio?.(entry), relative = root && path.relative(await fsp.realpath(root), real);
         if (!relative || relative.startsWith('..') || path.isAbsolute(relative) || !module.viewable(relative.split(path.sep))) continue;
@@ -1311,7 +1339,19 @@ Object.assign(RuyiHyperLink, (() => {
   const master=(args,ctx,config)=>artifactBytes(args,ctx,config,true);
   function scopeStamp(config,ctx) {
     return enabled(config) && !config.workDataEncryptionV1 ? sha(JSON.stringify([ctx.session.cwd,
-      ...[...access(config,ctx).rows.values()].map(row=>row.module.id+row.identity)])) : '';
+      ...[...access(config,ctx).rows.values()].map(row=>row.module.id+row.identity+(row.limited?'!':''))])) : '';
+  }
+  // The components a person may look at and this thread may not call, and the one whose library answers when none is named.
+  function limited(config,ctx) {
+    const rows=[...access(config,ctx).rows.values()];
+    return {ids:new Set(rows.filter(row=>row.limited).map(row=>row.module.id)),shelf:rows.find(row=>row.module.actions?.library)?.module.id};
+  }
+  // For the window of a person (13bq): where the records of a folder lie, and the jobs behind some runs in it. Both only read.
+  const ledger=real=>{ const key=sha(real); return {id:key.slice(0,16),dir:path.join(paths.data,'hyperlink',key)}; };
+  async function family(dir,runs) {
+    const only=new Set(runs);
+    for (const run of runs) { const row=await read(dir,run+'.json'); if (row && row!==damaged && row.jobId) only.add(row.identity+'/'+row.jobId); }
+    return only;
   }
   // A model gets short library rows, the page draws whole ones.
   function concise(args,reply) {
@@ -1457,6 +1497,6 @@ Object.assign(RuyiHyperLink, (() => {
     const fits=works=>row=>!works?.cut?.includes(row.run);
     return {links,news:works=>fresh.filter((_,i)=>fits(works)(links[i])).map(({id})=>id),told:works=>HyperLinkThreads.told(session.id,heard.filter((_,i)=>fits(works)(links[fresh.length+i])))};
   }
-  return { call, inspect, openJobs, takeResults, worksNow, lookAfter, concise, capture, admit, computeSnapshot, artifactBytes, preview, master, studioMedia, scopeStamp, overheard, offer, roleOf, speaks, servers, statusTools, statusToolOf,
+  return { contract: RuyiHyperLinkModules.contract, call, inspect, openJobs, takeResults, worksNow, lookAfter, concise, capture, admit, computeSnapshot, artifactBytes, preview, master, studioMedia, scopeStamp, limited, ledger, family, overheard, offer, roleOf, speaks, servers, statusTools, statusToolOf,
     paidTool, programs, leases, declaration, takesPart, made, jobId:general.jobId };
 })());

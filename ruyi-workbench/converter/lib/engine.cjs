@@ -27,7 +27,7 @@ async function claim(dir, final) {
 
 // from: what source.look found. extra: the older data of the usual place ("move back"): its receipts, work trees and works
 // are taken along; the current ones win.
-async function convert({ found, key, target, works, worksFrom, extra = [], acceptUnreadable = false, purpose = 'convert', keys = [], extras = [], unprotect = D.unprotect, protect = D.protect, signal, onProgress = () => {} }) {
+async function convert({ found, key, target, works, worksFrom, extra = [], spelled = [], acceptUnreadable = false, purpose = 'convert', keys = [], extras = [], unprotect = D.unprotect, protect = D.protect, signal, onProgress = () => {} }) {
   const staging = target + '.incomplete', worksStaging = works + '.incomplete', report = { records: 0, rows: 0, files: 0, bytes: 0, attachments: 0, skillVersions: 0, leftOut: {}, aside: [], unreadable: [], gaps: [], renamed: [], revived: [], links: [], locked: [], relocked: [], noWorks: '', unfinished: found.unfinished };
   const expect = [], check = () => signal?.throwIfAborted();
   const note = (rel, row) => { expect.push([rel, row]); report.files++; report.bytes += row.size; };
@@ -283,8 +283,15 @@ async function convert({ found, key, target, works, worksFrom, extra = [], accep
     for (const { root, options, value } of sources) { const now = (await D.list(root, options)).files; for (const rel of now.keys()) if (!value.files.has(rel) && !isLog(rel)) fail('source_changed', { path: rel }); for (const [rel, row] of value.files) if (now.get(rel)?.id !== row.id) { if (!isLog(rel)) fail('source_changed', { path: rel }); if (root === found.active && rel === INDEX) listMoved = true; } }
     if (listMoved) { await fs.rm(D.at(staging, INDEX), { force: true }); forgetFile(INDEX); }
     // Chats name pictures by their full path; the program looks below the present folder when the old one is meant.
-    const former = JSON.parse(await fs.readFile(path.join(staging, 'data-origin-v1.json'), 'utf8').catch(() => '{}')), origin = [...new Set([...(Array.isArray(former.roots) ? former.roots : []), ...(found.package ? [] : [found.start, found.active]), ...extra])].slice(-20);
-    await fs.rm(path.join(staging, 'data-origin-v1.json'), { force: true }); await D.writeNew(path.join(staging, 'data-origin-v1.json'), [Buffer.from(JSON.stringify({ schema: 1, roots: origin }))]);
+    let former = null; try { former = JSON.parse(await fs.readFile(path.join(staging, 'data-origin-v1.json'), 'utf8')); } catch { /* none, or damaged: the list starts anew */ }
+    const texts = rows => (Array.isArray(rows) ? rows : []).filter(row => typeof row === 'string' && row), origin = [...new Set([...texts(former?.roots), ...(found.package ? [] : [...texts(spelled), found.start, found.active]), ...extra])].slice(-60);
+    const formerWorks = [...new Set([...texts(former?.works), ...(worksFrom ? [worksFrom] : []), ...worksRoots.map(row => row.root)])].slice(-60);
+    await fs.rm(path.join(staging, 'data-origin-v1.json'), { force: true }); await D.writeNew(path.join(staging, 'data-origin-v1.json'), [Buffer.from(JSON.stringify({ schema: 1, roots: origin, works: formerWorks }))]);
+    // A work copy of a helper that is not whole must not be merged: what is missing would be deleted in the project (12b).
+    // A missing link does not: the merge refuses links by itself.
+    for (const id of new Set([...report.unreadable, ...report.gaps].filter(row => !/^link_/.test(row.reason || row.kind)).map(row => /^agent-worktrees\/([^/]+?)(?:\.json|\.incomplete)?(?:\/|$)/i.exec(row.path)?.[1]).filter(Boolean))) {
+      const dir = path.join(staging, 'agent-worktrees', id); if (await fs.stat(dir).then(stat => stat.isDirectory(), () => false)) await fs.writeFile(dir + '.incomplete', '');
+    }
     report.digest = F.sha(JSON.stringify(expect.map(([rel, row]) => [rel, row.sha256]).sort())); report.works = worksExpect.length;
     if (purpose === 'convert') { await fs.rm(path.join(staging, REPORT), { force: true }); await D.writeNew(path.join(staging, REPORT), [Buffer.from(describe(report, found))]); }
     // The mark goes after the renames: a folder that still has the unfinished name always has it.
