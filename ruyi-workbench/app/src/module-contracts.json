@@ -199,6 +199,7 @@
         "usageParseTail",
         "usageRangeLowerMs",
         "usageSplitComplete",
+        "usageTodayCost",
         "usageTsDateMemo",
         "usageTsIsCanonical",
         "validateBootRootPreference",
@@ -2203,6 +2204,7 @@
         "journalImagesMatch",
         "journalIndexPath",
         "journalJsonStore",
+        "journalKeepUndone",
         "journalNextEntrySeq",
         "journalObservationOwnerMac",
         "journalObservationOwnersValid",
@@ -2356,6 +2358,7 @@
         "recordMissionStalledChange",
         "recordTurnFiles",
         "recoverSessionBodyState",
+        "refuseHeldSession",
         "registerIntervention",
         "registerWorkspaceAttribution",
         "releaseSessionBodyLineCache",
@@ -2523,6 +2526,7 @@
         "workspaceBaselinePathKey",
         "workspaceBaselineRemainingMs",
         "workspaceBaselineSnapshotsEqual",
+        "workspaceBaselineUnseen",
         "workspaceJournalBusy",
         "writeMissionContainer",
         "writeSessionHead",
@@ -2837,6 +2841,13 @@
           "symbol": "sessionWriteChains",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "storageFailure",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -3279,6 +3290,7 @@
         "PREVIEW_IMG_MIME",
         "PREVIEW_TEXT_EXTS",
         "PREVIEW_TEXT_MAX",
+        "PROGRAM_FOLDERS",
         "PROJECT_RUN_FILES",
         "PrivacyFileIoHooks",
         "PrivacyRecipientHooks",
@@ -3339,7 +3351,9 @@
         "invalidFileName",
         "isAutoLoadedLaunchConfigPath",
         "isBrowserDocumentTarget",
+        "isDesktopComponentTool",
         "isOsCriticalPath",
+        "isProgramFilePath",
         "isSensitiveDataPath",
         "isSensitiveHardlinkAlias",
         "isSensitiveHardlinkStat",
@@ -3372,6 +3386,7 @@
         "privacyMapBounded",
         "privacyQueryDrives",
         "probeGitCliAsync",
+        "programRoots",
         "providerIsLocal",
         "readFilePreview",
         "readdirTimed",
@@ -3456,6 +3471,13 @@
         },
         {
           "provider": "00-boot.js",
+          "symbol": "externalRoot",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "fs",
           "kinds": [
             "read"
@@ -3466,6 +3488,13 @@
           "symbol": "fsp",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "isPkg",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -3687,6 +3716,13 @@
         },
         {
           "provider": "04-permission-runtime.js",
+          "symbol": "isEquivalentDesktopAccServer",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
           "symbol": "logEvent",
           "kinds": [
             "call"
@@ -3695,6 +3731,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "mcpDropInDirs",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "sanitizeServerId",
           "kinds": [
             "call"
           ]
@@ -3821,6 +3864,7 @@
         "MCP_FAILURE_COOLDOWN_MS",
         "MCP_RETIRE_LIMIT_MS",
         "MCP_STDIO_LINE_MAX_CHARS",
+        "MCP_THIS_COMPUTER",
         "MCP_TOOLS_LIST_MAX_PAGES",
         "ManagedMcp",
         "McpHttpClient",
@@ -3958,6 +4002,7 @@
         "mcpRuntimeCommon",
         "mcpServerRequestReply",
         "mcpShortHash",
+        "mcpSseMessageAddress",
         "mcpStartingClients",
         "mcpStartupRpcMs",
         "mcpToolAllowed",
@@ -4440,6 +4485,20 @@
         {
           "provider": "05-claude-engine.js",
           "symbol": "mcpArgsForDisplay",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "05-claude-engine.js",
+          "symbol": "mcpLostValues",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "05-claude-engine.js",
+          "symbol": "mcpUpsertEntry",
           "kinds": [
             "call"
           ]
@@ -6614,6 +6673,7 @@
         "CLAUDE_ENDPOINT_PRESETS",
         "KEY_MASK_PREFIX",
         "MCP_ARG_REDACTED_MARK",
+        "MCP_START_FIELDS",
         "PROVIDER_MODEL_CAPS",
         "PROVIDER_PRESETS",
         "SENSITIVE_HEADER_RE",
@@ -6649,7 +6709,9 @@
         "mcpEntryIdKey",
         "mcpEntryIsRemote",
         "mcpEntryTrimmed",
+        "mcpLostValues",
         "mcpSecretValueOrCleared",
+        "mcpUpsertEntry",
         "memoryPreflightMustPropagate",
         "providerFixCompletion",
         "providerLaunchUrls",
@@ -7807,6 +7869,7 @@
         "kimiAcpAssertSession",
         "kimiAcpCanonicalExecutable",
         "kimiAcpCapabilityState",
+        "kimiAcpCardInput",
         "kimiAcpConcreteEditGuard",
         "kimiAcpContentJsonTexts",
         "kimiAcpContentText",
@@ -8771,6 +8834,7 @@
         "dirStat",
         "draftPlaybookBound",
         "draftPlaybookFromSession",
+        "draftProviderOf",
         "engineBriefFacts",
         "engineTranscriptCwd",
         "engineTranscriptKnown",
@@ -9201,6 +9265,20 @@
           ]
         },
         {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "configForSessionEngineRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02e-session-engine-route.js",
+          "symbol": "inferSessionEngineRoute",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "03-bridge-guard.js",
           "symbol": "_gitCliProbe",
           "kinds": [
@@ -9605,8 +9683,18 @@
         "STEWARD_CONFIG_TIER_CONFIRM",
         "STEWARD_CONFIG_TIER_FORBIDDEN_NOTE",
         "STEWARD_CONFIG_TIER_FREE",
+        "STEWARD_DATAROOT_CHILD",
+        "STEWARD_DATAROOT_GENERATION",
+        "STEWARD_DATAROOT_MARK",
+        "STEWARD_DATAROOT_MINE_RE",
+        "STEWARD_DATAROOT_NAME",
+        "STEWARD_DATAROOT_OPEN",
+        "STEWARD_DATAROOT_OWN",
+        "STEWARD_DATAROOT_SEP",
         "STEWARD_DATAROOT_STATE",
         "STEWARD_DATAROOT_TAIL",
+        "STEWARD_DATAROOT_USERS",
+        "STEWARD_DATAROOT_USERS_RE",
         "STEWARD_DELIVERABLE_CHARS",
         "STEWARD_DIGEST_LIMITS",
         "STEWARD_EVENT_KINDS",
@@ -9648,6 +9736,8 @@
         "STEWARD_NOTIFY_KINDS",
         "STEWARD_NOTIFY_TEXT_CHARS",
         "STEWARD_NOTIFY_WINDOW_MS",
+        "STEWARD_PATH_MOVE_RE",
+        "STEWARD_PATH_TOKENS",
         "STEWARD_PERMISSION_LABELS",
         "STEWARD_PERMISSION_MODE",
         "STEWARD_PERMISSION_RANK",
@@ -9711,6 +9801,7 @@
         "stewardConfigTierFor",
         "stewardCoveringLastTurn",
         "stewardCwdFirst",
+        "stewardDataRootReached",
         "stewardExemptAbsoluteDeleteTarget",
         "stewardExemptBareName",
         "stewardExemptBridgedArgs",
@@ -9735,6 +9826,7 @@
         "stewardExemptToolNameHit",
         "stewardForeignProjection",
         "stewardHasText",
+        "stewardHelperPlace",
         "stewardHumanizeIds",
         "stewardMayAct",
         "stewardMayTightenTo",
@@ -9742,6 +9834,8 @@
         "stewardOpenAiFallback",
         "stewardPaidCall",
         "stewardPaidSubmissionReason",
+        "stewardPathDepth",
+        "stewardPathsReach",
         "stewardPendingOneLine",
         "stewardPendingTotal",
         "stewardPermissionLabel",
@@ -10451,6 +10545,13 @@
         {
           "provider": "05-claude-engine.js",
           "symbol": "activeOpenAiProvider",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
+          "symbol": "draftProviderOf",
           "kinds": [
             "call"
           ]
@@ -12606,6 +12707,20 @@
         },
         {
           "provider": "06i-steward-core.js",
+          "symbol": "STEWARD_DATAROOT_CHILD",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "STEWARD_DATAROOT_SEP",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
           "symbol": "STEWARD_DATAROOT_STATE",
           "kinds": [
             "read"
@@ -13809,6 +13924,13 @@
         {
           "provider": "06i-steward-core.js",
           "symbol": "stewardAutoAskReason",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06i-steward-core.js",
+          "symbol": "stewardHelperPlace",
           "kinds": [
             "call"
           ]
@@ -18214,6 +18336,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "refuseHeldSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "registerWorkspaceAttribution",
           "kinds": [
             "call"
@@ -19113,6 +19242,7 @@
         "GIT_DIFF_MAX_BUFFER",
         "GIT_DIFF_MAX_CHARS",
         "GIT_DIFF_STAT_MAX_CHARS",
+        "GIT_EMPTY_TREES",
         "GIT_READ_ONLY_FLAGS",
         "GIT_REF_RE",
         "GIT_SAFE_FLAGS",
@@ -19232,6 +19362,8 @@
         "gitCommit",
         "gitCwdMissingError",
         "gitDiff",
+        "gitDiffCommits",
+        "gitDiffNamesProblem",
         "gitHeadToJsonBudget",
         "gitHookNames",
         "gitHumanError",
@@ -19239,8 +19371,10 @@
         "gitMissingPathHint",
         "gitReadOnlyGuard",
         "gitReadOnlyGuardError",
+        "gitReadablePart",
         "gitStagedSnapshot",
         "gitStatus",
+        "gitWorkingCopy",
         "globToRegExp",
         "guardDownloadDest",
         "hasRgAsync",
@@ -20108,6 +20242,7 @@
         "FILE_EDIT_ENCODING_HINT_UNDECODABLE",
         "FILE_EDIT_MAX_BYTES",
         "FILE_EDIT_PS_ENCODING_TIP",
+        "FILE_PUT_WHOLE",
         "FILE_READ_CHAR_DEFAULT",
         "FILE_READ_CHAR_MAX",
         "FILE_READ_JSON_BUDGET",
@@ -20193,6 +20328,7 @@
         "fileToolFsFailure",
         "fileToolNotFound",
         "fileToolPrivacySourceOptions",
+        "fileToolPutFailed",
         "fileToolUnencodable",
         "fileToolWorkspaceDir",
         "fileToolWriteChains",
@@ -22272,6 +22408,7 @@
         "subwsTrackerMethods",
         "subwsUncommitted",
         "subwsUndone",
+        "subwsUnmerged",
         "subwsUsed",
         "subwsUserWork",
         "subwsVersion",
@@ -22693,6 +22830,7 @@
         "MODEL_TIER_LABEL",
         "MODEL_TIER_USE",
         "OPEN_PATH_TARGETS",
+        "PORT_FALLBACK_FAR",
         "PORT_FALLBACK_SPAN",
         "PROXY_MODELS_CACHE_PATH",
         "SEMANTIC_STATUS_ASSETS_MISMATCH",
@@ -31694,6 +31832,13 @@
       "requires": [
         {
           "provider": "00-boot.js",
+          "symbol": "fsp",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
           "symbol": "nowIso",
           "kinds": [
             "call"
@@ -31711,6 +31856,13 @@
           "symbol": "SESSION_SCHEMA",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "keepDamagedCopy",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -31736,7 +31888,21 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "refuseHeldSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "saveSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionBodyPaths",
           "kinds": [
             "call"
           ]
@@ -31863,13 +32029,6 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "forEachUsageRow",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
           "symbol": "fs",
           "kinds": [
             "read"
@@ -31898,21 +32057,7 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "usageDayKey",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "usageDayKeyMemo",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "usageRangeLowerMs",
+          "symbol": "usageTodayCost",
           "kinds": [
             "call"
           ]
@@ -32567,6 +32712,7 @@
         "stewardInboxMessage",
         "stewardLastAssistantContent",
         "stewardLastAssistantFinalSegment",
+        "stewardMoney",
         "stewardPlainStates",
         "stewardPlainToolNames",
         "stewardRecoveryEvents",
@@ -32605,13 +32751,6 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "forEachUsageRow",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
           "symbol": "nowIso",
           "kinds": [
             "call"
@@ -32619,21 +32758,7 @@
         },
         {
           "provider": "00-boot.js",
-          "symbol": "usageDayKey",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "usageDayKeyMemo",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "00-boot.js",
-          "symbol": "usageRangeLowerMs",
+          "symbol": "usageTodayCost",
           "kinds": [
             "call"
           ]
@@ -34575,6 +34700,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "readSessionHeadResilient",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "refuseHeldSession",
           "kinds": [
             "call"
           ]

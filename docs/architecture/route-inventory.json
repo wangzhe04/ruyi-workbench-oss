@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "_comment": "第 103 波 103a 路由清册。由 dev-harness/route-inventory.js 机械生成,route-inventory.static.e2e.js 重算比对。改路由/鉴权后请跑生成器,不要手改本文件。",
-  "generatedAt": "2026-12-24T11:47:02.747Z",
+  "generatedAt": "2026-12-24T12:34:55.446Z",
   "sources": {
     "routeAuth": "ruyi-workbench/app/src/01b-route-auth.js",
     "routers": [
@@ -23,7 +23,7 @@
     ]
   },
   "summary": {
-    "routeAuthEntries": 200,
+    "routeAuthEntries": 201,
     "decisionPoints": 214,
     "byKind": {
       "exact": 187,
@@ -559,6 +559,12 @@
     {
       "m": "POST",
       "p": "/api/session/workspace-group",
+      "auth": "token",
+      "prefix": false
+    },
+    {
+      "m": "POST",
+      "p": "/api/sessions/bulk-delete",
       "auth": "token",
       "prefix": false
     },
@@ -1425,6 +1431,7 @@
         "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\net-errors.test.js",
         "dev-harness\\unit\\privacy-missing-config-vault.test.js",
+        "dev-harness\\unit\\provider-list-two-windows.test.js",
         "dev-harness\\unit\\provider-settings-page.test.js",
         "dev-harness\\unit\\semantic-switch-merge.test.js",
         "dev-harness\\unit\\session-execution-read-epoch.test.js",
@@ -1777,8 +1784,10 @@
         "dev-harness\\unit\\credential-config-upgrade.test.js",
         "dev-harness\\unit\\first-chat-provider-default.test.js",
         "dev-harness\\unit\\http-admission.test.js",
+        "dev-harness\\unit\\mcp-remote-endpoint.test.js",
         "dev-harness\\unit\\mermaid-drawing-clean.test.js",
         "dev-harness\\unit\\onboarding-wizard-page.test.js",
+        "dev-harness\\unit\\provider-list-two-windows.test.js",
         "dev-harness\\unit\\provider-settings-page.test.js",
         "dev-harness\\unit\\scheduler-enable-and-run-now.test.js",
         "dev-harness\\unit\\settings-catalog.test.js",
@@ -2547,6 +2556,7 @@
         "dev-harness\\unit\\release-audit-w4-gates.test.js",
         "dev-harness\\unit\\steward-settings-kept.test.js",
         "dev-harness\\unit\\thread-facts.test.js",
+        "dev-harness\\unit\\thread-list-actions.test.js",
         "dev-harness\\unit\\thread-state-quick-kind.test.js",
         "dev-harness\\unit\\work-data-setup.test.js",
         "dev-harness\\walkthrough-round1.browser.e2e.js",
@@ -5054,6 +5064,7 @@
         "dev-harness\\unit\\fulltext-consumer-entry.test.js",
         "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\http-input-hardening.test.js",
+        "dev-harness\\unit\\mcp-remote-endpoint.test.js",
         "dev-harness\\unit\\media-resource-profile.test.js",
         "dev-harness\\unit\\privacy-display-http.test.js",
         "dev-harness\\unit\\release-audit-w4-gates.test.js",
@@ -5063,6 +5074,7 @@
         "dev-harness\\unit\\steward-column-kept.test.js",
         "dev-harness\\unit\\steward-talk-kept.test.js",
         "dev-harness\\unit\\surface-hardening-w2.test.js",
+        "dev-harness\\unit\\thread-list-actions.test.js",
         "dev-harness\\unit\\thread-one-entry.test.js",
         "dev-harness\\unit\\work-data-encrypted-browser.test.js",
         "dev-harness\\unit\\work-data-setup.test.js",
@@ -5428,6 +5440,7 @@
         "dev-harness\\unit\\fulltext-consumer-entry.test.js",
         "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\http-input-hardening.test.js",
+        "dev-harness\\unit\\mcp-remote-endpoint.test.js",
         "dev-harness\\unit\\media-resource-profile.test.js",
         "dev-harness\\unit\\privacy-display-http.test.js",
         "dev-harness\\unit\\release-audit-w4-gates.test.js",
@@ -5437,6 +5450,7 @@
         "dev-harness\\unit\\steward-column-kept.test.js",
         "dev-harness\\unit\\steward-talk-kept.test.js",
         "dev-harness\\unit\\surface-hardening-w2.test.js",
+        "dev-harness\\unit\\thread-list-actions.test.js",
         "dev-harness\\unit\\thread-one-entry.test.js",
         "dev-harness\\unit\\work-data-encrypted-browser.test.js",
         "dev-harness\\unit\\work-data-setup.test.js",
@@ -5508,9 +5522,11 @@
       "selfChecksToken": false,
       "methodOverride": false,
       "domain": "session",
-      "auth": "token-browser",
+      "auth": "token",
       "coveredBy": [
-        "dev-harness\\session-bulk-cleanup.e2e.js"
+        "dev-harness\\session-bulk-cleanup.e2e.js",
+        "dev-harness\\unit\\mcp-remote-endpoint.test.js",
+        "dev-harness\\unit\\thread-list-actions.test.js"
       ]
     },
     {
@@ -5722,11 +5738,13 @@
         "dev-harness\\unit\\fulltext-consumer-entry.test.js",
         "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\http-input-hardening.test.js",
+        "dev-harness\\unit\\mcp-remote-endpoint.test.js",
         "dev-harness\\unit\\privacy-display-http.test.js",
         "dev-harness\\unit\\semantic-gemma2-consumers.test.js",
         "dev-harness\\unit\\session-execution-read-epoch.test.js",
         "dev-harness\\unit\\steward-column-kept.test.js",
         "dev-harness\\unit\\steward-talk-kept.test.js",
+        "dev-harness\\unit\\thread-list-actions.test.js",
         "dev-harness\\unit\\work-data-encrypted-browser.test.js",
         "dev-harness\\unit\\work-data-setup.test.js",
         "dev-harness\\usage-ledger.e2e.js",
@@ -5811,6 +5829,7 @@
         "dev-harness\\unit\\poll-path-caches.test.js",
         "dev-harness\\unit\\steward-settings-kept.test.js",
         "dev-harness\\unit\\thread-facts.test.js",
+        "dev-harness\\unit\\thread-list-actions.test.js",
         "dev-harness\\unit\\thread-state-quick-kind.test.js",
         "dev-harness\\unit\\work-data-setup.test.js",
         "dev-harness\\walkthrough-round1.browser.e2e.js",
@@ -5885,6 +5904,7 @@
         "dev-harness\\unit\\poll-path-caches.test.js",
         "dev-harness\\unit\\steward-settings-kept.test.js",
         "dev-harness\\unit\\thread-facts.test.js",
+        "dev-harness\\unit\\thread-list-actions.test.js",
         "dev-harness\\unit\\thread-state-quick-kind.test.js",
         "dev-harness\\unit\\work-data-setup.test.js",
         "dev-harness\\walkthrough-round1.browser.e2e.js",
@@ -6505,11 +6525,13 @@
         "dev-harness\\thread-relay-retirement.static.e2e.js",
         "dev-harness\\thread-relay.e2e.js",
         "dev-harness\\unit\\agent-run-snapshot-work-data.test.js",
+        "dev-harness\\unit\\agent-sub-workspaces-cards.test.js",
         "dev-harness\\unit\\frontend-failure-paths.test.js",
         "dev-harness\\unit\\helper-copy-gaps.test.js",
         "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\poll-path-caches.test.js",
         "dev-harness\\unit\\work-data-setup.test.js",
+        "dev-harness\\unit\\workflow-editor-keeps-text.test.js",
         "dev-harness\\usage-claude-cached.e2e.js",
         "dev-harness\\usage-subagent-ledger.e2e.js",
         "dev-harness\\wait-primitive.e2e.js",
@@ -6564,6 +6586,7 @@
         "dev-harness\\thread-relay-retirement.static.e2e.js",
         "dev-harness\\thread-relay.e2e.js",
         "dev-harness\\unit\\agent-run-snapshot-work-data.test.js",
+        "dev-harness\\unit\\agent-sub-workspaces-cards.test.js",
         "dev-harness\\unit\\helper-copy-gaps.test.js",
         "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\work-data-setup.test.js",
@@ -6618,6 +6641,7 @@
         "dev-harness\\thread-relay-retirement.static.e2e.js",
         "dev-harness\\thread-relay.e2e.js",
         "dev-harness\\unit\\agent-run-snapshot-work-data.test.js",
+        "dev-harness\\unit\\agent-sub-workspaces-cards.test.js",
         "dev-harness\\unit\\helper-copy-gaps.test.js",
         "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\work-data-setup.test.js",
@@ -6672,6 +6696,7 @@
         "dev-harness\\thread-relay-retirement.static.e2e.js",
         "dev-harness\\thread-relay.e2e.js",
         "dev-harness\\unit\\agent-run-snapshot-work-data.test.js",
+        "dev-harness\\unit\\agent-sub-workspaces-cards.test.js",
         "dev-harness\\unit\\helper-copy-gaps.test.js",
         "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\work-data-setup.test.js",
@@ -6726,6 +6751,7 @@
         "dev-harness\\thread-relay-retirement.static.e2e.js",
         "dev-harness\\thread-relay.e2e.js",
         "dev-harness\\unit\\agent-run-snapshot-work-data.test.js",
+        "dev-harness\\unit\\agent-sub-workspaces-cards.test.js",
         "dev-harness\\unit\\helper-copy-gaps.test.js",
         "dev-harness\\unit\\http-admission.test.js",
         "dev-harness\\unit\\work-data-setup.test.js",
@@ -7002,7 +7028,8 @@
         "dev-harness\\steward-stop-receipts.browser.e2e.js",
         "dev-harness\\thread-arbiter.e2e.js",
         "dev-harness\\unit\\aux-journals-work-data.test.js",
-        "dev-harness\\unit\\steward-journals.test.js"
+        "dev-harness\\unit\\steward-journals.test.js",
+        "dev-harness\\unit\\thread-list-actions.test.js"
       ]
     },
     {

@@ -48,7 +48,7 @@ export const fileBasename = pathValue => {
 // 开的、用户还没亲手加进常用的(config.stewardManagedWorkspaces 里 adopted !== true 的那些)。
 // 判据与服务端 06i 的 stewardRuyiOwnedPath 同一口径:分隔符两种写法都认、不分大小写、前缀按整段比。
 export const workspaceKey = value => String(value == null ? '' : value).replace(/[\\/]+/g, '/').replace(/\/+$/, '').toLowerCase();
-// Lists and maps of the settings go to the server whole. A window that has been open for a while does not know what another window
+// Folders with their rights and the rules for tools go to the server whole (one service goes as providerChange, 06k). A window that has been open for a while does not know what another window
 // changed: sent as it is, its list would bring back a folder's old rights or a rule that was taken away, and delete what was added.
 // So read the newest settings right before sending. If they cannot be read, what is at hand is used, as before.
 export async function newestConfig(api, atHand) {
@@ -297,6 +297,13 @@ export function toast(msg, kind = '', action = null) {
   }
   $('toastTray').appendChild(t);
   setTimeout(() => { t.style.opacity = '0'; setTimeout(() => t.remove(), 250); }, action ? 9000 : toastDurationMs(msg, kind));
+}
+// 撤销拿走的内容可能是用户自己写的,服务端先留了一份(02 journalKeepUndone):说清楚在哪个文件夹。
+export function toastKeptCopies(reverted) {
+  const kept = (Array.isArray(reverted) ? reverted : []).map(row => row?.keptCopy).find(Boolean);
+  if (!kept) return;
+  const place = String(kept).replace(/[\\/][^\\/]*$/, '');
+  toast(t('changes.keptCopies', { place }), '', { label: t('common.gotIt'), onClick() {} });
 }
 // 键盘等价(a11y):role="button" 的 div/span 没有原生按钮的 Enter/空格 → click,这里补上。
 // 只认事件目标就是本节点(行内嵌的真按钮、输入框冒泡上来的按键不算),空格 preventDefault 防页面跟着滚。

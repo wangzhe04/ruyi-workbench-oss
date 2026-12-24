@@ -2635,18 +2635,24 @@ async function deleteSession(id, { purgeAssociated = false } = {}) {
 }
 
 // Safety-first bulk history cleanup. It can only delete UNPINNED chats, preserves the explicitly
-// supplied current chat, and refuses to tear down a currently-running chat. This keeps the UI action
-// useful for clearing history without turning a single misclick into a "delete everything" operation.
+// supplied chats (one id or a list: the workbench thread and the one open in the steward's column), and
+// refuses to tear down a chat that is still at work. This keeps the UI action useful for clearing
+// history without turning a single misclick into a "delete everything" operation.
 async function bulkDeleteUnpinnedSessions({ preserveSessionId, purgeAssociated = false } = {}) {
-  const preserveId = safeSessionId(preserveSessionId);
+  const preserveIds = new Set([].concat(preserveSessionId ?? []).map(id => safeSessionId(id)).filter(Boolean));
+  // An engine child is only one way to be at work: a turn waiting in the queue holds its execution owner
+  // (turnSettlers) before any engine starts, and crews and background commands outlive their turn.
+  const atWork = id => activeChildren.has(id) || turnSettlers.has(id)
+    || [...activeAgentRuns.values()].some(live => live?.run?.sessionId === id)
+    || (EventStreamHooks.backgroundShells?.counts()?.[id] || 0) > 0;
   const sessions = await listSessions();
   const deleted = [];
   const skipped = { pinned: 0, preserved: 0, active: 0 };
   for (const meta of sessions) {
     if (!meta || !meta.id) continue;
     if (meta.pinned) { skipped.pinned++; continue; }
-    if (preserveId && meta.id === preserveId) { skipped.preserved++; continue; }
-    if (activeChildren.has(meta.id)) { skipped.active++; continue; }
+    if (preserveIds.has(meta.id)) { skipped.preserved++; continue; }
+    if (atWork(meta.id)) { skipped.active++; continue; }
     await deleteSession(meta.id, { purgeAssociated });
     deleted.push(meta.id);
   }
@@ -4378,6 +4384,13 @@ async function readSessionBodiesOmittingProvider(id, parsed, bp, writeSeqAtRead)
   const body = msgRec.canonical && !msg.encoded ? { buf: msg.buf, lineEndBytes: msg.lineEndBytes, count: msg.lines.length } : null;
   return { messages: msg.entries, omitted: { count: provRec.count, dangling: provRec.dangling, body } };
 }
+// loadSession answers null for "there is no such chat" and for "it cannot be read at this moment" (a backup or a scan has one
+// of its files open). While the head file is there it is the second: whoever would begin a new chat in its place asks here
+// first and gets storage.read_failed. A damaged chat was put aside by loadSession (.corrupt), so its head is gone.
+async function refuseHeldSession(id) {
+  if (typeof id !== 'string' || safeSessionId(id) === null) return;
+  if (await fsp.stat(sessionPath(id)).then(() => true, error => error.code !== 'ENOENT')) throw storageFailure('storage.read_failed', sessionPath(id));
+}
 async function loadSession(id, reloadDepth = 0, staleRetry = 0, view = null) {
   if (safeSessionId(id) === null) return null; // 不合形的 id 就是「没有这个会话」(sessionPath 会拒绝拼路径)
   const writeSeqAtRead = sessionDiskWriteSeqOf(id);
@@ -5291,6 +5304,7 @@ async function openThread({ by, title, cwd, messages, engineRoute, kind, titleSo
 // v0.8-S4a — Checkpoint journal (信任层核心). Layout under dataRoot/checkpoints/<sessionId>/:
 //   index.json                 [{turnSeq, entrySeq, tool, path, op:'create'|'modify'|'delete', bytes, skipped?, ts}]
 //   <turnSeq>-<entrySeq>.gz    zlib.gzipSync(before content) — op:'create' has NO .gz (before never existed)
+//   undone/<turnSeq>-<entrySeq>-<name>   what an undo took away and may be the user's own work (journalKeepUndone)
 //   history-<turnSeq>.json.gz  (S5 providerHistory snapshot — only the directory convention is reserved here)
 //
 // DUAL-PROCESS INVARIANT: the journal is FILESYSTEM-LEVEL shared state. Both engines write the SAME
@@ -6037,7 +6051,17 @@ async function workspaceBaselineFileSnapshot(filePath, memoryState) {
     const content = await fsp.readFile(filePath);
     memoryState.bytes += content.length;
     return { ...row, content };
-  } catch { return { exists: false }; }
+  } catch (error) {
+    // Held by another program, or the network drive is away: what is there is unknown. Taken for "not there", the file
+    // counted as created in this turn, and undo deleted it.
+    return ['ENOENT', 'ENOTDIR'].includes(error.code) ? { exists: false } : { exists: true, unknown: true };
+  }
+}
+
+// `unread` holds the folders that could not be listed when the turn began. A path below them that the start did not see is
+// not a new file: it is unknown, like a file that could not be read.
+function workspaceBaselineUnseen(baseline, filePath) {
+  return baseline.unread.some(dir => pathWithinRoot(filePath, dir)) ? { exists: true, unknown: true } : { exists: false };
 }
 
 function workspaceBaselineNulPaths(raw) {
@@ -6049,8 +6073,8 @@ function workspaceBaselineGitAbs(repoRoot, relativePath, scopeRoot) {
   return pathWithinRoot(abs, scopeRoot) && workspaceBaselineIsCodePath(abs) && !isWorkbenchOwnFile(abs, scopeRoot) ? abs : '';
 }
 
-async function workspaceBaselineGitNames(repoRoot, head, deadline = Date.now() + 20000) {
-  const paths = [];
+async function workspaceBaselineGitNames(repoRoot, head, deadline = Date.now() + 20000, checked = null) {
+  const paths = [], unread = [];
   let truncated = false;
   const collect = async args => {
     const remaining = workspaceBaselineRemainingMs(deadline);
@@ -6058,15 +6082,18 @@ async function workspaceBaselineGitNames(repoRoot, head, deadline = Date.now() +
     const result = await runGit(args, repoRoot, remaining);
     if (!result.ok) { truncated = true; return; }
     paths.push(...workspaceBaselineNulPaths(result.stdout));
+    // A folder that git cannot list is only a warning, with exit code 0: "could not open directory 'drafts/': Permission
+    // denied". Known by the name in quotes that ends with a slash ('.' is the repository itself), as the words are translated.
+    for (const [, dir] of String(result.stderr || '').matchAll(/'(\.|.*\/)': /g)) unread.push(path.resolve(repoRoot, dir));
   };
   // 审计 B:回合开头自动跑的这条 diff 同样会触发仓库自带的 clean 过滤器与子模块递归(比 git_status 还隐蔽:
   // 不需要任何工具调用)—— 与 11 的只读 git 工具共用同一道护栏;护栏读不出配置就当扫描不完整(truncated)。
-  const guard = await gitReadOnlyGuard(repoRoot, workspaceBaselineRemainingMs(deadline) || 1000);
-  if (!guard.ok) return { paths: [], truncated: true };
+  const guard = checked || await gitReadOnlyGuard(repoRoot, workspaceBaselineRemainingMs(deadline) || 1000);
+  if (!guard.ok) return { paths: [], unread, truncated: true };
   await collect([...guard.flags, '-C', repoRoot, 'diff', '--no-renames', '--no-ext-diff', '--no-textconv', '--ignore-submodules=dirty', '--name-only', '-z', head, '--']);
   await collect(['-C', repoRoot, 'ls-files', '--others', '--exclude-standard', '-z', '--']);
   if (Date.now() >= deadline) truncated = true;
-  return { paths: [...new Set(paths)], truncated };
+  return { paths: [...new Set(paths)], unread, truncated };
 }
 
 async function captureGitWorkspaceBaseline(scopeRoot, deadline) {
@@ -6076,10 +6103,11 @@ async function captureGitWorkspaceBaseline(scopeRoot, deadline) {
   // (RUNNER~1) or a junction, while Git's rev-parse --show-toplevel always returns the long/real spelling.
   // Comparing those two spellings would silently downgrade the git fast path to a full tree scan.
   scopeRoot = await realpathForContainment(scopeRoot);
-  const repoProbe = await runGit(['-C', scopeRoot, 'rev-parse', '--show-toplevel'], scopeRoot, remaining);
-  if (!repoProbe.ok) return null;
-  const repoRoot = path.resolve(String(repoProbe.stdout || '').trim());
-  if (!repoRoot || !pathWithinRoot(scopeRoot, repoRoot)) return null;
+  // Outside a repository, or in one that the read-only tools do not read: the tree fallback, as for any other folder. It leaves out build folders
+  // and the like, whose tracked files git would have listed, so in the second case the record says that it is not complete.
+  const guard = await gitReadOnlyGuard(scopeRoot, remaining);
+  if (!guard.ok) return guard.res && !guard.top ? null : { partial: 'repository_not_read' };
+  const repoRoot = guard.top;
   remaining = workspaceBaselineRemainingMs(deadline, 5000);
   if (!remaining) return null;
   const headProbe = await runGit(['-C', repoRoot, 'rev-parse', 'HEAD'], repoRoot, remaining);
@@ -6088,7 +6116,7 @@ async function captureGitWorkspaceBaseline(scopeRoot, deadline) {
   if (!/^[a-f0-9]{40,64}$/i.test(head)) return null;
   const dirty = new Map();
   const memoryState = { bytes: 0 };
-  const names = await workspaceBaselineGitNames(repoRoot, head, deadline);
+  const names = await workspaceBaselineGitNames(repoRoot, head, deadline, guard);
   let truncated = names.truncated;
   for (const rel of names.paths) {
     if (Date.now() >= deadline) { truncated = true; break; }
@@ -6096,19 +6124,22 @@ async function captureGitWorkspaceBaseline(scopeRoot, deadline) {
     if (!abs) continue;
     dirty.set(workspaceBaselinePathKey(abs), { path: abs, rel: String(rel).replace(/\\/g, '/'), snapshot: await workspaceBaselineFileSnapshot(abs, memoryState) });
   }
-  return { kind: 'git', root: scopeRoot, repoRoot, head, dirty, truncated,
+  return { kind: 'git', root: scopeRoot, repoRoot, head, dirty, unread: names.unread, truncated,
     truncatedReason: truncated ? 'time_budget_or_git_scan' : '', capturedBytes: memoryState.bytes, capturedAt: nowIso() };
 }
 
 async function captureTreeWorkspaceBaseline(scopeRoot, deadline = Number.POSITIVE_INFINITY) {
   const files = new Map();
   const memoryState = { bytes: 0 };
-  const queue = [scopeRoot];
+  const queue = [scopeRoot], unread = [];
   let visited = 0, truncated = false, truncatedReason = '';
   while (queue.length && visited < WORKSPACE_BASELINE_MAX_FILES) {
     if (Date.now() >= deadline) { truncated = true; truncatedReason = 'time_budget'; break; }
     const dir = queue.shift();
-    const rows = await fsp.readdir(dir, { withFileTypes: true }).catch(() => []);
+    const rows = await fsp.readdir(dir, { withFileTypes: true }).catch(error => {
+      if (!['ENOENT', 'ENOTDIR'].includes(error.code)) unread.push(dir);
+      return [];
+    });
     for (const row of rows) {
       if (Date.now() >= deadline) { truncated = true; truncatedReason = 'time_budget'; break; }
       if (visited >= WORKSPACE_BASELINE_MAX_FILES) { truncated = true; truncatedReason = 'file_limit'; break; }
@@ -6126,7 +6157,7 @@ async function captureTreeWorkspaceBaseline(scopeRoot, deadline = Number.POSITIV
     }
   }
   if (queue.length && !truncated) { truncated = true; truncatedReason = 'file_limit'; }
-  return { kind: 'tree', root: scopeRoot, files, truncated, truncatedReason,
+  return { kind: 'tree', root: scopeRoot, files, unread, truncated, truncatedReason,
     capturedBytes: memoryState.bytes, capturedAt: nowIso() };
 }
 
@@ -6140,14 +6171,14 @@ async function captureWorkspaceTurnBaseline(cwd) {
     if (!st.isDirectory()) return null;
     if (Date.now() >= deadline) return workspaceBaselineBudgetOnly(root, budgetMs, startedAt);
     const gitBaseline = await captureGitWorkspaceBaseline(root, deadline);
-    if (gitBaseline) return { ...gitBaseline, budgetMs, elapsedMs: Math.max(0, Date.now() - startedAt) };
+    if (gitBaseline?.kind) return { ...gitBaseline, budgetMs, elapsedMs: Math.max(0, Date.now() - startedAt) };
     if (Date.now() >= deadline) return workspaceBaselineBudgetOnly(root, budgetMs, startedAt);
     // A session accidentally rooted at the drive or user-home level must not scan thousands of unrelated
     // personal files. Git repositories are handled above; the bounded tree fallback is for actual projects.
     const home = path.resolve(os.homedir());
     if (root === path.parse(root).root || workspaceBaselinePathKey(root) === workspaceBaselinePathKey(home)) return null;
     const treeBaseline = await captureTreeWorkspaceBaseline(root, deadline);
-    return { ...treeBaseline, budgetMs, elapsedMs: Math.max(0, Date.now() - startedAt) };
+    return { ...treeBaseline, ...gitBaseline, budgetMs, elapsedMs: Math.max(0, Date.now() - startedAt) };
   } catch { return null; }
 }
 
@@ -6164,7 +6195,7 @@ async function workspaceBaselineGitBefore(baseline, absPath, after) {
   const listed = await runGit(['-C', baseline.repoRoot, '--literal-pathspecs', 'ls-tree', '-l', '-z', baseline.head, '--', rel], baseline.repoRoot, 10000);
   if (!listed.ok) return unknown;
   const row = String(listed.stdout || '').split('\0').find(Boolean);
-  if (!row) return { exists: false }; // HEAD 里确实没有这个路径 → 回合内新建
+  if (!row) return workspaceBaselineUnseen(baseline, absPath); // HEAD 里确实没有这个路径 → 回合内新建
   const m = /^(\d+) (\S+) ([0-9a-f]+)\s+(-|\d+)\t/i.exec(row);
   if (!m) return unknown;
   // 符号链接 / 子模块:快照器(lstat)一律视为「不存在」,两边同口径才不会凭空记出一条 delete。
@@ -6257,8 +6288,8 @@ async function reconcileWorkspaceBaseline(baseline, sessionId, turnSeq) {
       .map(e => workspaceBaselinePathKey(e.path));
     const existingPaths = new Set(existing);
     const candidates = new Map();
-    let reconcileTruncated = !!baseline.truncated;
-    let truncatedReason = baseline.truncatedReason || '';
+    let reconcileTruncated = !!(baseline.truncated || baseline.partial);
+    let truncatedReason = baseline.truncatedReason || baseline.partial || '';
     if (baseline.kind === 'git') {
       for (const row of baseline.dirty.values()) candidates.set(workspaceBaselinePathKey(row.path), row.path);
       // A partial start scan cannot prove that an unseen path was clean before the turn. Only expand the
@@ -6300,8 +6331,8 @@ async function reconcileWorkspaceBaseline(baseline, sessionId, turnSeq) {
         : await workspaceBaselineFileSnapshot(filePath, { bytes: 0 });
       const before = baseline.kind === 'git'
         ? await workspaceBaselineGitBefore(baseline, filePath, after)
-        : (baseline.files.get(key) || { snapshot: { exists: false } }).snapshot;
-      if (workspaceBaselineSnapshotsEqual(before, after)) continue;
+        : (baseline.files.get(key)?.snapshot || workspaceBaselineUnseen(baseline, filePath));
+      if (before.unknown || after.unknown || workspaceBaselineSnapshotsEqual(before, after)) continue;
       const op = before.exists ? (after.exists ? 'modify' : 'delete') : 'create';
       const beforeContent = op === 'create' ? null
         : (Buffer.isBuffer(before.content) ? before.content : { skippedBytes: Number(before.skippedBytes || before.size || (JOURNAL_MAX_BEFORE_BYTES + 1)) });
@@ -6311,9 +6342,9 @@ async function reconcileWorkspaceBaseline(baseline, sessionId, turnSeq) {
       if (pending.length >= 200 || pendingBytes >= 16 * 1024 * 1024) await flush();
     }
     await flush();
-    if (recorded || reconcileTruncated) {
+    if (recorded || reconcileTruncated || baseline.unread.length) {
       logEvent({ kind: 'turn_workspace_reconcile', sessionId, turnSeq: Number(turnSeq), baseline: baseline.kind,
-        recorded, truncated: reconcileTruncated, truncatedReason, budgetMs: Number(baseline.budgetMs) || undefined,
+        recorded, truncated: reconcileTruncated, truncatedReason, unreadFolders: baseline.unread.length || undefined, budgetMs: Number(baseline.budgetMs) || undefined,
         elapsedMs: Number(baseline.elapsedMs) || undefined, capturedBytes: Number(baseline.capturedBytes) || 0 });
     }
     return { recorded, skipped: false, truncated: reconcileTruncated, truncatedReason };
@@ -6914,7 +6945,7 @@ async function dirSize(dir, operation) {
 // modify→write `before` back; create→unlink the current file. skipped:true entries fail (no stored
 // content) and are listed in `failed` without aborting the rest. Reverted entries are REMOVED from the
 // index (idempotent: rolling back the same turn again → {ok:false,error:'no entries'}). The rollback
-// action itself is NEVER journaled (anti-recursion). Returns {ok, reverted:[{path,op,turnSeq,entrySeq,tool,ts}], failed:[{path,reason}]}.
+// action itself is NEVER journaled (anti-recursion). Returns {ok, reverted:[{path,op,turnSeq,entrySeq,tool,ts,keptCopy?}], failed:[{path,reason}]}.
 // Takes away a folder that holds nothing but empty folders. Anything else in it, a link included, and it stays as it is.
 async function journalRemoveEmptyTree(dir) {
   const folders = [dir];
@@ -6950,6 +6981,24 @@ function journalUndoOrder(targets, index, beforeImages) {
       return [...(madeBelow.get(place(row)) || []), ...[...above(place(row))].map(up => makes.get(up)).filter(Boolean)].filter(one => one !== row && one.tool === row.tool);
     },
   };
+}
+// The start and the end of a turn show that a file changed, not who changed it: it can be what the user wrote meanwhile.
+// So what the undo of such a row takes away is kept first, as a plain file that opens with its usual program.
+async function journalKeepUndone(sessionId, row) {
+  const folder = path.join(journalDir(sessionId), 'undone'), name = path.win32.basename(row.path).slice(-150)
+    .replace(/\.(?=(?:tmp|corrupt)(?:[.-]|$))/gi, '_');   // data.tmp.json: a backup refuses names of our own unfinished files
+  await fsp.mkdir(folder, { recursive: true });
+  for (let n = 1; ; n++) {
+    const copy = path.join(folder, `${row.turnSeq}-${row.entrySeq}-${n > 1 ? n + '-' : ''}${name}`);
+    try { await fsp.copyFile(row.path, copy, fs.constants.COPYFILE_EXCL); }
+    catch (error) {
+      if (error.code === 'EEXIST') continue;   // an older copy is never written over
+      await fsp.unlink(copy).catch(() => {});
+      throw error;
+    }
+    journalBytesAdjust(await fsp.stat(copy).then(stat => stat.size, () => 0));
+    return copy;
+  }
 }
 async function journalRollback(sessionId, turnSeq, entrySeq, operation = null, preparedBefore = null, reviewedCurrent = null) {
   return withJournalWriteLock(sessionId, () => withJournalArtifactOperation(scope =>
@@ -7007,7 +7056,7 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
     }
     done.add(e);
     const key = `${e.turnSeq}-${e.entrySeq}`;
-    let releaseMutation, pathKey;
+    let releaseMutation, pathKey, keptCopy = '';
     try {
       if (!Number.isSafeInteger(Number(e.turnSeq)) || !Number.isSafeInteger(Number(e.entrySeq))) {
         failed.push({ path: typeof e.path === 'string' ? e.path : '', reason: 'path-denied: malformed checkpoint entry' });
@@ -7058,6 +7107,18 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
           throw Error('workspace_file_changed: 当前文件已变化，或旧检查点缺少可靠版本。请查看当前差异后选择是否恢复。');
         }
       };
+      // Takes the present content away. No copy, no undo: the file then stays as it is and is named among the failed ones.
+      const takeAway = async act => {
+        await ensureCurrent();
+        if (e.tool === 'turn_baseline' && expected.state === 'file') keptCopy = await journalKeepUndone(sessionId, e);
+        try {
+          if (keptCopy) {
+            if (!journalImagesMatch(await journalCurrentFileImage(keptCopy), expected)) throw Error('workspace_file_changed: 当前文件在留底时又变化了。');
+            await ensureCurrent();
+          }
+          await act();
+        } catch (error) { if (keptCopy) await fsp.unlink(keptCopy).catch(() => {}); throw error; }
+      };
       const half = order.otherHalf(e, isUndone), sameSpot = half && !reviewed && typeof half.path === 'string' && workspaceBaselinePathKey(half.path) === workspaceBaselinePathKey(e.path);
       if (sameSpot && e.op === 'create' && targets.includes(half) && !done.has(half) && contents.get(`${half.turnSeq}-${half.entrySeq}`) === e.afterImage?.sha256) {
         await ensureCurrent();   // only the spelling changed: change it back, the content never leaves its place
@@ -7077,8 +7138,7 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
       if (e.op === 'delete' && expected?.state === 'missing' && reverted.some(row => row.op === 'create' && workspaceBaselinePathKey(row.path).startsWith(workspaceBaselinePathKey(e.path) + path.sep))
           && (await fsp.lstat(e.path).catch(() => null))?.isDirectory()) await journalRemoveEmptyTree(e.path).catch(() => false);   // the folder that had taken the name of this file, emptied just now
       if (e.op === 'create') {
-        await ensureCurrent();
-        await fsp.unlink(e.path).catch(error=>{if (error.code !== 'ENOENT') throw error;});
+        await takeAway(() => fsp.unlink(e.path).catch(error=>{if (error.code !== 'ENOENT') throw error;}));
       } else {
         // modify | delete → restore the gzipped before content
         const before = await journalReadBefore(sessionId, e.turnSeq, e.entrySeq, operation);
@@ -7097,8 +7157,7 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
         const tempHandle = await fsp.open(tmpRestore,'wx');
         try {
           try { await tempHandle.writeFile(before); } finally { await tempHandle.close(); }
-          await ensureCurrent();
-          await fsp.rename(tmpRestore,e.path);
+          await takeAway(() => fsp.rename(tmpRestore,e.path));
         } catch (error) {
           await fsp.unlink(tmpRestore).catch(()=>{});
           for (const at of made) await fsp.rmdir(at).catch(()=>{});   // only what is still empty
@@ -7108,7 +7167,7 @@ async function journalRollbackContents(sessionId, turnSeq, entrySeq, operation, 
         await fsp.unlink(path.join(dir, `${e.turnSeq}-${e.entrySeq}.gz`)).catch(() => {});
       }
       // C4:turnSeq / entrySeq / tool / ts 是加字段(既有读者只看 path / op)—— 路由据此给 reverts.json 记「哪一回合的哪次修改被撤了」。
-      reverted.push({ path: e.path, op: e.op, turnSeq: Number(e.turnSeq), entrySeq: Number(e.entrySeq), tool: typeof e.tool === 'string' ? e.tool : '', ts: typeof e.ts === 'string' ? e.ts : '' });
+      reverted.push({ path: e.path, op: e.op, turnSeq: Number(e.turnSeq), entrySeq: Number(e.entrySeq), tool: typeof e.tool === 'string' ? e.tool : '', ts: typeof e.ts === 'string' ? e.ts : '', ...(keptCopy ? { keptCopy } : {}) });
       revertedKeys.add(key);
     } catch (err) {
       if (pathKey) blockedPaths.add(pathKey);

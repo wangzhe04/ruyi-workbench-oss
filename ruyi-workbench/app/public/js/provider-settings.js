@@ -389,14 +389,14 @@ function fillMainEngineSelects() {
 async function setGlobalEngineDefault(engineValue, modelId) {
   const pick = parseMainEngineValue(engineValue);
   const pid = pick.providerId, model = String(modelId || '');
-  const patch = pid ? { activeProvider: pid } : { activeProvider: pid, model, agentCliType: pick.cli };
+  // 只送这一家的这一个字段：手里的整张清单可能是旧的（06k）
+  const patch = pid ? { activeProvider: pid, providerChange: { id: pid, fields: { model } } } : { activeProvider: pid, model, agentCliType: pick.cli };
   const cliChanged = !pid && pick.cli !== settingsAgentCliType();
   // 修前页脚「保存」里的那一段原样搬来：全局命令行引擎换了、而正打开的这条线程走的就是命令行引擎 —— 这条线程跟着换。
   // 判据必须在落盘【之前】取：没钉路由的线程会回落到全局，落盘之后再问就问成了新值。
   const followOpened = cliChanged && Boolean(state.currentSession?.id && currentConversationRoute().engine === 'agent');
   const provSel = $('cfgMainProvider'), modelSel = $('cfgMainModel');
   if (provSel) provSel.disabled = true; if (modelSel) modelSel.disabled = true;
-  if (pid) patch.providers = ((await newestConfig(api, state.config)).providers || []).map(p => (p && p.id === pid ? { ...p, model } : p));
   const saved = await saveConfigPartial(patch);
   if (provSel) provSel.disabled = false; if (modelSel) modelSel.disabled = false;
   if (!saved) { fillMainEngineSelects(); return false; }
@@ -1015,8 +1015,8 @@ function asrProtocolGuess(p) {
   return /dashscope(-intl)?\.aliyuncs\.com|\.maas\.aliyuncs\.com|xiaomimimo\.com/.test(base) ? 'chat-audio' : 'transcriptions';
 }
 async function addAsrModel(providerId, modelId, protocol) {
-  const providersNext = withAsrModel((await newestConfig(api, state.config)).providers, providerId, modelId, protocol);
-  const saved = await saveConfigPartial({ providers: providersNext, asrProviderId: providerId, asrModel: modelId });
+  const next = withAsrModel(state.config && state.config.providers, providerId, modelId, protocol).find(p => p && p.id === providerId);
+  const saved = await saveConfigPartial({ providerChange: { id: providerId, fields: { models: next?.models, asrProtocol: next?.asrProtocol || '' } }, asrProviderId: providerId, asrModel: modelId });
   if (saved && state.providersDraftSeeded === true && Array.isArray(state.providersDraft)) {
     state.providersDraft = withAsrModel(state.providersDraft, providerId, modelId, protocol);
     renderProviders();   // 卡片里的接口类型与模型清单跟着变（编辑值住在草稿对象上，重画不丢）

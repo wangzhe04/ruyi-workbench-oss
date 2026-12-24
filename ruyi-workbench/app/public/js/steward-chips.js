@@ -37,7 +37,7 @@ import { buildModelMenuRow, MODEL_MENU_CLASSES } from './model-menu.js';
 import { popover, closePopover } from './popover.js';
 import { apiErrText } from './net.js';   // 走查 S-05：失败回执取人话（api() 抛的是整段 JSON／「Failed to fetch」），不再 String(error.message) 直落
 import { getLocale } from './i18n.js';
-import { chatProviders, announceConfigChanged, elementById, newestConfig } from './util.js';   // 纯函数:只做语音的服务商不进引擎菜单；走查 P0：改了全局默认要广播「配置换新了」
+import { chatProviders, announceConfigChanged, elementById } from './util.js';   // 纯函数:只做语音的服务商不进引擎菜单；走查 P0：改了全局默认要广播「配置换新了」
 // Agent CLI 的品牌名与「有哪几个 CLI」只问这一张登记表（ENGINEERING-SPEC §11.1；与 provider-settings.js 同源）。
 import { AGENT_CLI_IDS, agentCliMeta, normalizeAgentCliType } from './agent-cli-registry.js';
 // 33 号文 §4（M3-a）：确认类知识（§8.6 那五条文案键 + 「哪一档要二次确认」的判据数据）的
@@ -686,14 +686,15 @@ export function createQuickSwitchChips({
   // 只改本会话 —— 同屏两枚控件两种语义，33 号文 §0 记的就是这笔账。本波把默认收成【显式一项】：
   // 切模型永远只改这条线程（上面那个 patchSession，零 /api/config 请求），要改新任务的默认值
   // 得在菜单里点这一项。装配形状与 setEngineModel 的全局分支逐字同源（activeProvider ＋
-  // 按端点写 providers[].model 或 config.model），不另编第二套。
+  // 按端点写 providers[].model 或 config.model），不另编第二套。只送这一家的这一个字段（providerChange，06k）：
+  // 本页手里的整张清单可能是旧的，送回去会把别的窗口刚加的一家连同密钥抹掉。
   async function setAsNewDefault(route) {
     const pid = route.engine === 'openai' ? String(route.providerId || '') : '';
     const model = String(route.model || '');
+    const patch = pid
+      ? { activeProvider: pid, providerChange: { id: pid, fields: { model } } }
+      : { activeProvider: '', model };
     try {
-      const patch = pid
-        ? { activeProvider: pid, providers: ((await newestConfig(api, config())).providers || []).map(item => (item && item.id === pid ? { ...item, model } : item)) }
-        : { activeProvider: '', model };
       const response = await api('/api/config', { method: 'POST', body: JSON.stringify(patch) });
       if (!response || !response.config) {
         note(t('stewardShell.chips.changeFailed', { error: apiErrText((response && response.error) || 'failed') }), 'err');

@@ -213,21 +213,3 @@ test('without an answer about the newest settings the list at hand is sent, as b
   await domain.saveConfigPartial({ workspaces: [B, folder(A.path, { write: false })], defaultWorkspace: B.path });
   assert.deepEqual([ways(sent[0].workspaces), sent[0].defaultWorkspace], [[[B.path, true], [A.path, false]], B.path]);
 });
-test('the default model and a model for speech leave a service alone that another window added', async () => {
-  const added = provider('beta', { apiKey: '••••beta' }), config = { activeProvider: 'alpha', providers: [provider('alpha', { models: [{ id: 'm1', label: 'm1' }, { id: 'm2', label: 'm2' }] })] };
-  const theirs = () => ({ providers: [{ ...structuredClone(config.providers[0]), label: 'renamed' }, structuredClone(added)] });
-  let { saved } = twoWindows(config, theirs());
-  page.choose(node('cfgMainModel'), 'm2'); await page.wait(20);
-  assert.deepEqual(saved.providers.map(row => [row.id, row.label, row.model, row.apiKey]), [['alpha', 'renamed', 'm2', config.providers[0].apiKey], ['beta', 'beta', 'm1', '••••beta']]);
-  ({ saved } = twoWindows(config, theirs()));
-  document.querySelector('.asr-add-model').value = 'my-asr'; document.querySelector('.asr-add-btn').click(); await page.wait(20);
-  assert.deepEqual([saved.asrModel, saved.providers.map(row => row.id), saved.providers[0].label], ['my-asr', ['alpha', 'beta'], 'renamed']);
-  // "Make it the default for new tasks" in the menu of a thread.
-  ({ saved } = twoWindows(config, theirs()));
-  const chips = (await page.load('steward-chips.js')).createQuickSwitchChips({ api: async (url, options = {}) => page.api(url, { ...options, body: options.body ? JSON.parse(options.body) : undefined }), t, state });
-  const host = document.createElement('div'); document.body.append(host);
-  chips.mount(host); chips.setSession({ id: 's1', engineRoute: { engine: 'openai', providerId: 'alpha', model: 'm2' } });
-  host.querySelectorAll('button').find(button => button.textContent.includes('m2')).click(); await page.wait(20);
-  document.querySelector('[data-chip-action="setDefault"]').click(); await page.wait(20);
-  assert.deepEqual([saved.activeProvider, saved.providers.map(row => [row.id, row.label, row.model])], ['alpha', [['alpha', 'renamed', 'm2'], ['beta', 'beta', 'm1']]]);
-});
