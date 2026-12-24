@@ -5743,6 +5743,7 @@
   ,"composer.voice.errorShort": "Failed"
   ,"composer.voice.error.denied": "Microphone permission was not granted. The input box is unchanged"
   ,"composer.voice.error.noDevice": "No microphone was found. The input box is unchanged"
+  ,"composer.voice.error.micGone": "The microphone was disconnected, so recording ended. What was recognized so far is in the input box"
   ,"composer.voice.error.mic": "The microphone could not be started. The input box is unchanged"
   ,"composer.voice.error.notConfigured": "Speech recognition is not set up yet. The input box is unchanged"
   ,"composer.voice.error.componentWaiting": "The speech component waits for an update and cannot be used now. See under Settings → Add-on components what to update first."

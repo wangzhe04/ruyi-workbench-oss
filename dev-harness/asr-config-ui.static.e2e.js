@@ -116,7 +116,7 @@ assert.ok(providersJs.includes("if (saved && state.providersDraftSeeded === true
   const r1 = replaceStreamRegion('前缀你好世界后缀', { start: 2, end: 6 }, '你好世界', '你好，世界。');
   assert.deepEqual(r1, { value: '前缀你好，世界。后缀', region: { start: 2, end: 8 } }, '前端: 那一段没被碰过 → 整段换成校正后的文本，区间跟着变');
   assert.equal(replaceStreamRegion('前缀你好世X后缀', { start: 2, end: 6 }, '你好世界', '你好，世界。'), null, '前端: 那一段被用户改过一个字 → 不动（静默替换只动没碰过的字）');
-  assert.ok(voiceJs.includes("if (!text || text === item.text || s.session.discard) return;") && voiceJs.includes("if (!box || !streamReplace(s, box, item, text)) return;   // 那一句被用户碰过 → 一个字不动"),
+  assert.ok(voiceJs.includes("if (!text || text === item.text || s.session.discard) return;") && voiceJs.includes("if (streamReplace(s, box, item, text)) s.corrections += 1; });   // 那一句被用户碰过 → 一个字不动"),
     '前端: 第二遍回来相同／已取消 → 不替换；那一句被碰过 → 一个字不动（replaceStreamRegion 判）');
   assert.ok(voiceJs.includes("if (!composerVoiceCorrectConfigured(cfg)) return;   // 没配第二遍 = 不校正"), '前端: 131b 起按「句尾改错」配置判要不要跑第二遍');
   // 131b:第二遍改经 /api/audio/correct(服务端按 asrFixMode 编排),要重听时才带音频;三个纯函数真跑。
