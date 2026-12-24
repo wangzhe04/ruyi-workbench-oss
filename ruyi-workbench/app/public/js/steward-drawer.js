@@ -802,9 +802,15 @@ export function createStewardDrawer({
     }
     openThread(id);
   }
+  // 线程在写的时候整栏每半秒重画一次：内容没变的按钮留着原来那一枚，正按下去的那一下才不会落空，键盘的焦点也不掉（同 renderWorks）。
+  let tabsPainted = '', repliesPainted = '';
   function renderTabs() {
-    const host = clear(byId('stewardDrawerTabs'));
+    const host = byId('stewardDrawerTabs');
     if (!host) return;
+    const key = JSON.stringify([getLocale(), sessionId, missionRows.map(row => [row.sessionId, threadStateOf(row), threadShownTitle(row, t('session.untitled')), row.title])]);
+    if (key === tabsPainted) return;
+    tabsPainted = key;
+    clear(host);
     for (const row of missionRows) {
       const tab = el('button', 'steward-drawer-tab');
       tab.type = 'button';
@@ -1322,7 +1328,7 @@ export function createStewardDrawer({
   // ── ⑥ 你可以说 ──────────────────────────────────────────────────────────────
   function renderQuickReplies() {
     const section = byId('stewardDrawerQuickReplies');
-    const host = clear(byId('stewardDrawerQuickRepliesRow'));
+    const host = byId('stewardDrawerQuickRepliesRow');
     if (!host) return;
     // 117l D4：④ 已经把同一批选项按钮摆出来时，本区整块隐藏 —— 两排一模一样的按钮只会让人犹豫
     // 该点哪一排（走查③「太多太杂」）。判据就是 askOptionReplies 有没有东西，不另起一套。
@@ -1335,6 +1341,10 @@ export function createStewardDrawer({
       state: threadStateOf(missionRow),
       t,
     }).slice(0, STEWARD_QUICK_REPLIES_MAX);
+    const key = JSON.stringify([sessionId, replies]);
+    if (key === repliesPainted) return;
+    repliesPainted = key;
+    clear(host);
     for (const reply of replies) {
       const button = el('button', 'steward-drawer-reply', reply.label);
       button.type = 'button';
@@ -2267,10 +2277,14 @@ export function createStewardDrawer({
       // 2026-09-24：两条事件路先过 openGate —— 右栏收着时不开（看板那一侧只让窄条亮一颗点）。
       document_.addEventListener('steward:open-thread', event => { if (openGate()) openThread(event && event.detail && event.detail.sessionId); });
       document_.addEventListener('steward:focus-thread', event => { if (openGate() && !yields(event?.detail)) openThread(event && event.detail && event.detail.sessionId); });
+      // 顶栏齿轮菜单开着，或人正在左栏的搜索框里：这一下 Esc 是给它们的。齿轮菜单由 app-frame.js 收，它先跑，轮到下面时已经看不出
+      // 菜单刚才开着，所以在捕获阶段先看一眼。
+      let escapeElsewhere = false;
+      document_.addEventListener('keydown', event => { escapeElsewhere = byId('appGearMenu')?.hidden === false || (mountMode === 'docked' && event.target?.id === 'sessionSearch'); }, true);
       document_.addEventListener('keydown', event => {
         // 第三波 M3：弹窗（快捷键／权限／设置…）叠在抽屉上时，这一下 Esc 是给弹窗的 —— 先前无条件收抽屉并 stopPropagation，
         // window 上关弹窗的那一处收不到，焦点还被抢回弹窗背后的输入框；要按第二下才关得掉弹窗。
-        if (event.key === 'Escape' && isOpen()) { if (document_.querySelector('.modal-backdrop:not(.hidden)')) return; event.stopPropagation(); closeDrawer({ focusComposer: true }); }
+        if (event.key === 'Escape' && isOpen()) { if (escapeElsewhere || document_.querySelector('.modal-backdrop:not(.hidden)')) return; event.stopPropagation(); closeDrawer({ focusComposer: true }); }
       });
       document_.addEventListener('visibilitychange', syncPolling);
     }

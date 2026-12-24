@@ -656,12 +656,12 @@ export function createStewardShellDomain({
   function bindStewardShell() {
     // 117j UX-F3/F4：Esc 逐层的【唯一】 keydown。**必须排在 composer/drawer/board 的绑定之前** ——
     // 抽屉与看板各自那处 document keydown 保留着（它们是最底层），而 DOM 的同型监听按注册顺序触发，
-    // 所以这一处先跑：栈里有浮层／菜单就关栈顶并 stopPropagation（下面那两路收不到），
+    // 所以这一处先跑：栈里有浮层／菜单就关栈顶并 stopImmediatePropagation（下面那两路收不到），
     // 栈空了才轮到它们关抽屉／看板。判据与关闭器都不在这里 —— 各模块只 push 自己的那一个。
     if (globalThis.document) {
       globalThis.document.addEventListener('keydown', event => {
         if (event.key !== 'Escape' || !isStewardMode()) return;
-        if (stewardEscapeStack.handleEscape()) event.stopPropagation();
+        if (stewardEscapeStack.handleEscape()) event.stopImmediatePropagation();   // 抽屉那一路也挂在 document 上，stopPropagation 拦不住它
       });
       // 117k（用户要求）：点界面别的地方，所有菜单／浮层自动收回。与 Esc 同一个栈、同一处监听，
       // 每一层自己说「哪些节点算我的」。**必须捕获阶段**：同一次点击里，另一颗键的处理器可能
