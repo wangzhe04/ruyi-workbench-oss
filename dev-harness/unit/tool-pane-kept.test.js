@@ -123,6 +123,15 @@ test('usage keeps its numbers and the place until the new ones are there', async
   assert.ok(panel.querySelector('.usage-agg'));
 });
 
+test('"Open" on a file that is gone says so', async () => {
+  const { createToolRuntimeDomain } = await page.load('tool-runtime.js'), tools = createToolRuntimeDomain(), tray = node('toastTray');
+  const said = async answer => { tray.replaceChildren(); page.api = () => ({ ok: true, result: answer }); await tools.runTool('office_open', { path: 'C:\\work\\a.xlsx' }); return tray.textContent; };
+  assert.match(await said({ ok: false, code: 'not_found', error: 'x' }), /打开失败.*文件已不存在/);
+  assert.match(await said({ ok: false, code: 'not-allowed', error: 'x' }), /打开失败.*不允许访问这个位置/);
+  assert.match(await said({ ok: false, error: 'explorer.exe: EPERM' }), /EPERM/);
+  assert.equal(await said({ ok: true, opened: 'C:\\work\\a.xlsx' }), '');
+});
+
 test('the end of a turn asks for the quiet way, everybody else does not', () => {
   const read = name => fs.readFileSync(path.join(PUBLIC, name), 'utf8');
   assert.match(read('js/chat-stream-runtime.js'), /refreshToolPane\(true\);/);
