@@ -44,7 +44,7 @@ function editor() {
   const start = ui.indexOf("  let scheduleEditingId = ''"), end = ui.indexOf(';', start) + 1;
   assert.ok(start > 0 && end > start);
   const source = ['SCHEDULE_KIND_FIELDS', 'SCHEDULE_FIELD_BLOCKS', 'SCHEDULE_TASKS_PATH'].map(n => constBlock(ui, n)).join('\n') + '\n' + ui.slice(start, end)
-    + '\n' + ['syncScheduleForm', 'fillScheduleSessions', 'fillScheduleInputs', 'schedulePlaybookDraft', 'fillSchedulePlaybooks', 'editSchedule', 'scheduleFormPlan', 'scheduleFormBody', 'toggleScheduleForm', 'scheduleFormError', 'previewSchedule', 'submitScheduleOnce'].map(n => functionBlock(ui, n)).join('\n');
+    + '\n' + ['syncScheduleForm', 'fillScheduleSessions', 'fillScheduleInputs', 'schedulePlaybookDraft', 'fillSchedulePlaybooks', 'editSchedule', 'scheduleFormPlan', 'scheduleFormBody', 'scheduleFormGap', 'scheduleFormIncomplete', 'localStamp', 'toggleScheduleForm', 'scheduleFormError', 'previewSchedule', 'submitScheduleOnce'].map(n => functionBlock(ui, n)).join('\n');
   const api = vm.runInContext(source + '\n({editSchedule,scheduleFormBody,toggleScheduleForm,previewSchedule,submitScheduleOnce,fillSchedulePlaybooks});', context, { timeout: 1000 });
   const newStart = ui.indexOf('    if (newSchedule) newSchedule.onclick ='), newEnd = ui.indexOf('\n', newStart);
   assert.ok(newStart > 0); context.newSchedule = {};

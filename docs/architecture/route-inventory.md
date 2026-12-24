@@ -1,7 +1,7 @@
 # 路由清册(第 103 波 103a · 机器生成)
 
 > 由 `dev-harness/route-inventory.js` 生成,`route-inventory.static.e2e.js` 重算比对;手改无效。
-> 判定点 214(精确 187 / 前缀 15 / 正则 12),ROUTE_AUTH 201 条,生成于 2026-12-24T13:47:13.795Z。
+> 判定点 214(精确 187 / 前缀 15 / 正则 12),ROUTE_AUTH 201 条,生成于 2026-12-24T17:17:49.624Z。
 
 鉴权级别:`open` 低敏读 · `origin` 同源 · `token` 始终 token · `token-browser` 浏览器须 token/loopback 须同源 · `body-token` handler 自查 body token · `host-gate` 顶层 host 门(非 /api)。`self` = handler 内另有 tokenOk 纵深自查。
 
@@ -106,9 +106,9 @@
 | POST | `/api/thread-relays` | exact | body-token | 13-http-router.js · `handleApi` | thread-relay-nested.e2e.js, thread-relay.browser.e2e.js, thread-relay.e2e.js 等 4 件 |
 | POST | `/api/agent-workflow/wait` | exact | body-token self | 13-http-router.js · `handleApi` | agent-node-limits.e2e.js |
 | POST | `/api/agent-workflow/result` | exact | body-token self | 13-http-router.js · `handleApi` | — |
-| GET | `/api/usage/summary` | exact | token self | 13-http-router.js · `handleApi` | model-menu-no-shift.browser.e2e.js, settings-wave1.browser.e2e.js, steward-drawer.e2e.js 等 12 件 |
+| GET | `/api/usage/summary` | exact | token self | 13-http-router.js · `handleApi` | model-menu-no-shift.browser.e2e.js, settings-wave1.browser.e2e.js, steward-drawer.e2e.js 等 13 件 |
 | GET | `/api/ops/metrics` | exact | token self | 13-http-router.js · `handleApi` | audit-log-work-data.e2e.js, monitor-incremental.e2e.js |
-| GET | `/api/checkpoints` | exact | token self | 13-http-router.js · `handleApi` | action-feedback.static.e2e.js, agent-sub-workspaces.e2e.js, agent-workspace-changes.e2e.js 等 20 件 |
+| GET | `/api/checkpoints` | exact | token self | 13-http-router.js · `handleApi` | action-feedback.static.e2e.js, agent-sub-workspaces.e2e.js, agent-workspace-changes.e2e.js 等 21 件 |
 | POST | `/api/checkpoints/open-external` | exact | token | 13-http-router.js · `handleApi` | external-code-diff.e2e.js |
 | GET | `/api/checkpoints/diff` | exact | token self | 13-http-router.js · `handleApi` | changes-diff.e2e.js, checkpoint-reviewed-restore.browser.e2e.js, frontend-domains.static.e2e.js 等 4 件 |
 | GET | `/api/help/doc` | exact | token self | 13-http-router.js · `handleApi` | help-viewer.e2e.js, onboarding.static.e2e.js |
@@ -116,7 +116,7 @@
 | GET | `/api/logs/tail` | exact | token self | 13-http-router.js · `handleApi` | asr-warmup.e2e.js, audit-log-work-data.e2e.js, config-read-safety.e2e.js 等 5 件 |
 | GET | `/api/file/preview` | exact | token self | 13-http-router.js · `handleApi` | artifacts.e2e.js, audit-w23.e2e.js, data-backup.e2e.js 等 12 件 |
 | POST | `/api/file/reveal` | exact | token | 13-http-router.js · `handleApi` | artifacts.e2e.js, copy-path-guard.static.e2e.js, help-menu.e2e.js 等 9 件 |
-| GET | `/api/audit` | exact | token self | 13-http-router.js · `handleApi` | audit-desktop-records.e2e.js, audit-log-work-data.e2e.js, audit.e2e.js 等 9 件 |
+| GET | `/api/audit` | exact | token self | 13-http-router.js · `handleApi` | audit-desktop-records.e2e.js, audit-log-work-data.e2e.js, audit.e2e.js 等 10 件 |
 | GET | `/api/storage/summary` | exact | token self | 13-http-router.js · `handleApi` | frontend-domains.static.e2e.js, metrics-panel.e2e.js, session-storage-v2.e2e.js 等 5 件 |
 | GET | `/api/metrics` | exact | token self | 13-http-router.js · `handleApi` | frontend-domains.static.e2e.js, metrics-panel.e2e.js |
 | POST | `/api/upload` | exact | token-browser | 13-http-router.js · `handleApi` | attachment-http-roundtrip.e2e.js, chat-ux-wave1.browser.e2e.js, external-bots.browser.e2e.js 等 23 件 |
@@ -124,7 +124,7 @@
 | POST | `/api/chat/stream` | exact | token-browser | 13-http-router.js · `handleApi` | a11y-lint.browser.e2e.js, a11y-walkthrough.browser.e2e.js, acc-capability-gates.e2e.js 等 233 件 |
 | POST | `/api/chat/say` | exact | token | 13-http-router.js · `handleApi` | composer-session-races.browser.e2e.js, navigation-integrity.browser.e2e.js, new-thread-engine-default.e2e.js 等 13 件 |
 | POST | `/api/steward/relay` | exact | token | 13-http-router.js · `handleApi` | steward-drawer.static.e2e.js, thread-say.e2e.js |
-| POST | `/api/tools/` | prefix | token | 13-http-router.js · `handleApi` | audit-w23.e2e.js, autonomy-shell-sandbox.e2e.js, background-completion.e2e.js 等 24 件 |
+| POST | `/api/tools/` | prefix | token | 13-http-router.js · `handleApi` | audit-w23.e2e.js, autonomy-shell-sandbox.e2e.js, background-completion.e2e.js 等 25 件 |
 | * | `/health` | exact | host-gate | 13-http-router.js · `startServerInner` | — |
 
 ## data-backup(7)
@@ -172,7 +172,7 @@
 |---|---|---|---|---|---|
 | POST | `/api/_test/pretender-maintenance` | exact | token | 13d-core-domain-routes.js · `handleInterventionApiRoutes` | mission-index-scale.e2e.js |
 | POST | `/api/missions/:missionId/interventions/:interventionId/decision` | regex | token | 13d-core-domain-routes.js · `handleInterventionApiRoutes` | acceptance-provenance.e2e.js, action-feedback.browser.e2e.js, agent-workflow-replan-approve.e2e.js 等 32 件 |
-| GET | `/api/interventions` | exact | token-browser self | 13d-core-domain-routes.js · `handleInterventionApiRoutes` | agent-failed-node-retry.e2e.js, agent-resume-by-model.e2e.js, agent-workflow-replan-approve.e2e.js 等 37 件 |
+| GET | `/api/interventions` | exact | token-browser self | 13d-core-domain-routes.js · `handleInterventionApiRoutes` | agent-failed-node-retry.e2e.js, agent-resume-by-model.e2e.js, agent-workflow-replan-approve.e2e.js 等 38 件 |
 | GET | `/api/interventions/:sessionId` | regex | token-browser self | 13d-core-domain-routes.js · `handleInterventionApiRoutes` | interventions-persist.e2e.js, mission-index-scale.e2e.js, scheduled-playbooks.e2e.js 等 8 件 |
 | POST | `/api/chat/answer` | exact | token-browser | 13d-core-domain-routes.js · `handleInterventionApiRoutes` | event-stream-client.browser.e2e.js, event-stream-replay.browser.e2e.js, event-stream.e2e.js 等 23 件 |
 | POST | `/api/question/heartbeat` | exact | token-browser | 13d-core-domain-routes.js · `handleInterventionApiRoutes` | http-admission.test.js |
@@ -249,26 +249,26 @@
 
 | 方法 | 路径 | 形态 | auth | handler | 测试覆盖 |
 |---|---|---|---|---|---|
-| POST | `/api/scheduler/tasks/preview` | exact | token | 13s-scheduler.js · `handleSchedulerApiRoutes` | scheduled-playbooks.e2e.js, scheduler-tasks-work-data.test.js |
+| POST | `/api/scheduler/tasks/preview` | exact | token | 13s-scheduler.js · `handleSchedulerApiRoutes` | scheduled-playbooks.e2e.js, scheduler-tasks-work-data.test.js, steward-settings-kept.test.js |
 | GET | `/api/scheduler/tasks` | exact | token | 13s-scheduler.js · `handleSchedulerApiRoutes` | quiet-card-snooze.browser.e2e.js, rail-pocket.browser.e2e.js, scheduled-playbooks-contract.static.e2e.js 等 23 件 |
 | POST | `/api/scheduler/tasks` | exact | token | 13s-scheduler.js · `handleSchedulerApiRoutes` | quiet-card-snooze.browser.e2e.js, rail-pocket.browser.e2e.js, scheduled-playbooks-contract.static.e2e.js 等 23 件 |
-| * | `/api/scheduler/tasks/:taskId` | regex | token | 13s-scheduler.js · `handleSchedulerApiRoutes` | scheduled-playbooks-contract.static.e2e.js, scheduled-playbooks.browser.e2e.js, scheduled-playbooks.e2e.js 等 14 件 |
-| * | `/api/scheduler/tasks/:taskId` | regex | token | 13s-scheduler.js · `handleSchedulerApiRoutes` | scheduled-playbooks-contract.static.e2e.js, scheduled-playbooks.browser.e2e.js, scheduled-playbooks.e2e.js 等 14 件 |
-| POST | `/api/scheduler/tasks/:taskId/run-now` | regex | token | 13s-scheduler.js · `handleSchedulerApiRoutes` | scheduled-playbooks-contract.static.e2e.js, scheduled-playbooks.browser.e2e.js, scheduled-playbooks.e2e.js 等 14 件 |
-| GET | `/api/scheduler/tasks/:taskId/runs` | regex | token | 13s-scheduler.js · `handleSchedulerApiRoutes` | scheduled-playbooks-contract.static.e2e.js, scheduled-playbooks.browser.e2e.js, scheduled-playbooks.e2e.js 等 14 件 |
+| * | `/api/scheduler/tasks/:taskId` | regex | token | 13s-scheduler.js · `handleSchedulerApiRoutes` | scheduled-playbooks-contract.static.e2e.js, scheduled-playbooks.browser.e2e.js, scheduled-playbooks.e2e.js 等 15 件 |
+| * | `/api/scheduler/tasks/:taskId` | regex | token | 13s-scheduler.js · `handleSchedulerApiRoutes` | scheduled-playbooks-contract.static.e2e.js, scheduled-playbooks.browser.e2e.js, scheduled-playbooks.e2e.js 等 15 件 |
+| POST | `/api/scheduler/tasks/:taskId/run-now` | regex | token | 13s-scheduler.js · `handleSchedulerApiRoutes` | scheduled-playbooks-contract.static.e2e.js, scheduled-playbooks.browser.e2e.js, scheduled-playbooks.e2e.js 等 15 件 |
+| GET | `/api/scheduler/tasks/:taskId/runs` | regex | token | 13s-scheduler.js · `handleSchedulerApiRoutes` | scheduled-playbooks-contract.static.e2e.js, scheduled-playbooks.browser.e2e.js, scheduled-playbooks.e2e.js 等 15 件 |
 
 ## session(8)
 
 | 方法 | 路径 | 形态 | auth | handler | 测试覆盖 |
 |---|---|---|---|---|---|
-| GET | `/api/sessions` | exact | token-browser | 13d-core-domain-routes.js · `handleSessionApiRoutes` | a11y-lint.browser.e2e.js, a11y-walkthrough.browser.e2e.js, acc-capability-gates.e2e.js 等 337 件 |
+| GET | `/api/sessions` | exact | token-browser | 13d-core-domain-routes.js · `handleSessionApiRoutes` | a11y-lint.browser.e2e.js, a11y-walkthrough.browser.e2e.js, acc-capability-gates.e2e.js 等 338 件 |
 | GET | `/api/sessions/search` | exact | token self | 13d-core-domain-routes.js · `handleSessionApiRoutes` | rail-session-search.browser.e2e.js, semantic-unavailable-fallback.e2e.js, session-id-path-guard.e2e.js 等 10 件 |
-| POST | `/api/sessions` | exact | token-browser | 13d-core-domain-routes.js · `handleSessionApiRoutes` | a11y-lint.browser.e2e.js, a11y-walkthrough.browser.e2e.js, acc-capability-gates.e2e.js 等 337 件 |
+| POST | `/api/sessions` | exact | token-browser | 13d-core-domain-routes.js · `handleSessionApiRoutes` | a11y-lint.browser.e2e.js, a11y-walkthrough.browser.e2e.js, acc-capability-gates.e2e.js 等 338 件 |
 | POST | `/api/session/workspace-group` | exact | token self | 13d-core-domain-routes.js · `handleSessionApiRoutes` | thread-workspace-group.browser.e2e.js, external-bots-retry-api.test.js |
 | POST | `/api/session/thread-batch` | exact | token self | 13d-core-domain-routes.js · `handleSessionApiRoutes` | thread-batch.e2e.js, external-bots-retry-api.test.js, frontend-failure-paths.test.js |
 | POST | `/api/sessions/bulk-delete` | exact | token | 13d-core-domain-routes.js · `handleSessionApiRoutes` | session-bulk-cleanup.e2e.js, mcp-remote-endpoint.test.js, thread-list-actions.test.js |
 | GET | `/api/sessions/background-counts` | exact | token-browser self | 13d-core-domain-routes.js · `handleSessionApiRoutes` | — |
-| DELETE/GET/PATCH/POST | `/api/sessions/:id` | regex | token-browser | 13d-core-domain-routes.js · `handleSessionApiRoutes` | acc-capability-gates.e2e.js, action-feedback.browser.e2e.js, agent-failed-node-retry.e2e.js 等 199 件 |
+| DELETE/GET/PATCH/POST | `/api/sessions/:id` | regex | token-browser | 13d-core-domain-routes.js · `handleSessionApiRoutes` | acc-capability-gates.e2e.js, action-feedback.browser.e2e.js, agent-failed-node-retry.e2e.js 等 200 件 |
 
 ## steer(2)
 
