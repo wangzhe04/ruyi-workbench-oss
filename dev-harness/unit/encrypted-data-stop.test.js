@@ -6,7 +6,7 @@
 require('../lib/self-isolate-home');
 const runner = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), fsp = require('node:fs/promises'), os = require('node:os'), path = require('node:path');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ruyi 停 & 看-')), DATA = path.join(root, '数据 & Ordner'); Object.assign(process.env, require('../lib/release-checks').releaseEnvironment(path.join(root, 'home'), DATA)); delete process.env.WIN_CLAUDE_WORKBENCH_HOME;
-const Seal = require('../lib/sealed-data-maker'), load = () => require('../lib/server-internals').loadServerInternals(['DataSigns', 'DataStop', 'ensureDirs', 'logEvent', 'flushWorkbenchLogs', 'paths', 'readConfig', 'ServerOwnership', 'desktopLifetimeStop', 'DesktopLifetimeHooks']), app = load(), ID = 'c3'.repeat(24);
+const Seal = require('../lib/sealed-data-maker'), load = () => require('../lib/server-internals').loadServerInternals(['DataSigns', 'DataStop', 'ensureDirs', 'logEvent', 'flushWorkbenchLogs', 'paths', 'readConfig', 'ServerOwnership', 'desktopLifetimeStop', 'startWorkbenchServe', 'withSelectedWorkDataRoot']), app = load(), ID = 'c3'.repeat(24);
 const test = (name, body) => runner.test(name, { timeout: 60000 }, body); runner.after(() => { Object.assign(fsp, real); fs.rmSync(root, { recursive: true, force: true, maxRetries: 10 }); });
 const real = { readFile: fsp.readFile, open: fsp.open }; let folders = 0;
 const folder = (files = {}, base = path.join(root, 'f' + ++folders)) => { fs.mkdirSync(base, { recursive: true }); for (const [rel, body] of Object.entries(files)) { const file = path.join(base, ...rel.split('/')); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, body); } return base; };
@@ -101,14 +101,31 @@ test('from the moment that the start stops nothing in the process makes a folder
   app.logEvent({ kind: 'late' }); await app.flushWorkbenchLogs({ allowFailure: true }); await assert.rejects(app.ensureDirs(), { code: 'data_signs.left_alone' }); await assert.rejects(app.readConfig(), { code: 'data_signs.left_alone' }); assert.deepEqual(census(DATA), before);
 });
 
+// The data folder and the home folder of the user, where the start record, the lists of old copies and the works would lie.
+const around = () => [...census(DATA), '', ...census(path.join(root, 'home')), '', ...fs.readdirSync(root).filter(name => !/^f\d+$|^maker/.test(name)).sort()];
+
 test('while the page is shown nobody holds the folder, only the page and its refusals are answered, and closing the window ends it; no file changes', async () => {
-  fs.rmSync(DATA, { recursive: true, force: true }); Seal.sealedFolder(DATA); const before = census(DATA), own = load(), found = await own.DataStop.look(), served = await own.DataStop.serve(found, { port: String(await require('../free-port').getFreePort()) }, '127.0.0.1');
+  fs.rmSync(DATA, { recursive: true, force: true }); Seal.sealedFolder(DATA); const before = around(), own = load(), served = await own.startWorkbenchServe({ port: String(await require('../free-port').getFreePort()) });
   try {
-    assert.equal(served.stopped, true); const lease = await app.ServerOwnership.acquire([DATA]); await lease.release();   // what the converter does first
+    assert.equal(served.stopped, true); assert.equal(served.found.stop, 'encrypted'); const lease = await app.ServerOwnership.acquire([DATA]); await lease.release();   // what the converter does first
     const get = async (route, init) => { const answer = await fetch(served.url + route, init); return { status: answer.status, cache: answer.headers.get('cache-control'), text: await answer.text() }; };
     const page = await get('/irgendwo'), api = await get('/api/sessions', { method: 'POST', body: '{}' }), health = await get('/health'), other = await get('/', { method: 'POST' });
     assert.deepEqual([page.status, page.cache, api.status, other.status], [200, 'no-store', 503, 405]); assert.match(page.text, /要先转成普通数据/); assert.deepEqual(JSON.parse(api.text), { ok: false, error: { code: 'data_signs.encrypted', params: {}, message: 'data_signs.encrypted' } }); assert.equal(JSON.parse(health.text).ok, false);
     // The desktop window closes the program this way. Nothing of the rest was started, so nothing may be waited for or missing.
-    assert.equal(await own.desktopLifetimeStop(), true); assert.equal(served.server.listening, false); await assert.rejects(fetch(served.url + '/')); assert.deepEqual(census(DATA), before);
+    assert.equal(await own.desktopLifetimeStop(), true); assert.equal(served.server.listening, false); await assert.rejects(fetch(served.url + '/')); assert.deepEqual(around(), before);
   } finally { served.server.close(); served.server.closeAllConnections(); }
+});
+
+test('the whole start and the commands on a list that only the check at the opening refuses: the folder is let go, the page tells of the list, no file changes', async () => {
+  fs.rmSync(DATA, { recursive: true, force: true }); folder({ '.work-data/active-v1.json': JSON.stringify({ ...JSON.parse(list()), extra: 1 }), [GEN + 'config.json']: '{}', 'config.json': '{}', 'sessions/older.json': CHAT }, DATA); const before = around(), own = load(), command = load();
+  await assert.rejects(command.withSelectedWorkDataRoot(() => assert.fail('the command ran')), error => error.code === 'data_signs.damaged' && /如意没有打开这份数据/.test(error.stack) && !/\n\s+at /.test(error.stack));
+  const served = await own.startWorkbenchServe({ port: String(await require('../free-port').getFreePort()) });
+  try { assert.deepEqual([served.stopped, served.found.stop], [true, 'damaged']); const page = await (await fetch(served.url)).text(); assert.match(page, /active-v1\.json/); assert.doesNotMatch(page, /Convert-Encrypted-Data/); const lease = await app.ServerOwnership.acquire([DATA]); await lease.release(); assert.deepEqual(around(), before); }
+  finally { served.server.close(); served.server.closeAllConnections(); }
+});
+
+test('a command on encrypted data does not run, lets go of the folder and says what the page says', async () => {
+  fs.rmSync(DATA, { recursive: true, force: true }); Seal.sealedFolder(DATA, { generation: false }); const before = around(), own = load();
+  await assert.rejects(own.withSelectedWorkDataRoot(() => assert.fail('the command ran')), error => error.code === 'data_signs.encrypted' && error.stack.includes(DATA) && /要先转成普通数据/.test(error.stack) && /has to be converted first/.test(error.stack));
+  const lease = await app.ServerOwnership.acquire([DATA]); await lease.release(); assert.deepEqual(around(), before);
 });
