@@ -45,7 +45,7 @@ test('a full disk in the middle of a batch: the next round writes it once, not t
 
 test('the log can be read while rows are added to it all the time', async () => {
   let going = true, added = 0; const writer = (async () => { while (going) { api.logEvent({ kind: 'live', n: added++ }); await pause(15); } })();
-  try { for (let i = 0; i < 25; i++) { const { lines } = await api.readLogTailSnapshot(50); assert.ok(lines.length); await api.readWorkbenchAudit(20); } } finally { going = false; await writer; }
+  try { for (let i = 0; i < 25 || added <= 10; i++) { const { lines } = await api.readLogTailSnapshot(50); assert.ok(lines.length); await api.readWorkbenchAudit(20); } } finally { going = false; await writer; }
   assert.ok(added > 10, 'there was something to disturb the reading: ' + added); await written();
 });
 
