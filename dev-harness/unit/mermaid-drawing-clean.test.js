@@ -69,6 +69,10 @@ test('[B] what mermaid draws for text, maths, icons and colours stays as it was'
     '<path d="M0 0" marker-end="url(#ID_end)" class="flowchart-link" data-look="neo" style="stroke:url(#ID_end)"></path>',
     label('第一步<br>读取 <b>文件</b> <i class="fa fa-car"></i> <font color="red">红</font> H<sub>2</sub>O <code>x</code>'),
     label('<ul><li>一</li></ul><table border="1"><tbody><tr><td colspan="2">值</td></tr></tbody></table><img src="data:image/gif;base64,AA" width="20" alt="图">'),
+    // What numbers a list, hides a word, holds a column together or explains a word is part of what the drawing says.
+    label('<ol type="I" start="3"><li value="5">五</li><li>六</li></ol><ol reversed=""><li type="a">一</li></ol><ul type="square"><li>点</li></ul>'),
+    label('<span hidden="">藏</span><span title="说明">字</span><acronym title="全称">缩</acronym><br clear="all"><hr noshade="" size="6"><nav>一段</nav>'),
+    label('<table><colgroup><col span="2" width="60"></colgroup><tbody><tr><td nowrap="">很长的字</td></tr></tbody></table>'),
     label('<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msqrt><mi>x</mi></msqrt><mo stretchy="false">+</mo><mfrac><mn>1</mn><mn>2</mn></mfrac></mrow></math>'),
     '<switch><foreignObject x="1"><div xmlns="http://www.w3.org/1999/xhtml" class="task">任务</div></foreignObject><text>任务</text></switch>',
     '<image href="data:image/png;base64,AA" width="9"></image><text x="1"><tspan dy="1em">字</tspan></text>',

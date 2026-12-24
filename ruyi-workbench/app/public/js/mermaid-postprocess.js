@@ -52,10 +52,12 @@ function computed(el) {
 //   · 认不出是我们画的图(没有 <svg>、没有我们给的 id)就什么都不放,由调用方回落成源码。
 const names = text => new Set(text.split(' '));
 const SVG_NS = 'http://www.w3.org/2000/svg';
-const LABEL_TAGS = names('a abbr address article aside b bdi bdo big blockquote br caption center cite code col colgroup dd del dfn div dl dt em '
-  + 'figcaption figure font footer h1 h2 h3 h4 h5 h6 header hr i img ins kbd li mark nobr ol p pre q rp rt ruby s samp section small span strike strong '
+const LABEL_TAGS = names('a abbr acronym address article aside b bdi bdo big blockquote br caption center cite code col colgroup dd del dfn div dl dt em '
+  + 'figcaption figure font footer h1 h2 h3 h4 h5 h6 header hr i img ins kbd li mark nav nobr ol p pre q rp rt ruby s samp section small span strike strong '
   + 'sub sup table tbody td tfoot th thead time tr tt u ul var wbr');
-const LABEL_ATTRS = names('align alt bgcolor border cellpadding cellspacing class color colspan dir face height lang rowspan size start style valign width xmlns');
+// 只管字怎么摆、怎么读的属性(type / value / start / reversed 是列表的编号;输入框本身已经不在了)。地址、id 与动作不在内。
+const LABEL_ATTRS = names('align alt bgcolor border cellpadding cellspacing class clear color colspan dir face height hidden lang noshade nowrap reversed rowspan '
+  + 'size span start style title type valign value width xmlns');
 const MATH_TAGS = names('math menclose merror mfenced mfrac mi mlabeledtr mmultiscripts mn mo mover mpadded mphantom mprescripts mroot mrow ms mspace '
   + 'msqrt mstyle msub msubsup msup mtable mtd mtext mtr munder munderover');
 const DRAWING_TAGS = names('a circle clippath defs desc ellipse fecolormatrix fecomposite fedropshadow feflood fegaussianblur femerge femergenode feoffset '
