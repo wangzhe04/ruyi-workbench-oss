@@ -29797,6 +29797,8 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
   // First, before anything is read or started: does the recipient say that nothing leaves?
   const mediaMayStay = (providerId, config) => !protectedNow(config) || host.staysHere?.(providerId, config) === true;
   function assertMediaProvider(providerId, config) { if (!mediaMayStay(providerId, config)) fail('media_not_supported'); }
+  // Protection off: the host only says whether the component that this address belonged to still answers there.
+  const assertAnswering = (url, providerId) => { host.assertAnswering?.(url, providerId); };
   // Then, right before every send: is the program that said so the one behind exactly this address? What the workbench
   // remembers is checked at once; `send` then asks the program itself who it is, checks everything again and sends over the
   // same connection. null = protection is off. Otherwise the recipient with its own direct way to send.
@@ -29843,7 +29845,7 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
       } });
     return snapshot;
   }
-  return Object.freeze({ captureMediaPolicy, projectionCacheStats: () => projectionCache.stats(), enabled, configure, active, run, withPolicy, prepareLocalDisclosure, prepareMultiSourceDisclosure, createConnectionScope, disclosurePolicyGuard, prepareDisclosure, refreshDisclosure, assertDisclosure, foreignView: value => foreignView(value), preview, ruleVersion, restoreHistory, bindHostHistory, bindRestoredHostHistory, projectHostHistory, protectHostHistory, restoreHostHistoryProjection, displayCacheKey, displayText, displayMessages, displayEnvelope, createDisplayStream, beforeRequest, beforeModelRequest, toolResult, modelToolResult, projectSource, sliceSource, safePrefixEnd, protectedAlone, excerpt, answerForAll, safePrefix, legacyLabelGuard, safeLabel, labelSubstance, displayLabels, displayLabelsStamped, markSourceView, prepareCall, prepareExecution, executionArgs, updateExecutionInput, transferExecutionCall, revalidateExecution, assertExecution, withExecution, beforeExecutionIo, assertIo, isExecutingOriginal: () => !!executionLocal.getStore(), assertSupported, assertCliAllowed, assertPolicyAvailable, assertMediaAllowed, mediaRecipient, mediaMayStay, assertMediaProvider, protectedNow, assertToolChannel, markUnavailable: () => { setUnavailable(true); }, recoveryRequired: () => unavailable, setHost: value => Object.assign(host, value) });
+  return Object.freeze({ captureMediaPolicy, projectionCacheStats: () => projectionCache.stats(), enabled, configure, active, run, withPolicy, prepareLocalDisclosure, prepareMultiSourceDisclosure, createConnectionScope, disclosurePolicyGuard, prepareDisclosure, refreshDisclosure, assertDisclosure, foreignView: value => foreignView(value), preview, ruleVersion, restoreHistory, bindHostHistory, bindRestoredHostHistory, projectHostHistory, protectHostHistory, restoreHostHistoryProjection, displayCacheKey, displayText, displayMessages, displayEnvelope, createDisplayStream, beforeRequest, beforeModelRequest, toolResult, modelToolResult, projectSource, sliceSource, safePrefixEnd, protectedAlone, excerpt, answerForAll, safePrefix, legacyLabelGuard, safeLabel, labelSubstance, displayLabels, displayLabelsStamped, markSourceView, prepareCall, prepareExecution, executionArgs, updateExecutionInput, transferExecutionCall, revalidateExecution, assertExecution, withExecution, beforeExecutionIo, assertIo, isExecutingOriginal: () => !!executionLocal.getStore(), assertSupported, assertCliAllowed, assertPolicyAvailable, assertMediaAllowed, mediaRecipient, assertAnswering, mediaMayStay, assertMediaProvider, protectedNow, assertToolChannel, markUnavailable: () => { setUnavailable(true); }, recoveryRequired: () => unavailable, setHost: value => Object.assign(host, value) });
 })(require('node:crypto'), require('node:fs').promises, require('node:path'), require('node:async_hooks').AsyncLocalStorage, PrivacyCore, require('node:url').URL);
 PrivacyCore.configHooks.configurePrivacy = PrivacyGateway.configure;
 PrivacyCore.configHooks.assertCliAllowed = PrivacyGateway.assertCliAllowed;
@@ -35526,7 +35528,8 @@ const DesktopShell = ((fsModule, fspModule, pathModule, osModule, cpModule, kill
 // 纪律:
 //   ① 绝不阻塞启动。startServer 里 void 调用;探活用 fetch(异步),拉起用 spawn(异步),一发 spawnSync 都没有
 //      (128f-⑬ 的教训:同步探测会把整个服务钉住)。进程退出那一刻的收尾也走 killChildTree(发出去就算,不等它)—— 那时已经没有请求要服务了。
-//   ② 已经有人起好了就不起第二个:端口上站着的 /health 回 component 对得上 → 直接用(owned:false,退出时也不杀它)。
+//   ② 已经有人起好了就不起第二个:端口上站着的 /health 回 component 对得上、而且那个进程和如意是同一个 Windows 账户的 → 直接用
+//      (owned:false,退出时也不杀它)。问不出是谁的就不用它,自己另起一个。
 //   ③ 端口被【别人】占了 → 另挑空闲端口经 portEnv 告诉组件。component 对不上的端口绝不配成端点。
 //   ④ 不经 shell、不拼接参数、不展开变量;windowsHide;stdin 忽略;stderr 只留尾巴给设置页看,不进日志正文。
 //   ⑤ 自动选成语音识别端点【每个组件只发生一次】(config.toolbox.seen),且只在用户还没配过语音识别时;
@@ -35569,6 +35572,42 @@ function toolboxListenOnce(port) {
     probe.listen(port, '127.0.0.1', () => { const got = probe.address().port; probe.close(() => resolve(got)); });
   });
 }
+// ── 端口上答话的是谁家的 ──
+// 端口是整台电脑共用的,/health 谁都能看、谁都能照着答:名字对得上什么也证明不了。所以接管一个不是我们起的程序之前,
+// 先问 Windows:在这个端口上监听的是哪个进程,它和如意是不是同一个账户。监听的可以不止一个(0.0.0.0 和 127.0.0.1 各一个),
+// 要每一个都是。前后各看一遍监听的是谁:中间换了人就不算。问不出来(没有权限看、超时、PowerShell 被禁用)回 0 = 不接管。
+// 只用 cmdlet,不调 .NET 方法:受限语言模式的电脑上也问得出来。环境只给最少的:别的 PowerShell 留下的 PSModulePath 会让它找错模块。
+// 一次接管问一次;之后只看那个进程还在不在(见 toolboxPidAlive)。别的系统上照旧只认名字(回自己的 pid,永远「还在」)。
+const TOOLBOX_OWNER_TIMEOUT_MS = 20000;
+const TOOLBOX_OWNER_SCRIPT = `$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'
+function Listening { @(Get-CimInstance -Namespace root/StandardCimv2 -ClassName MSFT_NetTCPConnection -Filter 'LocalPort=PORT AND State=2' | Where-Object { '127.0.0.1', '0.0.0.0', '::', '::ffff:127.0.0.1' -contains $_.LocalAddress } | ForEach-Object { $_.OwningProcess } | Sort-Object -Unique) }
+function Account($id) { (Get-CimInstance -ClassName Win32_Process -Filter ('ProcessId=' + $id) | Invoke-CimMethod -MethodName GetOwnerSid).Sid }
+$mine = Account $PID; $first = @(Listening)
+if (-not $mine -or -not $first.Count) { exit 3 }
+foreach ($id in $first) { if ((Account $id) -ne $mine) { exit 4 } }
+if (($first -join ',') -ne (@(Listening) -join ',')) { exit 5 }
+'own ' + $first[0]`;
+async function toolboxOwnListener(port) {
+  if (process.platform !== 'win32') return process.pid;
+  if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.admitHelper) WorkDataMaintenanceHooks.admitHelper();
+  const windows = process.env.SystemRoot || 'C:\\Windows', system = path.join(windows, 'System32'), env = { SystemRoot: windows, WINDIR: windows, PATH: system };
+  for (const key of ['SystemDrive', 'TEMP', 'TMP', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'ProgramData', 'ProgramFiles']) if (process.env[key]) env[key] = process.env[key];
+  return new Promise(resolve => {
+    const child = cp.execFile(path.join(system, 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+      ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', TOOLBOX_OWNER_SCRIPT.replace('PORT', String(Number(port)))],
+      { cwd: system, env, windowsHide: true, timeout: TOOLBOX_OWNER_TIMEOUT_MS, encoding: 'utf8' },
+      (error, stdout) => { const said = /^own (\d+)\s*$/.exec(String(stdout || '')); resolve(!error && said ? Number(said[1]) : 0); });
+    if (typeof WorkDataMaintenanceHooks !== 'undefined' && WorkDataMaintenanceHooks.trackChild) WorkDataMaintenanceHooks.trackChild(child);
+  });
+}
+// 接管来的那个进程还在 = 端口还是它的。不在了,下一个在那里答话的就得从头问起。别的账户的进程问不动(EPERM),也算不在。
+function toolboxPidAlive(pid) { if (!(pid > 0)) return false; try { process.kill(pid, 0); return true; } catch { return false; } }
+// 进程号会被重新发给别的程序,所以平时也隔几秒看一眼,而不是等到下一段录音才看。
+function toolboxWatchAdopted(entry) {
+  clearInterval(entry.watch);
+  entry.watch = setInterval(() => { if (!entry.owned && toolboxPidAlive(entry.listener)) return; clearInterval(entry.watch); entry.listener = 0; }, 5000);
+  entry.watch.unref?.();
+}
 async function toolboxPortFree(port) { return (await toolboxListenOnce(port)) === port; }
 async function toolboxFreePort() { return toolboxListenOnce(0); }
 
@@ -35590,8 +35629,8 @@ function toolboxKillTree(child) {
 // 记着的状态不等于此刻谁在听(识别程序死了、启动器还在,端口已被别的程序拿走):每次发送前先问一声 /health,名字和版本都对才发,
 // 而且只用这一条连接接着发 —— 答话的和收录音的是同一个程序;它答完就挂断的话不另连,下一个来接的没被问过。没答上来也不发。
 const TOOLBOX_CONFIRM_TIMEOUT_MS = 5000;
-// 接管来的不是我们起的,登记里的启动命令说明不了它,不算在内。
-function toolboxProgram(component, adopted = false) { return JSON.stringify([component.id, component.version, adopted ? null : component.run, component.service.component, component.rules.sendsOut]); }
+// 接管来的不是我们起的,登记里的话说明不了它:保护开着时从不算在内,ensure 会另起自己的那个。
+function toolboxProgram(component) { return JSON.stringify([component.id, component.version, component.run, component.service.component, component.rules.sendsOut]); }
 const toolboxChildAlive = entry => Boolean(entry.child && entry.child.exitCode === null && !entry.child.signalCode);
 function toolboxLocalRecipient(address) {
   let url; try { url = new URL(address); } catch { return null; }
@@ -35600,8 +35639,8 @@ function toolboxLocalRecipient(address) {
   const there = [...toolboxServices.values()].filter(entry => String(entry.port) === url.port && (entry.state === 'running' || toolboxChildAlive(entry)));
   const states = entry => {
     const now = registered.find(c => c.id === entry.component.id);
-    // Known by its files (03c): that says something about the program we start from them, nothing about one we found running.
-    return entry.state === 'running' && (entry.owned ? toolboxChildAlive(entry) : !now?.rules.known) && now && !now.rules.sendsOut && entry.program === toolboxProgram(now, !entry.owned)
+    // The registration says something about the program we start from it, nothing about one we found running.
+    return entry.state === 'running' && entry.owned && toolboxChildAlive(entry) && now && !now.rules.sendsOut && entry.program === toolboxProgram(now)
       && !registered.some(c => c.rules.sendsOut && c.service.component === now.service.component && String(c.service.port) === url.port);
   };
   if (!there.length || !there.every(states)) return null;
@@ -35626,6 +35665,15 @@ function toolboxLocalRecipient(address) {
     },
     close: () => agent.destroy(),
   });
+}
+// 保护没开时,每一段录音发出去之前也看一眼:地址是这个组件此刻的端口,而且我们起的(或核对过账户的)那个进程还在。
+// 组件没起来的时候配置里还留着老地址,那里答话的可能是别人。
+function toolboxAssertAnswering(address, providerId) {
+  const id = String(providerId || '');
+  if (!id.startsWith('toolbox-')) return;
+  const entry = toolboxServices.get(id.slice('toolbox-'.length));
+  if (entry && entry.state === 'running' && (entry.owned ? toolboxChildAlive(entry) : toolboxPidAlive(entry.listener)) && new URL(address).origin === 'http://127.0.0.1:' + entry.port) return;
+  throw new Error('组件没有在运行');
 }
 // 还没起它的时候先问登记:没登记、停用了、没声明或声明会外传的,都不必起。
 function toolboxStaysHere(providerId, config) {
@@ -35652,7 +35700,7 @@ function toolboxSend(url, { method = 'POST', headers = {}, body, signal }, agent
 function toolboxEntry(component) {
   let entry = toolboxServices.get(component.id);
   if (!entry) {
-    entry = { component, state: 'idle', port: component.service.port, owned: false, child: null, pid: 0, error: '', stderrTail: '', starting: null, stopping: false, startedAt: 0, program: '' };
+    entry = { component, state: 'idle', port: component.service.port, owned: false, child: null, pid: 0, error: '', stderrTail: '', starting: null, stopping: false, startedAt: 0, program: '', listener: 0, adoptedVersion: '', watch: null };
     toolboxServices.set(component.id, entry);
   }
   entry.component = component;
@@ -35667,17 +35715,14 @@ function startToolboxService(component) {
   entry.starting = (async () => {
     const svc = component.service;
     const t0 = Date.now();
-    // 还活着就不动:自己起的看子进程,接管来的再探一次。
-    // 只凭文件认得的组件(03c PublishedComponents),保护开着时不接管别人起的那个:没和文件核对过。自己另起一个。
-    const ourOwn = component.rules.known === true && typeof PrivacyGateway !== 'undefined' && PrivacyGateway.protectedNow();
+    // 还活着就不动:自己起的看子进程,接管来的看核对过的那个进程,再探一次。
+    // 保护开着时不用别人起的那个:它没说过登记里的话,录音反正不会给它。自己另起一个。
+    const ourOwn = typeof PrivacyGateway !== 'undefined' && PrivacyGateway.protectedNow();
     let moved = false;   // 刚收掉一个还占着原端口的:那个端口上答话的不作数,换一个端口起
-    const seen = {}, adopted = () => seen.version === component.version ? toolboxProgram(component, true) : '';
+    const seen = {};
     if (entry.state === 'running') {
-      if (!entry.owned && !ourOwn && (await toolboxProbe(entry.port, svc.health, svc.component, seen)) === 'ours') {
-        // 接管来的只认得出版本:版本没变就当还是那个程序,接管时它没声明过的,事后改登记不算它说的。
-        if (!entry.program || seen.version !== entry.adoptedVersion) Object.assign(entry, { program: adopted(), adoptedVersion: seen.version });
-        return entry;
-      }
+      // 接管来的换了进程或换了版本:不当它还是那个程序,往下走,从头问一遍是谁家的。
+      if (!entry.owned && !ourOwn && toolboxPidAlive(entry.listener) && (await toolboxProbe(entry.port, svc.health, svc.component, seen)) === 'ours' && seen.version === entry.adoptedVersion) return entry;
       // 自己起的:子进程还在【且端口上真有人】才算活着。Windows 上 venv 的 python.exe 是启动器,真解释器(/health 报的
       // 那个 pid)死了之后启动器的 exit 要晚一拍才到 —— 修前这一拍里只看 exitCode,认定「还活着」不去重起,转写被转发到
       // 一个没人听的端口(toolbox-discovery I1 在 Windows CI 上偶发 502 的根)。只认「端口已经空了」这一种死法:
@@ -35698,11 +35743,14 @@ function startToolboxService(component) {
     }
     entry.error = ''; entry.stderrTail = ''; entry.stopping = false; entry.program = '';
     const first = moved ? 'other' : await toolboxProbe(svc.port, svc.health, svc.component, seen);
-    if (first === 'ours' && !ourOwn) {
-      Object.assign(entry, { state: 'running', port: svc.port, owned: false, child: null, pid: 0, startedAt: Date.now(), program: adopted(), adoptedVersion: seen.version });
+    const listener = first === 'ours' && !ourOwn ? await ToolboxHooks.ownListener(svc.port) : 0;
+    if (listener) {
+      Object.assign(entry, { state: 'running', port: svc.port, owned: false, child: null, pid: 0, startedAt: Date.now(), listener, adoptedVersion: seen.version });
+      toolboxWatchAdopted(entry);
       logEvent({ kind: 'toolbox_service', action: 'adopt', id: component.id, port: svc.port });
       return entry;
     }
+    if (first === 'ours' && !ourOwn) logEvent({ kind: 'toolbox_service', action: 'adopt-refused', id: component.id, port: svc.port });
     const port = first === 'down' ? svc.port : await toolboxFreePort();
     if (!port) { Object.assign(entry, { state: 'failed', error: 'no-free-port' }); logEvent({ kind: 'toolbox_service', action: 'fail', id: component.id, reason: 'no-free-port' }); return entry; }
     // 只凭文件认得的组件:Python 编译过的副本没法核对,起之前清掉(只清它自己 app/ 里的)。清不掉就不算认得,保护开着时不给录音。
@@ -35997,7 +36045,8 @@ ToolboxHooks.ensureForProvider = ensureToolboxServiceForProvider;
 ToolboxHooks.statusView = toolboxStatusView;
 ToolboxHooks.asrSelectionChanged = onAsrSelectionChanged;
 ToolboxHooks.healthForProvider = toolboxHealthForProvider;
-if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.setHost({ localRecipient: toolboxLocalRecipient, staysHere: toolboxStaysHere });
+ToolboxHooks.ownListener = toolboxOwnListener;   // 这一条只有本模块自己用;放在这里,测试才换得掉「Windows 怎么说」
+if (typeof PrivacyGateway !== 'undefined') PrivacyGateway.setHost({ localRecipient: toolboxLocalRecipient, staysHere: toolboxStaysHere, assertAnswering: toolboxAssertAnswering });
 
 // ── 架构还债批 2 · A:OpenAI 兼容服务商 HTTP 路径的原语只有这一个住处 ─────────────────────────────────────
 const ProviderMediaHooks = {};
@@ -36105,7 +36154,8 @@ async function providerModelPostOnce({ url, headers, body, signal, assertRequest
     ? PrivacyGateway.withPolicy(PrivacyGateway.active()?.scopeId || 'auxiliary', postPreparedBody)
     : postPreparedBody();
 }
-// The only way a recording goes to a recognizer. Protection off: an ordinary fetch, as ever. Protection on: only to a
+// The only way a recording goes to a recognizer. Protection off: an ordinary fetch, to a component only while the process
+// that we started or checked is there (04f). Protection on: only to a
 // recipient the gate accepts for exactly this address, and then over that recipient's own direct connection. A form is
 // turned into bytes first, so nothing is awaited between the check and the send.
 async function sendRecording(url, providerId, init) {
@@ -36117,7 +36167,9 @@ async function sendRecording(url, providerId, init) {
   }
   const local = PrivacyGateway.mediaRecipient(url, providerId);
   init.signal?.throwIfAborted();
-  return local ? local.send(direct) : fetch(url, init);
+  if (local) return local.send(direct);
+  PrivacyGateway.assertAnswering(url, providerId);
+  return fetch(url, init);
 }
 // Hosted video belongs to the exact Responses endpoint that receives its reference.
 // Expiry also bounds retention if the process stops before DELETE or loses the upload receipt.

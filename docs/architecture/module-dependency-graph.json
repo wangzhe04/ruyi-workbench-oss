@@ -4,7 +4,7 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 194,
-    "providedSymbols": 5811,
+    "providedSymbols": 5817,
     "requiredSymbols": 5592,
     "edges": 1239,
     "forwardEdges": 74,
@@ -4725,6 +4725,8 @@
         "TOOLBOX_CONFIRM_TIMEOUT_MS",
         "TOOLBOX_HEALTH_DEADLINE_MS",
         "TOOLBOX_HEALTH_POLL_MS",
+        "TOOLBOX_OWNER_SCRIPT",
+        "TOOLBOX_OWNER_TIMEOUT_MS",
         "TOOLBOX_PROBE_TIMEOUT_MS",
         "TOOLBOX_REPLY_MAX",
         "TOOLBOX_STDERR_TAIL",
@@ -4736,6 +4738,7 @@
         "stopToolboxService",
         "syncToolboxProviders",
         "toolboxAsk",
+        "toolboxAssertAnswering",
         "toolboxChildAlive",
         "toolboxDesiredProviders",
         "toolboxEntry",
@@ -4744,6 +4747,8 @@
         "toolboxKillTree",
         "toolboxListenOnce",
         "toolboxLocalRecipient",
+        "toolboxOwnListener",
+        "toolboxPidAlive",
         "toolboxPortFree",
         "toolboxProbe",
         "toolboxProgram",
@@ -4755,7 +4760,8 @@
         "toolboxStatusView",
         "toolboxStaysHere",
         "toolboxUnloadForProvider",
-        "toolboxUnloadTargets"
+        "toolboxUnloadTargets",
+        "toolboxWatchAdopted"
       ],
       "requires": [
         {
