@@ -15,7 +15,7 @@ const { vault } = require('../lib/privacy-test-fixture').fixture();
 const WORD = '北极星计划', CODE = /\[\[RUYI_PVT:[A-Z]+:[a-f0-9]{32}\]\]/, KEY = 'sk-' + 'Q7wZ3xR9'.repeat(6);
 let engines, app;
 before(async () => {
-  engines = await startEngines(['PrivacyCore', 'replayPendingMemoryProposal', 'memoryProposalInFlight', 'saveConfirmedNewMemory', 'draftMemoryFromSession', 'draftPlaybookFromSession', 'readMemoryProposalState', 'parseMemoryDraft', 'PrivacyGateway', 'buildMemoryPromptSection']); app = engines.app;
+  engines = await startEngines(['PrivacyCore', 'replayPendingMemoryProposal', 'memoryProposalInFlight', 'saveConfirmedNewMemory', 'draftMemoryFromSession', 'draftPlaybookFromSession', 'playbookReuseSources', 'buildPlaybookIndexSection', 'saveUserPlaybook', 'normalizePlaybook', 'stewardImplPlaybooks', 'INTEGRATION_TOOL_HANDLERS', 'readMemoryProposalState', 'parseMemoryDraft', 'PrivacyGateway', 'buildMemoryPromptSection']); app = engines.app;
   Object.assign(app.PrivacyCore.configHooks, { sealLocal: vault.sealLocal, openLocal: vault.openLocal });
   engines.state.config = { privacyModeV1: 'basic', credentialEncryptionV1: true, privacyRulesV1: [{ id: 'word', kind: 'literal', value: WORD, category: 'INTERNAL' }], providers: engines.config.providers.map(row => ({ ...row, apiKey: '' })) };
 });
@@ -65,7 +65,24 @@ test('the draft of a playbook has the words as well, and never a value that anot
   try {
     const refused = await draftOf('数据库密码:Tianhe#2026x\n把周报按部门汇总。');
     assert.match(checks.at(-1) || '', CODE, 'the thread itself protects it'); assert.equal(checks.at(-1).includes('Tianhe#2026x'), false);
-    assert.deepEqual([refused.ok, refused.draft], [false, undefined], 'without "password:" in front of it nobody protects it');
+    assert.deepEqual([refused.ok, refused.draft], [false, undefined], 'without "password:" in front of it nobody protects it'); assert.match(refused.error, /受保护/);
+    // Not only in the texts: whatever the model puts the code into.
+    const good = { id: 'weekly', title: '周报', desc: '按部门汇总', icon: 'W', inputs: [{ key: 'folder', label: '周报文件夹', type: 'folder' }], promptTemplate: '读 {folder} 里的文件,写周报。' };
+    let field = null;
+    engines.state.judge = req => { if (!/抽象成可复用 playbook 模板的助手/.test(req.raw)) return textFrames('no'); checks.push(req.raw); const code = (JSON.stringify(req.messages.at(-1).content).match(CODE) || ['(none)'])[0]; return textFrames(JSON.stringify(field(code))); };
+    for (const [where, make] of [['icon', code => ({ ...good, icon: code })], ['key', code => ({ ...good, inputs: [{ key: code, label: '密钥', type: 'text' }] })], ['label', code => ({ ...good, inputs: [{ key: 'pw', label: '像 ' + code + ' 这样', type: 'text' }] })],
+      ['a title that is cut inside it', code => ({ ...good, title: '周'.repeat(115) + code })]]) {
+      field = make; const answer = await draftOf('数据库密码:Tianhe2026x\n把周报按部门汇总。');
+      assert.match(checks.at(-1) || '', CODE, where + ': the thread itself protects it'); assert.deepEqual([answer.ok, JSON.stringify(answer).includes('Tianhe')], [false, false], where);
+    }
+    field = code => ({ ...good, id: 'weekly-' + code });
+    const named = await draftOf('数据库密码:Tianhe2026x\n把周报按部门汇总。'); assert.equal(named.ok, true, named.error); assert.equal(/Tianhe|RUYI/.test(JSON.stringify(named)), false, 'an id is no text: it gets another one');
+    // With a selection the inputs are given. A model that does as it is told must get a draft.
+    field = () => good;
+    const turn = await engines.run('provider', { message: '数据库密码:Tianhe2026x\n把周报按部门汇总。', answer: '周报写好了,按部门分了三节。', script: { file: false } }); await card(turn); checks.length = 0;
+    const sources = await app.playbookReuseSources(turn.id);
+    const chosen = await app.draftPlaybookFromSession(turn.id, { selection: { resultRef: sources.results.at(-1).ref, correctionRefs: [], inputs: good.inputs, checks: ['分了部门'] } });
+    assert.equal(chosen.ok, true, chosen.error); assert.match(checks[0], /用概括的说法代替/); assert.doesNotMatch(checks[0], /改成一个让用户填写的输入项/);
   } finally { engines.state.config = rules; }
 });
 
@@ -139,6 +156,19 @@ test('the line of a memory in the list of another thread does not cut a value in
     const text = line('写邮件时'.repeat(38) + ' 13800138000 号'); assert.match(text, /写邮件时/); assert.doesNotMatch(text, /1380/);
   } finally { app.PrivacyGateway.configure({ privacyModeV1: 'off', providers: [] }); }
   assert.match(line('写邮件时'.repeat(38) + ' 13800138000 号'), /1380013(?!8000)/, 'without protection the line is as long as before');
+});
+
+test('and neither does a list of playbooks', async () => {
+  const number = '13800138000', playbook = app.normalizePlaybook({ id: 'cut-list', title: '周'.repeat(57) + ' ' + number, desc: '写'.repeat(116) + ' ' + number + ' ' + '写'.repeat(28) + ' ' + number, inputs: [{ key: 'k', label: '周'.repeat(57) + ' ' + number, type: 'text' }], promptTemplate: '写 {k}' });
+  await app.saveUserPlaybook(playbook);
+  app.PrivacyGateway.configure({ privacyModeV1: 'enhanced', credentialEncryptionV1: true, privacyRulesV1: [], providers: [] });
+  try {
+    const config = engines.config, mine = rows => rows.find(row => row.id === 'cut-list');
+    const steward = mine((await app.stewardImplPlaybooks({ q: 'cut-list' }, {}, config)).playbooks), model = mine((await app.INTEGRATION_TOOL_HANDLERS.playbook_list.handler({}, { config, session: { id: 'x', cwd: engines.work } })).playbooks);
+    const index = app.buildPlaybookIndexSection([{ ...playbook, id: 'x' }], config).split('\n').find(line => line.includes('写写'));
+    for (const [where, text] of Object.entries({ 'steward title': steward.title, 'steward text': steward.description, 'steward input': steward.inputs[0].label, 'tool title': model.title, 'tool text': model.description, index }))
+      assert.deepEqual([/[写周]{9}/.test(text), /\d/.test(text.replaceAll(number, ''))], [true, false], where + ': ' + text);
+  } finally { app.PrivacyGateway.configure({ privacyModeV1: 'off', providers: [] }); }
 });
 
 test('a value at the length limit of a field is not cut in two', async () => {

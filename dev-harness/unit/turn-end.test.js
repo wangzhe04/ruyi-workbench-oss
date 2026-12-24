@@ -332,19 +332,43 @@ test('words that a running turn has taken in are not lost when it is stopped or 
   }
 });
 
-test('nor when Kimi Code is stopped before it was given the first words', async () => {
-  // The words arrive and the user stops while the first prompt is being put together. Such a turn never gets to the end that all turns share.
-  global.__beforePrompt = null;
+test('Kimi Code gets such words whole and with their file, also after a compaction, and hears them once', async () => {
+  const file = path.join(engines.work, 'numbers.csv'), long = 'Use these numbers. ' + 'x'.repeat(7000) + ' END'; fs.writeFileSync(file, 'a,b');
+  const first = await engines.run('kimi', { end: 'stop', script: { file: false }, atGate: id => { app.activeChildren.get(id).steerQueue.push({ text: long, attachments: [{ name: 'numbers.csv', path: file, size: 3 }] }); } });
+  assert.ok(first.events.some(event => event.type === 'stderr' && /1 条插话已记入会话/.test(event.text)), 'it is said that they were not answered');
+  // Since then the thread was compacted: the next prompt brings the summary and not the last messages.
+  await app.mutateSession(first.id, session => { session.agentRecoverySummary = 'SUMMARY'; });
+  const heard = () => engines.kimiPrompts().map(text => [text.includes(long), text.includes('numbers.csv'), text.includes('没有读到')]);
+  const failed = await engines.run('kimi', { session: first.session, message: 'Go on.', script: { file: false }, end: 'fail' });
+  assert.deepEqual(heard(), [[true, true, true]]);
+  const next = await engines.run('kimi', { session: failed.session, message: 'Try again.', script: { file: false } });
+  assert.deepEqual(heard(), [[true, true, true]], 'a turn that failed counts as not heard');
+  assert.equal(next.session.messages.some(row => row.unheard), false);
+  await engines.run('kimi', { session: next.session, message: 'And now?', script: { file: false } });
+  assert.deepEqual(heard().map(row => row[2]), [false]);
+});
+
+test('a stop between two prompts of Kimi Code loses neither its answer nor the words, and leaves alone what the page has written meanwhile', async () => {
+  let prompts = 0, stopAt = 0, id = '', meanwhile = null;
+  global.__beforePrompt = async () => {
+    if (++prompts !== stopAt) return;
+    await meanwhile?.();
+    if (stopAt === 1) app.activeChildren.get(id).steerQueue.push('Also add a table.');
+    app.requestSessionExecutionStop(id, app.sessionExecutionSnapshot(id), 'stopped');
+  };
   app.__eval('{ const real = buildKimiAcpPromptParts; buildKimiAcpPromptParts = async (...a) => { await __beforePrompt?.(); return real(...a); }; }');
   try {
-    const session = await engines.thread('kimi');
-    global.__beforePrompt = async () => {
-      app.activeChildren.get(session.id).steerQueue.push('Also add a table.');
-      app.requestSessionExecutionStop(session.id, app.sessionExecutionSnapshot(session.id), 'stopped');
-    };
-    const turn = await engines.run('kimi', { session });
+    // Before the first prompt: such a turn did not get to the end that all turns share.
+    const early = await engines.thread('kimi'); id = early.id; stopAt = 1;
+    meanwhile = () => app.mutateSession(id, session => { session.mission = app.normalizeMission({ goal: 'New goal', milestones: [{ id: 'm', desc: 'Do it' }], autoMode: 'supervised' }); });
+    const turn = await engines.run('kimi', { session: early });
     assert.deepEqual(engines.kimiPrompts(), [], 'Kimi Code was given nothing');
     assert.deepEqual(turn.session.messages.filter(row => row.role === 'user').map(row => row.content), ['Write the report.', 'Also add a table.']);
+    assert.equal(turn.session.mission?.goal, 'New goal'); assert.equal(turn.events.findLast(event => event.type === 'result').aborted, true);
+    // Between the answer and the prompt with the added words.
+    const late = await engines.thread('kimi'); id = late.id; prompts = 0; stopAt = 2; meanwhile = null;
+    const second = await engines.run('kimi', { session: late, script: { file: false }, atGate: () => { app.activeChildren.get(id).steerQueue.push('Also add a table.'); } });
+    assert.deepEqual(second.session.messages.filter(row => row.role !== 'system').map(row => [row.role, row.content, row.unheard]), [['user', 'Write the report.', undefined], ['user', 'Also add a table.', true], ['assistant', ANSWER, undefined]]);
   } finally { global.__beforePrompt = null; }
 });
 

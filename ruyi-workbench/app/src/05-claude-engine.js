@@ -293,7 +293,7 @@ async function runClaudeTurn({
       onEvent({ type: 'resume_recovery', reason: resumeResetReason, automatic: true });
     }
   }
-  const basePrompt = `${message}${buildAttachmentPrompt(attachments)}${buildDeliveryRevisionPrompt(messageMeta)}${stewardAssignmentReceipt(session, (Number(session.turnSeq) || 0) + 1)}`;
+  const { rows: heard, text: unheard } = unheardWords(session, slashCommand), basePrompt = `${unheard}${message}${buildAttachmentPrompt(attachments)}${buildDeliveryRevisionPrompt(messageMeta)}${stewardAssignmentReceipt(session, (Number(session.turnSeq) || 0) + 1)}`;
   // Seed a bounded continuity copy on every normal Claude turn. `--resume` can silently select a fresh
   // native transcript (missing/moved CLI state, upgrades, endpoint/model changes), and that fact is only
   // observable after the prompt has already been sent. A proactive bounded copy is the only side-effect-free
@@ -635,7 +635,7 @@ async function runClaudeTurn({
       session, message, attachments, onEvent, toPage: downstreamEvent, config, cliDriver, agentCliLabel, claude, workingDir, fullPrompt,
       additionalDirectories, memoryCliGrant, internalMcpGrant, turnStartedAt, turnSegments, activeTraceId, currentClaudeModel,
       currentResumeRouteKey, historyRecoveryInjected, indexInjection, indexPayloadHash, memoryPreflight,
-      resumeResetReason, promptTaskContext, workspaceTurnBaseline, agentRecoverySummary, kimiNativeSlashCommand,
+      resumeResetReason, promptTaskContext, workspaceTurnBaseline, agentRecoverySummary, kimiNativeSlashCommand, heard,
     });
   }
 
@@ -1182,7 +1182,7 @@ async function runClaudeTurn({
     text: finalText, unheard: !assistantText.trim(), thinking: thinkingText.trim(), toolCalls, nativeAgents: nativeClaudeAgentRecords, usage, usageOf: usage && usage.usage ? { ...usage.usage } : undefined, stderr: stderrText.trim(),
     ok: exit.code === 0, stopped: wasStopped, exitCode: exit.code, errorClass: failed ? 'claude_cli_error' : undefined,
     error: failed ? said : undefined, reasonInText: Boolean(frameError) && said === redact(frameError).slice(0, 2000) && assistantText.includes(frameError), idleMs: reg.state === 'watchdog-timeout' ? idleLimitMs : 0,
-    ledger: adapter.turnUsageRows({ session, config, usage, billInMax, billOutMax }), recovered: Boolean(agentRecoverySummary),
+    ledger: adapter.turnUsageRows({ session, config, usage, billInMax, billOutMax }), heard, recovered: Boolean(agentRecoverySummary),
   });
 }
 

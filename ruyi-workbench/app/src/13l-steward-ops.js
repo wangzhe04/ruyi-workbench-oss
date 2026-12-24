@@ -1312,8 +1312,8 @@ async function stewardImplPlaybooks(args, ctx, config) {
     .slice(0, STEWARD_CATALOG_ROWS)
     .map(pb => ({
       id: stewardSanitizeText(String((pb && pb.id) || '')),
-      title: stewardSanitizeText(String((pb && pb.title) || '')).slice(0, 60),
-      description: stewardSanitizeText(String((pb && pb.desc) || '')).slice(0, STEWARD_CATALOG_DESC_CHARS),
+      title: sessionTextPrefix(stewardSanitizeText(String((pb && pb.title) || '')), 60),
+      description: sessionTextPrefix(stewardSanitizeText(String((pb && pb.desc) || '')), STEWARD_CATALOG_DESC_CHARS),
       service: stewardSanitizeText(String((pb && pb.service) || '')),
       available: !(pb && pb.available === false),
       missingCaps: Array.isArray(pb && pb.missingCaps) ? pb.missingCaps.map(c => stewardSanitizeText(String(c || ''))).slice(0, 6) : [],
@@ -1323,7 +1323,7 @@ async function stewardImplPlaybooks(args, ctx, config) {
       // promptTemplate 一个字都不出 —— 模板正文不该占管家的上下文,它由服务端在开线程时直接附上。
       inputs: (Array.isArray(pb && pb.inputs) ? pb.inputs : []).slice(0, 12).map(inp => ({
         key: stewardSanitizeText(String((inp && inp.key) || '')),
-        label: stewardSanitizeText(String((inp && inp.label) || '')).slice(0, 60),
+        label: sessionTextPrefix(stewardSanitizeText(String((inp && inp.label) || '')), 60),
         type: stewardSanitizeText(String((inp && inp.type) || 'text')),
       })),
     }));

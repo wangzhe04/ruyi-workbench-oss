@@ -7376,6 +7376,13 @@
         },
         {
           "provider": "05b-kimi-bridge.js",
+          "symbol": "unheardWords",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "05b-kimi-bridge.js",
           "symbol": "watchKimiWire",
           "kinds": [
             "call"
@@ -7776,6 +7783,7 @@
         "syncKimiSessionUsage",
         "syncKimiTurnPreferences",
         "trimKimiAcpTerminalOutput",
+        "unheardWords",
         "watchKimiWire"
       ],
       "requires": [
@@ -8055,14 +8063,14 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "saveTurnFinalSession",
+          "symbol": "watchTurnFiles",
           "kinds": [
             "call"
           ]
         },
         {
-          "provider": "02-session-store.js",
-          "symbol": "watchTurnFiles",
+          "provider": "03-bridge-guard.js",
+          "symbol": "buildAttachmentPrompt",
           "kinds": [
             "call"
           ]
@@ -8640,7 +8648,6 @@
         "playbookReuseMessages",
         "playbookReuseSources",
         "playbookReuseTemplate",
-        "playbookTexts",
         "probeAny",
         "probeDesktopMcp",
         "probeNetwork",
@@ -8672,6 +8679,7 @@
         "softwareEngineeringTaskProfile",
         "storageSweep",
         "storageTrendPath",
+        "stringsIn",
         "sweepAgentRunEventsStore",
         "sweepEngineTranscriptsStore",
         "sweepLogsStore",

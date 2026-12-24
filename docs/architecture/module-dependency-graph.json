@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 194,
-    "providedSymbols": 5716,
-    "requiredSymbols": 5495,
+    "providedSymbols": 5717,
+    "requiredSymbols": 5496,
     "edges": 1236,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -7564,6 +7564,13 @@
         },
         {
           "provider": "05b-kimi-bridge.js",
+          "symbol": "unheardWords",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "05b-kimi-bridge.js",
           "symbol": "watchKimiWire",
           "kinds": [
             "call"
@@ -7966,6 +7973,7 @@
         "syncKimiSessionUsage",
         "syncKimiTurnPreferences",
         "trimKimiAcpTerminalOutput",
+        "unheardWords",
         "watchKimiWire"
       ],
       "requires": [
@@ -8245,14 +8253,14 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "saveTurnFinalSession",
+          "symbol": "watchTurnFiles",
           "kinds": [
             "call"
           ]
         },
         {
-          "provider": "02-session-store.js",
-          "symbol": "watchTurnFiles",
+          "provider": "03-bridge-guard.js",
+          "symbol": "buildAttachmentPrompt",
           "kinds": [
             "call"
           ]
@@ -8836,7 +8844,6 @@
         "playbookReuseMessages",
         "playbookReuseSources",
         "playbookReuseTemplate",
-        "playbookTexts",
         "probeAny",
         "probeDesktopMcp",
         "probeNetwork",
@@ -8868,6 +8875,7 @@
         "softwareEngineeringTaskProfile",
         "storageSweep",
         "storageTrendPath",
+        "stringsIn",
         "sweepAgentRunEventsStore",
         "sweepEngineTranscriptsStore",
         "sweepLogsStore",
@@ -48681,6 +48689,7 @@
         "runKimiCompact",
         "syncKimiSessionUsage",
         "syncKimiTurnPreferences",
+        "unheardWords",
         "watchKimiWire"
       ],
       "direction": "forward"
@@ -48842,7 +48851,6 @@
         "mutateSession",
         "normalizeTodoItems",
         "saveSession",
-        "saveTurnFinalSession",
         "watchTurnFiles"
       ],
       "direction": "backward"
@@ -48851,6 +48859,7 @@
       "from": "05b-kimi-bridge.js",
       "to": "03-bridge-guard.js",
       "symbols": [
+        "buildAttachmentPrompt",
         "buildOpenSpawn",
         "cwdWarning",
         "fileAllowedRoots",

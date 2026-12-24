@@ -2338,14 +2338,21 @@ function prepareKimiAcpSpawn(command) {
 }
 
 // 收下的插话写进对话,页面上那条「插话」也落成。回合里:接着作为下一条 prompt 发给 Kimi。回合结束时还没轮到的也写进来(同 09
-// recordSteersAtHardStop):修前只说一句「没有送达」,话就没了。Kimi 每一回合都带着最近的对话,所以下一条消息时它看得到。
+// recordSteersAtHardStop):修前只说一句「没有送达」,话就没了。unheard:Kimi 还没读到这一句,读到了就去掉。
 function kimiAcpTakeSteers(reg, session, onEvent) {
   return reg.steerQueue.splice(0).map(item => {
     const text = typeof item === 'string' ? item : item.text, attachments = Array.isArray(item.attachments) ? item.attachments : [];
-    session.messages.push({ role: 'user', content: text, ...(attachments.length ? { attachments } : {}), turnSeq: session.turnSeq, steered: true, createdAt: nowIso() });
+    const row = { role: 'user', content: text, ...(attachments.length ? { attachments } : {}), turnSeq: session.turnSeq, steered: true, unheard: true, createdAt: nowIso() };
+    session.messages.push(row);
     try { onEvent({ type: 'steered', text, ...(attachments.length ? { attachments } : {}), queued: false, protocol: 'kimi-acp-followup' }); } catch { /* stream gone */ }
-    return { text, attachments };
+    return row;
   });
+}
+// 上一回合没轮到读的插话,整句带着附件放在这条消息前面。对话的恢复副本不够:它不带附件,长句会截短,压缩过之后根本不发。
+// 斜杠命令必须在最前面,那一回合不带,留到下一条。10b 收尾时回合成了才把这几句的 unheard 去掉。
+function unheardWords(session, slashCommand) {
+  const rows = slashCommand ? [] : session.messages.filter(row => row?.unheard === true);
+  return { rows, text: rows.map(row => `[用户插话,上一回合没有读到] ${row.content}${buildAttachmentPrompt(row.attachments)}\n\n`).join('') };
 }
 
 async function runKimiAcpTurnPrepared(context) {
@@ -2353,7 +2360,7 @@ async function runKimiAcpTurnPrepared(context) {
     session, message, onEvent, toPage, config, executionOwner, cliDriver, agentCliLabel, claude, workingDir, fullPrompt,
     additionalDirectories, memoryCliGrant, internalMcpGrant, turnStartedAt, turnSegments, activeTraceId, currentClaudeModel,
     currentResumeRouteKey, historyRecoveryInjected, indexInjection, indexPayloadHash, memoryPreflight,
-    resumeResetReason, promptTaskContext, agentRecoverySummary, attachments, kimiNativeSlashCommand,
+    resumeResetReason, promptTaskContext, agentRecoverySummary, attachments, kimiNativeSlashCommand, heard,
   } = context;
   assertSessionExecutionOwner(session.id, executionOwner);
   let workspaceTurnBaseline = context.workspaceTurnBaseline;
@@ -2866,7 +2873,7 @@ async function runKimiAcpTurnPrepared(context) {
         sessionId: nativeSessionId,
         prompt: workspaceView ? [{type:'text', text:ThreadWorkspace.notice(workspaceView)}, ...outboundParts] : outboundParts,
       }, 0);
-      promptDelivered = true;
+      promptDelivered = true; delete promptItem?.row?.unheard;
       // Notifications can arrive just before/after the prompt result. Preserve their wire order and make
       // the final plan/config snapshot visible before this prompt is considered complete.
       await updateQueue;
@@ -2884,8 +2891,8 @@ async function runKimiAcpTurnPrepared(context) {
       if (state.stopReason === 'cancelled') { if (reg.state === 'running') reg.state = 'cancelled'; break; }
       if (state.stopReason === 'refusal') throw new Error('Kimi 拒绝了本次请求');
       if (reg.steerQueue.length) {
-        for (const { text, attachments } of kimiAcpTakeSteers(reg, session, onEvent)) {
-          prompts.push({ text: `[用户插话] ${text}\n\n请在同一会话中结合刚才已完成的工作继续处理这条补充指令。`, attachments, nativeSlash: false });
+        for (const row of kimiAcpTakeSteers(reg, session, onEvent)) {
+          prompts.push({ row, text: `[用户插话] ${row.content}\n\n请在同一会话中结合刚才已完成的工作继续处理这条补充指令。`, attachments: row.attachments || [], nativeSlash: false });
         }
         await saveSession(session, { executionOwner });
       } else reg.acceptingSteer = false;
@@ -2906,6 +2913,7 @@ async function runKimiAcpTurnPrepared(context) {
     if (reg) {
       reg.acceptingSteer = false;
       undelivered = kimiAcpTakeSteers(reg, session, onEvent).length;
+      if (undelivered) onEvent({ type: 'stderr', text: `[插话] 这一回合不再调用模型了,${undelivered} 条插话已记入会话,下一条消息时模型会看到` });
     }
     await updateQueue.catch(() => {});
     if (watchdog) clearInterval(watchdog);
@@ -2922,9 +2930,8 @@ async function runKimiAcpTurnPrepared(context) {
     if (activeChildren.get(session.id) === reg) activeChildren.delete(session.id);
   }
 
-  // 还没开始就被叫停:下面的收尾存盘走不到,刚写进对话的话在这里存。
-  if (state.error?.code === 'STEWARD_TURN_CANCELLED' && undelivered) await saveTurnFinalSession(session, 'kimi-turn-cancelled', { executionOwner }).catch(() => {});
-  if (state.error && state.error.code === 'STEWARD_TURN_CANCELLED') throw state.error;
+  // 在两次问 Kimi 之间被叫停。什么都还没发生的交给 10 按「已停止」收;已经有回答、或收下过插话的照平常收尾,不然它们都丢了。
+  if (state.error?.code === 'STEWARD_TURN_CANCELLED' && !promptDelivered && !undelivered) throw state.error;
   const wasStopped = Boolean(reg && reg.state !== 'running');
   // ACP 0.37+ emits authoritative used/size after every turn. Only fall back to wire/Server API when an
   // older adapter omitted that update; otherwise starting a separate Web bridge adds latency and can read a
@@ -2950,6 +2957,6 @@ async function runKimiAcpTurnPrepared(context) {
     who: { engine: 'claude', agentCliType: 'kimi', agentCliLabel, model: state.model || config.model || '' }, source: 'kimi-acp', log: { agentDriver: 'kimi-acp' },
     text: state.assistantText.trim(), thinking: state.thinkingText.trim(), toolCalls, usage: state.usage, usageOf: state.usage && state.usage.usage ? { ...state.usage.usage } : undefined, stderr: stderrCapture.toString().trim(),
     ok: turnOk, stopped: wasStopped, exitCode: turnOk ? 0 : 1, errorClass: turnOk || wasStopped ? undefined : 'kimi_acp_error', error: turnOk || wasStopped ? undefined : redact(errorText).slice(0, 2000),
-    idleMs: reg && reg.state === 'watchdog-timeout' ? idleLimitMs : 0, ownTodos: state.planTouched, recovered: Boolean(agentRecoverySummary && kimiNativeSlashCommand !== true),
+    idleMs: reg && reg.state === 'watchdog-timeout' ? idleLimitMs : 0, ownTodos: state.planTouched, heard, recovered: Boolean(agentRecoverySummary && kimiNativeSlashCommand !== true),
   });
 }
