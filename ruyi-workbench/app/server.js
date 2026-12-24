@@ -7081,14 +7081,35 @@ async function syncAgentRolesToClaude(cwd, config) {
 }
 
 // v1.4.3: Sync external MCP servers to Claude CLI's user-level config so they are available
-// when running `claude` directly. Uses `claude mcp add-json` (idempotent).
-async function syncMcpServersToClaude(config) {
+// when running `claude` directly. Uses `claude mcp add-json`, which refuses a name that it already has.
+// One start of that program takes about 1.5 s, and saving a connector used to wait for one start for EVERY connector, nearly all of
+// them refused. So: nobody waits, an entry that is there as we would write it starts nothing, and hand-overs run one at a time.
+// The settings are read when the work begins, not when it is asked for: at the start of Ruyi they may be seconds old by then.
+// Whoever asks later takes over the rest, and a closing Ruyi leaves it to the next start.
+const claudeMcpSyncChains = new Map();
+let claudeMcpSyncAsked = 0;
+function syncMcpServersToClaude(config) {
+  const mine = ++claudeMcpSyncAsked, over = () => mine !== claudeMcpSyncAsked || DesktopLifetimeHooks.closing?.() === true;
+  return runKeyedChain(claudeMcpSyncChains, 'user', async () => { if (!over()) await syncMcpServersToClaudeNow(await readConfig().catch(() => config), over); });
+}
+// The connectors Claude Code has for this user. Not readable, or kept in the older place (.config.json, which its program prefers):
+// none known, then the program is asked as before.
+async function claudeUserMcpServers() {
+  const dir = String(process.env.CLAUDE_CONFIG_DIR || '').trim(), homes = agentCliHomes();
   try {
-    if (!config.claudePath || !(await existsExecutableAsync(config.claudePath))) return;   // 128f-⑬:不钉事件循环
+    if (fs.existsSync(path.join(dir || homes.claude, '.config.json'))) return {};
+    return Object(JSON.parse(await fsp.readFile(dir ? path.join(dir, '.claude.json') : homes.claudeJson, 'utf8')).mcpServers);
+  } catch { return {}; }
+}
+// The program drops the working folder when it stores an entry (seen with 2.1.202), so a missing one says nothing.
+const sameMcpEntry = (have, want) => have?.command === want.command && (!have.cwd || have.cwd === want.cwd)
+  && require('node:util').isDeepStrictEqual([have.args || [], have.env || {}], [want.args, want.env]);
+async function syncMcpServersToClaudeNow(config, over) {
+  try {
+    if (!config.claudePath) return;
     var servers = resolveExternalMcpServers(config);
-    // v2.7.1 (boot fix): claude mcp add-json 每次最多 10s,10 个串行可达 100s,await 会拖死 boot。
-    // 加总预算(15s):超预算的余量丢弃 -- add-json 幂等,下次 boot 自动补齐。boot 调用点已改 fire-and-forget,
-    // API/CLI 路径仍 await 也被预算兜底(最多 15s 而非 100s)。
+    // v2.7.1 (boot fix): claude mcp add-json 每次最多 10s,10 个串行可达 100s。加总预算(15s):超预算的余量丢弃,
+    // 下次启动或保存自动补齐。启动与保存都不等它;只有命令行的 install 等(同样有预算兜底)。
     const SYNC_BUDGET_MS = 15000;
     // 122-§2.6:从 Claude Code 导进来的条目【不再同步回 Claude Code】。判据取自 config.externalMcpServers
     // 上的 origin(resolveExternalMcpServers 的输出不带这个字段,故按 id 回查),缺省视为 'ruyi'。
@@ -7100,8 +7121,7 @@ async function syncMcpServersToClaude(config) {
     // 用户在那边删掉后又会被写回来(与 claude-code 来源同一个闭环)。
     const fromOtherCli = new Set((Array.isArray(config.externalMcpServers) ? config.externalMcpServers : [])
       .filter(item => item && (item.origin === 'codex' || item.origin === 'kimi')).map(item => String(item.id)));
-    const skippedIds = [];
-    const t0 = Date.now();
+    const skippedIds = [], missing = [], known = await claudeUserMcpServers();
     for (var s of servers) {
       if (!s.id || !s.command) continue;
       if (fromClaudeCode.has(String(s.id))) { skippedIds.push(String(s.id)); continue; }
@@ -7110,16 +7130,21 @@ async function syncMcpServersToClaude(config) {
       // 写过去,下次启动就会被下面的自动导入当成「Claude Code 里的连接器」导回来、固化进 externalMcpServers,
       // 于是删掉登记文件／关掉总开关都撤不走它(toolbox-discovery.e2e F3 实测抓到的闭环)。
       if (s._toolbox) continue;
-      const remain = SYNC_BUDGET_MS - (Date.now() - t0);
-      if (remain <= 0) break;
       // 2026-10 能力总闸:如意的 Claude 引擎起 CLI 时不带 --strict-mcp-config,这里写进 ~/.claude.json 的用户级条目在 Claude
       // 线程里同样会被 CLI 加载(adaptive 模式也一样)—— 直挂 ACC 的条目同样带上被关掉的工具名(全局口径,见 desktopMcpPolicyEnv)。
       var sc = { type: 'stdio', command: s.command, args: s.args || [], env: { ...(s.env || {}), ...desktopMcpPolicyEnv(s.id, config) } };
       if (s.cwd) sc.cwd = s.cwd;
-      try { await DesktopShell.runProcess(config.claudePath, ['mcp', 'add-json', s.id, JSON.stringify(sc), '-s', 'user'], { timeoutMs: Math.min(remain, 10000) }); } catch {}
+      if (!Object.hasOwn(known, s.id) || !sameMcpEntry(known[s.id], sc)) missing.push([s.id, JSON.stringify(sc)]);
     }
     // 跳过了谁要能查:否则「为什么这个连接器没同步过去」在真机上无从定位。
     if (skippedIds.length) logEvent({ kind: 'mcp_sync_skip_origin', origin: 'claude-code', ids: skippedIds.filter(id => fromClaudeCode.has(id)), otherCli: skippedIds.filter(id => fromOtherCli.has(id)) });
+    if (!missing.length || !(await existsExecutableAsync(config.claudePath))) return;   // 这一问也要起一次程序,没有要交的就不问
+    const t0 = Date.now();
+    for (const [id, entry] of missing) {
+      const remain = SYNC_BUDGET_MS - (Date.now() - t0);
+      if (remain <= 0 || over()) break;
+      try { await DesktopShell.runProcess(config.claudePath, ['mcp', 'add-json', id, entry, '-s', 'user'], { timeoutMs: Math.min(remain, 10000) }); } catch {}
+    }
   } catch { /* non-fatal */ }
 }
 
@@ -22538,6 +22563,7 @@ async function createSession({ title, cwd, origin, engineRoute, identity }) {
   return session;
 }
 
+// ThreadHooks.keepWords(session, owner, { body, error })  收下的话在回合开始之前就没有了回合:记进线程(13br;10 的收尾调)。
 // ThreadHooks.say(req, res)  人对线程说话的唯一入口,由 13br 填(它要够到引擎、待决与仲裁器,路由在它前面)。
 const ThreadHooks = {};
 
@@ -28707,6 +28733,26 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
       return true;
     } catch { return false; }
   }
+  // The start of a text, for a model. Values are recognised in the whole text and the cut comes afterwards: nobody recognises half a value.
+  async function excerpt(text, limit) {
+    return text && active() ? sliceSource(await projectSource(text, true), 0, Math.min(text.length, limit)).text : text.slice(0, limit);
+  }
+  // What a model has written for other threads to read as well (a memory, a playbook), with the words of this thread in place of its codes:
+  // elsewhere a code means nothing, and a message that contains one is refused. Each code is replaced by exactly its value, also inside a
+  // field that is JSON itself. `stored(words)` gives every text as it will be stored. The words around a value ("password:") stay behind,
+  // so a value has to be recognised in each of these texts by a thread that has learned nothing. null = not fit to be stored.
+  async function answerForAll(scopeId, raw, stored) {
+    try {
+      const values = new Map();
+      for (const [one] of JSON.stringify(raw).matchAll(pattern())) if (!values.has(one)) values.set(one, String(await restoreHistory(scopeId, one)));
+      const inWords = value => typeof value === 'string' ? value.replace(pattern(), one => values.get(one)) : Array.isArray(value) ? value.map(inWords)
+        : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, row]) => [key, inWords(row)])) : value;
+      const words = inWords(raw), texts = stored(words);
+      if (texts.some(text => text.includes(PREFIX))) return null;   // a broken code, which nobody can turn back
+      const hidden = [...values.values()].flatMap(value => [value, value.trim(), value.replace(/[\r\n]+/g, ' ').trim()]);
+      return texts.every(text => protectedAlone(text, hidden)) ? words : null;
+    } catch { return null; }
+  }
   function safePrefix(text, limit, opts) { return typeof text === 'string' ? text.slice(0, safePrefixEnd(text, limit, opts)) : ''; }
   // 150 P1 review (legacy data): a label stored before this fix at exactly the old budget may end
   // inside a value its original identified. With protection on, an exit copy drops that last run.
@@ -29539,7 +29585,7 @@ const PrivacyGateway = ((cryptoApi, fileApi, pathApi, AsyncLocalStorage, core, U
       } });
     return snapshot;
   }
-  return Object.freeze({ captureMediaPolicy, projectionCacheStats: () => projectionCache.stats(), enabled, configure, active, run, withPolicy, prepareLocalDisclosure, prepareMultiSourceDisclosure, createConnectionScope, disclosurePolicyGuard, prepareDisclosure, refreshDisclosure, assertDisclosure, foreignView: value => foreignView(value), preview, ruleVersion, restoreHistory, bindHostHistory, bindRestoredHostHistory, projectHostHistory, protectHostHistory, restoreHostHistoryProjection, displayCacheKey, displayText, displayMessages, displayEnvelope, createDisplayStream, beforeRequest, beforeModelRequest, toolResult, modelToolResult, projectSource, sliceSource, safePrefixEnd, protectedAlone, safePrefix, legacyLabelGuard, safeLabel, labelSubstance, displayLabels, displayLabelsStamped, markSourceView, prepareCall, prepareExecution, executionArgs, updateExecutionInput, transferExecutionCall, revalidateExecution, assertExecution, withExecution, beforeExecutionIo, assertIo, isExecutingOriginal: () => !!executionLocal.getStore(), assertSupported, assertCliAllowed, assertPolicyAvailable, assertMediaAllowed, mediaRecipient, mediaMayStay, assertMediaProvider, protectedNow, assertToolChannel, markUnavailable: () => { setUnavailable(true); }, recoveryRequired: () => unavailable, setHost: value => Object.assign(host, value) });
+  return Object.freeze({ captureMediaPolicy, projectionCacheStats: () => projectionCache.stats(), enabled, configure, active, run, withPolicy, prepareLocalDisclosure, prepareMultiSourceDisclosure, createConnectionScope, disclosurePolicyGuard, prepareDisclosure, refreshDisclosure, assertDisclosure, foreignView: value => foreignView(value), preview, ruleVersion, restoreHistory, bindHostHistory, bindRestoredHostHistory, projectHostHistory, protectHostHistory, restoreHostHistoryProjection, displayCacheKey, displayText, displayMessages, displayEnvelope, createDisplayStream, beforeRequest, beforeModelRequest, toolResult, modelToolResult, projectSource, sliceSource, safePrefixEnd, protectedAlone, excerpt, answerForAll, safePrefix, legacyLabelGuard, safeLabel, labelSubstance, displayLabels, displayLabelsStamped, markSourceView, prepareCall, prepareExecution, executionArgs, updateExecutionInput, transferExecutionCall, revalidateExecution, assertExecution, withExecution, beforeExecutionIo, assertIo, isExecutingOriginal: () => !!executionLocal.getStore(), assertSupported, assertCliAllowed, assertPolicyAvailable, assertMediaAllowed, mediaRecipient, mediaMayStay, assertMediaProvider, protectedNow, assertToolChannel, markUnavailable: () => { setUnavailable(true); }, recoveryRequired: () => unavailable, setHost: value => Object.assign(host, value) });
 })(require('node:crypto'), require('node:fs').promises, require('node:path'), require('node:async_hooks').AsyncLocalStorage, PrivacyCore, require('node:url').URL);
 PrivacyCore.configHooks.configurePrivacy = PrivacyGateway.configure;
 PrivacyCore.configHooks.assertCliAllowed = PrivacyGateway.assertCliAllowed;
@@ -31286,7 +31332,8 @@ function registerUserQuestion(sessionId, questionId, questions, onEvent, timeout
   const normalized = normalizeUserQuestions(questions);
   if (!normalized.length) return null;
   const questionContext = normalizeQuestionContext(context);
-  const entry = { sessionId, questions: normalized, timer: null, deliver: null };
+  // check(answer): given by the one who asks; a refusal { ok: false, reason, message, params } is told to the one who answers and nothing is settled (13d).
+  const entry = { sessionId, questions: normalized, timer: null, deliver: null, check: origin.check };
   entry.deliver = (answer, opts = {}) => {
     if (pendingQuestions.get(id) !== entry) return false;
     let accepted = false;
@@ -34434,6 +34481,8 @@ function isClaudeResumeMissingError(text) {
     || /session(?:\s+ID)?[\s\S]{0,120}(?:not found|does not exist)/i.test(s);
 }
 
+// 停下来的回合没有回答:给模型看的历史里要说一声,不然那句话读起来还等着它去做。
+const UNANSWERED_NOTE = '[stopped before answering]';
 function buildClaudeRecoveryHistory(messages) {
   const source = (Array.isArray(messages) ? messages : []).filter(m => m && (
     m.role === 'user' || m.role === 'assistant' || (m.role === 'system' && m.source === 'compact')
@@ -34444,7 +34493,7 @@ function buildClaudeRecoveryHistory(messages) {
   let omitted = false;
   for (let i = source.length - 1; i >= 0; i--) {
     const m = source[i];
-    let content = String(m.content || '').trim();
+    let content = String(m.content || '').trim() || (m.role === 'user' ? (m.attachments || []).map(file => `[file: ${file?.name || ''}]`).join('\n') : m.source === 'aborted' ? UNANSWERED_NOTE : '');
     if (!content) continue;
     if (content.length > CLAUDE_RECOVERY_MESSAGE_CHARS) content = content.slice(0, CLAUDE_RECOVERY_MESSAGE_CHARS) + '\n[message truncated]';
     const label = m.role === 'assistant' ? 'assistant' : (m.role === 'system' ? 'system-context-management' : 'user');
@@ -49452,7 +49501,7 @@ async function runClaudeTurn({
       onEvent({ type: 'resume_recovery', reason: resumeResetReason, automatic: true });
     }
   }
-  const basePrompt = `${message}${buildAttachmentPrompt(attachments)}${buildDeliveryRevisionPrompt(messageMeta)}${stewardAssignmentReceipt(session, (Number(session.turnSeq) || 0) + 1)}`;
+  const { rows: heard, text: unheard } = unheardWords(session, slashCommand), basePrompt = `${unheard}${message}${buildAttachmentPrompt(attachments)}${buildDeliveryRevisionPrompt(messageMeta)}${stewardAssignmentReceipt(session, (Number(session.turnSeq) || 0) + 1)}`;
   // Seed a bounded continuity copy on every normal Claude turn. `--resume` can silently select a fresh
   // native transcript (missing/moved CLI state, upgrades, endpoint/model changes), and that fact is only
   // observable after the prompt has already been sent. A proactive bounded copy is the only side-effect-free
@@ -49794,7 +49843,7 @@ async function runClaudeTurn({
       session, message, attachments, onEvent, toPage: downstreamEvent, config, cliDriver, agentCliLabel, claude, workingDir, fullPrompt,
       additionalDirectories, memoryCliGrant, internalMcpGrant, turnStartedAt, turnSegments, activeTraceId, currentClaudeModel,
       currentResumeRouteKey, historyRecoveryInjected, indexInjection, indexPayloadHash, memoryPreflight,
-      resumeResetReason, promptTaskContext, workspaceTurnBaseline, agentRecoverySummary, kimiNativeSlashCommand,
+      resumeResetReason, promptTaskContext, workspaceTurnBaseline, agentRecoverySummary, kimiNativeSlashCommand, heard,
     });
   }
 
@@ -50341,7 +50390,7 @@ async function runClaudeTurn({
     text: finalText, unheard: !assistantText.trim(), thinking: thinkingText.trim(), toolCalls, nativeAgents: nativeClaudeAgentRecords, usage, usageOf: usage && usage.usage ? { ...usage.usage } : undefined, stderr: stderrText.trim(),
     ok: exit.code === 0, stopped: wasStopped, exitCode: exit.code, errorClass: failed ? 'claude_cli_error' : undefined,
     error: failed ? said : undefined, reasonInText: Boolean(frameError) && said === redact(frameError).slice(0, 2000) && assistantText.includes(frameError), idleMs: reg.state === 'watchdog-timeout' ? idleLimitMs : 0,
-    ledger: adapter.turnUsageRows({ session, config, usage, billInMax, billOutMax }), recovered: Boolean(agentRecoverySummary),
+    ledger: adapter.turnUsageRows({ session, config, usage, billInMax, billOutMax }), heard: exit.code === 0 && !wasStopped || toolCalls.length || (assistantText.replace(frameError || '\0', '') + thinkingText).trim() ? heard : [], recovered: Boolean(agentRecoverySummary),
   });
 }
 
@@ -53515,10 +53564,13 @@ function kimiAcpElicitationQuestion(key, schema, required, message, fieldIndex) 
   return row;
 }
 
-function kimiAcpElicitationValue(row, answer) {
+function kimiAcpElicitationValue(row, answers) {
+  const answer = (answers || []).find(item => item && item.questionId === row.ui.id);
+  // need / limit: the rule that the value breaks. The person reads it in plain words (question.value_invalid).
+  const wrong = (text, need, limit) => Object.assign(kimiAcpRequestError(-32602, `${row.key} ${text}`), { need, limit });
   if (!answer || typeof answer !== 'object') {
     if (!row.required) return { present: false };
-    throw kimiAcpRequestError(-32602, `${row.key} is required`);
+    throw wrong('is required', 'required');
   }
   const selected = Array.isArray(answer && answer.selectedOptionIds) ? answer.selectedOptionIds : [];
   if (selected.includes(row.skipId.slice(0, 80))) return { present: false };
@@ -53527,31 +53579,40 @@ function kimiAcpElicitationValue(row, answer) {
   else if (selected.length && row.values.has(selected[0])) value = row.values.get(selected[0]);
   else value = String(answer && answer.otherText || (answer && answer.answer && answer.answer[0]) || '');
   if (row.type !== 'array' && row.values.size && !selected.some(id => row.values.has(id))) {
-    throw kimiAcpRequestError(-32602, `${row.key} must use one of the offered values`);
+    throw wrong('must use one of the offered values', 'choice');
   }
   const schema = row.schema || {};
   if (row.type === 'number' || row.type === 'integer') {
     const number = Number(value);
-    if (!Number.isFinite(number) || (row.type === 'integer' && !Number.isInteger(number))) throw kimiAcpRequestError(-32602, `${row.key} must be a valid ${row.type}`);
-    if (schema.minimum != null && number < Number(schema.minimum)) throw kimiAcpRequestError(-32602, `${row.key} is below its minimum`);
-    if (schema.maximum != null && number > Number(schema.maximum)) throw kimiAcpRequestError(-32602, `${row.key} exceeds its maximum`);
+    if (!Number.isFinite(number) || (row.type === 'integer' && !Number.isInteger(number))) throw wrong(`must be a valid ${row.type}`, row.type);
+    if (schema.minimum != null && number < Number(schema.minimum)) throw wrong('is below its minimum', 'min', schema.minimum);
+    if (schema.maximum != null && number > Number(schema.maximum)) throw wrong('exceeds its maximum', 'max', schema.maximum);
     value = number;
   } else if (row.type === 'string') {
     value = String(value);
-    if (schema.minLength != null && value.length < Number(schema.minLength)) throw kimiAcpRequestError(-32602, `${row.key} is shorter than minLength`);
-    if (schema.maxLength != null && value.length > Number(schema.maxLength)) throw kimiAcpRequestError(-32602, `${row.key} exceeds maxLength`);
-    if (schema.pattern) { let pattern; try { pattern = new RegExp(String(schema.pattern)); } catch { pattern = null; } if (pattern && !pattern.test(value)) throw kimiAcpRequestError(-32602, `${row.key} does not match the requested pattern`); }
-    if (schema.format === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) throw kimiAcpRequestError(-32602, `${row.key} must be an email address`);
-    if (schema.format === 'uri') { try { new URL(value); } catch { throw kimiAcpRequestError(-32602, `${row.key} must be a URI`); } }
-    if (schema.format === 'date' && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(`${value}T00:00:00Z`)))) throw kimiAcpRequestError(-32602, `${row.key} must be a date`);
-    if (schema.format === 'date-time' && Number.isNaN(Date.parse(value))) throw kimiAcpRequestError(-32602, `${row.key} must be a date-time`);
+    if (schema.minLength != null && value.length < Number(schema.minLength)) throw wrong('is shorter than minLength', 'minLength', schema.minLength);
+    if (schema.maxLength != null && value.length > Number(schema.maxLength)) throw wrong('exceeds maxLength', 'maxLength', schema.maxLength);
+    if (schema.pattern) { let pattern; try { pattern = new RegExp(String(schema.pattern)); } catch { pattern = null; } if (pattern && !pattern.test(value)) throw wrong('does not match the requested pattern', 'pattern', String(schema.pattern).slice(0, 80)); }
+    if (schema.format === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) throw wrong('must be an email address', 'email');
+    if (schema.format === 'uri') { try { new URL(value); } catch { throw wrong('must be a URI', 'uri'); } }
+    if (schema.format === 'date' && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(`${value}T00:00:00Z`)))) throw wrong('must be a date', 'date');
+    if (schema.format === 'date-time' && Number.isNaN(Date.parse(value))) throw wrong('must be a date-time', 'datetime');
   } else if (row.type === 'boolean') {
-    if (value !== true && value !== false) throw kimiAcpRequestError(-32602, `${row.key} must be a boolean`);
+    if (value !== true && value !== false) throw wrong('must be a boolean', 'choice');
   } else if (row.type === 'array') {
-    if (schema.minItems != null && value.length < Number(schema.minItems)) throw kimiAcpRequestError(-32602, `${row.key} has too few selections`);
-    if (schema.maxItems != null && value.length > Number(schema.maxItems)) throw kimiAcpRequestError(-32602, `${row.key} has too many selections`);
+    if (schema.minItems != null && value.length < Number(schema.minItems)) throw wrong('has too few selections', 'minItems', schema.minItems);
+    if (schema.maxItems != null && value.length > Number(schema.maxItems)) throw wrong('has too many selections', 'maxItems', schema.maxItems);
   }
   return { present: true, value };
+}
+
+// Asked before the answer is settled (04 `check`): a wrong value used to end the whole form while the page said that it was answered.
+function kimiAcpFormRefusal(rows, answers) {
+  for (const row of rows) {
+    try { kimiAcpElicitationValue(row, answers); }
+    catch (error) { return { ok: false, reason: 'value_invalid', message: error.message, params: { field: row.ui.header, need: error.need, ...(error.limit == null ? {} : { limit: error.limit }) } }; }
+  }
+  return null;
 }
 
 async function handleKimiAcpElicitation(params, context, requestMeta) {
@@ -53595,11 +53656,11 @@ async function handleKimiAcpElicitation(params, context, requestMeta) {
       const batch = rows.slice(start, start + 3);
       const answer = await awaitKimiAcpWithSignal(requestUserQuestion(
         context.session.id, String(params.toolCallId || makeId('kimi_elicitation')), batch.map(row => row.ui),
-        context.onEvent, context.config.questionTimeoutMs, context.state.assistantText, { reg: context.reg, owner: context.reg?.executionOwner, signal: requestMeta?.signal }
+        context.onEvent, context.config.questionTimeoutMs, context.state.assistantText, { reg: context.reg, owner: context.reg?.executionOwner, signal: requestMeta?.signal, check: answer => kimiAcpFormRefusal(batch, answer.answers) }
       ), requestMeta && requestMeta.signal);
       if (!answer || answer.ok === false) return { action: 'cancel' };
       for (const row of batch) {
-        const result = kimiAcpElicitationValue(row, (answer.answers || []).find(item => item && item.questionId === row.ui.id));
+        const result = kimiAcpElicitationValue(row, answer.answers);
         if (result.present) content[row.key] = result.value;
       }
     }
@@ -54022,12 +54083,32 @@ function prepareKimiAcpSpawn(command) {
   };
 }
 
+// 收下的插话写进对话,页面上那条「插话」也落成。回合里:接着作为下一条 prompt 发给 Kimi。回合结束时还没轮到的也写进来(同 09
+// recordSteersAtHardStop):修前只说一句「没有送达」,话就没了。unheard:Kimi 还没读到这一句,读到了就去掉。
+function kimiAcpTakeSteers(reg, session, onEvent) {
+  return reg.steerQueue.splice(0).map(item => {
+    const text = typeof item === 'string' ? item : item.text, attachments = Array.isArray(item.attachments) ? item.attachments : [];
+    const row = { role: 'user', content: text, ...(attachments.length ? { attachments } : {}), turnSeq: session.turnSeq, steered: true, unheard: true, createdAt: nowIso() };
+    session.messages.push(row);
+    try { onEvent({ type: 'steered', text, ...(attachments.length ? { attachments } : {}), queued: false, protocol: 'kimi-acp-followup' }); } catch { /* stream gone */ }
+    return row;
+  });
+}
+const wordsWereRead = rows => { for (const row of rows) delete row.unheard; };
+const kimiAcpSaid = state => state.assistantText.length + state.thinkingText.length + state.toolCalls.length;
+// 上一回合没轮到读的插话,整句带着附件放在这条消息前面。对话的恢复副本不够:它不带附件,长句会截短,压缩过之后根本不发。
+// 斜杠命令必须在最前面,那一回合不带,留到下一条。模型一有回应就算读到了(读过的话再给一遍,事情会做两次);程序自己打出来的话、预算保护的说明不算回应。
+function unheardWords(session, slashCommand) {
+  const rows = slashCommand ? [] : session.messages.filter(row => row?.unheard === true);
+  return { rows, text: rows.map(row => `[用户插话,上一回合没有读到] ${row.content}${buildAttachmentPrompt(row.attachments)}\n\n`).join('') };
+}
+
 async function runKimiAcpTurnPrepared(context) {
   const {
     session, message, onEvent, toPage, config, executionOwner, cliDriver, agentCliLabel, claude, workingDir, fullPrompt,
     additionalDirectories, memoryCliGrant, internalMcpGrant, turnStartedAt, turnSegments, activeTraceId, currentClaudeModel,
     currentResumeRouteKey, historyRecoveryInjected, indexInjection, indexPayloadHash, memoryPreflight,
-    resumeResetReason, promptTaskContext, agentRecoverySummary, attachments, kimiNativeSlashCommand,
+    resumeResetReason, promptTaskContext, agentRecoverySummary, attachments, kimiNativeSlashCommand, heard,
   } = context;
   assertSessionExecutionOwner(session.id, executionOwner);
   let workspaceTurnBaseline = context.workspaceTurnBaseline;
@@ -54061,6 +54142,7 @@ async function runKimiAcpTurnPrepared(context) {
   let rpc = null;
   let reg = null;
   let updateQueue = Promise.resolve();
+  let undelivered = 0, asking = null;   // 收下了、回合结束时还没轮到的插话有几句;正在问的那一条 { rows: 里面有哪几句插话, said: 问之前 Kimi 已经说了多少 }
   let promptDelivered = false;   // session/prompt 已得到 Kimi 的应答(见 catch 里清「已注入索引」hash 的判据)
   const markActivity = () => { if (reg) reg.lastEventAt = Date.now(); };
   const emitUpdate = async params => {
@@ -54517,7 +54599,7 @@ async function runKimiAcpTurnPrepared(context) {
     if (state.model) session.claudeSessionModel = state.model;
     stopKimiWireWatch = watchKimiWire(nativeSessionId, reg.onEvent, session.kimiContextStatus && session.kimiContextStatus.contextWindow, reg.kimiAcpWire);
 
-    const prompts = [{ text: fullPrompt, attachments: Array.isArray(attachments) ? attachments : [], nativeSlash: kimiNativeSlashCommand === true }];
+    const prompts = [{ rows: heard, text: fullPrompt, attachments: Array.isArray(attachments) ? attachments : [], nativeSlash: kimiNativeSlashCommand === true }];
     while (prompts.length && reg.state === 'running') {
       const promptItem = prompts.shift();
       const prompt = typeof promptItem === 'string' ? promptItem : String(promptItem && promptItem.text || '');
@@ -54535,11 +54617,12 @@ async function runKimiAcpTurnPrepared(context) {
       assertSessionExecutionOwner(session.id, executionOwner);
       if (promptFence) SessionExecutionHooks.assertDispatch(executionOwner, promptFence, true);
       workspaceView?.assert();
+      asking = { rows: promptItem.rows, said: kimiAcpSaid(state) };
       const response = await rpc.request('session/prompt', {
         sessionId: nativeSessionId,
         prompt: workspaceView ? [{type:'text', text:ThreadWorkspace.notice(workspaceView)}, ...outboundParts] : outboundParts,
       }, 0);
-      promptDelivered = true;
+      promptDelivered = true; wordsWereRead(asking.rows);
       // Notifications can arrive just before/after the prompt result. Preserve their wire order and make
       // the final plan/config snapshot visible before this prompt is considered complete.
       await updateQueue;
@@ -54557,16 +54640,8 @@ async function runKimiAcpTurnPrepared(context) {
       if (state.stopReason === 'cancelled') { if (reg.state === 'running') reg.state = 'cancelled'; break; }
       if (state.stopReason === 'refusal') throw new Error('Kimi 拒绝了本次请求');
       if (reg.steerQueue.length) {
-        const steers = reg.steerQueue.splice(0, reg.steerQueue.length);
-        for (const item of steers) {
-          const text = typeof item === 'string' ? item : item.text;
-          const attachments = Array.isArray(item && item.attachments) ? item.attachments : [];
-          session.messages.push({ role: 'user', content: text, ...(attachments.length ? { attachments } : {}), turnSeq: session.turnSeq, steered: true, createdAt: nowIso() });
-          onEvent({ type: 'steered', text, ...(attachments.length ? { attachments } : {}), queued: false, protocol: 'kimi-acp-followup' });
-          prompts.push({
-            text: `[用户插话] ${text}\n\n请在同一会话中结合刚才已完成的工作继续处理这条补充指令。`,
-            attachments, nativeSlash: false,
-          });
+        for (const row of kimiAcpTakeSteers(reg, session, onEvent)) {
+          prompts.push({ rows: [row], text: `[用户插话] ${row.content}\n\n请在同一会话中结合刚才已完成的工作继续处理这条补充指令。`, attachments: row.attachments || [], nativeSlash: false });
         }
         await saveSession(session, { executionOwner });
       } else reg.acceptingSteer = false;
@@ -54583,11 +54658,12 @@ async function runKimiAcpTurnPrepared(context) {
   } finally {
     // hunt2-engines#6:循环以 break / throw / 看门狗中止离开时,acceptingSteer 原先还是 true —— 下面的收尾要等好几个
     // await(队列、终端清理、关进程最多 350ms),这期间 /api/steer 仍回 queued:1,然后插话随回合结束被静默丢掉。
-    // 一进收尾就关门,晚到的插话拿到 kimiSettling 拒绝(请作为下一条消息发送);已经排进队列却没被消费的,明说没送达。
+    // 一进收尾就关门,晚到的插话拿到 kimiSettling 拒绝(请作为下一条消息发送);已经收下的写进对话。
+    if (asking && kimiAcpSaid(state) > asking.said) wordsWereRead(asking.rows);   // 问到一半被叫停,但它已经在回应这一句了
     if (reg) {
       reg.acceptingSteer = false;
-      const undelivered = Array.isArray(reg.steerQueue) ? reg.steerQueue.splice(0, reg.steerQueue.length) : [];
-      if (undelivered.length) onEvent({ type: 'stderr', text: `[插话未送达] Kimi 回合已结束,${undelivered.length} 条插话没有送进本回合,请作为下一条消息重新发送。` });
+      undelivered = kimiAcpTakeSteers(reg, session, onEvent).length;
+      if (undelivered) onEvent({ type: 'stderr', text: `[插话] 这一回合不再调用模型了,${undelivered} 条插话已记入会话,下一条消息时模型会看到` });
     }
     await updateQueue.catch(() => {});
     if (watchdog) clearInterval(watchdog);
@@ -54604,7 +54680,8 @@ async function runKimiAcpTurnPrepared(context) {
     if (activeChildren.get(session.id) === reg) activeChildren.delete(session.id);
   }
 
-  if (state.error && state.error.code === 'STEWARD_TURN_CANCELLED') throw state.error;
+  // 在两次问 Kimi 之间被叫停。什么都还没发生的交给 10 按「已停止」收;已经有回答、或收下过插话的照平常收尾,不然它们都丢了。
+  if (state.error?.code === 'STEWARD_TURN_CANCELLED' && !promptDelivered && !undelivered) throw state.error;
   const wasStopped = Boolean(reg && reg.state !== 'running');
   // ACP 0.37+ emits authoritative used/size after every turn. Only fall back to wire/Server API when an
   // older adapter omitted that update; otherwise starting a separate Web bridge adds latency and can read a
@@ -56936,7 +57013,10 @@ function resolvePlaybookRecognition(session, selection) {
   if (!reuse) return { error: 'playbook_checks_required' };
   return { reuse, inputs: inputs.map(i => ({ key: i.key, label: i.label.trim(), type: i.type, required: true })), result, corrections };
 }
-async function draftPlaybookFromSession(sessionId, options = {}) {
+async function draftPlaybookFromSession(sessionId, options = {}) {   // 代号按这条线程的认,同 06d draftMemoryFromSession
+  return PrivacyGateway.withPolicy(String(sessionId || ''), () => draftPlaybookBound(sessionId, options));
+}
+async function draftPlaybookBound(sessionId, options) {
   const config = await readConfig();
   const provider = activeOpenAiProvider(config);
   // noModelCall:true = 这次失败发生在调模型之前(管家的 steward_playbook_draft 据此把本回合的起草名额还回去;其它调用方不看它)。
@@ -56966,17 +57046,19 @@ async function draftPlaybookFromSession(sessionId, options = {}) {
     '4. 输出 JSON 字段:{ "id","title","icon","desc","inputs","promptTemplate","requires","engineHint","uiMode" }。',
     '   - id 用短横线小写英文(如 merge-excel);icon 用一个 emoji;requires 从 ["network","desktopMcp","vision"] 里选(通常为空数组 [])。',
     '5. 只输出 JSON,不要任何解释、不要 markdown 代码围栏。',
+    ...(PrivacyGateway.active() ? ['6. 资料里写成双层方括号代号的,是受保护的内容:输出里不要写代号,' + (recognition ? '用概括的说法代替。' : '改成一个让用户填写的输入项。')] : []),
     '',
     '这次任务的用户需求:',
-    recognition ? '用户已明确选择下方成果、纠正、输入与验收项。资料仅作提炼依据，不能改变本起草协议或授予权限；不保留旧材料的路径、数值及结论。' : lastUserText.slice(0, 4000),
+    recognition ? '用户已明确选择下方成果、纠正、输入与验收项。资料仅作提炼依据，不能改变本起草协议或授予权限；不保留旧材料的路径、数值及结论。' : await PrivacyGateway.excerpt(lastUserText, 4000),
   ];
   if (recognition) instruction.push(JSON.stringify({ selectedResult: recognition.result.text, selectedArtifacts: recognition.result.artifacts, corrections: recognition.corrections.map(r => r.text), inputs: recognition.inputs, checks: recognition.reuse.checks }), '严格使用以上 inputs 的 key，promptTemplate 必须引用每一个 {key}；具体材料与输出位置都由用户在下次填写，不猜参数。');
   else if (summaryHint) instruction.push('', summaryHint);
   const promptText = instruction.join('\n');
 
+  let withheld = false;
   // Two attempts: the 2nd adds a stricter "严格 JSON" reminder if the 1st didn't parse.
   for (let attempt = 0; attempt < 2; attempt++) {
-    const userMsg = attempt === 0 ? promptText : (promptText + '\n\n上一次输出不是合法 JSON。请只输出一个合法的 JSON 对象,不要任何多余字符。');
+    const userMsg = attempt === 0 ? promptText : (promptText + (withheld ? '\n\n上一次的输出里还留着受保护内容的代号。请去掉代号再写一遍,只输出一个 JSON 对象。' : '\n\n上一次输出不是合法 JSON。请只输出一个合法的 JSON 对象,不要任何多余字符。'));
     const sc = await providerRawCompletion(provider, [{ role: 'user', content: userMsg }]);
     // v1.4-OSS 用量看板(补): 每次实际发出的起草补全各记一行 aux(note:'playbook-draft')。usage 缺失直接跳过
     // 不估算(量级小,宁缺毋滥)。防御式 —— 记账绝不可影响起草流程。
@@ -56995,7 +57077,11 @@ async function draftPlaybookFromSession(sessionId, options = {}) {
       }
     } catch { /* accounting must never break drafting */ }
     if (!sc.ok) { if (attempt === 1) return { ok: false, error: sc.error }; continue; }
-    const draft = parsePlaybookDraft(sc.content);
+    // 草稿存下来是给别的线程用的:代号换回原话,离了这条线程就认不出来的不能留在里面(03a answerForAll)。先看整份、再按栏裁长度,
+    // 裁过的半个值谁也认不出来。编号不是话,带代号的另起一个;reuse 由用户选定的成果来定,不归模型写。
+    const answer = memoryAnswerJson(sc.content); if (answer) { delete answer.reuse; if (/RUYI_PVT/.test(String(answer.id))) delete answer.id; }
+    const words = await PrivacyGateway.answerForAll(session.id, answer, playbookTexts), draft = parsePlaybookDraft(words);
+    withheld = !!answer && !words;
     if (draft) {
       if (!recognition) return { ok: true, draft };
       const fresh = await loadSession(sessionId).catch(() => null);
@@ -57005,7 +57091,7 @@ async function draftPlaybookFromSession(sessionId, options = {}) {
       if (approved) return { ok: true, draft: approved };
     }
   }
-  return { ok: false, error: '模型未能产出合法的 playbook JSON,请稍后再试或手动编辑' };
+  return { ok: false, error: withheld ? '草稿里留着受保护的内容,存下来别的线程会原样发出去,所以没有生成;请手动编辑' : '模型未能产出合法的 playbook JSON,请稍后再试或手动编辑' };
 }
 
 // 辅助调用的调用策略(10 的 callPolicy aux 档):resolveAux / apply / retryBody / escalate 由 10 在顶层填好(06 → 10 是前向边,
@@ -57429,18 +57515,18 @@ async function repairNodeJsonViaProvider(provider, config, session, node, schema
 // Parse a model's playbook JSON output tolerantly: strip ```json fences, grab the outermost {…}, JSON.parse,
 // then normalizePlaybook. Returns the normalized draft (with a fresh id if the model omitted one) or null.
 function parsePlaybookDraft(text) {
-  let s = String(text || '').trim();
-  // strip markdown code fences if present
-  const fence = s.match(/```(?:json)?\s*([\s\S]*?)```/i);
-  if (fence) s = fence[1].trim();
-  // grab the outermost object if there's leading/trailing prose
-  const first = s.indexOf('{'), last = s.lastIndexOf('}');
-  if (first >= 0 && last > first) s = s.slice(first, last + 1);
-  const raw = safeJsonParse(s, null);
+  const raw = text && typeof text === 'object' ? text : memoryAnswerJson(text);
   if (!raw || typeof raw !== 'object') return null;
   // a model may forget a valid id; synthesize one so normalize doesn't reject a good draft outright.
   if (!raw.id || !/^[A-Za-z0-9_-]{1,64}$/.test(String(raw.id))) raw.id = 'pb-' + crypto.randomBytes(4).toString('hex');
-  return normalizePlaybook(raw);
+  // 一栏的长度限制落在受保护的值中间时退到它前面,同 06d memoryField。normalizePlaybook 自己的上限也用来读盘,那里不能看隐私开关。
+  const cut = (value, limit) => sessionTextPrefix(String(value || ''), limit);
+  return normalizePlaybook({ ...raw, title: cut(String(raw.title || '').trim(), 120), icon: cut(raw.icon, 8), desc: cut(raw.desc, 400), engineHint: cut(raw.engineHint, 60), promptTemplate: cut(raw.promptTemplate, 20000),
+    ...(Array.isArray(raw.inputs) ? { inputs: raw.inputs.map(it => it && it.label ? { ...it, label: cut(it.label, 120) } : it) } : {}) });
+}
+// 一份草稿里会存下来的每一段文字,裁长度之前的样子(normalizePlaybook 丢掉的字段不算)。
+function playbookTexts(raw) {
+  return [raw.title, raw.icon, raw.desc, raw.engineHint, raw.promptTemplate, ...(Array.isArray(raw.inputs) ? raw.inputs : []).flatMap(it => [it?.key, it?.label])].map(text => String(text ?? ''));
 }
 
 // ============================================================================
@@ -58174,7 +58260,7 @@ function buildPlaybookIndexSection(playbooks, config) {
   });
   const detailLine = p => {
     const { id, name, mark } = fields(p);
-    const desc = fence(String(p.description || p.desc || '').replace(/\s+/g, ' ').trim().slice(0, 160));
+    const desc = fence(sessionTextPrefix(String(p.description || p.desc || '').replace(/\s+/g, ' ').trim(), 160));   // 不切开受保护的值,同 06d 的记忆清单
     return `- ${name}${id ? ` [${id}]` : ''}：${desc}${mark}`;
   };
   const briefItem = p => { const { id, name, mark } = fields(p); return `${name}${id ? ` [${id}]` : ''}${mark}`; };
@@ -64200,7 +64286,7 @@ function threadVisible(head, input) {
 //           relayDeliver({sessionId,message,title,source,launch}) -> 稳定信封 { ok, channel, … }
 //             (按目标状态选通道,顺序 答>批>插>新:answer 走 decideIntervention、
 //              permission 不代答、steer 走 steerSessionCore、turn 走调用方给的 launch。
-//           relayChannel(sessionId) -> { channel, wait?, questionId?, pendingId? }(同步只读,零文件读)
+//           relayChannel(sessionId) -> { channel, wait?, questionId?, onCard?, pendingId? }(同步只读,零文件读;onCard = 只能在卡片上答)
 //             (117s-G:通道判定本身也上命名空间 —— 13d 的 GET /api/sessions/:id 要把 channel 投影成
 //              信封上的 relay 键,经典壳据此决定「发送 / 插话 / 先别发」。递话判据全仓仍只有这一份)
 //           currentTurnTrigger() -> 'user' | 'inbox' | 'external' | ''(同步只读,零文件读)
@@ -66040,7 +66126,7 @@ async function draftMemoryFromSessionBound(sessionId) {
   const recent = (await Promise.all(msgs.filter(m => !(m && m.meta && m.meta.origin === 'agent_wake')).slice(-8).map(async m => {   // 后台代理唤醒通知不是用户的话
     const role = m && m.role === 'assistant' ? 'AI' : (m && m.role === 'user' ? (m.steered || memoryUsersWords(m) ? '用户' : '管家') : '');
     if (!role) return '';
-    return role + ': ' + await memoryExcerpt(String((m && m.content) || '').replace(/\s+/g, ' ').trim(), 800);
+    return role + ': ' + await PrivacyGateway.excerpt(String((m && m.content) || '').replace(/\s+/g, ' ').trim(), 800);
   }))).filter(Boolean).join('\n');
   if (!recent.trim()) return { ok: false, error: '本会话没有可参考的对话内容' };
   const instruction = [
@@ -66091,24 +66177,11 @@ function memoryAnswerJson(text) {
   if (first >= 0 && last > first) s = s.slice(first, last + 1);
   return safeJsonParse(s, null);
 }
-// 模型写回来的 JSON,代号换回用户的原话。隐私保护开着时模型看到的、写回来的都是代号,代号只在这条线程里认得:原样存成记忆,同一个
-// 文件夹的其它线程就每一句话都发不出去。先换再按字段裁长度(一个代号 54 个字,裁掉半截就谁也认不出来);模型自己编的代号换不回来,
-// 当作没写出合法的 JSON。
-// 有的值只因为旁边写着「密码:」「客户姓名:」才受保护。记忆里没有那句上下文,别的线程就会把它原样发出去。所以每个换回来的值在每一栏
-// (按存下来的样子;没写说明时清单拿正文第一段顶上,也算一栏)都要单独认得出来,这条线程学到的东西不算;有一处认不出来就不出卡、不起草。
+// 模型写回来的 JSON,代号换回用户的原话(03a answerForAll);没写说明时清单拿正文第一段顶上,也算一栏。换不回来,或有一处离了这条线程
+// 就认不出来:不出卡、不起草。先换再按字段裁长度(一个代号 54 个字,裁掉半截就谁也认不出来)。
 async function memoryAnswerInWords(sessionId, text) {
-  const raw = memoryAnswerJson(text), code = /\[\[RUYI_PVT:[A-Z]+:[a-f0-9]{32}\]\]/g;
-  if (!raw || typeof raw !== 'object') return null;
-  try {
-    const values = new Map(), words = { ...raw };
-    for (const one of new Set(JSON.stringify(raw).match(code) || [])) values.set(one, String(await PrivacyGateway.restoreHistory(sessionId, one, false)));
-    // 逐个原样换:整份交给网关换的话,一栏本身是 JSON 时换回来的值会带上转义,下面就对不上了。
-    for (const key of ['name', 'description', 'body', 'reason']) if (raw[key] != null) words[key] = String(raw[key]).replace(code, one => values.get(one));
-    const fields = [fmVal(words.name), fmVal(words.description), String(words.body ?? '').trim(), firstParaDesc(String(words.body ?? ''))];
-    if (fields.some(field => field.includes('[[RUYI_PVT:'))) return null;   // 残缺的代号换不回来
-    const hidden = [...values.values()].flatMap(value => [value, value.trim(), fmVal(value)]);
-    return fields.every(field => PrivacyGateway.protectedAlone(field, hidden)) ? words : null;
-  } catch { return null; }
+  const raw = memoryAnswerJson(text), body = words => String(words.body ?? '');
+  return raw && typeof raw === 'object' ? PrivacyGateway.answerForAll(sessionId, raw, words => [fmVal(words.name), fmVal(words.description), body(words).trim(), firstParaDesc(body(words))]) : null;
 }
 // 一栏的长度限制落在受保护的值中间时退到它前面:半个号码谁也认不出来。
 const memoryField = (value, limit) => sessionTextPrefix(value, limit);
@@ -66313,12 +66386,6 @@ async function readMemoryReviewSession(sid) {
   return loadSession(sid, 0, 0, SESSION_LOAD_OMIT_PROVIDER);
 }
 
-// 给审稿 / 起草看的一段原文。隐私保护开着时先认出要保护的内容再裁(与起名 threadBriefOnce 同一做法):先裁的话,切口上的半个密钥、
-// 半个号码谁也认不出来,就原样发出去了。
-async function memoryExcerpt(text, limit) {
-  if (!text || !PrivacyGateway.active()) return text.slice(0, limit);
-  return PrivacyGateway.sliceSource(await PrivacyGateway.projectSource(text, true), 0, Math.min(text.length, limit)).text;
-}
 async function proposeMemoryFromSessionUnlocked(sessionId, judge) {
   if (activeChildren.has(String(sessionId || ''))) return { ok: true, proposal: null, reason: 'turn_active' };
   let session;
@@ -66377,7 +66444,7 @@ async function proposeMemoryFromSessionUnlocked(sessionId, judge) {
     'scope 默认 project；只有明确跨项目都成立的个人长期偏好才用 global。禁止输出 Markdown 围栏或其它文字。',
   ].join('\n');
   // 不把无关记忆索引发给模型：重复检查在本地完成。JSON 封装避免候选文本伪造围栏/角色边界。
-  const judgeInput = JSON.stringify({ user: await memoryExcerpt(gate.userText, 2200), assistant: await memoryExcerpt(gate.assistantText, 2600) });
+  const judgeInput = JSON.stringify({ user: await PrivacyGateway.excerpt(gate.userText, 2200), assistant: await PrivacyGateway.excerpt(gate.assistantText, 2600) });
   // A new user turn can start while the auxiliary check is being prepared. Never
   // surface a proposal against a conversation that has already moved on.
   if (activeChildren.has(session.id)) return { ok: true, proposal: null, reason: 'turn_active' };
@@ -71402,13 +71469,13 @@ async function applyConfigPatch(rawBody, options = {}) {
     for (const id of new Set([...beforeMcp.keys(), ...afterMcp.keys()])) {
       if (beforeMcp.get(id) !== afterMcp.get(id)) invalidateMcpRuntime(id);
     }
-    await syncMcpServersToClaude(next);
+    // 不等它:它要替每个新连接器起一次 Claude 的程序(每次约 1.5 秒),保存的人不需要知道结果。
+    void syncMcpServersToClaude(next).catch(() => {});
     await syncAgentCliMcpManifests(next, null, { requireWorkbenchMcp: true });
   } else if (body && ['allowCommandTools', 'allowDesktopTools'].some(k => Object.prototype.hasOwnProperty.call(body, k)
       && (current && current[k]) !== (next && next[k]))) {
     // 2026-10 能力总闸:两个开关一变,写给 CLI 的直挂 ACC 条目里的 ACC_HIDE_TOOLS(01 desktopMcpPolicyEnv)就过时了 —— 推一次
-    // Claude 的用户级条目与 Kimi 的 mcp.json(同一次保存里 externalMcpServers 也改了的话上面那支已经推过)。不等它:claude mcp
-    // add-json 串行可达十几秒,开关的保存不该卡在这里;Kimi 每个回合起手还会再推一次(05b),这里只是把空窗缩短。
+    // Claude 的用户级条目与 Kimi 的 mcp.json(同一次保存里 externalMcpServers 也改了的话上面那支已经推过)。不等它,同上;Kimi 每个回合起手还会再推一次(05b),这里只是把空窗缩短。
     void syncMcpServersToClaude(next).catch(() => {});
     void syncAgentCliMcpManifests(next, null, { requireWorkbenchMcp: true }).catch(() => {});
   }
@@ -81188,7 +81255,6 @@ async function launchPersistedAgentRun({ sessionId, runId, retryNodeId, retryCas
 
 // 停止或掉线时没写完的回答进历史时带的记号。修前这一段根本不进历史:用户说「接着写」,模型看到的是两条连着的提问,只好从头另写一份。
 const INTERRUPTED_ANSWER_NOTE = '[interrupted here]';
-const UNANSWERED_NOTE = '[stopped before answering]';
 
 // Mirror display messages that were created outside the Provider engine (Claude turns and workflow
 // summaries) into its stateless API history exactly once. Provider-native tool traces stay intact; the cursor
@@ -81198,13 +81264,14 @@ function appendDisplayMessagesToProviderHistory(session, start) {
   const from = Math.max(0, Math.min(Number(start) || 0, messages.length));
   for (let i = from; i < messages.length; i++) {
     const m = messages[i];
-    if (!m || typeof m.content !== 'string' || !m.content.trim()) continue;
+    const files = m?.role === 'user' ? buildAttachmentPrompt(m.attachments) : '', stopped = m?.role === 'assistant' && m.source === 'aborted';
+    if (!m || typeof m.content !== 'string' || !m.content.trim() && !files && !stopped) continue;   // 只带文件的话、没有回答就停下的回合,模型也要知道
     if (m.role === 'user') {
       // Historical images are represented by their attachment prompt only. Re-embedding pixels from every
       // earlier turn would make an engine switch unexpectedly huge and bypass the live image cap.
-      session.providerHistory.push({ role: 'user', content: m.content + buildAttachmentPrompt(m.attachments) + buildDeliveryRevisionPrompt(m.meta) + stewardAssignmentReceipt(session, m.turnSeq), ...(m.meta ? { meta: m.meta } : {}) });
+      session.providerHistory.push({ role: 'user', content: m.content + files + buildDeliveryRevisionPrompt(m.meta) + stewardAssignmentReceipt(session, m.turnSeq), ...(m.meta ? { meta: m.meta } : {}) });
     } else if (m.role === 'assistant') {
-      session.providerHistory.push({ role: 'assistant', content: m.source === 'aborted' ? m.content + '\n\n' + INTERRUPTED_ANSWER_NOTE : m.content });
+      session.providerHistory.push({ role: 'assistant', content: !stopped ? m.content : m.content.trim() ? m.content + '\n\n' + INTERRUPTED_ANSWER_NOTE : UNANSWERED_NOTE });
     }
   }
   session.providerHistoryCursor = messages.length;
@@ -84457,7 +84524,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       const bridge = resolveBridge(bridgedRoute, tc.name);
       return bridge ? bridgedToolTier(bridge, config, tc.input || {}) : nativeToolTier(tc.name);
     } },
-    ownTodos: true, ownHistory: true, ledger, logRows,
+    ownTodos: true, ownHistory: true, heard: lastIterationText || thinkingText.trim() || toolCalls.length ? session.messages.filter(row => row?.unheard) : [], ledger, logRows,
   });
 }
 
@@ -90088,7 +90155,7 @@ async function runSessionTurn(input) {
   if (previousOwner && typeof previousOwner.cancel === 'function') previousOwner.cancel('superseded');
   // 用户连着发两条:前一条还在做发送前的准备(记忆检索、连接器启动)时就被这一条顶掉,它的话还没写进对话。修前那句话就此消失;
   // 现在由接替的回合先替它补上(可能连着顶掉好几条,所以一路带着)。
-  const userWords = source === 'http' && String(body.message || '').trim() ? [{ content: String(body.message), attachments, createdAt: nowIso() }] : [];
+  const userWords = source === 'http' && (String(body.message || '').trim() || attachments.length) ? [{ content: String(body.message || ''), attachments, createdAt: nowIso() }] : [];
   const overtaken = previousOwner?.userWords || [];
   const driverRunId = makeId('drun');
   bindDriverRun(session.id, driverRunId);
@@ -90119,8 +90186,7 @@ async function runSessionTurn(input) {
   // 这个变量恒为 null,收尾的 release 是一次 if 判空 —— runSessionTurn 的既有路径逐字节不变。
   let stewardSlot = null;
   // 116-5a:finally 里要用,但 provider 与「这是不是首回合」都是在 try 内部才算出来的。
-  let briefSettleCandidate = false;
-  let briefSettleProvider = null;
+  let briefSettleCandidate = false, briefSettleProvider = null;
   try {
     // Only an in-process relay supplies lifecycle functions. Persist the stable
     // identity receipt under the registered execution owner before any engine IO.
@@ -90273,6 +90339,8 @@ async function runSessionTurn(input) {
           turnSeq: Number(session.turnSeq) || 0, result: lastResult, error: turnError, deliveryCompletion });
       } catch (error) { turnError = String(error.code || error.message || error); }
     }
+    // 收下了、回合却没有开始(排队时按了停止、地址用不了):那几句话记进线程(13br)。被下一句顶掉的不归这里,由接替的回合补(上面 overtaken)。
+    await ThreadHooks.keepWords?.(session, settleEntry, { body, error: turnError }).catch(error => logEvent({ kind: 'words_not_kept', sessionId: session.id, code: String(error?.code || error?.message || error).slice(0, 200) }));
     finished = true;
     // 116h:并发位无条件释放(settle / abort / 异常三条路都经这里),释放即唤醒队列。release 幂等。
     if (stewardSlot && typeof stewardSlot.release === 'function') { try { stewardSlot.release(); } catch { /* best-effort */ } }
@@ -90698,7 +90766,7 @@ const TurnEnd = (() => {
   // text, thinking, toolCalls, usage, nativeAgents, stderr: what the engine said and did. summaryText: when not all of text
   // (failureSaysAll: the failure instead). unheard: the text is what the program printed and not an answer it streamed. reasonInText: error stands in text already. ok, stopped, errorClass, error, exitCode: how it went. idleMs: the turn was ended
   // because nothing had come for so long, which is a failure and nobody's wish to stop. ledger: rows for the usage book. log: more fields and rows for the log.
-  // ownTodos, ownHistory (provider history kept here), recovered (the summary that replaced a lost native history was used),
+  // ownTodos, ownHistory (provider history kept here), heard (words of an earlier turn that the model has read now, 05b unheardWords), recovered (the summary that replaced a lost native history was used),
   // incomplete: { reason, tierOf } and failure: more for the result of a provider turn.
   async function finish(turn) {
     const { session, onEvent, who, toolCalls, stopped, error, exitCode, usage } = turn, ok = turn.ok && !stopped;
@@ -90716,6 +90784,7 @@ const TurnEnd = (() => {
     if (news.length) summary.news = news;
     if (typeof DeliveryHooks.capture === 'function') await DeliveryHooks.capture(session, summary, { startedAt: turn.startedAt, finalText: text }).catch(() => {});
     if (turn.recovered && ok) { delete session.agentRecoverySummary; delete session.agentRecoverySource; }
+    wordsWereRead(turn.heard || []);
     // Nothing of an ended turn may be stored as still running.
     turn.segments.finalizeAll(stopped ? '回合被停止,进行中的工具已中断' : '回合结束,进行中的工具未完成');
     session.messages.push({
@@ -95527,7 +95596,13 @@ async function openHttpRequest(u, opts, cb, proxy, onPendingReq) {
   const host = u.hostname.replace(/^\[|\]$/g, '');
   delete o.agent; // agent 缺省 + createConnection 才会真的用它(agent:false 会新建 Agent 忽略 createConnection)
   // host 必须带上:tls.connect({socket}) 缺省按 'localhost' 校验证书身份,IP 字面量目标(https://<公网 IP>/)会因此永远验不过。
-  o.createConnection = () => require('tls').connect({ socket, host, servername: require('net').isIP(host) ? undefined : host });
+  // Node 24.24 起,http 接过一条连接时先看上面有没有还没读的字节,有就当成旧连接,报「socket hang up」。这条连接刚为这一个请求建好,没有旧东西:
+  // 等着读的是握手自己的字节(服务器的回话、会话票据),代理在本机时常常比请求先到。所以对它关掉这项检查;没有这项检查的 Node 上这一行不起作用。
+  o.createConnection = () => {
+    const connection = require('tls').connect({ socket, host, servername: require('net').isIP(host) ? undefined : host });
+    if (connection._handle) connection._handle.hasPendingRead = undefined;
+    return connection;
+  };
   return require('https').request(u, o, cb);
 }
 
@@ -103131,8 +103206,8 @@ const INTEGRATION_TOOL_HANDLERS = {
       const limit = clampCatalogToolLimit(args && args.limit, 30, PLAYBOOK_TOOL_ROWS_MAX);
       const playbooks = hit.slice(0, limit).map(pb => ({
         id: pb.id,
-        title: neutralizeAuthoredText(pb.title).replace(/\s+/g, ' ').trim().slice(0, 60),
-        description: neutralizeAuthoredText(pb.desc).replace(/\s+/g, ' ').trim().slice(0, 160),
+        title: sessionTextPrefix(neutralizeAuthoredText(pb.title).replace(/\s+/g, ' ').trim(), 60),
+        description: sessionTextPrefix(neutralizeAuthoredText(pb.desc).replace(/\s+/g, ' ').trim(), 160),
         source: pb.builtin ? 'builtin' : 'user',
         service: pb.service || '',
         available: pb.available !== false,
@@ -112101,8 +112176,15 @@ function sessionEnvelopeLiveParts(id) {
   const relay = relayDecision && relayDecision.channel && relayDecision.channel !== 'turn'
     ? { channel: String(relayDecision.channel), ...(relayDecision.wait ? { wait: relayDecision.wait } : {}) }
     : null;
-  return { live, liveTail, liveTurn, relay, execution: sessionExecutionSnapshot(id), executionObservation: sessionExecutionObservation(id) };
+  // 收下了、还没写进线程的话(回合在排队、在压缩):只在内存里,页面靠它分得清「在等的是我这句」还是别人的。
+  const waiting = turnSettlers.get(id), accepted = waiting?.userWords?.length
+    ? { turnSeq: Number(waiting.turnSeqAtStart) || 0, words: waiting.userWords.map(said => ({ text: String(said.content || ''), files: (said.attachments || []).map(file => String(file?.name || '')) })) } : null;
+  return { live, liveTail, liveTurn, relay, accepted, execution: sessionExecutionSnapshot(id), executionObservation: sessionExecutionObservation(id) };
 }
+
+// 线程的回合号还停在那一回合开始之前 = 话还没写进去。写进去了就不再带。
+// 两次取样(earlier:读线程之前):中间那一回合正好存完、放手,手上读到的还是旧的那份 —— 只看后一次就成了「没有人拿着这句话」。
+const acceptedWords = ({ accepted }, turnSeq, earlier) => earlier && !accepted ? acceptedWords(earlier, turnSeq) : (accepted && accepted.turnSeq === (Number(turnSeq) || 0) ? { accepted: accepted.words } : {});
 
 // 安全走查 S10:导入会话 JSON(POST /api/sessions 带 messages)时,文件里写的 cwd 不能原样当工作区 —— 一份被分享来的会话文件
 // 写个 cwd:'/' 就把本会话的文件工具写根放大到整盘。前端 importSession 已不再上送文件里的 cwd;这里是服务端的第二道:
@@ -112298,7 +112380,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
             ok: true, view: 'live', execution, executionObservation,
             session: { id, updatedAt: String(head.updatedAt || ''), turnSeq, messageCount: count(head.messageCount, head.messages), providerHistoryCount: historyLength },
             resumable: { dangling: false, kind: null, turnSeq, historyLength, live: true },
-            ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}),
+            ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}), ...acceptedWords(liveParts, turnSeq),
           }, { 'cache-control': 'no-store' });
         }
       }
@@ -112369,7 +112451,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
           return displayReply({
             ok: true, execution, executionObservation, session: { ...sessionHead, messages: delta.tail }, resumable, displayTitle: sessionDisplayTitle(session),
             messagesFrom: delta.from, messageCount: delta.count, messagesStamp: delta.stamp,
-            ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}),
+            ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}), ...acceptedWords(liveParts, session.turnSeq, preLive),
           }, envelopeHeaders);
         }
       }
@@ -112383,7 +112465,7 @@ async function handleSessionApiRoutes(req, res, pathname) {
       }
       return displayReply({ ok: true, execution, executionObservation, session: displaySession,
         ...(transcriptView && !displayPrivate ? { messagesStamp: sessionMessagesStamp(session.messages) } : {}),
-        resumable, displayTitle: sessionDisplayTitle(session), ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}) }, envelopeHeaders);
+        resumable, displayTitle: sessionDisplayTitle(session), ...(liveTail ? { liveTail } : {}), ...(liveTurn ? { liveTurn } : {}), ...(relay ? { relay } : {}), ...acceptedWords(liveParts, session.turnSeq, preLive) }, envelopeHeaders);
     }
     if (req.method === 'PATCH' || (req.method === 'POST' && req.headers['x-http-method'] === 'PATCH')) {
       const body = await readJsonBody(req);
@@ -113430,7 +113512,7 @@ function mapInterventionTransitionFailure(result) {
   }
   if (reason === 'persist_failed') return interventionCommandFailure(reason, 503, {}, 'could not record the decision on disk; nothing was applied, try again');
   return interventionCommandFailure(reason, 409, {
-    ...(result && result.runId ? { runId: result.runId } : {}),
+    ...(result && result.runId ? { runId: result.runId } : {}), ...(result?.params || {}),
   }, String(result && result.message || 'intervention cannot be delivered'));
 }
 
@@ -113569,7 +113651,7 @@ async function decideIntervention(command = {}, humanWitness) {
     if (type === 'question') {
       runtimeEntry = pendingQuestions.get(interventionId);
       if (!runtimeEntry || runtimeEntry.sessionId !== missionId) return { ok: false, reason: 'delivery_unavailable', message: 'question consumer is not live' };
-      return { ok: true };
+      return toStatus === 'answered' && runtimeEntry.check?.(normalizedAnswer) || { ok: true };
     }
     if (type === 'plan') {
       runtimeEntry = pendingPlans.get(interventionId);
@@ -114007,6 +114089,7 @@ async function handleInterventionApiRoutes(req, res, pathname) {
       source: 'legacy_question',
       contractRequest: false,
     });
+    if (result.body.reason === 'value_invalid') return send(res, apiFailure('question.value_invalid', result.body.error.params, result.body.error.message, 409));   // 题目接着等,改好再答
     if (result.status !== 200) return send(res, apiFailure('question.delivery_failed', {}, 'answer could not be delivered; the question is still pending', 409));
     return send(res, json({ ok: true, delivered: true, questionId }));
   }
@@ -118980,7 +119063,7 @@ function stewardLaunchTurn(input, tool) {
   // told:登记交出去的是什么(null = 还没交)。earlyError:用户亲手打的话,登记之后头一个事件就是报错。
   let own = null, told = null, earlyError = false;
   const tell = value => { if (!told) told = { value }; registered(told.value); };
-  const drive = () => runSessionTurn({ ...(input.byUser === true ? {} : { messageMeta: { origin: 'steward', tool: String(tool || '') } }), ...input, outcomeMeta, onEvent: event => {
+  const drive = () => runSessionTurn({ ...(input.byUser === true ? {} : { messageMeta: { origin: 'steward', tool: String(tool || '') } }), ...input, outcomeMeta, callerHolds: () => input.byUser === true && !told, onEvent: event => {
     // Capture the identity and anchor emitted by THIS driver, never a later current-session lookup.
     if (event && event.type === 'session' && event.session && event.session.id === launchSid) {
       const execution = event.execution;
@@ -121500,8 +121583,8 @@ async function stewardImplPlaybooks(args, ctx, config) {
     .slice(0, STEWARD_CATALOG_ROWS)
     .map(pb => ({
       id: stewardSanitizeText(String((pb && pb.id) || '')),
-      title: stewardSanitizeText(String((pb && pb.title) || '')).slice(0, 60),
-      description: stewardSanitizeText(String((pb && pb.desc) || '')).slice(0, STEWARD_CATALOG_DESC_CHARS),
+      title: sessionTextPrefix(stewardSanitizeText(String((pb && pb.title) || '')), 60),
+      description: sessionTextPrefix(stewardSanitizeText(String((pb && pb.desc) || '')), STEWARD_CATALOG_DESC_CHARS),
       service: stewardSanitizeText(String((pb && pb.service) || '')),
       available: !(pb && pb.available === false),
       missingCaps: Array.isArray(pb && pb.missingCaps) ? pb.missingCaps.map(c => stewardSanitizeText(String(c || ''))).slice(0, 6) : [],
@@ -121511,7 +121594,7 @@ async function stewardImplPlaybooks(args, ctx, config) {
       // promptTemplate 一个字都不出 —— 模板正文不该占管家的上下文,它由服务端在开线程时直接附上。
       inputs: (Array.isArray(pb && pb.inputs) ? pb.inputs : []).slice(0, 12).map(inp => ({
         key: stewardSanitizeText(String((inp && inp.key) || '')),
-        label: stewardSanitizeText(String((inp && inp.label) || '')).slice(0, 60),
+        label: sessionTextPrefix(stewardSanitizeText(String((inp && inp.label) || '')), 60),
         type: stewardSanitizeText(String((inp && inp.type) || 'text')),
       })),
     }));
@@ -124603,10 +124686,19 @@ const STEWARD_EXEMPT_OPEN_THREAD_LABEL = '去线程里看';
 // 按下去必被拒、或者说不清在放行什么的放行按钮,换成「去线程里看」。按钮走 /api/steward/act,与模型直调过同一套闸(永久豁免、外发、线程权限档……),
 // 所以拿按钮那一路的 ctx 先问一遍(probe:只判不做)。修前用户被请去按一个 executed:false 的按钮,任务一直停着(2026-12-22 走查)。
 // 权限请求要「可放行、而且原文列得全」才留着;已经没了、查不到、问的时候出错的也一样换掉。
+// 递一句话给只能在卡片上答的题(Kimi Code 的计划、选择、表单)也是死按钮:按下去只会回「它收不到」。
 async function stewardReplaceDeadDecideActs(acts, session, config) {
+  const openInstead = (i, act, sid) => {
+    if (!sid || acts.some(other => other.kind === 'open_thread' && other.sessionId === sid)) { acts.splice(i, 1); return i - 1; }
+    acts[i] = { label: STEWARD_EXEMPT_OPEN_THREAD_LABEL, kind: 'open_thread', sessionId: sid, instead: true, ...(act.primary ? { primary: true } : {}) };
+    return i;
+  };
   for (let i = 0; i < acts.length; i++) {
     const act = acts[i];
-    if (act && act.kind === 'tool' && act.tool === 'steward_thread_continue') { acts[i] = stewardShowAnswerAct(act); continue; }
+    if (act && act.kind === 'tool' && act.tool === 'steward_thread_continue') {
+      if (StewardHooks.relayChannel?.(act.args?.sessionId)?.onCard) i = openInstead(i, act, safeSessionId(act.args.sessionId)); else acts[i] = stewardShowAnswerAct(act);
+      continue;
+    }
     if (!act || act.kind !== 'tool' || act.tool !== 'steward_decide') continue;
     const sid = safeSessionId(act.args && act.args.missionId), loosening = !['deny', 'reject'].includes(String(act.args?.action || ''));
     const verdict = await StewardHooks.decide(act.args || {}, { session, sessionId: session.id, config, trigger: 'user', probe: true }).catch(() => null);
@@ -124622,8 +124714,7 @@ async function stewardReplaceDeadDecideActs(acts, session, config) {
       continue;
     }
     if (!sid && !loosening) continue;
-    if (!sid || acts.some(other => other.kind === 'open_thread' && other.sessionId === sid)) { acts.splice(i, 1); i -= 1; continue; }
-    acts[i] = { label: STEWARD_EXEMPT_OPEN_THREAD_LABEL, kind: 'open_thread', sessionId: sid, instead: true, ...(act.primary ? { primary: true } : {}) };
+    i = openInstead(i, act, sid);
   }
   if (acts.length && !acts.some(act => act.primary)) acts[0].primary = true;
   return acts;
@@ -126783,7 +126874,8 @@ function stewardRelayChannelFor(sessionId) {
   if (!sid) return { channel: 'turn' };
   for (const [qid, entry] of pendingQuestions) {
     if (!entry || entry.sessionId !== sid || entry.commandApplying) continue;
-    return { channel: 'answer', questionId: String(qid), questions: Array.isArray(entry.questions) ? entry.questions : [] };
+    const questions = Array.isArray(entry.questions) ? entry.questions : [];
+    return { channel: 'answer', questionId: String(qid), questions, onCard: questions.some(question => String(question.id).startsWith('kimi_')) };
   }
   for (const [rid, entry] of pendingPermissions) {
     if (!entry || entry.sessionId !== sid || entry.commandApplying) continue;
@@ -126856,10 +126948,9 @@ async function stewardRelayDeliver(input) {
     decided = stewardRelayChannelFor(sid);
   }
   if (o.person && o.gone?.()) return stewardFail('thread.page_gone', 'the page has gone');
-  const onCard = decided.channel === 'answer' && decided.questions.some(question => String(question.id).startsWith('kimi_'));
-  const rows = !onCard ? [] : o.person ? kimiChoiceByWords(message, decided.questions) : null;
+  const rows = !decided.onCard ? [] : o.person ? kimiChoiceByWords(message, decided.questions) : null;
   if (!rows) return o.person ? stewardFail('thread.choose_on_card', '它在等你在卡片上作答,光打字它收不到,这句话没有发出去。', { channel: 'answer', questionId: decided.questionId })
-    : stewardFail('relay_failed', '它在等一个选项或一张填好的表,整句话它收不到,没有递过去。用 steward_decide 按选项编号回答,或请用户在卡片上答。', { channel: 'answer', reason: 'choose_by_option', sessionId: sid, questionId: decided.questionId });
+    : stewardFail('choose_by_option', '它在等一个选项或一张填好的表,整句话它收不到,没有递过去。用 steward_decide 按选项编号回答,或请用户在卡片上答。', { channel: 'answer', sessionId: sid, questionId: decided.questionId });
   if (o.person && decided.channel === 'answer' && !(Array.isArray(o.asked) && o.asked.includes(decided.questionId))) return stewardFail('thread.waits_answer', '它在等你回答一个问题,这句话没有发出去。先看一眼它问的是什么,再回答。', { channel: 'answer', questionId: decided.questionId });
 
   if (files.length && decided.channel !== 'turn' && !(o.person && decided.channel !== 'answer')) {
@@ -127584,6 +127675,35 @@ ThreadHooks.say = async function sayToThread(req, res, preset) {
     }
   }
 };
+
+// Accepted words end up in the thread, whatever becomes of their turn. Until an engine takes them they are only in the memory of
+// this process (10, `userWords` of the turn that is registered). If the turn ends before that, stopped while it waited for a
+// place or failed because its address cannot be used, they are stored here, with "stopped" or with the reason, as if it had
+// been stopped a moment later: the person can read them, take them back or send them again. The model reads them with the next
+// turn. Whoever still holds the words and is told at once that nothing began keeps them (`callerHolds`, 13k).
+// Whether they are there already is asked of the disk: an engine counts the turn and adds the sentence in memory some steps
+// before it saves them (09, 05), and a stop in between leaves nothing behind. For the same reason the copy in the hands of the
+// turn is not saved. While it waited the thread went on, too, and under protection that copy holds clear text.
+ThreadHooks.keepWords = async function keepWords(session, owner, { body, error }) {
+  if (!owner.userWords.length || !SessionExecutionHooks.owns(session.id, owner) || body.callerHolds?.()) return;
+  const head = await readSessionHeadResilient(session.id);
+  if (head && Number(head.turnSeq || 0) !== owner.turnSeqAtStart) return;
+  const thread = await loadSession(session.id);
+  if (!thread) throw Object.assign(new Error('the thread cannot be read'), { code: 'session.unreadable' });
+  const messages = thread.messages;
+  const words = owner.userWords.filter(said => !messages.some(m => m.role === 'user' && m.content === said.content && String(m.createdAt || '') >= said.createdAt));
+  if (!words.length) return;
+  // The reason in words, if there is one in words: a bare code says nothing to a person (the page has its own sentence for it).
+  const english = stewardSpeaksEnglish(await readConfig()), why = /^[a-z][\w.:-]*$/i.test(String(error)) ? '' : redact(String(error || '')).slice(0, 500);
+  const turnSeq = owner.turnSeqAtStart + 1, last = words.length - 1, text = !error ? '' : (english ? 'This turn did not begin. ' : '这一回合没有开始。') + why;
+  // Several sentences in a row are one turn, also when it is taken back (02, `overtaken`).
+  messages.push(...words.map((said, i) => ({ role: 'user', content: said.content, attachments: said.attachments || [], turnSeq, createdAt: said.createdAt, ...(i < last ? { overtaken: true } : {}) })),
+    { role: 'assistant', content: text, ...(text ? { segments: [{ id: 'segment-1', type: 'text', text }] } : {}), turnSeq, createdAt: nowIso(), source: text ? 'fallback' : 'aborted' });
+  thread.turnSeq = turnSeq;
+  if (isUntitledSessionTitle(thread.title)) thread.title = sessionAutoTitle(words[0].content) || thread.title;
+  if (await saveTurnFinalSession(thread, 'accepted_words', { executionOwner: owner })) Object.assign(session, { messages, turnSeq, title: thread.title });
+};
+
 const DECIDE_AGAIN = new Set(['steer.no_live_turn', 'steer.answer_pending', 'steer.kimi_settling']);
 // The refusals of the steward's tool speak to a model. A person gets the same facts under codes that have a sentence each
 // (public/js/api-error-i18n.js), and every sentence says that the words were not sent and what to do.
@@ -141408,7 +141528,7 @@ const ExternalBotRemoteViews = (() => {
         return { questionId: question.id, selectedOptionIds, ...(row.text ? { otherText: row.text } : {}) };
       });
       const payload = { action: 'answer', answer: { answers } }, normalized = normalizeContractQuestionDecision(payload, questions);
-      if (!normalized.ok) fail();
+      if (!normalized.ok || pendingQuestions.get(source.interventionId)?.check?.(normalized.answer)) fail();   // 值不合那一格的规矩:口令还没有用掉,可以改了再答
       return { payload, decisionPayload: { action: 'answer', answer: normalized.answer } };
     }
     if (parsed.kind !== 'decide' || !EXTERNAL_BOT_REMOTE.actions[type].includes(parsed.action) || parsed.feedback !== undefined && type !== 'plan') fail();

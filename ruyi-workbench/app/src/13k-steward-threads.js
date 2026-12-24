@@ -757,7 +757,7 @@ function stewardLaunchTurn(input, tool) {
   // told:登记交出去的是什么(null = 还没交)。earlyError:用户亲手打的话,登记之后头一个事件就是报错。
   let own = null, told = null, earlyError = false;
   const tell = value => { if (!told) told = { value }; registered(told.value); };
-  const drive = () => runSessionTurn({ ...(input.byUser === true ? {} : { messageMeta: { origin: 'steward', tool: String(tool || '') } }), ...input, outcomeMeta, onEvent: event => {
+  const drive = () => runSessionTurn({ ...(input.byUser === true ? {} : { messageMeta: { origin: 'steward', tool: String(tool || '') } }), ...input, outcomeMeta, callerHolds: () => input.byUser === true && !told, onEvent: event => {
     // Capture the identity and anchor emitted by THIS driver, never a later current-session lookup.
     if (event && event.type === 'session' && event.session && event.session.id === launchSid) {
       const execution = event.execution;

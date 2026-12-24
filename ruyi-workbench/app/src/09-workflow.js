@@ -1712,7 +1712,6 @@ async function launchPersistedAgentRun({ sessionId, runId, retryNodeId, retryCas
 
 // 停止或掉线时没写完的回答进历史时带的记号。修前这一段根本不进历史:用户说「接着写」,模型看到的是两条连着的提问,只好从头另写一份。
 const INTERRUPTED_ANSWER_NOTE = '[interrupted here]';
-const UNANSWERED_NOTE = '[stopped before answering]';
 
 // Mirror display messages that were created outside the Provider engine (Claude turns and workflow
 // summaries) into its stateless API history exactly once. Provider-native tool traces stay intact; the cursor
@@ -1722,13 +1721,14 @@ function appendDisplayMessagesToProviderHistory(session, start) {
   const from = Math.max(0, Math.min(Number(start) || 0, messages.length));
   for (let i = from; i < messages.length; i++) {
     const m = messages[i];
-    if (!m || typeof m.content !== 'string' || !m.content.trim()) continue;
+    const files = m?.role === 'user' ? buildAttachmentPrompt(m.attachments) : '', stopped = m?.role === 'assistant' && m.source === 'aborted';
+    if (!m || typeof m.content !== 'string' || !m.content.trim() && !files && !stopped) continue;   // 只带文件的话、没有回答就停下的回合,模型也要知道
     if (m.role === 'user') {
       // Historical images are represented by their attachment prompt only. Re-embedding pixels from every
       // earlier turn would make an engine switch unexpectedly huge and bypass the live image cap.
-      session.providerHistory.push({ role: 'user', content: m.content + buildAttachmentPrompt(m.attachments) + buildDeliveryRevisionPrompt(m.meta) + stewardAssignmentReceipt(session, m.turnSeq), ...(m.meta ? { meta: m.meta } : {}) });
+      session.providerHistory.push({ role: 'user', content: m.content + files + buildDeliveryRevisionPrompt(m.meta) + stewardAssignmentReceipt(session, m.turnSeq), ...(m.meta ? { meta: m.meta } : {}) });
     } else if (m.role === 'assistant') {
-      session.providerHistory.push({ role: 'assistant', content: m.source === 'aborted' ? m.content + '\n\n' + INTERRUPTED_ANSWER_NOTE : m.content });
+      session.providerHistory.push({ role: 'assistant', content: !stopped ? m.content : m.content.trim() ? m.content + '\n\n' + INTERRUPTED_ANSWER_NOTE : UNANSWERED_NOTE });
     }
   }
   session.providerHistoryCursor = messages.length;
@@ -4981,7 +4981,7 @@ async function runOpenAiTurn({ session, message, attachments, cwd, onEvent, prov
       const bridge = resolveBridge(bridgedRoute, tc.name);
       return bridge ? bridgedToolTier(bridge, config, tc.input || {}) : nativeToolTier(tc.name);
     } },
-    ownTodos: true, ownHistory: true, ledger, logRows,
+    ownTodos: true, ownHistory: true, heard: lastIterationText || thinkingText.trim() || toolCalls.length ? session.messages.filter(row => row?.unheard) : [], ledger, logRows,
   });
 }
 

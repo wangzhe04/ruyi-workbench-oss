@@ -8,6 +8,11 @@ test('typed question invalid rows refuse before claim; plain text only for one t
  const f=await fixture(t,'question'),o=await f.offer();for(const text of ['plain','[{"q":2,"options":[1]}]','[{"q":1,"options":[2]}]'])await a.rejects(f.accept('/answer '+o.code+' '+text));a.equal((await f.f.api.read()).remoteActions[0].claim,null);
  const g=await fixture(t,'question',{text:true}),p=await g.offer();await g.decide('answer',p.code);await g.perform();a.equal((await g.result).answers[0].otherText,'canonical private answer');a.equal((await g.f.api.read()).remoteActions[0].status,'applied');
 });
+test('a value that the one who asks refuses is refused before the code is used up',async t=>{
+ const g=await fixture(t,'question',{text:true}),p=await g.offer();let right=false;[...g.c.pendingQuestions.values()][0].check=()=>right?null:{ok:false,reason:'value_invalid',message:'day must be a date',params:{}};
+ await a.rejects(g.accept('/answer '+p.code+' tomorrow'));a.equal((await g.f.api.read()).remoteActions[0].claim,null);
+ right=true;await g.decide('answer',p.code);await g.perform();a.equal((await g.result).answers[0].otherText,'canonical private answer');a.equal((await g.f.api.read()).remoteActions[0].status,'applied');
+});
 test('forged witness and public sanitize cannot mint; source label reserved',async t=>{
  const f=await fixture(t),cmd={missionId:f.head.id,interventionId:f.iv.id,expectedVersion:0,idempotencyKey:'fake',source:'external_human',payload:{action:'allow'}};
  for(const fake of [{},{withCommit:work=>work(),withEffect:work=>work()},{userPressed:true}])a.equal((await f.api.decideIntervention(cmd,fake)).body.reason,'human_witness_invalid');await a.rejects(f.c.testAdmit({},await f.f.api.read(),{}));a.equal((await f.api.readInterventions(f.head.id))[0].status,'pending');a.equal((await f.api.decideIntervention(cmd)).body.ok,true);a.equal((await f.api.readInterventions(f.head.id))[0].source,'contract');

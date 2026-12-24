@@ -525,8 +525,11 @@
         "bundledNodeExe",
         "classifyAgentMcpCandidate",
         "claudeInstallCandidates",
+        "claudeMcpSyncAsked",
+        "claudeMcpSyncChains",
         "claudeProbeCandidates",
         "claudeShimExeFor",
+        "claudeUserMcpServers",
         "cliPathsProvisionalActive",
         "cliPathsProvisionalScope",
         "cliPathsScopeEntered",
@@ -655,6 +658,7 @@
         "resolveKimiNpmEntry",
         "runWithProvisionalCliPaths",
         "safeSessionId",
+        "sameMcpEntry",
         "sanitizeLastUsedEngineRoute",
         "selectedAgentCli",
         "send",
@@ -674,6 +678,7 @@
         "syncAgentRolesToClaude",
         "syncClaudeCliSettings",
         "syncMcpServersToClaude",
+        "syncMcpServersToClaudeNow",
         "syncMcpServersToKimi",
         "syncMcpServersToKimiNow",
         "tokenMatches",
@@ -739,6 +744,13 @@
         {
           "provider": "00-boot.js",
           "symbol": "DEFAULT_PORT",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "DesktopLifetimeHooks",
           "kinds": [
             "read"
           ]
@@ -2401,6 +2413,7 @@
         "sessionHeadIsWorkDataError",
         "sessionHeadStampOf",
         "sessionHeadStore",
+        "sessionHeadUsable",
         "sessionIndexChain",
         "sessionIndexFileStamp",
         "sessionIndexFlushTimer",
@@ -3773,6 +3786,7 @@
         "TOOLBOX_COMPONENT_MAX",
         "TOOLBOX_PROVIDES_TYPES",
         "ToolboxHooks",
+        "UNANSWERED_NOTE",
         "_dropInCache",
         "_expandMcpVar",
         "_nativeToolNameSet",
@@ -7407,6 +7421,13 @@
         },
         {
           "provider": "05b-kimi-bridge.js",
+          "symbol": "unheardWords",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "05b-kimi-bridge.js",
           "symbol": "watchKimiWire",
           "kinds": [
             "call"
@@ -7720,6 +7741,7 @@
         "kimiAcpElicitationValue",
         "kimiAcpExplicitToolInput",
         "kimiAcpFindConfigOption",
+        "kimiAcpFormRefusal",
         "kimiAcpFreshActualForOperation",
         "kimiAcpInferConcreteToolInput",
         "kimiAcpLifecycle",
@@ -7755,11 +7777,13 @@
         "kimiAcpResponseActualConfigValue",
         "kimiAcpRestoreSession",
         "kimiAcpRpcError",
+        "kimiAcpSaid",
         "kimiAcpSamePath",
         "kimiAcpSessionRestoreMethods",
         "kimiAcpStoreConfigOptions",
         "kimiAcpSuccessfulEnterPlanMode",
         "kimiAcpSyncActualConfig",
+        "kimiAcpTakeSteers",
         "kimiAcpTerminal",
         "kimiAcpTerminalDisplayResult",
         "kimiAcpTerminalOutputText",
@@ -7806,7 +7830,9 @@
         "syncKimiSessionUsage",
         "syncKimiTurnPreferences",
         "trimKimiAcpTerminalOutput",
-        "watchKimiWire"
+        "unheardWords",
+        "watchKimiWire",
+        "wordsWereRead"
       ],
       "requires": [
         {
@@ -8086,6 +8112,13 @@
         {
           "provider": "02-session-store.js",
           "symbol": "watchTurnFiles",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "03-bridge-guard.js",
+          "symbol": "buildAttachmentPrompt",
           "kinds": [
             "call"
           ]
@@ -8621,9 +8654,11 @@
         "collectLiveClaudeSessionIds",
         "collectStorageStats",
         "createToolIterationTracker",
+        "deleteOwnFile",
         "deleteUserPlaybook",
         "desktopAuditEntriesFromResult",
         "dirStat",
+        "draftPlaybookBound",
         "draftPlaybookFromSession",
         "engineBriefFacts",
         "engineTranscriptCwd",
@@ -8665,6 +8700,7 @@
         "playbookReuseMessages",
         "playbookReuseSources",
         "playbookReuseTemplate",
+        "playbookTexts",
         "probeAny",
         "probeDesktopMcp",
         "probeNetwork",
@@ -9278,6 +9314,13 @@
           ]
         },
         {
+          "provider": "06d-memory-domain.js",
+          "symbol": "memoryAnswerJson",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
           "provider": "06e-mission-domain.js",
           "symbol": "buildMissionPromptSection",
           "kinds": [
@@ -9778,7 +9821,6 @@
         "memoryDraftFromObject",
         "memoryEditWithin",
         "memoryEntriesUnchanged",
-        "memoryExcerpt",
         "memoryExclusionSet",
         "memoryExplicitRetrievalText",
         "memoryFailureResponse",
@@ -12938,6 +12980,13 @@
         },
         {
           "provider": "01-config.js",
+          "symbol": "isStorageFailure",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
           "symbol": "providerVisionHistoryBudgetBytes",
           "kinds": [
             "call"
@@ -12974,13 +13023,6 @@
         {
           "provider": "01-config.js",
           "symbol": "safeSessionId",
-          "kinds": [
-            "call"
-          ]
-        },
-        {
-          "provider": "01-config.js",
-          "symbol": "storageFailure",
           "kinds": [
             "call"
           ]
@@ -13478,6 +13520,13 @@
         {
           "provider": "06-provider-engine.js",
           "symbol": "createToolIterationTracker",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "06-provider-engine.js",
+          "symbol": "deleteOwnFile",
           "kinds": [
             "call"
           ]
@@ -14207,7 +14256,6 @@
         "PROXY_UNWRAP_AGENT_TARGETS",
         "PROXY_UNWRAP_TARGETS",
         "RETIER_SKIP_TARGETS",
-        "UNANSWERED_NOTE",
         "WAIT_AGENTS_DEFAULT_MS",
         "WAIT_AGENTS_MAX_MS",
         "agentNodeTimeLimits",
@@ -15080,6 +15128,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "turnSettlers",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "UNANSWERED_NOTE",
           "kinds": [
             "read"
           ]
@@ -18010,6 +18065,13 @@
         },
         {
           "provider": "02-session-store.js",
+          "symbol": "ThreadHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
           "symbol": "toolImageSessionTag",
           "kinds": [
             "call"
@@ -18723,6 +18785,13 @@
           "symbol": "turnOutcomePending",
           "kinds": [
             "read"
+          ]
+        },
+        {
+          "provider": "05b-kimi-bridge.js",
+          "symbol": "wordsWereRead",
+          "kinds": [
+            "call"
           ]
         },
         {
@@ -25345,6 +25414,7 @@
         "MISSION_FAILURE_PARAM_KEYS",
         "MISSION_SEARCH_HIT_CARD_CACHE_MAX",
         "SESSION_SEARCH_MIN_QUERY",
+        "acceptedWords",
         "addMissionCostBucket",
         "agentRunActionCommand",
         "answerNeedsCard",
@@ -34166,6 +34236,7 @@
       "provides": [
         "DECIDE_AGAIN",
         "SAY_REFUSED",
+        "keepWords",
         "sayRefusedAs",
         "sayToThread"
       ],
@@ -34199,8 +34270,29 @@
           ]
         },
         {
+          "provider": "00-boot.js",
+          "symbol": "nowIso",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00-boot.js",
+          "symbol": "SessionExecutionHooks",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
           "provider": "01-config.js",
           "symbol": "keepJsonBody",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "01-config.js",
+          "symbol": "readConfig",
           "kinds": [
             "call"
           ]
@@ -34222,6 +34314,41 @@
         {
           "provider": "01-config.js",
           "symbol": "send",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "isUntitledSessionTitle",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "loadSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "readSessionHeadResilient",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "saveTurnFinalSession",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "02-session-store.js",
+          "symbol": "sessionAutoTitle",
           "kinds": [
             "call"
           ]
@@ -34278,6 +34405,13 @@
         {
           "provider": "13j-steward-tool-base.js",
           "symbol": "stewardReadSessionHead",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "13j-steward-tool-base.js",
+          "symbol": "stewardSpeaksEnglish",
           "kinds": [
             "call"
           ]
@@ -36901,6 +37035,13 @@
         {
           "provider": "04-permission-runtime.js",
           "symbol": "pendingPlans",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "04-permission-runtime.js",
+          "symbol": "pendingQuestions",
           "kinds": [
             "read"
           ]

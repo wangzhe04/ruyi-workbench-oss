@@ -2674,14 +2674,35 @@ async function syncAgentRolesToClaude(cwd, config) {
 }
 
 // v1.4.3: Sync external MCP servers to Claude CLI's user-level config so they are available
-// when running `claude` directly. Uses `claude mcp add-json` (idempotent).
-async function syncMcpServersToClaude(config) {
+// when running `claude` directly. Uses `claude mcp add-json`, which refuses a name that it already has.
+// One start of that program takes about 1.5 s, and saving a connector used to wait for one start for EVERY connector, nearly all of
+// them refused. So: nobody waits, an entry that is there as we would write it starts nothing, and hand-overs run one at a time.
+// The settings are read when the work begins, not when it is asked for: at the start of Ruyi they may be seconds old by then.
+// Whoever asks later takes over the rest, and a closing Ruyi leaves it to the next start.
+const claudeMcpSyncChains = new Map();
+let claudeMcpSyncAsked = 0;
+function syncMcpServersToClaude(config) {
+  const mine = ++claudeMcpSyncAsked, over = () => mine !== claudeMcpSyncAsked || DesktopLifetimeHooks.closing?.() === true;
+  return runKeyedChain(claudeMcpSyncChains, 'user', async () => { if (!over()) await syncMcpServersToClaudeNow(await readConfig().catch(() => config), over); });
+}
+// The connectors Claude Code has for this user. Not readable, or kept in the older place (.config.json, which its program prefers):
+// none known, then the program is asked as before.
+async function claudeUserMcpServers() {
+  const dir = String(process.env.CLAUDE_CONFIG_DIR || '').trim(), homes = agentCliHomes();
   try {
-    if (!config.claudePath || !(await existsExecutableAsync(config.claudePath))) return;   // 128f-⑬:不钉事件循环
+    if (fs.existsSync(path.join(dir || homes.claude, '.config.json'))) return {};
+    return Object(JSON.parse(await fsp.readFile(dir ? path.join(dir, '.claude.json') : homes.claudeJson, 'utf8')).mcpServers);
+  } catch { return {}; }
+}
+// The program drops the working folder when it stores an entry (seen with 2.1.202), so a missing one says nothing.
+const sameMcpEntry = (have, want) => have?.command === want.command && (!have.cwd || have.cwd === want.cwd)
+  && require('node:util').isDeepStrictEqual([have.args || [], have.env || {}], [want.args, want.env]);
+async function syncMcpServersToClaudeNow(config, over) {
+  try {
+    if (!config.claudePath) return;
     var servers = resolveExternalMcpServers(config);
-    // v2.7.1 (boot fix): claude mcp add-json 每次最多 10s,10 个串行可达 100s,await 会拖死 boot。
-    // 加总预算(15s):超预算的余量丢弃 -- add-json 幂等,下次 boot 自动补齐。boot 调用点已改 fire-and-forget,
-    // API/CLI 路径仍 await 也被预算兜底(最多 15s 而非 100s)。
+    // v2.7.1 (boot fix): claude mcp add-json 每次最多 10s,10 个串行可达 100s。加总预算(15s):超预算的余量丢弃,
+    // 下次启动或保存自动补齐。启动与保存都不等它;只有命令行的 install 等(同样有预算兜底)。
     const SYNC_BUDGET_MS = 15000;
     // 122-§2.6:从 Claude Code 导进来的条目【不再同步回 Claude Code】。判据取自 config.externalMcpServers
     // 上的 origin(resolveExternalMcpServers 的输出不带这个字段,故按 id 回查),缺省视为 'ruyi'。
@@ -2693,8 +2714,7 @@ async function syncMcpServersToClaude(config) {
     // 用户在那边删掉后又会被写回来(与 claude-code 来源同一个闭环)。
     const fromOtherCli = new Set((Array.isArray(config.externalMcpServers) ? config.externalMcpServers : [])
       .filter(item => item && (item.origin === 'codex' || item.origin === 'kimi')).map(item => String(item.id)));
-    const skippedIds = [];
-    const t0 = Date.now();
+    const skippedIds = [], missing = [], known = await claudeUserMcpServers();
     for (var s of servers) {
       if (!s.id || !s.command) continue;
       if (fromClaudeCode.has(String(s.id))) { skippedIds.push(String(s.id)); continue; }
@@ -2703,16 +2723,21 @@ async function syncMcpServersToClaude(config) {
       // 写过去,下次启动就会被下面的自动导入当成「Claude Code 里的连接器」导回来、固化进 externalMcpServers,
       // 于是删掉登记文件／关掉总开关都撤不走它(toolbox-discovery.e2e F3 实测抓到的闭环)。
       if (s._toolbox) continue;
-      const remain = SYNC_BUDGET_MS - (Date.now() - t0);
-      if (remain <= 0) break;
       // 2026-10 能力总闸:如意的 Claude 引擎起 CLI 时不带 --strict-mcp-config,这里写进 ~/.claude.json 的用户级条目在 Claude
       // 线程里同样会被 CLI 加载(adaptive 模式也一样)—— 直挂 ACC 的条目同样带上被关掉的工具名(全局口径,见 desktopMcpPolicyEnv)。
       var sc = { type: 'stdio', command: s.command, args: s.args || [], env: { ...(s.env || {}), ...desktopMcpPolicyEnv(s.id, config) } };
       if (s.cwd) sc.cwd = s.cwd;
-      try { await DesktopShell.runProcess(config.claudePath, ['mcp', 'add-json', s.id, JSON.stringify(sc), '-s', 'user'], { timeoutMs: Math.min(remain, 10000) }); } catch {}
+      if (!Object.hasOwn(known, s.id) || !sameMcpEntry(known[s.id], sc)) missing.push([s.id, JSON.stringify(sc)]);
     }
     // 跳过了谁要能查:否则「为什么这个连接器没同步过去」在真机上无从定位。
     if (skippedIds.length) logEvent({ kind: 'mcp_sync_skip_origin', origin: 'claude-code', ids: skippedIds.filter(id => fromClaudeCode.has(id)), otherCli: skippedIds.filter(id => fromOtherCli.has(id)) });
+    if (!missing.length || !(await existsExecutableAsync(config.claudePath))) return;   // 这一问也要起一次程序,没有要交的就不问
+    const t0 = Date.now();
+    for (const [id, entry] of missing) {
+      const remain = SYNC_BUDGET_MS - (Date.now() - t0);
+      if (remain <= 0 || over()) break;
+      try { await DesktopShell.runProcess(config.claudePath, ['mcp', 'add-json', id, entry, '-s', 'user'], { timeoutMs: Math.min(remain, 10000) }); } catch {}
+    }
   } catch { /* non-fatal */ }
 }
 

@@ -2,6 +2,7 @@
 // "Worth remembering?" while protection is on. The model only sees codes in place of the protected words. The card is for the user
 // and becomes a memory that every thread of the folder reads, so it has to hold the words again: a code belongs to one thread, and
 // any other thread refuses a message with it. And what the check sends must be cut after the words are recognised, not before.
+// The draft of a playbook goes the same way: it is stored for other threads too.
 require('../lib/self-isolate-home');
 // Protection keeps its codes with the key store of the program, and that one is Windows (credential_vault.unsupported elsewhere).
 if (process.platform !== 'win32') { require('node:test').test('needs the key store of Windows', { skip: true }, () => {}); return; }
@@ -14,7 +15,7 @@ const { vault } = require('../lib/privacy-test-fixture').fixture();
 const WORD = '北极星计划', CODE = /\[\[RUYI_PVT:[A-Z]+:[a-f0-9]{32}\]\]/, KEY = 'sk-' + 'Q7wZ3xR9'.repeat(6);
 let engines, app;
 before(async () => {
-  engines = await startEngines(['PrivacyCore', 'replayPendingMemoryProposal', 'memoryProposalInFlight', 'saveConfirmedNewMemory', 'draftMemoryFromSession', 'readMemoryProposalState', 'parseMemoryDraft', 'PrivacyGateway', 'buildMemoryPromptSection']); app = engines.app;
+  engines = await startEngines(['PrivacyCore', 'replayPendingMemoryProposal', 'memoryProposalInFlight', 'saveConfirmedNewMemory', 'draftMemoryFromSession', 'draftPlaybookFromSession', 'playbookReuseSources', 'buildPlaybookIndexSection', 'saveUserPlaybook', 'normalizePlaybook', 'stewardImplPlaybooks', 'INTEGRATION_TOOL_HANDLERS', 'readMemoryProposalState', 'parseMemoryDraft', 'PrivacyGateway', 'buildMemoryPromptSection']); app = engines.app;
   Object.assign(app.PrivacyCore.configHooks, { sealLocal: vault.sealLocal, openLocal: vault.openLocal });
   engines.state.config = { privacyModeV1: 'basic', credentialEncryptionV1: true, privacyRulesV1: [{ id: 'word', kind: 'literal', value: WORD, category: 'INTERNAL' }], providers: engines.config.providers.map(row => ({ ...row, apiKey: '' })) };
 });
@@ -25,6 +26,7 @@ function repeats(req) {
   const code = (JSON.stringify(req.messages.at(-1).content).match(CODE) || ['(none)'])[0];
   if (/严格审稿人/.test(req.raw)) { checks.push(req.raw); return textFrames(JSON.stringify({ decision: 'propose', confidence: 0.95, durability: 'durable', name: code + ' 的文档用两级标题', description: '写 ' + code + ' 的文档时', type: 'convention', scope: 'project', body: code + ' 的文档一律用两级标题,最后附变更记录。', reason: '用户这样要求' })); }
   if (/抽象成一条可复用记忆的助手/.test(req.raw)) { checks.push(req.raw); return textFrames(JSON.stringify({ name: code + ' 的文档用两级标题', description: '写文档时', type: 'convention', body: code + ' 的文档一律用两级标题。' })); }
+  if (/抽象成可复用 playbook 模板的助手/.test(req.raw)) { checks.push(req.raw); return textFrames(JSON.stringify({ id: 'weekly', title: code + ' 的周报', desc: '按部门汇总', inputs: [{ key: 'folder', label: '周报文件夹', type: 'folder' }], promptTemplate: '读 {folder} 里的文件,写 ' + code + ' 的周报。' })); }
   return textFrames('no');
 }
 const answer = '好的,以后的文档一律用两级标题,最后附变更记录。这是一条固定的约定,我每次都会照做,写完再检查一遍格式和编号。'.repeat(2);
@@ -47,6 +49,42 @@ test('the draft of the button "save as memory" has the words as well', async () 
   await card(turn); checks.length = 0;
   const { ok, draft, error } = await app.draftMemoryFromSession(turn.id);
   assert.deepEqual([ok, draft?.name], [true, WORD + ' 的文档用两级标题'], error); assert.equal(checks.at(-1).includes(WORD), false);
+});
+
+test('the draft of a playbook has the words as well, and never a value that another thread would not recognise', async () => {
+  const rules = engines.state.config; engines.state.judge = repeats;
+  const draftOf = async message => {
+    const turn = await engines.run('provider', { message, answer: '好的。', script: { file: false } });
+    await card(turn); checks.length = 0;
+    return app.draftPlaybookFromSession(turn.id);
+  };
+  const { ok, draft, error } = await draftOf(WORD + ' 的周报按部门汇总');
+  assert.deepEqual([ok, draft?.title, draft?.promptTemplate], [true, WORD + ' 的周报', '读 {folder} 里的文件,写 ' + WORD + ' 的周报。'], error);
+  assert.equal(checks.at(-1).includes(WORD), false, 'the word stays here');
+  engines.state.config = { ...rules, privacyModeV1: 'enhanced', privacyRulesV1: [] };
+  try {
+    const refused = await draftOf('数据库密码:Tianhe#2026x\n把周报按部门汇总。');
+    assert.match(checks.at(-1) || '', CODE, 'the thread itself protects it'); assert.equal(checks.at(-1).includes('Tianhe#2026x'), false);
+    assert.deepEqual([refused.ok, refused.draft], [false, undefined], 'without "password:" in front of it nobody protects it'); assert.match(refused.error, /受保护/);
+    // Not only in the texts: whatever the model puts the code into.
+    const good = { id: 'weekly', title: '周报', desc: '按部门汇总', icon: 'W', inputs: [{ key: 'folder', label: '周报文件夹', type: 'folder' }], promptTemplate: '读 {folder} 里的文件,写周报。' };
+    let field = null;
+    engines.state.judge = req => { if (!/抽象成可复用 playbook 模板的助手/.test(req.raw)) return textFrames('no'); checks.push(req.raw); const code = (JSON.stringify(req.messages.at(-1).content).match(CODE) || ['(none)'])[0]; return textFrames(JSON.stringify(field(code))); };
+    for (const [where, make] of [['icon', code => ({ ...good, icon: code })], ['key', code => ({ ...good, inputs: [{ key: code, label: '密钥', type: 'text' }] })], ['label', code => ({ ...good, inputs: [{ key: 'pw', label: '像 ' + code + ' 这样', type: 'text' }] })],
+      ['a title that is cut inside it', code => ({ ...good, title: '周'.repeat(115) + code })]]) {
+      field = make; const answer = await draftOf('数据库密码:Tianhe2026x\n把周报按部门汇总。');
+      assert.match(checks.at(-1) || '', CODE, where + ': the thread itself protects it'); assert.deepEqual([answer.ok, JSON.stringify(answer).includes('Tianhe')], [false, false], where);
+    }
+    assert.match(checks.at(-1), /上一次的输出里还留着受保护内容的代号/, 'the second try is told what was wrong');
+    field = code => ({ ...good, id: 'weekly-' + code, note: code, reuse: { schema: 1, source: { sessionId: 's', resultRef: 'a'.repeat(64), turnSeq: 1 }, corrections: [], checks: ['连接串里的 ' + code + ' 可用'] } });
+    const named = await draftOf('数据库密码:Tianhe2026x\n把周报按部门汇总。'); assert.equal(named.ok, true, named.error); assert.equal(/Tianhe|RUYI/.test(JSON.stringify(named)), false, 'an id is no text: it gets another one, and what is not stored does not count');
+    // With a selection the inputs are given. A model that does as it is told must get a draft.
+    field = () => good;
+    const turn = await engines.run('provider', { message: '数据库密码:Tianhe2026x\n把周报按部门汇总。', answer: '周报写好了,按部门分了三节。', script: { file: false } }); await card(turn); checks.length = 0;
+    const sources = await app.playbookReuseSources(turn.id);
+    const chosen = await app.draftPlaybookFromSession(turn.id, { selection: { resultRef: sources.results.at(-1).ref, correctionRefs: [], inputs: good.inputs, checks: ['分了部门'] } });
+    assert.equal(chosen.ok, true, chosen.error); assert.match(checks[0], /用概括的说法代替/); assert.doesNotMatch(checks[0], /改成一个让用户填写的输入项/);
+  } finally { engines.state.config = rules; }
 });
 
 test('a word that stands twice in a title, or a code that the model made up: the card is whole, or there is none', async () => {
@@ -121,6 +159,19 @@ test('the line of a memory in the list of another thread does not cut a value in
   assert.match(line('写邮件时'.repeat(38) + ' 13800138000 号'), /1380013(?!8000)/, 'without protection the line is as long as before');
 });
 
+test('and neither does a list of playbooks', async () => {
+  const number = '13800138000', playbook = app.normalizePlaybook({ id: 'cut-list', title: '周'.repeat(57) + ' ' + number, desc: '写'.repeat(116) + ' ' + number + ' ' + '写'.repeat(28) + ' ' + number, inputs: [{ key: 'k', label: '周'.repeat(57) + ' ' + number, type: 'text' }], promptTemplate: '写 {k}' });
+  await app.saveUserPlaybook(playbook);
+  app.PrivacyGateway.configure({ privacyModeV1: 'enhanced', credentialEncryptionV1: true, privacyRulesV1: [], providers: [] });
+  try {
+    const config = engines.config, mine = rows => rows.find(row => row.id === 'cut-list');
+    const steward = mine((await app.stewardImplPlaybooks({ q: 'cut-list' }, {}, config)).playbooks), model = mine((await app.INTEGRATION_TOOL_HANDLERS.playbook_list.handler({}, { config, session: { id: 'x', cwd: engines.work } })).playbooks);
+    const index = app.buildPlaybookIndexSection([{ ...playbook, id: 'x' }], config).split('\n').find(line => line.includes('写写'));
+    for (const [where, text] of Object.entries({ 'steward title': steward.title, 'steward text': steward.description, 'steward input': steward.inputs[0].label, 'tool title': model.title, 'tool text': model.description, index }))
+      assert.deepEqual([/[写周]{9}/.test(text), /\d/.test(text.replaceAll(number, ''))], [true, false], where + ': ' + text);
+  } finally { app.PrivacyGateway.configure({ privacyModeV1: 'off', providers: [] }); }
+});
+
 test('a value at the length limit of a field is not cut in two', async () => {
   app.PrivacyGateway.configure({ privacyModeV1: 'enhanced', credentialEncryptionV1: true, privacyRulesV1: [], providers: [] });
   const long = '写邮件一律用正式称呼'.repeat(11) + '号码 ';   // 113 of 120 characters
@@ -140,4 +191,7 @@ test('a private value across the cut leaves as a whole code or not at all', asyn
   const turn = await engines.run('provider', { message: at(800, start), answer: '好的。', script: { file: false } });
   await card(turn); checks.length = 0; await app.draftMemoryFromSession(turn.id);
   assert.ok(checks.length); assert.equal(checks.some(raw => raw.includes(KEY.slice(0, 7))), false, 'the draft');
+  const task = await engines.run('provider', { message: at(4000, start), answer: '好的。', script: { file: false } });
+  await card(task); checks.length = 0; await app.draftPlaybookFromSession(task.id);
+  assert.ok(checks.length); assert.equal(checks.some(raw => raw.includes(KEY.slice(0, 7))), false, 'the draft of a playbook');
 });

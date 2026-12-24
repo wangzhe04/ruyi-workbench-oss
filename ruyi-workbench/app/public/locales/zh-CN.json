@@ -272,6 +272,8 @@
   "chat.agentWake.other": "后台任务已完成（{{n}} 个），工作台已自动唤醒本对话，把结果交给模型继续处理",
   "chat.notSent": "这句话没有发出去。",
   "chat.sentUnknown": "连接断了，不知道这句话有没有发出去。先看看线程里有没有，再决定要不要重发。",
+  "chat.sentChecking": "还不知道这句话有没有发出去，会自己核对：没有发出去的，会放回输入框。",
+  "chat.broughtBack": "有一句话没有发出去，已经放回输入框。",
   "chat.stopTooLate": "停得晚了一点，它已经开始做了。再按一次停止。",
   "chat.buttonNotSentElsewhere": "给「{{title}}」的那句话没有发出去。{{reason}}",
   "chat.notSentElsewhere": "给「{{title}}」的那句话没有发出去，留在它的输入框里。{{reason}}",
@@ -386,6 +388,22 @@
   "error.api.pathNotAbsolute": "文件路径必须是绝对路径",
   "error.api.pathRequired": "请提供文件路径",
   "error.api.questionDeliveryFailed": "选择暂未送达，请重试",
+  "error.api.valueInvalid": "「{{field}}」填得不对：{{need}}。还没有交出去，改好再交。",
+  "error.need.required": "这一项要填",
+  "error.need.choice": "要从给出的选项里选",
+  "error.need.number": "要填一个数字",
+  "error.need.integer": "要填一个整数",
+  "error.need.min": "不能小于 {{limit}}",
+  "error.need.max": "不能大于 {{limit}}",
+  "error.need.minLength": "至少要 {{limit}} 个字",
+  "error.need.maxLength": "最多 {{limit}} 个字",
+  "error.need.pattern": "格式和要求的不一样（要求：{{limit}}）",
+  "error.need.email": "要填一个邮箱地址，例如 name@example.com",
+  "error.need.uri": "要填完整的网址，例如 https://example.com",
+  "error.need.date": "要填一个日期，例如 2026-01-31",
+  "error.need.datetime": "要填日期和时间，例如 2026-01-31T18:00:00",
+  "error.need.minItems": "至少选 {{limit}} 项",
+  "error.need.maxItems": "最多选 {{limit}} 项",
   "error.api.questionNotPending": "这个问题已结束或已被回答",
   "error.api.requestFailed": "请求失败。",
   "error.api.routeNotFound": "请求的接口不存在",
@@ -5282,6 +5300,7 @@
   ,"stewardShell.drawer.reply.continue": "继续"
   ,"stewardShell.drawer.reply.otherWay": "换个法子"
   ,"stewardShell.drawer.reply.holdOn": "先停一下"
+  ,"stewardShell.drawer.reply.inWindow": "在窗口里回答"
   ,"stewardShell.chips.permission": "权限"
   ,"stewardShell.chips.model": "模型"
   ,"stewardShell.chips.engine": "引擎"
@@ -5795,6 +5814,7 @@
   ,"stewardShell.chat.errFolder": "这个文件夹不在你的工作区里，没有改动。"
   ,"stewardShell.chat.errAlreadySent": "这句话已经送到了，没有再发一遍。"
   ,"stewardShell.chat.errUnsureSent": "不确定这句话有没有送到，请先到线程里看看。"
+  ,"stewardShell.chat.errChooseOnCard": "它在等一个选择，要在它的卡片上选。这句话没有发出去。"
   ,"stewardShell.chat.errNotRunning": "它现在没有在运行，这一步用不上。"
   ,"stewardShell.chat.errNoChange": "现在就是这样，没有改动。"
   ,"stewardShell.chat.errVetoed": "这条你否决过，没有再记下来。"

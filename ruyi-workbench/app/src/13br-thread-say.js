@@ -69,6 +69,35 @@ ThreadHooks.say = async function sayToThread(req, res, preset) {
     }
   }
 };
+
+// Accepted words end up in the thread, whatever becomes of their turn. Until an engine takes them they are only in the memory of
+// this process (10, `userWords` of the turn that is registered). If the turn ends before that, stopped while it waited for a
+// place or failed because its address cannot be used, they are stored here, with "stopped" or with the reason, as if it had
+// been stopped a moment later: the person can read them, take them back or send them again. The model reads them with the next
+// turn. Whoever still holds the words and is told at once that nothing began keeps them (`callerHolds`, 13k).
+// Whether they are there already is asked of the disk: an engine counts the turn and adds the sentence in memory some steps
+// before it saves them (09, 05), and a stop in between leaves nothing behind. For the same reason the copy in the hands of the
+// turn is not saved. While it waited the thread went on, too, and under protection that copy holds clear text.
+ThreadHooks.keepWords = async function keepWords(session, owner, { body, error }) {
+  if (!owner.userWords.length || !SessionExecutionHooks.owns(session.id, owner) || body.callerHolds?.()) return;
+  const head = await readSessionHeadResilient(session.id);
+  if (head && Number(head.turnSeq || 0) !== owner.turnSeqAtStart) return;
+  const thread = await loadSession(session.id);
+  if (!thread) throw Object.assign(new Error('the thread cannot be read'), { code: 'session.unreadable' });
+  const messages = thread.messages;
+  const words = owner.userWords.filter(said => !messages.some(m => m.role === 'user' && m.content === said.content && String(m.createdAt || '') >= said.createdAt));
+  if (!words.length) return;
+  // The reason in words, if there is one in words: a bare code says nothing to a person (the page has its own sentence for it).
+  const english = stewardSpeaksEnglish(await readConfig()), why = /^[a-z][\w.:-]*$/i.test(String(error)) ? '' : redact(String(error || '')).slice(0, 500);
+  const turnSeq = owner.turnSeqAtStart + 1, last = words.length - 1, text = !error ? '' : (english ? 'This turn did not begin. ' : '这一回合没有开始。') + why;
+  // Several sentences in a row are one turn, also when it is taken back (02, `overtaken`).
+  messages.push(...words.map((said, i) => ({ role: 'user', content: said.content, attachments: said.attachments || [], turnSeq, createdAt: said.createdAt, ...(i < last ? { overtaken: true } : {}) })),
+    { role: 'assistant', content: text, ...(text ? { segments: [{ id: 'segment-1', type: 'text', text }] } : {}), turnSeq, createdAt: nowIso(), source: text ? 'fallback' : 'aborted' });
+  thread.turnSeq = turnSeq;
+  if (isUntitledSessionTitle(thread.title)) thread.title = sessionAutoTitle(words[0].content) || thread.title;
+  if (await saveTurnFinalSession(thread, 'accepted_words', { executionOwner: owner })) Object.assign(session, { messages, turnSeq, title: thread.title });
+};
+
 const DECIDE_AGAIN = new Set(['steer.no_live_turn', 'steer.answer_pending', 'steer.kimi_settling']);
 // The refusals of the steward's tool speak to a model. A person gets the same facts under codes that have a sentence each
 // (public/js/api-error-i18n.js), and every sentence says that the words were not sent and what to do.

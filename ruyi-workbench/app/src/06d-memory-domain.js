@@ -1826,7 +1826,7 @@ async function draftMemoryFromSessionBound(sessionId) {
   const recent = (await Promise.all(msgs.filter(m => !(m && m.meta && m.meta.origin === 'agent_wake')).slice(-8).map(async m => {   // 后台代理唤醒通知不是用户的话
     const role = m && m.role === 'assistant' ? 'AI' : (m && m.role === 'user' ? (m.steered || memoryUsersWords(m) ? '用户' : '管家') : '');
     if (!role) return '';
-    return role + ': ' + await memoryExcerpt(String((m && m.content) || '').replace(/\s+/g, ' ').trim(), 800);
+    return role + ': ' + await PrivacyGateway.excerpt(String((m && m.content) || '').replace(/\s+/g, ' ').trim(), 800);
   }))).filter(Boolean).join('\n');
   if (!recent.trim()) return { ok: false, error: '本会话没有可参考的对话内容' };
   const instruction = [
@@ -1877,24 +1877,11 @@ function memoryAnswerJson(text) {
   if (first >= 0 && last > first) s = s.slice(first, last + 1);
   return safeJsonParse(s, null);
 }
-// 模型写回来的 JSON,代号换回用户的原话。隐私保护开着时模型看到的、写回来的都是代号,代号只在这条线程里认得:原样存成记忆,同一个
-// 文件夹的其它线程就每一句话都发不出去。先换再按字段裁长度(一个代号 54 个字,裁掉半截就谁也认不出来);模型自己编的代号换不回来,
-// 当作没写出合法的 JSON。
-// 有的值只因为旁边写着「密码:」「客户姓名:」才受保护。记忆里没有那句上下文,别的线程就会把它原样发出去。所以每个换回来的值在每一栏
-// (按存下来的样子;没写说明时清单拿正文第一段顶上,也算一栏)都要单独认得出来,这条线程学到的东西不算;有一处认不出来就不出卡、不起草。
+// 模型写回来的 JSON,代号换回用户的原话(03a answerForAll);没写说明时清单拿正文第一段顶上,也算一栏。换不回来,或有一处离了这条线程
+// 就认不出来:不出卡、不起草。先换再按字段裁长度(一个代号 54 个字,裁掉半截就谁也认不出来)。
 async function memoryAnswerInWords(sessionId, text) {
-  const raw = memoryAnswerJson(text), code = /\[\[RUYI_PVT:[A-Z]+:[a-f0-9]{32}\]\]/g;
-  if (!raw || typeof raw !== 'object') return null;
-  try {
-    const values = new Map(), words = { ...raw };
-    for (const one of new Set(JSON.stringify(raw).match(code) || [])) values.set(one, String(await PrivacyGateway.restoreHistory(sessionId, one, false)));
-    // 逐个原样换:整份交给网关换的话,一栏本身是 JSON 时换回来的值会带上转义,下面就对不上了。
-    for (const key of ['name', 'description', 'body', 'reason']) if (raw[key] != null) words[key] = String(raw[key]).replace(code, one => values.get(one));
-    const fields = [fmVal(words.name), fmVal(words.description), String(words.body ?? '').trim(), firstParaDesc(String(words.body ?? ''))];
-    if (fields.some(field => field.includes('[[RUYI_PVT:'))) return null;   // 残缺的代号换不回来
-    const hidden = [...values.values()].flatMap(value => [value, value.trim(), fmVal(value)]);
-    return fields.every(field => PrivacyGateway.protectedAlone(field, hidden)) ? words : null;
-  } catch { return null; }
+  const raw = memoryAnswerJson(text), body = words => String(words.body ?? '');
+  return raw && typeof raw === 'object' ? PrivacyGateway.answerForAll(sessionId, raw, words => [fmVal(words.name), fmVal(words.description), body(words).trim(), firstParaDesc(body(words))]) : null;
 }
 // 一栏的长度限制落在受保护的值中间时退到它前面:半个号码谁也认不出来。
 const memoryField = (value, limit) => sessionTextPrefix(value, limit);
@@ -2099,12 +2086,6 @@ async function readMemoryReviewSession(sid) {
   return loadSession(sid, 0, 0, SESSION_LOAD_OMIT_PROVIDER);
 }
 
-// 给审稿 / 起草看的一段原文。隐私保护开着时先认出要保护的内容再裁(与起名 threadBriefOnce 同一做法):先裁的话,切口上的半个密钥、
-// 半个号码谁也认不出来,就原样发出去了。
-async function memoryExcerpt(text, limit) {
-  if (!text || !PrivacyGateway.active()) return text.slice(0, limit);
-  return PrivacyGateway.sliceSource(await PrivacyGateway.projectSource(text, true), 0, Math.min(text.length, limit)).text;
-}
 async function proposeMemoryFromSessionUnlocked(sessionId, judge) {
   if (activeChildren.has(String(sessionId || ''))) return { ok: true, proposal: null, reason: 'turn_active' };
   let session;
@@ -2163,7 +2144,7 @@ async function proposeMemoryFromSessionUnlocked(sessionId, judge) {
     'scope 默认 project；只有明确跨项目都成立的个人长期偏好才用 global。禁止输出 Markdown 围栏或其它文字。',
   ].join('\n');
   // 不把无关记忆索引发给模型：重复检查在本地完成。JSON 封装避免候选文本伪造围栏/角色边界。
-  const judgeInput = JSON.stringify({ user: await memoryExcerpt(gate.userText, 2200), assistant: await memoryExcerpt(gate.assistantText, 2600) });
+  const judgeInput = JSON.stringify({ user: await PrivacyGateway.excerpt(gate.userText, 2200), assistant: await PrivacyGateway.excerpt(gate.assistantText, 2600) });
   // A new user turn can start while the auxiliary check is being prepared. Never
   // surface a proposal against a conversation that has already moved on.
   if (activeChildren.has(session.id)) return { ok: true, proposal: null, reason: 'turn_active' };

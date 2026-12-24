@@ -272,6 +272,8 @@
   "chat.agentWake.other": "{{n}} background tasks finished — the Workbench woke this conversation so the model can pick up the results",
   "chat.notSent": "This message was not sent.",
   "chat.sentUnknown": "The connection was lost, and it is unknown whether this message was sent. Look in the thread before you send it again.",
+  "chat.sentChecking": "It is not known yet whether this message was sent. This is checked on its own: if it was not sent, it returns to the message box.",
+  "chat.broughtBack": "A message was not sent. It is back in the message box.",
   "chat.stopTooLate": "That was a moment too late, it has already started. Press Stop again.",
   "chat.buttonNotSentElsewhere": "The message to “{{title}}” was not sent. {{reason}}",
   "chat.notSentElsewhere": "Your message to “{{title}}” was not sent and is kept in its message box. {{reason}}",
@@ -386,6 +388,22 @@
   "error.api.pathNotAbsolute": "The file path must be absolute",
   "error.api.pathRequired": "Provide a file path",
   "error.api.questionDeliveryFailed": "The selection was not delivered; try again",
+  "error.api.valueInvalid": "\"{{field}}\" is not right: {{need}}. Nothing was sent yet. Correct it and send it again.",
+  "error.need.required": "this field must be filled in",
+  "error.need.choice": "choose one of the options offered",
+  "error.need.number": "enter a number",
+  "error.need.integer": "enter a whole number",
+  "error.need.min": "it must be at least {{limit}}",
+  "error.need.max": "it must be at most {{limit}}",
+  "error.need.minLength": "it needs at least {{limit}} characters",
+  "error.need.maxLength": "it can have at most {{limit}} characters",
+  "error.need.pattern": "it does not have the format that was asked for ({{limit}})",
+  "error.need.email": "enter an email address, for example name@example.com",
+  "error.need.uri": "enter a full web address, for example https://example.com",
+  "error.need.date": "enter a date, for example 2026-01-31",
+  "error.need.datetime": "enter a date and time, for example 2026-01-31T18:00:00",
+  "error.need.minItems": "choose at least {{limit}}",
+  "error.need.maxItems": "choose at most {{limit}}",
   "error.api.questionNotPending": "This question has ended or was already answered",
   "error.api.requestFailed": "The request failed.",
   "error.api.routeNotFound": "The requested API route was not found",
@@ -5282,6 +5300,7 @@
   ,"stewardShell.drawer.reply.continue": "Carry on"
   ,"stewardShell.drawer.reply.otherWay": "Try another way"
   ,"stewardShell.drawer.reply.holdOn": "Hold on a second"
+  ,"stewardShell.drawer.reply.inWindow": "Answer in the window"
   ,"stewardShell.chips.permission": "Permission"
   ,"stewardShell.chips.model": "Model"
   ,"stewardShell.chips.engine": "Engine"
@@ -5795,6 +5814,7 @@
   ,"stewardShell.chat.errFolder": "That folder is not one of your workspaces. Nothing was changed."
   ,"stewardShell.chat.errAlreadySent": "This message has already arrived and was not sent again."
   ,"stewardShell.chat.errUnsureSent": "It is not clear whether this message arrived. Please check the thread first."
+  ,"stewardShell.chat.errChooseOnCard": "It is waiting for a choice on its card. These words were not sent."
   ,"stewardShell.chat.errNotRunning": "It is not running now, so this step does not apply."
   ,"stewardShell.chat.errNoChange": "It is already like this. Nothing was changed."
   ,"stewardShell.chat.errVetoed": "You rejected this one before, so it was not saved again."

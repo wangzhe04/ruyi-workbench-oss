@@ -172,7 +172,7 @@ const ExternalBotRemoteViews = (() => {
         return { questionId: question.id, selectedOptionIds, ...(row.text ? { otherText: row.text } : {}) };
       });
       const payload = { action: 'answer', answer: { answers } }, normalized = normalizeContractQuestionDecision(payload, questions);
-      if (!normalized.ok) fail();
+      if (!normalized.ok || pendingQuestions.get(source.interventionId)?.check?.(normalized.answer)) fail();   // 值不合那一格的规矩:口令还没有用掉,可以改了再答
       return { payload, decisionPayload: { action: 'answer', answer: normalized.answer } };
     }
     if (parsed.kind !== 'decide' || !EXTERNAL_BOT_REMOTE.actions[type].includes(parsed.action) || parsed.feedback !== undefined && type !== 'plan') fail();

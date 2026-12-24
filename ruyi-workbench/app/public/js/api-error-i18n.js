@@ -21,6 +21,7 @@ const API_ERROR_I18N = {
   'agent_run.id_required': 'error.api.agentRunRequired',
   'question.not_pending': 'error.api.questionNotPending',
   'question.delivery_failed': 'error.api.questionDeliveryFailed',
+  'question.value_invalid': 'error.api.valueInvalid', 'intervention.value_invalid': 'error.api.valueInvalid',
   'steer.claude_requires_interactive': 'error.api.steerClaudeRequiresInteractive',
   // 128b:撤回与读改写冲突的三个稳定码(Brief §4.2 第 18 条:修前以原串 'rewind_superseded' 显示)。
   'session.rewind_superseded': 'error.api.rewindSuperseded',
@@ -124,6 +125,15 @@ export function apiErrorCopyKey(code) {
   if (Object.hasOwn(API_ERROR_I18N, value)) return API_ERROR_I18N[value];
   return CODE_COPY.has(value) ? 'error.code.' + value.replace(/[._]([a-z0-9])/g, (_, c) => c.toUpperCase()) : '';
 }
+// 填的值不合那一格的规矩（05b kimiAcpFormRefusal）：params.need 是哪一条，人话在这里。
+const VALUE_NEEDS = Object.freeze({ required: 'error.need.required', choice: 'error.need.choice', number: 'error.need.number', integer: 'error.need.integer', min: 'error.need.min', max: 'error.need.max',
+  minLength: 'error.need.minLength', maxLength: 'error.need.maxLength', pattern: 'error.need.pattern', email: 'error.need.email', uri: 'error.need.uri', date: 'error.need.date', datetime: 'error.need.datetime',
+  minItems: 'error.need.minItems', maxItems: 'error.need.maxItems' });
+// 一个码的那句人话；没有专属文案的回空串。
+export function apiErrorSentence({ code, params } = {}, t) {
+  const key = apiErrorCopyKey(code), need = params && VALUE_NEEDS[params.need];
+  return key ? t(key, need ? { ...params, need: t(need, params) } : params) : '';
+}
 // 响应体原文（JSON / HTML）不是给人看的：U3 走查里维护期发消息，气泡与 toast 直出了整段 JSON。
 export function looksLikeRawPayload(text) {
   const value = String(text == null ? '' : text).trim();
@@ -178,9 +188,8 @@ export function createApiErrorPresenter({ t, apiErrorInfo, rawApiErrText, privac
       const detail = humanizeEmbeddedPayload(info.message);
       return t('error.api.internalErrorDetail', { detail });
     }
-    const key = apiErrorCopyKey(info.code);
-    if (key) {
-      const text = t(key, info.params);
+    const text = apiErrorSentence(info, t);
+    if (text) {
       const message = String(info.message || '');
       const detail = WITH_DETAIL.has(info.code) && message && message !== info.code && !looksLikeRawPayload(message) ? humanizeEmbeddedPayload(message) : '';
       return detail ? t('error.code.withDetail', { text, detail }) : text;

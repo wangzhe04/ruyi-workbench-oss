@@ -44,25 +44,52 @@ export function isThinkingNarrativeBoundary(evt) { // 批 3·D:导出只为 thin
   return THINKING_NARRATIVE_BOUNDARY_TYPES.has(type);
 }
 
+// 引擎开口说话、动手做事，都在用户那句写进线程之后：见到其中一样，这句就算到了（words-in-flight.js）。
+const AFTER_STORED_RE = /"type":"(?:assistant_delta|thinking_delta|tool_use)"/;
 // 一句话没有变成回合（155 §3.2 第 4 条）：没被收下、人撤回了、或者没等到回话。为它先画的那一行与那只壳撤掉（undo），话与附件还给【那条线程】的草稿，
 // 不看屏幕上此刻是谁。typed = 他打的字，一定还；按钮替他说的话（重试、模板）只还进空着的框，不混进他正写的那份。
-function unsentWords({ t, toast, words, threadId, title, message, files, typed, here, undo, turnSeq, read }) {
+function unsentWords({ t, toast, words, threadId, title, message, files, key, here, undo, turnSeq, api, halted, renew, unknown, replaced }) {
+  const read = () => api('/api/sessions/' + threadId);
+  const end = async execution => {
+    const receipt = await api('/api/stop', { method: 'POST', body: JSON.stringify({ sessionId: threadId, expectedExecution: execution }) });
+    const ended = receipt?.ok === true && (receipt.stopped === true || receipt.queuedStopped === true);
+    if (ended) { halted(); toast(t('toast.turnStopped')); }
+    return ended;
+  };
   const back = (reason, err) => {
     undo(err);
-    const kept = typed ? (words.back(threadId, message, files), true) : words.offer(threadId, message, files);
+    const kept = key ? (words.back(threadId, message, files, key), true) : words.offer(threadId, message, files);
     toast(here() ? reason || t('chat.notSent') : t(kept ? 'chat.notSentElsewhere' : 'chat.buttonNotSentElsewhere', { title, reason }), 'err');
   };
   return {
-    drop: () => { words.landed(threadId, message); undo(); },   // 它在跑或在等回答，话已经递进去了：只有先画的那个回合不作数
+    drop: () => { words.landed(threadId, key); undo(); },   // 它在跑或在等回答，话已经递进去了：只有先画的那个回合不作数
     refused: (reason, err) => back(reason, err),
-    // 没等到回话。以线程里有没有这句为准；它还在忙就再等一等 —— 这句可能正在落进去。读不到、一直在忙，就如实说不知道。
-    async unanswered(stopped) {
+    // 这一页的流完了，却没有见到它落进线程：读回来的那份说了算（没有它就放回框里，见 words-in-flight.js）。
+    over(got) { words.loose(threadId, key); if (got && words.seen(threadId, got).includes(message)) undo(); },
+    // 没等到回话，或者流断在它落进线程之前。以线程为准：正文里有它，就是到了；服务端收下了、回合还在等位（accepted，13d），就是在等，
+    // 停下之后它带着「已停止」落进线程（13br keepWords）。stop：'' = 没按停止；'now' = 按了，这时才停得到它；'told' = 停止已经发出去了。
+    // 线程一直读不到，就如实说不知道，话留在本机，下次读到线程时核对；它不能既在线程里又在框里。
+    async unanswered(stop) {
+      let halt = stop === 'now', arrived = false;
       for (const until = Date.now() + 8000; ; await new Promise(go => setTimeout(go, 300))) {
-        const got = await read().catch(() => null);
-        if ((got?.session?.messages || []).some(m => m.role === 'user' && Number(m.turnSeq) > turnSeq && String(m.content).includes(message))) { words.landed(threadId, message); if (stopped) toast(t('chat.stopTooLate'), 'err'); return; }
-        const busy = got && !got.relay?.wait && (got.resumable?.live === true || Boolean(got.relay));   // wait：还排着队，没有哪一回合在收它
-        if (busy && Date.now() < until) continue;
-        return back(got && !busy ? '' : t('chat.sentUnknown'));
+        const got = await read().catch(() => null), late = Date.now() >= until, live = got?.resumable?.live === true;
+        const said = (got?.session?.messages || []).find(m => m.role === 'user' && Number(m.turnSeq) > turnSeq && String(m.content).includes(message));
+        const waits = !said && (got?.accepted || []).some(row => String(row.text).trim() === message);
+        // 只停带着这句话的那一回合：插进别的回合里的、它自己那一回合已经完了的，都不归这一下停。
+        const its = waits || live && said && !said.steered && Number(said.turnSeq) === Number(got.session.turnSeq);
+        if (halt && (waits || said)) { halt = false; if (its ? !await end(got.execution).catch(() => false) : live) toast(t('chat.stopTooLate'), 'err'); }
+        if (said && !arrived) { arrived = true; words.landed(threadId, key); }
+        if (said && !(stop && live && !late)) { renew(got); return; }   // 停下的那一行还没存进去，就等它一起画
+        if (arrived && !said) return;   // 刚刚还在：人按了撤回，那句话已经由撤回放回框里
+        if (said) continue;
+        if (waits && (!stop || late) || replaced()) { if (!words.loose(threadId, key) && !waits) back(t('chat.sentUnknown')); return; }
+        if (waits) continue;
+        const busy = got && !got.relay?.wait && (live || Boolean(got.relay));   // wait：还排着队，没有哪一回合在收它
+        if (!late && (!got || busy)) continue;
+        if (got && !busy) back('');
+        else if (words.loose(threadId, key)) { unknown(t('chat.sentChecking')); toast(t('chat.sentChecking'), 'err'); }   // 自己打的字记在本机，下次读到线程时核对
+        else back(t('chat.sentUnknown'));
+        return;
       }
     },
   };
@@ -143,7 +170,7 @@ export function createChatStreamRuntime(deps = {}) {
     renderStaticMessage,
     renderStepBar, paintSessionMeta = () => {},   // 走查 #12:线程头下那一行(util.js 注入)
     safeStringify,
-    sayToThread, words,   // 对线程说话的唯一入口（js/thread-say.js）；words.sending / fly / landed / gone / back：话在路上、到了、没递给任何人时，按线程动它的草稿与附件
+    sayToThread, words,   // 对线程说话的唯一入口（js/thread-say.js）；words.sending / fly / landed / loose / seen / gone / back：话在路上、到了、没递给任何人时，按线程动它的草稿与附件
     scrollMessagesToBottom,
     settleLiveThinking,
     showAskUserModal,
@@ -804,14 +831,15 @@ export function createChatStreamRuntime(deps = {}) {
     // Slash-command/override turns (for example /compact) must neither consume nor inherit the visible toggle.
     const agentTeam = composerDraft != null && agentTeamTurnEnabled && agentTeamAvailable();
     if (agentTeam) { agentTeamTurnEnabled = false; updateAgentTeamButton(); }
-    if (composerDraft != null) { clearSentComposerDraft(composerDraft, message); words.fly(turnSessionId, message); }   // 接着写的字留在框里，在飞的这句先记在本机，服务端收下才算完
+    if (composerDraft != null) clearSentComposerDraft(composerDraft, message);   // 接着写的字留在框里
 
     const box = $('messages');
     box.querySelector('.empty-state')?.remove();
     // Capture & clear attachments now so a failed/aborted turn doesn't silently re-send them.
     // 第96波(P4):交办台(Pretender)经 options.attachments 显式注入附件 —— 不经经典托盘,
     // 也不清空/重绘经典托盘(预览壳下它根本未挂载)。
-    const sentAttachments = Array.isArray(options.attachments) ? options.attachments.slice() : state.attachments;
+    const sentAttachments = Array.isArray(options.attachments) ? options.attachments.slice() : state.attachments, ownFiles = options.composerAttachments || (composerDraft == null || !Array.isArray(options.attachments) ? sentAttachments : []);
+    const flightKey = composerDraft != null ? words.fly(turnSessionId, message, state.currentSession.turnSeq, ownFiles) : '';   // 在路上的这句记在本机，线程里有了它才算完
     if (!Array.isArray(options.attachments)) { for (const a of sentAttachments) revokeAttachmentPreview(a); state.attachments = []; renderAttachments(); }
     else if (Array.isArray(options.composerAttachments)) {
       for (const a of options.composerAttachments) revokeAttachmentPreview(a);
@@ -843,8 +871,7 @@ export function createChatStreamRuntime(deps = {}) {
     const shell = createLiveAssistantShell();
     let live = shell.live, main = shell.main;
 
-    const turnAbort = new AbortController();
-    const turnEngine = isProviderMode() ? 'openai' : 'claude';
+    const turnAbort = new AbortController(), turnEngine = isProviderMode() ? 'openai' : 'claude';
     const turnMeta = currentEngineMeta();
     const turnState = { abort: turnAbort, waiting: true, startedAt: Date.now(), initialTurnSeq: Number(state.currentSession?.turnSeq) || 0, message, optimisticUserRow, eventLines: [], eventHead: 0, eventChars: 0, answeredQuestions: new Set(), live, main,
       engine: turnEngine, agentCliType: agentCliMeta(turnMeta.agentCliType).id,
@@ -862,8 +889,8 @@ export function createChatStreamRuntime(deps = {}) {
     notifySessionStream({ type: 'start', sessionId: turnSessionId, message, createdAt: new Date().toISOString() });
     syncStreamingUi();
     renderSessions();
-    const unsent = unsentWords({ t, toast, words, threadId: turnSessionId, title: turnTitle, message, here: () => state.currentSession?.id === turnSessionId, turnSeq: turnState.initialTurnSeq, read: () => api('/api/sessions/' + turnSessionId),
-      typed: composerDraft != null, files: options.composerAttachments || (composerDraft == null || !Array.isArray(options.attachments) ? sentAttachments : []),
+    const unsent = unsentWords({ t, toast, words, threadId: turnSessionId, title: turnTitle, message, here: () => state.currentSession?.id === turnSessionId, turnSeq: turnState.initialTurnSeq, api, halted: () => appendStoppedNote(turnState.main, turnState.live), unknown: text => appendMsgError(turnState.main, turnState.live, text),
+      renew: got => { if (state.currentSession?.id === turnSessionId && !activeTurns.has(turnSessionId)) { state.currentSession = got.session; state.resumable = got.resumable || null; renderCurrentSession(); } }, key: flightKey, files: ownFiles, replaced: () => activeTurns.has(turnSessionId) && activeTurns.get(turnSessionId) !== turnState,
       undo: err => {
         optimisticUserRow.remove(); if (err && privacyFailure(err)) turnState.main.appendChild(errorCard('', err, false)); else turnState.main.closest('.message')?.remove();
         if (agentTeam) { agentTeamTurnEnabled = true; updateAgentTeamButton(); }
@@ -875,7 +902,7 @@ export function createChatStreamRuntime(deps = {}) {
         ...(turnState.knownMessages ? { knownMessages: turnState.knownMessages } : {}),
       }, { signal: turnAbort.signal });
       if (!said.stream) throw Object.assign(new Error('said'), { said });   // 手上的快照旧了:它在跑或在等回答,话已经递进去了
-      turnState.waiting = false; words.landed(turnSessionId, message); const reader = said.stream.body.getReader(), decoder = new TextDecoder();
+      turnState.waiting = false; const reader = said.stream.body.getReader(), decoder = new TextDecoder();
       let buf = '';
       while (true) {
         const { done, value } = await reader.read();
@@ -886,7 +913,7 @@ export function createChatStreamRuntime(deps = {}) {
         // Keep a bounded normalized event log for background replay. Returning to this session while
         // it is still running reconstructs all progress instead of showing only the initial user message.
         for (const line of lines) {
-          rememberTurnLine(turnState, line);
+          rememberTurnLine(turnState, line); if (!turnState.landed && AFTER_STORED_RE.test(line)) { turnState.landed = true; words.landed(turnSessionId, flightKey); }
           notifySessionStream({ type: 'event', sessionId: turnSessionId, line });
           if (state.currentSession?.id === turnSessionId) {
             live = turnState.live; main = turnState.main;
@@ -900,14 +927,14 @@ export function createChatStreamRuntime(deps = {}) {
         if (state.currentSession?.id === turnSessionId) handleStreamLine(buf, turnState.live, turnState.main, turnSessionId);
         else surfaceBackgroundQuestion(buf, turnSessionId);
       }
-      finalizeLive(turnState.live);
+      finalizeLive(turnState.live); unsent.over();
       await refreshSessions();
       if (state.currentSession?.id === turnSessionId) {
         // perf:手上那份若是回合起点带戳下发的,只取 messages[N..] 拼回去(见文件末 fetchSessionAfterTurn);否则整份取,与修前一致。
         const r = await fetchSessionAfterTurn(api, turnSessionId, state.currentSession);
         // await 期间用户可能已切到别的会话:再判一次,别拿本回合会话覆盖掉刚打开的那条。
         if (state.currentSession?.id === turnSessionId) {
-          state.currentSession = r.session; state.resumable = r.resumable || null;
+          state.currentSession = r.session; state.resumable = r.resumable || null; unsent.over(r);
           noteDisplayTitle(turnSessionId, r.displayTitle);
           rebindOptimisticUserRow(r.session); // 第69波:乐观行的「回溯到此处」重绑到持久化真身
           // The live DOM already contains this complete turn. Rebuilding it here parses/highlights the same long
@@ -941,13 +968,13 @@ export function createChatStreamRuntime(deps = {}) {
       // 只在「还停在这条会话、而且没有新回合接着跑」时装 —— 新回合的状态由它自己的流维护。
       fetchSessionAfterTurn(api, turnSessionId, state.currentSession?.id === turnSessionId ? state.currentSession : null)
         .then(s => {
-          if (s && s.session && state.currentSession?.id === turnSessionId && !activeTurns.has(turnSessionId)) {
+          words.seen(turnSessionId, s); if (s && s.session && state.currentSession?.id === turnSessionId && !activeTurns.has(turnSessionId)) {
             state.currentSession = s.session; state.resumable = s.resumable || null;
             noteDisplayTitle(turnSessionId, s.displayTitle);
           }
           rebindOptimisticUserRow(s && s.session);
         }).catch(() => {});
-      if (unanswered) void unsent.unanswered(stopped);
+      if (!turnState.landed && !err.status && !err.said) void unsent.unanswered(!stopped ? '' : unanswered ? 'now' : 'told');   // 流断在它落进线程之前：也问线程
     } finally {
       // 只收拾【自己这一回合】:回合末 await(重取会话、刷新列表)期间用户可能已经发出下一句 —— 插话被服务端回
       // 「没有进行中的回合」后落回 sendPrompt,新回合已经把 activeTurns 这一格换成了它自己。修前这里无条件 delete,
