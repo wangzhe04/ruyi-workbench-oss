@@ -105,7 +105,7 @@ const mod = await import(pathToFileURL(path.join(PUBLIC, 'js', 'steward-conversa
 // 2026-12-22 重钉：2 → 6（用户「给出的按钮似乎和说的不对，尤其按钮多的时候」）。121-K6b 只收了**渲染层**
 // 那一处 slice，后端照旧给三枚，多的那一枚在 renderActs 里被切掉 —— 正是病根。
 ok(mod.STEWARD_ACTS_MAX === 6, `B1 STEWARD_ACTS_MAX === 6（与后端 13m 同一个数；修前这里 2、后端 3，第三枚被悄悄丢掉；实测 ${mod.STEWARD_ACTS_MAX}）`);
-ok(/const list = \(Array\.isArray\(acts\) \? acts : \[\]\)\.slice\(0, STEWARD_ACTS_MAX\);/.test(conversation),
+ok(/const said = Array\.isArray\(acts\) \? acts : \[\], list = said\.filter\(shown\)\.slice\(0, STEWARD_ACTS_MAX\);/.test(conversation),
   'B2 渲染 acts 时按 STEWARD_ACTS_MAX 截断');
 ok(fs.readFileSync(path.join(ROOT, 'ruyi-workbench', 'app', 'src', '13m-steward-runner-base.js'), 'utf8').includes('const STEWARD_ACTS_MAX = 6;'), 'B2a 前后端是同一个上限');
 const primarySites = (conversation.match(/'is-primary'/g) || []).length;   // 只该出现在常量声明那一行
@@ -944,7 +944,7 @@ ok(mod.STEWARD_UNDO_RING_PROP === '--steward-undo-left'
   && cssCode.includes('var(' + mod.STEWARD_UNDO_RING_PROP),
   `Y3 环由 CSS 画：JS 写的属性名与 CSS 读的是同一个（导出常量 ${mod.STEWARD_UNDO_RING_PROP}），改一边另一边立刻对不上`);
 ok(startUndoBody.length > 0 && !/btn\.textContent/.test(startUndoBody)
-  && /const undoBtn = button\('steward-act', t\('stewardShell\.chat\.undo'\), \(\) => \{/.test(conversationCode),
+  && /const undoBtn = button\('steward-act', t\('stewardShell\.chat\.undo'\), async \(\) => \{/.test(conversationCode),
   'Y4 按钮的文字一辈子只写过一次（建它的时候那句「撤回」）：整个 startUndoCountdown 里零 btn.textContent —— 宽度不跳的根据就是这一条');
 ok(/face\.setAttribute\('aria-hidden', 'true'\);/.test(conversationCode)
   && /btn\.setAttribute\('aria-label', t\('stewardShell\.chat\.undo'\)\);/.test(conversationCode)

@@ -36,6 +36,8 @@ import { stewardPlainReason } from './steward-conversation.js';   // 内部代�
 // 仍然是 steward-chips.js 的 STEWARD_PERMISSION_MODES，本文件一个档位名字面量都没有。
 import { icon, permissionIconName } from './icons.js';
 import { chatProviders } from './util.js';
+import { CONFIG_CHANGED_EVENT } from './util.js';
+import { apiErrorSentence } from './api-error-i18n.js';
 // 121-K7（§7.2 表首行／§13.5 登记③）：「多久之后」那句人话只有 js/rail-pocket.js 那一份
 // （口袋、焦点栏「接下来」与本页这张表说同一句话，不各写一个 Intl.RelativeTimeFormat）。
 // 123-M2：本页改成可建可改之后，列表要的是【全量】任务行（describeKey / state / policy），
@@ -474,7 +476,7 @@ export function createStewardSettingsDomain({
     text.addEventListener('blur', () => {
       const next = text.value.trim();
       if (!next || next === String(entry.text || '')) return;
-      editMemory(entry, next);
+      editMemory(entry, next, text);
     });
     item.appendChild(text);
 
@@ -544,14 +546,24 @@ export function createStewardSettingsDomain({
     return payload;
   }
 
-  async function editMemory(entry, text) {
+  async function editMemory(entry, text, box) {
     const response = await call('/api/steward/memory/edit', {
       method: 'POST',
       body: JSON.stringify({ id: entry.id, text, version: String(entry.updatedAt || '') }),
     });
-    if (!response) { await loadMemory(); return null; }   // 含 version_conflict：提示后重载
+    if (!response) {   // 含 version_conflict：提示后重载；他写的字放回那一条的框里，再存就是按新的版本
+      await loadMemory();
+      const item = [...(byId('cfgStewardMemoryPanel')?.querySelectorAll('.steward-memory-item') || [])].find(node => node.dataset.memoryId === String(entry.id));
+      if (item) item.firstElementChild.value = text;
+      return null;
+    }
     note(t('settings.steward.memory.editDone'));
-    await loadMemory();
+    // 只换这一条：整块重画会把他接着点进去的那一条连光标带刚打的字一起拆掉。
+    Object.assign(entry, response.entry);
+    box.dataset.version = String(entry.updatedAt || '');
+    if (doc().activeElement !== box) box.value = String(entry.text || '');
+    const meta = box.parentNode.lastElementChild;
+    if (!meta.contains(doc().activeElement)) meta.replaceWith(memoryItem(entry).lastElementChild);
     return response;
   }
   async function vetoMemory(entry) {
@@ -662,6 +674,12 @@ export function createStewardSettingsDomain({
     });
   }
 
+  // 流水记的是 UTC；这里看的人、选日子的人用的是这台电脑的时间。
+  function localStamp(at) {
+    const when = new Date(String(at || ''));
+    if (Number.isNaN(when.getTime())) return String(at || '');
+    return new Date(when.getTime() - when.getTimezoneOffset() * 60000).toISOString().replace('T', ' ').slice(0, 19);
+  }
   function visibleDecisions() {
     const threadSelect = byId('cfgStewardDecisionsThread');
     const dateInput = byId('cfgStewardDecisionsDate');
@@ -669,7 +687,7 @@ export function createStewardSettingsDomain({
     const day = String((dateInput && dateInput.value) || '');
     return decisionRows.filter(row => {
       if (thread && String(row.targetSessionId || '') !== thread) return false;
-      if (day && String(row.at || '').slice(0, 10) !== day) return false;
+      if (day && localStamp(row.at).slice(0, 10) !== day) return false;
       return true;
     });
   }
@@ -696,7 +714,7 @@ export function createStewardSettingsDomain({
     clear(host);
     const rows = visibleDecisions();
     if (!rows.length) {
-      host.appendChild(el('p', 'steward-decisions-empty', t('settings.steward.decisions.empty')));
+      host.appendChild(el('p', 'steward-decisions-empty', t(decisionRows.length ? 'palette.empty' : 'settings.steward.decisions.empty')));   // 有流水、只是没有合这个条件的
       return;
     }
     const table = el('table');
@@ -710,7 +728,7 @@ export function createStewardSettingsDomain({
       const tr = el('tr');
       tr.dataset.decisionSeq = String(row.seq || 0);
       tr.dataset.thread = String(row.targetSessionId || '');
-      tr.appendChild(el('td', '', String(row.at || '').replace('T', ' ').slice(0, 19)));
+      tr.appendChild(el('td', '', localStamp(row.at)));
       const what = el('td', '', toolLabel(row.tool));
       if (row.tool === 'steward_config_set' && row.undoRef?.receipt) appendSettingsReceipt(what, { ok: true, receipt: row.undoRef.receipt, undoRef: row.undoRef }, { t, api: call, refresh: loadDecisions });
       tr.appendChild(what);
@@ -806,7 +824,8 @@ export function createStewardSettingsDomain({
   // normalizeScheduleTasks 那一份只留 K7 要的四个字段，够不着徽标与展开。
   const SCHEDULE_TASKS_PATH = '/api/scheduler/tasks';
   const SCHEDULE_RUNS_LIMIT = 5;
-  let scheduleEditingId = '', scheduleTemplates = [], schedulePreviewBody = '', scheduleTemplatesTicket = 0, scheduleEditingEpoch = 0;
+  let scheduleEditingId = '', scheduleTemplates = [], schedulePreviewBody = '', scheduleTemplatesTicket = 0, scheduleEditingEpoch = 0,
+    scheduleFormUsed = false;   // 表单里还是上一条任务的内容（改过它，或刚建成一条）
   // 五档计划各自要显示哪几个字段块（表单里的其余块 hidden）。表在这里只有一份。
   const SCHEDULE_KIND_FIELDS = Object.freeze({
     once: ['at', 'date'], daily: ['at'], weekly: ['at', 'days'], monthly: ['at', 'dom'], cron: ['cron'],
@@ -829,6 +848,8 @@ export function createStewardSettingsDomain({
   let scheduleLoaded = false;
   let settingsEventStream = null;   // 128f-⑫：setEventStream 记下来，清空记忆之后页内广播用
   let scheduleRows = [];        // 最近一次读到的【全量】任务行
+  let scheduleProblem = null;   // 最近一次没读到的原因（功能关着、表读不出来）；读到了就是空
+  let scheduleSwitchedOn = false;   // 读它的那一刻「运行定时任务」开着没有
   let scheduleOpenRuns = '';    // 当前展开的是哪一条（同时只展开一条，省一发请求也省一屏噪音）
   let openThreadHandler = null; // 迟绑定：点 sessionId 在【如意内】打开那条线程（不给路径）
 
@@ -1008,7 +1029,9 @@ export function createStewardSettingsDomain({
     clear(list);
     const rows = scheduleSorted(tasks);
     if (!rows.length) {
-      list.appendChild(el('li', 'steward-schedule-empty', t('settings.steward.schedule.empty')));
+      // 没读到就说为什么没读到：任务都还在，一句「还没有定时任务」会让人再建一遍。
+      const why = scheduleProblem ? apiErrorSentence(apiErrorInfo(scheduleProblem), t) || scheduleErrorReason({ error: scheduleProblem }) : '';
+      list.appendChild(el('li', 'steward-schedule-empty', why || t('settings.steward.schedule.empty')));
       return 0;
     }
     for (const task of rows) list.appendChild(scheduleTaskRow(task));
@@ -1032,7 +1055,8 @@ export function createStewardSettingsDomain({
   // 做完一个动作三条路从此同一个口径（原来推送一条路自己判一遍，正是两处判据分家的那个缝）。
   async function loadSchedule() {
     let payload = null;
-    try { payload = await api(SCHEDULE_TASKS_PATH); } catch { payload = null; }
+    scheduleSwitchedOn = config().schedulerEnabledV1 === true;
+    try { payload = await api(SCHEDULE_TASKS_PATH); scheduleProblem = null; } catch (error) { payload = null; scheduleProblem = error; }
     scheduleRows = (payload && Array.isArray(payload.tasks)) ? payload.tasks : [];
     scheduleLoaded = true;
     const openId = scheduleOpenRuns;    // 读在重画这一刻：这一发在飞期间展开的那一条也算
@@ -1075,7 +1099,8 @@ export function createStewardSettingsDomain({
     return kind;
   }
   // 「哪一条线程」的候选来自左栏已经取回来的那一份（GET /api/missions），不裸发第二份请求。
-  async function fillScheduleSessions(epoch = scheduleEditingEpoch) {
+  // keep：这条任务本来就在哪条线程里跑。它不在最近的名单里也要在，否则一存就把线程弄丢了。
+  async function fillScheduleSessions(epoch = scheduleEditingEpoch, keep = '') {
     const select = byId('cfgStewardScheduleSessionId');
     if (!select) return 0;
     let rows = [];
@@ -1083,6 +1108,10 @@ export function createStewardSettingsDomain({
       const payload = await api('/api/missions?limit=50');
       rows = (payload && Array.isArray(payload.missions)) ? payload.missions : [];
     } catch { rows = []; }
+    if (keep && !rows.some(row => row && row.sessionId === keep)) {
+      const own = await api('/api/missions?sessionIds=' + encodeURIComponent(keep)).catch(() => null);
+      rows = [...rows, ((own && Array.isArray(own.missions)) ? own.missions : []).find(row => row && row.sessionId === keep) || { sessionId: keep }];
+    }
     if (epoch !== scheduleEditingEpoch || byId('cfgStewardScheduleForm')?.hidden) return 0;
     clear(select);
     for (const row of rows) {
@@ -1157,7 +1186,7 @@ export function createStewardSettingsDomain({
     put('OnMissed', task.policy.onMissed); put('Grace', task.policy.graceMinutes);
     const days = byId('cfgStewardScheduleDaysBlock');
     if (days) for (const node of days.querySelectorAll('input[data-dow]')) node.checked = (task.schedule.days || []).includes(Number(node.dataset.dow));
-    await fillScheduleSessions(epoch);
+    await fillScheduleSessions(epoch, String(task.target.sessionId || ''));
     if (epoch !== scheduleEditingEpoch) return;
     put('SessionId', task.target.sessionId);
     await fillSchedulePlaybooks(task, epoch);
@@ -1203,6 +1232,7 @@ export function createStewardSettingsDomain({
       return false;
     }
     toggleScheduleForm(false);
+    scheduleFormUsed = true;
     await loadSchedule();
     return true;
   }
@@ -1277,6 +1307,9 @@ export function createStewardSettingsDomain({
     if (submit) { const key = scheduleEditingId ? 'common.save' : 'settings.steward.schedule.form.submit'; submit.dataset.i18n = key; submit.textContent = t(key); }
     if (open) {
       scheduleFormError('');
+      // 新建从空白开始：上一条的线程和权限不能跟过来。写了一半、先收起来的那份不算，还在。
+      if (scheduleEditingId) scheduleFormUsed = true;
+      else if (scheduleFormUsed) { form.reset(); scheduleFormUsed = false; }
       const date = byId('cfgStewardScheduleDate');
       if (date && !date.value) date.value = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
       syncScheduleForm();
@@ -1381,6 +1414,8 @@ export function createStewardSettingsDomain({
     if (bound || !doc()) return false;
     bound = true;
     try { doc().addEventListener('steward:unavailable', showStewardOffNotice); } catch { /* 无 document 时没有视角钮 */ }
+    // 「运行定时任务」刚被打开或关掉：下面那张表说的还是之前的事，跟着换。
+    try { doc().addEventListener(CONFIG_CHANGED_EVENT, () => { if (scheduleLoaded && scheduleSwitchedOn !== (config().schedulerEnabledV1 === true)) void loadSchedule(); }); } catch { /* 同上 */ }
     externalBots.bind();
 
     onChange('cfgStewardEnabled', event => toggleEnabled(event.target.checked === true));

@@ -269,6 +269,8 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
     // 133e:随这句话来的附件(/api/upload 的记录)。只收记录形状里那几个字段、≤12 条;交给回合的方式与 /api/chat/stream 同一条
     // (runSessionTurn 的 attachments —— 上传目录内的文件由那边按 id 核对,这里不信 path 字段能指到哪里)。
     const attachments = stewardSanitizeAttachments(body && body.attachments);
+    // 用户先按了「＋ 线程」(missionId = 按在哪个任务上)或「另起一件」(空)才说的这句。
+    const startNew = body && body.startNew && typeof body.startNew === 'object' ? { missionId: safeSessionId(body.startNew.missionId) || '' } : null;
     // SSE 壳:与 /api/chat/stream 同款 NDJSON + 50ms delta 合批(那边的壳是 streamChat,这里是它的
     // 同形副本 —— 管家回合不经 /api/chat/stream,但前端拿到的事件流形状必须一样)。
     let deltaBuffer = []; let flushTimer = null;
@@ -316,7 +318,7 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
     try { res.flushHeaders(); } catch { /* ignore */ }
     res.on('error', () => {});   // 断线后的异步写错误(EPIPE / write-after-end)不得成为 uncaughtException
     try {
-      const result = await runStewardTurn({ trigger: 'user', message, attachments, onEvent: writeDisplayEvent });
+      const result = await runStewardTurn({ trigger: 'user', message, attachments, startNew, onEvent: writeDisplayEvent });
       // 流的最后一帧 = 这次请求的响应载荷(见文件头「steward_reply 的投放口径」)。失败态也发这一帧:
       // 响应头早已发出,不能再改回 4xx 信封,故把稳定信封的 error/message 放进同一帧里,前端一处分支即可。
       const reply = (result && typeof result === 'object') ? result : {};

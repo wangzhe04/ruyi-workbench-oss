@@ -32,6 +32,7 @@ function editor() {
   const nodes = {};
   nodes.settingsModal = node('div');
   for (const name of ['Form', 'Title', 'Kind', 'At', 'Date', 'Dom', 'Cron', 'Timezone', 'PayloadKind', 'Text', 'Target', 'Permission', 'Tier', 'OnMissed', 'Grace', 'SessionId', 'Playbook', 'Inputs', 'Checks', 'Preview', 'SubmitBtn', 'FormError', 'DaysBlock']) nodes['cfgStewardSchedule' + name] = node(['SessionId', 'Playbook'].includes(name) ? 'select' : 'input');
+  nodes.cfgStewardScheduleForm.reset = () => {};   // 回到页面写着的样子：unit/steward-settings-kept.test.js 用真的表单钉着
   nodes.cfgStewardScheduleDate.value = '2026-11-01'; nodes.cfgStewardScheduleKind.value = 'daily';
   const templates = ['A', 'B'].map(x => normalize({ id: 'pb_' + x, title: 'Template ' + x, promptTemplate: 'Read {material} for ' + x, requires: [], inputs: [{ key: 'material', label: 'Material', type: 'file', required: true }] }));
   const tasks = templates.map((template, i) => { const x = ['A', 'B'][i]; return { id: 'sch_' + x, title: 'Task ' + x, schedule: { kind: 'daily', at: '09:00', tz: 'UTC' }, payload: { kind: 'playbook', template, playbookId: template.id, revision: template.revision, values: { material: 'C:/synthetic/' + x + '.txt' }, checks: ['Check ' + x] }, target: { mode: 'existing-session', sessionId: 'sess_' + x }, autonomy: { permissionMode: 'plan' }, policy: { onMissed: 'run-once-late', graceMinutes: 720 } }; });

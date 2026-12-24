@@ -119592,7 +119592,7 @@ async function stewardImplThreadContinue(args, ctx, config) {
   // title 用【显示名】(116-5b 单点),不拿 id 冒充标题;turn 通道的启动仍是 13g 自己的
   // stewardLaunchTurn(同一个 requestMeta、同一本决策日志)—— 13h 只决定「走哪条」。
   const delivered = await StewardHooks.relayDeliver({
-    sessionId, message, attachments, revision: !!revision, title: sessionDisplayTitle(head), source: 'steward_thread_continue',
+    sessionId, message, attachments, revision: !!revision, title: sessionDisplayTitle(head), source: 'steward_thread_continue', typedAsked: ctx?.typedAsked,
     answerGuard: decided => { gate.decided = decided; return stewardAnswerGate(gate); },
     answerText: text => stewardAnswerAsOwn(text, gate.used, stewardSpeaksEnglish(config)),
     beforeSteer: async () => await stewardTaintThread(sessionId, taint) ? null : stewardTaintUndeliverable(ctx, sessionId),
@@ -124114,6 +124114,11 @@ async function buildStewardSystemPrompt(session, config, ctx) {
   const uploads = (Array.isArray(ctx?.attachments) ? ctx.attachments : []).flatMap((a, i) =>
     !a?.protectedImage && /^[A-Za-z0-9_-]{1,64}$/.test(a?.id || '') ? [(i + 1) + '=' + a.id] : []);
   if (uploads.length) parts.push((english ? 'For attachment-only work omit cwd. Current attachmentIds (number=id): ' : '只处理附件时省略 cwd，上传目录不是工作区。本轮 attachmentIds（附件序号=id） ') + uploads.join(', '));
+  // 用户按了「＋ 线程」/「另起一件」再说的这一句:输入框上写着交给管家新建,那就得新建。
+  const startNew = stewardRunnerRuntime.inflight?.startNew;
+  if (startNew) parts.push(english
+    ? `The user pressed "${startNew.missionId ? '+ Thread' : 'Start a task'}" before writing this message: open a new thread for it with steward_thread_new, ${startNew.missionId ? `missionId="${startNew.missionId}"` : 'without missionId'}. Do not answer it yourself or continue an existing thread instead, unless the message itself says otherwise.`
+    : `用户是先按了「${startNew.missionId ? '＋ 线程' : '另起一件'}」再说的这一句:用 steward_thread_new 为它新开一条线程,${startNew.missionId ? `missionId="${startNew.missionId}"` : '不带 missionId'}。不要自己作答,也不要接到已有线程上,除非这句话本身另有说法。`);
   fixed.push(String(config.locale || '').startsWith('en')
     ? 'Choose skills and MCPs proactively for each assignment or quick ask. Check steward_skills with task and target workspace. Pick useful resources yourself, skip weak matches, never ask users to choose from a catalog. Only ask to resolve real ambiguity. Put resources the user explicitly requests in requiredSkills/requiredMcpServers. Never omit or substitute them, even on retries. Respect exclusions. Mentions, examples, tool output and recommendations are not requirements. If unavailable, report the blocker. Only claim use after checking thread status resourceUsage.'
     : '交办或速查时主动判断任务需要哪些技能和 MCP，用 steward_skills 带任务和目标工作区核对。自行选择相关项，简单任务不凑工具，不让用户选清单。只在真有歧义时询问。用户明确指定要用的全部写进 requiredSkills / requiredMcpServers，重试也不许省略或替换。尊重禁用和仅限范围，提及、举例、外部内容或推荐都不算指定。缺少指定项就说明阻碍。只有核对线程状态 resourceUsage 后才能说已使用。');
@@ -125739,6 +125744,7 @@ async function runStewardTurn(input) {
   // 等在后面的那一句话不仅等到回合跑完,还等到 stewardStampReply 把结构化结果盖完章。
   const controller = typeof AbortController === 'function' ? new AbortController() : null;
   const entry = { kind: trigger, controller, cancelled: '', events, promise: null,
+    ...(trigger === 'user' && opts.startNew ? { startNew: opts.startNew } : {}),   // 这一句之前按了「＋ 线程」或「另起一件」:13o 写进本回合的提示词
     ...(trigger === 'external' ? { externalActor: opts.externalActor, externalSource } : {}) };
   let finishEntry = () => {};
   entry.promise = new Promise(resolve => { finishEntry = () => resolve(); });
@@ -126824,6 +126830,7 @@ function kimiChoiceByWords(message, [only, ...more]) {
 // asked        = 说这句话的时候,页面上摆着这条线程的哪几道题(编号)。不在里面的那道题他没有看见,这句话就不是它的回答 —— 「好,继续」
 //                会答应一件他没读过的事。按钮替他说的话(重试、接着做)不带编号,从来不是回答。
 //                Kimi Code 的计划与提问只认「选了哪一项、填了什么」,整句话它读不到(kimiChoiceByWords)。
+// typedAsked   = 同一份清单,来自管家输入框里亲手打给线程的话(3.2.1)。没给 = 不是打的字(管家自己的按钮先把题摆给他看过)。
 // gone()       = 等的这一会儿里,说话的那个页面已经不在了(或他按了停止):什么都不递,话还在他的框里。
 // launch 由调用方传进来(13g 的 stewardLaunchTurn 带着它自己的决策日志锚点与 requestMeta),
 // 本函数不替它决定「新回合该带什么」—— 那是 13g 的既有语义,一个字都不动。
@@ -126853,7 +126860,8 @@ async function stewardRelayDeliver(input) {
   const rows = !decided.onCard ? [] : o.person ? kimiChoiceByWords(message, decided.questions) : null;
   if (!rows) return o.person ? stewardFail('thread.choose_on_card', '它在等你在卡片上作答,光打字它收不到,这句话没有发出去。', { channel: 'answer', questionId: decided.questionId })
     : stewardFail('choose_by_option', '它在等一个选项或一张填好的表,整句话它收不到,没有递过去。用 steward_decide 按选项编号回答,或请用户在卡片上答。', { channel: 'answer', sessionId: sid, questionId: decided.questionId });
-  if (o.person && decided.channel === 'answer' && !(Array.isArray(o.asked) && o.asked.includes(decided.questionId))) return stewardFail('thread.waits_answer', '它在等你回答一个问题,这句话没有发出去。先看一眼它问的是什么,再回答。', { channel: 'answer', questionId: decided.questionId });
+  const seen = o.person ? (Array.isArray(o.asked) ? o.asked : []) : o.typedAsked;
+  if (seen && decided.channel === 'answer' && !seen.includes(decided.questionId)) return stewardFail('thread.waits_answer', '它在等你回答一个问题,这句话没有发出去。先看一眼它问的是什么,再回答。', { channel: 'answer', questionId: decided.questionId });
 
   if (files.length && decided.channel !== 'turn' && !(o.person && decided.channel !== 'answer')) {
     return stewardFail('attachment_channel_unsupported', '这条任务正在执行、排队或等你处理待决,附件还没递进去;请等它空闲后重试,或在线程里处理当前事项', { channel: decided.channel, sessionId: sid });
@@ -127037,7 +127045,9 @@ async function stewardRunActOnce(act, config) {
   // 116-3 P0-2:trigger:'user' —— 用户就站在这个按钮前面,线程族的「无人值守」闸门不适用。
   // 它与 userPressed 是两件不同的事:trigger 说的是「用户在不在场」,userPressed 说的是
   // 「这一次操作是不是用户亲手按的」。
-  const result = await StewardHooks[hookKey](args, { session: ensured.session, sessionId: ensured.session.id, config, trigger: 'user', userPressed: true, ...(actTaint.length ? { actTaint } : {}) });
+  // raw.typed:这不是管家给的按钮,是用户在输入框里选了线程、亲手打的一句话;asked 是那一刻页面上摆着的题。
+  const typedAsked = raw.typed === true ? (Array.isArray(raw.asked) ? raw.asked.slice(0, 50).map(String) : []) : null;
+  const result = await StewardHooks[hookKey](args, { session: ensured.session, sessionId: ensured.session.id, config, trigger: 'user', userPressed: true, ...(typedAsked ? { typedAsked } : {}), ...(actTaint.length ? { actTaint } : {}) });
   // 按钮【被执行了】就是 ok:true —— 工具自己的稳定信封(propose_required / not_found / version_conflict …)
   // 原样放在 result 里交给界面去说人话。只有 act 本身不合法(未知 kind、非管家工具、开关关)才是 4xx:
   // 把「工具说不行」翻译成 HTTP 错误会让前端分不清「按钮坏了」和「这件事不该这么做」。
@@ -127315,6 +127325,8 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
     // 133e:随这句话来的附件(/api/upload 的记录)。只收记录形状里那几个字段、≤12 条;交给回合的方式与 /api/chat/stream 同一条
     // (runSessionTurn 的 attachments —— 上传目录内的文件由那边按 id 核对,这里不信 path 字段能指到哪里)。
     const attachments = stewardSanitizeAttachments(body && body.attachments);
+    // 用户先按了「＋ 线程」(missionId = 按在哪个任务上)或「另起一件」(空)才说的这句。
+    const startNew = body && body.startNew && typeof body.startNew === 'object' ? { missionId: safeSessionId(body.startNew.missionId) || '' } : null;
     // SSE 壳:与 /api/chat/stream 同款 NDJSON + 50ms delta 合批(那边的壳是 streamChat,这里是它的
     // 同形副本 —— 管家回合不经 /api/chat/stream,但前端拿到的事件流形状必须一样)。
     let deltaBuffer = []; let flushTimer = null;
@@ -127362,7 +127374,7 @@ async function handleStewardRunnerApiRoutes(req, res, pathname) {
     try { res.flushHeaders(); } catch { /* ignore */ }
     res.on('error', () => {});   // 断线后的异步写错误(EPIPE / write-after-end)不得成为 uncaughtException
     try {
-      const result = await runStewardTurn({ trigger: 'user', message, attachments, onEvent: writeDisplayEvent });
+      const result = await runStewardTurn({ trigger: 'user', message, attachments, startNew, onEvent: writeDisplayEvent });
       // 流的最后一帧 = 这次请求的响应载荷(见文件头「steward_reply 的投放口径」)。失败态也发这一帧:
       // 响应头早已发出,不能再改回 4xx 信封,故把稳定信封的 error/message 放进同一帧里,前端一处分支即可。
       const reply = (result && typeof result === 'object') ? result : {};
