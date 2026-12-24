@@ -145502,9 +145502,9 @@ const WorkDataMaintenanceHttp = ((httpApi, cryptoApi) => {
     handoff:['工作台正在交接给新进程。请稍候，不要关闭如意；新的工作台就绪后，这一页会自动回到正常界面。若超过几分钟仍停在这里，请完全退出并重新启动如意。',
       'Ruyi is handing off to a new process. Please wait and keep Ruyi open; this page returns to the normal workspace once the new process is ready. If it stays here for more than a few minutes, quit Ruyi completely and start it again.'],
     uncertain:['操作结果尚未确认。请完全退出并重新启动如意，启动后在「设置 → 通用 → 权限与安全 → 备份与恢复」里核对数据现在放在哪里；不要重复提交同一操作。',
-      'The result of the operation is not confirmed yet. Quit Ruyi completely and start it again, then check where your data is now under Settings, General, Permissions and security, Backup and restore. Do not submit the same operation again.'],
+      'The result of the operation is not confirmed yet. Quit Ruyi completely and start it again, then check where your data is now under Settings, General, Permissions & safety, Backup and restore. Do not submit the same operation again.'],
     failed:['维护操作没有完成，这个维护进程不会再继续。请完全退出并重新启动如意，启动后在「设置 → 通用 → 权限与安全 → 备份与恢复」里核对数据现在放在哪里；不要重复提交同一操作。',
-      'The maintenance operation did not finish and this maintenance process will not continue. Quit Ruyi completely and start it again, then check where your data is now under Settings, General, Permissions and security, Backup and restore. Do not submit the same operation again.'],
+      'The maintenance operation did not finish and this maintenance process will not continue. Quit Ruyi completely and start it again, then check where your data is now under Settings, General, Permissions & safety, Backup and restore. Do not submit the same operation again.'],
     unknown:['暂时读不到维护进度。请稍候，这一页会自动刷新；长时间没有变化时，请完全退出并重新启动如意。',
       'Maintenance progress cannot be read right now. Please wait, this page refreshes by itself; if nothing changes for a long time, quit Ruyi completely and start it again.']};
   // 151 阶段 1E:按浏览器的 Accept-Language 决定先显示哪种语言(页面无脚本,所以只能在服务端排)。只比较 zh 与 en

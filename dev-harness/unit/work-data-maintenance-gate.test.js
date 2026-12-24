@@ -79,8 +79,14 @@ test('whoever sees that the data has moved asks the gate to look, and no page ha
   assert.deepEqual([calls, input.disabled, input.dataset.maintenance], [1, true, 'restart']);
   restart = null; w.emit('workdata:check'); await new Promise(setImmediate);
   assert.deepEqual([calls, input.disabled, gate.state()], [2, false, null]);
-  const page = require('node:fs').readFileSync(require('node:path').resolve(__dirname, '../../ruyi-workbench/app/public/app.js'), 'utf8');
-  assert.match(page, /eventStream\.start\(\); void maintenanceGate\.check\(\);/, 'and the page asks once when it starts');
+  const { functionBlock } = require('../lib/source-slice'), page = require('node:fs').readFileSync(require('node:path').resolve(__dirname, '../../ruyi-workbench/app/public/app.js'), 'utf8');
+  assert.match(functionBlock(page, 'bootData'), /void maintenanceGate\.check\(\);/, 'and the page asks once when it starts, or connects again');
+  // The change happens while an older question is on its way: its answer is not the last word.
+  let answer; const late = dom(), w2 = win(), replies = [new Promise(resolve => { answer = resolve; }), { maintenance: { phase: 'idle' }, restart: { reason: 'switched', target: 'D:\\neu', desktop: false }, job: null }];
+  const slow = createMaintenanceGate({ api: () => replies.shift(), apiErrorInfo: e => e, t: tFor('zh-CN'), doc: late.doc, win: w2, pollMs: 1e9 });
+  void slow.check(); w2.emit('workdata:check'); answer({ maintenance: { phase: 'open' }, job: null });
+  await new Promise(setImmediate); await new Promise(setImmediate);
+  assert.equal(late.input.disabled, true); slow.apply({ maintenance: { phase: 'open' }, job: null });
 });
 
 test('gate never re-enables an input it did not disable', async () => {

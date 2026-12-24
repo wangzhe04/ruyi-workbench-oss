@@ -3,7 +3,7 @@
 // 交接给冷端维护进程后更是只剩 403/409。现在：维护期禁用 #promptInput 与管家壳的 #stewardComposerInput（151 阶段 1E），
 // 并在各自输入框上方说明为什么、该怎么做。
 // 状态来源只有 /api/work-data/status。问它的时机：
-//   - 打开页面时问一次（app.js boot 的最后）：数据已经换过地方的服务不再收新消息，刷新页面后也要马上说清楚；
+//   - 打开页面、或重试连接时问一次（app.js bootData）：数据已经换过地方的服务不再收新消息，刷新页面后也要马上说清楚；
 //   - 「备份与恢复」里看到要重开如意、或这件事过去了，就派 workdata:check；
 //   - 发消息失败且码属于维护族时；闸门关着时每 pollMs 复查，恢复 open 即放开。
 // 不改发送按钮（维护期仍要能停止进行中的回合）。
@@ -58,7 +58,7 @@ export function reportMaintenanceFailure(error, win = globalThis.window) {
 }
 
 export function createMaintenanceGate({ api, apiErrorInfo, t, doc = globalThis.document, win = globalThis.window, pollMs = 3000 } = {}) {
-  let gate = null, timer = null, checking = null;
+  let gate = null, timer = null, checking = null, again = false;
   const input = target => doc && doc.getElementById(target.input);
   function notice(target) {
     let node = doc.getElementById(target.notice);
@@ -103,7 +103,7 @@ export function createMaintenanceGate({ api, apiErrorInfo, t, doc = globalThis.d
     checking = (async () => {
       try { return apply(await api('/api/work-data/status')); }
       catch { schedule(); return gate; } // 交接期间连接会断一下：保持当前判断，闸门关着就继续复查
-      finally { checking = null; }
+      finally { checking = null; if (again) { again = false; void check(); } }
     })();
     return checking;
   }
@@ -118,7 +118,8 @@ export function createMaintenanceGate({ api, apiErrorInfo, t, doc = globalThis.d
     return hit;
   }
   if (win && typeof win.addEventListener === 'function') {
-    win.addEventListener('workdata:check', () => { void check(); });
+    // A question that is already on its way may bring an answer from before the change.
+    win.addEventListener('workdata:check', () => { again = Boolean(checking); void check(); });
     win.addEventListener('workdata:failure', event => { noteFailure(event && event.detail ? event.detail.error : null); });
     win.addEventListener('i18n:change', paint);
   }
