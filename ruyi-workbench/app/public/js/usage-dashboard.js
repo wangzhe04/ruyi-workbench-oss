@@ -129,6 +129,9 @@ function usageBudgetBanner(b) {
     wrap.appendChild(el('span', 'usage-budget-text', monthly > 0 ? t('usage.budget.progress', { spent: fmtMoney(spent, cur), budget: fmtMoney(monthly, cur), percent: pct }) : t('usage.budget.unlimited', { spent: fmtMoney(spent, cur) })));
     if (monthly > 0) { const track = el('div', 'usage-budget-bar'); const fill = el('div', 'usage-budget-fill'); fill.style.width = pct + '%'; track.appendChild(fill); wrap.appendChild(track); }
   }
+  // 别的币种花掉的不换算、不计入；花了多少要说出来，不然进度条停在 0% 像是没花钱。
+  const rest = fmtCostsByCurrency(b.uncounted, t('usage.cost.prefix'));
+  if (rest) wrap.appendChild(el('span', 'usage-budget-text', t('usage.budget.uncounted', { costs: rest })));
   return wrap;
 }
 // 聚合头：输入/输出 tokens + 轮次(含估算标注) + 各币种成本(约/估算) + 诚实脚注。

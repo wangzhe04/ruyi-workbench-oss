@@ -7950,4 +7950,5 @@
   ,"startNotice.next.portUnavailable": "如果又启动不了，先关掉占着这些端口的程序（常见的是另一个本机服务），再启动如意。"
   ,"startNotice.next.dataDirUnwritable": "磁盘可能满了，或者数据文件夹被安全软件锁住了。请腾出一些空间，免得下次又启动不了。"
   ,"startNotice.next.startupFailed": "如果又启动不了，请打开「帮助 → 查看日志」，把最后几行发给支持人员。"
+  ,"usage.budget.uncounted": "另有其它币种的费用，没有算进预算：{{costs}}（估算）"
 }
