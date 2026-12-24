@@ -57,7 +57,7 @@ const promptQueue = createPromptQueue({
   inView: item => shellIsClassic() && item.sessionId === String(state.currentSession?.id || ''),
   shownInPlace: item => !shellIsClassic() && openDrawerSession() === item.sessionId,
   describe: item => (item.type === 'permission' ? describePermission(item) : null),
-  decideItem: (item, behavior) => decidePermission(item.id, behavior),
+  decideItem: (item, behavior) => decidePermission(item.id, behavior), autoAnswer: raw => autoAnswer(raw),
   openItem: (item, ctx) => (item.type === 'question' ? renderAskModal(item, ctx) : renderPermissionModal(item, ctx)),
   // 批量「都允许」:返回【成功(或已了结)】的 requestId 清单 —— 队列只对这些出队。修前 Promise.all 之后无条件全部出队,
   // 请求失败(网络、503)的那几条也被撤掉,申请永久丢失。
@@ -480,21 +480,24 @@ function handlePermissionRequest(evt, streamSessionId) {
   const sid = String(streamSessionId || state.currentSession?.id || '');
   const id = String(evt && evt.requestId || '');
   if (!id || promptQueue.isSettled(id)) return;   // 回到线程时事件重放:已决定的不再弹
-  const tool = evt.toolName || 'unknown';
-  // Session-scoped auto-allow: skip the popup entirely for a tool the user already blessed this session.
-  // 自动允许请求失败(网络、503)时不能当它已经放行:那条申请还在服务端等着,撤了队就再没人看见、直到超时被自动拒绝。
-  // 所以先等结果:成功才出队;失败就落回普通弹窗 / 小窗,由用户亲手点。在飞期间同一条的重放不再重复发。
-  if (evt.carriesData !== true && sessionAllowHas(sid, tool)) {   // 网址带着大段数据的那一问从不自动答
-    if (autoAllowing.has(id)) return;
-    autoAllowing.add(id);
-    void decide(id, 'allow').then(ok => {
-      autoAllowing.delete(id);
-      if (ok) promptQueue.settle(id);
-      else promptQueue.offer({ id, type: 'permission', sessionId: sid, payload: { ...evt, requestId: id } });
-    });
-    return;
-  }
-  promptQueue.offer({ id, type: 'permission', sessionId: sid, payload: { ...evt, requestId: id } });
+  const raw = { id, type: 'permission', sessionId: sid, payload: { ...evt, requestId: id } };
+  if (!autoAnswer(raw)) promptQueue.offer(raw);
+}
+// Session-scoped auto-allow: skip the popup entirely for a tool the user already blessed this session. 本页自己的事件流与
+// 登记簿(管家、定时任务起的回合,刷新之后还在跑的回合)两条来路都先过这里,返回 true = 已经在替他答。
+// 自动允许请求失败(网络、503)时不能当它已经放行:那条申请还在服务端等着,撤了队就再没人看见、直到超时被自动拒绝。
+// 所以先等结果:成功才出队;失败就落回普通弹窗 / 小窗,由用户亲手点。在飞期间同一条的重放不再重复发。
+function autoAnswer(raw) {
+  // 网址带着大段数据的那一问从不自动答；执行档也不(「不再问我」与「都允许」本来就只给只读/编辑档)。
+  if (raw.type !== 'permission' || raw.payload.carriesData === true || permissionTier(raw.payload.tier) === 'exec' || !sessionAllowHas(raw.sessionId, raw.payload.toolName || 'unknown')) return false;
+  if (autoAllowing.has(raw.id)) return true;
+  autoAllowing.add(raw.id);
+  void decide(raw.id, 'allow').then(ok => {
+    autoAllowing.delete(raw.id);
+    if (ok) promptQueue.settle(raw.id);
+    else promptQueue.offer(raw);
+  });
+  return true;
 }
 // 事件流里看到了结果(permission_decision / question_answer):不论是谁、在哪儿决定的,出队。
 function settlePrompt(id) { promptQueue.settle(id); }
@@ -566,7 +569,8 @@ function renderPermissionModal(item, ctx) {
     const permWrap = el('label', 'check perm-persist');
     permBox = document.createElement('input'); permBox.type = 'checkbox';
     permWrap.append(permBox, document.createTextNode(' ' + t('permission.allowPersistent')));
-    body.appendChild(permWrap);
+    // 存得下来的才给这个勾:服务端只收原生工具的规则(01-config),Claude Code 的 Write / Edit、Kimi 与连接器的工具存了也会被丢掉。
+    if (Object.hasOwn(TOOL_VERB_MAP, tool)) body.appendChild(permWrap);
     // Ticking 永久 implies the session box (superset); keep them consistent.
     permBox.addEventListener('change', () => { if (permBox.checked) sessBox.checked = true; });
   }
@@ -619,10 +623,9 @@ function renderPermissionModal(item, ctx) {
     }
     if (permBox && permBox.checked) {
       // Persist a read/edit allow rule. normalizeConfig will drop it server-side if the tier disqualifies
-      // it, so this is safe even if the tier badge and the server disagree.
-      const rules = { ...(state.config.toolAllowRules || {}), [tool]: 'allow' };
-      saveConfigPartial({ toolAllowRules: rules });
-      toast(t('permission.alwaysAllowed', { tool: humanizeToolName(tool) }), 'ok');
+      // it, so this is safe even if the tier badge and the server disagree. 真存下了才说「以后都允许」。
+      const saved = await saveConfigPartial({ toolAllowRules: { ...(state.config.toolAllowRules || {}), [tool]: 'allow' } });
+      if (saved && state.config.toolAllowRules?.[tool] === 'allow') toast(t('permission.alwaysAllowed', { tool: humanizeToolName(tool) }), 'ok');
     }
   };
   return modal;

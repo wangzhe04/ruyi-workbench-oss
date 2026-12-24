@@ -86,6 +86,21 @@ export function bulkAllowCandidates(rows) {
   return [...byTool.entries()].filter(([, list]) => list.length >= 2).map(([tool, list]) => ({ tool, items: list }));
 }
 
+// 登记簿里的一条待决 → 队列认的形状（与本页事件流里来的那一种同形）。
+function registerItem(iv, nowMs) {
+  return {
+    id: String(iv.id),
+    type: iv.type,
+    sessionId: iv.sessionId,
+    title: iv.title || '',
+    requestedAt: Date.parse(iv.requestedAt) || nowMs,
+    deadlineAt: Number(iv.deadlineAt) || 0,
+    payload: iv.type === 'permission'
+      ? { requestId: String(iv.id), toolName: iv.toolName, displayTarget: iv.displayTarget, tier: iv.tier, revertible: iv.revertible === true, ownFolder: iv.ownFolder === true, carriesData: iv.carriesData === true, exemptCategories: iv.exemptCategories, input: iv.input || {} }
+      : { questions: Array.isArray(iv.questions) ? iv.questions : [], context: iv.context || '' },
+  };
+}
+
 export function createPromptQueue({
   api,
   t,
@@ -108,6 +123,8 @@ export function createPromptQueue({
   shownInPlace = () => false, // 屏上已经就地摆着它（管家视角的右栏）：小窗不必再自己展开
   describe = () => null,      // 权限条目的人话：{ text, note, complete } —— complete=这句话已经是全部内容，可以就地放行
   decideItem = null,          // (item, 'allow' | 'deny') => Promise<boolean>
+  // autoAnswer(raw)：登记簿里来的一条。true = 用户在这条线程里说过不再问，已经在替他答（没答成会再 offer 回来）。
+  autoAnswer = () => false,
 } = {}) {
   const items = new Map();       // id -> { id, type, sessionId, requestedAt, deadlineAt, payload, addedAt }
   const settled = new Set();     // 已答/已决定的 id：重放与对账都不许把它复活
@@ -324,18 +341,9 @@ export function createPromptQueue({
           if (!current.title && iv.title) current.title = String(iv.title);
           continue;
         }
-        if (iv.deliverable === false) continue;   // 送不到（回合已经没了）：弹出来也按不动
-        offer({
-          id,
-          type: iv.type,
-          sessionId: iv.sessionId,
-          title: iv.title || '',
-          requestedAt: Date.parse(iv.requestedAt) || now(),
-          deadlineAt: Number(iv.deadlineAt) || 0,
-          payload: iv.type === 'permission'
-            ? { requestId: id, toolName: iv.toolName, displayTarget: iv.displayTarget, tier: iv.tier, revertible: iv.revertible === true, ownFolder: iv.ownFolder === true, carriesData: iv.carriesData === true, exemptCategories: iv.exemptCategories, input: iv.input || {} }
-            : { questions: Array.isArray(iv.questions) ? iv.questions : [], context: iv.context || '' },
-        });
+        if (iv.deliverable === false || settled.has(id)) continue;   // 送不到（回合已经没了）：弹出来也按不动
+        const raw = registerItem(iv, now());
+        if (!autoAnswer(raw)) offer(raw);   // 说过「不再问我」的，从登记簿里来的也一样不问
       }
       for (const item of [...items.values()]) {
         if (seen.has(item.id)) continue;

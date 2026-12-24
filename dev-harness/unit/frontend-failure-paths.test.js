@@ -25,7 +25,7 @@
 //      重取时卡片没变不动 DOM、变了只换任务卡那一段；显式刷新重置，旧回包不覆盖新的。
 //   ⑮ 存为记忆：起草那几秒里换了线程，存下的还是按下那一刻的项目；
 //   ⑯ 右栏「改动」：撤销整轮先问；对比说出真的行数、还有几行没画；
-//   ⑰ 提问与权限：联网请求看得见发什么。
+//   ⑰ 提问与权限：两个「不再问我」说到做到、联网请求看得见发什么。
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
@@ -779,6 +779,71 @@ async function promptDesk(ctx, { config = {}, save = async () => true, pending =
   });
   return Object.assign(desk, { input, gear });
 }
+const sessionBox = node => node.querySelector('label.check:not(.perm-persist) input');
+
+test('⑰ 「以后所有线程都不再问」只给存得下来的工具；没存下就不说「以后都允许」', async ctx => {
+  const { t } = await load('i18n.js');
+  let keep = true;
+  const save = async (patch, state) => { state.config = { toolAllowRules: keep ? patch.toolAllowRules : {} }; return true; };
+  const desk = await promptDesk(ctx, { save });
+  desk.ask('p1', 'Write', 'edit');            // Claude Code 的写文件：服务端不收这个名字的规则
+  assert.ok(sessionBox(desk.window()), '这条线程里不再问：照给');
+  assert.equal(desk.window().querySelector('.perm-persist'), null);
+  await desk.allow();
+  for (const [id, kept] of [['p2', true], ['p3', false]]) {
+    keep = kept;
+    clearToasts();
+    desk.ask(id, kept ? 'file_write' : 'file_edit', 'edit');
+    const box = desk.window().querySelector('.perm-persist input');
+    box.checked = true; box.dispatchEvent(fakeEvent('change'));
+    await desk.allow();
+    assert.deepEqual(toasts().map(x => x.kind), kept ? ['ok'] : [], kept ? '存下了' : '服务端没留下这条规则');
+  }
+  assert.ok(!t('permission.alwaysAllowed', { tool: 'x' }).startsWith('['), '前提：语言包在');
+  assert.deepEqual(desk.decided, ['p1 allow', 'p2 allow', 'p3 allow']);
+});
+
+test('⑰ 存的工具名单不是手抄的：给勾的每一个，服务端都真的收', async ctx => {
+  const { NATIVE_TOOL_TIER } = require('../../ruyi-workbench/app/server.js');
+  const desk = await promptDesk(ctx);
+  for (const [tool, tier] of [...Object.entries(NATIVE_TOOL_TIER).filter(([, x]) => x === 'edit'), ['Edit', 'edit'], ['MultiEdit', 'edit'], ['NotebookEdit', 'edit'], ['mcp__ruyi__file_write', 'edit'], ['notion__update_page', 'edit']]) {
+    if (/^(steward_|tool_invoke_)/.test(tool)) continue;   // 管家自己的会话不进这个队列；代叫的一律不给
+    const id = 'q-' + tool;
+    desk.ask(id, tool, tier);
+    assert.equal(Boolean(desk.window().querySelector('.perm-persist')), Object.hasOwn(NATIVE_TOOL_TIER, tool), tool);
+    desk.domain.settlePrompt(id);
+  }
+});
+
+test('⑰ 「这条线程里不再问我」对不是本页发起的回合也算数；带大段数据的、执行的、别的线程的照问', async ctx => {
+  const desk = await promptDesk(ctx);
+  desk.ask('p1', 'file_write', 'edit');
+  sessionBox(desk.window()).checked = true;
+  await desk.allow();
+  assert.deepEqual(desk.decided, ['p1 allow']);
+  desk.pending = [desk.row('p2', 's1', 'file_write', 'edit')];
+  await desk.reconcile();
+  assert.deepEqual(desk.decided, ['p1 allow', 'p2 allow'], '修前这里又弹一次');
+  assert.equal(desk.window(), null);
+  desk.pending = [desk.row('p2', 's1', 'file_write', 'edit')];     // 登记簿慢一拍，还列着刚答过的
+  await desk.reconcile();
+  assert.equal(desk.decided.length, 2, '答过的不再发一次');
+  desk.pending = [desk.row('p3', 's1', 'file_write', 'edit', { carriesData: true }), desk.row('p4', 's2', 'file_write', 'edit'), desk.row('p5', 's1', 'file_write', 'exec')];
+  await desk.reconcile();
+  assert.equal(desk.decided.length, 2);
+  assert.equal(desk.window()?.dataset.interventionId, 'p3');
+});
+
+test('⑰ 替他答的那一发没送到：申请不丢，照常摆出来', async ctx => {
+  const desk = await promptDesk(ctx);
+  desk.ask('p1', 'file_write', 'edit');
+  sessionBox(desk.window()).checked = true;
+  await desk.allow();
+  desk.refuse = true;
+  desk.pending = [desk.row('p2', 's1', 'file_write', 'edit')];
+  await desk.reconcile();
+  assert.equal(desk.window()?.dataset.interventionId, 'p2');
+});
 
 test('⑰ 带着大段数据的联网请求：窗口里看得见发到哪儿、发了什么、为什么问', async ctx => {
   const { t } = await load('i18n.js');
