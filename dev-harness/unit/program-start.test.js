@@ -303,6 +303,31 @@ test('[W2] probes whose answer is kept leave out every work folder of the settin
   }
 });
 
+test('[W3] script_run says when the Python of the project was passed over, and where it is', { skip: !WIN || !(have('python') || have('py')) }, async () => {
+  const venv = plant(at('ws', '.venv', 'Scripts'), ['python']), python = path.join(venv, 'python.exe');
+  const code = 'import sys; print(sys.executable)';
+  await withPath([venv, process.env.PATH].join(path.delimiter), async () => {
+    const ran = await run('script_run', { language: 'python', code });
+    assert.equal(ran.ok, true, show(ran)); assert.ok(!ran.stdout.toLowerCase().includes('.venv'), ran.stdout);
+    assert.equal(ran.passedOver, python, show(ran)); assert.match(ran.note, /另一个 Python/); assert.ok(ran.note.includes(python), ran.note);
+  });
+  await withPath([venv, SYSTEM].join(path.delimiter), async () => {
+    const none = await run('script_run', { language: 'python', code });
+    assert.equal(none.ok, false); assert.equal(none.passedOver, python, show(none));
+  });
+  await withPath([process.env.PATH, venv].join(path.delimiter), async () => assert.equal((await run('script_run', { language: 'python', code })).passedOver, undefined, 'PATH alone leads elsewhere too'));
+});
+
+test('[W4] script_run: a python.bat is used only when there is neither python.exe nor py.exe', onlyWindows, async () => {
+  const pyenv = at('pyenv'); fs.mkdirSync(pyenv);
+  fs.writeFileSync(path.join(pyenv, 'python.bat'), '@echo No global/local python version has been set yet 1>&2\r\n@exit /b 1\r\n');
+  const code = 'print("mark-%d" % (6*7))';
+  // A folder with the launcher py.exe alone: with a python.exe on PATH that one is found first anyway.
+  const real = have('py') ? cp.execFileSync(path.join(SYSTEM, 'where.exe'), ['py'], { cwd: SYSTEM, encoding: 'utf8' }).split(/\r?\n/).filter(Boolean).map(file => path.dirname(file)).filter(dir => !fs.existsSync(path.join(dir, 'python.exe'))).slice(0, 1) : [];
+  if (real.length) await withPath([pyenv, ...real, SYSTEM].join(path.delimiter), async () => assert.match(String((await run('script_run', { language: 'python', code })).stdout), /mark-42/));
+  await withPath([pyenv, SYSTEM].join(path.delimiter), async () => assert.match(String((await run('script_run', { language: 'python', code })).stderr), /No global\/local/));
+});
+
 // ── connectors ───────────────────────────────────────────────────────────────────────────────────────────────────────
 const SERVER = `require('readline').createInterface({ input: process.stdin }).on('line', line => {
     const asked = JSON.parse(line); if (asked.id === undefined) return;

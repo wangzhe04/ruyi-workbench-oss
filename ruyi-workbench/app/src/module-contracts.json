@@ -20134,6 +20134,7 @@
         "verifyManifest",
         "withFileToolWriteLock",
         "withNativeFileChange",
+        "withPassedOverPython",
         "withToolArgsGuide",
         "workbenchMemoryReadLoopback",
         "writeSkillImportRecord"
@@ -20324,6 +20325,20 @@
         {
           "provider": "00c-program-start.js",
           "symbol": "inWorkFolder",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "passedOver",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "programToStart",
           "kinds": [
             "call"
           ]

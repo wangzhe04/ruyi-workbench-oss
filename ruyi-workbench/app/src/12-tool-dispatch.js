@@ -3155,9 +3155,10 @@ async function resolveGitToolCwd(args, ctx, { exec = false } = {}) {
 }
 // NE-13:python 解释器候选。Windows 全新机器上裸 `python` 常是 Microsoft Store 占位程序(退出码 9009)或根本没有,`py -3` 才是官方启动器;
 // 非 Windows 有些发行版只有 python3。找不到(ENOENT / 9009)才换下一个候选。
+// 批处理形式的 python(pyenv-win 放在 PATH 最前面的 python.bat)只在两者都没有时才用:它没选版本时以退出码 1 结束,那看上去是脚本自己失败了。
 async function runPythonScript(scriptPath, opts) {
   const win = process.platform === 'win32';
-  const candidates = win ? [['python', []], ['py', ['-3']]] : [['python', []], ['python3', []]];
+  const candidates = win ? [['python.exe', []], ['py.exe', ['-3']], ['python.bat', []], ['python.cmd', []]] : [['python', []], ['python3', []]];
   // NE-13:管道下 Windows 中文系统的 python 按 cp936 写 stdout / 读文件,脚本里的 ✓ → emoji 会 UnicodeEncodeError —— 强制 UTF-8。
   // PYTHONPATH 补上工作目录:脚本文件在应用目录里,修前 `import helper`(工作区里的 helper.py)找不到。
   const env = { PYTHONUTF8: '1', PYTHONIOENCODING: 'utf-8', PYTHONPATH: [opts && opts.cwd, process.env.PYTHONPATH].filter(Boolean).join(path.delimiter) };
@@ -3165,9 +3166,16 @@ async function runPythonScript(scriptPath, opts) {
   for (const [cmd, pre] of candidates) {
     last = await DesktopShell.runProcess(cmd, [...pre, scriptPath], { ...opts, env, shape: true });
     const notFound = (last.code === -1 && /ENOENT/i.test(String(last.stderr || ''))) || (win && last.code === 9009);
-    if (!notFound) return last;
+    if (!notFound) return withPassedOverPython(last, cmd, opts);
   }
-  return { ...last, error: '未找到可用的 Python 解释器', hint: '可改用 language:"powershell" 或 "node",或请用户安装 Python(python.org)后重试;只有 PATH 上的 Python 会被启动,工作文件夹里的不算' };
+  return withPassedOverPython({ ...last, error: '未找到可用的 Python 解释器', hint: '可改用 language:"powershell" 或 "node",或请用户安装 Python(python.org)后重试;只有 PATH 上的 Python 会被启动,工作文件夹里的不算' }, '', opts);
+}
+// 项目的虚拟环境排在 PATH 前面(先激活 .venv 再开如意)时,00c 不按名字启动它:工作文件夹里的程序谁都可能放进去。换了一个 Python 要明说,
+// 否则看到的只是「少了某个包」。带上那个文件的完整路径:确实要用它时有路可走。
+function withPassedOverPython(result, used, opts) {
+  const at = { cwd: opts && opts.cwd }, passed = passedOver('python', used && programToStart(used, at), at);
+  if (!passed) return result;
+  return { ...result, passedOver: passed, note: [result.note, `PATH 上排在前面的 ${passed} 在工作文件夹里,没有用它${used ? ',这次运行的是另一个 Python,装的包可能不同' : ''}。用户确实要用它,就用 powershell_run 按完整路径启动: & '${passed.replace(/'/g, "''")}' <脚本>`].filter(Boolean).join('\n') };
 }
 
 const SHELL_TOOL_HANDLERS = {

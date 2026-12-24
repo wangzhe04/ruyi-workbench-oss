@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 195,
-    "providedSymbols": 5752,
-    "requiredSymbols": 5553,
+    "providedSymbols": 5753,
+    "requiredSymbols": 5555,
     "edges": 1255,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -20398,6 +20398,7 @@
         "verifyManifest",
         "withFileToolWriteLock",
         "withNativeFileChange",
+        "withPassedOverPython",
         "withToolArgsGuide",
         "workbenchMemoryReadLoopback",
         "writeSkillImportRecord"
@@ -20588,6 +20589,20 @@
         {
           "provider": "00c-program-start.js",
           "symbol": "inWorkFolder",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "passedOver",
+          "kinds": [
+            "call"
+          ]
+        },
+        {
+          "provider": "00c-program-start.js",
+          "symbol": "programToStart",
           "kinds": [
             "call"
           ]
@@ -52547,6 +52562,8 @@
       "to": "00c-program-start.js",
       "symbols": [
         "inWorkFolder",
+        "passedOver",
+        "programToStart",
         "spawnDetachedChecked"
       ],
       "direction": "backward"
