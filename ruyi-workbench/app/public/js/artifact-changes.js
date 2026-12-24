@@ -8,6 +8,7 @@ import { state } from './state.js';
 import { $, el, fileBasename, fmtBytes, toast } from './util.js';
 import { api, apiErrText as fallbackApiErrText } from './net.js';
 import { getLocale, t, tCount, hasTranslation } from './i18n.js';
+import { confirmDanger } from './confirm-panel.js';
 
 export const ARTIFACT_KIND_ICON = {
   img: '🖼',
@@ -150,10 +151,15 @@ export function crudeLineDiff(before, after) {
   }
   const context = 2;
   const cap = 400;
+  // 一个空文件是零行，不是一行空行：新建的文件没有删掉过什么。removedTotal／addedTotal 是截断之前的行数。
+  if (before === '') leftEnd = start;
+  if (after === '') rightEnd = start;
   return {
     ctxBefore: left.slice(Math.max(0, start - context), start),
     removed: left.slice(start, Math.min(leftEnd, start + cap)),
     added: right.slice(start, Math.min(rightEnd, start + cap)),
+    removedTotal: leftEnd - start,
+    addedTotal: rightEnd - start,
     ctxAfter: left.slice(leftEnd, Math.min(left.length, leftEnd + context)),
   };
 }
@@ -362,7 +368,7 @@ function createChangesView(services, { list: listOf, preview: previewOf, thread 
     const roundActions = el('span', 'change-round-actions');
     if (items.some(entry => !entry.skipped)) {
       const undoAll = el('button', 'mini change-undo-all', t('changes.revertTurn'));
-      undoAll.onclick = async () => { if (!still(sessionId)) return; await rollbackTurn(turnSeq, undefined, undoAll, t('changes.turnLabel'), sessionId); if (still(sessionId)) load(); };
+      undoAll.onclick = async () => { if (!still(sessionId) || !await confirmDanger({ name: 'revertTurn' }) || !still(sessionId)) return; await rollbackTurn(turnSeq, undefined, undoAll, t('changes.turnLabel'), sessionId); if (still(sessionId)) load(); };
       roundActions.append(undoAll);
     }
     if (items.some(entry => !entry.skipped && isTextishPath(entry.path))) {
@@ -614,7 +620,7 @@ function createDiffs({ apiErrText, runTool, onRestored }) {
       return;
     }
     const diff = crudeLineDiff(diffData.before || '', diffData.after || '');
-    box.append(el('div', 'cdiff-note muted', t('changes.lineDelta', { added: diff.added.length, removed: diff.removed.length })));
+    box.append(el('div', 'cdiff-note muted', t('changes.lineDelta', { added: diff.addedTotal, removed: diff.removedTotal })));
     const body = el('div', 'cdiff-body');
     const addLine = (className, gutter, text) => {
       const line = el('div', 'cdiff-line ' + className);
@@ -623,8 +629,12 @@ function createDiffs({ apiErrText, runTool, onRestored }) {
       body.append(line);
     };
     for (const line of diff.ctxBefore) addLine('ctx', ' ', line);
+    // 太长时只画前面一段：后面还有几行要说出来。
+    const addCut = count => { if (count > 0) addLine('ctx', ' ', t('permission.plain.more', { count })); };
     for (const line of diff.removed) addLine('del', '−', line);
+    addCut(diff.removedTotal - diff.removed.length);
     for (const line of diff.added) addLine('add', '+', line);
+    addCut(diff.addedTotal - diff.added.length);
     for (const line of diff.ctxAfter) addLine('ctx', ' ', line);
     if (!diff.removed.length && !diff.added.length) {
       const unchanged = el('div', 'cdiff-line ctx');
@@ -648,7 +658,11 @@ function createDiffs({ apiErrText, runTool, onRestored }) {
         if (state === 'missing') review.append(el('p','muted',t('changes.reviewRestore.missing')));
         else {
           review.append(el('p','muted',t('changes.reviewRestore.bytes',{bytes})));
-          if (diffData.isText) review.append(el('pre','cdiff-review-text',diffData[side]));
+          if (diffData.isText) {
+            const full = el('pre','cdiff-review-text',diffData[side]);
+            full.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere';   // 外框不滚动：不折行的话，长行右边那一截就看不到了
+            review.append(full);
+          }
         }
       }
       const confirm = el('button','danger',t(diffData.beforeState === 'missing' ? 'changes.reviewRestore.delete' : 'changes.reviewRestore.confirm'));

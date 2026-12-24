@@ -668,6 +668,68 @@ test('⑮ 存为记忆：草稿回来之前换到别的项目，存下的还是�
   assert.deepEqual(saves.map(s => [s.cwd, s.memory.sourceSessionId]), [['C:\\projectA', 'sA']]);
 });
 
+// ── ⑯ 右栏「改动」：撤销整轮先问；对比说出真的行数 ──────────────────────────────────────────────
+async function changesOn(sessionId) {
+  const { createArtifactChangesDomain } = await load('artifact-changes.js');
+  const list = document.createElement('div'), preview = document.createElement('div'), undone = [];
+  document.body.append(list, preview);
+  let current = sessionId;
+  const domain = createArtifactChangesDomain({ rollbackTurn: async (...args) => { undone.push(args); } });
+  const view = domain.changesView({ list: () => list, preview: () => preview, thread: { id: () => current, session: () => null } });
+  return { domain, view, list, preview, undone, move: id => { current = id; }, remove() { list.remove(); preview.remove(); } };
+}
+const confirmBox = () => document.body.querySelector('.modal-backdrop.confirm-panel');
+
+test('⑯ 「撤销本轮」先问一句：取消、换了线程都不动手，确认才撤', async () => {
+  const { t } = await load('i18n.js');
+  const { view, list, undone, move, remove } = await changesOn('sA');
+  apiHandler = () => ({ ok: true, entries: [] });
+  view.render([{ turnSeq: 3, entrySeq: 1, path: 'C:\\a\\new.md', op: 'create' }], 'sA');
+  const undo = list.querySelector('.change-undo-all');
+  undo.click(); await flush();
+  assert.equal(undone.length, 0, '一下就撤是修前的样子');
+  assert.ok(confirmBox().textContent.includes(t('changes.revertTurn.confirm')), '说清新建的文件会删掉、不能重做');
+  confirmBox().querySelector('[data-confirm="cancel"]').click(); await flush();
+  assert.equal(undone.length, 0);
+  undo.click(); await flush();
+  move('sB');
+  confirmBox().querySelector('[data-confirm="ok"]').click(); await flush();
+  assert.equal(undone.length, 0, '问的时候已经换了线程');
+  undo.click(); await flush();
+  assert.equal(confirmBox(), null, '上一条线程留下的按钮连问都不问');
+  move('sA');
+  undo.click(); await flush();
+  confirmBox().querySelector('[data-confirm="ok"]').click(); await flush();
+  assert.deepEqual(undone.map(args => [args[0], args[4]]), [[3, 'sA']]);
+  remove();
+});
+
+test('⑯ 「查看改动」：行数是真的，没画出来的有几行也说；新文件不说删过一行', async () => {
+  const { t, setLocale } = await load('i18n.js');
+  await setLocale('zh-CN');
+  const { crudeLineDiff } = await load('artifact-changes.js');
+  const { domain, preview, remove } = await changesOn('sA');
+  globalThis.open = () => null;   // 独立窗口被拦下：画在页面里
+  const show = async (before, after) => {
+    apiHandler = () => ({ ok: true, isText: true, op: 'modify', before, after });
+    await domain.openChangeDiff({ turnSeq: 1, entrySeq: 1, path: 'C:\\a\\long.txt', op: 'modify' }, 'sA', preview, () => true);
+    return { note: preview.querySelector('.cdiff-note').textContent, rest: preview.querySelectorAll('.cdiff-line.ctx').map(n => n.textContent.trim()) };
+  };
+  const lines = Array.from({ length: 1000 }, (_, i) => 'line ' + (i + 1)), changed = lines.slice();
+  changed[4] = 'five'; changed[900] = 'nine hundred and one';
+  const far = await show(lines.join('\n'), changed.join('\n'));
+  assert.equal(far.note, t('changes.lineDelta', { added: 897, removed: 897 }));
+  assert.equal(far.rest.filter(text => text === t('permission.plain.more', { count: 497 })).length, 2, '两段各说还有几行没画');
+  const fresh = await show('', Array.from({ length: 3000 }, (_, i) => 'row ' + i).join('\n'));
+  assert.equal(fresh.note, t('changes.lineDelta', { added: 3000, removed: 0 }));
+  assert.ok(fresh.rest.includes(t('permission.plain.more', { count: 2600 })));
+  const short = await show('a\nb\nc', 'a\nB\nc');
+  assert.deepEqual([short.note, short.rest], [t('changes.lineDelta', { added: 1, removed: 1 }), ['a', 'c']], '短的照旧');
+  assert.deepEqual([crudeLineDiff('', 'a\n').addedTotal, crudeLineDiff('a\n', '').removedTotal, crudeLineDiff('', '').addedTotal], [1, 1, 0]);
+  delete globalThis.open;
+  remove();
+});
+
 // ── ② 会话改名 ／ ④ 删模型行（navigation-controls 域）────────────────────────────────────────────
 test('② 会话改名：保存失败时浮层留着、名字还在、报原因；成功才关', async () => {
   const { createNavigationControlsDomain } = await load('navigation-controls.js');
