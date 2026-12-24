@@ -9202,7 +9202,7 @@
         },
         {
           "provider": "02-session-store.js",
-          "symbol": "readSessionHeadResilient",
+          "symbol": "readSessionHeadText",
           "kinds": [
             "call"
           ]
@@ -49353,7 +49353,7 @@
         "SESSION_BRIEF_GIST_CHARS",
         "SESSION_BRIEF_TITLE_CHARS",
         "loadSession",
-        "readSessionHeadResilient",
+        "readSessionHeadText",
         "sessionTextPrefix",
         "sessionTitleOverrides",
         "updateSessionMeta"
