@@ -88,6 +88,13 @@ test('the buttons under "it asks you" stay the same ones while the question does
   assert.equal(document.activeElement, before.at(-1));
   world.asking = [ask('perm_2', 'Get-Date')]; await look();
   assert.ok(!buttons().includes(before[0]), 'another question has buttons of its own');
+  // The line after an answer belongs to that question: it goes when the next one comes, not before.
+  const note = () => $('stewardDrawerNote').textContent;
+  await new Promise(done => setTimeout(done, 650));   // a button that has just come does not count a press yet
+  buttons()[0].onpointerdown(); buttons()[0].click(); await tick(20); assert.match(note(), /drawer\.answered$/);
+  await look(); assert.match(note(), /drawer\.answered$/, 'the question may still be there for a moment');
+  world.asking = []; await look(); assert.match(note(), /drawer\.answered$/);
+  world.asking = [ask('perm_3', 'Get-Item x')]; await look(); assert.equal(note(), '');
   world.asking = []; Object.assign(rows[1], { aggregateState: 'done', pending: {}, asksYou: null }); await look();
   assert.equal(buttons().length, 0);
 });

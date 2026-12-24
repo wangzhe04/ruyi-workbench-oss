@@ -520,7 +520,7 @@ export function createStewardDrawer({
   let snapshot = null;            // GET /api/missions/:id 的 snapshot（验收项与控制面）
   const press = createPressGuard();   // 按得准：换了一条的那一小会儿按了不算
   let askSignature = '', askPainted = '';
-  let pendingForThread = null;    // GET /api/interventions 里本线程最早的一条未决
+  let answeredAsk = '', pendingForThread = null;    // GET /api/interventions 里本线程最早的一条未决
   // 117g/117h 的三条迟绑定接线（与 117c 的 setPickTargetHandler 同一纪律：不让抽屉 import 那两个
   // 模块，也不动 steward-shell.js 里被静态锁逐字钉住的那一行构造调用）。
   let mountMode = 'overlay';      // 'overlay' | 'docked'（见 STEWARD_DRAWER_MOUNTS）
@@ -578,8 +578,9 @@ export function createStewardDrawer({
   }
 
   // 117n-M1：el/clear 从 steward-chips.js import（六个消费方零本地重复定义）。
-  function note(text) {
-    writeNote('stewardDrawerNote', text);
+  // answered：「你的回答已送到」说的是哪一道题。下一道题一来它就收走，不留在新问题底下。
+  function note(text, answered = '') {
+    writeNote('stewardDrawerNote', text); answeredAsk = String(answered);
   }
   // 33 号文 §4「抽屉 failNote 对齐看板」：判据与看板那一条（steward-board.js 的 117n-M1② 版本）
   // 逐条同 —— 稳定码先经 stewardErrorCode 查 steward.queued，取 wait.label 说「在等什么」（与看板
@@ -1272,7 +1273,7 @@ export function createStewardDrawer({
     // 走查 S-13：成功之后才清输入框（修前先清后发，被拒／断网那句话就丢了）；在飞期间挡掉重复回车，免得同一句发两遍。
     if (askSending) return;
     askSending = true;
-    const id = sessionId;
+    const id = sessionId, asked = pendingForThread?.id || '';
     try {
       if (ask.kind === 'question' && pendingForThread && String(pendingForThread.type) === 'question') {
         const first = (Array.isArray(pendingForThread.questions) ? pendingForThread.questions : [])[0] || null;
@@ -1287,7 +1288,7 @@ export function createStewardDrawer({
             }),
           });
           if (!answered || answered.ok !== true) { failNote((answered && answered.error) || 'answer_failed'); return; }
-          note(t('stewardShell.drawer.answered'));
+          note(t('stewardShell.drawer.answered'), asked);
         } catch (error) { failNote(error); return; }
       } else if (!(await composer.say(text))) return;
       clearSentDraft(id, text);
@@ -1652,7 +1653,7 @@ export function createStewardDrawer({
     renderHead();
     renderMeta();
     renderTabs();
-    renderAsk();
+    if (answeredAsk && pendingForThread && String(pendingForThread.id) !== answeredAsk) note(''); renderAsk();
     deliverAskFocus();
     renderLastSay();
     renderWorks();
@@ -1677,7 +1678,7 @@ export function createStewardDrawer({
           body: JSON.stringify({ requestId: reply.interventionId, behavior: reply.behavior }),
         });
         if (!decided || decided.ok !== true) { failNote((decided && decided.error) || 'decision_failed'); return; }
-        note(t('stewardShell.drawer.answered'));
+        note(t('stewardShell.drawer.answered'), reply.interventionId);
       } else if (reply.kind === 'question') {
         const answered = await api('/api/chat/answer', {
           method: 'POST',
@@ -1689,7 +1690,7 @@ export function createStewardDrawer({
           }),
         });
         if (!answered || answered.ok !== true) { failNote((answered && answered.error) || 'answer_failed'); return; }
-        note(t('stewardShell.drawer.answered')); if (pendingForThread?.id === reply.interventionId) byId('stewardDrawerAskInput').value = '';   // 那半句是写给这道题的
+        note(t('stewardShell.drawer.answered'), reply.interventionId); if (pendingForThread?.id === reply.interventionId) byId('stewardDrawerAskInput').value = '';   // 那半句是写给这道题的
       } else if (reply.kind === 'plan' || reply.kind === 'pool') {
         // 117m-A2：这两类走【既有】的统一决策契约端点（75b 立的那一条，交办台的收件箱抽屉走的
         // 就是它）。不新起路径，也不各自去找 /api/plan/decision 与 /api/agent-runs/:id 那两个
@@ -1705,7 +1706,7 @@ export function createStewardDrawer({
           }),
         });
         if (!decided || decided.ok !== true) { failNote((decided && decided.error) || 'decision_failed'); return; }
-        note(t('stewardShell.drawer.answered'));
+        note(t('stewardShell.drawer.answered'), reply.interventionId);
       } else if (!(await composer.say(reply.text, { typed: false }))) return;
     } catch (error) { failNote(error); return; }
     await refreshOnce();

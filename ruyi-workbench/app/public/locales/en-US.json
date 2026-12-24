@@ -5319,7 +5319,7 @@
   ,"stewardShell.drawer.noPausableRun": "This thread has no orchestration run to pause."
   ,"stewardShell.drawer.sent": "Sent to it."
   ,"stewardShell.drawer.steered": "Slipped it in mid-turn."
-  ,"stewardShell.drawer.answered": "Answered for you."
+  ,"stewardShell.drawer.answered": "Your answer has been sent."
   ,"stewardShell.drawer.relayAnswered": "Sent as the answer to that question."
   ,"stewardShell.drawer.failed": "Did not go through: {{error}}"
   ,"stewardShell.drawer.settledSince": "Wrapped up · last touched {{elapsed}}"

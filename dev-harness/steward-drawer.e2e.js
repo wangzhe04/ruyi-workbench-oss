@@ -1202,7 +1202,7 @@ try {
   }, token);
   const afterAnswer = await cdp.evaluate(DRAWER);
   ok(Boolean(cleared), `E4 点一条选项按钮 → 该待决消失（抽屉回执 ${JSON.stringify(afterAnswer && afterAnswer.note)}）`);
-  ok(afterAnswer && afterAnswer.note === zh['stewardShell.drawer.answered'], 'E4b 抽屉给出「已替你回复」的回执');
+  ok(afterAnswer && afterAnswer.note === zh['stewardShell.drawer.answered'], 'E4b 抽屉给出「你的回答已送到」的回执');
   ok(auditRows().filter(row => row && row.kind === 'turn_kill' && row.sessionId === idC).length === killsBeforeC,
     'E4c 回答不 supersede 那个回合（该线程零新增 turn_kill）');
   const continuedC = await waitForHttp(appPort, 'GET', `/api/sessions/${idC}`, result => {
