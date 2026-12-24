@@ -7953,4 +7953,7 @@
   ,"usage.budget.uncounted": "另有其它币种的费用，没有算进预算：{{costs}}（估算）"
   ,"palette.searchShown": "左栏现在只列内容或名称含“{{query}}”的线程。"
   ,"palette.searchShowAll": "全部显示"
+  ,"stewardShell.acts.answerWith": "回答：{{answer}}"
+  ,"stewardShell.chat.delegated": "代批：{{kinds}}"
+  ,"stewardShell.chat.delegatedFor": "代批：{{kinds}} · 线程「{{title}}」"
 }

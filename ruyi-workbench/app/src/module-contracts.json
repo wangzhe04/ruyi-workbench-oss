@@ -32376,6 +32376,7 @@
         "STEWARD_SELF_SERVE_ATTEMPT_MAX",
         "STEWARD_SELF_SERVE_RETRY_WINDOW_MS",
         "STEWARD_TOOL_LABELS",
+        "STEWARD_TOOL_LABELS_EN",
         "STEWARD_TURN_DAY_MS",
         "STEWARD_TURN_WINDOW_MS",
         "STEWARD_USER_QUEUE_WAIT_MS",
@@ -32717,6 +32718,8 @@
       "file": "13o-steward-runner-prompt.js",
       "layer": "transport",
       "provides": [
+        "STEWARD_ACT_CONFIRM_ABSENT",
+        "STEWARD_ACT_CONFIRM_EMPTY",
         "STEWARD_ACT_CONFIRM_MASK",
         "STEWARD_SWITCH_NAMES",
         "STEWARD_TOOL_MARKUP_RE",
@@ -33753,6 +33756,13 @@
         {
           "provider": "13m-steward-runner-base.js",
           "symbol": "STEWARD_SELF_SERVE_RETRY_WINDOW_MS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13m-steward-runner-base.js",
+          "symbol": "STEWARD_TOOL_LABELS_EN",
           "kinds": [
             "read"
           ]

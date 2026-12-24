@@ -4,8 +4,8 @@
   "scanner": "dev-harness/module-dependency-graph.js",
   "summary": {
     "modules": 195,
-    "providedSymbols": 5907,
-    "requiredSymbols": 5667,
+    "providedSymbols": 5910,
+    "requiredSymbols": 5668,
     "edges": 1261,
     "forwardEdges": 74,
     "duplicateProvides": 0,
@@ -32670,6 +32670,7 @@
         "STEWARD_SELF_SERVE_ATTEMPT_MAX",
         "STEWARD_SELF_SERVE_RETRY_WINDOW_MS",
         "STEWARD_TOOL_LABELS",
+        "STEWARD_TOOL_LABELS_EN",
         "STEWARD_TURN_DAY_MS",
         "STEWARD_TURN_WINDOW_MS",
         "STEWARD_USER_QUEUE_WAIT_MS",
@@ -33015,6 +33016,8 @@
       "layer": "transport",
       "note": "第117波 T2(32 号文 §5 拆分):管家提示词装配(记忆块/线程摘要/总览/两个分叉入口)与输出契约解析(零行为搬家自 13h)",
       "provides": [
+        "STEWARD_ACT_CONFIRM_ABSENT",
+        "STEWARD_ACT_CONFIRM_EMPTY",
         "STEWARD_ACT_CONFIRM_MASK",
         "STEWARD_SWITCH_NAMES",
         "STEWARD_TOOL_MARKUP_RE",
@@ -34053,6 +34056,13 @@
         {
           "provider": "13m-steward-runner-base.js",
           "symbol": "STEWARD_SELF_SERVE_RETRY_WINDOW_MS",
+          "kinds": [
+            "read"
+          ]
+        },
+        {
+          "provider": "13m-steward-runner-base.js",
+          "symbol": "STEWARD_TOOL_LABELS_EN",
           "kinds": [
             "read"
           ]
@@ -59777,6 +59787,7 @@
         "STEWARD_PLAIN_TOOL_NAMES",
         "STEWARD_SELF_SERVE_ATTEMPT_MAX",
         "STEWARD_SELF_SERVE_RETRY_WINDOW_MS",
+        "STEWARD_TOOL_LABELS_EN",
         "STEWARD_TURN_DAY_MS",
         "STEWARD_TURN_WINDOW_MS",
         "stewardFailureExplain",

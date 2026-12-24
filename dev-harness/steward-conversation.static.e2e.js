@@ -670,7 +670,8 @@ ok(/deliverableCache\.set\(key, task\);/.test(conversationCode)
 // 与闸门共管（setComposerDisabled）、发送失败时让闸门复查（reportMaintenanceFailure 只派 window 事件），不借别的域的实现。
 // 155 §3：privacy-failure.js 是零 import 的纯叶子（保护拦下时的那句人话，工作台与语音用的同一份）。
 // 3.3：api-error-i18n.js 是零 import 的纯叶子（填的值不合规矩时的那句人话，答题窗口、右栏用的同一份）。
-const CONVERSATION_IMPORTS = ['./api-error-i18n.js', './confirm-panel.js', './icons.js', './net.js', './popover.js', './privacy-failure.js', './steward-chips.js', './steward-delivery.js', './steward-handoff-recovery.js', './steward-settings-receipt.js', './thread-facts.js', './turn-error.js', './util.js', './work-data-maintenance-gate.js'];
+// 3.3：permission-summary.js 只依赖 util.js（代批的类别名，与事项待决、行动流水同一张表）。
+const CONVERSATION_IMPORTS = ['./api-error-i18n.js', './confirm-panel.js', './icons.js', './net.js', './permission-summary.js', './popover.js', './privacy-failure.js', './steward-chips.js', './steward-delivery.js', './steward-handoff-recovery.js', './steward-settings-receipt.js', './thread-facts.js', './turn-error.js', './util.js', './work-data-maintenance-gate.js'];
 const conversationImports = [...conversation.matchAll(/^import .* from '([^']+)';/gm)].map(match => match[1]);
 ok(JSON.stringify([...new Set(conversationImports)].sort()) === JSON.stringify(CONVERSATION_IMPORTS),
   `P10 import 仅登记的本域内相对路径，含共享设置回执和递话恢复叶子（实测 ${JSON.stringify([...new Set(conversationImports)].sort())}）`);

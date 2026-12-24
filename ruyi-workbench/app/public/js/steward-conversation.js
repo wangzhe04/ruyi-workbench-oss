@@ -34,6 +34,7 @@ import { apiErrorSentence } from './api-error-i18n.js';   // 填的值不合规�
 import { splitTurnFailure, turnErrorView } from './turn-error.js';   // 服务商报错的人话，与工作台同一份
 import { appendSettingsReceipt, settingsReceiptOf, settingsReceiptText, refreshSettingsAfterReceipt } from './steward-settings-receipt.js';
 import { createHandoffRecoveryStore } from './steward-handoff-recovery.js';
+import { stewardExemptCategoryLabel } from './permission-summary.js';
 import { setComposerDisabled, reportMaintenanceFailure } from './work-data-maintenance-gate.js';   // 151 阶段 1E：管家输入框接维护闸门
 
 // 第117波 117c：管家对话区（27 号文 §8.4「话＋一行按钮」／§8.9「空状态与首次／每次打开」）。
@@ -90,11 +91,26 @@ function settingActText(act, t) {
   const first = rows.find(row => row.main) || rows[0], more = rows.length > 1 ? t('stewardShell.acts.settingMore', { count: rows.length }) : '';
   return { label: (plain(first) || t('stewardShell.acts.setting', { line: line(first) })) + more, items: rows.map(row => (plain(row) ? `${plain(row)} (${line(row)})` : line(row))) };
 }
+// 按【真会执行的那一件】起名：只有这两个工具的 args.action 是动作，别的工具里多出来的 action 不算。
+function actName(tool, args, t) {
+  const key = tool === 'steward_decide' || tool === 'steward_run_action' ? String(args?.action || '') : String(tool || '');
+  return Object.hasOwn(STEWARD_ACT_NAMES, key) ? t(STEWARD_ACT_NAMES[key]) : '';
+}
+// act.named = 字是服务端起的（13o／13p）。答题的按钮上得有那句答案本身：只写「回答」的两枚分不出来。
 function serverActText(act, t) {
-  const said = String((act && act.label) || ''), name = act && (STEWARD_ACT_NAMES[act.args?.action] || STEWARD_ACT_NAMES[act.tool]);
-  if (speaksPage(said, t)) return said;
+  const said = String((act && act.label) || '');
+  if (!act || !act.named || speaksPage(said, t)) return said;
+  if (act.answer) return clipped(t('stewardShell.acts.answerWith', { answer: act.answer }), 48);
   if (act.kind === 'open_thread') return t('stewardShell.acts.open');
-  return settingActText(act, t)?.label || (name && (act.need || act.confirmItems) ? t(name) : said);
+  if (act.kind === 'dismiss') return t('stewardShell.acts.dismiss');
+  return settingActText(act, t)?.label || actName(act.tool, act.args, t) || said;
+}
+const clipped = (text, max) => { const chars = [...text]; return chars.length > max ? chars.slice(0, max - 1).join('') + '…' : text; };
+// 回执行的名字。替用户放行危险命令的那一行要说清是哪一类、哪条线程（13q 的那句只有中文）。
+function serverReceiptText(row, t) {
+  const kinds = row.tool === 'steward_decide' && Array.isArray(row.result?.exemptDelegation?.categories) ? row.result.exemptDelegation.categories.map(one => stewardExemptCategoryLabel(one, t)) : [];
+  if (!kinds.length) return actName(row.tool, row.args, t);
+  return t(row.about ? 'stewardShell.chat.delegatedFor' : 'stewardShell.chat.delegated', { kinds: kinds.join(', '), title: row.about || '' });
 }
 // 117l D3（用户第四轮走查⑥「要能让用户连续发消息」）：管家在跑时用户还能接着说，第二句立刻上屏、
 // 标「排队中」、按序发。上限 5 条 —— 再多就不是「连着说两句」而是刷屏，超了在输入框旁如实说一句。
@@ -2236,7 +2252,7 @@ export function createStewardConversation({
     const backend = String((row && row.label) || '').trim();
     if (backend && speaksPage(backend, t)) return backend;
     const key = STEWARD_TOOL_LABEL_KEYS[String((row && row.tool) || '')];
-    return key ? String(t(key)) : backend || String((row && row.tool) || '');
+    return backend && serverReceiptText(row, t) || (key ? String(t(key)) : backend || String((row && row.tool) || ''));
   }
 
   // ── §8.12 递话：Enter 直接递给线程，不经管家回合 ─────────────────────────────

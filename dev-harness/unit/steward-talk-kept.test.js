@@ -613,7 +613,7 @@ test('on the English page the receipts and the buttons that the server names are
     const { row, receipts, buttons } = await drawn();
     assert.equal(receipts.length, 3);
     for (const line of receipts) assert.doesNotMatch(line, SAFE);
-    assert.match(receipts[0], /Opened a thread/);
+    assert.match(receipts[0], /Open a thread/); assert.match(receipts[2], /Done: Allow /);
     assert.deepEqual(buttons, ['Turn on scheduled tasks (2 settings in all)', 'Turn off scheduled tasks (2 settings in all)', 'Carry on', '按我说的开一条']);
     page.press(buttons[1], row); await tick();
     const asked = document.body.querySelectorAll('.modal-backdrop li').map(line => line.textContent);
@@ -622,5 +622,39 @@ test('on the English page the receipts and the buttons that the server names are
     const chinese = await drawn();
     assert.match(chinese.receipts[0], /新开线程/);
     assert.deepEqual(chinese.buttons.slice(0, 3), ['打开定时任务 等 2 项', '关闭定时任务 等 2 项', '接着办']);
+  } finally { words = zh; }
+});
+
+test('on the English page a button says what it really does, and the words of the steward stay', async () => {
+  const server = require('../../ruyi-workbench/app/server.js'), HELD = { ok: false, error: 'propose_required', reason: 'confirm_required' };
+  const held = (tool, args) => server.stewardDowngradeActions([{ tool, args, label: server.stewardActLabel(tool, args), result: HELD }], []);
+  const reply = acts => server.stewardParseReply(JSON.stringify({ say: 'x', why: '', actions: [], acts })).acts;
+  const drawn = async frame => { page.streams.length = 0; await say('go'); page.streams[0].reply(frame); await tick(); const row = page.feed.lastElementChild; return { buttons: page.buttons(row), receipts: row.querySelectorAll('[data-receipt="action"]').map(line => line.textContent) }; };
+  const wake = { sessionId: 'sess_T', message: 'go on' };
+  try {
+    words = en;
+    // An argument the tool does not know must not name the button.
+    for (const action of ['pause', 'deny', 'constructor', 'toString']) {
+      const [act] = held('steward_schedule_delete', { id: 'sch_1', action });
+      assert.ok(act, 'the button is there');
+      assert.deepEqual((await drawn({ acts: [act] })).buttons, ['Delete this scheduled task'], action);
+    }
+    // What the model wrote stays, whatever is in it, and it cannot claim to be the server.
+    const own = reply([{ kind: 'tool', tool: 'steward_thread_continue', args: wake, label: 'Open 周报', named: true, answer: 'x' }, { kind: 'dismiss' }]);
+    assert.deepEqual([own[0].named, own[0].answer, own[1].named], [undefined, undefined, true]);
+    assert.deepEqual((await drawn({ acts: own })).buttons, ['Open 周报', 'Got it']);
+    // Two answers to one question can be told apart.
+    const answers = ['保留旧报表', '全部删除'].map(answer => ({ kind: 'tool', tool: 'steward_decide', args: { action: 'answer', answer }, named: true, answer, label: '回答：' + answer, confirm: 'decide', confirmFields: [], confirmItems: [answer] }));
+    assert.deepEqual((await drawn({ acts: answers })).buttons, ['Answer: 保留旧报表', 'Answer: 全部删除']);
+    // Receipts: what was decided, which kind of command was let through and where, and nothing in the past tense that did not happen.
+    const row = (tool, args, result, more = {}) => ({ tool, args, label: server.stewardActLabel(tool, args), result, ...more });
+    const { receipts } = await drawn({ actions: [row('steward_decide', { action: 'deny' }, { ok: true }), row('steward_run_action', { action: 'stop' }, { ok: true }), row('steward_schedule_delete', {}, { ok: false, error: 'not_found' }),
+      row('steward_decide', { action: 'allow' }, { ok: true, exemptDelegation: { categories: ['delete_data', 'outbound_send'], labels: ['删除数据', '对外发送'] } }, { label: '代批「删除数据」「对外发送」 · 线程「Backup」', about: 'Backup' })] });
+    assert.match(receipts[0], /Done: Deny /); assert.match(receipts[1], /Done: Stop /); assert.match(receipts[2], /Delete this scheduled task/); assert.doesNotMatch(receipts[2], /Deleted/);
+    assert.match(receipts[3], /Approved for you: .+, .+ · thread “Backup”/); assert.doesNotMatch(receipts[3], /\p{Script=Han}/u);
+    // An empty value is said in the language of the page.
+    const [empty] = held('steward_config_set', { patch: { schedulerEnabledV1: true, permissionMode: '' } });
+    assert.doesNotMatch((await drawn({ acts: [empty] })).buttons[0], /\p{Script=Han}/u);
+    assert.deepEqual(empty.confirmRows.map(one => one.value), ['true', '']);
   } finally { words = zh; }
 });

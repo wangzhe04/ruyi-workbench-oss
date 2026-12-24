@@ -7953,4 +7953,7 @@
   ,"usage.budget.uncounted": "Costs in other currencies, not counted in the budget: {{costs}} (estimate)"
   ,"palette.searchShown": "The list now shows only the threads with “{{query}}”."
   ,"palette.searchShowAll": "Show all"
+  ,"stewardShell.acts.answerWith": "Answer: {{answer}}"
+  ,"stewardShell.chat.delegated": "Approved for you: {{kinds}}"
+  ,"stewardShell.chat.delegatedFor": "Approved for you: {{kinds}} · thread “{{title}}”"
 }

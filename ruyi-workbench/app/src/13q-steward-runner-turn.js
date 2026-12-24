@@ -208,7 +208,9 @@ function stewardMergeDelegationReceipts(executedRows, delegationToolCalls, title
     if (!id || seen.has(id)) continue;
     seen.add(id);
     const sid = safeSessionId(args.missionId || args.sessionId);
-    row.label = stewardDelegationReceiptLabel(call.result, typeof titleOf === 'function' ? titleOf(sid) : '');
+    const title = typeof titleOf === 'function' ? titleOf(sid) : '';
+    row.label = stewardDelegationReceiptLabel(call.result, title);
+    if (title) row.about = sessionTextPrefix(stewardSanitizeText(title), 24);
     extra.push(row);
   }
   return extra;

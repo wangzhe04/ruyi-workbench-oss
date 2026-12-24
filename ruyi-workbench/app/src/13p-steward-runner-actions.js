@@ -162,7 +162,7 @@ const STEWARD_EXEMPT_OPEN_THREAD_LABEL = '去线程里看';
 async function stewardReplaceDeadDecideActs(acts, session, config) {
   const openInstead = (i, act, sid) => {
     if (!sid || acts.some(other => other.kind === 'open_thread' && other.sessionId === sid)) { acts.splice(i, 1); return i - 1; }
-    acts[i] = { label: STEWARD_EXEMPT_OPEN_THREAD_LABEL, kind: 'open_thread', sessionId: sid, instead: true, ...(act.primary ? { primary: true } : {}) };
+    acts[i] = { label: STEWARD_EXEMPT_OPEN_THREAD_LABEL, named: true, kind: 'open_thread', sessionId: sid, instead: true, ...(act.primary ? { primary: true } : {}) };
     return i;
   };
   for (let i = 0; i < acts.length; i++) {
@@ -179,7 +179,7 @@ async function stewardReplaceDeadDecideActs(acts, session, config) {
     // 答提问:按钮上写的就是它会选的那一项。模型把选项编号弄反过(写着「保留」,按下去是「全部删除」)。
     if (shows && verdict.picks?.length) {
       const picks = stewardSanitizeText(verdict.picks.join('、')), english = !/\p{Script=Han}/u.test(String(act.label || '') + picks);
-      acts[i] = { ...act, label: ((english ? 'Answer: ' : '回答：') + picks).slice(0, STEWARD_ACT_CONFIRM_LABEL_MAX) };
+      acts[i] = { ...act, named: true, answer: picks, label: ((english ? 'Answer: ' : '回答：') + picks).slice(0, STEWARD_ACT_CONFIRM_LABEL_MAX) };
     }
     if (shows) {   // 按下去先摆出命令原文。confirmItems 每行一句纯文本;confirmFields 同样几行,带词条键给界面分栏画
       acts[i] = { ...acts[i], confirm: 'decide', confirmFields: shows, confirmItems: shows.map(row => (STEWARD_SHOWN_LABELS[row.labelKey.split('.').at(-1)] || row.label || '参数') + '：' + row.value) };
@@ -198,7 +198,7 @@ function stewardShowAnswerAct(act) {
   const asked = stewardSanitizeText(String((target.questions || []).map(one => one && (one.question || one.header)).filter(Boolean).join(' / ')));
   const fields = [...(asked ? [['question', asked]] : []), ['answer', message]].map(([key, value]) => ({ labelKey: 'stewardShell.acts.decideField.' + key, label: '', value }));
   const english = !/\p{Script=Han}/u.test(String(act.label || '') + message), short = message.replace(/\s+/g, ' ');
-  return { ...act, label: ((english ? 'Answer: ' : '回答：') + short).slice(0, STEWARD_ACT_CONFIRM_LABEL_MAX - 1) + ((english ? 8 : 3) + short.length >= STEWARD_ACT_CONFIRM_LABEL_MAX ? '…' : ''),
+  return { ...act, named: true, answer: short, label: ((english ? 'Answer: ' : '回答：') + short).slice(0, STEWARD_ACT_CONFIRM_LABEL_MAX - 1) + ((english ? 8 : 3) + short.length >= STEWARD_ACT_CONFIRM_LABEL_MAX ? '…' : ''),
     confirm: 'decide', confirmFields: fields, confirmItems: fields.map(row => STEWARD_SHOWN_LABELS[row.labelKey.split('.').at(-1)] + '：' + row.value) };
 }
 const STEWARD_SHOWN_LABELS = Object.freeze({ question: '它问', answer: '回答', note: '附带的话', tool: '工具', command: '命令', args: '参数', folder: '文件夹', path: '文件', to: '目标位置', content: '内容', oldText: '原来的文字', newText: '改成', url: '网址', method: '请求方法', headers: '请求头', body: '正文', query: '查询', sql: 'SQL' });
@@ -221,7 +221,7 @@ async function stewardAlignActs(acts, titleOf = stewardDisplayTitleOf) {
   for (const act of acts) {
     const row = { ...act }, args = act.args || {}, target = safeSessionId(act.sessionId || args.sessionId || args.missionId || '');
     const verb = act.kind === 'tool' ? stewardActVerb(act) : '', said = verb && !act.confirmItems ? STEWARD_ACT_VERBS.filter(([, words]) => words.test(String(act.label || ''))).map(([name]) => name) : [];
-    if (said.length && !said.includes(verb)) row.label = stewardActLabel(act.tool, args);
+    if (said.length && !said.includes(verb)) { row.label = stewardActLabel(act.tool, args); row.named = true; }
     if (target) {
       row.sessionId = target;
       const title = sessionTextPrefix(String(await titleOf(target) || ''), 40);
@@ -237,7 +237,7 @@ async function stewardAlignActs(acts, titleOf = stewardDisplayTitleOf) {
 function stewardFailedActionNote(rows, english) {
   const failed = rows.filter(row => row && row.result && row.result.ok === false && !['propose_required', 'launch_unconfirmed', 'steward.use_run_now'].includes(row.result.error) && row.result.reason !== 'launch_unconfirmed');
   if (!failed.length) return '';
-  const names = failed.map(row => (english ? `“${row.label}”` : `「${row.label}」`) + (row.result.message && row.result.error !== 'not_allowed' ? (english ? ': ' : '：') + stewardPlainToolNames(stewardSanitizeText(row.result.message)).slice(0, 160) : ''));
+  const names = failed.map(row => (english ? `“${STEWARD_TOOL_LABELS_EN[row.tool] || row.label}”` : `「${row.label}」`) + (row.result.message && row.result.error !== 'not_allowed' ? (english ? ': ' : '：') + stewardPlainToolNames(stewardSanitizeText(row.result.message)).slice(0, 160) : ''));
   return english ? `\n\n(Not done, whatever I said above: ${names.join('; ')}. Tell me to try again and I will fix it.)` : `\n\n（上面说的有没办成的：${names.join('；')}。要我改好再来一次就说一声。）`;
 }
 function stewardSayWithoutButtons(say, acts, english, dropped = []) {
@@ -267,7 +267,7 @@ function stewardDowngradeActions(executed, acts, priorReceipts = []) {
     if (result.reason === 'permanently_exempt') {
       const exemptSid = row.args && (row.args.sessionId || row.args.missionId) ? safeSessionId(row.args.sessionId || row.args.missionId) : '';
       if (!exemptSid || next.some(act => act.kind === 'open_thread' && act.sessionId === exemptSid)) continue;
-      const openAct = { label: STEWARD_EXEMPT_OPEN_THREAD_LABEL.slice(0, STEWARD_ACT_LABEL_MAX), kind: 'open_thread', sessionId: exemptSid };
+      const openAct = { label: STEWARD_EXEMPT_OPEN_THREAD_LABEL.slice(0, STEWARD_ACT_LABEL_MAX), named: true, kind: 'open_thread', sessionId: exemptSid };
       if (!next.some(a => a.primary)) openAct.primary = true;
       next.push(openAct);
       continue;
@@ -276,7 +276,7 @@ function stewardDowngradeActions(executed, acts, priorReceipts = []) {
     // 116-2b:自理动作降级时用它自己的人话标签(「重试」/「续跑」)——它是按【意图】提的,
     // 不是按工具名提的:回合类重试走的是 thread_continue,按工具名会说成「接着办」,那不是用户
     // 要按的那件事。没有显式标签时仍按工具与 args 派生(既有行为逐字不变)。
-    const act = { label: String(row.label || '').slice(0, STEWARD_ACT_LABEL_MAX) || stewardActLabel(row.tool, row.args), kind: 'tool', tool: row.tool, args: stewardButtonArgs(row.args),
+    const act = { label: String(row.label || '').slice(0, STEWARD_ACT_LABEL_MAX) || stewardActLabel(row.tool, row.args), named: true, kind: 'tool', tool: row.tool, args: stewardButtonArgs(row.args),
       need: String(result.reason || 'confirm_required') };   // 话是模型写在动作被挡之前的:这枚按钮为什么还要你按,由界面说一句
     // 107-S1 ④(46 号文 §5 ⑦b H1):**这一条才是 116-2e 的主路径** —— 模型在回合里声明
     // steward_config_set / steward_skill_toggle / 放宽桌面 → propose_required → 降级成一枚按钮。
